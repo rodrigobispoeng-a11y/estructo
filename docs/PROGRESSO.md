@@ -132,6 +132,33 @@ pendências. Itens `[validação]` terminam com `AGUARDA VALIDAÇÃO: ...`; a re
   plano, a deformada e os esforços ao longo das barras ficam conferidos pelo PyNite; à mão, reações e momento no nó.
 - As comparações com o TQS (oráculo duplo do roteiro) esperam as listagens do V22.
 
+## 12/11/2026 — U.3 ELU e equilíbrio da seção
+- `estructo/concreto/secao/elu.py`: planos de ruína pelos pivôs A, B e C (17.2.2, εc2 e εcu da 8.2.10.1, 10‰ no aço)
+  num parâmetro contínuo t ∈ [0, 3] por direção θ; domínios 1, 2, 3, 4, 4a e 5; superfície de interação (malha
+  θ × t); curva Mx-My num N (busca de t por troca de sinal e Brent); curva N-M numa direção de momento (busca de θ
+  com teste de que a curva envolve M = 0); aproveitamento com N constante e radial (origem ou ponto de 1ª ordem,
+  D-224).
+- `estructo/concreto/secao/equilibrio.py`: plano de deformação para (N, Mx, My) por Newton com a tangente analítica
+  e busca linear sobre o resíduo adimensional.
+- Revisão (1ª rodada) REPROVOU dois pontos, corrigidos: (E1) o aproveitamento radial usava o de N constante como
+  teste de pertinência e errava em seção assimétrica; agora a pertinência é a razão ao contorno vista do centro
+  da curva Mx-My (`dentro_da_superficie`); (E2) o equilíbrio não convergia em flexo-tração com aço escoado
+  (tangente singular); agora tem regularização mínima, continuação em carga e região de confiança partindo de
+  planos de ruína escalados (50 de 50 casos da revisão convergem). 2ª rodada: APROVADO (radial conferido
+  contra o casco convexo de uma nuvem de planos de ruína, mesma 4ª casa longe do N máximo).
+- Testes (`tests/test_secao_elu.py`, 22): limites de N à mão; tração pura no domínio 1; flexão composta reta nos domínios 2, 3 e 4 contra
+  equilíbrio escalar com o bloco parábola-retângulo fechado (∫f du e ∫f·u du); pivôs contínuos e domínios por x/d
+  à mão; simetria Mx ↔ My no quadrado; consistência das curvas e da superfície; definições exatas do
+  aproveitamento; radial em seção assimétrica; equilíbrio de ida e volta, perto da superfície, em flexo-tração e
+  fora da capacidade.
+- Captura de resultado (regra de 12/11): superfície e curvas de uma seção L em
+  `/mnt/project-files/estructo/pilares/capturas/U3-superficie-e-curvas.png` (gráfico provisório em matplotlib, fora
+  do repositório; a tela definitiva é o U.12).
+- Pendências: desempenho (uma curva N-M de 40 pontos leva ~30 s; vetorizar e reaproveitar a varredura antes do
+  U.12); comparação informativa com o Kimura e com o FundaCalc; diagrama retangular simplificado; oráculos à mão
+  dos domínios 4a e 5 e de concreto acima de C50 no ELU; aviso quando as barras têm aços diferentes (fronteira
+  3/4 usa o menor εyd).
+
 ## 12/11/2026 — U.1 (parcial) e U.2 núcleo da seção de concreto
 - U.1: `docs/desenho/PILARES-REFERENCIA.md` com a especificação das pranchas de pilares do escritório (D-231), sem
   copiar arquivos nem dados de obra; bibliografia de oráculos proposta na proposta 1.7, aguarda aprovação (D-235).

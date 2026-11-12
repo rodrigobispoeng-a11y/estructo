@@ -781,13 +781,16 @@ class Vista3D(QWidget):
         self._desenhar_medicoes()
         self.desenhar()
 
-    def _captura_no_pixel(self, x: int, y: int):
+    def _captura_no_pixel(self, x: int, y: int, livre: bool = False):
         """J.21: o que a medição captura sob o pixel: (ponto, normal, tipo) com tipo "vertice" (o vértice do
-        triângulo a até RAIO_VERTICE_PX na tela) ou "face" (o ponto da face); None no vazio."""
+        triângulo a até RAIO_VERTICE_PX na tela) ou "face" (o ponto da face); None no vazio. Livre (Shift): sem o ímã
+        do vértice, o ponto clicado."""
         achado = self.renderer.ponto_na_superficie(x, y)
         if achado is None:
             return None
         ponto, normal, vertices = achado
+        if livre:
+            return tuple(ponto), normal, "face"
         perto = min(vertices, key=lambda v: math.dist(self.renderer.ponto_na_tela(v), (x, y)), default=None)
         if perto is not None and math.dist(self.renderer.ponto_na_tela(perto), (x, y)) <= RAIO_VERTICE_PX:
             return tuple(perto), normal, "vertice"
@@ -799,11 +802,12 @@ class Vista3D(QWidget):
         return bool(QApplication.keyboardModifiers() & Qt.KeyboardModifier.ShiftModifier)
 
     def _clique_de_medicao(self, x: int, y: int) -> None:
-        captura = self._captura_no_pixel(x, y)
+        livre = self._shift_apertado()
+        captura = self._captura_no_pixel(x, y, livre)
         if captura is None:
             return
         ponto, normal, tipo = captura
-        self.registrar_ponto_medicao(ponto, normal, vertice=tipo == "vertice", livre=self._shift_apertado())
+        self.registrar_ponto_medicao(ponto, normal, vertice=tipo == "vertice", livre=livre)
 
     def _segundo_ponto(self, ponto, normal, vertice: bool, livre: bool):
         """J.21: o 2º ponto da distância pela captura do domínio (vértice, perpendicular, ortogonal ou livre)."""
@@ -848,11 +852,11 @@ class Vista3D(QWidget):
         dado, a linha até ele com o valor. Devolve (ponto, como) ou None."""
         if self.modo_medicao is None:
             return None
-        captura = self._captura_no_pixel(x, y)
+        livre = self._shift_apertado()
+        captura = self._captura_no_pixel(x, y, livre)
         previa = None
         if captura is not None:
             ponto, normal, tipo = captura
-            livre = self._shift_apertado()
             como = "livre" if livre else tipo
             if self.modo_medicao == "Distância" and len(self._pontos_medicao) == 1:
                 ponto, como = self._segundo_ponto(ponto, normal, tipo == "vertice", livre)

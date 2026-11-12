@@ -633,6 +633,9 @@ def test_medicao_3d_captura_j21(vista, monkeypatch):
     assert vista.previa_de_medicao(200, 200) == ((2.0, 2.0, 2.5), "livre")
     vista.clicar(200, 200)
     assert vista.medicoes[-1].pontos[1] == pytest.approx((2.0, 2.0, 2.5)) and not vista.medicoes[-1].perpendicular
+    vista.clicar(3, 2)                                                    # com Shift, sem o ímã do vértice
+    assert vista._pontos_medicao == [(0.03, 0.02, 0.0)]
+    vista.limpar_medicoes()
     assert vista.previa_de_medicao(7, 7) is None                          # vazio: sem prévia
     vista.definir_modo_medicao(None)
     assert vista.previa_de_medicao(100, 100) is None and vista._previa_medicao is None

@@ -12,6 +12,9 @@ DICAS = {
                                 "viga fica amarrada a ele e acompanha o elemento quando ele muda de seção ou é movido.",
     "desenho.estilo_cota": "Abre o estilo de cota do projeto: tamanho, fonte e cor do texto, símbolo da ponta, unidade "
                            "e precisão. Os tamanhos são em mm de papel e seguem a escala da vista.",
+    "armaduras.sapata": "Abre a aplicação de sapata: forma, pilar e arranjo das malhas no formulário, e o desenho no "
+                        "arranjo do SapataCalc (planta, cortes, croquis, tabela) refeito a cada campo, com desfazer. "
+                        "Salva o desenho e exporta DXF.",
     "desenho.detalhes_tipicos": "Abre a biblioteca de detalhes típicos do escritório, em categorias suas: escolha o "
                                 "detalhe e clique o ponto de inserção. Só no modo fôrmas (Ctrl+P). Cadastre importando "
                                 "um DXF ou com o que desenhou na planta (linhas, formas, textos e cotas selecionados).",

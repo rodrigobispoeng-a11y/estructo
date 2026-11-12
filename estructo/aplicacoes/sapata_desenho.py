@@ -25,6 +25,7 @@ Os valores das cotas saem escritos em cm.
 """
 from __future__ import annotations
 
+import copy
 import math
 
 from estructo.aplicacoes import sapata as sp
@@ -436,6 +437,7 @@ def documento(arm: sp.ArmacaoSapata, escala: int | None = None, magro: float = M
     superior antes da inferior); abaixo da planta, o CORTE A-A e os croquis das paralelas a x; tabela de ferros,
     resumo de aço sem perdas e notas à direita, embaixo. `magro`: lastro de concreto magro (m), só no desenho."""
     d = arm.dados
+    escala_pedida = escala
     escala = escala or escala_padrao(d)
     magro = max(0.0, float(magro or 0.0))
     f = _Folha(escala)
@@ -497,7 +499,59 @@ def documento(arm: sp.ArmacaoSapata, escala: int | None = None, magro: float = M
     f.texto(N_TITULO, f"(ESCALA 1:{escala})", (planta[0], y1 + 1.5 * t), alinhar="esquerda")
     f.texto(N_TITULO, f"SAPATA {d.nome.upper()}", (planta[0], y1 + 3.3 * t), altura_mm=TITULO_MM,
             alinhar="esquerda")
+    doc.aplicacao = {"tipo": "sapata", "dados": sp.para_dict(d), "magro": magro, "escala": escala_pedida,
+                     "objetos": [o.id for o in doc.objetos]}
     return doc
+
+
+ESCALAS_ACEITAS = (None, 20, 25, 50)
+MAGRO_MAX = 0.50                  # m, o mesmo limite do campo da janela
+
+
+def validar_aplicacao(app: dict) -> list[str]:
+    """Erros dos dados de sapata gravados num documento (P.6a3, revisão): dados que `sapata.validar` aceita, lastro
+    numérico e não negativo, escala automática ou uma das da janela."""
+    if not isinstance(app, dict) or app.get("tipo") != "sapata":
+        return ["o desenho não é de sapata"]
+    erros = []
+    try:
+        sp.de_dict(app.get("dados"))
+    except (ValueError, TypeError) as erro:
+        erros.append(f"dados da sapata: {erro}")
+    magro = app.get("magro", MAGRO_PADRAO)
+    if not (isinstance(magro, (int, float)) and not isinstance(magro, bool) and math.isfinite(magro)
+            and 0 <= magro <= MAGRO_MAX):
+        erros.append(f"lastro de concreto magro deve ser número de 0 a {MAGRO_MAX * 100:g} cm")
+    if app.get("escala") not in ESCALAS_ACEITAS:
+        erros.append(f"escala da sapata deve ser automática ou 1:{', 1:'.join(str(e) for e in ESCALAS_ACEITAS[1:])}")
+    return erros
+
+
+def novo(d: sp.SapataDados, escala: int | None = None, magro: float = MAGRO_PADRAO) -> dd.DocumentoDesenho:
+    """Documento novo da sapata (P.6a3a): detalha e desenha."""
+    return documento(sp.detalhar(d), escala, magro)
+
+
+def refazer(doc: dd.DocumentoDesenho, d: sp.SapataDados, escala: int | None = None,
+            magro: float = MAGRO_PADRAO):
+    """Comando do formulário (P.6a3a), com desfazer: troca os objetos que a aplicação gerou pelos da sapata com os
+    dados novos; o que foi desenhado à mão no documento fica. A escala, os níveis da aplicação e os dados mudam junto.
+    Mudança feita à mão num objeto gerado (mover um texto, editar o ferro) se perde ao refazer (D-153: é desenho da
+    aplicação)."""
+    from estructo.desenho import comandos_documento as cd
+    try:
+        novo_doc = novo(d, escala, magro)
+    except ValueError as erro:
+        raise cd.ComandoRecusado(str(erro)) from erro
+    gerados = set(doc.aplicacao.get("objetos", [])) if doc.aplicacao.get("tipo") == "sapata" else set()
+    apagados = tuple(cd.EntradaDocumento(o.id, k, o) for k, o in enumerate(doc.objetos) if o.id in gerados)
+    restam = len(doc.objetos) - len(apagados)
+    criados = tuple(cd.EntradaDocumento(o.id, restam + i, o) for i, o in enumerate(novo_doc.objetos))
+    numeros = {n.numero for n in doc.niveis}
+    niveis = copy.deepcopy(doc.niveis) + [n for n in novo_doc.niveis if n.numero not in numeros]
+    props = (("niveis", copy.deepcopy(doc.niveis), niveis), ("escala", doc.escala, novo_doc.escala),
+             ("aplicacao", copy.deepcopy(doc.aplicacao), novo_doc.aplicacao))
+    return cd.DiferencaDocumento(f"Sapata {d.nome}", doc.id, criados=criados, apagados=apagados, propriedades=props)
 
 
 def _mover_croqui(objetos: list, dx: float, dy: float) -> None:

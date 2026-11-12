@@ -24,6 +24,8 @@ Perguntas de produto ainda abertas no PLANEJAMENTO (seção 21): tipo de acesso 
   quantidade fixa vale para qualquer ferro: editar o espaçamento no editor volta à conta teto(L/s) + 1; editar só
   marca, bitola ou aço mantém n. Arrastar a ponta da faixa pelo grip mantém n e o espaçamento escrito (o comprimento
   é desenho; quem refaz a sapata é a aplicação, P.6a3).
+- Refazer a sapata pelo formulário (P.6a3) troca os objetos gerados pela aplicação: uma mudança feita à mão num
+  deles (mover um texto, editar o ferro) se perde; o que foi desenhado à mão no documento fica.
 - Lado conservador: a quantidade da tabela é sempre a do dimensionamento, nunca uma recontagem pelo desenho.
 - Formato dos textos (ponto decimal e ø nos ferros, cabeçalho de 1 linha) pelo padrão do Estructo até a D-149.
 - Estado: aberta (aguarda o aceite junto com a D-149).

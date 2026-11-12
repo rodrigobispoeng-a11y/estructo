@@ -437,6 +437,9 @@ ETAPAS: tuple[Etapa, ...] = (
     Etapa(6, "Armaduras", "viga", (
         AbaRibbon("Editor", (
             GrupoRibbon("Editor", (_g("detalhamento.armaduras", "Armaduras", "armaduras", palavras=("barras", "ferros")),)),
+            # P.6a3b: aplicações da família no editor gráfico
+            GrupoRibbon("Aplicações", (_g("armaduras.sapata", "Sapata", "fundacoes",
+                                          palavras=("SapataCalc", "fundação", "malha", "detalhamento")),)),
         )),
         AbaRibbon("Colisões", (
             GrupoRibbon("Verificar", (_g("armaduras.colisoes", "Verificar colisões", "colisoes"),)),

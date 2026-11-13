@@ -137,6 +137,10 @@ CATALOGO: tuple[DefinicaoCriterio, ...] = (
     DefinicaoCriterio("grelha_plastifica_lajes_vigas", "Grelha: plastificar as barras de laje sobre as vigas (1 = sim)",
                       "Modelo de grelha", 1.0, 0.0, 1.0, "adimensional",
                       "critério de modelo (TQS: GRE_IPSLJP = 1, G12)", ("escritório", "edifício", "pavimento"), _GRELHA),
+    DefinicaoCriterio("pilares_mapa_cores_tensoes",
+                      "Visualizador do pilar: mapa de cores das tensões (0 Estructo, 1 Viridis, 2 Turbo, 3 Inferno, "
+                      "4 Cividis, 5 Magma)", "Aparência", 0.0, 0.0, 5.0, "adimensional",
+                      "critério de aparência (pedido do Eng. Rodrigo, 12/11/2026)", ("escritório", "edifício"), ()),
     DefinicaoCriterio("formas_viga_viga_distancia_maxima", "Viga × viga: distância máxima da ponta ao cruzamento",
                       "Formas", 0.50, 0.0, 5.0, "comprimento",
                       "critério de desenho de fôrmas (TQS V22, Modelador, comando Viga x viga: 50 cm)",
@@ -239,6 +243,7 @@ _ELEMENTOS = {
     "grelha_barras_rigidas_pilar": ("Análise", "Lajes"),
     "grelha_folga_laje_viga": ("Análise", "Lajes"),
     "formas_viga_viga_distancia_maxima": ("Formas", "Vigas"),   # J.15o
+    "pilares_mapa_cores_tensoes": ("Pilares",),
 }
 CATALOGO = tuple(DefinicaoCriterio(**{**d.__dict__, "elementos": _ELEMENTOS.get(d.chave, ("Gerais",))})
                  for d in CATALOGO)

@@ -12,6 +12,7 @@ from PySide6.QtGui import QColor, QPolygonF
 from PySide6.QtWidgets import QGraphicsPolygonItem, QHBoxLayout, QLabel, QWidget
 
 from estructo.pilares.vista import CenaSecao, DeformadaLance
+from estructo_ui.pilares import mapas_cores
 from estructo_ui.tema import CORES
 
 
@@ -22,11 +23,11 @@ def _fmt(v: float, casas: int = 2) -> str:
 class SecaoTensoes(QWidget):
     """Seção desenhada (pyqtgraph) e, ao lado, os valores de deformação e tensão."""
 
-    def __init__(self, parent=None) -> None:
+    def __init__(self, parent=None, mapa_cores: int = 0) -> None:
         super().__init__(parent)
         linha = QHBoxLayout(self)
         linha.setContentsMargins(0, 0, 0, 0)
-        self.grafico = _GraficoSecao()
+        self.grafico = _GraficoSecao(mapa_cores=mapa_cores)
         self.info = QLabel()
         self.info.setFixedWidth(280)
         self.info.setWordWrap(True)
@@ -47,58 +48,103 @@ class SecaoTensoes(QWidget):
             f"+ {_fmt(cena.plano.phi_x * 1000, 3)}‰/m·y + {_fmt(cena.plano.phi_y * 1000, 3)}‰/m·x<br><br>"
             f"εc,máx = {_fmt(cena.eps_c_max * 1000)}‰<br>εs,mín = {_fmt(cena.eps_s_min * 1000)}‰<br>"
             f"σc,máx = {_fmt(pico / 1000)} MPa<br>σs: de {_fmt(min(sig) / 1000, 0)} a {_fmt(max(sig) / 1000, 0)} MPa"
-            f"<br><br><span style='color:{CORES.texto_secundario}'>Concreto em cor pela tensão; barras em petróleo "
-            f"comprimidas e em vermelho tracionadas; linha neutra tracejada quando corta a seção. Compressão +.</span>")
+            f"<br><br><span style='color:{CORES.texto_secundario}'>Concreto colorido pela tensão (escala ao lado, "
+            f"isolinhas a 25, 50 e 75 % do pico), cinza onde está tracionado; LN = linha neutra; εc2 = início do "
+            f"patamar do diagrama; barras em escala, escuras comprimidas e vermelhas tracionadas. Compressão +. Mapa "
+            f"de cores: critério de Pilares.</span>")
 
 
 class _GraficoSecao(pg.PlotWidget):
-    def __init__(self, parent=None) -> None:
+    """Seção em escala com o concreto colorido pela tensão (mapa do critério `pilares_mapa_cores_tensoes`), a
+    escala de cores ao lado, isolinhas de tensão, a linha neutra, a linha do início do patamar (εc2) e as barras em
+    tamanho real."""
+
+    COR_TRACIONADA = "#E6E8E9"          # concreto tracionado (σc = 0 no ELU): cinza neutro, fora do mapa
+
+    def __init__(self, parent=None, mapa_cores: int = 0) -> None:
         super().__init__(parent)
+        self.setBackground(CORES.fundo_vista)
         self.setAspectLocked(True)
         self.setMenuEnabled(False)
         self.getPlotItem().hideButtons()
         self.setLabel("bottom", "x (cm)")
         self.setLabel("left", "y (cm)")
-        self.showGrid(x=True, y=True, alpha=0.12)
+        self.showGrid(x=True, y=True, alpha=0.08)
         self.imagem: pg.ImageItem | None = None
-        mapa = pg.ColorMap([0.0, 0.5, 1.0], [QColor(CORES.fundo_vista), QColor("#8FCFC6"), QColor(CORES.petroleo_escuro)])
-        self.mapa = mapa
+        self.isolinhas: list = []
+        self.indice_mapa = mapa_cores
+        self.mapa = mapas_cores.mapa(mapa_cores)
+        self.barra = pg.ColorBarItem(values=(0.0, 1.0), colorMap=self.mapa, interactive=False, width=14,
+                                     label="σc (MPa)")
+        self.getPlotItem().layout.addItem(self.barra, 2, 5)
+        self._cena: CenaSecao | None = None
+        self._titulo = ""
+
+    def trocar_mapa(self, indice: int) -> None:
+        self.indice_mapa = indice
+        self.mapa = mapas_cores.mapa(indice)
+        self.barra.setColorMap(self.mapa)
+        self.mostrar(self._cena, self._titulo)
 
     def mostrar(self, cena: CenaSecao | None, titulo: str = "") -> None:
+        self._cena, self._titulo = cena, titulo
         self.clear()
+        self.isolinhas = []
         self.setTitle(titulo, color=CORES.texto, size="10pt")
         if cena is None:
+            self.barra.setVisible(False)
             aviso = pg.TextItem("Sem equilíbrio no ELU: o ponto está fora da superfície", color=CORES.vermelho,
                                 anchor=(0.5, 0.5))
             self.addItem(aviso)
             return
+        self.barra.setVisible(True)
         cm = 100.0
-        s = cena.sigma_c
-        pico = float(np.nanmax(s)) if np.any(s > 0) else 1.0
-        img = np.where(np.isnan(s), 0.0, s / pico).T                  # ImageItem: [x, y]
-        rgba = self.mapa.map(img.ravel(), mode="byte").reshape(img.shape + (4,))
-        rgba[np.isnan(s).T, 3] = 0
+        s = cena.sigma_c / 1000.0                                       # MPa
+        fora = np.isnan(s)
+        pico = max(float(np.nanmax(s)) if np.any(~fora) else 0.0, cena.sigma_c_max / 1000.0, 1e-6)
+        rel = np.clip(np.where(fora, 0.0, s / pico), 0.0, 1.0).T          # ImageItem: [x, y]
+        rgba = self.mapa.map(rel.ravel(), mode="byte").reshape(rel.shape + (4,))
+        cinza = QColor(self.COR_TRACIONADA)
+        tracionado = (~fora & (s <= 0.0)).T
+        rgba[tracionado] = (cinza.red(), cinza.green(), cinza.blue(), 255)
+        rgba[fora.T, 3] = 0
         self.imagem = pg.ImageItem(rgba)
         dx = (cena.xs[1] - cena.xs[0]) * cm if len(cena.xs) > 1 else 1.0
         dy = (cena.ys[1] - cena.ys[0]) * cm if len(cena.ys) > 1 else 1.0
         self.imagem.setRect(cena.xs[0] * cm - dx / 2, cena.ys[0] * cm - dy / 2, len(cena.xs) * dx, len(cena.ys) * dy)
         self.addItem(self.imagem)
+        self.barra.setLevels((0.0, pico))
+        # isolinhas a 25, 50 e 75 % do pico (na grade, coordenadas da imagem)
+        dados = np.where(fora, -1.0, s).T
+        for f in (0.25, 0.50, 0.75):
+            iso = pg.IsocurveItem(data=dados, level=f * pico, pen=pg.mkPen(255, 255, 255, 150, width=1))
+            iso.setParentItem(self.imagem)
+            self.isolinhas.append(iso)
         for anel in cena.contornos:
             poli = QGraphicsPolygonItem(QPolygonF([QPointF(float(x) * cm, float(y) * cm) for x, y in anel]))
             poli.setPen(pg.mkPen(CORES.texto, width=2))
             self.addItem(poli)
-        for (xa, ya), (xb, yb) in cena.linha_neutra:
-            self.addItem(pg.PlotDataItem([xa * cm, xb * cm], [ya * cm, yb * cm],
-                                         pen=pg.mkPen(CORES.vermelho, width=2, style=pg.QtCore.Qt.PenStyle.DashLine)))
-        x_dir = float(np.vstack(cena.contornos)[:, 0].max()) * cm + 3.0
+        ext = np.vstack(cena.contornos) * cm
+        (x0, y0), (x1, y1) = ext.min(axis=0), ext.max(axis=0)
+        for segs, cor, rotulo, estilo in ((cena.linha_neutra, CORES.vermelho, "LN", pg.QtCore.Qt.PenStyle.DashLine),
+                                          (cena.linha_eps_c2, CORES.ambar, "εc2", pg.QtCore.Qt.PenStyle.DotLine)):
+            for k, ((xa, ya), (xb, yb)) in enumerate(segs):
+                self.addItem(pg.PlotDataItem([xa * cm, xb * cm], [ya * cm, yb * cm],
+                                             pen=pg.mkPen(cor, width=2, style=estilo)))
+                if k == 0:
+                    t = pg.TextItem(rotulo, color=cor, anchor=(0.5, 1.2))
+                    t.setPos((xa + xb) / 2 * cm, (ya + yb) / 2 * cm)
+                    self.addItem(t)
+        x_dir = x1 + 3.0
         extremas = set()
         if cena.barras:
             extremas = {min(range(len(cena.barras)), key=lambda i: cena.barras[i].sigma),
                         max(range(len(cena.barras)), key=lambda i: cena.barras[i].sigma)}
         for i, b in enumerate(cena.barras):
             cor = CORES.petroleo_escuro if b.sigma >= 0 else CORES.vermelho
-            self.addItem(pg.ScatterPlotItem([b.x * cm], [b.y * cm], size=max(b.bitola_mm * 0.9, 8),
-                                            pen=pg.mkPen(CORES.texto, width=1), brush=pg.mkBrush(cor)))
+            preenchimento = "#1E2B2E" if b.sigma >= 0 else CORES.vermelho      # escuro: contrasta com qualquer mapa
+            self.addItem(pg.ScatterPlotItem([b.x * cm], [b.y * cm], size=b.bitola_mm / 10.0, pxMode=False,
+                                            pen=pg.mkPen("w", width=2), brush=pg.mkBrush(preenchimento)))
             if i in extremas:                          # só as barras de maior e de menor tensão, sem encavalar
                 t = pg.TextItem(f"σs = {_fmt(b.sigma / 1000, 0)} MPa", color=cor, anchor=(0, 0.5),
                                 fill=pg.mkBrush(255, 255, 255, 210))
@@ -106,7 +152,9 @@ class _GraficoSecao(pg.PlotWidget):
                 self.addItem(pg.PlotDataItem([b.x * cm, x_dir], [b.y * cm, b.y * cm],
                                              pen=pg.mkPen(cor, width=1, style=pg.QtCore.Qt.PenStyle.DotLine)))
                 self.addItem(t)
-        self.autoRange(padding=0.12)
+        folga = 0.12 * max(x1 - x0, y1 - y0)
+        self.setRange(xRange=(x0 - folga, x1 + folga + 0.6 * (x1 - x0)), yRange=(y0 - folga, y1 + folga),
+                      padding=0)
 
 
 class DeformadaGrafico(QWidget):

@@ -67,6 +67,15 @@ def test_abas_da_secao_e_do_metodo_geral():
     ref = vp.plano_elu(secao(), 800.0, 34.0, 15.0)
     assert (cs.plano.e0, cs.plano.phi_x, cs.plano.phi_y) == pytest.approx((ref.e0, ref.phi_x, ref.phi_y))
     assert "ELU" in v.secao_elu.info.text() and v.secao_elu.grafico.imagem is not None
+    # mapa de cores: o padrão vem do critério de Pilares (0, Estructo); trocar na janela redesenha com a escala
+    from estructo.criterios import POR_CHAVE
+    assert v.mapa_cores.currentIndex() == int(POR_CHAVE["pilares_mapa_cores_tensoes"].padrao) == 0
+    v.mapa_cores.setCurrentIndex(1)
+    app.processEvents()
+    g = v.secao_elu.grafico
+    assert g.indice_mapa == 1 and g.barra.isVisible() and len(g.isolinhas) == 3
+    assert g.barra.levels()[1] == pytest.approx(cs.sigma_c_max / 1000.0, rel=0.05)
+    assert VisualizadorInteracao(secao(), comb[:1], "P1", mapa_cores=2).secao_elu.grafico.indice_mapa == 2
     curvas = [i for i in v.deformada.momento.getPlotItem().listDataItems()]
     assert len(curvas) == 2
     assert np.allclose(curvas[1].getData()[0], r.momento / 9.80665)       # total, em tf·m

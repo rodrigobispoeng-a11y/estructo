@@ -5449,6 +5449,10 @@ class JanelaPrincipal(QMainWindow):
         r.funcionalidade_ligada = self.ribbon.disponivel
         r.funcionalidadeDesligada.connect(self.oferecer_funcionalidade)
         r.emConstrucao.connect(self._comando_em_construcao)
+        # P.10 (Eng. Rodrigo, 13/11/2026): botão em construção bloqueado para clique; o atalho e a linha de comando
+        # continuam avisando «em construção» pelo registro
+        self.ribbon.marcar_em_construcao(r.implementado)
+        r.acaoDefinida.connect(lambda _i: self.ribbon.marcar_em_construcao())
         r.executado.connect(lambda i: setattr(self, "_ultimo_comando", i) if i in REPETIVEIS else None)
         self.barra_opcoes.aceito.connect(self._opcoes_aceitas)
         self.barra_opcoes.recusado.connect(self._opcoes_recusadas)

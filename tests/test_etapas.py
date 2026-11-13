@@ -26,7 +26,7 @@ ABAS_POR_ETAPA = {
     "Geotecnia": ["Sondagens", "Contenções"],
     "Protensão": ["Vigas protendidas"],
     # FER-03 (pedido do Eng. Rodrigo em 09/11/2026): Ferramentas sai da barra superior e vira a etapa 11
-    "Ferramentas": ["Ferramentas"],
+    "Ferramentas": ["Ferramentas", "Calculadora"],   # P.12 (pedido de 13/11/2026)
 }
 
 

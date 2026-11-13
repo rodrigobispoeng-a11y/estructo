@@ -497,8 +497,21 @@ def criar(nome: str):
         planta.enquadrar()
         janela.statusBar().clearMessage()
         return janela
+    if nome == "dialogo_bloco":                  # Q.2b4: janela das dimensões do bloco (Modelagem › Fundação)
+        from estructo_ui.blocos.lancamento import DialogoBloco
+        tela = DialogoBloco()
+        tela.resize(420, 330)
+        return tela
+    if nome == "planta_bloco_pilares":           # Q.2b4: depois do Aplicar, a planta pede os pilares (dois escolhidos)
+        janela = criar("planta_blocos")
+        e = janela.projeto.edificios[0]
+        fund = next(p for p in e.pavimentos if p.nome == "Fundação")
+        livres = [p for p in e.pilares if p.nasce_pavimento_id == fund.id
+                  and p.id not in {i for b in fund.blocos for i in b.pilares}]
+        janela.lancar_bloco(lambda dlg: True)
+        janela._selecionar_do_3d(frozenset(p.id for p in livres[:2]))
+        return janela
     if nome == "planta_blocos":                  # Q.2b2: blocos lançados na Fundação do exemplo (4 estacas e 2 pilares)
-        from PySide6.QtCore import Qt
         from PySide6.QtWidgets import QApplication
         from estructo.fundacoes.blocos import arranjos as ar
         janela = criar("exemplo_3d")
@@ -515,16 +528,14 @@ def criar(nome: str):
         for k, grupo in enumerate(grupos):
             n, ia, d = escolha.get(k, (4, 0, 0.40))
 
-            def aceitar(dlg, grupo=grupo, n=n, ia=ia, d=d):
-                for i in range(dlg.lista.count()):
-                    it = dlg.lista.item(i)
-                    it.setCheckState(Qt.CheckState.Checked if it.data(Qt.ItemDataRole.UserRole) in {p.id for p in grupo}
-                                     else Qt.CheckState.Unchecked)
+            def aceitar(dlg, n=n, ia=ia, d=d):
                 dlg.n.setCurrentIndex(list(ar.CATALOGO).index(n))
                 dlg.arranjo.setCurrentIndex(ia)
                 dlg.diametro.setValue(d)
                 return True
-            janela.lancar_bloco(aceitar)
+            janela.lancar_bloco(aceitar)            # Q.2b4: a janela primeiro, depois os pilares e o Enter
+            janela._selecionar_do_3d(frozenset(p.id for p in grupo))
+            janela.concluir_bloco()
         QApplication.instance().processEvents()
         planta.enquadrar()
         janela.statusBar().clearMessage()

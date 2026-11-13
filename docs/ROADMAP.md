@@ -763,8 +763,9 @@ Dúvidas D-200 a D-219.
 - [ ] Q.2b3 Editar o bloco lançado: duplo clique abre a janela do Q.2b2 preenchida (estacas, arranjo, diâmetro,
   altura, pilares) e a troca passa pelos comandos de domínio, com desfazer; arrastar e girar o bloco na planta
   (pedido do Eng. Rodrigo, 13/11/2026)
-- [ ] Q.2b4 Lançar o bloco clicando nos pilares na planta (Enter ou botão direito concluem e abrem a janela do Q.2b2),
-  no lugar de marcá-los só na lista (pedido do Eng. Rodrigo, 13/11/2026)
+- [x] Q.2b4 Fluxo de lançamento do Eng. Rodrigo (13/11/2026): o botão abre a janela das dimensões (estacas, arranjo,
+  diâmetro, espaçamento, folga, altura); Aplicar passa à planta, que pede o pilar ou os pilares (caixa ou Shift soma);
+  Enter ou botão direito inserem o bloco (sai a lista de pilares da janela)
 - [x] Q.3a R1 Nokkentved: método do FundaCalc `blocos/` reescrito em kN na convenção do contrato (a `Convencao` do
   TQS fica no leitor do Q.4); oráculos à mão no teste
 - [ ] Q.3a2 Oráculo de livro (edição e página) para 3 e 4 estacas no R1 e no R2, depois da D-208 (só bibliografia

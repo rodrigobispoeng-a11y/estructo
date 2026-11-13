@@ -478,6 +478,7 @@ class VistaPlanta(VistaDesenho2D):
     teclaLancamento = Signal(str)             # J.2: F2 (ponto de inserção ou alinhamento) e F4 (gira o pilar 90°)
     encontroClicado = Signal(object, str, str)   # J.2c: (ponto, id_a, id_b) do encontro de vigas escolhido
     escNoSelecionar = Signal()                # Esc no Selecionar (18h38: encerra a viga entre dois pilares)
+    confirma_selecao = False                  # Q.2b4: a janela espera seleção; o botão direito confirma (sem menu)
     duploClique = Signal(str)                 # 10/11/2026: dois cliques sem comando: ID do elemento ("" = vazio)
     repetirPedido = Signal()                  # PLA-50: botão direito (sem seleção) ou Enter sem comando: repete o último
     previaMudou = Signal(object)              # J.2g: (tipo, pontos) do elemento em lançamento, ou None (prévia no 3D)
@@ -1880,6 +1881,9 @@ class VistaPlanta(VistaDesenho2D):
             return True
         if self.comando is not None:
             return False
+        if self.confirma_selecao:
+            self.repetirPedido.emit()                   # Q.2b4: a janela espera seleção (bloco, viga entre pilares)
+            return True
         ident = self.elemento_em(pos)
         if ident and ident not in self.selecao:
             self.elementoClicado.emit(ident, False)

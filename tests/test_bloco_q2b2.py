@@ -125,34 +125,76 @@ def test_figura_do_bloco_na_planta():
 
 
 def test_lancar_bloco_pela_tela(janela_planta):
-    """Modelagem › Fundação: a janela traz os pilares que nascem na planta (o selecionado marcado); OK cria o bloco
-    pelo comando de domínio, a planta desenha e seleciona; Ctrl+Z desfaz; pilar já num bloco sai da lista."""
+    """Q.2b4 (fluxo do Eng. Rodrigo, 13/11/2026): Modelagem › Fundação abre a janela com as dimensões (espaçamento e
+    folga vindos dos critérios do projeto); Aplicar passa à planta, que pede os pilares; o Enter sem pilar avisa e
+    continua esperando; com o pilar escolhido, o Enter cria o bloco pelo comando de domínio, a planta o desenha e
+    seleciona; Ctrl+Z desfaz; pilar já num bloco é recusado; Esc cancela."""
     janela, planta, ed, _tipo = janela_planta
     fund = next(p for p in ed.pavimentos if p.nome == "Fundação")
     janela.barra_topo.pavimento.setCurrentIndex(janela.barra_topo.pavimento.findData(fund.id))
     p1 = next(p for p in ed.pilares if p.nome == "P1")
-    planta.selecionar({p1.id})
     from estructo.modelo import Criterio
-    janela.projeto.criterios.append(Criterio("blocos_espacamento_min_d", 2.5))     # vale no lançamento
+    janela.projeto.criterios.append(Criterio("blocos_espacamento_min_d", 2.5))     # vale na janela
     assert janela.registro.implementado("modelagem.fundacao")
     vistos = {}
 
     def aceitar(d):
-        vistos["pilares"] = d.pilares_escolhidos()
+        vistos["espacamento"] = d.espacamento.value()
         d.n.setCurrentIndex(list(ar.CATALOGO).index(2))
         return True
     assert janela.lancar_bloco(aceitar)
-    assert vistos["pilares"] == [p1.id]
+    assert vistos["espacamento"] == pytest.approx(2.5)
+    assert planta.confirma_selecao and not fund.blocos            # espera os pilares
+    janela._selecionar_do_3d(frozenset())
+    planta.repetirPedido.emit()                                    # Enter sem pilar
+    assert not fund.blocos and "pilar" in janela.statusBar().currentMessage().lower()
+    janela._selecionar_do_3d(frozenset({p1.id}))
+    planta.repetirPedido.emit()                                    # o Enter (ou o botão direito) insere
     (b,) = fund.blocos
     assert b.nome == "B1" and b.pilares == [p1.id] and len(b.estacas) == 2
     assert abs(b.estacas[1].x - b.estacas[0].x) == pytest.approx(2.5 * 0.40)
     assert any(f.tipo == "Bloco" and f.elemento_id == b.id for f in planta.figuras)
-    assert planta.selecao == frozenset({b.id})
+    assert planta.selecao == frozenset({b.id}) and not planta.confirma_selecao
 
-    def outra(d):
-        vistos["lista"] = [d.lista.item(i).data(0x0100) for i in range(d.lista.count())]
-        return False
-    janela.lancar_bloco(outra)
-    assert p1.id not in vistos["lista"]
+    def repete(d):                                                  # a janela repete as escolhas do último
+        vistos["n"], vistos["folga"] = d.n.currentData(), d.folga.value()
+        d.folga.setValue(0.25)
+        return True
+    assert janela.lancar_bloco(repete)
+    assert vistos["n"] == 2
+    janela._selecionar_do_3d(frozenset({p1.id}))
+    assert not janela.concluir_bloco() and "já tem bloco" in janela.statusBar().currentMessage()
+    planta.escNoSelecionar.emit()                                   # Esc cancela
+    assert janela._bloco_por_selecao is None and not planta.confirma_selecao
     assert janela.desfazer_modelo()
     assert not fund.blocos
+
+
+def test_botao_direito_confirma_o_bloco(janela_planta):
+    """Com a janela esperando os pilares, o botão direito confirma como o Enter (e não abre o menu de contexto)."""
+    janela, planta, ed, _tipo = janela_planta
+    fund = next(p for p in ed.pavimentos if p.nome == "Fundação")
+    janela.barra_topo.pavimento.setCurrentIndex(janela.barra_topo.pavimento.findData(fund.id))
+    p1, p2 = (next(p for p in ed.pilares if p.nome == n) for n in ("P1", "P2"))
+    assert janela.lancar_bloco(lambda d: True)
+    janela._selecionar_do_3d(frozenset({p1.id, p2.id}))
+    menus = []
+    planta.menuPedido.connect(lambda *a: menus.append(a))
+    from PySide6.QtCore import QPointF
+    assert planta.botao_direito(QPointF(5, 5))
+    (b,) = fund.blocos
+    assert set(b.pilares) == {p1.id, p2.id} and not menus
+
+
+def test_botao_direito_conclui_a_viga_entre_pilares(janela_planta):
+    """Regra de 11/11/2026 (Enter e botão direito concluem), estendida no Q.2b4 à viga entre pilares."""
+    janela, planta, ed, tipo = janela_planta
+    janela.iniciar_comando("modelagem.viga")
+    assert janela.iniciar_viga_entre_pilares() and planta.confirma_selecao
+    a = ed.pilares[0]
+    b = next(p for p in ed.pilares if abs(p.x - a.x) > 1e-6 and abs(p.y - a.y) > 1e-6)
+    nv = len(tipo.vigas)
+    janela._selecionar_do_3d(frozenset({a.id, b.id}))
+    from PySide6.QtCore import QPointF
+    assert planta.botao_direito(QPointF(5, 5))
+    assert len(tipo.vigas) == nv + 1 and not planta.confirma_selecao

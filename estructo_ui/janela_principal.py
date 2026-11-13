@@ -1314,7 +1314,7 @@ class JanelaPrincipal(QMainWindow):
         planta.lajeLancada.connect(lambda contorno, pos, p=planta: self._lancar_laje(p, contorno, pos))
         planta.teclaLancamento.connect(self._tecla_lancamento)
         planta.repetirPedido.connect(self._repetir_comando)
-        planta.escNoSelecionar.connect(self._encerrar_viga_entre_pilares)
+        planta.escNoSelecionar.connect(self._encerrar_espera_de_selecao)
         planta.encontroClicado.connect(lambda ponto, a, b, p=planta: self._menu_de_apoio(p, ponto, a, b))
         planta.previaMudou.connect(lambda previa, p=planta: self._previa_no_3d(p, previa))
         planta.lancamentoEncerrado.connect(lambda: self.barra_opcoes.cancelar() if self.barra_opcoes.ativo else None)
@@ -1962,8 +1962,10 @@ class JanelaPrincipal(QMainWindow):
                   "tem_secao": bool(b and h)}
         if self.barra_opcoes.ativo:
             self.barra_opcoes.guardar()
+        self._encerrar_espera_de_selecao(silencioso=True)
         for p in self._plantas():
             p.ativar_selecionar()                   # os cliques escolhem (a barra da viga se fecha)
+            p.confirma_selecao = True               # o botão direito conclui, como o Enter (regra de 11/11/2026)
         self._viga_entre_pilares = op
         self._ultimo_comando = "colocar.viga.entre_pilares"
         self.mostrar_dica("colocar.viga.entre_pilares", "Selecione os dois pilares (Shift soma) e tecle Enter. "
@@ -1972,10 +1974,11 @@ class JanelaPrincipal(QMainWindow):
         planta.canvas.setFocus()
         return True
 
-    def _encerrar_viga_entre_pilares(self) -> None:
+    def _encerrar_viga_entre_pilares(self, silencioso: bool = False) -> None:
         if getattr(self, "_viga_entre_pilares", None) is not None:
             self._viga_entre_pilares = None
-            self.statusBar().showMessage("Viga entre pilares cancelada", 3000)
+            if not silencioso:
+                self.statusBar().showMessage("Viga entre pilares cancelada", 3000)
 
     def concluir_viga_entre_pilares(self) -> bool:
         """Enter da viga entre pilares: exatamente dois pilares escolhidos (só pilares contam; outro elemento junto
@@ -2006,7 +2009,7 @@ class JanelaPrincipal(QMainWindow):
         criado = self.inserir_viga(ajustar_viga, selecionar=False)
         if criado is None:
             return False
-        self._viga_entre_pilares = None
+        self._encerrar_espera_de_selecao(silencioso=True)
         if op["tem_secao"]:
             self._secao_no_catalogo(op["b"], op["h"], "V")
         for p in self._plantas():
@@ -2019,6 +2022,8 @@ class JanelaPrincipal(QMainWindow):
         planta repete o último comando executado, como no AutoCAD."""
         if getattr(self, "_viga_entre_pilares", None) is not None:
             return self.concluir_viga_entre_pilares()   # 18h38: o Enter conclui a viga entre pilares
+        if getattr(self, "_bloco_por_selecao", None) is not None:
+            return self.concluir_bloco()                # Q.2b4: o Enter ou o botão direito inserem o bloco
         if self.barra_opcoes.ativo:
             return False
         if self._ultimo_comando is None:
@@ -5318,46 +5323,91 @@ class JanelaPrincipal(QMainWindow):
         return True
 
     def lancar_bloco(self, aceitar=None) -> bool:
-        """Q.2b2: Modelagem › Fundação lança um bloco sobre estacas sob os pilares que nascem na planta (os selecionados
-        na planta vêm marcados). O domínio monta o bloco (`modelo.blocos.bloco_sob_pilares`) e o comando `criar` o põe
-        no modelo, com desfazer. `aceitar(dialogo) -> bool` substitui o exec (testes e captura)."""
+        """Q.2b2/Q.2b4 (fluxo do Eng. Rodrigo, 13/11/2026): Modelagem › Fundação abre a janela com as dimensões do bloco
+        (estacas, arranjo, diâmetro, espaçamento, folga, altura); "Aplicar" passa à planta, que pede o pilar ou os
+        pilares (caixa ou Shift soma); Enter ou o botão direito confirmam (`concluir_bloco`). `aceitar(dialogo) ->
+        bool` substitui o exec (testes e captura)."""
         from PySide6.QtWidgets import QDialog
-        from estructo.modelo.titulos import padrao_do_tipo, proximo_titulo
         from estructo.fundacoes.blocos.criterios import parametros
         from estructo_ui.blocos.lancamento import DialogoBloco
+        self._encerrar_espera_de_selecao(silencioso=True)
         planta = self._planta_de_trabalho()
         e = planta.edificio if planta else None
         pav = next((p for p in e.pavimentos if p.id == planta.pavimento_ativo), None) if e else None
         if pav is None:
             self.statusBar().showMessage("Abra o modelador na planta para lançar o bloco", 4000)
             return False
-        ocupados = {i for b in pav.blocos for i in b.pilares}
-        pilares = [p for p in e.pilares if p.nasce_pavimento_id == pav.id and p.id not in ocupados]
-        if not pilares:
-            self.statusBar().showMessage("Nenhum pilar nasce nesta planta sem bloco: lance o bloco na planta onde os "
-                                         "pilares nascem", 6000)
+        if self.barra_opcoes.ativo:
+            self.barra_opcoes.cancelar()
+        dialogo = DialogoBloco(parametros(self.projeto.criterios, e.norma, edificio=e.id),
+                               getattr(self, "_valores_bloco", None), self)
+        ok = aceitar(dialogo) if aceitar is not None else dialogo.exec() == QDialog.DialogCode.Accepted
+        if not ok:
             return False
-        dialogo = DialogoBloco(pilares, planta.selecao, self)
-        while True:
-            ok = aceitar(dialogo) if aceitar is not None else dialogo.exec() == QDialog.DialogCode.Accepted
-            if not ok:
-                return False
-            nome = proximo_titulo(padrao_do_tipo(self.projeto.padroes_titulo if self.projeto else [], "Bloco"),
-                                  [x.nome for x in pav.blocos])
-            try:
-                bloco = dialogo.bloco(e, pav.id, nome, parametros(self.projeto.criterios, e.norma, edificio=e.id))
-            except ValueError as erro:
-                dialogo.erro.setText(str(erro))
-                if aceitar is not None:
-                    return False
-                continue
-            break
+        self._valores_bloco = dialogo.valores()            # a próxima janela repete as escolhas
+        self._bloco_por_selecao = dict(self._valores_bloco)
+        self._ultimo_comando = "modelagem.fundacao"
+        for p in self._plantas():
+            p.ativar_selecionar()
+            p.confirma_selecao = True                      # o botão direito com seleção confirma (não abre o menu)
+        self.mostrar_dica("modelagem.fundacao", "Selecione o pilar ou os pilares do bloco (caixa ou Shift soma) e "
+                          "tecle Enter ou o botão direito. Esc cancela.")
+        self.statusBar().showMessage("Bloco: selecione o pilar ou os pilares e tecle Enter", 6000)
+        planta.canvas.setFocus()
+        return True
+
+    def concluir_bloco(self) -> bool:
+        """Enter ou botão direito do bloco: os pilares da seleção que nascem na planta (outros elementos juntos não
+        impedem). Sem pilar, ou com pilar já num bloco, o comando avisa e continua esperando."""
+        from estructo.modelo.titulos import padrao_do_tipo, proximo_titulo
+        from estructo.fundacoes.blocos.criterios import parametros
+        from estructo_ui.blocos.lancamento import montar_bloco
+        valores = getattr(self, "_bloco_por_selecao", None)
+        planta = self._planta_de_trabalho()
+        e = planta.edificio if planta else None
+        pav = next((p for p in e.pavimentos if p.id == planta.pavimento_ativo), None) if e else None
+        if valores is None or pav is None:
+            return False
+        ids = set(self._ids_do_modelo())
+        escolhidos = [p for p in e.pilares if p.id in ids]
+
+        def avisar(texto):
+            self.statusBar().showMessage(f"Bloco: {texto}", 6000)
+            self.mostrar_dica("modelagem.fundacao", f"{texto[0].upper()}{texto[1:]}. Esc cancela.")
+            return False
+        if not escolhidos:
+            return avisar("selecione ao menos um pilar e tecle Enter")
+        fora = [p.nome for p in escolhidos if p.nasce_pavimento_id != pav.id]
+        if fora:
+            return avisar(f"{', '.join(fora)} não nasce{'m' if len(fora) > 1 else ''} nesta planta")
+        ocupados = {i for b in pav.blocos for i in b.pilares}
+        com_bloco = [p.nome for p in escolhidos if p.id in ocupados]
+        if com_bloco:
+            return avisar(f"{', '.join(com_bloco)} já {'têm' if len(com_bloco) > 1 else 'tem'} bloco")
+        nome = proximo_titulo(padrao_do_tipo(self.projeto.padroes_titulo if self.projeto else [], "Bloco"),
+                              [x.nome for x in pav.blocos])
+        try:
+            bloco = montar_bloco(valores, e, pav.id, [p.id for p in escolhidos], nome,
+                                 parametros(self.projeto.criterios, e.norma, edificio=e.id))
+        except ValueError as erro:
+            return avisar(str(erro))
         if not self._executar_dominio(criar(e, bloco, pav.id)):
             return False
+        self._encerrar_espera_de_selecao(silencioso=True)
         planta.selecionar({bloco.id})
         self.statusBar().showMessage(f"{bloco.nome} lançado: {len(bloco.estacas)} estaca(s), h = "
-                                     f"{bloco.altura:.2f} m".replace(".", ","), 6000)
+                                     f"{bloco.altura:.2f} m (Enter repete)".replace(".", ",", 1), 6000)
         return True
+
+    def _encerrar_espera_de_selecao(self, silencioso: bool = False) -> None:
+        """Esc ou outro comando: encerra o que espera seleção na planta (viga entre pilares, bloco)."""
+        if getattr(self, "_bloco_por_selecao", None) is not None:
+            self._bloco_por_selecao = None
+            if not silencioso:
+                self.statusBar().showMessage("Bloco cancelado", 3000)
+        self._encerrar_viga_entre_pilares(silencioso)
+        for p in self._plantas():
+            p.confirma_selecao = False
 
     def abrir_calculadora_bloco(self) -> None:
         """P.12c: calculadora de bloco sobre estacas isolado, em janela própria (não altera o modelo)."""
@@ -5735,7 +5785,7 @@ class JanelaPrincipal(QMainWindow):
 
     def iniciar_comando(self, id_comando: str) -> None:
         """Comando de criação: abre a barra de opções (o clique na planta entra no G02)."""
-        self._viga_entre_pilares = None                  # outro comando encerra a viga entre pilares
+        self._encerrar_espera_de_selecao(silencioso=True)   # outro comando encerra a viga entre pilares e o bloco
         if self.projeto is None:
             self.statusBar().showMessage("Crie ou abra um projeto primeiro (Ctrl+N / Ctrl+O)", 5000)
             return

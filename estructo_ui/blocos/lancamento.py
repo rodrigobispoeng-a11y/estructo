@@ -1,75 +1,74 @@
-"""Q.2b2: lançar o bloco sobre estacas na planta, sob um ou vários pilares (Modelagem › Fundação).
+"""Q.2b2/Q.2b4: lançar o bloco sobre estacas na planta, sob um ou vários pilares (Modelagem › Fundação).
 
-A janela escolhe os pilares (os selecionados na planta já vêm marcados), o número de estacas e o arranjo do catálogo
-(`fundacoes.blocos.arranjos`), o diâmetro e a altura (automática pela D-211 ou informada). O bloco é montado pelo
-domínio (`modelo.blocos.bloco_sob_pilares`) e entra no modelo pelo comando `criar`, com desfazer. A tela não calcula.
+Fluxo pedido pelo Eng. Rodrigo (13/11/2026): o botão abre esta janela com as dimensões do bloco (número de estacas e
+arranjo do catálogo `fundacoes.blocos.arranjos`, diâmetro, espaçamento entre eixos, folga de borda e altura, automática
+pela D-211 ou informada); "Aplicar" fecha a janela e a barra de comando pede o pilar ou os pilares (caixa de seleção ou
+Shift soma); Enter ou o botão direito confirmam e o bloco é inserido. O bloco é montado pelo domínio
+(`modelo.blocos.bloco_sob_pilares`) e entra no modelo pelo comando `criar`, com desfazer. A tela não calcula.
 """
 from __future__ import annotations
 
-from PySide6.QtCore import Qt
 from PySide6.QtWidgets import (
-    QCheckBox, QComboBox, QDialog, QDialogButtonBox, QDoubleSpinBox, QFormLayout, QLabel, QListWidget,
-    QListWidgetItem, QVBoxLayout, QWidget)
+    QCheckBox, QComboBox, QDialog, QDialogButtonBox, QDoubleSpinBox, QFormLayout, QLabel, QVBoxLayout, QWidget)
 
 from estructo.fundacoes.blocos import arranjos as ar
 
 
-class DialogoBloco(QDialog):
-    """Pilares que nascem na planta, arranjo e estaca. `bloco(edificio, pavimento_id, nome)` monta o bloco."""
+def _campo(minimo: float, maximo: float, valor: float, sufixo: str, passo: float = 0.05) -> QDoubleSpinBox:
+    campo = QDoubleSpinBox()
+    campo.setRange(minimo, maximo)
+    campo.setDecimals(2)
+    campo.setSingleStep(passo)
+    campo.setValue(valor)
+    campo.setSuffix(sufixo)
+    return campo
 
-    def __init__(self, pilares, selecionados=(), parent: QWidget | None = None) -> None:
+
+class DialogoBloco(QDialog):
+    """Dimensões do bloco antes de escolher os pilares. `criterios`: os `ParametrosBlocos` efetivos do projeto, que
+    dão o espaçamento e a folga iniciais; `anteriores`: os `valores()` do último lançamento (a janela os repete)."""
+
+    def __init__(self, criterios=None, anteriores: dict | None = None, parent: QWidget | None = None) -> None:
         super().__init__(parent)
+        from estructo.fundacoes.blocos.criterios import parametros
+        crit = parametros() if criterios is None else criterios
+        v = dict(anteriores or {})
         self.setWindowTitle("Bloco sobre estacas")
         col = QVBoxLayout(self)
-        col.addWidget(QLabel("Pilares que nascem no bloco"))
-        self.lista = QListWidget()
-        for p in pilares:
-            item = QListWidgetItem(p.nome)
-            item.setData(Qt.ItemDataRole.UserRole, p.id)
-            item.setFlags(item.flags() | Qt.ItemFlag.ItemIsUserCheckable)
-            item.setCheckState(Qt.CheckState.Checked if p.id in selecionados else Qt.CheckState.Unchecked)
-            self.lista.addItem(item)
-        self.lista.setMaximumHeight(140)
-        col.addWidget(self.lista)
         form = QFormLayout()
         self.n = QComboBox()
         for n in ar.CATALOGO:
             self.n.addItem(f"{n} estaca{'s' if n > 1 else ''}", n)
-        self.n.setCurrentIndex(list(ar.CATALOGO).index(4))
+        self.n.setCurrentIndex(max(self.n.findData(v.get("n", 4)), 0))
         self.arranjo = QComboBox()
         self.n.currentIndexChanged.connect(self._arranjos)
         self._arranjos()
-        self.diametro = QDoubleSpinBox()
-        self.diametro.setRange(0.15, 3.0)
-        self.diametro.setDecimals(2)
-        self.diametro.setSingleStep(0.05)
-        self.diametro.setValue(0.40)
-        self.diametro.setSuffix(" m")
+        self.arranjo.setCurrentIndex(max(self.arranjo.findText(v.get("arranjo", "")), 0))
+        self.diametro = _campo(0.15, 3.0, v.get("diametro", 0.40), " m")
+        self.espacamento = _campo(1.0, 10.0, v.get("espacamento", crit.espacamento_min_d), " × D", 0.1)
+        self.espacamento.setToolTip("Distância entre eixos de estacas vizinhas, em diâmetros (critério de Blocos)")
+        self.folga = _campo(0.0, 2.0, v.get("folga", crit.folga_borda), " m")
+        self.folga.setToolTip("Da face da estaca à face do bloco (critério de Blocos)")
         self.altura_auto = QCheckBox("Altura automática (bloco rígido, D-211)")
-        self.altura_auto.setChecked(True)
-        self.altura = QDoubleSpinBox()
-        self.altura.setRange(0.30, 5.0)
-        self.altura.setDecimals(2)
-        self.altura.setSingleStep(0.05)
-        self.altura.setValue(0.80)
-        self.altura.setSuffix(" m")
-        self.altura.setEnabled(False)
-        self.altura_auto.toggled.connect(lambda v: self.altura.setEnabled(not v))
+        self.altura_auto.setChecked(v.get("altura") is None)
+        self.altura = _campo(0.30, 5.0, v.get("altura") or 0.80, " m")
+        self.altura.setEnabled(not self.altura_auto.isChecked())
+        self.altura_auto.toggled.connect(lambda auto: self.altura.setEnabled(not auto))
         form.addRow("Estacas", self.n)
         form.addRow("Arranjo", self.arranjo)
         form.addRow("Diâmetro", self.diametro)
+        form.addRow("Espaçamento", self.espacamento)
+        form.addRow("Folga de borda", self.folga)
         form.addRow(self.altura_auto)
         form.addRow("Altura", self.altura)
         col.addLayout(form)
-        nota = QLabel("Espaçamento e folga de borda pelos critérios de Blocos; origem no centro dos pilares.")
+        nota = QLabel("Ao aplicar, selecione na planta o pilar ou os pilares do bloco (caixa ou Shift soma) e tecle "
+                      "Enter ou o botão direito. Origem no centro dos pilares.")
         nota.setWordWrap(True)
         nota.setObjectName("textoSecundario")
         col.addWidget(nota)
-        self.erro = QLabel()
-        self.erro.setObjectName("textoErro")
-        self.erro.setWordWrap(True)
-        col.addWidget(self.erro)
         botoes = QDialogButtonBox(QDialogButtonBox.StandardButton.Ok | QDialogButtonBox.StandardButton.Cancel)
+        botoes.button(QDialogButtonBox.StandardButton.Ok).setText("Aplicar")
         botoes.accepted.connect(self.accept)
         botoes.rejected.connect(self.reject)
         col.addWidget(botoes)
@@ -79,15 +78,18 @@ class DialogoBloco(QDialog):
         for a in ar.CATALOGO[self.n.currentData()]:
             self.arranjo.addItem(a.nome, a)
 
-    def pilares_escolhidos(self) -> list[str]:
-        return [self.lista.item(i).data(Qt.ItemDataRole.UserRole) for i in range(self.lista.count())
-                if self.lista.item(i).checkState() == Qt.CheckState.Checked]
+    def valores(self) -> dict:
+        """As escolhas da janela (serializáveis: o arranjo vai pelo nome), guardadas para o próximo lançamento."""
+        return {"n": self.n.currentData(), "arranjo": self.arranjo.currentText(), "diametro": self.diametro.value(),
+                "espacamento": self.espacamento.value(), "folga": self.folga.value(),
+                "altura": None if self.altura_auto.isChecked() else self.altura.value()}
 
-    def bloco(self, edificio, pavimento_id: str, nome: str, criterios=None):
-        """Bloco do domínio com as escolhas da janela (ValueError com o motivo se não der). `criterios`: os
-        `ParametrosBlocos` efetivos do projeto (espaçamento e folga de borda)."""
-        from estructo.modelo.blocos import bloco_sob_pilares
-        return bloco_sob_pilares(edificio, pavimento_id, self.pilares_escolhidos(), self.arranjo.currentData(),
-                                 self.diametro.value(), nome=nome,
-                                 altura=None if self.altura_auto.isChecked() else self.altura.value(),
-                                 criterios=criterios)
+
+def montar_bloco(valores: dict, edificio, pavimento_id: str, ids_pilares, nome: str, criterios=None):
+    """Bloco do domínio com as escolhas da janela sob os pilares escolhidos na planta (ValueError com o motivo se não
+    der)."""
+    from estructo.modelo.blocos import bloco_sob_pilares
+    arranjo = next((a for a in ar.CATALOGO[valores["n"]] if a.nome == valores["arranjo"]), ar.CATALOGO[valores["n"]][0])
+    return bloco_sob_pilares(edificio, pavimento_id, list(ids_pilares), arranjo, valores["diametro"], nome=nome,
+                             altura=valores["altura"], fator=valores["espacamento"], folga=valores["folga"],
+                             criterios=criterios)

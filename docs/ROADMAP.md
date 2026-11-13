@@ -618,6 +618,19 @@ dos apps da família como referência de aceite. Só DXF até o ADR da bibliotec
   - [ ] P.7l Emitir: todas as folhas (fôrmas e armaduras) nos formatos escolhidos, DXF e PDF (Eng. Rodrigo, 13/11: o Emitir fica só com DXF e PDF)
     (DOC-19, D-264); opção habilitável de emitir sem gerar revisão, com aviso (DOC-23)
   - [ ] P.7h [validação] Prancha de sapatas e vigas alavanca montada e emitida, conferida pelo Eng. Rodrigo
+- [ ] P.8 Central de critérios ampliada (regra geral do Eng. Rodrigo de 13/11/2026, PLANEJAMENTO 7.2 [v0.17]): tudo o
+  que tem mais de uma configuração possível é critério, editável na Central e gravado nos arquivos de critérios.
+  Feito antes do P.6c4, para os itens seguintes já nascerem com os seus valores no catálogo
+  - [ ] P.8a Estrutura: critério com tipo de valor (número, escolha, lista, texto, cor, fonte); categorias novas em
+    grupos (Interface e aparência, Layout e emissão, Modelagem, Análise e norma, Elementos com Muros e Escadas, Desenho
+    e detalhamento, Preferências do usuário); árvore da Central por grupo; arquivo de critérios com os tipos novos
+  - [ ] P.8b Inventário dos valores configuráveis espalhados no código e nos arquivos próprios (`.LAYER`, estilos de
+    armação, parâmetros de visualização, unidades, distribuição de pranchas, constantes de desenho), com a categoria de
+    destino de cada um (`docs/interface/INVENTARIO-CRITERIOS.md`)
+  - [ ] P.8c Primeira leva no catálogo: bitolas disponíveis por elemento, cobrimentos e fck padrão do muro, alturas de
+    texto e espaçamentos do desenho de armação, formato de folha e margens
+  - [ ] P.8d Arquivos próprios como categorias da Central (sem mudar o arquivo de origem), com o filtro «alterados do
+    padrão»
 - A aplicação de lajes fica na Fase L (L.8), pelo tamanho da frente (pedido de 12/11/2026).
 
 ## Fase L — Lajes: dimensionamento e detalhamento (PLANEJAMENTO 11.6, gate G10L, pedido de 12/11/2026)

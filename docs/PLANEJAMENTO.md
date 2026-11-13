@@ -390,6 +390,20 @@ Famílias: geometria, conectividade, cargas, critérios, analítico, solver, dim
 ### 7.2 Critério como objeto
 Todo critério (fatores, limites, redutores, regras de detalhamento, convenções de comprimento) é um objeto com: identificador, valor, padrão, faixa válida, unidade, item da norma ou referência, escopo (escritório, edifício, pavimento, elemento), autor e data da alteração, e lista de resultados afetados. A tela de critérios mostra o valor efetivo e de onde ele vem (padrão → escritório → edifício → pavimento → elemento), no mesmo espírito da precedência de vistas (seção 13.3). Alterar um critério mostra antes de aplicar o que será invalidado.
 
+[v0.17] **Regra geral do Eng. Rodrigo (13/11/2026): tudo o que é configurável é critério.** Todo elemento ou
+comportamento com mais de uma configuração possível, por norma ou por decisão do engenheiro, é editável na Central de
+critérios e gravado nos arquivos de critérios, divididos em categorias. Entram, além dos critérios de norma: aparência
+(cores, fontes, altura e cor de texto), layout (tamanho de folha, carimbo, espaço livre entre desenhos), interface,
+modelagem, fôrmas, desenho, cada elemento (vigas, pilares, lajes, fundações, muros, escadas) e as preferências do
+usuário (por exemplo, a lista de bitolas disponíveis para o detalhamento). A lista pode ficar extensa; a otimização
+para deixar só os relevantes vem depois. Consequências: (1) o critério deixa de ser só numérico e passa a ter tipo
+(número, escolha, lista, texto, cor, fonte); (2) a Central organiza as categorias em grupos (Interface e aparência,
+Layout e emissão, Modelagem, Análise e norma, Elementos, Desenho e detalhamento, Preferências do usuário); (3) as
+configurações que hoje vivem em arquivos próprios (esquema de plotagem `.LAYER`, estilos de armação, parâmetros de
+visualização, unidades, distribuição de pranchas) aparecem na Central como categorias, sem mudar o arquivo de origem;
+(4) todo item novo nasce com os seus valores configuráveis no catálogo, nunca como constante solta no código. ROADMAP
+P.8.
+
 ### 7.3 "Por quê?" em todo resultado
 Qualquer número calculado (armadura requerida, flecha, γz, comprimento de ancoragem, espaçamento de estribos) abre uma árvore de explicação: combinação governante → esforços concomitantes → critérios usados → fórmula com item da norma → valores intermediários → resultado. A mesma árvore alimenta o memorial.
 
@@ -1199,5 +1213,6 @@ Fontes consultadas em 04/11/2026; regras e limites normativos dependem dos texto
 | 0.14 | 12/11/2026 | Blocos sobre estacas como frente própria (11.7, gate G10B, ADR-0010 proposto, ROADMAP fase Q, D-200 a D-211) |
 | 0.15 | 12/11/2026 | Motor de pilares como frente própria (11.8, gate G10P, ADR-0011 proposto, ROADMAP fase U, D-220 a D-234) |
 | 0.16 | 13/11/2026 | Fluxo de edição de armaduras e emissão pedido por Rodrigo (13.6, DOC-15 a DOC-23, ROADMAP P.7g e P.7i a P.7l) |
+| 0.17 | 13/11/2026 | Regra geral: tudo o que é configurável é critério, em categorias e grupos (7.2, ROADMAP P.8) |
 
 Atualizar este arquivo quando houver decisão de produto, resultado de benchmark, conclusão de gate ou mudança de escopo. Registrar realizado e planejado separadamente; decisões detalhadas vão para o registro D-xx/ADR, não para este texto.

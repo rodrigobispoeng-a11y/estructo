@@ -554,6 +554,14 @@ dos apps da família como referência de aceite. Só DXF até o ADR da bibliotec
   - [x] P.6a5 [validação] Caso comparativo com o DXF do SapataCalc nas tolerâncias aceitas (D-149)
     - [x] P.6a5a Comparação automática DXF do Estructo × DXF do app (`comparar_dxf`) e caso S1 do SapataCalc
     - [x] P.6a5b Decisões da D-157 (croqui de cantos vivos pela face externa) e caso S1 nas tolerâncias aceitas
+  - [ ] P.6c0 [validação] Referência do MuroCalc (`docs/desenho/REFERENCIA-MUROCALC.md`): escopo por arranjo (opção A)
+    ou motor do app (opção B), muro em L isolado no primeiro corte, comprimento pelo eixo e croqui como o app,
+    tolerâncias da D-149 (D-158): AGUARDA VALIDAÇÃO
+  - [ ] P.6c1 Muro em L: dados, arranjo e posições pelas regras do MuroCalc (oráculo: exemplo `lint` do app, à mão)
+  - [ ] P.6c2 Documento do muro: seção transversal (barras, pontos, rótulos em leque, cotas, níveis), fichas, tabela e
+    resumo
+  - [ ] P.6c3 Janela do muro e entrada no ribbon (Armaduras › Editor › Muro)
+  - [ ] P.6c4 [validação] Caso comparativo com o DXF do MuroCalc nas tolerâncias aceitas
 - [ ] P.6g (pedido de 12/11/2026 09h42) Aplicação Escadas: menu próprio de detalhamento e ajuste da armadura das
   escadas do modelo, aberto pela escada escolhida (tipo, degraus de concreto e camadas do K.9b4/K.9b5); armação proposta
   por tipo (lisa, plissada, espinha de peixe, em balanço), corte longitudinal, planta e tabela; ajustes manuais com

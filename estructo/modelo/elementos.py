@@ -394,7 +394,7 @@ class BlocoEstacas:
     arranjo: str = ""                                  # nome do arranjo do catálogo (`fundacoes.blocos.arranjos`)
     espacamento_d: float | None = None                 # entre eixos, em diâmetros
     folga_borda: float | None = None                   # m, da face da estaca à face do contorno do arranjo
-    altura_automatica: bool = False                    # altura pela D-211 (refeita na edição)
+    altura_automatica: bool = False                    # altura pela D-211 e D-247 (refeita na edição)
     fck: float | None = None                           # MPa; None = fck das fundações do edifício
     fyk: float | None = None                           # MPa; None = 500 (CA-50)
     cobrimento: float | None = None                    # m; None = o do edifício (em contato com o solo)

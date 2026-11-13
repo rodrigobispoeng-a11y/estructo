@@ -571,6 +571,28 @@ ETAPAS = ETAPAS + (
                                                _g("ferramentas.blocos", "Blocos de detalhes", "blocos",
                                                   palavras=("biblioteca", "catálogo", "detalhe típico")))),
         )),
+        # P.12 (pedido do Eng. Rodrigo, 13/11/2026): calculadoras de dimensionamento isolado de elementos, fora do fluxo
+        # do modelo, como os apps da família. Cada frente liga a sua com `definir_acao`; até lá o botão fica bloqueado
+        # (P.10).
+        AbaRibbon("Calculadora", (
+            GrupoRibbon("Concreto armado", (_g("calculadora.viga", "Viga", "viga", palavras=("VigaCalc", "isolada")),
+                                            _g("calculadora.pilar", "Pilar", "pilar", palavras=("isolado", "flexão")),
+                                            _g("calculadora.laje", "Laje", "laje", palavras=("isolada",)))),
+            GrupoRibbon("Lajes", (_g("calculadora.puncao", "Punção", "laje_ponto_interno",
+                                     palavras=("CalcPunc", "pilar", "laje lisa")),)),
+            GrupoRibbon("Fundações", (_g("calculadora.sapata", "Sapata", "fundacoes", palavras=("SapataCalc",)),
+                                      _g("calculadora.alavanca", "Viga alavanca", "fundacoes",
+                                         palavras=("divisa", "SapataCalc")),
+                                      _g("calculadora.bloco", "Bloco sobre estacas", "fundacoes",
+                                         palavras=("FundaCalc", "Nokkentved", "estacas")))),
+            GrupoRibbon("Contenções", (_g("calculadora.muro", "Muro de arrimo", "muro_arrimo",
+                                          palavras=("MuroCalc", "empuxo")),)),
+            GrupoRibbon("Escadas", (_g("calculadora.escada", "Escada", "escada", palavras=("lance",)),)),
+            GrupoRibbon("Protensão", (_g("calculadora.viga_protendida", "Viga protendida", "cabos",
+                                         palavras=("FNSvigas", "cabos")),
+                                      _g("calculadora.laje_protendida", "Laje protendida", "cabos",
+                                         palavras=("cordoalhas", "cabos")))),
+        )),
     )),
 )
 

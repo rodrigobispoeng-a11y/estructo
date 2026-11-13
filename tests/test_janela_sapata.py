@@ -153,3 +153,36 @@ def test_contorno_poligonal_fica_enquanto_a_caixa_nao_muda(qtbot):
     assert len(sd_dados(j).pilares[0][1]) == 5
     j.linhas_pilar[0]["bx"].setValue(50.0)                     # mudou a caixa: vira o retângulo dos campos
     assert len(sd_dados(j).pilares[0][1]) == 4
+
+
+def test_malha_do_dimensionamento_mantida_pelos_campos(qtbot):
+    # P.6a4c: posições dadas e trecho da plataforma vêm do arquivo; mudar outro campo não as perde, mudar n tira as
+    # posições (não há mais uma por barra)
+    import dataclasses
+    from estructo.aplicacoes import sapata as sp
+    from estructo.aplicacoes import sapata_desenho as sd
+    from estructo_ui.janelas.sapata import dados_iniciais
+    malhas = {"inferior_x": sp.Malha(12.5, 4, 0.4, coordenadas=(-0.6, -0.2, 0.2, 0.6)),
+              "superior_x": sp.Malha(10.0, 5, 0.15, trecho=(-0.5, 0.5), vao=(-0.3, 0.3))}
+    j = JanelaSapata(sd.novo(dataclasses.replace(dados_iniciais(), malhas=malhas)))
+    qtbot.addWidget(j)
+    j.h.setValue(70.0)
+    m = sd_dados(j).malhas
+    assert m["inferior_x"].coordenadas == (-0.6, -0.2, 0.2, 0.6) and m["superior_x"].vao == (-0.3, 0.3)
+    _u, _b, n, _s = j.malhas["inferior_x"]
+    n.setValue(5)
+    m = sd_dados(j).malhas
+    assert m["inferior_x"].coordenadas is None and m["superior_x"].trecho == (-0.5, 0.5)
+
+
+def test_estribos_do_arquivo_mantidos_pelos_campos(qtbot):
+    # P.6a4d1: os estribos vêm do dimensionamento (arquivo); mudar um campo refaz a sapata com eles
+    import dataclasses
+    from estructo.aplicacoes import sapata as sp
+    from estructo.aplicacoes import sapata_desenho as sd
+    from estructo_ui.janelas.sapata import dados_iniciais
+    e = sp.Estribos(8.0, 0.15, ((0.30, 0.0, 0.45, 0.0),))
+    j = JanelaSapata(sd.novo(dataclasses.replace(dados_iniciais(), estribos=e)))
+    qtbot.addWidget(j)
+    j.h.setValue(70.0)
+    assert sd_dados(j).estribos == e and 3 in {p.marca for p in rf.posicoes(j.vista.doc, "S1")}

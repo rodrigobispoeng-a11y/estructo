@@ -117,6 +117,9 @@ Perguntas de produto ainda abertas no PLANEJAMENTO (seção 21): tipo de acesso 
   opção «formato da família»; quantidades, comprimentos e pesos exatos, geometria ±0,1 cm, arranjo da folha não
   comparado.
 - Estado: aberta. AGUARDA VALIDAÇÃO do Eng. Rodrigo antes do primeiro caso comparativo.
+- 12/11/2026: o Eng. Rodrigo pediu o detalhe da sapata igual ao DXF do SapataCalc (`armadura-S1.dxf`): o
+  «formato da família» passou a ser o da aplicação de sapata e de viga alavanca. Seguem abertas as tolerâncias da
+  comparação e as diferenças da D-157.
 
 ---
 
@@ -250,6 +253,37 @@ Perguntas de produto ainda abertas no PLANEJAMENTO (seção 21): tipo de acesso 
 
 ## D-227 — "M1d,mín altera MB" e envoltória mínima com 2ª ordem (aberta, 12/11/2026, U.5)
 
+- Roteiro de teste no TQS: CT-D1, rodadas D1-3 e D1-3b (`docs/validacao/casos/ROTEIROS-DECISOES-TQS.md`, 2.8).
+- Resultado do TQS (CT-D1 no TQS V26.8.42, rodada D1-3, 13/11/2026; números em `privado/CT-D/RESULTADOS-CT-D1-0.md`): num lance com
+  |M_B| < M1d,mín < M_A, o relatório do TQS dá αb = 0,6 + 0,4·M_B/M_A com o M_B real e o limite de 0,4 (0,400 no caso),
+  e não 1,0. O TQS segue a leitura (2) (só o maior extremo abaixo do mínimo leva a αb = 1). Para a paridade, o perfil
+  TQS do Estructo usa a opção `maior_extremo`; a escolha do padrão de projeto continua com o Eng. Rodrigo. Nessa
+  rodada o critério do TQS "Aplicação do M1d,mín" [K132] (Critérios > Concreto > Elem. Estruturais > Pilar > Esforços >
+  Imperf. geométricas) estava em "Não altera MB" (print de 12/11/2026 20h39); a outra opção é "Altera MB em certos
+  casos". Falta o efeito dela (D1-3b).
+- Ajuda do K132 (print de 12/11/2026 20h41, figura do TQS na pasta privada): seis situações do diagrama de 1ª ordem no
+  lance (I a VI), com o mínimo como linhas tracejadas. Em I, IV e VI as duas opções são iguais; em II, III e V
+  (extremo M_B abaixo do mínimo, inclusive com sinal oposto ao de M_A) a opção "Altera" troca o M_B pelo mínimo antes
+  de calcular, e a "Não altera" mantém o diagrama original. O caso do P4 na D1-3 é a situação II. O valor e o sinal
+  que o TQS põe no lugar do M_B ficam para a D1-3b.
+- Resultado da D1-3b (CT-D1 no TQS V26.8.42, 13/11/2026; mesmo edifício da D1-3, K132 em "Altera MB em certos
+  casos"; números em `privado/CT-D/RESULTADOS-CT-D1-0.md`): os momentos de topo e base não mudam; muda o αb e o momento
+  do MEIO, que o TQS lista como αb·M_A. Regra que reproduz os 400 valores de αb do P4 (2 lances, x e y, diferença
+  ≤ 0,005), com M_A o maior extremo em valor absoluto e s o sinal de M_A:
+  1. |M_A| < M1d,mín: αb = 1 (igual nas duas opções).
+  2. M_B com sinal oposto ao de M_A (curvatura dupla), qualquer |M_B|: M_B' = M_B + s·M1d,mín (o diagrama inteiro
+     desloca do mínimo para o lado de M_A).
+  3. M_B com o mesmo sinal de M_A e |M_B| < M1d,mín: M_B' = s·M1d,mín.
+  4. Mesmo sinal com |M_B| ≥ M1d,mín: não apareceu no caso (sem alteração, pela ajuda).
+  Depois αb = 0,6 + 0,4·M_B'/M_A, entre 0,4 e 1,0. Exemplo, P4 lance 1, comb. 1, x: M_A = 47,0, M_B = −27,9,
+  M1d,mín = 41,8 tf·cm → M_B' = 13,9 → αb = 0,718 (0,400 com "Não altera"). Comb. 20: M_A = 53,9, M_B = 2,4,
+  mínimo 46,3 → M_B' = 46,3 → αb = 0,944. A previsão do roteiro (0,96 ou 0,40) não se confirmou: o TQS não troca M_B
+  pelo mínimo com o sinal de M_A na curvatura dupla, ele soma o mínimo. A regra 2 vale até com |M_B| > M1d,mín
+  (comb. 14: −51,2 com mínimo 47,6 → αb 0,579 em vez de 0,4), o que vai além das situações da ajuda e não tem apoio
+  no texto da 15.8.2; é a opção menos conservadora (αb maior, λ1 maior). Proposta: o padrão do Estructo fica sem a
+  alteração (leitura (2), igual ao "Não altera" do TQS); a regra acima entra como opção de paridade `altera_mb_tqs`,
+  marcada como critério do TQS e não da norma.
+
 - Data: 12/11/2026. Item: U.5 (proposta em `docs/pilares/PROPOSTA-PILARES.md`).
 - Proposta: Pela 11.3.3.4.3, comparar o momento de 1ª ordem com o mínimo por direção e, na seção retangular, usar a envoltória elíptica; na leitura conservadora, quando o mínimo governa, αb = 1. O critério do TQS que altera MB fica como opção de paridade.
 - U.5 (12/11): o caso d) da 15.8.2 ("momentos menores que o mínimo") admite duas leituras. (1) Basta um extremo
@@ -382,6 +416,23 @@ Perguntas de produto ainda abertas no PLANEJAMENTO (seção 21): tipo de acesso 
   (hoje não há aviso) e a ligação deve ser automática ao lançar o bloco sob o pilar (Q.2b2)?
 
 ## D-215 — Combinações do bloco: desaprumo, caso misto do TQS e sinal de Mz (respondida em parte, 13/11/2026, Q.4)
+
+- Roteiro de teste no TQS: CT-D1, rodadas D1-0 e D1-5 (`docs/validacao/casos/ROTEIROS-DECISOES-TQS.md`, 2.7).
+- Resultado (CT-D1 no TQS V26.8.42, rodada D1-0, 12/11/2026 20h14; números só na pasta privada, `privado/CT-D/RESULTADOS-CT-D1-0.md`): (1) nas combinações ELU do pórtico o desaprumo entra com o mesmo
+  coeficiente das permanentes (1,0 antes do γ) em todas, inclusive com o vento principal e com 0,6·vento; logo ψ = 1,
+  não 0,6. O TQS gera os 16 pares desaprumo × vento (todas as direções) e também as combinações sem desaprumo.
+  (2) Ângulos: vento 0° = +X, 90° = +Y; o desaprumo é aplicado como momentos nos nós (soma horizontal nula) e o
+  Desaprumo (n) tem a mesma direção do Vento (n). (3) Mz: ver o resultado da D1-4 abaixo.
+- Resultado do item 3 (CT-D1 no TQS V26.8.42, rodada D1-4, 13/11/2026; tabela da "Planta de cargas" do Pórtico-TQS,
+  casos Vento 90° e 0°, sistema global, sem módulo; captura na pasta privada): a listagem do pórtico (`FOR0001.Lst`)
+  dá a reação do apoio sobre a estrutura, com a regra da mão direita nos eixos globais (Z para cima). A planta de
+  cargas, que é o que vai para a fundação, dá a ação da estrutura no apoio. Fx, Fy, Mx, My e Mz saem com o sinal
+  trocado em relação à listagem, ainda na mão direita global, e Fz sai positivo para baixo (compressão), igual ao FZ
+  da listagem. As notas da tabela dizem a mesma coisa: momento positivo gira o apoio no sentido horário em torno do
+  eixo, olhando no sentido do eixo. O Mz deste edifício é nulo (−0,00 na planta e 0,00 na listagem), então o sinal do
+  Mz vem da convenção comum aos três momentos e do sinal do zero, não de um valor medido. Conclusão: a hipótese 3 está
+  confirmada. A entrada de esforços no bloco usa a ação na fundação, mão direita global para Mx, My e Mz e Fz positivo
+  de compressão. Um caso com Mz não nulo ainda seria bom para fechar de vez.
 
 - Data: 12/11/2026. Itens: Q.4a e Q.4b.
 - Perguntas:
@@ -606,6 +657,24 @@ Perguntas de produto ainda abertas no PLANEJAMENTO (seção 21): tipo de acesso 
 
 ## D-185 — Vínculo do pilar: apoio na grelha, base do pórtico e elástico independente (aberta, 12/11/2026, S.2b2b)
 
+- Roteiro de teste no TQS: CT-D1, rodadas D1-2 e D1-3 (`docs/validacao/casos/ROTEIROS-DECISOES-TQS.md`, 2.4).
+- Resposta da pergunta 1 (print da janela "Dados de pilares" do TQS V22, aba Grelha/Pavimento, enviado pelo Eng. Rodrigo
+  em 12/11/2026 20h27): no "Apoio elástico independente" os campos de mola ficam bloqueados; a ajuda da janela diz que
+  cada viga se apoia independentemente e que a rigidez depende da geometria da interseção e dos critérios. Ou seja, é
+  o G7 por viga (fórmula medida no CT-D1, D-183), não uma mola digitada repartida. Só o "elástico contínuo" recebe
+  molas digitadas. O bloqueio K3-ELASTICO-INDEPENDENTE do Estructo deve virar o G7 por viga.
+- Resultado da rodada D1-2 (CT-D1 no TQS V26.8.42, 13/11/2026; números em `privado/CT-D/RESULTADOS-CT-D1-0.md`): "elástico contínuo"
+  vira um nó único no centroide com as molas digitadas nos eixos globais (rotação X, rotação Y, translação Z), em
+  todas as plantas marcadas; a laje junto do pilar continua com a mola G11. "Articulado independente" vira um nó por
+  viga com só Z preso. Pergunta 2: no pórtico, a base e a flexibilização das ligações ficam iguais às da rodada padrão:
+  o vínculo da aba Grelha/Pavimento não chega ao pórtico; a base vem dos critérios do pórtico ("coef. padrão de mola",
+  0 = restrito). O gerador do pórtico do Estructo deve parar de ler o `Pilar.vinculo` na base.
+- Onde fica a base no TQS (print da aba Pórtico de "Dados de pilares", Eng. Rodrigo, 12/11/2026 20h34): por pilar, cada
+  um dos seis graus de liberdade da base pode ser Padrão (critério do pórtico), Articulado, Elástico (valor) ou
+  Recalque, com gap + e −; e "Articular o pilar" (Padrão, Base e topo, Base, Topo) solta rotações nas pontas da barra.
+  Proposta para o Estructo: separar o vínculo da base no pórtico (por pilar, seis graus) do apoio na grelha.
+- Estado: respondida pelo TQS em 13/11/2026 (perguntas 1 e 2).
+
 - Pelo print do TQS V22 (D-183), os cinco modelos do vínculo do pilar estão na aba Grelha/Pavimento: são o apoio do
   pilar na grelha da planta. O S.2b2b passou a ler o `Pilar.vinculo` na grelha: "Conforme critérios" segue G7/G11;
   "Articulado contínuo" é um nó no centroide só com UZ (vigas e lajes); "Articulado independente", um apoio só UZ por
@@ -626,7 +695,20 @@ Perguntas de produto ainda abertas no PLANEJAMENTO (seção 21): tipo de acesso 
   do TQS mostra rotação em X e em Y. Se os dois valores puderem diferir, falta um campo e o eixo (local do pilar ou
   global) vira pergunta.
 
-## D-184 — Carga de outro elemento na barra de viga da grelha, na transferência ao pórtico (hipótese adotada, 12/11/2026, S.3b)
+## D-184 — Carga de outro elemento na barra de viga da grelha, na transferência ao pórtico (respondida pelo CT-D1, 13/11/2026, S.3b)
+
+- Roteiro de teste no TQS: CT-D1, rodada D1-0 (`docs/validacao/casos/ROTEIROS-DECISOES-TQS.md`, 2.5). O `.POR` do
+  Mod-Padrão já mostra a carga lançada na viga chegando ao pórtico como carga distribuída (pré-análise, seção 0).
+- Resultado (CT-D1 no TQS V26.8.42, rodada D1-0, 12/11/2026 20h14; números só na pasta privada, `privado/CT-D/RESULTADOS-CT-D1-0.md`): a carga lançada na viga, inteira ou parcial, vai ao pórtico como `FUZLL`
+  na barra da viga, no trecho exato (distâncias ao início e ao fim da barra), mais o peso próprio; a carga da laje vai
+  pela grelha como forças e momentos concentrados nos nós da grelha (`FCZLL`, `MCXLL`, `MCYLL`). A hipótese S3-TRANSFERIDA
+  (resultante no meio da barra da grelha) difere do TQS para carga lançada na viga: trocar por carga distribuída
+  parcial no pórtico.
+- Correção (13/11/2026, captura do Eng. Rodrigo): a ③ foi lançada como carga linear na laje L1 sobre o eixo da V3,
+  como pedido. O TQS a passou sozinho para a viga: na listagem de cargas do Tipo ela aparece em "Cargas em vigas"
+  (V3, distribuída parcial), e no pórtico vira `FUZLL` na barra da V3, igual à parede lançada na viga. Logo, carga
+  linear lançada na laje que cai sobre uma viga é tratada pelo TQS como carga na viga. A K.4d (parede sobre a viga como
+  carga na barra de viga) segue o TQS; falta só trocar a resultante no meio por carga distribuída parcial no pórtico.
 
 - A K.4d põe a parede que corre sobre a viga (e o S.3b trata do mesmo jeito a escada e qualquer carga de outro elemento
   aplicada na barra de viga da grelha) como carga uniforme na barra de viga da grelha. Na transferência, essa carga
@@ -641,6 +723,25 @@ Perguntas de produto ainda abertas no PLANEJAMENTO (seção 21): tipo de acesso 
   viga do pórtico, ou pela grelha)?
 
 ## D-183 — Rigidez das molas de apoio G7, G11 e P1 e agregado do concreto no solver (aberta, 12/11/2026, S.2b1)
+
+- Roteiro de teste no TQS: CT-D1, rodadas D1-0, D1-1 e D1-1b (`docs/validacao/casos/ROTEIROS-DECISOES-TQS.md`, 2.3).
+  Pré-análise dos `.GRE` do Mod-Padrão (12/11/2026, números só na pasta privada): todas as molas G7 batem com
+  flexão = 4·E·(LEPMOL·bw)·d³/12·Σ(1/Lᵢ)/REDMOL, rotação em torno do eixo da viga = E·I do pilar inteiro·Σ(1/Lᵢ) e
+  Z = E·A/L do lance de baixo, com Σ sobre o lance de baixo e o de cima quando o pilar continua. Falta confirmar o
+  divisor da torção, o limite de LEPMOL·bw e a P1 do pórtico.
+- Resultado (CT-D1 no TQS V26.8.42, rodada D1-0, 12/11/2026 20h14; números só na pasta privada, `privado/CT-D/RESULTADOS-CT-D1-0.md`): o `GREFOR.LST` lista a conta de cada apoio (Leqv, Lapo, Capo, KRX, KRY) e todos
+  os oito apoios batem com: KRX (rotação em torno do eixo da viga) = 4·E·Capo·Lapo³/12·Σ(1/Lᵢ)/REDMOL; KRY (flexão da
+  viga) = 4·E·Leqv·Capo³/12·Σ(1/Lᵢ)/REDMOL, com **Leqv = mín(LEPMOL·bw; Lapo)** (o limite existe: no pilar em L,
+  1,5 × 0,15 > 0,20 dá 0,20); KZ = E·A/L_inferior/REDMOZ. Lapo = largura do pilar no apoio, Capo = comprimento do pilar
+  ao longo da viga (no pilar em L, os da aba em que a viga chega). O REDMOL divide também o KRX (o Mod-Padrão, com
+  REDMOL 4, dá E·I·Σ). O G7 fica respondido. A P1 do pórtico ainda não fecha: os campos das barras de offset são
+  proporcionais ao KRY da grelha, mas a constante falta (rodada D1-1b).
+- Resultado da rodada D1-1 (REDMOL 2, LEPMOL 2 na grelha e no pórtico, 13/11/2026): os oito apoios batem de novo,
+  inclusive os três em que 2·bw passa da largura do pilar (limite confirmado). P1 do pórtico decifrada: o TQS põe nas
+  pontas das vigas um trecho de 0,10 m com inércia I = 0,75·Leqv·Capo³/12·Σ(1/Lᵢ)/REDMOL·(E_grelha/E_pórtico), com
+  Leqv = mín(LEPMOV·bw; Lapo); confere em todos os apoios do Tipo e da Cobertura nas duas rodadas. Fica a explicar o
+  0,75 (constante empírica medida, não inventada; a D1-1b não é mais necessária para a fórmula).
+- Estado: respondida pelo TQS em 13/11/2026 (G7 e P1); G11 com a frente Análise (D-186).
 
 - O snapshot guarda as molas de apoio da grelha (G7: pilar fictício da largura da viga × LEPMOL, divisor REDMOL; G11:
   divisores 4 e 4) e a flexibilização viga–pilar do pórtico (P1/P2, LEPMOL 1,5) só como regra: pela ajuda do V22 a
@@ -692,7 +793,18 @@ Perguntas de produto ainda abertas no PLANEJAMENTO (seção 21): tipo de acesso 
   de cargas reparte o total da viga pelos trechos deformáveis, então o total não se perde; a dúvida é só onde ele
   é aplicado. Conferir na primeira comparação com o TQS se ele carrega o trecho rígido.
 
-## D-181 — Deformação por cortante no elemento de barra do pórtico (aberta, 12/11/2026, S.1)
+## D-181 — Deformação por cortante no elemento de barra do pórtico (respondida pelo CT-D3, 13/11/2026, S.1)
+
+- Roteiro de teste no TQS: CT-D3 (`docs/validacao/casos/ROTEIROS-DECISOES-TQS.md`, seção 4).
+- Resultado (CT-D3 no TQS V26.8.42, 13/11/2026; pilar 200 × 20 com 100 tf em x no topo, Visualizador de Pórticos;
+  captura e números na pasta privada): o pórtico do TQS **não** considera a deformação por cortante (Euler-Bernoulli).
+  No topo ele dá 0,49 cm. A previsão sem cortante é 0,486 cm: flexão com I × 0,8 e E = 1,1·Ecs/10, mais 0,200 cm da mola
+  horizontal da base, de 50 000 tf/m, que vem do critério do pórtico. Com cortante (κ = 5/6) seriam 0,559 cm. Os pontos
+  intermediários do pilar (0,21, 0,24, 0,29, 0,35 e 0,41 cm a cada 0,5 m) batem com a elástica sem cortante, e não com
+  as variantes com cortante nem com I cheia. As colunas 2 e 3 das SECOES são as inércias (no ELU já × 0,8; no ELS
+  zeradas, e então a inércia sai das dimensões), e não áreas de cortante.
+- Estado: respondida pelo TQS em 13/11/2026. A hipótese atual (sem cortante) dá a paridade; a cortante fica como opção
+  física do backend, desligada no perfil TQS.
 
 - O protótipo do ADR-0009 usa Euler-Bernoulli (sem deformação por cortante). Em vigas altas e pilares-parede a
   cortante muda a rigidez; não se sabe se o pórtico e a grelha do TQS a consideram (o significado das colunas 2 e 3
@@ -701,6 +813,12 @@ Perguntas de produto ainda abertas no PLANEJAMENTO (seção 21): tipo de acesso 
   Rodrigo junto do aceite do ADR-0009; conferir na primeira comparação com o TQS.
 
 ## D-180 — Constante de torção de pilar poligonal com lado inclinado (hipótese adotada, 12/11/2026, K.2e5a)
+
+- Roteiro de teste no TQS: CT-D1, rodada D1-0, pilar P1 em L (`docs/validacao/casos/ROTEIROS-DECISOES-TQS.md`, 2.6).
+- Resultado (CT-D1 no TQS V26.8.42, rodada D1-0, 12/11/2026 20h14; números só na pasta privada, `privado/CT-D/RESULTADOS-CT-D1-0.md`): no pórtico o TQS põe o pilar poligonal nos eixos principais (inércias
+  principais × 0,8) e J = 1·10⁻⁵ m⁴, valor simbólico: despreza a torção. Nenhuma das quatro hipóteses do roteiro.
+  Para a paridade, o perfil TQS do Estructo deve usar J desprezível em pilar poligonal (decisão da frente Análise; o J
+  de Prandtl continua sendo o valor físico).
 
 - Antes: erro K2-SECAO ("sem regra de torção até a integração numérica"). Agora J sai da função de tensão de Prandtl
   (−∇²φ = 2 na seção, φ = 0 no contorno, J = 2∫φ dA; Timoshenko & Goodier, 3.ª ed., cap. 10) por elementos

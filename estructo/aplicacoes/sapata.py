@@ -34,6 +34,8 @@ NOME_MALHA = {"inferior_x": "Malha inferior, barras paralelas a x",
               "superior_y": "Malha superior, barras paralelas a y"}
 BARRA_COMERCIAL = 1200.0          # cm
 PONTA_GANCHO_90 = 8.0             # ø: ponta reta do gancho a 90° (NBR 6118:2023 9.4.2.3)
+PONTA_ESTRIBO = 5.0               # ø: ponta reta do gancho a 135° do estribo (NBR 6118:2023 9.4.6.1)
+PONTA_ESTRIBO_MIN = 5.0           # cm, mínimo dessa ponta (9.4.6.1)
 
 
 def br_num(v: float, casas: int = 2) -> str:
@@ -63,6 +65,16 @@ def pino_gancho_cm(phi_mm: float, aco: str) -> float | None:
     return None if d is None else d / 10.0
 
 
+def gancho_estribo_cm(phi_mm: float, aco: str) -> float | None:
+    """cm de cada gancho do estribo fechado, além das medidas externas b × h (SapataCalc rules.gancho_estribo): gancho a
+    135° com ponta reta max(5ø; 5 cm) (NBR 6118:2023 9.4.6.1) mais o arco da dobra no eixo, (135/360)·π·(D + ø), com o
+    pino D da Tabela 9.2. None sem pino na tabela."""
+    d = br.pino_minimo(phi_mm, aco, "estribo")
+    if d is None:
+        return None
+    return max(PONTA_ESTRIBO * phi_mm / 10.0, PONTA_ESTRIBO_MIN) + 135.0 / 360.0 * math.pi * (d + phi_mm) / 10.0
+
+
 def perna_minima_gancho(phi_mm: float, aco: str) -> float | None:
     """cm: perna externa mínima da barra com gancho a 90°, 8ø + D/2 + ø (NBR 6118:2023 9.4.2.3, Tabela 9.1)."""
     d = pino_gancho_cm(phi_mm, aco)
@@ -74,6 +86,26 @@ class Malha:
     phi: float                     # mm
     n: int
     s: float                       # m, espaçamento do dimensionamento
+    # P.6a4c (SapataCalc): na associada o dimensionamento pode dar as posições das barras (m, no eixo de distribuição,
+    # origem no centro; a malha mínima só fora das faixas sob os pilares) ou o trecho de distribuição e o vão da barra
+    # (m; a malha no topo plano da plataforma da trapezoidal). Sem eles, a malha cobre a base inteira.
+    coordenadas: tuple | None = None
+    trecho: tuple | None = None
+    vao: tuple | None = None
+
+
+def _numeros(v) -> bool:
+    return isinstance(v, (tuple, list)) and all(isinstance(x, (int, float)) and not isinstance(x, bool)
+                                                and math.isfinite(x) for x in v)
+
+
+@dataclass(frozen=True)
+class Estribos:
+    """P.6a4d1: malha única de estribos (punção e cortante juntos, SapataCalc design.malha_transversal). O
+    dimensionamento dá a grade (s igual nas duas direções) e os pares de ramos de cada estribo fechado."""
+    phi: float                     # mm
+    s: float                       # m, grade
+    pares: tuple                   # ((x0, y0, x1, y1), ...) m, os dois ramos de cada estribo, a s um do outro
 
 
 @dataclass(frozen=True)
@@ -108,6 +140,7 @@ class SapataDados:
     # folga sem valor padrão; o desenho recusa a trapezoidal com pilares e sem folga)
     folga: float | None = None
     faixas: dict = field(default_factory=dict)     # P.6a4a: {id do pilar: FaixaPilar}
+    estribos: Estribos | None = None               # P.6a4d1
 
 
 def validar(d: SapataDados) -> list[str]:
@@ -173,6 +206,105 @@ def validar(d: SapataDados) -> list[str]:
             erros.append(f"{chave}: bitola, quantidade e espaçamento devem ser positivos")
         elif d.aco in BITOLAS and not any(abs(m.phi - b) < 1e-9 for b in BITOLAS[d.aco]):
             erros.append(f"{chave}: ø{br_num(m.phi, 1)} não é bitola nominal do {d.aco} (NBR 7480)")
+        else:
+            erros += _erros_trechos(d, chave, m)
+    if d.estribos is not None:
+        erros += _erros_estribos(d)
+    return erros
+
+
+def _erros_estribos(d: SapataDados) -> list:
+    e = d.estribos
+    if not (isinstance(e, Estribos) and _numeros((e.phi, e.s)) and e.phi > 0 and e.s > 0
+            and isinstance(e.pares, (tuple, list)) and e.pares):
+        return ["estribos: bitola, grade positiva e ao menos um par de ramos"]
+    if d.aco in BITOLAS and not any(abs(e.phi - b) < 1e-9 for b in BITOLAS[d.aco]):
+        return [f"estribos: ø{br_num(e.phi, 1)} não é bitola nominal do {d.aco} (NBR 7480)"]
+    if d.aco in BITOLAS and br.pino_minimo(e.phi, d.aco, "estribo") is None:
+        return [f"estribos: ø{br_num(e.phi, 1)} sem pino na Tabela 9.2 para o {d.aco}"]
+    erros, ramos = [], set()
+    mx, my = d.B / 2 - d.cobrimento - e.phi / 2000, d.L / 2 - d.cobrimento - e.phi / 2000
+    for k, par in enumerate(e.pares, start=1):
+        if not (_numeros(par) and len(par) == 4):
+            erros.append(f"estribo {k}: par de ramos (x0, y0, x1, y1) em m")
+            continue
+        x0, y0, x1, y1 = par
+        dx, dy = abs(x1 - x0), abs(y1 - y0)
+        if not ((dx < 1e-6 or dy < 1e-6) and abs(max(dx, dy) - e.s) < 1e-4):
+            erros.append(f"estribo {k}: os ramos ficam a s = {br_num(e.s * 100, 1)} cm, alinhados em x ou em y")
+        for x, y in ((x0, y0), (x1, y1)):
+            if abs(x) > mx + 1e-9 or abs(y) > my + 1e-9:
+                erros.append(f"estribo {k}: ramo em ({br_num(x)}; {br_num(y)}) além do cobrimento da base")
+            chave = (round(x, 4), round(y, 4))
+            if chave in ramos:
+                erros.append(f"estribo {k}: ramo em ({br_num(x)}; {br_num(y)}) repetido (estribos sobrepostos)")
+            ramos.add(chave)
+        # revisão do P.6a4d1: perto da borda da trapezoidal a altura de 5 em 5 cm cai a zero
+        if d.h0 is None or (d.pilares and d.folga is not None):
+            if altura_estribo(d, par) <= 0:
+                erros.append(f"estribo {k}: altura nula na borda da trapezoidal (espessura − 2c abaixo de 5 cm)")
+    return erros
+
+
+def plataforma(d: SapataDados) -> tuple:
+    """(x0, x1, y0, y1) m: a base na retangular; na trapezoidal, a caixa dos pilares mais a folga, limitada à base."""
+    bx, ly = d.B / 2, d.L / 2
+    if d.h0 is None:
+        return (-bx, bx, -ly, ly)
+    if not d.pilares or d.folga is None:
+        raise ValueError("sapata trapezoidal: informe os pilares e a folga da plataforma")
+    pts = [q for _, c in d.pilares for q in c]
+    g = d.folga
+    return (max(min(q[0] for q in pts) - g, -bx), min(max(q[0] for q in pts) + g, bx),
+            max(min(q[1] for q in pts) - g, -ly), min(max(q[1] for q in pts) + g, ly))
+
+
+def espessura(d: SapataDados, x: float, y: float) -> float:
+    """m, altura da sapata no ponto (SapataCalc forma.espessura): h na plataforma; fora dela, h0 + (h − h0)·min(fx, fy),
+    com f caindo linearmente de 1 na borda da plataforma a 0 na borda da base."""
+    if d.h0 is None:
+        return d.h
+    x0, x1, y0, y1 = plataforma(d)
+
+    def frac(u, a, b, meia):
+        if a <= u <= b:
+            return 1.0
+        borda, ext = (a, -meia) if u < a else (b, meia)
+        return max(0.0, min(1.0, (ext - u) / (ext - borda))) if abs(ext - borda) > 1e-12 else 0.0
+    return d.h0 + (d.h - d.h0) * min(frac(x, x0, x1, d.B / 2), frac(y, y0, y1, d.L / 2))
+
+
+def _erros_trechos(d: SapataDados, chave: str, m: Malha) -> list:
+    """Posições dadas, trecho de distribuição e vão da barra (P.6a4c) dentro da base."""
+    erros = []
+    eixo = chave.split("_")[1]
+    meia_d = (d.L if eixo == "x" else d.B) / 2               # barras paralelas a x: distribuídas em y
+    meia_b = (d.B if eixo == "x" else d.L) / 2
+    if m.coordenadas is not None:
+        if not (_numeros(m.coordenadas) and len(m.coordenadas) == m.n):
+            erros.append(f"{chave}: posições das barras devem ser {m.n} números")
+        elif any(abs(c) > meia_d - d.cobrimento - m.phi / 2000 + 1e-9 for c in m.coordenadas):
+            erros.append(f"{chave}: posições das barras passam do cobrimento da base")
+    for nome, faixa, meia in (("trecho", m.trecho, meia_d), ("vão", m.vao, meia_b)):
+        if faixa is not None and not (_numeros(faixa) and len(faixa) == 2 and faixa[0] < faixa[1]
+                                      and -meia - 1e-9 <= faixa[0] and faixa[1] <= meia + 1e-9):
+            erros.append(f"{chave}: {nome} deve ser (início, fim) crescente dentro da base")
+    if not erros and m.coordenadas is None:
+        # as n barras a s cabem no vão de distribuição (base inteira ou trecho), com a face da última barra no
+        # cobrimento: as mesmas coordenadas do detalhamento (revisão do P.6a4c; o furo vinha do P.6a1)
+        cob = d.cobrimento * 100
+        if m.trecho is not None:
+            t0, t1 = (v * 100 for v in m.trecho)
+            coords = [u + (t0 + t1) / 2 for u in _coords_malha(t1 - t0, cob, m.phi, m.n, m.s * 100)]
+        else:
+            t0, t1 = -meia_d * 100, meia_d * 100
+            # sem a folga das dobras: ela só tira milímetros do espaçamento no desenho (DET-3), não acomoda barra a
+            # mais; com ela a conta redistribuiria e o rótulo C/s mentiria (revisão do P.6a4c, 2ª rodada)
+            coords = _coords_malha(t1 - t0, cob, m.phi, m.n, m.s * 100)
+        if coords[-1] + m.phi / 20 > t1 - cob + 1e-6 or coords[0] - m.phi / 20 < t0 + cob - 1e-6:
+            onde = "no trecho" if m.trecho is not None else "na base"
+            erros.append(f"{chave}: {m.n} barras a {br_num(m.s * 100, 1)} cm não cabem {onde} "
+                         "(face da última barra além do cobrimento)")
     return erros
 
 
@@ -191,6 +323,7 @@ class Posicao:
     coordenadas: list              # cm, eixo de cada barra no eixo de distribuição (origem no centro)
     origem: str
     pilar: str | None = None       # P.6a4a: faixa transversal sob este pilar
+    centro: float = 0.0            # cm, P.6a4c: meio da barra ao longo dela (barra só no vão da plataforma)
 
     @property
     def segmentos(self) -> list:
@@ -220,14 +353,59 @@ class Posicao:
 
 
 @dataclass
+class PosicaoEstribo:
+    """Estribos fechados iguais da malha única (SapataCalc PosicaoEstribo), em cm: b × h externos, dois ganchos a 135°.
+    Na trapezoidal a altura varia de estribo para estribo; h é a maior e o comprimento, a média."""
+    nome: str
+    phi: float                     # mm
+    b: int                         # cm, externo: s + ø
+    alturas: list                  # cm, h de cada estribo
+    gancho: int                    # cm, cada gancho
+    tracos: list                   # cm, (x0, y0, x1, y1): os ramos de cada estribo na planta
+    espacamento: float             # cm, grade
+    origem: str
+
+    @property
+    def quantidade(self) -> int:
+        return len(self.tracos)
+
+    @property
+    def h(self) -> int:
+        return max(self.alturas)
+
+    @property
+    def variavel(self) -> bool:
+        return len(set(self.alturas)) > 1
+
+    def comprimento_de(self, altura: int) -> int:
+        return 2 * (self.b + altura) + 2 * self.gancho
+
+    @property
+    def comprimento(self) -> float:
+        return sum(self.comprimento_de(a) for a in self.alturas) / len(self.alturas)
+
+    @property
+    def rotulo(self) -> str:
+        c = self.comprimento
+        texto = str(int(round(c))) if abs(c - round(c)) < 1e-9 else br_num(c, 1)
+        return f"{self.quantidade} {self.nome} φ {br_num(self.phi, 1)} C={texto}"
+
+    @property
+    def massa(self) -> float:
+        """kg, nominal, sem perdas: a soma estribo a estribo (a altura de cada um)."""
+        return sum(self.comprimento_de(a) for a in self.alturas) / 100.0 * massa_linear(self.phi)
+
+
+@dataclass
 class ArmacaoSapata:
     dados: SapataDados
     posicoes: list
     avisos: list
+    estribos: list = field(default_factory=list)   # P.6a4d1: PosicaoEstribo, numeradas depois das de flexão
 
     @property
     def massa(self) -> float:
-        return sum(p.massa for p in self.posicoes)
+        return sum(p.massa for p in self.posicoes) + sum(e.massa for e in self.estribos)
 
 
 def _coords_malha(span: float, cob: float, phi: float, n: int, s: float, folga: float = 0.0) -> list:
@@ -272,22 +450,59 @@ def detalhar(d: SapataDados) -> ArmacaoSapata:
         if m is None:
             continue
         face, eixo = chave.split("_")
-        if face == "superior" and trap:
+        if face == "superior" and trap and m.trecho is None:
             avisos.append(f"{NOME_MALHA[chave]}: armadura superior em sapata trapezoidal não detalhada (faces "
                           "inclinadas); detalhe à parte.")
             continue
         span_d = L if eixo == "x" else B
         vao = B if eixo == "x" else L
-        coords = _coords_malha(span_d, cob, m.phi, m.n, m.s * 100, _folga_dobra(d.malhas, chave, d.aco))
+        origem, centro, altura = NOME_MALHA[chave], 0.0, hb
+        if m.trecho is not None:                       # topo plano da plataforma (SapataCalc "trecho")
+            t0, t1 = (v * 100 for v in m.trecho)
+            coords = [u + (t0 + t1) / 2 for u in _coords_malha(t1 - t0, cob, m.phi, m.n, m.s * 100)]
+            origem += ", no topo plano da plataforma"
+        elif m.coordenadas is not None:                # associada: só fora das faixas (SapataCalc E10)
+            coords = [v * 100 for v in m.coordenadas]
+            origem += ", mínima fora das faixas sob os pilares"
+        else:
+            coords = _coords_malha(span_d, cob, m.phi, m.n, m.s * 100, _folga_dobra(d.malhas, chave, d.aco))
+        if m.vao is not None:                          # barras só no comprimento da plataforma, perna pela altura h
+            v0, v1 = (v * 100 for v in m.vao)
+            vao, centro, altura = v1 - v0, (v0 + v1) / 2, d.h * 100
         pos = Posicao(nome=f"N{len(posicoes) + 1}", chave=chave, face=face, direcao=eixo, phi=float(m.phi),
                       quantidade=m.n, espacamento=m.s * 100, reta=arred(vao - 2 * cob),
-                      perna=arred(hb - 2 * cob - desconto.get(chave, 0.0)), coordenadas=coords,
-                      origem=NOME_MALHA[chave])
+                      perna=arred(altura - 2 * cob - desconto.get(chave, 0.0)), coordenadas=coords,
+                      origem=origem, centro=centro)
         posicoes.append(pos)
         if pos.comprimento > BARRA_COMERCIAL + 1e-6:
             avisos.append(f"{pos.nome}: C = {pos.comprimento} cm passa da barra comercial de 12 m; emendas por "
                           "traspasse não detalhadas.")
-    return ArmacaoSapata(d, posicoes, avisos)
+    return ArmacaoSapata(d, posicoes, avisos, _estribos(d, len(posicoes) + 1, avisos))
+
+
+def altura_estribo(d: SapataDados, par) -> int:
+    """cm, altura externa do estribo: altura da sapata − 2c no ponto; na trapezoidal a menor dos dois ramos, de 5 em 5
+    cm para baixo (SapataCalc design.malha_transversal)."""
+    x0, y0, x1, y1 = par
+    hh = min(espessura(d, x0, y0), espessura(d, x1, y1)) - 2 * d.cobrimento
+    return arred(math.floor(hh * 20 + 1e-9) / 20 * 100) if d.h0 is not None else arred(hh * 100)
+
+
+def _estribos(d: SapataDados, primeiro: int, avisos: list) -> list:
+    """A malha única de estribos numa posição (SapataCalc armacao._estribos): b = s + ø; h = altura − 2c no ponto,
+    na trapezoidal a menor dos dois ramos, de 5 em 5 cm para baixo (design.malha_transversal)."""
+    e = d.estribos
+    if e is None:
+        return []
+    alturas = [altura_estribo(d, par) for par in e.pares]
+    pos = PosicaoEstribo(nome=f"N{primeiro}", phi=float(e.phi), b=arred((e.s + e.phi / 1000) * 100),
+                         alturas=alturas, gancho=arred(gancho_estribo_cm(e.phi, d.aco)),
+                         tracos=[tuple(v * 100 for v in par) for par in e.pares], espacamento=e.s * 100,
+                         origem=f"Malha única de estribos, grade regular de {br_num(e.s * 100, 0)} × "
+                                f"{br_num(e.s * 100, 0)} cm")
+    avisos.append("Estribos nos pares de ramos do dimensionamento (punção e cortante numa malha única, sem estribos "
+                  "sobrepostos); a conferência à punção e ao cortante é a do dimensionamento.")
+    return [pos]
 
 
 def _aviso_12m(pos: Posicao, avisos: list) -> None:
@@ -324,29 +539,55 @@ def para_dict(d: SapataDados) -> dict:
     if erros:
         raise ValueError("; ".join(erros))
     return {**{c: getattr(d, c) for c in CAMPOS_DADOS},
-            "malhas": {k: [m.phi, m.n, m.s] for k, m in d.malhas.items()},
+            "malhas": {k: [m.phi, m.n, m.s] + _extras_malha(m) for k, m in d.malhas.items()},
             "pilares": [[nome, [list(p) for p in contorno]] for nome, contorno in d.pilares],
-            "faixas": {pid: [f.eixo, f.phi, f.n, f.s] for pid, f in d.faixas.items()}}
+            "faixas": {pid: [f.eixo, f.phi, f.n, f.s] for pid, f in d.faixas.items()},
+            **({"estribos": [d.estribos.phi, d.estribos.s, [list(p) for p in d.estribos.pares]]}
+               if d.estribos is not None else {})}
+
+
+def _extras_malha(m: Malha) -> list:
+    extras = {nome: list(v) for nome, v in (("coordenadas", m.coordenadas), ("trecho", m.trecho), ("vao", m.vao))
+              if v is not None}
+    return [extras] if extras else []
+
+
+def _malha_de_lista(v) -> Malha:
+    """[ø, n, s] ou [ø, n, s, {coordenadas, trecho, vao}] (P.6a4c)."""
+    if not isinstance(v, list) or len(v) not in (3, 4):
+        raise ValueError("malha: esperado [ø, n, s] ou [ø, n, s, {...}]")
+    extras = v[3] if len(v) == 4 else {}
+    if not isinstance(extras, dict) or set(extras) - {"coordenadas", "trecho", "vao"}:
+        raise ValueError("malha: extras desconhecidos")
+    if not all(isinstance(x, list) for x in extras.values()):
+        raise ValueError("malha: posições, trecho e vão em lista")
+    return Malha(float(v[0]), v[1], float(v[2]), **{k: tuple(x) for k, x in extras.items()})
 
 
 def de_dict(dados: dict) -> SapataDados:
     if not isinstance(dados, dict):
         raise ValueError("dados da sapata: esperado objeto")
-    desconhecidos = set(dados) - set(CAMPOS_DADOS) - {"malhas", "pilares", "faixas"}
+    desconhecidos = set(dados) - set(CAMPOS_DADOS) - {"malhas", "pilares", "faixas", "estribos"}
     if desconhecidos:
         raise ValueError(f"dados da sapata: campos desconhecidos {sorted(desconhecidos)}")
-    for campo, tipo in (("malhas", dict), ("faixas", dict), ("pilares", list)):
+    for campo, tipo in (("malhas", dict), ("faixas", dict), ("pilares", list), ("estribos", list)):
         if dados.get(campo) is not None and not isinstance(dados[campo], tipo):
             raise ValueError(f"dados da sapata: {campo} em formato inválido")
     try:
-        malhas = {k: Malha(float(v[0]), v[1], float(v[2])) for k, v in (dados.get("malhas") or {}).items()}
+        malhas = {k: _malha_de_lista(v) for k, v in (dados.get("malhas") or {}).items()}
         pilares = [(str(nome), [tuple(p) for p in contorno]) for nome, contorno in (dados.get("pilares") or [])]
         faixas = {str(pid): FaixaPilar(str(v[0]), float(v[1]), v[2], float(v[3]))
                   for pid, v in (dados.get("faixas") or {}).items()}
     except (TypeError, ValueError, IndexError) as erro:
         raise ValueError(f"dados da sapata: malhas ou pilares inválidos ({erro})") from erro
+    try:
+        est = dados.get("estribos")
+        estribos = (None if est is None else
+                    Estribos(float(est[0]), float(est[1]), tuple(tuple(float(v) for v in p) for p in est[2])))
+    except (TypeError, ValueError, IndexError) as erro:
+        raise ValueError(f"dados da sapata: estribos inválidos ({erro})") from erro
     d = SapataDados(**{c: dados[c] for c in CAMPOS_DADOS if c in dados}, malhas=malhas, pilares=pilares,
-                    faixas=faixas)
+                    faixas=faixas, estribos=estribos)
     erros = validar(d)
     if erros:
         raise ValueError("; ".join(erros))

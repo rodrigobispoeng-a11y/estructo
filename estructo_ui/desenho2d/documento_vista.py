@@ -102,6 +102,8 @@ def _ids_da_diferenca(dif: cd.DiferencaDocumento) -> set:
     return {e.id for e in (*dif.criados, *dif.alterados, *dif.apagados)}
 
 
+NIVEL_COTA_FERRO = 221            # «distribuição e cotas» (PADRAO-DESENHO-ARMACAO 3.2): pena da faixa e dos textos do ferro
+
 class _CanvasDocumento(CanvasDesenho2D):
     """Botão esquerdo: grip de vértice (arrasta com snap e solta com o comando) ou seleção (Shift soma)."""
 
@@ -260,12 +262,23 @@ class VistaDocumento(VistaDesenho2D):
         """P.3d2: o ferro desenhado (`ferro_desenho.representacao`): eixo com as dobras no raio do pino, faixa com os
         marcadores e os textos em Romans, centrados no ponto, como filhos do traço (a seleção pega o conjunto)."""
         from estructo.desenho.ferro_desenho import representacao
-        rep = representacao(ferro, self.escala_vista)
+        rep = representacao(ferro, self.escala_vista, (self.doc.aplicacao or {}).get("formato", ""))
         caminho = QPainterPath()
-        for p in (*rep.eixo, *rep.faixa):
+        # na impressão (fôrmas), só a barra sai na cor do nível; a faixa e os textos saem na pena das cotas (pedido do
+        # Eng. Rodrigo, 12/11/2026: barra azul, linha de distribuição e textos em preto, como na S8 de referência)
+        separar = self.modo_plotagem
+        for p in (*rep.eixo, *(() if separar else rep.faixa)):
             caminho_da_primitiva(p, caminho)
         item = QGraphicsPathItem(caminho)
         self.cena.addItem(item)
+        if separar:
+            caneta = self.caneta_do_nivel(NIVEL_COTA_FERRO)
+            faixa = QPainterPath()
+            for p in rep.faixa:
+                caminho_da_primitiva(p, faixa)
+            filho = QGraphicsPathItem(faixa, item)
+            filho.setPen(caneta)
+            cor = QColor(caneta.color())
         self._textos_centrados(rep.textos, item, cor)
         return item
 

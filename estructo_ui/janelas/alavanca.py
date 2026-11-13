@@ -1,0 +1,474 @@
+"""P.6a4d2c: janela da aplicação de viga alavanca (sapata de divisa com viga alavanca e, opcional, a sapata do P2).
+Como a janela da sapata: o formulário à esquerda (geometria, pilares, arranjo do dimensionamento da viga e da sapata de
+divisa, sapata do P2) e o documento à direita; cada campo refaz o documento pelo comando
+`alavanca_desenho.refazer`, com desfazer, sem botão "Aplicar". Dado inválido não muda o desenho e a mensagem diz o
+porquê. Sem cálculo aqui: tudo vem de `estructo.aplicacoes`."""
+from __future__ import annotations
+
+import dataclasses
+from pathlib import Path
+
+from PySide6.QtWidgets import (QCheckBox, QComboBox, QDialog, QFileDialog, QFormLayout, QGroupBox, QHBoxLayout,
+                               QLabel, QLineEdit, QListWidget, QPushButton, QScrollArea, QSpinBox, QSplitter,
+                               QVBoxLayout, QWidget)
+
+from estructo.aplicacoes import alavanca as av
+from estructo.aplicacoes import alavanca_desenho as ad
+from estructo.aplicacoes import sapata as sp
+from estructo.desenho import documento as dd
+from estructo.desenho.ferros import BITOLAS
+from estructo_ui.desenho2d.documento_vista import VistaDocumento
+from estructo_ui.janelas.sapata import _spin
+
+ESCALAS = (("1:25", None), ("1:50", 50))
+# campo: (rótulo, mínimo, máximo) em cm
+GEOMETRIA = (("f", "f (divisa à face do P1)", 0.0, 500.0), ("z", "z (eixo P1 ao eixo P2)", 20.0, 3000.0),
+             ("B1", "B1 (sapata de divisa, ∥ viga)", 20.0, 1000.0), ("A1", "A1 (transversal)", 20.0, 2000.0),
+             ("h1", "h1 (junto à viga)", 10.0, 500.0), ("h0", "h0 (na borda)", 5.0, 500.0),
+             ("bw", "bw (viga)", 10.0, 300.0), ("hv", "hv (viga)", 10.0, 500.0),
+             ("cobrimento", "Cobrimento", 1.0, 20.0))
+S2 = (("B", "B (∥ viga)", 20.0, 2000.0), ("L", "L (transversal)", 20.0, 2000.0), ("h", "h", 10.0, 500.0))
+
+
+def dados_iniciais() -> av.AlavancaDados:
+    """O caso de test_aplicacao_alavanca: P1 20 × 40 a 5 cm da divisa, P2 30 × 30 a 4,00 m, sapata de divisa
+    1,40 × 2,60 (h 60/25), viga 30 × 80, CA-50, fck 25."""
+    return av.AlavancaDados(
+        nome="VA1", f=0.05, p1=av.Pilar("P1", 0.20, 0.40), p2=av.Pilar("P2", 0.30, 0.30), z=4.0, B1=1.40, A1=2.60,
+        h1=0.60, h0=0.25, bw=0.30, hv=0.80, cobrimento=0.05, aco="50A", fck=25.0, phi_l=16.0, n_topo=4, n_fundo=2,
+        pele=av.ArranjoBarras(10.0, 2), costura=2.0e-4, phi_costura=10.0, phi_t=8.0,
+        estribos_sapata=av.EstribosTrecho(0.10, 2), estribos_vao=av.EstribosTrecho(0.20, 2),
+        principal=av.ArranjoBarras(12.5, 9, 0.15), distribuicao=av.ArranjoBarras(8.0, 17, 0.15))
+
+
+def sapata2_inicial(d: av.AlavancaDados) -> sp.SapataDados:
+    """Sapata do P2 nova: 1,20 × 1,20 × 0,50, ø10 a 15,6 nas duas direções, o P2 no centro."""
+    s = (1.20 - 2 * d.cobrimento - 0.010) / 7
+    return sp.SapataDados(nome="S2", B=1.2, L=1.2, h=0.5, cobrimento=d.cobrimento, aco=d.aco, fck=d.fck,
+                          pilares=[(d.p2.id, _ret(d.p2.bx, d.p2.by))],
+                          malhas={"inferior_x": sp.Malha(10.0, 8, s), "inferior_y": sp.Malha(10.0, 8, s)})
+
+
+def _ret(bx, by):
+    return [(-bx / 2, -by / 2), (bx / 2, -by / 2), (bx / 2, by / 2), (-bx / 2, by / 2)]
+
+
+def _inteiro(nome, minimo, maximo) -> QSpinBox:
+    s = QSpinBox()
+    s.setObjectName(nome)
+    s.setRange(minimo, maximo)
+    s.setKeyboardTracking(False)
+    return s
+
+
+class JanelaAlavanca(QDialog):
+    def __init__(self, doc: dd.DocumentoDesenho | None = None, caminho: str | Path | None = None,
+                 parent=None) -> None:
+        super().__init__(parent)
+        self.setObjectName("janelaAlavanca")
+        self.resize(1280, 800)
+        self.caminho = Path(caminho) if caminho else None
+        self._carregando = False
+        self._aplicando = False
+        if doc is None:
+            d0 = dados_iniciais()
+            doc = ad.novo(d0, sapata2_inicial(d0))
+        self.vista = VistaDocumento(doc)
+        self.vista.setObjectName("vistaAlavanca")
+        self.vista.documentoMudou.connect(self._ao_mudar_documento)
+        self.vista.comandoRecusado.connect(lambda m: self.mensagem.setText(f"Dados inválidos, o desenho não mudou: {m}"))
+        self.combos: list[QComboBox] = []
+
+        painel = QWidget()
+        col = QVBoxLayout(painel)
+        geo = QGroupBox("Geometria (cm)")
+        g = QFormLayout(geo)
+        self.nome = QLineEdit()
+        self.nome.setObjectName("nomeViga")
+        g.addRow("Nome da viga", self.nome)
+        self.geo = {}
+        for chave, rotulo, a, b in GEOMETRIA:
+            self.geo[chave] = _spin(f"alavanca_{chave}", a, b)
+            g.addRow(rotulo, self.geo[chave])
+        self.magro = _spin("magroAlavanca", 0.0, ad.MAGRO_MAX * 100)
+        g.addRow("Lastro de concreto magro", self.magro)
+        col.addWidget(geo)
+
+        pil = QGroupBox("Pilares (cm; bx na direção da viga)")
+        p = QFormLayout(pil)
+        self.pilares = {}
+        for k in ("p1", "p2"):
+            nome = QLineEdit()
+            nome.setObjectName(f"nome_{k}")
+            bx, by = _spin(f"{k}_bx", 5.0, 1000.0), _spin(f"{k}_by", 5.0, 1000.0)
+            linha = QHBoxLayout()
+            for w in (nome, QLabel("bx"), bx, QLabel("by"), by):
+                linha.addWidget(w)
+            p.addRow(k.upper(), linha)
+            self.pilares[k] = (nome, bx, by)
+        col.addWidget(pil)
+
+        mat = QGroupBox("Materiais e desenho")
+        m = QFormLayout(mat)
+        self.aco = QComboBox()
+        self.aco.setObjectName("acoAlavanca")
+        for a in BITOLAS:
+            self.aco.addItem(f"CA-{a[:2]}", a)
+        self.fck = _spin("fckAlavanca", 0.0, 100.0, " MPa", 0)
+        self.fck.setSpecialValueText("não informado")
+        self.escala = QComboBox()
+        self.escala.setObjectName("escalaAlavanca")
+        for rotulo, v in ESCALAS:
+            self.escala.addItem(rotulo, v)
+        m.addRow("Aço", self.aco)
+        m.addRow("fck", self.fck)
+        m.addRow("Escala", self.escala)
+        col.addWidget(mat)
+
+        viga = QGroupBox("Viga (arranjo do dimensionamento)")
+        v = QFormLayout(viga)
+        self.phi_l = self._combo("phi_l")
+        self.n_topo, self.n_fundo = _inteiro("n_topo", 0, 50), _inteiro("n_fundo", 0, 50)
+        v.addRow("ø longitudinal", self.phi_l)
+        v.addRow("Barras do topo", self.n_topo)
+        v.addRow("Barras do fundo", self.n_fundo)
+        self.usar_pele = QCheckBox("Armadura de pele")
+        self.usar_pele.setObjectName("usarPele")
+        self.phi_pele, self.n_pele = self._combo("phi_pele"), _inteiro("n_pele", 1, 20)
+        v.addRow(self.usar_pele)
+        v.addRow("ø e barras por face", self._lado(self.phi_pele, self.n_pele))
+        self.costura = _spin("costura", 0.0, 500.0, " cm²", 2)
+        self.costura.setSpecialValueText("sem costura")
+        self.phi_costura = self._combo("phi_costura")
+        v.addRow("Costura 0,4·As", self.costura)
+        v.addRow("ø da costura", self.phi_costura)
+        self.phi_t = self._combo("phi_t")
+        v.addRow("ø estribos", self.phi_t)
+        self.estribos = {}
+        for k, rotulo in (("estribos_sapata", "Estribos em [0, B1]"), ("estribos_vao", "Estribos além")):
+            s, r = _spin(f"{k}_s", 1.0, 100.0), _inteiro(f"{k}_ramos", 2, 12)
+            v.addRow(f"{rotulo}: s e ramos", self._lado(s, r))
+            self.estribos[k] = (s, r)
+        col.addWidget(viga)
+
+        sap = QGroupBox("Sapata de divisa (arranjo do dimensionamento)")
+        s_ = QFormLayout(sap)
+        self.arranjos = {}
+        for k, rotulo in (("principal", "Principal ∥ A1"), ("distribuicao", "Distribuição ∥ B1")):
+            usar = QCheckBox(rotulo)
+            usar.setObjectName(f"usar_{k}")
+            phi, n, s = self._combo(f"phi_{k}"), _inteiro(f"n_{k}", 1, 200), _spin(f"s_{k}", 2.0, 100.0, " cm", 2)
+            s_.addRow(usar)
+            s_.addRow("ø, barras e s", self._lado(phi, n, s))
+            self.arranjos[k] = (usar, phi, n, s)
+        col.addWidget(sap)
+
+        s2 = QGroupBox("Sapata do P2")
+        q = QFormLayout(s2)
+        self.usar_s2 = QCheckBox("Desenhar a sapata do P2")
+        self.usar_s2.setObjectName("usarS2")
+        q.addRow(self.usar_s2)
+        self.nome_s2 = QLineEdit()
+        self.nome_s2.setObjectName("nomeS2")
+        q.addRow("Nome", self.nome_s2)
+        self.s2 = {}
+        for chave, rotulo, a, b in S2:
+            self.s2[chave] = _spin(f"s2_{chave}", a, b)
+            q.addRow(rotulo, self.s2[chave])
+        self.malhas_s2 = {}
+        for chave, rotulo in (("inferior_x", "Malha ∥ viga"), ("inferior_y", "Malha transversal")):
+            phi, n, s = self._combo(f"s2_phi_{chave}"), _inteiro(f"s2_n_{chave}", 1, 200), \
+                _spin(f"s2_s_{chave}", 2.0, 100.0, " cm", 3)
+            q.addRow(f"{rotulo}: ø, barras e s", self._lado(phi, n, s))
+            self.malhas_s2[chave] = (phi, n, s)
+        col.addWidget(s2)
+
+        self.avisos = QListWidget()
+        self.avisos.setObjectName("avisosAlavanca")
+        self.avisos.setMaximumHeight(120)
+        col.addWidget(QLabel("Avisos do detalhamento"))
+        col.addWidget(self.avisos)
+        col.addStretch(1)
+        rolagem = QScrollArea()
+        rolagem.setWidgetResizable(True)
+        rolagem.setWidget(painel)
+        rolagem.setMinimumWidth(460)
+
+        divisor = QSplitter()
+        divisor.addWidget(rolagem)
+        divisor.addWidget(self.vista)
+        divisor.setStretchFactor(1, 1)
+        botoes = QHBoxLayout()
+        for texto, nome, acao in (("Desfazer", "desfazerAlavanca", self.vista.desfazer),
+                                  ("Refazer", "refazerAlavanca", self.vista.refazer),
+                                  ("Abrir…", "abrirAlavanca", self.abrir),
+                                  ("Salvar", "salvarAlavanca", self.salvar),
+                                  ("Exportar DXF…", "exportarAlavanca", self.exportar_dxf),
+                                  ("Fechar", "fecharAlavanca", self.reject)):
+            b = QPushButton(texto)
+            b.setObjectName(nome)
+            b.clicked.connect(acao)
+            botoes.addWidget(b)
+        self.mensagem = QLabel("")
+        self.mensagem.setObjectName("mensagemAlavanca")
+        self.mensagem.setWordWrap(True)
+        raiz = QVBoxLayout(self)
+        raiz.addWidget(divisor, 1)
+        raiz.addWidget(self.mensagem)
+        raiz.addLayout(botoes)
+
+        self._ligar()
+        self._preencher()
+        self.vista.enquadrar()
+
+    # --- montagem ---------------------------------------------------------------------------------------------------
+    def _combo(self, nome: str) -> QComboBox:
+        c = QComboBox()
+        c.setObjectName(nome)
+        self.combos.append(c)
+        return c
+
+    @staticmethod
+    def _lado(*widgets) -> QWidget:
+        w = QWidget()
+        h = QHBoxLayout(w)
+        h.setContentsMargins(0, 0, 0, 0)
+        for x in widgets:
+            h.addWidget(x)
+        return w
+
+    def _ligar(self) -> None:
+        spins = [*self.geo.values(), self.magro, self.fck, self.n_topo, self.n_fundo, self.n_pele, self.costura,
+                 *[w for p in self.pilares.values() for w in p[1:]], *[w for e in self.estribos.values() for w in e],
+                 *[w for a in self.arranjos.values() for w in a[2:]], *self.s2.values(),
+                 *[w for m in self.malhas_s2.values() for w in m[1:]]]
+        for w in spins:
+            w.valueChanged.connect(self.aplicar)
+        for w in (self.nome, self.nome_s2, *[p[0] for p in self.pilares.values()]):
+            w.editingFinished.connect(self.aplicar)
+        for w in (self.usar_pele, self.usar_s2, *[a[0] for a in self.arranjos.values()]):
+            w.toggled.connect(self.aplicar)
+        for c in self.combos:
+            c.currentIndexChanged.connect(self.aplicar)
+        self.escala.currentIndexChanged.connect(self.aplicar)
+        self.aco.currentIndexChanged.connect(self._ao_trocar_aco)
+
+    def _bitolas(self, combo: QComboBox, atual: float) -> None:
+        bloqueado = combo.blockSignals(True)
+        try:
+            combo.clear()
+            for b in BITOLAS[self.aco.currentData()]:
+                combo.addItem(f"{b:g}".replace(".", ","), b)
+            k = combo.findData(atual)
+            combo.setCurrentIndex(k if k >= 0 else 0)
+        finally:
+            combo.blockSignals(bloqueado)
+
+    def _ao_trocar_aco(self) -> None:
+        if self._carregando:
+            return
+        self._carregando = True
+        for c in self.combos:
+            self._bitolas(c, c.currentData())
+        self._carregando = False
+        self.aplicar()
+
+    # --- dados ↔ campos ---------------------------------------------------------------------------------------------
+    def _gravados(self) -> tuple:
+        app = self.vista.doc.aplicacao
+        if app.get("tipo") != "alavanca":
+            return None, None
+        try:
+            d = av.de_dict(app["dados"])
+            s2 = sp.de_dict(app["sapata2"]) if app.get("sapata2") is not None else None
+        except (ValueError, KeyError, TypeError):
+            return None, None
+        return d, s2
+
+    def _preencher(self) -> None:
+        d, s2 = self._gravados()
+        app = self.vista.doc.aplicacao
+        d = d or dados_iniciais()
+        usar_s2 = s2 is not None
+        s2 = s2 or sapata2_inicial(d)
+        self._carregando = True
+        try:
+            self.nome.setText(d.nome)
+            for chave, w in self.geo.items():
+                w.setValue(getattr(d, chave) * 100)
+            self.magro.setValue(app.get("magro", ad.MAGRO_PADRAO) * 100)
+            for k, (nome, bx, by) in self.pilares.items():
+                p = getattr(d, k)
+                nome.setText(p.id)
+                bx.setValue(p.bx * 100)
+                by.setValue(p.by * 100)
+            self.aco.setCurrentIndex(max(self.aco.findData(d.aco), 0))
+            self.fck.setValue(d.fck or 0.0)
+            self.escala.setCurrentIndex(max(self.escala.findData(app.get("escala")), 0))
+            self._bitolas(self.phi_l, d.phi_l)
+            self.n_topo.setValue(d.n_topo)
+            self.n_fundo.setValue(d.n_fundo)
+            self.usar_pele.setChecked(d.pele is not None)
+            self._bitolas(self.phi_pele, d.pele.phi if d.pele else 10.0)
+            self.n_pele.setValue(d.pele.n if d.pele else 2)
+            self.costura.setValue(d.costura * 1e4)
+            self._bitolas(self.phi_costura, d.phi_costura)
+            self._bitolas(self.phi_t, d.phi_t)
+            for k, (s, r) in self.estribos.items():
+                e = getattr(d, k)
+                s.setValue(e.s * 100)
+                r.setValue(e.ramos)
+            for k, (usar, phi, n, s) in self.arranjos.items():
+                a = getattr(d, k)
+                usar.setChecked(a is not None)
+                self._bitolas(phi, a.phi if a else 10.0)
+                n.setValue(a.n if a else 10)
+                s.setValue((a.s if a else 0.15) * 100)
+            self.usar_s2.setChecked(usar_s2)
+            self.nome_s2.setText(s2.nome)
+            for chave, w in self.s2.items():
+                w.setValue(getattr(s2, chave) * 100)
+            for chave, (phi, n, s) in self.malhas_s2.items():
+                mm = s2.malhas.get(chave) or sp.Malha(10.0, 8, 0.15)
+                self._bitolas(phi, mm.phi)
+                n.setValue(mm.n)
+                s.setValue(mm.s * 100)
+            self._mostrar_avisos(d)
+        finally:
+            self._carregando = False
+
+    def dados(self) -> tuple:
+        """(AlavancaDados, SapataDados do P2 ou None) dos campos (m)."""
+        def arranjo(k):
+            usar, phi, n, s = self.arranjos[k]
+            return av.ArranjoBarras(phi.currentData(), n.value(), s.value() / 100) if usar.isChecked() else None
+        pil = {k: av.Pilar(nome.text().strip() or k.upper(), bx.value() / 100, by.value() / 100)
+               for k, (nome, bx, by) in self.pilares.items()}
+        d = av.AlavancaDados(
+            nome=self.nome.text().strip() or "VA1", **{k: w.value() / 100 for k, w in self.geo.items()}, **pil,
+            aco=self.aco.currentData(), fck=self.fck.value() or None, phi_l=self.phi_l.currentData(),
+            n_topo=self.n_topo.value(), n_fundo=self.n_fundo.value(),
+            pele=av.ArranjoBarras(self.phi_pele.currentData(), self.n_pele.value()) if self.usar_pele.isChecked()
+            else None, costura=self.costura.value() / 1e4, phi_costura=self.phi_costura.currentData(),
+            phi_t=self.phi_t.currentData(),
+            **{k: av.EstribosTrecho(s.value() / 100, r.value()) for k, (s, r) in self.estribos.items()},
+            principal=arranjo("principal"), distribuicao=arranjo("distribuicao"))
+        if not self.usar_s2.isChecked():
+            return d, None
+        _d, antes = self._gravados()
+        malhas = {k: sp.Malha(phi.currentData(), n.value(), s.value() / 100)
+                  for k, (phi, n, s) in self.malhas_s2.items()}
+        campos = dict(nome=self.nome_s2.text().strip() or "S2", **{k: w.value() / 100 for k, w in self.s2.items()},
+                      cobrimento=d.cobrimento, aco=d.aco, fck=d.fck, malhas=malhas,
+                      pilares=[(d.p2.id, _ret(d.p2.bx, d.p2.by))])
+        # o que só o arquivo traz (trapezoidal, estribos, faixas) fica
+        s2 = dataclasses.replace(antes, **campos) if antes is not None else sp.SapataDados(**campos)
+        if antes is not None and (antes.pilares[0][0] != d.p2.id if antes.pilares else True):
+            s2 = dataclasses.replace(s2, faixas={})
+        return d, s2
+
+    def aplicar(self, *_args) -> bool:
+        if self._carregando:
+            return False
+        d, s2 = self.dados()
+        erros = av.validar(d) + ([f"{s2.nome}: {e}" for e in sp.validar(s2)] if s2 is not None else [])
+        if erros:
+            self.mensagem.setText("Dados inválidos, o desenho não mudou: " + "; ".join(erros))
+            return False
+        app = self.vista.doc.aplicacao
+        escala, magro = self.escala.currentData(), self.magro.value() / 100
+        if (app.get("tipo") == "alavanca" and app.get("dados") == av.para_dict(d)
+                and app.get("sapata2") == (sp.para_dict(s2) if s2 is not None else None)
+                and app.get("escala") == escala and abs(app.get("magro", -1) - magro) < 1e-9):
+            return False
+        self._aplicando = True
+        try:
+            feito = self.vista.comando_documento(ad.refazer, d, s2, escala, magro)
+        finally:
+            self._aplicando = False
+        if feito:
+            self._mostrar_avisos(d)
+            self.mensagem.setText(f"Viga alavanca {d.nome} refeita")
+        return feito
+
+    def _mostrar_avisos(self, d: av.AlavancaDados) -> None:
+        self.avisos.clear()
+        try:
+            self.avisos.addItems(av.detalhar(d)[1])
+        except ValueError as erro:
+            self.avisos.addItem(str(erro))
+
+    def _ao_mudar_documento(self) -> None:
+        if self._carregando or self._aplicando:
+            return
+        self._preencher()
+
+    # --- arquivo ----------------------------------------------------------------------------------------------------
+    def perguntar_arquivo(self, salvar: bool) -> str | None:
+        filtro = f"Desenho do Estructo (*{dd.EXTENSAO_DOCUMENTO})"
+        if salvar:
+            sugestao = str(self.caminho or Path.home() / f"{self.vista.doc.nome or 'alavanca'}{dd.EXTENSAO_DOCUMENTO}")
+            caminho, _ = QFileDialog.getSaveFileName(self, "Salvar viga alavanca", sugestao, filtro)
+        else:
+            caminho, _ = QFileDialog.getOpenFileName(self, "Abrir viga alavanca", str(Path.home()), filtro)
+        return caminho or None
+
+    def perguntar_destino_dxf(self) -> str | None:
+        base = self.caminho.parent if self.caminho else Path.home()
+        caminho, _ = QFileDialog.getSaveFileName(self, "Exportar DXF", str(base / f"{self.vista.doc.nome}.dxf"),
+                                                 "Desenho DXF (*.dxf)")
+        return caminho or None
+
+    def salvar(self) -> bool:
+        caminho = self.caminho or self.perguntar_arquivo(True)
+        if not caminho:
+            return False
+        try:
+            dd.gravar(self.vista.doc, caminho)
+        except (OSError, ValueError) as erro:
+            self.mensagem.setText(f"Não foi possível salvar: {erro}")
+            return False
+        self.caminho = Path(caminho)
+        self.mensagem.setText(f"Viga alavanca gravada em {caminho}")
+        return True
+
+    def abrir(self) -> bool:
+        caminho = self.perguntar_arquivo(False)
+        if not caminho:
+            return False
+        try:
+            doc = dd.ler(caminho)
+        except (OSError, ValueError) as erro:
+            self.mensagem.setText(f"Não foi possível abrir: {erro}")
+            return False
+        erros = ad.validar_aplicacao(doc.aplicacao)
+        if erros:
+            self.mensagem.setText("Não foi possível abrir: " + "; ".join(erros))
+            return False
+        antes, historico = self.vista.doc, self.vista.historico
+        try:
+            self.vista.abrir(doc)
+            self._preencher()
+        except (TypeError, ValueError) as erro:
+            self.vista.abrir(antes)
+            self.vista.historico = historico
+            self._preencher()
+            self.mensagem.setText(f"Não foi possível abrir: {erro}")
+            return False
+        self.caminho = Path(caminho)
+        self.vista.enquadrar()
+        self.mensagem.setText(f"Viga alavanca aberta de {caminho}")
+        return True
+
+    def exportar_dxf(self) -> bool:
+        from estructo.desenho import dxf_documento as dx
+        caminho = self.perguntar_destino_dxf()
+        if not caminho:
+            return False
+        try:
+            _dxf, rel = dx.exportar(self.vista.doc, caminho)
+        except (OSError, ValueError) as erro:
+            self.mensagem.setText(f"Não foi possível exportar: {erro}")
+            return False
+        self.mensagem.setText(f"DXF gravado em {caminho}. {rel.resumo()}")
+        return True

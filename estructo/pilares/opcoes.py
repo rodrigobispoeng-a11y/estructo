@@ -10,7 +10,11 @@ from __future__ import annotations
 from dataclasses import dataclass
 
 from estructo.pilares.arranjos import BITOLAS_PADRAO
-from estructo.pilares.esbeltez import CASO_D_MAIOR_EXTREMO, CASO_D_QUALQUER_EXTREMO, M1D_MIN_COEF
+from estructo.pilares.esbeltez import (
+    CASO_D_MAIOR_EXTREMO,
+    CASO_D_QUALQUER_EXTREMO,
+    M1D_MIN_COEF,
+)
 
 NORMA_PADRAO = "NBR 6118:2023 + Emenda 2026"
 

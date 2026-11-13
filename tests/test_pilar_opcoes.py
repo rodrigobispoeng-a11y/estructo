@@ -8,7 +8,12 @@ import pytest
 
 from estructo import criterios as cr
 from estructo.modelo import Criterio
-from estructo.pilares.esbeltez import CASO_D_MAIOR_EXTREMO, CASO_D_QUALQUER_EXTREMO, analisar_direcao, momento_minimo
+from estructo.pilares.esbeltez import (
+    CASO_D_MAIOR_EXTREMO,
+    CASO_D_QUALQUER_EXTREMO,
+    analisar_direcao,
+    momento_minimo,
+)
 from estructo.pilares.opcoes import OpcoesPilar, chave_bitola, opcoes_dos_criterios
 
 

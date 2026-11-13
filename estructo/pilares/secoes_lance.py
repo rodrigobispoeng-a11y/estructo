@@ -34,9 +34,9 @@ from dataclasses import dataclass
 
 from estructo.pilares.esbeltez import (
     CASO_D_MAIOR_EXTREMO,
+    M1D_MIN_COEF,
     analisar_direcao,
     envoltoria_minima,
-    M1D_MIN_COEF,
     momento_minimo,
 )
 from estructo.pilares.obliqua import METODOS, DirecaoPilar, md_tot_direcao

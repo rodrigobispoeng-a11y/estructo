@@ -611,6 +611,8 @@ class _Gerador:
         motivo = ""
         if n is None or fn.validar_forma(n.forma):
             motivo = "treliçada sem a fôrma do catálogo (vigota e enchimento)"
+        elif not n.capa > 0:
+            motivo = "treliçada sem capa"
         elif n.forma.tipo != "unidirecional":
             motivo = "treliçada bidirecional ainda sem regra de grelha (S.5b)"
         elif abs(n.angulo / 90.0 - round(n.angulo / 90.0)) > 1e-6:

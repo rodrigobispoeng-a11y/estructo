@@ -132,6 +132,9 @@ def test_sem_regra_e_erro():
                {"forma": FormaNervura("B", "Teste", "bidirecional", 0.12, 0.42, 0.30, 0.33, 0.42, 0.30, 0.33)}):
         proj, ed, cob, _laje = _caso(**kw)
         assert "K3-TIPO-LAJE" in {d.codigo for d in _gerar(proj, ed, cob).erros}, kw
+    proj, ed, cob, laje = _caso()
+    laje.nervura.capa = 0.0
+    assert "K3-TIPO-LAJE" in {d.codigo for d in _gerar(proj, ed, cob).erros}
 
 
 def test_largura_da_ultima_vigota_vai_ate_a_face():

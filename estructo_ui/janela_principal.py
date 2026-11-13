@@ -4052,6 +4052,9 @@ class JanelaPrincipal(QMainWindow):
         do texto junto do cursor."""
         from estructo_ui.janelas.texto_flutuante import TIPOS_COM_TEXTO
         obj = self._elemento_fora_da_arvore(ident) if ident else None
+        if type(obj).__name__ == "BlocoEstacas":
+            self.editar_bloco(ident)                     # Q.2b3: a janela das dimensões, preenchida
+            return
         if getattr(obj, "tipo", None) in TIPOS_COM_TEXTO and hasattr(obj, "texto"):
             self.abrir_caixa_texto(ident)
             return
@@ -5443,6 +5446,52 @@ class JanelaPrincipal(QMainWindow):
             return False
         escolha = self._pilares_para_fundacao("modelagem.fundacao")
         return escolha is not None and self._inserir_bloco(valores, *escolha, "modelagem.fundacao")
+
+    def editar_bloco(self, ident: str, aceitar=None) -> bool:
+        """Q.2b3: dois cliques num bloco lançado abrem a janela das dimensões preenchida com as do bloco
+        (`modelo.blocos.parametros_do_bloco`); Aplicar refaz estacas, contorno e altura pelo domínio, mantendo a posição,
+        o ângulo e os pilares, e o comando `alterar` põe a mudança no modelo, com desfazer."""
+        from PySide6.QtWidgets import QDialog
+        from estructo.fundacoes.blocos.criterios import parametros
+        from estructo.modelo import blocos as bl
+        from estructo.modelo import comandos as cm
+        from estructo_ui.blocos.lancamento import DialogoBloco, montar_bloco
+        e = self._edificio_de_trabalho()
+        achado = None
+        for pav in (e.pavimentos if e else []):
+            achado = next(((pav, b) for b in pav.blocos if b.id == ident), None)
+            if achado:
+                break
+        if achado is None:
+            return False
+        pav, bloco = achado
+        try:
+            valores = bl.parametros_do_bloco(bloco)
+        except ValueError as erro:
+            self.statusBar().showMessage(f"{bloco.nome}: {erro}", 6000)
+            return False
+        nomes = {p.id: p.nome for p in e.pilares}
+        crit = parametros(self.projeto.criterios, e.norma, edificio=e.id)
+        dialogo = DialogoBloco(crit, valores, self, pilares=tuple(nomes.get(i, i) for i in bloco.pilares),
+                               editar=bloco.nome)
+        aceitar = aceitar or getattr(self, "_aceitar_dialogo_teste", None)
+        ok = aceitar(dialogo) if aceitar is not None else dialogo.exec() == QDialog.DialogCode.Accepted
+        if not ok:
+            return False
+        try:
+            novo = montar_bloco(dialogo.valores(), e, pav.id, bloco.pilares, bloco.nome, crit, origem=bloco.origem,
+                                angulo=bloco.angulo, embutimento=bloco.embutimento)
+            dif = cm.alterar(e, ident, contorno=novo.contorno, estacas=novo.estacas, altura=novo.altura,
+                             arranjo=novo.arranjo, espacamento_d=novo.espacamento_d, folga_borda=novo.folga_borda,
+                             altura_automatica=novo.altura_automatica)
+        except (ValueError, cm.ComandoRecusado) as erro:
+            self.statusBar().showMessage(f"{bloco.nome}: {erro}", 6000)
+            return False
+        if not self._executar_dominio(dif):
+            return False
+        self.statusBar().showMessage(f"{bloco.nome} alterado: {len(novo.estacas)} estaca(s), h = "
+                                     f"{novo.altura:.2f} m".replace(".", ",", 1), 6000)
+        return True
 
     def iniciar_associar_pilares(self) -> bool:
         """Fundações › Associar pilares (Eng. Rodrigo, 13/11/2026): a barra de comando pede os pilares que vão nascer

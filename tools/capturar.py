@@ -554,6 +554,18 @@ def criar(nome: str):
         janela._selecionar_do_3d(frozenset(p.id for p in livres[:2]))
         janela.mostrar_aba("Fundações")          # depois da seleção (que abre a aba contextual do pilar)
         return janela
+    if nome == "editar_bloco":                   # Q.2b3: dois cliques no bloco de dois pilares abrem a janela preenchida
+        from estructo.modelo import blocos as bl
+        from estructo_ui.blocos.lancamento import DialogoBloco
+        janela = criar("planta_blocos")
+        e = janela.projeto.edificios[0]
+        fund = next(p for p in e.pavimentos if p.nome == "Fundação")
+        b = max(fund.blocos, key=lambda x: len(x.pilares))
+        nomes = {p.id: p.nome for p in e.pilares}
+        tela = DialogoBloco(None, bl.parametros_do_bloco(b), pilares=tuple(nomes[i] for i in b.pilares), editar=b.nome)
+        tela._janela_dona = janela
+        tela.resize(720, 420)
+        return tela
     if nome == "planta_blocos":                  # Q.2b2: blocos lançados na Fundação do exemplo (4 estacas e 2 pilares)
         from PySide6.QtWidgets import QApplication
         from estructo.fundacoes.blocos import arranjos as ar

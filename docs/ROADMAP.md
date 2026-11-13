@@ -651,6 +651,7 @@ Dúvidas D-200 a D-219.
   carregamento, peso próprio; kN e m; convenção igual à da frente de pilares)
 - [x] Q.2b1 Bloco e estacas como elementos do modelo: arquivo de projeto, comandos de domínio, validação, ligação com os
   pilares, conversão para o `contrato.Bloco` e 3D (D-216)
+- [x] Q.4f Combinação só com as permanentes (NBR 8681, 5.1.3.1), achado da frente de Análise
 - [x] Q.2c Critérios dos blocos no catálogo, categoria Fundações (regra geral do Eng. Rodrigo, 13/11/2026): espaçamento
   mínimo, folga de borda, eficiência de grupo, fator horizontal, β, tg θ mínima, distribuição, pele (consumo, wk, φ),
   φ do tirante e do d'; `blocos/criterios.py` lê os valores efetivos e a envoltória já os usa

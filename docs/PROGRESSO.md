@@ -6,6 +6,11 @@ pendências. Itens `[validação]` terminam com `AGUARDA VALIDAÇÃO: ...`; a re
 
 ---
 
+## 13/11/2026 — D-215 fechada no sinal de Mz
+
+- Resultado do TQS V26 (CT-D1, rodada D1-4), repassado pelo coordenador: o Mz segue a mão direita, como os demais
+  momentos. O leitor já usava +1; só o cabeçalho e a D-215 mudam.
+
 ## 13/11/2026 — Q.4e: desaprumo como o TQS combina (D-215)
 
 - Resultado da rodada CT-D1-0 do TQS (repassado pelo coordenador): desaprumo com ψ = 1 em todas as combinações,

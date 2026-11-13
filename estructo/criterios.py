@@ -478,6 +478,22 @@ CATALOGO: tuple[DefinicaoCriterio, ...] = (
                       "Modelo de grelha", 1.0, 0.0, 10.0, "comprimento",
                       "critério de modelo (TQS: CRITGRE, comprimento máximo de barra 1 m, D-97)",
                       ("escritório", "edifício", "pavimento"), _GRELHA),
+    # K.3d6b (D-97, D-192): origem da malha (G5), distância mínima de barra de laje ao contorno e à face paralela de
+    # viga (CRITGRE, 5 cm) e precisão para igualar nós (CRITGRE, 2 mm)
+    DefinicaoCriterio("grelha_origem_x", "Grelha: origem da malha das lajes, x (G5)", "Modelo de grelha", 0.0,
+                      -1000.0, 1000.0, "comprimento", "critério de modelo (TQS: G5, origem da malha; D-192)",
+                      ("escritório", "edifício", "pavimento"), _GRELHA),
+    DefinicaoCriterio("grelha_origem_y", "Grelha: origem da malha das lajes, y (G5)", "Modelo de grelha", 0.0,
+                      -1000.0, 1000.0, "comprimento", "critério de modelo (TQS: G5, origem da malha; D-192)",
+                      ("escritório", "edifício", "pavimento"), _GRELHA),
+    DefinicaoCriterio("grelha_distancia_contorno", "Grelha: distância mínima da barra de laje ao contorno e à face "
+                      "paralela de viga (0 = sem limite)", "Modelo de grelha", 0.05, 0.0, 0.30, "comprimento",
+                      "critério de modelo (TQS: CRITGRE, distância mínima ao contorno 5 cm, D-97)",
+                      ("escritório", "edifício", "pavimento"), _GRELHA),
+    DefinicaoCriterio("grelha_precisao_nos", "Grelha: precisão para igualar nós (0 = só coincidentes)",
+                      "Modelo de grelha", 0.002, 0.0, 0.02, "comprimento",
+                      "critério de modelo (TQS: CRITGRE, precisão 2 mm, D-97)",
+                      ("escritório", "edifício", "pavimento"), _GRELHA),
 )
 POR_CHAVE = {d.chave: d for d in CATALOGO}
 
@@ -566,6 +582,10 @@ _ELEMENTOS = {
     "grelha_capitel_divisor_flexao": ("Análise", "Lajes"),
     "grelha_capitel_divisor_torcao": ("Análise", "Lajes"),
     "grelha_barra_maxima": ("Análise", "Vigas", "Lajes"),
+    "grelha_origem_x": ("Análise", "Lajes"),
+    "grelha_origem_y": ("Análise", "Lajes"),
+    "grelha_distancia_contorno": ("Análise", "Lajes"),
+    "grelha_precisao_nos": ("Análise", "Vigas", "Lajes"),
     "grelha_barras_rigidas_pilar": ("Análise", "Lajes"),
     "grelha_folga_laje_viga": ("Análise", "Lajes"),
     "formas_viga_viga_distancia_maxima": ("Formas", "Vigas"),   # J.15o

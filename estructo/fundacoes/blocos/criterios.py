@@ -40,6 +40,24 @@ class ParametrosBlocos:
             return lambda bloco, carga: rc.rigido_6gl(bloco, carga, frozenset(e.id for e in bloco.estacas))
         return rc.rigido_6gl
 
+    def d_linha(self, bloco) -> float:
+        """Cota do eixo do tirante com a bitola do critério (mm → m): max(cobrimento, embutimento) + φ/2 (D-202)."""
+        from estructo.fundacoes.blocos.bielas import d_linha_padrao
+        return d_linha_padrao(bloco, self.phi_d_linha / 1000.0)
+
+    def trelica(self, bloco) -> dict:
+        """Argumentos de `bielas.montar` (β, d', tirantes, tg θ mínima)."""
+        return dict(beta=self.beta, d_linha=self.d_linha(bloco), tirantes=self.tirantes, tg_min=self.tg_min)
+
+    def complementares(self) -> dict:
+        """Argumentos de `complementares.calcular` (distribuição, cimento e pele)."""
+        return dict(fracao_distribuicao=self.fracao_distribuicao, consumo_cimento=self.consumo_cimento,
+                    phi_pele=self.phi_pele, wk_pele=self.wk_pele)
+
+    def ancoragem(self) -> dict:
+        """Argumentos de `nos.verificar` (bitola do tirante, mm)."""
+        return dict(phi_tirante=self.phi_tirante)
+
 
 _CAMPOS = {"espacamento_min_d": "blocos_espacamento_min_d", "folga_borda": "blocos_folga_borda",
            "eficiencia_grupo": "blocos_eficiencia_grupo", "fator_horizontal": "blocos_fator_horizontal",

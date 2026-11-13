@@ -747,7 +747,7 @@ Dúvidas D-200 a D-219.
   mínimo, folga de borda, eficiência de grupo, fator horizontal, β, tg θ mínima, distribuição, pele (consumo, wk, φ),
   φ do tirante e do d'; escolhas (método de reações, estacas sem tração, solução da treliça, tirantes) com os tipos
   do P.8a; `blocos/criterios.py` lê os valores efetivos e a envoltória já os usa (inclusive o método de reações)
-- [ ] Q.2c2 Ligar β, tg θ, distribuição, pele, φ e solução/tirantes da treliça às chamadas da treliça, dos
+- [x] Q.2c2 Ligar β, tg θ, distribuição, pele, φ e solução/tirantes da treliça às chamadas da treliça, dos
   complementares e da ancoragem pela tela (os critérios de escolha já estão no catálogo, com os tipos do P.8a)
 - [ ] Q.2b2 Tela: lançar o bloco na planta de fundação sob um ou vários pilares (arranjos de 1 a n estacas), desenho em
   planta, painel pelo domínio e captura

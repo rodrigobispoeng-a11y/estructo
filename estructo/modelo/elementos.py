@@ -1701,6 +1701,10 @@ def validar_escada(e: Escada, base: str) -> list:
             p.append(Problema(ERRO, f"{base}.patamar_altura", f"{nome}: o patamar a {v2(e.patamar_altura)} m não fica no "
                                                                f"topo de um degrau do lance (múltiplo do espelho, de "
                                                                f"{v2(e.espelho)} a {v2((n - 1) * e.espelho)} m)."))
+        elif escadas.indice_do_patamar(e) is not None and e.patamar_comprimento < float(e.piso) - 1e-9:
+            # revisão do K.10n: patamar mais curto que o piso não é patamar (e a laje sob ele afinaria)
+            p.append(Problema(ERRO, f"{base}.patamar_comprimento", f"{nome}: o patamar precisa ser pelo menos do "
+                                                                    "tamanho do piso."))
         elif (escadas.indice_do_patamar(e) is not None
               and escadas.comprimento(e) - e.patamar_comprimento < (n - 2) * 0.05):
             p.append(Problema(ERRO, f"{base}.patamar_comprimento", f"{nome}: a linha de subida não comporta o patamar e "

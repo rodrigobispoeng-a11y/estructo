@@ -316,23 +316,37 @@ def fundo_da_linha(e, z0: float, vertical, vertical_patamar=None) -> list[tuple[
 
     def z(reta, s):
         return reta[0] * s + reta[1]
-    pontos = [(0.0, z(retas[0], 0.0))]
-    atual = retas[0]
+
+    def encontro(a, b):
+        return (b[1] - a[1]) / (a[0] - b[0])
+    # revisão do K.10n: pilha de retas; uma reta cujo trecho útil some (o encontro com a seguinte cai antes do encontro
+    # com a anterior) sai, e o encontro é refeito entre as vizinhas (o fundo segue paralelo a cada reta que fica)
+    pilha = [retas[0]]
     for prox in retas[1:]:
-        if abs(atual[0] - prox[0]) <= 1e-12:
-            if abs(atual[1] - prox[1]) > 1e-12:
-                atual = min(atual, prox, key=lambda r: r[1])       # paralelas: fica a de baixo (a mais grossa)
-                pontos[-1] = (pontos[-1][0], z(atual, pontos[-1][0]))
-            continue
-        s = (prox[1] - atual[1]) / (atual[0] - prox[0])
-        if s >= L - 1e-9:
-            continue
-        if s <= pontos[-1][0] + 1e-9:
-            pontos[-1] = (pontos[-1][0], z(prox, pontos[-1][0]))
-        else:
-            pontos.append((s, z(atual, s)))
-        atual = prox
-    pontos.append((L, z(atual, L)))
+        while pilha:
+            atual = pilha[-1]
+            if abs(atual[0] - prox[0]) <= 1e-12:
+                if prox[1] < atual[1] - 1e-12:         # paralelas: fica a de baixo (a mais grossa)
+                    pilha.pop()
+                    continue
+                prox = None
+                break
+            s = encontro(atual, prox)
+            if s >= L - 1e-9:                          # a seguinte só começaria depois do fim do lance
+                prox = None
+                break
+            inicio = encontro(pilha[-2], atual) if len(pilha) > 1 else 0.0
+            if s <= inicio + 1e-9:
+                pilha.pop()
+                continue
+            break
+        if prox is not None:
+            pilha.append(prox)
+    pontos = [(0.0, z(pilha[0], 0.0))]
+    for a, b in zip(pilha, pilha[1:]):
+        s = encontro(a, b)
+        pontos.append((s, z(a, s)))
+    pontos.append((L, z(pilha[-1], L)))
     return pontos
 
 

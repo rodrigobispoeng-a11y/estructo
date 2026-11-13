@@ -10,8 +10,12 @@ e patamar a 0,70 m (4 × 0,175: o topo do 4.º degrau, piso de índice 3), compr
   Encontros: 0,625·s − 0,117925 = 0,55 → s = 1,068680; 0,55 = 0,582075 + 0,625(s − 1,44) → s = 1,388680.
   Fundo: (0; −0,117925), (1,068680; 0,55), (1,388680; 0,55), (2,28; 1,107075).
   ∫ topo = e·Σ(k + 1)·p_k = 1,596; ∫ fundo (trapézios) = 1,145367; área = 0,450633 m²; volume × 1,20 = 0,540759 m³.
-- Plissada: h·(e + p_k) nos degraus e t·p + h·e no patamar: 6 × 0,10 × 0,455 + 0,15 × 0,60 + 0,10 × 0,175 = 0,3805;
-  × 1,20 = 0,4566 m³.
+- Plissada (h = 0,12, o mínimo dela): h·(e + p_k) nos degraus e t·p + h·e no patamar (aproximação: os cantos se
+  compensam só com t = h): 6 × 0,12 × 0,455 + 0,15 × 0,60 + 0,12 × 0,175 = 0,4386; × 1,20 = 0,52632 m³.
+- Patamar mais curto que o piso (0,20 < 0,28, linha 1,88): recusado. O fundo não afina: a reta do patamar
+  (z = 0,55) só valeria entre os encontros 1,068680 e 1,068680 − (0,28 − 0,20) (some); as retas dos dois lances são
+  paralelas (0,625·s − 0,117925 e 0,70 + 0,625(s − 1,04) − 0,117925 = 0,625·s − 0,067925) e fica a de baixo: fundo
+  (0; −0,117925) a (1,88; 1,057075), espessura vertical ≥ h·u = 0,117925 em todo o lance.
 """
 import pytest
 
@@ -95,3 +99,12 @@ def test_patamar_no_painel(janela_planta):
     janela._ao_clicar_no_3d(e1.id, False)
     janela._aplicar_propriedades({"patamar_altura": 0.0})
     assert tipo.escadas[0].patamar_altura is None
+
+
+def test_patamar_curto_recusado_e_fundo_sem_afinar():
+    *_r, e1 = _com_patamar()
+    e1.pontos = [(5.0, 0.6), (6.88, 0.6)]
+    e1.patamar_comprimento = 0.20
+    assert any(p.caminho == "e.patamar_comprimento" for p in el.validar_escada(e1, "e") if p.severidade == ERRO)
+    fundo = esc.fundo_da_linha(e1, 0.0, lambda u: 0.10 * u, 0.15)
+    assert fundo == [pytest.approx(q, abs=1e-6) for q in [(0.0, -0.117925), (1.88, 1.057075)]]

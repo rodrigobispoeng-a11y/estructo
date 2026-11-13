@@ -233,6 +233,13 @@ def _partes_com_aco(pid, poli, ref, N, Mx, My, arr, comb) -> tuple[list, dict]:
     comp = poli if abs(c1) + abs(c2) < 1e-12 else recortar(poli, -c1, -c2, c0)
     regioes = [s_ for s_ in dividir_secao(comp)] if len(comp) >= 3 and integrais(comp).a > 1e-12 else []
     base = [pt for pt in (_resultante(s_, c0, c1, c2) for s_ in regioes) if pt[0] > 1e-9]
+    zona = getattr(arr, "zonas", {}).get(comb)
+    # Q.5d4 (D-244 decidida): zona comprimida do ELU do pilar; seção vazada (furos) fica na hipótese da D-244 até o
+    # PilarNoBloco ter furos (a integral por sub-região contaria concreto no furo)
+    if zona is not None and zona.poligonos and not zona.furos:
+        base_zona = _partes_da_zona(zona, ref, arr, fs)
+        if base_zona:
+            base = base_zona
     partes = [(Nc, xr, yr, integrais(comp).a if regioes else integrais(poli).a)]
     if len(base) > 1:
         A = np.array([[1.0] * len(base), [x for _, x, _, _ in base], [y for _, _, y, _ in base]])
@@ -271,6 +278,49 @@ def _partes_com_aco(pid, poli, ref, N, Mx, My, arr, comb) -> tuple[list, dict]:
         barras[len(partes)] = b
         partes.append((fs[i], rel[i][0], rel[i][1], math.pi * (b.bitola_mm / 1000) ** 2 / 4))
     return partes, barras
+
+
+def _integrar(sub, sigma, n: int = 24) -> tuple[float, float, float]:
+    """(F, ∫x·σ, ∫y·σ) de σ(x, y) sobre o polígono pela regra do ponto médio numa grade n × n da caixa envolvente
+    (exata para σ constante em polígono de lados alinhados à grade; o ajuste final da treliça fecha o equilíbrio)."""
+    xs, ys = [p[0] for p in sub], [p[1] for p in sub]
+    x0, x1, y0, y1 = min(xs), max(xs), min(ys), max(ys)
+    hx, hy = (x1 - x0) / n, (y1 - y0) / n
+    F = Sx = Sy = 0.0
+    for i in range(n):
+        for j in range(n):
+            x, y = x0 + (i + 0.5) * hx, y0 + (j + 0.5) * hy
+            if _dentro(sub, x, y, 0.0):
+                f = sigma(x, y) * hx * hy
+                F, Sx, Sy = F + f, Sx + f * x, Sy + f * y
+    return F, Sx, Sy
+
+
+def _partes_da_zona(zona, ref, arr, fs) -> list[tuple[float, float, float, float]]:
+    """Q.5d4: partes comprimidas pela zona do ELU (`ZonaComprimidaBase`, eixos do bloco): cada polígono comprimido é
+    dividido (`dividir_secao`) e cada sub-região recebe a integral da parábola-retângulo (17.2.2) no plano de
+    deformação, menos As·σc nas barras dentro dela (o concreto que a barra ocupa, como no equilíbrio do pilar) e mais
+    a força das barras comprimidas dela (As·σs). Coordenadas relativas ao ponto de referência do pilar."""
+    sig = lambda x, y: float(zona.concreto.tensao(zona.eps(x + ref[0], y + ref[1])))
+    partes = []
+    usadas = set()
+    for poli_z in zona.poligonos:
+        rel = [(x - ref[0], y - ref[1]) for x, y in poli_z]
+        if len(rel) < 3 or integrais(rel).a < 1e-12:
+            continue
+        for sub in dividir_secao(rel):
+            F, Sx, Sy = _integrar(sub, sig)
+            for k, (b, f) in enumerate(zip(arr.barras, fs)):
+                if f <= 0 or k in usadas:
+                    continue
+                bx, by = b.x - ref[0], b.y - ref[1]
+                if _dentro(sub, bx, by):
+                    usadas.add(k)
+                    liquida = f - math.pi * (b.bitola_mm / 1000) ** 2 / 4 * sig(bx, by)
+                    F, Sx, Sy = F + liquida, Sx + liquida * bx, Sy + liquida * by
+            if F > 1e-9:
+                partes.append((F, Sx / F, Sy / F, integrais(sub).a))
+    return partes
 
 
 def d_linha_padrao(bloco: Bloco, phi: float = 0.025) -> float:

@@ -60,7 +60,7 @@ _CRITERIOS = ("grelha_espacamento_macica", "grelha_divisor_torcao_lajes", "grelh
               "grelha_apoio_elastico_independente", "grelha_redmol", "grelha_lepmol", "grelha_plastifica_lajes_vigas",
               "grelha_divisor_plastificacao", "grelha_apoio_laje_pilar_independente", "grelha_plastifica_lajes_pilar",
               "grelha_barras_rigidas_pilar", "grelha_folga_laje_viga", "grelha_secao_t",
-              "grelha_divisor_torcao_nervuras", "grelha_capitel_divisor_flexao", "grelha_capitel_divisor_torcao", "grelha_barra_maxima",
+              "grelha_divisor_torcao_nervuras", "grelha_divisor_torcao_trelicadas", "grelha_espacamento_trelicada", "grelha_capitel_divisor_flexao", "grelha_capitel_divisor_torcao", "grelha_barra_maxima",
               "grelha_g11_fator_espessura", "grelha_g11_divisor_rotacao", "grelha_g11_divisor_z",
               "grelha_lance_fundacao")
 
@@ -482,8 +482,9 @@ class _Gerador:
             ys = [q[1] for q in contorno]
             if self._nerv is None:
                 linhas = {"y": _linhas(min(xs), max(xs), self.e), "x": _linhas(min(ys), max(ys), self.e)}
-            else:                                        # K.3d8b: linhas nas nervuras, a cada intereixo
+            else:                    # K.3d8b: linhas nas nervuras, a cada intereixo; S.5a: na treliçada, só as vigotas
                 linhas = {d: _linhas_de(min(v), max(v), self._nerv["origem"][d], self._nerv["intereixo"][d])
+                          if d in self._nerv["intereixo"] else _linhas(min(v), max(v), self._nerv["espacamento"])
                           for d, v in (("y", xs), ("x", ys))}
             self.linhas_dos_pilares(contorno, linhas)
             trechos = {}
@@ -562,6 +563,8 @@ class _Gerador:
         regra: treliçada, fôrma unidirecional, sem vazios ou fôrma girada fora dos eixos da planta (a malha do G5 é
         ortogonal)."""
         from estructo.modelo import formas_nervura as fn
+        if r.tipo == "Treliçada":
+            return self.trelicada(laje, r)
         n = getattr(r, "nervura", None)
         motivo = ""
         if r.tipo != "Nervurada":
@@ -595,6 +598,36 @@ class _Gerador:
         return {"intereixo": intereixo, "origem": origem, "bases": bases, "secoes": secoes, "capa": n.capa,
                 "capiteis": capiteis}
 
+    # --- S.5a: laje treliçada --------------------------------------------------------------------------------------
+    def trelicada(self, laje, r) -> dict | None:
+        """S.5a1 (D-190): malha da treliçada unidirecional. Uma linha por vigota, no intereixo da fôrma do catálogo
+        (K.3d3a), a primeira a meio intereixo do bordo do contorno (hipótese: faixas de um intereixo cobrindo a laje);
+        a vigota é a T da nervura da fôrma com a capa, com o divisor de torção da treliçada (NERVURA.DAT do TQS). Na
+        transversal, só a capa (retângulo largura × capa, sem nervura de travamento; hipótese D-190), no espaçamento
+        do critério `grelha_espacamento_trelicada`. None, com erro, sem fôrma, com fôrma bidirecional (S.5b) ou girada
+        fora dos eixos da planta."""
+        from estructo.modelo import formas_nervura as fn
+        n = getattr(r, "nervura", None)
+        motivo = ""
+        if n is None or fn.validar_forma(n.forma):
+            motivo = "treliçada sem a fôrma do catálogo (vigota e enchimento)"
+        elif not n.capa > 0:
+            motivo = "treliçada sem capa"
+        elif n.forma.tipo != "unidirecional":
+            motivo = "treliçada bidirecional ainda sem regra de grelha (S.5b)"
+        elif abs(n.angulo / 90.0 - round(n.angulo / 90.0)) > 1e-6:
+            motivo = f"fôrma girada {n.angulo:g}° (a malha só segue fôrma a 0° ou 90° da planta)"
+        if motivo:
+            self.erro("K3-TIPO-LAJE", f"{laje.nome}: {motivo}", laje.id)
+            return None
+        dv = "y" if round(n.angulo / 90.0) % 2 == 1 else "x"        # direção das barras de vigota na planta
+        e = n.forma.intereixo_x
+        perp = [float(q[1] if dv == "x" else q[0]) for q in r.contorno]
+        return {"trelicada": dv, "intereixo": {dv: e}, "origem": {dv: min(perp) + e / 2}, "bases": [],
+                "secoes": {dv: fn.secao_da_nervura(n.forma, "x", n.capa)}, "capa": n.capa,
+                "espacamento": self.p("grelha_espacamento_trelicada"),
+                "capiteis": [[tuple(map(float, q)) for q in c] for c in n.capiteis if len(c) >= 3]}
+
     def secao_da_laje(self, r, m, direcao, largura, fj) -> tuple[str, float, float]:
         """Seção, fator de torção e fator de flexão da barra de laje com o meio em m: na nervurada, a T da nervura
         (escalada pela largura tributária / intereixo) quando há vazio logo ao lado da nervura, com o divisor de torção
@@ -607,6 +640,11 @@ class _Gerador:
         if any(pg.ponto_no_poligono(m, c) != pg.FORA for c in nv["capiteis"]):
             return (self.secao(largura, r.espessura), 1.0 / self.p("grelha_capitel_divisor_torcao"),
                     1.0 / self.p("grelha_capitel_divisor_flexao"))
+        dv = nv.get("trelicada")
+        if dv is not None:                                # S.5a: vigota (T com a capa) ou capa na transversal
+            if direcao == dv:
+                return self.secao_nervura(nv["secoes"][dv], largura), 1.0 / self.p("grelha_divisor_torcao_trelicadas"), 1.0
+            return self.secao(largura, nv["capa"]), fj, 1.0
         s = nv["secoes"][direcao]
         folga = s.bw_inferior / 2 + 0.005                 # logo depois da face da nervura, embaixo
         perp = (1.0, 0.0) if direcao == "y" else (0.0, 1.0)

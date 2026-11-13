@@ -29,6 +29,7 @@ def test_criterio_aparece_em_cada_elemento_que_afeta():
                                           "pilares_mapa_cores_tensoes"]               # aparência do visualizador
     assert cr.da_categoria("Análise") == ["gama_f",
                                           "gama_g_favoravel", "psi0_variavel", "psi1_variavel", "psi2_variavel", "analise_divisoes_barra",  # S.4a
+                                          "grelha_nl_taxa_minima", "grelha_nl_taxa_minima_lajes", "grelha_nl_distancia_armadura",  # S.4c
                                           "inercia_pilares", "inercia_vigas", "inercia_lajes",
                                           "gama_z_nos_fixos", "grelha_espacamento_macica",   # D-18
                                           "portico_flexibilizar_ligacoes", "portico_lepmol", "portico_redmol",
@@ -48,6 +49,7 @@ def test_criterio_aparece_em_cada_elemento_que_afeta():
                                           "grelha_barras_rigidas_pilar", "grelha_folga_laje_viga",   # K.3d2, K.3d4
                                           "grelha_secao_t",   # K.3d7a
                                           "grelha_divisor_torcao_nervuras",   # K.3d8b
+                                          "grelha_divisor_torcao_trelicadas", "grelha_espacamento_trelicada",   # S.5a
                                           "grelha_capitel_divisor_flexao", "grelha_capitel_divisor_torcao",   # K.3d8c
                                           "grelha_barra_maxima"]   # K.3d6a
     assert cr.da_categoria("Plotagem") == []

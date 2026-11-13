@@ -422,36 +422,17 @@ class AtributosEscada:
                                                                   "ultimo_concreto")}
 
 
-# P.6c2 (D-158): muro de arrimo em L no painel. A linha é editada na planta; a seção e o arranjo aqui. As medidas da
-# seção seguem a figura de ajuda (a convenção do MuroCalc: x para o aterro, origem na borda externa da base).
+# P.6c2 (D-158): muro de arrimo em L no painel. A linha é editada na planta; a seção aqui. As medidas da seção seguem a
+# figura de ajuda (a convenção do MuroCalc: x para o aterro, origem na borda externa da base). P.6c3a (D-270): as
+# armaduras não são dado do modelador; o detalhamento sai do dimensionamento no processamento (P.6c8).
 AJUDA_SECAO_MURO = ("Seção em L do muro (convenção do MuroCalc). <b>H</b> altura total, <b>B</b> largura da base, "
                     "<b>h</b> altura da base, <b>a</b> ponta (da borda externa à face livre), <b>t topo</b> e "
                     "<b>t pé</b> espessuras do fuste (diferentes: fuste trapezoidal). L-EXT (divisa) não tem talão.")
-AJUDA_ARRANJO_MURO = ("Arranjo informado das armaduras (opção A da D-158): Ø e espaçamento de cada face. As posições "
-                      "saem pelas regras do MuroCalc no editor de armaduras.")
-OPCOES_BITOLA_MURO = tuple((f"Ø {b:g}".replace(".", ","), b) for b in muros_mod.BITOLAS_MURO)
-ROTULOS_FAMILIA_MURO = {"fuste_aterro": "Fuste, face do aterro", "fuste_livre": "Fuste, face livre",
-                        "base_superior": "Base, face superior", "base_inferior": "Base, face inferior",
-                        "distribuicao": "Distribuição", "dente": "Dente"}
 
 
-def _propriedades_do_arranjo() -> tuple:
-    saida = []
-    for f in muros_mod.FAMILIAS_ARRANJO:
-        rotulo = ROTULOS_FAMILIA_MURO[f]
-        opcoes = OPCOES_BITOLA_MURO + ((("Sem armadura", None),) if f == "dente" else ())
-        saida.append(Propriedade(f"{f}.diametro", f"{rotulo}: Ø", "Armaduras", ESCOLHA, opcoes=opcoes,
-                                 ajuda=AJUDA_ARRANJO_MURO if f == "fuste_aterro" else ""))
-        saida.append(Propriedade(f"{f}.espacamento", f"{rotulo}: espaçamento", "Armaduras", NUMERO,
-                                 grandeza="dimensao_secao", minimo=0.0, minimo_inclusivo=False, casas=1,
-                                 obrigatorio=f != "dente"))
-    saida.append(Propriedade("altura_corte", "Corte das verticais do aterro (acima da base)", "Armaduras", NUMERO,
-                             grandeza="dimensao_secao", minimo=0.0, minimo_inclusivo=False, casas=1,
-                             obrigatorio=False, ajuda="Vazio: todas as verticais do aterro longas. Com valor: "
-                                                      "alternam longa e curta, a curta cortada nesta altura."))
-    saida.append(Propriedade("emenda", "Emenda das verticais", "Armaduras", ESCOLHA,
-                             opcoes=tuple((e, e) for e in muros_mod.EMENDAS_MURO)))
-    return tuple(saida)
+AJUDA_INTEGRADO_MURO = ("Sim: o muro entra no pórtico e na grelha do edifício e recebe os esforços das vigas, pilares e "
+                        "lajes apoiados nele (contenção de subsolo, garagem). Não: o muro é dimensionado isolado, sem "
+                        "afetar o pórtico (D-270).")
 
 
 def _medida(chave: str, rotulo: str, grupo: str = "Seção", **k) -> Propriedade:
@@ -476,12 +457,12 @@ DESCRICAO_MURO = DescricaoObjeto("Muro", "muro_arrimo", (
     Propriedade("talao", "Talão", "Seção", CALCULADO, calcular=lambda o: o.get("talao")),
     Propriedade("dfs", "DFS (desnível do topo)", "Seção", NUMERO, grandeza="dimensao_secao", casas=1,
                 ajuda=AJUDA_DESNIVEL, figura="desnivel"),
+    Propriedade("integrado", "Integrado ao pórtico", "Análise", ESCOLHA, opcoes=SIM_NAO, ajuda=AJUDA_INTEGRADO_MURO),
     Propriedade("dente", "Dente", "Dente", ESCOLHA, opcoes=SIM_NAO),
     _medida("dente_largura", "Largura do dente", "Dente"),
     _medida("dente_altura", "Altura do dente", "Dente"),
     Propriedade("dente_posicao", "Posição do dente (da borda externa)", "Dente", NUMERO, grandeza="dimensao_secao",
                 minimo=0.0, casas=1),
-    *_propriedades_do_arranjo(),
     Propriedade("area", "Área da seção", "Quantidades", CALCULADO, calcular=lambda o: o.get("area")),
     Propriedade("comprimento", "Comprimento", "Quantidades", CALCULADO, calcular=lambda o: o.get("comprimento")),
     Propriedade("volume", "Volume de concreto", "Quantidades", CALCULADO, calcular=lambda o: o.get("volume")),
@@ -491,9 +472,8 @@ CALCULADOS_MURO = ("talao", "area", "comprimento", "volume")
 
 
 class AtributosMuro:
-    """P.6c2: adaptador do painel do muro. As famílias do arranjo aparecem como "família.diametro" e
-    "família.espacamento"; a janela aplica pelo comando de domínio `alterar` (diferença, validação e desfazer do H.2; o
-    caminho do MCP, PLANEJAMENTO 10.1), com o arranjo inteiro refeito, uma ação só no Ctrl+Z."""
+    """P.6c2: adaptador do painel do muro. A janela aplica pelo comando de domínio `alterar` (diferença, validação e
+    desfazer do H.2; o caminho do MCP, PLANEJAMENTO 10.1). Sem arranjo de armaduras (P.6c3a, D-270)."""
     tipo_titulo = "Muro"
     dominio = True
 
@@ -520,38 +500,13 @@ class AtributosMuro:
                 return self._m2(muros_mod.volume(m), "m³") if not muros_mod.validar_muro(m, "muro") else "—"
         except (TypeError, ValueError, ZeroDivisionError, IndexError):
             return "—"
-        if "." in chave:
-            familia, campo = chave.split(".", 1)
-            barras = getattr(m.arranjo, familia, None)
-            return getattr(barras, campo, None) if barras is not None else None
-        if chave in ("altura_corte", "emenda"):
-            return getattr(m.arranjo, chave)
         return getattr(m, chave, padrao)
 
     def __getitem__(self, chave: str) -> Any:
         return self.get(chave)
 
     def campos_do_dominio(self, alteracoes: dict[str, Any]) -> dict[str, Any]:
-        campos = {k: v for k, v in alteracoes.items()
-                  if k not in CALCULADOS_MURO and "." not in k and k not in ("altura_corte", "emenda")}
-        do_arranjo = {k: v for k, v in alteracoes.items() if "." in k or k in ("altura_corte", "emenda")}
-        if do_arranjo:
-            arranjo = copy.deepcopy(self.obj.arranjo)
-            for k, v in do_arranjo.items():
-                if "." not in k:
-                    setattr(arranjo, k, v)
-                    continue
-                familia, campo = k.split(".", 1)
-                barras = getattr(arranjo, familia)
-                if familia == "dente" and campo == "diametro" and v is None:
-                    arranjo.dente = None
-                    continue
-                if barras is None:              # dente sem armadura que ganha Ø ou espaçamento: parte do padrão
-                    barras = muros_mod.BarrasMuro()
-                    setattr(arranjo, familia, barras)
-                setattr(barras, campo, v)
-            campos["arranjo"] = arranjo
-        return campos
+        return {k: v for k, v in alteracoes.items() if k not in CALCULADOS_MURO}
 
 
 # J.3b: furo em viga no painel (medidas em cm, como a seção; a posição ao longo da viga em m)

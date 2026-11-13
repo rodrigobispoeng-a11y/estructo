@@ -1,15 +1,19 @@
-"""P.6c3 (D-158, opção A): posições das armaduras do muro de arrimo em L a partir da geometria e do arranjo informado,
-com as regras de detalhamento do MuroCalc (`murocalc/detalhamento.py` e `murocalc/ancoragem.py`, repositório da
-família, só leitura; D-41 e D-36 do app). Sem Qt.
+"""P.6c3 (D-158; D-270): posições das armaduras do muro de arrimo em L a partir da geometria e do arranjo, com as
+regras de detalhamento do MuroCalc (`murocalc/detalhamento.py` e `murocalc/ancoragem.py`, repositório da família, só
+leitura; D-41 e D-36 do app). Sem Qt.
+
+P.6c3a (D-270, decisão do Eng. Rodrigo de 13/11/2026): o arranjo não é mais dado do modelador. É o resultado do
+dimensionamento do muro no processamento (P.6c8) e entra aqui como parâmetro explícito (`MuroDados.arranjo`); o
+documento de desenho grava o arranjo junto com o muro.
 
 Escopo do primeiro corte (D-158): muro em L (L-INT e L-EXT), fuste reto ou trapezoidal, dente opcional, trecho isolado
 com as pontas livres, fundação direta, sem contrafortes. Arranjo do item 8.77 do app (o padrão dele): a armadura
 principal no cobrimento e a distribuição por dentro; verticais do fuste com dobra a 90° no topo até o cobrimento da face
 oposta e pé em L na base; base em dois U (o de cima por dentro do de baixo); dente em estribo fechado.
 
-Sem esforços (o Estructo não dimensiona muro), a razão As,calc/As,ef é 1 em toda ancoragem e emenda, e a tração da
-base é a presumida pelo app sem dimensionamento (face inferior na ponta, superior no talão): o lado conservador, como o
-app faz sem o dimensionamento (REFERENCIA-MUROCALC, seção 3).
+Enquanto o P.6c8 não passa os esforços junto com o arranjo, a razão As,calc/As,ef é 1 em toda ancoragem e emenda, e
+a tração da base é a presumida pelo app sem dimensionamento (face inferior na ponta, superior no talão): o lado
+conservador, como o app faz sem o dimensionamento (REFERENCIA-MUROCALC, seção 3).
 
 Convenções (as do MuroCalc, D-41):
 - coordenadas da seção: x para o aterro, y para cima, origem na aresta inferior externa da base (as de `muros.py`);
@@ -55,8 +59,10 @@ TRACIONADAS_PADRAO = {("ponta", "inferior"), ("talão", "superior")}
 
 @dataclass
 class MuroDados:
-    """Entrada do detalhamento de um trecho: a seção e o arranjo do `Muro`, os materiais e os cobrimentos (m)."""
+    """Entrada do detalhamento de um trecho: a seção do `Muro`, o arranjo do dimensionamento (D-270), os materiais e os
+    cobrimentos (m)."""
     muro: mu.Muro
+    arranjo: mu.ArranjoMuro
     fck: float                      # MPa
     cobrimento_solo: float          # m, faces em contato com o solo (base, dente, face do aterro)
     cobrimento_livre: float         # m, face livre do fuste
@@ -286,7 +292,7 @@ def estacoes(L: float, s: float, c: float, phi_mm: float) -> tuple[list[float], 
 class _Ctx:
     def __init__(self, d: MuroDados) -> None:
         m = d.muro
-        self.d, self.m, self.arr = d, m, m.arranjo
+        self.d, self.m, self.arr = d, m, d.arranjo
         self.H, self.hb, self.B, self.a = float(m.altura), float(m.altura_base), float(m.largura_base), float(m.ponta)
         self.tb, self.tt = float(m.espessura_base), float(m.espessura_topo)
         self.cs, self.cl = float(d.cobrimento_solo), float(d.cobrimento_livre)
@@ -675,6 +681,7 @@ def chave_barra(p: PosicaoMuro) -> tuple:
 
 def validar_dados(d: MuroDados) -> list[str]:
     erros = [q.mensagem for q in mu.validar_muro(d.muro, "muro")]
+    erros += [q.mensagem for q in mu.validar_arranjo(d.arranjo, d.muro if isinstance(d.muro, mu.Muro) else None)]
     if d.aco not in PINO_GANCHO:
         erros.append("aço deve ser CA-25, CA-50 ou CA-60")
     for nome, v in (("fck", d.fck), ("cobrimento do solo", d.cobrimento_solo),
@@ -737,13 +744,13 @@ CAMPOS_DADOS = ("fck", "cobrimento_solo", "cobrimento_livre", "aco", "gama_c", "
 
 
 def para_dict(d: MuroDados) -> dict:
-    """Dados do detalhamento para gravar no documento de desenho (`aplicacao["dados"]`): o muro inteiro, com o arranjo,
-    mais os materiais e os cobrimentos. Recusa o que `validar_dados` recusa."""
+    """Dados do detalhamento para gravar no documento de desenho (`aplicacao["dados"]`): o muro inteiro, o arranjo do
+    dimensionamento (D-270), os materiais e os cobrimentos. Recusa o que `validar_dados` recusa."""
     erros = validar_dados(d)
     if erros:
         raise ValueError("; ".join(erros))
     from dataclasses import asdict
-    return {"muro": asdict(d.muro), **{c: getattr(d, c) for c in CAMPOS_DADOS}}
+    return {"muro": asdict(d.muro), "arranjo": asdict(d.arranjo), **{c: getattr(d, c) for c in CAMPOS_DADOS}}
 
 
 def _construtor(caminho_base: str):
@@ -758,15 +765,18 @@ def _construtor(caminho_base: str):
 
 
 def de_dict(dados: dict) -> MuroDados:
-    """Lê `para_dict` com leitura estrita (campo desconhecido é erro) e valida."""
+    """Lê `para_dict` com leitura estrita (campo desconhecido é erro) e valida. Documento anterior à D-270 (o arranjo
+    gravado dentro do muro): o arranjo de dentro do muro passa a ser o do detalhamento."""
     if not isinstance(dados, dict):
         raise ValueError("dados do muro: esperado objeto")
-    desconhecidos = set(dados) - set(CAMPOS_DADOS) - {"muro"}
+    desconhecidos = set(dados) - set(CAMPOS_DADOS) - {"muro", "arranjo"}
     if desconhecidos:
         raise ValueError(f"dados do muro: campos desconhecidos {sorted(desconhecidos)}")
     try:
+        bruto_arr = dados["arranjo"] if "arranjo" in dados else dados["muro"]["arranjo"]
+        arranjo = mu.construir_arranjo(bruto_arr, _construtor("arranjo"))
         muro = mu.construir_muro(dados["muro"], _construtor("muro"))
-        d = MuroDados(muro=muro, **{c: dados[c] for c in CAMPOS_DADOS if c in dados})
+        d = MuroDados(muro=muro, arranjo=arranjo, **{c: dados[c] for c in CAMPOS_DADOS if c in dados})
     except (KeyError, TypeError) as erro:
         raise ValueError(f"dados do muro: muro ou materiais inválidos ({erro})") from erro
     erros = validar_dados(d)

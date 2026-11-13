@@ -292,7 +292,7 @@ def test_escala_padrao_e_recusas():
     with pytest.raises(ValueError, match="CA-25"):
         md.documento(d)
     d = _dados()
-    d.muro.arranjo.fuste_livre.diametro = 5.0                    # Ø5 é do muro (NBR 7480) mas não do CA-50 do Estructo
+    d.arranjo.fuste_livre.diametro = 5.0                         # Ø5 é do muro (NBR 7480) mas não do CA-50 do Estructo
     with pytest.raises(ValueError, match="bitola"):
         md.documento(d)
 
@@ -313,7 +313,23 @@ def test_dados_gravados_no_documento_e_validacao():
     assert any("campos desconhecidos" in e for e in md.validar_aplicacao({**doc.aplicacao,
                                                                            "dados": {**doc.aplicacao["dados"], "x": 1}}))
     with pytest.raises(ValueError, match="cobrimentos"):
-        am.para_dict(am.MuroDados(d.muro, fck=20.0, cobrimento_solo=0.13, cobrimento_livre=0.13))
+        am.para_dict(am.MuroDados(d.muro, arranjo=d.arranjo, fck=20.0, cobrimento_solo=0.13, cobrimento_livre=0.13))
+
+
+def test_arranjo_gravado_junto_com_o_muro_e_documento_antigo():
+    """P.6c3a (D-270): o arranjo do dimensionamento vai ao lado do muro em `aplicacao["dados"]`; o documento gravado
+    antes, com o arranjo dentro do muro, é lido com aquele arranjo e dá os mesmos dados."""
+    d = _dados()
+    dados = md.novo(d).aplicacao["dados"]
+    assert dados["arranjo"]["fuste_aterro"] == {"diametro": 16.0, "espacamento": 0.125}
+    assert "arranjo" not in dados["muro"]
+    antigo = json.loads(json.dumps(dados))
+    antigo["muro"]["arranjo"] = antigo.pop("arranjo")
+    assert am.de_dict(antigo) == d
+    sem = json.loads(json.dumps(dados))
+    del sem["arranjo"]
+    with pytest.raises(ValueError, match="dados do muro"):
+        am.de_dict(sem)
 
 
 def test_refazer_mantem_o_que_foi_desenhado_a_mao_e_desfaz():

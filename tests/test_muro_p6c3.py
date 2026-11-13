@@ -46,7 +46,7 @@ def _dados(**k) -> am.MuroDados:
                              distribuicao=mu.BarrasMuro(8.0, 0.15), base_superior=mu.BarrasMuro(12.5, 0.10),
                              base_inferior=mu.BarrasMuro(16.0, 0.15), dente=mu.BarrasMuro(10.0, 0.15),
                              emenda=k.pop("emenda", "Arranque"), altura_corte=k.pop("altura_corte", None))
-    return am.MuroDados(_lint(arranjo=arranjo, **k), fck=20.0, cobrimento_solo=0.03, cobrimento_livre=0.03)
+    return am.MuroDados(_lint(**k), arranjo=arranjo, fck=20.0, cobrimento_solo=0.03, cobrimento_livre=0.03)
 
 
 def _por_papel(det):
@@ -122,4 +122,4 @@ def test_muro_com_dois_trechos_e_dados_invalidos():
     assert [(x.nome, x.comprimento) for x in dets] == [("M1-T1", 10.0), ("M1-T2", 6.0)]
     assert all(any("pontas livres" in a for a in x.avisos) for x in dets)
     with pytest.raises(ValueError, match="cobrimentos"):
-        am.detalhar_trecho(am.MuroDados(d.muro, fck=20.0, cobrimento_solo=0.13, cobrimento_livre=0.13), 10.0)
+        am.detalhar_trecho(am.MuroDados(d.muro, arranjo=d.arranjo, fck=20.0, cobrimento_solo=0.13, cobrimento_livre=0.13), 10.0)

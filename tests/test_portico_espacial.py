@@ -16,6 +16,9 @@ from estructo.modelo import elementos as el
 TOL = 1e-9
 
 
+J_TQS_POLIGONAL = 1.0e-5          # D-180: o TQS V26 grava J = 1,0·10⁻⁵ no pilar poligonal (CT-D1-0)
+
+
 def _projeto(pavimentos):
     ed = Edificio("Pórtico", "Residencial", pavimentos=pavimentos)
     return Projeto(edificios=[ed]), ed
@@ -501,7 +504,7 @@ def test_pilar_poligonal_retangular_igual_ao_retangulo():
     assert sec.area == pytest.approx(0.08, rel=1e-12)
     assert sec.iy == pytest.approx(0.4 * 0.2 ** 3 / 12, rel=1e-12)
     assert sec.iz == pytest.approx(0.2 * 0.4 ** 3 / 12, rel=1e-12)
-    assert sec.j == portico.J_PILAR_POLIGONAL
+    assert sec.j == J_TQS_POLIGONAL
     assert (s.no(b.no_i).x, s.no(b.no_i).y) == pytest.approx((1.0, 2.0))
 
 
@@ -525,7 +528,7 @@ def test_pilar_em_l_poligonal():
     assert sec.iz == pytest.approx(sec.iy, rel=1e-12)
     assert sec.iyz == pytest.approx(-0.00288, rel=1e-9)
     assert sec.angulo_principal == pytest.approx(math.pi / 4, abs=1e-12)
-    assert sec.j == portico.J_PILAR_POLIGONAL and not sec.j_aproximado
+    assert sec.j == J_TQS_POLIGONAL and not sec.j_aproximado
 
 
 def test_pilar_poligonal_girado_igual_ao_retangular_girado():
@@ -564,7 +567,7 @@ def test_pilar_poligonal_com_lado_inclinado():
     assert sec.fonte == "tqs_torcao_desprezada" and not sec.j_aproximado
     assert sec.area == pytest.approx(math.sqrt(3) / 4 * a * a, rel=1e-12)
     assert (sec.iy, sec.iz) == pytest.approx((math.sqrt(3) * a ** 4 / 96,) * 2, rel=1e-9)
-    assert sec.j == portico.J_PILAR_POLIGONAL
+    assert sec.j == J_TQS_POLIGONAL
 
 
 def test_pilar_em_l_sem_poligono_continua_erro():
@@ -698,7 +701,7 @@ def test_diafragma_com_furo_e_desligado_por_padrao():
     assert (m.x, m.y) == pytest.approx((17.0 / 9.0, 11.5 / 9.0), rel=1e-9)
 
 
-def test_diafragma_nao_prende_no_com_apoio(monkeypatch):
+def test_diafragma_nao_prende_no_com_apoio():
     """Revisão do K.2d (seção 10, restrição contraditória): laje e vigas baldrame na Fundação (cota 0), onde os pilares
     têm a base. Com a base padrão (molas em UX, UY e RZ, P18), mola não conflita com o mestre: os quatro nós entram.
     Com as molas da base zeradas (0 = restrito, como no TQS: UX e UY presos), os quatro nós de apoio ficam fora do
@@ -711,7 +714,8 @@ def test_diafragma_nao_prende_no_com_apoio(monkeypatch):
     proj.criterios.append(Criterio("portico_diafragma_mestre_escravo", 1.0, "edifício", ed.id))
     s = portico.gerar(proj, ed)
     assert sorted(len(d.escravos) for d in s.diafragmas) == [4, 4]          # molas: a Fundação tem o seu mestre
-    monkeypatch.setattr(portico, "MOLA_BASE_PADRAO", 0.0)
+    for chave in ("portico_mola_base_horizontal", "portico_mola_base_torcao"):   # critérios (regra de 13/11/2026)
+        proj.criterios.append(Criterio(chave, 0.0, "edifício", ed.id))
     s = portico.gerar(proj, ed)
     assert [d.planta_id for d in s.diafragmas] == [tipo.id]
     apoiados = {v.no for v in s.vinculos}

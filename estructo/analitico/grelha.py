@@ -49,7 +49,6 @@ from estructo.modelo.elementos import plantas_do_pilar
 INCLINACAO_TOLERADA = 1e-4
 LANCE_FUNDACAO = 1.0            # m, pilar fictício abaixo da planta em que o pilar nasce (S.3c-3, D-183)
 ANGULO_G7_MEDIDO = 5.0          # ° da V5 curva do Mod-Padrão (S.3c-2, D-183)
-G11_FATOR_ESPESSURA = 1.5       # D-186 (CT-D1 no V26, Mod-Padrão no V22): pilar fictício do G11 até 1,5·h da laje
 
 GERADOR = "estructo.grelha 1 (K.3)"
 CORPO = "1"
@@ -62,7 +61,8 @@ _CRITERIOS = ("grelha_espacamento_macica", "grelha_divisor_torcao_lajes", "grelh
               "grelha_apoio_elastico_independente", "grelha_redmol", "grelha_lepmol", "grelha_plastifica_lajes_vigas",
               "grelha_divisor_plastificacao", "grelha_apoio_laje_pilar_independente", "grelha_plastifica_lajes_pilar",
               "grelha_barras_rigidas_pilar", "grelha_folga_laje_viga", "grelha_secao_t",
-              "grelha_divisor_torcao_nervuras", "grelha_capitel_divisor_flexao", "grelha_capitel_divisor_torcao", "grelha_barra_maxima")
+              "grelha_divisor_torcao_nervuras", "grelha_capitel_divisor_flexao", "grelha_capitel_divisor_torcao", "grelha_barra_maxima",
+              "grelha_g11_fator_espessura", "grelha_g11_divisor_rotacao", "grelha_g11_divisor_z")
 
 
 class _Gerador:
@@ -81,7 +81,8 @@ class _Gerador:
             v = cr.valor_efetivo(chave, projeto.criterios, edificio.norma, edificio=edificio.id, pavimento=pavimento_id)
             self.par[chave] = ct.Parametro(chave, float(v.valor), v.escopo)
         self.par["G5_origem_angulo"] = ct.Parametro("G5_origem_angulo", (0.0, 0.0, 0.0), "padrão do TQS (LAJEPLAN.DAT)")
-        self.par["G11_divisores"] = ct.Parametro("G11_divisores", (4.0, 4.0), "padrão do TQS V22 (rotação, Z), a conferir no CT-C4")
+        self.par["G11_divisores"] = ct.Parametro(                    # dos critérios (D-186), como o TQS
+            "G11_divisores", (self.p("grelha_g11_divisor_rotacao"), self.p("grelha_g11_divisor_z")), "critérios")
         self.par["P17_formulacao"] = ct.Parametro("P17_formulacao", "euler_bernoulli", "padrão (como o TQS)")
         self.par["planta"] = ct.Parametro("planta", (pavimento_id, ocorrencia), "grelha da ocorrência")
         if nivel:
@@ -799,12 +800,12 @@ class _Gerador:
             if no in feitos:
                 continue
             feitos.add(no)
-            d = min(corda, G11_FATOR_ESPESSURA * h) if h > pg.TOL else corda
+            d = min(corda, self.p("grelha_g11_fator_espessura") * h) if h > pg.TOL else corda
             fim = (a[0] + corda * t[0], a[1] + corda * t[1])
             par = None if d < corda - 1e-6 else next(
                 (n for n, c in sorted(chegada.items()) if n not in feitos and c[0].id == pilar.id
                  and math.dist(c[2], fim) <= 1e-4 and c[3][0] * t[0] + c[3][1] * t[1] < -1 + 1e-9
-                 and min(c[5], G11_FATOR_ESPESSURA * c[6]) >= c[5] - 1e-6), None)
+                 and min(c[5], self.p("grelha_g11_fator_espessura") * c[6]) >= c[5] - 1e-6), None)
             if par is not None:
                 feitos.add(par)
                 largura = (largura + chegada[par][4]) / 2

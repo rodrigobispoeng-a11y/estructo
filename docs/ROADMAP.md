@@ -402,6 +402,10 @@ Nenhuma tela mostra esforço, deslocamento ou reação antes do ADR do solver (G
   superposição por snapshot e conjunto, esforços nas estações da barra (esq/dir na carga concentrada), envoltória com
   vetor concomitante, `EsforcoPilar` (base, topo, nó interno) e ação na fundação dos blocos; ELS das vigas pela grelha
   do pavimento (decisão do Eng. Rodrigo de 13/11/2026)
+- [x] S.4b Deslocamento nas estações da barra (pedido da frente de vigas, D-287): pontas do trecho deformável pelo
+  offset, Hermite cúbica com os giros mais a parcela das cargas no vão com as pontas presas (Roark, biengastada);
+  recusa momento concentrado, trecho P1 e seção com Iyz
+- [ ] S.4c ELS não linear na grelha (rigidez fissurada, como o TQS), com o `els.py` das vigas (Branson, 17.3.2.1.1)
 - [ ] S.5 Lajes treliçadas e PavPlus na grelha (pedido do Eng. Rodrigo de 13/11/2026: tipos muito usados no escritório),
   modelo analítico como o TQS, consumindo o piso do CT-D4 com esses tipos (V26.8.42; números só na pasta privada):
   - S.5a Treliçada unidirecional: linhas de vigota no intereixo do catálogo (K.3d3a, D-95), seção T da vigota com a capa,

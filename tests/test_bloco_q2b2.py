@@ -36,17 +36,22 @@ def _lados(secao):
 
 
 def test_um_pilar_quatro_estacas():
-    proj, ed, fund = _caso([(5.0, 2.0)])
-    lx, ly = _lados(bl.secao_do_pilar(ed, ed.pilares[0], fund.id))
+    proj, ed, fund = _caso([(5.0, 2.0)])                  # pilar 0,20 (x) × 0,50 (y), ângulo 0
+    lx, ly = 0.20, 0.50
+    assert _lados(bl.secao_do_pilar(ed, ed.pilares[0], fund.id)) == pytest.approx((lx, ly))
     b = bl.bloco_sob_pilares(ed, fund.id, ["P1"], ar.CATALOGO[4][0], 0.5)
     # centro no centroide do pilar; eixos a ±3·D/2 = ±0,75; contorno a D/2 + 0,15 = 0,40 dos eixos → ±1,15
     assert b.origem == pytest.approx((5.0, 2.0)) and b.angulo == 0.0 and b.pilares == ["P1"]
     assert _plano((e.x, e.y) for e in b.estacas) == pytest.approx(
         _plano([(-0.75, -0.75), (0.75, -0.75), (-0.75, 0.75), (0.75, 0.75)]))
     assert _plano(b.contorno) == pytest.approx(_plano([(-1.15, -1.15), (1.15, -1.15), (1.15, 1.15), (-1.15, 1.15)]))
-    # altura rígida (D-211, por estaca): c = distância do eixo (0,75; 0,75) ao canto do pilar (lx/2; ly/2)
-    c = math.hypot(0.75 - lx / 2, 0.75 - ly / 2)
-    assert b.altura == pytest.approx(max(0.40, math.ceil(2 * c / 3 / 0.05 - 1e-9) * 0.05))
+    # altura rígida (D-211, o maior dos dois critérios):
+    #   por estaca: c = distância do eixo (0,75; 0,75) ao canto do pilar (0,10; 0,25) = √(0,65² + 0,50²) = 0,8201
+    #               → 2c/3 = 0,5467
+    #   por direção: x (2,30 − 0,20)/3 = 0,70; y (2,30 − 0,50)/3 = 0,60
+    #   máximo 0,70 → 0,70 m (já múltiplo de 5 cm)
+    assert 2 * math.hypot(0.65, 0.50) / 3 == pytest.approx(0.5467, abs=1e-4)
+    assert b.altura == pytest.approx(0.70)
     fund.blocos.append(b)
     assert not [p for p in validar(proj) if p.severidade == ERRO and "blocos" in p.caminho]
 
@@ -68,6 +73,27 @@ def test_dois_pilares_alinhados_pelo_eixo_e_contorno_ampliado():
     assert b.altura == 1.2
     fund.blocos.append(b)
     assert not [p for p in validar(proj) if p.severidade == ERRO and "blocos" in p.caminho]
+
+
+def test_criterios_do_projeto_no_lancamento():
+    # espaçamento 2,5·D e folga 0,20 sobrescritos no projeto: eixos a ±2,5·0,4/2 = ±0,5; contorno a 0,2 + 0,2 = ±0,9
+    from estructo.fundacoes.blocos.criterios import parametros
+    from estructo.modelo import Criterio
+    _proj, ed, fund = _caso([(0.0, 0.0)])
+    crit = parametros([Criterio("blocos_espacamento_min_d", 2.5), Criterio("blocos_folga_borda", 0.20)])
+    b = bl.bloco_sob_pilares(ed, fund.id, ["P1"], ar.CATALOGO[2][0], 0.4, criterios=crit)
+    assert _plano((e.x, e.y) for e in b.estacas) == pytest.approx(_plano([(-0.5, 0.0), (0.5, 0.0)]))
+    assert max(q[0] for q in b.contorno) == pytest.approx(0.9)
+
+
+def test_validacao_da_rigidez_da_cabeca():
+    from estructo.fundacoes.blocos import contrato as ct
+    proj, ed, fund = _caso([(0.0, 0.0)])
+    b = bl.bloco_sob_pilares(ed, fund.id, ["P1"], ar.CATALOGO[1][0], 0.4)
+    b.estacas = [ct.Estaca("E1", 0.0, 0.0, 0.4, rigidez_axial=1e5, rigidez_transversal=0.0, rigidez_acoplada=5.0)]
+    fund.blocos.append(b)
+    erros = [p for p in validar(proj) if p.severidade == ERRO and "blocos" in p.caminho]
+    assert any("rigidez da cabeça" in p.mensagem for p in erros)
 
 
 def test_recusas():
@@ -106,6 +132,8 @@ def test_lancar_bloco_pela_tela(janela_planta):
     janela.barra_topo.pavimento.setCurrentIndex(janela.barra_topo.pavimento.findData(fund.id))
     p1 = next(p for p in ed.pilares if p.nome == "P1")
     planta.selecionar({p1.id})
+    from estructo.modelo import Criterio
+    janela.projeto.criterios.append(Criterio("blocos_espacamento_min_d", 2.5))     # vale no lançamento
     assert janela.registro.implementado("modelagem.fundacao")
     vistos = {}
 
@@ -117,6 +145,7 @@ def test_lancar_bloco_pela_tela(janela_planta):
     assert vistos["pilares"] == [p1.id]
     (b,) = fund.blocos
     assert b.nome == "B1" and b.pilares == [p1.id] and len(b.estacas) == 2
+    assert abs(b.estacas[1].x - b.estacas[0].x) == pytest.approx(2.5 * 0.40)
     assert any(f.tipo == "Bloco" and f.elemento_id == b.id for f in planta.figuras)
     assert planta.selecao == frozenset({b.id})
 

@@ -83,9 +83,11 @@ class DialogoBloco(QDialog):
         return [self.lista.item(i).data(Qt.ItemDataRole.UserRole) for i in range(self.lista.count())
                 if self.lista.item(i).checkState() == Qt.CheckState.Checked]
 
-    def bloco(self, edificio, pavimento_id: str, nome: str):
-        """Bloco do domínio com as escolhas da janela (ValueError com o motivo se não der)."""
+    def bloco(self, edificio, pavimento_id: str, nome: str, criterios=None):
+        """Bloco do domínio com as escolhas da janela (ValueError com o motivo se não der). `criterios`: os
+        `ParametrosBlocos` efetivos do projeto (espaçamento e folga de borda)."""
         from estructo.modelo.blocos import bloco_sob_pilares
         return bloco_sob_pilares(edificio, pavimento_id, self.pilares_escolhidos(), self.arranjo.currentData(),
                                  self.diametro.value(), nome=nome,
-                                 altura=None if self.altura_auto.isChecked() else self.altura.value())
+                                 altura=None if self.altura_auto.isChecked() else self.altura.value(),
+                                 criterios=criterios)

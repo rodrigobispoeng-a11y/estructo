@@ -5323,6 +5323,7 @@ class JanelaPrincipal(QMainWindow):
         no modelo, com desfazer. `aceitar(dialogo) -> bool` substitui o exec (testes e captura)."""
         from PySide6.QtWidgets import QDialog
         from estructo.modelo.titulos import padrao_do_tipo, proximo_titulo
+        from estructo.fundacoes.blocos.criterios import parametros
         from estructo_ui.blocos.lancamento import DialogoBloco
         planta = self._planta_de_trabalho()
         e = planta.edificio if planta else None
@@ -5344,7 +5345,7 @@ class JanelaPrincipal(QMainWindow):
             nome = proximo_titulo(padrao_do_tipo(self.projeto.padroes_titulo if self.projeto else [], "Bloco"),
                                   [x.nome for x in pav.blocos])
             try:
-                bloco = dialogo.bloco(e, pav.id, nome)
+                bloco = dialogo.bloco(e, pav.id, nome, parametros(self.projeto.criterios, e.norma, edificio=e.id))
             except ValueError as erro:
                 dialogo.erro.setText(str(erro))
                 if aceitar is not None:

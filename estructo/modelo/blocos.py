@@ -232,10 +232,12 @@ def angulo_dos_pilares(pilares, secoes) -> float:
     return ang
 
 
-def altura_rigida(estacas, secoes_locais) -> float:
-    """Menor altura que deixa o bloco rígido pelo critério por estaca da D-211 (hipótese em aberto): h ≥ 2·c/3, com c
-    a distância do eixo da estaca à face mais próxima dos pilares (22.7.1 remete à 22.6.1); arredondada para cima de
-    5 em 5 cm, no mínimo 0,40 m (D-245). Estaca dentro da seção do pilar: c = 0."""
+def altura_rigida(estacas, secoes_locais, contorno=None) -> float:
+    """Menor altura que deixa o bloco rígido pela hipótese conservadora da D-211 (em aberto; 22.7.1 remete à 22.6.1),
+    o maior dos dois critérios: por estaca, h ≥ 2·c/3, com c a distância do eixo da estaca à face mais próxima dos
+    pilares (estaca dentro da seção: c = 0); e por direção x e y do bloco, h ≥ (a − ap)/3, com a a dimensão do
+    contorno e ap a menor dimensão dos pilares nessa direção (a menor dá o maior valor). Arredondada para cima de 5 em
+    5 cm, no mínimo 0,40 m (D-245)."""
     c = 0.0
     for e in estacas:
         dist = []
@@ -246,17 +248,23 @@ def altura_rigida(estacas, secoes_locais) -> float:
                 dist.append(min(pg.distancia_ponto_segmento((e.x, e.y), a, b) for a, b in zip(s, s[1:] + s[:1])))
         c = max(c, min(dist))
     h = 2.0 * c / 3.0
+    if contorno:
+        for k in (0, 1):
+            a = max(q[k] for q in contorno) - min(q[k] for q in contorno)
+            ap = min(max(q[k] for q in s) - min(q[k] for q in s) for s in secoes_locais)
+            h = max(h, (a - ap) / 3.0)
     return max(ALTURA_MINIMA, math.ceil(h / PASSO_ALTURA - 1e-9) * PASSO_ALTURA)
 
 
 def bloco_sob_pilares(edificio, pavimento_id: str, ids_pilares, arranjo, diametro: float, nome: str = "B1",
                       altura: float | None = None, fator: float | None = None, folga: float | None = None,
-                      embutimento: float = 0.05):
+                      embutimento: float = 0.05, criterios=None):
     """Q.2b2: bloco do arranjo padrão (`fundacoes.blocos.arranjos`) sob um ou vários pilares que nascem na planta.
     Origem no centro dos pilares e eixo x pelo `angulo_dos_pilares`; estacas no espaçamento do critério (padrão 3·D,
     D-242) e contorno a D/2 + folga dos eixos. Se a seção de algum pilar sair desse contorno, o contorno passa a ser o
     retângulo que envolve o das estacas e as seções afastadas da folga (D-245). Altura: a informada ou a
-    `altura_rigida`. Os critérios de espaçamento e folga vêm do catálogo quando não informados."""
+    `altura_rigida`. Espaçamento e folga: os informados; senão os de `criterios` (`ParametrosBlocos`, valores efetivos
+    do projeto); senão os padrões do catálogo."""
     from estructo.fundacoes.blocos import arranjos as ar
     from estructo.fundacoes.blocos.contrato import Estaca
     from estructo.fundacoes.blocos.criterios import parametros
@@ -274,7 +282,7 @@ def bloco_sob_pilares(edificio, pavimento_id: str, ids_pilares, arranjo, diametr
         if p.nasce_pavimento_id != pavimento_id:
             raise ValueError(f"o pilar {p.nome} não nasce nesta planta")
         pilares.append(p)
-    crit = parametros()
+    crit = parametros() if criterios is None else criterios
     fator = crit.espacamento_min_d if fator is None else fator
     folga = crit.folga_borda if folga is None else folga
     secoes = [secao_do_pilar(edificio, p, pavimento_id) for p in pilares]
@@ -289,7 +297,7 @@ def bloco_sob_pilares(edificio, pavimento_id: str, ids_pilares, arranjo, diametr
         contorno = [(min(xs), min(ys)), (max(xs), min(ys)), (max(xs), max(ys)), (min(xs), max(ys))]
     bloco.contorno = [(float(x), float(y)) for x, y in contorno]
     bloco.estacas = [Estaca(f"E{i}", float(x), float(y), float(diametro)) for i, (x, y) in enumerate(pts, 1)]
-    bloco.altura = float(altura) if altura is not None else altura_rigida(bloco.estacas, locais)
+    bloco.altura = float(altura) if altura is not None else altura_rigida(bloco.estacas, locais, bloco.contorno)
     if bloco.altura <= embutimento:
         raise ValueError("altura do bloco deve passar do embutimento das estacas")
     return bloco

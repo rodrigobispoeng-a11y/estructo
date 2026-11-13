@@ -186,4 +186,20 @@ Cada uma é uma cópia do CT-D4 com um único critério de grelha mudado, só re
 | CT-D4b | G13 (plastificação das lajes junto ao pilar) desligado | Ver o que some no `.GRE` do Piso 1 (D-97) |
 | CT-D4c | G14 (barras rígidas dentro do pilar) desligado | Idem |
 | CT-D4d | G11 (apoio elástico independente da laje no pilar) desligado | "Laje apoia no CG do pilar" (D-94) |
+| CT-D4f | Piso 3 com uma viga a mais, 15 × 50 em x = 7,50, de y = 5 a 10, apoiada na viga de y = 5 (entre o P7 e o P8) e na viga de borda de y = 10 (entre o P12 e o P13), sem pilar nas pontas; grelha não linear (flechas) do Piso 3 processada | Flecha da viga apoiada em viga (D-290): ver seção 6.1 |
 | CT-D4e | G12 (plastificação das lajes nas vigas) desligado, reprocessando a grelha de um piso com laje maciça apoiada em vigas | Comparar os dois `.GRE`: seções, liberações e nós das barras de laje que chegam às vigas; ver como o TQS aplica o G12 sem nó na face da viga (D-192) |
+
+### 6.1 CT-D4f — qual flecha o TQS compara com o limite (D-290)
+
+A dúvida: numa viga apoiada em outra viga, os apoios também descem. A flecha que vai contra o limite da Tabela 13.3
+(ℓ/250) é o deslocamento absoluto da grelha ou o deslocamento relativo à linha que liga os apoios do vão?
+
+O que trazer, além da pasta do edifício:
+- na grelha não linear do Piso 3, o deslocamento no meio da viga nova e nos dois apoios dela (y = 5 e y = 10), na
+  combinação que o TQS usa para a flecha;
+- a flecha que o TQS mostra para essa viga na verificação de flechas (ou na listagem da viga), com o limite usado;
+- se houver no critério de flechas (vigas ou grelha) alguma opção "flecha relativa aos apoios" ou parecida, o valor
+  dela.
+
+O que se espera, para decidir: se a flecha mostrada for o deslocamento do meio, ela é a absoluta; se for o
+deslocamento do meio menos a média dos apoios, é a relativa. O Estructo usa a maior das duas até essa conferência.

@@ -83,7 +83,9 @@ TESTES_LENTOS = {
 # rodar. Um item é um teste ou um arquivo inteiro.
 TESTES_SERIAIS = {
     "tests/test_mcp_m2b.py",
-    "tests/test_rotulos_inteiros.py::test_caminho_da_pasta_sem_corte_no_comeco",
+    # O teste do caminho só encurta o nome se um teste anterior do arquivo já abriu a JanelaPrincipal (tema e fonte
+    # da aplicação); sozinho no Windows ele falha. Por isso o arquivo inteiro, na ordem dele.
+    "tests/test_rotulos_inteiros.py",
 }
 
 

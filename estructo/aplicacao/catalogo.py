@@ -197,6 +197,141 @@ def apagar_volumetria(edificio, ids: list[str]):
     return vol.apagar_volumetria(edificio, ids)
 
 
+# --- M.2c1: criar pilar, viga, laje e eixo (o mesmo `criar` do lançamento na planta) -------------------------------
+def _pavimento(edificio, pavimento_id: str):
+    from estructo.modelo.comandos import ComandoRecusado
+    pav = next((p for p in edificio.pavimentos if p.id == pavimento_id), None)
+    if pav is None:
+        raise ComandoRecusado(f"planta {pavimento_id} não existe")
+    return pav
+
+
+def _positivo(nome: str, valor: float) -> float:
+    from estructo.modelo.comandos import ComandoRecusado
+    if isinstance(valor, bool) or not isinstance(valor, (int, float)) or not math.isfinite(valor) or valor <= 0:
+        raise ComandoRecusado(f"{nome} deve ser positivo.")
+    return float(valor)
+
+
+def _pontos(nome: str, pontos, minimo: int) -> list[tuple[float, float]]:
+    from estructo.modelo.comandos import ComandoRecusado
+    try:
+        saida = [(float(x), float(y)) for x, y in pontos]
+    except (TypeError, ValueError) as erro:
+        raise ComandoRecusado(f"{nome}: lista de pontos [x, y] em m") from erro
+    if len(saida) < minimo or not all(math.isfinite(c) for q in saida for c in q):
+        raise ComandoRecusado(f"{nome}: pelo menos {minimo} pontos [x, y] em m")
+    if any(math.dist(a, b) <= 1e-6 for a, b in zip(saida, saida[1:])):
+        raise ComandoRecusado(f"{nome}: dois pontos seguidos iguais")
+    return saida
+
+
+def _opcao(nome: str, valor: str, opcoes: tuple[str, ...]) -> str:
+    from estructo.modelo.comandos import ComandoRecusado
+    if valor not in opcoes:
+        raise ComandoRecusado(f"{nome} deve ser um de {list(opcoes)}")
+    return valor
+
+
+def _titulo(tipo: str, usados: list[str], nome: str) -> str:
+    """Nome dado pela IA (se livre) ou o próximo do padrão de títulos (P1, V1, L1…)."""
+    from estructo.modelo.comandos import ComandoRecusado
+    from estructo.modelo.titulos import padrao_do_tipo, proximo_titulo
+    if nome:
+        if nome in usados:
+            raise ComandoRecusado(f"já existe {tipo.lower()} com o nome {nome}")
+        return nome
+    return proximo_titulo(padrao_do_tipo([], tipo), usados)
+
+
+@registrar("criar_pilar", MODELAGEM,
+           "Novo pilar retangular em (x, y), seção b × h em todas as plantas entre nasce e morre (sem plantas: da mais "
+           "baixa à penúltima, como no painel).",
+           {"x": "m", "y": "m", "b": "cm", "h": "cm", "angulo": "graus"})
+def criar_pilar(edificio, x: float, y: float, b: float = 20.0, h: float = 40.0, angulo: float = 0.0,
+                nasce_pavimento_id: str = "", morre_pavimento_id: str = "", insercao: str = "Centro",
+                nome: str = ""):
+    from estructo.modelo import comandos as cmd
+    from estructo.modelo import elementos as el
+    plantas = sorted(edificio.pavimentos, key=lambda p: p.cota)
+    if not plantas:
+        raise cmd.ComandoRecusado("o edifício não tem plantas")
+    nasce = _pavimento(edificio, nasce_pavimento_id).id if nasce_pavimento_id else plantas[0].id
+    ordem = [p.id for p in plantas]
+    penultima = (plantas[-2] if len(plantas) > 1 else plantas[0]).id
+    morre = (_pavimento(edificio, morre_pavimento_id).id if morre_pavimento_id
+             else max(nasce, penultima, key=ordem.index))     # nascer na de cima: morre nela mesma
+    if ordem.index(morre) < ordem.index(nasce):
+        raise cmd.ComandoRecusado("o pilar morre abaixo de onde nasce")
+    pilar = el.Pilar(nome=_titulo("Pilar", [p.nome for p in edificio.pilares], nome),
+                     x=float(x), y=float(y), angulo=math.radians(float(angulo)),
+                     insercao=_opcao("insercao", insercao, el.INSERCOES_PILAR),
+                     nasce_pavimento_id=nasce, morre_pavimento_id=morre,
+                     lances=[el.LancePilar("", _positivo("b", b) / 100.0, _positivo("h", h) / 100.0)])
+    return cmd.criar(edificio, pilar)          # `criar` faz um lance por planta com a seção do primeiro
+
+
+@registrar("criar_viga", MODELAGEM, "Nova viga na planta pelos pontos do eixo (polilinha), seção b × h. Os pontos "
+           "valem como dados: não há captura nem ligação automática da ponta a outra viga.",
+           {"pontos": "m", "b": "cm", "h": "cm", "dfs": "m"}, chave_pavimento="pavimento_id")
+def criar_viga(edificio, pavimento_id: str, pontos: list[list[float]], b: float = 14.0, h: float = 40.0,
+               dfs: float = 0.0, alinhamento: str = "Eixo", nome: str = ""):
+    from estructo.modelo import comandos as cmd
+    from estructo.modelo import elementos as el
+    pav = _pavimento(edificio, pavimento_id)
+    viga = el.Viga(nome=_titulo("Viga", [v.nome for v in pav.vigas], nome),
+                   alinhamento=_opcao("alinhamento", alinhamento, el.ALINHAMENTOS_VIGA),
+                   b=_positivo("b", b) / 100.0, h=_positivo("h", h) / 100.0, dfs=float(dfs),
+                   pontos=_pontos("pontos", pontos, 2))
+    return cmd.criar(edificio, viga, pav.id)
+
+
+@registrar("criar_laje", MODELAGEM,
+           "Nova laje maciça na planta pelo contorno (polígono); as vigas sobre os lados viram o contorno de apoio. "
+           "Recusa contorno que entra em outra laje.",
+           {"contorno": "m", "espessura": "cm", "rebaixo": "m"}, chave_pavimento="pavimento_id")
+def criar_laje(edificio, pavimento_id: str, contorno: list[list[float]], espessura: float = 10.0,
+               rebaixo: float = 0.0, nome: str = ""):
+    from estructo import planta as pl
+    from estructo.geometria import poligonos as pg
+    from estructo.geometria.encontros import area_em_comum
+    from estructo.modelo import comandos as cmd
+    from estructo.modelo import elementos as el
+    pav = _pavimento(edificio, pavimento_id)
+    poligono = _pontos("contorno", contorno, 3)
+    if math.dist(poligono[0], poligono[-1]) <= 1e-6:
+        poligono = poligono[:-1]                  # o polígono fechado repete o primeiro ponto
+    if len(poligono) < 3 or abs(pg.area(poligono)) <= 1e-6:
+        raise cmd.ComandoRecusado("contorno: polígono sem área")
+    sobre = next((lj for lj in pav.lajes if area_em_comum(poligono, lj.contorno) > 1e-4), None)
+    if sobre is not None:                         # J.3: o mesmo crivo do lançamento pelo vazio
+        raise cmd.ComandoRecusado(f"o contorno entra na laje {sobre.nome}")
+    figuras = pl.figuras_da_planta(edificio, pav.id)
+    laje = el.Laje(nome=_titulo("Laje", [lj.nome for lj in pav.lajes], nome), contorno=poligono,
+                   espessura=_positivo("espessura", espessura) / 100.0, rebaixo=float(rebaixo),
+                   vigas_contorno=pl.vigas_do_painel(figuras, poligono))
+    return cmd.criar(edificio, laje, pav.id)
+
+
+@registrar("criar_eixo", MODELAGEM, "Novo eixo de locação entre dois pontos (todas as plantas); nome automático "
+           "(1, 2…, A, B…) se vazio.", {"inicio": "m", "fim": "m"})
+def criar_eixo(edificio, inicio: list[float], fim: list[float], nome: str = ""):
+    from estructo.geometria.malha_eixos import proximo_nome
+    from estructo.modelo import comandos as cmd
+    from estructo.modelo import elementos as el
+    a, b = _pontos("inicio e fim", [inicio, fim], 2)
+    usados = {x.nome for x in edificio.eixos}
+    if nome and nome in usados:
+        raise cmd.ComandoRecusado(f"já existe eixo com o nome {nome}")
+    if not nome:
+        nome = proximo_nome(edificio.eixos[-1].nome) if edificio.eixos else "1"
+        while nome in usados:
+            nome = proximo_nome(nome)
+    eixo = el.Eixo(nome, pontos=[a, b])
+    eixo.orientacao = el.orientacao_do_eixo(eixo)
+    return cmd.criar(edificio, eixo)
+
+
 def como_json(valor: Any) -> Any:
     """Tuplas → listas, dataclasses → dicionários (resultado das ferramentas)."""
     if is_dataclass(valor) and not isinstance(valor, type):

@@ -294,7 +294,14 @@ def _parametros(nome, e, tipo, vol):
             "apagar": {"ids": [vol.id]},
             "criar_volumetria": {"pavimento_id": tipo.id, "tipo": "Caixa", "campos": dict(CAIXA)},
             "alterar_volumetria": {"id": vol.id, "campos": {"angulo": 45.0}},
-            "apagar_volumetria": {"ids": [vol.id]}}[nome]
+            "apagar_volumetria": {"ids": [vol.id]},
+            "criar_pilar": {"x": 10.0, "y": 5.0, "b": 25.0, "h": 50.0},
+            "criar_viga": {"pavimento_id": tipo.id, "pontos": [[20.0, 0.0], [25.0, 0.0]]},
+            "criar_laje": {"pavimento_id": tipo.id, "contorno": [[0.0, 0.0], [6.0, 0.0], [6.0, -3.0]]},   # sob a V1
+            "criar_eixo": {"inicio": [0.0, -2.0], "fim": [10.0, -2.0]}}[nome]
+
+
+DO_EDIFICIO = {"criar_pilar", "criar_eixo"}       # sem chave de pavimento: ação do edifício (pilares e eixos)
 
 
 MODELAGEM = sorted(n for n, x in cat.CATALOGO.items() if x.nivel == cat.MODELAGEM)
@@ -302,7 +309,7 @@ MODELAGEM = sorted(n for n, x in cat.CATALOGO.items() if x.nivel == cat.MODELAGE
 
 def test_todas_as_ferramentas_de_modelagem_tem_caso():
     assert set(MODELAGEM) == {"mover", "copiar", "girar", "apagar", "criar_volumetria", "alterar_volumetria",
-                              "apagar_volumetria"}
+                              "apagar_volumetria", "criar_pilar", "criar_viga", "criar_laje", "criar_eixo"}
 
 
 @pytest.fixture
@@ -315,7 +322,8 @@ def com_solido(ctx):
 
 
 def _retrato(proj, tipo):
-    return json.dumps(cat.listar_elementos(proj, tipo.id), sort_keys=True)
+    eixos = [(x.nome, x.pontos) for x in proj.edificios[0].eixos]
+    return json.dumps([cat.listar_elementos(proj, tipo.id), eixos], sort_keys=True)
 
 
 @pytest.mark.parametrize("nome", MODELAGEM)
@@ -333,7 +341,7 @@ def test_ferramenta_niveis_proposta_aceite_desfazer(com_solido, nome):
     dif = sessao.aceitar(r["proposta"])
     assert _retrato(proj, tipo) != antes and proj.revisao == rev + 1
     assert dif.descricao.startswith("IA: ") and h.origem(dif) == "IA: Claude" and h.desfazer_pilha[-1] is dif
-    assert h.chaves_desfazer[-1] == (e.id, tipo.id)                  # tudo na planta Tipo
+    assert h.chaves_desfazer[-1] == (None if nome in DO_EDIFICIO else (e.id, tipo.id))   # o resto na planta Tipo
     h.desfazer()
     assert _retrato(proj, tipo) == antes
     # obsoleta: o engenheiro refaz e a proposta nova planejada antes perde a vez

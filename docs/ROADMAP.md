@@ -743,7 +743,8 @@ dos apps da família como referência de aceite. Só DXF até o ADR da bibliotec
     espaçamento por tipo de laje (D-320), Distribuir enchimentos (lajes escolhidas, Enter ou botão direito), Inserir
     cubeta, Apagar enchimentos da laje; cada cubeta é objeto da planta (seleção, arrasto, Mover, Delete, Ctrl+Z)
   - [ ] P.13b Cubetas no 3D e nas fôrmas (DXF), inspector com posição e tamanho, copiar e espelhar cubetas
-  - [ ] P.13c Cubeta cortada junto da borda (o `VNERV` cortado do TQS), se o Eng. Rodrigo confirmar (D-320)
+  - [x] P.13c Peças menores nas bordas pelo fabricante (D-320, resposta de 13/11/2026 16h50): meia cubeta (Atex),
+    só inteiras (Impacto/PavPlus), recorte livre do EPS da treliçada
 - [ ] P.12 Calculadora (pedido do Eng. Rodrigo de 13/11/2026): aba Calculadora na etapa Ferramentas, com calculadoras
   de dimensionamento isolado de elementos, fora do fluxo do modelo, como os apps da família (viga, pilar, laje, punção,
   sapata, viga alavanca, bloco sobre estacas, muro de arrimo, escada, viga e laje protendidas)

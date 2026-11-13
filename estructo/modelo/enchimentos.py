@@ -43,6 +43,9 @@ SEPARADOR_CUBETA = "#cubeta:"            # ID da cubeta na planta: "<id da laje>
 TIPOS_LAJE_ENCHIMENTO = ("Nervurada", "Treliçada")
 ALINHAMENTOS = ("centralizado", "a partir do canto")
 ORIGENS = ("TQS", "usuário")
+# D-320 (Eng. Rodrigo, 13/11/2026 16h50): depende do fabricante. Fôrma plástica com meia cubeta (Atex): entram meias
+# peças; sem meia peça (Impacto, PavPlus): só inteiras e o resto é maciço; EPS da treliçada: recorte em qualquer medida
+FRACIONAMENTOS = ("só inteiras", "meia peça", "recorte livre")
 ESCALA = 1.0e5                           # m → inteiros do Clipper (0,01 mm)
 TOL = 1e-6
 
@@ -58,6 +61,7 @@ class ItemEnchimento:
     capa: float = 0.0                       # m; 0 = a capa dos critérios
     peso_enchimento: float = 0.0            # kN/m³ (0 = cubeta, vazio sem material)
     origem: str = "usuário"                 # "TQS" (catálogo da instalação) ou "usuário"
+    fracionamento: str = FRACIONAMENTOS[0]  # peças menores que a inteira que o fabricante fornece (D-320)
 
     @property
     def chave(self) -> str:
@@ -75,10 +79,12 @@ class ItemEnchimento:
         return f"{ex * 100:g} × {ey * 100:g} × {h * 100:g} cm"
 
 
-def item_de_forma_tqs(fc) -> ItemEnchimento:
-    """Item do FABNER.DAT (`catalogo_lajes.FormaCatalogo`): nervurada uni ou bidirecional, com a capa do catálogo."""
+def item_de_forma_tqs(fc, com_meia: Iterable[str] = ()) -> ItemEnchimento:
+    """Item do FABNER.DAT (`catalogo_lajes.FormaCatalogo`): nervurada uni ou bidirecional, com a capa do catálogo.
+    `com_meia`: fabricantes que fornecem meia cubeta (critério); os outros só inteiras."""
+    meia = fc.fabricante.strip().casefold() in {f.strip().casefold() for f in com_meia}
     return ItemEnchimento(fc.forma.nome, fc.fabricante, "Nervurada", copy.deepcopy(fc.forma), fc.capa,
-                          fc.peso_enchimento, "TQS")
+                          fc.peso_enchimento, "TQS", FRACIONAMENTOS[1] if meia else FRACIONAMENTOS[0])
 
 
 def item_de_enchimento_tqs(e, base_vigota: float) -> ItemEnchimento:
@@ -89,16 +95,17 @@ def item_de_enchimento_tqs(e, base_vigota: float) -> ItemEnchimento:
         raise ValueError("a base da vigota deve ser maior que zero")
     forma = FormaNervura(e.nome, e.fabricante, "unidirecional", e.altura, e.intereixo(base_vigota),
                          e.largura_inferior, e.largura_superior, comprimento=e.comprimento)
-    return ItemEnchimento(e.nome, e.fabricante, "Treliçada", forma, 0.0, e.peso_especifico, "TQS")
+    return ItemEnchimento(e.nome, e.fabricante, "Treliçada", forma, 0.0, e.peso_especifico, "TQS", FRACIONAMENTOS[2])
 
 
-def catalogo_tqs(ler_arquivo: Callable[[str], bytes | None], base_vigota: float) -> tuple[list[ItemEnchimento],
-                                                                                       list[str]]:
+def catalogo_tqs(ler_arquivo: Callable[[str], bytes | None], base_vigota: float,
+                 com_meia: Iterable[str] = ()) -> tuple[list[ItemEnchimento], list[str]]:
     """Itens válidos dos catálogos do TQS e os avisos. `ler_arquivo(nome)` devolve o conteúdo de FABNER.DAT ou
     ENCHTRE.DAT (None se não existe), para que a leitura do disco fique na borda."""
     from estructo.tqs import catalogo_lajes as cl
     itens, avisos = [], []
-    for nome, ler, converter in (("FABNER.DAT", cl.ler_formas, item_de_forma_tqs),
+    com_meia = tuple(com_meia)
+    for nome, ler, converter in (("FABNER.DAT", cl.ler_formas, lambda f: item_de_forma_tqs(f, com_meia)),
                                  ("ENCHTRE.DAT", cl.ler_enchimentos,
                                   lambda e: item_de_enchimento_tqs(e, base_vigota))):
         conteudo = ler_arquivo(nome)
@@ -128,6 +135,8 @@ def validar_item(item: ItemEnchimento) -> list[str]:
         erros.append(f"{item.nome}: bloco de enchimento sem comprimento")
     if item.tipo_laje == "Nervurada" and item.forma.tipo == "unidirecional" and not item.forma.comprimento > 0:
         erros.append(f"{item.nome}: fôrma unidirecional sem comprimento do bloco (vazio contínuo não se distribui)")
+    if item.fracionamento not in FRACIONAMENTOS:
+        erros.append(f"{item.nome}: fracionamento {item.fracionamento!r}")
     if not (item.capa >= 0 and item.peso_enchimento >= 0):
         erros.append(f"{item.nome}: capa ou peso do enchimento negativo")
     return erros
@@ -135,7 +144,7 @@ def validar_item(item: ItemEnchimento) -> list[str]:
 
 def item_proprio(nome: str, fabricante: str, tipo_laje: str, altura: float, x_inferior: float, x_superior: float,
                  y_inferior: float, y_superior: float, passo_x: float, passo_y: float, capa: float = 0.0,
-                 peso_enchimento: float = 0.0) -> ItemEnchimento:
+                 peso_enchimento: float = 0.0, fracionamento: str = "") -> ItemEnchimento:
     """Item do usuário pelas medidas em planta (m): larguras do vazio embaixo e em cima ao longo de x e de y e o passo
     (intereixo) em cada direção. Nervurada: cubeta bidirecional. Treliçada: bloco com o comprimento `x_inferior` ao longo
     das vigotas (x) e o intereixo `passo_y` (`passo_x` não entra). Convenção da D-99: `intereixo_x` e `vazio_*_x` são
@@ -146,7 +155,8 @@ def item_proprio(nome: str, fabricante: str, tipo_laje: str, altura: float, x_in
     else:
         forma = FormaNervura(nome, fabricante, "bidirecional", altura, passo_y, y_inferior, y_superior, passo_x,
                              x_inferior, x_superior)
-    item = ItemEnchimento(nome, fabricante, tipo_laje, forma, capa, peso_enchimento, "usuário")
+    fracionamento = fracionamento or (FRACIONAMENTOS[2] if tipo_laje == "Treliçada" else FRACIONAMENTOS[0])
+    item = ItemEnchimento(nome, fabricante, tipo_laje, forma, capa, peso_enchimento, "usuário", fracionamento)
     erros = validar_item(item)
     if erros:
         raise ValueError("; ".join(erros))
@@ -201,7 +211,7 @@ def contorno_da_cubeta(forma: FormaNervura, angulo: float, vazio, face: str = "p
     ficam (`formas_nervura.larguras_cortadas`)."""
     (xi, xs), (yi, ys) = extensoes_do_vazio(forma, getattr(vazio, "medida_x", 0.0), getattr(vazio, "medida_y", 0.0))
     if forma.tipo != "bidirecional":
-        xi = xs = forma.comprimento
+        xi = xs = getattr(vazio, "medida_x", 0.0) or forma.comprimento
     escolha = {"pegada": max, "inferior": lambda a, b: a, "superior": lambda a, b: b}[face]
     ex, ey = escolha(xi, xs), escolha(yi, ys)
     cx, cy = vazio.centro
@@ -260,6 +270,8 @@ class CriteriosDistribuicao:
     afastamento_pilar: float = 0.0          # m, da pegada à face dos pilares
     alinhamento: str = ALINHAMENTOS[0]
     folga: float = 0.0                      # m, entre blocos ao longo das vigotas (treliçada)
+    fracionamento: str = FRACIONAMENTOS[0]  # o do item escolhido (D-320)
+    recorte_minimo: float = 0.10            # m, menor lado de peça recortada (recorte livre)
 
 
 CHAVES_CRITERIOS = {"Nervurada": "nervurada", "Treliçada": "trelicada"}
@@ -271,7 +283,8 @@ def criterios_do_tipo(tipo_laje: str, ler: Callable[[str], object]) -> Criterios
     return CriteriosDistribuicao(float(ler(f"lajes_enchimento_afastamento_borda_{t}")),
                                  float(ler(f"lajes_enchimento_afastamento_pilar_{t}")),
                                  str(ler(f"lajes_enchimento_alinhamento_{t}")),
-                                 float(ler("lajes_enchimento_folga_trelicada")) if t == "trelicada" else 0.0)
+                                 float(ler("lajes_enchimento_folga_trelicada")) if t == "trelicada" else 0.0,
+                                 recorte_minimo=float(ler("lajes_enchimento_recorte_minimo")))
 
 
 def _inicios(minimo: float, maximo: float, extensao: float, p: float, alinhamento: str) -> list[float]:
@@ -312,15 +325,91 @@ def distribuir(contorno: Sequence[Ponto], forma: FormaNervura, angulo: float = 0
     xs = [x for c in regiao for x, _ in c]
     ys = [y for c in regiao for _, y in c]
     caixa = (min(xs) / ESCALA, min(ys) / ESCALA, max(xs) / ESCALA, max(ys) / ESCALA)
+    if criterios.fracionamento not in FRACIONAMENTOS:
+        raise ValueError(f"fracionamento {criterios.fracionamento!r} (use {', '.join(FRACIONAMENTOS)})")
+    inteiras = criterios.fracionamento == FRACIONAMENTOS[0]
+    ys_ = _inicios(caixa[1], caixa[3], ey, py, criterios.alinhamento)
+    xs_ = _inicios(caixa[0], caixa[2], ex, px, criterios.alinhamento)
+    if not inteiras:                                # D-320: peças fracionadas também nas células das pontas
+        ys_ = _pontas(ys_, caixa[1], caixa[3], py, ey)
+        xs_ = _pontas(xs_, caixa[0], caixa[2], px, ex)
     saida = []
-    for cy in _inicios(caixa[1], caixa[3], ey, py, criterios.alinhamento):
-        for cx in _inicios(caixa[0], caixa[2], ex, px, criterios.alinhamento):
+    for cy in ys_:
+        for cx in xs_:
             ret = _int([(cx - ex / 2, cy - ey / 2), (cx + ex / 2, cy - ey / 2), (cx + ex / 2, cy + ey / 2),
                         (cx - ex / 2, cy + ey / 2)])
             if _cabe(ret, regiao):
                 x, y = _girar((cx, cy), angulo, centro)
                 saida.append(VazioLaje((round(x, 6), round(y, 6))))
+            elif not inteiras:
+                peca = _peca_fracionada(cx, cy, forma, ex, ey, px, py, regiao, criterios)
+                if peca is not None:
+                    (qx, qy), mx, my = peca
+                    x, y = _girar((qx, qy), angulo, centro)
+                    saida.append(VazioLaje((round(x, 6), round(y, 6)), round(mx, 6), round(my, 6)))
     return saida
+
+
+def _pontas(centros: list[float], minimo: float, maximo: float, p: float, extensao: float) -> list[float]:
+    """A malha com uma célula a mais em cada ponta (onde só cabe peça fracionada)."""
+    if not centros:                                 # nem uma inteira: a malha parte do canto
+        centros = [minimo + extensao / 2]
+    saida = list(centros)
+    while saida[0] - extensao / 2 > minimo + 1e-9:
+        saida.insert(0, saida[0] - p)
+    while saida[-1] + extensao / 2 < maximo - 1e-9:
+        saida.append(saida[-1] + p)
+    return saida
+
+
+def _medida_cortada(pegada_peca: float, inferior: float, superior: float) -> float | None:
+    """`medida` do `VazioLaje` (largura média que fica, `larguras_cortadas`) para a pegada da peça; None se a peça é
+    estreita demais para o corte vertical da D-99."""
+    media = (inferior + superior) / 2
+    m = pegada_peca - max(inferior, superior) / 2 + media / 2
+    if m >= media - 1e-9:
+        return 0.0
+    return m if m > abs(inferior - superior) / 4 + 1e-6 else None
+
+
+def _peca_fracionada(cx, cy, forma, ex, ey, px, py, regiao, criterios):
+    """Peça menor na célula (cx, cy) onde a inteira não cabe (D-320): a parte da pegada dentro da região útil, se for um
+    retângulo. Meia peça: em uma direção, metade do módulo (pegada − passo/2), encostada no lado da célula que segue a
+    malha; recorte livre: o retângulo que cabe, com lados de ao menos `recorte_minimo`. Devolve (centro, medida_x,
+    medida_y) nos eixos da fôrma, ou None (fica maciço)."""
+    x0, x1, y0, y1 = cx - ex / 2, cx + ex / 2, cy - ey / 2, cy + ey / 2
+    pc = pyclipper.Pyclipper()
+    pc.AddPath(_int([(x0, y0), (x1, y0), (x1, y1), (x0, y1)]), pyclipper.PT_SUBJECT, True)
+    pc.AddPaths(regiao, pyclipper.PT_CLIP, True)
+    dentro = pc.Execute(pyclipper.CT_INTERSECTION, pyclipper.PFT_NONZERO, pyclipper.PFT_NONZERO)
+    if len(dentro) != 1:
+        return None
+    pts = _real(dentro[0])
+    bx0, bx1 = min(x for x, _ in pts), max(x for x, _ in pts)
+    by0, by1 = min(y for _, y in pts), max(y for _, y in pts)
+    area = abs(pyclipper.Area(dentro[0])) / ESCALA ** 2
+    if area < (bx1 - bx0) * (by1 - by0) - 1e-6:     # recorte que não é retângulo (canto de pilar): maciço
+        return None
+    if criterios.fracionamento == FRACIONAMENTOS[1]:
+        lx, ly = ex - px / 2, ey - py / 2           # meia peça: metade do módulo (a nervura entre as duas metades)
+        cabe_x, cabe_y = bx1 - bx0 >= ex - 1e-9, by1 - by0 >= ey - 1e-9
+        if cabe_y and not cabe_x and bx1 - bx0 >= lx - 1e-9:
+            bx0, bx1 = (x1 - lx, x1) if abs(bx1 - x1) < 1e-9 else (x0, x0 + lx)
+        elif cabe_x and not cabe_y and by1 - by0 >= ly - 1e-9:
+            by0, by1 = (y1 - ly, y1) if abs(by1 - y1) < 1e-9 else (y0, y0 + ly)
+        else:
+            return None                             # sem quarto de peça: maciço
+    elif min(bx1 - bx0, by1 - by0) < criterios.recorte_minimo - 1e-9:
+        return None
+    lx, ly = bx1 - bx0, by1 - by0
+    if forma.tipo == "bidirecional":
+        mx = _medida_cortada(lx, forma.vazio_inferior_y, forma.vazio_superior_y)
+    else:
+        mx = 0.0 if lx >= forma.comprimento - 1e-9 else lx
+    my = _medida_cortada(ly, forma.vazio_inferior_x, forma.vazio_superior_x)
+    if mx is None or my is None:
+        return None
+    return ((bx0 + bx1) / 2, (by0 + by1) / 2), mx, my
 
 
 # --- IDs dos objetos na planta --------------------------------------------------------------------------------------
@@ -391,6 +480,7 @@ def distribuir_nas_lajes(edificio, laje_ids: Iterable[str], item: ItemEnchimento
             cache[pav_id] = obstaculos_da_planta(edificio, pav_id)
         vigas, pilares = cache[pav_id]
         crit = criterios(laje_id) if callable(criterios) else criterios
+        crit = replace(crit, fracionamento=item.fracionamento)
         depois = copy.deepcopy(laje)
         depois.tipo = item.tipo_laje
         depois.espessura = round(capa + item.forma.altura, 9)

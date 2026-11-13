@@ -265,5 +265,52 @@ def test_catalogo_lista_itens_proprios_e_do_tqs(qtbot, tmp_path):
     assert not j.botao_apagar.isEnabled()                          # item do TQS não se apaga
     novo = j.novo_item(en.item_proprio("R", "eu", "Treliçada", 0.08, 1.0, 1.0, 0.3, 0.25, 0.0, 0.42))
     assert j.item_escolhido() == novo and j.botao_apagar.isEnabled()
+    assert j.fracionamento.currentText() == "recorte livre"        # EPS: recorte em qualquer medida (D-320)
     j._sair("distribuir")
     assert j.acao == "distribuir" and j.escolha()[0] == novo
+    j.fracionamento.setCurrentText("só inteiras")
+    assert j.escolha()[0].fracionamento == "só inteiras" and j.escolha()[0].chave == novo.chave
+
+
+def test_meia_cubeta_fecha_a_sobra_em_uma_direcao():
+    # D-320 (Atex tem meia cubeta). Laje 5,2 × 4,0, a partir do canto, sem afastamento.
+    # x: n = floor((5,2 − 0,7)/0,8) + 1 = 6 inteiras, a última até 4,70; a célula seguinte (4,80–5,50) só tem 0,40 dentro
+    # da laje; a meia peça (0,70 − 0,80/2 = 0,30) cabe, encostada no lado de dentro: 4,80–5,10, centro 4,95.
+    # y: 5 fileiras, a última até 3,90; a célula de cima (4,00–4,70) não tem nada dentro. Total 6·5 + 5 meias = 35.
+    laje = [(0, 0), (5.2, 0), (5.2, 4.0), (0, 4.0)]
+    canto = en.CriteriosDistribuicao(alinhamento="a partir do canto")
+    assert len(en.distribuir(laje, CUBETA, 0.0, canto)) == 30
+    vazios = en.distribuir(laje, CUBETA, 0.0, en.CriteriosDistribuicao(alinhamento="a partir do canto",
+                                                                       fracionamento="meia peça"))
+    meias = [v for v in vazios if v.medida_x]
+    assert len(vazios) == 35 and len(meias) == 5
+    assert all(math.isclose(v.centro[0], 4.95, abs_tol=1e-6) for v in meias)
+    # a medida guardada dá a pegada de 0,30 pelo corte vertical da D-99
+    c = en.contorno_da_cubeta(CUBETA, 0.0, meias[0], "pegada")
+    assert max(x for x, _ in c) - min(x for x, _ in c) == pytest.approx(0.30)
+
+
+def test_eps_recortado_em_qualquer_medida():
+    # Treliçada com EPS (recorte livre). Laje 4,3 × 3,0, a partir do canto: em x, 4 blocos inteiros (até 4,00) e um
+    # recortado de 0,30 (centro 4,15); em y, 7 fileiras (até 2,82) e a sobra de 0,06 < 0,10 (recorte mínimo) fica
+    # maciça. Total 7 · 5 = 35, 7 recortados.
+    from estructo.tqs.catalogo_lajes import Enchimento
+    item = en.item_de_enchimento_tqs(Enchimento("teste", "EPS 8", 0.08, 0.30, 0.25, 1.00, 0.0, 0.15), 0.12)
+    assert item.fracionamento == "recorte livre"
+    crit = en.CriteriosDistribuicao(alinhamento="a partir do canto", fracionamento=item.fracionamento)
+    vazios = en.distribuir([(0, 0), (4.3, 0), (4.3, 3.0), (0, 3.0)], item.forma, 0.0, crit)
+    cortados = [v for v in vazios if v.medida_x]
+    assert len(vazios) == 35 and len(cortados) == 7
+    assert all(v.medida_x == pytest.approx(0.30) and v.centro[0] == pytest.approx(4.15) for v in cortados)
+
+
+def test_fabricante_com_meia_cubeta_pelo_criterio():
+    from estructo.tqs.catalogo_lajes import FormaCatalogo
+    fc = FormaCatalogo("Atex", CUBETA, 0.05, 0.0, (0.0, 0.0), 0.0)
+    assert en.item_de_forma_tqs(fc, ("atex",)).fracionamento == "meia peça"
+    assert en.item_de_forma_tqs(replace_fab(fc, "Impacto"), ("Atex",)).fracionamento == "só inteiras"
+
+
+def replace_fab(fc, fabricante):
+    from dataclasses import replace
+    return replace(fc, fabricante=fabricante)

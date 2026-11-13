@@ -56,7 +56,7 @@ def catalogo_tqs(janela) -> tuple[list[en.ItemEnchimento], list[str]]:
         except OSError:
             return None
 
-    itens, avisos = en.catalogo_tqs(ler, base)
+    itens, avisos = en.catalogo_tqs(ler, base, _criterio(janela, "lajes_enchimento_fabricantes_meia"))
     avisos = [f"{a} em {pasta}" if a.endswith("não encontrado") else a for a in avisos]
     return itens, avisos
 

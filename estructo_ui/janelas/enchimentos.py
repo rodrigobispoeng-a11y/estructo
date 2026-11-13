@@ -113,6 +113,10 @@ class JanelaEnchimentos(QDialog):
         self.angulo = CampoNumerico("angulo", 0.0)
         dados.addRow("Capa (mesa)", self.capa)
         dados.addRow("Ângulo das nervuras (x da fôrma)", self.angulo)
+        self.fracionamento = QComboBox()                 # D-320: depende do fabricante (meia cubeta, recorte de EPS)
+        self.fracionamento.setObjectName("fracionamentoEnchimento")
+        self.fracionamento.addItems(en.FRACIONAMENTOS)
+        dados.addRow("Peças menores nas bordas", self.fracionamento)
         caixa.addLayout(dados)
         self.aviso = QLabel("; ".join(avisos))
         self.aviso.setObjectName("avisoEnchimentos")
@@ -137,6 +141,7 @@ class JanelaEnchimentos(QDialog):
             self.escolher(item.chave)
             self.capa.definir_valor(capa)
             self.angulo.definir_valor(math.radians(angulo))
+            self.fracionamento.setCurrentText(item.fracionamento)
         else:
             self._preencher()
 
@@ -183,6 +188,7 @@ class JanelaEnchimentos(QDialog):
             b.setEnabled(item is not None)
         if item is not None:
             self.capa.definir_valor(item.capa if item.capa > 0 else self.capas.get(item.tipo_laje, 0.05))
+            self.fracionamento.setCurrentText(item.fracionamento)
 
     # --- itens próprios ------------------------------------------------------------------------------------------
     def novo_item(self, item: en.ItemEnchimento | None = None) -> en.ItemEnchimento | None:
@@ -210,6 +216,8 @@ class JanelaEnchimentos(QDialog):
         capa = self.capa.valor()
         if item is None or not capa:
             return None
+        from dataclasses import replace
+        item = replace(item, fracionamento=self.fracionamento.currentText())
         return item, float(capa), math.degrees(self.angulo.valor() or 0.0)
 
     def _sair(self, acao: str) -> None:

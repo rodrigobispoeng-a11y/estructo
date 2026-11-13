@@ -1239,8 +1239,14 @@ def problemas_da_nervura(laje: Laje, base: str, nome: str) -> list:
 def _vazio_valido(v: Any, forma: FormaNervura) -> bool:
     if not isinstance(v, VazioLaje) or not _pontos_validos([v.centro]):
         return False
-    for m, inf, sup in ((v.medida_x, forma.vazio_inferior_y, forma.vazio_superior_y),     # extensão em x: vazio_*_y
-                        (v.medida_y, forma.vazio_inferior_x, forma.vazio_superior_x)):    # (D-99)
+    if forma.tipo != "bidirecional":                 # P.13: bloco da treliçada recortado no comprimento (EPS)
+        if not _finito(v.medida_x) or v.medida_x < 0 or v.medida_x > forma.comprimento + 1e-9:
+            return False
+        medidas = ((v.medida_y, forma.vazio_inferior_x, forma.vazio_superior_x),)
+    else:
+        medidas = ((v.medida_x, forma.vazio_inferior_y, forma.vazio_superior_y),     # extensão em x: vazio_*_y
+                   (v.medida_y, forma.vazio_inferior_x, forma.vazio_superior_x))     # (D-99)
+    for m, inf, sup in medidas:
         # cortado: as larguras que ficam (inf/2 + d, sup/2 + d) precisam ser positivas, m > |inf − sup|/4
         if not _finito(m) or m < 0 or m > (inf + sup) / 2 + 1e-9 or (m > 0 and m <= abs(inf - sup) / 4):
             return False

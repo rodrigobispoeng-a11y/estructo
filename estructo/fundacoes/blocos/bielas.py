@@ -459,7 +459,7 @@ def montar(bloco: Bloco, carga: Carregamento, reacoes: ResultadoReacoes, beta: f
     if not comprimidas:
         # Q.5d2: bloco todo tracionado. Caminho espelhado do bloco comprimido: o arranque do pilar desce até a cota do
         # tirante e as bielas sobem da base dos arranques ao topo das suspensões das estacas, com o tirante superior
-        # entre os topos (Fusco, *Técnica de armar as estruturas de concreto*, blocos tracionados; Q.5d)
+        # entre os topos (estática do modelo de bielas e tirantes, 22.3; mesmas barras do Q.5d com o sentido trocado)
         if not arr or not susp:
             raise ForaDoDominio("nenhuma estaca comprimida e sem arranque tracionado no pilar: carga sem caminho")
         avisos.append("bloco todo tracionado: arranque do pilar até a cota do tirante, bielas até o topo das "

@@ -23,7 +23,9 @@ def test_criterio_aparece_em_cada_elemento_que_afeta():
                                           "grelha_apoio_elastico_independente",       # K.3: grelha
                                           "grelha_g11_fator_espessura", "grelha_g11_divisor_rotacao", "grelha_g11_divisor_z",
                                           "grelha_lance_fundacao"]   # S.3g
-    assert cr.da_categoria("Análise") == ["gama_f", "inercia_pilares", "inercia_vigas", "inercia_lajes",
+    assert cr.da_categoria("Análise") == ["gama_f",
+                                          "gama_g_favoravel", "psi0_variavel", "psi1_variavel", "psi2_variavel", "analise_divisoes_barra",  # S.4a
+                                          "inercia_pilares", "inercia_vigas", "inercia_lajes",
                                           "gama_z_nos_fixos", "grelha_espacamento_macica",   # D-18
                                           "portico_flexibilizar_ligacoes", "portico_lepmol", "portico_redmol",
                                           "portico_trecho_rigido", "portico_trecho_rigido_fracao_h", "portico_fator_modulo",

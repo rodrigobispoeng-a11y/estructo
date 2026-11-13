@@ -179,7 +179,8 @@ def test_muro_engastado_e_apoiado_no_topo_sob_empuxo():
     m_c = r_t * (hf - zc) - p0 * (hf - zc) ** 3 / (6 * hf)       # corpo livre acima de zc (carga 0 no topo)
     fileira = [c for c in malha.fuste if all(nos[n].z < malha.z_pe + 2 * zc + 1e-6 for n in cascas[c].nos)]
     media = sum(r.cascas[c][cs.ESFORCOS.index("my")] for c in fileira) / len(fileira)
-    assert abs(media) == pytest.approx(abs(m_c), rel=0.03)
+    # no pé, o momento traciona a face do aterro (−e3): my < 0, o mesmo sinal de m_c (que é negativo aqui)
+    assert m_c < 0 and media == pytest.approx(m_c, rel=0.03)
 
 
 def test_muro_em_l_na_planta_peso_proprio():

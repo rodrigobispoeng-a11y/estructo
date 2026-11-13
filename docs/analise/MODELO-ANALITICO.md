@@ -198,7 +198,9 @@ SecaoAnalitica
 - `CargaSuperficie` (kN/m²) por caso: `pressao` nos 4 nós, na normal +e3, bilinear (empuxo), e `q` global uniforme
   (peso próprio).
 - Resultado por caso e por combinação: esforços por metro no centro, nos eixos locais (nx, ny, nxy, mx, my, mxy, qx,
-  qy; e solo_x, solo_y, solo_z, a força por área do apoio elástico na casca) e os eixos e1, e2, e3. A casca exige os 6 GL ativos nos seus nós; nó de grelha ou mestre de diafragma bloqueia.
+  qy; e solo_x, solo_y, solo_z, a força por área do apoio elástico na casca) e os eixos e1, e2, e3. A força do solo
+  não aparece em `reacoes` (que são só dos vínculos): o equilíbrio e a estabilidade (S.7f) integram solo_* nas cascas
+  da base. solo_* sai no centro do elemento; a tensão na borda (máxima de Das) pede a extrapolação no S.7f. A casca exige os 6 GL ativos nos seus nós; nó de grelha ou mestre de diafragma bloqueia.
 - O drilling não engasta uma barra ligada a um só nó no plano da casca: a ligação no plano é por elos rígidos na
   altura da seção (nota do S.7b0 no ADR-0012).
 

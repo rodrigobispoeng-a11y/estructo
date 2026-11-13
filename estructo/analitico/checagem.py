@@ -28,7 +28,7 @@ Achados, cada um ligado ao elemento físico de origem (primeira origem do objeto
 
 S.7b1: a casca (4 nós) liga os seus nós como as barras ligam os delas (conectividade, apoio, nó solto, sobrepostos,
 rótula: o nó com casca tem rigidez de rotação por ela); referência de casca a nó ou material inexistente é erro. A
-casca com apoio elástico (S.7b2, base do muro no solo) apoia os seus nós.
+casca com apoio elástico nas duas direções (kh e kv > 0; S.7b2, base do muro no solo) apoia os seus nós.
 """
 from __future__ import annotations
 
@@ -154,7 +154,7 @@ class _Checagem:
             grau[a] += 1
             grau[b] += 1
         ligados_dia = {n for d in self.diafragmas for n in (d.mestre, *d.escravos)}
-        apoiados = {v.no for v in self.vinculos} | {n for c in self.cascas if any(c.apoio_elastico) for n in c.nos}
+        apoiados = {v.no for v in self.vinculos} | {n for c in self.cascas if all(k > 0 for k in c.apoio_elastico) for n in c.nos}
         mestres = {d.mestre for d in self.diafragmas}
         for n in sorted(self.nos):
             if grau[n] == 0 and n not in mestres:

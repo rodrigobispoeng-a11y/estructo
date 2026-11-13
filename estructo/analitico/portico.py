@@ -866,7 +866,7 @@ class _Gerador:
         for n, d in sorted(self.nos.items()):
             if n not in usados:
                 self.erro("K2-NO-SOLTO", "nó sem barra", d["origem"][0].elemento_id if d["origem"] else "")
-        apoiados = {raiz(v.no) for v in self.vinculos} | {raiz(c.nos[0]) for c in self.cascas if any(c.apoio_elastico)}
+        apoiados = {raiz(v.no) for v in self.vinculos} | {raiz(c.nos[0]) for c in self.cascas if all(k > 0 for k in c.apoio_elastico)}
         grupos = defaultdict(set)
         for b in list(self.barras) + list(self.cascas):
             for o in b.origem:

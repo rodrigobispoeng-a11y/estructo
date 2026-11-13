@@ -314,7 +314,7 @@ Nenhuma tela mostra esforço, deslocamento ou reação antes do ADR do solver (G
 - [x] J.26 Padrão de títulos com o primeiro número (pedido de 11/11/2026 22h42): V1, V101, V201…, P101, PC526; a
   renumeração e o próximo título seguem a sequência a partir do primeiro número definido; com elementos selecionados,
   Renumerar mexe só neles, senão no pavimento ou no modelo (22h46)
-- [ ] K.2e4 Mecanismo por rótulas (seção 10, com o solver, G04)
+- [x] K.2e4 Mecanismo por rótulas (seção 10, com o solver, G04): o solver recusa e diz onde, com os GL sem rigidez (diagonal nula ou modos nulos da matriz escalada) traduzidos para nó, GL e elemento de origem (`MecanismoLocalizado`)
 - [x] K.3d1 Malha da laje sobre a face do pilar dentro da laje (o cruzamento usa o nó do apoio G11; achado do K.6) e
   testes do toco G12 em viga inclinada e no nó da mola G7 (D-91)
 - [x] K.3d2 Laje sobre pilar sem viga com o G11 desligado: nó no centroide, barras rígidas (G14) ou plastificação (G13) dentro do pilar (D-94)

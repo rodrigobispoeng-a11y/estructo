@@ -38,8 +38,17 @@ MEMORIA_BANDA = 2.0e9        # bytes; acima disso o "auto" usa a SuperLU (hardwa
 PIVO_RELATIVO = 1e-10        # pivô / diagonal original abaixo disso: GL sem rigidez própria (mecanismo)
 
 
+LIMITE_MODOS = 3000          # GL livres; acima disso o mecanismo é acusado sem a localização (autovalor denso, O(n³))
+PARTICIPACAO = 0.1           # componente do modo nulo (escalado) acima desta fração do maior: GL do mecanismo
+
+
 class Mecanismo(Exception):
-    """Sistema singular: estrutura hipostática ou parte solta."""
+    """Sistema singular: estrutura hipostática ou parte solta. K.2e4: `gls` são os GL globais (6·nó + componente, na
+    numeração do `Problema`) que participam do mecanismo, quando foi possível localizar (`gls_sem_rigidez`)."""
+
+    def __init__(self, mensagem: str = "", gls: tuple[int, ...] = ()) -> None:
+        super().__init__(mensagem)
+        self.gls = tuple(gls)
 
 
 @dataclass
@@ -255,7 +264,12 @@ def resolver(p: Problema, metodo: str = "auto") -> Resultado:
     usado = metodo
     if livre.any():
         kl = Kr[livre][:, livre].tocsr()
-        ur[livre], usado = _resolver_sistema(kl, Fr[livre], metodo)
+        try:
+            ur[livre], usado = _resolver_sistema(kl, Fr[livre], metodo)
+        except Mecanismo as erro:             # K.2e4: onde está o mecanismo, nos GL do problema
+            if not erro.gls:
+                erro.gls = tuple(int(ind[np.flatnonzero(livre)[k]]) for k in gls_sem_rigidez(kl))
+            raise
     u = T @ ur
     reacoes = np.zeros(6 * n)
     no_apoio = preso[ind] & ~inativo[ind]          # GL inativo fica preso, sem reação (contrato do Problema)
@@ -320,6 +334,33 @@ def _transformacao(p: Problema, n: int, inativo: np.ndarray):
             valores.append(c)
     T = sp.coo_matrix((valores, (linhas, colunas)), shape=(6 * n, len(ind))).tocsr()
     return T, ind
+
+
+def gls_sem_rigidez(kl) -> tuple[int, ...]:
+    """K.2e4: GL (índices de `kl`) que participam do mecanismo. Diagonal nula ou não finita: esses GL. Senão, os modos
+    de energia nula da matriz escalada pela diagonal, D^(−1/2)·K·D^(−1/2) (escala de Jacobi, para misturar translação e
+    rotação sem depender das unidades): autovalores até PIVO_RELATIVO vezes o maior (o mesmo limite dos pivôs); sem
+    nenhum assim (mecanismo acusado pelo resíduo), o modo do menor autovalor. Em cada modo, os GL com componente de
+    pelo menos PARTICIPACAO do maior. Acima de LIMITE_MODOS GL, vazio (sem localização)."""
+    diag = kl.diagonal()
+    ruins = np.flatnonzero(~np.isfinite(diag) | (diag <= 0.0))
+    if ruins.size:
+        return tuple(int(k) for k in ruins)
+    if kl.shape[0] > LIMITE_MODOS:
+        return ()
+    d = 1.0 / np.sqrt(diag)
+    s = kl.toarray() * d[:, None] * d[None, :]
+    if not np.all(np.isfinite(s)):
+        return ()
+    w, v = np.linalg.eigh((s + s.T) / 2)
+    nulos = np.flatnonzero(w <= PIVO_RELATIVO * max(abs(w[-1]), 1e-300))
+    if not nulos.size:
+        nulos = np.array([0])
+    gls: set[int] = set()
+    for m in nulos:
+        modo = np.abs(v[:, m])
+        gls.update(int(k) for k in np.flatnonzero(modo >= PARTICIPACAO * modo.max()))
+    return tuple(sorted(gls))
 
 
 def _resolver_sistema(kl, f, metodo: str):

@@ -255,8 +255,10 @@ Perguntas de produto ainda abertas no PLANEJAMENTO (seção 21): tipo de acesso 
 - Resultado do TQS (CT-D1 no TQS V26.8.42, rodada D1-3, 13/11/2026; números em `privado/CT-D/RESULTADOS-CT-D1-0.md`): num lance com
   |M_B| < M1d,mín < M_A, o relatório do TQS dá αb = 0,6 + 0,4·M_B/M_A com o M_B real e o limite de 0,4 (0,400 no caso),
   e não 1,0. O TQS segue a leitura (2) (só o maior extremo abaixo do mínimo leva a αb = 1). Para a paridade, o perfil
-  TQS do Estructo usa a opção `maior_extremo`; a escolha do padrão de projeto continua com o Eng. Rodrigo. Falta saber
-  o estado do critério "M1d,mín altera MB" nessa rodada e o efeito dele (D1-3b).
+  TQS do Estructo usa a opção `maior_extremo`; a escolha do padrão de projeto continua com o Eng. Rodrigo. Nessa
+  rodada o critério do TQS "Aplicação do M1d,mín" [K132] (Critérios > Concreto > Elem. Estruturais > Pilar > Esforços >
+  Imperf. geométricas) estava em "Não altera MB" (print de 12/11/2026 20h39); a outra opção é "Altera MB em certos
+  casos". Falta o efeito dela (D1-3b).
 
 - Data: 12/11/2026. Item: U.5 (proposta em `docs/pilares/PROPOSTA-PILARES.md`).
 - Proposta: Pela 11.3.3.4.3, comparar o momento de 1ª ordem com o mínimo por direção e, na seção retangular, usar a envoltória elíptica; na leitura conservadora, quando o mínimo governa, αb = 1. O critério do TQS que altera MB fica como opção de paridade.

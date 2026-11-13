@@ -620,6 +620,10 @@ Perguntas de produto ainda abertas no PLANEJAMENTO (seção 21): tipo de acesso 
   viga com só Z preso. Pergunta 2: no pórtico, a base e a flexibilização das ligações ficam iguais às da rodada padrão:
   o vínculo da aba Grelha/Pavimento não chega ao pórtico; a base vem dos critérios do pórtico ("coef. padrão de mola",
   0 = restrito). O gerador do pórtico do Estructo deve parar de ler o `Pilar.vinculo` na base.
+- Onde fica a base no TQS (print da aba Pórtico de "Dados de pilares", Eng. Rodrigo, 12/11/2026 20h34): por pilar, cada
+  um dos seis graus de liberdade da base pode ser Padrão (critério do pórtico), Articulado, Elástico (valor) ou
+  Recalque, com gap + e −; e "Articular o pilar" (Padrão, Base e topo, Base, Topo) solta rotações nas pontas da barra.
+  Proposta para o Estructo: separar o vínculo da base no pórtico (por pilar, seis graus) do apoio na grelha.
 - Estado: respondida pelo TQS em 13/11/2026 (perguntas 1 e 2).
 
 - Pelo print do TQS V22 (D-183), os cinco modelos do vínculo do pilar estão na aba Grelha/Pavimento: são o apoio do

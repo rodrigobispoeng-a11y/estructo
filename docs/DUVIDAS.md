@@ -666,6 +666,12 @@ Perguntas de produto ainda abertas no PLANEJAMENTO (seção 21): tipo de acesso 
   ao longo da viga (no pilar em L, os da aba em que a viga chega). O REDMOL divide também o KRX (o Mod-Padrão, com
   REDMOL 4, dá E·I·Σ). O G7 fica respondido. A P1 do pórtico ainda não fecha: os campos das barras de offset são
   proporcionais ao KRY da grelha, mas a constante falta (rodada D1-1b).
+- Resultado da rodada D1-1 (REDMOL 2, LEPMOL 2 na grelha e no pórtico, 13/11/2026): os oito apoios batem de novo,
+  inclusive os três em que 2·bw passa da largura do pilar (limite confirmado). P1 do pórtico decifrada: o TQS põe nas
+  pontas das vigas um trecho de 0,10 m com inércia I = 0,75·Leqv·Capo³/12·Σ(1/Lᵢ)/REDMOL·(E_grelha/E_pórtico), com
+  Leqv = mín(LEPMOV·bw; Lapo); confere em todos os apoios do Tipo e da Cobertura nas duas rodadas. Fica a explicar o
+  0,75 (constante empírica medida, não inventada; a D1-1b não é mais necessária para a fórmula).
+- Estado: respondida pelo TQS em 13/11/2026 (G7 e P1); G11 com a frente Análise (D-186).
 
 - O snapshot guarda as molas de apoio da grelha (G7: pilar fictício da largura da viga × LEPMOL, divisor REDMOL; G11:
   divisores 4 e 4) e a flexibilização viga–pilar do pórtico (P1/P2, LEPMOL 1,5) só como regra: pela ajuda do V22 a

@@ -120,6 +120,8 @@ Perguntas de produto ainda abertas no PLANEJAMENTO (seção 21): tipo de acesso 
 - 12/11/2026: o Eng. Rodrigo pediu o detalhe da sapata igual ao DXF do SapataCalc (`armadura-S1.dxf`): o
   «formato da família» passou a ser o da aplicação de sapata e de viga alavanca. Seguem abertas as tolerâncias da
   comparação e as diferenças da D-157.
+- VALIDADO por Eng. Rodrigo em 13/11/2026 (chat do projeto, «ok»): tolerâncias da seção 10 de
+  REFERENCIA-SAPATACALC aceitas; formato da família na aplicação de sapata e de viga alavanca.
 
 ---
 
@@ -194,13 +196,17 @@ Perguntas de produto ainda abertas no PLANEJAMENTO (seção 21): tipo de acesso 
 
 - Data: 12/11/2026. Item: U.9 (proposta em `docs/pilares/PROPOSTA-PILARES.md`).
 - Proposta: N > 0 compressão no motor de pilares (como o TQS); N, Vx, Vy, Mx, My, T simultâneos por combinação nos eixos globais e nos principais, kN e kN·m, regra da mão direita; conversão da convenção do solver (ADR-0009) só na borda, com teste de sinal. Para a Fase Q: esforços na base do primeiro lance (ELU, característicos e frequentes) e arranque com barras, gancho, tração ou compressão na combinação crítica e As,calc/As,ef (9.4.2.5).
+- U.9a (12/11): convenção implementada igual à do contrato dos blocos: N > 0 compressão; Mx, My, T vetores pela
+  regra da mão direita nos eixos globais (My > 0 comprime +x, Mx > 0 comprime −y); passagem ao núcleo da seção
+  girada: Mx_núcleo = −(c·Mx + s·My), My_núcleo = −s·Mx + c·My. Arranque: força no aço por barra e combinação de
+  ELU, tração negativa. Falta o Eng. Rodrigo conferir a convenção de sinais.
 - Estado: Combinar com a frente de blocos; o Eng. Rodrigo só confere a convenção de sinais.
 
 ## D-233 — Biblioteca dos gráficos 2D (respondida, 12/11/2026, U.12)
 
 - Data: 12/11/2026. Item: U.12 (proposta em `docs/pilares/PROPOSTA-PILARES.md`).
 - Proposta: pyqtgraph (MIT) para as curvas interativas, com exportação SVG para o memorial; alternativa sem dependência nova: desenho próprio sobre o núcleo 2D da Fase P. QtCharts fora (GPL ou licença comercial do Qt).
-- Estado: Respondida em 12/11/2026 (09h11): ok para pyqtgraph (MIT), a registrar no requirements e em LICENCAS quando entrar (U.12).
+- Estado: Respondida em 12/11/2026 (09h11): ok para pyqtgraph (MIT), a registrar no requirements e em LICENCAS quando entrar (U.12). Registrado no U.12a (pyqtgraph 0.13.7).
 
 ## D-232 — Pilar-parede discretizado no pórtico (aberta, 12/11/2026, U.11d)
 
@@ -251,7 +257,7 @@ Perguntas de produto ainda abertas no PLANEJAMENTO (seção 21): tipo de acesso 
 - Proposta: Menor peso de aço que passa em todas as combinações, com bitolas da lista do escritório; uniformizar com os lances vizinhos quando a diferença de área for pequena (limite e número de bitolas a mais como critérios, como no TQS).
 - Estado: Aberta.
 
-## D-227 — "M1d,mín altera MB" e envoltória mínima com 2ª ordem (aberta, 12/11/2026, U.5)
+## D-227 — "M1d,mín altera MB" e envoltória mínima com 2ª ordem (caso d respondido, 12/11/2026, U.5)
 
 - Roteiro de teste no TQS: CT-D1, rodadas D1-3 e D1-3b (`docs/validacao/casos/ROTEIROS-DECISOES-TQS.md`, 2.8).
 - Resultado do TQS (CT-D1 no TQS V26.8.42, rodada D1-3, 13/11/2026; números em `privado/CT-D/RESULTADOS-CT-D1-0.md`): num lance com
@@ -291,12 +297,20 @@ Perguntas de produto ainda abertas no PLANEJAMENTO (seção 21): tipo de acesso 
   (2) Só quando o maior extremo, M_A, fica abaixo do mínimo (leitura usual da literatura): opção `maior_extremo`.
   Exemplo do teste: pilar 20 × 50, Nd = 1000 kN, M = 25 e −10 kN·m, mínimo 21: a leitura (1) dá λ1 = 35 e exige
   2ª ordem (λ = 48,5); a (2) dá λ1 = 60,4 e dispensa. A opção do TQS "M1d,mín altera MB" não foi implementada.
-  Impacto da leitura (1): todo pilar com um extremo de momento pequeno (base quase articulada, M_B ≈ 0) recebe
+  [Superado: o padrão passou à leitura (2) no U.5b, e "Altera MB" entrou como opção no U.5c.] Impacto da leitura (1): todo pilar com um extremo de momento pequeno (base quase articulada, M_B ≈ 0) recebe
   αb = 1, e o caso a) quase não se aplica.
 - U.6d (12/11): na flexão oblíqua (15.8.3.3.5) o M1d,A de cada direção já vem com o mínimo, e os dois Md,tot atuam
   juntos na seção intermediária (mínimos simultâneos nas duas direções, conservador perante a envoltória elíptica,
   que é verificada à parte). Hipótese a marcar no memorial.
-- Estado: Aberta (hipótese conservadora); pergunta ao Eng. Rodrigo: qual leitura do caso d) vira o padrão.
+- Resposta do caso d) (12/11/2026, roteiro CT-D, caso D1-3, rodado no TQS V22 pelo Eng. Rodrigo; resultado
+  repassado à frente de pilares pelo coordenador em 12/11 20h37): com M_B abaixo do mínimo e M_A
+  acima, o TQS calcula αb pela fórmula da 15.8.2 com M_B real e aplica o limite de 0,40; não usa αb = 1. É a
+  leitura (2). U.5b: o padrão do código passa a `maior_extremo`; `qualquer_extremo` fica como opção.
+- D1-3b (12/11/2026, rodado no TQS V22, regra conferida pela frente TQS nos αb do P4): com "Altera MB", o TQS soma
+  o mínimo ao M_B no sentido do M_A (sinais opostos: M_B + mín; mesmo sinal com |M_B| < mín: o mínimo) antes da
+  fórmula, com αb = 1 se |M_A| < mín e limites 0,40 e 1,0. U.5c: opção `altera_mb_tqs` de paridade; o padrão do
+  Estructo é "Não altera".
+- Estado: Respondida (caso d) pela leitura do TQS; "Altera MB" como opção de paridade).
 
 ## D-226 — Seções de verificação do lance (aberta, 12/11/2026, U.9)
 

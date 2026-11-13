@@ -51,7 +51,9 @@ jobs:
         run: .venv-ci\Scripts\python -m pytest -q -n 4 -m "not lento and not serial" --basetemp="%RUNNER_TEMP%\pytest"
       - name: pytest (PR, testes seriais)
         if: github.event_name == 'pull_request'
-        run: .venv-ci\Scripts\python -m pytest -q -m "serial and not lento" --basetemp="%RUNNER_TEMP%\pytest"
+        # Inclui os lentos que são seriais: no Windows o teste do caminho em test_rotulos_inteiros só passa com o
+        # arquivo inteiro na ordem, inclusive o caso [500] do ribbon (sem ele falhou duas vezes no Predator).
+        run: .venv-ci\Scripts\python -m pytest -q -m "serial" --basetemp="%RUNNER_TEMP%\pytest"
       - name: pytest (main, suíte completa)
         if: github.event_name != 'pull_request'
         run: .venv-ci\Scripts\python -m pytest -q -n 4 -m "not serial" --basetemp="%RUNNER_TEMP%\pytest"

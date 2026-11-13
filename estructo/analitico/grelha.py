@@ -167,6 +167,13 @@ class _Gerador:
             self.aviso("K3-MOLA-SECAO-VARIA", f"{pilar.nome}: seção diferente acima da planta; mola do pilar sem "
                        "fórmula conferida (D-183), o solver bloqueia", pilar.id)
             return None, None
+        repeticoes = getattr(self.pav, "repeticoes", 1)
+        if isinstance(repeticoes, int) and repeticoes > 1 and not self.nivel:
+            # D1-4 do CT-D1 (D-183): a grelha do pavimento repetido é uma só, a da repetição típica: o TQS V22 usa o
+            # pé-direito do tipo dos dois lados (Σ = 2/h), em qualquer ocorrência, e o pavimento acima da última não
+            # entra. O lance de baixo da primeira ocorrência também vira h (o .LST só lista um pé-direito; hipótese)
+            h = float(self.pav.altura)
+            return (h if abaixo else None), (h if acima else None)
         mais_baixa = min((i.cota for i in self.ed.instancias()), default=self.z)
         if (fundacao and abaixo is None and abs(self.z - mais_baixa) <= pg.TOL
                 and getattr(pilar, "nasce_em", "") not in ("Viga", "Laje")):

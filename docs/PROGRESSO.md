@@ -22,6 +22,9 @@ pendências. Itens `[validação]` terminam com `AGUARDA VALIDAÇÃO: ...`; a re
   preso, 0 = restrito) e, por pilar, dos campos novos da aba Pórtico (articular a base, molas da base). A mola padrão
   de 50 000 tf/m do TQS vale 500 000 kN/m no Estructo (o modelo do TQS tem E = Ecs/10, D-260). Na grelha, o elástico
   independente deixa de bloquear (G7 por viga) e o elástico contínuo mantém o G11 da laje.
+- D1-4 (Tipo com 3 repetições): uma grelha só, a da repetição típica; o G7 e o G11 do pavimento repetido usam o
+  pé-direito do tipo dos dois lados em qualquer ocorrência (a Cobertura acima da última não entra; o lance de baixo da
+  primeira também vira h, hipótese). O pórtico leva cada repetição, como já fazia.
 - D-215 fica com o gerador de combinações da frente Blocos (`fundacoes/blocos/cargas.py`); o pórtico ainda não tem
   vento nem desaprumo. D-184 (carga parcial na viga) e a P1 (trecho de 0,10 m) entram como S.3e e S.3f.
 - Testes: `test_ctd1_portico.py` (3) e os ajustes acima; suíte completa verde.

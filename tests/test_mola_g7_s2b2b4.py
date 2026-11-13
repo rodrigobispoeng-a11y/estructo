@@ -174,3 +174,26 @@ def test_viga_quase_alinhada_usa_a_formula():
     assert not any(d.codigo == "K3-G7-INCLINADA" for d in s.diagnosticos)
     k = _molas(s, _vinculo(s, 0.0, 0.0, True))
     assert k[("RY", "RY")] == pytest.approx(4 * ECS * 0.20 * 0.20 ** 3 / 12 / 3.0 / 4, rel=1e-6)
+
+
+def test_g7_no_tipo_repetido_usa_o_pe_direito_do_tipo_dos_dois_lados():
+    """D1-4 do CT-D1 (D-183): Tipo com 3 repetições. O TQS V22 faz uma grelha só, a da repetição típica, com o
+    pé-direito do tipo dos dois lados: Σ = 1/3,0 + 1/3,0, e não 1/3,5 + 1/3,0 na primeira ocorrência nem
+    1/3,0 + 1/2,5 na última (a Cobertura acima não entra). Fundação de 3,5, Tipo de 3,0 (cotas 3,5, 6,5 e 9,5),
+    Cobertura de 2,5. Z com o mesmo h (o .LST só lista um pé-direito; hipótese)."""
+    ed = Edificio("G", "Residencial", pavimentos=[Pavimento("Fundação", 0.0, 3.5, "Fundação"),
+                                                  Pavimento("Tipo", 3.5, 3.0, "Tipo", repeticoes=3),
+                                                  Pavimento("Cobertura", 12.5, 2.5, "Cobertura")])
+    proj = Projeto(edificios=[ed])
+    fund, tipo, cob = ed.pavimentos
+    for i, (x, y) in enumerate(((0.0, 0.0), (4.0, 0.0)), start=1):
+        _pilar(ed, f"P{i}", x, y, fund, cob)
+    tipo.vigas.append(el.Viga("V1", b=0.20, h=0.50, pontos=[(0.0, 0.0), (4.0, 0.0)]))
+    soma = 1 / 3.0 + 1 / 3.0
+    for k in (1, 3):
+        s = grelha.gerar(proj, ed, tipo.id, k)
+        assert s.erros == []
+        m = _molas(s, _vinculo(s, 0.0, 0.0, True))
+        assert m[("RY", "RY")] == pytest.approx(4 * ECS * 0.20 * 0.20 ** 3 / 12 * soma / 4, rel=1e-9)
+        assert m[("RX", "RX")] == pytest.approx(4 * ECS * (0.20 ** 4 / 12) * soma / 4, rel=1e-9)
+        assert m[("UZ", "UZ")] == pytest.approx(ECS * 0.04 / 3.0, rel=1e-9)

@@ -390,12 +390,45 @@ Famílias: geometria, conectividade, cargas, critérios, analítico, solver, dim
 ### 7.2 Critério como objeto
 Todo critério (fatores, limites, redutores, regras de detalhamento, convenções de comprimento) é um objeto com: identificador, valor, padrão, faixa válida, unidade, item da norma ou referência, escopo (escritório, edifício, pavimento, elemento), autor e data da alteração, e lista de resultados afetados. A tela de critérios mostra o valor efetivo e de onde ele vem (padrão → escritório → edifício → pavimento → elemento), no mesmo espírito da precedência de vistas (seção 13.3). Alterar um critério mostra antes de aplicar o que será invalidado.
 
+[v0.17] **Regra geral do Eng. Rodrigo (13/11/2026): tudo o que é configurável é critério.** Todo elemento ou
+comportamento com mais de uma configuração possível, por norma ou por decisão do engenheiro, é editável na Central de
+critérios e gravado nos arquivos de critérios, divididos em categorias. Entram, além dos critérios de norma: aparência
+(cores, fontes, altura e cor de texto), layout (tamanho de folha, carimbo, espaço livre entre desenhos), interface,
+modelagem, fôrmas, desenho, cada elemento (vigas, pilares, lajes, fundações, muros, escadas) e as preferências do
+usuário (por exemplo, a lista de bitolas disponíveis para o detalhamento). A lista pode ficar extensa; a otimização
+para deixar só os relevantes vem depois. Consequências: (1) o critério deixa de ser só numérico e passa a ter tipo
+(número, escolha, lista, texto, cor, fonte); (2) a Central organiza as categorias em grupos (Interface e aparência,
+Layout e emissão, Modelagem, Análise e norma, Elementos, Desenho e detalhamento, Preferências do usuário); (3) as
+configurações que hoje vivem em arquivos próprios (esquema de plotagem `.LAYER`, estilos de armação, parâmetros de
+visualização, unidades, distribuição de pranchas) aparecem na Central como categorias, sem mudar o arquivo de origem;
+(4) todo item novo nasce com os seus valores configuráveis no catálogo, nunca como constante solta no código. ROADMAP
+P.8.
+
 ### 7.3 "Por quê?" em todo resultado
 Qualquer número calculado (armadura requerida, flecha, γz, comprimento de ancoragem, espaçamento de estribos) abre uma árvore de explicação: combinação governante → esforços concomitantes → critérios usados → fórmula com item da norma → valores intermediários → resultado. A mesma árvore alimenta o memorial.
 
 ### 7.4 Memorial por elemento e por edifício
 Gerado da mesma trilha de explicação, no padrão editorial da família (`PADRAO-MEMORIAL-PDF`): capa, critérios, hipóteses, verificações com fórmulas e itens, hipóteses conservadoras assumidas e pendências. Serve para responder a análises técnicas de projeto.
 [v0.8] O memorial é gerado do modelo e depois editado e completado pelo engenheiro com dados, capturas e informações do projeto; as partes geradas continuam ligadas à revisão de origem (MEM-01).
+
+[v0.18] **Memorial único (pedido do Eng. Rodrigo, 13/11/2026).** Os memoriais que hoje existem nos apps da família
+(FundaCalc, FNSvigas, CalcPunc, SapataCalc, MuroCalc, Nokkentved e os que vierem) são juntados num memorial único do
+Estructo, que cobre todos os elementos do edifício. Regras:
+1. **Padrão resumido.** O memorial de cálculo e descritivo do edifício mostra, por elemento, só o resumo das
+   verificações (o que foi verificado, o resultado, a razão solicitação/resistência e o item da norma), sem os pormenores
+   do cálculo. Hipóteses gerais, materiais, critérios e combinações aparecem uma vez, no início.
+2. **Detalhado por seleção.** O engenheiro pode exportar o memorial detalhado de um ou mais elementos selecionados (na
+   árvore, na planta ou na lista), com o mesmo grau de detalhe dos apps isolados hoje (passo a passo, fórmulas e itens).
+3. **Uma estrutura para todos.** Cada motor (sapata, alavanca, muro, punção, bloco, viga, pilar, laje, escada) entrega
+   ao memorial as mesmas peças: identificação, dados, verificações com resultado e item, hipóteses conservadoras,
+   pendências e o detalhe passo a passo. O memorial monta o resumo e o detalhado a partir delas, no padrão editorial da
+   família (`PADRAO-MEMORIAL-PDF`). As frentes de vigas (D-280 em diante) e de blocos (Q.10) e a de pilares (U.15) já
+   preveem memorial; todas usam esta estrutura.
+4. **Configurável.** O nível de detalhe padrão, as seções incluídas, o agrupamento (por pavimento ou por tipo de
+   elemento) e o formato (PDF e o texto editável) são critérios da categoria Emissão (7.2 [v0.17]).
+5. **Emissão.** O memorial entra no fluxo de emissão (13.6, DOC-15 a DOC-23): fica ligado à revisão do modelo, passa
+   a «atualizar» quando um elemento dele muda e, ao ser emitido, gera revisão com os elementos alterados.
+ROADMAP P.9.
 
 ### 7.5 Trilha de auditoria e travas
 Cada emissão guarda: revisão do modelo, critérios, snapshot e build do solver, resultados, reconhecimentos de ocorrências médias, aprovações e autor. Emissão executiva exige zero ocorrência grave e todas as médias reconhecidas. O programa não emite como "executivo" um elemento cujo cálculo esteja obsoleto.
@@ -793,6 +826,18 @@ Arrastar uma vista para a folha cria viewport vivo; o usuário ativa, cota, anot
 - **Duplo clique** num elemento da folha abre a edição dele; ao voltar, a folha e a relação de aço se atualizam.
 - Pranchas de **cortes e perspectivas** a partir do 3D, com estilo por tipo de elemento, arestas, linhas ocultas e transparência.
 
+[v0.16] **Fluxo de edição e emissão pedido em 13/11/2026** (`docs/interface/PEDIDOS-13-11-2026.md`, DOC-15 a DOC-23):
+o processamento global gera os detalhes de armadura no projeto, mostrados na árvore em pastas por pavimento e categoria,
+com miniaturas; duplo clique na miniatura abre o editor de armaduras do elemento; o botão **Verificar** marca o elemento
+como verificado e detalhado; a folha nasce vazia, recebe os detalhes puxados por pavimento e a tabela geral de aço, e ao
+ser salva fica **«aguardando emissão»**; **Emitir** converte todas as folhas (fôrmas e armaduras) nos formatos
+escolhidos (DXF, PDF e, depois do ADR do G03, DWG). As folhas ficam ligadas ao modelador e aos detalhes: qualquer
+edição muda a folha para **«atualizar detalhamento»**, com sinal vermelho; ao atualizar e confirmar, a revisão é
+gerada automaticamente com a descrição dos elementos alterados. O elemento ou a fôrma verificado (símbolo verde) ganha
+um cadeado na miniatura; reabrir e editar segue normal, mas ao concluir um aviso diz que o elemento já foi editado e
+emitido, e salvar gera revisão na prancha emitida; a janela de emissão tem uma opção, desligada por padrão e com aviso,
+para emitir sem gerar revisão (DOC-22, DOC-23).
+
 Estados documentais: em elaboração, desatualizado, revisado, emitido. Um pacote contém revisões de modelo, critérios, resultados, dimensionamento, barras, colisões, vistas, templates, fontes e exportadores, com arquivos, hashes e relatório de pendências. Alterações posteriores não modificam o pacote. Estudo, revisão e executivo têm perfis de bloqueio explícitos (seção 7.5).
 
 PDF vetorial, DXF e **DWG** saem do mesmo motor documental; [v0.7] a lista de corte e dobra também sai em **BVBS** (formato das máquinas de corte e dobra, oferecido pelo TQS); IFC sai do modelo físico e das barras (os quatro formatos são obrigatórios, decisão de 05/11/2026). RVT e arquivos internos do TQS não são presumidos. DWG exige biblioteca própria: as opções são o SDK da Open Design Alliance (pago, licença comercial), o ODA File Converter gratuito convertendo o DXF gerado (verificar se os termos permitem distribuir junto com o produto) ou LibreDWG (GPL, incompatível com distribuição fechada). Decisão por ADR no G03, com o DWG testado abrindo no AutoCAD e no TQS. Formatos suportados têm versão e matriz de teste. Acabamento feito em cópia externa não volta ao modelo.
@@ -1186,5 +1231,8 @@ Fontes consultadas em 04/11/2026; regras e limites normativos dependem dos texto
 | 0.13 | 12/11/2026 | Dimensionamento e detalhamento de lajes como frente própria (11.6, gate G10L, CT-25, risco R12, ROADMAP fase L, D-130 a D-133) |
 | 0.14 | 12/11/2026 | Blocos sobre estacas como frente própria (11.7, gate G10B, ADR-0010 proposto, ROADMAP fase Q, D-200 a D-211) |
 | 0.15 | 12/11/2026 | Motor de pilares como frente própria (11.8, gate G10P, ADR-0011 proposto, ROADMAP fase U, D-220 a D-234) |
+| 0.16 | 13/11/2026 | Fluxo de edição de armaduras e emissão pedido por Rodrigo (13.6, DOC-15 a DOC-23, ROADMAP P.7g e P.7i a P.7l) |
+| 0.17 | 13/11/2026 | Regra geral: tudo o que é configurável é critério, em categorias e grupos (7.2, ROADMAP P.8) |
+| 0.18 | 13/11/2026 | Memorial único: resumo por elemento como padrão e detalhado por seleção, juntando os memoriais dos apps (7.4, ROADMAP P.9) |
 
 Atualizar este arquivo quando houver decisão de produto, resultado de benchmark, conclusão de gate ou mudança de escopo. Registrar realizado e planejado separadamente; decisões detalhadas vão para o registro D-xx/ADR, não para este texto.

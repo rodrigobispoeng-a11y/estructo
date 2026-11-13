@@ -124,7 +124,7 @@ def listar_excecoes(edificio) -> list[Excecao]:
     saida = []
     todos = (*edificio.pilares, *(x for pv in edificio.pavimentos
                                   for x in (*pv.vigas, *pv.lajes, *pv.aberturas, *pv.bordos, *getattr(pv, "escadas", ()),
-                                                      *getattr(pv, "blocos", ()))))
+                                                      *getattr(pv, "blocos", ()), *getattr(pv, "muros", ()))))
     for x in todos:
         for k, valores in (x.excecoes.items() if isinstance(x.excecoes, dict) else ()):
             lida = ler_chave(k)
@@ -250,7 +250,7 @@ def validar_excecoes(edificio, base: str) -> list:
     grupos = [("pilares", None, edificio.pilares)]
     grupos += [(f"pavimentos[{k}].{nome}", pv, getattr(pv, nome))
                for k, pv in enumerate(edificio.pavimentos) for nome in ("vigas", "lajes", "aberturas", "bordos", "escadas",
-                                                                                    "blocos")
+                                                                                    "blocos", "muros")
                if hasattr(pv, nome)]
     for caminho_lista, pav_dono, lista in grupos:
         for j, x in enumerate(lista):
@@ -290,6 +290,9 @@ def validar_excecoes(edificio, base: str) -> list:
                 elif isinstance(r, el.BlocoEstacas):           # Q.2b: geometria do bloco da ocorrência
                     from estructo.modelo.blocos import validar_bloco
                     erros = validar_bloco(r, b)
+                elif type(r).__name__ == "Muro":               # P.6c1: seção do muro da ocorrência
+                    from estructo.modelo.muros import validar_muro
+                    erros = validar_muro(r, b)
                 else:
                     erros = el.validar_pilar(edificio, r, b)
                 p.extend(Problema(e.severidade, e.caminho, f"{pav.nome}, ocorrência {n}: {e.mensagem}")

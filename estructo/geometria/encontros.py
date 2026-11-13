@@ -91,7 +91,8 @@ def _vizinhos(prismas, alterados) -> set[str]:
 
 def ganha(q: Prisma, p: Prisma) -> bool:
     """`q` recorta `p`: prioridade maior (ou viga que contém a outra) e faixa de cotas de `q` contendo a de `p`."""
-    if q.elemento_id == p.elemento_id or "Volumetria" in (q.tipo, p.tipo):   # N.2: volumetria não recorta nem é recortada
+    # N.2: volumetria não recorta nem é recortada; P.6c1: o muro (malha varrida) também não, por enquanto
+    if q.elemento_id == p.elemento_id or "Volumetria" in (q.tipo, p.tipo) or "Muro" in (q.tipo, p.tipo):
         return False
     if not (q.z0 <= p.z0 + TOL_Z and q.z1 >= p.z1 - TOL_Z):
         return False

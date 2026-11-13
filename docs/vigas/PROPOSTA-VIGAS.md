@@ -1,6 +1,6 @@
 # Vigas de concreto armado e vigas protendidas a partir do VigaCalc (P.6e0)
 
-**Situação: AGUARDA VALIDAÇÃO** (D-280 a D-284). Pedido do Eng. Rodrigo em 13/11/2026 (03h49 a 03h53 UTC; 23h49 a
+**Situação: VALIDADO** em 13/11/2026 (03h59 UTC): «ok» do Eng. Rodrigo às recomendações da D-280 a D-284; sub-itens no ROADMAP, Fases V e W. Pedido do Eng. Rodrigo em 13/11/2026 (03h49 a 03h53 UTC; 23h49 a
 23h53 de 12/11 em Cuiabá).
 
 Fonte lida (somente leitura): repositório `FNSvigas` (VigaCalc 2.0.0), commit `b2f2dfd` (12/11/2026), dois commits
@@ -153,7 +153,8 @@ mínima com ativa não aderente, Ap = 0,987 cm², fpyk = 0,9 fptk, evolução da
   `EsforcoViga` com as três origens; oráculo à mão.
 - V.2 Seção: flexão retangular e T (motor do app, testes do Bastos), com o núcleo de seção como segundo cálculo.
 - V.3 Cortante, torção, suspensão e dobradas (17.4, 17.5, 18.3.6).
-- V.4 ELS: fissuração e flecha (17.3), vibração.
+- V.4 ELS: fissuração e flecha (17.3), vibração. **D-287**: o ELS é verificado pela grelha do pavimento, como no TQS,
+  não na viga isolada (V.4b).
 - V.5 Dimensionamento ao longo da viga: seções de cálculo, envoltória decalada (18.3.2.3), redistribuição (14.6.4.3).
 - V.6 Armação: posições, ancoragem nos apoios, corte das barras, estribos por trecho, porta-estribos, pele e furos,
   como ferros inteligentes da Fase P (oráculo: contas à mão e o app em casos sintéticos).

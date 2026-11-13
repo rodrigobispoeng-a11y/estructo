@@ -1,0 +1,39 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 360 230" width="360" height="230" font-family="Segoe UI, Arial, sans-serif" font-size="11">
+  <!-- Ilustração original do Estructo: medidas da seção do muro de arrimo em L (P.6c2, convenção do MuroCalc) -->
+  <rect x="0" y="0" width="360" height="230" fill="#FFFFFF"/>
+  <!-- aterro -->
+  <path d="M150 30 L330 30" stroke="#8A6D3B" stroke-width="1" stroke-dasharray="5 3"/>
+  <text x="250" y="24" fill="#8A6D3B" text-anchor="middle">aterro</text>
+  <!-- concreto: base e fuste trapezoidal -->
+  <path d="M60 170 L300 170 L300 145 L150 145 L140 30 L118 30 L118 145 L60 145 Z" fill="#D5D9DF" stroke="#1E2633"/>
+  <!-- dente -->
+  <rect x="270" y="170" width="22" height="26" fill="#D5D9DF" stroke="#1E2633" stroke-dasharray="4 2"/>
+  <text x="281" y="210" fill="#4A5566" text-anchor="middle">dente</text>
+  <!-- H -->
+  <line x1="40" y1="30" x2="40" y2="170" stroke="#B3261E"/>
+  <line x1="34" y1="30" x2="118" y2="30" stroke="#B3261E" stroke-width="0.6" stroke-dasharray="2 2"/>
+  <text x="34" y="104" fill="#B3261E" text-anchor="end" font-weight="bold">H</text>
+  <!-- h -->
+  <line x1="315" y1="145" x2="315" y2="170" stroke="#B3261E"/>
+  <text x="321" y="162" fill="#B3261E" font-weight="bold">h</text>
+  <!-- B -->
+  <line x1="60" y1="218" x2="300" y2="218" stroke="#B3261E"/>
+  <line x1="60" y1="170" x2="60" y2="222" stroke="#B3261E" stroke-width="0.6" stroke-dasharray="2 2"/>
+  <line x1="300" y1="170" x2="300" y2="222" stroke="#B3261E" stroke-width="0.6" stroke-dasharray="2 2"/>
+  <text x="180" y="214" fill="#B3261E" text-anchor="middle" font-weight="bold">B</text>
+  <!-- a (ponta) -->
+  <line x1="60" y1="132" x2="118" y2="132" stroke="#1F6F8B"/>
+  <text x="89" y="127" fill="#1F6F8B" text-anchor="middle" font-weight="bold">a</text>
+  <!-- t topo e t pé -->
+  <line x1="118" y1="22" x2="140" y2="22" stroke="#1F6F8B"/>
+  <text x="129" y="16" fill="#1F6F8B" text-anchor="middle" font-weight="bold">t topo</text>
+  <line x1="118" y1="138" x2="150" y2="138" stroke="#1F6F8B"/>
+  <text x="168" y="134" fill="#1F6F8B" font-weight="bold">t pé</text>
+  <!-- talão -->
+  <text x="225" y="160" fill="#4A5566" text-anchor="middle">talão</text>
+  <text x="89" y="160" fill="#4A5566" text-anchor="middle">ponta</text>
+  <!-- origem e linha de referência -->
+  <circle cx="60" cy="170" r="2.5" fill="#1E2633"/>
+  <text x="56" y="184" fill="#1E2633" text-anchor="end">x = 0</text>
+  <text x="180" y="228" fill="#4A5566" text-anchor="middle" font-size="9">linha de lançamento: face livre (L-INT) ou x = B (L-EXT)</text>
+</svg>

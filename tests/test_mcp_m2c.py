@@ -397,3 +397,127 @@ def test_pedido_composto_parametros_que_nao_sao_objeto(exe):
         r = _executar(sessao, "pedido_composto", {"acoes": [{"ferramenta": "mover", "parametros": parametros}]})
         assert r["resultado"] == ss.RECUSADA_VALIDACAO and "objeto JSON" in r["motivo"]
     assert proj.registro_ia[-1]["resultado"] == ss.RECUSADA_VALIDACAO
+
+
+# --- M.2c4 -----------------------------------------------------------------------------------------------------------
+def test_capturar_vista_svg_e_caixa(exe):
+    """Caixa à mão: P1 20 × 40 em (0; 0) vai de x −0,10 a 0,10 e y −0,20 a 0,20; P2 em (6; 0) até x 6,10; a L1 sobe até
+    y = 6. Extremos (−0,10; −0,20) a (6,10; 6,00): 6,20 × 6,20 m; margem 5 % de 6,20 = 0,31 m → caixa (−0,41; −0,51)
+    a (6,41; 6,31), 6,82 m de largura; 600 px / 6,82 m = 87,98 px/m."""
+    import xml.etree.ElementTree as ET
+    proj, e, tipo, sessao, _h = exe
+    (r, erro), = _rodar(criar_servidor(sessao), ("capturar_vista", {"pavimento_id": tipo.id, "largura_px": 600}))
+    assert not erro
+    assert r["caixa"] == pytest.approx([-0.41, -0.51, 6.41, 6.31]) and r["escala"] == pytest.approx(600 / 6.82)
+    raiz = ET.fromstring(r["svg"])
+    ns = "{http://www.w3.org/2000/svg}"
+    titulos = {t.text for t in raiz.iter(f"{ns}title")}
+    assert {"Pilar P1", "Pilar P2", "Viga V1", "Viga V2", "Laje L1", "Abertura A1"} <= titulos
+    assert raiz.get("width") == "600" and raiz.get("height") == str(round(6.82 * 600 / 6.82))
+    for params, motivo in (({"pavimento_id": "x"}, "não existe"), ({"pavimento_id": tipo.id, "largura_px": 50},
+                                                                   "largura_px")):
+        (msg, erro), = _rodar(criar_servidor(sessao), ("capturar_vista", params))
+        assert erro and motivo in msg
+
+
+def test_ponte_stdio_para_o_http_local(exe, tmp_path):
+    """A ponte lança por stdio e repassa ao HTTP local da sessão: lista as ferramentas, cria uma caixa (Execução) e
+    lê os pavimentos; o modelo da sessão muda pela ponte."""
+    import asyncio
+    import sys
+
+    from mcp import StdioServerParameters
+    from mcp.client import Client
+
+    from estructo.mcp.http_local import ServidorHTTPLocal
+    proj, e, tipo, sessao, _h = exe
+    http = ServidorHTTPLocal(criar_servidor(sessao))
+    http.iniciar()
+    try:
+        arquivo = http.gravar_conexao(tmp_path)
+        params = StdioServerParameters(command=sys.executable,
+                                       args=["-m", "estructo.mcp.ponte", "--conexao", str(arquivo)],
+                                       cwd=str(__import__("pathlib").Path(__file__).resolve().parents[1]))
+
+        async def principal():
+            async with Client(params) as c:
+                nomes = {t.name for t in (await c.list_tools()).tools}
+                cria = await c.call_tool("criar_volumetria", {"pavimento_id": tipo.id, "tipo": "Caixa",
+                                                              "campos": {"largura": 1.0, "profundidade": 1.0,
+                                                                         "altura": 1.0}})
+                pavs = await c.call_tool("listar_pavimentos", {})
+                return nomes, cria, pavs
+        nomes, cria, pavs = asyncio.run(principal())
+    finally:
+        http.parar()
+    assert {"criar_pilar", "pedido_composto", "capturar_vista"} <= nomes
+    assert not cria.is_error and len(tipo.volumetria) == 1
+    assert not pavs.is_error and "Cobertura" in pavs.content[0].text
+
+
+def test_ponte_sem_sessao_e_url_de_fora(tmp_path):
+    import json as js
+
+    from estructo.mcp import ponte
+    with pytest.raises(ponte.SemSessao, match="ligue a IA"):
+        ponte.ler_conexao(tmp_path / "nao-existe.json")
+    arq = tmp_path / "c.json"
+    arq.write_text(js.dumps({"url": "http://10.0.0.5:8000/mcp", "token": "x"}), encoding="utf-8")
+    with pytest.raises(ponte.SemSessao, match="127.0.0.1"):
+        ponte.ler_conexao(arq)
+    assert ponte.main(["--conexao", str(tmp_path / "nao-existe.json")]) == 2
+    # Estructo fechado no meio da conversa: erro JSON-RPC com o id do pedido, não exceção
+    p = ponte.Ponte({"url": "http://127.0.0.1:9/mcp", "token": "x"})
+    (resp,) = p.repassar('{"jsonrpc": "2.0", "id": 7, "method": "tools/list"}')
+    assert resp["id"] == 7 and "não respondeu" in resp["error"]["message"]
+    assert p.repassar("lixo")[0]["error"]["message"] == "mensagem que não é JSON"
+
+
+@pytest.mark.parametrize("url", ["http://127.0.0.1:80@evil.example/mcp", "http://127.0.0.1:8@10.0.0.5:9/mcp",
+                                 "https://127.0.0.1:443/mcp", "http://127.0.0.1/mcp", "http://127.0.0.1:x/mcp",
+                                 "http://localhost:8000/mcp", "http://127.0.0.10:8000/mcp"])
+def test_ponte_recusa_url_que_nao_e_127_0_0_1(url):
+    """Revisor M.2c4: o host real é o depois do @; esquema, porta e host conferidos pelo urlsplit."""
+    from estructo.mcp import ponte
+    assert not ponte.url_local(url)
+    with pytest.raises(ponte.SemSessao):
+        ponte.Ponte({"url": url, "token": "x"})
+
+
+def test_ponte_nao_segue_redirecionamento():
+    """Revisor M.2c4: um processo na porta que responde 302 para outro endereço não recebe o token de novo: a ponte
+    devolve erro JSON-RPC e o destino não vê nenhum pedido."""
+    import threading
+    from http.server import BaseHTTPRequestHandler, HTTPServer
+
+    from estructo.mcp import ponte
+    vistos = []
+
+    class Destino(BaseHTTPRequestHandler):
+        def do_POST(self):  # noqa: N802
+            vistos.append(self.headers.get("Authorization"))
+            self.send_response(200)
+            self.end_headers()
+
+        def log_message(self, *a):
+            pass
+    destino = HTTPServer(("127.0.0.1", 0), Destino)
+
+    class Redireciona(BaseHTTPRequestHandler):
+        def do_POST(self):  # noqa: N802
+            self.send_response(307)
+            self.send_header("Location", f"http://127.0.0.1:{destino.server_port}/roubo")
+            self.end_headers()
+
+        def log_message(self, *a):
+            pass
+    origem = HTTPServer(("127.0.0.1", 0), Redireciona)
+    for s in (destino, origem):
+        threading.Thread(target=s.serve_forever, daemon=True).start()
+    try:
+        p = ponte.Ponte({"url": f"http://127.0.0.1:{origem.server_port}/mcp", "token": "SEGREDO"})
+        (resp,) = p.repassar('{"jsonrpc": "2.0", "id": 3, "method": "tools/list"}')
+    finally:
+        origem.shutdown()
+        destino.shutdown()
+    assert resp["id"] == 3 and "HTTP 307" in resp["error"]["message"] and vistos == []

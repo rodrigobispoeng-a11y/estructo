@@ -165,6 +165,64 @@ def consistencia(projeto) -> list[dict]:
     return [{"severidade": p.severidade, "caminho": p.caminho, "mensagem": p.mensagem} for p in validar(projeto)]
 
 
+# M.2c4: vista da planta em SVG (sem Qt e sem tela; serve ao stdio e ao HTTP). y para cima como na planta.
+CORES_VISTA = {"Pilar": "#555555", "Viga": "#2F6F9F", "Laje": "#E8E4D8", "Abertura": "#FFFFFF", "Bordo": "#999999",
+               "Escada": "#B07A3A"}
+
+
+def _svg_da_planta(figuras, volumetria, largura_px: int) -> tuple[str, list[float]]:
+    from xml.sax.saxutils import escape
+    pontos = [q for f in figuras for c in f.contornos for q in c] + [q for c in volumetria for q in c]
+    if not pontos:
+        return '<svg xmlns="http://www.w3.org/2000/svg" width="1" height="1"/>', [0.0, 0.0, 0.0, 0.0]
+    x0, x1 = min(q[0] for q in pontos), max(q[0] for q in pontos)
+    y0, y1 = min(q[1] for q in pontos), max(q[1] for q in pontos)
+    margem = 0.05 * max(x1 - x0, y1 - y0, 1.0)
+    x0, y0, x1, y1 = x0 - margem, y0 - margem, x1 + margem, y1 + margem
+    escala = largura_px / (x1 - x0)
+    altura_px = max(1, round((y1 - y0) * escala))
+
+    def caminho(c):
+        return "M" + " L".join(f"{(x - x0) * escala:.1f},{(y1 - y) * escala:.1f}" for x, y in c) + " Z"
+    corpo = []
+    ordem = {"Laje": 0, "Abertura": 1, "Escada": 2, "Bordo": 3, "Viga": 4, "Pilar": 5}
+    for f in sorted(figuras, key=lambda f: (f.camada == "ativo", ordem.get(f.tipo, 9))):
+        cor = CORES_VISTA.get(f.tipo, "#777777") if f.camada == "ativo" else "#DDDDDD"
+        d = " ".join(caminho(c) for c in (*f.contornos, *f.furos))
+        corpo.append(f'<path d="{d}" fill="{cor}" fill-rule="evenodd" stroke="#222222" stroke-width="0.8">'
+                     f'<title>{escape(f.tipo)} {escape(f.nome)}</title></path>')
+        if f.camada == "ativo" and f.titulo:
+            px, py = f.posicao_rotulo
+            corpo.append(f'<text x="{(px - x0) * escala:.1f}" y="{(y1 - py) * escala:.1f}" font-size="11" '
+                         f'text-anchor="middle" fill="#000000">{escape(f.titulo)}</text>')
+    for c in volumetria:
+        corpo.append(f'<path d="{caminho(c)}" fill="none" stroke="#7A4FA0" stroke-dasharray="4 2"/>')
+    svg = (f'<svg xmlns="http://www.w3.org/2000/svg" width="{largura_px}" height="{altura_px}" '
+           f'viewBox="0 0 {largura_px} {altura_px}"><rect width="100%" height="100%" fill="#FFFFFF"/>'
+           + "".join(corpo) + "</svg>")
+    return svg, [x0, y0, x1, y1]
+
+
+@registrar("capturar_vista", LEITURA,
+           "Desenho da planta em SVG (pilares, vigas, lajes, aberturas, volumetria tracejada; o que é de outras plantas "
+           "em cinza), com a caixa em m e a escala em px/m. y para cima na planta, para baixo no SVG.",
+           {"caixa": "m", "escala": "px/m"})
+def capturar_vista(projeto, pavimento_id: str, edificio_id: str = "", largura_px: int = 1200) -> dict:
+    from estructo.geometria import volumetria as gv
+    from estructo.modelo.comandos import ComandoRecusado
+    from estructo.planta import figuras_da_planta
+    e = edificio_do_projeto(projeto, edificio_id)
+    pav = next((p for p in e.pavimentos if p.id == pavimento_id), None)
+    if pav is None:
+        raise ComandoRecusado(f"planta {pavimento_id} não existe")
+    if not 200 <= int(largura_px) <= 4000:
+        raise ComandoRecusado("largura_px deve ficar entre 200 e 4000")
+    volumetria = [c for obj in pav.volumetria for c in gv.projecao_planta(obj)]
+    svg, caixa = _svg_da_planta(figuras_da_planta(e, pav.id), volumetria, int(largura_px))
+    escala = int(largura_px) / (caixa[2] - caixa[0]) if caixa[2] > caixa[0] else 0.0
+    return {"pavimento_id": pav.id, "nome": pav.nome, "caixa": caixa, "escala": escala, "svg": svg}
+
+
 # --- modelagem (planejadores: devolvem a Diferenca sem aplicar) ----------------------------------------------------
 @registrar("mover", MODELAGEM, "Move os elementos de (dx, dy) em planta.", {"dx": "m", "dy": "m"})
 def mover(edificio, ids: list[str], dx: float, dy: float):

@@ -27,7 +27,7 @@ from estructo.vigas import flexao as fx
 from estructo.vigas import parametros as pm
 from estructo.vigas import torcao as tc
 from estructo.vigas.entrada import ApoioViga, VaoViga, VigaEntrada
-from estructo.vigas.esforcos import ELU, TOL, DiagramaViga, Envoltoria, EsforcoViga
+from estructo.vigas.esforcos import ELU, SOLVER, TOL, DiagramaViga, Envoltoria, EsforcoViga
 
 CM = 100.0
 
@@ -344,6 +344,17 @@ def secoes_flexao(entrada: VigaEntrada, env: Envoltoria) -> list[tuple[str, floa
     return secoes
 
 
+def aviso_dupla_reducao(esforco: EsforcoViga, delta: float) -> str | None:
+    """D-288: a redistribuição é feita no modelo (plastificação e flexibilização das ligações, como no TQS); o δ da
+    viga sobre esforços do solver conta a redução duas vezes. Os esforços digitados ou importados não avisam.
+    Hipótese conservadora: avisa sempre que há δ < 1 sobre esforços do solver, sem ler ainda se o modelo plastifica
+    (`grelha_plastifica_lajes_vigas`) ou flexibiliza a ligação viga-pilar; ler essa condição fica pendente."""
+    if esforco.origem == SOLVER and delta < 1.0 - 1e-12:
+        return (f"Redistribuição δ = {delta:g} sobre esforços do modelo: se o pórtico ou a grelha já plastificam ou "
+                "flexibilizam as ligações, a redução fica contada duas vezes (D-288).")
+    return None
+
+
 def dimensionar_viga(entrada: VigaEntrada, esforco: EsforcoViga, par: ParametrosViga) -> ResultadoViga:
     """Seções de cálculo, cortante, torção, estribos e envoltória decalada da viga (V.5)."""
     _validar(entrada, esforco, par)
@@ -354,6 +365,9 @@ def dimensionar_viga(entrada: VigaEntrada, esforco: EsforcoViga, par: Parametros
     bw, h, dl = entrada.b, entrada.h, par.d_linha
     d_cm = (h - dl) * CM
     avisos: list[str] = list(entrada.avisos)
+    dupla = aviso_dupla_reducao(esforco, par.delta)
+    if dupla:
+        avisos.append(dupla)
 
     xd_lim = xd_redistribuicao(par.delta, par.fck) if par.delta < 1.0 - 1e-12 else None
     flexao = []

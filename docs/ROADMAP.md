@@ -930,10 +930,11 @@ importados até o G06 (D-282), desenho pelo padrão TQS do app e aceite contra o
   convenção da viga (`estructo/vigas/leitura.py`; 7 testes: biapoiada e contínua da grelha à mão). O diagrama do
   solver fica dentro do eixo, então não cobre o apoio da ponta além do eixo. O pórtico com ligação no pilar (trecho
   rígido horizontal) e a barra no sentido contrário ao eixo ficam recusados até o V.1c
-- [ ] V.1c Leitor dos esforços importados do TQS (G04T), com a conversão na borda (D-17); caso de pórtico com trechos
-  rígidos nas faces dos pilares (posição pelo ponto físico, também o nó da zona do pilar fora do eixo na grelha);
-  aviso de dupla redução quando o δ da viga e a plastificação do modelo estão ligados
-  (D-288)
+- [x] V.1c1 Pórtico com trechos rígidos nas faces dos pilares: posição das estações pela projeção do ponto físico
+  (`combinacoes.ponto_da_estacao`, S.4d) no eixo da viga (`VigaEntrada.eixo`); barra no sentido contrário ao eixo;
+  aviso de dupla redução com o δ da viga sobre esforços do solver (D-288) (`tests/test_vigas_v1c_leitura.py`, 5 testes
+  com estática à mão)
+- [ ] V.1c2 Leitor dos esforços importados do TQS (G04T), com a conversão na borda (D-17), quando o CT-D4 chegar
 - [x] V.2 Seção: flexão retangular e T (motor do app, testes do Bastos), com o núcleo de seção como segundo cálculo
   (`estructo/vigas/flexao.py` e `parametros.py`; 37 testes do app sem mudar oráculo e 4 da borda em kN e m e do
   segundo cálculo, tolerância de 1,5 % fixada antes)

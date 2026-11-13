@@ -56,17 +56,17 @@ class Deformada:
 
 
 def deformada_da_viga(res: eg.ResultadoNaoLinear, viga_id: str, tipo: str = lt.GRELHA,
-                      ocorrencia: int | None = None, divisoes: int = 10) -> Deformada:
+                      ocorrencia: int | None = None, divisoes: int = 10, eixo=None) -> Deformada:
     """Deformada da viga na grelha não linear resolvida (S.4c): (u, v, w) locais na estação (S.4b) levados aos eixos
     globais; a flecha é −uz."""
     snap, r = res.snapshot, res.resultado
     barras = lt.barras_da_viga(snap, viga_id, tipo, ocorrencia)
     if not barras:
         raise lt.ErroLeitura(f"Nenhuma barra «{tipo}» da viga {viga_id} no snapshot.")
-    pontos, geometria = lt.estacoes_da_viga(snap, r.eixos, barras, viga_id, divisoes)
+    pontos, geometria = lt.estacoes_da_viga(snap, r.eixos, barras, viga_id, divisoes, eixo)
     xs, ws = [], []
     for s, b, e in pontos:
-        eixos, _ = geometria[b.id]
+        eixos = geometria[b.id][0]
         ug = lt._global(cm.deslocamento_na_estacao(snap, r, e), eixos)
         xs.append(float(s))
         ws.append(float(-ug[2]))

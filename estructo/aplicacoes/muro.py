@@ -1,0 +1,732 @@
+"""P.6c3 (D-158, opção A): posições das armaduras do muro de arrimo em L a partir da geometria e do arranjo informado,
+com as regras de detalhamento do MuroCalc (`murocalc/detalhamento.py` e `murocalc/ancoragem.py`, repositório da
+família, só leitura; D-41 e D-36 do app). Sem Qt.
+
+Escopo do primeiro corte (D-158): muro em L (L-INT e L-EXT), fuste reto ou trapezoidal, dente opcional, trecho isolado
+com as pontas livres, fundação direta, sem contrafortes. Arranjo do item 8.77 do app (o padrão dele): a armadura
+principal no cobrimento e a distribuição por dentro; verticais do fuste com dobra a 90° no topo até o cobrimento da face
+oposta e pé em L na base; base em dois U (o de cima por dentro do de baixo); dente em estribo fechado.
+
+Sem esforços (o Estructo não dimensiona muro), a razão As,calc/As,ef é 1 em toda ancoragem e emenda, e a tração da
+base é a presumida pelo app sem dimensionamento (face inferior na ponta, superior no talão): o lado conservador, como o
+app faz sem o dimensionamento (REFERENCIA-MUROCALC, seção 3).
+
+Convenções (as do MuroCalc, D-41):
+- coordenadas da seção: x para o aterro, y para cima, origem na aresta inferior externa da base (as de `muros.py`);
+  t ao longo do trecho a partir do vértice inicial;
+- barra = polilinha do EIXO, com raio de dobramento pelo eixo r = D/2 + Ø/2 (D da Tab. 9.1 da NBR 6118:2023, ou da
+  Tab. 9.2 no estribo); em cada dobra de ângulo θ a polilinha perde a tangente T = r·tan(θ/2) de cada lado e ganha o
+  arco r·θ;
+- comprimento de corte = Σ trechos retos (cada um para cima em cm) + Σ arcos, o total para cima em cm;
+- quantidade n = ⌊(L − e0 − e1)/s⌋ + 1, com e = c + Ø/2 na ponta livre;
+- distribuição em linhas corridas de barras de 12 m, emendadas por traspasse ℓ0t (9.5.2.2.1, α0t = 2,0: 100 % das
+  barras emendadas na mesma seção);
+- numeração N1, N2... na ordem fixa dos papéis; barras iguais (aço, Ø, forma, cotas, C; a face na base) levam o mesmo N
+  (item 8.69 do app, D-201).
+Unidades: m, mm (Ø), kg; os textos em cm.
+"""
+from __future__ import annotations
+
+import math
+from dataclasses import dataclass, field
+
+from estructo.concreto import ancoragem as anc
+from estructo.desenho.ferros import massa_linear
+from estructo.modelo import muros as mu
+
+BARRA_COMERCIAL = 12.0              # m (como o MuroCalc e o SapataCalc)
+LB_MIN_PHI = 25.0                   # NBR 6118:2023, 9.4.2.4: ℓb ≥ 25Ø
+PONTA_GANCHO = {"45": 4.0, "90": 8.0}   # NBR 6118:2023, 9.4.2.3: ponta reta das barras, em Ø
+# NBR 6118:2023, Tabela 9.1: pino de dobramento dos ganchos (em Ø), (Ø < 20, Ø ≥ 20)
+PINO_GANCHO = {"CA-25": (4.0, 5.0), "CA-50": (5.0, 8.0), "CA-60": (6.0, None)}
+ALFA_0T_TOTAL = 2.0                 # NBR 6118:2023, Tabela 9.4: mais de 50 % das barras emendadas na mesma seção
+_TOL = 1e-9
+
+ORDEM_PAPEIS = ("fuste_terra_longa", "fuste_terra_curta", "fuste_terra_arranque", "fuste_livre",
+                "fuste_livre_arranque", "base_inferior", "base_superior", "dente", "dist_fuste_terra",
+                "dist_fuste_livre", "dist_base_inferior", "dist_base_superior", "dist_dente")
+ELEMENTO = {"fuste_terra_longa": "fuste", "fuste_terra_curta": "fuste", "fuste_terra_arranque": "fuste",
+            "fuste_livre": "fuste", "fuste_livre_arranque": "fuste", "base_inferior": "base", "base_superior": "base",
+            "dente": "dente"}
+# faces com tração presumida sem o dimensionamento (D-41 do app)
+TRACIONADAS_PADRAO = {("ponta", "inferior"), ("talão", "superior")}
+
+
+# ------------------------------------------------------------------------------------------------- dados
+
+@dataclass
+class MuroDados:
+    """Entrada do detalhamento de um trecho: a seção e o arranjo do `Muro`, os materiais e os cobrimentos (m)."""
+    muro: mu.Muro
+    fck: float                      # MPa
+    cobrimento_solo: float          # m, faces em contato com o solo (base, dente, face do aterro)
+    cobrimento_livre: float         # m, face livre do fuste
+    aco: str = "CA-50"
+    gama_c: float = anc.GAMA_C
+    gama_s: float = anc.GAMA_S
+
+
+@dataclass
+class PosicaoMuro:
+    """Barras iguais de uma posição (m, mm). `perfil`/`raios`/`estacoes`: barra no plano da seção repetida ao longo do
+    trecho; `linhas`: barras corridas ao longo do trecho, uma linha por ponto da seção."""
+    papel: str
+    descricao: str
+    face: str
+    phi: float
+    espacamento: float
+    quantidade: int
+    comprimento: float              # m, de corte (pelo eixo, para cima em cm)
+    comprimento_exato: float
+    forma: str                      # reta | L | U | Z | estribo
+    dimensoes_cm: list
+    perfil: list | None = None
+    raios: list | None = None
+    estacoes: list | None = None
+    linhas: list | None = None
+    pecas_por_linha: int = 1
+    traspasse: float | None = None
+    ancoragem: dict | None = None
+    avisos: list = field(default_factory=list)
+    aco: str = "CA-50"
+    N: str = ""
+
+    @property
+    def elemento(self) -> str:
+        return ELEMENTO.get(self.papel, "distribuicao")
+
+    @property
+    def corrida(self) -> bool:
+        return self.linhas is not None
+
+    @property
+    def comprimento_cm(self) -> int:
+        return int(round(self.comprimento * 100))
+
+    @property
+    def massa(self) -> float:
+        """kg, nominal (NBR 7480), sem perdas."""
+        return self.quantidade * self.comprimento * massa_linear(self.phi)
+
+    @property
+    def rotulo(self) -> str:
+        """Chamada como na prancha do app: "80 N1 Ø16 C/12,5 C=433" (o espaçamento de meio cm com a vírgula)."""
+        esp = self.espacamento * 100
+        meio = abs(esp * 2 - round(esp * 2)) < 1e-6 and abs(esp - round(esp)) > 1e-6
+        esp_txt = f"{esp:.1f}".replace(".", ",") if meio else str(int(round(esp)))
+        return f"{self.quantidade} {self.N} Ø{_bitola(self.phi)} C/{esp_txt} C={self.comprimento_cm}"
+
+
+@dataclass
+class DetalheTrecho:
+    nome: str
+    comprimento: float
+    posicoes: list
+    avisos: list
+    pendencias: list
+
+    @property
+    def massa(self) -> float:
+        return sum(p.massa for p in self.posicoes)
+
+    def resumo(self) -> list[tuple[str, float, float, float]]:
+        """(aço, Ø, comprimento total m, massa kg) por bitola."""
+        acc: dict = {}
+        for p in self.posicoes:
+            c, m = acc.get((p.aco, p.phi), (0.0, 0.0))
+            acc[(p.aco, p.phi)] = (c + p.quantidade * p.comprimento, m + p.massa)
+        return [(a, f, c, m) for (a, f), (c, m) in sorted(acc.items())]
+
+
+def _bitola(phi: float) -> str:
+    return f"{phi:g}".replace(".", ",")
+
+
+def _br(v: float, casas: int = 1) -> str:
+    return f"{v:.{casas}f}".replace(".", ",")
+
+
+# ------------------------------------------------------------------------------------------------- regras
+
+def arred(x: float) -> float:
+    """Medida de peça para cima em cm inteiros (m → m), como `detalhamento.arred` do app."""
+    if not math.isfinite(x):
+        raise ValueError(f"medida de peça não finita: {x}")
+    return math.ceil(x * 100.0 - 1e-6) / 100.0
+
+
+def boa_aderencia(inclinacao_graus: float, z: float | None = None, h: float | None = None) -> bool:
+    """NBR 6118:2023, 9.3.1: boa com inclinação > 45°; horizontal em h < 60 cm até 30 cm da face inferior; h ≥ 60 cm a
+    30 cm ou mais abaixo da face superior. Posição desconhecida: má (a favor da segurança)."""
+    if inclinacao_graus > 45.0 + _TOL:
+        return True
+    if z is None or h is None:
+        return False
+    if h < 0.60 - _TOL:
+        return z <= 0.30 + _TOL
+    return h - z >= 0.30 - _TOL
+
+
+def lb_minimo(lb: float, phi_mm: float) -> float:
+    """NBR 6118:2023, 9.4.2.5 (m): ℓb,mín = máx(0,3·ℓb; 10Ø; 100 mm)."""
+    return max(0.3 * lb, 10.0 * phi_mm / 1000.0, 0.10)
+
+
+def lb_necessario(lb: float, phi_mm: float, alfa: float = 1.0, razao: float = 1.0) -> float:
+    """NBR 6118:2023, 9.4.2.5 (m): ℓb,nec = α·ℓb·As,calc/As,ef ≥ ℓb,mín, a razão limitada a [0; 1]."""
+    return max(alfa * lb * min(max(razao, 0.0), 1.0), lb_minimo(lb, phi_mm))
+
+
+def alfa_gancho(cobrimento_normal: float, phi_mm: float) -> float:
+    """NBR 6118:2023, 9.4.2.5: α = 0,7 com gancho e cobrimento normal ao plano do gancho ≥ 3Ø; senão 1,0."""
+    return 0.7 if cobrimento_normal >= 3.0 * phi_mm / 1000.0 - _TOL else 1.0
+
+
+def ponta_reta_gancho(phi_mm: float, tipo: str = "90") -> float:
+    """NBR 6118:2023, 9.4.2.3 (m): ponta reta além da curva, 8Ø no gancho a 90°."""
+    return PONTA_GANCHO[tipo] * phi_mm / 1000.0
+
+
+def pino_dobramento(phi_mm: float, aco: str) -> float | None:
+    """NBR 6118:2023, Tabela 9.1 (m): diâmetro do pino dos ganchos; None fora da tabela."""
+    f = PINO_GANCHO.get(aco, (None, None))[0 if phi_mm < 20.0 else 1]
+    return None if f is None else f * phi_mm / 1000.0
+
+
+def pino_estribo(phi_mm: float, aco: str) -> float | None:
+    """NBR 6118:2023, 9.4.6.1 e Tabela 9.2 (m): pino dos estribos, 3Ø até Ø 10; 10 < Ø < 20: 4Ø (CA-25) ou 5Ø (CA-50);
+    Ø ≥ 20: 5Ø ou 8Ø; CA-60 só até Ø 10 (como `ancoragem.pino_estribo` do app, D-57 dele)."""
+    if phi_mm <= 10.0 + 1e-9:
+        f = 3.0
+    elif phi_mm < 20.0:
+        f = {"CA-25": 4.0, "CA-50": 5.0}.get(aco)
+    else:
+        f = {"CA-25": 5.0, "CA-50": 8.0}.get(aco)
+    return None if f is None else f * phi_mm / 1000.0
+
+
+def perna_gancho_estribo(phi_mm: float, tipo: str = "90") -> float:
+    """NBR 6118:2023, 9.4.6.1 (m): ponta reta do gancho do estribo, máx(10Ø; 7 cm) a 90°, máx(5Ø; 5 cm) a 45°."""
+    phi = phi_mm / 1000.0
+    return max(10.0 * phi, 0.07) if tipo == "90" else max(5.0 * phi, 0.05)
+
+
+def traspasse_tracao(lb: float, lb_nec: float, phi_mm: float) -> float:
+    """NBR 6118:2023, 9.5.2.2.1 (m): ℓ0t = α0t·ℓb,nec ≥ máx(0,3·α0t·ℓb; 15Ø; 200 mm), com α0t = 2,0 (Tab. 9.4: todas
+    as barras emendadas na mesma seção, hipótese conservadora do app, D-209 dele)."""
+    a = ALFA_0T_TOTAL
+    return max(a * lb_nec, max(0.3 * a * lb, 15.0 * phi_mm / 1000.0, 0.20))
+
+
+def perfil(cantos, raios) -> dict:
+    """Barra a partir da polilinha do eixo (vértices na interseção dos trechos retos) e do raio do eixo de cada vértice
+    interior: {segmentos, pontos}; os segmentos alternam reta (entre tangentes) e dobra (θ, r, arco r·θ)."""
+    pts = [(float(x), float(y)) for x, y in cantos]
+    n = len(pts)
+    if len(raios) != max(n - 2, 0):
+        raise ValueError("um raio por vértice interior")
+    un, trim, arc, ang = [], [0.0] * n, [0.0] * n, [0.0] * n
+    for i in range(n - 1):
+        dx, dy = pts[i + 1][0] - pts[i][0], pts[i + 1][1] - pts[i][1]
+        d = math.hypot(dx, dy)
+        if d < _TOL:
+            raise ValueError("vértices repetidos na barra")
+        un.append((dx / d, dy / d, d))
+    for i in range(1, n - 1):
+        u, v = un[i - 1], un[i]
+        th = math.acos(max(-1.0, min(1.0, u[0] * v[0] + u[1] * v[1])))
+        ang[i], trim[i], arc[i] = th, raios[i - 1] * math.tan(th / 2.0), raios[i - 1] * th
+    segs = []
+    for i in range(n - 1):
+        ux, uy, d = un[i]
+        c = d - trim[i] - trim[i + 1]
+        if c < -1e-9:
+            raise ValueError("a dobra não cabe no trecho reto (tangentes se cruzam)")
+        segs.append(dict(tipo="reta", comprimento=max(c, 0.0),
+                         p0=(pts[i][0] + ux * trim[i], pts[i][1] + uy * trim[i]),
+                         p1=(pts[i + 1][0] - ux * trim[i + 1], pts[i + 1][1] - uy * trim[i + 1])))
+        if i + 1 < n - 1:
+            segs.append(dict(tipo="dobra", angulo=math.degrees(ang[i + 1]), raio_eixo=raios[i],
+                             comprimento=arc[i + 1], vertice=pts[i + 1]))
+    return dict(segmentos=segs, pontos=pts)
+
+
+def comprimento_corte(segs) -> float:
+    """Σ retos para cima em cm + Σ arcos, o total para cima em cm (D-41 do app)."""
+    return arred(sum(arred(s["comprimento"]) for s in segs if s["tipo"] == "reta")
+                 + sum(s["comprimento"] for s in segs if s["tipo"] == "dobra"))
+
+
+def _tipo_forma(segs) -> str:
+    dobras = [s for s in segs if s["tipo"] == "dobra"]
+    if not dobras:
+        return "reta"
+    if len(dobras) == 1:
+        return "L"
+    if len(dobras) > 2:
+        return "estribo"
+    retas = [s for s in segs if s["tipo"] == "reta"]
+    u = (retas[0]["p1"][0] - retas[0]["p0"][0], retas[0]["p1"][1] - retas[0]["p0"][1])
+    w = (retas[-1]["p1"][0] - retas[-1]["p0"][0], retas[-1]["p1"][1] - retas[-1]["p0"][1])
+    return "U" if (u[0] * w[0] + u[1] * w[1]) < 0 else "Z"
+
+
+def estacoes(L: float, s: float, c: float, phi_mm: float) -> tuple[list[float], list[str]]:
+    """Eixos das barras ao longo do trecho de pontas livres: n = ⌊(L − 2e)/s⌋ + 1, e = c + Ø/2 (D-41 do app)."""
+    e = c + phi_mm / 2000.0
+    vao = L - 2 * e
+    if vao < -_TOL:
+        return [L / 2.0], [f"trecho de {_br(L, 3)} m curto demais para o espaçamento e os cobrimentos: uma barra a "
+                           "meio do trecho"]
+    n = int(math.floor(vao / s + 1e-9)) + 1
+    return [e + k * s for k in range(n)], []
+
+
+# ------------------------------------------------------------------------------------------------- contexto
+
+class _Ctx:
+    def __init__(self, d: MuroDados) -> None:
+        m = d.muro
+        self.d, self.m, self.arr = d, m, m.arranjo
+        self.H, self.hb, self.B, self.a = float(m.altura), float(m.altura_base), float(m.largura_base), float(m.ponta)
+        self.tb, self.tt = float(m.espessura_base), float(m.espessura_topo)
+        self.cs, self.cl = float(d.cobrimento_solo), float(d.cobrimento_livre)
+        self.aco = d.aco
+        self.fd = self.arr.distribuicao.diametro / 1000.0
+        self.lint = m.tipologia == "L-INT"
+        self.avisos: list[str] = []
+        self.pend: list[str] = []
+
+    def x_face_aterro(self, y: float) -> float:
+        """x da face do aterro do fuste na cota y (hb ≤ y ≤ H): linear entre a + t_base e a + t_topo (D-08 do app)."""
+        return self.a + self.tb - (self.tb - self.tt) * (y - self.hb) / (self.H - self.hb)
+
+    def pino(self, phi_mm: float) -> float:
+        D = pino_dobramento(phi_mm, self.aco)
+        if D is None:
+            D = 8.0 * phi_mm / 1000.0
+            self.avisos.append(f"Ø{_bitola(phi_mm)} sem pino na Tab. 9.1 para o {self.aco}: adotado D = 8Ø (hipótese "
+                               "conservadora, D-41 do MuroCalc)")
+        return D
+
+    def lb(self, phi_mm: float, boa: bool = True) -> float:
+        """NBR 6118:2023, 9.4.2.4 (m), por `concreto.ancoragem.lb` (fbd de 9.3.2.1)."""
+        return anc.lb(self.d.fck, phi_mm, self.aco, boa, self.d.gama_c, self.d.gama_s) / 1000.0
+
+    def pos(self, papel, descricao, face, phi_mm, espacamento, cantos, raios, ts, avisos=None, **extra) -> PosicaoMuro:
+        pf = perfil(cantos, raios)
+        segs = pf["segmentos"]
+        return PosicaoMuro(papel=papel, descricao=descricao, face=face, phi=phi_mm, espacamento=espacamento,
+                           quantidade=len(ts), comprimento=comprimento_corte(segs),
+                           comprimento_exato=sum(s["comprimento"] for s in segs), forma=_tipo_forma(segs),
+                           dimensoes_cm=[math.ceil(s["comprimento"] * 100 - 1e-6) for s in segs if s["tipo"] == "reta"],
+                           perfil=[list(p) for p in pf["pontos"]], raios=list(raios), estacoes=list(ts),
+                           avisos=list(avisos or []), aco=self.aco, **extra)
+
+
+def _gancho_ou_pe(ctx: _Ctx, phi_mm: float, razao: float, lv: float, disp_pe: float, boa: bool = True) -> dict:
+    """Item 4.7 do app: (a) gancho a 90° se ℓb,nec (α = 0,7 com cobrimento ≥ 3Ø) cabe no trecho reto ℓv até a curva;
+    senão (b) pé longo com α = 1 e a perna contada: pé = máx(8Ø; ℓb,nec − ℓv) ≤ disponível (Bastos, Ancoragem, 2024)."""
+    lb = ctx.lb(phi_mm, boa)
+    ag = alfa_gancho(min(ctx.cs, ctx.cl), phi_mm)
+    nec_g = lb_necessario(lb, phi_mm, ag, razao)
+    nec_1 = lb_necessario(lb, phi_mm, 1.0, razao)
+    ponta = ponta_reta_gancho(phi_mm, "90")
+    if lv > _TOL and nec_g <= lv + _TOL:
+        forma, pe = "gancho", ponta
+    else:
+        forma, pe = "pe", max(ponta, nec_1 - max(lv, 0.0))
+    return dict(forma=forma, pe=pe, lb=lb, lb_nec=nec_g if forma == "gancho" else nec_1,
+                ok=lv > _TOL and pe <= disp_pe + _TOL, lv=lv, disp_pe=disp_pe, alfa=ag)
+
+
+# ------------------------------------------------------------------------------------------------- fuste
+
+def ancoragem_fuste_base(ctx: _Ctx) -> dict:
+    """Item 4.7 do app (D-36), com As,calc/As,ef = 1: a vertical da face do aterro no cobrimento (item 8.77,
+    x = a + t_base − c − Ø/2) com o pé sobre a malha inferior (y_pe = c + Ø_dist + Ø_base,inf + Ø/2); gancho a 90° do
+    pino da Tab. 9.1 com o trecho reto ℓv = h − y_pe − r; pé para o talão no L-INT e para a ponta no L-EXT."""
+    bar = ctx.arr.fuste_aterro
+    phi_mm = bar.diametro
+    phi = phi_mm / 1000.0
+    fbb = ctx.arr.base_inferior.diametro / 1000.0
+    D = pino_dobramento(phi_mm, ctx.aco)
+    if D is None:
+        return dict(ok=None, geometria=None, motivo=f"Ø{_bitola(phi_mm)} sem pino na Tab. 9.1")
+    r = D / 2 + phi / 2
+    x_barra = ctx.a + ctx.tb - ctx.cs - phi / 2
+    y_pe = ctx.cs + ctx.fd + fbb + phi / 2
+    lv = ctx.hb - y_pe - r
+    if ctx.lint:
+        sentido, lado = 1.0, "talão"
+        pe_disp = (ctx.B - ctx.cs) - (x_barra + r)
+    else:
+        sentido, lado = -1.0, "ponta"
+        pe_disp = (x_barra - r) - ctx.cs
+    boa = boa_aderencia(90.0) and boa_aderencia(0.0, y_pe, ctx.hb)
+    lb = ctx.lb(phi_mm, boa)
+    ag = alfa_gancho(min(ctx.cs, ctx.cl), phi_mm)
+    nec_g = lb_necessario(lb, phi_mm, ag, 1.0)
+    nec_1 = lb_necessario(lb, phi_mm, 1.0, 1.0)
+    ponta = ponta_reta_gancho(phi_mm, "90")
+    cabe_curva = lv > _TOL
+    if cabe_curva and nec_g <= lv + _TOL:
+        forma, pe = "gancho", ponta
+    else:
+        forma, pe = "pe", max(ponta, nec_1 - max(lv, 0.0))
+    ok = cabe_curva and pe <= pe_disp + _TOL
+    return dict(ok=ok, forma=forma, pe=pe, lb=lb, lb_nec=nec_g if forma == "gancho" else nec_1, lv=lv,
+                pe_disponivel=pe_disp, D=D, raio_eixo=r, x_barra=x_barra, y_pe=y_pe, sentido=sentido, lado_pe=lado,
+                geometria=True, cabe_curva=cabe_curva,
+                norma="NBR 6118:2023, 9.4.2.3/Tab. 9.1, 9.4.2.4, 9.4.2.5; D-36 do MuroCalc")
+
+
+def _fuste(ctx: _Ctx, L: float, posicoes: list) -> None:
+    bar = ctx.arr.fuste_aterro
+    phi, phi_mm, s = bar.diametro / 1000.0, bar.diametro, bar.espacamento
+    hb, H = ctx.hb, ctx.H
+    bb = ctx.arr.base_inferior.diametro / 1000.0
+    a_anc = ancoragem_fuste_base(ctx)
+    xb = ctx.a + ctx.tb - ctx.cs - phi / 2
+    y_pe = ctx.cs + ctx.fd + bb + phi / 2
+    # item 8.77 do app: a barra que chega ao topo dobra a 90° e segue até o cobrimento da face livre
+    y_tt, x_tt = H - ctx.cl - phi / 2, ctx.a + ctx.cl + phi / 2
+    rr_t = ctx.pino(phi_mm) / 2 + phi / 2
+    inclinado = abs(ctx.tb - ctx.tt) > 1e-9           # fuste trapezoidal: a barra segue a face inclinada
+
+    def x_bar(y):
+        return ctx.x_face_aterro(y) - ctx.cs - phi / 2
+
+    def inclina(cantos, raios):
+        if not inclinado:
+            return cantos, raios
+        y0 = cantos[0][1]
+        if cantos[1][1] < hb - 1e-6:
+            return [(x_bar(y0), y0), (xb, hb)] + cantos[1:], [rr_t] + raios
+        return [(x_bar(y0), y0)] + cantos[1:], raios
+
+    dobra_cabe = abs(x_bar(y_tt) - x_tt) >= rr_t + 1e-9
+    if not dobra_cabe:
+        ctx.pend.append(f"Fuste face do aterro: a dobra a 90° do topo (Ø{_bitola(phi_mm)}, raio {_br(rr_t * 100)} cm) "
+                        "não cabe na espessura do fuste; barra detalhada reta até o topo (NBR 6118:2023, 9.4.2.3).")
+
+    def com_topo(cantos, raios):
+        if dobra_cabe and cantos[0][1] >= y_tt - 1e-6:
+            return [(x_tt, y_tt), (x_bar(y_tt), y_tt)] + cantos[1:], [rr_t] + raios
+        return cantos, raios
+
+    ts, av = estacoes(L, s, ctx.cl, phi_mm)
+    ctx.avisos += [f"fuste face do aterro: {x}" for x in av]
+    arranque = ctx.arr.emenda == "Arranque"
+    if a_anc.get("geometria") and a_anc["cabe_curva"]:
+        rr, pe, sentido = a_anc["raio_eixo"], a_anc["pe"], a_anc["sentido"]
+        info = {k: a_anc[k] for k in ("forma", "pe", "lb", "lb_nec", "lv", "ok", "pe_disponivel", "D", "raio_eixo",
+                                       "lado_pe", "norma")}
+
+        def topo_base(y_topo):
+            return [(xb, y_topo), (xb, y_pe), (xb + sentido * (rr + pe), y_pe)], [rr]
+        if not a_anc["ok"]:
+            ctx.pend.append(f"Fuste face do aterro: pé necessário {_br(pe * 100)} cm > disponível "
+                            f"{_br(a_anc['pe_disponivel'] * 100)} cm na base (aumentar h da base ou usar Ø menor).")
+    else:
+        info = None
+        y_fim = ctx.cs + ctx.fd + bb
+
+        def topo_base(y_topo):
+            return [(xb, y_topo), (xb, y_fim)], []
+        ctx.pend.append("Fuste face do aterro: a curva do gancho não cabe na base; barra detalhada reta até a malha "
+                        "inferior (aumentar h da base ou usar Ø menor).")
+    # comprimentos acima do topo da base (item 4.7 do app): a longa até o topo menos o cobrimento livre; a curta na
+    # altura de corte informada, nunca abaixo do traspasse do arranque
+    lb_e = ctx.lb(phi_mm, True)
+    l0t = traspasse_tracao(lb_e, lb_necessario(lb_e, phi_mm, 1.0, 1.0), phi_mm)
+    longa = (H - hb) - ctx.cl
+    curta = ctx.arr.altura_corte
+    if curta is not None and arranque:
+        curta = max(curta, l0t)
+    ts_long, ts_curta = (ts[0::2], ts[1::2]) if curta is not None else (ts, [])
+
+    def faz(papel, desc, acima, ts_x, reto=False):
+        if not ts_x:
+            return
+        if reto:
+            cantos, raios = [(xb, hb + acima), (xb, hb)], []
+        else:
+            cantos, raios = topo_base(hb + acima)
+        cantos, raios = inclina(cantos, raios)
+        if papel != "fuste_terra_arranque":
+            cantos, raios = com_topo(cantos, raios)
+        posicoes.append(ctx.pos(papel, desc, "terra", phi_mm, s, cantos, raios, ts_x,
+                                ancoragem=info if not reto else None))
+
+    if arranque:
+        faz("fuste_terra_longa", "Fuste, face do aterro, barra longa (reta, traspasse com o arranque)", longa,
+            ts_long, reto=True)
+        if curta is not None:
+            faz("fuste_terra_curta", "Fuste, face do aterro, barra curta (reta, traspasse com o arranque)", curta,
+                ts_curta, reto=True)
+        faz("fuste_terra_arranque", "Fuste, face do aterro, arranque (espera ancorada na base)", l0t, ts)
+        posicoes[-1].traspasse = l0t
+    else:
+        faz("fuste_terra_longa", "Fuste, face do aterro, barra longa (da base ao topo)", longa, ts_long)
+        if curta is not None:
+            faz("fuste_terra_curta", "Fuste, face do aterro, barra curta (cortada na altura)", curta, ts_curta)
+    _fuste_livre(ctx, L, posicoes)
+
+
+def _fuste_livre(ctx: _Ctx, L: float, posicoes: list) -> None:
+    """Item 8.77d do app: na face livre, arranque em L ancorado na base e a barra do fuste do topo da base ao topo, com a
+    dobra a 90° por baixo da do aterro, emendados por traspasse ℓ0t (α0t = 2,0)."""
+    bar = ctx.arr.fuste_livre
+    phi, phi_mm, s = bar.diametro / 1000.0, bar.diametro, bar.espacamento
+    hb, H = ctx.hb, ctx.H
+    bb = ctx.arr.base_inferior.diametro / 1000.0
+    xf = ctx.a + ctx.cl + phi / 2
+    ts, av = estacoes(L, s, ctx.cl, phi_mm)
+    ctx.avisos += [f"fuste face livre: {x}" for x in av]
+    y_ponta_reta = ctx.cs + ctx.fd + bb                 # apoiada na malha inferior
+    lb = ctx.lb(phi_mm, True)
+    D = ctx.pino(phi_mm)
+    rr = D / 2 + phi / 2
+    y_pe = y_ponta_reta + phi / 2
+    sf = -1.0 if ctx.lint else 1.0                      # pé oposto ao da face do aterro
+    if sf < 0 and (xf - rr) - ctx.cs < -_TOL:           # sem ponta para o pé: vira para dentro (pedido de 05/11 no app)
+        sf = 1.0
+    lv = hb - y_pe - rr
+    disp = ((xf - rr) - ctx.cs) if sf < 0 else ((ctx.B - ctx.cs) - (xf + rr))
+    g = _gancho_ou_pe(ctx, phi_mm, 1.0, lv, disp)
+    cantos = [(xf, y_pe), (xf + sf * (rr + g["pe"]), y_pe)]
+    info = dict(forma=g["forma"], pe=g["pe"], lv=lv, ok=g["ok"], D=D, raio_eixo=rr, lb=lb, lb_nec=g["lb_nec"],
+                lado_pe="ponta" if sf < 0 else "talão", norma="NBR 6118:2023, 9.4.2.4/9.4.2.5; razão 1 (D-41 do app)")
+    if not g["ok"]:
+        ctx.pend.append(f"Fuste face livre: ancoragem na base não cabe (pé necessário {_br(g['pe'] * 100)} cm, "
+                        f"disponível {_br(max(disp, 0) * 100)} cm).")
+    y_t = H - ctx.cl - ctx.arr.fuste_aterro.diametro / 1000.0 - phi / 2
+    x_t = ctx.x_face_aterro(H) - ctx.cs - phi / 2
+    l0t = traspasse_tracao(lb, lb_necessario(lb, phi_mm, 1.0, 1.0), phi_mm)
+    posicoes.append(ctx.pos("fuste_livre", "Fuste, face livre (do topo da base ao topo, traspasse com o arranque)",
+                            "livre", phi_mm, s, [(x_t, y_t), (xf, y_t), (xf, hb)], [rr], ts))
+    p = ctx.pos("fuste_livre_arranque", "Fuste, face livre, arranque (espera ancorada na base)", "livre", phi_mm, s,
+                [(xf, hb + l0t)] + cantos, [rr], ts, ancoragem=info)
+    p.traspasse = l0t
+    posicoes.append(p)
+
+
+# ------------------------------------------------------------------------------------------------- base e dente
+
+def _base_u(ctx: _Ctx, L: float, posicoes: list) -> None:
+    """Item 8.77 do app: base da fundação direta em dois U. O de baixo no cobrimento, ramos até o cobrimento de cima; o
+    de cima com os ramos por dentro dos do de baixo, descendo até a dobra dele. Ancoragem de cada extremo tracionado
+    (ponta embaixo, talão em cima, sem o dimensionamento): gancho a 90° com ℓb,nec (α = 0,7) da face do fuste até o
+    início da curva."""
+    hb, B, a, tb, c = ctx.hb, ctx.B, ctx.a, ctx.tb, ctx.cs
+    fi, fs = ctx.arr.base_inferior.diametro / 1000.0, ctx.arr.base_superior.diametro / 1000.0
+    for papel, bar, face in (("base_inferior", ctx.arr.base_inferior, "inferior"),
+                             ("base_superior", ctx.arr.base_superior, "superior")):
+        phi, phi_mm, s = bar.diametro / 1000.0, bar.diametro, bar.espacamento
+        if face == "inferior":
+            y, x_l, y_ramo = c + fi / 2, c + fi / 2, hb - c - fi / 2
+        else:
+            r_i = ctx.pino(ctx.arr.base_inferior.diametro) / 2 + fi / 2
+            y, x_l, y_ramo = hb - c - fs / 2, c + fi + fs / 2, c + fi / 2 + r_i
+        x_r = B - x_l
+        rr = ctx.pino(phi_mm) / 2 + phi / 2
+        ts, av = estacoes(L, s, c, phi_mm)
+        ctx.avisos += [f"base {face}: {x}" for x in av]
+        boa = boa_aderencia(0.0, y, hb)
+        ramo = abs(y_ramo - y) - rr
+        if ramo < ponta_reta_gancho(phi_mm, "90") - _TOL:
+            ctx.pend.append(f"Base {face}: ramo do U de {_br(max(ramo, 0) * 100)} cm, menor que a ponta reta de 8Ø "
+                            "(NBR 6118:2023, 9.4.2.3); aumentar a altura da base.")
+        ancs = {}
+        for console, x_crit, x_leg in (("ponta", a, x_l), ("talão", a + tb, x_r)):
+            balanco = a if console == "ponta" else B - a - tb
+            if balanco <= _TOL or (console, face) not in TRACIONADAS_PADRAO:
+                continue
+            lb = ctx.lb(phi_mm, boa)
+            ag = alfa_gancho(min(ctx.cs, ctx.cl), phi_mm)
+            nec_g = lb_necessario(lb, phi_mm, ag, 1.0)
+            tang = abs(x_crit - x_leg) - rr
+            ok = nec_g <= tang + _TOL
+            ancs[console] = dict(forma="gancho", ok=ok, lb=lb, lb_nec=nec_g, alfa=ag, reto_ate_curva=tang)
+            if not ok:
+                ctx.pend.append(f"Base {face}, extremo da {console}: ancoragem não cabe (ℓb,nec = "
+                                f"{_br(nec_g * 100)} cm, reto disponível {_br(max(tang, 0) * 100)} cm).")
+        desc = f"Base, U {'de baixo' if face == 'inferior' else 'de cima'} (de ponta a talão, ramos até a face oposta)"
+        posicoes.append(ctx.pos(papel, desc, face, phi_mm, s, [(x_l, y_ramo), (x_l, y), (x_r, y), (x_r, y_ramo)],
+                                [rr, rr], ts, ancoragem=ancs))
+
+
+def _dente(ctx: _Ctx, L: float, posicoes: list) -> None:
+    """Item 8.77 do app: dente em estribo fechado no cobrimento, do fundo do dente até abaixo do U de cima e da
+    distribuição dele, com os ramos por dentro dos ramos dos U; fecho com dois ganchos a 90° em cima (ponta reta
+    máx(10Ø; 7 cm), 9.4.6.1; pino da Tab. 9.2) trespassados de 2Ø; estribos a meio passo do U de baixo. Ancoragem do
+    ramo tracionado: do fundo da base até o início da dobra de cima (α = 0,7 com cobrimento ≥ 3Ø, 9.4.2.5)."""
+    m = ctx.m
+    if not m.dente:
+        return
+    bar = ctx.arr.dente
+    if bar is None:
+        ctx.pend.append("Dente sem armadura informada: informe Ø e espaçamento do dente para gerar a posição.")
+        return
+    hb, hd, w, px = ctx.hb, float(m.dente_altura), float(m.dente_largura), float(m.dente_posicao)
+    phi, phi_mm, s = bar.diametro / 1000.0, bar.diametro, bar.espacamento
+    D = pino_estribo(phi_mm, ctx.aco) or ctx.pino(phi_mm)
+    rr = D / 2 + phi / 2
+    leg = perna_gancho_estribo(phi_mm, "90")
+    fi, fs = ctx.arr.base_inferior.diametro / 1000.0, ctx.arr.base_superior.diametro / 1000.0
+    x0 = max(px + ctx.cs + phi / 2, ctx.cs + fi + fs + phi / 2)
+    x1 = min(px + w - ctx.cs - phi / 2, ctx.B - ctx.cs - fi - fs - phi / 2)
+    y0, y1 = -hd + ctx.cs + phi / 2, hb - ctx.cs - fs - ctx.fd - phi / 2
+    if x1 - x0 < 4.0 * rr + _TOL:
+        ctx.pend.append("Dente: largura pequena demais para o estribo fechado (cobrimento, Ø e pino adotados).")
+        return
+    ts, av = estacoes(L, s, ctx.cs, phi_mm)
+    meio = ctx.arr.base_inferior.espacamento / 2
+    ts = [t + meio for t in ts if t + meio <= L - ctx.cs - phi / 2 + _TOL]
+    ctx.avisos += [f"dente: {x}" for x in av]
+    lb = ctx.lb(phi_mm, True)
+    ag = alfa_gancho(ctx.cs, phi_mm)
+    nec = lb_necessario(lb, phi_mm, ag, 1.0)
+    lv = y1 - rr
+    ok = nec <= lv + _TOL
+    if not ok:
+        ctx.pend.append(f"Dente: ancoragem do estribo na base não cabe (ℓb,nec = {_br(nec * 100)} cm, trecho na base "
+                        f"{_br(lv * 100)} cm).")
+    xc, ov = (x0 + x1) / 2, 2 * phi
+    xa, xb = xc + ov / 2, xc - ov / 2
+    cantos = [(xa, y1 - leg), (xa, y1), (x0, y1), (x0, y0), (x1, y0), (x1, y1), (xb, y1), (xb, y1 - leg)]
+    info = dict(forma="estribo fechado", lb=lb, lb_nec=nec, alfa=ag, lv=lv, ok=ok, D=D, raio_eixo=rr, ponta_reta=leg,
+                traspasse=ov, norma="NBR 6118:2023, 9.4.2.4/9.4.2.5, 9.4.6.1 e Tab. 9.2; item 8.77 do MuroCalc")
+    posicoes.append(ctx.pos("dente", "Dente, estribo fechado (do fundo do dente ao topo da base)", "ponta", phi_mm, s,
+                            cantos, [rr] * 6, ts, ancoragem=info))
+
+
+# ------------------------------------------------------------------------------------------------- distribuição
+
+def _linhas(ctx: _Ctx, papel: str, desc: str, face: str, pontos: list, L: float, c_ext: float, boa: bool,
+            posicoes: list) -> None:
+    """Barras longitudinais, uma linha por ponto da seção, de c a L − c (pontas livres); linha maior que a barra de
+    12 m em peças com traspasse ℓ0t (9.5.2.2.1, α0t = 2,0)."""
+    bar = ctx.arr.distribuicao
+    phi_mm, s = bar.diametro, bar.espacamento
+    if not pontos:
+        return
+    lb = ctx.lb(phi_mm, boa)
+    l0t = traspasse_tracao(lb, lb_necessario(lb, phi_mm, 1.0, 1.0), phi_mm)
+    Ll = L - 2 * c_ext
+    if Ll <= _TOL:
+        ctx.avisos.append(f"{desc}: trecho curto demais para a distribuição longitudinal")
+        return
+    n_pec = 1 if Ll <= BARRA_COMERCIAL + _TOL else int(math.ceil((Ll - l0t) / (BARRA_COMERCIAL - l0t) - 1e-9))
+    unit = (Ll + (n_pec - 1) * l0t) / n_pec
+    C = arred(unit)
+    avisos = []
+    if n_pec > 1:
+        avisos.append(f"linha de {_br(Ll, 2)} m > barra comercial de {BARRA_COMERCIAL:g} m: {n_pec} peças por linha "
+                      f"com traspasse ℓ0t = {_br(l0t * 100)} cm (NBR 6118:2023, 9.5.2.2.1; α0t = 2,0)")
+    posicoes.append(PosicaoMuro(papel=papel, descricao=desc, face=face, phi=phi_mm, espacamento=s,
+                                quantidade=len(pontos) * n_pec, comprimento=C, comprimento_exato=unit, forma="reta",
+                                dimensoes_cm=[int(round(C * 100))], linhas=[list(p) for p in pontos],
+                                pecas_por_linha=n_pec, traspasse=l0t, avisos=avisos, aco=ctx.aco,
+                                ancoragem=dict(l0t=l0t, lb=lb, boa=boa)))
+
+
+def _distribuicao(ctx: _Ctx, L: float, posicoes: list) -> None:
+    """Item 8.77 do app: a distribuição por dentro das verticais (abaixo das duas dobras do topo) e por dentro dos dois U
+    da base; no fuste, má aderência (a favor da segurança); no dente, por dentro do estribo."""
+    hb, H, B = ctx.hb, ctx.H, ctx.B
+    s, fd = ctx.arr.distribuicao.espacamento, ctx.fd
+    fT, fL = ctx.arr.fuste_aterro.diametro / 1000.0, ctx.arr.fuste_livre.diametro / 1000.0
+    y0 = H - ctx.cl - fT - fL - fd / 2
+    n = int(math.floor((y0 - hb) / s + 1e-9)) + 1
+    ys = [y0 - k * s for k in range(max(n, 0))]
+    _linhas(ctx, "dist_fuste_terra", "Distribuição do fuste, face do aterro", "terra",
+            [(ctx.x_face_aterro(y) - ctx.cs - fT - fd / 2, y) for y in ys], L, ctx.cl, False, posicoes)
+    _linhas(ctx, "dist_fuste_livre", "Distribuição do fuste, face livre", "livre",
+            [(ctx.a + ctx.cl + fL + fd / 2, y) for y in ys], L, ctx.cl, False, posicoes)
+    fi, fs = ctx.arr.base_inferior.diametro / 1000.0, ctx.arr.base_superior.diametro / 1000.0
+    x0 = ctx.cs + fi + fs + fd / 2
+    nb = int(math.floor((B - 2 * x0) / s + 1e-9)) + 1
+    xs = [x0 + k * s for k in range(max(nb, 0))]
+    yb, yt = ctx.cs + fi + fd / 2, hb - ctx.cs - fs - fd / 2
+    _linhas(ctx, "dist_base_inferior", "Distribuição da base, face inferior", "inferior", [(x, yb) for x in xs], L,
+            ctx.cs, boa_aderencia(0.0, yb, hb), posicoes)
+    _linhas(ctx, "dist_base_superior", "Distribuição da base, face superior", "superior", [(x, yt) for x in xs], L,
+            ctx.cs, boa_aderencia(0.0, yt, hb), posicoes)
+    m = ctx.m
+    if m.dente and ctx.arr.dente is not None:
+        hd, w, px = float(m.dente_altura), float(m.dente_largura), float(m.dente_posicao)
+        fk = ctx.arr.dente.diametro / 1000.0
+        yb0 = -hd + ctx.cs + fk + fd / 2
+        nd = int(math.floor((-ctx.cs - fd / 2 - yb0) / s + 1e-9)) + 1
+        yd = [yb0 + k * s for k in range(max(nd, 0))]
+        xl, xr = max(px + ctx.cs, ctx.cs + fi + fs), min(px + w - ctx.cs, B - ctx.cs - fi - fs)
+        pts = [(xl + fk + fd / 2, y) for y in yd] + [(xr - fk - fd / 2, y) for y in yd]
+        _linhas(ctx, "dist_dente", "Distribuição do dente (duas faces)", "dente", pts, L, ctx.cs, True, posicoes)
+
+
+# ------------------------------------------------------------------------------------------------- trecho e muro
+
+def chave_barra(p: PosicaoMuro) -> tuple:
+    """O que define a barra para o armador (item 8.69 do app, D-201): aço, Ø, forma, cotas, C; a face na base."""
+    face = p.face if p.papel.startswith("base_") else None
+    return (face, p.aco, p.phi, p.forma, tuple(p.dimensoes_cm), p.comprimento_cm)
+
+
+def validar_dados(d: MuroDados) -> list[str]:
+    erros = [q.mensagem for q in mu.validar_muro(d.muro, "muro")]
+    if d.aco not in PINO_GANCHO:
+        erros.append("aço deve ser CA-25, CA-50 ou CA-60")
+    for nome, v in (("fck", d.fck), ("cobrimento do solo", d.cobrimento_solo),
+                    ("cobrimento da face livre", d.cobrimento_livre)):
+        if not (isinstance(v, (int, float)) and not isinstance(v, bool) and math.isfinite(v) and v > 0):
+            erros.append(f"{nome} deve ser número positivo")
+    if not erros:
+        m = d.muro
+        if d.cobrimento_solo + d.cobrimento_livre >= min(m.espessura_topo, m.espessura_base) - 1e-9:
+            erros.append("os cobrimentos das duas faces não cabem na espessura do fuste")
+        if 2 * d.cobrimento_solo >= m.altura_base - 1e-9:
+            erros.append("os cobrimentos não cabem na altura da base")
+    return erros
+
+
+def detalhar_trecho(d: MuroDados, L: float, nome: str = "T1") -> DetalheTrecho:
+    """Posições de armadura de um trecho de pontas livres de comprimento L (m, pela linha de referência)."""
+    erros = validar_dados(d)
+    if erros:
+        raise ValueError("; ".join(erros))
+    if not L > 0:
+        raise ValueError("comprimento do trecho deve ser positivo")
+    ctx = _Ctx(d)
+    posicoes: list[PosicaoMuro] = []
+    _fuste(ctx, L, posicoes)
+    _base_u(ctx, L, posicoes)
+    _dente(ctx, L, posicoes)
+    _distribuicao(ctx, L, posicoes)
+    posicoes.sort(key=lambda p: ORDEM_PAPEIS.index(p.papel))
+    vistos: dict = {}
+    for p in posicoes:
+        ch = chave_barra(p)
+        if ch not in vistos:
+            vistos[ch] = f"N{len(vistos) + 1}"
+        p.N = vistos[ch]
+        if p.comprimento > BARRA_COMERCIAL + _TOL:
+            p.avisos.append(f"{p.N}: C = {p.comprimento_cm} cm passa da barra comercial de {BARRA_COMERCIAL:g} m; "
+                            "emenda não detalhada")
+    avisos = ctx.avisos + [a for p in posicoes for a in p.avisos]
+    return DetalheTrecho(nome=nome, comprimento=L, posicoes=posicoes, avisos=avisos, pendencias=ctx.pend)
+
+
+def detalhar_muro(d: MuroDados) -> list[DetalheTrecho]:
+    """Um detalhe por trecho da linha de lançamento, cada um com as pontas livres (primeiro corte, D-158): os cantos em
+    meia-esquadria do app ficam para depois, com o aviso no trecho."""
+    trechos = mu._trechos(d.muro.pontos)
+    saida = []
+    for k, (a, b) in enumerate(trechos, start=1):
+        det = detalhar_trecho(d, math.dist(a, b), f"{d.muro.nome}-T{k}" if len(trechos) > 1 else d.muro.nome)
+        if len(trechos) > 1:
+            det.avisos.append("trecho detalhado com as pontas livres: o canto com o trecho vizinho (meia-esquadria do "
+                              "MuroCalc) não é detalhado neste corte (D-158)")
+        saida.append(det)
+    return saida

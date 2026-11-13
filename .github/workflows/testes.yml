@@ -1,11 +1,17 @@
 name: testes
 
-# Roda no push ao main e nos PRs (antes rodava em todo push de qualquer ramo,
-# o que dobrava as execuções de cada PR e esgotou os minutos do Actions).
+# Quando roda (decisão de 13/11/2026, para aliviar os runners do Predator):
+# - push no main: sempre (suíte completa a cada merge);
+# - PR: só com o label "pronto" (ao pôr o label e a cada push depois dele). Enquanto o PR não
+#   tem o label, a frente usa a suíte local e pode dar push à vontade sem ocupar a fila;
+# - mudança só em docs/ ou em arquivos .md não dispara o CI (PR só de documentação mescla sem ele).
 on:
   push:
     branches: [main]
+    paths-ignore: ["docs/**", "**/*.md"]
   pull_request:
+    types: [opened, synchronize, reopened, labeled]
+    paths-ignore: ["docs/**", "**/*.md"]
   workflow_dispatch:
 
 # Um push novo no mesmo PR cancela a execução anterior ainda em curso. No main a
@@ -17,6 +23,7 @@ concurrency:
 
 jobs:
   pytest:
+    if: github.event_name != 'pull_request' || contains(github.event.pull_request.labels.*.name, 'pronto')
     # Runner próprio no Predator do Eng. Rodrigo (Windows 11), decisão de 12/11/2026:
     # a cota de minutos do GitHub esgotou com o volume das frentes.
     runs-on: [self-hosted, Windows, X64]

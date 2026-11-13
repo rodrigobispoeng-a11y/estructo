@@ -234,7 +234,9 @@ def _partes_com_aco(pid, poli, ref, N, Mx, My, arr, comb) -> tuple[list, dict]:
     regioes = [s_ for s_ in dividir_secao(comp)] if len(comp) >= 3 and integrais(comp).a > 1e-12 else []
     base = [pt for pt in (_resultante(s_, c0, c1, c2) for s_ in regioes) if pt[0] > 1e-9]
     zona = getattr(arr, "zonas", {}).get(comb)
-    if zona is not None and zona.poligonos:            # Q.5d4 (D-244 decidida): zona comprimida do ELU do pilar
+    # Q.5d4 (D-244 decidida): zona comprimida do ELU do pilar; seção vazada (furos) fica na hipótese da D-244 até o
+    # PilarNoBloco ter furos (a integral por sub-região contaria concreto no furo)
+    if zona is not None and zona.poligonos and not zona.furos:
         base_zona = _partes_da_zona(zona, ref, arr, fs)
         if base_zona:
             base = base_zona

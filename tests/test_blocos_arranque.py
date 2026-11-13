@@ -195,7 +195,7 @@ def test_zona_comprimida_do_pilar_q5d4():
     comp = [n for n in m.nos if n.tipo == "pilar" and n.forca[2] < 0]
     assert sum(-n.forca[2] for n in comp) == pytest.approx(517.606 + 200, abs=1e-6)
     assert all(0.1 - 1e-9 <= n.xyz[1] <= 0.2 + 1e-9 for n in comp)          # nós na faixa comprimida do ELU
-    # a faixa é dividida em quartos de 0,20 × 0,05 m (`dividir_secao`): σ·0,01 = 151,786 kN; os dois quartos de cima
-    # (y de 0,15 a 0,20) não têm barra; os de baixo têm uma φ20 cada: 151,786 + 60 − 4,7685 = 207,017 kN
+    # a faixa é dividida em quartos de 0,20 × 0,05 m (`dividir_secao`): σ·0,01 = 151,786 kN; cada φ20 comprimida
+    # (em y = 0,15, na divisa entre quartos) entra em um só quarto do seu lado: 151,786 + 60 − 4,7685 = 207,017 kN
     assert sorted(-n.forca[2] for n in comp) == pytest.approx([151.786, 151.786, 207.017, 207.017], abs=2e-3)
     assert not any("PROVISÓRIA" in a for a in m.avisos)

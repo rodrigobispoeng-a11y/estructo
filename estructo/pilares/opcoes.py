@@ -27,6 +27,8 @@ class OpcoesPilar:
     emenda_traspasse: bool = True
     fator_vertice: float = 1.25
     bitolas: tuple[float, ...] = BITOLAS_PADRAO
+    bitolas_estribo: tuple[float, ...] = (5.0, 6.3, 8.0, 10.0)
+    passo_estribo: float = 10.0          # mm
 
     def kw_lance(self) -> dict:
         """Argumentos de `secoes_lance.analisar_lance_pilar_padrao`."""
@@ -35,6 +37,10 @@ class OpcoesPilar:
     def kw_cortante(self) -> dict:
         """Argumentos de `transversal.cortante_modelo_i`."""
         return {"gama_f_max": self.gama_f_max_m0}
+
+    def kw_estribo(self) -> dict:
+        """Argumentos de `transversal.estribo_do_lance` (U.10c2)."""
+        return {"bitolas_t": self.bitolas_estribo, "passo": self.passo_estribo, **self.kw_cortante()}
 
     def kw_arranjo(self) -> dict:
         """Argumentos de `arranjos.menor_arranjo` (inclui os do lance)."""
@@ -53,6 +59,9 @@ def opcoes_dos_criterios(sobrescritas=(), norma: str = NORMA_PADRAO, **escopo) -
     bitolas = tuple(b for b in sorted(v("pilares_bitolas_longitudinais")) if b in escritorio)
     if not bitolas:
         raise ValueError("nenhuma bitola longitudinal disponível nos critérios de pilares e do escritório")
+    estribos = tuple(b for b in sorted(v("pilares_bitolas_estribos")) if b in escritorio)
+    if not estribos:
+        raise ValueError("nenhuma bitola de estribo disponível nos critérios de pilares e do escritório")
     return OpcoesPilar(
         caso_d=v("pilares_alfa_b_caso_d"),
         altera_mb_tqs=v("pilares_m1d_min_altera_mb"),
@@ -60,4 +69,6 @@ def opcoes_dos_criterios(sobrescritas=(), norma: str = NORMA_PADRAO, **escopo) -
         gama_f_max_m0=v("pilares_gama_f_max_m0"),
         emenda_traspasse=v("pilares_emenda_traspasse"),
         fator_vertice=v("pilares_tolerancia_vertice"),
-        bitolas=bitolas)
+        bitolas=bitolas,
+        bitolas_estribo=estribos,
+        passo_estribo=v("pilares_passo_espacamento_estribos") * 1000.0)

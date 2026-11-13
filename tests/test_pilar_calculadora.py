@@ -69,3 +69,16 @@ def test_cortante_usa_a_2a_ordem_e_o_minimo():
     assert my_max > 600 * (0.015 + 0.03 * 0.20) + 1e-6          # acima do M1d,mín,y = 12,6 kN·m (2ª ordem)
     c = r.cortante_x
     assert c.vc == pytest.approx(min(c.vc0 * (1 + (400 * 0.20 / 6) / my_max), 2 * c.vc0), rel=1e-9)
+
+
+def test_estribo_do_lance_na_calculadora():
+    """U.10c2. Caso a mão do topo (Vx = 10, Vy = 50, dispensa da 17.4.1.1.2 c nas duas direções): só a 18.4.3 limita,
+    φ5 c/12. Com T = 10 kN·m e estribo automático é o caso de `test_estribo_com_torcao_a_mao` (MSd,máx: Mx = 18 do
+    M1d,mín e My = 600·(0,015 + 0,03·0,20) = 12,6): φ5 c/6; a Asl de torção ainda não entra no arranjo, então o
+    resultado fica pendente (17.7.1.2, D-239)."""
+    r = calcular(dados())
+    assert r.transversal.texto() == "φ5 c/12" and r.transversal.governa == "18.4.3" and r.ok and not r.pendencias
+    r = calcular(dados(t=10.0, estribo_mm=None))
+    assert (r.escolha.arranjo.nx, r.escolha.arranjo.ny, r.escolha.arranjo.bitola_mm) == (2, 3, 10.0)
+    assert (r.transversal.phi_t, r.transversal.s) == (5.0, 60.0) and r.transversal.ok
+    assert not r.ok and "17.7.1.2" in r.pendencias[0]

@@ -30,7 +30,8 @@ def test_padroes_iguais_aos_dos_motores():
     with pytest.raises(ValueError):
         momento_minimo(1000.0, 0.30, (0.010, 0.03))               # o motor também recusa abaixo da norma
     pilares = [d for d in cr.CATALOGO if d.chave.startswith("pilares_")]
-    assert len(pilares) == 9 and all("Pilares" in d.elementos for d in pilares)
+    assert len(pilares) == 11 and all("Pilares" in d.elementos for d in pilares)
+    assert o.bitolas_estribo == (5.0, 6.3, 8.0, 10.0) and o.passo_estribo == pytest.approx(10.0)   # U.10c2
 
 
 def test_sobrescritas_mudam_as_opcoes_e_o_calculo():
@@ -39,8 +40,12 @@ def test_sobrescritas_mudam_as_opcoes_e_o_calculo():
            Criterio("pilares_bitolas_longitudinais", (10.0, 12.5, 16.0, 20.0, 25.0, 32.0, 40.0)),
            Criterio("bitolas_disponiveis", (5.0, 6.3, 8.0, 10.0, 12.5, 16.0, 20.0, 22.0, 25.0, 32.0)),   # sem 40
            Criterio("pilares_emenda_traspasse", False),
-           Criterio("pilares_tolerancia_vertice", 1.5), Criterio("pilares_gama_f_max_m0", 1.6)]
+           Criterio("pilares_tolerancia_vertice", 1.5), Criterio("pilares_gama_f_max_m0", 1.6),
+           Criterio("pilares_bitolas_estribos", (5.0, 6.3, 8.0, 12.5)),   # U.10c2: 12,5 fica (está no escritório)
+           Criterio("pilares_passo_espacamento_estribos", 0.025)]
     o = opcoes_dos_criterios(sob)
+    assert o.bitolas_estribo == (5.0, 6.3, 8.0, 12.5) and o.passo_estribo == pytest.approx(25.0)
+    assert o.kw_estribo() == {"bitolas_t": o.bitolas_estribo, "passo": o.passo_estribo, "gama_f_max": 1.6}
     assert o.caso_d == CASO_D_QUALQUER_EXTREMO and o.altera_mb_tqs and not o.emenda_traspasse
     assert o.m1d_min_coef == (0.025, 0.03) and o.fator_vertice == 1.5 and o.kw_cortante() == {"gama_f_max": 1.6}
     assert o.bitolas == (10.0, 12.5, 16.0, 20.0, 25.0, 32.0)

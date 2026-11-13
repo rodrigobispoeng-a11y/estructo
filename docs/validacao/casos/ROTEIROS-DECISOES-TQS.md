@@ -254,6 +254,11 @@ PP; vigas cerca de 18 m × 0,19 = 3,4 de PP; permanentes 24 × 0,20 + 0,80 × 5,
 | A listagem soma as repetições | 3,0 | iguais |
 | O `.GRE` repete a planta por repetição (como parecia no FOR0003M) | 3,0 | 3 × |
 
+**Resultado (D1-4 no TQS V26.8.42, 13/11/2026):** primeira hipótese. A grelha do Tipo com 3 repetições tem os mesmos nós,
+barras e soma de reações da D1-0 (razão 1,0); o pórtico leva as 3 ocorrências. As molas G7 da grelha do Tipo usam o
+pé-direito típico dos dois lados (Σ = 1/3 + 1/3), e não o lance da Cobertura acima da última repetição. Números na
+pasta privada (`privado/CT-D/RESULTADOS-CT-D1-0.md`).
+
 ### 2.10 Escada (D1-6, opcional)
 
 **Ler:** o `.GRE` do Tipo e o da escada, se houver (no Mod-Padrão há um `GREESC.ERR`). Decide se o TQS põe a escada

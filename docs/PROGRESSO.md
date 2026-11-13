@@ -6,6 +6,15 @@ pendências. Itens `[validação]` terminam com `AGUARDA VALIDAÇÃO: ...`; a re
 
 ---
 
+## 13/11/2026 — Q.6c: efeito de grupo das estacas e espaçamento
+
+- `estructo/fundacoes/blocos/geotecnia.py`: eficiência de Converse-Labarre na forma P/N (vale para qualquer arranjo,
+  como no FundaCalc), verificação ΣR ≤ η·Σadm nas combinações características e avisos de espaçamento abaixo de
+  2,5·D e de estaca saindo do bloco. A envoltória (`envoltoria.calcular`) devolve `grupo_taxa` e `grupo_comb`.
+- Testes: `tests/test_blocos_geotecnia.py` (2 × 2, 2 × 3 e triângulo à mão) e a verificação de grupo no caso de
+  `test_blocos_envoltoria.py`.
+- Hipóteses na D-242. Pendências do Q.6: G4, E8, E10, E11, E13 (borda, embutimento, altura), E14, S1.
+
 ## 13/11/2026 — D-215 fechada no sinal de Mz
 
 - Resultado do TQS V26 (CT-D1, rodada D1-4), repassado pelo coordenador: o Mz segue a mão direita, como os demais

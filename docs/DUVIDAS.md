@@ -148,6 +148,17 @@ Perguntas de produto ainda abertas no PLANEJAMENTO (seção 21): tipo de acesso 
 - Estado: RESPONDIDA por Eng. Rodrigo em 12/11/2026: manter a hipótese atual (nó da estaca com dois ou mais tirantes
   como CTT, fcd2). O α = 1,0 e o arranque com h − d' seguem como hipóteses até o Q.9.
 
+## D-242 — Efeito de grupo e espaçamento das estacas do bloco (aberta, 13/11/2026, Q.6c)
+
+- Data: 13/11/2026. Item: Q.6c. Código: `estructo/fundacoes/blocos/geotecnia.py`.
+- Perguntas: (1) a NBR 6122:2022 não fixa uma fórmula de eficiência do grupo; o escritório usa Converse-Labarre
+  (como o FundaCalc) ou outro critério (sapata hipotética da 8.3, ruptura em bloco)? (2) Qual espaçamento mínimo entre
+  eixos e qual distância mínima da estaca à borda do bloco o escritório adota?
+- Hipóteses adotadas: (1) Converse-Labarre, η = 1 − (θ/90)·P/N, com s a menor distância entre eixos e D o maior
+  diâmetro, comparando ΣR das combinações características com η·Σadm; (2) aviso abaixo de 2,5·D e quando a seção da
+  estaca sai do contorno do bloco; sem limite de borda até a resposta.
+- Estado: aberta.
+
 ## D-241 — Armaduras complementares e pressão de contato no bloco rígido (aberta, 12/11/2026, Q.6a)
 
 - Data: 12/11/2026. Item: Q.6a. Código: `estructo/fundacoes/blocos/complementares.py`.

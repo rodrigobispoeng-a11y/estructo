@@ -641,7 +641,9 @@ Dúvidas D-200 a D-219.
 - [x] Q.6a Armaduras complementares (distribuição, exigência de suspensão, laterais e superior) e pressão de contato
   sob o pilar (21.2.1) (D-241)
 - [x] Q.6b Armadura de pele das faces laterais e do topo por Araújo (2012), quantidade da 22.7.4.1.5 (D-241)
-- [ ] Q.6 Verificações complementares restantes: geotécnicas G1 a G4 (D-201), arranque do pilar, fendilhamento,
+- [x] Q.6c Efeito de grupo das estacas (G3, Converse-Labarre) e espaçamento (parte do E13) (D-242); a tração na estaca
+  (G2) já sai na envoltória do Q.4c
+- [ ] Q.6 Verificações complementares restantes: G4 (D-201), arranque do pilar, fendilhamento,
   estaca tracionada, geometria mínima, travamento (D-210), fissuração
 - [ ] Q.7 Bloco flexível: classificação (D-211), flexão por faixas, cortante e punção (motor do CalcPunc)
 - [x] Q.8a Visualizador do bloco isolado, primeira versão: 3D (VTK) e planta com bielas e tirantes em cores

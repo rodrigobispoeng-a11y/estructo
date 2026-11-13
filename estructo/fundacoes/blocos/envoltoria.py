@@ -6,6 +6,8 @@ guarda a maior compressão e a maior tração, cada uma com a combinação de or
 admissível da NBR 6122:2022) usa as combinações características (D-205). Com vento ou desaprumo, a admissível é
 multiplicada pelo `fator_horizontal`, que vale 1,0 até a D-201 ser respondida (hipótese conservadora). A taxa é
 R/adm, e a combinação crítica é a de maior taxa, que pode não ser a de maior R.
+Efeito de grupo (G3, `geotecnia.py`): a soma das reações de cada combinação característica contra η·Σadm
+(Converse-Labarre), com o mesmo `fator_horizontal`.
 """
 from __future__ import annotations
 
@@ -14,6 +16,7 @@ from dataclasses import dataclass
 
 from estructo.fundacoes.blocos.cargas import CARACTERISTICA, Combinacao
 from estructo.fundacoes.blocos.contrato import Bloco
+from estructo.fundacoes.blocos.geotecnia import verificar_grupo
 from estructo.fundacoes.blocos.reacoes import ResultadoReacoes, rigido_6gl
 
 
@@ -34,6 +37,8 @@ class ResultadoEnvoltoria:
     estacas: tuple[EnvoltoriaEstaca, ...]
     por_combinacao: dict            # nome da combinação -> ResultadoReacoes
     avisos: tuple[str, ...]
+    grupo_taxa: float | None = None # ΣR/(η·Σadm) na combinação característica crítica (G3)
+    grupo_comb: str = ""
 
     def estaca(self, id_: str) -> EnvoltoriaEstaca:
         return next(e for e in self.estacas if e.id == id_)
@@ -74,4 +79,9 @@ def calcular(bloco: Bloco, combinacoes: list[Combinacao], metodo=rigido_6gl,
                 taxa, critica = t, c.nome
         situacao = "-" if taxa is None else ("OK" if taxa <= 1.0 + 1e-9 else "NÃO ATENDE")
         saida.append(EnvoltoriaEstaca(est.id, rmax, cmax, rmin, cmin, taxa, critica, situacao))
-    return ResultadoEnvoltoria(tuple(saida), res, tuple(dict.fromkeys(avisos)))
+    caracteristicas = {c.nome: [res[c.nome].reacao(e.id).normal / (fator_horizontal if c.com_horizontal else 1.0)
+                                for e in bloco.estacas]
+                       for c in combinacoes if c.finalidade == CARACTERISTICA}
+    gtaxa, gcomb, gav = verificar_grupo(bloco, caracteristicas)
+    avisos += gav
+    return ResultadoEnvoltoria(tuple(saida), res, tuple(dict.fromkeys(avisos)), gtaxa, gcomb)

@@ -802,8 +802,10 @@ Dúvidas D-200 a D-219.
   tracionadas vindas da frente de pilares (Fase U) no lugar da tensão linear da seção não fissurada (D-244)
 - [x] Q.5d4 Compressão do pilar pela zona comprimida do ELU vinda do contrato do pilar (`ArranquePilar.zonas`, D-244
   decidida): parábola-retângulo integrada por sub-região, desconto do concreto nas barras e ajuste estático final
-- [ ] Q.5d2 Estaca de seção poligonal (contrato), bloco todo tracionado (arranque direto às estacas) e treliça com momento não absorvido em bloco de vários pilares
-  (hoje recusado; depende do travamento, D-210)
+- [x] Q.5d2a Bloco todo tracionado: arranque do pilar até a cota do tirante, bielas até o topo das suspensões das
+  estacas e tirante superior (caminho espelhado do Q.5d)
+- [ ] Q.5d2 Estaca de seção poligonal (contrato), treliça com estacas de cabeça engastada (Q.3b2) e treliça com momento
+  não absorvido em bloco de vários pilares (hoje recusado; depende do travamento, D-210)
 - [ ] Q.5e Edição da treliça (ligar, desligar e acrescentar barras) pelos comandos de domínio
 - [x] Q.5f Verificação dos nós (CCC, CCT, CTT), ângulos e ancoragem dos tirantes, arranques e suspensões (D-240);
   aba "Nós e ancoragem" no visualizador
@@ -936,10 +938,11 @@ importados até o G06 (D-282), desenho pelo padrão TQS do app e aceite contra o
   convenção da viga (`estructo/vigas/leitura.py`; 7 testes: biapoiada e contínua da grelha à mão). O diagrama do
   solver fica dentro do eixo, então não cobre o apoio da ponta além do eixo. O pórtico com ligação no pilar (trecho
   rígido horizontal) e a barra no sentido contrário ao eixo ficam recusados até o V.1c
-- [ ] V.1c Leitor dos esforços importados do TQS (G04T), com a conversão na borda (D-17); caso de pórtico com trechos
-  rígidos nas faces dos pilares (posição pelo ponto físico, também o nó da zona do pilar fora do eixo na grelha);
-  aviso de dupla redução quando o δ da viga e a plastificação do modelo estão ligados
-  (D-288)
+- [x] V.1c1 Pórtico com trechos rígidos nas faces dos pilares: posição das estações pela projeção do ponto físico
+  (`combinacoes.ponto_da_estacao`, S.4d) no eixo da viga (`VigaEntrada.eixo`); barra no sentido contrário ao eixo;
+  aviso de dupla redução com o δ da viga sobre esforços do solver (D-288) (`tests/test_vigas_v1c_leitura.py`, 5 testes
+  com estática à mão)
+- [ ] V.1c2 Leitor dos esforços importados do TQS (G04T), com a conversão na borda (D-17), quando o CT-D4 chegar
 - [x] V.2 Seção: flexão retangular e T (motor do app, testes do Bastos), com o núcleo de seção como segundo cálculo
   (`estructo/vigas/flexao.py` e `parametros.py`; 37 testes do app sem mudar oráculo e 4 da borda em kN e m e do
   segundo cálculo, tolerância de 1,5 % fixada antes)
@@ -949,9 +952,11 @@ importados até o G06 (D-282), desenho pelo padrão TQS do app e aceite contra o
   do app; os 9 que passam pelo `viga.py` do app, inclusive vibração, contraflecha e ELS por tramo, vêm com o V.5).
   D-287 (Eng. Rodrigo, 13/11/2026): o ELS é verificado pela grelha do pavimento, como no TQS, nunca na viga isolada;
   o `els.py` fica como motor de seção (Mr, estádio II, rigidez equivalente, abertura de fissuras)
-- [ ] V.4b ELS pela grelha (D-287): flecha das vigas pelos deslocamentos da grelha nas combinações de serviço e
-  abertura de fissuras com os esforços de ELS da grelha por seção; rigidez fissurada da viga para a grelha não
-  linear, combinada com a frente Análise
+- [x] V.4b1 Flecha pela grelha (D-287, D-290): deformada da viga na grelha não linear do S.4c (Branson por barra) pelas
+  estações do S.4b, flecha de cada vão (absoluta e relativa à corda dos apoios), fluência 17.3.2.1.2 e limites da
+  Tabela 13.3 com contraflecha (`estructo/vigas/servico.py`; 6 testes com Branson e elástica à mão)
+- [ ] V.4b2 Fissuração por seção com os esforços frequentes da grelha e a armadura do V.6 (17.3.3); armadura real da
+  viga para a grelha não linear (`ArmaduraBarra` por barra); vibração (23.3) pela grelha
 - [x] V.5 Dimensionamento ao longo da viga: seções de cálculo, envoltória decalada (18.3.2.3), redistribuição (14.6.4.3)
   (`estructo/vigas/dimensionamento.py`; 9 testes com estática à mão e Bastos p. 18; D-288 aberta: δ da viga ou
   plastificação no modelo, negativo na face do apoio). Os testes do app que usam o `viga.py` dele passam ao V.6

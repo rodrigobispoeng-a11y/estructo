@@ -457,8 +457,14 @@ def montar(bloco: Bloco, carga: Carregamento, reacoes: ResultadoReacoes, beta: f
                       "repartida pela hipótese D-244")
     comprimidas = [j for j in range(n_sup, n_base) if nos[j].forca[2] > 1e-9]
     if not comprimidas:
-        raise ForaDoDominio("nenhuma estaca comprimida: o bloco todo tracionado (arranque direto às estacas, sem "
-                            "bielas) fica para o Q.5d2")
+        # Q.5d2: bloco todo tracionado. Caminho espelhado do bloco comprimido: o arranque do pilar desce até a cota do
+        # tirante e as bielas sobem da base dos arranques ao topo das suspensões das estacas, com o tirante superior
+        # entre os topos (estática do modelo de bielas e tirantes, 22.3; mesmas barras do Q.5d com o sentido trocado)
+        if not arr or not susp:
+            raise ForaDoDominio("nenhuma estaca comprimida e sem arranque tracionado no pilar ou sem estaca tracionada: "
+                                "carga sem caminho")
+        avisos.append("bloco todo tracionado: arranque do pilar até a cota do tirante, bielas até o topo das "
+                      "suspensões das estacas e tirante superior entre elas (Q.5d2)")
     topos = [i for i in range(n_sup) if nos[i].forca[2] < -1e-9] + [k for k, _ in susp]
     barras: list[Barra] = []
     fora_arr = 0
@@ -471,7 +477,7 @@ def montar(bloco: Bloco, carga: Carregamento, reacoes: ResultadoReacoes, beta: f
             tg = math.inf if h < 1e-9 else -dv[2] / h
             cand.append((h, j, tg))
         ok = [j for h, j, tg in cand if tg_min - 1e-9 <= tg <= TG_MAX + 1e-9]
-        if not ok:
+        if not ok and cand:
             h, j, tg = min(cand)
             ok = [j]
             avisos.append(f"nó {nos[i].id}: nenhuma estaca com a biela dentro de 0,57 ≤ tg θ ≤ 2 (22.3.1); "

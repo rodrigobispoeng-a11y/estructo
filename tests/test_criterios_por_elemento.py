@@ -27,7 +27,9 @@ def test_criterio_aparece_em_cada_elemento_que_afeta():
                                           "pilares_m1d_min_parcela_h", "pilares_gama_f_max_m0", "pilares_emenda_traspasse",
                                           "pilares_tolerancia_vertice", "pilares_bitolas_longitudinais",   # U.10e
                                           "pilares_mapa_cores_tensoes"]               # aparência do visualizador
-    assert cr.da_categoria("Análise") == ["gama_f", "inercia_pilares", "inercia_vigas", "inercia_lajes",
+    assert cr.da_categoria("Análise") == ["gama_f",
+                                          "gama_g_favoravel", "psi0_variavel", "psi1_variavel", "psi2_variavel", "analise_divisoes_barra",  # S.4a
+                                          "inercia_pilares", "inercia_vigas", "inercia_lajes",
                                           "gama_z_nos_fixos", "grelha_espacamento_macica",   # D-18
                                           "portico_flexibilizar_ligacoes", "portico_lepmol", "portico_redmol",
                                           "portico_trecho_rigido", "portico_trecho_rigido_fracao_h", "portico_fator_modulo",

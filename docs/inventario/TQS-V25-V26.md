@@ -2,7 +2,7 @@
 
 Fonte: páginas públicas de novidades da TQS (https://www.tqs.com.br/v25/ e https://www.tqs.com.br/v26/),
 lidas em 07/11/2026 a pedido do Eng. Rodrigo. Resumo com palavras nossas, sem copiar o texto das páginas.
-A baseline de validação continua sendo a V22 plena (a V25 é usada pelo Python oficial). Uma novidade
+A referência de paridade é a V26.8.42 desde 13/11/2026 (decisão do Eng. Rodrigo; antes, a V22 plena); a V25 é usada pelo Python oficial. Uma novidade
 listada aqui é **referência de recurso**, não promessa de paridade: paridade só com caso comparado.
 
 ## O que já está no Estructo ou no ROADMAP

@@ -213,7 +213,8 @@ class _Checagem:
             ativas = [k for k in ROTACOES if no.gl_ativos[k]]
             if not ativas:
                 continue
-            if any(m is not None or not all(lib[k] for k in ROTACOES) for lib, m in lista):
+            # a mola de rotação segura o nó; o trecho P1 (S.3f) não: é barra, e a liberação fica na ponta de fora dele
+            if any((m is not None and not m.comprimento) or not all(lib[k] for k in ROTACOES) for lib, m in lista):
                 continue
             presas = set()
             for v in vinc[n]:

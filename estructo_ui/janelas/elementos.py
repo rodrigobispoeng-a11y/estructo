@@ -81,6 +81,12 @@ def descricao_pilar(edificio: Edificio) -> DescricaoObjeto:
         Propriedade("folga_positiva", "Folga +", "Grelha", NUMERO, grandeza="dimensao_secao", minimo=0.0, casas=1),
         Propriedade("folga_negativa", "Folga −", "Grelha", NUMERO, grandeza="dimensao_secao", minimo=0.0, casas=1),
         Propriedade("puncao_obrigatoria", "Armadura de punção obrigatória", "Grelha", ESCOLHA, opcoes=SIM_NAO),
+        # D-185: a base do pórtico é por pilar (aba Pórtico do TQS), vazio = critérios do pórtico, 0 = restrito
+        Propriedade("base_articulada_portico", "Articular a base", "Pórtico", ESCOLHA, opcoes=SIM_NAO),
+        Propriedade("mola_base_horizontal", "Mola da base em X e Y", "Pórtico", NUMERO,
+                    grandeza="forca_por_comprimento", minimo=0.0, obrigatorio=False),
+        Propriedade("mola_base_torcao", "Mola da base em torno de Z (por rad)", "Pórtico", NUMERO, grandeza="momento",
+                    minimo=0.0, obrigatorio=False),
         Propriedade("detalhar", "Detalhar", "Detalhamento", ESCOLHA, opcoes=SIM_NAO),
         Propriedade("cobrimento", "Cobrimento diferenciado", "Detalhamento", NUMERO, grandeza="dimensao_secao",
                     minimo=0.0, minimo_inclusivo=False, casas=1, obrigatorio=False),

@@ -407,14 +407,14 @@ def test_laje_lisa_apoia_nos_pilares_g11():
 def test_pilar_dentro_da_laje_sem_linha_ganha_linhas_proprias():
     """Revisão do K.3: P5 20 × 20 em (1,2; 1,2), malha de 35 cm (linhas em 1,05 e 1,40, nenhuma corta o pilar). O
     gerador põe uma linha pelo centroide em cada direção (x = 1,2 e y = 1,2), que param nas faces e apoiam nele (G11).
-    S.3c-1 (D-186, .GRE do TQS): a linha que atravessa o pilar tem um apoio só, com elo rígido entre as faces: 2 apoios.
+    S.3c-1 e CT-D1-0 (D-186, .GRE do TQS): pilar de 0,20 > 1,5 × 0,12, uma mola por face, sem elo: 4 apoios.
     Largura da linha x = 1,2 longe do pilar: metade dos vãos às vizinhas, 0,15/2 + 0,20/2 = 0,175."""
     proj, ed, cob, _laje = _caso(espacamento=None)
     _pilar(ed, "P5", 1.2, 1.2, ed.pavimentos[0], ed.pavimentos[0])
     p5 = ed.pilares[-1]
     s = _gerar(proj, ed, cob)
     assert s.erros == []
-    assert sum(1 for v in s.vinculos if v.origem[0].elemento_id == p5.id) == 2
+    assert sum(1 for v in s.vinculos if v.origem[0].elemento_id == p5.id) == 4
     for x, y in ((1.2, 1.1), (1.2, 1.3), (1.1, 1.2), (1.3, 1.2)):
         assert len(_no_em(s, x, y)) == 1
     larg = {round(b.largura_tributaria, 9) for b in _de_tipo(s, "grelha_laje")

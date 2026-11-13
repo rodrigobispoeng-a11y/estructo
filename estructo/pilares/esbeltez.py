@@ -60,6 +60,7 @@ def alfa_b(m_a: float, m_b: float, *, cargas_transversais: bool = False, balanco
     `altera_mb_tqs` (critério opcional de paridade com o TQS, "M1d,mín altera MB", D-227, caso D1-3b; o padrão é não
     alterar): antes da fórmula, o mínimo entra no M_B no sentido do M_A. Com sinais opostos, M_B' = M_B + M1d,mín
     (no sentido de M_A), qualquer que seja |M_B|; com o mesmo sinal e |M_B| < mínimo, M_B' = M1d,mín; senão M_B.
+    Com `caso_d=qualquer_extremo`, o αb = 1 por |M_B| < mínimo vem antes desse ajuste.
     """
     if caso_d not in (CASO_D_QUALQUER_EXTREMO, CASO_D_MAIOR_EXTREMO):
         raise ValueError(f"caso_d desconhecido: {caso_d}")

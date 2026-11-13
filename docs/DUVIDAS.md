@@ -247,7 +247,7 @@ Perguntas de produto ainda abertas no PLANEJAMENTO (seção 21): tipo de acesso 
   (2) Só quando o maior extremo, M_A, fica abaixo do mínimo (leitura usual da literatura): opção `maior_extremo`.
   Exemplo do teste: pilar 20 × 50, Nd = 1000 kN, M = 25 e −10 kN·m, mínimo 21: a leitura (1) dá λ1 = 35 e exige
   2ª ordem (λ = 48,5); a (2) dá λ1 = 60,4 e dispensa. A opção do TQS "M1d,mín altera MB" não foi implementada.
-  Impacto da leitura (1): todo pilar com um extremo de momento pequeno (base quase articulada, M_B ≈ 0) recebe
+  [Superado: o padrão passou à leitura (2) no U.5b, e "Altera MB" entrou como opção no U.5c.] Impacto da leitura (1): todo pilar com um extremo de momento pequeno (base quase articulada, M_B ≈ 0) recebe
   αb = 1, e o caso a) quase não se aplica.
 - U.6d (12/11): na flexão oblíqua (15.8.3.3.5) o M1d,A de cada direção já vem com o mínimo, e os dois Md,tot atuam
   juntos na seção intermediária (mínimos simultâneos nas duas direções, conservador perante a envoltória elíptica,

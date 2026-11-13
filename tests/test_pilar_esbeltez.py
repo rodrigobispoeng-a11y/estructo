@@ -162,3 +162,11 @@ def test_alfa_b_altera_mb_opcional():
     assert alfa_b(25.0, -10.0, m_minimo=21.0) == pytest.approx(0.44)
     # M_A abaixo do mínimo continua αb = 1 (caso d)
     assert alfa_b(15.0, -10.0, m_minimo=21.0, altera_mb_tqs=True) == 1.0
+    # M_B = 0: M_B' = 21 → 0,936
+    assert alfa_b(25.0, 0.0, m_minimo=21.0, altera_mb_tqs=True) == pytest.approx(0.936)
+    # com a opção conservadora do caso d), |M_B| < mínimo dá 1 antes do ajuste
+    assert alfa_b(25.0, -10.0, m_minimo=21.0, altera_mb_tqs=True, caso_d=CASO_D_QUALQUER_EXTREMO) == 1.0
+    # repasse por analisar_direcao: Nd = 1000, h = 0,20 → mínimo 1000·(0,015 + 0,03·0,2) = 21; αb = 0,776
+    r = analisar_direcao(nd=1000.0, m_topo=25.0, m_base=-10.0, h=0.20, inercia=0.50 * 0.20 ** 3 / 12, area=0.10,
+                         le=2.80, fcd=FCD, altera_mb_tqs=True)
+    assert r.alfa_b == pytest.approx(0.776)

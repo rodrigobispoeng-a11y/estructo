@@ -835,6 +835,10 @@ importados até o G06 (D-282), desenho pelo padrão TQS do app e aceite contra o
 - [ ] V.10 3D das barras e interferências (Fase P, G03A)
 - [ ] V.11 [validação] Caso comparativo com o DXF do VigaCalc nas tolerâncias aceitas
 - [ ] V.12 Memorial da viga (7.4)
+- [ ] V.13 Calculadora de viga de concreto armado (D-289): entrada só da seção transversal e dos esforços na seção
+  (Md, Vd, Td e, para a fissuração, o momento de serviço), sem apoios nem vãos e sem ler o modelo; flexão, cortante,
+  torção, estribos e abertura de fissuras pelos motores do V.2 a V.4; tela ligada ao botão `calculadora.viga` do
+  menu Calculadora (P.12c) por `registro.definir_acao`; captura
 
 ## Fase W — Vigas protendidas (módulo de protensão, G13, D-280 e D-284)
 Monocordoalha engraxada, sem aderência, primeiro (D-284). Pacote `estructo/protensao/`, que depende de
@@ -849,6 +853,8 @@ Hipóteses herdadas do app na D-285.
 - [ ] W.7 Aplicação «Viga protendida», aberta pelo duplo clique na viga protendida e pela etapa Protensão (viga isolada)
 - [ ] W.8 Cordoalhas e ancoragens em 3D; IFC (IfcTendon, IfcTendonAnchor)
 - [ ] W.9 [validação] Caso comparativo com o DXF do VigaCalc (elevação dos cabos) nas tolerâncias aceitas
+- [ ] W.10 Calculadora de viga protendida (D-289): seção e esforços na seção, sem geometria de apoios, ligada ao
+  botão `calculadora.viga_protendida` do menu Calculadora (P.12c)
 
 ## Fase F — Padrão de desenho de armação (preparação do G10A/G11A)
 Especificação em `docs/desenho/PADRAO-DESENHO-ARMACAO.md` (05/11/2026). Sem código de desenho antes do ADR do motor vetorial 2D; esta fase prepara dados e testes.

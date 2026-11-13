@@ -255,8 +255,8 @@ def balanco(snap: ct.AnalysisSnapshot) -> dict[str, tuple[float, float, float]]:
         saida[c.caso][0] += f
         saida[c.caso][1] += f * (ya + (yb - ya) * tm)
         saida[c.caso][2] += f * (xa + (xb - xa) * tm)
-    # S.7b3: cargas de superfície (q global exata; pressão pela média dos nós, exata no paralelogramo), no centroide
-    # dos nós da casca
+    # S.7b3: cargas de superfície no centroide dos nós da casca: a força da q global é exata; a da pressão, pela média
+    # dos nós, é exata no paralelogramo; os braços dos momentos são aproximados com pressão bilinear
     cascas = {c.id: c for c in snap.cascas}
     for g in snap.cargas_de_superficie:
         c = cascas[g.casca_id]

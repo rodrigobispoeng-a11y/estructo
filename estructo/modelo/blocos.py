@@ -258,13 +258,14 @@ def altura_rigida(estacas, secoes_locais, contorno=None) -> float:
 
 def bloco_sob_pilares(edificio, pavimento_id: str, ids_pilares, arranjo, diametro: float, nome: str = "B1",
                       altura: float | None = None, fator: float | None = None, folga: float | None = None,
-                      embutimento: float = 0.05, criterios=None):
+                      embutimento: float = 0.05, criterios=None, origem=None, angulo: float | None = None):
     """Q.2b2: bloco do arranjo padrão (`fundacoes.blocos.arranjos`) sob um ou vários pilares que nascem na planta.
     Origem no centro dos pilares e eixo x pelo `angulo_dos_pilares`; estacas no espaçamento do critério (padrão 3·D,
     D-242) e contorno a D/2 + folga dos eixos. Se a seção de algum pilar sair desse contorno, o contorno passa a ser o
     retângulo que envolve o das estacas e as seções afastadas da folga (D-245). Altura: a informada ou a
     `altura_rigida`. Espaçamento e folga: os informados; senão os de `criterios` (`ParametrosBlocos`, valores efetivos
-    do projeto); senão os padrões do catálogo."""
+    do projeto); senão os padrões do catálogo. As escolhas (arranjo, espaçamento, folga, altura automática) ficam
+    gravadas no bloco para a edição (Q.2b3)."""
     from estructo.fundacoes.blocos import arranjos as ar
     from estructo.fundacoes.blocos.contrato import Estaca
     from estructo.fundacoes.blocos.criterios import parametros
@@ -286,7 +287,10 @@ def bloco_sob_pilares(edificio, pavimento_id: str, ids_pilares, arranjo, diametr
     fator = crit.espacamento_min_d if fator is None else fator
     folga = crit.folga_borda if folga is None else folga
     secoes = [secao_do_pilar(edificio, p, pavimento_id) for p in pilares]
-    bloco = BlocoEstacas(nome=nome, origem=centro_dos_pilares(secoes), angulo=angulo_dos_pilares(pilares, secoes),
+    # Q.2b3: na edição de um bloco já lançado, a posição e o ângulo dele ficam (o usuário pode tê-lo arrastado ou girado)
+    origem = centro_dos_pilares(secoes) if origem is None else (float(origem[0]), float(origem[1]))
+    angulo = angulo_dos_pilares(pilares, secoes) if angulo is None else float(angulo)
+    bloco = BlocoEstacas(nome=nome, origem=origem, angulo=angulo,
                          pilares=[p.id for p in pilares], embutimento=embutimento)
     locais = [[para_local(bloco, q) for q in s] for s in secoes]
     pts = arranjo.coordenadas(diametro, fator)
@@ -298,6 +302,47 @@ def bloco_sob_pilares(edificio, pavimento_id: str, ids_pilares, arranjo, diametr
     bloco.contorno = [(float(x), float(y)) for x, y in contorno]
     bloco.estacas = [Estaca(f"E{i}", float(x), float(y), float(diametro)) for i, (x, y) in enumerate(pts, 1)]
     bloco.altura = float(altura) if altura is not None else altura_rigida(bloco.estacas, locais, bloco.contorno)
+    bloco.arranjo, bloco.espacamento_d, bloco.folga_borda = arranjo.nome, float(fator), float(folga)
+    bloco.altura_automatica = altura is None
     if bloco.altura <= embutimento:
         raise ValueError("altura do bloco deve passar do embutimento das estacas")
     return bloco
+
+
+def _distancia_ao_segmento(p, a, b) -> float:
+    ax, ay = a
+    dx, dy = b[0] - ax, b[1] - ay
+    t = 0.0 if dx * dx + dy * dy == 0 else max(0.0, min(1.0, ((p[0] - ax) * dx + (p[1] - ay) * dy) / (dx * dx + dy * dy)))
+    return math.hypot(p[0] - ax - t * dx, p[1] - ay - t * dy)
+
+
+def parametros_do_bloco(bloco) -> dict:
+    """Q.2b3: as escolhas da janela de lançamento que reproduzem um bloco lançado (para editá-lo): as guardadas no
+    lançamento; num bloco sem elas (arquivo antigo), inferidas: número de estacas,
+    arranjo do catálogo cujas posições coincidem com as do bloco (senão o primeiro do número), diâmetro, espaçamento em
+    diâmetros (menor distância entre eixos / D) e folga de borda (menor distância de um eixo ao contorno − D/2, que só
+    vale com o contorno do arranjo, sem o alargamento da D-245). Altura do bloco antigo: a dele (informada)."""
+    from estructo.fundacoes.blocos import arranjos as ar
+    n = len(bloco.estacas)
+    if bloco.arranjo and bloco.espacamento_d is not None and bloco.folga_borda is not None and bloco.estacas:
+        # as escolhas guardadas no lançamento (a inferência abaixo erra a folga quando o contorno foi alargado pelas
+        # seções dos pilares, D-245)
+        return {"n": n, "arranjo": bloco.arranjo, "diametro": float(bloco.estacas[0].diametro),
+                "espacamento": float(bloco.espacamento_d), "folga": float(bloco.folga_borda),
+                "altura": None if bloco.altura_automatica else float(bloco.altura)}
+    if n not in ar.CATALOGO:
+        raise ValueError(f"o catálogo de arranjos não tem bloco de {n} estacas")
+    d = float(bloco.estacas[0].diametro)
+    pts = [(float(k.x), float(k.y)) for k in bloco.estacas]
+    menor = min((math.dist(a, b) for i, a in enumerate(pts) for b in pts[i + 1:]), default=None)
+    fator = menor / d if menor else ar.ESPACAMENTO_MIN_D
+    ctn = list(bloco.contorno)
+    folga = min(_distancia_ao_segmento(q, ctn[i], ctn[(i + 1) % len(ctn)]) for q in pts for i in range(len(ctn))) - d / 2
+    nome = ar.CATALOGO[n][0].nome
+    alvo = sorted((round(x, 6), round(y, 6)) for x, y in pts)
+    for a in ar.CATALOGO[n]:
+        if sorted((round(x, 6), round(y, 6)) for x, y in a.coordenadas(d, fator)) == alvo:
+            nome = a.nome
+            break
+    return {"n": n, "arranjo": nome, "diametro": d, "espacamento": round(fator, 4), "folga": round(max(folga, 0.0), 4),
+            "altura": float(bloco.altura)}

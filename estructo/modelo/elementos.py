@@ -233,6 +233,18 @@ class VazioLaje:
 
 
 @dataclass
+class VigotasJustapostas:
+    """P.14e (pedido do Eng. Rodrigo de 13/11/2026 13h01 Cuiabá): 2, 3 ou 4 vigotas lado a lado, no alinhamento de uma
+    alvenaria paralela às vigotas. A linha (m, planta) dá o eixo do grupo; os blocos se redistribuem em volta dele."""
+    inicio: tuple[float, float] = (0.0, 0.0)
+    fim: tuple[float, float] = (0.0, 0.0)
+    quantidade: int = 2
+
+
+QUANTIDADES_JUSTAPOSTAS = (2, 3, 4)
+
+
+@dataclass
 class NervuraLaje:
     """K.3d8a (D-99): geometria da laje nervurada, como no TQS: fôrma do catálogo (K.3d3a), capa, ângulo da fôrma
     (graus, do x da planta ao x da fôrma, anti-horário), peso do material de enchimento dentro dos vazios (kN/m³; 0 =
@@ -246,6 +258,10 @@ class NervuraLaje:
     # K.3d8c: capitéis (regiões maciças junto dos pilares, o CAPITEL do TQS), polígonos em m; na grelha, as barras
     # dentro deles têm a flexão e a torção divididas pelos critérios do capitel
     capiteis: list[list[tuple[float, float]]] = field(default_factory=list)
+    # P.14e: grupos de vigotas justapostas (treliçada) e os critérios da última distribuição (`CriteriosDistribuicao`
+    # em dicionário), para os blocos se redistribuírem sozinhos quando um grupo entra, anda ou sai
+    justapostas: list[VigotasJustapostas] = field(default_factory=list)
+    distribuicao: dict = field(default_factory=dict)
 
 
 @dataclass
@@ -374,6 +390,11 @@ class BlocoEstacas:
     embutimento: float = 0.0                           # m, cabeça das estacas acima do fundo do bloco (contrato)
     estacas: list = field(default_factory=list)        # contrato.Estaca, posições locais
     pilares: list[str] = field(default_factory=list)   # ids dos pilares que nascem no bloco
+    # Q.2b3: escolhas do lançamento (para editar sem perdê-las; vazio/None = bloco antigo, inferidas das estacas)
+    arranjo: str = ""                                  # nome do arranjo do catálogo (`fundacoes.blocos.arranjos`)
+    espacamento_d: float | None = None                 # entre eixos, em diâmetros
+    folga_borda: float | None = None                   # m, da face da estaca à face do contorno do arranjo
+    altura_automatica: bool = False                    # altura pela D-211 (refeita na edição)
     fck: float | None = None                           # MPa; None = fck das fundações do edifício
     fyk: float | None = None                           # MPa; None = 500 (CA-50)
     cobrimento: float | None = None                    # m; None = o do edifício (em contato com o solo)
@@ -570,6 +591,12 @@ class Abertura:
     contorno: list[tuple[float, float]] = field(default_factory=list)       # m
     revisao: int = 0
     excecoes: dict[str, dict[str, Any]] = field(default_factory=dict)   # H.3
+    # pedido do Eng. Rodrigo (13/11/2026 14h37, Cuiabá): o shaft tem faixa maciça e nervuras em volta e tira os
+    # enchimentos; o furo em laje (passagem pequena) não interfere na distribuição
+    tipo: str = "Shaft"
+
+
+TIPOS_ABERTURA = ("Shaft", "Furo em laje")
 
 
 FORMATOS_FURO = ("Retangular", "Circular")
@@ -1302,6 +1329,13 @@ def problemas_da_nervura(laje: Laje, base: str, nome: str) -> list:
         p.append(Problema(ERRO, caminho, f"{nome}: ângulo ou peso do enchimento inválido."))
     if not isinstance(n.capiteis, list) or any(not _pontos_validos(c) or pg.problemas_poligono(c) for c in n.capiteis):
         p.append(Problema(ERRO, f"{caminho}.capiteis", f"{nome}: capitel com polígono inválido."))
+    if not isinstance(n.justapostas, list) or not all(
+            isinstance(j, VigotasJustapostas) and _pontos_validos([j.inicio, j.fim]) and j.inicio != j.fim
+            and j.quantidade in QUANTIDADES_JUSTAPOSTAS for j in n.justapostas):
+        p.append(Problema(ERRO, f"{caminho}.justapostas", f"{nome}: vigotas justapostas inválidas (linha ou "
+                          f"quantidade fora de {', '.join(map(str, QUANTIDADES_JUSTAPOSTAS))})."))
+    if not isinstance(n.distribuicao, dict):
+        p.append(Problema(ERRO, f"{caminho}.distribuicao", f"{nome}: critérios da distribuição inválidos."))
     if not isinstance(n.vazios, list) or not all(_vazio_valido(v, n.forma) for v in n.vazios):
         p.append(Problema(ERRO, f"{caminho}.vazios", f"{nome}: vazios inválidos (centro ou largura fora da fôrma)."))
     return p
@@ -1310,8 +1344,14 @@ def problemas_da_nervura(laje: Laje, base: str, nome: str) -> list:
 def _vazio_valido(v: Any, forma: FormaNervura) -> bool:
     if not isinstance(v, VazioLaje) or not _pontos_validos([v.centro]):
         return False
-    for m, inf, sup in ((v.medida_x, forma.vazio_inferior_y, forma.vazio_superior_y),     # extensão em x: vazio_*_y
-                        (v.medida_y, forma.vazio_inferior_x, forma.vazio_superior_x)):    # (D-99)
+    if forma.tipo != "bidirecional":                 # P.14: bloco da treliçada recortado no comprimento (EPS)
+        if not _finito(v.medida_x) or v.medida_x < 0 or v.medida_x > forma.comprimento + 1e-9:
+            return False
+        medidas = ((v.medida_y, forma.vazio_inferior_x, forma.vazio_superior_x),)
+    else:
+        medidas = ((v.medida_x, forma.vazio_inferior_y, forma.vazio_superior_y),     # extensão em x: vazio_*_y
+                   (v.medida_y, forma.vazio_inferior_x, forma.vazio_superior_x))     # (D-99)
+    for m, inf, sup in medidas:
         # cortado: as larguras que ficam (inf/2 + d, sup/2 + d) precisam ser positivas, m > |inf − sup|/4
         if not _finito(m) or m < 0 or m > (inf + sup) / 2 + 1e-9 or (m > 0 and m <= abs(inf - sup) / 4):
             return False
@@ -1329,6 +1369,20 @@ def nervura_do_dicionario(dados: dict, construir=None) -> Any:
             n["forma"] = FormaNervura(**n["forma"])
     if isinstance(n.get("capiteis"), list):
         n["capiteis"] = [_pontos_do_arquivo(c) for c in n["capiteis"]]
+    if isinstance(n.get("justapostas"), list):
+        lista = []
+        for i, j in enumerate(n["justapostas"]):
+            if isinstance(j, dict):
+                j = dict(j)
+                for chave in ("inicio", "fim"):
+                    if isinstance(j.get(chave), list) and len(j[chave]) == 2:
+                        j[chave] = tuple(j[chave])
+                if construir is not None:
+                    j = construir(VigotasJustapostas, j, f"laje.nervura.justapostas[{i}]")
+                elif set(j) <= set(VigotasJustapostas.__dataclass_fields__):
+                    j = VigotasJustapostas(**j)
+            lista.append(j)
+        n["justapostas"] = lista
     if isinstance(n.get("vazios"), list):
         lista = []
         for i, v in enumerate(n["vazios"]):
@@ -1409,6 +1463,8 @@ def validar_abertura(abertura: Abertura, base: str) -> list:
         p.append(Problema(ERRO, f"{base}.contorno", f"{nome}: contorno com coordenadas inválidas."))
     else:
         p.extend(Problema(ERRO, f"{base}.contorno", f"{nome}: {m}.") for m in pg.problemas_poligono(abertura.contorno))
+    if getattr(abertura, "tipo", "Shaft") not in TIPOS_ABERTURA:
+        p.append(Problema(ERRO, f"{base}.tipo", f"{nome}: tipo de abertura inválido (use {', '.join(TIPOS_ABERTURA)})."))
     return p
 
 

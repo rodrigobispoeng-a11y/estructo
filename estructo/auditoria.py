@@ -78,7 +78,25 @@ def consistencia(projeto: Projeto) -> tuple[list[Problema], list[Problema]]:
     bloqueiam. As verificações geométricas da planta (catálogo do PLANEJAMENTO 7.1) entram com o
     modelador (G05A) e seguem a mesma divisão."""
     from estructo.modelo import ERRO, validar
-    problemas = validar(projeto)
+    problemas = validar(projeto) + _enchimentos_junto_das_aberturas(projeto)
     impedimentos = [p for p in problemas if p.severidade == ERRO]
     observacoes = [p for p in problemas if p.severidade != ERRO] + auditar(projeto)
     return impedimentos, observacoes
+
+
+def _enchimentos_junto_das_aberturas(projeto: Projeto) -> list[Problema]:
+    """Pedido do Eng. Rodrigo (13/11/2026 14h27, Cuiabá): enchimento (cubeta ou EPS) dentro da faixa maciça em volta de
+    abertura ou shaft é erro; o usuário retira o enchimento (Delete) ou redistribui."""
+    from estructo.modelo import ERRO
+    from estructo.modelo import enchimentos as en
+    saida = []
+    for i, e in enumerate(projeto.edificios):
+        for j, pav in enumerate(e.pavimentos):
+            lajes = {l.id: (k, l) for k, l in enumerate(pav.lajes)}
+            for laje_id, k, ident in en.enchimentos_na_faixa_das_aberturas(e, pav.id):
+                m, laje = lajes[laje_id]
+                saida.append(Problema(
+                    ERRO, f"edificios[{i}].pavimentos[{j}].lajes[{m}].nervura.vazios[{k}]",
+                    f"{laje.nome}-C{k + 1}: enchimento dentro da faixa maciça em volta da abertura ou shaft "
+                    f"({pav.nome}). Retire o enchimento (Delete) ou redistribua.", chave=ident))
+    return saida

@@ -19,6 +19,7 @@ from PySide6.QtWidgets import (
 from estructo.pilares import vista as vp
 from estructo.unidades import KN_POR_TF
 from estructo_ui.pilares.curvas import nova_mx_my, nova_n_m
+from estructo_ui.pilares import mapas_cores
 from estructo_ui.pilares.secao_tensoes import DeformadaGrafico, SecaoTensoes
 from estructo_ui.pilares.superficie3d import Vista3DInteracao
 from estructo_ui.tema import CORES
@@ -37,8 +38,9 @@ def _fmt(v: float, casas: int = 2) -> str:
 
 class VisualizadorInteracao(QWidget):
     def __init__(self, secao, solicitacoes, titulo: str = "Pilar", unidade: str = "tf", parent=None,
-                 aviso_exemplo: str = "", deformadas: dict | None = None) -> None:
-        """`solicitacoes` = [(nome, N, Mx1, My1, Mx, My), ...] em kN e kN·m no sistema do núcleo."""
+                 aviso_exemplo: str = "", deformadas: dict | None = None, mapa_cores: int | None = None) -> None:
+        """`solicitacoes` = [(nome, N, Mx1, My1, Mx, My), ...] em kN e kN·m no sistema do núcleo. `mapa_cores`: índice
+        do critério `pilares_mapa_cores_tensoes` (sem ele, o valor efetivo do critério)."""
         super().__init__(parent)
         self.setWindowTitle(f"{titulo} — interação N-Mx-My")
         self.secao = secao
@@ -65,10 +67,18 @@ class VisualizadorInteracao(QWidget):
         self.unidade.setCurrentIndex(list(UNIDADES).index(unidade))
         self.situacao = QLabel()
         self.situacao.setWordWrap(True)
+        if mapa_cores is None:
+            mapa_cores = mapas_cores.indice_do_criterio()
+        self.mapa_cores = QComboBox()
+        for k, nome in enumerate(mapas_cores.NOMES):
+            self.mapa_cores.addItem(nome, k)
+        self.mapa_cores.setCurrentIndex(int(mapa_cores))
+        self.mapa_cores.setToolTip("Padrão no critério de Pilares \"mapa de cores das tensões\"; aqui só nesta janela")
         form.addRow(self.resumo)
         form.addRow("Combinação", self.combinacao)
         form.addRow(self.situacao)
         form.addRow("Unidade dos esforços", self.unidade)
+        form.addRow("Mapa de cores das tensões", self.mapa_cores)
         col.addWidget(grupo)
         grupo_c = QGroupBox("Camadas do 3D")
         cc = QVBoxLayout(grupo_c)
@@ -116,7 +126,9 @@ class VisualizadorInteracao(QWidget):
         self.tabela.horizontalHeader().setSectionResizeMode(QHeaderView.ResizeMode.ResizeToContents)
         self.tabela.horizontalHeader().setStretchLastSection(True)
 
-        self.secao_elu = SecaoTensoes()
+        self.secao_elu = SecaoTensoes(mapa_cores=int(mapa_cores))
+        self.mapa_cores.currentIndexChanged.connect(lambda _k: self.secao_elu.grafico.trocar_mapa(
+            int(self.mapa_cores.currentData())))
         self.deformada = DeformadaGrafico()
         self.abas = QTabWidget()
         self.abas.addTab(self.tabela, "Combinações")

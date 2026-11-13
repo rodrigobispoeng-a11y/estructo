@@ -865,14 +865,28 @@ Começa com esforços digitados. Dúvidas D-220 a D-239. Exemplos resolvidos de 
     para o núcleo (teste de sinal); força em cada barra no plano de equilíbrio do ELU (`estructo/pilares/contrato.py`;
     3 testes)
   - [ ] U.9b Esforços importados do TQS (G04T) e do Estructo (G04/G06/G09), com a conversão do ADR-0009 na borda
-  - [ ] U.9c Seções de verificação do lance e combinação que governa (D-226)
+  - [x] U.9c Seções de verificação do lance e combinação que governa (D-226) (`estructo/pilares/secoes_lance.py`;
+    topo, base, intermediária, máximo de 1ª ordem com carga no lance, envoltória mínima; 6 testes)
+  - [x] U.9d Zona comprimida da base no arranque, por combinação, para o bloco (D-244, pedido da frente de blocos):
+    plano de deformação, linha neutra, polígonos comprimidos, Rc e o seu ponto em eixos globais e o diagrama do
+    concreto (`contrato.zona_comprimida`, `ArranquePilar.zonas`; 2 testes novos)
 - [ ] U.10 Dimensionamento: catálogo de arranjos, busca do arranjo de menor peso, seleção no lance (D-228), taxas,
   18.4, cortante e torção, dimensões mínimas e γn, "Por quê?"
   - [x] U.10a Verificação de um arranjo dado: As,mín e As,máx com emenda (17.3.5.3), bitolas e espaçamentos e barra
     em cada vértice (18.4.2), aproveitamento na superfície por combinação, com o "por quê" (`verificacao.py`; 3 testes;
     seção convexa e cheia; L, U e vazadas no U.10b)
   - [ ] U.10b Catálogo de arranjos e busca do menor peso, seleção no lance (D-228)
+    - [x] U.10b1 Seção retangular com armadura simétrica: catálogo por bitola e barras por face, busca do menor peso que
+      passa no detalhamento (U.10a) e nas seções do lance (U.9c) (`estructo/pilares/arranjos.py`; 4 testes)
+    - [ ] U.10b2 L, U, vazadas, pilar-parede e arranjos não simétricos ou com bitolas mistas; uniformização entre lances e bitolas do escritório (D-228)
   - [ ] U.10c Cortante e torção (17.4, 17.5), estribos e grampos (18.4.3, 18.2.4)
+    - [x] U.10c1 Estribos da 18.4.3, grampos da 18.2.4 e cortante pelo modelo I (17.4.2.2) por direção, com o mínimo
+      da 17.4.1.1.1, a dispensa da 17.4.1.1.2 c) e os espaçamentos da 18.3.3.2 (`estructo/pilares/transversal.py`;
+      3 testes)
+    - [ ] U.10c2 Torção (17.5) e escolha do estribo do lance com as cortantes de todas as combinações
+  - [x] U.10e Opções do pilar na Central de critérios, categoria Pilares (regra do Eng. Rodrigo, 13/11): αb no caso d,
+    M1d,mín (parcelas e alteração de Mb), γf,máx do M0 do Vc, emenda por traspasse, tolerância de barra no vértice e
+    bitolas disponíveis; `estructo/pilares/opcoes.py` lê os valores efetivos e os repassa aos motores
   - [ ] U.10d Dimensões mínimas e γn (13.2.3), λ ≤ 200
 - [ ] U.11a Pilar-parede: lâminas automáticas e editáveis (`LaminaPilar`), dispensa da 15.9.2
 - [ ] U.11b Faixas da 15.9.3 (norma aplicada à mão no teste)
@@ -884,6 +898,9 @@ Começa com esforços digitados. Dúvidas D-220 a D-239. Exemplos resolvidos de 
     aproveitamento (captura em docs/capturas/U.12a-interacao-pilar.png)
   - [x] U.12b Seção com o plano de deformação e as tensões, deformada do método geral (capturas U.12b-secao-elu.png e
     U.12b-metodo-geral.png)
+  - [x] U.12d Aparência da seção no ELU (pedido do Eng. Rodrigo, 12/11): mapa de cores com escala, isolinhas, linha do
+    patamar εc2, barras em escala, mapa escolhido no critério `pilares_mapa_cores_tensoes` (captura
+    U.12d-secao-elu-mapa-turbo.png)
   - [ ] U.12c Lâminas em cores (depois do U.11a) e quadro de métodos
 - [ ] U.13 Detalhamento pelas pranchas do escritório com o ferro inteligente da Fase P: longitudinais, emendas, arranques, mudanças de
   seção, estribos e grampos, 3D e DXF (casos de pilar da 11.4)

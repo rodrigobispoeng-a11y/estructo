@@ -150,6 +150,7 @@ class CenaSecao:
     eps_c_max: float                 # maior encurtamento no concreto (vértices)
     eps_s_min: float                 # maior alongamento nas barras (negativo)
     sigma_c_max: float               # kPa, tensão do concreto na fibra de εc,máx (exata, não a da grade)
+    linha_eps_c2: tuple = ()         # trechos com ε = εc2 (início do patamar do diagrama parábola-retângulo)
 
 
 def _linha_neutra(secao, plano) -> tuple:
@@ -186,10 +187,13 @@ def cena_secao(secao, plano, n_grade: int = 120) -> CenaSecao:
     sig = np.where(secao.contem(gx, gy), secao.concreto.tensao(plano.em(gx, gy)), np.nan)
     barras = tuple(BarraNaSecao(b.x, b.y, b.bitola_mm, float(plano.em(b.x, b.y)),
                                 float(b.aco.tensao(plano.em(b.x, b.y)))) for b in secao.barras)
+    from dataclasses import replace
+
     eps_v = plano.em(ext[:, 0], ext[:, 1])
+    patamar = _linha_neutra(secao, replace(plano, e0=plano.e0 - secao.concreto.eps_c2))
     return CenaSecao(tuple(secao._aneis()), plano, _linha_neutra(secao, plano), xs, ys, sig, barras,
                      float(np.max(eps_v)), min((b.eps for b in barras), default=0.0),
-                     float(secao.concreto.tensao(float(np.max(eps_v)))))
+                     float(secao.concreto.tensao(float(np.max(eps_v)))), patamar)
 
 
 def secao_elu(secao):

@@ -155,7 +155,7 @@ PREFIXO_DESENHO = {"Texto": "T", "Nível": "N", "Inclinação": "I", "Nota": "NT
                                                                       "Cota de arco", "Cota de raio",
                                                                       "Cota de diâmetro")}}
 # PLA-50: comandos que o botão direito ou o Enter repetem (os de lançamento e edição na planta)
-REPETIVEIS = frozenset({*OPCOES_DO_COMANDO, "lajes.bordo", "lajes.escada", "modelagem.abertura", "vigas.apoios", "editar.mover", "editar.copiar",
+REPETIVEIS = frozenset({*OPCOES_DO_COMANDO, "lajes.bordo", "lajes.escada", "geotecnia.muro_arrimo", "modelagem.abertura", "vigas.apoios", "editar.mover", "editar.copiar",
                         "editar.espelhar", "editar.rodar", "editar.escalar", "editar.estender", "desenho.linha", *(f"desenho.{c}" for c in FORMAS_DESENHO),
                         *(f"desenho.{c}" for c in ANOTACOES_DESENHO)})
 from estructo_ui.tema import CORES
@@ -1650,6 +1650,12 @@ class JanelaPrincipal(QMainWindow):
                                    objetos[0].nome)
             return
         from estructo.modelo import Escada, FuroViga, ObjetoVolumetria
+        from estructo.modelo.muros import Muro
+        if objetos and all(isinstance(o, Muro) for o in objetos):                 # P.6c2
+            self.inspector.mostrar(jel.DESCRICAO_MURO,
+                                   [jel.AtributosMuro(o, self._pavimento_do_objeto(o)) for o in objetos],
+                                   objetos[0].nome)
+            return
         if objetos and all(isinstance(o, Escada) for o in objetos):               # K.9b3
             self.inspector.mostrar(jel.DESCRICAO_ESCADA,
                                    [jel.AtributosEscada(o, self._pavimento_do_objeto(o)) for o in objetos],
@@ -2075,6 +2081,9 @@ class JanelaPrincipal(QMainWindow):
         if tipo == "Escada":
             self._lancar_escada(pontos)
             return
+        if tipo == "Muro":
+            self._lancar_muro(pontos)
+            return
         op = self._opcoes_do_lancamento()
         if not op:
             return
@@ -2125,6 +2134,37 @@ class JanelaPrincipal(QMainWindow):
         self._ultimo_comando = "lajes.bordo"
         self.statusBar().showMessage("Fechamento de bordo: escolha a forma na barra da planta (poligonal: clique os pontos e Enter conclui; "
                                      "retangular: dois cantos; circular: centro e raio)", 6000)
+        return True
+
+    def iniciar_muro(self) -> bool:
+        """P.6c2 (D-158): muro de arrimo lançado como uma viga: cada clique é um vértice da linha de lançamento (a face
+        livre no L-INT, a divisa no L-EXT); Enter ou botão direito concluem, U desfaz o vértice, Esc sai. A seção, o
+        lado do aterro e o arranjo vêm do padrão do domínio e se ajustam no painel."""
+        planta = self._planta_de_trabalho()
+        if planta is None:
+            self.statusBar().showMessage("Abra o modelador na planta para lançar o muro", 4000)
+            return False
+        planta.iniciar_lancamento("Muro")
+        self._ultimo_comando = "geotecnia.muro_arrimo"
+        self.statusBar().showMessage("Muro de arrimo: clique os pontos da linha (face livre; aterro à esquerda do "
+                                     "sentido); Enter conclui, U desfaz o ponto, Esc sai", 6000)
+        return True
+
+    def _lancar_muro(self, pontos) -> bool:
+        from estructo.modelo import muros as mu
+        from estructo.modelo.titulos import padrao_do_tipo, proximo_titulo
+        planta = self._planta_de_trabalho()
+        e = planta.edificio if planta else None
+        pav = next((p for p in e.pavimentos if p.id == planta.pavimento_ativo), None) if e else None
+        if pav is None or len(pontos) < 2:
+            return False
+        nome = proximo_titulo(padrao_do_tipo(self.projeto.padroes_titulo if self.projeto else [], "Muro"),
+                              [x.nome for x in pav.muros])
+        muro = mu.Muro(nome=nome, pontos=[(float(x), float(y)) for x, y in pontos])
+        if not self._executar_dominio(criar(e, muro, pav.id)):
+            return False
+        self.statusBar().showMessage(f"{nome} lançado: {mu.comprimento(muro):.2f} m; ajuste a seção e o arranjo no "
+                                     "painel".replace(".", ",", 1), 6000)
         return True
 
     def iniciar_escada(self) -> bool:
@@ -3072,7 +3112,7 @@ class JanelaPrincipal(QMainWindow):
                 continue
         alvos.discard(None)
         candidatos = [*e.pilares, *pav.vigas, *pav.lajes, *pav.aberturas, *pav.bordos, *pav.desenhos,
-                      *pav.furos_viga, *pav.escadas, *e.eixos]
+                      *pav.furos_viga, *pav.escadas, *pav.muros, *e.eixos]
         achados = frozenset(o.id for o in candidatos if chave(o) in alvos)
         self._selecionar_do_3d(achados)
         self.statusBar().showMessage(f"Selecionar semelhantes: {len(achados)} elemento(s)", 5000)
@@ -4254,8 +4294,9 @@ class JanelaPrincipal(QMainWindow):
         difs = []
         for o in objetos:
             volumetria = isinstance(o.obj, ObjetoVolumetria)
+            lista = "volumetria" if volumetria else ("muros" if type(o.obj).__name__ == "Muro" else "escadas")
             e = next((x for x in self.projeto.edificios if any(
-                any(y is o.obj for y in (p.volumetria if volumetria else p.escadas)) for p in x.pavimentos)), None)
+                any(y is o.obj for y in getattr(p, lista)) for p in x.pavimentos)), None)
             try:
                 campos = o.campos_do_dominio(alteracoes)
                 if e is not None and campos:          # K.9b3: a escada pelo `alterar` (validação e desfazer do H.2)
@@ -5343,6 +5384,7 @@ class JanelaPrincipal(QMainWindow):
         r.definir_acao("ferramentas.estilos_planta", self.editar_estilos_planta)   # 10/11/2026 05h11
         r.definir_acao("lajes.bordo", self.iniciar_bordo)
         r.definir_acao("lajes.escada", self.iniciar_escada)
+        r.definir_acao("geotecnia.muro_arrimo", self.iniciar_muro)          # P.6c2
         r.definir_acao("modelagem.abertura", self.iniciar_abertura)
         r.definir_acao("editar.copiar", self.copiar_selecao)
         r.definir_acao("editar.espelhar", self.espelhar_selecao)

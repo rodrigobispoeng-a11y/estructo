@@ -7,8 +7,10 @@ Software proprietário de uso comercial (decisão de 07/11/2026, substitui a GPL
 Leia sempre, antes de trabalhar:
 1. `docs/PLANEJAMENTO.md` — o objetivo, as decisões e os gates. É a fonte da verdade.
 2. `docs/ROADMAP.md` — a fila de trabalho; o primeiro item `[ ]` é o próximo.
-3. `docs/PROGRESSO.md` — diário das iterações anteriores (o que foi feito, o que falhou).
-4. `docs/DUVIDAS.md` e `docs/decisoes/` — dúvidas abertas e decisões de arquitetura (ADR).
+3. `docs/progresso/` — diário das iterações, um arquivo por entrada (as últimas 5 por ordem de nome);
+   `docs/PROGRESSO.md` é o histórico até 12/11/2026.
+4. `docs/duvidas/` (uma dúvida por arquivo, `D-<n>.md`), `docs/DUVIDAS.md` (dúvidas até 12/11/2026) e
+   `docs/decisoes/` — dúvidas abertas e decisões de arquitetura (ADR).
 
 ## Estado atual
 
@@ -20,7 +22,7 @@ e 3D só depois dos ADRs correspondentes aprovados.
 ## Pontos de validação humana (o agente PARA e espera)
 
 Ao chegar num item marcado `[validação]` no ROADMAP, ou ao precisar de uma das decisões abaixo,
-o agente prepara o material, registra em `PROGRESSO.md` e termina a iteração com a linha
+o agente prepara o material, registra a entrada em `docs/progresso/` e termina a iteração com a linha
 `AGUARDA VALIDAÇÃO: <o que o Eng. Rodrigo precisa decidir>`. Não segue para o próximo item.
 
 - Aprovação de qualquer ADR (`docs/decisoes/`).
@@ -42,7 +44,7 @@ o agente prepara o material, registra em `PROGRESSO.md` e termina a iteração c
 - Nenhum resultado sem teste. Cálculo novo ganha teste com **oráculo independente** (exemplo
   resolvido de livro com autor/edição/página, ou cálculo manual passo a passo no próprio teste).
   **Nunca** ajustar oráculo, tolerância ou baseline para o código passar.
-- Norma ambígua ou dado faltando: NÃO inventar. Registrar em `docs/DUVIDAS.md`, seguir com a
+- Norma ambígua ou dado faltando: NÃO inventar. Registrar em `docs/duvidas/D-<n>.md`, seguir com a
   hipótese mais conservadora e marcá-la como tal no código e na memória de cálculo.
 - O TQS é a referência absoluta de análise e dimensionamento. Paridade só se declara com caso
   executado e comparado; nunca presumida.
@@ -82,7 +84,8 @@ editar** essas pastas. Não escolher a pasta pelo maior número de versão sem c
 3. Interface: rodar o app, capturar a tela em `docs/capturas/<item>.png`, comparar com
    `design/conceitos/` (Conceito A).
 4. Revisor independente (agente `revisor`). Reprovado: até 3 rodadas; depois registrar bloqueio.
-5. Marcar `[x]`, anotar em PROGRESSO (data, item, o que mudou, pendências), commit em português,
+5. Marcar `[x]`, criar a entrada em `docs/progresso/AAAA-MM-DD-HHMM-<item>.md` (data, item, o que mudou,
+   pendências; nunca escrever no topo de `PROGRESSO.md`), commit em português,
    uma mudança por commit. **Não fazer push** (o Eng. Rodrigo publica).
 
 ## Comandos

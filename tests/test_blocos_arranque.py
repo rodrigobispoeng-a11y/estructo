@@ -172,3 +172,30 @@ def test_arranque_do_pilar_com_cortante_equilibra(N, Mx, My, Vx, Vy):
     assert mz == pytest.approx(0.0, abs=1e-6)
     for n in pil:                                           # todos dentro da seção do pilar
         assert abs(n.xyz[0]) <= 0.3 + 1e-9 and abs(n.xyz[1]) <= 0.15 + 1e-9
+
+
+def test_zona_comprimida_do_pilar_q5d4():
+    """Q.5d4 (D-244 decidida): compressão pela zona do ELU vinda do pilar. Zona sintética para o oráculo à mão: faixa
+    0,40 × 0,10 m (y de 0,10 a 0,20) com σc = αc·fcd constante (εc2 desprezível), αc·fcd = 0,85·25 000/1,4 =
+    15 178,57 kPa; 2 φ20 comprimidas na faixa (60 kN cada) e 2 φ20 tracionadas em y = −0,15 (−100 kN cada).
+      concreto: 15 178,57·0,04 = 607,143 kN em y = 0,15; desconto nas barras: As·σc = π·0,02²/4·15 178,57 = 4,7685 kN
+      compressão = 607,143 + 2·(60 − 4,7685) = 717,606 kN, toda em y = 0,15
+      N = 717,606 − 200 = 517,606 kN; −Mx = Σ F·y = 717,606·0,15 + 200·0,15 = 137,641 ⇒ Mx = −137,641 kN·m; My = 0."""
+    conc = pc.ConcretoArranque(25.0, 1.4, 0.85, 1e-9, 0.0035, 2.0)
+    faixa = ((X0 - 0.2, Y0 + 0.1), (X0 + 0.2, Y0 + 0.1), (X0 + 0.2, Y0 + 0.2), (X0 - 0.2, Y0 + 0.2))
+    zona = pc.ZonaComprimidaBase((0.0, 0.0, 0.01), (X0, Y0 + 0.1), ((X0 - 0.2, Y0 + 0.1), (X0 + 0.2, Y0 + 0.1)),
+                                 (faixa,), (), 607.143 - 2 * 4.7685, (X0, Y0 + 0.15), conc)
+    forcas = (-100.0, -100.0, 60.0, 60.0)
+    pos = [(-0.15, -0.15), (0.15, -0.15), (0.15, 0.15), (-0.15, 0.15)]
+    arr = pc.ArranquePilar("P1", 0.0, tuple(pc.BarraArranque(X0 + x, Y0 + y, 20.0, 500.0) for x, y in pos),
+                           {"C": forcas}, {"C": zona})
+    b = bloco_quatro()
+    c = Carregamento("C", {"P1": Esforcos(N=517.606, Mx=-137.641)}, com_peso_proprio=False)
+    m = bt.montar(b, c, bt.rigido_6gl(b, c), arranques={"P1": ar.no_bloco(arr, (X0, Y0))})
+    comp = [n for n in m.nos if n.tipo == "pilar" and n.forca[2] < 0]
+    assert sum(-n.forca[2] for n in comp) == pytest.approx(517.606 + 200, abs=1e-6)
+    assert all(0.1 - 1e-9 <= n.xyz[1] <= 0.2 + 1e-9 for n in comp)          # nós na faixa comprimida do ELU
+    # a faixa é dividida em quartos de 0,20 × 0,05 m (`dividir_secao`): σ·0,01 = 151,786 kN; os dois quartos de cima
+    # (y de 0,15 a 0,20) não têm barra; os de baixo têm uma φ20 cada: 151,786 + 60 − 4,7685 = 207,017 kN
+    assert sorted(-n.forca[2] for n in comp) == pytest.approx([151.786, 151.786, 207.017, 207.017], abs=2e-3)
+    assert not any("PROVISÓRIA" in a for a in m.avisos)

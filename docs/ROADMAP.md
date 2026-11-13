@@ -787,6 +787,8 @@ Dúvidas D-200 a D-219.
   estaca tracionada com suspensão e parte tracionada do pilar com arranque (oráculos à mão no teste)
 - [x] Q.5d3 Arranque do pilar pelo dimensionamento do pilar (D-204 respondida): força e posição das barras
   tracionadas vindas da frente de pilares (Fase U) no lugar da tensão linear da seção não fissurada (D-244)
+- [x] Q.5d4 Compressão do pilar pela zona comprimida do ELU vinda do contrato do pilar (`ArranquePilar.zonas`, D-244
+  decidida): parábola-retângulo integrada por sub-região, desconto do concreto nas barras e ajuste estático final
 - [ ] Q.5d2 Estaca de seção poligonal (contrato), bloco todo tracionado (arranque direto às estacas) e treliça com momento não absorvido em bloco de vários pilares
   (hoje recusado; depende do travamento, D-210)
 - [ ] Q.5e Edição da treliça (ligar, desligar e acrescentar barras) pelos comandos de domínio

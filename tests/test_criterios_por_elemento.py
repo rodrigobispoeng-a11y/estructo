@@ -49,6 +49,7 @@ def test_criterio_aparece_em_cada_elemento_que_afeta():
                                           "grelha_barras_rigidas_pilar", "grelha_folga_laje_viga",   # K.3d2, K.3d4
                                           "grelha_secao_t",   # K.3d7a
                                           "grelha_divisor_torcao_nervuras",   # K.3d8b
+                                          "grelha_divisor_torcao_trelicadas", "grelha_espacamento_trelicada",   # S.5a
                                           "grelha_capitel_divisor_flexao", "grelha_capitel_divisor_torcao",   # K.3d8c
                                           "grelha_barra_maxima"]   # K.3d6a
     assert cr.da_categoria("Plotagem") == []

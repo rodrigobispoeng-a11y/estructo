@@ -1,9 +1,12 @@
 """Q.8a: visualizador do bloco isolado (proposta, seção 7; ADR-0010, E).
 
-Uma tela, sem cálculo próprio: escolhe a combinação, o método das reações (R1 Nokkentved ou R2 rígido de 6 GL) e a
-solução da treliça (elástica ou mínimo aço), e mostra o 3D, a planta, a tabela de reações com a envoltória e a
+Uma tela, sem cálculo próprio: escolhe a combinação, o método das reações (R1 Nokkentved ou R2 rígido de 6 GL, com ou
+sem tração nas estacas) e a solução da treliça (elástica ou mínimo aço), e mostra o 3D, a planta, a tabela de reações com a envoltória e a
 geotecnia (Q.4c), a tabela de barras com As (Q.5c/Q.5d) e os avisos do cálculo. Faixa permanente: resultado ainda não
 comparado com o TQS (a paridade é o Q.5j e o gate G10B).
+
+Q.2c2: os valores iniciais dos seletores e os parâmetros da treliça (β, d', tirantes, tg θ mínima), da ancoragem (φ do
+tirante) e dos complementares (distribuição, pele) vêm dos critérios do bloco (`blocos.criterios.parametros`).
 """
 from __future__ import annotations
 
@@ -16,16 +19,20 @@ from PySide6.QtWidgets import (
 
 from estructo.fundacoes.blocos import bielas as bt
 from estructo.fundacoes.blocos import cargas as cg
+from estructo.fundacoes.blocos import complementares as cp
 from estructo.fundacoes.blocos import envoltoria as ev
 from estructo.fundacoes.blocos import nos as vn
 from estructo.fundacoes.blocos import vista as vb
 from estructo.fundacoes.blocos.contrato import Bloco
-from estructo.fundacoes.blocos.reacoes import ForaDoDominio, nokkentved, rigido_6gl
+from estructo.fundacoes.blocos.criterios import ParametrosBlocos, parametros
+from estructo.fundacoes.blocos.reacoes import ForaDoDominio
 from estructo_ui.blocos.planta_bloco import PlantaBloco
 from estructo_ui.blocos.vista3d_bloco import Vista3DBloco
 from estructo_ui.tema import CORES
 
-METODOS = (("R2 — rígido de 6 GL (Schiel)", rigido_6gl), ("R1 — Nokkentved", nokkentved))
+# rótulo → (blocos_metodo_reacoes, blocos_estacas_sem_tracao)
+METODOS = (("R2 — rígido de 6 GL (Schiel)", ("Rígido 6 GL (R2)", False)), ("R1 — Nokkentved", ("Nokkentved (R1)", False)),
+           ("R2 — estacas só à compressão (D-243)", ("Rígido 6 GL (R2)", True)))
 SOLUCOES = (("Elástica (energia mínima)", "elástica"), ("Mínimo aço (caminho de carga)", "mínimo aço"))
 CAMADAS = (("bielas", "Bielas"), ("tirantes", "Tirantes, arranque e suspensão"), ("nodal", "Região nodal"),
            ("rotulos", "Forças nas barras"), ("setas", "Cargas e reações (3D)"))
@@ -37,8 +44,10 @@ def _fmt(v: float, casas: int = 1) -> str:
 
 
 class VisualizadorBloco(QWidget):
-    def __init__(self, bloco: Bloco, combinacoes: list[cg.Combinacao], parent: QWidget | None = None) -> None:
+    def __init__(self, bloco: Bloco, combinacoes: list[cg.Combinacao], parent: QWidget | None = None,
+                 criterios: ParametrosBlocos | None = None) -> None:
         super().__init__(parent)
+        self.criterios = parametros(elemento=bloco.id) if criterios is None else criterios
         self.setWindowTitle(f"Bloco {bloco.id} — visualizador")
         self.bloco = bloco
         self.combinacoes = list(combinacoes)
@@ -59,11 +68,15 @@ class VisualizadorBloco(QWidget):
         self.explicacao.setWordWrap(True)
         self.explicacao.setObjectName("textoSecundario")
         self.metodo = QComboBox()
-        for rot, f in METODOS:
-            self.metodo.addItem(rot, f)
+        for rot, _ in METODOS:
+            self.metodo.addItem(rot)
+        escolha = (self.criterios.metodo_reacoes,
+                   self.criterios.estacas_sem_tracao and self.criterios.metodo_reacoes.startswith("Rígido"))
+        self.metodo.setCurrentIndex(next((k for k, (_, m) in enumerate(METODOS) if m == escolha), 0))
         self.solucao = QComboBox()
         for rot, s in SOLUCOES:
             self.solucao.addItem(rot, s)
+        self.solucao.setCurrentIndex(max(0, self.solucao.findData(self.criterios.solucao_trelica)))
         form.addRow("Combinação", self.combinacao)
         form.addRow(self.explicacao)
         form.addRow("Reações", self.metodo)
@@ -143,9 +156,15 @@ class VisualizadorBloco(QWidget):
         self._metodo_mudou()
 
     # ------------------------------------------------------------------ cálculo (só chama o domínio)
+    def criterios_atuais(self) -> ParametrosBlocos:
+        """Critérios do bloco com o método de reações escolhido no seletor."""
+        metodo, sem_tracao = METODOS[self.metodo.currentIndex()][1]
+        return replace(self.criterios, metodo_reacoes=metodo, estacas_sem_tracao=sem_tracao)
+
     def _metodo_mudou(self) -> None:
+        crit = self.criterios_atuais()
         try:
-            self.envoltoria = ev.calcular(self.bloco, self.combinacoes, metodo=self.metodo.currentData())
+            self.envoltoria = ev.calcular(self.bloco, self.combinacoes, metodo=crit.reacoes(), criterios=crit)
         except ForaDoDominio as erro:
             self.envoltoria = None
             self.lista_avisos.clear()
@@ -166,21 +185,29 @@ class VisualizadorBloco(QWidget):
             return
         c = self.combinacao_atual()
         self.explicacao.setText(cg.explicar(c))
-        metodo = self.metodo.currentData()
+        crit = self.criterios_atuais()
+        metodo = crit.reacoes()
         avisos = []
         reac = self.envoltoria.por_combinacao[c.nome]
         so_pilares = replace(c.carregamento, com_peso_proprio=False)
         self.resultado = None
         self.verificacao = None
+        self.complementares = None
         try:
             r_bt = metodo(self.bloco, so_pilares)
-            self.resultado = bt.resolver(bt.montar(self.bloco, so_pilares, r_bt), self.bloco, self.solucao.currentData())
+            self.resultado = bt.resolver(bt.montar(self.bloco, so_pilares, r_bt, **crit.trelica(self.bloco)),
+                                         self.bloco, self.solucao.currentData())
             avisos += list(self.resultado.avisos)
             try:
-                self.verificacao = vn.verificar(self.resultado, self.bloco)
+                self.verificacao = vn.verificar(self.resultado, self.bloco, **crit.ancoragem())
                 avisos += list(self.verificacao.avisos)
             except (ValueError, ForaDoDominio) as erro:          # a tela não cai: o motivo vai aos avisos
                 avisos.append(f"Nós e ancoragem: {erro}")
+            try:
+                self.complementares = cp.calcular(self.resultado, self.bloco, carga=so_pilares, **crit.complementares())
+                avisos += list(self.complementares.avisos)
+            except (ValueError, ForaDoDominio) as erro:
+                avisos.append(f"Armaduras complementares: {erro}")
         except ForaDoDominio as erro:
             avisos.append(f"Bielas e tirantes: {erro}")
         avisos += [a for a in self.envoltoria.avisos if a.startswith(c.nome + ":")]

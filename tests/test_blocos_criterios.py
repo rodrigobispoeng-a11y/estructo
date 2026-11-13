@@ -78,3 +78,47 @@ def test_estacas_sem_tracao_pelo_criterio():
     assert [r.reacao(e).normal for e in ("E0", "E1")] == pytest.approx([-50.0, 150.0])
     with pytest.raises(ForaDoDominio):
         parametros([Criterio("blocos_estacas_sem_tracao", True)]).reacoes()(b, car)
+
+
+def test_criterios_chegam_a_trelica_e_aos_complementares():
+    # Q.2c2. d' = max(cobrimento, embutimento) + φ/2 com φ = 32 mm (critério em mm); z = β·d com β = 1 (Blévot)
+    b = _bloco()
+    s = [Criterio("blocos_beta_bielas", 1.0), Criterio("blocos_phi_d_linha", 32.0),
+         Criterio("blocos_fracao_distribuicao", 0.30)]
+    p = parametros(s, elemento="B1")
+    dl = max(b.cobrimento, b.embutimento) + 0.016
+    assert p.d_linha(b) == pytest.approx(dl)
+    car = Carregamento("C1", {"P1": Esforcos(N=1200)}, com_peso_proprio=False)
+    from estructo.fundacoes.blocos.reacoes import rigido_6gl
+    m = bt.montar(b, car, rigido_6gl(b, car), **p.trelica(b))
+    assert m.d_linha == pytest.approx(dl) and m.braco == pytest.approx(1.0 * (b.altura - dl))
+    # tirantes "todas" com 4 estacas: as 6 ligações entre estacas (4 lados + 2 diagonais) contra as 4 do contorno
+    n_tir = lambda mod: sum(1 for x in mod.barras if x.tipo == "tirante" and {mod.nos[x.i].tipo, mod.nos[x.j].tipo}
+                            == {"estaca"})
+    todas = bt.montar(b, car, rigido_6gl(b, car), **parametros([Criterio("blocos_tirantes", "todas")]).trelica(b))
+    assert (n_tir(m), n_tir(todas)) == (4, 6)
+    res = bt.resolver(m, b)
+    c = cp.calcular(res, b, carga=car, **p.complementares())
+    assert c.suspensao_exigida and any("distribuição acima de 25 %" in a for a in c.avisos)
+
+
+def test_visualizador_le_os_criterios():
+    pytest.importorskip("PySide6")
+    from PySide6.QtWidgets import QApplication
+    app = QApplication.instance() or QApplication([])
+    from estructo.fundacoes.blocos import cargas as cg
+    from estructo_ui.blocos.visualizador import VisualizadorBloco
+    b = _bloco()
+    casos = [cg.CasoCarga("G", cg.PERMANENTE, {"P1": Esforcos(N=1200)})]
+    combs, _ = cg.gerar(casos, finalidades=(cg.ELU,), com_peso_proprio=False)
+    s = [Criterio("blocos_metodo_reacoes", "Nokkentved (R1)", "elemento", "B1"), Criterio("blocos_beta_bielas", 1.0),
+         Criterio("blocos_solucao_trelica", "mínimo aço"), Criterio("blocos_phi_tirante", 25.0)]
+    v = VisualizadorBloco(b, combs, criterios=parametros(s, elemento="B1"))
+    app.processEvents()
+    assert v.metodo.currentText().startswith("R1") and v.solucao.currentData() == "mínimo aço"
+    assert v.resultado.solucao == "mínimo aço"
+    assert v.resultado.modelo.braco == pytest.approx(b.altura - v.resultado.modelo.d_linha)
+    assert v.verificacao.ancoragens and all(a.phi_mm == 25.0 for a in v.verificacao.ancoragens
+                                            if a.barra.startswith("tirante"))
+    v.metodo.setCurrentIndex(2)                              # R2 só compressão: o critério do seletor
+    assert v.criterios_atuais().estacas_sem_tracao and v.envoltoria is not None

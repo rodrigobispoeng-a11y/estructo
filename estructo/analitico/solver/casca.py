@@ -18,6 +18,9 @@ Formulação, no plano médio do elemento (eixos locais abaixo):
   γ = G (fator 1) a penalidade, integrada em 2 × 2 com θz bilinear, trava a membrana (a viga-parede dá 0,0317 m contra
   0,1081 m do oráculo; com 0,1·G, 0,0866 m); com 1e-3 dá 0,1071 m (test_casca_s7b0).
 - Integração de Gauss 2 × 2 em todos os termos.
+- S.7b1: carga uniforme por área em vetor global (peso próprio), nodal consistente ∫N·q dA; modificadores do conjunto
+  de rigidez: f_membrana multiplica a membrana e o drilling, f_flexao a flexão e o cortante transversal (hipótese:
+  o cortante segue a flexão, como na placa de Reissner-Mindlin em que os dois vêm do mesmo campo de rotações).
 
 Eixos locais: e3 = normal pela regra da mão direita na ordem dos nós (1-2-3-4), e1 = direção média dos lados 1→2 e
 4→3 projetada no plano, e2 = e3 × e1. Quadrilátero empenado acima de EMPENAMENTO_MAXIMO (fração da maior diagonal) é
@@ -48,6 +51,9 @@ class Casca:
     nu: float
     t: float                                # m
     pressao: tuple[float, float, float, float] = (0.0, 0.0, 0.0, 0.0)   # kN/m² nos nós, na direção +e3 local
+    carga: tuple[float, float, float] = (0.0, 0.0, 0.0)  # S.7b1: kN/m² uniforme, vetor global (peso próprio)
+    f_membrana: float = 1.0                 # S.7b1: modificadores do conjunto de rigidez (membrana e drilling)
+    f_flexao: float = 1.0                   # flexão e cortante transversal
 
 
 def eixos(x: np.ndarray) -> np.ndarray:
@@ -84,12 +90,15 @@ class _Local:
         e, nu, t = float(c.e), float(c.nu), float(c.t)
         if e <= 0 or t <= 0 or not -1.0 < nu < 0.5:
             raise ValueError("casca com E, t ou ν inválidos")
+        fm, ff = float(c.f_membrana), float(c.f_flexao)
+        if fm <= 0 or ff <= 0:
+            raise ValueError("casca com modificador de rigidez não positivo")
         g = e / (2 * (1 + nu))
         base = np.array([[1, nu, 0], [nu, 1, 0], [0, 0, (1 - nu) / 2]]) / (1 - nu ** 2)
-        self.dm = e * t * base
-        self.db = e * t ** 3 / 12 * base
-        self.ds = KAPPA * g * t * np.eye(2)
-        self.kd = FATOR_DRILLING * g * t
+        self.dm = fm * e * t * base
+        self.db = ff * e * t ** 3 / 12 * base
+        self.ds = ff * KAPPA * g * t * np.eye(2)
+        self.kd = fm * FATOR_DRILLING * g * t
         self.j0 = self._jac(0.0, 0.0)
         self.det0 = np.linalg.det(self.j0)
         # tying do MITC4: linhas de γ_ξ em B e D, de γ_η em A e C (GL locais de flexão por nó: w, θx, θy)
@@ -112,9 +121,13 @@ class _Local:
         self.k = k - kci @ self.kii_inv @ kci.T
         f = np.zeros(24)
         p = np.asarray(c.pressao, float)
+        ql = self.r @ np.asarray(c.carga, float)              # carga global uniforme nos eixos locais
         for xi, eta in GAUSS:
             n, _d = _forma(xi, eta)
-            f[2::6] += n * (n @ p) * np.linalg.det(self._jac(xi, eta))
+            det = np.linalg.det(self._jac(xi, eta))
+            f[2::6] += n * (n @ p) * det
+            for k in range(3):
+                f[k::6] += n * ql[k] * det
         self.f = f
         t6 = np.zeros((6, 6))
         t6[:3, :3] = t6[3:, 3:] = self.r
@@ -178,4 +191,6 @@ class _Local:
                 "eixos": tuple(self.r.ravel())}
 
 
-__all__ = ["Casca", "eixos", "FATOR_DRILLING", "EMPENAMENTO_MAXIMO", "KAPPA"]
+ESFORCOS = ("nx", "ny", "nxy", "mx", "my", "mxy", "qx", "qy")
+
+__all__ = ["Casca", "eixos", "FATOR_DRILLING", "EMPENAMENTO_MAXIMO", "KAPPA", "ESFORCOS"]

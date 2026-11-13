@@ -11,9 +11,9 @@ import json
 from dataclasses import asdict, dataclass, field, replace
 from typing import Any
 
-VERSAO_ESQUEMA = 7       # 2: cargas nas barras (K.4b2), diafragma (K.2d); 3: cargas concentradas (S.3a); 4: mola G7 (S.2b2b-4);
+VERSAO_ESQUEMA = 8       # 2: cargas nas barras (K.4b2), diafragma (K.2d); 3: cargas concentradas (S.3a); 4: mola G7 (S.2b2b-4);
                          # 5: fator do módulo no material (D-261); 6: carga distribuída parcial (S.3e, D-184);
-                         # 7: trecho flexível da ligação viga–pilar (S.3f, P1)
+                         # 7: trecho flexível da ligação viga–pilar (S.3f, P1); 8: cascas e cargas de superfície (S.7b1)
 GLS = ("UX", "UY", "UZ", "RX", "RY", "RZ")
 TODOS_GL = (True,) * 6
 CASAS = 9                 # arredondamento no JSON canônico e nos IDs (nm em m)
@@ -200,6 +200,32 @@ class CargaConcentrada:
 
 
 @dataclass(frozen=True)
+class CascaAnalitica:
+    """S.7b1 (ADR-0012): casca plana de 4 nós e 6 GL por nó (muro integrado, escada, pilar-parede). Os nós em ordem
+    anti-horária em torno da normal local (e3 = (x3 − x1) × (x4 − x2)); espessura em m; o material dá o E (NBR 6118
+    8.2.8) e ν = 0,2 (8.2.9). Modificadores por conjunto de rigidez: (f_membrana, f_flexao)."""
+    id: str
+    nos: tuple[str, str, str, str]
+    espessura: float
+    material_id: str
+    modificadores: tuple[tuple[str, tuple[float, float]], ...]
+    origem: tuple[OrigemAnalitica, ...]
+    trabalho: str = "parede"
+
+
+@dataclass(frozen=True)
+class CargaSuperficie:
+    """S.7b1: carga por área na casca, kN/m². `pressao`: valores nos 4 nós (ordem da casca), na normal local +e3,
+    variação bilinear (empuxo); `q`: vetor global uniforme (peso próprio, revestimento)."""
+    id: str
+    caso: str
+    casca_id: str
+    pressao: tuple[float, float, float, float]
+    q: tuple[float, float, float]
+    origem: tuple[OrigemAnalitica, ...]
+
+
+@dataclass(frozen=True)
 class Parametro:
     chave: str
     valor: Any
@@ -234,6 +260,8 @@ class AnalysisSnapshot:
     cargas: tuple[CargaBarra, ...] = ()
     diafragmas: tuple[DiafragmaRigido, ...] = ()
     cargas_concentradas: tuple[CargaConcentrada, ...] = ()
+    cascas: tuple[CascaAnalitica, ...] = ()                  # S.7b1
+    cargas_de_superficie: tuple[CargaSuperficie, ...] = ()
     hash: str = field(default="")
 
     @property

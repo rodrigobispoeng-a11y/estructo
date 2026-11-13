@@ -26,11 +26,13 @@ from dataclasses import dataclass, field
 
 from estructo.analitico import contrato as ct
 from estructo.analitico import vista
+from estructo.analitico.solver import casca as cs
 from estructo.analitico.solver import nucleo as nu
 from estructo.normas import materiais_6118 as m6118
 
 G_SOBRE_E = 1.0 / 2.4                 # Gc = Ecs / 2,4, NBR 6118:2023 8.2.9
 MPA_KN_M2 = 1000.0                    # 1 MPa = 1000 kN/m² (ADR-0001)
+NU_CONCRETO = 0.2                     # coeficiente de Poisson, NBR 6118:2023 8.2.9 (coerente com G = E/2,4)
 IYZ_RELATIVO = 1e-9                   # |Iyz| / max(Iy, Iz) acima disso: eixos locais não principais
 
 # recurso do snapshot → (estado, nota). "resolve": entra no cálculo; "aviso": entra com aviso; "bloqueia": sem resultado.
@@ -64,6 +66,10 @@ CAPACIDADES: dict[str, tuple[str, str]] = {
     "gl_inativos": ("resolve", "grelha: UZ, RX e RY"),
     "carga_barra": ("resolve", "uniforme global no trecho deformável"),
     "carga_concentrada": ("resolve", "força e momento globais num ponto do trecho deformável (S.3a)"),
+    "casca": ("resolve", "casca plana de 4 nós, MITC4 + membrana com drilling (S.7b0, ADR-0012)"),
+    "carga_superficie": ("resolve", "pressão bilinear na normal e carga global uniforme por área (S.7b1)"),
+    "casca_invalida": ("bloqueia", "casca empenada, não convexa, degenerada, com nó repetido ou espessura inválida"),
+    "casca_gl_inativo": ("bloqueia", "casca em nó com GL inativo (grelha) ou em nó mestre de diafragma"),
 }
 
 
@@ -89,6 +95,9 @@ class ResultadoSnapshot:
     avisos: tuple[ct.Diagnostico, ...]
     # S.4b: barra → 12 GL locais das pontas do trecho deformável (com os liberados, recuperados da condensação)
     locais: dict[str, tuple[float, ...]] = field(default_factory=dict)
+    # S.7b1: casca → esforços por metro no centro, nos eixos locais (`casca.ESFORCOS`: nx, ny, nxy, mx, my, mxy, qx, qy)
+    cascas: dict[str, tuple[float, ...]] = field(default_factory=dict)
+    eixos_cascas: dict[str, tuple[tuple[float, float, float], ...]] = field(default_factory=dict)   # casca → e1, e2, e3
 
 
 class MecanismoLocalizado(nu.Mecanismo):
@@ -212,7 +221,40 @@ def capacidades(snap: ct.AnalysisSnapshot, caso: str) -> tuple[list[ct.Diagnosti
         _ligacoes(snap)
     except _Conflito as c:
         erros.append(_erro(c.codigo, str(c)))
+    erros += _capacidades_cascas(snap, caso, conjunto, nos, materiais)
     return erros, avisos
+
+
+def _capacidades_cascas(snap, caso, conjunto, nos, materiais) -> list[ct.Diagnostico]:
+    """S.7b1: cascas e cargas de superfície do caso."""
+    erros = []
+    ids = {c.id for c in snap.cascas}
+    mestres = {d.mestre for d in snap.diafragmas}
+    for c in snap.cascas:
+        el = c.origem[0].elemento_id if c.origem else ""
+        if len(c.nos) != 4 or len(set(c.nos)) != 4 or any(n not in nos for n in c.nos):
+            erros.append(_erro("S7-CASCA", f"casca {c.id}: nós inexistentes ou repetidos "
+                               f"({CAPACIDADES['casca_invalida'][1]})", el))
+            continue
+        if any(not all(nos[n].gl_ativos) or n in mestres for n in c.nos):
+            erros.append(_erro("S7-CASCA-GL", f"casca {c.id}: {CAPACIDADES['casca_gl_inativo'][1]}", el))
+        if c.material_id not in materiais:
+            erros.append(_erro("S2-MATERIAL", f"casca {c.id}: material {c.material_id!r} ausente", el))
+            continue
+        if conjunto not in dict(c.modificadores):
+            erros.append(_erro("S2-CONJUNTO", f"casca {c.id} sem modificadores do conjunto {conjunto!r}", el))
+            continue
+        fm, ff = dict(c.modificadores)[conjunto]
+        try:                                      # geometria e dados pelo próprio elemento (E unitário basta)
+            cs._Local(cs.Casca((0, 1, 2, 3), 1.0, NU_CONCRETO, c.espessura, f_membrana=fm, f_flexao=ff),
+                      [(nos[n].x, nos[n].y, nos[n].z) for n in c.nos])
+        except ValueError as e:
+            erros.append(_erro("S7-CASCA", f"casca {c.id}: {e}", el))
+    for g in snap.cargas_de_superficie:
+        if g.caso == caso and (g.casca_id not in ids or len(g.pressao) != 4 or len(g.q) != 3):
+            erros.append(_erro("S7-CARGA", f"carga de superfície {g.id}: casca inexistente ({g.casca_id}) ou "
+                               "valores fora do formato (4 pressões nos nós, vetor global de 3)"))
+    return erros
 
 
 def _gauss(parciais, x0: float, x1: float) -> tuple:
@@ -483,8 +525,24 @@ def resolver_snapshot(snap: ct.AnalysisSnapshot, caso: str, *, agregado: str = m
         base = ativos.get(indice[m], ct.TODOS_GL)
         ativos[indice[m]] = tuple(a and g for a, g in zip(base, gl))
     ligacoes = [nu.Ligacao(indice[m], indice[e], gl) for m, e, gl in pares]
+    pressoes: dict[str, list[float]] = {}
+    globais: dict[str, list[float]] = {}
+    for g in snap.cargas_de_superficie:
+        if g.caso == caso:
+            acc = pressoes.setdefault(g.casca_id, [0.0] * 4)
+            for k in range(4):
+                acc[k] += g.pressao[k]
+            acc = globais.setdefault(g.casca_id, [0.0] * 3)
+            for k in range(3):
+                acc[k] += g.q[k]
+    cascas = []
+    for c in snap.cascas:
+        fm, ff = dict(c.modificadores)[conjunto]
+        cascas.append(cs.Casca(tuple(indice[n] for n in c.nos), mods[c.material_id][0], NU_CONCRETO, c.espessura,
+                               tuple(pressoes.get(c.id, (0.0,) * 4)), tuple(globais.get(c.id, (0.0,) * 3)), fm, ff))
     try:
-        r = nu.resolver(nu.Problema(pontos, elementos, restricoes, {}, molas, ativos, ligacoes, acopladas), metodo)
+        r = nu.resolver(nu.Problema(pontos, elementos, restricoes, {}, molas, ativos, ligacoes, acopladas, cascas),
+                        metodo)
     except nu.Mecanismo as erro:
         raise MecanismoLocalizado(snap, erro) from erro
     vinculados = {v.no for v in snap.vinculos}
@@ -496,4 +554,6 @@ def resolver_snapshot(snap: ct.AnalysisSnapshot, caso: str, *, agregado: str = m
          for b in barras},
         eixos, tuple(avisos),
         {b.id: _aos_locais(r.deslocamentos_locais[partes[b.id][0]][:6] + r.deslocamentos_locais[partes[b.id][1]][6:],
-                           girados.get(b.id)) for b in barras})
+                           girados.get(b.id)) for b in barras},
+        {c.id: tuple(float(e[k]) for k in cs.ESFORCOS) for c, e in zip(snap.cascas, r.cascas)},
+        {c.id: tuple(tuple(e["eixos"][3 * k:3 * k + 3]) for k in range(3)) for c, e in zip(snap.cascas, r.cascas)})

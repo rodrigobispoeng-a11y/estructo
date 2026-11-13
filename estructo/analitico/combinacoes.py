@@ -23,7 +23,7 @@ from __future__ import annotations
 
 import math
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 
 from estructo import criterios as cr
 from estructo.analitico import contrato as ct
@@ -57,6 +57,7 @@ class ResultadoCombinado:
     reacoes: dict[str, tuple[float, ...]]
     esforcos: dict[str, tuple[float, ...]]
     avisos: tuple[str, ...] = ()
+    cascas: dict[str, tuple[float, ...]] = field(default_factory=dict)   # S.7b1: casca → esforços por metro (locais)
 
 
 @dataclass(frozen=True)
@@ -163,7 +164,8 @@ def combinar(resultados: dict[str, ss.ResultadoSnapshot], c: CombinacaoAnalise) 
     fat = [f for _n, f in c.parcelas]
     return ResultadoCombinado(c, usados[0].hash_snapshot, conjunto,
                               _soma([r.deslocamentos for r in usados], fat), _soma([r.reacoes for r in usados], fat),
-                              _soma([r.esforcos for r in usados], fat), avisos)
+                              _soma([r.esforcos for r in usados], fat), avisos,
+                              _soma([r.cascas for r in usados], fat))
 
 
 # --- esforços ao longo da barra ---------------------------------------------------------------------------------

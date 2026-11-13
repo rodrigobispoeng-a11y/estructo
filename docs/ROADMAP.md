@@ -442,8 +442,8 @@ Nenhuma tela mostra esforço, deslocamento ou reação antes do ADR do solver (G
     Harder, também com ω ≠ 0), placas de Timoshenko apoiada e engastada (e em malha distorcida), placa em balanço sob
     empuxo triangular (flecha, my e qy), viga-parede no plano, telhado de Scordelis-Lo, 6 modos de corpo rígido no
     elemento distorcido e o comportamento do drilling com barra no plano
-  - [ ] S.7b1 Cascas no contrato do snapshot (`cascas`, `cargas_de_superficie`, conjunto de rigidez), resultados por
-    combinação e mecanismo localizado com GL de casca
+  - [x] S.7b1 Cascas no contrato do snapshot (`cascas`, `cargas_de_superficie`, conjunto de rigidez), resultados por
+    combinação e mecanismo localizado com GL de casca; checagem K.6 com as cascas; esquema 8
   - [ ] S.7a Contrato com o editor: campo `Muro.integrado` (padrão sim, D-270 do editor), o que o modelador
     mostra e como a vista analítica desenha o muro integrado e o isolado
   - [ ] S.7b Fuste no pórtico em casca (ADR-0012, D-193); barra que chega ao muro no plano dele (viga engastada,

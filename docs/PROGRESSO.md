@@ -6,23 +6,6 @@ pendências. Itens `[validação]` terminam com `AGUARDA VALIDAÇÃO: ...`; a re
 
 ---
 
-## 13/11/2026 — Q.6c: efeito de grupo das estacas e espaçamento
-
-- `estructo/fundacoes/blocos/geotecnia.py`: eficiência de Converse-Labarre na forma por par sobre os pares adjacentes
-  (vale para espaçamentos diferentes em x e y e para estaca central; na malha uniforme é a do FundaCalc), verificação
-  Σmax(R, 0) ≤ η·Σadm nas combinações características e avisos de espaçamento abaixo de
-  3·D, de borda (D/2 + 0,15 m) e de estaca saindo do bloco. A envoltória (`envoltoria.calcular`) devolve `grupo_taxa` e `grupo_comb`.
-- Testes: `tests/test_blocos_geotecnia.py` (2 × 2, 2 × 3 e triângulo à mão) e a verificação de grupo no caso de
-  `test_blocos_envoltoria.py`.
-- Revisão: reprovada na 1ª rodada (vizinhança só a s mínimo + 1 % superestimava η com sx ≠ sy); corrigida com a
-  forma por par e testes com sx ≠ sy, estacas alinhadas e estaca central.
-- Hipóteses na D-242. Pendências do Q.6: G4, E8, E10, E11, E13 (borda, embutimento, altura), E14, S1.
-
-## 13/11/2026 — D-215 fechada no sinal de Mz
-
-- Resultado do TQS V26 (CT-D1, rodada D1-4), repassado pelo coordenador: o Mz segue a mão direita, como os demais
-  momentos. O leitor já usava +1; só o cabeçalho e a D-215 mudam.
-
 ## 13/11/2026 — Q.4e: desaprumo como o TQS combina (D-215)
 
 - Resultado da rodada CT-D1-0 do TQS (repassado pelo coordenador): desaprumo com ψ = 1 em todas as combinações,

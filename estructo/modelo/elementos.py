@@ -1654,7 +1654,15 @@ def validar_escada(e: Escada, base: str) -> list:
         p.append(Problema(ERRO, f"{base}.degraus_com_espelho", f"{nome}: degraus com espelho deve ser sim, não ou o "
                                                                 "padrão do tipo."))
     elif not all(_finito(getattr(e, c, 0.0)) for c in ("viga_desnivel_inicio", "viga_desnivel_fim")):
-        p.append(Problema(ERRO, f"{base}.viga_desnivel_inicio", f"{nome}: os desníveis da viga devem ser números."))
+        campo = "viga_desnivel_inicio" if not _finito(getattr(e, "viga_desnivel_inicio", 0.0)) else "viga_desnivel_fim"
+        p.append(Problema(ERRO, f"{base}.{campo}", f"{nome}: os desníveis da viga devem ser números."))
+    elif (e.tipo == "Espinha de peixe" and (getattr(e, "viga_desnivel_inicio", 0.0) or getattr(e, "viga_desnivel_fim", 0.0))
+          and (escadas.com_espelho(e) or min(escadas.desniveis_da_viga(e)) < -1e-9)):
+        # K.10m (revisão; D-274): na espinha a viga leva os degraus. Sem espelho, o desnível para baixo alonga a
+        # ligação (trapézio); para cima a viga entraria nas placas. Com espelho (maciços) os degraus ficariam soltos
+        p.append(Problema(ERRO, f"{base}.viga_desnivel_inicio", f"{nome}: na espinha de peixe o desnível da viga só "
+                                                                 "vale para baixo e com degraus sem espelho (a ligação "
+                                                                 "acompanha a viga)."))
     elif getattr(e, "ajuste_piso", "Último") not in escadas.AJUSTES_PISO:
         p.append(Problema(ERRO, f"{base}.ajuste_piso", f"{nome}: o piso de ajuste deve ser o primeiro ou o último."))
     elif not (_finito(getattr(e, "posicao_degraus", 0.0)) and getattr(e, "posicao_degraus", 0.0) >= 0):

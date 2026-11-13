@@ -135,8 +135,8 @@ def test_ajuste_curto_no_ultimo_nao_dobra_o_perfil():
     """Revisão do K.10l: piso de ajuste curto e íngreme no último degrau; as retas do fundo se cortariam além de L. O
     fundo fica a reta do trecho normal (paralela a h·u1) até L, e a área entre a poligonal e ela é
     h·u1·L + (m2 − m1)·a²/2 (no trecho do ajuste a poligonal sobe (m2 − m1)·(s − s_a) acima da reta).
-    - Lisa do K.9b1 com piso 0,315: a = 1,96 − 6 × 0,315 = 0,07; m1 = 0,555556, u1 = 1,149197; m2 = 2,5;
-      s* = 1,89 + 0,10(u1 − u2)/(m1 − m2) = 1,9696 > 1,96. Área = 0,10 × 1,149197 × 1,96 + 1,944444 × 0,07²/2
+    - Lisa do K.9b1 com piso 0,315: a = 1,96 − 6 × 0,315 = 0,07; m1 = 0,555556, u1 = 1,143959; m2 = 2,5;
+      s* = 1,89 + 0,10(u1 − u2)/(m1 − m2) = 1,9696 > 1,96. Área = 0,10 × 1,143959 × 1,96 + 1,944444 × 0,07²/2
       + e·L/2 (0,1715) = 0,400480 m²; volume × 1,20 = 0,480576 m³.
     - Espinha com viga 20 × 40 e piso 0,30: a = 0,16, m1 = 0,583333, u1 = 1,157704, m2 = 1,09375; s* = 2,05 > 1,96.
       Área da viga = 0,40 × 1,157704 × 1,96 + 0,510417 × 0,16²/2 = 0,914173 m²; volume × 0,20 = 0,182835 m³."""

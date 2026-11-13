@@ -134,7 +134,22 @@ def volume_dos_triangulos(e) -> float:
     catetos p e e na largura b da viga: b·e·p/2 por degrau, b·e·L/2 no lance (L = (n − 1)·p)."""
     if not tem_triangulos_de_ligacao(e):
         return 0.0
-    return float(e.viga_b) * float(e.espelho) * comprimento(e) / 2
+    # K.10m (revisão): com o desnível manual da viga (d positivo para baixo, linear de d0 a d1), a ligação desce junto:
+    # trapézio de alturas e + d(s_k) na frente e d(s_{k+1}) atrás; somado no lance, b·(e·L/2 + L·(d0 + d1)/2)
+    d0, d1 = desniveis_da_viga(e)
+    return float(e.viga_b) * comprimento(e) * (float(e.espelho) + d0 + d1) / 2
+
+
+def desniveis_da_viga(e) -> tuple[float, float]:
+    """m (K.10m): desnível manual do topo da viga inclinada no início e no fim (positivo para baixo)."""
+    return (float(getattr(e, "viga_desnivel_inicio", 0.0) or 0.0), float(getattr(e, "viga_desnivel_fim", 0.0) or 0.0))
+
+
+def desnivel_da_viga(e, s: float) -> float:
+    """m (K.10m): o desnível da viga no ponto s da linha (linear entre as pontas)."""
+    d0, d1 = desniveis_da_viga(e)
+    L = comprimento(e)
+    return d0 + (d1 - d0) * s / L if L > 0 else d0
 
 
 def volume(e) -> float:
@@ -293,10 +308,7 @@ def perfil_da_viga(e, topo0: float) -> list[tuple[float, float]]:
     # K.10m (pedido de 13/11/2026 14h40): desnível manual da viga no início e no fim (m, positivo para baixo, como o
     # desnível das vigas), linear ao longo da linha: z − d0 − (d1 − d0)·s/L. É um cisalhamento vertical: a altura
     # vertical e a área do perfil (o volume) não mudam
-    d0 = float(getattr(e, "viga_desnivel_inicio", 0.0) or 0.0)
-    d1 = float(getattr(e, "viga_desnivel_fim", 0.0) or 0.0)
-    L = comprimento(e)
-    return [(s, z - d0 - (d1 - d0) * s / L) for s, z in perfil]
+    return [(s, z - desnivel_da_viga(e, s)) for s, z in perfil]
 
 
 def area_do_perfil(perfil) -> float:

@@ -204,7 +204,9 @@ def montar(snapshots, *, caso: str | None = None, eixos: bool = True, compriment
         q = math.sqrt(_dot(carga.q, carga.q))
         if q == 0 or qmax == 0:
             continue
-        ponta = _esc(_soma(a, c), 0.5)
+        comp = math.dist(a, c)
+        tm = 0.5 if carga.trecho is None or comp <= 0 else (carga.trecho[0] + carga.trecho[1]) / (2 * comp)
+        ponta = _soma(a, _esc(_sub(c, a), tm))           # S.3e: carga parcial com a seta no meio do trecho
         cauda = _sub(ponta, _esc(_unit(carga.q), comprimento_seta * q / qmax))
         setas.append(Seta(cauda, ponta, carga.caso, q, carga.barra_id))
     contagem = {"nós": len(marcas), "barras": sum(1 for t in tracos if t.tipo != "rigido"),

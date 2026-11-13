@@ -110,10 +110,15 @@ def capacidades(snap: ct.AnalysisSnapshot, caso: str) -> tuple[list[ct.Diagnosti
     offsets = {o.id: o for o in snap.offsets}
     nos = {n.id: n for n in snap.nos}
     barras = {b.id for b in snap.barras}
+    por_id = {b.id: b for b in snap.barras}
     for c in snap.cargas:
         if c.caso == caso and c.barra_id not in barras:
             erros.append(_erro("S2-CARGA", f"carga {c.id} em barra inexistente ({c.barra_id})"))
-    por_id = {b.id: b for b in snap.barras}
+        elif c.caso == caso and c.trecho is not None:
+            a, b = c.trecho
+            if not (0.0 <= a < b <= _comprimento(snap, por_id[c.barra_id], offsets) + 1e-9):
+                erros.append(_erro("S2-CARGA", f"carga {c.id}: trecho ({a:g}; {b:g}) fora do trecho deformável da "
+                                   f"barra {c.barra_id}"))
     for c in snap.cargas_concentradas:
         if c.caso != caso:
             continue
@@ -308,6 +313,9 @@ def _aos_locais(esforcos: tuple[float, ...], giro) -> tuple[float, ...]:
     return tuple(saida)
 
 
+GAUSS_3 = ((-math.sqrt(0.6), 5.0 / 9.0), (0.0, 8.0 / 9.0), (math.sqrt(0.6), 5.0 / 9.0))
+
+
 def modulos(fck: float, agregado: str = m6118.AGREGADO_PADRAO) -> tuple[float, float]:
     """(Ecs, Gc) em kN/m²: NBR 6118:2023 8.2.8 e 8.2.9."""
     e = m6118.modulo_secante(fck, agregado) * MPA_KN_M2
@@ -328,12 +336,23 @@ def resolver_snapshot(snap: ct.AnalysisSnapshot, caso: str, *, agregado: str = m
     mods = {m.id: tuple(m.fator_e * x for x in modulos(m.fck, agregado)) for m in snap.materiais}   # D-261
     offsets = {o.id: o.vetor for o in snap.offsets}
     q: dict[str, list[float]] = {}
+    pontuais: dict[str, list] = {}
     for c in snap.cargas:
-        if c.caso == caso:
+        if c.caso != caso:
+            continue
+        if c.trecho is None:
             acc = q.setdefault(c.barra_id, [0.0, 0.0, 0.0])
             for k in range(3):
                 acc[k] += c.q[k]
-    pontuais: dict[str, list] = {}
+            continue
+        # S.3e (D-184): uniforme no trecho (a, b) por quadratura de Gauss-Legendre de 3 pontos sobre a carga
+        # concentrada do núcleo; as forças de engastamento de carga concentrada são polinômios de grau ≤ 3 na posição,
+        # e a regra de 3 pontos é exata até o grau 5 (Abramowitz & Stegun, 25.4.29), então o resultado é exato
+        a, b = c.trecho
+        meia = (b - a) / 2
+        for xi, w in GAUSS_3:
+            f = tuple(w * meia * v for v in c.q)
+            pontuais.setdefault(c.barra_id, []).append((a + meia * (1.0 + xi), f, (0.0, 0.0, 0.0)))
     for c in snap.cargas_concentradas:
         if c.caso == caso:
             pontuais.setdefault(c.barra_id, []).append((c.posicao, tuple(c.forca), tuple(c.momento)))

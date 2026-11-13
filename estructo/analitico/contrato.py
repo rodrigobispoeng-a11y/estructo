@@ -11,8 +11,8 @@ import json
 from dataclasses import asdict, dataclass, field, replace
 from typing import Any
 
-VERSAO_ESQUEMA = 5       # 2: cargas nas barras (K.4b2), diafragma (K.2d); 3: cargas concentradas (S.3a); 4: mola G7 (S.2b2b-4);
-                         # 5: fator do módulo no material (D-261)
+VERSAO_ESQUEMA = 6       # 2: cargas nas barras (K.4b2), diafragma (K.2d); 3: cargas concentradas (S.3a); 4: mola G7 (S.2b2b-4);
+                         # 5: fator do módulo no material (D-261); 6: carga distribuída parcial (S.3e, D-184)
 GLS = ("UX", "UY", "UZ", "RX", "RY", "RZ")
 TODOS_GL = (True,) * 6
 CASAS = 9                 # arredondamento no JSON canônico e nos IDs (nm em m)
@@ -177,6 +177,8 @@ class CargaBarra:
     barra_id: str
     q: tuple[float, float, float]
     origem: tuple[OrigemAnalitica, ...]
+    # S.3e (D-184): (a, b) em m, medidos do início do trecho deformável ao longo dele; None = a barra inteira
+    trecho: tuple[float, float] | None = None
 
 
 @dataclass(frozen=True)

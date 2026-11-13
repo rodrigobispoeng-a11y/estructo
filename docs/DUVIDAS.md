@@ -661,6 +661,18 @@ Perguntas de produto ainda abertas no PLANEJAMENTO (seção 21): tipo de acesso 
 
 ## D-184 — Carga de outro elemento na barra de viga da grelha, na transferência ao pórtico (hipótese adotada, 12/11/2026, S.3b)
 
+- **Resposta (CT-D1, TQS V26.8.42, 13/11/2026, aplicada no S.3e):** a carga lançada sobre a viga, inteira ou em parte,
+  vai ao pórtico como carga distribuída parcial no trecho exato (FUZLL com a e b), não pela resultante. A carga linear
+  da laje que cai sobre o eixo da viga também passa à viga como carga parcial. No Estructo: `CargaBarra.trecho`
+  (contrato, versão 6), solver com a carga parcial integrada por Gauss-Legendre de 3 pontos (exata para as forças de
+  engastamento da carga concentrada, polinômios de grau ≤ 3), K.4d e escada com o pedaço sobre a viga no trecho exato
+  e a transferência projetando o trecho da barra da grelha na barra do pórtico. O que ficar fora de toda barra da viga
+  no pórtico segue pela resultante (caso raro, com o momento de transporte se os eixos não coincidem).
+- Hipótese que fica: o pedaço da carga linear que não cai sobre viga segue espalhado nas barras de laje (D-111),
+  inclusive o que passa da ponta da barra de viga (parede até a face externa do pilar, além do eixo dele) e o pedaço
+  atravessado na viga; a resultante fica, a posição desse resto é a da D-111. Pedaço sobre a viga mais curto que
+  1 µm também vai ao resto (o trecho é gravado com 9 casas).
+
 - A K.4d põe a parede que corre sobre a viga (e o S.3b trata do mesmo jeito a escada e qualquer carga de outro elemento
   aplicada na barra de viga da grelha) como carga uniforme na barra de viga da grelha. Na transferência, essa carga
   não passa por barra de laje: vai ao pórtico pela resultante, no meio do trecho deformável da barra da grelha, como

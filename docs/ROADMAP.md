@@ -391,7 +391,7 @@ Nenhuma tela mostra esforço, deslocamento ou reação antes do ADR do solver (G
   poligonal com J = 1·10⁻⁵ (D-180); base do pórtico pelos critérios e pelo pilar (aba Pórtico), molas P18 em kN, e
   elástico independente com G7 por viga, elástico contínuo com o G11 da laje (D-185, D-18); Tipo repetido com a
   mola da repetição típica (D1-4)
-- [ ] S.3e Carga parcial na viga (D-184): trecho da carga lançada na viga, distribuída no trecho exato no pórtico e
+- [x] S.3e Carga parcial na viga (D-184): trecho da carga lançada na viga, distribuída no trecho exato no pórtico e
   na grelha (contrato, solver, cargas, tela)
 - [ ] S.3f Flexibilização P1 no pórtico (D-183, D1-1): trecho de 0,10 m na ponta da viga com
   I = 0,75·Leqv·Capo³/12·Σ(1/L)/REDMOL·(E_grelha/E_pórtico), Leqv com o LEPMOV

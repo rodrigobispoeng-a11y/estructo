@@ -1756,6 +1756,21 @@ class JanelaPrincipal(QMainWindow):
             self.statusBar().showMessage(f"Próximo título disponível: {titulo} (Aplicar para confirmar)", 5000)
         elif acao == "padrao_titulo":
             self.editar_padroes_titulo(tipo)
+        elif acao == "etapas_muro":
+            self.editar_etapas_muro(objeto)
+
+    def editar_etapas_muro(self, objeto) -> None:
+        """P.6c7b: a tabela das etapas construtivas do muro; o OK aplica pelo comando de domínio `alterar` (painel com
+        `dominio`), uma ação só no Ctrl+Z."""
+        from estructo_ui.janelas.etapas_muro import JanelaEtapasMuro
+        muro = objeto.obj
+        edificio = next((e for e in self.projeto.edificios if any(
+            any(x is muro for x in p.muros) for p in e.pavimentos)), None)
+        self.janela_etapas_muro = janela = JanelaEtapasMuro(muro, edificio, self)
+        if janela.exec() and janela.alterado():
+            self._aplicar_pelo_dominio([objeto], {"etapas": janela.etapas()})
+            self._ao_clicar_no_3d(muro.id, False)            # o painel volta com o resumo novo
+        self.janela_etapas_muro = None
 
     def _edificio_selecionado(self):
         """Edifício do item escolhido na árvore; sem escolha, o do pavimento de trabalho."""

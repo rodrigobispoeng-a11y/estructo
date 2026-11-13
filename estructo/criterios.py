@@ -496,9 +496,23 @@ CATALOGO: tuple[DefinicaoCriterio, ...] = (
                       "Enchimentos (treliçada): folga entre blocos ao longo das vigotas", "Lajes: enchimentos",
                       0.0, 0.0, 0.5, "comprimento", "critério de modelagem (hipótese D-320)", _ENCH_ESC, ()),
     DefinicaoCriterio("lajes_enchimento_base_vigota", "Enchimentos (treliçada): largura da base da vigota",
-                      "Lajes: enchimentos", 0.12, 0.05, 0.40, "comprimento",
-                      "intereixo = largura inferior do bloco + base da vigota (telas do TQS, D-96); padrão a conferir "
-                      "(D-320)", _ENCH_ESC, ()),
+                      "Lajes: enchimentos", 0.13, 0.05, 0.40, "comprimento",
+                      "intereixo = largura inferior do bloco + base da vigota (telas do TQS, D-96); padrão 13 × 3 cm do "
+                      "Eng. Rodrigo, 13/11/2026 (D-320)", _ENCH_ESC, ()),
+    DefinicaoCriterio("lajes_enchimento_altura_vigota", "Enchimentos (treliçada): altura da base da vigota",
+                      "Lajes: enchimentos", 0.03, 0.01, 0.15, "comprimento",
+                      "padrão 13 × 3 cm do Eng. Rodrigo, 13/11/2026 (D-320)", _ENCH_ESC, ()),
+    # P.13d (pedido de 13/11/2026 12h56 Cuiabá): nervuras transversais (de travamento) nas lajes unidirecionais
+    # (treliçada e nervurada unidirecional): a primeira no meio do vão, depois a cada N blocos para os dois lados (pedido
+    # das 12h58). A faixa da nervura fica maciça e os blocos encostam nela; as sobras ficam nas pontas.
+    DefinicaoCriterio("lajes_enchimento_nervura_transversal_blocos",
+                      "Enchimentos (unidirecional): nervura transversal a cada quantos blocos (0 = sem nervura)",
+                      "Lajes: enchimentos", 0.0, 0.0, 50.0, "adimensional",
+                      "Eng. Rodrigo, 13/11/2026: a primeira no meio da laje, depois a cada N blocos (D-320)", _ENCH_ESC,
+                      ()),
+    DefinicaoCriterio("lajes_enchimento_nervura_transversal_largura",
+                      "Enchimentos (unidirecional): largura da nervura transversal", "Lajes: enchimentos", 0.10, 0.04,
+                      1.0, "comprimento", "critério de modelagem (hipótese D-320)", _ENCH_ESC, ()),
     DefinicaoCriterio("lajes_enchimento_capa_trelicada", "Enchimentos (treliçada): capa padrão", "Lajes: enchimentos",
                       0.04, 0.03, 0.30, "comprimento", "13.2.4.2 (mesa mínima de 4 cm)", _ENCH_ESC, ()),
     DefinicaoCriterio("lajes_enchimento_capa_nervurada", "Enchimentos (nervurada): capa padrão (item sem capa no "
@@ -639,7 +653,9 @@ _ELEMENTOS = {
                                            "lajes_enchimento_alinhamento_trelicada", "lajes_enchimento_folga_trelicada",
                                            "lajes_enchimento_base_vigota", "lajes_enchimento_capa_trelicada",
                                            "lajes_enchimento_capa_nervurada", "lajes_enchimento_pasta_tqs",
-                                           "lajes_enchimento_recorte_minimo", "lajes_enchimento_fabricantes_meia")},
+                                           "lajes_enchimento_recorte_minimo", "lajes_enchimento_fabricantes_meia",
+                                           "lajes_enchimento_altura_vigota", "lajes_enchimento_nervura_transversal_blocos",
+                                           "lajes_enchimento_nervura_transversal_largura")},
     "grelha_divisor_torcao_trelicadas": ("Análise", "Lajes"),
     "grelha_espacamento_trelicada": ("Análise", "Lajes"),
     "grelha_capitel_divisor_flexao": ("Análise", "Lajes"),

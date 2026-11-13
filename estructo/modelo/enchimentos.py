@@ -272,6 +272,10 @@ class CriteriosDistribuicao:
     folga: float = 0.0                      # m, entre blocos ao longo das vigotas (treliçada)
     fracionamento: str = FRACIONAMENTOS[0]  # o do item escolhido (D-320)
     recorte_minimo: float = 0.10            # m, menor lado de peça recortada (recorte livre)
+    # P.13d: nervuras transversais das lajes unidirecionais (faixas maciças perpendiculares às vigotas, em x da fôrma):
+    # a primeira no meio do vão, depois a cada `blocos_transversal` blocos para os dois lados; 0 = sem nervura
+    blocos_transversal: int = 0
+    largura_transversal: float = 0.10       # m
 
 
 CHAVES_CRITERIOS = {"Nervurada": "nervurada", "Treliçada": "trelicada"}
@@ -284,7 +288,41 @@ def criterios_do_tipo(tipo_laje: str, ler: Callable[[str], object]) -> Criterios
                                  float(ler(f"lajes_enchimento_afastamento_pilar_{t}")),
                                  str(ler(f"lajes_enchimento_alinhamento_{t}")),
                                  float(ler("lajes_enchimento_folga_trelicada")) if t == "trelicada" else 0.0,
-                                 recorte_minimo=float(ler("lajes_enchimento_recorte_minimo")))
+                                 recorte_minimo=float(ler("lajes_enchimento_recorte_minimo")),
+                                 blocos_transversal=int(round(float(ler("lajes_enchimento_nervura_transversal_blocos")))),
+                                 largura_transversal=float(ler("lajes_enchimento_nervura_transversal_largura")))
+
+
+def nervuras_transversais(minimo: float, maximo: float, comprimento_blocos: float, criterios: CriteriosDistribuicao
+                          ) -> list[float]:
+    """Eixos (x da fôrma) das nervuras transversais na faixa de `minimo` a `maximo` (P.13d, Eng. Rodrigo 13/11/2026):
+    a primeira no meio, as outras a cada N blocos para os dois lados. `comprimento_blocos` é o que N blocos ocupam
+    (N · passo − folga); o passo entre eixos é esse comprimento mais a largura da nervura. Só ficam as nervuras cuja
+    faixa cabe inteira entre `minimo` e `maximo`."""
+    n, b = int(criterios.blocos_transversal), criterios.largura_transversal
+    if n <= 0 or maximo - minimo < b:
+        return []
+    if not b > 0:
+        raise ValueError("largura da nervura transversal deve ser positiva")
+    meio, p = (minimo + maximo) / 2, comprimento_blocos + b
+    eixos = [meio]
+    k = 1
+    while meio - k * p - b / 2 >= minimo - TOL:
+        eixos += [meio - k * p, meio + k * p]
+        k += 1
+    return sorted(eixos)
+
+
+def _faixas(minimo: float, maximo: float, eixos: list[float], largura: float) -> list[tuple[float, float]]:
+    """Trechos de `minimo` a `maximo` entre as faixas maciças das nervuras transversais (eixo ± largura/2)."""
+    saida, inicio = [], minimo
+    for e in sorted(eixos):
+        if e - largura / 2 > inicio + TOL:
+            saida.append((inicio, e - largura / 2))
+        inicio = max(inicio, e + largura / 2)
+    if maximo > inicio + TOL:
+        saida.append((inicio, maximo))
+    return saida
 
 
 def _inicios(minimo: float, maximo: float, extensao: float, p: float, alinhamento: str) -> list[float]:
@@ -329,10 +367,38 @@ def distribuir(contorno: Sequence[Ponto], forma: FormaNervura, angulo: float = 0
         raise ValueError(f"fracionamento {criterios.fracionamento!r} (use {', '.join(FRACIONAMENTOS)})")
     inteiras = criterios.fracionamento == FRACIONAMENTOS[0]
     ys_ = _inicios(caixa[1], caixa[3], ey, py, criterios.alinhamento)
-    xs_ = _inicios(caixa[0], caixa[2], ex, px, criterios.alinhamento)
     if not inteiras:                                # D-320: peças fracionadas também nas células das pontas
         ys_ = _pontas(ys_, caixa[1], caixa[3], py, ey)
-        xs_ = _pontas(xs_, caixa[0], caixa[2], px, ex)
+    faixas = [(caixa[0], caixa[2], regiao, criterios.alinhamento)]
+    if forma.tipo != "bidirecional" and criterios.blocos_transversal > 0:
+        # P.13d: a primeira nervura no meio do vão da laje; os blocos encostam nas nervuras e as sobras ficam nas pontas
+        lx = [x for x, _ in local(contorno)]
+        n = int(criterios.blocos_transversal)
+        eixos = nervuras_transversais(min(lx), max(lx), n * px - criterios.folga, criterios)
+        meio = (min(lx) + max(lx)) / 2
+        faixas = []
+        for a, b in _faixas(caixa[0], caixa[2], eixos, criterios.largura_transversal):
+            pc = pyclipper.Pyclipper()
+            pc.AddPath(_int([(a, caixa[1] - 1), (b, caixa[1] - 1), (b, caixa[3] + 1), (a, caixa[3] + 1)]),
+                       pyclipper.PT_CLIP, True)
+            pc.AddPaths(regiao, pyclipper.PT_SUBJECT, True)
+            parte = pc.Execute(pyclipper.CT_INTERSECTION, pyclipper.PFT_NONZERO, pyclipper.PFT_NONZERO)
+            if parte:
+                faixas.append((a, b, parte, "da direita" if (a + b) / 2 < meio else "a partir do canto"))
+    saida = []
+    for a, b, regiao, alinhamento in faixas:
+        if alinhamento == "da direita":             # trecho antes do meio: a malha parte da nervura, para a esquerda
+            xs_ = [a + b - x for x in reversed(_inicios(a, b, ex, px, "a partir do canto"))]
+        else:
+            xs_ = _inicios(a, b, ex, px, alinhamento)
+        if not inteiras:
+            xs_ = _pontas(xs_, a, b, px, ex)
+        saida += _na_faixa(ys_, xs_, ex, ey, px, py, regiao, forma, angulo, centro, criterios, inteiras)
+    return saida
+
+
+def _na_faixa(ys_, xs_, ex, ey, px, py, regiao, forma, angulo, centro, criterios, inteiras) -> list:
+    from estructo.modelo.elementos import VazioLaje
     saida = []
     for cy in ys_:
         for cx in xs_:

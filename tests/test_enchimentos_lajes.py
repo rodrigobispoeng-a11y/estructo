@@ -6,6 +6,7 @@ na região útil, D-320). Fôrmas de teste com medidas redondas, não de fabrica
 from __future__ import annotations
 
 import math
+from dataclasses import replace
 
 import pytest
 
@@ -314,3 +315,48 @@ def test_fabricante_com_meia_cubeta_pelo_criterio():
 def replace_fab(fc, fabricante):
     from dataclasses import replace
     return replace(fc, fabricante=fabricante)
+
+
+# --- P.13d: nervuras transversais das lajes unidirecionais (Eng. Rodrigo, 13/11/2026 12h56 e 12h58: a primeira no
+# meio da laje, depois a cada N blocos) -----------------------------------------------------------------------------
+def _eps():
+    from estructo.tqs.catalogo_lajes import Enchimento
+    return en.item_de_enchimento_tqs(Enchimento("teste", "EPS 8", 0.08, 0.30, 0.25, 1.00, 0.0, 0.15), 0.12)
+
+
+def test_eixos_das_nervuras_transversais():
+    # Vão 0 a 9,0, a cada 2 blocos de 1,00 (ocupam 2,00), nervura de 0,10: passo entre eixos 2,10. Meio 4,5;
+    # 4,5 ± 2,1 = 2,4 e 6,6; 4,5 ± 4,2 = 0,3 e 8,7 (faixa 0,25 a 0,35, cabe); 4,5 ± 6,3 sai do vão.
+    crit = en.CriteriosDistribuicao(blocos_transversal=2, largura_transversal=0.10)
+    assert en.nervuras_transversais(0.0, 9.0, 2.0, crit) == pytest.approx([0.3, 2.4, 4.5, 6.6, 8.7])
+    assert en.nervuras_transversais(0.0, 9.0, 2.0, en.CriteriosDistribuicao()) == []
+
+
+def test_trelicada_com_nervura_transversal_a_cada_dois_blocos():
+    # Laje 6,1 × 3,0, blocos de 1,00, a cada 2 blocos, nervura de 0,10. Meio 3,05, passo 2,10: eixos 0,95; 3,05; 5,15
+    # (faixas maciças 0,90–1,00; 3,00–3,10; 5,10–5,20). Trechos: [0; 0,9] sem bloco inteiro; [1,0; 3,0] com 2 blocos
+    # encostados na nervura do meio (centros 2,5 e 1,5); [3,1; 5,1] com 3,6 e 4,6; [5,2; 6,1] sem bloco inteiro.
+    # Em y, 7 fileiras (intereixo 0,42). Só inteiros: 4 · 7 = 28.
+    crit = en.CriteriosDistribuicao(blocos_transversal=2, largura_transversal=0.10)
+    laje = [(0, 0), (6.1, 0), (6.1, 3.0), (0, 3.0)]
+    vazios = en.distribuir(laje, _eps().forma, 0.0, crit)
+    assert len(vazios) == 28
+    assert sorted({round(v.centro[0], 4) for v in vazios}) == [1.5, 2.5, 3.6, 4.6]
+    # EPS com recorte livre: as pontas de 0,90 (≥ 0,10) ganham um bloco cortado cada (centros 0,45 e 5,65); a sobra
+    # de 0,09 em cada lado em y fica maciça (< 0,10). Total 6 · 7 = 42.
+    eps = en.distribuir(laje, _eps().forma, 0.0, replace(crit, fracionamento="recorte livre"))
+    assert len(eps) == 42
+    assert sorted({round(v.centro[0], 4) for v in eps}) == [0.45, 1.5, 2.5, 3.6, 4.6, 5.65]
+
+
+def test_nervura_transversal_nao_mexe_na_bidirecional():
+    crit = en.CriteriosDistribuicao(blocos_transversal=2)
+    assert _centros(en.distribuir(RET, CUBETA, 0.0, crit)) == _centros(en.distribuir(RET, CUBETA, 0.0))
+
+
+def test_criterios_padrao_da_vigota_e_das_nervuras_transversais():
+    from estructo import criterios as cr
+    assert cr.POR_CHAVE["lajes_enchimento_base_vigota"].padrao == pytest.approx(0.13)       # Eng. Rodrigo: 13 × 3 cm
+    assert cr.POR_CHAVE["lajes_enchimento_altura_vigota"].padrao == pytest.approx(0.03)
+    c = en.criterios_do_tipo("Treliçada", lambda k: cr.POR_CHAVE[k].padrao)
+    assert c.blocos_transversal == 0 and c.largura_transversal == pytest.approx(0.10)

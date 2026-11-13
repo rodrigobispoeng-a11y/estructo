@@ -745,6 +745,8 @@ dos apps da família como referência de aceite. Só DXF até o ADR da bibliotec
   - [ ] P.13b Cubetas no 3D e nas fôrmas (DXF), inspector com posição e tamanho, copiar e espelhar cubetas
   - [x] P.13c Peças menores nas bordas pelo fabricante (D-320, resposta de 13/11/2026 16h50): meia cubeta (Atex),
     só inteiras (Impacto/PavPlus), recorte livre do EPS da treliçada
+  - [x] P.13d Nervuras transversais das lajes unidirecionais (pedido de 13/11/2026 16h56 e 16h58): a primeira no meio
+    da laje, depois a cada N blocos (critério); base da vigota padrão 13 × 3 cm (D-320)
 - [ ] P.12 Calculadora (pedido do Eng. Rodrigo de 13/11/2026): aba Calculadora na etapa Ferramentas, com calculadoras
   de dimensionamento isolado de elementos, fora do fluxo do modelo, como os apps da família (viga, pilar, laje, punção,
   sapata, viga alavanca, bloco sobre estacas, muro de arrimo, escada, viga e laje protendidas)

@@ -331,7 +331,7 @@ def d_linha_padrao(bloco: Bloco, phi: float = 0.025) -> float:
 
 def montar(bloco: Bloco, carga: Carregamento, reacoes: ResultadoReacoes, beta: float = 0.85,
            d_linha: float | None = None, tirantes: str = "contorno", tg_min: float = TG_MIN,
-           arranques: dict | None = None) -> ModeloBT:
+           arranques: dict | None = None, momento_nao_absorvido: str = "travamento") -> ModeloBT:
     """B3, passos 1 a 3 do cabeçalho. `reacoes` deve vir do mesmo carregamento sem o peso próprio (o peso próprio vai
     direto às estacas e não passa pelas bielas, D-206). `arranques`: id do pilar → `ArranquePilar` no sistema do bloco
     (`arranque.no_bloco`); com a combinação `carga.nome`, a parte tracionada do pilar vem das barras (Q.5d3)."""
@@ -346,8 +346,19 @@ def montar(bloco: Bloco, carga: Carregamento, reacoes: ResultadoReacoes, beta: f
                             "só por força (nó articulado) e não fecha o equilíbrio: modelo de bielas com engaste "
                             "fica para o Q.5d2")
     pilares = {p.id: p for p in bloco.pilares}
-    if any(reacoes.nao_absorvido_momento) and len(carga.esforcos) > 1:
-        raise ForaDoDominio("momento não absorvido pelas estacas com mais de um pilar: prever travamento antes")
+    m_nao = np.array(reacoes.nao_absorvido_momento, dtype=float)
+    if np.any(m_nao):
+        # D-210 (hipótese, critério `blocos_momento_nao_absorvido`): o momento que as estacas não absorvem sai da
+        # treliça e vai às vigas de travamento; com vários pilares, rateado entre eles pelo peso |N|/Σ|N| (a soma das
+        # parcelas é o total, então o equilíbrio da treliça com as reações das estacas se mantém)
+        if momento_nao_absorvido == "recusar":
+            raise ForaDoDominio("momento não absorvido pelas estacas: prever travamento (D-210)")
+        if momento_nao_absorvido != "travamento":
+            raise ValueError(f"momento não absorvido: opção desconhecida ({momento_nao_absorvido})")
+        avisos.append(f"momento não absorvido pelas estacas (Mx = {m_nao[0]:.1f}, My = {m_nao[1]:.1f}, T = "
+                      f"{m_nao[2]:.1f} kN·m) levado às vigas de travamento, fora da treliça (D-210)"
+                      + (", rateado entre os pilares pela parcela de cada um" if len(carga.esforcos) > 1 else ""))
+    parcela_nao = _rateio_nao_absorvido(bloco, carga, reacoes, m_nao)
     # nós das estacas: no eixo da estaca, na cota do tirante; a normal passa pelo nó (sem braço novo)
     fh = np.array(reacoes.nao_absorvido_forca)
     n_est = len(bloco.estacas)
@@ -382,10 +393,10 @@ def montar(bloco: Bloco, carga: Carregamento, reacoes: ResultadoReacoes, beta: f
         T = e.T
         w = pesos[pid]
         Mx, My, T = Mx - erro[0] * w, My - erro[1] * w, T - erro[2] * w
-        if any(reacoes.nao_absorvido_momento):          # um pilar: o que vai ao travamento sai da treliça (D-210)
-            Mx -= reacoes.nao_absorvido_momento[0]
-            My -= reacoes.nao_absorvido_momento[1]
-            T -= reacoes.nao_absorvido_momento[2]
+        if np.any(m_nao):                               # o que vai ao travamento sai da treliça (D-210)
+            Mx -= parcela_nao[pid][0]
+            My -= parcela_nao[pid][1]
+            T -= parcela_nao[pid][2]
         arr_p = (arranques or {}).get(pid)
         if arr_p is not None and carga.nome not in arr_p.forcas:
             avisos.append(f"pilar {pid}: o arranque não tem a combinação {carga.nome}; tensão linear provisória")
@@ -514,6 +525,33 @@ def montar(bloco: Bloco, carga: Carregamento, reacoes: ResultadoReacoes, beta: f
         barras += [Barra(k, k2, "tirante") for k2, _ in arr[a + 1:]]
     barras += [Barra(k, j, "suspensao") for k, j in susp] + [Barra(i, k, "arranque") for k, i in arr]
     return ModeloBT(tuple(nos), tuple(barras), dl, beta * d, tuple(avisos))
+
+
+def _rateio_nao_absorvido(bloco: Bloco, carga: Carregamento, reacoes: ResultadoReacoes, m_nao) -> dict:
+    """D-210: parcela do momento não absorvido que sai de cada pilar. Em cada eixo k com momento não absorvido, cada
+    pilar entrega a sua contribuição ao momento em O nesse eixo, M_O,i = M_i + (P_i − O) × F_i (estática), na
+    proporção m_nao[k]·M_O,i[k]/Σ M_O,i[k] (a soma das parcelas é m_nao[k], então o equilíbrio se mantém). Com estacas
+    verticais as direções sem rigidez são os próprios eixos e cada pilar devolve só o que ele causou; se Σ M_O,i[k]
+    for nulo, o rateio é pelo peso |N|/Σ|N|."""
+    O = np.array(reacoes.origem)
+    pilares = {p.id: p for p in bloco.pilares}
+    contrib = {}
+    for pid, e in carga.esforcos.items():
+        p = pilares[pid]
+        r = np.array([p.x, p.y, bloco.altura]) - O
+        contrib[pid] = np.array([e.Mx, e.My, e.T]) + np.cross(r, np.array([e.Vx, e.Vy, -e.N]))
+    n_abs = sum(abs(e.N) for e in carga.esforcos.values())
+    pesos = {pid: (abs(e.N) / n_abs if n_abs > 0 else 1.0 / len(carga.esforcos)) for pid, e in carga.esforcos.items()}
+    saida = {pid: np.zeros(3) for pid in carga.esforcos}
+    for k in range(3):
+        if abs(m_nao[k]) < 1e-12:
+            continue
+        soma = sum(c[k] for c in contrib.values())
+        escala = max(abs(m_nao[k]), max(abs(c[k]) for c in contrib.values()), 1e-12)
+        for pid in saida:
+            saida[pid][k] = (m_nao[k] * contrib[pid][k] / soma if abs(soma) > 1e-9 * escala
+                             else m_nao[k] * pesos[pid])
+    return saida
 
 
 def _partes_lineares(poli, N, Mx, My) -> list:
@@ -718,8 +756,9 @@ def _tensoes_biela(modelo, barras, t, U, k) -> tuple[float | None, float | None]
 
 def calcular(bloco: Bloco, carga: Carregamento, solucao: str = "elástica", beta: float = 0.85,
              d_linha: float | None = None, tirantes: str = "contorno", tg_min: float = TG_MIN,
-             arranques: dict | None = None) -> ResultadoBT:
+             arranques: dict | None = None, momento_nao_absorvido: str = "travamento") -> ResultadoBT:
     """Atalho: reações pelo R2 (só cargas dos pilares), montagem e solução."""
     so_pilares = replace(carga, com_peso_proprio=False)
     reac = rigido_6gl(bloco, so_pilares)
-    return resolver(montar(bloco, so_pilares, reac, beta, d_linha, tirantes, tg_min, arranques), bloco, solucao)
+    return resolver(montar(bloco, so_pilares, reac, beta, d_linha, tirantes, tg_min, arranques,
+                           momento_nao_absorvido), bloco, solucao)

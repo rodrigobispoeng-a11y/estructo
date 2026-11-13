@@ -411,6 +411,11 @@ CATALOGO: tuple[DefinicaoCriterio, ...] = (
     DefinicaoCriterio("blocos_tirantes", "Blocos: tirantes inferiores entre as estacas", "Blocos sobre estacas",
                       "contorno", 0.0, 0.0, "adimensional", "ADR-0010 (B3: contorno, Delaunay ou todas)", _B_ESC,
                       _BLOCOS, tipo="escolha", opcoes=("contorno", "delaunay", "todas")),
+    DefinicaoCriterio("blocos_momento_nao_absorvido", "Blocos: momento que as estacas não absorvem",
+                      "Blocos sobre estacas", "travamento", 0.0, 0.0, "adimensional",
+                      "D-210 (1 e 2 estacas ou estacas alinhadas: o momento vai às vigas de travamento, rateado entre "
+                      "os pilares por |N|; ou recusar o bloco)", _B_ESC, _BLOCOS, tipo="escolha",
+                      opcoes=("travamento", "recusar")),
     DefinicaoCriterio("blocos_fator_horizontal", "Blocos: fator da carga admissível nas combinações com ação "
                       "horizontal", "Blocos sobre estacas", 1.0, 1.0, 1.3, "adimensional",
                       "hipótese conservadora até a D-201", _B_ESC, _BLOCOS),
@@ -583,7 +588,7 @@ _ELEMENTOS = {
                                    "blocos_fracao_distribuicao", "blocos_consumo_cimento", "blocos_wk_pele",
                                    "blocos_phi_pele", "blocos_phi_tirante", "blocos_phi_d_linha",
                                    "blocos_metodo_reacoes", "blocos_estacas_sem_tracao", "blocos_solucao_trelica",
-                                   "blocos_tirantes")},
+                                   "blocos_tirantes", "blocos_momento_nao_absorvido")},
     "bitolas_disponiveis": ("Armações", "Preferências do usuário"),   # P.8a
 }
 CATALOGO = tuple(DefinicaoCriterio(**{**d.__dict__, "elementos": _ELEMENTOS.get(d.chave, ("Gerais",))})

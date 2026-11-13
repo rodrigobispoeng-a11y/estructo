@@ -7,15 +7,18 @@ independentes, calculados à mão ou tirados de livro:
    - membrana: u = 10⁻³(x + y/2), v = 10⁻³(y + x/2) nos nós do contorno; nos internos, o mesmo campo; tensões
      σx = σy = 1333, τxy = 400 (E/(1 − ν²)·(εx + ν·εy) = 10⁶/0,9375·1,25·10⁻³ = 1333,3; G·γ = 400 000·10⁻³ = 400);
    - flexão: w = 10⁻³(x² + xy + y²)/2, θx = ∂w/∂y, θy = −∂w/∂x no contorno; nos internos, o mesmo campo; momentos
-     por metro mx = my = 1,111·10⁻⁷ e mxy = 3,333·10⁻⁸ (D = E·t³/(12(1 − ν²)) = 8,889·10⁻⁵; κx = θy,x = −10⁻³,
-     κy = −θx,y = −10⁻³, κxy = θy,y − θx,x = −10⁻³; mx = D(κx + ν·κy) = −1,111·10⁻⁷ etc., com o sinal do campo).
+     por metro mx = my = −1,111·10⁻⁷ e mxy = −3,333·10⁻⁸ (D = E·t³/(12(1 − ν²)) = 8,889·10⁻⁵; κx = θy,x = −10⁻³,
+     κy = −θx,y = −10⁻³, κxy = θy,y − θx,x = −10⁻³; mx = D(κx + ν·κy), mxy = D(1 − ν)/2·κxy);
+   - drilling: u = 10⁻³(x + 0,2y), v = 10⁻³(y + 0,6x), θz = ω = ½(v,x − u,y) = 2·10⁻⁴ no contorno; nos internos, o
+     mesmo campo e θz = ω; σx = σy = 1333,3 e τxy = G·γxy = 400 000·0,8·10⁻³ = 320.
 2. Placa quadrada de lado a, fina (a/t = 100), sob pressão uniforme q, ν = 0,3 (Timoshenko e Woinowsky-Krieger,
    *Theory of Plates and Shells*, 2.ª ed., 1959): flecha no centro w = 0,00406·q·a⁴/D apoiada (tabela 8) e
    0,00126·q·a⁴/D engastada (tabela 35).
 3. Placa em balanço (faixa de largura b, ν = 0, comprimento L) sob pressão triangular de p0 no engaste a 0 na ponta,
    como o empuxo num muro: flecha da ponta p0·b·L⁴/(30·E·I) (carga triangular com o máximo no engaste) + parcela de
    cortante ∫V/(κ·G·A) = p0·b·L²/6/(κ·G·b·t), com I = b·t³/12. Viga de Timoshenko e Gere,
-   *Mechanics of Materials*, tabela de vigas em balanço.
+   *Mechanics of Materials*, tabela de vigas em balanço. Na seção y: M(y) = −p0(L − y)³/(6L) por metro (traciona a
+   face −z, oposta à pressão: my < 0 na convenção do elemento) e V(y) = dM/dy = p0(L − y)²/(2L).
 4. Viga-parede em balanço no plano (MacNeal e Harder, viga reta, cortante no plano): L = 6, altura 0,2, t = 0,1,
    E = 10⁷, ν = 0,3, P = 1 na ponta: δ = P·L³/(3·E·I) + P·L/(κ·G·A) = 0,1080 + 0,0001 = 0,1081 (o valor de
    referência do artigo).
@@ -165,7 +168,9 @@ def test_placa_em_balanco_sob_empuxo_triangular():
     # momento por metro no centro do primeiro elemento (y = yc): M = ∫ p(s)·(s − yc) ds de yc a L = p0·(L − yc)³/(6·L)
     yc = L / ny / 2
     m_c = p0 * (L - yc) ** 3 / (6 * L)
-    assert abs(r.cascas[0]["my"]) == pytest.approx(m_c, rel=0.02)
+    assert r.cascas[0]["my"] == pytest.approx(-m_c, rel=0.02)
+    assert r.cascas[0]["qy"] == pytest.approx(p0 * (L - yc) ** 2 / (2 * L), rel=0.02)
+    assert abs(r.cascas[0]["mx"]) < 1e-6 * m_c and abs(r.cascas[0]["qx"]) < 1e-6 * m_c
 
 
 def test_viga_parede_em_balanco_no_plano():
@@ -231,3 +236,117 @@ def test_recusas():
     nos = [(0, 0, 0), (1, 0, 0), (1, 1, 0), (0, 1, 0)]
     with pytest.raises(ValueError, match="inválidos"):
         nu.resolver(nu.Problema(nos, [], cascas=[cs.Casca((0, 1, 2, 3), 1e7, 0.6, 0.1)]))
+
+
+def test_remendo_de_membrana_com_rotacao_no_plano():
+    """Remendo com ω ≠ 0 (item 1, drilling): θz livre nos nós internos converge para ω do campo."""
+    nos, quads = _patch()
+    cascas = [cs.Casca(q, 1e6, 0.25, 0.001) for q in quads]
+    campo = lambda x, y: (1e-3 * (x + 0.2 * y), 1e-3 * (y + 0.6 * x))   # noqa: E731
+    omega = 0.5 * (0.6e-3 - 0.2e-3)
+    p = nu.Problema(nos, [], cascas=cascas)
+    kmola = 1e12
+    for k in range(8):
+        p.restricoes[k] = (False, False, True, True, True, False)
+    for k in range(4):
+        u, v = campo(*nos[k][:2])
+        p.molas[k] = (kmola, kmola, 0, 0, 0, kmola)
+        p.cargas[k] = (kmola * u, kmola * v, 0, 0, 0, kmola * omega)
+    r = nu.resolver(p)
+    for k in range(4, 8):
+        u, v = campo(*nos[k][:2])
+        assert r.deslocamentos[k][0] == pytest.approx(u, rel=1e-6)
+        assert r.deslocamentos[k][1] == pytest.approx(v, rel=1e-6)
+        assert r.deslocamentos[k][5] == pytest.approx(omega, rel=1e-6)
+    for e in r.cascas:
+        rot = np.array(e["eixos"]).reshape(3, 3)[:2, :2]
+        s_loc = rot @ np.array([[1333.3333, 320.0], [320.0, 1333.3333]]) @ rot.T
+        assert e["nx"] / 0.001 == pytest.approx(s_loc[0, 0], rel=1e-5)
+        assert e["ny"] / 0.001 == pytest.approx(s_loc[1, 1], rel=1e-5)
+        assert e["nxy"] / 0.001 == pytest.approx(s_loc[0, 1], rel=1e-5)
+
+
+def test_modos_de_corpo_rigido_do_elemento_distorcido():
+    """Quadrilátero distorcido e girado no espaço: K local tem exatamente 6 autovalores nulos (os movimentos de corpo
+    rígido) e nenhum modo espúrio; os 6 modos de corpo rígido globais (3 translações, 3 rotações com θ = ω) dão K·u = 0."""
+    plano = np.array([(0.0, 0.0), (1.3, 0.1), (1.0, 0.9), (-0.2, 1.1)])
+    rot = np.linalg.qr(np.array([[0.3, -0.5, 0.8], [0.9, 0.2, -0.1], [0.1, 0.8, 0.6]]))[0]
+    nos = [tuple(rot @ np.array([x, y, 0.0]) + np.array([5.0, -2.0, 3.0])) for x, y in plano]
+    loc = cs._Local(cs.Casca((0, 1, 2, 3), 2.5e7, 0.2, 0.15), nos)
+    ev = np.linalg.eigvalsh(loc.k)
+    assert np.sum(np.abs(ev) < 1e-9 * ev.max()) == 6
+    assert ev.min() > -1e-9 * ev.max()
+    kg = loc.t.T @ loc.k @ loc.t
+    x = np.array(nos)
+    for modo in range(6):
+        u = np.zeros(24)
+        for a in range(4):
+            if modo < 3:
+                u[6 * a + modo] = 1.0
+            else:
+                w = np.eye(3)[modo - 3]
+                u[6 * a:6 * a + 3] = np.cross(w, x[a])
+                u[6 * a + 3:6 * a + 6] = w
+        assert np.linalg.norm(kg @ u) < 1e-8 * np.abs(kg).max()
+
+
+def test_placa_apoiada_em_malha_distorcida():
+    """Item 2 com os nós internos deslocados ±h/4 (padrão alternado): flecha no centro 0,00406 a 3 %."""
+    n, a, t, e, nu_, q = 16, 1.0, 0.01, 1e7, 0.3, 1.0
+    h = a / n
+    nos = []
+    for j in range(n + 1):
+        for i in range(n + 1):
+            dx = dy = 0.0
+            if 0 < i < n and 0 < j < n and (i, j) != (n // 2, n // 2):
+                dx = 0.25 * h * (1 if (i + j) % 2 else -1)
+                dy = 0.25 * h * (1 if i % 2 else -1)
+            nos.append((i * h + dx, j * h + dy, 0.0))
+    idx = lambda i, j: j * (n + 1) + i   # noqa: E731
+    cascas = [cs.Casca((idx(i, j), idx(i + 1, j), idx(i + 1, j + 1), idx(i, j + 1)), e, nu_, t, (q,) * 4)
+              for j in range(n) for i in range(n)]
+    p = nu.Problema(nos, [], cascas=cascas)
+    for k in range(len(nos)):
+        i, j = k % (n + 1), k // (n + 1)
+        r = [True, True, False, False, False, True]
+        if i in (0, n):
+            r[2] = r[3] = True
+        if j in (0, n):
+            r[2] = r[4] = True
+        p.restricoes[k] = tuple(r)
+    d = e * t ** 3 / (12 * (1 - nu_ ** 2))
+    w = nu.resolver(p).deslocamentos[idx(n // 2, n // 2)][2]
+    assert w / (q * a ** 4 / d) == pytest.approx(0.00406, rel=0.03)
+
+
+def _barra_na_parede(n, elos):
+    """Parede 2 × 2 (t = 0,2) no plano XY, engastada no bordo x = −2; barra de 2 m saindo do nó (0, 0) no plano,
+    carga P = 1 na ponta em Y. elos: liga o nó da barra aos nós do bordo x = 0 com |y| ≤ 0,25 (seção de 0,5 m)."""
+    e, t = 2.5e7, 0.2
+    nos = [(-2.0 + 2.0 * i / n, -1.0 + 2.0 * j / n, 0.0) for j in range(n + 1) for i in range(n + 1)]
+    idx = lambda i, j: j * (n + 1) + i   # noqa: E731
+    cascas = [cs.Casca((idx(i, j), idx(i + 1, j), idx(i + 1, j + 1), idx(i, j + 1)), e, 0.2, t)
+              for j in range(n) for i in range(n)]
+    nos.append((2.0, 0.0, 0.0))
+    ponta, raiz = len(nos) - 1, idx(n, n // 2)
+    ib = 0.2 * 0.5 ** 3 / 12
+    barra = nu.Elemento(raiz, ponta, e, e / 2.4, 0.1, ib, ib, 1e-3)
+    p = nu.Problema(nos, [barra], cascas=cascas)
+    for k, (x, y, _z) in enumerate(nos[:-1]):
+        p.restricoes[k] = PRESO if x == -2.0 else (False, False, True, True, True, False)
+    p.restricoes[ponta] = (False, False, True, True, True, False)
+    p.cargas[ponta] = (0, 1.0, 0, 0, 0, 0)
+    if elos:
+        p.ligacoes = [nu.Ligacao(raiz, idx(n, j), (True, True, False, False, False, True)) for j in range(n + 1)
+                      if j != n // 2 and abs(nos[idx(n, j)][1]) <= 0.25 + 1e-9]
+    r = nu.resolver(p)
+    return (r.deslocamentos[ponta][1] - r.deslocamentos[raiz][1]) / (1.0 * 2.0 ** 3 / (3 * e * ib))
+
+
+def test_drilling_nao_engasta_barra_no_plano():
+    """Comportamento declarado na docstring de casca.py: a barra ligada a um só nó, no plano da parede, fica
+    praticamente rotulada (a flecha relativa da ponta passa muito de P·L³/(3EI) e cresce com o refino); com elos
+    rígidos na altura da seção (S.7b), volta a perto do engaste."""
+    so_no = [_barra_na_parede(n, False) for n in (4, 8, 16)]
+    assert so_no[0] > 3.0 and so_no[2] > so_no[1] > so_no[0]
+    assert 1.0 < _barra_na_parede(16, True) < 1.3

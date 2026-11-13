@@ -11,7 +11,12 @@ Formulação, no plano médio do elemento (eixos locais abaixo):
   teste de remendo; os modos são condensados no elemento.
 - GL de rotação no plano (drilling): penalidade de Hughes e Brezzi (1989), γ·t·∫(θz − ω)² dA, com
   ω = ½(∂v/∂x − ∂u/∂y) da parte compatível e γ = FATOR_DRILLING·G (Ibrahimbegovic, Taylor e Wilson, 1990, usam o mesmo
-  funcional). Liga a viga engastada na parede e tira a singularidade do GL θz da malha plana.
+  funcional). Só tira a singularidade do GL θz da malha plana: NÃO transmite momento de uma barra ligada a um nó no
+  plano da parede (momento concentrado num contínuo é singular; com γ pequeno a ligação é, na prática, uma rótula, e
+  piora com o refino). A ligação barra–parede no plano é feita no S.7b por elos rígidos distribuídos na altura da
+  seção (ADR-0012). FATOR_DRILLING = 1e-3: penalidade pequena, escolhida pelo teste da viga-parede em balanço; com
+  γ = G (fator 1) a penalidade, integrada em 2 × 2 com θz bilinear, trava a membrana (a viga-parede dá 0,0317 m contra
+  0,1081 m do oráculo; com 0,1·G, 0,0866 m); com 1e-3 dá 0,1071 m (test_casca_s7b0).
 - Integração de Gauss 2 × 2 em todos os termos.
 
 Eixos locais: e3 = normal pela regra da mão direita na ordem dos nós (1-2-3-4), e1 = direção média dos lados 1→2 e
@@ -28,7 +33,7 @@ from dataclasses import dataclass
 
 import numpy as np
 
-FATOR_DRILLING = 1e-3          # γ / G da penalidade do drilling (ADR-0012; conferido nos oráculos do S.7b0)
+FATOR_DRILLING = 1e-3
 EMPENAMENTO_MAXIMO = 1e-3      # distância de um nó ao plano médio / maior diagonal
 KAPPA = 5.0 / 6.0              # fator de cortante transversal (Reissner-Mindlin)
 _G = 1.0 / np.sqrt(3.0)

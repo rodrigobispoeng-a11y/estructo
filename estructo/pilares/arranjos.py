@@ -145,7 +145,8 @@ def _primeira_falha_de_secao(secao, secoes) -> str | None:
 
 def menor_arranjo(lance, esforcos, rotacao: float, *, metodo: str, bitolas=BITOLAS_PADRAO, cobrimento: float = 0.03,
                   estribo_mm: float = 5.0, dmax_agregado_mm: float = 19.0, emenda_traspasse: bool = True,
-                  fator_vertice: float = 1.25, torcao: dict | None = None, **kw_lance) -> Escolha:
+                  fator_vertice: float = 1.25, torcao: dict | None = None, gama_n: float = 1.0,
+                  **kw_lance) -> Escolha:
     """Arranjo de menor peso do catálogo que passa no detalhamento (U.10a) e em todas as seções do lance (U.9c).
 
     `lance.secao` dá o concreto e o contorno (retângulo b × h centrado, b em x, lidos da própria seção); as barras
@@ -153,7 +154,10 @@ def menor_arranjo(lance, esforcos, rotacao: float, *, metodo: str, bitolas=BITOL
     Com o N-M-1/r as seções dependem da armadura e são refeitas por arranjo; com os outros métodos do pilar-padrão
     são calculadas uma vez. `kw_lance` vai para `secoes_lance.analisar_lance_pilar_padrao`.
     `torcao` (U.10b2a): {combinação: (Asl/ue, (lx, ly))}; as seções de cada combinação são verificadas sem a armadura de
-    torção (`secao_sem_torcao`, 17.7.1.2), e o resultado da Escolha traz esses aproveitamentos."""
+    torção (`secao_sem_torcao`, 17.7.1.2), e o resultado da Escolha traz esses aproveitamentos.
+    `gama_n` (U.10d, 13.2.3; D-300): as seções do lance são a envoltória de duas leituras, verificadas juntas:
+    (a) N e Md,tot finais (já com a 2ª ordem) × γn e (b) a 2ª ordem calculada com os esforços de entrada × γn. A
+    leitura (b) governa no N-M-1/r e a (a) na curvatura aproximada; no κ as duas coincidem (CONSERVADOR)."""
     from estructo.pilares.obliqua import METODO_NM1R
     from estructo.pilares.pilar_padrao import ForaDoDominio
     from estructo.pilares.secoes_lance import (
@@ -178,14 +182,14 @@ def menor_arranjo(lance, esforcos, rotacao: float, *, metodo: str, bitolas=BITOL
     secoes = None
     if metodo != METODO_NM1R:                    # Md,tot não depende da armadura
         _, la0 = com(cat[0])
-        secoes, _ = analisar_lance_pilar_padrao(la0, esforcos, rotacao, metodo=metodo, verificar=False, **kw_lance)
+        secoes = _secoes_gama_n(la0, esforcos, rotacao, metodo, gama_n, kw_lance)
     nd = max((s.n for s in secoes), default=0.0) if secoes is not None else None
     recusados = []
     for arr in cat:
         sec, la = com(arr)
         if secoes is None or metodo == METODO_NM1R:
             try:
-                ss, _ = analisar_lance_pilar_padrao(la, esforcos, rotacao, metodo=metodo, verificar=False, **kw_lance)
+                ss = _secoes_gama_n(la, esforcos, rotacao, metodo, gama_n, kw_lance)
             except ForaDoDominio as erro:        # o N-M-1/r recusa esta armadura
                 recusados.append((arr, f"2ª ordem: {erro}"))
                 continue
@@ -240,3 +244,31 @@ def _verificar_grupos(grupos, secoes):
         for v in verificar_secoes_lance(sf, g).verificadas:
             por_id[id(v.secao)] = v
     return ResultadoLance(tuple(por_id[id(s)] for s in secoes))
+
+
+def _majorar(secoes, gama_n: float):
+    """Seções do lance com N e Md,tot multiplicados por γn (13.2.3, NOTA: esforços solicitantes finais)."""
+    if gama_n == 1.0:
+        return secoes
+    if gama_n < 1.0:
+        raise ValueError("γn < 1")
+    return tuple(replace(s, n=s.n * gama_n, mx=s.mx * gama_n, my=s.my * gama_n,
+                         porque=f"{s.porque}; × γn = {gama_n:.3f} (13.2.3)".replace(f"{gama_n:.3f}",
+                                                                                    f"{gama_n:.3f}".replace(".", ",")))
+                 for s in secoes)
+
+
+def _secoes_gama_n(lance, esforcos, rotacao, metodo, gama_n, kw_lance):
+    """Seções do lance com o γn (D-300): sem γn, só as do lance; com γn, a envoltória das leituras (a) e (b)."""
+    from estructo.pilares.secoes_lance import analisar_lance_pilar_padrao
+
+    ss, _ = analisar_lance_pilar_padrao(lance, esforcos, rotacao, metodo=metodo, verificar=False, **kw_lance)
+    if gama_n == 1.0:
+        return ss
+    g = gama_n
+    entrada = [replace(e, N=e.N * g, Mx=e.Mx * g, My=e.My * g, Vx=e.Vx * g, Vy=e.Vy * g, T=e.T * g)
+               for e in esforcos]
+    sb, _ = analisar_lance_pilar_padrao(lance, entrada, rotacao, metodo=metodo, verificar=False, **kw_lance)
+    gtxt = f"{g:.3f}".replace(".", ",")
+    return _majorar(ss, g) + tuple(replace(s, porque=f"{s.porque}; entrada × γn = {gtxt} (13.2.3, D-300)")
+                                   for s in sb)

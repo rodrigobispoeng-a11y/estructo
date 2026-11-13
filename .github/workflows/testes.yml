@@ -27,7 +27,8 @@ jobs:
     # Runner próprio no Predator do Eng. Rodrigo (Windows 11), decisão de 12/11/2026:
     # a cota de minutos do GitHub esgotou com o volume das frentes.
     runs-on: [self-hosted, Windows, X64]
-    # Com 4 runners no mesmo notebook a suíte leva ~26 min (14 min sozinha); 60 dá folga.
+    # 13/11/2026: a suíte serial chegou a 55–75 min com 4 runners juntos; com -n 4 e sem os lentos
+    # no PR ela cai para bem menos. 60 dá folga ao main, que roda tudo.
     timeout-minutes: 60
     env:
       QT_QPA_PLATFORM: offscreen
@@ -42,4 +43,11 @@ jobs:
       - run: .venv-ci\Scripts\python -m pip install -r requirements-dev.txt
       # Pasta temporária do pytest dentro da pasta do runner: com vários runners na mesma
       # máquina, cada execução usa a sua (o padrão seria %TEMP%\pytest-of-<usuário>, comum a todas).
-      - run: .venv-ci\Scripts\python -m pytest -q --basetemp="%RUNNER_TEMP%\pytest"
+      # Testes em paralelo (pytest-xdist, 4 processos). No PR pula os marcados como lentos
+      # (lista em tests/conftest.py); no main roda a suíte inteira, inclusive os lentos.
+      - name: pytest (PR, sem os lentos)
+        if: github.event_name == 'pull_request'
+        run: .venv-ci\Scripts\python -m pytest -q -n 4 -m "not lento" --basetemp="%RUNNER_TEMP%\pytest"
+      - name: pytest (main, suíte completa)
+        if: github.event_name != 'pull_request'
+        run: .venv-ci\Scripts\python -m pytest -q -n 4 --basetemp="%RUNNER_TEMP%\pytest"

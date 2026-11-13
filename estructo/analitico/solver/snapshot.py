@@ -230,6 +230,8 @@ def _capacidades_cascas(snap, caso, conjunto, nos, materiais) -> list[ct.Diagnos
     erros = []
     ids = {c.id for c in snap.cascas}
     mestres = {d.mestre for d in snap.diafragmas}
+    if len(ids) < len(snap.cascas):
+        erros.append(_erro("S7-CASCA", "cascas com id repetido (a carga por casca_id iria para mais de uma)"))
     for c in snap.cascas:
         el = c.origem[0].elemento_id if c.origem else ""
         if len(c.nos) != 4 or len(set(c.nos)) != 4 or any(n not in nos for n in c.nos):

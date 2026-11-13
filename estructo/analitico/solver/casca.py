@@ -20,7 +20,7 @@ Formulação, no plano médio do elemento (eixos locais abaixo):
 - Integração de Gauss 2 × 2 em todos os termos.
 - S.7b1: carga uniforme por área em vetor global (peso próprio), nodal consistente ∫N·q dA; modificadores do conjunto
   de rigidez: f_membrana multiplica a membrana e o drilling, f_flexao a flexão e o cortante transversal (hipótese:
-  o cortante segue a flexão, como na placa de Reissner-Mindlin em que os dois vêm do mesmo campo de rotações).
+  o cortante segue a flexão, como na placa de Reissner-Mindlin em que os dois vêm do mesmo campo de rotações; D-194).
 
 Eixos locais: e3 = normal pela regra da mão direita na ordem dos nós (1-2-3-4), e1 = direção média dos lados 1→2 e
 4→3 projetada no plano, e2 = e3 × e1. Quadrilátero empenado acima de EMPENAMENTO_MAXIMO (fração da maior diagonal) é

@@ -15,6 +15,7 @@ mecanismo localizado e na checagem K.6. Oráculos independentes, à mão:
 from __future__ import annotations
 
 import math
+from dataclasses import replace
 
 import pytest
 
@@ -116,11 +117,13 @@ def test_muro_em_balanco_equilibrio_e_momento():
     assert sum(re.reacoes[n][1] for n in base) == pytest.approx(p0 * b * H / 2, rel=1e-9)
     assert sum(rp.reacoes[n][2] for n in base) == pytest.approx(gama * t * b * H, rel=1e-9)
     # momento das reações em torno do eixo X na base (z = 0, y = 0): Σ RX dos nós (os braços em z são nulos)
-    assert abs(sum(re.reacoes[n][3] for n in base)) == pytest.approx(p0 * b * H ** 2 / 6, rel=1e-9)
+    # o empuxo em −Y a altura z dá momento (z·e3) × (−Y) = +X na base: a reação é o oposto, em −X
+    assert sum(re.reacoes[n][3] for n in base) == pytest.approx(-p0 * b * H ** 2 / 6, rel=1e-9)
     # resultante de my na 1.ª fileira (faixa de 2 elementos de largura b/2): momento do corpo livre acima de zc
     zc = H / nz / 2
     m = sum(re.cascas[f"S{i}"][cs.ESFORCOS.index("my")] for i in range(nx)) * b / nx
-    assert abs(m) == pytest.approx(p0 * b * (H - zc) ** 3 / (6 * H), rel=0.02)
+    # my < 0: traciona a face −e3 (+Y), a do aterro que empurra para −Y, como no muro em balanço
+    assert m == pytest.approx(-p0 * b * (H - zc) ** 3 / (6 * H), rel=0.02)
 
 
 def test_combinacao_soma_os_esforcos_de_casca():
@@ -160,6 +163,10 @@ def test_bloqueios_da_casca():
     assert "S7-CASCA" in codigos([(("A", "B", "E", "D"), 0.2, "M")])            # empenada
     assert "S7-CASCA" in codigos([(("A", "B", "C", "D"), 0.0, "M")])            # espessura nula
     assert "S7-CASCA" in codigos([(("A", "B", "B", "D"), 0.2, "M")])            # nó repetido
+    dup = _snap(nos, [(("A", "B", "C", "D"), 0.2, "M")], vinc)
+    dup = ct.com_hash(replace(dup, cascas=dup.cascas * 2))                       # id S0 repetido
+    with pytest.raises(ss.Bloqueado, match="S7-CASCA"):
+        ss.resolver_snapshot(dup, "PP")
     assert "S7-CASCA-GL" in codigos([(("A", "B", "C", "G"), 0.2, "M")])         # nó de grelha
     carga = ct.CargaSuperficie("X", "PP", "S9", (1.0,) * 4, (0.0,) * 3, _origem())
     assert "S7-CARGA" in codigos([(("A", "B", "C", "D"), 0.2, "M")], [carga])

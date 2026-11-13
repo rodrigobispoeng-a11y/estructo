@@ -150,7 +150,7 @@ class DialogoBloco(QDialog):
     TIPOS = (("bloco", "Bloco sobre estacas"), ("sapata", "Sapata associada"))
 
     def __init__(self, criterios=None, anteriores: dict | None = None, parent: QWidget | None = None,
-                 pilares: tuple[str, ...] = ()) -> None:
+                 pilares: tuple[str, ...] = (), editar: str = "") -> None:
         super().__init__(parent)
         from estructo.fundacoes.blocos.criterios import parametros
         crit = parametros() if criterios is None else criterios
@@ -159,10 +159,13 @@ class DialogoBloco(QDialog):
         col = QVBoxLayout(self)
         form = QFormLayout()
         self.tipo = None
-        if pilares:                                      # "Associar pilares": os pilares já foram escolhidos
+        if editar:                                       # Q.2b3: dois cliques num bloco lançado
+            self.setWindowTitle(f"Editar bloco {editar}")
+        if pilares:                                      # "Associar pilares" ou edição: os pilares já foram escolhidos
             rotulo = QLabel(", ".join(pilares))
             rotulo.setWordWrap(True)
             form.addRow("Pilares", rotulo)
+        if pilares and not editar:
             self.tipo = QComboBox()
             for chave, nome in self.TIPOS:
                 self.tipo.addItem(nome, chave)
@@ -204,7 +207,8 @@ class DialogoBloco(QDialog):
                       self.folga.valueChanged):
             sinal.connect(self._atualizar_previa)
         self._atualizar_previa()
-        nota = QLabel("Ao aplicar, o bloco é inserido sob os pilares, com origem no centro deles." if pilares else
+        nota = QLabel("Ao aplicar, o bloco muda no lugar (posição e ângulo ficam); Ctrl+Z desfaz." if editar else
+                      "Ao aplicar, o bloco é inserido sob os pilares, com origem no centro deles." if pilares else
                       "Ao aplicar, selecione na planta o pilar ou os pilares do bloco (caixa ou Shift soma) e tecle "
                       "Enter ou o botão direito. Origem no centro dos pilares.")
         nota.setWordWrap(True)
@@ -233,11 +237,11 @@ class DialogoBloco(QDialog):
                 "altura": None if self.altura_auto.isChecked() else self.altura.value()}
 
 
-def montar_bloco(valores: dict, edificio, pavimento_id: str, ids_pilares, nome: str, criterios=None):
+def montar_bloco(valores: dict, edificio, pavimento_id: str, ids_pilares, nome: str, criterios=None, **lugar):
     """Bloco do domínio com as escolhas da janela sob os pilares escolhidos na planta (ValueError com o motivo se não
     der)."""
     from estructo.modelo.blocos import bloco_sob_pilares
     arranjo = next((a for a in ar.CATALOGO[valores["n"]] if a.nome == valores["arranjo"]), ar.CATALOGO[valores["n"]][0])
     return bloco_sob_pilares(edificio, pavimento_id, list(ids_pilares), arranjo, valores["diametro"], nome=nome,
                              altura=valores["altura"], fator=valores["espacamento"], folga=valores["folga"],
-                             criterios=criterios)
+                             criterios=criterios, **lugar)

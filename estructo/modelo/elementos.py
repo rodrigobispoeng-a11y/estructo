@@ -323,6 +323,11 @@ class BlocoEstacas:
     embutimento: float = 0.0                           # m, cabeça das estacas acima do fundo do bloco (contrato)
     estacas: list = field(default_factory=list)        # contrato.Estaca, posições locais
     pilares: list[str] = field(default_factory=list)   # ids dos pilares que nascem no bloco
+    # Q.2b3: escolhas do lançamento (para editar sem perdê-las; vazio/None = bloco antigo, inferidas das estacas)
+    arranjo: str = ""                                  # nome do arranjo do catálogo (`fundacoes.blocos.arranjos`)
+    espacamento_d: float | None = None                 # entre eixos, em diâmetros
+    folga_borda: float | None = None                   # m, da face da estaca à face do contorno do arranjo
+    altura_automatica: bool = False                    # altura pela D-211 (refeita na edição)
     fck: float | None = None                           # MPa; None = fck das fundações do edifício
     fyk: float | None = None                           # MPa; None = 500 (CA-50)
     cobrimento: float | None = None                    # m; None = o do edifício (em contato com o solo)

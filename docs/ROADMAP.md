@@ -819,9 +819,12 @@ Dúvidas D-200 a D-219.
 - [x] Q.2b5 Fundações › Associar pilares (Eng. Rodrigo, 13/11/2026): a barra de comando pede os pilares (caixa ou
   Shift soma, ao menos dois); Enter ou botão direito abrem a janela com o tipo e as dimensões (com a prévia); Aplicar
   insere o bloco associado. A sapata associada fica bloqueada na janela até a sapata ser elemento do modelo
-- [ ] Q.2b3 Editar o bloco lançado: duplo clique abre a janela do Q.2b2 preenchida (estacas, arranjo, diâmetro,
-  altura, pilares) e a troca passa pelos comandos de domínio, com desfazer; arrastar e girar o bloco na planta
-  (pedido do Eng. Rodrigo, 13/11/2026)
+- [x] Q.2b3 Editar o bloco lançado: dois cliques abrem a janela do Q.2b4 preenchida (`parametros_do_bloco`) e Aplicar
+  refaz estacas, contorno e altura pelo comando `alterar`, mantendo posição, ângulo e pilares (desfazer); arrastar
+  (Mover) e girar (Rodar) pelos comandos de domínio (pedido do Eng. Rodrigo, 13/11/2026)
+- [ ] Q.2b6 Classificar os erros e avisos dos blocos na Central de avisos e erros (regra geral do Eng. Rodrigo,
+  13/11/2026: só erro grave de consistência bloqueia o processamento; bloco que não atende vai para a Central),
+  quando a frente do editor publicar o formato
 - [x] Q.2b4 Fluxo de lançamento do Eng. Rodrigo (13/11/2026): o botão abre a janela das dimensões (estacas, arranjo,
   diâmetro, espaçamento, folga, altura); Aplicar passa à planta, que pede o pilar ou os pilares (caixa ou Shift soma);
   Enter ou botão direito inserem o bloco (sai a lista de pilares da janela)

@@ -807,7 +807,9 @@ importados até o G06 (D-282), desenho pelo padrão TQS do app e aceite contra o
   `esforcos.py`; 6 testes; apoio da ponta com a largura inteira do pilar pelo eixo prolongado)
 - [ ] V.1b Leitores das origens: esforços do solver por caso (Fase S) juntando as barras do eixo da viga e esforços
   importados do TQS (G04T), com a conversão na borda (D-17)
-- [ ] V.2 Seção: flexão retangular e T (motor do app, testes do Bastos), com o núcleo de seção como segundo cálculo
+- [x] V.2 Seção: flexão retangular e T (motor do app, testes do Bastos), com o núcleo de seção como segundo cálculo
+  (`estructo/vigas/flexao.py` e `parametros.py`; 37 testes do app sem mudar oráculo e 4 da borda em kN e m e do
+  segundo cálculo, tolerância de 1,5 % fixada antes)
 - [ ] V.3 Cortante, torção, suspensão e dobradas (17.4, 17.5, 18.3.6)
 - [ ] V.4 ELS: fissuração e flecha (17.3), vibração
 - [ ] V.5 Dimensionamento ao longo da viga: seções de cálculo, envoltória decalada (18.3.2.3), redistribuição (14.6.4.3)

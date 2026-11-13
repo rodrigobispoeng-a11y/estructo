@@ -802,8 +802,11 @@ Começa com esforços digitados. Dúvidas D-220 a D-239. Exemplos resolvidos de 
 Proposta em `docs/vigas/PROPOSTA-VIGAS.md`. Motores do VigaCalc trazidos com os testes (D-281), esforços digitados e
 importados até o G06 (D-282), desenho pelo padrão TQS do app e aceite contra o DXF do VigaCalc (D-283). Pacote
 `estructo/vigas/`; aplicação «Viga» do editor. Dúvidas D-280 a D-299.
-- [ ] V.1 `VigaEntrada` a partir do elemento do modelo (vãos face a face, apoios, mesa colaborante 14.6.2.2, furos) e
-  `EsforcoViga` com as três origens (digitado, importado do TQS, solver); oráculo à mão
+- [x] V.1 `VigaEntrada` a partir do elemento do modelo (vãos face a face, apoios, mesa colaborante 14.6.2.2, furos) e
+  `EsforcoViga` com as três origens (digitado, importado do TQS, solver); oráculo à mão (`estructo/vigas/entrada.py`,
+  `esforcos.py`; 6 testes; apoio da ponta com a largura inteira do pilar pelo eixo prolongado)
+- [ ] V.1b Leitores das origens: esforços do solver por caso (Fase S) juntando as barras do eixo da viga e esforços
+  importados do TQS (G04T), com a conversão na borda (D-17)
 - [ ] V.2 Seção: flexão retangular e T (motor do app, testes do Bastos), com o núcleo de seção como segundo cálculo
 - [ ] V.3 Cortante, torção, suspensão e dobradas (17.4, 17.5, 18.3.6)
 - [ ] V.4 ELS: fissuração e flecha (17.3), vibração

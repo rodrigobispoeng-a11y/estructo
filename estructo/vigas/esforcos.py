@@ -1,0 +1,139 @@
+"""V.1: contrato de esforços da viga (`EsforcoViga`, D-282). Sem Qt.
+
+Convenções (as do VigaCalc, `docs/inventario/FNSvigas.md` seção 3, em kN e m pelo ADR-0001):
+- x em m ao longo do eixo da viga, a partir do primeiro ponto (o mesmo `s` de `entrada.py`);
+- M (kN·m) positivo quando traciona a face inferior; V (kN) = dM/dx; T (kN·m) momento torçor.
+
+Origens (D-282): DIGITADO e IMPORTADO_TQS servem ao dimensionamento; SOLVER (Fase S, casos por barra) entra nos
+diagramas, identificado, mas não dimensiona antes das combinações do G06.
+
+Fator tf → kN na borda: 9,80665 no núcleo (ADR-0001, D-17); o VigaCalc usa 10 (`kn_por_tf`), que fica como parâmetro
+de quem lê o arquivo.
+"""
+from __future__ import annotations
+
+import bisect
+from dataclasses import dataclass, field
+
+from estructo.unidades import KN_POR_TF
+
+DIGITADO, IMPORTADO_TQS, SOLVER = "digitado", "importado_tqs", "solver"
+ORIGENS = (DIGITADO, IMPORTADO_TQS, SOLVER)
+ELU, ELS_QP, ELS_FREQ, ELS_RARA, CASO = "ELU", "ELS-QP", "ELS-FREQ", "ELS-RARA", "caso"
+TIPOS = (ELU, ELS_QP, ELS_FREQ, ELS_RARA, CASO)
+TOL = 1e-9
+
+
+@dataclass(frozen=True)
+class DiagramaViga:
+    """Esforços de uma combinação (ou de um caso) em pontos x crescentes; entre os pontos, interpolação linear (um
+    salto, como o de V sob carga concentrada, é dado por dois pontos com o mesmo x)."""
+    nome: str
+    tipo: str
+    x: tuple[float, ...]
+    m: tuple[float, ...]
+    v: tuple[float, ...] = ()
+    t: tuple[float, ...] = ()
+
+    def _serie(self, nome: str) -> tuple[float, ...]:
+        serie = getattr(self, nome)
+        return serie if serie else (0.0,) * len(self.x)
+
+    def valor(self, nome: str, x: float, lado: str = "esq") -> float:
+        """Valor de 'm', 'v' ou 't' em x (linear entre pontos; num salto, o lado pedido: 'esq' ou 'dir')."""
+        serie = self._serie(nome)
+        xs = self.x
+        if x <= xs[0]:
+            return serie[0]
+        if x >= xs[-1]:
+            return serie[-1]
+        esq, dir_ = bisect.bisect_left(xs, x - TOL), bisect.bisect_right(xs, x + TOL) - 1
+        if esq <= dir_:                                   # x é um dos pontos (talvez repetido: salto)
+            return serie[esq] if lado == "esq" else serie[dir_]
+        i = dir_                                          # xs[i] < x < xs[i + 1]
+        x0, x1 = xs[i], xs[i + 1]
+        return serie[i] + (serie[i + 1] - serie[i]) * (x - x0) / (x1 - x0)
+
+    def problemas(self, comprimento: float) -> list[str]:
+        p = []
+        n = len(self.x)
+        if self.tipo not in TIPOS:
+            p.append(f"{self.nome}: tipo «{self.tipo}» desconhecido.")
+        if n < 2:
+            p.append(f"{self.nome}: pelo menos dois pontos.")
+        for serie, rot in ((self.m, "M"), (self.v, "V"), (self.t, "T")):
+            if serie and len(serie) != n:
+                p.append(f"{self.nome}: {rot} com {len(serie)} valores para {n} pontos.")
+        if any(b < a - TOL for a, b in zip(self.x, self.x[1:])):
+            p.append(f"{self.nome}: x fora de ordem.")
+        if n and (self.x[0] < -TOL or self.x[-1] > comprimento + TOL):
+            p.append(f"{self.nome}: x fora da viga (0 a {comprimento:.3f} m).")
+        return p
+
+
+@dataclass(frozen=True)
+class Envoltoria:
+    x: tuple[float, ...]
+    m_max: tuple[float, ...]
+    m_min: tuple[float, ...]
+    v_max: tuple[float, ...]
+    v_min: tuple[float, ...]
+    t_abs: tuple[float, ...]
+
+
+@dataclass(frozen=True)
+class EsforcoViga:
+    viga_id: str
+    origem: str
+    diagramas: tuple[DiagramaViga, ...]
+    identificacao: str = ""              # de onde veio (arquivo do TQS, rodada do solver, «digitado por …»)
+    avisos: tuple[str, ...] = field(default_factory=tuple)
+
+    @property
+    def dimensiona(self) -> bool:
+        """D-282: só esforços digitados ou importados dimensionam antes do G06."""
+        return self.origem in (DIGITADO, IMPORTADO_TQS)
+
+    def problemas(self, comprimento: float) -> list[str]:
+        p = [] if self.origem in ORIGENS else [f"Origem «{self.origem}» desconhecida."]
+        if not self.diagramas:
+            p.append("Sem diagramas.")
+        nomes = [d.nome for d in self.diagramas]
+        if len(set(nomes)) != len(nomes):
+            p.append("Diagramas com o mesmo nome.")
+        for d in self.diagramas:
+            p += d.problemas(comprimento)
+        return p
+
+    def do_tipo(self, tipo: str) -> list[DiagramaViga]:
+        return [d for d in self.diagramas if d.tipo == tipo]
+
+    def envoltoria(self, tipo: str = ELU) -> Envoltoria:
+        """Máximos e mínimos de M e V e |T| máximo entre os diagramas do tipo, nos x de todos eles (os dois lados de
+        cada salto)."""
+        diags = self.do_tipo(tipo)
+        if not diags:
+            raise ValueError(f"Sem diagramas {tipo}.")
+        xs = sorted({x for d in diags for x in d.x})
+        pontos: list[tuple[float, str]] = []
+        for x in xs:
+            pontos += [(x, "esq"), (x, "dir")]
+        sx, mmax, mmin, vmax, vmin, tabs = [], [], [], [], [], []
+        for x, lado in pontos:
+            ms = [d.valor("m", x, lado) for d in diags]
+            vs = [d.valor("v", x, lado) for d in diags]
+            ts = [abs(d.valor("t", x, lado)) for d in diags]
+            linha = (max(ms), min(ms), max(vs), min(vs), max(ts))
+            if sx and abs(sx[-1] - x) <= TOL and (mmax[-1], mmin[-1], vmax[-1], vmin[-1], tabs[-1]) == linha:
+                continue                                       # sem salto: um ponto só
+            sx.append(x)
+            for lista, val in zip((mmax, mmin, vmax, vmin, tabs), linha):
+                lista.append(val)
+        return Envoltoria(tuple(sx), tuple(mmax), tuple(mmin), tuple(vmax), tuple(vmin), tuple(tabs))
+
+
+def de_tf(diagrama: DiagramaViga, kn_por_tf: float = KN_POR_TF) -> DiagramaViga:
+    """Diagrama lido em tf e tf·m (x em m) passado a kN e kN·m na borda (D-17)."""
+    f = kn_por_tf
+    return DiagramaViga(diagrama.nome, diagrama.tipo, diagrama.x, tuple(f * m for m in diagrama.m),
+                        tuple(f * v for v in diagrama.v), tuple(f * t for t in diagrama.t))

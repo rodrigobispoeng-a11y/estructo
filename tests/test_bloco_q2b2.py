@@ -198,3 +198,20 @@ def test_botao_direito_conclui_a_viga_entre_pilares(janela_planta):
     from PySide6.QtCore import QPointF
     assert planta.botao_direito(QPointF(5, 5))
     assert len(tipo.vigas) == nv + 1 and not planta.confirma_selecao
+
+
+def test_previa_do_bloco_na_janela(qtbot):
+    """Prévia em planta na janela das dimensões (Eng. Rodrigo, 13/11/2026), acompanhando os campos. 4 estacas em
+    quadrado, D = 0,40 m, espaçamento 3·D = 1,20 m, folga 0,15 m: lado = 1,20 + 2·(0,20 + 0,15) = 1,90 m (à mão).
+    Com 2,5·D: lado = 1,00 + 0,70 = 1,70 m."""
+    from estructo_ui.blocos.lancamento import DialogoBloco
+    d = DialogoBloco(anteriores={"n": 4, "diametro": 0.40, "espacamento": 3.0, "folga": 0.15})
+    qtbot.addWidget(d)
+    assert len(d.previa.estacas) == 4
+    assert d.previa.medidas() == pytest.approx((1.90, 1.90))
+    d.espacamento.setValue(2.5)
+    assert d.previa.medidas() == pytest.approx((1.70, 1.70))
+    d.n.setCurrentIndex(list(ar.CATALOGO).index(2))
+    assert len(d.previa.estacas) == 2
+    assert d.previa.medidas() == pytest.approx((1.70, 0.70))
+    d.previa.grab()                                                  # desenha sem erro

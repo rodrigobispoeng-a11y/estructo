@@ -8,10 +8,92 @@ Shift soma); Enter ou o botão direito confirmam e o bloco é inserido. O bloco 
 """
 from __future__ import annotations
 
+from PySide6.QtCore import QPointF, QRectF, Qt
+from PySide6.QtGui import QColor, QPainter, QPen, QPolygonF
 from PySide6.QtWidgets import (
-    QCheckBox, QComboBox, QDialog, QDialogButtonBox, QDoubleSpinBox, QFormLayout, QLabel, QVBoxLayout, QWidget)
+    QCheckBox, QComboBox, QDialog, QDialogButtonBox, QDoubleSpinBox, QFormLayout, QHBoxLayout, QLabel, QVBoxLayout,
+    QWidget)
 
 from estructo.fundacoes.blocos import arranjos as ar
+from estructo_ui.tema import CORES
+
+
+def _m(valor: float) -> str:
+    return f"{valor:.2f}".replace(".", ",")
+
+
+class PreviaBloco(QWidget):
+    """Prévia em planta do bloco da janela (pedido do Eng. Rodrigo, 13/11/2026): contorno, estacas numeradas, centro
+    (que vai ao centro dos pilares) e as medidas do contorno e do espaçamento. A geometria vem do catálogo de arranjos
+    (`arranjos.coordenadas` e `arranjos.contorno`, os mesmos do lançamento); a tela só desenha."""
+
+    MARGEM = 34
+
+    def __init__(self, parent: QWidget | None = None) -> None:
+        super().__init__(parent)
+        self.estacas: list[tuple[float, float]] = []
+        self.contorno: list[tuple[float, float]] = []
+        self.diametro = 0.0
+        self.espacamento = 0.0
+        self.setMinimumSize(280, 280)
+
+    def mostrar(self, arranjo, diametro: float, fator: float, folga: float) -> None:
+        self.estacas = [tuple(q) for q in arranjo.coordenadas(diametro, fator)]
+        self.contorno = [tuple(q) for q in ar.contorno(self.estacas, diametro, folga)]
+        self.diametro, self.espacamento = diametro, fator * diametro
+        self.update()
+
+    def medidas(self) -> tuple[float, float]:
+        """Dimensões do retângulo que envolve o contorno, em x e em y (m)."""
+        xs, ys = [q[0] for q in self.contorno], [q[1] for q in self.contorno]
+        return max(xs) - min(xs), max(ys) - min(ys)
+
+    def paintEvent(self, _evento) -> None:  # noqa: N802 (nome do Qt)
+        pintor = QPainter(self)
+        pintor.setRenderHint(QPainter.RenderHint.Antialiasing)
+        pintor.fillRect(self.rect(), QColor(CORES.fundo_vista))
+        if not self.contorno:
+            return
+        xs, ys = [q[0] for q in self.contorno], [q[1] for q in self.contorno]
+        x0, x1, y0, y1 = min(xs), max(xs), min(ys), max(ys)
+        m = self.MARGEM
+        esc = min((self.width() - 2 * m) / max(x1 - x0, 1e-6), (self.height() - 2 * m) / max(y1 - y0, 1e-6))
+        cx, cy = self.width() / 2, self.height() / 2
+        xm, ym = (x0 + x1) / 2, (y0 + y1) / 2
+
+        def T(x, y):
+            return QPointF(cx + (x - xm) * esc, cy - (y - ym) * esc)
+        texto = QColor(CORES.texto)
+        pintor.setPen(QPen(texto, 1.6))
+        pintor.setBrush(QColor(236, 238, 241))
+        pintor.drawPolygon(QPolygonF([T(x, y) for x, y in self.contorno]))
+        r = self.diametro / 2 * esc
+        for i, (x, y) in enumerate(self.estacas, 1):
+            c = T(x, y)
+            pintor.setPen(QPen(texto, 1.2, Qt.PenStyle.DashLine))
+            pintor.setBrush(QColor(210, 200, 180, 120))
+            pintor.drawEllipse(c, r, r)
+            pintor.setPen(texto)
+            pintor.drawText(QRectF(c.x() - 20, c.y() - 9, 40, 18), Qt.AlignmentFlag.AlignCenter, f"E{i}")
+        o = T(0.0, 0.0)                                  # centro: vai ao centro dos pilares
+        pintor.setPen(QPen(QColor(CORES.texto_secundario), 1))
+        pintor.drawLine(o + QPointF(-8, 0), o + QPointF(8, 0))
+        pintor.drawLine(o + QPointF(0, -8), o + QPointF(0, 8))
+        a, b = self.medidas()
+        pintor.setPen(texto)
+        base = T(xm, y0)
+        pintor.drawText(QRectF(base.x() - 80, base.y() + 4, 160, 18), Qt.AlignmentFlag.AlignHCenter,
+                        f"{_m(a)} m")
+        lado = T(x1, ym)
+        pintor.save()
+        pintor.translate(lado.x() + 6, lado.y())
+        pintor.rotate(-90)
+        pintor.drawText(QRectF(-80, 0, 160, 18), Qt.AlignmentFlag.AlignHCenter, f"{_m(b)} m")
+        pintor.restore()
+        if len(self.estacas) > 1:
+            pintor.setPen(QColor(CORES.texto_secundario))
+            pintor.drawText(QRectF(6, 4, self.width() - 12, 18), Qt.AlignmentFlag.AlignLeft,
+                            f"Espaçamento entre eixos {_m(self.espacamento)} m")
 
 
 def _campo(minimo: float, maximo: float, valor: float, sufixo: str, passo: float = 0.05) -> QDoubleSpinBox:
@@ -61,7 +143,15 @@ class DialogoBloco(QDialog):
         form.addRow("Folga de borda", self.folga)
         form.addRow(self.altura_auto)
         form.addRow("Altura", self.altura)
-        col.addLayout(form)
+        linha = QHBoxLayout()
+        linha.addLayout(form)
+        self.previa = PreviaBloco()
+        linha.addWidget(self.previa, 1)
+        col.addLayout(linha)
+        for sinal in (self.arranjo.currentIndexChanged, self.diametro.valueChanged, self.espacamento.valueChanged,
+                      self.folga.valueChanged):
+            sinal.connect(self._atualizar_previa)
+        self._atualizar_previa()
         nota = QLabel("Ao aplicar, selecione na planta o pilar ou os pilares do bloco (caixa ou Shift soma) e tecle "
                       "Enter ou o botão direito. Origem no centro dos pilares.")
         nota.setWordWrap(True)
@@ -77,6 +167,11 @@ class DialogoBloco(QDialog):
         self.arranjo.clear()
         for a in ar.CATALOGO[self.n.currentData()]:
             self.arranjo.addItem(a.nome, a)
+
+    def _atualizar_previa(self, *_args) -> None:
+        arranjo = self.arranjo.currentData()
+        if arranjo is not None:
+            self.previa.mostrar(arranjo, self.diametro.value(), self.espacamento.value(), self.folga.value())
 
     def valores(self) -> dict:
         """As escolhas da janela (serializáveis: o arranjo vai pelo nome), guardadas para o próximo lançamento."""

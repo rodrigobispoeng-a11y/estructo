@@ -500,7 +500,7 @@ def criar(nome: str):
     if nome == "dialogo_bloco":                  # Q.2b4: janela das dimensões do bloco (Modelagem › Fundação)
         from estructo_ui.blocos.lancamento import DialogoBloco
         tela = DialogoBloco()
-        tela.resize(420, 330)
+        tela.resize(700, 380)
         return tela
     if nome == "planta_bloco_pilares":           # Q.2b4: depois do Aplicar, a planta pede os pilares (dois escolhidos)
         janela = criar("planta_blocos")

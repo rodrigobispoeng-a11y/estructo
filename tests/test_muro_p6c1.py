@@ -193,3 +193,29 @@ def test_malha_fechada_e_orientada(lado):
         c = Counter(e for i, j, k in tris for e in ((i, j), (j, k), (k, i)))
         assert all(n == 1 and c.get((b, a)) == 1 for (a, b), n in c.items())
         assert mu.volume_da_malha(vert, tris) > 0
+
+
+# --- revisão do P.6c1: a varredura em esquadria precisa formar um sólido simples ---------------------------------
+
+def test_canto_fechado_demais_para_a_base():
+    # Canto de 90° à esquerda com o aterro à esquerda (por dentro da curva). A face x = B fica a B − a = 2,10 m da
+    # linha (L-INT, referência em x = a); no canto em esquadria ela recua 2,10 · tan(45°) = 2,10 m em cada trecho.
+    # Com o segundo trecho de 2,00 m a face inverte (erro); com 2,20 m sobra 0,10 m (válido).
+    assert mu.deslocamento_esquerda(_lint(), 2.80) == pytest.approx(2.10)
+    proj, *_ = _com_muro(pontos=[(0.0, 0.0), (10.0, 0.0), (10.0, 2.0)])
+    assert any("fechado demais" in p.mensagem for p in _erros(proj)), [p.mensagem for p in _erros(proj)]
+    proj, *_ = _com_muro(pontos=[(0.0, 0.0), (10.0, 0.0), (10.0, 2.2)])
+    assert _erros(proj) == []
+    # o aterro por fora da curva: o lado de dentro é o da ponta (0,70 m), e 2,00 m bastam
+    proj, *_ = _com_muro(pontos=[(0.0, 0.0), (10.0, 0.0), (10.0, 2.0)], lado_aterro="Direito")
+    assert _erros(proj) == []
+
+
+@pytest.mark.parametrize("pontos, trecho", [
+    ([(0.0, 0.0), (10.0, 0.0), (0.0, 0.001)], "fechado demais"),          # retorno quase sobre o trecho
+    ([(0.0, 0.0), (10.0, 0.0), (0.0, 0.0)], "volta sobre o próprio trecho"),
+    ([(0.0, 0.0), (10.0, 0.0), (10.0, 10.0), (0.0, 10.0), (0.0, 0.0)], "não pode ser fechada"),
+])
+def test_linhas_sem_solido_simples_sao_recusadas(pontos, trecho):
+    proj, *_ = _com_muro(pontos=pontos, lado_aterro="Direito")
+    assert any(trecho in p.mensagem for p in _erros(proj)), [p.mensagem for p in _erros(proj)]

@@ -566,7 +566,7 @@ dos apps da família como referência de aceite. Só DXF até o ADR da bibliotec
   - [x] P.6c0 [validação] Referência do MuroCalc (`docs/desenho/REFERENCIA-MUROCALC.md`, D-158). VALIDADO por Eng.
     Rodrigo em 13/11/2026 (23h11 de 12/11 em Cuiabá): opção A (por arranjo), com o muro como elemento do modelador no padrão do
     Estructo: lançado como uma viga, seção configurável, vista 3D e anotações
-  - [ ] P.6c1 Muro no domínio: elemento `Muro` da planta (linha de lançamento como a viga, lado do aterro, seção em L
+  - [x] P.6c1 Muro no domínio: elemento `Muro` da planta (linha de lançamento como a viga, lado do aterro, seção em L
     configurável: L-INT/L-EXT, fuste reto ou trapezoidal, base com ponta e talão, dente opcional; desnível do topo;
     arranjo das armaduras), arquivo, validação, comandos e desfazer, sólidos 3D e volume (oráculo à mão)
   - [ ] P.6c2 Lançamento: ferramenta Muro na planta (como a viga), desenho em planta, propriedades com a seção

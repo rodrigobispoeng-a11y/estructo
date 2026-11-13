@@ -193,6 +193,40 @@ def paralela(pontos, s: float) -> list[tuple[float, float]]:
     return saida
 
 
+def problema_da_linha(m: Muro) -> str | None:
+    """Recusa a linha cuja varredura em esquadria não forma um sólido simples (revisão do P.6c1):
+    - linha fechada (último ponto no primeiro): o canto do fechamento não teria esquadria; no primeiro corte o anel
+      é lançado como dois muros ou mais (hipótese registrada no diário do P.6c1);
+    - retorno sobre o próprio trecho (giro de 180°): as faces se sobrepõem;
+    - trecho das paralelas extremas (x = 0 e x = B da seção, e o dente) que zera ou inverte de sentido: a esquadria
+      passa do trecho seguinte e a malha se autointercepta (o caso da viga cai no retângulo pelo `MITRA_MAXIMA`;
+      aqui a largura chega a B, e o sólido não teria sentido).
+    Devolve a mensagem do primeiro problema, ou None."""
+    trechos = _trechos(m.pontos)
+    if not trechos:
+        return None
+    dirs = []
+    for a, b in trechos:
+        c = math.dist(a, b)
+        dirs.append(((b[0] - a[0]) / c, (b[1] - a[1]) / c))
+    for d, e in zip(dirs, dirs[1:]):
+        if abs(d[0] * e[1] - d[1] * e[0]) < 1e-9 and d[0] * e[0] + d[1] * e[1] < 0:
+            return "a linha do muro volta sobre o próprio trecho"
+    if len(trechos) > 1 and math.dist(trechos[0][0], trechos[-1][1]) < 1e-6:
+        return "a linha do muro não pode ser fechada; lance o anel em dois muros ou mais"
+    xs = [0.0, float(m.largura_base)]
+    if m.dente:
+        xs += [float(m.dente_posicao), float(m.dente_posicao) + float(m.dente_largura)]
+    for x in xs:
+        par = paralela(m.pontos, deslocamento_esquerda(m, x))
+        for k, (p0, p1) in enumerate(zip(par, par[1:])):
+            v = (p1[0] - p0[0], p1[1] - p0[1])
+            if v[0] * dirs[k][0] + v[1] * dirs[k][1] <= 1e-6:
+                return ("um canto da linha é fechado demais para a largura da base (a face deslocada inverte no "
+                        f"trecho {k + 1})")
+    return None
+
+
 def contorno_da_base(m: Muro) -> list[tuple[float, float]]:
     """Projeção da base em planta (de x = 0 a x = B), anti-horária."""
     a = paralela(m.pontos, deslocamento_esquerda(m, 0.0))
@@ -337,6 +371,10 @@ def validar_muro(m: Muro, base: str) -> list:
                                                               "de 0 para cima."))
         elif _positivo(m.largura_base) and m.dente_posicao + m.dente_largura > m.largura_base + TOL_SECAO:
             p.append(Problema(ERRO, f"{base}.dente_posicao", f"{nome}: o dente sai da base."))
+    if not p:   # a seção e a linha válidas: a varredura em esquadria precisa formar um sólido simples
+        msg = problema_da_linha(m)
+        if msg:
+            p.append(Problema(ERRO, f"{base}.pontos", f"{nome}: {msg}."))
     p.extend(_validar_arranjo(m, base, nome))
     for campo, rotulo in (("fck", "fck"), ("cobrimento", "cobrimento")):
         v = getattr(m, campo)

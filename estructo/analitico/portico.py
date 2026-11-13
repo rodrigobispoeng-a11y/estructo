@@ -40,7 +40,8 @@ CORPO = "1"
 LIVRE = (False,) * 6
 # P18: molas padrão de apoio do TQS (RZ, TX e TY = 50 000 tf/m e tf·m/rad; RX, RY e TZ = 0 = restrito). Unidade
 # conferida no .POR do CT-D1 (TF M), em kN pelo fator do modelo do TQS (D-18, D-260)
-MOLA_BASE_PADRAO_TQS = 50000.0   # tf/m e tf·m/rad: "coef. padrão de mola" da base no .POR do TQS V26 (CT-D1, D-185) e do V22 (Mod-Padrão)
+# "coef. padrão de mola" da base no .POR do TQS V26 (CT-D1, D-185) e do V22 (Mod-Padrão), tf/m e tf·m/rad
+MOLA_BASE_PADRAO_TQS = 50000.0
 KN_POR_TF_MODELO_TQS = 10.0      # D-260: o modelo do TQS usa E = Ecs/10 em tf/m², isto é, 1 tf = 10 kN nas rigidezes
 MOLA_BASE_PADRAO = MOLA_BASE_PADRAO_TQS * KN_POR_TF_MODELO_TQS   # kN/m e kN·m/rad (D-18 respondida pelo CT-D1-0)
 J_PILAR_POLIGONAL = 1.0e-5   # m⁴; D-180, CT-D1-0: o TQS V26 grava J = 1,0·10⁻⁵ no pilar poligonal (torção desprezada)
@@ -173,7 +174,8 @@ class _Gerador:
 
     def material(self, fck) -> str:
         ident = f"C{fck:g}"
-        fator = self.p("portico_fator_modulo")      # D-261: "Secante+10%" no pórtico (PORFOR.LST do CT-D1, V26; 1,1 também no .POR do Mod-Padrão, V22)
+        # D-261: "Secante+10%" no pórtico (PORFOR.LST do CT-D1, V26; 1,1 também no .POR do Mod-Padrão, V22)
+        fator = self.p("portico_fator_modulo")
         self.materiais.setdefault(ident, ct.MaterialAnalitico(ident, float(fck), fator_e=float(fator)))
         return ident
 

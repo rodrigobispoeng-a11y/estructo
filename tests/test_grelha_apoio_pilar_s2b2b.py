@@ -78,7 +78,9 @@ def test_elastico_continuo_no_limite_vira_articulado():
 
 
 def test_elastico_independente_e_folga_bloqueiam():
-    """D-185 (print do TQS V22 enviado pelo Eng. Rodrigo em 12/11/2026, registrado na D-185: no elástico independente os campos de mola ficam bloqueados; cada viga apoia com a
+    """D-185 e D-187: na D1-2 do CT-D1 (TQS V26) os pilares elásticos independentes (sem mola digitada) recebem o G7 por
+    viga; a resposta da pergunta 1 da D-185 no PR #296 (print de 12/11/2026 20h27, fora da pasta privada) diz que os campos
+    de mola ficam bloqueados nesse modo. Ignorar a mola digitada é hipótese (D-187); cada viga apoia com a
     rigidez da geometria): a mola digitada é ignorada e cada viga recebe o G7, o mesmo modelo de "Conforme critérios"
     com o G7 ligado (padrão). A folga continua bloqueando."""
     g = _grelha("Elástico independente", 1e4, 1e3)

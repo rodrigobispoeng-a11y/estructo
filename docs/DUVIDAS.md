@@ -557,8 +557,11 @@ Perguntas de produto ainda abertas no PLANEJAMENTO (seção 21): tipo de acesso 
   V26: Leqv com limite (D-183), J = 1e-5 do pilar poligonal (D-180), base do pórtico pelos critérios (D-185), grelha
   única do Tipo repetido (D1-4). Conferidos também no V22 (Mod-Padrão): o 1,1 do pórtico (D-261) e o G11 com 1,5·h
   (D-186). Falta repetir os outros no V22 (ou o Eng. Rodrigo confirmar que o V26 vale para eles).
-- Elástico independente: o G7 por viga vem do print do V22 citado na D-185 (campos de mola bloqueados). Nenhuma rodada
-  do CT-D1 teve pilar elástico independente com mola digitada. Hipótese: a laje desse pilar segue o G11 dos critérios.
+- Elástico independente: o G7 por viga vem da D1-2 do CT-D1 (V26): P1 e P3, elásticos independentes pelo padrão do
+  edifício e sem mola digitada, têm no GREFOR a mola G7 de cada viga. A resposta da pergunta 1 da D-185 no PR #296 cita
+  um print de 12/11/2026 20h27 com os campos de mola bloqueados, que não está na pasta privada. Hipóteses: a mola
+  digitada é ignorada (nenhuma rodada a testou) e a laje desse pilar segue o G11 dos critérios. Confirmar com o Eng.
+  Rodrigo (guardar o print) ou numa rodada com mola digitada.
 - Articular a base no pórtico (`base_articulada_portico`): na D1-3 o .POR saiu igual ao da D1-0, com momento na base do
   P4; a articulação não chegou ao pórtico. Hipótese: soltar RX e RY. Conferir em rodada própria.
 - Base com mola em RX, RY e TZ: o .POR do Mod-Padrão (V22) tem bases "EEREEE" (TX, TY, RX e RY em mola de 100, RZ

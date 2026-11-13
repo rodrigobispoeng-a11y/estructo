@@ -346,7 +346,7 @@ class _Gerador:
                            "na face do pilar (hipótese, D-185)", pilar.id)
             if p.vinculo == "Elástico independente":
                 self.aviso("K3-ELASTICO-INDEPENDENTE", f"{pilar.nome}: apoio elástico independente com a mola G7 de "
-                           "cada viga pela geometria (print do TQS V22 na D-185); as lajes seguem o G11 dos critérios "
+                           "cada viga pela geometria (D1-2 do CT-D1); mola digitada ignorada e lajes com o G11 dos critérios "
                            "(hipótese, D-187)", pilar.id)
             if p.vinculo.startswith("Elástico") and (p.folga_positiva or p.folga_negativa):
                 self.erro("K3-FOLGA", f"{pilar.nome}: apoio elástico com folga (gap) é não linear; o solver linear "

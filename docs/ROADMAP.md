@@ -406,7 +406,7 @@ Nenhuma tela mostra esforço, deslocamento ou reação antes do ADR do solver (G
   - [ ] M.2c Catálogo maior
     - [x] M.2c1 Envelopes `criar_pilar`, `criar_viga`, `criar_laje`, `criar_eixo` (unidades da borda, nome automático,
       o mesmo `criar` do lançamento e o crivo de consistência)
-    - [ ] M.2c2 Espelhar, matriz, dividir e unir vigas, os `COMANDOS` de volumetria e paramétricos
+    - [x] M.2c2 Espelhar, matriz, dividir e unir vigas, os `COMANDOS` de volumetria e paramétricos
     - [ ] M.2c3 Recursos `estructo://projeto/...` e pedido composto (uma ação só)
     - [ ] M.2c4 `capturar_vista` e ponte `estructo-mcp-ponte`
 

@@ -65,6 +65,7 @@ def chave_da_acao(edificio, entrada, params: dict):
         return (edificio.id, pav) if pav else None
     ids = params.get("ids", params.get("id"))
     ids = [ids] if isinstance(ids, str) else list(ids or [])
+    ids += [params[k] for k in ("id_a", "id_b") if isinstance(params.get(k), str)]     # unir_vigas
     pavs = {localizar(edificio, i)[1] for i in ids}
     if len(pavs) != 1 or None in pavs:
         return None

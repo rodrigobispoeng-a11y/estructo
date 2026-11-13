@@ -332,6 +332,99 @@ def criar_eixo(edificio, inicio: list[float], fim: list[float], nome: str = ""):
     return cmd.criar(edificio, eixo)
 
 
+# --- M.2c2: espelhar, matriz, dividir e unir vigas, volumetria e paramétricos ---------------------------------------
+def _ponto(nome: str, valor) -> tuple[float, float]:
+    return _pontos(nome, [valor], 1)[0]
+
+
+MAXIMO_DE_COPIAS = 999      # o mesmo teto da janela Converter (estructo_ui/janelas/converter.py): sem ele uma chamada
+                            # da IA trava a tela (a cópia renomeia uma a uma)
+
+
+def _quantidade(nome: str, valor: int, minimo: int) -> int:
+    from estructo.modelo.comandos import ComandoRecusado
+    if isinstance(valor, bool) or not minimo <= int(valor) <= MAXIMO_DE_COPIAS:
+        raise ComandoRecusado(f"{nome} deve ficar entre {minimo} e {MAXIMO_DE_COPIAS}")
+    return int(valor)
+
+
+def _nomear_como_a_tela(obj, usados: list[str]) -> str:
+    """Títulos das cópias como na tela (Converter elementos): P, V e L pelo próximo título livre; eixo 1 → 2, B → C;
+    o resto com apóstrofo."""
+    from estructo.geometria.malha_eixos import proximo_nome
+    from estructo.modelo.titulos import padrao_do_tipo, proximo_titulo
+    tipo = type(obj).__name__
+    if tipo in ("Pilar", "Viga", "Laje"):
+        return proximo_titulo(padrao_do_tipo([], tipo), usados)
+    nome = obj.nome
+    while nome in usados:
+        nome = proximo_nome(nome) if tipo == "Eixo" else nome + "'"
+    return nome
+
+
+@registrar("espelhar", MODELAGEM, "Espelha os elementos pela reta de a a b: cópias espelhadas (nomes novos) ou, com "
+           "apagar_originais, os próprios elementos vão para o outro lado.", {"a": "m", "b": "m"})
+def espelhar(edificio, ids: list[str], a: list[float], b: list[float], apagar_originais: bool = False):
+    from estructo.modelo import comandos as cmd
+    return cmd.espelhar(edificio, ids, _ponto("a", a), _ponto("b", b), apagar_originais=bool(apagar_originais),
+                        nomear=_nomear_como_a_tela)
+
+
+@registrar("matriz", MODELAGEM, "Cópias em grade: (i·dx; j·dy), i = 0..nx, j = 0..ny, menos (0; 0). Distância 0 "
+           f"numa direção: nenhuma cópia nela. nx e ny até {MAXIMO_DE_COPIAS}.", {"dx": "m", "dy": "m"})
+def matriz(edificio, ids: list[str], dx: float, nx: int, dy: float = 0.0, ny: int = 0):
+    from estructo.modelo import comandos as cmd
+    return cmd.matriz(edificio, ids, float(dx), _quantidade("nx", nx, 0), float(dy), _quantidade("ny", ny, 0),
+                      nomear=_nomear_como_a_tela)
+
+
+@registrar("matriz_polar", MODELAGEM, "n_itens no total (o original conta), cada cópia k girada k·angulo_entre em "
+           f"volta de (cx, cy), anti-horário; n_itens de 2 a {MAXIMO_DE_COPIAS}.",
+           {"cx": "m", "cy": "m", "angulo_entre": "graus"})
+def matriz_polar(edificio, ids: list[str], cx: float, cy: float, n_itens: int, angulo_entre: float,
+                 girar_elementos: bool = True):
+    from estructo.modelo import comandos as cmd
+    return cmd.matriz_polar(edificio, ids, (float(cx), float(cy)), _quantidade("n_itens", n_itens, 2),
+                            math.radians(float(angulo_entre)), girar_elementos=bool(girar_elementos),
+                            nomear=_nomear_como_a_tela)
+
+
+@registrar("dividir_viga", MODELAGEM, "Corta a viga em duas a `posicao` m do primeiro ponto do eixo; a segunda parte "
+           "recebe o próximo título livre (ou `nome_novo`). O encontro fica indefinido até dizer quem apoia em quem.",
+           {"posicao": "m"})
+def dividir_viga(edificio, id: str, posicao: float, nome_novo: str = ""):   # noqa: A002
+    from estructo.modelo import comandos as cmd
+    tipo, pav_id, _k, viga = cmd.localizar(edificio, id)
+    if tipo != "Viga":
+        raise cmd.ComandoRecusado(f"{viga.nome} não é uma viga")
+    pav = _pavimento(edificio, pav_id)
+    return cmd.dividir_viga(edificio, id, float(posicao), _titulo("Viga", [v.nome for v in pav.vigas], nome_novo))
+
+
+@registrar("unir_vigas", MODELAGEM, "Une duas vigas que se encontram pela ponta numa só; fica a de menor numeração.")
+def unir_vigas(edificio, id_a: str, id_b: str):
+    from estructo.modelo import comandos as cmd
+    return cmd.unir_vigas(edificio, id_a, id_b)
+
+
+@registrar("desagrupar_volumetria", MODELAGEM, "Os sólidos dos grupos tocados por `ids` deixam de andar juntos.")
+def desagrupar_volumetria(edificio, ids: list[str]):
+    from estructo.modelo import volumetria as vol
+    return vol.desagrupar_volumetria(edificio, ids)
+
+
+@registrar("inserir_parametrico", MODELAGEM,
+           "Insere um objeto paramétrico de volumetria (definição JSON: nome, parâmetros e partes, com expressões em m "
+           "e graus) no ponto, num só desfazer; os sólidos ficam agrupados.",
+           {"ponto": "m", "angulo": "graus", "cota_base": "m",
+            "valores": "m ou graus, conforme o parâmetro da definição"}, chave_pavimento="pavimento_id")
+def inserir_parametrico(edificio, pavimento_id: str, definicao: dict, ponto: list[float], angulo: float = 0.0,
+                        cota_base: float = 0.0, valores: dict | None = None):
+    from estructo.modelo import parametricos as pm
+    return pm.inserir_parametrico(edificio, pavimento_id, definicao, _ponto("ponto", ponto),
+                                  math.radians(float(angulo)), float(cota_base), valores)
+
+
 def como_json(valor: Any) -> Any:
     """Tuplas → listas, dataclasses → dicionários (resultado das ferramentas)."""
     if is_dataclass(valor) and not isinstance(valor, type):

@@ -133,3 +133,122 @@ def test_proposta_de_pilar_tem_previa(exe):
     assert (min(p[0] for p in c), max(p[0] for p in c)) == pytest.approx((9.875, 10.125))
     assert (min(p[1] for p in c), max(p[1] for p in c)) == pytest.approx((4.75, 5.25))
     assert len(e.pilares) == 2
+
+
+# --- M.2c2 -----------------------------------------------------------------------------------------------------------
+# Oráculos à mão, sobre a caixa 2 × 1 × 1 m com origem em (1; 0) na planta Tipo:
+# - espelhar pela reta y = 10 (de (0; 10) a (1; 10)): a cópia vai para (1; 20) (y' = 2·10 − 0);
+# - matriz dx = 3, nx = 2: cópias em (4; 0) e (7; 0);
+# - matriz polar em volta de (0; 0), 4 itens a 90°: (0; 1), (−1; 0), (0; −1), com ângulos π/2, π e 3π/2;
+# - dividir a V1 de (0; 0) a (6; 0) a 1,5 m: V1 de (0; 0) a (1,5; 0) e a parte nova V3 de (1,5; 0) a (6; 0);
+#   unir as duas de novo: uma viga só de (0; 0) a (6; 0), a V1 (menor numeração);
+# - mesa de tests/test_parametricos_n4.py em (10; 5) a 90°: pernas em (9,625; 4,425), (9,625; 5,575),
+#   (10,375; 4,425) e (10,375; 5,575), como lá.
+@pytest.fixture
+def caixa(exe):
+    proj, e, tipo, sessao, h = exe
+    _executar(sessao, "criar_volumetria", {"pavimento_id": tipo.id, "tipo": "Caixa",
+                                           "campos": {"origem": [1.0, 0.0], "largura": 2.0, "profundidade": 1.0,
+                                                      "altura": 1.0}})
+    return proj, e, tipo, sessao, h, tipo.volumetria[0]
+
+
+def _origens(tipo):
+    return sorted((round(o.origem[0], 9), round(o.origem[1], 9)) for o in tipo.volumetria)
+
+
+def test_espelhar_matriz_e_matriz_polar(caixa):
+    proj, e, tipo, sessao, h, vol = caixa
+    _executar(sessao, "espelhar", {"ids": [vol.id], "a": [0.0, 10.0], "b": [1.0, 10.0]})
+    assert _origens(tipo) == [(1.0, 0.0), (1.0, 20.0)]
+    h.desfazer()
+    _executar(sessao, "matriz", {"ids": [vol.id], "dx": 3.0, "nx": 2})
+    assert _origens(tipo) == [(1.0, 0.0), (4.0, 0.0), (7.0, 0.0)]
+    h.desfazer()
+    _executar(sessao, "matriz_polar", {"ids": [vol.id], "cx": 0.0, "cy": 0.0, "n_itens": 4, "angulo_entre": 90.0})
+    assert _origens(tipo) == [(-1.0, 0.0), (0.0, -1.0), (0.0, 1.0), (1.0, 0.0)]
+    angulos = sorted(round(o.angulo % (2 * math.pi), 9) for o in tipo.volumetria)
+    assert angulos == pytest.approx([0.0, math.pi / 2, math.pi, 3 * math.pi / 2])
+    r = _executar(sessao, "matriz_polar", {"ids": [vol.id], "cx": 0.0, "cy": 0.0, "n_itens": 1, "angulo_entre": 9.0})
+    assert r["resultado"] == ss.RECUSADA_VALIDACAO and "n_itens deve ficar entre 2" in r["motivo"]
+    r = _executar(sessao, "espelhar", {"ids": [vol.id], "a": [0.0, 0.0], "b": [0.0, 0.0]})
+    assert r["resultado"] == ss.RECUSADA_VALIDACAO and "dois pontos diferentes" in r["motivo"]
+
+
+def test_dividir_e_unir_vigas(exe):
+    proj, e, tipo, sessao, h = exe
+    v1 = next(v for v in tipo.vigas if v.nome == "V1")
+    _executar(sessao, "dividir_viga", {"id": v1.id, "posicao": 1.5})
+    v3 = next(v for v in tipo.vigas if v.nome == "V3")
+    assert v1.pontos == [(0.0, 0.0), (1.5, 0.0)] and v3.pontos == [(1.5, 0.0), (6.0, 0.0)]
+    assert h.chaves_desfazer[-1] == (e.id, tipo.id)
+    _executar(sessao, "unir_vigas", {"id_a": v1.id, "id_b": v3.id})
+    assert [v.nome for v in tipo.vigas] == ["V1", "V2"]
+    assert next(v for v in tipo.vigas if v.nome == "V1").pontos == [(0.0, 0.0), (6.0, 0.0)]
+    assert h.chaves_desfazer[-1] == (e.id, tipo.id)         # a chave vem das duas vigas (id_a, id_b)
+    r = _executar(sessao, "dividir_viga", {"id": v1.id, "posicao": 7.0})
+    assert r["resultado"] == ss.RECUSADA_VALIDACAO
+    pilar = next(p for p in e.pilares if p.nome == "P1")
+    r = _executar(sessao, "dividir_viga", {"id": pilar.id, "posicao": 1.0})
+    assert r["resultado"] == ss.RECUSADA_VALIDACAO and "não é uma viga" in r["motivo"]
+
+
+def test_inserir_parametrico_e_desagrupar(exe):
+    from tests.test_mcp_m2a import MESA
+    proj, e, tipo, sessao, h = exe
+    _executar(sessao, "inserir_parametrico", {"pavimento_id": tipo.id, "definicao": MESA, "ponto": [10.0, 5.0],
+                                              "angulo": 90.0})
+    assert len(tipo.volumetria) == 5 and len({o.grupo for o in tipo.volumetria}) == 1 and tipo.volumetria[0].grupo
+    pernas = [o for o in tipo.volumetria if o.cota_base == pytest.approx(0.0)]
+    assert sorted((round(o.origem[0], 9), round(o.origem[1], 9)) for o in pernas) == [
+        (9.625, 4.425), (9.625, 5.575), (10.375, 4.425), (10.375, 5.575)]
+    assert all(o.angulo == pytest.approx(math.pi / 2) for o in tipo.volumetria)
+    _executar(sessao, "desagrupar_volumetria", {"ids": [tipo.volumetria[0].id]})
+    assert {o.grupo for o in tipo.volumetria} == {""}
+    r = _executar(sessao, "inserir_parametrico", {"pavimento_id": tipo.id, "definicao": MESA, "ponto": [0.0, 0.0],
+                                                  "valores": {"L": 0.1}})
+    assert r["resultado"] == ss.RECUSADA_VALIDACAO
+
+
+def test_matriz_limites_e_nomes_como_na_tela(exe):
+    """Revisor M.2c2: o teto da janela Converter (999 cópias, 2 a 999 itens na polar) vale para a IA; as cópias de pilar
+    recebem o próximo título livre (P3, P4), não P1', P1''."""
+    proj, e, tipo, sessao, _h = exe
+    p1 = next(p for p in e.pilares if p.nome == "P1")
+    for nome, params, motivo in (("matriz", {"dx": 10.0, "nx": 100000}, "nx deve ficar entre 0 e 999"),
+                                 ("matriz", {"dx": 10.0, "nx": 1, "dy": 1.0, "ny": -1}, "ny deve ficar entre"),
+                                 ("matriz_polar", {"cx": 0.0, "cy": 0.0, "n_itens": 1000, "angulo_entre": 1.0},
+                                  "n_itens deve ficar entre 2 e 999")):
+        r = _executar(sessao, nome, {"ids": [p1.id], **params})
+        assert r["resultado"] == ss.RECUSADA_VALIDACAO and motivo in r["motivo"]
+    _executar(sessao, "matriz", {"ids": [p1.id], "dx": 10.0, "nx": 2})
+    assert [p.nome for p in e.pilares] == ["P1", "P2", "P3", "P4"]
+    assert [p.x for p in e.pilares[2:]] == [10.0, 20.0]
+
+
+def test_unir_e_desagrupar_no_nivel_proposta(exe):
+    """Revisor M.2c2: unir e desagrupar também passam pelos níveis (Leitura nega; proposta não muda; aceite com rótulo
+    e chave da planta; proposta obsoleta recusada)."""
+    from tests.test_mcp_m2a import MESA
+    proj, e, tipo, execucao, h = exe
+    v1 = next(v for v in tipo.vigas if v.nome == "V1")
+    _executar(execucao, "dividir_viga", {"id": v1.id, "posicao": 1.5})
+    v3 = next(v for v in tipo.vigas if v.nome == "V3")
+    _executar(execucao, "inserir_parametrico", {"pavimento_id": tipo.id, "definicao": MESA, "ponto": [10.0, 5.0]})
+    vol = tipo.volumetria[0]
+    for nome, params, mudou in (("unir_vigas", {"id_a": v1.id, "id_b": v3.id}, lambda: len(tipo.vigas) == 2),
+                                ("desagrupar_volumetria", {"ids": [vol.id]}, lambda: vol.grupo == "")):
+        (msg, erro), = _rodar(criar_servidor(ss.Sessao(proj, nivel=ss.NIVEL_LEITURA, historico=h)), (nome, params))
+        assert erro and "nível Leitura" in msg and not mudou()
+        sessao = ss.Sessao(proj, historico=h, cliente="Claude")
+        (r, _), = _rodar(criar_servidor(sessao), (nome, params))
+        assert r["resultado"] == ss.PROPOSTA and not mudou()
+        dif = sessao.aceitar(r["proposta"])
+        assert mudou() and dif.descricao.startswith("IA: ") and h.chaves_desfazer[-1] == (e.id, tipo.id)
+        h.desfazer()
+        assert not mudou()
+        (r, _), = _rodar(criar_servidor(sessao), (nome, params))
+        h.refazer()
+        with pytest.raises(cmd.ComandoRecusado, match="obsoleta"):
+            sessao.aceitar(r["proposta"])
+        h.desfazer()

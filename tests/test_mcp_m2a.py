@@ -298,18 +298,41 @@ def _parametros(nome, e, tipo, vol):
             "criar_pilar": {"x": 10.0, "y": 5.0, "b": 25.0, "h": 50.0},
             "criar_viga": {"pavimento_id": tipo.id, "pontos": [[20.0, 0.0], [25.0, 0.0]]},
             "criar_laje": {"pavimento_id": tipo.id, "contorno": [[0.0, 0.0], [6.0, 0.0], [6.0, -3.0]]},   # sob a V1
-            "criar_eixo": {"inicio": [0.0, -2.0], "fim": [10.0, -2.0]}}[nome]
+            "criar_eixo": {"inicio": [0.0, -2.0], "fim": [10.0, -2.0]},
+            "espelhar": {"ids": [vol.id], "a": [0.0, 10.0], "b": [1.0, 10.0]},
+            "matriz": {"ids": [vol.id], "dx": 3.0, "nx": 2},
+            "matriz_polar": {"ids": [vol.id], "cx": 0.0, "cy": 0.0, "n_itens": 4, "angulo_entre": 90.0},
+            "dividir_viga": {"id": next(v.id for v in tipo.vigas if v.nome == "V1"), "posicao": 1.5},
+            "inserir_parametrico": {"pavimento_id": tipo.id, "definicao": MESA, "ponto": [20.0, 5.0]}}[nome]
+
+
+# Mesa de `tests/test_parametricos_n4.py`: tampo e 4 pernas (5 sólidos)
+MESA = {"nome": "Mesa", "parametros": [{"nome": "L", "valor": 1.2, "minimo": 0.3}, {"nome": "B", "valor": 0.8},
+                                       {"nome": "H", "valor": 0.75}, {"nome": "e", "valor": 0.04},
+                                       {"nome": "p", "valor": 0.05}],
+        "partes": [{"nome": "Tampo", "forma": "Caixa",
+                    "dimensoes": {"largura": "L", "profundidade": "B", "altura": "e"}, "posicao": ["0", "0", "H - e"]},
+                   {"nome": "Perna", "forma": "Caixa", "dimensoes": {"largura": "p", "profundidade": "p",
+                                                                     "altura": "H - e"},
+                    "posicao": ["-(L - p)/2", "-(B - p)/2", "0"], "replicar": ["2", "L - p", "0", "0"],
+                    "replicar2": ["2", "0", "B - p", "0"]}]}
+# testadas à parte em tests/test_mcp_m2c.py: o retrato da planta não muda com o grupo, e a união pede duas vigas
+# que se encontram pela ponta (o modelo daqui não tem)
+FORA_DO_PARAMETRIZADO = {"desagrupar_volumetria", "unir_vigas"}
 
 
 DO_EDIFICIO = {"criar_pilar", "criar_eixo"}       # sem chave de pavimento: ação do edifício (pilares e eixos)
 
 
 MODELAGEM = sorted(n for n, x in cat.CATALOGO.items() if x.nivel == cat.MODELAGEM)
+PARAMETRIZADO = [n for n in MODELAGEM if n not in FORA_DO_PARAMETRIZADO]
 
 
 def test_todas_as_ferramentas_de_modelagem_tem_caso():
     assert set(MODELAGEM) == {"mover", "copiar", "girar", "apagar", "criar_volumetria", "alterar_volumetria",
-                              "apagar_volumetria", "criar_pilar", "criar_viga", "criar_laje", "criar_eixo"}
+                              "apagar_volumetria", "criar_pilar", "criar_viga", "criar_laje", "criar_eixo",
+                              "espelhar", "matriz", "matriz_polar", "dividir_viga", "unir_vigas",
+                              "desagrupar_volumetria", "inserir_parametrico"}
 
 
 @pytest.fixture
@@ -326,7 +349,7 @@ def _retrato(proj, tipo):
     return json.dumps([cat.listar_elementos(proj, tipo.id), eixos], sort_keys=True)
 
 
-@pytest.mark.parametrize("nome", MODELAGEM)
+@pytest.mark.parametrize("nome", PARAMETRIZADO)
 def test_ferramenta_niveis_proposta_aceite_desfazer(com_solido, nome):
     proj, e, tipo, vol, h = com_solido
     params = _parametros(nome, e, tipo, vol)

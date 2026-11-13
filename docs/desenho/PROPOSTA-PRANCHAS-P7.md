@@ -1,6 +1,6 @@
 # Pranchas de armação no editor gráfico (P.7): o que existe, o que falta e as decisões
 
-**Situação: AGUARDA VALIDAÇÃO** das quatro decisões da seção 3, antes do código (ROADMAP P.7.0).
+**Situação: AGUARDA VALIDAÇÃO** das quatro decisões da seção 3 (D-262 a D-265), antes do código (ROADMAP P.7.0).
 
 Fontes: PLANEJAMENTO 13.1, 13.5 e 13.6 (viewport vivo, montagem automática, carimbo por campos, emissão),
 `docs/desenho/PADRAO-DESENHO-ARMACAO.md` seção 8 (arranjo da prancha do TQS), ADR-0007 (prancha é uma aplicação do
@@ -31,21 +31,21 @@ mesmo editor), ADR-0004 (formato `.estr`), D-14 (carimbo provisório), ROADMAP G
 
 ## 3. Decisões para o Eng. Rodrigo
 
-1. **Onde moram os detalhes (recomendado: no projeto).** Os documentos de armação passam a ser gravados dentro do
+1. (D-262) **Onde moram os detalhes (recomendado: no projeto).** Os documentos de armação passam a ser gravados dentro do
    `.estr` (lista de documentos do edifício, com id), e a folha guarda vistas que apontam para eles (id, escala,
    posição no papel, recorte): o viewport vivo da 13.6, em que editar o detalhe atualiza a folha. Alternativa: copiar
    os objetos para a folha ao montar (mais simples, mas a folha deixa de acompanhar o detalhe e a revisão se perde).
    O arquivo solto continua como exportar/importar.
-2. **Carimbo (recomendado: provisório por campos agora).** Desenho do Estructo no tamanho da D-14 (180 × 120 mm), com
+2. (D-263) **Carimbo (recomendado: provisório por campos agora).** Desenho do Estructo no tamanho da D-14 (180 × 120 mm), com
    os campos do projeto e da folha (obra, cliente, título em duas linhas, data, escala ou «indicada» em folha
    multiescala, número «folha n de N», código pela nomenclatura do escritório, revisão, fck, tabela de revisões),
    trocado pelo modelo do escritório quando o DXF de folha e carimbo chegar (D-14 continua aberta: o Eng. Rodrigo
    pode mandar esse modelo).
-3. **Saída (recomendado: DXF agora e PDF pelo reportlab).** DXF da folha em cm de papel 1:1 (A1 = 84,1 × 59,4, como
+3. (D-264) **Saída (recomendado: DXF agora e PDF pelo reportlab).** DXF da folha em cm de papel 1:1 (A1 = 84,1 × 59,4, como
    o TQS), cada vista na sua escala, níveis pela conversão de plotagem; PDF vetorial gerado no pacote `estructo/`
    pelo reportlab (BSD, já previsto na pilha; dependência nova registrada), para que a emissão funcione sem a tela e
    pelo MCP. DWG depois do ADR da biblioteca (G03).
-4. **Relação do aço da prancha (recomendado: sem renumerar).** Cada elemento mantém as suas posições (N1, N2… do
+4. (D-265) **Relação do aço da prancha (recomendado: sem renumerar).** Cada elemento mantém as suas posições (N1, N2… do
    detalhe); a tabela da prancha agrupa por elemento com o título dele («SAPATA S1 - …», como no TQS e nos apps) e o
    resumo soma a prancha toda por aço e bitola, com o acréscimo dos critérios. Renumeração única por prancha fica
    como opção depois.

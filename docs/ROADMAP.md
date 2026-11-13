@@ -639,7 +639,8 @@ dos apps da família como referência de aceite. Só DXF até o ADR da bibliotec
   - [ ] P.9b Estrutura comum que cada motor entrega (identificação, dados, verificações com resultado, razão e item,
     hipóteses conservadoras, pendências, passo a passo), no domínio e sem Qt; sapata, alavanca e muro primeiro
   - [ ] P.9c Memorial resumido do edifício: hipóteses, materiais, critérios e combinações uma vez; tabela de verificações
-    por elemento, agrupada por pavimento ou por tipo; PDF no padrão `PADRAO-MEMORIAL-PDF`
+    por elemento, agrupada por pavimento ou por tipo; PDF no padrão `PADRAO-MEMORIAL-PDF`; formato final e parte descritiva pelo
+    modelo que o Eng. Rodrigo vai fornecer (D-267, pendente)
   - [ ] P.9d Memorial detalhado por seleção (árvore, planta ou lista), com o mesmo detalhe dos apps isolados
   - [ ] P.9e Critérios de Emissão do memorial (nível de detalhe padrão, seções, agrupamento, formato), pela regra do P.8
   - [ ] P.9f Memorial no fluxo de emissão (P.7g, P.7k, P.7l): ligado à revisão, «atualizar» quando um elemento muda,

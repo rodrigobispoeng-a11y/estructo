@@ -12,8 +12,10 @@ decisão do Eng. Rodrigo de 13/11/2026: o ELS das vigas é verificado na grelha 
   (hipótese, D-189).
 - Iteração secante: resolve, recalcula o fator de Iy de cada barra (EIeq/EIc), repete até a maior mudança de fator
   ficar abaixo de `TOL_FATOR`.
-- Armadura: a informada por barra; sem ela, a taxa mínima do critério `grelha_nl_taxa_minima` nas duas faces, com o
-  CG a `grelha_nl_distancia_armadura` da face (hipótese conservadora: menos aço, menos rigidez, mais flecha; D-189).
+- Armadura: a informada por barra; sem ela, a taxa mínima do critério (`grelha_nl_taxa_minima` nas vigas,
+  `grelha_nl_taxa_minima_lajes` nas lajes, 0,67·0,15 % de 19.3.3.2) só na face tracionada, sem As′, com o CG a
+  `grelha_nl_distancia_armadura` da face (hipótese conservadora: menos aço, menos rigidez, mais flecha; D-189).
+- Só combinações de serviço (a rigidez de Branson é de ELS).
 - Fluência (flecha diferida, 17.3.2.1.2) fica com quem verifica a flecha (vigas e lajes), sobre a flecha imediata daqui.
 """
 from __future__ import annotations
@@ -24,6 +26,7 @@ from estructo import criterios as cr
 from estructo.analitico import combinacoes as cm
 from estructo.analitico import contrato as ct
 from estructo.analitico.solver import snapshot as ss
+from estructo.fundacoes.blocos import cargas as cb
 from estructo.normas import materiais_6118 as m6118
 from estructo.vigas import els
 from estructo.vigas import flexao as fx
@@ -67,6 +70,30 @@ def _secao_fx(s: ct.SecaoAnalitica) -> tuple[fx.Secao, float] | None:
     return None
 
 
+def fator_branson(sec_cm: fx.Secao, escala: float, my: float, z_para_cima: bool, fck: float, norma: str,
+                  ecs_kn_m2: float, armadura: ArmaduraBarra | None, taxa: float, dist: float) -> tuple[float, str]:
+    """EIeq/EIc da barra (17.3.2.1.1) para o momento My (kN·m, eixos locais) e o aviso, se houver. A seção é a do
+    intereixo na nervura: o momento e a armadura da barra (largura tributária) são divididos por `escala`."""
+    ma = abs(my) / escala * 100.0                                   # kN·cm
+    positivo = (my < 0.0) == z_para_cima                             # traciona embaixo
+    mr = els.momento_fissuracao(sec_cm, positivo, m6118.resistencia_tracao_media(fck, norma))
+    if ma <= mr:
+        return 1.0, ""
+    ecs = ecs_kn_m2 / 1.0e4                                          # kN/m² → kN/cm²
+    ae = m6118.ES_ACO_PASSIVO / 10.0 / ecs                           # MPa → kN/cm²
+    aviso = ""
+    if armadura is None:
+        a_t, a_c, c_t, c_c = taxa * sec_cm.area, 0.0, dist * 100.0, 0.0
+    else:
+        a_inf, a_sup = armadura.as_inf / escala * 1.0e4, armadura.as_sup / escala * 1.0e4
+        c_inf, c_sup = armadura.c_inf * 100.0, armadura.c_sup * 100.0
+        a_t, a_c, c_t, c_c = (a_inf, a_sup, c_inf, c_sup) if positivo else (a_sup, a_inf, c_sup, c_inf)
+        if a_t <= 0.0:
+            aviso = "S4C-SEM-ARMADURA-TRACIONADA"
+    e2 = els.estadio2(sec_cm, positivo, ae, a_t, sec_cm.h - c_t, a_c, c_c)
+    return els.rigidez_equivalente(ecs, sec_cm.inercia, e2.i, mr, ma) / (ecs * sec_cm.inercia), aviso
+
+
 def _caso_da_combinacao(snap: ct.AnalysisSnapshot, c: cm.CombinacaoAnalise) -> ct.AnalysisSnapshot:
     fatores = dict(c.parcelas)
     conjuntos = {k.conjunto_id for k in snap.casos if k.id in fatores}
@@ -99,7 +126,11 @@ def resolver(snap: ct.AnalysisSnapshot, c: cm.CombinacaoAnalise, projeto, edific
 
     def crit(chave):
         return cr.valor_efetivo(chave, projeto.criterios, edificio.norma, edificio=edificio.id).valor
+    if c.finalidade == cb.ELU:
+        raise ValueError(f"{c.nome}: a rigidez de Branson é de serviço; use uma combinação de ELS")
     taxa, dist = crit("grelha_nl_taxa_minima"), crit("grelha_nl_distancia_armadura")
+    taxa_laje = crit("grelha_nl_taxa_minima_lajes")
+    sem_tracao: set[str] = set()
     s0 = _caso_da_combinacao(snap, c)
     conjunto = s0.casos[0].conjunto_id
     secoes = {s.id: s for s in s0.secoes}
@@ -118,7 +149,7 @@ def resolver(snap: ct.AnalysisSnapshot, c: cm.CombinacaoAnalise, projeto, edific
     sem_armadura = [bid for bid in alvo if bid not in armaduras]
     if sem_armadura:
         avisos.append(f"S4C-ARMADURA-MINIMA: {len(sem_armadura)} barra(s) sem armadura informada, com a taxa mínima "
-                      f"{taxa:g} nas duas faces (hipótese conservadora, D-189)")
+                      f"{taxa:g} (vigas) e {taxa_laje:g} (lajes) na face tracionada, sem As′ (hipótese conservadora, D-189)")
     fatores = {bid: 1.0 for bid in alvo}
     for it in range(1, MAX_ITERACOES + 1):
         sk = _com_fatores(s0, base, conjunto, fatores)
@@ -131,37 +162,22 @@ def resolver(snap: ct.AnalysisSnapshot, c: cm.CombinacaoAnalise, projeto, edific
             L = cm._comprimento(sk, b)
             mys = [cm.esforcos_na_estacao(sk, res, cm.Estacao(b.id, x, lado))[4]
                    for x, lado in ((0.0, "esq"), (L / 2, "esq"), (L, "dir"))]
-            my = max(mys, key=abs)
-            ma = abs(my) / escala * 100.0                                   # kN·cm, por intereixo na nervura
-            positivo = (my < 0.0) == (res.eixos[b.id][2][2] > 0.0)          # traciona embaixo
             mat = materiais[b.material_id]
-            fct = m6118.resistencia_tracao_media(mat.fck, edificio.norma)
-            mr = els.momento_fissuracao(sec_cm, positivo, fct)
-            if ma <= mr:
-                novos[b.id] = 1.0
-                continue
-            ecs = res.modulos[b.material_id][0] / 1.0e4                     # kN/m² → kN/cm²
-            ae = m6118.ES_ACO_PASSIVO / 10.0 / ecs                          # MPa → kN/cm²
-            a = armaduras.get(b.id)
-            if a is None:
-                area = taxa * sec_cm.area                                   # cm², sobre a seção (por intereixo)
-                a_inf = a_sup = area
-                c_inf = c_sup = dist * 100.0
-            else:
-                a_inf, a_sup = a.as_inf / escala * 1.0e4, a.as_sup / escala * 1.0e4
-                c_inf, c_sup = a.c_inf * 100.0, a.c_sup * 100.0
-            if positivo:
-                e2 = els.estadio2(sec_cm, True, ae, a_inf, sec_cm.h - c_inf, a_sup, c_sup)
-            else:
-                e2 = els.estadio2(sec_cm, False, ae, a_sup, sec_cm.h - c_sup, a_inf, c_inf)
-            eq = els.rigidez_equivalente(ecs, sec_cm.inercia, e2.i, mr, ma)
-            novos[b.id] = eq / (ecs * sec_cm.inercia)
+            laje = b.tipo == "grelha_laje"
+            novos[b.id], aviso = fator_branson(sec_cm, escala, max(mys, key=abs), res.eixos[b.id][2][2] > 0.0,
+                                               mat.fck, edificio.norma, res.modulos[b.material_id][0],
+                                               armaduras.get(b.id), taxa_laje if laje else taxa, dist)
+            if aviso:
+                sem_tracao.add(b.id)
         mudanca = max((abs(novos[k] - fatores[k]) for k in novos), default=0.0)
         fatores = novos
         if mudanca < TOL_FATOR:
             sk = _com_fatores(s0, base, conjunto, fatores)
+            if sem_tracao:
+                avisos.append(f"S4C-SEM-ARMADURA-TRACIONADA: {len(sem_tracao)} barra(s) fissurada(s) com a armadura "
+                              "informada nula na face tracionada")
             return ResultadoNaoLinear(c, sk, ss.resolver_snapshot(sk, c.nome), fatores, it, tuple(avisos))
     raise RuntimeError(f"S4C-CONVERGENCIA: {c.nome} sem convergência em {MAX_ITERACOES} iterações")
 
 
-__all__ = ["ArmaduraBarra", "ResultadoNaoLinear", "resolver", "TOL_FATOR", "MAX_ITERACOES"]
+__all__ = ["ArmaduraBarra", "ResultadoNaoLinear", "resolver", "fator_branson", "TOL_FATOR", "MAX_ITERACOES"]

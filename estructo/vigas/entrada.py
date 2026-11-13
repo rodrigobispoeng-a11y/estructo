@@ -100,6 +100,7 @@ class VigaEntrada:
     furos: tuple[FuroNaViga, ...] = ()
     protendida: bool = False
     avisos: tuple[str, ...] = field(default_factory=tuple)
+    eixo: tuple = ()          # pontos do eixo em planta (m), para o leitor do solver (V.1c)
 
     @property
     def s_inicio(self) -> float:
@@ -294,7 +295,7 @@ def montar_entrada(viga_id: str, nome: str, b: float, h: float, eixo: Sequence[P
         if not 0.0 <= f.s <= comprimento:
             avisos.append(f"{f.nome}: fora do eixo da viga.")
     return VigaEntrada(viga_id, nome, b, h, comprimento, tuple(apoios), tuple(vaos), tuple(furos), protendida,
-                       tuple(avisos))
+                       tuple(avisos), tuple(tuple(p) for p in eixo))
 
 
 # ---------------------------------------------------------------- adaptador do modelo

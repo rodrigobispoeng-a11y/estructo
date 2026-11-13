@@ -23,8 +23,9 @@ def snapshot_com_offsets():
     da barra que começa em x = 0; devolve (snapshot, barra)."""
     s = _grelha_v1()
     b = next(x for x in s.barras if x.tipo == "grelha_viga" and abs(s.no(x.no_i).x) < 1e-9 and abs(s.no(x.no_j).x - 1.0) < 1e-9)
-    oi = ct.Offset("OI", b.no_i, (0.15, 0.10, 0.0), "face_pilar", (0.15, 0.10, 0.0), "teste")
-    oj = ct.Offset("OJ", b.no_j, (-0.20, 0.10, -0.25), "face_pilar", (0.80, 0.10, -0.25), "teste")
+    z0 = s.no(b.no_i).z
+    oi = ct.Offset("OI", b.no_i, (0.15, 0.10, 0.0), "face_pilar", (0.15, 0.10, z0), "teste")       # ponto físico global
+    oj = ct.Offset("OJ", b.no_j, (-0.20, 0.10, -0.25), "face_pilar", (0.80, 0.10, z0 - 0.25), "teste")
     barras = tuple(replace(x, offset_i="OI", offset_j="OJ") if x.id == b.id else x for x in s.barras)
     s = ct.com_hash(replace(s, barras=barras, offsets=tuple(s.offsets) + (oi, oj)))
     return s, next(x for x in s.barras if x.id == b.id)
@@ -52,3 +53,13 @@ def test_estacao_fora_do_trecho_e_recusada():
     s, b = snapshot_com_offsets()
     with pytest.raises(ValueError):
         cm.ponto_da_estacao(s, cm.Estacao(b.id, L + 0.01, "dir"))
+
+
+def test_barra_inexistente_e_elo_rigido_sao_recusados():
+    s, b = snapshot_com_offsets()
+    with pytest.raises(ValueError):
+        cm.ponto_da_estacao(s, cm.Estacao("nenhuma", 0.0, "dir"))
+    elo = replace(b, tipo="elo_rigido")
+    s = replace(s, barras=tuple(elo if x.id == b.id else x for x in s.barras))
+    with pytest.raises(ValueError):
+        cm.ponto_da_estacao(s, cm.Estacao(b.id, 0.0, "dir"))

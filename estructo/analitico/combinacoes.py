@@ -275,7 +275,11 @@ def ponto_da_estacao(snap: ct.AnalysisSnapshot, est: Estacao) -> tuple[float, fl
     (MODELO-ANALITICO 5, a mesma geometria do solver). Com offset horizontal (viga ligada ao pilar fora do eixo no
     pórtico), o ponto físico difere da interpolação entre os nós; o leitor das vigas (V.1c) projeta este ponto no eixo
     da viga. Só geometria: não depende do caso."""
-    b = next(x for x in snap.barras if x.id == est.barra)
+    b = next((x for x in snap.barras if x.id == est.barra), None)
+    if b is None:
+        raise ValueError(f"barra {est.barra} não está no snapshot")
+    if b.tipo == "elo_rigido":
+        raise ValueError(f"barra {b.id}: elo rígido não tem trecho deformável (vira ligação no solver)")
     offsets = {o.id: o.vetor for o in snap.offsets}
     pontas = []
     for no, off in ((b.no_i, b.offset_i), (b.no_j, b.offset_j)):
@@ -444,7 +448,7 @@ def acoes_na_fundacao(snap, resultados, combs: list[CombinacaoAnalise]) -> dict[
     return saida
 
 
-__all__ = ["ponto_da_estacao", "CombinacaoAnalise", "ResultadoCombinado", "Estacao", "Extremo", "EnvoltoriaEstacao", "OrigemBarra",
+__all__ = ["CombinacaoAnalise", "ResultadoCombinado", "Estacao", "Extremo", "EnvoltoriaEstacao", "OrigemBarra",
            "coeficientes_do_projeto", "divisoes_do_projeto", "combinacoes", "explicar", "resolver_casos", "combinar", "esforcos_na_estacao",
-           "estacoes", "esforcos_combinados", "deslocamento_na_estacao", "deslocamento_combinado", "envoltoria", "origem_da_barra", "esforcos_de_pilares",
+           "estacoes", "esforcos_combinados", "ponto_da_estacao", "deslocamento_na_estacao", "deslocamento_combinado", "envoltoria", "origem_da_barra", "esforcos_de_pilares",
            "acoes_na_fundacao", "TIPO_DO_CASO", "COMPONENTES"]

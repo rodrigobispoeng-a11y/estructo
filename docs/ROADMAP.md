@@ -880,7 +880,7 @@ Dúvidas D-200 a D-219.
 ## Fase U — Pilares: solver, dimensionamento e detalhamento (PLANEJAMENTO 11.8, ADR-0011, gate G10P, pedido de 12/11/2026)
 Proposta em `docs/pilares/PROPOSTA-PILARES.md`. Núcleo de seção comum, 2ª ordem local por vários métodos com
 comparação e convergência, pilar-parede em três níveis, superfície e curvas de interação, detalhamento pelas pranchas de pilares do escritório (D-231).
-Começa com esforços digitados. Dúvidas D-220 a D-239. Exemplos resolvidos de apostila só como comparação (D-235).
+Começa com esforços digitados. Dúvidas D-220 a D-239 e D-300 a D-319. Exemplos resolvidos de apostila só como comparação (D-235).
 - [x] U.0 [validação] Aceite da proposta, do ADR-0011 e das D-220 a D-234 (método de projeto, alcance do método geral,
   pilar-parede, gráficos)
   VALIDADO por Eng. Rodrigo em 12/11/2026: D-220, D-221, D-225, D-233 (09h11), D-231 (09h21, pranchas do escritório), ADR-0011 aceito (09h35)
@@ -959,7 +959,8 @@ Começa com esforços digitados. Dúvidas D-220 a D-239. Exemplos resolvidos de 
   - [x] U.10e Opções do pilar na Central de critérios, categoria Pilares (regra do Eng. Rodrigo, 13/11): αb no caso d,
     M1d,mín (parcelas e alteração de Mb), γf,máx do M0 do Vc, emenda por traspasse, tolerância de barra no vértice e
     bitolas disponíveis; `estructo/pilares/opcoes.py` lê os valores efetivos e os repassa aos motores
-  - [ ] U.10d Dimensões mínimas e γn (13.2.3), λ ≤ 200
+  - [x] U.10d Dimensões mínimas e γn (13.2.3), λ ≤ 200 (`estructo/pilares/dimensoes.py`; envoltória do γn nos
+    esforços finais e na entrada da 2ª ordem, D-300; λ > 200 recusado no lance, com γn·Nd; 5 testes)
 - [ ] U.11a Pilar-parede: lâminas automáticas e editáveis (`LaminaPilar`), dispensa da 15.9.2
 - [ ] U.11b Faixas da 15.9.3 (norma aplicada à mão no teste)
 - [ ] U.11c Modelo com malha (consistência com faixas desacopladas e com a casca elástica) e esforços transversais da 18.5 (D-225)

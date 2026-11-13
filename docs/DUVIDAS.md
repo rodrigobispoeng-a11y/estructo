@@ -264,6 +264,23 @@ Perguntas de produto ainda abertas no PLANEJAMENTO (seção 21): tipo de acesso 
   (extremo M_B abaixo do mínimo, inclusive com sinal oposto ao de M_A) a opção "Altera" troca o M_B pelo mínimo antes
   de calcular, e a "Não altera" mantém o diagrama original. O caso do P4 na D1-3 é a situação II. O valor e o sinal
   que o TQS põe no lugar do M_B ficam para a D1-3b.
+- Resultado da D1-3b (CT-D1 no TQS V26.8.42, 13/11/2026; mesmo edifício da D1-3, K132 em "Altera MB em certos
+  casos"; números em `privado/CT-D/RESULTADOS-CT-D1-0.md`): os momentos de topo e base não mudam; muda o αb e o momento
+  do MEIO, que o TQS lista como αb·M_A. Regra que reproduz os 400 valores de αb do P4 (2 lances, x e y, diferença
+  ≤ 0,005), com M_A o maior extremo em valor absoluto e s o sinal de M_A:
+  1. |M_A| < M1d,mín: αb = 1 (igual nas duas opções).
+  2. M_B com sinal oposto ao de M_A (curvatura dupla), qualquer |M_B|: M_B' = M_B + s·M1d,mín (o diagrama inteiro
+     desloca do mínimo para o lado de M_A).
+  3. M_B com o mesmo sinal de M_A e |M_B| < M1d,mín: M_B' = s·M1d,mín.
+  4. Mesmo sinal com |M_B| ≥ M1d,mín: não apareceu no caso (sem alteração, pela ajuda).
+  Depois αb = 0,6 + 0,4·M_B'/M_A, entre 0,4 e 1,0. Exemplo, P4 lance 1, comb. 1, x: M_A = 47,0, M_B = −27,9,
+  M1d,mín = 41,8 tf·cm → M_B' = 13,9 → αb = 0,718 (0,400 com "Não altera"). Comb. 20: M_A = 53,9, M_B = 2,4,
+  mínimo 46,3 → M_B' = 46,3 → αb = 0,944. A previsão do roteiro (0,96 ou 0,40) não se confirmou: o TQS não troca M_B
+  pelo mínimo com o sinal de M_A na curvatura dupla, ele soma o mínimo. A regra 2 vale até com |M_B| > M1d,mín
+  (comb. 14: −51,2 com mínimo 47,6 → αb 0,579 em vez de 0,4), o que vai além das situações da ajuda e não tem apoio
+  no texto da 15.8.2; é a opção menos conservadora (αb maior, λ1 maior). Proposta: o padrão do Estructo fica sem a
+  alteração (leitura (2), igual ao "Não altera" do TQS); a regra acima entra como opção de paridade `altera_mb_tqs`,
+  marcada como critério do TQS e não da norma.
 
 - Data: 12/11/2026. Item: U.5 (proposta em `docs/pilares/PROPOSTA-PILARES.md`).
 - Proposta: Pela 11.3.3.4.3, comparar o momento de 1ª ordem com o mínimo por direção e, na seção retangular, usar a envoltória elíptica; na leitura conservadora, quando o mínimo governa, αb = 1. O critério do TQS que altera MB fica como opção de paridade.

@@ -611,7 +611,7 @@ dos apps da família como referência de aceite. Só DXF até o ADR da bibliotec
     um detalhe muda; ao atualizar e confirmar, revisão automática com os elementos alterados (G.7; DOC-20, DOC-21)
   - [ ] P.7i Árvore do edifício: detalhes de armadura em pastas por pavimento e categoria, com miniaturas; duplo clique
     abre o editor de armaduras do elemento (DOC-15, DOC-16)
-  - [ ] P.7j Botão Verificar no editor: elemento verificado e detalhado (ciclo da 13.2; DOC-17)
+  - [ ] P.7j Botão Verificar no editor: elemento verificado e detalhado (ciclo da 11.3; DOC-17)
   - [ ] P.7k Lista de emissão: folha vazia, puxar detalhes por pavimento, tabela geral de aço, salvar como «aguardando
     emissão» (DOC-18)
   - [ ] P.7l Emitir: todas as folhas (fôrmas e armaduras) nos formatos escolhidos, DXF e PDF; DWG depois do ADR do G03

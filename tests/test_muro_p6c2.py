@@ -107,6 +107,13 @@ def test_muro_no_painel_pelo_dominio(janela_planta):
     assert o.get("talao") == "150,0 cm"
     assert not any(p.grupo == "Armaduras" or "." in p.chave or p.chave in ("altura_corte", "emenda")
                    for p in jel.DESCRICAO_MURO.propriedades)
+    assert o.get("integrado") is True and any(p.chave == "integrado" and p.grupo == "Análise"
+                                               for p in jel.DESCRICAO_MURO.propriedades)
+    janela._aplicar_propriedades({"integrado": False})
+    assert tipo.muros[0].integrado is False
+    janela.pilha_desfazer.undo()
+    assert tipo.muros[0].integrado is True
+    janela._ao_clicar_no_3d(m1.id, False)
     janela._aplicar_propriedades({"altura": 4.0})
     assert tipo.muros[0].altura == pytest.approx(4.0)
     janela.pilha_desfazer.undo()

@@ -135,6 +135,7 @@ def test_modelo_valido_e_gravado_e_lido(tmp_path):
     (dict(lado_aterro="Cima"), "lado do aterro"),
     (dict(pontos=[(0.0, 0.0)]), "dois pontos distintos"),
     (dict(largura_base=0.0), "largura base deve ser número positivo"),
+    (dict(integrado="sim"), "integrado ao pórtico deve ser Sim ou Não"),
 ])
 def test_validacao(campos, trecho):
     proj, *_ = _com_muro(**campos)
@@ -158,6 +159,23 @@ def test_arquivo_antigo_com_arranjo_no_muro_e_lido_sem_ele(tmp_path):
     # e pelo arquivo SQLite: o muro relido não tem o campo
     (m2,) = arquivo.abrir(arquivo.salvar(lido, tmp_path / "antigo.estr")).edificios[0].pavimentos[1].muros
     assert not hasattr(m2, "arranjo") and m2.excecoes == {tipo.id: {"altura": 4.0}}
+
+
+def test_integrado_ao_portico_padrao_sim_e_arquivo_antigo(tmp_path):
+    """D-270 (decisão do Eng. Rodrigo, 13/11/2026): o muro nasce integrado ao pórtico; arquivo sem o campo abre
+    integrado; o Não é gravado e relido."""
+    assert mu.Muro().integrado is True
+    proj, _ed, _tipo, m = _com_muro()
+    bruto = provisorio.para_dicionario(proj)
+    (dm,) = [x for e in bruto["projeto"]["edificios"] for p in e["pavimentos"] for x in p.get("muros", [])]
+    assert dm["integrado"] is True
+    del dm["integrado"]
+    (lido,) = provisorio.de_dicionario(json.loads(json.dumps(bruto))).edificios[0].pavimentos[1].muros
+    assert lido.integrado is True
+    m.integrado = False
+    assert not _erros(proj)
+    (m2,) = arquivo.abrir(arquivo.salvar(proj, tmp_path / "isolado.estr")).edificios[0].pavimentos[1].muros
+    assert m2.integrado is False
 
 
 def test_validacao_do_arranjo():

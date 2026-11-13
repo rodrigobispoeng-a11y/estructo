@@ -20,8 +20,10 @@ dimensiona o muro no processamento (P.6c8) e o arranjo (`ArranjoMuro`, Ø em mm 
 resultado desse dimensionamento, passado ao detalhamento (`aplicacoes/muro.py`, P.6c3) e ao desenho (P.6c4). O tipo
 do arranjo fica neste módulo, junto da seção cuja validade ele pressupõe; `validar_arranjo` o confere. Arquivo antigo com
 o campo `arranjo` no muro é lido sem erro e o campo descartado.
-Hipótese da D-270 (conservadora para o edifício, não para o muro): o muro não entra no modelo de análise (pórtico e grelha) nem no somatório de cargas:
-é contenção, com fundação própria.
+Integração com o edifício (decisão do Eng. Rodrigo de 13/11/2026, D-270): `integrado` diz se o muro entra no modelo
+global. Integrado (o padrão: contenção de subsolo e garagem): entra no pórtico e na grelha e recebe os esforços das
+vigas, pilares e lajes apoiados nele (frente de Análise, P.6c9). Não integrado: dimensionado isolado, sem afetar o
+pórtico (P.6c8).
 """
 from __future__ import annotations
 
@@ -88,6 +90,7 @@ class Muro:
     dente_altura: float = 0.30
     dente_posicao: float = 0.0          # x da face do dente mais próxima da origem da seção
     dfs: float = 0.0                    # desnível do topo, positivo para baixo da cota da planta (como a viga)
+    integrado: bool = True              # D-270: entra no pórtico e na grelha (False = dimensionado isolado)
     fck: float | None = None            # MPa; None = o do edifício
     cobrimento: float | None = None     # m; None = o do edifício em contato com o solo
     revisao: int = 0
@@ -364,6 +367,8 @@ def validar_muro(m: Muro, base: str) -> list:
         ruins.append("ponta")
     if not _finito(m.dfs):
         p.append(Problema(ERRO, f"{base}.dfs", f"{nome}: desnível do topo inválido."))
+    if not isinstance(m.integrado, bool):
+        p.append(Problema(ERRO, f"{base}.integrado", f"{nome}: integrado ao pórtico deve ser Sim ou Não."))
     if not ruins and m.tipologia in TIPOLOGIAS_MURO:
         H, tt, tb, hb, B, a = (m.altura, m.espessura_topo, m.espessura_base, m.altura_base, m.largura_base, m.ponta)
         if tt > tb + TOL_SECAO:

@@ -430,6 +430,11 @@ AJUDA_SECAO_MURO = ("Seção em L do muro (convenção do MuroCalc). <b>H</b> al
                     "<b>t pé</b> espessuras do fuste (diferentes: fuste trapezoidal). L-EXT (divisa) não tem talão.")
 
 
+AJUDA_INTEGRADO_MURO = ("Sim: o muro entra no pórtico e na grelha do edifício e recebe os esforços das vigas, pilares e "
+                        "lajes apoiados nele (contenção de subsolo, garagem). Não: o muro é dimensionado isolado, sem "
+                        "afetar o pórtico (D-270).")
+
+
 def _medida(chave: str, rotulo: str, grupo: str = "Seção", **k) -> Propriedade:
     return Propriedade(chave, rotulo, grupo, NUMERO, grandeza="dimensao_secao", minimo=0.0,
                        minimo_inclusivo=False, casas=1, **k)
@@ -452,6 +457,7 @@ DESCRICAO_MURO = DescricaoObjeto("Muro", "muro_arrimo", (
     Propriedade("talao", "Talão", "Seção", CALCULADO, calcular=lambda o: o.get("talao")),
     Propriedade("dfs", "DFS (desnível do topo)", "Seção", NUMERO, grandeza="dimensao_secao", casas=1,
                 ajuda=AJUDA_DESNIVEL, figura="desnivel"),
+    Propriedade("integrado", "Integrado ao pórtico", "Análise", ESCOLHA, opcoes=SIM_NAO, ajuda=AJUDA_INTEGRADO_MURO),
     Propriedade("dente", "Dente", "Dente", ESCOLHA, opcoes=SIM_NAO),
     _medida("dente_largura", "Largura do dente", "Dente"),
     _medida("dente_altura", "Altura do dente", "Dente"),

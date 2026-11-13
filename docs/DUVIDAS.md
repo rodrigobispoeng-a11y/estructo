@@ -238,7 +238,7 @@ Perguntas de produto ainda abertas no PLANEJAMENTO (seção 21): tipo de acesso 
 - Proposta: Menor peso de aço que passa em todas as combinações, com bitolas da lista do escritório; uniformizar com os lances vizinhos quando a diferença de área for pequena (limite e número de bitolas a mais como critérios, como no TQS).
 - Estado: Aberta.
 
-## D-227 — "M1d,mín altera MB" e envoltória mínima com 2ª ordem (aberta, 12/11/2026, U.5)
+## D-227 — "M1d,mín altera MB" e envoltória mínima com 2ª ordem (caso d respondido, 12/11/2026, U.5)
 
 - Data: 12/11/2026. Item: U.5 (proposta em `docs/pilares/PROPOSTA-PILARES.md`).
 - Proposta: Pela 11.3.3.4.3, comparar o momento de 1ª ordem com o mínimo por direção e, na seção retangular, usar a envoltória elíptica; na leitura conservadora, quando o mínimo governa, αb = 1. O critério do TQS que altera MB fica como opção de paridade.
@@ -252,7 +252,10 @@ Perguntas de produto ainda abertas no PLANEJAMENTO (seção 21): tipo de acesso 
 - U.6d (12/11): na flexão oblíqua (15.8.3.3.5) o M1d,A de cada direção já vem com o mínimo, e os dois Md,tot atuam
   juntos na seção intermediária (mínimos simultâneos nas duas direções, conservador perante a envoltória elíptica,
   que é verificada à parte). Hipótese a marcar no memorial.
-- Estado: Aberta (hipótese conservadora); pergunta ao Eng. Rodrigo: qual leitura do caso d) vira o padrão.
+- Resposta do caso d) (12/11/2026, roteiro CT-D, caso D1-3, rodado no TQS V22): com M_B abaixo do mínimo e M_A
+  acima, o TQS calcula αb pela fórmula da 15.8.2 com M_B real e aplica o limite de 0,40; não usa αb = 1. É a
+  leitura (2). U.5b: o padrão do código passa a `maior_extremo`; `qualquer_extremo` fica como opção.
+- Estado: caso d) respondido (leitura do TQS). Fica aberta a parte "M1d,mín altera MB" (caso D1-3b, ainda a rodar).
 
 ## D-226 — Seções de verificação do lance (aberta, 12/11/2026, U.9)
 

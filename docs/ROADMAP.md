@@ -669,6 +669,7 @@ Começa com esforços digitados. Dúvidas D-220 a D-239. Exemplos resolvidos de 
 - [x] U.4 N-M-1/r em qualquer direção, EIsec e κ pela 15.3.1; oráculo fechado (trecho elástico e pontos de domínio à mão)
   (`momento_curvatura.py`; 9 testes; pico da curva de 2ª ordem pela hipótese da D-223)
 - [x] U.5 Lance isolado: le, λ, αb, λ1, M1d,mín e envoltória mínima, λ ≤ 200 (Emenda 1); norma aplicada à mão no teste
+  - [x] U.5b Caso d) do αb pela leitura do TQS: αb = 1 só com o maior extremo abaixo do mínimo (D-227)
   (`estructo/pilares/esbeltez.py`; 9 testes; leitura do caso d) do αb e opção do TQS esperam a D-227)
 - [x] U.6a Curvatura aproximada (norma aplicada à mão no teste) (`estructo/pilares/pilar_padrao.py`)
 - [x] U.6b κ aproximado iterativo e direto (norma aplicada à mão; direto = iterativo convergido) (mesmo módulo; 10 testes

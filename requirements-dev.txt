@@ -1,6 +1,9 @@
 -r requirements.txt
 pytest==9.2.0
 pytest-qt==4.5.0
+# Testes em paralelo no CI (-n), 13/11/2026. Traz execnet (MIT).
+pytest-xdist==3.8.0
+execnet==2.1.2
 # Só nos testes: segundo cálculo do solver (ADR-0009); não vai na distribuição. Traz matplotlib e prettytable.
 PyNiteFEA==3.2.1
 matplotlib==3.11.2

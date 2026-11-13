@@ -45,9 +45,16 @@ jobs:
       # máquina, cada execução usa a sua (o padrão seria %TEMP%\pytest-of-<usuário>, comum a todas).
       # Testes em paralelo (pytest-xdist, 4 processos). No PR pula os marcados como lentos
       # (lista em tests/conftest.py); no main roda a suíte inteira, inclusive os lentos.
+      # Os marcados como "serial" (falham com xdist no Windows) rodam depois, num processo só.
       - name: pytest (PR, sem os lentos)
         if: github.event_name == 'pull_request'
-        run: .venv-ci\Scripts\python -m pytest -q -n 4 -m "not lento" --basetemp="%RUNNER_TEMP%\pytest"
+        run: .venv-ci\Scripts\python -m pytest -q -n 4 -m "not lento and not serial" --basetemp="%RUNNER_TEMP%\pytest"
+      - name: pytest (PR, testes seriais)
+        if: github.event_name == 'pull_request'
+        run: .venv-ci\Scripts\python -m pytest -q -m "serial and not lento" --basetemp="%RUNNER_TEMP%\pytest"
       - name: pytest (main, suíte completa)
         if: github.event_name != 'pull_request'
-        run: .venv-ci\Scripts\python -m pytest -q -n 4 --basetemp="%RUNNER_TEMP%\pytest"
+        run: .venv-ci\Scripts\python -m pytest -q -n 4 -m "not serial" --basetemp="%RUNNER_TEMP%\pytest"
+      - name: pytest (main, testes seriais)
+        if: github.event_name != 'pull_request'
+        run: .venv-ci\Scripts\python -m pytest -q -m "serial" --basetemp="%RUNNER_TEMP%\pytest"

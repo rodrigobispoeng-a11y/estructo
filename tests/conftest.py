@@ -77,7 +77,18 @@ TESTES_LENTOS = {
 }
 
 
+# Testes que dependem do laço de eventos do Qt e falham com pytest-xdist no Windows (Predator, 13/11/2026: o QTimer
+# do Despachante não dispara em 20 s; o caminho não encurta depois do resize). Passam num processo só, então o CI
+# roda estes num passo separado sem -n. Não deixam de rodar.
+TESTES_SERIAIS = {
+    "tests/test_mcp_m2b.py::test_despachante_roda_no_thread_da_interface",
+    "tests/test_rotulos_inteiros.py::test_caminho_da_pasta_sem_corte_no_comeco",
+}
+
+
 def pytest_collection_modifyitems(config, items):
     for item in items:
         if item.nodeid in TESTES_LENTOS:
             item.add_marker(pytest.mark.lento)
+        if item.nodeid in TESTES_SERIAIS:
+            item.add_marker(pytest.mark.serial)

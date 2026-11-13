@@ -40,7 +40,9 @@ CORPO = "1"
 LIVRE = (False,) * 6
 # P18: molas padrão de apoio do TQS V22 (RZ, TX e TY = 50 000; RX, RY e TZ = 0, lido como restrito). A unidade fica a
 # conferir no CT-C5 (DUVIDAS D-18); o snapshot marca o vínculo como "a conferir".
-MOLA_BASE_PADRAO = 50000.0
+MOLA_BASE_PADRAO_TQS = 50000.0   # tf/m e tf·m/rad: "coef. padrão de mola" da base no .POR do TQS V22 (CT-D1-0, D-185)
+KN_POR_TF_MODELO_TQS = 10.0      # D-260: o modelo do TQS usa E = Ecs/10 em tf/m², isto é, 1 tf = 10 kN nas rigidezes
+MOLA_BASE_PADRAO = MOLA_BASE_PADRAO_TQS * KN_POR_TF_MODELO_TQS   # kN/m e kN·m/rad (D-18 respondida pelo CT-D1-0)
 J_PILAR_POLIGONAL = 1.0e-5   # m⁴; D-180, CT-D1-0: o TQS V22 grava J = 1,0·10⁻⁵ no pilar poligonal (torção desprezada)
 ROTULA_Y = (False, False, False, False, True, False)
 
@@ -55,7 +57,8 @@ def _parametros(projeto, edificio) -> dict[str, ct.Parametro]:
         saida[chave] = ct.Parametro(chave, float(v.valor), v.escopo)
     saida["P9_els"] = ct.Parametro("P9_els", 1.0, "padrão do perfil (rigidez integral no ELS)")
     saida["P17_formulacao"] = ct.Parametro("P17_formulacao", "euler_bernoulli", "padrão (como o TQS)")
-    saida["P18_molas_base"] = ct.Parametro("P18_molas_base", MOLA_BASE_PADRAO, "padrão do TQS V22, unidade a conferir (D-18)")
+    saida["P18_molas_base"] = ct.Parametro("P18_molas_base", MOLA_BASE_PADRAO,
+                                           "padrão do TQS V22: 50 000 tf/m × 10 kN/tf do modelo (CT-D1-0, D-18, D-260)")
     return saida
 
 
@@ -326,18 +329,15 @@ class _Gerador:
             self.aviso("K2-NASCE-LAJE", f"{pilar.nome}: nasce em laje; no Modelo IV descarrega na grelha (K.3, Q5), "
                        "sem apoio no pórtico", pilar.id)
             return
-        vinculo = pilar.vinculo
-        if vinculo == "Conforme critérios":
-            m = self.p("P18_molas_base")
-            restricoes, molas, unidade, conferir = (False, False, True, True, True, False), \
-                (("RZ", m), ("UX", m), ("UY", m)), "TQS V22 (a conferir, D-18)", True
-        elif vinculo.startswith("Articulado"):
-            restricoes, molas, unidade, conferir = (True, True, True, False, False, False), (), "", False
-        else:                             # elástico: molas do pilar (hipótese da tabela 6.1, DUVIDAS D-51)
-            mt, mr = pilar.mola_translacao, pilar.mola_rotacao
-            restricoes = tuple(v is None for v in (mt, mt, mt, mr, mr, mr))
-            molas = tuple((g, v) for g, v in zip(ct.GLS, (mt, mt, mt, mr, mr, mr)) if v is not None)
-            unidade, conferir = "kN/m e kN·m/rad", False
+        # D-185 (CT-D1, rodada D1-2): o vínculo da aba Grelha/Pavimento (`Pilar.vinculo`) não chega ao pórtico do TQS
+        # V22; a base vem dos critérios do pórtico (.POR: EERRRE, UX, UY e RZ em mola, UZ, RX e RY presos, 0 = preso)
+        if pilar.vinculo != "Conforme critérios":
+            self.aviso("K2-VINCULO-GRELHA", f"{pilar.nome}: o vínculo \"{pilar.vinculo}\" vale na grelha; a base do "
+                       "pórtico segue os critérios do pórtico, como no TQS (D-185)", pilar.id)
+        m = self.p("P18_molas_base")
+        restricoes = (m == 0.0, m == 0.0, True, True, True, m == 0.0)      # TQS: mola 0 = restrito
+        molas = (("RZ", m), ("UX", m), ("UY", m)) if m != 0.0 else ()
+        unidade, conferir = "kN/m e kN·m/rad (TQS V22: 50 000 tf/m × 10, D-18)", False
         ident = ct.id_curto("V", no)
         self.vinculos.append(ct.Vinculo(ident, no, restricoes, tuple(sorted(molas)), unidade, conferir, origem))
 
@@ -793,7 +793,7 @@ class _Gerador:
         self.diafragmas()
         self.conferir_nascimentos()
         self.conferir_conectividade()
-        self.aviso("K2-PARAMETRO", "molas padrão da base (P18) com unidade a conferir no CT-C5 (D-18); diafragma (P16) "
+        self.aviso("K2-PARAMETRO", "diafragma (P16) "
                    "lido como multiplicador da inércia lateral das vigas com laje ao lado (a conferir, D-18); vão da "
                    "mesa colaborante (P11) aproximado pela barra (D-53)")
         if getattr(self.ed, "juntas", None) or len(getattr(self.ed, "corpos", ()) or ()) > 1:

@@ -127,20 +127,20 @@ def test_flexibilizacao_da_ligacao_marcada_nas_pontas():
 
 
 def test_vinculos_da_base():
+    """CT-D1 (D-185, D1-2): a base do pórtico do TQS V22 é a dos critérios do pórtico (.POR: EERRRE, UX, UY e RZ em
+    mola de 50 000 tf/m e tf·m/rad, UZ, RX e RY presos), qualquer que seja o vínculo da aba Grelha/Pavimento. Em kN:
+    o modelo do TQS tem E = Ecs/10 em tf/m² (D-260), então a mola equivalente é 50 000 × 10 = 500 000 kN/m."""
     proj, ed, p1, p2, _v1 = _portico_simples()
     p2.vinculo = "Articulado contínuo"
     s = portico.gerar(proj, ed)
     por_no = {v.no: v for v in s.vinculos}
-    base1 = next(n for n in s.nos if (n.x, n.z) == (0.0, 0.0))
-    base2 = next(n for n in s.nos if (n.x, n.z) == (5.0, 0.0))
-    # "Conforme critérios" (P18): RX, RY e UZ presos; UX, UY e RZ em mola 50 000, unidade a conferir no CT-C5
-    v1_ = por_no[base1.id]
-    assert v1_.restricoes == (False, False, True, True, True, False)
-    assert dict(v1_.molas) == {"UX": 50000.0, "UY": 50000.0, "RZ": 50000.0} and v1_.a_conferir
-    # articulado: translações presas, rotações livres
-    assert por_no[base2.id].restricoes == (True, True, True, False, False, False) and not por_no[base2.id].molas
+    for x in (0.0, 5.0):
+        base = next(n for n in s.nos if (n.x, n.z) == (x, 0.0))
+        v = por_no[base.id]
+        assert v.restricoes == (False, False, True, True, True, False) and not v.a_conferir
+        assert dict(v.molas) == {"UX": 500000.0, "UY": 500000.0, "RZ": 500000.0}
     assert len(s.vinculos) == 2
-    assert any(d.codigo == "K2-PARAMETRO" for d in s.diagnosticos)
+    assert [d.elemento_id for d in s.diagnosticos if d.codigo == "K2-VINCULO-GRELHA"] == [p2.id]
 
 
 def test_pilar_continuo_viga_no_meio_e_viga_apoiada_em_viga():
@@ -698,11 +698,11 @@ def test_diafragma_com_furo_e_desligado_por_padrao():
     assert (m.x, m.y) == pytest.approx((17.0 / 9.0, 11.5 / 9.0), rel=1e-9)
 
 
-def test_diafragma_nao_prende_no_com_apoio():
+def test_diafragma_nao_prende_no_com_apoio(monkeypatch):
     """Revisão do K.2d (seção 10, restrição contraditória): laje e vigas baldrame na Fundação (cota 0), onde os pilares
     têm a base. Com a base padrão (molas em UX, UY e RZ, P18), mola não conflita com o mestre: os quatro nós entram.
-    Com a base articulada (UX e UY presos), os quatro nós de apoio ficam fora do diafragma, com aviso; sem escravo
-    nenhum, a Fundação fica sem mestre. O Tipo (cota 3) continua com o seu."""
+    Com as molas da base zeradas (0 = restrito, como no TQS: UX e UY presos), os quatro nós de apoio ficam fora do
+    diafragma, com aviso; sem escravo nenhum, a Fundação fica sem mestre. O Tipo (cota 3) continua com o seu."""
     proj, ed, tipo = _planta_com_laje(repeticoes=1)
     fund = ed.pavimentos[0]
     for nome, pts in {"VB1": [(0.0, 0.0), (4.0, 0.0)], "VB2": [(0.0, 2.5), (4.0, 2.5)]}.items():
@@ -711,8 +711,7 @@ def test_diafragma_nao_prende_no_com_apoio():
     proj.criterios.append(Criterio("portico_diafragma_mestre_escravo", 1.0, "edifício", ed.id))
     s = portico.gerar(proj, ed)
     assert sorted(len(d.escravos) for d in s.diafragmas) == [4, 4]          # molas: a Fundação tem o seu mestre
-    for p in ed.pilares:
-        p.vinculo = "Articulado contínuo"
+    monkeypatch.setattr(portico, "MOLA_BASE_PADRAO", 0.0)
     s = portico.gerar(proj, ed)
     assert [d.planta_id for d in s.diafragmas] == [tipo.id]
     apoiados = {v.no for v in s.vinculos}

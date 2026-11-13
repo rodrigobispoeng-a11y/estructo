@@ -79,8 +79,14 @@ def test_metodos_banda_e_superlu_iguais():
         assert v == pytest.approx(b.deslocamentos[k], rel=1e-9, abs=1e-15)
 
 
+def _engastado(s):
+    """D-185 (CT-D1, D1-2): a base do pórtico vem dos critérios (molas P18), não do vínculo do pilar; o teste do balanço
+    prende os seis GL da base no próprio snapshot."""
+    return replace(s, vinculos=tuple(replace(v, restricoes=(True,) * 6, molas=()) for v in s.vinculos))
+
+
 def _pilar_isolado(angulo=0.0):
-    """Pilar 20×60 de 0 a 3 m engastado na base (vínculo elástico sem molas = preso), topo livre."""
+    """Pilar 20×60 de 0 a 3 m engastado na base (o teste prende os seis GL, `_engastado`), topo livre."""
     ed = Edificio("P", "Residencial", pavimentos=[Pavimento("Fundação", 0.0, 3.0, "Fundação"),
                                                   Pavimento("Cobertura", 3.0, 3.0, "Cobertura")])
     proj = Projeto(edificios=[ed])
@@ -93,7 +99,7 @@ def _pilar_isolado(angulo=0.0):
     ed.pilares.append(p)
     s = portico.gerar(proj, ed)
     assert s.erros == [] and len(s.barras) == 1
-    return s
+    return _engastado(s)
 
 
 def _com_carga_lateral(s, q):
@@ -225,7 +231,7 @@ def _pilar_de_canto():
     p.lances[1].b, p.lances[1].h = 0.20, 0.40
     p.insercao = list(solidos._CANTOS)[1]
     ed.pilares.append(p)
-    return portico.gerar(proj, ed)
+    return _engastado(portico.gerar(proj, ed))
 
 
 def test_elo_rigido_na_mudanca_de_secao():

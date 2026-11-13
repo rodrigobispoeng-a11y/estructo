@@ -61,25 +61,27 @@ def test_diferencas_fora_da_tolerancia_e_sobras():
 
 
 def test_caso_comparativo_s1_do_sapatacalc(tmp_path):
-    """O S1 do app contra o do Estructo no formato da família. Ficam só as diferenças conhecidas (D-157), que o
-    Eng. Rodrigo decide na validação do P.6a5: o croqui do Estructo é o ferro com o raio de dobra (os trechos e a
-    chamada batem pelos textos), e a nota da envoltória depende do dimensionamento."""
+    """O S1 do app contra o do Estructo no formato da família, nas tolerâncias aceitas (D-149, 13/11/2026) e com as
+    decisões da D-157: croqui de cantos vivos pela face externa (agora igual), fonte Romans e nota da envoltória só
+    com o dimensionamento. Ficam só as consequências da fonte e da nota."""
     from tests.test_aplicacao_sapata_desenho import _ref_s1
     caminho = tmp_path / "s1.dxf"
     dx.exportar(sd.documento(sp.detalhar(_ref_s1())), caminho)
     r = cmp.comparar(ezdxf.readfile(REF_S1), ezdxf.readfile(caminho))
     d = {x.categoria: x for x in r.categorias}
-    for c in ("Geometria SAP-FORMA", "Geometria SAP-PILAR", "Geometria SAP-MAGRO", "Geometria do Estructo",
-              "Cotas (valor)", "Não comparado (tipo de entidade não tratado)"):
+    for c in ("Geometria SAP-ARMADURA", "Geometria SAP-ARMADURA-SUP", "Geometria SAP-FORMA", "Geometria SAP-PILAR",
+              "Geometria SAP-MAGRO", "Cotas (valor)", "Não comparado (tipo de entidade não tratado)"):
         assert d[c].ok, r.texto()
-    # croquis do app (U de cantos vivos): N2 com reta 292 e pernas 41; N1 com reta 192 e pernas 42
-    assert d["Geometria SAP-ARMADURA"].so_no_app == [
-        "(418.5, -146.0) (459.5, -146.0)", "(459.5, -146.0) (459.5, 146.0)", "(459.5, 146.0) (418.5, 146.0)",
-        "(-96.0, -502.2) (-96.0, -544.2)", "(-96.0, -544.2) (96.0, -544.2)", "(96.0, -544.2) (96.0, -502.2)"]
+    # sublinhado do «PREVER ARRANQUES»: vai do arranque (u = 16) até o fim do texto, que depende da fonte: 181,8 no
+    # DXF do app (Arial) e 160,0 no Estructo (Romans, 16 letras × 0,8 × 2 mm × 50 = 128 a partir de xt = 32)
+    assert d["Geometria SAP-TEXTOS"].so_no_app == ["(227.1, 16.0) (227.1, 181.8)", "(16.0, -280.5) (181.8, -280.5)"]
+    assert d["Geometria do Estructo"].so_no_estructo == [
+        "N221-Distribui_o_e_cotas: (225.8, 16.0) (225.8, 160.0)", "N221-Distribui_o_e_cotas: (16.0, -277.0) (160.0, -277.0)"]
     assert d["Textos"].so_no_app == ["Envoltória das combinações de cálculo: C2."] and not d["Textos"].so_no_estructo
-    # planta no mesmo lugar; corte A-A 3,5 cm acima e B-B 1,3 cm à esquerda na folha (não comparado)
-    desl = sorted(t for _, t in r.deslocamentos if t != (0.0, 0.0))
-    assert desl == [pytest.approx((-1.3, 0.0)), pytest.approx((0.0, 3.5))]
+    # planta no mesmo lugar; corte A-A 3,5 cm acima e B-B 1,3 cm à esquerda; croquis deslocados (não comparado)
+    desl = {t for _, t in r.deslocamentos}
+    assert (0.0, 0.0) in desl and any(t == pytest.approx((0.0, 3.5)) for t in desl)
+    assert any(t == pytest.approx((-1.3, 0.0)) for t in desl)
 
 
 def test_raio_arco_mtext_e_tipo_nao_tratado_sao_acusados():

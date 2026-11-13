@@ -317,15 +317,55 @@ def texto_chamada(f: Ferro, convencao: str = "externas", formato: str = "") -> s
     return f"{qtd}N{f.marca} ø {texto_bitola(f.bitola)} C={c:d}"
 
 
+def contorno_externo(f: Ferro) -> list:
+    """Os cantos vivos da face externa do ferro (formato da família, D-157 c, aprovada em 13/11/2026): o eixo deslocado
+    de ø/2 para fora, como o croqui do SapataCalc, cotado pelos trechos externos (U 41/292/41 do S1). "Fora" é o lado
+    oposto ao da volta do ferro (à direita quando o ferro gira no sentido anti-horário). Ferro reto ou fechado: o eixo."""
+    pts = [tuple(p) for p in f.pontos]
+    if len(pts) < 3 or f.fechada:
+        return pts + ([pts[0]] if f.fechada and len(pts) > 2 else [])
+    giro = 0.0
+    for a, b, c in zip(pts, pts[1:], pts[2:]):
+        giro += (b[0] - a[0]) * (c[1] - b[1]) - (b[1] - a[1]) * (c[0] - b[0])
+    lado = -1.0 if giro > 0 else 1.0               # -1: à direita do sentido do ferro
+    d = f.bitola / 2000.0
+
+    def normal(a, b):
+        L = math.dist(a, b) or 1.0
+        return (-(b[1] - a[1]) / L * lado, (b[0] - a[0]) / L * lado)
+
+    segs = []
+    for a, b in zip(pts, pts[1:]):
+        n = normal(a, b)
+        segs.append(((a[0] + n[0] * d, a[1] + n[1] * d), (b[0] + n[0] * d, b[1] + n[1] * d)))
+    saida = [segs[0][0]]
+    for (p1, p2), (q1, q2) in zip(segs, segs[1:]):     # canto: interseção das duas retas deslocadas
+        r = (p2[0] - p1[0], p2[1] - p1[1])
+        s_ = (q2[0] - q1[0], q2[1] - q1[1])
+        den = r[0] * s_[1] - r[1] * s_[0]
+        if abs(den) < 1e-12:
+            saida.append(p2)
+            continue
+        t = ((q1[0] - p1[0]) * s_[1] - (q1[1] - p1[1]) * s_[0]) / den
+        saida.append((p1[0] + t * r[0], p1[1] + t * r[1]))
+    saida.append(segs[-1][1])
+    return saida
+
+
 def representacao(f: Ferro, escala: float, formato: str = "") -> Representacao:
     """O que se desenha do ferro na escala 1:`escala`: eixo com as dobras, a faixa (linha, marcadores e o texto
     "n N ø C/s" ao longo dela) e a chamada no meio do trecho reto mais longo, acima dele. Textos em mm de papel."""
     from estructo.desenho.detalhes_tipicos import Primitiva
     mm = escala / 1000.0
-    eixo = eixo_desenhado(f)
+    familia = formato == FORMATO_FAMILIA
+    # formato da família: cantos vivos, como o croqui do app (D-157 c, aprovada em 13/11/2026); o comprimento não muda
+    if familia:
+        cantos = contorno_externo(f)
+        eixo = [Primitiva("Linha", [a, b]) for a, b in zip(cantos, cantos[1:])]
+    else:
+        eixo = eixo_desenhado(f)
     faixa, textos = [], []
     fx = faixa_de(f)
-    familia = formato == FORMATO_FAMILIA
     if fx is not None:
         faixa.append(Primitiva("Linha", [fx.inicio, fx.fim]))
         u = _unit(fx.inicio, fx.fim) if fx.comprimento > 1e-9 else (1.0, 0.0)

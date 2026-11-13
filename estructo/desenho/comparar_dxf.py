@@ -31,10 +31,10 @@ TOLERANCIA_BULGE = 0.01      # arco de polilinha: tan(ângulo/4)
 AFASTAMENTO_VISTAS_CM = 10.0  # vistas do app separadas por mais que isto são blocos distintos na folha
 BUSCA_CM = 15.0              # maior deslocamento de uma vista entre as duas folhas
 
-# camadas comparadas na aplicação de sapata (níveis de `sapata_desenho`); os croquis do Estructo são ferros com o
-# raio de dobra (N220) e entram pelos textos (trechos e chamada), não pela geometria
-CAMADAS_SAPATACALC = ("SAP-ARMADURA", "SAP-ARMADURA-SUP", "SAP-FORMA", "SAP-PILAR", "SAP-MAGRO")
-NIVEIS_SAPATA = (239, 211, 224, 253, 225, 254, 227)
+# camadas comparadas na aplicação de sapata (níveis de `sapata_desenho`; os croquis são os ferros do N220, de cantos
+# vivos no formato da família, D-157 c)
+CAMADAS_SAPATACALC = ("SAP-ARMADURA", "SAP-ARMADURA-SUP", "SAP-FORMA", "SAP-PILAR", "SAP-MAGRO", "SAP-TEXTOS")
+NIVEIS_SAPATA = (239, 211, 220, 221, 224, 253, 225, 254, 227)
 
 
 @dataclass
@@ -87,6 +87,7 @@ def normalizar_texto(t: str) -> str:
 
 
 TIPOS_FORA = ("HATCH",)       # preenchimentos: o contorno e as cores não são comparados (seção 10)
+TIPOS_TEXTO = ("TEXT", "MTEXT", "DIMENSION")   # comparados pelo conteúdo, na parte dos textos e cotas
 
 
 @dataclass(frozen=True)
@@ -120,7 +121,7 @@ def elementos(e) -> list | None:
             vs.append(vs[0])
         return [Elemento("S", ((a[0], a[1]), (b[0], b[1])), (a[2],) if abs(a[2]) > 1e-9 else ())
                 for a, b in zip(vs, vs[1:]) if (a[0], a[1]) != (b[0], b[1])]
-    if tipo in TIPOS_FORA:
+    if tipo in TIPOS_FORA or tipo in TIPOS_TEXTO:
         return []
     return None
 

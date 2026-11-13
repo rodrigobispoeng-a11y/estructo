@@ -120,6 +120,8 @@ Perguntas de produto ainda abertas no PLANEJAMENTO (seção 21): tipo de acesso 
 - 12/11/2026: o Eng. Rodrigo pediu o detalhe da sapata igual ao DXF do SapataCalc (`armadura-S1.dxf`): o
   «formato da família» passou a ser o da aplicação de sapata e de viga alavanca. Seguem abertas as tolerâncias da
   comparação e as diferenças da D-157.
+- VALIDADO por Eng. Rodrigo em 13/11/2026 (chat do projeto, «ok»): tolerâncias da seção 10 de
+  REFERENCIA-SAPATACALC aceitas; formato da família na aplicação de sapata e de viga alavanca.
 
 ---
 

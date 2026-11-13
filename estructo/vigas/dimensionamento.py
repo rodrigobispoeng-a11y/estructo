@@ -1,0 +1,384 @@
+"""V.5: dimensionamento ao longo da viga a partir do `EsforcoViga` de ELU. Sem Qt.
+
+Etapas (NBR 6118:2023 com a Emenda 1 de 2026):
+1. Redistribuição dos momentos dos apoios (14.6.4.3), opcional: em cada diagrama de ELU, o momento negativo de cada
+   apoio hiperestático passa a δ·M e o vão se reequilibra com a reta que liga as correções dos dois apoios (o mesmo
+   procedimento de `esforcos.redistribuir` do VigaCalc). A seção do apoio fica com x/d ≤ (δ − 0,44)/1,25 até C50 e
+   (δ − 0,56)/1,25 de C55 a C90. Padrão δ = 1 (sem redistribuição); D-288.
+2. Seções de cálculo: o positivo máximo de cada vão (com os apoios vizinhos) e o negativo de cada apoio (o menor
+   M entre as faces do apoio, D-288); a cortante e a torção de cada vão pelo maior |V| e |T| entre as faces.
+3. Cortante, torção e estribos de cada vão pelos motores do VigaCalc (`cortante`, `torcao`), e aℓ do vão
+   (17.4.2.2 c ou 17.4.2.3 c).
+4. Envoltória decalada (18.3.2.3.1): cada ponto do diagrama de M se desloca de aℓ do seu vão no sentido mais
+   desfavorável. A decalagem não muda o máximo de cada seção (o pico continua o mesmo); ela é a curva do corte das
+   barras no V.6.
+
+Unidades na borda (ADR-0001): m, kN, kN·m. Os motores do app trabalham em cm e kN·cm; a conversão fica aqui.
+Mesa colaborante (seção T) entra quando a espessura da laje da mesa vier do modelo (pendência do V.5).
+"""
+from __future__ import annotations
+
+import bisect
+import math
+from dataclasses import dataclass, field
+
+from estructo.vigas import cortante as ct
+from estructo.vigas import flexao as fx
+from estructo.vigas import parametros as pm
+from estructo.vigas import torcao as tc
+from estructo.vigas.entrada import ApoioViga, VaoViga, VigaEntrada
+from estructo.vigas.esforcos import ELU, TOL, DiagramaViga, Envoltoria, EsforcoViga
+
+CM = 100.0
+
+
+class ErroDimensionamento(ValueError):
+    """Esforços ou parâmetros que não permitem dimensionar a viga."""
+
+
+@dataclass(frozen=True)
+class ParametrosViga:
+    """Escolhas de projeto do dimensionamento (vão para a Central de critérios no V.9). Medidas em m, φ em mm."""
+    fck: float                        # MPa
+    fyk: float = 500.0                # MPa, armadura longitudinal
+    fywk: float = 500.0               # MPa, estribos
+    cobrimento: float = 0.03          # m, c nominal (7.4.7.6)
+    phi_estribo: float = 5.0          # mm
+    phi_long: float = 16.0            # mm, bitola estimada da longitudinal (d′ e c1)
+    modelo: str = ct.MODELO_I         # 17.4.2.2 (I) ou 17.4.2.3 (II)
+    theta: float = 45.0               # graus, modelo II
+    alpha: float = 90.0               # graus, inclinação dos estribos
+    ramos: int = 2
+    delta: float = 1.0                # 14.6.4.3: 1 = sem redistribuição (D-288)
+    nos_moveis: bool = False          # 14.6.4.3: δ ≥ 0,90 com nós móveis, ≥ 0,75 com nós fixos
+    crit: pm.Criterios = pm.PADRAO
+
+    @property
+    def d_linha(self) -> float:
+        """d′ (m): cobrimento + estribo + meia barra."""
+        return self.cobrimento + self.phi_estribo / 1000.0 + self.phi_long / 2000.0
+
+    @property
+    def c1(self) -> float:
+        """c1 (m): eixo da barra de canto até a face (17.5.1.4.1)."""
+        return self.d_linha
+
+
+# ---------------------------------------------------------------- redistribuição (14.6.4.3)
+
+
+def delta_minimo(nos_moveis: bool) -> float:
+    """δ ≥ 0,90 com nós móveis e ≥ 0,75 com nós fixos (14.6.4.3)."""
+    return 0.90 if nos_moveis else 0.75
+
+
+def xd_redistribuicao(delta: float, fck: float) -> float:
+    """x/d ≤ (δ − 0,44)/1,25 até C50 e (δ − 0,56)/1,25 de C55 a C90 (14.6.4.3)."""
+    return (delta - (0.44 if fck <= 50 else 0.56)) / 1.25
+
+
+def _vaos(entrada: VigaEntrada) -> list[VaoViga]:
+    return sorted(entrada.vaos, key=lambda v: v.s0)
+
+
+def redistribuivel(entrada: VigaEntrada, apoio: ApoioViga) -> bool:
+    """O momento do apoio é hiperestático: o apoio é de algum vão e nenhum vão vizinho é balanço (no balanço o momento
+    é isostático). Vale para o apoio interno e para o da ponta (pilar ou engaste), como no VigaCalc."""
+    vizinhos = [v for v in entrada.vaos if apoio in (v.apoio_esq, v.apoio_dir)]
+    return bool(vizinhos) and not any(v.balanco for v in vizinhos)
+
+
+def momento_no_apoio(diagrama: DiagramaViga, apoio: ApoioViga) -> float:
+    """M do nó (kN·m): o menor entre as faces e o centro do apoio, dos dois lados (com trecho rígido, o diagrama do
+    solver para na face; sem ele, o pico negativo fica no centro)."""
+    return min(diagrama.valor("m", s, lado) for s in (apoio.s0, apoio.centro, apoio.s1) for lado in ("esq", "dir"))
+
+
+def _pontos(diagrama: DiagramaViga, extras: list[float]) -> list[tuple[float, str, int | None]]:
+    """Pontos (x, lado, índice no diagrama ou None) com os x extras dentro do diagrama, cada um dos dois lados."""
+    pts: list[tuple[float, str, int | None]] = []
+    xs = diagrama.x
+    for i, x in enumerate(xs):
+        repetido_antes = i > 0 and abs(xs[i - 1] - x) <= TOL
+        repetido_depois = i + 1 < len(xs) and abs(xs[i + 1] - x) <= TOL
+        lado = "dir" if repetido_antes and not repetido_depois else "esq"
+        pts.append((x, lado, i))
+    for x in extras:
+        if not xs[0] - TOL <= x <= xs[-1] + TOL:
+            continue
+        iguais = [p for p in pts if abs(p[0] - x) <= TOL]
+        if iguais and (abs(x - xs[0]) <= TOL or abs(x - xs[-1]) <= TOL):
+            continue                             # ponta do diagrama: sem o lado de fora
+        if not iguais:
+            pts += [(x, "esq", None), (x, "dir", None)]
+        elif len(iguais) == 1:
+            pts.append((x, "dir", None))
+    pts.sort(key=lambda p: (p[0], 0 if p[1] == "esq" else 1))
+    return pts
+
+
+def redistribuir(diagrama: DiagramaViga, entrada: VigaEntrada, delta: float) -> DiagramaViga:
+    """Diagrama com os negativos dos apoios hiperestáticos reduzidos a δ·M e cada vão reequilibrado pela reta entre os
+    centros dos seus apoios (14.6.4.3): M′ = M − (1 − δ)·[Me·(1 − ξ) + Md·ξ], V′ = V − (1 − δ)·(Md − Me)/L, com
+    ξ = (x − ce)/L e L entre os centros. Só os momentos negativos do nó se reduzem (reduzir um positivo seria contra
+    a segurança)."""
+    if delta >= 1.0 - 1e-12:
+        return diagrama
+    # (faixa lo, hi, ce, cd, ΔMe, ΔMd) de cada vão; nas pontas sem balanço a faixa vai até a ponta do diagrama e a
+    # correção fica constante além do centro do apoio (ΔV = 0 ali, então V′ = dM′/dx continua valendo)
+    correcoes: list[tuple[float, float, float, float, float, float]] = []
+    centros: list[float] = []
+    for (lo, hi, _), v in zip(_dominios(entrada), _vaos(entrada)):
+        dm = [0.0, 0.0]
+        if not v.balanco:
+            for j, apoio in enumerate((v.apoio_esq, v.apoio_dir)):
+                m_no = momento_no_apoio(diagrama, apoio) if redistribuivel(entrada, apoio) else 0.0
+                dm[j] = (1.0 - delta) * m_no if m_no < 0 else 0.0
+        if dm[0] or dm[1]:
+            ce, cd = v.apoio_esq.centro, v.apoio_dir.centro
+            centros += [ce, cd]
+        else:
+            ce = cd = math.nan
+        correcoes.append((lo, hi, ce, cd, dm[0], dm[1]))
+
+    def no_trecho(x: float, lado: str, a: float, b: float) -> bool:
+        return (a + TOL < x < b - TOL) or (abs(x - a) <= TOL and lado == "dir") or (abs(x - b) <= TOL and lado == "esq")
+
+    def correcao(x: float, lado: str) -> tuple[float, float]:
+        for lo, hi, ce, cd, de, dd in correcoes:
+            if not no_trecho(x, lado, lo, hi):
+                continue
+            if not (de or dd):
+                return 0.0, 0.0
+            if no_trecho(x, lado, ce, cd):
+                L = cd - ce
+                xi = (x - ce) / L
+                return -(de * (1.0 - xi) + dd * xi), -(dd - de) / L
+            return (-de, 0.0) if x <= ce + TOL else (-dd, 0.0)
+        return 0.0, 0.0
+
+    x_ini, x_fim = diagrama.x[0], diagrama.x[-1]
+    xs, ms, vs, ts = [], [], [], []
+    for x, lado, i in _pontos(diagrama, centros):
+        if x <= x_ini + TOL:                     # nas pontas do diagrama só existe o lado de dentro
+            lado = "dir"
+        elif x >= x_fim - TOL:
+            lado = "esq"
+        m = diagrama.m[i] if i is not None else diagrama.valor("m", x, lado)
+        v = diagrama._serie("v")[i] if i is not None else diagrama.valor("v", x, lado)
+        t = diagrama._serie("t")[i] if i is not None else diagrama.valor("t", x, lado)
+        dm, dv = correcao(x, lado)
+        xs.append(x)
+        ms.append(m + dm)
+        vs.append(v + dv)
+        ts.append(t)
+    return DiagramaViga(diagrama.nome, diagrama.tipo, tuple(xs), tuple(ms),
+                        tuple(vs) if diagrama.v else (), tuple(ts) if diagrama.t else ())
+
+
+def redistribuir_esforco(esforco: EsforcoViga, entrada: VigaEntrada, delta: float) -> EsforcoViga:
+    """Os diagramas de ELU redistribuídos; os de serviço e os casos ficam como estão (o ELS vem da grelha, D-287)."""
+    if delta >= 1.0 - 1e-12:
+        return esforco
+    diags = tuple(redistribuir(d, entrada, delta) if d.tipo == ELU else d for d in esforco.diagramas)
+    return EsforcoViga(esforco.viga_id, esforco.origem, diags, esforco.identificacao, esforco.avisos)
+
+
+# ---------------------------------------------------------------- leitura da envoltória
+
+
+def _valores(xs: tuple[float, ...], ys: tuple[float, ...], x: float) -> list[float]:
+    """Valores da série em x (os dois lados, num salto); linear entre pontos; constante fora."""
+    if x <= xs[0] + TOL:
+        return [ys[0]] if x < xs[0] - TOL else [ys[i] for i in range(len(xs)) if abs(xs[i] - xs[0]) <= TOL]
+    if x >= xs[-1] - TOL:
+        if x > xs[-1] + TOL:
+            return [ys[-1]]
+        return [ys[i] for i in range(len(xs)) if abs(xs[i] - xs[-1]) <= TOL]
+    lo, hi = bisect.bisect_left(xs, x - TOL), bisect.bisect_right(xs, x + TOL)
+    if lo < hi:
+        return [ys[i] for i in range(lo, hi)]
+    i = lo - 1
+    x0, x1 = xs[i], xs[i + 1]
+    return [ys[i] + (ys[i + 1] - ys[i]) * (x - x0) / (x1 - x0)]
+
+
+def _no_intervalo(xs: tuple[float, ...], ys: tuple[float, ...], a: float, b: float) -> list[tuple[float, float]]:
+    """(x, valor) dos pontos da série em [a, b], com as pontas interpoladas (os dois lados de cada salto)."""
+    pts = [(a, y) for y in _valores(xs, ys, a)] + [(b, y) for y in _valores(xs, ys, b)]
+    pts += [(x, y) for x, y in zip(xs, ys) if a - TOL <= x <= b + TOL]
+    return pts
+
+
+def extremo(xs: tuple[float, ...], ys: tuple[float, ...], a: float, b: float, maior: bool) -> tuple[float, float]:
+    """(x, valor) do máximo (ou mínimo) da série linear por trechos em [a, b]."""
+    pts = _no_intervalo(xs, ys, a, b)
+    return max(pts, key=lambda p: p[1]) if maior else min(pts, key=lambda p: p[1])
+
+
+# ---------------------------------------------------------------- envoltória decalada (18.3.2.3.1)
+
+
+@dataclass(frozen=True)
+class EnvoltoriaDecalada:
+    x: tuple[float, ...]
+    m_max: tuple[float, ...]          # kN·m
+    m_min: tuple[float, ...]
+
+
+def _dominios(entrada: VigaEntrada) -> list[tuple[float, float, int]]:
+    """Faixa de cada vão: entre os centros dos apoios internos; o primeiro e o último vão (balanço ou não) vão até o
+    infinito do seu lado, para cobrir o trecho entre a ponta do diagrama e o centro do apoio da ponta."""
+    vaos = _vaos(entrada)
+    faixas = []
+    for i, v in enumerate(vaos):
+        a = -math.inf if i == 0 or v.apoio_esq is None else v.apoio_esq.centro
+        b = math.inf if i == len(vaos) - 1 or v.apoio_dir is None else v.apoio_dir.centro
+        faixas.append((a, b, v.indice))
+    return faixas
+
+
+def envoltoria_decalada(env: Envoltoria, entrada: VigaEntrada, a_l: dict[int, float]) -> EnvoltoriaDecalada:
+    """Desloca cada ponto ξ do diagrama de M de aℓ do seu vão (o maior, no centro de um apoio comum a dois vãos) no
+    sentido desfavorável (18.3.2.3.1): Mdec,máx(x) = máx M_máx(ξ) com |ξ − x| ≤ aℓ(ξ); o mínimo, igual. Calculada nos
+    pontos da envoltória e nos pontos deslocados de ±aℓ (os centros dos apoios internos também, onde a janela de um
+    vão começa a contar); entre eles, a reta fica do lado da segurança (o máximo de
+    retas é convexo; o mínimo, côncavo)."""
+    faixas = [(a, b, a_l[k]) for a, b, k in _dominios(entrada)]
+    xs = env.x
+    x0, x1 = xs[0], xs[-1]
+
+    grade = set(xs)
+    for x in list(xs) + [c for a, b, _ in faixas for c in (a, b) if math.isfinite(c)]:
+        for a, b, al in faixas:
+            if a - TOL <= x <= b + TOL:
+                grade |= {min(max(x - al, x0), x1), min(max(x + al, x0), x1)}
+
+    def janela(x: float, ys: tuple[float, ...], maior: bool) -> float:
+        valores = []
+        for a, b, al in faixas:
+            lo, hi = max(x - al, a, x0), min(x + al, b, x1)
+            if lo <= hi + TOL:
+                valores += [y for _, y in _no_intervalo(xs, ys, lo, hi)]
+        return max(valores) if maior else min(valores)
+
+    gx = sorted(grade)
+    return EnvoltoriaDecalada(tuple(gx), tuple(janela(x, env.m_max, True) for x in gx),
+                              tuple(janela(x, env.m_min, False) for x in gx))
+
+
+# ---------------------------------------------------------------- seções de cálculo e dimensionamento
+
+
+@dataclass(frozen=True)
+class SecaoFlexao:
+    rotulo: str                       # «Vão 1», «Apoio P2»
+    s: float                          # m, posição do Md
+    md: float                         # kN·m, com sinal (negativo traciona em cima)
+    xd_lim: float | None              # limite de x/d da seção redistribuída (14.6.4.3)
+    resultado: fx.ResultadoFlexao
+
+
+@dataclass(frozen=True)
+class TrechoCortante:
+    vao: int
+    vsd: float                        # kN
+    tsd: float                        # kN·m
+    a_l: float                        # m (18.3.2.3.1)
+    cortante: ct.ResultadoCortante
+    torcao: tc.ResultadoTorcao | None
+    estribos: tc.Estribos
+
+
+@dataclass(frozen=True)
+class ResultadoViga:
+    entrada: VigaEntrada
+    parametros: ParametrosViga
+    envoltoria: Envoltoria            # ELU, já redistribuída quando δ < 1
+    decalada: EnvoltoriaDecalada
+    flexao: tuple[SecaoFlexao, ...]
+    cortante: tuple[TrechoCortante, ...]
+    avisos: tuple[str, ...] = field(default_factory=tuple)
+
+    @property
+    def ok(self) -> bool:
+        return all(s.resultado.ok for s in self.flexao) and all(
+            t.cortante.ok and (t.torcao is None or t.torcao.ok) for t in self.cortante)
+
+
+def _validar(entrada: VigaEntrada, esforco: EsforcoViga, par: ParametrosViga) -> None:
+    if not esforco.dimensiona:
+        raise ErroDimensionamento(f"Esforços de origem «{esforco.origem}» não dimensionam antes das combinações do "
+                                  "G06 (D-282).")
+    if not esforco.do_tipo(ELU):
+        raise ErroDimensionamento("Sem diagramas de ELU.")
+    if not entrada.vaos:
+        raise ErroDimensionamento("A viga não tem vãos.")
+    if not delta_minimo(par.nos_moveis) - 1e-9 <= par.delta <= 1.0:
+        raise ErroDimensionamento(f"δ = {par.delta:.2f} fora de [{delta_minimo(par.nos_moveis):.2f}; 1] "
+                                  f"(14.6.4.3, nós {'móveis' if par.nos_moveis else 'fixos'}).")
+
+
+def secoes_flexao(entrada: VigaEntrada, env: Envoltoria) -> list[tuple[str, float, float, ApoioViga | None]]:
+    """(rótulo, s, Md, apoio) das seções de cálculo: o positivo máximo de cada vão, com os apoios vizinhos inteiros
+    (um M⁺ no centro do apoio, de vento sem trecho rígido, fica do lado da segurança), e o negativo de cada apoio
+    entre as suas faces, centro incluído (D-288). Sem positivo (ou sem negativo), a seção não entra."""
+    secoes = []
+    for v in _vaos(entrada):                      # positivo: do começo do apoio da esquerda ao fim do da direita
+        a = v.apoio_esq.s0 if v.apoio_esq is not None else v.s0
+        b = v.apoio_dir.s1 if v.apoio_dir is not None else v.s1
+        s, m = extremo(env.x, env.m_max, a, b, maior=True)
+        if m > TOL:
+            secoes.append((f"Vão {v.indice}", s, m, None))
+    for a in sorted({a for a in entrada.apoios}, key=lambda a: a.s0):
+        s, m = extremo(env.x, env.m_min, a.s0, a.s1, maior=False)
+        if m < -TOL:
+            secoes.append((f"Apoio {a.nome}", s, m, a))
+    for v in _vaos(entrada):                      # balanço: o negativo da ponta livre até o apoio já está no apoio
+        if v.balanco:
+            continue
+        s, m = extremo(env.x, env.m_min, v.s0, v.s1, maior=False)
+        apoios_m = [extremo(env.x, env.m_min, a.s0, a.s1, maior=False)[1] for a in (v.apoio_esq, v.apoio_dir)]
+        if m < min(apoios_m) - TOL:               # negativo no meio do vão maior que nos apoios (caso raro)
+            secoes.append((f"Vão {v.indice} (negativo)", s, m, None))
+    return secoes
+
+
+def dimensionar_viga(entrada: VigaEntrada, esforco: EsforcoViga, par: ParametrosViga) -> ResultadoViga:
+    """Seções de cálculo, cortante, torção, estribos e envoltória decalada da viga (V.5)."""
+    _validar(entrada, esforco, par)
+    esf = redistribuir_esforco(esforco, entrada, par.delta)
+    env = esf.envoltoria(ELU)
+    crit = par.crit
+    conc = fx.concreto(par.fck, crit)
+    bw, h, dl = entrada.b, entrada.h, par.d_linha
+    d_cm = (h - dl) * CM
+    avisos: list[str] = list(entrada.avisos)
+
+    xd_lim = xd_redistribuicao(par.delta, par.fck) if par.delta < 1.0 - 1e-12 else None
+    flexao = []
+    for rotulo, s, md, apoio in secoes_flexao(entrada, env):
+        lim = xd_lim if apoio is not None and xd_lim is not None and redistribuivel(entrada, apoio) else None
+        r = fx.dimensionar_md(bw, h, dl, par.fck, md, par.fyk, crit=crit, xd_lim=lim)
+        flexao.append(SecaoFlexao(rotulo, s, md, lim, r))
+        avisos += [f"{rotulo}: {a}" for a in r.avisos]
+
+    cortes, a_l = [], {}
+    for v in _vaos(entrada):
+        _, vmax = extremo(env.x, env.v_max, v.s0, v.s1, maior=True)
+        _, vmin = extremo(env.x, env.v_min, v.s0, v.s1, maior=False)
+        _, tsd = extremo(env.x, env.t_abs, v.s0, v.s1, maior=True)
+        vsd = max(abs(vmax), abs(vmin))
+        cort = ct.dimensionar(bw * CM, d_cm, conc, vsd, par.modelo, par.theta, par.alpha, par.fywk, crit)
+        tor = None
+        if tsd > TOL:
+            tor = tc.dimensionar(bw * CM, h * CM, conc, tsd * CM, cort.theta, par.c1 * CM, cortante=cort,
+                                 fywk=par.fywk, crit=crit)
+            avisos += [f"Vão {v.indice}: {a}" for a in tor.avisos]
+        est = tc.estribos(cort, tor, par.phi_estribo, par.ramos, par.cobrimento * CM)
+        a_l[v.indice] = cort.a_l / CM
+        cortes.append(TrechoCortante(v.indice, vsd, tsd, cort.a_l / CM, cort, tor, est))
+        avisos += [f"Vão {v.indice}: {a}" for a in cort.avisos]
+
+    dec = envoltoria_decalada(env, entrada, a_l)
+    return ResultadoViga(entrada, par, env, dec, tuple(flexao), tuple(cortes), tuple(avisos))

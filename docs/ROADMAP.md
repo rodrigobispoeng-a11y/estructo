@@ -583,6 +583,18 @@ dos apps da família como referência de aceite. Só DXF até o ADR da bibliotec
   por tipo (lisa, plissada, espinha de peixe, em balanço), corte longitudinal, planta e tabela; ajustes manuais com
   reconciliação quando o modelo muda (como a L.8); verificação só com esforços validados (G04, K.9d)
 - [ ] P.7 Pranchas de armação com os detalhes editados (G11A, G.6)
+  - [ ] P.7.0 [validação] Proposta em `docs/desenho/PROPOSTA-PRANCHAS-P7.md`: detalhes gravados no projeto com vistas
+    vivas na folha, carimbo provisório por campos (D-14), saída DXF e PDF pelo reportlab, relação do aço por elemento
+    sem renumerar: AGUARDA VALIDAÇÃO
+  - [ ] P.7a Folha: formatos A0–A4, moldura, margens e área útil; vistas (documento, escala, posição, recorte);
+    documentos do detalhamento no projeto, com comandos e desfazer
+  - [ ] P.7b Carimbo por campos (provisório, D-14), «folha n de N», código pela nomenclatura, escala «indicada»
+  - [ ] P.7c Editor de folhas: aplicação `prancha`, arrastar detalhe para a folha, mover vista, duplo clique abre o detalhe
+  - [ ] P.7d Relação e resumo do aço da prancha a partir dos detalhes nela
+  - [ ] P.7e Montagem automática pelos critérios da D.2O.3 (empacotamento, ordenação, caderno)
+  - [ ] P.7f Saída da folha: DXF multiescala e PDF vetorial
+  - [ ] P.7g Estado «Atualizar» das folhas quando um detalhe emitido muda (G.7)
+  - [ ] P.7h [validação] Prancha de sapatas e vigas alavanca montada e emitida, conferida pelo Eng. Rodrigo
 - A aplicação de lajes fica na Fase L (L.8), pelo tamanho da frente (pedido de 12/11/2026).
 
 ## Fase L — Lajes: dimensionamento e detalhamento (PLANEJAMENTO 11.6, gate G10L, pedido de 12/11/2026)

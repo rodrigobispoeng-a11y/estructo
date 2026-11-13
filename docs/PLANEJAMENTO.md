@@ -411,6 +411,25 @@ Qualquer número calculado (armadura requerida, flecha, γz, comprimento de anco
 Gerado da mesma trilha de explicação, no padrão editorial da família (`PADRAO-MEMORIAL-PDF`): capa, critérios, hipóteses, verificações com fórmulas e itens, hipóteses conservadoras assumidas e pendências. Serve para responder a análises técnicas de projeto.
 [v0.8] O memorial é gerado do modelo e depois editado e completado pelo engenheiro com dados, capturas e informações do projeto; as partes geradas continuam ligadas à revisão de origem (MEM-01).
 
+[v0.18] **Memorial único (pedido do Eng. Rodrigo, 13/11/2026).** Os memoriais que hoje existem nos apps da família
+(FundaCalc, FNSvigas, CalcPunc, SapataCalc, MuroCalc, Nokkentved e os que vierem) são juntados num memorial único do
+Estructo, que cobre todos os elementos do edifício. Regras:
+1. **Padrão resumido.** O memorial de cálculo e descritivo do edifício mostra, por elemento, só o resumo das
+   verificações (o que foi verificado, o resultado, a razão solicitação/resistência e o item da norma), sem os pormenores
+   do cálculo. Hipóteses gerais, materiais, critérios e combinações aparecem uma vez, no início.
+2. **Detalhado por seleção.** O engenheiro pode exportar o memorial detalhado de um ou mais elementos selecionados (na
+   árvore, na planta ou na lista), com o mesmo grau de detalhe dos apps isolados hoje (passo a passo, fórmulas e itens).
+3. **Uma estrutura para todos.** Cada motor (sapata, alavanca, muro, punção, bloco, viga, pilar, laje, escada) entrega
+   ao memorial as mesmas peças: identificação, dados, verificações com resultado e item, hipóteses conservadoras,
+   pendências e o detalhe passo a passo. O memorial monta o resumo e o detalhado a partir delas, no padrão editorial da
+   família (`PADRAO-MEMORIAL-PDF`). As frentes de vigas (D-280 em diante) e de blocos (Q.10) e a de pilares (U.15) já
+   preveem memorial; todas usam esta estrutura.
+4. **Configurável.** O nível de detalhe padrão, as seções incluídas, o agrupamento (por pavimento ou por tipo de
+   elemento) e o formato (PDF e o texto editável) são critérios da categoria Emissão (7.2 [v0.17]).
+5. **Emissão.** O memorial entra no fluxo de emissão (13.6, DOC-15 a DOC-23): fica ligado à revisão do modelo, passa
+   a «atualizar» quando um elemento dele muda e, ao ser emitido, gera revisão com os elementos alterados.
+ROADMAP P.9.
+
 ### 7.5 Trilha de auditoria e travas
 Cada emissão guarda: revisão do modelo, critérios, snapshot e build do solver, resultados, reconhecimentos de ocorrências médias, aprovações e autor. Emissão executiva exige zero ocorrência grave e todas as médias reconhecidas. O programa não emite como "executivo" um elemento cujo cálculo esteja obsoleto.
 
@@ -1214,5 +1233,6 @@ Fontes consultadas em 04/11/2026; regras e limites normativos dependem dos texto
 | 0.15 | 12/11/2026 | Motor de pilares como frente própria (11.8, gate G10P, ADR-0011 proposto, ROADMAP fase U, D-220 a D-234) |
 | 0.16 | 13/11/2026 | Fluxo de edição de armaduras e emissão pedido por Rodrigo (13.6, DOC-15 a DOC-23, ROADMAP P.7g e P.7i a P.7l) |
 | 0.17 | 13/11/2026 | Regra geral: tudo o que é configurável é critério, em categorias e grupos (7.2, ROADMAP P.8) |
+| 0.18 | 13/11/2026 | Memorial único: resumo por elemento como padrão e detalhado por seleção, juntando os memoriais dos apps (7.4, ROADMAP P.9) |
 
 Atualizar este arquivo quando houver decisão de produto, resultado de benchmark, conclusão de gate ou mudança de escopo. Registrar realizado e planejado separadamente; decisões detalhadas vão para o registro D-xx/ADR, não para este texto.

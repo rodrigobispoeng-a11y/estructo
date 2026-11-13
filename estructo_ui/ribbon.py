@@ -300,6 +300,8 @@ ETAPAS: tuple[Etapa, ...] = (
             GrupoRibbon("Dados", (_g("fundacoes.dados", "Dados da fundação", "dados_fundacao", palavras=("bloco", "sapata", "tubulão")),
                                   _p("fundacoes.cota", "Fixar cota de topo ou base", "cota_fundacao"),
                                   _p("fundacoes.alterar", "Alterar fundação", "alterar_fundacao"))),
+            GrupoRibbon("Calcular", (_g("fundacoes.calcular_bloco", "Calcular bloco", "fundacoes",
+                                        palavras=("bielas", "reações", "estacas", "bloco selecionado")),)),
             GrupoRibbon("Pré-dimensionar", (_p("fundacoes.predimensionar_selecao", "Seleção", "predim_selecao"),
                                             _p("fundacoes.predimensionar_todos", "Todos", "predim_todos"),
                                             _p("fundacoes.pilares_associados", "Pilares associados", "pilares_associados"))),

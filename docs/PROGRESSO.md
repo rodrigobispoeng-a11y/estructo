@@ -6,51 +6,47 @@ pendências. Itens `[validação]` terminam com `AGUARDA VALIDAÇÃO: ...`; a re
 
 ---
 
-## 12/11/2026 — U.12b: seção no ELU com tensões e deformada do método geral
+## 13/11/2026 — Q.4e: desaprumo como o TQS combina (D-215)
 
-- `estructo/pilares/vista.py`: `cena_secao(secao, plano)` (tensão do concreto numa grade, barras com ε e σs, trechos
-  da linha neutra pela interseção da reta ε = 0 com os anéis, εc,máx e εs,mín), `plano_elu` (equilíbrio do ELU com
-  Md,tot; None fora da superfície) e `DeformadaLance` (resultado do método geral com o M1 de base e topo).
-- `estructo_ui/pilares/secao_tensoes.py`: seção em cor pela tensão, contorno, barras (petróleo comprimidas, vermelho
-  tracionadas), σs das barras extremas fora da seção, linha neutra tracejada e painel com o plano e os valores;
-  deformada de 2ª ordem (sem a imperfeição) e momentos de 1ª ordem e total ao longo da altura.
-- Visualizador com abas Combinações, Seção no ELU e Método geral. O exemplo da captura passou a calcular a 2ª ordem em
-  My pelo método geral (U.7a, ea = θ1·H/2 da 11.3.3.4.2, ℓe = 4,20 m); a 1ª ordem continua ilustrativa e a faixa diz.
-- Testes: plano dado à mão (linha neutra em y = −0,05, topo a 4‰ no patamar, barra escoada e barra a −252 MPa;
-  reta oblíqua x + y = −0,05 com os cortes nas arestas), plano do ELU em compressão centrada e recusa fora da
-  superfície; a tela mostra o plano do domínio e o momento total do resultado em tf·m.
-- Capturas: `docs/capturas/U.12b-secao-elu.png` (ELU2, linha neutra cortando o canto) e
-  `docs/capturas/U.12b-metodo-geral.png` (ELU4: 14,9 mm e My,tot = 10,06 tf·m).
-- Revisão (APROVADO, itens finos): linha neutra robusta quando a reta só toca um vértice (ponto médio de cada par
-  testado no concreto, teste no L); seção desenhada no diagrama do ELU (`secao_elu`); σc,máx exato na fibra de εc,máx;
-  sinal de My no exemplo; oráculo de valor para o plano do ELU em compressão centrada.
-- Pendências: U.12c (lâminas, quadro de métodos); afastamento dos rótulos sobrepostos no 3D (não feito no U.12b);
-  σs das barras intermediárias só pela cor (dica ao passar o mouse, depois); `plano_elu` usa `_excesso` privado.
+- Resultado da rodada CT-D1-0 do TQS (repassado pelo coordenador): desaprumo com ψ = 1 em todas as combinações,
+  inclusive com vento, em todos os pares de direção; Desaprumo n com a direção do Vento n.
+- `cargas.py`: as opções horizontais passam a ser (vento, desaprumo) com todos os pares; o vento segue como ação
+  variável (γq ou γq·ψ0) e o desaprumo entra com γq·1,0 no ELU e 1,0 na característica; fora do serviço como antes.
+- `tqs/esforcos_fundacao.py`: título "Desaprumo (n)" sem ângulo é reconhecido e recebe a direção do "Vento (n)".
+- Testes: `test_desaprumo_com_psi_1_em_todos_os_pares` (conta à mão no cabeçalho) substitui o teste de pareamento pela
+  direção, que deixou de ser o critério; `test_desaprumo_herda_a_direcao_do_vento_de_mesmo_numero`.
+- Pendência: sinal de Mz (D-215, item 3), quando vier o ESFORCOS-ATUANTES de uma rodada.
 
-## 12/11/2026 — U.12a: superfície e curvas de interação do pilar
+## 12/11/2026 — Q.6b: armadura de pele (laterais e topo) por Araújo (2012)
 
-- `estructo/pilares/vista.py` (sem Qt): `cena_interacao` (malha N-Mx-My do U.2, limites de N e pontos com o
-  aproveitamento a N constante, D-224), `PontoSolicitante` (1ª ordem e Md,tot), `curva_mx_my_fechada` e `corte_n_m`
-  (curva N-M no plano de β pelo corte da malha, só para desenhar).
-- `estructo_ui/pilares/`: `Vista3DInteracao` (VTK, herda a janela do visualizador de blocos; superfície colorida por N,
-  meridianos e paralelos, eixos com Nmáx, Nmín e |M|máx, pontos verdes e vermelhos com o aproveitamento, setas da
-  2ª ordem, curva Mx-My do N escolhido), `curvas.py` (pyqtgraph: Mx-My e N-M com o ponto de 1ª ordem vazado e a seta
-  até Md,tot) e `VisualizadorInteracao` (combinação, unidade tf ou kN, camadas, tabela, faixa de "não comparado com o
-  TQS"). `tools/capturar.py pilar_interacao`; captura em `docs/capturas/U.12a-interacao-pilar.png` (dados de exemplo).
-- Dependência nova: pyqtgraph 0.13.7 (MIT; D-233), em `requirements.txt` e em LICENCAS.
-- Testes: `tests/test_pilar_vista.py` (limites de N à mão; MRd da flexão simples por quadratura à mão; aproveitamento
-  0,5 na metade do resistente; corte N-M a 5 % do exato) e `tests/test_pilar_visualizador.py` (a tela mostra o domínio
-  em tf, troca de combinação e unidade, 3D desenha fora da tela, camadas).
-- Achado: a superfície do ELU não é convexa em toda parte. Na passagem do domínio 1 para o 2 da seção 30×30 com 4φ20, o MR exato em
-  N = −400 kN fica 0,31 kN·m abaixo da média de N = −500 e −300 kN. O teste do corte exigia "por dentro entre os
-  vértices" (hipótese de convexidade) e foi corrigido para exigir os vértices sobre a superfície e o polígono a 5 % do
-  exato; o texto do módulo diz que o desenho pode passar um pouco para fora entre vértices.
-- Revisão (APROVADO, com lista): texto do achado corrigido para a passagem do domínio 1 para o 2; teste do corte em β
-  oblíquo (30° e 66°) com o mesmo requisito de 5 %; β do plano N-M no domínio (`beta_do_ponto`, testado); pyqtgraph
-  importado direto no teste; vírgula decimal e cores dos tokens na tela; faixa "DADOS DE EXEMPLO" na captura.
-- Pendências: U.12b (seção com tensões, deformada do método geral), U.12c (lâminas, quadro de métodos); rótulos das
-  combinações se sobrepõem no 3D quando os pontos ficam próximos (afastamento automático no U.12b).
+- Pedido do Eng. Rodrigo em 12/11/2026: "armadura lateral siga o artigo do José Milton de Araújo" (PDF enviado na
+  thread, fica fora do repositório).
+- `estructo/fundacoes/blocos/pele.py`: procedimento da seção 7 do artigo (largura e espessura equivalentes, ΔT e ΔTcr,
+  malha de 2 cm²/m sem risco; com risco, As,min = ho·fctm(tr)/fyd e As de abertura de fissuras pelo CEB/90, adotando o
+  maior). `complementares.calcular` devolve `pele` para todo bloco; consumo de cimento 400 kg/m³ e wk 0,2 mm como
+  hipóteses (D-241).
+- Testes: `tests/test_blocos_pele.py` (contas à mão dos exemplos 1 e 2, com os valores arredondados do artigo como
+  conferência) e o caso no `test_blocos_complementares.py`.
+- Pendências: consumo de cimento e wk nos critérios do edifício; mostrar no visualizador (Q.8b) e detalhar no DXF (Q.9).
 
+## 12/11/2026 — D-240 respondida
+
+- VALIDADO por Eng. Rodrigo em 12/11/2026: "d-240: mantenha a atual". O nó da estaca com dois ou mais tirantes segue
+  como CTT (fcd2); o aviso do `nos.py` passa a citar critério do projeto em vez de hipótese.
+
+## 12/11/2026 — Q.6a: armaduras complementares e pressão de contato sob o pilar
+
+- `estructo/fundacoes/blocos/complementares.py`: malha de distribuição de 20 % das trações em cada direção
+  (22.7.4.1.2, total = Σ T·|u| dos tirantes inferiores tracionados, As = 0,20·T/fyd), exigência de suspensão
+  (22.7.4.1.3: distribuição acima de 25 % ou espaçamento entre estacas vizinhas acima de 3h), laterais e superior
+  obrigatórias com estacas colineares (22.7.4.1.5) e pressão de contato sob cada pilar (21.2.1, pedida pela 22.7.3):
+  σ máxima da flexão composta elástica ≤ fcd·√(Ac1/Ac0) ≤ 3,3·fcd, com Ac1 = pilar ampliado no próprio centroide
+  até o contorno do bloco.
+- Testes: `tests/test_blocos_complementares.py` (contas à mão no cabeçalho de cada teste).
+- Hipóteses conservadoras e lacunas da norma na D-241 (parcela de carga da suspensão, quantidade das laterais e da
+  superior, tensão não uniforme pela σ máxima, retângulo com lados em proporção maior que 2 sem aumento).
+- Pendências do Q.6: geotecnia G2 a G4, arranque na altura do bloco, fendilhamento, estaca tracionada, geometria
+  mínima, travamento (D-210), fissuração; mostrar o Q.6a no visualizador (Q.8b).
 ## 12/11/2026 — S.3c-3: molas G7 na fundação
 
 - No .GRE da Fundação (pasta privada), os 12 pilares têm Z = E·A/1,0 e giros com Σ = 1/1,0: lance fictício de 1,0 m
@@ -430,58 +426,6 @@ pendências. Itens `[validação]` terminam com `AGUARDA VALIDAÇÃO: ...`; a re
   Excentricidade de 15 % lida como 15 % da dimensão perpendicular à força (4 m); o roteiro não diz a base. No CT-03
   plano, a deformada e os esforços ao longo das barras ficam conferidos pelo PyNite; à mão, reações e momento no nó.
 - As comparações com o TQS (oráculo duplo do roteiro) esperam as listagens do V22.
-
-## 12/11/2026 — U.10a Verificação do arranjo longitudinal
-- `estructo/pilares/verificacao.py`: `verificar_arranjo` devolve, com item, valor, limite e "por quê": As,mín
-  (17.3.5.3.1, Nd da maior compressão), As,máx com a sobreposição na emenda por traspasse (17.3.5.3.2), φ entre 10 mm
-  e bmín/8 (18.4.2.1, bmín = menor largura do contorno convexo), espaçamento livre mínimo e entre eixos máximo de
-  barras vizinhas no perímetro, barra em cada vértice e seis barras na circular (18.4.2.2), e o aproveitamento na
-  superfície de interação por combinação (D-224), com os esforços já com a 2ª ordem.
-- Testes (`tests/test_pilar_verificacao.py`, 3): arranjo 20 × 50 com 6φ16 conferido à mão em cada limite; cada regra
-  reprovando em um caso montado para ela.
-- Revisão (1ª rodada) REPROVOU: bmín pelo contorno convexo dava limite contra a segurança em seções L, U e vazadas
-  (L 1,0 × 1,0 com pernas de 0,20: φ máx 106 mm em vez de 25 mm). Corrigido: a função recusa seção não convexa ou
-  com furos (bmín por perna no U.10b); vizinhas no perímetro agora pelo contorno convexo das barras com as
-  colineares, sem as barras internas (teste novo, 3 no total).
-- Pendências: "barra no vértice" pelo critério de projeto da D-237 (nova); espaçamento livre entre a barra e a sua
-  emendada no traspasse; relação das dimensões do pilar-parede (18.4.1) no U.10d; cobrimento dos critérios do projeto.
-
-## 12/11/2026 — U.9a Contrato de esforços e arranque do pilar
-- `estructo/pilares/contrato.py`: `EsforcoPilar` (estação, cota, combinação, estado-limite, origem, N, Vx, Vy, Mx,
-  My, T globais com a convenção do contrato dos blocos) e `no_nucleo` (passagem para os eixos locais da seção girada,
-  com o sinal do núcleo); `LancePilar` e `PilarEntrada` (efeitos já cobertos, esforços validados por pilar e lance);
-  `ArranquePilar` (id do `PilarNoBloco`, cota da base, barras em posição global, força no aço por barra e por
-  combinação de ELU, tração negativa) por `arranque(pilar)`, com o plano de equilíbrio do ELU da seção da base
-  (recusa fora da capacidade ou além dos limites da 17.2.2).
-- Testes (`tests/test_pilar_contrato.py`, 3): compressão centrada à mão, sinais globais (My comprime +x, Mx comprime
-  −y), invariância com a seção girada de 90° e 30°, barra escoada = −As·fyd, filtros e recusas.
-- Pendências: U.9b leitura dos esforços (TQS e Estructo), U.9c seções de verificação (D-226); armadura da base vem
-  da seção dada até o U.10 dimensionar; o Eng. Rodrigo confere a convenção (D-234).
-- Revisão (1ª rodada) APROVOU. Na lista: transporte dos esforços se o ponto de referência do `PilarNoBloco` não for o
-  centroide e translação para o sistema do bloco (Q.5d3); plano, esforços e gancho no arranque (U.9b/c, U.10);
-  momento mínimo na base (U.9c, D-226); `_excesso` privado do U.4 usado aqui e no U.7c2.
-
-## 12/11/2026 — U.7c2 Método geral em flexão oblíqua
-- `estructo/pilares/metodo_geral_obliquo.py`: barra biapoiada com deslocamentos nas duas direções (v para Mx, w para
-  My), Mx = M1x + N·(v + v0) e My = M1y + N·(w + w0), curvaturas (φx, φy) da seção pelo equilíbrio do plano de
-  deformação em cada nó (U.3, com partida no plano anterior), flexibilidade 2×2 a N constante tirada da tangente,
-  Newton e estabilidade pelo determinante como no plano. `LeiSecao2D` (diagrama de 2ª ordem, γf3, fluência opcional)
-  recusa o ponto além dos limites de deformação da 17.2.2; `LeiElastica2D` para os oráculos.
-- Testes (`tests/test_pilar_metodo_geral_obliquo.py`, 3): secante por direção com EIx ≠ EIy; seção quadrada a 45°
-  igual ao problema plano em β = π/4 (outro caminho de código), Mx = My por simetria; só Mx na retangular igual ao
-  plano (com a curva do U.4 em 480 pontos: a lei plana com 120 pontos superestima 1,4·10⁻⁴ por interpolação, a favor
-  da segurança).
-- Revisão (1ª rodada) APROVOU com pontos finos, atendidos: tangente singular na carga nula recusada; flexibilidade
-  que não é positiva definida (ramo descendente) tratada como ponto sem equilíbrio; tempo dos testes (4,5 min) caiu
-  para ~17 s: com partida no plano vizinho a `LeiSecao2D` usa só o Newton do U.3 e trata a falha como ponto sem
-  equilíbrio (a busca linear reduz o passo; perto da ruína vira recusa, a favor da segurança), em vez da continuação
-  e da região de confiança a cada tentativa; os testes de seção usam 8 elementos.
-- 2ª rodada APROVOU; atendido também: o passo de carga se divide (até 1/16) antes de recusar, porque a falha pode
-  ser só de convergência do Newton com partida quente; a recusa avisa que inclui falta de convergência. Na lista:
-  expor no U.3 uma função pública de equilíbrio com partida quente (hoje usa `_newton`); caso lento com 32 elementos
-  e 10 passos com seção armada.
-- Tempo: ~1 s com 8 elementos e ~3 s com 16. Pendências: molas, balanço e carga-limite na barra oblíqua; desempenho
-  para aplicar a todos os pilares (D-221).
 
 ## 12/11/2026 — U.7c1 Método geral: molas de rotação e balanço
 - `estructo/pilares/metodo_geral.py`: `apoio="balanco"` (engaste na base, topo livre, y'' = +1/r com a 1ª linha

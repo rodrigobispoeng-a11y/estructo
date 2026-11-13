@@ -11,10 +11,13 @@ número. As regras:
 - ψ padrão da NBR 6118:2023, tabela 11.2: cargas variáveis de edifício sem predominância de equipamentos fixos nem de
   elevadas concentrações de pessoas ψ0 = 0,5, ψ1 = 0,4, ψ2 = 0,3; vento ψ0 = 0,6, ψ1 = 0,3, ψ2 = 0. Os valores são
   entradas do caso.
-- Ação horizontal: no máximo uma por combinação, entre cada vento, cada desaprumo e cada par vento + desaprumo da
-  mesma direção somados como uma ação variável. São as três alternativas da NBR 6118:2023, 11.3.3.4.1 (só vento, só
-  desaprumo, os dois como vento), todas geradas, porque a comparação dos 30 % exige os momentos do edifício inteiro
-  (hipótese conservadora, D-215). O desaprumo usa γ e ψ do vento e não entra nas combinações de serviço (nota do item).
+- Ação horizontal (NBR 6118:2023, 11.3.3.4.1), como o TQS combina (D-215, conferido no CT-D1-0): no máximo um vento
+  e no máximo um desaprumo por combinação, em todos os pares de direção (4 ventos × 4 desaprumos = 16 pares), além de
+  só vento, só desaprumo e nenhum. O vento é ação variável comum (principal com γq, secundário com γq·ψ0). O desaprumo
+  entra com ψ = 1 em todas as combinações, inclusive com vento principal ou secundário (γq·1,0 no ELU, 1,0 na
+  característica), e fica fora das combinações de serviço (nota do item). Também sai "permanentes + desaprumo" sem as
+  variáveis (que podem ser favoráveis). O γ do desaprumo é γq mesmo com as permanentes favoráveis (hipótese
+  conservadora, D-215); o ψ informado num caso de desaprumo é ignorado.
 - Ação variável favorável não entra (NBR 8681, 5.1.3.1): para cada principal, as demais variáveis entram com ψ0 e
   também ficam de fora. As permanentes e o peso próprio do bloco (D-206) entram desfavoráveis (γg) e favoráveis
   (γ = 1,0); a favorável governa a tração nas estacas. Combinações repetidas saem.
@@ -35,7 +38,7 @@ MISTO = "permanente+variável"
 TIPOS = (PERMANENTE, VARIAVEL, VENTO, DESAPRUMO, MISTO)
 HORIZONTAIS = (VENTO, DESAPRUMO)
 
-PSI_PADRAO = {VARIAVEL: (0.5, 0.4, 0.3), VENTO: (0.6, 0.3, 0.0), DESAPRUMO: (0.6, 0.3, 0.0)}   # NBR 6118, tab. 11.2
+PSI_PADRAO = {VARIAVEL: (0.5, 0.4, 0.3), VENTO: (0.6, 0.3, 0.0), DESAPRUMO: (1.0, 1.0, 1.0)}   # tab. 11.2; desaprumo D-215
 
 ELU = "ELU"
 CARACTERISTICA = "característica"
@@ -49,7 +52,7 @@ class CasoCarga:
     tipo: str
     esforcos: dict = field(default_factory=dict)       # id do pilar -> Esforcos (características)
     psi: tuple[float, float, float] | None = None       # (ψ0, ψ1, ψ2); None = padrão do tipo
-    direcao: float | None = None                         # graus, vento e desaprumo (pareia os da mesma direção)
+    direcao: float | None = None                         # graus, vento e desaprumo (0° = +X; informativo)
 
     def __post_init__(self):
         if self.tipo not in TIPOS:
@@ -95,7 +98,7 @@ def _soma(casos: dict, fatores: list[tuple[str, float]], pilares) -> dict:
 
 @dataclass(frozen=True)
 class _Acao:
-    """Uma ação variável da combinação: um caso, ou vento e desaprumo da mesma direção somados (11.3.3.4.1, c)."""
+    """Uma ação variável da combinação (um caso)."""
     casos: tuple[CasoCarga, ...]
 
     @property
@@ -103,17 +106,11 @@ class _Acao:
         return self.casos[0].psis
 
 
-def _opcoes_horizontais(hor: list[CasoCarga], com_desaprumo: bool) -> list[_Acao | None]:
-    """Nenhuma, cada vento, cada desaprumo e cada par vento + desaprumo da mesma direção (sem direção informada, todos
-    os pares)."""
-    ventos = [c for c in hor if c.tipo == VENTO]
-    desap = [c for c in hor if c.tipo == DESAPRUMO] if com_desaprumo else []
-    opcoes: list[_Acao | None] = [None] + [_Acao((c,)) for c in ventos + desap]
-    for v in ventos:
-        for d in desap:
-            if v.direcao is None or d.direcao is None or abs((v.direcao - d.direcao) % 360.0) < 1e-6:
-                opcoes.append(_Acao((v, d)))
-    return opcoes
+def _opcoes_horizontais(hor: list[CasoCarga], com_desaprumo: bool) -> list[tuple[_Acao | None, CasoCarga | None]]:
+    """(vento, desaprumo): nenhum, cada vento, cada desaprumo e todos os pares vento × desaprumo (D-215)."""
+    ventos = [None] + [_Acao((c,)) for c in hor if c.tipo == VENTO]
+    desap = [None] + ([c for c in hor if c.tipo == DESAPRUMO] if com_desaprumo else [])
+    return [(v, d) for d in desap for v in ventos]
 
 
 def gerar(casos: list[CasoCarga], coef: Coeficientes = Coeficientes(),
@@ -140,9 +137,12 @@ def gerar(casos: list[CasoCarga], coef: Coeficientes = Coeficientes(),
 
     for finalidade in finalidades:
         servico = finalidade in (FREQUENTE, QUASE_PERMANENTE)
-        for h in _opcoes_horizontais(hor, com_desaprumo=not servico):   # desaprumo fora do ELS (11.3.3.4.1, nota)
+        for h, desap in _opcoes_horizontais(hor, com_desaprumo=not servico):   # desaprumo fora do ELS (nota do item)
             ativas = verticais + ([h] if h else [])
+            horizontal = h is not None or desap is not None
             principais = [None] if finalidade == QUASE_PERMANENTE or not ativas else ativas
+            if desap is not None and ativas and finalidade in (ELU, CARACTERISTICA):
+                principais = [None] + ativas      # permanentes + desaprumo, variáveis favoráveis fora (NBR 8681, 5.1.3.1)
             for q1 in principais:
                 outras = [a for a in ativas if a is not q1]
                 if finalidade in (ELU, CARACTERISTICA):
@@ -151,13 +151,16 @@ def gerar(casos: list[CasoCarga], coef: Coeficientes = Coeficientes(),
                         else (1.0,)
                     gq = coef.gama_q if elu else 1.0
                     for gg in gamas:
-                        for com_outras in (True, False):      # ação variável favorável não entra (NBR 8681, 5.1.3.1)
+                        for com_outras in ((True, False) if q1 is not None or not ativas else (False,)):
+                            # ação variável favorável não entra (NBR 8681, 5.1.3.1)
                             fat = [(c.nome, coef.gama_g if (elu and c.tipo == MISTO) else gg) for c in perm]
                             fat += fatores_da(q1, gq)
                             if com_outras:
                                 for a in outras:
                                     fat += fatores_da(a, gq * a.psis[0])
-                            specs.append((finalidade, fat, gg, h is not None, elu and gg != coef.gama_g))
+                            if desap is not None:
+                                fat.append((desap.nome, gq))          # ψ = 1 (D-215)
+                            specs.append((finalidade, fat, gg, horizontal, elu and gg != coef.gama_g))
                     continue
                 fat = [(c.nome, 1.0) for c in perm]
                 if finalidade == FREQUENTE:
@@ -167,7 +170,7 @@ def gerar(casos: list[CasoCarga], coef: Coeficientes = Coeficientes(),
                 else:
                     for a in ativas:
                         fat += fatores_da(a, a.psis[2])
-                specs.append((finalidade, fat, 1.0, h is not None, False))
+                specs.append((finalidade, fat, 1.0, horizontal, False))
 
     saida: list[Combinacao] = []
     vistas = set()

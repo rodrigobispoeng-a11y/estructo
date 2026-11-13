@@ -285,7 +285,7 @@ ETAPAS: tuple[Etapa, ...] = (
             GrupoRibbon("Dados", (_g("lajes.dados", "Dados da laje", "dados_laje", palavras=("espessura", "DFS", "seção")),
                                   _p("lajes.carregamentos", "Carregamentos", "cargas_laje"),
                                   _p("lajes.vinculacoes", "Vinculações", "vinculacoes", palavras=("engaste", "fechamento de bordo")))),
-            # P.13 (pedido de 13/11/2026 16h27): catálogo de enchimentos, distribuir na laje e inserir uma cubeta
+            # P.14 (pedido de 13/11/2026 16h27): catálogo de enchimentos, distribuir na laje e inserir uma cubeta
             GrupoRibbon("Enchimentos", (_g("lajes.enchimentos", "Catálogo de enchimentos", "enchimentos",
                                            palavras=("cubeta", "fôrma", "EPS", "lajota", "nervurada", "treliçada")),
                                         _p("lajes.distribuir_nervuras", "Distribuir enchimentos", "distribuir_nervuras",

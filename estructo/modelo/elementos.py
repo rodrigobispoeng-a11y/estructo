@@ -222,7 +222,7 @@ class VazioLaje:
 
 @dataclass
 class VigotasJustapostas:
-    """P.13e (pedido do Eng. Rodrigo de 13/11/2026 13h01 Cuiabá): 2, 3 ou 4 vigotas lado a lado, no alinhamento de uma
+    """P.14e (pedido do Eng. Rodrigo de 13/11/2026 13h01 Cuiabá): 2, 3 ou 4 vigotas lado a lado, no alinhamento de uma
     alvenaria paralela às vigotas. A linha (m, planta) dá o eixo do grupo; os blocos se redistribuem em volta dele."""
     inicio: tuple[float, float] = (0.0, 0.0)
     fim: tuple[float, float] = (0.0, 0.0)
@@ -246,7 +246,7 @@ class NervuraLaje:
     # K.3d8c: capitéis (regiões maciças junto dos pilares, o CAPITEL do TQS), polígonos em m; na grelha, as barras
     # dentro deles têm a flexão e a torção divididas pelos critérios do capitel
     capiteis: list[list[tuple[float, float]]] = field(default_factory=list)
-    # P.13e: grupos de vigotas justapostas (treliçada) e os critérios da última distribuição (`CriteriosDistribuicao`
+    # P.14e: grupos de vigotas justapostas (treliçada) e os critérios da última distribuição (`CriteriosDistribuicao`
     # em dicionário), para os blocos se redistribuírem sozinhos quando um grupo entra, anda ou sai
     justapostas: list[VigotasJustapostas] = field(default_factory=list)
     distribuicao: dict = field(default_factory=dict)
@@ -1262,7 +1262,7 @@ def problemas_da_nervura(laje: Laje, base: str, nome: str) -> list:
 def _vazio_valido(v: Any, forma: FormaNervura) -> bool:
     if not isinstance(v, VazioLaje) or not _pontos_validos([v.centro]):
         return False
-    if forma.tipo != "bidirecional":                 # P.13: bloco da treliçada recortado no comprimento (EPS)
+    if forma.tipo != "bidirecional":                 # P.14: bloco da treliçada recortado no comprimento (EPS)
         if not _finito(v.medida_x) or v.medida_x < 0 or v.medida_x > forma.comprimento + 1e-9:
             return False
         medidas = ((v.medida_y, forma.vazio_inferior_x, forma.vazio_superior_x),)

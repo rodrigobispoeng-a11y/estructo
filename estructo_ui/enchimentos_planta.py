@@ -1,4 +1,4 @@
-"""P.13: comandos de enchimentos da janela principal (catálogo, distribuir nas lajes, inserir cubeta, apagar todos).
+"""P.14: comandos de enchimentos da janela principal (catálogo, distribuir nas lajes, inserir cubeta, apagar todos).
 
 Fica fora de `janela_principal.py` para não crescer o arquivo; a janela liga as ações do ribbon e os sinais da planta
 a estas funções. Toda alteração passa pelos comandos de domínio (`estructo/modelo/enchimentos.py`) e pelo
@@ -116,7 +116,7 @@ QUANTIDADE_JUSTAPOSTAS = "enchimentos/vigotas_justapostas"   # QSettings: a últ
 
 
 def iniciar_justapostas(janela, quantidade: int | None = None) -> bool:
-    """Ribbon › Lajes › Vigotas justapostas (P.13e): escolhe 2, 3 ou 4 e começa a linha na planta."""
+    """Ribbon › Lajes › Vigotas justapostas (P.14e): escolhe 2, 3 ou 4 e começa a linha na planta."""
     from estructo_ui.janela_principal import configuracoes_do_usuario as _configuracoes
     planta = janela._planta_de_trabalho()
     if planta is None:

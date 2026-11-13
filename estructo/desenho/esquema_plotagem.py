@@ -55,7 +55,7 @@ PARTES: dict[str, dict[str, str]] = {
     "Abertura": {"contorno": "linha", "diagonais": "linha"},
     "Bordo": {"linha": "linha"},
     "Escada": {"contorno": "linha", "degraus": "linha"},       # K.9b3: lance de escada (degraus e seta de subida)
-    "Cubeta": {"contorno": "linha", "interno": "linha"},       # P.13: cubetas e enchimentos (pegada e a outra face)
+    "Cubeta": {"contorno": "linha", "interno": "linha"},       # P.14: cubetas e enchimentos (pegada e a outra face)
     "Muro": {"contorno": "linha", "preenchimento": "hachura", "base": "linha", "titulo": "texto",
              "dimensao": "texto"},                     # P.6c2: muro de arrimo (fuste em planta e a base tracejada)
     "Bloco": {"contorno": "linha", "preenchimento": "hachura", "estacas": "linha", "titulo": "texto",

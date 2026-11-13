@@ -795,7 +795,7 @@ def _figuras_muros(pavimento, camada: str) -> list[Figura]:
 
 
 def figuras_das_cubetas(edificio, pavimento_id: str) -> list[Figura]:
-    """P.13: cubetas e blocos de enchimento das lajes do pavimento ativo, cada um como objeto da planta (seleção, brilho,
+    """P.14: cubetas e blocos de enchimento das lajes do pavimento ativo, cada um como objeto da planta (seleção, brilho,
     arrasto, Delete), com o ID `<laje>#cubeta:<k>`. Contorno: a pegada (a maior das faces); arestas: a outra face.
     Ficam fora de `figuras_da_planta` (cotas, vigas e prévia da IA não as consideram)."""
     from estructo.modelo import enchimentos as en
@@ -807,7 +807,7 @@ def figuras_das_cubetas(edificio, pavimento_id: str) -> list[Figura]:
             arestas = tuple((interno[k], interno[(k + 1) % len(interno)]) for k in range(len(interno)))
             saida.append(Figura(c.ident, "Cubeta", c.nome, (_anti_horario(c.contorno),), camada="ativo",
                                 posicao_rotulo=c.centro, arestas=arestas))
-        for g in en.justapostas_da_laje(laje):         # P.13e: grupos de vigotas justapostas (divisas como arestas)
+        for g in en.justapostas_da_laje(laje):         # P.14e: grupos de vigotas justapostas (divisas como arestas)
             d = g.interno
             arestas = tuple((d[i], d[i + 1]) for i in range(0, len(d) - 1, 2))
             saida.append(Figura(g.ident, "Cubeta", g.nome, (_anti_horario(g.contorno),), camada="ativo",

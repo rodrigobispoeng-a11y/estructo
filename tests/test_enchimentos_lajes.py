@@ -1,4 +1,4 @@
-"""P.13: distribuição de enchimentos (cubetas e blocos de treliçada) nas lajes.
+"""P.14: distribuição de enchimentos (cubetas e blocos de treliçada) nas lajes.
 
 Oráculo independente: contagem e posições pela conta à mão em cada teste (malha no intereixo, só enchimentos inteiros
 na região útil, D-320). Fôrmas de teste com medidas redondas, não de fabricante (D-95).
@@ -262,7 +262,7 @@ def test_planta_distribuir_selecionar_mover_apagar(janela_planta):
 
 
 def test_planta_vigotas_justapostas(janela_planta):
-    """P.13e: Ribbon › Lajes › Vigotas justapostas: dois cliques na linha (paralela às vigotas) põem o grupo e os
+    """P.14e: Ribbon › Lajes › Vigotas justapostas: dois cliques na linha (paralela às vigotas) põem o grupo e os
     blocos se redistribuem; o grupo é objeto da planta (seleção, Delete) e o Ctrl+Z desfaz."""
     from estructo.geometria import poligonos as pg
     from estructo_ui import enchimentos_planta as ench
@@ -355,7 +355,7 @@ def replace_fab(fc, fabricante):
     return replace(fc, fabricante=fabricante)
 
 
-# --- P.13d: nervuras transversais das lajes unidirecionais (Eng. Rodrigo, 13/11/2026 12h56 e 12h58: a primeira no
+# --- P.14d: nervuras transversais das lajes unidirecionais (Eng. Rodrigo, 13/11/2026 12h56 e 12h58: a primeira no
 # meio da laje, depois a cada N blocos) -----------------------------------------------------------------------------
 def _eps():
     from estructo.tqs.catalogo_lajes import Enchimento
@@ -401,7 +401,7 @@ def test_criterios_padrao_da_vigota_e_das_nervuras_transversais():
     assert c.blocos_transversal == 0 and c.largura_transversal == pytest.approx(0.10)
 
 
-# --- P.13e: vigotas justapostas (pedido de 13/11/2026 13h01 Cuiabá) -------------------------------------------------
+# --- P.14e: vigotas justapostas (pedido de 13/11/2026 13h01 Cuiabá) -------------------------------------------------
 def _grupo(y0, quantidade, x0=0.0, x1=4.0):
     from estructo.modelo.elementos import VigotasJustapostas
     return VigotasJustapostas((x0, y0), (x1, y0), quantidade)
@@ -489,7 +489,7 @@ def test_vigotas_justapostas_no_arquivo():
     assert lido.justapostas == n.justapostas and lido.distribuicao == {"folga": 0.0}
 
 
-# --- P.13f: nervuras transversais junto das aberturas (pedido de 13/11/2026 13h06 Cuiabá) ---------------------------
+# --- P.14f: nervuras transversais junto das aberturas (pedido de 13/11/2026 13h06 Cuiabá) ---------------------------
 def test_nervuras_transversais_nas_faces_da_abertura():
     # Laje 4 × 3, blocos de 1,00 (x: 0,5; 1,5; 2,5; 3,5), fileiras 0,27; 0,69; 1,11; 1,53; 1,95; 2,37 (± 0,15, vigota
     # nas bordas), só inteiros: 24. Abertura 1,6–2,4 × 1,2–1,8. Sem nervura: saem os blocos de x 1,5 e 2,5 nas

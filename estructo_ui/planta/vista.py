@@ -50,8 +50,8 @@ COMANDOS_DESENHO = ("linha", "polilinha", "retangulo", "poligono", "circulo", "a
 # lançado a cada clique, termina assim
 COMANDOS_QUE_CONCLUEM = ("viga", "muro", "bordo", "abertura", "linha", "polilinha", "pilar", "cota_continua", "hachura",
                          "vol_extrusao", "vol_varredura",
-                         "enchimento", "cubeta",       # P.13: distribuir enchimentos e inserir cubeta
-                         "justapostas")                # P.13e: linha das vigotas justapostas
+                         "enchimento", "cubeta",       # P.14: distribuir enchimentos e inserir cubeta
+                         "justapostas")                # P.14e: linha das vigotas justapostas
 # J.3h: comandos que gravam desenho (texto e símbolos) na planta → (tipo do DesenhoPlanta, estilo, cliques)
 COMANDOS_ANOTACAO = {"texto": ("Texto", "planta", 1), "nivel": ("Nível", "planta", 1),
                      "nivel_vista": ("Nível", "vista", 1), "inclinacao": ("Inclinação", "planta", 2),
@@ -152,7 +152,7 @@ CHAVES_DO_ESQUEMA = {"vizinho": ("Vizinho", "linha"), "eixo": ("Viga", "eixo"), 
 PARTES_DA_FIGURA = {"Pilar": ("contorno", "preenchimento"), "Viga": ("face", "preenchimento"),
                     "Laje": ("contorno", "preenchimento"), "Abertura": ("contorno", ""), "Bordo": ("linha", ""),
                     "Escada": ("contorno", ""), "Muro": ("contorno", "preenchimento"),
-                    "Cubeta": ("contorno", ""),                  # P.13
+                    "Cubeta": ("contorno", ""),                  # P.14
                     "Bloco": ("contorno", "preenchimento")}
 BRANCO_PILAR_NASCE = "#FFFFFF"   # pedido de 11/11/2026: o pilar que nasce fica branco opaco nos dois fundos
 ESPACAMENTO_HACHURA = 0.07     # m entre as linhas da hachura do pilar que continua (escala com o desenho)
@@ -494,9 +494,9 @@ class VistaPlanta(VistaDesenho2D):
     textoComando = Signal(str)                # J.2d: letra digitada na planta vai para a linha de comando (M+Enter)
     medidaFeita = Signal(float)               # 11/11/2026: Medir concluído (m); a planta volta ao Selecionar
     cadeadoClicado = Signal(str)              # J.15g1: ID da cota cujo cadeado foi clicado
-    enchimentoConcluido = Signal(object)      # P.13: IDs das lajes escolhidas no Distribuir (Enter ou botão direito)
-    cubetaPedida = Signal(float, float)       # P.13: ponto (m) do clique no Inserir cubeta
-    justapostasPedidas = Signal(float, float, float, float)   # P.13e: linha (m) das vigotas justapostas
+    enchimentoConcluido = Signal(object)      # P.14: IDs das lajes escolhidas no Distribuir (Enter ou botão direito)
+    cubetaPedida = Signal(float, float)       # P.14: ponto (m) do clique no Inserir cubeta
+    justapostasPedidas = Signal(float, float, float, float)   # P.14e: linha (m) das vigotas justapostas
     desenhoPedido = Signal(str, str, object)  # J.3h: tipo e estilo do DesenhoPlanta e os pontos clicados (m)
 
     def __init__(self, parent: QWidget | None = None, fundo_escuro: bool = False) -> None:
@@ -514,7 +514,7 @@ class VistaPlanta(VistaDesenho2D):
         self.selecao: frozenset[str] = frozenset()
         self.itens: dict[str, list[QGraphicsItem]] = {}
         self.vazios: list = []                    # painéis fechados por vigas sem laje (X azul)
-        self.lajes_enchimento: list[str] = []     # P.13: lajes escolhidas no Distribuir enchimentos
+        self.lajes_enchimento: list[str] = []     # P.14: lajes escolhidas no Distribuir enchimentos
         self.rotulos: dict[str, QGraphicsItem] = {}   # título de cada elemento do ativo (para o grip)
         self._arrasto_rotulo: tuple | None = None     # (ID, ponto inicial do modelo, posição inicial do título)
         self._arrasto_corte: tuple | None = None      # J.1h: (corte, "a"/"b"/"profundidade") do grip arrastado
@@ -923,7 +923,7 @@ class VistaPlanta(VistaDesenho2D):
         self.redesenhar()
 
     def _figuras_do_pavimento(self) -> list:
-        """Figuras da planta e, entre as lajes e as vigas, as cubetas das nervuradas e treliçadas (P.13)."""
+        """Figuras da planta e, entre as lajes e as vigas, as cubetas das nervuradas e treliçadas (P.14)."""
         figuras = pl.figuras_da_planta(self.edificio, self.pavimento_ativo, self.vizinhos)
         return figuras + pl.figuras_das_cubetas(self.edificio, self.pavimento_ativo)
 
@@ -1345,7 +1345,7 @@ class VistaPlanta(VistaDesenho2D):
             linhas = QGraphicsPathItem(caminho, item)
             linhas.setData(1, "linhas_muro")
             itens.append(linhas)
-        if f.tipo == "Cubeta" and f.arestas:            # P.13: a outra face da cubeta (tracejada)
+        if f.tipo == "Cubeta" and f.arestas:            # P.14: a outra face da cubeta (tracejada)
             caminho = QPainterPath()
             for a, b in f.arestas:
                 caminho.moveTo(*a)
@@ -1789,7 +1789,7 @@ class VistaPlanta(VistaDesenho2D):
                 if filho.data(1) == "linhas_muro":          # P.6c2: a base com a caneta da parte (tracejada)
                     filho.setPen(caneta if selecionado else self.caneta_parte("Muro", "base"))
                     continue
-                if filho.data(1) == "linhas_cubeta":        # P.13: a face menor, com a caneta da parte
+                if filho.data(1) == "linhas_cubeta":        # P.14: a face menor, com a caneta da parte
                     filho.setPen(caneta if selecionado else self.caneta_parte("Cubeta", "interno"))
                     continue
                 if filho.data(1) == "linhas_bloco":         # Q.2b2: estacas com a caneta da parte
@@ -2534,7 +2534,7 @@ class VistaPlanta(VistaDesenho2D):
             return False
         from estructo.modelo.comandos import ComandoRecusado, localizar
         from estructo.modelo.enchimentos import objeto_da_laje
-        if objeto_da_laje(ident) is not None:           # P.13: cubeta e vigotas justapostas seguem o filtro das lajes
+        if objeto_da_laje(ident) is not None:           # P.14: cubeta e vigotas justapostas seguem o filtro das lajes
             return bool({"Cubeta", "Laje"} & set(self.filtro_tipos))
         try:
             return localizar(self.edificio, ident)[0] in self.filtro_tipos
@@ -3128,7 +3128,7 @@ class VistaPlanta(VistaDesenho2D):
             # é a caixa, mesmo começando em cima de uma laje (dentro do edifício tudo é laje)
             self._caixa = (QPointF(pos), aditivo, self.elemento_em(pos))
             return
-        if self.comando == "enchimento":                # P.13: o clique escolhe (ou tira) a laje
+        if self.comando == "enchimento":                # P.14: o clique escolhe (ou tira) a laje
             self.escolher_laje_do_enchimento(pos)
             return
         ponto, _snap = self.resolver_ponto(pos)
@@ -3155,10 +3155,10 @@ class VistaPlanta(VistaDesenho2D):
             self.origemEscolhida.emit(float(ponto[0]), float(ponto[1]))
             return
         self.pontoClicado.emit(*ponto)
-        if self.comando == "cubeta":                    # P.13: cada clique insere uma cubeta; Enter conclui
+        if self.comando == "cubeta":                    # P.14: cada clique insere uma cubeta; Enter conclui
             self.cubetaPedida.emit(float(ponto[0]), float(ponto[1]))
             return
-        if self.comando == "justapostas":               # P.13e: dois cliques dão a linha; o comando continua
+        if self.comando == "justapostas":               # P.14e: dois cliques dão a linha; o comando continua
             if self.base is None:
                 self.base = tuple(ponto)
                 self.cursorMudou.emit("Vigotas justapostas: clique o segundo ponto da linha (paralela às vigotas)")
@@ -4124,7 +4124,7 @@ class VistaPlanta(VistaDesenho2D):
             return fm.retangulo(tuple(self.base), tuple(ponto))
         return fm.circulo(tuple(self.base), tuple(ponto))
 
-    # --- enchimentos das lajes (P.13, pedido de 13/11/2026 16h27) ---------------------------------------------------
+    # --- enchimentos das lajes (P.14, pedido de 13/11/2026 16h27) ---------------------------------------------------
     def iniciar_enchimento(self, lajes=()) -> None:
         """Distribuir enchimentos: os cliques escolhem as lajes (as já selecionadas entram); Enter ou o botão direito
         concluem e a planta volta ao Selecionar."""
@@ -4143,7 +4143,7 @@ class VistaPlanta(VistaDesenho2D):
         self.canvas.setFocus()
 
     def iniciar_justapostas(self) -> None:
-        """P.13e: Definir vigotas justapostas: dois cliques dão a linha (no alinhamento da alvenaria, paralela às
+        """P.14e: Definir vigotas justapostas: dois cliques dão a linha (no alinhamento da alvenaria, paralela às
         vigotas); cada linha vira um grupo e os blocos se redistribuem. Enter ou botão direito concluem."""
         self.ativar_selecionar()
         self.comando = "justapostas"

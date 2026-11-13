@@ -409,7 +409,7 @@ def _transladar(obj: Any, dx: float, dy: float) -> None:
             carga.pontos = [(x + dx, y + dy) for x, y in carga.pontos]
         if obj.ponto_titulo is not None:          # J.3c: laje só com o título
             obj.ponto_titulo = (obj.ponto_titulo[0] + dx, obj.ponto_titulo[1] + dy)
-        if obj.nervura is not None:               # P.13: cubetas e capitéis andam com a laje
+        if obj.nervura is not None:               # P.14: cubetas e capitéis andam com a laje
             obj.nervura.vazios = [dataclasses_replace(v, centro=(v.centro[0] + dx, v.centro[1] + dy))
                                   for v in obj.nervura.vazios]
             obj.nervura.capiteis = [[(x + dx, y + dy) for x, y in c] for c in obj.nervura.capiteis]
@@ -430,7 +430,7 @@ def lajes_presas(edificio, ids: Iterable[str]) -> list[str]:
     sel = set(ids)
     presas = []
     for ident in dict.fromkeys(ids):
-        if "#cubeta:" in ident or "#justaposta:" in ident:   # P.13: anda dentro da laje, não a laje
+        if "#cubeta:" in ident or "#justaposta:" in ident:   # P.14: anda dentro da laje, não a laje
             continue
         tipo, _, _, obj = localizar(edificio, ident)
         if tipo == "Laje" and obj.vigas_contorno and not set(obj.vigas_contorno) <= sel:
@@ -527,7 +527,7 @@ def _transladar_linha_da_cota(cota, dx: float, dy: float) -> None:
 
 def mover(edificio, ids: Iterable[str], dx: float, dy: float) -> Diferenca:
     from estructo.modelo import enchimentos as en
-    cubetas, ids = en.separar(ids)                 # P.13: cubetas da nervurada (vazios da laje) andam na laje
+    cubetas, ids = en.separar(ids)                 # P.14: cubetas da nervurada (vazios da laje) andam na laje
     alterados = []
     todos, so_linha = grupo_de_mover(edificio, ids) if ids else ([], set())
     for ident in _soltas(edificio, todos, "mover"):
@@ -1623,7 +1623,7 @@ def apagar(edificio, ids: Iterable[str], propagar: bool = False) -> Diferenca:
     abertura hospedada), recusa, a não ser com `propagar`: aí as referências saem dos dependentes
     (alterados) e as aberturas de uma laje apagada são apagadas junto."""
     from estructo.modelo import enchimentos as en
-    cubetas, alvo = en.separar(ids)                # P.13: a cubeta sai da laje; a laje fica
+    cubetas, alvo = en.separar(ids)                # P.14: a cubeta sai da laje; a laje fica
     if propagar:
         for ident in list(alvo):
             for dep in el.dependentes(edificio, ident):
@@ -1643,7 +1643,7 @@ def apagar(edificio, ids: Iterable[str], propagar: bool = False) -> Diferenca:
             depois.apoios = [i for i in depois.apoios if i not in conjunto]
         elif isinstance(depois, el.Laje):
             depois.vigas_contorno = [i for i in depois.vigas_contorno if i not in conjunto]
-            depois = en.sem_cubetas(depois, cubetas)   # P.13: cubetas da mesma laje no mesmo Delete
+            depois = en.sem_cubetas(depois, cubetas)   # P.14: cubetas da mesma laje no mesmo Delete
         elif isinstance(depois, el.BlocoEstacas):         # Q.2b: o pilar apagado sai do bloco
             depois.pilares = [i for i in depois.pilares if i not in conjunto]
         alterados.append(Entrada(dep.id, tipo, pav_id, antes=copy.deepcopy(obj), depois=depois))

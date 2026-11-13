@@ -1,4 +1,4 @@
-"""P.13: enchimentos das lajes nervuradas e treliçadas (cubetas, lajotas, blocos de EPS). Sem Qt.
+"""P.14: enchimentos das lajes nervuradas e treliçadas (cubetas, lajotas, blocos de EPS). Sem Qt.
 
 Pedido do Eng. Rodrigo (13/11/2026 16h27 e 16h28): no módulo de lajes do modelador, um botão com o catálogo de
 enchimentos onde se escolhe o tamanho; o usuário seleciona a laje, conclui com o botão direito (ou Enter) e as cubetas
@@ -40,7 +40,7 @@ from estructo.modelo.formas_nervura import FormaNervura, extensoes_do_vazio, val
 Ponto = tuple[float, float]
 
 SEPARADOR_CUBETA = "#cubeta:"            # ID da cubeta na planta: "<id da laje>#cubeta:<índice>"
-SEPARADOR_JUSTAPOSTA = "#justaposta:"    # P.13e: grupo de vigotas justapostas: "<id da laje>#justaposta:<índice>"
+SEPARADOR_JUSTAPOSTA = "#justaposta:"    # P.14e: grupo de vigotas justapostas: "<id da laje>#justaposta:<índice>"
 TIPOS_LAJE_ENCHIMENTO = ("Nervurada", "Treliçada")
 ALINHAMENTOS = ("centralizado", "a partir do canto")
 ORIGENS = ("TQS", "usuário")
@@ -274,10 +274,10 @@ class CriteriosDistribuicao:
     folga: float = 0.0                      # m, entre blocos ao longo das vigotas (treliçada)
     fracionamento: str = FRACIONAMENTOS[0]  # o do item escolhido (D-320)
     recorte_minimo: float = 0.10            # m, menor lado de peça recortada (recorte livre)
-    # P.13d: nervuras transversais das lajes unidirecionais (faixas maciças perpendiculares às vigotas, em x da fôrma):
+    # P.14d: nervuras transversais das lajes unidirecionais (faixas maciças perpendiculares às vigotas, em x da fôrma):
     # a primeira no meio do vão, depois a cada `blocos_transversal` blocos para os dois lados; 0 = sem nervura
     blocos_transversal: int = 0
-    # P.13f (pedido de 13/11/2026 13h06): nervuras transversais automáticas nas duas faces das aberturas que cortam as
+    # P.14f (pedido de 13/11/2026 13h06): nervuras transversais automáticas nas duas faces das aberturas que cortam as
     # vigotas (armadura de reforço e de apoio das vigotas seccionadas), passando `vigotas_alem_abertura` intereixos
     # da abertura para cada lado
     # pedido de 13/11/2026 14h27 (Cuiabá): faixa maciça em volta das aberturas e shafts (nenhum enchimento dentro dela)
@@ -307,7 +307,7 @@ def criterios_do_tipo(tipo_laje: str, ler: Callable[[str], object]) -> Criterios
 
 def nervuras_transversais(minimo: float, maximo: float, comprimento_blocos: float, criterios: CriteriosDistribuicao
                           ) -> list[float]:
-    """Eixos (x da fôrma) das nervuras transversais na faixa de `minimo` a `maximo` (P.13d, Eng. Rodrigo 13/11/2026):
+    """Eixos (x da fôrma) das nervuras transversais na faixa de `minimo` a `maximo` (P.14d, Eng. Rodrigo 13/11/2026):
     a primeira no meio, as outras a cada N blocos para os dois lados. `comprimento_blocos` é o que N blocos ocupam
     (N · passo − folga); o passo entre eixos é esse comprimento mais a largura da nervura. Só ficam as nervuras cuja
     faixa cabe inteira entre `minimo` e `maximo`."""
@@ -327,7 +327,7 @@ def nervuras_transversais(minimo: float, maximo: float, comprimento_blocos: floa
 
 def nervuras_das_aberturas(furos, caixa, forma: FormaNervura, criterios: CriteriosDistribuicao,
                            fileiras: Sequence[tuple[float, float]] = ()) -> list[list[Ponto]]:
-    """P.13f: retângulos (eixos da fôrma) das nervuras transversais nas duas faces de cada abertura que corta as
+    """P.14f: retângulos (eixos da fôrma) das nervuras transversais nas duas faces de cada abertura que corta as
     vigotas: largura `largura_transversal`, encostadas na abertura. Na direção transversal vão das fileiras de blocos
     que a abertura corta até `vigotas_alem_abertura` fileiras além de cada lado, terminando na face do último bloco
     (encostada na vigota inteira que recebe as seccionadas). Sem `fileiras` (centro, largura), vão
@@ -409,14 +409,14 @@ def distribuir(contorno: Sequence[Ponto], forma: FormaNervura, angulo: float = 0
     if criterios.fracionamento not in FRACIONAMENTOS:
         raise ValueError(f"fracionamento {criterios.fracionamento!r} (use {', '.join(FRACIONAMENTOS)})")
     inteiras = criterios.fracionamento == FRACIONAMENTOS[0]
-    if forma.tipo != "bidirecional":                # P.13e: vigota na borda, máximo de inteiros, grupos justapostos
+    if forma.tipo != "bidirecional":                # P.14e: vigota na borda, máximo de inteiros, grupos justapostos
         base = base_da_vigota(forma)
         grupos = []
         for j in justapostas:
             (_, ya), (_, yb) = local([tuple(j.inicio), tuple(j.fim)])
             grupos.append(((ya + yb) / 2, int(j.quantidade) * base))
         ys_ = _fileiras_unidirecionais(caixa[1], caixa[3], ey, py, base, grupos, criterios, inteiras)
-        if criterios.nervura_abertura and furos_locais:     # P.13f: nervuras transversais junto das aberturas
+        if criterios.nervura_abertura and furos_locais:     # P.14f: nervuras transversais junto das aberturas
             nervuras = nervuras_das_aberturas(furos_locais, caixa, forma, criterios, ys_)
             if nervuras:
                 regiao = regiao_util(local(contorno), furos_locais, obst + [(r, 0.0) for r in nervuras],
@@ -428,7 +428,7 @@ def distribuir(contorno: Sequence[Ponto], forma: FormaNervura, angulo: float = 0
         ys_ = [(y, ey) for y in ys_]
     faixas = [(caixa[0], caixa[2], regiao, criterios.alinhamento)]
     if forma.tipo != "bidirecional" and criterios.blocos_transversal > 0:
-        # P.13d: a primeira nervura no meio do vão da laje; os blocos encostam nas nervuras e as sobras ficam nas pontas
+        # P.14d: a primeira nervura no meio do vão da laje; os blocos encostam nas nervuras e as sobras ficam nas pontas
         lx = [x for x, _ in local(contorno)]
         n = int(criterios.blocos_transversal)
         eixos = nervuras_transversais(min(lx), max(lx), n * px - criterios.folga, criterios)
@@ -457,7 +457,7 @@ def distribuir(contorno: Sequence[Ponto], forma: FormaNervura, angulo: float = 0
 def _na_faixa(ys_, xs_, ex, ey, px, py, regiao, forma, angulo, centro, criterios, inteiras) -> list:
     from estructo.modelo.elementos import VazioLaje
     saida = []
-    for cy, ly in ys_:                              # ly < ey: fileira de blocos cortados entre justapostas (P.13e)
+    for cy, ly in ys_:                              # ly < ey: fileira de blocos cortados entre justapostas (P.14e)
         my = 0.0 if ly >= ey - 1e-9 else _medida_cortada(ly, forma.vazio_inferior_x, forma.vazio_superior_x)
         if my is None:
             continue
@@ -485,7 +485,7 @@ def base_da_vigota(forma: FormaNervura) -> float:
 def _trecho_unidirecional(a: float, b: float, ey: float, py: float, base: float, vigota_embaixo: bool,
                           vigota_em_cima: bool, corta: bool, recorte_minimo: float, cortado_em_cima: bool
                           ) -> list[tuple[float, float]]:
-    """Fileiras (centro, largura da peça) de um trecho em y da fôrma unidirecional (P.13e, pedidos de 13/11/2026 13h01
+    """Fileiras (centro, largura da peça) de um trecho em y da fôrma unidirecional (P.14e, pedidos de 13/11/2026 13h01
     e 13h05). Junto da borda da laje vai sempre uma vigota; junto de um grupo de justapostas o bloco encosta nele.
     Máximo de blocos inteiros (n · bloco + (n − 1) · vigota cabem); a sobra vira um só bloco cortado, com a vigota
     entre ele e o último inteiro, se `corta` e a largura cortada for ao menos `recorte_minimo`; senão fica maciça.
@@ -512,7 +512,7 @@ def _trecho_unidirecional(a: float, b: float, ey: float, py: float, base: float,
 
 def _fileiras_unidirecionais(minimo: float, maximo: float, ey: float, py: float, base: float, grupos, criterios,
                              inteiras: bool) -> list[tuple[float, float]]:
-    """P.13e: fileiras de blocos (centro em y da fôrma, largura da peça) da laje unidirecional, com ou sem grupos de
+    """P.14e: fileiras de blocos (centro em y da fôrma, largura da peça) da laje unidirecional, com ou sem grupos de
     vigotas justapostas. Cada grupo ocupa quantidade · base em volta do eixo e os blocos encostam nele. Entre dois
     grupos o bloco cortado é obrigatório (o grupo fica no eixo definido, pedido de 13h01) e vai junto do de cima; entre
     a borda e um grupo os inteiros partem do grupo e o cortado fica na borda; sem grupo, o cortado fica no fim."""
@@ -566,7 +566,7 @@ def _peca_fracionada(cx, cy, forma, ex, ey, px, py, regiao, criterios) -> list:
     pc.AddPaths(regiao, pyclipper.PT_CLIP, True)
     dentro = pc.Execute(pyclipper.CT_INTERSECTION, pyclipper.PFT_NONZERO, pyclipper.PFT_NONZERO)
     if len(dentro) > 1 and criterios.fracionamento == FRACIONAMENTOS[2]:
-        # P.13f: célula partida (nervura transversal no meio do bloco): cada parte vira um bloco cortado
+        # P.14f: célula partida (nervura transversal no meio do bloco): cada parte vira um bloco cortado
         pecas = [_peca_do_caminho(c, x0, x1, y0, y1, forma, ex, ey, px, py, criterios) for c in dentro]
         return [q for q in pecas if q is not None]
     if len(dentro) != 1:
@@ -644,7 +644,7 @@ def separar(ids: Iterable[str]) -> tuple[list[str], list[str]]:
 # --- comandos de domínio --------------------------------------------------------------------------------------------
 def obstaculos_da_planta(edificio, pavimento_id: str, laje_id: str = "") -> tuple[list, list, list]:
     """(contornos das vigas, seções dos pilares, contornos das aberturas) da planta do pavimento: o que a distribuição
-    contorna. As aberturas entram como furos (P.13f: com nervuras transversais nas faces, na unidirecional)."""
+    contorna. As aberturas entram como furos (P.14f: com nervuras transversais nas faces, na unidirecional)."""
     from estructo import planta as pl
     figuras = pl.figuras_da_planta(edificio, pavimento_id, "Nenhum")
     vigas = [c for f in figuras if f.camada == "ativo" and f.tipo in ("Viga", "Muro") for c in f.contornos]
@@ -698,7 +698,7 @@ def distribuir_nas_lajes(edificio, laje_ids: Iterable[str], item: ItemEnchimento
         depois.tipo = item.tipo_laje
         depois.espessura = round(capa + item.forma.altura, 9)
         depois.nervura = _nervura_do_item(laje, item, capa, angulo)
-        depois.nervura.distribuicao = asdict(crit)          # P.13e: para redistribuir sozinho depois
+        depois.nervura.distribuicao = asdict(crit)          # P.14e: para redistribuir sozinho depois
         depois.nervura.vazios = distribuir(laje.contorno, item.forma, angulo, crit, [*laje.furos, *aberturas], vigas,
                                            pilares, depois.nervura.justapostas)
         total += len(depois.nervura.vazios)
@@ -748,7 +748,7 @@ def _por_laje(ids: Iterable[str], qual=cubeta_do_id) -> dict[str, set[int]]:
     return por_laje
 
 
-# --- P.13e: vigotas justapostas (pedido do Eng. Rodrigo de 13/11/2026 13h01 Cuiabá) -------------------------------
+# --- P.14e: vigotas justapostas (pedido do Eng. Rodrigo de 13/11/2026 13h01 Cuiabá) -------------------------------
 def criterios_guardados(nervura) -> CriteriosDistribuicao:
     """Os critérios da última distribuição da laje; sem eles (blocos inseridos à mão), o padrão com recorte livre."""
     dados = dict(getattr(nervura, "distribuicao", None) or {})
@@ -760,7 +760,7 @@ def criterios_guardados(nervura) -> CriteriosDistribuicao:
 
 def redistribuir(edificio, pav_id: str, laje) -> None:
     """Refaz os vazios da laje (`laje` é a cópia do `depois`) com a fôrma, o ângulo, os grupos de vigotas justapostas
-    e os critérios guardados (P.13e: os EPS se reajustam sozinhos)."""
+    e os critérios guardados (P.14e: os EPS se reajustam sozinhos)."""
     n = laje.nervura
     vigas, pilares, aberturas = obstaculos_da_planta(edificio, pav_id)
     n.vazios = distribuir(laje.contorno, n.forma, n.angulo, criterios_guardados(n), [*laje.furos, *aberturas], vigas,
@@ -776,7 +776,7 @@ def _paralela(p1: Ponto, p2: Ponto, angulo: float, tolerancia: float = 2.0) -> b
 def definir_justapostas(edificio, laje_id: str, inicio: Ponto, fim: Ponto, quantidade: int = 2,
                         criterios: CriteriosDistribuicao | None = None):
     """Comando "Definir vigotas justapostas": a linha (paralela às vigotas, no alinhamento de uma alvenaria) vira um
-    grupo de 2, 3 ou 4 vigotas lado a lado e os blocos da laje se redistribuem em volta (P.13e). `criterios`, se dado,
+    grupo de 2, 3 ou 4 vigotas lado a lado e os blocos da laje se redistribuem em volta (P.14e). `criterios`, se dado,
     substitui os guardados (laje ainda sem distribuição)."""
     from estructo.modelo import comandos as cm
     from estructo.modelo.elementos import QUANTIDADES_JUSTAPOSTAS, VigotasJustapostas
@@ -935,7 +935,7 @@ def cubetas_da_laje(laje) -> list[CubetaNaPlanta]:
 
 
 def justapostas_da_laje(laje) -> list[CubetaNaPlanta]:
-    """P.13e: cada grupo de vigotas justapostas como objeto da planta: faixa de quantidade · base em volta do eixo, ao
+    """P.14e: cada grupo de vigotas justapostas como objeto da planta: faixa de quantidade · base em volta do eixo, ao
     longo da laje toda (as vigotas vão de apoio a apoio); arestas internas: as divisas entre as vigotas."""
     n = laje.nervura
     if n is None or not n.justapostas or len(laje.contorno) < 3 or n.forma.tipo == "bidirecional":

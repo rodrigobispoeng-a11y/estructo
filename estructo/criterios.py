@@ -160,7 +160,7 @@ _GLOBAL = ("análise global (esforços)", "estabilidade global (γz)")
 _GRELHA = ("análise global (esforços)", "dimensionamento de lajes", "verificação de flechas")
 _BLOCOS = ("dimensionamento de blocos",)
 _B_ESC = ("escritório", "edifício", "elemento")
-_ENCH_ESC = ("escritório", "edifício", "pavimento", "elemento")   # P.13: por laje, se preciso
+_ENCH_ESC = ("escritório", "edifício", "pavimento", "elemento")   # P.14: por laje, se preciso
 
 CATALOGO: tuple[DefinicaoCriterio, ...] = (
     DefinicaoCriterio("gama_c", "γc (concreto, combinações normais)", "Coeficientes de ponderação",
@@ -478,7 +478,7 @@ CATALOGO: tuple[DefinicaoCriterio, ...] = (
                       "Modelo de grelha", 0.35, 0.10, 1.00, "comprimento",
                       "critério de modelo (hipótese: o da malha da maciça, a conferir no CT-D4; D-190)",
                       ("escritório", "edifício", "pavimento"), _GRELHA),
-    # P.13 (pedido de 13/11/2026 16h27): distribuição de enchimentos (cubetas e blocos) por tipo de laje. Valores padrão
+    # P.14 (pedido de 13/11/2026 16h27): distribuição de enchimentos (cubetas e blocos) por tipo de laje. Valores padrão
     # são hipóteses a conferir com o Eng. Rodrigo e com o "Distribuir formas" do TQS (D-320); critérios de modelagem,
     # não invalidam resultados até a redistribuição.
     *(DefinicaoCriterio(f"lajes_enchimento_afastamento_borda_{t}",
@@ -507,7 +507,7 @@ CATALOGO: tuple[DefinicaoCriterio, ...] = (
     DefinicaoCriterio("lajes_enchimento_altura_vigota", "Enchimentos (treliçada): altura da base da vigota",
                       "Lajes: enchimentos", 0.03, 0.01, 0.15, "comprimento",
                       "padrão 13 × 3 cm do Eng. Rodrigo, 13/11/2026 (D-320)", _ENCH_ESC, ()),
-    # P.13d (pedido de 13/11/2026 12h56 Cuiabá): nervuras transversais (de travamento) nas lajes unidirecionais
+    # P.14d (pedido de 13/11/2026 12h56 Cuiabá): nervuras transversais (de travamento) nas lajes unidirecionais
     # (treliçada e nervurada unidirecional): a primeira no meio do vão, depois a cada N blocos para os dois lados (pedido
     # das 12h58). A faixa da nervura fica maciça e os blocos encostam nela; as sobras ficam nas pontas.
     DefinicaoCriterio("lajes_enchimento_nervura_transversal_blocos",

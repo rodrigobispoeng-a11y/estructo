@@ -37,7 +37,7 @@ class FormaNervura:
     intereixo_y: float = 0.0            # m, entre eixos das nervuras que correm em y (medido em x); 0 = sem nervura
     vazio_inferior_y: float = 0.0       # m
     vazio_superior_y: float = 0.0       # m
-    # P.13 (enchimentos): comprimento de um bloco de enchimento ao longo das nervuras em x (treliçada: lajota ou EPS do
+    # P.14 (enchimentos): comprimento de um bloco de enchimento ao longo das nervuras em x (treliçada: lajota ou EPS do
     # catálogo, ENCHTRE do TQS); 0 = vazio contínuo ou cubeta (bidirecional: a extensão em x vem de `vazio_*_y`)
     comprimento: float = 0.0
 

@@ -73,3 +73,21 @@ def test_validacao():
     assert any("só vale para baixo" in p.mensagem for p in el.validar_escada(e1, "e") if p.severidade == ERRO)
     e1.viga_desnivel_fim, e1.degraus_com_espelho = 0.02, True                  # maciços ficariam soltos
     assert any("só vale para baixo" in p.mensagem for p in el.validar_escada(e1, "e") if p.severidade == ERRO)
+
+
+def test_altura_minima_do_balanco_considera_o_desnivel():
+    """D-274 (decisão de 13/11/2026 15h14): no balanço do K.10g (viga 20 × 20, posição dos degraus 0,05, placa 0,10),
+    a vertical mínima era e + d_pos + placa = 0,325. Com a viga subindo 4 cm no fim (desnível −0,04), o fundo sobe junto
+    e precisa de 0,325 + 0,04 = 0,365 → h_v = 0,365 / 1,179247642 = 0,309519. Descendo 5 cm no início (0,05 ≤ d_pos),
+    a mínima não diminui abaixo da do lado sem desnível (0,325); descendo 8 cm (> 0,05), aviso: o topo da viga fica
+    abaixo do topo dos degraus."""
+    from estructo.modelo import AVISO
+    *_r, e1 = _com_escada()
+    e1.tipo, e1.viga_h, e1.posicao_degraus = "Balanço", 0.20, 0.05
+    e1.viga_desnivel_fim = -0.04
+    assert esc.altura_minima_da_viga(e1) == pytest.approx(0.365 / 1.179247642, rel=1e-9)
+    e1.viga_desnivel_inicio, e1.viga_desnivel_fim = 0.05, 0.0
+    assert esc.altura_minima_da_viga(e1) == pytest.approx(0.325 / 1.179247642, rel=1e-9)
+    assert not any("abaixo do topo" in p.mensagem for p in el.validar_escada(e1, "e"))
+    e1.viga_desnivel_inicio = 0.08
+    assert any("abaixo do topo" in p.mensagem for p in el.validar_escada(e1, "e") if p.severidade == AVISO)

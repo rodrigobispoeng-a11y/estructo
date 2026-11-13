@@ -1726,6 +1726,11 @@ def validar_escada(e: Escada, base: str) -> list:
             return f"{v * 100:.1f}".replace(".", ",")
         p.append(Problema(AVISO, f"{base}.viga_h", f"{nome}: a viga de h = {cm(float(e.viga_h))} cm não comporta os "
                                                     f"degraus; altura aumentada para {cm(escadas.altura_da_viga(e))} cm."))
+    if (not any(x.severidade == ERRO for x in p) and e.tipo == "Balanço"
+            and max(escadas.desniveis_da_viga(e)) > float(getattr(e, "posicao_degraus", 0.0) or 0.0) + 1e-9):
+        # D-274: o desnível para baixo maior que a posição dos degraus põe o topo da viga abaixo do topo deles
+        p.append(Problema(AVISO, f"{base}.viga_desnivel_inicio", f"{nome}: com o desnível, o topo da viga fica abaixo "
+                                                                  "do topo dos degraus em parte do lance."))
     if not any(x.severidade == ERRO for x in p) and _positivo(e.espelho) and _positivo(e.piso):
         blondel = 2 * e.espelho + e.piso
         if not BLONDEL_MIN - 1e-6 <= blondel <= BLONDEL_MAX + 1e-6:

@@ -997,6 +997,13 @@ Começa com esforços digitados. Dúvidas D-220 a D-239 e D-300 a D-319. Exemplo
     combinação de ELU; arranjo de menor peso, seções do lance com 2ª ordem local, estribos e cortante, opções dos
     critérios; botão para a interação N-Mx-My (`estructo/pilares/calculadora.py`, `estructo_ui/janelas/
     calculadora_pilar.py`; captura U.12e-calculadora-pilar.png)
+  - [x] U.12g Superfície 3D no estilo pedido pelo Eng. Rodrigo (13/11, telas da seção oblíqua do TQS como referência
+    visual): modo envoltória (opaca, cores por N com o critério `pilares_mapa_cores_superficie`, malha branca) e modo
+    combinação (translúcida, cortes Mx-My no N, N-Mx e N-My preenchidos), eixos em setas coloridas e cubo de
+    orientação (capturas U.12g-superficie-envoltoria.png e U.12g-superficie-combinacao.png)
+  - [ ] U.12f Calculadora de seção à flexão composta oblíqua (pedido de 13/11): U.12f1 seção avulsa retangular ou
+    circular com barras por número ou tabela, curva resistente no N e superfície; U.12f2 diagrama N, M, 1/r com
+    0,85fcd, 1,10fcd e rigidez secante (15.3.1); U.12f3 tensões nas barras em serviço (estádio II, 17.3.3)
   - [ ] U.12c Lâminas em cores (depois do U.11a) e quadro de métodos
 - [ ] U.13 Detalhamento pelas pranchas do escritório com o ferro inteligente da Fase P: longitudinais, emendas, arranques, mudanças de
   seção, estribos e grampos, 3D e DXF (casos de pilar da 11.4)

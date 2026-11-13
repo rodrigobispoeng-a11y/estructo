@@ -28,6 +28,11 @@ def criar(nome: str):
         comb = os.environ.get("ESTRUCTO_COMB_PILAR")     # índice da combinação mostrada
         if comb:
             tela.combinacao.setCurrentIndex(int(comb))
+        modo = os.environ.get("ESTRUCTO_MODO_3D")        # U.12g: "1" combinação com os planos N-Mx e N-My
+        if modo:
+            tela.modo_3d.setCurrentIndex(int(modo))
+            for k in ("plano_nmx", "plano_nmy"):
+                tela.camadas[k].setChecked(modo == "1")
         mapa = os.environ.get("ESTRUCTO_MAPA_PILAR")     # índice do mapa de cores (critério de Pilares)
         if mapa:
             tela.mapa_cores.setCurrentIndex(int(mapa))

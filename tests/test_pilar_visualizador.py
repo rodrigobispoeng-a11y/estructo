@@ -83,3 +83,52 @@ def test_abas_da_secao_e_do_metodo_geral():
     app.processEvents()
     assert v.cena_secao(1) is None and v.secao_elu.info.text() == ""
     assert v.deformada.momento.getPlotItem().listDataItems() == []
+
+
+def test_superficie_3d_envoltoria_e_combinacao():
+    """U.12g (pedido do Eng. Rodrigo, 13/11): na envoltória a superfície é opaca, colorida por N com o mapa do critério
+    (Turbo: Nmáx no vermelho, Nmín no azul) e com a malha nas arestas; na combinação ela fica translúcida e os planos
+    Mx-My no N, N-Mx e N-My entram como cortes preenchidos. O cubo de orientação segue a câmera."""
+    from PySide6.QtWidgets import QApplication
+    app = QApplication.instance() or QApplication([])
+    from estructo.criterios import POR_CHAVE
+    from estructo_ui.pilares.visualizador import VisualizadorInteracao
+
+    assert POR_CHAVE["pilares_mapa_cores_superficie"].padrao == "Turbo"
+    v = VisualizadorInteracao(secao(), [("C1", 800.0, 20.0, 10.0, 34.0, 15.0)], "P1")
+    app.processEvents()
+    v3 = v.vista3d
+    assert v3.modo == "envoltoria"
+    topo, base = v3._cor_n(1.0), v3._cor_n(0.0)
+    assert topo[0] > 0.4 and topo[2] < 0.2 and base[2] > base[0]       # vermelho em cima, azul embaixo
+
+    def superficie():
+        return next(a for a in _atores(v3) if a.GetMapper() is not None and a.GetMapper().GetScalarVisibility())
+
+    sup = superficie()
+    assert sup.GetProperty().GetOpacity() == 1.0 and sup.GetProperty().GetEdgeVisibility()
+    n_env = v3.ren.GetViewProps().GetNumberOfItems()
+    v.modo_3d.setCurrentIndex(1)
+    for k in ("plano_nmx", "plano_nmy"):
+        v.camadas[k].setChecked(True)
+    assert v3.modo == "combinacao"
+    opacas = [a.GetProperty().GetOpacity() for a in _atores(v3)]
+    assert min(opacas) < 0.5
+    # a curva Mx-My da envoltória (1 ator) vira 3 cortes com preenchimento e contorno (6): + 5
+    assert v3.ren.GetViewProps().GetNumberOfItems() == n_env + 5
+    v3.imagem(320, 240)
+    cam, cubo = v3.ren.GetActiveCamera(), v3.ren_cubo.GetActiveCamera()
+    d1 = np.subtract(cam.GetPosition(), cam.GetFocalPoint())
+    d2 = np.subtract(cubo.GetPosition(), cubo.GetFocalPoint())
+    assert np.allclose(d1 / np.linalg.norm(d1), d2 / np.linalg.norm(d2), atol=1e-9)
+
+
+def _atores(v3):
+    props = v3.ren.GetViewProps()
+    props.InitTraversal()
+    out = []
+    for _ in range(props.GetNumberOfItems()):
+        a = props.GetNextProp()
+        if a.IsA("vtkActor"):
+            out.append(a)
+    return out

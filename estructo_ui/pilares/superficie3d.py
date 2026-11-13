@@ -1,6 +1,9 @@
 """U.12a: superfície de interação N-Mx-My em 3D (VTK), com os pontos das combinações e as setas da 2ª ordem.
 
-Pinta a `estructo.pilares.vista.CenaInteracao` (sem cálculo próprio). Eixos do desenho: x = My, y = Mx, z = N
+Pinta a `estructo.pilares.vista.CenaInteracao` (sem cálculo próprio). U.12g (pedido do Eng. Rodrigo, 13/11): dois
+modos, "envoltoria" (superfície opaca colorida por N com o mapa do critério `pilares_mapa_cores_superficie`, malha
+branca) e "combinacao" (superfície cinza translúcida com os planos de corte Mx-My no N da combinação, N-Mx e N-My
+preenchidos); eixos em setas coloridas e cubo de orientação no canto. Eixos do desenho: x = My, y = Mx, z = N
 (compressão para cima), normalizados pelo maior |M| e pela faixa de N da superfície para a forma ficar legível; os
 rótulos dos eixos trazem os valores na unidade da tela. Reaproveita a janela do VTK do visualizador de blocos
 (interator na tela, desenho fora da tela nos testes e nas capturas).
@@ -34,12 +37,26 @@ def _rampa(s: float) -> tuple[float, float, float]:
     return RAMPA[-1][1]
 
 
-class Vista3DInteracao(Vista3DBloco):
-    """`mostrar_interacao(cena, ...)`; camadas: "superficie", "malha", "pontos", "setas", "plano"."""
+COR_N, COR_MX, COR_MY = (0.58, 0.22, 0.55), (0.86, 0.42, 0.17), (0.16, 0.55, 0.80)
+COR_CORTE = (0.25, 0.32, 0.85)
+MODOS = ("envoltoria", "combinacao")
 
-    def __init__(self, parent=None) -> None:
+
+class Vista3DInteracao(Vista3DBloco):
+    """`mostrar_interacao(cena, ...)`; camadas: "superficie", "malha", "pontos", "setas", "plano" (Mx-My no N),
+    "plano_nmx", "plano_nmy"; `modo` em `MODOS`; `mapa`: `pyqtgraph.ColorMap` da envoltória."""
+
+    def __init__(self, parent=None, mapa=None) -> None:
         super().__init__(parent)
         self.camadas = {"superficie", "malha", "pontos", "setas", "plano"}
+        self.modo = "envoltoria"
+        if mapa is None:
+            from estructo_ui.pilares import mapas_cores
+            mapa = mapas_cores.mapa(mapas_cores.indice_do_criterio(chave="pilares_mapa_cores_superficie"))
+        self.mapa = mapa
+        self.ren.SetBackground(1.0, 1.0, 1.0)
+        self.ren.GradientBackgroundOff()
+        self._montar_cubo()
         self.cena_i: CenaInteracao | None = None
         self.selecionado: int | None = None
         self.curva_plano: tuple[np.ndarray, np.ndarray] | None = None
@@ -62,6 +79,57 @@ class Vista3DInteracao(Vista3DBloco):
                 self.vista_iso()
                 self._primeira = False
         self.desenhar()
+
+    # ------------------------------------------------------------------ cubo de orientação
+    def _montar_cubo(self) -> None:
+        """Cubo no canto superior direito, num renderizador próprio que segue a direção da câmera principal (vale
+        também no desenho fora da tela das capturas, onde não há interator para um widget de orientação)."""
+        from vtkmodules.vtkRenderingAnnotation import vtkAnnotatedCubeActor
+        from vtkmodules.vtkRenderingCore import vtkRenderer
+
+        cubo = vtkAnnotatedCubeActor()
+        for face, txt in (("XPlus", "My"), ("XMinus", "−My"), ("YPlus", "Mx"), ("YMinus", "−Mx"), ("ZPlus", "N"),
+                          ("ZMinus", "−N")):
+            getattr(cubo, f"Set{face}FaceText")(txt)
+        cubo.SetFaceTextScale(0.36)
+        prop = cubo.GetCubeProperty()
+        prop.SetColor(0.93, 0.94, 0.95)
+        prop.SetEdgeVisibility(True)
+        prop.SetEdgeColor(0.45, 0.48, 0.52)
+        cubo.GetTextEdgesProperty().SetColor(0.45, 0.48, 0.52)
+        for f, c in (("X", COR_MY), ("Y", COR_MX), ("Z", COR_N)):
+            for sinal in ("Plus", "Minus"):
+                getattr(cubo, f"Get{f}{sinal}FaceProperty")().SetColor(*c)
+        self.ren_cubo = vtkRenderer()
+        self.ren_cubo.SetViewport(0.86, 0.80, 1.0, 1.0)
+        self.ren_cubo.SetLayer(1)
+        self.ren_cubo.InteractiveOff()
+        self.ren_cubo.AddViewProp(cubo)
+        self.janela.SetNumberOfLayers(2)
+        self.janela.AddRenderer(self.ren_cubo)
+        self.ren.GetActiveCamera().AddObserver("ModifiedEvent", lambda *_: self._seguir_camera())
+
+    def _seguir_camera(self) -> None:
+        cam, c2 = self.ren.GetActiveCamera(), self.ren_cubo.GetActiveCamera()
+        pos, foco = np.array(cam.GetPosition()), np.array(cam.GetFocalPoint())
+        d = pos - foco
+        n = float(np.linalg.norm(d)) or 1.0
+        c2.SetFocalPoint(0.0, 0.0, 0.0)
+        c2.SetPosition(*(d / n * 3.2))
+        c2.SetViewUp(*cam.GetViewUp())
+        self.ren_cubo.ResetCameraClippingRange()
+
+    def desenhar(self) -> None:
+        self._seguir_camera()
+        super().desenhar()
+
+    def _cor_n(self, s: float) -> tuple[float, float, float]:
+        """Cor da envoltória pelo N normalizado (0 = Nmín, tração; 1 = Nmáx), pelo mapa do critério."""
+        s = min(max(s, 0.0), 1.0)
+        if self.modo != "envoltoria" or self.mapa is None:
+            return _rampa(s)
+        r, g, b, _ = self.mapa.map(s, mode="float")
+        return float(r), float(g), float(b)
 
     # ------------------------------------------------------------------ escala do desenho
     def _escala(self, cena: CenaInteracao):
@@ -162,50 +230,102 @@ class Vista3DInteracao(Vista3DBloco):
 
         malha = cena.malha
         nth, nt = malha.shape[:2]
+        envoltoria = self.modo == "envoltoria"
+        pts, quads = vtkPoints(), vtkCellArray()
+        cores = vtkUnsignedCharArray()
+        cores.SetNumberOfComponents(3)
+        for i in range(nth):
+            for j in range(nt):
+                pts.InsertNextPoint(*p(*malha[i, j]))
+                c = self._cor_n((malha[i, j, 0] - n0) * sn / ALTURA_N)
+                cores.InsertNextTuple3(*(int(255 * x) for x in c))
+        for i in range(nth):
+            i1 = (i + 1) % nth
+            for j in range(nt - 1):
+                quads.InsertNextCell(4)
+                for q in (i * nt + j, i1 * nt + j, i1 * nt + j + 1, i * nt + j + 1):
+                    quads.InsertCellPoint(q)
+        poly = vtkPolyData()
+        poly.SetPoints(pts)
+        poly.SetPolys(quads)
+        poly.GetPointData().SetScalars(cores)
         if "superficie" in self.camadas:
-            pts, quads = vtkPoints(), vtkCellArray()
-            cores = vtkUnsignedCharArray()
-            cores.SetNumberOfComponents(3)
-            for i in range(nth):
-                for j in range(nt):
-                    pts.InsertNextPoint(*p(*malha[i, j]))
-                    c = _rampa((malha[i, j, 0] - n0) * sn / ALTURA_N)
-                    cores.InsertNextTuple3(*(int(255 * x) for x in c))
-            for i in range(nth):
-                i1 = (i + 1) % nth
-                for j in range(nt - 1):
-                    quads.InsertNextCell(4)
-                    for q in (i * nt + j, i1 * nt + j, i1 * nt + j + 1, i * nt + j + 1):
-                        quads.InsertCellPoint(q)
-            poly = vtkPolyData()
-            poly.SetPoints(pts)
-            poly.SetPolys(quads)
-            poly.GetPointData().SetScalars(cores)
             nrm = vtkPolyDataNormals()
             nrm.SetInputData(poly)
             nrm.SplittingOff()
             nrm.ConsistencyOn()
-            a = ator(nrm, None, self.opacidade, escalares=True)
-            a.GetProperty().SetSpecular(0.25)
+            if envoltoria:
+                a = ator(nrm, None, 1.0, escalares=True)
+                a.GetProperty().SetAmbient(0.25)
+                a.GetProperty().SetDiffuse(0.8)
+                a.GetProperty().SetSpecular(0.15)
+            else:
+                a = ator(nrm, (0.86, 0.87, 0.88), 0.28)
+                a.GetProperty().SetSpecular(0.1)
             a.GetProperty().SetSpecularPower(30)
             a.GetProperty().BackfaceCullingOff()
+            if "malha" in self.camadas:              # malha da discretização, como no TQS
+                prop = a.GetProperty()
+                prop.EdgeVisibilityOn()
+                prop.SetEdgeColor(*((1.0, 1.0, 1.0) if envoltoria else (0.55, 0.57, 0.60)))
+                prop.SetLineWidth(1.0)
             saida.append(a)
-        if "malha" in self.camadas:
+        elif "malha" in self.camadas:
             for i in range(0, nth, max(nth // 12, 1)):         # meridianos
                 saida.append(polilinha([p(*malha[i, j]) for j in range(nt)], 0.0035, COR_EIXO, opacidade=0.35))
             for j in range(0, nt, max(nt // 8, 1)):            # paralelos (planos de ruína com o mesmo t)
                 saida.append(polilinha([p(*malha[i, j]) for i in range(nth)], 0.0035, COR_EIXO, True,
                                        opacidade=0.35))
-        # eixos: N vertical pelo centro, Mx e My no plano N = 0
+
+        def corte(origem, normal, cor, opacidade=0.42):
+            """Seção plana da superfície (vtkCutter), preenchida e com o contorno."""
+            from vtkmodules.vtkCommonDataModel import vtkPlane
+            from vtkmodules.vtkFiltersCore import vtkCutter, vtkStripper
+            from vtkmodules.vtkFiltersGeneral import vtkContourTriangulator
+
+            pl = vtkPlane()
+            pl.SetOrigin(*origem)
+            pl.SetNormal(*normal)
+            cut = vtkCutter()
+            cut.SetInputData(poly)
+            cut.SetCutFunction(pl)
+            est = vtkStripper()
+            est.SetInputConnection(cut.GetOutputPort())
+            est.Update()
+            if est.GetOutput().GetNumberOfPoints() < 3:
+                return
+            tri = vtkContourTriangulator()
+            tri.SetInputConnection(est.GetOutputPort())
+            saida.append(ator(tri, cor, opacidade))
+            tubo = vtkTubeFilter()
+            tubo.SetInputConnection(est.GetOutputPort())
+            tubo.SetRadius(0.006)
+            tubo.SetNumberOfSides(8)
+            saida.append(ator(tubo, cor))
+
+        sel = cena.pontos[self.selecionado] if self.selecionado is not None and cena.pontos else None
+        if not envoltoria:
+            if "plano" in self.camadas and sel is not None and cena.n_min < sel.n < cena.n_max:
+                corte((0.0, 0.0, p(sel.n, 0.0, 0.0)[2]), (0.0, 0.0, 1.0), COR_CORTE, 0.5)
+            if "plano_nmx" in self.camadas:            # My = 0: plano N-Mx (x do desenho = My)
+                corte((0.0, 0.0, 0.0), (1.0, 0.0, 0.0), COR_MX, 0.18)
+            if "plano_nmy" in self.camadas:            # Mx = 0: plano N-My
+                corte((0.0, 0.0, 0.0), (0.0, 1.0, 0.0), COR_MY, 0.18)
+        elif "plano" in self.camadas and self.curva_plano is not None and sel is not None:
+            mx, my = self.curva_plano
+            if mx.size:
+                saida.append(polilinha([p(sel.n, a, b) for a, b in zip(mx, my)], 0.010, (0.15, 0.15, 0.15)))
+        # eixos em setas coloridas a partir da origem (N = 0, M = 0), como no TQS
         z0 = p(0.0, 0.0, 0.0)[2]
         topo = ALTURA_N * 1.12
-        saida.append(polilinha([(0, 0, -0.08), (0, 0, topo)], 0.006, COR_EIXO))
-        saida.append(polilinha([(-1.25, 0, z0), (1.25, 0, z0)], 0.006, COR_EIXO))
-        saida.append(polilinha([(0, -1.25, z0), (0, 1.25, z0)], 0.006, COR_EIXO))
+        for b_, cor in (((0.0, 0.0, topo), COR_N), ((1.35, 0.0, z0), COR_MY), ((0.0, 1.35, z0), COR_MX)):
+            s_ = seta((0.0, 0.0, z0), b_, cor, raio_rel=1.6)
+            if s_ is not None:
+                saida.append(s_)
         f = self.fator
-        saida.append(texto((0, 0, topo + 0.08), f"N ({self.un_f}), compressão +", tamanho=14))
-        saida.append(texto((1.38, 0, z0), f"My ({self.un_m})", tamanho=14))
-        saida.append(texto((0, 1.38, z0), f"Mx ({self.un_m})", tamanho=14))
+        saida.append(texto((0, 0, topo + 0.10), f"N ({self.un_f}), compressão +", COR_N, tamanho=14))
+        saida.append(texto((1.47, 0, z0), f"My ({self.un_m})", COR_MY, tamanho=14))
+        saida.append(texto((0, 1.47, z0), f"Mx ({self.un_m})", COR_MX, tamanho=14))
         fmt = lambda v: f"{v:,.0f}".replace(",", " ")
         saida.append(texto((0.0, 0.0, ALTURA_N), f"Nmáx {fmt(cena.n_max * f)}", tamanho=11, deslocamento=(10, 4),
                            esquerda=True))
@@ -213,11 +333,6 @@ class Vista3DInteracao(Vista3DBloco):
                            esquerda=True))
         saida.append(texto((1.0, 0, z0), fmt(cena.m_max * f), tamanho=11, deslocamento=(0, -18)))
         saida.append(texto((0, 1.0, z0), fmt(cena.m_max * f), tamanho=11, deslocamento=(0, -18)))
-        if "plano" in self.camadas and self.curva_plano is not None and self.selecionado is not None:
-            sel = cena.pontos[self.selecionado]
-            mx, my = self.curva_plano
-            if mx.size:
-                saida.append(polilinha([p(sel.n, a, b) for a, b in zip(mx, my)], 0.012, COR_PLANO))
         for k, q in enumerate(cena.pontos):
             if not (cena.n_min - 0.2 * abs(cena.n_min) <= q.n <= 1.2 * cena.n_max):
                 continue

@@ -566,6 +566,21 @@ def criar(nome: str):
         tela._janela_dona = janela
         tela.resize(720, 420)
         return tela
+    if nome == "calcular_bloco":                 # Q.8b1: bloco de dois pilares do modelo calculado (esforços de exemplo)
+        from estructo.fundacoes.blocos.contrato import Esforcos
+        janela = criar("planta_blocos")
+        e = janela.projeto.edificios[0]
+        fund = next(p for p in e.pavimentos if p.nome == "Fundação")
+        b = next(x for x in fund.blocos if len(x.estacas) == 4)   # bloco de 4 estacas sob um pilar
+        from estructo.modelo import comandos as cm
+        # altura informada de 0,80 m: com a automática (0,60 m) a treliça deste pilar alongado não resolve (D-247)
+        janela._executar_dominio(cm.alterar(e, b.id, altura=0.80, altura_automatica=False))
+        janela._selecionar_do_3d(frozenset({b.id}))
+        pa = b.pilares[0]
+        tela = janela.calcular_bloco_selecionado({(pa, "G"): Esforcos(N=1100.0, My=30.0), (pa, "Q"): Esforcos(N=400.0),
+                                                  (pa, "Vento 0°"): Esforcos(Vx=25.0, My=90.0)})
+        tela._janela_dona = janela
+        return tela
     if nome == "planta_blocos":                  # Q.2b2: blocos lançados na Fundação do exemplo (4 estacas e 2 pilares)
         from PySide6.QtWidgets import QApplication
         from estructo.fundacoes.blocos import arranjos as ar

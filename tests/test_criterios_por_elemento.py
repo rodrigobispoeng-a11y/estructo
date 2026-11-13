@@ -52,7 +52,9 @@ def test_criterio_aparece_em_cada_elemento_que_afeta():
                                           "grelha_divisor_torcao_nervuras",   # K.3d8b
                                           "grelha_divisor_torcao_trelicadas", "grelha_espacamento_trelicada",   # S.5a
                                           "grelha_capitel_divisor_flexao", "grelha_capitel_divisor_torcao",   # K.3d8c
-                                          "grelha_barra_maxima"]   # K.3d6a
+                                          "grelha_barra_maxima",   # K.3d6a
+                                          "grelha_origem_x", "grelha_origem_y", "grelha_distancia_contorno",
+                                          "grelha_precisao_nos"]   # K.3d6b
     assert cr.da_categoria("Plotagem") == []
     with pytest.raises(ValueError):
         cr.da_categoria("Escadas inexistentes")
@@ -88,7 +90,7 @@ def _projeto_dois_edificios():
 def test_arvore_separa_por_elemento(qtbot):
     j = _janela(qtbot, _projeto_dois_edificios())
     textos = [j.itens_categoria[c].text(0) for c in cr.CATEGORIAS]
-    assert textos[2] == "Vigas (17)" and textos[3] == "Pilares (26)"   # U.10e (8 opções do pilar), U.10c2 (2: estribos), mapa de cores do pilar; K.2, K.2b, K.3, J.15o (viga × viga), K.3d7a e K.3d6a; S.3g (P1 em vigas e pilares, molas da base, J, G11)
+    assert textos[2] == "Vigas (18)" and textos[3] == "Pilares (26)"   # U.10e (8 opções do pilar), U.10c2 (2: estribos), mapa de cores do pilar; K.2, K.2b, K.3, J.15o (viga × viga), K.3d7a e K.3d6a; S.3g (P1 em vigas e pilares, molas da base, J, G11)
     assert "Plotagem (vazio)" in textos
     j.mostrar_categoria("Pilares")
     assert j.visiveis() == cr.da_categoria("Pilares")                  # a árvore mostra a lista da categoria

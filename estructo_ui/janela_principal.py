@@ -4834,6 +4834,17 @@ class JanelaPrincipal(QMainWindow):
         if janela.exec():
             self._configurar(SubstituirEdificio(self.projeto, alvo, janela.edificio()))
 
+    def abrir_calculadora_viga(self) -> None:
+        """V.13b (D-289): calculadora de viga isolada (seção e esforços na seção), sem projeto aberto também; janela não
+        modal, uma só."""
+        from estructo_ui.janelas.calculadora_viga import JanelaCalculadoraViga
+        janela = getattr(self, "_calculadora_viga", None)
+        if janela is None:
+            janela = self._calculadora_viga = JanelaCalculadoraViga(self)
+        janela.show()
+        janela.raise_()
+        janela.activateWindow()
+
     def editar_unidades(self) -> None:
         """Unidades do projeto por categoria, com casas decimais (D.2G)."""
         if self.projeto is None:
@@ -5306,6 +5317,12 @@ class JanelaPrincipal(QMainWindow):
         self.atualizar_estado_do_projeto()
         return True
 
+    def abrir_calculadora_bloco(self) -> None:
+        """P.12c: calculadora de bloco sobre estacas isolado, em janela própria (não altera o modelo)."""
+        from estructo_ui.blocos.calculadora import CalculadoraBloco
+        self._calculadora_bloco = CalculadoraBloco()
+        self._calculadora_bloco.show()
+
     # --- comportamento -----------------------------------------------------------------
     def _ligar_comandos(self) -> None:
         r = self.registro
@@ -5327,7 +5344,9 @@ class JanelaPrincipal(QMainWindow):
         r.definir_acao("projeto.materiais", self.editar_materiais)
         r.definir_acao("projeto.secoes", self.editar_secoes)
         r.definir_acao("projeto.criterios", self.editar_criterios)
+        r.definir_acao("calculadora.bloco", self.abrir_calculadora_bloco)                # P.12c
         r.definir_acao("projeto.criterios_alterados", lambda: self.editar_criterios(so_alterados=True))
+        r.definir_acao("calculadora.viga", self.abrir_calculadora_viga)                 # V.13b (D-289)
         self.ribbon.criteriosPedidos.connect(self.editar_criterios)
         r.definir_acao("programa.configuracoes", self.abrir_configuracoes)
         r.definir_acao("programa.camadas", self.editar_camadas)

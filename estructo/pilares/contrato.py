@@ -21,15 +21,15 @@ e é a do aço (As·σs). lb,nec fica com os blocos (9.4).
 
 Referência: o (x, y) do `PilarEntrada` é a origem da seção local (o centroide) e os esforços estão nesse ponto; se o
 ponto de referência do `PilarNoBloco` for outro, o transporte (M += N·e) e a translação para o sistema local do bloco
-ficam com o Q.5d3. As barras saem em coordenadas globais do edifício. O plano de deformação, os esforços e o gancho
-no `ArranquePilar` ficam para o U.9b/c e o U.10; o momento mínimo na base, para o U.9c (D-226).
+ficam com o Q.5d3. As barras saem em coordenadas globais do edifício. Por combinação, `zonas` dá o plano de
+deformação, a linha neutra, a zona comprimida e a resultante do concreto em eixos globais (D-244, para o bloco repartir
+a compressão); o gancho fica para o U.10; o momento mínimo na base do arranque, para o U.10b (as seções do lance do U.9c já verificam a
+envoltória mínima).
 """
 from __future__ import annotations
 
 import math
 from dataclasses import dataclass, field, replace
-
-import numpy as np
 
 ESTACOES = ("base", "topo", "intermediaria")
 ESTADOS = ("ELU", "ELS-QP", "ELS-FREQ", "CARACTERISTICO")
@@ -116,11 +116,58 @@ class BarraArranque:
 
 
 @dataclass(frozen=True)
+class ConcretoArranque:
+    """Parâmetros do diagrama parábola-retângulo de ELU usado no plano da base (8.2.10.1 e 17.2.2), para o bloco
+    integrar a tensão em sub-regiões da zona comprimida (D-244). σc = αc·fcd·[1 − (1 − ε/εc2)^n] até εc2 e αc·fcd
+    depois, com αc = 0,85·ηc; zero na tração."""
+    fck: float                     # MPa
+    gama_c: float
+    alfa_c: float                  # 0,85·ηc
+    eps_c2: float
+    eps_cu: float
+    n: float
+
+    @property
+    def fcd(self) -> float:
+        return self.fck * 1000.0 / self.gama_c        # kPa (12.3.3)
+
+    def tensao(self, eps):
+        """σc (kPa, compressão positiva) para ε (encurtamento positivo); aceita vetor."""
+        import numpy as np
+
+        t = np.clip(np.asarray(eps, dtype=float) / self.eps_c2, 0.0, 1.0)
+        return self.alfa_c * self.fcd * (1.0 - (1.0 - t) ** self.n)
+
+
+@dataclass(frozen=True)
+class ZonaComprimidaBase:
+    """Estado da seção da base no ELU de uma combinação, em eixos GLOBAIS (m, kN), encurtamento e compressão positivos
+    (D-244). ε(X, Y) = ε0 + kx·(X − Xp) + ky·(Y − Yp), com (Xp, Yp) a origem da seção do pilar.
+    `linha_neutra`: os dois pontos extremos da reta ε = 0 dentro do contorno externo (None se não corta a seção).
+    `poligonos` e `furos`: a parte comprimida (ε > 0) dos contornos externos e dos furos, sem o retângulo 0,8x.
+    `rc` e `ponto_rc`: resultante do concreto comprimido (parábola-retângulo) e o seu ponto, descontada a área das
+    barras como no equilíbrio (σs − σc nelas); rc + Σ forças nas barras = N, e o momento fecha com Mx e My."""
+    plano: tuple[float, float, float]                     # (ε0, kx, ky), k em 1/m
+    origem: tuple[float, float]                           # (Xp, Yp)
+    linha_neutra: tuple[tuple[float, float], tuple[float, float]] | None
+    poligonos: tuple[tuple[tuple[float, float], ...], ...]
+    furos: tuple[tuple[tuple[float, float], ...], ...]
+    rc: float
+    ponto_rc: tuple[float, float] | None
+    concreto: ConcretoArranque
+
+    def eps(self, x: float, y: float) -> float:
+        e0, kx, ky = self.plano
+        return e0 + kx * (x - self.origem[0]) + ky * (y - self.origem[1])
+
+
+@dataclass(frozen=True)
 class ArranquePilar:
     pilar: str                     # mesmo id do `PilarNoBloco`
     cota_base: float               # m
     barras: tuple[BarraArranque, ...]
     forcas: dict                   # combinação → tupla de forças por barra (kN, tração negativa), na ordem de `barras`
+    zonas: dict = field(default_factory=dict)   # combinação → ZonaComprimidaBase (D-244)
 
     def tracionadas(self, combinacao: str) -> list[int]:
         return [i for i, f in enumerate(self.forcas[combinacao]) if f < 0.0]
@@ -130,9 +177,8 @@ class SemEquilibrioNaBase(ValueError):
     """Os esforços de cálculo da base passam da capacidade da seção (sem plano de equilíbrio no ELU)."""
 
 
-def forcas_nas_barras(secao, n: float, mx: float, my: float) -> tuple[float, ...]:
-    """Força no aço de cada barra (As·σs, kN, compressão positiva) no plano de equilíbrio do ELU (17.2.2) para os
-    esforços do núcleo; recusa fora da capacidade ou além dos limites de deformação."""
+def _plano_elu(secao, n: float, mx: float, my: float):
+    """Seção com o diagrama de ELU e o plano de equilíbrio (17.2.2) para os esforços do núcleo."""
     from estructo.concreto.secao.equilibrio import equilibrio
     from estructo.concreto.secao.materiais import DIAGRAMA_ELU
     from estructo.concreto.secao.momento_curvatura import _excesso
@@ -143,8 +189,92 @@ def forcas_nas_barras(secao, n: float, mx: float, my: float) -> tuple[float, ...
         raise SemEquilibrioNaBase("sem plano de equilíbrio para os esforços da base")
     if _excesso(elu, r.plano) > 1e-9:
         raise SemEquilibrioNaBase("os esforços da base passam dos limites de deformação do ELU (17.2.2)")
-    p = r.plano
+    return elu, r.plano
+
+
+def forcas_nas_barras(secao, n: float, mx: float, my: float) -> tuple[float, ...]:
+    """Força no aço de cada barra (As·σs, kN, compressão positiva) no plano de equilíbrio do ELU (17.2.2) para os
+    esforços do núcleo; recusa fora da capacidade ou além dos limites de deformação."""
+    elu, p = _plano_elu(secao, n, mx, my)
     return tuple(float(b.area * b.aco.tensao(p.em(b.x, b.y))) for b in elu.barras)
+
+
+def _corte_semiplano(anel, eps):
+    """Parte do anel (lista de vértices) com eps(x, y) > 0 (Sutherland-Hodgman contra um semiplano)."""
+    out = []
+    m = len(anel)
+    for i in range(m):
+        a, b = anel[i], anel[(i + 1) % m]
+        ea, eb = eps(*a), eps(*b)
+        if ea > 0.0:
+            out.append(a)
+        if (ea > 0.0) != (eb > 0.0):
+            t = ea / (ea - eb)
+            out.append((a[0] + t * (b[0] - a[0]), a[1] + t * (b[1] - a[1])))
+    return out if len(out) >= 3 else None
+
+
+def _linha_neutra(contornos, eps):
+    """Extremos da reta ε = 0 sobre as arestas dos contornos externos (None se não corta)."""
+    pts = []
+    for anel in contornos:
+        m = len(anel)
+        for i in range(m):
+            a, b = anel[i], anel[(i + 1) % m]
+            ea, eb = eps(*a), eps(*b)
+            if (ea > 0.0) != (eb > 0.0):
+                t = ea / (ea - eb)
+                pts.append((a[0] + t * (b[0] - a[0]), a[1] + t * (b[1] - a[1])))
+    if len(pts) < 2:
+        return None
+    p0 = pts[0]
+    d = max(pts, key=lambda q: math.hypot(q[0] - p0[0], q[1] - p0[1]))
+    u = (d[0] - p0[0], d[1] - p0[1])
+    proj = [(q[0] - p0[0]) * u[0] + (q[1] - p0[1]) * u[1] for q in pts]
+    return pts[proj.index(min(proj))], pts[proj.index(max(proj))]
+
+
+def zona_comprimida(secao, n: float, mx: float, my: float, *, x0: float = 0.0, y0: float = 0.0,
+                    rotacao: float = 0.0) -> ZonaComprimidaBase:
+    """Zona comprimida da seção (eixos locais do núcleo, esforços do núcleo) no plano de equilíbrio do ELU, passada
+    para os eixos globais com a origem da seção em (x0, y0) e a seção girada de `rotacao` graus (D-244)."""
+    from estructo.concreto.secao.integracao import _Funcao, _integrais_concreto
+
+    elu, p = _plano_elu(secao, n, mx, my)
+    conc = elu.concreto
+    c, s = math.cos(math.radians(rotacao)), math.sin(math.radians(rotacao))
+
+    def glob(u, v):
+        return (x0 + c * u - s * v, y0 + s * u + c * v)
+
+    # ε = e0 + φx·v + φy·u, com u = c·dX + s·dY e v = −s·dX + c·dY
+    kx = p.phi_y * c - p.phi_x * s
+    ky = p.phi_y * s + p.phi_x * c
+
+    def eps_local(u, v):
+        return float(p.em(u, v))
+
+    i = _integrais_concreto(elu, p, _Funcao(conc.tensao, float(conc.n).is_integer()), conc.quebras())
+    rc, su, sv = float(i[0, 0]), float(i[1, 0]), float(i[0, 1])
+    if elu.descontar_concreto_nas_barras:                 # área das barras fora do concreto, como no equilíbrio
+        for b in elu.barras:
+            f = float(conc.tensao(p.em(b.x, b.y))) * b.area
+            rc, su, sv = rc - f, su - f * b.x, sv - f * b.y
+    ponto = glob(su / rc, sv / rc) if rc > 1e-9 else None
+
+    def aneis(lista):
+        out = []
+        for anel in lista:
+            corte = _corte_semiplano([tuple(map(float, q)) for q in anel], eps_local)
+            if corte:
+                out.append(tuple(glob(*q) for q in corte))
+        return tuple(out)
+
+    ln = _linha_neutra([[tuple(map(float, q)) for q in a] for a in elu.contornos], eps_local)
+    ln = (glob(*ln[0]), glob(*ln[1])) if ln else None
+    dc = ConcretoArranque(conc.fck, conc.gama_c, 0.85 * conc.eta_c, conc.eps_c2, conc.eps_cu, conc.n)
+    return ZonaComprimidaBase((float(p.e0), float(kx), float(ky)), (x0, y0), ln, aneis(elu.contornos),
+                              aneis(elu.furos), max(rc, 0.0), ponto, dc)
 
 
 def arranque(pilar: PilarEntrada) -> ArranquePilar:
@@ -154,9 +284,11 @@ def arranque(pilar: PilarEntrada) -> ArranquePilar:
     c, s = math.cos(math.radians(pilar.rotacao)), math.sin(math.radians(pilar.rotacao))
     barras = tuple(BarraArranque(pilar.x + c * b.x - s * b.y, pilar.y + s * b.x + c * b.y, b.bitola_mm, b.aco.fyk)
                    for b in la.secao.barras)
-    forcas = {}
+    forcas, zonas = {}, {}
     for e in pilar.esforcos_base("ELU"):
         if e.combinacao in forcas:
             raise ValueError(f"{pilar.id}: combinação repetida na base: {e.combinacao}")
-        forcas[e.combinacao] = forcas_nas_barras(la.secao, *e.no_nucleo(pilar.rotacao))
-    return ArranquePilar(pilar.id, la.cota_base, barras, forcas)
+        esf = e.no_nucleo(pilar.rotacao)
+        forcas[e.combinacao] = forcas_nas_barras(la.secao, *esf)
+        zonas[e.combinacao] = zona_comprimida(la.secao, *esf, x0=pilar.x, y0=pilar.y, rotacao=pilar.rotacao)
+    return ArranquePilar(pilar.id, la.cota_base, barras, forcas, zonas)

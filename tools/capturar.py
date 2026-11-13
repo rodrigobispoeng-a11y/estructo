@@ -28,11 +28,19 @@ def criar(nome: str):
         comb = os.environ.get("ESTRUCTO_COMB_PILAR")     # índice da combinação mostrada
         if comb:
             tela.combinacao.setCurrentIndex(int(comb))
+        mapa = os.environ.get("ESTRUCTO_MAPA_PILAR")     # índice do mapa de cores (critério de Pilares)
+        if mapa:
+            tela.mapa_cores.setCurrentIndex(int(mapa))
         return tela
     if nome == "bloco":                         # Q.8a: visualizador do bloco isolado com o exemplo de 4 estacas
         from estructo_ui.blocos.visualizador import exemplo
         tela = exemplo()
         tela.resize(1500, 900)
+        return tela
+    if nome == "calculadora_bloco":             # P.12c: calculadora de bloco isolado (aba Calculadora)
+        from estructo_ui.blocos.calculadora import CalculadoraBloco
+        tela = CalculadoraBloco()
+        tela.resize(1700, 950)
         return tela
     if nome == "amostra":
         from estructo_ui.amostra_tema import AmostraTema

@@ -260,6 +260,33 @@ def aproveitamento_n_constante(secao: SecaoConcreto, n: float, mx: float, my: fl
     return m / math.hypot(r.mx, r.my)
 
 
+def aproveitamentos_n_constante(secao: SecaoConcreto, n: float, momentos) -> list[float]:
+    """`aproveitamento_n_constante` para vários (Mx, My) no mesmo N, com uma só varredura da curva Mx-My (U.9c:
+    envoltória mínima e seções do lance). Mesmos valores que as chamadas isoladas."""
+    momentos = list(momentos)
+    n_min, n_max = limites_normal(secao)
+    if not n_min < n < n_max:
+        return [math.inf] * len(momentos)
+    try:
+        v = _varredura(secao, n)
+    except ForaDaCurva:
+        return [math.inf] * len(momentos)
+    out = []
+    for mx, my in momentos:
+        m = math.hypot(mx, my)
+        try:
+            th, t = _theta_para_direcao(secao, n, _direcao(mx, my) if m > 0.0 else 0.0, varredura=v)
+        except ForaDaCurva:
+            out.append(math.inf)
+            continue
+        if m == 0.0:
+            out.append(0.0)
+            continue
+        r = esforcos(secao, plano_de_ruina(secao, th, t))
+        out.append(m / math.hypot(r.mx, r.my))
+    return out
+
+
 def dentro_da_superficie(secao: SecaoConcreto, n: float, mx: float, my: float) -> bool:
     """Pertinência de (N, Mx, My) à superfície de interação (contorno incluído)."""
     return _razao_ao_contorno(secao, n, mx, my) <= 1.0

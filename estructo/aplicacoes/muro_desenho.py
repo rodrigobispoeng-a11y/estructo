@@ -1,0 +1,454 @@
+"""P.6c4: documento de desenho do muro de arrimo em L, um por trecho da linha de lançamento, no arranjo da prancha do
+MuroCalc (`murocalc/dxf.py`, `_secao`, `_fichas` e `_leque`, repositório da família, só leitura; REFERENCIA-MUROCALC
+seção 1). O arranjo foi reescrito sobre o documento do editor, como em `sapata_desenho` e `alavanca_desenho`. Sem Qt.
+
+Blocos: SEÇÃO TRANSVERSAL do trecho (contorno do concreto com hachura, barras pelo eixo com o raio de dobra, pontos das
+barras corridas em corte, rótulos das posições em leque, cotas, níveis, linha do terreno e do aterro); fichas de
+dobramento (um croqui por N, com as pernas cotadas); tabela de ferros e resumo de aço; notas.
+
+Hipótese D-158 (um documento por trecho): a prancha do MuroCalc é uma folha por trecho (a seção e as fichas são as
+mesmas em todos os trechos, só mudam a quantidade, os comprimentos das corridas e a tabela). Um documento por trecho
+mantém a tabela e o resumo do documento iguais ao quantitativo do trecho e deixa o editor (P.6c5) abrir o trecho
+escolhido; o consolidado do muro é a soma dos documentos. A alavanca é um documento só porque as peças dela são uma
+peça só; aqui os trechos são independentes (pontas livres, D-158).
+
+Coordenadas em m, as da seção do `muros.py`: x para o aterro, y para cima, origem na aresta inferior externa da base.
+`t` = 2 mm de papel (a unidade do arranjo), 0,05 m em 1:25.
+
+Cada N é um `Ferro` (D-153) na ficha, com a quantidade somada e o comprimento de corte declarado pela aplicação
+(`Ferro.comprimento_cm`): o MuroCalc conta pelo eixo, cada reto para cima em cm (D-41), número que as medidas externas
+da tabela (D-139) não reproduzem. A tabela e o resumo saem dos ferros, como em qualquer documento.
+"""
+from __future__ import annotations
+
+import copy
+import math
+
+from estructo.aplicacoes import muro as am
+from estructo.aplicacoes import sapata_desenho as sd
+from estructo.aplicacoes.sapata_desenho import (N_BARRA, N_BARRA_CORTE, N_COTA, N_FERRO, N_FORMA, N_NOTAS, N_SECAO,
+                                                N_TABELA, N_TITULO, TEXTO_MM, TITULO_MM, VAO, quebrar)
+from estructo.desenho import documento as dd
+from estructo.desenho import ferro_desenho as fdz
+from estructo.desenho import relacao_ferros as rf
+from estructo.desenho.ferro_desenho import Ferro
+from estructo.desenho.ferros import BITOLAS
+from estructo.modelo import muros as mu
+from estructo.modelo.elementos import DesenhoPlanta
+
+N_HACHURA, N_TERRENO, N_NIVEL = 230, 228, 229
+NIVEIS = ((N_FORMA, "Forma"), (N_BARRA, "Barras na seção"), (N_FERRO, "Ferros"), (N_COTA, "Cotas e rótulos"),
+          (N_TITULO, "Título"), (N_TABELA, "Tabela de ferros"), (N_NOTAS, "Notas"), (N_SECAO, "Forma no corte"),
+          (N_BARRA_CORTE, "Barras cortadas"), (N_HACHURA, "Hachura do concreto"), (N_TERRENO, "Terreno e aterro"),
+          (N_NIVEL, "Níveis"))
+ESCALAS_ACEITAS = (None, 20, 25, 30, 50)
+ESCALA_PADRAO = 25
+ACOS = {"CA-50": "50A", "CA-60": "60A"}     # o CA-25 do MuroCalc não existe no ferro do Estructo (ferros.ACOS)
+RESERVA_TERRENO = 32.0                      # t, quanto a linha do terreno e a do aterro passam da seção
+COR_CONCRETO = "#808080"
+FORMATO = "familia"                         # só a tabela e o resumo (D-149); as fichas desenham o eixo com o raio de dobra
+LADO_ESQUERDO = ("fuste_livre", "fuste_livre_arranque", "base_inferior", "dente", "dist_fuste_livre",
+                 "dist_base_inferior", "dist_dente")     # os demais rótulos vão para o lado do aterro
+
+
+def escala_padrao(d: am.MuroDados) -> int:
+    """Hipótese: a seção cabe em 1:25 até 5 m de altura total (H + dente), em 1:30 até 6 m e em 1:50 acima. O MuroCalc
+    parte de 1:30 e sobe pela folha A1 (que o documento não tem; a prancha é a P.7)."""
+    m = d.muro
+    alto = float(m.altura) + (float(m.dente_altura) if m.dente else 0.0)
+    return 25 if alto <= 5.0 + 1e-9 else (30 if alto <= 6.0 + 1e-9 else 50)
+
+
+def niveis(d: am.MuroDados) -> dict:
+    """Níveis da seção como o MuroCalc (`_nivel`): em cm relativos ao topo da base, que é o zero. Devolve
+    {nome: (y da seção em m, texto)}: topo do fuste, topo da base e fundo da base (o fundo do dente, se houver)."""
+    m = d.muro
+    H, hb = float(m.altura), float(m.altura_base)
+    fundo = -float(m.dente_altura) if m.dente else 0.0
+
+    def txt(y):
+        v = round((y - hb) * 100)
+        return "0" if v == 0 else (f"+{v}" if v > 0 else str(v))
+    return {"topo": (H, txt(H)), "topo_base": (hb, txt(hb)), "fundo": (fundo, txt(fundo))}
+
+
+# ---------------------------------------------------------------- utilitários
+
+
+def _aco(d: am.MuroDados) -> str:
+    if d.aco not in ACOS:
+        raise ValueError(f"o desenho do muro não tem o aço {d.aco}: use CA-50 ou CA-60")
+    return ACOS[d.aco]
+
+
+def dimensoes_ficha(p: am.PosicaoMuro) -> list[int]:
+    """Cotas das pernas da ficha (cm), as do MuroCalc (`dimensoes_ficha`, D-42): cada perna é o comprimento entre as
+    interseções dos eixos (os cantos do perfil), com o meio centímetro para cima, e a perna MAIOR absorve a diferença
+    para a SOMA ser exatamente o C do rótulo (o armador confere somando). Barra corrida: uma cota só, o C."""
+    if p.perfil is None:
+        return [p.comprimento_cm]
+    cru = [math.dist(a, b) * 100 for a, b in zip(p.perfil, p.perfil[1:])]
+    saida = [int(math.floor(v + 0.5)) for v in cru]
+    k = max(range(len(cru)), key=cru.__getitem__)
+    saida[k] += p.comprimento_cm - sum(saida)
+    return saida
+
+
+def _pino_mm(p: am.PosicaoMuro) -> float | None:
+    """Pino de dobramento da posição (mm): D = 2·r − Ø, com o raio do eixo r da posição (Tab. 9.1 e 9.2, no domínio)."""
+    if not p.raios:
+        return None
+    return round(2000.0 * max(p.raios) - p.phi, 6)
+
+
+def _ferro(d: am.MuroDados, grupo: list, pontos: list, **kw) -> Ferro:
+    """O Ferro de um N: quantidade somada, aço do muro, C declarado (pelo eixo, regra do MuroCalc)."""
+    p = grupo[0]
+    estribo = p.forma == "estribo"
+    if not any(abs(b - p.phi) < 1e-6 for b in BITOLAS[_aco(d)]):
+        raise ValueError(f"Ø{am._bitola(p.phi)} não é bitola nominal do aço {d.aco} (NBR 7480): o desenho do muro "
+                         "não a aceita")
+    return Ferro(pontos=[tuple(q) for q in pontos], bitola=p.phi, aco=_aco(d), uso="estribo" if estribo else "longitudinal",
+                 pino=_pino_mm(p), marca=int(p.N[1:]), quantidade=sum(q.quantidade for q in grupo),
+                 tipo="estribo" if estribo else ("reto" if len(pontos) == 2 else "generico"),
+                 comprimento_cm=p.comprimento_cm, **kw)
+
+
+def _grupos(det: am.DetalheTrecho) -> list[list]:
+    """Posições agrupadas por N (barras iguais levam o mesmo N, item 8.69 do MuroCalc), na ordem dos N."""
+    por: dict[str, list] = {}
+    for p in det.posicoes:
+        por.setdefault(p.N, []).append(p)
+    return [por[n] for n in sorted(por, key=lambda s: int(s[1:]))]
+
+
+def _largura(f: sd._Folha, texto: str, altura_mm: float = TEXTO_MM) -> float:
+    return len(texto) * sd.LARGURA_LETRA * altura_mm * f.mm
+
+
+def _prim_ferro(objetos: list, ferro: Ferro, nivel: int) -> None:
+    """As retas e os arcos do eixo do ferro (`fdz.eixo_desenhado`) como primitivas do nível."""
+    for pr in fdz.eixo_desenhado(ferro):
+        objetos.append(dd.ObjetoDesenho(nivel=nivel, primitiva=pr))
+
+
+def _ancora(p: am.PosicaoMuro) -> list[tuple[float, float]]:
+    """Pontos da posição para a linha de chamada do leque. Barra de perfil: o meio do trecho reto mais longo (nas barras
+    da base, a 5 cm da dobra, onde o U se destaca); corrida: até 3 pontos igualmente espaçados da seção (MuroCalc)."""
+    if p.corrida:
+        pts = sorted((tuple(q) for q in p.linhas), key=lambda q: (q[1], q[0]))
+        if len(pts) <= 3:
+            return pts
+        if p.papel == "dist_dente":
+            return [pts[round(k * (len(pts) - 1) / 2)] for k in range(3)]
+        # fuste e base: os três pontos do meio da fileira (os mais perto da média), como o MuroCalc faz no aterro
+        eixo = 1 if p.papel.startswith("dist_fuste") else 0
+        meio = sum(q[eixo] for q in pts) / len(pts)
+        return sorted(sorted(pts, key=lambda q: abs(q[eixo] - meio))[:3], key=lambda q: (q[1], q[0]))
+    retas = [s for s in am.perfil(p.perfil, p.raios)["segmentos"] if s["tipo"] == "reta"]
+    s = max(retas, key=lambda r: r["comprimento"])
+    (x0, y0), (x1, y1) = s["p0"], s["p1"]
+    if p.papel.startswith("base") and s["comprimento"] > 0.2:
+        u = ((x1 - x0) / s["comprimento"], (y1 - y0) / s["comprimento"])
+        return [(x0 + 0.05 * u[0], y0 + 0.05 * u[1])]
+    return [((x0 + x1) / 2, (y0 + y1) / 2)]
+
+
+# ---------------------------------------------------------------- seção transversal
+
+
+def _terreno(f: sd._Folha, d: am.MuroDados) -> None:
+    """Linha do aterro (no topo do fuste) e do terreno da frente (no topo da base), com os traços de solo por baixo.
+    Hipótese: o muro não traz as cotas do terreno, então o desenho as põe nos extremos da forma (nota do desenho)."""
+    m, t = d.muro, f.t
+    H, hb, B, a, tt = (float(v) for v in (m.altura, m.altura_base, m.largura_base, m.ponta, m.espessura_topo))
+    ext = RESERVA_TERRENO * t
+
+    def linha(x0, x1, y):
+        f.prim(N_TERRENO, "Linha", [(x0, y), (x1, y)])
+        x = x0 + 0.8 * t
+        while x <= x1 + 1e-9:                          # traços de solo a 45°, para baixo e para a esquerda
+            f.prim(N_TERRENO, "Linha", [(x, y), (x - 0.8 * t, y - 0.8 * t)])
+            x += 1.2 * t
+    linha(a + tt, B + ext, H)
+    linha(-0.4 * ext, 0.0, hb)
+    f.texto(N_TERRENO, "ATERRO", (a + tt + 4.0 * t + _largura(f, "ATERRO") / 2, H + 1.0 * t))
+    f.texto(N_TERRENO, "TERRENO", (-0.4 * ext + _largura(f, "TERRENO") / 2, hb + 1.0 * t))
+
+
+def _cotas(f: sd._Folha, d: am.MuroDados) -> None:
+    """Cotas da seção, em cm: à esquerda a base e a cortina encadeadas (−2,5 t), o cobrimento do solo (−5 t) e a altura
+    total (−7,5 t); em cima a espessura do topo e o cobrimento da face livre; embaixo o dente, depois ponta, fuste e
+    talão e, mais fora, a largura da base; à direita a altura do dente."""
+    m, t = d.muro, f.t
+    H, hb, B, a, tb, tt = (float(v) for v in (m.altura, m.altura_base, m.largura_base, m.ponta, m.espessura_base,
+                                              m.espessura_topo))
+    esq = (-1.0, 0.0)
+    f.cota((0.0, 0.0), (0.0, hb), esq, 2.5 * t, hb)
+    f.cota((a, hb), (a, H), esq, a + 2.5 * t, H - hb)
+    f.cota((0.0, 0.0), (0.0, d.cobrimento_solo), esq, 5.0 * t, d.cobrimento_solo)
+    f.cota((a, 0.0), (a, H), esq, a + 7.5 * t, H)
+    f.cota((a, H), (a + tt, H), (0.0, 1.0), 2.5 * t, tt)
+    f.cota((a, H), (a + d.cobrimento_livre, H), (0.0, 1.0), 5.0 * t, d.cobrimento_livre)
+    fundo = -float(m.dente_altura) if m.dente else 0.0
+    baixo = (0.0, -1.0)
+    if m.dente:
+        p0, w = float(m.dente_posicao), float(m.dente_largura)
+        for u, v in ((0.0, p0), (p0, p0 + w), (p0 + w, B)):
+            if v - u > mu.TOL_SECAO:
+                f.cota((u, fundo), (v, fundo), baixo, 2.5 * t, v - u)
+        f.cota((B, fundo), (B, 0.0), (1.0, 0.0), 2.5 * t, -fundo)
+    pecas = [(0.0, a), (a, a + tb), (a + tb, B)]
+    for u, v in pecas:
+        if v - u > mu.TOL_SECAO:
+            f.cota((u, 0.0), (v, 0.0), baixo, -fundo + (5.0 if m.dente else 2.5) * t, v - u)
+    f.cota((0.0, 0.0), (B, 0.0), baixo, -fundo + (7.5 if m.dente else 5.0) * t, B)
+
+
+def _nivel(f: sd._Folha, x: float, y: float, texto: str) -> None:
+    f.objetos.append(dd.ObjetoDesenho(nivel=N_NIVEL, anotacao=DesenhoPlanta(
+        tipo="Nível", estilo="vista", pontos=[(x, y)], texto=texto, altura_texto=TEXTO_MM)))
+
+
+def _leque(f: sd._Folha, rotulo: str, centro: tuple, ancoras: list, raio: float, direita: bool) -> None:
+    """Rótulo com as linhas de chamada em leque até as âncoras (MuroCalc `_leque`): a linha sai da borda da caixa do
+    texto, no rumo da âncora, e termina na borda do ponto (raio `raio`)."""
+    t = f.t
+    x, y = centro
+    w, h = _largura(f, rotulo), TEXTO_MM * f.mm
+    cx = x + w / 2 if direita else x - w / 2
+    f.texto(N_COTA, rotulo, (cx, y))
+    hw, hh = w / 2 + 0.6 * t, h / 2 + 0.5 * t
+    for q in ancoras:
+        dx, dy = q[0] - cx, q[1] - y
+        dist = math.hypot(dx, dy)
+        if dist < 1e-9:
+            continue
+        ux, uy = dx / dist, dy / dist
+        k = min(hw / abs(ux) if abs(ux) > 1e-9 else 1e18, hh / abs(uy) if abs(uy) > 1e-9 else 1e18)
+        if k >= dist - raio:
+            continue
+        f.prim(N_COTA, "Linha", [(cx + ux * k, y + uy * k), (cx + ux * (dist - raio), y + uy * (dist - raio))])
+        if raio == 0.0:
+            f.prim(N_COTA, "Círculo", [q], raio=0.15 * t)
+
+
+def _secao(f: sd._Folha, d: am.MuroDados, det: am.DetalheTrecho) -> None:
+    """A seção transversal na origem: concreto, terreno, barras, pontos, rótulos, cotas e níveis."""
+    m, t = d.muro, f.t
+    H, hb, B, a, tt = (float(v) for v in (m.altura, m.altura_base, m.largura_base, m.ponta, m.espessura_topo))
+    for nome, poligono in mu.poligonos_secao(m).items():
+        f.prim(N_SECAO, "Polilinha", poligono, fechada=True)
+        f.objetos.append(dd.ObjetoDesenho(nivel=N_HACHURA, anotacao=DesenhoPlanta(
+            tipo="Hachura", pontos=[tuple(p) for p in poligono], padrao_hachura="Pontilhada", cor=COR_CONCRETO,
+            opacidade=0.55)))
+    _terreno(f, d)
+    # barras de perfil pelo eixo com o raio de dobra e os pontos das corridas em corte
+    for p in det.posicoes:
+        if p.corrida:
+            r = max(p.phi / 2000, 0.13 * t)
+            for x, y in p.linhas:
+                f.prim(N_BARRA_CORTE, "Círculo", [(x, y)], raio=r)
+        else:
+            _prim_ferro(f.objetos, _ferro(d, [p], p.perfil), N_BARRA)
+    # rótulos em leque, uma coluna de cada lado: ordenados por y e afastados de 2 alturas de texto, de cima para baixo
+    colunas = {True: [], False: []}
+    for p in det.posicoes:
+        anc = _ancora(p)
+        colunas[p.papel not in LADO_ESQUERDO].append(dict(
+            y=sum(q[1] for q in anc) / len(anc), rotulo=p.rotulo, anc=anc,
+            raio=max(p.phi / 2000, 0.13 * t) if p.corrida else 0.0))
+    minimo = 2.0 * TEXTO_MM * f.mm
+    for direita, itens in colunas.items():
+        anterior = None
+        x = B + 6.0 * t if direita else -14.0 * t
+        for it in sorted(itens, key=lambda i: -i["y"]):
+            it["ylab"] = it["y"] if anterior is None else min(it["y"], anterior - minimo)
+            anterior = it["ylab"]
+            _leque(f, it["rotulo"], (x, it["ylab"]), it["anc"], it["raio"], direita)
+    # cota da distribuição da face livre "28x15 N8 C/15" (MuroCalc): n × s na vertical, à esquerda da face
+    for p in det.posicoes:
+        if p.papel == "dist_fuste_livre" and len(p.linhas) > 1:
+            ys = sorted(q[1] for q in p.linhas)
+            s_cm = int(round(p.espacamento * 100))
+            xd = p.linhas[0][0]
+            f.cota((xd, ys[0]), (xd, ys[-1]), (-1.0, 0.0), 3.0 * t, ys[-1] - ys[0])
+            f.objetos[-1].anotacao.texto = f"{len(ys)}x{s_cm} {p.N} C/{s_cm}"
+    _cotas(f, d)
+    # níveis à direita das colunas de rótulos; o do topo cai sobre a linha do aterro
+    x_n = B + RESERVA_TERRENO * t - 2.0 * t
+    for nome, (y, texto) in niveis(d).items():
+        _nivel(f, x_n, y, texto)
+
+
+# ---------------------------------------------------------------- fichas
+
+
+def _ficha(f: sd._Folha, d: am.MuroDados, grupo: list) -> list:
+    """O croqui do N com as pernas cotadas (D-42), na origem (canto de baixo à esquerda da caixa em 0,0); devolve os
+    objetos criados, para o arranjo levá-los ao lugar."""
+    t, p = f.t, grupo[0]
+    n0 = len(f.objetos)
+    if p.perfil is None:
+        c = p.comprimento
+        f.objetos.append(dd.ObjetoDesenho(nivel=N_FERRO, ferro=_ferro(d, grupo, [(0.0, 0.0), (c, 0.0)])))
+        f.texto(N_COTA, str(p.comprimento_cm), (c / 2, -1.2 * t))
+        return f.objetos[n0:]
+    xs, ys = zip(*p.perfil)
+    x0, y0, x1, y1 = min(xs), min(ys), max(xs), max(ys)
+    pts = [(x - x0, y - y0) for x, y in p.perfil]
+    f.objetos.append(dd.ObjetoDesenho(nivel=N_FERRO, ferro=_ferro(d, grupo, pts)))
+    cx, cy = (x1 - x0) / 2, (y1 - y0) / 2
+    pernas = list(zip(pts, pts[1:]))
+    # a chamada do ferro fica do lado de fora da perna mais longa (`fdz.representacao`): a cota dessa perna vai por
+    # dentro, para as duas não se cruzarem; as outras pernas, por fora
+    comp = [math.dist(a, b) for a, b in pernas]
+    empate = [k for k, c in enumerate(comp) if c >= max(comp) - p.phi / 1000 - 1e-12]
+    com_chamada = min(empate, key=lambda k: abs(k - (len(pernas) - 1) / 2))
+    for k, (dim, (a, b)) in enumerate(zip(dimensoes_ficha(p), pernas)):
+        mx, my = (a[0] + b[0]) / 2, (a[1] + b[1]) / 2
+        texto = str(dim)
+        fora = 1.0 if k != com_chamada else -1.0
+        if abs(a[0] - b[0]) < 1e-9:                     # perna vertical: texto girado
+            lado = (-1.0 if mx <= cx else 1.0) * fora
+            f.texto(N_COTA, texto, (mx + lado * 1.2 * t, my), angulo=math.pi / 2)
+        else:
+            lado = (1.0 if my >= cy else -1.0) * fora
+            f.texto(N_COTA, texto, (mx, my + lado * 1.2 * t))
+    return f.objetos[n0:]
+
+
+# ---------------------------------------------------------------- notas e documento
+
+
+def notas(d: am.MuroDados, det: am.DetalheTrecho) -> list[str]:
+    """Notas do desenho: materiais, cobrimentos, regras de comprimento e as hipóteses conservadoras do P.6c3."""
+    br_ = am._br
+    lin = [f"Concreto fck = {br_(d.fck, 0)} MPa. Aço {d.aco}. Medidas em cm.",
+           f"Cobrimento de {br_(d.cobrimento_solo * 100)} cm nas faces em contato com o solo (base, dente e face do "
+           f"aterro) e de {br_(d.cobrimento_livre * 100)} cm na face livre do fuste (NBR 6118:2023, 7.4.7).",
+           "Comprimentos de corte pelo eixo da barra, cada reto para cima em cm, mais os arcos de dobra (MuroCalc, D-41); "
+           "pinos de dobramento das Tabelas 9.1 e 9.2 da NBR 6118:2023.",
+           "Hipótese conservadora, marcada na memória: sem esforços, As,calc/As,ef = 1 em toda ancoragem e emenda, e a "
+           "tração da base presumida (ponta embaixo, talão em cima).",
+           f"Trecho de {br_(det.comprimento, 2)} m com as pontas livres. Linhas do terreno e do aterro esquemáticas "
+           "(aterro no topo do fuste, terreno da frente no topo da base).",
+           "Distribuição em barras de 12 m, emendadas por traspasse (NBR 6118:2023, 9.5.2.2.1, α0t = 2,0)."]
+    return lin + list(dict.fromkeys(det.avisos + det.pendencias))
+
+
+def _montar(d: am.MuroDados, det: am.DetalheTrecho, trecho: int, escala_pedida, perdas: float) -> dd.DocumentoDesenho:
+    escala = escala_pedida or escala_padrao(d)
+    f = sd._Folha(escala)
+    t, vao = f.t, VAO * f.t
+    _aco(d)
+    _secao(f, d, det)
+    bloco = f.caixa()
+    titulo_secao_y = bloco[1] - 2.5 * t
+    f.texto(N_SECAO, "SEÇÃO TRANSVERSAL", ((bloco[0] + bloco[2]) / 2, titulo_secao_y), altura_mm=sd.TITULO_CORTE_MM)
+
+    # fichas abaixo da seção, em linhas que quebram na largura do bloco (a corrida, mais larga, fica numa linha só)
+    grupos = _grupos(det)
+    largura_max = bloco[2] - bloco[0]
+    y_linha = titulo_secao_y - vao
+    x, altura_linha, direita = bloco[0], 0.0, bloco[2]
+    for g in grupos:
+        objs = _ficha(f, d, g)
+        cx = f.caixa(objs)
+        w, h = cx[2] - cx[0], cx[3] - cx[1]
+        if x > bloco[0] + 1e-9 and x + w > bloco[0] + max(largura_max, 0.0) + 1e-9:
+            x, y_linha, altura_linha = bloco[0], y_linha - altura_linha - vao, 0.0
+        sd._mover_croqui(objs, x - cx[0], y_linha - cx[3])
+        x += w + vao
+        altura_linha = max(altura_linha, h)
+        direita = max(direita, x - vao)
+    abaixo = y_linha - altura_linha
+
+    # tabela, resumo e notas à direita, com o topo na altura do topo da seção
+    xt = direita + vao
+    yt = bloco[3]
+    tabela = rf.TabelaFerros(tipo="ferros", origem=(xt, yt), elemento=det.nome, perdas=perdas, formato=FORMATO)
+    f.objetos.append(dd.ObjetoDesenho(nivel=N_TABELA, tabela=tabela))
+    doc = dd.DocumentoDesenho(tipo="armadura_fundacao", nome=det.nome, escala=escala,
+                              niveis=[dd.NivelDesenho(n, nome) for n, nome in NIVEIS], objetos=f.objetos)
+    cx = rf.caixa_do_objeto(tabela, doc, escala)
+    resumo = rf.TabelaFerros(tipo="resumo", origem=(xt, cx[1] - 2.5 * t), elemento=det.nome, perdas=perdas,
+                             formato=FORMATO)
+    f.objetos.append(dd.ObjetoDesenho(nivel=N_TABELA, tabela=resumo))
+    yn = rf.caixa_do_objeto(resumo, doc, escala)[1] - 2.0 * t
+    for i, linha in enumerate(["NOTAS:"] + [l for n in notas(d, det) for l in quebrar(n)]):
+        f.texto(N_NOTAS, linha, (xt, yn - i * 1.6 * t), alinhar="esquerda")
+
+    # título em cima, à esquerda da seção
+    y1 = f.caixa()[3]
+    esquerda = bloco[0]
+    f.texto(N_TITULO, f"{det.nome}  L = {sd.texto_cm(det.comprimento)} cm (ESCALA 1:{escala})", (esquerda, y1 + 1.5 * t),
+            alinhar="esquerda")
+    f.texto(N_TITULO, f"MURO DE ARRIMO EM {d.muro.tipologia} H={sd.texto_cm(float(d.muro.altura))}",
+            (esquerda, y1 + 3.3 * t), altura_mm=TITULO_MM, alinhar="esquerda")
+    doc.aplicacao = {"tipo": "muro", "dados": am.para_dict(d), "trecho": trecho, "escala": escala_pedida,
+                     "perdas": perdas, "formato": "", "objetos": [o.id for o in doc.objetos]}
+    return doc
+
+
+def documento(d: am.MuroDados, trecho: int = 0, escala: int | None = None, perdas: float = 0.0) -> dd.DocumentoDesenho:
+    """Documento "armadura_fundacao" do trecho `trecho` (0, 1...) da linha do muro, na escala 1:25 (ou a pedida; sem
+    `escala`, `escala_padrao`). `perdas`: fração do resumo de aço (0 como na sapata; o campo continua no objeto)."""
+    detalhes = am.detalhar_muro(d)
+    if not (isinstance(trecho, int) and not isinstance(trecho, bool) and 0 <= trecho < len(detalhes)):
+        raise ValueError(f"trecho deve ser de 0 a {len(detalhes) - 1}")
+    if escala not in ESCALAS_ACEITAS:
+        raise ValueError("escala do muro deve ser automática, 1:20, 1:25, 1:30 ou 1:50")
+    if not (isinstance(perdas, (int, float)) and not isinstance(perdas, bool) and 0.0 <= perdas < 1.0):
+        raise ValueError("perdas devem ser fração entre 0 e 1")
+    return _montar(d, detalhes[trecho], trecho, escala, float(perdas))
+
+
+def documentos(d: am.MuroDados, escala: int | None = None, perdas: float = 0.0) -> list[dd.DocumentoDesenho]:
+    """Um documento por trecho da linha do muro."""
+    return [documento(d, k, escala, perdas) for k in range(len(am.detalhar_muro(d)))]
+
+
+def validar_aplicacao(app: dict) -> list[str]:
+    """Erros dos dados gravados num documento de muro (como `sapata_desenho.validar_aplicacao`)."""
+    if not isinstance(app, dict) or app.get("tipo") != "muro":
+        return ["o desenho não é de muro"]
+    erros = []
+    n = 0
+    try:
+        n = len(am.detalhar_muro(am.de_dict(app.get("dados"))))
+    except (ValueError, TypeError) as erro:
+        erros.append(f"dados do muro: {erro}")
+    k = app.get("trecho", 0)
+    if not (isinstance(k, int) and not isinstance(k, bool) and 0 <= k < max(n, 1)):
+        erros.append("trecho do muro fora da linha")
+    if app.get("escala") not in ESCALAS_ACEITAS:
+        erros.append("escala do muro deve ser automática, 1:20, 1:25, 1:30 ou 1:50")
+    perdas = app.get("perdas", 0.0)
+    if not (isinstance(perdas, (int, float)) and not isinstance(perdas, bool) and 0.0 <= perdas < 1.0):
+        erros.append("perdas do muro devem ser fração entre 0 e 1")
+    return erros
+
+
+def novo(d: am.MuroDados, trecho: int = 0, escala: int | None = None, perdas: float = 0.0) -> dd.DocumentoDesenho:
+    return documento(d, trecho, escala, perdas)
+
+
+def refazer(doc: dd.DocumentoDesenho, d: am.MuroDados, trecho: int = 0, escala: int | None = None,
+            perdas: float = 0.0):
+    """Comando com desfazer (como `sapata_desenho.refazer`): troca os objetos que a aplicação gerou pelos do muro com os
+    dados novos; o que foi desenhado à mão fica. Mudança feita à mão num objeto gerado se perde ao refazer (D-153)."""
+    from estructo.desenho import comandos_documento as cd
+    try:
+        novo_doc = novo(d, trecho, escala, perdas)
+    except ValueError as erro:
+        raise cd.ComandoRecusado(str(erro)) from erro
+    gerados = set(doc.aplicacao.get("objetos", [])) if doc.aplicacao.get("tipo") == "muro" else set()
+    apagados = tuple(cd.EntradaDocumento(o.id, k, o) for k, o in enumerate(doc.objetos) if o.id in gerados)
+    restam = len(doc.objetos) - len(apagados)
+    criados = tuple(cd.EntradaDocumento(o.id, restam + i, o) for i, o in enumerate(novo_doc.objetos))
+    numeros = {n.numero for n in doc.niveis}
+    niveis_ = copy.deepcopy(doc.niveis) + [n for n in novo_doc.niveis if n.numero not in numeros]
+    props = (("niveis", copy.deepcopy(doc.niveis), niveis_), ("escala", doc.escala, novo_doc.escala),
+             ("aplicacao", copy.deepcopy(doc.aplicacao), novo_doc.aplicacao))
+    return cd.DiferencaDocumento(f"Muro {d.muro.nome}", doc.id, criados=criados, apagados=apagados, propriedades=props)

@@ -1,0 +1,381 @@
+"""P.6c4: documento de desenho do muro de arrimo (um por trecho, arranjo da prancha do MuroCalc).
+
+Oráculo: o exemplo `lint` do MuroCalc (Domingues, 1997, item 4.1) com as contas à mão do docstring de
+`test_muro_p6c3.py` (H = 4,45; t = 0,25; h = 0,25; B = 2,80; a = 0,70; dente 0,25 × 0,40 em x = 2,55; fck 20, CA-50,
+cobrimentos 3 cm; Ø16 c/12,5 no aterro, Ø8 c/20 na face livre, Ø16 c/15 e Ø12,5 c/10 na base, Ø8 c/15 de distribuição,
+Ø10 c/15 no dente), trecho de 10 m. Contas novas deste arquivo, à mão:
+
+Cotas (o `t` do arranjo é 2 mm de papel: 0,05 m em 1:25): a cota de H, de (0,70; 0) a (0,70; 4,45), tem a linha a
+a + 7,5 t = 0,70 + 0,375 = 1,075 m à esquerda da face livre, ou seja, em x = −0,375; a largura B, de (0; 0) a (2,80; 0),
+fica abaixo do dente: y = −(0,40 + 7,5 t) = −0,775 m. Cadeia embaixo: 70, 25, 185 (talão = 2,80 − 0,70 − 0,25) e 280;
+o dente: 255, 25 e a altura 40; em cima a espessura 25 e o cobrimento 3; altura: 25 (base) e 420 (cortina).
+
+Pontos das barras corridas (distribuição Ø8 com cobrimento 3 cm): fuste do aterro x = 0,95 − 0,03 − 0,016 − 0,004 =
+0,900, de y = 4,45 − 0,03 − 0,016 − 0,008 − 0,004 = 4,392 para baixo de 0,15 em 0,15 (⌊(4,392 − 0,25)/0,15⌋ + 1 = 28);
+fuste livre x = 0,70 + 0,03 + 0,008 + 0,004 = 0,742 (28); base x0 = 0,03 + 0,016 + 0,0125 + 0,004 = 0,0625 em
+⌊(2,80 − 0,125)/0,15⌋ + 1 = 18 por face, y = 0,05 (inferior) e 0,25 − 0,03 − 0,0125 − 0,004 = 0,2035 (superior); dente
+3 por face (6). Total 98, e com 20 m de trecho (2 peças por linha) a quantidade vira 196 e os pontos continuam 98.
+
+Barra N1 pelo eixo (r = 0,048): cantos (0,738; 4,412), (0,912; 4,412), (0,912; 0,25); a reta de cima vai de x = 0,738 a
+0,912 − 0,048 = 0,864 e o arco, de raio 0,048 e 90°, tem o centro em (0,864; 4,412 − 0,048 = 4,364).
+Barras de perfil: arcos N1 1, N2 1, N3 1, N4 1, N5 2, N6 2 e N7 6 = 14; retas 2 + 2 + 2 + 2 + 3 + 3 + 7 = 21.
+
+Fichas (D-42 do MuroCalc: cada perna entre os cantos, meio cm para cima, a maior absorve a diferença para somar C):
+N1 0,174 → 17 e 4,162 → 416 (soma 433 = C); N2 vertical 1,6488 − 0,062 = 1,5868 → 159 e 0,6074 → 61, soma 220 contra
+C = 218, a maior fica 157; N3 0,178 → 18 e 4,150 → 415 (433); N4 0,25 + 0,6994 − 0,058 = 0,8914 → 89 e 0,2057 → 21 (110);
+N5 0,174 → 17, 2,724 → 272, 17, soma 306 contra 305, a maior fica 271.
+
+Tabela (posição, quantidade, C): N1 80 × 433; N2 80 × 218; N3 50 × 433; N4 50 × 110; N5 67 × 305; N6 100 × 295;
+N7 66 × 161; N8 98 × 994 (28 + 28 + 18 + 18 + 6).
+Resumo de aço por Ø (massa linear da NBR 7480: ρ·π·Ø²/4, ρ = 7850 kg/m³): comprimentos totais em m
+Ø8: 50 × 4,33 + 50 × 1,10 + 98 × 9,94 = 216,5 + 55 + 974,12 = 1245,62; Ø10: 66 × 1,61 = 106,26; Ø12,5: 100 × 2,95 = 295;
+Ø16: 80 × 4,33 + 80 × 2,18 + 67 × 3,05 = 346,4 + 174,4 + 204,35 = 725,15.
+
+Trecho 2 (linha em L de 10 m e 6 m): N1 ⌊(6 − 0,076)/0,125⌋ + 1 = 48; N3 ⌊(6 − 0,068)/0,20⌋ + 1 = 30; distribuição
+5,94 m → C = 594. Trecho de 5 m: N1 ⌊(5 − 0,076)/0,125⌋ + 1 = 40; N3 ⌊(5 − 0,068)/0,20⌋ + 1 = 25.
+"""
+import json
+import math
+
+import pytest
+
+from estructo.aplicacoes import muro as am
+from estructo.aplicacoes import muro_desenho as md
+from estructo.desenho import barra as br
+from estructo.desenho import comandos_documento as cd
+from estructo.desenho import documento as dd
+from estructo.desenho import ferro_desenho as fdz
+from estructo.desenho import relacao_ferros as rf
+from estructo.desenho.detalhes_tipicos import Primitiva
+from tests.test_muro_p6c3 import _dados
+
+RHO = 7850.0
+
+
+def _massa_linear(phi_mm):
+    return RHO * math.pi * (phi_mm / 1000.0) ** 2 / 4.0
+
+
+def _ferros(doc):
+    return {o.ferro.marca: o.ferro for o in doc.objetos if o.ferro is not None}
+
+
+def _textos(doc, nivel=None):
+    return [o.anotacao.texto for o in doc.objetos if o.anotacao is not None and o.anotacao.tipo == "Texto"
+            and (nivel is None or o.nivel == nivel)]
+
+
+def _prim(doc, nivel, tipo):
+    return [o.primitiva for o in doc.objetos if o.nivel == nivel and o.primitiva is not None
+            and o.primitiva.tipo == tipo]
+
+
+def _cotas(doc):
+    return [o.anotacao for o in doc.objetos if o.anotacao is not None and o.anotacao.tipo == "Cota alinhada"]
+
+
+# ---------------------------------------------------------------- seção
+
+def test_contorno_hachura_e_cotas_do_lint():
+    doc = md.documento(_dados())
+    assert (doc.tipo, doc.escala, doc.nome) == ("armadura_fundacao", 25, "M1") and dd.validar(doc) == []
+    contornos = [p.pontos for p in _prim(doc, md.N_SECAO, "Polilinha")]
+    assert contornos[0] == [(0.0, 0.0), (2.8, 0.0), (2.8, 0.25), (0.95, 0.25), (0.95, 4.45), (0.7, 4.45), (0.7, 0.25),
+                            (0.0, 0.25)]
+    assert contornos[1] == [(2.55, -0.4), (2.8, -0.4), (2.8, 0.0), (2.55, 0.0)]
+    hachuras = [o.anotacao for o in doc.objetos if o.nivel == md.N_HACHURA]
+    assert [h.pontos for h in hachuras] == contornos and all(h.tipo == "Hachura" for h in hachuras)
+    cotas = {c.texto: c.pontos for c in _cotas(doc)}
+    assert {"445", "420", "280", "70", "185", "255", "40", "3"} <= set(cotas)
+    assert sorted(c.texto for c in _cotas(doc) if c.texto in ("25", "3")) == ["25"] * 4 + ["3"] * 2    # h, t topo, t pé, dente; 2 cobrimentos
+    # H de (0,70; 0) a (0,70; 4,45), linha em x = −0,375; B de (0; 0) a (2,80; 0), linha em y = −0,775
+    (p1, p2, pos) = cotas["445"]
+    assert (p1, p2) == ((0.7, 0.0), (0.7, 4.45)) and pos == pytest.approx((-0.375, 2.225))
+    (p1, p2, pos) = cotas["280"]
+    assert (p1, p2) == ((0.0, 0.0), (2.8, 0.0)) and pos == pytest.approx((1.4, -0.775))
+    assert cotas["185"][:2] == [(0.95, 0.0), (2.8, 0.0)]
+    assert cotas["420"][:2] == [(0.7, 0.25), (0.7, 4.45)]
+    assert cotas["255"][:2] == [(0.0, -0.4), (2.55, -0.4)]
+
+
+def test_niveis_do_topo_e_da_base():
+    d = _dados()
+    assert md.niveis(d) == {"topo": (4.45, "+420"), "topo_base": (0.25, "0"), "fundo": (-0.4, "-65")}
+    doc = md.documento(d)
+    niveis = [(o.anotacao.pontos[0][1], o.anotacao.texto) for o in doc.objetos
+              if o.anotacao is not None and o.anotacao.tipo == "Nível"]
+    assert sorted(niveis) == [(-0.4, "-65"), (0.25, "0"), (4.45, "+420")]
+    assert all(o.anotacao.estilo == "vista" for o in doc.objetos if o.anotacao is not None and o.anotacao.tipo == "Nível")
+    # sem dente o fundo é o fundo da base (−25 em relação ao topo da base)
+    assert md.niveis(_dados(dente=False))["fundo"] == (0.0, "-25")
+
+
+def test_terreno_e_aterro():
+    doc = md.documento(_dados())
+    linhas = [p.pontos for p in _prim(doc, md.N_TERRENO, "Linha")]
+    # aterro no topo do fuste, da face do aterro (0,95) até B + 32 t = 4,40; terreno da frente no topo da base
+    assert any(p[0] == pytest.approx((0.95, 4.45)) and p[1] == pytest.approx((4.4, 4.45)) for p in linhas)
+    assert any(p[0][1] == pytest.approx(0.25) and p[1][1] == pytest.approx(0.25) and p[1][0] == 0.0 for p in linhas)
+    assert {"ATERRO", "TERRENO"} <= set(_textos(doc, md.N_TERRENO))
+
+
+def test_pontos_das_barras_corridas_em_corte():
+    doc = md.documento(_dados())
+    r = 0.0065                                           # máx(Ø/2; 0,13 t) = máx(0,004; 0,0065)
+    pts = [p.pontos[0] for p in _prim(doc, md.N_BARRA_CORTE, "Círculo")]
+    assert len(pts) == 98 and all(p.raio == pytest.approx(r) for p in _prim(doc, md.N_BARRA_CORTE, "Círculo"))
+    terra = sorted(p for p in pts if abs(p[0] - 0.900) < 1e-9)
+    assert len(terra) == 28 and terra[-1][1] == pytest.approx(4.392) and terra[0][1] == pytest.approx(4.392 - 27 * 0.15)
+    assert len([p for p in pts if abs(p[0] - 0.742) < 1e-9]) == 28
+    inf = [p for p in pts if abs(p[1] - 0.05) < 1e-9]
+    sup = [p for p in pts if abs(p[1] - 0.2035) < 1e-9]
+    assert (len(inf), len(sup)) == (18, 18) and min(p[0] for p in inf) == pytest.approx(0.0625)
+    assert len([p for p in pts if p[1] < 0]) == 6
+    # 20 m: duas peças por linha dobram a quantidade e não os pontos
+    doc2 = md.documento(_dados(pontos=[(0.0, 0.0), (20.0, 0.0)]))
+    assert len(_prim(doc2, md.N_BARRA_CORTE, "Círculo")) == 98
+    # a fuste (má aderência, ℓ0t = 0,9992 m → C = 1047) fica no N8 com 2 × (28 + 28) = 112; base e dente (boa aderência,
+    # ℓ0t = 2 × 0,3497 = 0,6994 m → (19,94 + 0,6994)/2 = 10,3197 → C = 1032) no N9 com 2 × (18 + 18 + 6) = 84: 196
+    ps = {p.marca: (p.quantidade, p.comprimento_cm) for p in rf.posicoes(doc2, "M1")}
+    assert (ps[8], ps[9]) == ((112, 1047), (84, 1032)) and ps[8][0] + ps[9][0] == 196
+
+
+def test_barras_de_perfil_pelo_eixo_com_o_raio_de_dobra():
+    doc = md.documento(_dados())
+    arcos, retas = _prim(doc, md.N_BARRA, "Arco"), _prim(doc, md.N_BARRA, "Linha")
+    assert (len(arcos), len(retas)) == (14, 21)
+    # N1: reta de cima de x = 0,738 a 0,864 em y = 4,412 e arco de 90° e raio 0,048 centrado em (0,864; 4,364)
+    assert any(abs(p.pontos[0][1] - 4.412) < 1e-9 and abs(p.pontos[1][1] - 4.412) < 1e-9
+               and sorted((p.pontos[0][0], p.pontos[1][0])) == pytest.approx([0.738, 0.864]) for p in retas)
+    assert any(a.raio == pytest.approx(0.048) and a.varredura == pytest.approx(math.pi / 2)
+               and a.pontos[0] == pytest.approx((0.864, 4.364)) for a in arcos)
+
+
+def test_rotulos_em_leque():
+    doc = md.documento(_dados())
+    rotulos = sorted(t for t in _textos(doc, md.N_COTA) if " N" in t and "C=" in t)
+    esperado = sorted(["80 N1 Ø16 C/12,5 C=433", "80 N2 Ø16 C/12,5 C=218", "50 N3 Ø8 C/20 C=433",
+                       "50 N4 Ø8 C/20 C=110", "67 N5 Ø16 C/15 C=305", "100 N6 Ø12,5 C/10 C=295",
+                       "66 N7 Ø10 C/15 C=161", "28 N8 Ø8 C/15 C=994", "28 N8 Ø8 C/15 C=994", "18 N8 Ø8 C/15 C=994",
+                       "18 N8 Ø8 C/15 C=994", "6 N8 Ø8 C/15 C=994"])
+    assert rotulos == esperado
+    assert "28x15 N8 C/15" in [c.texto for c in _cotas(doc)]       # cota da distribuição da face livre
+    # o rótulo do aterro fica à direita (x > B), o da face livre à esquerda (x < 0)
+    por_texto = {o.anotacao.texto: o.anotacao.pontos[0][0] for o in doc.objetos
+                 if o.anotacao is not None and o.anotacao.tipo == "Texto"}
+    assert por_texto["80 N1 Ø16 C/12,5 C=433"] > 2.8 and por_texto["50 N3 Ø8 C/20 C=433"] < 0.0
+    # linhas de chamada em leque: a do N1 sai do rótulo e chega a 0,912 (x da barra), no meio da reta de 4,114 m
+    chamadas = [p.pontos for p in _prim(doc, md.N_COTA, "Linha")]
+    assert any(abs(p[1][0] - 0.912) < 0.011 for p in chamadas)
+
+
+# ---------------------------------------------------------------- fichas, tabela e resumo
+
+def test_cotas_das_fichas_somam_o_comprimento_de_corte():
+    det = am.detalhar_trecho(_dados(), 10.0)
+    por = {p.papel: p for p in det.posicoes}
+    assert md.dimensoes_ficha(por["fuste_terra_longa"]) == [17, 416]
+    assert md.dimensoes_ficha(por["fuste_terra_arranque"]) == [157, 61]
+    assert md.dimensoes_ficha(por["fuste_livre"]) == [18, 415]
+    assert md.dimensoes_ficha(por["fuste_livre_arranque"]) == [89, 21]
+    assert md.dimensoes_ficha(por["base_inferior"]) == [17, 271, 17]
+    for p in det.posicoes:
+        assert sum(md.dimensoes_ficha(p)) == p.comprimento_cm
+    doc = md.documento(_dados())
+    textos = set(_textos(doc, md.N_COTA))
+    assert {"416", "157", "415", "89", "271", "994"} <= textos
+
+
+def test_tabela_e_ferros_do_documento():
+    doc = md.documento(_dados())
+    ps = rf.posicoes(doc, "M1")
+    assert [(p.marca, p.quantidade, p.comprimento_cm) for p in ps] == [
+        (1, 80, 433), (2, 80, 218), (3, 50, 433), (4, 50, 110), (5, 67, 305), (6, 100, 295), (7, 66, 161), (8, 98, 994)]
+    assert [(l.pos, l.comprimento_unit_cm, l.comprimento_total_cm) for l in rf.tabela(doc, "M1")] == [
+        (1, 433, 34640), (2, 218, 17440), (3, 433, 21650), (4, 110, 5500), (5, 305, 20435), (6, 295, 29500),
+        (7, 161, 10626), (8, 994, 97412)]
+    fs = _ferros(doc)
+    assert (fs[7].uso, fs[7].tipo, fs[1].uso, fs[8].tipo) == ("estribo", "estribo", "longitudinal", "reto")
+    assert all(f.aco == "50A" and f.comprimento_cm is not None for f in fs.values())
+    # o C da chamada é o declarado (pelo eixo, regra do MuroCalc), não o das medidas externas (435 no N1: 4,336 + ø·tan 45° = 4,352 m)
+    assert fdz.texto_chamada(fs[1]).endswith("C=433") and fdz.texto_chamada(fs[1]).startswith("80 N1")
+    assert math.floor(br.comprimento(fdz.barra_de(fs[1]), "externas") * 100 + 0.5) == 435
+    # a tabela e o resumo são objetos do documento, com o nome do trecho
+    tabelas = [o.tabela for o in doc.objetos if o.tabela is not None]
+    assert [(t.tipo, t.elemento) for t in tabelas] == [("ferros", "M1"), ("resumo", "M1")]
+    assert rf.conferir(doc) == []
+
+
+def test_resumo_de_aco_por_bitola():
+    doc = md.documento(_dados())
+    esperado_m = {8.0: 50 * 4.33 + 50 * 1.10 + 98 * 9.94, 10.0: 66 * 1.61, 12.5: 100 * 2.95,
+                  16.0: 80 * 4.33 + 80 * 2.18 + 67 * 3.05}
+    assert esperado_m[8.0] == pytest.approx(1245.62) and esperado_m[16.0] == pytest.approx(725.15)
+    r = rf.resumo(doc, "M1", 0.0)
+    assert [l.bitola for l in r.linhas] == ["8", "10", "12.5", "16"]
+    for linha, (phi, comp) in zip(r.linhas, esperado_m.items()):
+        assert linha.comprimento_m == pytest.approx(comp, rel=1e-12)
+        assert linha.peso_kgf == pytest.approx(comp * _massa_linear(phi), rel=1e-12)
+    total = sum(c * _massa_linear(phi) for phi, c in esperado_m.items())
+    assert r.total_por_aco["50A"] == pytest.approx(total, rel=1e-12)
+    assert total == pytest.approx(1245.62 * 0.394584037 + 106.26 * 0.616537558 + 295 * 0.963339935 + 725.15 * 1.578336149,
+                                  rel=1e-8)
+    # a massa do detalhe do P.6c3 (quantidade × C × massa linear) é a mesma
+    assert am.detalhar_trecho(_dados(), 10.0).massa == pytest.approx(total, rel=1e-12)
+    # com 10 % de perdas pedidas ao documento, o resumo sai 10 % maior
+    doc10 = md.documento(_dados(), perdas=0.10)
+    assert rf.resumo(doc10, "M1", 0.10).total_por_aco["50A"] == pytest.approx(total * 1.10, rel=1e-12)
+    assert [o.tabela.perdas for o in doc10.objetos if o.tabela is not None] == [0.10, 0.10]
+
+
+def test_arranjo_sem_sobreposicao():
+    doc = md.documento(_dados())
+    secao = max(x for p in _prim(doc, md.N_SECAO, "Polilinha") for x, _ in p.pontos)
+    fs = _ferros(doc)
+    base = min(c.pontos[2][1] for c in _cotas(doc))                 # a linha de cota mais baixa da seção (−0,775)
+    assert base == pytest.approx(-0.775)
+    assert all(y < base for f in fs.values() for _, y in f.pontos)                 # fichas abaixo da seção
+    tabelas = [o.tabela for o in doc.objetos if o.tabela is not None]
+    assert all(t.origem[0] > max(x for f in fs.values() for x, _ in f.pontos) for t in tabelas)   # à direita das fichas
+    assert tabelas[0].origem[0] > secao and tabelas[1].origem[1] < tabelas[0].origem[1]
+    # fichas lado a lado sem se cruzarem: as caixas de duas fichas da mesma linha não se sobrepõem
+    caixas = {m: (min(x for x, _ in f.pontos), min(y for _, y in f.pontos), max(x for x, _ in f.pontos),
+                  max(y for _, y in f.pontos)) for m, f in fs.items()}
+    for a in caixas:
+        for b in caixas:
+            if a < b:
+                ca, cb = caixas[a], caixas[b]
+                assert ca[2] < cb[0] or cb[2] < ca[0] or ca[3] < cb[1] or cb[3] < ca[1]
+
+
+# ---------------------------------------------------------------- notas e trechos
+
+def test_notas_e_titulo():
+    d = _dados()
+    det = am.detalhar_trecho(d, 10.0)
+    notas = md.notas(d, det)
+    junto = " ".join(notas)
+    assert "fck = 20 MPa" in junto and "CA-50" in junto and "3,0 cm" in junto and "As,calc/As,ef = 1" in junto
+    assert "NBR 6118:2023" in junto and "Trecho de 10,00 m" in junto
+    assert all(a in notas for a in det.pendencias)                  # as pendências do domínio entram nas notas
+    doc = md.documento(d)
+    textos = _textos(doc, md.N_TITULO) + _textos(doc, md.N_NOTAS)
+    assert "M1  L = 1000 cm (ESCALA 1:25)" in textos and "MURO DE ARRIMO EM L-INT H=445" in textos
+    assert "NOTAS:" in textos
+
+
+def test_um_documento_por_trecho():
+    d = _dados(pontos=[(0.0, 0.0), (10.0, 0.0), (10.0, 6.0)])
+    docs = md.documentos(d)
+    assert [x.nome for x in docs] == ["M1-T1", "M1-T2"] and all(dd.validar(x) == [] for x in docs)
+    p1 = {p.marca: p for p in rf.posicoes(docs[0], "M1-T1")}
+    p2 = {p.marca: p for p in rf.posicoes(docs[1], "M1-T2")}
+    assert (p1[1].quantidade, p1[3].quantidade, p1[8].comprimento_cm) == (80, 50, 994)
+    assert (p2[1].quantidade, p2[3].quantidade, p2[8].comprimento_cm) == (48, 30, 594)
+    assert [x.aplicacao["trecho"] for x in docs] == [0, 1]
+    assert any("pontas livres" in n or "meia-esquadria" in n for n in _textos(docs[1], md.N_NOTAS))
+    with pytest.raises(ValueError, match="trecho"):
+        md.documento(d, trecho=2)
+
+
+def test_escala_padrao_e_recusas():
+    assert md.escala_padrao(_dados()) == 25                      # 4,45 + dente 0,40 = 4,85 m
+    assert md.escala_padrao(_dados(altura=5.4, dente=False)) == 30
+    assert md.escala_padrao(_dados(altura=6.5, dente=False)) == 50
+    assert md.documento(_dados(), escala=50).escala == 50
+    with pytest.raises(ValueError, match="escala"):
+        md.documento(_dados(), escala=40)
+    with pytest.raises(ValueError, match="perdas"):
+        md.documento(_dados(), perdas=1.5)
+    d = _dados()
+    d.aco = "CA-25"
+    with pytest.raises(ValueError, match="CA-25"):
+        md.documento(d)
+    d = _dados()
+    d.muro.arranjo.fuste_livre.diametro = 5.0                    # Ø5 é do muro (NBR 7480) mas não do CA-50 do Estructo
+    with pytest.raises(ValueError, match="bitola"):
+        md.documento(d)
+
+
+# ---------------------------------------------------------------- dados gravados e refazer
+
+def test_dados_gravados_no_documento_e_validacao():
+    d = _dados()
+    doc = md.novo(d)
+    assert doc.aplicacao["tipo"] == "muro" and len(doc.aplicacao["objetos"]) == len(doc.objetos)
+    texto = json.dumps(dd.para_dict(doc))                        # o documento vai a JSON sem perda
+    volta = dd.de_dict(json.loads(texto))
+    assert am.de_dict(volta.aplicacao["dados"]) == d
+    assert md.validar_aplicacao(volta.aplicacao) == []
+    assert md.validar_aplicacao({"tipo": "sapata"}) == ["o desenho não é de muro"]
+    erros = md.validar_aplicacao({**doc.aplicacao, "trecho": 3, "escala": 40, "perdas": 2.0})
+    assert len(erros) == 3
+    assert any("campos desconhecidos" in e for e in md.validar_aplicacao({**doc.aplicacao,
+                                                                           "dados": {**doc.aplicacao["dados"], "x": 1}}))
+    with pytest.raises(ValueError, match="cobrimentos"):
+        am.para_dict(am.MuroDados(d.muro, fck=20.0, cobrimento_solo=0.13, cobrimento_livre=0.13))
+
+
+def test_refazer_mantem_o_que_foi_desenhado_a_mao_e_desfaz():
+    doc = md.novo(_dados())
+    h = cd.HistoricoDocumento(doc)
+    # um traço do usuário no nível da forma fica
+    assert h.executar(cd.criar(doc, [dd.ObjetoDesenho(nivel=md.N_FORMA, primitiva=Primitiva("Linha", [(9, 9), (10, 9)]),
+                                                      id="MEU")]))
+    n_antes = len(doc.objetos)
+    # trecho de 5 m: N1 passa a 40 barras e N3 a 25 (contas à mão no cabeçalho); a distribuição, C = 494
+    assert h.executar(md.refazer(doc, _dados(pontos=[(0.0, 0.0), (5.0, 0.0)])))
+    ps = {p.marca: p for p in rf.posicoes(doc, "M1")}
+    assert (ps[1].quantidade, ps[3].quantidade, ps[8].comprimento_cm) == (40, 25, 494)
+    assert any(o.id == "MEU" for o in doc.objetos) and len(doc.objetos) == len(doc.aplicacao["objetos"]) + 1
+    assert am.de_dict(doc.aplicacao["dados"]).muro.pontos[-1] == (5.0, 0.0)
+    assert len(_prim(doc, md.N_BARRA_CORTE, "Círculo")) == 98
+    h.desfazer()
+    ps = {p.marca: p for p in rf.posicoes(doc, "M1")}
+    assert (ps[1].quantidade, ps[3].quantidade, ps[8].comprimento_cm) == (80, 50, 994)
+    assert any(o.id == "MEU" for o in doc.objetos) and len(doc.objetos) == n_antes
+    # dados que o desenho não aceita são recusados sem mexer no documento
+    ruim = _dados()
+    ruim.aco = "CA-25"
+    with pytest.raises(cd.ComandoRecusado):
+        md.refazer(doc, ruim)
+    assert len(doc.objetos) == n_antes
+
+
+# ---------------------------------------------------------------- C declarado do ferro (núcleo)
+
+def test_comprimento_declarado_do_ferro():
+    base = dict(pontos=[(0.0, 0.0), (1.0, 0.0), (1.0, 1.0)], bitola=16.0, aco="50A")
+    livre = fdz.Ferro(**base)
+    assert livre.comprimento_cm is None and fdz.validar_ferro(livre) == []
+    # sem declarar vale a convenção das medidas externas (D-139): 100 + 100 + ø·tan 45° = 201,6 → 202
+    assert fdz.comprimento_cm(livre) == 202 and fdz.texto_chamada(livre).endswith("C=202")
+    declarado = fdz.Ferro(**base, comprimento_cm=198)
+    assert fdz.comprimento_cm(declarado) == 198 and fdz.texto_chamada(declarado).endswith("C=198")
+    for ruim in (0, -3, 1.5, True, "198"):
+        assert fdz.validar_ferro(fdz.Ferro(**base, comprimento_cm=ruim))
+    # a chave da posição distingue o C declarado
+    assert cd._chave_do_ferro(livre) != cd._chave_do_ferro(declarado)
+
+
+def test_conferencia_acusa_eixo_editado_longe_do_declarado():
+    doc = md.documento(_dados())
+    n1 = next(o for o in doc.objetos if o.ferro is not None and o.ferro.marca == 1)
+    # alonga a perna vertical em 1 m: o eixo passa de 433 para ~533 e o declarado fica velho
+    xs, ys = zip(*n1.ferro.pontos)
+    n1.ferro.pontos = [(x, y + (1.0 if y == max(ys) else 0.0)) for x, y in n1.ferro.pontos]
+    avisos = rf.conferir(doc)
+    assert [a.codigo for a in avisos] == ["COMPRIMENTO-DECLARADO"] and avisos[0].ids == (n1.id,)
+
+
+# ---------------------------------------------------------------- exportação
+
+def test_exporta_dxf_sem_erros_de_auditoria(tmp_path):
+    from estructo.desenho import dxf_documento as dx
+    doc = md.documento(_dados())
+    dxf, _rel = dx.exportar(doc, tmp_path / "muro.dxf", "cm")
+    auditor = dxf.audit()
+    assert len(auditor.errors) == 0 and len(auditor.fixes) == 0
+    camadas = {l.dxf.name for l in dxf.layers}
+    assert {f"N{n:03d}" for n in (md.N_SECAO, md.N_HACHURA, md.N_TERRENO, md.N_NIVEL, md.N_COTA)} <= {
+        c.split("-")[0] for c in camadas}

@@ -588,10 +588,11 @@ dos apps da família como referência de aceite. Só DXF até o ADR da bibliotec
   - [x] P.6c2 Lançamento: ferramenta Muro na planta (como a viga), desenho em planta, propriedades com a seção
     configurável e o esquema, título e anotações; captura
   - [x] P.6c3 Posições do muro pelas regras do MuroCalc a partir do muro e do arranjo (oráculo: exemplo `lint` do app)
-  - [ ] P.6c4 Documento do muro: seção transversal (barras, pontos, rótulos em leque, cotas, níveis), fichas, tabela e
+  - [x] P.6c4 Documento do muro: seção transversal (barras, pontos, rótulos em leque, cotas, níveis), fichas, tabela e
     resumo
   - [ ] P.6c5 Aplicação Muro no editor, aberta pelo muro escolhido (Armaduras › Editor › Muro), com reconciliação quando
-    o modelo muda
+    o modelo muda; ao editar à mão o eixo de um ferro do muro, zerar o `Ferro.comprimento_cm` declarado; avisar no
+    muro (ou tirar da escolha) a bitola Ø5, que o desenho recusa; desafogar leques e cotas na zona da base (revisão do P.6c4)
   - [ ] P.6c6 [validação] Caso comparativo com o DXF do MuroCalc nas tolerâncias aceitas
   - [x] P.6d0 [validação] Referência do CalcPunc (`docs/desenho/REFERENCIA-CALCPUNC.md`, D-159). VALIDADO por Eng.
     Rodrigo em 13/11/2026 (23h12 de 12/11 em Cuiabá): opção A (por arranjo), como um módulo do editor de armaduras de lajes
@@ -645,13 +646,31 @@ dos apps da família como referência de aceite. Só DXF até o ADR da bibliotec
   - [x] P.8a Estrutura: critério com tipo de valor (número, escolha, lista, texto, cor, fonte); categorias novas em
     grupos (Interface e aparência, Layout e emissão, Modelagem, Análise e norma, Elementos com Muros e Escadas, Desenho
     e detalhamento, Preferências do usuário); árvore da Central por grupo; arquivo de critérios com os tipos novos
-  - [ ] P.8b Inventário dos valores configuráveis espalhados no código e nos arquivos próprios (`.LAYER`, estilos de
+  - [x] P.8b Inventário dos valores configuráveis espalhados no código e nos arquivos próprios (`.LAYER`, estilos de
     armação, parâmetros de visualização, unidades, distribuição de pranchas, constantes de desenho), com a categoria de
     destino de cada um (`docs/interface/INVENTARIO-CRITERIOS.md`)
-  - [ ] P.8c Primeira leva no catálogo: bitolas disponíveis por elemento, cobrimentos e fck padrão do muro, alturas de
+  - [ ] P.8c Escopos «usuário» e «projeto» e grupo Protensão (Lajes protendidas, Vigas protendidas), pela D-269;
+    primeira leva no catálogo: bitolas disponíveis por elemento, cobrimentos e fck padrão do muro, alturas de
     texto e espaçamentos do desenho de armação, formato de folha e margens
   - [ ] P.8d Arquivos próprios como categorias da Central (sem mudar o arquivo de origem), com o filtro «alterados do
     padrão»
+- [x] P.10 Botões em construção bloqueados para clique (pedido do Eng. Rodrigo de 13/11/2026): todo comando do ribbon
+  sem ação no registro central fica desabilitado com a dica «em construção» (botões, opções de lista e cópias das abas
+  contextuais); ao receber a ação (`definir_acao`), o botão libera sozinho; atalho e linha de comando ainda avisam
+- [ ] P.11 Lajes treliçadas e PavPlus no modelador (pedido do Eng. Rodrigo de 13/11/2026, repassado pela frente
+  Análise, S.5): a treliçada usa `Laje.nervura` (fôrma do catálogo, capa, ângulo das vigotas, enchimento, uni ou
+  bidirecional), como a nervurada
+  - [ ] P.11a Lançamento da treliçada na planta: direção das vigotas (ângulo), fôrma, capa e enchimento no painel e no
+    desenho (símbolo de direção); catálogo de fôrmas pela D-95
+  - [ ] P.11b PavPlus: tipo de laje próprio com os parâmetros que o piso do CT-D4 mostrar (D-268, aguarda o CT-D4)
+  - Detalhamento das duas na Fase L (L.10)
+- [ ] P.12 Calculadora (pedido do Eng. Rodrigo de 13/11/2026): aba Calculadora na etapa Ferramentas, com calculadoras
+  de dimensionamento isolado de elementos, fora do fluxo do modelo, como os apps da família (viga, pilar, laje, punção,
+  sapata, viga alavanca, bloco sobre estacas, muro de arrimo, escada, viga e laje protendidas)
+  - [x] P.12a Estrutura da aba com os botões bloqueados pelo P.10 até cada frente ligar a sua calculadora
+  - [ ] P.12b Sapata e viga alavanca isoladas (motores do P.6a), muro (P.6c) e punção (P.6d): esta frente
+  - [ ] P.12c Viga e viga protendida (frente de vigas), pilar (frente de pilares), bloco (frente de blocos), laje e laje
+    protendida (Fase L), escada (P.6g): cada frente liga o seu botão com `definir_acao("calculadora.<elemento>", ...)`
 - [ ] P.9 Memorial único do edifício (pedido do Eng. Rodrigo de 13/11/2026, PLANEJAMENTO 7.4 [v0.18]): junta os
   memoriais dos apps da família (FundaCalc, FNSvigas, CalcPunc, SapataCalc, MuroCalc, Nokkentved) num só; por padrão,
   resumo das verificações por elemento; detalhado exportável para os elementos escolhidos
@@ -897,7 +916,10 @@ importados até o G06 (D-282), desenho pelo padrão TQS do app e aceite contra o
 - [ ] V.4b ELS pela grelha (D-287): flecha das vigas pelos deslocamentos da grelha nas combinações de serviço e
   abertura de fissuras com os esforços de ELS da grelha por seção; rigidez fissurada da viga para a grelha não
   linear, combinada com a frente Análise
-- [ ] V.5 Dimensionamento ao longo da viga: seções de cálculo, envoltória decalada (18.3.2.3), redistribuição (14.6.4.3)
+- [x] V.5 Dimensionamento ao longo da viga: seções de cálculo, envoltória decalada (18.3.2.3), redistribuição (14.6.4.3)
+  (`estructo/vigas/dimensionamento.py`; 9 testes com estática à mão e Bastos p. 18; D-288 aberta: δ da viga ou
+  plastificação no modelo, negativo na face do apoio). Os testes do app que usam o `viga.py` dele passam ao V.6
+  (dobradas) e ao V.4b (ELS por tramo, vibração, contraflecha)
 - [ ] V.6 Armação: posições, ancoragem nos apoios, corte das barras, estribos por trecho, porta-estribos, pele e furos,
   como ferros inteligentes da Fase P
 - [ ] V.7 Documento da viga: elevação, barras rebatidas, estribos, cortes, forma do estribo, tabela e resumo; captura
@@ -907,6 +929,12 @@ importados até o G06 (D-282), desenho pelo padrão TQS do app e aceite contra o
 - [ ] V.10 3D das barras e interferências (Fase P, G03A)
 - [ ] V.11 [validação] Caso comparativo com o DXF do VigaCalc nas tolerâncias aceitas
 - [ ] V.12 Memorial da viga (7.4)
+- [x] V.13a Calculadora de viga de concreto armado, cálculo (D-289): entrada só da seção transversal e dos esforços
+  na seção (Md, Vd, Td e o momento frequente para a fissuração), sem apoios nem vãos e sem ler o modelo; flexão com
+  arranjo real e verificação, pele, cortante, torção, estribos e abertura de fissuras (`estructo/vigas/calculadora.py`
+  e `detalhamento.py` do app; 5 testes à mão e 14 do app sem mudar oráculo)
+- [ ] V.13b Tela da calculadora de viga ligada ao botão `calculadora.viga` do menu Calculadora (P.12c) por
+  `registro.definir_acao`; captura. Seção T com torção repartida (17.5.1.4.2) e ligação mesa-alma (18.3.7)
 
 ## Fase W — Vigas protendidas (módulo de protensão, G13, D-280 e D-284)
 Monocordoalha engraxada, sem aderência, primeiro (D-284). Pacote `estructo/protensao/`, que depende de
@@ -921,6 +949,8 @@ Hipóteses herdadas do app na D-285.
 - [ ] W.7 Aplicação «Viga protendida», aberta pelo duplo clique na viga protendida e pela etapa Protensão (viga isolada)
 - [ ] W.8 Cordoalhas e ancoragens em 3D; IFC (IfcTendon, IfcTendonAnchor)
 - [ ] W.9 [validação] Caso comparativo com o DXF do VigaCalc (elevação dos cabos) nas tolerâncias aceitas
+- [ ] W.10 Calculadora de viga protendida (D-289): seção e esforços na seção, sem geometria de apoios, ligada ao
+  botão `calculadora.viga_protendida` do menu Calculadora (P.12c)
 
 ## Fase F — Padrão de desenho de armação (preparação do G10A/G11A)
 Especificação em `docs/desenho/PADRAO-DESENHO-ARMACAO.md` (05/11/2026). Sem código de desenho antes do ADR do motor vetorial 2D; esta fase prepara dados e testes.

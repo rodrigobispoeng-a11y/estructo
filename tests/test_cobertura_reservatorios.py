@@ -44,5 +44,6 @@ def test_abas_de_lancamento_tem_os_comandos_pedidos(qtbot):
     j = JanelaPrincipal()
     qtbot.addWidget(j)
     j.trocar_etapa(3)
-    j.ribbon.botoes["cargas.reservatorios"].click()
+    assert not j.ribbon.botoes["cargas.reservatorios"].isEnabled()   # P.10: bloqueado; o registro ainda avisa
+    j.registro.executar("cargas.reservatorios")
     assert "em construção" in j.statusBar().currentMessage()

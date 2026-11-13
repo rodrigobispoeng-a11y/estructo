@@ -492,7 +492,7 @@ def _chave_do_ferro(f) -> tuple:
         variantes.append((tuple(t), tuple(d)))
         variantes.append((tuple(t), tuple(-x + 0.0 for x in d)))      # espelho
     forma = min(variantes)
-    c = math.floor(br.comprimento(b, "externas") * 100 + 0.5)
+    c = fdz.comprimento_cm(f)
     return (f.aco, round(f.bitola, 3), f.uso, bool(f.fechada), c, forma)
 
 

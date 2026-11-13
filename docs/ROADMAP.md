@@ -880,7 +880,10 @@ importados até o G06 (D-282), desenho pelo padrão TQS do app e aceite contra o
 - [ ] V.4b ELS pela grelha (D-287): flecha das vigas pelos deslocamentos da grelha nas combinações de serviço e
   abertura de fissuras com os esforços de ELS da grelha por seção; rigidez fissurada da viga para a grelha não
   linear, combinada com a frente Análise
-- [ ] V.5 Dimensionamento ao longo da viga: seções de cálculo, envoltória decalada (18.3.2.3), redistribuição (14.6.4.3)
+- [x] V.5 Dimensionamento ao longo da viga: seções de cálculo, envoltória decalada (18.3.2.3), redistribuição (14.6.4.3)
+  (`estructo/vigas/dimensionamento.py`; 9 testes com estática à mão e Bastos p. 18; D-288 aberta: δ da viga ou
+  plastificação no modelo, negativo na face do apoio). Os testes do app que usam o `viga.py` dele passam ao V.6
+  (dobradas) e ao V.4b (ELS por tramo, vibração, contraflecha)
 - [ ] V.6 Armação: posições, ancoragem nos apoios, corte das barras, estribos por trecho, porta-estribos, pele e furos,
   como ferros inteligentes da Fase P
 - [ ] V.7 Documento da viga: elevação, barras rebatidas, estribos, cortes, forma do estribo, tabela e resumo; captura
@@ -890,6 +893,12 @@ importados até o G06 (D-282), desenho pelo padrão TQS do app e aceite contra o
 - [ ] V.10 3D das barras e interferências (Fase P, G03A)
 - [ ] V.11 [validação] Caso comparativo com o DXF do VigaCalc nas tolerâncias aceitas
 - [ ] V.12 Memorial da viga (7.4)
+- [x] V.13a Calculadora de viga de concreto armado, cálculo (D-289): entrada só da seção transversal e dos esforços
+  na seção (Md, Vd, Td e o momento frequente para a fissuração), sem apoios nem vãos e sem ler o modelo; flexão com
+  arranjo real e verificação, pele, cortante, torção, estribos e abertura de fissuras (`estructo/vigas/calculadora.py`
+  e `detalhamento.py` do app; 5 testes à mão e 14 do app sem mudar oráculo)
+- [ ] V.13b Tela da calculadora de viga ligada ao botão `calculadora.viga` do menu Calculadora (P.12c) por
+  `registro.definir_acao`; captura. Seção T com torção repartida (17.5.1.4.2) e ligação mesa-alma (18.3.7)
 
 ## Fase W — Vigas protendidas (módulo de protensão, G13, D-280 e D-284)
 Monocordoalha engraxada, sem aderência, primeiro (D-284). Pacote `estructo/protensao/`, que depende de
@@ -904,6 +913,8 @@ Hipóteses herdadas do app na D-285.
 - [ ] W.7 Aplicação «Viga protendida», aberta pelo duplo clique na viga protendida e pela etapa Protensão (viga isolada)
 - [ ] W.8 Cordoalhas e ancoragens em 3D; IFC (IfcTendon, IfcTendonAnchor)
 - [ ] W.9 [validação] Caso comparativo com o DXF do VigaCalc (elevação dos cabos) nas tolerâncias aceitas
+- [ ] W.10 Calculadora de viga protendida (D-289): seção e esforços na seção, sem geometria de apoios, ligada ao
+  botão `calculadora.viga_protendida` do menu Calculadora (P.12c)
 
 ## Fase F — Padrão de desenho de armação (preparação do G10A/G11A)
 Especificação em `docs/desenho/PADRAO-DESENHO-ARMACAO.md` (05/11/2026). Sem código de desenho antes do ADR do motor vetorial 2D; esta fase prepara dados e testes.

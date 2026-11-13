@@ -412,8 +412,8 @@ Nenhuma tela mostra esforço, deslocamento ou reação antes do ADR do solver (G
     divisor de torção (200, NERVURA.DAT, K.3d8c2), direção transversal só pela capa ou por nervura de travamento,
     apoio da vigota na viga e no pilar, peso próprio pelo enchimento; conferir malha, inércias e flechas no CT-D4
   - S.5b Treliçada bidirecional (vigotas nas duas direções), se o CT-D4 trouxer
-  - S.5c PavPlus: geometria e inércia equivalentes da seção do sistema como o TQS as lança (tipo de laje e parâmetros
-    a ler no CT-D4, sem decifrar arquivo proprietário; dúvida nova na faixa da Análise se o TQS não documentar)
+  - S.5c PavPlus: lançada no TQS como laje nervurada com catálogo de fôrmas próprio (Eng. Rodrigo, 13/11/2026); na
+    grelha segue a nervurada (K.3d8b) com as fôrmas desse catálogo; conferir no CT-D4
   - S.5d Comparação com o TQS no piso do CT-D4 (esforços e flechas das vigotas, reações nas vigas)
 - [ ] S.3c Primeira comparação com o TQS (K.7c): grelha e pórtico do Mod-Padrão; faltam as cargas da Fundação (pilar sem lance abaixo) e a divergência de cargas do Tipo (≈ 3×, aguarda o Eng. Rodrigo)
 

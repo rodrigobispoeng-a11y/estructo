@@ -488,18 +488,20 @@ def _pilar_poligonal(ed, nome, x, y, vertices, nasce, morre):
 def test_pilar_poligonal_retangular_igual_ao_retangulo():
     """Polígono 0,40 × 0,20 centrado (ângulo 0): mesmas A = 0,08, Iy = 0,40·0,20³/12 = 2,6667e-4 e
     Iz = 0,20·0,40³/12 = 1,0667e-3 do pilar retangular; J do retângulo (um só na decomposição, exato como no pilar
-    retangular): a·b³·[1/3 − 0,21·(b/a)·(1 − b⁴/(12a⁴))] com a = 0,40, b = 0,20 (Roark, tabela 10.7, caso 4)."""
+    retangular): a·b³·[1/3 − 0,21·(b/a)·(1 − b⁴/(12a⁴))] com a = 0,40, b = 0,20 (Roark, tabela 10.7, caso 4).
+    CT-D1-0 (D-180): no pórtico o TQS grava J = 1,0·10⁻⁵ em todo pilar poligonal (torção desprezada); o J da seção
+    continua conferido em test_torcao_numerica."""
     proj, ed = _projeto([Pavimento("Fundação", 0.0, 3.0, "Fundação"), Pavimento("Cobertura", 3.0, 3.0, "Cobertura")])
     fund = ed.pavimentos[0]
     p = _pilar_poligonal(ed, "P1", 1.0, 2.0, [(-0.2, -0.1), (0.2, -0.1), (0.2, 0.1), (-0.2, 0.1)], fund, fund)
     s = portico.gerar(proj, ed)
     (b,) = s.barras_de(p.id)
     sec = next(x for x in s.secoes if x.id == b.secao_id)
-    assert sec.forma == "Poligonal" and not sec.j_aproximado
+    assert sec.forma == "Poligonal" and not sec.j_aproximado and sec.fonte == "tqs_torcao_desprezada"
     assert sec.area == pytest.approx(0.08, rel=1e-12)
     assert sec.iy == pytest.approx(0.4 * 0.2 ** 3 / 12, rel=1e-12)
     assert sec.iz == pytest.approx(0.2 * 0.4 ** 3 / 12, rel=1e-12)
-    assert sec.j == pytest.approx(0.4 * 0.2 ** 3 * (1 / 3 - 0.21 * 0.5 * (1 - 0.5 ** 4 / 12)), rel=1e-12)
+    assert sec.j == portico.J_PILAR_POLIGONAL
     assert (s.no(b.no_i).x, s.no(b.no_i).y) == pytest.approx((1.0, 2.0))
 
 
@@ -507,7 +509,8 @@ def test_pilar_em_l_poligonal():
     """L de abas 0,60 com 0,20 de espessura, vértices a partir do canto (0, 0): A = 0,12 + 0,08 = 0,20; centroide
     (0,22; 0,22). Iy = [0,6·0,2³/12 + 0,12·0,12²] + [0,2·0,4³/12 + 0,08·0,18²] = 0,002128 + 0,0036587 = 0,0057867 = Iz;
     Iyz = 0,12·(0,08)(−0,12) + 0,08·(−0,12)(0,18) = −0,00288; eixos principais a 45° (Iy = Iz). J pela soma dos
-    retângulos (MODELO-ANALITICO 4.2): 0,60 × 0,20 e 0,40 × 0,20, cada um pela fórmula do retângulo (Roark 10.7, 4)."""
+    retângulos ficou para a seção; no pórtico, J = 1,0·10⁻⁵ (CT-D1-0, D-180: o pilar em L do .POR do TQS V22 tem
+    A = 0,20, as inércias nos eixos principais e esse J simbólico)."""
     proj, ed = _projeto([Pavimento("Fundação", 0.0, 3.0, "Fundação"), Pavimento("Cobertura", 3.0, 3.0, "Cobertura")])
     fund = ed.pavimentos[0]
     vert = [(0.0, 0.0), (0.6, 0.0), (0.6, 0.2), (0.2, 0.2), (0.2, 0.6), (0.0, 0.6)]
@@ -522,10 +525,7 @@ def test_pilar_em_l_poligonal():
     assert sec.iz == pytest.approx(sec.iy, rel=1e-12)
     assert sec.iyz == pytest.approx(-0.00288, rel=1e-9)
     assert sec.angulo_principal == pytest.approx(math.pi / 4, abs=1e-12)
-
-    def j(a, b):
-        return a * b ** 3 * (1 / 3 - 0.21 * (b / a) * (1 - b ** 4 / (12 * a ** 4)))
-    assert sec.j == pytest.approx(j(0.6, 0.2) + j(0.4, 0.2), rel=1e-12) and sec.j_aproximado
+    assert sec.j == portico.J_PILAR_POLIGONAL and not sec.j_aproximado
 
 
 def test_pilar_poligonal_girado_igual_ao_retangular_girado():
@@ -547,10 +547,9 @@ def test_pilar_poligonal_girado_igual_ao_retangular_girado():
 
 
 def test_pilar_poligonal_com_lado_inclinado():
-    """K.2e5a (D-180): o trapézio, antes erro K2-SECAO, passa com J por integração numérica. Triângulo equilátero de
-    lado 0,5 (ângulo 0): A = √3/4·0,25 = 0,10825; Iy = Iz = √3·a⁴/96; J = √3·a⁴/80 (Timoshenko & Goodier, 3.ª ed.,
-    cap. 10), 0,5 % (tolerância do método). Retângulo 0,40 × 0,20 girado 30° com o pilar a 0°: lados inclinados nos
-    eixos locais, J numérico contra o do retângulo (T&G seção 109, k1 = 0,229 para a/b = 2)."""
+    """K.2e5a (D-180): o trapézio, antes erro K2-SECAO, passa. Triângulo equilátero de lado 0,5 (ângulo 0):
+    A = √3/4·0,25 = 0,10825; Iy = Iz = √3·a⁴/96. J no pórtico = 1,0·10⁻⁵, o do TQS (CT-D1-0); o J numérico da seção
+    (√3·a⁴/80, Timoshenko & Goodier) segue conferido em test_torcao_numerica."""
     proj, ed = _projeto([Pavimento("Fundação", 0.0, 3.0, "Fundação"), Pavimento("Cobertura", 3.0, 3.0, "Cobertura")])
     fund = ed.pavimentos[0]
     _pilar_poligonal(ed, "P1", 0.0, 0.0, [(0.0, 0.0), (0.6, 0.0), (0.4, 0.3), (0.0, 0.3)], fund, fund)
@@ -562,20 +561,10 @@ def test_pilar_poligonal_com_lado_inclinado():
     assert s.erros == []
     (b,) = s.barras_de(p.id)
     sec = next(x for x in s.secoes if x.id == b.secao_id)
-    assert sec.fonte == "integracao_numerica" and not sec.j_aproximado
+    assert sec.fonte == "tqs_torcao_desprezada" and not sec.j_aproximado
     assert sec.area == pytest.approx(math.sqrt(3) / 4 * a * a, rel=1e-12)
     assert (sec.iy, sec.iz) == pytest.approx((math.sqrt(3) * a ** 4 / 96,) * 2, rel=1e-9)
-    assert sec.j == pytest.approx(math.sqrt(3) * a ** 4 / 80, rel=5e-3)
-    ed.pilares.clear()
-    ang = math.radians(30)
-    c, s_ = math.cos(ang), math.sin(ang)
-    vert = [(u * c - w * s_, u * s_ + w * c) for u, w in ((-0.2, -0.1), (0.2, -0.1), (0.2, 0.1), (-0.2, 0.1))]
-    p = _pilar_poligonal(ed, "P1", 0.0, 0.0, vert, fund, fund)
-    s = portico.gerar(proj, ed)
-    (b,) = s.barras_de(p.id)
-    sec = next(x for x in s.secoes if x.id == b.secao_id)
-    assert sec.fonte == "integracao_numerica"
-    assert sec.j == pytest.approx(0.229 * 0.4 * 0.2 ** 3, rel=5e-3)
+    assert sec.j == portico.J_PILAR_POLIGONAL
 
 
 def test_pilar_em_l_sem_poligono_continua_erro():

@@ -41,6 +41,7 @@ LIVRE = (False,) * 6
 # P18: molas padrão de apoio do TQS V22 (RZ, TX e TY = 50 000; RX, RY e TZ = 0, lido como restrito). A unidade fica a
 # conferir no CT-C5 (DUVIDAS D-18); o snapshot marca o vínculo como "a conferir".
 MOLA_BASE_PADRAO = 50000.0
+J_PILAR_POLIGONAL = 1.0e-5   # m⁴; D-180, CT-D1-0: o TQS V22 grava J = 1,0·10⁻⁵ no pilar poligonal (torção desprezada)
 ROTULA_Y = (False, False, False, False, True, False)
 
 
@@ -144,7 +145,7 @@ class _Gerador:
         """Pilar poligonal (K.2c): propriedades nos eixos locais do pilar (y local = (cos a, sin a), z local
         perpendicular em planta), com o Iyz e o ângulo do eixo principal mais próximo do y local (|θ| ≤ 45°, positivo
         do y para o z local); J pela soma dos retângulos (MODELO-ANALITICO 4.2); com lado inclinado nos eixos locais,
-        J por integração numérica (K.2e5a, D-180)."""
+        J por integração numérica (K.2e5a); pelo CT-D1-0 (D-180), o J do pórtico é o simbólico do TQS."""
         c, s_ = math.cos(angulo), math.sin(angulo)
         cx, cy = pg.centroide(list(poligono))
         locais = [((x - cx) * c + (y - cy) * s_, (y - cy) * c - (x - cx) * s_) for x, y in poligono]
@@ -161,10 +162,10 @@ class _Gerador:
                 ang = math.copysign(math.pi / 4, -pr.iyz)
             else:                         # tan 2θ = −2·Iyz/(Iy − Iz) (Gere & Goodno, eixos principais de áreas planas)
                 ang = 0.5 * math.atan(-2.0 * pr.iyz / (pr.iy - pr.iz))
-            ortogonal = sec.retangulos_ortogonais(locais, "y") is not None
-            self.secoes[ident] = ct.SecaoAnalitica(ident, "Poligonal", pr.area, pr.iy, pr.iz, pr.iyz, ang, pr.j,
-                                                   pr.j_aproximado, dims,
-                                                   "formula_fechada" if ortogonal else "integracao_numerica")
+            # D-180 (CT-D1-0, seção do pilar em L no .POR do TQS V22): I nos eixos principais e J = 1,0·10⁻⁵ m⁴,
+            # valor simbólico (o TQS despreza a torção do pilar poligonal); o J da seção fica fora do pórtico
+            self.secoes[ident] = ct.SecaoAnalitica(ident, "Poligonal", pr.area, pr.iy, pr.iz, pr.iyz, ang,
+                                                   J_PILAR_POLIGONAL, False, dims, "tqs_torcao_desprezada")
         return ident
 
     def material(self, fck) -> str:

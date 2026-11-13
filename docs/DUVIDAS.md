@@ -614,6 +614,13 @@ Perguntas de produto ainda abertas no PLANEJAMENTO (seção 21): tipo de acesso 
   cada viga se apoia independentemente e que a rigidez depende da geometria da interseção e dos critérios. Ou seja, é
   o G7 por viga (fórmula medida no CT-D1, D-183), não uma mola digitada repartida. Só o "elástico contínuo" recebe
   molas digitadas. O bloqueio K3-ELASTICO-INDEPENDENTE do Estructo deve virar o G7 por viga.
+- Resultado da rodada D1-2 (CT-D1, 13/11/2026; números em `privado/CT-D/RESULTADOS-CT-D1-0.md`): "elástico contínuo"
+  vira um nó único no centroide com as molas digitadas nos eixos globais (rotação X, rotação Y, translação Z), em
+  todas as plantas marcadas; a laje junto do pilar continua com a mola G11. "Articulado independente" vira um nó por
+  viga com só Z preso. Pergunta 2: no pórtico, a base e a flexibilização das ligações ficam iguais às da rodada padrão:
+  o vínculo da aba Grelha/Pavimento não chega ao pórtico; a base vem dos critérios do pórtico ("coef. padrão de mola",
+  0 = restrito). O gerador do pórtico do Estructo deve parar de ler o `Pilar.vinculo` na base.
+- Estado: respondida pelo TQS em 13/11/2026 (perguntas 1 e 2).
 
 - Pelo print do TQS V22 (D-183), os cinco modelos do vínculo do pilar estão na aba Grelha/Pavimento: são o apoio do
   pilar na grelha da planta. O S.2b2b passou a ler o `Pilar.vinculo` na grelha: "Conforme critérios" segue G7/G11;

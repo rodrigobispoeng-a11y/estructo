@@ -562,6 +562,13 @@ dos apps da família como referência de aceite. Só DXF até o ADR da bibliotec
     resumo
   - [ ] P.6c3 Janela do muro e entrada no ribbon (Armaduras › Editor › Muro)
   - [ ] P.6c4 [validação] Caso comparativo com o DXF do MuroCalc nas tolerâncias aceitas
+  - [ ] P.6d0 [validação] Referência do CalcPunc (`docs/desenho/REFERENCIA-CALCPUNC.md`): escopo por arranjo (opção A)
+    ou com o cálculo do app (opção B), pilar retangular e circular nos três estilos no primeiro corte, croqui de cantos
+    vivos, tolerâncias da D-149 (D-159): AGUARDA VALIDAÇÃO
+  - [ ] P.6d1 Punção: dados, arranjo e posições pelas regras do CalcPunc (oráculos: memoriais de referência do app)
+  - [ ] P.6d2 Documento da punção: planta, cotas, chamadas, croquis, tabela, resumo e notas
+  - [ ] P.6d3 Janela da punção e entrada no ribbon (Armaduras › Editor › Punção), aberta pelo pilar do modelo
+  - [ ] P.6d4 [validação] Caso comparativo com o DXF do CalcPunc nas tolerâncias aceitas
 - [ ] P.6g (pedido de 12/11/2026 09h42) Aplicação Escadas: menu próprio de detalhamento e ajuste da armadura das
   escadas do modelo, aberto pela escada escolhida (tipo, degraus de concreto e camadas do K.9b4/K.9b5); armação proposta
   por tipo (lisa, plissada, espinha de peixe, em balanço), corte longitudinal, planta e tabela; ajustes manuais com

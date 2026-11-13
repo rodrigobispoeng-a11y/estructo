@@ -82,6 +82,7 @@ TESTES_LENTOS = {
     "tests/test_marcadores_consistencia.py::test_marcadores_na_planta_no_3d_e_nas_ocorrencias",
     "tests/test_tema.py::test_amostra_abre_com_tema",
     "tests/test_pilar_calculadora.py::test_estribo_do_lance_na_calculadora",
+    "tests/test_pilar_bitolas_mistas.py::test_calculadora_escolhe_canto_maior_mais_leve",   # ~85 s (U.10b2b)
     "tests/test_vista3d_widget.py::test_trocar_arranjo_modelo_e_fechar_aba_finalizam_a_vista_vtk",
 }
 

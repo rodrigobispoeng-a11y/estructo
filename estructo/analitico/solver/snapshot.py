@@ -22,7 +22,7 @@ Sem Qt. Um caso de carga do snapshot por chamada; o conjunto de rigidez é o do 
 from __future__ import annotations
 
 import math
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 
 from estructo.analitico import contrato as ct
 from estructo.analitico import vista
@@ -87,6 +87,30 @@ class ResultadoSnapshot:
     esforcos: dict[str, tuple[float, ...]]                   # barra → 12 forças locais nas pontas (elo rígido não tem)
     eixos: dict[str, tuple[tuple[float, float, float], ...]]  # barra → (x, y, z) locais usados
     avisos: tuple[ct.Diagnostico, ...]
+    # S.4b: barra → 12 GL locais das pontas do trecho deformável (com os liberados, recuperados da condensação)
+    locais: dict[str, tuple[float, ...]] = field(default_factory=dict)
+
+
+class MecanismoLocalizado(nu.Mecanismo):
+    """K.2e4 (seção 10 do PLANEJAMENTO: mecanismo por rótulas, liberações ou falta de vínculo): o `Mecanismo` do núcleo
+    com os GL traduzidos para o snapshot. `locais` = ((nó, GL, elementos de origem do nó), ...); nó interno do trecho
+    P1 (só o núcleo o vê) aparece como "interno". A mensagem lista até 8."""
+
+    def __init__(self, snap: ct.AnalysisSnapshot, erro: nu.Mecanismo) -> None:
+        locais = []
+        for g in erro.gls:
+            k, c = divmod(g, 6)
+            if k < len(snap.nos):
+                n = snap.nos[k]
+                locais.append((n.id, ct.GLS[c], tuple(sorted({o.elemento_id for o in n.origem}))))
+            else:
+                locais.append(("interno", ct.GLS[c], ()))
+        self.locais = tuple(locais)
+        texto = str(erro)
+        if locais:
+            itens = [f"nó {n} {gl}" + (f" ({', '.join(els)})" if els else "") for n, gl, els in locais[:8]]
+            texto += "; GL sem rigidez: " + "; ".join(itens) + ("…" if len(locais) > 8 else "")
+        super().__init__(texto, erro.gls)
 
 
 def _erro(codigo: str, mensagem: str, elemento: str = "") -> ct.Diagnostico:
@@ -459,7 +483,10 @@ def resolver_snapshot(snap: ct.AnalysisSnapshot, caso: str, *, agregado: str = m
         base = ativos.get(indice[m], ct.TODOS_GL)
         ativos[indice[m]] = tuple(a and g for a, g in zip(base, gl))
     ligacoes = [nu.Ligacao(indice[m], indice[e], gl) for m, e, gl in pares]
-    r = nu.resolver(nu.Problema(pontos, elementos, restricoes, {}, molas, ativos, ligacoes, acopladas), metodo)
+    try:
+        r = nu.resolver(nu.Problema(pontos, elementos, restricoes, {}, molas, ativos, ligacoes, acopladas), metodo)
+    except nu.Mecanismo as erro:
+        raise MecanismoLocalizado(snap, erro) from erro
     vinculados = {v.no for v in snap.vinculos}
     return ResultadoSnapshot(
         snap.hash, caso, conjunto, r.metodo, mods,
@@ -467,4 +494,6 @@ def resolver_snapshot(snap: ct.AnalysisSnapshot, caso: str, *, agregado: str = m
         {n.id: r.reacoes[k] for k, n in enumerate(snap.nos) if n.id in vinculados},
         {b.id: _aos_locais(r.esforcos[partes[b.id][0]][:6] + r.esforcos[partes[b.id][1]][6:], girados.get(b.id))
          for b in barras},
-        eixos, tuple(avisos))
+        eixos, tuple(avisos),
+        {b.id: _aos_locais(r.deslocamentos_locais[partes[b.id][0]][:6] + r.deslocamentos_locais[partes[b.id][1]][6:],
+                           girados.get(b.id)) for b in barras})

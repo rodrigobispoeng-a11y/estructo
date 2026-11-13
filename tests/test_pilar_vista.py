@@ -152,7 +152,8 @@ def test_beta_do_ponto():
 
 def test_secao_com_plano_dado_a_mao():
     """Plano ε = 0,001 + 0,02·y (compressão +) na 30×30: linha neutra em y = −0,05 de lado a lado; topo a 4‰
-    (patamar 0,85·fcd); barra de cima a 3,2‰ (escoada, fyd); barra de baixo a −1,2‰ (−252 MPa)."""
+    (patamar 0,85·fcd); barra de cima a 3,2‰ (escoada, fyd); barra de baixo a −1,2‰ (−252 MPa); patamar a partir
+    de y = 0,05."""
     from estructo.concreto.secao.integracao import PlanoDeformacao
     from estructo.pilares.vista import cena_secao
     c = cena_secao(secao(), PlanoDeformacao(0.001, 0.02, 0.0), n_grade=60)
@@ -166,6 +167,9 @@ def test_secao_com_plano_dado_a_mao():
     assert all(b.sigma == pytest.approx(FYD) for b in cima)
     assert all(b.eps == pytest.approx(-0.0012) and b.sigma == pytest.approx(-252e3) for b in baixo)
     assert c.eps_s_min == pytest.approx(-0.0012)
+    # início do patamar (εc2 = 2‰ no C30): 0,001 + 0,02·y = 0,002 → y = 0,05 de lado a lado
+    ((xa, ya), (xb, yb)), = c.linha_eps_c2
+    assert sorted([xa, xb]) == pytest.approx([-0.15, 0.15]) and ya == pytest.approx(0.05) == yb
 
 
 def test_secao_linha_neutra_obliqua_e_plano_elu():

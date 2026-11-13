@@ -1,0 +1,276 @@
+"""Seções de verificação do lance e combinação que governa (U.9c; NBR 6118:2023 com a Emenda 1:2026, 15.8.3.3.5,
+15.8.2, 11.3.3.4.3 e 15.3.2; D-226).
+
+Sistema do núcleo de seção (ver `contrato.EsforcoPilar.no_nucleo`): N > 0 compressão; a "direção x" é a do momento
+Mx (altura da seção ao longo de y), a "direção y" a do momento My. Os momentos de 1ª ordem dos extremos têm o sinal
+do diagrama (mesmo sinal = mesma face tracionada), o que a convenção do contrato garante: topo e base são ambos o
+esforço do trecho de cima sobre o de baixo.
+
+Seções de cada combinação (D-226):
+- topo e base: os momentos de 1ª ordem reais dos extremos, com o N de cada extremo. Com o método geral e molas de
+  rotação (U.7c1), cada componente é o de maior valor absoluto entre o do método geral e o de 1ª ordem (HIPÓTESE
+  CONSERVADORA da D-226: a 2ª ordem com molas pode reduzir o momento do extremo abaixo do M1 do pórtico);
+- intermediária: os Md,tot das duas direções juntos (15.8.3.3.5), cada um com o sinal do M1d,A da sua direção.
+  Direção com a 2ª ordem dispensada (λ < λ1): entra o M1d,A com o mínimo (HIPÓTESE CONSERVADORA: o maior momento
+  de 1ª ordem do lance, junto com o Md,tot da outra direção). Verificada com o N do topo e com o N da base (o pior
+  governa), porque a 2ª ordem é calculada com o maior N mas a resistência pode cair com o menor;
+- máximo de 1ª ordem: com carga no lance (momento no vão fora da reta entre os extremos), M1,vão + M2 na direção
+  dela, com M2 = Md,tot − M1d,A (αb = 1 com carga transversal, 15.8.2 b, só nessa direção); na outra direção, o
+  Md,tot dela (HIPÓTESE CONSERVADORA: o máximo da outra direção no mesmo ponto);
+- envoltória mínima (11.3.3.4.3, Figura 11.3, e 15.3.2): elipse com os Md,tot calculados a partir dos M1d,mín de cada
+  direção (duas flexões normais isoladas, mínimos nos dois extremos, logo αb = 1), ou os próprios M1d,mín na direção
+  sem 2ª ordem, calculados com o maior N e verificados com o N do topo e o da base. A norma a define para seção
+  retangular.
+
+A combinação que governa uma seção é a de maior aproveitamento na superfície de interação com N constante (D-224);
+empate fica com a primeira na ordem de entrada.
+Unidades: kN, m, kN·m; fcd em kPa.
+"""
+from __future__ import annotations
+
+import math
+from collections import defaultdict
+from dataclasses import dataclass
+
+from estructo.pilares.esbeltez import (
+    CASO_D_MAIOR_EXTREMO,
+    M1D_MIN_COEF,
+    analisar_direcao,
+    envoltoria_minima,
+    momento_minimo,
+)
+from estructo.pilares.obliqua import METODOS, DirecaoPilar, md_tot_direcao
+from estructo.pilares.pilar_padrao import ForaDoDominio
+
+TOPO, BASE, INTERMEDIARIA, MAXIMO_1A_ORDEM, ENVOLTORIA_MINIMA = (
+    "topo", "base", "intermediaria", "max_1a_ordem", "envoltoria_minima")
+ESTACOES_VERIFICACAO = (TOPO, BASE, INTERMEDIARIA, MAXIMO_1A_ORDEM, ENVOLTORIA_MINIMA)
+
+
+@dataclass(frozen=True)
+class DirecaoLance:
+    """Uma direção de flexão do lance numa combinação. `m1d_a` e `md_tot` em valor absoluto (`md_tot` = `m1d_a`
+    quando a 2ª ordem é dispensada); `m_vao`: maior momento de 1ª ordem ao longo do lance, com sinal, quando há carga
+    no lance; `m_topo_geral`/`m_base_geral`: momentos do método geral nos extremos (com molas)."""
+    m_topo: float
+    m_base: float
+    m1d_a: float
+    md_tot: float
+    m_vao: float | None = None
+    m_topo_geral: float | None = None
+    m_base_geral: float | None = None
+
+    def sinal(self) -> float:
+        """Sinal do M1d,A (o do extremo de maior valor absoluto); positivo sem momento."""
+        m = self.m_topo if abs(self.m_topo) >= abs(self.m_base) else self.m_base
+        return -1.0 if m < 0.0 else 1.0
+
+    def extremo(self, qual: str) -> float:
+        m1, mg = (self.m_topo, self.m_topo_geral) if qual == TOPO else (self.m_base, self.m_base_geral)
+        if mg is not None and abs(mg) > abs(m1):
+            return mg
+        return m1
+
+
+@dataclass(frozen=True)
+class SecaoLance:
+    combinacao: str
+    estacao: str
+    n: float
+    mx: float
+    my: float
+    porque: str
+
+
+def secoes_da_combinacao(combinacao: str, *, n_topo: float, n_base: float, dir_x: DirecaoLance,
+                         dir_y: DirecaoLance) -> tuple[SecaoLance, ...]:
+    """Topo, base, intermediária (com o N do topo e o da base) e, com carga no lance, o máximo de 1ª ordem."""
+    out = [
+        SecaoLance(combinacao, TOPO, n_topo, dir_x.extremo(TOPO), dir_y.extremo(TOPO), "1ª ordem no topo"),
+        SecaoLance(combinacao, BASE, n_base, dir_x.extremo(BASE), dir_y.extremo(BASE), "1ª ordem na base"),
+    ]
+    sx, sy = dir_x.sinal(), dir_y.sinal()
+    ns = [(n_topo, "N do topo")] + ([(n_base, "N da base")] if n_base != n_topo else [])
+    for n, rot in ns:
+        out.append(SecaoLance(combinacao, INTERMEDIARIA, n, sx * dir_x.md_tot, sy * dir_y.md_tot,
+                              f"Md,tot das duas direções juntos (15.8.3.3.5), {rot}"))
+    if dir_x.m_vao is not None or dir_y.m_vao is not None:
+        def no_vao(d: DirecaoLance, s: float) -> float:
+            if d.m_vao is None:
+                return s * d.md_tot
+            return d.m_vao + math.copysign(max(0.0, d.md_tot - d.m1d_a), d.m_vao if d.m_vao != 0.0 else s)
+        for n, rot in ns:
+            out.append(SecaoLance(combinacao, MAXIMO_1A_ORDEM, n, no_vao(dir_x, sx), no_vao(dir_y, sy),
+                                  f"máximo de 1ª ordem no vão + M2 (D-226), {rot}"))
+    return tuple(out)
+
+
+def secoes_envoltoria_minima(combinacao: str, n: float, md_min_xx: float, md_min_yy: float,
+                             n_pontos: int = 24) -> tuple[SecaoLance, ...]:
+    """Pontos da envoltória mínima elíptica (11.3.3.4.3 e 15.3.2) com as componentes `md_min_xx` (Mx) e
+    `md_min_yy` (My), já com a 2ª ordem quando houver."""
+    return tuple(SecaoLance(combinacao, ENVOLTORIA_MINIMA, n, mx, my,
+                            f"envoltória mínima (11.3.3.4.3): Mxx = {md_min_xx:.2f}, Myy = {md_min_yy:.2f} kN·m")
+                 for mx, my in envoltoria_minima(md_min_xx, md_min_yy, n_pontos))
+
+
+@dataclass(frozen=True)
+class SecaoVerificada:
+    secao: SecaoLance
+    aproveitamento: float          # superfície exata, N constante (D-224)
+
+    @property
+    def ok(self) -> bool:
+        return self.aproveitamento <= 1.0 + 1e-9
+
+
+@dataclass(frozen=True)
+class ResultadoLance:
+    verificadas: tuple[SecaoVerificada, ...]
+
+    def governante(self, estacao: str | None = None) -> SecaoVerificada:
+        """A de maior aproveitamento (na `estacao`, se dada); empate fica com a primeira."""
+        cands = [v for v in self.verificadas if estacao is None or v.secao.estacao == estacao]
+        if not cands:
+            raise ValueError(f"nenhuma seção na estação {estacao}")
+        melhor = cands[0]
+        for v in cands[1:]:
+            if v.aproveitamento > melhor.aproveitamento:
+                melhor = v
+        return melhor
+
+    def por_estacao(self) -> dict[str, SecaoVerificada]:
+        """Estação → seção governante, na ordem de `ESTACOES_VERIFICACAO`."""
+        return {e: self.governante(e) for e in ESTACOES_VERIFICACAO
+                if any(v.secao.estacao == e for v in self.verificadas)}
+
+    @property
+    def ok(self) -> bool:
+        return all(v.ok for v in self.verificadas)
+
+
+def verificar_secoes_lance(secao, secoes) -> ResultadoLance:
+    """Aproveitamento de cada seção (uma varredura da curva Mx-My por valor de N)."""
+    from estructo.concreto.secao.elu import aproveitamentos_n_constante
+
+    secoes = list(secoes)
+    grupos = defaultdict(list)
+    for k, s in enumerate(secoes):
+        grupos[s.n].append(k)
+    u = [0.0] * len(secoes)
+    for n, ks in grupos.items():
+        for k, a in zip(ks, aproveitamentos_n_constante(secao, n, [(secoes[k].mx, secoes[k].my) for k in ks])):
+            u[k] = a
+    return ResultadoLance(tuple(SecaoVerificada(s, a) for s, a in zip(secoes, u)))
+
+
+# --- lance com o pilar-padrão ----------------------------------------------------------------------------------
+def _propriedades(secao):
+    """(A, Ixx, Iyy centrais, altura em y, largura em x) da seção bruta."""
+    a, sx, sy, ixx, iyy, _ = secao.momentos_de_area()
+    xc, yc = sy / a, sx / a
+    ext = secao.extremos()
+    return (a, ixx - a * yc * yc, iyy - a * xc * xc, float(ext[:, 1].max() - ext[:, 1].min()),
+            float(ext[:, 0].max() - ext[:, 0].min()))
+
+
+def _retangulo_simetrico(secao) -> tuple[bool, bool]:
+    """(retângulo de lados paralelos aos eixos centrado na origem, armadura simétrica nos dois eixos)."""
+    import numpy as np
+
+    ret = False
+    if len(secao.contornos) == 1 and not secao.furos and len(secao.contornos[0]) == 4:
+        c = np.asarray(secao.contornos[0])
+        ret = (len(set(np.round(c[:, 0], 9))) == 2 and len(set(np.round(c[:, 1], 9))) == 2
+               and abs(c[:, 0].max() + c[:, 0].min()) < 1e-9 and abs(c[:, 1].max() + c[:, 1].min()) < 1e-9)
+    chaves = {(round(b.x, 6), round(b.y, 6), b.bitola_mm) for b in secao.barras}
+    sim = all((sx * x, sy * y, f) in chaves for x, y, f in chaves for sx, sy in ((-1, 1), (1, -1)))
+    return ret, sim
+
+
+def _tem_carga_no_vao(m_t: float, m_b: float, m_v: float, frac: float) -> bool:
+    """O momento do vão se afasta da reta entre base e topo (carga transversal nesta direção)."""
+    lin = m_b + (m_t - m_b) * frac
+    return abs(m_v - lin) > 1e-6 * max(1.0, abs(m_t), abs(m_b), abs(m_v))
+
+
+def analisar_lance_pilar_padrao(lance, esforcos, rotacao: float, *, metodo: str, gama_f3: float = 1.1, caso_d: str = CASO_D_MAIOR_EXTREMO,
+                                altera_mb_tqs: bool = False, m1d_min_coef: tuple[float, float] = M1D_MIN_COEF,
+                                n_pontos_envoltoria: int = 24,
+                                verificar: bool = True):
+    """Seções de verificação de todas as combinações de ELU do `lance` (`contrato.LancePilar`) com a 2ª ordem
+    local pelo pilar-padrão (`metodo` do `obliqua`), e a combinação que governa cada seção.
+
+    Domínio da 15.8.3.3.5 (como em `obliqua.segunda_ordem_obliqua`): seção retangular e armadura simétrica nos
+    dois eixos, conferidas na própria seção (recusa com ForaDoDominio); seção constante no lance por construção
+    (`LancePilar` tem uma seção).
+    `esforcos`: `EsforcoPilar` do lance (estações "topo" e "base" obrigatórias por combinação; "intermediaria",
+    se houver, é o momento de 1ª ordem num ponto do vão: a direção em que ele sai da reta entre base e topo tem
+    carga no lance, com αb = 1 (15.8.2 b) e a seção do máximo de 1ª ordem; a outra direção segue sem). Nd da 2ª ordem = o
+    maior N de compressão entre topo e base. Combinação sem compressão: sem 2ª ordem nem envoltória mínima (o
+    momento mínimo da 11.3.3.4.3 é de pilar comprimido). Fora do domínio do método (λ > 90 etc.) o pilar-padrão
+    recusa (ForaDoDominio): fica para o método geral.
+    Devolve (secoes, ResultadoLance | None)."""
+    if metodo not in METODOS:
+        raise ValueError(f"método desconhecido: {metodo}")
+    secao = lance.secao
+    ret, sim = _retangulo_simetrico(secao)
+    if not ret:
+        raise ForaDoDominio("15.8.3.3.5 só para seção retangular")
+    if not sim:
+        raise ForaDoDominio("armadura não simétrica nos dois eixos")
+    a, ixx, iyy, h_y, h_x = _propriedades(secao)
+    fcd = secao.concreto.fcd
+    por_comb: dict[str, dict[str, object]] = {}
+    cotas: dict[str, dict[str, float]] = {}
+    for e in esforcos:
+        if e.estado_limite != "ELU" or e.lance != lance.id:
+            continue
+        d = por_comb.setdefault(e.combinacao, {})
+        if e.estacao in d:
+            raise ValueError(f"{lance.id}: estação {e.estacao} repetida na combinação {e.combinacao}")
+        d[e.estacao] = e.no_nucleo(rotacao)
+        cotas.setdefault(e.combinacao, {})[e.estacao] = e.cota
+    secoes = []
+    for comb, d in por_comb.items():
+        if TOPO not in d or BASE not in d:
+            raise ValueError(f"{lance.id}: combinação {comb} sem topo ou sem base")
+        (n_t, mx_t, my_t), (n_b, mx_b, my_b) = d[TOPO], d[BASE]
+        vao = d.get(INTERMEDIARIA)
+        cota_vao = cotas[comb].get(INTERMEDIARIA)
+        frac = (cota_vao - lance.cota_base) / lance.comprimento if vao else 0.0
+        nd = max(n_t, n_b)
+        dirs, minimos = [], []
+        for (m_t, m_b, m_v), h, inercia, le, beta_pos in (
+                ((mx_t, mx_b, vao[1] if vao else None), h_y, ixx, lance.le_x, math.pi / 2.0),
+                ((my_t, my_b, vao[2] if vao else None), h_x, iyy, lance.le_y, 0.0)):
+            if m_v is not None and not _tem_carga_no_vao(m_t, m_b, m_v, frac):
+                m_v = None                       # sem carga nesta direção: o vão está na reta dos extremos
+            if nd <= 0.0:
+                m_a = max(abs(m_t), abs(m_b))
+                dirs.append(DirecaoLance(m_t, m_b, m_a, m_a, m_v))
+                continue
+            esb = analisar_direcao(nd=nd, m_topo=m_t, m_base=m_b, h=h, inercia=inercia, area=a, le=le, fcd=fcd,
+                                   cargas_transversais=m_v is not None, caso_d=caso_d, altera_mb_tqs=altera_mb_tqs,
+                                   m1d_min_coef=m1d_min_coef)
+            m_ref = m_t if abs(m_t) >= abs(m_b) else m_b
+            beta = beta_pos if m_ref >= 0.0 else beta_pos + math.pi
+            if esb.dispensa:
+                md, md_min = esb.m1d_a, esb.m1d_min
+            else:
+                dp = DirecaoPilar(h=h, le=le, lam=esb.lam, alfa_b=esb.alfa_b, m1d_a=esb.m1d_a, m_topo=m_t,
+                                  m_base=m_b)
+                md = md_tot_direcao(metodo, dp, nd=nd, ac=a, fcd=fcd, secao=secao, beta=beta, gama_f3=gama_f3)
+                dmin = DirecaoPilar(h=h, le=le, lam=esb.lam, alfa_b=1.0, m1d_a=momento_minimo(nd, h, m1d_min_coef),
+                                    m_topo=esb.m1d_min, m_base=esb.m1d_min)
+                md_min = md_tot_direcao(metodo, dmin, nd=nd, ac=a, fcd=fcd, secao=secao, beta=beta_pos,
+                                        gama_f3=gama_f3)
+            dirs.append(DirecaoLance(m_t, m_b, esb.m1d_a, md, m_v))
+            minimos.append(md_min)
+        secoes.extend(secoes_da_combinacao(comb, n_topo=n_t, n_base=n_b, dir_x=dirs[0], dir_y=dirs[1]))
+        if nd > 0.0:                             # momentos com o maior N; verificada com o N do topo e o da base
+            for n in ([n_t, n_b] if n_b != n_t else [n_t]):
+                if n > 0.0:
+                    secoes.extend(secoes_envoltoria_minima(comb, n, minimos[0], minimos[1], n_pontos_envoltoria))
+    secoes = tuple(secoes)
+    return secoes, (verificar_secoes_lance(secao, secoes) if verificar else None)

@@ -22,7 +22,8 @@ def test_combinacoes_escritas_a_mao():
     # Para cada principal: permanentes com 1,4 e com 1,0 (favoráveis); demais variáveis com ψ0 e fora (ação variável
     # favorável não entra). Sem vento: 1,4G + 1,4Q e 1,0G + 1,4Q. Para cada vento: Q principal com 0,84V (1,4·0,6),
     # nas duas versões de G (sem o vento repete as de cima); vento principal com 0,7Q (1,4·0,5) e sem Q, nas duas
-    # versões de G. Total 2 + 2·6 = 14.
+    # versões de G. Total 2 + 2·6 = 14, mais só as permanentes (1,4G e 1,0G), em que Q e o vento, favoráveis, saem
+    # (NBR 8681, 5.1.3.1; faltava até 13/11/2026, achado da frente de Análise): 16.
     esperado = [
         {"G": 1.4, "Q": 1.4, "peso próprio": 1.4},
         {"G": 1.0, "Q": 1.4, "peso próprio": 1.0},
@@ -36,6 +37,7 @@ def test_combinacoes_escritas_a_mao():
             {"G": 1.0, "Q": 0.7, v: 1.4, "peso próprio": 1.0},
             {"G": 1.0, v: 1.4, "peso próprio": 1.0},
         ]
+    esperado += [{"G": 1.4, "peso próprio": 1.4}, {"G": 1.0, "peso próprio": 1.0}]
     assert [parcelas(c) for c in elu] == esperado
     assert [c.nome.endswith("(permanentes favoráveis)") for c in elu] == [x["G"] == 1.0 for x in esperado]
     car = [parcelas(c) for c in combs if c.finalidade == cg.CARACTERISTICA]
@@ -43,6 +45,7 @@ def test_combinacoes_escritas_a_mao():
     for v in ("V0", "V90"):
         esperado += [{"G": 1, "Q": 1, v: 0.6, "peso próprio": 1}, {"G": 1, "Q": 0.5, v: 1, "peso próprio": 1},
                      {"G": 1, v: 1, "peso próprio": 1}]                  # G + V: a da tração geotécnica
+    esperado += [{"G": 1, "peso próprio": 1}]                           # só as permanentes (5.1.3.1)
     assert car == esperado
     freq = [parcelas(c) for c in combs if c.finalidade == cg.FREQUENTE]
     # G + ψ1·Q (ψ2 do vento = 0, então a de Q principal com vento repete a primeira e sai); G + ψ2·Q + ψ1·V
@@ -123,3 +126,13 @@ def test_psi_informado_e_recusas():
         cg.CasoCarga("X", "sísmico")
     with pytest.raises(ValueError, match="mesmo nome"):
         cg.gerar([G, G])
+
+
+def test_so_permanentes_sem_vento():
+    """Caso da frente de Análise (13/11/2026): PP, G e Q sem vento. NBR 8681, 5.1.3.1 (variável favorável não entra):
+    ELU = 1,4G + 1,4Q; 1,0G + 1,4Q; 1,4G; 1,0G (γg = 1,4 desfavorável e 1,0 favorável, γq = 1,4)."""
+    G = cg.CasoCarga("G", cg.PERMANENTE, {"P1": Esforcos(N=100)})
+    Q = cg.CasoCarga("Q", cg.VARIAVEL, {"P1": Esforcos(N=-40)})
+    combs, _ = cg.gerar([G, Q], finalidades=(cg.ELU,), com_peso_proprio=False)
+    assert [parcelas(c) for c in combs] == [{"G": 1.4, "Q": 1.4}, {"G": 1.0, "Q": 1.4}, {"G": 1.4}, {"G": 1.0}]
+    assert [c.carregamento.esforcos["P1"].N for c in combs] == pytest.approx([84.0, 44.0, 140.0, 100.0])

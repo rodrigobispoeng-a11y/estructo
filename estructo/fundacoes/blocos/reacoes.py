@@ -25,9 +25,16 @@ inventadas: a solução usa a pseudoinversa e a parcela da carga sem rigidez sai
 R2 sem tração (Q.3b2a): estacas que não resistem à tração saem do sistema (rigidez axial nula), uma por passo (a
 mais tracionada), e voltam, uma por passo, se o deslocamento do bloco as comprimir; repete-se até o conjunto ativo não
 mudar (método do conjunto ativo). A estaca desligada fica com reação axial nula; a mola transversal, se houver,
-continua (a estaca segue embutida no bloco e no solo, hipótese D-243). Se ao desligar estacas o sistema perde rigidez
+continua (a estaca segue embutida no bloco e no solo, D-243, decidida em 13/11/2026). Se ao desligar estacas o sistema perde rigidez
 que tinha com todas (mecanismo), a resultante saiu do contorno das estacas comprimidas: tombamento, recusado com
 `ForaDoDominio` e a explicação, em vez de jogar a carga na parcela não absorvida.
+
+R2 com cabeça engastada (Q.3b2): em cada direção t normal ao eixo, a cabeça tem a rigidez 2×2 do contrato
+[H; M] = [kt, k_acop; k_acop, k_rot]·[δt; φs], com δt = a_tᵀU, φs = r_sᵀU, a_t = [t; p × t], r_s = [0; s] e
+s = t × d (giro que desloca para −t o eixo abaixo da cabeça). No equilíbrio do bloco entram kt·a_t·a_tᵀ
++ k_acop·(a_t·r_sᵀ + r_s·a_tᵀ) + k_rot·r_s·r_sᵀ (mesma montagem das molas, agora com o grau de liberdade de rotação da cabeça). A estaca recebe a
+força H·t e o momento M·s; a matriz 2×2 tem de ser positiva (kt·k_rot ≥ k_acop²). Estaca desligada por tração
+mantém a rigidez transversal e à rotação (D-243).
 """
 from __future__ import annotations
 
@@ -50,6 +57,7 @@ class ReacaoEstaca:
     id: str
     normal: float                                # kN, compressão > 0 (força que o bloco aplica na estaca, axial)
     transversal: tuple[float, float, float] = (0.0, 0.0, 0.0)   # kN, força do bloco na estaca, normal ao eixo
+    momento: tuple[float, float, float] = (0.0, 0.0, 0.0)       # kN·m, momento do bloco na cabeça engastada (Q.3b2)
     parcelas: dict = field(default_factory=dict)  # R1: {"N/n", "Mu", "Mv"} em kN, para o "Por quê?"
 
 
@@ -108,6 +116,8 @@ def _limpo(v) -> tuple[float, ...]:
 def nokkentved(bloco: Bloco, carga: Carregamento) -> ResultadoReacoes:
     """R1. Recusa estaca inclinada e estacas de diâmetro ou rigidez diferentes (fora das hipóteses do método)."""
     est = bloco.estacas
+    if any(e.rigidez_rotacao > 0 for e in est):
+        raise ForaDoDominio("Nokkentved supõe estacas articuladas; há cabeça engastada (use o bloco rígido de 6 GL)")
     if any(abs(e.inclinacao) > 1e-9 for e in est):
         raise ForaDoDominio("Nokkentved supõe estacas verticais; há estaca inclinada (use o bloco rígido de 6 GL)")
     if len({round(e.diametro, 6) for e in est}) > 1 or len({e.k_axial() for e in est}) > 1:
@@ -171,7 +181,7 @@ def rigidezes(bloco: Bloco) -> tuple[list[float], list[str]]:
             raise ValueError(f"{bloco.id}: rigidez axial deve ser positiva")
         return ks, []
     if all(k is None for k in ks):
-        com_mola = [e.id for e in bloco.estacas if e.rigidez_transversal > 0]
+        com_mola = [e.id for e in bloco.estacas if e.rigidez_transversal > 0 or e.rigidez_rotacao > 0]
         if com_mola:      # a área (m²) não se compara com uma mola em kN/m: não se inventa a proporção
             raise ValueError(f"{bloco.id}: mola transversal nas estacas {', '.join(com_mola)} exige rigidez axial "
                              "informada (kN/m ou E e comprimento) em todas as estacas")
@@ -236,12 +246,20 @@ def _rigido_6gl(bloco: Bloco, carga: Carregamento, desligadas: set[str]) -> tupl
         a = np.concatenate([d, np.cross(p, d)])
         K += k * np.outer(a, a)
         trans = []
-        if e.rigidez_transversal > 0:
+        kt, ka, kr = e.rigidez_transversal, e.rigidez_acoplada, e.rigidez_rotacao
+        if kt < 0 or kr < 0:
+            raise ValueError(f"{bloco.id}, {e.id}: rigidez transversal e à rotação devem ser ≥ 0")
+        if kt > 0 or kr > 0:
+            if kt * kr < ka * ka - TOL * max(kt * kr, ka * ka, TOL):
+                raise ValueError(f"{bloco.id}, {e.id}: rigidez da cabeça [kt, k_acop; k_acop, k_rot] não é positiva")
             for t in _normais(d):
                 at = np.concatenate([t, np.cross(p, t)])
-                K += e.rigidez_transversal * np.outer(at, at)
-                trans.append((t, at))
-        vetores.append((k, a, e.rigidez_transversal, trans))
+                rs = np.concatenate([np.zeros(3), np.cross(t, d)])
+                K += kt * np.outer(at, at) + ka * (np.outer(at, rs) + np.outer(rs, at)) + kr * np.outer(rs, rs)
+                trans.append((t, at, rs))
+        elif ka:
+            raise ValueError(f"{bloco.id}, {e.id}: rigidez acoplada sem rigidez transversal nem à rotação")
+        vetores.append((k, a, (kt, ka, kr), trans))
     carga6 = np.concatenate([F, M])
     # pseudoinversa com corte relativo: direções sem rigidez não recebem carga (ver o cabeçalho)
     w, V = np.linalg.eigh(K)
@@ -252,13 +270,15 @@ def _rigido_6gl(bloco: Bloco, carga: Carregamento, desligadas: set[str]) -> tupl
     nao = carga6 - K @ U
     reacoes = []
     encurtamento = {}
-    for e, (k, a, kt, trans) in zip(bloco.estacas, vetores):
+    for e, (k, a, (kt, ka, kr), trans) in zip(bloco.estacas, vetores):
         encurtamento[e.id] = float(a @ U)                 # encurtamento axial da cabeça (> 0 comprime)
         C = k * float(a @ U)
-        H = np.zeros(3)
-        for t, at in trans:
-            H += kt * float(at @ U) * t
-        reacoes.append(ReacaoEstaca(e.id, C, _limpo(H)))
+        H, Mc = np.zeros(3), np.zeros(3)
+        for t, at, rs in trans:
+            dt, fs = float(at @ U), float(rs @ U)
+            H += (kt * dt + ka * fs) * t
+            Mc += (ka * dt + kr * fs) * rs[3:]
+        reacoes.append(ReacaoEstaca(e.id, C, _limpo(H), momento=_limpo(Mc)))
     f_nao, m_nao = _limpo(nao[:3]), _limpo(nao[3:])
     if any(f_nao):
         avisos.append("força horizontal não absorvida pelo estaqueamento (estacas verticais sem rigidez "

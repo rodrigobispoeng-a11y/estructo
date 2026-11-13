@@ -28,11 +28,38 @@ def criar(nome: str):
         comb = os.environ.get("ESTRUCTO_COMB_PILAR")     # índice da combinação mostrada
         if comb:
             tela.combinacao.setCurrentIndex(int(comb))
+        mapa = os.environ.get("ESTRUCTO_MAPA_PILAR")     # índice do mapa de cores (critério de Pilares)
+        if mapa:
+            tela.mapa_cores.setCurrentIndex(int(mapa))
+        return tela
+    if nome == "calculadora_pilar":             # U.12e: calculadora de pilar isolado (aba Calculadora)
+        from estructo_ui.janelas.calculadora_pilar import JanelaCalculadoraPilar
+        tela = JanelaCalculadoraPilar(perfil="TQS")
+        for campo, v in (("le_x", 2.8), ("le_y", 2.8), ("n", 1200.0), ("mx_topo", -40.0), ("my_topo", 25.0),
+                         ("mx_base", 20.0), ("my_base", -10.0), ("vx", 15.0), ("vy", 40.0)):
+            getattr(tela, campo).definir_valor(v)
+        tela.recalcular()
+        tela.resize(1300, 800)
+        return tela
+    if nome == "calculadora_pilar_torcao":      # U.10c2: estribo automático com torção
+        from estructo_ui.janelas.calculadora_pilar import JanelaCalculadoraPilar
+        tela = JanelaCalculadoraPilar(perfil="TQS")
+        for campo, v in (("le_x", 2.8), ("le_y", 2.8), ("n", 1200.0), ("mx_topo", -40.0), ("my_topo", 25.0),
+                         ("mx_base", 20.0), ("my_base", -10.0), ("vx", 15.0), ("vy", 80.0), ("t", 12.0)):
+            getattr(tela, campo).definir_valor(v)
+        tela.estribo.setCurrentIndex(0)
+        tela.recalcular()
+        tela.resize(1300, 900)
         return tela
     if nome == "bloco":                         # Q.8a: visualizador do bloco isolado com o exemplo de 4 estacas
         from estructo_ui.blocos.visualizador import exemplo
         tela = exemplo()
         tela.resize(1500, 900)
+        return tela
+    if nome == "calculadora_bloco":             # P.12c: calculadora de bloco isolado (aba Calculadora)
+        from estructo_ui.blocos.calculadora import CalculadoraBloco
+        tela = CalculadoraBloco()
+        tela.resize(1700, 950)
         return tela
     if nome == "amostra":
         from estructo_ui.amostra_tema import AmostraTema

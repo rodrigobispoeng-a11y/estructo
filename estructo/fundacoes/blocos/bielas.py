@@ -124,7 +124,9 @@ class No:
                                      # tracionada) ou "arranque" (base sob a parte tracionada do pilar)
     dono: str                        # id do pilar ou da estaca
     forca: tuple[float, float, float] = (0.0, 0.0, 0.0)   # força externa (kN)
-    area: float = 0.0                # m², área da sub-região do pilar ou da estaca
+    area: float = 0.0                # m², área da sub-região do pilar ou da estaca (ou da barra do arranque)
+    bitola: float = 0.0              # mm, barra do arranque vinda do pilar (Q.5d3); 0 = tensão linear provisória
+    fyk: float = 0.0                 # MPa, aço dessa barra
 
 
 @dataclass(frozen=True)
@@ -186,6 +188,141 @@ def _resultante(sub, c0, c1, c2) -> tuple[float, float, float, float]:
     return F, mx / F, my / F, g.a
 
 
+def _dentro(poli, x: float, y: float, tol: float = 1e-6) -> bool:
+    """Ponto no polígono simples (paridade de cruzamentos) ou a menos de `tol` do contorno."""
+    n, dentro = len(poli), False
+    for k in range(n):
+        (x0, y0), (x1, y1) = poli[k], poli[(k + 1) % n]
+        dx, dy = x1 - x0, y1 - y0
+        L2 = dx * dx + dy * dy
+        t = 0.0 if L2 == 0 else min(1.0, max(0.0, ((x - x0) * dx + (y - y0) * dy) / L2))
+        if math.hypot(x - x0 - t * dx, y - y0 - t * dy) <= tol:
+            return True
+        if (y0 > y) != (y1 > y) and x < x0 + (y - y0) * dx / dy:
+            dentro = not dentro
+    return dentro
+
+
+def _partes_com_aco(pid, poli, ref, N, Mx, My, arr, comb) -> tuple[list, dict]:
+    """Q.5d3: partes da seção do pilar com o arranque vindo do dimensionamento do pilar. Cada barra tracionada vira uma
+    parte com a força do aço (negativa, na posição da barra); a compressão (concreto e barras comprimidas) é o resto,
+    por estática: Nc = N − ΣFt, ∫x·σc = My − ΣFt·x, ∫y·σc = −Mx − ΣFt·y (convenção do cabeçalho).
+    Hipótese D-244 (conservadora no sentido de não inventar a zona comprimida do ELU, que o contrato não traz): a
+    compressão é repartida pelas sub-regiões comprimidas da tensão linear desse resto (`dividir_secao`), com as forças
+    corrigidas pelo menor ajuste (mínimos quadrados) que reproduz exatamente (Nc, ∫x·σc, ∫y·σc); se o ajuste deixar
+    alguma parte sem compressão, um nó só na resultante. Devolve as partes (F, x, y, área) e {índice: barra}."""
+    fs = arr.forcas[comb]
+    if len(fs) != len(arr.barras):
+        raise ValueError(f"pilar {pid}: arranque com {len(fs)} forças para {len(arr.barras)} barras ({comb})")
+    rel = [(b.x - ref[0], b.y - ref[1]) for b in arr.barras]
+    fora = [k + 1 for k, (x, y) in enumerate(rel) if not _dentro(poli, x, y)]
+    if fora:
+        raise ValueError(f"pilar {pid}: barra(s) {fora} do arranque fora da seção; conferir a origem do bloco "
+                         "(`arranque.no_bloco`)")
+    trac = arr.tracionadas(comb)
+    Nc = N - sum(fs[i] for i in trac)
+    Sx = My - sum(fs[i] * rel[i][0] for i in trac)
+    Sy = -Mx - sum(fs[i] * rel[i][1] for i in trac)
+    if Nc <= 1e-9:
+        raise ForaDoDominio(f"pilar {pid}: sem compressão na seção com o arranque de {comb}")
+    xr, yr = Sx / Nc, Sy / Nc
+    if not _dentro(poli, xr, yr, 1e-4):
+        raise ForaDoDominio(f"pilar {pid}: a resultante de compressão com o arranque de {comb} cai fora da seção "
+                            f"({xr:.3f}; {yr:.3f}); os esforços do bloco e os da base do pilar não conferem")
+    c0, c1, c2, _, _ = _sigma_linear(poli, Nc, -Sy, Sx)
+    comp = poli if abs(c1) + abs(c2) < 1e-12 else recortar(poli, -c1, -c2, c0)
+    regioes = [s_ for s_ in dividir_secao(comp)] if len(comp) >= 3 and integrais(comp).a > 1e-12 else []
+    base = [pt for pt in (_resultante(s_, c0, c1, c2) for s_ in regioes) if pt[0] > 1e-9]
+    zona = getattr(arr, "zonas", {}).get(comb)
+    # Q.5d4 (D-244 decidida): zona comprimida do ELU do pilar; seção vazada (furos) fica na hipótese da D-244 até o
+    # PilarNoBloco ter furos (a integral por sub-região contaria concreto no furo)
+    if zona is not None and zona.poligonos and not zona.furos:
+        base_zona = _partes_da_zona(zona, ref, arr, fs)
+        if base_zona:
+            base = base_zona
+    partes = [(Nc, xr, yr, integrais(comp).a if regioes else integrais(poli).a)]
+    if len(base) > 1:
+        A = np.array([[1.0] * len(base), [x for _, x, _, _ in base], [y for _, _, y, _ in base]])
+        f0 = np.array([F for F, *_ in base])
+        alvo = np.array([Nc, Sx, Sy])
+        F = f0 + np.linalg.lstsq(A, alvo - A @ f0, rcond=None)[0]
+        if F.min() < 0:                                   # mínimo de |F − f0|² com A·F = alvo e F ≥ 0 (programa
+            r = minimize(lambda v: float((v - f0) @ (v - f0)), np.clip(F, 0, None), jac=lambda v: 2 * (v - f0),
+                         method="SLSQP", bounds=[(0, None)] * len(f0),        # quadrático pequeno)
+                         constraints=[{"type": "eq", "fun": lambda v: A @ v - alvo, "jac": lambda v: A}],
+                         options={"ftol": 1e-14, "maxiter": 200})
+            F = np.where(r.x < 1e-9 * Nc, 0.0, r.x)
+        if np.linalg.norm(A @ F - alvo) <= 1e-7 * (1 + Nc) and F.max() > 0:
+            usados = [(float(Fk), x, y, a) for Fk, (_, x, y, a) in zip(F, base) if Fk > 0.05 * Nc]
+            # parte com menos de 5 % de Nc sai (nó quase sem compressão não leva o cortante pelas bielas); refaz o
+            # ajuste exato só nos nós que ficaram
+            if len(usados) > 1:
+                A2 = np.array([[1.0] * len(usados), [u[1] for u in usados], [u[2] for u in usados]])
+                F2 = np.array([u[0] for u in usados])
+                F2 = F2 + np.linalg.lstsq(A2, alvo - A2 @ F2, rcond=None)[0]
+                if F2.min() > 0 and np.linalg.norm(A2 @ F2 - alvo) <= 1e-9 * (1 + Nc):
+                    partes = [(float(Fk), x, y, a) for Fk, (_, x, y, a) in zip(F2, usados)]
+        if len(partes) == 1:                              # resultante fora do alcance das sub-regiões: o mesmo
+            # arranjo, com as forças da tensão linear na proporção, transladado para a resultante e encolhido em
+            # torno dela até caber na seção (Σ F·(p − r) = 0 se mantém, então a resultante fica exata)
+            Fb = f0 * Nc / f0.sum()
+            c = (Fb @ A[1:].T) / Nc
+            for t in (1.0 / 2 ** k for k in range(30)):
+                pos = [(xr + t * (x - c[0]), yr + t * (y - c[1])) for _, x, y, _ in base]
+                if all(_dentro(poli, *q) for q in pos):
+                    partes = [(float(Fk), q[0], q[1], a * t * t) for Fk, q, (_, _, _, a) in zip(Fb, pos, base)]
+                    break
+    barras = {}
+    for i in trac:
+        b = arr.barras[i]
+        barras[len(partes)] = b
+        partes.append((fs[i], rel[i][0], rel[i][1], math.pi * (b.bitola_mm / 1000) ** 2 / 4))
+    return partes, barras
+
+
+def _integrar(sub, sigma, n: int = 24) -> tuple[float, float, float]:
+    """(F, ∫x·σ, ∫y·σ) de σ(x, y) sobre o polígono pela regra do ponto médio numa grade n × n da caixa envolvente
+    (exata para σ constante em polígono de lados alinhados à grade; o ajuste final da treliça fecha o equilíbrio)."""
+    xs, ys = [p[0] for p in sub], [p[1] for p in sub]
+    x0, x1, y0, y1 = min(xs), max(xs), min(ys), max(ys)
+    hx, hy = (x1 - x0) / n, (y1 - y0) / n
+    F = Sx = Sy = 0.0
+    for i in range(n):
+        for j in range(n):
+            x, y = x0 + (i + 0.5) * hx, y0 + (j + 0.5) * hy
+            if _dentro(sub, x, y, 0.0):
+                f = sigma(x, y) * hx * hy
+                F, Sx, Sy = F + f, Sx + f * x, Sy + f * y
+    return F, Sx, Sy
+
+
+def _partes_da_zona(zona, ref, arr, fs) -> list[tuple[float, float, float, float]]:
+    """Q.5d4: partes comprimidas pela zona do ELU (`ZonaComprimidaBase`, eixos do bloco): cada polígono comprimido é
+    dividido (`dividir_secao`) e cada sub-região recebe a integral da parábola-retângulo (17.2.2) no plano de
+    deformação, menos As·σc nas barras dentro dela (o concreto que a barra ocupa, como no equilíbrio do pilar) e mais
+    a força das barras comprimidas dela (As·σs). Coordenadas relativas ao ponto de referência do pilar."""
+    sig = lambda x, y: float(zona.concreto.tensao(zona.eps(x + ref[0], y + ref[1])))
+    partes = []
+    usadas = set()
+    for poli_z in zona.poligonos:
+        rel = [(x - ref[0], y - ref[1]) for x, y in poli_z]
+        if len(rel) < 3 or integrais(rel).a < 1e-12:
+            continue
+        for sub in dividir_secao(rel):
+            F, Sx, Sy = _integrar(sub, sig)
+            for k, (b, f) in enumerate(zip(arr.barras, fs)):
+                if f <= 0 or k in usadas:
+                    continue
+                bx, by = b.x - ref[0], b.y - ref[1]
+                if _dentro(sub, bx, by):
+                    usadas.add(k)
+                    liquida = f - math.pi * (b.bitola_mm / 1000) ** 2 / 4 * sig(bx, by)
+                    F, Sx, Sy = F + liquida, Sx + liquida * bx, Sy + liquida * by
+            if F > 1e-9:
+                partes.append((F, Sx / F, Sy / F, integrais(sub).a))
+    return partes
+
+
 def d_linha_padrao(bloco: Bloco, phi: float = 0.025) -> float:
     """Cota do eixo do tirante (D-202 e PADRAO-DESENHO-BLOCOS: barras apoiadas sobre as cabeças das estacas):
     max(cobrimento, embutimento) + φ/2 (hipótese, φ = 25 mm)."""
@@ -193,15 +330,21 @@ def d_linha_padrao(bloco: Bloco, phi: float = 0.025) -> float:
 
 
 def montar(bloco: Bloco, carga: Carregamento, reacoes: ResultadoReacoes, beta: float = 0.85,
-           d_linha: float | None = None, tirantes: str = "contorno", tg_min: float = TG_MIN) -> ModeloBT:
+           d_linha: float | None = None, tirantes: str = "contorno", tg_min: float = TG_MIN,
+           arranques: dict | None = None) -> ModeloBT:
     """B3, passos 1 a 3 do cabeçalho. `reacoes` deve vir do mesmo carregamento sem o peso próprio (o peso próprio vai
-    direto às estacas e não passa pelas bielas, D-206)."""
+    direto às estacas e não passa pelas bielas, D-206). `arranques`: id do pilar → `ArranquePilar` no sistema do bloco
+    (`arranque.no_bloco`); com a combinação `carga.nome`, a parte tracionada do pilar vem das barras (Q.5d3)."""
     if carga.com_peso_proprio:
         raise ValueError("a treliça usa só as cargas dos pilares: passe o carregamento sem o peso próprio")
     dl = d_linha_padrao(bloco) if d_linha is None else d_linha
     d = bloco.altura - dl
     z_top = dl + beta * d
     avisos = list(reacoes.avisos)
+    if any(any(r.momento) for r in reacoes.estacas):     # Q.3b2: a treliça apoia as estacas só por força
+        raise ForaDoDominio("estacas com a cabeça engastada recebem momento do bloco; a treliça B3 apoia as estacas "
+                            "só por força (nó articulado) e não fecha o equilíbrio: modelo de bielas com engaste "
+                            "fica para o Q.5d2")
     pilares = {p.id: p for p in bloco.pilares}
     if any(reacoes.nao_absorvido_momento) and len(carga.esforcos) > 1:
         raise ForaDoDominio("momento não absorvido pelas estacas com mais de um pilar: prever travamento antes")
@@ -230,6 +373,7 @@ def montar(bloco: Bloco, carga: Carregamento, reacoes: ResultadoReacoes, beta: f
     n_abs = sum(abs(e.N) for e in carga.esforcos.values())
     pesos = {pid: (abs(e.N) / n_abs if n_abs > 0 else 1.0 / len(carga.esforcos)) for pid, e in carga.esforcos.items()}
     nos: list[No] = []
+    provisorio = False
     for pid, e in carga.esforcos.items():
         p = pilares[pid]
         poli = [(x - p.x, y - p.y) for x, y in p.contorno()]
@@ -242,17 +386,16 @@ def montar(bloco: Bloco, carga: Carregamento, reacoes: ResultadoReacoes, beta: f
             Mx -= reacoes.nao_absorvido_momento[0]
             My -= reacoes.nao_absorvido_momento[1]
             T -= reacoes.nao_absorvido_momento[2]
-        c0, c1, c2, _, _ = _sigma_linear(poli, e.N, Mx, My)
-        # D-204: a parte comprimida (σ ≥ 0) e a tracionada da seção são divididas separadamente; a tracionada vira
-        # nós de arranque (força para cima), ancorados por barras verticais até a cota do tirante (Q.5d)
-        if abs(c1) + abs(c2) < 1e-12:
-            comp, trac = (poli, []) if c0 >= 0 else ([], poli)
+        arr_p = (arranques or {}).get(pid)
+        if arr_p is not None and carga.nome not in arr_p.forcas:
+            avisos.append(f"pilar {pid}: o arranque não tem a combinação {carga.nome}; tensão linear provisória")
+            arr_p = None
+        barras_aco: dict = {}
+        if arr_p is not None:
+            partes, barras_aco = _partes_com_aco(pid, poli, (p.x, p.y), e.N, Mx, My, arr_p, carga.nome)
         else:
-            comp = recortar(poli, -c1, -c2, c0)               # c0 + c1·x + c2·y ≥ 0
-            trac = recortar(poli, c1, c2, -c0)
-        regioes = [s for p_ in (comp, trac) if len(p_) >= 3 and integrais(p_).a > 1e-12 for s in dividir_secao(p_)]
-        partes = [_resultante(s_, c0, c1, c2) for s_ in regioes]
-        partes = [pt for pt in partes if abs(pt[0]) > 1e-9]
+            partes = _partes_lineares(poli, e.N, Mx, My)
+            provisorio = provisorio or any(F < -1e-9 for F, *_ in partes)
         if not partes:
             raise ForaDoDominio(f"pilar {pid} sem carga axial na seção")
         portadoras = [pt for pt in partes if pt[0] > 0] or partes
@@ -263,18 +406,30 @@ def montar(bloco: Bloco, carga: Carregamento, reacoes: ResultadoReacoes, beta: f
         xc = sum(x * abs(F) for F, x, _, _ in portadoras) / Ftot
         yc = sum(y * abs(F) for F, _, y, _ in portadoras) / Ftot
         T_bin = T - (e.Vy * xc - e.Vx * yc)
-        r2 = sum(((x - xc) ** 2 + (y - yc) ** 2) * abs(F) / Ftot for F, x, y, _ in portadoras)
+        # o binário tem força líquida nula, logo o mesmo momento em torno de qualquer ponto: com uma portadora só
+        # (sem braço), ele vai a todos os nós do pilar com pesos iguais, em torno do centro deles (região nodal)
+        bin_ = [(pt, abs(pt[0]) / Ftot) for pt in portadoras]
+        r2 = sum(((x - xc) ** 2 + (y - yc) ** 2) * w for (F, x, y, _), w in bin_)
+        xb, yb = xc, yc
+        if abs(T_bin) > 1e-12 and r2 < 1e-12 and len(partes) > 1:
+            bin_ = [(pt, 1.0 / len(partes)) for pt in partes]
+            xb = sum(pt[1] for pt in partes) / len(partes)
+            yb = sum(pt[2] for pt in partes) / len(partes)
+            r2 = sum(((x - xb) ** 2 + (y - yb) ** 2) * w for (F, x, y, _), w in bin_)
         for k, (F, x, y, a) in enumerate(partes):
             fx = fy = 0.0
             if any(pt is partes[k] for pt in portadoras):
                 w = abs(F) / Ftot
                 fx, fy = e.Vx * w, e.Vy * w
-                if abs(T_bin) > 1e-12:
-                    if r2 < 1e-12:
-                        raise ForaDoDominio(f"pilar {pid}: torção sem braço na seção")
-                    fx += -T_bin * (y - yc) * w / r2
-                    fy += T_bin * (x - xc) * w / r2
-            nos.append(No(f"{pid}.{k + 1}", (p.x + x, p.y + y, z_top), "pilar", pid, (fx, fy, -F), abs(a)))
+            wb = next((w for pt, w in bin_ if pt is partes[k]), None)
+            if wb is not None and abs(T_bin) > 1e-12:
+                if r2 < 1e-12:
+                    raise ForaDoDominio(f"pilar {pid}: torção sem braço na seção")
+                fx += -T_bin * (y - yb) * wb / r2
+                fy += T_bin * (x - xb) * wb / r2
+            b_ = barras_aco.get(k)
+            nos.append(No(f"{pid}.{k + 1}", (p.x + x, p.y + y, z_top), "pilar", pid, (fx, fy, -F), abs(a),
+                          b_.bitola_mm if b_ else 0.0, b_.fyk if b_ else 0.0))
     n_sup = len(nos)
     nos += nos_est
     n_base = len(nos)
@@ -291,16 +446,25 @@ def montar(bloco: Bloco, carga: Carregamento, reacoes: ResultadoReacoes, beta: f
         if nos[i].forca[2] > 1e-9:
             x, y, _ = nos[i].xyz
             arr.append((len(nos), i))
-            nos.append(No(f"A.{nos[i].id}", (x, y, dl), "arranque", nos[i].dono))
+            nos.append(No(f"A.{nos[i].id}", (x, y, dl), "arranque", nos[i].dono, bitola=nos[i].bitola, fyk=nos[i].fyk))
     if susp:
         avisos.append("estaca tracionada: suspensão por barra vertical até o topo do bloco (Q.5d)")
-    if arr:
+    if provisorio:
         avisos.append("pilar com parte da seção tracionada: arranque ancorado até a cota do tirante; força pela tensão "
                       "linear da seção não fissurada, PROVISÓRIA até vir do dimensionamento do pilar (D-204, Q.5d3)")
+    if barras_dim := sum(1 for i in range(n_sup) if nos[i].bitola > 0):
+        avisos.append(f"{barras_dim} barra(s) de arranque com a força do dimensionamento do pilar (Q.5d3); compressão "
+                      "repartida pela hipótese D-244")
     comprimidas = [j for j in range(n_sup, n_base) if nos[j].forca[2] > 1e-9]
     if not comprimidas:
-        raise ForaDoDominio("nenhuma estaca comprimida: o bloco todo tracionado (arranque direto às estacas, sem "
-                            "bielas) fica para o Q.5d2")
+        # Q.5d2: bloco todo tracionado. Caminho espelhado do bloco comprimido: o arranque do pilar desce até a cota do
+        # tirante e as bielas sobem da base dos arranques ao topo das suspensões das estacas, com o tirante superior
+        # entre os topos (estática do modelo de bielas e tirantes, 22.3; mesmas barras do Q.5d com o sentido trocado)
+        if not arr or not susp:
+            raise ForaDoDominio("nenhuma estaca comprimida e sem arranque tracionado no pilar ou sem estaca tracionada: "
+                                "carga sem caminho")
+        avisos.append("bloco todo tracionado: arranque do pilar até a cota do tirante, bielas até o topo das "
+                      "suspensões das estacas e tirante superior entre elas (Q.5d2)")
     topos = [i for i in range(n_sup) if nos[i].forca[2] < -1e-9] + [k for k, _ in susp]
     barras: list[Barra] = []
     fora_arr = 0
@@ -313,7 +477,7 @@ def montar(bloco: Bloco, carga: Carregamento, reacoes: ResultadoReacoes, beta: f
             tg = math.inf if h < 1e-9 else -dv[2] / h
             cand.append((h, j, tg))
         ok = [j for h, j, tg in cand if tg_min - 1e-9 <= tg <= TG_MAX + 1e-9]
-        if not ok:
+        if not ok and cand:
             h, j, tg = min(cand)
             ok = [j]
             avisos.append(f"nó {nos[i].id}: nenhuma estaca com a biela dentro de 0,57 ≤ tg θ ≤ 2 (22.3.1); "
@@ -350,6 +514,21 @@ def montar(bloco: Bloco, carga: Carregamento, reacoes: ResultadoReacoes, beta: f
         barras += [Barra(k, k2, "tirante") for k2, _ in arr[a + 1:]]
     barras += [Barra(k, j, "suspensao") for k, j in susp] + [Barra(i, k, "arranque") for k, i in arr]
     return ModeloBT(tuple(nos), tuple(barras), dl, beta * d, tuple(avisos))
+
+
+def _partes_lineares(poli, N, Mx, My) -> list:
+    """D-204 (sem o arranque do pilar): a parte comprimida (σ ≥ 0) e a tracionada da seção são divididas
+    separadamente; a tracionada vira nós de arranque (força para cima), ancorados por barras verticais até a cota do
+    tirante (Q.5d)."""
+    c0, c1, c2, _, _ = _sigma_linear(poli, N, Mx, My)
+    if abs(c1) + abs(c2) < 1e-12:
+        comp, trac = (poli, []) if c0 >= 0 else ([], poli)
+    else:
+        comp = recortar(poli, -c1, -c2, c0)               # c0 + c1·x + c2·y ≥ 0
+        trac = recortar(poli, c1, c2, -c0)
+    regioes = [s for p_ in (comp, trac) if len(p_) >= 3 and integrais(p_).a > 1e-12 for s in dividir_secao(p_)]
+    partes = [_resultante(s_, c0, c1, c2) for s_ in regioes]
+    return [pt for pt in partes if abs(pt[0]) > 1e-9]
 
 
 def _conferir_equilibrio(nos) -> None:
@@ -538,8 +717,9 @@ def _tensoes_biela(modelo, barras, t, U, k) -> tuple[float | None, float | None]
 
 
 def calcular(bloco: Bloco, carga: Carregamento, solucao: str = "elástica", beta: float = 0.85,
-             d_linha: float | None = None, tirantes: str = "contorno", tg_min: float = TG_MIN) -> ResultadoBT:
+             d_linha: float | None = None, tirantes: str = "contorno", tg_min: float = TG_MIN,
+             arranques: dict | None = None) -> ResultadoBT:
     """Atalho: reações pelo R2 (só cargas dos pilares), montagem e solução."""
     so_pilares = replace(carga, com_peso_proprio=False)
     reac = rigido_6gl(bloco, so_pilares)
-    return resolver(montar(bloco, so_pilares, reac, beta, d_linha, tirantes, tg_min), bloco, solucao)
+    return resolver(montar(bloco, so_pilares, reac, beta, d_linha, tirantes, tg_min, arranques), bloco, solucao)

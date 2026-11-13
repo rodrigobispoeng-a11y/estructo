@@ -60,9 +60,10 @@ _CRITERIOS = ("grelha_espacamento_macica", "grelha_divisor_torcao_lajes", "grelh
               "grelha_apoio_elastico_independente", "grelha_redmol", "grelha_lepmol", "grelha_plastifica_lajes_vigas",
               "grelha_divisor_plastificacao", "grelha_apoio_laje_pilar_independente", "grelha_plastifica_lajes_pilar",
               "grelha_barras_rigidas_pilar", "grelha_folga_laje_viga", "grelha_secao_t",
-              "grelha_divisor_torcao_nervuras", "grelha_capitel_divisor_flexao", "grelha_capitel_divisor_torcao", "grelha_barra_maxima",
+              "grelha_divisor_torcao_nervuras", "grelha_divisor_torcao_trelicadas", "grelha_espacamento_trelicada", "grelha_capitel_divisor_flexao", "grelha_capitel_divisor_torcao", "grelha_barra_maxima",
               "grelha_g11_fator_espessura", "grelha_g11_divisor_rotacao", "grelha_g11_divisor_z",
-              "grelha_lance_fundacao")
+              "grelha_lance_fundacao", "grelha_origem_x", "grelha_origem_y", "grelha_distancia_contorno",
+              "grelha_precisao_nos")
 
 
 class _Gerador:
@@ -89,6 +90,10 @@ class _Gerador:
         if nivel:
             self.par["nivel_auxiliar"] = ct.Parametro("nivel_auxiliar", nivel, "grelha do nível auxiliar (K.9a2, D-112)")
         self.e = self.p("grelha_espacamento_macica")
+        self.o = (self.p("grelha_origem_x"), self.p("grelha_origem_y"))       # K.3d6b: origem da malha (G5)
+        self.dmin = self.p("grelha_distancia_contorno")
+        self.precisao = self.p("grelha_precisao_nos")
+        self._grade: dict[tuple, list[str]] = defaultdict(list)                 # célula da precisão → nós
         self.independente = self.p("grelha_apoio_elastico_independente") >= 0.5
         self.g11 = self.p("grelha_apoio_laje_pilar_independente") >= 0.5
         self.nos: dict[str, dict] = {}
@@ -114,13 +119,34 @@ class _Gerador:
     # --- nós, seções e barras --------------------------------------------------------------------------------------
     def no(self, x, y, origem: ct.OrigemAnalitica, apoio: str = "") -> str:
         """Nó da grelha; `apoio` separa os nós coincidentes de apoios independentes (G7, G11)."""
-        chave = (ct.arred(x), ct.arred(y), ct.arred(self.z), CORPO, apoio)
-        ident = ct.id_curto("N", *chave)
-        if ident not in self.nos:
-            self.nos[ident] = {"xyz": chave[:3], "origem": []}
+        ident = self._no_proximo(x, y, apoio)
+        if ident is None:
+            chave = (ct.arred(x), ct.arred(y), ct.arred(self.z), CORPO, apoio)
+            ident = ct.id_curto("N", *chave)
+            if ident not in self.nos:
+                self.nos[ident] = {"xyz": chave[:3], "origem": [], "apoio": apoio}
+                if self.precisao > 0.0:
+                    self._grade[(apoio, math.floor(x / self.precisao), math.floor(y / self.precisao))].append(ident)
         if origem not in self.nos[ident]["origem"]:
             self.nos[ident]["origem"].append(origem)
         return ident
+
+    def _no_proximo(self, x, y, apoio) -> str | None:
+        """K.3d6b (CRITGRE, precisão para igualar nós 2 mm, D-97): o nó existente do mesmo apoio mais próximo, a menos
+        da precisão (estritamente), ou None. Busca nas 9 células vizinhas da grade de lado igual à precisão. O nó
+        fundido fica com as coordenadas do primeiro ponto criado (a fusão depende da ordem de geração, que é fixa)."""
+        if self.precisao <= 0.0:
+            return None
+        i, j = math.floor(x / self.precisao), math.floor(y / self.precisao)
+        melhor = None
+        for di in (-1, 0, 1):
+            for dj in (-1, 0, 1):
+                for ident in self._grade.get((apoio, i + di, j + dj), ()):
+                    q = self.nos[ident]["xyz"]
+                    d = math.hypot(q[0] - x, q[1] - y)
+                    if d < self.precisao - 1e-12 and (melhor is None or d < melhor[0]):
+                        melhor = (d, ident)
+        return None if melhor is None else melhor[1]
 
     def secao(self, b, h) -> str:
         ident = ct.id_curto("S", "retangular", ct.arred(b), ct.arred(h))
@@ -481,14 +507,26 @@ class _Gerador:
             xs = [q[0] for q in contorno]
             ys = [q[1] for q in contorno]
             if self._nerv is None:
-                linhas = {"y": _linhas(min(xs), max(xs), self.e), "x": _linhas(min(ys), max(ys), self.e)}
-            else:                                        # K.3d8b: linhas nas nervuras, a cada intereixo
+                linhas = {"y": _linhas_de(min(xs), max(xs), self.o[0], self.e),
+                          "x": _linhas_de(min(ys), max(ys), self.o[1], self.e)}
+                malha = {"y", "x"}
+            else:                    # K.3d8b: linhas nas nervuras, a cada intereixo; S.5a: na treliçada, só as vigotas
                 linhas = {d: _linhas_de(min(v), max(v), self._nerv["origem"][d], self._nerv["intereixo"][d])
-                          for d, v in (("y", xs), ("x", ys))}
+                          if d in self._nerv["intereixo"]
+                          else _linhas_de(min(v), max(v), self.o[k], self._nerv["espacamento"])
+                          for d, v, k in (("y", xs, 0), ("x", ys, 1))}
+                malha = {d for d in ("y", "x") if d not in self._nerv["intereixo"]}
             self.linhas_dos_pilares(contorno, linhas)
-            trechos = {}
+            trechos, cortados = {}, {}
             for direcao in ("y", "x"):
-                trechos[direcao] = {c: _intervalos(*_reta(direcao, c), regiao) for c in linhas[direcao]}
+                # K.3d6b: as linhas da malha (não as nervuras, que são físicas) perdem o trecho a menos de `dmin` de
+                # um lado paralelo do contorno ou de uma faixa de viga (CRITGRE, D-97); a linha sobre o lado fica
+                lados = [contorno] + [poli for _v, _r, _e, fx in self.faixas for poli in fx]
+                trechos[direcao], cortados[direcao] = {}, {}
+                for c in linhas[direcao]:
+                    trechos[direcao][c], cortados[direcao][c] = _longe_dos_lados(
+                        *_reta(direcao, c), _intervalos(*_reta(direcao, c), regiao), lados,
+                        self.dmin if direcao in malha else 0.0)
                 if not any(trechos[direcao].values()):       # laje menor que a malha: uma linha pelo centroide
                     cx, cy = pg.centroide(contorno)
                     c = round(cx if direcao == "y" else cy, 9)
@@ -497,8 +535,11 @@ class _Gerador:
             antes = len(self.barras)
             for direcao, outra in (("y", "x"), ("x", "y")):
                 for c in linhas[direcao]:
+                    # a linha cruzada que perdeu, pela distância mínima, o trecho que passa aqui não cria nó
+                    cruzam = [c2 for c2 in linhas[outra]
+                              if not any(a + pg.TOL < c < b - pg.TOL for a, b in cortados[outra].get(c2, ()))]
                     for t0, t1 in trechos[direcao][c]:
-                        self.linha_de_laje(laje, r, *_reta(direcao, c), t0, t1, linhas[outra], regiao, fj, direcao,
+                        self.linha_de_laje(laje, r, *_reta(direcao, c), t0, t1, cruzam, regiao, fj, direcao,
                                            linhas[direcao], c)
             if len(self.barras) == antes:
                 self.erro("K3-LAJE-SEM-BARRA", f"{laje.nome}: nenhuma barra da malha cabe na laje (carga perdida)",
@@ -562,6 +603,8 @@ class _Gerador:
         regra: treliçada, fôrma unidirecional, sem vazios ou fôrma girada fora dos eixos da planta (a malha do G5 é
         ortogonal)."""
         from estructo.modelo import formas_nervura as fn
+        if r.tipo == "Treliçada":
+            return self.trelicada(laje, r)
         n = getattr(r, "nervura", None)
         motivo = ""
         if r.tipo != "Nervurada":
@@ -595,6 +638,36 @@ class _Gerador:
         return {"intereixo": intereixo, "origem": origem, "bases": bases, "secoes": secoes, "capa": n.capa,
                 "capiteis": capiteis}
 
+    # --- S.5a: laje treliçada --------------------------------------------------------------------------------------
+    def trelicada(self, laje, r) -> dict | None:
+        """S.5a1 (D-190): malha da treliçada unidirecional. Uma linha por vigota, no intereixo da fôrma do catálogo
+        (K.3d3a), a primeira a meio intereixo do bordo do contorno (hipótese: faixas de um intereixo cobrindo a laje);
+        a vigota é a T da nervura da fôrma com a capa, com o divisor de torção da treliçada (NERVURA.DAT do TQS). Na
+        transversal, só a capa (retângulo largura × capa, sem nervura de travamento; hipótese D-190), no espaçamento
+        do critério `grelha_espacamento_trelicada`. None, com erro, sem fôrma, com fôrma bidirecional (S.5b) ou girada
+        fora dos eixos da planta."""
+        from estructo.modelo import formas_nervura as fn
+        n = getattr(r, "nervura", None)
+        motivo = ""
+        if n is None or fn.validar_forma(n.forma):
+            motivo = "treliçada sem a fôrma do catálogo (vigota e enchimento)"
+        elif not n.capa > 0:
+            motivo = "treliçada sem capa"
+        elif n.forma.tipo != "unidirecional":
+            motivo = "treliçada bidirecional ainda sem regra de grelha (S.5b)"
+        elif abs(n.angulo / 90.0 - round(n.angulo / 90.0)) > 1e-6:
+            motivo = f"fôrma girada {n.angulo:g}° (a malha só segue fôrma a 0° ou 90° da planta)"
+        if motivo:
+            self.erro("K3-TIPO-LAJE", f"{laje.nome}: {motivo}", laje.id)
+            return None
+        dv = "y" if round(n.angulo / 90.0) % 2 == 1 else "x"        # direção das barras de vigota na planta
+        e = n.forma.intereixo_x
+        perp = [float(q[1] if dv == "x" else q[0]) for q in r.contorno]
+        return {"trelicada": dv, "intereixo": {dv: e}, "origem": {dv: min(perp) + e / 2}, "bases": [],
+                "secoes": {dv: fn.secao_da_nervura(n.forma, "x", n.capa)}, "capa": n.capa,
+                "espacamento": self.p("grelha_espacamento_trelicada"),
+                "capiteis": [[tuple(map(float, q)) for q in c] for c in n.capiteis if len(c) >= 3]}
+
     def secao_da_laje(self, r, m, direcao, largura, fj) -> tuple[str, float, float]:
         """Seção, fator de torção e fator de flexão da barra de laje com o meio em m: na nervurada, a T da nervura
         (escalada pela largura tributária / intereixo) quando há vazio logo ao lado da nervura, com o divisor de torção
@@ -607,6 +680,11 @@ class _Gerador:
         if any(pg.ponto_no_poligono(m, c) != pg.FORA for c in nv["capiteis"]):
             return (self.secao(largura, r.espessura), 1.0 / self.p("grelha_capitel_divisor_torcao"),
                     1.0 / self.p("grelha_capitel_divisor_flexao"))
+        dv = nv.get("trelicada")
+        if dv is not None:                                # S.5a: vigota (T com a capa) ou capa na transversal
+            if direcao == dv:
+                return self.secao_nervura(nv["secoes"][dv], largura), 1.0 / self.p("grelha_divisor_torcao_trelicadas"), 1.0
+            return self.secao(largura, nv["capa"]), fj, 1.0
         s = nv["secoes"][direcao]
         folga = s.bw_inferior / 2 + 0.005                 # logo depois da face da nervura, embaixo
         perp = (1.0, 0.0) if direcao == "y" else (0.0, 1.0)
@@ -728,6 +806,8 @@ class _Gerador:
         troca = {}
         for (laje_id, x, y), apoio in sorted(self._apoios_g11.items()):
             comum = ct.id_curto("N", x, y, ct.arred(self.z), CORPO, "")
+            if comum not in self.nos:                 # K.3d6b: o ponto pode ter sido fundido a um nó a menos da precisão
+                comum = self._no_proximo(x, y, "") or comum
             d = self.nos.get(comum)
             if d is None or not d["origem"] or any(o.elemento_id != laje_id or o.motivo != "laje" for o in d["origem"]):
                 continue
@@ -1125,12 +1205,6 @@ def _linhas_de(minimo: float, maximo: float, origem: float, e: float) -> list[fl
     return saida
 
 
-def _linhas(minimo: float, maximo: float, e: float) -> list[float]:
-    """Coordenadas k·e (origem 0, G5) entre os limites, inclusive."""
-    k0, k1 = math.ceil(minimo / e - 1e-9), math.floor(maximo / e + 1e-9)
-    return [round(k * e, 9) for k in range(k0, k1 + 1)]
-
-
 def _faixa(a, b, largura) -> list[tuple[float, float]]:
     L = math.dist(a, b)
     nx, ny = -(b[1] - a[1]) / L * largura / 2, (b[0] - a[0]) / L * largura / 2
@@ -1215,6 +1289,40 @@ def _intervalos(p0, d, regiao) -> list[tuple[float, float]]:
             else:
                 saida.append([a, b])
     return [(a, b) for a, b in saida if b - a > pg.TOL]
+
+
+def _longe_dos_lados(p0, d, trechos, polis, dmin) -> tuple[list[tuple[float, float]], list[tuple[float, float]]]:
+    """K.3d6b (CRITGRE, distância mínima de barra ao contorno 5 cm, D-97, D-192): tira dos trechos a projeção dos lados
+    paralelos à reta a uma distância entre zero (exclusive: a linha sobre o lado é a do bordo, K.3c) e `dmin`
+    (exclusive). Furos e aberturas ficam fora da regra. Hipótese (D-192): a regra vale também para a face da viga;
+    o trecho sai, as vizinhas absorvem a largura. Devolve os trechos e os vãos cortados (as linhas cruzadas não
+    criam nó no meio deles)."""
+    cortados: list[tuple[float, float]] = []
+    if dmin <= 0.0 or not trechos:
+        return trechos, cortados
+    for poli in polis:
+        for a, b in zip(poli, poli[1:] + poli[:1]):
+            u = (b[0] - a[0], b[1] - a[1])
+            L = math.hypot(*u)
+            if L <= pg.TOL or abs(u[0] * d[1] - u[1] * d[0]) > INCLINACAO_TOLERADA * L:
+                continue
+            dist = abs((a[0] - p0[0]) * d[1] - (a[1] - p0[1]) * d[0])
+            if not pg.TOL < dist < dmin - 1e-12:
+                continue
+            c0, c1 = sorted((_parametro(p0, d, a), _parametro(p0, d, b)))
+            if any(c1 > t0 + pg.TOL and c0 < t1 - pg.TOL for t0, t1 in trechos):
+                cortados.append((c0, c1))
+            novos = []
+            for t0, t1 in trechos:
+                if c1 <= t0 + pg.TOL or c0 >= t1 - pg.TOL:
+                    novos.append((t0, t1))
+                    continue
+                if c0 > t0 + pg.TOL:
+                    novos.append((t0, c0))
+                if c1 < t1 - pg.TOL:
+                    novos.append((c1, t1))
+            trechos = novos
+    return trechos, cortados
 
 
 def _parametro(p0, d, q) -> float:

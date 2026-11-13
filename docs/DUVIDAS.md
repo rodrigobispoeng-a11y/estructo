@@ -255,6 +255,10 @@ Perguntas de produto ainda abertas no PLANEJAMENTO (seção 21): tipo de acesso 
 
 - Data: 12/11/2026. Item: U.10 (proposta em `docs/pilares/PROPOSTA-PILARES.md`).
 - Proposta: Menor peso de aço que passa em todas as combinações, com bitolas da lista do escritório; uniformizar com os lances vizinhos quando a diferença de área for pequena (limite e número de bitolas a mais como critérios, como no TQS).
+- U.10b1 (12/11): busca do menor peso implementada para o retângulo simétrico (`arranjos.py`), com a lista de bitolas
+  como parâmetro (padrão: as barras CA-50 da NBR 7480 a partir de 10 mm, até a lista do escritório; emenda por traspasse
+  em cada lance considerada no As,máx); empate de peso fica com menos
+  barras. Uniformização entre lances ainda não feita.
 - Estado: Aberta.
 
 ## D-227 — "M1d,mín altera MB" e envoltória mínima com 2ª ordem (caso d respondido, 12/11/2026, U.5)
@@ -319,7 +323,14 @@ Perguntas de produto ainda abertas no PLANEJAMENTO (seção 21): tipo de acesso 
 - U.7c1 (12/11): no método geral com molas de rotação, a 2ª ordem pode reduzir o momento nos extremos abaixo do M1
   do pórtico (giro adicional restringido; 8,44 contra 10 no teste). Proposta conservadora: verificar as seções de
   extremidade com o maior entre |M| do método geral e |M1|.
-- Estado: Aberta.
+- U.9c (12/11): implementado em `estructo/pilares/secoes_lance.py` com a proposta e estas HIPÓTESES CONSERVADORAS,
+  marcadas no código: (1) direção com a 2ª ordem dispensada entra na seção intermediária com o M1d,A (com o
+  mínimo); (2) a intermediária e a envoltória mínima são verificadas com o N do topo e com o da base (a 2ª ordem
+  usa o maior); (3) com carga no lance (momento do vão fora da reta dos extremos, só nessa direção αb = 1), o máximo
+  de 1ª ordem recebe o M2 da sua direção e o Md,tot da outra direção; (4) nos extremos com molas, componente a componente o maior entre método geral e 1ª ordem. A
+  envoltória mínima com 2ª ordem (11.3.3.4.3 e 15.3.2) é uma estação própria. Governa a combinação de maior
+  aproveitamento com N constante (D-224).
+- Estado: Aberta (as hipóteses acima valem até a resposta).
 
 ## D-225 — Método de projeto do pilar-parede (respondida, 12/11/2026, U.11c)
 

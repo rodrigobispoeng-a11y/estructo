@@ -89,7 +89,7 @@ def listar_pavimentos(projeto, edificio_id: str = "") -> list[dict]:
             for p in sorted(e.pavimentos, key=lambda p: p.cota)]
 
 
-LISTAS_DA_PLANTA = ("vigas", "lajes", "aberturas", "bordos", "furos_viga", "volumetria", "escadas", "blocos")
+LISTAS_DA_PLANTA = ("vigas", "lajes", "aberturas", "bordos", "furos_viga", "volumetria", "escadas", "blocos", "muros")
 
 
 def _resumo(tipo: str, obj, pavimento_id: str) -> dict:

@@ -25,6 +25,7 @@ from typing import Any, Callable, Iterable
 from estructo.modelo import elementos as el
 from estructo.geometria import poligonos as pg
 from estructo.modelo.volumetria import ObjetoVolumetria
+from estructo.modelo.muros import Muro
 
 # local de um elemento: (lista, pavimento_id); pilares ficam no edifício (pavimento_id = "")
 # Tipo nos comandos = nome da classe ("FechamentoBordo"); no arquivo e na Figura da planta o bordo é "Bordo".
@@ -34,7 +35,8 @@ LISTAS = {"Pilar": "pilares", "Viga": "vigas", "Laje": "lajes", "Abertura": "abe
           "FuroViga": "furos_viga",      # J.3b: furos hospedados nas vigas
           "ObjetoVolumetria": "volumetria",   # N.1: sólidos de volumetria (sem caráter estrutural)
           "Escada": "escadas",           # K.9b: lances de escada
-          "BlocoEstacas": "blocos"}      # Q.2b: blocos sobre estacas
+          "BlocoEstacas": "blocos",      # Q.2b: blocos sobre estacas
+          "Muro": "muros"}               # P.6c1: muros de arrimo em L
 DO_EDIFICIO = ("Pilar", "Eixo")      # tipos guardados no edifício, não no pavimento
 
 
@@ -180,6 +182,7 @@ FORA_DA_COPIA = {
              "cargas_lineares"},             # K.4d: a parede tem lugar na planta, não passa para outra laje
     "Escada": {"pontos"},
     "BlocoEstacas": {"origem", "angulo", "pilares"},   # Q.2b: posição e pilares são do lugar, não passam adiante
+    "Muro": {"pontos", "lado_aterro"},                  # P.6c1: o lugar e o lado do aterro são da planta
 }
 
 
@@ -408,7 +411,7 @@ def _transladar(obj: Any, dx: float, dy: float) -> None:
             obj.ponto_titulo = (obj.ponto_titulo[0] + dx, obj.ponto_titulo[1] + dy)
     elif isinstance(obj, el.Abertura):
         obj.contorno = [(x + dx, y + dy) for x, y in obj.contorno]
-    elif isinstance(obj, (el.FechamentoBordo, el.DesenhoPlanta, el.Eixo, el.Escada)):
+    elif isinstance(obj, (el.FechamentoBordo, el.DesenhoPlanta, el.Eixo, el.Escada, Muro)):
         obj.pontos = [(x + dx, y + dy) for x, y in obj.pontos]
     elif isinstance(obj, (ObjetoVolumetria, el.BlocoEstacas)):   # N.3, Q.2b: geometria local, só a origem anda
         obj.origem = (obj.origem[0] + dx, obj.origem[1] + dy)
@@ -586,9 +589,9 @@ def estender(edificio, ids: Iterable[str], caixa, dx: float, dy: float, paviment
             secao = list(contorno_do_pilar(obj, lance)) if lance is not None else [(obj.x, obj.y)]
             if secao in secoes:
                 _transladar(depois, dx, dy)
-        elif isinstance(obj, (el.Viga, el.FechamentoBordo, el.Eixo, el.DesenhoPlanta, el.Escada)):
-            depois.pontos = esticar(obj.pontos, isinstance(obj, (el.Viga, el.FechamentoBordo)))
-            if isinstance(obj, (el.Viga, el.FechamentoBordo)) and any(
+        elif isinstance(obj, (el.Viga, el.FechamentoBordo, el.Eixo, el.DesenhoPlanta, el.Escada, Muro)):
+            depois.pontos = esticar(obj.pontos, isinstance(obj, (el.Viga, el.FechamentoBordo, Muro)))
+            if isinstance(obj, (el.Viga, el.FechamentoBordo, Muro)) and any(
                     math.dist(a, b) <= pg.TOL for a, b in zip(depois.pontos, depois.pontos[1:])):
                 raise ComandoRecusado(f"{obj.nome}: um trecho ficaria sem comprimento")
         elif isinstance(obj, (el.Laje, el.Abertura)):
@@ -1190,6 +1193,9 @@ def _espelhar_objeto(obj: Any, a, b) -> None:
         obj.contorno = [ponto(p) for p in obj.contorno]
     elif isinstance(obj, (el.FechamentoBordo, el.Eixo, el.Escada)):     # K.9b1: a escada mantém pé → topo
         obj.pontos = [ponto(p) for p in obj.pontos]
+    elif isinstance(obj, Muro):        # P.6c1: o espelho troca esquerda e direita; o aterro vai junto com a linha
+        obj.pontos = [ponto(p) for p in obj.pontos]
+        obj.lado_aterro = "Direito" if obj.lado_aterro == "Esquerdo" else "Esquerdo"
     elif isinstance(obj, el.BlocoEstacas):
         # Q.2b: Ref·R(α) = R(2θ − α)·diag(1, −1): a origem refletida, o ângulo 2θ − α e o local espelhado em v
         # (contorno e cabeças das estacas v → −v, na ordem inversa para o contorno seguir anti-horário; azimute β → −β)
@@ -1288,7 +1294,7 @@ def _girar_objeto(obj: Any, centro, angulo: float, girar_secao: bool = True) -> 
             obj.ponto_titulo = ponto(obj.ponto_titulo)
     elif isinstance(obj, el.Abertura):
         obj.contorno = [ponto(p) for p in obj.contorno]
-    elif isinstance(obj, (el.FechamentoBordo, el.Eixo, el.Escada)):     # K.9b1: a escada mantém pé → topo
+    elif isinstance(obj, (el.FechamentoBordo, el.Eixo, el.Escada, Muro)):     # K.9b1, P.6c1
         obj.pontos = [ponto(p) for p in obj.pontos]
     elif isinstance(obj, (ObjetoVolumetria, el.BlocoEstacas)):   # N.3, Q.2b: a origem gira e o sistema local soma φ
         obj.origem = ponto(obj.origem)
@@ -1845,7 +1851,7 @@ def _containers(edificio) -> list[list]:
     listas = [edificio.pilares, edificio.eixos]
     for pav in edificio.pavimentos:
         listas += [pav.vigas, pav.lajes, pav.aberturas, pav.bordos, pav.desenhos, pav.furos_viga, pav.volumetria,
-                   pav.escadas, pav.blocos]
+                   pav.escadas, pav.blocos, pav.muros]
     return listas
 
 

@@ -766,7 +766,9 @@ class JanelaEdificio(QDialog):
         for r, d in enumerate(definicoes):
             v = cr.valor_efetivo(d.chave, proprios + [c for c in self.projeto.criterios if c.escopo == "escritório"],
                                  self.original.norma, edificio=self.original.id, nomes=nomes)
-            for k, texto in enumerate((d.rotulo, formatar_numero(v.valor, 3).rstrip("0").rstrip(","), v.origem)):
+            valor = (formatar_numero(v.valor, 3).rstrip("0").rstrip(",") if d.tipo == "número"
+                     else cr.formatar_valor(d, v.valor))   # P.8a: critério com tipo
+            for k, texto in enumerate((d.rotulo, valor, v.origem)):
                 self.tabela_criterios.setItem(r, k, QTableWidgetItem(texto))
         self.tabela_criterios.resizeColumnsToContents()
 
@@ -845,7 +847,7 @@ class JanelaEdificio(QDialog):
             # desenhos (J.3h) e cortes (J.1c) da planta também seguem do original (revisor M1 da J.3h); furos em
             # viga (J.3b) e volumetria (N.1) também, que antes de 12/11/2026 (K.9a) se perdiam ao aplicar
             for lista in ("vigas", "lajes", "aberturas", "bordos", "desenhos", "cortes", "furos_viga", "volumetria",
-                          "escadas", "blocos"):         # K.9b1, Q.2b
+                          "escadas", "blocos", "muros"):         # K.9b1, Q.2b, P.6c1
                 setattr(pav, lista, copy.deepcopy(getattr(origem, lista)) if origem else [])
             pav.niveis_auxiliares = niveis_do_texto(texto_niveis.get(pav.id) or "",
                                                     origem.niveis_auxiliares if origem else ())

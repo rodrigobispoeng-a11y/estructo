@@ -449,7 +449,7 @@ AJUDA_ETAPAS_MURO = ("Etapas da obra deste muro. Por padrão a laje trava o topo
                      "usa a envoltória (D-193). Sem etapas, vale uma etapa única, travada.")
 ACAO_ETAPAS_MURO = "etapas_muro"
 BOTOES_ETAPAS_MURO = ((ACAO_ETAPAS_MURO, "", "Etapas…"),)   # ícone vazio: o botão mostra o texto
-_ANGULO_MAXIMO = math.radians(89.9)
+_ANGULO_MAXIMO = math.radians(49.9)   # φ' < 50°, a faixa do domínio (`empuxo.PHI_MAXIMO`, a do MuroCalc)
 
 
 def _sobreposicao(chave: str, rotulo: str, grandeza: str, casas: int = 2, minimo: float | None = 0.0,

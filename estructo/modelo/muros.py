@@ -93,7 +93,9 @@ class EtapaMuro:
     `altura_aterro` (m): acima do topo da base (face superior da base), de 0 a H − h; `sobrecarga` (kPa): q no aterro;
     `nivel_agua` (m): cota absoluta do NA, no referencial do `Empuxo.nivel_agua`; `situacao`: "Permanente" ou
     "Transitória" (a combinação das ações, NBR 8681). `travado_pela_laje` False: a laje ainda não trava o topo e a
-    Análise calcula a etapa com o muro em balanço."""
+    Análise calcula a etapa com o muro em balanço. O travamento só existe com laje de fato apoiada no muro integrado
+    (`Muro.integrado`, modelo global); no muro isolado (P.6c8) o fuste é sempre em balanço, como no MuroCalc, qualquer
+    que seja este campo (tratá-lo como apoio no topo seria contra a segurança)."""
     nome: str
     travado_pela_laje: bool = True
     altura_aterro: float | None = None      # m acima do topo da base

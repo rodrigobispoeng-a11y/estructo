@@ -695,7 +695,9 @@ Começa com esforços digitados. Dúvidas D-220 a D-239. Exemplos resolvidos de 
 - [x] U.4 N-M-1/r em qualquer direção, EIsec e κ pela 15.3.1; oráculo fechado (trecho elástico e pontos de domínio à mão)
   (`momento_curvatura.py`; 9 testes; pico da curva de 2ª ordem pela hipótese da D-223)
 - [x] U.5 Lance isolado: le, λ, αb, λ1, M1d,mín e envoltória mínima, λ ≤ 200 (Emenda 1); norma aplicada à mão no teste
-  (`estructo/pilares/esbeltez.py`; 9 testes; leitura do caso d) do αb e opção do TQS esperam a D-227)
+  (`estructo/pilares/esbeltez.py`; 9 testes; caso d) do αb no U.5b; "M1d,mín altera MB" no U.5c)
+  - [x] U.5b Caso d) do αb pela leitura do TQS: αb = 1 só com o maior extremo abaixo do mínimo (D-227)
+  - [x] U.5c Opção de paridade "M1d,mín altera MB" do TQS (`altera_mb_tqs`, D-227, D1-3b); padrão "Não altera"
 - [x] U.6a Curvatura aproximada (norma aplicada à mão no teste) (`estructo/pilares/pilar_padrao.py`)
 - [x] U.6b κ aproximado iterativo e direto (norma aplicada à mão; direto = iterativo convergido) (mesmo módulo; 10 testes
   com o U.6a)
@@ -714,7 +716,8 @@ Começa com esforços digitados. Dúvidas D-220 a D-239. Exemplos resolvidos de 
     (`Concreto.fluencia`, `LeiSecao(fluencia_ef=...)`; 1 teste)
   - [x] U.7c1 Vínculos e molas de rotação nos extremos e lance em balanço (Timoshenko e Gere: balanço com P e Q,
     Euler do balanço, engaste-engaste, engaste-articulação e molas iguais) (2 testes)
-  - [ ] U.7c2 Flexão oblíqua vetorial no método geral (curvatura em duas direções com a seção do U.4)
+  - [x] U.7c2 Flexão oblíqua vetorial no método geral (curvatura em duas direções com a seção do U.3)
+    (`estructo/pilares/metodo_geral_obliquo.py`; 3 testes)
   - [ ] U.7c3 Comprimento de arco para seguir o ramo descendente depois da carga-limite
   - [ ] U.7d Ensaios publicados (carga de ruptura medida) contra o método geral, com a bibliografia aprovada (D-235)
 - [ ] U.8 Quadro comparativo dos métodos e convergência, tolerâncias aprovadas antes (D-230)
@@ -724,14 +727,30 @@ Começa com esforços digitados. Dúvidas D-220 a D-239. Exemplos resolvidos de 
   Rodrigo 12/11: os arranques vêm do dimensionamento do pilar). Combinado com blocos (Q.5d3): id igual ao do
   `PilarNoBloco`, barras no sistema global, força por barra por combinação de ELU com o mesmo nome da combinação
   (tração negativa), cota da base do pilar; lb,nec fica com os blocos (9.4) até a Fase U calcular ancoragem
+  - [x] U.9a `EsforcoPilar`, `LancePilar`, `PilarEntrada` e `ArranquePilar` com a convenção dos blocos e a passagem
+    para o núcleo (teste de sinal); força em cada barra no plano de equilíbrio do ELU (`estructo/pilares/contrato.py`;
+    3 testes)
+  - [ ] U.9b Esforços importados do TQS (G04T) e do Estructo (G04/G06/G09), com a conversão do ADR-0009 na borda
+  - [ ] U.9c Seções de verificação do lance e combinação que governa (D-226)
 - [ ] U.10 Dimensionamento: catálogo de arranjos, busca do arranjo de menor peso, seleção no lance (D-228), taxas,
   18.4, cortante e torção, dimensões mínimas e γn, "Por quê?"
+  - [x] U.10a Verificação de um arranjo dado: As,mín e As,máx com emenda (17.3.5.3), bitolas e espaçamentos e barra
+    em cada vértice (18.4.2), aproveitamento na superfície por combinação, com o "por quê" (`verificacao.py`; 3 testes;
+    seção convexa e cheia; L, U e vazadas no U.10b)
+  - [ ] U.10b Catálogo de arranjos e busca do menor peso, seleção no lance (D-228)
+  - [ ] U.10c Cortante e torção (17.4, 17.5), estribos e grampos (18.4.3, 18.2.4)
+  - [ ] U.10d Dimensões mínimas e γn (13.2.3), λ ≤ 200
 - [ ] U.11a Pilar-parede: lâminas automáticas e editáveis (`LaminaPilar`), dispensa da 15.9.2
 - [ ] U.11b Faixas da 15.9.3 (norma aplicada à mão no teste)
 - [ ] U.11c Modelo com malha (consistência com faixas desacopladas e com a casca elástica) e esforços transversais da 18.5 (D-225)
 - [ ] U.11d Pilar-parede discretizado no pórtico, combinado com a frente Análise (D-232)
 - [ ] U.12 Visualizador: superfície 3D (VTK) com combinações e setas de 2ª ordem, curvas 2D (D-233), seção com tensões,
   deformada do método geral, lâminas em cores, quadro de métodos
+  - [x] U.12a Superfície 3D com as combinações e as setas da 2ª ordem, curvas Mx-My e N-M (pyqtgraph), tabela com o
+    aproveitamento (captura em docs/capturas/U.12a-interacao-pilar.png)
+  - [x] U.12b Seção com o plano de deformação e as tensões, deformada do método geral (capturas U.12b-secao-elu.png e
+    U.12b-metodo-geral.png)
+  - [ ] U.12c Lâminas em cores (depois do U.11a) e quadro de métodos
 - [ ] U.13 Detalhamento pelas pranchas do escritório com o ferro inteligente da Fase P: longitudinais, emendas, arranques, mudanças de
   seção, estribos e grampos, 3D e DXF (casos de pilar da 11.4)
 - [ ] U.14 Edição de armadura do pilar: arranjo na seção com verificação na hora, ferramentas de lâminas e faixas

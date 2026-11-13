@@ -34,6 +34,11 @@ def criar(nome: str):
         tela = exemplo()
         tela.resize(1500, 900)
         return tela
+    if nome == "calculadora_bloco":             # P.12c: calculadora de bloco isolado (aba Calculadora)
+        from estructo_ui.blocos.calculadora import CalculadoraBloco
+        tela = CalculadoraBloco()
+        tela.resize(1700, 950)
+        return tela
     if nome == "amostra":
         from estructo_ui.amostra_tema import AmostraTema
         return AmostraTema()

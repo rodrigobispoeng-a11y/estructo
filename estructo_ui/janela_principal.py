@@ -5306,6 +5306,12 @@ class JanelaPrincipal(QMainWindow):
         self.atualizar_estado_do_projeto()
         return True
 
+    def abrir_calculadora_bloco(self) -> None:
+        """P.12c: calculadora de bloco sobre estacas isolado, em janela própria (não altera o modelo)."""
+        from estructo_ui.blocos.calculadora import CalculadoraBloco
+        self._calculadora_bloco = CalculadoraBloco()
+        self._calculadora_bloco.show()
+
     # --- comportamento -----------------------------------------------------------------
     def _ligar_comandos(self) -> None:
         r = self.registro
@@ -5327,6 +5333,7 @@ class JanelaPrincipal(QMainWindow):
         r.definir_acao("projeto.materiais", self.editar_materiais)
         r.definir_acao("projeto.secoes", self.editar_secoes)
         r.definir_acao("projeto.criterios", self.editar_criterios)
+        r.definir_acao("calculadora.bloco", self.abrir_calculadora_bloco)                # P.12c
         r.definir_acao("projeto.criterios_alterados", lambda: self.editar_criterios(so_alterados=True))
         self.ribbon.criteriosPedidos.connect(self.editar_criterios)
         r.definir_acao("programa.configuracoes", self.abrir_configuracoes)

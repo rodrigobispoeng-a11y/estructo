@@ -377,7 +377,7 @@ Nenhuma tela mostra esforço, deslocamento ou reação antes do ADR do solver (G
   - [x] K.10h (pedido de 13/11/2026 ~14h) Fluxo de lançamento: diálogo com o pavimento (ou nível auxiliar) onde nasce e
     onde morre; clique no elemento de apoio do início (trava o ponto, como na viga); botão direito troca a planta para
     a de chegada; clique no apoio do fim. Níveis auxiliares no `NivelVinculado`
-  - [ ] K.10e (pedido de 13/11/2026 16h42) Botão direito na escada: «Abrir em 3D», janela 3D destacada com caixa de
+  - [x] K.10e (pedido de 13/11/2026 16h42) Botão direito na escada: «Abrir em 3D», janela 3D destacada com caixa de
     corte só com a escada e os elementos de apoio
   - [ ] K.10i (revisão do lote K.10) A janela Dados do edifício valida os elementos com nível vinculado antes do OK
     (hoje mudar a cota pode deixar um muro com H ≤ h sem recusa; a validação acusa depois)

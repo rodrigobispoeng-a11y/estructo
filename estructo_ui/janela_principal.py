@@ -1519,6 +1519,31 @@ class JanelaPrincipal(QMainWindow):
         self.statusBar().showMessage(f"Corte {corte.titulo} no 3D; no menu Corte do 3D, desmarque para tirar", 5000)
         return vista
 
+    def abrir_escada_em_3d(self, ident: str):
+        """K.10e (pedido de 13/11/2026 16h42): a escada numa janela 3D própria, com a caixa de corte só em volta dela e
+        dos elementos de apoio (`escadas.caixa_da_escada`), enquadrada. Devolve a janela, ou None."""
+        from estructo.modelo import escadas as esc
+        e = self._edificio_de_trabalho()
+        if e is None:
+            return None
+        try:
+            caixa = esc.caixa_da_escada(e, ident)
+        except (LookupError, ValueError):
+            caixa = None
+        if caixa is None:
+            self.statusBar().showMessage("Esta escada não tem geometria para mostrar no 3D", 4000)
+            return None
+        janela = self.abrir_vista3d_em_janela(e)
+        if janela is None:
+            return None
+        janela.vista.ajustar_caixa_corte(*caixa)
+        janela.vista.enquadrar([ident])
+        nome = next((x.nome for p in e.pavimentos for x in p.escadas if x.id == ident), "")
+        janela.setWindowTitle(f"Escada {nome} — 3D")
+        self.statusBar().showMessage(f"Escada {nome} no 3D com a caixa de corte nela e nos apoios; arraste as faces "
+                                     "da caixa para ver mais", 5000)
+        return janela
+
     def ir_para_o_corte(self, ident: str):
         """Pedido de 11/11/2026 18h25 (botão direito na linha de corte › Ir para o Corte): a elevação na posição do
         corte, numa janela própria: o edifício inteiro, em projeção ortogonal, de frente para o plano do corte, só
@@ -3022,6 +3047,9 @@ class JanelaPrincipal(QMainWindow):
             ver = menu.addAction("Mostrar no 3D", lambda: self.mostrar_corte_no_3d(alvo, planta))
             ver.setObjectName("mostrarCorte3d")
             ver.setEnabled(len(cortes) == 1)
+        if "Escada" in tipos and len(sel) == 1:     # K.10e (pedido de 13/11/2026 16h42)
+            menu.addSeparator()
+            menu.addAction("Abrir em 3D", lambda: self.abrir_escada_em_3d(sel[0])).setObjectName("abrirEscada3d")
         pilar = next((p for p in e.pilares if p.id == ident), None) if e is not None else None
         if pilar is not None:
             menu.addSeparator()

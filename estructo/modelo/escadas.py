@@ -326,6 +326,40 @@ def planta_de_baixo(edificio, pavimento_id: str) -> str:
     return max(abaixo, key=lambda p: float(p.cota)).id if abaixo else pav.id
 
 
+FOLGA_CAIXA_ESCADA = 0.50    # m: folga em planta da caixa de corte do «Abrir em 3D» (hipótese de interface)
+TOL_ALTURA_APOIO = 0.50      # m: peça do apoio a até isto da altura da escada entra na caixa (hipótese de interface)
+
+
+def caixa_da_escada(edificio, escada_id: str, folga: float = FOLGA_CAIXA_ESCADA):
+    """K.10e: caixa (mínimo, máximo) do «Abrir em 3D»: em planta, a escada e os pilares e blocos de apoio inteiros,
+    mais a folga (vigas, lajes e muros de apoio entram só no trecho junto da escada); em z, da cota mais baixa à mais
+    alta da escada (1.ª ocorrência) e das peças dos apoios nessa altura (a viga e a laje aparecem com a altura toda).
+    None se a escada não tem sólidos."""
+    from estructo.geometria.solidos import solidos_do_elemento
+    from estructo.modelo.comandos import ComandoRecusado, localizar
+    escada = localizar(edificio, escada_id)[3]
+    pecas = [s for s in solidos_do_elemento(edificio, escada_id) if s.ocorrencia == 1]   # planta repetida: a 1.ª
+    if not pecas:
+        return None
+    xs = [q[0] for s in pecas for q in s.contorno]
+    ys = [q[1] for s in pecas for q in s.contorno]
+    zs = [z for s in pecas for z in (s.z0, s.z1)]
+    ez0, ez1 = min(zs), max(zs)
+    for a in getattr(escada, "apoios", []) or []:
+        try:
+            solidos = solidos_do_elemento(edificio, a.elemento_id)
+        except (ComandoRecusado, TypeError, ValueError, ZeroDivisionError, IndexError, AttributeError):
+            continue
+        # só as peças do apoio na altura da escada (com meio metro de tolerância): as outras ocorrências e os
+        # outros lances do pilar ficam fora
+        solidos = [s for s in solidos if s.z1 >= ez0 - TOL_ALTURA_APOIO and s.z0 <= ez1 + TOL_ALTURA_APOIO]
+        zs += [z for s in solidos for z in (s.z0, s.z1)]
+        if a.tipo in ("Pilar", "Bloco"):
+            xs += [q[0] for s in solidos for q in s.contorno]
+            ys += [q[1] for s in solidos for q in s.contorno]
+    return ((min(xs) - folga, min(ys) - folga, min(zs) - 0.05), (max(xs) + folga, max(ys) + folga, max(zs) + 0.05))
+
+
 def linhas_da_planta(e, tamanho_seta: float | None = None) -> list[tuple[tuple[float, float], tuple[float, float]]]:
     """K.9b3: o que a planta desenha dentro do contorno do lance: as divisas dos degraus (n − 2 linhas na largura) e a
     seta de subida no meio da largura, do pé ao topo, com a ponta no topo (pernas a ±30°, de um quarto da largura,

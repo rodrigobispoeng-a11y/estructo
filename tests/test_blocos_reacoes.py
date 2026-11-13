@@ -277,3 +277,27 @@ def test_r2_estaca_inclinada_com_mola_transversal_acoplada():
     # conferência do oráculo pelo equilíbrio da fila: força da estaca C no bloco = −C·d − S·t
     assert CA + CB + c * CC - s * SC == pytest.approx(V / 2)
     assert s * CC + c * SC == pytest.approx(H / 2)
+
+
+def test_r2_estacas_sem_tracao_conjunto_ativo():
+    """Q.3b2a, à mão. 6 estacas iguais em x = −1, 0, 1 e y = ±0,5; N = 1200, My = 1000 (comprime +x), sem peso próprio.
+    Elástico (Nokkentved): Σu² = 4·1 = 4; R = 200 + 1000·x/4 → x = −1: −50 (tração), x = 0: 200, x = 1: 450.
+    Sem tração: as duas de x = −1 saem; com R = a + b·x nas 4 restantes (x = 0, 0, 1, 1):
+    ΣR = 4a + 2b = 1200 e ΣR·x = 2a + 2b = 1000 → a = 100, b = 400: R(0) = 100, R(1) = 500; as desligadas teriam
+    a − b = −300 < 0 e continuam fora."""
+    est = [Estaca(f"E{i}", x, y, 0.4) for i, (x, y) in enumerate(((x, y) for x in (-1, 0, 1) for y in (-0.5, 0.5)), 1)]
+    b = bloco(est)
+    c = carga(N=1200, My=1000)
+    r = rigido_6gl(b, c)
+    assert [round(x.normal, 6) for x in r.estacas] == pytest.approx([-50, -50, 200, 200, 450, 450])
+    r = rigido_6gl(b, c, sem_tracao={e.id for e in est})
+    assert [x.normal for x in r.estacas] == pytest.approx([0, 0, 100, 100, 500, 500], abs=1e-6)
+    assert any("desligadas: E1, E2" in a for a in r.avisos) and "sem tração" in r.metodo
+    assert r.nao_absorvido_momento == pytest.approx((0, 0, 0), abs=1e-6)
+    # só E1 sem tração: E2 segue tracionada; a solução com 5 estacas deve ter E1 nula e equilíbrio
+    r = rigido_6gl(b, c, sem_tracao={"E1"})
+    rs = {x.id: x.normal for x in r.estacas}
+    assert rs["E1"] == 0 and sum(rs.values()) == pytest.approx(1200)
+    assert sum(v * e.x for v, e in zip(rs.values(), est)) == pytest.approx(1000)
+    # sem nenhuma tração prevista, nada muda
+    assert [x.normal for x in rigido_6gl(b, carga(N=1200), sem_tracao={"E1"}).estacas] == pytest.approx([200] * 6)

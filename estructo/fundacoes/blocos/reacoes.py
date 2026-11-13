@@ -21,6 +21,10 @@ a_i = [d_i; p_i × d_i]; molas transversais na cabeça, se houver, entram do mes
 normais a d_i. Equilíbrio do bloco: (Σ k_i a_i a_iᵀ)·U = [F; M_O]. Direções sem rigidez (estacas verticais sem mola
 transversal não resistem a força horizontal nem a torção; 1 e 2 estacas não resistem a certos momentos) não são
 inventadas: a solução usa a pseudoinversa e a parcela da carga sem rigidez sai como "não absorvida", com aviso.
+
+R2 sem tração (Q.3b2a): estacas que não resistem à tração saem do sistema (rigidez nula) quando a solução as traciona,
+e voltam se o deslocamento do bloco as comprimir; repete-se até o conjunto ativo não mudar (método do conjunto ativo,
+análogo ao da base sem tração da sapata). A estaca desligada fica com reação nula.
 """
 from __future__ import annotations
 
@@ -176,14 +180,40 @@ def rigidezes(bloco: Bloco) -> tuple[list[float], list[str]]:
     raise ValueError(f"{bloco.id}: rigidez axial informada só em parte das estacas (faltam {', '.join(faltam)})")
 
 
-def rigido_6gl(bloco: Bloco, carga: Carregamento) -> ResultadoReacoes:
-    """R2. Estacas verticais ou inclinadas, rigidez axial própria e mola transversal opcional na cabeça."""
+def rigido_6gl(bloco: Bloco, carga: Carregamento, sem_tracao: frozenset[str] | set[str] = frozenset()
+               ) -> ResultadoReacoes:
+    """R2. Estacas verticais ou inclinadas, rigidez axial própria e mola transversal opcional na cabeça.
+    `sem_tracao`: ids das estacas que não resistem à tração (iteração do conjunto ativo, ver o cabeçalho)."""
+    desligadas: set[str] = set()
+    vistos = set()
+    for _ in range(4 * len(bloco.estacas) + 4):
+        res, encurtamento = _rigido_6gl(bloco, carga, desligadas)
+        novo = {r.id for r in res.estacas if r.id in sem_tracao and r.id not in desligadas and r.normal < -TOL}
+        novo |= {i for i in desligadas if encurtamento[i] <= TOL}          # continua sem comprimir
+        if novo == desligadas:
+            if desligadas:
+                res = ResultadoReacoes(res.metodo + ", sem tração", res.carregamento, res.origem, res.forca,
+                                       res.momento, res.estacas, res.nao_absorvido_forca, res.nao_absorvido_momento,
+                                       res.avisos + (f"estacas sem tração desligadas: {', '.join(sorted(desligadas))}",),
+                                       res.deslocamento)
+            return res
+        chave = frozenset(novo)
+        if chave in vistos:
+            raise RuntimeError(f"{bloco.id}: iteração sem tração não convergiu")
+        vistos.add(chave)
+        desligadas = set(novo)
+    raise RuntimeError(f"{bloco.id}: iteração sem tração não convergiu")
+
+
+def _rigido_6gl(bloco: Bloco, carga: Carregamento, desligadas: set[str]) -> tuple[ResultadoReacoes, dict]:
     F, M, O = resultantes(bloco, carga)
     O_ = np.array(O)
     ks, avisos = rigidezes(bloco)
     K = np.zeros((6, 6))
     vetores = []
     for e, k in zip(bloco.estacas, ks):
+        if e.id in desligadas:
+            k = 0.0
         d = np.array(e.eixo())
         p = np.array([e.x, e.y, bloco.z_cabeca]) - O_
         a = np.concatenate([d, np.cross(p, d)])
@@ -203,7 +233,9 @@ def rigido_6gl(bloco: Bloco, carga: Carregamento) -> ResultadoReacoes:
     U = V @ (inv * (V.T @ carga6))
     nao = carga6 - K @ U
     reacoes = []
+    encurtamento = {}
     for e, (k, a, kt, trans) in zip(bloco.estacas, vetores):
+        encurtamento[e.id] = float(a @ U)                 # encurtamento axial da cabeça (> 0 comprime)
         C = k * float(a @ U)
         H = np.zeros(3)
         for t, at in trans:
@@ -217,4 +249,4 @@ def rigido_6gl(bloco: Bloco, carga: Carregamento) -> ResultadoReacoes:
         avisos.append("momento não absorvido pelo estaqueamento (1 ou 2 estacas, estacas alinhadas ou torção sem "
                       "rigidez): prever travamento (D-210)")
     return ResultadoReacoes("R2 bloco rígido 6 GL (Schiel)", carga.nome, O, _limpo(F), _limpo(M), tuple(reacoes),
-                            f_nao, m_nao, tuple(avisos), tuple(float(x) for x in U))
+                            f_nao, m_nao, tuple(avisos), tuple(float(x) for x in U)), encurtamento

@@ -335,6 +335,9 @@ DESCRICAO_LAJE = DescricaoObjeto("Laje", "laje", (
 DESCRICAO_ABERTURA = DescricaoObjeto("Abertura", "abertura_laje", (
     Propriedade("nome", "Nome", "Identificação", TEXTO, botoes=BOTOES_TITULO),
     Propriedade("laje", "Laje", "Identificação", CALCULADO, calcular=lambda o: o.get("laje")),
+    Propriedade("tipo", "Tipo", "Identificação", ESCOLHA, opcoes=_opcoes(el.TIPOS_ABERTURA),
+                ajuda="<b>Shaft</b>: faixa maciça e nervuras em volta; tira os enchimentos da laje. <b>Furo em laje</b>: "
+                      "passagem que não interfere na distribuição dos enchimentos."),
 ))
 
 

@@ -461,7 +461,8 @@ def montar(bloco: Bloco, carga: Carregamento, reacoes: ResultadoReacoes, beta: f
         # tirante e as bielas sobem da base dos arranques ao topo das suspensões das estacas, com o tirante superior
         # entre os topos (estática do modelo de bielas e tirantes, 22.3; mesmas barras do Q.5d com o sentido trocado)
         if not arr or not susp:
-            raise ForaDoDominio("nenhuma estaca comprimida e sem arranque tracionado no pilar: carga sem caminho")
+            raise ForaDoDominio("nenhuma estaca comprimida e sem arranque tracionado no pilar ou sem estaca tracionada: "
+                                "carga sem caminho")
         avisos.append("bloco todo tracionado: arranque do pilar até a cota do tirante, bielas até o topo das "
                       "suspensões das estacas e tirante superior entre elas (Q.5d2)")
     topos = [i for i in range(n_sup) if nos[i].forca[2] < -1e-9] + [k for k, _ in susp]

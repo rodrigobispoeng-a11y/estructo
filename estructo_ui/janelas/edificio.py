@@ -766,7 +766,9 @@ class JanelaEdificio(QDialog):
         for r, d in enumerate(definicoes):
             v = cr.valor_efetivo(d.chave, proprios + [c for c in self.projeto.criterios if c.escopo == "escritório"],
                                  self.original.norma, edificio=self.original.id, nomes=nomes)
-            for k, texto in enumerate((d.rotulo, formatar_numero(v.valor, 3).rstrip("0").rstrip(","), v.origem)):
+            valor = (formatar_numero(v.valor, 3).rstrip("0").rstrip(",") if d.tipo == "número"
+                     else cr.formatar_valor(d, v.valor))   # P.8a: critério com tipo
+            for k, texto in enumerate((d.rotulo, valor, v.origem)):
                 self.tabela_criterios.setItem(r, k, QTableWidgetItem(texto))
         self.tabela_criterios.resizeColumnsToContents()
 

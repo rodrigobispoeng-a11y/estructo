@@ -122,3 +122,45 @@ def test_central_edita_lista_e_mostra_grupos(qtbot):
     assert j.barra.botao_aplicar.isEnabled()
     t.modelo.setData(t.modelo.index(0, 2), "8; 9")          # 9 mm não é bitola nominal
     assert not j.barra.botao_aplicar.isEnabled() and "bitolas" in j.pendencias.text().lower()
+
+
+def test_biblioteca_do_escritorio_compara_lista_pelo_tipo(tmp_path):
+    # revisão do P.8a, rodada 1: a lista volta do JSON como list e o projeto guarda tupla; precisa dar "igual"
+    from estructo.modelo import biblioteca as bib
+    p = Projeto(obra=Obra("X"), criterios=[Criterio("bitolas_disponiveis", (6.3, 8.0, 10.0), "escritório")])
+    caminho = bib.salvar(bib.do_projeto(p, "Escritório"), tmp_path / "esc.json")
+    lida = bib.abrir(caminho)
+    assert lida.criterios[0].valor == (6.3, 8.0, 10.0)
+    assert [d.acao for d in bib.comparar(p, lida) if d.chave == "bitolas_disponiveis"] == ["igual"]
+    p.criterios[0].valor = (8.0, 10.0)
+    assert [d.acao for d in bib.comparar(p, lida) if d.chave == "bitolas_disponiveis"] == ["substitui"]
+
+
+@pytest.fixture
+def criterio_sim_nao_de_edificio(monkeypatch):
+    """Critério sim/não com escopo edifício só para o teste (os de liga e desliga entram no P.8c)."""
+    d = cr.DefinicaoCriterio("teste_liga", "Teste: liga", "Teste", True, 0.0, 0.0, "adimensional", "—",
+                             ("escritório", "edifício"), (), ("Gerais",), "sim/não")
+    monkeypatch.setattr(cr, "CATALOGO", cr.CATALOGO + (d,))
+    monkeypatch.setitem(cr.POR_CHAVE, "teste_liga", d)
+    return d
+
+
+def test_template_e_dados_do_edificio_com_criterio_nao_numerico(tmp_path, qtbot, criterio_sim_nao_de_edificio):
+    from estructo.modelo import template_edificio as te
+    e = Edificio("Torre")
+    p = Projeto(obra=Obra("X"), edificios=[e], criterios=[Criterio("teste_liga", False, "edifício", e.id)])
+    t = te.do_projeto(p, e)
+    assert t.criterios["teste_liga"] is False
+    lido = te.ler(te.salvar(t, tmp_path / "t.json"))
+    novo = Edificio("Outro")
+    p2 = Projeto(obra=Obra("Y"), edificios=[novo])
+    te.aplicar_criterios(p2, novo, lido.criterios)
+    assert [c.valor for c in p2.criterios if c.chave == "teste_liga"] == [False]
+    # a aba de critérios dos Dados do edifício mostra o valor pelo tipo
+    from estructo_ui.janelas.edificio import JanelaEdificio
+    j = JanelaEdificio(e, projeto=p)
+    qtbot.addWidget(j)
+    t_ = j.tabela_criterios
+    linha = next(r for r in range(t_.rowCount()) if t_.item(r, 0).text() == "Teste: liga")
+    assert t_.item(linha, 1).text() == "não"

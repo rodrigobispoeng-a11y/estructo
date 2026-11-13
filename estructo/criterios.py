@@ -332,9 +332,10 @@ GRUPOS: tuple[tuple[str, tuple[str, ...]], ...] = (
     ("Preferências do usuário", ("Preferências do usuário",)),
 )
 
-# P.8a: bitolas que o detalhamento pode usar (preferência do escritório). Padrão: diâmetros nominais da NBR 7480:2022
-# das barras CA-50 mais o fio de 5,0 mm do CA-60, como nos apps da família (MuroCalc, SapataCalc); as opções são todas
-# as bitolas nominais da NBR 7480 de barras e fios.
+# P.8a: bitolas que o detalhamento pode usar (preferência do escritório; na Central fica em Preferências do usuário e
+# em Armações, com escopo escritório). Padrão: todos os diâmetros nominais de barras CA-50 da NBR 7480:2022 mais o fio
+# de 5,0 mm do CA-60, igual a `muros.BITOLAS_MURO` do Estructo (o MuroCalc não tem o 22; o SapataCalc usa de 8 a 32).
+# Opções: todas as bitolas nominais da NBR 7480 de barras e fios. Editável pelo escritório.
 from estructo.desenho.ferros import BITOLAS as _BITOLAS_7480   # noqa: E402
 
 CATALOGO = CATALOGO + (

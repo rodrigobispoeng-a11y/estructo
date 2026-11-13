@@ -113,7 +113,7 @@ def combinacoes(casos, coef: cb.Coeficientes, psi_variavel: tuple[float, float, 
                 tipos: dict[str, str] | None = None) -> tuple[list[CombinacaoAnalise], list[str]]:
     """Combinações dos casos (ids do snapshot) pelo gerador dos blocos (com as só de permanentes, Q.4f). `coef` e
     `psi_variavel` vêm dos critérios (`coeficientes_do_projeto`)."""
-    tipos = {**TIPO_DO_CASO, **(tipos or {})}
+    tipos = {**TIPO_DO_CASO, **{c: cb.DESAPRUMO for c in casos if str(c).startswith("Desaprumo ")}, **(tipos or {})}
     faltam = [c for c in casos if c not in tipos]
     if faltam:
         raise ValueError(f"caso sem tipo de ação: {', '.join(faltam)}")

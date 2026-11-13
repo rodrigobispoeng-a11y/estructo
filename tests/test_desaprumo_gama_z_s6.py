@@ -133,3 +133,69 @@ def test_pavimentos_e_conjunto_misto_de_servico_recusado():
     assert any("S6-GAMA-Z-PAVIMENTOS" in a for a in dp.gama_z(s, r, c, pavimentos=2).avisos)
     with pytest.raises(ValueError, match="conjuntos de rigidez"):
         cm.combinar(r, cm.CombinacaoAnalise("CAR", cb.CARACTERISTICA, (("Permanente", 1.0), ("Desaprumo 0°", 1.0))))
+
+
+def test_balanco_isolado_e_criterio_das_prumadas():
+    """Pilar isolado em balanço: θ1 = 1/200 qualquer que seja H (11.3.3.4.1). θa do projeto: sem a redução (padrão),
+    θa = θ1; com a redução ligada e n = 1 (um pilar), também θ1."""
+    from estructo.modelo import Criterio, Edificio, Pavimento, Projeto
+    from estructo.modelo import elementos as el
+    assert dp.theta1(16.0, balanco_isolado=True) == pytest.approx(1 / 200)
+    ed = Edificio("E", "Residencial", pavimentos=[Pavimento("Fundação", 0.0, 3.0, "Fundação"),
+                                                  Pavimento("Tipo", 3.0, 3.0, "Tipo"),
+                                                  Pavimento("Cobertura", 9.0, 3.0, "Cobertura")])
+    f, t, _c = ed.pavimentos
+    ed.pilares += [el.Pilar(f"P{k}", nasce_pavimento_id=f.id, morre_pavimento_id=t.id) for k in range(4)]
+    t.vigas.append(el.Viga("V1", pontos=[(0.0, 0.0), (4.0, 0.0)]))
+    proj = Projeto(edificios=[ed])
+    th, texto = dp.theta_do_projeto(proj, ed)
+    assert th == pytest.approx(1 / 300) and "sem a redução" in texto          # H = 9: θ1 = 1/300
+    proj.criterios.append(Criterio("analise_desaprumo_reducao_prumadas", 1.0, "edifício", ed.id))
+    th, texto = dp.theta_do_projeto(proj, ed)
+    assert th == pytest.approx(1 / 300 * math.sqrt((1 + 1 / 4) / 2)) and "n = 4" in texto
+
+
+def test_deslocamento_no_offset():
+    """u da ponta pelo corpo rígido: u + θ × o. θ = (0; 0,01; 0), o = (0; 0; 0,5): θ × o = (0,005; 0; 0)."""
+    assert dp._deslocamento((0.001, 0.0, 0.0, 0.0, 0.01, 0.0), (0.0, 0.0, 0.5)) == pytest.approx((0.006, 0.0, 0.0))
+    assert dp._deslocamento((0.0, 0.0, 0.0, 0.0, 0.0, 0.02), (0.3, 0.0, 0.0)) == pytest.approx((0.0, 0.006, 0.0))
+
+
+def test_gama_z_com_cargas_distribuidas():
+    """Balanço de 3 m com carga vertical distribuída wv (Permanente) e horizontal distribuída qh em X (caso horizontal):
+    - M1 = qh·L²/2 (resultante qh·L a L/2 da base);
+    - u(z) = qh·z²·(6L² − 4Lz + z²)/(24EI) (Timoshenko e Gere, balanço com carga uniforme);
+    - ΔM = ∫ wv·u dz = wv·qh/(24EI)·(2L⁵ − L⁵ + L⁵/5) = wv·qh·L⁵/(20EI).
+    Combinação com fatores 1 (o γz não depende de majorar tudo igual)."""
+    s = _pilar_isolado()
+    b = s.barras[0]
+    wv, qh, L = 30.0, 1.0, 3.0
+    s = ct.com_hash(replace(s, casos=(ct.CasoAnalise("Permanente", "ELU_vertical", "teste"),
+                                      ct.CasoAnalise("Desaprumo 0°", "ELU_horizontal", "teste")),
+                            cargas=(ct.CargaBarra("W", "Permanente", b.id, (0.0, 0.0, -wv), ()),
+                                    ct.CargaBarra("H", "Desaprumo 0°", b.id, (qh, 0.0, 0.0), ())),
+                            cargas_concentradas=()))
+    r = cm.resolver_casos(s)
+    c = cm.CombinacaoAnalise("ELU1", cb.ELU, (("Permanente", 1.0), ("Desaprumo 0°", 1.0)))
+    g = dp.gama_z(s, r, c)
+    assert g.m1 == pytest.approx(qh * L ** 2 / 2, rel=1e-12)
+    assert g.delta_m == pytest.approx(wv * qh * L ** 5 / (20 * EI), rel=1e-9)
+    assert not any("S6-GAMA-Z-LINEAR" in a for a in g.avisos)
+
+
+def test_combinacoes_aceitam_os_casos_de_desaprumo():
+    s, mapa = _caso(100.0)
+    combs, _avisos = cm.combinacoes([k.id for k in s.casos], *cm.coeficientes_do_projeto(_projeto(), _projeto().edificios[0]))
+    nomes = {n for c in combs for n, _f in c.parcelas}
+    assert set(mapa) <= nomes
+
+
+def _projeto():
+    from estructo.modelo import Edificio, Projeto
+    return Projeto(edificios=[Edificio("E", "Residencial")])
+
+
+def test_esforco_pilar_exige_o_gama_z():
+    from estructo.pilares.contrato import EsforcoPilar
+    with pytest.raises(ValueError):
+        EsforcoPilar("P1", "L", "base", 0.0, "ELU1", segunda_ordem_global=True)

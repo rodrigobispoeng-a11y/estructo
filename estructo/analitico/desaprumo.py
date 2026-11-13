@@ -3,20 +3,26 @@
 Desaprumo (imperfeição geométrica global, NBR 6118:2023, 11.3.3.4.1):
 - θ1 = 1/(100·√H), H em m, limitado a θ1,mín = 1/300 e θ1,máx = 1/200;
 - θa = θ1·√((1 + 1/n)/2), n = número de prumadas de pilares contínuos.
-H é a altura do edifício, da cota do pavimento mais baixo à do mais alto. Contam como prumadas contínuas os pilares que
-nascem no pavimento mais baixo e morrem no mais alto. Os demais não contam: n menor dá θa maior, hipótese
-conservadora (D-191).
+H é a altura do edifício, da cota do pavimento mais baixo à do mais alto. A redução por n é opcional (critério
+`analise_desaprumo_reducao_prumadas`, desligado no padrão: θa = θ1, conservador e o exigido com lajes lisas ou cogumelo
+predominantes). Ligada, n conta os pilares do edifício que vão do pavimento mais baixo ao mais alto; a norma conta as
+prumadas do pórtico plano, então essa contagem pode dar n maior e θa menor (contra a segurança, D-191). Pilar isolado
+em balanço: θ1 = 1/200.
 
 A estrutura girada de θa faz cada carga vertical ganhar a componente horizontal θa·V na direção do giro. Por isso, cada
 carga dos casos verticais (distribuída ou concentrada, no ponto onde está) ganha uma carga horizontal θa·(−Fz) na
-direção do caso. É o desaprumo aplicado carga a carga, sem concentrar por pavimento (hipótese D-191). Há um caso por
+direção do caso. As variáveis entram no desaprumo junto com as permanentes (conservador; D-191): a combinação
+"permanentes + desaprumo" leva θa·Q sem o Q vertical. É o desaprumo aplicado carga a carga, sem concentrar por pavimento (hipótese D-191). Há um caso por
 direção (0°, 90°, 180° e 270°, 0° = +X), no conjunto ELU_horizontal do pórtico (K.2).
 
 γz (15.5.3): γz = 1/(1 − ΔMtot,d/M1,tot,d), por combinação de ELU com ação horizontal:
 - M1,tot,d = Σ Fh,d·(z − z0) é o momento de tombamento das forças horizontais de cálculo da combinação, na direção da
   resultante horizontal;
 - ΔMtot,d = Σ Pd·u é a soma das forças verticais de cálculo vezes o deslocamento horizontal do ponto de aplicação, na
-  mesma direção, da análise de 1ª ordem da combinação;
+  mesma direção, da análise de 1ª ordem da combinação. Na carga distribuída, a integral ∫ p·u dx sai por Gauss-Legendre
+  de 3 pontos sobre o deslocamento ao longo da barra (`combinacoes.deslocamento_combinado`, S.4b: Hermite mais a
+  parcela do vão, exato no elemento de Euler-Bernoulli), com os intervalos cortados nas cargas concentradas e nas
+  pontas das parciais; na barra que o S.4b recusa (P1, Iyz), u linear entre as pontas, com aviso;
 - z0 é a cota mais baixa dos nós vinculados.
 A rigidez é a do conjunto de cada caso: os verticais com o MULAXI (ELU_vertical) e os horizontais sem (ELU_horizontal),
 os dois com os redutores de 15.7.3, como a combinação do Modelo IV (D-191).
@@ -43,18 +49,38 @@ GAMA_Z_LIMITE = 1.3                                      # 15.7.2: majoração p
 M1_MINIMO = 1e-9                                         # kN·m
 
 
-def theta1(altura: float) -> float:
-    """θ1 = 1/(100·√H) entre 1/300 e 1/200 (11.3.3.4.1)."""
+def theta1(altura: float, balanco_isolado: bool = False) -> float:
+    """θ1 = 1/(100·√H) entre 1/300 e 1/200; pilar isolado em balanço: 1/200 (11.3.3.4.1)."""
     if not altura > 0.0:
         raise ValueError("a altura do edifício deve ser maior que zero")
+    if balanco_isolado:
+        return THETA1_MAX
     return min(max(1.0 / (100.0 * math.sqrt(altura)), THETA1_MIN), THETA1_MAX)
 
 
-def theta_a(altura: float, prumadas: int) -> float:
-    """θa = θ1·√((1 + 1/n)/2) (11.3.3.4.1)."""
+def theta_a(altura: float, prumadas: int, balanco_isolado: bool = False) -> float:
+    """θa = θ1·√((1 + 1/n)/2) (11.3.3.4.1). Com n = 1 (sem a redução), θa = θ1: é o caso das lajes lisas ou cogumelo
+    predominantes (a norma não reduz) e o padrão conservador do critério `analise_desaprumo_reducao_prumadas`."""
     if prumadas < 1:
         raise ValueError("o número de prumadas deve ser pelo menos 1")
-    return theta1(altura) * math.sqrt((1.0 + 1.0 / prumadas) / 2.0)
+    return theta1(altura, balanco_isolado) * math.sqrt((1.0 + 1.0 / prumadas) / 2.0)
+
+
+def theta_do_projeto(projeto, edificio) -> tuple[float, str]:
+    """θa do edifício pelos critérios e a explicação. Sem a redução por prumadas (padrão, D-191): θa = θ1, conservador e
+    obrigatório com lajes lisas ou cogumelo predominantes. Com a redução ligada, n é a contagem do edifício
+    (`parametros_do_edificio`), que pode ser maior que a do pórtico plano da norma (contra a segurança; D-191). Edifício
+    com um pilar só e sem vigas: pilar isolado em balanço, θ1 = 1/200."""
+    from estructo import criterios as cr
+    altura, n = parametros_do_edificio(edificio)
+    reduz = cr.valor_efetivo("analise_desaprumo_reducao_prumadas", projeto.criterios, edificio.norma,
+                             edificio=edificio.id).valor >= 0.5
+    balanco = len(edificio.pilares) == 1 and not any(p.vigas for p in edificio.pavimentos)
+    n_usado = n if reduz else 1
+    th = theta_a(altura, n_usado, balanco)
+    return th, (f"θa = {th:.6g} rad (11.3.3.4.1): H = {altura:g} m, " +
+                ("pilar isolado em balanço (θ1 = 1/200), " if balanco else "") +
+                (f"n = {n} prumadas contínuas (redução ligada)" if reduz else "sem a redução por prumadas (θa = θ1)"))
 
 
 def parametros_do_edificio(edificio) -> tuple[float, int]:
@@ -157,23 +183,51 @@ def gama_z(snap: ct.AnalysisSnapshot, resultados: dict[str, ss.ResultadoSnapshot
                      tuple(avisos + ["S6-GAMA-Z-SEM-HORIZONTAL: combinação sem ação horizontal"]))
     d = (hx / h, hy / h)
     m1 = dm = 0.0
+    eixos_de = next(iter(resultados.values())).eixos
+    lineares: set[str] = set()
+
+    def u_na(bid, x, lado, ui, uj, L):
+        """Deslocamento horizontal na direção d no ponto x da barra (S.4b; linear se recusado)."""
+        if bid not in lineares:
+            try:
+                loc = cm.deslocamento_combinado(snap, resultados, c, cm.Estacao(bid, x, lado))
+                e = eixos_de[bid]
+                g = [sum(loc[k] * e[k][j] for k in range(3)) for j in range(2)]
+                return g[0] * d[0] + g[1] * d[1]
+            except ValueError:
+                lineares.add(bid)
+        return sum((ui[k] + (uj[k] - ui[k]) * x / L) * d[k] for k in range(2))
+
+    cortes_da_barra: dict[str, list[float]] = {}
+    for x in snap.cargas_concentradas:
+        if x.caso in fatores:
+            cortes_da_barra.setdefault(x.barra_id, []).append(x.posicao)
+    for x in snap.cargas:
+        if x.caso in fatores and x.trecho is not None:
+            cortes_da_barra.setdefault(x.barra_id, []).extend(x.trecho)
+    gauss = ((-math.sqrt(3 / 5), 5 / 9), (0.0, 8 / 9), (math.sqrt(3 / 5), 5 / 9))
     for f, bid, trecho, v, conc in termos:
         (pi, ni, oi), (pj, nj, oj) = _pontas(snap, barras[bid])
         L = math.dist(pi, pj)
         ui = _deslocamento(rc.deslocamentos[ni], oi)
         uj = _deslocamento(rc.deslocamentos[nj], oj)
         a, b = trecho if trecho else (0.0, L)
-        # integrandos lineares em x: z(x) e u(x) entre as pontas (u linear: aproximação do deslocamento no vão;
-        # exata nas pontas, que é onde estão as cargas nodais e as concentradas nos nós)
-        zs = [pi[2] + (pj[2] - pi[2]) * t / L for t in (a, b)]
-        us = [sum(((ui[k] + (uj[k] - ui[k]) * t / L) * d[k] for k in range(2))) for t in (a, b)]
         horiz = v[0] * d[0] + v[1] * d[1]
         vert = -v[2]
-        peso = 1.0 if conc else (b - a)
-        zm = zs[0] if conc else (zs[0] + zs[1]) / 2
-        um = us[0] if conc else (us[0] + us[1]) / 2
-        m1 += f * horiz * peso * (zm - z0)
-        dm += f * vert * peso * um
+        if conc:
+            m1 += f * horiz * (pi[2] + (pj[2] - pi[2]) * a / L - z0)
+            if vert:
+                dm += f * vert * u_na(bid, a, "dir", ui, uj, L)
+            continue
+        m1 += f * horiz * (b - a) * ((pi[2] + (pj[2] - pi[2]) * (a + b) / (2 * L)) - z0)   # z linear: exato
+        if vert:
+            pontos = sorted({a, b, *(t for t in cortes_da_barra.get(bid, ()) if a < t < b)})
+            for x0, x1 in zip(pontos, pontos[1:]):
+                meio, meia = (x0 + x1) / 2, (x1 - x0) / 2
+                dm += f * vert * meia * sum(w * u_na(bid, meio + g * meia, "dir", ui, uj, L) for g, w in gauss)
+    if lineares:
+        avisos.append(f"S6-GAMA-Z-LINEAR: {len(lineares)} barra(s) com o deslocamento linear entre as pontas no ΔM "
+                      "(trecho P1 ou Iyz, fora do S.4b)")
     if m1 <= M1_MINIMO:
         return GamaZ(c.nome, d, m1, dm, None,
                      tuple(avisos + ["S6-GAMA-Z-M1: momento de tombamento quase nulo; γz não aplicável"]))
@@ -217,6 +271,12 @@ def majorada(snap: ct.AnalysisSnapshot, c: cm.CombinacaoAnalise, g: GamaZ,
                    regra=f"{c.regra}; horizontais × 0,95·γz = {k:.4f} (15.7.2)")
 
 
+def limite_do_projeto(projeto, edificio) -> float:
+    """Limite de γz para nós fixos pelo critério `gama_z_nos_fixos` (15.5.3); quem chama `segunda_ordem_global` lê aqui."""
+    from estructo import criterios as cr
+    return cr.valor_efetivo("gama_z_nos_fixos", projeto.criterios, edificio.norma, edificio=edificio.id).valor
+
+
 def segunda_ordem_global(snap: ct.AnalysisSnapshot, resultados: dict[str, ss.ResultadoSnapshot], combs,
                          limite_nos_fixos: float = 1.1, pavimentos: int | None = None):
     """γz de cada combinação de ELU com horizontal e o dicionário {nome: (combinação majorada, γz)} que
@@ -235,5 +295,5 @@ def segunda_ordem_global(snap: ct.AnalysisSnapshot, resultados: dict[str, ss.Res
     return gamas, mapa
 
 
-__all__ = ["segunda_ordem_global", "theta1", "theta_a", "parametros_do_edificio", "nome_do_caso", "com_desaprumo", "GamaZ", "gama_z",
+__all__ = ["theta_do_projeto", "limite_do_projeto", "segunda_ordem_global", "theta1", "theta_a", "parametros_do_edificio", "nome_do_caso", "com_desaprumo", "GamaZ", "gama_z",
            "horizontais", "fator_global", "majorada", "DIRECOES", "GAMA_Z_LIMITE"]

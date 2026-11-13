@@ -203,6 +203,11 @@ CATALOGO: tuple[DefinicaoCriterio, ...] = (
     DefinicaoCriterio("gama_z_nos_fixos", "Limite de γz para nós fixos", "Análise global",
                       1.1, 1.0, 1.3, "adimensional", "15.5.3", ("escritório", "edifício"),
                       ("estabilidade global (γz)", "efeitos de 2ª ordem")),
+    # S.6 (D-191): redução do desaprumo pelas prumadas, θa = θ1·√((1 + 1/n)/2) (11.3.3.4.1). Desligada no padrão
+    # (θa = θ1): conservador e o exigido com lajes lisas ou cogumelo predominantes
+    DefinicaoCriterio("analise_desaprumo_reducao_prumadas", "Desaprumo: reduzir θ1 pelo número de prumadas (1 sim, 0 não)",
+                      "Análise global", 0.0, 0.0, 1.0, "adimensional", "11.3.3.4.1 (D-191)", ("escritório", "edifício"),
+                      ("estabilidade global (γz)", "efeitos de 2ª ordem")),
     DefinicaoCriterio("flecha_denominador", "Flecha limite: vão / n (aceitabilidade visual)", "Serviço",
                       250.0, 100.0, 1000.0, "adimensional", "13.3, tabela 13.3", _TODOS,
                       ("verificação de flechas",)),
@@ -522,6 +527,7 @@ _ELEMENTOS = {
     "inercia_vigas": ("Análise", "Vigas"),
     "inercia_lajes": ("Análise", "Lajes"),
     "gama_z_nos_fixos": ("Análise",),
+    "analise_desaprumo_reducao_prumadas": ("Análise",),
     "flecha_denominador": ("Vigas", "Lajes"),
     "grelha_espacamento_macica": ("Análise", "Lajes"),
     "portico_flexibilizar_ligacoes": ("Análise", "Vigas", "Pilares"),

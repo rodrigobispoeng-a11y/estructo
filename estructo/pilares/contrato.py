@@ -64,6 +64,8 @@ class EsforcoPilar:
             raise ValueError(f"estado-limite desconhecido: {self.estado_limite}")
         if self.origem not in ORIGENS:
             raise ValueError(f"origem desconhecida: {self.origem}")
+        if self.segunda_ordem_global and self.gama_z is None:
+            raise ValueError("2ª ordem global incluída sem o γz usado")
 
     def no_nucleo(self, rotacao: float) -> tuple[float, float, float]:
         """(N, Mx_núcleo, My_núcleo) nos eixos locais da seção girada de `rotacao` graus (ver o cabeçalho)."""

@@ -31,7 +31,7 @@ def test_criterio_aparece_em_cada_elemento_que_afeta():
                                           "gama_g_favoravel", "psi0_variavel", "psi1_variavel", "psi2_variavel", "analise_divisoes_barra",  # S.4a
                                           "grelha_nl_taxa_minima", "grelha_nl_taxa_minima_lajes", "grelha_nl_distancia_armadura",  # S.4c
                                           "inercia_pilares", "inercia_vigas", "inercia_lajes",
-                                          "gama_z_nos_fixos", "grelha_espacamento_macica",   # D-18
+                                          "gama_z_nos_fixos", "analise_desaprumo_reducao_prumadas", "grelha_espacamento_macica",   # D-18
                                           "portico_flexibilizar_ligacoes", "portico_lepmol", "portico_redmol",
                                           "portico_trecho_rigido", "portico_trecho_rigido_fracao_h", "portico_fator_modulo",
                                           "portico_mola_base_horizontal", "portico_mola_base_torcao", "portico_p1_comprimento",

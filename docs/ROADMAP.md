@@ -577,7 +577,8 @@ dos apps da família como referência de aceite. Só DXF até o ADR da bibliotec
   - [x] P.6c4 Documento do muro: seção transversal (barras, pontos, rótulos em leque, cotas, níveis), fichas, tabela e
     resumo
   - [ ] P.6c5 Aplicação Muro no editor, aberta pelo muro escolhido (Armaduras › Editor › Muro), com reconciliação quando
-    o modelo muda
+    o modelo muda; ao editar à mão o eixo de um ferro do muro, zerar o `Ferro.comprimento_cm` declarado; avisar no
+    muro (ou tirar da escolha) a bitola Ø5, que o desenho recusa; desafogar leques e cotas na zona da base (revisão do P.6c4)
   - [ ] P.6c6 [validação] Caso comparativo com o DXF do MuroCalc nas tolerâncias aceitas
   - [x] P.6d0 [validação] Referência do CalcPunc (`docs/desenho/REFERENCIA-CALCPUNC.md`, D-159). VALIDADO por Eng.
     Rodrigo em 13/11/2026 (23h12 de 12/11 em Cuiabá): opção A (por arranjo), como um módulo do editor de armaduras de lajes

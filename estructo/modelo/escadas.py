@@ -106,7 +106,7 @@ def altura_minima_da_viga(e) -> float:
     # D-274 (decisão de 13/11/2026 15h14 Cuiabá): o desnível manual da viga (d, positivo para baixo, linear) entra: o
     # fundo em s = (k+1)·p desce a t_k + d_pos + e − d(s) − h_v/cos α, logo h_v/cos α ≥ e + d_pos + placa − d(s); o pior
     # caso é o menor d (d linear: numa das pontas)
-    vertical -= min(desniveis_da_viga(e))
+    vertical = max(0.0, vertical - min(desniveis_da_viga(e)))
     # K.10l: com piso de ajuste, vale o trecho de menor inclinação (o maior cos α pede a maior h_v)
     return vertical / min(u for _i0, _i1, u, _p in trechos_da_linha(e))
 

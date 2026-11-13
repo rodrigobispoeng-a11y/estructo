@@ -723,8 +723,10 @@ def _validar(projeto: Projeto) -> list[Problema]:
             p.extend(Problema(ERRO, f"{base}.vento.{campo}", f"{e.nome}: {m}") for campo, m in validar_vento(e.vento))
         else:
             p.append(Problema(ERRO, f"{base}.vento", f"{e.nome}: dados de vento inválidos."))
-        p.extend(Problema(ERRO, caminho, f"{e.nome}: {m}")                 # P.6c7
-                 for caminho, m in validar_empuxo(getattr(e, "empuxo", None), f"{base}.empuxo"))
+        from estructo.modelo.empuxo import gama_sat_do_criterio
+        p.extend(Problema(ERRO, caminho, f"{e.nome}: {m}")                 # P.6c7; γsat vazio = critério (P.6c7c)
+                 for caminho, m in validar_empuxo(getattr(e, "empuxo", None), f"{base}.empuxo",
+                                                  gama_sat_do_criterio(projeto, e)))
         registro = e.processamento
         mensagens = (validar_registro(registro) if isinstance(registro, RegistroProcessamento)
                      else ["registro de processamento inválido."])
@@ -786,7 +788,7 @@ def _validar(projeto: Projeto) -> list[Problema]:
             for j, muro in enumerate(pav.muros):                 # P.6c1
                 bm = f"{base}.pavimentos[{k}].muros[{j}]"
                 p.extend(validar_muro(muro, bm))
-                p.extend(validar_empuxo_do_muro(e, muro, bm))   # P.6c7: a sobreposição com o do edifício
+                p.extend(validar_empuxo_do_muro(e, muro, bm, projeto))   # P.6c7: a sobreposição com o do edifício
                 if muro.nome and nomes_muros.count(muro.nome) > 1:
                     p.append(Problema(ERRO, f"{bm}.nome", f"{pav.nome}: nome de muro repetido ({muro.nome})."))
             from estructo.modelo.elementos import validar_furo_viga

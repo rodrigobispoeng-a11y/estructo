@@ -646,6 +646,7 @@ dos apps da família como referência de aceite. Só DXF até o ADR da bibliotec
   - [x] P.6c7b Etapas construtivas do muro (D-193 item 5, S.7g da Análise): `EtapaMuro` (nome, travado pela laje,
     altura do aterro, sobrecarga, NA, situação; None herda da anterior) em `Muro.etapas` (vazia = etapa única
     travada), `etapas_efetivas`, validação, arquivo e tabela "Etapas…" no painel com desfazer
+  - [x] P.6c7c γsat padrão como critério (D-271)
   - [ ] P.6c8 Dimensionamento do muro no processamento (motor do MuroCalc: empuxo, estabilidade, flexão das partes do L
     pela NBR 6118; As por face → arranjo pelas bitolas disponíveis do critério bitolas_disponiveis), com oráculo do
     MuroCalc/livro; acrescenta os dados que o P.6c7 não modela (inclinação do aterro β, solo à frente e passivo,

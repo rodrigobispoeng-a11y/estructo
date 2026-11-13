@@ -160,6 +160,8 @@ _GLOBAL = ("análise global (esforços)", "estabilidade global (γz)")
 _GRELHA = ("análise global (esforços)", "dimensionamento de lajes", "verificação de flechas")
 _BLOCOS = ("dimensionamento de blocos",)
 _B_ESC = ("escritório", "edifício", "elemento")
+# P.6c7c: o empuxo de terra é um caso permanente montado pela Análise (D-193) e entra no dimensionamento do muro
+_MUROS = ("análise global (esforços)", "dimensionamento de muros")
 
 CATALOGO: tuple[DefinicaoCriterio, ...] = (
     DefinicaoCriterio("gama_c", "γc (concreto, combinações normais)", "Coeficientes de ponderação",
@@ -444,6 +446,10 @@ CATALOGO: tuple[DefinicaoCriterio, ...] = (
                       20.0, 8.0, 40.0, "adimensional", "preferência do engenheiro (9.4.2.5)", _B_ESC, _BLOCOS),
     DefinicaoCriterio("blocos_phi_d_linha", "Blocos: bitola para a cota do tirante d' (mm)", "Blocos sobre estacas",
                       25.0, 8.0, 40.0, "adimensional", "D-202 (barras sobre as cabeças das estacas)", _B_ESC, _BLOCOS),
+    # Muros de arrimo (P.6c7c; decisão do Eng. Rodrigo de 13/11/2026 na D-271: 20 kN/m³, mas configurável). Vale
+    # quando o γsat do edifício e o do muro estão vazios (`estructo.modelo.empuxo`); só entra no cálculo com NA.
+    DefinicaoCriterio("muros_gama_sat", "Muros: γsat padrão do aterro", "Muros de arrimo", 20.0, 10.0, 30.0,
+                      "peso_especifico", "Godoy (1972), areia medianamente compacta; D-271", _B_ESC, _MUROS),
     # K.3d4: a folga fixa de 2 cm (D-56/K.3) vira critério; vale também para a vizinha da mesa da seção T no pórtico
     DefinicaoCriterio("grelha_folga_laje_viga",
                       "Grelha: folga além da meia largura da viga em que a ponta da barra de laje ainda liga nela",
@@ -617,6 +623,7 @@ _ELEMENTOS = {
                                    "blocos_metodo_reacoes", "blocos_estacas_sem_tracao", "blocos_solucao_trelica",
                                    "blocos_tirantes")},
     "bitolas_disponiveis": ("Armações", "Preferências do usuário"),   # P.8a
+    "muros_gama_sat": ("Muros",),                                      # P.6c7c
 }
 CATALOGO = tuple(DefinicaoCriterio(**{**d.__dict__, "elementos": _ELEMENTOS.get(d.chave, ("Gerais",))})
                  for d in CATALOGO)
@@ -660,6 +667,7 @@ ETAPA_DO_RESULTADO = {
     "dimensionamento de lajes": 5,
     "verificação de flechas": 5,
     "dimensionamento de blocos": 5,
+    "dimensionamento de muros": 5,          # P.6c7c
     "detalhamento de armaduras": 6,
 }
 

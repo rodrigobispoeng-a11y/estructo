@@ -571,31 +571,43 @@ def sobreposicao_empuxo(m: Muro) -> dict[str, Any]:
     return {c: getattr(m, c) for c in CAMPOS_EMPUXO if getattr(m, c, None) is not None}
 
 
-def empuxo_efetivo(edificio, m: Muro):
+def empuxo_efetivo(edificio, m: Muro, projeto=None):
     """O `Empuxo` deste muro: o do edifício com os campos que o muro sobrepõe (None = o do edifício). Cópia: mexer no
-    resultado não muda nem o edifício nem o muro."""
+    resultado não muda nem o edifício nem o muro.
+
+    P.6c7c (D-271): γsat vazio no muro e no edifício vale o critério `muros_gama_sat` no escopo do muro (elemento),
+    do edifício ou do escritório, lido em `projeto.criterios`; sem `projeto`, o padrão do catálogo (20 kN/m³). O
+    resultado nunca tem γsat None. A chamada com dois argumentos continua valendo (frente de Análise)."""
     import copy
     from dataclasses import replace
-    from estructo.modelo.empuxo import Empuxo
+    from estructo.modelo.empuxo import Empuxo, gama_sat_do_criterio
     base = getattr(edificio, "empuxo", None)
     base = copy.deepcopy(base) if isinstance(base, Empuxo) else Empuxo()
-    return replace(base, **sobreposicao_empuxo(m))
+    ef = replace(base, **sobreposicao_empuxo(m))
+    if ef.gama_sat is None:
+        ef.gama_sat = gama_sat_do_criterio(projeto, edificio, getattr(m, "id", None))
+    return ef
 
 
-def validar_empuxo_do_muro(edificio, m: Muro, base: str) -> list:
+def validar_empuxo_do_muro(edificio, m: Muro, base: str, projeto=None) -> list:
     """As relações entre campos (γsat ≥ γ, δ ≤ φ') no empuxo efetivo, quando o muro sobrepõe algum campo e tanto a
     sobreposição quanto o empuxo do edifício são válidos por si (os erros deles já saem em `validar_muro` e na
-    validação do edifício)."""
+    validação do edifício). γsat vazio entra resolvido pelo critério (P.6c7c), com `projeto` quando houver."""
     from estructo.modelo import ERRO, Problema
-    from estructo.modelo.empuxo import Empuxo, erros_faixas, validar_empuxo
+    from estructo.modelo.empuxo import Empuxo, erros_faixas, gama_sat_do_criterio, validar_empuxo
     proprios = sobreposicao_empuxo(m)
     do_edificio = getattr(edificio, "empuxo", None)
-    if (not proprios or not isinstance(do_edificio, Empuxo) or validar_empuxo(do_edificio)
+    gsat_edificio = gama_sat_do_criterio(projeto, edificio)
+    # o critério sobrescrito no próprio muro (escopo elemento) também muda o γsat efetivo, sem campo sobreposto
+    criterio_no_muro = (isinstance(do_edificio, Empuxo) and do_edificio.gama_sat is None and m.gama_sat is None
+                        and gama_sat_do_criterio(projeto, edificio, getattr(m, "id", None)) != gsat_edificio)
+    if ((not proprios and not criterio_no_muro) or not isinstance(do_edificio, Empuxo)
+            or validar_empuxo(do_edificio, gama_sat=gsat_edificio)
             or erros_faixas(proprios)):
         return []
     nome = m.nome or "Muro"
     return [Problema(ERRO, caminho, f"{nome}: {msg[:-1]} (com os valores herdados do edifício).")
-            for caminho, msg in validar_empuxo(empuxo_efetivo(edificio, m), base)]
+            for caminho, msg in validar_empuxo(empuxo_efetivo(edificio, m, projeto), base)]
 
 
 def validar_arranjo(arr: ArranjoMuro, m: Muro | None = None, base: str = "arranjo", nome: str | None = None) -> list:

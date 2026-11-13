@@ -890,7 +890,7 @@ Perguntas de produto ainda abertas no PLANEJAMENTO (seção 21): tipo de acesso 
 
 - CT-D1 (TQS V26.8.42, rodada D1-0, 13/11/2026): no .POR, o pilar em L tem A, as inércias nos eixos principais e
   J = 1,0·10⁻⁵ (valor simbólico; o TQS despreza a torção do pilar poligonal). Implementado no S.3d: o pórtico usa esse
-  J em todo pilar poligonal (`portico.J_PILAR_POLIGONAL`); o J numérico continua como propriedade da seção (testes em
+  J em todo pilar poligonal (critério `portico_j_pilar_poligonal`, 13/11/2026); o J numérico continua como propriedade da seção (testes em
   `test_torcao_numerica`). Ainda não conferido no V22.
 
 ## D-160 — Onde guardar o registro de ações da IA (respondida, 12/11/2026, M.1)

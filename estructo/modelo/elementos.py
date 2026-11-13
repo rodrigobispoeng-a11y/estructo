@@ -221,6 +221,18 @@ class VazioLaje:
 
 
 @dataclass
+class VigotasJustapostas:
+    """P.13e (pedido do Eng. Rodrigo de 13/11/2026 13h01 Cuiabá): 2, 3 ou 4 vigotas lado a lado, no alinhamento de uma
+    alvenaria paralela às vigotas. A linha (m, planta) dá o eixo do grupo; os blocos se redistribuem em volta dele."""
+    inicio: tuple[float, float] = (0.0, 0.0)
+    fim: tuple[float, float] = (0.0, 0.0)
+    quantidade: int = 2
+
+
+QUANTIDADES_JUSTAPOSTAS = (2, 3, 4)
+
+
+@dataclass
 class NervuraLaje:
     """K.3d8a (D-99): geometria da laje nervurada, como no TQS: fôrma do catálogo (K.3d3a), capa, ângulo da fôrma
     (graus, do x da planta ao x da fôrma, anti-horário), peso do material de enchimento dentro dos vazios (kN/m³; 0 =
@@ -234,6 +246,10 @@ class NervuraLaje:
     # K.3d8c: capitéis (regiões maciças junto dos pilares, o CAPITEL do TQS), polígonos em m; na grelha, as barras
     # dentro deles têm a flexão e a torção divididas pelos critérios do capitel
     capiteis: list[list[tuple[float, float]]] = field(default_factory=list)
+    # P.13e: grupos de vigotas justapostas (treliçada) e os critérios da última distribuição (`CriteriosDistribuicao`
+    # em dicionário), para os blocos se redistribuírem sozinhos quando um grupo entra, anda ou sai
+    justapostas: list[VigotasJustapostas] = field(default_factory=list)
+    distribuicao: dict = field(default_factory=dict)
 
 
 @dataclass
@@ -1231,6 +1247,13 @@ def problemas_da_nervura(laje: Laje, base: str, nome: str) -> list:
         p.append(Problema(ERRO, caminho, f"{nome}: ângulo ou peso do enchimento inválido."))
     if not isinstance(n.capiteis, list) or any(not _pontos_validos(c) or pg.problemas_poligono(c) for c in n.capiteis):
         p.append(Problema(ERRO, f"{caminho}.capiteis", f"{nome}: capitel com polígono inválido."))
+    if not isinstance(n.justapostas, list) or not all(
+            isinstance(j, VigotasJustapostas) and _pontos_validos([j.inicio, j.fim]) and j.inicio != j.fim
+            and j.quantidade in QUANTIDADES_JUSTAPOSTAS for j in n.justapostas):
+        p.append(Problema(ERRO, f"{caminho}.justapostas", f"{nome}: vigotas justapostas inválidas (linha ou "
+                          f"quantidade fora de {', '.join(map(str, QUANTIDADES_JUSTAPOSTAS))})."))
+    if not isinstance(n.distribuicao, dict):
+        p.append(Problema(ERRO, f"{caminho}.distribuicao", f"{nome}: critérios da distribuição inválidos."))
     if not isinstance(n.vazios, list) or not all(_vazio_valido(v, n.forma) for v in n.vazios):
         p.append(Problema(ERRO, f"{caminho}.vazios", f"{nome}: vazios inválidos (centro ou largura fora da fôrma)."))
     return p
@@ -1264,6 +1287,20 @@ def nervura_do_dicionario(dados: dict, construir=None) -> Any:
             n["forma"] = FormaNervura(**n["forma"])
     if isinstance(n.get("capiteis"), list):
         n["capiteis"] = [_pontos_do_arquivo(c) for c in n["capiteis"]]
+    if isinstance(n.get("justapostas"), list):
+        lista = []
+        for i, j in enumerate(n["justapostas"]):
+            if isinstance(j, dict):
+                j = dict(j)
+                for chave in ("inicio", "fim"):
+                    if isinstance(j.get(chave), list) and len(j[chave]) == 2:
+                        j[chave] = tuple(j[chave])
+                if construir is not None:
+                    j = construir(VigotasJustapostas, j, f"laje.nervura.justapostas[{i}]")
+                elif set(j) <= set(VigotasJustapostas.__dataclass_fields__):
+                    j = VigotasJustapostas(**j)
+            lista.append(j)
+        n["justapostas"] = lista
     if isinstance(n.get("vazios"), list):
         lista = []
         for i, v in enumerate(n["vazios"]):

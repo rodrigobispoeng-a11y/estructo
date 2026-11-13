@@ -413,6 +413,9 @@ def _transladar(obj: Any, dx: float, dy: float) -> None:
             obj.nervura.vazios = [dataclasses_replace(v, centro=(v.centro[0] + dx, v.centro[1] + dy))
                                   for v in obj.nervura.vazios]
             obj.nervura.capiteis = [[(x + dx, y + dy) for x, y in c] for c in obj.nervura.capiteis]
+            obj.nervura.justapostas = [dataclasses_replace(j, inicio=(j.inicio[0] + dx, j.inicio[1] + dy),
+                                                           fim=(j.fim[0] + dx, j.fim[1] + dy))
+                                       for j in obj.nervura.justapostas]
     elif isinstance(obj, el.Abertura):
         obj.contorno = [(x + dx, y + dy) for x, y in obj.contorno]
     elif isinstance(obj, (el.FechamentoBordo, el.DesenhoPlanta, el.Eixo, el.Escada, Muro)):
@@ -427,7 +430,7 @@ def lajes_presas(edificio, ids: Iterable[str]) -> list[str]:
     sel = set(ids)
     presas = []
     for ident in dict.fromkeys(ids):
-        if "#cubeta:" in ident:                   # P.13: a cubeta anda dentro da laje, não a laje
+        if "#cubeta:" in ident or "#justaposta:" in ident:   # P.13: anda dentro da laje, não a laje
             continue
         tipo, _, _, obj = localizar(edificio, ident)
         if tipo == "Laje" and obj.vigas_contorno and not set(obj.vigas_contorno) <= sel:

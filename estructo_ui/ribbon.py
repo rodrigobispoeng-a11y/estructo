@@ -292,6 +292,8 @@ ETAPAS: tuple[Etapa, ...] = (
                                            palavras=("distribuir formas", "cubetas", "nervurada", "treliçada")),
                                         _p("lajes.inserir_cubeta", "Inserir cubeta", "cubeta",
                                            palavras=("enchimento", "fôrma", "bloco")),
+                                        _p("lajes.vigotas_justapostas", "Vigotas justapostas", "vigotas_justapostas",
+                                           palavras=("treliçada", "alvenaria", "parede", "vigota dupla", "EPS")),
                                         _p("lajes.apagar_enchimentos", "Apagar enchimentos da laje", "apagar_enchimentos",
                                            palavras=("cubetas", "limpar")))),
             GrupoRibbon("Capitéis e nervuras", (_p("lajes.capiteis", "Capitéis", "capitel"),

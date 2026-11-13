@@ -747,6 +747,9 @@ dos apps da família como referência de aceite. Só DXF até o ADR da bibliotec
     só inteiras (Impacto/PavPlus), recorte livre do EPS da treliçada
   - [x] P.13d Nervuras transversais das lajes unidirecionais (pedido de 13/11/2026 16h56 e 16h58): a primeira no meio
     da laje, depois a cada N blocos (critério); base da vigota padrão 13 × 3 cm (D-320)
+  - [x] P.13e Vigotas justapostas (pedido de 13/11/2026 13h01): botão, linha paralela às vigotas, 2 a 4 vigotas, blocos
+    redistribuídos; vigota sempre junto da borda e um só bloco cortado (pedido de 13h05)
+  - [x] P.13f Nervuras transversais automáticas nas faces das aberturas da treliçada (pedido de 13h06)
 - [ ] P.12 Calculadora (pedido do Eng. Rodrigo de 13/11/2026): aba Calculadora na etapa Ferramentas, com calculadoras
   de dimensionamento isolado de elementos, fora do fluxo do modelo, como os apps da família (viga, pilar, laje, punção,
   sapata, viga alavanca, bloco sobre estacas, muro de arrimo, escada, viga e laje protendidas)

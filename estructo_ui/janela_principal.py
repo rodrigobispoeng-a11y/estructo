@@ -138,6 +138,14 @@ class MarcaNivelLaje:
         self.nome = f"Nível de {laje.nome}"
 
 
+class JustapostasLaje:
+    """P.13e: grupo de vigotas justapostas escolhido na planta (vive dentro da laje, não na árvore)."""
+
+    def __init__(self, laje, indice: int) -> None:
+        self.laje, self.indice = laje, indice
+        self.nome = f"{laje.nome}-VJ{indice + 1}"
+
+
 class CubetaLaje:
     """P.13: cubeta (ou bloco de enchimento) escolhida na planta: é um vazio da laje, não elemento da árvore."""
 
@@ -1323,6 +1331,7 @@ class JanelaPrincipal(QMainWindow):
         from estructo_ui import enchimentos_planta as ench          # P.13
         planta.enchimentoConcluido.connect(lambda lajes, p=planta: ench.distribuir(self, p, lajes))
         planta.cubetaPedida.connect(lambda x, y, p=planta: ench.inserir(self, p, x, y))
+        planta.justapostasPedidas.connect(lambda x1, y1, x2, y2, p=planta: ench.justapostas(self, p, (x1, y1), (x2, y2)))
         planta.teclaLancamento.connect(self._tecla_lancamento)
         planta.repetirPedido.connect(self._repetir_comando)
         planta.escNoSelecionar.connect(self._encerrar_viga_entre_pilares)
@@ -1561,7 +1570,12 @@ class JanelaPrincipal(QMainWindow):
         return None, None
 
     def _elemento_fora_da_arvore(self, ident: str):
-        from estructo.modelo.enchimentos import cubeta_do_id
+        from estructo.modelo.enchimentos import cubeta_do_id, justaposta_do_id
+        grupo = justaposta_do_id(ident)
+        if grupo is not None:                          # P.13e: vigotas justapostas da treliçada
+            laje = self._elemento_fora_da_arvore(grupo[0])
+            n = getattr(laje, "nervura", None)
+            return JustapostasLaje(laje, grupo[1]) if n is not None and 0 <= grupo[1] < len(n.justapostas) else None
         cubeta = cubeta_do_id(ident)
         if cubeta is not None:                         # P.13: cubeta da nervurada ou treliçada
             laje = self._elemento_fora_da_arvore(cubeta[0])
@@ -1651,6 +1665,13 @@ class JanelaPrincipal(QMainWindow):
             titulo = objetos[0].nome if len(objetos) == 1 else f"{len(objetos)} marcas de nível"
             self.inspector.limpar(titulo, "Marca de nível da laje: Delete apaga só a marca; o grip move; "
                                           "Lajes › Nível da laje põe outra.")
+            return
+        if objetos and all(isinstance(o, JustapostasLaje) for o in objetos):     # P.13e
+            o = objetos[0]
+            g = o.laje.nervura.justapostas[o.indice]
+            titulo = o.nome if len(objetos) == 1 else f"{len(objetos)} grupos de vigotas justapostas"
+            self.inspector.limpar(titulo, f"{g.quantidade} vigotas justapostas em {o.laje.nome}. Arraste para mover; "
+                                          "Delete apaga; os blocos se redistribuem sozinhos.")
             return
         if objetos and all(isinstance(o, CubetaLaje) for o in objetos):     # P.13
             from estructo.modelo.enchimentos import ItemEnchimento, TIPOS_LAJE_ENCHIMENTO
@@ -4212,7 +4233,7 @@ class JanelaPrincipal(QMainWindow):
             return False
         existentes = []
         for ident in ids:
-            if "#cubeta:" in ident:                  # P.13: cubeta da nervurada: sai só o vazio da laje
+            if "#cubeta:" in ident or "#justaposta:" in ident:   # P.13: objeto da laje: sai só ele
                 existentes.append(ident)
                 continue
             try:
@@ -5464,6 +5485,7 @@ class JanelaPrincipal(QMainWindow):
         r.definir_acao("lajes.enchimentos", lambda: ench.abrir_catalogo(self))
         r.definir_acao("lajes.distribuir_nervuras", lambda: ench.iniciar_distribuir(self))
         r.definir_acao("lajes.inserir_cubeta", lambda: ench.iniciar_cubeta(self))
+        r.definir_acao("lajes.vigotas_justapostas", lambda: ench.iniciar_justapostas(self))
         r.definir_acao("lajes.apagar_enchimentos", lambda: ench.apagar_todos(self))
         r.definir_acao("geotecnia.muro_arrimo", self.iniciar_muro)          # P.6c2
         r.definir_acao("modelagem.abertura", self.iniciar_abertura)

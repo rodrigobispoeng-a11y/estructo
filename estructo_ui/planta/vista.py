@@ -50,7 +50,8 @@ COMANDOS_DESENHO = ("linha", "polilinha", "retangulo", "poligono", "circulo", "a
 # lançado a cada clique, termina assim
 COMANDOS_QUE_CONCLUEM = ("viga", "muro", "bordo", "abertura", "linha", "polilinha", "pilar", "cota_continua", "hachura",
                          "vol_extrusao", "vol_varredura",
-                         "enchimento", "cubeta")       # P.13: distribuir enchimentos e inserir cubeta
+                         "enchimento", "cubeta",       # P.13: distribuir enchimentos e inserir cubeta
+                         "justapostas")                # P.13e: linha das vigotas justapostas
 # J.3h: comandos que gravam desenho (texto e símbolos) na planta → (tipo do DesenhoPlanta, estilo, cliques)
 COMANDOS_ANOTACAO = {"texto": ("Texto", "planta", 1), "nivel": ("Nível", "planta", 1),
                      "nivel_vista": ("Nível", "vista", 1), "inclinacao": ("Inclinação", "planta", 2),
@@ -493,6 +494,7 @@ class VistaPlanta(VistaDesenho2D):
     cadeadoClicado = Signal(str)              # J.15g1: ID da cota cujo cadeado foi clicado
     enchimentoConcluido = Signal(object)      # P.13: IDs das lajes escolhidas no Distribuir (Enter ou botão direito)
     cubetaPedida = Signal(float, float)       # P.13: ponto (m) do clique no Inserir cubeta
+    justapostasPedidas = Signal(float, float, float, float)   # P.13e: linha (m) das vigotas justapostas
     desenhoPedido = Signal(str, str, object)  # J.3h: tipo e estilo do DesenhoPlanta e os pontos clicados (m)
 
     def __init__(self, parent: QWidget | None = None, fundo_escuro: bool = False) -> None:
@@ -2515,8 +2517,8 @@ class VistaPlanta(VistaDesenho2D):
         if self.edificio is None:
             return False
         from estructo.modelo.comandos import ComandoRecusado, localizar
-        from estructo.modelo.enchimentos import cubeta_do_id
-        if cubeta_do_id(ident) is not None:             # P.13: a cubeta segue o filtro das lajes
+        from estructo.modelo.enchimentos import objeto_da_laje
+        if objeto_da_laje(ident) is not None:           # P.13: cubeta e vigotas justapostas seguem o filtro das lajes
             return bool({"Cubeta", "Laje"} & set(self.filtro_tipos))
         try:
             return localizar(self.edificio, ident)[0] in self.filtro_tipos
@@ -3139,6 +3141,17 @@ class VistaPlanta(VistaDesenho2D):
         self.pontoClicado.emit(*ponto)
         if self.comando == "cubeta":                    # P.13: cada clique insere uma cubeta; Enter conclui
             self.cubetaPedida.emit(float(ponto[0]), float(ponto[1]))
+            return
+        if self.comando == "justapostas":               # P.13e: dois cliques dão a linha; o comando continua
+            if self.base is None:
+                self.base = tuple(ponto)
+                self.cursorMudou.emit("Vigotas justapostas: clique o segundo ponto da linha (paralela às vigotas)")
+                self._atualizar_marcador()
+                return
+            a, self.base = self.base, None
+            self._atualizar_marcador()
+            if math.dist(a, ponto) > 1e-6:
+                self.justapostasPedidas.emit(float(a[0]), float(a[1]), float(ponto[0]), float(ponto[1]))
             return
         if self.comando == "apoio":
             encontro = self.encontro_em(ponto)
@@ -4110,6 +4123,15 @@ class VistaPlanta(VistaDesenho2D):
         """Inserir cubeta: cada clique dentro de uma laje insere uma cubeta com o centro no ponto (snaps valem)."""
         self.ativar_selecionar()
         self.comando = "cubeta"
+        self._atualizar_selecionar()
+        self.canvas.setFocus()
+
+    def iniciar_justapostas(self) -> None:
+        """P.13e: Definir vigotas justapostas: dois cliques dão a linha (no alinhamento da alvenaria, paralela às
+        vigotas); cada linha vira um grupo e os blocos se redistribuem. Enter ou botão direito concluem."""
+        self.ativar_selecionar()
+        self.comando = "justapostas"
+        self.base = None
         self._atualizar_selecionar()
         self.canvas.setFocus()
 

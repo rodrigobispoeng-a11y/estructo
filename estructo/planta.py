@@ -807,6 +807,11 @@ def figuras_das_cubetas(edificio, pavimento_id: str) -> list[Figura]:
             arestas = tuple((interno[k], interno[(k + 1) % len(interno)]) for k in range(len(interno)))
             saida.append(Figura(c.ident, "Cubeta", c.nome, (_anti_horario(c.contorno),), camada="ativo",
                                 posicao_rotulo=c.centro, arestas=arestas))
+        for g in en.justapostas_da_laje(laje):         # P.13e: grupos de vigotas justapostas (divisas como arestas)
+            d = g.interno
+            arestas = tuple((d[i], d[i + 1]) for i in range(0, len(d) - 1, 2))
+            saida.append(Figura(g.ident, "Cubeta", g.nome, (_anti_horario(g.contorno),), camada="ativo",
+                                posicao_rotulo=g.centro, arestas=arestas))
     return saida
 
 

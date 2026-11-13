@@ -91,22 +91,23 @@ def test_laje_em_l_e_furo():
 def test_trelicada_blocos_ao_longo_das_vigotas():
     # bloco 0,30 embaixo, 0,25 em cima, 1,00 de comprimento, altura 0,08; vigota de base 0,12 → intereixo 0,42.
     # Laje 4 × 3, sem afastamento: em x, n = floor((4 − 1)/1) + 1 = 4 (malha 4,0, sobra 0) → 0,5; 1,5; 2,5; 3,5.
-    # Em y: n = floor((3 − 0,3)/0,42) + 1 = 7, malha 6·0,42 + 0,3 = 2,82, sobra 0,18 → primeiro 0,09 + 0,15 = 0,24.
+    # Em y (pedido de 13/11/2026 13h05: sempre uma vigota junto da borda): livre 3 − 2 · 0,12 = 2,76; n blocos com
+    # n − 1 vigotas entre eles: n = floor((2,76 + 0,12)/0,42) = 6, o primeiro em 0,12 + 0,15 = 0,27, o último em 2,37.
     from estructo.tqs.catalogo_lajes import Enchimento
     item = en.item_de_enchimento_tqs(Enchimento("teste", "EPS 8", 0.08, 0.30, 0.25, 1.00, 0.0, 0.15), 0.12)
     assert item.tipo_laje == "Treliçada" and math.isclose(item.forma.intereixo_x, 0.42)
     vazios = en.distribuir([(0, 0), (4, 0), (4, 3), (0, 3)], item.forma, 0.0, en.CriteriosDistribuicao())
-    assert len(vazios) == 28
-    assert min(_centros(vazios)) == (0.5, 0.24)
-    assert max(_centros(vazios)) == (3.5, round(0.24 + 6 * 0.42, 4))
+    assert len(vazios) == 24
+    assert min(_centros(vazios)) == (0.5, 0.27)
+    assert max(_centros(vazios)) == (3.5, round(0.27 + 5 * 0.42, 4))
 
 
 def test_trelicada_folga_entre_blocos():
-    # com folga 0,05 o passo em x vira 1,05: n = floor(3/1,05) + 1 = 3 por fileira
+    # com folga 0,05 o passo em x vira 1,05: n = floor(3/1,05) + 1 = 3 por fileira; 6 fileiras (teste anterior)
     from estructo.tqs.catalogo_lajes import Enchimento
     item = en.item_de_enchimento_tqs(Enchimento("teste", "EPS 8", 0.08, 0.30, 0.25, 1.00, 0.0, 0.15), 0.12)
     vazios = en.distribuir([(0, 0), (4, 0), (4, 3), (0, 3)], item.forma, 0.0, en.CriteriosDistribuicao(folga=0.05))
-    assert len(vazios) == 3 * 7
+    assert len(vazios) == 3 * 6
 
 
 def test_contorno_da_cubeta_girada():
@@ -253,6 +254,36 @@ def test_planta_distribuir_selecionar_mover_apagar(janela_planta):
     assert len(laje.nervura.vazios) == n + 1
 
 
+def test_planta_vigotas_justapostas(janela_planta):
+    """P.13e: Ribbon › Lajes › Vigotas justapostas: dois cliques na linha (paralela às vigotas) põem o grupo e os
+    blocos se redistribuem; o grupo é objeto da planta (seleção, Delete) e o Ctrl+Z desfaz."""
+    from estructo.geometria import poligonos as pg
+    from estructo_ui import enchimentos_planta as ench
+    janela, planta, ed, tipo = janela_planta
+    laje = max((x for x in tipo.lajes if len(x.contorno) >= 3), key=lambda x: abs(pg.area(x.contorno)))
+    janela._enchimento = (_eps(), 0.04, 0.0)
+    assert ench.distribuir(janela, planta, [laje.id])
+    n = len(laje.nervura.vazios)
+    xs = [x for x, _ in laje.contorno]
+    ys = [y for _, y in laje.contorno]
+    ym = (min(ys) + max(ys)) / 2
+    assert ench.iniciar_justapostas(janela, 3) and planta.comando == "justapostas"
+    planta.ponto_escolhido((min(xs) + 0.2, ym))
+    assert not laje.nervura.justapostas                        # só o primeiro ponto
+    planta.ponto_escolhido((max(xs) - 0.2, ym))
+    assert len(laje.nervura.justapostas) == 1 and laje.nervura.justapostas[0].quantidade == 3
+    assert len(laje.nervura.vazios) != n or any(abs(v.centro[1] - ym) > 0.3 for v in laje.nervura.vazios)
+    assert all(abs(v.centro[1] - ym) >= 0.18 + 0.15 - 1e-6 for v in laje.nervura.vazios)  # faixa 3 · 0,12 livre
+    planta.concluir_e_selecionar()
+    assert planta.comando is None
+    gid = en.id_da_justaposta(laje.id, 0)
+    assert any(f.elemento_id == gid for f in planta.figuras)
+    janela._selecionar_do_3d(frozenset({gid}))
+    assert janela.apagar_selecao() and laje.nervura.justapostas == []
+    janela.pilha_desfazer.undo()
+    assert len(laje.nervura.justapostas) == 1
+
+
 def test_catalogo_lista_itens_proprios_e_do_tqs(qtbot, tmp_path):
     from estructo_ui.janelas.enchimentos import JanelaEnchimentos
     from estructo.tqs.catalogo_lajes import Enchimento
@@ -293,8 +324,8 @@ def test_meia_cubeta_fecha_a_sobra_em_uma_direcao():
 
 def test_eps_recortado_em_qualquer_medida():
     # Treliçada com EPS (recorte livre). Laje 4,3 × 3,0, a partir do canto: em x, 4 blocos inteiros (até 4,00) e um
-    # recortado de 0,30 (centro 4,15); em y, 7 fileiras (até 2,82) e a sobra de 0,06 < 0,10 (recorte mínimo) fica
-    # maciça. Total 7 · 5 = 35, 7 recortados.
+    # recortado de 0,30 (centro 4,15); em y, vigota nas bordas: 6 fileiras inteiras e uma de blocos cortados em 0,24
+    # (2,64 a 2,88). Total 7 · 5 = 35; 7 recortados no comprimento.
     from estructo.tqs.catalogo_lajes import Enchimento
     item = en.item_de_enchimento_tqs(Enchimento("teste", "EPS 8", 0.08, 0.30, 0.25, 1.00, 0.0, 0.15), 0.12)
     assert item.fracionamento == "recorte livre"
@@ -336,14 +367,15 @@ def test_trelicada_com_nervura_transversal_a_cada_dois_blocos():
     # Laje 6,1 × 3,0, blocos de 1,00, a cada 2 blocos, nervura de 0,10. Meio 3,05, passo 2,10: eixos 0,95; 3,05; 5,15
     # (faixas maciças 0,90–1,00; 3,00–3,10; 5,10–5,20). Trechos: [0; 0,9] sem bloco inteiro; [1,0; 3,0] com 2 blocos
     # encostados na nervura do meio (centros 2,5 e 1,5); [3,1; 5,1] com 3,6 e 4,6; [5,2; 6,1] sem bloco inteiro.
-    # Em y, 7 fileiras (intereixo 0,42). Só inteiros: 4 · 7 = 28.
+    # Em y, 6 fileiras (vigota nas bordas, teste acima). Só inteiros: 4 · 6 = 24.
     crit = en.CriteriosDistribuicao(blocos_transversal=2, largura_transversal=0.10)
     laje = [(0, 0), (6.1, 0), (6.1, 3.0), (0, 3.0)]
     vazios = en.distribuir(laje, _eps().forma, 0.0, crit)
-    assert len(vazios) == 28
+    assert len(vazios) == 24
     assert sorted({round(v.centro[0], 4) for v in vazios}) == [1.5, 2.5, 3.6, 4.6]
-    # EPS com recorte livre: as pontas de 0,90 (≥ 0,10) ganham um bloco cortado cada (centros 0,45 e 5,65); a sobra
-    # de 0,09 em cada lado em y fica maciça (< 0,10). Total 6 · 7 = 42.
+    # EPS com recorte livre: as pontas de 0,90 (≥ 0,10) ganham um bloco cortado cada (centros 0,45 e 5,65). Em y,
+    # sobra 2,76 − (6 · 0,30 + 5 · 0,12) = 0,36: vigota de 0,12 e um bloco cortado de 0,24 (2,64 a 2,88) antes da
+    # vigota da borda. 6 posições · 7 fileiras = 42.
     eps = en.distribuir(laje, _eps().forma, 0.0, replace(crit, fracionamento="recorte livre"))
     assert len(eps) == 42
     assert sorted({round(v.centro[0], 4) for v in eps}) == [0.45, 1.5, 2.5, 3.6, 4.6, 5.65]
@@ -360,3 +392,125 @@ def test_criterios_padrao_da_vigota_e_das_nervuras_transversais():
     assert cr.POR_CHAVE["lajes_enchimento_altura_vigota"].padrao == pytest.approx(0.03)
     c = en.criterios_do_tipo("Treliçada", lambda k: cr.POR_CHAVE[k].padrao)
     assert c.blocos_transversal == 0 and c.largura_transversal == pytest.approx(0.10)
+
+
+# --- P.13e: vigotas justapostas (pedido de 13/11/2026 13h01 Cuiabá) -------------------------------------------------
+def _grupo(y0, quantidade, x0=0.0, x1=4.0):
+    from estructo.modelo.elementos import VigotasJustapostas
+    return VigotasJustapostas((x0, y0), (x1, y0), quantidade)
+
+
+def _fileiras(vazios):
+    return sorted({round(v.centro[1], 4) for v in vazios})
+
+
+def test_um_grupo_de_vigotas_justapostas():
+    # Bloco 0,30 (pegada em y), base da vigota 0,12, intereixo 0,42. Laje 4 × 3, só inteiros. Duas vigotas
+    # justapostas no eixo y = 1,5: faixa de 2 · 0,12 = 0,24, de 1,38 a 1,62. Abaixo, a malha parte do grupo:
+    # 1,38 − 0,15 = 1,23; 0,81; 0,39 (borda do último em 0,24, a vigota da borda de 0 a 0,12 cabe; um quarto bloco
+    # não). Acima: 1,62 + 0,15 = 1,77; 2,19; 2,61 (até 2,76; a vigota da borda vai de 2,88 a 3,0).
+    # 6 fileiras · 4 blocos = 24.
+    vazios = en.distribuir([(0, 0), (4, 0), (4, 3), (0, 3)], _eps().forma, 0.0, en.CriteriosDistribuicao(),
+                           justapostas=[_grupo(1.5, 2)])
+    assert _fileiras(vazios) == [0.39, 0.81, 1.23, 1.77, 2.19, 2.61]
+    assert len(vazios) == 24 and all(v.medida_y == 0 for v in vazios)
+
+
+def test_dois_grupos_com_bloco_cortado_entre_eles():
+    # Grupos: 2 vigotas em y = 1,0 (faixa 0,88–1,12) e 3 vigotas em y = 2,3 (0,36: faixa 2,12–2,48). Entre eles,
+    # 1,00 livre: blocos a partir do de baixo, 1,27 e 1,69 (2 · 0,42 = 0,84); sobra 1,00 − 0,84 = 0,16 < 0,30, bloco
+    # cortado de 0,16 encostado no grupo de cima (centro 2,12 − 0,08 = 2,04), para o grupo ficar no eixo. Largura
+    # média que fica do bloco de 0,30 embaixo e 0,25 em cima cortado na vertical (D-99): 0,16 − 0,15 + 0,275/2 =
+    # 0,1475. Abaixo do primeiro grupo: 0,73 e 0,31 (vigota da borda de 0 a 0,12 cabe); acima do segundo: 2,63 (livre
+    # 2,48 a 2,88, um bloco). 6 fileiras · 4 = 24.
+    vazios = en.distribuir([(0, 0), (4, 0), (4, 3), (0, 3)], _eps().forma, 0.0, en.CriteriosDistribuicao(),
+                           justapostas=[_grupo(2.3, 3), _grupo(1.0, 2)])
+    assert _fileiras(vazios) == [0.31, 0.73, 1.27, 1.69, 2.04, 2.63]
+    cortados = [v for v in vazios if v.medida_y]
+    assert len(vazios) == 24 and len(cortados) == 4
+    assert all(v.medida_y == pytest.approx(0.1475) and v.centro[1] == pytest.approx(2.04) for v in cortados)
+    # corte menor que o recorte mínimo (0,10) fica maciço: grupo de cima em 2,2 (faixa 2,02–2,38), sobra 0,06
+    vazios = en.distribuir([(0, 0), (4, 0), (4, 3), (0, 3)], _eps().forma, 0.0, en.CriteriosDistribuicao(),
+                           justapostas=[_grupo(2.2, 3), _grupo(1.0, 2)])
+    assert 1.96 not in _fileiras(vazios) and not any(v.medida_y for v in vazios)
+
+
+def test_comando_vigotas_justapostas_redistribui_move_e_apaga():
+    # Laje 5 × 4 (RET), blocos de 1,00 centralizados: 5 por fileira; em y, floor((4 − 0,3)/0,42) + 1 = 9 fileiras.
+    projeto, ed, laje = _projeto()
+    hist = cm.Historico(projeto)
+    hist.executar(en.distribuir_nas_lajes(ed, [laje.id], _eps(), 0.04, 0.0, en.CriteriosDistribuicao()))
+    assert len(_fileiras(laje.nervura.vazios)) == 9
+    with pytest.raises(cm.ComandoRecusado):                       # linha perpendicular às vigotas
+        en.definir_justapostas(ed, laje.id, (2.0, 0.5), (2.0, 3.5), 2)
+    with pytest.raises(cm.ComandoRecusado):
+        en.definir_justapostas(ed, laje.id, (0.5, 2.0), (4.5, 2.0), 5)
+    hist.executar(en.definir_justapostas(ed, laje.id, (0.5, 2.0), (4.5, 2.0), 2))
+    # (vigota nas bordas: livre 4 − 0,24 = 3,76, n = floor(3,88/0,42) = 9; sobra 0,10, sem lugar para vigota e corte)
+    # faixa 1,88–2,12: abaixo, livre 0,12 a 1,88 = 1,76: n = floor(1,88/0,42) = 4, a partir do grupo 1,73; 1,31; 0,89;
+    # 0,47; sobra 1,76 − (4 · 0,30 + 3 · 0,12) = 0,20, corte 0,20 − 0,12 = 0,08 < 0,10: maciço. Acima, o mesmo:
+    # 2,27; 2,69; 3,11; 3,53. 8 fileiras · 5 = 40
+    assert _fileiras(laje.nervura.vazios) == [0.47, 0.89, 1.31, 1.73, 2.27, 2.69, 3.11, 3.53]
+    assert len(laje.nervura.vazios) == 40
+    gid = en.id_da_justaposta(laje.id, 0)
+    assert en.objeto_da_laje(gid) == (laje.id, 0) and en.separar([gid, "x"]) == ([gid], ["x"])
+    # mover o grupo 0,5 para cima pelo Mover comum: faixa 2,38–2,62. Abaixo, livre 0,12 a 2,38 = 2,26: n =
+    # floor(2,38/0,42) = 5 a partir do grupo (2,23 … 0,55); sobra 2,26 − (1,5 + 0,48) = 0,28, vigota de 0,12 e bloco
+    # cortado de 0,16 junto da borda (0,12 a 0,28, centro 0,20). Acima, livre 2,62 a 3,88 = 1,26: 3 inteiros
+    # (2,77; 3,19; 3,61), sem sobra.
+    hist.executar(cm.mover(ed, [gid], 0.0, 0.5))
+    assert laje.nervura.justapostas[0].inicio == (0.5, 2.5)
+    assert _fileiras(laje.nervura.vazios) == [0.2, 0.55, 0.97, 1.39, 1.81, 2.23, 2.77, 3.19, 3.61]
+    # o Delete tira o grupo e os blocos voltam à malha centralizada
+    hist.executar(cm.apagar(ed, [gid]))
+    assert laje.nervura.justapostas == [] and len(_fileiras(laje.nervura.vazios)) == 9
+    hist.desfazer()
+    hist.desfazer()
+    assert laje.nervura.justapostas[0].inicio == (0.5, 2.0) and len(laje.nervura.vazios) == 40
+    # a planta mostra o grupo como objeto da laje (faixa de 0,24 ao longo da laje, uma divisa entre as vigotas)
+    g = en.justapostas_da_laje(laje)[0]
+    assert g.ident == gid and len(g.interno) == 2
+    ys = sorted({round(y, 4) for _, y in g.contorno})
+    assert ys == [1.88, 2.12]
+
+
+def test_vigotas_justapostas_no_arquivo():
+    from estructo.modelo.elementos import NervuraLaje, nervura_do_dicionario
+    from dataclasses import asdict
+    n = NervuraLaje(_eps().forma, 0.04, 0.0, justapostas=[_grupo(1.0, 3)], distribuicao={"folga": 0.0})
+    lido = nervura_do_dicionario(asdict(n))
+    assert lido.justapostas == n.justapostas and lido.distribuicao == {"folga": 0.0}
+
+
+# --- P.13f: nervuras transversais junto das aberturas (pedido de 13/11/2026 13h06 Cuiabá) ---------------------------
+def test_nervuras_transversais_nas_faces_da_abertura():
+    # Laje 4 × 3, blocos de 1,00 (x: 0,5; 1,5; 2,5; 3,5), fileiras 0,27; 0,69; 1,11; 1,53; 1,95; 2,37 (± 0,15, vigota
+    # nas bordas), só inteiros: 24. Abertura 1,6–2,4 × 1,2–1,8. Sem nervura: saem os blocos de x 1,5 e 2,5 nas
+    # fileiras que cruzam 1,2–1,8 (1,11: 0,96–1,26; 1,53) → 20 (a de 1,95, 1,80–2,10, só encosta). Com nervuras de
+    # 0,10 nas faces (x 1,5–1,6 e 2,4–2,5), indo das fileiras cortadas (1,11 e 1,53) a uma fileira além de cada lado
+    # (0,69 e 1,95), até a face do bloco: y 0,54 a 2,10. Saem também 0,69 e 1,95 nesses dois blocos → 16.
+    laje = [(0, 0), (4, 0), (4, 3), (0, 3)]
+    furo = [(1.6, 1.2), (2.4, 1.2), (2.4, 1.8), (1.6, 1.8)]
+    sem = en.distribuir(laje, _eps().forma, 0.0, en.CriteriosDistribuicao(nervura_abertura=False), furos=[furo])
+    com = en.distribuir(laje, _eps().forma, 0.0, en.CriteriosDistribuicao(), furos=[furo])
+    assert len(sem) == 20 and len(com) == 16
+    tirados = set(_centros(sem)) - set(_centros(com))
+    assert tirados == {(1.5, 0.69), (2.5, 0.69), (1.5, 1.95), (2.5, 1.95)}
+    fileiras = [(0.27 + 0.42 * k, 0.30) for k in range(6)]
+    retangulos = en.nervuras_das_aberturas([furo], (0, 0, 4, 3), _eps().forma, en.CriteriosDistribuicao(), fileiras)
+    assert [(min(x for x, _ in r), max(x for x, _ in r)) for r in retangulos] == [(1.5, 1.6), (2.4, 2.5)]
+    assert all(min(y for _, y in r) == pytest.approx(0.54) and max(y for _, y in r) == pytest.approx(2.10)
+               for r in retangulos)
+    # EPS (recorte livre): o bloco partido pela nervura vira duas peças. Fileiras 0,69 e 1,95: [1; 2] − [1,5; 1,6] =
+    # 0,5 e 0,4; [2; 3] − [2,4; 2,5] = 0,4 e 0,5 → 8 peças. Fileiras 1,11 e 1,53: [1; 1,5] e [2,5; 3] → 4 peças;
+    # na de 1,11 (0,96–1,26) sobra ainda, entre as nervuras e abaixo da abertura, 0,96–1,20 nos trechos [1,6; 2] e
+    # [2; 2,4]: 2 peças de 0,4 × 0,24 (largura média que fica 0,24 − 0,15 + 0,275/2 = 0,2275); na de 1,53 a abertura
+    # cobre a altura toda. Inteiros que ficam: 16. Mais a fileira cortada de 0,24 junto da borda de cima
+    # (2,64–2,88): 4. Total 8 + 4 + 2 + 16 + 4 = 34.
+    eps = en.distribuir(laje, _eps().forma, 0.0, en.CriteriosDistribuicao(fracionamento="recorte livre"),
+                        furos=[furo])
+    assert len(eps) == 34
+    assert sorted(round(v.centro[0], 4) for v in eps if round(v.centro[1], 4) == 1.08) == [1.8, 2.2]
+    assert all(v.medida_y == pytest.approx(0.2275) for v in eps if round(v.centro[1], 4) == 1.08)
+    linha = sorted(round(v.medida_x, 4) for v in eps if round(v.centro[1], 4) == 0.69 and v.medida_x)
+    assert linha == [0.4, 0.4, 0.5, 0.5]

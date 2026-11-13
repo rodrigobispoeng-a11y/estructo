@@ -30,7 +30,7 @@ from __future__ import annotations
 
 import copy
 import math
-from dataclasses import dataclass, field, replace
+from dataclasses import asdict, dataclass, field, replace
 from typing import Callable, Iterable, Sequence
 
 import pyclipper
@@ -40,6 +40,7 @@ from estructo.modelo.formas_nervura import FormaNervura, extensoes_do_vazio, val
 Ponto = tuple[float, float]
 
 SEPARADOR_CUBETA = "#cubeta:"            # ID da cubeta na planta: "<id da laje>#cubeta:<índice>"
+SEPARADOR_JUSTAPOSTA = "#justaposta:"    # P.13e: grupo de vigotas justapostas: "<id da laje>#justaposta:<índice>"
 TIPOS_LAJE_ENCHIMENTO = ("Nervurada", "Treliçada")
 ALINHAMENTOS = ("centralizado", "a partir do canto")
 ORIGENS = ("TQS", "usuário")
@@ -275,6 +276,11 @@ class CriteriosDistribuicao:
     # P.13d: nervuras transversais das lajes unidirecionais (faixas maciças perpendiculares às vigotas, em x da fôrma):
     # a primeira no meio do vão, depois a cada `blocos_transversal` blocos para os dois lados; 0 = sem nervura
     blocos_transversal: int = 0
+    # P.13f (pedido de 13/11/2026 13h06): nervuras transversais automáticas nas duas faces das aberturas que cortam as
+    # vigotas (armadura de reforço e de apoio das vigotas seccionadas), passando `vigotas_alem_abertura` intereixos
+    # da abertura para cada lado
+    nervura_abertura: bool = True
+    vigotas_alem_abertura: int = 1
     largura_transversal: float = 0.10       # m
 
 
@@ -290,7 +296,9 @@ def criterios_do_tipo(tipo_laje: str, ler: Callable[[str], object]) -> Criterios
                                  float(ler("lajes_enchimento_folga_trelicada")) if t == "trelicada" else 0.0,
                                  recorte_minimo=float(ler("lajes_enchimento_recorte_minimo")),
                                  blocos_transversal=int(round(float(ler("lajes_enchimento_nervura_transversal_blocos")))),
-                                 largura_transversal=float(ler("lajes_enchimento_nervura_transversal_largura")))
+                                 largura_transversal=float(ler("lajes_enchimento_nervura_transversal_largura")),
+                                 nervura_abertura=bool(ler("lajes_enchimento_nervura_abertura")),
+                                 vigotas_alem_abertura=int(round(float(ler("lajes_enchimento_nervura_abertura_vigotas")))))
 
 
 def nervuras_transversais(minimo: float, maximo: float, comprimento_blocos: float, criterios: CriteriosDistribuicao
@@ -311,6 +319,34 @@ def nervuras_transversais(minimo: float, maximo: float, comprimento_blocos: floa
         eixos += [meio - k * p, meio + k * p]
         k += 1
     return sorted(eixos)
+
+
+def nervuras_das_aberturas(furos, caixa, forma: FormaNervura, criterios: CriteriosDistribuicao,
+                           fileiras: Sequence[tuple[float, float]] = ()) -> list[list[Ponto]]:
+    """P.13f: retângulos (eixos da fôrma) das nervuras transversais nas duas faces de cada abertura que corta as
+    vigotas: largura `largura_transversal`, encostadas na abertura. Na direção transversal vão das fileiras de blocos
+    que a abertura corta até `vigotas_alem_abertura` fileiras além de cada lado, terminando na face do último bloco
+    (encostada na vigota inteira que recebe as seccionadas). Sem `fileiras` (centro, largura), vão
+    `vigotas_alem_abertura` intereixos além da abertura. Só aberturas que cruzam a caixa da laje."""
+    b = criterios.largura_transversal
+    n = max(int(criterios.vigotas_alem_abertura), 0)
+    fileiras = sorted(fileiras)
+    saida = []
+    for f in furos:
+        fx0, fx1 = min(x for x, _ in f), max(x for x, _ in f)
+        fy0, fy1 = min(y for _, y in f), max(y for _, y in f)
+        if fx1 <= caixa[0] or fx0 >= caixa[2] or fy1 <= caixa[1] or fy0 >= caixa[3]:
+            continue
+        cortadas = [k for k, (c, w) in enumerate(fileiras) if c - w / 2 < fy1 - TOL and c + w / 2 > fy0 + TOL]
+        if cortadas:
+            k0, k1 = max(cortadas[0] - n, 0), min(cortadas[-1] + n, len(fileiras) - 1)
+            y0 = min(fy0, fileiras[k0][0] - fileiras[k0][1] / 2)
+            y1 = max(fy1, fileiras[k1][0] + fileiras[k1][1] / 2)
+        else:
+            y0, y1 = fy0 - n * forma.intereixo_x, fy1 + n * forma.intereixo_x
+        for x0, x1 in ((fx0 - b, fx0), (fx1, fx1 + b)):
+            saida.append([(x0, y0), (x1, y0), (x1, y1), (x0, y1)])
+    return saida
 
 
 def _faixas(minimo: float, maximo: float, eixos: list[float], largura: float) -> list[tuple[float, float]]:
@@ -338,7 +374,8 @@ def _inicios(minimo: float, maximo: float, extensao: float, p: float, alinhament
 
 def distribuir(contorno: Sequence[Ponto], forma: FormaNervura, angulo: float = 0.0,
                criterios: CriteriosDistribuicao = CriteriosDistribuicao(), furos: Iterable[Sequence[Ponto]] = (),
-               vigas: Iterable[Sequence[Ponto]] = (), pilares: Iterable[Sequence[Ponto]] = ()) -> list:
+               vigas: Iterable[Sequence[Ponto]] = (), pilares: Iterable[Sequence[Ponto]] = (),
+               justapostas: Iterable = ()) -> list:
     """Vazios (`VazioLaje`, inteiros) distribuídos na laje pela malha da fôrma (D-320). Ordem: fileiras de y crescente
     e, em cada uma, x crescente, nos eixos da fôrma."""
     from estructo.modelo.elementos import VazioLaje
@@ -357,7 +394,8 @@ def distribuir(contorno: Sequence[Ponto], forma: FormaNervura, angulo: float = 0
     local = lambda pts: [_girar(p, -angulo, centro) for p in pts]   # noqa: E731 (eixos da fôrma)
     obst = [(local(v), criterios.afastamento_borda) for v in vigas]
     obst += [(local(p), criterios.afastamento_pilar) for p in pilares]
-    regiao = regiao_util(local(contorno), [local(f) for f in furos], obst, criterios.afastamento_borda)
+    furos_locais = [local(f) for f in furos if len(f) >= 3]
+    regiao = regiao_util(local(contorno), furos_locais, obst, criterios.afastamento_borda)
     if not regiao:
         return []
     xs = [x for c in regiao for x, _ in c]
@@ -366,9 +404,22 @@ def distribuir(contorno: Sequence[Ponto], forma: FormaNervura, angulo: float = 0
     if criterios.fracionamento not in FRACIONAMENTOS:
         raise ValueError(f"fracionamento {criterios.fracionamento!r} (use {', '.join(FRACIONAMENTOS)})")
     inteiras = criterios.fracionamento == FRACIONAMENTOS[0]
-    ys_ = _inicios(caixa[1], caixa[3], ey, py, criterios.alinhamento)
-    if not inteiras:                                # D-320: peças fracionadas também nas células das pontas
-        ys_ = _pontas(ys_, caixa[1], caixa[3], py, ey)
+    if forma.tipo != "bidirecional":                # P.13e: vigota na borda, máximo de inteiros, grupos justapostos
+        base = base_da_vigota(forma)
+        grupos = []
+        for j in justapostas:
+            (_, ya), (_, yb) = local([tuple(j.inicio), tuple(j.fim)])
+            grupos.append(((ya + yb) / 2, int(j.quantidade) * base))
+        ys_ = _fileiras_unidirecionais(caixa[1], caixa[3], ey, py, base, grupos, criterios, inteiras)
+        if criterios.nervura_abertura and furos_locais:     # P.13f: nervuras transversais junto das aberturas
+            nervuras = nervuras_das_aberturas(furos_locais, caixa, forma, criterios, ys_)
+            if nervuras:
+                regiao = regiao_util(local(contorno), furos_locais + nervuras, obst, criterios.afastamento_borda)
+    else:
+        ys_ = _inicios(caixa[1], caixa[3], ey, py, criterios.alinhamento)
+        if not inteiras:                            # D-320: peças fracionadas também nas células das pontas
+            ys_ = _pontas(ys_, caixa[1], caixa[3], py, ey)
+        ys_ = [(y, ey) for y in ys_]
     faixas = [(caixa[0], caixa[2], regiao, criterios.alinhamento)]
     if forma.tipo != "bidirecional" and criterios.blocos_transversal > 0:
         # P.13d: a primeira nervura no meio do vão da laje; os blocos encostam nas nervuras e as sobras ficam nas pontas
@@ -400,19 +451,79 @@ def distribuir(contorno: Sequence[Ponto], forma: FormaNervura, angulo: float = 0
 def _na_faixa(ys_, xs_, ex, ey, px, py, regiao, forma, angulo, centro, criterios, inteiras) -> list:
     from estructo.modelo.elementos import VazioLaje
     saida = []
-    for cy in ys_:
+    for cy, ly in ys_:                              # ly < ey: fileira de blocos cortados entre justapostas (P.13e)
+        my = 0.0 if ly >= ey - 1e-9 else _medida_cortada(ly, forma.vazio_inferior_x, forma.vazio_superior_x)
+        if my is None:
+            continue
         for cx in xs_:
-            ret = _int([(cx - ex / 2, cy - ey / 2), (cx + ex / 2, cy - ey / 2), (cx + ex / 2, cy + ey / 2),
-                        (cx - ex / 2, cy + ey / 2)])
+            ret = _int([(cx - ex / 2, cy - ly / 2), (cx + ex / 2, cy - ly / 2), (cx + ex / 2, cy + ly / 2),
+                        (cx - ex / 2, cy + ly / 2)])
             if _cabe(ret, regiao):
                 x, y = _girar((cx, cy), angulo, centro)
-                saida.append(VazioLaje((round(x, 6), round(y, 6))))
-            elif not inteiras:
-                peca = _peca_fracionada(cx, cy, forma, ex, ey, px, py, regiao, criterios)
-                if peca is not None:
-                    (qx, qy), mx, my = peca
+                saida.append(VazioLaje((round(x, 6), round(y, 6)), 0.0, round(my, 6)))
+            elif not inteiras or ly < ey - 1e-9:
+                peca = _peca_fracionada(cx, cy, forma, ex, ly, px, py, regiao,
+                                        criterios if ly >= ey - 1e-9 else replace(criterios,
+                                                                                  fracionamento=FRACIONAMENTOS[2]))
+                for (qx, qy), qmx, qmy in peca:
                     x, y = _girar((qx, qy), angulo, centro)
-                    saida.append(VazioLaje((round(x, 6), round(y, 6)), round(mx, 6), round(my, 6)))
+                    saida.append(VazioLaje((round(x, 6), round(y, 6)), round(qmx, 6), round(qmy, 6)))
+    return saida
+
+
+def base_da_vigota(forma: FormaNervura) -> float:
+    """Largura da base da vigota de uma fôrma unidirecional: intereixo − largura inferior do bloco (D-96)."""
+    return max(forma.intereixo_x - forma.vazio_inferior_x, 0.0)
+
+
+def _trecho_unidirecional(a: float, b: float, ey: float, py: float, base: float, vigota_embaixo: bool,
+                          vigota_em_cima: bool, corta: bool, recorte_minimo: float, cortado_em_cima: bool
+                          ) -> list[tuple[float, float]]:
+    """Fileiras (centro, largura da peça) de um trecho em y da fôrma unidirecional (P.13e, pedidos de 13/11/2026 13h01
+    e 13h05). Junto da borda da laje vai sempre uma vigota; junto de um grupo de justapostas o bloco encosta nele.
+    Máximo de blocos inteiros (n · bloco + (n − 1) · vigota cabem); a sobra vira um só bloco cortado, com a vigota
+    entre ele e o último inteiro, se `corta` e a largura cortada for ao menos `recorte_minimo`; senão fica maciça.
+    O cortado vai em cima (`cortado_em_cima`) ou embaixo; os inteiros partem do outro lado."""
+    inicio = a + (base if vigota_embaixo else 0.0)
+    fim = b - (base if vigota_em_cima else 0.0)
+    livre = fim - inicio
+    if livre < min(ey, recorte_minimo) - 1e-9:
+        return []
+    n = max(int(math.floor((livre + base) / py + 1e-9)), 0)
+    sobra = livre - (n * ey + max(n - 1, 0) * base)
+    corte = sobra - (base if n else 0.0)               # entre o último inteiro e o cortado vai uma vigota
+    pecas = [ey] * n
+    if corta and sobra > 1e-9 and corte >= recorte_minimo - 1e-9:
+        pecas.append(corte)
+    saida, y = [], 0.0
+    for k, largura in enumerate(pecas):
+        saida.append((y + largura / 2, largura))
+        y += largura + base
+    if cortado_em_cima:
+        return [(inicio + c, w) for c, w in saida]
+    return [(fim - c, w) for c, w in reversed(saida)]
+
+
+def _fileiras_unidirecionais(minimo: float, maximo: float, ey: float, py: float, base: float, grupos, criterios,
+                             inteiras: bool) -> list[tuple[float, float]]:
+    """P.13e: fileiras de blocos (centro em y da fôrma, largura da peça) da laje unidirecional, com ou sem grupos de
+    vigotas justapostas. Cada grupo ocupa quantidade · base em volta do eixo e os blocos encostam nele. Entre dois
+    grupos o bloco cortado é obrigatório (o grupo fica no eixo definido, pedido de 13h01) e vai junto do de cima; entre
+    a borda e um grupo os inteiros partem do grupo e o cortado fica na borda; sem grupo, o cortado fica no fim."""
+    faixas = sorted((y - w / 2, y + w / 2) for y, w in grupos)
+    trechos, inicio, de_grupo = [], minimo, False
+    for a, b in faixas:
+        trechos.append((inicio, a, de_grupo, True))
+        inicio, de_grupo = max(inicio, b), True
+    trechos.append((inicio, maximo, de_grupo, False))
+    saida: list[tuple[float, float]] = []
+    for a, b, grupo_embaixo, grupo_em_cima in trechos:
+        if b - a <= TOL:
+            continue
+        forcado = grupo_embaixo and grupo_em_cima
+        saida += _trecho_unidirecional(a, b, ey, py, base, not grupo_embaixo, not grupo_em_cima,
+                                       forcado or not inteiras, criterios.recorte_minimo,
+                                       cortado_em_cima=not (grupo_em_cima and not grupo_embaixo))
     return saida
 
 
@@ -438,22 +549,31 @@ def _medida_cortada(pegada_peca: float, inferior: float, superior: float) -> flo
     return m if m > abs(inferior - superior) / 4 + 1e-6 else None
 
 
-def _peca_fracionada(cx, cy, forma, ex, ey, px, py, regiao, criterios):
+def _peca_fracionada(cx, cy, forma, ex, ey, px, py, regiao, criterios) -> list:
     """Peça menor na célula (cx, cy) onde a inteira não cabe (D-320): a parte da pegada dentro da região útil, se for um
     retângulo. Meia peça: em uma direção, metade do módulo (pegada − passo/2), encostada no lado da célula que segue a
     malha; recorte livre: o retângulo que cabe, com lados de ao menos `recorte_minimo`. Devolve (centro, medida_x,
-    medida_y) nos eixos da fôrma, ou None (fica maciço)."""
+    medida_y) nos eixos da fôrma de cada peça; lista vazia: fica maciço."""
     x0, x1, y0, y1 = cx - ex / 2, cx + ex / 2, cy - ey / 2, cy + ey / 2
     pc = pyclipper.Pyclipper()
     pc.AddPath(_int([(x0, y0), (x1, y0), (x1, y1), (x0, y1)]), pyclipper.PT_SUBJECT, True)
     pc.AddPaths(regiao, pyclipper.PT_CLIP, True)
     dentro = pc.Execute(pyclipper.CT_INTERSECTION, pyclipper.PFT_NONZERO, pyclipper.PFT_NONZERO)
+    if len(dentro) > 1 and criterios.fracionamento == FRACIONAMENTOS[2]:
+        # P.13f: célula partida (nervura transversal no meio do bloco): cada parte vira um bloco cortado
+        pecas = [_peca_do_caminho(c, x0, x1, y0, y1, forma, ex, ey, px, py, criterios) for c in dentro]
+        return [q for q in pecas if q is not None]
     if len(dentro) != 1:
-        return None
-    pts = _real(dentro[0])
+        return []
+    peca = _peca_do_caminho(dentro[0], x0, x1, y0, y1, forma, ex, ey, px, py, criterios)
+    return [peca] if peca is not None else []
+
+
+def _peca_do_caminho(caminho, x0, x1, y0, y1, forma, ex, ey, px, py, criterios):
+    pts = _real(caminho)
     bx0, bx1 = min(x for x, _ in pts), max(x for x, _ in pts)
     by0, by1 = min(y for _, y in pts), max(y for _, y in pts)
-    area = abs(pyclipper.Area(dentro[0])) / ESCALA ** 2
+    area = abs(pyclipper.Area(caminho)) / ESCALA ** 2
     if area < (bx1 - bx0) * (by1 - by0) - 1e-6:     # recorte que não é retângulo (canto de pilar): maciço
         return None
     if criterios.fracionamento == FRACIONAMENTOS[1]:
@@ -491,21 +611,40 @@ def cubeta_do_id(ident: str) -> tuple[str, int] | None:
     return (laje_id, int(k)) if k.isdigit() else None
 
 
+def id_da_justaposta(laje_id: str, indice: int) -> str:
+    return f"{laje_id}{SEPARADOR_JUSTAPOSTA}{indice}"
+
+
+def justaposta_do_id(ident: str) -> tuple[str, int] | None:
+    """(id da laje, índice) de um grupo de vigotas justapostas; None se o ID não é de grupo."""
+    if SEPARADOR_JUSTAPOSTA not in (ident or ""):
+        return None
+    laje_id, _, k = ident.rpartition(SEPARADOR_JUSTAPOSTA)
+    return (laje_id, int(k)) if k.isdigit() else None
+
+
+def objeto_da_laje(ident: str) -> tuple[str, int] | None:
+    """(id da laje, índice) de uma cubeta ou de um grupo de vigotas justapostas (objetos que vivem dentro da laje)."""
+    return cubeta_do_id(ident) or justaposta_do_id(ident)
+
+
 def separar(ids: Iterable[str]) -> tuple[list[str], list[str]]:
-    """(IDs de cubeta, os outros), na ordem."""
+    """(IDs de cubeta e de vigotas justapostas, os outros), na ordem."""
     ids = list(dict.fromkeys(ids))
-    cubetas = [i for i in ids if cubeta_do_id(i) is not None]
+    cubetas = [i for i in ids if objeto_da_laje(i) is not None]
     return cubetas, [i for i in ids if i not in cubetas]
 
 
 # --- comandos de domínio --------------------------------------------------------------------------------------------
-def obstaculos_da_planta(edificio, pavimento_id: str, laje_id: str = "") -> tuple[list, list]:
-    """(contornos das vigas, seções dos pilares) da planta do pavimento: o que a distribuição contorna."""
+def obstaculos_da_planta(edificio, pavimento_id: str, laje_id: str = "") -> tuple[list, list, list]:
+    """(contornos das vigas, seções dos pilares, contornos das aberturas) da planta do pavimento: o que a distribuição
+    contorna. As aberturas entram como furos (P.13f: com nervuras transversais nas faces, na unidirecional)."""
     from estructo import planta as pl
     figuras = pl.figuras_da_planta(edificio, pavimento_id, "Nenhum")
     vigas = [c for f in figuras if f.camada == "ativo" and f.tipo in ("Viga", "Muro") for c in f.contornos]
     pilares = [c for f in figuras if f.camada == "ativo" and f.tipo == "Pilar" for c in f.contornos]
-    return vigas, pilares
+    aberturas = [c for f in figuras if f.camada == "ativo" and f.tipo == "Abertura" for c in f.contornos]
+    return vigas, pilares, aberturas
 
 
 def _laje(edificio, laje_id: str):
@@ -522,7 +661,9 @@ def _nervura_do_item(laje, item: ItemEnchimento, capa: float, angulo: float):
     antiga = laje.nervura
     return NervuraLaje(forma=copy.deepcopy(item.forma), capa=capa, angulo=angulo,
                        peso_enchimento=item.peso_enchimento, vazios=[],
-                       capiteis=copy.deepcopy(antiga.capiteis) if antiga is not None else [])
+                       capiteis=copy.deepcopy(antiga.capiteis) if antiga is not None else [],
+                       justapostas=copy.deepcopy(antiga.justapostas)
+                       if antiga is not None and item.forma.tipo != "bidirecional" else [])
 
 
 def distribuir_nas_lajes(edificio, laje_ids: Iterable[str], item: ItemEnchimento, capa: float, angulo: float,
@@ -544,14 +685,16 @@ def distribuir_nas_lajes(edificio, laje_ids: Iterable[str], item: ItemEnchimento
             raise cm.ComandoRecusado(f"{laje.nome}: laje sem contorno fechado")
         if pav_id not in cache:
             cache[pav_id] = obstaculos_da_planta(edificio, pav_id)
-        vigas, pilares = cache[pav_id]
+        vigas, pilares, aberturas = cache[pav_id]
         crit = criterios(laje_id) if callable(criterios) else criterios
         crit = replace(crit, fracionamento=item.fracionamento)
         depois = copy.deepcopy(laje)
         depois.tipo = item.tipo_laje
         depois.espessura = round(capa + item.forma.altura, 9)
         depois.nervura = _nervura_do_item(laje, item, capa, angulo)
-        depois.nervura.vazios = distribuir(laje.contorno, item.forma, angulo, crit, laje.furos, vigas, pilares)
+        depois.nervura.distribuicao = asdict(crit)          # P.13e: para redistribuir sozinho depois
+        depois.nervura.vazios = distribuir(laje.contorno, item.forma, angulo, crit, [*laje.furos, *aberturas], vigas,
+                                           pilares, depois.nervura.justapostas)
         total += len(depois.nervura.vazios)
         nomes.append(laje.nome)
         alterados.append(cm.Entrada(laje_id, "Laje", pav_id, antes=copy.deepcopy(laje), depois=depois))
@@ -590,13 +733,85 @@ def inserir_cubeta(edificio, laje_id: str, centro: Ponto, item: ItemEnchimento |
                         alterados=(cm.Entrada(laje_id, "Laje", pav_id, antes=copy.deepcopy(laje), depois=depois),))
 
 
-def _por_laje(ids: Iterable[str]) -> dict[str, set[int]]:
+def _por_laje(ids: Iterable[str], qual=cubeta_do_id) -> dict[str, set[int]]:
     por_laje: dict[str, set[int]] = {}
     for ident in ids:
-        c = cubeta_do_id(ident)
+        c = qual(ident)
         if c is not None:
             por_laje.setdefault(c[0], set()).add(c[1])
     return por_laje
+
+
+# --- P.13e: vigotas justapostas (pedido do Eng. Rodrigo de 13/11/2026 13h01 Cuiabá) -------------------------------
+def criterios_guardados(nervura) -> CriteriosDistribuicao:
+    """Os critérios da última distribuição da laje; sem eles (blocos inseridos à mão), o padrão com recorte livre."""
+    dados = dict(getattr(nervura, "distribuicao", None) or {})
+    campos = set(CriteriosDistribuicao.__dataclass_fields__)
+    if dados and set(dados) <= campos:
+        return CriteriosDistribuicao(**dados)
+    return CriteriosDistribuicao(fracionamento=FRACIONAMENTOS[2])
+
+
+def redistribuir(edificio, pav_id: str, laje) -> None:
+    """Refaz os vazios da laje (`laje` é a cópia do `depois`) com a fôrma, o ângulo, os grupos de vigotas justapostas
+    e os critérios guardados (P.13e: os EPS se reajustam sozinhos)."""
+    n = laje.nervura
+    vigas, pilares, aberturas = obstaculos_da_planta(edificio, pav_id)
+    n.vazios = distribuir(laje.contorno, n.forma, n.angulo, criterios_guardados(n), [*laje.furos, *aberturas], vigas,
+                          pilares, n.justapostas)
+
+
+def _paralela(p1: Ponto, p2: Ponto, angulo: float, tolerancia: float = 2.0) -> bool:
+    direcao = math.degrees(math.atan2(p2[1] - p1[1], p2[0] - p1[0]))
+    d = (direcao - angulo) % 180.0
+    return min(d, 180.0 - d) <= tolerancia
+
+
+def definir_justapostas(edificio, laje_id: str, inicio: Ponto, fim: Ponto, quantidade: int = 2,
+                        criterios: CriteriosDistribuicao | None = None):
+    """Comando "Definir vigotas justapostas": a linha (paralela às vigotas, no alinhamento de uma alvenaria) vira um
+    grupo de 2, 3 ou 4 vigotas lado a lado e os blocos da laje se redistribuem em volta (P.13e). `criterios`, se dado,
+    substitui os guardados (laje ainda sem distribuição)."""
+    from estructo.modelo import comandos as cm
+    from estructo.modelo.elementos import QUANTIDADES_JUSTAPOSTAS, VigotasJustapostas
+    pav_id, laje = _laje(edificio, laje_id)
+    n = laje.nervura
+    if n is None or n.forma.tipo == "bidirecional":
+        raise cm.ComandoRecusado(f"{laje.nome}: vigotas justapostas só em laje treliçada (ou nervurada unidirecional) "
+                                 "com enchimentos")
+    if int(quantidade) not in QUANTIDADES_JUSTAPOSTAS:
+        raise cm.ComandoRecusado(f"quantidade de vigotas justapostas: {', '.join(map(str, QUANTIDADES_JUSTAPOSTAS))}")
+    inicio, fim = (float(inicio[0]), float(inicio[1])), (float(fim[0]), float(fim[1]))
+    if math.dist(inicio, fim) <= 1e-6:
+        raise cm.ComandoRecusado("a linha precisa de dois pontos distintos")
+    if not _paralela(inicio, fim, n.angulo):
+        raise cm.ComandoRecusado("a linha precisa ser paralela às vigotas (alvenaria perpendicular às vigotas não "
+                                 "pede vigotas justapostas)")
+    depois = copy.deepcopy(laje)
+    depois.nervura.justapostas.append(VigotasJustapostas((round(inicio[0], 6), round(inicio[1], 6)),
+                                                         (round(fim[0], 6), round(fim[1], 6)), int(quantidade)))
+    if criterios is not None:
+        depois.nervura.distribuicao = asdict(criterios)
+    redistribuir(edificio, pav_id, depois)
+    return cm.Diferenca(f"Definir {int(quantidade)} vigotas justapostas em {laje.nome}", edificio.id,
+                        alterados=(cm.Entrada(laje_id, "Laje", pav_id, antes=copy.deepcopy(laje), depois=depois),))
+
+
+def _entradas_justapostas(edificio, ids, fora, mudar) -> list:
+    from estructo.modelo import comandos as cm
+    saida = []
+    for laje_id, indices in _por_laje(ids, justaposta_do_id).items():
+        if laje_id in fora:
+            continue
+        pav_id, laje = _laje(edificio, laje_id)
+        if laje.nervura is None:
+            continue
+        depois = copy.deepcopy(laje)
+        depois.nervura.justapostas = [g for k, g in ((k, mudar(k, g, indices))
+                                                     for k, g in enumerate(depois.nervura.justapostas)) if g is not None]
+        redistribuir(edificio, pav_id, depois)
+        saida.append(cm.Entrada(laje_id, "Laje", pav_id, antes=copy.deepcopy(laje), depois=depois))
+    return saida
 
 
 def entradas_mover(edificio, ids: Iterable[str], dx: float, dy: float, fora: Iterable[str] = ()) -> list:
@@ -616,7 +831,13 @@ def entradas_mover(edificio, ids: Iterable[str], dx: float, dy: float, fora: Ite
                 v = depois.nervura.vazios[k]
                 depois.nervura.vazios[k] = replace(v, centro=(round(v.centro[0] + dx, 6), round(v.centro[1] + dy, 6)))
         saida.append(cm.Entrada(laje_id, "Laje", pav_id, antes=copy.deepcopy(laje), depois=depois))
-    return saida
+
+    def andar(k, g, indices):
+        if k not in indices:
+            return g
+        return replace(g, inicio=(round(g.inicio[0] + dx, 6), round(g.inicio[1] + dy, 6)),
+                       fim=(round(g.fim[0] + dx, 6), round(g.fim[1] + dy, 6)))
+    return saida + _entradas_justapostas(edificio, ids, fora | {e.id for e in saida}, andar)
 
 
 def mover_cubetas(edificio, ids: Iterable[str], dx: float, dy: float):
@@ -639,7 +860,8 @@ def entradas_apagar(edificio, ids: Iterable[str], fora: Iterable[str] = ()) -> l
         depois = copy.deepcopy(laje)
         depois.nervura.vazios = [v for k, v in enumerate(laje.nervura.vazios) if k not in indices]
         saida.append(cm.Entrada(laje_id, "Laje", pav_id, antes=copy.deepcopy(laje), depois=depois))
-    return saida
+    return saida + _entradas_justapostas(edificio, ids, fora | {e.id for e in saida},
+                                         lambda k, g, indices: None if k in indices else g)
 
 
 def sem_cubetas(laje, ids: Iterable[str]):
@@ -703,4 +925,32 @@ def cubetas_da_laje(laje) -> list[CubetaNaPlanta]:
         saida.append(CubetaNaPlanta(id_da_cubeta(laje.id, k), laje.id, tuple(externo),
                                     tuple(interno) if interno != externo else (), f"{laje.nome}-C{k + 1}",
                                     n.forma.nome, tuple(v.centro), laje.tipo))
+    return saida
+
+
+def justapostas_da_laje(laje) -> list[CubetaNaPlanta]:
+    """P.13e: cada grupo de vigotas justapostas como objeto da planta: faixa de quantidade · base em volta do eixo, ao
+    longo da laje toda (as vigotas vão de apoio a apoio); arestas internas: as divisas entre as vigotas."""
+    n = laje.nervura
+    if n is None or not n.justapostas or len(laje.contorno) < 3 or n.forma.tipo == "bidirecional":
+        return []
+    base = base_da_vigota(n.forma)
+    u = (math.cos(math.radians(n.angulo)), math.sin(math.radians(n.angulo)))
+    v = (-u[1], u[0])
+    ts = [x * u[0] + y * u[1] for x, y in laje.contorno]
+    saida = []
+    for k, g in enumerate(n.justapostas):
+        m = ((g.inicio[0] + g.fim[0]) / 2, (g.inicio[1] + g.fim[1]) / 2)
+        t0, t1 = min(ts) - (m[0] * u[0] + m[1] * u[1]), max(ts) - (m[0] * u[0] + m[1] * u[1])
+        w = g.quantidade * base
+
+        def ponto(t, d):
+            return (m[0] + u[0] * t + v[0] * d, m[1] + u[1] * t + v[1] * d)
+        contorno = (ponto(t0, -w / 2), ponto(t1, -w / 2), ponto(t1, w / 2), ponto(t0, w / 2))
+        divisas = []
+        for i in range(1, g.quantidade):
+            d = -w / 2 + i * base
+            divisas += [ponto(t0, d), ponto(t1, d)]
+        saida.append(CubetaNaPlanta(id_da_justaposta(laje.id, k), laje.id, contorno, tuple(divisas),
+                                    f"{laje.nome}-VJ{k + 1}", n.forma.nome, m, laje.tipo))
     return saida

@@ -112,6 +112,56 @@ def iniciar_cubeta(janela) -> bool:
     return True
 
 
+QUANTIDADE_JUSTAPOSTAS = "enchimentos/vigotas_justapostas"   # QSettings: a última quantidade escolhida
+
+
+def iniciar_justapostas(janela, quantidade: int | None = None) -> bool:
+    """Ribbon › Lajes › Vigotas justapostas (P.13e): escolhe 2, 3 ou 4 e começa a linha na planta."""
+    from estructo_ui.janela_principal import configuracoes_do_usuario as _configuracoes
+    planta = janela._planta_de_trabalho()
+    if planta is None:
+        janela.statusBar().showMessage("Abra o modelador na planta para definir vigotas justapostas", 4000)
+        return False
+    if quantidade is None:
+        from PySide6.QtWidgets import QInputDialog
+        atual = str(_configuracoes().value(QUANTIDADE_JUSTAPOSTAS, "2"))
+        opcoes = ["2", "3", "4"]
+        texto, ok = QInputDialog.getItem(janela, "Vigotas justapostas", "Quantidade de vigotas lado a lado", opcoes,
+                                         opcoes.index(atual) if atual in opcoes else 0, False)
+        if not ok:
+            return False
+        quantidade = int(texto)
+    _configuracoes().setValue(QUANTIDADE_JUSTAPOSTAS, str(quantidade))
+    janela._quantidade_justapostas = int(quantidade)
+    planta.iniciar_justapostas()
+    janela._ultimo_comando = "lajes.vigotas_justapostas"
+    janela.statusBar().showMessage(f"{quantidade} vigotas justapostas: clique dois pontos na linha da alvenaria "
+                                   "(paralela às vigotas); Enter ou botão direito conclui", 8000)
+    return True
+
+
+def justapostas(janela, planta, inicio, fim) -> bool:
+    """A linha dos dois cliques: o grupo entra na laje sob o meio da linha e os blocos se redistribuem."""
+    from estructo.modelo import comandos as cm
+    e = planta.edificio
+    if e is None:
+        return False
+    meio = ((inicio[0] + fim[0]) / 2, (inicio[1] + fim[1]) / 2)
+    laje_id = planta.laje_no_ponto(meio)
+    if not laje_id:
+        janela.statusBar().showMessage("Vigotas justapostas: a linha precisa passar dentro de uma laje treliçada", 5000)
+        return False
+    try:
+        dif = en.definir_justapostas(e, laje_id, inicio, fim, getattr(janela, "_quantidade_justapostas", 2))
+    except (cm.ComandoRecusado, ValueError) as recusa:
+        janela.statusBar().showMessage(f"Não foi possível: {recusa}", 6000)
+        return False
+    ok = janela._executar_dominio(dif)
+    if ok:
+        janela.statusBar().showMessage(f"{dif.descricao}; blocos redistribuídos (Ctrl+Z desfaz)", 6000)
+    return ok
+
+
 def distribuir(janela, planta, lajes) -> bool:
     """Fim do comando (Enter ou botão direito): distribui nas lajes escolhidas, com os critérios de cada laje."""
     from estructo.modelo import comandos as cm
@@ -161,7 +211,7 @@ def apagar_todos(janela) -> bool:
     e = planta.edificio if planta is not None else None
     lajes = []
     for ident in getattr(janela, "_selecao_3d", ()) or ():
-        c = en.cubeta_do_id(ident)
+        c = en.objeto_da_laje(ident)
         laje_id = c[0] if c is not None else ident
         if planta is not None and planta._figura_da_laje(laje_id) is not None and laje_id not in lajes:
             lajes.append(laje_id)

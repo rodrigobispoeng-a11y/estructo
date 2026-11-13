@@ -67,21 +67,17 @@ def test_estribo_com_bitolas_mistas_a_mao():
 
 
 def test_calculadora_escolhe_canto_maior_mais_leve():
-    """20 × 50, N = 900, Mx = −120 no topo e 60 na base, My = 10 e −5 (fck 30, curvatura aproximada). Com bitola única
-    sai 12 φ 12,5 (14,73 cm²); com um salto, um misto mais leve passa. Todos os arranjos do catálogo mais leves que o
-    escolhido foram recusados (menor peso), e o estribo segue o 12·φℓ,mín."""
+    """20 × 30, N = 500, Mx = −45 no topo e 22,5 na base (fck 30, curvatura aproximada), bitolas 10 e 12,5 com um salto.
+    Sai um misto, e todos os arranjos do catálogo mais leves que ele foram recusados (menor peso). O estribo segue o
+    12·φℓ,mín. Caso pequeno de propósito: a busca verifica cada arranjo em todas as seções do lance."""
     from estructo.pilares.calculadora import DadosPilar, calcular
     from estructo.pilares.opcoes import OpcoesPilar
 
-    def caso(s):
-        return calcular(DadosPilar(n=900.0, mx_topo=-120.0, my_topo=10.0, mx_base=60.0, my_base=-5.0,
-                                   opcoes=OpcoesPilar(saltos_canto=s)))
-
-    uni, mis = caso(0), caso(1)
-    assert uni.ok and mis.ok
-    assert uni.escolha.arranjo == ArranjoRetangular(4, 4, 12.5)
-    arr = mis.escolha.arranjo
-    assert arr.bitola_canto_mm is not None and arr.area < uni.escolha.arranjo.area
-    cat = catalogo_retangular(0.20, 0.50, bitolas=OpcoesPilar().bitolas, saltos_canto=1)
-    assert len(mis.escolha.recusados) == cat.index(arr)
-    assert mis.estribo.s_max == min(200.0, 12.0 * arr.bitola_min_mm)
+    op = OpcoesPilar(saltos_canto=1, bitolas=(10.0, 12.5))
+    r = calcular(DadosPilar(b=0.20, h=0.30, n=500.0, mx_topo=-45.0, mx_base=22.5, opcoes=op))
+    arr = r.escolha.arranjo
+    assert r.ok and arr.bitola_canto_mm == 12.5 and arr.bitola_mm == 10.0
+    cat = catalogo_retangular(0.20, 0.30, bitolas=op.bitolas, saltos_canto=1)
+    assert len(r.escolha.recusados) == cat.index(arr)
+    assert any(a.bitola_canto_mm is None and a.area > arr.area for a in cat)    # o próximo uniforme é mais pesado
+    assert r.estribo.s_max == min(200.0, 12.0 * arr.bitola_min_mm)

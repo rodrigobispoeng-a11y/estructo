@@ -6,6 +6,16 @@ pendências. Itens `[validação]` terminam com `AGUARDA VALIDAÇÃO: ...`; a re
 
 ---
 
+## 12/11/2026 — Roteiros CT-D: resultado da rodada D1-0 do TQS
+
+- O Eng. Rodrigo rodou o CT-D1 no TQS V22 (20h14). Comparação em `privado/CT-D/RESULTADOS-CT-D1-0.md` (números do TQS
+  fora do repositório). Respostas registradas no DUVIDAS: D-260 (E ÷ 10) e D-261 (Secante + 10 %) respondidas; D-183
+  G7 respondida, inclusive o limite Leqv = mín(LEPMOL·bw; Lapo); D-184 (carga na viga vai ao pórtico distribuída, no
+  trecho exato); D-180 (TQS usa J ≈ 0 em pilar poligonal); D-215 itens 1 e 2 (desaprumo com ψ = 1 em 16 pares;
+  mesma convenção de ângulo).
+- Faltam as rodadas D1-1b (P1 do pórtico), D1-2 (elástico independente e base), D1-3 (αb, D-227), D1-4 ("Tipo ≈ 3×"),
+  a parede lançada na laje sobre a viga e o `ESFORCOS-ATUANTES` (sinal do Mz).
+
 ## 12/11/2026 — Roteiros CT-D: testes no TQS para as decisões pendentes
 
 - Pedido do Eng. Rodrigo (13h42): montar testes no TQS que decidam as dúvidas que dependem do comportamento dele.

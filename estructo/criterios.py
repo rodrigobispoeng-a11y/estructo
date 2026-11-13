@@ -447,6 +447,16 @@ CATALOGO: tuple[DefinicaoCriterio, ...] = (
                       "Modelo de grelha", 100.0, 1.0, 1000.0, "adimensional",
                       "critério de modelo (padrão observado na grelha de nervurada do TQS V22, D-99)",
                       ("escritório", "edifício", "pavimento"), _GRELHA),
+    # S.5a (D-190): laje treliçada na grelha. Divisor de torção das vigotas: o especial da treliçada do NERVURA.DAT do
+    # TQS (D-97/D-99); espaçamento das linhas transversais (só a capa): o mesmo padrão da malha da maciça, até o CT-D4
+    DefinicaoCriterio("grelha_divisor_torcao_trelicadas", "Grelha: divisor da inércia à torção das vigotas da treliçada",
+                      "Modelo de grelha", 200.0, 1.0, 1000.0, "adimensional",
+                      "critério de modelo (TQS: NERVURA.DAT, divisor da treliçada; D-190)",
+                      ("escritório", "edifício", "pavimento"), _GRELHA),
+    DefinicaoCriterio("grelha_espacamento_trelicada", "Grelha: espaçamento das linhas transversais da treliçada (capa)",
+                      "Modelo de grelha", 0.35, 0.10, 1.00, "comprimento",
+                      "critério de modelo (hipótese: o da malha da maciça, a conferir no CT-D4; D-190)",
+                      ("escritório", "edifício", "pavimento"), _GRELHA),
     # K.3d8c: capitéis da nervurada (TQS: NERVURA.DAT, divisor de flexão das barras do capitel 1,6 e de torção das
     # barras internas e de bordo 6; D-97)
     DefinicaoCriterio("grelha_capitel_divisor_flexao", "Grelha: divisor da inércia à flexão das barras do capitel",
@@ -545,6 +555,8 @@ _ELEMENTOS = {
     "grelha_plastifica_lajes_pilar": ("Análise", "Lajes"),
     "grelha_secao_t": ("Análise", "Vigas"),
     "grelha_divisor_torcao_nervuras": ("Análise", "Lajes"),
+    "grelha_divisor_torcao_trelicadas": ("Análise", "Lajes"),
+    "grelha_espacamento_trelicada": ("Análise", "Lajes"),
     "grelha_capitel_divisor_flexao": ("Análise", "Lajes"),
     "grelha_capitel_divisor_torcao": ("Análise", "Lajes"),
     "grelha_barra_maxima": ("Análise", "Vigas", "Lajes"),

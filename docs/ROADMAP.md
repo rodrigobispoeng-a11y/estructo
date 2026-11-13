@@ -435,7 +435,9 @@ Nenhuma tela mostra esforço, deslocamento ou reação antes do ADR do solver (G
   entra no modelo global; opção por muro no modelador, D-193). Integrado: recebe vigas, pilares e lajes apoiados e entra
   no pórtico e na grelha. Não integrado: dimensionado isolado (motor do MuroCalc), sem afetar o pórtico. A interface e o
   campo do domínio são combinados com a frente do editor (P.6c).
-  - [ ] S.7a Contrato com o editor: campo `Muro.integrado_portico` (padrão a combinar, D-193), o que o modelador
+  - [ ] S.7z [validação] ADR-0012 elemento de casca plana (MITC4 + membrana com drilling, código próprio), proposto em
+    13/11/2026; base do S.7b e do K.9d
+  - [ ] S.7a Contrato com o editor: campo `Muro.integrado` (padrão sim, D-270 do editor), o que o modelador
     mostra e como a vista analítica desenha o muro integrado e o isolado
   - [ ] S.7b Fuste no pórtico: discretização por faixas verticais (barras-parede ligadas por elos rígidos no nível de
     cada piso, como o pilar-parede do U.11d) ou malha de barras do plano do fuste (D-193); base apoiada no solo

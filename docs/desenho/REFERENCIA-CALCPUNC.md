@@ -1,7 +1,7 @@
 # Referência do CalcPunc para a aplicação de punção (P.6d)
 
-**Situação: AGUARDA VALIDAÇÃO** do escopo e das convenções (`docs/duvidas/D-159.md`), antes do código (CLAUDE.md:
-tolerância aprovada antes; P.6: dados sintéticos, DXF do app como referência).
+**Situação: VALIDADO** em 13/11/2026 (`docs/duvidas/D-159.md`): opção A, por arranjo, como módulo do editor de
+armaduras de lajes (L.8); sub-itens no ROADMAP P.6d1 a P.6d4.
 
 Fonte lida: repositório `calcpunc` (somente leitura): `detalhamento.py` (posições e desenho, 3 703 linhas),
 `exportar_dxf.py` (181 linhas), `PLANEJAMENTO.md` do app (seções 5 e 6, decisões D21 a D28, D38, D55). Exemplo gerado

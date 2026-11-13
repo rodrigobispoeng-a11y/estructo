@@ -563,20 +563,26 @@ dos apps da família como referência de aceite. Só DXF até o ADR da bibliotec
   - [x] P.6a5 [validação] Caso comparativo com o DXF do SapataCalc nas tolerâncias aceitas (D-149)
     - [x] P.6a5a Comparação automática DXF do Estructo × DXF do app (`comparar_dxf`) e caso S1 do SapataCalc
     - [x] P.6a5b Decisões da D-157 (croqui de cantos vivos pela face externa) e caso S1 nas tolerâncias aceitas
-  - [ ] P.6c0 [validação] Referência do MuroCalc (`docs/desenho/REFERENCIA-MUROCALC.md`): escopo por arranjo (opção A)
-    ou motor do app (opção B), muro em L isolado no primeiro corte, comprimento pelo eixo e croqui como o app,
-    tolerâncias da D-149 (D-158): AGUARDA VALIDAÇÃO
-  - [ ] P.6c1 Muro em L: dados, arranjo e posições pelas regras do MuroCalc (oráculo: exemplo `lint` do app, à mão)
-  - [ ] P.6c2 Documento do muro: seção transversal (barras, pontos, rótulos em leque, cotas, níveis), fichas, tabela e
+  - [x] P.6c0 [validação] Referência do MuroCalc (`docs/desenho/REFERENCIA-MUROCALC.md`, D-158). VALIDADO por Eng.
+    Rodrigo em 13/11/2026 (23h11 de 12/11 em Cuiabá): opção A (por arranjo), com o muro como elemento do modelador no padrão do
+    Estructo: lançado como uma viga, seção configurável, vista 3D e anotações
+  - [ ] P.6c1 Muro no domínio: elemento `Muro` da planta (linha de lançamento como a viga, lado do aterro, seção em L
+    configurável: L-INT/L-EXT, fuste reto ou trapezoidal, base com ponta e talão, dente opcional; desnível do topo;
+    arranjo das armaduras), arquivo, validação, comandos e desfazer, sólidos 3D e somatório (oráculo à mão)
+  - [ ] P.6c2 Lançamento: ferramenta Muro na planta (como a viga), desenho em planta, propriedades com a seção
+    configurável e o esquema, título e anotações; captura
+  - [ ] P.6c3 Posições do muro pelas regras do MuroCalc a partir do muro e do arranjo (oráculo: exemplo `lint` do app)
+  - [ ] P.6c4 Documento do muro: seção transversal (barras, pontos, rótulos em leque, cotas, níveis), fichas, tabela e
     resumo
-  - [ ] P.6c3 Janela do muro e entrada no ribbon (Armaduras › Editor › Muro)
-  - [ ] P.6c4 [validação] Caso comparativo com o DXF do MuroCalc nas tolerâncias aceitas
-  - [ ] P.6d0 [validação] Referência do CalcPunc (`docs/desenho/REFERENCIA-CALCPUNC.md`): escopo por arranjo (opção A)
-    ou com o cálculo do app (opção B), pilar retangular e circular nos três estilos no primeiro corte, croqui de cantos
-    vivos, tolerâncias da D-149 (D-159): AGUARDA VALIDAÇÃO
+  - [ ] P.6c5 Aplicação Muro no editor, aberta pelo muro escolhido (Armaduras › Editor › Muro), com reconciliação quando
+    o modelo muda
+  - [ ] P.6c6 [validação] Caso comparativo com o DXF do MuroCalc nas tolerâncias aceitas
+  - [x] P.6d0 [validação] Referência do CalcPunc (`docs/desenho/REFERENCIA-CALCPUNC.md`, D-159). VALIDADO por Eng.
+    Rodrigo em 13/11/2026 (23h12 de 12/11 em Cuiabá): opção A (por arranjo), como um módulo do editor de armaduras de lajes
+    (Fase L, L.8)
   - [ ] P.6d1 Punção: dados, arranjo e posições pelas regras do CalcPunc (oráculos: memoriais de referência do app)
   - [ ] P.6d2 Documento da punção: planta, cotas, chamadas, croquis, tabela, resumo e notas
-  - [ ] P.6d3 Janela da punção e entrada no ribbon (Armaduras › Editor › Punção), aberta pelo pilar do modelo
+  - [ ] P.6d3 Módulo de punção no editor de armaduras de lajes (L.8), aberto pelo pilar sob a laje
   - [ ] P.6d4 [validação] Caso comparativo com o DXF do CalcPunc nas tolerâncias aceitas
 - [ ] P.6g (pedido de 12/11/2026 09h42) Aplicação Escadas: menu próprio de detalhamento e ajuste da armadura das
   escadas do modelo, aberto pela escada escolhida (tipo, degraus de concreto e camadas do K.9b4/K.9b5); armação proposta
@@ -585,9 +591,9 @@ dos apps da família como referência de aceite. Só DXF até o ADR da bibliotec
   - [ ] P.6g0 [validação] Referência (`docs/desenho/REFERENCIA-ESCADAS.md`): referência da armação por tipo, armação
     por arranjo até haver esforços, lisa com patamares primeiro (D-266): AGUARDA VALIDAÇÃO
 - [ ] P.7 Pranchas de armação com os detalhes editados (G11A, G.6)
-  - [ ] P.7.0 [validação] Proposta em `docs/desenho/PROPOSTA-PRANCHAS-P7.md`: detalhes gravados no projeto com vistas
-    vivas na folha, carimbo provisório por campos (D-14), saída DXF e PDF pelo reportlab, relação do aço por elemento
-    sem renumerar (D-262 a D-265): AGUARDA VALIDAÇÃO
+  - [x] P.7.0 [validação] Proposta em `docs/desenho/PROPOSTA-PRANCHAS-P7.md` (D-262 a D-265). VALIDADO por Eng.
+    Rodrigo em 13/11/2026 (23h13 de 12/11 em Cuiabá): detalhes gravados no projeto com vistas vivas na folha, carimbo
+    provisório por campos (D-14), saída DXF e PDF pelo reportlab, relação do aço por elemento sem renumerar
   - [ ] P.7a Folha: formatos A0–A4, moldura, margens e área útil; vistas (documento, escala, posição, recorte);
     documentos do detalhamento no projeto, com comandos e desfazer
   - [ ] P.7b Carimbo por campos (provisório, D-14), «folha n de N», código pela nomenclatura, escala «indicada»

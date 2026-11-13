@@ -1,6 +1,6 @@
 # Pranchas de armação no editor gráfico (P.7): o que existe, o que falta e as decisões
 
-**Situação: AGUARDA VALIDAÇÃO** das quatro decisões da seção 3 (D-262 a D-265), antes do código (ROADMAP P.7.0).
+**Situação: VALIDADO** em 13/11/2026: as quatro decisões da seção 3 (D-262 a D-265), nas hipóteses recomendadas.
 
 Fontes: PLANEJAMENTO 13.1, 13.5 e 13.6 (viewport vivo, montagem automática, carimbo por campos, emissão),
 `docs/desenho/PADRAO-DESENHO-ARMACAO.md` seção 8 (arranjo da prancha do TQS), ADR-0007 (prancha é uma aplicação do

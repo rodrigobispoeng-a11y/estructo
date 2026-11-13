@@ -443,8 +443,9 @@ Nenhuma tela mostra esforço, deslocamento ou reação antes do ADR do solver (G
     cada piso, como o pilar-parede do U.11d) ou casca (ADR-0012, D-193); base realista como o MuroCalc: sapata
     sobre molas verticais sem tração e mola horizontal no fundo, estacas por molas; engaste só como opção explícita;
     oráculo: parede em balanço e parede apoiada no topo com solução de livro, tensão no solo pela fórmula de Das
-  - [ ] S.7c Empuxo como casos de carga no fuste (Rankine e Coulomb do motor do MuroCalc, sobrecarga q como variável,
-    nível d'água), conjunto e coeficientes pela NBR 8681 e NBR 11682 nas combinações; oráculo à mão
+  - [ ] S.7c Empuxo como caso permanente próprio definido no editor do edifício, como o vento (D-193, item 4; tela
+    combinada com o editor); pressões no fuste por Rankine ou Coulomb do motor do MuroCalc, sobrecarga q e nível
+    d'água; a laje apoiada trava o topo (item 5); γ pelos critérios de combinação; oráculo à mão
   - [ ] S.7d Elementos apoiados no muro: viga sobre o muro (apoio contínuo ao longo do topo), pilar nascendo no muro
     (nó do fuste), laje apoiada no bordo (na grelha, o muro como apoio linear rígido em z ou como viga equivalente,
     D-193) e transferência das reações da grelha ao pórtico

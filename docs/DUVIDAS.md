@@ -581,28 +581,6 @@ Perguntas de produto ainda abertas no PLANEJAMENTO (seção 21): tipo de acesso 
   representação se resolve na P.3d. Fecho num vértice côncavo pode cruzar outro lado: levar ao `verificar` na P.3d.
 - Estado: aberta (hipótese adotada).
 
-## D-187 — Hipóteses que sobraram do CT-D1 no apoio do pilar (hipótese adotada, 13/11/2026, S.3d)
-
-- Versão: as rodadas do CT-D1 foram feitas no TQS V26.8.42, não no V22, que é a referência de validação. Medidos só no
-  V26: Leqv com limite (D-183), J = 1e-5 do pilar poligonal (D-180), base do pórtico pelos critérios (D-185), grelha
-  única do Tipo repetido (D1-4). Conferidos também no V22 (Mod-Padrão): o 1,1 do pórtico (D-261) e o G11 com 1,5·h
-  (D-186). Falta repetir os outros no V22 (ou o Eng. Rodrigo confirmar que o V26 vale para eles).
-- Elástico independente: o G7 por viga vem da D1-2 do CT-D1 (V26): P1 e P3, elásticos independentes pelo padrão do
-  edifício e sem mola digitada, têm no GREFOR a mola G7 de cada viga. A resposta da pergunta 1 da D-185 no PR #296 cita
-  um print de 12/11/2026 20h27 com os campos de mola bloqueados, que não está na pasta privada. Hipóteses: a mola
-  digitada é ignorada (nenhuma rodada a testou) e a laje desse pilar segue o G11 dos critérios. Confirmar com o Eng.
-  Rodrigo (guardar o print) ou numa rodada com mola digitada.
-- Articular a base no pórtico (`base_articulada_portico`): na D1-3 o .POR saiu igual ao da D1-0, com momento na base do
-  P4; a articulação não chegou ao pórtico. Hipótese: soltar RX e RY. Conferir em rodada própria.
-- Base com mola em RX, RY e TZ: o .POR do Mod-Padrão (V22) tem bases "EEREEE" (TX, TY, RX e RY em mola de 100, RZ
-  50 000) em seis pilares. Os campos novos só cobrem translação horizontal e torção; falta mola de giro em X e Y e em
-  Z. Antes da comparação do S.3c, o Mod-Padrão precisa desses valores por pilar (campo novo ou leitura da aba Pórtico).
-- Leqv na viga inclinada: mín(LEPMOL·bw; largura/cos φ). A largura/cos φ dá mola mais rígida que a largura reta (menos
-  conservador); não há medida. Fica marcada no código e aqui.
-- Lance de baixo da primeira ocorrência do Tipo repetido e Z: o GREFOR lista um pé-direito só; o Estructo usa o do tipo
-  nos dois lados também em Z.
-- Resolve com: rodadas do CT-D (V22) e a confirmação do Eng. Rodrigo.
-
 ## D-186 — Mola G11 ligado (apoio independente da barra de laje no pilar) pela fórmula medida (hipótese medida, 12/11/2026, S.3c-1)
 
 - Fonte: os .GRE do Mod-Padrão na pasta privada (Cobertura e Tipo). Com o G11 ligado, a barra de laje para na face do

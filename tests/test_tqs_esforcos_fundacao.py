@@ -49,3 +49,16 @@ def test_sem_mz_titulo_desconhecido_e_erros():
     with pytest.raises(ValueError, match="incompleta"):
         ef.ler_texto("Bloco\tCaso\t-\t-\t-\t-\n\tFz\tFx\tFy\tMx\tMy\nB1\t1\t2\n")
     assert ef.ler_arquivo(t.encode("cp1252"))[0]["B1"][0].esforcos["B1"].My == pytest.approx(5 * 9.80665)
+
+
+def test_desaprumo_herda_a_direcao_do_vento_de_mesmo_numero():
+    """D-215 (CT-D1-0): Desaprumo n tem a direção do Vento n (0° = +X). Sem vento de mesmo número, fica sem ângulo."""
+    texto = ("Bloco\tVento (1) 90°\t-\t-\t-\t-\tVento (3) 0°\t-\t-\t-\t-\tDesaprumo (1)\t-\t-\t-\t-"
+             "\tDesaprumo (3)\t-\t-\t-\t-\tDesaprumo (5)\t-\t-\t-\t-\n"
+             + "\tFz\tFx\tFy\tMx\tMy" * 5 + "\n"
+             + "B1" + "\t0\t0\t1\t0\t0" * 5 + "\n")
+    blocos, _ = ef.ler_texto(texto)
+    nomes = [(c.nome, c.tipo, c.direcao) for c in blocos["B1"]]
+    assert nomes == [("Vento 90°", cg.VENTO, 90.0), ("Vento 0°", cg.VENTO, 0.0),
+                     ("Desaprumo 90°", cg.DESAPRUMO, 90.0), ("Desaprumo 0°", cg.DESAPRUMO, 0.0),
+                     ("Desaprumo (5)", cg.DESAPRUMO, None)]

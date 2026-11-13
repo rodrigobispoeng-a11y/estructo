@@ -17,18 +17,26 @@ def test_criterio_aparece_em_cada_elemento_que_afeta():
     # a redução de rigidez de pilares (15.7.3) é da análise global e do pilar
     assert "gama_c" in cr.da_categoria("Vigas") and "gama_c" in cr.da_categoria("Pilares")
     assert cr.da_categoria("Pilares") == ["gama_c", "gama_s", "inercia_pilares", "portico_flexibilizar_ligacoes",
+                                          "portico_mola_base_horizontal", "portico_mola_base_torcao", "portico_p1_comprimento",
+                                          "portico_p1_fator_inercia", "portico_j_pilar_poligonal",   # S.3g
                                           "portico_mulaxi",                           # K.2: pórtico
-                                          "grelha_apoio_elastico_independente"]       # K.3: grelha
+                                          "grelha_apoio_elastico_independente",       # K.3: grelha
+                                          "grelha_g11_fator_espessura", "grelha_g11_divisor_rotacao", "grelha_g11_divisor_z",
+                                          "grelha_lance_fundacao"]   # S.3g
     assert cr.da_categoria("Análise") == ["gama_f", "inercia_pilares", "inercia_vigas", "inercia_lajes",
                                           "gama_z_nos_fixos", "grelha_espacamento_macica",   # D-18
                                           "portico_flexibilizar_ligacoes", "portico_lepmol", "portico_redmol",
                                           "portico_trecho_rigido", "portico_trecho_rigido_fracao_h", "portico_fator_modulo",
+                                          "portico_mola_base_horizontal", "portico_mola_base_torcao", "portico_p1_comprimento",
+                                          "portico_p1_fator_inercia", "portico_j_pilar_poligonal",   # S.3g
                                           "portico_mulaxi",   # D-261
                                           "portico_divisor_torcao_vigas",   # K.2
                                           "portico_secao_t", "portico_diafragma_fator_iz",   # K.2b
                                           "portico_diafragma_mestre_escravo",   # K.2d
                                           "grelha_divisor_torcao_lajes", "grelha_divisor_torcao_vigas",
                                           "grelha_apoio_elastico_independente", "grelha_redmol", "grelha_lepmol",  # K.3
+                                          "grelha_g11_fator_espessura", "grelha_g11_divisor_rotacao", "grelha_g11_divisor_z",
+                                          "grelha_lance_fundacao",   # S.3g
                                           "grelha_plastifica_lajes_vigas", "grelha_divisor_plastificacao",   # K.3b
                                           "grelha_apoio_laje_pilar_independente", "grelha_plastifica_lajes_pilar",
                                           "grelha_barras_rigidas_pilar", "grelha_folga_laje_viga",   # K.3d2, K.3d4
@@ -71,11 +79,11 @@ def _projeto_dois_edificios():
 def test_arvore_separa_por_elemento(qtbot):
     j = _janela(qtbot, _projeto_dois_edificios())
     textos = [j.itens_categoria[c].text(0) for c in cr.CATEGORIAS]
-    assert textos[2] == "Vigas (15)" and textos[3] == "Pilares (6)"   # K.2, K.2b, K.3, J.15o (viga × viga), K.3d7a e K.3d6a
+    assert textos[2] == "Vigas (17)" and textos[3] == "Pilares (15)"   # K.2, K.2b, K.3, J.15o (viga × viga), K.3d7a e K.3d6a; S.3g (P1 em vigas e pilares, molas da base, J, G11)
     assert "Plotagem (vazio)" in textos
     j.mostrar_categoria("Pilares")
-    assert j.visiveis() == ["gama_c", "gama_s", "inercia_pilares", "portico_flexibilizar_ligacoes", "portico_mulaxi",
-                            "grelha_apoio_elastico_independente"]
+    assert j.visiveis() == cr.da_categoria("Pilares")                  # a árvore mostra a lista da categoria
+    assert j.visiveis()[:4] == ["gama_c", "gama_s", "inercia_pilares", "portico_flexibilizar_ligacoes"]
     assert j.chave_atual() in j.visiveis()
     j.mostrar_categoria("Plotagem")
     assert j.visiveis() == [] and "ainda sem critérios" in j.grupo_sobrescritas.title()

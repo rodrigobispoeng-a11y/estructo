@@ -45,6 +45,8 @@ AVISO_2014 = ("Perfil NBR 6118:2014 só para validar contra o TQS (V22/V23/V25 u
 
 
 def _num(v: float) -> str:
+    if v and abs(v) < 1e-3:                       # S.3g: J do pilar poligonal (1·10⁻⁵ m⁴) não pode aparecer como 0,000
+        return f"{v:.3e}".replace(".", ",")
     return formatar_numero(v, 3 if v < 10 else 0)
 
 

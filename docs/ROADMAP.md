@@ -649,8 +649,8 @@ Dúvidas D-200 a D-219.
 - [ ] Q.5i Stringer-panel (van de Graaf 2006) como método de comparação, se o Q.3f mostrar ganho
 - [x] Q.5d B3 com vários pilares, pilar de qualquer forma, pilar parede discretizado e estaca inclinada (D-204);
   estaca tracionada com suspensão e parte tracionada do pilar com arranque (oráculos à mão no teste)
-- [ ] Q.5d3 Arranque do pilar pelo dimensionamento do pilar (D-204 respondida): força e posição das barras
-  tracionadas vindas da frente de pilares (Fase U) no lugar da tensão linear da seção não fissurada
+- [x] Q.5d3 Arranque do pilar pelo dimensionamento do pilar (D-204 respondida): força e posição das barras
+  tracionadas vindas da frente de pilares (Fase U) no lugar da tensão linear da seção não fissurada (D-244)
 - [ ] Q.5d2 Estaca de seção poligonal (contrato), bloco todo tracionado (arranque direto às estacas) e treliça com momento não absorvido em bloco de vários pilares
   (hoje recusado; depende do travamento, D-210)
 - [ ] Q.5e Edição da treliça (ligar, desligar e acrescentar barras) pelos comandos de domínio

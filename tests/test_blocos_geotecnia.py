@@ -43,10 +43,11 @@ def test_seis_estacas_e_triangulo():
 
 
 def test_avisos_e_recusas():
-    """s = 0,8 = 2·D < 2,5·D → aviso; estaca a 0,1 m da borda com raio 0,2 → sai do contorno; eixos a 0,3 < D → aviso.
+    """s = 0,8 = 2·D < 3·D → aviso; s = 1,2 = 3·D → sem aviso; estaca a 0,1 m da borda com raio 0,2 → sai do contorno; eixos a 0,3 < D → aviso.
     Uma estaca: η = 1 e sem verificação de grupo."""
     g = gt.efeito_grupo(bloco([(-0.4, 0), (0.4, 0)]))
-    assert any("2,5·D" in a for a in g.avisos)
+    assert any("3·D" in a for a in g.avisos)
+    assert not any("3·D" in a for a in gt.efeito_grupo(bloco([(-0.6, 0), (0.6, 0)])).avisos)
     g = gt.efeito_grupo(bloco([(-1, 0), (2.9, 0)]))
     assert any("E2" in a and "contorno" in a for a in g.avisos)
     assert any("sem folga" in a for a in gt.efeito_grupo(bloco([(0, 0), (0.3, 0)])).avisos)

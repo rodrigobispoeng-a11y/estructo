@@ -9,7 +9,8 @@ de vizinhança relativa: i e j são adjacentes se nenhuma outra estaca k fica ma
 alinhadas além da vizinha não contam. D é o maior diâmetro (hipótese conservadora, D-242).
 A capacidade do grupo é η·Σ(admissíveis); a verificação compara Σ max(R, 0) de cada combinação característica com ela
 (tração não alivia o grupo, hipótese conservadora, D-242). A NBR 6122:2022 não fixa a fórmula.
-Espaçamento: aviso abaixo de 2,5·D, o espaçamento dos arranjos padrão do FundaCalc e do Nokkentved (D-242). Borda:
+Espaçamento: aviso abaixo de 3·D (o FundaCalc avisa abaixo de 3·D em estaca moldada in loco; os arranjos padrão
+do FundaCalc e do Nokkentved usam 2,5·D) (D-242). O η de Converse-Labarre vale em qualquer espaçamento. Borda:
 aviso quando o eixo da estaca fica a menos de D/2 + 0,15 m do contorno, a regra dos mesmos apps (D-242). Estaca cuja
 seção sai do contorno do bloco também gera aviso.
 """
@@ -21,7 +22,7 @@ from dataclasses import dataclass
 from estructo.fundacoes.blocos.contrato import Bloco
 from estructo.geometria.poligonos import FORA, distancia_ponto_segmento, ponto_no_poligono
 
-ESPACAMENTO_MIN_D = 2.5
+ESPACAMENTO_MIN_D = 3.0     # aviso (D-242; o FundaCalc avisa abaixo de 3·D em estaca moldada in loco)
 FOLGA_BORDA = 0.15          # m além de D/2, do eixo da estaca à borda (FundaCalc/Nokkentved, `arranjos.distancia_borda`)
 
 
@@ -67,7 +68,7 @@ def efeito_grupo(bloco: Bloco) -> EfeitoGrupo:
     theta = math.degrees(math.atan(d / s))
     eta = 1.0 - soma / (90.0 * n)
     if s < ESPACAMENTO_MIN_D * d - 1e-9:
-        avisos.append(f"espaçamento entre eixos {s / d:.2f}·D, abaixo de 2,5·D usual (D-242)")
+        avisos.append(f"espaçamento entre eixos {s / d:.2f}·D, abaixo de 3·D (D-242)")
     return EfeitoGrupo(n, s, d, pares, theta, eta, tuple(avisos))
 
 

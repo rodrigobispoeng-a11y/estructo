@@ -11,7 +11,7 @@ pendências. Itens `[validação]` terminam com `AGUARDA VALIDAÇÃO: ...`; a re
 - `estructo/fundacoes/blocos/geotecnia.py`: eficiência de Converse-Labarre na forma por par sobre os pares adjacentes
   (vale para espaçamentos diferentes em x e y e para estaca central; na malha uniforme é a do FundaCalc), verificação
   Σmax(R, 0) ≤ η·Σadm nas combinações características e avisos de espaçamento abaixo de
-  2,5·D e de estaca saindo do bloco. A envoltória (`envoltoria.calcular`) devolve `grupo_taxa` e `grupo_comb`.
+  3·D, de borda (D/2 + 0,15 m) e de estaca saindo do bloco. A envoltória (`envoltoria.calcular`) devolve `grupo_taxa` e `grupo_comb`.
 - Testes: `tests/test_blocos_geotecnia.py` (2 × 2, 2 × 3 e triângulo à mão) e a verificação de grupo no caso de
   `test_blocos_envoltoria.py`.
 - Revisão: reprovada na 1ª rodada (vizinhança só a s mínimo + 1 % superestimava η com sx ≠ sy); corrigida com a

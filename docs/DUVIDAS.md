@@ -156,7 +156,7 @@ Perguntas de produto ainda abertas no PLANEJAMENTO (seção 21): tipo de acesso 
   eixos e qual distância mínima da estaca à borda do bloco o escritório adota?
 - Hipóteses adotadas: (1) Converse-Labarre na forma por par, η = 1 − Σθij/(90·N), θij = arctg(D/sij), sobre os
   pares adjacentes (grafo de vizinhança relativa; na malha uniforme dá a fórmula clássica), D o maior diâmetro,
-  comparando Σmax(R, 0) das combinações características com η·Σadm (a tração não alivia o grupo); (2) aviso abaixo de 2,5·D e quando a seção da
+  comparando Σmax(R, 0) das combinações características com η·Σadm (a tração não alivia o grupo); (2) aviso abaixo de 3·D e quando a seção da
   estaca sai do contorno do bloco; sem limite de borda até a resposta.
 - Conferência pedida pelo Eng. Rodrigo (13/11/2026, "confira o critério utilizado no fundacalc e nokkentved"):
   - Nokkentved e o módulo de blocos do FundaCalc (`arranjos.py`): espaçamento 2,5·Ø nos arranjos padrão e eixo da
@@ -169,6 +169,8 @@ Perguntas de produto ainda abertas no PLANEJAMENTO (seção 21): tipo de acesso 
     hipotética e a ruptura em bloco precisam do perfil de sondagem e ficam com a capacidade da estaca (FundaCalc),
     entrando no bloco pela admissível; o aviso de 3·D e o de 12 h dependem do tipo de estaca, que o contrato ainda não
     tem.
+- Pergunta do Eng. Rodrigo (13/11/2026): considerar o grupo abaixo de 3Ø em vez de 2,5Ø? O η de Converse-Labarre já
+  vale em qualquer espaçamento; adotado o aviso abaixo de 3·D (opção recomendada, aguarda o cartão de decisão).
 - Estado: aberta.
 
 ## D-241 — Armaduras complementares e pressão de contato no bloco rígido (aberta, 12/11/2026, Q.6a)

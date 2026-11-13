@@ -308,7 +308,9 @@ class Escada:
     id: str = field(default_factory=_novo_id)
     pontos: list[tuple[float, float]] = field(default_factory=list)       # m, do pé ao topo
     largura: float = 1.20              # m
-    espessura: float = 0.10            # m, perpendicular à rampa
+    # K.10o (pedido de 13/11/2026 14h44, padrão 12 cm): lisa, do vértice pisada/espelho ao fundo, na perpendicular;
+    # plissada, a da dobra; espinha de peixe e balanço, a do degrau (placa)
+    espessura: float = 0.12            # m
     espelho: float = 0.175             # m
     piso: float = 0.28                 # m
     desnivel_inicio: float = 0.0       # m, do pé, positivo para baixo da cota da planta
@@ -1676,10 +1678,11 @@ def validar_escada(e: Escada, base: str) -> list:
         elif (not p and _positivo(e.piso) and n > 2 and abs(escadas.comprimento(e) - (n - 1) * e.piso) > escadas.TOL_PISO
               and escadas.ajuste_do_piso(e) is None):
             # K.10l: a sobra vai para o piso de ajuste; só avisa quando a linha não comporta os n − 2 pisos normais
-            p.append(Problema(AVISO, f"{base}.pontos", f"{nome}: linha de subida de {escadas.comprimento(e):.3f} m não "
-                                                        f"comporta {n - 2} pisos de {e.piso * 100:g} cm e o de ajuste; "
-                                                        "os pisos ficam divididos igualmente."
-                                                        .replace(".", ",", 1)))
+            def vv(x, casas):
+                return f"{x:.{casas}f}".replace(".", ",")
+            p.append(Problema(AVISO, f"{base}.pontos", f"{nome}: linha de subida de {vv(escadas.comprimento(e), 3)} m não "
+                                                        f"comporta {n - 2} pisos de {vv(e.piso * 100, 1)} cm e o de "
+                                                        "ajuste; os pisos ficam divididos igualmente."))
     if (not any(x.severidade == ERRO for x in p) and e.tipo == "Balanço" and _positivo(e.espelho)
             and _positivo(e.piso) and escadas.altura_minima_da_viga(e) > float(e.viga_h) + 1e-9):
         def cm(v):

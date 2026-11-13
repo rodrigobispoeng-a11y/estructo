@@ -249,14 +249,19 @@ def fundo_da_linha(e, z0: float, vertical) -> list[tuple[float, float]]:
         c = z0 + k0 * esp - m * s0 - vertical(u)
         return m, c
     retas = [reta(*t) for t in trechos]
-    pontos = [(0.0, retas[0][1])]
-    for (m1, c1), (m2, c2) in zip(retas, retas[1:]):
-        s = (c2 - c1) / (m1 - m2) if abs(m1 - m2) > 1e-12 else trechos[0][1]
-        pontos.append((s, m1 * s + c1))
-    m, c = retas[-1]
     L = comprimento(e)
-    pontos.append((L, m * L + c))
-    return pontos
+    if len(retas) == 1:
+        m, c = retas[0]
+        return [(0.0, c), (L, m * L + c)]
+    (m1, c1), (m2, c2) = retas
+    s = (c2 - c1) / (m1 - m2) if abs(m1 - m2) > 1e-12 else trechos[0][1]
+    # revisão do K.10l: o encontro das duas retas pode cair fora do lance (piso de ajuste curto e íngreme, s* além de
+    # L ou antes de 0); aí o fundo é uma reta só, a do trecho que chega à ponta (o perfil não se dobra)
+    if s >= L - 1e-9:
+        return [(0.0, c1), (L, m1 * L + c1)]
+    if s <= 1e-9:
+        return [(0.0, c2), (L, m2 * L + c2)]
+    return [(0.0, c1), (s, m1 * s + c1), (L, m2 * L + c2)]
 
 
 def perfil_da_lisa(e, pe: float = 0.0) -> list[tuple[float, float]]:

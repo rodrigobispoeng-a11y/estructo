@@ -129,3 +129,26 @@ def test_ajuste_fora_da_faixa_vai_para_a_central():
     assert "piso de ajuste (último) 46,0 cm (faixa 28,0 a 32,0)" in a.mensagem
     e1.piso = 0.28                                                      # sem sobra, só o conforto normal
     assert all("ajuste" not in x.mensagem for x in av.avisos_das_escadas(proj, ed))
+
+
+def test_ajuste_curto_no_ultimo_nao_dobra_o_perfil():
+    """Revisão do K.10l: piso de ajuste curto e íngreme no último degrau; as retas do fundo se cortariam além de L. O
+    fundo fica a reta do trecho normal (paralela a h·u1) até L, e a área entre a poligonal e ela é
+    h·u1·L + (m2 − m1)·a²/2 (no trecho do ajuste a poligonal sobe (m2 − m1)·(s − s_a) acima da reta).
+    - Lisa do K.9b1 com piso 0,315: a = 1,96 − 6 × 0,315 = 0,07; m1 = 0,555556, u1 = 1,149197; m2 = 2,5;
+      s* = 1,89 + 0,10(u1 − u2)/(m1 − m2) = 1,9696 > 1,96. Área = 0,10 × 1,149197 × 1,96 + 1,944444 × 0,07²/2
+      + e·L/2 (0,1715) = 0,400480 m²; volume × 1,20 = 0,480576 m³.
+    - Espinha com viga 20 × 40 e piso 0,30: a = 0,16, m1 = 0,583333, u1 = 1,157704, m2 = 1,09375; s* = 2,05 > 1,96.
+      Área da viga = 0,40 × 1,157704 × 1,96 + 0,510417 × 0,16²/2 = 0,914173 m²; volume × 0,20 = 0,182835 m³."""
+    proj, ed, tipo, e1 = _com_escada()
+    e1.piso = 0.315
+    perfil = esc.perfil_da_lisa(e1)
+    assert max(q[0] for q in perfil) == pytest.approx(L)
+    assert esc.volume(e1) == pytest.approx(0.480576, abs=1e-6)
+    (malha,) = solidos.solidos_do_elemento(ed, e1.id)
+    assert malha.volume == pytest.approx(esc.volume(e1), rel=1e-9)
+    e1.tipo, e1.piso = "Espinha de peixe", 0.30
+    assert max(q[0] for q in esc.perfil_da_viga(e1, 0.0)) == pytest.approx(L)
+    assert esc.volume_da_viga(e1) == pytest.approx(0.182835, abs=1e-6)
+    viga = {p.id.split(":")[-1]: p for p in solidos.solidos_do_elemento(ed, e1.id)}["viga"]
+    assert viga.volume == pytest.approx(esc.volume_da_viga(e1), rel=1e-9)

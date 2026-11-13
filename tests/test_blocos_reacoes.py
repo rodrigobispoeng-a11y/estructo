@@ -294,10 +294,22 @@ def test_r2_estacas_sem_tracao_conjunto_ativo():
     assert [x.normal for x in r.estacas] == pytest.approx([0, 0, 100, 100, 500, 500], abs=1e-6)
     assert any("desligadas: E1, E2" in a for a in r.avisos) and "sem tração" in r.metodo
     assert r.nao_absorvido_momento == pytest.approx((0, 0, 0), abs=1e-6)
-    # só E1 sem tração: E2 segue tracionada; a solução com 5 estacas deve ter E1 nula e equilíbrio
+    # só E1 (−1; −0,5) sem tração: 5 estacas ativas, R = a + b·x + c·y com Σx = 1, Σy = 0,5, Σx² = 3, Σxy = −0,5,
+    # Σy² = 1,25: 5a + b + 0,5c = 1200; a + 3b − 0,5c = 1000; 0,5a − 0,5b + 1,25c = 0 → c = 0,4(b − a),
+    # 4a + b = 1000, 1,2a + 2,8b = 1000 → a = 180, b = 280, c = 40. E2 (−1; 0,5) = −80 (pode tracionar),
+    # E3 = 160, E4 = 200, E5 = 440, E6 = 480.
     r = rigido_6gl(b, c, sem_tracao={"E1"})
-    rs = {x.id: x.normal for x in r.estacas}
-    assert rs["E1"] == 0 and sum(rs.values()) == pytest.approx(1200)
-    assert sum(v * e.x for v, e in zip(rs.values(), est)) == pytest.approx(1000)
+    assert [x.normal for x in r.estacas] == pytest.approx([0, -80, 160, 200, 440, 480], abs=1e-6)
     # sem nenhuma tração prevista, nada muda
     assert [x.normal for x in rigido_6gl(b, carga(N=1200), sem_tracao={"E1"}).estacas] == pytest.approx([200] * 6)
+
+
+def test_r2_sem_tracao_tombamento_recusado():
+    """Duas estacas em x = ±1, N = 100, My = 200: e = 2 > 1, a resultante sai do contorno das estacas; sem tração,
+    E1 sai e a E2 sozinha não equilibra o momento → tombamento (ForaDoDominio), não uma reação inventada."""
+    b = bloco([Estaca("E1", -1, 0, 0.4), Estaca("E2", 1, 0, 0.4)])
+    with pytest.raises(ForaDoDominio, match="tombamento"):
+        rigido_6gl(b, carga(N=100, My=200), sem_tracao={"E1", "E2"})
+    # com My = 50 (e = 0,5 < 1) não há tração: R = 50 ∓ 50/2 → 25 e 75
+    r = rigido_6gl(b, carga(N=100, My=50), sem_tracao={"E1", "E2"})
+    assert [x.normal for x in r.estacas] == pytest.approx([25, 75])

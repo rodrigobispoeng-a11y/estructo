@@ -22,9 +22,12 @@ normais a d_i. Equilíbrio do bloco: (Σ k_i a_i a_iᵀ)·U = [F; M_O]. Direçõ
 transversal não resistem a força horizontal nem a torção; 1 e 2 estacas não resistem a certos momentos) não são
 inventadas: a solução usa a pseudoinversa e a parcela da carga sem rigidez sai como "não absorvida", com aviso.
 
-R2 sem tração (Q.3b2a): estacas que não resistem à tração saem do sistema (rigidez nula) quando a solução as traciona,
-e voltam se o deslocamento do bloco as comprimir; repete-se até o conjunto ativo não mudar (método do conjunto ativo,
-análogo ao da base sem tração da sapata). A estaca desligada fica com reação nula.
+R2 sem tração (Q.3b2a): estacas que não resistem à tração saem do sistema (rigidez axial nula), uma por passo (a
+mais tracionada), e voltam, uma por passo, se o deslocamento do bloco as comprimir; repete-se até o conjunto ativo não
+mudar (método do conjunto ativo). A estaca desligada fica com reação axial nula; a mola transversal, se houver,
+continua (a estaca segue embutida no bloco e no solo, hipótese D-243). Se ao desligar estacas o sistema perde rigidez
+que tinha com todas (mecanismo), a resultante saiu do contorno das estacas comprimidas: tombamento, recusado com
+`ForaDoDominio` e a explicação, em vez de jogar a carga na parcela não absorvida.
 """
 from __future__ import annotations
 
@@ -185,27 +188,41 @@ def rigido_6gl(bloco: Bloco, carga: Carregamento, sem_tracao: frozenset[str] | s
     """R2. Estacas verticais ou inclinadas, rigidez axial própria e mola transversal opcional na cabeça.
     `sem_tracao`: ids das estacas que não resistem à tração (iteração do conjunto ativo, ver o cabeçalho)."""
     desligadas: set[str] = set()
-    vistos = set()
-    for _ in range(4 * len(bloco.estacas) + 4):
-        res, encurtamento = _rigido_6gl(bloco, carga, desligadas)
-        novo = {r.id for r in res.estacas if r.id in sem_tracao and r.id not in desligadas and r.normal < -TOL}
-        novo |= {i for i in desligadas if encurtamento[i] <= TOL}          # continua sem comprimir
-        if novo == desligadas:
+    vistos: set[frozenset] = set()
+    posto_total = None
+    for _ in range(8 * len(bloco.estacas) + 8):
+        res, encurtamento, posto = _rigido_6gl(bloco, carga, desligadas)
+        if posto_total is None:
+            posto_total = posto
+        elif posto < posto_total:
+            raise ForaDoDominio(f"{bloco.id}, {carga.nome}: tombamento — sem as estacas tracionadas "
+                                f"({', '.join(sorted(desligadas))}) as comprimidas não equilibram a carga (resultante "
+                                "fora do contorno das estacas comprimidas); rever o arranjo ou admitir tração")
+        escala = max((abs(r.normal) for r in res.estacas), default=0.0)
+        trac = [(r.normal, r.id) for r in res.estacas
+                if r.id in sem_tracao and r.id not in desligadas and r.normal < -TOL * max(escala, 1.0)]
+        esc_u = max((abs(v) for v in encurtamento.values()), default=0.0)
+        volta = [(encurtamento[i], i) for i in desligadas if encurtamento[i] > TOL * max(esc_u, TOL)]
+        if trac:                                     # uma por passo: a mais tracionada sai
+            desligadas = desligadas | {min(trac)[1]}
+        elif volta:                                  # a mais comprimida volta
+            desligadas = desligadas - {max(volta)[1]}
+        else:
             if desligadas:
                 res = ResultadoReacoes(res.metodo + ", sem tração", res.carregamento, res.origem, res.forca,
                                        res.momento, res.estacas, res.nao_absorvido_forca, res.nao_absorvido_momento,
-                                       res.avisos + (f"estacas sem tração desligadas: {', '.join(sorted(desligadas))}",),
+                                       res.avisos + (f"estacas sem tração desligadas: {', '.join(sorted(desligadas))}"
+                                                     " (a mola transversal, se houver, continua; D-243)",),
                                        res.deslocamento)
             return res
-        chave = frozenset(novo)
+        chave = frozenset(desligadas)
         if chave in vistos:
-            raise RuntimeError(f"{bloco.id}: iteração sem tração não convergiu")
+            raise RuntimeError(f"{bloco.id}, {carga.nome}: iteração sem tração em ciclo")
         vistos.add(chave)
-        desligadas = set(novo)
-    raise RuntimeError(f"{bloco.id}: iteração sem tração não convergiu")
+    raise RuntimeError(f"{bloco.id}, {carga.nome}: iteração sem tração não convergiu")
 
 
-def _rigido_6gl(bloco: Bloco, carga: Carregamento, desligadas: set[str]) -> tuple[ResultadoReacoes, dict]:
+def _rigido_6gl(bloco: Bloco, carga: Carregamento, desligadas: set[str]) -> tuple[ResultadoReacoes, dict, int]:
     F, M, O = resultantes(bloco, carga)
     O_ = np.array(O)
     ks, avisos = rigidezes(bloco)
@@ -230,6 +247,7 @@ def _rigido_6gl(bloco: Bloco, carga: Carregamento, desligadas: set[str]) -> tupl
     w, V = np.linalg.eigh(K)
     corte = TOL * max(w.max(), TOL)
     inv = np.array([1.0 / x if x > corte else 0.0 for x in w])
+    posto = int((w > corte).sum())
     U = V @ (inv * (V.T @ carga6))
     nao = carga6 - K @ U
     reacoes = []
@@ -249,4 +267,4 @@ def _rigido_6gl(bloco: Bloco, carga: Carregamento, desligadas: set[str]) -> tupl
         avisos.append("momento não absorvido pelo estaqueamento (1 ou 2 estacas, estacas alinhadas ou torção sem "
                       "rigidez): prever travamento (D-210)")
     return ResultadoReacoes("R2 bloco rígido 6 GL (Schiel)", carga.nome, O, _limpo(F), _limpo(M), tuple(reacoes),
-                            f_nao, m_nao, tuple(avisos), tuple(float(x) for x in U)), encurtamento
+                            f_nao, m_nao, tuple(avisos), tuple(float(x) for x in U)), encurtamento, posto

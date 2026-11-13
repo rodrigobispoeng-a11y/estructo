@@ -117,6 +117,11 @@ def test_superficie_3d_envoltoria_e_combinacao():
     # a curva Mx-My da envoltória (1 ator) vira 3 cortes com preenchimento e contorno (6): + 5
     assert v3.ren.GetViewProps().GetNumberOfItems() == n_env + 5
     v3.imagem(320, 240)
+    # rótulos do cubo só em ASCII (o vtkVectorText descarta o "−" tipográfico e "−Mx" sairia "Mx")
+    from estructo_ui.pilares.superficie3d import CUBO_FACES
+    assert all(t.isascii() for _, t in CUBO_FACES) and len({t for _, t in CUBO_FACES}) == 6
+    cubo_ator = v3.ren_cubo.GetViewProps().GetItemAsObject(0)
+    assert cubo_ator.GetYMinusFaceText() == "-Mx" and cubo_ator.GetXPlusFaceText() == "+My"
     cam, cubo = v3.ren.GetActiveCamera(), v3.ren_cubo.GetActiveCamera()
     d1 = np.subtract(cam.GetPosition(), cam.GetFocalPoint())
     d2 = np.subtract(cubo.GetPosition(), cubo.GetFocalPoint())

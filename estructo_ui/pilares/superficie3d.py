@@ -40,6 +40,8 @@ def _rampa(s: float) -> tuple[float, float, float]:
 COR_N, COR_MX, COR_MY = (0.58, 0.22, 0.55), (0.86, 0.42, 0.17), (0.16, 0.55, 0.80)
 COR_CORTE = (0.25, 0.32, 0.85)
 MODOS = ("envoltoria", "combinacao")
+CUBO_FACES = (("XPlus", "+My"), ("XMinus", "-My"), ("YPlus", "+Mx"), ("YMinus", "-Mx"), ("ZPlus", "+N"),
+              ("ZMinus", "-N"))
 
 
 class Vista3DInteracao(Vista3DBloco):
@@ -88,12 +90,14 @@ class Vista3DInteracao(Vista3DBloco):
         from vtkmodules.vtkRenderingCore import vtkRenderer
 
         cubo = vtkAnnotatedCubeActor()
-        for face, txt in (("XPlus", "My"), ("XMinus", "−My"), ("YPlus", "Mx"), ("YMinus", "−Mx"), ("ZPlus", "N"),
-                          ("ZMinus", "−N")):
+        # vtkVectorText só tem ASCII: sinais com "+" e "-" (o "−" tipográfico some e inverteria a leitura)
+        for face, txt in CUBO_FACES:
             getattr(cubo, f"Set{face}FaceText")(txt)
-        cubo.SetFaceTextScale(0.36)
+        cubo.SetFaceTextScale(0.28)
         prop = cubo.GetCubeProperty()
         prop.SetColor(0.93, 0.94, 0.95)
+        prop.SetAmbient(0.55)
+        prop.SetDiffuse(0.55)
         prop.SetEdgeVisibility(True)
         prop.SetEdgeColor(0.45, 0.48, 0.52)
         cubo.GetTextEdgesProperty().SetColor(0.45, 0.48, 0.52)
@@ -324,8 +328,8 @@ class Vista3DInteracao(Vista3DBloco):
                 saida.append(s_)
         f = self.fator
         saida.append(texto((0, 0, topo + 0.10), f"N ({self.un_f}), compressão +", COR_N, tamanho=14))
-        saida.append(texto((1.47, 0, z0), f"My ({self.un_m})", COR_MY, tamanho=14))
-        saida.append(texto((0, 1.47, z0), f"Mx ({self.un_m})", COR_MX, tamanho=14))
+        saida.append(texto((1.47, 0, z0), f"My ({self.un_m})", COR_MY, tamanho=14, deslocamento=(0, -16)))
+        saida.append(texto((0, 1.47, z0), f"Mx ({self.un_m})", COR_MX, tamanho=14, deslocamento=(0, 12)))
         fmt = lambda v: f"{v:,.0f}".replace(",", " ")
         saida.append(texto((0.0, 0.0, ALTURA_N), f"Nmáx {fmt(cena.n_max * f)}", tamanho=11, deslocamento=(10, 4),
                            esquerda=True))

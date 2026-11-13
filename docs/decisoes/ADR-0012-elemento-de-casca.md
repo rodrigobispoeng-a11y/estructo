@@ -1,5 +1,5 @@
 # ADR-0012 — Elemento de casca plana no solver próprio (muro integrado, escadas especiais, paredes)
-Estado: Proposto (aguarda o Eng. Rodrigo) | Data: 13/11/2026 | Gate: G04 (extensão do kernel), pedido S.7 e K.9d.
+Estado: Aprovado pelo Eng. Rodrigo em 13/11/2026 10h46 ("adr-12 APROVO") | Data: 13/11/2026 | Gate: G04 (extensão do kernel), pedido S.7 e K.9d.
 Dúvida de origem: D-193 (muro de arrimo integrado ao pórtico).
 
 ## Problema
@@ -93,4 +93,4 @@ Decidir:
 - Sem paridade com o TQS: ele não tem muro (D-193). A validação é só pelos oráculos de livro e por um caso de muro
   calculado à mão.
 
-AGUARDA VALIDAÇÃO: aprovação deste ADR (casca MITC4 + membrana com drilling, código próprio) pelo Eng. Rodrigo.
+Aprovado em 13/11/2026 (S.7z).

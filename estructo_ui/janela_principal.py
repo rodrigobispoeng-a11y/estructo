@@ -138,6 +138,22 @@ class MarcaNivelLaje:
         self.nome = f"Nível de {laje.nome}"
 
 
+class JustapostasLaje:
+    """P.14e: grupo de vigotas justapostas escolhido na planta (vive dentro da laje, não na árvore)."""
+
+    def __init__(self, laje, indice: int) -> None:
+        self.laje, self.indice = laje, indice
+        self.nome = f"{laje.nome}-VJ{indice + 1}"
+
+
+class CubetaLaje:
+    """P.14: cubeta (ou bloco de enchimento) escolhida na planta: é um vazio da laje, não elemento da árvore."""
+
+    def __init__(self, laje, indice: int) -> None:
+        self.laje, self.indice = laje, indice
+        self.nome = f"{laje.nome}-C{indice + 1}"
+
+
 def _edificio_do_local(local: str) -> str:
     return (local or "").split(" › ")[0]
 
@@ -1312,6 +1328,10 @@ class JanelaPrincipal(QMainWindow):
         planta.textoComando.connect(self._letra_para_linha)
         planta.elementoLancado.connect(self._lancar)
         planta.lajeLancada.connect(lambda contorno, pos, p=planta: self._lancar_laje(p, contorno, pos))
+        from estructo_ui import enchimentos_planta as ench          # P.14
+        planta.enchimentoConcluido.connect(lambda lajes, p=planta: ench.distribuir(self, p, lajes))
+        planta.cubetaPedida.connect(lambda x, y, p=planta: ench.inserir(self, p, x, y))
+        planta.justapostasPedidas.connect(lambda x1, y1, x2, y2, p=planta: ench.justapostas(self, p, (x1, y1), (x2, y2)))
         planta.teclaLancamento.connect(self._tecla_lancamento)
         planta.repetirPedido.connect(self._repetir_comando)
         planta.escNoSelecionar.connect(self._encerrar_espera_de_selecao)
@@ -1550,6 +1570,17 @@ class JanelaPrincipal(QMainWindow):
         return None, None
 
     def _elemento_fora_da_arvore(self, ident: str):
+        from estructo.modelo.enchimentos import cubeta_do_id, justaposta_do_id
+        grupo = justaposta_do_id(ident)
+        if grupo is not None:                          # P.14e: vigotas justapostas da treliçada
+            laje = self._elemento_fora_da_arvore(grupo[0])
+            n = getattr(laje, "nervura", None)
+            return JustapostasLaje(laje, grupo[1]) if n is not None and 0 <= grupo[1] < len(n.justapostas) else None
+        cubeta = cubeta_do_id(ident)
+        if cubeta is not None:                         # P.14: cubeta da nervurada ou treliçada
+            laje = self._elemento_fora_da_arvore(cubeta[0])
+            n = getattr(laje, "nervura", None)
+            return CubetaLaje(laje, cubeta[1]) if n is not None and 0 <= cubeta[1] < len(n.vazios) else None
         marca = pl_marca_nivel_do_id(ident)
         if marca is not None:                          # marca de nível da laje (10/11/2026): "Nível de L1"
             laje = self._elemento_fora_da_arvore(marca[0])
@@ -1634,6 +1665,23 @@ class JanelaPrincipal(QMainWindow):
             titulo = objetos[0].nome if len(objetos) == 1 else f"{len(objetos)} marcas de nível"
             self.inspector.limpar(titulo, "Marca de nível da laje: Delete apaga só a marca; o grip move; "
                                           "Lajes › Nível da laje põe outra.")
+            return
+        if objetos and all(isinstance(o, JustapostasLaje) for o in objetos):     # P.14e
+            o = objetos[0]
+            g = o.laje.nervura.justapostas[o.indice]
+            titulo = o.nome if len(objetos) == 1 else f"{len(objetos)} grupos de vigotas justapostas"
+            self.inspector.limpar(titulo, f"{g.quantidade} vigotas justapostas em {o.laje.nome}. Arraste para mover; "
+                                          "Delete apaga; os blocos se redistribuem sozinhos.")
+            return
+        if objetos and all(isinstance(o, CubetaLaje) for o in objetos):     # P.14
+            from estructo.modelo.enchimentos import ItemEnchimento, TIPOS_LAJE_ENCHIMENTO
+            o = objetos[0]
+            n = o.laje.nervura
+            tipo = o.laje.tipo if o.laje.tipo in TIPOS_LAJE_ENCHIMENTO else "Nervurada"
+            medidas = ItemEnchimento(n.forma.nome, n.forma.fabricante, tipo, n.forma).descricao
+            titulo = o.nome if len(objetos) == 1 else f"{len(objetos)} cubetas"
+            self.inspector.limpar(titulo, f"{n.forma.nome} ({medidas}) em {o.laje.nome}. Arraste para mover; Delete "
+                                          "apaga; Lajes › Distribuir enchimentos refaz a distribuição.")
             return
         if objetos and all(isinstance(o, CortePlanta) for o in objetos):
             titulo = f"Corte {objetos[0].titulo}" if len(objetos) == 1 else f"{len(objetos)} cortes"
@@ -4195,6 +4243,9 @@ class JanelaPrincipal(QMainWindow):
             return False
         existentes = []
         for ident in ids:
+            if "#cubeta:" in ident or "#justaposta:" in ident:   # P.14: objeto da laje: sai só ele
+                existentes.append(ident)
+                continue
             try:
                 cm.localizar(e, ident)
                 existentes.append(ident)
@@ -5665,6 +5716,12 @@ class JanelaPrincipal(QMainWindow):
         r.definir_acao("ferramentas.estilos_planta", self.editar_estilos_planta)   # 10/11/2026 05h11
         r.definir_acao("lajes.bordo", self.iniciar_bordo)
         r.definir_acao("lajes.escada", self.iniciar_escada)
+        from estructo_ui import enchimentos_planta as ench          # P.14: enchimentos das lajes
+        r.definir_acao("lajes.enchimentos", lambda: ench.abrir_catalogo(self))
+        r.definir_acao("lajes.distribuir_nervuras", lambda: ench.iniciar_distribuir(self))
+        r.definir_acao("lajes.inserir_cubeta", lambda: ench.iniciar_cubeta(self))
+        r.definir_acao("lajes.vigotas_justapostas", lambda: ench.iniciar_justapostas(self))
+        r.definir_acao("lajes.apagar_enchimentos", lambda: ench.apagar_todos(self))
         r.definir_acao("geotecnia.muro_arrimo", self.iniciar_muro)          # P.6c2
         r.definir_acao("modelagem.abertura", self.iniciar_abertura)
         r.definir_acao("editar.copiar", self.copiar_selecao)

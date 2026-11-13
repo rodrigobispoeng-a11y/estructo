@@ -160,6 +160,7 @@ _GLOBAL = ("análise global (esforços)", "estabilidade global (γz)")
 _GRELHA = ("análise global (esforços)", "dimensionamento de lajes", "verificação de flechas")
 _BLOCOS = ("dimensionamento de blocos",)
 _B_ESC = ("escritório", "edifício", "elemento")
+_ENCH_ESC = ("escritório", "edifício", "pavimento", "elemento")   # P.14: por laje, se preciso
 
 CATALOGO: tuple[DefinicaoCriterio, ...] = (
     DefinicaoCriterio("gama_c", "γc (concreto, combinações normais)", "Coeficientes de ponderação",
@@ -477,6 +478,83 @@ CATALOGO: tuple[DefinicaoCriterio, ...] = (
                       "Modelo de grelha", 0.35, 0.10, 1.00, "comprimento",
                       "critério de modelo (hipótese: o da malha da maciça, a conferir no CT-D4; D-190)",
                       ("escritório", "edifício", "pavimento"), _GRELHA),
+    # P.14 (pedido de 13/11/2026 16h27): distribuição de enchimentos (cubetas e blocos) por tipo de laje. Valores padrão
+    # são hipóteses a conferir com o Eng. Rodrigo e com o "Distribuir formas" do TQS (D-320); critérios de modelagem,
+    # não invalidam resultados até a redistribuição.
+    *(DefinicaoCriterio(f"lajes_enchimento_afastamento_borda_{t}",
+                        f"Enchimentos ({nome}): afastamento mínimo da pegada à borda da laje, às vigas e aos furos",
+                        "Lajes: enchimentos", 0.0, 0.0, 2.0, "comprimento",
+                        "critério de modelagem (hipótese D-320; região maciça junto das vigas)", _ENCH_ESC, ())
+      for t, nome in (("nervurada", "nervurada"), ("trelicada", "treliçada"))),
+    *(DefinicaoCriterio(f"lajes_enchimento_afastamento_pilar_{t}",
+                        f"Enchimentos ({nome}): afastamento mínimo da pegada à face dos pilares",
+                        "Lajes: enchimentos", 0.0, 0.0, 5.0, "comprimento",
+                        "critério de modelagem (hipótese D-320; maciço sobre o pilar, negativos e punção)", _ENCH_ESC,
+                        ())
+      for t, nome in (("nervurada", "nervurada"), ("trelicada", "treliçada"))),
+    *(DefinicaoCriterio(f"lajes_enchimento_alinhamento_{t}", f"Enchimentos ({nome}): alinhamento da malha na laje",
+                        "Lajes: enchimentos", "centralizado", 0.0, 0.0, "adimensional",
+                        "critério de modelagem (hipótese D-320)", _ENCH_ESC, (), tipo="escolha",
+                        opcoes=("centralizado", "a partir do canto"))
+      for t, nome in (("nervurada", "nervurada"), ("trelicada", "treliçada"))),
+    DefinicaoCriterio("lajes_enchimento_folga_trelicada",
+                      "Enchimentos (treliçada): folga entre blocos ao longo das vigotas", "Lajes: enchimentos",
+                      0.0, 0.0, 0.5, "comprimento", "critério de modelagem (hipótese D-320)", _ENCH_ESC, ()),
+    DefinicaoCriterio("lajes_enchimento_base_vigota", "Enchimentos (treliçada): largura da base da vigota",
+                      "Lajes: enchimentos", 0.13, 0.05, 0.40, "comprimento",
+                      "intereixo = largura inferior do bloco + base da vigota (telas do TQS, D-96); padrão 13 × 3 cm do "
+                      "Eng. Rodrigo, 13/11/2026 (D-320)", _ENCH_ESC, ()),
+    DefinicaoCriterio("lajes_enchimento_altura_vigota", "Enchimentos (treliçada): altura da base da vigota",
+                      "Lajes: enchimentos", 0.03, 0.01, 0.15, "comprimento",
+                      "padrão 13 × 3 cm do Eng. Rodrigo, 13/11/2026 (D-320)", _ENCH_ESC, ()),
+    # P.14d (pedido de 13/11/2026 12h56 Cuiabá): nervuras transversais (de travamento) nas lajes unidirecionais
+    # (treliçada e nervurada unidirecional): a primeira no meio do vão, depois a cada N blocos para os dois lados (pedido
+    # das 12h58). A faixa da nervura fica maciça e os blocos encostam nela; as sobras ficam nas pontas.
+    DefinicaoCriterio("lajes_enchimento_nervura_transversal_blocos",
+                      "Enchimentos (unidirecional): nervura transversal a cada quantos blocos (0 = sem nervura)",
+                      "Lajes: enchimentos", 0.0, 0.0, 50.0, "adimensional",
+                      "Eng. Rodrigo, 13/11/2026: a primeira no meio da laje, depois a cada N blocos (D-320)", _ENCH_ESC,
+                      ()),
+    DefinicaoCriterio("lajes_enchimento_faixa_abertura",
+                      "Enchimentos: largura da faixa maciça em volta das aberturas e shafts", "Lajes: enchimentos",
+                      0.20, 0.20, 2.0, "comprimento",
+                      "Eng. Rodrigo, 13/11/2026 14h27 e 14h32: faixa maciça obrigatória, de pelo menos 20 cm (D-320)",
+                      _ENCH_ESC, ()),
+    DefinicaoCriterio("lajes_enchimento_fracao_minima_abertura",
+                      "Enchimentos: bloco ou cubeta cortado junto do shaft com menos que esta fração da medida inteira "
+                      "é suprimido", "Lajes: enchimentos", 0.5, 0.0, 1.0, "adimensional",
+                      "Eng. Rodrigo, 13/11/2026 14h35: menos da metade sai, maciço em volta da abertura (D-320)",
+                      _ENCH_ESC, ()),
+    DefinicaoCriterio("lajes_enchimento_nervura_abertura",
+                      "Enchimentos (unidirecional): nervuras transversais nas faces das aberturas",
+                      "Lajes: enchimentos", True, 0.0, 0.0, "adimensional",
+                      "Eng. Rodrigo, 13/11/2026 13h06: armadura de reforço e de apoio das vigotas seccionadas (D-320)",
+                      _ENCH_ESC, (), tipo="sim/não"),
+    DefinicaoCriterio("lajes_enchimento_nervura_abertura_vigotas",
+                      "Enchimentos (unidirecional): intereixos além da abertura que a nervura transversal alcança, de "
+                      "cada lado", "Lajes: enchimentos", 1.0, 0.0, 10.0, "adimensional",
+                      "Eng. Rodrigo, 13/11/2026: 1 fileira (D-320)", _ENCH_ESC, ()),
+    DefinicaoCriterio("lajes_enchimento_nervura_transversal_largura",
+                      "Enchimentos (unidirecional): largura da nervura transversal", "Lajes: enchimentos", 0.10, 0.04,
+                      1.0, "comprimento", "Eng. Rodrigo, 13/11/2026 17h01: 10 cm, encostada no bloco (D-320)",
+                      _ENCH_ESC, ()),
+    DefinicaoCriterio("lajes_enchimento_capa_trelicada", "Enchimentos (treliçada): capa padrão", "Lajes: enchimentos",
+                      0.04, 0.03, 0.30, "comprimento", "13.2.4.2 (mesa mínima de 4 cm)", _ENCH_ESC, ()),
+    DefinicaoCriterio("lajes_enchimento_capa_nervurada", "Enchimentos (nervurada): capa padrão (item sem capa no "
+                      "catálogo)", "Lajes: enchimentos", 0.05, 0.03, 0.30, "comprimento",
+                      "13.2.4.2 (mesa mínima de 4 cm; 5 cm com tubulações embutidas)", _ENCH_ESC, ()),
+    DefinicaoCriterio("lajes_enchimento_recorte_minimo",
+                      "Enchimentos: menor lado de peça recortada (recorte livre, EPS)", "Lajes: enchimentos", 0.10,
+                      0.02, 1.0, "comprimento", "Eng. Rodrigo, 13/11/2026: 10 cm (D-320)", _ENCH_ESC, ()),
+    DefinicaoCriterio("lajes_enchimento_fabricantes_meia",
+                      "Enchimentos: fabricantes do catálogo do TQS que fornecem meia cubeta", "Lajes: enchimentos",
+                      ("Atex",), 0.0, 0.0, "adimensional",
+                      "Eng. Rodrigo, 13/11/2026 (D-320): Atex tem meia cubeta; Impacto (PavPlus) não",
+                      ("escritório",), (), tipo="lista"),
+    DefinicaoCriterio("lajes_enchimento_pasta_tqs", "Enchimentos: pasta dos catálogos do TQS (FABNER.DAT e ENCHTRE.DAT)",
+                      "Lajes: enchimentos", r"C:\TQSW\SUPORTE\FORMAS", 0.0, 0.0, "adimensional",
+                      "catálogo da instalação do usuário (D-95, D-96); nunca copiado para o repositório",
+                      ("escritório",), (), tipo="texto"),
     # K.3d8c: capitéis da nervurada (TQS: NERVURA.DAT, divisor de flexão das barras do capitel 1,6 e de torção das
     # barras internas e de bordo 6; D-97)
     DefinicaoCriterio("grelha_capitel_divisor_flexao", "Grelha: divisor da inércia à flexão das barras do capitel",
@@ -592,6 +670,20 @@ _ELEMENTOS = {
     "grelha_plastifica_lajes_pilar": ("Análise", "Lajes"),
     "grelha_secao_t": ("Análise", "Vigas"),
     "grelha_divisor_torcao_nervuras": ("Análise", "Lajes"),
+    **{k: ("Lajes", "Modelagem") for k in ("lajes_enchimento_afastamento_borda_nervurada",
+                                           "lajes_enchimento_afastamento_borda_trelicada",
+                                           "lajes_enchimento_afastamento_pilar_nervurada",
+                                           "lajes_enchimento_afastamento_pilar_trelicada",
+                                           "lajes_enchimento_alinhamento_nervurada",
+                                           "lajes_enchimento_alinhamento_trelicada", "lajes_enchimento_folga_trelicada",
+                                           "lajes_enchimento_base_vigota", "lajes_enchimento_capa_trelicada",
+                                           "lajes_enchimento_capa_nervurada", "lajes_enchimento_pasta_tqs",
+                                           "lajes_enchimento_recorte_minimo", "lajes_enchimento_fabricantes_meia",
+                                           "lajes_enchimento_altura_vigota", "lajes_enchimento_nervura_transversal_blocos",
+                                           "lajes_enchimento_nervura_abertura", "lajes_enchimento_faixa_abertura",
+                                           "lajes_enchimento_fracao_minima_abertura",
+                                           "lajes_enchimento_nervura_abertura_vigotas",
+                                           "lajes_enchimento_nervura_transversal_largura")},
     "grelha_divisor_torcao_trelicadas": ("Análise", "Lajes"),
     "grelha_espacamento_trelicada": ("Análise", "Lajes"),
     "grelha_capitel_divisor_flexao": ("Análise", "Lajes"),

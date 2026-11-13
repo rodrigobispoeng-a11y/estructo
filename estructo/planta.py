@@ -45,7 +45,7 @@ SITUACOES_PILAR = ("passa", "nasce", "morre")
 @dataclass(frozen=True)
 class Figura:
     elemento_id: str
-    tipo: str                               # "Pilar", "Viga", "Laje", "Abertura", "Bordo", "Escada", "Muro"
+    tipo: str                               # "Pilar", "Viga", "Laje", "Abertura", "Bordo", "Escada", "Muro", "Cubeta"
     nome: str
     contornos: tuple[tuple[Ponto, ...], ...]   # anti-horários; viga = o desenho com o acabamento dos encontros
     furos: tuple[tuple[Ponto, ...], ...] = ()
@@ -791,6 +791,27 @@ def _figuras_muros(pavimento, camada: str) -> list[Figura]:
                             dimensao=f"{espessura}/{_cm(m.altura)}", desnivel=-dfs if abs(dfs) > pg.TOL else None,
                             posicao_rotulo=posicao, angulo_rotulo=angulo, ancora_rotulo=ancora,
                             arestas=tuple(arestas)))
+    return saida
+
+
+def figuras_das_cubetas(edificio, pavimento_id: str) -> list[Figura]:
+    """P.14: cubetas e blocos de enchimento das lajes do pavimento ativo, cada um como objeto da planta (seleção, brilho,
+    arrasto, Delete), com o ID `<laje>#cubeta:<k>`. Contorno: a pegada (a maior das faces); arestas: a outra face.
+    Ficam fora de `figuras_da_planta` (cotas, vigas e prévia da IA não as consideram)."""
+    from estructo.modelo import enchimentos as en
+    pavimento = next((p for p in edificio.pavimentos if p.id == pavimento_id), None) if edificio is not None else None
+    saida = []
+    for laje in getattr(pavimento, "lajes", ()):
+        for c in en.cubetas_da_laje(laje):
+            interno = c.interno
+            arestas = tuple((interno[k], interno[(k + 1) % len(interno)]) for k in range(len(interno)))
+            saida.append(Figura(c.ident, "Cubeta", c.nome, (_anti_horario(c.contorno),), camada="ativo",
+                                posicao_rotulo=c.centro, arestas=arestas))
+        for g in en.justapostas_da_laje(laje):         # P.14e: grupos de vigotas justapostas (divisas como arestas)
+            d = g.interno
+            arestas = tuple((d[i], d[i + 1]) for i in range(0, len(d) - 1, 2))
+            saida.append(Figura(g.ident, "Cubeta", g.nome, (_anti_horario(g.contorno),), camada="ativo",
+                                posicao_rotulo=g.centro, arestas=arestas))
     return saida
 
 

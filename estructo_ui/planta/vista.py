@@ -49,7 +49,9 @@ COMANDOS_DESENHO = ("linha", "polilinha", "retangulo", "poligono", "circulo", "a
 # Enter ou botão direito concluem e voltam ao Selecionar (pedidos de 11/11/2026: o Selecionar é a base); o pilar,
 # lançado a cada clique, termina assim
 COMANDOS_QUE_CONCLUEM = ("viga", "muro", "bordo", "abertura", "linha", "polilinha", "pilar", "cota_continua", "hachura",
-                         "vol_extrusao", "vol_varredura")
+                         "vol_extrusao", "vol_varredura",
+                         "enchimento", "cubeta",       # P.14: distribuir enchimentos e inserir cubeta
+                         "justapostas")                # P.14e: linha das vigotas justapostas
 # J.3h: comandos que gravam desenho (texto e símbolos) na planta → (tipo do DesenhoPlanta, estilo, cliques)
 COMANDOS_ANOTACAO = {"texto": ("Texto", "planta", 1), "nivel": ("Nível", "planta", 1),
                      "nivel_vista": ("Nível", "vista", 1), "inclinacao": ("Inclinação", "planta", 2),
@@ -96,17 +98,17 @@ TIPOS_COM_GRIP = ("Pilar", "Viga", "Laje")     # PLA-37: títulos que se movem p
 GRIP_PX = gr.GRIP_PX                           # lado do grip do título da viga (px de tela)
 MARCADOR_CONSISTENCIA_PX = 18                  # J.6: diâmetro do marcador da consistência (px de tela)
 MARGEM_CENA = 1.0e5          # m em volta do desenho: no zoom mínimo a cena ainda é maior que qualquer monitor
-Z = {"Laje": 0, "Abertura": 1, "Bordo": 1.5, "Escada": 1.7, "Muro": 1.8, "Bloco": 1.9, "Viga": 2, "Pilar": 3}
+Z = {"Laje": 0, "Cubeta": 0.5, "Abertura": 1, "Bordo": 1.5, "Escada": 1.7, "Muro": 1.8, "Bloco": 1.9, "Viga": 2, "Pilar": 3}
 Z_VIZINHO, Z_ROTULO, Z_MARCADOR = -10, 5, 10
 COR_PREVIA_IA, COR_PREVIA_IA_APAGADO = "#2F8FD8", "#D64545"   # M.2b2: proposta da IA (nova e o que some)
 
 # Cores da planta (claro, escuro): contorno e preenchimento por tipo; vizinhos só com contorno claro.
 _CORES = {
-    False: {"Bordo": ("#C0392B", "#FFFFFF"), "Escada": ("#5D4037", "#00000000"), "Muro": ("#3E4A46", "#C9D1CE"), "Bloco": ("#3E4A46", "#E3E8E6"), "Laje": ("#6B7A75", "#F1F4F3"), "Abertura": ("#1F5BB5", "#FFFFFF"), "Viga": ("#2E3B37", "#DCE2E0"),
+    False: {"Cubeta": ("#7D8C87", "#00000000"), "Bordo": ("#C0392B", "#FFFFFF"), "Escada": ("#5D4037", "#00000000"), "Muro": ("#3E4A46", "#C9D1CE"), "Bloco": ("#3E4A46", "#E3E8E6"), "Laje": ("#6B7A75", "#F1F4F3"), "Abertura": ("#1F5BB5", "#FFFFFF"), "Viga": ("#2E3B37", "#DCE2E0"),
             "Pilar": ("#1F2925", "#A3AEAA"), "vizinho": "#C3CBC8", "eixo": "#8A9894", "texto": "#2E3B37",
             "titulo": "#2E7D32", "nivel": "#00897B", "apoio": "#E0A800", "apoio_circulo": "#5B6B66", "dim_pilar": "#1F5BB5", "morre": "#8C8C8C", "hachura": "#C0392B", "hachura_clara": "#AEB6B3",
             "grade": "#EEF1F0", "grade_forte": "#DDE3E1", "x": "#C0504D", "y": "#4E9A57", "marcador": "#D98E04"},
-    True: {"Bordo": ("#E06A5E", "#15191E"), "Escada": ("#C8A27C", "#00000000"), "Muro": ("#B9C4C0", "#3A4650"), "Bloco": ("#B9C4C0", "#2B353F"), "Laje": ("#93A29D", "#1F262E"), "Abertura": ("#4F7FD9", "#15191E"), "Viga": ("#C9D3CF", "#33404A"),
+    True: {"Cubeta": ("#8E9C98", "#00000000"), "Bordo": ("#E06A5E", "#15191E"), "Escada": ("#C8A27C", "#00000000"), "Muro": ("#B9C4C0", "#3A4650"), "Bloco": ("#B9C4C0", "#2B353F"), "Laje": ("#93A29D", "#1F262E"), "Abertura": ("#4F7FD9", "#15191E"), "Viga": ("#C9D3CF", "#33404A"),
            "Pilar": ("#E3E9E7", "#5E6C76"), "vizinho": "#3E4A55", "eixo": "#6F7E79", "texto": "#D5DDDA",
            "titulo": "#6CCB72", "nivel": "#3FD9C2", "apoio": "#F7D774", "apoio_circulo": "#E3E9E7", "dim_pilar": "#6FA3FF", "morre": "#6E737A", "hachura": "#E06A5E", "hachura_clara": "#6A757D",
            "grade": "#1C2229", "grade_forte": "#252D36", "x": "#D06A66", "y": "#68B070", "marcador": "#F0A92B"},
@@ -150,6 +152,7 @@ CHAVES_DO_ESQUEMA = {"vizinho": ("Vizinho", "linha"), "eixo": ("Viga", "eixo"), 
 PARTES_DA_FIGURA = {"Pilar": ("contorno", "preenchimento"), "Viga": ("face", "preenchimento"),
                     "Laje": ("contorno", "preenchimento"), "Abertura": ("contorno", ""), "Bordo": ("linha", ""),
                     "Escada": ("contorno", ""), "Muro": ("contorno", "preenchimento"),
+                    "Cubeta": ("contorno", ""),                  # P.14
                     "Bloco": ("contorno", "preenchimento")}
 BRANCO_PILAR_NASCE = "#FFFFFF"   # pedido de 11/11/2026: o pilar que nasce fica branco opaco nos dois fundos
 ESPACAMENTO_HACHURA = 0.07     # m entre as linhas da hachura do pilar que continua (escala com o desenho)
@@ -491,6 +494,9 @@ class VistaPlanta(VistaDesenho2D):
     textoComando = Signal(str)                # J.2d: letra digitada na planta vai para a linha de comando (M+Enter)
     medidaFeita = Signal(float)               # 11/11/2026: Medir concluído (m); a planta volta ao Selecionar
     cadeadoClicado = Signal(str)              # J.15g1: ID da cota cujo cadeado foi clicado
+    enchimentoConcluido = Signal(object)      # P.14: IDs das lajes escolhidas no Distribuir (Enter ou botão direito)
+    cubetaPedida = Signal(float, float)       # P.14: ponto (m) do clique no Inserir cubeta
+    justapostasPedidas = Signal(float, float, float, float)   # P.14e: linha (m) das vigotas justapostas
     desenhoPedido = Signal(str, str, object)  # J.3h: tipo e estilo do DesenhoPlanta e os pontos clicados (m)
 
     def __init__(self, parent: QWidget | None = None, fundo_escuro: bool = False) -> None:
@@ -508,6 +514,7 @@ class VistaPlanta(VistaDesenho2D):
         self.selecao: frozenset[str] = frozenset()
         self.itens: dict[str, list[QGraphicsItem]] = {}
         self.vazios: list = []                    # painéis fechados por vigas sem laje (X azul)
+        self.lajes_enchimento: list[str] = []     # P.14: lajes escolhidas no Distribuir enchimentos
         self.rotulos: dict[str, QGraphicsItem] = {}   # título de cada elemento do ativo (para o grip)
         self._arrasto_rotulo: tuple | None = None     # (ID, ponto inicial do modelo, posição inicial do título)
         self._arrasto_corte: tuple | None = None      # J.1h: (corte, "a"/"b"/"profundidade") do grip arrastado
@@ -884,7 +891,7 @@ class VistaPlanta(VistaDesenho2D):
         if diferenca is not None and self.edificio is not None and self.pavimento_ativo and not self.ids_dos_cortes():
             entradas = (*diferenca.criados, *diferenca.alterados, *diferenca.apagados)
             if entradas and all(e.tipo in self.TIPOS_SO_FIGURAS for e in entradas):
-                figuras = pl.figuras_da_planta(self.edificio, self.pavimento_ativo, self.vizinhos)
+                figuras = self._figuras_do_pavimento()
                 if figuras == self.figuras:
                     return
                 self.redesenhar(figuras)          # as figuras já calculadas (sem a conta de novo)
@@ -915,6 +922,11 @@ class VistaPlanta(VistaDesenho2D):
         self.fundo_escuro = escuro
         self.redesenhar()
 
+    def _figuras_do_pavimento(self) -> list:
+        """Figuras da planta e, entre as lajes e as vigas, as cubetas das nervuradas e treliçadas (P.14)."""
+        figuras = pl.figuras_da_planta(self.edificio, self.pavimento_ativo, self.vizinhos)
+        return figuras + pl.figuras_das_cubetas(self.edificio, self.pavimento_ativo)
+
     def redesenhar(self, figuras: list | None = None) -> None:
         self._esquema_conferido = False                 # J.14b: a sobreposição do edifício pode ter mudado
         for item in (self.marcador, self.elastico, self.brilho, self.previa, self.previa_faixa, self.previa_texto,
@@ -937,8 +949,7 @@ class VistaPlanta(VistaDesenho2D):
         self.grips_vertice = []
         self.itens_marcadores = []
         if figuras is None:
-            figuras = (pl.figuras_da_planta(self.edificio, self.pavimento_ativo, self.vizinhos)
-                       if self.edificio is not None and self.pavimento_ativo else [])
+            figuras = (self._figuras_do_pavimento() if self.edificio is not None and self.pavimento_ativo else [])
         self.figuras = figuras
         existentes = ({f.elemento_id for f in self.figuras if f.camada == "ativo" and self.visivel_no_modelo(f.tipo)}
                       | self.ids_dos_cortes()
@@ -994,6 +1005,7 @@ class VistaPlanta(VistaDesenho2D):
 
     modelo_vista = None                               # ModeloVista da janela (None: tudo visível)
     CATEGORIA_DO_TIPO = {"Pilar": "Pilares", "Viga": "Vigas", "Laje": "Lajes", "Bordo": "Lajes", "Escada": "Lajes",
+                         "Cubeta": "Lajes",
                          "Abertura": "Furos", "Eixo": "Eixos", "Bloco": "Fundações"}
 
     def visivel_no_modelo(self, tipo: str) -> bool:
@@ -1333,7 +1345,15 @@ class VistaPlanta(VistaDesenho2D):
             linhas = QGraphicsPathItem(caminho, item)
             linhas.setData(1, "linhas_muro")
             itens.append(linhas)
-        if f.tipo == "Bloco" and f.arestas:             # Q.2b2: estacas sob o bloco (tracejadas no esquema padrão)
+        if f.tipo == "Cubeta" and f.arestas:            # P.14: a outra face da cubeta (tracejada)
+            caminho = QPainterPath()
+            for a, b in f.arestas:
+                caminho.moveTo(*a)
+                caminho.lineTo(*b)
+            linhas = QGraphicsPathItem(caminho, item)
+            linhas.setData(1, "linhas_cubeta")
+            itens.append(linhas)
+        if f.tipo == "Bloco" and f.arestas:            # Q.2b2: estacas sob o bloco (tracejadas no esquema padrão)
             caminho = QPainterPath()
             for a, b in f.arestas:
                 caminho.moveTo(*a)
@@ -1768,6 +1788,9 @@ class VistaPlanta(VistaDesenho2D):
                     continue
                 if filho.data(1) == "linhas_muro":          # P.6c2: a base com a caneta da parte (tracejada)
                     filho.setPen(caneta if selecionado else self.caneta_parte("Muro", "base"))
+                    continue
+                if filho.data(1) == "linhas_cubeta":        # P.14: a face menor, com a caneta da parte
+                    filho.setPen(caneta if selecionado else self.caneta_parte("Cubeta", "interno"))
                     continue
                 if filho.data(1) == "linhas_bloco":         # Q.2b2: estacas com a caneta da parte
                     filho.setPen(caneta if selecionado else self.caneta_parte("Bloco", "estacas"))
@@ -2510,6 +2533,9 @@ class VistaPlanta(VistaDesenho2D):
         if self.edificio is None:
             return False
         from estructo.modelo.comandos import ComandoRecusado, localizar
+        from estructo.modelo.enchimentos import objeto_da_laje
+        if objeto_da_laje(ident) is not None:           # P.14: cubeta e vigotas justapostas seguem o filtro das lajes
+            return bool({"Cubeta", "Laje"} & set(self.filtro_tipos))
         try:
             return localizar(self.edificio, ident)[0] in self.filtro_tipos
         except ComandoRecusado:
@@ -3102,6 +3128,9 @@ class VistaPlanta(VistaDesenho2D):
             # é a caixa, mesmo começando em cima de uma laje (dentro do edifício tudo é laje)
             self._caixa = (QPointF(pos), aditivo, self.elemento_em(pos))
             return
+        if self.comando == "enchimento":                # P.14: o clique escolhe (ou tira) a laje
+            self.escolher_laje_do_enchimento(pos)
+            return
         ponto, _snap = self.resolver_ponto(pos)
         self.ponto_cursor = ponto
         self.ponto_escolhido(ponto)
@@ -3126,6 +3155,20 @@ class VistaPlanta(VistaDesenho2D):
             self.origemEscolhida.emit(float(ponto[0]), float(ponto[1]))
             return
         self.pontoClicado.emit(*ponto)
+        if self.comando == "cubeta":                    # P.14: cada clique insere uma cubeta; Enter conclui
+            self.cubetaPedida.emit(float(ponto[0]), float(ponto[1]))
+            return
+        if self.comando == "justapostas":               # P.14e: dois cliques dão a linha; o comando continua
+            if self.base is None:
+                self.base = tuple(ponto)
+                self.cursorMudou.emit("Vigotas justapostas: clique o segundo ponto da linha (paralela às vigotas)")
+                self._atualizar_marcador()
+                return
+            a, self.base = self.base, None
+            self._atualizar_marcador()
+            if math.dist(a, ponto) > 1e-6:
+                self.justapostasPedidas.emit(float(a[0]), float(a[1]), float(ponto[0]), float(ponto[1]))
+            return
         if self.comando == "apoio":
             encontro = self.encontro_em(ponto)
             if encontro is not None:
@@ -4081,6 +4124,68 @@ class VistaPlanta(VistaDesenho2D):
             return fm.retangulo(tuple(self.base), tuple(ponto))
         return fm.circulo(tuple(self.base), tuple(ponto))
 
+    # --- enchimentos das lajes (P.14, pedido de 13/11/2026 16h27) ---------------------------------------------------
+    def iniciar_enchimento(self, lajes=()) -> None:
+        """Distribuir enchimentos: os cliques escolhem as lajes (as já selecionadas entram); Enter ou o botão direito
+        concluem e a planta volta ao Selecionar."""
+        self.ativar_selecionar()
+        self.comando = "enchimento"
+        self.lajes_enchimento = [i for i in lajes if self._figura_da_laje(i) is not None]
+        self.selecionar(self.lajes_enchimento)
+        self._atualizar_selecionar()
+        self.canvas.setFocus()
+
+    def iniciar_cubeta(self) -> None:
+        """Inserir cubeta: cada clique dentro de uma laje insere uma cubeta com o centro no ponto (snaps valem)."""
+        self.ativar_selecionar()
+        self.comando = "cubeta"
+        self._atualizar_selecionar()
+        self.canvas.setFocus()
+
+    def iniciar_justapostas(self) -> None:
+        """P.14e: Definir vigotas justapostas: dois cliques dão a linha (no alinhamento da alvenaria, paralela às
+        vigotas); cada linha vira um grupo e os blocos se redistribuem. Enter ou botão direito concluem."""
+        self.ativar_selecionar()
+        self.comando = "justapostas"
+        self.base = None
+        self._atualizar_selecionar()
+        self.canvas.setFocus()
+
+    def _figura_da_laje(self, ident: str):
+        return next((f for f in self.figuras if f.camada == "ativo" and f.tipo == "Laje" and f.elemento_id == ident
+                     and f.contornos), None)
+
+    def laje_no_ponto(self, ponto) -> str:
+        """ID da laje do pavimento ativo que contém o ponto (m); a de cima, se houver mais de uma; "" fora delas."""
+        dentro = [f for f in self.figuras if f.camada == "ativo" and f.tipo == "Laje" and f.contornos
+                  and pg_ponto_no_poligono(tuple(ponto), f.contornos[0]) != pg_FORA
+                  and not any(pg_ponto_no_poligono(tuple(ponto), furo) == pg_DENTRO for furo in f.furos)]
+        return dentro[-1].elemento_id if dentro else ""
+
+    def escolher_laje_do_enchimento(self, pos) -> str:
+        ponto = self._modelo_no_pixel(float(pos.x()), float(pos.y()))
+        ident = self.laje_no_ponto(ponto)
+        if not ident:
+            self.cursorMudou.emit("Distribuir enchimentos: clique dentro de uma laje; Enter ou botão direito conclui")
+            return ""
+        if ident in self.lajes_enchimento:
+            self.lajes_enchimento.remove(ident)
+        else:
+            self.lajes_enchimento.append(ident)
+        self.selecionar(self.lajes_enchimento)
+        n = len(self.lajes_enchimento)
+        self.cursorMudou.emit(f"Distribuir enchimentos: {n} laje(s) escolhida(s); Enter ou botão direito distribui, "
+                              "Esc cancela")
+        return ident
+
+    def concluir_enchimento(self) -> bool:
+        lajes = list(getattr(self, "lajes_enchimento", []))
+        self.lajes_enchimento = []
+        self.ativar_selecionar()
+        if lajes:
+            self.enchimentoConcluido.emit(lajes)
+        return True
+
     def concluir_cadeia(self) -> bool:
         """Linha e Polilinha: a cadeia em andamento termina (as linhas de construção ficam)."""
         if self.comando not in ("linha", "polilinha"):
@@ -4094,6 +4199,8 @@ class VistaPlanta(VistaDesenho2D):
         """Enter ou botão direito na viga, bordo, abertura, linha e polilinha (pedidos de 11/11/2026 00h16 e 00h17):
         conclui o que está sendo desenhado e já volta ao Selecionar. A abertura com menos de três pontos continua
         desenhando (não fecha polígono)."""
+        if self.comando == "enchimento":
+            return self.concluir_enchimento()
         if self.comando == "hachura":
             return self.concluir_hachura()
         if self.comando == "vol_extrusao":

@@ -44,7 +44,14 @@ nenhum), peso próprio ligado.
   - L1 (x 0 a 10, y 0 a 5): **treliçada unidirecional**, vigotas na direção y (vão de 5 m), enchimento e altura
     que o escritório usa (anotar o nome no catálogo);
   - L2 (x 0 a 10, y 5 a 10): **treliçada bidirecional**, mesmo enchimento;
-  - L3 (x 10 a 20, y 0 a 10): **PavPlus**, nervurada com a fôrma PavPlus do catálogo próprio do escritório. O P9 fica dentro dela, sem viga. Se o
+  - L3 (x 10 a 20, y 0 a 10): **PavPlus** (sistema da Impacto Protensão: laje lisa nervurada protendida, cubetas
+    61 × 61 cm). No TQS: laje nervurada T com a fôrma do fabricante Impacto do catálogo (V21 em diante), **h = 10 +
+    capa 10 = 20 cm** (ou a altura que o escritório mais usa; anotar). Distribuir as cubetas e **retirar as cubetas em
+    volta do P9** para formar a região maciça sobre o pilar, como o escritório faz (sugestão: 4 × 4 módulos, 2,44 ×
+    2,44 m, centrada no P9). Junto das vigas de borda, a modulação ajusta como de costume.
+  - **Protensão da L3 (opcional, se o módulo de lajes protendidas estiver à mão):** RPU e RTE como no padrão do
+    escritório, com cabos concentrados na faixa do P9 numa direção e distribuídos na outra. Se ficar de fora, a L3
+    vai só com a armadura passiva, e a parte de protensão fica para outra rodada. O P9 fica dentro dela, sem viga. Se o
     PavPlus exigir viga ou capitel, fazer como no escritório e anotar.
   Cargas: permanente 0,20 tf/m², acidental 0,30 tf/m² nas três.
 - **Aberturas:**
@@ -147,6 +154,15 @@ O que se espera, para conferir:
 - PavPlus: no TQS é laje nervurada com catálogo próprio (Eng. Rodrigo, 13/11/2026 01h21). Vale o caminho da D-99:
   ler a fôrma no FABNER.DAT da pasta do edifício (nome, capa, altura, intereixo e larguras), conferir a inércia da
   nervura no `.GRE` e o peso próprio pelos vazios. Ela entra no leitor de catálogo (D-96) como mais uma fôrma.
+  Oráculo independente, a tabela do fabricante (Manual de Boas Práticas do Sistema PavPlus, Impacto Protensão, 2021,
+  tabela 2; cópia só na pasta privada, `privado/REF-LAJES/`), para h = 10 e capa 10 (ht = 20 cm): área da nervura
+  750 cm², CG a 13,2 cm da face inferior, nervura com 12,5 / 14 / 15,5 cm (inferior, média, superior), **inércia
+  equivalente à de uma maciça de 15,0 cm** e consumo de concreto de uma maciça de 14,1 cm (352 kg/m² de peso próprio).
+  Por intereixo de 0,61 m, a inércia esperada da barra de nervura é 0,61 × 0,15³/12 = 1,72·10⁻⁴ m⁴, e o peso próprio da
+  região nervurada é 0,352 tf/m². A região maciça sobre o P9 deve virar barras maciças de 20 cm, como o capitel da D-99
+  (ver se o TQS aplica os divisores de capitel 1,6 e 6 nela).
+- Protensão (se lançada): ler as RPU, as RTE e os cabos (as listagens de lajes protendidas do TQS) para a frente de
+  protensão (G13). Não entra na comparação de grelha desta rodada.
 
 ### 5.7 Aberturas
 

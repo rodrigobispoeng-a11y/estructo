@@ -397,6 +397,11 @@ Nenhuma tela mostra esforço, deslocamento ou reação antes do ADR do solver (G
   I = 0,75·Leqv·Capo³/12·Σ(1/L)/REDMOL·(E_grelha/E_pórtico), Leqv com o LEPMOV
 - [x] S.3g Opções de modelo da análise nos critérios (regra do Eng. Rodrigo de 13/11/2026): molas da base do
   pórtico, trecho P1, J do pilar poligonal, G11 (fator da espessura e divisores)
+- [x] S.4a Combinações e envoltórias da análise (G06, D-215; pedido do coordenador de 13/11/2026): fatores pelo gerador
+  dos blocos (mesmos nomes), combinação só com permanentes (NBR 8681 5.1.3.1), γg favorável e ψ0/ψ1/ψ2 nos critérios,
+  superposição por snapshot e conjunto, esforços nas estações da barra (esq/dir na carga concentrada), envoltória com
+  vetor concomitante, `EsforcoPilar` (base, topo, nó interno) e ação na fundação dos blocos; ELS das vigas pela grelha
+  do pavimento (decisão do Eng. Rodrigo de 13/11/2026)
 - [ ] S.3c Primeira comparação com o TQS (K.7c): grelha e pórtico do Mod-Padrão; faltam as cargas da Fundação (pilar sem lance abaixo) e a divergência de cargas do Tipo (≈ 3×, aguarda o Eng. Rodrigo)
 
 ## Fase M — Controle por IA via MCP (PLANEJAMENTO 10.1, D-08)

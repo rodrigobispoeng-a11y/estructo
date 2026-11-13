@@ -1,0 +1,376 @@
+"""S.4a (G06, D-215): combinações dos casos da análise, esforços ao longo das barras e envoltórias. Sem Qt; kN, m, rad.
+
+- Combinações: os fatores saem do gerador dos blocos (`fundacoes.blocos.cargas.gerar`, NBR 8681:2003 5.1.3 e 5.1.5;
+  NBR 6118:2023 11.8.2.4 e tabela 11.2; D-215), chamado com casos sem esforços: os nomes (ELU1, CAR1…) são os mesmos
+  que os blocos e os pilares usam. γ e ψ vêm dos critérios (`coeficientes_do_projeto`). Falta no gerador a combinação
+  só com as permanentes quando há ação variável (a variável favorável não entra, NBR 8681 5.1.3.1): ela é acrescentada
+  aqui, só quando nenhuma combinação do gerador tem as mesmas parcelas.
+- Superposição (PLANEJAMENTO 6.4): rigidez linear invariável dentro de um snapshot; os casos de uma combinação têm de
+  ter sido resolvidos no mesmo snapshot (hash) e no mesmo conjunto de rigidez, senão a combinação é recusada. As
+  combinações de serviço com casos de um conjunto de ELU saem com aviso (G06-ELS-CONJUNTO).
+- Esforços na estação x (m, a partir do início do trecho deformável) pelo equilíbrio do trecho [0, x] (estática de
+  corpo livre; Timoshenko & Gere, *Mecânica dos Sólidos*, cap. 4): com Fi e Mi as forças das pontas do núcleo (força
+  do nó na barra, eixos locais) e as cargas do trecho [0, x] (resultante Fk no ponto pk, momento Mk),
+      S(x) = −(Fi + ΣFk),   M(x) = −(Mi + (−x·e1) × Fi + Σ[(pk − x)·e1 × Fk + Mk]),
+  que é a ação da parte de x para a frente sobre a parte de trás: (N, Vy, Vz, T, My, Mz) = (S, M), N > 0 tração. Em
+  x = 0 dá −Fi e em x = L dá Fj (fechamento do equilíbrio, conferido nos testes). Carga concentrada no meio da barra:
+  duas estações no mesmo x, "esq" (sem a carga) e "dir" (com ela).
+- Envoltória (PLANEJAMENTO 6.5, 359): por estação e componente, o máximo e o mínimo com a combinação e o vetor
+  concomitante.
+- Entregas por elemento: `EsforcoPilar` (pilares, U.9; base e topo de cada lance, nó interno como "intermediaria") e
+  `Esforcos` do bloco (ação na fundação pela reação do apoio, D-215 item 3).
+"""
+from __future__ import annotations
+
+from dataclasses import dataclass
+
+from estructo import criterios as cr
+from estructo.analitico import contrato as ct
+from estructo.analitico.solver import snapshot as ss
+from estructo.fundacoes.blocos import cargas as cb
+from estructo.fundacoes.blocos.contrato import Esforcos
+from estructo.pilares.contrato import EsforcoPilar
+
+TIPO_DO_CASO = {"PP": cb.PERMANENTE, "Permanente": cb.PERMANENTE, "Variável": cb.VARIAVEL}
+ESTADO_PILAR = {cb.ELU: "ELU", cb.CARACTERISTICA: "CARACTERISTICO", cb.FREQUENTE: "ELS-FREQ",
+                cb.QUASE_PERMANENTE: "ELS-QP"}
+COMPONENTES = ("N", "Vy", "Vz", "T", "My", "Mz")
+TOL_X = 1e-9                    # m: mesma tolerância da checagem de capacidades (posição até L + 1e-9)
+
+
+@dataclass(frozen=True)
+class CombinacaoAnalise:
+    nome: str
+    finalidade: str                              # ELU | característica | frequente | quase permanente
+    parcelas: tuple[tuple[str, float], ...]      # (caso, fator γ·ψ)
+    regra: str = "gerador dos blocos (D-215)"
+
+
+@dataclass(frozen=True)
+class ResultadoCombinado:
+    combinacao: CombinacaoAnalise
+    hash_snapshot: str
+    conjunto: str
+    deslocamentos: dict[str, tuple[float, ...]]
+    reacoes: dict[str, tuple[float, ...]]
+    esforcos: dict[str, tuple[float, ...]]
+    avisos: tuple[str, ...] = ()
+
+
+@dataclass(frozen=True)
+class Estacao:
+    barra: str
+    x: float                                     # m, do início do trecho deformável
+    lado: str                                    # "esq" (sem a carga concentrada em x) | "dir" (com ela)
+
+
+@dataclass(frozen=True)
+class Extremo:
+    valor: float
+    combinacao: str
+    concomitantes: tuple[float, ...]             # (N, Vy, Vz, T, My, Mz) da mesma combinação na estação
+
+
+@dataclass(frozen=True)
+class EnvoltoriaEstacao:
+    estacao: Estacao
+    maximos: tuple[Extremo, ...]                 # um por componente, na ordem de COMPONENTES
+    minimos: tuple[Extremo, ...]
+
+
+@dataclass(frozen=True)
+class OrigemBarra:
+    """O que as frentes de elemento precisam para juntar as barras do elemento (vigas, D-282)."""
+    barra: str
+    elemento_id: str
+    intervalo: tuple[float, float] | None
+    ocorrencia: int
+    comprimento: float                           # m, trecho deformável
+    eixos: tuple[tuple[float, float, float], ...]
+    offset_i: tuple[float, float, float]         # m, global: trecho rígido do nó i ao início do trecho deformável
+    offset_j: tuple[float, float, float]
+
+
+# --- combinações ------------------------------------------------------------------------------------------------
+def coeficientes_do_projeto(projeto, edificio) -> tuple[cb.Coeficientes, tuple[float, ...]]:
+    """γg, γg favorável, γq e (ψ0, ψ1, ψ2) da ação variável pelos critérios (NBR 6118:2023 11.7.1 e tabela 11.2)."""
+    def v(chave):
+        return cr.valor_efetivo(chave, projeto.criterios, edificio.norma, edificio=edificio.id).valor
+    g = v("gama_f")
+    return (cb.Coeficientes(g, v("gama_g_favoravel"), g),
+            (v("psi0_variavel"), v("psi1_variavel"), v("psi2_variavel")))
+
+
+def divisoes_do_projeto(projeto, edificio) -> int:
+    """Estações por barra (critério analise_divisoes_barra), arredondado ao inteiro."""
+    return max(1, round(cr.valor_efetivo("analise_divisoes_barra", projeto.criterios, edificio.norma,
+                                         edificio=edificio.id).valor))
+
+
+def combinacoes(casos, coef: cb.Coeficientes, psi_variavel: tuple[float, float, float],
+                tipos: dict[str, str] | None = None) -> tuple[list[CombinacaoAnalise], list[str]]:
+    """Combinações dos casos (ids do snapshot) pelo gerador dos blocos, mais a só com permanentes. `coef` e
+    `psi_variavel` vêm dos critérios (`coeficientes_do_projeto`)."""
+    tipos = {**TIPO_DO_CASO, **(tipos or {})}
+    faltam = [c for c in casos if c not in tipos]
+    if faltam:
+        raise ValueError(f"caso sem tipo de ação: {', '.join(faltam)}")
+    entrada = [cb.CasoCarga(c, tipos[c], psi=psi_variavel if tipos[c] == cb.VARIAVEL else None) for c in casos]
+    geradas, avisos = cb.gerar(entrada, coef, com_peso_proprio=False)
+    saida = [CombinacaoAnalise(c.nome, c.finalidade, tuple((p.caso, p.fator) for p in c.parcelas)) for c in geradas]
+    perm = [c.nome for c in entrada if c.tipo in (cb.PERMANENTE, cb.MISTO)]
+    variaveis = any(c.tipo not in (cb.PERMANENTE, cb.MISTO) for c in entrada)
+    misto = any(c.tipo == cb.MISTO for c in entrada)
+    if perm and variaveis:
+        vistas = {(c.finalidade, tuple(sorted((n, round(f, 12)) for n, f in c.parcelas))) for c in saida}
+        extras = [(cb.ELU, coef.gama_g, "")]
+        if not misto:
+            extras.append((cb.ELU, coef.gama_g_favoravel, " (permanentes favoráveis)"))
+        extras.append((cb.CARACTERISTICA, 1.0, ""))
+        sigla = {cb.ELU: "ELU", cb.CARACTERISTICA: "CAR"}
+        for finalidade, g, sufixo in extras:
+            parcelas = tuple((n, g) for n in perm)
+            chave = (finalidade, tuple(sorted((n, round(f, 12)) for n, f in parcelas)))
+            if chave in vistas:
+                continue
+            vistas.add(chave)
+            k = 1 + sum(1 for c in saida if c.finalidade == finalidade)
+            saida.append(CombinacaoAnalise(f"{sigla[finalidade]}{k}{sufixo}", finalidade, parcelas,
+                                           "só permanentes: a variável favorável não entra (NBR 8681, 5.1.3.1)"))
+    return saida, list(avisos)
+
+
+def explicar(c: CombinacaoAnalise) -> str:
+    termos = " + ".join(f"{f:.4g}".replace(".", ",") + f"·{n}" for n, f in c.parcelas)
+    return f"{c.nome} = {termos}"
+
+
+def resolver_casos(snap: ct.AnalysisSnapshot, **kw) -> dict[str, ss.ResultadoSnapshot]:
+    return {c.id: ss.resolver_snapshot(snap, c.id, **kw) for c in snap.casos}
+
+
+def _soma(dicts, fatores) -> dict:
+    total: dict = {}
+    for d, f in zip(dicts, fatores):
+        for k, v in d.items():
+            acc = total.get(k)
+            total[k] = tuple(f * x for x in v) if acc is None else tuple(a + f * x for a, x in zip(acc, v))
+    return total
+
+
+def combinar(resultados: dict[str, ss.ResultadoSnapshot], c: CombinacaoAnalise) -> ResultadoCombinado:
+    """Superposição dos resultados dos casos (mesmo snapshot e mesmo conjunto de rigidez)."""
+    usados = [resultados[n] for n, _f in c.parcelas]
+    if len({r.hash_snapshot for r in usados}) > 1:
+        raise ValueError(f"{c.nome}: casos de snapshots diferentes não se superpõem")
+    conjuntos = {r.conjunto for r in usados}
+    if len(conjuntos) > 1:
+        raise ValueError(f"{c.nome}: casos em conjuntos de rigidez diferentes ({', '.join(sorted(conjuntos))}) não "
+                         "se superpõem (PLANEJAMENTO 6.4)")
+    conjunto = usados[0].conjunto
+    avisos = ()
+    if c.finalidade in (cb.CARACTERISTICA, cb.FREQUENTE, cb.QUASE_PERMANENTE) and conjunto.startswith("ELU"):
+        avisos = (f"G06-ELS-CONJUNTO: {c.nome} de serviço com os casos resolvidos na rigidez {conjunto}",)
+    fat = [f for _n, f in c.parcelas]
+    return ResultadoCombinado(c, usados[0].hash_snapshot, conjunto,
+                              _soma([r.deslocamentos for r in usados], fat), _soma([r.reacoes for r in usados], fat),
+                              _soma([r.esforcos for r in usados], fat), avisos)
+
+
+# --- esforços ao longo da barra ---------------------------------------------------------------------------------
+def _comprimento(snap: ct.AnalysisSnapshot, b: ct.BarraAnalitica) -> float:
+    return ss._comprimento(snap, b, {o.id: o for o in snap.offsets})
+
+
+def _local(v, eixos) -> tuple[float, float, float]:
+    return tuple(sum(v[k] * e[k] for k in range(3)) for e in eixos)
+
+
+def _cargas_locais(snap, barra_id: str, caso: str, eixos, L: float):
+    """[(a, b, q_local)] uniformes e [(p, F_local, M_local)] concentradas do caso na barra."""
+    unif, pont = [], []
+    for c in snap.cargas:
+        if c.caso == caso and c.barra_id == barra_id:
+            a, b = c.trecho if c.trecho is not None else (0.0, L)
+            unif.append((a, min(b, L), _local(c.q, eixos)))
+    for c in snap.cargas_concentradas:
+        if c.caso == caso and c.barra_id == barra_id:
+            pont.append((min(c.posicao, L), _local(c.forca, eixos), _local(c.momento, eixos)))
+    return unif, pont
+
+
+def _no_ponto(F, M, x, unif, pont, lado) -> tuple[float, ...]:
+    fx, fy, fz = F
+    mx, my, mz = M
+    # (−x·e1) × Fi = (0, x·Fz, −x·Fy)
+    mx, my, mz = mx, my + x * fz, mz - x * fy
+
+    def junta(p, f, m=(0.0, 0.0, 0.0)):
+        nonlocal fx, fy, fz, mx, my, mz
+        d = p - x                                  # (d·e1) × F = (0, −d·Fz, d·Fy)
+        fx, fy, fz = fx + f[0], fy + f[1], fz + f[2]
+        mx, my, mz = mx + m[0], my - d * f[2] + m[1], mz + d * f[1] + m[2]
+    for a, b, q in unif:
+        fim = min(b, x)
+        if fim > a:
+            comp = fim - a
+            junta(a + comp / 2, tuple(qq * comp for qq in q))
+    for p, f, m in pont:
+        if p < x - TOL_X or (lado == "dir" and p <= x + TOL_X):
+            junta(p, f, m)
+    return (-fx, -fy, -fz, -mx, -my, -mz)
+
+
+def _confere(snap: ct.AnalysisSnapshot, resultado: ss.ResultadoSnapshot) -> None:
+    if resultado.hash_snapshot != snap.hash:
+        raise ValueError(f"caso {resultado.caso}: resultado de outro snapshot")
+
+
+def esforcos_na_estacao(snap: ct.AnalysisSnapshot, resultado: ss.ResultadoSnapshot, est: Estacao) -> tuple:
+    """(N, Vy, Vz, T, My, Mz) na estação, eixos locais da barra, para um caso resolvido."""
+    _confere(snap, resultado)
+    b = next(x for x in snap.barras if x.id == est.barra)
+    eixos = resultado.eixos[b.id]
+    L = _comprimento(snap, b)
+    unif, pont = _cargas_locais(snap, b.id, resultado.caso, eixos, L)
+    f = resultado.esforcos[b.id]
+    return _no_ponto(f[0:3], f[3:6], est.x, unif, pont, est.lado)
+
+
+def estacoes(snap: ct.AnalysisSnapshot, barra_id: str,
+             divisoes: int = int(cr.POR_CHAVE["analise_divisoes_barra"].padrao)) -> list[Estacao]:
+    """Pontas, malha de `divisoes` trechos (critério analise_divisoes_barra), pontos de carga concentrada (esq e dir,
+    também nas pontas: a carga em L entra em "dir" e fica fora de "esq") e cortes das cargas parciais."""
+    b = next(x for x in snap.barras if x.id == barra_id)
+    L = _comprimento(snap, b)
+    xs = {round(L * k / divisoes, 9) for k in range(divisoes + 1)}
+    for c in snap.cargas:
+        if c.barra_id == barra_id and c.trecho is not None:
+            xs |= {round(min(t, L), 9) for t in c.trecho}
+    duplos = {round(min(c.posicao, L), 9) for c in snap.cargas_concentradas if c.barra_id == barra_id}
+    duplos = {min(max(p, 0.0), round(L, 9)) for p in duplos}
+    saida = []
+    xs = {min(max(x, 0.0), round(L, 9)) for x in xs}
+    for x in sorted(xs | duplos):
+        if x in duplos:
+            saida += [Estacao(barra_id, x, "esq"), Estacao(barra_id, x, "dir")]
+        else:
+            saida.append(Estacao(barra_id, x, "dir" if x >= L - TOL_X else "esq"))
+    return saida
+
+
+def esforcos_combinados(snap, resultados: dict[str, ss.ResultadoSnapshot], c: CombinacaoAnalise,
+                        est: Estacao) -> tuple[float, ...]:
+    combinar(resultados, c)                        # mesmas recusas da superposição
+    total = [0.0] * 6
+    for caso, f in c.parcelas:
+        v = esforcos_na_estacao(snap, resultados[caso], est)
+        total = [t + f * x for t, x in zip(total, v)]
+    return tuple(total)
+
+
+def envoltoria(snap, resultados, combs: list[CombinacaoAnalise], ests: list[Estacao]) -> list[EnvoltoriaEstacao]:
+    saida = []
+    for est in ests:
+        valores = [(c.nome, esforcos_combinados(snap, resultados, c, est)) for c in combs]
+        maximos, minimos = [], []
+        for k in range(6):
+            nmax, vmax = max(valores, key=lambda t: t[1][k])
+            nmin, vmin = min(valores, key=lambda t: t[1][k])
+            maximos.append(Extremo(vmax[k], nmax, vmax))
+            minimos.append(Extremo(vmin[k], nmin, vmin))
+        saida.append(EnvoltoriaEstacao(est, tuple(maximos), tuple(minimos)))
+    return saida
+
+
+def origem_da_barra(snap: ct.AnalysisSnapshot, resultado: ss.ResultadoSnapshot, barra_id: str) -> OrigemBarra:
+    b = next(x for x in snap.barras if x.id == barra_id)
+    o = b.origem[0]
+    zero = (0.0, 0.0, 0.0)
+    return OrigemBarra(b.id, o.elemento_id, o.intervalo, o.ocorrencia, _comprimento(snap, b), resultado.eixos[b.id],
+                       snap.offset(b.offset_i).vetor if b.offset_i else zero,
+                       snap.offset(b.offset_j).vetor if b.offset_j else zero)
+
+
+# --- entregas por elemento --------------------------------------------------------------------------------------
+def _global(v, eixos) -> tuple[float, float, float]:
+    return tuple(sum(v[k] * eixos[k][g] for k in range(3)) for g in range(3))
+
+
+def _ponta(snap, b, lado) -> tuple[float, float, float]:
+    no = snap.no(b.no_i if lado == "i" else b.no_j)
+    off = snap.offset(b.offset_i if lado == "i" else b.offset_j)
+    o = off.vetor if off else (0.0, 0.0, 0.0)
+    return (no.x + o[0], no.y + o[1], no.z + o[2])
+
+
+def _barras_de_pilar(snap) -> dict[tuple[str, str], list[ct.BarraAnalitica]]:
+    """(pilar, lance) → barras do lance de baixo para cima. Lance = id do pavimento (planta do nó do topo); com mais de
+    uma ocorrência da planta no pilar, "<planta>#<ocorrência>"."""
+    # a planta do nó j é a do lance porque o gerador cria os nós dos pilares antes dos das vigas (portico.pilares)
+    por: dict[tuple[str, str, int], list] = {}
+    for b in snap.barras:
+        o = b.origem[0]
+        if b.tipo == "portico" and o.motivo == "lance_pilar":
+            por.setdefault((o.elemento_id, snap.no(b.no_j).planta_id, o.ocorrencia), []).append(b)
+    ocorrencias: dict[tuple[str, str], set] = {}
+    for p, planta, oc in por:
+        ocorrencias.setdefault((p, planta), set()).add(oc)
+    saida = {}
+    for (p, planta, oc), bs in por.items():
+        lance = planta if len(ocorrencias[(p, planta)]) == 1 else f"{planta}#{oc}"
+        saida[(p, lance)] = sorted(bs, key=lambda b: b.origem[0].intervalo[0])
+    return saida
+
+
+def _pilar_global(S, eixos) -> tuple[float, ...]:
+    """Ação do trecho de cima sobre o de baixo, convenção do `EsforcoPilar`: (N compressão +, Vx, Vy, Mx, My, T)."""
+    f = _global(S[0:3], eixos)
+    m = _global(S[3:6], eixos)
+    return (-f[2], f[0], f[1], m[0], m[1], m[2])
+
+
+def esforcos_de_pilares(snap, resultados, combs: list[CombinacaoAnalise]) -> list[EsforcoPilar]:
+    """`EsforcoPilar` (origem "Estructo") na base e no topo de cada lance e nos nós internos, por combinação."""
+    saida = []
+    for (pilar, lance), bs in sorted(_barras_de_pilar(snap).items()):
+        pontos = [("base", bs[0], "i")] + [("intermediaria", b, "j") for b in bs[:-1]] + [("topo", bs[-1], "j")]
+        for estacao, b, lado in pontos:
+            L = _comprimento(snap, b)
+            # seção logo acima da base (carga em x = 0 fica embaixo) e logo abaixo do nó de cima (a carga que a
+            # transferência põe em x = L, a do próprio piso, fica em cima e entra no esforço)
+            est = Estacao(b.id, 0.0 if lado == "i" else L, "dir" if lado == "i" else "esq")
+            cota = _ponta(snap, b, lado)[2]
+            # o pilar é vertical: a ação do trecho de cima no de baixo é S(x) com x crescendo para cima
+            eixos = next(iter(resultados.values())).eixos[b.id]
+            for c in combs:
+                n, vx, vy, mx, my, t = _pilar_global(esforcos_combinados(snap, resultados, c, est), eixos)
+                saida.append(EsforcoPilar(pilar, lance, estacao, cota, c.nome, ESTADO_PILAR[c.finalidade],
+                                          "Estructo", n, vx, vy, mx, my, t))
+    return saida
+
+
+def acoes_na_fundacao(snap, resultados, combs: list[CombinacaoAnalise]) -> dict[str, dict[str, Esforcos]]:
+    """Combinação → {pilar → `Esforcos`}: a ação do pilar no apoio da base (D-215 item 3: o sinal da reação trocado,
+    N positivo de compressão). É a reação do nó do apoio: sem barra de ajuste da base, esse nó também recebe as vigas
+    baldrame, e a reação inclui a parte delas, como a planta de cargas do TQS; o `EsforcoPilar` da base é só o do
+    pilar."""
+    bases = {}
+    for v in snap.vinculos:
+        o = v.origem[0] if v.origem else None
+        if o is not None and o.motivo == "base_pilar":
+            bases[o.elemento_id] = v.no
+    saida = {}
+    for r_ in resultados.values():
+        _confere(snap, r_)
+    for c in combs:
+        r = combinar(resultados, c).reacoes
+        saida[c.nome] = {p: Esforcos(r[no][2], -r[no][0], -r[no][1], -r[no][3], -r[no][4], -r[no][5])
+                         for p, no in sorted(bases.items())}
+    return saida
+
+
+__all__ = ["CombinacaoAnalise", "ResultadoCombinado", "Estacao", "Extremo", "EnvoltoriaEstacao", "OrigemBarra",
+           "coeficientes_do_projeto", "divisoes_do_projeto", "combinacoes", "explicar", "resolver_casos", "combinar", "esforcos_na_estacao",
+           "estacoes", "esforcos_combinados", "envoltoria", "origem_da_barra", "esforcos_de_pilares",
+           "acoes_na_fundacao", "TIPO_DO_CASO", "COMPONENTES"]

@@ -155,6 +155,7 @@ def resolver(snap: ct.AnalysisSnapshot, c: cm.CombinacaoAnalise, projeto, edific
         sk = _com_fatores(s0, base, conjunto, fatores)
         res = ss.resolver_snapshot(sk, c.nome)
         novos = {}
+        sem_tracao.clear()                                           # o aviso vale para a iteração final
         for b in sk.barras:
             if b.id not in alvo:
                 continue

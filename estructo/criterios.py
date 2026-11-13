@@ -186,7 +186,7 @@ CATALOGO: tuple[DefinicaoCriterio, ...] = (
                       10.0, 1.0, 100.0, "adimensional", "opção de modelo (S.4a; vigas pediram 10)", ("escritório", "edifício"),
                       _GLOBAL),
     # S.4c: grelha com a rigidez fissurada (Branson); armadura sem detalhamento (hipótese conservadora, D-189)
-    DefinicaoCriterio("grelha_nl_taxa_minima", "Grelha não linear: taxa de armadura sem detalhamento (cada face)",
+    DefinicaoCriterio("grelha_nl_taxa_minima", "Grelha não linear: taxa de armadura das vigas sem detalhamento (face tracionada)",
                       "Análise global", 0.0015, 0.0005, 0.05, "adimensional", "17.3.5.2.1 (mínimo absoluto); D-189",
                       ("escritório", "edifício"), _GRELHA),
     DefinicaoCriterio("grelha_nl_taxa_minima_lajes", "Grelha não linear: taxa de armadura das lajes sem detalhamento",

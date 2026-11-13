@@ -36,6 +36,7 @@ from estructo.pilares.esbeltez import (
     CASO_D_MAIOR_EXTREMO,
     analisar_direcao,
     envoltoria_minima,
+    M1D_MIN_COEF,
     momento_minimo,
 )
 from estructo.pilares.obliqua import METODOS, DirecaoPilar, md_tot_direcao
@@ -194,7 +195,8 @@ def _tem_carga_no_vao(m_t: float, m_b: float, m_v: float, frac: float) -> bool:
 
 
 def analisar_lance_pilar_padrao(lance, esforcos, rotacao: float, *, metodo: str, gama_f3: float = 1.1, caso_d: str = CASO_D_MAIOR_EXTREMO,
-                                altera_mb_tqs: bool = False, n_pontos_envoltoria: int = 24,
+                                altera_mb_tqs: bool = False, m1d_min_coef: tuple[float, float] = M1D_MIN_COEF,
+                                n_pontos_envoltoria: int = 24,
                                 verificar: bool = True):
     """Seções de verificação de todas as combinações de ELU do `lance` (`contrato.LancePilar`) com a 2ª ordem
     local pelo pilar-padrão (`metodo` do `obliqua`), e a combinação que governa cada seção.
@@ -249,7 +251,8 @@ def analisar_lance_pilar_padrao(lance, esforcos, rotacao: float, *, metodo: str,
                 dirs.append(DirecaoLance(m_t, m_b, m_a, m_a, m_v))
                 continue
             esb = analisar_direcao(nd=nd, m_topo=m_t, m_base=m_b, h=h, inercia=inercia, area=a, le=le, fcd=fcd,
-                                   cargas_transversais=m_v is not None, caso_d=caso_d, altera_mb_tqs=altera_mb_tqs)
+                                   cargas_transversais=m_v is not None, caso_d=caso_d, altera_mb_tqs=altera_mb_tqs,
+                                   m1d_min_coef=m1d_min_coef)
             m_ref = m_t if abs(m_t) >= abs(m_b) else m_b
             beta = beta_pos if m_ref >= 0.0 else beta_pos + math.pi
             if esb.dispensa:
@@ -258,7 +261,7 @@ def analisar_lance_pilar_padrao(lance, esforcos, rotacao: float, *, metodo: str,
                 dp = DirecaoPilar(h=h, le=le, lam=esb.lam, alfa_b=esb.alfa_b, m1d_a=esb.m1d_a, m_topo=m_t,
                                   m_base=m_b)
                 md = md_tot_direcao(metodo, dp, nd=nd, ac=a, fcd=fcd, secao=secao, beta=beta, gama_f3=gama_f3)
-                dmin = DirecaoPilar(h=h, le=le, lam=esb.lam, alfa_b=1.0, m1d_a=momento_minimo(nd, h),
+                dmin = DirecaoPilar(h=h, le=le, lam=esb.lam, alfa_b=1.0, m1d_a=momento_minimo(nd, h, m1d_min_coef),
                                     m_topo=esb.m1d_min, m_base=esb.m1d_min)
                 md_min = md_tot_direcao(metodo, dmin, nd=nd, ac=a, fcd=fcd, secao=secao, beta=beta_pos,
                                         gama_f3=gama_f3)

@@ -107,7 +107,7 @@ def _primeira_falha_de_secao(secao, secoes) -> str | None:
 
 def menor_arranjo(lance, esforcos, rotacao: float, *, metodo: str, bitolas=BITOLAS_PADRAO, cobrimento: float = 0.03,
                   estribo_mm: float = 5.0, dmax_agregado_mm: float = 19.0, emenda_traspasse: bool = True,
-                  **kw_lance) -> Escolha:
+                  fator_vertice: float = 1.25, **kw_lance) -> Escolha:
     """Arranjo de menor peso do catálogo que passa no detalhamento (U.10a) e em todas as seções do lance (U.9c).
 
     `lance.secao` dá o concreto e o contorno (retângulo b × h centrado, b em x, lidos da própria seção); as barras
@@ -155,7 +155,7 @@ def menor_arranjo(lance, esforcos, rotacao: float, *, metodo: str, bitolas=BITOL
             ss, nd_arr = secoes, nd
         det = verificar_arranjo(sec, [("Nd", nd_arr, 0.0, 0.0)], dmax_agregado_mm=dmax_agregado_mm,
                                 emenda_traspasse=emenda_traspasse, cobrimento=cobrimento, estribo_mm=estribo_mm,
-                                aproveitamento=False)
+                                aproveitamento=False, fator_vertice=fator_vertice)
         falha = next((v for v in det if not v.ok), None)
         if falha is not None:
             recusados.append((arr, f"{falha.item}: {falha.porque}"))

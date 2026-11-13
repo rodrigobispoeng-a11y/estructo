@@ -19,6 +19,10 @@ def test_criterio_aparece_em_cada_elemento_que_afeta():
     assert cr.da_categoria("Pilares") == ["gama_c", "gama_s", "inercia_pilares", "portico_flexibilizar_ligacoes",
                                           "portico_mulaxi",                           # K.2: pórtico
                                           "grelha_apoio_elastico_independente",       # K.3: grelha
+                                          "pilares_alfa_b_caso_d", "pilares_m1d_min_altera_mb", "pilares_m1d_min_parcela_fixa",
+                                          "pilares_m1d_min_parcela_h", "pilares_gama_f_max_m0", "pilares_emenda_traspasse",
+                                          "pilares_tolerancia_vertice"] + [f"pilares_bitola_{b}" for b in
+                                          ("10_0", "12_5", "16_0", "20_0", "22_0", "25_0", "32_0", "40_0")] + [  # U.10e
                                           "pilares_mapa_cores_tensoes"]               # aparência do visualizador
     assert cr.da_categoria("Análise") == ["gama_f", "inercia_pilares", "inercia_vigas", "inercia_lajes",
                                           "gama_z_nos_fixos", "grelha_espacamento_macica",   # D-18
@@ -72,11 +76,10 @@ def _projeto_dois_edificios():
 def test_arvore_separa_por_elemento(qtbot):
     j = _janela(qtbot, _projeto_dois_edificios())
     textos = [j.itens_categoria[c].text(0) for c in cr.CATEGORIAS]
-    assert textos[2] == "Vigas (15)" and textos[3] == "Pilares (7)"   # mapa de cores do pilar; K.2, K.2b, K.3, J.15o (viga × viga), K.3d7a e K.3d6a
+    assert textos[2] == "Vigas (15)" and textos[3] == "Pilares (22)"   # U.10e (15 opções do pilar); mapa de cores do pilar; K.2, K.2b, K.3, J.15o (viga × viga), K.3d7a e K.3d6a
     assert "Plotagem (vazio)" in textos
     j.mostrar_categoria("Pilares")
-    assert j.visiveis() == ["gama_c", "gama_s", "inercia_pilares", "portico_flexibilizar_ligacoes", "portico_mulaxi",
-                            "grelha_apoio_elastico_independente", "pilares_mapa_cores_tensoes"]
+    assert j.visiveis() == cr.da_categoria("Pilares") and len(j.visiveis()) == 22
     assert j.chave_atual() in j.visiveis()
     j.mostrar_categoria("Plotagem")
     assert j.visiveis() == [] and "ainda sem critérios" in j.grupo_sobrescritas.title()

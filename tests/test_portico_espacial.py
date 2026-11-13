@@ -788,3 +788,18 @@ def test_viga_desenhada_de_face_a_face_do_pilar():
     a = (ni.x + oi.vetor[0], ni.y + oi.vetor[1], ni.z + oi.vetor[2])
     b = (nj.x + oj.vetor[0], nj.y + oj.vetor[1], nj.z + oj.vetor[2])
     assert math.dist(a, b) == pytest.approx(4.60, abs=TOL)
+
+
+def test_base_do_portico_por_pilar():
+    """D-185 (TQS V22, aba Pórtico do pilar): "Articular o pilar: Base" solta RX e RY; os coeficientes de mola do
+    pilar trocam os dos critérios, e 0 = restrito."""
+    proj, ed, p1, p2, _v1 = _portico_simples()
+    p1.base_articulada_portico = True
+    p2.mola_base_horizontal, p2.mola_base_torcao = 0.0, 1234.0
+    s = portico.gerar(proj, ed)
+    por_no = {v.no: v for v in s.vinculos}
+    b1 = por_no[next(n for n in s.nos if (n.x, n.z) == (0.0, 0.0)).id]
+    b2 = por_no[next(n for n in s.nos if (n.x, n.z) == (5.0, 0.0)).id]
+    assert b1.restricoes == (False, False, True, False, False, False)
+    assert dict(b1.molas) == {"UX": 500000.0, "UY": 500000.0, "RZ": 500000.0}
+    assert b2.restricoes == (True, True, True, True, True, False) and dict(b2.molas) == {"RZ": 1234.0}

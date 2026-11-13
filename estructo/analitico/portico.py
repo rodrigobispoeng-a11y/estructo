@@ -334,9 +334,12 @@ class _Gerador:
         if pilar.vinculo != "Conforme critérios":
             self.aviso("K2-VINCULO-GRELHA", f"{pilar.nome}: o vínculo \"{pilar.vinculo}\" vale na grelha; a base do "
                        "pórtico segue os critérios do pórtico, como no TQS (D-185)", pilar.id)
-        m = self.p("P18_molas_base")
-        restricoes = (m == 0.0, m == 0.0, True, True, True, m == 0.0)      # TQS: mola 0 = restrito
-        molas = (("RZ", m), ("UX", m), ("UY", m)) if m != 0.0 else ()
+        # D-185: por pilar (aba Pórtico do TQS: "Articular o pilar: Base", "Coeficientes de mola"); vazio = P18
+        mh = pilar.mola_base_horizontal if pilar.mola_base_horizontal is not None else self.p("P18_molas_base")
+        mz = pilar.mola_base_torcao if pilar.mola_base_torcao is not None else self.p("P18_molas_base")
+        giro = not pilar.base_articulada_portico
+        restricoes = (mh == 0.0, mh == 0.0, True, giro, giro, mz == 0.0)   # TQS: mola 0 = restrito
+        molas = tuple((g, k) for g, k in (("RZ", mz), ("UX", mh), ("UY", mh)) if k != 0.0)
         unidade, conferir = "kN/m e kN·m/rad (TQS V22: 50 000 tf/m × 10, D-18)", False
         ident = ct.id_curto("V", no)
         self.vinculos.append(ct.Vinculo(ident, no, restricoes, tuple(sorted(molas)), unidade, conferir, origem))

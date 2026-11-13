@@ -386,6 +386,14 @@ Nenhuma tela mostra esforço, deslocamento ou reação antes do ADR do solver (G
 - [x] S.3c-2 Mola G7 de viga inclinada em pilar retangular pela regra medida na V5 curva (D-183): Cobertura resolve
 - [x] S.3c-3 Molas G7 na planta em que o pilar nasce (lance fictício de 1,0 m do .GRE da Fundação, D-183): as quatro
   grelhas do Mod-Padrão resolvem
+- [x] S.3d Resultados do CT-D1 (rodadas D1-0, D1-1, D1-2): Leqv = mín(LEPMOL·bw; Lapo) no G7 (D-183); G11 com
+  d = mín(corda; 1,5·h) e uma mola por face quando o limite age (D-186); pórtico com E = 1,1·Ecs (D-261); pilar
+  poligonal com J = 1·10⁻⁵ (D-180); base do pórtico pelos critérios e pelo pilar (aba Pórtico), molas P18 em kN, e
+  elástico independente com G7 por viga, elástico contínuo com o G11 da laje (D-185, D-18)
+- [ ] S.3e Carga parcial na viga (D-184): trecho da carga lançada na viga, distribuída no trecho exato no pórtico e
+  na grelha (contrato, solver, cargas, tela)
+- [ ] S.3f Flexibilização P1 no pórtico (D-183, D1-1): trecho de 0,10 m na ponta da viga com
+  I = 0,75·Leqv·Capo³/12·Σ(1/L)/REDMOL·(E_grelha/E_pórtico), Leqv com o LEPMOV
 - [ ] S.3c Primeira comparação com o TQS (K.7c): grelha e pórtico do Mod-Padrão; faltam as cargas da Fundação (pilar sem lance abaixo) e a divergência de cargas do Tipo (≈ 3×, aguarda o Eng. Rodrigo)
 
 ## Fase M — Controle por IA via MCP (PLANEJAMENTO 10.1, D-08)

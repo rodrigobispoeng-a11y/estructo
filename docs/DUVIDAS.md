@@ -564,6 +564,12 @@ Perguntas de produto ainda abertas no PLANEJAMENTO (seção 21): tipo de acesso 
   - Leitura das colunas da RESTRICOES: como no G7, o ângulo do nó (0, 90, 180 ou 270 nos apoios G11) gira os eixos
     locais; a coluna 1 é o giro em torno do eixo da barra de laje (d·b³) e a 2, a flexão dela (b·d³).
   - A linha de laje que atravessa o pilar (as duas faces na mesma reta) tem no .GRE um nó só, ligado às duas faces.
+- CT-D1-0 (.GRE do Tipo e da Cobertura do CT-D1, 13/11/2026): os quatro apoios G11 (pilares de 0,20, 0,25 e 0,30)
+  têm o nó a 0,09 da face e a mola com b = 0,35 e d = 0,18 = 1,5 × 0,12 (altura da laje), não a corda. Revendo o
+  Mod-Padrão: num pilar de 0,40 com barra de 0,25 de altura, dois nós a 0,1875 das faces (d = 0,375 = 1,5 × 0,25),
+  um por face, sem ligação; nos pilares de 0,14 e 0,19, d = corda (menor que 1,5·h). Regra adotada: d = mín(corda;
+  1,5·h). O 1,5 não é o LEPMOL (o Mod-Padrão tem LEPMOL 1). Quando o limite age, cada face tem a sua mola e não há elo.
+  Os valores do CT-D1 também confirmam Σ = 2/L no pilar que continua (Tipo) e 1/L no topo (Cobertura).
 - Implementado (`grelha.molas_g11`): a mola vai ao nó da face, com o braço rígido até o meio levado para ela
   (K_face = Tᵀ·K_meio·T); na linha que atravessa, um elo rígido entre as faces e uma mola só, com b = média das duas
   larguras (no .GRE eram iguais).

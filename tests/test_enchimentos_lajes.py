@@ -517,7 +517,8 @@ def test_nervuras_transversais_nas_faces_da_abertura():
     # cobre a altura toda. Inteiros que ficam: 16. Mais a fileira cortada de 0,24 junto da borda de cima
     # (2,64–2,88): 4. Total 8 + 4 + 2 + 16 + 4 = 34.
     eps = en.distribuir(laje, _eps().forma, 0.0, en.CriteriosDistribuicao(fracionamento="recorte livre",
-                                                                          faixa_abertura=0.0), furos=[furo])
+                                                                          faixa_abertura=0.0,
+                                                                          fracao_minima_abertura=0.0), furos=[furo])
     assert len(eps) == 34
     assert sorted(round(v.centro[0], 4) for v in eps if round(v.centro[1], 4) == 1.08) == [1.8, 2.2]
     assert all(v.medida_y == pytest.approx(0.2275) for v in eps if round(v.centro[1], 4) == 1.08)
@@ -543,3 +544,61 @@ def test_enchimento_na_faixa_da_abertura_e_erro_de_consistencia():
     assert {p.chave for p in impedimentos if "faixa maciça" in p.mensagem} == {c[2] for c in invasores}
     hist.executar(en.distribuir_nas_lajes(ed, [laje.id], _eps(), 0.04, 0.0, en.CriteriosDistribuicao()))
     assert en.enchimentos_na_faixa_das_aberturas(ed, pav_id) == []
+
+
+
+def test_bloco_curto_junto_da_abertura_sai():
+    # Pedido de 13/11/2026 14h35: bloco cortado junto da abertura com menos da metade do comprimento sai. Laje 4 × 3,
+    # EPS recorte livre, sem faixa nem nervura (isolando a regra), abertura 1,3–2,7 × 1,2–1,8. Fileira 1,53
+    # (1,38–1,68) toda dentro da abertura em y: as células [1; 2] e [2; 3] ficam com [1; 1,3] e [2,7; 3], 0,30 < 0,50
+    # do bloco de 1,00: saem (centros 1,15 e 2,85). Com a fração 0 elas ficam.
+    laje = [(0, 0), (4, 0), (4, 3), (0, 3)]
+    furo = [(1.3, 1.2), (2.7, 1.2), (2.7, 1.8), (1.3, 1.8)]
+    base = dict(fracionamento="recorte livre", faixa_abertura=0.0, nervura_abertura=False)
+    com = _centros(en.distribuir(laje, _eps().forma, 0.0, en.CriteriosDistribuicao(**base), furos=[furo]))
+    sem = _centros(en.distribuir(laje, _eps().forma, 0.0,
+                                 en.CriteriosDistribuicao(**base, fracao_minima_abertura=0.0), furos=[furo]))
+    assert set(sem) - set(com) == {(1.15, 1.53), (2.85, 1.53)}
+
+
+def test_abertura_criada_ou_apagada_redistribui_os_enchimentos():
+    # Pedido de 13/11/2026 14h36: apagar a abertura devolve os EPS ao espaço; criar (ou mover) uma abertura tira os
+    # que caem nela e na faixa. Um Ctrl+Z desfaz a abertura e a redistribuição juntas.
+    from estructo.modelo.elementos import Abertura
+    projeto, ed, laje = _projeto()
+    hist = cm.Historico(projeto)
+    hist.executar(en.distribuir_nas_lajes(ed, [laje.id], _eps(), 0.04, 0.0, en.CriteriosDistribuicao()))
+    pav_id = en._laje(ed, laje.id)[0]
+    original = _centros(laje.nervura.vazios)
+    abertura = Abertura("A1", laje_id=laje.id, contorno=[(2.0, 1.5), (3.0, 1.5), (3.0, 2.5), (2.0, 2.5)])
+    hist.executar(cm.criar(ed, abertura, pav_id))
+    assert len(laje.nervura.vazios) < len(original)
+    assert en.enchimentos_na_faixa_das_aberturas(ed, pav_id) == []
+    hist.executar(cm.mover(ed, [abertura.id], 1.0, 0.0))
+    assert en.enchimentos_na_faixa_das_aberturas(ed, pav_id) == []
+    hist.executar(cm.apagar(ed, [abertura.id]))
+    assert _centros(laje.nervura.vazios) == original
+    hist.desfazer()
+    assert len(laje.nervura.vazios) < len(original)
+    hist.desfazer()
+    hist.desfazer()
+    assert _centros(laje.nervura.vazios) == original
+
+
+def test_furo_em_laje_nao_interfere_nos_enchimentos():
+    # Pedido de 13/11/2026 14h37: dois tipos de abertura; o "Furo em laje" não mexe na distribuição; trocar o tipo
+    # para "Shaft" pelo Alterar comum redistribui.
+    from estructo.modelo.elementos import Abertura, TIPOS_ABERTURA
+    assert TIPOS_ABERTURA == ("Shaft", "Furo em laje")
+    projeto, ed, laje = _projeto()
+    hist = cm.Historico(projeto)
+    hist.executar(en.distribuir_nas_lajes(ed, [laje.id], _eps(), 0.04, 0.0, en.CriteriosDistribuicao()))
+    pav_id = en._laje(ed, laje.id)[0]
+    original = _centros(laje.nervura.vazios)
+    furo = Abertura("A1", laje_id=laje.id, contorno=[(2.0, 1.5), (2.2, 1.5), (2.2, 1.7), (2.0, 1.7)],
+                    tipo="Furo em laje")
+    hist.executar(cm.criar(ed, furo, pav_id))
+    assert _centros(laje.nervura.vazios) == original
+    assert en.enchimentos_na_faixa_das_aberturas(ed, pav_id) == []
+    hist.executar(cm.alterar(ed, furo.id, tipo="Shaft"))
+    assert len(laje.nervura.vazios) < len(original)

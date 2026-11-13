@@ -282,6 +282,7 @@ class CriteriosDistribuicao:
     # da abertura para cada lado
     # pedido de 13/11/2026 14h27 (Cuiabá): faixa maciça em volta das aberturas e shafts (nenhum enchimento dentro dela)
     faixa_abertura: float = 0.20            # m, pelo menos 20 cm (Eng. Rodrigo, 13/11/2026 14h32; D-320)
+    fracao_minima_abertura: float = 0.5     # bloco cortado junto da abertura: menos que isto do comprimento sai
     nervura_abertura: bool = True
     vigotas_alem_abertura: int = 1
     largura_transversal: float = 0.10       # m
@@ -301,6 +302,7 @@ def criterios_do_tipo(tipo_laje: str, ler: Callable[[str], object]) -> Criterios
                                  blocos_transversal=int(round(float(ler("lajes_enchimento_nervura_transversal_blocos")))),
                                  largura_transversal=float(ler("lajes_enchimento_nervura_transversal_largura")),
                                  faixa_abertura=float(ler("lajes_enchimento_faixa_abertura")),
+                                 fracao_minima_abertura=float(ler("lajes_enchimento_fracao_minima_abertura")),
                                  nervura_abertura=bool(ler("lajes_enchimento_nervura_abertura")),
                                  vigotas_alem_abertura=int(round(float(ler("lajes_enchimento_nervura_abertura_vigotas")))))
 
@@ -442,6 +444,9 @@ def distribuir(contorno: Sequence[Ponto], forma: FormaNervura, angulo: float = 0
             parte = pc.Execute(pyclipper.CT_INTERSECTION, pyclipper.PFT_NONZERO, pyclipper.PFT_NONZERO)
             if parte:
                 faixas.append((a, b, parte, "da direita" if (a + b) / 2 < meio else "a partir do canto"))
+    zona = []                                       # pedido de 13/11/2026 14h35: vizinhança das aberturas
+    if forma.tipo != "bidirecional" and criterios.fracao_minima_abertura > 0:
+        zona = [c for f in furos_locais for c in _offset(f, d_furos + 0.01)]
     saida = []
     for a, b, regiao, alinhamento in faixas:
         if alinhamento == "da direita":             # trecho antes do meio: a malha parte da nervura, para a esquerda
@@ -450,11 +455,22 @@ def distribuir(contorno: Sequence[Ponto], forma: FormaNervura, angulo: float = 0
             xs_ = _inicios(a, b, ex, px, alinhamento)
         if not inteiras:
             xs_ = _pontas(xs_, a, b, px, ex)
-        saida += _na_faixa(ys_, xs_, ex, ey, px, py, regiao, forma, angulo, centro, criterios, inteiras)
+        saida += _na_faixa(ys_, xs_, ex, ey, px, py, regiao, forma, angulo, centro, criterios, inteiras, zona)
     return saida
 
 
-def _na_faixa(ys_, xs_, ex, ey, px, py, regiao, forma, angulo, centro, criterios, inteiras) -> list:
+def _junto_da_abertura(centro, lx, ly, zona) -> bool:
+    if not zona:
+        return False
+    cx, cy = centro
+    pc = pyclipper.Pyclipper()
+    pc.AddPath(_int([(cx - lx / 2, cy - ly / 2), (cx + lx / 2, cy - ly / 2), (cx + lx / 2, cy + ly / 2),
+                     (cx - lx / 2, cy + ly / 2)]), pyclipper.PT_SUBJECT, True)
+    pc.AddPaths(zona, pyclipper.PT_CLIP, True)
+    return bool(pc.Execute(pyclipper.CT_INTERSECTION, pyclipper.PFT_NONZERO, pyclipper.PFT_NONZERO))
+
+
+def _na_faixa(ys_, xs_, ex, ey, px, py, regiao, forma, angulo, centro, criterios, inteiras, zona=()) -> list:
     from estructo.modelo.elementos import VazioLaje
     saida = []
     for cy, ly in ys_:                              # ly < ey: fileira de blocos cortados entre justapostas (P.14e)
@@ -472,6 +488,11 @@ def _na_faixa(ys_, xs_, ex, ey, px, py, regiao, forma, angulo, centro, criterios
                                         criterios if ly >= ey - 1e-9 else replace(criterios,
                                                                                   fracionamento=FRACIONAMENTOS[2]))
                 for (qx, qy), qmx, qmy in peca:
+                    # pedido de 13/11/2026 14h35: bloco cortado junto da abertura com menos que a fração mínima do
+                    # comprimento sai (fica um maciço em volta da abertura)
+                    if (qmx and qmx < criterios.fracao_minima_abertura * forma.comprimento - 1e-9
+                            and _junto_da_abertura((qx, qy), qmx, qmy or ly, zona)):
+                        continue
                     x, y = _girar((qx, qy), angulo, centro)
                     saida.append(VazioLaje((round(x, 6), round(y, 6)), round(qmx, 6), round(qmy, 6)))
     return saida
@@ -643,13 +664,16 @@ def separar(ids: Iterable[str]) -> tuple[list[str], list[str]]:
 
 # --- comandos de domínio --------------------------------------------------------------------------------------------
 def obstaculos_da_planta(edificio, pavimento_id: str, laje_id: str = "") -> tuple[list, list, list]:
-    """(contornos das vigas, seções dos pilares, contornos das aberturas) da planta do pavimento: o que a distribuição
-    contorna. As aberturas entram como furos (P.14f: com nervuras transversais nas faces, na unidirecional)."""
+    """(contornos das vigas, seções dos pilares, contornos dos shafts) da planta do pavimento: o que a distribuição
+    contorna. Os shafts entram como furos (P.14f: com nervuras transversais nas faces, na unidirecional); a abertura
+    do tipo "Furo em laje" fica de fora (pedido de 13/11/2026 14h37)."""
     from estructo import planta as pl
     figuras = pl.figuras_da_planta(edificio, pavimento_id, "Nenhum")
     vigas = [c for f in figuras if f.camada == "ativo" and f.tipo in ("Viga", "Muro") for c in f.contornos]
     pilares = [c for f in figuras if f.camada == "ativo" and f.tipo == "Pilar" for c in f.contornos]
-    aberturas = [c for f in figuras if f.camada == "ativo" and f.tipo == "Abertura" for c in f.contornos]
+    pavimento = next((p for p in edificio.pavimentos if p.id == pavimento_id), None)
+    aberturas = [list(a.contorno) for a in getattr(pavimento, "aberturas", ())        # só os shafts (pedido 14h37)
+                 if getattr(a, "tipo", "Shaft") != "Furo em laje" and len(a.contorno) >= 3]
     return vigas, pilares, aberturas
 
 
@@ -756,6 +780,23 @@ def criterios_guardados(nervura) -> CriteriosDistribuicao:
     if dados and set(dados) <= campos:
         return CriteriosDistribuicao(**dados)
     return CriteriosDistribuicao(fracionamento=FRACIONAMENTOS[2])
+
+
+def lajes_afetadas_por_aberturas(dif) -> list[str]:
+    """IDs das lajes cuja vizinhança de aberturas muda com a diferença: hospedeiras das aberturas criadas, alteradas
+    ou apagadas, e lajes com os furos alterados."""
+    ids = []
+    for e in (*dif.criados, *dif.alterados, *dif.apagados):
+        if e.tipo == "Abertura":
+            for obj in (e.objeto, e.antes, e.depois):
+                laje_id = getattr(obj, "laje_id", "")
+                if laje_id and laje_id not in ids:
+                    ids.append(laje_id)
+    for e in dif.alterados:
+        if e.tipo == "Laje" and getattr(e.antes, "furos", None) != getattr(e.depois, "furos", None) \
+                and e.id not in ids:
+            ids.append(e.id)
+    return ids
 
 
 def redistribuir(edificio, pav_id: str, laje) -> None:

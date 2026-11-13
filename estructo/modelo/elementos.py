@@ -535,6 +535,12 @@ class Abertura:
     contorno: list[tuple[float, float]] = field(default_factory=list)       # m
     revisao: int = 0
     excecoes: dict[str, dict[str, Any]] = field(default_factory=dict)   # H.3
+    # pedido do Eng. Rodrigo (13/11/2026 14h37, Cuiabá): o shaft tem faixa maciça e nervuras em volta e tira os
+    # enchimentos; o furo em laje (passagem pequena) não interfere na distribuição
+    tipo: str = "Shaft"
+
+
+TIPOS_ABERTURA = ("Shaft", "Furo em laje")
 
 
 FORMATOS_FURO = ("Retangular", "Circular")
@@ -1381,6 +1387,8 @@ def validar_abertura(abertura: Abertura, base: str) -> list:
         p.append(Problema(ERRO, f"{base}.contorno", f"{nome}: contorno com coordenadas inválidas."))
     else:
         p.extend(Problema(ERRO, f"{base}.contorno", f"{nome}: {m}.") for m in pg.problemas_poligono(abertura.contorno))
+    if getattr(abertura, "tipo", "Shaft") not in TIPOS_ABERTURA:
+        p.append(Problema(ERRO, f"{base}.tipo", f"{nome}: tipo de abertura inválido (use {', '.join(TIPOS_ABERTURA)})."))
     return p
 
 

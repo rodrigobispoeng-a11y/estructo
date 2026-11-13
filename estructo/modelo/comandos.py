@@ -1720,6 +1720,45 @@ class Historico:
             raise ComandoRecusado(f"edifício {dif.edificio_id or 'vazio'} não existe")
         return e
 
+    @staticmethod
+    def _redistribuir_enchimentos(edificio, dif: Diferenca) -> Diferenca:
+        """Pedido do Eng. Rodrigo (13/11/2026 14h36): abertura criada, movida ou apagada (ou furo da laje mudado) faz a
+        laje com enchimentos distribuídos se redistribuir sozinha, com os critérios guardados nela. A redistribuição
+        entra na mesma diferença (um Ctrl+Z desfaz tudo)."""
+        from estructo.modelo import enchimentos as en
+        lajes = en.lajes_afetadas_por_aberturas(dif)
+        if not lajes:
+            return dif
+        extras = []
+        alterados = list(dif.alterados)
+        for laje_id in lajes:
+            try:
+                _tipo, pav_id, _k, laje = localizar(edificio, laje_id)
+            except (KeyError, LookupError, ComandoRecusado):
+                continue
+            n = getattr(laje, "nervura", None)
+            if n is None or not n.distribuicao or not n.vazios and not n.justapostas:
+                continue
+            depois = copy.deepcopy(laje)
+            try:
+                en.redistribuir(edificio, pav_id, depois)
+            except (ValueError, ComandoRecusado):
+                continue
+            if depois.nervura.vazios == laje.nervura.vazios:
+                continue
+            i = next((k for k, e in enumerate(alterados) if e.id == laje_id), None)
+            if i is not None:
+                alterados[i] = Entrada(laje_id, "Laje", pav_id, antes=alterados[i].antes, depois=depois)
+            else:
+                alterados.append(Entrada(laje_id, "Laje", pav_id, antes=copy.deepcopy(laje), depois=depois))
+            extras.append((laje, depois))
+        if not extras:
+            return dif
+        for laje, depois in extras:                     # o edifício já está com a diferença aplicada
+            laje.nervura = copy.deepcopy(depois.nervura)
+        return Diferenca(dif.descricao, dif.edificio_id, criados=dif.criados, alterados=tuple(alterados),
+                         apagados=dif.apagados)
+
     def executar(self, dif: Diferenca, chave=None, origem: str = "usuario") -> Diferenca:
         """Atômico: qualquer falha (recusa da validação, diferença obsoleta, dado que quebra a
         validação) devolve o edifício exatamente como estava, com os mesmos objetos, e sobe como
@@ -1745,6 +1784,7 @@ class Historico:
         if novos:
             _restaurar(edificio, instantaneo)
             raise ComandoRecusado("; ".join(novos), novos)
+        dif = self._redistribuir_enchimentos(edificio, dif)
         self.desfazer_pilha.append(dif)
         self.chaves_desfazer.append(chave)
         self._mudancas += 1

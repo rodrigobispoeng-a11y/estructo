@@ -66,6 +66,8 @@ critérios no padrão salvo o que a rodada manda mudar. Diferenças para estes c
 
 ### 2.1 Modelo
 
+Croqui da planta e das cargas: `CT-D1-croqui-cargas.png` (nesta pasta).
+
 - **Pavimentos:** Fundação (0,00), Tipo (3,00, uma repetição) e Cobertura (5,50). Pé-direito: 3,00 do Tipo e 2,50
   da Cobertura.
 - **Pilares** (todos nascem na Fundação e morrem na Cobertura, base engastada no padrão):

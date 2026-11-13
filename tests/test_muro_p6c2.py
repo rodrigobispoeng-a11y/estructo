@@ -93,8 +93,9 @@ def test_ferramenta_muro_como_a_viga(janela_planta, tmp_path):
 
 
 def test_muro_no_painel_pelo_dominio(janela_planta):
-    """O painel mostra a seção, as quantidades (à mão: padrão do domínio, 1,14 m²/m; 10 m: 11,40 m³) e o arranjo;
-    altera pelo `alterar` (uma ação no Ctrl+Z); o que a validação recusa não muda nada."""
+    """O painel mostra a seção e as quantidades (à mão: padrão do domínio, 1,14 m²/m; 10 m: 11,40 m³), sem o arranjo
+    das armaduras (P.6c3a, D-270: sai do dimensionamento); altera pelo `alterar` (uma ação no Ctrl+Z); o que a
+    validação recusa não muda nada."""
     from estructo_ui.janelas import elementos as jel
     janela, planta, ed, tipo = janela_planta
     m1 = mu.Muro(nome="M1", pontos=[(30.0, 40.0), (40.0, 40.0)])
@@ -104,19 +105,12 @@ def test_muro_no_painel_pelo_dominio(janela_planta):
     o = janela.inspector.objetos[0]
     assert (o.get("area"), o.get("comprimento"), o.get("volume")) == ("1,140 m²/m", "10,00 m", "11,400 m³")
     assert o.get("talao") == "150,0 cm"
-    assert (o.get("fuste_aterro.diametro"), o.get("fuste_aterro.espacamento"), o.get("dente.diametro")) == (
-        10.0, 0.15, None)
+    assert not any(p.grupo == "Armaduras" or "." in p.chave or p.chave in ("altura_corte", "emenda")
+                   for p in jel.DESCRICAO_MURO.propriedades)
     janela._aplicar_propriedades({"altura": 4.0})
     assert tipo.muros[0].altura == pytest.approx(4.0)
     janela.pilha_desfazer.undo()
     assert tipo.muros[0].altura == pytest.approx(3.0)
-    janela._ao_clicar_no_3d(m1.id, False)
-    janela._aplicar_propriedades({"fuste_aterro.diametro": 16.0, "altura_corte": 1.2})
-    arr = tipo.muros[0].arranjo
-    assert (arr.fuste_aterro.diametro, arr.fuste_aterro.espacamento, arr.altura_corte) == (16.0, 0.15, 1.2)
-    janela._ao_clicar_no_3d(m1.id, False)
-    janela._aplicar_propriedades({"dente.espacamento": 0.20})       # dente sem armadura ganha o padrão de Ø
-    assert tipo.muros[0].arranjo.dente == mu.BarrasMuro(10.0, 0.20)
     janela._ao_clicar_no_3d(m1.id, False)
     janela._aplicar_propriedades({"ponta": 1.90})                   # 1,90 + 0,20 > B = 2,00: recusado
     assert tipo.muros[0].ponta == pytest.approx(0.30)

@@ -601,7 +601,8 @@ dos apps da família como referência de aceite. Só DXF até o ADR da bibliotec
     - [x] P.6a5b Decisões da D-157 (croqui de cantos vivos pela face externa) e caso S1 nas tolerâncias aceitas
   - [x] P.6c0 [validação] Referência do MuroCalc (`docs/desenho/REFERENCIA-MUROCALC.md`, D-158). VALIDADO por Eng.
     Rodrigo em 13/11/2026 (23h11 de 12/11 em Cuiabá): opção A (por arranjo), com o muro como elemento do modelador no padrão do
-    Estructo: lançado como uma viga, seção configurável, vista 3D e anotações
+    Estructo: lançado como uma viga, seção configurável, vista 3D e anotações. A parte "por arranjo" foi substituída em
+    13/11/2026 pela D-270: a armadura não é definida no modelador; sai do dimensionamento no processamento (P.6c8)
   - [x] P.6c1 Muro no domínio: elemento `Muro` da planta (linha de lançamento como a viga, lado do aterro, seção em L
     configurável: L-INT/L-EXT, fuste reto ou trapezoidal, base com ponta e talão, dente opcional; desnível do topo;
     arranjo das armaduras), arquivo, validação, comandos e desfazer, sólidos 3D e volume (oráculo à mão)
@@ -610,9 +611,16 @@ dos apps da família como referência de aceite. Só DXF até o ADR da bibliotec
   - [x] P.6c3 Posições do muro pelas regras do MuroCalc a partir do muro e do arranjo (oráculo: exemplo `lint` do app)
   - [x] P.6c4 Documento do muro: seção transversal (barras, pontos, rótulos em leque, cotas, níveis), fichas, tabela e
     resumo
+  - [x] P.6c3a Arranjo sai do modelador e vem do dimensionamento (D-270)
+  - [ ] P.6c7 Dados de solo e empuxo no muro (aterro: γ, φ, c; sobrecarga q; nível d'água; solo de fundação e tensão
+    admissível; Rankine ou Coulomb), no modelador e no painel
+  - [ ] P.6c8 Dimensionamento do muro no processamento (motor do MuroCalc: empuxo, estabilidade, flexão das partes do L
+    pela NBR 6118; As por face → arranjo pelas bitolas disponíveis do critério bitolas_disponiveis), com oráculo do
+    MuroCalc/livro
   - [ ] P.6c5 Aplicação Muro no editor, aberta pelo muro escolhido (Armaduras › Editor › Muro), com reconciliação quando
     o modelo muda; ao editar à mão o eixo de um ferro do muro, zerar o `Ferro.comprimento_cm` declarado; avisar no
-    muro (ou tirar da escolha) a bitola Ø5, que o desenho recusa; desafogar leques e cotas na zona da base (revisão do P.6c4)
+    muro (ou tirar da escolha) a bitola Ø5, que o desenho recusa; desafogar leques e cotas na zona da base (revisão do P.6c4).
+    Depende do P.6c8: o arranjo do documento é o resultado do dimensionamento (D-270), não um dado do usuário
   - [ ] P.6c6 [validação] Caso comparativo com o DXF do MuroCalc nas tolerâncias aceitas
   - [x] P.6d0 [validação] Referência do CalcPunc (`docs/desenho/REFERENCIA-CALCPUNC.md`, D-159). VALIDADO por Eng.
     Rodrigo em 13/11/2026 (23h12 de 12/11 em Cuiabá): opção A (por arranjo), como um módulo do editor de armaduras de lajes

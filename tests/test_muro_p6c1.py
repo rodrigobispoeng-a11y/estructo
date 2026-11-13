@@ -14,6 +14,8 @@ da base):
    centroide fica s = 0,415789 m à esquerda. Na esquadria, cada perna é um prisma truncado pelo plano bissetor, e o
    volume é A × (comprimento da paralela pelo centroide) = 1,140 × (10 − s + 6 − s) = 1,140 × 15,168421 = 17,292 m³.
 """
+import dataclasses
+import json
 import math
 
 import pytest
@@ -21,6 +23,7 @@ import pytest
 from estructo.geometria import solidos
 from estructo.modelo import ERRO, validar
 from estructo.modelo import arquivo
+from estructo.modelo import arquivo_provisorio as provisorio
 from estructo.modelo import comandos as cmd
 from estructo.modelo import muros as mu
 
@@ -30,12 +33,18 @@ from test_cargas_k4a import _caso
 def _lint(**k) -> mu.Muro:
     d = dict(nome="M1", id="M1", pontos=[(0.0, 0.0), (10.0, 0.0)], altura=4.45, espessura_topo=0.25,
              espessura_base=0.25, altura_base=0.25, largura_base=2.80, ponta=0.70, dente=True, dente_largura=0.25,
-             dente_altura=0.40, dente_posicao=2.55,
-             arranjo=mu.ArranjoMuro(fuste_aterro=mu.BarrasMuro(16.0, 0.125), distribuicao=mu.BarrasMuro(8.0, 0.15),
-                                    base_superior=mu.BarrasMuro(12.5, 0.10), base_inferior=mu.BarrasMuro(16.0, 0.15),
-                                    dente=mu.BarrasMuro(10.0, 0.15)))
+             dente_altura=0.40, dente_posicao=2.55)
     d.update(k)
     return mu.Muro(**d)
+
+
+def _arranjo_lint(**k) -> mu.ArranjoMuro:
+    """Arranjo do exemplo L-INT (P.6c3a, D-270: fora do muro; no programa ele virá do dimensionamento, P.6c8)."""
+    d = dict(fuste_aterro=mu.BarrasMuro(16.0, 0.125), distribuicao=mu.BarrasMuro(8.0, 0.15),
+             base_superior=mu.BarrasMuro(12.5, 0.10), base_inferior=mu.BarrasMuro(16.0, 0.15),
+             dente=mu.BarrasMuro(10.0, 0.15))
+    d.update(k)
+    return mu.ArranjoMuro(**d)
 
 
 def _com_muro(**k):
@@ -111,8 +120,7 @@ def test_modelo_valido_e_gravado_e_lido(tmp_path):
     assert not _erros(proj)
     lido = arquivo.abrir(arquivo.salvar(proj, tmp_path / "muro.estr"))
     (m,) = lido.edificios[0].pavimentos[1].muros
-    assert isinstance(m, mu.Muro) and isinstance(m.arranjo, mu.ArranjoMuro)
-    assert isinstance(m.arranjo.dente, mu.BarrasMuro) and m.arranjo.fuste_aterro == mu.BarrasMuro(16.0, 0.125)
+    assert isinstance(m, mu.Muro) and not hasattr(m, "arranjo")       # P.6c3a (D-270): o arranjo não é do modelador
     assert m.pontos == [(0.0, 0.0), (10.0, 0.0)] and m.dente_posicao == 2.55
     assert not _erros(lido)
 
@@ -133,15 +141,37 @@ def test_validacao(campos, trecho):
     assert any(trecho in p.mensagem for p in _erros(proj)), [p.mensagem for p in _erros(proj)]
 
 
+def test_arquivo_antigo_com_arranjo_no_muro_e_lido_sem_ele(tmp_path):
+    """P.6c3a (D-270): o projeto gravado antes, com o arranjo no muro (e numa exceção H.3), abre sem erro e o campo sai.
+    O muro vai dentro do JSON do pavimento; a leitura estrita final é a do `arquivo_provisorio.de_dicionario`."""
+    proj, _ed, tipo, _m = _com_muro()
+    bruto = provisorio.para_dicionario(proj)
+    muros = [m for e in bruto["projeto"]["edificios"] for p in e["pavimentos"] for m in p.get("muros", [])]
+    assert len(muros) == 1 and "arranjo" not in muros[0]
+    antigo = json.loads(json.dumps(dataclasses.asdict(_arranjo_lint())))
+    muros[0]["arranjo"] = antigo
+    muros[0]["excecoes"] = {tipo.id: {"altura": 4.0, "arranjo": antigo}}
+    lido = provisorio.de_dicionario(json.loads(json.dumps(bruto)))
+    (m,) = lido.edificios[0].pavimentos[1].muros
+    assert not hasattr(m, "arranjo") and m.excecoes == {tipo.id: {"altura": 4.0}}
+    assert m.altura == 4.45 and m.pontos == [(0.0, 0.0), (10.0, 0.0)]
+    # e pelo arquivo SQLite: o muro relido não tem o campo
+    (m2,) = arquivo.abrir(arquivo.salvar(lido, tmp_path / "antigo.estr")).edificios[0].pavimentos[1].muros
+    assert not hasattr(m2, "arranjo") and m2.excecoes == {tipo.id: {"altura": 4.0}}
+
+
 def test_validacao_do_arranjo():
+    """O arranjo do dimensionamento (D-270) é conferido por `validar_arranjo`, não pela validação do modelo."""
     proj, _ed, _tipo, m = _com_muro()
-    m.arranjo.fuste_livre = mu.BarrasMuro(9.0, 0.20)            # Ø fora da NBR 7480
-    m.arranjo.altura_corte = 4.20                               # = H − h: o corte tem de ficar abaixo do topo
-    msgs = [p.mensagem for p in _erros(proj)]
+    arr = _arranjo_lint(fuste_livre=mu.BarrasMuro(9.0, 0.20),   # Ø fora da NBR 7480
+                        altura_corte=4.20)                      # = H − h: o corte tem de ficar abaixo do topo
+    msgs = [p.mensagem for p in mu.validar_arranjo(arr, m)]
     assert any("fuste livre com Ø da NBR 7480" in x for x in msgs)
     assert any("altura de corte" in x for x in msgs)
-    m.arranjo.fuste_livre, m.arranjo.altura_corte = mu.BarrasMuro(8.0, 0.20), 2.0
-    assert not _erros(proj)
+    assert not _erros(proj)                                     # o modelo não conhece o arranjo
+    arr.fuste_livre, arr.altura_corte = mu.BarrasMuro(8.0, 0.20), 2.0
+    assert not mu.validar_arranjo(arr, m)
+    assert mu.validar_arranjo(None, m)[0].mensagem == "M1: arranjo das armaduras inválido."
 
 
 def test_comandos_alterar_mover_estender_e_desfazer():

@@ -569,6 +569,72 @@ class AtributosMuro:
         return campos
 
 
+# P.14b: cubeta (ou bloco de enchimento) no painel: o centro na planta e a medida que fica (0 = peça inteira); a fôrma
+# e a laje só para ler. A alteração vai pelo comando de domínio `enchimentos.alterar_cubetas` (diferença e desfazer).
+AJUDA_MEDIDA_CUBETA = ("Largura média que fica da peça, nos eixos da fôrma (x ao longo das vigotas). <b>0</b> é a peça "
+                       "inteira; um valor menor é a peça cortada (recorte junto de viga, pilar ou abertura).")
+DESCRICAO_CUBETA = DescricaoObjeto("Cubeta", "cubeta", (
+    Propriedade("nome", "Nome", "Identificação", CALCULADO, calcular=lambda o: o.get("nome")),
+    Propriedade("laje", "Laje", "Identificação", CALCULADO, calcular=lambda o: o.get("laje")),
+    Propriedade("forma", "Fôrma", "Identificação", CALCULADO, calcular=lambda o: o.get("forma")),
+    Propriedade("x", "Centro x", "Posição", NUMERO, grandeza="comprimento", casas=3),
+    Propriedade("y", "Centro y", "Posição", NUMERO, grandeza="comprimento", casas=3),
+    Propriedade("medida_x", "Medida em x da fôrma", "Tamanho", NUMERO, grandeza="dimensao_secao", minimo=0.0, casas=1,
+                ajuda=AJUDA_MEDIDA_CUBETA),
+    Propriedade("medida_y", "Medida em y da fôrma", "Tamanho", NUMERO, grandeza="dimensao_secao", minimo=0.0, casas=1,
+                ajuda=AJUDA_MEDIDA_CUBETA),
+    Propriedade("pegada", "Pegada em planta", "Tamanho", CALCULADO, calcular=lambda o: o.get("pegada")),
+))
+
+
+class AtributosCubeta:
+    """P.14b: um vazio da laje no painel; não escreve no modelo (o comando de domínio escreve, `comando`)."""
+    tipo_titulo = "Cubeta"
+    dominio = True
+
+    def __init__(self, laje: el.Laje, indice: int) -> None:
+        self.laje, self.indice = laje, indice
+
+    @property
+    def ident(self) -> str:
+        from estructo.modelo.enchimentos import id_da_cubeta
+        return id_da_cubeta(self.laje.id, self.indice)
+
+    def titulos_em_uso(self) -> list[str]:
+        return []
+
+    def get(self, chave: str, padrao: Any = None) -> Any:
+        from estructo.modelo.enchimentos import contorno_da_cubeta
+        n = self.laje.nervura
+        v = n.vazios[self.indice]
+        if chave == "nome":
+            return f"{self.laje.nome}-C{self.indice + 1}"
+        if chave == "laje":
+            return self.laje.nome
+        if chave == "forma":
+            return n.forma.nome
+        if chave in ("x", "y"):
+            return v.centro[0 if chave == "x" else 1]
+        if chave in ("medida_x", "medida_y"):
+            return getattr(v, chave)
+        if chave == "pegada":
+            c = contorno_da_cubeta(n.forma, 0.0, v)
+            return f"{(c[1][0] - c[0][0]) * 100:.1f} × {(c[2][1] - c[1][1]) * 100:.1f} cm".replace(".", ",")
+        return padrao
+
+    def __getitem__(self, chave: str) -> Any:
+        return self.get(chave)
+
+    def __setitem__(self, chave: str, valor: Any) -> None:
+        raise TypeError("a cubeta muda pelo comando de domínio (enchimentos.alterar_cubetas)")
+
+    @staticmethod
+    def comando(edificio, objetos, alteracoes: dict[str, Any]):
+        from estructo.modelo.enchimentos import alterar_cubetas
+        campos = {k: alteracoes[k] for k in ("x", "y", "medida_x", "medida_y") if k in alteracoes}
+        return alterar_cubetas(edificio, [o.ident for o in objetos], **campos) if campos else None
+
+
 # J.3b: furo em viga no painel (medidas em cm, como a seção; a posição ao longo da viga em m)
 DESCRICAO_FURO_VIGA = DescricaoObjeto("Furo em viga", "furo_viga", (
     Propriedade("nome", "Nome", "Identificação", TEXTO),

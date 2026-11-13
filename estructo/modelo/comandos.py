@@ -637,8 +637,11 @@ def copiar(edificio, ids: Iterable[str], dx: float, dy: float,
            nomear: Callable[[Any, list[str]], str] | None = None) -> Diferenca:
     """Cópias transladadas, com IDs novos. Relações entre elementos copiados juntos passam para as
     cópias; relações com elementos de fora ficam como estavam. `nomear(objeto, nomes_usados)` dá
-    o nome da cópia (padrão: o nome com o sufixo "'" até ficar único)."""
-    origem = [localizar(edificio, i) for i in dict.fromkeys(ids)]
+    o nome da cópia (padrão: o nome com o sufixo "'" até ficar único). P.14b: cubetas escolhidas são copiadas dentro
+    da laje delas (a da laje copiada junto já vai inteira com ela)."""
+    from estructo.modelo import enchimentos as en
+    cubetas, ids = en.separar(ids)
+    origem = [localizar(edificio, i) for i in ids]
     mapa = {obj.id: el._novo_id() for _, _, _, obj in origem}
     usados: dict[tuple[str, str], list[str]] = {}
     tamanhos: dict[tuple[str, str], int] = {}
@@ -681,7 +684,9 @@ def copiar(edificio, ids: Iterable[str], dx: float, dy: float,
         usados[chave].append(novo.nome)
         criados.append(Entrada(novo.id, tipo, pav_id, tamanhos[chave], novo))
         tamanhos[chave] += 1
-    return Diferenca(f"Copiar {len(criados)} elemento(s)", edificio.id, criados=tuple(criados))
+    alterados = en.entradas_transformar(edificio, cubetas, lambda p: (p[0] + dx, p[1] + dy), True, fora=ids)
+    return Diferenca(f"Copiar {len(criados) + len(alterados)} elemento(s)", edificio.id, criados=tuple(criados),
+                     alterados=tuple(alterados))
 
 
 def _pontos_atuais_da_cota(edificio, pav_id: str, cota) -> list:
@@ -1256,13 +1261,20 @@ def espelhar(edificio, ids: Iterable[str], a, b, apagar_originais: bool = False,
     if math.dist(a, b) <= 1e-9:
         raise ComandoRecusado("o eixo de simetria precisa de dois pontos diferentes")
     refletir = _refletor(a, b)[0]
+    from estructo.modelo import enchimentos as en
+    cubetas, ids = en.separar(ids)                 # P.14b: cubetas espelhadas dentro da laje delas
+    das_cubetas = tuple(en.entradas_transformar(edificio, cubetas, lambda p: en._refletir(p, a, b),
+                                                not apagar_originais, fora=ids))
+    if not ids:
+        return Diferenca(f"Espelhar {len(das_cubetas)} elemento(s)", edificio.id, alterados=das_cubetas)
     if not apagar_originais:
         dif = copiar(edificio, ids, 0.0, 0.0, nomear)
         for e in dif.criados:
             _espelhar_objeto(e.objeto, a, b)
             _excecoes_junto(e.objeto, lambda o: _espelhar_objeto(o, a, b))
-        return _reancorar(edificio, ids, Diferenca(f"Espelhar {len(dif.criados)} elemento(s)", edificio.id,
-                                                   criados=dif.criados), refletir)
+        dif = _reancorar(edificio, ids, Diferenca(f"Espelhar {len(dif.criados)} elemento(s)", edificio.id,
+                                                  criados=dif.criados), refletir)
+        return dataclasses_replace(dif, alterados=dif.alterados + das_cubetas) if das_cubetas else dif
     alterados = []
     soltas = _soltas(edificio, ids, "espelhar")
     for ident in soltas:
@@ -1273,6 +1285,7 @@ def espelhar(edificio, ids: Iterable[str], a, b, apagar_originais: bool = False,
         _espelhar_objeto(depois, a, b)
         _excecoes_junto(depois, lambda o: _espelhar_objeto(o, a, b))
         alterados.append(Entrada(ident, tipo, pav_id, antes=copy.deepcopy(obj), depois=depois))
+    alterados += [e for e in das_cubetas if e.id not in {x.id for x in alterados}]
     return _reancorar(edificio, soltas, Diferenca(f"Espelhar {len(alterados)} elemento(s)", edificio.id,
                                                   alterados=tuple(alterados)), refletir)
 

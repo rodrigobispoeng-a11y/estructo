@@ -22,7 +22,7 @@ Computational Geometry in C, 2ª ed., seção 1.3); volume e centroide de prisma
 from __future__ import annotations
 
 import math
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import Sequence
 
 from estructo.geometria import poligonos as pg
@@ -523,7 +523,7 @@ def solidos_do_elemento(edificio, ident: str) -> list[Prisma]:
                 return solidos_da_viga(edificio, v, pav.id)
         for lj in pav.lajes:
             if lj.id == ident:
-                return solidos_da_laje(edificio, lj, pav.id, pav.aberturas)
+                return solidos_da_laje_na_vista(edificio, lj, pav.id, pav.aberturas)          # P.14b
         for e in getattr(pav, "escadas", ()):
             if e.id == ident:
                 return solidos_da_escada(edificio, e, pav.id)
@@ -536,6 +536,79 @@ def solidos_do_elemento(edificio, ident: str) -> list[Prisma]:
     return []
 
 
+# --- P.14b: enchimentos e cubetas na vista 3D ------------------------------------------------------------------------
+def _uniao_menos(contorno, furos, cortadores) -> list[tuple[tuple, tuple]]:
+    """`contorno` (com `furos`) menos a união dos `cortadores`, em planta (Clipper, como `encontros.recortar`)."""
+    import pyclipper
+    from estructo.geometria import encontros as enc
+    pc = pyclipper.Pyclipper()
+    pc.AddPath(enc._int(contorno), pyclipper.PT_SUBJECT, True)
+    for f in furos:
+        pc.AddPath(enc._int(f), pyclipper.PT_SUBJECT, True)
+    for c in cortadores:
+        pc.AddPath(enc._int(c), pyclipper.PT_CLIP, True)
+    arvore = pc.Execute2(pyclipper.CT_DIFFERENCE, pyclipper.PFT_EVENODD, pyclipper.PFT_NONZERO)
+    pedacos = [(c, f) for c, f in enc._pedacos(arvore) if pg.area(c) - sum(pg.area(x) for x in f) > enc.AREA_MINIMA]
+    pedacos.sort(key=lambda cf: min(cf[0]))
+    return pedacos
+
+
+def tipo_do_enchimento(laje) -> str:
+    """"Enchimento" quando o vazio fica cheio de material (EPS, cerâmica: peso do enchimento > 0, ou a treliçada, que
+    sempre leva o bloco) e "Cubeta" quando é a fôrma recuperável (vazio sem material): a vista desenha a cubeta
+    transparente, para as nervuras aparecerem por baixo."""
+    n = laje.nervura
+    if n is not None and (n.peso_enchimento > 0 or laje.tipo == "Treliçada"):
+        return "Enchimento"
+    return "Cubeta"
+
+
+def solidos_dos_enchimentos(edificio, laje, pavimento_id: str) -> list[Prisma]:
+    """P.14b: um prisma por vazio da laje e por ocorrência, só para a vista. Planta: a pegada do vazio (a maior das
+    faces, `enchimentos.contorno_da_cubeta`; o tronco de pirâmide da cubeta fica como prisma reto, simplificado como
+    os outros sólidos, ADR-0006). Cotas: do fundo da laje (topo − espessura) ao fundo da capa (topo − capa). O ID do
+    elemento é o da cubeta (`<laje>#cubeta:<k>`): a seleção no 3D é a mesma da planta."""
+    from estructo.modelo import enchimentos as en
+    from estructo.modelo import pavimento_tipo as pt
+    saida: list[Prisma] = []
+    for inst in _instancias(edificio, pavimento_id):
+        lj = pt.ler(laje, pavimento_id, inst.indice)
+        if len(lj.contorno) < 3 or lj.nervura is None:
+            continue
+        topo = inst.cota - _desnivel_auxiliar(edificio, pavimento_id, lj) - lj.rebaixo
+        z0, z1 = topo - lj.espessura, topo - lj.nervura.capa
+        if z1 - z0 <= 1e-6:
+            continue
+        tipo = tipo_do_enchimento(lj)
+        for c in en.cubetas_da_laje(lj):
+            saida.append(Prisma(f"{c.ident}:{pavimento_id}:{inst.indice}", c.ident, tipo, pavimento_id, inst.indice,
+                                _anti_horario(c.contorno), (), z0, z1))
+    return saida
+
+
+def solidos_da_laje_na_vista(edificio, laje, pavimento_id: str, aberturas: Sequence = ()) -> list[Prisma]:
+    """P.14b: a laje como a vista 3D a desenha. Maciça (ou nervurada sem vazios): igual a `solidos_da_laje`. Com
+    vazios: a capa (topo − capa ao topo, o contorno inteiro) e as nervuras (do fundo ao fundo da capa, o contorno menos
+    as pegadas dos vazios), mais os prismas dos vazios (`solidos_dos_enchimentos`). O peso próprio continua pelo
+    `solidos_da_laje` menos o volume dos vazios (`cargas.somatorios`); isto é só desenho."""
+    base = solidos_da_laje(edificio, laje, pavimento_id, aberturas)
+    vazios = solidos_dos_enchimentos(edificio, laje, pavimento_id)
+    if not vazios:
+        return base
+    saida: list[Prisma] = []
+    for p in base:
+        dela = [v.contorno for v in vazios if v.ocorrencia == p.ocorrencia]
+        capa = next(v.z1 for v in vazios if v.ocorrencia == p.ocorrencia) if dela else None
+        if capa is None or not (p.z0 < capa < p.z1):
+            saida.append(p)
+            continue
+        saida.append(replace(p, z0=capa))
+        for k, (contorno, furos) in enumerate(_uniao_menos(p.contorno, p.furos, dela), start=1):
+            saida.append(replace(p, id=f"{p.id}:nervuras:{k}", contorno=_anti_horario(contorno),
+                                 furos=tuple(_anti_horario(f) for f in furos), z1=capa))
+    return saida + vazios
+
+
 def solidos_do_edificio(edificio) -> dict[str, list[Prisma]]:
     """Elemento → prismas, para o edifício inteiro."""
     saida: dict[str, list[Prisma]] = {}
@@ -545,7 +618,7 @@ def solidos_do_edificio(edificio) -> dict[str, list[Prisma]]:
         for v in pav.vigas:
             saida[v.id] = solidos_da_viga(edificio, v, pav.id)
         for lj in pav.lajes:
-            saida[lj.id] = solidos_da_laje(edificio, lj, pav.id, pav.aberturas)
+            saida[lj.id] = solidos_da_laje_na_vista(edificio, lj, pav.id, pav.aberturas)   # P.14b
         for e in getattr(pav, "escadas", ()):            # K.9b1
             saida[e.id] = solidos_da_escada(edificio, e, pav.id)
         for b in getattr(pav, "blocos", ()):             # Q.2b

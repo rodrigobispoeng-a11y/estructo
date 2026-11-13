@@ -1673,15 +1673,11 @@ class JanelaPrincipal(QMainWindow):
             self.inspector.limpar(titulo, f"{g.quantidade} vigotas justapostas em {o.laje.nome}. Arraste para mover; "
                                           "Delete apaga; os blocos se redistribuem sozinhos.")
             return
-        if objetos and all(isinstance(o, CubetaLaje) for o in objetos):     # P.14
-            from estructo.modelo.enchimentos import ItemEnchimento, TIPOS_LAJE_ENCHIMENTO
+        if objetos and all(isinstance(o, CubetaLaje) for o in objetos):     # P.14; P.14b: posição e tamanho
             o = objetos[0]
-            n = o.laje.nervura
-            tipo = o.laje.tipo if o.laje.tipo in TIPOS_LAJE_ENCHIMENTO else "Nervurada"
-            medidas = ItemEnchimento(n.forma.nome, n.forma.fabricante, tipo, n.forma).descricao
             titulo = o.nome if len(objetos) == 1 else f"{len(objetos)} cubetas"
-            self.inspector.limpar(titulo, f"{n.forma.nome} ({medidas}) em {o.laje.nome}. Arraste para mover; Delete "
-                                          "apaga; Lajes › Distribuir enchimentos refaz a distribuição.")
+            self.inspector.mostrar(jel.DESCRICAO_CUBETA, [jel.AtributosCubeta(c.laje, c.indice) for c in objetos],
+                                   titulo)
             return
         if objetos and all(isinstance(o, CortePlanta) for o in objetos):
             titulo = f"Corte {objetos[0].titulo}" if len(objetos) == 1 else f"{len(objetos)} cortes"
@@ -3292,8 +3288,10 @@ class JanelaPrincipal(QMainWindow):
             self.statusBar().showMessage(f"Não foi possível: {recusa}", 6000)
             return False
         ok = self._executar_dominio(dif)
-        if ok and dif.criados:
-            self._selecionar_do_3d(frozenset(x.id for x in dif.criados))
+        from estructo.modelo.enchimentos import ids_novos
+        novas_cubetas = frozenset(ids_novos(dif, ids)) if ok and not apagar else frozenset()
+        if ok and (dif.criados or novas_cubetas):
+            self._selecionar_do_3d(frozenset(x.id for x in dif.criados) | novas_cubetas)
         elif ok and cm.lajes_presas(e, ids):
             self.statusBar().showMessage(AVISO_LAJE_PRESA, 6000)
         return ok
@@ -3988,7 +3986,11 @@ class JanelaPrincipal(QMainWindow):
             self.statusBar().showMessage("A cópia é de outro edifício: copie neste edifício (Ctrl+Shift+C)", 5000)
             return False
         ids = []
+        from estructo.modelo import enchimentos as en
         for ident in self._area_copia[1]:
+            if en.cubeta_do_id(ident) is not None:          # P.14b: cubeta copiada dentro da laje dela
+                ids.append(ident)
+                continue
             try:
                 cm.localizar(e, ident)
                 ids.append(ident)
@@ -4013,10 +4015,14 @@ class JanelaPrincipal(QMainWindow):
                 nome += "'"
             return nome
         base = self._area_copia[2]
-        dif = cm.copiar(e, ids, ponto[0] - base[0], ponto[1] - base[1], nomear)
+        try:
+            dif = cm.copiar(e, ids, ponto[0] - base[0], ponto[1] - base[1], nomear)
+        except cm.ComandoRecusado as recusa:
+            self.statusBar().showMessage(f"Não foi possível: {recusa}", 6000)
+            return False
         if not self._executar_dominio(dif):
             return False
-        self._selecionar_do_3d(frozenset(c.id for c in dif.criados))
+        self._selecionar_do_3d(frozenset(c.id for c in dif.criados) | frozenset(en.ids_novos(dif, ids)))
         return True
 
     def executar_linha(self, texto: str | None = None) -> bool:
@@ -4368,6 +4374,16 @@ class JanelaPrincipal(QMainWindow):
         validação e desfazer do H.2; o caminho do MCP, PLANEJAMENTO 10.1), uma ação só no Ctrl+Z."""
         from estructo.modelo.comandos import alterar
         from estructo.modelo.volumetria import ObjetoVolumetria, alterar_volumetria
+        if all(hasattr(o, "comando") for o in objetos):          # P.14b: cubetas, uma diferença para todas
+            e = next((x for x in self.projeto.edificios if any(objetos[0].laje in p.lajes for p in x.pavimentos)), None)
+            try:
+                dif = objetos[0].comando(e, objetos, alteracoes) if e is not None else None
+            except (ValueError, ComandoRecusado) as recusa:
+                self.statusBar().showMessage(f"Não foi possível: {recusa}", 6000)
+                return
+            if dif is not None:
+                self._executar_dominio(dif)
+            return
         difs = []
         for o in objetos:
             volumetria = isinstance(o.obj, ObjetoVolumetria)

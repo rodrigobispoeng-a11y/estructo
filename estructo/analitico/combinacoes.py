@@ -420,8 +420,14 @@ def esforcos_de_pilares(snap, resultados, combs: list[CombinacaoAnalise],
     """`EsforcoPilar` (origem "Estructo") na base e no topo de cada lance e nos nós internos, por combinação.
     S.6: `segunda_ordem` = {nome da combinação: (combinação majorada, γz)} (de `desaprumo.majorada`); nessas, os
     esforços já trazem a 2ª ordem global e o campo `segunda_ordem_global` vem True com o γz. As outras saem de 1ª
-    ordem (False)."""
+    ordem (False). Combinação marcada sem 2ª ordem válida (combinação None: γz > 1,3 ou instável) é recusada com
+    S6-SEGUNDA-ORDEM-RECUSADA, para não sair de 1ª ordem sem aviso."""
     segunda_ordem = segunda_ordem or {}
+    recusadas = [f"{c.nome} (γz = {segunda_ordem[c.nome][1] if segunda_ordem[c.nome][1] is not None else 'instável'})"
+                 for c in combs if c.nome in segunda_ordem and segunda_ordem[c.nome][0] is None]
+    if recusadas:
+        raise ValueError("S6-SEGUNDA-ORDEM-RECUSADA: sem 2ª ordem global válida pelo γz (acima de 1,3 ou ΔM ≥ M1; "
+                         "15.5.3 e 15.7.2) em " + ", ".join(recusadas))
     saida = []
     for (pilar, lance), bs in sorted(_barras_de_pilar(snap).items()):
         pontos = [("base", bs[0], "i")] + [("intermediaria", b, "j") for b in bs[:-1]] + [("topo", bs[-1], "j")]

@@ -280,8 +280,12 @@ def limite_do_projeto(projeto, edificio) -> float:
 def segunda_ordem_global(snap: ct.AnalysisSnapshot, resultados: dict[str, ss.ResultadoSnapshot], combs,
                          limite_nos_fixos: float = 1.1, pavimentos: int | None = None):
     """γz de cada combinação de ELU com horizontal e o dicionário {nome: (combinação majorada, γz)} que
-    `combinacoes.esforcos_de_pilares` usa. Combinação com γz não aplicável ou acima de 1,3 fica fora do dicionário
-    (os esforços dela saem de 1ª ordem, com o aviso no `GamaZ`)."""
+    `combinacoes.esforcos_de_pilares` usa.
+    - γz até 1,3: a combinação majorada (`majorada`) e o γz.
+    - Resultante horizontal nula ou momento de tombamento quase nulo (S6-GAMA-Z-SEM-HORIZONTAL, S6-GAMA-Z-M1): sem
+      tombamento a 2ª ordem global é desprezável; sai a própria combinação com γz = 1 (fator 1).
+    - γz acima de 1,3 ou instável (ΔM ≥ M1): (None, γz ou None). O processo simplificado do 15.7.2 não vale, e
+      `esforcos_de_pilares` recusa (pedido da frente de pilares: nada sai de 1ª ordem sem aviso)."""
     gamas, mapa = [], {}
     hor_todos = horizontais(snap, [k.id for k in snap.casos])
     for c in combs:
@@ -289,9 +293,10 @@ def segunda_ordem_global(snap: ct.AnalysisSnapshot, resultados: dict[str, ss.Res
             continue
         g = gama_z(snap, resultados, c, pavimentos)
         gamas.append(g)
-        m = majorada(snap, c, g, limite_nos_fixos)
-        if m is not None:
-            mapa[c.nome] = (m, g.valor)
+        if g.valor is None and any(a.startswith(("S6-GAMA-Z-SEM-HORIZONTAL", "S6-GAMA-Z-M1")) for a in g.avisos):
+            mapa[c.nome] = (c, 1.0)
+        else:
+            mapa[c.nome] = (majorada(snap, c, g, limite_nos_fixos), g.valor)
     return gamas, mapa
 
 

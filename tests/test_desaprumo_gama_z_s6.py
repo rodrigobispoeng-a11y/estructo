@@ -199,3 +199,32 @@ def test_esforco_pilar_exige_o_gama_z():
     from estructo.pilares.contrato import EsforcoPilar
     with pytest.raises(ValueError):
         EsforcoPilar("P1", "L", "base", 0.0, "ELU1", segunda_ordem_global=True)
+
+
+def test_combinacao_sem_segunda_ordem_valida_nao_sai_de_primeira_ordem():
+    """Pedido da frente de pilares (13/11): combinação com γz > 1,3 (P = 700, γz ≈ 1,45) ou instável (P = 5000, ΔM ≥ M1)
+    não pode sair como 1ª ordem sem aviso. `segunda_ordem_global` a marca (combinação None) e `esforcos_de_pilares`
+    recusa com S6-SEGUNDA-ORDEM-RECUSADA, citando a combinação. Sem `segunda_ordem`, a 1ª ordem segue disponível."""
+    c = cm.CombinacaoAnalise("ELU1", cb.ELU, (("Permanente", 1.4), ("Desaprumo 0°", 1.4)))
+    for P in (700.0, 5000.0):
+        s, _mapa = _caso(P)
+        r = cm.resolver_casos(s)
+        _gamas, mapa = dp.segunda_ordem_global(s, r, [c])
+        assert mapa["ELU1"][0] is None
+        with pytest.raises(ValueError, match="S6-SEGUNDA-ORDEM-RECUSADA.*ELU1"):
+            cm.esforcos_de_pilares(s, r, [c], mapa)
+        assert cm.esforcos_de_pilares(s, r, [c])
+
+
+def test_momento_de_tombamento_nulo_e_segunda_ordem_desprezavel():
+    """Desaprumos opostos com o mesmo fator se anulam (resultante horizontal nula): não há momento de tombamento,
+    a 2ª ordem global é desprezável e a combinação sai com γz = 1 (fator 1), sem cair na mistura 1ª/2ª ordem."""
+    s, _mapa = _caso(100.0)
+    r = cm.resolver_casos(s)
+    c = cm.CombinacaoAnalise("ELU3", cb.ELU, (("Permanente", 1.4), ("Desaprumo 0°", 1.4), ("Desaprumo 180°", 1.4)))
+    gamas, mapa = dp.segunda_ordem_global(s, r, [c])
+    assert gamas[0].valor is None
+    assert mapa["ELU3"] == (c, 1.0)
+    base = next(e for e in cm.esforcos_de_pilares(s, r, [c], mapa) if e.estacao == "base")
+    assert base.segunda_ordem_global and base.gama_z == 1.0
+    assert base.My == pytest.approx(0.0, abs=1e-9)

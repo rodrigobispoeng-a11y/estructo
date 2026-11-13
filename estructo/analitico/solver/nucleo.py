@@ -341,7 +341,9 @@ def gls_sem_rigidez(kl) -> tuple[int, ...]:
     de energia nula da matriz escalada pela diagonal, D^(−1/2)·K·D^(−1/2) (escala de Jacobi, para misturar translação e
     rotação sem depender das unidades): autovalores até PIVO_RELATIVO vezes o maior (o mesmo limite dos pivôs); sem
     nenhum assim (mecanismo acusado pelo resíduo), o modo do menor autovalor. Em cada modo, os GL com componente de
-    pelo menos PARTICIPACAO do maior. Acima de LIMITE_MODOS GL, vazio (sem localização)."""
+    pelo menos PARTICIPACAO do maior. Acima de LIMITE_MODOS GL, vazio (sem localização). A localização pode ser
+    parcial: com diagonal nula, só esses GL (outro mecanismo ao mesmo tempo aparece depois de corrigir este); GL de nó
+    escravo de ligação rígida aparece no mestre (o escravo é eliminado na transformação)."""
     diag = kl.diagonal()
     ruins = np.flatnonzero(~np.isfinite(diag) | (diag <= 0.0))
     if ruins.size:

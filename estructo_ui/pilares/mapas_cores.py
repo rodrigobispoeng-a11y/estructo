@@ -1,6 +1,6 @@
 """Mapas de cores das tensões nos visualizadores do pilar (critério `pilares_mapa_cores_tensoes`).
 
-A ordem é a do critério: 0 Estructo (claro ao petróleo, a identidade do Conceito A), 1 Viridis, 2 Turbo, 3 Inferno,
+Os nomes são as opções do critério: 0 Estructo (claro ao petróleo, a identidade do Conceito A), 1 Viridis, 2 Turbo, 3 Inferno,
 4 Cividis e 5 Magma (mapas que vêm com o pyqtgraph, MIT; perceptualmente uniformes, salvo o Turbo).
 """
 from __future__ import annotations
@@ -25,4 +25,5 @@ def mapa(indice: float) -> pg.ColorMap:
 def indice_do_criterio(sobrescritas=(), norma: str = "NBR 6118:2023 + Emenda 2026", **escopo) -> int:
     from estructo.criterios import valor_efetivo
 
-    return int(valor_efetivo("pilares_mapa_cores_tensoes", sobrescritas, norma, **escopo).valor)
+    nome = valor_efetivo("pilares_mapa_cores_tensoes", sobrescritas, norma, **escopo).valor
+    return NOMES.index(nome) if nome in NOMES else 0

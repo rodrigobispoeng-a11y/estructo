@@ -14,7 +14,7 @@ from estructo.pilares.esbeltez import (
     analisar_direcao,
     momento_minimo,
 )
-from estructo.pilares.opcoes import OpcoesPilar, chave_bitola, opcoes_dos_criterios
+from estructo.pilares.opcoes import OpcoesPilar, opcoes_dos_criterios
 
 
 def test_padroes_iguais_aos_dos_motores():
@@ -30,13 +30,15 @@ def test_padroes_iguais_aos_dos_motores():
     with pytest.raises(ValueError):
         momento_minimo(1000.0, 0.30, (0.010, 0.03))               # o motor também recusa abaixo da norma
     pilares = [d for d in cr.CATALOGO if d.chave.startswith("pilares_")]
-    assert len(pilares) == 16 and all("Pilares" in d.elementos for d in pilares)
+    assert len(pilares) == 9 and all("Pilares" in d.elementos for d in pilares)
 
 
 def test_sobrescritas_mudam_as_opcoes_e_o_calculo():
-    sob = [Criterio("pilares_alfa_b_caso_d", 1.0), Criterio("pilares_m1d_min_altera_mb", 1.0),
-           Criterio("pilares_m1d_min_parcela_fixa", 0.025), Criterio(chave_bitola(22.0), 0.0),
-           Criterio(chave_bitola(40.0), 0.0), Criterio("pilares_emenda_traspasse", 0.0),
+    sob = [Criterio("pilares_alfa_b_caso_d", "qualquer_extremo"), Criterio("pilares_m1d_min_altera_mb", True),
+           Criterio("pilares_m1d_min_parcela_fixa", 0.025),
+           Criterio("pilares_bitolas_longitudinais", (10.0, 12.5, 16.0, 20.0, 25.0, 32.0, 40.0)),
+           Criterio("bitolas_disponiveis", (5.0, 6.3, 8.0, 10.0, 12.5, 16.0, 20.0, 22.0, 25.0, 32.0)),   # sem 40
+           Criterio("pilares_emenda_traspasse", False),
            Criterio("pilares_tolerancia_vertice", 1.5), Criterio("pilares_gama_f_max_m0", 1.6)]
     o = opcoes_dos_criterios(sob)
     assert o.caso_d == CASO_D_QUALQUER_EXTREMO and o.altera_mb_tqs and not o.emenda_traspasse
@@ -56,7 +58,9 @@ def test_sobrescritas_mudam_as_opcoes_e_o_calculo():
 
 
 def test_sem_bitola_recusa():
-    sob = [Criterio(chave_bitola(b), 0.0) for b in OpcoesPilar().bitolas]
+    # interseção vazia: o pilar só com 32 e 40 e o escritório sem eles
+    sob = [Criterio("pilares_bitolas_longitudinais", (32.0, 40.0)),
+           Criterio("bitolas_disponiveis", (5.0, 6.3, 8.0, 10.0, 12.5, 16.0, 20.0, 25.0))]
     with pytest.raises(ValueError):
         opcoes_dos_criterios(sob)
 
@@ -66,11 +70,11 @@ def test_sobrescrita_por_escopo_vale_a_mais_especifica():
     sob = [Criterio("pilares_tolerancia_vertice", 1.5),
            Criterio("pilares_tolerancia_vertice", 1.75, escopo="edifício", alvo="E1"),
            Criterio("pilares_tolerancia_vertice", 2.0, escopo="elemento", alvo="P1"),
-           Criterio(chave_bitola(12.5), 0.0, escopo="edifício", alvo="E1"),
-           Criterio(chave_bitola(16.0), 0.0, escopo="elemento", alvo="P1")]   # escopo não aceito: ignorada
+           Criterio("pilares_bitolas_longitudinais", (10.0, 16.0, 20.0), escopo="edifício", alvo="E1"),
+           Criterio("pilares_bitolas_longitudinais", (20.0,), escopo="elemento", alvo="P1")]   # escopo não aceito
     assert opcoes_dos_criterios(sob).fator_vertice == 1.5
     assert opcoes_dos_criterios(sob, edificio="E2").fator_vertice == 1.5
     e1 = opcoes_dos_criterios(sob, edificio="E1")
-    assert e1.fator_vertice == 1.75 and 12.5 not in e1.bitolas and 16.0 in e1.bitolas
+    assert e1.fator_vertice == 1.75 and e1.bitolas == (10.0, 16.0, 20.0)
     p1 = opcoes_dos_criterios(sob, edificio="E1", elemento="P1")
-    assert p1.fator_vertice == 2.0 and 12.5 not in p1.bitolas and 16.0 in p1.bitolas
+    assert p1.fator_vertice == 2.0 and p1.bitolas == (10.0, 16.0, 20.0)

@@ -12,15 +12,10 @@ from dataclasses import dataclass
 from estructo.pilares.arranjos import BITOLAS_PADRAO
 from estructo.pilares.esbeltez import (
     CASO_D_MAIOR_EXTREMO,
-    CASO_D_QUALQUER_EXTREMO,
     M1D_MIN_COEF,
 )
 
 NORMA_PADRAO = "NBR 6118:2023 + Emenda 2026"
-
-
-def chave_bitola(bitola_mm: float) -> str:
-    return "pilares_bitola_" + str(float(bitola_mm)).replace(".", "_")
 
 
 @dataclass(frozen=True)
@@ -54,14 +49,15 @@ def opcoes_dos_criterios(sobrescritas=(), norma: str = NORMA_PADRAO, **escopo) -
     def v(chave):
         return valor_efetivo(chave, sobrescritas, norma, **escopo).valor
 
-    bitolas = tuple(b for b in BITOLAS_PADRAO if v(chave_bitola(b)) >= 0.5)
+    escritorio = set(v("bitolas_disponiveis"))            # preferência geral do escritório (P.8a)
+    bitolas = tuple(b for b in sorted(v("pilares_bitolas_longitudinais")) if b in escritorio)
     if not bitolas:
-        raise ValueError("nenhuma bitola longitudinal disponível nos critérios de pilares")
+        raise ValueError("nenhuma bitola longitudinal disponível nos critérios de pilares e do escritório")
     return OpcoesPilar(
-        caso_d=CASO_D_QUALQUER_EXTREMO if v("pilares_alfa_b_caso_d") >= 0.5 else CASO_D_MAIOR_EXTREMO,
-        altera_mb_tqs=v("pilares_m1d_min_altera_mb") >= 0.5,
+        caso_d=v("pilares_alfa_b_caso_d"),
+        altera_mb_tqs=v("pilares_m1d_min_altera_mb"),
         m1d_min_coef=(v("pilares_m1d_min_parcela_fixa"), v("pilares_m1d_min_parcela_h")),
         gama_f_max_m0=v("pilares_gama_f_max_m0"),
-        emenda_traspasse=v("pilares_emenda_traspasse") >= 0.5,
+        emenda_traspasse=v("pilares_emenda_traspasse"),
         fator_vertice=v("pilares_tolerancia_vertice"),
         bitolas=bitolas)

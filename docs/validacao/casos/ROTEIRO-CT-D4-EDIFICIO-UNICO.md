@@ -17,6 +17,8 @@ Croqui: `CT-D4-croqui.png` (nesta pasta).
 | Piso 2, nervurada com três capitéis (2,20 centrado, 1,60 centrado, 2,20 deslocado) | D-99: linhas e larguras da grelha no capitel; trecho maciço junto da viga | Análise |
 | Escada reta da Fundação ao Piso 1 | D-114 (escada na grelha ou só como carga) e D-115 (peso próprio do lance) | Volumetria |
 | Pilar-parede P6 (20 × 200) numa ponta, que faz a planta girar com o vento em y | D-215: sinal do Mz com valor diferente de zero | Blocos |
+| Piso 3, lajes treliçadas unidirecional e bidirecional e laje PavPlus (pedido de 13/11/2026 01h18) | Grelha, peso próprio e catálogo dos tipos que o escritório mais usa (D-95, D-96, D-99 para a treliçada; PavPlus sem dúvida aberta ainda) | Análise e Lajes |
+| Shaft atravessando os três pisos e furos em cada tipo de laje (pedido de 13/11/2026 01h19) | Como o TQS trata aberturas na grelha, no peso próprio, nas cargas e na punção | Análise e Lajes |
 | Opcional: blocos sobre estacas no P3 e no P8 | Referência do TQS para a frente de blocos (D-200 a D-213) | Blocos |
 
 ## 2. Lançamento
@@ -24,11 +26,12 @@ Croqui: `CT-D4-croqui.png` (nesta pasta).
 Igual ao CT-D1 salvo o que está aqui: C30, CA-50, granito, cargas em tf e tf/m², **critérios no padrão** (não mudar
 nenhum), peso próprio ligado.
 
-- **Pavimentos:** Fundação (0,00), Piso 1 (3,00) e Piso 2 (6,00, cobertura). Pé-direito 3,00 nos dois.
+- **Pavimentos:** Fundação (0,00), Piso 1 (3,00), Piso 2 (6,00) e Piso 3 (9,00, cobertura). Pé-direito 3,00 nos três.
 - **Pilares** em malha de 5 × 3 eixos, x = 0, 5, 10, 15, 20 e y = 0, 5, 10 (vãos de 5,00 m), numerados P1 a P5 em
-  y = 0, P6 a P10 em y = 5 e P11 a P15 em y = 10. Todos 30 × 30, da Fundação ao Piso 2, base no padrão, **exceto o P6**,
+  y = 0, P6 a P10 em y = 5 e P11 a P15 em y = 10. Todos 30 × 30, da Fundação ao Piso 3, base no padrão, **exceto o P6**,
   que é um pilar-parede de **20 (x) × 200 (y)** centrado em (0; 5), lançado como pilar comum, sem discretizar.
-- **Vigas:** só as de borda, 15 × 50, no contorno dos dois pisos (y = 0, y = 10, x = 0, x = 20). Nenhuma viga interna.
+- **Vigas:** as de borda, 15 × 50, no contorno dos três pisos (y = 0, y = 10, x = 0, x = 20). Nos Pisos 1 e 2, nenhuma
+  viga interna; no Piso 3, duas (ver abaixo).
 - **Piso 1:** laje lisa maciça de 20 cm em todo o painel de 20 × 10 m. Cargas: permanente 0,20 tf/m², acidental
   0,30 tf/m².
 - **Piso 2:** laje nervurada em todo o painel, com uma fôrma de **60 × 60** do catálogo do TQS e nervuras a 0° e 90°
@@ -37,6 +40,27 @@ nenhum), peso próprio ligado.
   - P8: 1,60 × 1,60 m centrado no pilar;
   - P9: 2,20 × 2,20 m com o centro em (15,30; 5,00), ou seja, deslocado 0,30 m em +x.
   Cargas: permanente 0,20 tf/m², acidental 0,30 tf/m².
+- **Piso 3:** vigas internas 15 × 50 em y = 5 (de x = 0 a 10) e em x = 10 (de y = 0 a 10). Três lajes:
+  - L1 (x 0 a 10, y 0 a 5): **treliçada unidirecional**, vigotas na direção y (vão de 5 m), enchimento e altura
+    que o escritório usa (anotar o nome no catálogo);
+  - L2 (x 0 a 10, y 5 a 10): **treliçada bidirecional**, mesmo enchimento;
+  - L3 (x 10 a 20, y 0 a 10): **PavPlus** (sistema da Impacto Protensão: laje lisa nervurada protendida, cubetas
+    61 × 61 cm). No TQS: laje nervurada T com a fôrma do fabricante Impacto do catálogo (V21 em diante), **h = 10 +
+    capa 10 = 20 cm** (ou a altura que o escritório mais usa; anotar). Distribuir as cubetas e **retirar as cubetas em
+    volta do P9** para formar a região maciça sobre o pilar, como o escritório faz (sugestão: 4 × 4 módulos, 2,44 ×
+    2,44 m, centrada no P9). Junto das vigas de borda, a modulação ajusta como de costume.
+  - **Protensão da L3 (opcional, se o módulo de lajes protendidas estiver à mão):** RPU e RTE como no padrão do
+    escritório, com cabos concentrados na faixa do P9 numa direção e distribuídos na outra. Se ficar de fora, a L3
+    vai só com a armadura passiva, e a parte de protensão fica para outra rodada. O P9 fica dentro dela, sem viga. Se o
+    PavPlus exigir viga ou capitel, fazer como no escritório e anotar.
+  Cargas: permanente 0,20 tf/m², acidental 0,30 tf/m² nas três.
+- **Aberturas:**
+  - shaft de 1,20 (x) × 0,80 (y) m, de x = 12,00 a 13,20 e y = 7,50 a 8,30, nos três pisos (laje lisa, nervurada e
+    PavPlus);
+  - Piso 1: furo de 0,20 × 0,20 m com a borda a 0,30 m da face direita do P8 (x = 10,45 a 10,65, y = 4,90 a 5,10),
+    para ver o efeito na punção;
+  - Piso 2: furo de 0,60 (x) × 1,20 (y) m que corta nervuras, de x = 6,50 a 7,10 e y = 1,80 a 3,00;
+  - Piso 3: furo de 0,60 × 0,60 m que corta vigotas na L1, de x = 3,00 a 3,60 e y = 2,80 a 3,40.
 - **Escada** reta de um lance, da Fundação ao Piso 1, fora da planta, junto da viga de y = 0: largura 1,20 m, de x = 2,00
   a 3,20, subindo de y = −4,48 (cota 0) até y = 0 (cota 3,00). Espelho 17,6 cm (17 espelhos), piso 28 cm (16 pisos),
   laje de 10 cm. Apoio embaixo no terreno (cota 0, se o TQS pedir) e em cima na viga de y = 0. Carga acidental de
@@ -48,7 +72,7 @@ nenhum), peso próprio ligado.
 
 ## 3. Processamento
 
-1. Processamento global com tudo: grelha dos dois pisos, pórtico espacial (ELU e ELS), vigas, pilares e lajes. Se
+1. Processamento global com tudo: grelha dos três pisos, pórtico espacial (ELU e ELS), vigas, pilares e lajes. Se
    lançou os blocos, também as fundações.
 2. Pórtico-TQS → **Planta de cargas**, com os casos simples **2 a 12** marcados (peso próprio, permanentes,
    acidentais, quatro ventos e quatro desaprumos), as seis colunas (Fx, Fy, Fz, Mx, My, Mz), sistema Global, sem
@@ -113,6 +137,45 @@ CT-D1: **Mz da planta = −MZ da listagem**, agora com valor diferente de zero, 
 
 Se as fundações forem lançadas: as listagens dos blocos do P3 e do P8 (reações nas estacas, bielas, armaduras) e o
 `ESFORCOS-ATUANTES`. Esses números servem de referência do TQS para a frente de blocos.
+
+### 5.6 Treliçadas e PavPlus (Piso 3)
+
+No `.GRE` do Piso 3: as barras da L1 (só na direção das vigotas, ou também na transversal, e com que inércia e divisor:
+o NERVURA.DAT traz um divisor especial de 200 para a treliçada), as da L2 nas duas direções, e as da L3. No LDF do
+Piso 3: o tipo de cada laje, o nome no catálogo (ENCHTRE.DAT e FABNER.DAT vêm junto na pasta) e o peso próprio.
+Nos critérios e nas listagens de lajes: como o TQS arma e verifica cada tipo (a frente de lajes usa isso no L.10).
+
+O que se espera, para conferir:
+- Treliçada unidirecional: barras de vigota a cada intereixo do catálogo, com a seção T (vigota mais capa) do
+  catálogo; na transversal, ou nenhuma barra, ou barras de capa com a rigidez dividida pelo divisor especial.
+- Treliçada bidirecional: barras nas duas direções, com as nervuras transversais moldadas no local.
+- Peso próprio por m² igual ao do catálogo (volume de concreto da vigota e da capa mais o enchimento). O agente
+  calcula depois de ler o nome da peça.
+- PavPlus: no TQS é laje nervurada com catálogo próprio (Eng. Rodrigo, 13/11/2026 01h21). Vale o caminho da D-99:
+  ler a fôrma no FABNER.DAT da pasta do edifício (nome, capa, altura, intereixo e larguras), conferir a inércia da
+  nervura no `.GRE` e o peso próprio pelos vazios. Ela entra no leitor de catálogo (D-96) como mais uma fôrma.
+  Oráculo independente, a tabela do fabricante (Manual de Boas Práticas do Sistema PavPlus, Impacto Protensão, 2021,
+  tabela 2; cópia só na pasta privada, `privado/REF-LAJES/`), para h = 10 e capa 10 (ht = 20 cm): área da nervura
+  750 cm², CG a 13,2 cm da face inferior, nervura com 12,5 / 14 / 15,5 cm (inferior, média, superior), **inércia
+  equivalente à de uma maciça de 15,0 cm** e consumo de concreto de uma maciça de 14,1 cm (352 kg/m² de peso próprio).
+  Por intereixo de 0,61 m, a inércia esperada da barra de nervura é 0,61 × 0,15³/12 = 1,72·10⁻⁴ m⁴, e o peso próprio da
+  região nervurada é 0,352 tf/m². A região maciça sobre o P9 deve virar barras maciças de 20 cm, como o capitel da D-99
+  (ver se o TQS aplica os divisores de capitel 1,6 e 6 nela).
+- Protensão (se lançada): ler as RPU, as RTE e os cabos (as listagens de lajes protendidas do TQS) para a frente de
+  protensão (G13). Não entra na comparação de grelha desta rodada.
+
+### 5.7 Aberturas
+
+Em cada piso, no `.GRE` e no LDF: se a grelha tira os nós e as barras de dentro da abertura, se põe barras de borda
+(e com que seção), se tira a carga distribuída e o peso próprio da área da abertura, e como o shaft aparece no
+pórtico (que não deve mudar). No P8 do Piso 1, a verificação de punção do TQS deve descontar do perímetro crítico
+o trecho que o furo esconde (NBR 6118, seção 19.5, abertura junto ao pilar): o furo de 0,20 fica a 0,30 da face, dentro de 8d. Ler o
+perímetro u na listagem de punção do P8 e comparar com o P7 e o P9, que não têm furo.
+
+Conta da punção à mão (laje de 20 cm, d ≈ 0,16 m): contorno C' do P8 a 2d = 0,32 m da face, u = 4 × 0,30 + 2π × 0,32 =
+3,21 m. As retas que saem do centro do pilar e tocam os cantos do furo fazem ±atan(0,10/0,45) = ±12,5°. No
+trecho reto do C', em x = 0,15 + 0,32 = 0,47 m do centro, elas cortam 2 × 0,47 × tan 12,5° = 0,21 m. Então u ≈ 3,00 m
+no P8, contra 3,21 m no P7 e no P9.
 
 ## 6. Rodadas extras (opcionais, só se der tempo)
 

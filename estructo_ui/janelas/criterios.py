@@ -10,6 +10,8 @@ com sobrescrita. Filtrar só esconde linhas: nada fora do filtro é perdido.
 
 Pedidos do Eng. Rodrigo de 08/11/2026 (referência: editor de critérios do TQS): à esquerda, a árvore separa os
 critérios por elemento (Gerais, Análise, Vigas, Pilares, Lajes, Fundações, Formas, Armações, Desenho, Plotagem);
+P.8a (regra geral de 13/11/2026): as categorias ficam dentro de grupos, e o critério tem tipo (número, escolha, sim/não,
+lista, texto, cor, fonte), cada um com o seu editor de valor;
 "+ Edifício" põe um edifício do projeto numa coluna ao lado do Padrão, com o valor efetivo nele e as diferenças
 em destaque.
 """
@@ -37,6 +39,7 @@ ESCOPOS_NA_TELA = ("escritório", "edifício", "pavimento")   # elementos ainda 
 COLUNAS_LISTA = ("Critério", "Valor efetivo", "Padrão", "Faixa", "Item (NBR 6118)", "Sobrescritas", "De onde vem")
 TODOS, ALTERADOS, ASSUNTO = "todos", "alterados", "assunto"
 TODAS_CATEGORIAS = "Todos os critérios"
+PREFIXO_GRUPO = "grupo:"
 AVISO_2014 = ("Perfil NBR 6118:2014 só para validar contra o TQS (V22/V23/V25 usam 2014). "
               "Projeto novo usa a NBR 6118:2023 + Emenda 2026.")
 
@@ -45,6 +48,24 @@ def _num(v: float) -> str:
     if v and abs(v) < 1e-3:                       # S.3g: J do pilar poligonal (1·10⁻⁵ m⁴) não pode aparecer como 0,000
         return f"{v:.3e}".replace(".", ",")
     return formatar_numero(v, 3 if v < 10 else 0)
+
+
+def _coluna_valor(d: cr.DefinicaoCriterio) -> Coluna:
+    """P.8a: coluna do valor conforme o tipo do critério (número com faixa; escolha e sim/não em lista; os demais em
+    texto, conferido ao montar as sobrescritas)."""
+    if d.tipo == "número":
+        return Coluna("valor", f"Valor ({_num(d.minimo)} a {_num(d.maximo)})", grandeza=d.grandeza,
+                      casas=3, minimo=d.minimo, maximo=d.maximo, obrigatorio=True)
+    if d.tipo == "escolha":
+        return Coluna("valor", "Valor", opcoes=tuple(d.opcoes))
+    if d.tipo == "sim/não":
+        return Coluna("valor", "Valor", opcoes=("sim", "não"))
+    dica = {"lista": "separe com ;", "cor": "#RRGGBB", "fonte": "nome", "texto": "texto"}[d.tipo]
+    return Coluna("valor", f"Valor ({dica})")
+
+
+def _texto_valor(d: cr.DefinicaoCriterio, v) -> str:
+    return _num(v) if d.tipo == "número" and isinstance(v, (int, float)) else cr.formatar_valor(d, v)
 
 
 class SubstituirCriterios(QUndoCommand):
@@ -99,15 +120,24 @@ class JanelaCriterios(QDialog):
         raiz.setData(0, Qt.ItemDataRole.UserRole, TODAS_CATEGORIAS)
         self.arvore.addTopLevelItem(raiz)
         self.itens_categoria: dict[str, QTreeWidgetItem] = {TODAS_CATEGORIAS: raiz}
-        for categoria in cr.CATEGORIAS:
-            n = len(cr.da_categoria(categoria))
-            item = QTreeWidgetItem([f"{categoria} ({n})" if n else f"{categoria} (vazio)"])
-            item.setData(0, Qt.ItemDataRole.UserRole, categoria)
-            if not n:
-                item.setForeground(0, QBrush(QColor(CORES.texto_desabilitado)))
-                item.setToolTip(0, "Os critérios deste elemento entram com o motor correspondente.")
-            raiz.addChild(item)
-            self.itens_categoria[categoria] = item
+        # P.8a: categorias dentro de grupos (regra geral de 13/11/2026)
+        self.itens_grupo: dict[str, QTreeWidgetItem] = {}
+        for grupo, categorias in cr.GRUPOS:
+            n_grupo = len(cr.do_grupo(grupo))
+            item_grupo = QTreeWidgetItem([f"{grupo} ({n_grupo})" if n_grupo else f"{grupo} (vazio)"])
+            item_grupo.setData(0, Qt.ItemDataRole.UserRole, PREFIXO_GRUPO + grupo)
+            raiz.addChild(item_grupo)
+            self.itens_grupo[grupo] = item_grupo
+            for categoria in categorias:
+                n = len(cr.da_categoria(categoria))
+                item = QTreeWidgetItem([f"{categoria} ({n})" if n else f"{categoria} (vazio)"])
+                item.setData(0, Qt.ItemDataRole.UserRole, categoria)
+                if not n:
+                    item.setForeground(0, QBrush(QColor(CORES.texto_desabilitado)))
+                    item.setToolTip(0, "Os critérios desta categoria entram com o item correspondente.")
+                item_grupo.addChild(item)
+                self.itens_categoria[categoria] = item
+            item_grupo.setExpanded(True)
         raiz.setExpanded(True)
         self.arvore.setCurrentItem(raiz)
         self.arvore.setMinimumWidth(190)
@@ -190,8 +220,7 @@ class JanelaCriterios(QDialog):
             escopos = tuple(e for e in d.escopos if e in ESCOPOS_NA_TELA)
             colunas = [Coluna("escopo", "Escopo", opcoes=escopos),
                        Coluna("alvo", "Edifício ou pavimento", opcoes=opcoes_alvo),
-                       Coluna("valor", f"Valor ({_num(d.minimo)} a {_num(d.maximo)})", grandeza=d.grandeza,
-                              casas=3, minimo=d.minimo, maximo=d.maximo, obrigatorio=True),
+                       _coluna_valor(d),
                        Coluna("quem", "Alterado por / em", editavel=False)]
             tabela = TabelaEditavel(colunas, [self._linha(c) for c in originais.get(d.chave, [])])
             tabela.setObjectName(f"sobrescritas_{d.chave}")
@@ -252,7 +281,9 @@ class JanelaCriterios(QDialog):
     def _linha(self, c: Criterio) -> dict:
         alvo = "—" if c.escopo == "escritório" else self.alvos.get(c.escopo, {}).get(c.alvo, c.alvo)
         quem = " em ".join(x for x in (c.autor, c.data) if x)
-        return {"escopo": c.escopo, "alvo": alvo, "valor": float(c.valor), "quem": quem, "id": c.id}
+        d = cr.POR_CHAVE.get(c.chave)
+        valor = float(c.valor) if d is None or d.tipo == "número" else cr.formatar_valor(d, c.valor)
+        return {"escopo": c.escopo, "alvo": alvo, "valor": valor, "quem": quem, "id": c.id}
 
     def _id_do_alvo(self, escopo: str, nome: str, original: Criterio | None = None) -> str:
         if escopo == "escritório":
@@ -272,7 +303,14 @@ class JanelaCriterios(QDialog):
                 escopo = str(linha.get("escopo") or "escritório")
                 valor = linha.get("valor")
                 original = self._originais.get(linha.get("id"))
-                c = Criterio(d.chave, valor if isinstance(valor, float) else float("nan"), escopo,
+                if d.tipo == "número":
+                    valor = valor if isinstance(valor, float) else float("nan")
+                else:
+                    try:
+                        valor = cr.ler_valor(d, str(valor or ""))
+                    except ValueError:
+                        valor = str(valor or "")   # inválido: a validação do projeto acusa e o OK fica desligado
+                c = Criterio(d.chave, valor, escopo,
                              self._id_do_alvo(escopo, str(linha.get("alvo") or "—"), original))
                 if original is not None:
                     c.id = original.id
@@ -285,7 +323,7 @@ class JanelaCriterios(QDialog):
 
     def chaves_alteradas(self) -> set[str]:
         def assinatura(lista):
-            return sorted((c.chave, c.escopo, c.alvo, c.valor) for c in lista)
+            return sorted((c.chave, c.escopo, c.alvo, repr(c.valor)) for c in lista)
         novos = self.criterios()
         chaves = {c.chave for c in novos} | {c.chave for c in self.projeto.criterios}
         alteradas = {k for k in chaves
@@ -303,7 +341,12 @@ class JanelaCriterios(QDialog):
         modo = self.filtro.currentData()
         criterios = self.criterios()
         categoria = self.categoria_atual()
-        da_categoria = None if categoria == TODAS_CATEGORIAS else set(cr.da_categoria(categoria))
+        if categoria == TODAS_CATEGORIAS:
+            da_categoria = None
+        elif categoria.startswith(PREFIXO_GRUPO):
+            da_categoria = set(cr.do_grupo(categoria[len(PREFIXO_GRUPO):]))
+        else:
+            da_categoria = set(cr.da_categoria(categoria))
         for r, d in enumerate(cr.CATALOGO):
             if modo == ASSUNTO:
                 mostrar = d.chave in self._chaves_assunto
@@ -323,7 +366,7 @@ class JanelaCriterios(QDialog):
                 self.lista.selectRow(atual)
             self._mostrar_sobrescritas(atual)
         elif da_categoria is not None and not da_categoria:
-            self.grupo_sobrescritas.setTitle(f"{categoria}: ainda sem critérios no catálogo")
+            self.grupo_sobrescritas.setTitle(f"{categoria.removeprefix(PREFIXO_GRUPO)}: ainda sem critérios no catálogo")
         elif modo == ALTERADOS:
             self.grupo_sobrescritas.setTitle("Nenhum critério alterado do padrão neste projeto")
         else:
@@ -335,6 +378,9 @@ class JanelaCriterios(QDialog):
 
     def mostrar_categoria(self, categoria: str) -> None:
         self.arvore.setCurrentItem(self.itens_categoria[categoria])
+
+    def mostrar_grupo(self, grupo: str) -> None:
+        self.arvore.setCurrentItem(self.itens_grupo[grupo])
 
     # --- comparação com o padrão -------------------------------------------------------
     def _montar_menu_comparar(self) -> None:
@@ -373,7 +419,8 @@ class JanelaCriterios(QDialog):
     def adicionar(self) -> None:
         d = cr.POR_CHAVE[self.chave_atual()]
         tabela = self.tabelas[d.chave]
-        tabela.modelo.adicionar_linha({"escopo": "escritório", "alvo": "—", "valor": d.padrao, "quem": "", "id": ""})
+        valor = d.padrao if d.tipo == "número" else cr.formatar_valor(d, d.padrao)
+        tabela.modelo.adicionar_linha({"escopo": "escritório", "alvo": "—", "valor": valor, "quem": "", "id": ""})
         tabela.selectRow(tabela.modelo.rowCount() - 1)
 
     def remover(self) -> None:
@@ -403,20 +450,20 @@ class JanelaCriterios(QDialog):
         for r, d in enumerate(cr.CATALOGO):
             for k, ident in enumerate(self.comparados):
                 valor = cr.valor_efetivo(d.chave, criterios, norma, edificio=ident).valor
-                item = QTableWidgetItem(_num(valor))
+                item = QTableWidgetItem(_texto_valor(d, valor))
                 item.setTextAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
                 if d.chave in diferencas[ident]:
                     item.setBackground(destaque)
                     fonte = item.font()
                     fonte.setBold(True)
                     item.setFont(fonte)
-                    item.setToolTip(f"Difere do padrão ({_num(d.padrao)})")
+                    item.setToolTip(f"Difere do padrão ({_texto_valor(d, d.padrao)})")
                 else:
                     item.setToolTip("Igual ao padrão")
                 self.lista.setItem(r, 3 + k, item)
             efetivo = cr.valor_efetivo(d.chave, criterios, norma, nomes=self.nomes)
             n = sum(1 for c in criterios if c.chave == d.chave)
-            textos = (d.rotulo, _num(efetivo.valor), _num(d.padrao), f"{_num(d.minimo)} a {_num(d.maximo)}",
+            textos = (d.rotulo, _texto_valor(d, efetivo.valor), _texto_valor(d, d.padrao), cr.faixa_texto(d),
                       d.item, str(n) if n else "—",
                       efetivo.origem + (" (há valores por edifício/pavimento)" if
                                         any(c.chave == d.chave and c.escopo != "escritório" for c in criterios) else ""))

@@ -69,7 +69,7 @@ def test_abas_da_secao_e_do_metodo_geral():
     assert "ELU" in v.secao_elu.info.text() and v.secao_elu.grafico.imagem is not None
     # mapa de cores: o padrão vem do critério de Pilares (0, Estructo); trocar na janela redesenha com a escala
     from estructo.criterios import POR_CHAVE
-    assert v.mapa_cores.currentIndex() == int(POR_CHAVE["pilares_mapa_cores_tensoes"].padrao) == 0
+    assert v.mapa_cores.currentIndex() == 0 and POR_CHAVE["pilares_mapa_cores_tensoes"].padrao == "Estructo"
     v.mapa_cores.setCurrentIndex(1)
     app.processEvents()
     g = v.secao_elu.grafico

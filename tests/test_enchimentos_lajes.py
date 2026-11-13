@@ -616,3 +616,19 @@ def test_trocar_para_macica_tira_os_blocos():
     assert laje.tipo == "Maciça" and laje.nervura is None
     hist.desfazer()
     assert laje.tipo == "Treliçada" and len(laje.nervura.vazios) == n and len(laje.nervura.justapostas) == 1
+
+
+def test_nervurada_cubeta_curta_junto_do_shaft_sai():
+    # Pedido de 13/11/2026 14h45 (as regras do shaft também na nervurada). Cubeta T80 (vazio 0,70 embaixo e 0,60 em
+    # cima, pegada 0,70, média 0,65), laje 5 × 4 centralizada (x 0,5 … 4,5; y 0,8 … 3,2), recorte livre, sem faixa.
+    # Shaft 1,0–1,6 × 1,0–3,0: a coluna x = 1,3 (0,95–1,65) perde [1,0; 1,6] e fica com 0,95–1,0 (0,05 < 0,10 do
+    # recorte mínimo: maciço) e 1,6–1,65 (idem). Coluna x = 0,5 (0,15–0,85): não encosta (zona até 0,99). Coluna 2,1
+    # (1,75–2,45): não encosta (zona a partir de 1,61). Shaft 1,0–1,5: sobra 1,5–1,65 = 0,15 de pegada, largura média
+    # que fica 0,15 − 0,35 + 0,325 = 0,125 < 0,5 · 0,65: sai com a fração 0,5 e fica com a fração 0.
+    base = dict(fracionamento="recorte livre", faixa_abertura=0.0)
+    shaft = [(1.0, 1.0), (1.5, 1.0), (1.5, 3.0), (1.0, 3.0)]
+    com = _centros(en.distribuir(RET, CUBETA, 0.0, en.CriteriosDistribuicao(**base), furos=[shaft]))
+    sem = _centros(en.distribuir(RET, CUBETA, 0.0, en.CriteriosDistribuicao(**base, fracao_minima_abertura=0.0),
+                                 furos=[shaft]))
+    # (nas fileiras y = 1,2 e 2,8 a sobra não é retângulo: maciço; só a da fileira 2,0 aparece)
+    assert set(sem) - set(com) == {(1.575, 2.0)}

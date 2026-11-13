@@ -521,8 +521,8 @@ CATALOGO: tuple[DefinicaoCriterio, ...] = (
                       "Eng. Rodrigo, 13/11/2026 14h27 e 14h32: faixa maciça obrigatória, de pelo menos 20 cm (D-320)",
                       _ENCH_ESC, ()),
     DefinicaoCriterio("lajes_enchimento_fracao_minima_abertura",
-                      "Enchimentos (unidirecional): bloco cortado junto da abertura com menos que esta fração do "
-                      "comprimento é suprimido", "Lajes: enchimentos", 0.5, 0.0, 1.0, "adimensional",
+                      "Enchimentos: bloco ou cubeta cortado junto do shaft com menos que esta fração da medida inteira "
+                      "é suprimido", "Lajes: enchimentos", 0.5, 0.0, 1.0, "adimensional",
                       "Eng. Rodrigo, 13/11/2026 14h35: menos da metade sai, maciço em volta da abertura (D-320)",
                       _ENCH_ESC, ()),
     DefinicaoCriterio("lajes_enchimento_nervura_abertura",

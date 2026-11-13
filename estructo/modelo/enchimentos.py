@@ -445,7 +445,7 @@ def distribuir(contorno: Sequence[Ponto], forma: FormaNervura, angulo: float = 0
             if parte:
                 faixas.append((a, b, parte, "da direita" if (a + b) / 2 < meio else "a partir do canto"))
     zona = []                                       # pedido de 13/11/2026 14h35: vizinhança das aberturas
-    if forma.tipo != "bidirecional" and criterios.fracao_minima_abertura > 0:
+    if criterios.fracao_minima_abertura > 0:        # treliçada e nervurada (pedido de 14h45)
         zona = [c for f in furos_locais for c in _offset(f, d_furos + 0.01)]
     saida = []
     for a, b, regiao, alinhamento in faixas:
@@ -457,6 +457,34 @@ def distribuir(contorno: Sequence[Ponto], forma: FormaNervura, angulo: float = 0
             xs_ = _pontas(xs_, a, b, px, ex)
         saida += _na_faixa(ys_, xs_, ex, ey, px, py, regiao, forma, angulo, centro, criterios, inteiras, zona)
     return saida
+
+
+def _curta_junto_da_abertura(forma, centro, mx, my, ly, fracao, zona) -> bool:
+    """Peça cortada junto de shaft com menos que `fracao` da medida inteira em alguma direção (pedidos de 13/11/2026
+    14h35 e 14h45: sai, e fica um maciço em volta da abertura). Medidas nos termos do `VazioLaje` (larguras médias;
+    na unidirecional, comprimento em x)."""
+    if not zona or fracao <= 0:
+        return False
+    inteira_y = (forma.vazio_inferior_x + forma.vazio_superior_x) / 2
+    if forma.tipo == "bidirecional":
+        inteira_x = (forma.vazio_inferior_y + forma.vazio_superior_y) / 2
+    else:
+        inteira_x = forma.comprimento
+    curta = (mx and mx < fracao * inteira_x - 1e-9) or (my and my < fracao * inteira_y - 1e-9)
+    if not curta:
+        return False
+    ex, ey = pegada(forma)
+
+    def pegada_cortada(m, inferior, superior):          # inverso de `_medida_cortada`
+        return m + max(inferior, superior) / 2 - (inferior + superior) / 4
+    if not mx:
+        lx = ex
+    elif forma.tipo == "bidirecional":
+        lx = pegada_cortada(mx, forma.vazio_inferior_y, forma.vazio_superior_y)
+    else:
+        lx = mx
+    ly_ = pegada_cortada(my, forma.vazio_inferior_x, forma.vazio_superior_x) if my else ly
+    return _junto_da_abertura(centro, lx, ly_, zona)
 
 
 def _junto_da_abertura(centro, lx, ly, zona) -> bool:
@@ -490,8 +518,8 @@ def _na_faixa(ys_, xs_, ex, ey, px, py, regiao, forma, angulo, centro, criterios
                 for (qx, qy), qmx, qmy in peca:
                     # pedido de 13/11/2026 14h35: bloco cortado junto da abertura com menos que a fração mínima do
                     # comprimento sai (fica um maciço em volta da abertura)
-                    if (qmx and qmx < criterios.fracao_minima_abertura * forma.comprimento - 1e-9
-                            and _junto_da_abertura((qx, qy), qmx, qmy or ly, zona)):
+                    if _curta_junto_da_abertura(forma, (qx, qy), qmx, qmy, ly, criterios.fracao_minima_abertura,
+                                                zona):
                         continue
                     x, y = _girar((qx, qy), angulo, centro)
                     saida.append(VazioLaje((round(x, 6), round(y, 6)), round(qmx, 6), round(qmy, 6)))

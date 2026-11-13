@@ -443,6 +443,12 @@ AJUDA_FUNDACAO_MURO = ("Solo de fundação, para a estabilidade do muro (P.6c8):
                        "<b>φ'</b> do solo de fundação, com o atrito na base tg(2/3·φ') (Das, cap. 8, como o MuroCalc). "
                        "Sem padrão no edifício: vazio = a informar, e o dimensionamento recusa o muro.")
 METODO_DO_EDIFICIO = ""      # o "Do edifício" da escolha do método (None no domínio)
+# P.6c7b: etapas construtivas (D-193 item 5); a tabela abre no botão "Etapas…" (estructo_ui/janelas/etapas_muro.py)
+AJUDA_ETAPAS_MURO = ("Etapas da obra deste muro. Por padrão a laje trava o topo; marque a etapa em que ela ainda não "
+                     "trava (cortina em balanço antes da laje): a Análise calcula essa etapa com o muro em balanço e "
+                     "usa a envoltória (D-193). Sem etapas, vale uma etapa única, travada.")
+ACAO_ETAPAS_MURO = "etapas_muro"
+BOTOES_ETAPAS_MURO = ((ACAO_ETAPAS_MURO, "", "Etapas…"),)   # ícone vazio: o botão mostra o texto
 _ANGULO_MAXIMO = math.radians(89.9)
 
 
@@ -495,12 +501,24 @@ DESCRICAO_MURO = DescricaoObjeto("Muro", "muro_arrimo", (
                   grupo="Solo de fundação", ajuda=AJUDA_FUNDACAO_MURO),
     _sobreposicao("atrito_base", "φ' do solo de fundação (atrito na base)", "angulo", casas=1, maximo=_ANGULO_MAXIMO,
                   grupo="Solo de fundação", ajuda=AJUDA_FUNDACAO_MURO),
+    Propriedade("etapas", "Etapas", "Etapas construtivas", CALCULADO, calcular=lambda o: o.get("resumo_etapas"),
+                ajuda=AJUDA_ETAPAS_MURO, botoes=BOTOES_ETAPAS_MURO),
     Propriedade("area", "Área da seção", "Quantidades", CALCULADO, calcular=lambda o: o.get("area")),
     Propriedade("comprimento", "Comprimento", "Quantidades", CALCULADO, calcular=lambda o: o.get("comprimento")),
     Propriedade("volume", "Volume de concreto", "Quantidades", CALCULADO, calcular=lambda o: o.get("volume")),
 ))
 
-CALCULADOS_MURO = ("talao", "area", "comprimento", "volume")
+CALCULADOS_MURO = ("talao", "area", "comprimento", "volume", "resumo_etapas")
+
+
+def resumo_etapas(etapas) -> str:
+    """P.6c7b: o texto do grupo Etapas construtivas ("Única, travada pela laje"; "3 etapas, 1 em balanço")."""
+    if not etapas:
+        return "Única, travada pela laje"
+    soltas = sum(1 for e in etapas if not getattr(e, "travado_pela_laje", True))
+    n = len(etapas)
+    texto = f"{n} etapa{'s' if n > 1 else ''}"
+    return texto + (f", {soltas} em balanço" if soltas else ", todas travadas pela laje")
 
 
 class AtributosMuro:
@@ -532,6 +550,8 @@ class AtributosMuro:
                 return self._m2(muros_mod.volume(m), "m³") if not muros_mod.validar_muro(m, "muro") else "—"
         except (TypeError, ValueError, ZeroDivisionError, IndexError):
             return "—"
+        if chave == "resumo_etapas":
+            return resumo_etapas(m.etapas)                              # P.6c7b
         if chave == "metodo" and m.metodo is None:
             return METODO_DO_EDIFICIO                                   # P.6c7: a opção "Do edifício"
         return getattr(m, chave, padrao)

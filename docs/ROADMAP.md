@@ -402,14 +402,21 @@ Nenhuma tela mostra esforço, deslocamento ou reação antes do ADR do solver (G
   superposição por snapshot e conjunto, esforços nas estações da barra (esq/dir na carga concentrada), envoltória com
   vetor concomitante, `EsforcoPilar` (base, topo, nó interno) e ação na fundação dos blocos; ELS das vigas pela grelha
   do pavimento (decisão do Eng. Rodrigo de 13/11/2026)
+- [x] S.4b Deslocamento nas estações da barra (pedido da frente de vigas de 13/11/2026, para a flecha da viga pela grelha; a D-287 é da frente de vigas, no PR dela): pontas do trecho deformável pelo
+  offset, Hermite cúbica com os giros mais a parcela das cargas no vão com as pontas presas (Roark, biengastada);
+  recusa momento concentrado, trecho P1 e seção com Iyz
+- [ ] S.4c ELS não linear na grelha (rigidez fissurada, como o TQS), com o `els.py` das vigas (Branson, 17.3.2.1.1)
 - [ ] S.5 Lajes treliçadas e PavPlus na grelha (pedido do Eng. Rodrigo de 13/11/2026: tipos muito usados no escritório),
   modelo analítico como o TQS, consumindo o piso do CT-D4 com esses tipos (V26.8.42; números só na pasta privada):
   - S.5a Treliçada unidirecional: linhas de vigota no intereixo do catálogo (K.3d3a, D-95), seção T da vigota com a capa,
     divisor de torção (200, NERVURA.DAT, K.3d8c2), direção transversal só pela capa ou por nervura de travamento,
     apoio da vigota na viga e no pilar, peso próprio pelo enchimento; conferir malha, inércias e flechas no CT-D4
   - S.5b Treliçada bidirecional (vigotas nas duas direções), se o CT-D4 trouxer
-  - S.5c PavPlus: geometria e inércia equivalentes da seção do sistema como o TQS as lança (tipo de laje e parâmetros
-    a ler no CT-D4, sem decifrar arquivo proprietário; dúvida nova na faixa da Análise se o TQS não documentar)
+  - S.5c PavPlus: lançada no TQS como laje nervurada com catálogo de fôrmas próprio (Eng. Rodrigo, 13/11/2026); é
+    laje lisa nervurada protendida (frente TQS, PR #330): fôrma Impacto 10+10 = 20 cm, cubetas 61 × 61, maciço em volta
+    do pilar; oráculo do fabricante: inércia de maciça de 15 cm (1,72·10⁻⁴ m⁴ por nervura de 0,61 m) e peso próprio de
+    352 kg/m². Na grelha segue a nervurada (K.3d8b) com as fôrmas desse catálogo; conferir no CT-D4. A protensão da
+    laje entra com a Fase W/G13 (avisar a frente de vigas e protensão)
   - S.5d Comparação com o TQS no piso do CT-D4 (esforços e flechas das vigotas, reações nas vigas)
 - [ ] S.3c Primeira comparação com o TQS (K.7c): grelha e pórtico do Mod-Padrão; faltam as cargas da Fundação (pilar sem lance abaixo) e a divergência de cargas do Tipo (≈ 3×, aguarda o Eng. Rodrigo)
 
@@ -860,14 +867,28 @@ Começa com esforços digitados. Dúvidas D-220 a D-239. Exemplos resolvidos de 
     para o núcleo (teste de sinal); força em cada barra no plano de equilíbrio do ELU (`estructo/pilares/contrato.py`;
     3 testes)
   - [ ] U.9b Esforços importados do TQS (G04T) e do Estructo (G04/G06/G09), com a conversão do ADR-0009 na borda
-  - [ ] U.9c Seções de verificação do lance e combinação que governa (D-226)
+  - [x] U.9c Seções de verificação do lance e combinação que governa (D-226) (`estructo/pilares/secoes_lance.py`;
+    topo, base, intermediária, máximo de 1ª ordem com carga no lance, envoltória mínima; 6 testes)
+  - [x] U.9d Zona comprimida da base no arranque, por combinação, para o bloco (D-244, pedido da frente de blocos):
+    plano de deformação, linha neutra, polígonos comprimidos, Rc e o seu ponto em eixos globais e o diagrama do
+    concreto (`contrato.zona_comprimida`, `ArranquePilar.zonas`; 2 testes novos)
 - [ ] U.10 Dimensionamento: catálogo de arranjos, busca do arranjo de menor peso, seleção no lance (D-228), taxas,
   18.4, cortante e torção, dimensões mínimas e γn, "Por quê?"
   - [x] U.10a Verificação de um arranjo dado: As,mín e As,máx com emenda (17.3.5.3), bitolas e espaçamentos e barra
     em cada vértice (18.4.2), aproveitamento na superfície por combinação, com o "por quê" (`verificacao.py`; 3 testes;
     seção convexa e cheia; L, U e vazadas no U.10b)
   - [ ] U.10b Catálogo de arranjos e busca do menor peso, seleção no lance (D-228)
+    - [x] U.10b1 Seção retangular com armadura simétrica: catálogo por bitola e barras por face, busca do menor peso que
+      passa no detalhamento (U.10a) e nas seções do lance (U.9c) (`estructo/pilares/arranjos.py`; 4 testes)
+    - [ ] U.10b2 L, U, vazadas, pilar-parede e arranjos não simétricos ou com bitolas mistas; uniformização entre lances e bitolas do escritório (D-228)
   - [ ] U.10c Cortante e torção (17.4, 17.5), estribos e grampos (18.4.3, 18.2.4)
+    - [x] U.10c1 Estribos da 18.4.3, grampos da 18.2.4 e cortante pelo modelo I (17.4.2.2) por direção, com o mínimo
+      da 17.4.1.1.1, a dispensa da 17.4.1.1.2 c) e os espaçamentos da 18.3.3.2 (`estructo/pilares/transversal.py`;
+      3 testes)
+    - [ ] U.10c2 Torção (17.5) e escolha do estribo do lance com as cortantes de todas as combinações
+  - [x] U.10e Opções do pilar na Central de critérios, categoria Pilares (regra do Eng. Rodrigo, 13/11): αb no caso d,
+    M1d,mín (parcelas e alteração de Mb), γf,máx do M0 do Vc, emenda por traspasse, tolerância de barra no vértice e
+    bitolas disponíveis; `estructo/pilares/opcoes.py` lê os valores efetivos e os repassa aos motores
   - [ ] U.10d Dimensões mínimas e γn (13.2.3), λ ≤ 200
 - [ ] U.11a Pilar-parede: lâminas automáticas e editáveis (`LaminaPilar`), dispensa da 15.9.2
 - [ ] U.11b Faixas da 15.9.3 (norma aplicada à mão no teste)
@@ -879,6 +900,9 @@ Começa com esforços digitados. Dúvidas D-220 a D-239. Exemplos resolvidos de 
     aproveitamento (captura em docs/capturas/U.12a-interacao-pilar.png)
   - [x] U.12b Seção com o plano de deformação e as tensões, deformada do método geral (capturas U.12b-secao-elu.png e
     U.12b-metodo-geral.png)
+  - [x] U.12d Aparência da seção no ELU (pedido do Eng. Rodrigo, 12/11): mapa de cores com escala, isolinhas, linha do
+    patamar εc2, barras em escala, mapa escolhido no critério `pilares_mapa_cores_tensoes` (captura
+    U.12d-secao-elu-mapa-turbo.png)
   - [ ] U.12c Lâminas em cores (depois do U.11a) e quadro de métodos
 - [ ] U.13 Detalhamento pelas pranchas do escritório com o ferro inteligente da Fase P: longitudinais, emendas, arranques, mudanças de
   seção, estribos e grampos, 3D e DXF (casos de pilar da 11.4)
@@ -893,9 +917,14 @@ importados até o G06 (D-282), desenho pelo padrão TQS do app e aceite contra o
 - [x] V.1 `VigaEntrada` a partir do elemento do modelo (vãos face a face, apoios, mesa colaborante 14.6.2.2, furos) e
   `EsforcoViga` com as três origens (digitado, importado do TQS, solver); oráculo à mão (`estructo/vigas/entrada.py`,
   `esforcos.py`; 6 testes; apoio da ponta com a largura inteira do pilar pelo eixo prolongado)
-- [ ] V.1b Leitores das origens: esforços do solver por caso (Fase S) juntando as barras do eixo da viga e esforços
-  importados do TQS (G04T), com a conversão na borda (D-17); decidir se o diagrama pode cobrir o apoio da ponta
-  (s < 0 ou s > comprimento, a viga desenhada vai de `s_inicio` a `s_fim`)
+- [x] V.1b Leitor do solver: combinações do S.4a nas estações das barras do eixo da viga (grelha ou pórtico), na
+  convenção da viga (`estructo/vigas/leitura.py`; 7 testes: biapoiada e contínua da grelha à mão). O diagrama do
+  solver fica dentro do eixo, então não cobre o apoio da ponta além do eixo. O pórtico com ligação no pilar (trecho
+  rígido horizontal) e a barra no sentido contrário ao eixo ficam recusados até o V.1c
+- [ ] V.1c Leitor dos esforços importados do TQS (G04T), com a conversão na borda (D-17); caso de pórtico com trechos
+  rígidos nas faces dos pilares (posição pelo ponto físico, também o nó da zona do pilar fora do eixo na grelha);
+  aviso de dupla redução quando o δ da viga e a plastificação do modelo estão ligados
+  (D-288)
 - [x] V.2 Seção: flexão retangular e T (motor do app, testes do Bastos), com o núcleo de seção como segundo cálculo
   (`estructo/vigas/flexao.py` e `parametros.py`; 37 testes do app sem mudar oráculo e 4 da borda em kN e m e do
   segundo cálculo, tolerância de 1,5 % fixada antes)
@@ -925,8 +954,10 @@ importados até o G06 (D-282), desenho pelo padrão TQS do app e aceite contra o
   na seção (Md, Vd, Td e o momento frequente para a fissuração), sem apoios nem vãos e sem ler o modelo; flexão com
   arranjo real e verificação, pele, cortante, torção, estribos e abertura de fissuras (`estructo/vigas/calculadora.py`
   e `detalhamento.py` do app; 5 testes à mão e 14 do app sem mudar oráculo)
-- [ ] V.13b Tela da calculadora de viga ligada ao botão `calculadora.viga` do menu Calculadora (P.12c) por
-  `registro.definir_acao`; captura. Seção T com torção repartida (17.5.1.4.2) e ligação mesa-alma (18.3.7)
+- [x] V.13b Tela da calculadora de viga ligada ao botão `calculadora.viga` do menu Calculadora (P.12c) por
+  `registro.definir_acao` (`estructo_ui/janelas/calculadora_viga.py`; 3 testes; captura
+  `docs/capturas/V-13b-calculadora-viga.png`)
+- [ ] V.13c Calculadora: seção T com torção repartida (17.5.1.4.2) e ligação mesa-alma (18.3.7); critérios na Central
 
 ## Fase W — Vigas protendidas (módulo de protensão, G13, D-280 e D-284)
 Monocordoalha engraxada, sem aderência, primeiro (D-284). Pacote `estructo/protensao/`, que depende de

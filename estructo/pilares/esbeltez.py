@@ -30,9 +30,15 @@ def raio_de_giracao(inercia: float, area: float) -> float:
     return math.sqrt(inercia / area)
 
 
-def momento_minimo(nd: float, h: float) -> float:
-    """M1d,mín = Nd·(0,015 + 0,03·h), h em m (11.3.3.4.3)."""
-    return abs(nd) * (0.015 + 0.03 * h)
+M1D_MIN_COEF = (0.015, 0.03)    # 11.3.3.4.3: a (m) e b; os critérios só permitem valores maiores (U.10e)
+
+
+def momento_minimo(nd: float, h: float, coef: tuple[float, float] = M1D_MIN_COEF) -> float:
+    """M1d,mín = Nd·(a + b·h), h em m (11.3.3.4.3: a = 0,015 m e b = 0,03; `coef` maiores vêm dos critérios)."""
+    a, b = coef
+    if a < M1D_MIN_COEF[0] - 1e-12 or b < M1D_MIN_COEF[1] - 1e-12:
+        raise ValueError("M1d,mín abaixo do da 11.3.3.4.3 (a ≥ 0,015 m e b ≥ 0,03)")
+    return abs(nd) * (a + b * h)
 
 
 def envoltoria_minima(m_xx: float, m_yy: float, n_pontos: int = 72) -> list[tuple[float, float]]:
@@ -110,7 +116,8 @@ class EsbeltezDirecao:
 
 def analisar_direcao(*, nd: float, m_topo: float, m_base: float, h: float, inercia: float, area: float,
                      le: float, fcd: float, cargas_transversais: bool = False, balanco: bool = False,
-                     caso_d: str = CASO_D_MAIOR_EXTREMO, altera_mb_tqs: bool = False) -> EsbeltezDirecao:
+                     caso_d: str = CASO_D_MAIOR_EXTREMO, altera_mb_tqs: bool = False,
+                     m1d_min_coef: tuple[float, float] = M1D_MIN_COEF) -> EsbeltezDirecao:
     """Esbeltez e dispensa numa direção. `m_topo` e `m_base` de 1ª ordem, sinal no sentido do diagrama (mesmo
     sinal = mesma face tracionada); `nd` positivo na compressão; `fcd` em kPa.
 
@@ -122,7 +129,7 @@ def analisar_direcao(*, nd: float, m_topo: float, m_base: float, h: float, inerc
         raise ValueError("a análise de esbeltez é para Nd de compressão (Nd > 0)")
     i = raio_de_giracao(inercia, area)
     lam = le / i
-    m_min = momento_minimo(nd, h)
+    m_min = momento_minimo(nd, h, m1d_min_coef)
     m_a = max(abs(m_topo), abs(m_base))
     ab = alfa_b(m_topo, m_base, cargas_transversais=cargas_transversais, balanco=balanco, m_minimo=m_min,
                 caso_d=caso_d, altera_mb_tqs=altera_mb_tqs)

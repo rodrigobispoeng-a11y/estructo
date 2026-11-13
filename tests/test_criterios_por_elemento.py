@@ -22,7 +22,11 @@ def test_criterio_aparece_em_cada_elemento_que_afeta():
                                           "portico_mulaxi",                           # K.2: pórtico
                                           "grelha_apoio_elastico_independente",       # K.3: grelha
                                           "grelha_g11_fator_espessura", "grelha_g11_divisor_rotacao", "grelha_g11_divisor_z",
-                                          "grelha_lance_fundacao"]   # S.3g
+                                          "grelha_lance_fundacao",   # S.3g
+                                          "pilares_alfa_b_caso_d", "pilares_m1d_min_altera_mb", "pilares_m1d_min_parcela_fixa",
+                                          "pilares_m1d_min_parcela_h", "pilares_gama_f_max_m0", "pilares_emenda_traspasse",
+                                          "pilares_tolerancia_vertice", "pilares_bitolas_longitudinais",   # U.10e
+                                          "pilares_mapa_cores_tensoes"]               # aparência do visualizador
     assert cr.da_categoria("Análise") == ["gama_f",
                                           "gama_g_favoravel", "psi0_variavel", "psi1_variavel", "psi2_variavel", "analise_divisoes_barra",  # S.4a
                                           "inercia_pilares", "inercia_vigas", "inercia_lajes",
@@ -81,7 +85,7 @@ def _projeto_dois_edificios():
 def test_arvore_separa_por_elemento(qtbot):
     j = _janela(qtbot, _projeto_dois_edificios())
     textos = [j.itens_categoria[c].text(0) for c in cr.CATEGORIAS]
-    assert textos[2] == "Vigas (17)" and textos[3] == "Pilares (15)"   # K.2, K.2b, K.3, J.15o (viga × viga), K.3d7a e K.3d6a; S.3g (P1 em vigas e pilares, molas da base, J, G11)
+    assert textos[2] == "Vigas (17)" and textos[3] == "Pilares (24)"   # U.10e (8 opções do pilar), mapa de cores do pilar; K.2, K.2b, K.3, J.15o (viga × viga), K.3d7a e K.3d6a; S.3g (P1 em vigas e pilares, molas da base, J, G11)
     assert "Plotagem (vazio)" in textos
     j.mostrar_categoria("Pilares")
     assert j.visiveis() == cr.da_categoria("Pilares")                  # a árvore mostra a lista da categoria

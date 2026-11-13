@@ -34,3 +34,5 @@ e perfil IFC (G03), backend de solver (G04).
 Proposto em 12/11/2026: ADR-0010 motor de blocos sobre estacas (Fase Q).
 
 Aprovado em 12/11/2026 (U.0): ADR-0011 motor de pilares (Fase U, G10P).
+
+Aprovado em 13/11/2026: ADR-0012 elemento de casca plana (muro integrado S.7, escadas K.9d; D-193).

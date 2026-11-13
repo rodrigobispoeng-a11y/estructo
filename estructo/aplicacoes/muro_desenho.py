@@ -18,6 +18,9 @@ Coordenadas em m, as da seção do `muros.py`: x para o aterro, y para cima, ori
 Cada N é um `Ferro` (D-153) na ficha, com a quantidade somada e o comprimento de corte declarado pela aplicação
 (`Ferro.comprimento_cm`): o MuroCalc conta pelo eixo, cada reto para cima em cm (D-41), número que as medidas externas
 da tabela (D-139) não reproduzem. A tabela e o resumo saem dos ferros, como em qualquer documento.
+
+P.6c3a (D-270): o arranjo das armaduras vem do dimensionamento (P.6c8), não do muro do modelador; `documento`,
+`documentos`, `novo` e `refazer` o recebem em `MuroDados.arranjo`, e `aplicacao["dados"]` o grava junto com o muro.
 """
 from __future__ import annotations
 

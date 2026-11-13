@@ -79,6 +79,9 @@ def resolver(elemento: Any, pavimento_id: str, indice: int) -> Any:
             setattr(copia, nome, [_carga_linear(c) for c in valor])
         elif nome == "nervura" and isinstance(valor, dict):            # K.3d8a: idem, fôrma e vazios
             setattr(copia, nome, el.nervura_do_dicionario(valor))
+        elif nome == "etapas" and isinstance(valor, list):            # P.6c7b: idem, as etapas do muro
+            from estructo.modelo.muros import etapa_do_dicionario
+            setattr(copia, nome, [etapa_do_dicionario(copy.deepcopy(x)) for x in valor])
         else:
             setattr(copia, nome, copy.deepcopy(valor))
     return copia

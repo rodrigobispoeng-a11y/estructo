@@ -32,6 +32,34 @@ def criar(nome: str):
         if mapa:
             tela.mapa_cores.setCurrentIndex(int(mapa))
         return tela
+    if nome == "calculadora_pilar":             # U.12e: calculadora de pilar isolado (aba Calculadora)
+        from estructo_ui.janelas.calculadora_pilar import JanelaCalculadoraPilar
+        tela = JanelaCalculadoraPilar(perfil="TQS")
+        for campo, v in (("le_x", 2.8), ("le_y", 2.8), ("n", 1200.0), ("mx_topo", -40.0), ("my_topo", 25.0),
+                         ("mx_base", 20.0), ("my_base", -10.0), ("vx", 15.0), ("vy", 40.0)):
+            getattr(tela, campo).definir_valor(v)
+        tela.recalcular()
+        tela.resize(1300, 800)
+        return tela
+    if nome == "calculadora_pilar_torcao":      # U.10c2: estribo automático com torção
+        from estructo_ui.janelas.calculadora_pilar import JanelaCalculadoraPilar
+        tela = JanelaCalculadoraPilar(perfil="TQS")
+        for campo, v in (("le_x", 2.8), ("le_y", 2.8), ("n", 1200.0), ("mx_topo", -40.0), ("my_topo", 25.0),
+                         ("mx_base", 20.0), ("my_base", -10.0), ("vx", 15.0), ("vy", 80.0), ("t", 12.0)):
+            getattr(tela, campo).definir_valor(v)
+        tela.estribo.setCurrentIndex(0)
+        tela.recalcular()
+        tela.resize(1300, 900)
+        return tela
+    if nome == "calculadora_pilar_gama_n":      # U.10d: pilar de 15 cm com γn = 1,20
+        from estructo_ui.janelas.calculadora_pilar import JanelaCalculadoraPilar
+        tela = JanelaCalculadoraPilar(perfil="TQS")
+        for campo, v in (("b", 0.15), ("h", 0.40), ("le_x", 2.8), ("le_y", 2.8), ("n", 400.0), ("mx_topo", -10.0),
+                         ("my_topo", 4.0), ("mx_base", 5.0), ("my_base", -2.0), ("vx", 10.0), ("vy", 30.0)):
+            getattr(tela, campo).definir_valor(v)
+        tela.recalcular()
+        tela.resize(1300, 900)
+        return tela
     if nome == "bloco":                         # Q.8a: visualizador do bloco isolado com o exemplo de 4 estacas
         from estructo_ui.blocos.visualizador import exemplo
         tela = exemplo()

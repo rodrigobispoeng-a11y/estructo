@@ -34,6 +34,7 @@ from estructo.modelo.vento import (
     CATEGORIAS_RUGOSIDADE, CLASSES_EDIFICACAO, DESCRICAO_CATEGORIA, DESCRICAO_CLASSE, FAIXA_CA, FAIXA_EXCENTRICIDADE,
     FAIXA_S, FAIXA_V0, CasoVento, Vento,
 )
+from estructo.modelo.empuxo import METODOS_EMPUXO, PHI_MAXIMO, Empuxo
 from estructo.normas.isopletas import MapaInvalido, ler_mapa
 from estructo_ui.corte_esquematico import CorteEsquematico
 from estructo_ui.mapa_isopletas import MapaIsopletasWidget
@@ -406,6 +407,7 @@ class JanelaEdificio(QDialog):
         caixa_cob.addStretch(1)
         self.abas.addTab(aba_cob, "Cobrimentos")
         self._montar_aba_vento(edificio.vento)
+        self._montar_aba_empuxo(getattr(edificio, "empuxo", None) or Empuxo())
 
         # --- Critérios ---
         aba_cri = QWidget()
@@ -551,7 +553,7 @@ class JanelaEdificio(QDialog):
     def _resumo(e: Edificio) -> tuple:
         return (e.nome, e.uso, e.norma, e.fundacao, e.modelo_estrutural, e.fck, e.fck_pilares, e.fck_fundacoes,
                 e.caa, e.controle_rigoroso, tuple(sorted(e.cobrimentos_usuario.items())), e.justificativa_cobrimento,
-                astuple(e.vento))
+                astuple(e.vento), astuple(e.empuxo))
 
     # --- Vento (D.2Q) --------------------------------------------------------------------
     def _montar_aba_vento(self, vento: Vento) -> None:
@@ -636,6 +638,64 @@ class JanelaEdificio(QDialog):
         self._origem_v0_texto = vento.origem_v0
         self._definindo_v0 = False
         self.abas.addTab(aba, "Vento")
+
+    # --- Empuxo (P.6c7; D-270 e D-193) ----------------------------------------------------
+    def _montar_aba_empuxo(self, empuxo: Empuxo) -> None:
+        """Solo do aterro e sobrecarga dos muros de arrimo do edifício, como a aba Vento: o empuxo é um caso permanente
+        próprio e a sobrecarga um caso variável próprio, montados pela Análise (S.7c). Cada muro pode sobrepor estes
+        valores no painel Propriedades (grupo Solo e empuxo)."""
+        aba = QWidget()
+        aba.setObjectName("abaEmpuxo")
+        caixa = QVBoxLayout(aba)
+        self.metodo_empuxo = QComboBox()
+        self.metodo_empuxo.setObjectName("metodoEmpuxo")
+        for m in METODOS_EMPUXO:
+            self.metodo_empuxo.addItem(m, m)
+        self.metodo_empuxo.setCurrentIndex(max(self.metodo_empuxo.findData(empuxo.metodo), 0))
+        self.metodo_empuxo.currentIndexChanged.connect(lambda *_: self._atualizar())
+        # (campo, rótulo, grandeza, mínimo, mínimo inclusivo, máximo, casas, obrigatório)
+        definicoes = (
+            ("gama", "γ (peso específico natural)", "peso_especifico", 0.0, False, None, 2, True),
+            ("gama_sat", "γsat (peso específico saturado)", "peso_especifico", 0.0, False, None, 2, True),
+            ("phi", "φ' (ângulo de atrito efetivo)", "angulo", 0.0, True, PHI_MAXIMO - 1e-9, 1, True),
+            ("coesao", "c' (coesão efetiva)", "pressao", 0.0, True, None, 2, True),
+            ("delta", "δ (atrito muro-solo, só no Coulomb)", "angulo", 0.0, True, PHI_MAXIMO - 1e-9, 1, True),
+            ("sobrecarga", "q (sobrecarga no aterro)", "pressao", 0.0, True, None, 2, True),
+            ("nivel_agua", "Nível d'água (cota)", "comprimento", None, True, None, 3, False),
+        )
+        self.campos_empuxo: dict[str, CampoNumerico] = {}
+        aterro = QGroupBox("Aterro (solo arrimado)")
+        form_aterro = QFormLayout(aterro)
+        form_aterro.addRow("Método do empuxo", self.metodo_empuxo)
+        cargas = QGroupBox("Sobrecarga e água")
+        form_cargas = QFormLayout(cargas)
+        for chave, rotulo, grandeza, minimo, inclusivo, maximo, casas, obrigatorio in definicoes:
+            campo = CampoNumerico(grandeza, getattr(empuxo, chave), minimo=minimo, minimo_inclusivo=inclusivo,
+                                  maximo=maximo, casas=casas, obrigatorio=obrigatorio)
+            campo.setObjectName(f"empuxo_{chave}")
+            campo.editor.textEdited.connect(lambda *_: self._atualizar())
+            self.campos_empuxo[chave] = campo
+            (form_cargas if chave in ("sobrecarga", "nivel_agua") else form_aterro).addRow(rotulo, campo)
+        self.campos_empuxo["nivel_agua"].editor.setPlaceholderText("sem água")
+        caixa.addWidget(aterro)
+        caixa.addWidget(cargas)
+        nota = QLabel("Dados do solo para os muros de arrimo do edifício. O empuxo de terra é um caso de carga permanente "
+                      "próprio e a sobrecarga q no aterro um caso variável próprio; a Análise monta os casos (D-193). "
+                      "Cada muro pode sobrepor estes valores no painel Propriedades (vazio = o do edifício). "
+                      "Nível d'água em cota absoluta, como as cotas dos pavimentos; vazio = sem água (γsat só entra "
+                      "com água). Padrões do MuroCalc; γsat padrão é hipótese (D-271). Faixas: γ > 0, γsat ≥ γ, "
+                      "0 ≤ φ' < 90°, c' ≥ 0, 0 ≤ δ ≤ φ', q ≥ 0.")
+        nota.setObjectName("notaEmpuxo")
+        nota.setWordWrap(True)
+        nota.setStyleSheet(f"color:{CORES.texto_secundario};")
+        caixa.addWidget(nota)
+        caixa.addStretch(1)
+        self.abas.addTab(aba, "Empuxo")
+
+    def empuxo(self) -> Empuxo:
+        """Empuxo da aba; campo com erro fica com o último valor válido (a barra já bloqueia o OK)."""
+        valores = {c: campo.valor() for c, campo in self.campos_empuxo.items()}
+        return Empuxo(self.metodo_empuxo.currentData(), **valores)
 
     def _montar_casos_vento(self, vento: Vento) -> QGroupBox:
         """VEN-02: casos de vento e coeficiente de arrasto, como a tabela do TQS."""
@@ -826,6 +886,7 @@ class JanelaEdificio(QDialog):
                                  if c.editor.text().strip() and isinstance(c.valor(), float)}
         e.justificativa_cobrimento = self.justificativa.text().strip()
         e.vento = self.vento()
+        e.empuxo = self.empuxo()
         e.id = self.original.id
         # anotações e folhas não se editam aqui (D.2O): seguem do original
         e.anotacoes = copy.deepcopy(self.original.anotacoes)
@@ -990,7 +1051,8 @@ class JanelaEdificio(QDialog):
         self.controle.setEnabled(aplicavel)   # no perfil 2023 a caixa fica cinza, com o motivo na dica
         self.controle.setToolTip("" if aplicavel else dur.AVISO_CONTROLE_2023)
         validas = (self.tabela.valido() and self.tabela_corpos.valido() and self.tabela_juntas.valido()
-                   and self.tabela_vento.valido() and all(c.valido() for c in self.campos_cobrimento.values()))
+                   and self.tabela_vento.valido() and all(c.valido() for c in self.campos_cobrimento.values())
+                   and all(c.valido() for c in self.campos_empuxo.values()))
         alterado = self.alterado()
         self.barra.botao_aplicar.setEnabled(validas and alterado and bool(self.nome.text().strip()))
         if validas:   # a barra só vê as tabelas e os cobrimentos; combos, vento e critérios contam aqui

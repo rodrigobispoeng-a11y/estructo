@@ -1756,6 +1756,21 @@ class JanelaPrincipal(QMainWindow):
             self.statusBar().showMessage(f"Próximo título disponível: {titulo} (Aplicar para confirmar)", 5000)
         elif acao == "padrao_titulo":
             self.editar_padroes_titulo(tipo)
+        elif acao == "etapas_muro":
+            self.editar_etapas_muro(objeto)
+
+    def editar_etapas_muro(self, objeto) -> None:
+        """P.6c7b: a tabela das etapas construtivas do muro; o OK aplica pelo comando de domínio `alterar` (painel com
+        `dominio`), uma ação só no Ctrl+Z."""
+        from estructo_ui.janelas.etapas_muro import JanelaEtapasMuro
+        muro = objeto.obj
+        edificio = next((e for e in self.projeto.edificios if any(
+            any(x is muro for x in p.muros) for p in e.pavimentos)), None)
+        self.janela_etapas_muro = janela = JanelaEtapasMuro(muro, edificio, self)
+        if janela.exec() and janela.alterado():
+            self._aplicar_pelo_dominio([objeto], {"etapas": janela.etapas()})
+            self._ao_clicar_no_3d(muro.id, False)            # o painel volta com o resumo novo
+        self.janela_etapas_muro = None
 
     def _edificio_selecionado(self):
         """Edifício do item escolhido na árvore; sem escolha, o do pavimento de trabalho."""
@@ -2143,8 +2158,9 @@ class JanelaPrincipal(QMainWindow):
 
     def iniciar_muro(self) -> bool:
         """P.6c2 (D-158): muro de arrimo lançado como uma viga: cada clique é um vértice da linha de lançamento (a face
-        livre no L-INT, a divisa no L-EXT); Enter ou botão direito concluem, U desfaz o vértice, Esc sai. A seção, o
-        lado do aterro e o arranjo vêm do padrão do domínio e se ajustam no painel."""
+        livre no L-INT, a divisa no L-EXT); Enter ou botão direito concluem, U desfaz o vértice, Esc sai. A seção e o
+        lado do aterro vêm do padrão do domínio e se ajustam no painel; as armaduras saem do dimensionamento no
+        processamento (P.6c3a, D-270), não do modelador."""
         planta = self._planta_de_trabalho()
         if planta is None:
             self.statusBar().showMessage("Abra o modelador na planta para lançar o muro", 4000)
@@ -2168,8 +2184,8 @@ class JanelaPrincipal(QMainWindow):
         muro = mu.Muro(nome=nome, pontos=[(float(x), float(y)) for x, y in pontos])
         if not self._executar_dominio(criar(e, muro, pav.id)):
             return False
-        self.statusBar().showMessage(f"{nome} lançado: {mu.comprimento(muro):.2f} m; ajuste a seção e o arranjo no "
-                                     "painel".replace(".", ",", 1), 6000)
+        self.statusBar().showMessage(f"{nome} lançado: {mu.comprimento(muro):.2f} m; ajuste a seção no painel "
+                                     "(as armaduras saem do dimensionamento)".replace(".", ",", 1), 6000)
         return True
 
     def iniciar_escada(self) -> bool:
@@ -4850,6 +4866,16 @@ class JanelaPrincipal(QMainWindow):
         janela.raise_()
         janela.activateWindow()
 
+    def abrir_calculadora_pilar(self) -> None:
+        """U.12e: calculadora de pilar isolado (lance retangular e uma combinação de ELU); janela não modal, uma só."""
+        from estructo_ui.janelas.calculadora_pilar import JanelaCalculadoraPilar
+        janela = getattr(self, "_calculadora_pilar", None)
+        if janela is None:
+            janela = self._calculadora_pilar = JanelaCalculadoraPilar(self)
+        janela.show()
+        janela.raise_()
+        janela.activateWindow()
+
     def editar_unidades(self) -> None:
         """Unidades do projeto por categoria, com casas decimais (D.2G)."""
         if self.projeto is None:
@@ -5440,6 +5466,7 @@ class JanelaPrincipal(QMainWindow):
         r.definir_acao("modelagem.fundacao", self.lancar_bloco)                          # Q.2b2
         r.definir_acao("projeto.criterios_alterados", lambda: self.editar_criterios(so_alterados=True))
         r.definir_acao("calculadora.viga", self.abrir_calculadora_viga)                 # V.13b (D-289)
+        r.definir_acao("calculadora.pilar", self.abrir_calculadora_pilar)               # U.12e
         self.ribbon.criteriosPedidos.connect(self.editar_criterios)
         r.definir_acao("programa.configuracoes", self.abrir_configuracoes)
         r.definir_acao("programa.camadas", self.editar_camadas)

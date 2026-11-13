@@ -1,0 +1,167 @@
+"""U.12e: calculadora de pilar isolado (aba Calculadora, botão `calculadora.pilar`; P.12).
+
+Um lance retangular b × h com uma combinação de ELU (N e momentos no topo e na base, cortantes), sem modelo nem
+pórtico. Junta os motores do pilar já validados: seções do lance com a 2ª ordem local (U.9c), arranjo de menor peso
+(U.10b1, detalhamento do U.10a), estribos e cortante pelo modelo I (U.10c1), torção e estribo do lance (U.10c2) e as
+opções da Central de critérios (U.10e). Sem cálculo próprio e sem Qt. Unidades: kN, kN·m, m; bitolas em mm; fck em MPa.
+
+Convenção dos esforços: a do contrato (`contrato.EsforcoPilar`), com a seção sem rotação: My > 0 comprime o lado +x e
+Mx > 0 comprime o lado −y; Vx e Vy nos eixos x e y; N > 0 compressão. b é a dimensão em x e h a dimensão em y.
+"""
+from __future__ import annotations
+
+from dataclasses import dataclass, field
+
+from estructo.pilares.obliqua import METODO_CURVATURA
+from estructo.pilares.opcoes import OpcoesPilar
+
+
+@dataclass(frozen=True)
+class DadosPilar:
+    b: float = 0.20                 # m, em x
+    h: float = 0.50                 # m, em y
+    comprimento: float = 3.0        # m
+    le_x: float = 3.0               # m, para o Mx do núcleo (flexão no plano y-z)
+    le_y: float = 3.0               # m, para o My do núcleo
+    fck: float = 30.0               # MPa
+    cobrimento: float = 0.03        # m
+    estribo_mm: float | None = 5.0  # None: o de menor consumo entre as bitolas de estribo dos critérios (U.10c2)
+    metodo: str = METODO_CURVATURA
+    n: float = 600.0                # kN
+    mx_topo: float = 0.0            # kN·m
+    my_topo: float = 0.0
+    mx_base: float = 0.0
+    my_base: float = 0.0
+    vx: float = 0.0                 # kN
+    vy: float = 0.0
+    t: float = 0.0                  # kN·m, momento torçor de cálculo (17.5)
+    opcoes: OpcoesPilar = field(default_factory=OpcoesPilar)
+
+
+@dataclass(frozen=True)
+class ResultadoPilar:
+    escolha: object                 # arranjos.Escolha
+    estribo: object                 # transversal.EstriboMinimo
+    cortante_x: object              # transversal.Cortante (Vx, bw = h)
+    cortante_y: object              # transversal.Cortante (Vy, bw = b)
+    solicitacoes: tuple             # [(nome, N, Mx1, My1, Mx, My)] para o visualizador, sistema do núcleo
+    taxa: float = 0.0               # As/Ac
+    transversal: object = None      # transversal.EstriboLance (U.10c2)
+    torcao_no_arranjo: dict = field(default_factory=dict)   # {combinação: (Asl/ue, (lx, ly))} descontado no arranjo
+    dimensoes: object = None        # dimensoes.DimensoesPilar (U.10d: 13.2.3 e γn)
+
+    @property
+    def pendencias(self) -> list[str]:
+        """O que o cálculo ainda não cobre e impede o "atende"."""
+        out = []
+        if self.transversal is not None and self.transversal.asl_torcao > 0.0:
+            falta = [c.combinacao for c in self.transversal.combinacoes
+                     if c.torcao is not None and not _cobre(self.torcao_no_arranjo.get(c.combinacao), c.torcao)]
+            if falta:
+                out.append("armadura longitudinal de torção do estribo adotado maior que a descontada no arranjo "
+                           f"em {', '.join(falta)} (17.7.1.2; D-239)")
+        return out
+
+    @property
+    def ok(self) -> bool:
+        return (self.escolha.resultado.ok and self.cortante_x.ok_biela and self.cortante_y.ok_biela
+                and (self.transversal is None or self.transversal.ok) and not self.pendencias)
+
+
+def _exigida(t) -> tuple[float, tuple[float, float]]:
+    """(Asl/ue com a mínima, lados de Ae) de uma `transversal.Torcao`."""
+    return max(t.asl_ue, t.asl_ue_min), t.lados
+
+
+def _cobre(usada, t) -> bool:
+    """A Asl descontada cobre a exigida em cada face: (Asl/ue)·lado, nos dois lados (17.7.1.2)."""
+    if usada is None:
+        return False
+    a_u, (lx, ly) = usada
+    a_e, (ex, ey) = _exigida(t)
+    return a_u * lx >= a_e * ex - 1e-12 and a_u * ly >= a_e * ey - 1e-12
+
+
+def momentos_globais(secao_lance) -> tuple[float, float]:
+    """(Mx, My) de uma seção do lance na convenção da ENTRADA (global, rotação 0): Mx = −Mx do núcleo e My = My do
+    núcleo (`contrato.EsforcoPilar.no_nucleo`)."""
+    return -secao_lance.mx, secao_lance.my
+
+
+def lance_e_esforcos(d: DadosPilar):
+    from estructo.concreto.secao import Concreto, SecaoConcreto
+    from estructo.pilares.contrato import EsforcoPilar, LancePilar
+
+    secao = SecaoConcreto.retangular(Concreto(d.fck), d.b, d.h)
+    lance = LancePilar("L1", d.comprimento, 0.0, d.le_x, d.le_y, secao)
+    esf = [EsforcoPilar("P1", "L1", "topo", d.comprimento, "C1", N=d.n, Vx=d.vx, Vy=d.vy, Mx=d.mx_topo,
+                        My=d.my_topo, T=d.t),
+           EsforcoPilar("P1", "L1", "base", 0.0, "C1", N=d.n, Vx=d.vx, Vy=d.vy, Mx=d.mx_base, My=d.my_base, T=d.t)]
+    return lance, esf
+
+
+def calcular(d: DadosPilar) -> ResultadoPilar:
+    """Arranjo de menor peso, estribos e cortante do pilar isolado. `arranjos.SemArranjo` se nada passa."""
+    from dataclasses import replace
+
+    from estructo.pilares.arranjos import menor_arranjo
+    from estructo.pilares.dimensoes import verificar_dimensoes
+    from estructo.pilares.transversal import (
+        altura_util,
+        cortante_modelo_i,
+        estribo_18_4_3,
+        estribo_do_lance,
+        solicitacoes_transversais,
+    )
+
+    dim = verificar_dimensoes(min(d.b, d.h), d.b * d.h)         # 13.2.3: recusa abaixo de 14 cm ou de 360 cm²
+    g = dim.gama_n
+    lance, esf = lance_e_esforcos(d)
+    o = d.opcoes
+    phi_t = d.estribo_mm if d.estribo_mm is not None else min(o.bitolas_estribo)
+
+    def arranjo_e_estribo(phi_t, bitolas_t, torcao=None):
+        escolha = menor_arranjo(lance, esf, 0.0, metodo=d.metodo, cobrimento=d.cobrimento, estribo_mm=phi_t,
+                                torcao=torcao, gama_n=g, **o.kw_arranjo())
+        # γn também nas cortantes, na torção e no N do Vc (os momentos das seções já vêm majorados)
+        sol = [replace(s, n=s.n * g, vx=s.vx * g, vy=s.vy * g, t=s.t * g)
+               for s in solicitacoes_transversais(escolha.resultado.verificadas, esf)]
+        trans = estribo_do_lance(sol, b=d.b, h=d.h, phi_l=escolha.arranjo.bitola_mm, cobrimento=d.cobrimento,
+                                 fck=d.fck, **{**o.kw_estribo(), "bitolas_t": bitolas_t})
+        return escolha, trans
+
+    # estribo automático: o arranjo sai com o menor φt e, se o estribo escolhido for outro, refaz-se com ele
+    escolha, trans = arranjo_e_estribo(phi_t, (phi_t,) if d.estribo_mm is not None else o.bitolas_estribo)
+    if d.estribo_mm is None and trans.phi_t is not None and trans.phi_t != phi_t:
+        phi_t = trans.phi_t
+        escolha, trans = arranjo_e_estribo(phi_t, (phi_t,))
+    # U.10b2a: a Asl de torção (17.7.1.2) sai das barras na verificação do arranjo. A Asl depende de Ae, que depende
+    # de φℓ; repete-se até a Asl descontada cobrir a do estribo final (no máximo 4 vezes; senão fica a pendência).
+    torcao = {}
+    for _ in range(4):
+        exigida = {c.combinacao: c.torcao for c in trans.combinacoes if c.torcao is not None}
+        if all(_cobre(torcao.get(k), t) for k, t in exigida.items()):
+            break
+        for k, t in exigida.items():
+            # o maior já exigido em Asl/ue e em cada lado de Ae: a Asl por face nunca diminui entre as voltas
+            a_e, (ex, ey) = _exigida(t)
+            a_u, (lx, ly) = torcao.get(k, (0.0, (0.0, 0.0)))
+            torcao[k] = (max(a_e, a_u), (max(lx, ex), max(ly, ey)))
+        escolha, trans = arranjo_e_estribo(phi_t, (phi_t,), torcao)
+    phi_l = escolha.arranjo.bitola_mm
+    estribo = estribo_18_4_3(phi_l, min(d.b, d.h), phi_t_mm=phi_t)
+    # cortante em x: plano x-z, altura b, largura h, momento My; em y: plano y-z, altura h, largura b, momento Mx.
+    # MSd,máx (17.4.2.2) = o maior das seções verificadas do lance, com a 2ª ordem local e o M1d,mín (11.3.3.4.3).
+    verificadas = escolha.resultado.verificadas
+    m_y = max(abs(v.secao.my) for v in verificadas)
+    m_x = max(abs(v.secao.mx) for v in verificadas)
+    kw = dict(fck=d.fck, **o.kw_cortante())
+    cx = cortante_modelo_i(vsd=d.vx * g, n_sd=d.n * g, m_sd=m_y, bw=d.h, h=d.b,
+                           d=altura_util(d.b, d.cobrimento, phi_t, phi_l), **kw)
+    cy = cortante_modelo_i(vsd=d.vy * g, n_sd=d.n * g, m_sd=m_x, bw=d.b, h=d.h,
+                           d=altura_util(d.h, d.cobrimento, phi_t, phi_l), **kw)
+    # Mx1/My1 = Md,tot: o visualizador não mostra a parcela de 1ª ordem das seções do lance (simplificação; nos
+    # extremos as duas coincidem)
+    sol = tuple((f"{v.secao.estacao} ({v.secao.combinacao})", v.secao.n, v.secao.mx, v.secao.my, v.secao.mx,
+                 v.secao.my) for v in verificadas)
+    return ResultadoPilar(escolha, estribo, cx, cy, sol, escolha.arranjo.area / (d.b * d.h), trans, torcao, dim)

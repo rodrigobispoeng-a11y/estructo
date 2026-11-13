@@ -361,6 +361,16 @@ CATALOGO: tuple[DefinicaoCriterio, ...] = (
                       (10.0, 12.5, 16.0, 20.0, 22.0, 25.0, 32.0, 40.0), 0.0, 0.0, "adimensional",
                       "18.4.2.1 e NBR 7480 (D-228)", ("escritório", "edifício"), ("dimensionamento de pilares",),
                       tipo="lista", opcoes=(10.0, 12.5, 16.0, 20.0, 22.0, 25.0, 32.0, 40.0)),
+    # U.10c2: estribo do lance (φt ≥ 5 mm e ≤ bw/10 conferidos no motor; s arredondado para baixo no passo)
+    DefinicaoCriterio("pilares_bitolas_estribos",
+                      "Pilares: bitolas de estribo para a escolha do estribo do lance (mm)",
+                      "Pilares: armadura transversal", (5.0, 6.3, 8.0, 10.0), 0.0, 0.0, "adimensional",
+                      "18.4.3 e NBR 7480 (U.10c2)", ("escritório", "edifício"), ("dimensionamento de pilares",),
+                      tipo="lista", opcoes=(5.0, 6.3, 8.0, 10.0, 12.5)),
+    DefinicaoCriterio("pilares_passo_espacamento_estribos",
+                      "Pilares: passo de arredondamento do espaçamento dos estribos (para baixo)",
+                      "Pilares: armadura transversal", 0.01, 0.005, 0.05, "comprimento",
+                      "critério de detalhamento (U.10c2)", _TODOS, ("dimensionamento de pilares",)),
     DefinicaoCriterio("pilares_mapa_cores_tensoes",
                       "Visualizador do pilar: mapa de cores das tensões", "Aparência", "Estructo", 0.0, 0.0,
                       "adimensional", "critério de aparência (pedido do Eng. Rodrigo, 12/11/2026)",
@@ -483,6 +493,22 @@ CATALOGO: tuple[DefinicaoCriterio, ...] = (
                       "Modelo de grelha", 1.0, 0.0, 10.0, "comprimento",
                       "critério de modelo (TQS: CRITGRE, comprimento máximo de barra 1 m, D-97)",
                       ("escritório", "edifício", "pavimento"), _GRELHA),
+    # K.3d6b (D-97, D-192): origem da malha (G5), distância mínima de barra de laje ao contorno e à face paralela de
+    # viga (CRITGRE, 5 cm) e precisão para igualar nós (CRITGRE, 2 mm)
+    DefinicaoCriterio("grelha_origem_x", "Grelha: origem da malha das lajes, x (G5)", "Modelo de grelha", 0.0,
+                      -1000.0, 1000.0, "comprimento", "critério de modelo (TQS: G5, origem da malha; D-192)",
+                      ("escritório", "edifício", "pavimento"), _GRELHA),
+    DefinicaoCriterio("grelha_origem_y", "Grelha: origem da malha das lajes, y (G5)", "Modelo de grelha", 0.0,
+                      -1000.0, 1000.0, "comprimento", "critério de modelo (TQS: G5, origem da malha; D-192)",
+                      ("escritório", "edifício", "pavimento"), _GRELHA),
+    DefinicaoCriterio("grelha_distancia_contorno", "Grelha: distância mínima da barra de laje ao contorno e à face "
+                      "paralela de viga (0 = sem limite)", "Modelo de grelha", 0.05, 0.0, 0.30, "comprimento",
+                      "critério de modelo (TQS: CRITGRE, distância mínima ao contorno 5 cm, D-97)",
+                      ("escritório", "edifício", "pavimento"), _GRELHA),
+    DefinicaoCriterio("grelha_precisao_nos", "Grelha: precisão para igualar nós (0 = só coincidentes)",
+                      "Modelo de grelha", 0.002, 0.0, 0.02, "comprimento",
+                      "critério de modelo (TQS: CRITGRE, precisão 2 mm, D-97)",
+                      ("escritório", "edifício", "pavimento"), _GRELHA),
 )
 POR_CHAVE = {d.chave: d for d in CATALOGO}
 
@@ -571,6 +597,10 @@ _ELEMENTOS = {
     "grelha_capitel_divisor_flexao": ("Análise", "Lajes"),
     "grelha_capitel_divisor_torcao": ("Análise", "Lajes"),
     "grelha_barra_maxima": ("Análise", "Vigas", "Lajes"),
+    "grelha_origem_x": ("Análise", "Lajes"),
+    "grelha_origem_y": ("Análise", "Lajes"),
+    "grelha_distancia_contorno": ("Análise", "Lajes"),
+    "grelha_precisao_nos": ("Análise", "Vigas", "Lajes"),
     "grelha_barras_rigidas_pilar": ("Análise", "Lajes"),
     "grelha_folga_laje_viga": ("Análise", "Lajes"),
     "formas_viga_viga_distancia_maxima": ("Formas", "Vigas"),   # J.15o
@@ -583,6 +613,8 @@ _ELEMENTOS = {
     "pilares_emenda_traspasse": ("Pilares",),
     "pilares_tolerancia_vertice": ("Pilares",),
     "pilares_bitolas_longitudinais": ("Pilares",),
+    "pilares_bitolas_estribos": ("Pilares",),
+    "pilares_passo_espacamento_estribos": ("Pilares",),
     **{k: ("Fundações",) for k in ("blocos_espacamento_min_d", "blocos_folga_borda", "blocos_eficiencia_grupo",
                                    "blocos_fator_horizontal", "blocos_beta_bielas", "blocos_tg_min",
                                    "blocos_fracao_distribuicao", "blocos_consumo_cimento", "blocos_wk_pele",

@@ -324,6 +324,8 @@ Nenhuma tela mostra esforço, deslocamento ou reação antes do ADR do solver (G
 - [ ] K.3d5 Revisar G13 com G14 (os dois ligados no padrão do TQS; divisor próprio do G13), conferindo num .GRE de laje lisa com pilar no meio (D-97)
 - [x] K.3d6a Comprimento máximo das barras da grelha (critério `grelha_barra_maxima`, 1 m do CRITGRE): barra mais longa dividida em partes iguais, vigas e lajes (D-97)
 - [ ] K.3d6b Demais regras de discretização do TQS (D-97): barra de laje mínima 30 cm (no .GRE não é corte de barra), 5 cm ao contorno, barra de laje em apoio elástico até 1,5 × espessura, fechamento de bordo livre articulado, precisão de nós 2 mm
+  - [x] K.3d6b1 Origem da malha (G5), distância mínima de 5 cm ao contorno e à face paralela de viga e precisão de nós de 2 mm, como critérios (`grelha_origem_x`, `grelha_origem_y`, `grelha_distancia_contorno`, `grelha_precisao_nos`); conferido com a grelha do Tipo do Mod-Padrão no TQS (D-192)
+  - [ ] K.3d6b2 Barra de laje mínima 30 cm, barra em apoio elástico até 1,5 × espessura e fechamento de bordo livre articulado (largura relativa 0,05)
 - [x] K.3d7a Inércia T das vigas na grelha (critério `grelha_secao_t`, mesa do pórtico, torção da alma; CRITGRE, D-97)
 - [ ] K.3d7b Engaste parcial de vigas 0,9 (G10, CRITGRE, D-97): falta saber em que ligação o TQS aplica o fator
 - [x] K.3d8a Laje nervurada com fôrma, capa e vazios (`Laje.nervura`), peso próprio pelos vazios, importação do NERV e VNERV do LDF (D-99)
@@ -429,6 +431,41 @@ Nenhuma tela mostra esforço, deslocamento ou reação antes do ADR do solver (G
   ação horizontal carga a carga (θa da 11.3.3.4.1, um caso por direção, conjunto ELU_horizontal), γz por combinação
   (15.5.3, não aplicável com diagnóstico), esforços dos pilares com a 2ª ordem global (1 em nós fixos, 0,95·γz até 1,3,
   15.7.2) e campo no `EsforcoPilar`; ELU soma ELU_vertical e ELU_horizontal como o Modelo IV (D-191)
+- [ ] S.7 Muro de arrimo integrado ao pórtico (decisão do Eng. Rodrigo de 13/11/2026: contenção de subsolo e garagem
+  entra no modelo global; opção por muro no modelador, D-193). Integrado: recebe vigas, pilares e lajes apoiados e entra
+  no pórtico e na grelha. Não integrado: dimensionado isolado (motor do MuroCalc), sem afetar o pórtico. A interface e o
+  campo do domínio são combinados com a frente do editor (P.6c).
+  - [x] S.7z [validação] ADR-0012 elemento de casca plana (MITC4 + membrana com drilling, código próprio), aprovado pelo
+    Eng. Rodrigo em 13/11/2026; base do S.7b e do K.9d
+  - [x] S.7b0 Elemento `casca.Casca` no núcleo do solver (`estructo/analitico/solver/casca.py`): MITC4, membrana com
+    modos incompatíveis e drilling por penalidade, pressão nos nós, esforços por metro; oráculos de remendo (MacNeal e
+    Harder, também com ω ≠ 0), placas de Timoshenko apoiada e engastada (e em malha distorcida), placa em balanço sob
+    empuxo triangular (flecha, my e qy), viga-parede no plano, telhado de Scordelis-Lo, 6 modos de corpo rígido no
+    elemento distorcido e o comportamento do drilling com barra no plano
+  - [ ] S.7b1 Cascas no contrato do snapshot (`cascas`, `cargas_de_superficie`, conjunto de rigidez), resultados por
+    combinação e mecanismo localizado com GL de casca
+  - [ ] S.7a Contrato com o editor: campo `Muro.integrado` (padrão sim, D-270 do editor), o que o modelador
+    mostra e como a vista analítica desenha o muro integrado e o isolado
+  - [ ] S.7b Fuste no pórtico em casca (ADR-0012, D-193); barra que chega ao muro no plano dele (viga engastada,
+    pilar nascendo no muro) ligada por elos rígidos aos nós da parede na altura da seção, porque o drilling não
+    engasta (nota do S.7b0 no ADR-0012); base realista como o MuroCalc: sapata
+    sobre molas verticais sem tração e mola horizontal no fundo, estacas por molas; engaste só como opção explícita;
+    oráculo: parede em balanço e parede apoiada no topo com solução de livro, tensão no solo pela fórmula de Das
+  - [ ] S.7c Empuxo como caso permanente próprio definido no editor do edifício, como o vento (D-193, item 4; tela
+    combinada com o editor); pressões no fuste por Rankine ou Coulomb do motor do MuroCalc, sobrecarga q e nível
+    d'água; a laje apoiada trava o topo (item 5); γ pelos critérios de combinação; oráculo à mão
+  - [ ] S.7d Elementos apoiados no muro: viga sobre o muro (apoio contínuo ao longo do topo), pilar nascendo no muro
+    (nó do fuste), laje apoiada no bordo (na grelha, o muro como apoio linear rígido em z ou como viga equivalente,
+    D-193) e transferência das reações da grelha ao pórtico
+  - [ ] S.7e Esforços do muro integrado por faixa (N, M, V por metro) para o dimensionamento e o detalhamento do P.6c;
+    muro não integrado recebe as reações das peças apoiadas como cargas do cálculo isolado, com aviso
+  - [ ] S.7g Etapas construtivas do muro (D-193, item 5): por muro e por etapa, se a laje trava o topo (padrão sim)
+    e o que muda na etapa (aterro, sobrecarga, NA, situação), no padrão das fases do MuroCalc; etapa sem travamento é
+    calculada com o muro em balanço no seu próprio modelo, e o dimensionamento e a estabilidade usam a envoltória das
+    etapas (exemplo: cortina de estacas em balanço antes da laje); campo e tela combinados com o editor
+  - [ ] S.7f Estabilidade do muro integrado por trecho e combinação, com as reações do modelo global: tombamento,
+    deslizamento e tensões no solo (motor do MuroCalc trazido para `estructo/`, fatores da NBR 11682 nos critérios);
+    oráculo: exemplo resolvido de livro usado pelo MuroCalc
 - [ ] S.3c Primeira comparação com o TQS (K.7c): grelha e pórtico do Mod-Padrão; faltam as cargas da Fundação (pilar sem lance abaixo) e a divergência de cargas do Tipo (≈ 3×, aguarda o Eng. Rodrigo)
 
 ## Fase M — Controle por IA via MCP (PLANEJAMENTO 10.1, D-08)
@@ -599,7 +636,8 @@ dos apps da família como referência de aceite. Só DXF até o ADR da bibliotec
     - [x] P.6a5b Decisões da D-157 (croqui de cantos vivos pela face externa) e caso S1 nas tolerâncias aceitas
   - [x] P.6c0 [validação] Referência do MuroCalc (`docs/desenho/REFERENCIA-MUROCALC.md`, D-158). VALIDADO por Eng.
     Rodrigo em 13/11/2026 (23h11 de 12/11 em Cuiabá): opção A (por arranjo), com o muro como elemento do modelador no padrão do
-    Estructo: lançado como uma viga, seção configurável, vista 3D e anotações
+    Estructo: lançado como uma viga, seção configurável, vista 3D e anotações. A parte "por arranjo" foi substituída em
+    13/11/2026 pela D-270: a armadura não é definida no modelador; sai do dimensionamento no processamento (P.6c8)
   - [x] P.6c1 Muro no domínio: elemento `Muro` da planta (linha de lançamento como a viga, lado do aterro, seção em L
     configurável: L-INT/L-EXT, fuste reto ou trapezoidal, base com ponta e talão, dente opcional; desnível do topo;
     arranjo das armaduras), arquivo, validação, comandos e desfazer, sólidos 3D e volume (oráculo à mão)
@@ -608,9 +646,26 @@ dos apps da família como referência de aceite. Só DXF até o ADR da bibliotec
   - [x] P.6c3 Posições do muro pelas regras do MuroCalc a partir do muro e do arranjo (oráculo: exemplo `lint` do app)
   - [x] P.6c4 Documento do muro: seção transversal (barras, pontos, rótulos em leque, cotas, níveis), fichas, tabela e
     resumo
+  - [x] P.6c3a Arranjo sai do modelador e vem do dimensionamento (D-270)
+  - [x] P.6c3b Opção «Integrado ao pórtico» (sim/não, padrão Sim) no muro e no painel (decisão de 13/11/2026, D-270)
+  - [x] P.6c7 Dados de solo e empuxo no muro (aterro: γ, φ, c; sobrecarga q; nível d'água; solo de fundação e tensão
+    admissível; Rankine ou Coulomb), no modelador e no painel
+    O empuxo é caso permanente e a sobrecarga caso variável, próprios, montados pela Análise (S.7c, D-193).
+  - [x] P.6c7b Etapas construtivas do muro (D-193 item 5, S.7g da Análise): `EtapaMuro` (nome, travado pela laje,
+    altura do aterro, sobrecarga, NA, situação; None herda da anterior) em `Muro.etapas` (vazia = etapa única
+    travada), `etapas_efetivas`, validação, arquivo e tabela "Etapas…" no painel com desfazer
+  - [ ] P.6c8 Dimensionamento do muro no processamento (motor do MuroCalc: empuxo, estabilidade, flexão das partes do L
+    pela NBR 6118; As por face → arranjo pelas bitolas disponíveis do critério bitolas_disponiveis), com oráculo do
+    MuroCalc/livro; acrescenta os dados que o P.6c7 não modela (inclinação do aterro β, solo à frente e passivo,
+    camadas) e a regra de σadm e φ' da fundação ausentes; no isolado, fuste em balanço em toda etapa (o travamento
+    pela laje só vale no integrado). Vale para o muro não integrado (isolado, sem afetar o pórtico) e é a base do integrado
+  - [ ] P.6c9 Muro integrado no modelo global (D-270), com a frente de Análise: o muro entra no pórtico e na grelha
+    (ligação muro-estrutura por ADR) e recebe os esforços de vigas, pilares e lajes apoiados nele; o dimensionamento
+    soma esses esforços ao empuxo
   - [ ] P.6c5 Aplicação Muro no editor, aberta pelo muro escolhido (Armaduras › Editor › Muro), com reconciliação quando
     o modelo muda; ao editar à mão o eixo de um ferro do muro, zerar o `Ferro.comprimento_cm` declarado; avisar no
-    muro (ou tirar da escolha) a bitola Ø5, que o desenho recusa; desafogar leques e cotas na zona da base (revisão do P.6c4)
+    muro (ou tirar da escolha) a bitola Ø5, que o desenho recusa; desafogar leques e cotas na zona da base (revisão do P.6c4).
+    Depende do P.6c8 (e do P.6c9 no muro integrado): o arranjo do documento é o resultado do dimensionamento (D-270), não um dado do usuário
   - [ ] P.6c6 [validação] Caso comparativo com o DXF do MuroCalc nas tolerâncias aceitas
   - [x] P.6d0 [validação] Referência do CalcPunc (`docs/desenho/REFERENCIA-CALCPUNC.md`, D-159). VALIDADO por Eng.
     Rodrigo em 13/11/2026 (23h12 de 12/11 em Cuiabá): opção A (por arranjo), como um módulo do editor de armaduras de lajes
@@ -691,6 +746,7 @@ dos apps da família como referência de aceite. Só DXF até o ADR da bibliotec
     protendida (Fase L), escada (P.6g): cada frente liga o seu botão com `definir_acao("calculadora.<elemento>", ...)`
     - [x] P.12c-bloco Calculadora de bloco sobre estacas: arranjos padrão do FundaCalc (`blocos/arranjos.py`), entrada
       por caso (G, Q, vento 0° e 90°) e o visualizador do Q.8a (frente de blocos)
+    - [x] P.12c-pilar Calculadora de pilar isolado (U.12e, frente de pilares)
 - [ ] P.9 Memorial único do edifício (pedido do Eng. Rodrigo de 13/11/2026, PLANEJAMENTO 7.4 [v0.18]): junta os
   memoriais dos apps da família (FundaCalc, FNSvigas, CalcPunc, SapataCalc, MuroCalc, Nokkentved) num só; por padrão,
   resumo das verificações por elemento; detalhado exportável para os elementos escolhidos
@@ -837,7 +893,7 @@ Dúvidas D-200 a D-219.
 ## Fase U — Pilares: solver, dimensionamento e detalhamento (PLANEJAMENTO 11.8, ADR-0011, gate G10P, pedido de 12/11/2026)
 Proposta em `docs/pilares/PROPOSTA-PILARES.md`. Núcleo de seção comum, 2ª ordem local por vários métodos com
 comparação e convergência, pilar-parede em três níveis, superfície e curvas de interação, detalhamento pelas pranchas de pilares do escritório (D-231).
-Começa com esforços digitados. Dúvidas D-220 a D-239. Exemplos resolvidos de apostila só como comparação (D-235).
+Começa com esforços digitados. Dúvidas D-220 a D-239 e D-300 a D-319. Exemplos resolvidos de apostila só como comparação (D-235).
 - [x] U.0 [validação] Aceite da proposta, do ADR-0011 e das D-220 a D-234 (método de projeto, alcance do método geral,
   pilar-parede, gráficos)
   VALIDADO por Eng. Rodrigo em 12/11/2026: D-220, D-221, D-225, D-233 (09h11), D-231 (09h21, pranchas do escritório), ADR-0011 aceito (09h35)
@@ -902,16 +958,22 @@ Começa com esforços digitados. Dúvidas D-220 a D-239. Exemplos resolvidos de 
   - [ ] U.10b Catálogo de arranjos e busca do menor peso, seleção no lance (D-228)
     - [x] U.10b1 Seção retangular com armadura simétrica: catálogo por bitola e barras por face, busca do menor peso que
       passa no detalhamento (U.10a) e nas seções do lance (U.9c) (`estructo/pilares/arranjos.py`; 4 testes)
-    - [ ] U.10b2 L, U, vazadas, pilar-parede e arranjos não simétricos ou com bitolas mistas; uniformização entre lances e bitolas do escritório (D-228)
-  - [ ] U.10c Cortante e torção (17.4, 17.5), estribos e grampos (18.4.3, 18.2.4)
+    - [x] U.10b2a Armadura longitudinal de torção do U.10c2 descontada das barras na busca do arranjo (17.7.1.2,
+      17.5.1.6; `arranjos.secao_sem_torcao`; seções e As,mín sem a Asl; D-239)
+    - [ ] U.10b2 L, U, vazadas, pilar-parede e arranjos não simétricos ou com bitolas mistas; uniformização entre
+      lances e bitolas do escritório (D-228)
+  - [x] U.10c Cortante e torção (17.4, 17.5), estribos e grampos (18.4.3, 18.2.4)
     - [x] U.10c1 Estribos da 18.4.3, grampos da 18.2.4 e cortante pelo modelo I (17.4.2.2) por direção, com o mínimo
       da 17.4.1.1.1, a dispensa da 17.4.1.1.2 c) e os espaçamentos da 18.3.3.2 (`estructo/pilares/transversal.py`;
       3 testes)
-    - [ ] U.10c2 Torção (17.5) e escolha do estribo do lance com as cortantes de todas as combinações
+    - [x] U.10c2 Torção (17.5) e escolha do estribo do lance com as cortantes de todas as combinações
+      (`torcao_modelo_i`, `estribo_do_lance`; critérios de bitolas e passo dos estribos; calculadora com T e estribo
+      automático; Asl de torção ainda fora do arranjo, D-239)
   - [x] U.10e Opções do pilar na Central de critérios, categoria Pilares (regra do Eng. Rodrigo, 13/11): αb no caso d,
     M1d,mín (parcelas e alteração de Mb), γf,máx do M0 do Vc, emenda por traspasse, tolerância de barra no vértice e
     bitolas disponíveis; `estructo/pilares/opcoes.py` lê os valores efetivos e os repassa aos motores
-  - [ ] U.10d Dimensões mínimas e γn (13.2.3), λ ≤ 200
+  - [x] U.10d Dimensões mínimas e γn (13.2.3), λ ≤ 200 (`estructo/pilares/dimensoes.py`; envoltória do γn nos
+    esforços finais e na entrada da 2ª ordem, D-300; λ > 200 recusado no lance, com γn·Nd; 5 testes)
 - [ ] U.11a Pilar-parede: lâminas automáticas e editáveis (`LaminaPilar`), dispensa da 15.9.2
 - [ ] U.11b Faixas da 15.9.3 (norma aplicada à mão no teste)
 - [ ] U.11c Modelo com malha (consistência com faixas desacopladas e com a casca elástica) e esforços transversais da 18.5 (D-225)
@@ -925,6 +987,10 @@ Começa com esforços digitados. Dúvidas D-220 a D-239. Exemplos resolvidos de 
   - [x] U.12d Aparência da seção no ELU (pedido do Eng. Rodrigo, 12/11): mapa de cores com escala, isolinhas, linha do
     patamar εc2, barras em escala, mapa escolhido no critério `pilares_mapa_cores_tensoes` (captura
     U.12d-secao-elu-mapa-turbo.png)
+  - [x] U.12e Calculadora de pilar isolado (aba Calculadora, botão `calculadora.pilar`, P.12): lance retangular e uma
+    combinação de ELU; arranjo de menor peso, seções do lance com 2ª ordem local, estribos e cortante, opções dos
+    critérios; botão para a interação N-Mx-My (`estructo/pilares/calculadora.py`, `estructo_ui/janelas/
+    calculadora_pilar.py`; captura U.12e-calculadora-pilar.png)
   - [ ] U.12c Lâminas em cores (depois do U.11a) e quadro de métodos
 - [ ] U.13 Detalhamento pelas pranchas do escritório com o ferro inteligente da Fase P: longitudinais, emendas, arranques, mudanças de
   seção, estribos e grampos, 3D e DXF (casos de pilar da 11.4)

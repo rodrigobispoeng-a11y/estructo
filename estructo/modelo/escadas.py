@@ -284,7 +284,14 @@ def perfil_da_viga(e, topo0: float) -> list[tuple[float, float]]:
     topo = [(s, topo0 + k * esp) for k, s in enumerate(s_k)]
     retas = [(s0, s1) for s0, s1, _u in trechos_da_linha(e)]
     cantos = [topo[0]] + [q for q in topo[1:-1] if any(abs(q[0] - s1) <= 1e-9 for _s0, s1 in retas[:-1])] + [topo[-1]]
-    return fundo_da_linha(e, topo0, lambda u: hv * u) + cantos[::-1]
+    perfil = fundo_da_linha(e, topo0, lambda u: hv * u) + cantos[::-1]
+    # K.10m (pedido de 13/11/2026 14h40): desnível manual da viga no início e no fim (m, positivo para baixo, como o
+    # desnível das vigas), linear ao longo da linha: z − d0 − (d1 − d0)·s/L. É um cisalhamento vertical: a altura
+    # vertical e a área do perfil (o volume) não mudam
+    d0 = float(getattr(e, "viga_desnivel_inicio", 0.0) or 0.0)
+    d1 = float(getattr(e, "viga_desnivel_fim", 0.0) or 0.0)
+    L = comprimento(e)
+    return [(s, z - d0 - (d1 - d0) * s / L) for s, z in perfil]
 
 
 def area_do_perfil(perfil) -> float:

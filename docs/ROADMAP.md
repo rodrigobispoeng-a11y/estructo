@@ -387,7 +387,7 @@ Nenhuma tela mostra esforço, deslocamento ou reação antes do ADR do solver (G
   - [ ] K.10k2 Detalhamento da espinha de peixe: armadura mínima de ligação da placa com a viga pelo triângulo
   - [x] K.10l (pedido de 13/11/2026 14h32 Cuiabá) Pisada sempre múltipla de 5 cm; o espelho pode ser quebrado; a
     sobra da linha de subida vai para a primeira ou a última pisada (ajuste)
-  - [ ] K.10m (pedido de 13/11/2026 14h40 Cuiabá) Viga inclinada da escada (espinha e balanço): desnível manual do
+  - [x] K.10m (pedido de 13/11/2026 14h40 Cuiabá) Viga inclinada da escada (espinha e balanço): desnível manual do
     topo no início e no fim, para pequenos ajustes da geometria
   - [ ] K.10n (pedido de 13/11/2026 14h41–14h42 Cuiabá) Patamar dentro do lance, no editor de geometria da escada: o
     usuário indica a altura do patamar, o comprimento e a espessura da laje

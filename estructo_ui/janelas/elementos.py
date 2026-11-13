@@ -472,6 +472,11 @@ AJUDA_POSICAO_DEGRAUS = ("Só no balanço: quanto o topo da viga passa acima do 
                          "degrau (na vertical), ela é aumentada e o painel avisa.")
 
 
+AJUDA_DESNIVEL_VIGA_ESCADA = ("Só na espinha de peixe e no balanço: ajuste manual do topo da viga inclinada nesta "
+                              "ponta, <b>positivo para baixo</b> (como o desnível das vigas); entre as pontas varia "
+                              "linear. A altura vertical da viga não muda.")
+
+
 # K.9b3 (D-113, D-115): escada no painel. A linha de subida é editada na planta; os desníveis do pé e do topo são em
 # relação à cota da planta, positivos para baixo (como o DFS). Os campos calculados mostram o que a validação confere.
 AJUDA_DESNIVEL_ESCADA = ("Desnível em relação à cota da planta, <b>positivo para baixo</b>. O topo no nível da planta "
@@ -499,6 +504,11 @@ DESCRICAO_ESCADA = DescricaoObjeto("Escada", "escada", (
     Propriedade("degraus_com_espelho", "Degraus", "Lance", ESCOLHA, opcoes=OPCOES_ESPELHO, ajuda=AJUDA_ESPELHO),
     Propriedade("posicao_degraus", "Topo da viga acima dos degraus (balanço)", "Lance", NUMERO,
                 grandeza="dimensao_secao", minimo=0.0, casas=1, ajuda=AJUDA_POSICAO_DEGRAUS),
+    # K.10m: pequenos ajustes manuais da viga inclinada nas pontas
+    Propriedade("viga_desnivel_inicio", "Viga da escada: desnível no início", "Lance", NUMERO,
+                grandeza="dimensao_secao", casas=1, ajuda=AJUDA_DESNIVEL_VIGA_ESCADA),
+    Propriedade("viga_desnivel_fim", "Viga da escada: desnível no fim", "Lance", NUMERO,
+                grandeza="dimensao_secao", casas=1, ajuda=AJUDA_DESNIVEL_VIGA_ESCADA),
     Propriedade("altura_viga_usada", "Viga da escada: h usado", "Lance", CALCULADO,
                 calcular=lambda o: o.get("altura_viga_usada")),
     Propriedade("espelho", "Espelho", "Degraus", NUMERO, grandeza="dimensao_secao", minimo=0.0,

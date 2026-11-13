@@ -333,6 +333,10 @@ class Escada:
     # K.10l (pedido de 13/11/2026 14h32): `piso` é o dos degraus normais (múltiplo de 5 cm no lançamento); a sobra da
     # linha de subida vai para o primeiro ou o último piso (`escadas.pisos`)
     ajuste_piso: str = "Último"
+    # K.10m (pedido de 13/11/2026 14h40): ajuste manual da viga inclinada da espinha e do balanço, desnível do topo no
+    # início (pé) e no fim (topo) em m, positivo para baixo (como o das vigas), linear entre as pontas
+    viga_desnivel_inicio: float = 0.0
+    viga_desnivel_fim: float = 0.0
     # K.10a (pedido de 13/11/2026 12h02): níveis onde a escada nasce (pé) e morre (topo), vinculados a um pavimento
     # (`estructo.modelo.niveis`); definidos, `desnivel_inicio` e `desnivel_fim` são derivados. None = os desníveis
     # continuam dados do usuário, como antes
@@ -1647,6 +1651,8 @@ def validar_escada(e: Escada, base: str) -> list:
     elif getattr(e, "degraus_com_espelho", None) not in (None, True, False):
         p.append(Problema(ERRO, f"{base}.degraus_com_espelho", f"{nome}: degraus com espelho deve ser sim, não ou o "
                                                                 "padrão do tipo."))
+    elif not all(_finito(getattr(e, c, 0.0)) for c in ("viga_desnivel_inicio", "viga_desnivel_fim")):
+        p.append(Problema(ERRO, f"{base}.viga_desnivel_inicio", f"{nome}: os desníveis da viga devem ser números."))
     elif getattr(e, "ajuste_piso", "Último") not in escadas.AJUSTES_PISO:
         p.append(Problema(ERRO, f"{base}.ajuste_piso", f"{nome}: o piso de ajuste deve ser o primeiro ou o último."))
     elif not (_finito(getattr(e, "posicao_degraus", 0.0)) and getattr(e, "posicao_degraus", 0.0) >= 0):

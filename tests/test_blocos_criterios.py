@@ -19,12 +19,12 @@ def test_padroes_iguais_as_constantes_do_codigo():
     p = parametros()
     assert p.espacamento_min_d == gt.ESPACAMENTO_MIN_D and p.folga_borda == gt.FOLGA_BORDA
     assert p.eficiencia_grupo is True and p.fator_horizontal == 1.0
-    assert p.tg_min == bt.TG_MIN and p.beta == 0.85
+    assert p.tg_min == bt.TG_MIN and p.beta == 0.85 and p.tg_altura == bt.TG_MIN   # D-247: alvo provisório = limite da 22.3.1
     assert p.fracao_distribuicao == cp.FRACAO_DISTRIBUICAO
     assert (p.consumo_cimento, p.wk_pele, p.phi_pele) == (cp.CONSUMO_CIMENTO, cp.WK_PELE, cp.PHI_PELE)
     assert p.phi_d_linha == 25.0 and p.phi_tirante == 20.0
     assert all("Fundações" in cr.POR_CHAVE[k].elementos for k in cr.da_categoria("Fundações") if k.startswith("blocos_"))
-    assert len([k for k in cr.da_categoria("Fundações") if k.startswith("blocos_")]) == 17
+    assert len([k for k in cr.da_categoria("Fundações") if k.startswith("blocos_")]) == 18
     assert (p.metodo_reacoes, p.estacas_sem_tracao, p.solucao_trelica, p.tirantes) == (
         "Rígido 6 GL (R2)", False, "elástica", "contorno")
 

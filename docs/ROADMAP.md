@@ -835,10 +835,12 @@ importados até o G06 (D-282), desenho pelo padrão TQS do app e aceite contra o
 - [ ] V.10 3D das barras e interferências (Fase P, G03A)
 - [ ] V.11 [validação] Caso comparativo com o DXF do VigaCalc nas tolerâncias aceitas
 - [ ] V.12 Memorial da viga (7.4)
-- [ ] V.13 Calculadora de viga de concreto armado (D-289): entrada só da seção transversal e dos esforços na seção
-  (Md, Vd, Td e, para a fissuração, o momento de serviço), sem apoios nem vãos e sem ler o modelo; flexão, cortante,
-  torção, estribos e abertura de fissuras pelos motores do V.2 a V.4; tela ligada ao botão `calculadora.viga` do
-  menu Calculadora (P.12c) por `registro.definir_acao`; captura
+- [x] V.13a Calculadora de viga de concreto armado, cálculo (D-289): entrada só da seção transversal e dos esforços
+  na seção (Md, Vd, Td e o momento frequente para a fissuração), sem apoios nem vãos e sem ler o modelo; flexão com
+  arranjo real e verificação, pele, cortante, torção, estribos e abertura de fissuras (`estructo/vigas/calculadora.py`
+  e `detalhamento.py` do app; 5 testes à mão e 14 do app sem mudar oráculo)
+- [ ] V.13b Tela da calculadora de viga ligada ao botão `calculadora.viga` do menu Calculadora (P.12c) por
+  `registro.definir_acao`; captura. Seção T com torção repartida (17.5.1.4.2) e ligação mesa-alma (18.3.7)
 
 ## Fase W — Vigas protendidas (módulo de protensão, G13, D-280 e D-284)
 Monocordoalha engraxada, sem aderência, primeiro (D-284). Pacote `estructo/protensao/`, que depende de

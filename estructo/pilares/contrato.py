@@ -52,6 +52,10 @@ class EsforcoPilar:
     Mx: float = 0.0
     My: float = 0.0
     T: float = 0.0
+    # S.6 (combinado com a frente de pilares): 2ª ordem global já incluída nos esforços (horizontais da combinação
+    # × fator_global: 1 em nós fixos, 0,95·γz até 1,3, 15.7.2) e o γz usado; False = não incluída (padrão)
+    segunda_ordem_global: bool = False
+    gama_z: float | None = None
 
     def __post_init__(self):
         if self.estacao not in ESTACOES:
@@ -60,6 +64,8 @@ class EsforcoPilar:
             raise ValueError(f"estado-limite desconhecido: {self.estado_limite}")
         if self.origem not in ORIGENS:
             raise ValueError(f"origem desconhecida: {self.origem}")
+        if self.segunda_ordem_global and self.gama_z is None:
+            raise ValueError("2ª ordem global incluída sem o γz usado")
 
     def no_nucleo(self, rotacao: float) -> tuple[float, float, float]:
         """(N, Mx_núcleo, My_núcleo) nos eixos locais da seção girada de `rotacao` graus (ver o cabeçalho)."""

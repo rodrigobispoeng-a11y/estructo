@@ -314,7 +314,7 @@ Nenhuma tela mostra esforço, deslocamento ou reação antes do ADR do solver (G
 - [x] J.26 Padrão de títulos com o primeiro número (pedido de 11/11/2026 22h42): V1, V101, V201…, P101, PC526; a
   renumeração e o próximo título seguem a sequência a partir do primeiro número definido; com elementos selecionados,
   Renumerar mexe só neles, senão no pavimento ou no modelo (22h46)
-- [ ] K.2e4 Mecanismo por rótulas (seção 10, com o solver, G04)
+- [x] K.2e4 Mecanismo por rótulas (seção 10, com o solver, G04): o solver recusa e diz onde, com os GL sem rigidez (diagonal nula ou modos nulos da matriz escalada) traduzidos para nó, GL e elemento de origem (`MecanismoLocalizado`)
 - [x] K.3d1 Malha da laje sobre a face do pilar dentro da laje (o cruzamento usa o nó do apoio G11; achado do K.6) e
   testes do toco G12 em viga inclinada e no nó da mola G7 (D-91)
 - [x] K.3d2 Laje sobre pilar sem viga com o G11 desligado: nó no centroide, barras rígidas (G14) ou plastificação (G13) dentro do pilar (D-94)
@@ -425,6 +425,10 @@ Nenhuma tela mostra esforço, deslocamento ou reação antes do ADR do solver (G
     352 kg/m². Na grelha segue a nervurada (K.3d8b) com as fôrmas desse catálogo; conferir no CT-D4. A protensão da
     laje entra com a Fase W/G13 (avisar a frente de vigas e protensão)
   - S.5d Comparação com o TQS no piso do CT-D4 (esforços e flechas das vigotas, reações nas vigas)
+- [x] S.6 Desaprumo e γz (pedido do coordenador e da frente de pilares de 13/11/2026; preparo do G09): desaprumo como
+  ação horizontal carga a carga (θa da 11.3.3.4.1, um caso por direção, conjunto ELU_horizontal), γz por combinação
+  (15.5.3, não aplicável com diagnóstico), esforços dos pilares com a 2ª ordem global (1 em nós fixos, 0,95·γz até 1,3,
+  15.7.2) e campo no `EsforcoPilar`; ELU soma ELU_vertical e ELU_horizontal como o Modelo IV (D-191)
 - [ ] S.3c Primeira comparação com o TQS (K.7c): grelha e pórtico do Mod-Padrão; faltam as cargas da Fundação (pilar sem lance abaixo) e a divergência de cargas do Tipo (≈ 3×, aguarda o Eng. Rodrigo)
 
 ## Fase M — Controle por IA via MCP (PLANEJAMENTO 10.1, D-08)

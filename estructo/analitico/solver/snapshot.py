@@ -91,6 +91,28 @@ class ResultadoSnapshot:
     locais: dict[str, tuple[float, ...]] = field(default_factory=dict)
 
 
+class MecanismoLocalizado(nu.Mecanismo):
+    """K.2e4 (seção 10 do PLANEJAMENTO: mecanismo por rótulas, liberações ou falta de vínculo): o `Mecanismo` do núcleo
+    com os GL traduzidos para o snapshot. `locais` = ((nó, GL, elementos de origem do nó), ...); nó interno do trecho
+    P1 (só o núcleo o vê) aparece como "interno". A mensagem lista até 8."""
+
+    def __init__(self, snap: ct.AnalysisSnapshot, erro: nu.Mecanismo) -> None:
+        locais = []
+        for g in erro.gls:
+            k, c = divmod(g, 6)
+            if k < len(snap.nos):
+                n = snap.nos[k]
+                locais.append((n.id, ct.GLS[c], tuple(sorted({o.elemento_id for o in n.origem}))))
+            else:
+                locais.append(("interno", ct.GLS[c], ()))
+        self.locais = tuple(locais)
+        texto = str(erro)
+        if locais:
+            itens = [f"nó {n} {gl}" + (f" ({', '.join(els)})" if els else "") for n, gl, els in locais[:8]]
+            texto += "; GL sem rigidez: " + "; ".join(itens) + ("…" if len(locais) > 8 else "")
+        super().__init__(texto, erro.gls)
+
+
 def _erro(codigo: str, mensagem: str, elemento: str = "") -> ct.Diagnostico:
     return ct.Diagnostico("erro", codigo, mensagem, elemento)
 
@@ -461,7 +483,10 @@ def resolver_snapshot(snap: ct.AnalysisSnapshot, caso: str, *, agregado: str = m
         base = ativos.get(indice[m], ct.TODOS_GL)
         ativos[indice[m]] = tuple(a and g for a, g in zip(base, gl))
     ligacoes = [nu.Ligacao(indice[m], indice[e], gl) for m, e, gl in pares]
-    r = nu.resolver(nu.Problema(pontos, elementos, restricoes, {}, molas, ativos, ligacoes, acopladas), metodo)
+    try:
+        r = nu.resolver(nu.Problema(pontos, elementos, restricoes, {}, molas, ativos, ligacoes, acopladas), metodo)
+    except nu.Mecanismo as erro:
+        raise MecanismoLocalizado(snap, erro) from erro
     vinculados = {v.no for v in snap.vinculos}
     return ResultadoSnapshot(
         snap.hash, caso, conjunto, r.metodo, mods,

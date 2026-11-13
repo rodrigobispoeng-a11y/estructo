@@ -259,6 +259,11 @@ Perguntas de produto ainda abertas no PLANEJAMENTO (seção 21): tipo de acesso 
   rodada o critério do TQS "Aplicação do M1d,mín" [K132] (Critérios > Concreto > Elem. Estruturais > Pilar > Esforços >
   Imperf. geométricas) estava em "Não altera MB" (print de 12/11/2026 20h39); a outra opção é "Altera MB em certos
   casos". Falta o efeito dela (D1-3b).
+- Ajuda do K132 (print de 12/11/2026 20h41, figura do TQS na pasta privada): seis situações do diagrama de 1ª ordem no
+  lance (I a VI), com o mínimo como linhas tracejadas. Em I, IV e VI as duas opções são iguais; em II, III e V
+  (extremo M_B abaixo do mínimo, inclusive com sinal oposto ao de M_A) a opção "Altera" troca o M_B pelo mínimo antes
+  de calcular, e a "Não altera" mantém o diagrama original. O caso do P4 na D1-3 é a situação II. O valor e o sinal
+  que o TQS põe no lugar do M_B ficam para a D1-3b.
 
 - Data: 12/11/2026. Item: U.5 (proposta em `docs/pilares/PROPOSTA-PILARES.md`).
 - Proposta: Pela 11.3.3.4.3, comparar o momento de 1ª ordem com o mínimo por direção e, na seção retangular, usar a envoltória elíptica; na leitura conservadora, quando o mínimo governa, αb = 1. O critério do TQS que altera MB fica como opção de paridade.

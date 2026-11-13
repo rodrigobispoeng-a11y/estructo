@@ -353,6 +353,17 @@ Nenhuma tela mostra esforço, deslocamento ou reação antes do ADR do solver (G
 - [x] K.9b4 (pedido de 12/11/2026 09h37, D-116) Degraus acabados: espelho e piso do degrau acabado, camadas sobre os degraus, no piso de partida e no de chegada; primeiro e último espelho de concreto ajustados pelas camadas; painel, planta, 3D e somatório revistos (oráculo à mão); captura
 - [x] K.9b5 (pedido de 12/11/2026 09h38, D-116) Tipo da escada: lisa, plissada, espinha de peixe e em balanço, com explicação de cada tipo no painel (o desenho esquemático passou para o K.9b6); 3D e peso próprio de cada tipo (oráculo à mão); cargas nos apoios: lisa e plissada nas pontas, espinha de peixe pelas pontas da longarina, em balanço como carga linear e torção na viga lateral (resposta de 12/11/2026 09h41), com aviso; captura
 - [ ] K.9b6 (resto do pedido de 12/11/2026 09h38) Desenho esquemático de cada tipo de escada no painel (corte da lisa, plissada, espinha de peixe e balanço), e campos da viga só ativos na espinha e no balanço; captura
+- [ ] K.10 (pedido de 13/11/2026 12h02) Escada: níveis onde nasce e morre vinculados aos pavimentos e elementos de
+  apoio (viga, pilar, laje ou muro). A entrada dos apoios no modelo de análise é da frente de Análise: viga e muro por
+  elos rígidos (a ligação «Articulada» libera a rotação em torno da aresta), laje como apoio linear na grelha, pilar
+  pontual
+  - [x] K.10a Níveis: `Escada.nivel_inicio` e `Escada.nivel_fim` (`NivelVinculado`, P.6c7d) com `desnivel_inicio` e
+    `desnivel_fim` derivados e vivos; validação (nasce abaixo de onde morre); grupo Níveis no painel
+  - [x] K.10b Apoios: `Escada.apoios` (`ApoioEscada`: elemento, tipo, extremo Início/Fim/Patamar, ligação
+    Articulada/Engastada); validação (o elemento existe, o tipo bate, sem duplicata); apagar o apoio deixa aviso, sem
+    cascata; tabela «Apoios…» no painel com a lista dos elementos das plantas da escada
+  - [ ] K.10c Escolha do elemento de apoio pela planta (clicar no elemento a partir da tabela de apoios; hoje é uma
+    lista); levar os apoios nas cópias (copiar planta, copiar, espelhar) quando o apoio também é copiado
 - [ ] K.9d (pedido de 12/11/2026 09h26; depois do G04 e do "fora do plano" do K.3d) Escadas especiais por MEF: lance em balanço com viga central, escada em L/U com patamar e helicoidal, modeladas em cascas (degraus como sólidos ou nervuras), com deslocamentos e esforços de casca (N11, M11...) na vista analítica: escala por faixas, valor no cursor, eixos locais, deformada com ampliação e marcadores com rótulo (a apresentação junta-se ao K.5b). Nenhum resultado na tela antes do oráculo independente (escada helicoidal com solução analítica de livro, balanço e L conferidos à mão). Referência visual (imagens de terceiros, fora do repositório) em `estructo/privado/REF-ESCADAS` da pasta do projeto
 - [ ] K.8 [validação] Aceite parcial do G05 (gerador e ações; vento fica para depois do G04). Exceção à regra de gate completo, a decidir pelo Eng. Rodrigo (G00-ACEITE seção 4)
 
@@ -689,6 +700,14 @@ dos apps da família como referência de aceite. Só DXF até o ADR da bibliotec
   - [ ] P.6g3 Aplicação Escada no editor, aberta pela escada escolhida, com reconciliação quando o modelo muda
   - [ ] P.6g4 Plissada, espinha de peixe e balanço, quando houver referência
   - [ ] P.6g5 [validação] Comparação com a prancha do escritório nas tolerâncias da D-149
+- [ ] P.6h (pedido de 13/11/2026 12h00) Cortina de estacas como elemento novo, com o motor `murocalc/cortina` do
+  MuroCalc (só leitura); nível do topo e da escavação vinculados aos pavimentos pelo `NivelVinculado` do P.6c7d
+  - [ ] P.6h1 Domínio e lançamento: linha como o muro; tipologia espaçada, justaposta ou secante; diâmetro;
+    espaçamento; nível do topo e nível da escavação por `NivelVinculado`; integrado ao pórtico sim/não; empuxo pelo
+    `empuxo_efetivo`
+  - [ ] P.6h2 Dimensionamento: a ficha e a armadura saem do motor e aparecem nas propriedades como resultado, só leitura
+  - [ ] P.6h3 Detalhamento e desenho
+  - [ ] P.6h4 [validação] Comparação com o MuroCalc
 - [ ] P.7 Pranchas de armação com os detalhes editados (G11A, G.6)
   - [x] P.7.0 [validação] Proposta em `docs/desenho/PROPOSTA-PRANCHAS-P7.md` (D-262 a D-265). VALIDADO por Eng.
     Rodrigo em 13/11/2026 (23h13 de 12/11 em Cuiabá): detalhes gravados no projeto com vistas vivas na folha, carimbo

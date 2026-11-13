@@ -204,3 +204,45 @@ def linhas_da_planta(e, tamanho_seta: float | None = None) -> list[tuple[tuple[f
         bx, by = -(ux * c - uy * si), -(uy * c + ux * si)           # a direção de volta, girada ±30°
         saida.append(((x1, y1), (x1 + bx * perna, y1 + by * perna)))
     return saida
+
+
+def validar_apoios_escada(edificio, e, base: str) -> list:
+    """K.10b: cada apoio um `ApoioEscada` com tipo, extremo e ligação conhecidos; sem duplicata (o mesmo elemento no
+    mesmo extremo); o tipo bate com o elemento. Elemento que não existe mais (apagado depois) é só aviso: a escada não é
+    apagada em cascata e o comando que apaga não é recusado; o apoio novo num elemento inexistente o comando já recusa
+    (`comandos._preparar_niveis_e_apoios`)."""
+    from estructo.modelo import AVISO, ERRO, Problema
+    from estructo.modelo import elementos as el
+    from estructo.modelo.comandos import ComandoRecusado, localizar
+    nome = e.nome or "Escada"
+    apoios = getattr(e, "apoios", [])
+    if not isinstance(apoios, list):
+        return [Problema(ERRO, f"{base}.apoios", f"{nome}: apoios inválidos.")]
+    p: list = []
+    vistos: set = set()
+    for i, a in enumerate(apoios):
+        ba = f"{base}.apoios[{i}]"
+        if not isinstance(a, el.ApoioEscada) or not isinstance(a.elemento_id, str) or not a.elemento_id:
+            p.append(Problema(ERRO, ba, f"{nome}: apoio {i + 1} inválido."))
+            continue
+        if a.tipo not in el.TIPOS_APOIO_ESCADA:
+            p.append(Problema(ERRO, f"{ba}.tipo", f"{nome}: o tipo do apoio {i + 1} deve ser Viga, Pilar, Laje ou Muro."))
+        if a.extremo not in el.EXTREMOS_APOIO_ESCADA:
+            p.append(Problema(ERRO, f"{ba}.extremo", f"{nome}: o extremo do apoio {i + 1} deve ser Início, Fim ou "
+                                                       "Patamar."))
+        if a.ligacao not in el.LIGACOES_APOIO_ESCADA:
+            p.append(Problema(ERRO, f"{ba}.ligacao", f"{nome}: a ligação do apoio {i + 1} deve ser Articulada ou "
+                                                       "Engastada."))
+        chave = (a.elemento_id, a.extremo)
+        if chave in vistos:
+            p.append(Problema(ERRO, ba, f"{nome}: apoio repetido (o mesmo elemento no extremo {a.extremo})."))
+        vistos.add(chave)
+        try:
+            tipo, _pav, _k, obj = localizar(edificio, a.elemento_id)
+        except ComandoRecusado:
+            p.append(Problema(AVISO, ba, f"{nome}: o elemento de apoio {i + 1} ({a.tipo}) não existe mais; escolha "
+                                         "outro apoio ou remova este."))
+            continue
+        if tipo != a.tipo:
+            p.append(Problema(ERRO, f"{ba}.tipo", f"{nome}: o apoio {getattr(obj, 'nome', '')} é {tipo}, não {a.tipo}."))
+    return p

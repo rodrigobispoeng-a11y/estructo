@@ -123,7 +123,7 @@ def test_escada_no_painel_pelo_dominio(janela_planta):
     e1 = el.Escada("E1", **campos)
     assert janela._executar_dominio(cmd.criar(ed, e1, tipo.id))
     janela._ao_clicar_no_3d(e1.id, False)
-    assert janela.inspector.descricao is jel.DESCRICAO_ESCADA
+    assert janela.inspector.descricao.tipo == jel.DESCRICAO_ESCADA.tipo      # K.10: com os pavimentos nas escolhas de nível
     assert janela.inspector.objetos[0].get("espelhos") == "16"
     assert janela.inspector.objetos[0].get("comprimento") == "4,50 m"
     janela._aplicar_propriedades({"largura": 1.0})

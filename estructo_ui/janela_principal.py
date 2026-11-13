@@ -1659,8 +1659,10 @@ class JanelaPrincipal(QMainWindow):
                                    objetos[0].nome)
             return
         if objetos and all(isinstance(o, Escada) for o in objetos):               # K.9b3
-            self.inspector.mostrar(jel.DESCRICAO_ESCADA,
-                                   [jel.AtributosEscada(o, self._pavimento_do_objeto(o)) for o in objetos],
+            pares = [(o, self._pavimento_do_objeto(o)) for o in objetos]       # K.10: níveis e apoios
+            ed = self._edificio_do_pavimento(pares[0][1])
+            self.inspector.mostrar(jel.com_pavimentos(jel.DESCRICAO_ESCADA, ed),
+                                   [jel.AtributosEscada(o, pav, self._edificio_do_pavimento(pav)) for o, pav in pares],
                                    objetos[0].nome)
             return
         if objetos and all(isinstance(o, ObjetoVolumetria) for o in objetos):     # N.2
@@ -1764,6 +1766,21 @@ class JanelaPrincipal(QMainWindow):
             self.editar_padroes_titulo(tipo)
         elif acao == "etapas_muro":
             self.editar_etapas_muro(objeto)
+        elif acao == jel.ACAO_APOIOS_ESCADA:
+            self.editar_apoios_escada(objeto)
+
+    def editar_apoios_escada(self, objeto) -> None:
+        """K.10b: a tabela dos apoios da escada; o OK aplica pelo comando de domínio `alterar` (painel com `dominio`),
+        uma ação só no Ctrl+Z."""
+        from estructo_ui.janelas.apoios_escada import JanelaApoiosEscada
+        escada = objeto.obj
+        if objeto.edificio is None or objeto.pavimento is None:
+            return
+        self.janela_apoios_escada = janela = JanelaApoiosEscada(escada, objeto.edificio, objeto.pavimento.id, self)
+        if janela.exec() and janela.alterado():
+            self._aplicar_pelo_dominio([objeto], {"apoios": janela.apoios()})
+            self._ao_clicar_no_3d(escada.id, False)          # o painel volta com o resumo novo
+        self.janela_apoios_escada = None
 
     def editar_etapas_muro(self, objeto) -> None:
         """P.6c7b: a tabela das etapas construtivas do muro; o OK aplica pelo comando de domínio `alterar` (painel com

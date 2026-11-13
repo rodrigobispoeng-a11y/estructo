@@ -21,6 +21,7 @@ from typing import Any
 
 from estructo.geometria import poligonos as pg
 from estructo.modelo.formas_nervura import FormaNervura, validar_forma
+from estructo.modelo.niveis import NivelVinculado
 
 
 def _novo_id() -> str:
@@ -50,6 +51,10 @@ TIPOS_LAJE = ("Maciça", "Nervurada", "Treliçada")
 # espessura constante (espelhos e pisos); espinha de peixe: viga central inclinada e degraus em balanço dos dois lados;
 # em balanço: viga lateral inclinada e degraus em balanço de um lado.
 TIPOS_ESCADA = ("Lisa", "Plissada", "Espinha de peixe", "Balanço")
+# K.10b (pedido de 13/11/2026 12h02; contrato com a frente de Análise): apoios da escada
+TIPOS_APOIO_ESCADA = ("Viga", "Pilar", "Laje", "Muro")
+EXTREMOS_APOIO_ESCADA = ("Início", "Fim", "Patamar")
+LIGACOES_APOIO_ESCADA = ("Articulada", "Engastada")
 LADOS_VIGA_ESCADA = ("Esquerdo", "Direito")
 # Conforto do degrau pela fórmula de Blondel, 2e + p (decisão do Eng. Rodrigo em 12/11/2026 14h59), sobre o degrau
 # acabado; faixa padrão a da NBR 9050 (rotas acessíveis, escadas), de 0,63 a 0,65 m, até a resposta sobre a faixa (D-116)
@@ -272,6 +277,19 @@ class Laje:
 
 
 @dataclass
+class ApoioEscada:
+    """K.10b (pedido de 13/11/2026 12h02; contrato com a frente de Análise): um apoio da escada. `elemento_id` é o id
+    do elemento de apoio; `tipo` "Viga", "Pilar", "Laje" ou "Muro" (tem de bater com o elemento); `extremo` "Início"
+    (pé), "Fim" (topo) ou "Patamar"; `ligacao` "Articulada" (padrão) ou "Engastada". Como entram no modelo de análise
+    (frente de Análise): viga e muro por elos rígidos, a articulada liberando a rotação em torno da aresta; laje como
+    apoio linear na grelha; pilar pontual."""
+    elemento_id: str = ""
+    tipo: str = "Viga"
+    extremo: str = "Início"
+    ligacao: str = "Articulada"
+
+
+@dataclass
 class Escada:
     """K.9b (D-113, D-115): lance de escada como elemento próprio da planta. `pontos` é a linha de subida em planta, do pé
     ao topo do lance, no meio da largura (m). As cotas do pé e do topo são desníveis em relação à cota da planta,
@@ -300,6 +318,13 @@ class Escada:
     viga_b: float = 0.20
     viga_h: float = 0.40
     lado_viga: str = "Esquerdo"
+    # K.10a (pedido de 13/11/2026 12h02): níveis onde a escada nasce (pé) e morre (topo), vinculados a um pavimento
+    # (`estructo.modelo.niveis`); definidos, `desnivel_inicio` e `desnivel_fim` são derivados. None = os desníveis
+    # continuam dados do usuário, como antes
+    nivel_inicio: NivelVinculado | None = None
+    nivel_fim: NivelVinculado | None = None
+    # K.10b: elementos em que a escada se apoia (a entrada no modelo de análise é da frente de Análise)
+    apoios: list[ApoioEscada] = field(default_factory=list)
     revisao: int = 0
     excecoes: dict[str, dict[str, Any]] = field(default_factory=dict)   # H.3
 
@@ -895,7 +920,27 @@ def construir_abertura(dados: dict[str, Any], construir) -> Abertura:
 
 
 def construir_escada(dados: dict[str, Any], construir) -> Escada:
-    return construir(Escada, _cargas_do_arquivo(_geometria_do_arquivo(dados), construir), "escada")
+    """K.10: os níveis viram `NivelVinculado` e os apoios `ApoioEscada` (construtor estrito); arquivo anterior sem os
+    campos abre como antes (sem vínculo e sem apoios)."""
+    from estructo.modelo.niveis import nivel_do_dicionario
+    bruto = _cargas_do_arquivo(_geometria_do_arquivo(dados), construir)
+    if isinstance(bruto, dict):
+        for campo in ("nivel_inicio", "nivel_fim"):
+            if isinstance(bruto.get(campo), dict):
+                bruto[campo] = nivel_do_dicionario(bruto[campo], construir, campo)
+        if isinstance(bruto.get("apoios"), list):
+            bruto["apoios"] = [construir(ApoioEscada, x, f"apoios[{i}]") if isinstance(x, dict) else x
+                               for i, x in enumerate(bruto["apoios"])]
+    return construir(Escada, bruto, "escada")
+
+
+def apoio_do_dicionario(dados: Any) -> Any:
+    """K.10b: dicionário (parâmetro do MCP) vira `ApoioEscada`; com campo desconhecido fica como está (a validação
+    acusa)."""
+    from dataclasses import fields as campos
+    if isinstance(dados, dict) and set(dados) <= {f.name for f in campos(ApoioEscada)}:
+        return ApoioEscada(**dados)
+    return dados
 
 
 def construir_bloco(dados: dict[str, Any], construir) -> BlocoEstacas:

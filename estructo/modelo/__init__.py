@@ -406,7 +406,7 @@ class Criterio:
 
     `alvo` é o id do edifício, do pavimento ou do elemento; vazio no escopo escritório."""
     chave: str = ""
-    valor: float = 0.0
+    valor: object = 0.0          # float no tipo número; str, bool ou tupla nos demais (P.8a)
     escopo: str = "escritório"
     alvo: str = ""
     autor: str = ""
@@ -869,7 +869,8 @@ def _validar(projeto: Projeto) -> list[Problema]:
             p.append(Problema(ERRO, f"{b}.escopo", f"{d.rotulo}: escopo {c.escopo} não permitido "
                                                   f"(permitidos: {', '.join(d.escopos)})."))
         if not d.valido(c.valor):
-            p.append(Problema(ERRO, f"{b}.valor", f"{d.rotulo}: valor fora da faixa {d.minimo:g} a {d.maximo:g}."))
+            from estructo.criterios import mensagem_invalida
+            p.append(Problema(ERRO, f"{b}.valor", mensagem_invalida(d)))
         if c.escopo == "edifício" and c.alvo not in ids_edificios:
             p.append(Problema(ERRO, f"{b}.alvo", f"{d.rotulo}: edifício não encontrado."))
         elif c.escopo == "pavimento" and c.alvo not in ids_pavimentos:

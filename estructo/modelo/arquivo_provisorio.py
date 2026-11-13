@@ -153,6 +153,9 @@ def de_dicionario(dados: dict[str, Any]) -> Projeto:
         if "estilo_planta" in bruto:          # arquivos anteriores a 10/11/2026 ficam com o estilo inicial
             bruto["estilo_planta"] = construir_estilo_planta(bruto["estilo_planta"])
         bruto["criterios"] = [_construir(Criterio, c, f"criterios[{i}]") for i, c in enumerate(bruto.get("criterios", []))]
+        for c in bruto["criterios"]:           # P.8a: critério do tipo lista volta como tupla
+            if isinstance(c.valor, list):
+                c.valor = tuple(c.valor)
         projeto = _construir(Projeto, bruto, "projeto")
         for e in projeto.edificios:            # uso em texto livre (antes de 07/11/2026)
             e.uso = uso_da_lista(e.uso)

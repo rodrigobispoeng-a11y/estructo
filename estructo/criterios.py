@@ -158,6 +158,8 @@ _TODOS = ESCOPOS_SOBRESCRITA
 _DIM = ("dimensionamento de vigas", "dimensionamento de pilares", "dimensionamento de lajes")
 _GLOBAL = ("análise global (esforços)", "estabilidade global (γz)")
 _GRELHA = ("análise global (esforços)", "dimensionamento de lajes", "verificação de flechas")
+_BLOCOS = ("dimensionamento de blocos",)
+_B_ESC = ("escritório", "edifício", "elemento")
 
 CATALOGO: tuple[DefinicaoCriterio, ...] = (
     DefinicaoCriterio("gama_c", "γc (concreto, combinações normais)", "Coeficientes de ponderação",
@@ -332,6 +334,52 @@ CATALOGO: tuple[DefinicaoCriterio, ...] = (
     DefinicaoCriterio("grelha_barras_rigidas_pilar", "Grelha: barras rígidas da laje dentro do pilar (1 = cria)",
                       "Modelo de grelha", 1.0, 0.0, 1.0, "adimensional",
                       "critério de modelo (TQS: LAJEPLAN.DAT, G14)", ("escritório", "edifício", "pavimento"), _GRELHA),
+    # Blocos sobre estacas (regra geral do Eng. Rodrigo, 13/11/2026: toda opção configurável vai para os critérios)
+    DefinicaoCriterio("blocos_espacamento_min_d", "Blocos: espaçamento mínimo entre eixos de estacas (× D), para aviso",
+                      "Blocos sobre estacas", 3.0, 2.0, 6.0, "adimensional",
+                      "NBR 6122:2022 (estacas); FundaCalc/Nokkentved; decisão D-242", _B_ESC, _BLOCOS),
+    DefinicaoCriterio("blocos_folga_borda", "Blocos: folga do eixo da estaca à borda além de D/2",
+                      "Blocos sobre estacas", 0.15, 0.0, 1.0, "comprimento",
+                      "FundaCalc/Nokkentved (distância à borda); D-242", _B_ESC, _BLOCOS),
+    DefinicaoCriterio("blocos_eficiencia_grupo", "Blocos: verificar o grupo pela eficiência de Converse-Labarre",
+                      "Blocos sobre estacas", True, 0.0, 0.0, "adimensional",
+                      "Converse-Labarre (FundaCalc); decisão D-242", _B_ESC, _BLOCOS, tipo="sim/não"),
+    DefinicaoCriterio("blocos_metodo_reacoes", "Blocos: método das reações nas estacas", "Blocos sobre estacas",
+                      "Rígido 6 GL (R2)", 0.0, 0.0, "adimensional", "ADR-0010 (R1 Nokkentved, R2 Schiel)", _B_ESC,
+                      _BLOCOS, tipo="escolha", opcoes=("Rígido 6 GL (R2)", "Nokkentved (R1)")),
+    DefinicaoCriterio("blocos_estacas_sem_tracao", "Blocos: estacas que não resistem à tração (R2, conjunto ativo)",
+                      "Blocos sobre estacas", False, 0.0, 0.0, "adimensional", "Q.3b2a; D-243", _B_ESC, _BLOCOS,
+                      tipo="sim/não"),
+    DefinicaoCriterio("blocos_solucao_trelica", "Blocos: solução da treliça de bielas e tirantes",
+                      "Blocos sobre estacas", "elástica", 0.0, 0.0, "adimensional",
+                      "ADR-0010 (B3: elástica ou mínimo volume de aço)", _B_ESC, _BLOCOS, tipo="escolha",
+                      opcoes=("elástica", "mínimo aço")),
+    DefinicaoCriterio("blocos_tirantes", "Blocos: tirantes inferiores entre as estacas", "Blocos sobre estacas",
+                      "contorno", 0.0, 0.0, "adimensional", "ADR-0010 (B3: contorno, Delaunay ou todas)", _B_ESC,
+                      _BLOCOS, tipo="escolha", opcoes=("contorno", "delaunay", "todas")),
+    DefinicaoCriterio("blocos_fator_horizontal", "Blocos: fator da carga admissível nas combinações com ação "
+                      "horizontal", "Blocos sobre estacas", 1.0, 1.0, 1.3, "adimensional",
+                      "hipótese conservadora até a D-201", _B_ESC, _BLOCOS),
+    DefinicaoCriterio("blocos_beta_bielas", "Blocos: cota do nó superior da treliça (β·d acima do tirante)",
+                      "Blocos sobre estacas", 0.85, 0.5, 1.0, "adimensional",
+                      "Blévot (β = 1) e Montoya (β = 0,85); D-202", _B_ESC, _BLOCOS),
+    DefinicaoCriterio("blocos_tg_min", "Blocos: tg θ mínima das bielas", "Blocos sobre estacas", 0.57, 0.57, 1.0,
+                      "adimensional", "NBR 6118:2023, 22.3.1", _B_ESC, _BLOCOS),
+    DefinicaoCriterio("blocos_fracao_distribuicao", "Blocos: armadura de distribuição (fração da principal)",
+                      "Blocos sobre estacas", 0.20, 0.20, 1.0, "adimensional",
+                      "NBR 6118:2023, 22.7.4.1.2 (mínimo)", _B_ESC, _BLOCOS),
+    DefinicaoCriterio("blocos_consumo_cimento", "Blocos: consumo de cimento para a armadura de pele (kg/m³)",
+                      "Blocos sobre estacas", 400.0, 200.0, 600.0, "adimensional",
+                      "Araújo (2012), seção 7; hipótese D-241", _B_ESC, _BLOCOS),
+    DefinicaoCriterio("blocos_wk_pele", "Blocos: abertura de fissura da armadura de pele (mm)",
+                      "Blocos sobre estacas", 0.2, 0.1, 0.4, "adimensional",
+                      "Araújo (2012), seção 7; 13.4.2; hipótese D-241", _B_ESC, _BLOCOS),
+    DefinicaoCriterio("blocos_phi_pele", "Blocos: bitola da armadura de pele (mm)", "Blocos sobre estacas",
+                      10.0, 5.0, 20.0, "adimensional", "preferência do engenheiro", _B_ESC, _BLOCOS),
+    DefinicaoCriterio("blocos_phi_tirante", "Blocos: bitola do tirante para a ancoragem (mm)", "Blocos sobre estacas",
+                      20.0, 8.0, 40.0, "adimensional", "preferência do engenheiro (9.4.2.5)", _B_ESC, _BLOCOS),
+    DefinicaoCriterio("blocos_phi_d_linha", "Blocos: bitola para a cota do tirante d' (mm)", "Blocos sobre estacas",
+                      25.0, 8.0, 40.0, "adimensional", "D-202 (barras sobre as cabeças das estacas)", _B_ESC, _BLOCOS),
     # K.3d4: a folga fixa de 2 cm (D-56/K.3) vira critério; vale também para a vizinha da mesa da seção T no pórtico
     DefinicaoCriterio("grelha_folga_laje_viga",
                       "Grelha: folga além da meia largura da viga em que a ponta da barra de laje ainda liga nela",
@@ -451,6 +499,12 @@ _ELEMENTOS = {
     "grelha_barras_rigidas_pilar": ("Análise", "Lajes"),
     "grelha_folga_laje_viga": ("Análise", "Lajes"),
     "formas_viga_viga_distancia_maxima": ("Formas", "Vigas"),   # J.15o
+    **{k: ("Fundações",) for k in ("blocos_espacamento_min_d", "blocos_folga_borda", "blocos_eficiencia_grupo",
+                                   "blocos_fator_horizontal", "blocos_beta_bielas", "blocos_tg_min",
+                                   "blocos_fracao_distribuicao", "blocos_consumo_cimento", "blocos_wk_pele",
+                                   "blocos_phi_pele", "blocos_phi_tirante", "blocos_phi_d_linha",
+                                   "blocos_metodo_reacoes", "blocos_estacas_sem_tracao", "blocos_solucao_trelica",
+                                   "blocos_tirantes")},
     "bitolas_disponiveis": ("Armações", "Preferências do usuário"),   # P.8a
 }
 CATALOGO = tuple(DefinicaoCriterio(**{**d.__dict__, "elementos": _ELEMENTOS.get(d.chave, ("Gerais",))})
@@ -494,6 +548,7 @@ ETAPA_DO_RESULTADO = {
     "dimensionamento de pilares": 5,
     "dimensionamento de lajes": 5,
     "verificação de flechas": 5,
+    "dimensionamento de blocos": 5,
     "detalhamento de armaduras": 6,
 }
 

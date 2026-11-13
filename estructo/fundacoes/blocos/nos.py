@@ -11,7 +11,8 @@ estaca) e as tensões das bielas na extremidade do nó (V/(A·sen²θ), repartid
 Ancoragem (9.4.2.5, com ℓb de 9.4.2.4 em `estructo.concreto.ancoragem`):
 - tirante inferior na estaca: ancorado a partir da face interna da estaca (22.7.4.1.1); comprimento disponível = raio
   da estaca + distância do eixo da estaca à face do bloco na direção do tirante − cobrimento;
-- arranque do pilar: da face superior do bloco até a cota do tirante, h − d' (hipótese conservadora);
+- arranque do pilar: da face superior do bloco até a cota do tirante, h − d' (hipótese conservadora); com o arranque
+  vindo do pilar (Q.5d3), φ e aço da barra e As,calc/As,ef = força da treliça / (As da barra · fyd), limitado a 1;
 - suspensão da estaca tracionada: da cabeça da estaca até a face superior do bloco, menos o cobrimento.
 As,calc/As,ef e α entram como parâmetros (α = 1,0 sem gancho; a barra da 22.7.4.1.1 termina em gancho, mas o α = 0,7
 exige cobrimento ≥ 3φ no plano normal ao gancho, que o detalhamento do Q.9 confirma).
@@ -153,8 +154,17 @@ def verificar(res: ResultadoBT, bloco: Bloco, phi_tirante: float = 20.0, phi_arr
                 ancs.append(VerificacaoAncoragem(nome, no.id, r.forca, phi_tirante, lb(phi_tirante), disp))
         elif r.barra.tipo == "arranque":
             disp = bloco.altura - m.d_linha
-            ancs.append(VerificacaoAncoragem(nome, a.id if a.tipo == "pilar" else b.id, r.forca, phi_arranque,
-                                             lb(phi_arranque), disp))
+            topo = a if a.tipo == "pilar" else b
+            if topo.bitola > 0:                              # barra do pilar (Q.5d3): φ, aço e As,calc/As,ef dela
+                aco_b = next((k for k, v in an.FYK.items() if abs(v - topo.fyk) < 1e-6), None)
+                if aco_b is None:
+                    raise ValueError(f"arranque {topo.id}: fyk = {topo.fyk} MPa sem η1 na tabela 8.2")
+                as_ef = math.pi * mm_para_m(topo.bitola) ** 2 / 4
+                razao = min(1.0, r.forca / (as_ef * topo.fyk * 1000.0 / an.GAMA_S))   # 9.4.2.5
+                lbn = mm_para_m(an.lb_nec(bloco.fck, topo.bitola, razao, alfa, aco_b))
+                ancs.append(VerificacaoAncoragem(nome, topo.id, r.forca, topo.bitola, lbn, disp))
+            else:
+                ancs.append(VerificacaoAncoragem(nome, topo.id, r.forca, phi_arranque, lb(phi_arranque), disp))
         elif r.barra.tipo == "superior" or (a.tipo == "arranque" and b.tipo == "arranque"):
             sem_verificar.append(nome)
         elif r.barra.tipo == "suspensao":
@@ -172,6 +182,7 @@ def verificar(res: ResultadoBT, bloco: Bloco, phi_tirante: float = 20.0, phi_arr
                       "arranques): fica para o Q.6")
     if any(n.classe == "CTT" and n.tipo == "estaca" for n in saida_nos):
         avisos.append("nó de estaca com dois ou mais tirantes tratado como CTT (fcd2), critério do projeto (D-240)")
-    if any(r.barra.tipo == "arranque" for r in res.barras):
+    if any(r.barra.tipo == "arranque" and m.nos[r.barra.i].bitola == m.nos[r.barra.j].bitola == 0
+           for r in res.barras):
         avisos.append("arranque: φ e força provisórios até o dimensionamento do pilar (D-204, Q.5d3)")
     return ResultadoNos(tuple(saida_nos), tuple(ancs), tuple(avisos))

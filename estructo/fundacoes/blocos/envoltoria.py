@@ -45,7 +45,13 @@ class ResultadoEnvoltoria:
 
 
 def calcular(bloco: Bloco, combinacoes: list[Combinacao], metodo=rigido_6gl,
-             fator_horizontal: float = 1.0) -> ResultadoEnvoltoria:
+             fator_horizontal: float = 1.0, criterios=None) -> ResultadoEnvoltoria:
+    """`criterios` (`blocos.criterios.ParametrosBlocos`, opcional) traz espaçamento, borda e a escolha da eficiência
+    de grupo do catálogo; o `fator_horizontal` explícito vale quando não há critérios."""
+    if criterios is not None:
+        fator_horizontal = criterios.fator_horizontal
+        if metodo is rigido_6gl:
+            metodo = criterios.reacoes()
     if not combinacoes:
         raise ValueError("sem combinações para a envoltória")
     res: dict[str, ResultadoReacoes] = {}
@@ -82,6 +88,8 @@ def calcular(bloco: Bloco, combinacoes: list[Combinacao], metodo=rigido_6gl,
     caracteristicas = {c.nome: [res[c.nome].reacao(e.id).normal / (fator_horizontal if c.com_horizontal else 1.0)
                                 for e in bloco.estacas]
                        for c in combinacoes if c.finalidade == CARACTERISTICA}
-    gtaxa, gcomb, gav = verificar_grupo(bloco, caracteristicas)
+    extra = {} if criterios is None else dict(espacamento_min_d=criterios.espacamento_min_d,
+                                              folga_borda=criterios.folga_borda, eficiencia=criterios.eficiencia_grupo)
+    gtaxa, gcomb, gav = verificar_grupo(bloco, caracteristicas, **extra)
     avisos += gav
     return ResultadoEnvoltoria(tuple(saida), res, tuple(dict.fromkeys(avisos)), gtaxa, gcomb)

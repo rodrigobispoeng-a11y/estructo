@@ -37,7 +37,8 @@ class EfeitoGrupo:
     avisos: tuple[str, ...]
 
 
-def efeito_grupo(bloco: Bloco) -> EfeitoGrupo:
+def efeito_grupo(bloco: Bloco, espacamento_min_d: float = ESPACAMENTO_MIN_D,
+                 folga_borda: float = FOLGA_BORDA) -> EfeitoGrupo:
     est = bloco.estacas
     pts = [(e.x, e.y) for e in est]
     d = max(e.diametro for e in est)
@@ -50,9 +51,9 @@ def efeito_grupo(bloco: Bloco) -> EfeitoGrupo:
                    for k in range(nb))
         if any(ponto_no_poligono(q, bloco.contorno) == FORA for q in borda):
             avisos.append(f"estaca {e.id}: a seção sai do contorno do bloco")
-        elif dmin < e.diametro / 2 + FOLGA_BORDA - 1e-9:
-            avisos.append(f"estaca {e.id}: eixo a {dmin:.3f} m da borda, menos que D/2 + 0,15 = "
-                          f"{e.diametro / 2 + FOLGA_BORDA:.3f} m (D-242)")
+        elif dmin < e.diametro / 2 + folga_borda - 1e-9:
+            avisos.append(f"estaca {e.id}: eixo a {dmin:.3f} m da borda, menos que D/2 + {folga_borda:.2f} = "
+                          f"{e.diametro / 2 + folga_borda:.3f} m (D-242)")
     n = len(est)
     if n < 2:
         return EfeitoGrupo(n, 0.0, d, 0, 0.0, 1.0, tuple(avisos))
@@ -67,16 +68,18 @@ def efeito_grupo(bloco: Bloco) -> EfeitoGrupo:
     soma = sum(math.degrees(math.atan(d / dist[p])) for p in adj)
     theta = math.degrees(math.atan(d / s))
     eta = 1.0 - soma / (90.0 * n)
-    if s < ESPACAMENTO_MIN_D * d - 1e-9:
-        avisos.append(f"espaçamento entre eixos {s / d:.2f}·D, abaixo de 3·D (D-242)")
+    if s < espacamento_min_d * d - 1e-9:
+        avisos.append(f"espaçamento entre eixos {s / d:.2f}·D, abaixo de {espacamento_min_d:g}·D (D-242)")
     return EfeitoGrupo(n, s, d, pares, theta, eta, tuple(avisos))
 
 
-def verificar_grupo(bloco: Bloco, reacoes_por_comb: dict[str, list[float]]) -> tuple[float | None, str, list[str]]:
-    """(maior taxa Σmax(R,0)/(η·Σadm), combinação, avisos) sobre as combinações características dadas (nome -> reações)."""
-    g = efeito_grupo(bloco)
+def verificar_grupo(bloco: Bloco, reacoes_por_comb: dict[str, list[float]], espacamento_min_d: float = ESPACAMENTO_MIN_D,
+                    folga_borda: float = FOLGA_BORDA, eficiencia: bool = True) -> tuple[float | None, str, list[str]]:
+    """(maior taxa Σmax(R,0)/(η·Σadm), combinação, avisos) sobre as combinações características dadas (nome -> reações).
+    `eficiencia` False (critério `blocos_eficiencia_grupo`) deixa só os avisos de espaçamento e borda."""
+    g = efeito_grupo(bloco, espacamento_min_d, folga_borda)
     adms = [e.adm_compressao for e in bloco.estacas]
-    if g.n < 2 or any(a is None for a in adms) or not reacoes_por_comb:
+    if not eficiencia or g.n < 2 or any(a is None for a in adms) or not reacoes_por_comb:
         return None, "", list(g.avisos)
     cap = g.eta * sum(adms)
     taxa, comb = None, ""

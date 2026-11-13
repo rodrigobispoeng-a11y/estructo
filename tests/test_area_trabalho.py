@@ -105,8 +105,10 @@ def test_dica_do_modificar_cita_o_esc(janela):
 def test_modos_de_desenho_em_construcao(janela, qtbot):
     _no_modelador(janela)
     janela.registro.executar("modelagem.viga")
+    # P.10 (13/11/2026): o botão em construção fica bloqueado; o registro (atalho, linha de comando) ainda avisa
+    assert not janela.ribbon.botoes["colocar.viga.linha"].isEnabled()
     with qtbot.waitSignal(janela.registro.emConstrucao) as sinal:
-        janela.ribbon.botoes["colocar.viga.linha"].click()
+        janela.registro.executar("colocar.viga.linha")
     assert sinal.args == ["colocar.viga.linha"]
 
 

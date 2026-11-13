@@ -34,8 +34,9 @@ Convenções das tabelas:
 - Arquivo:linha é relativo à raiz do repositório. As linhas foram conferidas em 13/11/2026 no ramo
   `claude/project-thread-2sxsfc`.
 - Na Parte B, "L12" quer dizer a linha 12 do arquivo citado; "NGE" é o `NGE/NGERCRIT.DAT` (árvore do gerenciador de
-  critérios, com o nó pai entre parênteses) e "NBR" é o perfil `NORMAS/NBR-6118-2023.DAT` (com o grupo). As descrições
-  são minhas; nenhum texto de ajuda do TQS nem de norma ABNT foi copiado. Os arquivos do TQS não entram no repositório.
+  critérios, com o nó pai entre parênteses) e "NBR" é o perfil `NORMAS/NBR-6118-2023.DAT` (com o grupo). Os rótulos curtos
+  podem coincidir com os do gerenciador do TQS (são nomes de ajuste); nenhum texto de ajuda do TQS nem de norma ABNT foi
+  copiado. Os arquivos do TQS não entram no repositório.
 
 ---
 

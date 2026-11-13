@@ -209,6 +209,115 @@ def desenho_resumo(r: fe.Resumo, origem, escala: float) -> DesenhoTabela:
     return rep
 
 
+# --- formato da família (SapataCalc `armacao._tabela`, pedido de 12/11/2026, D-149) ---------------------------------
+# Medidas em mm de papel, tiradas do DXF do SapataCalc (1:50): colunas da tabela de ferros e do resumo, linhas de 3,4
+# mm, cabeçalho de duas linhas com as unidades (1,6 mm) embaixo, números alinhados à direita
+LARGURAS_FAMILIA_MM = (8.84, 8.70, 8.24, 12.58, 10.78, 13.28)
+LARGURAS_RESUMO_FAMILIA_MM = (17.82, 12.18, 17.66, 14.76)
+LINHA_FAMILIA_MM = 3.4
+TEXTO_FAMILIA_MM = 2.0
+UNIDADE_FAMILIA_MM = 1.6
+LARGURA_ALGARISMO = 0.78          # Romans: algarismo/altura (cotas.py), para alinhar à direita
+
+
+def _texto_meio(textos, texto, x, y_meio, altura, mm, alinhar="centro"):
+    """Texto com o meio da altura em y_meio; alinhar "direita" põe o fim em x (largura estimada pelo algarismo)."""
+    from estructo.desenho.ferro_desenho import _texto
+    if alinhar == "direita":
+        x -= len(texto) * LARGURA_ALGARISMO * altura / 2 * mm
+    elif alinhar == "esquerda":
+        x += len(texto) * LARGURA_ALGARISMO * altura / 2 * mm
+    textos.append(_texto(texto, (x, y_meio - altura / 2 * mm), 0.0, altura))
+
+
+
+def _num(v: str) -> str:
+    return str(v).replace(".", ",")
+
+
+def desenho_tabela_familia(linhas: list[fe.LinhaTabela], elemento: str, origem, escala: float) -> DesenhoTabela:
+    """Tabela de ferros como a do SapataCalc: AÇO, POS, BIT (mm), QUANT, COMPRIMENTO (UNIT e TOTAL, cm), a linha do
+    elemento e as posições."""
+    from estructo.desenho.detalhes_tipicos import Primitiva
+    mm = escala / 1000.0
+    x0, y0 = origem
+    xs = [x0]
+    for w in LARGURAS_FAMILIA_MM:
+        xs.append(xs[-1] + w * mm)
+    L = LINHA_FAMILIA_MM * mm
+    y_cab, y_elem = y0 - 3 * L, y0 - 4 * L
+    y_fim = y_elem - L * len(linhas)
+    fundo = y_fim - 0.6 * mm
+    grade = [Primitiva("Polilinha", [(xs[0], y0), (xs[-1], y0), (xs[-1], fundo), (xs[0], fundo)], fechada=True),
+             Primitiva("Linha", [(xs[4], y0 - L), (xs[-1], y0 - L)]),
+             Primitiva("Linha", [(xs[0], y_cab), (xs[-1], y_cab)]),
+             Primitiva("Linha", [(xs[0], y_elem), (xs[-1], y_elem)])]
+    for k in (1, 2, 3, 4):
+        grade.append(Primitiva("Linha", [(xs[k], y0), (xs[k], y_cab)]))
+    grade.append(Primitiva("Linha", [(xs[5], y0 - L), (xs[5], y_cab)]))
+    if linhas:
+        for k in range(1, 6):
+            grade.append(Primitiva("Linha", [(xs[k], y_elem), (xs[k], y_fim)]))
+    textos: list = []
+    centro = [(a + b) / 2 for a, b in zip(xs, xs[1:])]
+    t, u = TEXTO_FAMILIA_MM, UNIDADE_FAMILIA_MM
+    for k, nome in ((0, "AÇO"), (1, "POS"), (2, "BIT"), (3, "QUANT")):
+        _texto_meio(textos, nome, centro[k], y0 - 0.5 * L, t, mm)
+    _texto_meio(textos, "COMPRIMENTO", (xs[4] + xs[6]) / 2, y0 - 0.5 * L, t, mm)
+    _texto_meio(textos, "UNIT", centro[4], y0 - 1.5 * L, t, mm)
+    _texto_meio(textos, "TOTAL", centro[5], y0 - 1.5 * L, t, mm)
+    for k, unidade in ((2, "mm"), (4, "cm"), (5, "cm")):
+        _texto_meio(textos, unidade, centro[k], y0 - 2.5 * L, u, mm)
+    _texto_meio(textos, elemento, xs[0] + 1.12 * mm, y_cab - 0.5 * L, t, mm, "esquerda")
+    for i, l in enumerate(linhas):
+        y = y_elem - (i + 0.5) * L
+        for k, v in enumerate((l.aco, l.pos, _num(l.bitola), l.quantidade, l.comprimento_unit_cm,
+                               l.comprimento_total_cm)):
+            _texto_meio(textos, str(v), xs[k + 1] - 1.4 * mm, y, t, mm, "direita")
+    return DesenhoTabela(grade, textos)
+
+
+def desenho_resumo_familia(r: fe.Resumo, origem, escala: float) -> DesenhoTabela:
+    """Resumo de aço como o do SapataCalc: título, AÇO, BIT (mm), COMPR (m), PESO (kgf) e a linha "Peso Total" de
+    cada aço dentro da grade (sem a linha das perdas: a aplicação usa 0 %, como o app)."""
+    from estructo.desenho.detalhes_tipicos import Primitiva
+    mm = escala / 1000.0
+    x0, y0 = origem
+    xs = [x0]
+    for w in LARGURAS_RESUMO_FAMILIA_MM:
+        xs.append(xs[-1] + w * mm)
+    L = LINHA_FAMILIA_MM * mm
+    y_tit, y_cab = y0 - L, y0 - 3 * L
+    y_fim = y_cab - L * len(r.linhas) - 0.6 * mm        # folga embaixo das linhas, como na tabela e no DXF do app
+    totais = sorted(r.total_por_aco.items())
+    fundo = y_fim - L * len(totais)
+    grade = [Primitiva("Polilinha", [(xs[0], y0), (xs[-1], y0), (xs[-1], fundo), (xs[0], fundo)], fechada=True),
+             Primitiva("Linha", [(xs[0], y_tit), (xs[-1], y_tit)]),
+             Primitiva("Linha", [(xs[0], y_cab), (xs[-1], y_cab)]),
+             Primitiva("Linha", [(xs[0], y_fim), (xs[-1], y_fim)])]
+    for k in (1, 2, 3):
+        grade.append(Primitiva("Linha", [(xs[k], y_tit), (xs[k], y_fim)]))
+    textos: list = []
+    centro = [(a + b) / 2 for a, b in zip(xs, xs[1:])]
+    t, u = TEXTO_FAMILIA_MM, UNIDADE_FAMILIA_MM
+    _texto_meio(textos, "RESUMO DE AÇO", (xs[0] + xs[-1]) / 2, y0 - 0.5 * L, t, mm)
+    for k, nome in enumerate(("AÇO", "BIT", "COMPR", "PESO")):
+        _texto_meio(textos, nome, centro[k], y_tit - 0.5 * L, t, mm)
+    for k, unidade in ((1, "mm"), (2, "m"), (3, "kgf")):
+        _texto_meio(textos, unidade, centro[k], y_tit - 1.5 * L, u, mm)
+    for i, l in enumerate(r.linhas):
+        y = y_cab - (i + 0.5) * L
+        for k, v in enumerate((l.aco, _num(l.bitola), round(l.comprimento_m), round(l.peso_kgf))):
+            _texto_meio(textos, str(v), xs[k + 1] - 2.8 * mm, y, t, mm, "direita")
+    for i, (aco, peso) in enumerate(totais):
+        y = y_fim - (i + 0.5) * L
+        if i == 0:
+            _texto_meio(textos, "Peso Total", xs[0] + 1.4 * mm, y, t, mm, "esquerda")
+        _texto_meio(textos, f"{aco} =", xs[2] - 2.8 * mm, y, t, mm, "direita")
+        _texto_meio(textos, f"{round(peso)} kgf", xs[4] - 2.8 * mm, y, t, mm, "direita")
+    return DesenhoTabela(grade, textos)
+
+
 # --- a tabela como objeto do documento (P.3g2) ----------------------------------------------------------------------
 TIPOS_TABELA = ("ferros", "resumo")
 
@@ -222,6 +331,7 @@ class TabelaFerros:
     origem: tuple = (0.0, 0.0)
     elemento: str = ""
     perdas: float = fe.PERDAS_PADRAO
+    formato: str = ""                 # "familia": o desenho do SapataCalc (D-149); vazio: o do Estructo
 
 
 def _numero(v) -> bool:
@@ -240,13 +350,15 @@ def validar_tabela(t) -> list[str]:
         erros.append("elemento da tabela deve ser texto")
     if not (_numero(t.perdas) and 0.0 <= t.perdas < 1.0):
         erros.append("perdas da tabela devem ser fração entre 0 e 1")
+    if t.formato not in ("", "familia"):
+        erros.append("formato da tabela deve ser vazio ou familia")
     return erros
 
 
 def tabela_de_dict(dados, caminho: str = "tabela") -> TabelaFerros:
     if not isinstance(dados, dict):
         raise ValueError(f"{caminho}: esperado objeto")
-    desconhecidos = set(dados) - {"tipo", "origem", "elemento", "perdas"}
+    desconhecidos = set(dados) - {"tipo", "origem", "elemento", "perdas", "formato"}
     if desconhecidos:
         raise ValueError(f"{caminho}: campos desconhecidos {sorted(desconhecidos)}")
     t = TabelaFerros(**dados)
@@ -257,6 +369,10 @@ def tabela_de_dict(dados, caminho: str = "tabela") -> TabelaFerros:
 
 def desenho_do_objeto(t: TabelaFerros, doc, escala: float) -> DesenhoTabela:
     """O desenho da tabela com os ferros do documento de agora."""
+    if t.formato == "familia":
+        if t.tipo == "resumo":
+            return desenho_resumo_familia(resumo(doc, t.elemento, t.perdas), tuple(t.origem), escala)
+        return desenho_tabela_familia(tabela(doc, t.elemento), t.elemento, tuple(t.origem), escala)
     if t.tipo == "resumo":
         return desenho_resumo(resumo(doc, t.elemento, t.perdas), tuple(t.origem), escala)
     return desenho_tabela(tabela(doc, t.elemento), tuple(t.origem), escala)

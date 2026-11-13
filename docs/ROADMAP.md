@@ -404,9 +404,14 @@ Nenhuma tela mostra esforço, deslocamento ou reação antes do ADR do solver (G
   - [x] M.2a Sem tela: catálogo de comandos (`estructo/aplicacao/catalogo.py`, unidades da borda m, cm, graus, tf),
     sessão com os três níveis, propostas, proposta obsoleta e registro da IA no projeto (`estructo/mcp/sessao.py`),
     servidor por stdio (`python -m estructo.mcp`), `mcp` 2.3.0 registrado; testes com cliente em memória e stdio
-  - [ ] M.2b Borda Qt: HTTP em 127.0.0.1 com token, passagem para o thread da interface, `ComandoDominio` no
-    `QUndoStack` (com a origem "IA: <cliente>"), conferência em cópia medida contra os 100 ms, barra de estado com o nível, painel de propostas com aceitar e recusar, prévia fantasma e realce;
-    Arquivo › Opções › IA (MCP); capturas
+  - [x] M.2b Borda Qt
+    - [x] M.2b1 HTTP em 127.0.0.1 com token e arquivo de conexão do usuário, passagem para o thread da interface,
+      `ComandoDominio` no `QUndoStack` do pavimento com a origem "IA: <cliente>" (Ctrl+Z desfaz), barra de estado com o
+      nível e as propostas, painel Propostas da IA com o nível, aceitar e recusar; captura; latência por chamada medida
+      (meta de 100 ms do ADR; no contêiner 48 ms leitura e 56 ms proposta, medir no Predator)
+    - [x] M.2b2 Prévia fantasma da proposta selecionada na planta e no 3D, realce do que a IA criou ou mudou até a
+      próxima ação do usuário; ligar e desligar também em Arquivo › Opções › IA (MCP), lembrando a escolha
+      e recusa do pedido também durante arrasto ou menu aberto (hoje só com diálogo modal)
   - [ ] M.2c Catálogo maior: envelopes `criar_pilar`, `criar_viga`, `criar_laje`, `criar_eixo`, espelhar, matriz,
     dividir e unir vigas, os `COMANDOS` de volumetria e paramétricos; recursos `estructo://projeto/...`;
     pedido composto (uma ação só); `capturar_vista`; ponte `estructo-mcp-ponte`
@@ -550,8 +555,11 @@ dos apps da família como referência de aceite. Só DXF até o ADR da bibliotec
     exportar DXF; Armaduras › Editor › Sapata
   - [x] P.6a4a Faixas transversais sob os pilares (sapata associada): posição por pilar, validação e desenho
   - [x] P.6a4b Formulário com vários pilares, cada um com a sua faixa; contorno não retangular mantido
-  - [ ] P.6a4c Sapata associada: malha inferior só fora das faixas, se o dimensionamento pedir
-  - [ ] P.6a4d Estribos da sapata (grade de entrada) e viga alavanca
+  - [x] P.6a4c Sapata associada: malha só fora das faixas (posições dadas) e malha no topo plano da plataforma
+  - [x] P.6a4d1 Estribos da sapata (malha única nos pares de ramos do dimensionamento)
+  - [x] P.6a4d2a Viga alavanca: posições da viga e da sapata de divisa (SapataCalc armacao_viga)
+  - [x] P.6a4d2b Viga alavanca: documento de desenho (planta, viga, seção, sapata 1, sapata 2 e tabela)
+  - [x] P.6a4d2c Viga alavanca: janela e entrada no ribbon
   - [ ] P.6a5 [validação] Caso comparativo com o DXF do SapataCalc nas tolerâncias aceitas (D-149)
 - [ ] P.6g (pedido de 12/11/2026 09h42) Aplicação Escadas: menu próprio de detalhamento e ajuste da armadura das
   escadas do modelo, aberto pela escada escolhida (tipo, degraus de concreto e camadas do K.9b4/K.9b5); armação proposta
@@ -611,7 +619,8 @@ Dúvidas D-200 a D-219.
   `docs/blocos/REFERENCIAS-BLOCOS.md`)
 - [x] Q.3b R2 bloco rígido de 6 GL (Schiel): estacas inclinadas e de rigidez diferente, mola transversal na cabeça,
   carga sem rigidez declarada como não absorvida; teste R2 = R1 nas hipóteses do R1
-- [ ] Q.3b2 R2: cabeça engastada (rigidez à rotação) e estaca que não resiste à tração (iteração)
+- [x] Q.3b2a R2: estaca que não resiste à tração (iteração do conjunto ativo)
+- [ ] Q.3b2 R2: cabeça engastada (rigidez à rotação)
 - [ ] Q.3c R3 grelha sobre molas no kernel do ADR-0009; molas das estacas (D-207)
 - [ ] Q.3d R4 placa sobre molas (porta do ACM do SapataCalc; MITC4 depois)
 - [ ] Q.3e R5 sólido 3D elástico próprio (patch test, cubo, viga) e estacas como barras ou molas
@@ -650,7 +659,9 @@ Dúvidas D-200 a D-219.
 - [x] Q.6a Armaduras complementares (distribuição, exigência de suspensão, laterais e superior) e pressão de contato
   sob o pilar (21.2.1) (D-241)
 - [x] Q.6b Armadura de pele das faces laterais e do topo por Araújo (2012), quantidade da 22.7.4.1.5 (D-241)
-- [ ] Q.6 Verificações complementares restantes: geotécnicas G1 a G4 (D-201), arranque do pilar, fendilhamento,
+- [x] Q.6c Efeito de grupo das estacas (G3, Converse-Labarre) e espaçamento (parte do E13) (D-242); a tração na estaca
+  (G2) já sai na envoltória do Q.4c
+- [ ] Q.6 Verificações complementares restantes: G4 (D-201), arranque do pilar, fendilhamento,
   estaca tracionada, geometria mínima, travamento (D-210), fissuração
 - [ ] Q.7 Bloco flexível: classificação (D-211), flexão por faixas, cortante e punção (motor do CalcPunc)
 - [x] Q.8a Visualizador do bloco isolado, primeira versão: 3D (VTK) e planta com bielas e tirantes em cores

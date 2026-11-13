@@ -1,6 +1,6 @@
 """Q.4b: leitor dos esforços de fundação do TQS. Oráculo: conversão à mão (1 tf = 9,80665 kN) de um arquivo sintético
 no formato da exportação (nenhum arquivo do TQS no repositório). A convenção de sinais (identidade, Mx pela mão direita)
-foi conferida no FundaCalc contra a planilha de verificação do bloco B21; o sinal de Mz fica na D-215."""
+foi conferida no FundaCalc contra a planilha de verificação do bloco B21; o sinal de Mz segue a mão direita (D-215, conferido no TQS)."""
 import pytest
 
 from estructo.fundacoes.blocos import cargas as cg

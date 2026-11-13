@@ -92,6 +92,11 @@ def test_criterios_chegam_a_trelica_e_aos_complementares():
     from estructo.fundacoes.blocos.reacoes import rigido_6gl
     m = bt.montar(b, car, rigido_6gl(b, car), **p.trelica(b))
     assert m.d_linha == pytest.approx(dl) and m.braco == pytest.approx(1.0 * (b.altura - dl))
+    # tirantes "todas" com 4 estacas: as 6 ligações entre estacas (4 lados + 2 diagonais) contra as 4 do contorno
+    n_tir = lambda mod: sum(1 for x in mod.barras if x.tipo == "tirante" and {mod.nos[x.i].tipo, mod.nos[x.j].tipo}
+                            == {"estaca"})
+    todas = bt.montar(b, car, rigido_6gl(b, car), **parametros([Criterio("blocos_tirantes", "todas")]).trelica(b))
+    assert (n_tir(m), n_tir(todas)) == (4, 6)
     res = bt.resolver(m, b)
     c = cp.calcular(res, b, carga=car, **p.complementares())
     assert c.suspensao_exigida and any("distribuição acima de 25 %" in a for a in c.avisos)

@@ -50,6 +50,8 @@ def calcular(bloco: Bloco, combinacoes: list[Combinacao], metodo=rigido_6gl,
     de grupo do catálogo; o `fator_horizontal` explícito vale quando não há critérios."""
     if criterios is not None:
         fator_horizontal = criterios.fator_horizontal
+        if metodo is rigido_6gl:
+            metodo = criterios.reacoes()
     if not combinacoes:
         raise ValueError("sem combinações para a envoltória")
     res: dict[str, ResultadoReacoes] = {}

@@ -11,10 +11,22 @@ os padrões do catálogo são os mesmos da 2014; a origem cita a edição do per
 from __future__ import annotations
 
 import math
+import re
 from dataclasses import dataclass
 
 ESCOPOS = ("padrão", "escritório", "edifício", "pavimento", "elemento")
 ESCOPOS_SOBRESCRITA = ESCOPOS[1:]
+
+
+# P.8a (regra geral do Eng. Rodrigo, 13/11/2026; PLANEJAMENTO 7.2 [v0.17]): todo valor configurável é critério, e o
+# critério tem tipo. "número" usa mínimo, máximo e grandeza; "escolha" e "lista" usam `opcoes`; "sim/não" é booleano;
+# "texto", "cor" (#RRGGBB) e "fonte" são textos. Os de tipo diferente de número ignoram mínimo, máximo e grandeza.
+TIPOS = ("número", "escolha", "sim/não", "lista", "texto", "cor", "fonte")
+_COR = re.compile(r"^#[0-9A-Fa-f]{6}$")
+
+
+def _numero(v) -> bool:
+    return isinstance(v, (int, float)) and not isinstance(v, bool) and math.isfinite(v)
 
 
 @dataclass(frozen=True)
@@ -22,7 +34,7 @@ class DefinicaoCriterio:
     chave: str
     rotulo: str
     grupo: str
-    padrao: float
+    padrao: object           # float no tipo número; str, bool ou tupla nos demais
     minimo: float
     maximo: float
     grandeza: str            # grandeza de estructo.unidades
@@ -30,10 +42,116 @@ class DefinicaoCriterio:
     escopos: tuple[str, ...]
     afeta: tuple[str, ...]   # resultados invalidados quando o critério muda
     elementos: tuple[str, ...] = ()   # categorias da Central (CATEGORIAS) em que o critério aparece
+    tipo: str = "número"
+    opcoes: tuple = ()                # escolha: textos; lista: valores permitidos (vazia = qualquer número ou texto)
+
+    def __post_init__(self) -> None:
+        if self.tipo not in TIPOS:
+            raise ValueError(f"tipo de critério desconhecido: {self.tipo}")
 
     def valido(self, valor) -> bool:
-        return (isinstance(valor, (int, float)) and not isinstance(valor, bool) and math.isfinite(valor)
-                and self.minimo <= valor <= self.maximo)
+        t = self.tipo
+        if t == "número":
+            return _numero(valor) and self.minimo <= valor <= self.maximo
+        if t == "escolha":
+            return isinstance(valor, str) and valor in self.opcoes
+        if t == "sim/não":
+            return isinstance(valor, bool)
+        if t == "lista":
+            if not isinstance(valor, (list, tuple)) or not valor or len(set(valor)) != len(valor):
+                return False
+            if self.opcoes:
+                return all(any(_iguais_item(x, o) for o in self.opcoes) for x in valor)
+            return all(_numero(x) or (isinstance(x, str) and x.strip()) for x in valor)
+        if t == "cor":
+            return isinstance(valor, str) and bool(_COR.match(valor))
+        return isinstance(valor, str) and bool(valor.strip())     # texto e fonte
+
+
+def _iguais_item(a, b) -> bool:
+    if _numero(a) and _numero(b):
+        return math.isclose(a, b, rel_tol=0, abs_tol=1e-9)
+    return type(a) is type(b) and a == b
+
+
+def normalizar(definicao: DefinicaoCriterio, valor):
+    """Valor na forma canônica: float no número, tupla na lista; os demais como estão."""
+    if definicao.tipo == "número" and _numero(valor):
+        return float(valor)
+    if definicao.tipo == "lista" and isinstance(valor, (list, tuple)):
+        return tuple(float(x) if _numero(x) else x for x in valor)
+    return valor
+
+
+def iguais(definicao: DefinicaoCriterio, a, b) -> bool:
+    a, b = normalizar(definicao, a), normalizar(definicao, b)
+    if definicao.tipo == "número":
+        return _numero(a) and _numero(b) and math.isclose(a, b, rel_tol=0, abs_tol=1e-12)
+    if definicao.tipo == "lista":
+        return (isinstance(a, tuple) and isinstance(b, tuple) and len(a) == len(b)
+                and all(_iguais_item(x, y) for x, y in zip(a, b)))
+    return type(a) is type(b) and a == b
+
+
+def formatar_valor(definicao: DefinicaoCriterio, valor) -> str:
+    """Texto do valor na tela (vírgula decimal; listas separadas por "; ")."""
+    if definicao.tipo == "sim/não":
+        return "sim" if valor is True else "não" if valor is False else str(valor)
+    if definicao.tipo == "lista" and isinstance(valor, (list, tuple)):
+        return "; ".join(_fmt_item(x) for x in valor)
+    if definicao.tipo == "número" and _numero(valor):
+        from estructo.unidades import formatar_numero
+        return formatar_numero(valor, 3 if valor < 10 else 0)
+    return str(valor)
+
+
+def _fmt_item(x) -> str:
+    if _numero(x):
+        from estructo.unidades import formatar_numero
+        texto = formatar_numero(float(x), 3)
+        return texto.rstrip("0").rstrip(",") if "," in texto else texto
+    return str(x)
+
+
+def ler_valor(definicao: DefinicaoCriterio, texto: str):
+    """Valor a partir do texto digitado na tela; ValueError quando não serve para o critério."""
+    from estructo.unidades import ler_numero
+    texto = str(texto).strip()
+    t = definicao.tipo
+    if t == "número":
+        valor = ler_numero(texto)
+    elif t == "sim/não":
+        if texto.lower() not in ("sim", "não", "nao"):
+            raise ValueError("responda sim ou não")
+        valor = texto.lower() == "sim"
+    elif t == "lista":
+        partes = [x.strip() for x in texto.split(";") if x.strip()]
+        numericas = not definicao.opcoes or all(_numero(o) for o in definicao.opcoes)
+        valor = tuple(float(ler_numero(x)) if numericas else x for x in partes)
+    else:
+        valor = texto
+    if not definicao.valido(valor):
+        raise ValueError(mensagem_invalida(definicao))
+    return normalizar(definicao, valor)
+
+
+def faixa_texto(definicao: DefinicaoCriterio) -> str:
+    """O que o critério aceita, para a coluna Faixa da Central."""
+    t = definicao.tipo
+    if t == "número":
+        return f"{formatar_valor(definicao, definicao.minimo)} a {formatar_valor(definicao, definicao.maximo)}"
+    if t in ("escolha", "lista") and definicao.opcoes:
+        return ", ".join(_fmt_item(o) for o in definicao.opcoes)
+    return {"sim/não": "sim ou não", "cor": "#RRGGBB", "fonte": "nome da fonte", "lista": "lista", "texto": "texto"}[t]
+
+
+def mensagem_invalida(definicao: DefinicaoCriterio) -> str:
+    t = definicao.tipo
+    if t == "número":
+        return f"{definicao.rotulo}: valor fora da faixa {definicao.minimo:g} a {definicao.maximo:g}."
+    if t == "lista":
+        return (f"{definicao.rotulo}: lista vazia, com repetição ou com valor fora de {faixa_texto(definicao)}.")
+    return f"{definicao.rotulo}: valor inválido (aceita {faixa_texto(definicao)})."
 
 
 _TODOS = ESCOPOS_SOBRESCRITA
@@ -207,9 +325,22 @@ CATALOGO: tuple[DefinicaoCriterio, ...] = (
     DefinicaoCriterio("blocos_folga_borda", "Blocos: folga do eixo da estaca à borda além de D/2",
                       "Blocos sobre estacas", 0.15, 0.0, 1.0, "comprimento",
                       "FundaCalc/Nokkentved (distância à borda); D-242", _B_ESC, _BLOCOS),
-    DefinicaoCriterio("blocos_eficiencia_grupo", "Blocos: verificar o grupo pela eficiência de Converse-Labarre "
-                      "(1 sim, 0 não)", "Blocos sobre estacas", 1.0, 0.0, 1.0, "adimensional",
-                      "Converse-Labarre (FundaCalc); decisão D-242", _B_ESC, _BLOCOS),
+    DefinicaoCriterio("blocos_eficiencia_grupo", "Blocos: verificar o grupo pela eficiência de Converse-Labarre",
+                      "Blocos sobre estacas", True, 0.0, 0.0, "adimensional",
+                      "Converse-Labarre (FundaCalc); decisão D-242", _B_ESC, _BLOCOS, tipo="sim/não"),
+    DefinicaoCriterio("blocos_metodo_reacoes", "Blocos: método das reações nas estacas", "Blocos sobre estacas",
+                      "Rígido 6 GL (R2)", 0.0, 0.0, "adimensional", "ADR-0010 (R1 Nokkentved, R2 Schiel)", _B_ESC,
+                      _BLOCOS, tipo="escolha", opcoes=("Rígido 6 GL (R2)", "Nokkentved (R1)")),
+    DefinicaoCriterio("blocos_estacas_sem_tracao", "Blocos: estacas que não resistem à tração (R2, conjunto ativo)",
+                      "Blocos sobre estacas", False, 0.0, 0.0, "adimensional", "Q.3b2a; D-243", _B_ESC, _BLOCOS,
+                      tipo="sim/não"),
+    DefinicaoCriterio("blocos_solucao_trelica", "Blocos: solução da treliça de bielas e tirantes",
+                      "Blocos sobre estacas", "elástica", 0.0, 0.0, "adimensional",
+                      "ADR-0010 (B3: elástica ou mínimo volume de aço)", _B_ESC, _BLOCOS, tipo="escolha",
+                      opcoes=("elástica", "mínimo aço")),
+    DefinicaoCriterio("blocos_tirantes", "Blocos: tirantes inferiores entre as estacas", "Blocos sobre estacas",
+                      "contorno", 0.0, 0.0, "adimensional", "ADR-0010 (B3: contorno, Delaunay ou todas)", _B_ESC,
+                      _BLOCOS, tipo="escolha", opcoes=("contorno", "delaunay", "todas")),
     DefinicaoCriterio("blocos_fator_horizontal", "Blocos: fator da carga admissível nas combinações com ação "
                       "horizontal", "Blocos sobre estacas", 1.0, 1.0, 1.3, "adimensional",
                       "hipótese conservadora até a D-201", _B_ESC, _BLOCOS),
@@ -274,7 +405,32 @@ POR_CHAVE = {d.chave: d for d in CATALOGO}
 # TQS). Um critério aparece em todas as categorias que ele afeta. Categorias ainda sem critério no catálogo ficam
 # na árvore, vazias, e recebem os critérios quando os motores correspondentes chegarem.
 CATEGORIAS = ("Gerais", "Análise", "Vigas", "Pilares", "Lajes", "Fundações", "Formas", "Armações", "Desenho",
-              "Plotagem")
+              "Plotagem",
+              # P.8a (regra geral de 13/11/2026): categorias novas para tudo o que é configurável
+              "Interface", "Aparência", "Modelagem", "Muros", "Escadas", "Layout", "Emissão", "Preferências do usuário")
+# P.8a: a árvore da Central mostra as categorias dentro de grupos, nesta ordem. Toda categoria está em um só grupo.
+GRUPOS: tuple[tuple[str, tuple[str, ...]], ...] = (
+    ("Projeto e norma", ("Gerais",)),
+    ("Interface e aparência", ("Interface", "Aparência")),
+    ("Modelagem e análise", ("Modelagem", "Análise")),
+    ("Elementos", ("Vigas", "Pilares", "Lajes", "Fundações", "Muros", "Escadas")),
+    ("Desenho e detalhamento", ("Formas", "Armações", "Desenho")),
+    ("Layout e emissão", ("Layout", "Plotagem", "Emissão")),
+    ("Preferências do usuário", ("Preferências do usuário",)),
+)
+
+# P.8a: bitolas que o detalhamento pode usar (preferência do escritório; na Central fica em Preferências do usuário e
+# em Armações, com escopo escritório). Padrão: todos os diâmetros nominais de barras CA-50 da NBR 7480:2022 mais o fio
+# de 5,0 mm do CA-60, igual a `muros.BITOLAS_MURO` do Estructo (o MuroCalc não tem o 22; o SapataCalc usa de 8 a 32).
+# Opções: todas as bitolas nominais da NBR 7480 de barras e fios. Editável pelo escritório.
+from estructo.desenho.ferros import BITOLAS as _BITOLAS_7480   # noqa: E402
+
+CATALOGO = CATALOGO + (
+    DefinicaoCriterio("bitolas_disponiveis", "Bitolas disponíveis para o detalhamento (mm)", "Detalhamento",
+                      (5.0, 6.3, 8.0, 10.0, 12.5, 16.0, 20.0, 22.0, 25.0, 32.0, 40.0), 0.0, 0.0, "adimensional",
+                      "NBR 7480:2022 (diâmetros nominais)", ("escritório",), ("detalhamento de armaduras",),
+                      tipo="lista", opcoes=tuple(sorted(set(_BITOLAS_7480["50A"]) | set(_BITOLAS_7480["60A"])))),
+)
 _ELEMENTOS = {
     "gama_c": ("Gerais", "Vigas", "Pilares", "Lajes", "Fundações"),
     "gama_s": ("Gerais", "Vigas", "Pilares", "Lajes", "Fundações"),
@@ -325,7 +481,10 @@ _ELEMENTOS = {
     **{k: ("Fundações",) for k in ("blocos_espacamento_min_d", "blocos_folga_borda", "blocos_eficiencia_grupo",
                                    "blocos_fator_horizontal", "blocos_beta_bielas", "blocos_tg_min",
                                    "blocos_fracao_distribuicao", "blocos_consumo_cimento", "blocos_wk_pele",
-                                   "blocos_phi_pele", "blocos_phi_tirante", "blocos_phi_d_linha")},
+                                   "blocos_phi_pele", "blocos_phi_tirante", "blocos_phi_d_linha",
+                                   "blocos_metodo_reacoes", "blocos_estacas_sem_tracao", "blocos_solucao_trelica",
+                                   "blocos_tirantes")},
+    "bitolas_disponiveis": ("Armações", "Preferências do usuário"),   # P.8a
 }
 CATALOGO = tuple(DefinicaoCriterio(**{**d.__dict__, "elementos": _ELEMENTOS.get(d.chave, ("Gerais",))})
                  for d in CATALOGO)
@@ -339,12 +498,20 @@ def da_categoria(categoria: str) -> list[str]:
     return [d.chave for d in CATALOGO if categoria in d.elementos]
 
 
-def comparar_com_padrao(sobrescritas, norma: str, edificio: str) -> dict[str, tuple[float, float]]:
+def do_grupo(grupo: str) -> list[str]:
+    """Chaves do catálogo que aparecem em alguma categoria do grupo, sem repetição, na ordem do catálogo."""
+    categorias = dict(GRUPOS).get(grupo)
+    if categorias is None:
+        raise ValueError(f"grupo desconhecido: {grupo}")
+    return [d.chave for d in CATALOGO if set(d.elementos) & set(categorias)]
+
+
+def comparar_com_padrao(sobrescritas, norma: str, edificio: str) -> dict[str, tuple]:
     """Para um edifício (id): chave → (valor padrão, valor efetivo no edifício), só onde os dois diferem."""
     diferentes = {}
     for d in CATALOGO:
         efetivo = valor_efetivo(d.chave, sobrescritas, norma, edificio=edificio).valor
-        if not math.isclose(efetivo, d.padrao, rel_tol=0, abs_tol=1e-12):
+        if not iguais(d, efetivo, d.padrao):
             diferentes[d.chave] = (d.padrao, efetivo)
     return diferentes
 
@@ -361,6 +528,7 @@ ETAPA_DO_RESULTADO = {
     "dimensionamento de lajes": 5,
     "verificação de flechas": 5,
     "dimensionamento de blocos": 5,
+    "detalhamento de armaduras": 6,
 }
 
 
@@ -377,7 +545,7 @@ def origem_norma(definicao: DefinicaoCriterio, norma: str) -> str:
 
 @dataclass(frozen=True)
 class ValorEfetivo:
-    valor: float
+    valor: object        # float no tipo número (P.8a: str, bool ou tupla nos demais)
     escopo: str          # um de ESCOPOS
     origem: str          # texto para a tela: de onde vem o valor
     sobrescrita: object | None = None
@@ -418,7 +586,7 @@ def valor_efetivo(chave: str, sobrescritas, norma: str, *, edificio: str | None 
         texto += f", por {melhor.autor}"
     if getattr(melhor, "data", ""):
         texto += f" em {melhor.data}"
-    return ValorEfetivo(float(melhor.valor), melhor.escopo, texto, melhor)
+    return ValorEfetivo(normalizar(definicao, melhor.valor), melhor.escopo, texto, melhor)
 
 
 def afetados(chaves) -> list[str]:

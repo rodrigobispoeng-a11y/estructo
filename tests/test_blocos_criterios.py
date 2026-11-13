@@ -24,15 +24,21 @@ def test_padroes_iguais_as_constantes_do_codigo():
     assert (p.consumo_cimento, p.wk_pele, p.phi_pele) == (cp.CONSUMO_CIMENTO, cp.WK_PELE, cp.PHI_PELE)
     assert p.phi_d_linha == 25.0 and p.phi_tirante == 20.0
     assert all("Fundações" in cr.POR_CHAVE[k].elementos for k in cr.da_categoria("Fundações") if k.startswith("blocos_"))
-    assert len([k for k in cr.da_categoria("Fundações") if k.startswith("blocos_")]) == 12
+    assert len([k for k in cr.da_categoria("Fundações") if k.startswith("blocos_")]) == 16
+    assert (p.metodo_reacoes, p.estacas_sem_tracao, p.solucao_trelica, p.tirantes) == (
+        "Rígido 6 GL (R2)", False, "elástica", "contorno")
 
 
 def test_sobrescrita_do_elemento_vence_a_do_escritorio():
     s = [Criterio("blocos_espacamento_min_d", 2.5), Criterio("blocos_espacamento_min_d", 3.5, "elemento", "B1"),
-         Criterio("blocos_eficiencia_grupo", 0.0, "edifício", "T")]
+         Criterio("blocos_eficiencia_grupo", False, "edifício", "T"),
+         Criterio("blocos_metodo_reacoes", "Nokkentved (R1)", "elemento", "B1")]
     assert parametros(s).espacamento_min_d == 2.5
     assert parametros(s, elemento="B1").espacamento_min_d == 3.5
     assert parametros(s, edificio="T").eficiencia_grupo is False
+    from estructo.fundacoes.blocos import reacoes as rc
+    assert parametros(s).reacoes() is rc.rigido_6gl
+    assert parametros(s, elemento="B1").reacoes() is rc.nokkentved
 
 
 def _bloco():
@@ -57,5 +63,18 @@ def test_criterios_mudam_os_avisos_e_o_grupo():
     mais = _envoltoria([Criterio("blocos_espacamento_min_d", 3.5), Criterio("blocos_folga_borda", 0.20)])
     assert any("abaixo de 3.5·D" in a for a in mais.avisos)
     assert sum("D/2 + 0.20" in a for a in mais.avisos) == 4
-    sem = _envoltoria([Criterio("blocos_eficiencia_grupo", 0.0, "elemento", "B1")])
+    sem = _envoltoria([Criterio("blocos_eficiencia_grupo", False, "elemento", "B1")])
     assert sem.grupo_taxa is None
+
+
+def test_estacas_sem_tracao_pelo_criterio():
+    # 2 estacas a ±0,6 m, N = 100 kN e My = 120 kN·m: com tração, R = 50 ∓ 100 → E0 = −50 e E1 = 150 (Schiel, à mão);
+    # sem tração, E0 sai e o momento não fecha só com E1: tombamento recusado
+    from estructo.fundacoes.blocos.reacoes import ForaDoDominio
+    est = (Estaca("E0", -0.6, 0, 0.4), Estaca("E1", 0.6, 0, 0.4))
+    b = Bloco("B1", ((-1, -0.4), (1, -0.4), (1, 0.4), (-1, 0.4)), 0.8, est, (PilarNoBloco("P1", 0, 0, retangulo(0.4, 0.4)),))
+    car = Carregamento("C1", {"P1": Esforcos(N=100, My=120)}, com_peso_proprio=False)
+    r = parametros().reacoes()(b, car)
+    assert [r.reacao(e).normal for e in ("E0", "E1")] == pytest.approx([-50.0, 150.0])
+    with pytest.raises(ForaDoDominio):
+        parametros([Criterio("blocos_estacas_sem_tracao", True)]).reacoes()(b, car)

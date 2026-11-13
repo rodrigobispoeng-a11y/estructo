@@ -20,6 +20,7 @@ from estructo.modelo.registro_processamento import RegistroProcessamento, valida
 from estructo.modelo.vento import Vento, validar_vento
 from estructo.modelo.volumetria import ObjetoVolumetria   # noqa: F401 (reexportado)
 from estructo.modelo.elementos import Abertura, BlocoEstacas, DesenhoPlanta, Eixo, Escada, FechamentoBordo, FuroViga, Laje, LancePilar, Pilar, Viga   # noqa: F401 (reexportados)
+from estructo.modelo.muros import Muro   # noqa: F401 (reexportado; P.6c1)
 from estructo.modelo.titulos import PadraoTitulo, padroes_iniciais
 from estructo.vistas import ModeloVista, modelos_iniciais, validar_modelos
 from estructo.estilo3d import EstiloVisualizacao
@@ -144,6 +145,7 @@ class Pavimento:
     niveis_auxiliares: list[NivelAuxiliar] = field(default_factory=list)   # K.9a: níveis a meia altura (PAX, D-112)
     escadas: list[Escada] = field(default_factory=list)   # K.9b: lances de escada desta planta (D-113)
     blocos: list[BlocoEstacas] = field(default_factory=list)   # Q.2b: blocos sobre estacas desta planta (ADR-0010)
+    muros: list[Muro] = field(default_factory=list)   # P.6c1: muros de arrimo em L desta planta (D-158)
 
 
 def desnivel_do_nivel(pavimento: Pavimento, numero: Any) -> float:
@@ -404,7 +406,7 @@ class Criterio:
 
     `alvo` é o id do edifício, do pavimento ou do elemento; vazio no escopo escritório."""
     chave: str = ""
-    valor: float = 0.0
+    valor: object = 0.0          # float no tipo número; str, bool ou tupla nos demais (P.8a)
     escopo: str = "escritório"
     alvo: str = ""
     autor: str = ""
@@ -486,7 +488,7 @@ class Projeto:
             ids.extend(x.id for x in e.eixos if isinstance(x.id, str))
             for p in e.pavimentos:   # ID que não é texto é acusado em validar_relacoes
                 ids.extend(x.id for x in (*p.vigas, *p.lajes, *p.aberturas, *p.bordos, *p.desenhos, *p.furos_viga,
-                                         *p.volumetria, *p.escadas, *p.blocos)
+                                         *p.volumetria, *p.escadas, *p.blocos, *p.muros)
                            if isinstance(x.id, str))
         for lista in (self.materiais, self.secoes, self.criterios, self.regioes):
             ids.extend(x.id for x in lista)
@@ -775,6 +777,13 @@ def _validar(projeto: Projeto) -> list[Problema]:
                     if repetidos:
                         p.append(Problema(ERRO, f"{bb}.pilares", f"{bloco.nome}: pilar já ligado a outro bloco."))
                     pilares_em_blocos += [i for i in dict.fromkeys(bloco.pilares) if isinstance(i, str)]
+            from estructo.modelo.muros import validar_muro
+            nomes_muros = [x.nome for x in pav.muros]
+            for j, muro in enumerate(pav.muros):                 # P.6c1
+                bm = f"{base}.pavimentos[{k}].muros[{j}]"
+                p.extend(validar_muro(muro, bm))
+                if muro.nome and nomes_muros.count(muro.nome) > 1:
+                    p.append(Problema(ERRO, f"{bm}.nome", f"{pav.nome}: nome de muro repetido ({muro.nome})."))
             from estructo.modelo.elementos import validar_furo_viga
             vigas_da_planta = {v.id: v for v in pav.vigas}
             nomes_furos = [f.nome for f in pav.furos_viga]
@@ -860,7 +869,8 @@ def _validar(projeto: Projeto) -> list[Problema]:
             p.append(Problema(ERRO, f"{b}.escopo", f"{d.rotulo}: escopo {c.escopo} não permitido "
                                                   f"(permitidos: {', '.join(d.escopos)})."))
         if not d.valido(c.valor):
-            p.append(Problema(ERRO, f"{b}.valor", f"{d.rotulo}: valor fora da faixa {d.minimo:g} a {d.maximo:g}."))
+            from estructo.criterios import mensagem_invalida
+            p.append(Problema(ERRO, f"{b}.valor", mensagem_invalida(d)))
         if c.escopo == "edifício" and c.alvo not in ids_edificios:
             p.append(Problema(ERRO, f"{b}.alvo", f"{d.rotulo}: edifício não encontrado."))
         elif c.escopo == "pavimento" and c.alvo not in ids_pavimentos:

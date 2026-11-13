@@ -431,6 +431,22 @@ Nenhuma tela mostra esforço, deslocamento ou reação antes do ADR do solver (G
   ação horizontal carga a carga (θa da 11.3.3.4.1, um caso por direção, conjunto ELU_horizontal), γz por combinação
   (15.5.3, não aplicável com diagnóstico), esforços dos pilares com a 2ª ordem global (1 em nós fixos, 0,95·γz até 1,3,
   15.7.2) e campo no `EsforcoPilar`; ELU soma ELU_vertical e ELU_horizontal como o Modelo IV (D-191)
+- [ ] S.7 Muro de arrimo integrado ao pórtico (decisão do Eng. Rodrigo de 13/11/2026: contenção de subsolo e garagem
+  entra no modelo global; opção por muro no modelador, D-193). Integrado: recebe vigas, pilares e lajes apoiados e entra
+  no pórtico e na grelha. Não integrado: dimensionado isolado (motor do MuroCalc), sem afetar o pórtico. A interface e o
+  campo do domínio são combinados com a frente do editor (P.6c).
+  - [ ] S.7a Contrato com o editor: campo `Muro.integrado_portico` (padrão a combinar, D-193), o que o modelador
+    mostra e como a vista analítica desenha o muro integrado e o isolado
+  - [ ] S.7b Fuste no pórtico: discretização por faixas verticais (barras-parede ligadas por elos rígidos no nível de
+    cada piso, como o pilar-parede do U.11d) ou malha de barras do plano do fuste (D-193); base apoiada no solo
+    (vínculo ou molas, critério); oráculo: parede em balanço e parede apoiada no topo com solução de livro
+  - [ ] S.7c Empuxo como casos de carga no fuste (Rankine e Coulomb do motor do MuroCalc, sobrecarga q como variável,
+    nível d'água), conjunto e coeficientes pela NBR 8681 e NBR 11682 nas combinações; oráculo à mão
+  - [ ] S.7d Elementos apoiados no muro: viga sobre o muro (apoio contínuo ao longo do topo), pilar nascendo no muro
+    (nó do fuste), laje apoiada no bordo (na grelha, o muro como apoio linear rígido em z ou como viga equivalente,
+    D-193) e transferência das reações da grelha ao pórtico
+  - [ ] S.7e Esforços do muro integrado por faixa (N, M, V por metro) para o dimensionamento e o detalhamento do P.6c;
+    muro não integrado recebe as reações das peças apoiadas como cargas do cálculo isolado, com aviso
 - [ ] S.3c Primeira comparação com o TQS (K.7c): grelha e pórtico do Mod-Padrão; faltam as cargas da Fundação (pilar sem lance abaixo) e a divergência de cargas do Tipo (≈ 3×, aguarda o Eng. Rodrigo)
 
 ## Fase M — Controle por IA via MCP (PLANEJAMENTO 10.1, D-08)

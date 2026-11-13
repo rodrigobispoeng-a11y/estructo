@@ -65,12 +65,21 @@ def assinatura(entrada: EntradaCatalogo) -> inspect.Signature:
     return inspect.Signature(obrigatorios + opcionais)
 
 
-def _ferramenta(sessao: Sessao, entrada: EntradaCatalogo):
+async def _no_dono(despachar, funcao):
+    """Roda `funcao` onde o modelo mora: direto (sem tela) ou pelo `despachar` da borda Qt, que passa o pedido para o
+    thread da interface e espera; aí a espera vai para um thread de trabalho, para o laço do servidor seguir livre."""
+    if despachar is None:
+        return funcao()
+    import anyio
+    return await anyio.to_thread.run_sync(despachar, funcao)
+
+
+def _ferramenta(sessao: Sessao, entrada: EntradaCatalogo, despachar=None):
     sig = assinatura(entrada)
 
     async def ferramenta(**kwargs):
         try:
-            resultado = sessao.chamar(entrada.nome, kwargs)
+            resultado = await _no_dono(despachar, lambda: sessao.chamar(entrada.nome, kwargs))
         except ComandoRecusado as recusa:          # inclui PermissaoNegada
             raise ToolError(str(recusa)) from recusa
         return {"itens": resultado} if isinstance(resultado, list) else resultado   # um só JSON por resposta
@@ -92,23 +101,31 @@ def catalogo_json() -> list[dict]:
              "desfaz": e.desfaz} for e in CATALOGO.values()]
 
 
-def criar_servidor(sessao: Sessao, permitir_salvar_como: bool = False) -> MCPServer:
+def criar_servidor(sessao: Sessao, permitir_salvar_como: bool = False, despachar=None) -> MCPServer:
     """Servidor MCP da sessão. `permitir_salvar_como`: só no processo sem tela (stdio); grava uma cópia num arquivo
-    novo (nunca por cima de um existente) e só no nível Execução."""
+    novo (nunca por cima de um existente) e só no nível Execução. `despachar(funcao)`: na sessão com tela, executa
+    `funcao` no thread da interface e devolve o resultado (ADR-0008, 3, opção B.1); sem tela, None."""
     servidor = MCPServer(NOME_SERVIDOR, instructions=INSTRUCOES)
     for entrada in CATALOGO.values():
-        servidor.add_tool(_ferramenta(sessao, entrada), name=entrada.nome, description=entrada.descricao,
+        servidor.add_tool(_ferramenta(sessao, entrada, despachar), name=entrada.nome, description=entrada.descricao,
                           annotations=_anotacoes(entrada))
 
     async def nivel_da_sessao() -> dict:
-        return {"nivel": sessao.nivel, "cliente": sessao.cliente, "revisao": sessao.projeto.revisao}
+        try:
+            return await _no_dono(despachar, lambda: {"nivel": sessao.nivel, "cliente": sessao.cliente,
+                                                      "revisao": sessao.projeto.revisao})
+        except ComandoRecusado as recusa:
+            raise ToolError(str(recusa)) from recusa
 
     servidor.add_tool(nivel_da_sessao, name="nivel_da_sessao",
                       description="Nível de permissão da sessão (Leitura, Proposta ou Execução) e revisão do projeto.",
                       annotations=ToolAnnotations(read_only_hint=True, idempotent_hint=True, open_world_hint=False))
 
     async def listar_propostas() -> dict:
-        return {"itens": sessao.listar_propostas()}
+        try:
+            return {"itens": await _no_dono(despachar, lambda: sessao.listar_propostas())}
+        except ComandoRecusado as recusa:
+            raise ToolError(str(recusa)) from recusa
 
     servidor.add_tool(listar_propostas, name="listar_propostas",
                       description="Propostas da IA que aguardam o aceite do engenheiro.",
@@ -116,7 +133,7 @@ def criar_servidor(sessao: Sessao, permitir_salvar_como: bool = False) -> MCPSer
 
     async def desfazer() -> dict:
         try:
-            return sessao.desfazer()
+            return await _no_dono(despachar, lambda: sessao.desfazer())
         except ComandoRecusado as recusa:
             raise ToolError(str(recusa)) from recusa
 

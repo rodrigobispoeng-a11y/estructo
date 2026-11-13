@@ -98,6 +98,7 @@ MARCADOR_CONSISTENCIA_PX = 18                  # J.6: diâmetro do marcador da c
 MARGEM_CENA = 1.0e5          # m em volta do desenho: no zoom mínimo a cena ainda é maior que qualquer monitor
 Z = {"Laje": 0, "Abertura": 1, "Bordo": 1.5, "Escada": 1.7, "Viga": 2, "Pilar": 3}
 Z_VIZINHO, Z_ROTULO, Z_MARCADOR = -10, 5, 10
+COR_PREVIA_IA, COR_PREVIA_IA_APAGADO = "#2F8FD8", "#D64545"   # M.2b2: proposta da IA (nova e o que some)
 
 # Cores da planta (claro, escuro): contorno e preenchimento por tipo; vizinhos só com contorno claro.
 _CORES = {
@@ -741,6 +742,25 @@ class VistaPlanta(VistaDesenho2D):
         self.previa_faixa.setVisible(False)
         self.previa_texto = QGraphicsSimpleTextItem()  # J.2e: "h=12" da laje junto do cursor
         self.previa_texto.setFlag(QGraphicsItem.GraphicsItemFlag.ItemIgnoresTransformations)
+        # M.2b2 (ADR-0008, 4): prévia fantasma da proposta da IA selecionada no painel (tracejada; apagados em vermelho)
+        self.previa_ia = QGraphicsPathItem()
+        self.previa_ia_apagados = QGraphicsPathItem()
+        # o que some também se distingue sem a cor: traço pontilhado e hachura diagonal (o novo é tracejado e cheio)
+        for item, cor, nome, traco, padrao in (
+                (self.previa_ia, COR_PREVIA_IA, "previa_ia", Qt.PenStyle.DashLine, Qt.BrushStyle.SolidPattern),
+                (self.previa_ia_apagados, COR_PREVIA_IA_APAGADO, "previa_ia_apagados", Qt.PenStyle.DotLine,
+                 Qt.BrushStyle.BDiagPattern)):
+            caneta = QPen(QColor(cor), 2.0, traco)
+            caneta.setCosmetic(True)
+            item.setPen(caneta)
+            fundo = QColor(cor)
+            fundo.setAlpha(40 if padrao == Qt.BrushStyle.SolidPattern else 160)
+            item.setBrush(QBrush(fundo, padrao))
+            item.setZValue(Z_MARCADOR - 0.25)
+            item.setData(1, nome)
+            item.setAcceptedMouseButtons(Qt.MouseButton.NoButton)
+            item.setVisible(False)
+        self.dados_previa_ia = None
         # pedido de 09/11/2026 22h32: DIST, DX, DY e ANG junto ao ponteiro, do ponto de referência ao cursor
         self.leitura = QGraphicsRectItem()
         self.leitura.setFlag(QGraphicsItem.GraphicsItemFlag.ItemIgnoresTransformations)
@@ -895,7 +915,8 @@ class VistaPlanta(VistaDesenho2D):
 
     def redesenhar(self, figuras: list | None = None) -> None:
         self._esquema_conferido = False                 # J.14b: a sobreposição do edifício pode ter mudado
-        for item in (self.marcador, self.elastico, self.brilho, self.previa, self.previa_faixa, self.previa_texto, self.grip,
+        for item in (self.marcador, self.elastico, self.brilho, self.previa, self.previa_faixa, self.previa_texto,
+                     self.previa_ia, self.previa_ia_apagados, self.grip,
                      self.grip_dim, self.caixa_selecao,
                      self.leitura):
             if item.scene() is not None:
@@ -958,6 +979,9 @@ class VistaPlanta(VistaDesenho2D):
         self.cena.addItem(self.previa)
         self.cena.addItem(self.previa_faixa)
         self.cena.addItem(self.previa_texto)
+        self.cena.addItem(self.previa_ia)
+        self.cena.addItem(self.previa_ia_apagados)
+        self._desenhar_previa_ia()
         self.cena.addItem(self.grip)
         self.cena.addItem(self.grip_dim)
         self.cena.addItem(self.caixa_selecao)
@@ -1793,6 +1817,24 @@ class VistaPlanta(VistaDesenho2D):
             return caixa
         return (min(caixa[0], fora.left()), min(caixa[1], fora.top()),
                 max(caixa[2], fora.right()), max(caixa[3], fora.bottom()))
+
+    # --- M.2b2: prévia da proposta da IA ----------------------------------------------------------
+    def definir_previa_ia(self, previa) -> None:
+        """`estructo.mcp.previa.PreviaProposta` ou None (tira a prévia)."""
+        self.dados_previa_ia = previa
+        self._desenhar_previa_ia()
+
+    def _desenhar_previa_ia(self) -> None:
+        previa = self.dados_previa_ia
+        for item, contornos in ((self.previa_ia, previa.contornos if previa else {}),
+                                (self.previa_ia_apagados, previa.contornos_apagados if previa else {})):
+            caminho = QPainterPath()
+            for c in contornos.get(self.pavimento_ativo, []):
+                if len(c) >= 2:
+                    caminho.addPolygon(QPolygonF([QPointF(x, y) for x, y in c]))
+                    caminho.closeSubpath()
+            item.setPath(caminho)
+            item.setVisible(not caminho.isEmpty())
 
     # --- seleção ---------------------------------------------------------------------------------
     def selecionar(self, ids) -> frozenset[str]:

@@ -84,11 +84,12 @@ class ComandoDominio(QUndoCommand):
     `ComandoRecusado` sobe e nada entra na pilha). O primeiro `redo` do push não refaz nada;
     os seguintes e os `undo` andam junto com as pilhas do `Historico`."""
 
-    def __init__(self, historico, diferenca, ao_aplicar=None, chave=None) -> None:
+    def __init__(self, historico, diferenca, ao_aplicar=None, chave=None, origem: str = "usuario") -> None:
         super().__init__(diferenca.descricao)
         self.historico = historico
         self.chave = chave                  # J.22: o pavimento em que a ação foi feita (a pilha dele)
-        self.diferenca = historico.executar(diferenca, chave)
+        self.origem = origem                # M.2b (ADR-0008, 6): "usuario" ou "IA: <cliente>"
+        self.diferenca = historico.executar(diferenca, chave, origem=origem)
         self._primeiro = True
         self.ao_aplicar = ao_aplicar        # I.3: as vistas 3D recebem a diferença (executar, desfazer, refazer)
         self._avisar()

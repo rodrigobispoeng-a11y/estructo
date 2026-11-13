@@ -378,3 +378,49 @@ def test_diferenca_vazia_sem_mudanca(ctx):
     (r, erro), = _rodar(criar_servidor(sessao), ("girar", {"ids": [], "cx": 0.0, "cy": 0.0, "angulo": 10.0}))
     assert not erro and r["resultado"] == ss.SEM_MUDANCA and proj.revisao == 0
     assert proj.registro_ia[-1]["resultado"] == ss.SEM_MUDANCA and sessao.historico.desfazer_pilha == []
+
+
+# --- M.2b2: prévia fantasma da proposta (sem Qt) --------------------------------------------------------------------
+def test_previa_da_proposta_caixa(ctx):
+    """Caixa 2 × 1 × 1 centrada em (1; 0) na planta Tipo: silhueta x de 0 a 2, y de −0,5 a 0,5; prisma da cota da
+    planta até 1 m acima (à mão). O modelo aberto não muda."""
+    proj, _e, tipo = ctx
+    sessao = ss.Sessao(proj)
+    (r, _), = _rodar(criar_servidor(sessao), _criar(tipo, origem=[1.0, 0.0]))
+    previa = sessao.previa(r["proposta"])
+    assert tipo.volumetria == [] and proj.revisao == 0
+    (contorno,), = [previa.contornos_do_pavimento(tipo.id)]
+    xs, ys = [p[0] for p in contorno], [p[1] for p in contorno]
+    assert (min(xs), max(xs), min(ys), max(ys)) == pytest.approx((0.0, 2.0, -0.5, 0.5))
+    prisma, = previa.prismas
+    assert (prisma.z0, prisma.z1) == pytest.approx((tipo.cota, tipo.cota + 1.0))
+    assert set(previa.contornos) == {tipo.id} and previa.apagados == frozenset()
+
+
+def test_previa_de_mover_e_apagar(com_solido):
+    """Mover o sólido 1 m em x: a silhueta nova vai de 1 a 3 (era 0 a 2); apagar: o contorno vai para os apagados."""
+    proj, _e, tipo, vol, h = com_solido
+    sessao = ss.Sessao(proj, historico=h)
+    (m, _), (a, _) = _rodar(criar_servidor(sessao), ("mover", {"ids": [vol.id], "dx": 1.0, "dy": 0.0}),
+                            ("apagar", {"ids": [vol.id]}))
+    (c,), = [sessao.previa(m["proposta"]).contornos_do_pavimento(tipo.id)]
+    assert (min(p[0] for p in c), max(p[0] for p in c)) == pytest.approx((1.0, 3.0))
+    assert vol.origem == (1.0, 0.0)
+    pa = sessao.previa(a["proposta"])
+    assert pa.apagados == {vol.id} and pa.contornos == {} and len(pa.contornos_apagados[tipo.id]) == 1
+
+
+def test_previa_de_proposta_obsoleta_recusada(com_solido):
+    """Revisor M.2b2: a IA propõe apagar o sólido, o engenheiro apaga à mão; a prévia é recusada sem erro solto e o
+    modelo não muda. A diferença que não cabe no modelo também vira recusa (não StopIteration)."""
+    from estructo.mcp.previa import previa_da_diferenca
+    proj, e, tipo, vol, h = com_solido
+    sessao = ss.Sessao(proj, historico=h)
+    (a, _), = _rodar(criar_servidor(sessao), ("apagar", {"ids": [vol.id]}))
+    dif = sessao.propostas[a["proposta"]].diferenca
+    h.executar(cmd.apagar(e, [vol.id]))                                   # ação do usuário
+    with pytest.raises(cmd.ComandoRecusado, match="obsoleta"):
+        sessao.previa(a["proposta"])
+    with pytest.raises(cmd.ComandoRecusado, match="não se aplica"):
+        previa_da_diferenca(proj, dif)
+    assert tipo.volumetria == []

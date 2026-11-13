@@ -744,6 +744,13 @@ dos apps da família como referência de aceite. Só DXF até o ADR da bibliotec
     viga alavanca pela escolha da sapata de divisa e do pilar de equilíbrio
   - [ ] P.6i3 3D e planta (sólidos, cotas, hachura) e propriedades; dimensionamento pelo motor do SapataCalc (P.6a)
     com as armaduras como resultado, só leitura; liga ao P.6a3b (editor da sapata) pela sapata escolhida
+- [ ] P.13 (regra do Eng. Rodrigo de 13/11/2026 14h22 Cuiabá, para o app todo) Central de avisos e erros: erro grave
+  (consistência: laje sem apoio, viga solta, escada não apoiada) bloqueia o processamento global; erro e aviso vão para
+  a Central depois do processamento. Contrato para as frentes em `docs/interface/CENTRAL-AVISOS.md`
+  - [x] P.13a Formato comum `estructo/avisos.py` (`Aviso`: código, gravidade, mensagem, elemento, origem, planta,
+    ponto; `Central` por origem; erro grave bloqueia), conversor da consistência e aviso de conforto das escadas
+  - [ ] P.13b Painel da Central (lista filtrável; clique seleciona o elemento e vai à planta; marcadores)
+  - [ ] P.13c Processar: junta as listas das frentes, recusa com erro grave e grava a Central no registro
 - [ ] P.7 Pranchas de armação com os detalhes editados (G11A, G.6)
   - [x] P.7.0 [validação] Proposta em `docs/desenho/PROPOSTA-PRANCHAS-P7.md` (D-262 a D-265). VALIDADO por Eng.
     Rodrigo em 13/11/2026 (23h13 de 12/11 em Cuiabá): detalhes gravados no projeto com vistas vivas na folha, carimbo

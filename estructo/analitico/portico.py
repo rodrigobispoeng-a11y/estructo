@@ -38,12 +38,12 @@ from estructo.modelo.elementos import plantas_do_pilar
 GERADOR = "estructo.portico 1 (K.2)"
 CORPO = "1"
 LIVRE = (False,) * 6
-# P18: molas padrão de apoio do TQS V22 (RZ, TX e TY = 50 000; RX, RY e TZ = 0, lido como restrito). A unidade fica a
-# conferir no CT-C5 (DUVIDAS D-18); o snapshot marca o vínculo como "a conferir".
-MOLA_BASE_PADRAO_TQS = 50000.0   # tf/m e tf·m/rad: "coef. padrão de mola" da base no .POR do TQS V22 (CT-D1-0, D-185)
+# P18: molas padrão de apoio do TQS (RZ, TX e TY = 50 000 tf/m e tf·m/rad; RX, RY e TZ = 0 = restrito). Unidade
+# conferida no .POR do CT-D1 (TF M), em kN pelo fator do modelo do TQS (D-18, D-260)
+MOLA_BASE_PADRAO_TQS = 50000.0   # tf/m e tf·m/rad: "coef. padrão de mola" da base no .POR do TQS V26 (CT-D1, D-185) e do V22 (Mod-Padrão)
 KN_POR_TF_MODELO_TQS = 10.0      # D-260: o modelo do TQS usa E = Ecs/10 em tf/m², isto é, 1 tf = 10 kN nas rigidezes
 MOLA_BASE_PADRAO = MOLA_BASE_PADRAO_TQS * KN_POR_TF_MODELO_TQS   # kN/m e kN·m/rad (D-18 respondida pelo CT-D1-0)
-J_PILAR_POLIGONAL = 1.0e-5   # m⁴; D-180, CT-D1-0: o TQS V22 grava J = 1,0·10⁻⁵ no pilar poligonal (torção desprezada)
+J_PILAR_POLIGONAL = 1.0e-5   # m⁴; D-180, CT-D1-0: o TQS V26 grava J = 1,0·10⁻⁵ no pilar poligonal (torção desprezada)
 ROTULA_Y = (False, False, False, False, True, False)
 
 
@@ -58,7 +58,7 @@ def _parametros(projeto, edificio) -> dict[str, ct.Parametro]:
     saida["P9_els"] = ct.Parametro("P9_els", 1.0, "padrão do perfil (rigidez integral no ELS)")
     saida["P17_formulacao"] = ct.Parametro("P17_formulacao", "euler_bernoulli", "padrão (como o TQS)")
     saida["P18_molas_base"] = ct.Parametro("P18_molas_base", MOLA_BASE_PADRAO,
-                                           "padrão do TQS V22: 50 000 tf/m × 10 kN/tf do modelo (CT-D1-0, D-18, D-260)")
+                                           "padrão do TQS: 50 000 tf/m × 10 kN/tf do modelo (CT-D1, V26; D-18, D-260)")
     return saida
 
 
@@ -165,7 +165,7 @@ class _Gerador:
                 ang = math.copysign(math.pi / 4, -pr.iyz)
             else:                         # tan 2θ = −2·Iyz/(Iy − Iz) (Gere & Goodno, eixos principais de áreas planas)
                 ang = 0.5 * math.atan(-2.0 * pr.iyz / (pr.iy - pr.iz))
-            # D-180 (CT-D1-0, seção do pilar em L no .POR do TQS V22): I nos eixos principais e J = 1,0·10⁻⁵ m⁴,
+            # D-180 (CT-D1-0, seção do pilar em L no .POR do TQS V26; não conferido no V22): I nos eixos principais e J = 1,0·10⁻⁵ m⁴,
             # valor simbólico (o TQS despreza a torção do pilar poligonal); o J da seção fica fora do pórtico
             self.secoes[ident] = ct.SecaoAnalitica(ident, "Poligonal", pr.area, pr.iy, pr.iz, pr.iyz, ang,
                                                    J_PILAR_POLIGONAL, False, dims, "tqs_torcao_desprezada")
@@ -173,7 +173,7 @@ class _Gerador:
 
     def material(self, fck) -> str:
         ident = f"C{fck:g}"
-        fator = self.p("portico_fator_modulo")      # D-261: TQS V22, "Secante+10%" no pórtico (PORFOR.LST do CT-D1-0)
+        fator = self.p("portico_fator_modulo")      # D-261: "Secante+10%" no pórtico (PORFOR.LST do CT-D1, V26; 1,1 também no .POR do Mod-Padrão, V22)
         self.materiais.setdefault(ident, ct.MaterialAnalitico(ident, float(fck), fator_e=float(fator)))
         return ident
 
@@ -330,7 +330,7 @@ class _Gerador:
                        "sem apoio no pórtico", pilar.id)
             return
         # D-185 (CT-D1, rodada D1-2): o vínculo da aba Grelha/Pavimento (`Pilar.vinculo`) não chega ao pórtico do TQS
-        # V22; a base vem dos critérios do pórtico (.POR: EERRRE, UX, UY e RZ em mola, UZ, RX e RY presos, 0 = preso)
+        # (V26, CT-D1); a base vem dos critérios do pórtico (.POR: EERRRE, UX, UY e RZ em mola, o resto preso, 0 = preso)
         if pilar.vinculo != "Conforme critérios":
             self.aviso("K2-VINCULO-GRELHA", f"{pilar.nome}: o vínculo \"{pilar.vinculo}\" vale na grelha; a base do "
                        "pórtico segue os critérios do pórtico, como no TQS (D-185)", pilar.id)
@@ -340,7 +340,7 @@ class _Gerador:
         giro = not pilar.base_articulada_portico
         restricoes = (mh == 0.0, mh == 0.0, True, giro, giro, mz == 0.0)   # TQS: mola 0 = restrito
         molas = tuple((g, k) for g, k in (("RZ", mz), ("UX", mh), ("UY", mh)) if k != 0.0)
-        unidade, conferir = "kN/m e kN·m/rad (TQS V22: 50 000 tf/m × 10, D-18)", False
+        unidade, conferir = "kN/m e kN·m/rad (TQS: 50 000 tf/m × 10, D-18)", False
         ident = ct.id_curto("V", no)
         self.vinculos.append(ct.Vinculo(ident, no, restricoes, tuple(sorted(molas)), unidade, conferir, origem))
 

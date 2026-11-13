@@ -88,7 +88,7 @@ CATALOGO: tuple[DefinicaoCriterio, ...] = (
                       ("escritório", "edifício"), _GLOBAL),
     DefinicaoCriterio("portico_fator_modulo", "Pórtico: multiplicador do módulo secante Ecs (TQS: Secante+10%)",
                       "Pórtico espacial", 1.1, 0.5, 2.0, "adimensional",
-                      "critério de modelo (TQS V22: módulo do pórtico \"Secante+10%\", CT-D1-0, D-261)",
+                      "critério de modelo (TQS: módulo do pórtico \"Secante+10%\", CT-D1 no V26 e Mod-Padrão no V22, D-261)",
                       ("escritório", "edifício"), _GLOBAL),
     DefinicaoCriterio("portico_mulaxi", "Pórtico: multiplicador da rigidez axial dos pilares nos casos verticais (MULAXI; 1 desliga)",
                       "Pórtico espacial", 3.0, 1.0, 10.0, "adimensional",

@@ -551,6 +551,25 @@ Perguntas de produto ainda abertas no PLANEJAMENTO (seção 21): tipo de acesso 
   representação se resolve na P.3d. Fecho num vértice côncavo pode cruzar outro lado: levar ao `verificar` na P.3d.
 - Estado: aberta (hipótese adotada).
 
+## D-187 — Hipóteses que sobraram do CT-D1 no apoio do pilar (hipótese adotada, 13/11/2026, S.3d)
+
+- Versão: as rodadas do CT-D1 foram feitas no TQS V26.8.42, não no V22, que é a referência de validação. Medidos só no
+  V26: Leqv com limite (D-183), J = 1e-5 do pilar poligonal (D-180), base do pórtico pelos critérios (D-185), grelha
+  única do Tipo repetido (D1-4). Conferidos também no V22 (Mod-Padrão): o 1,1 do pórtico (D-261) e o G11 com 1,5·h
+  (D-186). Falta repetir os outros no V22 (ou o Eng. Rodrigo confirmar que o V26 vale para eles).
+- Elástico independente: o G7 por viga vem do print do V22 citado na D-185 (campos de mola bloqueados). Nenhuma rodada
+  do CT-D1 teve pilar elástico independente com mola digitada. Hipótese: a laje desse pilar segue o G11 dos critérios.
+- Articular a base no pórtico (`base_articulada_portico`): na D1-3 o .POR saiu igual ao da D1-0, com momento na base do
+  P4; a articulação não chegou ao pórtico. Hipótese: soltar RX e RY. Conferir em rodada própria.
+- Base com mola em RX, RY e TZ: o .POR do Mod-Padrão (V22) tem bases "EEREEE" (TX, TY, RX e RY em mola de 100, RZ
+  50 000) em seis pilares. Os campos novos só cobrem translação horizontal e torção; falta mola de giro em X e Y e em
+  Z. Antes da comparação do S.3c, o Mod-Padrão precisa desses valores por pilar (campo novo ou leitura da aba Pórtico).
+- Leqv na viga inclinada: mín(LEPMOL·bw; largura/cos φ). A largura/cos φ dá mola mais rígida que a largura reta (menos
+  conservador); não há medida. Fica marcada no código e aqui.
+- Lance de baixo da primeira ocorrência do Tipo repetido e Z: o GREFOR lista um pé-direito só; o Estructo usa o do tipo
+  nos dois lados também em Z.
+- Resolve com: rodadas do CT-D (V22) e a confirmação do Eng. Rodrigo.
+
 ## D-186 — Mola G11 ligado (apoio independente da barra de laje no pilar) pela fórmula medida (hipótese medida, 12/11/2026, S.3c-1)
 
 - Fonte: os .GRE do Mod-Padrão na pasta privada (Cobertura e Tipo). Com o G11 ligado, a barra de laje para na face do
@@ -564,7 +583,7 @@ Perguntas de produto ainda abertas no PLANEJAMENTO (seção 21): tipo de acesso 
   - Leitura das colunas da RESTRICOES: como no G7, o ângulo do nó (0, 90, 180 ou 270 nos apoios G11) gira os eixos
     locais; a coluna 1 é o giro em torno do eixo da barra de laje (d·b³) e a 2, a flexão dela (b·d³).
   - A linha de laje que atravessa o pilar (as duas faces na mesma reta) tem no .GRE um nó só, ligado às duas faces.
-- CT-D1-0 (.GRE do Tipo e da Cobertura do CT-D1, 13/11/2026): os quatro apoios G11 (pilares de 0,20, 0,25 e 0,30)
+- CT-D1 (TQS V26.8.42; .GRE do Tipo e da Cobertura, 13/11/2026): os quatro apoios G11 (pilares de 0,20, 0,25 e 0,30)
   têm o nó a 0,09 da face e a mola com b = 0,35 e d = 0,18 = 1,5 × 0,12 (altura da laje), não a corda. Revendo o
   Mod-Padrão: num pilar de 0,40 com barra de 0,25 de altura, dois nós a 0,1875 das faces (d = 0,375 = 1,5 × 0,25),
   um por face, sem ligação; nos pilares de 0,14 e 0,19, d = corda (menor que 1,5·h). Regra adotada: d = mín(corda;
@@ -601,6 +620,11 @@ Perguntas de produto ainda abertas no PLANEJAMENTO (seção 21): tipo de acesso 
 - O modelo do Estructo tem uma mola de rotação só (`Pilar.mola_rotacao`), aplicada igual em RX e RY globais; o print
   do TQS mostra rotação em X e em Y. Se os dois valores puderem diferir, falta um campo e o eixo (local do pilar ou
   global) vira pergunta.
+
+- Implementado no S.3d (13/11/2026), pelas rodadas D1-2 e D1-3 do CT-D1 (TQS V26.8.42) e pelo print do V22: a base do
+  pórtico não lê mais o `Pilar.vinculo`; vem dos critérios (P18, D-18) e, por pilar, dos campos novos da aba Pórtico
+  (`base_articulada_portico`, `mola_base_horizontal`, `mola_base_torcao`). Na grelha, o elástico independente faz o G7
+  por viga (sem bloqueio) e o elástico contínuo mantém o G11 da laje. Hipóteses que seguem abertas na D-187.
 
 ## D-184 — Carga de outro elemento na barra de viga da grelha, na transferência ao pórtico (hipótese adotada, 12/11/2026, S.3b)
 
@@ -693,6 +717,11 @@ Perguntas de produto ainda abertas no PLANEJAMENTO (seção 21): tipo de acesso 
   especificação. Trocar esses pelo numérico muda o J dos pilares L e U já aprovados: fica para decisão (proposta:
   trocar no caso comparativo do pórtico com o TQS, que diz qual dos dois o TQS usa).
 - Pilar Perfil (K.2e5b) continua erro: falta o catálogo de perfis (fonte, nomes e dimensões), que não se inventa.
+
+- CT-D1 (TQS V26.8.42, rodada D1-0, 13/11/2026): no .POR, o pilar em L tem A, as inércias nos eixos principais e
+  J = 1,0·10⁻⁵ (valor simbólico; o TQS despreza a torção do pilar poligonal). Implementado no S.3d: o pórtico usa esse
+  J em todo pilar poligonal (`portico.J_PILAR_POLIGONAL`); o J numérico continua como propriedade da seção (testes em
+  `test_torcao_numerica`). Ainda não conferido no V22.
 
 ## D-160 — Onde guardar o registro de ações da IA (respondida, 12/11/2026, M.1)
 - RESPONDIDA pelo aceite do ADR-0008 pelo Eng. Rodrigo em 12/11/2026 ("aprovo o ADR 008"): vale a hipótese (registro dentro do arquivo do projeto, só acrescentando linhas).
@@ -1297,6 +1326,11 @@ Perguntas de produto ainda abertas no PLANEJAMENTO (seção 21): tipo de acesso 
   lajes nervuradas. Os critérios têm valor pré-definido por tipo de laje, configurável no arquivo de critérios.
   Entrou o critério `grelha_espacamento_macica` = 0,35 m em `estructo/criterios.py`. O padrão das nervuradas e
   treliçadas entra com esses tipos de laje (sem valor inventado agora). O `GRE_redtor` continua a confirmar no CT-C3.
+
+- Resposta pelo CT-D1 (TQS V26.8.42, 13/11/2026; números na pasta privada): o .POR é gravado em TF M e as molas
+  padrão da base valem 50 000 tf/m e tf·m/rad (0 = restrito). Como o modelo do TQS tem E = Ecs/10 em tf/m² (D-260,
+  no DUVIDAS do PR #296), a mola equivalente no Estructo é 500 000 kN/m e kN·m/rad (S.3d). P18 deixou de ser "a
+  conferir". O Mod-Padrão (V22) tem os mesmos 50 000 nas bases "Conforme critérios".
 
 ## D-19 — Unidade e medidas dos tipos de linha do desenho de armação (resolvida)
 - Data: 08/11/2026. Item: F.2 (catálogo de estilos), achado do revisor.

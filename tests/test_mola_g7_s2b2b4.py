@@ -177,7 +177,7 @@ def test_viga_quase_alinhada_usa_a_formula():
 
 
 def test_g7_no_tipo_repetido_usa_o_pe_direito_do_tipo_dos_dois_lados():
-    """D1-4 do CT-D1 (D-183): Tipo com 3 repetições. O TQS V22 faz uma grelha só, a da repetição típica, com o
+    """D1-4 do CT-D1 (D-183): Tipo com 3 repetições. O TQS V26 faz uma grelha só, a da repetição típica, com o
     pé-direito do tipo dos dois lados: Σ = 1/3,0 + 1/3,0, e não 1/3,5 + 1/3,0 na primeira ocorrência nem
     1/3,0 + 1/2,5 na última (a Cobertura acima não entra). Fundação de 3,5, Tipo de 3,0 (cotas 3,5, 6,5 e 9,5),
     Cobertura de 2,5. Z com o mesmo h (o .LST só lista um pé-direito; hipótese)."""

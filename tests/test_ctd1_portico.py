@@ -1,4 +1,4 @@
-"""Resultados do CT-D1-0 (TQS V22, 13/11/2026; números do TQS só na pasta privada) no pórtico.
+"""Resultados do CT-D1-0 (TQS V26.8.42, 13/11/2026; números do TQS só na pasta privada) no pórtico.
 
 D-261: o PORFOR.LST do TQS diz "Módulo de elasticidade considerado: Secante+10%", e o E do pórtico é 1,1 × o da grelha
 (o da grelha é o Ecs da NBR 6118:2023 8.2.8). Aqui o critério portico_fator_modulo (padrão 1,1) multiplica E e G.

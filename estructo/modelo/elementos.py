@@ -130,7 +130,8 @@ class Pilar:
     mola_translacao: float | None = None   # kN/m
     folga_positiva: float = 0.0            # m (gap +)
     folga_negativa: float = 0.0            # m (gap −)
-    # D-185 (TQS V22, Dados de pilares, aba Pórtico: "Articular o pilar: Base" e "Coeficientes de mola"): a base do
+    # D-185 (TQS, Dados de pilares, aba Pórtico: "Articular o pilar: Base" e "Coeficientes de mola"; articulação
+    # não conferida no .POR, hipótese): a base do
     # pórtico espacial. None = critérios do pórtico (P18); 0 = restrito, como no TQS
     base_articulada_portico: bool = False  # solta os giros em torno de X e de Y na base
     mola_base_horizontal: float | None = None   # kN/m, translação em X e em Y

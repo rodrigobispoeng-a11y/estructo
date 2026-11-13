@@ -127,7 +127,7 @@ def test_flexibilizacao_da_ligacao_marcada_nas_pontas():
 
 
 def test_vinculos_da_base():
-    """CT-D1 (D-185, D1-2): a base do pórtico do TQS V22 é a dos critérios do pórtico (.POR: EERRRE, UX, UY e RZ em
+    """CT-D1 (D-185, D1-2): a base do pórtico do TQS V26 é a dos critérios do pórtico (.POR: EERRRE, UX, UY e RZ em
     mola de 50 000 tf/m e tf·m/rad, UZ, RX e RY presos), qualquer que seja o vínculo da aba Grelha/Pavimento. Em kN:
     o modelo do TQS tem E = Ecs/10 em tf/m² (D-260), então a mola equivalente é 50 000 × 10 = 500 000 kN/m."""
     proj, ed, p1, p2, _v1 = _portico_simples()
@@ -509,7 +509,7 @@ def test_pilar_em_l_poligonal():
     """L de abas 0,60 com 0,20 de espessura, vértices a partir do canto (0, 0): A = 0,12 + 0,08 = 0,20; centroide
     (0,22; 0,22). Iy = [0,6·0,2³/12 + 0,12·0,12²] + [0,2·0,4³/12 + 0,08·0,18²] = 0,002128 + 0,0036587 = 0,0057867 = Iz;
     Iyz = 0,12·(0,08)(−0,12) + 0,08·(−0,12)(0,18) = −0,00288; eixos principais a 45° (Iy = Iz). J pela soma dos
-    retângulos ficou para a seção; no pórtico, J = 1,0·10⁻⁵ (CT-D1-0, D-180: o pilar em L do .POR do TQS V22 tem
+    retângulos ficou para a seção; no pórtico, J = 1,0·10⁻⁵ (CT-D1, D-180: o pilar em L do .POR do TQS V26 tem
     A = 0,20, as inércias nos eixos principais e esse J simbólico)."""
     proj, ed = _projeto([Pavimento("Fundação", 0.0, 3.0, "Fundação"), Pavimento("Cobertura", 3.0, 3.0, "Cobertura")])
     fund = ed.pavimentos[0]
@@ -791,7 +791,7 @@ def test_viga_desenhada_de_face_a_face_do_pilar():
 
 
 def test_base_do_portico_por_pilar():
-    """D-185 (TQS V22, aba Pórtico do pilar): "Articular o pilar: Base" solta RX e RY; os coeficientes de mola do
+    """D-185 (TQS, aba Pórtico do pilar; hipótese: na D1-3 a articulação não chegou ao .POR): "Articular o pilar: Base" solta RX e RY; os coeficientes de mola do
     pilar trocam os dos critérios, e 0 = restrito."""
     proj, ed, p1, p2, _v1 = _portico_simples()
     p1.base_articulada_portico = True

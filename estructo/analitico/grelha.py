@@ -48,8 +48,8 @@ from estructo.modelo.elementos import plantas_do_pilar
 # que o TQS grava a 0° ou 90°) usa a fórmula do G7; acima disso fica sem fórmula (D-183)
 INCLINACAO_TOLERADA = 1e-4
 LANCE_FUNDACAO = 1.0            # m, pilar fictício abaixo da planta em que o pilar nasce (S.3c-3, D-183)
-ANGULO_G7_MEDIDO = 5.0
-G11_FATOR_ESPESSURA = 1.5   # D-186, CT-D1-0: comprimento do pilar fictício do G11 limitado a 1,5·h da barra de laje          # ° da V5 curva do Mod-Padrão (S.3c-2, D-183)
+ANGULO_G7_MEDIDO = 5.0          # ° da V5 curva do Mod-Padrão (S.3c-2, D-183)
+G11_FATOR_ESPESSURA = 1.5       # D-186 (CT-D1 no V26, Mod-Padrão no V22): pilar fictício do G11 até 1,5·h da laje
 
 GERADOR = "estructo.grelha 1 (K.3)"
 CORPO = "1"
@@ -169,7 +169,7 @@ class _Gerador:
             return None, None
         repeticoes = getattr(self.pav, "repeticoes", 1)
         if isinstance(repeticoes, int) and repeticoes > 1 and not self.nivel:
-            # D1-4 do CT-D1 (D-183): a grelha do pavimento repetido é uma só, a da repetição típica: o TQS V22 usa o
+            # D1-4 do CT-D1 (D-183): a grelha do pavimento repetido é uma só, a da repetição típica: o TQS V26 usa o
             # pé-direito do tipo dos dois lados (Σ = 2/h), em qualquer ocorrência, e o pavimento acima da última não
             # entra. O lance de baixo da primeira ocorrência também vira h (o .LST só lista um pé-direito; hipótese)
             h = float(self.pav.altura)
@@ -197,7 +197,7 @@ class _Gerador:
         - flexão da viga (giro em torno da horizontal perpendicular à viga): 4·E·(LEPMOL·bw)·d³/12·Σ(1/Lᵢ)/REDMOL,
           d = dimensão do pilar na direção da viga (pilar fictício da largura da viga, ajuda do V22 e D-183);
         - giro em torno do eixo da viga: 4·E·I·Σ(1/Lᵢ)/REDMOL, I do pilar inteiro em torno do eixo da viga (com
-          REDMOL = 4, o do Mod-Padrão; se o divisor é o REDMOL ou um 4 fixo, a rodada D1-1 decide);
+          REDMOL = 4, o do Mod-Padrão; a rodada D1-1 confirmou que o divisor é o REDMOL);
         - translação vertical: E·A/L do lance de baixo;
         Σ(1/Lᵢ) soma o lance de baixo e o de cima, quando o pilar continua. A largura do pilar fictício é
         Leqv = mín(LEPMOL·bw; largura do pilar no apoio) (CT-D1-0, GREFOR.LST lista Leqv, Lapo e Capo por apoio).
@@ -346,8 +346,8 @@ class _Gerador:
                            "na face do pilar (hipótese, D-185)", pilar.id)
             if p.vinculo == "Elástico independente":
                 self.aviso("K3-ELASTICO-INDEPENDENTE", f"{pilar.nome}: apoio elástico independente com a mola G7 de "
-                           "cada viga pela geometria (TQS V22, D-185); as lajes seguem o G11 dos critérios "
-                           "(hipótese)", pilar.id)
+                           "cada viga pela geometria (print do TQS V22 na D-185); as lajes seguem o G11 dos critérios "
+                           "(hipótese, D-187)", pilar.id)
             if p.vinculo.startswith("Elástico") and (p.folga_positiva or p.folga_negativa):
                 self.erro("K3-FOLGA", f"{pilar.nome}: apoio elástico com folga (gap) é não linear; o solver linear "
                           "não o resolve (G09)", pilar.id)
@@ -1054,7 +1054,7 @@ def poli_do(pilares, pilar):
 
 
 def _leqv(lepmol: float, bw: float, largura: float) -> float:
-    """D-183 (CT-D1-0, medido no GREFOR.LST do TQS V22): largura equivalente do pilar fictício da mola G7,
+    """D-183 (CT-D1, medido no GREFOR.LST do TQS V26; não conferido no V22): largura equivalente do pilar fictício da mola G7,
     Leqv = mín(LEPMOL·bw; Lapo), Lapo a largura do pilar no apoio, perpendicular à viga."""
     return min(lepmol * bw, largura)
 

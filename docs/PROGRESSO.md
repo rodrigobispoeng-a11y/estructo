@@ -8,6 +8,10 @@ pendências. Itens `[validação]` terminam com `AGUARDA VALIDAÇÃO: ...`; a re
 
 ## 13/11/2026 — S.3d: resultados do CT-D1 na grelha e no pórtico
 
+- As rodadas do CT-D1 rodaram no TQS V26.8.42 (não no V22). O que só o V26 mostrou e as hipóteses que sobraram estão
+  na D-187 nova; D-18, D-180 e D-185 ganharam a resposta. D-260 e D-261 estão no DUVIDAS do PR #296.
+- Revisão: 1ª rodada reprovou a rastreabilidade (versão do TQS atribuída ao V22, hipóteses sem registro); corrigido.
+
 - D-183 (GREFOR.LST do CT-D1, rodadas D1-0 e D1-1): Leqv = mín(LEPMOL·bw; largura do pilar no apoio) na flexão do G7,
   também na viga inclinada (largura / cos φ, hipótese). O teste do LEPMOL 1,5 com pilar de 0,20 passou a esperar o
   limite (0,20), medido no TQS.

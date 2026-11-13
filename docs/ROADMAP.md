@@ -796,8 +796,10 @@ Dúvidas D-200 a D-219.
   tracionadas vindas da frente de pilares (Fase U) no lugar da tensão linear da seção não fissurada (D-244)
 - [x] Q.5d4 Compressão do pilar pela zona comprimida do ELU vinda do contrato do pilar (`ArranquePilar.zonas`, D-244
   decidida): parábola-retângulo integrada por sub-região, desconto do concreto nas barras e ajuste estático final
-- [ ] Q.5d2 Estaca de seção poligonal (contrato), bloco todo tracionado (arranque direto às estacas) e treliça com momento não absorvido em bloco de vários pilares
-  (hoje recusado; depende do travamento, D-210)
+- [x] Q.5d2a Bloco todo tracionado: arranque do pilar até a cota do tirante, bielas até o topo das suspensões das
+  estacas e tirante superior (caminho espelhado do Q.5d)
+- [ ] Q.5d2 Estaca de seção poligonal (contrato), treliça com estacas de cabeça engastada (Q.3b2) e treliça com momento
+  não absorvido em bloco de vários pilares (hoje recusado; depende do travamento, D-210)
 - [ ] Q.5e Edição da treliça (ligar, desligar e acrescentar barras) pelos comandos de domínio
 - [x] Q.5f Verificação dos nós (CCC, CCT, CTT), ângulos e ancoragem dos tirantes, arranques e suspensões (D-240);
   aba "Nós e ancoragem" no visualizador

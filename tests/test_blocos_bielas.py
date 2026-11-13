@@ -361,6 +361,34 @@ def test_b3_dois_pilares_um_tracionado(solucao):
     assert not any(r.barra.tipo == "biela" and {r.barra.i, r.barra.j} & tracionados for r in res.barras)
 
 
-def test_b3_bloco_todo_tracionado_recusado():
-    with pytest.raises(bt.ForaDoDominio, match="nenhuma estaca comprimida"):
-        bt.calcular(bloco_quatro(), so_n(-400, Vx=20))
+@pytest.mark.parametrize("solucao", ["elástica", "mínimo aço"])
+def test_b3_bloco_todo_tracionado(solucao):
+    """Q.5d2: 2 estacas a ±0,6 m e o pilar 0,3 × 0,3 centrado com N = −400 (tração). À mão, pela estática:
+    - reações −200 em cada estaca (simetria) → cada suspensão leva 200 até o topo;
+    - σ uniforme na seção, 4 sub-regiões de mesma área → cada arranque leva 100;
+    - nó do topo da suspensão: a soma das componentes verticais das bielas que chegam nele é 200 (equilíbrio do nó);
+    - nenhuma biela chega a estaca ou a nó de pilar tracionado; a base dos arranques fica na cota do tirante."""
+    est = (Estaca("E1", -0.6, 0, 0.4), Estaca("E2", 0.6, 0, 0.4))
+    b = Bloco("B1", ((-0.95, -0.35), (0.95, -0.35), (0.95, 0.35), (-0.95, 0.35)), 0.8, est,
+              (PilarNoBloco("P1", 0, 0, retangulo(0.3, 0.3)),))
+    res = bt.calcular(b, Carregamento("C", {"P1": Esforcos(N=-400)}, com_peso_proprio=False), solucao)
+    m = res.modelo
+    assert res.residuo == pytest.approx(0, abs=1e-6)
+    assert any("todo tracionado" in a for a in m.avisos)
+    assert sorted(r.forca for r in res.barras if r.barra.tipo == "suspensao") == pytest.approx([200.0, 200.0])
+    assert [r.forca for r in res.barras if r.barra.tipo == "arranque"] == pytest.approx([100.0] * 4)
+    for k, n in enumerate(m.nos):
+        if n.tipo == "suspensao":
+            vert = 0.0
+            for r in res.barras:
+                if r.barra.tipo == "biela" and k in (r.barra.i, r.barra.j):
+                    o = m.nos[r.barra.j if r.barra.i == k else r.barra.i]
+                    dv = np.array(o.xyz) - np.array(n.xyz)
+                    vert += -r.forca * (-dv[2]) / np.linalg.norm(dv)     # compressão empurra o topo para cima
+            assert vert == pytest.approx(200.0, rel=1e-6)
+        if n.tipo == "arranque":
+            assert n.xyz[2] == pytest.approx(m.d_linha)
+    bielas = [r for r in res.barras if r.barra.tipo == "biela"]
+    assert bielas and all(r.forca <= 1e-6 for r in bielas)
+    proibidos = {k for k, n in enumerate(m.nos) if n.tipo == "estaca" or (n.tipo == "pilar" and n.forca[2] > 0)}
+    assert not any({r.barra.i, r.barra.j} & proibidos for r in bielas)

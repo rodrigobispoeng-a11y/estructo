@@ -472,6 +472,9 @@ AJUDA_POSICAO_DEGRAUS = ("Só no balanço: quanto o topo da viga passa acima do 
                          "degrau (na vertical), ela é aumentada e o painel avisa.")
 
 
+AJUDA_ESPESSURA_ESCADA = ("K.10o (padrão 12 cm). <b>Lisa</b>: do vértice do encontro da pisada com o espelho até a "
+                          "face inferior, na perpendicular à laje. <b>Plissada</b>: a da laje dobrada. <b>Espinha de "
+                          "peixe e balanço</b>: a do degrau (placa; com espelho o degrau é maciço).")
 AJUDA_DESNIVEL_VIGA_ESCADA = ("Só na espinha de peixe e no balanço: ajuste manual do topo da viga inclinada nesta "
                               "ponta, <b>positivo para baixo</b> (como o desnível das vigas); entre as pontas varia "
                               "linear. A altura vertical da viga não muda.")
@@ -492,8 +495,8 @@ DESCRICAO_ESCADA = DescricaoObjeto("Escada", "escada", (
     Propriedade("tipo", "Modelo", "Identificação", ESCOLHA, opcoes=_opcoes(el.TIPOS_ESCADA), ajuda=AJUDA_TIPO_ESCADA),
     Propriedade("largura", "Largura", "Lance", NUMERO, grandeza="dimensao_secao", minimo=0.0, minimo_inclusivo=False,
                 casas=1),
-    Propriedade("espessura", "Espessura da laje ou placa (h)", "Lance", NUMERO, grandeza="dimensao_secao",
-                minimo=0.0, minimo_inclusivo=False, casas=1),
+    Propriedade("espessura", "Espessura (h)", "Lance", NUMERO, grandeza="dimensao_secao",
+                minimo=0.0, minimo_inclusivo=False, casas=1, ajuda=AJUDA_ESPESSURA_ESCADA),
     Propriedade("viga_b", "Viga da escada: b", "Lance", NUMERO, grandeza="dimensao_secao", minimo=0.0,
                 minimo_inclusivo=False, casas=1, ajuda="Só na espinha de peixe e no balanço."),
     Propriedade("viga_h", "Viga da escada: h", "Lance", NUMERO, grandeza="dimensao_secao", minimo=0.0,

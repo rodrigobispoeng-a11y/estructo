@@ -40,9 +40,10 @@ def test_caixa_da_escada(janela_planta):
     assert z1 == pytest.approx(3.05)
     # z0 à mão (K.10l, pedido de 13/11/2026 14h32: 17 espelhos de 2,88/17 = 0,169412, 15 pisos de 0,30 e o último de
     # ajuste com 0,50; o pé fica no trecho dos pisos normais): tg α = 0,169412/0,30 = 0,564706, 1/cos α =
-    # √(1 + 0,318893) = 1,148431; fundo liso no pé: 0,12 − 0,10 × 1,148431 = 0,005157; menos 5 cm: −0,044843 (as
-    # vigas, de topo 3,00, ficam acima). Antes (K.10j, 16 pisos de 0,3125): −0,043749
-    assert z0 == pytest.approx(-0.044843, abs=1e-6)
+    # √(1 + 0,318893) = 1,148431; K.10o (13/11/2026 14h44): espessura padrão 12 cm; fundo liso no pé:
+    # 0,12 − 0,12 × 1,148431 = −0,017812; menos 5 cm: −0,067812 (as vigas, de topo 3,00, ficam acima). Antes (K.10j,
+    # 16 pisos de 0,3125, h 0,10): −0,043749
+    assert z0 == pytest.approx(-0.067812, abs=1e-6)
 
 
 def test_caixa_inclui_pilar_de_apoio_inteiro(janela_planta):

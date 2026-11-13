@@ -389,6 +389,8 @@ Nenhuma tela mostra esforço, deslocamento ou reação antes do ADR do solver (G
     sobra da linha de subida vai para a primeira ou a última pisada (ajuste)
   - [x] K.10m (pedido de 13/11/2026 14h40 Cuiabá) Viga inclinada da escada (espinha e balanço): desnível manual do
     topo no início e no fim, para pequenos ajustes da geometria
+  - [x] K.10o (pedido de 13/11/2026 14h44 Cuiabá) Espessuras de todas as escadas no painel: degrau (espinha e balanço),
+    dobra (plissada) e lisa, do vértice pisada/espelho à face inferior, na perpendicular; padrão 12 cm
   - [ ] K.10n (pedido de 13/11/2026 14h41–14h42 Cuiabá) Patamar dentro do lance, no editor de geometria da escada: o
     usuário indica a altura do patamar, o comprimento e a espessura da laje
   - [ ] K.10i (revisão do lote K.10) A janela Dados do edifício valida os elementos com nível vinculado antes do OK

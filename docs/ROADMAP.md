@@ -748,6 +748,19 @@ dos apps da família como referência de aceite. Só DXF até o ADR da bibliotec
     desenho (símbolo de direção); catálogo de fôrmas pela D-95
   - [ ] P.11b PavPlus: tipo de laje próprio com os parâmetros que o piso do CT-D4 mostrar (D-268, aguarda o CT-D4)
   - Detalhamento das duas na Fase L (L.10)
+- [ ] P.14 Enchimentos das nervuradas e treliçadas no modelador (pedido do Eng. Rodrigo de 13/11/2026 16h27): catálogo
+  com o tamanho do enchimento, distribuição automática na laje pelos critérios de cada tipo, cubeta como objeto
+  - [x] P.14a Catálogo (FABNER e ENCHTRE da instalação do TQS + tamanhos próprios do usuário), critérios de
+    espaçamento por tipo de laje (D-320), Distribuir enchimentos (lajes escolhidas, Enter ou botão direito), Inserir
+    cubeta, Apagar enchimentos da laje; cada cubeta é objeto da planta (seleção, arrasto, Mover, Delete, Ctrl+Z)
+  - [ ] P.14b Cubetas no 3D e nas fôrmas (DXF), inspector com posição e tamanho, copiar e espelhar cubetas
+  - [x] P.14c Peças menores nas bordas pelo fabricante (D-320, resposta de 13/11/2026 16h50): meia cubeta (Atex),
+    só inteiras (Impacto/PavPlus), recorte livre do EPS da treliçada
+  - [x] P.14d Nervuras transversais das lajes unidirecionais (pedido de 13/11/2026 16h56 e 16h58): a primeira no meio
+    da laje, depois a cada N blocos (critério); base da vigota padrão 13 × 3 cm (D-320)
+  - [x] P.14e Vigotas justapostas (pedido de 13/11/2026 13h01): botão, linha paralela às vigotas, 2 a 4 vigotas, blocos
+    redistribuídos; vigota sempre junto da borda e um só bloco cortado (pedido de 13h05)
+  - [x] P.14f Nervuras transversais automáticas nas faces das aberturas da treliçada (pedido de 13h06)
 - [ ] P.12 Calculadora (pedido do Eng. Rodrigo de 13/11/2026): aba Calculadora na etapa Ferramentas, com calculadoras
   de dimensionamento isolado de elementos, fora do fluxo do modelo, como os apps da família (viga, pilar, laje, punção,
   sapata, viga alavanca, bloco sobre estacas, muro de arrimo, escada, viga e laje protendidas)
@@ -830,9 +843,12 @@ Dúvidas D-200 a D-219.
 - [x] Q.2b5 Fundações › Associar pilares (Eng. Rodrigo, 13/11/2026): a barra de comando pede os pilares (caixa ou
   Shift soma, ao menos dois); Enter ou botão direito abrem a janela com o tipo e as dimensões (com a prévia); Aplicar
   insere o bloco associado. A sapata associada fica bloqueada na janela até a sapata ser elemento do modelo
-- [ ] Q.2b3 Editar o bloco lançado: duplo clique abre a janela do Q.2b2 preenchida (estacas, arranjo, diâmetro,
-  altura, pilares) e a troca passa pelos comandos de domínio, com desfazer; arrastar e girar o bloco na planta
-  (pedido do Eng. Rodrigo, 13/11/2026)
+- [x] Q.2b3 Editar o bloco lançado: dois cliques abrem a janela do Q.2b4 preenchida (`parametros_do_bloco`) e Aplicar
+  refaz estacas, contorno e altura pelo comando `alterar`, mantendo posição, ângulo e pilares (desfazer); arrastar
+  (Mover) e girar (Rodar) pelos comandos de domínio (pedido do Eng. Rodrigo, 13/11/2026)
+- [ ] Q.2b6 Classificar os erros e avisos dos blocos na Central de avisos e erros (regra geral do Eng. Rodrigo,
+  13/11/2026: só erro grave de consistência bloqueia o processamento; bloco que não atende vai para a Central),
+  quando a frente do editor publicar o formato
 - [x] Q.2b4 Fluxo de lançamento do Eng. Rodrigo (13/11/2026): o botão abre a janela das dimensões (estacas, arranjo,
   diâmetro, espaçamento, folga, altura); Aplicar passa à planta, que pede o pilar ou os pilares (caixa ou Shift soma);
   Enter ou botão direito inserem o bloco (sai a lista de pilares da janela)
@@ -881,6 +897,8 @@ Dúvidas D-200 a D-219.
 - [x] Q.5d2b Treliça com momento não absorvido em bloco de vários pilares: vai às vigas de travamento, rateado pela
   contribuição de cada pilar (hipótese da D-210 e D-246, critério `blocos_momento_nao_absorvido`: travamento ou recusar)
 - [ ] Q.5d2 Estaca de seção poligonal (contrato) e treliça com estacas de cabeça engastada (Q.3b2)
+- [ ] Q.5k Robustez da treliça B3 (D-247): bloco baixo com pilar alongado e momento, e bloco de 5 estacas com
+  momento, ficam sem solução; altura automática pela faixa de ângulos das bielas, se a D-247 confirmar
 - [ ] Q.5e Edição da treliça (ligar, desligar e acrescentar barras) pelos comandos de domínio
 - [x] Q.5f Verificação dos nós (CCC, CCT, CTT), ângulos e ancoragem dos tirantes, arranques e suspensões (D-240);
   aba "Nós e ancoragem" no visualizador
@@ -896,6 +914,8 @@ Dúvidas D-200 a D-219.
 - [x] Q.8a Visualizador do bloco isolado, primeira versão: 3D (VTK) e planta com bielas e tirantes em cores
   (espessura ∝ |F|), cargas e reações, escolha de combinação, método de reações e solução da treliça, tabelas de
   reações com envoltória e geotecnia, de barras com As e de avisos (captura em docs/capturas/Q.8a-visualizador-bloco.png)
+- [x] Q.8b1 Fundações › Calcular bloco: o bloco selecionado na planta abre o visualizador com a geometria do modelo e
+  os esforços característicos por pilar e caso, nas unidades de apresentação (tf); os do processamento entram no Q.4d
 - [ ] Q.8b Visualizador: cortes 2D, comparação de métodos lado a lado, verificações (Q.5f/Q.6), campos de tensão no
   visual do All-Block, ligação com a janela principal (bloco escolhido na planta de fundação); planta com o
   aproveitamento das estacas em cor, cotas e troca combinação/envoltória; 3D com triedro, tipo dos nós (CCC/CCT/CTT,

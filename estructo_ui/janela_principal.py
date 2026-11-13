@@ -138,6 +138,22 @@ class MarcaNivelLaje:
         self.nome = f"Nível de {laje.nome}"
 
 
+class JustapostasLaje:
+    """P.14e: grupo de vigotas justapostas escolhido na planta (vive dentro da laje, não na árvore)."""
+
+    def __init__(self, laje, indice: int) -> None:
+        self.laje, self.indice = laje, indice
+        self.nome = f"{laje.nome}-VJ{indice + 1}"
+
+
+class CubetaLaje:
+    """P.14: cubeta (ou bloco de enchimento) escolhida na planta: é um vazio da laje, não elemento da árvore."""
+
+    def __init__(self, laje, indice: int) -> None:
+        self.laje, self.indice = laje, indice
+        self.nome = f"{laje.nome}-C{indice + 1}"
+
+
 def _edificio_do_local(local: str) -> str:
     return (local or "").split(" › ")[0]
 
@@ -1312,6 +1328,10 @@ class JanelaPrincipal(QMainWindow):
         planta.textoComando.connect(self._letra_para_linha)
         planta.elementoLancado.connect(self._lancar)
         planta.lajeLancada.connect(lambda contorno, pos, p=planta: self._lancar_laje(p, contorno, pos))
+        from estructo_ui import enchimentos_planta as ench          # P.14
+        planta.enchimentoConcluido.connect(lambda lajes, p=planta: ench.distribuir(self, p, lajes))
+        planta.cubetaPedida.connect(lambda x, y, p=planta: ench.inserir(self, p, x, y))
+        planta.justapostasPedidas.connect(lambda x1, y1, x2, y2, p=planta: ench.justapostas(self, p, (x1, y1), (x2, y2)))
         planta.teclaLancamento.connect(self._tecla_lancamento)
         planta.repetirPedido.connect(self._repetir_comando)
         planta.escNoSelecionar.connect(self._encerrar_espera_de_selecao)
@@ -1550,6 +1570,17 @@ class JanelaPrincipal(QMainWindow):
         return None, None
 
     def _elemento_fora_da_arvore(self, ident: str):
+        from estructo.modelo.enchimentos import cubeta_do_id, justaposta_do_id
+        grupo = justaposta_do_id(ident)
+        if grupo is not None:                          # P.14e: vigotas justapostas da treliçada
+            laje = self._elemento_fora_da_arvore(grupo[0])
+            n = getattr(laje, "nervura", None)
+            return JustapostasLaje(laje, grupo[1]) if n is not None and 0 <= grupo[1] < len(n.justapostas) else None
+        cubeta = cubeta_do_id(ident)
+        if cubeta is not None:                         # P.14: cubeta da nervurada ou treliçada
+            laje = self._elemento_fora_da_arvore(cubeta[0])
+            n = getattr(laje, "nervura", None)
+            return CubetaLaje(laje, cubeta[1]) if n is not None and 0 <= cubeta[1] < len(n.vazios) else None
         marca = pl_marca_nivel_do_id(ident)
         if marca is not None:                          # marca de nível da laje (10/11/2026): "Nível de L1"
             laje = self._elemento_fora_da_arvore(marca[0])
@@ -1634,6 +1665,23 @@ class JanelaPrincipal(QMainWindow):
             titulo = objetos[0].nome if len(objetos) == 1 else f"{len(objetos)} marcas de nível"
             self.inspector.limpar(titulo, "Marca de nível da laje: Delete apaga só a marca; o grip move; "
                                           "Lajes › Nível da laje põe outra.")
+            return
+        if objetos and all(isinstance(o, JustapostasLaje) for o in objetos):     # P.14e
+            o = objetos[0]
+            g = o.laje.nervura.justapostas[o.indice]
+            titulo = o.nome if len(objetos) == 1 else f"{len(objetos)} grupos de vigotas justapostas"
+            self.inspector.limpar(titulo, f"{g.quantidade} vigotas justapostas em {o.laje.nome}. Arraste para mover; "
+                                          "Delete apaga; os blocos se redistribuem sozinhos.")
+            return
+        if objetos and all(isinstance(o, CubetaLaje) for o in objetos):     # P.14
+            from estructo.modelo.enchimentos import ItemEnchimento, TIPOS_LAJE_ENCHIMENTO
+            o = objetos[0]
+            n = o.laje.nervura
+            tipo = o.laje.tipo if o.laje.tipo in TIPOS_LAJE_ENCHIMENTO else "Nervurada"
+            medidas = ItemEnchimento(n.forma.nome, n.forma.fabricante, tipo, n.forma).descricao
+            titulo = o.nome if len(objetos) == 1 else f"{len(objetos)} cubetas"
+            self.inspector.limpar(titulo, f"{n.forma.nome} ({medidas}) em {o.laje.nome}. Arraste para mover; Delete "
+                                          "apaga; Lajes › Distribuir enchimentos refaz a distribuição.")
             return
         if objetos and all(isinstance(o, CortePlanta) for o in objetos):
             titulo = f"Corte {objetos[0].titulo}" if len(objetos) == 1 else f"{len(objetos)} cortes"
@@ -4052,6 +4100,9 @@ class JanelaPrincipal(QMainWindow):
         do texto junto do cursor."""
         from estructo_ui.janelas.texto_flutuante import TIPOS_COM_TEXTO
         obj = self._elemento_fora_da_arvore(ident) if ident else None
+        if type(obj).__name__ == "BlocoEstacas":
+            self.editar_bloco(ident)                     # Q.2b3: a janela das dimensões, preenchida
+            return
         if getattr(obj, "tipo", None) in TIPOS_COM_TEXTO and hasattr(obj, "texto"):
             self.abrir_caixa_texto(ident)
             return
@@ -4192,6 +4243,9 @@ class JanelaPrincipal(QMainWindow):
             return False
         existentes = []
         for ident in ids:
+            if "#cubeta:" in ident or "#justaposta:" in ident:   # P.14: objeto da laje: sai só ele
+                existentes.append(ident)
+                continue
             try:
                 cm.localizar(e, ident)
                 existentes.append(ident)
@@ -5444,6 +5498,52 @@ class JanelaPrincipal(QMainWindow):
         escolha = self._pilares_para_fundacao("modelagem.fundacao")
         return escolha is not None and self._inserir_bloco(valores, *escolha, "modelagem.fundacao")
 
+    def editar_bloco(self, ident: str, aceitar=None) -> bool:
+        """Q.2b3: dois cliques num bloco lançado abrem a janela das dimensões preenchida com as do bloco
+        (`modelo.blocos.parametros_do_bloco`); Aplicar refaz estacas, contorno e altura pelo domínio, mantendo a posição,
+        o ângulo e os pilares, e o comando `alterar` põe a mudança no modelo, com desfazer."""
+        from PySide6.QtWidgets import QDialog
+        from estructo.fundacoes.blocos.criterios import parametros
+        from estructo.modelo import blocos as bl
+        from estructo.modelo import comandos as cm
+        from estructo_ui.blocos.lancamento import DialogoBloco, montar_bloco
+        e = self._edificio_de_trabalho()
+        achado = None
+        for pav in (e.pavimentos if e else []):
+            achado = next(((pav, b) for b in pav.blocos if b.id == ident), None)
+            if achado:
+                break
+        if achado is None:
+            return False
+        pav, bloco = achado
+        try:
+            valores = bl.parametros_do_bloco(bloco)
+        except ValueError as erro:
+            self.statusBar().showMessage(f"{bloco.nome}: {erro}", 6000)
+            return False
+        nomes = {p.id: p.nome for p in e.pilares}
+        crit = parametros(self.projeto.criterios, e.norma, edificio=e.id)
+        dialogo = DialogoBloco(crit, valores, self, pilares=tuple(nomes.get(i, i) for i in bloco.pilares),
+                               editar=bloco.nome)
+        aceitar = aceitar or getattr(self, "_aceitar_dialogo_teste", None)
+        ok = aceitar(dialogo) if aceitar is not None else dialogo.exec() == QDialog.DialogCode.Accepted
+        if not ok:
+            return False
+        try:
+            novo = montar_bloco(dialogo.valores(), e, pav.id, bloco.pilares, bloco.nome, crit, origem=bloco.origem,
+                                angulo=bloco.angulo, embutimento=bloco.embutimento)
+            dif = cm.alterar(e, ident, contorno=novo.contorno, estacas=novo.estacas, altura=novo.altura,
+                             arranjo=novo.arranjo, espacamento_d=novo.espacamento_d, folga_borda=novo.folga_borda,
+                             altura_automatica=novo.altura_automatica)
+        except (ValueError, cm.ComandoRecusado) as erro:
+            self.statusBar().showMessage(f"{bloco.nome}: {erro}", 6000)
+            return False
+        if not self._executar_dominio(dif):
+            return False
+        self.statusBar().showMessage(f"{bloco.nome} alterado: {len(novo.estacas)} estaca(s), h = "
+                                     f"{novo.altura:.2f} m".replace(".", ",", 1), 6000)
+        return True
+
     def iniciar_associar_pilares(self) -> bool:
         """Fundações › Associar pilares (Eng. Rodrigo, 13/11/2026): a barra de comando pede os pilares que vão nascer
         na mesma fundação (caixa ou Shift soma); Enter ou botão direito abrem a janela com o tipo (bloco sobre estacas;
@@ -5502,6 +5602,30 @@ class JanelaPrincipal(QMainWindow):
         for p in self._plantas():
             p.confirma_selecao = False
 
+    def calcular_bloco_selecionado(self, esforcos: dict | None = None):
+        """Q.8b1: Fundações › Calcular bloco com um bloco selecionado na planta: abre a janela de cálculo do bloco do
+        modelo (geometria do modelo, esforços por pilar e caso, visualizador). Devolve a janela (ou None)."""
+        from estructo.fundacoes.blocos.criterios import parametros
+        from estructo_ui.blocos.calculo_modelo import JanelaBlocoDoModelo
+        e = self._edificio_de_trabalho()
+        ids = set(self._ids_do_modelo())
+        achado = next(((pav, b) for pav in (e.pavimentos if e else []) for b in pav.blocos if b.id in ids), None)
+        if achado is None:
+            self.statusBar().showMessage("Selecione um bloco na planta para calcular", 5000)
+            return None
+        pav, bloco = achado
+        try:
+            from estructo.analitico.combinacoes import coeficientes_do_projeto
+            janela = JanelaBlocoDoModelo(e, pav.id, bloco,
+                                         parametros(self.projeto.criterios, e.norma, edificio=e.id, elemento=bloco.id),
+                                         esforcos, coeficientes=coeficientes_do_projeto(self.projeto, e))
+        except ValueError as erro:
+            self.statusBar().showMessage(f"{bloco.nome}: {erro}", 6000)
+            return None
+        self._janela_bloco = janela
+        janela.show()
+        return janela
+
     def abrir_calculadora_bloco(self) -> None:
         """P.12c: calculadora de bloco sobre estacas isolado, em janela própria (não altera o modelo)."""
         from estructo_ui.blocos.calculadora import CalculadoraBloco
@@ -5529,6 +5653,7 @@ class JanelaPrincipal(QMainWindow):
         r.definir_acao("projeto.materiais", self.editar_materiais)
         r.definir_acao("projeto.secoes", self.editar_secoes)
         r.definir_acao("projeto.criterios", self.editar_criterios)
+        r.definir_acao("fundacoes.calcular_bloco", self.calcular_bloco_selecionado)       # Q.8b1
         r.definir_acao("calculadora.bloco", self.abrir_calculadora_bloco)                # P.12c
         r.definir_acao("fundacoes.associar_pilares", self.iniciar_associar_pilares)       # 13/11/2026
         r.definir_acao("modelagem.fundacao", self.lancar_bloco)                          # Q.2b2
@@ -5591,6 +5716,12 @@ class JanelaPrincipal(QMainWindow):
         r.definir_acao("ferramentas.estilos_planta", self.editar_estilos_planta)   # 10/11/2026 05h11
         r.definir_acao("lajes.bordo", self.iniciar_bordo)
         r.definir_acao("lajes.escada", self.iniciar_escada)
+        from estructo_ui import enchimentos_planta as ench          # P.14: enchimentos das lajes
+        r.definir_acao("lajes.enchimentos", lambda: ench.abrir_catalogo(self))
+        r.definir_acao("lajes.distribuir_nervuras", lambda: ench.iniciar_distribuir(self))
+        r.definir_acao("lajes.inserir_cubeta", lambda: ench.iniciar_cubeta(self))
+        r.definir_acao("lajes.vigotas_justapostas", lambda: ench.iniciar_justapostas(self))
+        r.definir_acao("lajes.apagar_enchimentos", lambda: ench.apagar_todos(self))
         r.definir_acao("geotecnia.muro_arrimo", self.iniciar_muro)          # P.6c2
         r.definir_acao("modelagem.abertura", self.iniciar_abertura)
         r.definir_acao("editar.copiar", self.copiar_selecao)

@@ -166,6 +166,8 @@ def alterar(edificio, ident: str, **campos: Any) -> Diferenca:
         depois.pontos = depois.pontos[:1]               # nível em vista não tem chamada (pedido de 11/11/2026 09h16)
     if tipo == "Pilar" and {"nasce_pavimento_id", "morre_pavimento_id"} & set(campos):
         el.sincronizar_lances(edificio, depois)
+    if tipo == "Laje" and campos.get("tipo") == "Maciça" and "nervura" not in campos and depois.nervura is not None:
+        depois.nervura = None                           # pedido de 13/11/2026 14h45: maciça perde fôrma e blocos
     return Diferenca(f"Alterar {obj.nome}", edificio.id,
                      alterados=(Entrada(ident, tipo, pav_id, antes=copy.deepcopy(obj), depois=depois),))
 
@@ -409,6 +411,13 @@ def _transladar(obj: Any, dx: float, dy: float) -> None:
             carga.pontos = [(x + dx, y + dy) for x, y in carga.pontos]
         if obj.ponto_titulo is not None:          # J.3c: laje só com o título
             obj.ponto_titulo = (obj.ponto_titulo[0] + dx, obj.ponto_titulo[1] + dy)
+        if obj.nervura is not None:               # P.14: cubetas e capitéis andam com a laje
+            obj.nervura.vazios = [dataclasses_replace(v, centro=(v.centro[0] + dx, v.centro[1] + dy))
+                                  for v in obj.nervura.vazios]
+            obj.nervura.capiteis = [[(x + dx, y + dy) for x, y in c] for c in obj.nervura.capiteis]
+            obj.nervura.justapostas = [dataclasses_replace(j, inicio=(j.inicio[0] + dx, j.inicio[1] + dy),
+                                                           fim=(j.fim[0] + dx, j.fim[1] + dy))
+                                       for j in obj.nervura.justapostas]
     elif isinstance(obj, el.Abertura):
         obj.contorno = [(x + dx, y + dy) for x, y in obj.contorno]
     elif isinstance(obj, (el.FechamentoBordo, el.DesenhoPlanta, el.Eixo, el.Escada, Muro)):
@@ -423,6 +432,8 @@ def lajes_presas(edificio, ids: Iterable[str]) -> list[str]:
     sel = set(ids)
     presas = []
     for ident in dict.fromkeys(ids):
+        if "#cubeta:" in ident or "#justaposta:" in ident:   # P.14: anda dentro da laje, não a laje
+            continue
         tipo, _, _, obj = localizar(edificio, ident)
         if tipo == "Laje" and obj.vigas_contorno and not set(obj.vigas_contorno) <= sel:
             presas.append(ident)
@@ -517,8 +528,10 @@ def _transladar_linha_da_cota(cota, dx: float, dy: float) -> None:
 
 
 def mover(edificio, ids: Iterable[str], dx: float, dy: float) -> Diferenca:
+    from estructo.modelo import enchimentos as en
+    cubetas, ids = en.separar(ids)                 # P.14: cubetas da nervurada (vazios da laje) andam na laje
     alterados = []
-    todos, so_linha = grupo_de_mover(edificio, ids)
+    todos, so_linha = grupo_de_mover(edificio, ids) if ids else ([], set())
     for ident in _soltas(edificio, todos, "mover"):
         tipo, pav_id, _, obj = localizar(edificio, ident)
         depois = copy.deepcopy(obj)
@@ -528,6 +541,7 @@ def mover(edificio, ids: Iterable[str], dx: float, dy: float) -> Diferenca:
             _transladar(depois, dx, dy)
             _excecoes_junto(depois, lambda o: _transladar(o, dx, dy))
         alterados.append(Entrada(ident, tipo, pav_id, antes=copy.deepcopy(obj), depois=depois))
+    alterados += en.entradas_mover(edificio, cubetas, dx, dy, fora=[e.id for e in alterados])
     return Diferenca(f"Mover {len(alterados)} elemento(s)", edificio.id, alterados=tuple(alterados))
 
 
@@ -1610,7 +1624,8 @@ def apagar(edificio, ids: Iterable[str], propagar: bool = False) -> Diferenca:
     """Apaga os elementos. Se outro elemento depende de um apagado (viga apoiada, laje contornada,
     abertura hospedada), recusa, a não ser com `propagar`: aí as referências saem dos dependentes
     (alterados) e as aberturas de uma laje apagada são apagadas junto."""
-    alvo = list(dict.fromkeys(ids))
+    from estructo.modelo import enchimentos as en
+    cubetas, alvo = en.separar(ids)                # P.14: a cubeta sai da laje; a laje fica
     if propagar:
         for ident in list(alvo):
             for dep in el.dependentes(edificio, ident):
@@ -1630,10 +1645,13 @@ def apagar(edificio, ids: Iterable[str], propagar: bool = False) -> Diferenca:
             depois.apoios = [i for i in depois.apoios if i not in conjunto]
         elif isinstance(depois, el.Laje):
             depois.vigas_contorno = [i for i in depois.vigas_contorno if i not in conjunto]
+            depois = en.sem_cubetas(depois, cubetas)   # P.14: cubetas da mesma laje no mesmo Delete
         elif isinstance(depois, el.BlocoEstacas):         # Q.2b: o pilar apagado sai do bloco
             depois.pilares = [i for i in depois.pilares if i not in conjunto]
         alterados.append(Entrada(dep.id, tipo, pav_id, antes=copy.deepcopy(obj), depois=depois))
-    return Diferenca(f"Apagar {len(apagados)} elemento(s)", edificio.id, alterados=tuple(alterados), apagados=tuple(apagados))
+    alterados += en.entradas_apagar(edificio, cubetas, fora=list(conjunto) + [e.id for e in alterados])
+    n = len(apagados) + sum(1 for _ in cubetas)
+    return Diferenca(f"Apagar {n} elemento(s)", edificio.id, alterados=tuple(alterados), apagados=tuple(apagados))
 
 
 # --- histórico transacional --------------------------------------------------------------------
@@ -1704,6 +1722,45 @@ class Historico:
             raise ComandoRecusado(f"edifício {dif.edificio_id or 'vazio'} não existe")
         return e
 
+    @staticmethod
+    def _redistribuir_enchimentos(edificio, dif: Diferenca) -> Diferenca:
+        """Pedido do Eng. Rodrigo (13/11/2026 14h36): abertura criada, movida ou apagada (ou furo da laje mudado) faz a
+        laje com enchimentos distribuídos se redistribuir sozinha, com os critérios guardados nela. A redistribuição
+        entra na mesma diferença (um Ctrl+Z desfaz tudo)."""
+        from estructo.modelo import enchimentos as en
+        lajes = en.lajes_afetadas_por_aberturas(dif)
+        if not lajes:
+            return dif
+        extras = []
+        alterados = list(dif.alterados)
+        for laje_id in lajes:
+            try:
+                _tipo, pav_id, _k, laje = localizar(edificio, laje_id)
+            except (KeyError, LookupError, ComandoRecusado):
+                continue
+            n = getattr(laje, "nervura", None)
+            if n is None or not n.distribuicao or not n.vazios and not n.justapostas:
+                continue
+            depois = copy.deepcopy(laje)
+            try:
+                en.redistribuir(edificio, pav_id, depois)
+            except (ValueError, ComandoRecusado):
+                continue
+            if depois.nervura.vazios == laje.nervura.vazios:
+                continue
+            i = next((k for k, e in enumerate(alterados) if e.id == laje_id), None)
+            if i is not None:
+                alterados[i] = Entrada(laje_id, "Laje", pav_id, antes=alterados[i].antes, depois=depois)
+            else:
+                alterados.append(Entrada(laje_id, "Laje", pav_id, antes=copy.deepcopy(laje), depois=depois))
+            extras.append((laje, depois))
+        if not extras:
+            return dif
+        for laje, depois in extras:                     # o edifício já está com a diferença aplicada
+            laje.nervura = copy.deepcopy(depois.nervura)
+        return Diferenca(dif.descricao, dif.edificio_id, criados=dif.criados, alterados=tuple(alterados),
+                         apagados=dif.apagados)
+
     def executar(self, dif: Diferenca, chave=None, origem: str = "usuario") -> Diferenca:
         """Atômico: qualquer falha (recusa da validação, diferença obsoleta, dado que quebra a
         validação) devolve o edifício exatamente como estava, com os mesmos objetos, e sobe como
@@ -1729,6 +1786,7 @@ class Historico:
         if novos:
             _restaurar(edificio, instantaneo)
             raise ComandoRecusado("; ".join(novos), novos)
+        dif = self._redistribuir_enchimentos(edificio, dif)
         self.desfazer_pilha.append(dif)
         self.chaves_desfazer.append(chave)
         self._mudancas += 1

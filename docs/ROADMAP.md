@@ -812,7 +812,8 @@ importados até o G06 (D-282), desenho pelo padrão TQS do app e aceite contra o
   segundo cálculo, tolerância de 1,5 % fixada antes)
 - [x] V.3 Cortante, torção, suspensão e dobradas (17.4, 17.5, 18.3.6) (`estructo/vigas/cortante.py`, `torcao.py`, motor
   do app sem mudar o cálculo; 26 testes do app; os 10 que passam pelo `viga.py` do app, inclusive dobradas, vêm com o V.5)
-- [ ] V.4 ELS: fissuração e flecha (17.3), vibração
+- [x] V.4 ELS: fissuração e flecha (17.3), vibração (`estructo/vigas/els.py`, motor do app sem mudar o cálculo; 7 testes
+  do app; os 9 que passam pelo `viga.py` do app, inclusive vibração, contraflecha e ELS por tramo, vêm com o V.5)
 - [ ] V.5 Dimensionamento ao longo da viga: seções de cálculo, envoltória decalada (18.3.2.3), redistribuição (14.6.4.3)
 - [ ] V.6 Armação: posições, ancoragem nos apoios, corte das barras, estribos por trecho, porta-estribos, pele e furos,
   como ferros inteligentes da Fase P

@@ -915,6 +915,110 @@ def entradas_mover(edificio, ids: Iterable[str], dx: float, dy: float, fora: Ite
     return saida + _entradas_justapostas(edificio, ids, fora | {e.id for e in saida}, andar)
 
 
+# --- P.14b: copiar, espelhar e editar cubetas pelo painel ------------------------------------------------------------
+def _refletir(p: Ponto, a: Ponto, b: Ponto) -> Ponto:
+    """Reflexão de p pela reta de a a b: p' = 2·proj − p (projeção ortogonal sobre a reta)."""
+    ux, uy = b[0] - a[0], b[1] - a[1]
+    t = ((p[0] - a[0]) * ux + (p[1] - a[1]) * uy) / (ux * ux + uy * uy)
+    q = (a[0] + t * ux, a[1] + t * uy)
+    return (2 * q[0] - p[0], 2 * q[1] - p[1])
+
+
+def entradas_transformar(edificio, ids: Iterable[str], transformar: Callable[[Ponto], Ponto], copiar: bool,
+                         fora: Iterable[str] = ()) -> list:
+    """P.14b: os vazios escolhidos com o centro levado por `transformar` (translação ou reflexão). Copiando, os vazios
+    novos entram no fim da lista da mesma laje e os originais ficam; a cópia com o centro fora da laje é recusada (a
+    cubeta não muda de laje: a outra pode ter outra fôrma). O vazio fica alinhado à fôrma da laje (o ângulo é o da
+    nervura): no espelho por uma reta oblíqua aos eixos da fôrma só o centro é refletido."""
+    from estructo.geometria import poligonos as pg
+    from estructo.modelo import comandos as cm
+    saida = []
+    fora = set(fora)
+    for laje_id, indices in _por_laje(ids).items():
+        if laje_id in fora:
+            continue
+        pav_id, laje = _laje(edificio, laje_id)
+        if laje.nervura is None:
+            continue
+        depois = copy.deepcopy(laje)
+        novos = []
+        for k in sorted(indices):
+            if not 0 <= k < len(depois.nervura.vazios):
+                continue
+            v = depois.nervura.vazios[k]
+            c = transformar(tuple(v.centro))
+            nv = replace(v, centro=(round(c[0], 6), round(c[1], 6)))
+            if copiar:
+                novos.append(nv)
+            else:
+                depois.nervura.vazios[k] = nv
+        if copiar:
+            if any(pg.ponto_no_poligono(v.centro, laje.contorno) == pg.FORA for v in novos):
+                raise cm.ComandoRecusado(f"a cópia da cubeta cai fora da laje {laje.nome}; as cubetas não mudam de laje")
+            depois.nervura.vazios += novos
+        saida.append(cm.Entrada(laje_id, "Laje", pav_id, antes=copy.deepcopy(laje), depois=depois))
+    return saida
+
+
+def copiar_cubetas(edificio, ids: Iterable[str], dx: float, dy: float):
+    from estructo.modelo import comandos as cm
+    alterados = entradas_transformar(edificio, ids, lambda p: (p[0] + dx, p[1] + dy), True)
+    n = sum(len(v) for v in _por_laje(ids).values())
+    return cm.Diferenca(f"Copiar {n} cubeta(s)", edificio.id, alterados=tuple(alterados))
+
+
+def espelhar_cubetas(edificio, ids: Iterable[str], a: Ponto, b: Ponto, apagar_originais: bool = False):
+    from estructo.modelo import comandos as cm
+    if math.dist(a, b) <= 1e-9:
+        raise cm.ComandoRecusado("o eixo de simetria precisa de dois pontos diferentes")
+    alterados = entradas_transformar(edificio, ids, lambda p: _refletir(p, a, b), not apagar_originais)
+    n = sum(len(v) for v in _por_laje(ids).values())
+    return cm.Diferenca(f"Espelhar {n} cubeta(s)", edificio.id, alterados=tuple(alterados))
+
+
+def ids_novos(dif, ids: Iterable[str]) -> list[str]:
+    """IDs das cubetas que uma cópia acrescentou (as do fim da lista de cada laje), para a seleção ir para elas."""
+    saida = []
+    for e in dif.alterados:
+        a, d = getattr(e.antes, "nervura", None), getattr(e.depois, "nervura", None)
+        if a is not None and d is not None and len(d.vazios) > len(a.vazios):
+            saida += [id_da_cubeta(e.id, k) for k in range(len(a.vazios), len(d.vazios))]
+    return saida
+
+
+def alterar_cubetas(edificio, ids: Iterable[str], x: float | None = None, y: float | None = None,
+                    medida_x: float | None = None, medida_y: float | None = None):
+    """P.14b: o painel de propriedades da cubeta. `x`, `y`: centro na planta (m); `medida_x`, `medida_y`: largura média
+    que fica nos eixos da fôrma (m; 0 = a peça inteira, `VazioLaje`). Medida negativa ou maior que a da fôrma é
+    recusada. Com várias cubetas, o campo dado vale para todas."""
+    from estructo.modelo import comandos as cm
+    for nome, valor in (("medida_x", medida_x), ("medida_y", medida_y)):
+        if valor is not None and not (isinstance(valor, (int, float)) and math.isfinite(valor) and valor >= 0):
+            raise cm.ComandoRecusado(f"{nome}: a medida da cubeta é um número de 0 (inteira) para cima")
+    alterados = []
+    for laje_id, indices in _por_laje(ids).items():
+        pav_id, laje = _laje(edificio, laje_id)
+        if laje.nervura is None:
+            continue
+        n = laje.nervura
+        (xi, xs), (yi, ys) = extensoes_do_vazio(n.forma)
+        maximo_x = n.forma.comprimento if n.forma.tipo != "bidirecional" else max(xi, xs)
+        if medida_x is not None and medida_x > maximo_x + 1e-9 or medida_y is not None and medida_y > max(yi, ys) + 1e-9:
+            raise cm.ComandoRecusado(f"a medida passa da fôrma {n.forma.nome} ({maximo_x * 100:g} × "
+                                     f"{max(yi, ys) * 100:g} cm)")
+        depois = copy.deepcopy(laje)
+        for k in indices:
+            if 0 <= k < len(depois.nervura.vazios):
+                v = depois.nervura.vazios[k]
+                centro = (v.centro[0] if x is None else float(x), v.centro[1] if y is None else float(y))
+                depois.nervura.vazios[k] = replace(
+                    v, centro=centro, medida_x=v.medida_x if medida_x is None else float(medida_x),
+                    medida_y=v.medida_y if medida_y is None else float(medida_y))
+        alterados.append(cm.Entrada(laje_id, "Laje", pav_id, antes=copy.deepcopy(laje), depois=depois))
+    n = sum(len(v) for v in _por_laje(ids).values())
+    return cm.Diferenca(f"Alterar {n} cubeta(s)", edificio.id, alterados=tuple(alterados))
+
+
 def mover_cubetas(edificio, ids: Iterable[str], dx: float, dy: float):
     from estructo.modelo import comandos as cm
     alterados = entradas_mover(edificio, ids, dx, dy)

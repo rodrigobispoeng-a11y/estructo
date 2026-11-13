@@ -49,9 +49,18 @@ def test_um_pilar_quatro_estacas():
     #   por estaca: c = distância do eixo (0,75; 0,75) ao canto do pilar (0,10; 0,25) = √(0,65² + 0,50²) = 0,8201
     #               → 2c/3 = 0,5467
     #   por direção: x (2,30 − 0,20)/3 = 0,70; y (2,30 − 0,50)/3 = 0,60
-    #   máximo 0,70 → 0,70 m (já múltiplo de 5 cm)
+    #   máximo 0,70 m
+    # altura pelas bielas (D-247, opção A3; tg alvo 0,57, β = 0,85):
+    #   nós nos centroides dos quartos do pilar (±0,05; ±0,125); a estaca mais longe de um nó: de (−0,05; −0,125)
+    #   a (0,75; 0,75), D_max = √(0,80² + 0,875²) = 1,18559
+    #   d' = max(cobrimento 0,03; embutimento 0,05) + 25 mm/2 = 0,0625
+    #   h = 0,0625 + 0,57·1,18559/0,85 = 0,0625 + 0,79505 = 0,8575 → 0,90 m
+    # altura proposta = máx(0,70; 0,90) = 0,90 m
     assert 2 * math.hypot(0.65, 0.50) / 3 == pytest.approx(0.5467, abs=1e-4)
-    assert b.altura == pytest.approx(0.70)
+    assert math.hypot(0.80, 0.875) == pytest.approx(1.18559, abs=1e-5)
+    assert bl.altura_rigida(b.estacas, [[(-0.10, -0.25), (0.10, -0.25), (0.10, 0.25), (-0.10, 0.25)]],
+                            b.contorno) == pytest.approx(0.70)
+    assert b.altura == pytest.approx(0.90)
     fund.blocos.append(b)
     assert not [p for p in validar(proj) if p.severidade == ERRO and "blocos" in p.caminho]
 

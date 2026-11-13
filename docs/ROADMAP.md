@@ -582,6 +582,8 @@ dos apps da família como referência de aceite. Só DXF até o ADR da bibliotec
   escadas do modelo, aberto pela escada escolhida (tipo, degraus de concreto e camadas do K.9b4/K.9b5); armação proposta
   por tipo (lisa, plissada, espinha de peixe, em balanço), corte longitudinal, planta e tabela; ajustes manuais com
   reconciliação quando o modelo muda (como a L.8); verificação só com esforços validados (G04, K.9d)
+  - [ ] P.6g0 [validação] Referência (`docs/desenho/REFERENCIA-ESCADAS.md`): referência da armação por tipo, armação
+    por arranjo até haver esforços, lisa com patamares primeiro (D-266): AGUARDA VALIDAÇÃO
 - [ ] P.7 Pranchas de armação com os detalhes editados (G11A, G.6)
   - [ ] P.7.0 [validação] Proposta em `docs/desenho/PROPOSTA-PRANCHAS-P7.md`: detalhes gravados no projeto com vistas
     vivas na folha, carimbo provisório por campos (D-14), saída DXF e PDF pelo reportlab, relação do aço por elemento

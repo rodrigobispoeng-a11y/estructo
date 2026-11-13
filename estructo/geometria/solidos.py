@@ -464,10 +464,10 @@ def solidos_da_escada(edificio, escada, pavimento_id: str) -> list[Prisma]:
       z = pé + s·e/p − h/cos α (s ao longo da subida, de 0 a L), paralela à linha dos cantos internos dos degraus e a
       h dela na perpendicular; extrudada na largura. Antes eram prismas retos por degrau, com o fundo em serra;
     - plissada: o piso (placa de h sob t_k) e o espelho (faixa de h no começo do degrau, de pé + k·e − h a t_k);
-    - espinha de peixe: o degrau maciço (de t_k − e a t_k, decisão de 12/11/2026 14h58) e a viga inclinada de fundo reto
-      (K.9b8), topo na reta z = pé + s·e/p, altura vertical h_v/cos α, na faixa da viga;
-    - balanço: a placa do degrau (h sob t_k) e a viga inclinada de fundo reto (K.9b8), topo na reta
-      z = pé + e − h + s·e/p (o fundo das placas no começo de cada degrau)."""
+    - espinha de peixe e balanço: o degrau maciço (com espelho, de t_k − e a t_k) ou a placa (sem espelho, padrão, h
+      sob t_k), K.10g, e a viga inclinada de fundo reto (K.9b8), altura vertical h_v/cos α (h_v = `altura_da_viga`),
+      na faixa da viga. Topo da viga: espinha maciça z = pé + s·e/p; espinha sem espelho z = pé − h + s·e/p (as
+      placas assentam pela aresta de trás); balanço z = pé + e + d + s·e/p (d = `posicao_degraus`)."""
     from estructo.modelo import escadas as esc
     from estructo.modelo import pavimento_tipo as pt
     saida: list[Prisma] = []
@@ -480,7 +480,8 @@ def solidos_da_escada(edificio, escada, pavimento_id: str) -> list[Prisma]:
             tipo, largura = esc.tipo(r), float(r.largura)
             h_lisa = h * esc.um_sobre_cos(r)
             faixa = esc.faixa_da_viga(r)
-            hv = float(r.viga_h) * esc.um_sobre_cos(r) if faixa else 0.0
+            hv = esc.altura_da_viga(r) * esc.um_sobre_cos(r) if faixa else 0.0      # K.10g: a que comporta os degraus
+            placa = esc.espessura_do_degrau(r)                                       # K.10g: com ou sem espelho
             frac = min(h / float(esc.comprimento(r)) * (esc.numero_de_espelhos(r) - 1), 1.0)
             degraus = esc.degraus(r)
         except (TypeError, ValueError, ZeroDivisionError, IndexError):
@@ -500,12 +501,17 @@ def solidos_da_escada(edificio, escada, pavimento_id: str) -> list[Prisma]:
                 prisma(k, contorno, topo - h, topo)
                 prisma(f"{k}e", _faixa_longitudinal(contorno, 0.0, frac), pe + k * e - h, topo)
             else:
-                placa = e if tipo == "Espinha de peixe" else h      # espinha: degrau maciço
-                prisma(k, contorno, topo - placa, topo)
+                prisma(k, contorno, topo - placa, topo)              # K.10g: maciço (com espelho) ou placa h
         if tipo in ("Espinha de peixe", "Balanço") and degraus and faixa:
             # K.9b8 (13/11/2026): a viga é inclinada, com o fundo reto (antes, um trecho em degrau por degrau). Topo na
             # reta que passa pelo fundo de cada degrau (espinha) ou de cada placa (balanço) no começo dele.
-            topo0 = pe if tipo == "Espinha de peixe" else pe + e - h
+            # K.10g: espinha com degrau maciço, a viga passa pelo fundo dele no começo (pé); sem espelho, a placa assenta
+            # pela aresta de trás (topo da viga em s = (k+1)·p no fundo da placa k: pé − h). Balanço: o topo da viga
+            # passa d acima do topo de cada degrau no começo dele (pé + e + d).
+            if tipo == "Espinha de peixe":
+                topo0 = pe if placa == e else pe - placa
+            else:
+                topo0 = pe + e + float(getattr(r, "posicao_degraus", 0.0) or 0.0)
             saida.append(_malha_da_viga_inclinada(r, f"{base}:viga", escada.id, pavimento_id, inst.indice, topo0, e,
                                                   hv, faixa))
     return saida

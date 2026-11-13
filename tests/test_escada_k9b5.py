@@ -33,9 +33,11 @@ from test_escada_k9b2 import _da_escada
 def test_volume_por_tipo(tipo, volume):
     proj, _ed, _tipo, e1 = _com_escada()
     e1.tipo = tipo
+    e1.degraus_com_espelho = True if tipo == "Espinha de peixe" else None   # K.10g: maciço = com espelho
     assert esc.volume(e1) == pytest.approx(volume, rel=1e-8)
     # o lance de 10 cm fica abaixo do mínimo da plissada (12 cm, decisão de 12/11/2026 14h58): o volume é só geometria
-    erros = [p for p in validar(proj) if p.severidade == ERRO and "escadas" in p.caminho]
+    erros = [p for p in validar(proj) if p.severidade == ERRO and "escadas" in p.caminho
+             and ".consistencia." not in p.caminho]   # K.10f: os apoios por tipo (C-09/C-10) são de outro teste
     assert [p.mensagem for p in erros] == (["E1: a escada plissada precisa de pelo menos 12 cm de espessura."]
                                            if tipo == "Plissada" else [])
 
@@ -102,6 +104,7 @@ def test_espinha_de_peixe_degrau_macico_no_3d():
     (`escadas.volume_da_viga`)."""
     proj, ed, tipo, e1 = _com_escada()
     e1.tipo = "Espinha de peixe"
+    e1.degraus_com_espelho = True      # K.10g: o maciço é o «com espelho» (o padrão passou a ser sem espelho)
     prismas = {p.id.split(":")[-1]: p for p in solidos.solidos_do_elemento(ed, e1.id)}
     assert prismas["0"].altura == pytest.approx(0.175)
     viga = prismas["viga"]

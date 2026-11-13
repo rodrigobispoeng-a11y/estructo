@@ -446,6 +446,16 @@ AJUDA_APOIOS_ESCADA = ("Elementos em que a escada se apoia: viga, pilar, laje ou
                        "escada: o apoio fica com aviso na consistência.")
 
 
+ESPELHO_DO_TIPO = ""          # K.10g: "Padrão do tipo" na escolha (None no domínio)
+OPCOES_ESPELHO = (("Padrão do tipo", ESPELHO_DO_TIPO), ("Com espelho (maciços)", True), ("Sem espelho (placas)", False))
+AJUDA_ESPELHO = ("Na espinha de peixe e no balanço: <b>sem espelho</b>, cada degrau é uma placa de espessura h solta "
+                 "sobre a viga (padrão desses tipos); <b>com espelho</b>, um bloco maciço espelho × piso. Na lisa e na "
+                 "plissada os degraus sempre têm espelho.")
+AJUDA_POSICAO_DEGRAUS = ("Só no balanço: quanto o topo da viga passa acima do topo de cada degrau, no começo dele. A "
+                         "viga acompanha os degraus; se a altura h não comporta espelho + esta folga + a espessura do "
+                         "degrau (na vertical), ela é aumentada e o painel avisa.")
+
+
 # K.9b3 (D-113, D-115): escada no painel. A linha de subida é editada na planta; os desníveis do pé e do topo são em
 # relação à cota da planta, positivos para baixo (como o DFS). Os campos calculados mostram o que a validação confere.
 AJUDA_DESNIVEL_ESCADA = ("Desnível em relação à cota da planta, <b>positivo para baixo</b>. O topo no nível da planta "
@@ -469,6 +479,12 @@ DESCRICAO_ESCADA = DescricaoObjeto("Escada", "escada", (
                 minimo_inclusivo=False, casas=1, ajuda="Só na espinha de peixe e no balanço (perpendicular à rampa)."),
     Propriedade("lado_viga", "Lado da viga (balanço)", "Lance", ESCOLHA, opcoes=_opcoes(el.LADOS_VIGA_ESCADA),
                 ajuda="Olhando do pé para o topo."),
+    # K.10g: degraus com ou sem espelho; no balanço, posição dos degraus em relação à viga e altura usada da viga
+    Propriedade("degraus_com_espelho", "Degraus", "Lance", ESCOLHA, opcoes=OPCOES_ESPELHO, ajuda=AJUDA_ESPELHO),
+    Propriedade("posicao_degraus", "Topo da viga acima dos degraus (balanço)", "Lance", NUMERO,
+                grandeza="dimensao_secao", minimo=0.0, casas=1, ajuda=AJUDA_POSICAO_DEGRAUS),
+    Propriedade("altura_viga_usada", "Viga da escada: h usado", "Lance", CALCULADO,
+                calcular=lambda o: o.get("altura_viga_usada")),
     Propriedade("espelho", "Espelho", "Degraus", NUMERO, grandeza="dimensao_secao", minimo=0.0,
                 minimo_inclusivo=False, casas=2),
     Propriedade("piso", "Piso", "Degraus", NUMERO, grandeza="dimensao_secao", minimo=0.0, minimo_inclusivo=False,
@@ -543,6 +559,17 @@ class AtributosEscada(_ComNiveis):
                 return "—"
         if chave == "comprimento":
             return f"{esc.comprimento(self.obj):.2f} m".replace(".", ",")
+        if chave == "degraus_com_espelho" and self.obj.degraus_com_espelho is None:
+            return ESPELHO_DO_TIPO                                      # K.10g: "Padrão do tipo"
+        if chave == "altura_viga_usada":
+            try:
+                if esc.tipo(self.obj) not in ("Espinha de peixe", "Balanço"):
+                    return "—"
+                h = esc.altura_da_viga(self.obj)
+            except (TypeError, ValueError, ZeroDivisionError):
+                return "—"
+            texto = f"{h * 100:.1f} cm".replace(".", ",")
+            return texto + (" (aumentada para os degraus)" if h > float(self.obj.viga_h) + 1e-9 else "")
         if chave in ("primeiro_concreto", "ultimo_concreto"):
             try:
                 lista = esc.espelhos_de_concreto(self.obj)
@@ -556,8 +583,11 @@ class AtributosEscada(_ComNiveis):
         return self.get(chave)
 
     def campos_do_dominio(self, alteracoes: dict[str, Any]) -> dict[str, Any]:
-        return self._niveis_para_o_dominio({k: v for k, v in alteracoes.items() if k not in (
-            "espelhos", "comprimento", "primeiro_concreto", "ultimo_concreto", "resumo_apoios")})
+        campos = self._niveis_para_o_dominio({k: v for k, v in alteracoes.items() if k not in (
+            "espelhos", "comprimento", "primeiro_concreto", "ultimo_concreto", "resumo_apoios", "altura_viga_usada")})
+        if campos.get("degraus_com_espelho") == ESPELHO_DO_TIPO:
+            campos["degraus_com_espelho"] = None                         # K.10g: volta ao padrão do tipo
+        return campos
 
 
 # P.6c2 (D-158): muro de arrimo em L no painel. A linha é editada na planta; a seção aqui. As medidas da seção seguem a

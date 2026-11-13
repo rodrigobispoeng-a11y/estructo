@@ -259,6 +259,77 @@ def estacoes(snap: ct.AnalysisSnapshot, barra_id: str,
     return saida
 
 
+# --- S.4b: deslocamento ao longo da barra -------------------------------------------------------------------------
+GAUSS2 = ((-1.0 / 3 ** 0.5, 1.0), (1.0 / 3 ** 0.5, 1.0))     # Gauss–Legendre de 2 pontos: exato até o grau 3
+
+
+def _green_biengastada(x: float, a: float, L: float) -> float:
+    """Flecha em x de uma barra biengastada de comprimento L por força unitária em a, vezes EI (Roark's Formulas for
+    Stress and Strain, 7.ª ed., tabela 8.1, caso 1e; Timoshenko & Gere, *Mecânica dos Sólidos*, cap. 7): com b = L − a,
+    para x ≤ a, y = b²·x²·(3a·L − 3a·x − b·x)/(6·L³); para x > a, a simetria troca (x, a) por (L − x, L − a)."""
+    if x > a:
+        x, a = L - x, L - a
+    b = L - a
+    return b * b * x * x * (3 * a * L - 3 * a * x - b * x) / (6 * L ** 3)
+
+
+def _particular(x: float, L: float, unif, pont, k: int) -> float:
+    """Parcela das cargas no vão, com as pontas presas (componente local k = 1 ou 2), vezes EI."""
+    total = 0.0
+    for a, b, q in unif:
+        for lo, hi in ((a, min(b, x)), (max(a, x), b)):        # o núcleo de Green é cúbico de cada lado de x
+            if hi > lo:
+                meio, meia = (lo + hi) / 2, (hi - lo) / 2
+                total += sum(w * meia * q[k] * _green_biengastada(x, meio + t * meia, L) for t, w in GAUSS2)
+    for p, f, m in pont:
+        if any(abs(v) > 0.0 for v in m):
+            raise ValueError("S4-FLECHA-MOMENTO: flecha no vão com momento concentrado ainda não feita")
+        total += f[k] * _green_biengastada(x, p, L)
+    return total
+
+
+def deslocamento_na_estacao(snap: ct.AnalysisSnapshot, resultado: ss.ResultadoSnapshot,
+                            est: Estacao) -> tuple[float, float, float]:
+    """(u, v, w) nos eixos locais, m, na estação de um caso resolvido. Pontas do trecho deformável pelos 12 GL locais
+    do núcleo (offset pela cinemática de corpo rígido, u_ponta = u_nó + θ × o, e giro próprio da ponta liberada); u linear; v e w pelas funções de forma cúbicas de Hermite com os
+    giros (dv/dx = θz, dw/dx = −θy; McGuire, Gallagher & Ziemian, *Matrix Structural Analysis*, 2.ª ed., cap. 4) mais a
+    parcela das cargas no vão com as pontas presas (superposição, exata no elemento de Euler-Bernoulli). E·I do
+    material e do conjunto do caso; barra com trecho P1 ou girada aos eixos principais é recusada."""
+    _confere(snap, resultado)
+    b = next(x for x in snap.barras if x.id == est.barra)
+    if b.tipo == "elo_rigido" or (b.mola_i is not None and b.mola_i.comprimento) or \
+            (b.mola_j is not None and b.mola_j.comprimento):
+        raise ValueError(f"S4-FLECHA-BARRA: barra {b.id} com trecho P1 ou elo rígido")
+    secao = next(x for x in snap.secoes if x.id == b.secao_id)
+    if ss._com_iyz(secao) and not ss._flexao_restrita(b, {n.id: n for n in snap.nos}):
+        raise ValueError(f"S4-FLECHA-BARRA: barra {b.id} com Iyz (eixos principais)")
+    eixos = resultado.eixos[b.id]
+    L = _comprimento(snap, b)
+    _fa, fiy, fiz, _fj = dict(b.modificadores)[resultado.conjunto]
+    e = resultado.modulos[b.material_id][0]
+    # pontas do trecho deformável nos eixos locais, já com o offset e com os GL liberados (núcleo, condensação)
+    d = resultado.locais[b.id]
+    ti, gi, tj, gj = d[0:3], d[3:6], d[6:9], d[9:12]
+    xi = est.x / L
+    n1, n2, n3, n4 = 1 - 3 * xi ** 2 + 2 * xi ** 3, L * (xi - 2 * xi ** 2 + xi ** 3), 3 * xi ** 2 - 2 * xi ** 3, \
+        L * (-xi ** 2 + xi ** 3)
+    unif, pont = _cargas_locais(snap, b.id, resultado.caso, eixos, L)
+    u = ti[0] + (tj[0] - ti[0]) * xi
+    v = n1 * ti[1] + n2 * gi[2] + n3 * tj[1] + n4 * gj[2] + _particular(est.x, L, unif, pont, 1) / (e * secao.iz * fiz)
+    w = n1 * ti[2] - n2 * gi[1] + n3 * tj[2] - n4 * gj[1] + _particular(est.x, L, unif, pont, 2) / (e * secao.iy * fiy)
+    return (u, v, w)
+
+
+def deslocamento_combinado(snap, resultados: dict[str, ss.ResultadoSnapshot], c: CombinacaoAnalise,
+                           est: Estacao) -> tuple[float, float, float]:
+    """Superposição linear dos deslocamentos dos casos na estação, com as mesmas recusas de `combinar`."""
+    combinar(resultados, c)
+    total = [0.0, 0.0, 0.0]
+    for caso, f in c.parcelas:
+        total = [t + f * x for t, x in zip(total, deslocamento_na_estacao(snap, resultados[caso], est))]
+    return tuple(total)
+
+
 def esforcos_combinados(snap, resultados: dict[str, ss.ResultadoSnapshot], c: CombinacaoAnalise,
                         est: Estacao) -> tuple[float, ...]:
     combinar(resultados, c)                        # mesmas recusas da superposição
@@ -372,5 +443,5 @@ def acoes_na_fundacao(snap, resultados, combs: list[CombinacaoAnalise]) -> dict[
 
 __all__ = ["CombinacaoAnalise", "ResultadoCombinado", "Estacao", "Extremo", "EnvoltoriaEstacao", "OrigemBarra",
            "coeficientes_do_projeto", "divisoes_do_projeto", "combinacoes", "explicar", "resolver_casos", "combinar", "esforcos_na_estacao",
-           "estacoes", "esforcos_combinados", "envoltoria", "origem_da_barra", "esforcos_de_pilares",
+           "estacoes", "esforcos_combinados", "deslocamento_na_estacao", "deslocamento_combinado", "envoltoria", "origem_da_barra", "esforcos_de_pilares",
            "acoes_na_fundacao", "TIPO_DO_CASO", "COMPONENTES"]

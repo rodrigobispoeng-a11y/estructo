@@ -22,7 +22,7 @@ Sem Qt. Um caso de carga do snapshot por chamada; o conjunto de rigidez é o do 
 from __future__ import annotations
 
 import math
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 
 from estructo.analitico import contrato as ct
 from estructo.analitico import vista
@@ -87,6 +87,8 @@ class ResultadoSnapshot:
     esforcos: dict[str, tuple[float, ...]]                   # barra → 12 forças locais nas pontas (elo rígido não tem)
     eixos: dict[str, tuple[tuple[float, float, float], ...]]  # barra → (x, y, z) locais usados
     avisos: tuple[ct.Diagnostico, ...]
+    # S.4b: barra → 12 GL locais das pontas do trecho deformável (com os liberados, recuperados da condensação)
+    locais: dict[str, tuple[float, ...]] = field(default_factory=dict)
 
 
 def _erro(codigo: str, mensagem: str, elemento: str = "") -> ct.Diagnostico:
@@ -467,4 +469,6 @@ def resolver_snapshot(snap: ct.AnalysisSnapshot, caso: str, *, agregado: str = m
         {n.id: r.reacoes[k] for k, n in enumerate(snap.nos) if n.id in vinculados},
         {b.id: _aos_locais(r.esforcos[partes[b.id][0]][:6] + r.esforcos[partes[b.id][1]][6:], girados.get(b.id))
          for b in barras},
-        eixos, tuple(avisos))
+        eixos, tuple(avisos),
+        {b.id: _aos_locais(r.deslocamentos_locais[partes[b.id][0]][:6] + r.deslocamentos_locais[partes[b.id][1]][6:],
+                           girados.get(b.id)) for b in barras})

@@ -56,8 +56,22 @@ Decidir:
 - Muro (S.7b–S.7d):
   - malha de cerca de 0,5 m (critério) ao longo da linha do muro e da altura do fuste;
   - pilar, viga e laje apoiados ligados nos nós;
-  - base engastada ou em molas do solo (critério);
   - empuxo como caso de carga próprio.
+- Base do muro realista, como o MuroCalc (resposta do Eng. Rodrigo à D-193, item 3: o engaste muda a estabilidade):
+  - a sapata corrida é modelada (casca ou barras de base);
+  - a sapata se apoia no solo por molas verticais que só comprimem (Winkler sem tração);
+  - com base rígida, as molas reproduzem a distribuição linear de tensões do MuroCalc: trapezoidal, ou triangular
+    com a base parcialmente comprimida (Das, cap. 8; Bowles);
+  - o coeficiente de reação vertical é critério (solo de fundação);
+  - o equilíbrio horizontal da base fica numa mola horizontal no fundo;
+  - em fundação por estacas, molas nas estacas (binário do MuroCalc, `estacas.reacoes_binario`).
+- As verificações do MuroCalc rodam por trecho com as reações do modelo global, em `estructo/` (código trazido do
+  MuroCalc, seção 9 do PLANEJAMENTO):
+  - tombamento, deslizamento com atrito e passivo reduzido, tensão no solo contra a admissível;
+  - os mesmos fatores de segurança dos critérios da NBR 11682.
+- Engaste da base: só como opção explícita, com aviso de que a estabilidade não é verificada nesse modo.
+- Contato sem tração é não linear: iterar, tirando as molas tracionadas até estabilizar. Fica no ELU e no ELS, por
+  combinação, e não por superposição de casos. Aviso quando não convergir.
 
 ## Validação (oráculos independentes, antes de qualquer resultado na tela)
 - Testes de remendo de membrana e de flexão (MacNeal e Harder, 1985).
@@ -65,6 +79,10 @@ Decidir:
   Plates and Shells*, 2.ª ed., tabelas 8 e 35.
 - Placa em balanço (muro sob empuxo triangular), com a solução de viga de largura unitária à mão.
 - Parede em balanço com carga no plano: deflexão de viga de Timoshenko com cortante.
+- Base sobre molas sem tração, muito rígida, sob N e M: a tensão converge para a fórmula de Das (trapezoidal com
+  |e| ≤ B/6 e triangular com |e| > B/6), comparada com `distribuicao_tensoes` do MuroCalc e com a conta à mão.
+- Muro do exemplo resolvido do MuroCalc (Moliterno ou Marchetti), isolado no modelo global: fatores de segurança ao
+  tombamento e ao deslizamento iguais aos do livro.
 - Telhado de Scordelis-Lo (MacNeal e Harder, 1985), para a casca no espaço.
 - Convergência com o refino da malha registrada em cada caso.
 

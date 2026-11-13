@@ -440,8 +440,9 @@ Nenhuma tela mostra esforço, deslocamento ou reação antes do ADR do solver (G
   - [ ] S.7a Contrato com o editor: campo `Muro.integrado` (padrão sim, D-270 do editor), o que o modelador
     mostra e como a vista analítica desenha o muro integrado e o isolado
   - [ ] S.7b Fuste no pórtico: discretização por faixas verticais (barras-parede ligadas por elos rígidos no nível de
-    cada piso, como o pilar-parede do U.11d) ou malha de barras do plano do fuste (D-193); base apoiada no solo
-    (vínculo ou molas, critério); oráculo: parede em balanço e parede apoiada no topo com solução de livro
+    cada piso, como o pilar-parede do U.11d) ou casca (ADR-0012, D-193); base realista como o MuroCalc: sapata
+    sobre molas verticais sem tração e mola horizontal no fundo, estacas por molas; engaste só como opção explícita;
+    oráculo: parede em balanço e parede apoiada no topo com solução de livro, tensão no solo pela fórmula de Das
   - [ ] S.7c Empuxo como casos de carga no fuste (Rankine e Coulomb do motor do MuroCalc, sobrecarga q como variável,
     nível d'água), conjunto e coeficientes pela NBR 8681 e NBR 11682 nas combinações; oráculo à mão
   - [ ] S.7d Elementos apoiados no muro: viga sobre o muro (apoio contínuo ao longo do topo), pilar nascendo no muro
@@ -449,6 +450,9 @@ Nenhuma tela mostra esforço, deslocamento ou reação antes do ADR do solver (G
     D-193) e transferência das reações da grelha ao pórtico
   - [ ] S.7e Esforços do muro integrado por faixa (N, M, V por metro) para o dimensionamento e o detalhamento do P.6c;
     muro não integrado recebe as reações das peças apoiadas como cargas do cálculo isolado, com aviso
+  - [ ] S.7f Estabilidade do muro integrado por trecho e combinação, com as reações do modelo global: tombamento,
+    deslizamento e tensões no solo (motor do MuroCalc trazido para `estructo/`, fatores da NBR 11682 nos critérios);
+    oráculo: exemplo resolvido de livro usado pelo MuroCalc
 - [ ] S.3c Primeira comparação com o TQS (K.7c): grelha e pórtico do Mod-Padrão; faltam as cargas da Fundação (pilar sem lance abaixo) e a divergência de cargas do Tipo (≈ 3×, aguarda o Eng. Rodrigo)
 
 ## Fase M — Controle por IA via MCP (PLANEJAMENTO 10.1, D-08)

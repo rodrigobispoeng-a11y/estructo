@@ -51,6 +51,8 @@ G = 18.632635
     (dict(gama=0.0), "gama"),
     (dict(gama_sat=G - 0.01), "gama_sat"),
     (dict(phi=math.radians(90.0)), "phi"),
+    (dict(phi=math.radians(50.0)), "phi"),                # MuroCalc: φ' < 50°
+    (dict(phi=0.0, delta=0.0, coesao=0.0), "coesao"),     # MuroCalc: φ' = 0 exige c' > 0
     (dict(phi=-0.01), "phi"),
     (dict(coesao=-0.01), "coesao"),
     (dict(delta=-0.01), "delta"),
@@ -69,7 +71,8 @@ def test_validacao_por_faixa(campos, caminho):
 
 
 def test_limites_aceitos():
-    assert validar_empuxo(Empuxo(phi=0.0, delta=0.0, coesao=0.0, sobrecarga=0.0, gama_sat=G, gama=G)) == []
+    assert validar_empuxo(Empuxo(phi=0.0, delta=0.0, coesao=0.01, sobrecarga=0.0, gama_sat=G, gama=G)) == []
+    assert validar_empuxo(Empuxo(phi=math.radians(49.9), delta=0.0)) == []
     assert validar_empuxo(Empuxo(delta=math.radians(30.0), metodo="Coulomb", nivel_agua=-2.5)) == []
     assert validar_empuxo(None) == [("empuxo", "dados de empuxo inválidos.")]
 

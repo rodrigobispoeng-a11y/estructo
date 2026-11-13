@@ -645,7 +645,8 @@ dos apps da família como referência de aceite. Só DXF até o ADR da bibliotec
     O empuxo é caso permanente e a sobrecarga caso variável, próprios, montados pela Análise (S.7c, D-193).
   - [ ] P.6c8 Dimensionamento do muro no processamento (motor do MuroCalc: empuxo, estabilidade, flexão das partes do L
     pela NBR 6118; As por face → arranjo pelas bitolas disponíveis do critério bitolas_disponiveis), com oráculo do
-    MuroCalc/livro. Vale para o muro não integrado (isolado, sem afetar o pórtico) e é a base do integrado
+    MuroCalc/livro; acrescenta os dados que o P.6c7 não modela (inclinação do aterro β, solo à frente e passivo,
+    camadas) e a regra de σadm e φ' da fundação ausentes. Vale para o muro não integrado (isolado, sem afetar o pórtico) e é a base do integrado
   - [ ] P.6c9 Muro integrado no modelo global (D-270), com a frente de Análise: o muro entra no pórtico e na grelha
     (ligação muro-estrutura por ADR) e recebe os esforços de vigas, pilares e lajes apoiados nele; o dimensionamento
     soma esses esforços ao empuxo

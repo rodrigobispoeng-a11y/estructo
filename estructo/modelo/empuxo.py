@@ -23,7 +23,8 @@ Padrões: os do MuroCalc (só leitura, `/home/user/murocalc`), para o muro sair 
   areia medianamente compacta de Godoy (1972), apud Cintra, Aoki & Albiero (2011), a tabela que o MuroCalc usa
   (`correlacoes.GAMA_AREIA`); só entra no cálculo com nível d'água informado.
 
-Faixas físicas (`validar_empuxo`): γ > 0; γsat ≥ γ; 0 ≤ φ' < 90°; c' ≥ 0; 0 ≤ δ ≤ φ' (Coulomb: o atrito muro-solo
+Faixas físicas (`validar_empuxo`): γ > 0; γsat ≥ γ; 0 ≤ φ' < 50° e, com φ' = 0, c' > 0 (as faixas do `project.validate` do MuroCalc,
+linhas 1492–1496, para o motor do P.6c8 aceitar o mesmo); c' ≥ 0; 0 ≤ δ ≤ φ' (Coulomb: o atrito muro-solo
 não passa do atrito interno do solo; o MuroCalc recusa o mesmo, `project.validate`); q ≥ 0; NA finito ou None.
 """
 from __future__ import annotations
@@ -39,7 +40,7 @@ GAMA_SAT_PADRAO = 20.0                  # kN/m³: HIPÓTESE (D-271), Godoy (1972
 PHI_PADRAO = math.radians(30.0)         # `murocalc.project.new_segment`: φ' = 30°
 DELTA_PADRAO = math.radians(20.0)       # `murocalc.project.new_segment`: δ = 20° (≈ 2/3 φ')
 SOBRECARGA_PADRAO = 10.0                # kPa: `murocalc.project.new_segment`: q = 10 kPa
-PHI_MAXIMO = math.radians(90.0)         # exclusive: tg(45° − φ'/2) só faz sentido para φ' < 90°
+PHI_MAXIMO = math.radians(50.0)         # exclusive: a faixa do `project.validate` do MuroCalc (0 ≤ φ' < 50°)
 TOL_ANGULO = 1e-9                       # rad: δ = φ' digitados iguais em graus
 
 
@@ -83,12 +84,14 @@ def erros_faixas(valores: dict, base: str = "empuxo") -> list[tuple[str, str]]:
         erros.append((f"{base}.metodo", "método do empuxo deve ser Rankine ou Coulomb."))
     campo("gama", lambda v: v > 0, "γ deve ser positivo (kN/m³).")
     campo("gama_sat", lambda v: v > 0, "γsat deve ser positivo (kN/m³).")
-    campo("phi", lambda v: 0.0 <= v < PHI_MAXIMO, "φ' deve estar entre 0° e 90° (exclusive).")
+    campo("phi", lambda v: 0.0 <= v < PHI_MAXIMO, "φ' deve estar entre 0° e 50° (exclusive).")
     campo("coesao", lambda v: v >= 0, "c' deve ser de 0 para cima (kPa).")
     campo("delta", lambda v: v >= 0, "δ deve ser de 0 para cima.")
     campo("sobrecarga", lambda v: v >= 0, "a sobrecarga q deve ser de 0 para cima (kPa).")
     if "nivel_agua" in valores and valores["nivel_agua"] is not None and not _numero(valores["nivel_agua"]):
         erros.append((f"{base}.nivel_agua", "nível d'água deve ser uma cota (m) ou vazio (sem água)."))
+    if "phi" in ok and "coesao" in ok and ok["phi"] <= 0.0 and ok["coesao"] <= 0.0:
+        erros.append((f"{base}.coesao", "solo sem atrito (φ' = 0) precisa de coesão c' positiva."))
     if "gama" in ok and "gama_sat" in ok and ok["gama_sat"] < ok["gama"]:
         erros.append((f"{base}.gama_sat", "γsat deve ser maior ou igual a γ."))
     if "phi" in ok and "delta" in ok and ok["delta"] > ok["phi"] + TOL_ANGULO:

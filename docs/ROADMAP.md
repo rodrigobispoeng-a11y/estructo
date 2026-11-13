@@ -405,7 +405,9 @@ Nenhuma tela mostra esforço, deslocamento ou reação antes do ADR do solver (G
 - [x] S.4b Deslocamento nas estações da barra (pedido da frente de vigas de 13/11/2026, para a flecha da viga pela grelha; a D-287 é da frente de vigas, no PR dela): pontas do trecho deformável pelo
   offset, Hermite cúbica com os giros mais a parcela das cargas no vão com as pontas presas (Roark, biengastada);
   recusa momento concentrado, trecho P1 e seção com Iyz
-- [ ] S.4c ELS não linear na grelha (rigidez fissurada, como o TQS), com o `els.py` das vigas (Branson, 17.3.2.1.1)
+- [x] S.4c ELS não linear na grelha (rigidez fissurada, como o TQS), com o `els.py` das vigas (Branson, 17.3.2.1.1):
+  combinação de serviço como caso único, Branson por barra e iteração secante; armadura informada ou taxa mínima dos
+  critérios (D-189); conferir no CT-D4 com a grelha não linear do TQS
 - [ ] S.5 Lajes treliçadas e PavPlus na grelha (pedido do Eng. Rodrigo de 13/11/2026: tipos muito usados no escritório),
   modelo analítico como o TQS, consumindo o piso do CT-D4 com esses tipos (V26.8.42; números só na pasta privada):
   - S.5a Treliçada unidirecional: linhas de vigota no intereixo do catálogo (K.3d3a, D-95), seção T da vigota com a capa,

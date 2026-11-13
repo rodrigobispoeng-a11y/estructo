@@ -191,6 +191,22 @@ def capacidades(snap: ct.AnalysisSnapshot, caso: str) -> tuple[list[ct.Diagnosti
     return erros, avisos
 
 
+def _gauss(parciais, x0: float, x1: float) -> tuple:
+    """S.3e (D-184): cargas uniformes parciais (a, b, q) recortadas em [x0, x1] e trocadas por 3 forças nos pontos de
+    Gauss-Legendre de cada pedaço. As forças de engastamento da carga concentrada do núcleo são polinômios de grau ≤ 3
+    na posição dentro de um elemento prismático, e a regra de 3 pontos é exata até o grau 5 (Abramowitz & Stegun,
+    25.4.29): o resultado é exato. Por isso o recorte vem antes, nos cortes do trecho P1 (S.3f), onde a inércia muda."""
+    saida = []
+    for a, b, q in parciais:
+        lo, hi = max(a, x0), min(b, x1)
+        if hi - lo <= 0.0:
+            continue
+        meia = (hi - lo) / 2
+        for xi, w in GAUSS_3:
+            saida.append((lo + meia * (1.0 + xi), tuple(w * meia * v for v in q), (0.0, 0.0, 0.0)))
+    return tuple(saida)
+
+
 def _trecho_p1(m: ct.MolaLigacao) -> bool:
     """Mola de ligação com o trecho flexível P1 medido (S.3f): o solver a modela como trecho de barra."""
     return m.comprimento > 0.0 and m.inercia > 0.0
@@ -346,6 +362,7 @@ def resolver_snapshot(snap: ct.AnalysisSnapshot, caso: str, *, agregado: str = m
     offsets = {o.id: o.vetor for o in snap.offsets}
     q: dict[str, list[float]] = {}
     pontuais: dict[str, list] = {}
+    parciais: dict[str, list] = {}                     # S.3e: (a, b, q) da carga uniforme parcial
     for c in snap.cargas:
         if c.caso != caso:
             continue
@@ -354,14 +371,7 @@ def resolver_snapshot(snap: ct.AnalysisSnapshot, caso: str, *, agregado: str = m
             for k in range(3):
                 acc[k] += c.q[k]
             continue
-        # S.3e (D-184): uniforme no trecho (a, b) por quadratura de Gauss-Legendre de 3 pontos sobre a carga
-        # concentrada do núcleo; as forças de engastamento de carga concentrada são polinômios de grau ≤ 3 na posição,
-        # e a regra de 3 pontos é exata até o grau 5 (Abramowitz & Stegun, 25.4.29), então o resultado é exato
-        a, b = c.trecho
-        meia = (b - a) / 2
-        for xi, w in GAUSS_3:
-            f = tuple(w * meia * v for v in c.q)
-            pontuais.setdefault(c.barra_id, []).append((a + meia * (1.0 + xi), f, (0.0, 0.0, 0.0)))
+        parciais.setdefault(c.barra_id, []).append((c.trecho[0], c.trecho[1], tuple(c.q)))
     for c in snap.cargas_concentradas:
         if c.caso == caso:
             pontuais.setdefault(c.barra_id, []).append((c.posicao, tuple(c.forca), tuple(c.momento)))
@@ -395,7 +405,9 @@ def resolver_snapshot(snap: ct.AnalysisSnapshot, caso: str, *, agregado: str = m
             partes[b.id] = (len(elementos), len(elementos))
             elementos.append(nu.Elemento(indice[b.no_i], indice[b.no_j], iy=iy, lib_i=tuple(b.liberacoes_i),
                                          lib_j=tuple(b.liberacoes_j), offset_i=tuple(oi), offset_j=tuple(oj),
-                                         pontuais=tuple(pontuais.get(b.id, ())), **base))
+                                         pontuais=tuple(pontuais.get(b.id, ())) + _gauss(parciais.get(b.id, ()),
+                                                                                          0.0, math.inf),
+                                         **base))
             continue
         # S.3f (P1, D-188): o trecho deformável vira até três elementos em série, com nós internos que só o núcleo vê:
         # 0 a li com a inércia do trecho P1 da ponta i, li a L − lj com a da viga e L − lj a L com a da ponta j
@@ -411,8 +423,10 @@ def resolver_snapshot(snap: ct.AnalysisSnapshot, caso: str, *, agregado: str = m
         for m, iy_m in enumerate(inercias):
             x0, x1 = cortes[m], cortes[m + 1]
             ultimo = m == len(inercias) - 1
+            # mesma tolerância da checagem de capacidades (posição até L + 1e-9, o JSON arredonda a 9 casas)
             proprias = tuple((x - x0, f, mm) for x, f, mm in pontuais.get(b.id, ())
-                             if (x0 <= x < x1) or (ultimo and x0 <= x <= x1 + 1e-12))
+                             if (x0 <= x < x1) or (ultimo and x0 <= x <= x1 + 1e-9))
+            proprias += tuple((x - x0, f, mm) for x, f, mm in _gauss(parciais.get(b.id, ()), x0, x1))
             elementos.append(nu.Elemento(nos_el[m], nos_el[m + 1], iy=iy_m,
                                          lib_i=tuple(b.liberacoes_i) if m == 0 else nu.SEM,
                                          lib_j=tuple(b.liberacoes_j) if ultimo else nu.SEM,

@@ -715,14 +715,14 @@ Perguntas de produto ainda abertas no PLANEJAMENTO (seção 21): tipo de acesso 
   de cargas reparte o total da viga pelos trechos deformáveis, então o total não se perde; a dúvida é só onde ele
   é aplicado. Conferir na primeira comparação com o TQS se ele carrega o trecho rígido.
 
-## D-181 — Deformação por cortante no elemento de barra do pórtico (respondida em 13/11/2026, S.1)
+## D-181 — Deformação por cortante no elemento de barra do pórtico (respondida em 12/11/2026, S.1)
 
 - O protótipo do ADR-0009 usa Euler-Bernoulli (sem deformação por cortante). Em vigas altas e pilares-parede a
   cortante muda a rigidez; não se sabe se o pórtico e a grelha do TQS a consideram (o significado das colunas 2 e 3
   das SECOES do .GRE, zeradas no Mod-Padrão, não está decifrado).
 - Hipótese até a resposta: sem cortante (como o protótipo), declarada nas capacidades do backend. Pergunta ao Eng.
   Rodrigo junto do aceite do ADR-0009; conferir na primeira comparação com o TQS.
-- **Respondida (CT-D3, TQS V26.8.42, 13/11/2026; números na pasta privada, PR #296):** o pórtico do TQS não considera
+- **Respondida (CT-D3, TQS V26.8.42, 12/11/2026 21h17 de Cuiabá; números na pasta privada, PR #296):** o pórtico do TQS não considera
   a deformação por cortante. Num pilar-parede em balanço com carga horizontal no topo, o deslocamento e os pontos
   intermediários batem com a elástica de Euler-Bernoulli (com a mola horizontal da base), não com Timoshenko. As
   colunas 2 e 3 das SECOES são inércias: no modelo de ELU já vêm com o redutor (0,8 no pilar); no de ELS vêm zeradas

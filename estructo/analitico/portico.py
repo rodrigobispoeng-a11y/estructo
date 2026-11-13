@@ -44,9 +44,9 @@ LIVRE = (False,) * 6
 MOLA_BASE_PADRAO_TQS = 50000.0
 KN_POR_TF_MODELO_TQS = 10.0      # D-260: o modelo do TQS usa E = Ecs/10 em tf/m², isto é, 1 tf = 10 kN nas rigidezes
 MOLA_BASE_PADRAO = MOLA_BASE_PADRAO_TQS * KN_POR_TF_MODELO_TQS   # kN/m e kN·m/rad (D-18 respondida pelo CT-D1-0)
-J_PILAR_POLIGONAL = 1.0e-5
+J_PILAR_POLIGONAL = 1.0e-5   # m⁴; D-180, CT-D1-0: o TQS V26 grava J = 1,0·10⁻⁵ no pilar poligonal (torção desprezada)
 TRECHO_P1 = 0.10        # m, trecho flexível na ponta da viga (P1, CT-D1, sétimo campo da barra de ponta no .POR, D-188)
-FATOR_P1 = 0.75         # fator da inércia do trecho P1 (medido no CT-D1 D1-0 e D1-1, todos os apoios; D-188)   # m⁴; D-180, CT-D1-0: o TQS V26 grava J = 1,0·10⁻⁵ no pilar poligonal (torção desprezada)
+FATOR_P1 = 0.75         # fator da inércia do trecho P1 (medido no CT-D1 D1-0 e D1-1, todos os apoios; D-188)
 ROTULA_Y = (False, False, False, False, True, False)
 
 

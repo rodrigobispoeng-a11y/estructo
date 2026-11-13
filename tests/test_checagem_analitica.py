@@ -128,6 +128,10 @@ def test_no_rotulado_em_todas_as_barras_e_mecanismo():
     assert checagem.checar(_snap(nos, [barras[0], _barra("BC", "B", "C")], vinc)) == ()
     mola = ct.MolaLigacao("P1", 1.0, 4.0)
     assert checagem.checar(_snap(nos, [barras[0], _barra("BC", "B", "C", lib_i=ROTULA, mola_i=mola)], vinc)) == ()
+    # o trecho P1 (S.3f) é barra, não mola de rotação: a rótula na ponta de fora dele continua solta
+    p1 = ct.MolaLigacao("P1", 1.5, 1.0, True, comprimento=0.10, inercia=1e-4)
+    d = checagem.checar(_snap(nos, [barras[0], _barra("BC", "B", "C", lib_i=ROTULA, mola_i=p1)], vinc))
+    assert _codigos(d) == ["K6-NO-ROTULADO"]
     # vínculo que prende as rotações de B resolve
     vinc_b = vinc + [_vinc("VB", "B", (False, False, False, True, True, True))]
     assert checagem.checar(_snap(nos, barras, vinc_b)) == ()

@@ -106,3 +106,36 @@ def test_portico_com_p1_resolve_e_fecha_o_equilibrio():
     def momentos(res):
         return sum(abs(v[3]) + abs(v[4]) for v in res.reacoes.values())
     assert 0.0 < momentos(r) < momentos(r_rigido)
+
+
+def _integral(p, a, b):
+    """∫ p(x) dx de a a b, pela primitiva do polinômio (numpy.polynomial)."""
+    P = p.integ()
+    return P(b) - P(a)
+
+
+def test_carga_parcial_que_cruza_o_corte_do_p1_fica_exata():
+    """Revisão do S.3f: q em Y de x = 0 a b = 1,0 (cruza o corte do P1 em a = 0,10) no balanço com o trecho flexível na
+    base. Trabalhos virtuais: para x < b, M(x) = q·(b − x)²/2, m(x) = L − x; para x > b, M = 0. Então
+    δ = q/(2E)·[∫₀ᵃ (b − x)²(L − x)/I_f dx + ∫ₐᵇ (b − x)²(L − x)/I dx], integrais de polinômio feitas no teste."""
+    from numpy.polynomial import Polynomial as Pol
+    b, i_f = 1.0, I_FORTE / 50
+    s = _com_p1(_pilar_isolado(), "i", i_f)
+    s = replace(s, casos=(ct.CasoAnalise("Lateral", "ELS", "teste"),),
+                cargas=(ct.CargaBarra("Q1", "Lateral", s.barras[0].id, (0.0, Q, 0.0), (), (0.0, b)),))
+    r = ss.resolver_snapshot(s, "Lateral")
+    topo = next(n.id for n in s.nos if abs(n.z - L) < 1e-9)
+    p = Pol([b, -1.0]) ** 2 * Pol([L, -1.0])
+    esperado = Q / (2 * E_POR) * (_integral(p, 0.0, A_P1) / i_f + _integral(p, A_P1, b) / I_FORTE)
+    assert r.deslocamentos[topo][1] == pytest.approx(esperado, rel=1e-9)
+
+
+def test_concentrada_na_ponta_dentro_da_tolerancia_nao_se_perde():
+    """Revisão do S.3f: carga de 10 kN em L + 5·10⁻¹⁰ (dentro da tolerância de 1e-9 da checagem) com P1 nas duas pontas:
+    a base devolve os 10 kN."""
+    s = _com_p1(_com_p1(_pilar_isolado(), "i", I_FORTE / 50), "j", I_FORTE / 50)
+    s = replace(s, casos=(ct.CasoAnalise("Lateral", "ELS", "teste"),),
+                cargas_concentradas=(ct.CargaConcentrada("C1", "Lateral", s.barras[0].id, L + 5e-10,
+                                                         (0.0, 10.0, 0.0), (0.0, 0.0, 0.0), ()),))
+    r = ss.resolver_snapshot(s, "Lateral")
+    assert sum(v[1] for v in r.reacoes.values()) == pytest.approx(-10.0, rel=1e-9)

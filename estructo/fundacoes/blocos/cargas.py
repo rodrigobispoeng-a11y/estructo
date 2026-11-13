@@ -171,6 +171,13 @@ def gerar(casos: list[CasoCarga], coef: Coeficientes = Coeficientes(),
                     for a in ativas:
                         fat += fatores_da(a, a.psis[2])
                 specs.append((finalidade, fat, 1.0, horizontal, False))
+        if verticais and finalidade in (ELU, CARACTERISTICA):
+            # só as permanentes, toda variável favorável fora (NBR 8681, 5.1.3.1): no fim da finalidade, para não
+            # renumerar as demais (sem variável, o laço acima já a gera e a repetida é descartada)
+            elu = finalidade == ELU
+            for gg in ((coef.gama_g, coef.gama_g_favoravel) if pode_favoravel else (coef.gama_g,)) if elu else (1.0,):
+                fat = [(c.nome, coef.gama_g if (elu and c.tipo == MISTO) else gg) for c in perm]
+                specs.append((finalidade, fat, gg, False, elu and gg != coef.gama_g))
 
     saida: list[Combinacao] = []
     vistas = set()

@@ -764,7 +764,7 @@ Dúvidas D-200 a D-219.
 - [x] Q.3b R2 bloco rígido de 6 GL (Schiel): estacas inclinadas e de rigidez diferente, mola transversal na cabeça,
   carga sem rigidez declarada como não absorvida; teste R2 = R1 nas hipóteses do R1
 - [x] Q.3b2a R2: estaca que não resiste à tração (iteração do conjunto ativo)
-- [ ] Q.3b2 R2: cabeça engastada (rigidez à rotação)
+- [x] Q.3b2 R2: cabeça engastada (rigidez à rotação)
 - [ ] Q.3c R3 grelha sobre molas no kernel do ADR-0009; molas das estacas (D-207)
 - [ ] Q.3d R4 placa sobre molas (porta do ACM do SapataCalc; MITC4 depois)
 - [ ] Q.3e R5 sólido 3D elástico próprio (patch test, cubo, viga) e estacas como barras ou molas

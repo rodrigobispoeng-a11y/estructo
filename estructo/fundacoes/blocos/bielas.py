@@ -341,6 +341,10 @@ def montar(bloco: Bloco, carga: Carregamento, reacoes: ResultadoReacoes, beta: f
     d = bloco.altura - dl
     z_top = dl + beta * d
     avisos = list(reacoes.avisos)
+    if any(any(r.momento) for r in reacoes.estacas):     # Q.3b2: a treliça apoia as estacas só por força
+        raise ForaDoDominio("estacas com a cabeça engastada recebem momento do bloco; a treliça B3 apoia as estacas "
+                            "só por força (nó articulado) e não fecha o equilíbrio: modelo de bielas com engaste "
+                            "fica para o Q.5d2")
     pilares = {p.id: p for p in bloco.pilares}
     if any(reacoes.nao_absorvido_momento) and len(carga.esforcos) > 1:
         raise ForaDoDominio("momento não absorvido pelas estacas com mais de um pilar: prever travamento antes")

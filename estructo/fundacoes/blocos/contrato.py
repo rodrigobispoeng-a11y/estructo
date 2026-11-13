@@ -34,6 +34,11 @@ class Estaca:
     modulo: float | None = None               # kN/m² do fuste, para a rigidez axial (D-207)
     rigidez_axial: float | None = None        # kN/m, se informada vence EA/L
     rigidez_transversal: float = 0.0          # kN/m, mola horizontal na cabeça (0 = não resiste, Schiel clássico)
+    # Q.3b2: cabeça engastada no bloco. Rigidez da cabeça em cada direção t normal ao eixo, com a rotação em torno de
+    # s = t × d (giro que desloca para −t o eixo abaixo da cabeça):
+    # [H; M] = [kt, k_acop; k_acop, k_rot]·[δt; φs]. Zero = cabeça rotulada.
+    rigidez_rotacao: float = 0.0              # kN·m/rad
+    rigidez_acoplada: float = 0.0             # kN/rad (= kN·m/m); estaca em meio elástico: negativa (`cabeca_winkler`)
     adm_compressao: float | None = None       # kN, carga admissível (NBR 6122)
     adm_tracao: float | None = None           # kN; None = a estaca não tem admissível à tração informada
 
@@ -53,6 +58,18 @@ class Estaca:
         if self.modulo is not None and self.comprimento:
             return self.modulo * self.area / self.comprimento
         return None
+
+
+def cabeca_winkler(EI: float, kh: float) -> tuple[float, float, float]:
+    """Rigidez da cabeça (kt, k_acop, k_rot) de estaca longa em meio de Winkler (viga semi-infinita sobre base elástica;
+    Hetényi, *Beams on Elastic Foundation*, 1946; Velloso & Lopes, v. 2). β = (kh/(4·EI))^¼, kh em kN/m² (módulo de
+    reação × largura). Flexibilidade da extremidade na convenção do contrato (δt, φs):
+    [[2β/kh, 2β²/kh], [2β²/kh, 4β³/kh]]; a inversa dá kt = kh/β, k_acop = −kh/(2β²), k_rot = kh/(2β³).
+    Com a cabeça impedida de girar, δ = H/kt = β·H/kh (metade do deslocamento da cabeça livre, 2β·H/kh)."""
+    if EI <= 0 or kh <= 0:
+        raise ValueError("EI e kh devem ser positivos")
+    b = (kh / (4.0 * EI)) ** 0.25
+    return kh / b, -kh / (2.0 * b * b), kh / (2.0 * b ** 3)
 
 
 @dataclass(frozen=True)

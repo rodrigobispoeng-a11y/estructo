@@ -63,3 +63,56 @@ def test_momento_concentrado_e_p1_recusados():
     s2 = ct.com_hash(replace(s, barras=(replace(b, mola_i=mola),), cargas_concentradas=()))
     with pytest.raises(ValueError, match="S4-FLECHA-BARRA"):
         cm.deslocamento_na_estacao(s2, replace(r["Lateral"], hash_snapshot=s2.hash), cm.Estacao(b.id, 2.0, "esq"))
+
+
+def test_ponta_liberada_usa_o_giro_proprio():
+    """Revisão do S.4b: RY preso nos dois apoios da viga da grelha e RY liberado na ponta i da 1.ª barra = viga
+    apoiada em x = 0 e engastada em x = 4 (q = 5): w(x) = q·x·(L³ − 3·L·x² + 2·x³)/(48·E·I) (Timoshenko & Gere)."""
+    s = _grelha_v1()
+    s = replace(s, vinculos=tuple(replace(v, restricoes=(False, False, True, True, True, False)) for v in s.vinculos))
+    vigas = sorted((b for b in s.barras if b.tipo == "grelha_viga"), key=lambda b: s.no(b.no_i).x)
+    lib = list(vigas[0].liberacoes_i)
+    lib[4] = True
+    s = ct.com_hash(replace(s, barras=tuple(replace(b, liberacoes_i=tuple(lib)) if b.id == vigas[0].id else b
+                                            for b in s.barras)))
+    r = cm.resolver_casos(s)["Permanente"]
+    ei, L, q = E_C30 * 0.20 * 0.50 ** 3 / 12, 4.0, 5.0
+    for b in vigas:
+        x0 = s.no(b.no_i).x
+        for t in (0.25, 0.5, 0.75):
+            x = x0 + t
+            g = _global(cm.deslocamento_na_estacao(s, r, cm.Estacao(b.id, t, "esq")), r.eixos[b.id])
+            assert g[2] == pytest.approx(-q * x * (L ** 3 - 3 * L * x * x + 2 * x ** 3) / (48 * ei), rel=1e-9)
+
+
+def test_offset_nas_pontas():
+    """Offset (0; 0,3; 0) nas duas pontas do balanço: o trecho deformável é paralelo ao eixo; P = 10 kN em +Y a 1,0 m.
+    A flecha em Y e o u axial nulo seguem a linha elástica do balanço."""
+    s = _pilar_isolado()
+    b = s.barras[0]
+    oi = ct.Offset("OI", b.no_i, (0.0, 0.3, 0.0), "eixo_pilar", (0.0, 0.0, 0.0), "teste")
+    oj = ct.Offset("OJ", b.no_j, (0.0, 0.3, 0.0), "eixo_pilar", (0.0, 0.0, 0.0), "teste")
+    s = ct.com_hash(replace(s, barras=(replace(b, offset_i="OI", offset_j="OJ"),), offsets=tuple(s.offsets) + (oi, oj),
+                            casos=(ct.CasoAnalise("Lateral", "ELS", "teste"),), cargas=(), cargas_concentradas=(
+                                ct.CargaConcentrada("P1", "Lateral", b.id, 1.0, (0.0, 10.0, 0.0), (0.0, 0.0, 0.0), ()),)))
+    r = cm.resolver_casos(s)["Lateral"]
+    ei, a, p = E_POR * 0.20 * 0.60 ** 3 / 12, 1.0, 10.0
+    for x in (0.5, 2.0, 3.0):
+        g = _global(cm.deslocamento_na_estacao(s, r, cm.Estacao(b.id, x, "esq")), r.eixos[b.id])
+        esperado = p * x * x * (3 * a - x) / (6 * ei) if x <= a else p * a * a * (3 * x - a) / (6 * ei)
+        assert g[1] == pytest.approx(esperado, rel=1e-9) and abs(g[2]) < 1e-15
+
+
+@pytest.mark.parametrize("x", [0.6, 1.2, 2.5])
+def test_carga_uniforme_parcial_no_balanco(x):
+    """q = 2 kN/m em +Y de 0 a c = 1,2 m a partir da base engastada (Roark, balanço com carga parcial junto ao engaste):
+    x ≤ c: w = q·x²·(6c² − 4c·x + x²)/(24EI); x ≥ c: w = q·c³·(4x − c)/(24EI)."""
+    s = _pilar_isolado()
+    b = s.barras[0]
+    s = ct.com_hash(replace(s, casos=(ct.CasoAnalise("Lateral", "ELS", "teste"),), cargas_concentradas=(), cargas=(
+        ct.CargaBarra("Q1", "Lateral", b.id, (0.0, 2.0, 0.0), (), (0.0, 1.2)),)))
+    r = cm.resolver_casos(s)["Lateral"]
+    ei, q, c = E_POR * 0.20 * 0.60 ** 3 / 12, 2.0, 1.2
+    esperado = q * x * x * (6 * c * c - 4 * c * x + x * x) / (24 * ei) if x <= c else q * c ** 3 * (4 * x - c) / (24 * ei)
+    g = _global(cm.deslocamento_na_estacao(s, r, cm.Estacao(b.id, x, "esq")), r.eixos[b.id])
+    assert g[1] == pytest.approx(esperado, rel=1e-9)

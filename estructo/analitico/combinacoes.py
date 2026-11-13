@@ -290,8 +290,8 @@ def _particular(x: float, L: float, unif, pont, k: int) -> float:
 
 def deslocamento_na_estacao(snap: ct.AnalysisSnapshot, resultado: ss.ResultadoSnapshot,
                             est: Estacao) -> tuple[float, float, float]:
-    """(u, v, w) nos eixos locais, m, na estação de um caso resolvido. Pontas do trecho deformável pela cinemática de
-    corpo rígido do offset (u_ponta = u_nó + θ × o); u linear; v e w pelas funções de forma cúbicas de Hermite com os
+    """(u, v, w) nos eixos locais, m, na estação de um caso resolvido. Pontas do trecho deformável pelos 12 GL locais
+    do núcleo (offset pela cinemática de corpo rígido, u_ponta = u_nó + θ × o, e giro próprio da ponta liberada); u linear; v e w pelas funções de forma cúbicas de Hermite com os
     giros (dv/dx = θz, dw/dx = −θy; McGuire, Gallagher & Ziemian, *Matrix Structural Analysis*, 2.ª ed., cap. 4) mais a
     parcela das cargas no vão com as pontas presas (superposição, exata no elemento de Euler-Bernoulli). E·I do
     material e do conjunto do caso; barra com trecho P1 ou girada aos eixos principais é recusada."""
@@ -307,14 +307,9 @@ def deslocamento_na_estacao(snap: ct.AnalysisSnapshot, resultado: ss.ResultadoSn
     L = _comprimento(snap, b)
     _fa, fiy, fiz, _fj = dict(b.modificadores)[resultado.conjunto]
     e = resultado.modulos[b.material_id][0]
-    pontas = []
-    for no_id, off_id in ((b.no_i, b.offset_i), (b.no_j, b.offset_j)):
-        d = resultado.deslocamentos[no_id]
-        o = snap.offset(off_id).vetor if off_id else (0.0, 0.0, 0.0)
-        t, th = d[0:3], d[3:6]
-        t = (t[0] + th[1] * o[2] - th[2] * o[1], t[1] + th[2] * o[0] - th[0] * o[2], t[2] + th[0] * o[1] - th[1] * o[0])
-        pontas.append((_local(t, eixos), _local(th, eixos)))
-    (ti, gi), (tj, gj) = pontas
+    # pontas do trecho deformável nos eixos locais, já com o offset e com os GL liberados (núcleo, condensação)
+    d = resultado.locais[b.id]
+    ti, gi, tj, gj = d[0:3], d[3:6], d[6:9], d[9:12]
     xi = est.x / L
     n1, n2, n3, n4 = 1 - 3 * xi ** 2 + 2 * xi ** 3, L * (xi - 2 * xi ** 2 + xi ** 3), 3 * xi ** 2 - 2 * xi ** 3, \
         L * (-xi ** 2 + xi ** 3)
@@ -327,6 +322,7 @@ def deslocamento_na_estacao(snap: ct.AnalysisSnapshot, resultado: ss.ResultadoSn
 
 def deslocamento_combinado(snap, resultados: dict[str, ss.ResultadoSnapshot], c: CombinacaoAnalise,
                            est: Estacao) -> tuple[float, float, float]:
+    """Superposição linear dos deslocamentos dos casos na estação, com as mesmas recusas de `combinar`."""
     combinar(resultados, c)
     total = [0.0, 0.0, 0.0]
     for caso, f in c.parcelas:

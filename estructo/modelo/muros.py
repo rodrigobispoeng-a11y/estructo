@@ -20,7 +20,7 @@ dimensiona o muro no processamento (P.6c8) e o arranjo (`ArranjoMuro`, Ø em mm 
 resultado desse dimensionamento, passado ao detalhamento (`aplicacoes/muro.py`, P.6c3) e ao desenho (P.6c4). O tipo
 do arranjo fica neste módulo, junto da seção cuja validade ele pressupõe; `validar_arranjo` o confere. Arquivo antigo com
 o campo `arranjo` no muro é lido sem erro e o campo descartado.
-Hipótese conservadora da D-270: o muro não entra no modelo de análise (pórtico e grelha) nem no somatório de cargas:
+Hipótese da D-270 (conservadora para o edifício, não para o muro): o muro não entra no modelo de análise (pórtico e grelha) nem no somatório de cargas:
 é contenção, com fundação própria.
 """
 from __future__ import annotations

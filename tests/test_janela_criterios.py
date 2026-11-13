@@ -146,7 +146,7 @@ def test_filtro_por_assunto_esconde_o_resto_sem_perder(qtbot):
     assert j.chave_atual() == "gama_z_nos_fixos"
     assert [c.chave for c in j.criterios()] == ["flecha_denominador"]   # escondido não some
     j.filtro.setCurrentIndex(j.filtro.findData("todos"))
-    assert len(j.visiveis()) == 109   # + 18 (P.13 a P.13f: enchimentos) + 1 (Q.5d2, D-210) + 2 (U.10c2: bitolas e passo dos estribos) + 4 (K.3d6b) + 1 (S.6) + 2 (S.5a) + 3 (S.4c) + 9 (U.10e: 7 opções do pilar, bitolas longitudinais e mapa de cores) + 16 (blocos, regra de 13/11) + 5 (S.4a: γg favorável, ψ0, ψ1, ψ2, estações por barra) + 1 (P.8a, bitolas) + 9 (S.3g) + 1 (D-261) + 8 + grelha_espacamento_macica (D-18) + 7 + 2 (K.2, K.2b) + 5 (K.3) + 2 (K.3b) + γ (K.4a) + 1 (K.2d) + 1 (J.15o) + 3 (K.3d2) + 1 (K.3d4) + 1 (K.3d7a) + 1 (K.3d8b) + 2 (K.3d8c) + 1 (K.3d6a)
+    assert len(j.visiveis()) == 110   # + 19 (P.13 a P.13f e faixa das aberturas: enchimentos) + 1 (Q.5d2, D-210) + 2 (U.10c2: bitolas e passo dos estribos) + 4 (K.3d6b) + 1 (S.6) + 2 (S.5a) + 3 (S.4c) + 9 (U.10e: 7 opções do pilar, bitolas longitudinais e mapa de cores) + 16 (blocos, regra de 13/11) + 5 (S.4a: γg favorável, ψ0, ψ1, ψ2, estações por barra) + 1 (P.8a, bitolas) + 9 (S.3g) + 1 (D-261) + 8 + grelha_espacamento_macica (D-18) + 7 + 2 (K.2, K.2b) + 5 (K.3) + 2 (K.3b) + γ (K.4a) + 1 (K.2d) + 1 (J.15o) + 3 (K.3d2) + 1 (K.3d4) + 1 (K.3d7a) + 1 (K.3d8b) + 2 (K.3d8c) + 1 (K.3d6a)
 
 
 def test_filtro_alterados_do_padrao(qtbot):

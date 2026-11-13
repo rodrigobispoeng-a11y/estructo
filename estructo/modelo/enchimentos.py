@@ -239,14 +239,15 @@ def _offset(poligono: Sequence[Ponto], d: float) -> list[list[tuple[int, int]]]:
 
 
 def regiao_util(contorno: Sequence[Ponto], furos: Iterable[Sequence[Ponto]] = (),
-                obstaculos: Iterable[tuple[Sequence[Ponto], float]] = (), afastamento_borda: float = 0.0
-                ) -> list[list[tuple[int, int]]]:
+                obstaculos: Iterable[tuple[Sequence[Ponto], float]] = (), afastamento_borda: float = 0.0,
+                afastamento_furos: float | None = None) -> list[list[tuple[int, int]]]:
     """Região onde cabem enchimentos (inteiros do Clipper): o contorno recuado de `afastamento_borda`, menos os furos
     afastados do mesmo valor e menos cada obstáculo (polígono, afastamento), como vigas e pilares."""
     sujeito = _offset(contorno, -afastamento_borda)
     if not sujeito:
         return []
-    cortes = [c for f in furos if len(f) >= 3 for c in _offset(f, afastamento_borda)]
+    d_furos = afastamento_borda if afastamento_furos is None else afastamento_furos
+    cortes = [c for f in furos if len(f) >= 3 for c in _offset(f, d_furos)]
     cortes += [c for poligono, d in obstaculos if len(poligono) >= 3 for c in _offset(poligono, d)]
     if not cortes:
         return sujeito
@@ -279,6 +280,8 @@ class CriteriosDistribuicao:
     # P.13f (pedido de 13/11/2026 13h06): nervuras transversais automáticas nas duas faces das aberturas que cortam as
     # vigotas (armadura de reforço e de apoio das vigotas seccionadas), passando `vigotas_alem_abertura` intereixos
     # da abertura para cada lado
+    # pedido de 13/11/2026 14h27 (Cuiabá): faixa maciça em volta das aberturas e shafts (nenhum enchimento dentro dela)
+    faixa_abertura: float = 0.10            # m, hipótese D-320
     nervura_abertura: bool = True
     vigotas_alem_abertura: int = 1
     largura_transversal: float = 0.10       # m
@@ -297,6 +300,7 @@ def criterios_do_tipo(tipo_laje: str, ler: Callable[[str], object]) -> Criterios
                                  recorte_minimo=float(ler("lajes_enchimento_recorte_minimo")),
                                  blocos_transversal=int(round(float(ler("lajes_enchimento_nervura_transversal_blocos")))),
                                  largura_transversal=float(ler("lajes_enchimento_nervura_transversal_largura")),
+                                 faixa_abertura=float(ler("lajes_enchimento_faixa_abertura")),
                                  nervura_abertura=bool(ler("lajes_enchimento_nervura_abertura")),
                                  vigotas_alem_abertura=int(round(float(ler("lajes_enchimento_nervura_abertura_vigotas")))))
 
@@ -395,7 +399,8 @@ def distribuir(contorno: Sequence[Ponto], forma: FormaNervura, angulo: float = 0
     obst = [(local(v), criterios.afastamento_borda) for v in vigas]
     obst += [(local(p), criterios.afastamento_pilar) for p in pilares]
     furos_locais = [local(f) for f in furos if len(f) >= 3]
-    regiao = regiao_util(local(contorno), furos_locais, obst, criterios.afastamento_borda)
+    d_furos = max(criterios.afastamento_borda, criterios.faixa_abertura)     # faixa maciça das aberturas
+    regiao = regiao_util(local(contorno), furos_locais, obst, criterios.afastamento_borda, d_furos)
     if not regiao:
         return []
     xs = [x for c in regiao for x, _ in c]
@@ -414,7 +419,8 @@ def distribuir(contorno: Sequence[Ponto], forma: FormaNervura, angulo: float = 0
         if criterios.nervura_abertura and furos_locais:     # P.13f: nervuras transversais junto das aberturas
             nervuras = nervuras_das_aberturas(furos_locais, caixa, forma, criterios, ys_)
             if nervuras:
-                regiao = regiao_util(local(contorno), furos_locais + nervuras, obst, criterios.afastamento_borda)
+                regiao = regiao_util(local(contorno), furos_locais, obst + [(r, 0.0) for r in nervuras],
+                                     criterios.afastamento_borda, d_furos)
     else:
         ys_ = _inicios(caixa[1], caixa[3], ey, py, criterios.alinhamento)
         if not inteiras:                            # D-320: peças fracionadas também nas células das pontas
@@ -953,4 +959,40 @@ def justapostas_da_laje(laje) -> list[CubetaNaPlanta]:
             divisas += [ponto(t0, d), ponto(t1, d)]
         saida.append(CubetaNaPlanta(id_da_justaposta(laje.id, k), laje.id, contorno, tuple(divisas),
                                     f"{laje.nome}-VJ{k + 1}", n.forma.nome, m, laje.tipo))
+    return saida
+
+
+# --- pedido de 13/11/2026 14h27 (Cuiabá): enchimento na faixa maciça das aberturas é erro --------------------------
+def enchimentos_na_faixa_das_aberturas(edificio, pavimento_id: str) -> list[tuple[str, int, str]]:
+    """(id da laje, índice do vazio, ID da cubeta) dos enchimentos que invadem a faixa maciça em volta de uma abertura
+    ou shaft (furo da laje ou `Abertura` da planta), com a largura dos critérios guardados na laje (os da última
+    distribuição; sem eles, o padrão). Encostar na faixa não conta."""
+    pavimento = next((p for p in edificio.pavimentos if p.id == pavimento_id), None)
+    if pavimento is None:
+        return []
+    aberturas = None
+    saida = []
+    for laje in pavimento.lajes:
+        n = laje.nervura
+        if n is None or not n.vazios or validar_forma(n.forma):
+            continue
+        if aberturas is None:
+            aberturas = obstaculos_da_planta(edificio, pavimento_id)[2]
+        furos = [f for f in [*laje.furos, *aberturas] if len(f) >= 3]
+        if not furos:
+            continue
+        faixa = criterios_guardados(n).faixa_abertura
+        zona = [c for f in furos for c in _offset(f, max(faixa - 1e-4, 0.0))]
+        if not zona:
+            continue
+        for k, v in enumerate(n.vazios):
+            try:
+                pc = pyclipper.Pyclipper()
+                pc.AddPath(_int(contorno_da_cubeta(n.forma, n.angulo, v, "pegada")), pyclipper.PT_SUBJECT, True)
+                pc.AddPaths(zona, pyclipper.PT_CLIP, True)
+                dentro = pc.Execute(pyclipper.CT_INTERSECTION, pyclipper.PFT_NONZERO, pyclipper.PFT_NONZERO)
+            except (TypeError, ValueError, pyclipper.ClipperException):
+                continue
+            if sum(abs(pyclipper.Area(c)) for c in dentro) / ESCALA ** 2 > 1e-6:
+                saida.append((laje.id, k, id_da_cubeta(laje.id, k)))
     return saida

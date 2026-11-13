@@ -84,8 +84,15 @@ def test_laje_em_l_e_furo():
     # furo [0,9; 1,7] × [0; 0,8] tira só a cubeta de centro (1,3; 0,4) (0,95–1,65 × 0,05–0,75); as vizinhas param em
     # 0,85 (x), 1,75 (x) e 0,85 (y), fora dele
     furo = [(0.9, 0.0), (1.7, 0.0), (1.7, 0.8), (0.9, 0.8)]
-    com_furo = en.distribuir(laje_l, CUBETA, 0.0, en.CriteriosDistribuicao(), furos=[furo])
+    sem_faixa = en.CriteriosDistribuicao(faixa_abertura=0.0)
+    com_furo = en.distribuir(laje_l, CUBETA, 0.0, sem_faixa, furos=[furo])
     assert (1.3, 0.4) not in _centros(com_furo) and len(com_furo) == len(vazios) - 1
+    # faixa maciça de 0,10 em volta do furo (pedido de 13/11/2026 14h27): zona [0,8; 1,8] × [−0,1; 0,9]; saem também
+    # (0,5; 0,4) (vai até 0,85 > 0,8), (2,1; 0,4) (começa em 1,75 < 1,8) e (1,3; 1,2) (começa em 0,85 < 0,9)
+    com_faixa = _centros(en.distribuir(laje_l, CUBETA, 0.0, en.CriteriosDistribuicao(faixa_abertura=0.10),
+                                       furos=[furo]))
+    assert not {(1.3, 0.4), (0.5, 0.4), (2.1, 0.4), (1.3, 1.2)} & set(com_faixa)
+    assert {(2.9, 0.4), (0.5, 2.0)} <= set(com_faixa)
 
 
 def test_trelicada_blocos_ao_longo_das_vigotas():
@@ -491,8 +498,10 @@ def test_nervuras_transversais_nas_faces_da_abertura():
     # (0,69 e 1,95), até a face do bloco: y 0,54 a 2,10. Saem também 0,69 e 1,95 nesses dois blocos → 16.
     laje = [(0, 0), (4, 0), (4, 3), (0, 3)]
     furo = [(1.6, 1.2), (2.4, 1.2), (2.4, 1.8), (1.6, 1.8)]
-    sem = en.distribuir(laje, _eps().forma, 0.0, en.CriteriosDistribuicao(nervura_abertura=False), furos=[furo])
-    com = en.distribuir(laje, _eps().forma, 0.0, en.CriteriosDistribuicao(), furos=[furo])
+    # (faixa maciça em volta da abertura zerada aqui: este teste é o das nervuras; a faixa tem teste próprio)
+    sem = en.distribuir(laje, _eps().forma, 0.0, en.CriteriosDistribuicao(nervura_abertura=False, faixa_abertura=0.0),
+                        furos=[furo])
+    com = en.distribuir(laje, _eps().forma, 0.0, en.CriteriosDistribuicao(faixa_abertura=0.0), furos=[furo])
     assert len(sem) == 20 and len(com) == 16
     tirados = set(_centros(sem)) - set(_centros(com))
     assert tirados == {(1.5, 0.69), (2.5, 0.69), (1.5, 1.95), (2.5, 1.95)}
@@ -507,10 +516,30 @@ def test_nervuras_transversais_nas_faces_da_abertura():
     # [2; 2,4]: 2 peças de 0,4 × 0,24 (largura média que fica 0,24 − 0,15 + 0,275/2 = 0,2275); na de 1,53 a abertura
     # cobre a altura toda. Inteiros que ficam: 16. Mais a fileira cortada de 0,24 junto da borda de cima
     # (2,64–2,88): 4. Total 8 + 4 + 2 + 16 + 4 = 34.
-    eps = en.distribuir(laje, _eps().forma, 0.0, en.CriteriosDistribuicao(fracionamento="recorte livre"),
-                        furos=[furo])
+    eps = en.distribuir(laje, _eps().forma, 0.0, en.CriteriosDistribuicao(fracionamento="recorte livre",
+                                                                          faixa_abertura=0.0), furos=[furo])
     assert len(eps) == 34
     assert sorted(round(v.centro[0], 4) for v in eps if round(v.centro[1], 4) == 1.08) == [1.8, 2.2]
     assert all(v.medida_y == pytest.approx(0.2275) for v in eps if round(v.centro[1], 4) == 1.08)
     linha = sorted(round(v.medida_x, 4) for v in eps if round(v.centro[1], 4) == 0.69 and v.medida_x)
     assert linha == [0.4, 0.4, 0.5, 0.5]
+
+
+
+def test_enchimento_na_faixa_da_abertura_e_erro_de_consistencia():
+    # Pedido de 13/11/2026 14h27: EPS ao lado da abertura acusa erro. Laje 5 × 4 distribuída (sem abertura), depois
+    # um furo [2,0; 3,0] × [1,6; 2,4]: com a faixa de 0,10, a zona [1,9; 3,1] × [1,5; 2,5] pega blocos; o erro aponta
+    # cada um e some quando o usuário redistribui (a distribuição já respeita a faixa).
+    from estructo.auditoria import consistencia
+    projeto, ed, laje = _projeto()
+    hist = cm.Historico(projeto)
+    hist.executar(en.distribuir_nas_lajes(ed, [laje.id], _eps(), 0.04, 0.0, en.CriteriosDistribuicao()))
+    pav_id = en._laje(ed, laje.id)[0]
+    assert en.enchimentos_na_faixa_das_aberturas(ed, pav_id) == []
+    laje.furos = [[(2.0, 1.6), (3.0, 1.6), (3.0, 2.4), (2.0, 2.4)]]
+    invasores = en.enchimentos_na_faixa_das_aberturas(ed, pav_id)
+    assert invasores and all(c[0] == laje.id for c in invasores)
+    impedimentos, _obs = consistencia(projeto)
+    assert {p.chave for p in impedimentos if "faixa maciça" in p.mensagem} == {c[2] for c in invasores}
+    hist.executar(en.distribuir_nas_lajes(ed, [laje.id], _eps(), 0.04, 0.0, en.CriteriosDistribuicao()))
+    assert en.enchimentos_na_faixa_das_aberturas(ed, pav_id) == []

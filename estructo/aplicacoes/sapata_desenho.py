@@ -457,13 +457,15 @@ def _corte(f: _Folha, arm: sp.ArmacaoSapata, eixo: str, magro: float) -> list:
         if k == len(trechos) - 1:
             zt, xt = topo - 1.6 * t, u1 + 1.2 * t
             texto = "PREVER ARRANQUES"
-            f.texto(N_NOTAS, texto, (xt, zt), alinhar="esquerda")
-            # sublinhado que chega ao arranque, com a seta na ponta (SapataCalc)
-            zl = zt - TEXTO_MM * f.mm / 2 - 0.4 * t
-            fim = xt + len(texto) * LARGURA_LETRA * TEXTO_MM * f.mm
+            # texto com a base em zt e sublinhado 0,4 t abaixo dela, que chega ao arranque com a seta aberta na ponta
+            # (SapataCalc armacao.py e cad.seta: traços de 0,6 t a ±155°; conferido no DXF do app, P.6a5)
+            f.texto(N_NOTAS, texto, (xt, zt + TEXTO_MM * f.mm / 2), alinhar="esquerda")
+            zl = zt - 0.4 * t
+            fim = xt + len(texto) * LARGURA_LETRA * TEXTO_MM * f.mm       # largura da Romans (D-157 a)
             f.prim(N_COTA, "Linha", [(u1 - o, zl), (fim, zl)])
-            f.prim(N_COTA, "Polilinha", [(u1 - o + 0.6 * t, zl + 0.25 * t), (u1 - o, zl),
-                                         (u1 - o + 0.6 * t, zl - 0.25 * t)])
+            for ang in (155.0, -155.0):
+                a = math.radians(ang)
+                f.prim(N_COTA, "Linha", [(u1 - o, zl), (u1 - o - 0.6 * t * math.cos(a), zl - 0.6 * t * math.sin(a))])
 
     for pos in arm.posicoes:
         z = nivel_z[(pos.face, pos.direcao)]

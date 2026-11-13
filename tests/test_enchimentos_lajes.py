@@ -602,3 +602,17 @@ def test_furo_em_laje_nao_interfere_nos_enchimentos():
     assert en.enchimentos_na_faixa_das_aberturas(ed, pav_id) == []
     hist.executar(cm.alterar(ed, furo.id, tipo="Shaft"))
     assert len(laje.nervura.vazios) < len(original)
+
+
+def test_trocar_para_macica_tira_os_blocos():
+    # Pedido de 13/11/2026 14h45: trocar o tipo da laje para maciça tira a fôrma, os blocos e as vigotas justapostas;
+    # o Ctrl+Z devolve tudo.
+    projeto, ed, laje = _projeto()
+    hist = cm.Historico(projeto)
+    hist.executar(en.distribuir_nas_lajes(ed, [laje.id], _eps(), 0.04, 0.0, en.CriteriosDistribuicao()))
+    hist.executar(en.definir_justapostas(ed, laje.id, (0.5, 2.0), (4.5, 2.0), 2))
+    n = len(laje.nervura.vazios)
+    hist.executar(cm.alterar(ed, laje.id, tipo="Maciça"))
+    assert laje.tipo == "Maciça" and laje.nervura is None
+    hist.desfazer()
+    assert laje.tipo == "Treliçada" and len(laje.nervura.vazios) == n and len(laje.nervura.justapostas) == 1

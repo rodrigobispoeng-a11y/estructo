@@ -44,7 +44,9 @@ LIVRE = (False,) * 6
 MOLA_BASE_PADRAO_TQS = 50000.0
 KN_POR_TF_MODELO_TQS = 10.0      # D-260: o modelo do TQS usa E = Ecs/10 em tf/m², isto é, 1 tf = 10 kN nas rigidezes
 MOLA_BASE_PADRAO = MOLA_BASE_PADRAO_TQS * KN_POR_TF_MODELO_TQS   # kN/m e kN·m/rad (D-18 respondida pelo CT-D1-0)
-J_PILAR_POLIGONAL = 1.0e-5   # m⁴; D-180, CT-D1-0: o TQS V26 grava J = 1,0·10⁻⁵ no pilar poligonal (torção desprezada)
+J_PILAR_POLIGONAL = 1.0e-5
+TRECHO_P1 = 0.10        # m, trecho flexível na ponta da viga (P1, CT-D1, sétimo campo da barra de ponta no .POR, D-188)
+FATOR_P1 = 0.75         # fator da inércia do trecho P1 (medido no CT-D1 D1-0 e D1-1, todos os apoios; D-188)   # m⁴; D-180, CT-D1-0: o TQS V26 grava J = 1,0·10⁻⁵ no pilar poligonal (torção desprezada)
 ROTULA_Y = (False, False, False, False, True, False)
 
 
@@ -467,10 +469,7 @@ class _Gerador:
         f = self.p_pav("inercia_vigas", pav)
         divisor = r.divisor_torcao or self.p_pav("portico_divisor_torcao_vigas", pav)
         fj = 1.0 / divisor
-        flex = None
-        if self.p("portico_flexibilizar_ligacoes") >= 0.5:
-            flex = ct.MolaLigacao("4EI/L do pilar equivalente (P1; rigidez com o material, G04)",
-                                  self.p("portico_lepmol"), self.p("portico_redmol"))
+        flex = self.p("portico_flexibilizar_ligacoes") >= 0.5
         for k in range(len(fundidas) - 1):
             ea, eb = fundidas[k], fundidas[k + 1]
             sa, sb = ea.s1, eb.s0
@@ -495,8 +494,8 @@ class _Gerador:
             elif abs(z_barra - z) > pg.TOL:
                 off_j = self.offset(nos[k + 1], (0.0, 0.0, z_barra - z), "altura_viga",
                                     (*_ponto_em(eixo, sb), z_barra), "centroide_secao_t")
-            mola_i = flex if ea.tipo == "pilar" and not self.transicao(ea) else None
-            mola_j = flex if eb.tipo == "pilar" and not self.transicao(eb) else None
+            mola_i = self.mola_p1(ea, eixo, r, sa) if flex and ea.tipo == "pilar" and not self.transicao(ea) else None
+            mola_j = self.mola_p1(eb, eixo, r, sb) if flex and eb.tipo == "pilar" and not self.transicao(eb) else None
             if fim - ini <= pg.TOL:
                 self.erro("K2-BARRA-CURTA", f"{v.nome}: trecho deformável sem comprimento entre os apoios", v.id)
                 continue
@@ -653,6 +652,43 @@ class _Gerador:
         """O nó é a base de um pilar que nasce em viga (a viga passa contínua por baixo dele)."""
         pilar = self.pilares_por_id.get(est.pilar_id)
         return pilar is not None and pilar.nasce_em == "Viga" and self.base_pilar.get(pilar.id) == est.pilar_no
+
+    def mola_p1(self, est, eixo, viga, s) -> ct.MolaLigacao:
+        """S.3f (P1; CT-D1, rodadas D1-0 e D1-1 no TQS V26.8.42, campos da barra de ponta no .POR; D-183, D-188): a
+        ligação viga–pilar flexibilizada é um trecho de 0,10 m na ponta da viga com a inércia à flexão vertical
+            I = 0,75·Leqv·Capo³/12·Σ(1/Lᵢ)/REDMOL·(E_grelha/E_pórtico),
+        Leqv = mín(LEPMOV·bw; Lapo), Capo = dimensão do pilar na direção da viga, Lapo = a perpendicular, Σ(1/Lᵢ) dos
+        lances do pilar que chegam ao nó (abaixo e acima), E_grelha/E_pórtico = 1/portico_fator_modulo (a grelha usa
+        Ecs, D-261). O 0,75 e o 0,10 são medidos (todos os apoios do CT-D1 batem), sem fonte escrita do TQS. Pilar sem
+        eixo de simetria na direção da viga ou viga inclinada em relação aos lados: sem fórmula (K2-P1-SEM-FORMULA), o
+        solver bloqueia."""
+        from estructo.analitico import grelha as gr          # (import aqui: a grelha importa este módulo)
+        lepmov, redmol = self.p("portico_lepmol"), self.p("portico_redmol")
+        texto = "P1: trecho de 0,10 m com a inércia do pilar equivalente (medida no CT-D1, D-188)"
+        sem = ct.MolaLigacao(texto, lepmov, redmol)
+        t = gr._direcao_em(eixo, s) or (1.0, 0.0)
+        n = (-t[1], t[0])
+        poli = list(est.poligono)
+        if len(poli) < 3:
+            return sem
+        cx, cy = pg.centroide(poli)
+        locais = [((x - cx) * t[0] + (y - cy) * t[1], (x - cx) * n[0] + (y - cy) * n[1]) for x, y in poli]
+        pr = sec.propriedades_poligono(locais)
+        if abs(pr.iyz) > 1e-3 * max(pr.iy, pr.iz) or gr._inclinacao_no_retangulo(poli, t) is not None:
+            self.aviso("K2-P1-SEM-FORMULA", f"{viga.nome} no {est.pilar_nome}: pilar sem eixo de simetria na direção "
+                       "da viga ou viga inclinada em relação aos lados; trecho flexível P1 sem fórmula medida (D-188), "
+                       "o solver bloqueia", est.pilar_id)
+            return sem
+        lances = [math.dist(self.xyz(b.no_i), self.xyz(b.no_j)) for b in self.barras
+                  if est.pilar_no in (b.no_i, b.no_j) and b.origem[0].motivo == "lance_pilar"]
+        soma = sum(1.0 / L for L in lances if L > pg.TOL)
+        if soma <= 0.0:
+            return sem
+        capo = max(u for u, _w in locais) - min(u for u, _w in locais)
+        lapo = max(w for _u, w in locais) - min(w for _u, w in locais)
+        leqv = min(lepmov * viga.b, lapo)
+        inercia = FATOR_P1 * leqv * capo ** 3 / 12.0 * soma / redmol / self.p("portico_fator_modulo")
+        return ct.MolaLigacao(texto, lepmov, redmol, True, comprimento=TRECHO_P1, inercia=inercia)
 
     def ligacao(self, est, eixo, viga, z, s_apoio, sentido, s_vizinho):
         """Offset da ponta da barra no pilar: do nó do pilar ao começo do trecho deformável (seção 5)."""

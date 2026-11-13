@@ -374,8 +374,8 @@ Nenhuma tela mostra esforço, deslocamento ou reação antes do ADR do solver (G
   em y ou z, ou modificadores diferentes, bloqueiam)
 - [x] S.2b2b-4 Molas G7 e do centroide com G11 desligado pela fórmula medida no Mod-Padrão (hipótese medida, D-183);
   mola acoplada no núcleo
-- [ ] S.2b2b Mola P1 (espera D-183 e o CT-D1), G11 em barra inclinada, G7 inclinada fora da regra medida, elástico
-  independente e base do pórtico (espera D-185)
+- [ ] S.2b2b G11 em barra inclinada e G7 inclinada fora da regra medida (a mola P1 foi feita no S.3f; elástico
+  independente e base do pórtico no S.3d)
 - [x] S.2c CT-03 e CT-04 (pórticos, diafragma, liberações, apoio elástico) e PyNite (MIT) como segundo cálculo
 - [x] S.3a Carga concentrada na barra: `CargaConcentrada` no contrato (esquema 3) e forças nodais equivalentes no núcleo
   (funções de forma exatas), base da transferência
@@ -393,7 +393,7 @@ Nenhuma tela mostra esforço, deslocamento ou reação antes do ADR do solver (G
   mola da repetição típica (D1-4)
 - [x] S.3e Carga parcial na viga (D-184): trecho da carga lançada na viga, distribuída no trecho exato no pórtico e
   na grelha (contrato, solver, cargas, tela)
-- [ ] S.3f Flexibilização P1 no pórtico (D-183, D1-1): trecho de 0,10 m na ponta da viga com
+- [x] S.3f Flexibilização P1 no pórtico (D-183, D1-1): trecho de 0,10 m na ponta da viga com
   I = 0,75·Leqv·Capo³/12·Σ(1/L)/REDMOL·(E_grelha/E_pórtico), Leqv com o LEPMOV
 - [ ] S.3c Primeira comparação com o TQS (K.7c): grelha e pórtico do Mod-Padrão; faltam as cargas da Fundação (pilar sem lance abaixo) e a divergência de cargas do Tipo (≈ 3×, aguarda o Eng. Rodrigo)
 

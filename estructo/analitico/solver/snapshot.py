@@ -55,7 +55,7 @@ CAPACIDADES: dict[str, tuple[str, str]] = {
                            "pilar assimétrico, seção variando ou sem lance abaixo; D-183)"),
     "vinculo_mola_medida": ("aviso", "molas G7 e do centroide com G11 desligado pela fórmula medida no Mod-Padrão "
                             "(E do material × coeficiente; hipótese medida, D-183, a confirmar no CT-D1)"),
-    "barra_mola_ligacao": ("bloqueia", "flexibilização viga–pilar P1/P2: falta a regra de rigidez (D-183)"),
+    "barra_mola_ligacao": ("bloqueia", "flexibilização viga–pilar P1/P2 sem o trecho flexível medido (S.3f, D-188)"),
     "diafragma": ("resolve", "mestre–escravo em UX, UY e RZ (MODELO-ANALITICO 6.2, Q3 (a))"),
     "elo_rigido": ("resolve", "corpo rígido nos 6 GL (mudança de seção do pilar, encontro de vigas, laje até o pilar)"),
     "elo_com_liberacao_offset_ou_carga": ("bloqueia", "elo rígido com liberação, offset ou carga: sem regra no "
@@ -145,8 +145,12 @@ def capacidades(snap: ct.AnalysisSnapshot, caso: str) -> tuple[list[ct.Diagnosti
         if b.formulacao != "euler_bernoulli":
             erros.append(_erro("S2-FORMULACAO", f"barra {b.id}: formulação {b.formulacao!r} "
                                f"({CAPACIDADES['barra_timoshenko'][1]})", elemento()))
-        if b.mola_i is not None or b.mola_j is not None:
+        molas_b = [m for m in (b.mola_i, b.mola_j) if m is not None]
+        if any(not _trecho_p1(m) for m in molas_b):
             erros.append(_erro("S2-MOLA-LIGACAO", f"barra {b.id}: {CAPACIDADES['barra_mola_ligacao'][1]}", elemento()))
+        elif molas_b and sum(m.comprimento for m in molas_b) >= _comprimento(snap, b, offsets) - 1e-9:
+            erros.append(_erro("S2-MOLA-LIGACAO", f"barra {b.id}: trechos flexíveis P1 maiores que o trecho "
+                               "deformável", elemento()))
         for o, no in ((b.offset_i, b.no_i), (b.offset_j, b.no_j)):
             if o is None:
                 continue
@@ -185,6 +189,11 @@ def capacidades(snap: ct.AnalysisSnapshot, caso: str) -> tuple[list[ct.Diagnosti
     except _Conflito as c:
         erros.append(_erro(c.codigo, str(c)))
     return erros, avisos
+
+
+def _trecho_p1(m: ct.MolaLigacao) -> bool:
+    """Mola de ligação com o trecho flexível P1 medido (S.3f): o solver a modela como trecho de barra."""
+    return m.comprimento > 0.0 and m.inercia > 0.0
 
 
 def _comprimento(snap: ct.AnalysisSnapshot, b: ct.BarraAnalitica, offsets: dict[str, ct.Offset]) -> float:
@@ -356,7 +365,7 @@ def resolver_snapshot(snap: ct.AnalysisSnapshot, caso: str, *, agregado: str = m
     for c in snap.cargas_concentradas:
         if c.caso == caso:
             pontuais.setdefault(c.barra_id, []).append((c.posicao, tuple(c.forca), tuple(c.momento)))
-    elementos, eixos, girados = [], {}, {}
+    elementos, eixos, girados, partes = [], {}, {}, {}
     nos_por_id = {n.id: n for n in snap.nos}
     barras = [b for b in snap.barras if b.tipo != "elo_rigido"]      # o elo vira ligação, não elemento
     for b in barras:
@@ -378,10 +387,38 @@ def resolver_snapshot(snap: ct.AnalysisSnapshot, caso: str, *, agregado: str = m
             c_, s_ = math.cos(teta), math.sin(teta)
             v_ref = tuple(-s_ * y[k] + c_ * z[k] for k in range(3))
             girados[b.id] = (c_, s_)
-        elementos.append(nu.Elemento(indice[b.no_i], indice[b.no_j], e, g, s.area * fa, iy, iz,
-                                     s.j * fj, v_ref=v_ref, lib_i=tuple(b.liberacoes_i), lib_j=tuple(b.liberacoes_j),
-                                     offset_i=tuple(oi), offset_j=tuple(oj), q=tuple(q.get(b.id, (0.0, 0.0, 0.0))),
-                                     pontuais=tuple(pontuais.get(b.id, ()))))
+        base = dict(e=e, g=g, a=s.area * fa, iz=iz, jt=s.j * fj, v_ref=v_ref,
+                    q=tuple(q.get(b.id, (0.0, 0.0, 0.0))))
+        li = b.mola_i.comprimento if b.mola_i is not None else 0.0
+        lj = b.mola_j.comprimento if b.mola_j is not None else 0.0
+        if not li and not lj:
+            partes[b.id] = (len(elementos), len(elementos))
+            elementos.append(nu.Elemento(indice[b.no_i], indice[b.no_j], iy=iy, lib_i=tuple(b.liberacoes_i),
+                                         lib_j=tuple(b.liberacoes_j), offset_i=tuple(oi), offset_j=tuple(oj),
+                                         pontuais=tuple(pontuais.get(b.id, ())), **base))
+            continue
+        # S.3f (P1, D-188): o trecho deformável vira até três elementos em série, com nós internos que só o núcleo vê:
+        # 0 a li com a inércia do trecho P1 da ponta i, li a L − lj com a da viga e L − lj a L com a da ponta j
+        L = math.dist(a, c)
+        cortes = [0.0] + ([li] if li else []) + ([L - lj] if lj else []) + [L]
+        inercias = ([b.mola_i.inercia] if li else []) + [iy] + ([b.mola_j.inercia] if lj else [])
+        nos_el = [indice[b.no_i]]
+        for t in cortes[1:-1]:
+            nos_el.append(len(pontos))
+            pontos.append(tuple(a[k] + (c[k] - a[k]) * t / L for k in range(3)))
+        nos_el.append(indice[b.no_j])
+        partes[b.id] = (len(elementos), len(elementos) + len(inercias) - 1)
+        for m, iy_m in enumerate(inercias):
+            x0, x1 = cortes[m], cortes[m + 1]
+            ultimo = m == len(inercias) - 1
+            proprias = tuple((x - x0, f, mm) for x, f, mm in pontuais.get(b.id, ())
+                             if (x0 <= x < x1) or (ultimo and x0 <= x <= x1 + 1e-12))
+            elementos.append(nu.Elemento(nos_el[m], nos_el[m + 1], iy=iy_m,
+                                         lib_i=tuple(b.liberacoes_i) if m == 0 else nu.SEM,
+                                         lib_j=tuple(b.liberacoes_j) if ultimo else nu.SEM,
+                                         offset_i=tuple(oi) if m == 0 else (0.0, 0.0, 0.0),
+                                         offset_j=tuple(oj) if ultimo else (0.0, 0.0, 0.0),
+                                         pontuais=proprias, **base))
     restricoes, molas, acopladas = {}, {}, {}
     for v in snap.vinculos:
         k = indice[v.no]
@@ -414,5 +451,6 @@ def resolver_snapshot(snap: ct.AnalysisSnapshot, caso: str, *, agregado: str = m
         snap.hash, caso, conjunto, r.metodo, mods,
         {n.id: r.deslocamentos[k] for k, n in enumerate(snap.nos)},
         {n.id: r.reacoes[k] for k, n in enumerate(snap.nos) if n.id in vinculados},
-        {b.id: _aos_locais(r.esforcos[k], girados.get(b.id)) for k, b in enumerate(barras)},
+        {b.id: _aos_locais(r.esforcos[partes[b.id][0]][:6] + r.esforcos[partes[b.id][1]][6:], girados.get(b.id))
+         for b in barras},
         eixos, tuple(avisos))

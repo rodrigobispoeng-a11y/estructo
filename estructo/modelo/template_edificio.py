@@ -30,14 +30,15 @@ class TemplateInvalido(ValueError):
 @dataclass
 class TemplateEdificio:
     edificio: Edificio
-    criterios: dict[str, float] = field(default_factory=dict)   # chave → valor (escopo edifício)
+    criterios: dict[str, object] = field(default_factory=dict)   # chave → valor (escopo edifício; P.8a: valor do tipo)
 
 
 def do_projeto(projeto: Projeto | None, edificio: Edificio) -> TemplateEdificio:
     criterios = {}
     if projeto is not None:
-        criterios = {c.chave: float(c.valor) for c in projeto.criterios
-                     if c.escopo == "edifício" and c.alvo == edificio.id}
+        from estructo.criterios import POR_CHAVE, normalizar
+        criterios = {c.chave: (normalizar(POR_CHAVE[c.chave], c.valor) if c.chave in POR_CHAVE else c.valor)
+                     for c in projeto.criterios if c.escopo == "edifício" and c.alvo == edificio.id}
     copia = copy.deepcopy(edificio)
     copia.pilares = []                 # o template guarda a configuração, não os elementos (D.2K)
     copia.anotacoes, copia.folhas = [], []   # nem as pendências e folhas da obra (D.2O)
@@ -48,6 +49,7 @@ def do_projeto(projeto: Projeto | None, edificio: Edificio) -> TemplateEdificio:
         pav.vigas, pav.lajes, pav.aberturas, pav.bordos, pav.desenhos, pav.furos_viga, pav.volumetria = [], [], [], [], [], [], []
         pav.escadas = []
         pav.blocos = []
+        pav.muros = []
     return TemplateEdificio(copia, criterios)
 
 
@@ -87,15 +89,23 @@ def ler(caminho: str | os.PathLike) -> TemplateEdificio:
     bruto.pop("eixos", None)            # nem os eixos de locação (J.3i)
     bruto["vento"] = _construir(Vento, bruto.get("vento", {}), "vento")   # D.2Q
     bruto.pop("processamento", None)    # D.2P: edifício do template nunca foi processado
-    bruto["pavimentos"] = [_construir(Pavimento, {**p, "vigas": [], "lajes": [], "aberturas": [], "bordos": [], "desenhos": [], "furos_viga": [], "volumetria": [], "escadas": [], "blocos": []} if isinstance(p, dict) else p, f"pavimentos[{k}]")
+    bruto["pavimentos"] = [_construir(Pavimento, {**p, "vigas": [], "lajes": [], "aberturas": [], "bordos": [], "desenhos": [], "furos_viga": [], "volumetria": [], "escadas": [], "blocos": [], "muros": []} if isinstance(p, dict) else p, f"pavimentos[{k}]")
                            for k, p in enumerate(bruto.get("pavimentos", []))]
     bruto["corpos"] = [_construir(Corpo, c, f"corpos[{k}]") for k, c in enumerate(bruto.get("corpos", []))]
     bruto["juntas"] = [_construir(Junta, j, f"juntas[{k}]") for k, j in enumerate(bruto.get("juntas", []))]
     edificio = _construir(Edificio, bruto, "edificio")
     criterios = dados.get("criterios") or {}
-    if not isinstance(criterios, dict) or not all(isinstance(v, (int, float)) for v in criterios.values()):
-        raise TemplateInvalido("criterios: esperado chave → número")
-    return TemplateEdificio(edificio, {k: float(v) for k, v in criterios.items()})
+    # P.8a: o valor segue o tipo do critério (número, texto, sim/não ou lista)
+    if not isinstance(criterios, dict) or not all(isinstance(v, (int, float, str, list)) for v in criterios.values()):
+        raise TemplateInvalido("criterios: esperado chave → valor (número, texto, sim/não ou lista)")
+    from estructo.criterios import POR_CHAVE, normalizar
+
+    def _valor(k, v):
+        d = POR_CHAVE.get(k)
+        if d is not None:
+            return normalizar(d, tuple(v) if isinstance(v, list) else v)
+        return float(v) if isinstance(v, (int, float)) and not isinstance(v, bool) else v
+    return TemplateEdificio(edificio, {k: _valor(k, v) for k, v in criterios.items()})
 
 
 def novo_edificio(template: TemplateEdificio, nome: str | None = None) -> Edificio:
@@ -120,15 +130,16 @@ def _religar(e: Edificio, origem: Edificio) -> Edificio:
     return e
 
 
-def aplicar_criterios(projeto: Projeto, edificio: Edificio, criterios: dict[str, float]) -> None:
+def aplicar_criterios(projeto: Projeto, edificio: Edificio, criterios: dict[str, object]) -> None:
     """Põe os valores do template nos critérios do edifício (que já existem como cópia do padrão)."""
-    from estructo.criterios import POR_CHAVE
+    from estructo.criterios import POR_CHAVE, normalizar
     from estructo.modelo import Criterio
     proprios = {c.chave: c for c in projeto.criterios if c.escopo == "edifício" and c.alvo == edificio.id}
     for chave, valor in criterios.items():
         d = POR_CHAVE.get(chave)
         if d is None or "edifício" not in d.escopos or not d.valido(valor):
             continue
+        valor = normalizar(d, valor)          # P.8a: lista lida do arquivo vira tupla
         if chave in proprios:
             proprios[chave].valor, proprios[chave].autor = valor, "template"
         else:

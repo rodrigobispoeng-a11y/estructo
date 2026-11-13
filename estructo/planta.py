@@ -45,7 +45,7 @@ SITUACOES_PILAR = ("passa", "nasce", "morre")
 @dataclass(frozen=True)
 class Figura:
     elemento_id: str
-    tipo: str                               # "Pilar", "Viga", "Laje", "Abertura", "Bordo", "Escada"
+    tipo: str                               # "Pilar", "Viga", "Laje", "Abertura", "Bordo", "Escada", "Muro"
     nome: str
     contornos: tuple[tuple[Ponto, ...], ...]   # anti-horários; viga = o desenho com o acabamento dos encontros
     furos: tuple[tuple[Ponto, ...], ...] = ()
@@ -755,6 +755,45 @@ def _figuras_escadas(pavimento, camada: str) -> list[Figura]:
     return saida
 
 
+def _figuras_muros(pavimento, camada: str) -> list[Figura]:
+    """P.6c2: muro de arrimo em planta (D-158, lançado como uma viga). O contorno é o topo do fuste (da face livre à
+    face do aterro no topo); as arestas são a projeção da base (de x = 0 a x = B) e, no fuste trapezoidal, o pé da
+    face do aterro, desenhadas com a parte "base" (tracejada no esquema padrão). Título e dimensão (espessura no
+    topo/altura, em cm; "tt-tb/H" no trapezoidal) no início de leitura, como na viga. Muro com geometria inválida não
+    desenha (a validação acusa)."""
+    from estructo.modelo import muros as mu
+    from estructo.modelo import pavimento_tipo as pt
+    saida = []
+    for muro in getattr(pavimento, "muros", []):
+        m = pt.ler(muro, pavimento.id, 1)
+        try:
+            if mu.validar_muro(m, "muro"):
+                continue
+            livre, aterro = mu.faces_do_fuste(m)
+            contorno = _anti_horario(tuple(livre) + tuple(aterro[::-1]))
+            base = mu.contorno_da_base(m)
+            arestas = [(tuple(base[i]), tuple(base[(i + 1) % len(base)])) for i in range(len(base))]
+            if m.trapezoidal:
+                pe = mu.paralela(m.pontos, mu.deslocamento_esquerda(m, float(m.ponta) + float(m.espessura_base)))
+                arestas += list(zip(map(tuple, pe), map(tuple, pe[1:])))
+            pontos = tuple((float(x), float(y)) for x, y in m.pontos)
+        except (TypeError, ValueError, ZeroDivisionError, IndexError):
+            continue
+        if pg.area(contorno) <= pg.TOL_AREA:
+            continue
+        k = ponta_do_titulo(pontos)
+        i, j = (0, 1) if k == 0 else (-1, -2)
+        faixa = (livre[i], livre[j], aterro[j], aterro[i])
+        posicao, angulo, ancora = rotulo_da_viga(pontos, faixa)
+        espessura = _cm(m.espessura_topo) if not m.trapezoidal else f"{_cm(m.espessura_topo)}-{_cm(m.espessura_base)}"
+        dfs = float(m.dfs)
+        saida.append(Figura(muro.id, "Muro", muro.nome, (contorno,), camada=camada, eixo=pontos, titulo=muro.nome,
+                            dimensao=f"{espessura}/{_cm(m.altura)}", desnivel=-dfs if abs(dfs) > pg.TOL else None,
+                            posicao_rotulo=posicao, angulo_rotulo=angulo, ancora_rotulo=ancora,
+                            arestas=tuple(arestas)))
+    return saida
+
+
 def figuras_da_planta(edificio, pavimento_id: str, vizinhos: str = VIZINHOS_PADRAO) -> list[Figura]:
     """Figuras da planta do pavimento: as do ativo e as dos vizinhos esmaecidos. Ordem de desenho: vizinhos,
     lajes, aberturas, vigas, pilares."""
@@ -766,6 +805,7 @@ def figuras_da_planta(edificio, pavimento_id: str, vizinhos: str = VIZINHOS_PADR
         saida += _figuras_lajes(viz, camada) + _figuras_vigas(viz, camada)
     saida += _figuras_lajes(pavimento, "ativo") + _figuras_bordos(pavimento, "ativo") + _figuras_escadas(pavimento,
                                                                                                          "ativo")
+    saida += _figuras_muros(pavimento, "ativo")         # P.6c2
     pilares = _figuras_pilares(edificio, pavimento)
     # só o pilar que chega ao nível (passa ou morre) cruza a viga; o que nasce começa em cima dela (como no 3D)
     vigas = _figuras_vigas(pavimento, "ativo", [f.contornos[0] for f in pilares

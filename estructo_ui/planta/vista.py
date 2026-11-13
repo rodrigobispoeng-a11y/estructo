@@ -48,7 +48,7 @@ from estructo_ui.tema import CORES, TIPOGRAFIA
 COMANDOS_DESENHO = ("linha", "polilinha", "retangulo", "poligono", "circulo", "arco", "elipse")
 # Enter ou botão direito concluem e voltam ao Selecionar (pedidos de 11/11/2026: o Selecionar é a base); o pilar,
 # lançado a cada clique, termina assim
-COMANDOS_QUE_CONCLUEM = ("viga", "bordo", "abertura", "linha", "polilinha", "pilar", "cota_continua", "hachura",
+COMANDOS_QUE_CONCLUEM = ("viga", "muro", "bordo", "abertura", "linha", "polilinha", "pilar", "cota_continua", "hachura",
                          "vol_extrusao", "vol_varredura")
 # J.3h: comandos que gravam desenho (texto e símbolos) na planta → (tipo do DesenhoPlanta, estilo, cliques)
 COMANDOS_ANOTACAO = {"texto": ("Texto", "planta", 1), "nivel": ("Nível", "planta", 1),
@@ -96,17 +96,17 @@ TIPOS_COM_GRIP = ("Pilar", "Viga", "Laje")     # PLA-37: títulos que se movem p
 GRIP_PX = gr.GRIP_PX                           # lado do grip do título da viga (px de tela)
 MARCADOR_CONSISTENCIA_PX = 18                  # J.6: diâmetro do marcador da consistência (px de tela)
 MARGEM_CENA = 1.0e5          # m em volta do desenho: no zoom mínimo a cena ainda é maior que qualquer monitor
-Z = {"Laje": 0, "Abertura": 1, "Bordo": 1.5, "Escada": 1.7, "Viga": 2, "Pilar": 3}
+Z = {"Laje": 0, "Abertura": 1, "Bordo": 1.5, "Escada": 1.7, "Muro": 1.8, "Viga": 2, "Pilar": 3}
 Z_VIZINHO, Z_ROTULO, Z_MARCADOR = -10, 5, 10
 COR_PREVIA_IA, COR_PREVIA_IA_APAGADO = "#2F8FD8", "#D64545"   # M.2b2: proposta da IA (nova e o que some)
 
 # Cores da planta (claro, escuro): contorno e preenchimento por tipo; vizinhos só com contorno claro.
 _CORES = {
-    False: {"Bordo": ("#C0392B", "#FFFFFF"), "Escada": ("#5D4037", "#00000000"), "Laje": ("#6B7A75", "#F1F4F3"), "Abertura": ("#1F5BB5", "#FFFFFF"), "Viga": ("#2E3B37", "#DCE2E0"),
+    False: {"Bordo": ("#C0392B", "#FFFFFF"), "Escada": ("#5D4037", "#00000000"), "Muro": ("#3E4A46", "#C9D1CE"), "Laje": ("#6B7A75", "#F1F4F3"), "Abertura": ("#1F5BB5", "#FFFFFF"), "Viga": ("#2E3B37", "#DCE2E0"),
             "Pilar": ("#1F2925", "#A3AEAA"), "vizinho": "#C3CBC8", "eixo": "#8A9894", "texto": "#2E3B37",
             "titulo": "#2E7D32", "nivel": "#00897B", "apoio": "#E0A800", "apoio_circulo": "#5B6B66", "dim_pilar": "#1F5BB5", "morre": "#8C8C8C", "hachura": "#C0392B", "hachura_clara": "#AEB6B3",
             "grade": "#EEF1F0", "grade_forte": "#DDE3E1", "x": "#C0504D", "y": "#4E9A57", "marcador": "#D98E04"},
-    True: {"Bordo": ("#E06A5E", "#15191E"), "Escada": ("#C8A27C", "#00000000"), "Laje": ("#93A29D", "#1F262E"), "Abertura": ("#4F7FD9", "#15191E"), "Viga": ("#C9D3CF", "#33404A"),
+    True: {"Bordo": ("#E06A5E", "#15191E"), "Escada": ("#C8A27C", "#00000000"), "Muro": ("#B9C4C0", "#3A4650"), "Laje": ("#93A29D", "#1F262E"), "Abertura": ("#4F7FD9", "#15191E"), "Viga": ("#C9D3CF", "#33404A"),
            "Pilar": ("#E3E9E7", "#5E6C76"), "vizinho": "#3E4A55", "eixo": "#6F7E79", "texto": "#D5DDDA",
            "titulo": "#6CCB72", "nivel": "#3FD9C2", "apoio": "#F7D774", "apoio_circulo": "#E3E9E7", "dim_pilar": "#6FA3FF", "morre": "#6E737A", "hachura": "#E06A5E", "hachura_clara": "#6A757D",
            "grade": "#1C2229", "grade_forte": "#252D36", "x": "#D06A66", "y": "#68B070", "marcador": "#F0A92B"},
@@ -149,7 +149,7 @@ CHAVES_DO_ESQUEMA = {"vizinho": ("Vizinho", "linha"), "eixo": ("Viga", "eixo"), 
 # figura → (parte do contorno, parte do preenchimento)
 PARTES_DA_FIGURA = {"Pilar": ("contorno", "preenchimento"), "Viga": ("face", "preenchimento"),
                     "Laje": ("contorno", "preenchimento"), "Abertura": ("contorno", ""), "Bordo": ("linha", ""),
-                    "Escada": ("contorno", "")}
+                    "Escada": ("contorno", ""), "Muro": ("contorno", "preenchimento")}
 BRANCO_PILAR_NASCE = "#FFFFFF"   # pedido de 11/11/2026: o pilar que nasce fica branco opaco nos dois fundos
 ESPACAMENTO_HACHURA = 0.07     # m entre as linhas da hachura do pilar que continua (escala com o desenho)
 
@@ -821,7 +821,7 @@ class VistaPlanta(VistaDesenho2D):
             cores[tipo] = (self.cor_parte(tipo, contorno),
                            self.fundo_parte(tipo, fundo) if fundo else
                            ("#00000000" if tipo != "Abertura" else self.fundo_pintado().name()))
-        for tipo in ("Pilar", "Viga", "Laje"):
+        for tipo in ("Pilar", "Viga", "Laje", "Muro"):
             cores[f"titulo.{tipo}"] = self.cor_parte(tipo, "titulo")
             cores[f"dimensao.{tipo}"] = self.cor_parte(tipo, "dimensao")
         if self.modo_plotagem:
@@ -872,7 +872,7 @@ class VistaPlanta(VistaDesenho2D):
             self.enquadrar()
             self._enquadrar_pendente = True
 
-    TIPOS_SO_FIGURAS = frozenset({"Pilar", "Viga", "Laje", "Abertura", "Bordo", "Escada"})
+    TIPOS_SO_FIGURAS = frozenset({"Pilar", "Viga", "Laje", "Abertura", "Bordo", "Escada", "Muro"})
 
     def aplicar(self, diferenca=None) -> None:
         """Diferença do modelo (executar, desfazer, refazer): a planta do pavimento é refeita, sem mexer no zoom.
@@ -950,7 +950,7 @@ class VistaPlanta(VistaDesenho2D):
         # 10/11/2026: as arestas dos vizinhos escondidas pelo pavimento ativo saem da geometria (não só da ordem de
         # desenho), para não reaparecerem com o zoom longe
         self.linhas_vizinhos = pl.linhas_visiveis_dos_vizinhos(
-            self.figuras, {t for t in ("Pilar", "Viga", "Laje", "Abertura", "Bordo", "Escada")
+            self.figuras, {t for t in ("Pilar", "Viga", "Laje", "Abertura", "Bordo", "Escada", "Muro")
                            if self.visivel_no_modelo(t)})
         # pedido de 11/11/2026 10h01: a laje desenha só as arestas que não estão sobre viga ou pilar (a face é deles)
         apoios = [f for f in self.figuras if f.camada == "ativo" and f.tipo in ("Viga", "Pilar")
@@ -1323,6 +1323,14 @@ class VistaPlanta(VistaDesenho2D):
             linhas = QGraphicsPathItem(caminho, item)
             linhas.setData(1, "linhas_viga")
             itens.append(linhas)
+        if f.tipo == "Muro" and f.arestas:              # P.6c2: projeção da base (e o pé do fuste trapezoidal)
+            caminho = QPainterPath()
+            for a, b in f.arestas:
+                caminho.moveTo(*a)
+                caminho.lineTo(*b)
+            linhas = QGraphicsPathItem(caminho, item)
+            linhas.setData(1, "linhas_muro")
+            itens.append(linhas)
         if f.tipo == "Escada" and f.arestas:            # K.9b3: degraus e seta de subida
             caminho = QPainterPath()
             for a, b in f.arestas:
@@ -1467,7 +1475,7 @@ class VistaPlanta(VistaDesenho2D):
                     cheio.setRotation(-angulo)          # ao longo da viga que recebe (local com y para baixo)
             self.cena.addItem(marca)
             itens.append(marca)
-        titulo_visivel = f.tipo not in ("Pilar", "Viga", "Laje") or self.parte_visivel(f.tipo, "titulo")
+        titulo_visivel = f.tipo not in ("Pilar", "Viga", "Laje", "Muro") or self.parte_visivel(f.tipo, "titulo")
         if f.titulo and f.tipo != "Abertura" and self._texto_no_modelo("nomes") and titulo_visivel:
             # abertura: só o quadro com o X
             self._rotular(f, fonte)
@@ -1524,7 +1532,7 @@ class VistaPlanta(VistaDesenho2D):
         cores = self.cores
         grande = QFont(fonte)
         grande.setPointSizeF(fonte.pointSizeF() * pl.ALTURAS_TEXTO_MM["titulo"] / pl.ALTURA_TEXTO_MM)
-        dupla = f.tipo in ("Viga", "Pilar", "Laje")
+        dupla = f.tipo in ("Viga", "Pilar", "Laje", "Muro")
         titulo = QGraphicsSimpleTextItem(f.titulo if dupla else f.rotulo)
         titulo.setFont(grande if dupla else fonte)
         titulo.setBrush(QColor(cores[f"titulo.{f.tipo}"] if dupla else cores["texto"]))
@@ -1539,7 +1547,7 @@ class VistaPlanta(VistaDesenho2D):
             dim.setFont(fonte)
             dim.setBrush(QColor(cores[f"dimensao.{f.tipo}"]))
             ld, ad = dim.boundingRect().width(), dim.boundingRect().height()
-            if f.tipo == "Viga":
+            if f.tipo in ("Viga", "Muro"):              # P.6c2: o muro como a viga
                 dim.setPos(lt + 5, at - ad - 1)          # na mesma linha, menor, alinhado embaixo
                 largura = lt + 5 + ld
                 if f.desnivel is not None:              # desnível no círculo, depois da seção
@@ -1573,7 +1581,7 @@ class VistaPlanta(VistaDesenho2D):
                 marca.setPen(QPen(QColor(cores["nivel"]), 1.0))
                 marca.setData(1, "simbolo_nivel")
                 texto_nivel.setData(1, "nivel")
-        if f.tipo == "Viga":
+        if f.tipo in ("Viga", "Muro"):
             dx = 0.0 if f.ancora_rotulo == "inicio" else -largura
             # linha de base a FOLGA_TITULO_VIGA da face (pedido de 11/11/2026 02h40: mais perto da face; era a caixa
             # inteira, com a descida da fonte, 2 unidades acima)
@@ -1747,6 +1755,9 @@ class VistaPlanta(VistaDesenho2D):
                     continue
                 if filho.data(1) == "linhas_viga":          # PLA-49: as linhas da viga, com a caneta do contorno
                     filho.setPen(caneta)
+                    continue
+                if filho.data(1) == "linhas_muro":          # P.6c2: a base com a caneta da parte (tracejada)
+                    filho.setPen(caneta if selecionado else self.caneta_parte("Muro", "base"))
                     continue
                 if filho.data(1) == "linhas_escada":        # K.9b3: degraus e seta, com a caneta da parte
                     filho.setPen(caneta if selecionado else self.caneta_parte("Escada", "degraus"))
@@ -2590,7 +2601,7 @@ class VistaPlanta(VistaDesenho2D):
 
     def pontos_em_andamento(self) -> list[tuple[float, float]]:
         """Vértices já clicados da poligonal em andamento (viga, bordo, abertura, contorno de laje, linha, polilinha)."""
-        if self.comando in ("viga", "bordo", "abertura", "laje", "escada"):
+        if self.comando in ("viga", "muro", "bordo", "abertura", "laje", "escada"):
             return [tuple(p) for p in self.pontos_viga]
         if self.comando in ("linha", "polilinha"):
             return list(self.cliques_forma)
@@ -2619,7 +2630,7 @@ class VistaPlanta(VistaDesenho2D):
         ja_fechada = math.dist(primeiro, ultimo) <= 1e-9
         if ja_fechada:          # revisor m1: já clicou no primeiro; só conclui
             pontos = pontos[:-1]
-            if self.comando in ("viga", "bordo", "abertura", "laje"):
+            if self.comando in ("viga", "muro", "bordo", "abertura", "laje"):
                 self.pontos_viga.pop()
             else:
                 self.cliques_forma.pop()
@@ -2629,8 +2640,8 @@ class VistaPlanta(VistaDesenho2D):
         if self.comando == "bordo":
             self.pontos_viga.append(primeiro)
             return self.concluir_viga()
-        if self.comando == "viga":
-            # revisor M1: o domínio não aceita viga em anel; o trecho de fechamento vira uma viga própria
+        if self.comando in ("viga", "muro"):
+            # revisor M1: o domínio não aceita viga em anel (nem muro, P.6c1); o trecho de fechamento vira uma viga própria
             if not self.concluir_viga():
                 return False
             self.pontos_viga = [ultimo, primeiro]
@@ -3154,7 +3165,7 @@ class VistaPlanta(VistaDesenho2D):
                 self.elementoLancado.emit("Escada", pontos)
                 self.ativar_selecionar()                # comando concluído volta ao Selecionar (regra de 11/11/2026)
                 return
-        elif self.comando in ("viga", "bordo", "abertura"):        # PLA-39: cada clique é um vértice; Enter ou direito conclui
+        elif self.comando in ("viga", "muro", "bordo", "abertura"):        # PLA-39: cada clique é um vértice; Enter ou direito conclui
             if not self.pontos_viga or math.dist(self.pontos_viga[-1], ponto) > 1e-6:
                 self.pontos_viga.append(ponto)
             self.base = self.pontos_viga[-1]
@@ -3509,7 +3520,7 @@ class VistaPlanta(VistaDesenho2D):
                 botao.blockSignals(True)
                 botao.setChecked(False)
                 botao.blockSignals(False)
-        self.comando = {"Pilar": "pilar", "Viga": "viga", "Laje": "laje", "Bordo": "bordo", "Abertura": "abertura",
+        self.comando = {"Pilar": "pilar", "Viga": "viga", "Muro": "muro", "Laje": "laje", "Bordo": "bordo", "Abertura": "abertura",
                         "Escada": "escada"}[tipo]
         self.lancamento = {"tipo": tipo}
         self.pontos_viga = []
@@ -4128,14 +4139,15 @@ class VistaPlanta(VistaDesenho2D):
         """Enter ou botão direito no lançamento da viga: com dois pontos ou mais, lança a viga e segue no comando."""
         if self.comando in ("linha", "polilinha"):
             return self.concluir_cadeia()
-        if self.comando not in ("viga", "bordo", "abertura"):
+        if self.comando not in ("viga", "muro", "bordo", "abertura"):
             return False
         minimo = 3 if self.comando == "abertura" else 2      # J.3: a abertura é um polígono fechado
         if self.comando == "abertura" and 0 < len(self.pontos_viga) < minimo:
             return False                                # poucos pontos: continua desenhando
         pontos, self.pontos_viga, self.base = list(self.pontos_viga), [], None
         if len(pontos) >= minimo:
-            self.elementoLancado.emit({"viga": "Viga", "bordo": "Bordo", "abertura": "Abertura"}[self.comando], pontos)
+            self.elementoLancado.emit({"viga": "Viga", "muro": "Muro", "bordo": "Bordo", "abertura": "Abertura"}[self.comando],
+                                      pontos)
         self._atualizar_marcador()
         return len(pontos) >= minimo
 
@@ -4143,7 +4155,7 @@ class VistaPlanta(VistaDesenho2D):
         """U (MOD-22): tira o último vértice sem sair do comando. Viga, bordo, abertura e laje; desde 11/11/2026 também a
         Linha e a Polilinha (o último segmento sai e o ponto volta ao início dele), as formas e as anotações de vários
         cliques (o último clique sai)."""
-        if self.comando in ("viga", "bordo", "abertura", "laje", "escada"):
+        if self.comando in ("viga", "muro", "bordo", "abertura", "laje", "escada"):
             if not self.pontos_viga:
                 return False
             self.pontos_viga.pop()
@@ -4209,7 +4221,7 @@ class VistaPlanta(VistaDesenho2D):
                 caminho.closeSubpath()
                 caminho.moveTo(*a)
                 caminho.lineTo(*b)
-        elif self.comando in ("viga", "bordo") and self.pontos_viga and self.ponto_cursor is not None:
+        elif self.comando in ("viga", "muro", "bordo") and self.pontos_viga and self.ponto_cursor is not None:
             caminho.moveTo(*self.pontos_viga[0])
             for q in self.pontos_viga[1:] + [self.ponto_cursor]:
                 caminho.lineTo(*q)

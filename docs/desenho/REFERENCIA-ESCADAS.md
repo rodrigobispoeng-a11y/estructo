@@ -1,6 +1,7 @@
 # Referência para a aplicação Escadas (P.6g)
 
-**Situação: AGUARDA VALIDAÇÃO** da referência e do escopo (`docs/duvidas/D-266.md`), antes do código.
+**Situação: VALIDADO** em 13/11/2026 (`docs/duvidas/D-266.md`): escada lisa primeiro, por arranjo, com a prancha do
+escritório como referência; as outras tipologias seguem sem referência por enquanto.
 
 Fontes: ROADMAP P.6g (pedido de 12/11/2026 09h42), o elemento `Escada` do modelo (K.9b1 a K.9b5: linha de subida,
 largura, espessura, degraus, camadas, tipo lisa, plissada, espinha de peixe ou em balanço), D-112 a D-116,
@@ -16,6 +17,18 @@ largura, espessura, degraus, camadas, tipo lisa, plissada, espinha de peixe ou e
   (N6, N8), distribuição em pontos (N3, N4), cotas dos trechos.
 - Níveis do desenho de elemento (220 barras, 224 pontos, 225, 253 a 255 contorno e símbolos), texto de 2 mm no papel.
 - Uma escada lisa com patamares. Não há exemplo de plissada, espinha de peixe nem balanço nos DXFs inventariados.
+
+## 1b. Prancha do escritório (referência da lisa, 13/11/2026)
+
+O Eng. Rodrigo enviou uma prancha de escada lisa do escritório (DXF na pasta privada do projeto,
+`privado/REF-ESCADAS`, fora do repositório por trazer o nome da obra). Ela é a referência do P.6g para a lisa:
+
+- folha com a planta de fôrmas da escada (lances em U com patamar, setas «Desce», marcas dos cortes A, B e C) e os
+  cortes longitudinais A-A, B-B e C-C de cada lance;
+- em cada corte, as barras rebatidas com as cotas dos trechos e as chamadas no padrão da família (ex. «N7 ø 8 C/15
+  C=574», «N1 ø 6.3 C/15 C=428»), as barras da quebra entre lance e patamar e a distribuição;
+- tabela de aço e resumo no canto superior direito, carimbo embaixo à direita;
+- camadas do padrão do escritório (FERRO, TEXTARM, INDICACAO, LINHACOTA, TITULOS), as do `LAYERST-armaduras.DAT`.
 
 ## 2. O que falta para decidir
 

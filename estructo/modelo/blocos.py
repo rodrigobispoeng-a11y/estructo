@@ -255,6 +255,39 @@ def altura_rigida(estacas, secoes_locais, contorno=None) -> float:
             h = max(h, (a - ap) / 3.0)
     return max(ALTURA_MINIMA, math.ceil(h / PASSO_ALTURA - 1e-9) * PASSO_ALTURA)
 
+def altura_bielas(estacas, secoes_locais, d_linha: float, beta: float = 0.85, tg: float = 0.57) -> float:
+    """D-247 (opção A3 do `docs/blocos/ESTUDO-D-247.md`, padrões provisórios até a rodada de testes): menor altura em
+    que toda biela de um nó do pilar até uma estaca fica com tg θ ≥ `tg` (NBR 6118:2023, 22.3.1; o alvo é critério).
+    Com todos os nós ligados a todas as estacas, a parte vertical da treliça é um problema de transporte com origens e
+    destinos positivos, que sempre tem solução só com bielas comprimidas, para qualquer momento.
+
+    Forma fechada, sem resolver a treliça: os nós do pilar são os centroides das sub-regiões da seção
+    (`geometria.dividir_secao`, D-204; na treliça eles andam com a tensão, aqui ficam na geometria), na cota
+    d' + β·d; D_max é a maior distância em planta de um nó a uma estaca; h = d' + tg·D_max/β. Estaca com o eixo dentro
+    da seção do pilar fica de fora: recebe a carga direta (D-247, opção C2). Com vários pilares, cada pilar alcança as
+    estacas mais próximas dele que dos outros (hipótese provisória, opção A4 do estudo). Sem estaca a alcançar: 0."""
+    from estructo.fundacoes.blocos.geometria import dividir_secao
+    cent = [pg.centroide(s) for s in secoes_locais]
+    dmax = 0.0
+    for k, s in enumerate(secoes_locais):
+        nos = [pg.centroide(r) for r in dividir_secao(list(s)) if len(r) >= 3 and abs(pg.area(r)) > 1e-12]
+        for e in estacas:
+            if pg.ponto_no_poligono((e.x, e.y), s) != pg.FORA:
+                continue
+            dist = [math.dist((e.x, e.y), c) for c in cent]
+            if dist[k] > min(dist) + 1e-9:
+                continue
+            dmax = max(dmax, max(math.dist((e.x, e.y), q) for q in nos))
+    return 0.0 if dmax == 0.0 else d_linha + tg * dmax / beta
+
+
+def altura_automatica(estacas, secoes_locais, contorno, d_linha: float, beta: float = 0.85,
+                      tg: float = 0.57) -> float:
+    """Altura proposta no lançamento (D-247, recomendação b): a maior entre a do bloco rígido (`altura_rigida`, D-211)
+    e a das bielas (`altura_bielas`), arredondada para cima de 5 em 5 cm, no mínimo 0,40 m (D-245)."""
+    h = max(altura_rigida(estacas, secoes_locais, contorno), altura_bielas(estacas, secoes_locais, d_linha, beta, tg))
+    return max(ALTURA_MINIMA, math.ceil(h / PASSO_ALTURA - 1e-9) * PASSO_ALTURA)
+
 
 def bloco_sob_pilares(edificio, pavimento_id: str, ids_pilares, arranjo, diametro: float, nome: str = "B1",
                       altura: float | None = None, fator: float | None = None, folga: float | None = None,
@@ -263,7 +296,8 @@ def bloco_sob_pilares(edificio, pavimento_id: str, ids_pilares, arranjo, diametr
     Origem no centro dos pilares e eixo x pelo `angulo_dos_pilares`; estacas no espaçamento do critério (padrão 3·D,
     D-242) e contorno a D/2 + folga dos eixos. Se a seção de algum pilar sair desse contorno, o contorno passa a ser o
     retângulo que envolve o das estacas e as seções afastadas da folga (D-245). Altura: a informada ou a
-    `altura_rigida`. Espaçamento e folga: os informados; senão os de `criterios` (`ParametrosBlocos`, valores efetivos
+    `altura_automatica` (D-211 e ângulo das bielas, D-247). Espaçamento e folga: os informados; senão os de
+    `criterios` (`ParametrosBlocos`, valores efetivos
     do projeto); senão os padrões do catálogo. As escolhas (arranjo, espaçamento, folga, altura automática) ficam
     gravadas no bloco para a edição (Q.2b3)."""
     from estructo.fundacoes.blocos import arranjos as ar
@@ -301,7 +335,14 @@ def bloco_sob_pilares(edificio, pavimento_id: str, ids_pilares, arranjo, diametr
         contorno = [(min(xs), min(ys)), (max(xs), min(ys)), (max(xs), max(ys)), (min(xs), max(ys))]
     bloco.contorno = [(float(x), float(y)) for x, y in contorno]
     bloco.estacas = [Estaca(f"E{i}", float(x), float(y), float(diametro)) for i, (x, y) in enumerate(pts, 1)]
-    bloco.altura = float(altura) if altura is not None else altura_rigida(bloco.estacas, locais, bloco.contorno)
+    if altura is not None:
+        bloco.altura = float(altura)
+    else:
+        # D-247 (b): maior entre o bloco rígido (D-211) e o ângulo das bielas; d' pelo critério da bitola (D-202)
+        d_linha = max(cobrimento_do_bloco(edificio, bloco), embutimento) + crit.phi_d_linha / 2000.0
+        # o alvo nunca fica abaixo do tg θ mínimo da treliça, senão a altura não garante as bielas na faixa
+        bloco.altura = altura_automatica(bloco.estacas, locais, bloco.contorno, d_linha, crit.beta,
+                                         max(crit.tg_altura, crit.tg_min))
     bloco.arranjo, bloco.espacamento_d, bloco.folga_borda = arranjo.nome, float(fator), float(folga)
     bloco.altura_automatica = altura is None
     if bloco.altura <= embutimento:

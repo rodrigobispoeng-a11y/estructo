@@ -1294,9 +1294,9 @@ def _intervalos(p0, d, regiao) -> list[tuple[float, float]]:
 def _longe_dos_lados(p0, d, trechos, polis, dmin) -> tuple[list[tuple[float, float]], list[tuple[float, float]]]:
     """K.3d6b (CRITGRE, distância mínima de barra ao contorno 5 cm, D-97, D-192): tira dos trechos a projeção dos lados
     paralelos à reta a uma distância entre zero (exclusive: a linha sobre o lado é a do bordo, K.3c) e `dmin`
-    (exclusive). Furos e aberturas ficam fora da regra (D-192). Hipótese (D-192): a regra vale também para a face da viga, como as linhas a 2 cm da face que faltam
-    no .GRE do Mod-Padrão; o trecho sai, as vizinhas absorvem a largura. Devolve os trechos e os vãos cortados (as
-    linhas cruzadas não criam nó neles)."""
+    (exclusive). Furos e aberturas ficam fora da regra. Hipótese (D-192): a regra vale também para a face da viga;
+    o trecho sai, as vizinhas absorvem a largura. Devolve os trechos e os vãos cortados (as linhas cruzadas não
+    criam nó no meio deles)."""
     cortados: list[tuple[float, float]] = []
     if dmin <= 0.0 or not trechos:
         return trechos, cortados

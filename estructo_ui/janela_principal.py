@@ -5317,6 +5317,47 @@ class JanelaPrincipal(QMainWindow):
         self.atualizar_estado_do_projeto()
         return True
 
+    def lancar_bloco(self, aceitar=None) -> bool:
+        """Q.2b2: Modelagem › Fundação lança um bloco sobre estacas sob os pilares que nascem na planta (os selecionados
+        na planta vêm marcados). O domínio monta o bloco (`modelo.blocos.bloco_sob_pilares`) e o comando `criar` o põe
+        no modelo, com desfazer. `aceitar(dialogo) -> bool` substitui o exec (testes e captura)."""
+        from PySide6.QtWidgets import QDialog
+        from estructo.modelo.titulos import padrao_do_tipo, proximo_titulo
+        from estructo_ui.blocos.lancamento import DialogoBloco
+        planta = self._planta_de_trabalho()
+        e = planta.edificio if planta else None
+        pav = next((p for p in e.pavimentos if p.id == planta.pavimento_ativo), None) if e else None
+        if pav is None:
+            self.statusBar().showMessage("Abra o modelador na planta para lançar o bloco", 4000)
+            return False
+        ocupados = {i for b in pav.blocos for i in b.pilares}
+        pilares = [p for p in e.pilares if p.nasce_pavimento_id == pav.id and p.id not in ocupados]
+        if not pilares:
+            self.statusBar().showMessage("Nenhum pilar nasce nesta planta sem bloco: lance o bloco na planta onde os "
+                                         "pilares nascem", 6000)
+            return False
+        dialogo = DialogoBloco(pilares, planta.selecao, self)
+        while True:
+            ok = aceitar(dialogo) if aceitar is not None else dialogo.exec() == QDialog.DialogCode.Accepted
+            if not ok:
+                return False
+            nome = proximo_titulo(padrao_do_tipo(self.projeto.padroes_titulo if self.projeto else [], "Bloco"),
+                                  [x.nome for x in pav.blocos])
+            try:
+                bloco = dialogo.bloco(e, pav.id, nome)
+            except ValueError as erro:
+                dialogo.erro.setText(str(erro))
+                if aceitar is not None:
+                    return False
+                continue
+            break
+        if not self._executar_dominio(criar(e, bloco, pav.id)):
+            return False
+        planta.selecionar({bloco.id})
+        self.statusBar().showMessage(f"{bloco.nome} lançado: {len(bloco.estacas)} estaca(s), h = "
+                                     f"{bloco.altura:.2f} m".replace(".", ","), 6000)
+        return True
+
     def abrir_calculadora_bloco(self) -> None:
         """P.12c: calculadora de bloco sobre estacas isolado, em janela própria (não altera o modelo)."""
         from estructo_ui.blocos.calculadora import CalculadoraBloco
@@ -5345,6 +5386,7 @@ class JanelaPrincipal(QMainWindow):
         r.definir_acao("projeto.secoes", self.editar_secoes)
         r.definir_acao("projeto.criterios", self.editar_criterios)
         r.definir_acao("calculadora.bloco", self.abrir_calculadora_bloco)                # P.12c
+        r.definir_acao("modelagem.fundacao", self.lancar_bloco)                          # Q.2b2
         r.definir_acao("projeto.criterios_alterados", lambda: self.editar_criterios(so_alterados=True))
         r.definir_acao("calculadora.viga", self.abrir_calculadora_viga)                 # V.13b (D-289)
         self.ribbon.criteriosPedidos.connect(self.editar_criterios)

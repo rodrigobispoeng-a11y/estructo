@@ -161,6 +161,12 @@ def validar_bloco(bloco, base: str, edificio=None, pavimento=None) -> list:
                 p.append(Problema(ERRO, f"{be}.{campo}", f"{rotulo}: {campo.replace('_', ' ')} deve ser positivo."))
         if not (_finito(e.rigidez_transversal) and e.rigidez_transversal >= 0):
             p.append(Problema(ERRO, f"{be}.rigidez_transversal", f"{rotulo}: rigidez transversal deve ser ≥ 0."))
+        kr, ka = getattr(e, "rigidez_rotacao", 0.0), getattr(e, "rigidez_acoplada", 0.0)   # Q.3b2
+        if not (_finito(kr) and kr >= 0 and _finito(ka)):
+            p.append(Problema(ERRO, f"{be}.rigidez_rotacao", f"{rotulo}: rigidez à rotação deve ser ≥ 0."))
+        elif e.rigidez_transversal * kr < ka * ka - 1e-9 * max(1.0, ka * ka):
+            p.append(Problema(ERRO, f"{be}.rigidez_acoplada", f"{rotulo}: rigidez da cabeça não é positiva "
+                                                               "(kt·k_rot < k_acop²)."))
         if contorno_ok:
             onde = pg.ponto_no_poligono((e.x, e.y), contorno)
             if onde != pg.DENTRO:
@@ -194,3 +200,96 @@ def validar_bloco(bloco, base: str, edificio=None, pavimento=None) -> list:
             if any(pg.ponto_no_poligono(q, contorno) == pg.FORA for q in secao):
                 p.append(Problema(AVISO, f"{base}.pilares", f"{nome}: a seção do pilar {pilar.nome} sai do bloco."))
     return p
+
+
+# ------------------------------------------------------------------------------------------------- Q.2b2 lançamento
+ALTURA_MINIMA = 0.40          # m, hipótese D-245 (menor altura que o lançamento propõe)
+PASSO_ALTURA = 0.05           # m, a altura proposta sobe de 5 em 5 cm
+
+
+def centro_dos_pilares(secoes) -> tuple[float, float]:
+    """Centroide da reunião das seções dos pilares (média das áreas), hipótese D-245: sem cargas no modelo, o
+    estaqueamento fica sob o centro geométrico dos pilares; com o processamento, o centro das cargas permanentes
+    (Q.4d)."""
+    areas = [abs(pg.area(s)) for s in secoes]
+    cs = [pg.centroide(s) for s in secoes]
+    a = sum(areas)
+    return (sum(c[0] * w for c, w in zip(cs, areas)) / a, sum(c[1] * w for c, w in zip(cs, areas)) / a)
+
+
+def angulo_dos_pilares(pilares, secoes) -> float:
+    """Eixo x do bloco (rad): um pilar → o do pilar; vários → a direção entre os dois centroides mais afastados,
+    levada a (−90°, 90°] (D-245)."""
+    if len(pilares) == 1:
+        return float(pilares[0].angulo)
+    cs = [pg.centroide(s) for s in secoes]
+    a, b = max(((p, q) for i, p in enumerate(cs) for q in cs[i + 1:]), key=lambda pq: math.dist(*pq))
+    ang = math.atan2(b[1] - a[1], b[0] - a[0])
+    if ang <= -math.pi / 2 + 1e-12:
+        ang += math.pi
+    elif ang > math.pi / 2 + 1e-12:
+        ang -= math.pi
+    return ang
+
+
+def altura_rigida(estacas, secoes_locais) -> float:
+    """Menor altura que deixa o bloco rígido pelo critério por estaca da D-211 (hipótese em aberto): h ≥ 2·c/3, com c
+    a distância do eixo da estaca à face mais próxima dos pilares (22.7.1 remete à 22.6.1); arredondada para cima de
+    5 em 5 cm, no mínimo 0,40 m (D-245). Estaca dentro da seção do pilar: c = 0."""
+    c = 0.0
+    for e in estacas:
+        dist = []
+        for s in secoes_locais:
+            if pg.ponto_no_poligono((e.x, e.y), s) != pg.FORA:
+                dist.append(0.0)
+            else:
+                dist.append(min(pg.distancia_ponto_segmento((e.x, e.y), a, b) for a, b in zip(s, s[1:] + s[:1])))
+        c = max(c, min(dist))
+    h = 2.0 * c / 3.0
+    return max(ALTURA_MINIMA, math.ceil(h / PASSO_ALTURA - 1e-9) * PASSO_ALTURA)
+
+
+def bloco_sob_pilares(edificio, pavimento_id: str, ids_pilares, arranjo, diametro: float, nome: str = "B1",
+                      altura: float | None = None, fator: float | None = None, folga: float | None = None,
+                      embutimento: float = 0.05):
+    """Q.2b2: bloco do arranjo padrão (`fundacoes.blocos.arranjos`) sob um ou vários pilares que nascem na planta.
+    Origem no centro dos pilares e eixo x pelo `angulo_dos_pilares`; estacas no espaçamento do critério (padrão 3·D,
+    D-242) e contorno a D/2 + folga dos eixos. Se a seção de algum pilar sair desse contorno, o contorno passa a ser o
+    retângulo que envolve o das estacas e as seções afastadas da folga (D-245). Altura: a informada ou a
+    `altura_rigida`. Os critérios de espaçamento e folga vêm do catálogo quando não informados."""
+    from estructo.fundacoes.blocos import arranjos as ar
+    from estructo.fundacoes.blocos.contrato import Estaca
+    from estructo.fundacoes.blocos.criterios import parametros
+    from estructo.modelo.elementos import BlocoEstacas
+    if not ids_pilares:
+        raise ValueError("escolha ao menos um pilar")
+    if not _positivo(diametro):
+        raise ValueError("diâmetro da estaca deve ser positivo")
+    por_id = {p.id: p for p in edificio.pilares}
+    pilares = []
+    for ident in ids_pilares:
+        p = por_id.get(ident)
+        if p is None:
+            raise ValueError(f"pilar inexistente ({ident})")
+        if p.nasce_pavimento_id != pavimento_id:
+            raise ValueError(f"o pilar {p.nome} não nasce nesta planta")
+        pilares.append(p)
+    crit = parametros()
+    fator = crit.espacamento_min_d if fator is None else fator
+    folga = crit.folga_borda if folga is None else folga
+    secoes = [secao_do_pilar(edificio, p, pavimento_id) for p in pilares]
+    bloco = BlocoEstacas(nome=nome, origem=centro_dos_pilares(secoes), angulo=angulo_dos_pilares(pilares, secoes),
+                         pilares=[p.id for p in pilares], embutimento=embutimento)
+    locais = [[para_local(bloco, q) for q in s] for s in secoes]
+    pts = arranjo.coordenadas(diametro, fator)
+    contorno = [tuple(q) for q in ar.contorno(pts, diametro, folga)]
+    if any(pg.ponto_no_poligono(q, contorno) == pg.FORA for s in locais for q in s):
+        xs = [q[0] for q in contorno] + [q[0] + k * folga for sec in locais for q in sec for k in (-1, 1)]
+        ys = [q[1] for q in contorno] + [q[1] + k * folga for sec in locais for q in sec for k in (-1, 1)]
+        contorno = [(min(xs), min(ys)), (max(xs), min(ys)), (max(xs), max(ys)), (min(xs), max(ys))]
+    bloco.contorno = [(float(x), float(y)) for x, y in contorno]
+    bloco.estacas = [Estaca(f"E{i}", float(x), float(y), float(diametro)) for i, (x, y) in enumerate(pts, 1)]
+    bloco.altura = float(altura) if altura is not None else altura_rigida(bloco.estacas, locais)
+    if bloco.altura <= embutimento:
+        raise ValueError("altura do bloco deve passar do embutimento das estacas")
+    return bloco

@@ -758,8 +758,8 @@ Dúvidas D-200 a D-219.
   do P.8a; `blocos/criterios.py` lê os valores efetivos e a envoltória já os usa (inclusive o método de reações)
 - [x] Q.2c2 Ligar β, tg θ, distribuição, pele, φ e solução/tirantes da treliça às chamadas da treliça, dos
   complementares e da ancoragem pela tela (os critérios de escolha já estão no catálogo, com os tipos do P.8a)
-- [ ] Q.2b2 Tela: lançar o bloco na planta de fundação sob um ou vários pilares (arranjos de 1 a n estacas), desenho em
-  planta, painel pelo domínio e captura
+- [x] Q.2b2 Tela: lançar o bloco na planta de fundação sob um ou vários pilares (arranjos de 1 a n estacas), desenho em
+  planta, painel pelo domínio e captura (D-245)
 - [x] Q.3a R1 Nokkentved: método do FundaCalc `blocos/` reescrito em kN na convenção do contrato (a `Convencao` do
   TQS fica no leitor do Q.4); oráculos à mão no teste
 - [ ] Q.3a2 Oráculo de livro (edição e página) para 3 e 4 estacas no R1 e no R2, depois da D-208 (só bibliografia

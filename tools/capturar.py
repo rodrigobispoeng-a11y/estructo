@@ -497,6 +497,38 @@ def criar(nome: str):
         planta.enquadrar()
         janela.statusBar().clearMessage()
         return janela
+    if nome == "planta_blocos":                  # Q.2b2: blocos lançados na Fundação do exemplo (4 estacas e 2 pilares)
+        from PySide6.QtCore import Qt
+        from PySide6.QtWidgets import QApplication
+        from estructo.fundacoes.blocos import arranjos as ar
+        janela = criar("exemplo_3d")
+        e = janela.projeto.edificios[0]
+        fund = next(p for p in e.pavimentos if p.nome == "Fundação")
+        combo = janela.barra_topo.pavimento
+        combo.setCurrentIndex(combo.findData(fund.id))
+        janela.definir_arranjo("Planta e 3D")
+        janela.abrir_editor(janela.vista_principal.alvo)
+        planta = janela.abas_centrais.currentWidget().plantas["Planta"]
+        nascem = [p for p in e.pilares if p.nasce_pavimento_id == fund.id]
+        grupos = [[nascem[0]], nascem[1:3], [nascem[3]]] if len(nascem) >= 4 else [nascem[:1]]
+        escolha = {0: (4, 0, 0.40), 1: (6, 0, 0.40), 2: (2, 0, 0.30)}
+        for k, grupo in enumerate(grupos):
+            n, ia, d = escolha.get(k, (4, 0, 0.40))
+
+            def aceitar(dlg, grupo=grupo, n=n, ia=ia, d=d):
+                for i in range(dlg.lista.count()):
+                    it = dlg.lista.item(i)
+                    it.setCheckState(Qt.CheckState.Checked if it.data(Qt.ItemDataRole.UserRole) in {p.id for p in grupo}
+                                     else Qt.CheckState.Unchecked)
+                dlg.n.setCurrentIndex(list(ar.CATALOGO).index(n))
+                dlg.arranjo.setCurrentIndex(ia)
+                dlg.diametro.setValue(d)
+                return True
+            janela.lancar_bloco(aceitar)
+        QApplication.instance().processEvents()
+        planta.enquadrar()
+        janela.statusBar().clearMessage()
+        return janela
     if nome in ("planta", "planta_cobertura"):  # J.1: modelador com a planta de lançamento e o 3D lado a lado
         from PySide6.QtCore import QPointF
         from PySide6.QtWidgets import QApplication

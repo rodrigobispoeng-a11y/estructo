@@ -185,6 +185,7 @@ class Torcao:
     asl_ue: float             # m²/m de ue (17.5.1.6 b)
     asl_ue_min: float         # m²/m de ue: 0,2·fct,m/fywk·he (17.5.1.2)
     porque: str
+    lados: tuple = (0.0, 0.0)  # m, lados do contorno de Ae em x e em y (2·(lx + ly) = ue)
 
     @property
     def asl_total(self) -> float:
@@ -210,7 +211,8 @@ def torcao_modelo_i(*, tsd: float, b: float, h: float, c1: float, fck: float, ga
     canto = ", Ae pelos eixos das barras de canto (A/u < 2·c1)" if p.pelos_cantos else ""
     txt = (f"TSd = {t:.2f} kN·m; he = {he * 100:.2f} cm, Ae = {ae * 1e4:.1f} cm², ue = {ue * 100:.1f} cm{canto}; "
            f"TRd2 = {trd2:.2f} kN·m; A90/s = {a90 * 1e4:.2f} cm²/m por ramo; Asl/ue = {asl * 1e4:.2f} cm²/m")
-    return Torcao(t, he, ae, ue, p.pelos_cantos, trd2, a90, asl, rho * he, txt)
+    lados = (p.lado_b / 100.0, p.lado_h / 100.0) if b <= h else (p.lado_h / 100.0, p.lado_b / 100.0)
+    return Torcao(t, he, ae, ue, p.pelos_cantos, trd2, a90, asl, rho * he, txt, lados)
 
 
 @dataclass(frozen=True)

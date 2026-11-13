@@ -74,11 +74,36 @@ def test_cortante_usa_a_2a_ordem_e_o_minimo():
 def test_estribo_do_lance_na_calculadora():
     """U.10c2. Caso a mão do topo (Vx = 10, Vy = 50, dispensa da 17.4.1.1.2 c nas duas direções): só a 18.4.3 limita,
     φ5 c/12. Com T = 10 kN·m e estribo automático é o caso de `test_estribo_com_torcao_a_mao` (MSd,máx: Mx = 18 do
-    M1d,mín e My = 600·(0,015 + 0,03·0,20) = 12,6): φ5 c/6; a Asl de torção ainda não entra no arranjo, então o
-    resultado fica pendente (17.7.1.2, D-239)."""
+    M1d,mín e My = 600·(0,015 + 0,03·0,20) = 12,6): φ5 c/6.
+    U.10b2a: a Asl de torção sai das barras (17.7.1.2). Com φℓ = 12,5: c1 = 0,03 + 0,005 + 0,00625 = 0,04125,
+    Ae = 0,1175·0,4175 = 0,04906 m², ue = 2·(0,1175 + 0,4175) = 1,07 m, Asl/ue = 10/(2·0,04906·434 782,6) =
+    2,344 cm²/m, Asl = 2,51 cm². 6 φ 10 fica com 4,71 − 2,51 = 2,20 < As,mín = 4,00 e 8 φ 10 com 6,28 − 2,51 =
+    3,77 < 4,00; 6 φ 12,5 fica com 7,36 − 2,51 = 4,85 ≥ 4,00 (com os lados de Ae da 1ª volta, φℓ = 10,
+    0,12 × 0,42: 7,36 − 2,344·1,08 = 4,83)."""
     r = calcular(dados())
     assert r.transversal.texto() == "φ5 c/12" and r.transversal.governa == "18.4.3" and r.ok and not r.pendencias
     r = calcular(dados(t=10.0, estribo_mm=None))
-    assert (r.escolha.arranjo.nx, r.escolha.arranjo.ny, r.escolha.arranjo.bitola_mm) == (2, 3, 10.0)
     assert (r.transversal.phi_t, r.transversal.s) == (5.0, 60.0) and r.transversal.ok
-    assert not r.ok and "17.7.1.2" in r.pendencias[0]
+    ae = 0.1175 * 0.4175
+    asl_ue = 10 / (2 * ae * 500_000 / 1.15)
+    a_u, (lx, ly) = r.torcao_no_arranjo["C1"]
+    # lados de Ae: os maiores entre as voltas (a 1ª, com φℓ = 10: 0,12 × 0,42), a favor da segurança
+    assert (a_u, lx, ly) == pytest.approx((asl_ue, 0.12, 0.42), rel=1e-9)
+    assert (r.escolha.arranjo.nx, r.escolha.arranjo.ny, r.escolha.arranjo.bitola_mm) == (2, 3, 12.5)
+    assert r.escolha.arranjo.area - asl_ue * 2 * (0.12 + 0.42) >= 4.0e-4        # 7,36 − 2,53 = 4,83 ≥ 4,00 cm²
+    recusas = {a.descricao(): m for a, m in r.escolha.recusados}
+    assert "17.7.1.2" in recusas["6 φ 10 (2 por face em x, 3 por face em y)"]
+    assert r.ok and not r.pendencias
+
+
+def test_torcao_minima_com_bitola_menor_no_fim():
+    """Achado do revisor (U.10b2a): com a Asl mínima governando (T pequeno), Asl/ue não muda com φℓ, mas ue sim; se o
+    arranjo final tem φℓ menor que o da volta anterior, Ae cresce e a Asl total também. A Asl descontada tem de cobrir
+    a exigida em cada face: (Asl/ue)·lado ≥ a do estribo final nos dois lados."""
+    r = calcular(dados(my_topo=54.0, my_base=54.0, t=2.0, estribo_mm=None))
+    c = r.transversal.combinacoes[0].torcao
+    a_u, (lx, ly) = r.torcao_no_arranjo["C1"]
+    a_e = max(c.asl_ue, c.asl_ue_min)
+    assert a_u * lx >= a_e * c.lados[0] - 1e-12 and a_u * ly >= a_e * c.lados[1] - 1e-12
+    assert 2 * (c.lados[0] + c.lados[1]) == pytest.approx(c.ue, rel=1e-12)
+    assert not r.pendencias

@@ -232,7 +232,9 @@ class JanelaCalculadoraPilar(QDialog):
                          f"<td>{_n(calc.momentos_globais(v.secao)[0] / km)}</td>"
                          f"<td>{_n(calc.momentos_globais(v.secao)[1] / km)}</td>"
                          f"<td>{_n(v.aproveitamento, 3)}</td></tr>" for v in mostradas)
-        partes.append("<h4>Seções verificadas (2ª ordem local, 15.8; momento mínimo, 11.3.3.4.3)</h4>"
+        sem_asl = " — aproveitamento sem a Asl de torção (17.7.1.2)" if r.torcao_no_arranjo else ""
+        partes.append("<h4>Seções verificadas (2ª ordem local, 15.8; momento mínimo, 11.3.3.4.3)"
+                      f"{sem_asl}</h4>"
                       f"<table cellspacing=0 cellpadding=3 border=1><tr><th>Seção</th><th>Nd ({uf})</th>"
                       f"<th>Mx ({um})</th><th>My ({um})</th><th>Aproveitamento</th></tr>{linhas}</table>")
         if e.recusados:
@@ -250,7 +252,8 @@ class JanelaCalculadoraPilar(QDialog):
             if c.torcao is not None:
                 t = c.torcao
                 partes.append(f"<p><b>T</b> = {_n(t.tsd / km)} {um}: TRd2 = {_n(t.trd2 / km)} {um}; "
-                              f"A90/s = {_n(t.a90_s * 1e4)} cm²/m por ramo; Asl = {_n(t.asl_total * 1e4)} cm²; "
+                              f"A90/s = {_n(t.a90_s * 1e4)} cm²/m por ramo; Asl = {_n(t.asl_total * 1e4)} cm² "
+                              "(descontada das barras na verificação do arranjo, 17.7.1.2); "
                               f"VSd/VRd2 + TSd/TRd2 = {_n(c.interacao_x, 3)} (x), {_n(c.interacao_y, 3)} (y)"
                               "</p>")
         for phi, motivo in tr.recusadas:

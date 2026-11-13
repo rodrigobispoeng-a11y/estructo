@@ -47,21 +47,38 @@ class ResultadoPilar:
     solicitacoes: tuple             # [(nome, N, Mx1, My1, Mx, My)] para o visualizador, sistema do núcleo
     taxa: float = 0.0               # As/Ac
     transversal: object = None      # transversal.EstriboLance (U.10c2)
+    torcao_no_arranjo: dict = field(default_factory=dict)   # {combinação: (Asl/ue, (lx, ly))} descontado no arranjo
 
     @property
     def pendencias(self) -> list[str]:
         """O que o cálculo ainda não cobre e impede o "atende"."""
         out = []
         if self.transversal is not None and self.transversal.asl_torcao > 0.0:
-            asl = f"{self.transversal.asl_torcao * 1e4:.2f}".replace(".", ",")
-            out.append(f"armadura longitudinal de torção (Asl = {asl} cm²) ainda "
-                       "não somada à de flexão na zona tracionada (17.7.1.2; D-239)")
+            falta = [c.combinacao for c in self.transversal.combinacoes
+                     if c.torcao is not None and not _cobre(self.torcao_no_arranjo.get(c.combinacao), c.torcao)]
+            if falta:
+                out.append("armadura longitudinal de torção do estribo adotado maior que a descontada no arranjo "
+                           f"em {', '.join(falta)} (17.7.1.2; D-239)")
         return out
 
     @property
     def ok(self) -> bool:
         return (self.escolha.resultado.ok and self.cortante_x.ok_biela and self.cortante_y.ok_biela
                 and (self.transversal is None or self.transversal.ok) and not self.pendencias)
+
+
+def _exigida(t) -> tuple[float, tuple[float, float]]:
+    """(Asl/ue com a mínima, lados de Ae) de uma `transversal.Torcao`."""
+    return max(t.asl_ue, t.asl_ue_min), t.lados
+
+
+def _cobre(usada, t) -> bool:
+    """A Asl descontada cobre a exigida em cada face: (Asl/ue)·lado, nos dois lados (17.7.1.2)."""
+    if usada is None:
+        return False
+    a_u, (lx, ly) = usada
+    a_e, (ex, ey) = _exigida(t)
+    return a_u * lx >= a_e * ex - 1e-12 and a_u * ly >= a_e * ey - 1e-12
 
 
 def momentos_globais(secao_lance) -> tuple[float, float]:
@@ -97,9 +114,9 @@ def calcular(d: DadosPilar) -> ResultadoPilar:
     o = d.opcoes
     phi_t = d.estribo_mm if d.estribo_mm is not None else min(o.bitolas_estribo)
 
-    def arranjo_e_estribo(phi_t, bitolas_t):
+    def arranjo_e_estribo(phi_t, bitolas_t, torcao=None):
         escolha = menor_arranjo(lance, esf, 0.0, metodo=d.metodo, cobrimento=d.cobrimento, estribo_mm=phi_t,
-                                **o.kw_arranjo())
+                                torcao=torcao, **o.kw_arranjo())
         sol = solicitacoes_transversais(escolha.resultado.verificadas, esf)
         trans = estribo_do_lance(sol, b=d.b, h=d.h, phi_l=escolha.arranjo.bitola_mm, cobrimento=d.cobrimento,
                                  fck=d.fck, **{**o.kw_estribo(), "bitolas_t": bitolas_t})
@@ -110,6 +127,19 @@ def calcular(d: DadosPilar) -> ResultadoPilar:
     if d.estribo_mm is None and trans.phi_t is not None and trans.phi_t != phi_t:
         phi_t = trans.phi_t
         escolha, trans = arranjo_e_estribo(phi_t, (phi_t,))
+    # U.10b2a: a Asl de torção (17.7.1.2) sai das barras na verificação do arranjo. A Asl depende de Ae, que depende
+    # de φℓ; repete-se até a Asl descontada cobrir a do estribo final (no máximo 4 vezes; senão fica a pendência).
+    torcao = {}
+    for _ in range(4):
+        exigida = {c.combinacao: c.torcao for c in trans.combinacoes if c.torcao is not None}
+        if all(_cobre(torcao.get(k), t) for k, t in exigida.items()):
+            break
+        for k, t in exigida.items():
+            # o maior já exigido em Asl/ue e em cada lado de Ae: a Asl por face nunca diminui entre as voltas
+            a_e, (ex, ey) = _exigida(t)
+            a_u, (lx, ly) = torcao.get(k, (0.0, (0.0, 0.0)))
+            torcao[k] = (max(a_e, a_u), (max(lx, ex), max(ly, ey)))
+        escolha, trans = arranjo_e_estribo(phi_t, (phi_t,), torcao)
     phi_l = escolha.arranjo.bitola_mm
     estribo = estribo_18_4_3(phi_l, min(d.b, d.h), phi_t_mm=phi_t)
     # cortante em x: plano x-z, altura b, largura h, momento My; em y: plano y-z, altura h, largura b, momento Mx.
@@ -126,4 +156,4 @@ def calcular(d: DadosPilar) -> ResultadoPilar:
     # extremos as duas coincidem)
     sol = tuple((f"{v.secao.estacao} ({v.secao.combinacao})", v.secao.n, v.secao.mx, v.secao.my, v.secao.mx,
                  v.secao.my) for v in verificadas)
-    return ResultadoPilar(escolha, estribo, cx, cy, sol, escolha.arranjo.area / (d.b * d.h), trans)
+    return ResultadoPilar(escolha, estribo, cx, cy, sol, escolha.arranjo.area / (d.b * d.h), trans, torcao)

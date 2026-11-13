@@ -55,7 +55,8 @@ def test_entrada_sem_solucao_mostra_o_erro(qtbot):
 
 
 def test_torcao_e_estribo_automatico(qtbot):
-    """U.10c2: o campo T e o estribo "automático" chegam ao núcleo; a torção mostra a pendência da Asl (D-239)."""
+    """U.10c2: o campo T e o estribo "automático" chegam ao núcleo; U.10b2a: a Asl de torção sai das barras e o
+    arranjo cresce para 6 φ 12,5 (contas em test_pilar_calculadora)."""
     j = JanelaCalculadoraPilar()
     qtbot.addWidget(j)
     for campo, v in ((j.le_x, 2.0), (j.le_y, 2.0), (j.mx_topo, -5.0), (j.my_topo, 5.0), (j.mx_base, 5.0),
@@ -69,4 +70,5 @@ def test_torcao_e_estribo_automatico(qtbot):
     d = j.dados()
     assert d.estribo_mm is None and d.t == 10.0
     texto = j.saida.toPlainText()
-    assert "φ5 c/6" in texto and "TRd2" in texto and "Pendente" in texto and "NÃO atende" in texto
+    assert "φ5 c/6" in texto and "TRd2" in texto and "descontada das barras" in texto     # U.10b2a: sem pendência
+    assert "Pendente" not in texto and "Atende" in texto and "6 φ 12,5" in texto

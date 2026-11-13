@@ -21,4 +21,6 @@ Responda **APROVADO** ou **REPROVADO** com lista objetiva:
    `LAYERST.DAT` real, credenciais, texto de norma. Dependências novas têm licença registrada e
    compatível com uso comercial fechado (sem GPL/AGPL).
 7. O item cumpre o ROADMAP e o PLANEJAMENTO, nem menos, nem funcionalidade inventada. Item
-   `[validação]` não foi marcado `[x]` sem a resposta do Eng. Rodrigo em PROGRESSO.
+   `[validação]` não foi marcado `[x]` sem a resposta do Eng. Rodrigo registrada no progresso
+   (`docs/progresso/` ou, para entradas antigas, `PROGRESSO.md`). Entrada nova do diário e dúvida nova vão em
+   arquivo próprio (`docs/progresso/`, `docs/duvidas/`), nunca no topo de `PROGRESSO.md` ou `DUVIDAS.md`.

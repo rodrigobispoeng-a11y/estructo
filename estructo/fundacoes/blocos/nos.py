@@ -2,7 +2,7 @@
 Sem Qt; kN, m, kPa (φ em mm, como na norma).
 
 Classe de cada nó pelo número de barras de aço tracionadas que nele se ancoram (22.3.2): nenhuma → CCC (fcd1),
-uma → CCT (fcd3), duas ou mais → CTT (fcd2). Hipótese conservadora da D-240: o nó da estaca com dois tirantes (bloco
+uma → CCT (fcd3), duas ou mais → CTT (fcd2). Critério decidido na D-240 (Eng. Rodrigo, 12/11/2026): o nó da estaca com dois tirantes (bloco
 de 4 estacas, por exemplo) é CTT; parte da literatura o trata como CCT.
 Tensão do nó: a maior entre a tensão de contato (força vertical externa do nó sobre a área da sub-região do pilar ou da
 estaca) e as tensões das bielas na extremidade do nó (V/(A·sen²θ), repartida pela componente vertical, Blévot; ver
@@ -171,7 +171,7 @@ def verificar(res: ResultadoBT, bloco: Bloco, phi_tirante: float = 20.0, phi_arr
         avisos.append(f"ancoragem não verificada aqui ({len(sem_verificar)} barra(s): tirante superior e tirantes entre "
                       "arranques): fica para o Q.6")
     if any(n.classe == "CTT" and n.tipo == "estaca" for n in saida_nos):
-        avisos.append("nó de estaca com dois ou mais tirantes tratado como CTT (fcd2), hipótese conservadora (D-240)")
+        avisos.append("nó de estaca com dois ou mais tirantes tratado como CTT (fcd2), critério do projeto (D-240)")
     if any(r.barra.tipo == "arranque" for r in res.barras):
         avisos.append("arranque: φ e força provisórios até o dimensionamento do pilar (D-204, Q.5d3)")
     return ResultadoNos(tuple(saida_nos), tuple(ancs), tuple(avisos))

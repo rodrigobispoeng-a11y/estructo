@@ -6,55 +6,47 @@ pendências. Itens `[validação]` terminam com `AGUARDA VALIDAÇÃO: ...`; a re
 
 ---
 
-## 12/11/2026 — M.2b2, prévia fantasma das propostas da IA e Arquivo › Opções › IA (ADR-0008)
+## 13/11/2026 — Q.4e: desaprumo como o TQS combina (D-215)
 
-- `estructo/mcp/previa.py` (sem Qt): a diferença proposta é aplicada numa cópia profunda do projeto; da cópia saem os
-  contornos por pavimento (os mesmos da planta, e a silhueta da volumetria) e os prismas do 3D; os contornos do que
-  seria apagado saem do modelo aberto. O projeto aberto não muda. `Sessao.previa(ident)`.
-- Painel Propostas da IA: a proposta selecionada aparece tracejada em azul na planta (vermelho para o que seria
-  apagado) e translúcida no 3D; aceitar, recusar ou trocar de projeto tira a prévia. Depois de executada, o que a IA
-  criou ou mudou fica selecionado (realce) até a próxima ação do engenheiro.
-- Arquivo › Opções › aba IA (MCP): "servidor MCP ligado" (liga já e ao abrir cada projeto; desligado por padrão) e o nível inicial
-  (Proposta por padrão), gravados nas preferências; valor inválido volta ao padrão.
-- Pedido da IA com menu aberto ou botão do mouse apertado (arrasto) é recusado com a razão, como já era com diálogo
-  modal; nada muda no modelo.
-- Testes: `tests/test_mcp_m2a.py` (+2, prévia de criar caixa 2 × 1 × 1 m e de mover/apagar, contornos à mão) e
-  `tests/test_mcp_m2b.py` (+5: prévia e realce na planta, opções gravadas e ligar ao abrir, só o que mudou no diálogo,
-  fechar o painel, menu e arrasto).
-  Capturas `docs/capturas/M2b2-previa-ia.png` (caixa proposta ao lado do prédio, planta e 3D) e
-  `docs/capturas/M2b2-previa-ia-apagar.png` (viga V2 que seria apagada, pontilhada em vermelho).
-- Revisor: reprovado na 1.ª rodada. (1) Prévia de proposta obsoleta (a IA propõe apagar o que o engenheiro já
-  apagou) soltava `StopIteration`: agora proposta de outra revisão não tem prévia e diferença que não cabe no modelo vira
-  recusa. (2) Gravar qualquer opção trocava o nível escolhido no painel: agora só o que mudou no diálogo vale. (3) A
-  opção não ligava nem desligava na hora: marcar liga já (com projeto aberto) e ao abrir cada projeto; desmarcar
-  desliga. O que some na planta passou a ter traço pontilhado e hachura (não só a cor); fechar o painel tira a prévia.
-  Testes novos para os quatro casos.
-- Pendências (sugestões do revisor, não bloqueiam): o 3D não mostra o que seria apagado e usa o mesmo canal da prévia
-  do lançamento (J.2g), com a cor dela; a prévia não se refaz quando o engenheiro edita com a proposta selecionada
-  (só ao trocar de linha ou a cada pedido da IA); o realce dura até a próxima seleção. Próximo: M.2c.
+- Resultado da rodada CT-D1-0 do TQS (repassado pelo coordenador): desaprumo com ψ = 1 em todas as combinações,
+  inclusive com vento, em todos os pares de direção; Desaprumo n com a direção do Vento n.
+- `cargas.py`: as opções horizontais passam a ser (vento, desaprumo) com todos os pares; o vento segue como ação
+  variável (γq ou γq·ψ0) e o desaprumo entra com γq·1,0 no ELU e 1,0 na característica; fora do serviço como antes.
+- `tqs/esforcos_fundacao.py`: título "Desaprumo (n)" sem ângulo é reconhecido e recebe a direção do "Vento (n)".
+- Testes: `test_desaprumo_com_psi_1_em_todos_os_pares` (conta à mão no cabeçalho) substitui o teste de pareamento pela
+  direção, que deixou de ser o critério; `test_desaprumo_herda_a_direcao_do_vento_de_mesmo_numero`.
+- Pendência: sinal de Mz (D-215, item 3), quando vier o ESFORCOS-ATUANTES de uma rodada.
 
-## 12/11/2026 — M.2b1, servidor MCP na janela do Estructo (ADR-0008)
+## 12/11/2026 — Q.6b: armadura de pele (laterais e topo) por Araújo (2012)
 
-- `estructo/mcp/http_local.py`: o servidor MCP por HTTP só em 127.0.0.1, porta livre na hora, token aleatório por
-  sessão (`Authorization: Bearer`, 401 sem ele), proteção de Host e Origin do SDK; porta e token num arquivo da pasta do
-  usuário (0600), apagado quando o servidor para.
-- `estructo_ui/mcp_sessao.py`: o despachante passa cada pedido para o thread da interface e espera; a diferença da IA
-  entra pelo `ComandoDominio` na pilha do pavimento dela, com a origem "IA: <cliente>" (Ctrl+Z desfaz); o desfazer
-  pela própria IA fica desligado com tela. Barra de estado "IA: desligada" ou "IA: <nível> · n propostas", com menu
-  Ligar/Desligar; painel Propostas da IA com o nível (escolha do engenheiro), aceitar e recusar. Desligado por padrão;
-  para com a janela. A sessão segue o projeto aberto (trocar de projeto descarta as propostas do anterior).
-- Latência medida aqui (contêiner Linux, 20 chamadas por HTTP com a passagem ao thread da interface): 48 ms por leitura
-  e 56 ms por proposta, dentro dos 100 ms do ADR; medir de novo no Predator.
-- Testes: `tests/test_mcp_m2b.py` (5), com o cliente MCP num thread por HTTP: proposta, aceite no painel e Ctrl+Z,
-  recusa, Execução direta, nível Leitura, token errado, arquivo de conexão. Captura `docs/capturas/M2b-propostas-ia.png`.
-- Revisor: reprovado na 1.ª rodada (desligar com pedido na fila travava a tela 10 s). Corrigido: o despachante cancela
-  na hora o que ainda não começou; pedido com diálogo modal aberto é recusado; o arquivo de conexão só é apagado por
-  quem o gravou; troca de projeto descarta as propostas. Testes novos para isso e para Host/Origin de fora (421/403).
-- A passagem ao thread da interface passou de sinal enfileirado para uma fila atendida por um `QTimer` (5 ms) enquanto
-  o servidor está ligado: o teste do despachante falhava de vez em quando na suíte paralela (o pedido emitido de um
-  thread de fora não chegava). Depois disso, três suítes completas seguidas verdes.
-- Pendências: M.2b2 (prévia fantasma e realce; Arquivo › Opções › IA) e M.2c.
+- Pedido do Eng. Rodrigo em 12/11/2026: "armadura lateral siga o artigo do José Milton de Araújo" (PDF enviado na
+  thread, fica fora do repositório).
+- `estructo/fundacoes/blocos/pele.py`: procedimento da seção 7 do artigo (largura e espessura equivalentes, ΔT e ΔTcr,
+  malha de 2 cm²/m sem risco; com risco, As,min = ho·fctm(tr)/fyd e As de abertura de fissuras pelo CEB/90, adotando o
+  maior). `complementares.calcular` devolve `pele` para todo bloco; consumo de cimento 400 kg/m³ e wk 0,2 mm como
+  hipóteses (D-241).
+- Testes: `tests/test_blocos_pele.py` (contas à mão dos exemplos 1 e 2, com os valores arredondados do artigo como
+  conferência) e o caso no `test_blocos_complementares.py`.
+- Pendências: consumo de cimento e wk nos critérios do edifício; mostrar no visualizador (Q.8b) e detalhar no DXF (Q.9).
 
+## 12/11/2026 — D-240 respondida
+
+- VALIDADO por Eng. Rodrigo em 12/11/2026: "d-240: mantenha a atual". O nó da estaca com dois ou mais tirantes segue
+  como CTT (fcd2); o aviso do `nos.py` passa a citar critério do projeto em vez de hipótese.
+
+## 12/11/2026 — Q.6a: armaduras complementares e pressão de contato sob o pilar
+
+- `estructo/fundacoes/blocos/complementares.py`: malha de distribuição de 20 % das trações em cada direção
+  (22.7.4.1.2, total = Σ T·|u| dos tirantes inferiores tracionados, As = 0,20·T/fyd), exigência de suspensão
+  (22.7.4.1.3: distribuição acima de 25 % ou espaçamento entre estacas vizinhas acima de 3h), laterais e superior
+  obrigatórias com estacas colineares (22.7.4.1.5) e pressão de contato sob cada pilar (21.2.1, pedida pela 22.7.3):
+  σ máxima da flexão composta elástica ≤ fcd·√(Ac1/Ac0) ≤ 3,3·fcd, com Ac1 = pilar ampliado no próprio centroide
+  até o contorno do bloco.
+- Testes: `tests/test_blocos_complementares.py` (contas à mão no cabeçalho de cada teste).
+- Hipóteses conservadoras e lacunas da norma na D-241 (parcela de carga da suspensão, quantidade das laterais e da
+  superior, tensão não uniforme pela σ máxima, retângulo com lados em proporção maior que 2 sem aumento).
+- Pendências do Q.6: geotecnia G2 a G4, arranque na altura do bloco, fendilhamento, estaca tracionada, geometria
+  mínima, travamento (D-210), fissuração; mostrar o Q.6a no visualizador (Q.8b).
 ## 12/11/2026 — S.3c-3: molas G7 na fundação
 
 - No .GRE da Fundação (pasta privada), os 12 pilares têm Z = E·A/1,0 e giros com Σ = 1/1,0: lance fictício de 1,0 m

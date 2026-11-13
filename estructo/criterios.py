@@ -361,6 +361,11 @@ CATALOGO: tuple[DefinicaoCriterio, ...] = (
                       (10.0, 12.5, 16.0, 20.0, 22.0, 25.0, 32.0, 40.0), 0.0, 0.0, "adimensional",
                       "18.4.2.1 e NBR 7480 (D-228)", ("escritório", "edifício"), ("dimensionamento de pilares",),
                       tipo="lista", opcoes=(10.0, 12.5, 16.0, 20.0, 22.0, 25.0, 32.0, 40.0)),
+    # U.10b2b: cantos com bitola maior que as intermediárias (0 = todas as barras com a mesma bitola)
+    DefinicaoCriterio("pilares_bitolas_mistas_saltos",
+                      "Pilares: bitolas mistas no arranjo: cantos até n bitolas da lista acima das intermediárias "
+                      "(0 = bitola única)", "Pilares: armadura longitudinal", 0, 0, 3, "adimensional",
+                      "18.4.2.2 e critério de detalhamento (U.10b2b, D-228)", _TODOS, ("dimensionamento de pilares",)),
     # U.10c2: estribo do lance (φt ≥ 5 mm e ≤ bw/10 conferidos no motor; s arredondado para baixo no passo)
     DefinicaoCriterio("pilares_bitolas_estribos",
                       "Pilares: bitolas de estribo para a escolha do estribo do lance (mm)",
@@ -608,6 +613,7 @@ _ELEMENTOS = {
     "pilares_emenda_traspasse": ("Pilares",),
     "pilares_tolerancia_vertice": ("Pilares",),
     "pilares_bitolas_longitudinais": ("Pilares",),
+    "pilares_bitolas_mistas_saltos": ("Pilares",),
     "pilares_bitolas_estribos": ("Pilares",),
     "pilares_passo_espacamento_estribos": ("Pilares",),
     **{k: ("Fundações",) for k in ("blocos_espacamento_min_d", "blocos_folga_borda", "blocos_eficiencia_grupo",

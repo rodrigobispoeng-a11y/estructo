@@ -26,6 +26,7 @@ def test_criterio_aparece_em_cada_elemento_que_afeta():
                                           "pilares_alfa_b_caso_d", "pilares_m1d_min_altera_mb", "pilares_m1d_min_parcela_fixa",
                                           "pilares_m1d_min_parcela_h", "pilares_gama_f_max_m0", "pilares_emenda_traspasse",
                                           "pilares_tolerancia_vertice", "pilares_bitolas_longitudinais",   # U.10e
+                                          "pilares_bitolas_mistas_saltos",            # U.10b2b
                                           "pilares_bitolas_estribos", "pilares_passo_espacamento_estribos",   # U.10c2
                                           "pilares_mapa_cores_tensoes"]               # aparência do visualizador
     assert cr.da_categoria("Análise") == ["gama_f",
@@ -90,7 +91,7 @@ def _projeto_dois_edificios():
 def test_arvore_separa_por_elemento(qtbot):
     j = _janela(qtbot, _projeto_dois_edificios())
     textos = [j.itens_categoria[c].text(0) for c in cr.CATEGORIAS]
-    assert textos[2] == "Vigas (18)" and textos[3] == "Pilares (26)"   # U.10e (8 opções do pilar), U.10c2 (2: estribos), mapa de cores do pilar; K.2, K.2b, K.3, J.15o (viga × viga), K.3d7a e K.3d6a; S.3g (P1 em vigas e pilares, molas da base, J, G11)
+    assert textos[2] == "Vigas (18)" and textos[3] == "Pilares (27)"   # U.10b2b (bitolas mistas), U.10e (8 opções do pilar), U.10c2 (2: estribos), mapa de cores do pilar; K.2, K.2b, K.3, J.15o (viga × viga), K.3d7a e K.3d6a; S.3g (P1 em vigas e pilares, molas da base, J, G11)
     assert "Plotagem (vazio)" in textos
     j.mostrar_categoria("Pilares")
     assert j.visiveis() == cr.da_categoria("Pilares")                  # a árvore mostra a lista da categoria

@@ -259,6 +259,8 @@ Perguntas de produto ainda abertas no PLANEJAMENTO (seção 21): tipo de acesso 
   como parâmetro (padrão: as barras CA-50 da NBR 7480 a partir de 10 mm, até a lista do escritório; emenda por traspasse
   em cada lance considerada no As,máx); empate de peso fica com menos
   barras. Uniformização entre lances ainda não feita.
+- U.10b2b (13/11): bitolas mistas no retângulo (cantos maiores) como critério `pilares_bitolas_mistas_saltos`,
+  padrão 0 (bitola única) até a decisão do Eng. Rodrigo.
 - Estado: Aberta.
 
 ## D-227 — "M1d,mín altera MB" e envoltória mínima com 2ª ordem (caso d respondido, 12/11/2026, U.5)

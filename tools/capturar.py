@@ -60,6 +60,18 @@ def criar(nome: str):
         tela.recalcular()
         tela.resize(1300, 900)
         return tela
+    if nome == "calculadora_pilar_mistas":     # U.10b2b: cantos com bitola maior (critério com 1 salto)
+        from dataclasses import replace
+
+        from estructo_ui.janelas.calculadora_pilar import JanelaCalculadoraPilar
+        tela = JanelaCalculadoraPilar(perfil="TQS")
+        tela.opcoes = replace(tela.opcoes, saltos_canto=1)
+        for campo, v in (("n", 900.0), ("mx_topo", -120.0), ("my_topo", 10.0), ("mx_base", 60.0),
+                         ("my_base", -5.0), ("vy", 40.0)):
+            getattr(tela, campo).definir_valor(v)
+        tela.recalcular()
+        tela.resize(1300, 900)
+        return tela
     if nome == "bloco":                         # Q.8a: visualizador do bloco isolado com o exemplo de 4 estacas
         from estructo_ui.blocos.visualizador import exemplo
         tela = exemplo()

@@ -27,11 +27,16 @@ jobs:
     # Runner próprio no Predator do Eng. Rodrigo (Windows 11), decisão de 12/11/2026:
     # a cota de minutos do GitHub esgotou com o volume das frentes.
     runs-on: [self-hosted, Windows, X64]
-    # 13/11/2026: a suíte serial chegou a 55–75 min com 4 runners juntos; com -n 4 e sem os lentos
+    # 13/11/2026: a suíte serial chegou a 55–75 min com 4 runners juntos; com -n 3 e sem os lentos
     # no PR ela cai para bem menos. 60 dá folga ao main, que roda tudo.
     timeout-minutes: 60
     env:
       QT_QPA_PLATFORM: offscreen
+      # 13/11/2026: com 4 runners × vários processos de teste, cada processo abria um thread do OpenBLAS por núcleo
+      # e faltou memória no Predator. Um thread por processo basta (o paralelismo vem do -n).
+      OPENBLAS_NUM_THREADS: "1"
+      OMP_NUM_THREADS: "1"
+      MKL_NUM_THREADS: "1"
     # cmd em vez de PowerShell: no Predator a política de execução bloqueia scripts .ps1
     # (o actions/setup-python falhou por isso). Usa o Python 3.13 já instalado na máquina.
     defaults:
@@ -43,18 +48,18 @@ jobs:
       - run: .venv-ci\Scripts\python -m pip install -r requirements-dev.txt
       # Pasta temporária do pytest dentro da pasta do runner: com vários runners na mesma
       # máquina, cada execução usa a sua (o padrão seria %TEMP%\pytest-of-<usuário>, comum a todas).
-      # Testes em paralelo (pytest-xdist, 4 processos). No PR pula os marcados como lentos
+      # Testes em paralelo (pytest-xdist, 3 processos por runner: 4 runners × 3 cabem na memória do Predator). No PR pula os marcados como lentos
       # (lista em tests/conftest.py); no main roda a suíte inteira, inclusive os lentos.
       # Os marcados como "serial" (falham com xdist no Windows) rodam depois, num processo só.
       - name: pytest (PR, sem os lentos)
         if: github.event_name == 'pull_request'
-        run: .venv-ci\Scripts\python -m pytest -q -n 4 -m "not lento and not serial" --basetemp="%RUNNER_TEMP%\pytest"
+        run: .venv-ci\Scripts\python -m pytest -q -n 3 -m "not lento and not serial" --basetemp="%RUNNER_TEMP%\pytest"
       - name: pytest (PR, testes seriais)
         if: github.event_name == 'pull_request'
         run: .venv-ci\Scripts\python -m pytest -q -m "serial and not lento" --basetemp="%RUNNER_TEMP%\pytest"
       - name: pytest (main, suíte completa)
         if: github.event_name != 'pull_request'
-        run: .venv-ci\Scripts\python -m pytest -q -n 4 -m "not serial" --basetemp="%RUNNER_TEMP%\pytest"
+        run: .venv-ci\Scripts\python -m pytest -q -n 3 -m "not serial" --basetemp="%RUNNER_TEMP%\pytest"
       - name: pytest (main, testes seriais)
         if: github.event_name != 'pull_request'
         run: .venv-ci\Scripts\python -m pytest -q -m "serial" --basetemp="%RUNNER_TEMP%\pytest"

@@ -19,6 +19,16 @@ def tema_do_aplicativo(qapp):
 
 
 @pytest.fixture(autouse=True)
+def apagar_janelas_fechadas():
+    """O pytest-qt fecha as janelas do teste com deleteLater, mas o Qt só apaga de fato quando o laço de eventos
+    processa os DeferredDelete, o que processEvents não faz. Sem isto, cada processo de teste acumulava as janelas
+    de todos os testes anteriores (13/11/2026: 1,4 a 4,5 GB por processo, falta de memória no Predator)."""
+    yield
+    from PySide6.QtCore import QCoreApplication, QEvent
+    QCoreApplication.sendPostedEvents(None, QEvent.Type.DeferredDelete)
+
+
+@pytest.fixture(autouse=True)
 def configuracoes_isoladas(tmp_path, monkeypatch):
     """Nenhum teste grava no layout real do usuário (registro do Windows)."""
     arquivo = str(tmp_path / "usuario.ini")

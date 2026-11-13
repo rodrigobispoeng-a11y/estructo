@@ -41,6 +41,7 @@ from estructo.modelo import pavimento_tipo as pt
 MOTIVO = {"PP": "peso_proprio", "Permanente": "cargas_lancadas", "Variável": "cargas_lancadas"}
 CORRECAO_GRANDE = 0.5        # |f − 1| acima disso, aviso (a malha cobre mal a laje)
 PASSO_LINHA = 0.05           # m, pedaço máximo da carga linear na laje (K.4d)
+TRECHO_MINIMO = 1.0e-6        # m, pedaço de carga parcial mais curto que isto fica no resto (o trecho arredonda a 9 casas)
 
 
 def carregar_grelha(projeto, edificio, snap: ct.AnalysisSnapshot, pavimento_id: str,
@@ -165,10 +166,12 @@ def _cargas_das_escadas(projeto, edificio, snap, geo, grelha, vigas, diag,
             if total == 0.0:
                 continue
             origem = (ct.OrigemAnalitica(p.escada_id, p.revisao, "carga", None, p.ocorrencia, 1, MOTIVO[caso]),)
-            for barra_id, fracao in partes:
+            for barra_id, fracao, trecho in partes:
                 _a, _b, comp = geo.trecho(barra_id)
-                saida.append(ct.CargaBarra(ct.id_curto("C", caso, barra_id, p.escada_id, p.ponta, p.ocorrencia), caso,
-                                           barra_id, (0.0, 0.0, -total * fracao / comp), origem))
+                largura = comp if trecho is None else trecho[1] - trecho[0]
+                saida.append(ct.CargaBarra(ct.id_curto("C", caso, barra_id, p.escada_id, p.ponta, p.ocorrencia,
+                                                       *_sufixo(trecho)), caso, barra_id,
+                                           (0.0, 0.0, -total * fracao / largura), origem, trecho))
     return saida
 
 
@@ -211,10 +214,12 @@ def balanco(snap: ct.AnalysisSnapshot) -> dict[str, tuple[float, float, float]]:
     saida = {c: [0.0, 0.0, 0.0] for c in som.CASOS}
     for c in snap.cargas:
         (xa, ya, _za), (xb, yb, _zb), comp = geo.trecho(c.barra_id)
-        f = -c.q[2] * comp
+        t0, t1 = (0.0, 1.0) if c.trecho is None or comp <= 0.0 else (c.trecho[0] / comp, c.trecho[1] / comp)
+        f = -c.q[2] * comp * (t1 - t0)
+        tm = (t0 + t1) / 2                            # S.3e: carga parcial no meio do trecho (a, b)
         saida[c.caso][0] += f
-        saida[c.caso][1] += f * (ya + yb) / 2
-        saida[c.caso][2] += f * (xa + xb) / 2
+        saida[c.caso][1] += f * (ya + (yb - ya) * tm)
+        saida[c.caso][2] += f * (xa + (xb - xa) * tm)
     return {c: tuple(v) for c, v in saida.items()}
 
 
@@ -321,49 +326,129 @@ def _distribuir_lineares(geo, laje, ocorrencia, barras, vigas, r, s: som.Somator
         partes, avisos = _partes_da_linha(geo, barras, vigas, pontos, f"{r.nome}, carga linear {k + 1}", laje.id)
         diag += avisos
         origem = (ct.OrigemAnalitica(laje.id, laje.revisao, "carga", None, ocorrencia, 1, MOTIVO[p.caso]),)
-        for barra_id, fracao in partes:
+        for barra_id, fracao, trecho in partes:
             _a, _b, comp = geo.trecho(barra_id)
-            saida.append(ct.CargaBarra(ct.id_curto("C", p.caso, barra_id, laje.id, p.parte, ocorrencia), p.caso,
-                                       barra_id, (0.0, 0.0, -p.total * fracao / comp), origem))
+            largura = comp if trecho is None else trecho[1] - trecho[0]
+            saida.append(ct.CargaBarra(ct.id_curto("C", p.caso, barra_id, laje.id, p.parte, ocorrencia, *_sufixo(trecho)),
+                                       p.caso, barra_id, (0.0, 0.0, -p.total * fracao / largura), origem, trecho))
     return saida
 
 
+def _sufixo(trecho):
+    """O trecho entra no ID só quando há (a carga de barra inteira mantém o ID de antes)."""
+    return () if trecho is None else (trecho,)
+
+
 def _partes_da_linha(geo, barras, vigas, pontos, nome, laje_id):
-    """(barra, fração) da carga uniforme na polilinha: pesos pela distância de cada pedaço às barras (da laje e das
-    vigas), corrigidos pelo fator linear que preserva a resultante e os momentos estáticos da linha (D-111). O raio é o
-    passo da malha da laje (comprimento mediano das barras dela)."""
+    """(barra, fração, trecho) da carga uniforme na polilinha. O pedaço sobre uma viga (dentro da largura dela) vai à
+    barra de viga da grelha como carga parcial no trecho exato, projetado no eixo dela (S.3e, D-184: como o TQS, que
+    lança a parede sobre a viga como carga na viga com as distâncias exatas; CT-D1, V26). O resto: pesos pela
+    distância de cada pedaço às barras da laje, corrigidos pelo fator linear que preserva a resultante e os momentos
+    estáticos dessa parte (D-111), trecho None. O raio é o passo da malha da laje (comprimento mediano das barras)."""
+    total = pg.comprimento(pontos)
+    das_vigas = {bid: geo.trecho(bid) for bid in vigas}
+    exatos: dict[str, list] = defaultdict(list)
+    resto = []
+    for (xa, ya), (xb, yb) in zip(pontos, pontos[1:]):
+        lt = math.hypot(xb - xa, yb - ya)
+        n = max(1, math.ceil(lt / PASSO_LINHA))
+        for i in range(n):
+            p0 = (xa + i / n * (xb - xa), ya + i / n * (yb - ya))
+            p1 = (xa + (i + 1) / n * (xb - xa), ya + (i + 1) / n * (yb - ya))
+            q = ((p0[0] + p1[0]) / 2, (p0[1] + p1[1]) / 2)
+            sobre = [bid for bid, (a, c, _l) in das_vigas.items()
+                     if pg.distancia_ponto_segmento(q, a[:2], c[:2]) <= vigas[bid] + pg.TOL]
+            cobertos = []                                    # partes do pedaço (0 a 1) que caem numa barra de viga
+            for bid in sorted(sobre):
+                a, c, comp = das_vigas[bid]
+                if comp <= 0.0:
+                    continue
+                u = ((c[0] - a[0]) / comp, (c[1] - a[1]) / comp)
+                t0 = (p0[0] - a[0]) * u[0] + (p0[1] - a[1]) * u[1]
+                t1 = (p1[0] - a[0]) * u[0] + (p1[1] - a[1]) * u[1]
+                if abs(t1 - t0) <= TRECHO_MINIMO:             # pedaço atravessado na viga: fica no resto
+                    continue
+                lo, hi = max(min(t0, t1), 0.0), min(max(t0, t1), comp)
+                if hi - lo <= TRECHO_MINIMO:
+                    continue
+                s0, s1 = sorted(((lo - t0) / (t1 - t0), (hi - t0) / (t1 - t0)))
+                for r0, r1 in _menos(s0, s1, cobertos):      # o que outra barra já levou não conta duas vezes
+                    a_, b_ = sorted((t0 + r0 * (t1 - t0), t0 + r1 * (t1 - t0)))
+                    if b_ - a_ <= TRECHO_MINIMO:
+                        continue
+                    cobertos.append((r0, r1))
+                    exatos[bid].append((a_, b_, lt / n * (r1 - r0) / total))
+            t = 0.0                                          # o que nenhuma barra de viga cobre vai ao resto
+            for c0, c1 in sorted(cobertos):
+                if c0 > t + 1e-12:
+                    resto.append(_entre(p0, p1, t, c0))
+                t = max(t, c1)
+            if t < 1.0 - 1e-12:
+                resto.append(_entre(p0, p1, t, 1.0))
+    saida = []
+    for bid in sorted(exatos):                               # junta os pedaços contíguos de cada barra
+        partes = sorted(exatos[bid])
+        lo, hi, w = partes[0]
+        for a_, b_, w_ in partes[1:]:
+            if a_ <= hi + 1e-9:
+                hi, w = max(hi, b_), w + w_
+            else:
+                saida.append((bid, w, (ct.arred(lo), ct.arred(hi))))
+                lo, hi, w = a_, b_, w_
+        saida.append((bid, w, (ct.arred(lo), ct.arred(hi))))
+    fracao_resto = 1.0 - sum(w for _b, w, _t in saida)
+    if fracao_resto < -1e-9:                                 # Σ frações = 1 (S.3e): nunca criar carga
+        raise RuntimeError(f"{nome}: carga linear sobre viga contada duas vezes")
+    if not resto or fracao_resto <= 1e-12:
+        return saida, []
+    partes, avisos = _partes_espalhadas(geo, barras, vigas, resto, nome, laje_id)
+    return saida + [(bid, f * fracao_resto, None) for bid, f in partes], avisos
+
+
+def _menos(s0, s1, cobertos):
+    """Partes de (s0, s1) fora da união dos intervalos `cobertos` (diferença de intervalos)."""
+    partes, t = [], s0
+    for c0, c1 in sorted(cobertos):
+        if c1 <= t or c0 >= s1:
+            continue
+        if c0 > t:
+            partes.append((t, c0))
+        t = max(t, c1)
+    if t < s1:
+        partes.append((t, s1))
+    return [(a, b) for a, b in partes if b - a > 1e-12]
+
+
+def _entre(p0, p1, t0, t1):
+    return ((p0[0] + t0 * (p1[0] - p0[0]), p0[1] + t0 * (p1[1] - p0[1])),
+            (p0[0] + t1 * (p1[0] - p0[0]), p0[1] + t1 * (p1[1] - p0[1])))
+
+
+def _partes_espalhadas(geo, barras, vigas, pedacos, nome, laje_id):
+    """(barra, fração) dos pedaços da linha fora das vigas: pesos pela distância de cada pedaço às barras da laje,
+    corrigidos pelo fator linear que preserva a resultante e os momentos estáticos (D-111)."""
     avisos = []
     comps = sorted(geo.trecho(b.id)[2] for b in barras)
     da_laje = {b.id: geo.trecho(b.id) for b in barras}
     das_vigas = {bid: geo.trecho(bid) for bid in vigas}
     trechos = {**da_laje, **das_vigas}
     raio = comps[len(comps) // 2] if comps else 0.0
-    total = pg.comprimento(pontos)
+    total = sum(math.dist(p0, p1) for p0, p1 in pedacos)
     pesos: dict[str, float] = defaultdict(float)
     sx = sy = 0.0
-    for (xa, ya), (xb, yb) in zip(pontos, pontos[1:]):
-        lt = math.hypot(xb - xa, yb - ya)
-        n = max(1, math.ceil(lt / PASSO_LINHA))
-        for i in range(n):
-            t = (i + 0.5) / n
-            q = (xa + t * (xb - xa), ya + t * (yb - ya))
-            w = lt / n / total
-            sx, sy = sx + w * q[0], sy + w * q[1]
-            sobre = {bid: pg.distancia_ponto_segmento(q, a[:2], c[:2]) for bid, (a, c, _l) in das_vigas.items()}
-            sobre = {bid: d for bid, d in sobre.items() if d <= vigas[bid] + pg.TOL}
-            if sobre:                     # pedaço sobre a viga: vai só às barras dela (a viga é que apoia a parede)
-                alvo = {bid: das_vigas[bid] for bid in sobre}
-            else:
-                alvo = da_laje
-            dist = {bid: pg.distancia_ponto_segmento(q, a[:2], c[:2]) for bid, (a, c, _l) in alvo.items()}
-            if not dist:
-                dist = {bid: pg.distancia_ponto_segmento(q, a[:2], c[:2]) for bid, (a, c, _l) in trechos.items()}
-            perto = {bid: 1.0 - d / raio for bid, d in dist.items() if raio > 0.0 and d < raio}
-            if not perto:
-                perto = {min(dist, key=lambda b: (dist[b], b)): 1.0}
-            soma = sum(perto.values())
-            for bid, v in perto.items():
-                pesos[bid] += w * v / soma
+    for p0, p1 in pedacos:
+        q = ((p0[0] + p1[0]) / 2, (p0[1] + p1[1]) / 2)
+        w = math.dist(p0, p1) / total
+        sx, sy = sx + w * q[0], sy + w * q[1]
+        dist = {bid: pg.distancia_ponto_segmento(q, a[:2], c[:2]) for bid, (a, c, _l) in da_laje.items()}
+        if not dist:
+            dist = {bid: pg.distancia_ponto_segmento(q, a[:2], c[:2]) for bid, (a, c, _l) in trechos.items()}
+        perto = {bid: 1.0 - d / raio for bid, d in dist.items() if raio > 0.0 and d < raio}
+        if not perto:
+            perto = {min(dist, key=lambda b: (dist[b], b)): 1.0}
+        soma = sum(perto.values())
+        for bid, v in perto.items():
+            pesos[bid] += w * v / soma
     meio = {bid: ((a[0] + c[0]) / 2 - sx, (a[1] + c[1]) / 2 - sy) for bid, (a, c, _l) in trechos.items()}
     m = [[0.0] * 3 for _ in range(3)]
     for bid, w in pesos.items():

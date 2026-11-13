@@ -586,10 +586,11 @@ dos apps da família como referência de aceite. Só DXF até o ADR da bibliotec
   - [ ] P.6d2 Documento da punção: planta, cotas, chamadas, croquis, tabela, resumo e notas
   - [ ] P.6d3 Módulo de punção no editor de armaduras de lajes (L.8), aberto pelo pilar sob a laje
   - [ ] P.6d4 [validação] Caso comparativo com o DXF do CalcPunc nas tolerâncias aceitas
-  - [ ] P.6e0 [validação] Referência do VigaCalc e proposta das frentes de vigas (`docs/vigas/PROPOSTA-VIGAS.md`,
+  - [x] P.6e0 [validação] Referência do VigaCalc e proposta das frentes de vigas (`docs/vigas/PROPOSTA-VIGAS.md`,
     D-280 a D-285): Fase V (concreto armado, G10V) e Fase W (protendidas, módulo de protensão, G13) separadas, aplicações
     «Viga» e «Viga protendida» abertas pelo duplo clique conforme `Viga.protendida`, sem a montagem de pranchas do app
-    (pranchas do P.7, DOC-15 a DOC-23): AGUARDA VALIDAÇÃO
+    (pranchas do P.7, DOC-15 a DOC-23). VALIDADO por Eng. Rodrigo em 13/11/2026 (03h59 UTC): recomendações
+    da D-280 a D-284 aceitas; o trabalho segue nas Fases V e W
 - [ ] P.6g (pedido de 12/11/2026 09h42) Aplicação Escadas: menu próprio de detalhamento e ajuste da armadura das
   escadas do modelo, aberto pela escada escolhida (tipo, degraus de concreto e camadas do K.9b4/K.9b5); armação proposta
   por tipo (lisa, plissada, espinha de peixe, em balanço), corte longitudinal, planta e tabela; ajustes manuais com
@@ -798,6 +799,53 @@ Começa com esforços digitados. Dúvidas D-220 a D-239. Exemplos resolvidos de 
 - [ ] U.14 Edição de armadura do pilar: arranjo na seção com verificação na hora, ferramentas de lâminas e faixas
 - [ ] U.15 Memorial do pilar com o método de cada número
 - [ ] U.16 [validação] Aceite do G10P: oráculos e edifícios de teste com pilares do TQS V22, tolerâncias aprovadas antes
+
+## Fase V — Vigas de concreto armado (gate G10V, D-280 a D-284, pedido de 13/11/2026)
+Proposta em `docs/vigas/PROPOSTA-VIGAS.md`. Motores do VigaCalc trazidos com os testes (D-281), esforços digitados e
+importados até o G06 (D-282), desenho pelo padrão TQS do app e aceite contra o DXF do VigaCalc (D-283). Pacote
+`estructo/vigas/`; aplicação «Viga» do editor. Dúvidas D-280 a D-299.
+- [x] V.1 `VigaEntrada` a partir do elemento do modelo (vãos face a face, apoios, mesa colaborante 14.6.2.2, furos) e
+  `EsforcoViga` com as três origens (digitado, importado do TQS, solver); oráculo à mão (`estructo/vigas/entrada.py`,
+  `esforcos.py`; 6 testes; apoio da ponta com a largura inteira do pilar pelo eixo prolongado)
+- [ ] V.1b Leitores das origens: esforços do solver por caso (Fase S) juntando as barras do eixo da viga e esforços
+  importados do TQS (G04T), com a conversão na borda (D-17); decidir se o diagrama pode cobrir o apoio da ponta
+  (s < 0 ou s > comprimento, a viga desenhada vai de `s_inicio` a `s_fim`)
+- [x] V.2 Seção: flexão retangular e T (motor do app, testes do Bastos), com o núcleo de seção como segundo cálculo
+  (`estructo/vigas/flexao.py` e `parametros.py`; 37 testes do app sem mudar oráculo e 4 da borda em kN e m e do
+  segundo cálculo, tolerância de 1,5 % fixada antes)
+- [x] V.3 Cortante, torção, suspensão e dobradas (17.4, 17.5, 18.3.6) (`estructo/vigas/cortante.py`, `torcao.py`, motor
+  do app sem mudar o cálculo; 26 testes do app; os 10 que passam pelo `viga.py` do app, inclusive dobradas, vêm com o V.5)
+- [x] V.4 ELS: fissuração e flecha (17.3), vibração (`estructo/vigas/els.py`, motor do app sem mudar o cálculo; 7 testes
+  do app; os 9 que passam pelo `viga.py` do app, inclusive vibração, contraflecha e ELS por tramo, vêm com o V.5).
+  D-287 (Eng. Rodrigo, 13/11/2026): o ELS é verificado pela grelha do pavimento, como no TQS, nunca na viga isolada;
+  o `els.py` fica como motor de seção (Mr, estádio II, rigidez equivalente, abertura de fissuras)
+- [ ] V.4b ELS pela grelha (D-287): flecha das vigas pelos deslocamentos da grelha nas combinações de serviço e
+  abertura de fissuras com os esforços de ELS da grelha por seção; rigidez fissurada da viga para a grelha não
+  linear, combinada com a frente Análise
+- [ ] V.5 Dimensionamento ao longo da viga: seções de cálculo, envoltória decalada (18.3.2.3), redistribuição (14.6.4.3)
+- [ ] V.6 Armação: posições, ancoragem nos apoios, corte das barras, estribos por trecho, porta-estribos, pele e furos,
+  como ferros inteligentes da Fase P
+- [ ] V.7 Documento da viga: elevação, barras rebatidas, estribos, cortes, forma do estribo, tabela e resumo; captura
+- [ ] V.8 Aplicação «Viga» no editor, aberta pelo duplo clique na viga não protendida; edição com reverificação,
+  reconciliação, Verificar e cadeado (DOC-17, DOC-22), miniatura na árvore (DOC-15)
+- [ ] V.9 Critérios de vigas na Central (P.8a)
+- [ ] V.10 3D das barras e interferências (Fase P, G03A)
+- [ ] V.11 [validação] Caso comparativo com o DXF do VigaCalc nas tolerâncias aceitas
+- [ ] V.12 Memorial da viga (7.4)
+
+## Fase W — Vigas protendidas (módulo de protensão, G13, D-280 e D-284)
+Monocordoalha engraxada, sem aderência, primeiro (D-284). Pacote `estructo/protensao/`, que depende de
+`estructo/vigas/` (nunca o contrário); aplicação «Viga protendida» (abas Diagramas, Cabos, Passiva, Detalhamento).
+Hipóteses herdadas do app na D-285.
+- [ ] W.1 Cordoalha, cabo e traçado (parábolas, edição por ponto, trecho e simetria), com oráculo à mão
+- [ ] W.2 Perdas, carga balanceada e hiperestático (Lin & Burns, Naaman, testes do app)
+- [ ] W.3 Tensões no ato e em serviço, ELU, número de cordoalhas, flecha
+- [ ] W.4 Passiva da protendida sobre a armação da Fase V (diagrama decalado)
+- [ ] W.5 Detalhe dos cabos: abertura nas pontas, placas na face, feixes (regras D50 a D58 do app como critérios)
+- [ ] W.6 Documento: elevação dos cabos, corte das ancoragens, tabela de protensão, passiva; captura
+- [ ] W.7 Aplicação «Viga protendida», aberta pelo duplo clique na viga protendida e pela etapa Protensão (viga isolada)
+- [ ] W.8 Cordoalhas e ancoragens em 3D; IFC (IfcTendon, IfcTendonAnchor)
+- [ ] W.9 [validação] Caso comparativo com o DXF do VigaCalc (elevação dos cabos) nas tolerâncias aceitas
 
 ## Fase F — Padrão de desenho de armação (preparação do G10A/G11A)
 Especificação em `docs/desenho/PADRAO-DESENHO-ARMACAO.md` (05/11/2026). Sem código de desenho antes do ADR do motor vetorial 2D; esta fase prepara dados e testes.

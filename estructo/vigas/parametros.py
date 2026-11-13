@@ -1,0 +1,63 @@
+"""Critérios de cálculo das vigas e tabelas da NBR 6118:2023 (+ Emenda 1 de 2026) usadas nelas (`parametros.py` do
+VigaCalc, D-281). Os valores padrão são os do app; vão para a Central de critérios no V.9 (P.8a). O fator tf → kN do
+app (`kn_por_tf` = 10) não vem: no Estructo ele fica na borda de leitura (D-17). Sem Qt.
+"""
+
+from __future__ import annotations
+
+import math
+from dataclasses import dataclass
+
+# ---------------------------------------------------------------- seções
+
+RETANGULAR, SECAO_T = "retangular", "T"
+NOME_SECAO = {RETANGULAR: "Retangular", SECAO_T: "Seção T (mesa superior)"}
+
+# ---------------------------------------------------------------- aços
+
+ACOS = {"CA-50": 500.0, "CA-60": 600.0}
+BITOLAS_MM = (5.0, 6.3, 8.0, 10.0, 12.5, 16.0, 20.0, 25.0, 32.0)
+
+
+def area_barra(phi_mm: float) -> float:
+    """Área da seção de uma barra (cm²)."""
+    return math.pi * phi_mm ** 2 / 400.0
+
+
+# ---------------------------------------------------------------- critérios
+
+
+@dataclass(frozen=True)
+class Criterios:
+    """Critérios de cálculo. Cada campo é uma escolha de projeto onde a norma deixa opção; os
+    valores padrão são os do planejamento (seção 9)."""
+
+    gama_f: float = 1.4              # majoração das ações (NBR 8681, combinação normal)
+    gama_c: float = 1.4              # 12.4.1
+    gama_s: float = 1.15             # 12.4.1
+    es: float = 210_000.0            # MPa, 8.3.5
+    md_min: bool = True              # D3: As,min por Md,min (17.3.5.2.1), não pela Tabela 17.3
+    rho_min_abs: float = 0.0015      # 17.3.5.2.1: taxa mínima absoluta
+    rho_max: float = 0.04            # 17.3.5.2.4: As + As' ≤ 4 % Ac
+
+
+PADRAO = Criterios()
+
+# Tabela 17.3: taxas mínimas de armadura de flexão (%), CA-50, d/h = 0,8, seção retangular.
+# Usada só com Criterios.md_min = False e na conferência dos testes.
+TABELA_17_3 = {
+    20: 0.150, 25: 0.150, 30: 0.150, 35: 0.164, 40: 0.179, 45: 0.194,
+    50: 0.208, 55: 0.211, 60: 0.219, 65: 0.226, 70: 0.233, 75: 0.239,
+    80: 0.245, 85: 0.251, 90: 0.256,
+}
+
+
+def rho_min_tabela(fck: float) -> float:
+    """Taxa mínima da Tabela 17.3 (fração de Ac), interpolada entre as classes."""
+    classes = sorted(TABELA_17_3)
+    f = min(max(fck, classes[0]), classes[-1])
+    for lo, hi in zip(classes, classes[1:]):
+        if lo <= f <= hi:
+            r = TABELA_17_3[lo] + (TABELA_17_3[hi] - TABELA_17_3[lo]) * (f - lo) / (hi - lo)
+            return r / 100.0
+    return TABELA_17_3[classes[-1]] / 100.0

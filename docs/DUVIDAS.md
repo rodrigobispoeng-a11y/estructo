@@ -12,29 +12,6 @@ Perguntas de produto ainda abertas no PLANEJAMENTO (seção 21): tipo de acesso 
 
 ---
 
-## D-261 — Módulo de elasticidade do pórtico do TQS (respondida pelo TQS, 13/11/2026, CT-D)
-
-- Data: 12/11/2026. Roteiro: `docs/validacao/casos/ROTEIROS-DECISOES-TQS.md` (seção 0, CT-D1).
-- Pergunta: no `.POR` do Mod-Padrão o E do pórtico é 1,1 vez o da grelha, e as inércias já vêm reduzidas (pilares
-  0,8 e vigas 0,4, 15.7.3). De que critério sai o 1,1, e ele vale também no ELS?
-- Hipótese até a resposta: nenhuma mudança no Estructo; conferir na rodada D1-0 (E do `.POR` e captura dos critérios
-  do pórtico).
-- Resultado (CT-D1 no TQS V26.8.42, rodada D1-0, 12/11/2026 20h14; números só na pasta privada, `privado/CT-D/RESULTADOS-CT-D1-0.md`): o pórtico usa o critério "Módulo de elasticidade considerado:
-  Secante+10%" (E = 1,1·Ecs) e as inércias com 0,4 nas vigas e 0,8 nos pilares; a grelha usa Ecs.
-- Estado: respondida pelo TQS em 13/11/2026; falta o critério correspondente no Estructo (frente Análise).
-
-## D-260 — Conversão do E para tf/m² nos arquivos do TQS (respondida pelo TQS, 13/11/2026, CT-D)
-
-- Data: 12/11/2026. Roteiro: `docs/validacao/casos/ROTEIROS-DECISOES-TQS.md` (seção 0).
-- Pergunta: o E da grelha do Mod-Padrão bate com Ecs(C25) / 10 (1 tf = 10 kN), não com Ecs / 9,80665 (o fator das
-  cargas, D-17). O TQS usa 10 só no E (ou também em outras constantes do material)?
-- Impacto: cerca de 2 % na rigidez se o Estructo ler o E do TQS com 9,80665.
-- Hipótese até a resposta: ao ler o E de um arquivo do TQS, registrar os dois fatores; na comparação com o TQS,
-  usar o E em MPa que a tela de critérios do TQS mostra. Conferir na rodada D1-0 (C30: 26 838 MPa).
-- Resultado (CT-D1 no TQS V26.8.42, rodada D1-0, 12/11/2026 20h14; números só na pasta privada, `privado/CT-D/RESULTADOS-CT-D1-0.md`): o E da grelha do C30 é Ecs ÷ 10, como no Mod-Padrão. O TQS converte o
-  módulo com 1 tf = 10 kN; as cargas seguem com 9,80665 (D-17). Ao ler E de arquivo do TQS, dividir por 10, não por g.
-- Estado: respondida pelo TQS em 13/11/2026.
-
 ## D-154 — Centro da faixa sob pilar não retangular (hipótese adotada, 12/11/2026, P.6a4a)
 
 - Data: 12/11/2026. Item: P.6a4a. Código: `estructo/aplicacoes/sapata.py` (`centro_pilar`, `_faixas`), marcado
@@ -157,7 +134,7 @@ Perguntas de produto ainda abertas no PLANEJAMENTO (seção 21): tipo de acesso 
   como desenho simples. Unidade padrão cm.
 - Estado: aberta (hipótese adotada).
 
-## D-240 — Classe do nó da estaca com dois tirantes (aberta, 12/11/2026, Q.5f)
+## D-240 — Classe do nó da estaca com dois tirantes (respondida, 12/11/2026, Q.5f)
 
 - Data: 12/11/2026. Item: Q.5f. Código: `estructo/fundacoes/blocos/nos.py`.
 - Pergunta: no bloco de 4 ou mais estacas, o nó sobre a estaca recebe dois tirantes (os lados) e as bielas. A 22.3.2
@@ -168,7 +145,29 @@ Perguntas de produto ainda abertas no PLANEJAMENTO (seção 21): tipo de acesso 
   cita esta dúvida.
 - Junto: o α da ancoragem do tirante (9.4.2.5) fica em 1,0 até o detalhamento (Q.9) confirmar gancho com cobrimento
   ≥ 3φ no plano normal; e o arranque usa como comprimento disponível h − d' (da face superior até o tirante).
-- Estado: aberta.
+- Estado: RESPONDIDA por Eng. Rodrigo em 12/11/2026: manter a hipótese atual (nó da estaca com dois ou mais tirantes
+  como CTT, fcd2). O α = 1,0 e o arranque com h − d' seguem como hipóteses até o Q.9.
+
+## D-241 — Armaduras complementares e pressão de contato no bloco rígido (aberta, 12/11/2026, Q.6a)
+
+- Data: 12/11/2026. Item: Q.6a. Código: `estructo/fundacoes/blocos/complementares.py`.
+- Lacunas: (1) a 22.7.4.1.3 exige suspensão nos casos que cita, mas não fixa a parcela da carga a equilibrar;
+  (2) a 22.7.4.1.5 torna obrigatórias as armaduras laterais e superior com estacas numa única linha, sem fixar a
+  quantidade; (3) a 21.2.1 pede reduzir a resistência com carga não uniforme, sem fixar quanto; (4) Ac1 com pilar
+  excêntrico ou de forma qualquer.
+- Hipóteses adotadas: (1) e (2) só se aponta a exigência, sem quantidade, até o Eng. Rodrigo definir o
+  critério do escritório; (3) a tensão comparada é a máxima da flexão composta elástica da seção do pilar;
+  com aviso quando a seção fica parcialmente tracionada (aí a σ da seção não fissurada pode ficar abaixo da real, e a
+  hipótese deixa de ser conservadora); (4) Ac1 é o pilar ampliado em torno do próprio centroide até tocar o contorno do
+  bloco (homotética, Ac1/Ac0 = k²); retângulo em qualquer orientação com lados em proporção maior que 2, pilar fora do
+  bloco e bloco não convexo ficam sem aumento; (5) a sobreposição das Ac1 de pilares vizinhos não é considerada.
+- Resposta parcial do Eng. Rodrigo em 12/11/2026 ("armadura lateral siga o artigo do José Milton de Araújo"):
+  item (2) segue ARAÚJO, J. M. Armaduras de pele para blocos de concreto armado. Engenharia Estudo e Pesquisa, v. 12,
+  n. 2, p. 28-38, 2012 (seção 7), aplicado às faces laterais e ao topo de todo bloco (`pele.py`). Hipóteses do
+  procedimento: consumo de cimento padrão 400 kg/m³ (limite superior da faixa do artigo, maior ΔT) e wk = 0,2 mm, até
+  virem dos critérios do edifício; φ 10 mm. O exemplo 2 do artigo escreve c = 10 cm mas calcula com 5,0 cm; o código
+  usa o cobrimento do bloco.
+- Estado: aberta nos itens (1), (3), (4) e (5).
 
 ## D-236 — Altura H do θ1 nas imperfeições locais (aberta, 12/11/2026, U.7b)
 
@@ -413,7 +412,7 @@ Perguntas de produto ainda abertas no PLANEJAMENTO (seção 21): tipo de acesso 
 - Pergunta aberta: o pilar que nasce no bloco deve ter "Nasce em" = "Pilar, bloco, sapata ou tubulão" obrigatório
   (hoje não há aviso) e a ligação deve ser automática ao lançar o bloco sob o pilar (Q.2b2)?
 
-## D-215 — Combinações do bloco: desaprumo, caso misto do TQS e sinal de Mz (aberta, 12/11/2026, Q.4)
+## D-215 — Combinações do bloco: desaprumo, caso misto do TQS e sinal de Mz (respondida em parte, 13/11/2026, Q.4)
 
 - Roteiro de teste no TQS: CT-D1, rodadas D1-0 e D1-5 (`docs/validacao/casos/ROTEIROS-DECISOES-TQS.md`, 2.7).
 - Resultado (CT-D1 no TQS V26.8.42, rodada D1-0, 12/11/2026 20h14; números só na pasta privada, `privado/CT-D/RESULTADOS-CT-D1-0.md`): (1) nas combinações ELU do pórtico o desaprumo entra com o mesmo
@@ -448,7 +447,15 @@ Perguntas de produto ainda abertas no PLANEJAMENTO (seção 21): tipo de acesso 
      γ = 1,0) não é gerada quando há caso misto, nem para o peso próprio, e um aviso pede G e Q separados para verificar a tração nas estacas.
   3. O Mz entra com o mesmo sinal (regra da mão direita), como entrada da `Convencao`, até ser conferido com um
      arquivo do TQS.
-- Estado: aberta.
+- Resposta (13/11/2026, rodada CT-D1-0 do TQS V22, resultados na pasta privada): item 1 FECHADO. O TQS põe o
+  desaprumo com coeficiente 1,0 em todas as combinações ELU, inclusive com o vento principal e com o vento secundário,
+  em todos os pares desaprumo × vento (16 com 4 e 4), e também gera combinações sem desaprumo. Desaprumo n tem a
+  direção do Vento n (0° = +X, 90° = +Y). Implementado no Q.4e: o desaprumo entra com γq·1,0 no ELU e 1,0 na
+  característica; continua fora das combinações de serviço (nota do 11.3.3.4.1). Hipóteses conservadoras que o
+  resumo não cobre: também saem "só desaprumo" e "permanentes + desaprumo" sem as variáveis verticais (NBR 8681,
+  5.1.3.1), e o desaprumo leva γq mesmo com as permanentes favoráveis. Item 3 (sinal de Mz) segue aberto:
+  a rodada não trouxe o ESFORCOS-ATUANTES. Item 2 segue com a hipótese.
+- Estado: aberta só no item 3 (sinal de Mz) e na confirmação do item 2.
 
 ## D-214 — Hipóteses de barra da treliça B3 (aberta, 12/11/2026, Q.5c)
 

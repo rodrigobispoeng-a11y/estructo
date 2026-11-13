@@ -69,8 +69,8 @@ def test_esforcos_somados_e_peso_proprio():
 
 def test_caso_misto_do_tqs_vento_e_desaprumo():
     """Caso 1 do TQS (G + Q juntos): γg = 1,4 sem ψ e nenhuma combinação favorável, nem com o peso próprio ligado.
-    Vento e desaprumo (NBR 6118:2023, 11.3.3.4.1): só vento, só desaprumo e os dois somados como uma ação variável;
-    sem direção informada, todos os pares. Desaprumo fora das combinações de serviço (nota do item)."""
+    Vento e desaprumo (NBR 6118:2023, 11.3.3.4.1; D-215): só vento, só desaprumo e os dois juntos, o desaprumo com
+    ψ = 1. Desaprumo fora das combinações de serviço (nota do item)."""
     c1 = cg.CasoCarga("Caso 1", cg.MISTO, {"P1": Esforcos(N=1500)})
     d0 = cg.CasoCarga("DP 0", cg.DESAPRUMO, {"P1": Esforcos(Vx=10)})
     combs, avisos = cg.gerar([c1, V0, d0])
@@ -87,15 +87,32 @@ def test_caso_misto_do_tqs_vento_e_desaprumo():
     assert all("DP 0" not in c for c in freq)
 
 
-def test_vento_e_desaprumo_pareados_pela_direcao():
-    v0 = cg.CasoCarga("V 0", cg.VENTO, {"P1": Esforcos(Vx=50)}, direcao=0)
-    v90 = cg.CasoCarga("V 90", cg.VENTO, {"P1": Esforcos(Vy=50)}, direcao=90)
-    d0 = cg.CasoCarga("D 0", cg.DESAPRUMO, {"P1": Esforcos(Vx=5)}, direcao=360)
-    combs, _ = cg.gerar([G, v0, v90, d0], finalidades=(cg.CARACTERISTICA,), com_peso_proprio=False)
+def test_desaprumo_com_psi_1_em_todos_os_pares():
+    """D-215, como o TQS combina (CT-D1-0): o desaprumo entra com ψ = 1 em todas as combinações, com o vento principal
+    ou secundário, e em todos os pares de direção. Característica com 2 ventos e 2 desaprumos: (nenhum, V0, V90) ×
+    (nenhum, D0, D90) = 9 combinações, entre elas V90 + D0.
+    ELU com G, Q, V0 e D0, Q principal e V0 secundário: 1,4·G + 1,4·Q + 1,4·0,6·V0 + 1,4·1,0·D0, ou seja
+    N = 1400 + 560 = 1960; Vx = 0,84·50 + 1,4·5 = 49; My = 14 + 0,84·120 = 114,8."""
+    d0 = cg.CasoCarga("D0", cg.DESAPRUMO, {"P1": Esforcos(Vx=5)}, direcao=0)
+    d90 = cg.CasoCarga("D90", cg.DESAPRUMO, {"P1": Esforcos(Vy=5)}, direcao=90)
+    combs, _ = cg.gerar([G, V0, V90, d0, d90], finalidades=(cg.CARACTERISTICA,), com_peso_proprio=False)
     juntos = [{p.caso for p in c.parcelas} - {"G"} for c in combs]
-    assert {"V 0", "D 0"} in juntos and {"V 90", "D 0"} not in juntos
-    e = next(c for c in combs if {p.caso for p in c.parcelas} == {"G", "V 0", "D 0"}).carregamento.esforcos["P1"]
-    assert e.Vx == pytest.approx(55.0)
+    assert len(combs) == 9 and {"V90", "D0"} in juntos and {"V0", "D90"} in juntos and {"D0"} in juntos
+    assert all(p.fator == pytest.approx(1.0) for c in combs for p in c.parcelas)
+    combs, _ = cg.gerar([G, Q, V0, d0], finalidades=(cg.ELU,), com_peso_proprio=False)
+    alvo = {"G": 1.4, "Q": 1.4, "V0": 0.84, "D0": 1.4}
+    c = next(c for c in combs if parcelas(c) == alvo)
+    e = c.carregamento.esforcos["P1"]
+    assert (e.N, e.Vx, e.My) == pytest.approx((1960, 49, 114.8))
+    assert any(parcelas(c) == {"G": 1.4, "Q": 0.7, "V0": 1.4, "D0": 1.4} for c in combs)    # vento principal
+    assert any(parcelas(c) == {"G": 1.0, "V0": 1.4, "D0": 1.4} for c in combs)              # permanentes favoráveis
+    # sem vento, a variável vertical pode ser favorável: sai 1,0·G + 1,4·D0 (ELU) e G + D0 (característica)
+    combs, _ = cg.gerar([G, Q, d0], finalidades=(cg.ELU, cg.CARACTERISTICA), com_peso_proprio=False)
+    assert any(parcelas(c) == {"G": 1.0, "D0": 1.4} and c.finalidade == cg.ELU for c in combs)
+    assert any(parcelas(c) == {"G": 1.0, "D0": 1.0} and c.finalidade == cg.CARACTERISTICA for c in combs)
+    assert not any(parcelas(c) == {"G": 1.4, "Q": 0.7, "D0": 1.4} for c in combs)        # sem principal, não
+    assert not any(c.finalidade in (cg.FREQUENTE, cg.QUASE_PERMANENTE) and "D0" in parcelas(c)
+                   for c in cg.gerar([G, V0, d0])[0])
 
 
 def test_psi_informado_e_recusas():

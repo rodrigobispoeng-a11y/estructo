@@ -1841,6 +1841,35 @@ class Historico:
             self._desfeito_em, self._mudancas = desfeito_em, mudancas
 
 
+def diferenca_entre(antes, depois, descricao: str) -> Diferenca:
+    """M.2c3 (pedido composto): a diferença que leva o edifício `antes` ao `depois` (uma cópia profunda dele, mexida
+    por vários planejadores em sequência). Elemento pelo ID: só no depois = criado (na posição final); só no antes =
+    apagado (na posição original); nos dois com campos diferentes = alterado. As plantas são as mesmas nos dois.
+    Só as listas de `LISTAS` entram (o mesmo alcance da `Diferenca`): um planejador que mexesse noutro campo do
+    edifício ou da planta perderia a mudança aqui."""
+    pares = [(t, "", getattr(antes, LISTAS[t]), getattr(depois, LISTAS[t])) for t in DO_EDIFICIO]
+    plantas = {p.id: p for p in depois.pavimentos}
+    if set(plantas) != {p.id for p in antes.pavimentos}:
+        raise ComandoRecusado("as plantas do edifício mudaram no meio do pedido")
+    for pav in antes.pavimentos:
+        pares += [(t, pav.id, getattr(pav, lista), getattr(plantas[pav.id], lista))
+                  for t, lista in LISTAS.items() if t not in DO_EDIFICIO]
+    criados, alterados, apagados = [], [], []
+    for tipo, pav_id, lista_antes, lista_depois in pares:
+        de_antes = {x.id: (k, x) for k, x in enumerate(lista_antes)}
+        de_depois = {x.id: (k, x) for k, x in enumerate(lista_depois)}
+        for ident, (k, x) in de_antes.items():
+            if ident not in de_depois:
+                apagados.append(Entrada(ident, tipo, pav_id, k, objeto=x))
+            elif x != de_depois[ident][1]:
+                alterados.append(Entrada(ident, tipo, pav_id, antes=copy.deepcopy(x),
+                                         depois=copy.deepcopy(de_depois[ident][1])))
+        criados += [Entrada(ident, tipo, pav_id, k, objeto=copy.deepcopy(x))
+                    for ident, (k, x) in de_depois.items() if ident not in de_antes]
+    return Diferenca(descricao, antes.id, criados=tuple(criados), alterados=tuple(alterados),
+                     apagados=tuple(apagados))
+
+
 def _containers(edificio) -> list[list]:
     listas = [edificio.pilares, edificio.eixos]
     for pav in edificio.pavimentos:

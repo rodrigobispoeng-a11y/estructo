@@ -24,7 +24,7 @@ from dataclasses import dataclass
 from datetime import datetime
 from typing import Any, Callable
 
-from estructo.aplicacao.catalogo import CATALOGO, LEITURA, MODELAGEM, como_json, edificio_do_projeto
+from estructo.aplicacao.catalogo import CATALOGO, LEITURA, MODELAGEM, como_json, edificio_do_projeto, no_projeto
 from estructo.modelo.comandos import ComandoRecusado, Diferenca, Historico
 
 NIVEL_LEITURA, NIVEL_PROPOSTA, NIVEL_EXECUCAO = "Leitura", "Proposta", "Execução"
@@ -68,6 +68,15 @@ def chave_da_acao(edificio, entrada, params: dict):
     ids += [params[k] for k in ("id_a", "id_b") if isinstance(params.get(k), str)]     # unir_vigas
     pavs = {localizar(edificio, i)[1] for i in ids}
     if len(pavs) != 1 or None in pavs:
+        return None
+    return (edificio.id, pavs.pop())
+
+
+def chave_da_diferenca(edificio, dif: Diferenca):
+    """M.2c3: sem chave pelos parâmetros (pedido composto), a planta comum de tudo o que a diferença mexe; elemento do
+    edifício (pilar, eixo) ou plantas diferentes: sem chave, como ação do edifício."""
+    pavs = {e.pavimento_id for e in (*dif.criados, *dif.alterados, *dif.apagados)}
+    if len(pavs) != 1 or "" in pavs:
         return None
     return (edificio.id, pavs.pop())
 
@@ -136,7 +145,8 @@ class Sessao:
             raise ComandoRecusado(f"ferramenta desconhecida: {nome}")
         params = dict(parametros or {})
         if entrada.nivel == LEITURA:
-            return como_json(entrada.funcao(self.projeto, **params))
+            with no_projeto(self.projeto):
+                return como_json(entrada.funcao(self.projeto, **params))
         assert entrada.nivel == MODELAGEM
         if self.nivel == NIVEL_LEITURA:
             self._registrar(nome, params, NEGADA_NIVEL)
@@ -149,7 +159,9 @@ class Sessao:
         try:                                        # o planejador também valida (ex.: largura negativa)
             edificio = edificio_do_projeto(self.projeto, edificio_id)
             chave = chave_da_acao(edificio, entrada, params)
-            dif = _com_rotulo(entrada.funcao(edificio, **params))
+            with no_projeto(self.projeto):
+                dif = _com_rotulo(entrada.funcao(edificio, **params))
+            chave = chave or chave_da_diferenca(edificio, dif)
         except ComandoRecusado as recusa:
             self._registrar(nome, params_log, RECUSADA_VALIDACAO, motivo=str(recusa))
             return {"resultado": RECUSADA_VALIDACAO, "motivo": str(recusa)}

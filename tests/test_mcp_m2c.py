@@ -252,3 +252,148 @@ def test_unir_e_desagrupar_no_nivel_proposta(exe):
         with pytest.raises(cmd.ComandoRecusado, match="obsoleta"):
             sessao.aceitar(r["proposta"])
         h.desfazer()
+
+
+# --- M.2c3 -----------------------------------------------------------------------------------------------------------
+# Oráculos à mão: dois pilares em (10; 5) e (16; 5) e a viga entre eles na Tipo num pedido composto = 3 criados numa
+# diferença só (um Ctrl+Z desfaz os três); a caixa movida duas vezes de 1 m em x vai de (1; 0) a (3; 0), numa
+# alteração só, com o "antes" em (1; 0). Padrão de título "PC" com 2 dígitos e início 1: o primeiro pilar novo é PC01.
+def _composto_do_portico(tipo):
+    return {"descricao": "Pórtico", "acoes": [
+        {"ferramenta": "criar_pilar", "parametros": {"x": 10.0, "y": 5.0}},
+        {"ferramenta": "criar_pilar", "parametros": {"x": 16.0, "y": 5.0}},
+        {"ferramenta": "criar_viga", "parametros": {"pavimento_id": tipo.id, "pontos": [[10.0, 5.0], [16.0, 5.0]]}}]}
+
+
+def test_pedido_composto_uma_acao_so(exe):
+    proj, e, tipo, sessao, h = exe
+    r = _executar(sessao, "pedido_composto", _composto_do_portico(tipo))
+    assert r["resultado"] == ss.EXECUTADA and r["descricao"] == "IA: Pórtico"
+    assert len(r["ids"]["criados"]) == 3 and r["ids"]["alterados"] == r["ids"]["apagados"] == []
+    assert [p.nome for p in e.pilares] == ["P1", "P2", "P3", "P4"] and tipo.vigas[-1].nome == "V3"
+    assert h.chaves_desfazer[-1] is None                    # pilares: ação do edifício
+    h.desfazer()                                             # um Ctrl+Z desfaz tudo
+    assert [p.nome for p in e.pilares] == ["P1", "P2"] and [v.nome for v in tipo.vigas] == ["V1", "V2"]
+
+
+def test_pedido_composto_em_sequencia_e_chave_da_planta(caixa):
+    proj, e, tipo, sessao, h, vol = caixa
+    r = _executar(sessao, "pedido_composto", {"acoes": [
+        {"ferramenta": "mover", "parametros": {"ids": [vol.id], "dx": 1.0, "dy": 0.0}},
+        {"ferramenta": "mover", "parametros": {"ids": [vol.id], "dx": 1.0, "dy": 0.0}}]})
+    assert r["ids"] == {"criados": [], "alterados": [vol.id], "apagados": []}
+    assert vol.origem == (3.0, 0.0) and h.desfazer_pilha[-1].alterados[0].antes.origem == (1.0, 0.0)
+    assert h.chaves_desfazer[-1] == (e.id, tipo.id)         # tudo na Tipo: a chave sai da diferença
+    h.desfazer()
+    assert vol.origem == (1.0, 0.0)
+
+
+def test_pedido_composto_recusas_nao_mudam_nada(exe):
+    proj, e, tipo, sessao, h = exe
+    antes = (len(e.pilares), len(tipo.vigas), proj.revisao)
+    pedido = _composto_do_portico(tipo)
+    pedido["acoes"][2]["parametros"]["b"] = -5.0
+    for acoes, motivo in ((pedido["acoes"], "ação 3 (criar_viga): b deve ser positivo"),
+                          ([{"ferramenta": "listar_edificios", "parametros": {}}], "não é uma ferramenta de Modelagem"),
+                          ([{"ferramenta": "pedido_composto", "parametros": {"acoes": []}}], "não é uma ferramenta"),
+                          ([{"ferramenta": "mover", "parametros": {"ids": [], "dx": 1.0, "dy": 0.0, "dz": 1.0}}],
+                           "parâmetros inválidos"),
+                          ([], "lista de 1 a 50")):
+        r = _executar(sessao, "pedido_composto", {"acoes": acoes})
+        assert r["resultado"] == ss.RECUSADA_VALIDACAO and motivo in r["motivo"], r
+    assert (len(e.pilares), len(tipo.vigas), proj.revisao) == antes
+
+
+def test_pedido_composto_proposta_tem_previa_e_crivo(exe):
+    """No nível Proposta, o pedido composto vira uma proposta só, com prévia, e passa pelo crivo de consistência
+    no fim (uma laje solta no meio do pedido é recusada pelo C-03)."""
+    proj, e, tipo, _execucao, h = exe
+    sessao = ss.Sessao(proj, historico=h)
+    (r, _), = _rodar(criar_servidor(sessao), ("pedido_composto", _composto_do_portico(tipo)))
+    assert r["resultado"] == ss.PROPOSTA and len(e.pilares) == 2
+    assert len(sessao.previa(r["proposta"]).contornos_do_pavimento(tipo.id)) == 3     # 2 pilares e a viga
+    (r, _), = _rodar(criar_servidor(sessao), ("pedido_composto", {"acoes": [
+        {"ferramenta": "criar_laje", "parametros": {"pavimento_id": tipo.id,
+                                                    "contorno": [[50.0, 50.0], [54.0, 50.0], [54.0, 53.0]]}}]}))
+    assert r["resultado"] == ss.RECUSADA_VALIDACAO and "C-03" in r["motivo"]
+
+
+def test_padroes_de_titulo_do_projeto(exe):
+    from estructo.modelo.titulos import PadraoTitulo
+    proj, e, tipo, sessao, _h = exe
+    proj.padroes_titulo = [PadraoTitulo("Pilar", "PC", digitos=2), PadraoTitulo("Viga", "VT", inicio=101)]
+    _executar(sessao, "criar_pilar", {"x": 10.0, "y": 5.0})
+    _executar(sessao, "criar_viga", {"pavimento_id": tipo.id, "pontos": [[20.0, 0.0], [25.0, 0.0]]})
+    assert e.pilares[-1].nome == "PC01" and tipo.vigas[-1].nome == "VT101"
+
+
+def test_recursos_do_projeto(exe):
+    import asyncio
+    import json as js
+
+    from mcp.client import Client
+    proj, e, tipo, sessao, _h = exe
+
+    async def principal():
+        async with Client(criar_servidor(sessao)) as c:
+            uris = {str(r.uri) for r in (await c.list_resources()).resources}
+            modelos = {t.uri_template for t in (await c.list_resource_templates()).resource_templates}
+            ler = [js.loads((await c.read_resource(u)).contents[0].text) for u in (
+                "estructo://projeto/edificios", f"estructo://projeto/{e.id}/pavimentos",
+                f"estructo://projeto/{e.id}/{tipo.id}/elementos", "estructo://projeto/consistencia",
+                "estructo://projeto/registro_ia")]
+            try:
+                await c.read_resource("estructo://projeto/nao-existe/pavimentos")
+                erro = None
+            except Exception as ex:  # noqa: BLE001
+                erro = str(ex)
+            return uris, modelos, ler, erro
+    uris, modelos, (edificios, pavs, elementos, consistencia, registro), erro = asyncio.run(principal())
+    assert {"estructo://catalogo", "estructo://projeto/edificios", "estructo://projeto/consistencia",
+            "estructo://projeto/registro_ia"} <= uris
+    assert {"estructo://projeto/{edificio_id}/pavimentos",
+            "estructo://projeto/{edificio_id}/{pavimento_id}/elementos"} <= modelos
+    assert edificios == [{"id": e.id, "nome": e.nome, "pavimentos": 4}]
+    assert [p["nome"] for p in pavs] == ["Fundação", "Térreo", "Tipo", "Cobertura"]
+    v1 = next(x for x in elementos if x["nome"] == "V1")
+    assert (v1["b"], v1["h"]) == pytest.approx((14.0, 40.0))          # 0,14 × 0,40 m na borda em cm
+    assert [x["severidade"] for x in consistencia] == ["aviso"] and registro == []     # só o TRRF não informado
+    assert erro and "não existe" in erro
+
+
+def test_diferenca_entre_ida_e_volta_com_indices():
+    """Revisor M.2c3: lista [A, B, C] → apaga B e cria D no fim e E no começo: [E, A, C, D]. Aplicar no original dá a
+    ordem da cópia; reverter volta a [A, B, C] com os mesmos objetos."""
+    import copy
+
+    from estructo.modelo import volumetria as vol
+    proj = Projeto(obra=Obra("Obra", autores=["A"]))
+    e = adicionar_edificio(proj, _modelo())
+    tipo = _pav(e, "Tipo")
+    for k in range(3):
+        cmd.aplicar(e, vol.criar_volumetria(e, tipo.id, "Caixa", origem=(float(k), 0.0), largura=1.0,
+                                            profundidade=1.0, altura=1.0))
+    a, b, c = tipo.volumetria
+    copia = copy.deepcopy(e)
+    tc = _pav(copia, "Tipo")
+    del tc.volumetria[1]
+    d = vol.criar_volumetria(copia, tc.id, "Caixa", origem=(9.0, 0.0), largura=1.0, profundidade=1.0, altura=1.0)
+    cmd.aplicar(copia, d)
+    x = vol.criar_volumetria(copia, tc.id, "Caixa", origem=(-9.0, 0.0), largura=1.0, profundidade=1.0, altura=1.0)
+    novo = x.criados[0]
+    tc.volumetria.insert(0, novo.objeto)
+    dif = cmd.diferenca_entre(e, copia, "teste")
+    assert dif.ids()["apagados"] == [b.id] and len(dif.criados) == 2 and dif.alterados == ()
+    cmd.aplicar(e, dif)
+    assert [o.id for o in tipo.volumetria] == [o.id for o in tc.volumetria]
+    assert [o.origem for o in tipo.volumetria] == [(-9.0, 0.0), (0.0, 0.0), (2.0, 0.0), (9.0, 0.0)]
+    cmd.reverter(e, dif)
+    assert tipo.volumetria == [a, b, c] and tipo.volumetria[1] is b
+
+
+def test_pedido_composto_parametros_que_nao_sao_objeto(exe):
+    proj, e, tipo, sessao, _h = exe
+    for parametros in ("abc", [1, 2]):
+        r = _executar(sessao, "pedido_composto", {"acoes": [{"ferramenta": "mover", "parametros": parametros}]})
+        assert r["resultado"] == ss.RECUSADA_VALIDACAO and "objeto JSON" in r["motivo"]
+    assert proj.registro_ia[-1]["resultado"] == ss.RECUSADA_VALIDACAO

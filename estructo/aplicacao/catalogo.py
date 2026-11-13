@@ -12,6 +12,9 @@ Envelopes de Modelagem recebem o edifício como primeiro parâmetro (a sessão r
 """
 from __future__ import annotations
 
+import contextlib
+import contextvars
+import copy
 import math
 from dataclasses import dataclass, field, fields, is_dataclass
 from typing import Any, Callable
@@ -32,6 +35,19 @@ class EntradaCatalogo:
 
 
 CATALOGO: dict[str, EntradaCatalogo] = {}
+
+# M.2c3: os padrões de título do projeto (P, V, L…) chegam aos envelopes, que só recebem o edifício, por este contexto,
+# que a sessão abre em volta de cada chamada
+_PADROES_TITULO: contextvars.ContextVar[tuple] = contextvars.ContextVar("padroes_titulo", default=())
+
+
+@contextlib.contextmanager
+def no_projeto(projeto):
+    marca = _PADROES_TITULO.set(tuple(getattr(projeto, "padroes_titulo", None) or ()))
+    try:
+        yield
+    finally:
+        _PADROES_TITULO.reset(marca)
 
 
 def registrar(nome: str, nivel: str, descricao: str, unidades: dict[str, str] | None = None, desfaz: bool = True,
@@ -241,7 +257,7 @@ def _titulo(tipo: str, usados: list[str], nome: str) -> str:
         if nome in usados:
             raise ComandoRecusado(f"já existe {tipo.lower()} com o nome {nome}")
         return nome
-    return proximo_titulo(padrao_do_tipo([], tipo), usados)
+    return proximo_titulo(padrao_do_tipo(list(_PADROES_TITULO.get()), tipo), usados)
 
 
 @registrar("criar_pilar", MODELAGEM,
@@ -355,7 +371,7 @@ def _nomear_como_a_tela(obj, usados: list[str]) -> str:
     from estructo.modelo.titulos import padrao_do_tipo, proximo_titulo
     tipo = type(obj).__name__
     if tipo in ("Pilar", "Viga", "Laje"):
-        return proximo_titulo(padrao_do_tipo([], tipo), usados)
+        return proximo_titulo(padrao_do_tipo(list(_PADROES_TITULO.get()), tipo), usados)
     nome = obj.nome
     while nome in usados:
         nome = proximo_nome(nome) if tipo == "Eixo" else nome + "'"
@@ -423,6 +439,41 @@ def inserir_parametrico(edificio, pavimento_id: str, definicao: dict, ponto: lis
     from estructo.modelo import parametricos as pm
     return pm.inserir_parametrico(edificio, pavimento_id, definicao, _ponto("ponto", ponto),
                                   math.radians(float(angulo)), float(cota_base), valores)
+
+
+# --- M.2c3: pedido composto ---------------------------------------------------------------------------------------
+MAXIMO_DE_ACOES = 50
+
+
+@registrar("pedido_composto", MODELAGEM,
+           "Várias ferramentas de Modelagem em sequência, como uma ação só (uma proposta, um Ctrl+Z). Cada ação é "
+           "{ferramenta, parametros}, com as unidades daquela ferramenta; cada uma enxerga o resultado das "
+           f"anteriores. Até {MAXIMO_DE_ACOES} ações; uma recusada recusa o pedido inteiro.",
+           {"acoes": "as unidades de cada ferramenta"})
+def pedido_composto(edificio, acoes: list[dict], descricao: str = ""):
+    from estructo.modelo import comandos as cmd
+    if not isinstance(acoes, list) or not 1 <= len(acoes) <= MAXIMO_DE_ACOES:
+        raise cmd.ComandoRecusado(f"acoes: lista de 1 a {MAXIMO_DE_ACOES} ações")
+    copia = copy.deepcopy(edificio)
+    for k, acao in enumerate(acoes, 1):
+        nome = acao.get("ferramenta") if isinstance(acao, dict) else None
+        entrada = CATALOGO.get(nome)
+        if entrada is None or entrada.nivel != MODELAGEM or nome == "pedido_composto":
+            raise cmd.ComandoRecusado(f"ação {k}: {nome!r} não é uma ferramenta de Modelagem")
+        params = acao.get("parametros") or {}
+        if not isinstance(params, dict):
+            raise cmd.ComandoRecusado(f"ação {k}: parametros deve ser um objeto JSON")
+        params = dict(params)
+        if params.pop("edificio_id", edificio.id) != edificio.id:
+            raise cmd.ComandoRecusado(f"ação {k}: o pedido composto vale num edifício só")
+        try:
+            dif = entrada.funcao(copia, **params)
+            cmd.aplicar(copia, dif)
+        except cmd.ComandoRecusado as recusa:
+            raise cmd.ComandoRecusado(f"ação {k} ({nome}): {recusa}") from recusa
+        except (TypeError, ValueError, KeyError, IndexError, AttributeError, StopIteration) as erro:
+            raise cmd.ComandoRecusado(f"ação {k} ({nome}): parâmetros inválidos ({erro})") from erro
+    return cmd.diferenca_entre(edificio, copia, descricao or f"{len(acoes)} ações")
 
 
 def como_json(valor: Any) -> Any:

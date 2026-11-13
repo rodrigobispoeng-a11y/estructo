@@ -303,7 +303,11 @@ def _parametros(nome, e, tipo, vol):
             "matriz": {"ids": [vol.id], "dx": 3.0, "nx": 2},
             "matriz_polar": {"ids": [vol.id], "cx": 0.0, "cy": 0.0, "n_itens": 4, "angulo_entre": 90.0},
             "dividir_viga": {"id": next(v.id for v in tipo.vigas if v.nome == "V1"), "posicao": 1.5},
-            "inserir_parametrico": {"pavimento_id": tipo.id, "definicao": MESA, "ponto": [20.0, 5.0]}}[nome]
+            "inserir_parametrico": {"pavimento_id": tipo.id, "definicao": MESA, "ponto": [20.0, 5.0]},
+            "pedido_composto": {"acoes": [
+                {"ferramenta": "criar_volumetria", "parametros": {"pavimento_id": tipo.id, "tipo": "Caixa",
+                                                                  "campos": dict(CAIXA)}},
+                {"ferramenta": "mover", "parametros": {"ids": [vol.id], "dx": 1.0, "dy": 0.0}}]}}[nome]
 
 
 # Mesa de `tests/test_parametricos_n4.py`: tampo e 4 pernas (5 sólidos)
@@ -332,7 +336,7 @@ def test_todas_as_ferramentas_de_modelagem_tem_caso():
     assert set(MODELAGEM) == {"mover", "copiar", "girar", "apagar", "criar_volumetria", "alterar_volumetria",
                               "apagar_volumetria", "criar_pilar", "criar_viga", "criar_laje", "criar_eixo",
                               "espelhar", "matriz", "matriz_polar", "dividir_viga", "unir_vigas",
-                              "desagrupar_volumetria", "inserir_parametrico"}
+                              "desagrupar_volumetria", "inserir_parametrico", "pedido_composto"}
 
 
 @pytest.fixture

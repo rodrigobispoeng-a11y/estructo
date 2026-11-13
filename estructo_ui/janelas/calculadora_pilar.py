@@ -38,7 +38,7 @@ from estructo_ui.entrada import CampoNumerico
 from estructo_ui.tema import CORES
 
 CLASSES = (20, 25, 30, 35, 40, 45, 50, 55, 60, 70, 80, 90)
-ESTRIBOS = (5.0, 6.3, 8.0, 10.0, 12.5)
+ESTRIBOS = (None, 5.0, 6.3, 8.0, 10.0, 12.5)       # None: o de menor consumo entre as bitolas dos critérios (U.10c2)
 METODOS = ((METODO_CURVATURA, "Curvatura aproximada (15.8.3.3.2)"),
            (METODO_KAPPA_ITERATIVO, "Rigidez κ aproximada, iterativa (15.8.3.3.3)"),
            (METODO_KAPPA_DIRETO, "Rigidez κ aproximada, direta (15.8.3.3.3)"),
@@ -98,7 +98,8 @@ class JanelaCalculadoraPilar(QDialog):
         self.le_x = campo("leX", "comprimento", d0.le_x, minimo=0.5, maximo=60.0)
         self.le_y = campo("leY", "comprimento", d0.le_y, minimo=0.5, maximo=60.0)
         self.fck = _combo("fck", CLASSES, 30)
-        self.estribo = _combo("estribo", ESTRIBOS, 5.0)
+        self.estribo = _combo("estribo", ESTRIBOS, 5.0,
+                              rotulos=["automático"] + [f"{e:g}".replace(".", ",") for e in ESTRIBOS[1:]])
         self.metodo = _combo("metodo", tuple(m for m, _ in METODOS), METODO_CURVATURA,
                              rotulos=[t for _, t in METODOS])
         self.n = campo("n", "forca", d0.n)
@@ -108,6 +109,7 @@ class JanelaCalculadoraPilar(QDialog):
         self.my_base = campo("myBase", "momento", 0.0)
         self.vx = campo("vx", "forca", 0.0)
         self.vy = campo("vy", "forca", 0.0)
+        self.t = campo("t", "momento", 0.0)
         for c in (self.fck, self.estribo, self.metodo):
             c.currentIndexChanged.connect(lambda _i: self.recalcular())
 
@@ -120,7 +122,8 @@ class JanelaCalculadoraPilar(QDialog):
                                             ("ℓe para My", self.le_y), ("Método", self.metodo))),
                 ("Esforços de cálculo (ELU)", (("Nd (+ compressão)", self.n), ("Mx no topo", self.mx_topo),
                                                ("My no topo", self.my_topo), ("Mx na base", self.mx_base),
-                                               ("My na base", self.my_base), ("Vx", self.vx), ("Vy", self.vy)))):
+                                               ("My na base", self.my_base), ("Vx", self.vx), ("Vy", self.vy),
+                                               ("T (torção)", self.t)))):
             g = QGroupBox(titulo)
             f = QFormLayout(g)
             for rot, w in linhas:
@@ -159,15 +162,16 @@ class JanelaCalculadoraPilar(QDialog):
     def dados(self) -> calc.DadosPilar | None:
         """Os dados do formulário em m, kN e kN·m, ou None se algum campo está inválido."""
         campos = (self.b, self.h, self.cobrimento, self.comprimento, self.le_x, self.le_y, self.n, self.mx_topo,
-                  self.my_topo, self.mx_base, self.my_base, self.vx, self.vy)
+                  self.my_topo, self.mx_base, self.my_base, self.vx, self.vy, self.t)
         if any(c.valor() is None for c in campos):
             return None
         return calc.DadosPilar(
             b=self.b.valor(), h=self.h.valor(), comprimento=self.comprimento.valor(), le_x=self.le_x.valor(),
             le_y=self.le_y.valor(), fck=float(self.fck.currentData()), cobrimento=self.cobrimento.valor(),
-            estribo_mm=float(self.estribo.currentData()), metodo=self.metodo.currentData(), n=self.n.valor(),
+            estribo_mm=self.estribo.currentData(), metodo=self.metodo.currentData(), n=self.n.valor(),
             mx_topo=self.mx_topo.valor(), my_topo=self.my_topo.valor(), mx_base=self.mx_base.valor(),
-            my_base=self.my_base.valor(), vx=self.vx.valor(), vy=self.vy.valor(), opcoes=self.opcoes)
+            my_base=self.my_base.valor(), vx=self.vx.valor(), vy=self.vy.valor(), t=self.t.valor(),
+            opcoes=self.opcoes)
 
     def recalcular(self) -> None:
         if not hasattr(self, "saida"):
@@ -235,8 +239,24 @@ class JanelaCalculadoraPilar(QDialog):
             itens = "".join(f"<li>{html.escape(a.descricao())}: {html.escape(m)}</li>" for a, m in e.recusados[-4:])
             partes.append(f"<p>Mais leves recusados (últimos {min(4, len(e.recusados))} de {len(e.recusados)}):"
                           f"</p><ul>{itens}</ul>")
-        partes.append("<h4>Estribos (18.4.3) e cortante (17.4.2.2, modelo I)</h4>"
-                      f"<p>{html.escape(r.estribo.porque)}</p>")
+        tr = r.transversal
+        cor_t = CORES.verde_ok if tr.ok else CORES.vermelho
+        partes.append("<h4>Estribos (18.4.3), cortante (17.4.2.2, modelo I) e torção (17.5)</h4>"
+                      f"<p><b style='color:{cor_t}'>Estribo do lance: {html.escape(tr.texto())}</b>"
+                      f"{' — governa ' + html.escape(tr.governa) if tr.governa else ''}"
+                      f"{'' if tr.ok else ' (NÃO atende: bielas ou sem bitola)'}<br>"
+                      f"{html.escape(r.estribo.porque)}</p>")
+        for c in tr.combinacoes:
+            if c.torcao is not None:
+                t = c.torcao
+                partes.append(f"<p><b>T</b> = {_n(t.tsd / km)} {um}: TRd2 = {_n(t.trd2 / km)} {um}; "
+                              f"A90/s = {_n(t.a90_s * 1e4)} cm²/m por ramo; Asl = {_n(t.asl_total * 1e4)} cm²; "
+                              f"VSd/VRd2 + TSd/TRd2 = {_n(c.interacao_x, 3)} (x), {_n(c.interacao_y, 3)} (y)"
+                              "</p>")
+        for phi, motivo in tr.recusadas:
+            partes.append(f"<p>φ{_n(phi, 1)} recusado: {html.escape(motivo)}</p>")
+        for p in r.pendencias:
+            partes.append(f"<p style='color:{CORES.vermelho}'><b>Pendente:</b> {html.escape(p)}</p>")
         for nome, c in (("Vx", r.cortante_x), ("Vy", r.cortante_y)):
             ok = "" if c.ok_biela else f" <b style='color:{CORES.vermelho}'>biela esmagada</b>"
             partes.append(f"<p><b>{nome}</b> = {_n(c.vsd / kf)} {uf}: VRd2 = {_n(c.vrd2 / kf)} {uf}, "

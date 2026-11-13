@@ -896,12 +896,15 @@ Começa com esforços digitados. Dúvidas D-220 a D-239. Exemplos resolvidos de 
   - [ ] U.10b Catálogo de arranjos e busca do menor peso, seleção no lance (D-228)
     - [x] U.10b1 Seção retangular com armadura simétrica: catálogo por bitola e barras por face, busca do menor peso que
       passa no detalhamento (U.10a) e nas seções do lance (U.9c) (`estructo/pilares/arranjos.py`; 4 testes)
-    - [ ] U.10b2 L, U, vazadas, pilar-parede e arranjos não simétricos ou com bitolas mistas; uniformização entre lances e bitolas do escritório (D-228)
-  - [ ] U.10c Cortante e torção (17.4, 17.5), estribos e grampos (18.4.3, 18.2.4)
+    - [ ] U.10b2 L, U, vazadas, pilar-parede e arranjos não simétricos ou com bitolas mistas; uniformização entre lances e bitolas do escritório (D-228); somar a Asl de torção do U.10c2 às faces tracionadas
+      (17.7.1.2, D-239)
+  - [x] U.10c Cortante e torção (17.4, 17.5), estribos e grampos (18.4.3, 18.2.4)
     - [x] U.10c1 Estribos da 18.4.3, grampos da 18.2.4 e cortante pelo modelo I (17.4.2.2) por direção, com o mínimo
       da 17.4.1.1.1, a dispensa da 17.4.1.1.2 c) e os espaçamentos da 18.3.3.2 (`estructo/pilares/transversal.py`;
       3 testes)
-    - [ ] U.10c2 Torção (17.5) e escolha do estribo do lance com as cortantes de todas as combinações
+    - [x] U.10c2 Torção (17.5) e escolha do estribo do lance com as cortantes de todas as combinações
+      (`torcao_modelo_i`, `estribo_do_lance`; critérios de bitolas e passo dos estribos; calculadora com T e estribo
+      automático; Asl de torção ainda fora do arranjo, D-239)
   - [x] U.10e Opções do pilar na Central de critérios, categoria Pilares (regra do Eng. Rodrigo, 13/11): αb no caso d,
     M1d,mín (parcelas e alteração de Mb), γf,máx do M0 do Vc, emenda por traspasse, tolerância de barra no vértice e
     bitolas disponíveis; `estructo/pilares/opcoes.py` lê os valores efetivos e os repassa aos motores

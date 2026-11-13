@@ -12,7 +12,7 @@ Ocorrência do pavimento-alvo (a cota de cada ocorrência é a de `Edificio.inst
 - alvo que não se repete: a cota única dele;
 - alvo que se repete e elemento num pavimento que também se repete: a mesma ocorrência do elemento (ocorrência que o
   alvo não tem é erro: `ValueError`, a validação acusa);
-- alvo que se repete e elemento num pavimento que não se repete (o contrato não diz; D-291, hipótese): a ocorrência do
+- alvo que se repete e elemento num pavimento que não se repete (o contrato não diz; D-272, hipótese): a ocorrência do
   alvo mais próxima do pavimento do elemento (a primeira se o alvo fica acima, a última se fica abaixo).
 
 O vínculo é vivo: `dfs` e `altura` do muro (`nivel_topo`, `nivel_base`) e `desnivel_inicio` e `desnivel_fim` da escada
@@ -112,7 +112,7 @@ def ocorrencia_do_alvo(edificio, nivel: NivelVinculado, pavimento_id: str, indic
             raise ValueError(f"{alvo.nome} tem {n_alvo} ocorrência(s); a ocorrência {indice} de {proprio.nome} não "
                              "tem correspondente")
         return alvo.id, indice
-    # D-291 (hipótese): o alvo se repete e o elemento não; a ocorrência mais próxima do pavimento do elemento
+    # D-272 (hipótese): o alvo se repete e o elemento não; a ocorrência mais próxima do pavimento do elemento
     return alvo.id, 1 if float(alvo.cota) >= float(proprio.cota) else n_alvo
 
 

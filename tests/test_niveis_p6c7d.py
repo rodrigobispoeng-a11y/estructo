@@ -12,7 +12,7 @@ Oráculo independente: contas à mão com as cotas do edifício de teste (`_edif
 | Cobertura | 20,52    | 3,00           | 1          | 20,52         (14,52 + 2 × 3,00 = 20,52)      |
 
 Regra do pavimento repetido (contrato com a Análise): alvo que também repete = a mesma ocorrência do elemento; alvo que
-não repete = a cota única. Alvo que repete com elemento que não repete (D-291, hipótese): a ocorrência mais próxima.
+não repete = a cota única. Alvo que repete com elemento que não repete (D-272, hipótese): a ocorrência mais próxima.
 """
 import copy
 import json
@@ -68,8 +68,8 @@ def test_padroes():
     (N(None, 0.10), "TIP", 3, 8.66),             # o próprio Tipo, ocorrência 3: 3,00 + 2 × 2,88 − 0,10 = 8,66
     (N("TER", 0.0), "TIP", 3, 0.00),             # Térreo não repete: a cota única
     (N("DUP", 0.0), "TIP", 2, 17.52),            # Duplex repete e o Tipo também: ocorrência 2 = 14,52 + 3,00
-    (N("TIP", -0.30), "TER", 1, 3.30),           # D-291: Tipo acima do Térreo, a primeira ocorrência: 3,00 + 0,30
-    (N("TIP", 0.0), "COB", 1, 11.64),            # D-291: Tipo abaixo da Cobertura, a última: 3,00 + 3 × 2,88
+    (N("TIP", -0.30), "TER", 1, 3.30),           # D-272: Tipo acima do Térreo, a primeira ocorrência: 3,00 + 0,30
+    (N("TIP", 0.0), "COB", 1, 11.64),            # D-272: Tipo abaixo da Cobertura, a última: 3,00 + 3 × 2,88
 ])
 def test_cota_a_mao(nivel, pavimento, indice, esperado):
     assert nv.cota(nivel, _edificio(), pavimento, indice) == pytest.approx(esperado, abs=1e-9)

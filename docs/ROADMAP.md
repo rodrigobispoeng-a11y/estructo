@@ -665,7 +665,7 @@ dos apps da família como referência de aceite. Só DXF até o ADR da bibliotec
     (pavimento, desnível) e `cota()` em `estructo/modelo/niveis.py`; `Muro.nivel_topo` e `Muro.nivel_base` (fundo da
     base, sem o dente) com `dfs` e `altura` derivados e vivos (`sincronizar_niveis` nos comandos do elemento, no
     desfazer/refazer, nos Dados do edifício e na abertura); exceção H.3 por ocorrência quando o derivado varia; grupo
-    Níveis no painel com as cotas só leitura; D-291 (alvo repetido visto de pavimento único)
+    Níveis no painel com as cotas só leitura; D-272 (alvo repetido visto de pavimento único)
   - [ ] P.6c8 Dimensionamento do muro no processamento (motor do MuroCalc: empuxo, estabilidade, flexão das partes do L
     pela NBR 6118; As por face → arranjo pelas bitolas disponíveis do critério bitolas_disponiveis), com oráculo do
     MuroCalc/livro; acrescenta os dados que o P.6c7 não modela (inclinação do aterro β, solo à frente e passivo,

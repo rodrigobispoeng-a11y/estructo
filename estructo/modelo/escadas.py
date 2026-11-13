@@ -256,6 +256,35 @@ def apoio_no_ponto(edificio, pavimento_id: str, ponto, tol: float = TOL_CLIQUE_A
     return tipo_ap, obj.id, (float(travado[0]), float(travado[1]))
 
 
+def subidas_do_lancamento(edificio, nivel_inicio, nivel_fim) -> list[float]:
+    """K.10h (revisão): a subida (m) em cada ocorrência da planta onde a escada morre. `ValueError` se o nível de
+    início não fica abaixo do de chegada em alguma ocorrência, ou se a subida muda de uma ocorrência para outra (por
+    exemplo, nascer num pavimento que não se repete e morrer num que se repete: a cota de baixo é uma só, a de cima
+    sobe a cada repetição, e uma escada só não serve a todas)."""
+    from dataclasses import replace
+    from estructo.modelo import niveis as nv
+    if nivel_fim is None or nivel_fim.pavimento is None:
+        raise ValueError("escolha o pavimento onde a escada morre")
+    dono = nivel_fim.pavimento
+    fim = replace(nivel_fim, pavimento=None)
+    pav = nv._pavimento(edificio, dono)
+    subidas = []
+    for k in range(1, nv.repeticoes(pav) + 1):
+        plano = nv.cota_da_planta(edificio, dono, k)
+        c_ini = (plano - desnivel_da_planta_abaixo(edificio, dono) if nivel_inicio is None
+                 else nv.cota(nivel_inicio, edificio, dono, k))
+        c_fim = nv.cota(fim, edificio, dono, k)
+        if c_ini >= c_fim - nv.TOL_COTA:
+            raise ValueError("o nível onde a escada nasce tem de ficar abaixo do nível onde ela morre")
+        subidas.append(round(c_fim - c_ini, nv.CASAS))
+    if max(subidas) - min(subidas) > TOL_DESNIVEL:
+        de = nv._pavimento(edificio, nivel_inicio.pavimento).nome if nivel_inicio is not None else "a planta de baixo"
+        raise ValueError(f"{pav.nome} se repete {len(subidas)} vezes e o desnível até {de} muda a cada repetição "
+                         f"(de {min(subidas):.2f} a {max(subidas):.2f} m)".replace(".", ",")
+                         + "; escolha «Planta de baixo» ou um nível do próprio pavimento onde ela morre")
+    return subidas
+
+
 def campos_do_lancamento(edificio, nivel_inicio, nivel_fim, pe, topo, apoios=(),
                          espelho_alvo: float = ESPELHO_ALVO) -> dict:
     """K.10h: campos da escada lançada pelo diálogo (pavimento ou nível auxiliar onde nasce e onde morre) e pelos dois
@@ -267,8 +296,7 @@ def campos_do_lancamento(edificio, nivel_inicio, nivel_fim, pe, topo, apoios=(),
     pe, topo = (float(pe[0]), float(pe[1])), (float(topo[0]), float(topo[1]))
     if math.dist(pe, topo) <= 1e-6:
         raise ValueError("o pé e o topo da escada precisam ser pontos distintos")
-    if nivel_fim.pavimento is None:
-        raise ValueError("escolha o pavimento onde a escada morre")
+    subidas_do_lancamento(edificio, nivel_inicio, nivel_fim)       # recusa nível invertido e subida que muda
     dono = nivel_fim.pavimento
     fim = replace(nivel_fim, pavimento=None)
     plano = nv.cota_da_planta(edificio, dono, 1)

@@ -92,17 +92,14 @@ class DialogoEscada(QDialog):
         return nivel_da_chave(self.campo_inicio.valor()), nivel_da_chave(self.campo_fim.valor())
 
     def _aplicar(self) -> None:
-        from estructo.modelo import niveis as nv
-        from estructo.modelo.escadas import desnivel_da_planta_abaixo
+        """Recusa logo aqui o que nunca daria uma escada válida (revisão do K.10h): nível invertido ou subida que muda
+        entre as repetições do pavimento onde ela morre (`escadas.subidas_do_lancamento`)."""
+        from estructo.modelo.escadas import subidas_do_lancamento
         inicio, fim = self.niveis()
         try:
-            cf = nv.cota(fim, self.edificio, fim.pavimento)
-            ci = (nv.cota_da_planta(self.edificio, fim.pavimento) - desnivel_da_planta_abaixo(self.edificio, fim.pavimento)
-                  if inicio is None else nv.cota(inicio, self.edificio, inicio.pavimento))
+            subidas_do_lancamento(self.edificio, inicio, fim)
         except ValueError as erro:
-            self.erro.setText(str(erro))
-            return
-        if ci >= cf - nv.TOL_COTA:
-            self.erro.setText("O nível onde a escada nasce tem de ficar abaixo do nível onde ela morre.")
+            texto = str(erro)
+            self.erro.setText(texto[:1].upper() + texto[1:] + ".")
             return
         self.accept()

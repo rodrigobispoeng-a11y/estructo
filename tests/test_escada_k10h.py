@@ -173,3 +173,44 @@ def test_painel_com_nivel_auxiliar():
         "nivel_fim": N("FUN", 0.1, auxiliar=2)}
     assert a.campos_do_dominio({"nivel_fim_pavimento": jel.ESTE_PAVIMENTO, "nivel_fim_desnivel": 0.0}) == {
         "nivel_fim": N(None, 0.0)}
+
+
+def test_recusa_subida_que_muda_nas_repeticoes():
+    """Revisão do K.10h: nascer no Térreo (0,00, não repete) e morrer no Tipo (3,00 + (k − 1) × 2,88, 4 ocorrências):
+    subidas 3,00; 5,88; 8,76; 11,64, e uma escada só não serve. Recusado na janela e no domínio. Valem a «Planta de
+    baixo» (no Tipo repetido é a ocorrência de baixo dele mesmo: 2,88 em todas) e um nível do próprio Tipo (1,44)."""
+    ed = _ed()
+    with pytest.raises(ValueError, match="muda a cada repetição"):
+        esc.subidas_do_lancamento(ed, N("TER", 0.0), N("TIP", 0.0))
+    assert esc.subidas_do_lancamento(ed, None, N("TIP", 0.0)) == pytest.approx([2.88] * 4)
+    assert esc.subidas_do_lancamento(ed, N("TIP", 1.44), N("TIP", 0.0)) == pytest.approx([1.44] * 4)
+    assert esc.subidas_do_lancamento(ed, N("FUN", 0.0), N("TER", 0.0, auxiliar=1)) == pytest.approx([1.50])
+
+
+def test_dialogo_recusa_subida_que_muda(qtbot):
+    from estructo_ui.janelas.lancamento_escada import DialogoEscada
+    d = DialogoEscada(_ed(), "TIP")
+    qtbot.addWidget(d)
+    d.campo_inicio.definir_valor("TER")
+    d._aplicar()
+    assert "muda a cada repetição" in d.erro.text() and "Planta de baixo" in d.erro.text()
+    assert d.result() != d.DialogCode.Accepted
+
+
+def test_fluxo_entre_pavimentos(janela_planta):
+    """Fluxo atravessando pavimentos (revisão do K.10h): no exemplo, nasce na Fundação (−1,00) e morre no Térreo
+    (0,00), que não se repetem; o pé é clicado na planta da Fundação e o topo no Térreo; desnível do pé = 1,00."""
+    from PySide6.QtCore import QPointF
+    janela, planta, ed, tipo = janela_planta
+    pavs = sorted(ed.pavimentos, key=lambda p: p.cota)
+    ter = next(p for p in pavs if p.nome == "Térreo")
+    abaixo = pavs[pavs.index(ter) - 1]
+    assert janela.comecar_escada(N(abaixo.id, 0.0), N(ter.id, 0.0), "Lisa")
+    assert planta.pavimento_ativo == abaixo.id
+    planta.ponto_escolhido((5.0, 2.2))
+    planta.botao_direito(QPointF(0.0, 0.0))
+    assert planta.pavimento_ativo == ter.id and planta.pontos_em_andamento() == [pytest.approx((5.0, 2.2))]
+    planta.ponto_escolhido((8.0, 2.2))
+    (e1,) = ter.escadas
+    assert e1.desnivel_inicio == pytest.approx(ter.cota - abaixo.cota) and e1.desnivel_fim == pytest.approx(0.0)
+    assert e1.nivel_inicio == N(abaixo.id, 0.0) and e1.nivel_fim == N(None, 0.0)

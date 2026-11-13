@@ -148,7 +148,7 @@ Perguntas de produto ainda abertas no PLANEJAMENTO (seção 21): tipo de acesso 
 - Estado: RESPONDIDA por Eng. Rodrigo em 12/11/2026: manter a hipótese atual (nó da estaca com dois ou mais tirantes
   como CTT, fcd2). O α = 1,0 e o arranque com h − d' seguem como hipóteses até o Q.9.
 
-## D-242 — Efeito de grupo e espaçamento das estacas do bloco (aberta, 13/11/2026, Q.6c)
+## D-242 — Efeito de grupo e espaçamento das estacas do bloco (respondida, 13/11/2026, Q.6c)
 
 - Data: 13/11/2026. Item: Q.6c. Código: `estructo/fundacoes/blocos/geotecnia.py`.
 - Perguntas: (1) a NBR 6122:2022 não fixa uma fórmula de eficiência do grupo; o escritório usa Converse-Labarre
@@ -170,8 +170,8 @@ Perguntas de produto ainda abertas no PLANEJAMENTO (seção 21): tipo de acesso 
     entrando no bloco pela admissível; o aviso de 3·D e o de 12 h dependem do tipo de estaca, que o contrato ainda não
     tem.
 - Pergunta do Eng. Rodrigo (13/11/2026): considerar o grupo abaixo de 3Ø em vez de 2,5Ø? O η de Converse-Labarre já
-  vale em qualquer espaçamento; adotado o aviso abaixo de 3·D (opção recomendada, aguarda o cartão de decisão).
-- Estado: aberta.
+  vale em qualquer espaçamento; RESPONDIDO por Eng. Rodrigo em 13/11/2026: η sempre e aviso abaixo de 3·D.
+- Estado: respondida (η de Converse-Labarre sempre, aviso abaixo de 3·D, borda D/2 + 0,15 m).
 
 ## D-241 — Armaduras complementares e pressão de contato no bloco rígido (aberta, 12/11/2026, Q.6a)
 

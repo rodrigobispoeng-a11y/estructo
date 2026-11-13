@@ -675,7 +675,7 @@ Perguntas de produto ainda abertas no PLANEJAMENTO (seção 21): tipo de acesso 
   do TQS mostra rotação em X e em Y. Se os dois valores puderem diferir, falta um campo e o eixo (local do pilar ou
   global) vira pergunta.
 
-## D-184 — Carga de outro elemento na barra de viga da grelha, na transferência ao pórtico (hipótese adotada, 12/11/2026, S.3b)
+## D-184 — Carga de outro elemento na barra de viga da grelha, na transferência ao pórtico (respondida pelo CT-D1, 13/11/2026, S.3b)
 
 - Roteiro de teste no TQS: CT-D1, rodada D1-0 (`docs/validacao/casos/ROTEIROS-DECISOES-TQS.md`, 2.5). O `.POR` do
   Mod-Padrão já mostra a carga lançada na viga chegando ao pórtico como carga distribuída (pré-análise, seção 0).
@@ -683,7 +683,12 @@ Perguntas de produto ainda abertas no PLANEJAMENTO (seção 21): tipo de acesso 
   na barra da viga, no trecho exato (distâncias ao início e ao fim da barra), mais o peso próprio; a carga da laje vai
   pela grelha como forças e momentos concentrados nos nós da grelha (`FCZLL`, `MCXLL`, `MCYLL`). A hipótese S3-TRANSFERIDA
   (resultante no meio da barra da grelha) difere do TQS para carga lançada na viga: trocar por carga distribuída
-  parcial no pórtico. Falta a parede lançada na laje sobre a viga (o modelo lançou a ③ na viga).
+  parcial no pórtico.
+- Correção (13/11/2026, captura do Eng. Rodrigo): a ③ foi lançada como carga linear na laje L1 sobre o eixo da V3,
+  como pedido. O TQS a passou sozinho para a viga: na listagem de cargas do Tipo ela aparece em "Cargas em vigas"
+  (V3, distribuída parcial), e no pórtico vira `FUZLL` na barra da V3, igual à parede lançada na viga. Logo, carga
+  linear lançada na laje que cai sobre uma viga é tratada pelo TQS como carga na viga. A K.4d (parede sobre a viga como
+  carga na barra de viga) segue o TQS; falta só trocar a resultante no meio por carga distribuída parcial no pórtico.
 
 - A K.4d põe a parede que corre sobre a viga (e o S.3b trata do mesmo jeito a escada e qualquer carga de outro elemento
   aplicada na barra de viga da grelha) como carga uniforme na barra de viga da grelha. Na transferência, essa carga

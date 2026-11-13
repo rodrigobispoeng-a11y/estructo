@@ -403,7 +403,9 @@ Perguntas de produto ainda abertas no PLANEJAMENTO (seção 21): tipo de acesso 
   desaprumo com coeficiente 1,0 em todas as combinações ELU, inclusive com o vento principal e com o vento secundário,
   em todos os pares desaprumo × vento (16 com 4 e 4), e também gera combinações sem desaprumo. Desaprumo n tem a
   direção do Vento n (0° = +X, 90° = +Y). Implementado no Q.4e: o desaprumo entra com γq·1,0 no ELU e 1,0 na
-  característica; continua fora das combinações de serviço (nota do 11.3.3.4.1). Item 3 (sinal de Mz) segue aberto:
+  característica; continua fora das combinações de serviço (nota do 11.3.3.4.1). Hipóteses conservadoras que o
+  resumo não cobre: também saem "só desaprumo" e "permanentes + desaprumo" sem as variáveis verticais (NBR 8681,
+  5.1.3.1), e o desaprumo leva γq mesmo com as permanentes favoráveis. Item 3 (sinal de Mz) segue aberto:
   a rodada não trouxe o ESFORCOS-ATUANTES. Item 2 segue com a hipótese.
 - Estado: aberta só no item 3 (sinal de Mz) e na confirmação do item 2.
 

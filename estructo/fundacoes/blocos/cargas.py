@@ -15,7 +15,9 @@ número. As regras:
   e no máximo um desaprumo por combinação, em todos os pares de direção (4 ventos × 4 desaprumos = 16 pares), além de
   só vento, só desaprumo e nenhum. O vento é ação variável comum (principal com γq, secundário com γq·ψ0). O desaprumo
   entra com ψ = 1 em todas as combinações, inclusive com vento principal ou secundário (γq·1,0 no ELU, 1,0 na
-  característica), e fica fora das combinações de serviço (nota do item).
+  característica), e fica fora das combinações de serviço (nota do item). Também sai "permanentes + desaprumo" sem as
+  variáveis (que podem ser favoráveis). O γ do desaprumo é γq mesmo com as permanentes favoráveis (hipótese
+  conservadora, D-215); o ψ informado num caso de desaprumo é ignorado.
 - Ação variável favorável não entra (NBR 8681, 5.1.3.1): para cada principal, as demais variáveis entram com ψ0 e
   também ficam de fora. As permanentes e o peso próprio do bloco (D-206) entram desfavoráveis (γg) e favoráveis
   (γ = 1,0); a favorável governa a tração nas estacas. Combinações repetidas saem.
@@ -139,6 +141,8 @@ def gerar(casos: list[CasoCarga], coef: Coeficientes = Coeficientes(),
             ativas = verticais + ([h] if h else [])
             horizontal = h is not None or desap is not None
             principais = [None] if finalidade == QUASE_PERMANENTE or not ativas else ativas
+            if desap is not None and ativas and finalidade in (ELU, CARACTERISTICA):
+                principais = [None] + ativas      # permanentes + desaprumo, variáveis favoráveis fora (NBR 8681, 5.1.3.1)
             for q1 in principais:
                 outras = [a for a in ativas if a is not q1]
                 if finalidade in (ELU, CARACTERISTICA):
@@ -147,7 +151,8 @@ def gerar(casos: list[CasoCarga], coef: Coeficientes = Coeficientes(),
                         else (1.0,)
                     gq = coef.gama_q if elu else 1.0
                     for gg in gamas:
-                        for com_outras in (True, False):      # ação variável favorável não entra (NBR 8681, 5.1.3.1)
+                        for com_outras in ((True, False) if q1 is not None or not ativas else (False,)):
+                            # ação variável favorável não entra (NBR 8681, 5.1.3.1)
                             fat = [(c.nome, coef.gama_g if (elu and c.tipo == MISTO) else gg) for c in perm]
                             fat += fatores_da(q1, gq)
                             if com_outras:

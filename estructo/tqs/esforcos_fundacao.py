@@ -60,8 +60,7 @@ def tipo_e_nome(titulo: str) -> tuple[str, str]:
 
 
 def _direcao(nome: str) -> float | None:
-    """Ângulo do caso de vento ou desaprumo ('Vento 270°' -> 270), para parear vento e desaprumo de mesma direção
-    (NBR 6118:2023, 11.3.3.4.1)."""
+    """Ângulo do caso de vento ou desaprumo ('Vento 270°' -> 270), informativo (0° = +X; D-215)."""
     m = re.search(r"(\d+(?:\.\d+)?)°$", nome)
     return float(m.group(1)) if m else None
 

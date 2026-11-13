@@ -106,6 +106,11 @@ def test_desaprumo_com_psi_1_em_todos_os_pares():
     assert (e.N, e.Vx, e.My) == pytest.approx((1960, 49, 114.8))
     assert any(parcelas(c) == {"G": 1.4, "Q": 0.7, "V0": 1.4, "D0": 1.4} for c in combs)    # vento principal
     assert any(parcelas(c) == {"G": 1.0, "V0": 1.4, "D0": 1.4} for c in combs)              # permanentes favoráveis
+    # sem vento, a variável vertical pode ser favorável: sai 1,0·G + 1,4·D0 (ELU) e G + D0 (característica)
+    combs, _ = cg.gerar([G, Q, d0], finalidades=(cg.ELU, cg.CARACTERISTICA), com_peso_proprio=False)
+    assert any(parcelas(c) == {"G": 1.0, "D0": 1.4} and c.finalidade == cg.ELU for c in combs)
+    assert any(parcelas(c) == {"G": 1.0, "D0": 1.0} and c.finalidade == cg.CARACTERISTICA for c in combs)
+    assert not any(parcelas(c) == {"G": 1.4, "Q": 0.7, "D0": 1.4} for c in combs)        # sem principal, não
     assert not any(c.finalidade in (cg.FREQUENTE, cg.QUASE_PERMANENTE) and "D0" in parcelas(c)
                    for c in cg.gerar([G, V0, d0])[0])
 

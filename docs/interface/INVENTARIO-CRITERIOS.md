@@ -918,3 +918,9 @@ daquele sistema; ela fica no `estructo-baselines`, não neste repositório.
 - **Versão de referência dos prints:** os arquivos são do V22; a referência de paridade passou à V26.8.42 em 13/11/2026.
   Proponho prints do V22, para casar com os arquivos, e conferência dos padrões na V26 só nos itens que entrarem no
   catálogo.
+
+---
+
+Decisão do Eng. Rodrigo em 13/11/2026 (D-269): as quatro propostas acima foram aceitas; na última, os padrões de
+referência são os da V26.8.42 (oficial) e os prints serão tirados na V26; os arquivos da V22 lidos aqui servem só de
+apoio.

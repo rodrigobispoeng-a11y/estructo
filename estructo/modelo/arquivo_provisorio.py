@@ -19,6 +19,7 @@ from estructo.modelo.emissao import Folha
 from estructo.modelo.pranchas import CriteriosPranchas
 from estructo.modelo.registro_processamento import RegistroProcessamento
 from estructo.modelo.vento import Vento
+from estructo.modelo.empuxo import Empuxo
 from estructo.modelo.elementos import construir_bloco, construir_desenho, construir_eixo, construir_escada
 from estructo.modelo.elementos import construir_abertura, construir_bordo, construir_furo_viga, construir_laje, construir_pilar, construir_viga
 from estructo.modelo.titulos import PadraoTitulo
@@ -130,6 +131,8 @@ def de_dicionario(dados: dict[str, Any]) -> Projeto:
                 "eixos": [construir_eixo(x, lambda c, d, cam, i=i, k=k: _construir(c, d, f"edificios[{i}].eixos[{k}]"))
                           for k, x in enumerate(e.get("eixos", []))],
                 "vento": _construir(Vento, e.get("vento", {}), f"edificios[{i}].vento"),
+                # P.6c7: arquivo anterior sem o campo abre com o padrão
+                "empuxo": _construir(Empuxo, e.get("empuxo", {}), f"edificios[{i}].empuxo"),
                 "processamento": _construir(RegistroProcessamento, e.get("processamento", {}),
                                             f"edificios[{i}].processamento")},
                 f"edificios[{i}]")

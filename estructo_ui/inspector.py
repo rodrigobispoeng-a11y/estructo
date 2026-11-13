@@ -223,7 +223,10 @@ class Inspector(QWidget):
         for acao, nome_icone, dica in p.botoes:
             botao = QToolButton()
             botao.setObjectName(f"acao_{p.chave}_{acao}")
-            botao.setIcon(icone(nome_icone))
+            if nome_icone:
+                botao.setIcon(icone(nome_icone))
+            else:                                  # P.6c7b: sem ícone, o botão mostra a dica como texto ("Etapas…")
+                botao.setText(dica)
             botao.setToolTip(dica)
             botao.setAutoRaise(True)
             botao.clicked.connect(lambda *_, c=p.chave, a=acao: self.acaoCampo.emit(c, a))

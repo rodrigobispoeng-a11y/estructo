@@ -7,6 +7,7 @@ com a mesma seção ou só a atual, como no TQS. Nenhum cálculo aqui.
 from __future__ import annotations
 
 import copy
+import math
 from dataclasses import fields
 from typing import Any
 
@@ -434,6 +435,29 @@ AJUDA_INTEGRADO_MURO = ("Sim: o muro entra no pórtico e na grelha do edifício 
                         "lajes apoiados nele (contenção de subsolo, garagem). Não: o muro é dimensionado isolado, sem "
                         "afetar o pórtico (D-270).")
 
+# P.6c7: solo e empuxo do muro, sobreposição do edifício (Dados do edifício › Empuxo); vazio = o do edifício
+AJUDA_EMPUXO_MURO = ("Solo do aterro e sobrecarga deste muro. <b>Vazio</b> = o valor do edifício (Dados do edifício, aba "
+                     "Empuxo); preencha só o que difere. O empuxo é um caso permanente e a sobrecarga um caso variável, "
+                     "montados pela Análise (D-193).")
+AJUDA_FUNDACAO_MURO = ("Solo de fundação, para a estabilidade do muro (P.6c8): <b>σadm</b> do solo sob a base e o "
+                       "<b>φ'</b> do solo de fundação, com o atrito na base tg(2/3·φ') (Das, cap. 8, como o MuroCalc). "
+                       "Sem padrão no edifício: vazio = a informar, e o dimensionamento recusa o muro.")
+METODO_DO_EDIFICIO = ""      # o "Do edifício" da escolha do método (None no domínio)
+# P.6c7b: etapas construtivas (D-193 item 5); a tabela abre no botão "Etapas…" (estructo_ui/janelas/etapas_muro.py)
+AJUDA_ETAPAS_MURO = ("Etapas da obra deste muro. Por padrão a laje trava o topo; marque a etapa em que ela ainda não "
+                     "trava (cortina em balanço antes da laje): a Análise calcula essa etapa com o muro em balanço e "
+                     "usa a envoltória (D-193). Sem etapas, vale uma etapa única, travada.")
+ACAO_ETAPAS_MURO = "etapas_muro"
+BOTOES_ETAPAS_MURO = ((ACAO_ETAPAS_MURO, "", "Etapas…"),)   # ícone vazio: o botão mostra o texto
+_ANGULO_MAXIMO = math.radians(49.9)   # φ' < 50°, a faixa do domínio (`empuxo.PHI_MAXIMO`, a do MuroCalc)
+
+
+def _sobreposicao(chave: str, rotulo: str, grandeza: str, casas: int = 2, minimo: float | None = 0.0,
+                  minimo_inclusivo: bool = True, maximo: float | None = None, grupo: str = "Solo e empuxo",
+                  ajuda: str = AJUDA_EMPUXO_MURO) -> Propriedade:
+    return Propriedade(chave, rotulo, grupo, NUMERO, grandeza=grandeza, minimo=minimo, minimo_inclusivo=minimo_inclusivo,
+                       maximo=maximo, casas=casas, obrigatorio=False, ajuda=ajuda)
+
 
 def _medida(chave: str, rotulo: str, grupo: str = "Seção", **k) -> Propriedade:
     return Propriedade(chave, rotulo, grupo, NUMERO, grandeza="dimensao_secao", minimo=0.0,
@@ -463,12 +487,38 @@ DESCRICAO_MURO = DescricaoObjeto("Muro", "muro_arrimo", (
     _medida("dente_altura", "Altura do dente", "Dente"),
     Propriedade("dente_posicao", "Posição do dente (da borda externa)", "Dente", NUMERO, grandeza="dimensao_secao",
                 minimo=0.0, casas=1),
+    Propriedade("metodo", "Método do empuxo", "Solo e empuxo", ESCOLHA,
+                opcoes=(("Do edifício", METODO_DO_EDIFICIO), ("Rankine", "Rankine"), ("Coulomb", "Coulomb")),
+                ajuda=AJUDA_EMPUXO_MURO),
+    _sobreposicao("gama", "γ (peso específico natural)", "peso_especifico", minimo_inclusivo=False),
+    _sobreposicao("gama_sat", "γsat (peso específico saturado)", "peso_especifico", minimo_inclusivo=False),
+    _sobreposicao("phi", "φ' (ângulo de atrito efetivo)", "angulo", casas=1, maximo=_ANGULO_MAXIMO),
+    _sobreposicao("coesao", "c' (coesão efetiva)", "pressao"),
+    _sobreposicao("delta", "δ (atrito muro-solo, só no Coulomb)", "angulo", casas=1, maximo=_ANGULO_MAXIMO),
+    _sobreposicao("sobrecarga", "q (sobrecarga no aterro)", "pressao"),
+    _sobreposicao("nivel_agua", "Nível d'água (cota)", "comprimento", casas=3, minimo=None),
+    _sobreposicao("tensao_admissivel", "σadm do solo de fundação", "pressao", minimo_inclusivo=False,
+                  grupo="Solo de fundação", ajuda=AJUDA_FUNDACAO_MURO),
+    _sobreposicao("atrito_base", "φ' do solo de fundação (atrito na base)", "angulo", casas=1, maximo=_ANGULO_MAXIMO,
+                  grupo="Solo de fundação", ajuda=AJUDA_FUNDACAO_MURO),
+    Propriedade("etapas", "Etapas", "Etapas construtivas", CALCULADO, calcular=lambda o: o.get("resumo_etapas"),
+                ajuda=AJUDA_ETAPAS_MURO, botoes=BOTOES_ETAPAS_MURO),
     Propriedade("area", "Área da seção", "Quantidades", CALCULADO, calcular=lambda o: o.get("area")),
     Propriedade("comprimento", "Comprimento", "Quantidades", CALCULADO, calcular=lambda o: o.get("comprimento")),
     Propriedade("volume", "Volume de concreto", "Quantidades", CALCULADO, calcular=lambda o: o.get("volume")),
 ))
 
-CALCULADOS_MURO = ("talao", "area", "comprimento", "volume")
+CALCULADOS_MURO = ("talao", "area", "comprimento", "volume", "resumo_etapas")
+
+
+def resumo_etapas(etapas) -> str:
+    """P.6c7b: o texto do grupo Etapas construtivas ("Única, travada pela laje"; "3 etapas, 1 em balanço")."""
+    if not etapas:
+        return "Única, travada pela laje"
+    soltas = sum(1 for e in etapas if not getattr(e, "travado_pela_laje", True))
+    n = len(etapas)
+    texto = f"{n} etapa{'s' if n > 1 else ''}"
+    return texto + (f", {soltas} em balanço" if soltas else ", todas travadas pela laje")
 
 
 class AtributosMuro:
@@ -500,13 +550,20 @@ class AtributosMuro:
                 return self._m2(muros_mod.volume(m), "m³") if not muros_mod.validar_muro(m, "muro") else "—"
         except (TypeError, ValueError, ZeroDivisionError, IndexError):
             return "—"
+        if chave == "resumo_etapas":
+            return resumo_etapas(m.etapas)                              # P.6c7b
+        if chave == "metodo" and m.metodo is None:
+            return METODO_DO_EDIFICIO                                   # P.6c7: a opção "Do edifício"
         return getattr(m, chave, padrao)
 
     def __getitem__(self, chave: str) -> Any:
         return self.get(chave)
 
     def campos_do_dominio(self, alteracoes: dict[str, Any]) -> dict[str, Any]:
-        return {k: v for k, v in alteracoes.items() if k not in CALCULADOS_MURO}
+        campos = {k: v for k, v in alteracoes.items() if k not in CALCULADOS_MURO}
+        if campos.get("metodo") == METODO_DO_EDIFICIO:
+            campos["metodo"] = None                                      # P.6c7: volta a herdar do edifício
+        return campos
 
 
 # J.3b: furo em viga no painel (medidas em cm, como a seção; a posição ao longo da viga em m)

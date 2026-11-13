@@ -17,6 +17,7 @@ from typing import Any
 from estructo.modelo import Corpo, Edificio, Junta, Pavimento, Projeto, novo_id
 from estructo.modelo.registro_processamento import RegistroProcessamento
 from estructo.modelo.vento import Vento
+from estructo.modelo.empuxo import Empuxo
 
 FORMATO = "estructo-template-edificio"
 VERSAO_FORMATO = 1
@@ -44,6 +45,7 @@ def do_projeto(projeto: Projeto | None, edificio: Edificio) -> TemplateEdificio:
     copia.anotacoes, copia.folhas = [], []   # nem as pendências e folhas da obra (D.2O)
     copia.eixos = []                   # nem os eixos de locação (J.3i)
     copia.vento.v0, copia.vento.origem_v0 = 0.0, ""   # V0 é do local da obra; S1, S2 e S3 seguem (D.2Q)
+    copia.empuxo = Empuxo()            # P.6c7: o solo é do local da obra, como o V0: o template volta ao padrão
     copia.processamento = RegistroProcessamento()     # o template nunca foi processado (D.2P)
     for pav in copia.pavimentos:
         pav.vigas, pav.lajes, pav.aberturas, pav.bordos, pav.desenhos, pav.furos_viga, pav.volumetria = [], [], [], [], [], [], []
@@ -88,6 +90,7 @@ def ler(caminho: str | os.PathLike) -> TemplateEdificio:
     bruto.pop("folhas", None)
     bruto.pop("eixos", None)            # nem os eixos de locação (J.3i)
     bruto["vento"] = _construir(Vento, bruto.get("vento", {}), "vento")   # D.2Q
+    bruto["empuxo"] = _construir(Empuxo, bruto.get("empuxo", {}), "empuxo")   # P.6c7
     bruto.pop("processamento", None)    # D.2P: edifício do template nunca foi processado
     bruto["pavimentos"] = [_construir(Pavimento, {**p, "vigas": [], "lajes": [], "aberturas": [], "bordos": [], "desenhos": [], "furos_viga": [], "volumetria": [], "escadas": [], "blocos": [], "muros": []} if isinstance(p, dict) else p, f"pavimentos[{k}]")
                            for k, p in enumerate(bruto.get("pavimentos", []))]

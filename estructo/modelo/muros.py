@@ -24,6 +24,22 @@ Integração com o edifício (decisão do Eng. Rodrigo de 13/11/2026, D-270): `i
 global. Integrado (o padrão: contenção de subsolo e garagem): entra no pórtico e na grelha e recebe os esforços das
 vigas, pilares e lajes apoiados nele (frente de Análise, P.6c9). Não integrado: dimensionado isolado, sem afetar o
 pórtico (P.6c8).
+Solo e empuxo (P.6c7, D-270 e D-193): os campos de `estructo.modelo.empuxo.Empuxo` (método, γ, γsat, φ', c', δ, q,
+nível d'água) com os mesmos nomes e unidades, como sobreposição: None = o do edifício (`Edificio.empuxo`);
+`empuxo_efetivo` resolve a herança. Limitação: o NA None no muro é herança, não "sem água"; um muro sem água num
+edifício com NA fica para o P.6c8 (pendência registrada no diário do P.6c7). Dois dados do solo de fundação, para a
+estabilidade do P.6c8, sem padrão no edifício (None = a informar; o P.6c8 recusa o muro sem eles):
+- `tensao_admissivel` (kPa): σadm do solo sob a base (`soil.sigma_adm` do MuroCalc, verificação σmáx ≤ σadm);
+- `atrito_base` (rad): o MuroCalc não usa um coeficiente de atrito base-solo, e sim o ângulo φ' do solo de fundação
+  (`foundation_soil.phi`), com o atrito tg(k1·φ'), k1 = 2/3 (Das, Principles of Foundation Engineering, 7ª ed., cap. 8;
+  `murocalc/estabilidade.py`, `fs_deslizamento`). `atrito_base` é esse φ' do solo de fundação; o fator 2/3 é do cálculo.
+Etapas construtivas (P.6c7b, D-193 item 5; contrato com a frente de Análise, S.7g): `etapas` (lista de `EtapaMuro`).
+Por padrão a laje trava o topo do muro; o engenheiro marca a etapa em que ela ainda não trava (cortina em balanço
+antes da laje), e a Análise calcula cada etapa não travada com o muro em balanço e usa a envoltória. Lista vazia vale
+uma etapa única, travada, com a obra pronta. Como as fases do MuroCalc (`murocalc/fases.py`, só leitura), cada etapa
+guarda só o que muda nela e o campo None herda da etapa anterior; a primeira herda do muro: a altura do aterro é a
+altura útil do fuste (H − h), a sobrecarga e o NA são os do `empuxo_efetivo` e a situação é "Permanente".
+`etapas_efetivas` resolve a herança. Limitação (a mesma do P.6c7): o NA None é herança, não "sem água".
 """
 from __future__ import annotations
 
@@ -67,6 +83,30 @@ class ArranjoMuro:
     emenda: str = EMENDAS_MURO[0]
 
 
+SITUACOES_ETAPA = ("Permanente", "Transitória")
+NOME_ETAPA_UNICA = "Única"          # a etapa de um muro sem etapas (como o `nome_fase` do MuroCalc)
+
+
+@dataclass
+class EtapaMuro:
+    """Etapa construtiva do muro (P.6c7b, D-193 item 5). None = herda da etapa anterior (a primeira, do muro).
+    `altura_aterro` (m): acima do topo da base (face superior da base), de 0 a H − h; `sobrecarga` (kPa): q no aterro;
+    `nivel_agua` (m): cota absoluta do NA, no referencial do `Empuxo.nivel_agua`; `situacao`: "Permanente" ou
+    "Transitória" (a combinação das ações, NBR 8681). `travado_pela_laje` False: a laje ainda não trava o topo e a
+    Análise calcula a etapa com o muro em balanço. O travamento só existe com laje de fato apoiada no muro integrado
+    (`Muro.integrado`, modelo global); no muro isolado (P.6c8) o fuste é sempre em balanço, como no MuroCalc, qualquer
+    que seja este campo (tratá-lo como apoio no topo seria contra a segurança)."""
+    nome: str
+    travado_pela_laje: bool = True
+    altura_aterro: float | None = None      # m acima do topo da base
+    sobrecarga: float | None = None         # kPa
+    nivel_agua: float | None = None         # m, cota absoluta
+    situacao: str | None = None             # "Permanente" ou "Transitória"
+
+
+CAMPOS_HERDADOS_ETAPA = ("altura_aterro", "sobrecarga", "nivel_agua", "situacao")
+
+
 FAMILIAS_ARRANJO = ("fuste_aterro", "fuste_livre", "base_superior", "base_inferior", "distribuicao", "dente")
 
 
@@ -93,6 +133,19 @@ class Muro:
     integrado: bool = True              # D-270: entra no pórtico e na grelha (False = dimensionado isolado)
     fck: float | None = None            # MPa; None = o do edifício
     cobrimento: float | None = None     # m; None = o do edifício em contato com o solo
+    # P.6c7: solo e empuxo, sobreposição do `Edificio.empuxo` (None = o do edifício); unidades as de `Empuxo`
+    metodo: str | None = None           # "Rankine" ou "Coulomb"
+    gama: float | None = None           # kN/m³
+    gama_sat: float | None = None       # kN/m³
+    phi: float | None = None            # rad (φ' efetivo do aterro)
+    coesao: float | None = None         # kPa (c' efetivo)
+    delta: float | None = None          # rad (atrito muro-solo, só no Coulomb)
+    sobrecarga: float | None = None     # kPa (q no aterro)
+    nivel_agua: float | None = None     # m, cota absoluta do NA
+    # P.6c7: solo de fundação, para a estabilidade (P.6c8); None = a informar (sem padrão no edifício)
+    tensao_admissivel: float | None = None   # kPa (σadm)
+    atrito_base: float | None = None    # rad: φ' do solo de fundação; atrito tg(2/3·φ'), Das cap. 8, como o MuroCalc
+    etapas: list[EtapaMuro] = field(default_factory=list)   # P.6c7b: [] = uma etapa única, travada
     revisao: int = 0
     excecoes: dict[str, dict[str, Any]] = field(default_factory=dict)   # H.3
 
@@ -312,16 +365,36 @@ def volume(m: Muro) -> float:
 
 def construir_muro(dados: dict[str, Any], construir) -> Muro:
     """Os pontos viram tuplas (no muro e nas exceções). O campo `arranjo` de arquivo anterior à D-270 (o arranjo era
-    informado no modelador) é descartado sem erro: o arranjo agora vem do dimensionamento."""
+    informado no modelador) é descartado sem erro: o arranjo agora vem do dimensionamento. P.6c7b: as etapas viram
+    `EtapaMuro` pelo construtor estrito (no muro e nas exceções); arquivo anterior sem o campo abre com a lista vazia."""
     from estructo.modelo.elementos import _geometria_do_arquivo
     bruto = _geometria_do_arquivo(dados)
     if isinstance(bruto, dict):
         bruto.pop("arranjo", None)
+        bruto = _etapas_do_arquivo(bruto, construir)
         if isinstance(bruto.get("excecoes"), dict):
-            for exc in bruto["excecoes"].values():
+            for k, exc in list(bruto["excecoes"].items()):
                 if isinstance(exc, dict):
                     exc.pop("arranjo", None)
+                    bruto["excecoes"][k] = _etapas_do_arquivo(exc, construir)
     return construir(Muro, bruto, "muro")
+
+
+def _etapas_do_arquivo(bruto: dict[str, Any], construir) -> dict[str, Any]:
+    if isinstance(bruto.get("etapas"), list):
+        bruto = dict(bruto)
+        bruto["etapas"] = [construir(EtapaMuro, x, f"etapas[{i}]") if isinstance(x, dict) else x
+                           for i, x in enumerate(bruto["etapas"])]
+    return bruto
+
+
+def etapa_do_dicionario(dados: Any) -> Any:
+    """Dicionário (exceção H.3 lida do arquivo, parâmetro do MCP) vira `EtapaMuro`; campo desconhecido fica como está e
+    a validação acusa."""
+    from dataclasses import fields as campos
+    if isinstance(dados, dict) and "nome" in dados and set(dados) <= {f.name for f in campos(EtapaMuro)}:
+        return EtapaMuro(**dados)
+    return dados
 
 
 def construir_arranjo(dados: Any, construir, caminho: str = "arranjo") -> ArranjoMuro:
@@ -400,7 +473,129 @@ def validar_muro(m: Muro, base: str) -> list:
         v = getattr(m, campo)
         if v is not None and not _positivo(v):
             p.append(Problema(ERRO, f"{base}.{campo}", f"{nome}: {rotulo} deve ser positivo (ou o do edifício)."))
+    # P.6c7: a sobreposição do empuxo, com as faixas do edifício (`empuxo.erros_faixas`), campo a campo
+    from estructo.modelo.empuxo import erros_faixas
+    p.extend(Problema(ERRO, caminho, f"{nome}: {msg[:-1]} (ou vazio = o do edifício).")
+             for caminho, msg in erros_faixas(sobreposicao_empuxo(m), base))
+    if m.tensao_admissivel is not None and not _positivo(m.tensao_admissivel):
+        p.append(Problema(ERRO, f"{base}.tensao_admissivel", f"{nome}: a tensão admissível do solo de fundação deve "
+                                                              "ser positiva (ou vazia = a informar)."))
+    if m.atrito_base is not None and not (_finito(m.atrito_base) and 0.0 <= m.atrito_base < math.pi / 2):
+        p.append(Problema(ERRO, f"{base}.atrito_base", f"{nome}: o φ' do solo de fundação deve estar entre 0° e 90° "
+                                                        "(exclusive), ou vazio = a informar."))
+    p.extend(validar_etapas(m, base))
     return p
+
+
+def validar_etapas(m: Muro, base: str) -> list:
+    """P.6c7b: cada etapa com nome não vazio e único no muro; altura do aterro de 0 a H − h (a altura útil do fuste,
+    sem conferir quando a seção já tem erro); sobrecarga ≥ 0; NA finito; situação conhecida; travamento Sim ou Não.
+    None é herança e não se confere."""
+    from estructo.modelo import ERRO, Problema
+    nome = m.nome or "Muro"
+    if not isinstance(m.etapas, list):
+        return [Problema(ERRO, f"{base}.etapas", f"{nome}: etapas construtivas inválidas.")]
+    p: list = []
+    util = altura_util_fuste(m)
+    nomes: list[str] = []
+    for i, e in enumerate(m.etapas):
+        be = f"{base}.etapas[{i}]"
+        if not isinstance(e, EtapaMuro):
+            p.append(Problema(ERRO, be, f"{nome}: etapa {i + 1} inválida."))
+            continue
+        rotulo = f"{nome}, etapa {e.nome or i + 1}"
+        if not isinstance(e.nome, str) or not e.nome.strip():
+            p.append(Problema(ERRO, f"{be}.nome", f"{nome}: a etapa {i + 1} precisa de nome."))
+        elif e.nome.strip() in nomes:
+            p.append(Problema(ERRO, f"{be}.nome", f"{nome}: nome de etapa repetido ({e.nome.strip()})."))
+        else:
+            nomes.append(e.nome.strip())
+        if not isinstance(e.travado_pela_laje, bool):
+            p.append(Problema(ERRO, f"{be}.travado_pela_laje", f"{rotulo}: travado pela laje deve ser Sim ou Não."))
+        if e.altura_aterro is not None and not (
+                _finito(e.altura_aterro) and e.altura_aterro >= 0.0
+                and (util is None or e.altura_aterro <= util + TOL_SECAO)):
+            limite = f"{util:.3f} m".replace(".", ",") if util is not None else "H − h"
+            p.append(Problema(ERRO, f"{be}.altura_aterro", f"{rotulo}: a altura do aterro fica de 0 a H − h = "
+                                                             f"{limite} (ou vazia = a da etapa anterior)."))
+        if e.sobrecarga is not None and not (_finito(e.sobrecarga) and e.sobrecarga >= 0.0):
+            p.append(Problema(ERRO, f"{be}.sobrecarga", f"{rotulo}: a sobrecarga deve ser de 0 para cima (kPa), ou "
+                                                         "vazia = a da etapa anterior."))
+        if e.nivel_agua is not None and not _finito(e.nivel_agua):
+            p.append(Problema(ERRO, f"{be}.nivel_agua", f"{rotulo}: o nível d'água deve ser uma cota (m), ou vazio = "
+                                                         "o da etapa anterior."))
+        if e.situacao is not None and e.situacao not in SITUACOES_ETAPA:
+            p.append(Problema(ERRO, f"{be}.situacao", f"{rotulo}: a situação deve ser Permanente ou Transitória, ou "
+                                                       "vazia = a da etapa anterior."))
+    return p
+
+
+# ------------------------------------------------------------------------------------------------- etapas (P.6c7b)
+
+
+def altura_util_fuste(m: Muro) -> float | None:
+    """H − h (m): do topo da base ao topo do fuste; None com a seção inválida."""
+    if _positivo(m.altura) and _positivo(m.altura_base) and m.altura > m.altura_base:
+        return float(m.altura) - float(m.altura_base)
+    return None
+
+
+def etapas_efetivas(edificio, m: Muro) -> list[EtapaMuro]:
+    """As etapas do muro com tudo resolvido (nenhum campo None, salvo o NA "sem água" herdado do empuxo), cópias.
+
+    Herança (como `murocalc/fases.py`, `valores`): o campo None de uma etapa vale o da etapa anterior já resolvida; a
+    primeira etapa parte do muro: altura do aterro = H − h (`altura_util_fuste`), sobrecarga e NA do
+    `empuxo_efetivo(edificio, m)` e situação "Permanente". `travado_pela_laje` e o nome não herdam. Lista vazia: uma
+    etapa só, "Única", travada pela laje, com esses valores do muro."""
+    ef = empuxo_efetivo(edificio, m)
+    anterior = EtapaMuro(NOME_ETAPA_UNICA, True, altura_util_fuste(m), ef.sobrecarga, ef.nivel_agua,
+                         SITUACOES_ETAPA[0])
+    if not m.etapas:
+        return [anterior]
+    saida: list[EtapaMuro] = []
+    for e in m.etapas:
+        atual = EtapaMuro(e.nome, e.travado_pela_laje,
+                          **{c: getattr(e, c) if getattr(e, c) is not None else getattr(anterior, c)
+                             for c in CAMPOS_HERDADOS_ETAPA})
+        saida.append(atual)
+        anterior = atual
+    return saida
+
+
+# ------------------------------------------------------------------------------------------------- solo e empuxo (P.6c7)
+
+
+def sobreposicao_empuxo(m: Muro) -> dict[str, Any]:
+    """Os campos do empuxo que o muro sobrepõe (os não None)."""
+    from estructo.modelo.empuxo import CAMPOS_EMPUXO
+    return {c: getattr(m, c) for c in CAMPOS_EMPUXO if getattr(m, c, None) is not None}
+
+
+def empuxo_efetivo(edificio, m: Muro):
+    """O `Empuxo` deste muro: o do edifício com os campos que o muro sobrepõe (None = o do edifício). Cópia: mexer no
+    resultado não muda nem o edifício nem o muro."""
+    import copy
+    from dataclasses import replace
+    from estructo.modelo.empuxo import Empuxo
+    base = getattr(edificio, "empuxo", None)
+    base = copy.deepcopy(base) if isinstance(base, Empuxo) else Empuxo()
+    return replace(base, **sobreposicao_empuxo(m))
+
+
+def validar_empuxo_do_muro(edificio, m: Muro, base: str) -> list:
+    """As relações entre campos (γsat ≥ γ, δ ≤ φ') no empuxo efetivo, quando o muro sobrepõe algum campo e tanto a
+    sobreposição quanto o empuxo do edifício são válidos por si (os erros deles já saem em `validar_muro` e na
+    validação do edifício)."""
+    from estructo.modelo import ERRO, Problema
+    from estructo.modelo.empuxo import Empuxo, erros_faixas, validar_empuxo
+    proprios = sobreposicao_empuxo(m)
+    do_edificio = getattr(edificio, "empuxo", None)
+    if (not proprios or not isinstance(do_edificio, Empuxo) or validar_empuxo(do_edificio)
+            or erros_faixas(proprios)):
+        return []
+    nome = m.nome or "Muro"
+    return [Problema(ERRO, caminho, f"{nome}: {msg[:-1]} (com os valores herdados do edifício).")
+            for caminho, msg in validar_empuxo(empuxo_efetivo(edificio, m), base)]
 
 
 def validar_arranjo(arr: ArranjoMuro, m: Muro | None = None, base: str = "arranjo", nome: str | None = None) -> list:

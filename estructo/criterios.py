@@ -453,19 +453,19 @@ CATALOGO: tuple[DefinicaoCriterio, ...] = (
                       "peso_especifico", "Godoy (1972), areia medianamente compacta; D-271", _B_ESC, _MUROS),
     # K.10j (pedido do Eng. Rodrigo de 13/11/2026 14h22 Cuiabá): conforto da escada. O lançamento escolhe o número de
     # degraus que atende a estas faixas; fora delas, aviso. Blondel 2e + p de 63 a 65 cm (decisão da D-116); espelho e
-    # piso pela NBR 9050, item 6.8.2 (faixas como padrão; o código de obras local pode pedir outras).
+    # piso pela NBR 9050:2020, item 6.8.2 (faixas como padrão; o código de obras local pode pedir outras).
     DefinicaoCriterio("escadas_blondel_min", "Escadas: conforto 2e + p mínimo", "Escadas", 0.63, 0.55, 0.70,
                       "comprimento", "Blondel; D-116 (decisão de 12/11/2026)", _B_ESC, _ESCADAS),
     DefinicaoCriterio("escadas_blondel_max", "Escadas: conforto 2e + p máximo", "Escadas", 0.65, 0.55, 0.70,
                       "comprimento", "Blondel; D-116 (decisão de 12/11/2026)", _B_ESC, _ESCADAS),
     DefinicaoCriterio("escadas_espelho_min", "Escadas: espelho mínimo", "Escadas", 0.16, 0.10, 0.25,
-                      "dimensao_secao", "NBR 9050, 6.8.2", _B_ESC, _ESCADAS),
+                      "dimensao_secao", "NBR 9050:2020, 6.8.2", _B_ESC, _ESCADAS),
     DefinicaoCriterio("escadas_espelho_max", "Escadas: espelho máximo", "Escadas", 0.18, 0.10, 0.25,
-                      "dimensao_secao", "NBR 9050, 6.8.2", _B_ESC, _ESCADAS),
+                      "dimensao_secao", "NBR 9050:2020, 6.8.2", _B_ESC, _ESCADAS),
     DefinicaoCriterio("escadas_piso_min", "Escadas: piso mínimo", "Escadas", 0.28, 0.20, 0.40,
-                      "dimensao_secao", "NBR 9050, 6.8.2", _B_ESC, _ESCADAS),
+                      "dimensao_secao", "NBR 9050:2020, 6.8.2", _B_ESC, _ESCADAS),
     DefinicaoCriterio("escadas_piso_max", "Escadas: piso máximo", "Escadas", 0.32, 0.20, 0.40,
-                      "dimensao_secao", "NBR 9050, 6.8.2", _B_ESC, _ESCADAS),
+                      "dimensao_secao", "NBR 9050:2020, 6.8.2", _B_ESC, _ESCADAS),
     # K.3d4: a folga fixa de 2 cm (D-56/K.3) vira critério; vale também para a vizinha da mesa da seção T no pórtico
     DefinicaoCriterio("grelha_folga_laje_viga",
                       "Grelha: folga além da meia largura da viga em que a ponta da barra de laje ainda liga nela",

@@ -43,7 +43,9 @@ def test_padroes():
     assert esc.com_espelho(e) is True
 
 
-@pytest.mark.parametrize("tipo, com, volume", [("Espinha de peixe", None, 0.420106030),
+# K.10k (pedido de 13/11/2026 14h30): a espinha sem espelho ganhou os triângulos de ligação, b·e·L/2 = 0,0343 m³
+# (oráculo à mão em test_escada_k10k.py): 0,420106030 + 0,0343 = 0,454406030 m³
+@pytest.mark.parametrize("tipo, com, volume", [("Espinha de peixe", None, 0.454406030),
                                                ("Espinha de peixe", True, 0.596506030),
                                                ("Balanço", None, 0.420106030),
                                                ("Balanço", True, 0.596506030),

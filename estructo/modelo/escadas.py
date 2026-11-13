@@ -119,18 +119,34 @@ def volume_da_viga(e) -> float:
     return float(e.viga_b) * altura_da_viga(e) * comprimento(e) * um_sobre_cos(e)
 
 
+def tem_triangulos_de_ligacao(e) -> bool:
+    """K.10k (pedido de 13/11/2026 14h30 Cuiabá): na espinha de peixe sem espelho, um triângulo de concreto liga cada
+    placa à viga. Com espelho a viga passa dentro do degrau maciço; no balanço a viga é lateral: sem triângulo."""
+    return tipo(e) == "Espinha de peixe" and not com_espelho(e)
+
+
+def volume_dos_triangulos(e) -> float:
+    """m³ (K.10k, geometria do K.10g): a placa k tem o fundo em t_k − h de s = k·p a (k+1)·p e o topo da viga é a reta
+    t_0 − e − h + s·e/p, que toca o fundo da placa em s = (k+1)·p e fica e abaixo em s = k·p. O vão é o triângulo de
+    catetos p e e na largura b da viga: b·e·p/2 por degrau, b·e·L/2 no lance (L = (n − 1)·p)."""
+    if not tem_triangulos_de_ligacao(e):
+        return 0.0
+    return float(e.viga_b) * float(e.espelho) * comprimento(e) / 2
+
+
 def volume(e) -> float:
     """m³ por tipo (K.9b5, D-116; as pontas ficam fora, como na D-115):
     - lisa: (h / cos α + e / 2) × L × b (D-115);
     - plissada: dobra de espessura h seguindo espelho e piso: h × (e + p) por degrau, h × (e + p) / p × L × b em
       projeção (os cantos convexo e côncavo de cada degrau se compensam);
     - espinha de peixe e balanço (K.10g): degraus sem espelho (padrão, placas h × L × b) ou com espelho (maciços,
-      decisão de 12/11/2026 14h58 para a espinha: e × L × b), mais a viga inclinada (`volume_da_viga`)."""
+      decisão de 12/11/2026 14h58 para a espinha: e × L × b), mais a viga inclinada (`volume_da_viga`) e, na espinha
+      sem espelho, os triângulos de ligação das placas com a viga (`volume_dos_triangulos`, K.10k)."""
     t = tipo(e)
     if t == "Plissada":
         return float(e.espessura) * (float(e.espelho) + float(e.piso)) / float(e.piso) * area_projetada(e)
     if t in ("Espinha de peixe", "Balanço"):
-        return espessura_do_degrau(e) * area_projetada(e) + volume_da_viga(e)
+        return espessura_do_degrau(e) * area_projetada(e) + volume_da_viga(e) + volume_dos_triangulos(e)
     return espessura_media(e) * area_projetada(e)
 
 

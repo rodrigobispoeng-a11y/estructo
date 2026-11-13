@@ -552,6 +552,7 @@ dos apps da família como referência de aceite. Só DXF até o ADR da bibliotec
   - [x] P.6a4d2b Viga alavanca: documento de desenho (planta, viga, seção, sapata 1, sapata 2 e tabela)
   - [x] P.6a4d2c Viga alavanca: janela e entrada no ribbon
   - [ ] P.6a5 [validação] Caso comparativo com o DXF do SapataCalc nas tolerâncias aceitas (D-149)
+    - [x] P.6a5a Comparação automática DXF do Estructo × DXF do app (`comparar_dxf`) e caso S1 do SapataCalc
 - [ ] P.6g (pedido de 12/11/2026 09h42) Aplicação Escadas: menu próprio de detalhamento e ajuste da armadura das
   escadas do modelo, aberto pela escada escolhida (tipo, degraus de concreto e camadas do K.9b4/K.9b5); armação proposta
   por tipo (lisa, plissada, espinha de peixe, em balanço), corte longitudinal, planta e tabela; ajustes manuais com

@@ -30,6 +30,7 @@ class ParametrosBlocos:
     estacas_sem_tracao: bool
     solucao_trelica: str                # "elástica" ou "mínimo aço"
     tirantes: str                       # "contorno", "delaunay" ou "todas"
+    momento_nao_absorvido: str = "travamento"   # D-210: "travamento" ou "recusar"
 
     def reacoes(self):
         """Função de reações do critério (assinatura `f(bloco, carga)`)."""
@@ -46,8 +47,9 @@ class ParametrosBlocos:
         return d_linha_padrao(bloco, self.phi_d_linha / 1000.0)
 
     def trelica(self, bloco) -> dict:
-        """Argumentos de `bielas.montar` (β, d', tirantes, tg θ mínima)."""
-        return dict(beta=self.beta, d_linha=self.d_linha(bloco), tirantes=self.tirantes, tg_min=self.tg_min)
+        """Argumentos de `bielas.montar` (β, d', tirantes, tg θ mínima, momento não absorvido)."""
+        return dict(beta=self.beta, d_linha=self.d_linha(bloco), tirantes=self.tirantes, tg_min=self.tg_min,
+                    momento_nao_absorvido=self.momento_nao_absorvido)
 
     def complementares(self) -> dict:
         """Argumentos de `complementares.calcular` (distribuição, cimento e pele)."""
@@ -66,7 +68,7 @@ _CAMPOS = {"espacamento_min_d": "blocos_espacamento_min_d", "folga_borda": "bloc
            "wk_pele": "blocos_wk_pele", "phi_pele": "blocos_phi_pele", "phi_tirante": "blocos_phi_tirante",
            "phi_d_linha": "blocos_phi_d_linha", "metodo_reacoes": "blocos_metodo_reacoes",
            "estacas_sem_tracao": "blocos_estacas_sem_tracao", "solucao_trelica": "blocos_solucao_trelica",
-           "tirantes": "blocos_tirantes"}
+           "tirantes": "blocos_tirantes", "momento_nao_absorvido": "blocos_momento_nao_absorvido"}
 
 
 def parametros(sobrescritas=(), norma: str = "NBR 6118:2023", edificio: str | None = None,

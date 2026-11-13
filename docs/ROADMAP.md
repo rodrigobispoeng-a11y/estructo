@@ -814,8 +814,17 @@ Dúvidas D-200 a D-219.
   do P.8a; `blocos/criterios.py` lê os valores efetivos e a envoltória já os usa (inclusive o método de reações)
 - [x] Q.2c2 Ligar β, tg θ, distribuição, pele, φ e solução/tirantes da treliça às chamadas da treliça, dos
   complementares e da ancoragem pela tela (os critérios de escolha já estão no catálogo, com os tipos do P.8a)
-- [ ] Q.2b2 Tela: lançar o bloco na planta de fundação sob um ou vários pilares (arranjos de 1 a n estacas), desenho em
-  planta, painel pelo domínio e captura
+- [x] Q.2b2 Tela: lançar o bloco na planta de fundação sob um ou vários pilares (arranjos de 1 a n estacas), desenho em
+  planta, painel pelo domínio e captura (D-245)
+- [x] Q.2b5 Fundações › Associar pilares (Eng. Rodrigo, 13/11/2026): a barra de comando pede os pilares (caixa ou
+  Shift soma, ao menos dois); Enter ou botão direito abrem a janela com o tipo e as dimensões (com a prévia); Aplicar
+  insere o bloco associado. A sapata associada fica bloqueada na janela até a sapata ser elemento do modelo
+- [ ] Q.2b3 Editar o bloco lançado: duplo clique abre a janela do Q.2b2 preenchida (estacas, arranjo, diâmetro,
+  altura, pilares) e a troca passa pelos comandos de domínio, com desfazer; arrastar e girar o bloco na planta
+  (pedido do Eng. Rodrigo, 13/11/2026)
+- [x] Q.2b4 Fluxo de lançamento do Eng. Rodrigo (13/11/2026): o botão abre a janela das dimensões (estacas, arranjo,
+  diâmetro, espaçamento, folga, altura); Aplicar passa à planta, que pede o pilar ou os pilares (caixa ou Shift soma);
+  Enter ou botão direito inserem o bloco (sai a lista de pilares da janela)
 - [x] Q.3a R1 Nokkentved: método do FundaCalc `blocos/` reescrito em kN na convenção do contrato (a `Convencao` do
   TQS fica no leitor do Q.4); oráculos à mão no teste
 - [ ] Q.3a2 Oráculo de livro (edição e página) para 3 e 4 estacas no R1 e no R2, depois da D-208 (só bibliografia
@@ -858,8 +867,9 @@ Dúvidas D-200 a D-219.
   decidida): parábola-retângulo integrada por sub-região, desconto do concreto nas barras e ajuste estático final
 - [x] Q.5d2a Bloco todo tracionado: arranque do pilar até a cota do tirante, bielas até o topo das suspensões das
   estacas e tirante superior (caminho espelhado do Q.5d)
-- [ ] Q.5d2 Estaca de seção poligonal (contrato), treliça com estacas de cabeça engastada (Q.3b2) e treliça com momento
-  não absorvido em bloco de vários pilares (hoje recusado; depende do travamento, D-210)
+- [x] Q.5d2b Treliça com momento não absorvido em bloco de vários pilares: vai às vigas de travamento, rateado pela
+  contribuição de cada pilar (hipótese da D-210 e D-246, critério `blocos_momento_nao_absorvido`: travamento ou recusar)
+- [ ] Q.5d2 Estaca de seção poligonal (contrato) e treliça com estacas de cabeça engastada (Q.3b2)
 - [ ] Q.5e Edição da treliça (ligar, desligar e acrescentar barras) pelos comandos de domínio
 - [x] Q.5f Verificação dos nós (CCC, CCT, CTT), ângulos e ancoragem dos tirantes, arranques e suspensões (D-240);
   aba "Nós e ancoragem" no visualizador

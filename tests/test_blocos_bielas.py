@@ -392,3 +392,25 @@ def test_b3_bloco_todo_tracionado(solucao):
     assert bielas and all(r.forca <= 1e-6 for r in bielas)
     proibidos = {k for k, n in enumerate(m.nos) if n.tipo == "estaca" or (n.tipo == "pilar" and n.forca[2] > 0)}
     assert not any({r.barra.i, r.barra.j} & proibidos for r in bielas)
+
+
+@pytest.mark.parametrize("solucao", ["elástica", "mínimo aço"])
+def test_b3_momento_nao_absorvido_com_dois_pilares(solucao):
+    """Q.5d2 (D-210, critério `blocos_momento_nao_absorvido`): 2 estacas em x = ±0,6 e dois pilares em x = ±0,3,
+    P1 com N = 600 e Mx = 40, P2 com N = 200 e Mx = −10. À mão: as estacas alinhadas em x não absorvem Mx; o total
+    em O é Mx = 40 − 10 = 30 (as normais passam por y = 0), que vai ao travamento rateado pela contribuição de cada
+    pilar ao momento em O: P1 devolve 30·40/30 = 40 e P2 30·(−10)/30 = −10; os dois ficam com Mx = 0 na treliça. Nos
+    nós de cada pilar, Σ F·(y − y_p) = −Mx do pilar (∫yσ = −Mx) = 0."""
+    est = (Estaca("E1", -0.6, 0, 0.4), Estaca("E2", 0.6, 0, 0.4))
+    b = Bloco("B", ((-0.95, -0.4), (0.95, -0.4), (0.95, 0.4), (-0.95, 0.4)), 0.9, est,
+              (PilarNoBloco("P1", -0.3, 0, retangulo(.25, .4)), PilarNoBloco("P2", 0.3, 0, retangulo(.25, .4))),
+              embutimento=0.05)
+    c = Carregamento("C", {"P1": Esforcos(N=600, Mx=40), "P2": Esforcos(N=200, Mx=-10)}, com_peso_proprio=False)
+    res = bt.calcular(b, c, solucao)
+    assert res.residuo == pytest.approx(0, abs=1e-6)
+    assert any("travamento" in a and "rateado" in a for a in res.modelo.avisos)
+    for pid, mx in (("P1", 0.0), ("P2", 0.0)):
+        pil = [n for n in res.modelo.nos if n.tipo == "pilar" and n.dono == pid]
+        assert sum(-n.forca[2] * n.xyz[1] for n in pil) == pytest.approx(-mx, abs=1e-9)
+    with pytest.raises(bt.ForaDoDominio, match="D-210"):
+        bt.calcular(b, c, solucao, momento_nao_absorvido="recusar")

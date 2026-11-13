@@ -5,12 +5,14 @@ import pytest
 
 from estructo import criterios as cr
 from estructo.analitico import cargas, portico
-from estructo.modelo import Criterio
+from estructo.modelo import Criterio, Pavimento
 from test_grelha_pavimento import _caso, _gerar
+from test_portico_espacial import _pilar_poligonal, _projeto
 
 NOVOS = {"portico_mola_base_horizontal": 500000.0, "portico_mola_base_torcao": 500000.0,
          "portico_p1_comprimento": 0.10, "portico_p1_fator_inercia": 0.75, "portico_j_pilar_poligonal": 1.0e-5,
-         "grelha_g11_fator_espessura": 1.5, "grelha_g11_divisor_rotacao": 4.0, "grelha_g11_divisor_z": 4.0}
+         "grelha_g11_fator_espessura": 1.5, "grelha_g11_divisor_rotacao": 4.0, "grelha_g11_divisor_z": 4.0,
+         "grelha_lance_fundacao": 1.0}
 
 
 def test_padroes_sao_os_medidos_no_tqs():
@@ -72,3 +74,31 @@ def test_g11_pelos_criterios():
 def test_central_mostra_o_j_pequeno_sem_arredondar_a_zero():
     from estructo_ui.janelas.criterios import _num
     assert _num(1.0e-5) == "1,000e-05" and _num(0.0) == "0,000" and _num(0.75) == "0,750"
+
+
+def test_j_do_pilar_poligonal_pelo_criterio():
+    """J = 2·10⁻³ m⁴ no edifício: a seção do pilar poligonal sai com esse J."""
+    proj, ed = _projeto([Pavimento("Fundação", 0.0, 3.0, "Fundação"), Pavimento("Cobertura", 3.0, 3.0, "Cobertura")])
+    fund = ed.pavimentos[0]
+    p = _pilar_poligonal(ed, "P1", 1.0, 2.0, [(-0.2, -0.1), (0.2, -0.1), (0.2, 0.1), (-0.2, 0.1)], fund, fund)
+    proj.criterios.append(Criterio("portico_j_pilar_poligonal", 2.0e-3, "edifício", ed.id))
+    s = portico.gerar(proj, ed)
+    (b,) = s.barras_de(p.id)
+    assert next(x for x in s.secoes if x.id == b.secao_id).j == pytest.approx(2.0e-3)
+
+
+def test_divisor_de_rotacao_do_g11_no_pavimento():
+    """Escopo de pavimento: divisor de rotação 2 (padrão 4) só na Cobertura. Pela fórmula do G11, RX–RX = k_t·c² +
+    k_n·s² + k_z·r_y², com k_t e k_n ∝ 1/divisor e k_z sem mudança: RX–RX novo = 2·(RX–RX antigo − k_z·r_y²) +
+    k_z·r_y², com r_y = (UZ–RX)/k_z (o braço). Idem RY–RY com r_x."""
+    proj, ed, cob, _laje = _caso(plastifica=False, vigas=())
+    _g, padrao = _coef_g11(proj, ed, cob)
+    proj.criterios.append(Criterio("grelha_g11_divisor_rotacao", 2.0, "pavimento", cob.id))
+    g, novo = _coef_g11(proj, ed, cob)
+    assert {p.chave: p.valor for p in g.parametros}["G11_divisores"] == (2.0, 4.0)
+    for a, b in zip(padrao, novo):
+        kz = a[("UZ", "UZ")]
+        ry, rx = a.get(("UZ", "RX"), 0.0) / kz, -a.get(("UZ", "RY"), 0.0) / kz
+        assert b[("RX", "RX")] == pytest.approx(2 * (a[("RX", "RX")] - kz * ry * ry) + kz * ry * ry, rel=1e-9)
+        assert b[("RY", "RY")] == pytest.approx(2 * (a[("RY", "RY")] - kz * rx * rx) + kz * rx * rx, rel=1e-9)
+        assert b[("UZ", "UZ")] == pytest.approx(kz, rel=1e-12)

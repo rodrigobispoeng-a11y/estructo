@@ -731,7 +731,8 @@ Começa com esforços digitados. Dúvidas D-220 a D-239. Exemplos resolvidos de 
     para o núcleo (teste de sinal); força em cada barra no plano de equilíbrio do ELU (`estructo/pilares/contrato.py`;
     3 testes)
   - [ ] U.9b Esforços importados do TQS (G04T) e do Estructo (G04/G06/G09), com a conversão do ADR-0009 na borda
-  - [ ] U.9c Seções de verificação do lance e combinação que governa (D-226)
+  - [x] U.9c Seções de verificação do lance e combinação que governa (D-226) (`estructo/pilares/secoes_lance.py`;
+    topo, base, intermediária, máximo de 1ª ordem com carga no lance, envoltória mínima; 6 testes)
 - [ ] U.10 Dimensionamento: catálogo de arranjos, busca do arranjo de menor peso, seleção no lance (D-228), taxas,
   18.4, cortante e torção, dimensões mínimas e γn, "Por quê?"
   - [x] U.10a Verificação de um arranjo dado: As,mín e As,máx com emenda (17.3.5.3), bitolas e espaçamentos e barra

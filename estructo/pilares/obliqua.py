@@ -71,17 +71,18 @@ def _sinal_dominante(d: DirecaoPilar) -> float:
     return -1.0 if m < 0.0 else 1.0
 
 
-def _md_tot(metodo: str, d: DirecaoPilar, *, nd: float, ac: float, fcd: float, secao, beta: float,
-            gama_f3: float) -> float:
+def md_tot_direcao(metodo: str, d: DirecaoPilar, *, nd: float, ac: float, fcd: float, secao, beta: float,
+                   gama_f3: float = 1.1, retangular: bool = True) -> float:
+    """|Md,tot| de uma direção pelo `metodo` do pilar-padrão (também usado pelas seções do lance, U.9c)."""
     if metodo == METODO_CURVATURA:
         return curvatura_aproximada(nd=nd, h=d.h, ac=ac, fcd=fcd, le=d.le, lam=d.lam, m1d_a=d.m1d_a,
                                     alfa_b=d.alfa_b).md_tot
     if metodo == METODO_KAPPA_ITERATIVO:
         return kappa_aproximado_iterativo(nd=nd, h=d.h, ac=ac, fcd=fcd, lam=d.lam, m1d_a=d.m1d_a,
-                                          alfa_b=d.alfa_b).md_tot
+                                          alfa_b=d.alfa_b, retangular=retangular).md_tot
     if metodo == METODO_KAPPA_DIRETO:
         return kappa_aproximado_direto(nd=nd, h=d.h, ac=ac, fcd=fcd, le=d.le, lam=d.lam, m1d_a=d.m1d_a,
-                                       alfa_b=d.alfa_b).md_tot
+                                       alfa_b=d.alfa_b, retangular=retangular).md_tot
     if secao is None:
         raise ValueError("o método N-M-1/r precisa da seção armada")
     return acoplado_nm1r(secao, nd=nd, beta=beta, le=d.le, lam=d.lam, m1d_a=d.m1d_a, alfa_b=d.alfa_b,
@@ -109,8 +110,8 @@ def segunda_ordem_obliqua(*, nd: float, ac: float, fcd: float, dir_x: DirecaoPil
         if d.lam > LAMBDA_MAX_APROXIMADOS:
             raise ForaDoDominio(f"λ{nome} = {d.lam:.1f} > 90: 15.8.3.3.5 exige λ ≤ 90 nas duas direções")
     sx, sy = _sinal_dominante(dir_x), _sinal_dominante(dir_y)
-    mx = _md_tot(metodo, dir_x, nd=nd, ac=ac, fcd=fcd, secao=secao, beta=sx * math.pi / 2.0, gama_f3=gama_f3)
-    my = _md_tot(metodo, dir_y, nd=nd, ac=ac, fcd=fcd, secao=secao, beta=0.0 if sy > 0 else math.pi,
+    mx = md_tot_direcao(metodo, dir_x, nd=nd, ac=ac, fcd=fcd, secao=secao, beta=sx * math.pi / 2.0, gama_f3=gama_f3)
+    my = md_tot_direcao(metodo, dir_y, nd=nd, ac=ac, fcd=fcd, secao=secao, beta=0.0 if sy > 0 else math.pi,
                  gama_f3=gama_f3)
     secoes = (
         SecaoVerificacao("topo", dir_x.m_topo, dir_y.m_topo),

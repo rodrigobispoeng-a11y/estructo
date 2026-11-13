@@ -319,7 +319,14 @@ Perguntas de produto ainda abertas no PLANEJAMENTO (seção 21): tipo de acesso 
 - U.7c1 (12/11): no método geral com molas de rotação, a 2ª ordem pode reduzir o momento nos extremos abaixo do M1
   do pórtico (giro adicional restringido; 8,44 contra 10 no teste). Proposta conservadora: verificar as seções de
   extremidade com o maior entre |M| do método geral e |M1|.
-- Estado: Aberta.
+- U.9c (12/11): implementado em `estructo/pilares/secoes_lance.py` com a proposta e estas HIPÓTESES CONSERVADORAS,
+  marcadas no código: (1) direção com a 2ª ordem dispensada entra na seção intermediária com o M1d,A (com o
+  mínimo); (2) a intermediária e a envoltória mínima são verificadas com o N do topo e com o da base (a 2ª ordem
+  usa o maior); (3) com carga no lance (momento do vão fora da reta dos extremos, só nessa direção αb = 1), o máximo
+  de 1ª ordem recebe o M2 da sua direção e o Md,tot da outra direção; (4) nos extremos com molas, componente a componente o maior entre método geral e 1ª ordem. A
+  envoltória mínima com 2ª ordem (11.3.3.4.3 e 15.3.2) é uma estação própria. Governa a combinação de maior
+  aproveitamento com N constante (D-224).
+- Estado: Aberta (as hipóteses acima valem até a resposta).
 
 ## D-225 — Método de projeto do pilar-parede (respondida, 12/11/2026, U.11c)
 

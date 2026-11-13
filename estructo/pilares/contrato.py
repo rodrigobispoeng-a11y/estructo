@@ -22,14 +22,13 @@ e é a do aço (As·σs). lb,nec fica com os blocos (9.4).
 Referência: o (x, y) do `PilarEntrada` é a origem da seção local (o centroide) e os esforços estão nesse ponto; se o
 ponto de referência do `PilarNoBloco` for outro, o transporte (M += N·e) e a translação para o sistema local do bloco
 ficam com o Q.5d3. As barras saem em coordenadas globais do edifício. O plano de deformação, os esforços e o gancho
-no `ArranquePilar` ficam para o U.9b/c e o U.10; o momento mínimo na base, para o U.9c (D-226).
+no `ArranquePilar` ficam para o U.9b/c e o U.10; o momento mínimo na base do arranque, para o U.10b (as seções do lance do U.9c já verificam a
+envoltória mínima).
 """
 from __future__ import annotations
 
 import math
 from dataclasses import dataclass, field, replace
-
-import numpy as np
 
 ESTACOES = ("base", "topo", "intermediaria")
 ESTADOS = ("ELU", "ELS-QP", "ELS-FREQ", "CARACTERISTICO")

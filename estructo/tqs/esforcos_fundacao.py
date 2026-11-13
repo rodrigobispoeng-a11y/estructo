@@ -49,8 +49,11 @@ def tipo_e_nome(titulo: str) -> tuple[str, str]:
     t = " ".join(titulo.split())
     for palavra, tipo, rot in (("vento", VENTO, "Vento"), ("desaprumo", DESAPRUMO, "Desaprumo")):
         m = re.match(rf"{palavra}\b.*?(\d+(?:[.,]\d+)?)\s*°?\s*$", t, re.IGNORECASE)
-        if m:
+        if m and not t.endswith(")"):
             return tipo, f"{rot} {m.group(1).replace(',', '.')}°"
+        m = re.match(rf"{palavra}\b\s*\((\d+)\)\s*$", t, re.IGNORECASE)
+        if m:                                     # sem ângulo: 'Desaprumo (1)'; o ângulo vem do Vento (1) (D-215)
+            return tipo, f"{rot} ({m.group(1)})"
     if re.search(r"permanentes?\b.*\bacidentais", t, re.IGNORECASE) or t.upper() == "PERM_ACC":
         return MISTO, "Caso 1"
     return VARIAVEL, t
@@ -91,6 +94,16 @@ def ler_texto(texto: str, conv: Convencao = Convencao()) -> tuple[dict[str, list
     grupos = _mapa(linhas[0], linhas[1])
     tipos = [tipo_e_nome(t) for t, _ in grupos]
     nomes = [n for _, n in tipos]
+    # D-215 (CT-D1-0): o caso n de desaprumo tem a direção do caso n de vento
+    angulo_vento = {}
+    for (titulo, _), (tp, n) in zip(grupos, tipos):
+        m = re.search(r"\((\d+)\)", titulo)
+        if tp == VENTO and m and _direcao(n) is not None:
+            angulo_vento[m.group(1)] = n.split()[-1]
+    for k, ((titulo, _), (tp, n)) in enumerate(zip(grupos, tipos)):
+        m = re.search(r"\((\d+)\)", titulo)
+        if tp == DESAPRUMO and _direcao(n) is None and m and m.group(1) in angulo_vento:
+            nomes[k] = f"Desaprumo {angulo_vento[m.group(1)]}"
     if len(set(nomes)) != len(nomes):
         nomes = [n if nomes.count(n) == 1 else " ".join(t.split()) for n, (t, _) in zip(nomes, grupos)]
     avisos = [f"caso {n!r} sem tipo reconhecido: lido como variável; confira o tipo antes de combinar"

@@ -6,6 +6,17 @@ pendências. Itens `[validação]` terminam com `AGUARDA VALIDAÇÃO: ...`; a re
 
 ---
 
+## 13/11/2026 — Q.4e: desaprumo como o TQS combina (D-215)
+
+- Resultado da rodada CT-D1-0 do TQS (repassado pelo coordenador): desaprumo com ψ = 1 em todas as combinações,
+  inclusive com vento, em todos os pares de direção; Desaprumo n com a direção do Vento n.
+- `cargas.py`: as opções horizontais passam a ser (vento, desaprumo) com todos os pares; o vento segue como ação
+  variável (γq ou γq·ψ0) e o desaprumo entra com γq·1,0 no ELU e 1,0 na característica; fora do serviço como antes.
+- `tqs/esforcos_fundacao.py`: título "Desaprumo (n)" sem ângulo é reconhecido e recebe a direção do "Vento (n)".
+- Testes: `test_desaprumo_com_psi_1_em_todos_os_pares` (conta à mão no cabeçalho) substitui o teste de pareamento pela
+  direção, que deixou de ser o critério; `test_desaprumo_herda_a_direcao_do_vento_de_mesmo_numero`.
+- Pendência: sinal de Mz (D-215, item 3), quando vier o ESFORCOS-ATUANTES de uma rodada.
+
 ## 12/11/2026 — Q.6b: armadura de pele (laterais e topo) por Araújo (2012)
 
 - Pedido do Eng. Rodrigo em 12/11/2026: "armadura lateral siga o artigo do José Milton de Araújo" (PDF enviado na

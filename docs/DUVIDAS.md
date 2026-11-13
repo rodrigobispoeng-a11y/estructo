@@ -381,7 +381,7 @@ Perguntas de produto ainda abertas no PLANEJAMENTO (seção 21): tipo de acesso 
 - Pergunta aberta: o pilar que nasce no bloco deve ter "Nasce em" = "Pilar, bloco, sapata ou tubulão" obrigatório
   (hoje não há aviso) e a ligação deve ser automática ao lançar o bloco sob o pilar (Q.2b2)?
 
-## D-215 — Combinações do bloco: desaprumo, caso misto do TQS e sinal de Mz (aberta, 12/11/2026, Q.4)
+## D-215 — Combinações do bloco: desaprumo, caso misto do TQS e sinal de Mz (respondida em parte, 13/11/2026, Q.4)
 
 - Data: 12/11/2026. Itens: Q.4a e Q.4b.
 - Perguntas:
@@ -399,7 +399,13 @@ Perguntas de produto ainda abertas no PLANEJAMENTO (seção 21): tipo de acesso 
      γ = 1,0) não é gerada quando há caso misto, nem para o peso próprio, e um aviso pede G e Q separados para verificar a tração nas estacas.
   3. O Mz entra com o mesmo sinal (regra da mão direita), como entrada da `Convencao`, até ser conferido com um
      arquivo do TQS.
-- Estado: aberta.
+- Resposta (13/11/2026, rodada CT-D1-0 do TQS V22, resultados na pasta privada): item 1 FECHADO. O TQS põe o
+  desaprumo com coeficiente 1,0 em todas as combinações ELU, inclusive com o vento principal e com o vento secundário,
+  em todos os pares desaprumo × vento (16 com 4 e 4), e também gera combinações sem desaprumo. Desaprumo n tem a
+  direção do Vento n (0° = +X, 90° = +Y). Implementado no Q.4e: o desaprumo entra com γq·1,0 no ELU e 1,0 na
+  característica; continua fora das combinações de serviço (nota do 11.3.3.4.1). Item 3 (sinal de Mz) segue aberto:
+  a rodada não trouxe o ESFORCOS-ATUANTES. Item 2 segue com a hipótese.
+- Estado: aberta só no item 3 (sinal de Mz) e na confirmação do item 2.
 
 ## D-214 — Hipóteses de barra da treliça B3 (aberta, 12/11/2026, Q.5c)
 

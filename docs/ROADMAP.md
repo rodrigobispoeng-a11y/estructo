@@ -611,6 +611,8 @@ Dúvidas D-200 a D-219.
   peso próprio do bloco desfavorável e favorável (D-205, D-206, D-215)
 - [x] Q.4b Leitor dos esforços de fundação do TQS (`ESFORCOS-ATUANTES.TXT`/`PORLID.TXT`) com a `Convencao`, tf → kN
 - [x] Q.4c Envoltória das reações por estaca, com a combinação que governa, e a verificação geotécnica G1 (D-201)
+- [x] Q.4e Desaprumo como o TQS combina (D-215, CT-D1-0): ψ = 1 em todas as combinações, 16 pares vento × desaprumo,
+  Desaprumo n com a direção do Vento n
 - [ ] Q.4d Peso do solo sobre o bloco e cargas do processamento do Estructo (envoltória do edifício, depois do
   G04/G07, com o Q.2b e a frente de pilares)
 - [x] Q.5a B1 Blévot (2, 3 e 4 estacas); oráculo à mão no teste

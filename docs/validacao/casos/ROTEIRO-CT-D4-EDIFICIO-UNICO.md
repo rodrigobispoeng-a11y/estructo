@@ -44,7 +44,7 @@ nenhum), peso próprio ligado.
   - L1 (x 0 a 10, y 0 a 5): **treliçada unidirecional**, vigotas na direção y (vão de 5 m), enchimento e altura
     que o escritório usa (anotar o nome no catálogo);
   - L2 (x 0 a 10, y 5 a 10): **treliçada bidirecional**, mesmo enchimento;
-  - L3 (x 10 a 20, y 0 a 10): **PavPlus**, lançada como o escritório lança. O P9 fica dentro dela, sem viga. Se o
+  - L3 (x 10 a 20, y 0 a 10): **PavPlus**, nervurada com a fôrma PavPlus do catálogo próprio do escritório. O P9 fica dentro dela, sem viga. Se o
     PavPlus exigir viga ou capitel, fazer como no escritório e anotar.
   Cargas: permanente 0,20 tf/m², acidental 0,30 tf/m² nas três.
 - **Aberturas:**
@@ -144,8 +144,9 @@ O que se espera, para conferir:
 - Treliçada bidirecional: barras nas duas direções, com as nervuras transversais moldadas no local.
 - Peso próprio por m² igual ao do catálogo (volume de concreto da vigota e da capa mais o enchimento). O agente
   calcula depois de ler o nome da peça.
-- PavPlus: o agente ainda não sabe como o TQS a representa. Vai ler a grelha e o LDF e descrever. Se ela for
-  nervurada com fôrma própria, o caminho é o mesmo da D-99.
+- PavPlus: no TQS é laje nervurada com catálogo próprio (Eng. Rodrigo, 13/11/2026 01h21). Vale o caminho da D-99:
+  ler a fôrma no FABNER.DAT da pasta do edifício (nome, capa, altura, intereixo e larguras), conferir a inércia da
+  nervura no `.GRE` e o peso próprio pelos vazios. Ela entra no leitor de catálogo (D-96) como mais uma fôrma.
 
 ### 5.7 Aberturas
 

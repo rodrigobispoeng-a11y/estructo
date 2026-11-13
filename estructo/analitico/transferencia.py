@@ -9,9 +9,10 @@ da laje e sem repetir o peso das vigas (que o pórtico já recebe pelo `cargas.c
   no pórtico, na cota da grelha;
 - nó de barra de viga da grelha (ou ligado a uma por elo rígido): carga na barra da mesma viga e ocorrência no pórtico
   cujo intervalo contém a abscissa do nó, no ponto do trecho deformável mais próximo dele;
-- carga de outro elemento (laje, parede da K.4d, escada) aplicada na barra de viga da grelha: a resultante, no meio
-  da barra da grelha (aproximação D-184: resultante e momento exatos, distribuição dentro da barra perdida; as barras
-  da grelha têm no máximo `grelha_barra_maxima`);
+- carga de outro elemento (laje, parede da K.4d, escada) aplicada na barra de viga da grelha: carga uniforme parcial
+  na barra da mesma viga no pórtico, no trecho exato (S.3e, D-184: o TQS leva a carga sobre a viga ao pórtico como
+  FUZLL com as distâncias ao início e ao fim; CT-D1, V26); o pedaço sem barra no pórtico (dentro do pilar), pela
+  resultante concentrada;
 - nó só de laje: a soma tem de ser nula (equilíbrio do nó); o que sobra é erro (a carga não pode sumir).
 A mesma grelha (pelo hash) não se transfere duas vezes ao mesmo pórtico: erro S3-REPETIDA.
 
@@ -167,6 +168,7 @@ def transferir(portico: ct.AnalysisSnapshot, grelhas, *, agregado: str = m6118.A
     pt = _Portico(portico)
     casos_portico = {c.id for c in portico.casos}
     novas: list[ct.CargaConcentrada] = []
+    novas_q: list[ct.CargaBarra] = []
     diag: list[ct.Diagnostico] = []
     balanco = {}
     rastros = []
@@ -180,7 +182,7 @@ def transferir(portico: ct.AnalysisSnapshot, grelhas, *, agregado: str = m6118.A
             continue
         ja.add(g.hash)
         rastros.append((pav, k, nivel, g.hash))
-        _transferir_grelha(g, pav, k, nivel, pt, casos_portico, novas, diag, balanco, agregado, metodo)
+        _transferir_grelha(g, pav, k, nivel, pt, casos_portico, novas, diag, balanco, agregado, metodo, novas_q)
     diagnosticos = tuple(sorted(set(portico.diagnosticos) | set(diag),
                                 key=lambda d: (d.gravidade, d.codigo, d.elemento_id, d.mensagem)))
     anteriores = tuple(_parametro(portico, "grelhas_transferidas", ()))
@@ -188,7 +190,8 @@ def transferir(portico: ct.AnalysisSnapshot, grelhas, *, agregado: str = m6118.A
         ct.Parametro("grelhas_transferidas", tuple(sorted((*anteriores, *rastros))),
                      "S.3b: grelhas (pavimento, ocorrência, nível auxiliar, hash) transferidas ao pórtico (ANA-02)"),)
     concentradas = tuple(sorted((*portico.cargas_concentradas, *novas), key=lambda c: c.id))
-    novo = ct.com_hash(replace(portico, cargas_concentradas=concentradas, diagnosticos=diagnosticos,
+    distribuidas = tuple(sorted((*portico.cargas, *novas_q), key=lambda c: c.id))
+    novo = ct.com_hash(replace(portico, cargas_concentradas=concentradas, cargas=distribuidas, diagnosticos=diagnosticos,
                                parametros=parametros))
     return Transferencia(novo, balanco, tuple(diag))
 
@@ -197,7 +200,7 @@ def transferir_edificio(projeto, edificio, portico: ct.AnalysisSnapshot, *,
                         agregado: str = m6118.AGREGADO_PADRAO, metodo: str = "auto") -> Transferencia:
     """O pórtico carregado (`cargas.carregar_portico`) com as lajes e escadas de todas as ocorrências e níveis
     auxiliares: gera e carrega a grelha de cada planta que tem laje ou escada e transfere. O aviso K4-LAJES-PORTICO
-    sai (as lajes chegaram); fica o S3-TRANSFERIDA com a hipótese D-184."""
+    sai (as lajes chegaram); fica o S3-TRANSFERIDA, que diz como a carga sobre a viga chega (D-184)."""
     grelhas = []
     for inst in edificio.instancias():
         pav = next(p for p in edificio.pavimentos if p.id == inst.pavimento_id)
@@ -208,14 +211,15 @@ def transferir_edificio(projeto, edificio, portico: ct.AnalysisSnapshot, *,
             grelhas.append(cargas.carregar_grelha(projeto, edificio, g, pav.id, inst.indice))
     t = transferir(portico, grelhas, agregado=agregado, metodo=metodo)
     aviso = ct.Diagnostico("aviso", "S3-TRANSFERIDA", "cargas das lajes e escadas transferidas da grelha ao pórtico "
-                           "(ANA-02, S.3b); carga de laje, parede ou escada na barra de viga da grelha vai pela "
-                           "resultante no meio da barra (D-184)")
+                           "(ANA-02, S.3b); parede ou escada sobre a viga chega à viga do pórtico como carga "
+                           "distribuída no trecho exato (D-184, S.3e)")
     diagnosticos = tuple(sorted({d for d in t.portico.diagnosticos if d.codigo != "K4-LAJES-PORTICO"} | {aviso},
                                 key=lambda d: (d.gravidade, d.codigo, d.elemento_id, d.mensagem)))
     return replace(t, portico=ct.com_hash(replace(t.portico, diagnosticos=diagnosticos)))
 
 
-def _transferir_grelha(g, pav, k, nivel, pt: _Portico, casos_portico, novas, diag, balanco, agregado, metodo):
+def _transferir_grelha(g, pav, k, nivel, pt: _Portico, casos_portico, novas, diag, balanco, agregado, metodo,
+                       novas_q):
     nos = {n.id: n for n in g.nos}
     barras = {b.id: b for b in g.barras}
     corpos = _Corpos(g)
@@ -275,6 +279,62 @@ def _transferir_grelha(g, pav, k, nivel, pt: _Portico, casos_portico, novas, dia
                                          tuple(ct.arred(v) for v in m_total), origem))
         return f, _soma(m_total, _vetorial(q, f))
 
+    def distribuir(caso, cb, b, a, d, origem):
+        """S.3e (D-184; CT-D1, TQS V26: FUZLL na barra da viga com as distâncias exatas): a carga uniforme da barra de
+        viga da grelha vira carga uniforme parcial nas barras da mesma viga e ocorrência do pórtico, no pedaço que cada
+        uma cobre (projeção do trecho da grelha no eixo do trecho deformável dela). Desvio entre os eixos: momento de
+        transporte ΔM = (X − Q) × F concentrado no meio do pedaço. Pedaço sem barra no pórtico (dentro do pilar): a
+        resultante dele, concentrada, como antes. Devolve os (F, M sobre a origem) aplicados."""
+        viga_id = b.origem[0].elemento_id
+        s0, s1 = sorted(b.origem[0].intervalo)
+        comp_g = math.dist(a, d)
+        feitos, cobertos = [], []
+        for bp in sorted(pt.vigas.get((viga_id, k), ()), key=lambda x: x.id):
+            i0, i1 = sorted(bp.origem[0].intervalo)
+            if i1 <= s0 + 1e-9 or i0 >= s1 - 1e-9:
+                continue
+            pa_, pc_ = pt.trecho(bp)
+            comp = math.dist(pa_, pc_)
+            if comp <= 1e-12 or comp_g <= 1e-12:
+                continue
+            u = _vezes(_sub(pc_, pa_), 1.0 / comp)
+            ta, td = _escalar(_sub(a, pa_), u), _escalar(_sub(d, pa_), u)
+            if abs(td - ta) <= 1e-12:
+                continue
+            lo, hi = max(min(ta, td), 0.0), min(max(ta, td), comp)
+            if hi - lo <= 1e-9:
+                continue
+            fator = comp_g / abs(td - ta)                      # carga por metro do eixo do pórtico
+            q = _vezes(cb.q, fator)
+            ident = ct.id_curto("C", MOTIVO, caso, pav, k, nivel, cb.id, bp.id)
+            novas_q.append(ct.CargaBarra(ident, caso, bp.id, tuple(ct.arred(v) for v in q), origem,
+                                         (ct.arred(lo), ct.arred(hi))))
+            F = _vezes(q, hi - lo)
+            meio_p = _soma(pa_, _vezes(u, (lo + hi) / 2))
+            t_meio = ((lo + hi) / 2 - ta) / (td - ta)
+            meio_g = _soma(a, _vezes(_sub(d, a), t_meio))
+            dm = _vetorial(_sub(meio_g, meio_p), F)
+            if max(map(abs, dm)) > 1e-12:
+                novas.append(ct.CargaConcentrada(ct.id_curto("C", MOTIVO, caso, pav, k, nivel, cb.id, bp.id, "dm"),
+                                                 caso, bp.id, ct.arred((lo + hi) / 2), (0.0, 0.0, 0.0),
+                                                 tuple(ct.arred(v) for v in dm), origem))
+            feitos.append((F, _soma(dm, _vetorial(meio_p, F))))
+            cobertos.append(tuple(sorted(((lo - ta) / (td - ta), (hi - ta) / (td - ta)))))
+        livres, t = [], 0.0                                  # partes do trecho da grelha sem barra no pórtico
+        for c0, c1 in sorted(cobertos):
+            if c0 > t + 1e-9:
+                livres.append((t, c0))
+            t = max(t, c1)
+        if t < 1.0 - 1e-9:
+            livres.append((t, 1.0))
+        for j, (t0, t1) in enumerate(livres):
+            x = _soma(a, _vezes(_sub(d, a), (t0 + t1) / 2))
+            feito = aplicar(caso, ("viga", b, None), x, _vezes(cb.q, comp_g * (t1 - t0)), (0.0, 0.0, 0.0),
+                            f"{cb.id}|{j}", origem)
+            if feito:
+                feitos.append(feito)
+        return feitos
+
     def resumo(F, M):
         # F vertical para baixo e os momentos dela como em `cargas.balanco`: ΣF·y = −Mx, ΣF·x = My (M sobre a origem)
         return (float(-F[2]), float(-M[0]), float(M[1]))
@@ -305,6 +365,10 @@ def _transferir_grelha(g, pav, k, nivel, pt: _Portico, casos_portico, novas, dia
                 continue
             b = barras[cb.barra_id]
             a, d = _trecho(g, b, offsets)
+            if cb.trecho is not None:                         # S.3e: carga parcial, só no trecho (a, b) da barra
+                comp = math.dist(a, d)
+                u = _vezes(_sub(d, a), 1.0 / comp) if comp > 1e-12 else (0.0, 0.0, 0.0)
+                a, d = _soma(a, _vezes(u, cb.trecho[0])), _soma(a, _vezes(u, cb.trecho[1]))
             comp = math.dist(a, d)
             f = _vezes(cb.q, comp)
             meio = _vezes(_soma(a, d), 0.5)
@@ -312,7 +376,7 @@ def _transferir_grelha(g, pav, k, nivel, pt: _Portico, casos_portico, novas, dia
                 entrada_f, entrada_m = _soma(entrada_f, f), _soma(entrada_m, _vetorial(meio, f))
             elif b.tipo == "grelha_viga" and cb.origem and cb.origem[0].elemento_id not in vigas_da_grelha:
                 entrada_f, entrada_m = _soma(entrada_f, f), _soma(entrada_m, _vetorial(meio, f))
-                cargas_viga.append((cb, b, meio, f))
+                cargas_viga.append((cb, b, a, d))
         saida_f, saida_m = (0.0, 0.0, 0.0), (0.0, 0.0, 0.0)
         total = max(abs(entrada_f[2]), 1.0)
         for no_id in sorted(forca):
@@ -329,10 +393,9 @@ def _transferir_grelha(g, pav, k, nivel, pt: _Portico, casos_portico, novas, dia
             feito = aplicar(caso, alvo, ponto(no_id), f, m, no_id, origem)
             if feito:
                 saida_f, saida_m = _soma(saida_f, feito[0]), _soma(saida_m, feito[1])
-        for cb, b, meio, f in cargas_viga:                    # D-184: resultante no meio da barra da grelha
+        for cb, b, a, d in cargas_viga:                       # D-184: distribuída no trecho exato da viga do pórtico
             origem = tuple(replace(o, papel="carga", motivo=MOTIVO) for o in cb.origem)
-            feito = aplicar(caso, ("viga", b, None), meio, f, (0.0, 0.0, 0.0), cb.id, origem)
-            if feito:
+            for feito in distribuir(caso, cb, b, a, d, origem):
                 saida_f, saida_m = _soma(saida_f, feito[0]), _soma(saida_m, feito[1])
         balanco[(pav, k, nivel, caso)] = (resumo(entrada_f, entrada_m), resumo(saida_f, saida_m))
 

@@ -47,6 +47,7 @@ def _da_escada(snap):
         b = geo[c.barra_id]
         a, z = nos[b.no_i], nos[b.no_j]
         comp = ((a.x - z.x) ** 2 + (a.y - z.y) ** 2 + (a.z - z.z) ** 2) ** 0.5
+        comp = comp if c.trecho is None else c.trecho[1] - c.trecho[0]     # S.3e: carga parcial só no trecho
         soma[c.caso] = soma.get(c.caso, 0.0) - c.q[2] * comp
         alvos.add(b.origem[0].elemento_id)
     return soma, alvos

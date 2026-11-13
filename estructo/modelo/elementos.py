@@ -130,6 +130,12 @@ class Pilar:
     mola_translacao: float | None = None   # kN/m
     folga_positiva: float = 0.0            # m (gap +)
     folga_negativa: float = 0.0            # m (gap −)
+    # D-185 (TQS, Dados de pilares, aba Pórtico: "Articular o pilar: Base" e "Coeficientes de mola"; articulação
+    # não conferida no .POR, hipótese): a base do
+    # pórtico espacial. None = critérios do pórtico (P18); 0 = restrito, como no TQS
+    base_articulada_portico: bool = False  # solta os giros em torno de X e de Y na base
+    mola_base_horizontal: float | None = None   # kN/m, translação em X e em Y
+    mola_base_torcao: float | None = None       # kN·m/rad, giro em torno de Z
     puncao_obrigatoria: bool = False
     detalhar: bool = True
     cobrimento: float | None = None        # m; None = o do edifício
@@ -1013,6 +1019,10 @@ def validar_pilar(edificio, pilar: Pilar, base: str) -> list:
     for campo in ("folga_positiva", "folga_negativa"):
         if _finito(getattr(pilar, campo)) and getattr(pilar, campo) < 0:
             p.append(Problema(ERRO, f"{base}.{campo}", f"{nome}: folga não pode ser negativa."))
+    for campo in ("mola_base_horizontal", "mola_base_torcao"):
+        v = getattr(pilar, campo, None)
+        if v is not None and (not _finito(v) or v < 0):
+            p.append(Problema(ERRO, f"{base}.{campo}", f"{nome}: mola da base do pórtico inválida (0 = restrito)."))
     plantas = plantas_do_pilar(edificio, pilar)
     ids_pav = {pv.id for pv in edificio.pavimentos}
     if pilar.nasce_pavimento_id not in ids_pav:

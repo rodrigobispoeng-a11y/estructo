@@ -38,9 +38,15 @@ from estructo.modelo.elementos import plantas_do_pilar
 GERADOR = "estructo.portico 1 (K.2)"
 CORPO = "1"
 LIVRE = (False,) * 6
-# P18: molas padrão de apoio do TQS V22 (RZ, TX e TY = 50 000; RX, RY e TZ = 0, lido como restrito). A unidade fica a
-# conferir no CT-C5 (DUVIDAS D-18); o snapshot marca o vínculo como "a conferir".
-MOLA_BASE_PADRAO = 50000.0
+# P18: molas padrão de apoio do TQS (RZ, TX e TY = 50 000 tf/m e tf·m/rad; RX, RY e TZ = 0 = restrito). Unidade
+# conferida no .POR do CT-D1 (TF M), em kN pelo fator do modelo do TQS (D-18, D-260)
+# "coef. padrão de mola" da base no .POR do TQS V26 (CT-D1, D-185) e do V22 (Mod-Padrão), tf/m e tf·m/rad
+MOLA_BASE_PADRAO_TQS = 50000.0
+KN_POR_TF_MODELO_TQS = 10.0      # D-260: o modelo do TQS usa E = Ecs/10 em tf/m², isto é, 1 tf = 10 kN nas rigidezes
+MOLA_BASE_PADRAO = MOLA_BASE_PADRAO_TQS * KN_POR_TF_MODELO_TQS   # kN/m e kN·m/rad (D-18 respondida pelo CT-D1-0)
+J_PILAR_POLIGONAL = 1.0e-5   # m⁴; D-180, CT-D1-0: o TQS V26 grava J = 1,0·10⁻⁵ no pilar poligonal (torção desprezada)
+TRECHO_P1 = 0.10        # m, trecho flexível na ponta da viga (P1, CT-D1, sétimo campo da barra de ponta no .POR, D-188)
+FATOR_P1 = 0.75         # fator da inércia do trecho P1 (medido no CT-D1 D1-0 e D1-1, todos os apoios; D-188)
 ROTULA_Y = (False, False, False, False, True, False)
 
 
@@ -49,12 +55,13 @@ def _parametros(projeto, edificio) -> dict[str, ct.Parametro]:
     for chave in ("portico_flexibilizar_ligacoes", "portico_lepmol", "portico_redmol", "portico_trecho_rigido",
                   "portico_trecho_rigido_fracao_h", "portico_mulaxi", "portico_divisor_torcao_vigas",
                   "portico_secao_t", "portico_diafragma_fator_iz", "portico_diafragma_mestre_escravo",
-                  "inercia_vigas", "inercia_pilares", "grelha_folga_laje_viga"):
+                  "inercia_vigas", "inercia_pilares", "grelha_folga_laje_viga", "portico_fator_modulo"):
         v = cr.valor_efetivo(chave, projeto.criterios, edificio.norma, edificio=edificio.id)
         saida[chave] = ct.Parametro(chave, float(v.valor), v.escopo)
     saida["P9_els"] = ct.Parametro("P9_els", 1.0, "padrão do perfil (rigidez integral no ELS)")
     saida["P17_formulacao"] = ct.Parametro("P17_formulacao", "euler_bernoulli", "padrão (como o TQS)")
-    saida["P18_molas_base"] = ct.Parametro("P18_molas_base", MOLA_BASE_PADRAO, "padrão do TQS V22, unidade a conferir (D-18)")
+    saida["P18_molas_base"] = ct.Parametro("P18_molas_base", MOLA_BASE_PADRAO,
+                                           "padrão do TQS: 50 000 tf/m × 10 kN/tf do modelo (CT-D1, V26; D-18, D-260)")
     return saida
 
 
@@ -144,7 +151,7 @@ class _Gerador:
         """Pilar poligonal (K.2c): propriedades nos eixos locais do pilar (y local = (cos a, sin a), z local
         perpendicular em planta), com o Iyz e o ângulo do eixo principal mais próximo do y local (|θ| ≤ 45°, positivo
         do y para o z local); J pela soma dos retângulos (MODELO-ANALITICO 4.2); com lado inclinado nos eixos locais,
-        J por integração numérica (K.2e5a, D-180)."""
+        J por integração numérica (K.2e5a); pelo CT-D1-0 (D-180), o J do pórtico é o simbólico do TQS."""
         c, s_ = math.cos(angulo), math.sin(angulo)
         cx, cy = pg.centroide(list(poligono))
         locais = [((x - cx) * c + (y - cy) * s_, (y - cy) * c - (x - cx) * s_) for x, y in poligono]
@@ -161,15 +168,17 @@ class _Gerador:
                 ang = math.copysign(math.pi / 4, -pr.iyz)
             else:                         # tan 2θ = −2·Iyz/(Iy − Iz) (Gere & Goodno, eixos principais de áreas planas)
                 ang = 0.5 * math.atan(-2.0 * pr.iyz / (pr.iy - pr.iz))
-            ortogonal = sec.retangulos_ortogonais(locais, "y") is not None
-            self.secoes[ident] = ct.SecaoAnalitica(ident, "Poligonal", pr.area, pr.iy, pr.iz, pr.iyz, ang, pr.j,
-                                                   pr.j_aproximado, dims,
-                                                   "formula_fechada" if ortogonal else "integracao_numerica")
+            # D-180 (CT-D1-0, seção do pilar em L no .POR do TQS V26; não conferido no V22): I nos eixos principais e J = 1,0·10⁻⁵ m⁴,
+            # valor simbólico (o TQS despreza a torção do pilar poligonal); o J da seção fica fora do pórtico
+            self.secoes[ident] = ct.SecaoAnalitica(ident, "Poligonal", pr.area, pr.iy, pr.iz, pr.iyz, ang,
+                                                   J_PILAR_POLIGONAL, False, dims, "tqs_torcao_desprezada")
         return ident
 
     def material(self, fck) -> str:
         ident = f"C{fck:g}"
-        self.materiais.setdefault(ident, ct.MaterialAnalitico(ident, float(fck)))
+        # D-261: "Secante+10%" no pórtico (PORFOR.LST do CT-D1, V26; 1,1 também no .POR do Mod-Padrão, V22)
+        fator = self.p("portico_fator_modulo")
+        self.materiais.setdefault(ident, ct.MaterialAnalitico(ident, float(fck), fator_e=float(fator)))
         return ident
 
     def offset(self, no, vetor, base, ponto, motivo) -> str | None:
@@ -324,18 +333,18 @@ class _Gerador:
             self.aviso("K2-NASCE-LAJE", f"{pilar.nome}: nasce em laje; no Modelo IV descarrega na grelha (K.3, Q5), "
                        "sem apoio no pórtico", pilar.id)
             return
-        vinculo = pilar.vinculo
-        if vinculo == "Conforme critérios":
-            m = self.p("P18_molas_base")
-            restricoes, molas, unidade, conferir = (False, False, True, True, True, False), \
-                (("RZ", m), ("UX", m), ("UY", m)), "TQS V22 (a conferir, D-18)", True
-        elif vinculo.startswith("Articulado"):
-            restricoes, molas, unidade, conferir = (True, True, True, False, False, False), (), "", False
-        else:                             # elástico: molas do pilar (hipótese da tabela 6.1, DUVIDAS D-51)
-            mt, mr = pilar.mola_translacao, pilar.mola_rotacao
-            restricoes = tuple(v is None for v in (mt, mt, mt, mr, mr, mr))
-            molas = tuple((g, v) for g, v in zip(ct.GLS, (mt, mt, mt, mr, mr, mr)) if v is not None)
-            unidade, conferir = "kN/m e kN·m/rad", False
+        # D-185 (CT-D1, rodada D1-2): o vínculo da aba Grelha/Pavimento (`Pilar.vinculo`) não chega ao pórtico do TQS
+        # (V26, CT-D1); a base vem dos critérios do pórtico (.POR: EERRRE, UX, UY e RZ em mola, o resto preso, 0 = preso)
+        if pilar.vinculo != "Conforme critérios":
+            self.aviso("K2-VINCULO-GRELHA", f"{pilar.nome}: o vínculo \"{pilar.vinculo}\" vale na grelha; a base do "
+                       "pórtico segue os critérios do pórtico, como no TQS (D-185)", pilar.id)
+        # D-185: por pilar (aba Pórtico do TQS: "Articular o pilar: Base", "Coeficientes de mola"); vazio = P18
+        mh = pilar.mola_base_horizontal if pilar.mola_base_horizontal is not None else self.p("P18_molas_base")
+        mz = pilar.mola_base_torcao if pilar.mola_base_torcao is not None else self.p("P18_molas_base")
+        giro = not pilar.base_articulada_portico
+        restricoes = (mh == 0.0, mh == 0.0, True, giro, giro, mz == 0.0)   # TQS: mola 0 = restrito
+        molas = tuple((g, k) for g, k in (("RZ", mz), ("UX", mh), ("UY", mh)) if k != 0.0)
+        unidade, conferir = "kN/m e kN·m/rad (TQS: 50 000 tf/m × 10, D-18)", False
         ident = ct.id_curto("V", no)
         self.vinculos.append(ct.Vinculo(ident, no, restricoes, tuple(sorted(molas)), unidade, conferir, origem))
 
@@ -460,10 +469,7 @@ class _Gerador:
         f = self.p_pav("inercia_vigas", pav)
         divisor = r.divisor_torcao or self.p_pav("portico_divisor_torcao_vigas", pav)
         fj = 1.0 / divisor
-        flex = None
-        if self.p("portico_flexibilizar_ligacoes") >= 0.5:
-            flex = ct.MolaLigacao("4EI/L do pilar equivalente (P1; rigidez com o material, G04)",
-                                  self.p("portico_lepmol"), self.p("portico_redmol"))
+        flex = self.p("portico_flexibilizar_ligacoes") >= 0.5
         for k in range(len(fundidas) - 1):
             ea, eb = fundidas[k], fundidas[k + 1]
             sa, sb = ea.s1, eb.s0
@@ -488,8 +494,8 @@ class _Gerador:
             elif abs(z_barra - z) > pg.TOL:
                 off_j = self.offset(nos[k + 1], (0.0, 0.0, z_barra - z), "altura_viga",
                                     (*_ponto_em(eixo, sb), z_barra), "centroide_secao_t")
-            mola_i = flex if ea.tipo == "pilar" and not self.transicao(ea) else None
-            mola_j = flex if eb.tipo == "pilar" and not self.transicao(eb) else None
+            mola_i = self.mola_p1(ea, eixo, r, sa) if flex and ea.tipo == "pilar" and not self.transicao(ea) else None
+            mola_j = self.mola_p1(eb, eixo, r, sb) if flex and eb.tipo == "pilar" and not self.transicao(eb) else None
             if fim - ini <= pg.TOL:
                 self.erro("K2-BARRA-CURTA", f"{v.nome}: trecho deformável sem comprimento entre os apoios", v.id)
                 continue
@@ -647,6 +653,43 @@ class _Gerador:
         pilar = self.pilares_por_id.get(est.pilar_id)
         return pilar is not None and pilar.nasce_em == "Viga" and self.base_pilar.get(pilar.id) == est.pilar_no
 
+    def mola_p1(self, est, eixo, viga, s) -> ct.MolaLigacao:
+        """S.3f (P1; CT-D1, rodadas D1-0 e D1-1 no TQS V26.8.42, campos da barra de ponta no .POR; D-183, D-188): a
+        ligação viga–pilar flexibilizada é um trecho de 0,10 m na ponta da viga com a inércia à flexão vertical
+            I = 0,75·Leqv·Capo³/12·Σ(1/Lᵢ)/REDMOL·(E_grelha/E_pórtico),
+        Leqv = mín(LEPMOV·bw; Lapo), Capo = dimensão do pilar na direção da viga, Lapo = a perpendicular, Σ(1/Lᵢ) dos
+        lances do pilar que chegam ao nó (abaixo e acima), E_grelha/E_pórtico = 1/portico_fator_modulo (a grelha usa
+        Ecs, D-261). O 0,75 e o 0,10 são medidos (todos os apoios do CT-D1 batem), sem fonte escrita do TQS. Pilar sem
+        eixo de simetria na direção da viga ou viga inclinada em relação aos lados: sem fórmula (K2-P1-SEM-FORMULA), o
+        solver bloqueia."""
+        from estructo.analitico import grelha as gr          # (import aqui: a grelha importa este módulo)
+        lepmov, redmol = self.p("portico_lepmol"), self.p("portico_redmol")
+        texto = "P1: trecho de 0,10 m com a inércia do pilar equivalente (medida no CT-D1, D-188)"
+        sem = ct.MolaLigacao(texto, lepmov, redmol)
+        t = gr._direcao_em(eixo, s) or (1.0, 0.0)
+        n = (-t[1], t[0])
+        poli = list(est.poligono)
+        if len(poli) < 3:
+            return sem
+        cx, cy = pg.centroide(poli)
+        locais = [((x - cx) * t[0] + (y - cy) * t[1], (x - cx) * n[0] + (y - cy) * n[1]) for x, y in poli]
+        pr = sec.propriedades_poligono(locais)
+        if abs(pr.iyz) > 1e-3 * max(pr.iy, pr.iz) or gr._inclinacao_no_retangulo(poli, t) is not None:
+            self.aviso("K2-P1-SEM-FORMULA", f"{viga.nome} no {est.pilar_nome}: pilar sem eixo de simetria na direção "
+                       "da viga ou viga inclinada em relação aos lados; trecho flexível P1 sem fórmula medida (D-188), "
+                       "o solver bloqueia", est.pilar_id)
+            return sem
+        lances = [math.dist(self.xyz(b.no_i), self.xyz(b.no_j)) for b in self.barras
+                  if est.pilar_no in (b.no_i, b.no_j) and b.origem[0].motivo == "lance_pilar"]
+        soma = sum(1.0 / L for L in lances if L > pg.TOL)
+        if soma <= 0.0:
+            return sem
+        capo = max(u for u, _w in locais) - min(u for u, _w in locais)
+        lapo = max(w for _u, w in locais) - min(w for _u, w in locais)
+        leqv = min(lepmov * viga.b, lapo)
+        inercia = FATOR_P1 * leqv * capo ** 3 / 12.0 * soma / redmol / self.p("portico_fator_modulo")
+        return ct.MolaLigacao(texto, lepmov, redmol, True, comprimento=TRECHO_P1, inercia=inercia)
+
     def ligacao(self, est, eixo, viga, z, s_apoio, sentido, s_vizinho):
         """Offset da ponta da barra no pilar: do nó do pilar ao começo do trecho deformável (seção 5)."""
         # viga de transição (D-51): contínua sob o pilar que nasce nela, sem trecho rígido nem mola
@@ -791,7 +834,7 @@ class _Gerador:
         self.diafragmas()
         self.conferir_nascimentos()
         self.conferir_conectividade()
-        self.aviso("K2-PARAMETRO", "molas padrão da base (P18) com unidade a conferir no CT-C5 (D-18); diafragma (P16) "
+        self.aviso("K2-PARAMETRO", "diafragma (P16) "
                    "lido como multiplicador da inércia lateral das vigas com laje ao lado (a conferir, D-18); vão da "
                    "mesa colaborante (P11) aproximado pela barra (D-53)")
         if getattr(self.ed, "juntas", None) or len(getattr(self.ed, "corpos", ()) or ()) > 1:

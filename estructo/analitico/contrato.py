@@ -11,7 +11,9 @@ import json
 from dataclasses import asdict, dataclass, field, replace
 from typing import Any
 
-VERSAO_ESQUEMA = 4       # 2: cargas nas barras (K.4b2), diafragma (K.2d); 3: cargas concentradas (S.3a); 4: mola G7 (S.2b2b-4)
+VERSAO_ESQUEMA = 7       # 2: cargas nas barras (K.4b2), diafragma (K.2d); 3: cargas concentradas (S.3a); 4: mola G7 (S.2b2b-4);
+                         # 5: fator do módulo no material (D-261); 6: carga distribuída parcial (S.3e, D-184);
+                         # 7: trecho flexível da ligação viga–pilar (S.3f, P1)
 GLS = ("UX", "UY", "UZ", "RX", "RY", "RZ")
 TODOS_GL = (True,) * 6
 CASAS = 9                 # arredondamento no JSON canônico e nos IDs (nm em m)
@@ -85,6 +87,8 @@ class MaterialAnalitico:
     id: str
     fck: float                                   # MPa
     nota: str = "E e G pela NBR 6118, item 8.2.8, com o solver (G04)"
+    # D-261 (CT-D1-0, PORFOR.LST "Secante+10%"): E = fator × Ecs; o pórtico do TQS usa 1,1 × o E da grelha
+    fator_e: float = 1.0
 
 
 @dataclass(frozen=True)
@@ -101,6 +105,10 @@ class MolaLigacao:
     # regra ainda não tem fórmula e o solver bloqueia.
     coeficientes: tuple[tuple[str, str, float], ...] = ()
     material_id: str = ""
+    # S.3f (P1, CT-D1 D1-0 e D1-1, TQS V26): na ponta da barra de viga, trecho de `comprimento` m com a inércia à flexão
+    # vertical `inercia` (m⁴, já com o E_grelha/E_pórtico). Zero: sem fórmula (o solver bloqueia a mola da barra).
+    comprimento: float = 0.0
+    inercia: float = 0.0
 
 
 @dataclass(frozen=True)
@@ -174,6 +182,8 @@ class CargaBarra:
     barra_id: str
     q: tuple[float, float, float]
     origem: tuple[OrigemAnalitica, ...]
+    # S.3e (D-184): (a, b) em m, medidos do início do trecho deformável ao longo dele; None = a barra inteira
+    trecho: tuple[float, float] | None = None
 
 
 @dataclass(frozen=True)

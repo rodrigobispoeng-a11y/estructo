@@ -311,17 +311,20 @@ def test_linha_numa_barra_so_preserva_a_resultante_e_avisa():
     em y não tem como ser preservado (centroide da linha em y = 1, barra em y = 0) → K4-LINHA-MOMENTO."""
     geo = _Geo({"B1": ((0.0, 0.0), (1.0, 0.0))})
     partes, avisos = cg._partes_da_linha(geo, [_Barra("B1")], {}, [(0.0, 1.0), (1.0, 1.0)], "L1", "l1")
-    assert partes == [("B1", pytest.approx(1.0))]
+    assert partes == [("B1", pytest.approx(1.0), None)]           # longe de viga: barra inteira (trecho None)
     assert [a.codigo for a in avisos] == ["K4-LINHA-MOMENTO"]
 
 
 def test_laje_sem_barra_entrega_a_parede_da_borda_as_vigas():
-    """Sem barra de laje, a parede sobre a viga y = 0 (de (0,5; 0) a (3,5; 0)) vai às barras da viga, que são duas, de
-    (0; 0) a (2; 0) e de (2; 0) a (4; 0), meia largura 0,10. Centroide da linha em x = 2,0: as frações preservam a
-    resultante (soma 1) e o momento (Σ f·x_meio = 2,0, com x_meio = 1 e 3) → 0,5 e 0,5."""
+    """Sem barra de laje, a parede sobre a viga y = 0 (de (0,5; 0) a (3,5; 0), 3,0 m) vai às barras da viga, que são
+    duas, de (0; 0) a (2; 0) e de (2; 0) a (4; 0), meia largura 0,10. D-184 (CT-D1): a parede sobre a viga fica como
+    carga distribuída parcial no trecho exato. Na V1a, de x = 0,5 a 2,0 (a = 0,5, b = 2,0 a partir do início da barra):
+    1,5/3,0 = 0,5 da carga; na V1b, de x = 2,0 a 3,5 (a = 0, b = 1,5): 0,5. Resultante 1 e momento Σ f·x_meio =
+    0,5 × 1,25 + 0,5 × 2,75 = 2,0 = centroide da parede, sem correção."""
     geo = _Geo({"V1a": ((0.0, 0.0), (2.0, 0.0)), "V1b": ((2.0, 0.0), (4.0, 0.0))})
     partes, avisos = cg._partes_da_linha(geo, [], {"V1a": 0.1, "V1b": 0.1}, [(0.5, 0.0), (3.5, 0.0)], "L1", "l1")
-    assert partes == [("V1a", pytest.approx(0.5)), ("V1b", pytest.approx(0.5))]
+    assert sorted(partes) == [("V1a", pytest.approx(0.5), pytest.approx((0.5, 2.0))),
+                              ("V1b", pytest.approx(0.5), pytest.approx((0.0, 1.5)))]
     assert not avisos
 
 

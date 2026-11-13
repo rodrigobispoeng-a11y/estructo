@@ -25,9 +25,8 @@ recursos disponíveis.** Esta tabela é a referência de comparação. Cada linh
     entrar depois, mas não bloqueia a equivalência.
   - **"Opcional"** é um módulo pago à parte no TQS. No Estructo vira funcionalidade opcional
     (`estructo.funcionalidades`, D.2B.6).
-- **A versão de comparação continua a V22 plena** (baseline principal, decisão de 05/11/2026). Esta
-  tabela é da V26. Onde um recurso não existir na V22, ele fica sem baseline numérica até haver outra
-  fonte; isso não muda a meta.
+- **A versão de comparação é a V26.8.42** (decisão do Eng. Rodrigo em 13/11/2026, no lugar da V22 plena). Esta tabela é da
+  V26, a mesma da comparação.
 - **Equivalência se demonstra caso a caso** (CLAUDE.md, PLANEJAMENTO 19). Nenhuma linha "✓ no Estructo"
   vale sem o caso de validação correspondente.
 

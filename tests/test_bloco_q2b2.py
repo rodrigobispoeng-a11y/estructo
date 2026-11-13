@@ -253,3 +253,92 @@ def test_associar_pilares(janela_planta):
     janela.registro.executar("fundacoes.associar_pilares")
     planta.escNoSelecionar.emit()
     assert not janela._associar_pilares and not planta.confirma_selecao
+
+
+def test_parametros_do_bloco_reproduzem_o_lancamento():
+    """Q.2b3: as escolhas inferidas de um bloco lançado são as do lançamento (4 estacas em quadrado, D = 0,40 m,
+    espaçamento 2,5·D, folga 0,20 m); com 3 estacas, o arranjo triangular é achado pelas posições."""
+    _proj, ed, pav = _caso([(5.0, 2.0)])
+    for n, fator, folga in ((4, 2.5, 0.20), (3, 3.0, 0.15), (6, 3.0, 0.15)):
+        arranjo = ar.CATALOGO[n][0]
+        b = bl.bloco_sob_pilares(ed, pav.id, [ed.pilares[0].id], arranjo, 0.40, fator=fator, folga=folga, altura=0.9)
+        v = bl.parametros_do_bloco(b)
+        assert (v["n"], v["arranjo"], v["altura"]) == (n, arranjo.nome, 0.9)
+        assert (v["diametro"], v["espacamento"], v["folga"]) == pytest.approx((0.40, fator, folga))
+        b.arranjo, b.espacamento_d, b.folga_borda = "", None, None            # bloco de arquivo antigo: inferidas
+        v = bl.parametros_do_bloco(b)
+        assert (v["n"], v["arranjo"], v["altura"]) == (n, arranjo.nome, 0.9)
+        assert (v["diametro"], v["espacamento"], v["folga"]) == pytest.approx((0.40, fator, folga))
+
+
+def test_editar_sem_mudar_nao_altera_o_contorno_alargado():
+    """Revisão do Q.2b3: dois pilares 0,60 × 0,60 em (5; 2) e (7; 2), 2 estacas em linha, D = 0,40, 3·D, folga 0,15.
+    À mão: estacas em ±0,60; contorno do arranjo ±(0,60 + 0,20 + 0,15) = ±0,95 em x, mas as seções vão a ±1,30 do
+    centro (6; 2), então o contorno é alargado a ±(1,30 + 0,15) = ±1,45 em x e ±(0,30 + 0,15) = ±0,45 em y (D-245).
+    Refazer com as escolhas do bloco (altura automática) dá o mesmo contorno, não um maior."""
+    _proj, ed, pav = _caso([(5.0, 2.0), (7.0, 2.0)], b=0.60, h=0.60)
+    arranjo = ar.CATALOGO[2][0]
+    b = bl.bloco_sob_pilares(ed, pav.id, ["P1", "P2"], arranjo, 0.40, fator=3.0, folga=0.15)
+    xs, ys = [q[0] for q in b.contorno], [q[1] for q in b.contorno]
+    assert (min(xs), max(xs), min(ys), max(ys)) == pytest.approx((-1.45, 1.45, -0.45, 0.45))
+    v = bl.parametros_do_bloco(b)
+    assert v["espacamento"] == pytest.approx(3.0)
+    assert v["folga"] == pytest.approx(0.15) and v["altura"] is None
+    for _ in range(3):
+        a = next(x for x in ar.CATALOGO[v["n"]] if x.nome == v["arranjo"])
+        novo = bl.bloco_sob_pilares(ed, pav.id, b.pilares, a, v["diametro"], fator=v["espacamento"], folga=v["folga"],
+                                    altura=v["altura"], origem=b.origem, angulo=b.angulo)
+        assert _plano(novo.contorno) == pytest.approx(_plano(b.contorno)) and novo.altura == pytest.approx(b.altura)
+        v = bl.parametros_do_bloco(novo)
+
+
+def test_editar_bloco_por_dois_cliques(janela_planta):
+    """Q.2b3: dois cliques num bloco lançado abrem a janela preenchida; trocar para 6 estacas e Aplicar muda o bloco
+    no lugar (posição, ângulo e pilares ficam), com desfazer."""
+    janela, planta, ed, _tipo = janela_planta
+    fund = next(p for p in ed.pavimentos if p.nome == "Fundação")
+    janela.barra_topo.pavimento.setCurrentIndex(janela.barra_topo.pavimento.findData(fund.id))
+    p1 = next(p for p in ed.pilares if p.nome == "P1")
+    assert janela.lancar_bloco(lambda d: True)
+    janela._selecionar_do_3d(frozenset({p1.id}))
+    assert janela.concluir_bloco()
+    (b,) = fund.blocos
+    from estructo.modelo import comandos as cm
+    cm.aplicar(ed, cm.mover(ed, [b.id], 0.10, 0.0))                # o usuário arrastou o bloco
+    origem, angulo = b.origem, b.angulo
+    vistos = {}
+
+    def aceitar(d):
+        vistos["titulo"], vistos["n"], vistos["tipo"] = d.windowTitle(), d.n.currentData(), d.tipo
+        d.n.setCurrentIndex(list(ar.CATALOGO).index(6))
+        return True
+    janela._aceitar_dialogo_teste = aceitar
+    janela._dois_cliques_no_elemento(b.id)
+    (b2,) = fund.blocos
+    assert vistos == {"titulo": "Editar bloco B1", "n": 4, "tipo": None}
+    assert b2.id == b.id and len(b2.estacas) == 6 and b2.pilares == [p1.id]
+    assert b2.origem == pytest.approx(origem) and b2.angulo == pytest.approx(angulo)
+    assert janela.desfazer_modelo()
+    assert len(fund.blocos[0].estacas) == 4
+
+
+def test_arrastar_e_girar_o_bloco_na_planta(janela_planta):
+    """Q.2b3: o bloco selecionado anda pelo Mover/arrasto e gira pelo Rodar da planta (comandos de domínio, desfazer);
+    as estacas e o contorno vão juntos (geometria local)."""
+    janela, planta, ed, _tipo = janela_planta
+    fund = next(p for p in ed.pavimentos if p.nome == "Fundação")
+    janela.barra_topo.pavimento.setCurrentIndex(janela.barra_topo.pavimento.findData(fund.id))
+    p1 = next(p for p in ed.pilares if p.nome == "P1")
+    assert janela.lancar_bloco(lambda d: True)
+    janela._selecionar_do_3d(frozenset({p1.id}))
+    assert janela.concluir_bloco()
+    (b,) = fund.blocos
+    x0, y0 = b.origem
+    janela._selecionar_do_3d(frozenset({b.id}))
+    assert janela._mover(planta, (0.0, 0.0), (0.5, -0.25))
+    assert fund.blocos[0].origem == pytest.approx((x0 + 0.5, y0 - 0.25))
+    janela._selecionar_do_3d(frozenset({b.id}))
+    assert janela._rodar(planta, fund.blocos[0].origem, math.pi / 2)
+    assert fund.blocos[0].angulo == pytest.approx(math.pi / 2)
+    assert janela.desfazer_modelo() and janela.desfazer_modelo()
+    assert fund.blocos[0].origem == pytest.approx((x0, y0)) and fund.blocos[0].angulo == pytest.approx(0.0)

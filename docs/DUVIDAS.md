@@ -420,7 +420,17 @@ Perguntas de produto ainda abertas no PLANEJAMENTO (seção 21): tipo de acesso 
   coeficiente das permanentes (1,0 antes do γ) em todas, inclusive com o vento principal e com 0,6·vento; logo ψ = 1,
   não 0,6. O TQS gera os 16 pares desaprumo × vento (todas as direções) e também as combinações sem desaprumo.
   (2) Ângulos: vento 0° = +X, 90° = +Y; o desaprumo é aplicado como momentos nos nós (soma horizontal nula) e o
-  Desaprumo (n) tem a mesma direção do Vento (n). (3) Mz: falta o `ESFORCOS-ATUANTES`/`PORLID` (não veio).
+  Desaprumo (n) tem a mesma direção do Vento (n). (3) Mz: ver o resultado da D1-4 abaixo.
+- Resultado do item 3 (CT-D1 no TQS V26.8.42, rodada D1-4, 13/11/2026; tabela da "Planta de cargas" do Pórtico-TQS,
+  casos Vento 90° e 0°, sistema global, sem módulo; captura na pasta privada): a listagem do pórtico (`FOR0001.Lst`)
+  dá a reação do apoio sobre a estrutura, com a regra da mão direita nos eixos globais (Z para cima). A planta de
+  cargas, que é o que vai para a fundação, dá a ação da estrutura no apoio. Fx, Fy, Mx, My e Mz saem com o sinal
+  trocado em relação à listagem, ainda na mão direita global, e Fz sai positivo para baixo (compressão), igual ao FZ
+  da listagem. As notas da tabela dizem a mesma coisa: momento positivo gira o apoio no sentido horário em torno do
+  eixo, olhando no sentido do eixo. O Mz deste edifício é nulo (−0,00 na planta e 0,00 na listagem), então o sinal do
+  Mz vem da convenção comum aos três momentos e do sinal do zero, não de um valor medido. Conclusão: a hipótese 3 está
+  confirmada. A entrada de esforços no bloco usa a ação na fundação, mão direita global para Mx, My e Mz e Fz positivo
+  de compressão. Um caso com Mz não nulo ainda seria bom para fechar de vez.
 
 - Data: 12/11/2026. Itens: Q.4a e Q.4b.
 - Perguntas:

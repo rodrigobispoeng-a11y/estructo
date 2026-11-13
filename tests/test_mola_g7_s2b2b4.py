@@ -78,12 +78,22 @@ def test_g7_soma_lance_de_baixo_e_de_cima():
 
 
 def test_g7_redmol_e_lepmol_dos_criterios():
+    """LEPMOL 1,5 e REDMOL 2 dos critérios. P1 20 × 20 e viga de 0,20: LEPMOL·bw = 0,30 passa da largura do pilar, e
+    o TQS limita Leqv = mín(LEPMOL·bw; Lapo) = 0,20 (CT-D1-0, GREFOR.LST, D-183); no P1 alargado para 0,40 em Y o
+    limite sai e vale 0,30."""
     proj, ed, cob, _laje = _caso(plastifica=False)
     proj.criterios.append(Criterio("grelha_lepmol", 1.5, "edifício", ed.id))
     proj.criterios.append(Criterio("grelha_redmol", 2.0, "edifício", ed.id))
     s = _gerar(proj, ed, cob)
     k = _molas(s, _vinculo(s, 0.0, 0.0, True))
+    assert k[("RY", "RY")] == pytest.approx(4 * ECS * 0.20 * 0.20 ** 3 / 12 / 3.0 / 2.0, rel=1e-9)
+    for lc in ed.pilares[0].lances:
+        lc.b, lc.h = 0.20, 0.40
+    s = _gerar(proj, ed, cob)
+    k = _molas(s, _vinculo(s, 0.0, 0.0, True))       # V1 em X: largura do pilar no apoio = 0,40 (em Y)
     assert k[("RY", "RY")] == pytest.approx(4 * ECS * (1.5 * 0.20) * 0.20 ** 3 / 12 / 3.0 / 2.0, rel=1e-9)
+    k = _molas(s, _vinculo(s, 0.0, 0.0, False))      # V3 em Y: largura 0,20 < 0,30
+    assert k[("RX", "RX")] == pytest.approx(4 * ECS * 0.20 * 0.40 ** 3 / 12 / 3.0 / 2.0, rel=1e-9)
 
 
 def test_grelha_padrao_resolve_com_equilibrio_e_lei_da_mola():

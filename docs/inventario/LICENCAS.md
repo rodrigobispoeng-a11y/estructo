@@ -26,6 +26,7 @@ Licenças conferidas nas páginas oficiais dos projetos; confirmar de novo na ve
 | reportlab | — | BSD | Sim | Candidata | PDF |
 | VTK | 9.5.2 | BSD-3-Clause | Sim | `requirements.txt` (ADR-0005 aprovado em 09/11/2026) | Renderer 3D (G02, ADR-0005) |
 | pyclipper (Clipper 6) | 1.3.0.post6 | MIT (ligação); Clipper: Boost Software License 1.0 | Sim | `requirements.txt` (J.1n, 09/11/2026) | Diferença de polígonos: encontros na vista 3D (VIS-09) |
+| pyqtgraph | 0.13.7 | MIT (conferida no METADATA da wheel); depende só de numpy e do PySide6 já em uso | Sim | `requirements.txt` (U.12a, 12/11/2026; D-233) | Curvas 2D de interação do pilar (Mx-My e N-M) |
 | Pillow | 12.3.0 | MIT-CMU (HPND) | Sim | Só ferramenta `tools/splash/` (não vai no app) | Composição da arte da tela de carregamento |
 | PySide6-Addons | 6.12.0 | LGPL-3.0 (também GPL-2/3 ou comercial) | Sim (LGPL, ligação dinâmica) | Ensaio I.2 | QtWebChannel (ponte do three.js) |
 | PySide6-WebEngine | 6.12.0.140 | LGPL-3.0 (também GPL-2/3 ou comercial); traz o Chromium (BSD e outras permissivas) | Sim (LGPL, ligação dinâmica; sem codecs proprietários) | Ensaio I.2 | QWebEngine (candidato three.js) |

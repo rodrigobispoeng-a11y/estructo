@@ -1,0 +1,157 @@
+"""Verificação de um arranjo de armadura longitudinal do pilar (U.10a; NBR 6118:2023, 17.3.5.3, 18.4.2 e Seção 17).
+
+Cada verificação devolve o item da norma, o valor, o limite e o "por quê" (texto curto para a tela e o memorial).
+Unidades: m, mm nas bitolas e no agregado, kN e kN·m; a seção é um `SecaoConcreto` nos eixos locais, com origem no
+centroide, e os esforços já estão no sistema do núcleo (ver `contrato.EsforcoPilar.no_nucleo`), com a 2ª ordem
+incluída (Md,tot) nas seções de verificação.
+
+- 17.3.5.3.1: As ≥ As,mín = 0,15·Nd/fyd ≥ 0,004·Ac (Nd o maior de compressão entre as combinações);
+- 17.3.5.3.2: As ≤ 0,08·Ac, contando a sobreposição nas emendas por traspasse (`emenda_traspasse`: 2·As);
+- 18.4.2.1: 10 mm ≤ φ ≤ bmín/8, bmín a menor dimensão transversal (menor largura do contorno convexo);
+- 18.4.2.2: espaçamento livre entre barras ≥ máx(20 mm, φ, 1,2·dmáx); espaçamento entre eixos de barras vizinhas no
+  perímetro ≤ mín(2·bmín, 400 mm); barra em cada vértice da seção poligonal; seis barras na circular;
+- Seção 17: aproveitamento na superfície de interação com N constante (D-224) ≤ 1 em cada combinação.
+"""
+from __future__ import annotations
+
+import math
+from dataclasses import dataclass
+
+import numpy as np
+
+
+@dataclass(frozen=True)
+class Verificacao:
+    item: str
+    ok: bool
+    valor: float
+    limite: float
+    porque: str
+
+
+def _casco(pontos: np.ndarray, colineares: bool = False) -> np.ndarray:
+    """Contorno convexo (cadeia monotônica de Andrew), anti-horário; com `colineares`, mantém os pontos sobre as
+    arestas."""
+    p = sorted(map(tuple, pontos))
+    if len(p) < 3:
+        return np.array(p)
+
+    def giro(o, a, b):
+        return (a[0] - o[0]) * (b[1] - o[1]) - (a[1] - o[1]) * (b[0] - o[0])
+
+    baixo, cima = [], []
+    for q in p:
+        while len(baixo) >= 2 and (giro(baixo[-2], baixo[-1], q) < 0 if colineares
+                                   else giro(baixo[-2], baixo[-1], q) <= 0):
+            baixo.pop()
+        baixo.append(q)
+    for q in reversed(p):
+        while len(cima) >= 2 and (giro(cima[-2], cima[-1], q) < 0 if colineares
+                                  else giro(cima[-2], cima[-1], q) <= 0):
+            cima.pop()
+        cima.append(q)
+    return np.array(baixo[:-1] + cima[:-1])
+
+
+def menor_dimensao(secao) -> float:
+    """Menor largura do contorno convexo da seção (m): mínimo, sobre as arestas do casco, da extensão na normal."""
+    c = _casco(secao.extremos())
+    larg = math.inf
+    for i in range(len(c)):
+        a, b = c[i], c[(i + 1) % len(c)]
+        t = b - a
+        nrm = np.array([-t[1], t[0]]) / math.hypot(*t)
+        proj = c @ nrm
+        larg = min(larg, float(proj.max() - proj.min()))
+    return larg
+
+
+def _vizinhas_no_perimetro(barras) -> list[tuple[int, int]]:
+    """Pares de barras consecutivas no contorno convexo das barras, com as colineares nas arestas (barras internas,
+    fora desse contorno, não entram)."""
+    xy = np.array([(b.x, b.y) for b in barras])
+    if len(xy) < 3:
+        return [(0, 1)] if len(xy) == 2 else []
+    casco = _casco(xy, colineares=True)
+    idx = [int(np.argmin(np.hypot(xy[:, 0] - p[0], xy[:, 1] - p[1]))) for p in casco]
+    return [(idx[i], idx[(i + 1) % len(idx)]) for i in range(len(idx))]
+
+
+def verificar_arranjo(secao, esforcos, *, dmax_agregado_mm: float = 19.0, emenda_traspasse: bool = False,
+                      circular: bool = False, cobrimento: float = 0.03, estribo_mm: float = 5.0,
+                      tol_vertice: float | None = None) -> list[Verificacao]:
+    """Verificações do arranjo da `secao` para `esforcos` = [(nome, N, Mx, My), ...] no sistema do núcleo, com Md,tot.
+
+    `tol_vertice` (m): distância máxima do eixo da barra ao vértice para contar como "barra no vértice"; padrão
+    1,25·√2·(c + φt + φl/2), com o cobrimento c (da classe de agressividade do projeto, Tabela 7.2; 0,03 é só o
+    padrão) e o estribo φt (barra encostada no canto do estribo; critério de projeto, D-237). `circular`: a seção é circular (seis barras no mínimo em vez de barra por vértice)."""
+    from estructo.concreto.secao.elu import aproveitamento_n_constante
+
+    barras = list(secao.barras)
+    if not barras:
+        raise ValueError("seção sem barras")
+    # bmín e as vizinhas valem para seção convexa e cheia; L, U e vazadas (bmín por perna) ficam para o U.10b
+    if secao.furos or len(secao.contornos) != 1:
+        raise ValueError("verificação do arranjo só para seção cheia de um contorno (vazadas no U.10b)")
+    casco = _casco(secao.extremos())
+    x, y = casco[:, 0], casco[:, 1]
+    if 0.5 * float(np.sum(x * np.roll(y, -1) - np.roll(x, -1) * y)) > secao.area * (1.0 + 1e-9):
+        raise ValueError("verificação do arranjo só para seção convexa (L, U e outras no U.10b)")
+    ac = secao.area
+    as_ = secao.area_aco
+    fyd = min(b.aco.fyd for b in barras)
+    bmin = menor_dimensao(secao)
+    phi_max = max(b.bitola_mm for b in barras)
+    phi_min = min(b.bitola_mm for b in barras)
+    out = []
+
+    nd = max((e[1] for e in esforcos), default=0.0)
+    as_min = max(0.15 * max(nd, 0.0) / fyd, 0.004 * ac)
+    out.append(Verificacao("17.3.5.3.1", as_ >= as_min - 1e-12, as_, as_min,
+                           f"As = {as_ * 1e4:.2f} cm² contra As,mín = máx(0,15·Nd/fyd; 0,4%·Ac) = "
+                           f"{as_min * 1e4:.2f} cm²"))
+    as_conta = 2.0 * as_ if emenda_traspasse else as_
+    out.append(Verificacao("17.3.5.3.2", as_conta <= 0.08 * ac + 1e-12, as_conta, 0.08 * ac,
+                           f"As{' na emenda (2·As)' if emenda_traspasse else ''} = {as_conta * 1e4:.2f} cm² contra "
+                           f"8%·Ac = {0.08 * ac * 1e4:.2f} cm²"))
+    out.append(Verificacao("18.4.2.1 (φ mín)", phi_min >= 10.0, phi_min, 10.0, f"menor bitola {phi_min:g} mm ≥ 10 mm"))
+    out.append(Verificacao("18.4.2.1 (φ máx)", phi_max <= bmin * 1000.0 / 8.0 + 1e-9, phi_max, bmin * 1000.0 / 8.0,
+                           f"maior bitola {phi_max:g} mm ≤ bmín/8 = {bmin * 1000.0 / 8.0:.1f} mm"))
+
+    # espaçamento livre mínimo entre quaisquer duas barras
+    livre_min, par = math.inf, None
+    for i in range(len(barras)):
+        for j in range(i + 1, len(barras)):
+            a, b = barras[i], barras[j]
+            livre = math.hypot(a.x - b.x, a.y - b.y) * 1000.0 - (a.bitola_mm + b.bitola_mm) / 2.0
+            if livre < livre_min:
+                livre_min, par = livre, (a, b)
+    if par is not None:
+        lim = max(20.0, max(par[0].bitola_mm, par[1].bitola_mm), 1.2 * dmax_agregado_mm)
+        out.append(Verificacao("18.4.2.2 (livre mín)", livre_min >= lim - 1e-9, livre_min, lim,
+                               f"menor espaçamento livre {livre_min:.1f} mm ≥ máx(20; φ; 1,2·dmáx) = {lim:.1f} mm"))
+    # espaçamento máximo entre eixos de barras vizinhas no perímetro
+    if len(barras) >= 2:
+        smax = max(math.hypot(barras[i].x - barras[j].x, barras[i].y - barras[j].y)
+                   for i, j in _vizinhas_no_perimetro(barras)) * 1000.0
+        lim = min(2.0 * bmin * 1000.0, 400.0)
+        out.append(Verificacao("18.4.2.2 (eixos máx)", smax <= lim + 1e-9, smax, lim,
+                               f"maior distância entre eixos de barras vizinhas {smax:.0f} mm ≤ mín(2·bmín; 400) = "
+                               f"{lim:.0f} mm"))
+    if circular:
+        out.append(Verificacao("18.4.2.2 (circular)", len(barras) >= 6, len(barras), 6,
+                               f"{len(barras)} barras na seção circular (mínimo 6)"))
+    else:
+        tol = (1.25 * math.sqrt(2.0) * (cobrimento + (estribo_mm + phi_max / 2.0) / 1000.0)
+               if tol_vertice is None else tol_vertice)
+        xy = np.array([(b.x, b.y) for b in barras])
+        vert = [v for c in secao.contornos for v in c]
+        sem = [v for v in vert if float(np.min(np.hypot(xy[:, 0] - v[0], xy[:, 1] - v[1]))) > tol]
+        out.append(Verificacao("18.4.2.2 (vértices)", not sem, len(vert) - len(sem), len(vert),
+                               f"{len(vert) - len(sem)} de {len(vert)} vértices com barra a até {tol * 1000:.0f} mm"))
+
+    for nome, n, mx, my in esforcos:
+        u = aproveitamento_n_constante(secao, n, mx, my)
+        out.append(Verificacao(f"17.2 ({nome})", u <= 1.0 + 1e-9, u, 1.0,
+                               f"aproveitamento {u:.3f} na superfície de interação com N = {n:.1f} kN (D-224)"))
+    return out

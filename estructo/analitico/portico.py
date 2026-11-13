@@ -773,11 +773,12 @@ class _Gerador:
 
     def topos_travados(self) -> dict[tuple[str, int], set[str]]:
         """S.7b4 (D-193 item 5): a laje apoiada no muro integrado trava o topo do fuste pelo diafragma da planta. Um nó
-        do topo fica travado quando há laje maciça da ocorrência (fora de furo e abertura) a até
-        máx(t_base + t_topo, 3·t_topo − t_base)/4 + folga do nó, a distância da superfície média do fuste à face mais
-        afastada do topo (`muro_casca`: x_m = a + (t_base + t_topo)/4) mais a folga laje–viga da grelha; e o topo do
-        fuste está entre a cota da planta e o fundo dessa laje (0 ≤ dfs ≤ espessura). O resto do topo fica livre (em
-        balanço), com aviso. As etapas sem travamento (`EtapaMuro.travado_pela_laje`) entram no S.7g."""
+        do topo fica travado quando há laje da ocorrência, de qualquer tipo (D-193 item 5: "a laje trava"), fora de furo e
+        abertura, a até máx(t_base + t_topo, 3·t_topo − t_base)/4 + folga do nó, a distância da superfície média do
+        fuste à face mais afastada do topo (`muro_casca`: x_m = a + (t_base + t_topo)/4) mais a folga laje–viga da
+        grelha (o mesmo alcance dos dois lados, hipótese D-197); e o topo do fuste está na altura dessa laje, entre a
+        face de cima e o fundo: rebaixo ≤ dfs ≤ rebaixo + espessura (os dois positivos para baixo da cota da planta).
+        O resto do topo fica livre (em balanço), com aviso. As etapas sem travamento (`EtapaMuro.travado_pela_laje`) entram no S.7g."""
         saida: dict[tuple[str, int], set[str]] = {}
         for pav, inst, m, topo in getattr(self, "_topos_muro", ()):
             nivel, self._nivel = getattr(self, "_nivel", 0), 0
@@ -787,8 +788,9 @@ class _Gerador:
                 self._nivel = nivel
             tb, tt, dfs = float(m.espessura_base), float(m.espessura_topo), float(m.dfs)
             alcance = max(tb + tt, 3.0 * tt - tb) / 4.0 + self.p_pav("grelha_folga_laje_viga", pav) + pg.TOL
-            lajes = [(c, vazios) for laje, r, c, vazios in lajes
-                     if -pg.TOL <= dfs <= float(getattr(r, "espessura", laje.espessura)) + pg.TOL]
+            lajes = [(c, vazios) for laje, r, c, vazios in lajes      # o topo dentro da altura da laje rebaixada
+                     if _no_intervalo(dfs, float(getattr(r, "rebaixo", laje.rebaixo)),
+                                      float(getattr(r, "espessura", laje.espessura)))]
             nos = [n for n in topo if any(_distancia_a_regiao(self.nos[n]["xyz"][:2], c, vazios) <= alcance
                                           for c, vazios in lajes)]
             if nos:
@@ -1033,6 +1035,11 @@ def _abscissa(eixo, p) -> float:
 def _abscissa_no_meio(pontos, p) -> bool:
     s = _abscissa(pontos, p)
     return 1e-3 < s < pg.comprimento(pontos) - 1e-3
+
+
+def _no_intervalo(dfs: float, rebaixo: float, espessura: float) -> bool:
+    """O topo do muro (dfs abaixo da cota da planta) está na altura da laje: rebaixo ≤ dfs ≤ rebaixo + espessura."""
+    return rebaixo - pg.TOL <= dfs <= rebaixo + espessura + pg.TOL
 
 
 def _distancia_a_regiao(p, contorno, vazios) -> float:

@@ -35,12 +35,12 @@ def _muro(nome, pontos, dfs=0.0):
                    lado_aterro="Direito")
 
 
-def _projeto(muros, lajes=(), engastada=False, diafragma=None):
+def _projeto(muros, lajes=(), engastada=False, diafragma=None, rebaixo=0.0):
     ed = Edificio("M", "Residencial", pavimentos=[Pavimento("Subsolo", 0.0, 3.0, "Subsolo")])
     pav = ed.pavimentos[0]
     pav.muros.extend(muros)
     for k, c in enumerate(lajes):
-        pav.lajes.append(el.Laje(f"L{k + 1}", contorno=c, espessura=0.12))
+        pav.lajes.append(el.Laje(f"L{k + 1}", contorno=c, espessura=0.12, rebaixo=rebaixo))
     proj = Projeto(edificios=[ed])
     if engastada:
         proj.criterios.append(Criterio("muros_base_engastada", 1.0, "edifício", ed.id))
@@ -82,6 +82,19 @@ def test_topo_livre_longe_da_laje_ou_abaixo_dela():
         proj, ed = _projeto([_muro("M1", [(0.0, 0.0), (L, 0.0)], dfs)], [perto])
         s = portico.gerar(proj, ed)
         assert bool(s.diafragmas) is travado, dfs
+    # laje rebaixada 0,20 m: a altura dela vai de 0,20 a 0,32 m abaixo da cota (revisão do S.7b4)
+    for dfs, travado in ((0.0, False), (0.19, False), (0.25, True), (0.32, True), (0.33, False)):
+        proj, ed = _projeto([_muro("M1", [(0.0, 0.0), (L, 0.0)], dfs)], [perto], rebaixo=0.20)
+        s = portico.gerar(proj, ed)
+        assert bool(s.diafragmas) is travado, dfs
+
+
+def test_laje_de_outro_tipo_tambem_trava():
+    proj, ed = _projeto([_muro("M1", [(0.0, 0.0), (L, 0.0)])], [[(0.0, 0.0), (L, 0.0), (L, D), (0.0, D)]])
+    laje = ed.pavimentos[0].lajes[0]
+    for tipo in el.TIPOS_LAJE:
+        laje.tipo = tipo
+        assert len(portico.gerar(proj, ed).diafragmas) == 1, tipo
 
 
 def test_laje_sobre_parte_do_muro_trava_so_essa_parte():

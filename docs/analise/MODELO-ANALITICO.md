@@ -280,7 +280,7 @@ mesmo snapshot dizendo qual foi usada. Plantas com grandes aberturas ficam com a
 semirrígido (6.2), sem decisão automática.
 
 Muro integrado (S.7b4, D-193 item 5): a laje apoiada no muro trava o topo do fuste. Os nós do topo ao alcance de uma
-laje maciça da ocorrência entram como escravos do diafragma (a). Com o P16 em uso, a planta com muro travado recebe o
+laje da ocorrência (de qualquer tipo, com o topo na altura dela) entram como escravos do diafragma (a). Com o P16 em uso, a planta com muro travado recebe o
 diafragma (a) mesmo assim, e as outras seguem com o P16 (hipótese D-197, aviso `S7-MURO-DIAFRAGMA`). O topo sem laje
 ao alcance fica livre, com aviso `S7-MURO-TOPO`.
 

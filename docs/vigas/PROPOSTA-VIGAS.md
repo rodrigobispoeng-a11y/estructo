@@ -153,7 +153,8 @@ mínima com ativa não aderente, Ap = 0,987 cm², fpyk = 0,9 fptk, evolução da
   `EsforcoViga` com as três origens; oráculo à mão.
 - V.2 Seção: flexão retangular e T (motor do app, testes do Bastos), com o núcleo de seção como segundo cálculo.
 - V.3 Cortante, torção, suspensão e dobradas (17.4, 17.5, 18.3.6).
-- V.4 ELS: fissuração e flecha (17.3), vibração.
+- V.4 ELS: fissuração e flecha (17.3), vibração. **D-287**: o ELS é verificado pela grelha do pavimento, como no TQS,
+  não na viga isolada (V.4b).
 - V.5 Dimensionamento ao longo da viga: seções de cálculo, envoltória decalada (18.3.2.3), redistribuição (14.6.4.3).
 - V.6 Armação: posições, ancoragem nos apoios, corte das barras, estribos por trecho, porta-estribos, pele e furos,
   como ferros inteligentes da Fase P (oráculo: contas à mão e o app em casos sintéticos).

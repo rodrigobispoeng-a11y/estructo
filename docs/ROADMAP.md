@@ -814,7 +814,12 @@ importados até o G06 (D-282), desenho pelo padrão TQS do app e aceite contra o
 - [x] V.3 Cortante, torção, suspensão e dobradas (17.4, 17.5, 18.3.6) (`estructo/vigas/cortante.py`, `torcao.py`, motor
   do app sem mudar o cálculo; 26 testes do app; os 10 que passam pelo `viga.py` do app, inclusive dobradas, vêm com o V.5)
 - [x] V.4 ELS: fissuração e flecha (17.3), vibração (`estructo/vigas/els.py`, motor do app sem mudar o cálculo; 7 testes
-  do app; os 9 que passam pelo `viga.py` do app, inclusive vibração, contraflecha e ELS por tramo, vêm com o V.5)
+  do app; os 9 que passam pelo `viga.py` do app, inclusive vibração, contraflecha e ELS por tramo, vêm com o V.5).
+  D-287 (Eng. Rodrigo, 13/11/2026): o ELS é verificado pela grelha do pavimento, como no TQS, nunca na viga isolada;
+  o `els.py` fica como motor de seção (Mr, estádio II, rigidez equivalente, abertura de fissuras)
+- [ ] V.4b ELS pela grelha (D-287): flecha das vigas pelos deslocamentos da grelha nas combinações de serviço e
+  abertura de fissuras com os esforços de ELS da grelha por seção; rigidez fissurada da viga para a grelha não
+  linear, combinada com a frente Análise
 - [ ] V.5 Dimensionamento ao longo da viga: seções de cálculo, envoltória decalada (18.3.2.3), redistribuição (14.6.4.3)
 - [ ] V.6 Armação: posições, ancoragem nos apoios, corte das barras, estribos por trecho, porta-estribos, pele e furos,
   como ferros inteligentes da Fase P

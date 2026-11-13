@@ -38,9 +38,14 @@ def test_envoltoria_e_geotecnia_a_mao():
     e1 = r.estaca("E1")
     assert (e1.r_min, e1.comb_min) == (pytest.approx(-120.0), "ELU8 (permanentes favoráveis)")
     assert e1.taxa == pytest.approx(450 / 600) and e1.situacao == "OK"
+    # grupo (G3): ΣR = 1800 em CAR1 e CAR2; η = 1 − arctg(0,4/1,5)/90 = 0,834095 (4 pares em 4 estacas);
+    # 1800/(0,834095·2400) = 0,89918
+    assert r.grupo_taxa == pytest.approx(1800 / (0.834095 * 2400), rel=1e-5) and r.grupo_comb == "CAR1"
     # com o fator 1,15 (se a D-201 confirmar): 675/(600·1,15) = 0,978
     r2 = ev.calcular(b, combs, metodo=nokkentved, fator_horizontal=1.15)
     assert r2.estaca("E2").taxa == pytest.approx(675 / 690) and r2.estaca("E2").situacao == "OK"
+    # grupo com o fator: CAR1 (sem vento) segue 1800 e governa sobre CAR2 (1800/1,15)
+    assert r2.grupo_taxa == pytest.approx(1800 / (0.834095 * 2400), rel=1e-5) and r2.grupo_comb == "CAR1"
 
 
 def test_tracao_sem_admissivel_nao_atende():

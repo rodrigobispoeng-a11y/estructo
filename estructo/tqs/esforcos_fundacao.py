@@ -10,8 +10,10 @@ família EstructoCalc):
 Conversão para o contrato dos blocos (`contrato.Esforcos`): N = Fz, Vx = Fx, Vy = Fy, Mx = Mx, My = My, T = Mz, todos
 com o mesmo sinal. O TQS usa a regra da mão direita (Mx positivo comprime o lado −y), conferida no FundaCalc contra a
 planilha de verificação do bloco B21, e a mesma convenção vale no contrato. Fx e Fy positivos são forças em +x e +y:
-no FundaCalc, Mu = My + Fx·h, que é a estática do contrato. O sinal de Mz não foi conferido: o padrão é +1 e fica como
-entrada da `Convencao` (D-215). Forças em tf para kN com g = 9,80665 m/s² (`unidades.KN_POR_TF`).
+no FundaCalc, Mu = My + Fx·h, que é a estática do contrato. Mz com o mesmo sinal, pela mão direita (D-215, conferido
+no TQS V26 com o CT-D1: a planta de cargas exporta a ação da estrutura sobre o apoio, eixos globais, Z para cima,
+com Fz positivo de compressão; o Mz do edifício de teste era nulo, então o sinal vem da convenção comum aos três
+momentos). A `Convencao` continua aceitando outro sinal. Forças em tf para kN com g = 9,80665 m/s² (`unidades.KN_POR_TF`).
 """
 from __future__ import annotations
 

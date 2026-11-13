@@ -415,7 +415,7 @@ Perguntas de produto ainda abertas no PLANEJAMENTO (seção 21): tipo de acesso 
 - Pergunta aberta: o pilar que nasce no bloco deve ter "Nasce em" = "Pilar, bloco, sapata ou tubulão" obrigatório
   (hoje não há aviso) e a ligação deve ser automática ao lançar o bloco sob o pilar (Q.2b2)?
 
-## D-215 — Combinações do bloco: desaprumo, caso misto do TQS e sinal de Mz (respondida em parte, 13/11/2026, Q.4)
+## D-215 — Combinações do bloco: desaprumo, caso misto do TQS e sinal de Mz (respondida, 13/11/2026, Q.4)
 
 - Roteiro de teste no TQS: CT-D1, rodadas D1-0 e D1-5 (`docs/validacao/casos/ROTEIROS-DECISOES-TQS.md`, 2.7).
 - Resultado (CT-D1 no TQS V26.8.42, rodada D1-0, 12/11/2026 20h14; números só na pasta privada, `privado/CT-D/RESULTADOS-CT-D1-0.md`): (1) nas combinações ELU do pórtico o desaprumo entra com o mesmo
@@ -458,7 +458,11 @@ Perguntas de produto ainda abertas no PLANEJAMENTO (seção 21): tipo de acesso 
   resumo não cobre: também saem "só desaprumo" e "permanentes + desaprumo" sem as variáveis verticais (NBR 8681,
   5.1.3.1), e o desaprumo leva γq mesmo com as permanentes favoráveis. Item 3 (sinal de Mz) segue aberto:
   a rodada não trouxe o ESFORCOS-ATUANTES. Item 2 segue com a hipótese.
-- Estado: aberta só no item 3 (sinal de Mz) e na confirmação do item 2.
+- Resposta do item 3 (13/11/2026, TQS V26, CT-D1 rodada D1-4, resultados na pasta privada): a planta de cargas do
+  pórtico exporta a ação da estrutura sobre o apoio (menos a reação), mão direita, eixos globais, Z para cima, Fz
+  positivo para baixo. Confirma a hipótese 3 (Mz com o mesmo sinal). Ressalva: o Mz do edifício de teste era nulo; o
+  sinal vem da convenção comum aos três momentos, não de valor medido.
+- Estado: respondida nos itens 1 e 3; o item 2 (caso misto) segue com a hipótese adotada.
 
 ## D-214 — Hipóteses de barra da treliça B3 (aberta, 12/11/2026, Q.5c)
 

@@ -277,3 +277,39 @@ def test_r2_estaca_inclinada_com_mola_transversal_acoplada():
     # conferência do oráculo pelo equilíbrio da fila: força da estaca C no bloco = −C·d − S·t
     assert CA + CB + c * CC - s * SC == pytest.approx(V / 2)
     assert s * CC + c * SC == pytest.approx(H / 2)
+
+
+def test_r2_estacas_sem_tracao_conjunto_ativo():
+    """Q.3b2a, à mão. 6 estacas iguais em x = −1, 0, 1 e y = ±0,5; N = 1200, My = 1000 (comprime +x), sem peso próprio.
+    Elástico (Nokkentved): Σu² = 4·1 = 4; R = 200 + 1000·x/4 → x = −1: −50 (tração), x = 0: 200, x = 1: 450.
+    Sem tração: as duas de x = −1 saem; com R = a + b·x nas 4 restantes (x = 0, 0, 1, 1):
+    ΣR = 4a + 2b = 1200 e ΣR·x = 2a + 2b = 1000 → a = 100, b = 400: R(0) = 100, R(1) = 500; as desligadas teriam
+    a − b = −300 < 0 e continuam fora."""
+    est = [Estaca(f"E{i}", x, y, 0.4) for i, (x, y) in enumerate(((x, y) for x in (-1, 0, 1) for y in (-0.5, 0.5)), 1)]
+    b = bloco(est)
+    c = carga(N=1200, My=1000)
+    r = rigido_6gl(b, c)
+    assert [round(x.normal, 6) for x in r.estacas] == pytest.approx([-50, -50, 200, 200, 450, 450])
+    r = rigido_6gl(b, c, sem_tracao={e.id for e in est})
+    assert [x.normal for x in r.estacas] == pytest.approx([0, 0, 100, 100, 500, 500], abs=1e-6)
+    assert any("desligadas: E1, E2" in a for a in r.avisos) and "sem tração" in r.metodo
+    assert r.nao_absorvido_momento == pytest.approx((0, 0, 0), abs=1e-6)
+    # só E1 (−1; −0,5) sem tração: 5 estacas ativas, R = a + b·x + c·y com Σx = 1, Σy = 0,5, Σx² = 3, Σxy = −0,5,
+    # Σy² = 1,25: 5a + b + 0,5c = 1200; a + 3b − 0,5c = 1000; 0,5a − 0,5b + 1,25c = 0 → c = 0,4(b − a),
+    # 4a + b = 1000, 1,2a + 2,8b = 1000 → a = 180, b = 280, c = 40. E2 (−1; 0,5) = −80 (pode tracionar),
+    # E3 = 160, E4 = 200, E5 = 440, E6 = 480.
+    r = rigido_6gl(b, c, sem_tracao={"E1"})
+    assert [x.normal for x in r.estacas] == pytest.approx([0, -80, 160, 200, 440, 480], abs=1e-6)
+    # sem nenhuma tração prevista, nada muda
+    assert [x.normal for x in rigido_6gl(b, carga(N=1200), sem_tracao={"E1"}).estacas] == pytest.approx([200] * 6)
+
+
+def test_r2_sem_tracao_tombamento_recusado():
+    """Duas estacas em x = ±1, N = 100, My = 200: e = 2 > 1, a resultante sai do contorno das estacas; sem tração,
+    E1 sai e a E2 sozinha não equilibra o momento → tombamento (ForaDoDominio), não uma reação inventada."""
+    b = bloco([Estaca("E1", -1, 0, 0.4), Estaca("E2", 1, 0, 0.4)])
+    with pytest.raises(ForaDoDominio, match="tombamento"):
+        rigido_6gl(b, carga(N=100, My=200), sem_tracao={"E1", "E2"})
+    # com My = 50 (e = 0,5 < 1) não há tração: R = 50 ∓ 50/2 → 25 e 75
+    r = rigido_6gl(b, carga(N=100, My=50), sem_tracao={"E1", "E2"})
+    assert [x.normal for x in r.estacas] == pytest.approx([25, 75])

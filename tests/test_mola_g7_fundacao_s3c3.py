@@ -90,3 +90,24 @@ def test_g11_na_fundacao_continua_sem_formula():
     g11 = [v for v in s.vinculos if v.mola_regra and "G11" in v.mola_regra.regra]
     assert g11 and all(not v.mola_regra.coeficientes for v in g11)
     assert any(d.codigo == "K3-G11-SEM-LANCE" for d in s.diagnosticos)
+
+
+def test_lance_ficticio_pelo_criterio():
+    """S.3g: o lance fictício vira critério (`grelha_lance_fundacao`); com 2,0 m, Σ = 1/2,0 e Z = E·A/2,0: as três
+    molas do P1 caem à metade das de 1,0 m (conta acima)."""
+    from estructo.modelo import Criterio
+    ed = Edificio("G", "Residencial", pavimentos=[Pavimento("Fundação", 0.0, 3.0, "Fundação"),
+                                                  Pavimento("Cobertura", 3.0, 3.0, "Cobertura")])
+    proj = Projeto(edificios=[ed], criterios=[])
+    fund, _cob = ed.pavimentos
+    proj.criterios.append(Criterio("grelha_lance_fundacao", 2.0, "edifício", ed.id))
+    p1 = _pilar(ed, "P1", 0.0, 0.0, fund, fund, b=0.20, h=0.40)
+    _pilar(ed, "P2", 4.0, 0.0, fund, fund)
+    fund.vigas.append(el.Viga("V1", b=0.20, h=0.50, pontos=[(0.0, 0.0), (4.0, 0.0)]))
+    s = grelha.gerar(proj, ed, fund.id)
+    (v,) = [v for v in s.vinculos if v.origem[0].elemento_id == p1.id]
+    e = ss.modulos(next(m.fck for m in s.materiais if m.id == v.mola_regra.material_id))[0]
+    k = {(a, b): e * c for a, b, c in v.mola_regra.coeficientes}
+    assert k[("RX", "RX")] == pytest.approx(4 * ECS * (0.20 * 0.40 ** 3 / 12) / 2.0 / 4, rel=1e-9)
+    assert k[("UZ", "UZ")] == pytest.approx(ECS * 0.20 * 0.40 / 2.0, rel=1e-9)
+    assert any("2 m abaixo" in d.mensagem for d in s.diagnosticos if d.codigo == "K3-G7-FUNDACAO")

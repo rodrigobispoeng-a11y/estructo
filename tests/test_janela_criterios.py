@@ -146,7 +146,7 @@ def test_filtro_por_assunto_esconde_o_resto_sem_perder(qtbot):
     assert j.chave_atual() == "gama_z_nos_fixos"
     assert [c.chave for c in j.criterios()] == ["flecha_denominador"]   # escondido não some
     j.filtro.setCurrentIndex(j.filtro.findData("todos"))
-    assert len(j.visiveis()) == 50   # + 12 (blocos, regra de 13/11) + 1 (D-261) + 8 + grelha_espacamento_macica (D-18) + 7 + 2 (K.2, K.2b) + 5 (K.3) + 2 (K.3b) + γ (K.4a) + 1 (K.2d) + 1 (J.15o) + 3 (K.3d2) + 1 (K.3d4) + 1 (K.3d7a) + 1 (K.3d8b) + 2 (K.3d8c) + 1 (K.3d6a)
+    assert len(j.visiveis()) == 59   # + 12 (blocos, regra de 13/11) + 9 (S.3g) + 1 (D-261) + 8 + grelha_espacamento_macica (D-18) + 7 + 2 (K.2, K.2b) + 5 (K.3) + 2 (K.3b) + γ (K.4a) + 1 (K.2d) + 1 (J.15o) + 3 (K.3d2) + 1 (K.3d4) + 1 (K.3d7a) + 1 (K.3d8b) + 2 (K.3d8c) + 1 (K.3d6a)
 
 
 def test_filtro_alterados_do_padrao(qtbot):

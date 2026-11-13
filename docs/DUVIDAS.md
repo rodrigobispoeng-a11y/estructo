@@ -19,7 +19,7 @@ Perguntas de produto ainda abertas no PLANEJAMENTO (seção 21): tipo de acesso 
   0,8 e vigas 0,4, 15.7.3). De que critério sai o 1,1, e ele vale também no ELS?
 - Hipótese até a resposta: nenhuma mudança no Estructo; conferir na rodada D1-0 (E do `.POR` e captura dos critérios
   do pórtico).
-- Resultado (CT-D1, rodada D1-0, 12/11/2026 20h14; números só na pasta privada, `privado/CT-D/RESULTADOS-CT-D1-0.md`): o pórtico usa o critério "Módulo de elasticidade considerado:
+- Resultado (CT-D1 no TQS V26.8.42, rodada D1-0, 12/11/2026 20h14; números só na pasta privada, `privado/CT-D/RESULTADOS-CT-D1-0.md`): o pórtico usa o critério "Módulo de elasticidade considerado:
   Secante+10%" (E = 1,1·Ecs) e as inércias com 0,4 nas vigas e 0,8 nos pilares; a grelha usa Ecs.
 - Estado: respondida pelo TQS em 13/11/2026; falta o critério correspondente no Estructo (frente Análise).
 
@@ -31,7 +31,7 @@ Perguntas de produto ainda abertas no PLANEJAMENTO (seção 21): tipo de acesso 
 - Impacto: cerca de 2 % na rigidez se o Estructo ler o E do TQS com 9,80665.
 - Hipótese até a resposta: ao ler o E de um arquivo do TQS, registrar os dois fatores; na comparação com o TQS,
   usar o E em MPa que a tela de critérios do TQS mostra. Conferir na rodada D1-0 (C30: 26 838 MPa).
-- Resultado (CT-D1, rodada D1-0, 12/11/2026 20h14; números só na pasta privada, `privado/CT-D/RESULTADOS-CT-D1-0.md`): o E da grelha do C30 é Ecs ÷ 10, como no Mod-Padrão. O TQS converte o
+- Resultado (CT-D1 no TQS V26.8.42, rodada D1-0, 12/11/2026 20h14; números só na pasta privada, `privado/CT-D/RESULTADOS-CT-D1-0.md`): o E da grelha do C30 é Ecs ÷ 10, como no Mod-Padrão. O TQS converte o
   módulo com 1 tf = 10 kN; as cargas seguem com 9,80665 (D-17). Ao ler E de arquivo do TQS, dividir por 10, não por g.
 - Estado: respondida pelo TQS em 13/11/2026.
 
@@ -252,7 +252,7 @@ Perguntas de produto ainda abertas no PLANEJAMENTO (seção 21): tipo de acesso 
 ## D-227 — "M1d,mín altera MB" e envoltória mínima com 2ª ordem (aberta, 12/11/2026, U.5)
 
 - Roteiro de teste no TQS: CT-D1, rodadas D1-3 e D1-3b (`docs/validacao/casos/ROTEIROS-DECISOES-TQS.md`, 2.8).
-- Resultado do TQS (CT-D1, rodada D1-3, 13/11/2026; números em `privado/CT-D/RESULTADOS-CT-D1-0.md`): num lance com
+- Resultado do TQS (CT-D1 no TQS V26.8.42, rodada D1-3, 13/11/2026; números em `privado/CT-D/RESULTADOS-CT-D1-0.md`): num lance com
   |M_B| < M1d,mín < M_A, o relatório do TQS dá αb = 0,6 + 0,4·M_B/M_A com o M_B real e o limite de 0,4 (0,400 no caso),
   e não 1,0. O TQS segue a leitura (2) (só o maior extremo abaixo do mínimo leva a αb = 1). Para a paridade, o perfil
   TQS do Estructo usa a opção `maior_extremo`; a escolha do padrão de projeto continua com o Eng. Rodrigo. Falta saber
@@ -392,7 +392,7 @@ Perguntas de produto ainda abertas no PLANEJAMENTO (seção 21): tipo de acesso 
 ## D-215 — Combinações do bloco: desaprumo, caso misto do TQS e sinal de Mz (aberta, 12/11/2026, Q.4)
 
 - Roteiro de teste no TQS: CT-D1, rodadas D1-0 e D1-5 (`docs/validacao/casos/ROTEIROS-DECISOES-TQS.md`, 2.7).
-- Resultado (CT-D1, rodada D1-0, 12/11/2026 20h14; números só na pasta privada, `privado/CT-D/RESULTADOS-CT-D1-0.md`): (1) nas combinações ELU do pórtico o desaprumo entra com o mesmo
+- Resultado (CT-D1 no TQS V26.8.42, rodada D1-0, 12/11/2026 20h14; números só na pasta privada, `privado/CT-D/RESULTADOS-CT-D1-0.md`): (1) nas combinações ELU do pórtico o desaprumo entra com o mesmo
   coeficiente das permanentes (1,0 antes do γ) em todas, inclusive com o vento principal e com 0,6·vento; logo ψ = 1,
   não 0,6. O TQS gera os 16 pares desaprumo × vento (todas as direções) e também as combinações sem desaprumo.
   (2) Ângulos: vento 0° = +X, 90° = +Y; o desaprumo é aplicado como momentos nos nós (soma horizontal nula) e o
@@ -619,7 +619,7 @@ Perguntas de produto ainda abertas no PLANEJAMENTO (seção 21): tipo de acesso 
   cada viga se apoia independentemente e que a rigidez depende da geometria da interseção e dos critérios. Ou seja, é
   o G7 por viga (fórmula medida no CT-D1, D-183), não uma mola digitada repartida. Só o "elástico contínuo" recebe
   molas digitadas. O bloqueio K3-ELASTICO-INDEPENDENTE do Estructo deve virar o G7 por viga.
-- Resultado da rodada D1-2 (CT-D1, 13/11/2026; números em `privado/CT-D/RESULTADOS-CT-D1-0.md`): "elástico contínuo"
+- Resultado da rodada D1-2 (CT-D1 no TQS V26.8.42, 13/11/2026; números em `privado/CT-D/RESULTADOS-CT-D1-0.md`): "elástico contínuo"
   vira um nó único no centroide com as molas digitadas nos eixos globais (rotação X, rotação Y, translação Z), em
   todas as plantas marcadas; a laje junto do pilar continua com a mola G11. "Articulado independente" vira um nó por
   viga com só Z preso. Pergunta 2: no pórtico, a base e a flexibilização das ligações ficam iguais às da rodada padrão:
@@ -655,7 +655,7 @@ Perguntas de produto ainda abertas no PLANEJAMENTO (seção 21): tipo de acesso 
 
 - Roteiro de teste no TQS: CT-D1, rodada D1-0 (`docs/validacao/casos/ROTEIROS-DECISOES-TQS.md`, 2.5). O `.POR` do
   Mod-Padrão já mostra a carga lançada na viga chegando ao pórtico como carga distribuída (pré-análise, seção 0).
-- Resultado (CT-D1, rodada D1-0, 12/11/2026 20h14; números só na pasta privada, `privado/CT-D/RESULTADOS-CT-D1-0.md`): a carga lançada na viga, inteira ou parcial, vai ao pórtico como `FUZLL`
+- Resultado (CT-D1 no TQS V26.8.42, rodada D1-0, 12/11/2026 20h14; números só na pasta privada, `privado/CT-D/RESULTADOS-CT-D1-0.md`): a carga lançada na viga, inteira ou parcial, vai ao pórtico como `FUZLL`
   na barra da viga, no trecho exato (distâncias ao início e ao fim da barra), mais o peso próprio; a carga da laje vai
   pela grelha como forças e momentos concentrados nos nós da grelha (`FCZLL`, `MCXLL`, `MCYLL`). A hipótese S3-TRANSFERIDA
   (resultante no meio da barra da grelha) difere do TQS para carga lançada na viga: trocar por carga distribuída
@@ -680,7 +680,7 @@ Perguntas de produto ainda abertas no PLANEJAMENTO (seção 21): tipo de acesso 
   flexão = 4·E·(LEPMOL·bw)·d³/12·Σ(1/Lᵢ)/REDMOL, rotação em torno do eixo da viga = E·I do pilar inteiro·Σ(1/Lᵢ) e
   Z = E·A/L do lance de baixo, com Σ sobre o lance de baixo e o de cima quando o pilar continua. Falta confirmar o
   divisor da torção, o limite de LEPMOL·bw e a P1 do pórtico.
-- Resultado (CT-D1, rodada D1-0, 12/11/2026 20h14; números só na pasta privada, `privado/CT-D/RESULTADOS-CT-D1-0.md`): o `GREFOR.LST` lista a conta de cada apoio (Leqv, Lapo, Capo, KRX, KRY) e todos
+- Resultado (CT-D1 no TQS V26.8.42, rodada D1-0, 12/11/2026 20h14; números só na pasta privada, `privado/CT-D/RESULTADOS-CT-D1-0.md`): o `GREFOR.LST` lista a conta de cada apoio (Leqv, Lapo, Capo, KRX, KRY) e todos
   os oito apoios batem com: KRX (rotação em torno do eixo da viga) = 4·E·Capo·Lapo³/12·Σ(1/Lᵢ)/REDMOL; KRY (flexão da
   viga) = 4·E·Leqv·Capo³/12·Σ(1/Lᵢ)/REDMOL, com **Leqv = mín(LEPMOL·bw; Lapo)** (o limite existe: no pilar em L,
   1,5 × 0,15 > 0,20 dá 0,20); KZ = E·A/L_inferior/REDMOZ. Lapo = largura do pilar no apoio, Capo = comprimento do pilar
@@ -757,7 +757,7 @@ Perguntas de produto ainda abertas no PLANEJAMENTO (seção 21): tipo de acesso 
 ## D-180 — Constante de torção de pilar poligonal com lado inclinado (hipótese adotada, 12/11/2026, K.2e5a)
 
 - Roteiro de teste no TQS: CT-D1, rodada D1-0, pilar P1 em L (`docs/validacao/casos/ROTEIROS-DECISOES-TQS.md`, 2.6).
-- Resultado (CT-D1, rodada D1-0, 12/11/2026 20h14; números só na pasta privada, `privado/CT-D/RESULTADOS-CT-D1-0.md`): no pórtico o TQS põe o pilar poligonal nos eixos principais (inércias
+- Resultado (CT-D1 no TQS V26.8.42, rodada D1-0, 12/11/2026 20h14; números só na pasta privada, `privado/CT-D/RESULTADOS-CT-D1-0.md`): no pórtico o TQS põe o pilar poligonal nos eixos principais (inércias
   principais × 0,8) e J = 1·10⁻⁵ m⁴, valor simbólico: despreza a torção. Nenhuma das quatro hipóteses do roteiro.
   Para a paridade, o perfil TQS do Estructo deve usar J desprezível em pilar poligonal (decisão da frente Análise; o J
   de Prandtl continua sendo o valor físico).

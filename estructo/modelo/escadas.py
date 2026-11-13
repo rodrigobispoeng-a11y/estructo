@@ -104,7 +104,7 @@ def altura_minima_da_viga(e) -> float:
         return 0.0
     vertical = float(e.espelho) + float(getattr(e, "posicao_degraus", 0.0) or 0.0) + espessura_do_degrau(e)
     # K.10l: com piso de ajuste, vale o trecho de menor inclinação (o maior cos α pede a maior h_v)
-    return vertical / min(u for _s0, _s1, u in trechos_da_linha(e))
+    return vertical / min(u for _i0, _i1, u, _p in trechos_da_linha(e))
 
 
 def altura_da_viga(e) -> float:
@@ -117,7 +117,7 @@ def volume_da_viga(e) -> float:
     h = `altura_da_viga` (K.10g)."""
     if tipo(e) not in ("Espinha de peixe", "Balanço"):
         return 0.0
-    if ajuste_do_piso(e) is not None:                # K.10l: a viga segue a poligonal (perfil exato)
+    if ajuste_do_piso(e) is not None or indice_do_patamar(e) is not None:   # K.10l/K.10n: perfil exato
         return float(e.viga_b) * area_do_perfil(perfil_da_viga(e, 0.0))
     return float(e.viga_b) * altura_da_viga(e) * comprimento(e) * um_sobre_cos(e)
 
@@ -163,10 +163,14 @@ def volume(e) -> float:
     K.10l: com piso de ajuste, a lisa e a viga pelo perfil exato (`perfil_da_lisa`, `perfil_da_viga`) e a plissada
     h × (e + p_k) por degrau."""
     t = tipo(e)
-    ajuste = ajuste_do_piso(e) is not None          # K.10l: com piso de ajuste, pela geometria de cada degrau
+    # K.10l/K.10n: com piso de ajuste ou patamar, pela geometria de cada degrau
+    ajuste = ajuste_do_piso(e) is not None or indice_do_patamar(e) is not None
     if t == "Plissada":
         if ajuste:
-            return float(e.espessura) * (len(pisos(e)) * float(e.espelho) + comprimento(e)) * float(e.largura)
+            h, pat = float(e.espessura), indice_do_patamar(e)
+            area = sum((float(getattr(e, "patamar_espessura", h) or h) if k == pat else h) * p + h * float(e.espelho)
+                       for k, p in enumerate(pisos(e)))
+            return area * float(e.largura)
         return float(e.espessura) * (float(e.espelho) + float(e.piso)) / float(e.piso) * area_projetada(e)
     if t in ("Espinha de peixe", "Balanço"):
         return espessura_do_degrau(e) * area_projetada(e) + volume_da_viga(e) + volume_dos_triangulos(e)
@@ -197,31 +201,63 @@ def contorno(e) -> list[tuple[float, float]]:
 AJUSTES_PISO = ("Último", "Primeiro")       # K.10l (o mesmo de `elementos.AJUSTES_PISO`)
 
 
+def indice_do_patamar(e) -> int | None:
+    """K.10n (pedido de 13/11/2026 14h41–14h42): o piso (0 a n − 2) que é o patamar, o do degrau cujo topo fica na
+    altura do patamar (m, do piso acabado de partida): k = round(altura / espelho) − 1. None sem patamar ou fora do
+    lance (a validação recusa)."""
+    alt = getattr(e, "patamar_altura", None)
+    if alt is None or not e.espelho:
+        return None
+    try:
+        k = int(round(float(alt) / float(e.espelho))) - 1
+    except (TypeError, ValueError, OverflowError):
+        return None
+    return k if 0 <= k <= numero_de_espelhos(e) - 2 else None
+
+
+def _comprimento_do_patamar(e) -> float:
+    return float(getattr(e, "patamar_comprimento", 0.0) or 0.0) if indice_do_patamar(e) is not None else 0.0
+
+
 def ajuste_do_piso(e) -> float | None:
-    """m (K.10l): a sobra a = L − (n − 2)·p que vai para o piso de ajuste, ou None quando não há ajuste: a linha fecha
-    com os n − 1 pisos a `TOL_PISO` (todos iguais, como antes) ou não comporta n − 2 pisos (a ≤ 0; a validação avisa
-    e os pisos ficam divididos igualmente)."""
+    """m (K.10l): a sobra que vai para o piso de ajuste, ou None quando não há ajuste: a linha (menos o patamar, K.10n)
+    fecha com os pisos a `TOL_PISO` (todos iguais, como antes) ou não comporta os pisos normais (a ≤ 0; a validação
+    avisa e os pisos ficam divididos igualmente). Com m pisos fora o patamar: a = (L − patamar) − (m − 1)·p."""
     n = numero_de_espelhos(e)
-    if n < 3:
+    m = n - 1 - (1 if indice_do_patamar(e) is not None else 0)
+    if m < 2:
         return None
-    L, p = comprimento(e), float(e.piso)
-    if abs(L - (n - 1) * p) <= TOL_PISO:
+    resto, p = comprimento(e) - _comprimento_do_patamar(e), float(e.piso)
+    if abs(resto - m * p) <= TOL_PISO:
         return None
-    a = L - (n - 2) * p
+    a = resto - (m - 1) * p
     return a if a > TOL_PISO else None
 
 
 def pisos(e) -> list[float]:
-    """m (K.10l): os n − 1 pisos do pé ao topo. Com ajuste, n − 2 pisos de `piso` e o de ajuste (`ajuste_piso`:
-    o último, padrão, ou o primeiro) com a sobra; sem ajuste, a linha dividida igualmente."""
+    """m (K.10l, K.10n): os n − 1 pisos do pé ao topo. O do patamar tem o comprimento dele; dos outros, com ajuste, os
+    normais têm `piso` e o de ajuste (`ajuste_piso`: o último, padrão, ou o primeiro) fica com a sobra; sem ajuste, o
+    resto da linha dividido igualmente."""
     n = numero_de_espelhos(e)
     if n < 2:
         return []
-    a = ajuste_do_piso(e)
-    if a is None:
-        return [comprimento(e) / (n - 1)] * (n - 1)
-    normais = [float(e.piso)] * (n - 2)
-    return [a] + normais if getattr(e, "ajuste_piso", "Último") == "Primeiro" else normais + [a]
+    pat = indice_do_patamar(e)
+    comp = _comprimento_do_patamar(e)
+    resto = comprimento(e) - comp
+    if pat is not None and resto <= 1e-9:          # a validação recusa; a geometria fica sem o patamar
+        pat, comp, resto = None, 0.0, comprimento(e)
+    m = n - 1 - (1 if pat is not None else 0)
+    a = ajuste_do_piso(e) if (pat is not None) == (indice_do_patamar(e) is not None) else None
+    if m == 0:
+        saida = []
+    elif a is None:
+        saida = [resto / m] * m
+    else:
+        normais = [float(e.piso)] * (m - 1)
+        saida = [a] + normais if getattr(e, "ajuste_piso", "Último") == "Primeiro" else normais + [a]
+    if pat is not None:
+        saida.insert(pat, comp)
+    return saida
 
 
 def inicios_dos_pisos(e) -> list[float]:
@@ -235,48 +271,69 @@ def inicios_dos_pisos(e) -> list[float]:
     return saida
 
 
-def trechos_da_linha(e) -> list[tuple[float, float, float]]:
-    """K.10l: a linha dos degraus (a poligonal pelos cantos (s_k, k·e)) em trechos de mesma inclinação: (s0, s1,
-    1/cos α do trecho). Sem ajuste, um trecho só com 1/cos α = `um_sobre_cos` (tg α = espelho / piso, como antes); com
-    ajuste, o trecho dos pisos normais e o do piso de ajuste (tg α = e / a)."""
-    a = ajuste_do_piso(e)
-    L = comprimento(e)
-    if a is None:
-        return [(0.0, L, um_sobre_cos(e))]
-    u_a = math.sqrt(1.0 + (float(e.espelho) / a) ** 2)
-    if getattr(e, "ajuste_piso", "Último") == "Primeiro":
-        return [(0.0, a, u_a), (a, L, um_sobre_cos(e))]
-    return [(0.0, L - a, um_sobre_cos(e)), (L - a, L, u_a)]
-
-
-def fundo_da_linha(e, z0: float, vertical) -> list[tuple[float, float]]:
-    """K.10l: a poligonal paralela à linha dos degraus (que passa em (s_k, z0 + k·e)), abaixo dela; em cada trecho a
-    distância vertical é `vertical(1/cos α)` (h/cos α para a espessura h na perpendicular). Dois trechos: as duas retas
-    se cortam em s* (onde as alturas verticais se igualam). Pontos (s, z) de s = 0 a s = L."""
+def trechos_da_linha(e) -> list[tuple[int, int, float, bool]]:
+    """K.10l/K.10n: os pisos agrupados em trechos (i0, i1, 1/cos α, patamar): pisos i0 a i1 − 1 de mesma largura, ou
+    o patamar sozinho (1/cos α = 1). A linha dos degraus passa pelos cantos (s_k, k·e). Sem ajuste e sem patamar, um
+    trecho só com 1/cos α = `um_sobre_cos` (tg α = espelho / piso, como antes)."""
+    lista = pisos(e)
+    pat = indice_do_patamar(e)
+    if pat is not None and len(lista) != numero_de_espelhos(e) - 1:
+        pat = None
+    if ajuste_do_piso(e) is None and pat is None:
+        return [(0, len(lista), um_sobre_cos(e), False)]
     esp = float(e.espelho)
-    trechos = trechos_da_linha(e)
-    s_k = inicios_dos_pisos(e)
+    saida = []
+    i = 0
+    while i < len(lista):
+        if i == pat:
+            saida.append((i, i + 1, 1.0, True))
+            i += 1
+            continue
+        j = i + 1
+        while j < len(lista) and j != pat and abs(lista[j] - lista[i]) <= 1e-9:
+            j += 1
+        saida.append((i, j, math.sqrt(1.0 + (esp / lista[i]) ** 2), False))
+        i = j
+    return saida
 
-    def reta(s0, s1, u):
-        k0 = min(range(len(s_k)), key=lambda i: abs(s_k[i] - s0))
-        k1 = min(range(len(s_k)), key=lambda i: abs(s_k[i] - s1))
-        m = (k1 - k0) * esp / (s1 - s0)
-        c = z0 + k0 * esp - m * s0 - vertical(u)
-        return m, c
-    retas = [reta(*t) for t in trechos]
+
+def fundo_da_linha(e, z0: float, vertical, vertical_patamar=None) -> list[tuple[float, float]]:
+    """K.10l/K.10n: a poligonal abaixo da linha dos degraus (que passa em (s_k, z0 + k·e)): em cada trecho, a reta
+    paralela a ele a `vertical(1/cos α)` na vertical (h/cos α para a espessura h na perpendicular); no patamar, a reta
+    horizontal a `vertical_patamar` abaixo do topo dele (z0 + (k + 1)·e; None = como um trecho comum). Retas vizinhas
+    se encontram em s*; quando o encontro cai fora do lance (trecho curto e íngreme na ponta, revisão do K.10l), a reta
+    de fora não entra. Pontos (s, z) de s = 0 a s = L."""
+    esp = float(e.espelho)
+    s_k = inicios_dos_pisos(e)
     L = comprimento(e)
-    if len(retas) == 1:
-        m, c = retas[0]
-        return [(0.0, c), (L, m * L + c)]
-    (m1, c1), (m2, c2) = retas
-    s = (c2 - c1) / (m1 - m2) if abs(m1 - m2) > 1e-12 else trechos[0][1]
-    # revisão do K.10l: o encontro das duas retas pode cair fora do lance (piso de ajuste curto e íngreme, s* além de
-    # L ou antes de 0); aí o fundo é uma reta só, a do trecho que chega à ponta (o perfil não se dobra)
-    if s >= L - 1e-9:
-        return [(0.0, c1), (L, m1 * L + c1)]
-    if s <= 1e-9:
-        return [(0.0, c2), (L, m2 * L + c2)]
-    return [(0.0, c1), (s, m1 * s + c1), (L, m2 * L + c2)]
+    retas = []
+    for i0, i1, u, patamar in trechos_da_linha(e):
+        if patamar and vertical_patamar is not None:
+            retas.append((0.0, z0 + (i0 + 1) * esp - vertical_patamar))
+            continue
+        m = (i1 - i0) * esp / (s_k[i1] - s_k[i0])
+        retas.append((m, z0 + i0 * esp - m * s_k[i0] - vertical(u)))
+
+    def z(reta, s):
+        return reta[0] * s + reta[1]
+    pontos = [(0.0, z(retas[0], 0.0))]
+    atual = retas[0]
+    for prox in retas[1:]:
+        if abs(atual[0] - prox[0]) <= 1e-12:
+            if abs(atual[1] - prox[1]) > 1e-12:
+                atual = min(atual, prox, key=lambda r: r[1])       # paralelas: fica a de baixo (a mais grossa)
+                pontos[-1] = (pontos[-1][0], z(atual, pontos[-1][0]))
+            continue
+        s = (prox[1] - atual[1]) / (atual[0] - prox[0])
+        if s >= L - 1e-9:
+            continue
+        if s <= pontos[-1][0] + 1e-9:
+            pontos[-1] = (pontos[-1][0], z(prox, pontos[-1][0]))
+        else:
+            pontos.append((s, z(atual, s)))
+        atual = prox
+    pontos.append((L, z(atual, L)))
+    return pontos
 
 
 def perfil_da_lisa(e, pe: float = 0.0) -> list[tuple[float, float]]:
@@ -285,7 +342,8 @@ def perfil_da_lisa(e, pe: float = 0.0) -> list[tuple[float, float]]:
     h, esp = float(e.espessura), float(e.espelho)
     s_k = inicios_dos_pisos(e)
     n_deg = len(s_k) - 1
-    perfil = fundo_da_linha(e, pe, lambda u: h * u)
+    t_pat = float(getattr(e, "patamar_espessura", h) or h)
+    perfil = fundo_da_linha(e, pe, lambda u: h * u, t_pat)            # K.10n: sob o patamar, a espessura dele
     perfil.append((s_k[-1], pe + n_deg * esp))
     for k in range(n_deg - 1, -1, -1):             # do topo para o pé: fim do piso k, começo do piso k
         perfil += [(s_k[k + 1], pe + (k + 1) * esp), (s_k[k], pe + (k + 1) * esp)]
@@ -302,8 +360,8 @@ def perfil_da_viga(e, topo0: float) -> list[tuple[float, float]]:
     hv, esp = altura_da_viga(e), float(e.espelho)
     s_k = inicios_dos_pisos(e)
     topo = [(s, topo0 + k * esp) for k, s in enumerate(s_k)]
-    retas = [(s0, s1) for s0, s1, _u in trechos_da_linha(e)]
-    cantos = [topo[0]] + [q for q in topo[1:-1] if any(abs(q[0] - s1) <= 1e-9 for _s0, s1 in retas[:-1])] + [topo[-1]]
+    bordas = [s_k[i1] for _i0, i1, _u, _p in trechos_da_linha(e)][:-1]
+    cantos = [topo[0]] + [q for q in topo[1:-1] if any(abs(q[0] - b) <= 1e-9 for b in bordas)] + [topo[-1]]
     perfil = fundo_da_linha(e, topo0, lambda u: hv * u) + cantos[::-1]
     # K.10m (pedido de 13/11/2026 14h40): desnível manual da viga no início e no fim (m, positivo para baixo, como o
     # desnível das vigas), linear ao longo da linha: z − d0 − (d1 − d0)·s/L. É um cisalhamento vertical: a altura

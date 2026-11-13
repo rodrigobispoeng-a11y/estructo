@@ -339,6 +339,11 @@ class Escada:
     # início (pé) e no fim (topo) em m, positivo para baixo (como o das vigas), linear entre as pontas
     viga_desnivel_inicio: float = 0.0
     viga_desnivel_fim: float = 0.0
+    # K.10n (pedido de 13/11/2026 14h41–14h42): patamar no meio do lance. Altura (m, do piso acabado de partida, num
+    # degrau: múltiplo do espelho; None = sem patamar), comprimento ao longo da linha e espessura da laje dele
+    patamar_altura: float | None = None
+    patamar_comprimento: float = 1.20
+    patamar_espessura: float = 0.12
     # K.10a (pedido de 13/11/2026 12h02): níveis onde a escada nasce (pé) e morre (topo), vinculados a um pavimento
     # (`estructo.modelo.niveis`); definidos, `desnivel_inicio` e `desnivel_fim` são derivados. None = os desníveis
     # continuam dados do usuário, como antes
@@ -1663,6 +1668,14 @@ def validar_escada(e: Escada, base: str) -> list:
         p.append(Problema(ERRO, f"{base}.viga_desnivel_inicio", f"{nome}: na espinha de peixe o desnível da viga só "
                                                                  "vale para baixo e com degraus sem espelho (a ligação "
                                                                  "acompanha a viga)."))
+    elif getattr(e, "patamar_altura", None) is not None and not (
+            _positivo(e.patamar_altura) and _positivo(getattr(e, "patamar_comprimento", 0.0))
+            and _positivo(getattr(e, "patamar_espessura", 0.0))):
+        p.append(Problema(ERRO, f"{base}.patamar_altura", f"{nome}: altura, comprimento e espessura do patamar devem ser "
+                                                           "números positivos."))
+    elif getattr(e, "patamar_altura", None) is not None and e.tipo not in ("Lisa", "Plissada"):
+        p.append(Problema(ERRO, f"{base}.patamar_altura", f"{nome}: o patamar no lance vale por enquanto na lisa e na "
+                                                           "plissada."))
     elif getattr(e, "ajuste_piso", "Último") not in escadas.AJUSTES_PISO:
         p.append(Problema(ERRO, f"{base}.ajuste_piso", f"{nome}: o piso de ajuste deve ser o primeiro ou o último."))
     elif not (_finito(getattr(e, "posicao_degraus", 0.0)) and getattr(e, "posicao_degraus", 0.0) >= 0):
@@ -1680,6 +1693,18 @@ def validar_escada(e: Escada, base: str) -> list:
             p.append(Problema(ERRO, f"{base}.espelho", f"{nome}: espelhos de {v(e.espelho * 100, 1)} cm não fecham o "
                                                         f"desnível acabado de {v(subida, 3)} m "
                                                         f"({v(subida / e.espelho, 2)} espelhos)."))
+        elif getattr(e, "patamar_altura", None) is not None and (
+                abs(round(e.patamar_altura / e.espelho) * e.espelho - e.patamar_altura) > escadas.TOL_DESNIVEL
+                or escadas.indice_do_patamar(e) is None):
+            def v2(x):
+                return f"{x:.3f}".replace(".", ",")
+            p.append(Problema(ERRO, f"{base}.patamar_altura", f"{nome}: o patamar a {v2(e.patamar_altura)} m não fica no "
+                                                               f"topo de um degrau do lance (múltiplo do espelho, de "
+                                                               f"{v2(e.espelho)} a {v2((n - 1) * e.espelho)} m)."))
+        elif (escadas.indice_do_patamar(e) is not None
+              and escadas.comprimento(e) - e.patamar_comprimento < (n - 2) * 0.05):
+            p.append(Problema(ERRO, f"{base}.patamar_comprimento", f"{nome}: a linha de subida não comporta o patamar e "
+                                                                    f"os {n - 2} pisos."))
         elif n >= 2 and min(escadas.espelhos_de_concreto(e)) <= 1e-6:
             p.append(Problema(ERRO, f"{base}.camada_degraus", f"{nome}: com essas camadas o primeiro ou o último espelho "
                                                                "de concreto fica sem altura."))

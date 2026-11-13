@@ -475,6 +475,9 @@ AJUDA_POSICAO_DEGRAUS = ("Só no balanço: quanto o topo da viga passa acima do 
 AJUDA_ESPESSURA_ESCADA = ("K.10o (padrão 12 cm). <b>Lisa</b>: do vértice do encontro da pisada com o espelho até a "
                           "face inferior, na perpendicular à laje. <b>Plissada</b>: a da laje dobrada. <b>Espinha de "
                           "peixe e balanço</b>: a do degrau (placa; com espelho o degrau é maciço).")
+AJUDA_PATAMAR = ("K.10n: patamar no meio do lance (lisa e plissada). <b>Altura</b> do piso acabado de partida até o "
+                 "topo do patamar, no topo de um degrau (múltiplo do espelho); 0 = sem patamar. <b>Comprimento</b> ao "
+                 "longo da linha de subida (os pisos ficam com o resto) e <b>espessura</b> da laje dele.")
 AJUDA_DESNIVEL_VIGA_ESCADA = ("Só na espinha de peixe e no balanço: ajuste manual do topo da viga inclinada nesta "
                               "ponta, <b>positivo para baixo</b> (como o desnível das vigas); entre as pontas varia "
                               "linear. A altura vertical da viga não muda.")
@@ -523,6 +526,13 @@ DESCRICAO_ESCADA = DescricaoObjeto("Escada", "escada", (
                       "piso informado."),
     Propriedade("piso_ajuste", "Piso de ajuste: largura", "Degraus", CALCULADO, calcular=lambda o: o.get("piso_ajuste")),
     Propriedade("espelhos", "Espelhos", "Degraus", CALCULADO, calcular=lambda o: o.get("espelhos")),
+    # K.10n: patamar no lance (altura 0 = sem patamar)
+    Propriedade("patamar_altura", "Patamar: altura", "Patamar", NUMERO, grandeza="dimensao_secao", minimo=0.0,
+                casas=1, ajuda=AJUDA_PATAMAR),
+    Propriedade("patamar_comprimento", "Patamar: comprimento", "Patamar", NUMERO, grandeza="dimensao_secao",
+                minimo=0.0, minimo_inclusivo=False, casas=1, ajuda=AJUDA_PATAMAR),
+    Propriedade("patamar_espessura", "Patamar: espessura da laje", "Patamar", NUMERO, grandeza="dimensao_secao",
+                minimo=0.0, minimo_inclusivo=False, casas=1, ajuda=AJUDA_PATAMAR),
     Propriedade("desnivel_inicio", "Desnível do pé", "Níveis", NUMERO, grandeza="dimensao_secao", casas=1,
                 ajuda=AJUDA_DESNIVEL_ESCADA),
     Propriedade("desnivel_fim", "Desnível do topo", "Níveis", NUMERO, grandeza="dimensao_secao", casas=1,
@@ -592,6 +602,8 @@ class AtributosEscada(_ComNiveis):
                 return "—"
         if chave == "comprimento":
             return f"{esc.comprimento(self.obj):.2f} m".replace(".", ",")
+        if chave == "patamar_altura" and self.obj.patamar_altura is None:
+            return 0.0                                                  # K.10n: 0 = sem patamar
         if chave == "piso_ajuste":                                      # K.10l
             try:
                 a = esc.ajuste_do_piso(self.obj)
@@ -625,6 +637,8 @@ class AtributosEscada(_ComNiveis):
         campos = self._niveis_para_o_dominio({k: v for k, v in alteracoes.items() if k not in (
             "espelhos", "comprimento", "primeiro_concreto", "ultimo_concreto", "resumo_apoios", "altura_viga_usada",
             "piso_ajuste")})
+        if "patamar_altura" in campos and not campos["patamar_altura"]:
+            campos["patamar_altura"] = None                              # K.10n: 0 = sem patamar
         if campos.get("degraus_com_espelho") == ESPELHO_DO_TIPO:
             campos["degraus_com_espelho"] = None                         # K.10g: volta ao padrão do tipo
         return campos

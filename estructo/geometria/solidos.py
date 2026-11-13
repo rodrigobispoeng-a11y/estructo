@@ -474,7 +474,9 @@ def solidos_da_escada(edificio, escada, pavimento_id: str) -> list[Prisma]:
         for contorno, k in degraus:
             topo = pe + (k + 1) * e
             if tipo == "Plissada":
-                prisma(k, contorno, topo - h, topo)
+                # K.10n: o patamar com a espessura dele
+                t = float(getattr(r, "patamar_espessura", h) or h) if k == esc.indice_do_patamar(r) else h
+                prisma(k, contorno, topo - t, topo)
                 prisma(f"{k}e", _faixa_longitudinal(contorno, 0.0, min(h / pisos[k], 1.0)), pe + k * e - h, topo)
             else:
                 prisma(k, contorno, topo - placa, topo)              # K.10g: maciço (com espelho) ou placa h

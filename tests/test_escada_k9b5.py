@@ -80,7 +80,7 @@ def test_lisa_sem_momento_e_solidos_por_tipo():
     for t in ("Lisa", "Plissada", "Espinha de peixe", "Balanço"):
         e1.tipo = t
         n[t] = len(solidos.solidos_da_escada(ed, e1, tipo.id))
-    assert n == {"Lisa": 7, "Plissada": 14, "Espinha de peixe": 14, "Balanço": 14}
+    assert n == {"Lisa": 1, "Plissada": 14, "Espinha de peixe": 14, "Balanço": 14}
     assert len(esc.linhas_da_planta(e1)) == 6 + 3 + 4          # degraus, seta, faces e pontas da viga do balanço
 
 

@@ -634,7 +634,8 @@ dos apps da família como referência de aceite. Só DXF até o ADR da bibliotec
   - [x] P.8b Inventário dos valores configuráveis espalhados no código e nos arquivos próprios (`.LAYER`, estilos de
     armação, parâmetros de visualização, unidades, distribuição de pranchas, constantes de desenho), com a categoria de
     destino de cada um (`docs/interface/INVENTARIO-CRITERIOS.md`)
-  - [ ] P.8c Primeira leva no catálogo: bitolas disponíveis por elemento, cobrimentos e fck padrão do muro, alturas de
+  - [ ] P.8c Escopos «usuário» e «projeto» e grupo Protensão (Lajes protendidas, Vigas protendidas), pela D-269;
+    primeira leva no catálogo: bitolas disponíveis por elemento, cobrimentos e fck padrão do muro, alturas de
     texto e espaçamentos do desenho de armação, formato de folha e margens
   - [ ] P.8d Arquivos próprios como categorias da Central (sem mudar o arquivo de origem), com o filtro «alterados do
     padrão»

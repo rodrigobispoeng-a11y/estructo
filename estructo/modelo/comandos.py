@@ -409,6 +409,10 @@ def _transladar(obj: Any, dx: float, dy: float) -> None:
             carga.pontos = [(x + dx, y + dy) for x, y in carga.pontos]
         if obj.ponto_titulo is not None:          # J.3c: laje só com o título
             obj.ponto_titulo = (obj.ponto_titulo[0] + dx, obj.ponto_titulo[1] + dy)
+        if obj.nervura is not None:               # P.13: cubetas e capitéis andam com a laje
+            obj.nervura.vazios = [dataclasses_replace(v, centro=(v.centro[0] + dx, v.centro[1] + dy))
+                                  for v in obj.nervura.vazios]
+            obj.nervura.capiteis = [[(x + dx, y + dy) for x, y in c] for c in obj.nervura.capiteis]
     elif isinstance(obj, el.Abertura):
         obj.contorno = [(x + dx, y + dy) for x, y in obj.contorno]
     elif isinstance(obj, (el.FechamentoBordo, el.DesenhoPlanta, el.Eixo, el.Escada, Muro)):
@@ -423,6 +427,8 @@ def lajes_presas(edificio, ids: Iterable[str]) -> list[str]:
     sel = set(ids)
     presas = []
     for ident in dict.fromkeys(ids):
+        if "#cubeta:" in ident:                   # P.13: a cubeta anda dentro da laje, não a laje
+            continue
         tipo, _, _, obj = localizar(edificio, ident)
         if tipo == "Laje" and obj.vigas_contorno and not set(obj.vigas_contorno) <= sel:
             presas.append(ident)
@@ -517,8 +523,10 @@ def _transladar_linha_da_cota(cota, dx: float, dy: float) -> None:
 
 
 def mover(edificio, ids: Iterable[str], dx: float, dy: float) -> Diferenca:
+    from estructo.modelo import enchimentos as en
+    cubetas, ids = en.separar(ids)                 # P.13: cubetas da nervurada (vazios da laje) andam na laje
     alterados = []
-    todos, so_linha = grupo_de_mover(edificio, ids)
+    todos, so_linha = grupo_de_mover(edificio, ids) if ids else ([], set())
     for ident in _soltas(edificio, todos, "mover"):
         tipo, pav_id, _, obj = localizar(edificio, ident)
         depois = copy.deepcopy(obj)
@@ -528,6 +536,7 @@ def mover(edificio, ids: Iterable[str], dx: float, dy: float) -> Diferenca:
             _transladar(depois, dx, dy)
             _excecoes_junto(depois, lambda o: _transladar(o, dx, dy))
         alterados.append(Entrada(ident, tipo, pav_id, antes=copy.deepcopy(obj), depois=depois))
+    alterados += en.entradas_mover(edificio, cubetas, dx, dy, fora=[e.id for e in alterados])
     return Diferenca(f"Mover {len(alterados)} elemento(s)", edificio.id, alterados=tuple(alterados))
 
 
@@ -1610,7 +1619,8 @@ def apagar(edificio, ids: Iterable[str], propagar: bool = False) -> Diferenca:
     """Apaga os elementos. Se outro elemento depende de um apagado (viga apoiada, laje contornada,
     abertura hospedada), recusa, a não ser com `propagar`: aí as referências saem dos dependentes
     (alterados) e as aberturas de uma laje apagada são apagadas junto."""
-    alvo = list(dict.fromkeys(ids))
+    from estructo.modelo import enchimentos as en
+    cubetas, alvo = en.separar(ids)                # P.13: a cubeta sai da laje; a laje fica
     if propagar:
         for ident in list(alvo):
             for dep in el.dependentes(edificio, ident):
@@ -1630,10 +1640,13 @@ def apagar(edificio, ids: Iterable[str], propagar: bool = False) -> Diferenca:
             depois.apoios = [i for i in depois.apoios if i not in conjunto]
         elif isinstance(depois, el.Laje):
             depois.vigas_contorno = [i for i in depois.vigas_contorno if i not in conjunto]
+            depois = en.sem_cubetas(depois, cubetas)   # P.13: cubetas da mesma laje no mesmo Delete
         elif isinstance(depois, el.BlocoEstacas):         # Q.2b: o pilar apagado sai do bloco
             depois.pilares = [i for i in depois.pilares if i not in conjunto]
         alterados.append(Entrada(dep.id, tipo, pav_id, antes=copy.deepcopy(obj), depois=depois))
-    return Diferenca(f"Apagar {len(apagados)} elemento(s)", edificio.id, alterados=tuple(alterados), apagados=tuple(apagados))
+    alterados += en.entradas_apagar(edificio, cubetas, fora=list(conjunto) + [e.id for e in alterados])
+    n = len(apagados) + sum(1 for _ in cubetas)
+    return Diferenca(f"Apagar {n} elemento(s)", edificio.id, alterados=tuple(alterados), apagados=tuple(apagados))
 
 
 # --- histórico transacional --------------------------------------------------------------------

@@ -9,7 +9,9 @@ de vizinhança relativa: i e j são adjacentes se nenhuma outra estaca k fica ma
 alinhadas além da vizinha não contam. D é o maior diâmetro (hipótese conservadora, D-242).
 A capacidade do grupo é η·Σ(admissíveis); a verificação compara Σ max(R, 0) de cada combinação característica com ela
 (tração não alivia o grupo, hipótese conservadora, D-242). A NBR 6122:2022 não fixa a fórmula.
-Espaçamento: aviso abaixo de 2,5·D (D-242). Estaca cuja seção sai do contorno do bloco também gera aviso.
+Espaçamento: aviso abaixo de 2,5·D, o espaçamento dos arranjos padrão do FundaCalc e do Nokkentved (D-242). Borda:
+aviso quando o eixo da estaca fica a menos de D/2 + 0,15 m do contorno, a regra dos mesmos apps (D-242). Estaca cuja
+seção sai do contorno do bloco também gera aviso.
 """
 from __future__ import annotations
 
@@ -17,9 +19,10 @@ import math
 from dataclasses import dataclass
 
 from estructo.fundacoes.blocos.contrato import Bloco
-from estructo.geometria.poligonos import FORA, ponto_no_poligono
+from estructo.geometria.poligonos import FORA, distancia_ponto_segmento, ponto_no_poligono
 
 ESPACAMENTO_MIN_D = 2.5
+FOLGA_BORDA = 0.15          # m além de D/2, do eixo da estaca à borda (FundaCalc/Nokkentved, `arranjos.distancia_borda`)
 
 
 @dataclass(frozen=True)
@@ -41,8 +44,14 @@ def efeito_grupo(bloco: Bloco) -> EfeitoGrupo:
     for e in est:
         borda = [(e.x + e.diametro / 2 * math.cos(2 * math.pi * k / 16), e.y + e.diametro / 2 * math.sin(2 * math.pi * k / 16))
                  for k in range(16)]
+        nb = len(bloco.contorno)
+        dmin = min(distancia_ponto_segmento((e.x, e.y), bloco.contorno[k], bloco.contorno[(k + 1) % nb])
+                   for k in range(nb))
         if any(ponto_no_poligono(q, bloco.contorno) == FORA for q in borda):
             avisos.append(f"estaca {e.id}: a seção sai do contorno do bloco")
+        elif dmin < e.diametro / 2 + FOLGA_BORDA - 1e-9:
+            avisos.append(f"estaca {e.id}: eixo a {dmin:.3f} m da borda, menos que D/2 + 0,15 = "
+                          f"{e.diametro / 2 + FOLGA_BORDA:.3f} m (D-242)")
     n = len(est)
     if n < 2:
         return EfeitoGrupo(n, 0.0, d, 0, 0.0, 1.0, tuple(avisos))

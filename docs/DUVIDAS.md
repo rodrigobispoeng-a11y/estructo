@@ -158,6 +158,17 @@ Perguntas de produto ainda abertas no PLANEJAMENTO (seção 21): tipo de acesso 
   pares adjacentes (grafo de vizinhança relativa; na malha uniforme dá a fórmula clássica), D o maior diâmetro,
   comparando Σmax(R, 0) das combinações características com η·Σadm (a tração não alivia o grupo); (2) aviso abaixo de 2,5·D e quando a seção da
   estaca sai do contorno do bloco; sem limite de borda até a resposta.
+- Conferência pedida pelo Eng. Rodrigo (13/11/2026, "confira o critério utilizado no fundacalc e nokkentved"):
+  - Nokkentved e o módulo de blocos do FundaCalc (`arranjos.py`): espaçamento 2,5·Ø nos arranjos padrão e eixo da
+    estaca a Ø/2 + 15 cm da borda; não consideram efeito de grupo (a admissível do bloco pode vir já reduzida do
+    FundaCalc).
+  - Capacidade do FundaCalc (`calculo.efeito_grupo`): admissível do grupo = menor entre a sapata hipotética (NBR
+    6122:2022, 8.3), Converse-Labarre (η·n·Padm) e a ruptura em bloco (Terzaghi & Peck); avisos abaixo de 2,5·D, abaixo
+    de 3·D em estaca moldada in loco, e o intervalo de 12 h entre vizinhas conforme o tipo (Anexos da NBR 6122).
+  - Aplicado no Estructo: Converse-Labarre (já estava), aviso abaixo de 2,5·D e o aviso de borda Ø/2 + 15 cm. A sapata
+    hipotética e a ruptura em bloco precisam do perfil de sondagem e ficam com a capacidade da estaca (FundaCalc),
+    entrando no bloco pela admissível; o aviso de 3·D e o de 12 h dependem do tipo de estaca, que o contrato ainda não
+    tem.
 - Estado: aberta.
 
 ## D-241 — Armaduras complementares e pressão de contato no bloco rígido (aberta, 12/11/2026, Q.6a)

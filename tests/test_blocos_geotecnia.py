@@ -73,3 +73,12 @@ def test_espacamentos_diferentes_e_vizinhanca():
     b = bloco([(-a, -a), (a, -a), (a, a), (-a, a)], adm=500)
     taxa, comb, _ = gt.verificar_grupo(b, {"C1": [900.0, 900.0, -100.0, -100.0], "C2": [400.0] * 4})
     assert comb == "C1" and taxa == pytest.approx(1800 / (0.834095 * 2000), rel=1e-5)
+
+
+def test_distancia_a_borda():
+    """Regra do FundaCalc/Nokkentved: eixo a pelo menos D/2 + 0,15 m da borda. D = 0,4 → 0,35 m. Bloco ±3: estaca em
+    x = 2,70 fica a 0,30 m → aviso; em x = 2,65, a 0,35 m → sem aviso."""
+    g = gt.efeito_grupo(bloco([(-1, 0), (2.7, 0)]))
+    assert any("E2" in a and "borda" in a for a in g.avisos)
+    g = gt.efeito_grupo(bloco([(-1, 0), (2.65, 0)]))
+    assert not any("borda" in a for a in g.avisos)

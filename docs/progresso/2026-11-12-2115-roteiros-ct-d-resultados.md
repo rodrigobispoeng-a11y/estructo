@@ -8,6 +8,6 @@
   ψ = 1 em 16 pares; ângulos; planta de cargas = ação no apoio, mão direita global, Fz positivo para baixo), D-227
   (TQS "Não altera MB" = leitura (2); "Altera MB" soma o M1d,mín ao M_B; proposta: padrão sem alteração) e "Tipo ≈ 3×"
   (grelha de uma ocorrência; molas com pé-direito típico; o pórtico leva as repetições).
-- CT-D3 (D-181, cortante): modelo recebido; falta o deslocamento do topo no Visualizador de Pórticos (previsto
-  0,486 mm sem cortante e 0,559 mm com cortante). CT-D2 (D-97, D-99) não rodado.
+- CT-D3 (D-181): o pórtico do TQS não considera a deformação por cortante. O topo deu 0,49 cm com 100 tf, contra
+  0,486 cm previstos sem cortante e 0,559 cm com cortante. CT-D2 (D-97, D-99) não rodado.
 - Sem código nem teste novo; resultados repassados às frentes Análise, Blocos e Pilares.

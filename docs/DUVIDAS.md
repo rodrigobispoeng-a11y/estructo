@@ -790,9 +790,18 @@ Perguntas de produto ainda abertas no PLANEJAMENTO (seção 21): tipo de acesso 
   de cargas reparte o total da viga pelos trechos deformáveis, então o total não se perde; a dúvida é só onde ele
   é aplicado. Conferir na primeira comparação com o TQS se ele carrega o trecho rígido.
 
-## D-181 — Deformação por cortante no elemento de barra do pórtico (aberta, 12/11/2026, S.1)
+## D-181 — Deformação por cortante no elemento de barra do pórtico (respondida pelo CT-D3, 13/11/2026, S.1)
 
 - Roteiro de teste no TQS: CT-D3 (`docs/validacao/casos/ROTEIROS-DECISOES-TQS.md`, seção 4).
+- Resultado (CT-D3 no TQS V26.8.42, 13/11/2026; pilar 200 × 20 com 100 tf em x no topo, Visualizador de Pórticos;
+  captura e números na pasta privada): o pórtico do TQS **não** considera a deformação por cortante (Euler-Bernoulli).
+  No topo ele dá 0,49 cm. A previsão sem cortante é 0,486 cm: flexão com I × 0,8 e E = 1,1·Ecs/10, mais 0,200 cm da mola
+  horizontal da base, de 50 000 tf/m, que vem do critério do pórtico. Com cortante (κ = 5/6) seriam 0,559 cm. Os pontos
+  intermediários do pilar (0,21, 0,24, 0,29, 0,35 e 0,41 cm a cada 0,5 m) batem com a elástica sem cortante, e não com
+  as variantes com cortante nem com I cheia. As colunas 2 e 3 das SECOES são as inércias (no ELU já × 0,8; no ELS
+  zeradas, e então a inércia sai das dimensões), e não áreas de cortante.
+- Estado: respondida pelo TQS em 13/11/2026. A hipótese atual (sem cortante) dá a paridade; a cortante fica como opção
+  física do backend, desligada no perfil TQS.
 
 - O protótipo do ADR-0009 usa Euler-Bernoulli (sem deformação por cortante). Em vigas altas e pilares-parede a
   cortante muda a rigidez; não se sabe se o pórtico e a grelha do TQS a consideram (o significado das colunas 2 e 3

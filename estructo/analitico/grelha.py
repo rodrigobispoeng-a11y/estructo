@@ -133,7 +133,8 @@ class _Gerador:
 
     def _no_proximo(self, x, y, apoio) -> str | None:
         """K.3d6b (CRITGRE, precisão para igualar nós 2 mm, D-97): o nó existente do mesmo apoio mais próximo, a menos
-        da precisão (estritamente), ou None. Busca nas 9 células vizinhas da grade de lado igual à precisão."""
+        da precisão (estritamente), ou None. Busca nas 9 células vizinhas da grade de lado igual à precisão. O nó
+        fundido fica com as coordenadas do primeiro ponto criado (a fusão depende da ordem de geração, que é fixa)."""
         if self.precisao <= 0.0:
             return None
         i, j = math.floor(x / self.precisao), math.floor(y / self.precisao)
@@ -536,7 +537,7 @@ class _Gerador:
                 for c in linhas[direcao]:
                     # a linha cruzada que perdeu, pela distância mínima, o trecho que passa aqui não cria nó
                     cruzam = [c2 for c2 in linhas[outra]
-                              if not any(a - pg.TOL <= c <= b + pg.TOL for a, b in cortados[outra].get(c2, ()))]
+                              if not any(a + pg.TOL < c < b - pg.TOL for a, b in cortados[outra].get(c2, ()))]
                     for t0, t1 in trechos[direcao][c]:
                         self.linha_de_laje(laje, r, *_reta(direcao, c), t0, t1, cruzam, regiao, fj, direcao,
                                            linhas[direcao], c)
@@ -805,6 +806,8 @@ class _Gerador:
         troca = {}
         for (laje_id, x, y), apoio in sorted(self._apoios_g11.items()):
             comum = ct.id_curto("N", x, y, ct.arred(self.z), CORPO, "")
+            if comum not in self.nos:                 # K.3d6b: o ponto pode ter sido fundido a um nó a menos da precisão
+                comum = self._no_proximo(x, y, "") or comum
             d = self.nos.get(comum)
             if d is None or not d["origem"] or any(o.elemento_id != laje_id or o.motivo != "laje" for o in d["origem"]):
                 continue
@@ -1291,7 +1294,7 @@ def _intervalos(p0, d, regiao) -> list[tuple[float, float]]:
 def _longe_dos_lados(p0, d, trechos, polis, dmin) -> tuple[list[tuple[float, float]], list[tuple[float, float]]]:
     """K.3d6b (CRITGRE, distância mínima de barra ao contorno 5 cm, D-97, D-192): tira dos trechos a projeção dos lados
     paralelos à reta a uma distância entre zero (exclusive: a linha sobre o lado é a do bordo, K.3c) e `dmin`
-    (exclusive). Hipótese (D-192): a regra vale também para a face da viga, como as linhas a 2 cm da face que faltam
+    (exclusive). Furos e aberturas ficam fora da regra (D-192). Hipótese (D-192): a regra vale também para a face da viga, como as linhas a 2 cm da face que faltam
     no .GRE do Mod-Padrão; o trecho sai, as vizinhas absorvem a largura. Devolve os trechos e os vãos cortados (as
     linhas cruzadas não criam nó neles)."""
     cortados: list[tuple[float, float]] = []

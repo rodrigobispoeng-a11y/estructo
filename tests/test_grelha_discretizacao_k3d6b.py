@@ -82,3 +82,29 @@ def test_criterios_na_central():
     for k in ("grelha_origem_x", "grelha_origem_y", "grelha_distancia_contorno", "grelha_precisao_nos"):
         assert k in cr.POR_CHAVE
         assert "Análise" in cr._ELEMENTOS[k]
+
+
+def test_corte_parcial_termina_em_no_comum_com_a_linha_cruzada():
+    """Achado do revisor: laje em L (0,0)-(4,0)-(4,2)-(2,2)-(2,2.5)-(0,2.5), vigas V1 (y = 0) e V3 (x = 0), origem
+    y = 0,97. A linha y = 1,97 fica a 3 cm do bordo livre y = 2 no trecho x de 2 a 4 e perde esse trecho; o que sobra
+    termina em x = 2, sobre a linha x = 2. Oráculo de topologia: (2; 1,97) é nó comum, com a barra em x que chega e as
+    duas da linha x = 2 (acima e abaixo), 3 barras; nenhuma barra de laje em y = 1,97 com x > 2."""
+    from estructo.modelo import elementos as el
+    proj, ed, cob, laje = _caso(plastifica=False, vigas=("V1", "V3"))
+    laje.contorno = [(0.0, 0.0), (4.0, 0.0), (4.0, 2.0), (2.0, 2.0), (2.0, 2.5), (0.0, 2.5)]
+    proj.criterios.append(Criterio("grelha_origem_y", 0.97, "edifício", ed.id))
+    s = _gerar(proj, ed, cob)
+    no = [n for n in s.nos if abs(n.x - 2.0) < 1e-9 and abs(n.y - 1.97) < 1e-9]
+    assert len(no) == 1
+    ligadas = [b for b in s.barras if no[0].id in (b.no_i, b.no_j)]
+    assert len(ligadas) == 3
+    assert not any(b.tipo == "grelha_laje" and abs(s.no(b.no_i).y - 1.97) < 1e-9 and abs(s.no(b.no_j).y - 1.97) < 1e-9
+                   and max(s.no(b.no_i).x, s.no(b.no_j).x) > 2.0 + 1e-9 for b in s.barras)
+
+
+def test_fusao_de_nos_na_geracao_completa():
+    """Sem pontos a menos de 2 mm, a precisão ligada não muda a geração completa: mesmos nós e barras que com ela
+    desligada (a fusão em si está no teste de `_Gerador.no`)."""
+    a = _gerar(*_com())
+    b = _gerar(*_com(grelha_precisao_nos=0.0))
+    assert len(a.barras) == len(b.barras) and len(a.nos) == len(b.nos)

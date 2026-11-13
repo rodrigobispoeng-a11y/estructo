@@ -22,7 +22,8 @@ def test_criterio_aparece_em_cada_elemento_que_afeta():
     assert cr.da_categoria("Análise") == ["gama_f", "inercia_pilares", "inercia_vigas", "inercia_lajes",
                                           "gama_z_nos_fixos", "grelha_espacamento_macica",   # D-18
                                           "portico_flexibilizar_ligacoes", "portico_lepmol", "portico_redmol",
-                                          "portico_trecho_rigido", "portico_trecho_rigido_fracao_h", "portico_mulaxi",
+                                          "portico_trecho_rigido", "portico_trecho_rigido_fracao_h", "portico_fator_modulo",
+                                          "portico_mulaxi",   # D-261
                                           "portico_divisor_torcao_vigas",   # K.2
                                           "portico_secao_t", "portico_diafragma_fator_iz",   # K.2b
                                           "portico_diafragma_mestre_escravo",   # K.2d

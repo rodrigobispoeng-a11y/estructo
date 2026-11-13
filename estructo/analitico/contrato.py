@@ -11,7 +11,8 @@ import json
 from dataclasses import asdict, dataclass, field, replace
 from typing import Any
 
-VERSAO_ESQUEMA = 4       # 2: cargas nas barras (K.4b2), diafragma (K.2d); 3: cargas concentradas (S.3a); 4: mola G7 (S.2b2b-4)
+VERSAO_ESQUEMA = 5       # 2: cargas nas barras (K.4b2), diafragma (K.2d); 3: cargas concentradas (S.3a); 4: mola G7 (S.2b2b-4);
+                         # 5: fator do módulo no material (D-261)
 GLS = ("UX", "UY", "UZ", "RX", "RY", "RZ")
 TODOS_GL = (True,) * 6
 CASAS = 9                 # arredondamento no JSON canônico e nos IDs (nm em m)
@@ -85,6 +86,8 @@ class MaterialAnalitico:
     id: str
     fck: float                                   # MPa
     nota: str = "E e G pela NBR 6118, item 8.2.8, com o solver (G04)"
+    # D-261 (CT-D1-0, PORFOR.LST "Secante+10%"): E = fator × Ecs; o pórtico do TQS usa 1,1 × o E da grelha
+    fator_e: float = 1.0
 
 
 @dataclass(frozen=True)

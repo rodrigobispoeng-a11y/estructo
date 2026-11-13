@@ -49,7 +49,7 @@ def _parametros(projeto, edificio) -> dict[str, ct.Parametro]:
     for chave in ("portico_flexibilizar_ligacoes", "portico_lepmol", "portico_redmol", "portico_trecho_rigido",
                   "portico_trecho_rigido_fracao_h", "portico_mulaxi", "portico_divisor_torcao_vigas",
                   "portico_secao_t", "portico_diafragma_fator_iz", "portico_diafragma_mestre_escravo",
-                  "inercia_vigas", "inercia_pilares", "grelha_folga_laje_viga"):
+                  "inercia_vigas", "inercia_pilares", "grelha_folga_laje_viga", "portico_fator_modulo"):
         v = cr.valor_efetivo(chave, projeto.criterios, edificio.norma, edificio=edificio.id)
         saida[chave] = ct.Parametro(chave, float(v.valor), v.escopo)
     saida["P9_els"] = ct.Parametro("P9_els", 1.0, "padrão do perfil (rigidez integral no ELS)")
@@ -169,7 +169,8 @@ class _Gerador:
 
     def material(self, fck) -> str:
         ident = f"C{fck:g}"
-        self.materiais.setdefault(ident, ct.MaterialAnalitico(ident, float(fck)))
+        fator = self.p("portico_fator_modulo")      # D-261: TQS V22, "Secante+10%" no pórtico (PORFOR.LST do CT-D1-0)
+        self.materiais.setdefault(ident, ct.MaterialAnalitico(ident, float(fck), fator_e=float(fator)))
         return ident
 
     def offset(self, no, vetor, base, ponto, motivo) -> str | None:

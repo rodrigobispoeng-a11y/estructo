@@ -325,7 +325,7 @@ def resolver_snapshot(snap: ct.AnalysisSnapshot, caso: str, *, agregado: str = m
     indice = {n.id: k for k, n in enumerate(snap.nos)}
     pontos = [(n.x, n.y, n.z) for n in snap.nos]
     secoes = {s.id: s for s in snap.secoes}
-    mods = {m.id: modulos(m.fck, agregado) for m in snap.materiais}
+    mods = {m.id: tuple(m.fator_e * x for x in modulos(m.fck, agregado)) for m in snap.materiais}   # D-261
     offsets = {o.id: o.vetor for o in snap.offsets}
     q: dict[str, list[float]] = {}
     for c in snap.cargas:

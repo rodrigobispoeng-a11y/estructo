@@ -186,3 +186,4 @@ Cada uma é uma cópia do CT-D4 com um único critério de grelha mudado, só re
 | CT-D4b | G13 (plastificação das lajes junto ao pilar) desligado | Ver o que some no `.GRE` do Piso 1 (D-97) |
 | CT-D4c | G14 (barras rígidas dentro do pilar) desligado | Idem |
 | CT-D4d | G11 (apoio elástico independente da laje no pilar) desligado | "Laje apoia no CG do pilar" (D-94) |
+| CT-D4e | G12 (plastificação das lajes nas vigas) desligado, reprocessando a grelha de um piso com laje maciça apoiada em vigas | Comparar os dois `.GRE`: seções, liberações e nós das barras de laje que chegam às vigas; ver como o TQS aplica o G12 sem nó na face da viga (D-192) |

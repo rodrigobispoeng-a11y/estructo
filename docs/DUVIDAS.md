@@ -252,7 +252,8 @@ Perguntas de produto ainda abertas no PLANEJAMENTO (seção 21): tipo de acesso 
 - U.6d (12/11): na flexão oblíqua (15.8.3.3.5) o M1d,A de cada direção já vem com o mínimo, e os dois Md,tot atuam
   juntos na seção intermediária (mínimos simultâneos nas duas direções, conservador perante a envoltória elíptica,
   que é verificada à parte). Hipótese a marcar no memorial.
-- Resposta do caso d) (12/11/2026, roteiro CT-D, caso D1-3, rodado no TQS V22): com M_B abaixo do mínimo e M_A
+- Resposta do caso d) (12/11/2026, roteiro CT-D, caso D1-3, rodado no TQS V22 pelo Eng. Rodrigo; resultado
+  repassado à frente de pilares pelo coordenador em 12/11 20h37): com M_B abaixo do mínimo e M_A
   acima, o TQS calcula αb pela fórmula da 15.8.2 com M_B real e aplica o limite de 0,40; não usa αb = 1. É a
   leitura (2). U.5b: o padrão do código passa a `maior_extremo`; `qualquer_extremo` fica como opção.
 - Estado: caso d) respondido (leitura do TQS). Fica aberta a parte "M1d,mín altera MB" (caso D1-3b, ainda a rodar).

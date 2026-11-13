@@ -651,6 +651,12 @@ Dúvidas D-200 a D-219.
   carregamento, peso próprio; kN e m; convenção igual à da frente de pilares)
 - [x] Q.2b1 Bloco e estacas como elementos do modelo: arquivo de projeto, comandos de domínio, validação, ligação com os
   pilares, conversão para o `contrato.Bloco` e 3D (D-216)
+- [x] Q.2c Critérios dos blocos no catálogo, categoria Fundações (regra geral do Eng. Rodrigo, 13/11/2026): espaçamento
+  mínimo, folga de borda, eficiência de grupo, fator horizontal, β, tg θ mínima, distribuição, pele (consumo, wk, φ),
+  φ do tirante e do d'; `blocos/criterios.py` lê os valores efetivos e a envoltória já os usa
+- [ ] Q.2c2 Critérios de lista dos blocos quando o catálogo os aceitar (frente do editor): método de reações, modelo de
+  bielas (B1/B3), solução da treliça (elástica, mínimo aço), tirantes (contorno, malha), lista de bitolas; e ligar
+  β, tg θ, distribuição, pele e φ às chamadas da treliça, dos complementares e da ancoragem pela tela
 - [ ] Q.2b2 Tela: lançar o bloco na planta de fundação sob um ou vários pilares (arranjos de 1 a n estacas), desenho em
   planta, painel pelo domínio e captura
 - [x] Q.3a R1 Nokkentved: método do FundaCalc `blocos/` reescrito em kN na convenção do contrato (a `Convencao` do

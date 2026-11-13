@@ -12,31 +12,6 @@ Perguntas de produto ainda abertas no PLANEJAMENTO (seção 21): tipo de acesso 
 
 ---
 
-## D-156 — Viga alavanca no editor: um documento, uma escala e a numeração da sapata do P2 (hipótese adotada, 12/11/2026, P.6a4d2b)
-
-- Data: 12/11/2026. Item: P.6a4d2b. Código: `estructo/aplicacoes/alavanca_desenho.py`.
-- Pergunta: o SapataCalc gera a viga alavanca em desenhos separados, cada um na sua escala (planta 1:50, corte
-  longitudinal e sapata de divisa 1:25, corte A-A 1:20), e reinicia a numeração em N1 no grupo da sapata do P2. O
-  documento do editor tem uma escala só e a tabela sai das marcas do documento. Como fica?
-- Hipótese adotada: um documento só, 1:25 por padrão (1:50 como opção); as posições da sapata do P2 continuam a
-  numeração da viga (N9, N10...), para a tabela consolidada ter uma marca por posição, e os cortes dela passam a C-C e
-  D-D (revisão: nenhum título de corte repetido na prancha); a sapata do P2 tem de ter o P2 da viga no centro. Cada posição é um `Ferro`
-  (D-153); estribo e grampo seguem a D-155 (comprimento do editor na tabela).
-- Lado conservador: nenhum efeito na quantidade de aço; só arranjo e numeração.
-- Estado: aberta (decidir junto com a D-149, formato da prancha da família).
-
-## D-155 — Comprimento do estribo na tabela: convenção do editor ou a do SapataCalc (hipótese adotada, 12/11/2026, P.6a4d1)
-
-- Data: 12/11/2026. Item: P.6a4d1. Código: `estructo/aplicacoes/sapata.py` (`PosicaoEstribo.comprimento`) e
-  `sapata_desenho._croqui_estribo` (o `Ferro` do estribo, gerado por `tipos_ferro.estribo_retangular`).
-- Pergunta: o SapataCalc mede o estribo fechado como 2(b + h) + 2 ganchos, cada gancho com a ponta de max(5ø; 5 cm)
-  mais o arco da dobra no eixo (ø8, 16 × 50: C = 150 cm). O editor do Estructo mede o mesmo estribo pela convenção
-  "externas" da D-139, com os ganchos desenhados no eixo (C = 153 cm). Qual vale na tabela da prancha?
-- Hipótese adotada: a tabela sai do `Ferro` do desenho (convenção do editor, 153 cm); a posição do domínio guarda a
-  conta do SapataCalc (150 cm) para a memória e para a comparação do P.6a5.
-- Lado conservador: a tabela fica com o comprimento maior (mais aço pedido).
-- Estado: aberta (decidir junto com a D-149, formato e tolerâncias da comparação com o SapataCalc).
-
 ## D-154 — Centro da faixa sob pilar não retangular (hipótese adotada, 12/11/2026, P.6a4a)
 
 - Data: 12/11/2026. Item: P.6a4a. Código: `estructo/aplicacoes/sapata.py` (`centro_pilar`, `_faixas`), marcado
@@ -162,7 +137,7 @@ Perguntas de produto ainda abertas no PLANEJAMENTO (seção 21): tipo de acesso 
   como desenho simples. Unidade padrão cm.
 - Estado: aberta (hipótese adotada).
 
-## D-240 — Classe do nó da estaca com dois tirantes (aberta, 12/11/2026, Q.5f)
+## D-240 — Classe do nó da estaca com dois tirantes (respondida, 12/11/2026, Q.5f)
 
 - Data: 12/11/2026. Item: Q.5f. Código: `estructo/fundacoes/blocos/nos.py`.
 - Pergunta: no bloco de 4 ou mais estacas, o nó sobre a estaca recebe dois tirantes (os lados) e as bielas. A 22.3.2
@@ -173,7 +148,29 @@ Perguntas de produto ainda abertas no PLANEJAMENTO (seção 21): tipo de acesso 
   cita esta dúvida.
 - Junto: o α da ancoragem do tirante (9.4.2.5) fica em 1,0 até o detalhamento (Q.9) confirmar gancho com cobrimento
   ≥ 3φ no plano normal; e o arranque usa como comprimento disponível h − d' (da face superior até o tirante).
-- Estado: aberta.
+- Estado: RESPONDIDA por Eng. Rodrigo em 12/11/2026: manter a hipótese atual (nó da estaca com dois ou mais tirantes
+  como CTT, fcd2). O α = 1,0 e o arranque com h − d' seguem como hipóteses até o Q.9.
+
+## D-241 — Armaduras complementares e pressão de contato no bloco rígido (aberta, 12/11/2026, Q.6a)
+
+- Data: 12/11/2026. Item: Q.6a. Código: `estructo/fundacoes/blocos/complementares.py`.
+- Lacunas: (1) a 22.7.4.1.3 exige suspensão nos casos que cita, mas não fixa a parcela da carga a equilibrar;
+  (2) a 22.7.4.1.5 torna obrigatórias as armaduras laterais e superior com estacas numa única linha, sem fixar a
+  quantidade; (3) a 21.2.1 pede reduzir a resistência com carga não uniforme, sem fixar quanto; (4) Ac1 com pilar
+  excêntrico ou de forma qualquer.
+- Hipóteses adotadas: (1) e (2) só se aponta a exigência, sem quantidade, até o Eng. Rodrigo definir o
+  critério do escritório; (3) a tensão comparada é a máxima da flexão composta elástica da seção do pilar;
+  com aviso quando a seção fica parcialmente tracionada (aí a σ da seção não fissurada pode ficar abaixo da real, e a
+  hipótese deixa de ser conservadora); (4) Ac1 é o pilar ampliado em torno do próprio centroide até tocar o contorno do
+  bloco (homotética, Ac1/Ac0 = k²); retângulo em qualquer orientação com lados em proporção maior que 2, pilar fora do
+  bloco e bloco não convexo ficam sem aumento; (5) a sobreposição das Ac1 de pilares vizinhos não é considerada.
+- Resposta parcial do Eng. Rodrigo em 12/11/2026 ("armadura lateral siga o artigo do José Milton de Araújo"):
+  item (2) segue ARAÚJO, J. M. Armaduras de pele para blocos de concreto armado. Engenharia Estudo e Pesquisa, v. 12,
+  n. 2, p. 28-38, 2012 (seção 7), aplicado às faces laterais e ao topo de todo bloco (`pele.py`). Hipóteses do
+  procedimento: consumo de cimento padrão 400 kg/m³ (limite superior da faixa do artigo, maior ΔT) e wk = 0,2 mm, até
+  virem dos critérios do edifício; φ 10 mm. O exemplo 2 do artigo escreve c = 10 cm mas calcula com 5,0 cm; o código
+  usa o cobrimento do bloco.
+- Estado: aberta nos itens (1), (3), (4) e (5).
 
 ## D-236 — Altura H do θ1 nas imperfeições locais (aberta, 12/11/2026, U.7b)
 
@@ -387,7 +384,7 @@ Perguntas de produto ainda abertas no PLANEJAMENTO (seção 21): tipo de acesso 
 - Pergunta aberta: o pilar que nasce no bloco deve ter "Nasce em" = "Pilar, bloco, sapata ou tubulão" obrigatório
   (hoje não há aviso) e a ligação deve ser automática ao lançar o bloco sob o pilar (Q.2b2)?
 
-## D-215 — Combinações do bloco: desaprumo, caso misto do TQS e sinal de Mz (aberta, 12/11/2026, Q.4)
+## D-215 — Combinações do bloco: desaprumo, caso misto do TQS e sinal de Mz (respondida em parte, 13/11/2026, Q.4)
 
 - Data: 12/11/2026. Itens: Q.4a e Q.4b.
 - Perguntas:
@@ -405,7 +402,15 @@ Perguntas de produto ainda abertas no PLANEJAMENTO (seção 21): tipo de acesso 
      γ = 1,0) não é gerada quando há caso misto, nem para o peso próprio, e um aviso pede G e Q separados para verificar a tração nas estacas.
   3. O Mz entra com o mesmo sinal (regra da mão direita), como entrada da `Convencao`, até ser conferido com um
      arquivo do TQS.
-- Estado: aberta.
+- Resposta (13/11/2026, rodada CT-D1-0 do TQS V22, resultados na pasta privada): item 1 FECHADO. O TQS põe o
+  desaprumo com coeficiente 1,0 em todas as combinações ELU, inclusive com o vento principal e com o vento secundário,
+  em todos os pares desaprumo × vento (16 com 4 e 4), e também gera combinações sem desaprumo. Desaprumo n tem a
+  direção do Vento n (0° = +X, 90° = +Y). Implementado no Q.4e: o desaprumo entra com γq·1,0 no ELU e 1,0 na
+  característica; continua fora das combinações de serviço (nota do 11.3.3.4.1). Hipóteses conservadoras que o
+  resumo não cobre: também saem "só desaprumo" e "permanentes + desaprumo" sem as variáveis verticais (NBR 8681,
+  5.1.3.1), e o desaprumo leva γq mesmo com as permanentes favoráveis. Item 3 (sinal de Mz) segue aberto:
+  a rodada não trouxe o ESFORCOS-ATUANTES. Item 2 segue com a hipótese.
+- Estado: aberta só no item 3 (sinal de Mz) e na confirmação do item 2.
 
 ## D-214 — Hipóteses de barra da treliça B3 (aberta, 12/11/2026, Q.5c)
 
@@ -2742,15 +2747,3 @@ Perguntas de produto ainda abertas no PLANEJAMENTO (seção 21): tipo de acesso 
   Carregar um template nos Dados do edifício troca esquema, DWG e estilos pelos do template. O Ctrl+Z do modelo volta
   os desenhos; o do estilo fica na pilha das configurações. Pendentes: escolher o estilo de um desenho já existente
   pelo painel e a cor por desenho no painel.
-
----
-
-## D-157 — Diferenças que ficam no detalhe da sapata em relação ao SapataCalc (aberta, 12/11/2026, P.6a)
-
-- Data: 12/11/2026. Item: P.6a (formato da família). Referência: `armadura-S1.dxf` enviado pelo Eng. Rodrigo.
-- Pergunta: (1) a fonte dos textos deve ser a Arial do app ou a Romans/OpenGost do Estructo? (2) a nota «Envoltória
-  das combinações de cálculo: C2.» entra quando houver o dimensionamento da sapata no Estructo?
-- Hipótese: fonte do Estructo (padrão dos outros desenhos, #195); a nota só quando o Estructo calcular a sapata, sem
-  inventar a combinação.
-- Estado: aberta.
-

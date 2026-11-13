@@ -6,150 +6,47 @@ pendências. Itens `[validação]` terminam com `AGUARDA VALIDAÇÃO: ...`; a re
 
 ---
 
-## 12/11/2026 — P.6a Cores e hachuras do detalhe da sapata (pedidos do Eng. Rodrigo, 16h08)
+## 13/11/2026 — Q.4e: desaprumo como o TQS combina (D-215)
 
-- Pilar em planta cheio de cinza (`#808080`, opaco; cor 8 no DXF do SapataCalc), na sapata e na viga alavanca; o DXF
-  exportado leva a cor própria da hachura (`dxf_documento`).
-- Concreto magro em linhas a 45° a cada 1,2 mm de papel, como linhas de verdade (iguais na tela e no DXF; 84 linhas no
-  S1 de referência, como o arquivo do app), em vez da hachura de padrão da tela.
-- Impressão (Ctrl+P, esquema de plotagem padrão): os níveis das barras (211, 220, 239) saem em azul `#0000FF`
-  (SAP-ARMADURA é cor 5 no DXF de referência). As camadas do DXF seguem com a cor do número do nível (D-136); o
-  refinamento das penas fica para o F.5, como o Eng. Rodrigo indicou ("vamos refinando").
-- S8 de referência (16h20): só a barra sai em azul; a linha de distribuição e os textos do ferro saem na pena das
-  cotas (nível 221, preto) na impressão (`documento_vista`), as barras cortadas (224) em preto, e as cotas do croqui
-  passaram ao nível 221.
-- Teste: `test_pilar_cinza_magro_em_linhas_e_ferro_azul_na_impressao`. Capturas `docs/capturas/P.6a-cores-impressao-antes.png`
-  e `-depois.png`.
+- Resultado da rodada CT-D1-0 do TQS (repassado pelo coordenador): desaprumo com ψ = 1 em todas as combinações,
+  inclusive com vento, em todos os pares de direção; Desaprumo n com a direção do Vento n.
+- `cargas.py`: as opções horizontais passam a ser (vento, desaprumo) com todos os pares; o vento segue como ação
+  variável (γq ou γq·ψ0) e o desaprumo entra com γq·1,0 no ELU e 1,0 na característica; fora do serviço como antes.
+- `tqs/esforcos_fundacao.py`: título "Desaprumo (n)" sem ângulo é reconhecido e recebe a direção do "Vento (n)".
+- Testes: `test_desaprumo_com_psi_1_em_todos_os_pares` (conta à mão no cabeçalho) substitui o teste de pareamento pela
+  direção, que deixou de ser o critério; `test_desaprumo_herda_a_direcao_do_vento_de_mesmo_numero`.
+- Pendência: sinal de Mz (D-215, item 3), quando vier o ESFORCOS-ATUANTES de uma rodada.
 
----
+## 12/11/2026 — Q.6b: armadura de pele (laterais e topo) por Araújo (2012)
 
-## 12/11/2026 — P.6a Formato da família no detalhe da sapata (pedido do Eng. Rodrigo)
+- Pedido do Eng. Rodrigo em 12/11/2026: "armadura lateral siga o artigo do José Milton de Araújo" (PDF enviado na
+  thread, fica fora do repositório).
+- `estructo/fundacoes/blocos/pele.py`: procedimento da seção 7 do artigo (largura e espessura equivalentes, ΔT e ΔTcr,
+  malha de 2 cm²/m sem risco; com risco, As,min = ho·fctm(tr)/fyd e As de abertura de fissuras pelo CEB/90, adotando o
+  maior). `complementares.calcular` devolve `pele` para todo bloco; consumo de cimento 400 kg/m³ e wk 0,2 mm como
+  hipóteses (D-241).
+- Testes: `tests/test_blocos_pele.py` (contas à mão dos exemplos 1 e 2, com os valores arredondados do artigo como
+  conferência) e o caso no `test_blocos_complementares.py`.
+- Pendências: consumo de cimento e wk nos critérios do edifício; mostrar no visualizador (Q.8b) e detalhar no DXF (Q.9).
 
-- Pedido do Eng. Rodrigo (12/11/2026, com o DXF `armadura-S1.dxf` do SapataCalc): o detalhe de armadura da sapata não
-  saía igual ao da referência. Comparação: quantidades, comprimentos, espaçamentos, trechos e coordenadas já eram iguais
-  (N1 31 C/9,5 C=276, N2 19 C/10,5 C=374, resumo 157 m e 151 kgf); a diferença era só de formato.
-- Corrigido (opção «formato da família» da D-149, ligada na aplicação de sapata e de viga alavanca):
-  - faixa de distribuição com setas abertas e traços nas pontas e o texto «31 N1 C/9,5» do lado de fora;
-  - chamada completa da barra no croqui («31 N1 ø 12,5 C/9,5 C=276») e vírgula decimal;
-  - ponto cheio na chamada da planta;
-  - título «S1» a 4,8 mm com «(ESCALA 1:50)», títulos de corte a 2,8 mm e letras de corte a 2,4 mm;
-  - tabela de ferros no modelo do app (cabeçalho de três linhas com COMPRIMENTO UNIT/TOTAL e unidades, linha do
-    elemento, números à direita) e resumo de aço («RESUMO DE AÇO», linha de unidades, «Peso Total 50A = 151 kgf»
-    dentro da grade, sem linha de perdas), com as medidas do DXF de referência;
-  - nota «Aço CA 50».
-  - `ferro_desenho` (`formato`), `relacao_ferros` (`TabelaFerros.formato`, `desenho_tabela_familia`,
-    `desenho_resumo_familia`), `sapata_desenho`, `alavanca_desenho`, `dxf_documento` e a vista 2D. O formato do
-    Estructo continua o padrão dos outros desenhos.
-- Diferenças que ficam (D-157): a fonte (Arial no app, Romans no Estructo) e a nota «Envoltória das combinações de
-  cálculo», que depende do cálculo da sapata (o Estructo ainda não dimensiona).
-- Testes: `test_formato_da_familia_como_o_dxf_de_referencia` e `test_tabelas_no_formato_da_familia` (oráculo: o DXF
-  de referência, sapata 200×300, h 90/50, ø 12,5) e os textos novos nos testes da sapata e da viga alavanca.
-- Capturas: `docs/capturas/P.6a-formato-familia-antes.png`, `-depois.png` e `-referencia.png`.
-- Pendências (revisão): o DXF reaberto traz as tabelas no formato da família mas os ferros no do Estructo (o formato
-  do documento não vai no XDATA); documento de sapata gravado antes desta mudança abre no formato do Estructo até o
-  primeiro campo alterado.
+## 12/11/2026 — D-240 respondida
 
----
+- VALIDADO por Eng. Rodrigo em 12/11/2026: "d-240: mantenha a atual". O nó da estaca com dois ou mais tirantes segue
+  como CTT (fcd2); o aviso do `nos.py` passa a citar critério do projeto em vez de hipótese.
 
-## 12/11/2026 — P.6a4d2c Viga alavanca: janela e ribbon
+## 12/11/2026 — Q.6a: armaduras complementares e pressão de contato sob o pilar
 
-- `estructo_ui/janelas/alavanca.py`: `JanelaAlavanca`, como a da sapata: geometria (cm), pilares P1 e P2, aço, fck,
-  escala (1:25 ou 1:50), arranjo da viga (ø, barras do topo e do fundo, pele, costura, estribos dos dois trechos com
-  os ramos), da sapata de divisa (principal e distribuição) e a sapata do P2 opcional (B, L, h, malhas; o pilar dela é
-  sempre o P2 da viga, centrado). Cada campo refaz pelo `alavanca_desenho.refazer`, com desfazer; dado inválido não
-  muda o desenho. Abrir, salvar, exportar DXF. Ribbon: Armaduras › Editor › Aplicações › Viga alavanca, com a dica.
-- Testes: 6 em `tests/test_janela_alavanca.py`. Captura `docs/capturas/P.6a4d2c-janela-alavanca.png`.
-- Pendente: P.6a5 [validação] (aguarda a D-149, a D-155 e a D-156).
-
-## 12/11/2026 — P.6a4d2b Viga alavanca: documento de desenho
-
-- `estructo/aplicacoes/alavanca_desenho.py`: documento "armadura_fundacao" no arranjo do SapataCalc
-  `desenho_alavanca`: planta de forma (divisa hachurada, sapatas, pilares, viga, cotas, as faixas da principal e da
-  distribuição da sapata de divisa) com o CORTE B-B (pelo P1) à direita e os croquis da sapata de divisa embaixo dele;
-  corte longitudinal (barras, estribos, zonas de estribos cotadas, marcas A e B, z) com os croquis das longitudinais
-  alinhados em x = c; CORTE A-A com as chamadas e os croquis do estribo e do grampo (`tipos_ferro`); a sapata do P2
-  (`sapata_desenho`) embaixo, sem as tabelas dela; tabela e resumo consolidados e notas. `alavanca.para_dict/de_dict`,
-  `validar_aplicacao`, `novo` e `refazer` (comando com desfazer, como a sapata).
-- D-156 (hipótese): um documento numa escala (1:25), sapata do P2 numerada depois da viga.
-- Testes: 12 em `tests/test_aplicacao_alavanca_desenho.py` (tabela 560/458/420/189/280/130 e S2 190/188 à mão,
-  faixas, níveis das barras, corte longitudinal, arranjo sem sobreposição, notas, cortes únicos, pilar da S2, S2 que
-  invade a S1, gravação e
-  refazer/desfazer, cotas legíveis). Captura `docs/capturas/P.6a4d2b-viga-alavanca.png`.
-- Revisão (1ª rodada, reprovada): a sapata do P2 repetia os títulos CORTE A-A e B-B e as marcas da viga; agora os
-  cortes dela são C-C e D-D (`sapata_desenho.documento(letras=...)`). O pilar da sapata do P2 diferente do P2 da viga
-  (nome ou lados) é recusado. Testes novos para os dois. 2ª rodada: o P2 fora do centro da S2 também é recusado
-  (a planta e o corte longitudinal desenham a S2 centrada no P2, como o SapataCalc).
-- Pendente: P.6a4d2c (janela e ribbon).
-
-## 12/11/2026 — P.6a4d2a Viga alavanca: posições
-
-- `estructo/aplicacoes/alavanca.py`: `AlavancaDados` (geometria da sapata de divisa com viga alavanca, como o
-  SapataCalc `alavanca`, e o arranjo do dimensionamento), `validar`, `detalhar` → posições na ordem do SapataCalc:
-  topo (pernas hv − 2c), fundo (gancho a 90°, perna max(8ø + D/2 + ø; 10ø) ≤ hv − 2c), pele (as duas faces),
-  costura (0,4·As, de c até B1 + ℓb em má aderência, `concreto.ancoragem.lb`), estribos fechados dos dois trechos
-  (⌈L1/s1⌉ + 1 redistribuídos em [c, B1] e ⌈L2/s2⌉ além), grampos dos ramos além de dois, principal ∥ A1 (pernas
-  h0 − 2c na inclinada) e distribuição ∥ B1 da sapata 1. Avisos de barra acima de 12 m.
-- Testes: 6 em `tests/test_aplicacao_alavanca.py` com oráculos à mão (C 560/458/198/88/280/130, costura 189 com
-  ℓb = 53,81 cm, zonas 15 + 15, validação).
-- Revisão (1ª rodada, reprovada): espaçamento de estribo minúsculo vindo de arquivo esgotava a memória; agora s ≤ ø
-  do estribo é recusado (limite físico: eles se tocam; o mínimo de norma fica com o dimensionamento). Avisos para
-  viga sem barras longitudinais e distribuição sem principal. Anotado: η1 = 1,00 do CA-60 em `ancoragem` é o lado
-  conservador (ℓb maior) se a costura em CA-60 for usada.
-- Pendente: P.6a4d2b (documento de desenho) e P.6a4d2c (janela).
-
-## 12/11/2026 — P.6a4d1 Estribos da sapata
-
-- `sapata.Estribos(ø, s, pares)`: a malha única de estribos (punção e cortante juntos) com os pares de ramos dados
-  pelo dimensionamento, como o SapataCalc (`design.malha_transversal`, `armacao._estribos`). Uma `PosicaoEstribo`
-  depois das de flexão: b = s + ø; h = altura − 2c no ponto (na trapezoidal a menor dos dois ramos, de 5 em 5 cm para
-  baixo, com `sapata.espessura`); gancho a 135° (ponta max(5ø; 5 cm) + arco no eixo com o pino da Tabela 9.2,
-  `gancho_estribo_cm`); C = 2(b + h) + 2 ganchos (médio na altura variável); massa estribo a estribo. Validação:
-  bitola nominal com pino, ramos a s em x ou em y, face no cobrimento, sem ramo repetido. Gravação em
-  `"estribos": [ø, s, [[x0, y0, x1, y1], ...]]`. `plataforma` passou para o domínio.
-- Desenho: na planta, o traço de cada estribo com os pontos dos ramos e a chamada curta junto ao mais afastado; nos
-  cortes, o estribo no plano inteiro e o ramo do que é atravessado; croqui do estribo (o `Ferro` com os ganchos da
-  ferramenta Estribo) com b, h (faixa na trapezoidal) e os ganchos. Janela: mantém os estribos do arquivo.
-- D-155 (hipótese): a tabela usa o comprimento do editor (153 cm no exemplo) e o domínio o do SapataCalc (150 cm).
-- Testes: 3 em `test_aplicacao_sapata.py` (b 16, h 50, gancho 9 = 5 + 0,375π × 3,2, C 150; trapezoidal: alturas
-  35 e 40, C médio 125; validação e gravação), 1 em `test_aplicacao_sapata_desenho.py` (traços, retângulos 0,158 ×
-  0,50 nos dois cortes, ramo atravessado, ferro e tabela) e 1 em `test_janela_sapata.py`.
-- Captura: `docs/capturas/P.6a4d1-sapata-estribos.png`.
-- Revisão (1ª rodada, reprovada): perto da borda da trapezoidal a altura do estribo, de 5 em 5 cm para baixo, caía a
-  zero e passava na validação (o desenho quebrava). Agora é recusada com a mensagem do estribo; teste com h0 = 0,12.
-  Anotado: o SapataCalc aceita estribo de 5 cm que não passa das camadas inferiores (não conferido aqui também).
-  Aprovada na 2ª rodada.
-- Pendente: P.6a4d2 (viga alavanca).
-
-## 12/11/2026 — P.6a4c Malha fora das faixas e malha no topo plano da plataforma
-
-- `sapata.Malha` ganha `coordenadas` (posições dadas pelo dimensionamento, m: a malha mínima da associada só fora
-  das faixas, SapataCalc E10), `trecho` (faixa de distribuição) e `vao` (comprimento da barra) da plataforma da
-  trapezoidal, como o SapataCalc: com `trecho` a malha superior da trapezoidal é detalhada (sem o aviso); com `vao`
-  a barra fica só no vão, centrada nele (`Posicao.centro`), perna pela altura h. Validação: uma posição por barra,
-  face dentro do cobrimento, trecho e vão crescentes dentro da base. Gravação: `[ø, n, s]` como antes ou
-  `[ø, n, s, {coordenadas, trecho, vao}]`.
-- Desenho: a barra da planta e o U do corte saem do centro da barra; a perna da barra da plataforma no corte vai até
-  h − c.
-- Janela: os campos da malha mantêm trecho, vão e posições que vieram do arquivo (as posições só enquanto n não
-  muda).
-- Editor (`ferro_desenho.representacao`): trechos que diferem menos de um ø empatam e a chamada vai no do meio (no
-  U de reta igual à perna ela ficava em pé na perna).
-- Testes: 3 em `test_aplicacao_sapata.py` (posições dadas: C = 290, −60 a 60 cm, validação pela face 1,94375 m;
-  plataforma: −134,5 a 150,5 cm, reta 70, perna 50, C = 170, centro 10 cm; gravação), 2 em
-  `test_aplicacao_sapata_desenho.py` (barra de −0,25 a 0,45 m; chamada deitada) e 1 em `test_janela_sapata.py`.
-- Revisão (1ª rodada, reprovada): n barras a s podiam passar do trecho e da base sem erro (furo que vinha do P.6a1
-  na malha da base inteira, sem a outra malha para redistribuir). Agora `validar` confere a face da última barra
-  no cobrimento, com as mesmas coordenadas do detalhamento; teste com oráculo (trecho de 100 cm: 6 barras a 15
-  cabem, 7 não; L = 4,00, s = 13: 30 cabem, 31 não). 2ª rodada: a conta é a do arranjo, sem a folga das dobras
-  (com ela a redistribuição acomodava barras a mais e o "C/13" ficava falso); o teste cobre as duas malhas.
-  Consequência na janela: diminuir a base com um arranjo que não cabe nela é recusado com a mensagem; ajustar
-  barras ou espaçamento antes (dois testes de desenho passaram a usar o arranjo que cabe na base deles).
-- Captura: `docs/capturas/P.6a4c-sapata-associada-trapezoidal.png`.
-- Revisão aprovada na 3ª rodada. Menores anotados: o corte desenha a malha com trecho mesmo fora dele (o SapataCalc
-  faz igual); o trecho é conferido contra a base, não contra a plataforma (confia no dimensionamento).
-- Pendente: P.6a4d (estribos e viga alavanca); posições e trecho ainda sem campo próprio na janela (vêm do
-  arquivo, isto é, do dimensionamento da sapata quando ele entrar no Estructo).
-
+- `estructo/fundacoes/blocos/complementares.py`: malha de distribuição de 20 % das trações em cada direção
+  (22.7.4.1.2, total = Σ T·|u| dos tirantes inferiores tracionados, As = 0,20·T/fyd), exigência de suspensão
+  (22.7.4.1.3: distribuição acima de 25 % ou espaçamento entre estacas vizinhas acima de 3h), laterais e superior
+  obrigatórias com estacas colineares (22.7.4.1.5) e pressão de contato sob cada pilar (21.2.1, pedida pela 22.7.3):
+  σ máxima da flexão composta elástica ≤ fcd·√(Ac1/Ac0) ≤ 3,3·fcd, com Ac1 = pilar ampliado no próprio centroide
+  até o contorno do bloco.
+- Testes: `tests/test_blocos_complementares.py` (contas à mão no cabeçalho de cada teste).
+- Hipóteses conservadoras e lacunas da norma na D-241 (parcela de carga da suspensão, quantidade das laterais e da
+  superior, tensão não uniforme pela σ máxima, retângulo com lados em proporção maior que 2 sem aumento).
+- Pendências do Q.6: geotecnia G2 a G4, arranque na altura do bloco, fendilhamento, estaca tracionada, geometria
+  mínima, travamento (D-210), fissuração; mostrar o Q.6a no visualizador (Q.8b).
 ## 12/11/2026 — S.3c-3: molas G7 na fundação
 
 - No .GRE da Fundação (pasta privada), os 12 pilares têm Z = E·A/1,0 e giros com Σ = 1/1,0: lance fictício de 1,0 m

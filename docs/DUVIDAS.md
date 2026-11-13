@@ -256,7 +256,11 @@ Perguntas de produto ainda abertas no PLANEJAMENTO (seção 21): tipo de acesso 
   repassado à frente de pilares pelo coordenador em 12/11 20h37): com M_B abaixo do mínimo e M_A
   acima, o TQS calcula αb pela fórmula da 15.8.2 com M_B real e aplica o limite de 0,40; não usa αb = 1. É a
   leitura (2). U.5b: o padrão do código passa a `maior_extremo`; `qualquer_extremo` fica como opção.
-- Estado: caso d) respondido (leitura do TQS). Fica aberta a parte "M1d,mín altera MB" (caso D1-3b, ainda a rodar).
+- D1-3b (12/11/2026, rodado no TQS V22, regra conferida pela frente TQS nos αb do P4): com "Altera MB", o TQS soma
+  o mínimo ao M_B no sentido do M_A (sinais opostos: M_B + mín; mesmo sinal com |M_B| < mín: o mínimo) antes da
+  fórmula, com αb = 1 se |M_A| < mín e limites 0,40 e 1,0. U.5c: opção `altera_mb_tqs` de paridade; o padrão do
+  Estructo é "Não altera".
+- Estado: Respondida (caso d) pela leitura do TQS; "Altera MB" como opção de paridade).
 
 ## D-226 — Seções de verificação do lance (aberta, 12/11/2026, U.9)
 

@@ -143,3 +143,22 @@ def test_pilar_esbelto_limites_da_emenda():
         assert r.lam == pytest.approx(207.85, rel=1e-4)
         assert r.gama_n1 == pytest.approx(1.4846, rel=1e-4)
         assert r.exige_fluencia and r.exige_metodo_geral and not r.dispensa
+
+
+def test_alfa_b_altera_mb_opcional():
+    """Critério opcional de paridade "M1d,mín altera MB" (D-227, D1-3b), à mão: o mínimo entra no M_B no sentido
+    do M_A antes de 0,6 + 0,4·M_B'/M_A (15.8.2), com os limites 0,40 e 1,0."""
+    # sinais opostos: M_B' = −10 + 21 = 11 → 0,6 + 0,4·11/25 = 0,776
+    assert alfa_b(25.0, -10.0, m_minimo=21.0, altera_mb_tqs=True) == pytest.approx(0.776)
+    # sinais opostos com |M_B| acima do mínimo também soma: −30 + 40 = 10 → 0,6 + 0,4·10/50 = 0,68
+    assert alfa_b(50.0, -30.0, m_minimo=40.0, altera_mb_tqs=True) == pytest.approx(0.68)
+    # mesmo sinal com |M_B| < mínimo: M_B' = 21 → 0,6 + 0,4·21/25 = 0,936
+    assert alfa_b(25.0, 5.0, m_minimo=21.0, altera_mb_tqs=True) == pytest.approx(0.936)
+    # mesmo sinal com |M_B| ≥ mínimo: não muda (0,6 + 0,4·22/25 = 0,952)
+    assert alfa_b(25.0, 22.0, m_minimo=21.0, altera_mb_tqs=True) == pytest.approx(0.952)
+    # M_A negativo: o sentido é o de M_A (10 − 21 = −11; −11/−25 = 0,44 → 0,776)
+    assert alfa_b(-25.0, 10.0, m_minimo=21.0, altera_mb_tqs=True) == pytest.approx(0.776)
+    # padrão: não altera
+    assert alfa_b(25.0, -10.0, m_minimo=21.0) == pytest.approx(0.44)
+    # M_A abaixo do mínimo continua αb = 1 (caso d)
+    assert alfa_b(15.0, -10.0, m_minimo=21.0, altera_mb_tqs=True) == 1.0

@@ -47,7 +47,7 @@ CASO_D_MAIOR_EXTREMO = "maior_extremo"         # padrão (D-227, leitura do TQS)
 
 
 def alfa_b(m_a: float, m_b: float, *, cargas_transversais: bool = False, balanco: bool = False,
-           m_minimo: float = 0.0, caso_d: str = CASO_D_MAIOR_EXTREMO) -> float:
+           m_minimo: float = 0.0, caso_d: str = CASO_D_MAIOR_EXTREMO, altera_mb_tqs: bool = False) -> float:
     """αb da 15.8.2.
 
     `m_a` e `m_b` são os momentos de 1ª ordem nos extremos, com sinal no sentido do diagrama: mesmo sinal quando
@@ -57,6 +57,9 @@ def alfa_b(m_a: float, m_b: float, *, cargas_transversais: bool = False, balanco
     abaixo do mínimo, como o TQS V22 faz (D-227, respondida pelo caso D1-3 dos roteiros CT-D: com M_B abaixo e
     M_A acima do mínimo, αb sai da fórmula e o limite 0,40 se aplica); a leitura mais conservadora (qualquer
     extremo abaixo do mínimo) fica como opção.
+    `altera_mb_tqs` (critério opcional de paridade com o TQS, "M1d,mín altera MB", D-227, caso D1-3b; o padrão é não
+    alterar): antes da fórmula, o mínimo entra no M_B no sentido do M_A. Com sinais opostos, M_B' = M_B + M1d,mín
+    (no sentido de M_A), qualquer que seja |M_B|; com o mesmo sinal e |M_B| < mínimo, M_B' = M1d,mín; senão M_B.
     """
     if caso_d not in (CASO_D_QUALQUER_EXTREMO, CASO_D_MAIOR_EXTREMO):
         raise ValueError(f"caso_d desconhecido: {caso_d}")
@@ -67,6 +70,12 @@ def alfa_b(m_a: float, m_b: float, *, cargas_transversais: bool = False, balanco
     abaixo = abs(m_b) < m_minimo if caso_d == CASO_D_QUALQUER_EXTREMO else abs(m_a) < m_minimo
     if abaixo or m_a == 0.0:
         return 1.0
+    if altera_mb_tqs:
+        s_a = math.copysign(1.0, m_a)
+        if m_b * m_a < 0.0:
+            m_b = m_b + s_a * m_minimo
+        elif abs(m_b) < m_minimo:
+            m_b = s_a * m_minimo
     razao = m_b / m_a                            # positivo se tracionam a mesma face
     return min(1.0, max(0.4, 0.60 + 0.40 * razao))
 
@@ -100,7 +109,7 @@ class EsbeltezDirecao:
 
 def analisar_direcao(*, nd: float, m_topo: float, m_base: float, h: float, inercia: float, area: float,
                      le: float, fcd: float, cargas_transversais: bool = False, balanco: bool = False,
-                     caso_d: str = CASO_D_MAIOR_EXTREMO) -> EsbeltezDirecao:
+                     caso_d: str = CASO_D_MAIOR_EXTREMO, altera_mb_tqs: bool = False) -> EsbeltezDirecao:
     """Esbeltez e dispensa numa direção. `m_topo` e `m_base` de 1ª ordem, sinal no sentido do diagrama (mesmo
     sinal = mesma face tracionada); `nd` positivo na compressão; `fcd` em kPa.
 
@@ -115,7 +124,7 @@ def analisar_direcao(*, nd: float, m_topo: float, m_base: float, h: float, inerc
     m_min = momento_minimo(nd, h)
     m_a = max(abs(m_topo), abs(m_base))
     ab = alfa_b(m_topo, m_base, cargas_transversais=cargas_transversais, balanco=balanco, m_minimo=m_min,
-                caso_d=caso_d)
+                caso_d=caso_d, altera_mb_tqs=altera_mb_tqs)
     m_a_ef = max(m_a, m_min)
     e1_h = (m_a / nd) / h
     l1 = lambda_1(e1_h, ab)

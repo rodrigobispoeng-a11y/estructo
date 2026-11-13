@@ -5753,6 +5753,30 @@ class JanelaPrincipal(QMainWindow):
         for p in self._plantas():
             p.confirma_selecao = False
 
+    def calcular_bloco_selecionado(self, esforcos: dict | None = None):
+        """Q.8b1: Fundações › Calcular bloco com um bloco selecionado na planta: abre a janela de cálculo do bloco do
+        modelo (geometria do modelo, esforços por pilar e caso, visualizador). Devolve a janela (ou None)."""
+        from estructo.fundacoes.blocos.criterios import parametros
+        from estructo_ui.blocos.calculo_modelo import JanelaBlocoDoModelo
+        e = self._edificio_de_trabalho()
+        ids = set(self._ids_do_modelo())
+        achado = next(((pav, b) for pav in (e.pavimentos if e else []) for b in pav.blocos if b.id in ids), None)
+        if achado is None:
+            self.statusBar().showMessage("Selecione um bloco na planta para calcular", 5000)
+            return None
+        pav, bloco = achado
+        try:
+            from estructo.analitico.combinacoes import coeficientes_do_projeto
+            janela = JanelaBlocoDoModelo(e, pav.id, bloco,
+                                         parametros(self.projeto.criterios, e.norma, edificio=e.id, elemento=bloco.id),
+                                         esforcos, coeficientes=coeficientes_do_projeto(self.projeto, e))
+        except ValueError as erro:
+            self.statusBar().showMessage(f"{bloco.nome}: {erro}", 6000)
+            return None
+        self._janela_bloco = janela
+        janela.show()
+        return janela
+
     def abrir_calculadora_bloco(self) -> None:
         """P.12c: calculadora de bloco sobre estacas isolado, em janela própria (não altera o modelo)."""
         from estructo_ui.blocos.calculadora import CalculadoraBloco
@@ -5780,6 +5804,7 @@ class JanelaPrincipal(QMainWindow):
         r.definir_acao("projeto.materiais", self.editar_materiais)
         r.definir_acao("projeto.secoes", self.editar_secoes)
         r.definir_acao("projeto.criterios", self.editar_criterios)
+        r.definir_acao("fundacoes.calcular_bloco", self.calcular_bloco_selecionado)       # Q.8b1
         r.definir_acao("calculadora.bloco", self.abrir_calculadora_bloco)                # P.12c
         r.definir_acao("fundacoes.associar_pilares", self.iniciar_associar_pilares)       # 13/11/2026
         r.definir_acao("modelagem.fundacao", self.lancar_bloco)                          # Q.2b2

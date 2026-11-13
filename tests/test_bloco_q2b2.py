@@ -342,3 +342,64 @@ def test_arrastar_e_girar_o_bloco_na_planta(janela_planta):
     assert fund.blocos[0].angulo == pytest.approx(math.pi / 2)
     assert janela.desfazer_modelo() and janela.desfazer_modelo()
     assert fund.blocos[0].origem == pytest.approx((x0, y0)) and fund.blocos[0].angulo == pytest.approx(0.0)
+
+
+def test_calcular_bloco_do_modelo(janela_planta):
+    """Q.8b1: com o bloco selecionado, Fundações › Calcular bloco abre a janela com a geometria do modelo e uma linha
+    por pilar e caso; os esforços digitados (unidades de apresentação) viram kN na borda; Calcular abre o visualizador.
+    Sem bloco selecionado, avisa."""
+    from estructo import unidades as un
+    janela, planta, ed, _tipo = janela_planta
+    fund = next(p for p in ed.pavimentos if p.nome == "Fundação")
+    janela.barra_topo.pavimento.setCurrentIndex(janela.barra_topo.pavimento.findData(fund.id))
+    p1, p2 = (next(p for p in ed.pilares if p.nome == n) for n in ("P1", "P2"))
+    janela._selecionar_do_3d(frozenset())
+    assert janela.calcular_bloco_selecionado() is None
+    assert "selecione um bloco" in janela.statusBar().currentMessage().lower()
+    assert janela.lancar_bloco(lambda d: (d.n.setCurrentIndex(list(ar.CATALOGO).index(6)), True)[1])
+    janela._selecionar_do_3d(frozenset({p1.id, p2.id}))
+    assert janela.concluir_bloco()
+    (b,) = fund.blocos
+    janela._selecionar_do_3d(frozenset({b.id}))
+    from estructo.fundacoes.blocos.contrato import Esforcos
+    j = janela.calcular_bloco_selecionado({(p1.id, "G"): Esforcos(N=900.0), (p2.id, "G"): Esforcos(N=700.0)})
+    assert j is not None and j.tabela.rowCount() == 2 * 4
+    assert {p.id for p in j.contrato.pilares} == {"P1", "P2"} and len(j.contrato.estacas) == 6   # pelo nome
+    assert j.visualizador is not None                                 # com esforços, já calcula
+    (g,) = [c for c in j.casos() if c.nome == "G"]
+    assert g.esforcos["P1"].N == pytest.approx(900.0) and g.esforcos["P2"].N == pytest.approx(700.0)
+    uf = j.unidades["forca"]
+    assert uf == "tf"                                                 # padrão do projeto (tf na tela)
+    i = next(k for k, (pid, _n, caso) in enumerate(j.linhas) if pid == "P1" and caso[0] == "Q")
+    j.tabela.item(i, 0).setText("100")
+    (q,) = [c for c in j.casos() if c.nome == "Q"]
+    assert q.esforcos["P1"].N == pytest.approx(980.665)                # 100 tf × 9,80665 kN/tf (à mão)
+    assert j.calcular()
+    j.close()
+
+
+def test_calcular_bloco_usa_gama_e_psi_do_projeto(janela_planta):
+    """Revisão do Q.8b1: as combinações da janela usam γf e ψ dos critérios do projeto (D-215). Com γf = 1,5 e
+    ψ0 = 0,5: ELU1 de G = 1000 e Q = 400 kN → N = 1,5·1000 + 1,5·400 = 2100 kN; a ELU com o vento principal leva
+    1,5·0,5·400 = 300 kN de Q (à mão)."""
+    from estructo.fundacoes.blocos.contrato import Esforcos
+    from estructo.modelo import Criterio
+    janela, planta, ed, _tipo = janela_planta
+    fund = next(p for p in ed.pavimentos if p.nome == "Fundação")
+    janela.barra_topo.pavimento.setCurrentIndex(janela.barra_topo.pavimento.findData(fund.id))
+    p1 = next(p for p in ed.pilares if p.nome == "P1")
+    janela.projeto.criterios += [Criterio("gama_f", 1.5), Criterio("psi0_variavel", 0.5)]
+    assert janela.lancar_bloco(lambda d: True)
+    janela._selecionar_do_3d(frozenset({p1.id}))
+    assert janela.concluir_bloco()
+    janela._selecionar_do_3d(frozenset({fund.blocos[0].id}))
+    j = janela.calcular_bloco_selecionado({(p1.id, "G"): Esforcos(N=1000.0), (p1.id, "Q"): Esforcos(N=400.0),
+                                           (p1.id, "Vento 0°"): Esforcos(Vx=10.0)})
+    combs = j.visualizador.combinacoes
+    elu1 = next(c for c in combs if c.nome == "ELU1")
+    assert elu1.carregamento.esforcos["P1"].N == pytest.approx(2100.0)
+    fatores = [dict((p.caso, p.fator) for p in c.parcelas) for c in combs if c.finalidade == "ELU"]
+    vento_principal = [f for f in fatores if f.get("G") == pytest.approx(1.5) and f.get("Vento 0°") == pytest.approx(1.5)]
+    com_q = [f["Q"] for f in vento_principal if "Q" in f]
+    assert com_q and all(q == pytest.approx(0.75) for q in com_q)         # 1,5 · ψ0 = 1,5 · 0,5 (à mão)
+    j.close()

@@ -61,6 +61,7 @@ def tipo_de_apoio(tipo_do_elemento: str) -> str:
 EXTREMOS_APOIO_ESCADA = ("Início", "Fim", "Patamar")
 LIGACOES_APOIO_ESCADA = ("Articulada", "Engastada")
 LADOS_VIGA_ESCADA = ("Esquerdo", "Direito")
+AJUSTES_PISO = ("Último", "Primeiro")          # K.10l: o piso que fica com a sobra da linha de subida
 # Conforto do degrau pela fórmula de Blondel, 2e + p (decisão do Eng. Rodrigo em 12/11/2026 14h59), sobre o degrau
 # acabado; faixa padrão a da NBR 9050 (rotas acessíveis, escadas), de 0,63 a 0,65 m, até a resposta sobre a faixa (D-116)
 BLONDEL_MIN, BLONDEL_MAX = 0.63, 0.65   # m; padrões dos critérios escadas_blondel_* (K.10j); a verificação com o critério
@@ -329,6 +330,9 @@ class Escada:
     # quanto o topo da viga passa acima do topo de cada degrau no começo dele; a viga sobe para comportar os degraus.
     degraus_com_espelho: bool | None = None
     posicao_degraus: float = 0.0
+    # K.10l (pedido de 13/11/2026 14h32): `piso` é o dos degraus normais (múltiplo de 5 cm no lançamento); a sobra da
+    # linha de subida vai para o primeiro ou o último piso (`escadas.pisos`)
+    ajuste_piso: str = "Último"
     # K.10a (pedido de 13/11/2026 12h02): níveis onde a escada nasce (pé) e morre (topo), vinculados a um pavimento
     # (`estructo.modelo.niveis`); definidos, `desnivel_inicio` e `desnivel_fim` são derivados. None = os desníveis
     # continuam dados do usuário, como antes
@@ -1643,6 +1647,8 @@ def validar_escada(e: Escada, base: str) -> list:
     elif getattr(e, "degraus_com_espelho", None) not in (None, True, False):
         p.append(Problema(ERRO, f"{base}.degraus_com_espelho", f"{nome}: degraus com espelho deve ser sim, não ou o "
                                                                 "padrão do tipo."))
+    elif getattr(e, "ajuste_piso", "Último") not in escadas.AJUSTES_PISO:
+        p.append(Problema(ERRO, f"{base}.ajuste_piso", f"{nome}: o piso de ajuste deve ser o primeiro ou o último."))
     elif not (_finito(getattr(e, "posicao_degraus", 0.0)) and getattr(e, "posicao_degraus", 0.0) >= 0):
         p.append(Problema(ERRO, f"{base}.posicao_degraus", f"{nome}: a posição dos degraus em relação à viga deve ser "
                                                             "um número de 0 para cima."))
@@ -1661,10 +1667,13 @@ def validar_escada(e: Escada, base: str) -> list:
         elif n >= 2 and min(escadas.espelhos_de_concreto(e)) <= 1e-6:
             p.append(Problema(ERRO, f"{base}.camada_degraus", f"{nome}: com essas camadas o primeiro ou o último espelho "
                                                                "de concreto fica sem altura."))
-        elif not p and _positivo(e.piso) and n > 1 and abs(escadas.comprimento(e) - (n - 1) * e.piso) > escadas.TOL_PISO:
-            p.append(Problema(AVISO, f"{base}.pontos", f"{nome}: linha de subida de {escadas.comprimento(e):.3f} m, "
-                                                        f"diferente de {n - 1} pisos de {e.piso * 100:g} cm "
-                                                        f"({(n - 1) * e.piso:.3f} m)."))
+        elif (not p and _positivo(e.piso) and n > 2 and abs(escadas.comprimento(e) - (n - 1) * e.piso) > escadas.TOL_PISO
+              and escadas.ajuste_do_piso(e) is None):
+            # K.10l: a sobra vai para o piso de ajuste; só avisa quando a linha não comporta os n − 2 pisos normais
+            p.append(Problema(AVISO, f"{base}.pontos", f"{nome}: linha de subida de {escadas.comprimento(e):.3f} m não "
+                                                        f"comporta {n - 2} pisos de {e.piso * 100:g} cm e o de ajuste; "
+                                                        "os pisos ficam divididos igualmente."
+                                                        .replace(".", ",", 1)))
     if (not any(x.severidade == ERRO for x in p) and e.tipo == "Balanço" and _positivo(e.espelho)
             and _positivo(e.piso) and escadas.altura_minima_da_viga(e) > float(e.viga_h) + 1e-9):
         def cm(v):

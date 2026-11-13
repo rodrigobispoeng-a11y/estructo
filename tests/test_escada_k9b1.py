@@ -94,12 +94,15 @@ def test_validacao(campo, valor, trecho):
     assert any(trecho in p.mensagem for p in _problemas(proj)), [p.mensagem for p in _problemas(proj)]
 
 
-def test_comprimento_diferente_dos_pisos_e_aviso():
-    """Linha de subida de 2,10 m com 7 pisos de 0,28 (1,96): aviso, não erro (o lance pode ter piso de chegada maior)."""
+def test_comprimento_diferente_dos_pisos_vai_para_o_ajuste():
+    """Linha de subida de 2,10 m com pisos de 0,28: K.10l (pedido de 13/11/2026 14h32) a sobra vai para o último piso,
+    6 × 0,28 = 1,68 e o de ajuste 2,10 − 1,68 = 0,42, sem erro nem aviso de linha (antes, K.9b1, era aviso)."""
+    from estructo.modelo import escadas as esc
     proj, _ed, _tipo, e1 = _com_escada()
     e1.pontos = [(5.0, 0.6), (7.10, 0.6)]
     assert not _problemas(proj)
-    assert any("7 pisos de 28 cm" in p.mensagem for p in _problemas(proj, AVISO))
+    assert esc.pisos(e1) == pytest.approx([0.28] * 6 + [0.42])
+    assert not any("pisos" in p.mensagem for p in _problemas(proj, AVISO))
 
 
 def test_gravado_e_lido(tmp_path):

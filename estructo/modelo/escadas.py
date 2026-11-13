@@ -103,7 +103,8 @@ def altura_minima_da_viga(e) -> float:
     if tipo(e) != "Balanço":
         return 0.0
     vertical = float(e.espelho) + float(getattr(e, "posicao_degraus", 0.0) or 0.0) + espessura_do_degrau(e)
-    return vertical / um_sobre_cos(e)
+    # K.10l: com piso de ajuste, vale o trecho de menor inclinação (o maior cos α pede a maior h_v)
+    return vertical / min(u for _s0, _s1, u in trechos_da_linha(e))
 
 
 def altura_da_viga(e) -> float:
@@ -116,6 +117,8 @@ def volume_da_viga(e) -> float:
     h = `altura_da_viga` (K.10g)."""
     if tipo(e) not in ("Espinha de peixe", "Balanço"):
         return 0.0
+    if ajuste_do_piso(e) is not None:                # K.10l: a viga segue a poligonal (perfil exato)
+        return float(e.viga_b) * area_do_perfil(perfil_da_viga(e, 0.0))
     return float(e.viga_b) * altura_da_viga(e) * comprimento(e) * um_sobre_cos(e)
 
 
@@ -141,12 +144,19 @@ def volume(e) -> float:
       projeção (os cantos convexo e côncavo de cada degrau se compensam);
     - espinha de peixe e balanço (K.10g): degraus sem espelho (padrão, placas h × L × b) ou com espelho (maciços,
       decisão de 12/11/2026 14h58 para a espinha: e × L × b), mais a viga inclinada (`volume_da_viga`) e, na espinha
-      sem espelho, os triângulos de ligação das placas com a viga (`volume_dos_triangulos`, K.10k)."""
+      sem espelho, os triângulos de ligação das placas com a viga (`volume_dos_triangulos`, K.10k).
+    K.10l: com piso de ajuste, a lisa e a viga pelo perfil exato (`perfil_da_lisa`, `perfil_da_viga`) e a plissada
+    h × (e + p_k) por degrau."""
     t = tipo(e)
+    ajuste = ajuste_do_piso(e) is not None          # K.10l: com piso de ajuste, pela geometria de cada degrau
     if t == "Plissada":
+        if ajuste:
+            return float(e.espessura) * (len(pisos(e)) * float(e.espelho) + comprimento(e)) * float(e.largura)
         return float(e.espessura) * (float(e.espelho) + float(e.piso)) / float(e.piso) * area_projetada(e)
     if t in ("Espinha de peixe", "Balanço"):
         return espessura_do_degrau(e) * area_projetada(e) + volume_da_viga(e) + volume_dos_triangulos(e)
+    if ajuste:
+        return area_do_perfil(perfil_da_lisa(e)) * float(e.largura)
     return espessura_media(e) * area_projetada(e)
 
 
@@ -169,20 +179,132 @@ def contorno(e) -> list[tuple[float, float]]:
     return [(x0 - nx, y0 - ny), (x1 - nx, y1 - ny), (x1 + nx, y1 + ny), (x0 + nx, y0 + ny)]
 
 
+AJUSTES_PISO = ("Último", "Primeiro")       # K.10l (o mesmo de `elementos.AJUSTES_PISO`)
+
+
+def ajuste_do_piso(e) -> float | None:
+    """m (K.10l): a sobra a = L − (n − 2)·p que vai para o piso de ajuste, ou None quando não há ajuste: a linha fecha
+    com os n − 1 pisos a `TOL_PISO` (todos iguais, como antes) ou não comporta n − 2 pisos (a ≤ 0; a validação avisa
+    e os pisos ficam divididos igualmente)."""
+    n = numero_de_espelhos(e)
+    if n < 3:
+        return None
+    L, p = comprimento(e), float(e.piso)
+    if abs(L - (n - 1) * p) <= TOL_PISO:
+        return None
+    a = L - (n - 2) * p
+    return a if a > TOL_PISO else None
+
+
+def pisos(e) -> list[float]:
+    """m (K.10l): os n − 1 pisos do pé ao topo. Com ajuste, n − 2 pisos de `piso` e o de ajuste (`ajuste_piso`:
+    o último, padrão, ou o primeiro) com a sobra; sem ajuste, a linha dividida igualmente."""
+    n = numero_de_espelhos(e)
+    if n < 2:
+        return []
+    a = ajuste_do_piso(e)
+    if a is None:
+        return [comprimento(e) / (n - 1)] * (n - 1)
+    normais = [float(e.piso)] * (n - 2)
+    return [a] + normais if getattr(e, "ajuste_piso", "Último") == "Primeiro" else normais + [a]
+
+
+def inicios_dos_pisos(e) -> list[float]:
+    """m: s_k, o começo de cada piso na linha de subida, e o fim (s_{n−1} = L): n valores."""
+    s, saida = 0.0, [0.0]
+    for p in pisos(e):
+        s += p
+        saida.append(s)
+    if saida:
+        saida[-1] = comprimento(e)
+    return saida
+
+
+def trechos_da_linha(e) -> list[tuple[float, float, float]]:
+    """K.10l: a linha dos degraus (a poligonal pelos cantos (s_k, k·e)) em trechos de mesma inclinação: (s0, s1,
+    1/cos α do trecho). Sem ajuste, um trecho só com 1/cos α = `um_sobre_cos` (tg α = espelho / piso, como antes); com
+    ajuste, o trecho dos pisos normais e o do piso de ajuste (tg α = e / a)."""
+    a = ajuste_do_piso(e)
+    L = comprimento(e)
+    if a is None:
+        return [(0.0, L, um_sobre_cos(e))]
+    u_a = math.sqrt(1.0 + (float(e.espelho) / a) ** 2)
+    if getattr(e, "ajuste_piso", "Último") == "Primeiro":
+        return [(0.0, a, u_a), (a, L, um_sobre_cos(e))]
+    return [(0.0, L - a, um_sobre_cos(e)), (L - a, L, u_a)]
+
+
+def fundo_da_linha(e, z0: float, vertical) -> list[tuple[float, float]]:
+    """K.10l: a poligonal paralela à linha dos degraus (que passa em (s_k, z0 + k·e)), abaixo dela; em cada trecho a
+    distância vertical é `vertical(1/cos α)` (h/cos α para a espessura h na perpendicular). Dois trechos: as duas retas
+    se cortam em s* (onde as alturas verticais se igualam). Pontos (s, z) de s = 0 a s = L."""
+    esp = float(e.espelho)
+    trechos = trechos_da_linha(e)
+    s_k = inicios_dos_pisos(e)
+
+    def reta(s0, s1, u):
+        k0 = min(range(len(s_k)), key=lambda i: abs(s_k[i] - s0))
+        k1 = min(range(len(s_k)), key=lambda i: abs(s_k[i] - s1))
+        m = (k1 - k0) * esp / (s1 - s0)
+        c = z0 + k0 * esp - m * s0 - vertical(u)
+        return m, c
+    retas = [reta(*t) for t in trechos]
+    pontos = [(0.0, retas[0][1])]
+    for (m1, c1), (m2, c2) in zip(retas, retas[1:]):
+        s = (c2 - c1) / (m1 - m2) if abs(m1 - m2) > 1e-12 else trechos[0][1]
+        pontos.append((s, m1 * s + c1))
+    m, c = retas[-1]
+    L = comprimento(e)
+    pontos.append((L, m * L + c))
+    return pontos
+
+
+def perfil_da_lisa(e, pe: float = 0.0) -> list[tuple[float, float]]:
+    """K.9b7/K.10l: perfil (s, z) da lisa, anti-horário: o fundo (`fundo_da_linha` a h na perpendicular) e os degraus
+    em cima (piso k de s_k a s_{k+1} na cota pé + (k + 1)·e, espelhos verticais)."""
+    h, esp = float(e.espessura), float(e.espelho)
+    s_k = inicios_dos_pisos(e)
+    n_deg = len(s_k) - 1
+    perfil = fundo_da_linha(e, pe, lambda u: h * u)
+    perfil.append((s_k[-1], pe + n_deg * esp))
+    for k in range(n_deg - 1, -1, -1):             # do topo para o pé: fim do piso k, começo do piso k
+        perfil += [(s_k[k + 1], pe + (k + 1) * esp), (s_k[k], pe + (k + 1) * esp)]
+    limpo = []
+    for q in perfil:
+        if not limpo or math.dist(q, limpo[-1]) > 1e-9:
+            limpo.append(q)
+    return limpo[:-1] if math.dist(limpo[0], limpo[-1]) <= 1e-9 else limpo
+
+
+def perfil_da_viga(e, topo0: float) -> list[tuple[float, float]]:
+    """K.9b8/K.10l: perfil (s, z) da viga inclinada da espinha e do balanço: topo na poligonal (s_k, topo0 + k·e),
+    fundo a h_v na perpendicular (`altura_da_viga`) de cada trecho."""
+    hv, esp = altura_da_viga(e), float(e.espelho)
+    s_k = inicios_dos_pisos(e)
+    topo = [(s, topo0 + k * esp) for k, s in enumerate(s_k)]
+    retas = [(s0, s1) for s0, s1, _u in trechos_da_linha(e)]
+    cantos = [topo[0]] + [q for q in topo[1:-1] if any(abs(q[0] - s1) <= 1e-9 for _s0, s1 in retas[:-1])] + [topo[-1]]
+    return fundo_da_linha(e, topo0, lambda u: hv * u) + cantos[::-1]
+
+
+def area_do_perfil(perfil) -> float:
+    return abs(sum(x0 * y1 - x1 * y0 for (x0, y0), (x1, y1) in zip(perfil, perfil[1:] + perfil[:1]))) / 2
+
+
 def degraus(e) -> list[tuple[list[tuple[float, float]], int]]:
-    """Os n − 1 degraus em planta, do pé ao topo: (retângulo, k), cada um com o piso dividido igualmente pelo
-    comprimento da linha de subida (que a validação confere com os pisos)."""
+    """Os n − 1 degraus em planta, do pé ao topo: (retângulo, k), cada um com o seu piso (`pisos`, K.10l: os normais e
+    o de ajuste; sem ajuste, a linha dividida igualmente)."""
     n = numero_de_espelhos(e)
     if n < 2:
         return []
     (x0, y0), _ = e.pontos
     ux, uy = direcao(e)
-    passo = comprimento(e) / (n - 1)
+    s_k = inicios_dos_pisos(e)
     nx, ny = -uy * e.largura / 2, ux * e.largura / 2
     saida = []
     for k in range(n - 1):
-        a = (x0 + ux * passo * k, y0 + uy * passo * k)
-        b = (x0 + ux * passo * (k + 1), y0 + uy * passo * (k + 1))
+        a = (x0 + ux * s_k[k], y0 + uy * s_k[k])
+        b = (x0 + ux * s_k[k + 1], y0 + uy * s_k[k + 1])
         saida.append(([(a[0] - nx, a[1] - ny), (b[0] - nx, b[1] - ny), (b[0] + nx, b[1] + ny), (a[0] + nx, a[1] + ny)],
                       k))
     return saida
@@ -302,12 +424,13 @@ def subidas_do_lancamento(edificio, nivel_inicio, nivel_fim) -> list[float]:
 
 
 CRITERIOS_CONFORTO = ("escadas_blondel_min", "escadas_blondel_max", "escadas_espelho_min", "escadas_espelho_max",
-                      "escadas_piso_min", "escadas_piso_max")
+                      "escadas_piso_min", "escadas_piso_max", "escadas_modulo_piso")
 
 
 def limites_de_conforto(projeto=None, edificio=None, elemento: str | None = None) -> dict[str, float]:
     """K.10j: as faixas de conforto dos critérios (Central de critérios, categoria Escadas) no ponto; sem projeto, os
-    padrões do catálogo. Chaves sem o prefixo: blondel_min, blondel_max, espelho_min, espelho_max, piso_min, piso_max."""
+    padrões do catálogo. Chaves sem o prefixo: blondel_min, blondel_max, espelho_min, espelho_max, piso_min, piso_max e
+    modulo_piso (K.10l)."""
     from estructo import criterios as cr
     saida = {}
     for chave in CRITERIOS_CONFORTO:
@@ -322,28 +445,44 @@ def limites_de_conforto(projeto=None, edificio=None, elemento: str | None = None
 
 
 def degraus_por_conforto(subida: float, comprimento_linha: float, limites: dict | None = None) -> tuple[int, float, float, bool]:
-    """K.10j (pedido de 13/11/2026 14h22): (n espelhos, espelho, piso, atende) para a subida e a linha de subida dadas
-    (os dois pontos clicados ficam): e = subida / n e p = comprimento / (n − 1). Escolhe o n que atende às três faixas
-    (Blondel 2e + p, espelho e piso); havendo mais de um, o de 2e + p mais perto do meio da faixa. Nenhum atende: o de
-    menor soma das distâncias às faixas (m), e `atende` False (a validação avisa)."""
-    lim = limites or limites_de_conforto()
+    """K.10j e K.10l (pedidos de 13/11/2026 14h22 e 14h32): (n espelhos, espelho, piso, atende) para a subida e a linha
+    de subida dadas (os dois pontos clicados ficam). O espelho fecha a subida (e = subida / n, pode ser quebrado); o
+    piso é múltiplo do módulo (5 cm, critério `escadas_modulo_piso`); dos n − 1 pisos, n − 2 têm o piso e o de ajuste
+    (primeiro ou último, `pisos`) fica com a sobra a = L − (n − 2)·p, que tem de ser positiva. Ordem de escolha:
+    1) a soma das distâncias de 2e + p, e e p às faixas (0 = atende); 2) a distância do ajuste à faixa do piso (o
+    ajuste mais perto de um piso normal); 3) 2e + p mais perto do meio da faixa. Os pesos iguais em 1) são hipótese
+    (as três faixas em metros, somadas). `atende` diz se os degraus normais ficam nas três faixas (o ajuste fora da
+    faixa vira aviso na Central)."""
+    lim = {**limites_de_conforto(), **(limites or {})}
     if subida <= 0 or comprimento_linha <= 0:
         raise ValueError("subida e linha de subida precisam ser positivas")
+    modulo = float(lim.get("modulo_piso") or 0.05)
 
     def fora(v, a, b):
         return max(a - v, 0.0, v - b)
     meio = (lim["blondel_min"] + lim["blondel_max"]) / 2
+    multiplos = range(max(1, math.floor((lim["piso_min"] - modulo) / modulo)),
+                      math.ceil((lim["piso_max"] + modulo) / modulo) + 1)
     melhor = None
     n_max = max(3, int(subida / 0.05) + 2)                 # espelho de 5 cm é o menor que faz sentido procurar
     for n in range(2, n_max + 1):
-        e, p = subida / n, comprimento_linha / (n - 1)
-        b = 2 * e + p
-        desvio = (fora(b, lim["blondel_min"], lim["blondel_max"]) + fora(e, lim["espelho_min"], lim["espelho_max"])
-                  + fora(p, lim["piso_min"], lim["piso_max"]))
-        chave = (round(desvio, 12), abs(b - meio))
-        if melhor is None or chave < melhor[0]:
-            melhor = (chave, n, e, p)
-    (desvio, _d), n, e, p = melhor
+        e = subida / n
+        for m in multiplos:
+            p = round(m * modulo, 9)
+            ajuste = comprimento_linha - (n - 2) * p
+            if ajuste <= 1e-6:
+                continue
+            if n == 2:
+                p = ajuste                                 # um piso só: a linha toda
+            b = 2 * e + p
+            desvio = (fora(b, lim["blondel_min"], lim["blondel_max"]) + fora(e, lim["espelho_min"], lim["espelho_max"])
+                      + fora(p, lim["piso_min"], lim["piso_max"]))
+            chave = (round(desvio, 12), round(fora(ajuste, lim["piso_min"], lim["piso_max"]), 12), abs(b - meio))
+            if melhor is None or chave < melhor[0]:
+                melhor = (chave, n, e, p)
+    if melhor is None:
+        raise ValueError("a linha de subida não comporta os degraus")
+    (desvio, _a, _d), n, e, p = melhor
     return n, e, p, desvio <= 1e-12
 
 
@@ -351,7 +490,8 @@ def campos_do_lancamento(edificio, nivel_inicio, nivel_fim, pe, topo, apoios=(),
     """K.10h: campos da escada lançada pelo diálogo (pavimento ou nível auxiliar onde nasce e onde morre) e pelos dois
     cliques. A escada pertence à planta onde morre (`pavimento`, como no K.9b3: o topo no nível dela); o nível do fim
     guarda pavimento None (a própria planta). Espelho e piso pelo conforto (`degraus_por_conforto`, K.10j): o espelho
-    fecha a subida exato e os pisos cabem na linha. Os desníveis saem dos níveis (`niveis.cota`, ocorrência 1)."""
+    fecha a subida exato e os pisos são múltiplos de 5 cm, com a sobra na última pisada (K.10l, `ajuste_piso`). Os
+    desníveis saem dos níveis (`niveis.cota`, ocorrência 1)."""
     from dataclasses import replace
     from estructo.modelo import niveis as nv
     pe, topo = (float(pe[0]), float(pe[1])), (float(topo[0]), float(topo[1]))

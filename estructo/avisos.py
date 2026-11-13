@@ -147,6 +147,10 @@ def avisos_das_escadas(projeto, edificio) -> list[Aviso]:
                 fora.append(f"espelho {_cm(espelho)} cm (faixa {_cm(lim['espelho_min'])} a {_cm(lim['espelho_max'])})")
             if not lim["piso_min"] - 1e-9 <= piso <= lim["piso_max"] + 1e-9:
                 fora.append(f"piso {_cm(piso)} cm (faixa {_cm(lim['piso_min'])} a {_cm(lim['piso_max'])})")
+            ajuste = esc.ajuste_do_piso(e)               # K.10l: a sobra da linha no primeiro ou último piso
+            if ajuste is not None and not lim["piso_min"] - 1e-9 <= ajuste <= lim["piso_max"] + 1e-9:
+                fora.append(f"piso de ajuste ({e.ajuste_piso.lower()}) {_cm(ajuste)} cm "
+                            f"(faixa {_cm(lim['piso_min'])} a {_cm(lim['piso_max'])})")
             if fora:
                 pts = e.pontos if len(e.pontos) == 2 else [(0.0, 0.0), (0.0, 0.0)]
                 meio = ((pts[0][0] + pts[1][0]) / 2, (pts[0][1] + pts[1][1]) / 2)

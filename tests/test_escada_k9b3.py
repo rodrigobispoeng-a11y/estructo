@@ -108,9 +108,9 @@ def test_ferramenta_escada_por_dois_cliques(janela_planta, tmp_path):
     assert planta.comando != "escada"
     assert (e1.nome, e1.pontos) == ("E1", [(30.0, 40.0), (34.5, 40.0)])
     assert (e1.desnivel_inicio, e1.desnivel_fim) == (pytest.approx(2.88), 0.0)
-    # K.10j (13/11/2026): pela janela os degraus saem do conforto. 2,88 em 4,50: n = 16 → 0,18/0,30, B 0,66 (fora
-    # 0,01); n = 17 → 0,169412/0,28125, B 0,620074 (fora 0,009926; espelho e piso dentro): fica 17
-    assert (e1.espelho, e1.piso) == (pytest.approx(2.88 / 17), pytest.approx(4.5 / 16))
+    # K.10j/K.10l (13/11/2026): pela janela os degraus saem do conforto, piso múltiplo de 5 cm (oráculo em
+    # test_escada_k10j: 2,88 em 4,50 → 16 espelhos de 0,18 e pisos de 0,30, B 0,66, fora por 0,01; a sobra é 0,30)
+    assert (e1.espelho, e1.piso) == (pytest.approx(0.18), pytest.approx(0.30))
     assert any(f.tipo == "Escada" and f.elemento_id == e1.id for f in planta.figuras)
     assert [i for i in planta.cena.items() if i.data(1) == "linhas_escada"]
     lido = arquivo.abrir(arquivo.salvar(janela.projeto, tmp_path / "e.estr"))

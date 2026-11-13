@@ -103,7 +103,10 @@ def test_campos_do_lancamento():
     assert campos["pavimento"] == "TER"
     assert campos["nivel_inicio"] == N("FUN", 0.0) and campos["nivel_fim"] == N(None, 0.0, auxiliar=1)
     assert (campos["desnivel_inicio"], campos["desnivel_fim"]) == pytest.approx((3.0, 1.5))
-    assert campos["espelho"] == pytest.approx(1.5 / 9) and campos["piso"] == pytest.approx(0.28)
+    # K.10l (pedido de 13/11/2026 14h32): piso múltiplo de 5 cm; 2e + 0,30 na faixa 0,63–0,65 → e de 0,165 a 0,175 →
+    # n = 1,5/e de 8,57 a 9,09 → 9 espelhos de 1,5/9 = 0,1667 (2e + p = 0,6333); 8 pisos: 7 de 0,30 (2,10) e o último
+    # de ajuste com 2,24 − 2,10 = 0,14
+    assert campos["espelho"] == pytest.approx(1.5 / 9) and campos["piso"] == pytest.approx(0.30)
     assert campos["pontos"] == [(0.0, 0.0), (2.24, 0.0)] and len(campos["apoios"]) == 2
 
 
@@ -134,9 +137,10 @@ def test_fluxo_de_lancamento_com_apoios(janela_planta):
     (e1,) = tipo.escadas
     assert e1.tipo == "Espinha de peixe" and e1.pontos == [pytest.approx((4.5, 2.2)), pytest.approx((9.5, 2.2))]
     assert [(a.elemento_id, a.tipo, a.extremo) for a in e1.apoios] == [(v5.id, "Viga", "Início"), (v6.id, "Viga", "Fim")]
-    # K.10j: degraus pelo conforto (oráculo em test_escada_k10j: 2,88 em 5,00 → 17 espelhos de 0,169412, pisos 0,3125)
+    # K.10j/K.10l: degraus pelo conforto (oráculo em test_escada_k10l: 2,88 em 5,00 → 17 espelhos de 0,169412, 15
+    # pisos de 0,30 e o último de ajuste com 0,50)
     assert e1.desnivel_inicio == pytest.approx(2.88) and e1.espelho == pytest.approx(2.88 / 17)
-    assert e1.piso == pytest.approx(5.0 / 16)
+    assert e1.piso == pytest.approx(0.30) and esc.pisos(e1)[-1] == pytest.approx(0.50)
     assert planta.comando != "escada" and planta.fluxo_escada is None
     janela.pilha_desfazer.undo()
     assert tipo.escadas == []

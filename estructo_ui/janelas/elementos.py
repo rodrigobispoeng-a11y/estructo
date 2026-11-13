@@ -505,6 +505,10 @@ DESCRICAO_ESCADA = DescricaoObjeto("Escada", "escada", (
                 minimo_inclusivo=False, casas=2),
     Propriedade("piso", "Piso", "Degraus", NUMERO, grandeza="dimensao_secao", minimo=0.0, minimo_inclusivo=False,
                 casas=2),
+    Propriedade("ajuste_piso", "Piso de ajuste", "Degraus", ESCOLHA, opcoes=_opcoes(el.AJUSTES_PISO),
+                ajuda="K.10l: a sobra da linha de subida (L − (n − 2) × piso) vai para este piso; os outros ficam com o "
+                      "piso informado."),
+    Propriedade("piso_ajuste", "Piso de ajuste: largura", "Degraus", CALCULADO, calcular=lambda o: o.get("piso_ajuste")),
     Propriedade("espelhos", "Espelhos", "Degraus", CALCULADO, calcular=lambda o: o.get("espelhos")),
     Propriedade("desnivel_inicio", "Desnível do pé", "Níveis", NUMERO, grandeza="dimensao_secao", casas=1,
                 ajuda=AJUDA_DESNIVEL_ESCADA),
@@ -575,6 +579,12 @@ class AtributosEscada(_ComNiveis):
                 return "—"
         if chave == "comprimento":
             return f"{esc.comprimento(self.obj):.2f} m".replace(".", ",")
+        if chave == "piso_ajuste":                                      # K.10l
+            try:
+                a = esc.ajuste_do_piso(self.obj)
+            except (TypeError, ValueError, ZeroDivisionError):
+                return "—"
+            return "sem ajuste (pisos iguais)" if a is None else f"{a * 100:.1f} cm".replace(".", ",")
         if chave == "degraus_com_espelho" and self.obj.degraus_com_espelho is None:
             return ESPELHO_DO_TIPO                                      # K.10g: "Padrão do tipo"
         if chave == "altura_viga_usada":
@@ -600,7 +610,8 @@ class AtributosEscada(_ComNiveis):
 
     def campos_do_dominio(self, alteracoes: dict[str, Any]) -> dict[str, Any]:
         campos = self._niveis_para_o_dominio({k: v for k, v in alteracoes.items() if k not in (
-            "espelhos", "comprimento", "primeiro_concreto", "ultimo_concreto", "resumo_apoios", "altura_viga_usada")})
+            "espelhos", "comprimento", "primeiro_concreto", "ultimo_concreto", "resumo_apoios", "altura_viga_usada",
+            "piso_ajuste")})
         if campos.get("degraus_com_espelho") == ESPELHO_DO_TIPO:
             campos["degraus_com_espelho"] = None                         # K.10g: volta ao padrão do tipo
         return campos

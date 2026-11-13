@@ -466,6 +466,10 @@ CATALOGO: tuple[DefinicaoCriterio, ...] = (
                       "dimensao_secao", "NBR 9050:2020, 6.8.2", _B_ESC, _ESCADAS),
     DefinicaoCriterio("escadas_piso_max", "Escadas: piso máximo", "Escadas", 0.32, 0.20, 0.40,
                       "dimensao_secao", "NBR 9050:2020, 6.8.2", _B_ESC, _ESCADAS),
+    # K.10l (pedido de 13/11/2026 14h32 Cuiabá): a pisada do lançamento é sempre múltipla deste módulo; a sobra da
+    # linha de subida vai para a primeira ou a última pisada
+    DefinicaoCriterio("escadas_modulo_piso", "Escadas: módulo da pisada", "Escadas", 0.05, 0.005, 0.10,
+                      "dimensao_secao", "decisão do Eng. Rodrigo de 13/11/2026 (K.10l)", _B_ESC, _ESCADAS),
     # K.3d4: a folga fixa de 2 cm (D-56/K.3) vira critério; vale também para a vizinha da mesa da seção T no pórtico
     DefinicaoCriterio("grelha_folga_laje_viga",
                       "Grelha: folga além da meia largura da viga em que a ponta da barra de laje ainda liga nela",
@@ -641,7 +645,8 @@ _ELEMENTOS = {
     "bitolas_disponiveis": ("Armações", "Preferências do usuário"),   # P.8a
     "muros_gama_sat": ("Muros",),                                      # P.6c7c
     **{c: ("Escadas",) for c in ("escadas_blondel_min", "escadas_blondel_max", "escadas_espelho_min",
-                                 "escadas_espelho_max", "escadas_piso_min", "escadas_piso_max")},   # K.10j
+                                 "escadas_espelho_max", "escadas_piso_min", "escadas_piso_max",
+                                 "escadas_modulo_piso")},   # K.10j, K.10l
 }
 CATALOGO = tuple(DefinicaoCriterio(**{**d.__dict__, "elementos": _ELEMENTOS.get(d.chave, ("Gerais",))})
                  for d in CATALOGO)

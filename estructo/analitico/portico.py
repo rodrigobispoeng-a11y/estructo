@@ -709,7 +709,9 @@ class _Gerador:
     def diafragmas(self) -> None:
         """Q3 (a), D-61: por ocorrência de planta com laje, nó mestre no centroide das lajes (na cota da planta) e os nós
         das vigas e dos pilares da planta como escravos em UX, UY e RZ. Um corpo só (as juntas ainda não separam)."""
-        if self.p("portico_diafragma_mestre_escravo") < 0.5:
+        ligado = self.p("portico_diafragma_mestre_escravo") >= 0.5
+        travados = self.topos_travados()                   # S.7b4: nós do topo do muro presos pela laje
+        if not ligado and not travados:
             return
         ja_escravo: set[str] = set()
         # nó com apoio em UX, UY ou RZ não entra (restrição contraditória com o mestre, seção 10)
@@ -717,6 +719,8 @@ class _Gerador:
         pavs = {p.id: p for p in self.ed.pavimentos}
         for inst in self.instancias:                       # pela cota: o escravo fica no mestre da planta de baixo
             pav = pavs[inst.pavimento_id]
+            if not ligado and (pav.id, inst.indice) not in travados:
+                continue                                  # P16 na planta sem muro travado
             area = sx = sy = 0.0
             for laje in pav.lajes:
                 r = pt.ler(laje, pav.id, inst.indice)
@@ -735,6 +739,7 @@ class _Gerador:
                         and b.origem[0].elemento_id in vigas and b.origem[0].ocorrencia == inst.indice
                         for n in (b.no_i, b.no_j)}
             escravos |= {no for _p, no, _poli in self.pilares_no_nivel.get((pav.id, inst.indice), [])}
+            escravos |= travados.get((pav.id, inst.indice), set())
             com_apoio = escravos & apoiados
             if com_apoio:
                 self.aviso("K2-DIAFRAGMA", f"{pav.nome}: {len(com_apoio)} nó(s) com apoio fora do diafragma (o "
@@ -758,9 +763,41 @@ class _Gerador:
             if pav.aberturas:
                 self.aviso("K2-DIAFRAGMA", f"{pav.nome}: planta com aberturas; diafragma rígido por hipótese "
                            "(semirrígido fica a decidir, MODELO-ANALITICO 6.2)", pav.id)
-        if self._diafragmas:
+        if self._diafragmas and ligado:
             self.aviso("K2-DIAFRAGMA", "diafragma por nó mestre (Q3 (a), D-61): axial das vigas no plano do piso nulo "
                        "e restrição linear (rever com P-Δ no G09); o P16 fica desligado")
+        elif self._diafragmas:
+            self.aviso("S7-MURO-DIAFRAGMA", "diafragma por nó mestre só nas plantas em que a laje trava o topo de muro "
+                       "integrado (D-193 item 5, hipótese D-197): nelas o axial das vigas no plano do piso é nulo; nas "
+                       "outras vale o P16")
+
+    def topos_travados(self) -> dict[tuple[str, int], set[str]]:
+        """S.7b4 (D-193 item 5): a laje apoiada no muro integrado trava o topo do fuste pelo diafragma da planta. Um nó
+        do topo fica travado quando há laje maciça da ocorrência (fora de furo e abertura) a até
+        máx(t_base + t_topo, 3·t_topo − t_base)/4 + folga do nó, a distância da superfície média do fuste à face mais
+        afastada do topo (`muro_casca`: x_m = a + (t_base + t_topo)/4) mais a folga laje–viga da grelha; e o topo do
+        fuste está entre a cota da planta e o fundo dessa laje (0 ≤ dfs ≤ espessura). O resto do topo fica livre (em
+        balanço), com aviso. As etapas sem travamento (`EtapaMuro.travado_pela_laje`) entram no S.7g."""
+        saida: dict[tuple[str, int], set[str]] = {}
+        for pav, inst, m, topo in getattr(self, "_topos_muro", ()):
+            nivel, self._nivel = getattr(self, "_nivel", 0), 0
+            try:
+                lajes = self.lajes_do_nivel(pav, inst)
+            finally:
+                self._nivel = nivel
+            tb, tt, dfs = float(m.espessura_base), float(m.espessura_topo), float(m.dfs)
+            alcance = max(tb + tt, 3.0 * tt - tb) / 4.0 + self.p_pav("grelha_folga_laje_viga", pav) + pg.TOL
+            lajes = [(c, vazios) for laje, r, c, vazios in lajes
+                     if -pg.TOL <= dfs <= float(getattr(r, "espessura", laje.espessura)) + pg.TOL]
+            nos = [n for n in topo if any(_distancia_a_regiao(self.nos[n]["xyz"][:2], c, vazios) <= alcance
+                                          for c, vazios in lajes)]
+            if nos:
+                saida.setdefault((pav.id, inst.indice), set()).update(nos)
+            if len(nos) < len(topo):
+                parte = "sem laje apoiada" if not nos else f"travado pela laje em {len(nos)} de {len(topo)} nós"
+                self.aviso("S7-MURO-TOPO", f"muro {m.nome}: topo {parte}; o resto do topo fica livre, em balanço "
+                           "(D-193 item 5)", m.id)
+        return saida
 
     def p_el(self, chave: str, elemento_id: str) -> float:
         """Critério com escopo de elemento: o valor efetivo no elemento; diferente do edifício, vai aos parâmetros."""
@@ -813,13 +850,14 @@ class _Gerador:
                     self.cascas.append(replace(c, nos=tuple(novo[n] for n in c.nos), modificadores=mods))
                 for v in malha.vinculos:
                     self.vinculos.append(replace(v, no=novo[v.no]))
+                self._topos_muro.append((pav, inst, m, [novo[n] for n in malha.topo]))
                 if engastada:
                     self.aviso("S7-MURO-ENGASTE", f"muro {m.nome}: base engastada por opção (D-193 item 3: a base "
                                "sobre o solo é o padrão; o engaste muda a estabilidade)", m.id)
         if self.cascas:
             self.aviso("S7-MURO-PARCIAL", "muro integrado em cascas (S.7b3): a ligação no plano de vigas e pilares por "
-                       "elos na seção (S.7d), o travamento do topo pela laje (S.7b4) e o empuxo (S.7c) ainda não "
-                       "entram; o peso próprio entra")
+                       "elos na seção (S.7d) e o empuxo (S.7c) ainda não entram; o peso próprio e o travamento do topo "
+                       "pela laje (S.7b4) entram")
 
     def elos_de_encontro(self) -> None:
         por_ponto = defaultdict(list)
@@ -883,6 +921,7 @@ class _Gerador:
         from estructo.modelo import revisoes
         self._nos_de_encontro = {}
         self._diafragmas: list = []
+        self._topos_muro: list = []
         self.pilares()
         self.vigas()
         self.muros()
@@ -994,6 +1033,16 @@ def _abscissa(eixo, p) -> float:
 def _abscissa_no_meio(pontos, p) -> bool:
     s = _abscissa(pontos, p)
     return 1e-3 < s < pg.comprimento(pontos) - 1e-3
+
+
+def _distancia_a_regiao(p, contorno, vazios) -> float:
+    """Distância (m) do ponto à região do contorno sem os vazios: 0 dentro dela (ou na borda), senão a menor
+    distância às arestas do contorno e dos vazios."""
+    dentro = pg.ponto_no_poligono(p, contorno) != pg.FORA
+    if dentro and all(pg.ponto_no_poligono(p, v) != pg.DENTRO for v in vazios):
+        return 0.0
+    return min(pg.distancia_ponto_segmento(p, a, b) for poli in [contorno, *vazios]
+               for a, b in zip(poli, poli[1:] + poli[:1]))
 
 
 def _ponto_em(eixo, s) -> tuple[float, float]:

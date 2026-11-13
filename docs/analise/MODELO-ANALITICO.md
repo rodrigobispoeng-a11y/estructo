@@ -279,6 +279,11 @@ Proposta: (b) no perfil de validação contra o TQS e (a) disponível como alter
 mesmo snapshot dizendo qual foi usada. Plantas com grandes aberturas ficam com aviso para diafragma
 semirrígido (6.2), sem decisão automática.
 
+Muro integrado (S.7b4, D-193 item 5): a laje apoiada no muro trava o topo do fuste. Os nós do topo ao alcance de uma
+laje maciça da ocorrência entram como escravos do diafragma (a). Com o P16 em uso, a planta com muro travado recebe o
+diafragma (a) mesmo assim, e as outras seguem com o P16 (hipótese D-197, aviso `S7-MURO-DIAFRAGMA`). O topo sem laje
+ao alcance fica livre, com aviso `S7-MURO-TOPO`.
+
 ## 7. Grelha do pavimento e transferência ao pórtico (Modelo IV)
 
 Por instância de planta (as repetições do tipo sem exceção compartilham a grelha; com exceção, a

@@ -793,14 +793,17 @@ Arrastar uma vista para a folha cria viewport vivo; o usuário ativa, cota, anot
 - **Duplo clique** num elemento da folha abre a edição dele; ao voltar, a folha e a relação de aço se atualizam.
 - Pranchas de **cortes e perspectivas** a partir do 3D, com estilo por tipo de elemento, arestas, linhas ocultas e transparência.
 
-[v0.16] **Fluxo de edição e emissão pedido em 13/11/2026** (`docs/interface/PEDIDOS-13-11-2026.md`, DOC-15 a DOC-21):
+[v0.16] **Fluxo de edição e emissão pedido em 13/11/2026** (`docs/interface/PEDIDOS-13-11-2026.md`, DOC-15 a DOC-23):
 o processamento global gera os detalhes de armadura no projeto, mostrados na árvore em pastas por pavimento e categoria,
 com miniaturas; duplo clique na miniatura abre o editor de armaduras do elemento; o botão **Verificar** marca o elemento
 como verificado e detalhado; a folha nasce vazia, recebe os detalhes puxados por pavimento e a tabela geral de aço, e ao
 ser salva fica **«aguardando emissão»**; **Emitir** converte todas as folhas (fôrmas e armaduras) nos formatos
 escolhidos (DXF, PDF e, depois do ADR do G03, DWG). As folhas ficam ligadas ao modelador e aos detalhes: qualquer
 edição muda a folha para **«atualizar detalhamento»**, com sinal vermelho; ao atualizar e confirmar, a revisão é
-gerada automaticamente com a descrição dos elementos alterados.
+gerada automaticamente com a descrição dos elementos alterados. O elemento ou a fôrma verificado (símbolo verde) ganha
+um cadeado na miniatura; reabrir e editar segue normal, mas ao concluir um aviso diz que o elemento já foi editado e
+emitido, e salvar gera revisão na prancha emitida; a janela de emissão tem uma opção, desligada por padrão e com aviso,
+para emitir sem gerar revisão (DOC-22, DOC-23).
 
 Estados documentais: em elaboração, desatualizado, revisado, emitido. Um pacote contém revisões de modelo, critérios, resultados, dimensionamento, barras, colisões, vistas, templates, fontes e exportadores, com arquivos, hashes e relatório de pendências. Alterações posteriores não modificam o pacote. Estudo, revisão e executivo têm perfis de bloqueio explícitos (seção 7.5).
 
@@ -1195,6 +1198,6 @@ Fontes consultadas em 04/11/2026; regras e limites normativos dependem dos texto
 | 0.13 | 12/11/2026 | Dimensionamento e detalhamento de lajes como frente própria (11.6, gate G10L, CT-25, risco R12, ROADMAP fase L, D-130 a D-133) |
 | 0.14 | 12/11/2026 | Blocos sobre estacas como frente própria (11.7, gate G10B, ADR-0010 proposto, ROADMAP fase Q, D-200 a D-211) |
 | 0.15 | 12/11/2026 | Motor de pilares como frente própria (11.8, gate G10P, ADR-0011 proposto, ROADMAP fase U, D-220 a D-234) |
-| 0.16 | 13/11/2026 | Fluxo de edição de armaduras e emissão pedido por Rodrigo (13.6, DOC-15 a DOC-21, ROADMAP P.7g e P.7i a P.7l) |
+| 0.16 | 13/11/2026 | Fluxo de edição de armaduras e emissão pedido por Rodrigo (13.6, DOC-15 a DOC-23, ROADMAP P.7g e P.7i a P.7l) |
 
 Atualizar este arquivo quando houver decisão de produto, resultado de benchmark, conclusão de gate ou mudança de escopo. Registrar realizado e planejado separadamente; decisões detalhadas vão para o registro D-xx/ADR, não para este texto.

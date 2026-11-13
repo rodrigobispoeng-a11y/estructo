@@ -607,7 +607,15 @@ dos apps da família como referência de aceite. Só DXF até o ADR da bibliotec
   - [ ] P.7d Relação e resumo do aço da prancha a partir dos detalhes nela
   - [ ] P.7e Montagem automática pelos critérios da D.2O.3 (empacotamento, ordenação, caderno)
   - [ ] P.7f Saída da folha: DXF multiescala e PDF vetorial
-  - [ ] P.7g Estado «Atualizar» das folhas quando um detalhe emitido muda (G.7)
+  - [ ] P.7g Estado «atualizar detalhamento» (sinal vermelho) das folhas de fôrmas e de armaduras quando o modelador ou
+    um detalhe muda; ao atualizar e confirmar, revisão automática com os elementos alterados (G.7; DOC-20, DOC-21)
+  - [ ] P.7i Árvore do edifício: detalhes de armadura em pastas por pavimento e categoria, com miniaturas; duplo clique
+    abre o editor de armaduras do elemento (DOC-15, DOC-16)
+  - [ ] P.7j Botão Verificar no editor: elemento verificado e detalhado (ciclo da 13.2; DOC-17)
+  - [ ] P.7k Lista de emissão: folha vazia, puxar detalhes por pavimento, tabela geral de aço, salvar como «aguardando
+    emissão» (DOC-18)
+  - [ ] P.7l Emitir: todas as folhas (fôrmas e armaduras) nos formatos escolhidos, DXF e PDF; DWG depois do ADR do G03
+    (DOC-19, D-264)
   - [ ] P.7h [validação] Prancha de sapatas e vigas alavanca montada e emitida, conferida pelo Eng. Rodrigo
 - A aplicação de lajes fica na Fase L (L.8), pelo tamanho da frente (pedido de 12/11/2026).
 

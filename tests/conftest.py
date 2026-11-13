@@ -9,6 +9,15 @@ import pytest  # noqa: E402
 from PySide6.QtCore import QSettings
 
 
+@pytest.fixture(scope="session", autouse=True)
+def tema_do_aplicativo(qapp):
+    """Como o app.py: o tema claro (estilo Fusion, fonte e folha de estilo) vale desde o primeiro teste. Antes cada
+    teste herdava o tema de quem o aplicou por último (13/11/2026: com os testes em paralelo, o caminho de pastas
+    em test_rotulos_inteiros não encurtava no Windows porque nenhum teste anterior do processo tinha aplicado o tema)."""
+    from estructo_ui.tema.qt import aplicar_tema
+    aplicar_tema(qapp, "claro")
+
+
 @pytest.fixture(autouse=True)
 def configuracoes_isoladas(tmp_path, monkeypatch):
     """Nenhum teste grava no layout real do usuário (registro do Windows)."""
@@ -77,15 +86,11 @@ TESTES_LENTOS = {
 }
 
 
-# Testes que dependem do laço de eventos do Qt e falham com pytest-xdist no Windows (Predator, 13/11/2026: o QTimer
-# do Despachante do MCP às vezes não dispara em 20 s, em testes diferentes do arquivo a cada rodada; o caminho não
-# encurta depois do resize). Passam num processo só, então o CI roda estes num passo separado sem -n. Não deixam de
-# rodar. Um item é um teste ou um arquivo inteiro.
+# Testes que falham com pytest-xdist no Windows (Predator, 13/11/2026): o QTimer do Despachante do MCP às vezes não
+# dispara em 20 s, em testes diferentes do arquivo a cada rodada. Passam num processo só, então o CI roda estes num
+# passo separado sem -n. Não deixam de rodar. Um item é um teste ou um arquivo inteiro.
 TESTES_SERIAIS = {
     "tests/test_mcp_m2b.py",
-    # O teste do caminho só encurta o nome se um teste anterior do arquivo já abriu a JanelaPrincipal (tema e fonte
-    # da aplicação); sozinho no Windows ele falha. Por isso o arquivo inteiro, na ordem dele.
-    "tests/test_rotulos_inteiros.py",
 }
 
 

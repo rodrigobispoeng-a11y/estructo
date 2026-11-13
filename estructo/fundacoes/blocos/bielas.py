@@ -506,6 +506,24 @@ def montar(bloco: Bloco, carga: Carregamento, reacoes: ResultadoReacoes, beta: f
                       "arranque é verificada no Q.5f")
     for j in comprimidas:                                      # estaca sem biela: liga ao nó comprimido mais próximo
         if not any(b.j == j for b in barras):
+            # D-247 (opção C2 do estudo, provisória até a rodada de testes): estaca sob o pilar, com tg θ > 2 até nós
+            # do pilar, recebe a carga direta de todos esses nós (CRSI 2015, cap. 5: continuação do pilar). Não é
+            # biela inclinada da 22.3.1; a tensão é a da compressão localizada no nó (fcd1 junto ao pilar, 22.3.2;
+            # pressão de contato, 21.2), verificada pelo `nos.verificar` como nas bielas
+            diretos = []
+            for i in topos:
+                if nos[i].tipo != "pilar":
+                    continue
+                h = math.hypot(nos[j].xyz[0] - nos[i].xyz[0], nos[j].xyz[1] - nos[i].xyz[1])
+                if h < 1e-9 or (nos[i].xyz[2] - nos[j].xyz[2]) / h > TG_MAX + 1e-9:
+                    diretos.append(i)
+            if diretos:
+                barras += [Barra(i, j, "biela") for i in diretos]
+                donos = sorted({nos[i].dono for i in diretos})
+                avisos.append(f"estaca {nos[j].id} sob o pilar {', '.join(donos)}: carga direta de {len(diretos)} "
+                              "nó(s) do pilar (tg θ > 2), verificada como compressão localizada, não como biela da "
+                              "22.3.1 (D-247)")
+                continue
             dist = [(float(np.linalg.norm(np.array(nos[i].xyz[:2]) - np.array(nos[j].xyz[:2]))), i)
                     for i in topos]
             h, i = min(dist)

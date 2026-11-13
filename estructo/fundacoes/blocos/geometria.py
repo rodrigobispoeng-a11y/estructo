@@ -66,6 +66,10 @@ def eixos_principais(poligono) -> tuple[tuple[float, float], float]:
     ixx = g.ixx - g.a * cx * cx          # ∫x² em relação ao centroide
     iyy = g.iyy - g.a * cy * cy
     ixy = g.ixy - g.a * cx * cy
+    # seção sem direção principal (quadrado, círculo, polígono regular: ixx = iyy e ixy = 0): os eixos do bloco. Sem
+    # essa tolerância, o arredondamento decidia o ângulo (0° ou 45°, conforme a posição do quadrado; D-247)
+    if abs(ixy) <= 1e-9 * (ixx + iyy) and abs(ixx - iyy) <= 1e-9 * (ixx + iyy):
+        return (cx, cy), 0.0
     ang = 0.5 * math.atan2(2 * ixy, ixx - iyy)   # direção de maior ∫u² (maior "comprimento")
     return (cx, cy), ang
 

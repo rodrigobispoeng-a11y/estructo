@@ -133,6 +133,12 @@ def aplicar(edificio, dif: Diferenca) -> None:
     for e in sorted(dif.criados, key=lambda x: (x.tipo, x.pavimento_id, x.indice)):
         lista = _lista(edificio, e.tipo, e.pavimento_id)
         lista.insert(e.indice if 0 <= e.indice <= len(lista) else len(lista), e.objeto)
+    # P.6c7d e K.10a: o vínculo de nível é vivo; o que volta pelo desfazer (ou chega pelo refazer) é recalculado com as
+    # cotas atuais dos pavimentos, que podem ter mudado depois da ação (Dados do edifício, fora deste histórico)
+    from estructo.modelo.niveis import NIVEIS_DO_TIPO, sincronizar_elemento
+    for e in (*dif.alterados, *dif.criados):
+        if e.tipo in NIVEIS_DO_TIPO:
+            sincronizar_elemento(edificio, localizar(edificio, e.id)[3], e.pavimento_id)
 
 
 def reverter(edificio, dif: Diferenca) -> None:
@@ -148,6 +154,8 @@ def criar(edificio, objeto: Any, pavimento_id: str = "") -> Diferenca:
         pavimento_id = ""
     if tipo == "Pilar":
         el.sincronizar_lances(edificio, objeto)
+    if tipo == "Muro":                                  # P.6c7d: níveis vinculados
+        _preparar_niveis_e_apoios(edificio, objeto, pavimento_id, [])
     lista = _lista(edificio, tipo, pavimento_id)
     return Diferenca(f"Criar {objeto.nome}", edificio.id, criados=(Entrada(objeto.id, tipo, pavimento_id, len(lista), objeto),))
 
@@ -166,8 +174,19 @@ def alterar(edificio, ident: str, **campos: Any) -> Diferenca:
         depois.pontos = depois.pontos[:1]               # nível em vista não tem chamada (pedido de 11/11/2026 09h16)
     if tipo == "Pilar" and {"nasce_pavimento_id", "morre_pavimento_id"} & set(campos):
         el.sincronizar_lances(edificio, depois)
+    if tipo == "Muro":                                  # P.6c7d: níveis vinculados
+        _preparar_niveis_e_apoios(edificio, depois, pav_id, getattr(obj, "apoios", []))
     return Diferenca(f"Alterar {obj.nome}", edificio.id,
                      alterados=(Entrada(ident, tipo, pav_id, antes=copy.deepcopy(obj), depois=depois),))
+
+
+def _preparar_niveis_e_apoios(edificio, obj: Any, pavimento_id: str, apoios_antes: list) -> None:
+    """P.6c7d (no objeto novo ou no `depois`, antes da diferença): os níveis em dicionário (MCP) viram `NivelVinculado`
+    e os campos derivados saem sincronizados."""
+    from estructo.modelo.niveis import NIVEIS_DO_TIPO, nivel_do_dicionario, sincronizar_elemento
+    for campo, _derivado in NIVEIS_DO_TIPO[type(obj).__name__]:
+        setattr(obj, campo, nivel_do_dicionario(getattr(obj, campo)))
+    sincronizar_elemento(edificio, obj, pavimento_id)
 
 
 # J.1k (PLA-38): copiar e aplicar propriedades entre elementos do mesmo tipo. Ficam de fora a identidade, a posição

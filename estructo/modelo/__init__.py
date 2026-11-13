@@ -789,6 +789,8 @@ def _validar(projeto: Projeto) -> list[Problema]:
                 bm = f"{base}.pavimentos[{k}].muros[{j}]"
                 p.extend(validar_muro(muro, bm))
                 p.extend(validar_empuxo_do_muro(e, muro, bm, projeto))   # P.6c7: a sobreposição com o do edifício
+                from estructo.modelo.niveis import validar_niveis
+                p.extend(validar_niveis(e, muro, pav.id, bm))            # P.6c7d: níveis vinculados
                 if muro.nome and nomes_muros.count(muro.nome) > 1:
                     p.append(Problema(ERRO, f"{bm}.nome", f"{pav.nome}: nome de muro repetido ({muro.nome})."))
             from estructo.modelo.elementos import validar_furo_viga

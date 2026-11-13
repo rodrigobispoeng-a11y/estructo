@@ -47,6 +47,8 @@ import math
 from dataclasses import dataclass, field
 from typing import Any
 
+from estructo.modelo.niveis import NivelVinculado
+
 TIPOLOGIAS_MURO = ("L-INT", "L-EXT")
 LADOS_ATERRO = ("Esquerdo", "Direito")
 EMENDAS_MURO = ("Contínua", "Arranque")
@@ -146,6 +148,11 @@ class Muro:
     tensao_admissivel: float | None = None   # kPa (σadm)
     atrito_base: float | None = None    # rad: φ' do solo de fundação; atrito tg(2/3·φ'), Das cap. 8, como o MuroCalc
     etapas: list[EtapaMuro] = field(default_factory=list)   # P.6c7b: [] = uma etapa única, travada
+    # P.6c7d (pedido de 13/11/2026 11h59): níveis do topo do fuste e do fundo da base (cota de assentamento, sem o dente;
+    # o mesmo sentido de `altura`) vinculados a um pavimento (`estructo.modelo.niveis`). Definidos, `dfs` (topo) e
+    # `altura` (base) passam a ser derivados e acompanham o pavimento. None = `dfs` e `altura` dados, como antes
+    nivel_topo: NivelVinculado | None = None
+    nivel_base: NivelVinculado | None = None
     revisao: int = 0
     excecoes: dict[str, dict[str, Any]] = field(default_factory=dict)   # H.3
 
@@ -372,6 +379,10 @@ def construir_muro(dados: dict[str, Any], construir) -> Muro:
     if isinstance(bruto, dict):
         bruto.pop("arranjo", None)
         bruto = _etapas_do_arquivo(bruto, construir)
+        from estructo.modelo.niveis import nivel_do_dicionario       # P.6c7d: arquivo antigo sem os níveis abre igual
+        for campo in ("nivel_topo", "nivel_base"):
+            if isinstance(bruto.get(campo), dict):
+                bruto[campo] = nivel_do_dicionario(bruto[campo], construir, campo)
         if isinstance(bruto.get("excecoes"), dict):
             for k, exc in list(bruto["excecoes"].items()):
                 if isinstance(exc, dict):

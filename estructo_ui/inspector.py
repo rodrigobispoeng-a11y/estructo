@@ -201,6 +201,14 @@ class Inspector(QWidget):
         for chave in (fixos - travados) & set(self.campos):
             self.campos[chave].setEnabled(False)
             self.campos[chave].setToolTip("Não varia por ocorrência: edite em \"Todas (o tipo)\"")
+        # P.6c7d e K.10a: campos que o objeto bloqueia com o valor à vista (o derivado de um nível vinculado), com o motivo
+        bloqueados: dict[str, str] = {}
+        for o in self.objetos:
+            if hasattr(o, "bloqueados"):
+                bloqueados.update(o.bloqueados())
+        for chave in (set(bloqueados) - travados) & set(self.campos):
+            self.campos[chave].setEnabled(False)
+            self.campos[chave].setToolTip(bloqueados[chave])
         coluna.addStretch(1)
         self.rolagem.setWidget(conteudo)
         self.barra.show()

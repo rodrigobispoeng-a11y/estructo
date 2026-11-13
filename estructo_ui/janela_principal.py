@@ -1652,8 +1652,10 @@ class JanelaPrincipal(QMainWindow):
         from estructo.modelo import Escada, FuroViga, ObjetoVolumetria
         from estructo.modelo.muros import Muro
         if objetos and all(isinstance(o, Muro) for o in objetos):                 # P.6c2
-            self.inspector.mostrar(jel.DESCRICAO_MURO,
-                                   [jel.AtributosMuro(o, self._pavimento_do_objeto(o)) for o in objetos],
+            pares = [(o, self._pavimento_do_objeto(o)) for o in objetos]       # P.6c7d: com os níveis vinculados
+            ed = self._edificio_do_pavimento(pares[0][1])
+            self.inspector.mostrar(jel.com_pavimentos(jel.DESCRICAO_MURO, ed),
+                                   [jel.AtributosMuro(o, pav, self._edificio_do_pavimento(pav)) for o, pav in pares],
                                    objetos[0].nome)
             return
         if objetos and all(isinstance(o, Escada) for o in objetos):               # K.9b3
@@ -1678,6 +1680,10 @@ class JanelaPrincipal(QMainWindow):
         tipo = type(objetos[0]).__name__ if objetos else ""
         titulo = (f"{tipo} {objetos[0].nome}".strip() if len(objetos) == 1 else f"{len(objetos)} elementos")
         self.inspector.limpar(titulo, "Seleção de tipos diferentes: escolha um tipo para ver as propriedades.")
+
+    def _edificio_do_pavimento(self, pavimento):
+        return next((e for e in (self.projeto.edificios if self.projeto else ())
+                     if any(p is pavimento for p in e.pavimentos)), None) if pavimento is not None else None
 
     def _pavimento_do_objeto(self, objeto):
         for e in self.projeto.edificios if self.projeto else ():

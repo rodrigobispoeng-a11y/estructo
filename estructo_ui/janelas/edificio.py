@@ -166,6 +166,10 @@ class SubstituirEdificio(QUndoCommand):
                 _atualizar_por_id(getattr(self.alvo, nome), getattr(origem, nome))
             else:
                 setattr(self.alvo, nome, copy.deepcopy(getattr(origem, nome)))
+        # P.6c7d e K.10a: muros e escadas com nível vinculado acompanham as cotas e os pés-direitos novos (no desfazer,
+        # o estado de antes já é coerente e nada muda)
+        from estructo.modelo.niveis import sincronizar_niveis
+        sincronizar_niveis(self.alvo)
 
     def redo(self) -> None:
         self._aplicar(self.depois)

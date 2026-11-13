@@ -9,7 +9,7 @@ lista cada parâmetro com o que é preciso saber para compará-lo:
 
 - a chave e o grupo dele no gerenciador de critérios do TQS (`NGERCRIT.DAT`);
 - o arquivo de critério onde o TQS o guarda;
-- o valor padrão da instalação V22, que é a baseline principal;
+- o valor padrão da instalação V22 (a referência de paridade passou à V26.8.42 em 13/11/2026; conferir o padrão nela);
 - o efeito que ele tem;
 - o equivalente no Estructo;
 - o caso calibrador (CT-C) que o isola.

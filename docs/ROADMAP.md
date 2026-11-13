@@ -435,12 +435,20 @@ Nenhuma tela mostra esforço, deslocamento ou reação antes do ADR do solver (G
   entra no modelo global; opção por muro no modelador, D-193). Integrado: recebe vigas, pilares e lajes apoiados e entra
   no pórtico e na grelha. Não integrado: dimensionado isolado (motor do MuroCalc), sem afetar o pórtico. A interface e o
   campo do domínio são combinados com a frente do editor (P.6c).
-  - [ ] S.7z [validação] ADR-0012 elemento de casca plana (MITC4 + membrana com drilling, código próprio), proposto em
-    13/11/2026; base do S.7b e do K.9d
+  - [x] S.7z [validação] ADR-0012 elemento de casca plana (MITC4 + membrana com drilling, código próprio), aprovado pelo
+    Eng. Rodrigo em 13/11/2026; base do S.7b e do K.9d
+  - [x] S.7b0 Elemento `casca.Casca` no núcleo do solver (`estructo/analitico/solver/casca.py`): MITC4, membrana com
+    modos incompatíveis e drilling por penalidade, pressão nos nós, esforços por metro; oráculos de remendo (MacNeal e
+    Harder, também com ω ≠ 0), placas de Timoshenko apoiada e engastada (e em malha distorcida), placa em balanço sob
+    empuxo triangular (flecha, my e qy), viga-parede no plano, telhado de Scordelis-Lo, 6 modos de corpo rígido no
+    elemento distorcido e o comportamento do drilling com barra no plano
+  - [ ] S.7b1 Cascas no contrato do snapshot (`cascas`, `cargas_de_superficie`, conjunto de rigidez), resultados por
+    combinação e mecanismo localizado com GL de casca
   - [ ] S.7a Contrato com o editor: campo `Muro.integrado` (padrão sim, D-270 do editor), o que o modelador
     mostra e como a vista analítica desenha o muro integrado e o isolado
-  - [ ] S.7b Fuste no pórtico: discretização por faixas verticais (barras-parede ligadas por elos rígidos no nível de
-    cada piso, como o pilar-parede do U.11d) ou casca (ADR-0012, D-193); base realista como o MuroCalc: sapata
+  - [ ] S.7b Fuste no pórtico em casca (ADR-0012, D-193); barra que chega ao muro no plano dele (viga engastada,
+    pilar nascendo no muro) ligada por elos rígidos aos nós da parede na altura da seção, porque o drilling não
+    engasta (nota do S.7b0 no ADR-0012); base realista como o MuroCalc: sapata
     sobre molas verticais sem tração e mola horizontal no fundo, estacas por molas; engaste só como opção explícita;
     oráculo: parede em balanço e parede apoiada no topo com solução de livro, tensão no solo pela fórmula de Das
   - [ ] S.7c Empuxo como caso permanente próprio definido no editor do edifício, como o vento (D-193, item 4; tela

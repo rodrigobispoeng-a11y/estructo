@@ -491,6 +491,27 @@ def solidos_do_bloco(edificio, bloco, pavimento_id: str) -> list[Prisma]:
     return saida
 
 
+def solidos_do_muro(edificio, muro, pavimento_id: str) -> list[Prisma]:
+    """P.6c1: a varredura da seção do muro (concreto e dente) pela linha de referência, uma malha por ocorrência e por
+    polígono da seção (`modelo.muros.malha`); volume exato do poliedro. Cor cinza do concreto, como os outros."""
+    from estructo.modelo import muros as mu
+    from estructo.modelo import pavimento_tipo as pt
+    saida: list[Prisma] = []
+    for inst in _instancias(edificio, pavimento_id):
+        r = pt.ler(muro, pavimento_id, inst.indice)
+        try:
+            pecas = mu.malha(r, inst.cota)
+            planta = _anti_horario(mu.contorno_da_base(r))
+        except (TypeError, ValueError, ZeroDivisionError, IndexError):
+            continue
+        for nome, vert, tris, ares in pecas:
+            zs = [v[2] for v in vert]
+            saida.append(SolidoMalha(f"{muro.id}:{pavimento_id}:{inst.indice}:{nome}", muro.id, "Muro", pavimento_id,
+                                     inst.indice, planta, (), min(zs), max(zs), True, tuple(vert), tuple(tris),
+                                     tuple(ares), (0.72, 0.72, 0.72), 1.0, mu.volume_da_malha(vert, tris)))
+    return saida
+
+
 def solidos_do_elemento(edificio, ident: str) -> list[Prisma]:
     """Prismas de um elemento pelo ID (abertura: os da laje que a hospeda)."""
     for pilar in edificio.pilares:
@@ -509,6 +530,9 @@ def solidos_do_elemento(edificio, ident: str) -> list[Prisma]:
         for b in getattr(pav, "blocos", ()):
             if b.id == ident:
                 return solidos_do_bloco(edificio, b, pav.id)
+        for m in getattr(pav, "muros", ()):
+            if m.id == ident:
+                return solidos_do_muro(edificio, m, pav.id)
     return []
 
 
@@ -526,4 +550,6 @@ def solidos_do_edificio(edificio) -> dict[str, list[Prisma]]:
             saida[e.id] = solidos_da_escada(edificio, e, pav.id)
         for b in getattr(pav, "blocos", ()):             # Q.2b
             saida[b.id] = solidos_do_bloco(edificio, b, pav.id)
+        for m in getattr(pav, "muros", ()):              # P.6c1
+            saida[m.id] = solidos_do_muro(edificio, m, pav.id)
     return saida

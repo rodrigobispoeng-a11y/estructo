@@ -568,7 +568,7 @@ dos apps da família como referência de aceite. Só DXF até o ADR da bibliotec
     Estructo: lançado como uma viga, seção configurável, vista 3D e anotações
   - [ ] P.6c1 Muro no domínio: elemento `Muro` da planta (linha de lançamento como a viga, lado do aterro, seção em L
     configurável: L-INT/L-EXT, fuste reto ou trapezoidal, base com ponta e talão, dente opcional; desnível do topo;
-    arranjo das armaduras), arquivo, validação, comandos e desfazer, sólidos 3D e somatório (oráculo à mão)
+    arranjo das armaduras), arquivo, validação, comandos e desfazer, sólidos 3D e volume (oráculo à mão)
   - [ ] P.6c2 Lançamento: ferramenta Muro na planta (como a viga), desenho em planta, propriedades com a seção
     configurável e o esquema, título e anotações; captura
   - [ ] P.6c3 Posições do muro pelas regras do MuroCalc a partir do muro e do arranjo (oráculo: exemplo `lint` do app)

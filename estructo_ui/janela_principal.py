@@ -1560,7 +1560,7 @@ class JanelaPrincipal(QMainWindow):
         for e in self.projeto.edificios if self.projeto else ():
             for pav in e.pavimentos:
                 for lista in (pav.lajes, pav.aberturas, pav.bordos, pav.desenhos, pav.furos_viga, pav.volumetria,
-                              pav.escadas, pav.blocos):
+                              pav.escadas, pav.blocos, pav.muros):
                     obj = next((o for o in lista if o.id == ident), None)
                     if obj is not None:
                         return obj
@@ -1678,7 +1678,7 @@ class JanelaPrincipal(QMainWindow):
             for pav in e.pavimentos:
                 if any(x is objeto for x in (*pav.vigas, *pav.lajes, *pav.aberturas, *pav.bordos, *pav.desenhos,
                                              *pav.furos_viga, *pav.volumetria, *pav.escadas,
-                                             *pav.blocos)):
+                                             *pav.blocos, *pav.muros)):
                     return pav
         return None
 

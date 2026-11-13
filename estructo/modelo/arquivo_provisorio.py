@@ -23,6 +23,7 @@ from estructo.modelo.elementos import construir_bloco, construir_desenho, constr
 from estructo.modelo.elementos import construir_abertura, construir_bordo, construir_furo_viga, construir_laje, construir_pilar, construir_viga
 from estructo.modelo.titulos import PadraoTitulo
 from estructo.modelo.volumetria import construir_volumetria
+from estructo.modelo.muros import construir_muro
 from estructo.vistas import ModeloVista
 from estructo.estilo3d import construir_estilo
 from estructo.estilo_planta import construir_estilo_planta
@@ -76,6 +77,8 @@ def _com_vigas(pavimento: Any, caminho: str) -> Any:
                         for j, x in enumerate(pavimento.get("escadas", []))],
             "blocos": [construir_bloco(x, construtor(f"blocos[{j}]"))
                        for j, x in enumerate(pavimento.get("blocos", []))],
+            "muros": [construir_muro(x, construtor(f"muros[{j}]"))
+                      for j, x in enumerate(pavimento.get("muros", []))],
             "cortes": [_construir(CortePlanta, _corte_do_arquivo(c), f"{caminho}.cortes[{j}]")
                        for j, c in enumerate(pavimento.get("cortes", []))],
             "niveis_auxiliares": [_construir(NivelAuxiliar, n, f"{caminho}.niveis_auxiliares[{j}]")

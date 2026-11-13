@@ -1,0 +1,368 @@
+"""P.6c1 (D-158): muro de arrimo em L como elemento da planta, lançado como uma viga. Sem Qt e sem cálculo de esforço.
+
+O muro é uma polilinha em planta (`pontos`), a linha de referência, com a seção em L constante ao longo dela. A seção
+segue as convenções do MuroCalc (`murocalc/secao.py`, só leitura) para que as posições do P.6c3 saiam com os mesmos
+números do app:
+
+- coordenadas da seção: x horizontal apontando para o aterro, y para cima, origem na aresta inferior da base do lado
+  sem aterro; `ponta` (a do app) é o x da face livre do fuste; alturas a partir da face inferior da base;
+- base [0, B] × [0, h]; fuste de y = h a y = H, face livre vertical em x = a e face do aterro de x = a + t_base (pé) a
+  x = a + t_topo (topo): no fuste trapezoidal só a face do aterro inclina (D-08 do app); dente opcional
+  [p, p + w] × [−h_dente, 0];
+- L-INT: talão sob o aterro (a + t_base < B); L-EXT (divisa): sem talão (a + t_base = B);
+- linha de referência da planta (D-22 do app): L-INT na face livre do fuste (x = a); L-EXT na divisa (x = B, a face do
+  aterro no pé do fuste);
+- `lado_aterro` diz para que lado da linha, no sentido do primeiro para o último ponto, fica o aterro.
+
+O topo do fuste fica na cota da planta menos `dfs` (positivo para baixo, a convenção da viga). O arranjo das armaduras
+(Ø em mm e espaçamento em m de cada face) é dado pelo usuário (opção A da D-158): o Estructo não dimensiona o muro.
+O muro não entra no modelo de análise (pórtico e grelha) nem no somatório de cargas: é contenção, com fundação própria.
+"""
+from __future__ import annotations
+
+import math
+from dataclasses import dataclass, field
+from typing import Any
+
+TIPOLOGIAS_MURO = ("L-INT", "L-EXT")
+LADOS_ATERRO = ("Esquerdo", "Direito")
+EMENDAS_MURO = ("Contínua", "Arranque")
+TOL_SECAO = 1e-6           # m: a + t_base = B na divisa, como o `project.validate` do app
+# Ø nominais das barras (NBR 7480), mm
+BITOLAS_MURO = (5.0, 6.3, 8.0, 10.0, 12.5, 16.0, 20.0, 22.0, 25.0, 32.0, 40.0)
+
+
+def _novo_id() -> str:
+    from estructo.modelo.elementos import _novo_id as novo
+    return novo()
+
+
+@dataclass
+class BarrasMuro:
+    """Uma família de barras do arranjo: Ø (mm) e espaçamento (m)."""
+    diametro: float = 10.0
+    espacamento: float = 0.15
+
+
+@dataclass
+class ArranjoMuro:
+    """Arranjo das armaduras (os padrões são os do `project.new_reinforcement` do MuroCalc). `dente` None = dente sem
+    armadura informada. `altura_corte` (m acima do topo da base): as verticais da face do aterro alternam longa e curta,
+    a curta cortada nessa altura; None = todas longas. `emenda`: «Contínua» (a vertical desce até a base) ou «Arranque»
+    (espera ancorada na base e traspasse)."""
+    fuste_aterro: BarrasMuro = field(default_factory=lambda: BarrasMuro(10.0, 0.15))
+    fuste_livre: BarrasMuro = field(default_factory=lambda: BarrasMuro(8.0, 0.20))
+    base_superior: BarrasMuro = field(default_factory=lambda: BarrasMuro(10.0, 0.15))
+    base_inferior: BarrasMuro = field(default_factory=lambda: BarrasMuro(10.0, 0.15))
+    distribuicao: BarrasMuro = field(default_factory=lambda: BarrasMuro(6.3, 0.20))
+    dente: BarrasMuro | None = None
+    altura_corte: float | None = None
+    emenda: str = EMENDAS_MURO[0]
+
+
+FAMILIAS_ARRANJO = ("fuste_aterro", "fuste_livre", "base_superior", "base_inferior", "distribuicao", "dente")
+
+
+@dataclass
+class Muro:
+    """Muro de arrimo em L da planta (P.6c1, D-158). Medidas em m; os padrões são os do `project.new_segment` do
+    MuroCalc (H = 3,0; t = 0,20; h = 0,30; B = 2,0; a = 0,30)."""
+    nome: str = "M1"
+    id: str = field(default_factory=_novo_id)
+    pontos: list[tuple[float, float]] = field(default_factory=list)   # linha de referência (m, planta)
+    lado_aterro: str = LADOS_ATERRO[0]
+    tipologia: str = TIPOLOGIAS_MURO[0]
+    altura: float = 3.0                 # H: do fundo da base ao topo do fuste
+    espessura_topo: float = 0.20        # t_topo
+    espessura_base: float = 0.20        # t_base (no pé do fuste); diferente de t_topo = fuste trapezoidal
+    altura_base: float = 0.30           # h
+    largura_base: float = 2.0           # B
+    ponta: float = 0.30                 # a: x da face livre do fuste
+    dente: bool = False
+    dente_largura: float = 0.30
+    dente_altura: float = 0.30
+    dente_posicao: float = 0.0          # x da face do dente mais próxima da origem da seção
+    dfs: float = 0.0                    # desnível do topo, positivo para baixo da cota da planta (como a viga)
+    arranjo: ArranjoMuro = field(default_factory=ArranjoMuro)
+    fck: float | None = None            # MPa; None = o do edifício
+    cobrimento: float | None = None     # m; None = o do edifício em contato com o solo
+    revisao: int = 0
+    excecoes: dict[str, dict[str, Any]] = field(default_factory=dict)   # H.3
+
+    @property
+    def trapezoidal(self) -> bool:
+        return abs(float(self.espessura_base) - float(self.espessura_topo)) > TOL_SECAO
+
+    @property
+    def talao(self) -> float:
+        return float(self.largura_base) - float(self.ponta) - float(self.espessura_base)
+
+
+# ------------------------------------------------------------------------------------------------- seção
+
+
+def poligonos_secao(m: Muro) -> dict[str, list[tuple[float, float]]]:
+    """{'concreto': base e fuste num polígono só (anti-horário), 'dente': retângulo (se ligado)}, nas coordenadas da
+    seção. Pontos repetidos (ponta 0, divisa sem talão) saem."""
+    H, tt, tb = float(m.altura), float(m.espessura_topo), float(m.espessura_base)
+    hb, B, a = float(m.altura_base), float(m.largura_base), float(m.ponta)
+    pts = [(0.0, 0.0), (B, 0.0), (B, hb), (a + tb, hb), (a + tt, H), (a, H), (a, hb), (0.0, hb)]
+    limpo: list[tuple[float, float]] = []
+    for p in pts:
+        if not limpo or math.dist(p, limpo[-1]) > TOL_SECAO:
+            limpo.append(p)
+    if len(limpo) > 1 and math.dist(limpo[0], limpo[-1]) <= TOL_SECAO:
+        limpo.pop()
+    # colineares (ponta 0: (a, hb) e (0, hb) somem na face livre; divisa: (B, hb) e (a + tb, hb) na face do aterro)
+    saida: list[tuple[float, float]] = []
+    n = len(limpo)
+    for i, p in enumerate(limpo):
+        o, q = limpo[i - 1], limpo[(i + 1) % n]
+        if abs((p[0] - o[0]) * (q[1] - o[1]) - (p[1] - o[1]) * (q[0] - o[0])) > 1e-12:
+            saida.append(p)
+    out = {"concreto": saida}
+    if m.dente:
+        p, w, hk = float(m.dente_posicao), float(m.dente_largura), float(m.dente_altura)
+        out["dente"] = [(p, -hk), (p + w, -hk), (p + w, 0.0), (p, 0.0)]
+    return out
+
+
+def _area(pts) -> float:
+    n = len(pts)
+    return 0.5 * sum(pts[i][0] * pts[(i + 1) % n][1] - pts[(i + 1) % n][0] * pts[i][1] for i in range(n))
+
+
+def area_secao(m: Muro) -> float:
+    """m² por metro de muro: base + fuste + dente."""
+    return sum(_area(p) for p in poligonos_secao(m).values())
+
+
+def x_referencia(m: Muro) -> float:
+    """x da seção sobre a linha da planta (D-22 do MuroCalc): L-INT na face livre do fuste; L-EXT na divisa."""
+    return float(m.largura_base) if m.tipologia == "L-EXT" else float(m.ponta)
+
+
+def deslocamento_esquerda(m: Muro, x: float) -> float:
+    """Distância (m) na normal à esquerda da linha lançada do ponto de abscissa x da seção."""
+    s = x - x_referencia(m)
+    return s if m.lado_aterro == "Esquerdo" else -s
+
+
+def cota_do_topo(m: Muro, cota_planta: float) -> float:
+    return float(cota_planta) - float(m.dfs)
+
+
+# ------------------------------------------------------------------------------------------------- planta
+
+
+def _trechos(pontos) -> list[tuple[tuple[float, float], tuple[float, float]]]:
+    pts = [tuple(map(float, p)) for p in pontos]
+    return [(a, b) for a, b in zip(pts, pts[1:]) if math.dist(a, b) > 1e-9]
+
+
+def comprimento(m: Muro) -> float:
+    return sum(math.dist(a, b) for a, b in _trechos(m.pontos))
+
+
+def paralela(pontos, s: float) -> list[tuple[float, float]]:
+    """A polilinha deslocada de s (m) para a esquerda, com os vértices internos na interseção das duas retas
+    deslocadas (esquadria, a mesma regra das faces da viga, `solidos.faixas_da_polilinha`)."""
+    trechos = _trechos(pontos)
+    if not trechos:
+        return []
+    dirs = []
+    for a, b in trechos:
+        c = math.dist(a, b)
+        dirs.append(((b[0] - a[0]) / c, (b[1] - a[1]) / c))
+    nor = [(-d[1], d[0]) for d in dirs]
+    p0 = trechos[0][0]
+    saida = [(p0[0] + nor[0][0] * s, p0[1] + nor[0][1] * s)]
+    for k in range(1, len(trechos)):
+        v = trechos[k][0]
+        a = (v[0] + nor[k - 1][0] * s, v[1] + nor[k - 1][1] * s)
+        b = (v[0] + nor[k][0] * s, v[1] + nor[k][1] * s)
+        d, e = dirs[k - 1], dirs[k]
+        det = d[0] * e[1] - d[1] * e[0]
+        if abs(det) < 1e-12:
+            saida.append(a)
+        else:
+            t = ((b[0] - a[0]) * e[1] - (b[1] - a[1]) * e[0]) / det
+            saida.append((a[0] + t * d[0], a[1] + t * d[1]))
+    pf = trechos[-1][1]
+    saida.append((pf[0] + nor[-1][0] * s, pf[1] + nor[-1][1] * s))
+    return saida
+
+
+def contorno_da_base(m: Muro) -> list[tuple[float, float]]:
+    """Projeção da base em planta (de x = 0 a x = B), anti-horária."""
+    a = paralela(m.pontos, deslocamento_esquerda(m, 0.0))
+    b = paralela(m.pontos, deslocamento_esquerda(m, float(m.largura_base)))
+    anel = a + b[::-1]
+    return anel if _area(anel) > 0 else anel[::-1]
+
+
+def faces_do_fuste(m: Muro) -> tuple[list[tuple[float, float]], list[tuple[float, float]]]:
+    """(face livre, face do aterro no topo) em planta, as linhas que a planta de fôrmas mostra no topo do muro."""
+    a = float(m.ponta)
+    return (paralela(m.pontos, deslocamento_esquerda(m, a)),
+            paralela(m.pontos, deslocamento_esquerda(m, a + float(m.espessura_topo))))
+
+
+# ------------------------------------------------------------------------------------------------- 3D
+
+
+def malha(m: Muro, cota_planta: float):
+    """[(vértices, triângulos, arestas vivas)] da varredura de cada polígono da seção pela linha de referência, com
+    esquadria nos vértices internos. Triângulos anti-horários vistos de fora."""
+    from estructo.geometria.triangulacao import triangular
+    topo = cota_do_topo(m, cota_planta)
+    z_fundo = topo - float(m.altura)
+    saida = []
+    for nome, sec in poligonos_secao(m).items():
+        if len(sec) < 3 or _area(sec) <= 0:
+            continue
+        linhas = [paralela(m.pontos, deslocamento_esquerda(m, x)) for x, _y in sec]
+        nv = len(linhas[0])                      # pontos da polilinha
+        if nv < 2:
+            continue
+        ns = len(sec)
+        vert = [(linhas[i][k][0], linhas[i][k][1], z_fundo + sec[i][1]) for k in range(nv) for i in range(ns)]
+        idx = lambda k, i: k * ns + i           # noqa: E731
+        tris: list[tuple[int, int, int]] = []
+        for k in range(nv - 1):
+            for i in range(ns):
+                j = (i + 1) % ns
+                q = (idx(k, i), idx(k + 1, i), idx(k + 1, j), idx(k, j))
+                t1, t2 = (q[0], q[1], q[2]), (q[0], q[2], q[3])
+                tris += [t1, t2]
+        pl, tampa = triangular([(x, y) for x, y in sec])
+        # a triangulação devolve os seus pontos (podem vir em outra ordem): volta aos índices da seção
+        de_pl = [min(range(ns), key=lambda i, q=q: math.dist(sec[i], q)) for q in pl]
+        tampa = [(de_pl[a_], de_pl[b_], de_pl[c_]) for a_, b_, c_ in tampa]
+        if _area([sec[i] for i in tampa[0]]) < 0 if tampa else False:
+            tampa = [(a_, c_, b_) for a_, b_, c_ in tampa]
+        for a_, b_, c_ in tampa:                 # tampas: o início olha para trás, o fim para a frente
+            tris += [(idx(0, a_), idx(0, b_), idx(0, c_)), (idx(nv - 1, c_), idx(nv - 1, b_), idx(nv - 1, a_))]
+        if volume_da_malha(vert, tris) < 0:      # o aterro à direita espelha a seção: as faces viram para dentro
+            tris = [t[::-1] for t in tris]
+        ares = [(idx(k, i), idx(k + 1, i)) for k in range(nv - 1) for i in range(ns)]
+        ares += [(idx(k, i), idx(k, (i + 1) % ns)) for k in range(nv) for i in range(ns)]
+        saida.append((nome, vert, tris, ares))
+    return saida
+
+
+def volume_da_malha(vert, tris) -> float:
+    """Volume do poliedro fechado pelo teorema da divergência: Σ (a · (b × c)) / 6."""
+    v = 0.0
+    for i, j, k in tris:
+        a, b, c = vert[i], vert[j], vert[k]
+        v += (a[0] * (b[1] * c[2] - b[2] * c[1]) - a[1] * (b[0] * c[2] - b[2] * c[0])
+              + a[2] * (b[0] * c[1] - b[1] * c[0]))
+    return v / 6.0
+
+
+def volume(m: Muro) -> float:
+    """m³ de concreto (base, fuste e dente), da malha com as esquadrias; muro reto: área da seção × comprimento."""
+    return sum(volume_da_malha(v, t) for _n, v, t, _a in malha(m, 0.0))
+
+
+# ------------------------------------------------------------------------------------------------- arquivo e validação
+
+
+def construir_muro(dados: dict[str, Any], construir) -> Muro:
+    """O arranjo e as famílias de barras do JSON viram dataclasses; os pontos viram tuplas (no muro e nas exceções)."""
+    from estructo.modelo.elementos import _geometria_do_arquivo
+    bruto = _geometria_do_arquivo(dados)
+    if isinstance(bruto, dict) and isinstance(bruto.get("arranjo"), dict):
+        arr = dict(bruto["arranjo"])
+        for f in FAMILIAS_ARRANJO:
+            if isinstance(arr.get(f), dict):
+                arr[f] = construir(BarrasMuro, arr[f], f"arranjo.{f}")
+        bruto["arranjo"] = construir(ArranjoMuro, arr, "arranjo")
+    return construir(Muro, bruto, "muro")
+
+
+def _finito(x: Any) -> bool:
+    return isinstance(x, (int, float)) and not isinstance(x, bool) and math.isfinite(x)
+
+
+def _positivo(x: Any) -> bool:
+    return _finito(x) and x > 0
+
+
+def validar_muro(m: Muro, base: str) -> list:
+    """Linha com dois pontos ou mais e comprimento; medidas positivas; as regras da seção do `project.validate` do
+    MuroCalc (t_topo ≤ t_base; h < H; o fuste dentro da base; talão no L-INT e a + t_base = B no L-EXT; dente dentro
+    da base); arranjo com Ø da NBR 7480 e espaçamento positivo; corte abaixo do topo."""
+    from estructo.modelo import ERRO, Problema
+    p: list = []
+    nome = m.nome or "Muro"
+    pts = m.pontos if isinstance(m.pontos, list) else []
+    if len(pts) < 2 or not all(isinstance(q, (tuple, list)) and len(q) == 2 and all(_finito(c) for c in q)
+                               for q in pts) or not _trechos(pts):
+        p.append(Problema(ERRO, f"{base}.pontos", f"{nome}: a linha do muro precisa de dois pontos distintos ou mais."))
+    if m.lado_aterro not in LADOS_ATERRO:
+        p.append(Problema(ERRO, f"{base}.lado_aterro", f"{nome}: lado do aterro deve ser Esquerdo ou Direito."))
+    if m.tipologia not in TIPOLOGIAS_MURO:
+        p.append(Problema(ERRO, f"{base}.tipologia", f"{nome}: tipologia deve ser L-INT ou L-EXT."))
+    medidas = ("altura", "espessura_topo", "espessura_base", "altura_base", "largura_base")
+    ruins = [c for c in medidas if not _positivo(getattr(m, c))]
+    for c in ruins:
+        p.append(Problema(ERRO, f"{base}.{c}", f"{nome}: {c.replace('_', ' ')} deve ser número positivo."))
+    if not (_finito(m.ponta) and m.ponta >= 0):
+        p.append(Problema(ERRO, f"{base}.ponta", f"{nome}: a ponta deve ser número de 0 para cima."))
+        ruins.append("ponta")
+    if not _finito(m.dfs):
+        p.append(Problema(ERRO, f"{base}.dfs", f"{nome}: desnível do topo inválido."))
+    if not ruins and m.tipologia in TIPOLOGIAS_MURO:
+        H, tt, tb, hb, B, a = (m.altura, m.espessura_topo, m.espessura_base, m.altura_base, m.largura_base, m.ponta)
+        if tt > tb + TOL_SECAO:
+            p.append(Problema(ERRO, f"{base}.espessura_topo", f"{nome}: o fuste trapezoidal exige espessura no topo menor "
+                                                               "ou igual à do pé."))
+        if hb >= H - TOL_SECAO:
+            p.append(Problema(ERRO, f"{base}.altura_base", f"{nome}: a altura da base deve ser menor que a do muro."))
+        if a + tb > B + TOL_SECAO:
+            p.append(Problema(ERRO, f"{base}.largura_base", f"{nome}: o fuste sai da base (ponta + espessura no pé = "
+                                                             f"{a + tb:.3f} m > B = {B:.3f} m)."))
+        elif m.tipologia == "L-INT" and a + tb >= B - TOL_SECAO:
+            p.append(Problema(ERRO, f"{base}.largura_base", f"{nome}: o L-INT precisa de talão sob o aterro (ponta + "
+                                                             "espessura no pé menor que B)."))
+        elif m.tipologia == "L-EXT" and abs(a + tb - B) > TOL_SECAO:
+            p.append(Problema(ERRO, f"{base}.ponta", f"{nome}: o L-EXT (divisa) não tem talão: a ponta deve ser "
+                                                      f"B − espessura no pé = {B - tb:.3f} m."))
+    if m.dente:
+        if not (_positivo(m.dente_largura) and _positivo(m.dente_altura) and _finito(m.dente_posicao)
+                and m.dente_posicao >= 0):
+            p.append(Problema(ERRO, f"{base}.dente_largura", f"{nome}: dente com largura e altura positivas e posição "
+                                                              "de 0 para cima."))
+        elif _positivo(m.largura_base) and m.dente_posicao + m.dente_largura > m.largura_base + TOL_SECAO:
+            p.append(Problema(ERRO, f"{base}.dente_posicao", f"{nome}: o dente sai da base."))
+    p.extend(_validar_arranjo(m, base, nome))
+    for campo, rotulo in (("fck", "fck"), ("cobrimento", "cobrimento")):
+        v = getattr(m, campo)
+        if v is not None and not _positivo(v):
+            p.append(Problema(ERRO, f"{base}.{campo}", f"{nome}: {rotulo} deve ser positivo (ou o do edifício)."))
+    return p
+
+
+def _validar_arranjo(m: Muro, base: str, nome: str) -> list:
+    from estructo.modelo import ERRO, Problema
+    p: list = []
+    arr = m.arranjo
+    if not isinstance(arr, ArranjoMuro):
+        return [Problema(ERRO, f"{base}.arranjo", f"{nome}: arranjo das armaduras inválido.")]
+    for f in FAMILIAS_ARRANJO:
+        b = getattr(arr, f)
+        if b is None and f == "dente":
+            continue
+        if not isinstance(b, BarrasMuro) or b.diametro not in BITOLAS_MURO or not _positivo(b.espacamento):
+            p.append(Problema(ERRO, f"{base}.arranjo.{f}", f"{nome}: {f.replace('_', ' ')} com Ø da NBR 7480 e "
+                                                            "espaçamento positivo."))
+    if arr.emenda not in EMENDAS_MURO:
+        p.append(Problema(ERRO, f"{base}.arranjo.emenda", f"{nome}: emenda deve ser Contínua ou Arranque."))
+    if arr.altura_corte is not None:
+        livre = (m.altura - m.altura_base) if _positivo(m.altura) and _positivo(m.altura_base) else None
+        if not _positivo(arr.altura_corte) or (livre is not None and arr.altura_corte >= livre - TOL_SECAO):
+            p.append(Problema(ERRO, f"{base}.arranjo.altura_corte", f"{nome}: a altura de corte das barras curtas fica "
+                                                                     "entre o topo da base e o topo do muro."))
+    return p

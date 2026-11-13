@@ -38,10 +38,10 @@ def test_caixa_da_escada(janela_planta):
     pecas = escada + vigas
     assert z0 == pytest.approx(min(s.z0 for s in pecas) - 0.05) and z1 == pytest.approx(max(s.z1 for s in pecas) + 0.05)
     assert z1 == pytest.approx(3.05)
-    # z0 à mão: 16 espelhos de 2,88/16 = 0,18 e pisos de 5,00/15 = 0,3333; tg α = 0,54, 1/cos α = √(1 + 0,2916) =
-    # 1,1364858; fundo liso no pé: 0,12 − 0,10 × 1,1364858 = 0,0063514; menos 5 cm: −0,0436486 (as vigas, de topo
-    # 3,00, ficam acima)
-    assert z0 == pytest.approx(0.12 - 0.10 * (1 + 0.54 ** 2) ** 0.5 - 0.05, abs=1e-6)
+    # z0 à mão (K.10j: 17 espelhos de 2,88/17 = 0,169412 e pisos de 5,00/16 = 0,3125): tg α = 0,542118,
+    # 1/cos α = √(1 + 0,293892) = 1,137494; fundo liso no pé: 0,12 − 0,10 × 1,137494 = 0,006251; menos 5 cm:
+    # −0,043749 (as vigas, de topo 3,00, ficam acima)
+    assert z0 == pytest.approx(-0.043749, abs=1e-6)
 
 
 def test_caixa_inclui_pilar_de_apoio_inteiro(janela_planta):

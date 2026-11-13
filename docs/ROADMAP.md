@@ -379,6 +379,8 @@ Nenhuma tela mostra esforço, deslocamento ou reação antes do ADR do solver (G
     a de chegada; clique no apoio do fim. Níveis auxiliares no `NivelVinculado`
   - [x] K.10e (pedido de 13/11/2026 16h42) Botão direito na escada: «Abrir em 3D», janela 3D destacada com caixa de
     corte só com a escada e os elementos de apoio
+  - [x] K.10j (pedido de 13/11/2026 14h22 Cuiabá) Degraus pelo conforto no lançamento: critérios de Blondel, espelho e
+    piso (categoria Escadas); o número de espelhos que atende às faixas com os dois pontos fixos; fora, aviso
   - [ ] K.10i (revisão do lote K.10) A janela Dados do edifício valida os elementos com nível vinculado antes do OK
     (hoje mudar a cota pode deixar um muro com H ≤ h sem recusa; a validação acusa depois)
 - [ ] K.9d (pedido de 12/11/2026 09h26; depois do G04 e do "fora do plano" do K.3d) Escadas especiais por MEF: lance em balanço com viga central, escada em L/U com patamar e helicoidal, modeladas em cascas (degraus como sólidos ou nervuras), com deslocamentos e esforços de casca (N11, M11...) na vista analítica: escala por faixas, valor no cursor, eixos locais, deformada com ampliação e marcadores com rótulo (a apresentação junta-se ao K.5b). Nenhum resultado na tela antes do oráculo independente (escada helicoidal com solução analítica de livro, balanço e L conferidos à mão). Referência visual (imagens de terceiros, fora do repositório) em `estructo/privado/REF-ESCADAS` da pasta do projeto

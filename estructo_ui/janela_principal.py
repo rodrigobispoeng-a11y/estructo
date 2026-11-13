@@ -2314,7 +2314,8 @@ class JanelaPrincipal(QMainWindow):
             apoios = [el.ApoioEscada(a[1], a[0], extremo) for a, extremo in ((f["apoio0"], "Início"), (ap, "Fim"))
                       if a is not None]
             try:
-                campos = esc.campos_do_lancamento(e, f["inicio"], f["fim"], f["p0"], p1, apoios)
+                limites = esc.limites_de_conforto(self.projeto, e)              # K.10j: critérios de conforto
+                campos = esc.campos_do_lancamento(e, f["inicio"], f["fim"], f["p0"], p1, apoios, limites)
             except ValueError as erro:
                 self.statusBar().showMessage(f"Escada: {erro}", 6000)
                 return
@@ -2328,8 +2329,10 @@ class JanelaPrincipal(QMainWindow):
             planta.pontos_viga, planta.base = [], None
             if self._executar_dominio(criar(e, escada, pav.id)):
                 n = esc.numero_de_espelhos(escada)
+                atende = esc.degraus_por_conforto(escada.espelho * n, esc.comprimento(escada), limites)[3]
+                aviso = "" if atende else "; fora das faixas de conforto, ajuste a linha ou os degraus no painel"
                 self.statusBar().showMessage(f"{nome} lançada: {n} espelhos de {escada.espelho * 100:.1f} cm e pisos "
-                                             f"de {escada.piso * 100:.1f} cm".replace(".", ","), 6000)
+                                             f"de {escada.piso * 100:.1f} cm".replace(".", ",") + aviso, 8000)
             planta.ativar_selecionar()
 
     @staticmethod

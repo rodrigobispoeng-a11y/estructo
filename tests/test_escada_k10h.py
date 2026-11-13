@@ -120,7 +120,7 @@ from tests.test_lancamento import janela_planta  # noqa: E402,F401  (fixture: Ti
 def test_fluxo_de_lancamento_com_apoios(janela_planta):
     """Janela inicial (padrão: nasce na planta de baixo, que no Tipo repetido é ele mesmo; morre no Tipo), clique sobre
     V5 (trava no eixo x = 4,50), botão direito, clique sobre V6 (x = 9,50): a escada nasce com os dois apoios e o
-    desnível de 2,88 m (16 espelhos de 0,18; 15 pisos de 5,00 / 15)."""
+    desnível de 2,88 m (K.10j: 17 espelhos e 16 pisos de 5,00 / 16, pelo conforto)."""
     from PySide6.QtCore import QPointF
     janela, planta, ed, tipo = janela_planta
     v5, v6 = tipo.vigas[4], tipo.vigas[5]
@@ -134,8 +134,9 @@ def test_fluxo_de_lancamento_com_apoios(janela_planta):
     (e1,) = tipo.escadas
     assert e1.tipo == "Espinha de peixe" and e1.pontos == [pytest.approx((4.5, 2.2)), pytest.approx((9.5, 2.2))]
     assert [(a.elemento_id, a.tipo, a.extremo) for a in e1.apoios] == [(v5.id, "Viga", "Início"), (v6.id, "Viga", "Fim")]
-    assert e1.desnivel_inicio == pytest.approx(2.88) and e1.espelho == pytest.approx(0.18)
-    assert e1.piso == pytest.approx(5.0 / 15)
+    # K.10j: degraus pelo conforto (oráculo em test_escada_k10j: 2,88 em 5,00 → 17 espelhos de 0,169412, pisos 0,3125)
+    assert e1.desnivel_inicio == pytest.approx(2.88) and e1.espelho == pytest.approx(2.88 / 17)
+    assert e1.piso == pytest.approx(5.0 / 16)
     assert planta.comando != "escada" and planta.fluxo_escada is None
     janela.pilha_desfazer.undo()
     assert tipo.escadas == []

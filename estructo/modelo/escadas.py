@@ -285,12 +285,57 @@ def subidas_do_lancamento(edificio, nivel_inicio, nivel_fim) -> list[float]:
     return subidas
 
 
-def campos_do_lancamento(edificio, nivel_inicio, nivel_fim, pe, topo, apoios=(),
-                         espelho_alvo: float = ESPELHO_ALVO) -> dict:
+CRITERIOS_CONFORTO = ("escadas_blondel_min", "escadas_blondel_max", "escadas_espelho_min", "escadas_espelho_max",
+                      "escadas_piso_min", "escadas_piso_max")
+
+
+def limites_de_conforto(projeto=None, edificio=None, elemento: str | None = None) -> dict[str, float]:
+    """K.10j: as faixas de conforto dos critérios (Central de critérios, categoria Escadas) no ponto; sem projeto, os
+    padrões do catálogo. Chaves sem o prefixo: blondel_min, blondel_max, espelho_min, espelho_max, piso_min, piso_max."""
+    from estructo import criterios as cr
+    saida = {}
+    for chave in CRITERIOS_CONFORTO:
+        if projeto is None:
+            v = cr.POR_CHAVE[chave].padrao
+        else:
+            norma = getattr(edificio, "norma", None) or getattr(projeto, "norma", "")
+            v = cr.valor_efetivo(chave, getattr(projeto, "criterios", []), norma,
+                                 edificio=getattr(edificio, "id", None), elemento=elemento).valor
+        saida[chave.removeprefix("escadas_")] = float(v)
+    return saida
+
+
+def degraus_por_conforto(subida: float, comprimento_linha: float, limites: dict | None = None) -> tuple[int, float, float, bool]:
+    """K.10j (pedido de 13/11/2026 14h22): (n espelhos, espelho, piso, atende) para a subida e a linha de subida dadas
+    (os dois pontos clicados ficam): e = subida / n e p = comprimento / (n − 1). Escolhe o n que atende às três faixas
+    (Blondel 2e + p, espelho e piso); havendo mais de um, o de 2e + p mais perto do meio da faixa. Nenhum atende: o de
+    menor soma das distâncias às faixas (m), e `atende` False (a validação avisa)."""
+    lim = limites or limites_de_conforto()
+    if subida <= 0 or comprimento_linha <= 0:
+        raise ValueError("subida e linha de subida precisam ser positivas")
+
+    def fora(v, a, b):
+        return max(a - v, 0.0, v - b)
+    meio = (lim["blondel_min"] + lim["blondel_max"]) / 2
+    melhor = None
+    n_max = max(3, int(subida / 0.05) + 2)                 # espelho de 5 cm é o menor que faz sentido procurar
+    for n in range(2, n_max + 1):
+        e, p = subida / n, comprimento_linha / (n - 1)
+        b = 2 * e + p
+        desvio = (fora(b, lim["blondel_min"], lim["blondel_max"]) + fora(e, lim["espelho_min"], lim["espelho_max"])
+                  + fora(p, lim["piso_min"], lim["piso_max"]))
+        chave = (round(desvio, 12), abs(b - meio))
+        if melhor is None or chave < melhor[0]:
+            melhor = (chave, n, e, p)
+    (desvio, _d), n, e, p = melhor
+    return n, e, p, desvio <= 1e-12
+
+
+def campos_do_lancamento(edificio, nivel_inicio, nivel_fim, pe, topo, apoios=(), limites: dict | None = None) -> dict:
     """K.10h: campos da escada lançada pelo diálogo (pavimento ou nível auxiliar onde nasce e onde morre) e pelos dois
     cliques. A escada pertence à planta onde morre (`pavimento`, como no K.9b3: o topo no nível dela); o nível do fim
-    guarda pavimento None (a própria planta). n = subida / `espelho_alvo` arredondado (pelo menos 2), espelho = subida
-    / n (fecha exato), piso = comprimento / (n − 1). Os desníveis saem dos níveis (`niveis.cota`, ocorrência 1)."""
+    guarda pavimento None (a própria planta). Espelho e piso pelo conforto (`degraus_por_conforto`, K.10j): o espelho
+    fecha a subida exato e os pisos cabem na linha. Os desníveis saem dos níveis (`niveis.cota`, ocorrência 1)."""
     from dataclasses import replace
     from estructo.modelo import niveis as nv
     pe, topo = (float(pe[0]), float(pe[1])), (float(topo[0]), float(topo[1]))
@@ -308,10 +353,10 @@ def campos_do_lancamento(edificio, nivel_inicio, nivel_fim, pe, topo, apoios=(),
     if c_ini >= c_fim - nv.TOL_COTA:
         raise ValueError("o nível onde a escada nasce tem de ficar abaixo do nível onde ela morre")
     subida = c_fim - c_ini
-    n = max(2, int(round(subida / espelho_alvo)))
+    n, espelho, piso, _atende = degraus_por_conforto(subida, math.dist(pe, topo), limites)   # K.10j
     return {"pavimento": dono, "pontos": [pe, topo], "nivel_inicio": nivel_inicio, "nivel_fim": fim,
             "desnivel_inicio": round(plano - c_ini, nv.CASAS), "desnivel_fim": round(plano - c_fim, nv.CASAS),
-            "espelho": subida / n, "piso": math.dist(pe, topo) / (n - 1), "apoios": list(apoios)}
+            "espelho": espelho, "piso": piso, "apoios": list(apoios)}
 
 
 def planta_de_baixo(edificio, pavimento_id: str) -> str:

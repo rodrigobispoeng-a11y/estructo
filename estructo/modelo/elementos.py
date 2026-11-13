@@ -63,7 +63,8 @@ LIGACOES_APOIO_ESCADA = ("Articulada", "Engastada")
 LADOS_VIGA_ESCADA = ("Esquerdo", "Direito")
 # Conforto do degrau pela fórmula de Blondel, 2e + p (decisão do Eng. Rodrigo em 12/11/2026 14h59), sobre o degrau
 # acabado; faixa padrão a da NBR 9050 (rotas acessíveis, escadas), de 0,63 a 0,65 m, até a resposta sobre a faixa (D-116)
-BLONDEL_MIN, BLONDEL_MAX = 0.63, 0.65   # m
+BLONDEL_MIN, BLONDEL_MAX = 0.63, 0.65   # m; padrões dos critérios escadas_blondel_* (K.10j); a verificação com o critério
+# do projeto vai para a Central de avisos depois do processamento (P.13)
 ESPESSURA_MINIMA_PLISSADA = 0.12   # m, decisão do Eng. Rodrigo em 12/11/2026 14h58 (D-116)     # lado da viga do balanço, olhando do pé para o topo
 TIPOS_ELEMENTO = ("Pilar", "Viga", "Laje", "Abertura")
 NATUREZAS_CARGA = ("Permanente", "Variável")

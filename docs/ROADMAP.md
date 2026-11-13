@@ -410,6 +410,9 @@ Nenhuma tela mostra esforço, deslocamento ou reação antes do ADR do solver (G
   critérios (D-189); conferir no CT-D4 com a grelha não linear do TQS
 - [ ] S.5 Lajes treliçadas e PavPlus na grelha (pedido do Eng. Rodrigo de 13/11/2026: tipos muito usados no escritório),
   modelo analítico como o TQS, consumindo o piso do CT-D4 com esses tipos (V26.8.42; números só na pasta privada):
+  - [x] S.5a1 Malha da treliçada unidirecional: uma linha por vigota no intereixo da fôrma (a primeira a meio intereixo
+    do contorno), T da vigota com a capa e torção / 200 (critério), transversal só pela capa no espaçamento do critério
+    (D-190); peso próprio continua o de maciça (conservador) até o CT-D4
   - S.5a Treliçada unidirecional: linhas de vigota no intereixo do catálogo (K.3d3a, D-95), seção T da vigota com a capa,
     divisor de torção (200, NERVURA.DAT, K.3d8c2), direção transversal só pela capa ou por nervura de travamento,
     apoio da vigota na viga e no pilar, peso próprio pelo enchimento; conferir malha, inércias e flechas no CT-D4

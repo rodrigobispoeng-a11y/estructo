@@ -43,13 +43,33 @@ def test_seis_estacas_e_triangulo():
 
 
 def test_avisos_e_recusas():
-    """s = 0,8 = 2·D < 2,5·D → aviso; estaca a 0,1 m da borda com raio 0,2 → sai do contorno; eixos a 0,3 < D → erro.
+    """s = 0,8 = 2·D < 2,5·D → aviso; estaca a 0,1 m da borda com raio 0,2 → sai do contorno; eixos a 0,3 < D → aviso.
     Uma estaca: η = 1 e sem verificação de grupo."""
     g = gt.efeito_grupo(bloco([(-0.4, 0), (0.4, 0)]))
     assert any("2,5·D" in a for a in g.avisos)
     g = gt.efeito_grupo(bloco([(-1, 0), (2.9, 0)]))
     assert any("E2" in a and "contorno" in a for a in g.avisos)
-    with pytest.raises(ValueError):
-        gt.efeito_grupo(bloco([(0, 0), (0.3, 0)]))
+    assert any("sem folga" in a for a in gt.efeito_grupo(bloco([(0, 0), (0.3, 0)])).avisos)
     um = bloco([(0, 0)], adm=500)
     assert gt.efeito_grupo(um).eta == 1.0 and gt.verificar_grupo(um, {"C": [400.0]})[0] is None
+
+
+def test_espacamentos_diferentes_e_vizinhanca():
+    """2 filas de 3, sx = 1,2, sy = 1,5, D = 0,4: 4 pares em x com θx = arctg(1/3) = 18,43495° e 3 pares em y com
+    θy = arctg(0,4/1,5) = 14,93142°; Σθ = 73,73980 + 44,79425 = 118,53405; η = 1 − 118,53405/540 = 0,78049.
+    Com sy = 1,206 (0,5 % acima de sx): θy = 18,34939°, η = 1 − (73,73980 + 55,04817)/540 = 0,76150, contínuo com
+    os 0,76103 da malha uniforme. Três estacas alinhadas: só os 2 pares vizinhos (θ = 18,43495°), η = 1 −
+    36,86990/270 = 0,86344. Quatro cantos (lado 1,6) e uma central: só os 4 pares canto-centro (a 1,13137 m);
+    θ = arctg(0,4/1,13137) = 19,47122°; η = 1 − 4·19,47122/450 = 0,82692. Tração não alivia: Σmax(R, 0)."""
+    g = gt.efeito_grupo(bloco([(x * 1.2, y * 1.5) for y in (0, 1) for x in (-1, 0, 1)]))
+    assert g.pares == 7 and g.eta == pytest.approx(0.78049, abs=1e-5)
+    g = gt.efeito_grupo(bloco([(x * 1.2, y * 1.206) for y in (0, 1) for x in (-1, 0, 1)]))
+    assert g.pares == 7 and g.eta == pytest.approx(0.76150, abs=1e-5)
+    g = gt.efeito_grupo(bloco([(-1.2, 0), (0, 0), (1.2, 0)]))
+    assert g.pares == 2 and g.eta == pytest.approx(0.86344, abs=1e-5)
+    g = gt.efeito_grupo(bloco([(-0.8, -0.8), (0.8, -0.8), (0.8, 0.8), (-0.8, 0.8), (0, 0)]))
+    assert g.pares == 4 and g.eta == pytest.approx(0.82692, abs=1e-5)
+    a = 0.75
+    b = bloco([(-a, -a), (a, -a), (a, a), (-a, a)], adm=500)
+    taxa, comb, _ = gt.verificar_grupo(b, {"C1": [900.0, 900.0, -100.0, -100.0], "C2": [400.0] * 4})
+    assert comb == "C1" and taxa == pytest.approx(1800 / (0.834095 * 2000), rel=1e-5)

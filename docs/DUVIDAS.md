@@ -154,8 +154,9 @@ Perguntas de produto ainda abertas no PLANEJAMENTO (seção 21): tipo de acesso 
 - Perguntas: (1) a NBR 6122:2022 não fixa uma fórmula de eficiência do grupo; o escritório usa Converse-Labarre
   (como o FundaCalc) ou outro critério (sapata hipotética da 8.3, ruptura em bloco)? (2) Qual espaçamento mínimo entre
   eixos e qual distância mínima da estaca à borda do bloco o escritório adota?
-- Hipóteses adotadas: (1) Converse-Labarre, η = 1 − (θ/90)·P/N, com s a menor distância entre eixos e D o maior
-  diâmetro, comparando ΣR das combinações características com η·Σadm; (2) aviso abaixo de 2,5·D e quando a seção da
+- Hipóteses adotadas: (1) Converse-Labarre na forma por par, η = 1 − Σθij/(90·N), θij = arctg(D/sij), sobre os
+  pares adjacentes (grafo de vizinhança relativa; na malha uniforme dá a fórmula clássica), D o maior diâmetro,
+  comparando Σmax(R, 0) das combinações características com η·Σadm (a tração não alivia o grupo); (2) aviso abaixo de 2,5·D e quando a seção da
   estaca sai do contorno do bloco; sem limite de borda até a resposta.
 - Estado: aberta.
 

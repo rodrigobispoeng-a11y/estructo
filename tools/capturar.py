@@ -539,6 +539,21 @@ def criar(nome: str):
         janela.lancar_bloco(lambda dlg: True)
         janela._selecionar_do_3d(frozenset(p.id for p in livres[:2]))
         return janela
+    if nome == "dialogo_associar":               # Associar pilares: a janela com os pilares escolhidos e o tipo
+        from estructo_ui.blocos.lancamento import DialogoBloco
+        tela = DialogoBloco(pilares=("P5", "P6"), anteriores={"n": 6})
+        tela.resize(720, 420)
+        return tela
+    if nome == "associar_pilares":               # Associar pilares: aba Fundações, dois pilares escolhidos, barra pede Enter
+        janela = criar("planta_blocos")
+        e = janela.projeto.edificios[0]
+        fund = next(p for p in e.pavimentos if p.nome == "Fundação")
+        livres = [p for p in e.pilares if p.nasce_pavimento_id == fund.id
+                  and p.id not in {i for b in fund.blocos for i in b.pilares}]
+        janela.registro.executar("fundacoes.associar_pilares")
+        janela._selecionar_do_3d(frozenset(p.id for p in livres[:2]))
+        janela.mostrar_aba("Fundações")          # depois da seleção (que abre a aba contextual do pilar)
+        return janela
     if nome == "planta_blocos":                  # Q.2b2: blocos lançados na Fundação do exemplo (4 estacas e 2 pilares)
         from PySide6.QtWidgets import QApplication
         from estructo.fundacoes.blocos import arranjos as ar

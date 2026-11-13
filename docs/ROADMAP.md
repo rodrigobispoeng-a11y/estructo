@@ -816,6 +816,9 @@ Dúvidas D-200 a D-219.
   complementares e da ancoragem pela tela (os critérios de escolha já estão no catálogo, com os tipos do P.8a)
 - [x] Q.2b2 Tela: lançar o bloco na planta de fundação sob um ou vários pilares (arranjos de 1 a n estacas), desenho em
   planta, painel pelo domínio e captura (D-245)
+- [x] Q.2b5 Fundações › Associar pilares (Eng. Rodrigo, 13/11/2026): a barra de comando pede os pilares (caixa ou
+  Shift soma, ao menos dois); Enter ou botão direito abrem a janela com o tipo e as dimensões (com a prévia); Aplicar
+  insere o bloco associado. A sapata associada fica bloqueada na janela até a sapata ser elemento do modelo
 - [ ] Q.2b3 Editar o bloco lançado: duplo clique abre a janela do Q.2b2 preenchida (estacas, arranjo, diâmetro,
   altura, pilares) e a troca passa pelos comandos de domínio, com desfazer; arrastar e girar o bloco na planta
   (pedido do Eng. Rodrigo, 13/11/2026)

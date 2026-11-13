@@ -147,7 +147,10 @@ class DialogoBloco(QDialog):
     """Dimensões do bloco antes de escolher os pilares. `criterios`: os `ParametrosBlocos` efetivos do projeto, que
     dão o espaçamento e a folga iniciais; `anteriores`: os `valores()` do último lançamento (a janela os repete)."""
 
-    def __init__(self, criterios=None, anteriores: dict | None = None, parent: QWidget | None = None) -> None:
+    TIPOS = (("bloco", "Bloco sobre estacas"), ("sapata", "Sapata associada"))
+
+    def __init__(self, criterios=None, anteriores: dict | None = None, parent: QWidget | None = None,
+                 pilares: tuple[str, ...] = ()) -> None:
         super().__init__(parent)
         from estructo.fundacoes.blocos.criterios import parametros
         crit = parametros() if criterios is None else criterios
@@ -155,6 +158,18 @@ class DialogoBloco(QDialog):
         self.setWindowTitle("Bloco sobre estacas")
         col = QVBoxLayout(self)
         form = QFormLayout()
+        self.tipo = None
+        if pilares:                                      # "Associar pilares": os pilares já foram escolhidos
+            rotulo = QLabel(", ".join(pilares))
+            rotulo.setWordWrap(True)
+            form.addRow("Pilares", rotulo)
+            self.tipo = QComboBox()
+            for chave, nome in self.TIPOS:
+                self.tipo.addItem(nome, chave)
+            item = self.tipo.model().item(1)             # a sapata ainda não é elemento do modelo
+            item.setEnabled(False)
+            item.setToolTip("A sapata ainda não é elemento do modelo (vem com o lançamento de sapatas)")
+            form.addRow("Fundação", self.tipo)
         self.n = QComboBox()
         for n in ar.CATALOGO:
             self.n.addItem(f"{n} estaca{'s' if n > 1 else ''}", n)
@@ -189,7 +204,8 @@ class DialogoBloco(QDialog):
                       self.folga.valueChanged):
             sinal.connect(self._atualizar_previa)
         self._atualizar_previa()
-        nota = QLabel("Ao aplicar, selecione na planta o pilar ou os pilares do bloco (caixa ou Shift soma) e tecle "
+        nota = QLabel("Ao aplicar, o bloco é inserido sob os pilares, com origem no centro deles." if pilares else
+                      "Ao aplicar, selecione na planta o pilar ou os pilares do bloco (caixa ou Shift soma) e tecle "
                       "Enter ou o botão direito. Origem no centro dos pilares.")
         nota.setWordWrap(True)
         nota.setObjectName("textoSecundario")

@@ -58,6 +58,8 @@ DICAS = {
     "modelagem.fundacao": "Defina o bloco na janela (estacas, diâmetro, espaçamento, folga, altura) e Aplique; depois "
                           "selecione o pilar ou os pilares (caixa ou Shift soma) e tecle Enter ou o botão direito. "
                           + ESC,
+    "fundacoes.associar_pilares": "Selecione os pilares que vão nascer na mesma fundação (caixa ou Shift soma) e tecle "
+                                  "Enter ou o botão direito; a janela pede o tipo e as dimensões. " + ESC,
     "modelagem.laje": "Clique dentro de um vazio fechado por vigas e confirme (Enter); depois clique onde vai o título. "
                       "Fora de vazio, desenhe o contorno por cliques (C fecha). " + ESC,
     "modelagem.abertura": "Clique os cantos da abertura (C fecha o contorno) ou escolha a forma na barra da planta. " + ESC,

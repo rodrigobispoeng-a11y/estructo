@@ -218,3 +218,38 @@ def test_previa_do_bloco_na_janela(qtbot):
     assert len(d.previa.estacas) == 2
     assert d.previa.medidas() == pytest.approx((1.70, 0.70))
     d.previa.grab()                                                  # desenha sem erro
+
+
+def test_associar_pilares(janela_planta):
+    """Fundações › Associar pilares (Eng. Rodrigo, 13/11/2026): a barra de comando pede os pilares; com um só, avisa e
+    espera; com dois, o Enter abre a janela (pilares listados, tipo com a sapata ainda bloqueada) e Aplicar insere o
+    bloco associado sob os dois, com desfazer. Esc encerra."""
+    janela, planta, ed, _tipo = janela_planta
+    fund = next(p for p in ed.pavimentos if p.nome == "Fundação")
+    janela.barra_topo.pavimento.setCurrentIndex(janela.barra_topo.pavimento.findData(fund.id))
+    p1, p2 = (next(p for p in ed.pilares if p.nome == n) for n in ("P1", "P2"))
+    assert janela.registro.implementado("fundacoes.associar_pilares")
+    janela.registro.executar("fundacoes.associar_pilares")
+    assert planta.confirma_selecao
+    assert "pilares" in janela.dica_comando.text().lower()
+    vistos = {}
+
+    def aceitar(d):
+        vistos["tipo"] = d.tipo.currentData()
+        vistos["sapata"] = d.tipo.model().item(1).isEnabled()
+        d.n.setCurrentIndex(list(ar.CATALOGO).index(6))
+        return True
+    janela._aceitar_dialogo_teste = aceitar
+    janela._selecionar_do_3d(frozenset({p1.id}))
+    planta.repetirPedido.emit()                                   # um pilar só: avisa e espera
+    assert not fund.blocos and "2 pilares" in janela.statusBar().currentMessage()
+    janela._selecionar_do_3d(frozenset({p1.id, p2.id}))
+    planta.repetirPedido.emit()
+    (b,) = fund.blocos
+    assert set(b.pilares) == {p1.id, p2.id} and len(b.estacas) == 6
+    assert vistos == {"tipo": "bloco", "sapata": False}
+    assert not planta.confirma_selecao and not janela._associar_pilares
+    assert janela.desfazer_modelo() and not fund.blocos
+    janela.registro.executar("fundacoes.associar_pilares")
+    planta.escNoSelecionar.emit()
+    assert not janela._associar_pilares and not planta.confirma_selecao

@@ -52,6 +52,10 @@ class EsforcoPilar:
     Mx: float = 0.0
     My: float = 0.0
     T: float = 0.0
+    # S.6 (combinado com a frente de pilares): 2ª ordem global já incluída nos esforços (horizontais da combinação
+    # × fator_global: 1 em nós fixos, 0,95·γz até 1,3, 15.7.2) e o γz usado; False = não incluída (padrão)
+    segunda_ordem_global: bool = False
+    gama_z: float | None = None
 
     def __post_init__(self):
         if self.estacao not in ESTACOES:

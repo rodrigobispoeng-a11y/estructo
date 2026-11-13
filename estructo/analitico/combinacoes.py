@@ -36,6 +36,7 @@ TIPO_DO_CASO = {"PP": cb.PERMANENTE, "Permanente": cb.PERMANENTE, "Variável": c
 ESTADO_PILAR = {cb.ELU: "ELU", cb.CARACTERISTICA: "CARACTERISTICO", cb.FREQUENTE: "ELS-FREQ",
                 cb.QUASE_PERMANENTE: "ELS-QP"}
 COMPONENTES = ("N", "Vy", "Vz", "T", "My", "Mz")
+MODELO_IV = {"ELU_vertical", "ELU_horizontal"}   # conjuntos do pórtico que a combinação de ELU soma (D-191)
 TOL_X = 1e-9                    # m: mesma tolerância da checagem de capacidades (posição até L + 1e-9)
 
 
@@ -146,13 +147,19 @@ def combinar(resultados: dict[str, ss.ResultadoSnapshot], c: CombinacaoAnalise) 
     if len({r.hash_snapshot for r in usados}) > 1:
         raise ValueError(f"{c.nome}: casos de snapshots diferentes não se superpõem")
     conjuntos = {r.conjunto for r in usados}
-    if len(conjuntos) > 1:
+    avisos = ()
+    if conjuntos == MODELO_IV and c.finalidade == cb.ELU:
+        # S.6 (D-191): no Modelo IV do pórtico, os casos verticais vêm do conjunto com o MULAXI e os horizontais do
+        # conjunto sem ele, cada um linear; a combinação de ELU soma os dois, como o TQS (os conjuntos do K.2)
+        conjunto = "+".join(sorted(conjuntos))
+        avisos = (f"G06-MODELO-IV: {c.nome} soma casos verticais (ELU_vertical, MULAXI) e horizontais (ELU_horizontal)",)
+    elif len(conjuntos) > 1:
         raise ValueError(f"{c.nome}: casos em conjuntos de rigidez diferentes ({', '.join(sorted(conjuntos))}) não "
                          "se superpõem (PLANEJAMENTO 6.4)")
-    conjunto = usados[0].conjunto
-    avisos = ()
+    else:
+        conjunto = usados[0].conjunto
     if c.finalidade in (cb.CARACTERISTICA, cb.FREQUENTE, cb.QUASE_PERMANENTE) and conjunto.startswith("ELU"):
-        avisos = (f"G06-ELS-CONJUNTO: {c.nome} de serviço com os casos resolvidos na rigidez {conjunto}",)
+        avisos += (f"G06-ELS-CONJUNTO: {c.nome} de serviço com os casos resolvidos na rigidez {conjunto}",)
     fat = [f for _n, f in c.parcelas]
     return ResultadoCombinado(c, usados[0].hash_snapshot, conjunto,
                               _soma([r.deslocamentos for r in usados], fat), _soma([r.reacoes for r in usados], fat),
@@ -408,8 +415,13 @@ def _pilar_global(S, eixos) -> tuple[float, ...]:
     return (-f[2], f[0], f[1], m[0], m[1], m[2])
 
 
-def esforcos_de_pilares(snap, resultados, combs: list[CombinacaoAnalise]) -> list[EsforcoPilar]:
-    """`EsforcoPilar` (origem "Estructo") na base e no topo de cada lance e nos nós internos, por combinação."""
+def esforcos_de_pilares(snap, resultados, combs: list[CombinacaoAnalise],
+                        segunda_ordem: dict | None = None) -> list[EsforcoPilar]:
+    """`EsforcoPilar` (origem "Estructo") na base e no topo de cada lance e nos nós internos, por combinação.
+    S.6: `segunda_ordem` = {nome da combinação: (combinação majorada, γz)} (de `desaprumo.majorada`); nessas, os
+    esforços já trazem a 2ª ordem global e o campo `segunda_ordem_global` vem True com o γz. As outras saem de 1ª
+    ordem (False)."""
+    segunda_ordem = segunda_ordem or {}
     saida = []
     for (pilar, lance), bs in sorted(_barras_de_pilar(snap).items()):
         pontos = [("base", bs[0], "i")] + [("intermediaria", b, "j") for b in bs[:-1]] + [("topo", bs[-1], "j")]
@@ -422,9 +434,10 @@ def esforcos_de_pilares(snap, resultados, combs: list[CombinacaoAnalise]) -> lis
             # o pilar é vertical: a ação do trecho de cima no de baixo é S(x) com x crescendo para cima
             eixos = next(iter(resultados.values())).eixos[b.id]
             for c in combs:
-                n, vx, vy, mx, my, t = _pilar_global(esforcos_combinados(snap, resultados, c, est), eixos)
+                cc, gz = segunda_ordem.get(c.nome, (c, None))
+                n, vx, vy, mx, my, t = _pilar_global(esforcos_combinados(snap, resultados, cc, est), eixos)
                 saida.append(EsforcoPilar(pilar, lance, estacao, cota, c.nome, ESTADO_PILAR[c.finalidade],
-                                          "Estructo", n, vx, vy, mx, my, t))
+                                          "Estructo", n, vx, vy, mx, my, t, gz is not None, gz))
     return saida
 
 

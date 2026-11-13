@@ -209,6 +209,9 @@ def test_previa_do_bloco_na_janela(qtbot):
     qtbot.addWidget(d)
     assert len(d.previa.estacas) == 4
     assert d.previa.medidas() == pytest.approx((1.90, 1.90))
+    # cotas em cadeia: borda–eixo = D/2 + folga = 0,35; eixo–eixo = 1,20; eixo–borda = 0,35 (à mão)
+    cx = d.previa.cadeia_x()
+    assert [b - a for a, b in zip(cx, cx[1:])] == pytest.approx([0.35, 1.20, 0.35])
     d.espacamento.setValue(2.5)
     assert d.previa.medidas() == pytest.approx((1.70, 1.70))
     d.n.setCurrentIndex(list(ar.CATALOGO).index(2))

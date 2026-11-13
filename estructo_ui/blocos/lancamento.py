@@ -27,7 +27,7 @@ class PreviaBloco(QWidget):
     (que vai ao centro dos pilares) e as medidas do contorno e do espaçamento. A geometria vem do catálogo de arranjos
     (`arranjos.coordenadas` e `arranjos.contorno`, os mesmos do lançamento); a tela só desenha."""
 
-    MARGEM = 34
+    MARGEM = 52
 
     def __init__(self, parent: QWidget | None = None) -> None:
         super().__init__(parent)
@@ -79,21 +79,58 @@ class PreviaBloco(QWidget):
         pintor.setPen(QPen(QColor(CORES.texto_secundario), 1))
         pintor.drawLine(o + QPointF(-8, 0), o + QPointF(8, 0))
         pintor.drawLine(o + QPointF(0, -8), o + QPointF(0, 8))
-        a, b = self.medidas()
-        pintor.setPen(texto)
-        base = T(xm, y0)
-        pintor.drawText(QRectF(base.x() - 80, base.y() + 4, 160, 18), Qt.AlignmentFlag.AlignHCenter,
-                        f"{_m(a)} m")
-        lado = T(x1, ym)
-        pintor.save()
-        pintor.translate(lado.x() + 6, lado.y())
-        pintor.rotate(-90)
-        pintor.drawText(QRectF(-80, 0, 160, 18), Qt.AlignmentFlag.AlignHCenter, f"{_m(b)} m")
-        pintor.restore()
+        cor_cota = QColor(CORES.texto_secundario)
+        # cotas em cadeia (pedido do Eng. Rodrigo, 13/11/2026): borda → eixo da estaca → eixo → … → borda, em x
+        # embaixo e em y à esquerda; por fora, a dimensão total
+        for valores, eixo in ((self.cadeia_x(), "x"), (self.cadeia_y(), "y")):
+            for nivel, cadeia in ((1, valores), (2, [valores[0], valores[-1]])):
+                for k in range(len(cadeia) - 1):
+                    u, v = cadeia[k], cadeia[k + 1]
+                    if v - u < 1e-6:
+                        continue
+                    if eixo == "x":
+                        p, q = T(u, y0) + QPointF(0, 14 * nivel), T(v, y0) + QPointF(0, 14 * nivel)
+                    else:
+                        p, q = T(x0, u) - QPointF(14 * nivel, 0), T(x0, v) - QPointF(14 * nivel, 0)
+                    pintor.setPen(QPen(cor_cota, 0.6))                  # linhas de chamada
+                    for ponto, base in ((p, T(u, y0) if eixo == "x" else T(x0, u)),
+                                        (q, T(v, y0) if eixo == "x" else T(x0, v))):
+                        pintor.drawLine(base + (ponto - base) * (3 / max((ponto - base).manhattanLength(), 1)), ponto)
+                    self._cota(pintor, p, q, _m(v - u), eixo, cor_cota)
         if len(self.estacas) > 1:
-            pintor.setPen(QColor(CORES.texto_secundario))
+            pintor.setPen(cor_cota)
             pintor.drawText(QRectF(6, 4, self.width() - 12, 18), Qt.AlignmentFlag.AlignLeft,
                             f"Espaçamento entre eixos {_m(self.espacamento)} m")
+
+    def _cota(self, pintor: QPainter, p: QPointF, q: QPointF, texto: str, eixo: str, cor: QColor) -> None:
+        pintor.setPen(QPen(cor, 1))
+        pintor.drawLine(p, q)
+        for ponto in (p, q):                              # traço de chamada inclinado, como nas cotas do escritório
+            pintor.drawLine(ponto + QPointF(-3, 3), ponto + QPointF(3, -3))
+        meio = (p + q) / 2
+        pintor.save()
+        if eixo == "x":
+            pintor.translate(meio.x(), meio.y())
+        else:
+            pintor.translate(meio.x(), meio.y())
+            pintor.rotate(-90)
+        pintor.drawText(QRectF(-40, -15, 80, 14), Qt.AlignmentFlag.AlignHCenter | Qt.AlignmentFlag.AlignBottom, texto)
+        pintor.restore()
+
+    def cadeia_x(self) -> list[float]:
+        """Pontos da cota em cadeia em x: borda, eixos distintos das estacas, borda (m, crescentes)."""
+        return self._cadeia(0)
+
+    def cadeia_y(self) -> list[float]:
+        return self._cadeia(1)
+
+    def _cadeia(self, k: int) -> list[float]:
+        borda = [q[k] for q in self.contorno]
+        eixos: list[float] = []
+        for v in sorted(q[k] for q in self.estacas):
+            if not eixos or v - eixos[-1] > 1e-6:
+                eixos.append(v)
+        return [min(borda)] + eixos + [max(borda)]
 
 
 def _campo(minimo: float, maximo: float, valor: float, sufixo: str, passo: float = 0.05) -> QDoubleSpinBox:

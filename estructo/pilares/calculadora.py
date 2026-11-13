@@ -48,6 +48,7 @@ class ResultadoPilar:
     taxa: float = 0.0               # As/Ac
     transversal: object = None      # transversal.EstriboLance (U.10c2)
     torcao_no_arranjo: dict = field(default_factory=dict)   # {combinação: (Asl/ue, (lx, ly))} descontado no arranjo
+    dimensoes: object = None        # dimensoes.DimensoesPilar (U.10d: 13.2.3 e γn)
 
     @property
     def pendencias(self) -> list[str]:
@@ -101,7 +102,10 @@ def lance_e_esforcos(d: DadosPilar):
 
 def calcular(d: DadosPilar) -> ResultadoPilar:
     """Arranjo de menor peso, estribos e cortante do pilar isolado. `arranjos.SemArranjo` se nada passa."""
+    from dataclasses import replace
+
     from estructo.pilares.arranjos import menor_arranjo
+    from estructo.pilares.dimensoes import verificar_dimensoes
     from estructo.pilares.transversal import (
         altura_util,
         cortante_modelo_i,
@@ -110,14 +114,18 @@ def calcular(d: DadosPilar) -> ResultadoPilar:
         solicitacoes_transversais,
     )
 
+    dim = verificar_dimensoes(min(d.b, d.h), d.b * d.h)         # 13.2.3: recusa abaixo de 14 cm ou de 360 cm²
+    g = dim.gama_n
     lance, esf = lance_e_esforcos(d)
     o = d.opcoes
     phi_t = d.estribo_mm if d.estribo_mm is not None else min(o.bitolas_estribo)
 
     def arranjo_e_estribo(phi_t, bitolas_t, torcao=None):
         escolha = menor_arranjo(lance, esf, 0.0, metodo=d.metodo, cobrimento=d.cobrimento, estribo_mm=phi_t,
-                                torcao=torcao, **o.kw_arranjo())
-        sol = solicitacoes_transversais(escolha.resultado.verificadas, esf)
+                                torcao=torcao, gama_n=g, **o.kw_arranjo())
+        # γn também nas cortantes, na torção e no N do Vc (os momentos das seções já vêm majorados)
+        sol = [replace(s, n=s.n * g, vx=s.vx * g, vy=s.vy * g, t=s.t * g)
+               for s in solicitacoes_transversais(escolha.resultado.verificadas, esf)]
         trans = estribo_do_lance(sol, b=d.b, h=d.h, phi_l=escolha.arranjo.bitola_mm, cobrimento=d.cobrimento,
                                  fck=d.fck, **{**o.kw_estribo(), "bitolas_t": bitolas_t})
         return escolha, trans
@@ -148,12 +156,12 @@ def calcular(d: DadosPilar) -> ResultadoPilar:
     m_y = max(abs(v.secao.my) for v in verificadas)
     m_x = max(abs(v.secao.mx) for v in verificadas)
     kw = dict(fck=d.fck, **o.kw_cortante())
-    cx = cortante_modelo_i(vsd=d.vx, n_sd=d.n, m_sd=m_y, bw=d.h, h=d.b,
+    cx = cortante_modelo_i(vsd=d.vx * g, n_sd=d.n * g, m_sd=m_y, bw=d.h, h=d.b,
                            d=altura_util(d.b, d.cobrimento, phi_t, phi_l), **kw)
-    cy = cortante_modelo_i(vsd=d.vy, n_sd=d.n, m_sd=m_x, bw=d.b, h=d.h,
+    cy = cortante_modelo_i(vsd=d.vy * g, n_sd=d.n * g, m_sd=m_x, bw=d.b, h=d.h,
                            d=altura_util(d.h, d.cobrimento, phi_t, phi_l), **kw)
     # Mx1/My1 = Md,tot: o visualizador não mostra a parcela de 1ª ordem das seções do lance (simplificação; nos
     # extremos as duas coincidem)
     sol = tuple((f"{v.secao.estacao} ({v.secao.combinacao})", v.secao.n, v.secao.mx, v.secao.my, v.secao.mx,
                  v.secao.my) for v in verificadas)
-    return ResultadoPilar(escolha, estribo, cx, cy, sol, escolha.arranjo.area / (d.b * d.h), trans, torcao)
+    return ResultadoPilar(escolha, estribo, cx, cy, sol, escolha.arranjo.area / (d.b * d.h), trans, torcao, dim)

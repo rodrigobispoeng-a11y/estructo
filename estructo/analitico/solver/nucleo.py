@@ -20,6 +20,8 @@
   Finite Element Analysis*, 4.ª ed., 9.2), sem barra de penalidade.
 - Solução (ADR-0009): Cholesky em banda (LAPACK pbtrf) após Cuthill-McKee reverso; SuperLU como alternativa. Matriz
   singular ou não positiva: `Mecanismo` (sem resultado, PLANEJAMENTO: zero resultado com mecanismo).
+- S.7b0 (ADR-0012): cascas planas de 4 nós (`casca.Casca`) entram na mesma montagem, com a pressão como carga nodal
+  equivalente; os esforços por metro saem em `Resultado.cascas`.
 Unidades do ADR-0001: kN, m, rad.
 """
 from __future__ import annotations
@@ -31,6 +33,8 @@ import scipy.linalg as sla
 import scipy.sparse as sp
 import scipy.sparse.linalg as spl
 from scipy.sparse.csgraph import reverse_cuthill_mckee
+
+from estructo.analitico.solver import casca as _casca
 
 SEM = (False,) * 6
 METODOS = ("auto", "banda", "superlu")
@@ -89,6 +93,7 @@ class Problema:
     ligacoes: list[Ligacao] = field(default_factory=list)                   # mestre–escravo (elo, diafragma)
     # termos fora da diagonal da mola do nó (GL a, GL b, k), simétricos: mola de eixo inclinado (G7 em viga inclinada)
     molas_acopladas: dict[int, tuple[tuple[int, int, float], ...]] = field(default_factory=dict)
+    cascas: list = field(default_factory=list)            # S.7b0: `casca.Casca` (ADR-0012)
 
 
 @dataclass
@@ -98,6 +103,7 @@ class Resultado:
     esforcos: list[tuple[float, ...]]          # por elemento: forças nas pontas do trecho deformável, eixos locais
     deslocamentos_locais: list[tuple[float, ...]]   # por elemento: 12 GL locais das pontas, com os liberados
     metodo: str
+    cascas: list[dict] = field(default_factory=list)   # S.7b0: esforços por metro no centro, eixos locais (`casca`)
 
 
 def rigidez_local(el: Elemento, L: float) -> np.ndarray:
@@ -223,6 +229,13 @@ def resolver(p: Problema, metodo: str = "auto") -> Resultado:
         colunas.append(np.tile(d.gl, 12))
         valores.append(kg.ravel())
         np.add.at(F, d.gl, d.t.T @ d.fc)
+    cascas = [_casca._Local(c, p.nos) for c in p.cascas]
+    for c in cascas:
+        kg = c.t.T @ c.k @ c.t
+        linhas.append(np.repeat(c.gl, 24))
+        colunas.append(np.tile(c.gl, 24))
+        valores.append(kg.ravel())
+        np.add.at(F, c.gl, c.t.T @ c.f)
     mola = np.zeros(6 * n)
     for no, ks in p.molas.items():
         mola[6 * no:6 * no + 6] += ks
@@ -285,7 +298,7 @@ def resolver(p: Problema, metodo: str = "auto") -> Resultado:
         locais.append(tuple(ul))
         esforcos.append(tuple(d.k @ ul - d.f))
     return Resultado([tuple(u[6 * k:6 * k + 6]) for k in range(n)], [tuple(reacoes[6 * k:6 * k + 6]) for k in range(n)],
-                     esforcos, locais, usado)
+                     esforcos, locais, usado, [c.esforcos(c.t @ u[c.gl]) for c in cascas])
 
 
 def _transformacao(p: Problema, n: int, inativo: np.ndarray):

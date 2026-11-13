@@ -211,8 +211,10 @@ class JanelaCalculadoraPilar(QDialog):
         cor = CORES.verde_ok if r.ok else CORES.vermelho
         g = e.resultado.governante()
         partes = [f"<h3 style='color:{cor}'>{'Atende' if r.ok else 'NÃO atende'}</h3>",
+                  (f"<p>Dimensões (13.2.3): {html.escape(r.dimensoes.porque)}"
+                   f"{' — envoltória do γn nos esforços finais e na entrada da 2ª ordem (conservador, D-300)' if r.dimensoes.gama_n > 1.0 else ''}</p>"),
                   ("<h4>Armadura longitudinal (17.3.5.3, 18.4.2; arranjo de menor peso)</h4>"
-                  f"<p><b>{html.escape(e.arranjo.descricao())}</b> — As = {_n(e.arranjo.area * 1e4)} cm² "
+                   f"<p><b>{html.escape(e.arranjo.descricao())}</b> — As = {_n(e.arranjo.area * 1e4)} cm² "
                   f"(ρ = {_n(100 * r.taxa)} %)<br>"
                   f"Seção que governa: {html.escape(NOMES_SECAO.get(g.secao.estacao, g.secao.estacao))} — Nd = {_n(g.secao.n / kf)} {uf}, "
                   f"Md,tot (Mx; My) = ({_n(calc.momentos_globais(g.secao)[0] / km)}; "
@@ -226,7 +228,11 @@ class JanelaCalculadoraPilar(QDialog):
 
         def rotulo(v):
             nome = NOMES_SECAO.get(v.secao.estacao, v.secao.estacao)
-            return f"{nome} (pior de {len(envoltoria)})" if v.secao.estacao == "envoltoria_minima" else nome
+            if v.secao.estacao == "envoltoria_minima":
+                return f"{nome} (pior de {len(envoltoria)})"
+            if r.dimensoes.gama_n > 1.0:                 # D-300: as duas leituras do γn
+                return nome + (" — γn na entrada" if "entrada × γn" in v.secao.porque else " — γn no final")
+            return nome
 
         linhas = "".join(f"<tr><td>{html.escape(rotulo(v))}</td><td>{_n(v.secao.n / kf)}</td>"
                          f"<td>{_n(calc.momentos_globais(v.secao)[0] / km)}</td>"

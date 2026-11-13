@@ -1,5 +1,5 @@
 # ADR-0012 — Elemento de casca plana no solver próprio (muro integrado, escadas especiais, paredes)
-Estado: Proposto (aguarda o Eng. Rodrigo) | Data: 13/11/2026 | Gate: G04 (extensão do kernel), pedido S.7 e K.9d.
+Estado: Aprovado pelo Eng. Rodrigo em 13/11/2026 10h46 ("adr-12 APROVO") | Data: 13/11/2026 | Gate: G04 (extensão do kernel), pedido S.7 e K.9d.
 Dúvida de origem: D-193 (muro de arrimo integrado ao pórtico).
 
 ## Problema
@@ -31,7 +31,7 @@ Decidir:
    - Exato no teste de remendo (patch test) de flexão constante.
 2. **Membrana: quadrilátero com modos incompatíveis e GL de rotação no plano (drilling) por penalidade
    (Ibrahimbegovic, Taylor e Wilson, 1990; Hughes e Brezzi, 1989) (escolhida).**
-   - O drilling dá ao nó da casca o 6.º GL, que liga a viga engastada na parede.
+   - O drilling dá ao nó da casca o 6.º GL (ver a nota do S.7b0 no fim: ele não engasta sozinho a barra no plano).
 3. **DKQ (Batoz e Tahar, 1982) para a flexão.** Só placa fina (Kirchhoff). Fica como alternativa se o MITC4 der
    problema em malha distorcida.
 4. **Triângulo (DKT + CST).** É pior na membrana. Fica só para fechar a malha em contornos irregulares, se preciso.
@@ -93,4 +93,11 @@ Decidir:
 - Sem paridade com o TQS: ele não tem muro (D-193). A validação é só pelos oráculos de livro e por um caso de muro
   calculado à mão.
 
-AGUARDA VALIDAÇÃO: aprovação deste ADR (casca MITC4 + membrana com drilling, código próprio) pelo Eng. Rodrigo.
+Aprovado em 13/11/2026 (S.7z).
+
+Nota de 13/11/2026 (S.7b0, revisão do elemento): o drilling por penalidade só tira a singularidade do 6.º GL. Ele não
+transmite o momento de uma barra ligada a um único nó no plano da parede: um momento concentrado num contínuo é
+singular, e a ligação fica praticamente rotulada, pior a cada refino (teste `test_drilling_nao_engasta_barra_no_plano`).
+O fator é pequeno (γ = 10⁻³·G) porque γ = G trava a membrana com integração 2 × 2. A ligação barra–parede no plano
+(viga engastada na parede, pilar nascendo no muro) passa a ser feita no S.7b por elos rígidos do nó da barra aos nós da
+parede na altura da seção. Isso corrige a justificativa da alternativa 2, sem mudar a escolha.

@@ -226,6 +226,9 @@ def acoplado_nm1r(secao, *, nd: float, beta: float, le: float, lam: float, m1d_a
         g = G(m)
         if g is None:
             break
+        if anterior[1] is None:                  # G(0) fora da curva: segue a varredura
+            anterior = (m, g)
+            continue
         if anterior[1] <= 0.0 <= g:
             raiz = (anterior[0], m)
             break

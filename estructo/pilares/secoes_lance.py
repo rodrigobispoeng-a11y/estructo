@@ -72,6 +72,10 @@ class DirecaoLance:
         return m1
 
 
+class EsbeltezExcessiva(ValueError):
+    """λ > 200 sem a exceção da 15.8.1 (U.10d)."""
+
+
 @dataclass(frozen=True)
 class SecaoLance:
     combinacao: str
@@ -253,6 +257,8 @@ def analisar_lance_pilar_padrao(lance, esforcos, rotacao: float, *, metodo: str,
             esb = analisar_direcao(nd=nd, m_topo=m_t, m_base=m_b, h=h, inercia=inercia, area=a, le=le, fcd=fcd,
                                    cargas_transversais=m_v is not None, caso_d=caso_d, altera_mb_tqs=altera_mb_tqs,
                                    m1d_min_coef=m1d_min_coef)
+            if not esb.esbeltez_admissivel:      # 15.8.1 (Emenda 1:2026): λ ≤ 200, salvo Nd < 0,10·fcd·Ac
+                raise EsbeltezExcessiva(f"{lance.id}: λ = {esb.lam:.0f} > 200 com Nd ≥ 0,10·fcd·Ac (15.8.1)")
             m_ref = m_t if abs(m_t) >= abs(m_b) else m_b
             beta = beta_pos if m_ref >= 0.0 else beta_pos + math.pi
             if esb.dispensa:

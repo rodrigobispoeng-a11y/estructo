@@ -188,6 +188,19 @@ SecaoAnalitica
   laje já tem rigidez própria; a seção T no pórtico é critério separado, para não duplicar rigidez
   (ANA-02).
 
+### 4.3 Cascas (S.7b1, ADR-0012; esquema 8)
+
+- `CascaAnalitica`: id, 4 nós (ordem anti-horária em torno da normal local e3 = (x3 − x1) × (x4 − x2)), espessura (m),
+  material (E pela NBR 6118, item 8.2.8, e ν = 0,2 pelo 8.2.9), modificadores por conjunto de rigidez
+  (f_membrana, f_flexao), origem e trabalho ("parede"). Elemento do solver: `solver/casca.py` (MITC4 + membrana com
+  drilling).
+- `CargaSuperficie` (kN/m²) por caso: `pressao` nos 4 nós, na normal +e3, bilinear (empuxo), e `q` global uniforme
+  (peso próprio).
+- Resultado por caso e por combinação: esforços por metro no centro, nos eixos locais (nx, ny, nxy, mx, my, mxy, qx,
+  qy) e os eixos e1, e2, e3. A casca exige os 6 GL ativos nos seus nós; nó de grelha ou mestre de diafragma bloqueia.
+- O drilling não engasta uma barra ligada a um só nó no plano da casca: a ligação no plano é por elos rígidos na
+  altura da seção (nota do S.7b0 no ADR-0012).
+
 ## 5. Offsets, trechos rígidos e excentricidades
 
 O PLANEJAMENTO 6.2 distingue offset, trecho rígido, região de rigidez aumentada, rótula, mola e

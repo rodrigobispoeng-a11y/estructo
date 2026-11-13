@@ -425,6 +425,38 @@ def _malha_da_escada_lisa(r, ident: str, elemento: str, pavimento_id: str, indic
                        tuple(vert), tuple(tris), tuple(ares), (0.72, 0.72, 0.72), 1.0, volume_da_malha(vert, tris))
 
 
+def _malha_da_viga_inclinada(r, ident: str, elemento: str, pavimento_id: str, indice: int, topo0: float, e: float,
+                             hv: float, faixa: tuple[float, float]) -> "SolidoMalha":
+    """K.9b8: viga inclinada da escada (espinha de peixe e balanço) como um paralelepípedo oblíquo: de s = 0 a L ao longo
+    da subida, na faixa transversal [t0, t1] (m, à esquerda da subida), topo z = topo0 + s·e/p e fundo hv abaixo
+    (hv = h_v/cos α, a altura vertical); pontas verticais. Volume = (t1 − t0)·hv·L = b·h_v·L/cos α, o de
+    `modelo.escadas.volume_da_viga`."""
+    from estructo.modelo import escadas as esc
+    from estructo.modelo.muros import volume_da_malha
+    n_deg = esc.numero_de_espelhos(r) - 1
+    L = float(esc.comprimento(r))
+    incl = e / (L / n_deg)
+    (x0, y0), _ = r.pontos
+    ux, uy = esc.direcao(r)
+    nx, ny = -uy, ux
+    t0, t1 = faixa
+    vert = []
+    for t in (t0, t1):
+        for sv in (0.0, L):
+            zt = topo0 + sv * incl
+            vert += [(x0 + ux * sv + nx * t, y0 + uy * sv + ny * t, zt - hv), (x0 + ux * sv + nx * t, y0 + uy * sv + ny * t, zt)]
+    # índices: (t0, s0) fundo 0 topo 1; (t0, L) 2 3; (t1, s0) 4 5; (t1, L) 6 7
+    quads = [(0, 2, 3, 1), (4, 5, 7, 6), (0, 1, 5, 4), (2, 6, 7, 3), (0, 4, 6, 2), (1, 3, 7, 5)]
+    tris = [t for a, b, c, d in quads for t in ((a, b, c), (a, c, d))]
+    if volume_da_malha(vert, tris) < 0:
+        tris = [t[::-1] for t in tris]
+    ares = [(0, 2), (1, 3), (4, 6), (5, 7), (0, 1), (2, 3), (4, 5), (6, 7), (0, 4), (1, 5), (2, 6), (3, 7)]
+    planta = _anti_horario([(v[0], v[1]) for v in (vert[0], vert[2], vert[6], vert[4])])
+    zs = [v[2] for v in vert]
+    return SolidoMalha(ident, elemento, "Escada", pavimento_id, indice, planta, (), min(zs), max(zs), True,
+                       tuple(vert), tuple(tris), tuple(ares), (0.72, 0.72, 0.72), 1.0, volume_da_malha(vert, tris))
+
+
 def solidos_da_escada(edificio, escada, pavimento_id: str) -> list[Prisma]:
     """K.9b1/K.9b5: sólidos da vista (o somatório usa `modelo.escadas.volume`). Topo do degrau k de concreto em
     t_k = pé + (k + 1)·espelho (K.9b4: deslocado de c_pé − c_d). Por tipo (D-116):
@@ -432,10 +464,10 @@ def solidos_da_escada(edificio, escada, pavimento_id: str) -> list[Prisma]:
       z = pé + s·e/p − h/cos α (s ao longo da subida, de 0 a L), paralela à linha dos cantos internos dos degraus e a
       h dela na perpendicular; extrudada na largura. Antes eram prismas retos por degrau, com o fundo em serra;
     - plissada: o piso (placa de h sob t_k) e o espelho (faixa de h no começo do degrau, de pé + k·e − h a t_k);
-    - espinha de peixe: o degrau maciço (de t_k − e a t_k, decisão de 12/11/2026 14h58) e, na faixa da viga, um trecho
-      em degrau da viga inclinada logo abaixo (de t_k − e − h_v/cos α a t_k − e);
-    - balanço: a placa do degrau (h sob t_k) e, na faixa da viga, um trecho em degrau da viga inclinada (de
-      t_k − h − e − h_v/cos α a t_k − h)."""
+    - espinha de peixe: o degrau maciço (de t_k − e a t_k, decisão de 12/11/2026 14h58) e a viga inclinada de fundo reto
+      (K.9b8), topo na reta z = pé + s·e/p, altura vertical h_v/cos α, na faixa da viga;
+    - balanço: a placa do degrau (h sob t_k) e a viga inclinada de fundo reto (K.9b8), topo na reta
+      z = pé + e − h + s·e/p (o fundo das placas no começo de cada degrau)."""
     from estructo.modelo import escadas as esc
     from estructo.modelo import pavimento_tipo as pt
     saida: list[Prisma] = []
@@ -470,8 +502,12 @@ def solidos_da_escada(edificio, escada, pavimento_id: str) -> list[Prisma]:
             else:
                 placa = e if tipo == "Espinha de peixe" else h      # espinha: degrau maciço
                 prisma(k, contorno, topo - placa, topo)
-                prisma(f"{k}v", _faixa_no_degrau(contorno, faixa[0], faixa[1], largura), topo - placa - e - hv,
-                       topo - placa)
+        if tipo in ("Espinha de peixe", "Balanço") and degraus and faixa:
+            # K.9b8 (13/11/2026): a viga é inclinada, com o fundo reto (antes, um trecho em degrau por degrau). Topo na
+            # reta que passa pelo fundo de cada degrau (espinha) ou de cada placa (balanço) no começo dele.
+            topo0 = pe if tipo == "Espinha de peixe" else pe + e - h
+            saida.append(_malha_da_viga_inclinada(r, f"{base}:viga", escada.id, pavimento_id, inst.indice, topo0, e,
+                                                  hv, faixa))
     return saida
 
 

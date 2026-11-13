@@ -80,7 +80,7 @@ def test_lisa_sem_momento_e_solidos_por_tipo():
     for t in ("Lisa", "Plissada", "Espinha de peixe", "Balanço"):
         e1.tipo = t
         n[t] = len(solidos.solidos_da_escada(ed, e1, tipo.id))
-    assert n == {"Lisa": 1, "Plissada": 14, "Espinha de peixe": 14, "Balanço": 14}
+    assert n == {"Lisa": 1, "Plissada": 14, "Espinha de peixe": 8, "Balanço": 8}      # K.9b8: degraus + 1 viga
     assert len(esc.linhas_da_planta(e1)) == 6 + 3 + 4          # degraus, seta, faces e pontas da viga do balanço
 
 
@@ -96,12 +96,22 @@ def test_espessura_minima_da_plissada(h, erro):
 
 
 def test_espinha_de_peixe_degrau_macico_no_3d():
-    """Cada degrau é um bloco cheio de altura e (0,175) e a viga fica logo abaixo dele."""
+    """Cada degrau é um bloco cheio de altura e (0,175). K.9b8 (pedido de 13/11/2026): a viga é inclinada, de fundo
+    reto, um sólido só: topo na reta z = pé + s·e/p (o fundo de cada degrau no começo dele), altura vertical
+    h_v/cos α = 0,40 × 1,179247642 = 0,4716991; volume b·h_v·L/cos α = 0,20 × 0,40 × 1,96 × 1,179247642 = 0,1849060 m³
+    (`escadas.volume_da_viga`)."""
     proj, ed, tipo, e1 = _com_escada()
     e1.tipo = "Espinha de peixe"
     prismas = {p.id.split(":")[-1]: p for p in solidos.solidos_do_elemento(ed, e1.id)}
     assert prismas["0"].altura == pytest.approx(0.175)
-    assert prismas["0v"].z1 == pytest.approx(prismas["0"].z0)
+    viga = prismas["viga"]
+    assert viga.volume == pytest.approx(0.20 * 0.40 * 1.96 * 1.179247642, rel=1e-8)
+    assert viga.volume == pytest.approx(esc.volume_da_viga(e1), rel=1e-12)
+    pe = prismas["0"].z0                                         # fundo do primeiro degrau = topo da viga em s = 0
+    for x, _y, z in viga.vertices:
+        s_ = x - 5.0
+        assert z == pytest.approx(pe + s_ * 0.175 / 0.28) or z == pytest.approx(pe + s_ * 0.175 / 0.28 - 0.4716991)
+    assert viga.z0 == pytest.approx(pe - 0.4716991)
 
 
 @pytest.mark.parametrize("espelho, piso, aviso", [(0.175, 0.28, False),   # 63,0 cm

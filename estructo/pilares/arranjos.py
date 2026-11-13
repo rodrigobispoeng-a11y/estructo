@@ -43,7 +43,8 @@ class ArranjoRetangular:
         return self.n_barras * math.pi * mm_para_m(self.bitola_mm) ** 2 / 4.0
 
     def descricao(self) -> str:
-        return f"{self.n_barras} φ {self.bitola_mm:g} ({self.nx} por face em x, {self.ny} por face em y)"
+        phi = f"{self.bitola_mm:g}".replace(".", ",")
+        return f"{self.n_barras} φ {phi} ({self.nx} por face em x, {self.ny} por face em y)"
 
     def barras(self, b: float, h: float, *, cobrimento: float, estribo_mm: float, aco=None):
         """Barras na seção b (em x) × h (em y) centrada na origem: eixo a c + φt + φl/2 das faces."""
@@ -85,6 +86,41 @@ class Escolha:
     recusados: tuple[tuple[ArranjoRetangular, str], ...]   # mais leves que o escolhido, com a razão
 
 
+def secao_sem_torcao(secao, asl_ue: float, lados: tuple[float, float]):
+    """Seção para as solicitações normais com a armadura longitudinal de torção descontada (17.7.1.2, U.10b2a).
+
+    A Asl/ue (m²/m, já com a mínima da 17.5.1.2) é repartida pelas barras com área constante por trecho Δu do contorno
+    de Ae (17.5.1.6), de lados `lados` = (lx, ly) em x e em y (ue = 2·(lx + ly)). As barras, em volta do centroide
+    delas, são levadas a esse retângulo (escala ao longo de x e ao longo de y), e Δu de cada barra é a metade das
+    distâncias às duas vizinhas nele. A área descontada é (Asl/ue)·Δu; a barra fica com a bitola equivalente à área
+    que sobra (o concreto deslocado fica um pouco menor que o real: desprezível, D-239). O desconto vale em todas as
+    barras, também nas comprimidas (sem a redução da 17.7.1.3: CONSERVADOR, D-239). Barra consumida: ValueError.
+    Seção retangular com barras nas quatro faces (U.10b1)."""
+    if asl_ue <= 0.0:
+        return secao
+    barras = list(secao.barras)
+    xc = sum(b.x for b in barras) / len(barras)
+    yc = sum(b.y for b in barras) / len(barras)
+    ax = max(abs(b.x - xc) for b in barras)
+    ay = max(abs(b.y - yc) for b in barras)
+    if ax <= 0.0 or ay <= 0.0:
+        raise ValueError("desconto da torção só com barras nas quatro faces")
+    sx, sy = lados[0] / (2.0 * ax), lados[1] / (2.0 * ay)
+    ordem = sorted(range(len(barras)), key=lambda i: math.atan2(barras[i].y - yc, barras[i].x - xc))
+    pts = [((barras[i].x - xc) * sx, (barras[i].y - yc) * sy) for i in ordem]
+    n = len(pts)
+    seg = [math.dist(pts[k], pts[(k + 1) % n]) for k in range(n)]
+    novas = [None] * n
+    for k, i in enumerate(ordem):
+        du = (seg[k - 1] + seg[k]) / 2.0
+        resta = barras[i].area - asl_ue * du
+        phi = math.sqrt(4.0 * max(resta, 0.0) / math.pi) * 1000.0
+        if phi < 3.0:
+            raise ValueError(f"a torção consome a barra em ({barras[i].x:.3f}; {barras[i].y:.3f}) (17.7.1.2)")
+        novas[i] = replace(barras[i], bitola_mm=phi)
+    return replace(secao, barras=novas)
+
+
 class SemArranjo(ValueError):
     """Nenhum arranjo do catálogo passa (a razão do mais pesado vai na mensagem)."""
 
@@ -101,25 +137,28 @@ def _primeira_falha_de_secao(secao, secoes) -> str | None:
     for n, ss in grupos.items():
         for s, u in zip(ss, aproveitamentos_n_constante(secao, n, [(s.mx, s.my) for s in ss])):
             if u > 1.0 + 1e-9:
-                return f"{s.estacao} ({s.combinacao}): aproveitamento {u:.3f} > 1"
+                nome = {"intermediaria": "intermediária", "max_1a_ordem": "máximo de 1ª ordem",
+                        "envoltoria_minima": "envoltória mínima"}.get(s.estacao, s.estacao)
+                return f"{nome} ({s.combinacao}): aproveitamento {u:.3f} > 1".replace(f"{u:.3f}", f"{u:.3f}".replace(".", ","))
     return None
 
 
 def menor_arranjo(lance, esforcos, rotacao: float, *, metodo: str, bitolas=BITOLAS_PADRAO, cobrimento: float = 0.03,
                   estribo_mm: float = 5.0, dmax_agregado_mm: float = 19.0, emenda_traspasse: bool = True,
-                  fator_vertice: float = 1.25, **kw_lance) -> Escolha:
+                  fator_vertice: float = 1.25, torcao: dict | None = None, **kw_lance) -> Escolha:
     """Arranjo de menor peso do catálogo que passa no detalhamento (U.10a) e em todas as seções do lance (U.9c).
 
     `lance.secao` dá o concreto e o contorno (retângulo b × h centrado, b em x, lidos da própria seção); as barras
     dela são ignoradas. Contorno que não seja esse retângulo é recusado.
     Com o N-M-1/r as seções dependem da armadura e são refeitas por arranjo; com os outros métodos do pilar-padrão
-    são calculadas uma vez. `kw_lance` vai para `secoes_lance.analisar_lance_pilar_padrao`."""
+    são calculadas uma vez. `kw_lance` vai para `secoes_lance.analisar_lance_pilar_padrao`.
+    `torcao` (U.10b2a): {combinação: (Asl/ue, (lx, ly))}; as seções de cada combinação são verificadas sem a armadura de
+    torção (`secao_sem_torcao`, 17.7.1.2), e o resultado da Escolha traz esses aproveitamentos."""
     from estructo.pilares.obliqua import METODO_NM1R
     from estructo.pilares.pilar_padrao import ForaDoDominio
     from estructo.pilares.secoes_lance import (
         _retangulo_simetrico,
         analisar_lance_pilar_padrao,
-        verificar_secoes_lance,
     )
     from estructo.pilares.verificacao import verificar_arranjo
 
@@ -160,9 +199,44 @@ def menor_arranjo(lance, esforcos, rotacao: float, *, metodo: str, bitolas=BITOL
         if falha is not None:
             recusados.append((arr, f"{falha.item}: {falha.porque}"))
             continue
-        razao = _primeira_falha_de_secao(sec, ss)
-        if razao is not None:
-            recusados.append((arr, razao))
+        try:
+            grupos = _grupos_torcao(sec, ss, torcao)
+        except ValueError as erro:
+            recusados.append((arr, str(erro)))
             continue
-        return Escolha(arr, sec, verificar_secoes_lance(sec, ss), tuple(recusados))
+        if torcao:
+            # As,mín das solicitações normais também sem a Asl de torção (17.7.1.2; CONSERVADOR, D-239)
+            as_min = next(v for v in det if v.item == "17.3.5.3.1")
+            curta = next((sf for sf, _ in grupos if sf.area_aco < as_min.limite - 1e-12), None)
+            if curta is not None:
+                as_t, as_m = (f"{v * 1e4:.2f}".replace(".", ",") for v in (curta.area_aco, as_min.limite))
+                razao = f"17.3.5.3.1: As sem a Asl de torção = {as_t} cm² < As,mín = {as_m} cm² (17.7.1.2)"
+                recusados.append((arr, razao))
+                continue
+        razao = next((r for sf, g in grupos if (r := _primeira_falha_de_secao(sf, g)) is not None), None)
+        if razao is not None:
+            recusados.append((arr, razao + (" (sem a Asl de torção, 17.7.1.2)" if torcao else "")))
+            continue
+        return Escolha(arr, sec, _verificar_grupos(grupos, ss), tuple(recusados))
     raise SemArranjo(f"nenhum dos {len(cat)} arranjos passa; o mais pesado: {recusados[-1][1]}")
+
+
+def _grupos_torcao(sec, secoes, torcao):
+    """[(seção para as solicitações normais, seções do lance)] por combinação com torção; as outras com `sec`."""
+    if not torcao:
+        return [(sec, list(secoes))]
+    grupos = {}
+    for s in secoes:
+        grupos.setdefault(s.combinacao, []).append(s)
+    return [(secao_sem_torcao(sec, *torcao[c]) if c in torcao else sec, g) for c, g in grupos.items()]
+
+
+def _verificar_grupos(grupos, secoes):
+    """`verificar_secoes_lance` por grupo, na ordem original das seções."""
+    from estructo.pilares.secoes_lance import ResultadoLance, verificar_secoes_lance
+
+    por_id = {}
+    for sf, g in grupos:
+        for v in verificar_secoes_lance(sf, g).verificadas:
+            por_id[id(v.secao)] = v
+    return ResultadoLance(tuple(por_id[id(s)] for s in secoes))

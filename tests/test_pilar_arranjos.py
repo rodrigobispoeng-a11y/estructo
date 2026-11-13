@@ -14,6 +14,7 @@ from estructo.pilares.arranjos import (
     ArranjoRetangular,
     catalogo_retangular,
     menor_arranjo,
+    secao_sem_torcao,
 )
 from estructo.pilares.contrato import EsforcoPilar, LancePilar
 from estructo.pilares.obliqua import METODO_CURVATURA
@@ -97,3 +98,42 @@ def test_menor_arranjo_com_nm1r_e_recusas():
     torto = SecaoConcreto(Concreto(30), [[(-0.1, -0.25), (0.15, -0.25), (0.15, 0.25), (-0.1, 0.25)]])
     with pytest.raises(ValueError):
         menor_arranjo(LancePilar("L1", 3.0, 0.0, 2.0, 2.0, torto), e, 0.0, metodo=METODO_CURVATURA)
+
+
+def test_secao_sem_torcao_a_mao():
+    """U.10b2a (17.7.1.2 e 17.5.1.6): 6 φ 10 (2 × 3) em 20 × 50, c = 3 cm, φt = 5 mm: eixos em x = ±0,06 e
+    y = ±0,21 e 0; polígono das barras com perímetro 2·0,12 + 2·0,42 = 1,08 m (= ue, A/u < 2·c1). Δu do canto =
+    (0,12 + 0,21)/2 = 0,165 m e da barra do meio = (0,21 + 0,21)/2 = 0,21 m. Com Asl/ue = 2,2818 cm²/m (T = 10 kN·m):
+    canto 0,7854 − 2,2818·0,165 = 0,4089 cm², meio 0,7854 − 2,2818·0,21 = 0,3062 cm²; soma 4,712 − 2,464 = 2,248 cm²."""
+    a = ArranjoRetangular(2, 3, 10.0)
+    sec = SecaoConcreto.retangular(Concreto(30), B, H)
+    sec = type(sec)(**{**sec.__dict__, "barras": a.barras(B, H, cobrimento=0.03, estribo_mm=5.0)})
+    asl_ue = 2.2818e-4
+    r = secao_sem_torcao(sec, asl_ue, (0.12, 0.42))
+    a1 = math.pi * 0.01 ** 2 / 4
+    for b in r.barras:
+        meio = abs(b.y) < 1e-9
+        assert b.area == pytest.approx(a1 - asl_ue * (0.21 if meio else 0.165), rel=1e-9)
+        assert (b.x, b.y) in {(bb.x, bb.y) for bb in sec.barras}
+    assert r.area_aco == pytest.approx(6 * a1 - asl_ue * 1.08, rel=1e-9)
+    assert secao_sem_torcao(sec, 0.0, (0.12, 0.42)) is sec
+    with pytest.raises(ValueError, match="17.7.1.2"):
+        secao_sem_torcao(sec, 1e-2, (0.12, 0.42))              # 100 cm²/m consome as barras
+
+
+def test_secao_sem_torcao_com_parede_equivalente_a_mao():
+    """A/u ≥ 2·c1 (17.5.1.4.1): 40 × 60, c1 = 0,04 → he = A/u = 0,12, contorno de Ae 0,28 × 0,48, ue = 1,52. 6 φ 10
+    (2 × 3) com eixos em ±0,16 e ±0,26/0 levados ao contorno de Ae: (±0,14; ±0,24) e (±0,14; 0). Δu do canto =
+    (0,28 + 0,24)/2 = 0,26 m e do meio = (0,24 + 0,24)/2 = 0,24 m; soma 4·0,26 + 2·0,24 = 1,52 = ue."""
+    from estructo.pilares.transversal import torcao_modelo_i
+
+    t = torcao_modelo_i(tsd=20.0, b=0.40, h=0.60, c1=0.04, fck=30.0)
+    assert t.lados == pytest.approx((0.28, 0.48), rel=1e-12)
+    sec = SecaoConcreto.retangular(Concreto(30), 0.40, 0.60)
+    sec = type(sec)(**{**sec.__dict__, "barras": ArranjoRetangular(2, 3, 10.0).barras(0.40, 0.60, cobrimento=0.03,
+                                                                                         estribo_mm=5.0)})
+    r = secao_sem_torcao(sec, 2.0e-4, t.lados)
+    a1 = math.pi * 0.01 ** 2 / 4
+    for b in r.barras:
+        assert b.area == pytest.approx(a1 - 2.0e-4 * (0.24 if abs(b.y) < 1e-9 else 0.26), rel=1e-9)
+    assert sec.area_aco - r.area_aco == pytest.approx(2.0e-4 * 1.52, rel=1e-9)

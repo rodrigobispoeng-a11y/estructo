@@ -1,6 +1,6 @@
 # Vigas de concreto armado e vigas protendidas a partir do VigaCalc (P.6e0)
 
-**Situação: AGUARDA VALIDAÇÃO** (D-280 a D-284). Pedido do Eng. Rodrigo em 13/11/2026 (03h49 a 03h53 UTC; 23h49 a
+**Situação: VALIDADO** em 13/11/2026 (03h59 UTC): «ok» do Eng. Rodrigo às recomendações da D-280 a D-284; sub-itens no ROADMAP, Fases V e W. Pedido do Eng. Rodrigo em 13/11/2026 (03h49 a 03h53 UTC; 23h49 a
 23h53 de 12/11 em Cuiabá).
 
 Fonte lida (somente leitura): repositório `FNSvigas` (VigaCalc 2.0.0), commit `b2f2dfd` (12/11/2026), dois commits

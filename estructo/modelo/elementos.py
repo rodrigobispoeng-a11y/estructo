@@ -1652,9 +1652,11 @@ def validar_escada(e: Escada, base: str) -> list:
         n = escadas.numero_de_espelhos(e)
         subida = escadas.subida_acabada(e)
         if n < 1 or abs(n * e.espelho - subida) > escadas.TOL_DESNIVEL:
-            p.append(Problema(ERRO, f"{base}.espelho", f"{nome}: espelhos de {e.espelho * 100:.1f} cm não fecham o desnível "
-                                                        f"acabado de {subida:.3f} m ({subida / e.espelho:.2f} espelhos)."
-                              .replace(".", ",").rstrip(",") + "."))
+            def v(x, casas):
+                return f"{x:.{casas}f}".replace(".", ",")
+            p.append(Problema(ERRO, f"{base}.espelho", f"{nome}: espelhos de {v(e.espelho * 100, 1)} cm não fecham o "
+                                                        f"desnível acabado de {v(subida, 3)} m "
+                                                        f"({v(subida / e.espelho, 2)} espelhos)."))
         elif n >= 2 and min(escadas.espelhos_de_concreto(e)) <= 1e-6:
             p.append(Problema(ERRO, f"{base}.camada_degraus", f"{nome}: com essas camadas o primeiro ou o último espelho "
                                                                "de concreto fica sem altura."))

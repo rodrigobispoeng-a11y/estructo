@@ -511,7 +511,7 @@ class AtributosMuro:
         m = self.obj
         try:
             if chave == "talao":
-                return self._m2(m.talao, "m")
+                return f"{m.talao * 100:.1f} cm".replace(".", ",")      # em cm, como as medidas da seção
             if chave == "area":
                 return self._m2(muros_mod.area_secao(m), "m²/m")
             if chave == "comprimento":

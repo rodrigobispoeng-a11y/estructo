@@ -103,7 +103,7 @@ def test_muro_no_painel_pelo_dominio(janela_planta):
     assert janela.inspector.descricao is jel.DESCRICAO_MURO
     o = janela.inspector.objetos[0]
     assert (o.get("area"), o.get("comprimento"), o.get("volume")) == ("1,140 m²/m", "10,00 m", "11,400 m³")
-    assert o.get("talao") == "1,500 m"
+    assert o.get("talao") == "150,0 cm"
     assert (o.get("fuste_aterro.diametro"), o.get("fuste_aterro.espacamento"), o.get("dente.diametro")) == (
         10.0, 0.15, None)
     janela._aplicar_propriedades({"altura": 4.0})

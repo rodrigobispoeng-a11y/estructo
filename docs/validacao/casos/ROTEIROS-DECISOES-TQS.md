@@ -99,7 +99,7 @@ Croqui da planta e das cargas: `CT-D1-croqui-cargas.png` (nesta pasta).
 | **D1-0** | Nada (padrão) | D-183, D-184, D-180, D-215, D-260, D-261, base do somatório |
 | **D1-1** | Grelha: REDMOL (G8) = 2 e LEPMOL (G9) = 2,0. Pórtico: REDMOL = 2 e LEPMOL = 2,0 | O divisor 4 da torção, o limite de LEPMOL·bw pela largura do pilar, a fórmula P1 |
 | **D1-1b** | Flexibilização das ligações do pórtico desligada | Qual campo do `.POR` é a mola P1 (ele zera ou some) |
-| **D1-2** | No Tipo: P3 "Elástico independente" (rotação X = 1 000 e Y = 2 000 tf·m/rad, translação Z = 30 000 tf/m, sem gap, só na planta atual); P4 "Elástico contínuo" (X = 500, Y = 800 tf·m/rad, Z = 20 000 tf/m, todas as plantas) | D-185 perguntas 1 e 2 |
+| **D1-2** | No Tipo: P4 "Elástico contínuo" (X = 500, Y = 800 tf·m/rad, Z = 20 000 tf/m, todas as plantas); opcional P2 "Articulado independente". (O "Elástico independente" não aceita mola digitada: pergunta 1 respondida pelo print de 12/11 20h27) | D-185 pergunta 2 |
 | **D1-3** | Base do P4 articulada no pórtico, pelo lugar em que o TQS oferece isso (janela do pilar ou critério de fundação; **anotar onde fica**, com captura). Processar também o dimensionamento dos pilares, com o critério "M1d,mín altera MB" desligado | D-227, D-185 pergunta 2 |
 | **D1-3b** | D1-3 com "M1d,mín altera MB" ligado | O que o critério do TQS faz |
 | **D1-4** | Tipo com **3 repetições** (pavimentos a 3,00, 6,00 e 9,00; Cobertura a 11,50) | "Tipo ≈ 3×" |

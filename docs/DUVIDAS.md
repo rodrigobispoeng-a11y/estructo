@@ -609,6 +609,11 @@ Perguntas de produto ainda abertas no PLANEJAMENTO (seção 21): tipo de acesso 
 ## D-185 — Vínculo do pilar: apoio na grelha, base do pórtico e elástico independente (aberta, 12/11/2026, S.2b2b)
 
 - Roteiro de teste no TQS: CT-D1, rodadas D1-2 e D1-3 (`docs/validacao/casos/ROTEIROS-DECISOES-TQS.md`, 2.4).
+- Resposta da pergunta 1 (print da janela "Dados de pilares" do TQS V22, aba Grelha/Pavimento, enviado pelo Eng. Rodrigo
+  em 12/11/2026 20h27): no "Apoio elástico independente" os campos de mola ficam bloqueados; a ajuda da janela diz que
+  cada viga se apoia independentemente e que a rigidez depende da geometria da interseção e dos critérios. Ou seja, é
+  o G7 por viga (fórmula medida no CT-D1, D-183), não uma mola digitada repartida. Só o "elástico contínuo" recebe
+  molas digitadas. O bloqueio K3-ELASTICO-INDEPENDENTE do Estructo deve virar o G7 por viga.
 
 - Pelo print do TQS V22 (D-183), os cinco modelos do vínculo do pilar estão na aba Grelha/Pavimento: são o apoio do
   pilar na grelha da planta. O S.2b2b passou a ler o `Pilar.vinculo` na grelha: "Conforme critérios" segue G7/G11;

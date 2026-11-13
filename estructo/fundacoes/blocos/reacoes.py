@@ -25,7 +25,7 @@ inventadas: a solução usa a pseudoinversa e a parcela da carga sem rigidez sai
 R2 sem tração (Q.3b2a): estacas que não resistem à tração saem do sistema (rigidez axial nula), uma por passo (a
 mais tracionada), e voltam, uma por passo, se o deslocamento do bloco as comprimir; repete-se até o conjunto ativo não
 mudar (método do conjunto ativo). A estaca desligada fica com reação axial nula; a mola transversal, se houver,
-continua (a estaca segue embutida no bloco e no solo, hipótese D-243). Se ao desligar estacas o sistema perde rigidez
+continua (a estaca segue embutida no bloco e no solo, D-243, decidida em 13/11/2026). Se ao desligar estacas o sistema perde rigidez
 que tinha com todas (mecanismo), a resultante saiu do contorno das estacas comprimidas: tombamento, recusado com
 `ForaDoDominio` e a explicação, em vez de jogar a carga na parcela não absorvida.
 """

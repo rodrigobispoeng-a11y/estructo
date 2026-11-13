@@ -201,10 +201,45 @@ def carregar_portico(projeto, edificio, snap: ct.AnalysisSnapshot) -> ct.Analysi
             totais = {(pilar.id, "PP"): gama * prisma.volume}
             cargas += _distribuir(geo, pilar, prisma.ocorrencia, _partes_por_intervalo(barras), totais, pilar.nome,
                                   diag)
+    superficie = _peso_dos_muros(edificio, snap, gama, diag)
     if any(p.lajes or getattr(p, "escadas", None) for p in edificio.pavimentos):
         diag.append(ct.Diagnostico("aviso", "K4-LAJES-PORTICO", "as cargas das lajes e das escadas chegam ao pórtico "
                                    "pela transferência da grelha (ANA-02, S.3b); ainda não aplicadas neste pórtico"))
-    return _com_cargas(snap, cargas, diag, "ELU_vertical")
+    return _com_cargas(snap, cargas, diag, "ELU_vertical", superficie=superficie)
+
+
+def _peso_dos_muros(edificio, snap: ct.AnalysisSnapshot, gama: float, diag) -> list[ct.CargaSuperficie]:
+    """S.7b3: peso próprio das cascas do muro integrado, γ·t por área, vertical (caso PP). O fuste desce até a
+    superfície média da base (muro_casca): a parte dele dentro da base (h/2) não pesa de novo; o dente não está na
+    malha e o peso dele fica fora do pórtico (aviso; a estabilidade do S.7f o considera)."""
+    if not snap.cascas:
+        return []
+    muros = {m.id: m for p in edificio.pavimentos for m in (getattr(p, "muros", ()) or ())}
+    cotas = {(i.pavimento_id, i.indice): i.cota for i in edificio.instancias()}
+    z = {n.id: n.z for n in snap.nos}
+    saida, com_dente = [], set()
+    for c in snap.cascas:
+        o = c.origem[0] if c.origem else None
+        m = muros.get(o.elemento_id) if o else None
+        if m is None or c.trabalho not in ("muro_fuste", "muro_base"):
+            continue
+        fracao = 1.0
+        if c.trabalho == "muro_fuste":
+            pav = next(p.id for p in edificio.pavimentos if m in (getattr(p, "muros", ()) or ()))
+            z_topo_base = cotas[(pav, o.ocorrencia)] - float(m.dfs) - float(m.altura) + float(m.altura_base)
+            zs = [z[n] for n in c.nos]
+            z0, z1 = min(zs), max(zs)
+            if z1 - z0 > 1e-12:
+                fracao = max(0.0, z1 - max(z0, z_topo_base)) / (z1 - z0)
+        if m.dente:
+            com_dente.add(m.nome)
+        if fracao > 0.0:
+            saida.append(ct.CargaSuperficie(ct.id_curto("GS", c.id, "PP"), "PP", c.id, (0.0,) * 4,
+                                            (0.0, 0.0, -gama * c.espessura * fracao), (o,)))
+    for nome in sorted(com_dente):
+        diag.append(ct.Diagnostico("aviso", "S7-MURO-DENTE", f"muro {nome}: o peso do dente não entra no pórtico "
+                                   "(o dente fica fora da malha; a estabilidade do S.7f o considera)"))
+    return saida
 
 
 def balanco(snap: ct.AnalysisSnapshot) -> dict[str, tuple[float, float, float]]:
@@ -220,6 +255,24 @@ def balanco(snap: ct.AnalysisSnapshot) -> dict[str, tuple[float, float, float]]:
         saida[c.caso][0] += f
         saida[c.caso][1] += f * (ya + (yb - ya) * tm)
         saida[c.caso][2] += f * (xa + (xb - xa) * tm)
+    # S.7b3: cargas de superfície (q global exata; pressão pela média dos nós, exata no paralelogramo), no centroide
+    # dos nós da casca
+    cascas = {c.id: c for c in snap.cascas}
+    for g in snap.cargas_de_superficie:
+        c = cascas[g.casca_id]
+        x = [geo.nos[n] for n in c.nos]
+        d1, d2 = [x[2][k] - x[0][k] for k in range(3)], [x[3][k] - x[1][k] for k in range(3)]
+        cr = (d1[1] * d2[2] - d1[2] * d2[1], d1[2] * d2[0] - d1[0] * d2[2], d1[0] * d2[1] - d1[1] * d2[0])
+        dobro = math.sqrt(sum(v * v for v in cr))
+        if dobro <= 0.0:
+            continue
+        area, e3z = dobro / 2.0, cr[2] / dobro
+        f = (-g.q[2] - sum(g.pressao) / 4.0 * e3z) * area
+        cx, cy = sum(p[0] for p in x) / 4.0, sum(p[1] for p in x) / 4.0
+        saida.setdefault(g.caso, [0.0, 0.0, 0.0])
+        saida[g.caso][0] += f
+        saida[g.caso][1] += f * cy
+        saida[g.caso][2] += f * cx
     return {c: tuple(v) for c, v in saida.items()}
 
 
@@ -533,7 +586,7 @@ def _distribuir(geo, elemento, ocorrencia, partes, totais, nome, diag) -> list[c
     return saida
 
 
-def _com_cargas(snap, cargas, diag, conjunto, concentradas=()) -> ct.AnalysisSnapshot:
+def _com_cargas(snap, cargas, diag, conjunto, concentradas=(), superficie=()) -> ct.AnalysisSnapshot:
     casos = tuple(ct.CasoAnalise(c, conjunto, "do somatório por pavimento (K.4a/K.4b)") for c in som.CASOS)
     juntas: dict[str, list] = defaultdict(list)
     for c in cargas:                                    # mesma barra, caso e elemento: uma carga só
@@ -543,5 +596,7 @@ def _com_cargas(snap, cargas, diag, conjunto, concentradas=()) -> ct.AnalysisSna
                                 key=lambda d: (d.gravidade, d.codigo, d.elemento_id, d.mensagem)))
     extra = {"cargas_concentradas": tuple(snap.cargas_concentradas) + tuple(sorted(concentradas, key=lambda c: c.id))} \
         if concentradas else {}
+    if superficie:
+        extra["cargas_de_superficie"] = tuple(snap.cargas_de_superficie) + tuple(sorted(superficie, key=lambda c: c.id))
     return ct.com_hash(replace(snap, casos=casos, cargas=tuple(sorted(unicas, key=lambda c: c.id)),
                                diagnosticos=diagnosticos, **extra))

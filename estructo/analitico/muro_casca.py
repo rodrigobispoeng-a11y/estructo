@@ -121,7 +121,7 @@ def malha_do_muro(m: mu.Muro, cota_planta: float, *, material_id: str, conjuntos
 
     def no(chave: tuple, x: float, y: float, z: float) -> str:
         if chave not in nos:
-            ident = ct.id_curto("NMU", m.id, *chave)
+            ident = ct.id_curto("NMU", m.id, ocorrencia, *chave)
             nos[chave] = ident
             saida.nos.append(ct.NoAnalitico(ident, ct.arred(x), ct.arred(y), ct.arred(z), ct.TODOS_GL, corpo,
                                             planta_id, ocorrencia, origem("no", "muro em casca (S.7b2)")))
@@ -141,13 +141,13 @@ def malha_do_muro(m: mu.Muro, cota_planta: float, *, material_id: str, conjuntos
             # e3 = 2·(d × ẑ) aponta para a direita da linha; o aterro à esquerda: e3 do aterro para o lado livre
             if not esquerdo:
                 q = (q[0], q[3], q[2], q[1])
-            ident = ct.id_curto("CMU", m.id, "F", j, k)
+            ident = ct.id_curto("CMU", m.id, ocorrencia, "F", j, k)
             saida.fuste.append(ident)
             saida.cascas.append(ct.CascaAnalitica(ident, q, ct.arred(t), material_id, mods,
                                                   origem("casca", "fuste do muro"), "muro_fuste"))
     if engastada:
         for ident in saida.pe:
-            saida.vinculos.append(ct.Vinculo(ct.id_curto("VMU", m.id, ident), ident, ct.TODOS_GL, (), "kN/m", False,
+            saida.vinculos.append(ct.Vinculo(ct.id_curto("VMU", m.id, ocorrencia, ident), ident, ct.TODOS_GL, (), "kN/m", False,
                                              origem("apoio", "engaste do fuste no topo da base (opção explícita)")))
         return saida
 
@@ -168,7 +168,7 @@ def malha_do_muro(m: mu.Muro, cota_planta: float, *, material_id: str, conjuntos
             cruz = (p[2][0] - p[0][0]) * (p[3][1] - p[1][1]) - (p[2][1] - p[0][1]) * (p[3][0] - p[1][0])
             if cruz < 0:
                 q = (q[0], q[3], q[2], q[1])
-            ident = ct.id_curto("CMU", m.id, "B", i, k)
+            ident = ct.id_curto("CMU", m.id, ocorrencia, "B", i, k)
             saida.base.append(ident)
             saida.cascas.append(ct.CascaAnalitica(ident, q, ct.arred(h), material_id, mods,
                                                   origem("casca", "base do muro sobre o solo (Winkler; D-193, D-195)"),

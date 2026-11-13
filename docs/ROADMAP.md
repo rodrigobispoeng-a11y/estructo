@@ -450,6 +450,12 @@ Nenhuma tela mostra esforço, deslocamento ou reação antes do ADR do solver (G
     apoio de Winkler distribuído na casca (kh, kv; matriz consistente; esquema 9), engaste só como opção; kv de Bowles
     (D-195); oráculos: rotação da base M/(kv·I), tensão no solo de Das, viga engastada e apoiada sob empuxo, peso no
     muro em L
+  - [x] S.7b3 Muro integrado no gerador do pórtico: critérios `muros_malha_tamanho`, `muros_kv`, `muros_kh_relativo`
+    e `muros_base_engastada` (escopo até o elemento), kv de Bowles pela tensão admissível do muro (recusa sem ela),
+    nós pela posição (o nó do muro sobre o de pilar ou viga é o mesmo), modificadores dos conjuntos (D-196), peso
+    próprio das cascas (sem repetir o trecho do fuste dentro da base; dente com aviso), balanço com cargas de superfície,
+    conectividade com as cascas
+  - [ ] S.7b4 Travamento do topo pela laje (diafragma da planta nos nós do topo do muro, D-193 item 5)
   - [ ] S.7b Fuste no pórtico em casca (ADR-0012, D-193); barra que chega ao muro no plano dele (viga engastada,
     pilar nascendo no muro) ligada por elos rígidos aos nós da parede na altura da seção, porque o drilling não
     engasta (nota do S.7b0 no ADR-0012); base realista como o MuroCalc: sapata

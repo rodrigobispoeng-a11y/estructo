@@ -18,6 +18,7 @@ from estructo.modelo.emissao import Folha, validar_folha
 from estructo.modelo.pranchas import CriteriosPranchas, validar_criterios_pranchas
 from estructo.modelo.registro_processamento import RegistroProcessamento, validar_registro
 from estructo.modelo.vento import Vento, validar_vento
+from estructo.modelo.empuxo import Empuxo, validar_empuxo
 from estructo.modelo.volumetria import ObjetoVolumetria   # noqa: F401 (reexportado)
 from estructo.modelo.elementos import Abertura, BlocoEstacas, DesenhoPlanta, Eixo, Escada, FechamentoBordo, FuroViga, Laje, LancePilar, Pilar, Viga   # noqa: F401 (reexportados)
 from estructo.modelo.muros import Muro   # noqa: F401 (reexportado; P.6c1)
@@ -209,6 +210,7 @@ class Edificio:
     anotacoes: list[Anotacao] = field(default_factory=list)   # anotações e compatibilização (D.2O, ANO-01/04)
     folhas: list[Folha] = field(default_factory=list)    # folhas e lista de emissão (D.2O.2, DOC-02/13)
     vento: Vento = field(default_factory=Vento)          # V0, S1, S2 e S3 (D.2Q); forças no G05
+    empuxo: Empuxo = field(default_factory=Empuxo)       # P.6c7: solo do aterro e sobrecarga (D-270, D-193)
     processamento: RegistroProcessamento = field(default_factory=RegistroProcessamento)   # último global (D.2P)
     # cortes do edifício (pedido de 09/11/2026): linha e letra em todas as plantas; a posição define o corte do
     # edifício inteiro na geração de desenhos. Desenho: fora das assinaturas (FORA_DA_ASSINATURA)
@@ -721,6 +723,8 @@ def _validar(projeto: Projeto) -> list[Problema]:
             p.extend(Problema(ERRO, f"{base}.vento.{campo}", f"{e.nome}: {m}") for campo, m in validar_vento(e.vento))
         else:
             p.append(Problema(ERRO, f"{base}.vento", f"{e.nome}: dados de vento inválidos."))
+        p.extend(Problema(ERRO, caminho, f"{e.nome}: {m}")                 # P.6c7
+                 for caminho, m in validar_empuxo(getattr(e, "empuxo", None), f"{base}.empuxo"))
         registro = e.processamento
         mensagens = (validar_registro(registro) if isinstance(registro, RegistroProcessamento)
                      else ["registro de processamento inválido."])
@@ -777,11 +781,12 @@ def _validar(projeto: Projeto) -> list[Problema]:
                     if repetidos:
                         p.append(Problema(ERRO, f"{bb}.pilares", f"{bloco.nome}: pilar já ligado a outro bloco."))
                     pilares_em_blocos += [i for i in dict.fromkeys(bloco.pilares) if isinstance(i, str)]
-            from estructo.modelo.muros import validar_muro
+            from estructo.modelo.muros import validar_empuxo_do_muro, validar_muro
             nomes_muros = [x.nome for x in pav.muros]
             for j, muro in enumerate(pav.muros):                 # P.6c1
                 bm = f"{base}.pavimentos[{k}].muros[{j}]"
                 p.extend(validar_muro(muro, bm))
+                p.extend(validar_empuxo_do_muro(e, muro, bm))   # P.6c7: a sobreposição com o do edifício
                 if muro.nome and nomes_muros.count(muro.nome) > 1:
                     p.append(Problema(ERRO, f"{bm}.nome", f"{pav.nome}: nome de muro repetido ({muro.nome})."))
             from estructo.modelo.elementos import validar_furo_viga

@@ -640,8 +640,9 @@ dos apps da família como referência de aceite. Só DXF até o ADR da bibliotec
     resumo
   - [x] P.6c3a Arranjo sai do modelador e vem do dimensionamento (D-270)
   - [x] P.6c3b Opção «Integrado ao pórtico» (sim/não, padrão Sim) no muro e no painel (decisão de 13/11/2026, D-270)
-  - [ ] P.6c7 Dados de solo e empuxo no muro (aterro: γ, φ, c; sobrecarga q; nível d'água; solo de fundação e tensão
+  - [x] P.6c7 Dados de solo e empuxo no muro (aterro: γ, φ, c; sobrecarga q; nível d'água; solo de fundação e tensão
     admissível; Rankine ou Coulomb), no modelador e no painel
+    O empuxo é caso permanente e a sobrecarga caso variável, próprios, montados pela Análise (S.7c, D-193).
   - [ ] P.6c8 Dimensionamento do muro no processamento (motor do MuroCalc: empuxo, estabilidade, flexão das partes do L
     pela NBR 6118; As por face → arranjo pelas bitolas disponíveis do critério bitolas_disponiveis), com oráculo do
     MuroCalc/livro. Vale para o muro não integrado (isolado, sem afetar o pórtico) e é a base do integrado

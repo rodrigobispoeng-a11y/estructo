@@ -24,6 +24,15 @@ Integração com o edifício (decisão do Eng. Rodrigo de 13/11/2026, D-270): `i
 global. Integrado (o padrão: contenção de subsolo e garagem): entra no pórtico e na grelha e recebe os esforços das
 vigas, pilares e lajes apoiados nele (frente de Análise, P.6c9). Não integrado: dimensionado isolado, sem afetar o
 pórtico (P.6c8).
+Solo e empuxo (P.6c7, D-270 e D-193): os campos de `estructo.modelo.empuxo.Empuxo` (método, γ, γsat, φ', c', δ, q,
+nível d'água) com os mesmos nomes e unidades, como sobreposição: None = o do edifício (`Edificio.empuxo`);
+`empuxo_efetivo` resolve a herança. Limitação: o NA None no muro é herança, não "sem água"; um muro sem água num
+edifício com NA fica para o P.6c8 (pendência registrada no diário do P.6c7). Dois dados do solo de fundação, para a
+estabilidade do P.6c8, sem padrão no edifício (None = a informar; o P.6c8 recusa o muro sem eles):
+- `tensao_admissivel` (kPa): σadm do solo sob a base (`soil.sigma_adm` do MuroCalc, verificação σmáx ≤ σadm);
+- `atrito_base` (rad): o MuroCalc não usa um coeficiente de atrito base-solo, e sim o ângulo φ' do solo de fundação
+  (`foundation_soil.phi`), com o atrito tg(k1·φ'), k1 = 2/3 (Das, Principles of Foundation Engineering, 7ª ed., cap. 8;
+  `murocalc/estabilidade.py`, `fs_deslizamento`). `atrito_base` é esse φ' do solo de fundação; o fator 2/3 é do cálculo.
 """
 from __future__ import annotations
 
@@ -93,6 +102,18 @@ class Muro:
     integrado: bool = True              # D-270: entra no pórtico e na grelha (False = dimensionado isolado)
     fck: float | None = None            # MPa; None = o do edifício
     cobrimento: float | None = None     # m; None = o do edifício em contato com o solo
+    # P.6c7: solo e empuxo, sobreposição do `Edificio.empuxo` (None = o do edifício); unidades as de `Empuxo`
+    metodo: str | None = None           # "Rankine" ou "Coulomb"
+    gama: float | None = None           # kN/m³
+    gama_sat: float | None = None       # kN/m³
+    phi: float | None = None            # rad (φ' efetivo do aterro)
+    coesao: float | None = None         # kPa (c' efetivo)
+    delta: float | None = None          # rad (atrito muro-solo, só no Coulomb)
+    sobrecarga: float | None = None     # kPa (q no aterro)
+    nivel_agua: float | None = None     # m, cota absoluta do NA
+    # P.6c7: solo de fundação, para a estabilidade (P.6c8); None = a informar (sem padrão no edifício)
+    tensao_admissivel: float | None = None   # kPa (σadm)
+    atrito_base: float | None = None    # rad: φ' do solo de fundação; atrito tg(2/3·φ'), Das cap. 8, como o MuroCalc
     revisao: int = 0
     excecoes: dict[str, dict[str, Any]] = field(default_factory=dict)   # H.3
 
@@ -400,7 +421,53 @@ def validar_muro(m: Muro, base: str) -> list:
         v = getattr(m, campo)
         if v is not None and not _positivo(v):
             p.append(Problema(ERRO, f"{base}.{campo}", f"{nome}: {rotulo} deve ser positivo (ou o do edifício)."))
+    # P.6c7: a sobreposição do empuxo, com as faixas do edifício (`empuxo.erros_faixas`), campo a campo
+    from estructo.modelo.empuxo import erros_faixas
+    p.extend(Problema(ERRO, caminho, f"{nome}: {msg[:-1]} (ou vazio = o do edifício).")
+             for caminho, msg in erros_faixas(sobreposicao_empuxo(m), base))
+    if m.tensao_admissivel is not None and not _positivo(m.tensao_admissivel):
+        p.append(Problema(ERRO, f"{base}.tensao_admissivel", f"{nome}: a tensão admissível do solo de fundação deve "
+                                                              "ser positiva (ou vazia = a informar)."))
+    if m.atrito_base is not None and not (_finito(m.atrito_base) and 0.0 <= m.atrito_base < math.pi / 2):
+        p.append(Problema(ERRO, f"{base}.atrito_base", f"{nome}: o φ' do solo de fundação deve estar entre 0° e 90° "
+                                                        "(exclusive), ou vazio = a informar."))
     return p
+
+
+# ------------------------------------------------------------------------------------------------- solo e empuxo (P.6c7)
+
+
+def sobreposicao_empuxo(m: Muro) -> dict[str, Any]:
+    """Os campos do empuxo que o muro sobrepõe (os não None)."""
+    from estructo.modelo.empuxo import CAMPOS_EMPUXO
+    return {c: getattr(m, c) for c in CAMPOS_EMPUXO if getattr(m, c, None) is not None}
+
+
+def empuxo_efetivo(edificio, m: Muro):
+    """O `Empuxo` deste muro: o do edifício com os campos que o muro sobrepõe (None = o do edifício). Cópia: mexer no
+    resultado não muda nem o edifício nem o muro."""
+    import copy
+    from dataclasses import replace
+    from estructo.modelo.empuxo import Empuxo
+    base = getattr(edificio, "empuxo", None)
+    base = copy.deepcopy(base) if isinstance(base, Empuxo) else Empuxo()
+    return replace(base, **sobreposicao_empuxo(m))
+
+
+def validar_empuxo_do_muro(edificio, m: Muro, base: str) -> list:
+    """As relações entre campos (γsat ≥ γ, δ ≤ φ') no empuxo efetivo, quando o muro sobrepõe algum campo e tanto a
+    sobreposição quanto o empuxo do edifício são válidos por si (os erros deles já saem em `validar_muro` e na
+    validação do edifício)."""
+    from estructo.modelo import ERRO, Problema
+    from estructo.modelo.empuxo import Empuxo, erros_faixas, validar_empuxo
+    proprios = sobreposicao_empuxo(m)
+    do_edificio = getattr(edificio, "empuxo", None)
+    if (not proprios or not isinstance(do_edificio, Empuxo) or validar_empuxo(do_edificio)
+            or erros_faixas(proprios)):
+        return []
+    nome = m.nome or "Muro"
+    return [Problema(ERRO, caminho, f"{nome}: {msg[:-1]} (com os valores herdados do edifício).")
+            for caminho, msg in validar_empuxo(empuxo_efetivo(edificio, m), base)]
 
 
 def validar_arranjo(arr: ArranjoMuro, m: Muro | None = None, base: str = "arranjo", nome: str | None = None) -> list:

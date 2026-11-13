@@ -349,8 +349,8 @@ def montar(bloco: Bloco, carga: Carregamento, reacoes: ResultadoReacoes, beta: f
     m_nao = np.array(reacoes.nao_absorvido_momento, dtype=float)
     if np.any(m_nao):
         # D-210 (hipótese, critério `blocos_momento_nao_absorvido`): o momento que as estacas não absorvem sai da
-        # treliça e vai às vigas de travamento; com vários pilares, rateado entre eles pelo peso |N|/Σ|N| (a soma das
-        # parcelas é o total, então o equilíbrio da treliça com as reações das estacas se mantém)
+        # treliça e vai às vigas de travamento; com vários pilares, cada um devolve a sua contribuição ao momento em O
+        # (`_rateio_nao_absorvido`, D-246; a soma das parcelas é o total e o equilíbrio com as estacas se mantém)
         if momento_nao_absorvido == "recusar":
             raise ForaDoDominio("momento não absorvido pelas estacas: prever travamento (D-210)")
         if momento_nao_absorvido != "travamento":

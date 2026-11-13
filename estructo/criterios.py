@@ -413,8 +413,8 @@ CATALOGO: tuple[DefinicaoCriterio, ...] = (
                       _BLOCOS, tipo="escolha", opcoes=("contorno", "delaunay", "todas")),
     DefinicaoCriterio("blocos_momento_nao_absorvido", "Blocos: momento que as estacas não absorvem",
                       "Blocos sobre estacas", "travamento", 0.0, 0.0, "adimensional",
-                      "D-210 (1 e 2 estacas ou estacas alinhadas: o momento vai às vigas de travamento, rateado entre "
-                      "os pilares por |N|; ou recusar o bloco)", _B_ESC, _BLOCOS, tipo="escolha",
+                      "D-210 e D-246 (1 e 2 estacas ou estacas alinhadas: o momento vai às vigas de travamento, cada "
+                      "pilar com a sua contribuição ao momento; ou recusar o bloco)", _B_ESC, _BLOCOS, tipo="escolha",
                       opcoes=("travamento", "recusar")),
     DefinicaoCriterio("blocos_fator_horizontal", "Blocos: fator da carga admissível nas combinações com ação "
                       "horizontal", "Blocos sobre estacas", 1.0, 1.0, 1.3, "adimensional",

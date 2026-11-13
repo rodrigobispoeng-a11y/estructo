@@ -139,6 +139,7 @@ class RegistroComandos(QObject):
     executado = Signal(str)
     iniciado = Signal(str)                  # 11/11/2026: antes de executar (a barra de comando mostra nome e dica)
     emConstrucao = Signal(str)
+    acaoDefinida = Signal(str)   # P.10: o ribbon libera o botão do comando que ganhou ação
     funcionalidadeDesligada = Signal(str)   # id do comando cuja funcionalidade está desligada (D.2B.6)
 
     def __init__(self, configuracoes: QSettings, pai: QObject | None = None) -> None:
@@ -188,6 +189,7 @@ class RegistroComandos(QObject):
 
     def definir_acao(self, id_comando: str, funcao: Callable[[], None]) -> None:
         self._acoes_executar[self.obter(id_comando).id] = funcao
+        self.acaoDefinida.emit(self.obter(id_comando).id)
 
     def obter(self, id_comando: str) -> Comando:
         try:

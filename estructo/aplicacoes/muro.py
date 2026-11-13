@@ -729,3 +729,47 @@ def detalhar_muro(d: MuroDados) -> list[DetalheTrecho]:
                               "MuroCalc) não é detalhado neste corte (D-158)")
         saida.append(det)
     return saida
+
+
+# ------------------------------------------------------------------------------------------------- gravação (P.6c4)
+
+CAMPOS_DADOS = ("fck", "cobrimento_solo", "cobrimento_livre", "aco", "gama_c", "gama_s")
+
+
+def para_dict(d: MuroDados) -> dict:
+    """Dados do detalhamento para gravar no documento de desenho (`aplicacao["dados"]`): o muro inteiro, com o arranjo,
+    mais os materiais e os cobrimentos. Recusa o que `validar_dados` recusa."""
+    erros = validar_dados(d)
+    if erros:
+        raise ValueError("; ".join(erros))
+    from dataclasses import asdict
+    return {"muro": asdict(d.muro), **{c: getattr(d, c) for c in CAMPOS_DADOS}}
+
+
+def _construtor(caminho_base: str):
+    def construir(cls, dados, caminho):
+        if not isinstance(dados, dict):
+            raise ValueError(f"{caminho}: esperado objeto")
+        desconhecidos = set(dados) - set(cls.__dataclass_fields__)
+        if desconhecidos:
+            raise ValueError(f"{caminho}: campos desconhecidos {sorted(desconhecidos)}")
+        return cls(**dados)
+    return construir
+
+
+def de_dict(dados: dict) -> MuroDados:
+    """Lê `para_dict` com leitura estrita (campo desconhecido é erro) e valida."""
+    if not isinstance(dados, dict):
+        raise ValueError("dados do muro: esperado objeto")
+    desconhecidos = set(dados) - set(CAMPOS_DADOS) - {"muro"}
+    if desconhecidos:
+        raise ValueError(f"dados do muro: campos desconhecidos {sorted(desconhecidos)}")
+    try:
+        muro = mu.construir_muro(dados["muro"], _construtor("muro"))
+        d = MuroDados(muro=muro, **{c: dados[c] for c in CAMPOS_DADOS if c in dados})
+    except (KeyError, TypeError) as erro:
+        raise ValueError(f"dados do muro: muro ou materiais inválidos ({erro})") from erro
+    erros = validar_dados(d)
+    if erros:
+        raise ValueError("; ".join(erros))
+    return d

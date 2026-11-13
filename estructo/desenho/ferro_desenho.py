@@ -35,6 +35,11 @@ class Ferro:
     # P.3d4: quantos vértices do eixo são do gancho em cada ponta, sem contar o canto onde ele nasce (90° e 135°: 1;
     # 180°: 2). O grip de um deles, ou do canto, leva o gancho inteiro junto (a ponta mínima não muda)
     pontas_gancho: list = field(default_factory=lambda: [0, 0])
+    # P.6c4: comprimento de corte (cm inteiros) declarado pela aplicação, quando ela usa outra convenção que a das medidas
+    # externas (D-139). O muro de arrimo (D-158) conta pelo eixo, cada trecho reto para cima em cm (MuroCalc D-41), e
+    # esse número não sai das `externas`. None = calculado pelo `barra.comprimento` (todos os outros ferros). A
+    # conferência (`relacao_ferros.conferir`) avisa quando o eixo editado se afasta do declarado.
+    comprimento_cm: int | None = None
 
 
 CAMPOS_DOS_GANCHOS = ("bitola", "aco", "pino", "uso")
@@ -76,6 +81,9 @@ def validar_ferro(f: Ferro) -> list[str]:
         erros.append("quantidade do ferro deve ser inteiro positivo")
     if f.tipo not in TIPOS:
         erros.append(f"tipo de ferro desconhecido ({f.tipo})")
+    if f.comprimento_cm is not None and not (isinstance(f.comprimento_cm, int) and not isinstance(f.comprimento_cm, bool)
+                                              and f.comprimento_cm >= 1):
+        erros.append("comprimento declarado do ferro deve ser inteiro positivo, em cm")
     if not isinstance(f.ganchos_no_eixo, bool):
         erros.append("ganchos_no_eixo deve ser sim ou não")
     pg = f.pontas_gancho
@@ -303,12 +311,20 @@ def texto_faixa_familia(f: Ferro) -> str:
     return f"{fx.quantidade} N{f.marca} C/{numero_familia(fx.espacamento * 100)}"
 
 
+def comprimento_cm(f: Ferro, convencao: str = "externas") -> int:
+    """C do ferro em cm inteiros: o declarado pela aplicação (`Ferro.comprimento_cm`) ou o da convenção, com o meio
+    centímetro subindo (D-139)."""
+    if f.comprimento_cm is not None:
+        return int(f.comprimento_cm)
+    return math.floor(br.comprimento(barra_de(f), convencao) * 100 + 0.5)
+
+
 def texto_chamada(f: Ferro, convencao: str = "externas", formato: str = "") -> str:
     """Chamada do padrão 4.2: "[qtd] N<marca> ø <bitola> C=<cm>"; a quantidade só aparece sem faixa e maior que 1 (com
     faixa ela está no texto da faixa). Comprimento na convenção da D-139, em cm inteiros. No formato da família, a
     chamada completa "qtd N<marca> ø <bitola> [C/<s>] C=<cm>", com vírgula."""
     from estructo.desenho.ferros import texto_bitola
-    c = math.floor(br.comprimento(barra_de(f), convencao) * 100 + 0.5)    # meio centímetro sobe
+    c = comprimento_cm(f, convencao)
     if formato == FORMATO_FAMILIA:
         fx = faixa_de(f)
         s = f" C/{numero_familia(fx.espacamento * 100)}" if fx is not None else ""

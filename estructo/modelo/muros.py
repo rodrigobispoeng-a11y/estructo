@@ -14,9 +14,16 @@ números do app:
   aterro no pé do fuste);
 - `lado_aterro` diz para que lado da linha, no sentido do primeiro para o último ponto, fica o aterro.
 
-O topo do fuste fica na cota da planta menos `dfs` (positivo para baixo, a convenção da viga). O arranjo das armaduras
-(Ø em mm e espaçamento em m de cada face) é dado pelo usuário (opção A da D-158): o Estructo não dimensiona o muro.
-O muro não entra no modelo de análise (pórtico e grelha) nem no somatório de cargas: é contenção, com fundação própria.
+O topo do fuste fica na cota da planta menos `dfs` (positivo para baixo, a convenção da viga). As armaduras não são
+definidas no modelador (decisão do Eng. Rodrigo de 13/11/2026, D-270, que substitui a opção A da D-158): o Estructo
+dimensiona o muro no processamento (P.6c8) e o arranjo (`ArranjoMuro`, Ø em mm e espaçamento em m de cada face) é o
+resultado desse dimensionamento, passado ao detalhamento (`aplicacoes/muro.py`, P.6c3) e ao desenho (P.6c4). O tipo
+do arranjo fica neste módulo, junto da seção cuja validade ele pressupõe; `validar_arranjo` o confere. Arquivo antigo com
+o campo `arranjo` no muro é lido sem erro e o campo descartado.
+Integração com o edifício (decisão do Eng. Rodrigo de 13/11/2026, D-270): `integrado` diz se o muro entra no modelo
+global. Integrado (o padrão: contenção de subsolo e garagem): entra no pórtico e na grelha e recebe os esforços das
+vigas, pilares e lajes apoiados nele (frente de Análise, P.6c9). Não integrado: dimensionado isolado, sem afetar o
+pórtico (P.6c8).
 """
 from __future__ import annotations
 
@@ -39,15 +46,15 @@ def _novo_id() -> str:
 
 @dataclass
 class BarrasMuro:
-    """Uma família de barras do arranjo: Ø (mm) e espaçamento (m)."""
+    """Uma família de barras do arranjo do dimensionamento: Ø (mm) e espaçamento (m)."""
     diametro: float = 10.0
     espacamento: float = 0.15
 
 
 @dataclass
 class ArranjoMuro:
-    """Arranjo das armaduras (os padrões são os do `project.new_reinforcement` do MuroCalc). `dente` None = dente sem
-    armadura informada. `altura_corte` (m acima do topo da base): as verticais da face do aterro alternam longa e curta,
+    """Arranjo das armaduras, resultado do dimensionamento do muro (P.6c8, D-270); não é dado do modelador. Os padrões
+    são os do `project.new_reinforcement` do MuroCalc. `dente` None = dente sem armadura. `altura_corte` (m acima do topo da base): as verticais da face do aterro alternam longa e curta,
     a curta cortada nessa altura; None = todas longas. `emenda`: «Contínua» (a vertical desce até a base) ou «Arranque»
     (espera ancorada na base e traspasse)."""
     fuste_aterro: BarrasMuro = field(default_factory=lambda: BarrasMuro(10.0, 0.15))
@@ -83,7 +90,7 @@ class Muro:
     dente_altura: float = 0.30
     dente_posicao: float = 0.0          # x da face do dente mais próxima da origem da seção
     dfs: float = 0.0                    # desnível do topo, positivo para baixo da cota da planta (como a viga)
-    arranjo: ArranjoMuro = field(default_factory=ArranjoMuro)
+    integrado: bool = True              # D-270: entra no pórtico e na grelha (False = dimensionado isolado)
     fck: float | None = None            # MPa; None = o do edifício
     cobrimento: float | None = None     # m; None = o do edifício em contato com o solo
     revisao: int = 0
@@ -304,16 +311,28 @@ def volume(m: Muro) -> float:
 
 
 def construir_muro(dados: dict[str, Any], construir) -> Muro:
-    """O arranjo e as famílias de barras do JSON viram dataclasses; os pontos viram tuplas (no muro e nas exceções)."""
+    """Os pontos viram tuplas (no muro e nas exceções). O campo `arranjo` de arquivo anterior à D-270 (o arranjo era
+    informado no modelador) é descartado sem erro: o arranjo agora vem do dimensionamento."""
     from estructo.modelo.elementos import _geometria_do_arquivo
     bruto = _geometria_do_arquivo(dados)
-    if isinstance(bruto, dict) and isinstance(bruto.get("arranjo"), dict):
-        arr = dict(bruto["arranjo"])
-        for f in FAMILIAS_ARRANJO:
-            if isinstance(arr.get(f), dict):
-                arr[f] = construir(BarrasMuro, arr[f], f"arranjo.{f}")
-        bruto["arranjo"] = construir(ArranjoMuro, arr, "arranjo")
+    if isinstance(bruto, dict):
+        bruto.pop("arranjo", None)
+        if isinstance(bruto.get("excecoes"), dict):
+            for exc in bruto["excecoes"].values():
+                if isinstance(exc, dict):
+                    exc.pop("arranjo", None)
     return construir(Muro, bruto, "muro")
+
+
+def construir_arranjo(dados: Any, construir, caminho: str = "arranjo") -> ArranjoMuro:
+    """O arranjo e as famílias de barras do JSON (documento de desenho do muro) viram dataclasses."""
+    if not isinstance(dados, dict):
+        raise ValueError(f"{caminho}: esperado objeto")
+    arr = dict(dados)
+    for f in FAMILIAS_ARRANJO:
+        if isinstance(arr.get(f), dict):
+            arr[f] = construir(BarrasMuro, arr[f], f"{caminho}.{f}")
+    return construir(ArranjoMuro, arr, caminho)
 
 
 def _finito(x: Any) -> bool:
@@ -327,7 +346,7 @@ def _positivo(x: Any) -> bool:
 def validar_muro(m: Muro, base: str) -> list:
     """Linha com dois pontos ou mais e comprimento; medidas positivas; as regras da seção do `project.validate` do
     MuroCalc (t_topo ≤ t_base; h < H; o fuste dentro da base; talão no L-INT e a + t_base = B no L-EXT; dente dentro
-    da base); arranjo com Ø da NBR 7480 e espaçamento positivo; corte abaixo do topo."""
+    da base). O arranjo das armaduras não é do muro (D-270): `validar_arranjo`."""
     from estructo.modelo import ERRO, Problema
     p: list = []
     nome = m.nome or "Muro"
@@ -348,6 +367,8 @@ def validar_muro(m: Muro, base: str) -> list:
         ruins.append("ponta")
     if not _finito(m.dfs):
         p.append(Problema(ERRO, f"{base}.dfs", f"{nome}: desnível do topo inválido."))
+    if not isinstance(m.integrado, bool):
+        p.append(Problema(ERRO, f"{base}.integrado", f"{nome}: integrado ao pórtico deve ser Sim ou Não."))
     if not ruins and m.tipologia in TIPOLOGIAS_MURO:
         H, tt, tb, hb, B, a = (m.altura, m.espessura_topo, m.espessura_base, m.altura_base, m.largura_base, m.ponta)
         if tt > tb + TOL_SECAO:
@@ -375,7 +396,6 @@ def validar_muro(m: Muro, base: str) -> list:
         msg = problema_da_linha(m)
         if msg:
             p.append(Problema(ERRO, f"{base}.pontos", f"{nome}: {msg}."))
-    p.extend(_validar_arranjo(m, base, nome))
     for campo, rotulo in (("fck", "fck"), ("cobrimento", "cobrimento")):
         v = getattr(m, campo)
         if v is not None and not _positivo(v):
@@ -383,24 +403,28 @@ def validar_muro(m: Muro, base: str) -> list:
     return p
 
 
-def _validar_arranjo(m: Muro, base: str, nome: str) -> list:
+def validar_arranjo(arr: ArranjoMuro, m: Muro | None = None, base: str = "arranjo", nome: str | None = None) -> list:
+    """Arranjo do dimensionamento (D-270) usado no detalhamento: Ø da NBR 7480 e espaçamento positivo em cada família
+    (o dente pode ficar sem armadura); emenda conhecida; corte das verticais curtas acima do topo da base e abaixo do
+    topo do muro `m` (sem o muro, só positivo). `nome`: o do muro nas mensagens (padrão: o de `m`)."""
     from estructo.modelo import ERRO, Problema
     p: list = []
-    arr = m.arranjo
+    nome = nome or (getattr(m, "nome", "") if m is not None else "") or "Muro"
     if not isinstance(arr, ArranjoMuro):
-        return [Problema(ERRO, f"{base}.arranjo", f"{nome}: arranjo das armaduras inválido.")]
+        return [Problema(ERRO, base, f"{nome}: arranjo das armaduras inválido.")]
     for f in FAMILIAS_ARRANJO:
         b = getattr(arr, f)
         if b is None and f == "dente":
             continue
         if not isinstance(b, BarrasMuro) or b.diametro not in BITOLAS_MURO or not _positivo(b.espacamento):
-            p.append(Problema(ERRO, f"{base}.arranjo.{f}", f"{nome}: {f.replace('_', ' ')} com Ø da NBR 7480 e "
+            p.append(Problema(ERRO, f"{base}.{f}", f"{nome}: {f.replace('_', ' ')} com Ø da NBR 7480 e "
                                                             "espaçamento positivo."))
     if arr.emenda not in EMENDAS_MURO:
-        p.append(Problema(ERRO, f"{base}.arranjo.emenda", f"{nome}: emenda deve ser Contínua ou Arranque."))
+        p.append(Problema(ERRO, f"{base}.emenda", f"{nome}: emenda deve ser Contínua ou Arranque."))
     if arr.altura_corte is not None:
-        livre = (m.altura - m.altura_base) if _positivo(m.altura) and _positivo(m.altura_base) else None
+        livre = ((m.altura - m.altura_base) if m is not None and _positivo(m.altura) and _positivo(m.altura_base)
+                 else None)
         if not _positivo(arr.altura_corte) or (livre is not None and arr.altura_corte >= livre - TOL_SECAO):
-            p.append(Problema(ERRO, f"{base}.arranjo.altura_corte", f"{nome}: a altura de corte das barras curtas fica "
+            p.append(Problema(ERRO, f"{base}.altura_corte", f"{nome}: a altura de corte das barras curtas fica "
                                                                      "entre o topo da base e o topo do muro."))
     return p

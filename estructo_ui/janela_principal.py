@@ -2138,8 +2138,9 @@ class JanelaPrincipal(QMainWindow):
 
     def iniciar_muro(self) -> bool:
         """P.6c2 (D-158): muro de arrimo lançado como uma viga: cada clique é um vértice da linha de lançamento (a face
-        livre no L-INT, a divisa no L-EXT); Enter ou botão direito concluem, U desfaz o vértice, Esc sai. A seção, o
-        lado do aterro e o arranjo vêm do padrão do domínio e se ajustam no painel."""
+        livre no L-INT, a divisa no L-EXT); Enter ou botão direito concluem, U desfaz o vértice, Esc sai. A seção e o
+        lado do aterro vêm do padrão do domínio e se ajustam no painel; as armaduras saem do dimensionamento no
+        processamento (P.6c3a, D-270), não do modelador."""
         planta = self._planta_de_trabalho()
         if planta is None:
             self.statusBar().showMessage("Abra o modelador na planta para lançar o muro", 4000)
@@ -2163,8 +2164,8 @@ class JanelaPrincipal(QMainWindow):
         muro = mu.Muro(nome=nome, pontos=[(float(x), float(y)) for x, y in pontos])
         if not self._executar_dominio(criar(e, muro, pav.id)):
             return False
-        self.statusBar().showMessage(f"{nome} lançado: {mu.comprimento(muro):.2f} m; ajuste a seção e o arranjo no "
-                                     "painel".replace(".", ",", 1), 6000)
+        self.statusBar().showMessage(f"{nome} lançado: {mu.comprimento(muro):.2f} m; ajuste a seção no painel "
+                                     "(as armaduras saem do dimensionamento)".replace(".", ",", 1), 6000)
         return True
 
     def iniciar_escada(self) -> bool:

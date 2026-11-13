@@ -96,17 +96,17 @@ TIPOS_COM_GRIP = ("Pilar", "Viga", "Laje")     # PLA-37: títulos que se movem p
 GRIP_PX = gr.GRIP_PX                           # lado do grip do título da viga (px de tela)
 MARCADOR_CONSISTENCIA_PX = 18                  # J.6: diâmetro do marcador da consistência (px de tela)
 MARGEM_CENA = 1.0e5          # m em volta do desenho: no zoom mínimo a cena ainda é maior que qualquer monitor
-Z = {"Laje": 0, "Abertura": 1, "Bordo": 1.5, "Escada": 1.7, "Muro": 1.8, "Viga": 2, "Pilar": 3}
+Z = {"Laje": 0, "Abertura": 1, "Bordo": 1.5, "Escada": 1.7, "Muro": 1.8, "Bloco": 1.9, "Viga": 2, "Pilar": 3}
 Z_VIZINHO, Z_ROTULO, Z_MARCADOR = -10, 5, 10
 COR_PREVIA_IA, COR_PREVIA_IA_APAGADO = "#2F8FD8", "#D64545"   # M.2b2: proposta da IA (nova e o que some)
 
 # Cores da planta (claro, escuro): contorno e preenchimento por tipo; vizinhos só com contorno claro.
 _CORES = {
-    False: {"Bordo": ("#C0392B", "#FFFFFF"), "Escada": ("#5D4037", "#00000000"), "Muro": ("#3E4A46", "#C9D1CE"), "Laje": ("#6B7A75", "#F1F4F3"), "Abertura": ("#1F5BB5", "#FFFFFF"), "Viga": ("#2E3B37", "#DCE2E0"),
+    False: {"Bordo": ("#C0392B", "#FFFFFF"), "Escada": ("#5D4037", "#00000000"), "Muro": ("#3E4A46", "#C9D1CE"), "Bloco": ("#3E4A46", "#E3E8E6"), "Laje": ("#6B7A75", "#F1F4F3"), "Abertura": ("#1F5BB5", "#FFFFFF"), "Viga": ("#2E3B37", "#DCE2E0"),
             "Pilar": ("#1F2925", "#A3AEAA"), "vizinho": "#C3CBC8", "eixo": "#8A9894", "texto": "#2E3B37",
             "titulo": "#2E7D32", "nivel": "#00897B", "apoio": "#E0A800", "apoio_circulo": "#5B6B66", "dim_pilar": "#1F5BB5", "morre": "#8C8C8C", "hachura": "#C0392B", "hachura_clara": "#AEB6B3",
             "grade": "#EEF1F0", "grade_forte": "#DDE3E1", "x": "#C0504D", "y": "#4E9A57", "marcador": "#D98E04"},
-    True: {"Bordo": ("#E06A5E", "#15191E"), "Escada": ("#C8A27C", "#00000000"), "Muro": ("#B9C4C0", "#3A4650"), "Laje": ("#93A29D", "#1F262E"), "Abertura": ("#4F7FD9", "#15191E"), "Viga": ("#C9D3CF", "#33404A"),
+    True: {"Bordo": ("#E06A5E", "#15191E"), "Escada": ("#C8A27C", "#00000000"), "Muro": ("#B9C4C0", "#3A4650"), "Bloco": ("#B9C4C0", "#2B353F"), "Laje": ("#93A29D", "#1F262E"), "Abertura": ("#4F7FD9", "#15191E"), "Viga": ("#C9D3CF", "#33404A"),
            "Pilar": ("#E3E9E7", "#5E6C76"), "vizinho": "#3E4A55", "eixo": "#6F7E79", "texto": "#D5DDDA",
            "titulo": "#6CCB72", "nivel": "#3FD9C2", "apoio": "#F7D774", "apoio_circulo": "#E3E9E7", "dim_pilar": "#6FA3FF", "morre": "#6E737A", "hachura": "#E06A5E", "hachura_clara": "#6A757D",
            "grade": "#1C2229", "grade_forte": "#252D36", "x": "#D06A66", "y": "#68B070", "marcador": "#F0A92B"},
@@ -149,7 +149,8 @@ CHAVES_DO_ESQUEMA = {"vizinho": ("Vizinho", "linha"), "eixo": ("Viga", "eixo"), 
 # figura → (parte do contorno, parte do preenchimento)
 PARTES_DA_FIGURA = {"Pilar": ("contorno", "preenchimento"), "Viga": ("face", "preenchimento"),
                     "Laje": ("contorno", "preenchimento"), "Abertura": ("contorno", ""), "Bordo": ("linha", ""),
-                    "Escada": ("contorno", ""), "Muro": ("contorno", "preenchimento")}
+                    "Escada": ("contorno", ""), "Muro": ("contorno", "preenchimento"),
+                    "Bloco": ("contorno", "preenchimento")}
 BRANCO_PILAR_NASCE = "#FFFFFF"   # pedido de 11/11/2026: o pilar que nasce fica branco opaco nos dois fundos
 ESPACAMENTO_HACHURA = 0.07     # m entre as linhas da hachura do pilar que continua (escala com o desenho)
 
@@ -477,6 +478,7 @@ class VistaPlanta(VistaDesenho2D):
     teclaLancamento = Signal(str)             # J.2: F2 (ponto de inserção ou alinhamento) e F4 (gira o pilar 90°)
     encontroClicado = Signal(object, str, str)   # J.2c: (ponto, id_a, id_b) do encontro de vigas escolhido
     escNoSelecionar = Signal()                # Esc no Selecionar (18h38: encerra a viga entre dois pilares)
+    confirma_selecao = False                  # Q.2b4: a janela espera seleção; o botão direito confirma (sem menu)
     duploClique = Signal(str)                 # 10/11/2026: dois cliques sem comando: ID do elemento ("" = vazio)
     repetirPedido = Signal()                  # PLA-50: botão direito (sem seleção) ou Enter sem comando: repete o último
     previaMudou = Signal(object)              # J.2g: (tipo, pontos) do elemento em lançamento, ou None (prévia no 3D)
@@ -821,7 +823,7 @@ class VistaPlanta(VistaDesenho2D):
             cores[tipo] = (self.cor_parte(tipo, contorno),
                            self.fundo_parte(tipo, fundo) if fundo else
                            ("#00000000" if tipo != "Abertura" else self.fundo_pintado().name()))
-        for tipo in ("Pilar", "Viga", "Laje", "Muro"):
+        for tipo in ("Pilar", "Viga", "Laje", "Muro", "Bloco"):
             cores[f"titulo.{tipo}"] = self.cor_parte(tipo, "titulo")
             cores[f"dimensao.{tipo}"] = self.cor_parte(tipo, "dimensao")
         if self.modo_plotagem:
@@ -872,7 +874,7 @@ class VistaPlanta(VistaDesenho2D):
             self.enquadrar()
             self._enquadrar_pendente = True
 
-    TIPOS_SO_FIGURAS = frozenset({"Pilar", "Viga", "Laje", "Abertura", "Bordo", "Escada", "Muro"})
+    TIPOS_SO_FIGURAS = frozenset({"Pilar", "Viga", "Laje", "Abertura", "Bordo", "Escada", "Muro", "Bloco"})
 
     def aplicar(self, diferenca=None) -> None:
         """Diferença do modelo (executar, desfazer, refazer): a planta do pavimento é refeita, sem mexer no zoom.
@@ -992,7 +994,7 @@ class VistaPlanta(VistaDesenho2D):
 
     modelo_vista = None                               # ModeloVista da janela (None: tudo visível)
     CATEGORIA_DO_TIPO = {"Pilar": "Pilares", "Viga": "Vigas", "Laje": "Lajes", "Bordo": "Lajes", "Escada": "Lajes",
-                         "Abertura": "Furos", "Eixo": "Eixos"}
+                         "Abertura": "Furos", "Eixo": "Eixos", "Bloco": "Fundações"}
 
     def visivel_no_modelo(self, tipo: str) -> bool:
         """Elementos visíveis do modelo de vista (pedido de 10/11/2026 00h28: o filtro vale na planta)."""
@@ -1331,6 +1333,14 @@ class VistaPlanta(VistaDesenho2D):
             linhas = QGraphicsPathItem(caminho, item)
             linhas.setData(1, "linhas_muro")
             itens.append(linhas)
+        if f.tipo == "Bloco" and f.arestas:             # Q.2b2: estacas sob o bloco (tracejadas no esquema padrão)
+            caminho = QPainterPath()
+            for a, b in f.arestas:
+                caminho.moveTo(*a)
+                caminho.lineTo(*b)
+            linhas = QGraphicsPathItem(caminho, item)
+            linhas.setData(1, "linhas_bloco")
+            itens.append(linhas)
         if f.tipo == "Escada" and f.arestas:            # K.9b3: degraus e seta de subida
             caminho = QPainterPath()
             for a, b in f.arestas:
@@ -1475,7 +1485,7 @@ class VistaPlanta(VistaDesenho2D):
                     cheio.setRotation(-angulo)          # ao longo da viga que recebe (local com y para baixo)
             self.cena.addItem(marca)
             itens.append(marca)
-        titulo_visivel = f.tipo not in ("Pilar", "Viga", "Laje", "Muro") or self.parte_visivel(f.tipo, "titulo")
+        titulo_visivel = f.tipo not in ("Pilar", "Viga", "Laje", "Muro", "Bloco") or self.parte_visivel(f.tipo, "titulo")
         if f.titulo and f.tipo != "Abertura" and self._texto_no_modelo("nomes") and titulo_visivel:
             # abertura: só o quadro com o X
             self._rotular(f, fonte)
@@ -1532,7 +1542,7 @@ class VistaPlanta(VistaDesenho2D):
         cores = self.cores
         grande = QFont(fonte)
         grande.setPointSizeF(fonte.pointSizeF() * pl.ALTURAS_TEXTO_MM["titulo"] / pl.ALTURA_TEXTO_MM)
-        dupla = f.tipo in ("Viga", "Pilar", "Laje", "Muro")
+        dupla = f.tipo in ("Viga", "Pilar", "Laje", "Muro", "Bloco")
         titulo = QGraphicsSimpleTextItem(f.titulo if dupla else f.rotulo)
         titulo.setFont(grande if dupla else fonte)
         titulo.setBrush(QColor(cores[f"titulo.{f.tipo}"] if dupla else cores["texto"]))
@@ -1586,8 +1596,8 @@ class VistaPlanta(VistaDesenho2D):
             # linha de base a FOLGA_TITULO_VIGA da face (pedido de 11/11/2026 02h40: mais perto da face; era a caixa
             # inteira, com a descida da fonte, 2 unidades acima)
             dy = -QFontMetricsF(titulo.font()).ascent() - FOLGA_TITULO_VIGA
-        elif f.tipo == "Pilar":
-            dx, dy = 1.0, 0.5      # abaixo e à direita, junto do vértice (J.15c, pedido de 11/11 01h45)
+        elif f.tipo in ("Pilar", "Bloco"):
+            dx, dy = 1.0, 0.5      # abaixo e à direita, junto do vértice (J.15c, pedido de 11/11 01h45; Q.2b2 bloco)
         elif f.tipo == "Laje":
             dx, dy = -lt / 2, -at
         else:
@@ -1759,6 +1769,9 @@ class VistaPlanta(VistaDesenho2D):
                 if filho.data(1) == "linhas_muro":          # P.6c2: a base com a caneta da parte (tracejada)
                     filho.setPen(caneta if selecionado else self.caneta_parte("Muro", "base"))
                     continue
+                if filho.data(1) == "linhas_bloco":         # Q.2b2: estacas com a caneta da parte
+                    filho.setPen(caneta if selecionado else self.caneta_parte("Bloco", "estacas"))
+                    continue
                 if filho.data(1) == "linhas_escada":        # K.9b3: degraus e seta, com a caneta da parte
                     filho.setPen(caneta if selecionado else self.caneta_parte("Escada", "degraus"))
                     continue
@@ -1868,6 +1881,9 @@ class VistaPlanta(VistaDesenho2D):
             return True
         if self.comando is not None:
             return False
+        if self.confirma_selecao:
+            self.repetirPedido.emit()                   # Q.2b4: a janela espera seleção (bloco, viga entre pilares)
+            return True
         ident = self.elemento_em(pos)
         if ident and ident not in self.selecao:
             self.elementoClicado.emit(ident, False)

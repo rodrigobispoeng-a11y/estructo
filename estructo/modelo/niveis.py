@@ -43,6 +43,7 @@ class NivelVinculado:
     positivo para baixo). `pavimento` None = o pavimento do próprio elemento."""
     pavimento: str | None = None
     desnivel: float = 0.0
+    auxiliar: int | None = None    # K.10h: número do nível auxiliar (`NivelAuxiliar`) do pavimento-alvo; None = a planta
 
 
 # campo do nível → campo derivado, por tipo de elemento
@@ -70,7 +71,7 @@ def nivel_do_dicionario(dados: Any, construir=None, caminho: str = "nivel") -> A
     if isinstance(dados, dict):
         if construir is not None:
             return construir(NivelVinculado, dados, caminho)
-        if set(dados) <= {"pavimento", "desnivel"}:
+        if set(dados) <= {"pavimento", "desnivel", "auxiliar"}:
             return NivelVinculado(**dados)
     return dados
 
@@ -123,7 +124,21 @@ def cota(nivel: NivelVinculado, edificio, pavimento_id: str, indice: int = 1) ->
     if not isinstance(nivel, NivelVinculado) or not _finito(nivel.desnivel):
         raise ValueError("nível inválido")
     alvo_id, k = ocorrencia_do_alvo(edificio, nivel, pavimento_id, indice)
-    return round(cota_da_planta(edificio, alvo_id, k) - float(nivel.desnivel), CASAS)
+    return round(cota_da_planta(edificio, alvo_id, k) - desnivel_auxiliar(edificio, alvo_id, nivel.auxiliar)
+                 - float(nivel.desnivel), CASAS)
+
+
+def desnivel_auxiliar(edificio, pavimento_id: str, numero: int | None) -> float:
+    """m (K.10h): o desnível do nível auxiliar `numero` da planta (K.9a, positivo para baixo); None = 0 (a planta)."""
+    if numero is None:
+        return 0.0
+    if not isinstance(numero, int) or isinstance(numero, bool):
+        raise ValueError("número do nível auxiliar inválido")
+    pav = _pavimento(edificio, pavimento_id)
+    aux = next((a for a in getattr(pav, "niveis_auxiliares", []) or [] if a.numero == numero), None)
+    if aux is None:
+        raise ValueError(f"{pav.nome} não tem o nível auxiliar {numero}")
+    return float(aux.desnivel)
 
 
 # ------------------------------------------------------------------------------------------------- derivados
@@ -256,7 +271,8 @@ def validar_niveis(edificio, obj: Any, pavimento_id: str, base: str) -> list:
         algum = True
         rotulo = ROTULOS_NIVEL[campo]
         if not isinstance(nv, NivelVinculado) or not _finito(nv.desnivel) or not (
-                nv.pavimento is None or isinstance(nv.pavimento, str)):
+                nv.pavimento is None or isinstance(nv.pavimento, str)) or not (
+                nv.auxiliar is None or (isinstance(nv.auxiliar, int) and not isinstance(nv.auxiliar, bool))):
             p.append(Problema(ERRO, f"{base}.{campo}", f"{nome}: nível {rotulo} inválido."))
             continue
         if nv.pavimento is not None and not any(x.id == nv.pavimento for x in edificio.pavimentos):

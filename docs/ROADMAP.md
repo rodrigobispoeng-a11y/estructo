@@ -374,7 +374,7 @@ Nenhuma tela mostra esforço, deslocamento ou reação antes do ADR do solver (G
   - [x] K.10g (pedidos de 13/11/2026 16h4x) Degraus com ou sem espelho (padrão sem espelho na espinha de peixe e no
     balanço: placas soltas sobre a viga); no balanço, posição dos degraus em relação à viga e altura da viga ajustada à
     geometria dos degraus (aumenta e avisa quando não comporta); 3D e capturas
-  - [ ] K.10h (pedido de 13/11/2026 ~14h) Fluxo de lançamento: diálogo com o pavimento (ou nível auxiliar) onde nasce e
+  - [x] K.10h (pedido de 13/11/2026 ~14h) Fluxo de lançamento: diálogo com o pavimento (ou nível auxiliar) onde nasce e
     onde morre; clique no elemento de apoio do início (trava o ponto, como na viga); botão direito troca a planta para
     a de chegada; clique no apoio do fim. Níveis auxiliares no `NivelVinculado`
   - [ ] K.10e (pedido de 13/11/2026 16h42) Botão direito na escada: «Abrir em 3D», janela 3D destacada com caixa de

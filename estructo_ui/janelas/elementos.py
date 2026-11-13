@@ -352,7 +352,16 @@ DICA_SEM_VINCULO = "Escolha o pavimento do nível (Aplicar) para editar o desní
 
 
 def _opcoes_nivel(edificio: Edificio | None) -> tuple[tuple[str, str], ...]:
-    return OPCOES_NIVEL + (_plantas(edificio) if edificio is not None else ())
+    """K.10h: cada pavimento seguido dos seus níveis auxiliares («pav#n»)."""
+    if edificio is None:
+        return OPCOES_NIVEL
+    saida = []
+    for rotulo, ident in _plantas(edificio):
+        saida.append((rotulo, ident))
+        pav = next(p for p in edificio.pavimentos if p.id == ident)
+        for aux in sorted(getattr(pav, "niveis_auxiliares", []) or [], key=lambda a: a.desnivel):
+            saida.append((f"{rotulo} › {aux.nome or f'Auxiliar {aux.numero}'}", f"{ident}#{aux.numero}"))
+    return OPCOES_NIVEL + tuple(saida)
 
 
 def _propriedades_nivel(campo: str, rotulo: str) -> tuple[Propriedade, ...]:
@@ -409,6 +418,9 @@ class _ComNiveis:
         for campo, _derivado, chave_cota in self.NIVEIS:
             nivel = getattr(self.obj, campo)
             if chave == f"{campo}_pavimento":
+                if nivel is not None and getattr(nivel, "auxiliar", None) is not None:      # K.10h
+                    dono = nivel.pavimento or (self.pavimento.id if self.pavimento is not None else "")
+                    return f"{dono}#{nivel.auxiliar}"
                 return SEM_VINCULO if nivel is None else (nivel.pavimento or ESTE_PAVIMENTO)
             if chave == f"{campo}_desnivel":
                 return self._equivalente(campo) if nivel is None else nivel.desnivel
@@ -435,7 +447,11 @@ class _ComNiveis:
                 continue
             pav = campos.pop(kp, self._ler_nivel(kp))
             des = campos.pop(kd, self._ler_nivel(kd))
-            campos[campo] = None if pav == SEM_VINCULO else NivelVinculado(pav or None, float(des))
+            if pav == SEM_VINCULO:
+                campos[campo] = None
+            else:
+                pav, _sep, aux = str(pav or "").partition("#")             # K.10h: «pav#n» = nível auxiliar n
+                campos[campo] = NivelVinculado(pav or None, float(des), int(aux) if aux else None)
         return campos
 
 

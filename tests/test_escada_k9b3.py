@@ -89,13 +89,19 @@ from tests.test_lancamento import janela_planta  # noqa: E402,F401  (fixture: Ti
 
 
 def test_ferramenta_escada_por_dois_cliques(janela_planta, tmp_path):
-    """Lajes › Escada: o pé e o topo por dois cliques; o segundo lança e volta ao Selecionar. No Tipo do exemplo
+    """Lajes › Escada: o pé e o topo por dois cliques (K.10h: com a janela inicial e o botão direito entre eles); o segundo lança e volta ao Selecionar. No Tipo do exemplo
     (repetido, altura 2,88), linha de 4,50 m: 16 espelhos de 0,18 m e 15 pisos de 0,30 m (à mão, no cabeçalho). A planta
     desenha os degraus e a seta; a escada vai e volta pelo arquivo; Delete apaga e Ctrl+Z desfaz."""
     from estructo.modelo import arquivo
     janela, planta, ed, tipo = janela_planta
-    assert janela.iniciar_escada() and planta.comando == "escada"
+    # K.10h: a janela inicial (padrão: nasce na planta de baixo, morre na planta ativa), o pé, o botão direito e o topo
+    from PySide6.QtCore import QPointF
+    assert janela.iniciar_escada()
+    janela._dialogo_escada._aplicar()
+    assert planta.comando == "escada"
     planta.ponto_escolhido((30.0, 40.0))
+    assert planta.pontos_em_andamento() == [(30.0, 40.0)] and not tipo.escadas
+    planta.botao_direito(QPointF(0.0, 0.0))
     assert planta.pontos_em_andamento() == [(30.0, 40.0)] and not tipo.escadas
     planta.ponto_escolhido((34.5, 40.0))
     (e1,) = tipo.escadas

@@ -22,7 +22,7 @@ from PySide6.QtCore import QModelIndex, QSettings, QSize, Qt, QTimer
 from PySide6.QtGui import QAction, QActionGroup, QKeySequence, QPainter, QShortcut, QStandardItem, QStandardItemModel, QUndoStack
 from PySide6.QtWidgets import (
     QCheckBox, QComboBox, QCompleter, QDockWidget, QFrame, QHBoxLayout, QHeaderView, QLabel, QSizePolicy, QLineEdit, QListWidget, QListWidgetItem, QMainWindow, QMenu,
-    QFileDialog, QInputDialog, QMessageBox,
+    QDialog, QFileDialog, QInputDialog, QMessageBox,
     QStackedWidget, QTabBar, QTabWidget, QToolBar, QToolButton, QTreeView, QVBoxLayout, QWidget,
 )
 
@@ -2207,17 +2207,114 @@ class JanelaPrincipal(QMainWindow):
         return True
 
     def iniciar_escada(self) -> bool:
-        """K.9b3: lance de escada por dois cliques na planta (pé e topo da linha de subida); o topo fica no nível da
-        planta e o pé na planta de baixo, com os degraus ajustados para fechar o desnível (o painel corrige)."""
+        """K.10h (pedido de 13/11/2026 ~14h): a janela inicial pede o tipo e os níveis onde a escada nasce e morre
+        (pavimento ou nível auxiliar); Aplicar segue para os cliques (`comecar_escada`). Antes (K.9b3) eram dois
+        cliques na planta ativa, com o pé na planta de baixo."""
         planta = self._planta_de_trabalho()
-        if planta is None:
+        if planta is None or planta.edificio is None or not planta.pavimento_ativo:
             self.statusBar().showMessage("Abra o modelador na planta para lançar a escada", 4000)
             return False
-        planta.iniciar_lancamento("Escada")
+        from estructo_ui.janelas.lancamento_escada import DialogoEscada
+        dialogo = DialogoEscada(planta.edificio, planta.pavimento_ativo, getattr(self, "_tipo_escada", "Lisa"), self)
+        self._dialogo_escada = dialogo
+
+        def ao_fechar(resultado, d=dialogo):
+            if resultado == QDialog.DialogCode.Accepted:
+                self.comecar_escada(*d.niveis(), d.tipo())
+        dialogo.finished.connect(ao_fechar)
+        dialogo.open()
         self._ultimo_comando = "lajes.escada"
-        self.statusBar().showMessage("Escada: clique o pé e depois o topo da linha de subida (no meio da largura); "
-                                     "U desfaz o pé, Esc sai", 6000)
         return True
+
+    def _ir_para_pavimento(self, pavimento_id: str) -> None:
+        combo = self.barra_topo.pavimento
+        i = combo.findData(pavimento_id)
+        if i >= 0 and combo.currentIndex() != i:
+            combo.setCurrentIndex(i)
+        planta = self._planta_de_trabalho()
+        if planta is not None and planta.pavimento_ativo != pavimento_id:
+            planta.definir_pavimento(pavimento_id)
+
+    def comecar_escada(self, nivel_inicio, nivel_fim, tipo: str = "Lisa") -> bool:
+        """K.10h: depois da janela inicial, vai à planta onde a escada nasce e conduz os cliques (`_passo_escada`)."""
+        planta = self._planta_de_trabalho()
+        if planta is None:
+            return False
+        self._tipo_escada = tipo
+        self._fluxo_escada = {"inicio": nivel_inicio, "fim": nivel_fim, "tipo": tipo, "fase": "inicio",
+                              "p0": None, "apoio0": None}
+        from estructo.modelo import escadas as esc
+        inicio_pav = nivel_inicio.pavimento if nivel_inicio is not None else esc.planta_de_baixo(planta.edificio,
+                                                                                                 nivel_fim.pavimento)
+        self._fluxo_escada["planta_inicio"] = inicio_pav
+        self._ir_para_pavimento(inicio_pav)
+        planta.iniciar_lancamento("Escada")
+        planta.fluxo_escada = self._passo_escada
+        self._ultimo_comando = "lajes.escada"
+        self.statusBar().showMessage("Escada: clique o elemento onde ela nasce (viga, pilar, laje, muro ou bloco); "
+                                     "Esc sai", 8000)
+        return True
+
+    def _nome_do_pavimento(self, pavimento_id: str) -> str:
+        e = self._planta_de_trabalho().edificio
+        return next((p.nome for p in e.pavimentos if p.id == pavimento_id), pavimento_id)
+
+    def _passo_escada(self, evento: str, ponto) -> None:
+        """K.10h: clique no apoio inicial (trava o ponto), botão direito ou Enter troca para a planta onde a escada morre
+        (o ponto inicial fica preso, como a base da viga), clique no apoio final lança pelo comando `criar`."""
+        from estructo.modelo import escadas as esc
+        from estructo.modelo.titulos import padrao_do_tipo, proximo_titulo
+        f = getattr(self, "_fluxo_escada", None)
+        planta = self._planta_de_trabalho()
+        if f is None or planta is None:
+            return
+        e = planta.edificio
+        if evento == "clique" and f["fase"] in ("inicio", "aguarda_direito"):
+            ap = esc.apoio_no_ponto(e, f["planta_inicio"], ponto)
+            f["p0"] = ap[2] if ap else (float(ponto[0]), float(ponto[1]))
+            f["apoio0"] = ap
+            f["fase"] = "aguarda_direito"
+            planta.pontos_viga, planta.base = [f["p0"]], f["p0"]
+            onde = f"em {self._rotulo_apoio(e, ap)}" if ap else "sem elemento de apoio sob o clique"
+            self.statusBar().showMessage(f"Escada: início {onde}. Botão direito ou Enter: vai para "
+                                         f"{self._nome_do_pavimento(f['fim'].pavimento)}", 8000)
+        elif evento == "direito" and f["fase"] == "aguarda_direito":
+            self._ir_para_pavimento(f["fim"].pavimento)
+            planta.pontos_viga, planta.base = [f["p0"]], f["p0"]      # o início fica preso na planta de chegada
+            f["fase"] = "fim"
+            self.statusBar().showMessage("Escada: clique o elemento onde ela morre", 8000)
+        elif evento == "clique" and f["fase"] == "fim":
+            ap = esc.apoio_no_ponto(e, f["fim"].pavimento, ponto)
+            p1 = ap[2] if ap else (float(ponto[0]), float(ponto[1]))
+            apoios = [el.ApoioEscada(a[1], a[0], extremo) for a, extremo in ((f["apoio0"], "Início"), (ap, "Fim"))
+                      if a is not None]
+            try:
+                campos = esc.campos_do_lancamento(e, f["inicio"], f["fim"], f["p0"], p1, apoios)
+            except ValueError as erro:
+                self.statusBar().showMessage(f"Escada: {erro}", 6000)
+                return
+            dono = campos.pop("pavimento")
+            pav = next(p for p in e.pavimentos if p.id == dono)
+            nome = proximo_titulo(padrao_do_tipo(self.projeto.padroes_titulo if self.projeto else [], "Escada"),
+                                  [x.nome for x in pav.escadas])
+            escada = el.Escada(nome=nome, tipo=f["tipo"], **campos)
+            self._fluxo_escada = None
+            planta.fluxo_escada = None
+            planta.pontos_viga, planta.base = [], None
+            if self._executar_dominio(criar(e, escada, pav.id)):
+                n = esc.numero_de_espelhos(escada)
+                self.statusBar().showMessage(f"{nome} lançada: {n} espelhos de {escada.espelho * 100:.1f} cm e pisos "
+                                             f"de {escada.piso * 100:.1f} cm".replace(".", ","), 6000)
+            planta.ativar_selecionar()
+
+    @staticmethod
+    def _rotulo_apoio(e, ap) -> str:
+        from estructo.modelo import comandos as cmd_mod
+        try:
+            obj = cmd_mod.localizar(e, ap[1])[3]
+        except cmd_mod.ComandoRecusado:
+            return ap[0]
+        return f"{obj.nome} ({ap[0]})"
 
     def _lancar_escada(self, pontos) -> bool:
         from estructo.modelo import escadas as esc

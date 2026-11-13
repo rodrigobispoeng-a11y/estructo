@@ -203,6 +203,101 @@ def parametros_por_dois_pontos(edificio, pavimento_id: str, pe, topo, espelho_al
             "piso": math.dist(pe, topo) / (n - 1)}
 
 
+TOL_CLIQUE_APOIO = 0.05      # m: clique a até 5 cm da borda do elemento conta como sobre ele (hipótese de interface)
+PRIORIDADE_APOIO = ("Pilar", "Bloco", "Viga", "Muro", "Laje")
+
+
+def _distancia_ao_segmento(p, a, b) -> tuple[float, tuple[float, float]]:
+    ax, ay = a
+    dx, dy = b[0] - ax, b[1] - ay
+    n2 = dx * dx + dy * dy
+    t = 0.0 if n2 <= 0 else max(0.0, min(1.0, ((p[0] - ax) * dx + (p[1] - ay) * dy) / n2))
+    q = (ax + t * dx, ay + t * dy)
+    return math.dist(p, q), q
+
+
+def apoio_no_ponto(edificio, pavimento_id: str, ponto, tol: float = TOL_CLIQUE_APOIO):
+    """K.10h: (tipo de apoio, id, ponto travado) do elemento sob o clique na planta `pavimento_id`, ou None. Vale o
+    contorno em planta dos sólidos do elemento naquela planta (`geometria.solidos`), com a tolerância `tol`; prioridade
+    pilar, bloco, viga, muro, laje (o menor elemento primeiro). Na viga o ponto trava na projeção sobre o eixo, como a
+    viga trava no apoio; nos outros fica o ponto clicado."""
+    from estructo.geometria import poligonos as pg
+    from estructo.geometria.solidos import solidos_do_elemento
+    from estructo.modelo.elementos import tipo_de_apoio
+    pav = next((p for p in edificio.pavimentos if p.id == pavimento_id), None)
+    if pav is None:
+        return None
+    p = (float(ponto[0]), float(ponto[1]))
+    candidatos = [("Pilar", x) for x in edificio.pilares if x.lance(pavimento_id) is not None]
+    candidatos += [(tipo_de_apoio(t), x) for t, lista in (("BlocoEstacas", pav.blocos), ("Viga", pav.vigas),
+                                                          ("Muro", pav.muros), ("Laje", pav.lajes)) for x in lista]
+    achados = []
+    for tipo_ap, obj in candidatos:
+        try:
+            prismas = [s for s in solidos_do_elemento(edificio, obj.id) if s.pavimento_id == pavimento_id]
+        except (TypeError, ValueError, ZeroDivisionError, IndexError, AttributeError):
+            continue
+        for s in prismas:
+            c = [tuple(q) for q in s.contorno]
+            if len(c) < 3:
+                continue
+            dentro = pg.ponto_no_poligono(p, c) != pg.FORA
+            perto = min(_distancia_ao_segmento(p, c[i], c[(i + 1) % len(c)])[0] for i in range(len(c))) <= tol
+            if dentro or perto:
+                achados.append((tipo_ap, obj))
+                break
+    if not achados:
+        return None
+    tipo_ap, obj = min(achados, key=lambda a: PRIORIDADE_APOIO.index(a[0]))
+    travado = p
+    if tipo_ap == "Viga" and len(obj.pontos) >= 2:
+        travado = min((_distancia_ao_segmento(p, a, b) for a, b in zip(obj.pontos, obj.pontos[1:])),
+                      key=lambda d: d[0])[1]
+    return tipo_ap, obj.id, (float(travado[0]), float(travado[1]))
+
+
+def campos_do_lancamento(edificio, nivel_inicio, nivel_fim, pe, topo, apoios=(),
+                         espelho_alvo: float = ESPELHO_ALVO) -> dict:
+    """K.10h: campos da escada lançada pelo diálogo (pavimento ou nível auxiliar onde nasce e onde morre) e pelos dois
+    cliques. A escada pertence à planta onde morre (`pavimento`, como no K.9b3: o topo no nível dela); o nível do fim
+    guarda pavimento None (a própria planta). n = subida / `espelho_alvo` arredondado (pelo menos 2), espelho = subida
+    / n (fecha exato), piso = comprimento / (n − 1). Os desníveis saem dos níveis (`niveis.cota`, ocorrência 1)."""
+    from dataclasses import replace
+    from estructo.modelo import niveis as nv
+    pe, topo = (float(pe[0]), float(pe[1])), (float(topo[0]), float(topo[1]))
+    if math.dist(pe, topo) <= 1e-6:
+        raise ValueError("o pé e o topo da escada precisam ser pontos distintos")
+    if nivel_fim.pavimento is None:
+        raise ValueError("escolha o pavimento onde a escada morre")
+    dono = nivel_fim.pavimento
+    fim = replace(nivel_fim, pavimento=None)
+    plano = nv.cota_da_planta(edificio, dono, 1)
+    c_fim = nv.cota(fim, edificio, dono)
+    # nível onde nasce None = «planta de baixo» (o K.9b3: `desnivel_da_planta_abaixo`, que na planta repetida é a
+    # ocorrência de baixo dela mesma), sem vínculo
+    c_ini = plano - desnivel_da_planta_abaixo(edificio, dono) if nivel_inicio is None else nv.cota(nivel_inicio, edificio,
+                                                                                                    dono)
+    if c_ini >= c_fim - nv.TOL_COTA:
+        raise ValueError("o nível onde a escada nasce tem de ficar abaixo do nível onde ela morre")
+    subida = c_fim - c_ini
+    n = max(2, int(round(subida / espelho_alvo)))
+    return {"pavimento": dono, "pontos": [pe, topo], "nivel_inicio": nivel_inicio, "nivel_fim": fim,
+            "desnivel_inicio": round(plano - c_ini, nv.CASAS), "desnivel_fim": round(plano - c_fim, nv.CASAS),
+            "espelho": subida / n, "piso": math.dist(pe, topo) / (n - 1), "apoios": list(apoios)}
+
+
+def planta_de_baixo(edificio, pavimento_id: str) -> str:
+    """K.10h: a planta onde se clica o pé da escada que nasce na «planta de baixo»: a própria, se ela se repete (a
+    ocorrência de baixo tem os mesmos elementos); senão a de cota logo abaixo; sem planta abaixo, a própria."""
+    pav = next((p for p in edificio.pavimentos if p.id == pavimento_id), None)
+    if pav is None:
+        raise ValueError(f"planta {pavimento_id} não existe")
+    if isinstance(pav.repeticoes, int) and pav.repeticoes > 1:
+        return pav.id
+    abaixo = [p for p in edificio.pavimentos if float(p.cota) < float(pav.cota) - 1e-9]
+    return max(abaixo, key=lambda p: float(p.cota)).id if abaixo else pav.id
+
+
 def linhas_da_planta(e, tamanho_seta: float | None = None) -> list[tuple[tuple[float, float], tuple[float, float]]]:
     """K.9b3: o que a planta desenha dentro do contorno do lance: as divisas dos degraus (n − 2 linhas na largura) e a
     seta de subida no meio da largura, do pé ao topo, com a ponta no topo (pernas a ±30°, de um quarto da largura,

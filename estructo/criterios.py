@@ -200,7 +200,6 @@ CATALOGO: tuple[DefinicaoCriterio, ...] = (
     DefinicaoCriterio("grelha_barras_rigidas_pilar", "Grelha: barras rígidas da laje dentro do pilar (1 = cria)",
                       "Modelo de grelha", 1.0, 0.0, 1.0, "adimensional",
                       "critério de modelo (TQS: LAJEPLAN.DAT, G14)", ("escritório", "edifício", "pavimento"), _GRELHA),
-    # K.3d4: a folga fixa de 2 cm (D-56/K.3) vira critério; vale também para a vizinha da mesa da seção T no pórtico
     # Blocos sobre estacas (regra geral do Eng. Rodrigo, 13/11/2026: toda opção configurável vai para os critérios)
     DefinicaoCriterio("blocos_espacamento_min_d", "Blocos: espaçamento mínimo entre eixos de estacas (× D), para aviso",
                       "Blocos sobre estacas", 3.0, 2.0, 6.0, "adimensional",
@@ -217,10 +216,11 @@ CATALOGO: tuple[DefinicaoCriterio, ...] = (
     DefinicaoCriterio("blocos_beta_bielas", "Blocos: cota do nó superior da treliça (β·d acima do tirante)",
                       "Blocos sobre estacas", 0.85, 0.5, 1.0, "adimensional",
                       "Blévot (β = 1) e Montoya (β = 0,85); D-202", _B_ESC, _BLOCOS),
-    DefinicaoCriterio("blocos_tg_min", "Blocos: tg θ mínima das bielas", "Blocos sobre estacas", 0.57, 0.4, 1.0,
-                      "adimensional", "22.3.1", _B_ESC, _BLOCOS),
+    DefinicaoCriterio("blocos_tg_min", "Blocos: tg θ mínima das bielas", "Blocos sobre estacas", 0.57, 0.57, 1.0,
+                      "adimensional", "NBR 6118:2023, 22.3.1", _B_ESC, _BLOCOS),
     DefinicaoCriterio("blocos_fracao_distribuicao", "Blocos: armadura de distribuição (fração da principal)",
-                      "Blocos sobre estacas", 0.20, 0.0, 1.0, "adimensional", "22.7.4.1.2", _B_ESC, _BLOCOS),
+                      "Blocos sobre estacas", 0.20, 0.20, 1.0, "adimensional",
+                      "NBR 6118:2023, 22.7.4.1.2 (mínimo)", _B_ESC, _BLOCOS),
     DefinicaoCriterio("blocos_consumo_cimento", "Blocos: consumo de cimento para a armadura de pele (kg/m³)",
                       "Blocos sobre estacas", 400.0, 200.0, 600.0, "adimensional",
                       "Araújo (2012), seção 7; hipótese D-241", _B_ESC, _BLOCOS),
@@ -233,6 +233,7 @@ CATALOGO: tuple[DefinicaoCriterio, ...] = (
                       20.0, 8.0, 40.0, "adimensional", "preferência do engenheiro (9.4.2.5)", _B_ESC, _BLOCOS),
     DefinicaoCriterio("blocos_phi_d_linha", "Blocos: bitola para a cota do tirante d' (mm)", "Blocos sobre estacas",
                       25.0, 8.0, 40.0, "adimensional", "D-202 (barras sobre as cabeças das estacas)", _B_ESC, _BLOCOS),
+    # K.3d4: a folga fixa de 2 cm (D-56/K.3) vira critério; vale também para a vizinha da mesa da seção T no pórtico
     DefinicaoCriterio("grelha_folga_laje_viga",
                       "Grelha: folga além da meia largura da viga em que a ponta da barra de laje ainda liga nela",
                       "Modelo de grelha", 0.02, 0.0, 0.20, "comprimento",

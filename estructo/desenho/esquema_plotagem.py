@@ -58,6 +58,8 @@ PARTES: dict[str, dict[str, str]] = {
     "Cubeta": {"contorno": "linha", "interno": "linha"},       # P.13: cubetas e enchimentos (pegada e a outra face)
     "Muro": {"contorno": "linha", "preenchimento": "hachura", "base": "linha", "titulo": "texto",
              "dimensao": "texto"},                     # P.6c2: muro de arrimo (fuste em planta e a base tracejada)
+    "Bloco": {"contorno": "linha", "preenchimento": "hachura", "estacas": "linha", "titulo": "texto",
+              "dimensao": "texto"},                    # Q.2b2: bloco sobre estacas (contorno e estacas tracejadas)
     "Furo de viga": {"quadro": "linha", "titulo": "texto"},
     "Volumetria": {"projecao": "linha"},          # N.2: projeção tracejada dos sólidos de volumetria
     "Vizinho": {"linha": "linha"},
@@ -80,7 +82,7 @@ NOMES_PARTES = {"contorno": "Contorno", "preenchimento": "Preenchimento", "hachu
                 "seta": "Seta", "forma": "Forma", "centro": "Ponto do centro (CG)",
                 "desnivel_negativo": "Desnível − (rebaixo)", "desnivel_positivo": "Desnível +",
                 "projecao": "Projeção", "degraus": "Degraus e seta", "base": "Base (projeção)",
-                "interno": "Face menor"}
+                "interno": "Face menor", "estacas": "Estacas"}
 
 
 class EsquemaInvalido(ValueError):

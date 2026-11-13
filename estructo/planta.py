@@ -815,6 +815,39 @@ def figuras_das_cubetas(edificio, pavimento_id: str) -> list[Figura]:
     return saida
 
 
+LADOS_ESTACA = 32          # Q.2b2: lados do polígono que desenha a estaca em planta
+
+
+def _figuras_blocos(pavimento, camada: str) -> list[Figura]:
+    """Q.2b2: bloco sobre estacas em planta: o contorno do bloco e as estacas (círculos tracejados, abaixo do bloco) como
+    arestas; título no canto superior esquerdo da caixa e dimensão "h=80" (altura em cm). Bloco com geometria inválida
+    não desenha (a validação acusa)."""
+    from estructo.modelo import blocos as bl
+    saida = []
+    for bloco in getattr(pavimento, "blocos", []):
+        try:
+            if any(p.severidade == "erro" for p in bl.validar_bloco(bloco, "bloco")):
+                continue
+            contorno = _anti_horario(tuple((float(x), float(y)) for x, y in bl.contorno_na_planta(bloco)))
+            arestas = []
+            for e, (cx, cy) in bl.estacas_na_planta(bloco):
+                r = float(e.diametro) / 2
+                pts = [(cx + r * math.cos(2 * math.pi * k / LADOS_ESTACA), cy + r * math.sin(2 * math.pi * k / LADOS_ESTACA))
+                       for k in range(LADOS_ESTACA)]
+                arestas += list(zip(pts, pts[1:] + pts[:1]))
+        except (TypeError, ValueError, ZeroDivisionError, IndexError):
+            continue
+        if pg.area(contorno) <= pg.TOL_AREA:
+            continue
+        xs, ys = [p[0] for p in contorno], [p[1] for p in contorno]
+        desnivel = float(bloco.desnivel_topo)
+        saida.append(Figura(bloco.id, "Bloco", bloco.nome, (contorno,), camada=camada, eixo=(tuple(bloco.origem),),
+                            titulo=bloco.nome, dimensao=f"h={_cm(bloco.altura)}",
+                            desnivel=-desnivel if abs(desnivel) > pg.TOL else None,
+                            posicao_rotulo=(min(xs), max(ys)), ancora_rotulo="inicio", arestas=tuple(arestas)))
+    return saida
+
+
 def figuras_da_planta(edificio, pavimento_id: str, vizinhos: str = VIZINHOS_PADRAO) -> list[Figura]:
     """Figuras da planta do pavimento: as do ativo e as dos vizinhos esmaecidos. Ordem de desenho: vizinhos,
     lajes, aberturas, vigas, pilares."""
@@ -827,6 +860,7 @@ def figuras_da_planta(edificio, pavimento_id: str, vizinhos: str = VIZINHOS_PADR
     saida += _figuras_lajes(pavimento, "ativo") + _figuras_bordos(pavimento, "ativo") + _figuras_escadas(pavimento,
                                                                                                          "ativo")
     saida += _figuras_muros(pavimento, "ativo")         # P.6c2
+    saida += _figuras_blocos(pavimento, "ativo")        # Q.2b2
     pilares = _figuras_pilares(edificio, pavimento)
     # só o pilar que chega ao nível (passa ou morre) cruza a viga; o que nasce começa em cima dela (como no 3D)
     vigas = _figuras_vigas(pavimento, "ativo", [f.contornos[0] for f in pilares

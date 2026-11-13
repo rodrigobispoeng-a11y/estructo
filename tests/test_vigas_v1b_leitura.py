@@ -106,7 +106,7 @@ def test_continua_girada_com_salto_de_v_no_apoio(l1, l2, angulo):
 
 
 def test_recusa_trecho_rigido_horizontal():
-    """Ligação no pilar do pórtico (offset com componente horizontal) fica para o V.1c."""
+    """Ligação no pilar do pórtico (offset com componente horizontal): sem o eixo da viga, a posição não sai (V.1c)."""
     from dataclasses import replace
 
     from estructo.analitico import contrato as ct
@@ -116,5 +116,5 @@ def test_recusa_trecho_rigido_horizontal():
     off = ct.Offset("OFF-T", b.no_i, (0.10, 0.0, 0.0), "face_pilar", (0.1, 0.0, 0.0), "teste")
     s2 = replace(s, offsets=s.offsets + (off,),
                  barras=tuple(replace(x, offset_i="OFF-T") if x.id == b.id else x for x in s.barras))
-    with pytest.raises(lt.ErroLeitura, match="V.1c"):
+    with pytest.raises(lt.ErroLeitura, match="informe o eixo"):
         lt.esforco_do_solver(s2, r, [ELU1], vid)

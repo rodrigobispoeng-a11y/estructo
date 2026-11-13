@@ -691,6 +691,7 @@ dos apps da família como referência de aceite. Só DXF até o ADR da bibliotec
     protendida (Fase L), escada (P.6g): cada frente liga o seu botão com `definir_acao("calculadora.<elemento>", ...)`
     - [x] P.12c-bloco Calculadora de bloco sobre estacas: arranjos padrão do FundaCalc (`blocos/arranjos.py`), entrada
       por caso (G, Q, vento 0° e 90°) e o visualizador do Q.8a (frente de blocos)
+    - [x] P.12c-pilar Calculadora de pilar isolado (U.12e, frente de pilares)
 - [ ] P.9 Memorial único do edifício (pedido do Eng. Rodrigo de 13/11/2026, PLANEJAMENTO 7.4 [v0.18]): junta os
   memoriais dos apps da família (FundaCalc, FNSvigas, CalcPunc, SapataCalc, MuroCalc, Nokkentved) num só; por padrão,
   resumo das verificações por elemento; detalhado exportável para os elementos escolhidos
@@ -918,6 +919,10 @@ Começa com esforços digitados. Dúvidas D-220 a D-239. Exemplos resolvidos de 
   - [x] U.12d Aparência da seção no ELU (pedido do Eng. Rodrigo, 12/11): mapa de cores com escala, isolinhas, linha do
     patamar εc2, barras em escala, mapa escolhido no critério `pilares_mapa_cores_tensoes` (captura
     U.12d-secao-elu-mapa-turbo.png)
+  - [x] U.12e Calculadora de pilar isolado (aba Calculadora, botão `calculadora.pilar`, P.12): lance retangular e uma
+    combinação de ELU; arranjo de menor peso, seções do lance com 2ª ordem local, estribos e cortante, opções dos
+    critérios; botão para a interação N-Mx-My (`estructo/pilares/calculadora.py`, `estructo_ui/janelas/
+    calculadora_pilar.py`; captura U.12e-calculadora-pilar.png)
   - [ ] U.12c Lâminas em cores (depois do U.11a) e quadro de métodos
 - [ ] U.13 Detalhamento pelas pranchas do escritório com o ferro inteligente da Fase P: longitudinais, emendas, arranques, mudanças de
   seção, estribos e grampos, 3D e DXF (casos de pilar da 11.4)

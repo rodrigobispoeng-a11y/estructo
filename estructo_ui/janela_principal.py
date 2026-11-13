@@ -4845,6 +4845,16 @@ class JanelaPrincipal(QMainWindow):
         janela.raise_()
         janela.activateWindow()
 
+    def abrir_calculadora_pilar(self) -> None:
+        """U.12e: calculadora de pilar isolado (lance retangular e uma combinação de ELU); janela não modal, uma só."""
+        from estructo_ui.janelas.calculadora_pilar import JanelaCalculadoraPilar
+        janela = getattr(self, "_calculadora_pilar", None)
+        if janela is None:
+            janela = self._calculadora_pilar = JanelaCalculadoraPilar(self)
+        janela.show()
+        janela.raise_()
+        janela.activateWindow()
+
     def editar_unidades(self) -> None:
         """Unidades do projeto por categoria, com casas decimais (D.2G)."""
         if self.projeto is None:
@@ -5347,6 +5357,7 @@ class JanelaPrincipal(QMainWindow):
         r.definir_acao("calculadora.bloco", self.abrir_calculadora_bloco)                # P.12c
         r.definir_acao("projeto.criterios_alterados", lambda: self.editar_criterios(so_alterados=True))
         r.definir_acao("calculadora.viga", self.abrir_calculadora_viga)                 # V.13b (D-289)
+        r.definir_acao("calculadora.pilar", self.abrir_calculadora_pilar)               # U.12e
         self.ribbon.criteriosPedidos.connect(self.editar_criterios)
         r.definir_acao("programa.configuracoes", self.abrir_configuracoes)
         r.definir_acao("programa.camadas", self.editar_camadas)

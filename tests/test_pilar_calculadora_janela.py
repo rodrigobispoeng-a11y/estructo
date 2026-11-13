@@ -1,0 +1,54 @@
+"""U.12e: janela da calculadora de pilar (aba Calculadora). O cálculo é o de `pilares.calculadora.calcular`
+(oráculos em test_pilar_calculadora.py); aqui se confere a ligação: o botão abre a janela, os campos em tf chegam ao
+núcleo em kN e m, o resultado aparece e a interação abre com a seção escolhida."""
+from __future__ import annotations
+
+import pytest
+
+from estructo import unidades as u
+from estructo.pilares import calculadora as calc
+from estructo_ui.janela_principal import JanelaPrincipal
+from estructo_ui.janelas.calculadora_pilar import JanelaCalculadoraPilar
+
+
+@pytest.fixture
+def janela(qtbot):
+    j = JanelaPrincipal()
+    qtbot.addWidget(j)
+    return j
+
+
+def test_botao_da_calculadora_abre_a_janela(janela):
+    janela.registro.executar("calculadora.pilar")
+    jp = janela.findChild(JanelaCalculadoraPilar, "janelaCalculadoraPilar")
+    assert jp is not None and jp.isVisible()
+    janela.registro.executar("calculadora.pilar")                   # uma janela só
+    assert len(janela.findChildren(JanelaCalculadoraPilar)) == 1
+
+
+def test_campos_com_unidade_tf_e_o_resultado_bate_com_o_nucleo(qtbot):
+    j = JanelaCalculadoraPilar(perfil="TQS")
+    qtbot.addWidget(j)
+    assert j.n.unidade == u.unidade_de_apresentacao("forca", "TQS") == "tf"
+    for campo, v in ((j.le_x, 2.0), (j.le_y, 2.0), (j.n, 600.0), (j.mx_topo, -5.0), (j.my_topo, 5.0),
+                     (j.mx_base, 5.0), (j.my_base, 5.0), (j.vx, 10.0), (j.vy, 50.0)):
+        campo.definir_valor(v)                                       # valores internos em kN e kN·m
+    j.recalcular()
+    d = j.dados()
+    assert (d.b, d.h, d.fck, d.n, d.vy) == (0.20, 0.50, 30.0, 600.0, 50.0)
+    esperado = calc.calcular(d)
+    a = j.resultado.escolha.arranjo
+    assert (a.nx, a.ny, a.bitola_mm) == (esperado.escolha.arranjo.nx, esperado.escolha.arranjo.ny, 10.0)
+    texto = j.saida.toPlainText()
+    assert "Atende" in texto and "6 φ 10" in texto and "VRd2" in texto
+    j.abrir_interacao()
+    assert j._interacao is not None and j._interacao.secao is j.resultado.escolha.secao
+
+
+def test_entrada_sem_solucao_mostra_o_erro(qtbot):
+    j = JanelaCalculadoraPilar()
+    qtbot.addWidget(j)
+    j.n.definir_valor(20_000.0)                                      # 20 MN num 20 × 50: nenhum arranjo passa
+    j.recalcular()
+    assert j.resultado is None and "Sem resultado" in j.saida.toPlainText()
+    assert not j.botao_interacao.isEnabled()

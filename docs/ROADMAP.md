@@ -806,7 +806,8 @@ importados até o G06 (D-282), desenho pelo padrão TQS do app e aceite contra o
   `EsforcoViga` com as três origens (digitado, importado do TQS, solver); oráculo à mão (`estructo/vigas/entrada.py`,
   `esforcos.py`; 6 testes; apoio da ponta com a largura inteira do pilar pelo eixo prolongado)
 - [ ] V.1b Leitores das origens: esforços do solver por caso (Fase S) juntando as barras do eixo da viga e esforços
-  importados do TQS (G04T), com a conversão na borda (D-17)
+  importados do TQS (G04T), com a conversão na borda (D-17); decidir se o diagrama pode cobrir o apoio da ponta
+  (s < 0 ou s > comprimento, a viga desenhada vai de `s_inicio` a `s_fim`)
 - [x] V.2 Seção: flexão retangular e T (motor do app, testes do Bastos), com o núcleo de seção como segundo cálculo
   (`estructo/vigas/flexao.py` e `parametros.py`; 37 testes do app sem mudar oráculo e 4 da borda em kN e m e do
   segundo cálculo, tolerância de 1,5 % fixada antes)

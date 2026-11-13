@@ -21,9 +21,9 @@ def test_borda_em_kn_e_m_reproduz_bastos():
     Pela borda: medidas em m e Md = 140 kN·m. Bastos, 4º exemplo (p. 31): As = 8,00 cm² a 0,46 m, C20 → Mk admissível
     = 96,50 kN·m (MRd = 1,4 × 96,50 = 135,1 kN·m). Negativo: Md = −210 kN·m em 22/60, d′ = 5 cm (p. 28) → As = 9,95."""
     r = fx.dimensionar_md(0.20, 0.50, 0.03, 20, 140.0)
-    assert r.md == pytest.approx(14_000) and r.as_calc == pytest.approx(8.10, abs=0.005)
+    assert r.md_knm == pytest.approx(140.0) and r.as_calc == pytest.approx(8.10, abs=0.005)
     v = fx.verificar_m(0.20, 0.50, [(8.00, 0.46)], 20)
-    assert v.mk_admissivel / 100 == pytest.approx(96.50, rel=0.001)
+    assert v.mrd_knm == pytest.approx(1.4 * 96.50, rel=0.001)
     neg = fx.dimensionar_md(0.22, 0.60, 0.05, 25, -210.0)
     assert not neg.positivo and neg.as_calc == pytest.approx(9.95, abs=0.005)
 
@@ -35,10 +35,11 @@ def test_borda_em_kn_e_m_reproduz_bastos():
 ])
 def test_segundo_calculo_pelo_nucleo_de_secao(b, h, d, area, fck):
     """MRd do motor (bloco retangular) contra o MRd do núcleo (parábola-retângulo), seção com duas barras de mesma
-    área total no nível d, momento que traciona embaixo."""
+    área total no nível d, momento que traciona embaixo: no núcleo, β = π/2 dá Mx > 0 com o topo comprimido (barras
+    em y = h/2 − d < 0)."""
     v = fx.verificar_m(b, h, [(area, d)], fck)
     phi = math.sqrt(area / 2 * 400 / math.pi)          # mm, duas barras com a área dada
     barras = [Barra(-0.05, h / 2 - d, phi), Barra(0.05, h / 2 - d, phi)]
     secao = SecaoConcreto.retangular(Concreto(fck), b, h, barras)
-    m_nucleo = max(abs(elu.momento_resistente(secao, 0.0, beta).mx) for beta in (math.pi / 2, -math.pi / 2))
-    assert m_nucleo == pytest.approx(v.mrd / 100, rel=0.015)
+    m_nucleo = elu.momento_resistente(secao, 0.0, math.pi / 2).mx
+    assert m_nucleo == pytest.approx(v.mrd_knm, rel=0.015)

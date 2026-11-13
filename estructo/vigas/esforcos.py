@@ -43,14 +43,14 @@ class DiagramaViga:
         """Valor de 'm', 'v' ou 't' em x (linear entre pontos; num salto, o lado pedido: 'esq' ou 'dir')."""
         serie = self._serie(nome)
         xs = self.x
-        if x <= xs[0]:
+        if x < xs[0] - TOL:
             return serie[0]
-        if x >= xs[-1]:
+        if x > xs[-1] + TOL:
             return serie[-1]
         esq, dir_ = bisect.bisect_left(xs, x - TOL), bisect.bisect_right(xs, x + TOL) - 1
         if esq <= dir_:                                   # x é um dos pontos (talvez repetido: salto)
             return serie[esq] if lado == "esq" else serie[dir_]
-        i = dir_                                          # xs[i] < x < xs[i + 1]
+        i = dir_                                          # xs[i] < x < xs[i + 1] (as pontas caem acima)
         x0, x1 = xs[i], xs[i + 1]
         return serie[i] + (serie[i + 1] - serie[i]) * (x - x0) / (x1 - x0)
 

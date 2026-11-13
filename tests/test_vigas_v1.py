@@ -126,3 +126,29 @@ def test_contrato_de_esforcos():
     assert any("V com 1" in x for x in p) and any("fora da viga" in x for x in p)
     tf = ef.DiagramaViga("A", ef.ELU, (0, 1), (1.0, 2.0), (0.5, 0.5))
     assert ef.de_tf(tf).m == pytest.approx((9.80665, 19.6133)) and ef.de_tf(tf, 10.0).v == pytest.approx((5.0, 5.0))
+
+
+def test_encontro_em_t_na_ponta_e_apoios_sobrepostos():
+    """Revisão do lote: eixo de 0 a 6, P1 20 × 20 em x = 0, ponta direita sobre o eixo da V9 (b = 0,20, a 90°) em
+    x = 6 (encontro em T, o caso padrão da planta). Apoio V9 com a largura inteira, 5,90 a 6,10 (face externa além do
+    eixo, como no pilar): ℓ0 = 5,90 − 0,10 = 5,80; h = 0,50: a1 = a2 = mín(0,10; 0,15) = 0,10 → ℓef = 6,00;
+    s_fim = 6,10. Apoios sobrepostos: P2 20 × 20 em x = 3 dentro do trecho de uma viga V8 de b = 0,60 a 90° em x = 3
+    (2,70 a 3,30): vãos 0,10 a 2,70 e 3,30 a 5,90, nenhum começando na face do apoio menor."""
+    e = en.montar_entrada("v", "V1", 0.20, 0.50, [(0, 0), (6, 0)], [("P1", _ret(0, 0, 0.2, 0.2))],
+                          [("V9", (6.0, 0.0), 0.20, 90.0)])
+    assert (e.apoios[1].s0, e.apoios[1].s1) == pytest.approx((5.90, 6.10))
+    assert e.vaos[0].efetivo(0.50) == pytest.approx(6.00) and e.s_fim == pytest.approx(6.10)
+    e2 = en.montar_entrada("v", "V1", 0.20, 0.50, [(0, 0), (6, 0)],
+                           [("P1", _ret(0, 0, 0.2, 0.2)), ("P2", _ret(3, 0, 0.2, 0.2))],
+                           [("V8", (3.0, 0.0), 0.60, 90.0), ("V9", (6.0, 0.0), 0.20, 90.0)])
+    assert [(round(v.s0, 6), round(v.s1, 6)) for v in e2.vaos] == [(0.10, 2.70), (3.30, 5.90)]
+
+
+def test_salto_nas_pontas_do_diagrama():
+    """Revisão do lote: reação nas pontas como salto de V (x repetido em 0 e em 6): V = 0 → 30 em x = 0 e −30 → 0 em
+    x = 6. À direita de 0, V = 30; à esquerda de 6, V = −30; a envoltória guarda os 30 kN."""
+    d = ef.DiagramaViga("R", ef.ELU, (0, 0, 6, 6), (0, 0, 0, 0), (0, 30, -30, 0))
+    assert d.valor("v", 0, "esq") == 0 and d.valor("v", 0, "dir") == 30
+    assert d.valor("v", 6, "esq") == -30 and d.valor("v", 6, "dir") == 0
+    env = ef.EsforcoViga("v", ef.DIGITADO, (d,)).envoltoria()
+    assert max(env.v_max) == pytest.approx(30.0) and min(env.v_min) == pytest.approx(-30.0)

@@ -104,11 +104,11 @@ class VigaEntrada:
     @property
     def s_inicio(self) -> float:
         """Face externa do primeiro apoio (≤ 0) ou a ponta do eixo: começo da viga desenhada e das barras."""
-        return min(0.0, self.apoios[0].s0) if self.apoios else 0.0
+        return min([0.0] + [a.s0 for a in self.apoios])
 
     @property
     def s_fim(self) -> float:
-        return max(self.comprimento, self.apoios[-1].s1) if self.apoios else self.comprimento
+        return max([self.comprimento] + [a.s1 for a in self.apoios])
 
 
 # ---------------------------------------------------------------- geometria
@@ -221,8 +221,8 @@ def apoios_no_eixo(eixo: Sequence[Ponto], pilares: Sequence[tuple[str, Sequence[
         seno = abs(math.sin(math.radians(angulo_graus) - ang))
         if seno < 1e-3:
             continue                                   # vigas paralelas: não há apoio definido
-        t = largura / seno
-        saida.append(ApoioViga(nome, VIGA, max(0.0, s - t / 2), min(comprimento, s + t / 2)))
+        t = largura / seno                             # largura inteira, centrada no encontro: no T da ponta a
+        saida.append(ApoioViga(nome, VIGA, s - t / 2, s + t / 2))   # face externa fica além do eixo, como no pilar
     return sorted(saida, key=lambda a: a.s0)
 
 
@@ -233,11 +233,14 @@ def vaos_da_viga(comprimento: float, apoios: Sequence[ApoioViga]) -> list[VaoVig
     vaos: list[VaoViga] = []
     if apoios[0].s0 > TOL_FACE:
         vaos.append(VaoViga(0, 0.0, apoios[0].s0, None, apoios[0]))
-    for e, d in zip(apoios, apoios[1:]):
-        if d.s0 - e.s1 > TOL:
-            vaos.append(VaoViga(0, e.s1, d.s0, e, d))
-    if comprimento - apoios[-1].s1 > TOL_FACE:
-        vaos.append(VaoViga(0, apoios[-1].s1, comprimento, apoios[-1], None))
+    ultimo = apoios[0]                                # apoio com a maior face já vista (apoios sobrepostos)
+    for d in apoios[1:]:
+        if d.s0 - ultimo.s1 > TOL:
+            vaos.append(VaoViga(0, ultimo.s1, d.s0, ultimo, d))
+        if d.s1 > ultimo.s1:
+            ultimo = d
+    if comprimento - ultimo.s1 > TOL_FACE:
+        vaos.append(VaoViga(0, ultimo.s1, comprimento, ultimo, None))
     if not vaos:
         raise ErroEntradaViga("A viga não tem vão entre os apoios.")
     return [VaoViga(i, v.s0, v.s1, v.apoio_esq, v.apoio_dir) for i, v in enumerate(vaos, start=1)]
@@ -296,8 +299,9 @@ def montar_entrada(viga_id: str, nome: str, b: float, h: float, eixo: Sequence[P
 
 # ---------------------------------------------------------------- adaptador do modelo
 def entrada_da_viga(edificio, pavimento_id: str, viga_id: str) -> VigaEntrada:
-    """Entrada da viga `viga_id` do pavimento, com os apoios como a planta os mostra (`planta.figuras_da_planta`):
-    pilares que passam ou morrem no nível e encontros com vigas escolhidos ou propostos (D-30)."""
+    """Entrada da viga `viga_id` do pavimento: pilares que passam ou morrem no nível e que o EIXO da viga atravessa
+    ou toca na ponta (hipótese da D-286: pilar que só toca o corpo da viga deslocada não é apoio) e os encontros com
+    vigas da planta (`planta.apoios_da_viga`, escolhidos ou propostos, D-30)."""
     from estructo import planta as pl
 
     pavimento = next((p for p in edificio.pavimentos if p.id == pavimento_id), None)

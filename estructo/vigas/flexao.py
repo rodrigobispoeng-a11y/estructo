@@ -282,6 +282,11 @@ class ResultadoFlexao:
         return dominio(self.x_d, self.x23, self.x34)
 
     @property
+    def md_knm(self) -> float:
+        """Md em kN·m (borda do ADR-0001; `md` fica em kN·cm, unidade do motor)."""
+        return self.md / 100.0
+
+    @property
     def as_adotada(self) -> float:
         """Armadura tracionada a detalhar, respeitada a mínima."""
         return max(self.as_calc, self.as_min)
@@ -448,6 +453,11 @@ class ResultadoVerificacao:
         return -self.eps[self._mais_funda]
 
     @property
+    def mrd_knm(self) -> float:
+        """MRd em kN·m (borda do ADR-0001; `mrd` fica em kN·cm, unidade do motor)."""
+        return self.mrd / 100.0
+
+    @property
     def mk_admissivel(self) -> float:
         return self.mrd / self.crit.gama_f
 
@@ -557,8 +567,8 @@ def dimensionar_md(bw: float, h: float, d_linha: float, fck: float, md: float, f
                    bf: float | None = None, hf: float | None = None, d_linha_comp: float | None = None,
                    crit: pm.Criterios = pm.PADRAO, xd_lim: float | None = None) -> ResultadoFlexao:
     """`dimensionar` com medidas em m e o momento de CÁLCULO Md em kN·m (com sinal), como vem da envoltória de ELU
-    do `EsforcoViga`. O motor do app recebe Mk e majora por γf; aqui Mk = Md/γf, e o Md do resultado é o dado. As
-    áreas do resultado ficam em cm² (unidade da armadura no desenho)."""
+    do `EsforcoViga`. O motor do app recebe Mk e majora por γf; aqui Mk = Md/γf, e o Md do resultado é o dado
+    (`md_knm` em kN·m; os campos internos do motor ficam em kN·cm). Áreas em cm² (unidade da armadura no desenho)."""
     cm = 100.0
     return dimensionar(bw * cm, h * cm, d_linha * cm, fck, md * cm / crit.gama_f, fyk,
                        None if bf is None else bf * cm, None if hf is None else hf * cm,
@@ -569,7 +579,7 @@ def verificar_m(bw: float, h: float, camadas_m: list[tuple[float, float]], fck: 
                 positivo: bool = True, bf: float | None = None, hf: float | None = None,
                 crit: pm.Criterios = pm.PADRAO) -> ResultadoVerificacao:
     """`verificar` com medidas em m; camadas_m = (área em cm², profundidade em m a partir da fibra mais comprimida).
-    MRd do resultado em kN·cm (×0,01 para kN·m)."""
+    MRd em kN·m por `mrd_knm` (o campo `mrd` do motor fica em kN·cm)."""
     cm = 100.0
     sec = secao(bw * cm, h * cm, None if bf is None else bf * cm, None if hf is None else hf * cm)
     return verificar(sec, [Camada(a, y * cm) for a, y in camadas_m], concreto(fck, crit), aco(fyk, crit),

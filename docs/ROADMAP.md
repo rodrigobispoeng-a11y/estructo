@@ -367,6 +367,20 @@ Nenhuma tela mostra esforço, deslocamento ou reação antes do ADR do solver (G
     cascata; tabela «Apoios…» no painel com a lista dos elementos das plantas da escada
   - [ ] K.10c Escolha do elemento de apoio pela planta (clicar no elemento a partir da tabela de apoios; hoje é uma
     lista); levar os apoios nas cópias (copiar planta, copiar, espelhar) quando o apoio também é copiado
+  - [x] K.10f (pedidos de 13/11/2026 à tarde) Regras de apoio por tipo: «Bloco» entra nos tipos de apoio; C-09 espinha
+    de peixe sem viga, pilar ou bloco no início e no fim («não está apoiada»); C-10 balanço sem pilar no início e no
+    fim (viga «solta no espaço», como a C-04); C-11 lisa ou plissada nascendo em laje fora do modelo VI. Erros graves
+    que não recusam o comando
+  - [x] K.10g (pedidos de 13/11/2026 16h4x) Degraus com ou sem espelho (padrão sem espelho na espinha de peixe e no
+    balanço: placas soltas sobre a viga); no balanço, posição dos degraus em relação à viga e altura da viga ajustada à
+    geometria dos degraus (aumenta e avisa quando não comporta); 3D e capturas
+  - [ ] K.10h (pedido de 13/11/2026 ~14h) Fluxo de lançamento: diálogo com o pavimento (ou nível auxiliar) onde nasce e
+    onde morre; clique no elemento de apoio do início (trava o ponto, como na viga); botão direito troca a planta para
+    a de chegada; clique no apoio do fim. Níveis auxiliares no `NivelVinculado`
+  - [ ] K.10e (pedido de 13/11/2026 16h42) Botão direito na escada: «Abrir em 3D», janela 3D destacada com caixa de
+    corte só com a escada e os elementos de apoio
+  - [ ] K.10i (revisão do lote K.10) A janela Dados do edifício valida os elementos com nível vinculado antes do OK
+    (hoje mudar a cota pode deixar um muro com H ≤ h sem recusa; a validação acusa depois)
 - [ ] K.9d (pedido de 12/11/2026 09h26; depois do G04 e do "fora do plano" do K.3d) Escadas especiais por MEF: lance em balanço com viga central, escada em L/U com patamar e helicoidal, modeladas em cascas (degraus como sólidos ou nervuras), com deslocamentos e esforços de casca (N11, M11...) na vista analítica: escala por faixas, valor no cursor, eixos locais, deformada com ampliação e marcadores com rótulo (a apresentação junta-se ao K.5b). Nenhum resultado na tela antes do oráculo independente (escada helicoidal com solução analítica de livro, balanço e L conferidos à mão). Referência visual (imagens de terceiros, fora do repositório) em `estructo/privado/REF-ESCADAS` da pasta do projeto
 - [ ] K.8 [validação] Aceite parcial do G05 (gerador e ações; vento fica para depois do G04). Exceção à regra de gate completo, a decidir pelo Eng. Rodrigo (G00-ACEITE seção 4)
 
@@ -711,6 +725,23 @@ dos apps da família como referência de aceite. Só DXF até o ADR da bibliotec
   - [ ] P.6h2 Dimensionamento: a ficha e a armadura saem do motor e aparecem nas propriedades como resultado, só leitura
   - [ ] P.6h3 Detalhamento e desenho
   - [ ] P.6h4 [validação] Comparação com o MuroCalc
+- [ ] P.6i (pedido do coordenador de 13/11/2026 16h48, vindo da frente de Blocos: a «Sapata associada» do botão
+  Associar pilares está bloqueada porque a sapata não é elemento do modelo) Sapata isolada, associada e com viga
+  alavanca como elementos do modelo, no padrão do bloco (Q.2b1/Q.2b2). Domínio combinado com a frente de Blocos
+  (mesma ligação pilar → fundação, arranques e cargas na base dos pilares; esforços pelo `ArranquePilar`)
+  - [ ] P.6i1 Domínio: `Sapata` (origem, ângulo, contorno da base, alturas h0/h1, pilares que nascem nela, fck/fyk/
+    cobrimento None = os do edifício) e `VigaAlavanca` (sapata de divisa, sapata/pilar de equilíbrio, seção);
+    arquivo de projeto, comandos de domínio (criar, alterar, apagar, desfazer), validação e consistência (pilar que
+    nasce em sapata sem sapata embaixo = C-05), sem Qt
+    Combinado com Blocos (13/11 16h49): `Sapata.pilares: list[str]` como `BlocoEstacas.pilares`; a checagem de
+    `pilares_em_blocos` (validar) passa a juntar blocos e sapatas («pilar já ligado a outra fundação»); função
+    `fundacao_do_pilar(pav, pilar_id)` procurando em `pav.blocos` e `pav.sapatas`; avisar Blocos quando mesclar, para
+    liberar «Sapata associada» no Associar pilares (`DialogoBloco`, `_pilares_para_fundacao`, `_inserir_bloco`)
+  - [ ] P.6i2 Lançamento na planta de fundação: janela com prévia e cotas, seleção de pilares, Enter ou botão direito
+    insere; sapata associada pela seleção de dois ou mais pilares (libera o «Sapata associada» do Associar pilares);
+    viga alavanca pela escolha da sapata de divisa e do pilar de equilíbrio
+  - [ ] P.6i3 3D e planta (sólidos, cotas, hachura) e propriedades; dimensionamento pelo motor do SapataCalc (P.6a)
+    com as armaduras como resultado, só leitura; liga ao P.6a3b (editor da sapata) pela sapata escolhida
 - [ ] P.7 Pranchas de armação com os detalhes editados (G11A, G.6)
   - [x] P.7.0 [validação] Proposta em `docs/desenho/PROPOSTA-PRANCHAS-P7.md` (D-262 a D-265). VALIDADO por Eng.
     Rodrigo em 13/11/2026 (23h13 de 12/11 em Cuiabá): detalhes gravados no projeto com vistas vivas na folha, carimbo

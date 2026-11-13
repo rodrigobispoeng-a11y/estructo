@@ -57,7 +57,7 @@ def test_padroes():
     e = el.Escada()
     assert (e.nivel_inicio, e.nivel_fim, e.apoios) == (None, None, [])
     assert A() == A("", "Viga", "Início", "Articulada")
-    assert el.TIPOS_APOIO_ESCADA == ("Viga", "Pilar", "Laje", "Muro")
+    assert el.TIPOS_APOIO_ESCADA == ("Viga", "Pilar", "Laje", "Muro", "Bloco")   # K.10f: + Bloco
     assert el.EXTREMOS_APOIO_ESCADA == ("Início", "Fim", "Patamar")
     assert el.LIGACOES_APOIO_ESCADA == ("Articulada", "Engastada")
 
@@ -130,7 +130,7 @@ def test_apoios_em_dicionario_pelo_comando():
     ([A("V1", "Viga"), A("V1", "Viga", ligacao="Engastada")], "repetido"),   # sem duplicata no mesmo extremo
     ([A("V1", "Viga", "Meio")], "Início, Fim ou"),
     ([A("V1", "Viga", ligacao="Rígida")], "Articulada ou"),
-    ([A("V1", "Parede")], "Viga, Pilar, Laje ou Muro"),
+    ([A("V1", "Parede")], "Viga, Pilar, Laje, Muro ou Bloco"),   # K.10f: + Bloco
 ])
 def test_apoios_recusados(apoios, trecho):
     proj, ed, e = _caso()

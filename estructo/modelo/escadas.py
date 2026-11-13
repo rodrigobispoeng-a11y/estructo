@@ -80,11 +80,43 @@ def tipo(e) -> str:
     return getattr(e, "tipo", "Lisa") or "Lisa"
 
 
+def com_espelho(e) -> bool:
+    """K.10g: degraus com espelho (bloco maciço e × p) ou sem (placa h). None = o padrão do tipo: sem espelho na espinha
+    de peixe e no balanço (pedido de 13/11/2026: «os degraus podem ficar soltos, sem espelho»); na lisa e na plissada
+    os degraus sempre têm espelho."""
+    valor = getattr(e, "degraus_com_espelho", None)
+    if tipo(e) not in ("Espinha de peixe", "Balanço"):
+        return True
+    return False if valor is None else bool(valor)
+
+
+def espessura_do_degrau(e) -> float:
+    """m, na vertical (K.10g): o degrau maciço tem a altura do espelho; a placa, a espessura h."""
+    return float(e.espelho) if com_espelho(e) else float(e.espessura)
+
+
+def altura_minima_da_viga(e) -> float:
+    """m, na perpendicular à rampa (K.10g, geometria): no balanço o degrau k ocupa s de k·p a (k+1)·p e z de
+    t_k − placa a t_k na face da viga, cujo topo é a reta t_0 + d + s·e/p. Cabe se o topo em s = k·p (t_k + d) passa
+    o topo do degrau (d ≥ 0) e o fundo em s = (k+1)·p (t_k + d + e − h_v/cos α) fica sob o fundo do degrau:
+    h_v/cos α ≥ e + d + placa, logo h_v ≥ (e + d + placa)·cos α. Na espinha de peixe e nos outros tipos, 0."""
+    if tipo(e) != "Balanço":
+        return 0.0
+    vertical = float(e.espelho) + float(getattr(e, "posicao_degraus", 0.0) or 0.0) + espessura_do_degrau(e)
+    return vertical / um_sobre_cos(e)
+
+
+def altura_da_viga(e) -> float:
+    """m (K.10g): a altura informada ou, se não comporta os degraus do balanço, a mínima (a validação avisa)."""
+    return max(float(e.viga_h), altura_minima_da_viga(e))
+
+
 def volume_da_viga(e) -> float:
-    """m³ (K.9b5): viga inclinada da espinha de peixe e do balanço, b × h (h na perpendicular à rampa) × L / cos α."""
+    """m³ (K.9b5): viga inclinada da espinha de peixe e do balanço, b × h (h na perpendicular à rampa) × L / cos α;
+    h = `altura_da_viga` (K.10g)."""
     if tipo(e) not in ("Espinha de peixe", "Balanço"):
         return 0.0
-    return float(e.viga_b) * float(e.viga_h) * comprimento(e) * um_sobre_cos(e)
+    return float(e.viga_b) * altura_da_viga(e) * comprimento(e) * um_sobre_cos(e)
 
 
 def volume(e) -> float:
@@ -92,16 +124,13 @@ def volume(e) -> float:
     - lisa: (h / cos α + e / 2) × L × b (D-115);
     - plissada: dobra de espessura h seguindo espelho e piso: h × (e + p) por degrau, h × (e + p) / p × L × b em
       projeção (os cantos convexo e côncavo de cada degrau se compensam);
-    - espinha de peixe: degraus maciços (decisão do Eng. Rodrigo em 12/11/2026 14h58), cada um um bloco cheio de
-      espelho × piso × largura sobre a viga: e × L × b, mais a viga inclinada (`volume_da_viga`); a espessura h não entra;
-    - balanço: placas dos degraus h × L × b mais a viga inclinada."""
+    - espinha de peixe e balanço (K.10g): degraus sem espelho (padrão, placas h × L × b) ou com espelho (maciços,
+      decisão de 12/11/2026 14h58 para a espinha: e × L × b), mais a viga inclinada (`volume_da_viga`)."""
     t = tipo(e)
     if t == "Plissada":
         return float(e.espessura) * (float(e.espelho) + float(e.piso)) / float(e.piso) * area_projetada(e)
-    if t == "Espinha de peixe":
-        return float(e.espelho) * area_projetada(e) + volume_da_viga(e)
-    if t == "Balanço":
-        return float(e.espessura) * area_projetada(e) + volume_da_viga(e)
+    if t in ("Espinha de peixe", "Balanço"):
+        return espessura_do_degrau(e) * area_projetada(e) + volume_da_viga(e)
     return espessura_media(e) * area_projetada(e)
 
 
@@ -226,7 +255,7 @@ def validar_apoios_escada(edificio, e, base: str) -> list:
             p.append(Problema(ERRO, ba, f"{nome}: apoio {i + 1} inválido."))
             continue
         if a.tipo not in el.TIPOS_APOIO_ESCADA:
-            p.append(Problema(ERRO, f"{ba}.tipo", f"{nome}: o tipo do apoio {i + 1} deve ser Viga, Pilar, Laje ou Muro."))
+            p.append(Problema(ERRO, f"{ba}.tipo", f"{nome}: o tipo do apoio {i + 1} deve ser Viga, Pilar, Laje, Muro ou Bloco."))
         if a.extremo not in el.EXTREMOS_APOIO_ESCADA:
             p.append(Problema(ERRO, f"{ba}.extremo", f"{nome}: o extremo do apoio {i + 1} deve ser Início, Fim ou "
                                                        "Patamar."))
@@ -243,6 +272,7 @@ def validar_apoios_escada(edificio, e, base: str) -> list:
             p.append(Problema(AVISO, ba, f"{nome}: o elemento de apoio {i + 1} ({a.tipo}) não existe mais; escolha "
                                          "outro apoio ou remova este."))
             continue
+        tipo = el.tipo_de_apoio(tipo)
         if tipo != a.tipo:
             p.append(Problema(ERRO, f"{ba}.tipo", f"{nome}: o apoio {getattr(obj, 'nome', '')} é {tipo}, não {a.tipo}."))
     return p

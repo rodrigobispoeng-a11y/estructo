@@ -29,7 +29,7 @@ NOTA = ("Uma linha por apoio. <b>Início</b>: o pé do lance; <b>Fim</b>: o topo
 
 
 def candidatos(edificio, escada: el.Escada, pavimento_id: str) -> list[tuple[str, str, str]]:
-    """[(rótulo, id, tipo)] dos elementos que podem apoiar a escada: vigas, lajes e muros da planta da escada e das
+    """[(rótulo, id, tipo)] dos elementos que podem apoiar a escada: vigas, lajes, muros e blocos (K.10f) da planta da escada e das
     plantas dos níveis vinculados dela (onde nasce e onde morre), e os pilares que passam por essas plantas."""
     ids_plantas = [pavimento_id] + [n.pavimento for n in (escada.nivel_inicio, escada.nivel_fim)
                                     if n is not None and n.pavimento and n.pavimento != pavimento_id]
@@ -39,7 +39,7 @@ def candidatos(edificio, escada: el.Escada, pavimento_id: str) -> list[tuple[str
         pav = next((p for p in edificio.pavimentos if p.id == pid), None)
         if pav is None:
             continue
-        for tipo, lista in (("Viga", pav.vigas), ("Laje", pav.lajes), ("Muro", pav.muros)):
+        for tipo, lista in (("Viga", pav.vigas), ("Laje", pav.lajes), ("Muro", pav.muros), ("Bloco", pav.blocos)):
             for x in lista:
                 if x.id not in vistos:
                     vistos.add(x.id)
@@ -67,6 +67,7 @@ class JanelaApoiosEscada(QDialog):
             if a.elemento_id not in self._tipos:
                 try:
                     tipo, _p, _k, obj = cm.localizar(edificio, a.elemento_id)
+                    tipo = el.tipo_de_apoio(tipo)
                     rotulo = f"{obj.nome} ({tipo})"
                 except cm.ComandoRecusado:
                     tipo, rotulo = a.tipo, f"(apagado: {a.tipo})"

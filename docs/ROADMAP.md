@@ -588,8 +588,14 @@ dos apps da família como referência de aceite. Só DXF até o ADR da bibliotec
   escadas do modelo, aberto pela escada escolhida (tipo, degraus de concreto e camadas do K.9b4/K.9b5); armação proposta
   por tipo (lisa, plissada, espinha de peixe, em balanço), corte longitudinal, planta e tabela; ajustes manuais com
   reconciliação quando o modelo muda (como a L.8); verificação só com esforços validados (G04, K.9d)
-  - [ ] P.6g0 [validação] Referência (`docs/desenho/REFERENCIA-ESCADAS.md`): referência da armação por tipo, armação
-    por arranjo até haver esforços, lisa com patamares primeiro (D-266): AGUARDA VALIDAÇÃO
+  - [x] P.6g0 [validação] Referência (`docs/desenho/REFERENCIA-ESCADAS.md`, D-266). VALIDADO por Eng. Rodrigo em
+    13/11/2026: a lisa primeiro, por arranjo, com a prancha de escada do escritório como referência
+  - [ ] P.6g1 Escada lisa: arranjo e posições a partir da geometria do modelo (oráculo: lance conferido à mão)
+  - [ ] P.6g2 Documento: planta com cortes e sentido, cortes longitudinais com as barras rebatidas, chamadas, tabela
+    e resumo, como a prancha do escritório
+  - [ ] P.6g3 Aplicação Escada no editor, aberta pela escada escolhida, com reconciliação quando o modelo muda
+  - [ ] P.6g4 Plissada, espinha de peixe e balanço, quando houver referência
+  - [ ] P.6g5 [validação] Comparação com a prancha do escritório nas tolerâncias da D-149
 - [ ] P.7 Pranchas de armação com os detalhes editados (G11A, G.6)
   - [x] P.7.0 [validação] Proposta em `docs/desenho/PROPOSTA-PRANCHAS-P7.md` (D-262 a D-265). VALIDADO por Eng.
     Rodrigo em 13/11/2026 (23h13 de 12/11 em Cuiabá): detalhes gravados no projeto com vistas vivas na folha, carimbo

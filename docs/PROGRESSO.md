@@ -33,6 +33,48 @@ pendências. Itens `[validação]` terminam com `AGUARDA VALIDAÇÃO: ...`; a re
   vento nem desaprumo. D-184 (carga parcial na viga) e a P1 (trecho de 0,10 m) entram como S.3e e S.3f.
 - Testes: `test_ctd1_portico.py` (3) e os ajustes acima; suíte completa verde.
 
+
+## 13/11/2026 — Q.4e: desaprumo como o TQS combina (D-215)
+
+- Resultado da rodada CT-D1-0 do TQS (repassado pelo coordenador): desaprumo com ψ = 1 em todas as combinações,
+  inclusive com vento, em todos os pares de direção; Desaprumo n com a direção do Vento n.
+- `cargas.py`: as opções horizontais passam a ser (vento, desaprumo) com todos os pares; o vento segue como ação
+  variável (γq ou γq·ψ0) e o desaprumo entra com γq·1,0 no ELU e 1,0 na característica; fora do serviço como antes.
+- `tqs/esforcos_fundacao.py`: título "Desaprumo (n)" sem ângulo é reconhecido e recebe a direção do "Vento (n)".
+- Testes: `test_desaprumo_com_psi_1_em_todos_os_pares` (conta à mão no cabeçalho) substitui o teste de pareamento pela
+  direção, que deixou de ser o critério; `test_desaprumo_herda_a_direcao_do_vento_de_mesmo_numero`.
+- Pendência: sinal de Mz (D-215, item 3), quando vier o ESFORCOS-ATUANTES de uma rodada.
+
+## 12/11/2026 — Q.6b: armadura de pele (laterais e topo) por Araújo (2012)
+
+- Pedido do Eng. Rodrigo em 12/11/2026: "armadura lateral siga o artigo do José Milton de Araújo" (PDF enviado na
+  thread, fica fora do repositório).
+- `estructo/fundacoes/blocos/pele.py`: procedimento da seção 7 do artigo (largura e espessura equivalentes, ΔT e ΔTcr,
+  malha de 2 cm²/m sem risco; com risco, As,min = ho·fctm(tr)/fyd e As de abertura de fissuras pelo CEB/90, adotando o
+  maior). `complementares.calcular` devolve `pele` para todo bloco; consumo de cimento 400 kg/m³ e wk 0,2 mm como
+  hipóteses (D-241).
+- Testes: `tests/test_blocos_pele.py` (contas à mão dos exemplos 1 e 2, com os valores arredondados do artigo como
+  conferência) e o caso no `test_blocos_complementares.py`.
+- Pendências: consumo de cimento e wk nos critérios do edifício; mostrar no visualizador (Q.8b) e detalhar no DXF (Q.9).
+
+## 12/11/2026 — D-240 respondida
+
+- VALIDADO por Eng. Rodrigo em 12/11/2026: "d-240: mantenha a atual". O nó da estaca com dois ou mais tirantes segue
+  como CTT (fcd2); o aviso do `nos.py` passa a citar critério do projeto em vez de hipótese.
+
+## 12/11/2026 — Q.6a: armaduras complementares e pressão de contato sob o pilar
+
+- `estructo/fundacoes/blocos/complementares.py`: malha de distribuição de 20 % das trações em cada direção
+  (22.7.4.1.2, total = Σ T·|u| dos tirantes inferiores tracionados, As = 0,20·T/fyd), exigência de suspensão
+  (22.7.4.1.3: distribuição acima de 25 % ou espaçamento entre estacas vizinhas acima de 3h), laterais e superior
+  obrigatórias com estacas colineares (22.7.4.1.5) e pressão de contato sob cada pilar (21.2.1, pedida pela 22.7.3):
+  σ máxima da flexão composta elástica ≤ fcd·√(Ac1/Ac0) ≤ 3,3·fcd, com Ac1 = pilar ampliado no próprio centroide
+  até o contorno do bloco.
+- Testes: `tests/test_blocos_complementares.py` (contas à mão no cabeçalho de cada teste).
+- Hipóteses conservadoras e lacunas da norma na D-241 (parcela de carga da suspensão, quantidade das laterais e da
+  superior, tensão não uniforme pela σ máxima, retângulo com lados em proporção maior que 2 sem aumento).
+- Pendências do Q.6: geotecnia G2 a G4, arranque na altura do bloco, fendilhamento, estaca tracionada, geometria
+  mínima, travamento (D-210), fissuração; mostrar o Q.6a no visualizador (Q.8b).
 ## 12/11/2026 — S.3c-3: molas G7 na fundação
 
 - No .GRE da Fundação (pasta privada), os 12 pilares têm Z = E·A/1,0 e giros com Σ = 1/1,0: lance fictício de 1,0 m

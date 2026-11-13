@@ -13,6 +13,7 @@ Licenças conferidas nas páginas oficiais dos projetos; confirmar de novo na ve
 | PySide6-Essentials (e shiboken6) | 6.12.0 | LGPL-3.0 (também GPL-2/3 ou comercial) | Sim (LGPL, ligação dinâmica) | Em uso | Interface (ADR-0002) |
 | pytest | 9.2.0 | MIT | Sim | Em uso (só desenvolvimento) | Testes |
 | pytest-qt | 4.5.0 | MIT | Sim | Em uso (só desenvolvimento) | Testes de tela |
+| pytest-xdist (e execnet 2.1.2) | 3.8.0 | MIT | Sim | Em uso (só desenvolvimento) | Testes em paralelo no CI |
 | PyNiteFEA | 3.2.1 | MIT | Sim | Em uso (só desenvolvimento) | Segundo cálculo do solver nos testes CT-03/CT-04 (ADR-0009) |
 | matplotlib | 3.11.2 | Licença da Matplotlib (estilo PSF, permissiva); traz FreeType (FTL ou GPL-2, usada pela FTL) | Sim (só desenvolvimento, dependência do PyNite) | Em uso (só desenvolvimento) | Nenhum uso direto |
 | prettytable | 3.18.0 | BSD-3-Clause | Sim | Em uso (só desenvolvimento, dependência do PyNite) | Nenhum uso direto |

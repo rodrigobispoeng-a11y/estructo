@@ -117,6 +117,9 @@ Perguntas de produto ainda abertas no PLANEJAMENTO (seção 21): tipo de acesso 
   opção «formato da família»; quantidades, comprimentos e pesos exatos, geometria ±0,1 cm, arranjo da folha não
   comparado.
 - Estado: aberta. AGUARDA VALIDAÇÃO do Eng. Rodrigo antes do primeiro caso comparativo.
+- 12/11/2026: o Eng. Rodrigo pediu o detalhe da sapata igual ao DXF do SapataCalc (`armadura-S1.dxf`): o
+  «formato da família» passou a ser o da aplicação de sapata e de viga alavanca. Seguem abertas as tolerâncias da
+  comparação e as diferenças da D-157.
 
 ---
 

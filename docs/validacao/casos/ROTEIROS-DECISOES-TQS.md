@@ -50,6 +50,8 @@ Por isso o CT-D1 não precisa descobrir a fórmula do G7 do zero: ele a confirma
 
 **Versão usada (12/11/2026):** o Eng. Rodrigo rodou o CT-D1 no TQS V26.8.42 (critérios de pilar com NBR 6118:2023). As
 respostas valem para essa versão; se algum ponto precisar de paridade com o V22, repetir a rodada no V22.
+**Decisão do Eng. Rodrigo (13/11/2026, 21h22):** a referência oficial de paridade passa a ser o **TQS V26.8.42**, no lugar
+do V22. Os resultados do CT-D1 e do CT-D3 valem como referência; a premissa "TQS V22 plena" abaixo fica só como histórico.
 
 As do `ROTEIROS-E8.md` (seção 1): TQS V22 plena, perfil NBR 6118:2014, C30, CA-50, granito, cargas em tf e tf/m²,
 critérios no padrão salvo o que a rodada manda mudar. Diferenças para estes casos:

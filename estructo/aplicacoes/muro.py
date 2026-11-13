@@ -35,7 +35,6 @@ from estructo.desenho.ferros import massa_linear
 from estructo.modelo import muros as mu
 
 BARRA_COMERCIAL = 12.0              # m (como o MuroCalc e o SapataCalc)
-LB_MIN_PHI = 25.0                   # NBR 6118:2023, 9.4.2.4: ℓb ≥ 25Ø
 PONTA_GANCHO = {"45": 4.0, "90": 8.0}   # NBR 6118:2023, 9.4.2.3: ponta reta das barras, em Ø
 # NBR 6118:2023, Tabela 9.1: pino de dobramento dos ganchos (em Ø), (Ø < 20, Ø ≥ 20)
 PINO_GANCHO = {"CA-25": (4.0, 5.0), "CA-50": (5.0, 8.0), "CA-60": (6.0, None)}

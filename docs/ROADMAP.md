@@ -865,9 +865,14 @@ importados até o G06 (D-282), desenho pelo padrão TQS do app e aceite contra o
 - [x] V.1 `VigaEntrada` a partir do elemento do modelo (vãos face a face, apoios, mesa colaborante 14.6.2.2, furos) e
   `EsforcoViga` com as três origens (digitado, importado do TQS, solver); oráculo à mão (`estructo/vigas/entrada.py`,
   `esforcos.py`; 6 testes; apoio da ponta com a largura inteira do pilar pelo eixo prolongado)
-- [ ] V.1b Leitores das origens: esforços do solver por caso (Fase S) juntando as barras do eixo da viga e esforços
-  importados do TQS (G04T), com a conversão na borda (D-17); decidir se o diagrama pode cobrir o apoio da ponta
-  (s < 0 ou s > comprimento, a viga desenhada vai de `s_inicio` a `s_fim`)
+- [x] V.1b Leitor do solver: combinações do S.4a nas estações das barras do eixo da viga (grelha ou pórtico), na
+  convenção da viga (`estructo/vigas/leitura.py`; 7 testes: biapoiada e contínua da grelha à mão). O diagrama do
+  solver fica dentro do eixo, então não cobre o apoio da ponta além do eixo. O pórtico com ligação no pilar (trecho
+  rígido horizontal) e a barra no sentido contrário ao eixo ficam recusados até o V.1c
+- [ ] V.1c Leitor dos esforços importados do TQS (G04T), com a conversão na borda (D-17); caso de pórtico com trechos
+  rígidos nas faces dos pilares (posição pelo ponto físico, também o nó da zona do pilar fora do eixo na grelha);
+  aviso de dupla redução quando o δ da viga e a plastificação do modelo estão ligados
+  (D-288)
 - [x] V.2 Seção: flexão retangular e T (motor do app, testes do Bastos), com o núcleo de seção como segundo cálculo
   (`estructo/vigas/flexao.py` e `parametros.py`; 37 testes do app sem mudar oráculo e 4 da borda em kN e m e do
   segundo cálculo, tolerância de 1,5 % fixada antes)

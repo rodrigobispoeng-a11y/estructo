@@ -63,6 +63,38 @@ def _global(v, eixos) -> tuple[float, float, float]:
     return tuple(sum(v[k] * eixos[k][g] for k in range(3)) for g in range(3))
 
 
+def estacoes_da_viga(snap: ct.AnalysisSnapshot, eixos_das_barras: dict, barras: list[ct.BarraAnalitica], viga_id: str,
+                     divisoes: int = 10) -> tuple[list[tuple[float, ct.BarraAnalitica, cm.Estacao]], dict]:
+    """Estações de toda a viga com a posição s no eixo, barra a barra em ordem de s (sem reordenar: as emendas e os
+    saltos ficam como vêm), e a geometria de cada barra (eixos locais, direção horizontal t)."""
+    pontos: list[tuple[float, ct.BarraAnalitica, cm.Estacao]] = []
+    geometria = {}
+    for b in barras:
+        o = _origem(b, viga_id)
+        if o.sentido < 0:
+            raise ErroLeitura(f"Barra {b.id} da viga {viga_id} no sentido contrário ao eixo: não tratada (V.1c).")
+        for off in (b.offset_i, b.offset_j):
+            if off and _horizontal(snap.offset(off).vetor) > TOL_S:
+                raise ErroLeitura(f"Barra {b.id} da viga {viga_id} com trecho rígido horizontal (pórtico com "
+                                  "ligação no pilar): posição ao longo do eixo ainda não tratada (V.1c).")
+        sa, sb = o.intervalo
+        eixos = eixos_das_barras[b.id]
+        e1 = eixos[0]
+        h = _horizontal(e1)
+        if h < 1e-9:
+            raise ErroLeitura(f"Barra {b.id} da viga {viga_id} sem componente horizontal.")
+        t = (e1[0] / h, e1[1] / h, 0.0)
+        L = cm._comprimento(snap, b)
+        geometria[b.id] = (eixos, t)
+        for e in cm.estacoes(snap, b.id, divisoes):
+            frac = min(max(e.x / L, 0.0), 1.0)
+            s_e = sa if frac <= 1e-9 else sb if frac >= 1.0 - 1e-9 else sa + (sb - sa) * frac
+            pontos.append((round(s_e, 9), b, e))
+    if any(q[0] < p[0] - TOL_S for p, q in zip(pontos, pontos[1:])):
+        raise ErroLeitura(f"Barras da viga {viga_id} sobrepostas ao longo do eixo.")
+    return pontos, geometria
+
+
 def esforco_do_solver(snap: ct.AnalysisSnapshot, resultados: dict[str, ss.ResultadoSnapshot],
                       combinacoes: list[cm.CombinacaoAnalise], viga_id: str, tipo: str = GRELHA,
                       ocorrencia: int | None = None, divisoes: int = 10) -> EsforcoViga:
@@ -80,33 +112,7 @@ def esforco_do_solver(snap: ct.AnalysisSnapshot, resultados: dict[str, ss.Result
         conjuntos.add(rc.conjunto)
         avisos += [f"{c.nome}: {a}" for a in rc.avisos]
     exemplo = resultados[combinacoes[0].parcelas[0][0]]
-
-    # estações de toda a viga, barra a barra em ordem de s (sem reordenar: as emendas e os saltos ficam como vêm)
-    pontos: list[tuple[float, ct.BarraAnalitica, cm.Estacao]] = []
-    geometria = {}
-    for b in barras:
-        o = _origem(b, viga_id)
-        if o.sentido < 0:
-            raise ErroLeitura(f"Barra {b.id} da viga {viga_id} no sentido contrário ao eixo: não tratada (V.1c).")
-        for off in (b.offset_i, b.offset_j):
-            if off and _horizontal(snap.offset(off).vetor) > TOL_S:
-                raise ErroLeitura(f"Barra {b.id} da viga {viga_id} com trecho rígido horizontal (pórtico com "
-                                  "ligação no pilar): posição ao longo do eixo ainda não tratada (V.1c).")
-        sa, sb = o.intervalo
-        eixos = exemplo.eixos[b.id]
-        e1 = eixos[0]
-        h = _horizontal(e1)
-        if h < 1e-9:
-            raise ErroLeitura(f"Barra {b.id} da viga {viga_id} sem componente horizontal.")
-        t = (e1[0] / h, e1[1] / h, 0.0)
-        L = cm._comprimento(snap, b)
-        geometria[b.id] = (eixos, t)
-        for e in cm.estacoes(snap, b.id, divisoes):
-            frac = min(max(e.x / L, 0.0), 1.0)
-            s_e = sa if frac <= 1e-9 else sb if frac >= 1.0 - 1e-9 else sa + (sb - sa) * frac
-            pontos.append((round(s_e, 9), b, e))
-    if any(q[0] < p[0] - TOL_S for p, q in zip(pontos, pontos[1:])):
-        raise ErroLeitura(f"Barras da viga {viga_id} sobrepostas ao longo do eixo.")
+    pontos, geometria = estacoes_da_viga(snap, exemplo.eixos, barras, viga_id, divisoes)
 
     diagramas = []
     for c in combinacoes:

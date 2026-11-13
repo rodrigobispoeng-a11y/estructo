@@ -921,8 +921,10 @@ importados até o G06 (D-282), desenho pelo padrão TQS do app e aceite contra o
   na seção (Md, Vd, Td e o momento frequente para a fissuração), sem apoios nem vãos e sem ler o modelo; flexão com
   arranjo real e verificação, pele, cortante, torção, estribos e abertura de fissuras (`estructo/vigas/calculadora.py`
   e `detalhamento.py` do app; 5 testes à mão e 14 do app sem mudar oráculo)
-- [ ] V.13b Tela da calculadora de viga ligada ao botão `calculadora.viga` do menu Calculadora (P.12c) por
-  `registro.definir_acao`; captura. Seção T com torção repartida (17.5.1.4.2) e ligação mesa-alma (18.3.7)
+- [x] V.13b Tela da calculadora de viga ligada ao botão `calculadora.viga` do menu Calculadora (P.12c) por
+  `registro.definir_acao` (`estructo_ui/janelas/calculadora_viga.py`; 3 testes; captura
+  `docs/capturas/V-13b-calculadora-viga.png`)
+- [ ] V.13c Calculadora: seção T com torção repartida (17.5.1.4.2) e ligação mesa-alma (18.3.7); critérios na Central
 
 ## Fase W — Vigas protendidas (módulo de protensão, G13, D-280 e D-284)
 Monocordoalha engraxada, sem aderência, primeiro (D-284). Pacote `estructo/protensao/`, que depende de

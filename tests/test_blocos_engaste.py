@@ -94,3 +94,17 @@ def test_rigidez_da_cabeca_invalida():
         rigido_6gl(Bloco("B1", b.contorno, 0.8, sem_axial, b.pilares),
                    Carregamento("C", {"P1": Esforcos(N=100)}, com_peso_proprio=False))
     assert math.isfinite(cabeca_winkler(EI, KH)[0])
+
+
+def test_r1_recusa_e_trelica_avisa_o_engaste():
+    from estructo.fundacoes.blocos import bielas as bt
+    from estructo.fundacoes.blocos.reacoes import ForaDoDominio, nokkentved
+    b = _bloco(2.0e5)
+    car = Carregamento("C", {"P1": Esforcos(N=1000, Vx=50)}, com_peso_proprio=False)
+    with pytest.raises(ForaDoDominio, match="engastada"):
+        nokkentved(b, car)
+    with pytest.raises(ForaDoDominio, match="engastada"):    # a treliça de nós articulados não fecha com momento
+        bt.montar(b, car, rigido_6gl(b, car))
+    neg = Bloco("B1", b.contorno, 1.0, (Estaca("E0", 0, 0, 0.4, rigidez_axial=1e5, rigidez_rotacao=-5.0),), b.pilares)
+    with pytest.raises(ValueError, match="≥ 0"):
+        rigido_6gl(neg, car)

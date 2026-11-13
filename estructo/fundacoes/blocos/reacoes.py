@@ -116,6 +116,8 @@ def _limpo(v) -> tuple[float, ...]:
 def nokkentved(bloco: Bloco, carga: Carregamento) -> ResultadoReacoes:
     """R1. Recusa estaca inclinada e estacas de diâmetro ou rigidez diferentes (fora das hipóteses do método)."""
     est = bloco.estacas
+    if any(e.rigidez_rotacao > 0 for e in est):
+        raise ForaDoDominio("Nokkentved supõe estacas articuladas; há cabeça engastada (use o bloco rígido de 6 GL)")
     if any(abs(e.inclinacao) > 1e-9 for e in est):
         raise ForaDoDominio("Nokkentved supõe estacas verticais; há estaca inclinada (use o bloco rígido de 6 GL)")
     if len({round(e.diametro, 6) for e in est}) > 1 or len({e.k_axial() for e in est}) > 1:
@@ -245,8 +247,10 @@ def _rigido_6gl(bloco: Bloco, carga: Carregamento, desligadas: set[str]) -> tupl
         K += k * np.outer(a, a)
         trans = []
         kt, ka, kr = e.rigidez_transversal, e.rigidez_acoplada, e.rigidez_rotacao
+        if kt < 0 or kr < 0:
+            raise ValueError(f"{bloco.id}, {e.id}: rigidez transversal e à rotação devem ser ≥ 0")
         if kt > 0 or kr > 0:
-            if kt < 0 or kr < 0 or kt * kr < ka * ka - TOL * max(kt * kr, ka * ka, TOL):
+            if kt * kr < ka * ka - TOL * max(kt * kr, ka * ka, TOL):
                 raise ValueError(f"{bloco.id}, {e.id}: rigidez da cabeça [kt, k_acop; k_acop, k_rot] não é positiva")
             for t in _normais(d):
                 at = np.concatenate([t, np.cross(p, t)])

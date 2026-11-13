@@ -287,11 +287,21 @@ class _Gerador:
         modo = p.vinculo
         if modo == "Conforme critérios":
             return self.independente, self.g11, None
+        if modo == "Elástico independente":        # D-185 (TQS: molas bloqueadas na janela): G7 por viga
+            return True, self.g11, None
         indep = modo.endswith("independente")
         molas = (p.mola_translacao, p.mola_rotacao) if modo.startswith("Elástico") else None
         if molas is not None and None in molas:
             molas = None                  # o cadastro recusa elástico sem molas (elementos, validação); por garantia
+        if molas is not None:             # D-185 (CT-D1, D1-2): elástico contínuo, a laje continua com a mola G11
+            return indep, self.g11, molas
         return indep, indep, molas
+
+    def mola_calculada(self, pilar) -> bool:
+        """G7 nas vigas e G11 nas lajes pela fórmula (D-183, D-186): "Conforme critérios" e, pela D-185, o elástico
+        independente e a laje do elástico contínuo."""
+        return self.leitura.get(pilar.id, pilar).vinculo in ("Conforme critérios", "Elástico independente",
+                                                              "Elástico contínuo")
 
     # --- elementos da ocorrência -----------------------------------------------------------------------------------
     def ler_pilares(self) -> None:
@@ -328,8 +338,9 @@ class _Gerador:
                 self.aviso("K3-APOIO-INDEPENDENTE", f"{pilar.nome}: articulado independente com a laje apoiada só em Z "
                            "na face do pilar (hipótese, D-185)", pilar.id)
             if p.vinculo == "Elástico independente":
-                self.erro("K3-ELASTICO-INDEPENDENTE", f"{pilar.nome}: apoio elástico independente sem regra de "
-                          "repartição da mola entre as vigas e as barras de laje (D-185)", pilar.id)
+                self.aviso("K3-ELASTICO-INDEPENDENTE", f"{pilar.nome}: apoio elástico independente com a mola G7 de "
+                           "cada viga pela geometria (TQS V22, D-185); as lajes seguem o G11 dos critérios "
+                           "(hipótese)", pilar.id)
             if p.vinculo.startswith("Elástico") and (p.folga_positiva or p.folga_negativa):
                 self.erro("K3-FOLGA", f"{pilar.nome}: apoio elástico com folga (gap) é não linear; o solver linear "
                           "não o resolve (G09)", pilar.id)
@@ -378,7 +389,7 @@ class _Gerador:
                 s0, s1 = min(faixa), max(faixa)
                 origem = ct.OrigemAnalitica(pilar.id, pilar.revisao, "apoio", None, self.k, 1, "apoio_viga_grelha")
                 indep, _laje, molas = self.modo_apoio(pilar)
-                conforme = self.leitura.get(pilar.id, pilar).vinculo == "Conforme critérios"
+                conforme = self.mola_calculada(pilar)
                 if indep:
                     s = min(max(_abscissa(eixo, c), s0), s1)
                     x, y = _ponto_em(eixo, s)
@@ -624,7 +635,7 @@ class _Gerador:
         centro = self.no(c[0], c[1], origem_apoio, apoio=f"pilar|{pilar.id}")
         if ct.id_curto("V", centro) not in self.vinculos:       # o G7 desligado das vigas pode já ter posto o apoio
             molas = self.modo_apoio(pilar)[2]
-            conforme = self.leitura.get(pilar.id, pilar).vinculo == "Conforme critérios"
+            conforme = self.leitura.get(pilar.id, pilar).vinculo in ("Conforme critérios", "Elástico independente")
             regra = self.mola_g11_desligado(pilar, poli_do(self.pilares, pilar)) if conforme else None
             self.vinculo(centro, origem_apoio, regra, molas)
         if (no_face, centro) in self._trechos_no_pilar:          # duas linhas no mesmo ponto (canto): um trecho só
@@ -689,7 +700,7 @@ class _Gerador:
                 no = self.no(q[0], q[1], origem, apoio=f"{laje.id}|{pilar.id}|{ct.arred(q[0])}|{ct.arred(q[1])}")
                 self._apoios_g11[(laje.id, ct.arred(q[0]), ct.arred(q[1]))] = no
                 self._g11_pilar[no] = (pilar, poli)
-                if self.leitura.get(pilar.id, pilar).vinculo != "Conforme critérios":
+                if not self.mola_calculada(pilar):
                     self.vinculo(no, origem, None)          # articulado independente: só UZ
                     return no
                 g_rot, g_z = self.p("G11_divisores")

@@ -78,8 +78,15 @@ def test_elastico_continuo_no_limite_vira_articulado():
 
 
 def test_elastico_independente_e_folga_bloqueiam():
+    """D-185 (print do TQS V22: no elástico independente os campos de mola ficam bloqueados; cada viga apoia com a
+    rigidez da geometria): a mola digitada é ignorada e cada viga recebe o G7, o mesmo modelo de "Conforme critérios"
+    com o G7 ligado (padrão). A folga continua bloqueando."""
     g = _grelha("Elástico independente", 1e4, 1e3)
-    assert any(d.codigo == "K3-ELASTICO-INDEPENDENTE" for d in g.erros)
+    ref = _grelha("Conforme critérios")
+    assert g.erros == [] and any(d.codigo == "K3-ELASTICO-INDEPENDENTE" for d in g.diagnosticos)
+    assert len(g.vinculos) == 8
+    assert sorted(v.mola_regra.coeficientes for v in g.vinculos) == sorted(v.mola_regra.coeficientes
+                                                                          for v in ref.vinculos)
     g = _grelha("Elástico contínuo", 1e4, 1e3, folga_positiva=0.01)
     assert any(d.codigo == "K3-FOLGA" for d in g.erros)
 
@@ -97,7 +104,9 @@ def test_um_pilar_articulado_os_outros_conforme_criterios():
 def test_laje_lisa_nos_modos_novos():
     """Sem vigas, a laje chega aos pilares. Peso = 25 × 0,12 × (4,00 × 2,50 − 4 × 0,10 × 0,10) = 29,88 kN (o quarto de
     cada pilar de canto dentro do contorno sai). Articulado independente: um apoio só UZ por linha da malha que chega à
-    face (2 por pilar de canto), hipótese D-185. Elástico contínuo: as linhas vão ao centroide (elo G14) com as molas."""
+    face (2 por pilar de canto), hipótese D-185. Elástico contínuo (CT-D1, D1-2): a laje continua com a mola G11 dela
+    (2 por pilar de canto, G11 ligado, padrão); com o G11 desligado, as linhas vão ao centroide (elo G14) com as molas
+    digitadas."""
     peso = 25 * 0.12 * (4.0 * 2.5 - 4 * 0.10 * 0.10)
     g = _grelha("Articulado independente", vigas=())
     assert g.erros == [] and len(g.vinculos) == 8
@@ -107,6 +116,10 @@ def test_laje_lisa_nos_modos_novos():
     assert sum(v[2] for v in r.reacoes.values()) == pytest.approx(peso, rel=1e-9)
     kt, kr = 2.0e4, 5.0e3
     g = _grelha("Elástico contínuo", kt, kr, vigas=())
+    assert g.erros == [] and len(g.vinculos) == 8 and all("G11" in v.mola_regra.regra for v in g.vinculos)
+    r = ss.resolver_snapshot(g, "PP")
+    assert sum(v[2] for v in r.reacoes.values()) == pytest.approx(peso, rel=1e-9)
+    g = _grelha("Elástico contínuo", kt, kr, vigas=(), desligar_criterios=True)
     assert g.erros == [] and len(g.vinculos) == 4
     assert all(dict(v.molas) == {"RX": kr, "RY": kr, "UZ": kt} for v in g.vinculos)
     r = ss.resolver_snapshot(g, "PP")

@@ -1,7 +1,7 @@
 # Referência do MuroCalc para a aplicação de muro (P.6c)
 
-**Situação: AGUARDA VALIDAÇÃO** do escopo e das convenções (`docs/duvidas/D-158.md`), antes do código (CLAUDE.md: tolerância aprovada
-antes; P.6: dados sintéticos, DXF do app como referência).
+**Situação: VALIDADO** em 13/11/2026 (`docs/duvidas/D-158.md`): opção A, por arranjo, com o muro como elemento do
+modelador (lançado como uma viga, seção configurável, 3D e anotações); sub-itens no ROADMAP P.6c1 a P.6c6.
 
 Fonte lida: repositório `murocalc` (somente leitura), `murocalc/detalhamento.py` (posições, 2 048 linhas),
 `murocalc/dxf.py` (prancha, 2 368 linhas), `docs/DUVIDAS.md` do app (D-41, D-42, D-57). Exemplo gerado para esta

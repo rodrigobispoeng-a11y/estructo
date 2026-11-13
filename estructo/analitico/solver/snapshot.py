@@ -55,7 +55,7 @@ CAPACIDADES: dict[str, tuple[str, str]] = {
                            "pilar assimétrico, seção variando ou sem lance abaixo; D-183)"),
     "vinculo_mola_medida": ("aviso", "molas G7 e do centroide com G11 desligado pela fórmula medida no Mod-Padrão "
                             "(E do material × coeficiente; hipótese medida, D-183, a confirmar no CT-D1)"),
-    "barra_mola_ligacao": ("bloqueia", "flexibilização viga–pilar P1/P2: falta a regra de rigidez (D-183)"),
+    "barra_mola_ligacao": ("bloqueia", "flexibilização viga–pilar P1/P2 sem o trecho flexível medido (S.3f, D-188)"),
     "diafragma": ("resolve", "mestre–escravo em UX, UY e RZ (MODELO-ANALITICO 6.2, Q3 (a))"),
     "elo_rigido": ("resolve", "corpo rígido nos 6 GL (mudança de seção do pilar, encontro de vigas, laje até o pilar)"),
     "elo_com_liberacao_offset_ou_carga": ("bloqueia", "elo rígido com liberação, offset ou carga: sem regra no "
@@ -110,10 +110,15 @@ def capacidades(snap: ct.AnalysisSnapshot, caso: str) -> tuple[list[ct.Diagnosti
     offsets = {o.id: o for o in snap.offsets}
     nos = {n.id: n for n in snap.nos}
     barras = {b.id for b in snap.barras}
+    por_id = {b.id: b for b in snap.barras}
     for c in snap.cargas:
         if c.caso == caso and c.barra_id not in barras:
             erros.append(_erro("S2-CARGA", f"carga {c.id} em barra inexistente ({c.barra_id})"))
-    por_id = {b.id: b for b in snap.barras}
+        elif c.caso == caso and c.trecho is not None:
+            a, b = c.trecho
+            if not (0.0 <= a < b <= _comprimento(snap, por_id[c.barra_id], offsets) + 1e-9):
+                erros.append(_erro("S2-CARGA", f"carga {c.id}: trecho ({a:g}; {b:g}) fora do trecho deformável da "
+                                   f"barra {c.barra_id}"))
     for c in snap.cargas_concentradas:
         if c.caso != caso:
             continue
@@ -140,8 +145,12 @@ def capacidades(snap: ct.AnalysisSnapshot, caso: str) -> tuple[list[ct.Diagnosti
         if b.formulacao != "euler_bernoulli":
             erros.append(_erro("S2-FORMULACAO", f"barra {b.id}: formulação {b.formulacao!r} "
                                f"({CAPACIDADES['barra_timoshenko'][1]})", elemento()))
-        if b.mola_i is not None or b.mola_j is not None:
+        molas_b = [m for m in (b.mola_i, b.mola_j) if m is not None]
+        if any(not _trecho_p1(m) for m in molas_b):
             erros.append(_erro("S2-MOLA-LIGACAO", f"barra {b.id}: {CAPACIDADES['barra_mola_ligacao'][1]}", elemento()))
+        elif molas_b and sum(m.comprimento for m in molas_b) >= _comprimento(snap, b, offsets) - 1e-9:
+            erros.append(_erro("S2-MOLA-LIGACAO", f"barra {b.id}: trechos flexíveis P1 maiores que o trecho "
+                               "deformável", elemento()))
         for o, no in ((b.offset_i, b.no_i), (b.offset_j, b.no_j)):
             if o is None:
                 continue
@@ -180,6 +189,27 @@ def capacidades(snap: ct.AnalysisSnapshot, caso: str) -> tuple[list[ct.Diagnosti
     except _Conflito as c:
         erros.append(_erro(c.codigo, str(c)))
     return erros, avisos
+
+
+def _gauss(parciais, x0: float, x1: float) -> tuple:
+    """S.3e (D-184): cargas uniformes parciais (a, b, q) recortadas em [x0, x1] e trocadas por 3 forças nos pontos de
+    Gauss-Legendre de cada pedaço. As forças de engastamento da carga concentrada do núcleo são polinômios de grau ≤ 3
+    na posição dentro de um elemento prismático, e a regra de 3 pontos é exata até o grau 5 (Abramowitz & Stegun,
+    25.4.29): o resultado é exato. Por isso o recorte vem antes, nos cortes do trecho P1 (S.3f), onde a inércia muda."""
+    saida = []
+    for a, b, q in parciais:
+        lo, hi = max(a, x0), min(b, x1)
+        if hi - lo <= 0.0:
+            continue
+        meia = (hi - lo) / 2
+        for xi, w in GAUSS_3:
+            saida.append((lo + meia * (1.0 + xi), tuple(w * meia * v for v in q), (0.0, 0.0, 0.0)))
+    return tuple(saida)
+
+
+def _trecho_p1(m: ct.MolaLigacao) -> bool:
+    """Mola de ligação com o trecho flexível P1 medido (S.3f): o solver a modela como trecho de barra."""
+    return m.comprimento > 0.0 and m.inercia > 0.0
 
 
 def _comprimento(snap: ct.AnalysisSnapshot, b: ct.BarraAnalitica, offsets: dict[str, ct.Offset]) -> float:
@@ -308,6 +338,9 @@ def _aos_locais(esforcos: tuple[float, ...], giro) -> tuple[float, ...]:
     return tuple(saida)
 
 
+GAUSS_3 = ((-math.sqrt(0.6), 5.0 / 9.0), (0.0, 8.0 / 9.0), (math.sqrt(0.6), 5.0 / 9.0))
+
+
 def modulos(fck: float, agregado: str = m6118.AGREGADO_PADRAO) -> tuple[float, float]:
     """(Ecs, Gc) em kN/m²: NBR 6118:2023 8.2.8 e 8.2.9."""
     e = m6118.modulo_secante(fck, agregado) * MPA_KN_M2
@@ -325,19 +358,24 @@ def resolver_snapshot(snap: ct.AnalysisSnapshot, caso: str, *, agregado: str = m
     indice = {n.id: k for k, n in enumerate(snap.nos)}
     pontos = [(n.x, n.y, n.z) for n in snap.nos]
     secoes = {s.id: s for s in snap.secoes}
-    mods = {m.id: modulos(m.fck, agregado) for m in snap.materiais}
+    mods = {m.id: tuple(m.fator_e * x for x in modulos(m.fck, agregado)) for m in snap.materiais}   # D-261
     offsets = {o.id: o.vetor for o in snap.offsets}
     q: dict[str, list[float]] = {}
+    pontuais: dict[str, list] = {}
+    parciais: dict[str, list] = {}                     # S.3e: (a, b, q) da carga uniforme parcial
     for c in snap.cargas:
-        if c.caso == caso:
+        if c.caso != caso:
+            continue
+        if c.trecho is None:
             acc = q.setdefault(c.barra_id, [0.0, 0.0, 0.0])
             for k in range(3):
                 acc[k] += c.q[k]
-    pontuais: dict[str, list] = {}
+            continue
+        parciais.setdefault(c.barra_id, []).append((c.trecho[0], c.trecho[1], tuple(c.q)))
     for c in snap.cargas_concentradas:
         if c.caso == caso:
             pontuais.setdefault(c.barra_id, []).append((c.posicao, tuple(c.forca), tuple(c.momento)))
-    elementos, eixos, girados = [], {}, {}
+    elementos, eixos, girados, partes = [], {}, {}, {}
     nos_por_id = {n.id: n for n in snap.nos}
     barras = [b for b in snap.barras if b.tipo != "elo_rigido"]      # o elo vira ligação, não elemento
     for b in barras:
@@ -359,10 +397,42 @@ def resolver_snapshot(snap: ct.AnalysisSnapshot, caso: str, *, agregado: str = m
             c_, s_ = math.cos(teta), math.sin(teta)
             v_ref = tuple(-s_ * y[k] + c_ * z[k] for k in range(3))
             girados[b.id] = (c_, s_)
-        elementos.append(nu.Elemento(indice[b.no_i], indice[b.no_j], e, g, s.area * fa, iy, iz,
-                                     s.j * fj, v_ref=v_ref, lib_i=tuple(b.liberacoes_i), lib_j=tuple(b.liberacoes_j),
-                                     offset_i=tuple(oi), offset_j=tuple(oj), q=tuple(q.get(b.id, (0.0, 0.0, 0.0))),
-                                     pontuais=tuple(pontuais.get(b.id, ()))))
+        base = dict(e=e, g=g, a=s.area * fa, iz=iz, jt=s.j * fj, v_ref=v_ref,
+                    q=tuple(q.get(b.id, (0.0, 0.0, 0.0))))
+        li = b.mola_i.comprimento if b.mola_i is not None else 0.0
+        lj = b.mola_j.comprimento if b.mola_j is not None else 0.0
+        if not li and not lj:
+            partes[b.id] = (len(elementos), len(elementos))
+            elementos.append(nu.Elemento(indice[b.no_i], indice[b.no_j], iy=iy, lib_i=tuple(b.liberacoes_i),
+                                         lib_j=tuple(b.liberacoes_j), offset_i=tuple(oi), offset_j=tuple(oj),
+                                         pontuais=tuple(pontuais.get(b.id, ())) + _gauss(parciais.get(b.id, ()),
+                                                                                          0.0, math.inf),
+                                         **base))
+            continue
+        # S.3f (P1, D-188): o trecho deformável vira até três elementos em série, com nós internos que só o núcleo vê:
+        # 0 a li com a inércia do trecho P1 da ponta i, li a L − lj com a da viga e L − lj a L com a da ponta j
+        L = math.dist(a, c)
+        cortes = [0.0] + ([li] if li else []) + ([L - lj] if lj else []) + [L]
+        inercias = ([b.mola_i.inercia] if li else []) + [iy] + ([b.mola_j.inercia] if lj else [])
+        nos_el = [indice[b.no_i]]
+        for t in cortes[1:-1]:
+            nos_el.append(len(pontos))
+            pontos.append(tuple(a[k] + (c[k] - a[k]) * t / L for k in range(3)))
+        nos_el.append(indice[b.no_j])
+        partes[b.id] = (len(elementos), len(elementos) + len(inercias) - 1)
+        for m, iy_m in enumerate(inercias):
+            x0, x1 = cortes[m], cortes[m + 1]
+            ultimo = m == len(inercias) - 1
+            # mesma tolerância da checagem de capacidades (posição até L + 1e-9, o JSON arredonda a 9 casas)
+            proprias = tuple((x - x0, f, mm) for x, f, mm in pontuais.get(b.id, ())
+                             if (x0 <= x < x1) or (ultimo and x0 <= x <= x1 + 1e-9))
+            proprias += tuple((x - x0, f, mm) for x, f, mm in _gauss(parciais.get(b.id, ()), x0, x1))
+            elementos.append(nu.Elemento(nos_el[m], nos_el[m + 1], iy=iy_m,
+                                         lib_i=tuple(b.liberacoes_i) if m == 0 else nu.SEM,
+                                         lib_j=tuple(b.liberacoes_j) if ultimo else nu.SEM,
+                                         offset_i=tuple(oi) if m == 0 else (0.0, 0.0, 0.0),
+                                         offset_j=tuple(oj) if ultimo else (0.0, 0.0, 0.0),
+                                         pontuais=proprias, **base))
     restricoes, molas, acopladas = {}, {}, {}
     for v in snap.vinculos:
         k = indice[v.no]
@@ -395,5 +465,6 @@ def resolver_snapshot(snap: ct.AnalysisSnapshot, caso: str, *, agregado: str = m
         snap.hash, caso, conjunto, r.metodo, mods,
         {n.id: r.deslocamentos[k] for k, n in enumerate(snap.nos)},
         {n.id: r.reacoes[k] for k, n in enumerate(snap.nos) if n.id in vinculados},
-        {b.id: _aos_locais(r.esforcos[k], girados.get(b.id)) for k, b in enumerate(barras)},
+        {b.id: _aos_locais(r.esforcos[partes[b.id][0]][:6] + r.esforcos[partes[b.id][1]][6:], girados.get(b.id))
+         for b in barras},
         eixos, tuple(avisos))

@@ -374,8 +374,8 @@ Nenhuma tela mostra esforço, deslocamento ou reação antes do ADR do solver (G
   em y ou z, ou modificadores diferentes, bloqueiam)
 - [x] S.2b2b-4 Molas G7 e do centroide com G11 desligado pela fórmula medida no Mod-Padrão (hipótese medida, D-183);
   mola acoplada no núcleo
-- [ ] S.2b2b Mola P1 (espera D-183 e o CT-D1), G11 em barra inclinada, G7 inclinada fora da regra medida, elástico
-  independente e base do pórtico (espera D-185)
+- [ ] S.2b2b G11 em barra inclinada e G7 inclinada fora da regra medida (a mola P1 foi feita no S.3f; elástico
+  independente e base do pórtico no S.3d)
 - [x] S.2c CT-03 e CT-04 (pórticos, diafragma, liberações, apoio elástico) e PyNite (MIT) como segundo cálculo
 - [x] S.3a Carga concentrada na barra: `CargaConcentrada` no contrato (esquema 3) e forças nodais equivalentes no núcleo
   (funções de forma exatas), base da transferência
@@ -386,6 +386,15 @@ Nenhuma tela mostra esforço, deslocamento ou reação antes do ADR do solver (G
 - [x] S.3c-2 Mola G7 de viga inclinada em pilar retangular pela regra medida na V5 curva (D-183): Cobertura resolve
 - [x] S.3c-3 Molas G7 na planta em que o pilar nasce (lance fictício de 1,0 m do .GRE da Fundação, D-183): as quatro
   grelhas do Mod-Padrão resolvem
+- [x] S.3d Resultados do CT-D1 (rodadas D1-0, D1-1, D1-2): Leqv = mín(LEPMOL·bw; Lapo) no G7 (D-183); G11 com
+  d = mín(corda; 1,5·h) e uma mola por face quando o limite age (D-186); pórtico com E = 1,1·Ecs (D-261); pilar
+  poligonal com J = 1·10⁻⁵ (D-180); base do pórtico pelos critérios e pelo pilar (aba Pórtico), molas P18 em kN, e
+  elástico independente com G7 por viga, elástico contínuo com o G11 da laje (D-185, D-18); Tipo repetido com a
+  mola da repetição típica (D1-4)
+- [x] S.3e Carga parcial na viga (D-184): trecho da carga lançada na viga, distribuída no trecho exato no pórtico e
+  na grelha (contrato, solver, cargas, tela)
+- [x] S.3f Flexibilização P1 no pórtico (D-183, D1-1): trecho de 0,10 m na ponta da viga com
+  I = 0,75·Leqv·Capo³/12·Σ(1/L)/REDMOL·(E_grelha/E_pórtico), Leqv com o LEPMOV
 - [ ] S.3c Primeira comparação com o TQS (K.7c): grelha e pórtico do Mod-Padrão; faltam as cargas da Fundação (pilar sem lance abaixo) e a divergência de cargas do Tipo (≈ 3×, aguarda o Eng. Rodrigo)
 
 ## Fase M — Controle por IA via MCP (PLANEJAMENTO 10.1, D-08)
@@ -554,19 +563,46 @@ dos apps da família como referência de aceite. Só DXF até o ADR da bibliotec
   - [x] P.6a5 [validação] Caso comparativo com o DXF do SapataCalc nas tolerâncias aceitas (D-149)
     - [x] P.6a5a Comparação automática DXF do Estructo × DXF do app (`comparar_dxf`) e caso S1 do SapataCalc
     - [x] P.6a5b Decisões da D-157 (croqui de cantos vivos pela face externa) e caso S1 nas tolerâncias aceitas
-  - [ ] P.6c0 [validação] Referência do MuroCalc (`docs/desenho/REFERENCIA-MUROCALC.md`): escopo por arranjo (opção A)
-    ou motor do app (opção B), muro em L isolado no primeiro corte, comprimento pelo eixo e croqui como o app,
-    tolerâncias da D-149 (D-158): AGUARDA VALIDAÇÃO
-  - [ ] P.6c1 Muro em L: dados, arranjo e posições pelas regras do MuroCalc (oráculo: exemplo `lint` do app, à mão)
-  - [ ] P.6c2 Documento do muro: seção transversal (barras, pontos, rótulos em leque, cotas, níveis), fichas, tabela e
+  - [x] P.6c0 [validação] Referência do MuroCalc (`docs/desenho/REFERENCIA-MUROCALC.md`, D-158). VALIDADO por Eng.
+    Rodrigo em 13/11/2026 (23h11 de 12/11 em Cuiabá): opção A (por arranjo), com o muro como elemento do modelador no padrão do
+    Estructo: lançado como uma viga, seção configurável, vista 3D e anotações
+  - [ ] P.6c1 Muro no domínio: elemento `Muro` da planta (linha de lançamento como a viga, lado do aterro, seção em L
+    configurável: L-INT/L-EXT, fuste reto ou trapezoidal, base com ponta e talão, dente opcional; desnível do topo;
+    arranjo das armaduras), arquivo, validação, comandos e desfazer, sólidos 3D e somatório (oráculo à mão)
+  - [ ] P.6c2 Lançamento: ferramenta Muro na planta (como a viga), desenho em planta, propriedades com a seção
+    configurável e o esquema, título e anotações; captura
+  - [ ] P.6c3 Posições do muro pelas regras do MuroCalc a partir do muro e do arranjo (oráculo: exemplo `lint` do app)
+  - [ ] P.6c4 Documento do muro: seção transversal (barras, pontos, rótulos em leque, cotas, níveis), fichas, tabela e
     resumo
-  - [ ] P.6c3 Janela do muro e entrada no ribbon (Armaduras › Editor › Muro)
-  - [ ] P.6c4 [validação] Caso comparativo com o DXF do MuroCalc nas tolerâncias aceitas
+  - [ ] P.6c5 Aplicação Muro no editor, aberta pelo muro escolhido (Armaduras › Editor › Muro), com reconciliação quando
+    o modelo muda
+  - [ ] P.6c6 [validação] Caso comparativo com o DXF do MuroCalc nas tolerâncias aceitas
+  - [x] P.6d0 [validação] Referência do CalcPunc (`docs/desenho/REFERENCIA-CALCPUNC.md`, D-159). VALIDADO por Eng.
+    Rodrigo em 13/11/2026 (23h12 de 12/11 em Cuiabá): opção A (por arranjo), como um módulo do editor de armaduras de lajes
+    (Fase L, L.8)
+  - [ ] P.6d1 Punção: dados, arranjo e posições pelas regras do CalcPunc (oráculos: memoriais de referência do app)
+  - [ ] P.6d2 Documento da punção: planta, cotas, chamadas, croquis, tabela, resumo e notas
+  - [ ] P.6d3 Módulo de punção no editor de armaduras de lajes (L.8), aberto pelo pilar sob a laje
+  - [ ] P.6d4 [validação] Caso comparativo com o DXF do CalcPunc nas tolerâncias aceitas
 - [ ] P.6g (pedido de 12/11/2026 09h42) Aplicação Escadas: menu próprio de detalhamento e ajuste da armadura das
   escadas do modelo, aberto pela escada escolhida (tipo, degraus de concreto e camadas do K.9b4/K.9b5); armação proposta
   por tipo (lisa, plissada, espinha de peixe, em balanço), corte longitudinal, planta e tabela; ajustes manuais com
   reconciliação quando o modelo muda (como a L.8); verificação só com esforços validados (G04, K.9d)
+  - [ ] P.6g0 [validação] Referência (`docs/desenho/REFERENCIA-ESCADAS.md`): referência da armação por tipo, armação
+    por arranjo até haver esforços, lisa com patamares primeiro (D-266): AGUARDA VALIDAÇÃO
 - [ ] P.7 Pranchas de armação com os detalhes editados (G11A, G.6)
+  - [x] P.7.0 [validação] Proposta em `docs/desenho/PROPOSTA-PRANCHAS-P7.md` (D-262 a D-265). VALIDADO por Eng.
+    Rodrigo em 13/11/2026 (23h13 de 12/11 em Cuiabá): detalhes gravados no projeto com vistas vivas na folha, carimbo
+    provisório por campos (D-14), saída DXF e PDF pelo reportlab, relação do aço por elemento sem renumerar
+  - [ ] P.7a Folha: formatos A0–A4, moldura, margens e área útil; vistas (documento, escala, posição, recorte);
+    documentos do detalhamento no projeto, com comandos e desfazer
+  - [ ] P.7b Carimbo por campos (provisório, D-14), «folha n de N», código pela nomenclatura, escala «indicada»
+  - [ ] P.7c Editor de folhas: aplicação `prancha`, arrastar detalhe para a folha, mover vista, duplo clique abre o detalhe
+  - [ ] P.7d Relação e resumo do aço da prancha a partir dos detalhes nela
+  - [ ] P.7e Montagem automática pelos critérios da D.2O.3 (empacotamento, ordenação, caderno)
+  - [ ] P.7f Saída da folha: DXF multiescala e PDF vetorial
+  - [ ] P.7g Estado «Atualizar» das folhas quando um detalhe emitido muda (G.7)
+  - [ ] P.7h [validação] Prancha de sapatas e vigas alavanca montada e emitida, conferida pelo Eng. Rodrigo
 - A aplicação de lajes fica na Fase L (L.8), pelo tamanho da frente (pedido de 12/11/2026).
 
 ## Fase L — Lajes: dimensionamento e detalhamento (PLANEJAMENTO 11.6, gate G10L, pedido de 12/11/2026)

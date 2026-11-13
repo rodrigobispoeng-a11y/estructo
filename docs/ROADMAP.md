@@ -588,10 +588,11 @@ dos apps da família como referência de aceite. Só DXF até o ADR da bibliotec
   - [x] P.6c2 Lançamento: ferramenta Muro na planta (como a viga), desenho em planta, propriedades com a seção
     configurável e o esquema, título e anotações; captura
   - [x] P.6c3 Posições do muro pelas regras do MuroCalc a partir do muro e do arranjo (oráculo: exemplo `lint` do app)
-  - [ ] P.6c4 Documento do muro: seção transversal (barras, pontos, rótulos em leque, cotas, níveis), fichas, tabela e
+  - [x] P.6c4 Documento do muro: seção transversal (barras, pontos, rótulos em leque, cotas, níveis), fichas, tabela e
     resumo
   - [ ] P.6c5 Aplicação Muro no editor, aberta pelo muro escolhido (Armaduras › Editor › Muro), com reconciliação quando
-    o modelo muda
+    o modelo muda; ao editar à mão o eixo de um ferro do muro, zerar o `Ferro.comprimento_cm` declarado; avisar no
+    muro (ou tirar da escolha) a bitola Ø5, que o desenho recusa; desafogar leques e cotas na zona da base (revisão do P.6c4)
   - [ ] P.6c6 [validação] Caso comparativo com o DXF do MuroCalc nas tolerâncias aceitas
   - [x] P.6d0 [validação] Referência do CalcPunc (`docs/desenho/REFERENCIA-CALCPUNC.md`, D-159). VALIDADO por Eng.
     Rodrigo em 13/11/2026 (23h12 de 12/11 em Cuiabá): opção A (por arranjo), como um módulo do editor de armaduras de lajes
@@ -645,13 +646,31 @@ dos apps da família como referência de aceite. Só DXF até o ADR da bibliotec
   - [x] P.8a Estrutura: critério com tipo de valor (número, escolha, lista, texto, cor, fonte); categorias novas em
     grupos (Interface e aparência, Layout e emissão, Modelagem, Análise e norma, Elementos com Muros e Escadas, Desenho
     e detalhamento, Preferências do usuário); árvore da Central por grupo; arquivo de critérios com os tipos novos
-  - [ ] P.8b Inventário dos valores configuráveis espalhados no código e nos arquivos próprios (`.LAYER`, estilos de
+  - [x] P.8b Inventário dos valores configuráveis espalhados no código e nos arquivos próprios (`.LAYER`, estilos de
     armação, parâmetros de visualização, unidades, distribuição de pranchas, constantes de desenho), com a categoria de
     destino de cada um (`docs/interface/INVENTARIO-CRITERIOS.md`)
-  - [ ] P.8c Primeira leva no catálogo: bitolas disponíveis por elemento, cobrimentos e fck padrão do muro, alturas de
+  - [ ] P.8c Escopos «usuário» e «projeto» e grupo Protensão (Lajes protendidas, Vigas protendidas), pela D-269;
+    primeira leva no catálogo: bitolas disponíveis por elemento, cobrimentos e fck padrão do muro, alturas de
     texto e espaçamentos do desenho de armação, formato de folha e margens
   - [ ] P.8d Arquivos próprios como categorias da Central (sem mudar o arquivo de origem), com o filtro «alterados do
     padrão»
+- [x] P.10 Botões em construção bloqueados para clique (pedido do Eng. Rodrigo de 13/11/2026): todo comando do ribbon
+  sem ação no registro central fica desabilitado com a dica «em construção» (botões, opções de lista e cópias das abas
+  contextuais); ao receber a ação (`definir_acao`), o botão libera sozinho; atalho e linha de comando ainda avisam
+- [ ] P.11 Lajes treliçadas e PavPlus no modelador (pedido do Eng. Rodrigo de 13/11/2026, repassado pela frente
+  Análise, S.5): a treliçada usa `Laje.nervura` (fôrma do catálogo, capa, ângulo das vigotas, enchimento, uni ou
+  bidirecional), como a nervurada
+  - [ ] P.11a Lançamento da treliçada na planta: direção das vigotas (ângulo), fôrma, capa e enchimento no painel e no
+    desenho (símbolo de direção); catálogo de fôrmas pela D-95
+  - [ ] P.11b PavPlus: tipo de laje próprio com os parâmetros que o piso do CT-D4 mostrar (D-268, aguarda o CT-D4)
+  - Detalhamento das duas na Fase L (L.10)
+- [ ] P.12 Calculadora (pedido do Eng. Rodrigo de 13/11/2026): aba Calculadora na etapa Ferramentas, com calculadoras
+  de dimensionamento isolado de elementos, fora do fluxo do modelo, como os apps da família (viga, pilar, laje, punção,
+  sapata, viga alavanca, bloco sobre estacas, muro de arrimo, escada, viga e laje protendidas)
+  - [x] P.12a Estrutura da aba com os botões bloqueados pelo P.10 até cada frente ligar a sua calculadora
+  - [ ] P.12b Sapata e viga alavanca isoladas (motores do P.6a), muro (P.6c) e punção (P.6d): esta frente
+  - [ ] P.12c Viga e viga protendida (frente de vigas), pilar (frente de pilares), bloco (frente de blocos), laje e laje
+    protendida (Fase L), escada (P.6g): cada frente liga o seu botão com `definir_acao("calculadora.<elemento>", ...)`
 - [ ] P.9 Memorial único do edifício (pedido do Eng. Rodrigo de 13/11/2026, PLANEJAMENTO 7.4 [v0.18]): junta os
   memoriais dos apps da família (FundaCalc, FNSvigas, CalcPunc, SapataCalc, MuroCalc, Nokkentved) num só; por padrão,
   resumo das verificações por elemento; detalhado exportável para os elementos escolhidos

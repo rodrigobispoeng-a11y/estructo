@@ -57,7 +57,7 @@ def _ferros(doc) -> list:
 
 
 def _comprimento_cm(f) -> int:
-    return math.floor(br.comprimento(fdz.barra_de(f), "externas") * 100 + 0.5)    # meio cm sobe, como a chamada
+    return fdz.comprimento_cm(f)          # meio cm sobe, como a chamada; o declarado pela aplicação, se houver (P.6c4)
 
 
 def _chave(f) -> tuple:
@@ -140,6 +140,15 @@ def conferir(doc) -> list[Aviso]:
             avisos.append(Aviso("ESTRIBO-SEM-GANCHOS", f"N{f.marca}: estribo sem ganchos (NBR 6118 9.4.6.1)", (i,)))
         for problema in br.verificar(fdz.barra_de(f)):
             avisos.append(Aviso("BARRA", f"N{f.marca}: {problema}", (i,)))
+        if f.comprimento_cm is not None:
+            # o declarado soma cada trecho reto para cima em cm (até 1 cm por trecho) e o total para cima: o eixo
+            # editado que se afasta disso deixou o número velho (P.6c4)
+            b = fdz.barra_de(f)
+            eixo = br.comprimento(b, "eixo") * 100
+            folga = len(br._trechos(b.pontos, b.fechada)) + 1.0
+            if not (-0.5 <= f.comprimento_cm - eixo <= folga + 0.5):
+                avisos.append(Aviso("COMPRIMENTO-DECLARADO", f"N{f.marca}: C declarado de {f.comprimento_cm} cm não "
+                                    f"confere com o eixo desenhado ({eixo:.1f} cm); refaça o desenho da aplicação", (i,)))
     return avisos
 
 

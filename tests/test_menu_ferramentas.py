@@ -44,8 +44,10 @@ def test_ferramentas_e_etapa_da_ribbon_e_sai_da_barra_superior(janela):
 def test_cada_item_informa_em_construcao(janela, qtbot, id_):
     assert not janela.registro.implementado(id_)
     janela.registro.executar("etapa.11")
+    # P.10 (13/11/2026): o botão fica bloqueado com a dica; pelo registro (atalho, linha de comando) ainda avisa
+    assert not janela.ribbon.botoes[id_].isEnabled() and "em construção" in janela.ribbon.botoes[id_].toolTip()
     with qtbot.waitSignal(janela.registro.emConstrucao) as sinal:
-        janela.ribbon.botoes[id_].click()
+        janela.registro.executar(id_)
     assert sinal.args == [id_]
     assert "construção" in janela.statusBar().currentMessage().lower()
 

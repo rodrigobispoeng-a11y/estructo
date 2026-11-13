@@ -8,6 +8,7 @@ declaração. Limites de crescimento em ACESSO-FERRAMENTAS seção 5 (`LIMITES`,
 from __future__ import annotations
 
 from dataclasses import dataclass, field
+from typing import Callable
 
 from PySide6.QtCore import QRect, QSize, Qt, Signal
 from PySide6.QtGui import QColor
@@ -570,6 +571,28 @@ ETAPAS = ETAPAS + (
                                                _g("ferramentas.blocos", "Blocos de detalhes", "blocos",
                                                   palavras=("biblioteca", "catálogo", "detalhe típico")))),
         )),
+        # P.12 (pedido do Eng. Rodrigo, 13/11/2026): calculadoras de dimensionamento isolado de elementos, fora do fluxo
+        # do modelo, como os apps da família. Cada frente liga a sua com `definir_acao`; até lá o botão fica bloqueado
+        # (P.10).
+        AbaRibbon("Calculadora", (
+            GrupoRibbon("Concreto armado", (_g("calculadora.viga", "Viga", "viga", palavras=("VigaCalc", "isolada")),
+                                            _g("calculadora.pilar", "Pilar", "pilar", palavras=("isolado", "flexão")),
+                                            _g("calculadora.laje", "Laje", "laje", palavras=("isolada",)))),
+            GrupoRibbon("Lajes", (_g("calculadora.puncao", "Punção", "laje_ponto_interno",
+                                     palavras=("CalcPunc", "pilar", "laje lisa")),)),
+            GrupoRibbon("Fundações", (_g("calculadora.sapata", "Sapata", "fundacoes", palavras=("SapataCalc",)),
+                                      _g("calculadora.alavanca", "Viga alavanca", "fundacoes",
+                                         palavras=("divisa", "SapataCalc")),
+                                      _g("calculadora.bloco", "Bloco sobre estacas", "fundacoes",
+                                         palavras=("FundaCalc", "Nokkentved", "estacas")))),
+            GrupoRibbon("Contenções", (_g("calculadora.muro", "Muro de arrimo", "muro_arrimo",
+                                          palavras=("MuroCalc", "empuxo")),)),
+            GrupoRibbon("Escadas", (_g("calculadora.escada", "Escada", "escada", palavras=("lance",)),)),
+            GrupoRibbon("Protensão", (_g("calculadora.viga_protendida", "Viga protendida", "cabos",
+                                         palavras=("FNSvigas", "cabos")),
+                                      _g("calculadora.laje_protendida", "Laje protendida", "cabos",
+                                         palavras=("cordoalhas", "cabos")))),
+        )),
     )),
 )
 
@@ -678,6 +701,8 @@ class _Grupo(QWidget):
         n_pequenos = 0
         self.botoes: dict[str, QToolButton] = {}
         self.listas: dict[str, QMenu] = {}
+        self.rotulos = {item.id: item.rotulo for item in grupo.itens}
+        self.dica_original: dict[str, str] = {}
         for item, tamanho in zip(grupo.itens, tamanhos):
             if item.lista_de:                  # entra no menu do botão dono (montado abaixo)
                 continue
@@ -775,6 +800,22 @@ class _Grupo(QWidget):
             acao.setToolTip(botao.toolTip())
             acao.triggered.connect(botao.click)
 
+    def marcar_em_construcao(self, implementado: Callable[[str], bool]) -> None:
+        """P.10: bloqueia os botões e as opções de lista cujo comando ainda não tem ação."""
+        for id_, botao in self.botoes.items():
+            dica = self.dica_original.setdefault(id_, botao.toolTip())
+            pronto = implementado(id_)
+            menu = self.listas.get(id_)
+            if menu is not None:
+                for acao in menu.actions():
+                    ok = implementado(acao.data())
+                    acao.setEnabled(ok)
+                    texto = acao.text().removesuffix(" (em construção)")
+                    acao.setText(texto if ok else f"{texto} (em construção)")
+                pronto = pronto or any(implementado(a.data()) for a in menu.actions())
+            botao.setEnabled(pronto)
+            botao.setToolTip(dica if pronto else f"{self.rotulos.get(id_, dica)}: em construção")
+
 
 class _LinhaSemAperto(QHBoxLayout):
     """Linha da página do ribbon que nunca espreme os grupos abaixo do mínimo: em tela estreita demais até para os
@@ -801,6 +842,8 @@ class Ribbon(QTabWidget):
         self.setObjectName("ribbon")
         self.setDocumentMode(True)
         self.botoes: dict[str, QToolButton] = {}
+        self._grupos: list[_Grupo] = []      # todos os grupos montados, com as cópias das abas contextuais
+        self.implementado: Callable[[str], bool] = lambda _i: True   # P.10: troca a janela pelo registro
         self.lancadores: dict[tuple[str, str], QToolButton] = {}   # (aba, grupo) → ⚙
         self._etapas = {e.numero: e for e in etapas}
         # chave pela própria aba: nomes podem repetir em etapas diferentes (Pilares no Modelo e no
@@ -907,6 +950,7 @@ class Ribbon(QTabWidget):
                 separador.setStyleSheet("color:#D3D8E0;")
                 linha.addWidget(separador)
             widget = _Grupo(grupo, self.comandoAcionado.emit, self.criteriosPedidos.emit, tamanhos[i])
+            self._grupos.append(widget)
             for id_, botao in widget.botoes.items():
                 # o botão da aba fixa vale como "o" botão do comando; as cópias das abas contextuais são caminhos
                 self.botoes.setdefault(id_, botao)
@@ -918,6 +962,15 @@ class Ribbon(QTabWidget):
 
     def disponivel(self, funcionalidade: str) -> bool:
         return not funcionalidade or self.ligadas is None or funcionalidade in self.ligadas
+
+    def marcar_em_construcao(self, implementado: Callable[[str], bool] | None = None) -> None:
+        """P.10 (pedido do Eng. Rodrigo, 13/11/2026): botão de comando ainda em construção fica bloqueado para clique,
+        com a dica «em construção». Vale para os botões, as opções das listas e as cópias das abas contextuais. Um
+        botão dono de lista fica clicável se alguma opção da lista já funciona; a opção dele, no menu, é que bloqueia."""
+        if implementado is not None:
+            self.implementado = implementado
+        for grupo in self._grupos:
+            grupo.marcar_em_construcao(self.implementado)
 
     def aplicar_funcionalidades(self, ligadas: set[str] | None) -> None:
         """Esconde abas e botões de funcionalidades desligadas (3.12); None mostra tudo."""

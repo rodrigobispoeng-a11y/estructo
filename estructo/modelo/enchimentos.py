@@ -281,7 +281,7 @@ class CriteriosDistribuicao:
     # vigotas (armadura de reforço e de apoio das vigotas seccionadas), passando `vigotas_alem_abertura` intereixos
     # da abertura para cada lado
     # pedido de 13/11/2026 14h27 (Cuiabá): faixa maciça em volta das aberturas e shafts (nenhum enchimento dentro dela)
-    faixa_abertura: float = 0.10            # m, hipótese D-320
+    faixa_abertura: float = 0.20            # m, pelo menos 20 cm (Eng. Rodrigo, 13/11/2026 14h32; D-320)
     nervura_abertura: bool = True
     vigotas_alem_abertura: int = 1
     largura_transversal: float = 0.10       # m

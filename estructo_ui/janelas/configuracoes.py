@@ -126,6 +126,27 @@ class JanelaConfiguracoes(QDialog):
         self.intervalo.setEnabled(preferencias.recuperacao)
         self.abas.addTab(pastas, "Pastas e recuperação")
 
+        # IA (MCP), ADR-0008: servidor local para a IA, desligado por padrão
+        ia = QWidget()
+        f = QFormLayout(ia)
+        self.ia_ao_abrir = QCheckBox("Servidor MCP ligado (só nesta máquina, 127.0.0.1): liga agora e ao abrir cada projeto")
+        self.ia_ao_abrir.setObjectName("iaMcpAoAbrir")
+        self.ia_ao_abrir.setChecked(preferencias.ia_mcp_ao_abrir)
+        self.ia_nivel = QComboBox()
+        self.ia_nivel.setObjectName("iaMcpNivel")
+        for nivel, dica in (("Leitura", "a IA só consulta o modelo"),
+                            ("Proposta", "a IA propõe; você aceita ou recusa cada proposta"),
+                            ("Execução", "a IA executa comandos que se desfazem; Ctrl+Z desfaz")):
+            self.ia_nivel.addItem(f"{nivel}: {dica}", nivel)
+        self.ia_nivel.setCurrentIndex(max(self.ia_nivel.findData(preferencias.ia_mcp_nivel), 0))
+        f.addRow(self.ia_ao_abrir)
+        f.addRow("Nível inicial da sessão", self.ia_nivel)
+        nota = QLabel("O nível é sempre escolha sua: a IA não o troca. A barra de estado mostra se o servidor está "
+                      "ligado; o painel Propostas da IA lista o que a IA pediu.")
+        nota.setWordWrap(True)
+        f.addRow(nota)
+        self.abas.addTab(ia, "IA (MCP)")
+
         # Atalhos
         atalhos = QWidget()
         caixa = QVBoxLayout(atalhos)
@@ -203,7 +224,8 @@ class JanelaConfiguracoes(QDialog):
                             self.recuperacao.isChecked(), int(self.intervalo.currentData()),
                             self.pasta_recuperacao.text().strip(), self.vista_escura.isChecked(),
                             self.salvamento.isChecked(), int(self.intervalo_salvamento.currentData()),
-                            int(self.versoes.currentData()))
+                            int(self.versoes.currentData()), self.ia_ao_abrir.isChecked(),
+                            str(self.ia_nivel.currentData()))
 
     def atalhos(self) -> dict[str, str]:
         return {c.id: _normalizar(self.tabela_atalhos.item(r, 2).text()) for r, c in enumerate(self.comandos)}

@@ -40,6 +40,9 @@ class Preferencias:
     salvamento_automatico: bool = True
     intervalo_salvamento: int = 10          # minutos
     versoes_salvamento: int = 5
+    # M.2b2 (ADR-0008, 3): servidor MCP para a IA, desligado por padrão; ligar ao abrir e nível inicial da sessão
+    ia_mcp_ao_abrir: bool = False
+    ia_mcp_nivel: str = "Proposta"
 
     def pasta_recuperacao_efetiva(self) -> str:
         return self.pasta_recuperacao or pasta_recuperacao_padrao()
@@ -58,6 +61,8 @@ def _valido(nome: str, valor) -> bool:
         return valor in INTERVALOS_SALVAMENTO
     if nome == "versoes_salvamento":
         return valor in VERSOES_SALVAMENTO
+    if nome == "ia_mcp_nivel":
+        return valor in ("Leitura", "Proposta", "Execução")
     return True
 
 

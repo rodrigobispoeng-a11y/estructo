@@ -1,0 +1,416 @@
+"""M.2b (ADR-0008, 2 e 3): a borda Qt do servidor MCP.
+
+- `Despachante`: passa uma função do thread do servidor para o thread da interface (fila atendida por um `QTimer` e
+  `threading.Event`, com espera máxima e cancelamento) e espera o resultado; o modelo e o `Historico` continuam num
+  thread só.
+- `SessaoIA`: liga e desliga o servidor HTTP local (127.0.0.1, token), guarda a `Sessao` do domínio com o executor da
+  janela (`executar_dominio_ia`, pelo `QUndoStack`, Ctrl+Z desfaz a ação da IA) e avisa a tela (`mudou`).
+- `PainelPropostasIA`: nível da sessão (escolha do engenheiro), lista das propostas, Aceitar e Recusar.
+- `BotaoIA`: indicação na barra de estado (desligada; ligada com o nível e o número de propostas) e menu.
+"""
+from __future__ import annotations
+
+import queue
+import threading
+
+from PySide6.QtCore import QObject, Qt, QTimer, Signal
+from PySide6.QtWidgets import (QButtonGroup, QHBoxLayout, QLabel, QListWidget, QListWidgetItem, QMenu, QPushButton,
+                               QRadioButton, QToolButton, QVBoxLayout, QWidget)
+
+from estructo.mcp.sessao import NIVEIS, NIVEL_PROPOSTA, Sessao
+from estructo.modelo.comandos import ComandoRecusado
+
+CLIENTE_HTTP = "cliente MCP local"
+
+
+class Despachante(QObject):
+    """`despachante(funcao)`: roda no thread deste objeto (o da interface) e devolve o resultado ou relança o erro.
+
+    Do thread do servidor, o pedido entra numa fila (`queue.Queue`) que um `QTimer` do thread da interface esvazia a
+    cada `INTERVALO_MS` enquanto o servidor está ligado (`iniciar`/`fechar`), sem sinal emitido de um thread que o Qt
+    não conhece; o servidor espera até `espera` segundos; se a
+    interface não responder nesse tempo (ex.: ela está desligando o servidor e esperando o thread dele), o pedido é
+    cancelado antes de rodar e volta como recusa, sem mexer no modelo e sem travar os dois threads."""
+
+    INTERVALO_MS = 5
+
+    def __init__(self, parent=None, espera: float = 60.0) -> None:
+        super().__init__(parent)
+        self.espera = espera
+        self._dono = threading.get_ident()      # criado no thread da interface
+        self.fechado = False          # servidor desligando: pedidos pendentes não rodam mais
+        self._caixas: dict[int, dict] = {}
+        self._trava = threading.Lock()
+        self._fila: queue.Queue = queue.Queue()
+        self._relogio = QTimer(self)
+        self._relogio.setInterval(self.INTERVALO_MS)
+        self._relogio.timeout.connect(self._esvaziar)
+
+    def iniciar(self) -> None:
+        """Servidor ligando: a interface passa a atender a fila."""
+        self.fechado = False
+        self._relogio.start()
+
+    def _esvaziar(self) -> None:
+        while True:
+            try:
+                caixa = self._fila.get_nowait()
+            except queue.Empty:
+                return
+            self._rodar(caixa)
+
+    def _rodar(self, caixa) -> None:
+        with caixa["trava"]:
+            if caixa["cancelado"] or self.fechado:
+                caixa["cancelado"] = True
+                caixa["pronto"].set()
+                return
+            caixa["rodando"] = True
+        try:
+            caixa["resultado"] = caixa["funcao"]()
+        except BaseException as erro:  # noqa: BLE001 (o erro volta para o thread que pediu)
+            caixa["erro"] = erro
+        finally:
+            caixa["pronto"].set()
+
+    def __call__(self, funcao):
+        if threading.get_ident() == self._dono:      # já no thread da interface (identidade do Python, não do Qt)
+            return funcao()
+        caixa = {"funcao": funcao, "pronto": threading.Event(), "trava": threading.Lock(), "cancelado": False,
+                 "rodando": False}
+        with self._trava:                            # conferir e registrar juntos: `fechar` não passa no meio
+            if self.fechado:
+                raise ComandoRecusado("o servidor MCP está desligando; nada foi feito")
+            self._caixas[id(caixa)] = caixa
+        try:
+            return self._esperar(caixa)
+        finally:
+            with self._trava:
+                self._caixas.pop(id(caixa), None)
+
+    def fechar(self) -> None:
+        """Antes de parar o servidor: o que ainda não começou é cancelado na hora (o thread do servidor sai da espera
+        e a interface não fica esperando por ele)."""
+        with self._trava:
+            self.fechado = True
+            caixas = list(self._caixas.values())
+        self._relogio.stop()
+        for caixa in caixas:
+            with caixa["trava"]:
+                if not caixa["rodando"]:
+                    caixa["cancelado"] = True
+                    caixa["pronto"].set()
+
+    def _esperar(self, caixa):
+        self._fila.put(caixa)
+        if not caixa["pronto"].wait(self.espera):
+            with caixa["trava"]:
+                if not caixa["rodando"]:
+                    caixa["cancelado"] = True
+                    raise ComandoRecusado("o Estructo não respondeu a tempo; nada foi feito")
+            caixa["pronto"].wait()                   # já começou: espera terminar (o modelo nunca fica pela metade)
+        if caixa["cancelado"]:
+            raise ComandoRecusado("o servidor MCP desligou; nada foi feito")
+        if "erro" in caixa:
+            raise caixa["erro"]
+        return caixa.get("resultado")
+
+
+def _botoes_do_mouse():
+    from PySide6.QtWidgets import QApplication
+    return QApplication.mouseButtons()
+
+
+def interface_ocupada() -> str:
+    """M.2b2 (ADR-0008, 4): o pedido da IA não entra no meio de um gesto do engenheiro. Vazio = pode seguir."""
+    from PySide6.QtCore import Qt
+    from PySide6.QtWidgets import QApplication
+    if QApplication.activeModalWidget() is not None:
+        return "há uma janela de diálogo aberta"
+    if QApplication.activePopupWidget() is not None:
+        return "há um menu aberto"
+    if _botoes_do_mouse() != Qt.MouseButton.NoButton:
+        return "o engenheiro está arrastando com o mouse"
+    return ""
+
+
+class SessaoIA(QObject):
+    """Uma sessão MCP sobre o projeto aberto na janela. Desligada por padrão (ADR-0008, 3)."""
+
+    mudou = Signal()
+
+    def __init__(self, janela, parent=None) -> None:
+        super().__init__(parent or janela)
+        self.janela = janela
+        self.nivel = NIVEL_PROPOSTA
+        self.sessao: Sessao | None = None
+        self.http = None
+        self.despachar = Despachante(self)
+
+    @property
+    def ligada(self) -> bool:
+        return self.http is not None and self.http.ligado
+
+    def _executor(self, dif, chave, origem) -> None:
+        self.janela.executar_dominio_ia(dif, chave, origem)
+        self.mudou.emit()
+
+    def _sessao_do_projeto(self) -> Sessao:
+        """A sessão segue o projeto aberto: trocar de projeto descarta as propostas do anterior."""
+        projeto = self.janela.projeto
+        if projeto is None:
+            raise ComandoRecusado("nenhum projeto aberto no Estructo")
+        if self.sessao is None or self.sessao.projeto is not projeto:
+            self.sessao = Sessao(projeto, nivel=self.nivel, historico=self.janela.historico, cliente=CLIENTE_HTTP,
+                                 executor=self._executor, desfazer_da_ia=False)
+        self.sessao.historico = self.janela.historico      # a janela pode recriar o histórico do mesmo projeto
+        return self.sessao
+
+    def _no_projeto(self, funcao):
+        """Executada no thread da interface pelo despachante: confere o projeto e avisa a tela."""
+        def rodar():
+            motivo = interface_ocupada()
+            if motivo:
+                raise ComandoRecusado(f"{motivo} no Estructo; tente de novo em seguida")
+            self._sessao_do_projeto()
+            try:
+                return funcao()
+            finally:
+                self.mudou.emit()
+        return self.despachar(rodar)
+
+    def ligar(self, gravar_conexao: bool = True) -> str:
+        from estructo.mcp.http_local import ServidorHTTPLocal
+        from estructo.mcp.servidor import criar_servidor
+        if self.ligada:
+            return self.http.url
+        self._sessao_do_projeto()
+        self.despachar.iniciar()
+        procuracao = _SessaoAtual(self)
+        self.http = ServidorHTTPLocal(criar_servidor(procuracao, despachar=self._no_projeto))
+        try:
+            self.http.iniciar()
+        except BaseException:
+            self.despachar.fechar()
+            self.http = None
+            raise
+        if gravar_conexao:
+            self.http.gravar_conexao()
+        self.mudou.emit()
+        return self.http.url
+
+    def desligar(self) -> None:
+        self.despachar.fechar()           # antes de esperar o thread: pedido pendente não roda e não trava
+        if self.http is not None:
+            self.http.parar()
+        self.http = None
+        self.mudou.emit()
+
+    # --- ações do engenheiro (thread da interface) ----------------------------------------------------------------
+    def trocar_nivel(self, nivel: str) -> None:
+        if nivel not in NIVEIS:
+            raise ValueError(nivel)
+        self.nivel = nivel
+        if self.sessao is not None:
+            self.sessao.nivel = nivel
+        self.mudou.emit()
+
+    def propostas(self) -> list[dict]:
+        if self.sessao is None or self.sessao.projeto is not self.janela.projeto:
+            return []
+        return self.sessao.listar_propostas()
+
+    def aceitar(self, ident: str) -> str:
+        """"" se aceitou; senão o motivo (obsoleta, recusada pela validação)."""
+        try:
+            self._sessao_do_projeto().aceitar(ident)
+            return ""
+        except ComandoRecusado as recusa:
+            return str(recusa)
+        finally:
+            self.mudou.emit()
+
+    def previa(self, ident: str):
+        return self._sessao_do_projeto().previa(ident)
+
+    def recusar(self, ident: str) -> None:
+        try:
+            self._sessao_do_projeto().recusar(ident)
+        finally:
+            self.mudou.emit()
+
+
+class _SessaoAtual:
+    """O servidor guarda este objeto: cada chamada vai para a `Sessao` do projeto aberto naquele momento."""
+
+    def __init__(self, dono: SessaoIA) -> None:
+        self._dono = dono
+
+    def __getattr__(self, nome):
+        return getattr(self._dono._sessao_do_projeto(), nome)
+
+
+class PainelPropostasIA(QWidget):
+    """Nível da sessão e propostas da IA (ADR-0008, 4)."""
+
+    def __init__(self, sessao_ia: SessaoIA, parent=None) -> None:
+        super().__init__(parent)
+        self.sessao_ia = sessao_ia
+        self._chave_previa = None
+        self.setObjectName("painelPropostasIA")
+        coluna = QVBoxLayout(self)
+        coluna.setContentsMargins(8, 8, 8, 8)
+        self.estado = QLabel()
+        self.estado.setObjectName("estadoIA")
+        self.estado.setWordWrap(True)
+        coluna.addWidget(self.estado)
+        linha_nivel = QHBoxLayout()
+        linha_nivel.addWidget(QLabel("Nível:"))
+        self.grupo_nivel = QButtonGroup(self)
+        self.botoes_nivel = {}
+        for nivel in NIVEIS:
+            b = QRadioButton(nivel)
+            b.setToolTip({"Leitura": "A IA só consulta o modelo.",
+                          "Proposta": "A IA propõe; o engenheiro aceita ou recusa cada proposta.",
+                          "Execução": "A IA executa comandos que se desfazem; Ctrl+Z desfaz."}[nivel])
+            self.grupo_nivel.addButton(b)
+            self.botoes_nivel[nivel] = b
+            linha_nivel.addWidget(b)
+            b.toggled.connect(lambda marcado, n=nivel: marcado and self.sessao_ia.trocar_nivel(n))
+        linha_nivel.addStretch(1)
+        coluna.addLayout(linha_nivel)
+        self.lista = QListWidget()
+        self.lista.setObjectName("listaPropostasIA")
+        coluna.addWidget(self.lista, 1)
+        botoes = QHBoxLayout()
+        self.aceitar = QPushButton("Aceitar")
+        self.recusar = QPushButton("Recusar")
+        self.aceitar.setObjectName("aceitarPropostaIA")
+        self.recusar.setObjectName("recusarPropostaIA")
+        self.aceitar.clicked.connect(self._aceitar)
+        self.recusar.clicked.connect(self._recusar)
+        botoes.addStretch(1)
+        botoes.addWidget(self.recusar)
+        botoes.addWidget(self.aceitar)
+        coluna.addLayout(botoes)
+        self.mensagem = QLabel("")
+        self.mensagem.setWordWrap(True)
+        coluna.addWidget(self.mensagem)
+        sessao_ia.mudou.connect(self.atualizar)
+        self.lista.currentRowChanged.connect(lambda _r: self._ao_trocar())
+        self.atualizar()
+
+    def ao_mostrar(self, visivel: bool) -> None:
+        """Painel fechado: a prévia sai da planta e do 3D; reaberto, volta a da proposta selecionada."""
+        self._chave_previa = None
+        if visivel:
+            self._mostrar_previa()
+        else:
+            self.sessao_ia.janela.mostrar_previa_ia(None)
+
+    def _ao_trocar(self) -> None:
+        self._botoes()
+        self._mostrar_previa()
+
+    def _mostrar_previa(self) -> None:
+        """M.2b2: a proposta selecionada aparece tracejada na planta e translúcida no 3D."""
+        ident = self._atual()
+        projeto = self.sessao_ia.janela.projeto
+        chave = (ident, id(projeto), getattr(projeto, "revisao", None))
+        if chave == self._chave_previa:              # nada mudou: não refaz a cópia do projeto
+            return
+        self._chave_previa = chave
+        previa = None
+        if ident:
+            try:
+                previa = self.sessao_ia.previa(ident)
+            except ComandoRecusado:
+                previa = None
+        self.sessao_ia.janela.mostrar_previa_ia(previa)
+
+    def atualizar(self) -> None:
+        s = self.sessao_ia
+        if s.ligada:
+            self.estado.setText(f"Servidor MCP ligado em {s.http.url}")
+        else:
+            self.estado.setText("Servidor MCP desligado (barra de estado › IA › Ligar)")
+        b = self.botoes_nivel[s.nivel]
+        if not b.isChecked():
+            b.blockSignals(True)
+            b.setChecked(True)
+            b.blockSignals(False)
+        atual = self.lista.currentItem().data(Qt.ItemDataRole.UserRole) if self.lista.currentItem() else None
+        self.lista.blockSignals(True)              # um recálculo da prévia só, no fim
+        self.lista.clear()
+        for p in s.propostas():
+            n = sum(len(v) for v in p["ids"].values())
+            item = QListWidgetItem(f"{p['proposta']} · {p['descricao'].removeprefix('IA: ')}")
+            item.setToolTip(f"{p['descricao']}\nferramenta {p['ferramenta']}; {n} elemento{'s' if n != 1 else ''}; "
+                            f"planejada na revisão {p['revisao']}")
+            item.setData(Qt.ItemDataRole.UserRole, p["proposta"])
+            self.lista.addItem(item)
+            if p["proposta"] == atual:
+                self.lista.setCurrentItem(item)
+        if self.lista.currentRow() < 0 and self.lista.count():
+            self.lista.setCurrentRow(0)
+        self.lista.blockSignals(False)
+        self._ao_trocar()
+
+    def _botoes(self) -> None:
+        tem = self.lista.currentItem() is not None
+        self.aceitar.setEnabled(tem)
+        self.recusar.setEnabled(tem)
+
+    def _atual(self) -> str | None:
+        item = self.lista.currentItem()
+        return item.data(Qt.ItemDataRole.UserRole) if item else None
+
+    def _aceitar(self) -> None:
+        ident = self._atual()
+        if ident:
+            motivo = self.sessao_ia.aceitar(ident)
+            self.mensagem.setText(f"Não aceita: {motivo}" if motivo else f"{ident} aceita (Ctrl+Z desfaz).")
+
+    def _recusar(self) -> None:
+        ident = self._atual()
+        if ident:
+            self.sessao_ia.recusar(ident)
+            self.mensagem.setText(f"{ident} recusada.")
+
+
+class BotaoIA(QToolButton):
+    """Barra de estado: "IA desligada" ou "IA: <nível> · n propostas", com menu Ligar/Desligar e Propostas."""
+
+    def __init__(self, sessao_ia: SessaoIA, abrir_painel, parent=None) -> None:
+        super().__init__(parent)
+        self.sessao_ia = sessao_ia
+        self.setObjectName("botaoIA")
+        self.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonTextOnly)
+        self.setPopupMode(QToolButton.ToolButtonPopupMode.InstantPopup)
+        menu = QMenu(self)
+        self.acao_ligar = menu.addAction("Ligar o servidor MCP (127.0.0.1)")
+        self.acao_ligar.triggered.connect(self._alternar)
+        menu.addAction("Propostas e nível…").triggered.connect(abrir_painel)
+        self.setMenu(menu)
+        self.erro = ""
+        sessao_ia.mudou.connect(self.atualizar)
+        self.atualizar()
+
+    def _alternar(self) -> None:
+        self.erro = ""
+        try:
+            self.sessao_ia.desligar() if self.sessao_ia.ligada else self.sessao_ia.ligar()
+        except (ComandoRecusado, RuntimeError, OSError) as erro:
+            self.erro = str(erro)
+            self.atualizar()
+
+    def atualizar(self) -> None:
+        s = self.sessao_ia
+        self.acao_ligar.setText("Desligar o servidor MCP" if s.ligada else "Ligar o servidor MCP (127.0.0.1)")
+        if not s.ligada:
+            self.setText("IA: desligada")
+            self.setToolTip(self.erro or "Servidor MCP desligado (ADR-0008).")
+            return
+        n = len(s.propostas())
+        self.setText(f"IA: {s.nivel}" + (f" · {n} proposta{'s' if n != 1 else ''}" if n else ""))
+        self.setToolTip(f"Servidor MCP em {s.http.url}; conexão em {s.http._arquivo or 'memória'}")

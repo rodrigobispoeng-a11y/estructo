@@ -96,7 +96,7 @@ class Sessao:
 
     def __init__(self, projeto, nivel: str = NIVEL_PROPOSTA, historico: Historico | None = None,
                  cliente: str = "cliente MCP", executor: Callable | None = None,
-                 relogio: Callable[[], datetime] = datetime.now) -> None:
+                 relogio: Callable[[], datetime] = datetime.now, desfazer_da_ia: bool = True) -> None:
         if nivel not in NIVEIS:
             raise ValueError(f"nível desconhecido: {nivel}")
         self.projeto = projeto
@@ -105,6 +105,7 @@ class Sessao:
         self.cliente = cliente
         self.executor = executor or (lambda dif, chave, origem: self.historico.executar(dif, chave, origem=origem))
         self.relogio = relogio
+        self.desfazer_da_ia = desfazer_da_ia     # com tela, o desfazer é o Ctrl+Z do engenheiro (QUndoStack)
         self.propostas: dict[str, Proposta] = {}
         self._contador = itertools.count(1)
 
@@ -202,6 +203,14 @@ class Sessao:
         self._registrar(prop.ferramenta, prop.parametros, ACEITA, prop.diferenca.ids(), proposta=ident)
         return prop.diferenca
 
+    def previa(self, ident: str):
+        """M.2b2: prévia fantasma da proposta (planta e 3D), calculada numa cópia; o modelo não muda."""
+        from estructo.mcp.previa import previa_da_diferenca
+        prop = self._proposta(ident)
+        if prop.revisao != self.projeto.revisao:     # D-162: a diferença foi planejada sobre outro estado do modelo
+            raise ComandoRecusado(f"proposta {ident} obsoleta: o projeto mudou; sem prévia")
+        return previa_da_diferenca(self.projeto, prop.diferenca)
+
     def recusar(self, ident: str) -> None:
         prop = self._proposta(ident)
         del self.propostas[ident]
@@ -210,6 +219,8 @@ class Sessao:
     # --- desfazer da IA (sem tela) -------------------------------------------------------------------------------
     def desfazer(self) -> dict:
         """Execução, sem tela: desfaz a última ação do projeto se foi desta IA (nunca a do engenheiro)."""
+        if not self.desfazer_da_ia:
+            raise PermissaoNegada("desfazer: na sessão com tela o desfazer é do engenheiro (Ctrl+Z)")
         if self.nivel != NIVEL_EXECUCAO:
             raise PermissaoNegada("desfazer: só no nível Execução")
         pilha = self.historico.desfazer_pilha

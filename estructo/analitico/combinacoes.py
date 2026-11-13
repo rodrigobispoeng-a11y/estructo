@@ -21,6 +21,8 @@
 """
 from __future__ import annotations
 
+import math
+
 from dataclasses import dataclass
 
 from estructo import criterios as cr
@@ -268,6 +270,31 @@ def _particular(x: float, L: float, unif, pont, k: int) -> float:
     return total
 
 
+def ponto_da_estacao(snap: ct.AnalysisSnapshot, est: Estacao) -> tuple[float, float, float]:
+    """Ponto global (m) da estação: x medido no trecho deformável, que vai de (nó i + offset i) a (nó j + offset j)
+    (MODELO-ANALITICO 5, a mesma geometria do solver). Com offset horizontal (viga ligada ao pilar fora do eixo no
+    pórtico), o ponto físico difere da interpolação entre os nós; o leitor das vigas (V.1c) projeta este ponto no eixo
+    da viga. Só geometria: não depende do caso."""
+    b = next((x for x in snap.barras if x.id == est.barra), None)
+    if b is None:
+        raise ValueError(f"barra {est.barra} não está no snapshot")
+    if b.tipo == "elo_rigido":
+        raise ValueError(f"barra {b.id}: elo rígido não tem trecho deformável (vira ligação no solver)")
+    offsets = {o.id: o.vetor for o in snap.offsets}
+    pontas = []
+    for no, off in ((b.no_i, b.offset_i), (b.no_j, b.offset_j)):
+        n = snap.no(no)
+        o = offsets[off] if off else (0.0, 0.0, 0.0)
+        pontas.append((n.x + o[0], n.y + o[1], n.z + o[2]))
+    a, c = pontas
+    L = math.dist(a, c)
+    if L <= 0.0:
+        raise ValueError(f"barra {b.id} sem comprimento deformável")
+    if not -1e-9 <= est.x <= L + 1e-9:
+        raise ValueError(f"estação x = {est.x:g} fora do trecho deformável da barra {b.id} (L = {L:g})")
+    return tuple(a[k] + (c[k] - a[k]) * est.x / L for k in range(3))
+
+
 def deslocamento_na_estacao(snap: ct.AnalysisSnapshot, resultado: ss.ResultadoSnapshot,
                             est: Estacao) -> tuple[float, float, float]:
     """(u, v, w) nos eixos locais, m, na estação de um caso resolvido. Pontas do trecho deformável pelos 12 GL locais
@@ -423,5 +450,5 @@ def acoes_na_fundacao(snap, resultados, combs: list[CombinacaoAnalise]) -> dict[
 
 __all__ = ["CombinacaoAnalise", "ResultadoCombinado", "Estacao", "Extremo", "EnvoltoriaEstacao", "OrigemBarra",
            "coeficientes_do_projeto", "divisoes_do_projeto", "combinacoes", "explicar", "resolver_casos", "combinar", "esforcos_na_estacao",
-           "estacoes", "esforcos_combinados", "deslocamento_na_estacao", "deslocamento_combinado", "envoltoria", "origem_da_barra", "esforcos_de_pilares",
+           "estacoes", "esforcos_combinados", "ponto_da_estacao", "deslocamento_na_estacao", "deslocamento_combinado", "envoltoria", "origem_da_barra", "esforcos_de_pilares",
            "acoes_na_fundacao", "TIPO_DO_CASO", "COMPONENTES"]

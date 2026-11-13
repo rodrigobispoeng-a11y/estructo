@@ -739,6 +739,9 @@ Começa com esforços digitados. Dúvidas D-220 a D-239. Exemplos resolvidos de 
     em cada vértice (18.4.2), aproveitamento na superfície por combinação, com o "por quê" (`verificacao.py`; 3 testes;
     seção convexa e cheia; L, U e vazadas no U.10b)
   - [ ] U.10b Catálogo de arranjos e busca do menor peso, seleção no lance (D-228)
+    - [x] U.10b1 Seção retangular com armadura simétrica: catálogo por bitola e barras por face, busca do menor peso que
+      passa no detalhamento (U.10a) e nas seções do lance (U.9c) (`estructo/pilares/arranjos.py`; 4 testes)
+    - [ ] U.10b2 L, U, vazadas, pilar-parede e arranjos não simétricos ou com bitolas mistas; uniformização entre lances e bitolas do escritório (D-228)
   - [ ] U.10c Cortante e torção (17.4, 17.5), estribos e grampos (18.4.3, 18.2.4)
   - [ ] U.10d Dimensões mínimas e γn (13.2.3), λ ≤ 200
 - [ ] U.11a Pilar-parede: lâminas automáticas e editáveis (`LaminaPilar`), dispensa da 15.9.2

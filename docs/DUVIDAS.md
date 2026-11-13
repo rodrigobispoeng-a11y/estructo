@@ -255,6 +255,10 @@ Perguntas de produto ainda abertas no PLANEJAMENTO (seção 21): tipo de acesso 
 
 - Data: 12/11/2026. Item: U.10 (proposta em `docs/pilares/PROPOSTA-PILARES.md`).
 - Proposta: Menor peso de aço que passa em todas as combinações, com bitolas da lista do escritório; uniformizar com os lances vizinhos quando a diferença de área for pequena (limite e número de bitolas a mais como critérios, como no TQS).
+- U.10b1 (12/11): busca do menor peso implementada para o retângulo simétrico (`arranjos.py`), com a lista de bitolas
+  como parâmetro (padrão: as barras CA-50 da NBR 7480 a partir de 10 mm, até a lista do escritório; emenda por traspasse
+  em cada lance considerada no As,máx); empate de peso fica com menos
+  barras. Uniformização entre lances ainda não feita.
 - Estado: Aberta.
 
 ## D-227 — "M1d,mín altera MB" e envoltória mínima com 2ª ordem (caso d respondido, 12/11/2026, U.5)

@@ -79,12 +79,14 @@ def _vizinhas_no_perimetro(barras) -> list[tuple[int, int]]:
 
 def verificar_arranjo(secao, esforcos, *, dmax_agregado_mm: float = 19.0, emenda_traspasse: bool = False,
                       circular: bool = False, cobrimento: float = 0.03, estribo_mm: float = 5.0,
-                      tol_vertice: float | None = None) -> list[Verificacao]:
+                      tol_vertice: float | None = None, aproveitamento: bool = True) -> list[Verificacao]:
     """Verificações do arranjo da `secao` para `esforcos` = [(nome, N, Mx, My), ...] no sistema do núcleo, com Md,tot.
 
     `tol_vertice` (m): distância máxima do eixo da barra ao vértice para contar como "barra no vértice"; padrão
     1,25·√2·(c + φt + φl/2), com o cobrimento c (da classe de agressividade do projeto, Tabela 7.2; 0,03 é só o
-    padrão) e o estribo φt (barra encostada no canto do estribo; critério de projeto, D-237). `circular`: a seção é circular (seis barras no mínimo em vez de barra por vértice)."""
+    padrão) e o estribo φt (barra encostada no canto do estribo; critério de projeto, D-237).
+    `aproveitamento=False`: só o detalhamento (os esforços ainda dão o Nd do As,mín); a busca do U.10b verifica as
+    seções do lance à parte. `circular`: a seção é circular (seis barras no mínimo em vez de barra por vértice)."""
     from estructo.concreto.secao.elu import aproveitamento_n_constante
 
     barras = list(secao.barras)
@@ -150,7 +152,7 @@ def verificar_arranjo(secao, esforcos, *, dmax_agregado_mm: float = 19.0, emenda
         out.append(Verificacao("18.4.2.2 (vértices)", not sem, len(vert) - len(sem), len(vert),
                                f"{len(vert) - len(sem)} de {len(vert)} vértices com barra a até {tol * 1000:.0f} mm"))
 
-    for nome, n, mx, my in esforcos:
+    for nome, n, mx, my in (esforcos if aproveitamento else ()):
         u = aproveitamento_n_constante(secao, n, mx, my)
         out.append(Verificacao(f"17.2 ({nome})", u <= 1.0 + 1e-9, u, 1.0,
                                f"aproveitamento {u:.3f} na superfície de interação com N = {n:.1f} kN (D-224)"))

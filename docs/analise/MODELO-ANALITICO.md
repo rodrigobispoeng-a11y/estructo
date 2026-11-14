@@ -305,7 +305,11 @@ Elementos apoiados no muro integrado (S.7d, D-193):
 - grelha: o muro é apoio rígido em Z na linha do meio do topo (x = a + t_topo/2), sem rotação (hipótese do item 2 da
   D-193, aviso `S7-MURO-APOIO-GRELHA`: a favor da segurança no vão, contra no negativo sobre o muro). No pórtico, o nó
   do topo fica na superfície média do fuste trapezoidal, x_m = a + (t_base + t_topo)/4; a diferença de linha entre os
-  dois modelos é coberta pelo momento de transporte da transferência. A laje cuja altura
+  dois modelos é coberta pelo momento de transporte da transferência. A faixa do topo tem esquadria nos vértices da
+  polilinha e, na ponta que encontra outro muro, avança t_topo além dela (cobre o canto externo da junta). Os cortes
+  a 5 cm de outro podem dar casca de proporção até 10 no topo (aceito: só no passo de uma fileira). A viga oblíqua
+  rasa sobre o muro pode ligar a mais de um nó do topo (elos laterais, até (b + t_topo)/2 + folga do eixo), o que
+  põe torção nela, como faria o apoio contínuo largo. A laje cuja altura
   alcança o topo (rebaixo ≤ dfs ≤ rebaixo + espessura) tem a faixa do topo como obstáculo, e as linhas da malha vão da
   borda à linha do meio, onde apoiam; a viga sobre o muro apoia em Z em cada nó dela sobre a faixa;
 - transferência: a reação de cada apoio de muro da grelha vai ao nó do topo do muro mais próximo em planta, na mesma

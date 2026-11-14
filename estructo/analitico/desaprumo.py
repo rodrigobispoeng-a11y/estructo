@@ -234,7 +234,8 @@ def gama_z(snap: ct.AnalysisSnapshot, resultados: dict[str, ss.ResultadoSnapshot
             for x0, x1 in zip(pontos, pontos[1:]):
                 meio, meia = (x0 + x1) / 2, (x1 - x0) / 2
                 dm += f * vert * meia * sum(w * u_na(bid, meio + g * meia, "dir", ui, uj, L) for g, w in gauss)
-    for f, no, v in nodais:                          # força nodal: no ponto do nó, com o deslocamento dele
+    for f, no, v in nodais:     # força nodal: no ponto do nó, com o deslocamento dele (o momento de transporte da
+        # transferência não entra no ΔM: é constante, não gira com o deslocamento horizontal, hipótese do γz)
         n = snap.no(no)
         m1 += f * (v[0] * d[0] + v[1] * d[1]) * (n.z - z0)
         if v[2]:

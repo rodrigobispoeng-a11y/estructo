@@ -234,3 +234,31 @@ def test_desaprumo_leva_as_cargas_nodais_do_muro():
         fx, fy = sum(f[0] for f in h), sum(f[1] for f in h)
         assert (fx, fy) == (pytest.approx(theta * 48.0 * math.cos(math.radians(d)), abs=1e-9),
                             pytest.approx(theta * 48.0 * math.sin(math.radians(d)), abs=1e-9))
+
+
+@pytest.mark.parametrize("muros, contorno, area", [
+    ([[(0.0, 0.0), (4.0, 0.0), (4.0, 3.0)]], [(-0.2, -0.2), (4.2, -0.2), (4.2, 3.0), (-0.2, 3.0)], 4.4 * 3.2),
+    ([[(0.0, 0.0), (4.0, 0.0), (4.0, 3.0)], [(4.0, 3.0), (0.0, 3.0), (0.0, 0.0)]],
+     [(-0.2, -0.2), (4.2, -0.2), (4.2, 3.2), (-0.2, 3.2)], 4.4 * 3.4),
+], ids=["L", "anel_de_dois_L"])
+def test_laje_ate_a_face_externa_de_muro_em_canto(muros, contorno, area):
+    """Muro em L (polilinha) e anel de dois muros em L, laje até a face externa (aterro à direita, fuste por fora do
+    eixo): o canto externo fica coberto pela faixa do topo (esquadria no vértice; na junta de dois muros, a faixa
+    avança t_topo além da ponta), sem pedaço solto de laje. Os apoios de muro recebem o peso inteiro da laje,
+    25 × 0,12 × área (área do contorno: 4,4 × 3,2 e 4,4 × 3,4 m²), e a transferência sai sem erro."""
+    from estructo.analitico import grelha, transferencia
+    ed = Edificio("M", "Residencial", pavimentos=[Pavimento("Subsolo", 0.0, 3.0, "Subsolo", id="SUB")])
+    sub = ed.pavimentos[0]
+    for i, pts in enumerate(muros):
+        sub.muros.append(mu.Muro(nome=f"M{i + 1}", id=f"M{i + 1}", pontos=pts, altura=3.0, altura_base=0.4,
+                                 largura_base=2.0, ponta=0.3, espessura_topo=0.2, espessura_base=0.2, integrado=True,
+                                 tensao_admissivel=200.0, lado_aterro="Direito"))
+    sub.lajes.append(el.Laje("L1", id="L1", contorno=contorno, espessura=0.12))
+    proj = Projeto(edificios=[ed])
+    proj.criterios.append(Criterio("muros_base_engastada", 1.0, "edifício", ed.id))
+    g = cargas.carregar_grelha(proj, ed, grelha.gerar(proj, ed, "SUB", 1), "SUB")
+    assert g.erros == []
+    r = ss.resolver_snapshot(g, "PP")
+    assert sum(r.reacoes[v.no][2] for v in g.vinculos) == pytest.approx(25.0 * 0.12 * area, rel=1e-6)
+    t = transferencia.transferir_edificio(proj, ed, cargas.carregar_portico(proj, ed, portico.gerar(proj, ed)))
+    assert not [d for d in t.diagnosticos if d.gravidade == "erro"]

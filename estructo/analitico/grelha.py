@@ -411,13 +411,33 @@ class _Gerador:
         self.muros_apoio: list[tuple] = []
         if self.nivel:
             return
-        for m in sorted(getattr(self.pav, "muros", ()) or (), key=lambda x: x.id):
-            m = pt.ler(m, self.pav.id, self.k)
-            if not m.integrado or mu.problema_da_linha(m) or not mu._trechos(m.pontos):
-                continue
+        muros = [pt.ler(m, self.pav.id, self.k) for m in sorted(getattr(self.pav, "muros", ()) or (), key=lambda x: x.id)]
+        muros = [m for m in muros if m.integrado and not mu.problema_da_linha(m) and mu._trechos(m.pontos)]
+        for m in muros:
             tt = float(m.espessura_topo)
-            linha = [tuple(q) for q in mu.paralela(m.pontos, mu.deslocamento_esquerda(m, float(m.ponta) + tt / 2.0))]
-            faixas = [_faixa(a, b, tt) for a, b in zip(linha, linha[1:]) if math.dist(a, b) > pg.TOL]
+            a = float(m.ponta)
+            linha = [tuple(q) for q in mu.paralela(m.pontos, mu.deslocamento_esquerda(m, a + tt / 2.0))]
+            # faixa do topo por trecho entre as faces do fuste, com esquadria nos vértices (sem vão no canto do L)
+            f0 = [list(q) for q in mu.paralela(m.pontos, mu.deslocamento_esquerda(m, a))]
+            f1 = [list(q) for q in mu.paralela(m.pontos, mu.deslocamento_esquerda(m, a + tt))]
+            # ponta do muro que encontra outro muro: a faixa avança t_topo além dela, para cobrir o quadrado do canto
+            # externo que as faixas em esquadro dos dois não cobrem (a linha fechada é recusada, `problema_da_linha`)
+            pts = [tuple(map(float, q)) for q in m.pontos]
+            for k, (i, j) in ((0, (0, 1)), (len(pts) - 1, (len(pts) - 1, len(pts) - 2))):
+                ponta = pts[i]
+                outros = [list(zip(o.pontos, o.pontos[1:])) for o in muros if o is not m]
+                encontra = any(pg.distancia_ponto_segmento(ponta, tuple(p), tuple(q)) <= tt + pg.TOL
+                                          for segs in outros for p, q in segs)
+                L = math.dist(pts[i], pts[j])
+                if not encontra or L <= pg.TOL:
+                    continue
+                u = ((pts[i][0] - pts[j][0]) / L * tt, (pts[i][1] - pts[j][1]) / L * tt)
+                for f in (f0, f1):
+                    f[k] = [f[k][0] + u[0], f[k][1] + u[1]]
+            f0 = [tuple(q) for q in f0]
+            f1 = [tuple(q) for q in f1]
+            faixas = [[f0[k], f0[k + 1], f1[k + 1], f1[k]] for k in range(len(linha) - 1)
+                      if math.dist(linha[k], linha[k + 1]) > pg.TOL]
             self.muros_apoio.append((m, linha, faixas))
 
     def muros_da_laje(self, r) -> list[tuple]:

@@ -1250,6 +1250,9 @@ Começa com esforços digitados. Dúvidas D-220 a D-239 e D-300 a D-319. Exemplo
 - [ ] U.11d Pilar-parede discretizado no pórtico, combinado com a frente Análise (D-232)
   - [x] U.11d1 Contrato com a Análise: lâminas da seção retangular, em L e em U (`estructo/pilares/laminas.py`,
     `LaminaPilar`, `laminas_do_pilar`) e `contrato.EsforcoLamina` (esforços por lâmina, estação e combinação); 4 testes
+  - [x] U.11d1a Pórtico com uma barra por lâmina (frente da Análise, D-363): offsets rígidos ao nó do centroide em
+    cada nível, peso próprio pela área, `combinacoes.esforcos_de_laminas` (`EsforcoLamina`) e resultante no centroide
+    no `esforcos_de_pilares`; 6 testes (Navier por lâmina com momento no topo, peso próprio, equilíbrio)
   - [ ] U.11d2 Dimensionamento por lâmina com os `EsforcoLamina` do pórtico (depois do caso CT-D6)
 - [ ] U.12 Visualizador: superfície 3D (VTK) com combinações e setas de 2ª ordem, curvas 2D (D-233), seção com tensões,
   deformada do método geral, lâminas em cores, quadro de métodos

@@ -189,16 +189,14 @@ def catalogo_poligonal(secao, *, bitolas, cobrimento: float = 0.03, estribo_mm: 
 def menor_arranjo_poligonal(lance, esforcos, rotacao: float, *, bitolas, cobrimento: float = 0.03,
                             estribo_mm: float = 5.0, dmax_agregado_mm: float = 19.0, emenda_traspasse: bool = True,
                             fator_vertice: float = 1.25, gama_n: float = 1.0, torcao: dict | None = None,
-                            a_partir_de=None, **kw_lance):
+                            **kw_lance):
     """Arranjo de menor peso do `catalogo_poligonal` que passa no detalhamento (U.10a, com a D-301) e em todas as
     seções do lance com a 2ª ordem pelo método geral (`lance_metodo_geral`, U.10b2d), refeitas por arranjo (a lei
     M-1/r depende da armadura). `lance.secao` dá o concreto e o contorno; as barras dela são ignoradas.
     `gama_n` (13.2.3; D-300): envoltória de (a) N e Md,tot finais × γn e (b) a 2ª ordem com a entrada × γn, como no
     retângulo. `torcao` (U.10b2g): {combinação: (caixas, Asl de cada parte)}; as seções da combinação são verificadas
     com a Asl de torção descontada (`transversal_poligonal.secao_sem_torcao_poligonal`, 17.7.1.2), e o As,mín também.
-    `a_partir_de` (desempenho, U.10b2h): pula os arranjos do catálogo antes desse (o escolhido numa busca anterior com
-    a mesma seção e uma Asl de torção menor ou igual: os mais leves, recusados com menos desconto, continuam
-    recusados com mais). Devolve `arranjos.Escolha`; SemArranjo se nenhum passa."""
+    Devolve `arranjos.Escolha`; SemArranjo se nenhum passa."""
     from dataclasses import replace
 
     from estructo.pilares.arranjos import (
@@ -235,8 +233,6 @@ def menor_arranjo_poligonal(lance, esforcos, rotacao: float, *, bitolas, cobrime
     # Nd do As,mín: o maior N de compressão do lance (× γn), sem precisar da 2ª ordem (o detalhamento vem antes)
     nd = gama_n * max((e.N for e in esforcos if e.estado_limite == "ELU" and e.lance == lance.id), default=0.0)
     recusados = []
-    if a_partir_de is not None and a_partir_de in cat:
-        cat = cat[cat.index(a_partir_de):]
     for arr in cat:
         sec = replace(base, barras=arr.barras(base, cobrimento=cobrimento, estribo_mm=estribo_mm))
         la = replace(lance, secao=sec)

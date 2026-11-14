@@ -1210,8 +1210,8 @@ Começa com esforços digitados. Dúvidas D-220 a D-239 e D-300 a D-319. Exemplo
       parede real (17.5.1.4.3); calculadora com Vx, Vy e T (`estructo/pilares/transversal_poligonal.py`; 4 testes; D-303)
     - [x] U.10b2g Asl de torção descontada das barras de cada parte da L, da U e da vazada (17.7.1.2) na busca do
       arranjo e na calculadora (`transversal_poligonal.secao_sem_torcao_poligonal`; 2 testes; D-303)
-    - [x] U.10b2h Desempenho: barras do núcleo de seção integradas em vetor por aço e laço da Asl de torção
-      recomeçando do arranjo já achado (L com torção de ~43 s para ~27 s, mesmo resultado; sem teste novo)
+    - [x] U.10b2h Desempenho: barras do núcleo de seção integradas em vetor por aço (L com torção na calculadora de
+      ~43 s para ~29 s, mesmos esforços e tangente até o arredondamento; sem teste novo)
     - [ ] U.10b2 Pilar-parede e arranjos não simétricos; uniformização entre lances e bitolas do escritório (D-228);
       lances poligonais no dimensionamento do modelo; cache da lei M-1/r na busca;
       lâminas como no TQS se o CT-D6 mostrar diferença

@@ -183,15 +183,14 @@ class JanelaCalculadoraPilar(QDialog):
             le_y=self.le_y.valor(), fck=float(self.fck.currentData()), cobrimento=self.cobrimento.valor(),
             estribo_mm=self.estribo.currentData(), metodo=self.metodo.currentData(), n=self.n.valor(),
             mx_topo=self.mx_topo.valor(), my_topo=self.my_topo.valor(), mx_base=self.mx_base.valor(),
-            my_base=self.my_base.valor(), vx=0.0 if poli else self.vx.valor(), vy=0.0 if poli else self.vy.valor(),
-            t=0.0 if poli else self.t.valor(),
+            my_base=self.my_base.valor(), vx=self.vx.valor(), vy=self.vy.valor(), t=self.t.valor(),
             opcoes=self.opcoes)
 
     def _visibilidade(self) -> None:
-        """U.10b2e: L, U e vazada mostram as espessuras, saem com o método geral e ainda sem cortante e torção."""
+        """U.10b2e/f: L, U e vazada mostram as espessuras e saem com o método geral; cortante e torção pelas almas e
+        pelos retângulos (U.10b2f)."""
         poli = self.forma.currentData() != "retangular"
-        for w, ver in ((self.esp_x, poli), (self.esp_y, poli), (self.metodo, not poli), (self.vx, not poli),
-                       (self.vy, not poli), (self.t, not poli)):
+        for w, ver in ((self.esp_x, poli), (self.esp_y, poli), (self.metodo, not poli)):
             self._form_de[w].setRowVisible(w, ver)
 
     def recalcular(self) -> None:
@@ -278,20 +277,25 @@ class JanelaCalculadoraPilar(QDialog):
             partes.append(f"<p>Mais leves recusados (últimos {min(4, len(e.recusados))} de {len(e.recusados)}):"
                           f"</p><ul>{itens}</ul>")
         tr = r.transversal
-        if tr is None:                       # U.10b2e: L, U e vazada, ainda sem cortante e torção
-            partes.append("<h4>Estribos (18.4.3)</h4>"
-                          f"<p>{html.escape(r.estribo.porque)} (bmín = menor espessura, D-301)<br>"
-                          "Cortante e torção da seção em L, em U ou vazada ainda não são calculadas; a 2ª ordem "
-                          "local saiu do método geral (15.8.3.2; hipóteses na D-302).</p>")
-            return "".join(partes)
         cor_t = CORES.verde_ok if tr.ok else CORES.vermelho
         partes.append("<h4>Estribos (18.4.3), cortante (17.4.2.2, modelo I) e torção (17.5)</h4>"
                       f"<p><b style='color:{cor_t}'>Estribo do lance: {html.escape(tr.texto())}</b>"
                       f"{' — governa ' + html.escape(tr.governa) if tr.governa else ''}"
                       f"{'' if tr.ok else ' (NÃO atende: bielas ou sem bitola)'}<br>"
                       f"{html.escape(r.estribo.porque)}</p>")
+        if self.forma.currentData() != "retangular":
+            partes.append("<p>L, U ou vazada: cortante pelas almas paralelas a cada direção (bw = soma delas), torção "
+                          "pelos retângulos (17.5.1.4.2) ou pela parede real (17.5.1.4.3); mínimo da 17.4.1.1.1 "
+                          "sempre; 2ª ordem pelo método geral (D-301, D-302 e D-303).</p>")
         for c in tr.combinacoes:
-            if c.torcao is not None:
+            for i, t in enumerate(c.torcoes):
+                partes.append(f"<p><b>T</b> no {'retângulo ' + str(i + 1) if len(c.torcoes) > 1 else 'contorno'} = "
+                              f"{_n(t.tsd / km)} {um}: TRd2 = {_n(t.trd2 / km)} {um}; A90/s = {_n(t.a90_s * 1e4)} "
+                              f"cm²/m por ramo; Asl = {_n(t.asl_total * 1e4)} cm² (a somar ao arranjo, 17.7.1.2)</p>")
+            if c.torcoes:
+                partes.append(f"<p>VSd/VRd2 + máx(TSd,i/TRd2,i) = {_n(c.interacao_x, 3)} (x), "
+                              f"{_n(c.interacao_y, 3)} (y)</p>")
+            elif c.torcao is not None:
                 t = c.torcao
                 partes.append(f"<p><b>T</b> = {_n(t.tsd / km)} {um}: TRd2 = {_n(t.trd2 / km)} {um}; "
                               f"A90/s = {_n(t.a90_s * 1e4)} cm²/m por ramo; Asl = {_n(t.asl_total * 1e4)} cm² "

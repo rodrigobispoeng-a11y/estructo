@@ -56,6 +56,16 @@ def criar(nome: str):
         tela.forma.setCurrentIndex(tela.forma.findData("L"))
         tela.resize(1300, 900)
         return tela
+    if nome == "calculadora_pilar_u_cortante":  # U.10b2f: U com cortante nas duas direções e torção
+        from estructo_ui.janelas.calculadora_pilar import JanelaCalculadoraPilar
+        tela = JanelaCalculadoraPilar(perfil="TQS")
+        for campo, v in (("b", 0.60), ("h", 0.50), ("esp_x", 0.15), ("esp_y", 0.20), ("comprimento", 3.0),
+                         ("le_x", 3.0), ("le_y", 3.0), ("n", 1500.0), ("mx_topo", 40.0), ("my_topo", 25.0),
+                         ("mx_base", -20.0), ("my_base", 10.0), ("vx", 80.0), ("vy", 120.0), ("t", 5.0)):
+            getattr(tela, campo).definir_valor(v)
+        tela.forma.setCurrentIndex(tela.forma.findData("U"))
+        tela.resize(1300, 1000)
+        return tela
     if nome == "calculadora_pilar_torcao":      # U.10c2: estribo automático com torção
         from estructo_ui.janelas.calculadora_pilar import JanelaCalculadoraPilar
         tela = JanelaCalculadoraPilar(perfil="TQS")

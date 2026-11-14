@@ -95,10 +95,11 @@ class Cortante:
 
 def cortante_modelo_i(*, vsd: float, n_sd: float, m_sd: float, bw: float, h: float, d: float, fck: float,
                       gama_c: float = 1.4, fywk: float = 500.0, gama_s: float = 1.15, gama_f_max: float = 1.5,
-                      n_gama_1: float | None = None) -> Cortante:
+                      n_gama_1: float | None = None, w_ac: float | None = None) -> Cortante:
     """Cortante numa direção do pilar (modelo I, estribos a 90°). `n_sd` > 0 compressão, `m_sd` o momento de cálculo
     no plano da cortante (o MSd,máx da seção), `h` a altura da seção nesse plano, `d` a altura útil. `n_gama_1`: o N
-    concomitante com γf = 1,0 para o M0 (sem ele, Nd/`gama_f_max`, D-238)."""
+    concomitante com γf = 1,0 para o M0 (sem ele, Nd/`gama_f_max`, D-238). `w_ac`: W/Ac da seção real na borda
+    tracionada (m) para o M0 (17.4.2.2); sem ele, h/6 do retângulo bw × h."""
     fcd = fck * 1000.0 / gama_c
     vrd2 = 0.27 * (1.0 - fck / 250.0) * fcd * bw * d
     f_ctm = fctm(fck) * 1000.0                       # kPa
@@ -116,7 +117,7 @@ def cortante_modelo_i(*, vsd: float, n_sd: float, m_sd: float, bw: float, h: flo
         vc, caso = vc0, "flexão simples: Vc = Vc0"
     else:
         n0 = n_gama_1 if n_gama_1 is not None else n_sd / gama_f_max
-        m0 = max(n0, 0.0) * w / ac
+        m0 = max(n0, 0.0) * (w / ac if w_ac is None else w_ac)
         vc = 2.0 * vc0 if m_sd == 0.0 else min(vc0 * (1.0 + m0 / abs(m_sd)), 2.0 * vc0)
         origem = "N com γf = 1,0" if n_gama_1 is not None else f"Nd/{gama_f_max:g} (hipótese D-238)"
         caso = f"flexo-compressão: M0 = N·W/Ac = {m0:.2f} kN·m ({origem}), Vc = Vc0·(1 + M0/MSd) ≤ 2·Vc0"
@@ -265,6 +266,14 @@ class TransversalCombinacao:
     por_ramo_y: float
     s_max_x: float            # mm, 18.3.3.2 com a interação VSd/VRd2 + TSd/TRd2 no lugar de VSd/VRd2 (D-239)
     s_max_y: float
+    torcoes: tuple = ()       # seção composta (17.5.1.4.2): Torcao de cada retângulo; vazio = só `torcao`
+
+    @property
+    def asl_torcao(self) -> float:
+        """Asl total de torção (m²): a soma dos retângulos da seção composta, ou a do retângulo único."""
+        if self.torcoes:
+            return sum(t.asl_total for t in self.torcoes)
+        return self.torcao.asl_total if self.torcao else 0.0
 
     @property
     def ok(self) -> bool:
@@ -324,13 +333,15 @@ def _transversal(sol: SolicitacaoTransversal, *, b, h, phi_t, phi_l, cobrimento,
 def estribo_do_lance(solicitacoes, *, b: float, h: float, phi_l: float, cobrimento: float, fck: float,
                      bitolas_t=(5.0, 6.3, 8.0, 10.0), passo: float = 10.0, gama_c: float = 1.4, fywk: float = 500.0,
                      gama_s: float = 1.15, gama_f_max: float = 1.5, ramos: int = 2, aco: str = "CA-50",
-                     phi_l_min: float | None = None) -> EstriboLance:
+                     phi_l_min: float | None = None, menor_dimensao: float | None = None,
+                     transversal=None) -> EstriboLance:
     """Estribo único do lance (U.10c2) para as cortantes e torções de todas as combinações: para cada φt das
     `bitolas_t`, s = o menor entre o exigido pela área (cortante + torção, 17.7.2.3), o da 18.4.3 e o da 18.3.3.2 de
     cada combinação, arredondado para baixo em múltiplos de `passo` (mm). Fica a bitola de menor consumo (área de um
     ramo por metro; empate: a menor). Só os `ramos` do estribo periférico contam (grampos não, a favor da segurança).
     φt ≤ menor dimensão/10 (18.3.3.2). Bitolas mistas: `phi_l` é a maior (d, c1 e φt ≥ φℓ/4) e `phi_l_min` a menor
-    (s ≤ 12φℓ da 18.4.3)."""
+    (s ≤ 12φℓ da 18.4.3). L, U e vazada (U.10b2f): `menor_dimensao` = menor espessura (D-301) e `transversal(sol,
+    phi_t)` dá a `TransversalCombinacao` da seção (`transversal_poligonal`)."""
     if not solicitacoes:
         raise ValueError("sem combinação para a armadura transversal")
     if ramos < 2 or passo <= 0:
@@ -339,18 +350,20 @@ def estribo_do_lance(solicitacoes, *, b: float, h: float, phi_l: float, cobrimen
 
     kw = {"b": b, "h": h, "phi_l": phi_l, "cobrimento": cobrimento, "fck": fck, "gama_c": gama_c, "fywk": fywk,
           "gama_s": gama_s, "gama_f_max": gama_f_max, "ramos": ramos}
+    menor = min(b, h) if menor_dimensao is None else menor_dimensao
+    fazer = transversal or (lambda s, phi_t: _transversal(s, phi_t=phi_t, **kw))
     melhor, recusadas = None, []
     for phi_t in sorted(bitolas_t):
-        if phi_t > min(b, h) * 1000.0 / 10.0:
-            recusadas.append((phi_t, f"φt > bw/10 = {min(b, h) * 100:g} mm (18.3.3.2)"))
+        if phi_t > menor * 1000.0 / 10.0:
+            recusadas.append((phi_t, f"φt > bw/10 = {menor * 100:g} mm (18.3.3.2)"))
             continue
         try:
-            minimo = estribo_18_4_3(phi_l, min(b, h), aco=aco, phi_t_mm=phi_t, phi_long_min_mm=phi_l_min)
+            minimo = estribo_18_4_3(phi_l, menor, aco=aco, phi_t_mm=phi_t, phi_long_min_mm=phi_l_min)
         except ValueError as exc:
             recusadas.append((phi_t, str(exc)))
             continue
         try:
-            combs = [_transversal(s, phi_t=phi_t, **kw) for s in solicitacoes]
+            combs = [fazer(s, phi_t) for s in solicitacoes]
         except ErroEntrada as exc:                                    # seção vazada impossível (17.5.1.4.1)
             recusadas.append((phi_t, str(exc)))
             continue
@@ -374,7 +387,7 @@ def estribo_do_lance(solicitacoes, *, b: float, h: float, phi_l: float, cobrimen
     if melhor is None:
         return EstriboLance(None, None, "", (), None, tuple(recusadas), 0.0, "nenhuma bitola de estribo passa")
     _, phi_t, s, governa, combs, minimo = melhor
-    asl = max((c.torcao.asl_total for c in combs if c.torcao), default=0.0)
+    asl = max((c.asl_torcao for c in combs), default=0.0)
     txt = (f"φ{phi_t:g} c/{s:g} mm, governa {governa}; {minimo.porque}; HIPÓTESES CONSERVADORAS (D-239): mínimo da "
            "17.5.1.2 nas duas direções com o bw de cada uma, só os ramos do estribo periférico (sem grampos), N "
            "mínimo e VSd, TSd e MSd máximos das estações da combinação, 18.3.3.2 com a interação das bielas")

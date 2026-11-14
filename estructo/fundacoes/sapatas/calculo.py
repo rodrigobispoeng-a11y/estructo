@@ -43,7 +43,9 @@ class ResultadoSapata:
 
     @property
     def solo_atende(self) -> bool | None:
-        return self._junta(v.atende for r in self.solo for v in r.verificacoes)
+        # a pressão × σadm só se verifica nas características: nas de cálculo ela sai sem veredito e não conta
+        return self._junta(v.atende for r in self.solo for i, v in enumerate(r.verificacoes)
+                           if i == 0 or r.natureza == "característica")
 
     @property
     def flexao_atende(self) -> bool | None:
@@ -103,3 +105,50 @@ def calcular_sapata(edificio, pavimento_id: str, sapata, combinacoes, gama_c: fl
             if s.arranjo is not None and (atual is None or s.arranjo.As > atual.As + 1e-12):
                 melhor[s.eixo] = (s.arranjo, nome)
     return ResultadoSapata(tuple(solo), tuple(elus), melhor)
+
+
+@dataclass(frozen=True)
+class Linha:
+    """P.6i3d5b: uma linha do resumo do cálculo (a tela converte `valor` e `limite` pela `grandeza`; None = sem
+    número). `atende` None: não verificado."""
+    grupo: str
+    combinacao: str
+    item: str
+    valor: float | None
+    limite: float | None
+    grandeza: str
+    atende: bool | None
+    fonte: str = ""
+
+
+def linhas_do_resultado(r: ResultadoSapata) -> list[Linha]:
+    """Resumo para a tela: solo por combinação (área comprimida, pressão), flexão por direção (M, As requerida e
+    adotada), cortante (a pior seção) e punção (C e C′) por combinação ELU. Unidades internas."""
+    saida = []
+    for s in r.solo:
+        for v in (s.verificacoes if s.natureza == "característica" else s.verificacoes[:1]):
+            area = v.nome.lower().startswith("área")
+            saida.append(Linha("Solo", s.combinacao.nome, v.nome, v.valor, v.limite,
+                               "adimensional" if area else "pressao", v.atende, v.fonte or s.motivo))
+    for e in r.elu:
+        f = e.flexao
+        if f is None:
+            saida.append(Linha("ELU", e.combinacao, "sem flexão nem punção", None, None, "", False, e.motivo))
+            continue
+        for s in f.secoes:
+            saida.append(Linha("Flexão", e.combinacao, f"M em S1 ({s.eixo})", s.M, None, "momento", None,
+                               "CEB-70"))
+            ok = s.valida and s.armadura.ok and s.arranjo is not None and s.arranjo.ok
+            saida.append(Linha("Flexão", e.combinacao, f"As ({s.eixo}): requerida × adotada", s.requerida,
+                               s.arranjo.As if s.arranjo is not None else None, "area_secao",
+                               ok if s.valida else None, "CEB-70; As,mín pela NBR 6118:2023, 17.3.5.2.1"))
+        if f.cortes:
+            c = max(f.cortes, key=lambda c: c.V / c.VRd1)
+            saida.append(Linha("Cortante", e.combinacao, f"VSd × VRd1 ({c.eixo})", c.V, c.VRd1, "forca", c.atende,
+                               "NBR 6118:2023, 19.4.1"))
+        if e.puncao is not None:
+            for k in (e.puncao.c, e.puncao.c1):
+                if k is not None:
+                    saida.append(Linha("Punção", e.combinacao, f"τSd × τRd (contorno {k.nome})", k.tau_sd, k.tau_rd,
+                                       "pressao", k.atende, k.motivo or "NBR 6118:2023, 19.5"))
+    return saida

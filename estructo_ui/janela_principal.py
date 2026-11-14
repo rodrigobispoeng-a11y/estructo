@@ -6473,6 +6473,32 @@ class JanelaPrincipal(QMainWindow):
         janela.show()
         return janela
 
+    def calcular_sapata_selecionada(self, esforcos: dict | None = None):
+        """P.6i3d5b: Fundações › Calcular sapata com uma sapata selecionada na planta: abre a janela de cálculo da
+        sapata do modelo (esforços por pilar e caso, resumo e avisos). Devolve a janela (ou None)."""
+        from estructo.criterios import valor_efetivo
+        from estructo_ui.sapatas.calculo_modelo import JanelaSapataDoModelo
+        e = self._edificio_de_trabalho()
+        ids = set(self._ids_do_modelo())
+        achado = next(((pav, s) for pav in (e.pavimentos if e else []) for s in getattr(pav, "sapatas", ())
+                       if s.id in ids), None)
+        if achado is None:
+            self.statusBar().showMessage("Selecione uma sapata na planta para calcular", 5000)
+            return None
+        pav, sapata = achado
+        from estructo.analitico.combinacoes import coeficientes_do_projeto
+        crit = self.projeto.criterios
+
+        def criterio(chave):
+            return float(valor_efetivo(chave, crit, e.norma, edificio=e.id, elemento=sapata.id).valor)
+
+        janela = JanelaSapataDoModelo(e, pav.id, sapata, criterio("peso_especifico_concreto_armado"),
+                                      criterio("sapatas_gama_reaterro"), esforcos,
+                                      coeficientes=coeficientes_do_projeto(self.projeto, e))
+        self._janela_sapata = janela
+        janela.show()
+        return janela
+
     def abrir_calculadora_bloco(self) -> None:
         """P.12c: calculadora de bloco sobre estacas isolado, em janela própria (não altera o modelo)."""
         from estructo_ui.blocos.calculadora import CalculadoraBloco
@@ -6501,6 +6527,7 @@ class JanelaPrincipal(QMainWindow):
         r.definir_acao("projeto.secoes", self.editar_secoes)
         r.definir_acao("projeto.criterios", self.editar_criterios)
         r.definir_acao("fundacoes.calcular_bloco", self.calcular_bloco_selecionado)       # Q.8b1
+        r.definir_acao("fundacoes.calcular_sapata", self.calcular_sapata_selecionada)    # P.6i3d5b
         r.definir_acao("calculadora.bloco", self.abrir_calculadora_bloco)                # P.12c
         r.definir_acao("fundacoes.associar_pilares", self.iniciar_associar_pilares)       # 13/11/2026
         r.definir_acao("modelagem.fundacao", self.lancar_bloco)                          # Q.2b2

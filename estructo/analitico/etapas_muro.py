@@ -9,9 +9,9 @@ um modelo próprio, só com o muro (`modelo_da_etapa`), com o aterro, a sobrecar
   (`portico.topos_travados`, nó a nó) presos nas duas direções horizontais (a laje rígida no plano dela, como o
   diafragma); o resto do topo, livre; o empuxo pelo critério do repouso (D-198).
 
-Hipótese D-361 (conservadora, a confirmar): nas etapas anteriores à obra pronta, o muro só recebe o peso próprio e o
-aterro dele; as cargas das peças que se apoiam nele (vigas, pilares, lajes) e o vento ficam fora, porque a obra ainda
-não está pronta e a compressão delas alivia a flexão do fuste. O dimensionamento e a estabilidade usam a envoltória
+Hipótese D-361 (a confirmar; as ressalvas estão na dúvida): nas etapas anteriores à obra pronta, o modelo tem só
+este muro, com o peso próprio e o aterro dele; as cargas das peças que se apoiam nele (vigas, pilares, lajes), o peso
+da laje já executada e o vento ficam fora. O dimensionamento e a estabilidade usam a envoltória
 da obra pronta e das etapas (`esforcos_muro.envoltoria`): a malha de cada modelo tem as fileiras de todas as etapas
 (`portico`, cortes de todas as etapas), então as faixas do fuste e da base casam entre os modelos.
 """

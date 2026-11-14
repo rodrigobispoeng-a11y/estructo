@@ -1729,9 +1729,6 @@ def validar_escada(e: Escada, base: str) -> list:
             and _positivo(getattr(e, "patamar_espessura", 0.0))):
         p.append(Problema(ERRO, f"{base}.patamar_altura", f"{nome}: altura, comprimento e espessura do patamar devem ser "
                                                            "números positivos."))
-    elif getattr(e, "patamar_altura", None) is not None and e.tipo not in ("Lisa", "Plissada"):
-        p.append(Problema(ERRO, f"{base}.patamar_altura", f"{nome}: o patamar no lance vale por enquanto na lisa e na "
-                                                           "plissada."))
     elif getattr(e, "ajuste_piso", "Último") not in escadas.AJUSTES_PISO:
         p.append(Problema(ERRO, f"{base}.ajuste_piso", f"{nome}: o piso de ajuste deve ser o primeiro ou o último."))
     elif not (_finito(getattr(e, "posicao_degraus", 0.0)) and getattr(e, "posicao_degraus", 0.0) >= 0):

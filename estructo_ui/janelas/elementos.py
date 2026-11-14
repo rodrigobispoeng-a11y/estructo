@@ -478,7 +478,8 @@ AJUDA_POSICAO_DEGRAUS = ("Só no balanço: quanto o topo da viga passa acima do 
 AJUDA_ESPESSURA_ESCADA = ("K.10o (padrão 12 cm). <b>Lisa</b>: do vértice do encontro da pisada com o espelho até a "
                           "face inferior, na perpendicular à laje. <b>Plissada</b>: a da laje dobrada. <b>Espinha de "
                           "peixe e balanço</b>: a do degrau (placa; com espelho o degrau é maciço).")
-AJUDA_PATAMAR = ("K.10n: patamar no meio do lance (lisa e plissada). <b>Altura</b> do piso acabado de partida até o "
+AJUDA_PATAMAR = ("K.10n: patamar no meio do lance (todos os tipos; na espinha e no balanço a viga fica reta sob "
+                 "ele). <b>Altura</b> do piso acabado de partida até o "
                  "topo do patamar, no topo de um degrau (múltiplo do espelho); 0 = sem patamar. <b>Comprimento</b> ao "
                  "longo da linha de subida (os pisos ficam com o resto) e <b>espessura</b> da laje dele.")
 AJUDA_DESNIVEL_VIGA_ESCADA = ("Só na espinha de peixe e no balanço: ajuste manual do topo da viga inclinada nesta "

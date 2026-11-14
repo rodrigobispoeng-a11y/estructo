@@ -80,8 +80,8 @@ def test_validacao_do_patamar():
     assert any(p.caminho == "e.patamar_altura" for p in el.validar_escada(e1, "e") if p.severidade == ERRO)
     e1.patamar_altura, e1.patamar_comprimento = 0.70, 2.20   # sobra 0,08 para 6 pisos
     assert any(p.caminho == "e.patamar_comprimento" for p in el.validar_escada(e1, "e") if p.severidade == ERRO)
-    e1.patamar_comprimento, e1.tipo = 0.60, "Balanço"
-    assert any("lisa e na plissada" in p.mensagem for p in el.validar_escada(e1, "e") if p.severidade == ERRO)
+    e1.patamar_comprimento, e1.tipo = 0.60, "Balanço"   # K.10n2: o patamar passou a valer também no balanço e na espinha
+    assert not [p for p in el.validar_escada(e1, "e") if p.severidade == ERRO]
 
 
 def test_patamar_no_painel(janela_planta):

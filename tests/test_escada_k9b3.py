@@ -89,19 +89,27 @@ from tests.test_lancamento import janela_planta  # noqa: E402,F401  (fixture: Ti
 
 
 def test_ferramenta_escada_por_dois_cliques(janela_planta, tmp_path):
-    """Lajes › Escada: o pé e o topo por dois cliques; o segundo lança e volta ao Selecionar. No Tipo do exemplo
+    """Lajes › Escada: o pé e o topo por dois cliques (K.10h: com a janela inicial e o botão direito entre eles); o segundo lança e volta ao Selecionar. No Tipo do exemplo
     (repetido, altura 2,88), linha de 4,50 m: 16 espelhos de 0,18 m e 15 pisos de 0,30 m (à mão, no cabeçalho). A planta
     desenha os degraus e a seta; a escada vai e volta pelo arquivo; Delete apaga e Ctrl+Z desfaz."""
     from estructo.modelo import arquivo
     janela, planta, ed, tipo = janela_planta
-    assert janela.iniciar_escada() and planta.comando == "escada"
+    # K.10h: a janela inicial (padrão: nasce na planta de baixo, morre na planta ativa), o pé, o botão direito e o topo
+    from PySide6.QtCore import QPointF
+    assert janela.iniciar_escada()
+    janela._dialogo_escada._aplicar()
+    assert planta.comando == "escada"
     planta.ponto_escolhido((30.0, 40.0))
+    assert planta.pontos_em_andamento() == [(30.0, 40.0)] and not tipo.escadas
+    planta.botao_direito(QPointF(0.0, 0.0))
     assert planta.pontos_em_andamento() == [(30.0, 40.0)] and not tipo.escadas
     planta.ponto_escolhido((34.5, 40.0))
     (e1,) = tipo.escadas
     assert planta.comando != "escada"
     assert (e1.nome, e1.pontos) == ("E1", [(30.0, 40.0), (34.5, 40.0)])
     assert (e1.desnivel_inicio, e1.desnivel_fim) == (pytest.approx(2.88), 0.0)
+    # K.10j/K.10l (13/11/2026): pela janela os degraus saem do conforto, piso múltiplo de 5 cm (oráculo em
+    # test_escada_k10j: 2,88 em 4,50 → 16 espelhos de 0,18 e pisos de 0,30, B 0,66, fora por 0,01; a sobra é 0,30)
     assert (e1.espelho, e1.piso) == (pytest.approx(0.18), pytest.approx(0.30))
     assert any(f.tipo == "Escada" and f.elemento_id == e1.id for f in planta.figuras)
     assert [i for i in planta.cena.items() if i.data(1) == "linhas_escada"]
@@ -123,7 +131,7 @@ def test_escada_no_painel_pelo_dominio(janela_planta):
     e1 = el.Escada("E1", **campos)
     assert janela._executar_dominio(cmd.criar(ed, e1, tipo.id))
     janela._ao_clicar_no_3d(e1.id, False)
-    assert janela.inspector.descricao is jel.DESCRICAO_ESCADA
+    assert janela.inspector.descricao.tipo == jel.DESCRICAO_ESCADA.tipo      # K.10: com os pavimentos nas escolhas de nível
     assert janela.inspector.objetos[0].get("espelhos") == "16"
     assert janela.inspector.objetos[0].get("comprimento") == "4,50 m"
     janela._aplicar_propriedades({"largura": 1.0})

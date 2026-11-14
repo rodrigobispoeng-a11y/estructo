@@ -9,6 +9,13 @@ Regras (erros: impedem o processamento e recusam o comando que os cria):
   apoiada vale. Desde 10/11/2026 05h05 (Eng. Rodrigo) a viga solta pode ser lançada: o C-04 continua erro grave na
   consistência e no processamento, mas não recusa o comando (`comandos.ERROS_QUE_NAO_RECUSAM`).
 
+- C-09 escada espinha de peixe não apoiada: sem apoio em viga, pilar ou bloco no Início e no Fim (K.10f, pedido do
+  Eng. Rodrigo de 13/11/2026);
+- C-10 escada em balanço com a viga solta no espaço: a viga inclinada não vai de um pilar (Início) a outro (Fim), como a
+  C-04 da viga sem pilar (K.10f);
+- C-11 escada lisa ou plissada nascendo em laje (apoio Laje no Início) fora do modelo VI (K.10f).
+C-09 a C-11 são erros graves que não recusam o comando: a escada é lançada antes de ganhar os apoios.
+
 Tolerância TOL_CONTATO = 1 mm (hipótese, D-48): encostar a menos de 1 mm conta como contato."""
 from __future__ import annotations
 
@@ -407,6 +414,41 @@ def ocorrencias(edificio) -> list[Marcador]:
     return list(saida)
 
 
+APOIOS_ESPINHA = ("Viga", "Pilar", "Bloco")      # K.10f: onde a espinha de peixe pode se apoiar nas duas pontas
+
+
+def escadas_mal_apoiadas(edificio, pav) -> list[tuple[str, str]]:
+    """K.10f: [(código, id da escada)] das escadas da planta que ferem as regras de apoio por tipo (C-09 a C-11). Só
+    contam os apoios cujo elemento existe e é do tipo declarado (o resto a validação dos apoios já acusa)."""
+    from estructo.modelo.comandos import ComandoRecusado, localizar
+    from estructo.modelo.elementos import tipo_de_apoio
+    saida = []
+    for e in pav.escadas:
+        validos: dict[str, set[str]] = {}               # extremo -> tipos
+        for a in getattr(e, "apoios", []) or []:
+            try:
+                tipo = tipo_de_apoio(localizar(edificio, a.elemento_id)[0])
+            except (ComandoRecusado, AttributeError, TypeError):
+                continue
+            if tipo == a.tipo:
+                validos.setdefault(a.extremo, set()).add(tipo)
+
+        def tem(extremo, tipos):
+            return bool(validos.get(extremo, set()) & set(tipos))
+        if e.tipo == "Espinha de peixe" and not (tem("Início", APOIOS_ESPINHA) and tem("Fim", APOIOS_ESPINHA)):
+            saida.append(("C-09", e.id))
+        elif e.tipo == "Balanço" and not (tem("Início", ("Pilar",)) and tem("Fim", ("Pilar",))):
+            saida.append(("C-10", e.id))
+        elif e.tipo in ("Lisa", "Plissada") and tem("Início", ("Laje",)) and edificio.modelo_estrutural != "VI":
+            saida.append(("C-11", e.id))
+    return saida
+
+
+def _meio_da_escada(e) -> tuple[float, float]:
+    pts = [tuple(q) for q in e.pontos] or [(0.0, 0.0)]
+    return ((pts[0][0] + pts[-1][0]) / 2, (pts[0][1] + pts[-1][1]) / 2)
+
+
 def _ocorrencias(edificio) -> list[Marcador]:
     saida: list[Marcador] = []
     nomes = {x.id: x.nome for x in edificio.pilares}
@@ -423,6 +465,7 @@ def _ocorrencias(edificio) -> list[Marcador]:
             pilares_soltos = pilares_sem_apoio(edificio, pav)
             quase = nos_quase_coincidentes(pav)
             titulos_vazios = titulos_sobre_vazio(pav)
+            escadas_mal = escadas_mal_apoiadas(edificio, pav)
         except (TypeError, ValueError, ZeroDivisionError):
             continue                                   # geometria inválida: as regras de forma já acusam
 
@@ -452,6 +495,17 @@ def _ocorrencias(edificio) -> list[Marcador]:
         for lj, ponto in titulos_vazios:
             m("C-08", ERRO_C, f"C-08: o título da {nomes[lj]} está sobre uma abertura ou um furo na planta {pav.nome}: "
               "o título é o ponto que faz a laje existir; leve-o para dentro da laje.", ponto, lj)
+        escadas = {x.id: x for x in pav.escadas}
+        for codigo, ide in escadas_mal:
+            esc = escadas[ide]
+            texto = {"C-09": f"C-09: a escada {esc.nome} (espinha de peixe) não está apoiada: precisa de viga, pilar ou "
+                             "bloco no início e no fim",
+                     "C-10": f"C-10: a viga da escada {esc.nome} (balanço) está solta no espaço: deve ir de um pilar "
+                             "(início) a outro (fim)",
+                     "C-11": f"C-11: a escada {esc.nome} nasce em laje, o que só vale no modelo VI (o edifício está no "
+                             f"modelo {edificio.modelo_estrutural})"}[codigo]
+            m(codigo, ERRO_C, f"{texto} na planta {pav.nome} (erro grave: a escada fica lançada, mas o processamento "
+              "não roda).", _meio_da_escada(esc), ide)
         for lj in pav.lajes:
             if lj.sem_contorno:
                 m("C-07", AVISO_C, f"C-07: {lj.nome} aberta (sem contorno fechado) na planta {pav.nome}.",

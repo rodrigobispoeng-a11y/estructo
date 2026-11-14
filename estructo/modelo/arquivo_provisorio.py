@@ -162,6 +162,9 @@ def de_dicionario(dados: dict[str, Any]) -> Projeto:
         projeto = _construir(Projeto, bruto, "projeto")
         for e in projeto.edificios:            # uso em texto livre (antes de 07/11/2026)
             e.uso = uso_da_lista(e.uso)
+        from estructo.modelo.niveis import sincronizar_niveis
+        for e in projeto.edificios:            # P.6c7d e K.10a: o vínculo de nível acompanha as cotas na abertura
+            sincronizar_niveis(e)
         return projeto
     except TypeError as erro:  # tipo errado dentro de um campo
         raise ArquivoInvalido(str(erro)) from erro

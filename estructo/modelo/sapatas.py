@@ -61,6 +61,8 @@ def validar_sapata(sapata, base: str, edificio=None, pavimento=None) -> list:
                                                          "altura total (h1)."))
     if not _finito(sapata.desnivel_topo):
         p.append(Problema(ERRO, f"{base}.desnivel_topo", f"{nome}: desnível do topo inválido."))
+    if not (_finito(sapata.folga) and sapata.folga >= 0):
+        p.append(Problema(ERRO, f"{base}.folga", f"{nome}: folga da plataforma deve ser número não negativo."))
     for campo, rotulo in (("fck", "fck"), ("fyk", "fyk"), ("cobrimento", "cobrimento")):
         valor = getattr(sapata, campo)
         if valor is not None and not _positivo(valor):
@@ -130,3 +132,220 @@ def validar_viga_alavanca(va, base: str, edificio=None, pavimento=None) -> list:
     else:
         p.append(Problema(ERRO, f"{base}.equilibrio", f"{nome}: sem a sapata ou o pilar de equilíbrio."))
     return p
+
+
+# --- P.6i2: lançamento -------------------------------------------------------------------------------------------
+LADOS_DIVISA = ("Esquerda", "Direita", "Abaixo", "Acima")   # lado da divisa no sistema local (x local = eixo do pilar)
+
+
+def contorno_local(tipo: str, secoes_locais, aba: float | None = None, dimensoes=None,
+                   lado_divisa: str = LADOS_DIVISA[0]) -> list[tuple[float, float]]:
+    """P.6i2: retângulo da base (local, anti-horário) em volta da envoltória das seções dos pilares (u0..u1, v0..v1).
+    - `aba` (m): a base passa a aba da envoltória em todos os lados; na de divisa, menos no lado da divisa, em que a
+      face da sapata fica na face do pilar;
+    - `dimensoes` (B em x local, L em y local, m): retângulo B × L centrado na envoltória; na de divisa, encostado na
+      face do pilar do lado da divisa e centrado na outra direção.
+    ValueError se a base não cobrir os pilares ou se faltar medida."""
+    us = [q[0] for s in secoes_locais for q in s]
+    vs = [q[1] for s in secoes_locais for q in s]
+    if not us:
+        raise ValueError("sem pilares para a sapata")
+    u0, u1, v0, v1 = min(us), max(us), min(vs), max(vs)
+    divisa = tipo == "Divisa"
+    if divisa and lado_divisa not in LADOS_DIVISA:
+        raise ValueError(f"lado da divisa desconhecido ({lado_divisa})")
+    if dimensoes is not None:
+        b, l = (float(x) for x in dimensoes)
+        if not (_positivo(b) and _positivo(l)):
+            raise ValueError("as dimensões da sapata devem ser positivas")
+        if b < u1 - u0 - 1e-9 or l < v1 - v0 - 1e-9:
+            raise ValueError("a sapata não cobre o pilar (dimensões menores que a seção)")
+        uc, vc = (u0 + u1) / 2, (v0 + v1) / 2
+        a, c = (uc - b / 2, uc + b / 2), (vc - l / 2, vc + l / 2)
+        if divisa:
+            a = {"Esquerda": (u0, u0 + b), "Direita": (u1 - b, u1)}.get(lado_divisa, a)
+            c = {"Abaixo": (v0, v0 + l), "Acima": (v1 - l, v1)}.get(lado_divisa, c)
+    else:
+        if aba is None or not (_finito(aba) and aba >= 0):
+            raise ValueError("a aba da sapata deve ser um número não negativo")
+        e = {lado: (0.0 if divisa and lado == lado_divisa else float(aba)) for lado in LADOS_DIVISA}
+        a, c = (u0 - e["Esquerda"], u1 + e["Direita"]), (v0 - e["Abaixo"], v1 + e["Acima"])
+    if a[1] - a[0] <= 1e-9 or c[1] - c[0] <= 1e-9:
+        raise ValueError("a sapata ficaria sem área (aba zero sobre pilar sem largura)")
+    return [(a[0], c[0]), (a[1], c[0]), (a[1], c[1]), (a[0], c[1])]
+
+
+def sapata_sob_pilares(edificio, pavimento_id: str, ids_pilares, tipo: str = "Isolada", aba: float | None = 0.40,
+                       dimensoes=None, lado_divisa: str = LADOS_DIVISA[0], altura: float = 0.60,
+                       altura_borda: float = 0.25, nome: str = "S1"):
+    """P.6i2: sapata sob o pilar (isolada, de divisa) ou os pilares (associada) que nascem na planta. Origem no centro
+    das seções e eixo x pelo pilar (um) ou pela direção entre os dois centros mais afastados (vários), como o bloco
+    (`modelo.blocos.centro_dos_pilares`, `angulo_dos_pilares`); base por `contorno_local`. ValueError com o motivo."""
+    from estructo.modelo.blocos import angulo_dos_pilares, centro_dos_pilares
+    from estructo.modelo.elementos import TIPOS_SAPATA, Sapata
+    if tipo not in TIPOS_SAPATA:
+        raise ValueError(f"tipo de sapata desconhecido ({tipo})")
+    ids = list(ids_pilares)
+    if tipo == "Associada" and len(ids) < 2:
+        raise ValueError("a sapata associada precisa de ao menos dois pilares")
+    if tipo != "Associada" and len(ids) != 1:
+        raise ValueError(f"a sapata {tipo.lower()} é de um pilar só (para dois ou mais, use a associada)")
+    if not (_positivo(altura) and _positivo(altura_borda) and altura_borda <= altura):
+        raise ValueError("alturas inválidas: 0 < h0 ≤ h1")
+    por_id = {p.id: p for p in edificio.pilares}
+    pilares = []
+    for ident in ids:
+        p = por_id.get(ident)
+        if p is None:
+            raise ValueError(f"pilar inexistente ({ident})")
+        if p.nasce_pavimento_id != pavimento_id:
+            raise ValueError(f"o pilar {p.nome} não nasce nesta planta")
+        pilares.append(p)
+    secoes = [secao_do_pilar(edificio, p, pavimento_id) for p in pilares]
+    sapata = Sapata(nome=nome, tipo=tipo, origem=centro_dos_pilares(secoes), angulo=angulo_dos_pilares(pilares, secoes),
+                    altura=float(altura), altura_borda=float(altura_borda), pilares=[p.id for p in pilares])
+    locais = [[para_local(sapata, q) for q in s] for s in secoes]
+    sapata.contorno = [(float(u), float(v)) for u, v in contorno_local(tipo, locais, aba, dimensoes, lado_divisa)]
+    return sapata
+
+
+def eixo_da_viga_alavanca(edificio, pav, va):
+    """P.6i2: eixo em planta da viga alavanca, do centro do pilar da sapata de divisa (sem pilar: a origem dela) ao
+    centro do elemento de equilíbrio (pilar: centro da seção; sapata: o do pilar dela, ou a origem). None se faltar."""
+    def centro(ident):
+        sap = next((s for s in getattr(pav, "sapatas", ()) if s.id == ident), None)
+        pid = sap.pilares[0] if sap is not None and sap.pilares else (None if sap is not None else ident)
+        pilar = next((p for p in edificio.pilares if p.id == pid), None) if pid else None
+        if pilar is not None:
+            try:
+                return pg.centroide(secao_do_pilar(edificio, pilar, pav.id))
+            except (ValueError, ZeroDivisionError, IndexError):
+                pass
+        return tuple(map(float, sap.origem)) if sap is not None else None
+    a, b = centro(va.sapata_divisa), centro(va.equilibrio)
+    if a is None or b is None or (abs(a[0] - b[0]) < 1e-9 and abs(a[1] - b[1]) < 1e-9):
+        return None
+    return a, b
+
+
+def viga_alavanca_entre(edificio, pav, divisa_id: str, equilibrio_id: str, b: float = 0.25, h: float = 0.60,
+                        nome: str = "VA1"):
+    """P.6i2: viga alavanca da sapata de divisa ao equilíbrio (outra sapata da planta ou pilar que nasce nela).
+    ValueError com o motivo (sem divisa, divisa que já tem viga alavanca, equilíbrio inválido, seção)."""
+    from estructo.modelo.elementos import VigaAlavanca
+    sapatas = {s.id: s for s in getattr(pav, "sapatas", ())}
+    divisa = sapatas.get(divisa_id)
+    if divisa is None or divisa.tipo != "Divisa":
+        raise ValueError("escolha uma sapata de divisa")
+    if any(v.sapata_divisa == divisa_id for v in getattr(pav, "vigas_alavanca", ())):
+        raise ValueError(f"{divisa.nome} já tem viga alavanca")
+    if equilibrio_id == divisa_id:
+        raise ValueError("o equilíbrio não pode ser a própria sapata de divisa")
+    pilar = next((p for p in edificio.pilares if p.id == equilibrio_id), None)
+    if equilibrio_id not in sapatas and (pilar is None or pilar.nasce_pavimento_id != pav.id):
+        raise ValueError("o equilíbrio é outra sapata ou um pilar que nasce nesta planta")
+    if equilibrio_id in divisa.pilares:
+        raise ValueError("o equilíbrio não pode ser o pilar da própria sapata de divisa")
+    if not (_positivo(b) and _positivo(h)):
+        raise ValueError("a seção da viga alavanca deve ser positiva")
+    return VigaAlavanca(nome=nome, sapata_divisa=divisa_id, equilibrio=equilibrio_id, b=float(b), h=float(h))
+
+
+def secoes_locais(edificio, pavimento_id: str, pilares):
+    """P.6i2: seções dos pilares no sistema local que a sapata sob eles terá (origem no centro, eixo como o do bloco),
+    para a prévia da janela da associada."""
+    from estructo.modelo.blocos import angulo_dos_pilares, centro_dos_pilares
+    from estructo.modelo.elementos import Sapata
+    secoes = [secao_do_pilar(edificio, p, pavimento_id) for p in pilares]
+    ref = Sapata(origem=centro_dos_pilares(secoes), angulo=angulo_dos_pilares(list(pilares), secoes))
+    return [[para_local(ref, q) for q in s] for s in secoes]
+
+
+
+# --- P.6i3a: forma em 3D e em planta --------------------------------------------------------------------------------
+def _caixa(pontos):
+    us, vs = [q[0] for q in pontos], [q[1] for q in pontos]
+    return min(us), max(us), min(vs), max(vs)
+
+
+def retangular(sapata) -> bool:
+    """A base é o retângulo da caixa dela no sistema local (o que o lançamento cria)."""
+    if not isinstance(sapata.contorno, list) or len(sapata.contorno) != 4:
+        return False
+    u0, u1, v0, v1 = _caixa(sapata.contorno)
+    return all(min(abs(u - u0), abs(u - u1)) < 1e-9 and min(abs(v - v0), abs(v - v1)) < 1e-9 for u, v in sapata.contorno)
+
+
+def plataforma(edificio, pavimento_id: str, sapata):
+    """P.6i3a: (u0, u1, v0, v1) local do topo plano (h1) da sapata chanfrada, como o `plataforma` do SapataCalc
+    (`aplicacoes.sapata.plataforma`): a caixa das seções dos pilares mais a `folga`, limitada à base. Sapata reta
+    (h0 = h1), sem pilares ou não retangular: None (prisma reto)."""
+    if abs(float(sapata.altura) - float(sapata.altura_borda)) < 1e-9 or not retangular(sapata):
+        return None
+    por_id = {p.id: p for p in edificio.pilares}
+    pts = []
+    for ident in sapata.pilares:
+        pilar = por_id.get(ident)
+        if pilar is None:
+            continue
+        try:
+            pts += [para_local(sapata, q) for q in secao_do_pilar(edificio, pilar, pavimento_id)]
+        except (TypeError, ValueError, ZeroDivisionError, IndexError):
+            continue
+    if not pts:
+        return None
+    b0, b1, c0, c1 = _caixa(sapata.contorno)
+    a0, a1, d0, d1 = _caixa(pts)
+    g = float(sapata.folga)
+    return max(a0 - g, b0), min(a1 + g, b1), max(d0 - g, c0), min(d1 + g, c1)
+
+
+def malha_da_sapata(edificio, pavimento_id: str, sapata, topo: float):
+    """P.6i3a: malha fechada em planta (vértices (x, y, z), triângulos, arestas) da sapata com topo na cota `topo`:
+    fundo em topo − h1; na chanfrada, as faces verticais da borda sobem até o fundo + h0 e os quatro planos inclinados
+    vão da borda à plataforma (h1); na reta, o prisma da base. None se a geometria não fechar."""
+    h1, h0 = float(sapata.altura), float(sapata.altura_borda)
+    fundo = topo - h1
+    contorno = list(sapata.contorno)
+    if pg.area_assinada(contorno) < 0:
+        contorno = contorno[::-1]
+    base = [para_planta(sapata, q) for q in contorno]
+    n = len(base)
+    plat = plataforma(edificio, pavimento_id, sapata)
+    vert = [(x, y, fundo) for x, y in base]
+    tris = [(0, k + 1, k) for k in range(1, n - 1)]                             # fundo, normal para baixo
+    ares = [(k, (k + 1) % n) for k in range(n)]
+    if plat is None:                                                            # prisma reto
+        vert += [(x, y, topo) for x, y in base]
+        tris += [(n, n + k, n + k + 1) for k in range(1, n - 1)]
+        for k in range(n):
+            a, b = k, (k + 1) % n
+            tris += [(a, b, n + b), (a, n + b, n + a)]
+            ares += [(n + a, n + b), (a, n + a)]
+        return vert, tris, ares
+    # chanfrada (base retangular, 4 cantos na ordem anti-horária do contorno)
+    u0, u1, v0, v1 = plat
+    b0, b1, c0, c1 = _caixa(contorno)
+    cantos_plat = []
+    for u, v in contorno:                                                       # canto da plataforma do mesmo quadrante
+        cantos_plat.append(para_planta(sapata, (u0 if abs(u - b0) < 1e-9 else u1, v0 if abs(v - c0) < 1e-9 else v1)))
+    vert += [(x, y, fundo + h0) for x, y in base]                               # 4..7: topo da borda
+    vert += [(x, y, topo) for x, y in cantos_plat]                              # 8..11: plataforma
+    for k in range(4):
+        a, b = k, (k + 1) % 4
+        tris += [(a, b, 4 + b), (a, 4 + b, 4 + a)]                              # face vertical da borda
+        tris += [(4 + a, 4 + b, 8 + b), (4 + a, 8 + b, 8 + a)]                  # plano inclinado
+        ares += [(4 + a, 4 + b), (8 + a, 8 + b), (a, 4 + a), (4 + a, 8 + a)]
+    tris += [(8, 9, 10), (8, 10, 11)]
+    return vert, tris, ares
+
+
+def volume_da_sapata(edificio, pavimento_id: str, sapata) -> float:
+    """m³ pela malha (teorema da divergência), para conferir com a fórmula do tronco no teste. Volume com sinal: a
+    malha tem as normais para fora, então um valor negativo denuncia triângulos invertidos (o teste confere)."""
+    vert, tris, _a = malha_da_sapata(edificio, pavimento_id, sapata, 0.0)
+    v = 0.0
+    for i, j, k in tris:
+        (x1, y1, z1), (x2, y2, z2), (x3, y3, z3) = vert[i], vert[j], vert[k]
+        v += (x1 * (y2 * z3 - y3 * z2) - x2 * (y1 * z3 - y3 * z1) + x3 * (y1 * z2 - y2 * z1)) / 6.0
+    return v

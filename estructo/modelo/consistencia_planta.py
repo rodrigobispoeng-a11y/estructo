@@ -270,21 +270,26 @@ def _centro_da_secao(edificio, pilar, pav):
 
 def apoio_do_pilar(edificio, pilar) -> bool:
     """C-05. O pilar se apoia no que declara em "Nasce em", na planta em que nasce (centro da seção nela):
-    - Fundação ou solo: a planta é a mais baixa do edifício ou uma planta de fundação;
+    - Vinculado no solo (padrão): a planta é a mais baixa do edifício ou uma planta de fundação; não exige fundação
+      lançada (D-276, decisão do Eng. Rodrigo de 14/11/2026);
     - Viga: o centro fica na faixa de uma viga da planta (eixo a até b/2), a viga de transição;
     - Laje: o centro fica numa laje da planta (contorno fechado);
-    - Pilar, bloco, sapata ou tubulão: planta mais baixa ou de fundação (bloco, sapata, tubulão; com bloco ou sapata
-      lançado na planta, o pilar tem de estar num deles, D-276) ou outro pilar com
-      seção na planta logo abaixo contendo o centro (pilar que muda de seção ou nasce sobre outro)."""
+    - Pilar, sapata, bloco, tubulão ou cortina: o apoio é reconhecido sozinho (D-276): uma sapata ou um bloco da planta
+      que lista o pilar; outro pilar com seção na planta logo abaixo contendo o centro (pilar que muda de seção ou nasce
+      sobre outro); ou o topo de um muro ou cortina da planta (entre as faces do fuste) contendo o centro. Sem nada
+      disso, C-05, também na planta de fundação."""
     from estructo.modelo.elementos import APOIOS_PILAR
     plantas = _plantas_por_cota(edificio)
     pav = next((p for p in plantas if p.id == pilar.nasce_pavimento_id), None)
     if pav is None:
         return True                       # nasce sem planta: a validação do pilar já acusa
     base = pav is plantas[0] or pav.tipo == "Fundação"
-    solo, viga, pilar_bloco, laje = APOIOS_PILAR
+    solo, viga, laje, apoio_abaixo = APOIOS_PILAR
     if pilar.nasce_em == solo:
         return base
+    if pilar.nasce_em == apoio_abaixo and any(isinstance(f.pilares, list) and pilar.id in f.pilares
+                                              for f in (*getattr(pav, "blocos", ()), *getattr(pav, "sapatas", ()))):
+        return True
     centro = _centro_da_secao(edificio, pilar, pav)
     if centro is None:
         return True                       # seção inválida: as regras de forma acusam
@@ -294,16 +299,27 @@ def apoio_do_pilar(edificio, pilar) -> bool:
     if pilar.nasce_em == laje:
         return any(len(lj.contorno) >= 3 and pg.ponto_no_poligono(centro, [tuple(q) for q in lj.contorno]) != pg.FORA
                    for lj in pav.lajes)
-    if pilar.nasce_em == pilar_bloco:
-        if base:
-            # P.6i1 (D-276, hipótese conservadora): planta com fundação lançada (bloco ou sapata) exige que o pilar
-            # esteja numa delas; sem nenhuma lançada, vale como antes (projetos sem fundação modelada)
-            fundacoes = (*getattr(pav, "blocos", ()), *getattr(pav, "sapatas", ()))
-            return not fundacoes or any(isinstance(f.pilares, list) and pilar.id in f.pilares for f in fundacoes)
-        abaixo = plantas[plantas.index(pav) - 1]
-        return any(pg.ponto_no_poligono(centro, list(s)) != pg.FORA
-                   for pid, s in _secoes(edificio, abaixo).items() if pid != pilar.id)
+    if pilar.nasce_em == apoio_abaixo:
+        if _sobre_muro(pav, centro):
+            return True
+        k = plantas.index(pav)
+        return k > 0 and any(pg.ponto_no_poligono(centro, list(s)) != pg.FORA
+                             for pid, s in _secoes(edificio, plantas[k - 1]).items() if pid != pilar.id)
     return True                           # apoio desconhecido: a validação do pilar acusa
+
+
+def _sobre_muro(pav, centro) -> bool:
+    """D-276: o centro do pilar no topo de um muro ou cortina da planta (entre as faces do fuste, `muros.faces_do_fuste`)."""
+    from estructo.modelo import muros as mu
+    for m in getattr(pav, "muros", ()):
+        try:
+            livre, aterro = mu.faces_do_fuste(m)
+            faixa = list(livre) + list(aterro)[::-1]
+            if len(faixa) >= 3 and pg.ponto_no_poligono(centro, faixa) != pg.FORA:
+                return True
+        except (TypeError, ValueError, ZeroDivisionError, IndexError, AttributeError):
+            continue
+    return False
 
 
 def pilares_sem_apoio(edificio, pav) -> list[str]:

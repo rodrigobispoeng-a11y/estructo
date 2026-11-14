@@ -815,6 +815,7 @@ class _Gerador:
         muro ou pelo critério, D-195), ou engastado por opção explícita. Os nós vão pela posição, como os das barras: o
         nó do muro que cai sobre um nó de pilar ou de viga é o mesmo nó. Modificadores (D-196): (1, 1) no ELS; nos
         ELU, f_membrana = 1 e f_flexao = inercia_pilares (a parede como pilar-parede, NBR 6118 15.7.3)."""
+        from estructo.analitico import empuxo_muro as em
         from estructo.modelo import muros as mu
         f_elu = float(self.p("inercia_pilares"))
         for inst in self.instancias:
@@ -840,10 +841,14 @@ class _Gerador:
                     continue
                 fck = m.fck or self.ed.fck_do_pavimento(pav)
                 mat = self.material(fck)
+                self.p_el("muros_empuxo_repouso_travado", m.id)          # vai aos parâmetros (S.7c, cargas)
+                z_fundo = mu.cota_do_topo(m, inst.cota) - float(m.altura)
+                cortes = em.cortes(m, mu.etapas_efetivas(self.ed, m)[-1], z_fundo)    # S.7c: aterro e NA
                 malha = mc.malha_do_muro(m, inst.cota, material_id=mat,
                                          conjuntos=("ELS", "ELU_horizontal", "ELU_vertical"),
                                          tamanho=self.p_el("muros_malha_tamanho", m.id), kv=kv, kh=kh,
-                                         engastada=engastada, corpo=CORPO, planta_id=pav.id, ocorrencia=inst.indice)
+                                         engastada=engastada, corpo=CORPO, planta_id=pav.id, ocorrencia=inst.indice,
+                                         cortes_fuste=cortes)
                 novo = {}
                 for n in malha.nos:
                     novo[n.id] = self.no(n.x, n.y, n.z, pav.id, inst.indice, n.origem[0])
@@ -858,8 +863,8 @@ class _Gerador:
                                "sobre o solo é o padrão; o engaste muda a estabilidade)", m.id)
         if self.cascas:
             self.aviso("S7-MURO-PARCIAL", "muro integrado em cascas (S.7b3): a ligação no plano de vigas e pilares por "
-                       "elos na seção (S.7d) e o empuxo (S.7c) ainda não entram; o peso próprio e o travamento do topo "
-                       "pela laje (S.7b4) entram")
+                       "elos na seção (S.7d) ainda não entra; o peso próprio, o travamento do topo pela laje (S.7b4) e "
+                       "o aterro (S.7c: empuxo, peso sobre o talão e sobrecarga) entram")
 
     def elos_de_encontro(self) -> None:
         por_ponto = defaultdict(list)

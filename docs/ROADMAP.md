@@ -507,7 +507,7 @@ Nenhuma tela mostra esforço, deslocamento ou reação antes do ADR do solver (G
     engasta (nota do S.7b0 no ADR-0012); base realista como o MuroCalc: sapata
     sobre molas verticais sem tração e mola horizontal no fundo, estacas por molas; engaste só como opção explícita;
     oráculo: parede em balanço e parede apoiada no topo com solução de livro, tensão no solo pela fórmula de Das
-  - [ ] S.7c Empuxo como caso permanente próprio definido no editor do edifício, como o vento (D-193, item 4; tela
+  - [x] S.7c Empuxo como caso permanente próprio definido no editor do edifício, como o vento (D-193, item 4; tela
     combinada com o editor); pressões no fuste por Rankine ou Coulomb do motor do MuroCalc, sobrecarga q e nível
     d'água; a laje apoiada trava o topo (item 5); γ pelos critérios de combinação; oráculo à mão
   - [ ] S.7d Elementos apoiados no muro: viga sobre o muro (apoio contínuo ao longo do topo), pilar nascendo no muro
@@ -780,11 +780,18 @@ dos apps da família como referência de aceite. Só DXF até o ADR da bibliotec
     `pilares_em_blocos` (validar) passa a juntar blocos e sapatas («pilar já ligado a outra fundação»); função
     `fundacao_do_pilar(pav, pilar_id)` procurando em `pav.blocos` e `pav.sapatas`; avisar Blocos quando mesclar, para
     liberar «Sapata associada» no Associar pilares (`DialogoBloco`, `_pilares_para_fundacao`, `_inserir_bloco`)
-  - [ ] P.6i2 Lançamento na planta de fundação: janela com prévia e cotas, seleção de pilares, Enter ou botão direito
+  - [x] P.6i2 Lançamento na planta de fundação: janela com prévia e cotas, seleção de pilares, Enter ou botão direito
     insere; sapata associada pela seleção de dois ou mais pilares (libera o «Sapata associada» do Associar pilares);
     viga alavanca pela escolha da sapata de divisa e do pilar de equilíbrio
   - [ ] P.6i3 3D e planta (sólidos, cotas, hachura) e propriedades; dimensionamento pelo motor do SapataCalc (P.6a)
     com as armaduras como resultado, só leitura; liga ao P.6a3b (editor da sapata) pela sapata escolhida
+    - [x] P.6i3a Sólidos 3D da sapata (reta ou chanfrada até a plataforma, D-277) e da viga alavanca; linhas da
+      chanfrada em planta
+    - [ ] P.6i3b Propriedades no inspector e edição por dois cliques (janela do lançamento preenchida)
+    - [ ] P.6i3c Liga ao editor da sapata (P.6a3b) e da viga alavanca (P.6a4d2c) pela sapata escolhida (dados da forma
+      e dos pilares vindos do modelo)
+    - [ ] P.6i3d Dimensionamento pelo motor do SapataCalc (tensões no solo, flexão, punção) com os esforços da base
+      dos pilares; armaduras como resultado, só leitura
 - [ ] P.13 (regra do Eng. Rodrigo de 13/11/2026 14h22 Cuiabá, para o app todo) Central de avisos e erros: erro grave
   (consistência: laje sem apoio, viga solta, escada não apoiada) bloqueia o processamento global; erro e aviso vão para
   a Central depois do processamento. Contrato para as frentes em `docs/interface/CENTRAL-AVISOS.md`

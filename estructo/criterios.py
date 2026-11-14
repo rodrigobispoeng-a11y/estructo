@@ -269,6 +269,9 @@ CATALOGO: tuple[DefinicaoCriterio, ...] = (
     DefinicaoCriterio("muros_base_engastada", "Muro integrado: base engastada no topo da sapata em vez de sobre o "
                       "solo (1 sim; 0 sobre o solo, o padrão)", "Pórtico espacial", 0.0, 0.0, 1.0, "adimensional",
                       "D-193, item 3 (engaste só como opção explícita)", _B_ESC, _GLOBAL),
+    DefinicaoCriterio("muros_empuxo_repouso_travado", "Muro integrado: empuxo em repouso (K0 = 1 − sen φ', Jaky) "
+                      "com o topo travado pela laje (1 sim, o padrão; 0 ativo)", "Pórtico espacial", 1.0, 0.0, 1.0,
+                      "adimensional", "Jaky (1944); item 8.50 do MuroCalc (S.7c)", _B_ESC, _GLOBAL),
     DefinicaoCriterio("portico_p1_comprimento", "Pórtico: comprimento do trecho flexível na ponta da viga (P1), em m",
                       "Pórtico espacial", 0.10, 0.01, 1.0, "comprimento",
                       "critério de modelo (medido no CT-D1, TQS V26.8.42, D-188)", ("escritório", "edifício"), _GLOBAL),
@@ -709,6 +712,7 @@ _ELEMENTOS = {
     "muros_kv": ("Análise", "Muros", "Fundações"),
     "muros_kh_relativo": ("Análise", "Muros", "Fundações"),
     "muros_base_engastada": ("Análise", "Muros"),
+    "muros_empuxo_repouso_travado": ("Análise", "Muros"),
     "portico_mola_base_horizontal": ("Análise", "Pilares", "Fundações"),
     "portico_mola_base_torcao": ("Análise", "Pilares", "Fundações"),
     "portico_p1_comprimento": ("Análise", "Vigas", "Pilares"),

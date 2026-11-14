@@ -40,3 +40,13 @@ def test_modelo_de_teste_traz_as_anotacoes_e_cargas():
     assert any(v.dfs == 0.05 for v in tipo.vigas)
     base = edificio_exemplo()
     assert not base.eixos and not any(p.desenhos for p in base.pavimentos)
+
+
+def test_exemplo_traz_os_recursos_recentes():
+    """Pedido de 14/11/2026 06h24: o arquivo de exemplo leva sapatas, viga alavanca, blocos, muro, escada e cubetas."""
+    e = projeto_exemplo().edificios[0]
+    fund = next(p for p in e.pavimentos if p.nome == "Fundação")
+    tipo = next(p for p in e.pavimentos if p.nome == "Tipo")
+    assert {s.tipo for s in fund.sapatas} == {"Isolada", "Divisa", "Associada"}
+    assert fund.vigas_alavanca and fund.blocos and fund.muros and tipo.escadas
+    assert any(l.nervura and l.nervura.vazios for l in tipo.lajes)

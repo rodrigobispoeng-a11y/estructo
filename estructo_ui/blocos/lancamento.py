@@ -169,9 +169,9 @@ class DialogoBloco(QDialog):
             self.tipo = QComboBox()
             for chave, nome in self.TIPOS:
                 self.tipo.addItem(nome, chave)
-            item = self.tipo.model().item(1)             # a sapata ainda não é elemento do modelo
-            item.setEnabled(False)
-            item.setToolTip("A sapata ainda não é elemento do modelo (vem com o lançamento de sapatas)")
+            self.tipo.setItemData(1, "Abre a janela da sapata associada (P.6i2)", Qt.ItemDataRole.ToolTipRole)
+            # P.6i2: escolher a sapata fecha esta janela, e a da sapata associada abre com os mesmos pilares
+            self.tipo.currentIndexChanged.connect(lambda _i: self.tipo.currentData() == "sapata" and self.accept())
             form.addRow("Fundação", self.tipo)
         self.n = QComboBox()
         for n in ar.CATALOGO:

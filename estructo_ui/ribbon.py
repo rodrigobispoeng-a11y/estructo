@@ -305,6 +305,10 @@ ETAPAS: tuple[Etapa, ...] = (
         )),
         AbaRibbon("Fundações", (
             GrupoRibbon("Criar", (_g("modelagem.fundacao", "Fundação", "fundacoes", palavras=("sapata", "bloco", "tubulão")),
+                                  _p("fundacoes.sapata", "Sapata", "sapata",                 # P.6i2
+                                     palavras=("sapata isolada", "sapata de divisa", "sapata associada")),
+                                  _p("fundacoes.viga_alavanca", "Viga alavanca", "viga_alavanca",  # P.6i2
+                                     palavras=("viga de equilíbrio", "divisa")),
                                   _p("fundacoes.estacas", "Inserir estacas", "estacas"),
                                   # 13/11/2026 (Eng. Rodrigo): fundação associada sob vários pilares escolhidos na planta
                                   _p("fundacoes.associar_pilares", "Associar pilares", "pilares_associados",

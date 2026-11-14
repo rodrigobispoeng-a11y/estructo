@@ -109,10 +109,11 @@ def test_pilar_lance_com_a_secao_da_planta_de_cima(importado):
     assert (pa.x, pa.y) == pytest.approx((0.0, 0.0))
     assert pa.nasce_pavimento_id == _pav(e, "Base").id and pa.morre_pavimento_id == _pav(e, "Base").id
     assert [(lc.b, lc.h) for lc in pa.lances] == [pytest.approx((0.40, 0.20))]
-    assert pa.nasce_em == "Pilar, bloco, sapata ou tubulão" and pa.altura_fundacao == pytest.approx(0.60)
+    # D-276 (14/11/2026): sem o bloco do TQS no modelo, o pilar fica «Vinculado no solo»; a HFUN fica na altura_fundacao
+    assert pa.nasce_em == "Vinculado no solo" and pa.altura_fundacao == pytest.approx(0.60)
     assert [p.nome for p in e.pilares] == ["PA", "PB"]          # o bloco P9001 fica fora
     pb = next(p for p in e.pilares if p.nome == "PB")
-    assert pb.nasce_em == "Fundação ou solo"
+    assert pb.nasce_em == "Vinculado no solo"
     assert (pb.x, pb.y) == pytest.approx((5.10, 0.10))           # canto no nó (BASE 0,0) + metade de 20 × 20
 
 

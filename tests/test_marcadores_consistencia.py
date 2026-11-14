@@ -21,7 +21,7 @@ def test_modelo_consistente_sem_marcadores():
 def test_pilar_sem_apoio_pelo_nasce_em():
     e = _modelo()
     tipo, terreo = _pav(e, "Tipo"), _pav(e, "Térreo")
-    # P5 nasce no Tipo em (3; 2), no eixo da V2 (x = 3): "Fundação ou solo" acima da fundação não tem apoio
+    # P5 nasce no Tipo em (3; 2), no eixo da V2 (x = 3): "Vinculado no solo" acima da fundação não tem apoio
     p5 = _pilar(e, "P5", "Tipo", "Cobertura", 3.0, 2.0)
     p5.lances = []
     el.sincronizar_lances(e, p5)
@@ -40,7 +40,7 @@ def test_pilar_sem_apoio_pelo_nasce_em():
     assert not cp.apoio_do_pilar(e, p5)
     # sobre outro pilar: P6 nasce no Tipo sobre o P1, que tem seção no Térreo (a planta logo abaixo)
     p6 = _pilar(e, "P6", "Tipo", "Cobertura", 0.05, 0.10)
-    p6.nasce_em = "Pilar, bloco, sapata ou tubulão"
+    p6.nasce_em = "Pilar, sapata, bloco, tubulão ou cortina"
     assert p6.id not in cp.pilares_sem_apoio(e, tipo)
     p6.x = 2.0                          # longe do P1: nada embaixo
     assert p6.id in cp.pilares_sem_apoio(e, tipo)
@@ -50,7 +50,7 @@ def test_pilar_sem_apoio_pelo_nasce_em():
     assert any(x.chave == f"C-05:{tipo.id}:{p6.id}" for x in _erros(e))
     # P7 nasce no Térreo sobre o P1, que tem seção na Fundação (a planta logo abaixo) mas fica longe: sem apoio
     p7 = _pilar(e, "P7", "Térreo", "Tipo", 4.0, 3.0)
-    p7.nasce_em = "Pilar, bloco, sapata ou tubulão"
+    p7.nasce_em = "Pilar, sapata, bloco, tubulão ou cortina"
     assert cp.pilares_sem_apoio(e, terreo) == [p7.id]
 
 

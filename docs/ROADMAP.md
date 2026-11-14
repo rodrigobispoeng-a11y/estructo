@@ -996,7 +996,9 @@ Dúvidas D-200 a D-219.
 - [x] Q.5a B1 Blévot (2, 3 e 4 estacas); oráculo à mão no teste
 - [ ] Q.5a2 B1: oráculo de bibliografia técnica robusta com página (critério original do Q.5a e do G10B), depois
   da D-208
-- [ ] Q.5b B2 CEB-70 (seções S1 e S2)
+- [x] Q.5b B2 CEB-70 (seções S1 e S2): `blocos/ceb70.py`, um pilar; S1 com M1, altura útil ≤ 1,5·c, As pela flexão
+  de viga e regra de 1/5; S2 com posição (d/2, face por estaca próxima ou bloco alongado), T2, b2 e h2; limite do
+  cortante pendente da D-248 (sem veredito até a resposta); a tela entra no Q.8b
 - [x] Q.5c B3 treliça espacial gerada, um pilar: sub-regiões, nós, bielas, tirantes, solução elástica e por mínimo
   volume de aço; teste B3 = B1 no bloco simétrico (D-200, D-202, D-203); 4 estacas com momento por
   equilíbrio dos nós à mão (geometria de Gomes 2015, que é só conferência); antecipa parte do Q.5d (dois

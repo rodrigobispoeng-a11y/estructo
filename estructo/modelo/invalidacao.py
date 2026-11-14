@@ -92,6 +92,9 @@ def _marcar_documentacao(edificio, dif) -> list[str]:
 
     for entrada in (*dif.criados, *dif.alterados, *dif.apagados):
         if entrada.tipo == "DocumentoDesenho":
+            from estructo.desenho.verificacao import so_verificacao
+            if so_verificacao(entrada.antes, entrada.depois):     # P.7j: verificar não muda o desenho
+                continue
             doc = _objetos(entrada)[-1]
             for v in edificio.vistas_folha:
                 if v.documento_id == entrada.id:

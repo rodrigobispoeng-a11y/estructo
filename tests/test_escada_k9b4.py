@@ -34,8 +34,10 @@ def test_caso_a_espelhos_de_concreto_e_3d():
     assert concreto == pytest.approx([0.195] + [0.175] * 6 + [0.155])
     assert sum(concreto) == pytest.approx(1.40)
     assert esc.volume(e1) == pytest.approx(volume_sem, rel=1e-12)
-    primeiro = min(solidos.solidos_da_escada(ed, e1, tipo.id), key=lambda p: p.z1)
-    assert primeiro.z1 == pytest.approx(1.795)
+    (lisa,) = solidos.solidos_da_escada(ed, e1, tipo.id)      # K.9b7: a lisa é um poliedro só
+    pisos = sorted({round(v[2], 9) for v in lisa.vertices})
+    assert 1.795 in [pytest.approx(z) for z in pisos]                 # o piso do primeiro degrau de concreto
+    assert not any(1.60 + 1e-9 < z < 1.795 - 1e-9 and z > lisa.z0 + 0.12 for z in pisos)
     assert not _erros(proj)
 
 

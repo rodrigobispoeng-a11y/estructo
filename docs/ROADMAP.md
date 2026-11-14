@@ -352,7 +352,50 @@ Nenhuma tela mostra esforço, deslocamento ou reação antes do ADR do solver (G
   - [x] K.9b3 Tela: ferramenta Escada na planta (dois cliques), desenho em planta (degraus, seta de subida), propriedades no painel e captura
 - [x] K.9b4 (pedido de 12/11/2026 09h37, D-116) Degraus acabados: espelho e piso do degrau acabado, camadas sobre os degraus, no piso de partida e no de chegada; primeiro e último espelho de concreto ajustados pelas camadas; painel, planta, 3D e somatório revistos (oráculo à mão); captura
 - [x] K.9b5 (pedido de 12/11/2026 09h38, D-116) Tipo da escada: lisa, plissada, espinha de peixe e em balanço, com explicação de cada tipo no painel (o desenho esquemático passou para o K.9b6); 3D e peso próprio de cada tipo (oráculo à mão); cargas nos apoios: lisa e plissada nas pontas, espinha de peixe pelas pontas da longarina, em balanço como carga linear e torção na viga lateral (resposta de 12/11/2026 09h41), com aviso; captura
+- [x] K.9b7 (pedido de 13/11/2026 12h22) 3D da escada de fundo liso: um poliedro só com o perfil dos degraus em cima e o fundo liso paralelo à linha dos cantos internos, a h/cos α dela (antes, prismas por degrau com o fundo em serra); volume do sólido igual ao da D-115; capturas antes e depois
+- [x] K.9b8 (pedido de 13/11/2026 12h33) 3D da viga inclinada da espinha de peixe e do balanço com fundo reto, um sólido só (antes, um trecho em degrau por degrau); volume igual ao de `volume_da_viga`; plissada conferida (a dobra é o próprio tipo); capturas antes e depois
+- [ ] K.10d (pedido de 13/11/2026 12h34) Escada em balanço: a viga que suporta os degraus é uma viga inclinada lançada entre dois pilares e entra no modelo como viga (pórtico e grelha, com a frente de Análise); lançada de outro jeito, erro de consistência de viga solta no espaço, o mesmo da viga sem pilar
 - [ ] K.9b6 (resto do pedido de 12/11/2026 09h38) Desenho esquemático de cada tipo de escada no painel (corte da lisa, plissada, espinha de peixe e balanço), e campos da viga só ativos na espinha e no balanço; captura
+- [ ] K.10 (pedido de 13/11/2026 12h02) Escada: níveis onde nasce e morre vinculados aos pavimentos e elementos de
+  apoio (viga, pilar, laje ou muro). A entrada dos apoios no modelo de análise é da frente de Análise: viga e muro por
+  elos rígidos (a ligação «Articulada» libera a rotação em torno da aresta), laje como apoio linear na grelha, pilar
+  pontual
+  - [x] K.10a Níveis: `Escada.nivel_inicio` e `Escada.nivel_fim` (`NivelVinculado`, P.6c7d) com `desnivel_inicio` e
+    `desnivel_fim` derivados e vivos; validação (nasce abaixo de onde morre); grupo Níveis no painel
+  - [x] K.10b Apoios: `Escada.apoios` (`ApoioEscada`: elemento, tipo, extremo Início/Fim/Patamar, ligação
+    Articulada/Engastada); validação (o elemento existe, o tipo bate, sem duplicata); apagar o apoio deixa aviso, sem
+    cascata; tabela «Apoios…» no painel com a lista dos elementos das plantas da escada
+  - [ ] K.10c Escolha do elemento de apoio pela planta (clicar no elemento a partir da tabela de apoios; hoje é uma
+    lista); levar os apoios nas cópias (copiar planta, copiar, espelhar) quando o apoio também é copiado
+  - [x] K.10f (pedidos de 13/11/2026 à tarde) Regras de apoio por tipo: «Bloco» entra nos tipos de apoio; C-09 espinha
+    de peixe sem viga, pilar ou bloco no início e no fim («não está apoiada»); C-10 balanço sem pilar no início e no
+    fim (viga «solta no espaço», como a C-04); C-11 lisa ou plissada nascendo em laje fora do modelo VI. Erros graves
+    que não recusam o comando
+  - [x] K.10g (pedidos de 13/11/2026 16h4x) Degraus com ou sem espelho (padrão sem espelho na espinha de peixe e no
+    balanço: placas soltas sobre a viga); no balanço, posição dos degraus em relação à viga e altura da viga ajustada à
+    geometria dos degraus (aumenta e avisa quando não comporta); 3D e capturas
+  - [x] K.10h (pedido de 13/11/2026 ~14h) Fluxo de lançamento: diálogo com o pavimento (ou nível auxiliar) onde nasce e
+    onde morre; clique no elemento de apoio do início (trava o ponto, como na viga); botão direito troca a planta para
+    a de chegada; clique no apoio do fim. Níveis auxiliares no `NivelVinculado`
+  - [x] K.10e (pedido de 13/11/2026 16h42) Botão direito na escada: «Abrir em 3D», janela 3D destacada com caixa de
+    corte só com a escada e os elementos de apoio
+  - [x] K.10j (pedido de 13/11/2026 14h22 Cuiabá) Degraus pelo conforto no lançamento: critérios de Blondel, espelho e
+    piso (categoria Escadas); o número de espelhos que atende às faixas com os dois pontos fixos; fora, aviso
+  - [x] K.10k (pedido de 13/11/2026 14h30 Cuiabá) Espinha de peixe sem espelho: triângulo de concreto entre o fundo
+    de cada placa e o topo da viga (catetos piso e espelho, na largura da viga), no 3D e no volume. A armadura mínima
+    de ligação fica para o detalhamento (K.10k2)
+  - [ ] K.10k2 Detalhamento da espinha de peixe: armadura mínima de ligação da placa com a viga pelo triângulo
+  - [x] K.10l (pedido de 13/11/2026 14h32 Cuiabá) Pisada sempre múltipla de 5 cm; o espelho pode ser quebrado; a
+    sobra da linha de subida vai para a primeira ou a última pisada (ajuste)
+  - [x] K.10m (pedido de 13/11/2026 14h40 Cuiabá) Viga inclinada da escada (espinha e balanço): desnível manual do
+    topo no início e no fim, para pequenos ajustes da geometria
+  - [x] K.10o (pedido de 13/11/2026 14h44 Cuiabá) Espessuras de todas as escadas no painel: degrau (espinha e balanço),
+    dobra (plissada) e lisa, do vértice pisada/espelho à face inferior, na perpendicular; padrão 12 cm
+  - [x] K.10n (pedido de 13/11/2026 14h41–14h42 Cuiabá) Patamar dentro do lance, no editor de geometria da escada: o
+    usuário indica a altura do patamar, o comprimento e a espessura da laje (lisa e plissada)
+  - [ ] K.10n2 Patamar no lance da espinha de peixe e do balanço (viga com trecho horizontal sob o patamar)
+  - [ ] K.10i (revisão do lote K.10) A janela Dados do edifício valida os elementos com nível vinculado antes do OK
+    (hoje mudar a cota pode deixar um muro com H ≤ h sem recusa; a validação acusa depois)
 - [ ] K.9d (pedido de 12/11/2026 09h26; depois do G04 e do "fora do plano" do K.3d) Escadas especiais por MEF: lance em balanço com viga central, escada em L/U com patamar e helicoidal, modeladas em cascas (degraus como sólidos ou nervuras), com deslocamentos e esforços de casca (N11, M11...) na vista analítica: escala por faixas, valor no cursor, eixos locais, deformada com ampliação e marcadores com rótulo (a apresentação junta-se ao K.5b). Nenhum resultado na tela antes do oráculo independente (escada helicoidal com solução analítica de livro, balanço e L conferidos à mão). Referência visual (imagens de terceiros, fora do repositório) em `estructo/privado/REF-ESCADAS` da pasta do projeto
 - [ ] K.8 [validação] Aceite parcial do G05 (gerador e ações; vento fica para depois do G04). Exceção à regra de gate completo, a decidir pelo Eng. Rodrigo (G00-ACEITE seção 4)
 
@@ -654,6 +697,12 @@ dos apps da família como referência de aceite. Só DXF até o ADR da bibliotec
   - [x] P.6c7b Etapas construtivas do muro (D-193 item 5, S.7g da Análise): `EtapaMuro` (nome, travado pela laje,
     altura do aterro, sobrecarga, NA, situação; None herda da anterior) em `Muro.etapas` (vazia = etapa única
     travada), `etapas_efetivas`, validação, arquivo e tabela "Etapas…" no painel com desfazer
+  - [x] P.6c7c γsat padrão como critério (D-271)
+  - [x] P.6c7d (pedido de 13/11/2026 11h59) Níveis do muro vinculados aos pavimentos: tipo comum `NivelVinculado`
+    (pavimento, desnível) e `cota()` em `estructo/modelo/niveis.py`; `Muro.nivel_topo` e `Muro.nivel_base` (fundo da
+    base, sem o dente) com `dfs` e `altura` derivados e vivos (`sincronizar_niveis` nos comandos do elemento, no
+    desfazer/refazer, nos Dados do edifício e na abertura); exceção H.3 por ocorrência quando o derivado varia; grupo
+    Níveis no painel com as cotas só leitura; D-272 (alvo repetido visto de pavimento único)
   - [ ] P.6c8 Dimensionamento do muro no processamento (motor do MuroCalc: empuxo, estabilidade, flexão das partes do L
     pela NBR 6118; As por face → arranjo pelas bitolas disponíveis do critério bitolas_disponiveis), com oráculo do
     MuroCalc/livro; acrescenta os dados que o P.6c7 não modela (inclinação do aterro β, solo à frente e passivo,
@@ -691,6 +740,38 @@ dos apps da família como referência de aceite. Só DXF até o ADR da bibliotec
   - [ ] P.6g3 Aplicação Escada no editor, aberta pela escada escolhida, com reconciliação quando o modelo muda
   - [ ] P.6g4 Plissada, espinha de peixe e balanço, quando houver referência
   - [ ] P.6g5 [validação] Comparação com a prancha do escritório nas tolerâncias da D-149
+- [ ] P.6h (pedido de 13/11/2026 12h00) Cortina de estacas como elemento novo, com o motor `murocalc/cortina` do
+  MuroCalc (só leitura); nível do topo e da escavação vinculados aos pavimentos pelo `NivelVinculado` do P.6c7d
+  - [ ] P.6h1 Domínio e lançamento: linha como o muro; tipologia espaçada, justaposta ou secante; diâmetro;
+    espaçamento; nível do topo e nível da escavação por `NivelVinculado`; integrado ao pórtico sim/não; empuxo pelo
+    `empuxo_efetivo`
+  - [ ] P.6h2 Dimensionamento: a ficha e a armadura saem do motor e aparecem nas propriedades como resultado, só leitura
+  - [ ] P.6h3 Detalhamento e desenho
+  - [ ] P.6h4 [validação] Comparação com o MuroCalc
+- [ ] P.6i (pedido do coordenador de 13/11/2026 16h48, vindo da frente de Blocos: a «Sapata associada» do botão
+  Associar pilares está bloqueada porque a sapata não é elemento do modelo) Sapata isolada, associada e com viga
+  alavanca como elementos do modelo, no padrão do bloco (Q.2b1/Q.2b2). Domínio combinado com a frente de Blocos
+  (mesma ligação pilar → fundação, arranques e cargas na base dos pilares; esforços pelo `ArranquePilar`)
+  - [ ] P.6i1 Domínio: `Sapata` (origem, ângulo, contorno da base, alturas h0/h1, pilares que nascem nela, fck/fyk/
+    cobrimento None = os do edifício) e `VigaAlavanca` (sapata de divisa, sapata/pilar de equilíbrio, seção);
+    arquivo de projeto, comandos de domínio (criar, alterar, apagar, desfazer), validação e consistência (pilar que
+    nasce em sapata sem sapata embaixo = C-05), sem Qt
+    Combinado com Blocos (13/11 16h49): `Sapata.pilares: list[str]` como `BlocoEstacas.pilares`; a checagem de
+    `pilares_em_blocos` (validar) passa a juntar blocos e sapatas («pilar já ligado a outra fundação»); função
+    `fundacao_do_pilar(pav, pilar_id)` procurando em `pav.blocos` e `pav.sapatas`; avisar Blocos quando mesclar, para
+    liberar «Sapata associada» no Associar pilares (`DialogoBloco`, `_pilares_para_fundacao`, `_inserir_bloco`)
+  - [ ] P.6i2 Lançamento na planta de fundação: janela com prévia e cotas, seleção de pilares, Enter ou botão direito
+    insere; sapata associada pela seleção de dois ou mais pilares (libera o «Sapata associada» do Associar pilares);
+    viga alavanca pela escolha da sapata de divisa e do pilar de equilíbrio
+  - [ ] P.6i3 3D e planta (sólidos, cotas, hachura) e propriedades; dimensionamento pelo motor do SapataCalc (P.6a)
+    com as armaduras como resultado, só leitura; liga ao P.6a3b (editor da sapata) pela sapata escolhida
+- [ ] P.13 (regra do Eng. Rodrigo de 13/11/2026 14h22 Cuiabá, para o app todo) Central de avisos e erros: erro grave
+  (consistência: laje sem apoio, viga solta, escada não apoiada) bloqueia o processamento global; erro e aviso vão para
+  a Central depois do processamento. Contrato para as frentes em `docs/interface/CENTRAL-AVISOS.md`
+  - [x] P.13a Formato comum `estructo/avisos.py` (`Aviso`: código, gravidade, mensagem, elemento, origem, planta,
+    ponto; `Central` por origem; erro grave bloqueia), conversor da consistência e aviso de conforto das escadas
+  - [ ] P.13b Painel da Central (lista filtrável; clique seleciona o elemento e vai à planta; marcadores)
+  - [ ] P.13c Processar: junta as listas das frentes, recusa com erro grave e grava a Central no registro
 - [ ] P.7 Pranchas de armação com os detalhes editados (G11A, G.6)
   - [x] P.7.0 [validação] Proposta em `docs/desenho/PROPOSTA-PRANCHAS-P7.md` (D-262 a D-265). VALIDADO por Eng.
     Rodrigo em 13/11/2026 (23h13 de 12/11 em Cuiabá): detalhes gravados no projeto com vistas vivas na folha, carimbo
@@ -742,7 +823,8 @@ dos apps da família como referência de aceite. Só DXF até o ADR da bibliotec
   - [x] P.14a Catálogo (FABNER e ENCHTRE da instalação do TQS + tamanhos próprios do usuário), critérios de
     espaçamento por tipo de laje (D-320), Distribuir enchimentos (lajes escolhidas, Enter ou botão direito), Inserir
     cubeta, Apagar enchimentos da laje; cada cubeta é objeto da planta (seleção, arrasto, Mover, Delete, Ctrl+Z)
-  - [ ] P.14b Cubetas no 3D e nas fôrmas (DXF), inspector com posição e tamanho, copiar e espelhar cubetas
+  - [x] P.14b1 Cubetas no 3D (capa, nervuras e vazios; EPS opaco, cubeta recuperável transparente), inspector com posição e tamanho pelo comando de domínio, copiar e espelhar cubetas dentro da laje
+  - [ ] P.14b2 Cubetas no DXF da planta de fôrmas: entram com o exportador da planta (P.7l); as figuras "Cubeta" já estão no esquema de plotagem (contorno e face interna)
   - [x] P.14c Peças menores nas bordas pelo fabricante (D-320, resposta de 13/11/2026 16h50): meia cubeta (Atex),
     só inteiras (Impacto/PavPlus), recorte livre do EPS da treliçada
   - [x] P.14d Nervuras transversais das lajes unidirecionais (pedido de 13/11/2026 16h56 e 16h58): a primeira no meio

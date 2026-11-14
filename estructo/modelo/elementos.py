@@ -21,6 +21,7 @@ from typing import Any
 
 from estructo.geometria import poligonos as pg
 from estructo.modelo.formas_nervura import FormaNervura, validar_forma
+from estructo.modelo.niveis import NivelVinculado
 
 
 def _novo_id() -> str:
@@ -50,10 +51,21 @@ TIPOS_LAJE = ("Maciça", "Nervurada", "Treliçada")
 # espessura constante (espelhos e pisos); espinha de peixe: viga central inclinada e degraus em balanço dos dois lados;
 # em balanço: viga lateral inclinada e degraus em balanço de um lado.
 TIPOS_ESCADA = ("Lisa", "Plissada", "Espinha de peixe", "Balanço")
+# K.10b (pedido de 13/11/2026 12h02; contrato com a frente de Análise): apoios da escada
+TIPOS_APOIO_ESCADA = ("Viga", "Pilar", "Laje", "Muro", "Bloco")   # K.10f: a escada também nasce num bloco
+
+
+def tipo_de_apoio(tipo_do_elemento: str) -> str:
+    """K.10f: nome do tipo de apoio da escada a partir do tipo do elemento (`comandos.localizar`)."""
+    return {"BlocoEstacas": "Bloco"}.get(tipo_do_elemento, tipo_do_elemento)
+EXTREMOS_APOIO_ESCADA = ("Início", "Fim", "Patamar")
+LIGACOES_APOIO_ESCADA = ("Articulada", "Engastada")
 LADOS_VIGA_ESCADA = ("Esquerdo", "Direito")
+AJUSTES_PISO = ("Último", "Primeiro")          # K.10l: o piso que fica com a sobra da linha de subida
 # Conforto do degrau pela fórmula de Blondel, 2e + p (decisão do Eng. Rodrigo em 12/11/2026 14h59), sobre o degrau
 # acabado; faixa padrão a da NBR 9050 (rotas acessíveis, escadas), de 0,63 a 0,65 m, até a resposta sobre a faixa (D-116)
-BLONDEL_MIN, BLONDEL_MAX = 0.63, 0.65   # m
+BLONDEL_MIN, BLONDEL_MAX = 0.63, 0.65   # m; padrões dos critérios escadas_blondel_* (K.10j); a verificação com o critério
+# do projeto vai para a Central de avisos depois do processamento (P.13)
 ESPESSURA_MINIMA_PLISSADA = 0.12   # m, decisão do Eng. Rodrigo em 12/11/2026 14h58 (D-116)     # lado da viga do balanço, olhando do pé para o topo
 TIPOS_ELEMENTO = ("Pilar", "Viga", "Laje", "Abertura")
 NATUREZAS_CARGA = ("Permanente", "Variável")
@@ -288,6 +300,19 @@ class Laje:
 
 
 @dataclass
+class ApoioEscada:
+    """K.10b (pedido de 13/11/2026 12h02; contrato com a frente de Análise): um apoio da escada. `elemento_id` é o id
+    do elemento de apoio; `tipo` "Viga", "Pilar", "Laje" ou "Muro" (tem de bater com o elemento); `extremo` "Início"
+    (pé), "Fim" (topo) ou "Patamar"; `ligacao` "Articulada" (padrão) ou "Engastada". Como entram no modelo de análise
+    (frente de Análise): viga e muro por elos rígidos, a articulada liberando a rotação em torno da aresta; laje como
+    apoio linear na grelha; pilar pontual."""
+    elemento_id: str = ""
+    tipo: str = "Viga"
+    extremo: str = "Início"
+    ligacao: str = "Articulada"
+
+
+@dataclass
 class Escada:
     """K.9b (D-113, D-115): lance de escada como elemento próprio da planta. `pontos` é a linha de subida em planta, do pé
     ao topo do lance, no meio da largura (m). As cotas do pé e do topo são desníveis em relação à cota da planta,
@@ -299,7 +324,9 @@ class Escada:
     id: str = field(default_factory=_novo_id)
     pontos: list[tuple[float, float]] = field(default_factory=list)       # m, do pé ao topo
     largura: float = 1.20              # m
-    espessura: float = 0.10            # m, perpendicular à rampa
+    # K.10o (pedido de 13/11/2026 14h44, padrão 12 cm): lisa, do vértice pisada/espelho ao fundo, na perpendicular;
+    # plissada, a da dobra; espinha de peixe e balanço, a do degrau (placa)
+    espessura: float = 0.12            # m
     espelho: float = 0.175             # m
     piso: float = 0.28                 # m
     desnivel_inicio: float = 0.0       # m, do pé, positivo para baixo da cota da planta
@@ -316,6 +343,30 @@ class Escada:
     viga_b: float = 0.20
     viga_h: float = 0.40
     lado_viga: str = "Esquerdo"
+    # K.10g (pedidos de 13/11/2026 16h4x): degraus com espelho (bloco maciço e × p) ou sem (placa h solta sobre a viga);
+    # None = o padrão do tipo (sem espelho na espinha de peixe e no balanço). No balanço, `posicao_degraus` (m, ≥ 0) é
+    # quanto o topo da viga passa acima do topo de cada degrau no começo dele; a viga sobe para comportar os degraus.
+    degraus_com_espelho: bool | None = None
+    posicao_degraus: float = 0.0
+    # K.10l (pedido de 13/11/2026 14h32): `piso` é o dos degraus normais (múltiplo de 5 cm no lançamento); a sobra da
+    # linha de subida vai para o primeiro ou o último piso (`escadas.pisos`)
+    ajuste_piso: str = "Último"
+    # K.10m (pedido de 13/11/2026 14h40): ajuste manual da viga inclinada da espinha e do balanço, desnível do topo no
+    # início (pé) e no fim (topo) em m, positivo para baixo (como o das vigas), linear entre as pontas
+    viga_desnivel_inicio: float = 0.0
+    viga_desnivel_fim: float = 0.0
+    # K.10n (pedido de 13/11/2026 14h41–14h42): patamar no meio do lance. Altura (m, do piso acabado de partida, num
+    # degrau: múltiplo do espelho; None = sem patamar), comprimento ao longo da linha e espessura da laje dele
+    patamar_altura: float | None = None
+    patamar_comprimento: float = 1.20
+    patamar_espessura: float = 0.12
+    # K.10a (pedido de 13/11/2026 12h02): níveis onde a escada nasce (pé) e morre (topo), vinculados a um pavimento
+    # (`estructo.modelo.niveis`); definidos, `desnivel_inicio` e `desnivel_fim` são derivados. None = os desníveis
+    # continuam dados do usuário, como antes
+    nivel_inicio: NivelVinculado | None = None
+    nivel_fim: NivelVinculado | None = None
+    # K.10b: elementos em que a escada se apoia (a entrada no modelo de análise é da frente de Análise)
+    apoios: list[ApoioEscada] = field(default_factory=list)
     revisao: int = 0
     excecoes: dict[str, dict[str, Any]] = field(default_factory=dict)   # H.3
 
@@ -922,7 +973,27 @@ def construir_abertura(dados: dict[str, Any], construir) -> Abertura:
 
 
 def construir_escada(dados: dict[str, Any], construir) -> Escada:
-    return construir(Escada, _cargas_do_arquivo(_geometria_do_arquivo(dados), construir), "escada")
+    """K.10: os níveis viram `NivelVinculado` e os apoios `ApoioEscada` (construtor estrito); arquivo anterior sem os
+    campos abre como antes (sem vínculo e sem apoios)."""
+    from estructo.modelo.niveis import nivel_do_dicionario
+    bruto = _cargas_do_arquivo(_geometria_do_arquivo(dados), construir)
+    if isinstance(bruto, dict):
+        for campo in ("nivel_inicio", "nivel_fim"):
+            if isinstance(bruto.get(campo), dict):
+                bruto[campo] = nivel_do_dicionario(bruto[campo], construir, campo)
+        if isinstance(bruto.get("apoios"), list):
+            bruto["apoios"] = [construir(ApoioEscada, x, f"apoios[{i}]") if isinstance(x, dict) else x
+                               for i, x in enumerate(bruto["apoios"])]
+    return construir(Escada, bruto, "escada")
+
+
+def apoio_do_dicionario(dados: Any) -> Any:
+    """K.10b: dicionário (parâmetro do MCP) vira `ApoioEscada`; com campo desconhecido fica como está (a validação
+    acusa)."""
+    from dataclasses import fields as campos
+    if isinstance(dados, dict) and set(dados) <= {f.name for f in campos(ApoioEscada)}:
+        return ApoioEscada(**dados)
+    return dados
 
 
 def construir_bloco(dados: dict[str, Any], construir) -> BlocoEstacas:
@@ -1526,7 +1597,8 @@ def _consistencia_geometrica(edificio, base: str) -> list:
     from estructo.modelo import AVISO, ERRO, Problema
     from estructo.modelo import consistencia_planta as cp
     indices = {pav.id: k for k, pav in enumerate(edificio.pavimentos)}
-    grupo = {"C-01": "pilares", "C-02": "vigas", "C-03": "lajes", "C-04": "vigas", "C-05": "pilares", "C-06": "vigas", "C-08": "lajes"}
+    grupo = {"C-01": "pilares", "C-02": "vigas", "C-03": "lajes", "C-04": "vigas", "C-05": "pilares", "C-06": "vigas", "C-08": "lajes",
+             "C-09": "escadas", "C-10": "escadas", "C-11": "escadas"}   # K.10f: apoios da escada por tipo
     p: list = []
     for m in cp.ocorrencias(edificio):
         if m.codigo not in grupo:
@@ -1639,6 +1711,32 @@ def validar_escada(e: Escada, base: str) -> list:
                                                       f"{ESPESSURA_MINIMA_PLISSADA * 100:g} cm de espessura."))
     elif e.tipo == "Balanço" and e.lado_viga not in LADOS_VIGA_ESCADA:
         p.append(Problema(ERRO, f"{base}.lado_viga", f"{nome}: lado da viga deve ser Esquerdo ou Direito."))
+    elif getattr(e, "degraus_com_espelho", None) not in (None, True, False):
+        p.append(Problema(ERRO, f"{base}.degraus_com_espelho", f"{nome}: degraus com espelho deve ser sim, não ou o "
+                                                                "padrão do tipo."))
+    elif not all(_finito(getattr(e, c, 0.0)) for c in ("viga_desnivel_inicio", "viga_desnivel_fim")):
+        campo = "viga_desnivel_inicio" if not _finito(getattr(e, "viga_desnivel_inicio", 0.0)) else "viga_desnivel_fim"
+        p.append(Problema(ERRO, f"{base}.{campo}", f"{nome}: os desníveis da viga devem ser números."))
+    elif (e.tipo == "Espinha de peixe" and (getattr(e, "viga_desnivel_inicio", 0.0) or getattr(e, "viga_desnivel_fim", 0.0))
+          and (escadas.com_espelho(e) or min(escadas.desniveis_da_viga(e)) < -1e-9)):
+        # K.10m (revisão; D-274): na espinha a viga leva os degraus. Sem espelho, o desnível para baixo alonga a
+        # ligação (trapézio); para cima a viga entraria nas placas. Com espelho (maciços) os degraus ficariam soltos
+        p.append(Problema(ERRO, f"{base}.viga_desnivel_inicio", f"{nome}: na espinha de peixe o desnível da viga só "
+                                                                 "vale para baixo e com degraus sem espelho (a ligação "
+                                                                 "acompanha a viga)."))
+    elif getattr(e, "patamar_altura", None) is not None and not (
+            _positivo(e.patamar_altura) and _positivo(getattr(e, "patamar_comprimento", 0.0))
+            and _positivo(getattr(e, "patamar_espessura", 0.0))):
+        p.append(Problema(ERRO, f"{base}.patamar_altura", f"{nome}: altura, comprimento e espessura do patamar devem ser "
+                                                           "números positivos."))
+    elif getattr(e, "patamar_altura", None) is not None and e.tipo not in ("Lisa", "Plissada"):
+        p.append(Problema(ERRO, f"{base}.patamar_altura", f"{nome}: o patamar no lance vale por enquanto na lisa e na "
+                                                           "plissada."))
+    elif getattr(e, "ajuste_piso", "Último") not in escadas.AJUSTES_PISO:
+        p.append(Problema(ERRO, f"{base}.ajuste_piso", f"{nome}: o piso de ajuste deve ser o primeiro ou o último."))
+    elif not (_finito(getattr(e, "posicao_degraus", 0.0)) and getattr(e, "posicao_degraus", 0.0) >= 0):
+        p.append(Problema(ERRO, f"{base}.posicao_degraus", f"{nome}: a posição dos degraus em relação à viga deve ser "
+                                                            "um número de 0 para cima."))
     elif not all(_finito(getattr(e, c, 0.0)) and getattr(e, c, 0.0) >= 0
                  for c in ("camada_degraus", "camada_pe", "camada_topo")):
         p.append(Problema(ERRO, f"{base}.camada_degraus", f"{nome}: as camadas devem ser números de 0 para cima."))
@@ -1646,15 +1744,49 @@ def validar_escada(e: Escada, base: str) -> list:
         n = escadas.numero_de_espelhos(e)
         subida = escadas.subida_acabada(e)
         if n < 1 or abs(n * e.espelho - subida) > escadas.TOL_DESNIVEL:
-            p.append(Problema(ERRO, f"{base}.espelho", f"{nome}: espelhos de {e.espelho * 100:g} cm não fecham o desnível "
-                                                        f"acabado de {subida:.3f} m ({subida / e.espelho:.2f} espelhos)."))
+            def v(x, casas):
+                return f"{x:.{casas}f}".replace(".", ",")
+            p.append(Problema(ERRO, f"{base}.espelho", f"{nome}: espelhos de {v(e.espelho * 100, 1)} cm não fecham o "
+                                                        f"desnível acabado de {v(subida, 3)} m "
+                                                        f"({v(subida / e.espelho, 2)} espelhos)."))
+        elif getattr(e, "patamar_altura", None) is not None and (
+                abs(round(e.patamar_altura / e.espelho) * e.espelho - e.patamar_altura) > escadas.TOL_DESNIVEL
+                or escadas.indice_do_patamar(e) is None):
+            def v2(x):
+                return f"{x:.3f}".replace(".", ",")
+            p.append(Problema(ERRO, f"{base}.patamar_altura", f"{nome}: o patamar a {v2(e.patamar_altura)} m não fica no "
+                                                               f"topo de um degrau do lance (múltiplo do espelho, de "
+                                                               f"{v2(e.espelho)} a {v2((n - 1) * e.espelho)} m)."))
+        elif escadas.indice_do_patamar(e) is not None and e.patamar_comprimento < float(e.piso) - 1e-9:
+            # revisão do K.10n: patamar mais curto que o piso não é patamar (e a laje sob ele afinaria)
+            p.append(Problema(ERRO, f"{base}.patamar_comprimento", f"{nome}: o patamar precisa ser pelo menos do "
+                                                                    "tamanho do piso."))
+        elif (escadas.indice_do_patamar(e) is not None
+              and escadas.comprimento(e) - e.patamar_comprimento < (n - 2) * 0.05):
+            p.append(Problema(ERRO, f"{base}.patamar_comprimento", f"{nome}: a linha de subida não comporta o patamar e "
+                                                                    f"os {n - 2} pisos."))
         elif n >= 2 and min(escadas.espelhos_de_concreto(e)) <= 1e-6:
             p.append(Problema(ERRO, f"{base}.camada_degraus", f"{nome}: com essas camadas o primeiro ou o último espelho "
                                                                "de concreto fica sem altura."))
-        elif not p and _positivo(e.piso) and n > 1 and abs(escadas.comprimento(e) - (n - 1) * e.piso) > escadas.TOL_PISO:
-            p.append(Problema(AVISO, f"{base}.pontos", f"{nome}: linha de subida de {escadas.comprimento(e):.3f} m, "
-                                                        f"diferente de {n - 1} pisos de {e.piso * 100:g} cm "
-                                                        f"({(n - 1) * e.piso:.3f} m)."))
+        elif (not p and _positivo(e.piso) and n > 2 and abs(escadas.comprimento(e) - (n - 1) * e.piso) > escadas.TOL_PISO
+              and escadas.ajuste_do_piso(e) is None):
+            # K.10l: a sobra vai para o piso de ajuste; só avisa quando a linha não comporta os n − 2 pisos normais
+            def vv(x, casas):
+                return f"{x:.{casas}f}".replace(".", ",")
+            p.append(Problema(AVISO, f"{base}.pontos", f"{nome}: linha de subida de {vv(escadas.comprimento(e), 3)} m não "
+                                                        f"comporta {n - 2} pisos de {vv(e.piso * 100, 1)} cm e o de "
+                                                        "ajuste; os pisos ficam divididos igualmente."))
+    if (not any(x.severidade == ERRO for x in p) and e.tipo == "Balanço" and _positivo(e.espelho)
+            and _positivo(e.piso) and escadas.altura_minima_da_viga(e) > float(e.viga_h) + 1e-9):
+        def cm(v):
+            return f"{v * 100:.1f}".replace(".", ",")
+        p.append(Problema(AVISO, f"{base}.viga_h", f"{nome}: a viga de h = {cm(float(e.viga_h))} cm não comporta os "
+                                                    f"degraus; altura aumentada para {cm(escadas.altura_da_viga(e))} cm."))
+    if (not any(x.severidade == ERRO for x in p) and e.tipo == "Balanço"
+            and max(escadas.desniveis_da_viga(e)) > float(getattr(e, "posicao_degraus", 0.0) or 0.0) + 1e-9):
+        # D-274: o desnível para baixo maior que a posição dos degraus põe o topo da viga abaixo do topo deles
+        p.append(Problema(AVISO, f"{base}.viga_desnivel_inicio", f"{nome}: com o desnível, o topo da viga fica abaixo "
+                                                                  "do topo dos degraus em parte do lance."))
     if not any(x.severidade == ERRO for x in p) and _positivo(e.espelho) and _positivo(e.piso):
         blondel = 2 * e.espelho + e.piso
         if not BLONDEL_MIN - 1e-6 <= blondel <= BLONDEL_MAX + 1e-6:

@@ -160,6 +160,9 @@ _GLOBAL = ("análise global (esforços)", "estabilidade global (γz)")
 _GRELHA = ("análise global (esforços)", "dimensionamento de lajes", "verificação de flechas")
 _BLOCOS = ("dimensionamento de blocos",)
 _B_ESC = ("escritório", "edifício", "elemento")
+# P.6c7c: o empuxo de terra é um caso permanente montado pela Análise (D-193) e entra no dimensionamento do muro
+_MUROS = ("análise global (esforços)", "dimensionamento de muros")
+_ESCADAS = ("verificação de conforto das escadas",)
 _ENCH_ESC = ("escritório", "edifício", "pavimento", "elemento")   # P.14: por laje, se preciso
 
 CATALOGO: tuple[DefinicaoCriterio, ...] = (
@@ -454,6 +457,29 @@ CATALOGO: tuple[DefinicaoCriterio, ...] = (
                       20.0, 8.0, 40.0, "adimensional", "preferência do engenheiro (9.4.2.5)", _B_ESC, _BLOCOS),
     DefinicaoCriterio("blocos_phi_d_linha", "Blocos: bitola para a cota do tirante d' (mm)", "Blocos sobre estacas",
                       25.0, 8.0, 40.0, "adimensional", "D-202 (barras sobre as cabeças das estacas)", _B_ESC, _BLOCOS),
+    # Muros de arrimo (P.6c7c; decisão do Eng. Rodrigo de 13/11/2026 na D-271: 20 kN/m³, mas configurável). Vale
+    # quando o γsat do edifício e o do muro estão vazios (`estructo.modelo.empuxo`); só entra no cálculo com NA.
+    DefinicaoCriterio("muros_gama_sat", "Muros: γsat padrão do aterro", "Muros de arrimo", 20.0, 10.0, 30.0,
+                      "peso_especifico", "Godoy (1972), areia medianamente compacta; D-271", _B_ESC, _MUROS),
+    # K.10j (pedido do Eng. Rodrigo de 13/11/2026 14h22 Cuiabá): conforto da escada. O lançamento escolhe o número de
+    # degraus que atende a estas faixas; fora delas, aviso. Blondel 2e + p de 63 a 65 cm (decisão da D-116); espelho e
+    # piso pela NBR 9050:2020, item 6.8.2 (faixas como padrão; o código de obras local pode pedir outras).
+    DefinicaoCriterio("escadas_blondel_min", "Escadas: conforto 2e + p mínimo", "Escadas", 0.63, 0.55, 0.70,
+                      "comprimento", "Blondel; D-116 (decisão de 12/11/2026)", _B_ESC, _ESCADAS),
+    DefinicaoCriterio("escadas_blondel_max", "Escadas: conforto 2e + p máximo", "Escadas", 0.65, 0.55, 0.70,
+                      "comprimento", "Blondel; D-116 (decisão de 12/11/2026)", _B_ESC, _ESCADAS),
+    DefinicaoCriterio("escadas_espelho_min", "Escadas: espelho mínimo", "Escadas", 0.16, 0.10, 0.25,
+                      "dimensao_secao", "NBR 9050:2020, 6.8.2", _B_ESC, _ESCADAS),
+    DefinicaoCriterio("escadas_espelho_max", "Escadas: espelho máximo", "Escadas", 0.18, 0.10, 0.25,
+                      "dimensao_secao", "NBR 9050:2020, 6.8.2", _B_ESC, _ESCADAS),
+    DefinicaoCriterio("escadas_piso_min", "Escadas: piso mínimo", "Escadas", 0.28, 0.20, 0.40,
+                      "dimensao_secao", "NBR 9050:2020, 6.8.2", _B_ESC, _ESCADAS),
+    DefinicaoCriterio("escadas_piso_max", "Escadas: piso máximo", "Escadas", 0.32, 0.20, 0.40,
+                      "dimensao_secao", "NBR 9050:2020, 6.8.2", _B_ESC, _ESCADAS),
+    # K.10l (pedido de 13/11/2026 14h32 Cuiabá): a pisada do lançamento é sempre múltipla deste módulo; a sobra da
+    # linha de subida vai para a primeira ou a última pisada
+    DefinicaoCriterio("escadas_modulo_piso", "Escadas: módulo da pisada", "Escadas", 0.05, 0.005, 0.10,
+                      "dimensao_secao", "decisão do Eng. Rodrigo de 13/11/2026 (K.10l)", _B_ESC, _ESCADAS),
     # K.3d4: a folga fixa de 2 cm (D-56/K.3) vira critério; vale também para a vizinha da mesa da seção T no pórtico
     DefinicaoCriterio("grelha_folga_laje_viga",
                       "Grelha: folga além da meia largura da viga em que a ponta da barra de laje ainda liga nela",
@@ -718,6 +744,10 @@ _ELEMENTOS = {
                                    "blocos_metodo_reacoes", "blocos_estacas_sem_tracao", "blocos_solucao_trelica",
                                    "blocos_tirantes", "blocos_momento_nao_absorvido")},
     "bitolas_disponiveis": ("Armações", "Preferências do usuário"),   # P.8a
+    "muros_gama_sat": ("Muros",),                                      # P.6c7c
+    **{c: ("Escadas",) for c in ("escadas_blondel_min", "escadas_blondel_max", "escadas_espelho_min",
+                                 "escadas_espelho_max", "escadas_piso_min", "escadas_piso_max",
+                                 "escadas_modulo_piso")},   # K.10j, K.10l
 }
 CATALOGO = tuple(DefinicaoCriterio(**{**d.__dict__, "elementos": _ELEMENTOS.get(d.chave, ("Gerais",))})
                  for d in CATALOGO)
@@ -761,6 +791,8 @@ ETAPA_DO_RESULTADO = {
     "dimensionamento de lajes": 5,
     "verificação de flechas": 5,
     "dimensionamento de blocos": 5,
+    "dimensionamento de muros": 5,          # P.6c7c
+    "verificação de conforto das escadas": 5,   # K.10j: aviso na Central de avisos depois do processamento
     "detalhamento de armaduras": 6,
 }
 

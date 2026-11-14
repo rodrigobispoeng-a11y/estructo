@@ -836,6 +836,36 @@ def redistribuir(edificio, pav_id: str, laje) -> None:
                           pilares, n.justapostas)
 
 
+def alterar_nervura(edificio, laje_ids: Iterable[str], capa: float | None = None, angulo: float | None = None):
+    """P.11a: capa (m) e ângulo das vigotas (graus, do x da planta ao x da fôrma, anti-horário) da laje nervurada ou
+    treliçada, pelo painel. A capa refaz a espessura (capa + altura da fôrma, D-99). O ângulo novo refaz a distribuição
+    dos enchimentos com os critérios guardados; os grupos de vigotas justapostas, que eram paralelos às vigotas antigas,
+    saem (a recusa da linha não paralela, `definir_justapostas`, valeria para eles). Laje sem fôrma é ignorada."""
+    from estructo.modelo import comandos as cm
+    if capa is not None and not (isinstance(capa, (int, float)) and math.isfinite(capa) and capa > 0):
+        raise cm.ComandoRecusado("a capa da laje precisa ser maior que zero")
+    if angulo is not None and not (isinstance(angulo, (int, float)) and math.isfinite(angulo)):
+        raise cm.ComandoRecusado("o ângulo das vigotas precisa ser um número")
+    alterados = []
+    for laje_id in dict.fromkeys(laje_ids):
+        pav_id, laje = _laje(edificio, laje_id)
+        n = laje.nervura
+        if n is None:
+            continue
+        depois = copy.deepcopy(laje)
+        d = depois.nervura
+        if capa is not None:
+            d.capa = float(capa)
+            depois.espessura = round(float(capa) + d.forma.altura, 9)
+        if angulo is not None and abs(float(angulo) - n.angulo) > 1e-9:
+            d.angulo = float(angulo)
+            d.justapostas = []
+            if n.vazios or n.distribuicao:
+                redistribuir(edificio, pav_id, depois)
+        alterados.append(cm.Entrada(laje_id, "Laje", pav_id, antes=copy.deepcopy(laje), depois=depois))
+    return cm.Diferenca(f"Alterar a nervura de {len(alterados)} laje(s)", edificio.id, alterados=tuple(alterados))
+
+
 def _paralela(p1: Ponto, p2: Ponto, angulo: float, tolerancia: float = 2.0) -> bool:
     direcao = math.degrees(math.atan2(p2[1] - p1[1], p2[0] - p1[0]))
     d = (direcao - angulo) % 180.0

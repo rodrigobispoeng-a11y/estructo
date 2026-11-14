@@ -1710,7 +1710,9 @@ class JanelaPrincipal(QMainWindow):
                                    [vol_ui.AtributosVolumetria(o, self._pavimento_do_objeto(o)) for o in objetos],
                                    objetos[0].nome)
             return
-        for classe, descricao, atributos in ((Laje, jel.DESCRICAO_LAJE, jel.AtributosLaje),
+        laje_com_forma = bool(objetos) and all(isinstance(o, Laje) and o.nervura is not None for o in objetos)
+        for classe, descricao, atributos in ((Laje, jel.DESCRICAO_LAJE_NERVURADA if laje_com_forma     # P.11a
+                                              else jel.DESCRICAO_LAJE, jel.AtributosLaje),
                                              (Abertura, jel.DESCRICAO_ABERTURA, jel.AtributosAbertura),
                                              (FuroViga, jel.DESCRICAO_FURO_VIGA, jel.AtributosFuroViga)):
             if objetos and all(isinstance(o, classe) for o in objetos):      # J.3: lajes e aberturas no painel
@@ -4331,6 +4333,11 @@ class JanelaPrincipal(QMainWindow):
 
     def _aplicar_propriedades(self, alteracoes: dict) -> None:
         objetos = self.inspector.objetos
+        nervura = {k: alteracoes[k] for k in jel.CAMPOS_NERVURA if k in alteracoes}
+        if nervura and objetos and all(isinstance(o, jel.AtributosLaje) for o in objetos):    # P.11a: pelo domínio
+            alteracoes = {k: v for k, v in alteracoes.items() if k not in nervura}
+            if not self._aplicar_nervura(objetos, nervura) or not alteracoes:
+                return
         if objetos and all(getattr(o, "dominio", False) for o in objetos):
             self._aplicar_pelo_dominio(objetos, alteracoes)
             return
@@ -4368,6 +4375,23 @@ class JanelaPrincipal(QMainWindow):
         pilha.endMacro()
         if self.projeto is not None:
             self.projeto.registrar_alteracao()
+
+    def _aplicar_nervura(self, objetos, campos: dict) -> bool:
+        """P.11a: capa e ângulo das vigotas pelo `enchimentos.alterar_nervura` (diferença, desfazer e redistribuição)."""
+        import math
+        from estructo.modelo.enchimentos import alterar_nervura
+        lajes = [o.laje for o in objetos]
+        e = next((x for x in self.projeto.edificios if any(lajes[0] in p.lajes for p in x.pavimentos)), None)
+        if e is None:
+            return False
+        try:
+            dif = alterar_nervura(e, [lj.id for lj in lajes], capa=campos.get("nervura_capa"),
+                                  angulo=(math.degrees(campos["nervura_angulo"]) if "nervura_angulo" in campos
+                                          else None))
+        except (ValueError, ComandoRecusado) as recusa:
+            self.statusBar().showMessage(f"Não foi possível: {recusa}", 6000)
+            return False
+        return bool(self._executar_dominio(dif))
 
     def _aplicar_pelo_dominio(self, objetos, alteracoes: dict) -> None:
         """N.2: o painel dos objetos de volumetria altera pelo comando de domínio `alterar_volumetria` (diferença,

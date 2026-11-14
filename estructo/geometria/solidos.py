@@ -22,7 +22,7 @@ Computational Geometry in C, 2ª ed., seção 1.3); volume e centroide de prisma
 from __future__ import annotations
 
 import math
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, field, replace
 from typing import Sequence
 
 from estructo.geometria import poligonos as pg
@@ -50,7 +50,7 @@ class Prisma:
     simplificado: bool = True     # sem recorte nos encontros (ADR-0006)
     # P.14b: topo sempre coberto por outro sólido (nervuras e vazios sob a capa): a vista não desenha o anel de cima,
     # que atravessaria a capa fina em vista rasante (as faces vão para trás pelo deslocamento do renderer)
-    topo_coberto: bool = False
+    topo_coberto: bool = field(default=False, kw_only=True)
 
     @property
     def altura(self) -> float:

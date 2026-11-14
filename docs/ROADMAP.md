@@ -733,7 +733,7 @@ dos apps da família como referência de aceite. Só DXF até o ADR da bibliotec
 - [ ] P.11 Lajes treliçadas e PavPlus no modelador (pedido do Eng. Rodrigo de 13/11/2026, repassado pela frente
   Análise, S.5): a treliçada usa `Laje.nervura` (fôrma do catálogo, capa, ângulo das vigotas, enchimento, uni ou
   bidirecional), como a nervurada
-  - [ ] P.11a Lançamento da treliçada na planta: direção das vigotas (ângulo), fôrma, capa e enchimento no painel e no
+  - [x] P.11a Lançamento da treliçada na planta: direção das vigotas (ângulo), fôrma, capa e enchimento no painel e no
     desenho (símbolo de direção); catálogo de fôrmas pela D-95
   - [ ] P.11b PavPlus: tipo de laje próprio com os parâmetros que o piso do CT-D4 mostrar (D-268, aguarda o CT-D4)
   - Detalhamento das duas na Fase L (L.10)

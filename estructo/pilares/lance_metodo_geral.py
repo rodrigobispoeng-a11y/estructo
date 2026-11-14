@@ -14,8 +14,10 @@ vale. Sistema do núcleo (`contrato.EsforcoPilar.no_nucleo`), seção com origem
 - envoltória mínima (15.3.2): Md,mín,xx e Md,mín,yy do método geral com M1d,mín uniforme em cada direção isolada,
   elipse da 11.3.3.4.3 (a norma a define para seção retangular; aqui com a caixa da seção, D-302).
 HIPÓTESES CONSERVADORAS (D-302): ℓe = máx(ℓe,x; ℓe,y), porque a barra oblíqua tem um comprimento só; a 2ª ordem é
-sempre calculada (sem a dispensa da 15.8.2); molas dos extremos ignoradas (barra biapoiada). Fora do alcance (recusa
-com ForaDoDominio): carga no lance (momento no vão fora da reta dos extremos) e λ > 90 sem fluência (15.8.4).
+sempre calculada (sem a dispensa da 15.8.2); molas dos extremos ignoradas (barra biapoiada, só com ℓe ≤ ℓ). Fora do
+alcance (recusa com ForaDoDominio): ℓe > ℓ (balanço), carga no lance (momento no vão fora da reta dos extremos),
+λ > 90 sem fluência (15.8.4) e λ > 140 (γn1 da 15.8.1 ainda não aplicado); λ > 200 com Nd ≥ 0,10·fcd·Ac é
+EsbeltezExcessiva (15.8.1).
 Unidades: kN, m, kN·m.
 """
 from __future__ import annotations
@@ -35,6 +37,8 @@ from estructo.pilares.secoes_lance import (
 )
 
 LAMBDA_FLUENCIA = 90.0          # 15.8.4: acima disso a fluência é obrigatória
+LAMBDA_GAMA_N1 = 140.0          # 15.8.1 (Emenda 1:2026): acima disso entra o majorador γn1 (ainda não aplicado aqui)
+LAMBDA_MAXIMO = 200.0           # 15.8.1: limite, salvo Nd < 0,10·fcd·Ac
 
 
 def esbeltez_minima(secao, le: float) -> float:
@@ -69,8 +73,15 @@ def analisar_lance_metodo_geral(lance, esforcos, rotacao: float, *, gama_f3: flo
     γf3 e `fluencia_ef`. Devolve (secoes, ResultadoLance | None), como o `analisar_lance_pilar_padrao`."""
     from estructo.pilares.metodo_geral_obliquo import LeiSecao2D, analisar_barra_obliqua
 
+    from estructo.pilares.secoes_lance import EsbeltezExcessiva
+
     secao = lance.secao
     le = max(lance.le_x, lance.le_y)
+    if le > lance.comprimento + 1e-9:
+        # balanço ou ℓe > ℓ: a barra biapoiada de comprimento ℓe com os M1 dos extremos não representa o lance e
+        # perderia a 2ª ordem do balanço (contra a segurança); fica para o método geral com APOIO_BALANCO
+        raise ForaDoDominio(f"{lance.id}: ℓe = {le:.2f} m > ℓ = {lance.comprimento:.2f} m (balanço) fora do método "
+                            f"geral do lance biapoiado")
     lam = esbeltez_minima(secao, le)
     if lam > LAMBDA_FLUENCIA + 1e-9 and fluencia_ef <= 0.0 and lei is None:
         raise ForaDoDominio(f"λ = {lam:.0f} > 90: a fluência é obrigatória (15.8.4)")
@@ -106,6 +117,11 @@ def analisar_lance_metodo_geral(lance, esforcos, rotacao: float, *, gama_f3: flo
         nd = max(n_t, n_b)
         if nd <= 0.0:
             continue
+        if lam > LAMBDA_MAXIMO + 1e-9 and nd >= 0.10 * secao.concreto.fcd * secao.area:
+            raise EsbeltezExcessiva(f"{lance.id}: λ = {lam:.0f} > 200 com Nd ≥ 0,10·fcd·Ac (15.8.1)")
+        if lam > LAMBDA_GAMA_N1 + 1e-9:
+            raise ForaDoDominio(f"{lance.id}: λ = {lam:.0f} > 140: o majorador γn1 da 15.8.1 ainda não entra no método "
+                                f"geral do lance")
         ns = [n for n in ([n_t, n_b] if n_b != n_t else [n_t]) if n > 0.0]
         mmin_x, mmin_y = momento_minimo(nd, hy, m1d_min_coef), momento_minimo(nd, bx, m1d_min_coef)
         ax_t, ax_b, minx = _com_minimo(mx_t, mx_b, mmin_x)
@@ -115,13 +131,22 @@ def analisar_lance_metodo_geral(lance, esforcos, rotacao: float, *, gama_f3: flo
         for i in range(1, len(r.x) - 1):
             for n in ns:
                 secoes.append(SecaoLance(comb, INTERMEDIARIA, n, float(r.mx[i]), float(r.my[i]),
-                                         f"{txt}, nó a {r.x[i]:.2f} m da base, N = {n:.1f} kN"))
+                                         f"{txt}, nó a x/ℓe = {r.x[i] / le:.2f} da base, N = {n:.1f} kN"))
         # envoltória mínima: M1d,mín uniforme em cada direção isolada, com a 2ª ordem do método geral
         rx = barra(nd, mmin_x, mmin_x, 0.0, 0.0)
         ry = barra(nd, 0.0, 0.0, mmin_y, mmin_y)
         mdx = float(max(abs(m) for m in rx.mx))
         mdy = float(max(abs(m) for m in ry.my))
+        # estados completos dos dois cálculos isolados (com a componente cruzada da seção sem simetria), ±
+        ix, iy = int(max(range(len(rx.mx)), key=lambda i: abs(rx.mx[i]))), int(max(range(len(ry.my)),
+                                                                                      key=lambda i: abs(ry.my[i])))
+        cruzados = [(float(rx.mx[ix]), float(rx.my[ix])), (float(ry.mx[iy]), float(ry.my[iy]))]
         for n in ns:
+            for mx, my in cruzados:
+                for sg in (1.0, -1.0):
+                    secoes.append(SecaoLance(comb, ENVOLTORIA_MINIMA, n, sg * mx, sg * my,
+                                             "envoltória mínima com o método geral: estado do M1d,mín isolado com a "
+                                             "componente cruzada"))
             for mx, my in envoltoria_minima(mdx, mdy, n_pontos_envoltoria):
                 secoes.append(SecaoLance(comb, ENVOLTORIA_MINIMA, n, mx, my,
                                          f"envoltória mínima com o método geral: Md,mín,xx = {mdx:.2f}, "

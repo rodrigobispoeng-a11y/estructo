@@ -43,6 +43,8 @@ def test_barra_elastica_com_momentos_iguais_e_minimo():
     env = [s for s in ss if s.estacao == ENVOLTORIA_MINIMA]
     assert max(s.mx for s in env) == pytest.approx(15.0 * sec_ux, rel=2e-3)
     assert max(s.my for s in env) == pytest.approx(10.5 * sec_uy, rel=2e-3)
+    # estados isolados completos (±), sem componente cruzada na lei desacoplada
+    assert any(s.mx == pytest.approx(-15.0 * sec_ux, rel=2e-3) and s.my == 0.0 for s in env)
 
 
 def test_recusas_carga_no_lance_e_fluencia():
@@ -56,6 +58,17 @@ def test_recusas_carga_no_lance_e_fluencia():
                                                                Mx=-30.0)]
     with pytest.raises(ForaDoDominio, match="carga no lance"):
         analisar_lance_metodo_geral(LancePilar("L1", 4.0, 0.0, 3.0, 3.0, s), e, 0.0)
+    # revisão: balanço (ℓe = 2ℓ) recusado; com fluência, λ > 140 recusado e λ > 200 com Nd ≥ 0,10·fcd·Ac excessiva
+    # (20 × 50, ℓe = 9 m: λ = 155,9; ℓe = 12 m: λ = 207,8; 0,10·fcd·Ac = 0,10·21 429·0,10 = 214 kN < 500)
+    from estructo.pilares.secoes_lance import EsbeltezExcessiva
+    with pytest.raises(ForaDoDominio, match="balanço"):
+        analisar_lance_metodo_geral(LancePilar("L1", 3.0, 0.0, 6.0, 6.0, s), esf("C1", 500.0, 0, 50, 0, 0, 3.0), 0.0)
+    with pytest.raises(ForaDoDominio, match="140"):
+        analisar_lance_metodo_geral(LancePilar("L1", 9.0, 0.0, 9.0, 9.0, s), esf("C1", 500.0, 0, 0, 0, 0, 9.0), 0.0,
+                                    fluencia_ef=1.0)
+    with pytest.raises(EsbeltezExcessiva, match="200"):
+        analisar_lance_metodo_geral(LancePilar("L1", 12.0, 0.0, 12.0, 12.0, s), esf("C1", 500.0, 0, 0, 0, 0, 12.0),
+                                    0.0, fluencia_ef=1.0)
 
 
 def test_busca_na_l_pelo_as_minimo_a_mao():

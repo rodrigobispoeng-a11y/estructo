@@ -20,6 +20,7 @@ from estructo.modelo.registro_processamento import RegistroProcessamento, valida
 from estructo.modelo.vento import Vento, validar_vento
 from estructo.modelo.empuxo import Empuxo, validar_empuxo
 from estructo.modelo.volumetria import ObjetoVolumetria   # noqa: F401 (reexportado)
+from estructo.modelo.elementos import Sapata, VigaAlavanca   # noqa: F401 (reexportados; P.6i1)
 from estructo.modelo.elementos import Abertura, BlocoEstacas, DesenhoPlanta, Eixo, Escada, FechamentoBordo, FuroViga, Laje, LancePilar, Pilar, Viga   # noqa: F401 (reexportados)
 from estructo.modelo.muros import Muro   # noqa: F401 (reexportado; P.6c1)
 from estructo.modelo.titulos import PadraoTitulo, padroes_iniciais
@@ -147,6 +148,8 @@ class Pavimento:
     escadas: list[Escada] = field(default_factory=list)   # K.9b: lances de escada desta planta (D-113)
     blocos: list[BlocoEstacas] = field(default_factory=list)   # Q.2b: blocos sobre estacas desta planta (ADR-0010)
     muros: list[Muro] = field(default_factory=list)   # P.6c1: muros de arrimo em L desta planta (D-158)
+    sapatas: list[Sapata] = field(default_factory=list)   # P.6i1: sapatas desta planta
+    vigas_alavanca: list[VigaAlavanca] = field(default_factory=list)   # P.6i1: vigas alavanca das sapatas de divisa
 
 
 def desnivel_do_nivel(pavimento: Pavimento, numero: Any) -> float:
@@ -494,7 +497,8 @@ class Projeto:
             ids.extend(x.id for x in e.eixos if isinstance(x.id, str))
             for p in e.pavimentos:   # ID que não é texto é acusado em validar_relacoes
                 ids.extend(x.id for x in (*p.vigas, *p.lajes, *p.aberturas, *p.bordos, *p.desenhos, *p.furos_viga,
-                                         *p.volumetria, *p.escadas, *p.blocos, *p.muros)
+                                         *p.volumetria, *p.escadas, *p.blocos, *p.muros, *p.sapatas,
+                                         *p.vigas_alavanca)
                            if isinstance(x.id, str))
         for lista in (self.materiais, self.secoes, self.criterios, self.regioes):
             ids.extend(x.id for x in lista)
@@ -805,8 +809,26 @@ def _validar(projeto: Projeto) -> list[Problema]:
                 if isinstance(bloco.pilares, list):
                     repetidos = [i for i in dict.fromkeys(bloco.pilares) if i in pilares_em_blocos]
                     if repetidos:
-                        p.append(Problema(ERRO, f"{bb}.pilares", f"{bloco.nome}: pilar já ligado a outro bloco."))
+                        p.append(Problema(ERRO, f"{bb}.pilares", f"{bloco.nome}: pilar já ligado a outra fundação."))
                     pilares_em_blocos += [i for i in dict.fromkeys(bloco.pilares) if isinstance(i, str)]
+            # P.6i1 (combinado com Blocos): sapatas e vigas alavanca; um pilar nasce numa fundação só (blocos e sapatas)
+            from estructo.modelo.sapatas import validar_sapata, validar_viga_alavanca
+            nomes_sapatas = [x.nome for x in pav.sapatas]
+            for j, sapata in enumerate(pav.sapatas):
+                bs = f"{base}.pavimentos[{k}].sapatas[{j}]"
+                p.extend(validar_sapata(sapata, bs, e, pav))
+                if sapata.nome and nomes_sapatas.count(sapata.nome) > 1:
+                    p.append(Problema(ERRO, f"{bs}.nome", f"{pav.nome}: nome de sapata repetido ({sapata.nome})."))
+                if isinstance(sapata.pilares, list):
+                    if [i for i in dict.fromkeys(sapata.pilares) if i in pilares_em_blocos]:
+                        p.append(Problema(ERRO, f"{bs}.pilares", f"{sapata.nome}: pilar já ligado a outra fundação."))
+                    pilares_em_blocos += [i for i in dict.fromkeys(sapata.pilares) if isinstance(i, str)]
+            nomes_va = [x.nome for x in pav.vigas_alavanca]
+            for j, va in enumerate(pav.vigas_alavanca):
+                bv = f"{base}.pavimentos[{k}].vigas_alavanca[{j}]"
+                p.extend(validar_viga_alavanca(va, bv, e, pav))
+                if va.nome and nomes_va.count(va.nome) > 1:
+                    p.append(Problema(ERRO, f"{bv}.nome", f"{pav.nome}: nome de viga alavanca repetido ({va.nome})."))
             from estructo.modelo.muros import validar_empuxo_do_muro, validar_muro
             nomes_muros = [x.nome for x in pav.muros]
             for j, muro in enumerate(pav.muros):                 # P.6c1

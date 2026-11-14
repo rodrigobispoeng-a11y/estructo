@@ -5,8 +5,9 @@ um modelo próprio, só com o muro (`modelo_da_etapa`), com o aterro, a sobrecar
 
 - etapa sem travamento (`EtapaMuro.travado_pela_laje` False), ou muro cuja ocorrência não tem laje travando o topo no
   pórtico global: o fuste em balanço sobre a base em molas (ou engastada, pelo critério), o empuxo ativo (S.7c);
-- etapa travada pela laje, com laje de fato no topo no pórtico global: o topo preso nas duas direções horizontais (a
-  laje rígida no plano dela, como o diafragma do pórtico global) e o empuxo pelo critério do repouso (D-198).
+- etapa travada pela laje, com laje de fato no topo no pórtico global: os nós do topo que o pórtico global trava
+  (`portico.topos_travados`, nó a nó) presos nas duas direções horizontais (a laje rígida no plano dela, como o
+  diafragma); o resto do topo, livre; o empuxo pelo critério do repouso (D-198).
 
 Hipótese D-361 (conservadora, a confirmar): nas etapas anteriores à obra pronta, o muro só recebe o peso próprio e o
 aterro dele; as cargas das peças que se apoiam nele (vigas, pilares, lajes) e o vento ficam fora, porque a obra ainda
@@ -40,20 +41,24 @@ class ModeloEtapa:
     snap: ct.AnalysisSnapshot
 
 
-def topos_travados(snap: ct.AnalysisSnapshot, muro_id: str) -> set[int]:
-    """Ocorrências do muro com algum nó do topo do fuste escravo de diafragma no pórtico `snap` (a laje no topo)."""
+def topos_travados(snap: ct.AnalysisSnapshot, muro_id: str) -> dict[int, set[tuple[float, float]]]:
+    """{ocorrência: posições (x, y) dos nós do topo do fuste escravos de diafragma} no pórtico `snap`: onde a laje
+    trava o topo (`portico.topos_travados` trava nó a nó; o resto do topo fica livre). Ocorrência sem nó travado fica
+    de fora."""
     escravos = {n for d in snap.diafragmas for n in d.escravos}
-    z = {n.id: n.z for n in snap.nos}
+    nos = {n.id: n for n in snap.nos}
     por_oc: dict[int, list] = {}
     for c in snap.cascas:
         o = c.origem[0] if c.origem else None
         if o and o.elemento_id == muro_id and c.trabalho == "muro_fuste":
             por_oc.setdefault(o.ocorrencia, []).append(c)
-    saida = set()
+    saida = {}
     for oc, cs in por_oc.items():
-        z_topo = max(z[n] for c in cs for n in c.nos)
-        if {n for c in cs for n in c.nos if abs(z[n] - z_topo) < 1e-6} & escravos:
-            saida.add(oc)
+        z_topo = max(nos[n].z for c in cs for n in c.nos)
+        presos = {(round(nos[n].x, 6), round(nos[n].y, 6)) for c in cs for n in c.nos
+                  if abs(nos[n].z - z_topo) < 1e-6 and n in escravos}
+        if presos:
+            saida[oc] = presos
     return saida
 
 
@@ -87,9 +92,10 @@ def _so_o_muro(edificio, muro_id: str):
     return ed, alvo
 
 
-def modelo_da_etapa(projeto, edificio, m: mu.Muro, indice: int, travadas_global: set[int]) -> ModeloEtapa:
-    """O modelo próprio da etapa `indice` do muro integrado `m` (ver o cabeçalho). `travadas_global`: as ocorrências
-    com a laje no topo no pórtico global (`topos_travados`)."""
+def modelo_da_etapa(projeto, edificio, m: mu.Muro, indice: int,
+                    travadas_global: dict[int, set[tuple[float, float]]]) -> ModeloEtapa:
+    """O modelo próprio da etapa `indice` do muro integrado `m` (ver o cabeçalho). `travadas_global`: os nós do topo
+    travados pela laje no pórtico global, por ocorrência (`topos_travados`); só eles ficam presos na etapa travada."""
     efetivas = mu.etapas_efetivas(edificio, m)
     etapa = efetivas[indice]
     ed, alvo = _so_o_muro(edificio, m.id)
@@ -102,23 +108,27 @@ def modelo_da_etapa(projeto, edificio, m: mu.Muro, indice: int, travadas_global:
     snap = portico.gerar(projeto, ed)
     travadas = tuple(sorted(travadas_global)) if etapa.travado_pela_laje else ()
     if travadas:
-        snap = _prender_topo(snap, alvo, set(travadas))
+        snap = _prender_topo(snap, alvo, {oc: travadas_global[oc] for oc in travadas})
     snap = cargas.carregar_portico(projeto, ed, snap)
     return ModeloEtapa(m.id, indice, etapa.nome, etapa.situacao, travadas, snap)
 
 
-def _prender_topo(snap: ct.AnalysisSnapshot, m: mu.Muro, ocorrencias: set[int]) -> ct.AnalysisSnapshot:
-    """Os nós do topo do fuste das `ocorrencias` presos em X e Y: a laje rígida no plano dela (o diafragma)."""
-    z = {n.id: n.z for n in snap.nos}
+def _prender_topo(snap: ct.AnalysisSnapshot, m: mu.Muro,
+                  presos: dict[int, set[tuple[float, float]]]) -> ct.AnalysisSnapshot:
+    """Os nós do topo do fuste nas posições `presos` (por ocorrência, as travadas no pórtico global) presos em X e Y:
+    a laje rígida no plano dela, só onde ela trava o topo no pórtico global."""
+    nos = {n.id: n for n in snap.nos}
     por_oc: dict[int, list] = {}
     for c in snap.cascas:
         o = c.origem[0]
-        if o.elemento_id == m.id and c.trabalho == "muro_fuste" and o.ocorrencia in ocorrencias:
+        if o.elemento_id == m.id and c.trabalho == "muro_fuste" and o.ocorrencia in presos:
             por_oc.setdefault(o.ocorrencia, []).append(c)
     novos = []
     for oc, cs in sorted(por_oc.items()):
-        z_topo = max(z[n] for c in cs for n in c.nos)
-        for no in sorted({n for c in cs for n in c.nos if abs(z[n] - z_topo) < 1e-6}):
+        z_topo = max(nos[n].z for c in cs for n in c.nos)
+        for no in sorted({n for c in cs for n in c.nos if abs(nos[n].z - z_topo) < 1e-6}):
+            if (round(nos[no].x, 6), round(nos[no].y, 6)) not in presos[oc]:
+                continue
             origem = (ct.OrigemAnalitica(m.id, m.revisao, "apoio", None, oc, 1, MOTIVO_TOPO),)
             novos.append(ct.Vinculo(ct.id_curto("V", MOTIVO_TOPO, no), no, (True, True, False, False, False, False),
                                     (), "kN/m", False, origem))

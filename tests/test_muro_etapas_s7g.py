@@ -30,7 +30,7 @@ from estructo.modelo.empuxo import Empuxo
 H, L = 3.0, 4.0
 
 
-def _projeto(travado_na_etapa=False, laje=False, integrado=True):
+def _projeto(travado_na_etapa=False, laje=False, integrado=True, x_laje=L):
     ed = Edificio("M", "Residencial", pavimentos=[Pavimento("Subsolo", 0.0, 3.0, "Subsolo")])
     ed.empuxo = Empuxo(metodo="Rankine", gama=18.0, gama_sat=20.0, phi=math.radians(30.0), coesao=0.0,
                        delta=math.radians(20.0), sobrecarga=10.0, nivel_agua=None)
@@ -42,7 +42,7 @@ def _projeto(travado_na_etapa=False, laje=False, integrado=True):
     pav = ed.pavimentos[0]
     pav.muros.append(m)
     if laje:
-        pav.lajes.append(el.Laje("L1", contorno=[(0.0, 0.0), (L, 0.0), (L, 4.0), (0.0, 4.0)], espessura=0.12))
+        pav.lajes.append(el.Laje("L1", contorno=[(0.0, 0.0), (x_laje, 0.0), (x_laje, 4.0), (0.0, 4.0)], espessura=0.12))
     proj = Projeto(edificios=[ed])
     proj.criterios.append(Criterio("muros_malha_tamanho", 0.125, "edifício", ed.id))
     proj.criterios.append(Criterio("muros_base_engastada", 1.0, "edifício", ed.id))
@@ -95,7 +95,7 @@ def test_etapa_sem_laje_em_balanco_com_aterro_parcial():
 def test_etapa_com_laje_trava_o_topo_e_usa_repouso():
     proj, ed, m = _projeto(travado_na_etapa=True, laje=True)
     g = _global(proj, ed)
-    assert et.topos_travados(g, m.id) == {1}
+    assert set(et.topos_travados(g, m.id)) == {1}
     (mod,) = et.modelos_das_etapas(proj, ed, g)
     assert mod.travadas == (1,)
     s = mod.snap
@@ -118,3 +118,26 @@ def test_sem_etapas_ou_nao_integrado_nao_gera_modelo():
     m.integrado, m.etapas = True, m.etapas[-1:]
     assert et.etapas_anteriores(m) == []
     assert et.modelos_das_etapas(proj, ed, _global(proj, ed)) == []
+
+
+def test_laje_parcial_prende_so_o_trecho_travado_no_global():
+    """Laje só em 0 ≤ x ≤ 1,5: o pórtico global trava nó a nó (`portico.topos_travados`); a etapa prende os mesmos
+    pontos, e o resto do topo fica em balanço."""
+    proj, ed, m = _projeto(travado_na_etapa=True, laje=True, x_laje=1.5)
+    g = _global(proj, ed)
+    travados = et.topos_travados(g, m.id)[1]
+    assert travados and max(x for x, _y in travados) <= 1.5 + 1e-6
+    (mod,) = et.modelos_das_etapas(proj, ed, g)
+    presos = {(round(mod.snap.no(v.no).x, 6), round(mod.snap.no(v.no).y, 6)) for v in mod.snap.vinculos
+              if v.origem[0].motivo == et.MOTIVO_TOPO}
+    assert presos == travados
+
+
+def test_etapa_travada_sem_laje_no_global_fica_em_balanco_com_ativo():
+    proj, ed, m = _projeto(travado_na_etapa=True, laje=False)
+    (mod,) = et.modelos_das_etapas(proj, ed, _global(proj, ed))
+    assert mod.travadas == ()
+    assert not [v for v in mod.snap.vinculos if v.origem[0].motivo == et.MOTIVO_TOPO]
+    for iv, (mm, _v) in _por_fileira(et.esforcos_da_etapa(mod, m, ["Empuxo"])["Empuxo"]).items():
+        z = max(0.0, 2.4 - sum(iv) / 2.0)
+        assert mm == pytest.approx(z ** 3, rel=0.015, abs=0.02)        # Ka, balanço (oráculo 1)

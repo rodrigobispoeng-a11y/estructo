@@ -1,0 +1,290 @@
+"""Q.9a: solução de barras do bloco retangular no modelo de armação do escritório. Sem Qt.
+
+O detalhe segue o modelo de armação de blocos enviado pelo Eng. Rodrigo em 14/11/2026 (DXF do escritório, guardado só
+na pasta privada do projeto, nunca no repositório). As famílias de barras e a numeração são as do modelo:
+
+- N pele: armadura horizontal das faces laterais em pares de U que se traspassam (quantidade "2xn", n camadas);
+- malha superior em U com as pernas para baixo, nas duas direções (a de baixo uma barra mais curta);
+- malha inferior em U com as pernas para cima, nas duas direções (peça igual nas duas: mesma marca);
+- faixas sobre as estacas: a área inteira de cada tirante em barras na faixa de largura 1,2·φ da estaca (NBR
+  6118:2023, 22.7.4.1.1), numa camada e com a menor bitola que caiba; a malha de distribuição (22.7.4.1.2) não é
+  abatida (leitura conservadora, D-249);
+- arranque do pilar (barras retas) e estribos do arranque, quando a frente de pilares os informa.
+
+Regras de medida deduzidas do modelo (provisórias, D-249; ficam nos `Parametros`, todas em cm):
+- trecho reto das malhas = lado do bloco − 2·cobrimento;
+- perna da malha inferior = h/2 − cobrimento;
+- perna da malha superior de cima (barras paralelas a y) = h − cobrimento − pé, com o pé = embutimento + 2 cm acima da
+  face inferior; a de baixo (paralelas a x) fica ⌈φ⌉ mais curta;
+- pele: trecho reto = lado − 2·cobrimento + 2; pernas = (outro lado − 2·cobrimento + 2 + ℓ0)/2 com ℓ0 = 40·φ;
+  camadas = ⌊(h − embutimento − cobrimento)/s⌋ + 1;
+- número de barras de uma malha = ⌊trecho/s⌋ + 1 (como o modelo: 127/25 → 6 barras).
+Quantidades: malha inferior para a distribuição (22.7.4.1.2) e as faixas; malha superior e pele para a armadura das
+faces por metro (Q.6b, Araújo 2012). Bitola mínima e espaçamento máximo também vêm do modelo (∅10 C/25 embaixo, ∅6,3
+C/20 em cima e na pele). Trechos retos arredondados para cima e pernas ao cm mais próximo (meio para cima).
+
+Recusa: bloco que não é retângulo de lados paralelos a x e y, e tirante inferior fora das direções x e y (o detalhe
+automático dessas formas é outro item).
+"""
+from __future__ import annotations
+
+import math
+from dataclasses import dataclass, field
+
+from estructo.desenho import ferros
+from estructo.desenho import tabela_aco
+from estructo.fundacoes.blocos.contrato import Bloco
+from estructo.fundacoes.blocos.reacoes import ForaDoDominio
+
+FAIXA_SOBRE_DIAMETRO = 1.2          # NBR 6118:2023, 22.7.4.1.1
+DMAX_AGREGADO = 1.9                 # cm, brita 1 (hipótese até vir dos critérios)
+MIN_AS = 1e-3                       # cm²: tirante com área menor é resíduo numérico
+
+
+@dataclass(frozen=True)
+class Parametros:
+    bitolas: tuple[float, ...] = (6.3, 8.0, 10.0, 12.5, 16.0, 20.0, 25.0)     # mm, CA-50 (NBR 7480)
+    bitola_min_inferior: float = 10.0
+    s_max_inferior: int = 25            # cm
+    bitola_min_superior: float = 6.3
+    s_max_superior: int = 20
+    bitola_min_pele: float = 6.3
+    s_max_pele: int = 20
+    s_min: int = 10
+    pe_superior: float = 2.0            # cm acima do embutimento: ponta das pernas da malha superior (D-249)
+    folga_pele: float = 2.0             # cm a mais no trecho reto da pele (D-249)
+    traspasse_pele: float = 40.0        # ℓ0 = 40·φ entre os dois U da pele (D-249)
+    aco: str = "50A"
+
+
+@dataclass(frozen=True)
+class Faixa:
+    direcao: str                        # "x" (barras paralelas a x) ou "y"
+    posicao: float                      # m, coordenada transversal do tirante (y para "x", x para "y")
+    as_cm2: float                       # área do tirante
+
+
+@dataclass(frozen=True)
+class Arranque:
+    quantidade: int
+    bitola: float                       # mm
+    comprimento_cm: int
+
+
+@dataclass(frozen=True)
+class EstriboArranque:
+    quantidade: int
+    bitola: float
+    espacamento_cm: int
+    comprimento_cm: int
+
+
+@dataclass(frozen=True)
+class Necessidades:
+    as_dist_x: float = 0.0              # cm², malha inferior de barras paralelas a x (total na largura)
+    as_dist_y: float = 0.0
+    faixas: tuple[Faixa, ...] = ()
+    as_face: float = 0.0                # cm²/m, faces laterais e topo
+    arranque: Arranque | None = None
+    estribos: EstriboArranque | None = None
+    avisos: tuple[str, ...] = ()
+
+
+@dataclass(frozen=True)
+class Peca:
+    familia: str                        # "pele", "superior x", "inferior x", "faixa x" etc.
+    bitola: float                       # mm
+    quantidade: int
+    espacamento_cm: int | None
+    trechos: tuple[int, ...]            # cm: perna, reto, perna (U) ou só o reto
+    grupos: int = 1
+    marca: int = 0
+    posicao: float | None = None        # m, faixas: coordenada transversal do tirante
+
+    @property
+    def comprimento_cm(self) -> int:
+        return sum(self.trechos)
+
+
+@dataclass(frozen=True)
+class ArmacaoBloco:
+    bloco: str
+    pecas: tuple[Peca, ...]
+    avisos: tuple[str, ...] = field(default_factory=tuple)
+
+    def posicoes(self, aco: str = "50A") -> list[ferros.Posicao]:
+        """Uma posição por marca (peças iguais somadas), para a tabela de ferros."""
+        por_marca: dict[int, list[Peca]] = {}
+        for p in self.pecas:
+            por_marca.setdefault(p.marca, []).append(p)
+        saida = []
+        for m, ps in sorted(por_marca.items()):
+            p = ps[0]
+            aco_p = aco if any(abs(p.bitola - b) < 1e-6 for b in ferros.BITOLAS[aco]) else "60A"
+            esp = {q.espacamento_cm for q in ps}
+            saida.append(ferros.Posicao(self.bloco, m, aco_p, p.bitola, sum(q.quantidade * q.grupos for q in ps),
+                                        p.comprimento_cm, espacamento_cm=esp.pop() if len(esp) == 1 else None))
+        return saida
+
+
+def tabela(arm: ArmacaoBloco, origem, escala: float, perdas: float = ferros.PERDAS_PADRAO
+           ) -> tabela_aco.DesenhoTabela:
+    """Tabela de ferros e resumo de aço pelo módulo único `desenho.tabela_aco` (modelo do escritório)."""
+    pos = arm.posicoes()
+    blocos = [(arm.bloco, ferros.tabela_ferros(pos))]
+    return tabela_aco.desenho(blocos, ferros.resumo_aco(pos, perdas), origem, escala)
+
+
+def necessidades(res, arranque: Arranque | None = None, estribos: EstriboArranque | None = None) -> Necessidades:
+    """Envoltória das combinações do `calculo.ResultadoBloco`: distribuição (Q.6a), tirantes inferiores tracionados
+    (B3, As = T/fyd) agrupados por linha em x ou y (a maior área de cada linha), armadura das faces (Q.6b)."""
+    if res.erro_reacoes:
+        raise ForaDoDominio(f"sem reações, sem detalhe: {res.erro_reacoes}")
+    falhas = [f"{c.combinacao} ({c.erro})" for c in res.combinacoes
+              if c.erro or c.trelica is None or c.complementares is None]
+    if falhas or not res.combinacoes:
+        raise ForaDoDominio("combinação sem treliça ou sem armaduras complementares, a envoltória ficaria incompleta: "
+                            + ("; ".join(falhas) or "nenhuma combinação"))
+    dist_x = dist_y = face = 0.0
+    linhas: dict[tuple[str, float], float] = {}
+    avisos: set[str] = set()
+    for c in res.combinacoes:
+        if c.complementares.suspensao_exigida:
+            avisos.add("armadura de suspensão exigida (22.7.4.1.3): quantidade pendente da D-241, não detalhada")
+        dist_x = max(dist_x, 1e4 * c.complementares.as_dist_x)
+        dist_y = max(dist_y, 1e4 * c.complementares.as_dist_y)
+        face = max(face, 1e4 * c.complementares.pele.as_face)
+        nos = c.trelica.modelo.nos
+        for b in c.trelica.barras:
+            if b.forca <= 0 or 1e4 * b.as_nec < MIN_AS:
+                continue
+            if b.barra.tipo in ("superior", "suspensao", "arranque"):
+                raise ForaDoDominio(f"tirante {b.barra.tipo} tracionado na combinação {c.combinacao}: o detalhe "
+                                    "automático ainda não arma esse tirante (Q.9c)")
+            if b.barra.tipo != "tirante":
+                continue
+            (xi, yi, _), (xj, yj, _) = nos[b.barra.i].xyz, nos[b.barra.j].xyz
+            if abs(yi - yj) < 1e-6:
+                chave = ("x", round(yi, 6))
+            elif abs(xi - xj) < 1e-6:
+                chave = ("y", round(xi, 6))
+            else:
+                chave = ("diagonal", 0.0)
+            linhas[chave] = max(linhas.get(chave, 0.0), 1e4 * b.as_nec)
+    faixas = tuple(Faixa(d, p, a) for (d, p), a in sorted(linhas.items()))
+    return Necessidades(dist_x, dist_y, faixas, face, arranque, estribos, tuple(sorted(avisos)))
+
+
+def _area(phi: float) -> float:
+    return math.pi * (phi / 10.0) ** 2 / 4.0        # cm²
+
+
+def _cm(v: float) -> int:
+    return int(math.ceil(v - 1e-6))
+
+
+def _mais_proximo(v: float) -> int:
+    """Arredondamento ao cm mais próximo, meio para cima (o modelo dá 77,1 → 77; `round` do Python iria ao par)."""
+    return int(math.floor(v + 0.5 + 1e-9))
+
+
+def _n_barras(trecho: float, s: int) -> int:
+    return int(math.floor(trecho / s + 1e-9)) + 1
+
+
+def _malha(as_nec: float, trecho: float, par: Parametros, phi_min: float, s_max: int) -> tuple[float, int, int]:
+    """Menor bitola e maior espaçamento (cm inteiros, de s_max a s_min) com n·A ≥ As."""
+    for phi in (b for b in par.bitolas if b >= phi_min - 1e-9):
+        for s in range(s_max, par.s_min - 1, -1):
+            n = _n_barras(trecho, s)
+            if n * _area(phi) >= as_nec - 1e-9:
+                return phi, s, n
+    raise ForaDoDominio(f"malha de {as_nec:.2f} cm² não cabe em {trecho:.0f} cm com as bitolas e o espaçamento "
+                        "mínimo dos critérios")
+
+
+def _faixa(as_nec: float, largura: float, phi_min: float, par: Parametros) -> tuple[float, int]:
+    """Menor bitola (a partir da bitola da malha) cujas n = ⌈As/A⌉ barras cabem numa camada na faixa: n·φ +
+    (n − 1)·ah ≤ largura, com ah = máx(2 cm; φ; 1,2·dmáx) e dmáx = 19 mm (brita 1, hipótese), NBR 6118:2023, 18.3.2.2."""
+    for phi in (b for b in par.bitolas if b >= phi_min - 1e-9):
+        n = max(int(math.ceil(as_nec / _area(phi) - 1e-9)), 1)
+        ah = max(2.0, phi / 10.0, 1.2 * DMAX_AGREGADO)
+        if n * phi / 10.0 + (n - 1) * ah <= largura + 1e-9:
+            return phi, n
+    raise ForaDoDominio(f"faixa de {largura:.0f} cm não comporta {as_nec:.2f} cm² numa camada com as bitolas dos "
+                        "critérios")
+
+
+def _retangulo(bloco: Bloco) -> tuple[float, float, float, float]:
+    xs = sorted({round(x, 9) for x, _ in bloco.contorno})
+    ys = sorted({round(y, 9) for _, y in bloco.contorno})
+    if len(bloco.contorno) != 4 or len(xs) != 2 or len(ys) != 2:
+        raise ForaDoDominio("detalhe automático só para bloco retangular de lados paralelos a x e y (D-249)")
+    return xs[0], xs[1], ys[0], ys[1]
+
+
+def armar(bloco: Bloco, nec: Necessidades, par: Parametros = Parametros()) -> ArmacaoBloco:
+    x0, x1, y0, y1 = _retangulo(bloco)
+    lx, ly, h = 100 * (x1 - x0), 100 * (y1 - y0), 100 * bloco.altura
+    c, emb = 100 * bloco.cobrimento, 100 * bloco.embutimento
+    reto_x, reto_y = lx - 2 * c, ly - 2 * c
+    avisos: list[str] = []
+    pecas: list[Peca] = []
+
+    # pele (faces laterais): pares de U, reto em x e pernas em y
+    altura_pele = h - emb - c
+    phi_p, s_p, camadas = _malha(nec.as_face * altura_pele / 100.0, altura_pele, par, par.bitola_min_pele,
+                                 par.s_max_pele)
+    l0 = par.traspasse_pele * phi_p / 10.0
+    perna_p = _mais_proximo((reto_y + par.folga_pele + l0) / 2.0)
+    pecas.append(Peca("pele", phi_p, camadas, s_p, (perna_p, _cm(reto_x + par.folga_pele), perna_p), grupos=2))
+
+    # malha superior: As das faces por metro na largura
+    perna_ext = _cm(h - c - (emb + par.pe_superior))
+    sup = {}
+    for d, largura in (("x", reto_y), ("y", reto_x)):
+        sup[d] = _malha(nec.as_face * largura / 100.0, largura, par, par.bitola_min_superior, par.s_max_superior)
+    perna_int = perna_ext - _cm(sup["y"][0] / 10.0)
+    pecas.append(Peca("superior x", sup["x"][0], sup["x"][2], sup["x"][1], (perna_int, _cm(reto_x), perna_int)))
+
+    # malha inferior e faixas
+    perna_inf = _mais_proximo(h / 2.0 - c)
+    inf = {}
+    for d, reto, largura, as_d in (("x", reto_x, reto_y, nec.as_dist_x), ("y", reto_y, reto_x, nec.as_dist_y)):
+        inf[d] = _malha(as_d, largura, par, par.bitola_min_inferior, par.s_max_inferior)
+        phi, s, n = inf[d]
+        pecas.append(Peca(f"inferior {d}", phi, n, s, (perna_inf, _cm(reto), perna_inf)))
+    pecas.append(Peca("superior y", sup["y"][0], sup["y"][2], sup["y"][1], (perna_ext, _cm(reto_y), perna_ext)))
+
+    # faixas sobre as estacas (22.7.4.1.1): a faixa leva a área inteira do tirante. A malha de distribuição
+    # (22.7.4.1.2) não é abatida (leitura conservadora; o texto admite "adicional" ou "completando", D-249).
+    for f in nec.faixas:
+        if f.direcao not in ("x", "y"):
+            raise ForaDoDominio("tirante fora das direções x e y: detalhe automático não disponível (D-249)")
+        em_x = f.direcao == "x"
+        sob = [e.diametro for e in bloco.estacas if abs((e.y if em_x else e.x) - f.posicao) < 1e-6]
+        larg = FAIXA_SOBRE_DIAMETRO * 100 * min(sob, default=0.0)
+        phi, n = _faixa(f.as_cm2, larg, inf[f.direcao][0], par)
+        pecas.append(Peca(f"faixa {f.direcao}", phi, n, None, (perna_inf, _cm(reto_x if em_x else reto_y), perna_inf),
+                          posicao=f.posicao))
+
+    if nec.arranque is not None:
+        a = nec.arranque
+        pecas.append(Peca("arranque", a.bitola, a.quantidade, None, (a.comprimento_cm,)))
+    if nec.estribos is not None:
+        e = nec.estribos
+        pecas.append(Peca("estribo", e.bitola, e.quantidade, e.espacamento_cm, (e.comprimento_cm,)))
+    return ArmacaoBloco(bloco.id, tuple(_numerar(pecas)), tuple(nec.avisos) + tuple(avisos))
+
+
+def _numerar(pecas: list[Peca]) -> list[Peca]:
+    """Marcas na ordem das famílias do modelo; peças iguais (bitola e trechos) ficam com a mesma marca."""
+    marcas: dict[tuple, int] = {}
+    saida = []
+    for p in pecas:
+        chave = (p.bitola, p.trechos)
+        if chave not in marcas:
+            marcas[chave] = len(marcas) + 1
+        saida.append(Peca(p.familia, p.bitola, p.quantidade, p.espacamento_cm, p.trechos, p.grupos, marcas[chave],
+                          p.posicao))
+    return saida

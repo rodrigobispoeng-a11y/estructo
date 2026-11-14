@@ -401,7 +401,7 @@ def dimensionar(forma: Forma, pilar: tuple[float, float, float, float], contato:
         secoes.append(SecaoFlexao("xy"[eixo], s, c, d_ef, M, arm, req, arr, valida))
     cortes = []
     if not rigida:      # SapataCalc: na flexível a tração não é uniforme na largura (concentração junto ao pilar)
-        avisos.append("sapata flexível: concentração da flexão junto ao pilar não verificada (P.6i3d3b)")
+        avisos.append("sapata flexível: concentração da flexão junto ao pilar não verificada")
         for eixo in (0, 1):
             a0, a1 = (pilar[0], pilar[1]) if eixo == 0 else (pilar[2], pilar[3])
             meia = (B, L)[eixo] / 2

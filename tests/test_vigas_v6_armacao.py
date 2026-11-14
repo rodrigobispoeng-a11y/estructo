@@ -350,25 +350,68 @@ def test_negativo_no_meio_do_vao_e_armado():
     assert cap >= abs(sf.md)
 
 
-def test_segundo_pico_de_sinal_trocado_descoberto_gera_aviso():
-    """Dois vãos de 5 m com gravidade (+40 kN/m) e vento para cima (−40 kN/m) (achado do revisor, rodada 3). Com
-    q = −40, M = −(3qL/8·x − q·x²/2) tem pico de −9qL²/128 = −70,3 kN·m em 3L/8 = 1,875 m, escondido pelo −125 do
-    apoio central: o negativo de P1 sai da mínima (2 φ12,5, MRd à mão pelo bloco retangular ≈ 47 kN·m < 70,3). A
-    armação do V.6a não arma esse pico (V.6b) e precisa avisar, na face superior, num trecho que contém 1,875 m."""
-    L = 5.0
-    viga = _viga([0.0, L, 2 * L])
-    grav = _dois_vaos(40.0, L)
+def _gravidade_e_vento(q: float, L: float = 5.0) -> EsforcoViga:
+    grav = _dois_vaos(q, L)
     vento = DiagramaViga("ELU2", ELU, grav.x, tuple(-m for m in grav.m), tuple(-v for v in grav.v))
-    esf = EsforcoViga("V1", DIGITADO, (grav, vento))
-    res = dm.dimensionar_viga(viga, esf, _par())
+    return EsforcoViga("V1", DIGITADO, (grav, vento))
+
+
+def test_pico_de_sinal_trocado_ganha_reforco():
+    """V.6b. Dois vãos de 5 m com gravidade (+40 kN/m) e vento para cima (−40 kN/m) (achado do revisor do V.6a). Com
+    q = −40, M = −(3qL/8·x − q·x²/2) tem pico de −9qL²/128 = −70,3 kN·m em 3L/8 = 1,875 m, escondido pelo −125 do
+    apoio central; em cima, nessa seção, uma camada de n φ12,5 resiste à mão (bloco retangular) MRd(3) = 70,0 kN·m
+    < 70,3 e MRd(4) > 70,3: depois do reforço passam ali pelo menos 4 barras φ12,5 em cima e nenhum trecho fica sem
+    cobertura. Simétrico em 8,125 m. Embaixo, o +125 do vento sobre P2 também fica coberto."""
+    L = 5.0
+    res = dm.dimensionar_viga(_viga([0.0, L, 2 * L]), _gravidade_e_vento(40.0, L), _par())
     arm = am.armar_viga(res)
     d = 50 - 2.5 - 0.5 - 1.25 / 2
-    assert _mrd(2, d) < 9 * 40 * L ** 2 / 128
-    sup = [a for a in arm.avisos if a.startswith("Armadura superior insuficiente")]
-    assert sup
-    trechos = [tuple(float(x.replace(",", ".")) for x in a.split("de s = ")[1].split(" m:")[0].split(" a "))
-               for a in sup]
-    assert any(a <= 3 * L / 8 <= b for a, b in trechos)
+    m_pico = 9 * 40 * L ** 2 / 128
+    assert _mrd(3, d) < m_pico < _mrd(4, d)
+    for x in (3 * L / 8, 2 * L - 3 * L / 8):
+        n = sum(b.qtd for b in arm.barras if b.face == am.SUPERIOR and b.phi == PHI and b.s0 <= x <= b.s1)
+        assert n >= 4
+    assert any(b.descricao.startswith("reforço superior") for b in arm.barras)
+    assert not am.descobertos(arm.barras, res)
+    assert not [a for a in arm.avisos if "insuficiente de s" in a]
+
+
+def test_reforco_estende_lb_alem_do_trecho_descoberto():
+    """Cada reforço passa ℓb (má aderência em cima, 9.3.1) além do trecho descoberto: o reforço superior do vão 1
+    cobre [3L/8 − ℓb, 3L/8 + ℓb] pelo menos, porque o trecho descoberto contém o pico."""
+    L = 5.0
+    res = dm.dimensionar_viga(_viga([0.0, L, 2 * L]), _gravidade_e_vento(40.0, L), _par())
+    arm = am.armar_viga(res)
+    lb = _lb(PHI, False) / 100
+    reforcos = [b for b in arm.barras if b.descricao.startswith("reforço superior") and b.s0 <= 3 * L / 8 <= b.s1]
+    assert reforcos and all(b.s0 <= 3 * L / 8 - lb and b.s1 >= 3 * L / 8 + lb for b in reforcos)
+
+
+def test_positivo_no_balanco_ganha_reforco():
+    """Balanço de 1,5 m à direita com carga para cima no balanço (ELU2): M = +q·(L + ℓ − x)²/2, +27 kN·m na raiz com
+    q = 24. O V.6a só avisava; agora entram pelo menos 2 φ12,5 embaixo do balanço, até a ponta livre com o gancho
+    mínimo ⌈11,5·1,25⌉ = 15 cm, e a cobertura fecha."""
+    q, L, lbal = 24.0, 5.0, 1.5
+    xs = [i * PASSO for i in range(int(round((L + lbal) / PASSO)) + 1)]
+    mb = -q * lbal ** 2 / 2
+    r_a = q * L / 2 + mb / L
+    ms = [(r_a * x - q * x * x / 2) if x <= L else (-q * (L + lbal - x) ** 2 / 2) for x in xs]
+    vs = [(r_a - q * x) if x <= L else (q * (L + lbal - x)) for x in xs]
+    i = xs.index(L)
+    xs.insert(i + 1, L)
+    ms.insert(i + 1, ms[i])
+    vs.insert(i + 1, q * lbal)
+    grav = DiagramaViga("ELU1", ELU, tuple(xs), tuple(ms), tuple(vs))
+    para_cima = DiagramaViga("ELU2", ELU, tuple(xs), tuple(-m if x > L else 0.0 for x, m in zip(xs, ms)),
+                             tuple(-v if x > L else 0.0 for x, v in zip(xs, vs)))
+    res = dm.dimensionar_viga(_viga([0.0, L], balanco_dir=lbal), EsforcoViga("V1", DIGITADO, (grav, para_cima)),
+                              _par())
+    arm = am.armar_viga(res)
+    ref = [b for b in arm.barras if b.descricao.startswith("reforço inferior")]
+    assert ref and sum(b.qtd for b in ref) >= 2
+    assert max(b.s1 for b in ref) == pytest.approx(L + lbal - C)
+    assert next(b for b in ref if b.s1 == pytest.approx(L + lbal - C)).gancho_d == 15
+    assert not am.descobertos(arm.barras, res)
 
 
 def test_viga_armada_sem_aviso_de_cobertura():

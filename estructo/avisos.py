@@ -21,6 +21,7 @@ GRAVIDADES = (ERRO_GRAVE, ERRO, AVISO)          # em ordem: a lista da Central s
 # origens conhecidas (a lista é aberta: uma frente nova usa o nome dela)
 CONSISTENCIA, ANALISE, LAJES, VIGAS, PILARES, FUNDACOES, ESCADAS, MUROS = (
     "consistência", "análise", "lajes", "vigas", "pilares", "fundações", "escadas", "muros")
+SAPATAS = "sapatas"                              # P.6i3d5a: fundações em sapata (os blocos são FUNDACOES)
 
 
 @dataclass(frozen=True)
@@ -190,6 +191,7 @@ FRENTES_DO_MODELO = ((CONSISTENCIA, "estructo.avisos", "avisos_de_consistencia")
 FRENTES_COM_RESULTADO = ((VIGAS, "estructo.vigas.central", "avisos_de_vigas"),
                          (PILARES, "estructo.pilares.avisos", "avisos_de_pilares"),
                          (FUNDACOES, "estructo.fundacoes.blocos.central", "avisos_de_blocos"),
+                         (SAPATAS, "estructo.fundacoes.sapatas.central", "avisos_de_sapatas"),
                          (ANALISE, "estructo.analitico.central", "avisos_de_analise"))
 
 

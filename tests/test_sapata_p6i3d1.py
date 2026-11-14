@@ -119,3 +119,10 @@ def test_pressao_de_borda_e_vento():
     with pytest.raises(ValueError):
         ct.verificar_pressao(c, 300.0, natureza="caracteristica")
     assert math.isclose(v.valor, 320.0)
+
+
+def test_atende_e_bool_do_python():
+    """Revisão P.6i3d5a: `atende` é bool do Python (não numpy), para `is False` na Central funcionar."""
+    c = ct.resolver(B, L, N, 0.70, 0.0)
+    assert ct.verificar_area(c, "característica").atende is False
+    assert ct.verificar_pressao(c, 100.0).atende is False

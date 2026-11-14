@@ -1218,8 +1218,14 @@ importados até o G06 (D-282), desenho pelo padrão TQS do app e aceite contra o
   dimensionada), VIG-02 (taxa acima da máxima), VIG-03 (bielas da cortante), VIG-04 (cortante com torção), VIG-05
   (flecha acima do limite), todos ERRO, e VIG-06 (avisos, AVISO); `registrar` troca a lista da origem «vigas»
   (4 testes)
-- [ ] V.6 Armação: posições, ancoragem nos apoios, corte das barras, estribos por trecho, porta-estribos, pele e furos,
-  como ferros inteligentes da Fase P
+- [x] V.6a Armação ao longo do eixo a partir do V.5 (regras do `armacao_continua` do VigaCalc, D26/D31 do app):
+  positivos com 1/3 ou 1/4 aos apoios (18.3.2.4), corte pela envoltória decalada (18.3.2.3.1) com a capacidade pelo
+  arranjo real mais ℓb, negativos longos e curtos, ganchos calculados nos apoios extremos (9.4.2.5, 18.3.2.4.1), 10φ
+  além da face nos internos, porta-estribos, As′, pele e estribos por vão; marcas por forma e tabela de ferros e resumo
+  só pelo `tabela_aco` (`estructo/vigas/armacao.py`; 11 testes com corte, ancoragem e estribos à mão; cobertura da decalada com aviso
+  por trecho; correção da 3ª rodada do revisor sem nova revisão, bloqueio registrado no progresso)
+- [ ] V.6b Armação: picos de sinal trocado (gravidade e vento) e positivo no balanço, hoje só com aviso de cobertura;
+  barras dobradas, furos, suspensão, cortes da seção, como ferros inteligentes da Fase P
 - [ ] V.7 Documento da viga: elevação, barras rebatidas, estribos, cortes, forma do estribo, tabela e resumo; captura
 - [ ] V.8 Aplicação «Viga» no editor, aberta pelo duplo clique na viga não protendida; edição com reverificação,
   reconciliação, Verificar e cadeado (DOC-17, DOC-22), miniatura na árvore (DOC-15)

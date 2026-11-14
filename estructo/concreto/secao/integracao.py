@@ -57,25 +57,31 @@ def _integrais_concreto(secao: SecaoConcreto, plano: PlanoDeformacao, funcao, qu
     uq = [(q - plano.e0) / g for q in quebras]
     nos, pesos = _GL[8] if bool(getattr(funcao, "n_inteiro", True)) else _GL[16]
     J = np.zeros((3, 3))                       # J[p, q] = ∫∫ f·u^p·v^q dA
+    qs = np.sort(np.asarray(uq, dtype=float))
     for anel in secao.contornos + secao.furos:
+        # todos os lados do anel de uma vez (mesma conta do lado a lado: Green por trechos entre as quebras do
+        # diagrama, Gauss-Legendre em cada trecho; trecho de comprimento nulo pesa zero)
         x0, y0 = anel[:, 0], anel[:, 1]
         u0, v0 = c * x0 + s_ * y0, -s_ * x0 + c * y0
         u1, v1 = np.roll(u0, -1), np.roll(v0, -1)
-        for ua, va, ub, vb in zip(u0, v0, u1, v1):
-            if abs(ub - ua) < 1e-15:
-                continue
-            lo, hi = min(ua, ub), max(ua, ub)
-            cortes = [lo] + [q for q in uq if lo < q < hi] + [hi]
-            if ub < ua:
-                cortes = cortes[::-1]
-            for a, b in zip(cortes[:-1], cortes[1:]):
-                u = 0.5 * (b - a) * nos + 0.5 * (a + b)
-                w = 0.5 * (b - a) * pesos
-                v = va + (vb - va) * (u - ua) / (ub - ua)
-                f = funcao(plano.e0 + g * u)
-                for p in range(3):
-                    for q in range(3 - p):
-                        J[p, q] -= float(np.sum(w * f * u ** p * v ** (q + 1))) / (q + 1)
+        ok = np.abs(u1 - u0) >= 1e-15
+        ua, va, ub, vb = u0[ok], v0[ok], u1[ok], v1[ok]
+        if ua.size == 0:
+            continue
+        lo, hi = np.minimum(ua, ub)[:, None], np.maximum(ua, ub)[:, None]
+        sobe = (ub > ua)[:, None]
+        meio = np.where(sobe, np.clip(qs[None, :], lo, hi), np.clip(qs[::-1][None, :], lo, hi))
+        P = np.concatenate([ua[:, None], meio, ub[:, None]], axis=1)
+        a_, b_ = P[:, :-1, None], P[:, 1:, None]
+        u = 0.5 * (b_ - a_) * nos + 0.5 * (a_ + b_)
+        w = 0.5 * (b_ - a_) * pesos
+        v = va[:, None, None] + ((vb - va) / (ub - ua))[:, None, None] * (u - ua[:, None, None])
+        f = np.asarray(funcao((plano.e0 + g * u).ravel()), dtype=float).reshape(u.shape)
+        wf = w * f
+        for p in range(3):
+            up = wf * u ** p
+            for q in range(3 - p):
+                J[p, q] -= float(np.sum(up * v ** (q + 1))) / (q + 1)
     # x = c·u − s·v ; y = s·u + c·v
     I[0, 0] = J[0, 0]
     I[1, 0] = c * J[1, 0] - s_ * J[0, 1]

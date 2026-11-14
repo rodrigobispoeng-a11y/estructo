@@ -172,11 +172,13 @@ class JanelaCalculadoraPilar(QDialog):
         """Os dados do formulário em m, kN e kN·m, ou None se algum campo está inválido."""
         campos = (self.b, self.h, self.cobrimento, self.comprimento, self.le_x, self.le_y, self.n, self.mx_topo,
                   self.my_topo, self.mx_base, self.my_base, self.vx, self.vy, self.t)
+        poli = self.forma.currentData() != "retangular"
+        if poli:
+            campos += (self.esp_x, self.esp_y)
         if any(c.valor() is None for c in campos):
             return None
-        poli = self.forma.currentData() != "retangular"
         return calc.DadosPilar(
-            forma=self.forma.currentData(), esp_x=self.esp_x.valor() or 0.15, esp_y=self.esp_y.valor() or 0.15,
+            forma=self.forma.currentData(), esp_x=self.esp_x.valor() or 0.0, esp_y=self.esp_y.valor() or 0.0,
             b=self.b.valor(), h=self.h.valor(), comprimento=self.comprimento.valor(), le_x=self.le_x.valor(),
             le_y=self.le_y.valor(), fck=float(self.fck.currentData()), cobrimento=self.cobrimento.valor(),
             estribo_mm=self.estribo.currentData(), metodo=self.metodo.currentData(), n=self.n.valor(),

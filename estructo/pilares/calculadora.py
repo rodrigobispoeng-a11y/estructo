@@ -200,7 +200,8 @@ def _calcular_poligonal(d: DadosPilar) -> ResultadoPilar:
                                       gama_n=dim.gama_n, m1d_min_coef=o.m1d_min_coef)
     arr = escolha.arranjo
     estribo = estribo_18_4_3(arr.bitola_max_mm, bmin, phi_t_mm=phi_t, phi_long_min_mm=arr.bitola_min_mm)
-    # sem cortante (Vsd = 0, conferido acima): a biela não governa; largura = menor espessura (CONSERVADOR)
+    # sem cortante (Vsd = 0, conferido acima): só um marcador do resultado até o cortante da L, U e vazada (U.10b2);
+    # largura = menor espessura (CONSERVADOR), sem significado físico com Vsd = 0
     kw = dict(fck=d.fck, **o.kw_cortante())
     cx = cortante_modelo_i(vsd=0.0, n_sd=d.n, m_sd=0.0, bw=bmin, h=d.b,
                            d=altura_util(d.b, d.cobrimento, phi_t, arr.bitola_max_mm), **kw)

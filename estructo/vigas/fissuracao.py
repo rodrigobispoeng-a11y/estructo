@@ -16,7 +16,7 @@ Cálculo da seção (17.3.3.2), pelo motor do VigaCalc (`els.fissuracao`, sem mu
 Hipóteses (a favor da segurança): As′ não entra no estádio II (sem ela a linha neutra sobe e σs cresce); os
 porta-estribos e a pele também não. Nos apoios, como no ELU (D-288, `dimensionamento.momento_no_apoio`), entram as
 faces e o centro: com trecho rígido o diagrama para na face; sem ele, vale o pico no centro, sem o arredondamento de
-14.6.3. αe = Es/Ecs, como no motor do VigaCalc e no Bastos (D-291 aberta: outros módulos usam αe = 15, um pouco mais conservador). Os pontos
+14.6.3. αe = Es/Ecs, como no motor do VigaCalc e no Bastos (D-291, decidido pelo Eng. Rodrigo em 14/11/2026: αe = Es/Ecs em todo o Estructo). Os pontos
 verificados são os do diagrama, as faces e os centros dos apoios e as pontas das barras principais (logo depois do
 corte o número de barras cai). Em cada trecho (positivo de cada vão, negativo de cada apoio, negativo no meio de um
 vão, positivo sobre um apoio), fica a seção de maior wk/wk,lim; se nenhuma fissura, a de maior |M|.

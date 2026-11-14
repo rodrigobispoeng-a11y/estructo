@@ -75,7 +75,12 @@ ESTADOS = {
     "desatualizado": ("⚠", "Desatualizado: dados mudaram depois do processamento"),
     "editado": ("✎", "Editado à mão depois do processamento"),
     "sem_calculo": ("○", "Sem processamento"),
+    # P.7j (DOC-17, DOC-22): o detalhe verificado (símbolo verde, cadeado na miniatura) e o que mudou depois disso
+    "verificado": ("✓", "Verificado e detalhado: cadeado contra edição acidental"),
+    "necessita_verificacao": ("⚠", "Necessita verificação: editado depois de verificado"),
 }
+COR_VERIFICADO = "#2E7D32"
+ESTADO_DO_DETALHE = {"Verificada": "verificado", "Necessita verificação": "necessita_verificacao"}
 
 # Etapa (e aba do ribbon) que a pasta escolhida traz, como a aba do sistema ativo no TQS
 ETAPA_DA_PASTA = {
@@ -227,8 +232,9 @@ def produto_do_detalhe(detalhe, local: str) -> Produto:
     """P.7i: um detalhe de armadura do projeto (`arvore_detalhes.Detalhe`) como produto da pasta, com a miniatura do
     próprio desenho; duplo clique abre o editor de armaduras (DOC-16)."""
     descricao = detalhe.descricao + (" • na folha" if detalhe.em_folha else "")
+    estado = ESTADO_DO_DETALHE.get(getattr(detalhe, "verificacao", ""), "editado")
     return Produto(detalhe.nome, descricao, Alvo(detalhe.nome, local, EDITOR_ARMADURAS, 6, "documento",
-                                                 detalhe.documento_id), "editado")
+                                                 detalhe.documento_id), estado)
 
 
 def produtos_da_pasta(dado, rotulos: dict[str, str], filhos=(), detalhes=()) -> list[Secao]:
@@ -438,6 +444,7 @@ class PainelItens(QWidget):
     """Itens da pasta: caminho clicável, busca e seções recolhíveis com os produtos da pasta."""
     itemEscolhido = Signal(object)    # Alvo do produto escolhido
     itemAberto = Signal(object)       # duplo clique: Alvo a abrir no editor
+    verificarPedido = Signal(object)  # P.7j: menu do detalhe, Verificar (Alvo)
     pastaEscolhida = Signal(object)   # clique no caminho: dado do nó da árvore
 
     def __init__(self) -> None:
@@ -491,11 +498,39 @@ class PainelItens(QWidget):
         self.lista.header().setSectionResizeMode(1, self.lista.header().ResizeMode.ResizeToContents)
         self.lista.itemClicked.connect(self._ao_clicar)
         self.lista.itemDoubleClicked.connect(self._ao_clicar_duas_vezes)
+        self.lista.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
+        self.lista.customContextMenuRequested.connect(self._menu_do_item)
         coluna.addWidget(self.lista, 1)
         self.secoes: list[Secao] = []
         self.setMinimumWidth(260)
         # P.7i: (alvo, tamanho, escuro) -> QPixmap | None, a miniatura do desenho do detalhe (a janela principal liga)
         self.miniatura_de = None
+
+    def acoes_do_item(self, item) -> list[tuple[str, object]]:
+        """P.7j: (rótulo, função) do menu do botão direito; o detalhe de armadura tem Abrir e Verificar."""
+        produto = item.data(0, Qt.ItemDataRole.UserRole) if item is not None else None
+        if not isinstance(produto, Produto):
+            return []
+        acoes = [("Abrir", lambda: self.itemAberto.emit(produto.alvo))]
+        if produto.alvo.editor == EDITOR_ARMADURAS:
+            if produto.estado == "verificado":
+                acoes.append(("Verificado ✓", None))
+            else:
+                acoes.append(("Verificar", lambda: self.verificarPedido.emit(produto.alvo)))
+        return acoes
+
+    def _menu_do_item(self, ponto) -> None:
+        acoes = self.acoes_do_item(self.lista.itemAt(ponto))
+        if not acoes:
+            return
+        menu = QMenu(self.lista)
+        for rotulo, funcao in acoes:
+            acao = menu.addAction(rotulo)
+            if funcao is None:
+                acao.setEnabled(False)
+            else:
+                acao.triggered.connect(funcao)
+        menu.exec(self.lista.viewport().mapToGlobal(ponto))
 
     def _miniatura(self, alvo: Alvo, tamanho: int = TAMANHO_MINIATURA) -> QPixmap:
         figura = self.miniatura_de(alvo, tamanho, False) if (alvo.ref and self.miniatura_de) else None
@@ -527,6 +562,8 @@ class PainelItens(QWidget):
                 item.setToolTip(0, f"{produto.titulo} • {produto.descricao}" if produto.descricao else produto.titulo)
                 item.setToolTip(1, dica)
                 item.setTextAlignment(1, Qt.AlignmentFlag.AlignCenter)
+                if produto.estado == "verificado":
+                    item.setForeground(1, QColor(COR_VERIFICADO))
                 cab.addChild(item)
                 if atual is not None and produto.alvo == atual:
                     self.lista.setCurrentItem(item)

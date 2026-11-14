@@ -1636,7 +1636,7 @@ class JanelaPrincipal(QMainWindow):
         for e in self.projeto.edificios if self.projeto else ():
             for pav in e.pavimentos:
                 for lista in (pav.lajes, pav.aberturas, pav.bordos, pav.desenhos, pav.furos_viga, pav.volumetria,
-                              pav.escadas, pav.blocos, pav.muros):
+                              pav.escadas, pav.blocos, pav.muros, pav.sapatas, pav.vigas_alavanca):   # P.6i2
                     obj = next((o for o in lista if o.id == ident), None)
                     if obj is not None:
                         return obj
@@ -1791,7 +1791,7 @@ class JanelaPrincipal(QMainWindow):
             for pav in e.pavimentos:
                 if any(x is objeto for x in (*pav.vigas, *pav.lajes, *pav.aberturas, *pav.bordos, *pav.desenhos,
                                              *pav.furos_viga, *pav.volumetria, *pav.escadas,
-                                             *pav.blocos, *pav.muros)):
+                                             *pav.blocos, *pav.muros, *pav.sapatas, *pav.vigas_alavanca)):   # P.6i2
                     return pav
         return None
 
@@ -2186,6 +2186,10 @@ class JanelaPrincipal(QMainWindow):
             return self.concluir_bloco()                # Q.2b4: o Enter ou o botão direito inserem o bloco
         if getattr(self, "_associar_pilares", False):
             return self.concluir_associar_pilares()     # Associar pilares: o Enter ou o botão direito abrem a janela
+        if getattr(self, "_sapata_por_selecao", None) is not None:
+            return self.concluir_sapata()               # P.6i2
+        if getattr(self, "_viga_alavanca_por_selecao", None) is not None:
+            return self.concluir_viga_alavanca()        # P.6i2
         if self.barra_opcoes.ativo:
             return False
         if self._ultimo_comando is None:
@@ -5809,10 +5813,11 @@ class JanelaPrincipal(QMainWindow):
         fora = [p.nome for p in escolhidos if p.nasce_pavimento_id != pav.id]
         if fora:
             return avisar(f"{', '.join(fora)} não nasce{'m' if len(fora) > 1 else ''} nesta planta")
-        ocupados = {i for b in pav.blocos for i in b.pilares}
-        com_bloco = [p.nome for p in escolhidos if p.id in ocupados]
-        if com_bloco:
-            return avisar(f"{', '.join(com_bloco)} já {'têm' if len(com_bloco) > 1 else 'tem'} bloco")
+        for lista, nome in ((pav.blocos, "bloco"), (getattr(pav, "sapatas", []), "sapata")):   # P.6i2: e sapatas
+            ocupados = {i for b in lista for i in b.pilares}
+            com = [p.nome for p in escolhidos if p.id in ocupados]
+            if com:
+                return avisar(f"{', '.join(com)} já {'têm' if len(com) > 1 else 'tem'} {nome}")
         return e, pav, escolhidos
 
     def _inserir_bloco(self, valores: dict, e, pav, pilares, id_comando: str) -> bool:
@@ -5933,8 +5938,166 @@ class JanelaPrincipal(QMainWindow):
         ok = aceitar(dialogo) if aceitar is not None else dialogo.exec() == QDialog.DialogCode.Accepted
         if not ok:
             return False
+        if dialogo.tipo is not None and dialogo.tipo.currentData() == "sapata":   # P.6i2: sapata associada
+            return self._associar_em_sapata(e, pav, pilares, aceitar)
         self._valores_bloco = dialogo.valores()
         return self._inserir_bloco(self._valores_bloco, e, pav, pilares, "fundacoes.associar_pilares")
+
+    def _associar_em_sapata(self, e, pav, pilares, aceitar=None) -> bool:
+        """P.6i2: a janela da sapata associada, com a prévia sobre as seções dos pilares escolhidos."""
+        from PySide6.QtWidgets import QDialog
+        from estructo.modelo import sapatas as sp
+        from estructo_ui.sapatas.lancamento import DialogoSapata
+        try:
+            locais = sp.secoes_locais(e, pav.id, pilares)
+        except (ValueError, ZeroDivisionError) as erro:
+            self.statusBar().showMessage(f"Sapata: {erro}", 6000)
+            return False
+        dialogo = DialogoSapata(getattr(self, "_valores_sapata", None), self,
+                                pilares=[(p.nome, s) for p, s in zip(pilares, locais)], tipo_fixo="Associada")
+        ok = aceitar(dialogo) if aceitar is not None else dialogo.exec() == QDialog.DialogCode.Accepted
+        if not ok:
+            return False
+        self._valores_sapata = dialogo.valores()
+        return self._inserir_sapata(self._valores_sapata, e, pav, pilares, "fundacoes.associar_pilares", "Associada")
+
+    def lancar_sapata(self, aceitar=None) -> bool:
+        """P.6i2: Fundações › Sapata abre a janela (tipo, base por abas ou B × L, lado da divisa, h1/h0, prévia);
+        "Aplicar" passa à planta, que pede o pilar (ou os pilares da associada); Enter ou o botão direito inserem
+        (`concluir_sapata`). `aceitar(dialogo) -> bool` substitui o exec (testes e captura)."""
+        from PySide6.QtWidgets import QDialog
+        from estructo_ui.sapatas.lancamento import DialogoSapata
+        self._encerrar_espera_de_selecao(silencioso=True)
+        planta = self._planta_de_trabalho()
+        if planta is None or planta.edificio is None:
+            self.statusBar().showMessage("Abra o modelador na planta para lançar a sapata", 4000)
+            return False
+        if self.barra_opcoes.ativo:
+            self.barra_opcoes.cancelar()
+        dialogo = DialogoSapata(getattr(self, "_valores_sapata", None), self)
+        aceitar = aceitar or getattr(self, "_aceitar_dialogo_teste", None)
+        ok = aceitar(dialogo) if aceitar is not None else dialogo.exec() == QDialog.DialogCode.Accepted
+        if not ok:
+            return False
+        self._valores_sapata = dialogo.valores()
+        self._sapata_por_selecao = dict(self._valores_sapata)
+        self._ultimo_comando = "fundacoes.sapata"
+        for p in self._plantas():
+            p.ativar_selecionar()
+            p.confirma_selecao = True
+        associada = self._valores_sapata["tipo"] == "Associada"
+        texto = ("Selecione os pilares da sapata associada (caixa ou Shift soma)" if associada else
+                 "Selecione o pilar da sapata")
+        self.mostrar_dica("fundacoes.sapata", f"{texto} e tecle Enter ou o botão direito. Esc cancela.")
+        self.statusBar().showMessage(f"Sapata: {texto[0].lower()}{texto[1:]} e tecle Enter", 6000)
+        planta.canvas.setFocus()
+        return True
+
+    def concluir_sapata(self) -> bool:
+        """Enter ou botão direito da sapata: os pilares da seleção (um; dois ou mais na associada). Sem pilar, ou com
+        pilar já numa fundação, o comando avisa e continua esperando."""
+        valores = getattr(self, "_sapata_por_selecao", None)
+        if valores is None:
+            return False
+        escolha = self._pilares_para_fundacao("fundacoes.sapata", minimo=2 if valores["tipo"] == "Associada" else 1)
+        return escolha is not None and self._inserir_sapata(valores, *escolha, "fundacoes.sapata")
+
+    def _inserir_sapata(self, valores: dict, e, pav, pilares, id_comando: str, tipo: str | None = None) -> bool:
+        """Monta a sapata pelo domínio e a põe no modelo pelo comando `criar` (com desfazer)."""
+        from estructo.modelo.titulos import padrao_do_tipo, proximo_titulo
+        from estructo_ui.sapatas.lancamento import montar_sapata
+        nome = proximo_titulo(padrao_do_tipo(self.projeto.padroes_titulo if self.projeto else [], "Sapata"),
+                              [x.nome for x in getattr(pav, "sapatas", [])])
+        try:
+            sapata = montar_sapata(valores, e, pav.id, [p.id for p in pilares], nome, tipo)
+        except ValueError as erro:
+            self.statusBar().showMessage(f"Sapata: {erro}", 6000)
+            self.mostrar_dica(id_comando, f"{str(erro)[0].upper()}{str(erro)[1:]}. Esc cancela.")
+            return False
+        if not self._executar_dominio(criar(e, sapata, pav.id)):
+            return False
+        self._encerrar_espera_de_selecao(silencioso=True)
+        self._planta_de_trabalho().selecionar({sapata.id})
+        xs, ys = [q[0] for q in sapata.contorno], [q[1] for q in sapata.contorno]
+        self.statusBar().showMessage(f"{sapata.nome} lançada ({sapata.tipo.lower()}): {max(xs) - min(xs):.2f} × "
+                                     f"{max(ys) - min(ys):.2f} m, h = {sapata.altura:.2f}/{sapata.altura_borda:.2f} m "
+                                     "(Enter repete)".replace(".", ","), 6000)
+        return True
+
+    def lancar_viga_alavanca(self, aceitar=None) -> bool:
+        """P.6i2: Fundações › Viga alavanca: a janela pede a seção; a planta pede a sapata de divisa e o equilíbrio
+        (outra sapata ou um pilar); Enter ou o botão direito inserem (`concluir_viga_alavanca`)."""
+        from PySide6.QtWidgets import QDialog
+        from estructo_ui.sapatas.lancamento import DialogoVigaAlavanca
+        self._encerrar_espera_de_selecao(silencioso=True)
+        planta = self._planta_de_trabalho()
+        if planta is None or planta.edificio is None:
+            self.statusBar().showMessage("Abra o modelador na planta para lançar a viga alavanca", 4000)
+            return False
+        if self.barra_opcoes.ativo:
+            self.barra_opcoes.cancelar()
+        dialogo = DialogoVigaAlavanca(getattr(self, "_valores_viga_alavanca", None), self)
+        aceitar = aceitar or getattr(self, "_aceitar_dialogo_teste", None)
+        ok = aceitar(dialogo) if aceitar is not None else dialogo.exec() == QDialog.DialogCode.Accepted
+        if not ok:
+            return False
+        self._valores_viga_alavanca = dialogo.valores()
+        self._viga_alavanca_por_selecao = dict(self._valores_viga_alavanca)
+        self._ultimo_comando = "fundacoes.viga_alavanca"
+        for p in self._plantas():
+            p.ativar_selecionar()
+            p.confirma_selecao = True
+        self.mostrar_dica("fundacoes.viga_alavanca", "Selecione a sapata de divisa e o equilíbrio (outra sapata ou um "
+                          "pilar) e tecle Enter ou o botão direito. Esc cancela.")
+        self.statusBar().showMessage("Viga alavanca: selecione a sapata de divisa e o equilíbrio e tecle Enter", 6000)
+        planta.canvas.setFocus()
+        return True
+
+    def concluir_viga_alavanca(self) -> bool:
+        """Enter ou botão direito da viga alavanca: na seleção, uma sapata de divisa e um equilíbrio (outra sapata ou
+        um pilar). Fora disso, o comando avisa e continua esperando."""
+        from estructo.modelo import sapatas as sp
+        from estructo.modelo.titulos import padrao_do_tipo, proximo_titulo
+        valores = getattr(self, "_viga_alavanca_por_selecao", None)
+        if valores is None:
+            return False
+        planta = self._planta_de_trabalho()
+        e = planta.edificio if planta else None
+        pav = next((p for p in e.pavimentos if p.id == planta.pavimento_ativo), None) if e else None
+        if pav is None:
+            return False
+        ids = set(self._ids_do_modelo())
+        sapatas = [s for s in getattr(pav, "sapatas", []) if s.id in ids]
+        pilares = [p for p in e.pilares if p.id in ids]
+        divisas = [s for s in sapatas if s.tipo == "Divisa"]
+        texto = ""
+        if len(sapatas) + len(pilares) != 2 or not divisas:
+            texto = "Selecione uma sapata de divisa e o equilíbrio (outra sapata ou um pilar)"
+        elif len(divisas) == 2:
+            livres = [s for s in divisas if not any(v.sapata_divisa == s.id for v in pav.vigas_alavanca)]
+            if len(livres) != 1:
+                texto = "Duas sapatas de divisa: a viga alavanca sai da que ainda não tem; escolha uma só"
+            divisas = livres
+        if not texto:
+            divisa = divisas[0]
+            outro = next(x.id for x in (*sapatas, *pilares) if x.id != divisa.id)
+            nome = proximo_titulo(padrao_do_tipo(self.projeto.padroes_titulo if self.projeto else [], "VigaAlavanca"),
+                                  [x.nome for x in pav.vigas_alavanca])
+            try:
+                va = sp.viga_alavanca_entre(e, pav, divisa.id, outro, valores["b"], valores["h"], nome)
+            except ValueError as erro:
+                texto = f"{str(erro)[0].upper()}{str(erro)[1:]}"
+        if texto:
+            self.statusBar().showMessage(texto, 6000)
+            self.mostrar_dica("fundacoes.viga_alavanca", f"{texto}. Esc cancela.")
+            return False
+        if not self._executar_dominio(criar(e, va, pav.id)):
+            return False
+        self._encerrar_espera_de_selecao(silencioso=True)
+        planta.selecionar({va.id})
+        self.statusBar().showMessage(f"{va.nome} lançada: {divisa.nome} → equilíbrio, {va.b * 100:.0f}x{va.h * 100:.0f} "
+                                     "(Enter repete)", 6000)
+        return True
 
     def _encerrar_espera_de_selecao(self, silencioso: bool = False) -> None:
         """Esc ou outro comando: encerra o que espera seleção na planta (viga entre pilares, bloco)."""
@@ -5947,6 +6110,11 @@ class JanelaPrincipal(QMainWindow):
             self._associar_pilares = False
             if not silencioso:
                 self.statusBar().showMessage("Associar pilares cancelado", 3000)
+        for attr, texto in (("_sapata_por_selecao", "Sapata"), ("_viga_alavanca_por_selecao", "Viga alavanca")):
+            if getattr(self, attr, None) is not None:   # P.6i2
+                setattr(self, attr, None)
+                if not silencioso:
+                    self.statusBar().showMessage(f"{texto} cancelada", 3000)
         self._encerrar_viga_entre_pilares(silencioso)
         for p in self._plantas():
             p.confirma_selecao = False
@@ -6006,6 +6174,8 @@ class JanelaPrincipal(QMainWindow):
         r.definir_acao("calculadora.bloco", self.abrir_calculadora_bloco)                # P.12c
         r.definir_acao("fundacoes.associar_pilares", self.iniciar_associar_pilares)       # 13/11/2026
         r.definir_acao("modelagem.fundacao", self.lancar_bloco)                          # Q.2b2
+        r.definir_acao("fundacoes.sapata", self.lancar_sapata)                          # P.6i2
+        r.definir_acao("fundacoes.viga_alavanca", self.lancar_viga_alavanca)            # P.6i2
         r.definir_acao("projeto.criterios_alterados", lambda: self.editar_criterios(so_alterados=True))
         r.definir_acao("calculadora.viga", self.abrir_calculadora_viga)                 # V.13b (D-289)
         r.definir_acao("calculadora.pilar", self.abrir_calculadora_pilar)               # U.12e

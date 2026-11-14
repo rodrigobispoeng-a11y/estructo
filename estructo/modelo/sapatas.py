@@ -130,3 +130,130 @@ def validar_viga_alavanca(va, base: str, edificio=None, pavimento=None) -> list:
     else:
         p.append(Problema(ERRO, f"{base}.equilibrio", f"{nome}: sem a sapata ou o pilar de equilíbrio."))
     return p
+
+
+# --- P.6i2: lançamento -------------------------------------------------------------------------------------------
+LADOS_DIVISA = ("Esquerda", "Direita", "Abaixo", "Acima")   # lado da divisa no sistema local (x local = eixo do pilar)
+
+
+def contorno_local(tipo: str, secoes_locais, aba: float | None = None, dimensoes=None,
+                   lado_divisa: str = LADOS_DIVISA[0]) -> list[tuple[float, float]]:
+    """P.6i2: retângulo da base (local, anti-horário) em volta da envoltória das seções dos pilares (u0..u1, v0..v1).
+    - `aba` (m): a base passa a aba da envoltória em todos os lados; na de divisa, menos no lado da divisa, em que a
+      face da sapata fica na face do pilar;
+    - `dimensoes` (B em x local, L em y local, m): retângulo B × L centrado na envoltória; na de divisa, encostado na
+      face do pilar do lado da divisa e centrado na outra direção.
+    ValueError se a base não cobrir os pilares ou se faltar medida."""
+    us = [q[0] for s in secoes_locais for q in s]
+    vs = [q[1] for s in secoes_locais for q in s]
+    if not us:
+        raise ValueError("sem pilares para a sapata")
+    u0, u1, v0, v1 = min(us), max(us), min(vs), max(vs)
+    divisa = tipo == "Divisa"
+    if divisa and lado_divisa not in LADOS_DIVISA:
+        raise ValueError(f"lado da divisa desconhecido ({lado_divisa})")
+    if dimensoes is not None:
+        b, l = (float(x) for x in dimensoes)
+        if not (_positivo(b) and _positivo(l)):
+            raise ValueError("as dimensões da sapata devem ser positivas")
+        if b < u1 - u0 - 1e-9 or l < v1 - v0 - 1e-9:
+            raise ValueError("a sapata não cobre o pilar (dimensões menores que a seção)")
+        uc, vc = (u0 + u1) / 2, (v0 + v1) / 2
+        a, c = (uc - b / 2, uc + b / 2), (vc - l / 2, vc + l / 2)
+        if divisa:
+            a = {"Esquerda": (u0, u0 + b), "Direita": (u1 - b, u1)}.get(lado_divisa, a)
+            c = {"Abaixo": (v0, v0 + l), "Acima": (v1 - l, v1)}.get(lado_divisa, c)
+    else:
+        if aba is None or not (_finito(aba) and aba >= 0):
+            raise ValueError("a aba da sapata deve ser um número não negativo")
+        e = {lado: (0.0 if divisa and lado == lado_divisa else float(aba)) for lado in LADOS_DIVISA}
+        a, c = (u0 - e["Esquerda"], u1 + e["Direita"]), (v0 - e["Abaixo"], v1 + e["Acima"])
+    if a[1] - a[0] <= 1e-9 or c[1] - c[0] <= 1e-9:
+        raise ValueError("a sapata ficaria sem área (aba zero sobre pilar sem largura)")
+    return [(a[0], c[0]), (a[1], c[0]), (a[1], c[1]), (a[0], c[1])]
+
+
+def sapata_sob_pilares(edificio, pavimento_id: str, ids_pilares, tipo: str = "Isolada", aba: float | None = 0.40,
+                       dimensoes=None, lado_divisa: str = LADOS_DIVISA[0], altura: float = 0.60,
+                       altura_borda: float = 0.25, nome: str = "S1"):
+    """P.6i2: sapata sob o pilar (isolada, de divisa) ou os pilares (associada) que nascem na planta. Origem no centro
+    das seções e eixo x pelo pilar (um) ou pela direção entre os dois centros mais afastados (vários), como o bloco
+    (`modelo.blocos.centro_dos_pilares`, `angulo_dos_pilares`); base por `contorno_local`. ValueError com o motivo."""
+    from estructo.modelo.blocos import angulo_dos_pilares, centro_dos_pilares
+    from estructo.modelo.elementos import TIPOS_SAPATA, Sapata
+    if tipo not in TIPOS_SAPATA:
+        raise ValueError(f"tipo de sapata desconhecido ({tipo})")
+    ids = list(ids_pilares)
+    if tipo == "Associada" and len(ids) < 2:
+        raise ValueError("a sapata associada precisa de ao menos dois pilares")
+    if tipo != "Associada" and len(ids) != 1:
+        raise ValueError(f"a sapata {tipo.lower()} é de um pilar só (para dois ou mais, use a associada)")
+    if not (_positivo(altura) and _positivo(altura_borda) and altura_borda <= altura):
+        raise ValueError("alturas inválidas: 0 < h0 ≤ h1")
+    por_id = {p.id: p for p in edificio.pilares}
+    pilares = []
+    for ident in ids:
+        p = por_id.get(ident)
+        if p is None:
+            raise ValueError(f"pilar inexistente ({ident})")
+        if p.nasce_pavimento_id != pavimento_id:
+            raise ValueError(f"o pilar {p.nome} não nasce nesta planta")
+        pilares.append(p)
+    secoes = [secao_do_pilar(edificio, p, pavimento_id) for p in pilares]
+    sapata = Sapata(nome=nome, tipo=tipo, origem=centro_dos_pilares(secoes), angulo=angulo_dos_pilares(pilares, secoes),
+                    altura=float(altura), altura_borda=float(altura_borda), pilares=[p.id for p in pilares])
+    locais = [[para_local(sapata, q) for q in s] for s in secoes]
+    sapata.contorno = [(float(u), float(v)) for u, v in contorno_local(tipo, locais, aba, dimensoes, lado_divisa)]
+    return sapata
+
+
+def eixo_da_viga_alavanca(edificio, pav, va):
+    """P.6i2: eixo em planta da viga alavanca, do centro do pilar da sapata de divisa (sem pilar: a origem dela) ao
+    centro do elemento de equilíbrio (pilar: centro da seção; sapata: o do pilar dela, ou a origem). None se faltar."""
+    def centro(ident):
+        sap = next((s for s in getattr(pav, "sapatas", ()) if s.id == ident), None)
+        pid = sap.pilares[0] if sap is not None and sap.pilares else (None if sap is not None else ident)
+        pilar = next((p for p in edificio.pilares if p.id == pid), None) if pid else None
+        if pilar is not None:
+            try:
+                return pg.centroide(secao_do_pilar(edificio, pilar, pav.id))
+            except (ValueError, ZeroDivisionError, IndexError):
+                pass
+        return tuple(map(float, sap.origem)) if sap is not None else None
+    a, b = centro(va.sapata_divisa), centro(va.equilibrio)
+    if a is None or b is None or (abs(a[0] - b[0]) < 1e-9 and abs(a[1] - b[1]) < 1e-9):
+        return None
+    return a, b
+
+
+def viga_alavanca_entre(edificio, pav, divisa_id: str, equilibrio_id: str, b: float = 0.25, h: float = 0.60,
+                        nome: str = "VA1"):
+    """P.6i2: viga alavanca da sapata de divisa ao equilíbrio (outra sapata da planta ou pilar que nasce nela).
+    ValueError com o motivo (sem divisa, divisa que já tem viga alavanca, equilíbrio inválido, seção)."""
+    from estructo.modelo.elementos import VigaAlavanca
+    sapatas = {s.id: s for s in getattr(pav, "sapatas", ())}
+    divisa = sapatas.get(divisa_id)
+    if divisa is None or divisa.tipo != "Divisa":
+        raise ValueError("escolha uma sapata de divisa")
+    if any(v.sapata_divisa == divisa_id for v in getattr(pav, "vigas_alavanca", ())):
+        raise ValueError(f"{divisa.nome} já tem viga alavanca")
+    if equilibrio_id == divisa_id:
+        raise ValueError("o equilíbrio não pode ser a própria sapata de divisa")
+    pilar = next((p for p in edificio.pilares if p.id == equilibrio_id), None)
+    if equilibrio_id not in sapatas and (pilar is None or pilar.nasce_pavimento_id != pav.id):
+        raise ValueError("o equilíbrio é outra sapata ou um pilar que nasce nesta planta")
+    if equilibrio_id in divisa.pilares:
+        raise ValueError("o equilíbrio não pode ser o pilar da própria sapata de divisa")
+    if not (_positivo(b) and _positivo(h)):
+        raise ValueError("a seção da viga alavanca deve ser positiva")
+    return VigaAlavanca(nome=nome, sapata_divisa=divisa_id, equilibrio=equilibrio_id, b=float(b), h=float(h))
+
+
+def secoes_locais(edificio, pavimento_id: str, pilares):
+    """P.6i2: seções dos pilares no sistema local que a sapata sob eles terá (origem no centro, eixo como o do bloco),
+    para a prévia da janela da associada."""
+    from estructo.modelo.blocos import angulo_dos_pilares, centro_dos_pilares
+    from estructo.modelo.elementos import Sapata
+    secoes = [secao_do_pilar(edificio, p, pavimento_id) for p in pilares]
+    ref = Sapata(origem=centro_dos_pilares(secoes), angulo=angulo_dos_pilares(list(pilares), secoes))
+    return [[para_local(ref, q) for q in s] for s in secoes]

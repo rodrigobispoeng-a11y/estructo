@@ -43,6 +43,8 @@ central.registrar(av.VIGAS, lista_de_avisos)   # troca a lista anterior dessa or
   grave ou aviso, e `avisos_das_escadas(projeto, edificio)`, que gera o ESC-01 de conforto pelos critérios.
   `modelo.enchimentos.avisos_de_enchimentos(projeto, edificio, resultados)` gera os ENC-01 a ENC-05 (faixa maciça
   das aberturas, peça fora da laje, sobreposta, corte abaixo do mínimo, laje com fôrma sem enchimentos).
+  `pilares.avisos.avisos_de_pilares(projeto, edificio, resultados)` gera os PIL-01 a PIL-04, PIL-06 e PIL-09, com
+  `resultados` = {(id do pilar, id da planta do lance): ResultadoPilar ou a exceção do dimensionamento}.
 - `bloqueia_processamento(avisos)` ou `Central.bloqueia_processamento()` diz se há erro grave. O Processar consulta
   isso antes de rodar o global.
 - Classifiquem os erros de cada frente em erro grave, erro ou aviso. Só a consistência do modelo é erro grave. Um erro

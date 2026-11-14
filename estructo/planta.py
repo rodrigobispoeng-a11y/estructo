@@ -833,14 +833,18 @@ def figuras_das_cubetas(edificio, pavimento_id: str) -> list[Figura]:
     arrasto, Delete), com o ID `<laje>#cubeta:<k>`. Contorno: a pegada (a maior das faces); arestas: a outra face.
     Ficam fora de `figuras_da_planta` (cotas, vigas e prévia da IA não as consideram)."""
     from estructo.modelo import enchimentos as en
+    from estructo.geometria.solidos import tipo_do_enchimento
     pavimento = next((p for p in edificio.pavimentos if p.id == pavimento_id), None) if edificio is not None else None
     saida = []
     for laje in getattr(pavimento, "lajes", ()):
+        # P.14b2: o bloco de enchimento (EPS da treliçada) é "enchimento" na situação, para a parte própria do esquema
+        # e a layer própria no DXF (BLOCOEPS no TQS); a cubeta recuperável fica sem situação
+        situacao = "enchimento" if tipo_do_enchimento(laje) == "Enchimento" else ""
         for c in en.cubetas_da_laje(laje):
             interno = c.interno
             arestas = tuple((interno[k], interno[(k + 1) % len(interno)]) for k in range(len(interno)))
             saida.append(Figura(c.ident, "Cubeta", c.nome, (_anti_horario(c.contorno),), camada="ativo",
-                                posicao_rotulo=c.centro, arestas=arestas))
+                                situacao=situacao, posicao_rotulo=c.centro, arestas=arestas))
         for g in en.justapostas_da_laje(laje):         # P.14e: grupos de vigotas justapostas (divisas como arestas)
             d = g.interno
             arestas = tuple((d[i], d[i + 1]) for i in range(0, len(d) - 1, 2))

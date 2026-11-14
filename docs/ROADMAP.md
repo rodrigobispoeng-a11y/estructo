@@ -804,6 +804,11 @@ dos apps da família como referência de aceite. Só DXF até o ADR da bibliotec
     emissão» (DOC-18)
   - [ ] P.7l Emitir: todas as folhas (fôrmas e armaduras) nos formatos escolhidos, DXF e PDF (Eng. Rodrigo, 13/11: o Emitir fica só com DXF e PDF)
     (DOC-19, D-264); opção habilitável de emitir sem gerar revisão, com aviso (DOC-23)
+    - [x] P.7l1 Planta de fôrmas do pavimento em DXF (Emitir › Planta de fôrmas em DXF): o desenho do estado fôrmas
+      (Ctrl+P), layers da configuração do DWG ou, com o LAYERST.DAT de fôrmas importado, nome e cor das layers do TQS
+      (D-340); textos em OpenGost, hachuras, cm com LTSCALE do TQS. Gravador sem Qt em `estructo/desenho/planta_dxf.py`
+    - [x] P.7l2 Paridade com o DXF de fôrmas do TQS: cubetas e EPS como BLOCK + INSERT (um bloco por peça igual,
+      girado com a laje) e cotas lineares e alinhadas da planta como DIMENSION, com o estilo de cota do projeto
   - [ ] P.7h [validação] Prancha de sapatas e vigas alavanca montada e emitida, conferida pelo Eng. Rodrigo
 - [ ] P.8 Central de critérios ampliada (regra geral do Eng. Rodrigo de 13/11/2026, PLANEJAMENTO 7.2 [v0.17]): tudo o
   que tem mais de uma configuração possível é critério, editável na Central e gravado nos arquivos de critérios.
@@ -836,7 +841,8 @@ dos apps da família como referência de aceite. Só DXF até o ADR da bibliotec
     cubeta, Apagar enchimentos da laje; cada cubeta é objeto da planta (seleção, arrasto, Mover, Delete, Ctrl+Z)
   - [x] P.14b1 Cubetas no 3D (capa, nervuras e vazios; EPS opaco, cubeta recuperável transparente), inspector com posição e tamanho pelo comando de domínio, copiar e espelhar cubetas dentro da laje
   - [x] P.14g Avisos ENC-01 a ENC-05 na Central de avisos (`avisos_de_enchimentos`, contrato da P.13)
-  - [ ] P.14b2 Cubetas no DXF da planta de fôrmas: entram com o exportador da planta (P.7l); as figuras "Cubeta" já estão no esquema de plotagem (contorno e face interna)
+  - [x] P.14b2 Cubetas no DXF da planta de fôrmas (com a P.7l1): cubeta recuperável na layer das fôrmas plásticas
+    (FORPLASEXT/FORPLASINT no TQS) e bloco de EPS com parte própria no esquema («Bloco de enchimento», BLOCOEPS)
   - [x] P.14c Peças menores nas bordas pelo fabricante (D-320, resposta de 13/11/2026 16h50): meia cubeta (Atex),
     só inteiras (Impacto/PavPlus), recorte livre do EPS da treliçada
   - [x] P.14d Nervuras transversais das lajes unidirecionais (pedido de 13/11/2026 16h56 e 16h58): a primeira no meio
@@ -1128,6 +1134,10 @@ Começa com esforços digitados. Dúvidas D-220 a D-239 e D-300 a D-319. Exemplo
     circular com barras por número ou tabela, curva resistente no N e superfície; U.12f2 diagrama N, M, 1/r com
     0,85fcd, 1,10fcd e rigidez secante (15.3.1); U.12f3 tensões nas barras em serviço (estádio II, 17.3.3)
   - [ ] U.12c Lâminas em cores (depois do U.11a) e quadro de métodos
+- [x] U.12h Avisos dos pilares na Central de avisos e erros (P.13): `pilares.avisos.avisos_de_pilares`, PIL-01
+  (13.2.3), PIL-02 (λ > 200), PIL-03 (sem arranjo), PIL-04 (lance não atende: bielas, estribo, torção) e PIL-09 (outro
+  motivo), todos ERRO; PIL-06 (γn > 1), AVISO; taxa acima da máxima cai no PIL-03, porque o
+  arranjo que passa já respeita a 17.3.5.3.2 (7 testes)
 - [ ] U.13 Detalhamento pelas pranchas do escritório com o ferro inteligente da Fase P: longitudinais, emendas, arranques, mudanças de
   seção, estribos e grampos, 3D e DXF (casos de pilar da 11.4)
 - [ ] U.14 Edição de armadura do pilar: arranjo na seção com verificação na hora, ferramentas de lâminas e faixas

@@ -97,8 +97,10 @@ def _tentar(edificio, folha, doc, c):
     return None
 
 
-def montar(edificio, folha_ids, documento_ids=None, criterios=None) -> ResultadoMontagem:
-    """Distribui os documentos (todos os que ainda não têm vista, se `documento_ids` é None) nas folhas dadas."""
+def montar(edificio, folha_ids, documento_ids=None, criterios=None, ordem=None) -> ResultadoMontagem:
+    """Distribui os documentos (todos os que ainda não têm vista, se `documento_ids` é None) nas folhas dadas.
+    `ordem` (ids): a sequência pedida por quem puxa os detalhes (P.7k, por pavimento), no lugar da ordem natural do
+    nome; «Otimizar a área útil» continua do maior para o menor."""
     from estructo.modelo import comandos as cm
     from estructo.modelo.pranchas import ORDENACOES, CriteriosPranchas
     c = criterios or CriteriosPranchas()
@@ -109,6 +111,9 @@ def montar(edificio, folha_ids, documento_ids=None, criterios=None) -> Resultado
     otimizar = c.ordenacao == ORDENACOES[1]
     if otimizar:
         docs.sort(key=lambda d: (-_tamanho(d, d.escala)[0] * _tamanho(d, d.escala)[1], chave_natural(d.nome)))
+    elif ordem is not None:
+        posicao = {i: k for k, i in enumerate(ordem)}
+        docs.sort(key=lambda d: (posicao.get(d.id, len(posicao)), chave_natural(d.nome)))
     else:
         docs.sort(key=lambda d: chave_natural(d.nome))
     feitas, resultado, atual = [], ResultadoMontagem(None), 0

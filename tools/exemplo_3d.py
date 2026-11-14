@@ -205,10 +205,10 @@ def completar_recursos_recentes(e):
     s = fund.sapatas
     s.append(sp.sapata_sob_pilares(e, fund.id, [pil["P1"].id], "Divisa", dimensoes=(0.90, 1.80),
                                    lado_divisa="Esquerda", nome="S1"))
-    s.append(sp.sapata_sob_pilares(e, fund.id, [pil["P6"].id], "Isolada", aba=0.60, altura=0.70, nome="S2"))
+    s.append(sp.sapata_sob_pilares(e, fund.id, [pil["P2"].id], "Isolada", aba=0.60, altura=0.70, nome="S2"))
     s.append(sp.sapata_sob_pilares(e, fund.id, [pil["P10"].id, pil["P11"].id], "Associada", aba=0.50, altura=0.80,
                                    altura_borda=0.30, nome="S3"))
-    for k, nome in enumerate(("P5", "P9", "P2", "P3", "P7"), 4):
+    for k, nome in enumerate(("P5", "P9", "P6", "P3", "P7"), 4):     # P.6i3c: VA1 de S1 (P1) a S2 (P2), em linha
         s.append(sp.sapata_sob_pilares(e, fund.id, [pil[nome].id], "Isolada", aba=0.50, nome=f"S{k}"))
     fund.vigas_alavanca.append(sp.viga_alavanca_entre(e, fund, s[0].id, s[1].id, 0.25, 0.70, "VA1"))
     for k, nome in enumerate(("P4", "P8", "P12"), 1):

@@ -788,7 +788,7 @@ dos apps da família como referência de aceite. Só DXF até o ADR da bibliotec
     - [x] P.6i3a Sólidos 3D da sapata (reta ou chanfrada até a plataforma, D-277) e da viga alavanca; linhas da
       chanfrada em planta
     - [x] P.6i3b Propriedades no inspector e edição por dois cliques (janela do lançamento preenchida)
-    - [ ] P.6i3c Liga ao editor da sapata (P.6a3b) e da viga alavanca (P.6a4d2c) pela sapata escolhida (dados da forma
+    - [x] P.6i3c Liga ao editor da sapata (P.6a3b) e da viga alavanca (P.6a4d2c) pela sapata escolhida (dados da forma
       e dos pilares vindos do modelo)
     - [ ] P.6i3d Dimensionamento pelo motor do SapataCalc (tensões no solo, flexão, punção) com os esforços da base
       dos pilares; armaduras como resultado, só leitura

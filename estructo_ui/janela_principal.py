@@ -4049,20 +4049,62 @@ class JanelaPrincipal(QMainWindow):
                 feitos += len(dif.alterados)
         return f"{feitos} inserido(s) redefinido(s)"
 
+    def _fundacao_selecionada(self, lista: str):
+        """P.6i3c: (edifício, pavimento, elemento) da única sapata ou viga alavanca (`lista`) selecionada na planta."""
+        ids = set(self._ids_do_modelo())
+        e = self._edificio_de_trabalho()
+        achados = [(pav, x) for pav in (e.pavimentos if e else []) for x in getattr(pav, lista, []) if x.id in ids]
+        return (e, *achados[0]) if len(achados) == 1 else (e, None, None)
+
     def abrir_sapata(self) -> bool:
-        """Armaduras › Sapata (P.6a3b): a aplicação de sapata no editor gráfico, numa janela própria."""
-        from estructo_ui.janelas.sapata import JanelaSapata
-        janela = JanelaSapata(parent=self, gravar_no_projeto=self.gravar_detalhe_no_projeto if self.projeto else None)
+        """Armaduras › Sapata (P.6a3b): a aplicação de sapata no editor gráfico, numa janela própria. P.6i3c: com uma
+        sapata lançada selecionada na planta, a forma e os pilares vêm dela (`aplicacoes.do_modelo.dados_da_sapata`);
+        o arranjo das barras ainda é o de partida da janela (o dimensionamento é o P.6i3d)."""
+        from estructo.aplicacoes import do_modelo as dm
+        from estructo.aplicacoes import sapata_desenho as sd
+        from estructo_ui.janelas.sapata import JanelaSapata, dados_iniciais
+        doc = None
+        e, pav, sapata = self._fundacao_selecionada("sapatas")
+        if sapata is not None:
+            try:
+                doc = sd.novo(dm.dados_da_sapata(e, pav.id, sapata, dados_iniciais()))
+            except (ValueError, KeyError, IndexError, ZeroDivisionError) as erro:
+                self.statusBar().showMessage(f"{sapata.nome}: {erro}", 6000)
+                return False
+        janela = JanelaSapata(doc, parent=self,
+                              gravar_no_projeto=self.gravar_detalhe_no_projeto if self.projeto else None)
         janela.show()
         self._janela_sapata = janela
+        if sapata is not None:                           # revisão P.6i3c: o aviso fica no título, não só na barra
+            janela.setWindowTitle(f"Sapata {sapata.nome} (do modelo) — armadura de partida, não dimensionada")
+            self.statusBar().showMessage(f"{sapata.nome}: forma e pilares do modelo; armadura de partida até o "
+                                         "dimensionamento", 6000)
         return True
 
     def abrir_alavanca(self) -> bool:
-        """Armaduras › Viga alavanca (P.6a4d2c): a sapata de divisa com viga alavanca no editor, numa janela própria."""
-        from estructo_ui.janelas.alavanca import JanelaAlavanca
-        janela = JanelaAlavanca(parent=self, gravar_no_projeto=self.gravar_detalhe_no_projeto if self.projeto else None)
+        """Armaduras › Viga alavanca (P.6a4d2c): a sapata de divisa com viga alavanca no editor, numa janela própria.
+        P.6i3c: com uma viga alavanca lançada selecionada, a geometria vem do modelo
+        (`aplicacoes.do_modelo.dados_da_viga_alavanca`), com a sapata do equilíbrio quando ele é uma sapata."""
+        from estructo.aplicacoes import alavanca_desenho as ad
+        from estructo.aplicacoes import do_modelo as dm
+        from estructo_ui.janelas.alavanca import JanelaAlavanca, dados_iniciais, sapata2_inicial
+        doc = None
+        e, pav, va = self._fundacao_selecionada("vigas_alavanca")
+        if va is not None:
+            d0 = dados_iniciais()
+            try:
+                doc = ad.novo(*dm.dados_da_viga_alavanca(e, pav, va, d0, sapata2_inicial(d0)))
+            except (ValueError, KeyError, IndexError, ZeroDivisionError) as erro:
+                self.statusBar().showMessage(f"{va.nome}: {erro}", 6000)
+                return False
+        janela = JanelaAlavanca(doc, parent=self,
+                                gravar_no_projeto=self.gravar_detalhe_no_projeto if self.projeto else None)
         janela.show()
         self._janela_alavanca = janela
+        if va is not None:
+            janela.setWindowTitle(f"Viga alavanca {va.nome} (do modelo) — armadura de partida, não dimensionada")
+            self.statusBar().showMessage(f"{va.nome}: geometria do modelo; armadura de partida até o dimensionamento",
+                                         6000)
         return True
 
     def abrir_detalhes_tipicos(self) -> bool:

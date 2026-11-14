@@ -1,7 +1,12 @@
 # ADR-0013 — Saída em DWG (biblioteca do G03)
-Estado: Proposto | Data: 14/11/2026 | Gate: G03 (motor documental), pedido do coordenador de 14/11/2026 10h23 UTC.
+Estado: Encerrado sem DWG pelo Eng. Rodrigo em 14/11/2026 16h15 (Cuiabá): «vamos limitar a exportação apenas ao DXF e PDF» (alternativa 6) | Data: 14/11/2026 | Gate: G03 (motor documental), pedido do coordenador de 14/11/2026 10h23 UTC.
 Dúvidas e decisões de origem: D-04 (DWG, DXF, PDF e IFC obrigatórios, 05/11/2026), D-07 (licença proprietária, 07/11/2026,
 LibreDWG descartado), D-264 e a decisão de 13/11/2026 (o Emitir fica só com DXF e PDF por enquanto).
+
+## Decisão do Eng. Rodrigo (14/11/2026 16h15, Cuiabá)
+A exportação fica só em DXF e PDF. O Estructo não terá saída DWG: nem conversor da ODA, nem SDK, nem RealDWG. O
+restante deste documento fica como registro das alternativas estudadas. Revisão só se o Eng. Rodrigo pedir o DWG de
+novo.
 
 ## Problema
 O PLANEJAMENTO (13.6) pede DWG entre os quatro formatos de saída. Hoje tudo sai em DXF pelo ezdxf (MIT): planta de

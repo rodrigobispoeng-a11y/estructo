@@ -931,8 +931,11 @@ dos apps da família como referência de aceite. Só DXF até o ADR da bibliotec
   resumo das verificações por elemento; detalhado exportável para os elementos escolhidos
   - [x] P.9a Inventário dos memoriais dos apps: seções, grau de detalhe, o que é resumo e o que é passo a passo, e o que
     falta em cada um (`docs/desenho/REFERENCIA-MEMORIAIS.md`)
-  - [ ] P.9b Estrutura comum que cada motor entrega (identificação, dados, verificações com resultado, razão e item,
+  - [x] P.9b Estrutura comum que cada motor entrega (identificação, dados, verificações com resultado, razão e item,
     hipóteses conservadoras, pendências, passo a passo), no domínio e sem Qt; sapata, alavanca e muro primeiro
+    (`estructo/memoria.py`: seções e blocos tipados como no MuroCalc, `Verificacao` com razão e situação por extenso,
+    `resumo`; `aplicacoes/memorias.py`: sapata, alavanca e trecho de muro com dados, aço adotado e massa nominal,
+    «NÃO VERIFICADO» até o dimensionamento chegar)
   - [ ] P.9c Memorial resumido do edifício: hipóteses, materiais, critérios e combinações uma vez; tabela de verificações
     por elemento, agrupada por pavimento ou por tipo; PDF no padrão `PADRAO-MEMORIAL-PDF`; formato final e parte descritiva pelo
     modelo que o Eng. Rodrigo vai fornecer (D-267, pendente)

@@ -21,7 +21,7 @@ Estado: Proposto | Data: <dd/mm/aaaa> | Gate: <Gxx>
 Propostas em 08/11/2026 (E.10): ADR-0004 formato de projeto, ADR-0005 renderer 3D, ADR-0006
 geometria do modelador e planta de lançamento.
 
-Proposto em 14/11/2026 (G03, pedido do coordenador): ADR-0013 saída em DWG (ODA File Converter agora, SDK da ODA antes da venda se a ODA não aceitar).
+ADR-0013 saída em DWG (14/11/2026, G03): encerrado pelo Eng. Rodrigo no mesmo dia; a exportação fica só em DXF e PDF.
 
 Aprovado em 12/11/2026: ADR-0007 editor gráfico e de armaduras (Fase P).
 

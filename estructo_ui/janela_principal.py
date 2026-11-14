@@ -434,6 +434,16 @@ class JanelaPrincipal(QMainWindow):
                                          Qt.DockWidgetArea.BottomDockWidgetArea)
         self.tabifyDockWidget(self.painel_comandos, self.painel_tabelas)
         self.painel_tabelas.visibilityChanged.connect(self._ao_mostrar_tabelas)
+        # P.13b: Central de avisos e erros, junto dos outros painéis de baixo
+        from estructo import avisos as av
+        from estructo_ui.central_avisos import PainelCentral
+        self.central = av.Central()
+        self.central_edificio_id: str | None = None
+        self.central_avisos = PainelCentral()
+        self.central_avisos.irPara.connect(self.ir_para_aviso)
+        self.painel_central = self._dock("Central de avisos", "painelCentralAvisos", self.central_avisos,
+                                         Qt.DockWidgetArea.BottomDockWidgetArea)
+        self.tabifyDockWidget(self.painel_tabelas, self.painel_central)
         self.painel_ocorrencias.raise_()
         self.resizeDocks([self.painel_projeto, self.painel_itens, self.painel_propriedades], [240, 200, 250], Qt.Orientation.Horizontal)
         self.resizeDocks([self.painel_ocorrencias], [130], Qt.Orientation.Vertical)
@@ -756,7 +766,8 @@ class JanelaPrincipal(QMainWindow):
 
     # --- layout (B.3) --------------------------------------------------------------------
     def paineis_inferiores(self) -> list[QDockWidget]:
-        return [self.painel_ocorrencias, self.painel_processamento, self.painel_comandos, self.painel_tabelas]
+        return [self.painel_ocorrencias, self.painel_processamento, self.painel_comandos, self.painel_tabelas,
+                self.painel_central]
 
     def alternar_ocorrencias(self) -> None:
         """Botão de ocorrências da barra de estado (D.2R): abre ou recolhe os painéis de baixo."""
@@ -797,7 +808,7 @@ class JanelaPrincipal(QMainWindow):
 
     def paineis(self) -> list[QDockWidget]:
         return [self.painel_projeto, self.painel_itens, self.painel_propriedades, self.painel_ocorrencias,
-                self.painel_processamento, self.painel_comandos, self.painel_tabelas]
+                self.painel_processamento, self.painel_comandos, self.painel_tabelas, self.painel_central]
 
     def salvar_layout_do_usuario(self) -> None:
         self.configuracoes.setValue("janela/geometria", self.saveGeometry())
@@ -5468,6 +5479,10 @@ class JanelaPrincipal(QMainWindow):
         self.barra_opcoes.cancelar()   # seções e unidades eram do projeto anterior (revisão D.2B)
         self.projeto, self.caminho_projeto = projeto, caminho
         self.historico = Historico(projeto) if projeto is not None else None   # comandos de domínio (H.2)
+        if hasattr(self, "central_avisos"):              # P.13b: a Central era do projeto anterior
+            from estructo import avisos as av
+            self.central, self.central_edificio_id = av.Central(), None
+            self.central_avisos.mostrar(self.central)
         if getattr(self, "sessao_ia", None) is not None:     # M.2b: propostas eram do projeto anterior
             self.sessao_ia.sessao = None
             self.sessao_ia.mudou.emit()
@@ -5893,6 +5908,7 @@ class JanelaPrincipal(QMainWindow):
         r.definir_acao("modelo.capturas", lambda: self._mostrar_menu(self.menu_capturas, "modelo.capturas"))
         r.definir_acao("modelo.transformacao_global", self.transformacao_global)   # J.19c
         r.definir_acao("modelagem.consistencia", self.consistencia_da_planta)
+        r.definir_acao("modelagem.central", self.atualizar_central)          # P.13b
         # J.6 (5.1, MOD-04): marcadores clicáveis das ocorrências da consistência, ligados por padrão
         r.definir_acao("modelagem.marcadores", lambda: self.mostrar_marcadores(not self.marcadores_visiveis))
         self.marcadores_visiveis = True
@@ -6570,12 +6586,50 @@ class JanelaPrincipal(QMainWindow):
             if e is None or not getattr(self, "marcadores_visiveis", True) or self.projeto is None \
                     or not any(x is e for x in self.projeto.edificios):
                 return []
-            return cp.ocorrencias(e)
+            # P.13b: os erros e avisos da Central (das frentes, depois do processamento) com lugar na planta
+            from estructo import avisos as av
+            extras = (av.marcadores_da_central(self.central, {p.id for p in e.pavimentos})
+                      if getattr(self, "central_edificio_id", None) == e.id else [])
+            return cp.ocorrencias(e) + extras
         with cp.memorizado({} if memo is None else memo):
             for planta in self._plantas():
                 planta.definir_marcadores(do_edificio(planta.edificio))
             for vista in self._vistas_3d():
                 vista.definir_marcadores(do_edificio(vista.cena.edificio))
+
+    def atualizar_central(self, mostrar: bool = True) -> bool:
+        """P.13b: refaz na Central as listas que não dependem de resultado (consistência do edifício, conforto das
+        escadas) para o edifício selecionado e mostra o painel. As frentes com resultado entram no Processar (P.13c)."""
+        from estructo import avisos as av
+        e = self._edificio_selecionado() if self.projeto is not None else None
+        if e is None:
+            return False
+        if self.central_edificio_id != e.id:
+            self.central = av.Central()
+            self.central_edificio_id = e.id
+        self.central.registrar(av.CONSISTENCIA, av.avisos_de_consistencia(e))
+        self.central.registrar(av.ESCADAS, av.avisos_das_escadas(self.projeto, e))
+        self.central_avisos.mostrar(self.central, {p.id: p.nome for p in e.pavimentos})
+        self._atualizar_marcadores()
+        if mostrar:
+            self.painel_central.show()
+            self.painel_central.raise_()
+        n = self.central.contagem()
+        self._estado("erro" if n[av.ERRO_GRAVE] else ("aviso" if n[av.ERRO] or n[av.AVISO] else "ok"),
+                     f"Central: {n[av.ERRO_GRAVE]} erro(s) grave(s), {n[av.ERRO]} erro(s), {n[av.AVISO]} aviso(s)")
+        return True
+
+    def ir_para_aviso(self, pav_id: str, elemento_id: str) -> bool:
+        """P.13b: dois cliques numa linha da Central: a planta vai ao pavimento do aviso e o elemento fica
+        selecionado em todas as vistas."""
+        if not elemento_id:
+            return False
+        if pav_id and pav_id != self.pavimento_atual:
+            indice = self.barra_topo.pavimento.findData(pav_id)
+            if indice >= 0:
+                self.barra_topo.pavimento.setCurrentIndex(indice)
+        self._selecionar_do_3d(frozenset({elemento_id}))
+        return True
 
     def ir_para_ocorrencia(self, item) -> bool:
         """Dois cliques numa ocorrência com elementos (C-01 a C-06): a planta vai para o pavimento dela e os

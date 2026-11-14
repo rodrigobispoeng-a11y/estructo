@@ -915,7 +915,7 @@ dos apps da família como referência de aceite. Só DXF até o ADR da bibliotec
 - [ ] P.9 Memorial único do edifício (pedido do Eng. Rodrigo de 13/11/2026, PLANEJAMENTO 7.4 [v0.18]): junta os
   memoriais dos apps da família (FundaCalc, FNSvigas, CalcPunc, SapataCalc, MuroCalc, Nokkentved) num só; por padrão,
   resumo das verificações por elemento; detalhado exportável para os elementos escolhidos
-  - [ ] P.9a Inventário dos memoriais dos apps: seções, grau de detalhe, o que é resumo e o que é passo a passo, e o que
+  - [x] P.9a Inventário dos memoriais dos apps: seções, grau de detalhe, o que é resumo e o que é passo a passo, e o que
     falta em cada um (`docs/desenho/REFERENCIA-MEMORIAIS.md`)
   - [ ] P.9b Estrutura comum que cada motor entrega (identificação, dados, verificações com resultado, razão e item,
     hipóteses conservadoras, pendências, passo a passo), no domínio e sem Qt; sapata, alavanca e muro primeiro

@@ -420,13 +420,13 @@ def balanco(snap: ct.AnalysisSnapshot) -> dict[str, tuple[float, float, float]]:
         saida[g.caso][0] += f
         saida[g.caso][1] += f * cy
         saida[g.caso][2] += f * cx
-    for c in snap.cargas_nodais:                      # S.7d: força nodal no ponto do nó
+    for c in snap.cargas_nodais:                      # S.7d: força nodal no nó, mais o momento dela (transporte)
         n = geo.nos[c.no]
         f = -c.forca[2]
         saida.setdefault(c.caso, [0.0, 0.0, 0.0])
         saida[c.caso][0] += f
-        saida[c.caso][1] += f * n[1]
-        saida[c.caso][2] += f * n[0]
+        saida[c.caso][1] += f * n[1] - c.momento[0]       # Mx = y·Fz = −f·y
+        saida[c.caso][2] += f * n[0] + c.momento[1]       # My = −x·Fz = f·x
     return {c: tuple(v) for c, v in saida.items()}
 
 

@@ -294,15 +294,23 @@ pressão linear por casca fica exata. Coesão desprezada e subpressão no S.7f (
 `S7-MURO-SUBPRESSAO`); etapas construtivas no S.7g (`S7-MURO-ETAPAS`).
 
 Elementos apoiados no muro integrado (S.7d, D-193):
-- pórtico: a viga cujo fundo e topo abrangem o topo do fuste ganha nó na projeção de cada nó do topo do muro a até
-  (b + t_topo)/2 + folga laje–viga do eixo, ligado a ele por elo rígido (apoio contínuo, no passo da malha do muro);
-  o pilar que nasce na cota do topo, a até t_topo/2 + folga de um nó dele, liga ao nó mais próximo por elo rígido e
-  perde o vínculo externo (aviso `S7-PILAR-NO-MURO`);
-- grelha: o muro é apoio rígido em Z na linha do meio do topo (x = a + t_topo/2), sem rotação. A laje cuja altura
+- pórtico: a malha do muro passa, ao longo da linha, pela projeção na superfície média do fuste da base de cada
+  pilar que nasce no topo e dos vértices e cruzamentos com a linha do eixo de cada viga apoiada nele (cortes a menos de
+  5 cm se juntam), para a peça ligar na sua posição e não ao nó vizinho da malha. A viga cujo fundo e topo abrangem o
+  topo do fuste ganha nó na projeção de cada nó do topo do muro a até (b + t_topo)/2 + folga laje–viga do eixo,
+  ligado a ele por elo rígido (apoio contínuo, no passo da malha do muro; um nó do muro por nó da viga, o mais
+  próximo); o pilar que nasce na cota do topo, a até t_topo/2 + folga da linha do topo, liga ao nó mais próximo por
+  elo rígido e perde o vínculo externo (aviso `S7-PILAR-NO-MURO`). O pilar que atravessa o muro (nasce abaixo do topo)
+  não liga ao fuste (aviso `S7-MURO-PARCIAL`);
+- grelha: o muro é apoio rígido em Z na linha do meio do topo (x = a + t_topo/2), sem rotação (hipótese do item 2 da
+  D-193, aviso `S7-MURO-APOIO-GRELHA`: a favor da segurança no vão, contra no negativo sobre o muro). No pórtico, o nó
+  do topo fica na superfície média do fuste trapezoidal, x_m = a + (t_base + t_topo)/4; a diferença de linha entre os
+  dois modelos é coberta pelo momento de transporte da transferência. A laje cuja altura
   alcança o topo (rebaixo ≤ dfs ≤ rebaixo + espessura) tem a faixa do topo como obstáculo, e as linhas da malha vão da
   borda à linha do meio, onde apoiam; a viga sobre o muro apoia em Z em cada nó dela sobre a faixa;
 - transferência: a reação de cada apoio de muro da grelha vai ao nó do topo do muro mais próximo em planta, na mesma
-  ocorrência, como carga nodal (`CargaNodal`, nova no contrato) com o momento de transporte (X − Q) × F.
+  ocorrência, como carga nodal (`CargaNodal`, nova no contrato) com o momento de transporte (X − Q) × F. As cargas
+  nodais entram no balanço das cargas (com o momento), nos casos de desaprumo e no γz (S.6), como as concentradas.
 
 Escada em balanço com pilar no Início e no Fim (S.8a, K.10d2): a viga inclinada (`escadas.viga_inclinada`) é barra do
 pórtico entre os pilares, com nós no topo da seção e offset vertical (h/2)/cos α até o centroide; salto do patamar e

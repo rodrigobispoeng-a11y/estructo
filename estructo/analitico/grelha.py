@@ -430,7 +430,17 @@ class _Gerador:
         no = self.no(x, y, origem)
         if ct.id_curto("V", no) not in self.vinculos:
             self.vinculo(no, origem, None)
+        self.aviso_apoio_muro(m)
         return no
+
+    def aviso_apoio_muro(self, m) -> None:
+        """S.7d (D-193 item 2, hipótese registrada): o muro apoia a grelha em Z, rígido e sem restringir a rotação;
+        a favor da segurança no vão, contra no negativo do bordo sobre o muro."""
+        if m.id in getattr(self, "_avisos_muro", set()):
+            return
+        self._avisos_muro = getattr(self, "_avisos_muro", set()) | {m.id}
+        self.aviso("S7-MURO-APOIO-GRELHA", f"muro {m.nome}: apoio rígido em Z na linha média do topo, sem restrição "
+                   "à rotação (D-193 item 2): o negativo da laje ou da viga sobre o muro não sai deste modelo", m.id)
 
     def apoiar_vigas_nos_muros(self) -> None:
         if not self.muros_apoio:
@@ -453,6 +463,7 @@ class _Gerador:
                         if ct.id_curto("V", no) not in self.vinculos:
                             self.vinculo(no, origem, None)
                             self.nos[no]["origem"].append(origem)
+                        self.aviso_apoio_muro(m)
 
     # --- vigas: zonas nos pilares, encontros e nascimentos ---------------------------------------------------------
     def zonas_nos_pilares(self) -> None:

@@ -107,6 +107,7 @@ def com_desaprumo(snap: ct.AnalysisSnapshot, theta: float, direcoes=DIRECOES,
     if not verticais:
         raise ValueError("snapshot sem casos verticais para o desaprumo")
     casos, cargas, conc, mapa = list(snap.casos), list(snap.cargas), list(snap.cargas_concentradas), {}
+    nodais = list(snap.cargas_nodais)
     for d in direcoes:
         nome = nome_do_caso(d)
         if any(k.id == nome for k in snap.casos):
@@ -123,8 +124,14 @@ def com_desaprumo(snap: ct.AnalysisSnapshot, theta: float, direcoes=DIRECOES,
                 h = -theta * x.forca[2]
                 conc.append(replace(x, id=f"{x.id}@{nome}", caso=nome, forca=(h * cx, h * cy, 0.0),
                                     momento=(0.0, 0.0, 0.0)))
+        for x in snap.cargas_nodais:                # S.7d: cargas da grelha levadas ao topo do muro
+            if x.caso in verticais and x.forca[2] != 0.0:
+                h = -theta * x.forca[2]
+                nodais.append(replace(x, id=f"{x.id}@{nome}", caso=nome, forca=(h * cx, h * cy, 0.0),
+                                      momento=(0.0, 0.0, 0.0)))
         mapa[nome] = float(d)
-    return ct.com_hash(replace(snap, casos=tuple(casos), cargas=tuple(cargas), cargas_concentradas=tuple(conc))), mapa
+    return ct.com_hash(replace(snap, casos=tuple(casos), cargas=tuple(cargas), cargas_concentradas=tuple(conc),
+                               cargas_nodais=tuple(nodais))), mapa
 
 
 @dataclass(frozen=True)
@@ -167,7 +174,9 @@ def gama_z(snap: ct.AnalysisSnapshot, resultados: dict[str, ss.ResultadoSnapshot
     for x in snap.cargas_concentradas:
         if x.caso in fatores and x.barra_id in barras:
             termos.append((fatores[x.caso], x.barra_id, (x.posicao, x.posicao), x.forca, True))
-    hx = hy = 0.0
+    nodais = [(fatores[x.caso], x.no, x.forca) for x in snap.cargas_nodais if x.caso in fatores]     # S.7d
+    hx = sum(f * v[0] for f, _n, v in nodais)
+    hy = sum(f * v[1] for f, _n, v in nodais)
     for f, bid, trecho, v, conc in termos:
         (pi, _ni, _oi), (pj, _nj, _oj) = _pontas(snap, barras[bid])
         L = math.dist(pi, pj)
@@ -225,6 +234,12 @@ def gama_z(snap: ct.AnalysisSnapshot, resultados: dict[str, ss.ResultadoSnapshot
             for x0, x1 in zip(pontos, pontos[1:]):
                 meio, meia = (x0 + x1) / 2, (x1 - x0) / 2
                 dm += f * vert * meia * sum(w * u_na(bid, meio + g * meia, "dir", ui, uj, L) for g, w in gauss)
+    for f, no, v in nodais:                          # força nodal: no ponto do nó, com o deslocamento dele
+        n = snap.no(no)
+        m1 += f * (v[0] * d[0] + v[1] * d[1]) * (n.z - z0)
+        if v[2]:
+            u = rc.deslocamentos[no]
+            dm += f * -v[2] * (u[0] * d[0] + u[1] * d[1])
     if lineares:
         avisos.append(f"S6-GAMA-Z-LINEAR: {len(lineares)} barra(s) com o deslocamento linear entre as pontas no ΔM "
                       "(trecho P1 ou Iyz, fora do S.4b)")
@@ -245,7 +260,8 @@ def horizontais(snap: ct.AnalysisSnapshot, casos) -> set[str]:
     """Casos com carga horizontal e sem vertical (desaprumo e vento)."""
     saida = set()
     for caso in casos:
-        vs = [x.q for x in snap.cargas if x.caso == caso] + [x.forca for x in snap.cargas_concentradas if x.caso == caso]
+        vs = ([x.q for x in snap.cargas if x.caso == caso] + [x.forca for x in snap.cargas_concentradas if x.caso == caso]
+              + [x.forca for x in snap.cargas_nodais if x.caso == caso])
         if vs and all(abs(v[2]) < 1e-12 for v in vs) and any(abs(v[0]) + abs(v[1]) > 0.0 for v in vs):
             saida.add(caso)
     return saida

@@ -517,7 +517,9 @@ class _Gerador:
             else:
                 x, y = _ponto_em(eixo, e.s0)
                 nos.append(self.no(x, y, z, pav.id, inst.indice, origem_no))
-                for no_muro, m, k in e.muro_nos:            # S.7d: viga sobre o topo do muro
+                if e.muro_nos:                              # S.7d: viga sobre o topo do muro, ao nó mais próximo
+                    no_muro, m, k = min(e.muro_nos, key=lambda t: (math.hypot(self.xyz(t[0])[0] - x,
+                                                                              self.xyz(t[0])[1] - y), t[0]))
                     self.elo(no_muro, nos[-1], [(v.id, v.revisao, k), (m.id, m.revisao, k)], "viga_sobre_muro")
         self._nos_de_encontro[(pav.id, inst.indice, v.id)] = [(e, n) for e, n in zip(fundidas, nos)]
         f = self.p_pav("inercia_vigas", pav)
@@ -909,7 +911,7 @@ class _Gerador:
                                          conjuntos=("ELS", "ELU_horizontal", "ELU_vertical"),
                                          tamanho=self.p_el("muros_malha_tamanho", m.id), kv=kv, kh=kh,
                                          engastada=engastada, corpo=CORPO, planta_id=pav.id, ocorrencia=inst.indice,
-                                         cortes_fuste=cortes)
+                                         cortes_fuste=cortes, pontos_linha=self.apoios_no_topo(m, pav, inst))
                 novo = {}
                 for n in malha.nos:
                     novo[n.id] = self.no(n.x, n.y, n.z, pav.id, inst.indice, n.origem[0])
@@ -923,14 +925,54 @@ class _Gerador:
                     self.aviso("S7-MURO-ENGASTE", f"muro {m.nome}: base engastada por opção (D-193 item 3: a base "
                                "sobre o solo é o padrão; o engaste muda a estabilidade)", m.id)
         if self.cascas:
-            self.aviso("S7-MURO-PARCIAL", "muro integrado em cascas (S.7b3): a ligação no plano de vigas e pilares por "
-                       "elos na seção (S.7d) ainda não entra; o peso próprio, o travamento do topo pela laje (S.7b4) e "
-                       "o aterro (S.7c: empuxo, peso sobre o talão e sobrecarga) entram")
+            self.aviso("S7-MURO-PARCIAL", "muro integrado em cascas: entram o peso próprio, o travamento do topo pela "
+                       "laje (S.7b4), o aterro (S.7c) e as vigas e pilares apoiados no topo, por elo rígido ao nó do "
+                       "topo (S.7d); não entram a viga ou o pilar que chega ao fuste abaixo do topo (pilar que "
+                       "atravessa o muro não liga a ele) nem a viga que chega no plano do fuste por elos na seção")
+
+    def apoios_no_topo(self, m, pav, inst) -> list[tuple[float, float]]:
+        """S.7d: pontos da planta que a malha do muro `m` (nesta ocorrência) tem de ter como nó do topo: a base dos
+        pilares que nascem no topo e, das vigas do nível do pavimento cuja altura contém o topo, os vértices do eixo
+        ao alcance da linha e os cruzamentos do eixo com a superfície média do fuste (mesmos alcances de
+        `pilares_nos_muros` e `estacoes_nos_muros`)."""
+        from estructo.modelo import muros as mu
+        folga = float(self.p("grelha_folga_laje_viga"))
+        tt = float(m.espessura_topo)
+        xm = float(m.ponta) + (float(m.espessura_base) + tt) / 4.0
+        linha = mu.paralela(m.pontos, mu.deslocamento_esquerda(m, xm))
+        segs = [(a, b) for a, b in zip(linha, linha[1:]) if math.dist(a, b) > pg.TOL]
+
+        def dist(p):
+            return min(pg.distancia_ponto_segmento(p, a, b) for a, b in segs)
+
+        z_topo = mu.cota_do_topo(m, inst.cota)
+        saida = []
+        for pid, base in sorted(self.base_pilar.items()):
+            xb, yb, zb = self.xyz(base)
+            if abs(zb - z_topo) <= 1e-3 and dist((xb, yb)) <= tt / 2.0 + folga + pg.TOL:
+                saida.append((xb, yb))
+        for v in sorted(pav.vigas, key=lambda x: x.id):
+            r = pt.ler(v, pav.id, inst.indice)
+            if _nivel(r) != 0 or len(r.pontos) < 2 or pg.comprimento(r.pontos) <= pg.TOL:
+                continue
+            topo_v = inst.cota - float(r.dfs)
+            if not topo_v - float(r.h) - 1e-3 <= z_topo <= topo_v + 1e-3:
+                continue
+            eixo = _eixo_analitico(r.pontos, r.b, r.alinhamento, r.excentricidade)
+            alcance = (float(r.b) + tt) / 2.0 + folga + pg.TOL
+            saida += [p for p in eixo if dist(p) <= alcance]
+            for p0, p1 in zip(eixo, eixo[1:]):
+                for a, b in segs:
+                    x = _cruzamento(p0, p1, a, b)
+                    if x is not None:
+                        saida.append(x)
+        return saida
 
     def pilares_nos_muros(self) -> None:
         """S.7d (D-193): pilar que nasce no topo do muro integrado (a base dele na cota do topo do fuste, com o
-        centroide a até (t_topo)/2 + `grelha_folga_laje_viga` de um nó do topo, na mesma ocorrência): a base liga ao nó
-        mais próximo do topo por elo rígido e perde o vínculo externo (o muro é o apoio). O pilar que atravessa o muro
+        centroide a até (t_topo)/2 + `grelha_folga_laje_viga` da linha do topo): a base liga ao nó mais próximo do
+        topo (a malha tem nó na projeção dela, `apoios_no_topo`) por elo rígido e perde o vínculo externo (o muro é o
+        apoio). O pilar que atravessa o muro
         (nasce abaixo do topo) não liga ao fuste (fora deste item)."""
         if not self._topos_muro:
             return
@@ -941,10 +983,15 @@ class _Gerador:
             melhor = None
             for _pav, inst, m, topo in self._topos_muro:
                 alcance = float(m.espessura_topo) / 2.0 + folga
-                for no in topo:
-                    x, y, z = self.xyz(no)
+                xyz = [self.xyz(no) for no in topo]
+                if abs(xyz[0][2] - zb) > 1e-3:
+                    continue
+                linha = min(pg.distancia_ponto_segmento((xb, yb), a[:2], b[:2]) for a, b in zip(xyz, xyz[1:]))
+                if linha > alcance + pg.TOL:            # a distância à linha do topo decide (a malha tem nó ali)
+                    continue
+                for no, (x, y, _z) in zip(topo, xyz):
                     d = math.hypot(x - xb, y - yb)
-                    if abs(z - zb) <= 1e-3 and d <= alcance + pg.TOL and (melhor is None or d < melhor[0]):
+                    if melhor is None or d < melhor[0]:
                         melhor = (d, no, m, inst.indice)
             if melhor is None:
                 continue
@@ -1178,6 +1225,21 @@ def _acumulados(eixo) -> list[float]:
     for a, b in zip(eixo, eixo[1:]):
         s.append(s[-1] + math.dist(a, b))
     return s
+
+
+def _cruzamento(p0, p1, a, b):
+    """Ponto de cruzamento dos segmentos p0–p1 e a–b (None se paralelos ou sem cruzamento)."""
+    d1 = (p1[0] - p0[0], p1[1] - p0[1])
+    d2 = (b[0] - a[0], b[1] - a[1])
+    den = d1[0] * d2[1] - d1[1] * d2[0]
+    if abs(den) <= 1e-12:
+        return None
+    w = (a[0] - p0[0], a[1] - p0[1])
+    t = (w[0] * d2[1] - w[1] * d2[0]) / den
+    u = (w[0] * d1[1] - w[1] * d1[0]) / den
+    if -1e-9 <= t <= 1 + 1e-9 and -1e-9 <= u <= 1 + 1e-9:
+        return (p0[0] + t * d1[0], p0[1] + t * d1[1])
+    return None
 
 
 def _projecao(p, a, b) -> float:

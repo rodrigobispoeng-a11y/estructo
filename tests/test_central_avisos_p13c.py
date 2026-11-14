@@ -112,3 +112,16 @@ def test_trocar_de_projeto_limpa_a_central(janela_planta):
     janela.definir_projeto(Projeto(obra=Obra("Y", autores=["A"]), edificios=[edificio_exemplo()]))
     assert janela.central.avisos() == [] and janela.central_avisos.lista.topLevelItemCount() == 0
     assert janela.central_edificio_id is None
+
+
+def test_processar_nao_trava_com_grave_antigo_da_analise(janela_planta, monkeypatch):
+    """Pedido da frente de Análise (14/11/2026): o erro grave da análise do processamento anterior (ANA-, mecanismo)
+    sai da Central antes da checagem; sem outro grave, o Processar segue (a janela do plano abre)."""
+    janela, planta, ed, tipo = janela_planta
+    from estructo_ui.janelas import processamento as jp
+    abertas = []
+    monkeypatch.setattr(jp.JanelaProcessamento, "exec", lambda self: abertas.append(self) or 0)
+    janela.atualizar_central()
+    janela.central.registrar(av.ANALISE, [av.Aviso("ANA-01", av.ERRO_GRAVE, "Mecanismo.", None, av.ANALISE)])
+    janela.processar()
+    assert abertas and av.ANALISE not in janela.central.por_origem

@@ -6767,6 +6767,12 @@ class JanelaPrincipal(QMainWindow):
         # P.13c: a Central do edifício é refeita antes; erro grave nela (consistência) também bloqueia
         self.atualizar_central(mostrar=False)
         from estructo import avisos as av
+        # pedido da frente de Análise (14/11/2026): os erros graves da análise (mecanismo, nó solto) são do
+        # processamento anterior e o novo os refaz; mantidos, um grave já corrigido travaria o Processar para sempre
+        if av.ANALISE in self.central.por_origem:
+            self.central.limpar(av.ANALISE)
+            self.central_avisos.mostrar(self.central, {p.id: p.nome for p in (self._edificio_selecionado() or
+                                                                               self.projeto.edificios[0]).pavimentos})
         graves = self.central.avisos(gravidade=av.ERRO_GRAVE)
         if impedimentos or graves:
             primeiro = impedimentos[0].mensagem if impedimentos else graves[0].mensagem

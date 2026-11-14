@@ -138,6 +138,8 @@ QWidget#barraTitulo {{ background: {c.marinho}; }}
 QWidget#barraTitulo QLabel {{ color: {c.marinho_texto}; }}
 QLabel#tituloObra {{ font-size: {t.tamanho_titulo_pt}pt; font-weight: 600; color: {c.marinho_texto}; }}
 QLabel#ambiente {{ color: {c.ambiente_texto}; }}
+QWidget#barraTitulo QToolButton#botaoVersao {{ color: {c.ambiente_texto}; }}
+QWidget#barraTitulo QToolButton#botaoVersao[novidade="true"] {{ color: {c.marinho_texto}; font-weight: 600; }}
 QWidget#barraTitulo QToolButton {{ color: {c.marinho_texto}; }}
 QWidget#barraTitulo QToolButton:hover {{ background: {c.marinho_realce}; border-color: {c.marinho_borda}; }}
 QWidget#barraTitulo QToolButton::menu-indicator {{ image: none; }}

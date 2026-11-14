@@ -30,6 +30,7 @@ import shiboken6
 
 import estructo
 from estructo import funcionalidades as fn
+from estructo import versao as versao_programa
 from estructo.modelo import ERRO, Projeto, validar
 from estructo.modelo import arquivo as arquivo_projeto
 from estructo.modelo import arquivo_provisorio
@@ -250,6 +251,11 @@ class BarraTopo(QWidget):
         self.titulo.setObjectName("tituloObra")
         self.titulo.setSizePolicy(QSizePolicy.Policy.Fixed, QSizePolicy.Policy.Preferred)   # o nome da obra não encolhe
         linha.addWidget(self.titulo)
+        # versão do programa (14/11/2026): clique abre Arquivo › Sobre; depois de uma atualização mostra "novidades"
+        self.versao = QToolButton()
+        self.versao.setObjectName("botaoVersao")
+        self.versao.setAutoRaise(True)
+        linha.addWidget(self.versao)
         separador = QLabel("|")
         separador.setObjectName("ambiente")
         linha.addWidget(separador)
@@ -485,6 +491,7 @@ class JanelaPrincipal(QMainWindow):
         self._aplicar_perfil_de_area()
         self._configurar_recuperacao()
         self._avisar_recuperacao()
+        self._avisar_atualizacao()
 
     # --- construção -------------------------------------------------------------------
     def _dock(self, titulo: str, nome: str, conteudo: QWidget, area) -> QDockWidget:
@@ -5670,6 +5677,49 @@ class JanelaPrincipal(QMainWindow):
         self.registro.executar(id_comando)
 
     # --- configurações e recuperação (D.1) -------------------------------------------------
+    def abrir_sobre(self, desde: str = "") -> None:
+        """Arquivo › Sobre o Estructo: versão e novidades (14/11/2026)."""
+        from estructo_ui.janelas.sobre import JanelaSobre
+        novidades = versao_programa.novidades(desde=desde) if desde else None
+        self.janela_sobre = JanelaSobre(self, novidades=novidades, desde=desde)
+        self.janela_sobre.open()
+
+    def _clicar_versao(self) -> None:
+        """Botão da versão na barra superior: abre o Sobre (com as novidades desde a versão anterior, depois de uma
+        atualização) e volta a mostrar só o número."""
+        desde, self._versao_anterior = getattr(self, "_versao_anterior", ""), ""
+        self.abrir_sobre(desde)
+        self._mostrar_versao_na_barra()
+
+    def _avisar_atualizacao(self) -> None:
+        """Na primeira abertura depois de uma atualização, a lista de comandos e a barra de estado dizem de que
+        versão para qual o programa foi e quantas atualizações entraram (Arquivo › Sobre mostra quais)."""
+        atual = versao_programa.atual().numero
+        anterior = str(self.configuracoes.value("versao/ultima_aberta", "") or "")
+        self._versao_anterior = ""
+        if versao_programa.chave(atual) is None:
+            self._mostrar_versao_na_barra()
+            return                        # sem contagem (sem git ou clone raso): nada a comparar nem guardar
+        self.configuracoes.setValue("versao/ultima_aberta", atual)
+        self._versao_anterior = anterior if versao_programa.mais_nova(atual, anterior) else ""
+        if self._versao_anterior:
+            n = versao_programa.chave(atual)[2] - versao_programa.chave(anterior)[2]
+            texto = (f"Estructo atualizado: {anterior} → {atual} ({n} atualizaç{'ão' if n == 1 else 'ões'}). "
+                     "Arquivo › Sobre o Estructo mostra as novidades.")
+            self.lista_comandos.addItem(texto)
+        self._mostrar_versao_na_barra()
+
+    def _mostrar_versao_na_barra(self) -> None:
+        botao = self.barra_topo.versao
+        atual = versao_programa.atual().numero
+        novidade = bool(getattr(self, "_versao_anterior", ""))
+        botao.setText(f"{atual} • novidades" if novidade else atual)
+        botao.setToolTip(f"Atualizado de {self._versao_anterior} para {atual}: clique para ver o que mudou"
+                         if novidade else f"Estructo {atual}: versão e novidades")
+        botao.setProperty("novidade", novidade)
+        botao.style().unpolish(botao)
+        botao.style().polish(botao)
+
     def abrir_configuracoes(self) -> None:
         janela = JanelaConfiguracoes(self.preferencias, self.registro, self)
         if janela.exec():
@@ -5973,10 +6023,17 @@ class JanelaPrincipal(QMainWindow):
                 if resposta != QMessageBox.StandardButton.Yes:
                     return False
                 aberto = arquivo_projeto.abrir_detalhado(caminho, confirmar_migracao=True)
+        except arquivo_projeto.ArquivoMaisNovo as erro:     # 14/11/2026: programa mais antigo que o arquivo
+            QMessageBox.warning(self, "Projeto de uma versão mais nova", f"{caminho}\n\n{erro}")
+            return False
         except (OSError, sqlite3.Error, arquivo_provisorio.ArquivoInvalido) as erro:
             QMessageBox.critical(self, "Não foi possível abrir", f"{caminho}\n\n{erro}")
             return False
         projeto = aberto.projeto
+        este = versao_programa.atual().numero
+        if versao_programa.mais_nova(aberto.versao_programa, este):
+            self.lista_comandos.addItem(f"Projeto salvo pelo Estructo {aberto.versao_programa}, mais novo que este "
+                                        f"({este}). Atualize o Estructo pelo atalho para ver as novidades.")
         from estructo.modelo import completar_criterios_dos_edificios
         criados = completar_criterios_dos_edificios(projeto)   # projetos anteriores a 07/11/2026
         # JSON provisório: importado com os mesmos IDs; o primeiro Salvar pede o nome do .estr
@@ -6594,6 +6651,8 @@ class JanelaPrincipal(QMainWindow):
         r.definir_acao("calculadora.secao_obliqua", self.abrir_secao_obliqua)          # U.12f1
         self.ribbon.criteriosPedidos.connect(self.editar_criterios)
         r.definir_acao("programa.configuracoes", self.abrir_configuracoes)
+        r.definir_acao("programa.sobre", self.abrir_sobre)
+        self.barra_topo.versao.clicked.connect(self._clicar_versao)
         r.definir_acao("programa.camadas", self.editar_camadas)
         r.definir_acao("projeto.tabela_cargas", self.editar_tabela_cargas)
         r.definir_acao("lajes.carregamentos", self.editar_cargas_do_elemento)
@@ -6753,7 +6812,8 @@ class JanelaPrincipal(QMainWindow):
                 botao.setToolTip(f"{botao.text()} ({r.atalho(id_)})")
         self.menu_arquivo = QMenu("Arquivo", self)
         self.menu_arquivo.setObjectName("menuArquivo")
-        for id_ in ("projeto.novo", "projeto.abrir", "projeto.salvar", None, "programa.configuracoes"):
+        for id_ in ("projeto.novo", "projeto.abrir", "projeto.salvar", None, "programa.configuracoes", None,
+                    "programa.sobre"):
             if id_ is None:
                 self.menu_arquivo.addSeparator()
             else:

@@ -12,7 +12,10 @@ import pytest
 
 from estructo.concreto.secao import Concreto, SecaoConcreto
 from estructo.pilares.contrato import EsforcoPilar, LancePilar
-from estructo.pilares.lance_metodo_geral import analisar_lance_metodo_geral, esbeltez_minima
+from estructo.pilares.lance_metodo_geral import (
+    analisar_lance_metodo_geral,
+    esbeltez_minima,
+)
 from estructo.pilares.metodo_geral_obliquo import LeiElastica2D
 from estructo.pilares.pilar_padrao import ForaDoDominio
 from estructo.pilares.secoes_lance import ENVOLTORIA_MINIMA, INTERMEDIARIA, TOPO
@@ -99,7 +102,7 @@ def test_calculadora_de_pilar_em_l():
     φt ≥ máx(5; 10/4) = 5 mm; s ≤ mín(200; 200; 12·10) = 120 mm. γn = 1 (bmín ≥ 19 cm). Na U com abas de 15 cm,
     γn = 1,95 − 0,05·15 = 1,20 (13.2.3, Tabela 13.1). U.10b2f: com Vy = 200 kN a cortante sai da perna vertical com
     a mesma VRd2 à mão de `test_pilar_transversal_poligonal` (bw = 0,20, d = 0,56: VRd2 = 570,24 kN, que não depende
-    de N); com TSd ≠ 0 fica a pendência da Asl de torção (D-303)."""
+    de N); a torção está no teste seguinte (U.10b2g)."""
     from estructo.pilares.calculadora import DadosPilar, calcular
     from estructo.pilares.dimensoes import verificar_dimensoes
     d = DadosPilar(forma="L", b=0.60, h=0.60, esp_x=0.20, esp_y=0.20, comprimento=3.0, le_x=3.0, le_y=3.0,
@@ -114,6 +117,20 @@ def test_calculadora_de_pilar_em_l():
     rv = calcular(replace(d, vy=200.0))
     assert rv.transversal is not None and rv.transversal.ok and rv.ok
     assert rv.cortante_y.vrd2 == pytest.approx(570.24, rel=1e-3) and rv.cortante_y.vsd == pytest.approx(200.0)
-    rt = calcular(replace(d, vy=200.0, t=10.0))
-    assert len(rt.transversal.combinacoes[0].torcoes) == 2
-    assert not rt.ok and any("D-303" in p for p in rt.pendencias)
+
+
+@pytest.mark.lento
+def test_calculadora_de_pilar_em_l_com_torcao_desconta_a_asl():
+    """U.10b2g (17.7.1.2): a L do teste anterior com Vy = 200 kN e TSd = 10 kN·m. A Asl de cada perna (a do estribo
+    final, com a mínima da 17.5.1.2) sai das barras da perna na verificação do arranjo; o arranjo fica mais pesado que
+    o 12 φ 10 sem torção, sem pendência, e a Asl descontada cobre a exigida em cada perna."""
+    from estructo.pilares.calculadora import DadosPilar, calcular
+    d = DadosPilar(forma="L", b=0.60, h=0.60, esp_x=0.20, esp_y=0.20, comprimento=3.0, le_x=3.0, le_y=3.0,
+                   n=1500.0, mx_topo=10.0, my_topo=5.0, mx_base=-10.0, my_base=5.0, vy=200.0, t=10.0)
+    r = calcular(d)
+    tor = r.transversal.combinacoes[0].torcoes
+    assert len(tor) == 2
+    usada = r.torcao_no_arranjo["C1"][1]
+    assert all(u >= t.asl_total - 1e-12 for u, t in zip(usada, tor))
+    assert r.escolha.arranjo.area > 12 * math.pi * 0.01 ** 2 / 4
+    assert r.ok and not r.pendencias

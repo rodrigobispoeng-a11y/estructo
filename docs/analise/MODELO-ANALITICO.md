@@ -317,6 +317,18 @@ Elementos apoiados no muro integrado (S.7d, D-193):
   ocorrência, como carga nodal (`CargaNodal`, nova no contrato) com o momento de transporte (X − Q) × F. As cargas
   nodais entram no balanço das cargas (com o momento), nos casos de desaprumo e no γz (S.6), como as concentradas.
 
+Esforços do muro integrado por faixa (S.7e1, `analitico.esforcos_muro`): de cada casca do muro, no centro, n, m e v
+por metro na direção do dimensionamento do L (como o MuroCalc): no fuste, a seção horizontal (t vertical); na base,
+a seção vertical perpendicular à linha (t da ponta ao talão), pela transformação do tensor de placa. Sinais: n de
+tração positiva; m do fuste positivo tracionando a face do aterro e m da base positivo tracionando a face inferior; v
+do fuste é a força do aterro na parte acima da seção (para o lado livre), v da base é a resultante para cima das
+cargas do lado da ponta. Cada valor leva o trecho da linha, as abscissas da faixa no trecho e a altura (fuste) ou a
+abscissa da ponta (base). O trecho sai da paralela da própria malha (esquadria nos vértices), e s é a fração ao longo
+do trecho dela vezes o comprimento do trecho lançado (fica entre 0 e L). A envoltória toma mínimo e máximo por trecho e fileira, sobre as faixas e os casos ou
+combinações dados. O valor no centro converge com O(h²): com a malha padrão de 0,5 m, o momento do fuste no empuxo
+fica cerca de 3 % acima da seção (lado da segurança); com 0,125 m, abaixo de 1 %. Perto das bordas livres de um muro
+curto a faixa difere da média (efeito de placa), e a envoltória pega o maior.
+
 Escada em balanço com pilar no Início e no Fim (S.8a, K.10d2): a viga inclinada (`escadas.viga_inclinada`) é barra do
 pórtico entre os pilares, com nós no topo da seção e offset vertical (h/2)/cos α até o centroide; salto do patamar e
 ligação aos pilares por elos rígidos (o pilar ganha nó na cota da chegada). Sem divisor de torção (torção de equilíbrio,

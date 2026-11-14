@@ -515,6 +515,10 @@ Nenhuma tela mostra esforço, deslocamento ou reação antes do ADR do solver (G
     D-193) e transferência das reações da grelha ao pórtico
   - [ ] S.7e Esforços do muro integrado por faixa (N, M, V por metro) para o dimensionamento e o detalhamento do P.6c;
     muro não integrado recebe as reações das peças apoiadas como cargas do cálculo isolado, com aviso
+    - [x] S.7e1 `analitico.esforcos_muro`: N, M e V por metro no centro de cada casca do fuste (seção horizontal) e
+      da base (seção vertical, da ponta ao talão), por trecho da linha e por caso ou combinação, e a envoltória por
+      trecho e fileira; oráculo: estática do fuste em balanço (sobrecarga, empuxo, peso) e da base rígida (Das)
+    - [ ] S.7e2 Muro não integrado: as reações das peças apoiadas nele como cargas do cálculo isolado, com aviso
   - [ ] S.7g Etapas construtivas do muro (D-193, item 5): por muro e por etapa, se a laje trava o topo (padrão sim)
     e o que muda na etapa (aterro, sobrecarga, NA, situação), no padrão das fases do MuroCalc; etapa sem travamento é
     calculada com o muro em balanço no seu próprio modelo, e o dimensionamento e a estabilidade usam a envoltória das
@@ -795,8 +799,13 @@ dos apps da família como referência de aceite. Só DXF até o ADR da bibliotec
       - [x] P.6i3d1 Contato rígido unilateral (tensões no solo com descolamento, porta do `contact.py` do SapataCalc)
         e verificações do solo: área comprimida mínima (NBR 6122:2022, 7.6.2) e pressão de borda × σadm (6.3.2)
       - [x] P.6i3d2 Esforços da base dos pilares por combinação na sapata (arranques, como os blocos) e peso próprio
-      - [ ] P.6i3d3 Flexão e cortante nas seções de referência (porta do `design.py`)
-      - [ ] P.6i3d4 Punção (contornos C e C', bordas)
+      - [x] P.6i3d3 Flexão e cortante nas seções de referência (porta do `design.py`): sapata de um pilar (isolada e
+        de divisa), CEB-70, seção real da chanfrada, cortante 19.4.1, classificação 22.6.1
+      - [ ] P.6i3d3b Flexão e cortante da associada (cortes em toda a largura, faixa transversal sob cada pilar) e
+        tirantes da sapata rígida (22.6.3), concentração da armadura junto ao pilar na flexível (CEB-70), ancoragem, armadura de
+        punção e contorno conjunto dos pilares próximos
+      - [x] P.6i3d4 Punção (contornos C e C', bordas): pilar retangular alinhado de sapata de um pilar; armadura de
+        punção e contorno conjunto da associada ficam para o P.6i3d3b
       - [ ] P.6i3d5 Resultado na tela (só leitura), Central de avisos e armadura levada ao editor (P.6i3c)
 - [ ] P.13 (regra do Eng. Rodrigo de 13/11/2026 14h22 Cuiabá, para o app todo) Central de avisos e erros: erro grave
   (consistência: laje sem apoio, viga solta, escada não apoiada) bloqueia o processamento global; erro e aviso vão para

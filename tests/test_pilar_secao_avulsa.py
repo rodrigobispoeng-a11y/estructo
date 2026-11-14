@@ -11,7 +11,7 @@ import math
 
 import pytest
 
-from estructo.pilares.secao_avulsa import DadosSecaoAvulsa, montar_secao, resumo
+from estructo.pilares.secao_avulsa import DadosSecaoAvulsa, diagrama_nm1r, montar_secao, resumo
 
 
 def _a(phi_mm):
@@ -81,3 +81,29 @@ def test_dados_invalidos():
         montar_secao(DadosSecaoAvulsa(forma="circular", diametro=0.40, n_barras=5))
     with pytest.raises(ValueError, match="fora da seção"):
         montar_secao(DadosSecaoAvulsa(forma="retangular", b=0.20, h=0.20, tabela=((0.12, 0.0, 10.0),)))
+
+
+def test_diagrama_nm1r_coerente():
+    """U.12f2 (15.3.1, Figura 15.1), seção 20 × 50 com 6 φ 16, N = 800 kN, direção x (Mx, altura 50 cm):
+    - o fim da curva de ELU (equilíbrio na curvatura última, εcu na borda ou 10 ‰ na barra) é o MRd da superfície de
+      ruína em N (outra rotina: plano de ruína por domínio, 17.2.2) — as duas contas têm de dar o mesmo momento;
+    - a curva de 2ª ordem tem N/γf3 = 800/1,1 e passa pelo ponto B com M = MRd/γf3; (EI)sec = M_B/(1/r)_B;
+    - na origem, M = 0 com 1/r = 0 (momentos em relação ao centroide da seção simétrica);
+    - simetria: a direção y (My, altura 20 cm) dá MRd menor que a x (menos braço)."""
+    from estructo.concreto.secao.elu import momento_resistente
+    d = DadosSecaoAvulsa(forma="retangular", b=0.20, h=0.50, bitola_mm=16.0, nx=2, ny=3, fck=30.0)
+    s = montar_secao(d)
+    g = diagrama_nm1r(s, 800.0, "x")
+    assert g.curva_elu[0] == pytest.approx((0.0, 0.0), abs=1e-6) and g.curva_2a[0] == pytest.approx((0.0, 0.0), abs=1e-6)
+    r = momento_resistente(s, 800.0, -math.pi / 2)
+    m_rd_sup = -r.mx                                   # direção x da tela: −Mx do núcleo
+    assert g.curva_elu[-1][1] == pytest.approx(m_rd_sup, rel=2e-2)
+    assert g.m_rd == pytest.approx(m_rd_sup, rel=1e-9)
+    rig = g.rigidez
+    assert rig.ponto_b.momento == pytest.approx(g.m_rd / 1.1, rel=1e-6)
+    assert rig.ei_sec == pytest.approx(rig.ponto_b.momento / rig.curvatura_b, rel=1e-9)
+    assert max(m for _, m in g.curva_2a) >= g.m_rd / 1.1
+    gy = diagrama_nm1r(s, 800.0, "y")
+    assert 0.0 < gy.m_rd < g.m_rd
+    with pytest.raises(ValueError, match="direção"):
+        diagrama_nm1r(s, 800.0, "z")

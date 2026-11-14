@@ -1136,7 +1136,9 @@ Começa com esforços digitados. Dúvidas D-220 a D-239 e D-300 a D-319. Exemplo
       a solicitação (`estructo/pilares/secao_avulsa.py`, `estructo_ui/janelas/secao_obliqua.py`, botão
       `calculadora.secao_obliqua`; integração do concreto vetorizada, mesma conta, ~10× mais rápida na circular;
       capturas U.12f1-secao-obliqua.png e U.12f1-secao-retangular.png)
-    - [ ] U.12f2 Diagrama N, M, 1/r com 0,85fcd, 1,10fcd e rigidez secante (15.3.1)
+    - [x] U.12f2 Diagrama N, M, 1/r com 0,85fcd, 1,10fcd e rigidez secante (15.3.1): aba da calculadora de seção
+      com as duas curvas, a secante até o ponto B (MRd/γf3), (EI)sec e κ, direção x ou y e γf3
+      (`secao_avulsa.diagrama_nm1r`; captura U.12f2-diagrama-nm1r.png)
     - [ ] U.12f3 Tensões nas barras em serviço (estádio II, 17.3.3)
   - [ ] U.12c Lâminas em cores (depois do U.11a) e quadro de métodos
 - [x] U.12h Avisos dos pilares na Central de avisos e erros (P.13): `pilares.avisos.avisos_de_pilares`, PIL-01

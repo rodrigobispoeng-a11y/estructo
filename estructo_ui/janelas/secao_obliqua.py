@@ -28,6 +28,7 @@ from PySide6.QtWidgets import (
     QSplitter,
     QTableWidget,
     QTableWidgetItem,
+    QTabWidget,
     QVBoxLayout,
     QWidget,
 )
@@ -221,13 +222,107 @@ class JanelaSecaoObliqua(QDialog):
         self.direita = QWidget()
         self._caixa_direita = QVBoxLayout(self.direita)
         self._caixa_direita.setContentsMargins(0, 0, 0, 0)
+        self.abas = QTabWidget()
+        self.abas.setObjectName("abasSecaoObliqua")
+        self.abas.addTab(self.direita, "ELU — Curva resistente e 3D")
+        self.abas.addTab(self._painel_nm1r(perfil), "ELU — Diagrama N, M, 1/r")
+        self.abas.currentChanged.connect(lambda _i: self.atualizar_nm1r())
         divisor = QSplitter()
         divisor.addWidget(rolagem)
-        divisor.addWidget(self.direita)
+        divisor.addWidget(self.abas)
         divisor.setSizes([400, 980])
         caixa = QHBoxLayout(self)
         caixa.addWidget(divisor)
         self.recalcular()                        # o visualizador vem pelo temporizador (a superfície leva um tempo)
+
+    # --- U.12f2: diagrama N, M, 1/r --------------------------------------------------------------------------------
+    def _painel_nm1r(self, perfil) -> QWidget:
+        import pyqtgraph as pg
+
+        from estructo_ui.pilares import curvas  # noqa: F401 (tema do pyqtgraph)
+        w = QWidget()
+        col = QVBoxLayout(w)
+        linha = QHBoxLayout()
+        self.direcao_nm1r = _combo("direcaoNM1R", ("x", "y"), "x",
+                                   rotulos=["Diagrama em x: Mx × (1/r)x", "Diagrama em y: My × (1/r)y"])
+        self.gama_f3 = CampoNumerico("adimensional", 1.1, unidade=u.unidade_de_apresentacao("adimensional", perfil),
+                                     minimo=1.0, maximo=1.5)
+        self.gama_f3.setObjectName("gamaF3")
+        self.direcao_nm1r.currentIndexChanged.connect(lambda _i: self.atualizar_nm1r())
+        self.gama_f3.valorAlterado.connect(lambda _v: self.atualizar_nm1r())
+        linha.addWidget(self.direcao_nm1r)
+        linha.addWidget(QLabel("γf3"))
+        linha.addWidget(self.gama_f3)
+        linha.addStretch(1)
+        col.addLayout(linha)
+        self.grafico_nm1r = pg.PlotWidget()
+        self.grafico_nm1r.setObjectName("graficoNM1R")
+        self.grafico_nm1r.showGrid(x=True, y=True, alpha=0.18)
+        self.grafico_nm1r.setMenuEnabled(False)
+        self.grafico_nm1r.getPlotItem().hideButtons()
+        self.grafico_nm1r.addLegend(offset=(10, 10))
+        col.addWidget(self.grafico_nm1r, 1)
+        self.texto_nm1r = QLabel()
+        self.texto_nm1r.setObjectName("textoNM1R")
+        self.texto_nm1r.setWordWrap(True)
+        self.texto_nm1r.setTextFormat(Qt.TextFormat.RichText)
+        col.addWidget(self.texto_nm1r)
+        nota = QLabel("15.3.1 (Figura 15.1): curva com 0,85·fcd e N = Nsd (ELU), curva com 1,10·fcd e N = Nsd/γf3 "
+                      "(2ª ordem; hipótese da D-223) e a reta secante até o ponto B, em MRd/γf3: "
+                      "(EI)sec = (MRd/γf3)/(1/r)B e κ = (EI)sec/(Ac·h²·fcd).")
+        nota.setWordWrap(True)
+        nota.setStyleSheet(f"color:{CORES.texto_secundario};")
+        col.addWidget(nota)
+        self.diagrama = None
+        return w
+
+    def atualizar_nm1r(self) -> None:
+        """Refaz o diagrama N, M, 1/r (só com a aba à vista; a conta leva um instante)."""
+        if not hasattr(self, "abas") or self.abas.currentIndex() != 1:
+            return
+        import pyqtgraph as pg
+        g = self.grafico_nm1r
+        g.clear()
+        self.diagrama = None
+        sol, gf3 = self.solicitacao(), self.gama_f3.valor()
+        if self.secao is None or sol is None or gf3 is None:
+            self.texto_nm1r.setText(f"<span style='color:{CORES.vermelho}'>Seção ou Nsd inválido.</span>")
+            return
+        direcao = self.direcao_nm1r.currentData()
+        try:
+            d = sa.diagrama_nm1r(self.secao, sol[0], direcao, gf3)
+        except ValueError as e:
+            self.texto_nm1r.setText(f"<span style='color:{CORES.vermelho}'>{html.escape(str(e))}</span>")
+            return
+        self.diagrama = d
+        um, uf = u.unidade_de_apresentacao("momento", self._perfil), u.unidade_de_apresentacao("forca", self._perfil)
+        km = u.grandeza("momento").fator(um)
+        rot_m = "Mx" if direcao == "x" else "My"
+        g.setLabel("bottom", f"(1/r){direcao} (1/m)")
+        g.setLabel("left", f"{rot_m} ({um})")
+        for curva, cor, nome in ((d.curva_elu, CORES.petroleo, "0,85·fcd (ELU), N = Nsd"),
+                                 (d.curva_2a, CORES.marinho, "1,10·fcd (2ª ordem), N = Nsd/γf3")):
+            if curva:
+                k, m = zip(*curva)
+                g.plot(list(k), [v / km for v in m], pen=pg.mkPen(cor, width=2.4), name=nome)
+        partes = [f"Nsd = {_n(d.n / u.grandeza('forca').fator(uf))} {uf}; MRd = {_n(d.m_rd / km)} {um}"]
+        r = d.rigidez
+        if r is not None:
+            kb, mb = r.curvatura_b, r.ponto_b.momento / km
+            k_fim = max(kb, d.curva_elu[-1][0] if d.curva_elu else kb)
+            g.plot([0.0, k_fim], [0.0, mb * k_fim / kb], pen=pg.mkPen(CORES.texto, width=1.4), name="secante")
+            tracejado = pg.mkPen(CORES.texto_secundario, width=1, style=Qt.PenStyle.DashLine)
+            g.addItem(pg.InfiniteLine(mb, angle=0, pen=tracejado))
+            g.addItem(pg.InfiniteLine(d.m_rd / km, angle=0, pen=tracejado))
+            g.addItem(pg.InfiniteLine(kb, angle=90, pen=tracejado))
+            g.plot([kb], [mb], pen=None, symbol="o", symbolBrush=CORES.ambar, symbolSize=9)
+            ei_un = f"{u.unidade_de_apresentacao('forca', self._perfil)}·m²"
+            partes.append(f"MRd/γf3 = {_n(mb)} {um} em (1/r)B = {_n(kb, 6)} 1/m; (EI)sec = "
+                          f"{_n(r.ei_sec / u.grandeza('forca').fator(uf), 1)} {ei_un}; κ = {_n(r.kappa, 2)}")
+        else:
+            partes.append(f"Sem rigidez secante: {html.escape(d.porque)}")
+        g.autoRange(padding=0.06)
+        self.texto_nm1r.setText("<br>".join(partes))
 
     # --- tabela ----------------------------------------------------------------------------------------------------
     def _linha_tabela(self, x: float, y: float, phi: float, recalcular: bool = True) -> None:
@@ -319,8 +414,9 @@ class JanelaSecaoObliqua(QDialog):
         self._timer.start(ATRASO_MS)
 
     def atualizar_interacao(self) -> None:
-        """Refaz o visualizador do pilar (U.12) com a seção e a solicitação atuais."""
+        """Refaz o visualizador do pilar (U.12) e o diagrama N, M, 1/r com a seção e a solicitação atuais."""
         self._timer.stop()
+        self.atualizar_nm1r()
         from estructo_ui.pilares.visualizador import VisualizadorInteracao
         if self.visualizador is not None:
             self._caixa_direita.removeWidget(self.visualizador)

@@ -75,3 +75,27 @@ def test_sinal_de_mx_na_convencao_da_tela(qtbot, monkeypatch):
     nucleo_pos = sa.resumo(js.secao, (300.0, 60.0, 0.0)).aproveitamento
     assert abs(nucleo_neg - nucleo_pos) > 0.05                   # a assimetria aparece
     assert f"= {nucleo_neg:.3f}".replace(".", ",") in js.saida.text()
+
+
+def test_aba_do_diagrama_n_m_1_r(qtbot, monkeypatch):
+    """U.12f2: a aba mostra as curvas do `secao_avulsa.diagrama_nm1r` (oráculos em test_pilar_secao_avulsa.py) na
+    direção escolhida, com o Nsd da tela; seção inválida limpa o diagrama."""
+    import estructo_ui.janelas.secao_obliqua as so
+    monkeypatch.setattr(so, "ATRASO_MS", 10 ** 8)
+    js = JanelaSecaoObliqua(perfil="SI")
+    qtbot.addWidget(js)
+    js.nsd.definir_valor(800.0)
+    js.recalcular()
+    assert js.diagrama is None                              # só calcula com a aba à vista
+    js.abas.setCurrentIndex(1)
+    d = js.diagrama
+    esperado = sa.diagrama_nm1r(js.secao, 800.0, "x", 1.1)
+    assert d.m_rd == pytest.approx(esperado.m_rd) and d.rigidez.ei_sec == pytest.approx(esperado.rigidez.ei_sec)
+    assert "(EI)sec" in js.texto_nm1r.text() and "κ" in js.texto_nm1r.text()
+    js.direcao_nm1r.setCurrentIndex(js.direcao_nm1r.findData("y"))
+    assert js.diagrama.direcao == "y" and js.diagrama.m_rd < d.m_rd       # 20 × 50: menos braço em y
+    js.b.definir_valor(0.10)
+    js.cobrimento.definir_valor(0.06)                       # não cabe cobrimento + estribo + barra
+    js.recalcular()
+    js.atualizar_interacao()
+    assert js.diagrama is None and "inválido" in js.texto_nm1r.text()

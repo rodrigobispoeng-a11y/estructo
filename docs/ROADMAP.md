@@ -787,7 +787,7 @@ dos apps da família como referência de aceite. Só DXF até o ADR da bibliotec
   - [x] P.7.0 [validação] Proposta em `docs/desenho/PROPOSTA-PRANCHAS-P7.md` (D-262 a D-265). VALIDADO por Eng.
     Rodrigo em 13/11/2026 (23h13 de 12/11 em Cuiabá): detalhes gravados no projeto com vistas vivas na folha, carimbo
     provisório por campos (D-14), saída DXF e PDF pelo reportlab, relação do aço por elemento sem renumerar
-  - [ ] P.7a Folha: formatos A0–A4, moldura, margens e área útil; vistas (documento, escala, posição, recorte);
+  - [x] P.7a Folha: formatos A0–A4, moldura, margens e área útil; vistas (documento, escala, posição, recorte);
     documentos do detalhamento no projeto, com comandos e desfazer
   - [ ] P.7b Carimbo por campos (provisório, D-14), «folha n de N», código pela nomenclatura, escala «indicada»
   - [ ] P.7c Editor de folhas: aplicação `prancha`, arrastar detalhe para a folha, mover vista, duplo clique abre o detalhe

@@ -91,3 +91,23 @@ def test_busca_na_l_pelo_as_minimo_a_mao():
     assert len(r.recusados) >= 2 and all(razao.startswith("17.3.5.3.1") for _, razao in r.recusados)
     assert {a.n_barras for a, _ in r.recusados} == {8, 10}
     assert r.resultado.ok
+
+
+def test_calculadora_de_pilar_em_l():
+    """U.10b2e: a calculadora de pilar com a L 60 × 60 (pernas de 20), N = 1500 kN e momentos pequenos chega ao mesmo
+    12 φ 10 contado à mão acima (estribo de 5 mm: d = 0,04 m). Estribos da 18.4.3 com bmín = 0,20 m (D-301):
+    φt ≥ máx(5; 10/4) = 5 mm; s ≤ mín(200; 200; 12·10) = 120 mm. γn = 1 (bmín ≥ 19 cm). Na U com abas de 15 cm,
+    γn = 1,95 − 0,05·15 = 1,20 (13.2.3, Tabela 13.1). Cortante na L ainda não: Vx ≠ 0 recusa."""
+    from estructo.pilares.calculadora import DadosPilar, calcular
+    from estructo.pilares.dimensoes import verificar_dimensoes
+    d = DadosPilar(forma="L", b=0.60, h=0.60, esp_x=0.20, esp_y=0.20, comprimento=3.0, le_x=3.0, le_y=3.0,
+                   n=1500.0, mx_topo=10.0, my_topo=5.0, mx_base=-10.0, my_base=5.0)
+    r = calcular(d)
+    assert (r.escolha.arranjo.bitola_mm, r.escolha.arranjo.n_barras) == (10.0, 12)
+    assert r.estribo.s_max == pytest.approx(120.0) and r.estribo.phi_t_min == pytest.approx(5.0)
+    assert r.dimensoes.gama_n == 1.0 and r.taxa == pytest.approx(12 * math.pi * 0.01 ** 2 / 4 / 0.20)
+    assert r.ok
+    assert verificar_dimensoes(0.15, 0.25).gama_n == pytest.approx(1.20)
+    from dataclasses import replace
+    with pytest.raises(ValueError, match="cortante e torção"):
+        calcular(replace(d, vx=10.0))

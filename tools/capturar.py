@@ -46,6 +46,16 @@ def criar(nome: str):
         tela.recalcular()
         tela.resize(1300, 800)
         return tela
+    if nome == "calculadora_pilar_l":           # U.10b2e: pilar em L 60 × 60 com a 2ª ordem pelo método geral
+        from estructo_ui.janelas.calculadora_pilar import JanelaCalculadoraPilar
+        tela = JanelaCalculadoraPilar(perfil="TQS")
+        for campo, v in (("b", 0.60), ("h", 0.60), ("esp_x", 0.20), ("esp_y", 0.20), ("comprimento", 3.0),
+                         ("le_x", 3.0), ("le_y", 3.0), ("n", 1500.0), ("mx_topo", 40.0), ("my_topo", 25.0),
+                         ("mx_base", -20.0), ("my_base", 10.0)):
+            getattr(tela, campo).definir_valor(v)
+        tela.forma.setCurrentIndex(tela.forma.findData("L"))
+        tela.resize(1300, 900)
+        return tela
     if nome == "calculadora_pilar_torcao":      # U.10c2: estribo automático com torção
         from estructo_ui.janelas.calculadora_pilar import JanelaCalculadoraPilar
         tela = JanelaCalculadoraPilar(perfil="TQS")

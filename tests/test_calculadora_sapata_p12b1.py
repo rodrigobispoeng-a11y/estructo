@@ -110,3 +110,15 @@ def test_botao_da_calculadora_liberado(qtbot):
     j.registro.executar("calculadora.sapata")
     assert j._calculadora_sapata.calculo is not None
     j._calculadora_sapata.close()
+
+
+def test_calculadora_de_alavanca_abre_o_editor_fora_do_modelo(qtbot):
+    """P.12b2: sem motor de dimensionamento, o botão abre o editor com a armadura informada e o título avisa."""
+    from estructo_ui.janela_principal import JanelaPrincipal
+    j = JanelaPrincipal()
+    qtbot.addWidget(j)
+    assert j.registro.implementado("calculadora.alavanca")
+    j.registro.executar("calculadora.alavanca")
+    janela = j._calculadora_alavanca
+    assert "não dimensionada" in janela.windowTitle() and janela._gravar_no_projeto is None
+    janela.close()

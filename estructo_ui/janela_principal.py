@@ -6658,6 +6658,17 @@ class JanelaPrincipal(QMainWindow):
         self._calculadora_sapata.show()
         return self._calculadora_sapata
 
+    def abrir_calculadora_alavanca(self):
+        """P.12b2: calculadora de viga alavanca isolada. Ainda não há motor de dimensionamento da viga alavanca (os
+        esforços chegam com o G04T/G10A): abre o editor da sapata de divisa com viga alavanca (P.6a4) fora do modelo,
+        com a armadura informada, e o título diz que ela não foi dimensionada. Nada entra no projeto."""
+        from estructo_ui.janelas.alavanca import JanelaAlavanca
+        janela = JanelaAlavanca(None, parent=self)
+        janela.setWindowTitle("Calculadora — viga alavanca (armadura informada, não dimensionada)")
+        janela.show()
+        self._calculadora_alavanca = janela
+        return janela
+
     # --- comportamento -----------------------------------------------------------------
     def _ligar_comandos(self) -> None:
         r = self.registro
@@ -6683,6 +6694,7 @@ class JanelaPrincipal(QMainWindow):
         r.definir_acao("fundacoes.calcular_sapata", self.calcular_sapata_selecionada)    # P.6i3d5b
         r.definir_acao("calculadora.bloco", self.abrir_calculadora_bloco)                # P.12c
         r.definir_acao("calculadora.sapata", self.abrir_calculadora_sapata)              # P.12b1
+        r.definir_acao("calculadora.alavanca", self.abrir_calculadora_alavanca)          # P.12b2
         r.definir_acao("fundacoes.associar_pilares", self.iniciar_associar_pilares)       # 13/11/2026
         r.definir_acao("modelagem.fundacao", self.lancar_bloco)                          # Q.2b2
         r.definir_acao("fundacoes.sapata", self.lancar_sapata)                          # P.6i2

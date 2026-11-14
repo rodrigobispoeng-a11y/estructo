@@ -101,7 +101,7 @@ def _bitolas_do_escritorio(projeto) -> tuple[float, ...]:
     return tuple(float(b) for b in cr.valor_efetivo("bitolas_disponiveis", crit, "").valor)
 
 
-def dimensionar_muro(edificio, muro, projeto=None, drenagem_eficaz: bool = False) -> ResultadoDimensionamento:
+def dimensionar_muro(edificio, muro, projeto=None, drenagem_eficaz: bool | None = None) -> ResultadoDimensionamento:
     """Arranjo (envoltória das etapas) e verificações estruturais do muro em cada etapa; erro de dado no
     `ResultadoDimensionamento.erro`, sem exceção."""
     from estructo.modelo import muros as mu
@@ -131,5 +131,5 @@ def dimensionar_muro(edificio, muro, projeto=None, drenagem_eficaz: bool = False
     avisos = tuple(f"{p}: nenhuma bitola disponível atende; ficou a maior (ver as verificações)" for p in sorted(sem_opcao))
     avisos += tuple(f"{POSICOES[p]}: Ø {env[p]['diameter']:g} mm fora das bitolas disponíveis do escritório"
                    for p in REINFORCEMENT_POSITIONS if env[p]["diameter"] not in disponiveis)
-    hip = es.HIPOTESES if not drenagem_eficaz else (es.COM_DRENAGEM,) + es.HIPOTESES[1:]
-    return ResultadoDimensionamento(_arranjo_do_modelo(env), tuple(saida), avisos, hipoteses=hip)
+    return ResultadoDimensionamento(_arranjo_do_modelo(env), tuple(saida), avisos,
+                                    hipoteses=es.hipoteses(muro, drenagem_eficaz))

@@ -33,6 +33,10 @@ estabilidade do P.6c8, sem padrão no edifício (None = a informar; o P.6c8 recu
 - `atrito_base` (rad): o MuroCalc não usa um coeficiente de atrito base-solo, e sim o ângulo φ' do solo de fundação
   (`foundation_soil.phi`), com o atrito tg(k1·φ'), k1 = 2/3 (Das, Principles of Foundation Engineering, 7ª ed., cap. 8;
   `murocalc/estabilidade.py`, `fs_deslizamento`). `atrito_base` é esse φ' do solo de fundação; o fator 2/3 é do cálculo.
+Aterro, frente e drenagem (P.6c8c, o resto do trecho do MuroCalc): `inclinacao_aterro` β (rad, terrapleno inclinado,
+0 ≤ β ≤ φ' do aterro), `solo_frente` (m, altura do solo à frente, do fundo da base, o `h_front` do app; os parâmetros
+dele são os do aterro, como o app no modo σadm), `passivo` (o passivo desse solo entra no deslizamento) e
+`drenagem_eficaz` (D-279: False, o padrão conservador, satura o aterro; True vale o NA informado).
 Etapas construtivas (P.6c7b, D-193 item 5; contrato com a frente de Análise, S.7g): `etapas` (lista de `EtapaMuro`).
 Por padrão a laje trava o topo do muro; o engenheiro marca a etapa em que ela ainda não trava (cortina em balanço
 antes da laje), e a Análise calcula cada etapa não travada com o muro em balanço e usa a envoltória. Lista vazia vale
@@ -147,6 +151,11 @@ class Muro:
     # P.6c7: solo de fundação, para a estabilidade (P.6c8); None = a informar (sem padrão no edifício)
     tensao_admissivel: float | None = None   # kPa (σadm)
     atrito_base: float | None = None    # rad: φ' do solo de fundação; atrito tg(2/3·φ'), Das cap. 8, como o MuroCalc
+    # P.6c8c: o resto do trecho do MuroCalc que a estabilidade e o dimensionamento usam (padrões = o cálculo de antes)
+    inclinacao_aterro: float = 0.0      # rad: β do terrapleno (0 = horizontal); 0 ≤ β ≤ φ' (Rankine/Coulomb, Das cap. 7)
+    solo_frente: float = 0.0            # m: altura do solo à frente da base, do fundo da base (o `h_front` do app)
+    passivo: bool = False               # empuxo passivo do solo à frente no deslizamento (reduzido por 2,0, D-31 do app)
+    drenagem_eficaz: bool = False       # D-279: False = aterro saturado (conservador); True = vale o NA informado
     etapas: list[EtapaMuro] = field(default_factory=list)   # P.6c7b: [] = uma etapa única, travada
     # P.6c7d (pedido de 13/11/2026 11h59): níveis do topo do fuste e do fundo da base (cota de assentamento, sem o dente;
     # o mesmo sentido de `altura`) vinculados a um pavimento (`estructo.modelo.niveis`). Definidos, `dfs` (topo) e
@@ -494,6 +503,14 @@ def validar_muro(m: Muro, base: str) -> list:
     if m.atrito_base is not None and not (_finito(m.atrito_base) and 0.0 <= m.atrito_base < math.pi / 2):
         p.append(Problema(ERRO, f"{base}.atrito_base", f"{nome}: o φ' do solo de fundação deve estar entre 0° e 90° "
                                                         "(exclusive), ou vazio = a informar."))
+    if not (_finito(m.inclinacao_aterro) and 0.0 <= m.inclinacao_aterro < math.radians(50.0)):
+        p.append(Problema(ERRO, f"{base}.inclinacao_aterro", f"{nome}: a inclinação β do aterro deve estar entre 0° e "
+                                                              "50° (exclusive); o cálculo ainda a limita ao φ' do aterro."))
+    if not (_finito(m.solo_frente) and 0.0 <= m.solo_frente <= float(m.altura) + TOL_SECAO):
+        p.append(Problema(ERRO, f"{base}.solo_frente", f"{nome}: a altura do solo à frente vai de 0 à altura do muro."))
+    for campo in ("passivo", "drenagem_eficaz"):
+        if not isinstance(getattr(m, campo), bool):
+            p.append(Problema(ERRO, f"{base}.{campo}", f"{nome}: {campo} deve ser sim ou não."))
     p.extend(validar_etapas(m, base))
     return p
 

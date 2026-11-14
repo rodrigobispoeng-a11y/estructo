@@ -293,6 +293,12 @@ do aterro (γ acima do NA, γsat abaixo) e q sobre o talão. K: Rankine, ou o ma
 pressão linear por casca fica exata. Coesão desprezada e subpressão no S.7f (avisos `S7-MURO-COESAO`,
 `S7-MURO-SUBPRESSAO`); etapas construtivas no S.7g (`S7-MURO-ETAPAS`).
 
+Escada em balanço com pilar no Início e no Fim (S.8a, K.10d2): a viga inclinada (`escadas.viga_inclinada`) é barra do
+pórtico entre os pilares, com nós no topo da seção e offset vertical (h/2)/cos α até o centroide; salto do patamar e
+ligação aos pilares por elos rígidos (o pilar ganha nó na cota da chegada). Sem divisor de torção (torção de equilíbrio,
+NBR 6118 17.5.1.2). Cargas: as do editor por metro de eixo; a torção da carga excêntrica, m = (braço·n) × q, por
+momentos concentrados a cada 0,25 m no máximo. A escada sai das pontas da grelha (K.9b2). Aviso `S8-ESCADA-BALANCO`.
+
 ## 7. Grelha do pavimento e transferência ao pórtico (Modelo IV)
 
 Por instância de planta (as repetições do tipo sem exceção compartilham a grelha; com exceção, a

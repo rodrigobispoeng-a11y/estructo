@@ -202,10 +202,71 @@ def carregar_portico(projeto, edificio, snap: ct.AnalysisSnapshot) -> ct.Analysi
             cargas += _distribuir(geo, pilar, prisma.ocorrencia, _partes_por_intervalo(barras), totais, pilar.nome,
                                   diag)
     superficie = _peso_dos_muros(edificio, snap, gama, diag) + _cargas_do_aterro(projeto, edificio, snap, diag)
+    escada, momentos = _cargas_das_vigas_de_escada(edificio, snap, gama)
+    cargas += escada
     if any(p.lajes or getattr(p, "escadas", None) for p in edificio.pavimentos):
         diag.append(ct.Diagnostico("aviso", "K4-LAJES-PORTICO", "as cargas das lajes e das escadas chegam ao pórtico "
                                    "pela transferência da grelha (ANA-02, S.3b); ainda não aplicadas neste pórtico"))
-    return _com_cargas(snap, cargas, diag, "ELU_vertical", superficie=superficie)
+    return _com_cargas(snap, cargas, diag, "ELU_vertical", concentradas=momentos, superficie=superficie)
+
+
+PASSO_TORCAO = 0.25          # m: espaçamento dos momentos concentrados que representam a torção da escada (S.8a)
+
+
+def _cargas_das_vigas_de_escada(edificio, snap: ct.AnalysisSnapshot, gama: float):
+    """S.8a (K.10d2): cargas da viga inclinada da escada em balanço (`escadas.viga_inclinada`) nas barras dela.
+    - força: `cargas[caso]` do trecho, vetor global por metro de eixo, uniforme no trecho deformável (os offsets são
+      verticais e iguais nas duas pontas, então o trecho deformável tem o comprimento do eixo);
+    - torção: a parte excêntrica `excentricas[caso]` age a `braco` do eixo, na direção `normal` em planta: momento
+      distribuído m = (braco·n) × q por metro, vetor global (no eixo da barra é a torção m_t = q·braco do editor; a
+      componente transversal, nula no trecho horizontal, também entra). O contrato não tem momento distribuído; m vira
+      momentos concentrados m·L/n nos meios de n partes iguais de até `PASSO_TORCAO`: as reações e os esforços nas
+      pontas das partes são exatos, e entre elas o diagrama de torção é em degraus (erro ≤ m·L/(2n) ≤ m·0,125 m)."""
+    from estructo.modelo import escadas as esc
+    barras = [b for b in snap.barras if b.tipo == "portico" and b.origem and b.origem[0].motivo == "trecho_escada"]
+    if not barras:
+        return [], []
+    escadas = {e.id: (p, e) for p in edificio.pavimentos for e in (getattr(p, "escadas", ()) or ())}
+    vigas: dict[tuple[str, int], object] = {}
+    cargas_, momentos = [], []
+    for b in sorted(barras, key=lambda x: x.id):
+        o = b.origem[0]
+        chave = (o.elemento_id, o.ocorrencia)
+        if chave not in vigas:
+            pav, e = escadas[o.elemento_id]
+            vigas[chave] = esc.viga_inclinada(edificio, e, pav.id, o.ocorrencia, gama)
+        v = vigas[chave]
+        if v is None:
+            continue
+        s, k = 0.0, None
+        for i, (a, c) in enumerate(zip(v.vertices, v.vertices[1:])):
+            if abs(s - o.intervalo[0]) <= 1e-6 and math.hypot(c[0] - a[0], c[1] - a[1]) > pg.TOL:
+                k = i
+                break
+            s += math.dist(a, c)
+        if k is None:
+            continue
+        comp = o.intervalo[1] - o.intervalo[0]
+        nx, ny = v.normal
+        n = max(1, math.ceil(comp / PASSO_TORCAO - 1e-9))
+        for caso, por_trecho in sorted(v.cargas.items()):
+            q = por_trecho[k]
+            if any(abs(c) > 0.0 for c in q):
+                cargas_.append(ct.CargaBarra(ct.id_curto("CE", b.id, caso), caso, b.id, tuple(ct.arred(c) for c in q),
+                                             (ct.OrigemAnalitica(o.elemento_id, o.elemento_revisao, "carga", None,
+                                                                 o.ocorrencia, 1, "viga_escada"),)))
+            qe = v.excentricas.get(caso, ((0.0, 0.0, 0.0),) * len(por_trecho))[k]
+            rx, ry = v.braco * nx, v.braco * ny               # do eixo à linha da carga excêntrica
+            m = (ry * qe[2], -rx * qe[2], rx * qe[1] - ry * qe[0])
+            if not any(abs(c) > 1e-12 for c in m):
+                continue
+            for i in range(n):
+                momentos.append(ct.CargaConcentrada(
+                    ct.id_curto("ME", b.id, caso, i), caso, b.id, ct.arred((i + 0.5) * comp / n), (0.0, 0.0, 0.0),
+                    tuple(ct.arred(c * comp / n) for c in m),
+                    (ct.OrigemAnalitica(o.elemento_id, o.elemento_revisao, "carga", None, o.ocorrencia, 1,
+                                        "torcao_escada"),)))
+    return cargas_, momentos
 
 
 def _peso_dos_muros(edificio, snap: ct.AnalysisSnapshot, gama: float, diag) -> list[ct.CargaSuperficie]:

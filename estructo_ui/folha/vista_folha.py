@@ -11,8 +11,8 @@ from __future__ import annotations
 from PySide6.QtCore import QPointF, QRectF, Qt, Signal
 from PySide6.QtGui import QBrush, QColor, QFont, QPainterPath, QPen, QTransform
 from PySide6.QtWidgets import (
-    QComboBox, QGraphicsPathItem, QGraphicsRectItem, QGraphicsScene, QGraphicsSimpleTextItem, QHBoxLayout, QLabel,
-    QPushButton, QVBoxLayout, QWidget,
+    QComboBox, QDialog, QGraphicsPathItem, QGraphicsRectItem, QGraphicsScene, QGraphicsSimpleTextItem, QHBoxLayout,
+    QLabel, QPushButton, QVBoxLayout, QWidget,
 )
 
 from estructo.desenho import carimbo as cb
@@ -340,10 +340,13 @@ class VistaFolha(VistaDesenho2D):
 class AbaFolha(QWidget):
     """Aba do editor de folhas: barra (inserir documento, escala da vista, Enquadrar, avisos) e a folha."""
 
-    def __init__(self, projeto, edificio, folha_id: str, executar, parent=None, atualizar=None) -> None:
+    def __init__(self, projeto, edificio, folha_id: str, executar, parent=None, atualizar=None,
+                 salvar=None) -> None:
         super().__init__(parent)
         self.setObjectName("abaFolha")
         self.folha_id = folha_id
+        # P.7k: `salvar(folha_id) -> bool` grava «aguardando emissão» (a janela principal, no desfazer das configurações)
+        self._gravar_salvar = salvar
         # P.7g: `atualizar(folha_id, data) -> bool` grava a revisão (a janela principal, no desfazer das configurações)
         self._gravar_atualizacao = atualizar
         coluna = QVBoxLayout(self)
@@ -372,6 +375,11 @@ class AbaFolha(QWidget):
         self.montar.setToolTip("Distribui nesta folha os documentos que ainda não estão em nenhuma folha, pela "
                                "ordenação e pelos espaçamentos dos critérios de pranchas")
         linha.addWidget(self.montar)
+        self.puxar = QPushButton("Puxar detalhes…")
+        self.puxar.setObjectName("puxarDetalhes")
+        self.puxar.setToolTip("Escolhe os detalhes por pavimento e categoria (por exemplo, as vigas de um pavimento) e "
+                              "os coloca nesta folha, separados por pavimento (DOC-18)")
+        linha.addWidget(self.puxar)
         linha.addSpacing(16)
         linha.addWidget(QLabel("Escala da vista 1:"))
         self.escala = QComboBox()
@@ -387,6 +395,10 @@ class AbaFolha(QWidget):
         self.exportar_dxf.setObjectName("exportarFolhaDxf")
         self.exportar_pdf = QPushButton("Exportar PDF")
         self.exportar_pdf.setObjectName("exportarFolhaPdf")
+        self.botao_salvar = QPushButton("Salvar folha")
+        self.botao_salvar.setObjectName("salvarFolha")
+        self.botao_salvar.setToolTip("A folha montada fica «aguardando emissão» (DOC-18)")
+        linha.addWidget(self.botao_salvar)
         linha.addWidget(self.exportar_dxf)
         linha.addWidget(self.exportar_pdf)
         coluna.addWidget(barra)
@@ -399,6 +411,8 @@ class AbaFolha(QWidget):
         coluna.addWidget(self.avisos)
         self.inserir.clicked.connect(self.inserir_documento)
         self.montar.clicked.connect(self.montar_automaticamente)
+        self.puxar.clicked.connect(self._pedir_detalhes)
+        self.botao_salvar.clicked.connect(lambda: self.salvar_folha())
         enquadrar.clicked.connect(self.vista.enquadrar)
         self.exportar_dxf.clicked.connect(lambda: self._pedir_arquivo("dxf"))
         self.exportar_pdf.clicked.connect(lambda: self._pedir_arquivo("pdf"))
@@ -498,6 +512,52 @@ class AbaFolha(QWidget):
             avisos.append("Nenhum documento novo para montar: todos já estão em alguma folha.")
         if avisos:
             self.avisos.setText("  •  ".join(avisos + self.vista.avisos()))
+            self.avisos.setVisible(True)
+        return ok
+
+    def _pedir_detalhes(self) -> None:
+        dialogo = DialogoPuxarDetalhes(self.vista.edificio, getattr(self.vista.folha, "pavimento_id", ""), self)
+        if dialogo.exec():
+            self.puxar_detalhes(dialogo.escolhidos())
+
+    def puxar_detalhes(self, documento_ids) -> bool:
+        """P.7k (DOC-18): os detalhes escolhidos entram nesta folha, separados por pavimento; avisa os que não
+        couberam (crie outra folha para eles)."""
+        from estructo.desenho import arvore_detalhes as ad
+        ed = self.vista.edificio
+        ids = list(documento_ids)
+        if not ids:
+            return False
+        r = ad.puxar(ed, self.folha_id, ids, self.vista.criterios)
+        ok = bool(not r.diferenca.vazia and self.vista.executar(r.diferenca))
+        self.vista.redesenhar()
+        nomes = {d.id: d.nome for d in ed.documentos}
+        avisos = []
+        if r.nao_couberam:
+            avisos.append("Não couberam nesta folha (crie outra folha para eles): "
+                          + ", ".join(nomes[i] for i in r.nao_couberam) + ".")
+        avisos += [f"{nomes[i]} reduzido de 1:{a} para 1:{b}." for i, (a, b) in r.reduzidos.items()]
+        self.avisos.setText("  •  ".join(avisos + self.vista.avisos()))
+        self.avisos.setVisible(bool(avisos or self.vista.avisos()))
+        return ok
+
+    def salvar_folha(self) -> bool:
+        """P.7k (DOC-18): a folha montada passa a «aguardando emissão» (a emitida segue a revisão, P.7g)."""
+        from estructo.modelo.emissao import EM_EDICAO, salvar_folha
+        folha = self.vista.folha
+        if folha is None or folha.status != EM_EDICAO:
+            self.avisos.setText(f"A folha está «{folha.status if folha else '—'}»: só a folha em edição passa a "
+                                "aguardar emissão.")
+            self.avisos.setVisible(True)
+            return False
+        if not self.vista.vistas():
+            self.avisos.setText("A folha está vazia: puxe os detalhes antes de salvar.")
+            self.avisos.setVisible(True)
+            return False
+        ok = bool(self._gravar_salvar(self.folha_id)) if self._gravar_salvar is not None else salvar_folha(folha)
+        self._atualizar()
+        if ok:
+            self.avisos.setText(f"Folha {folha.titulo} salva: aguardando emissão.")
             self.avisos.setVisible(True)
         return ok
 
@@ -617,3 +677,80 @@ class PainelPropriedadesFolha(QWidget):
         self._coluna_corpo.addWidget(grupo)
         self.sinal.setVisible(p.pendente)
         self.sinal_texto.setText(p.aviso)
+
+
+class DialogoPuxarDetalhes(QDialog):
+    """P.7k (DOC-18): escolher os detalhes que a folha puxa, por pavimento e categoria; os que já estão numa folha
+    não aparecem. A ordem da lista é a da folha: pavimentos de cima para baixo, categoria e nome."""
+
+    def __init__(self, edificio, pavimento_id: str = "", parent=None) -> None:
+        from PySide6.QtWidgets import QDialogButtonBox, QFormLayout, QListWidget
+        super().__init__(parent)
+        self.setObjectName("dialogoPuxarDetalhes")
+        self.setWindowTitle("Puxar detalhes para a folha")
+        self.resize(520, 520)
+        self.edificio = edificio
+        coluna = QVBoxLayout(self)
+        form = QFormLayout()
+        self.pavimento = QComboBox()
+        self.pavimento.setObjectName("pavimentoPuxar")
+        self.pavimento.addItem("Todos os pavimentos", "*")
+        for p in sorted(edificio.pavimentos, key=lambda p: -p.cota):
+            self.pavimento.addItem(p.nome, p.id)
+        self.pavimento.addItem("Sem pavimento (edifício)", "")
+        if pavimento_id and self.pavimento.findData(pavimento_id) >= 0:
+            self.pavimento.setCurrentIndex(self.pavimento.findData(pavimento_id))
+        self.categoria = QComboBox()
+        self.categoria.setObjectName("categoriaPuxar")
+        self.categoria.addItem("Todas", "*")
+        for chave, rotulo in CATEGORIAS_PUXAR:
+            self.categoria.addItem(rotulo, chave)
+        form.addRow("Pavimento", self.pavimento)
+        form.addRow("Categoria", self.categoria)
+        coluna.addLayout(form)
+        self.lista = QListWidget()
+        self.lista.setObjectName("listaPuxar")
+        coluna.addWidget(self.lista, 1)
+        linha = QHBoxLayout()
+        todos, nenhum = QPushButton("Marcar todos"), QPushButton("Desmarcar")
+        linha.addWidget(todos)
+        linha.addWidget(nenhum)
+        linha.addStretch(1)
+        coluna.addLayout(linha)
+        botoes = QDialogButtonBox(QDialogButtonBox.StandardButton.Ok | QDialogButtonBox.StandardButton.Cancel)
+        botoes.button(QDialogButtonBox.StandardButton.Ok).setText("Puxar para a folha")
+        botoes.accepted.connect(self.accept)
+        botoes.rejected.connect(self.reject)
+        coluna.addWidget(botoes)
+        self.pavimento.currentIndexChanged.connect(lambda *_: self.listar())
+        self.categoria.currentIndexChanged.connect(lambda *_: self.listar())
+        todos.clicked.connect(lambda: self._marcar(True))
+        nenhum.clicked.connect(lambda: self._marcar(False))
+        self.listar()
+
+    def listar(self) -> None:
+        from PySide6.QtWidgets import QListWidgetItem
+
+        from estructo.desenho import arvore_detalhes as ad
+        pav, cat = self.pavimento.currentData(), self.categoria.currentData()
+        detalhes = ad.detalhes_para_puxar(self.edificio, ad.TODOS if pav == "*" else pav,
+                                          ad.TODOS if cat == "*" else cat)
+        self.lista.clear()
+        for d in detalhes:
+            item = QListWidgetItem(f"{d.nome}   ({d.pavimento or 'Edifício'} • {d.descricao})")
+            item.setData(Qt.ItemDataRole.UserRole, d.documento_id)
+            item.setFlags(item.flags() | Qt.ItemFlag.ItemIsUserCheckable)
+            item.setCheckState(Qt.CheckState.Checked)
+            self.lista.addItem(item)
+
+    def _marcar(self, sim: bool) -> None:
+        for k in range(self.lista.count()):
+            self.lista.item(k).setCheckState(Qt.CheckState.Checked if sim else Qt.CheckState.Unchecked)
+
+    def escolhidos(self) -> list[str]:
+        return [self.lista.item(k).data(Qt.ItemDataRole.UserRole) for k in range(self.lista.count())
+                if self.lista.item(k).checkState() == Qt.CheckState.Checked]
+
+
+CATEGORIAS_PUXAR = (("vigas", "Vigas"), ("lajes", "Lajes e punção"), ("pilares", "Pilares"),
+                    ("fundacoes", "Fundações"), ("contencoes", "Contenções"), ("desenhos", "Desenhos"))

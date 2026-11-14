@@ -57,3 +57,40 @@ def detalhes_da_pasta(edificio, pasta: str, pavimento_id: str = "") -> list[Deta
         saida.append(Detalhe(d.id, d.nome or "(sem nome)", f"{tipo} • 1:{d.escala}", nomes.get(d.pavimento_id, ""),
                              d.id in com_vista, d.verificacao))
     return sorted(saida, key=lambda x: (chave_natural(x.nome), x.documento_id))
+
+
+# --- P.7k (DOC-18): puxar os detalhes para a folha, separados por pavimento -----------------------------------------
+TODOS = None                       # filtro «todos» (pavimento ou pasta)
+
+
+def detalhes_para_puxar(edificio, pavimento_id=TODOS, pasta=TODOS, so_livres: bool = True) -> list[Detalhe]:
+    """Os detalhes que a folha pode puxar: do pavimento dado (`""` = sem pavimento; `TODOS` = qualquer) e da
+    categoria dada (pasta da árvore, `TODOS` = qualquer), sem os que já estão em alguma folha (`so_livres`). Ordem:
+    pavimentos de cima para baixo, os sem pavimento no fim; dentro do pavimento, categoria e nome em ordem natural."""
+    from estructo.desenho.documento import TIPOS_DOCUMENTO
+    ordem_pav = {p.id: k for k, p in enumerate(sorted(edificio.pavimentos, key=lambda p: -p.cota))}
+    nomes = {p.id: p.nome for p in edificio.pavimentos}
+    com_vista = {v.documento_id for v in edificio.vistas_folha}
+    saida = []
+    for d in edificio.documentos:
+        pav = d.pavimento_id if d.pavimento_id in nomes else ""
+        categoria = PASTA_DO_TIPO.get(d.tipo, "desenhos")
+        if (pavimento_id is not TODOS and pav != pavimento_id) or (pasta is not TODOS and categoria != pasta):
+            continue
+        if so_livres and d.id in com_vista:
+            continue
+        tipo = TIPOS_DOCUMENTO.get(d.tipo, ("", d.tipo))[1]
+        saida.append((ordem_pav.get(pav, len(ordem_pav)), categoria, chave_natural(d.nome), d.id,
+                      Detalhe(d.id, d.nome or "(sem nome)", f"{tipo} • 1:{d.escala}", nomes.get(pav, ""),
+                              d.id in com_vista, d.verificacao)))
+    saida.sort(key=lambda x: x[:4])
+    return [x[-1] for x in saida]
+
+
+def puxar(edificio, folha_id: str, documento_ids, criterios=None):
+    """Os detalhes escolhidos entram na folha, na ordem de `detalhes_para_puxar` (separados por pavimento): uma
+    diferença só (`montagem.montar`). O que não couber volta em `nao_couberam`."""
+    from estructo.desenho import montagem as mt
+    escolhidos = set(documento_ids)
+    ordem = [d.documento_id for d in detalhes_para_puxar(edificio, so_livres=False) if d.documento_id in escolhidos]
+    return mt.montar(edificio, [folha_id], ordem, criterios, ordem=ordem)

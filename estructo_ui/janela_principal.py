@@ -5204,7 +5204,8 @@ class JanelaPrincipal(QMainWindow):
                 self.abas_centrais.setCurrentIndex(i)
                 return aba
         aba = AbaFolha(self.projeto, edificio, folha_id, self._executar_dominio,
-                       atualizar=lambda fid, data, e=edificio: self.atualizar_detalhamento_da_folha(e, fid, data))
+                       atualizar=lambda fid, data, e=edificio: self.atualizar_detalhamento_da_folha(e, fid, data),
+                       salvar=lambda fid, e=edificio: self.salvar_folha(e, fid))
         aba.vista.abrirDocumento.connect(lambda doc_id, e=edificio: self.abrir_documento_do_projeto(e, doc_id))
         aba.vista.selecaoMudou.connect(lambda *_, a=aba: self.propriedades_da_folha(a))
         aba.vista.folhaMudou.connect(lambda *_, a=aba: self.propriedades_da_folha(a))
@@ -5230,6 +5231,20 @@ class JanelaPrincipal(QMainWindow):
         aba.propriedades.atualizar()
         self.inspector.mostrar_painel(f"Folha {folha.titulo or '(sem título)'}", aba.propriedades,
                                       aba.propriedades.sinal)
+
+    def salvar_folha(self, edificio, folha_id: str) -> bool:
+        """P.7k (DOC-18): a folha montada passa a «aguardando emissão», numa alteração da lista de emissão (desfazer)."""
+        import copy
+
+        from estructo.modelo.emissao import salvar_folha
+        from estructo_ui.janelas.emissao import SubstituirFolhas
+        folhas = copy.deepcopy(edificio.folhas)
+        folha = next((f for f in folhas if f.id == folha_id), None)
+        if folha is None or not salvar_folha(folha):
+            return False
+        self._configurar(SubstituirFolhas(self.projeto, edificio, folhas, f"Salvar folha {folha.titulo}"))
+        self.statusBar().showMessage(f"{folha.titulo}: aguardando emissão", 5000)
+        return True
 
     def atualizar_detalhamento_da_folha(self, edificio, folha_id: str, data: str) -> bool:
         """P.7g (DOC-21): a revisão seguinte da folha, com a descrição das alterações, numa alteração da lista de

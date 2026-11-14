@@ -71,3 +71,22 @@ def test_pdf_vetorial_do_tamanho_do_papel(tmp_path):
     assert caixa and float(caixa.group(1)) == pytest.approx(2383.94, abs=0.01)
     assert float(caixa.group(2)) == pytest.approx(1683.78, abs=0.01)
     assert b"/Subtype /Image" not in dados               # nada rasterizado
+
+
+def test_tabelas_do_detalhe_nao_se_repetem_na_folha():
+    # pedido de 14/11/2026 04h13 UTC: na prancha só a tabela geral; a tabela e o resumo de cada detalhe não saem
+    from estructo.aplicacoes import sapata_desenho as sd
+    from estructo.modelo.pranchas import CriteriosPranchas
+    from estructo_ui.janelas.sapata import dados_iniciais
+    projeto, ed, folha, hist = _projeto()
+    doc = sd.novo(dados_iniciais())
+    assert any(o.tabela is not None for o in doc.objetos)
+    hist.executar(fl.documento_no_projeto(ed, doc))
+    hist.executar(fl.inserir_vista(ed, folha.id, doc.id))
+    dxf = sf.dxf_da_folha(projeto, ed, folha)
+    bloco = dxf.blocks.get(dxf.modelspace().query("INSERT")[0].dxf.name)
+    assert not any(e.dxftype() == "TEXT" and e.dxf.text == "RESUMO DE AÇO" for e in bloco)
+    na_folha = [t.dxf.text for t in dxf.modelspace().query("TEXT")]
+    assert na_folha.count("RESUMO DE AÇO") == 1                   # a tabela geral da folha
+    assert fl.na_folha(doc).objetos == [o for o in doc.objetos if o.tabela is None]
+    assert fl.na_folha(doc, CriteriosPranchas(relacao_por_elemento=True)) is doc

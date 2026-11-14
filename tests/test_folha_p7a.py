@@ -147,5 +147,13 @@ def test_areas_reservadas_notas_corte_e_detalhes_tipicos():
     hist.executar(fl.documento_no_projeto(ed, s1))
     hist.executar(fl.inserir_vista(ed, folha.id, s1.id))
     assert fl.caixa_no_papel(ed.vistas_folha[0], s1) == pytest.approx((25.0, 384.0, 625.0, 584.0))
-    hist.executar(fl.mover_vista(ed, ed.vistas_folha[0].id, 0.0, -300.0))
+    # a folha do teste é de armadura («Armação de fundações», pedido de 14/11/2026 04h15 UTC): sem o corte e com os
+    # detalhes típicos de 65 mm até o carimbo → (25, 10, 651, 75); a vista descida 320 mm fica em y 64…264
+    assert fl.papel_da_folha(folha).reservas == {"notas": (651.0, 130.0, 831.0, 584.0),
+                                                 "detalhes_tipicos": (25.0, 10.0, 651.0, 75.0)}
+    hist.executar(fl.mover_vista(ed, ed.vistas_folha[0].id, 0.0, -320.0))
+    problemas = fl.problemas_da_folha(ed, folha)
+    assert any("detalhes típicos" in m for m in problemas) and not any("corte" in m for m in problemas)
+    # numa folha de fôrmas o corte continua reservado
+    folha.conteudo = "Formas"
     assert any("detalhes típicos" in m and "corte esquemático" in m for m in fl.problemas_da_folha(ed, folha))

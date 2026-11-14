@@ -23,7 +23,7 @@ FAIXAS = {
     "acrescimo_peso": (0.0, 50.0), "acrescimo_peso_protensao": (0.0, 50.0),
     "altura_texto_carimbo": (1.0, 10.0), "altura_titulo_carimbo": (1.0, 15.0),
     "largura_notas": (0.0, 400.0), "largura_corte": (0.0, 400.0), "altura_corte": (0.0, 400.0),
-    "altura_detalhes_tipicos": (0.0, 300.0),
+    "altura_detalhes_tipicos": (0.0, 300.0), "altura_detalhes_tipicos_armaduras": (0.0, 300.0),
 }
 # P.7b: campos que o modelo do código da folha pode usar (`modelo_codigo`, formatação do Python)
 CAMPOS_CODIGO = {"disciplina": "EST", "pavimento": "TER", "numero": 1, "total": 1, "formato": "A1"}
@@ -77,6 +77,12 @@ class CriteriosPranchas:
     altura_corte: float = 150.0           # mm
     reservar_detalhes_tipicos: bool = True
     altura_detalhes_tipicos: float = 100.0  # mm
+    # pranchas de armadura (conteúdo «Armação de …», pedido do Eng. Rodrigo de 14/11/2026 04h13–04h15 UTC): a tabela
+    # geral do aço no canto de cima à direita (no alto da coluna de notas), sem o corte esquemático e com a faixa de
+    # detalhes típicos mais baixa (65 mm tirados do croqui, hipótese), da margem esquerda até o carimbo
+    tabela_aco_no_canto_armaduras: bool = True
+    reservar_corte_armaduras: bool = False
+    altura_detalhes_tipicos_armaduras: float = 65.0  # mm
 
 
 def _numero(v) -> bool:

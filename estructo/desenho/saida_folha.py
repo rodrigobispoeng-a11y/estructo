@@ -4,7 +4,7 @@ DXF em mm de papel ($INSUNITS = 4), no espaço do modelo, 1:1 com a folha impres
 - camada FOLHA-MOLDURA: o contorno do papel e a moldura;
 - camada FOLHA-CARIMBO: as linhas e os textos do carimbo (P.7b), textos à esquerda na base, em Romans;
 - camada FOLHA-TABELA-ACO: a relação e o resumo do aço da folha (P.7d, modelo do escritório em `tabela_aco`);
-- cada vista é um bloco com o documento inteiro como sai do DXF do documento (`dxf_documento.exportar`, em mm do
+- cada vista é um bloco com o documento (sem as tabelas de ferros dele: na prancha fica só a tabela geral) como sai do DXF do documento (`dxf_documento.exportar`, em mm do
   modelo: camadas por nível, ferros, tabelas, cotas, textos) e entra por um INSERT na escala 1/N, com o ponto
   `origem` do documento caindo em `posicao`. É o desenho multiescala: cada vista com a sua escala, os textos com a
   altura de papel. O recorte da vista vira um XCLIP do INSERT.
@@ -27,11 +27,11 @@ MM_POR_PONTO = 25.4 / 72.0
 _NAO_NOME = re.compile(r"[^A-Za-z0-9_\-]+")
 
 
-def _bloco_da_vista(dxf, v, doc, k: int, tabelas=None) -> str:
+def _bloco_da_vista(dxf, v, doc, k: int, tabelas=None, criterios=None) -> str:
     from ezdxf.addons.importer import Importer
 
     from estructo.desenho import dxf_documento as dx
-    origem, _ = dx.exportar(doc, unidade="mm", tabelas=tabelas)
+    origem, _ = dx.exportar(fl.na_folha(doc, criterios), unidade="mm", tabelas=tabelas)
     nome = f"VISTA_{k:02d}_{_NAO_NOME.sub('_', doc.nome).strip('_') or 'DOC'}"[:250]
     bloco = dxf.blocks.new(nome)
     imp = Importer(origem, dxf)
@@ -47,7 +47,7 @@ def dxf_da_folha(projeto, edificio, folha, criterios=None, tabelas=None):
 
     from estructo.desenho import carimbo as cb
     from estructo.desenho import relacao_prancha as rp
-    p = fl.papel(folha.formato, criterios)
+    p = fl.papel_da_folha(folha, criterios)
     dxf = ezdxf.new("R2018", setup=True)
     dxf.header["$INSUNITS"] = 4
     dxf.appids.add("ESTRUCTO")
@@ -82,7 +82,7 @@ def dxf_da_folha(projeto, edificio, folha, criterios=None, tabelas=None):
         doc = docs.get(v.documento_id)
         if doc is None:
             continue
-        nome = _bloco_da_vista(dxf, v, doc, k, tabelas)
+        nome = _bloco_da_vista(dxf, v, doc, k, tabelas, criterios)
         s = 1.0 / v.escala                                  # mm do modelo → mm de papel
         ins = msp.add_blockref(nome, (v.posicao[0] - v.origem[0] * 1000.0 * s, v.posicao[1] - v.origem[1] * 1000.0 * s),
                                dxfattribs={"xscale": s, "yscale": s, "layer": CAMADA_MOLDURA})
@@ -191,7 +191,7 @@ def exportar_pdf(projeto, edificio, folha, caminho, criterios=None, tabelas=None
     from ezdxf.addons.drawing import Frontend, RenderContext
     from ezdxf.addons.drawing.config import ColorPolicy, Configuration
     from reportlab.pdfgen.canvas import Canvas
-    p = fl.papel(folha.formato, criterios)
+    p = fl.papel_da_folha(folha, criterios)
     dxf = dxf_da_folha(projeto, edificio, folha, criterios, tabelas)
     k = 1.0 / MM_POR_PONTO
     c = Canvas(str(caminho), pagesize=(p.largura * k, p.altura * k))

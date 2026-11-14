@@ -43,6 +43,9 @@ ROTULOS = {
     "reservar_corte": "Reservar o corte esquemático (à esquerda do carimbo)", "largura_corte": "Largura do corte",
     "altura_corte": "Altura do corte", "reservar_detalhes_tipicos": "Reservar a faixa de detalhes típicos (no pé)",
     "altura_detalhes_tipicos": "Altura dos detalhes típicos",
+    "tabela_aco_no_canto_armaduras": "Armaduras: tabela do aço no canto de cima à direita",
+    "reservar_corte_armaduras": "Armaduras: reservar o corte esquemático",
+    "altura_detalhes_tipicos_armaduras": "Armaduras: altura dos detalhes típicos",
 }
 OPCOES = {"formato": FORMATOS_FOLHA, "formato_caderno": FORMATOS_FOLHA, "ordenacao": ORDENACOES,
           "tipo_relacao": TIPOS_RELACAO, "apresentacao_resumo": APRESENTACOES_RESUMO}
@@ -56,7 +59,9 @@ GRUPOS = (
     ("Representação e protensão", ("representar_curvatura", "acrescimo_peso_protensao")),
     ("Carimbo (provisório)", ("altura_texto_carimbo", "altura_titulo_carimbo", "disciplina_codigo", "modelo_codigo")),
     ("Áreas reservadas da folha", ("reservar_notas", "largura_notas", "reservar_corte", "largura_corte",
-                                   "altura_corte", "reservar_detalhes_tipicos", "altura_detalhes_tipicos")),
+                                   "altura_corte", "reservar_detalhes_tipicos", "altura_detalhes_tipicos",
+                                   "tabela_aco_no_canto_armaduras", "reservar_corte_armaduras",
+                                   "altura_detalhes_tipicos_armaduras")),
 )
 
 

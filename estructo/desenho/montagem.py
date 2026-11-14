@@ -46,7 +46,7 @@ def chave_natural(nome: str) -> list:
 
 def _tamanho(doc, escala: int) -> tuple[float, float]:
     from estructo.desenho import documento as dd
-    c = dd.caixa(doc) or (0.0, 0.0, 0.0, 0.0)
+    c = dd.caixa(fl.na_folha(doc)) or (0.0, 0.0, 0.0, 0.0)
     return (c[2] - c[0]) * 1000.0 / escala, (c[3] - c[1]) * 1000.0 / escala
 
 
@@ -64,7 +64,7 @@ def _relacao_livre(edificio, folha, c) -> bool:
     docs = {d.id: d for d in edificio.documentos}
     caixas = [fl.caixa_no_papel(v, docs[v.documento_id]) for v in fl.vistas_da_folha(edificio, folha.id)
               if v.documento_id in docs]
-    return fl.cabe(rel, fl.papel(folha.formato, c)) and not any(r is not None and fl._cruza(r, rel) for r in caixas)
+    return fl.cabe_relacao(rel, fl.papel_da_folha(folha, c)) and not any(r is not None and fl._cruza(r, rel) for r in caixas)
 
 
 def _tentar(edificio, folha, doc, c):

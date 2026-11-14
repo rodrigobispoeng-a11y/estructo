@@ -99,7 +99,7 @@ class VistaFolha(VistaDesenho2D):
         return getattr(self.projeto, "criterios_pranchas", None)
 
     def papel(self):
-        return fl.papel(self.folha.formato, self.criterios)
+        return fl.papel_da_folha(self.folha, self.criterios)
 
     def _documentos(self) -> dict:
         return {d.id: d for d in self.edificio.documentos}

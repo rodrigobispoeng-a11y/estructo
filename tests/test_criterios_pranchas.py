@@ -27,7 +27,8 @@ PEDIDOS = {"formato", "largura_selo", "altura_selo", "margem_esquerda", "margem_
            "altura_texto_carimbo", "altura_titulo_carimbo", "disciplina_codigo", "modelo_codigo",
            # áreas reservadas da folha (pedido de 14/11/2026)
            "reservar_notas", "largura_notas", "reservar_corte", "largura_corte", "altura_corte",
-           "reservar_detalhes_tipicos", "altura_detalhes_tipicos"}
+           "reservar_detalhes_tipicos", "altura_detalhes_tipicos", "tabela_aco_no_canto_armaduras",
+           "reservar_corte_armaduras", "altura_detalhes_tipicos_armaduras"}
 
 
 def test_todos_os_itens_do_doc05():

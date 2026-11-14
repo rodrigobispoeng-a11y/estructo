@@ -40,24 +40,25 @@ class LaminaPilar:
 
 
 def _retangulos(forma: str, b: float, h: float, abas, canto: str):
-    """[(id, u_min, v_min, u_max, v_max)] no sistema do canto 1 da caixa."""
+    """[(id, u_min, v_min, u_max, v_max, eixo)] no sistema do canto 1 da caixa; eixo "u" ou "v" é a direção da aba
+    (a do eixo médio, mesmo quando a aba é mais curta que a espessura)."""
     if forma == "Retangular":
-        return [("L1", 0.0, 0.0, b, h)]
+        return [("L1", 0.0, 0.0, b, h, "u" if b >= h else "v")]
     if forma == "Em L":
         (lx, ex), (ly, ey) = abas
-        rs = [("L1", 0.0, 0.0, lx, ex), ("L2", 0.0, ex, ey, ly)]
+        rs = [("L1", 0.0, 0.0, lx, ex, "u"), ("L2", 0.0, ex, ey, ly, "v")]
         ex_, ey_ = canto in ("Canto 2", "Canto 3"), canto in ("Canto 3", "Canto 4")
         out = []
-        for i, u0, v0, u1, v1 in rs:
+        for i, u0, v0, u1, v1, e in rs:
             if ex_:
                 u0, u1 = lx - u1, lx - u0
             if ey_:
                 v0, v1 = ly - v1, ly - v0
-            out.append((i, u0, v0, u1, v1))
+            out.append((i, u0, v0, u1, v1, e))
         return out
     if forma == "Em U":
         (lx, ea), (l1, e1), (l2, e2) = abas
-        return [("L1", 0.0, 0.0, lx, ea), ("L2", 0.0, ea, e1, l1), ("L3", lx - e2, ea, lx, l2)]
+        return [("L1", 0.0, 0.0, lx, ea, "u"), ("L2", 0.0, ea, e1, l1, "v"), ("L3", lx - e2, ea, lx, l2, "v")]
     raise ValueError(f"pilar {forma!r} sem lâminas (só retangular, em L e em U)")
 
 
@@ -67,15 +68,15 @@ def laminas_da_secao(forma: str, b: float, h: float, abas=None, canto: str = "Ca
         from estructo.modelo.elementos import abas_padrao
         abas = abas_padrao(forma, b, h)
     rs = _retangulos(forma, b, h, abas, canto)
-    if any(u1 - u0 <= 0.0 or v1 - v0 <= 0.0 for _, u0, v0, u1, v1 in rs):
+    if any(u1 - u0 <= 0.0 or v1 - v0 <= 0.0 for _, u0, v0, u1, v1, _ in rs):
         raise ValueError("lâmina sem dimensão: confira as abas")
-    area = sum((u1 - u0) * (v1 - v0) for _, u0, v0, u1, v1 in rs)
-    uc = sum((u1 - u0) * (v1 - v0) * (u0 + u1) / 2.0 for _, u0, v0, u1, v1 in rs) / area
-    vc = sum((u1 - u0) * (v1 - v0) * (v0 + v1) / 2.0 for _, u0, v0, u1, v1 in rs) / area
+    area = sum((u1 - u0) * (v1 - v0) for _, u0, v0, u1, v1, _ in rs)
+    uc = sum((u1 - u0) * (v1 - v0) * (u0 + u1) / 2.0 for _, u0, v0, u1, v1, _ in rs) / area
+    vc = sum((u1 - u0) * (v1 - v0) * (v0 + v1) / 2.0 for _, u0, v0, u1, v1, _ in rs) / area
     out = []
-    for i, u0, v0, u1, v1 in rs:
+    for i, u0, v0, u1, v1, eixo in rs:
         lu, lv = u1 - u0, v1 - v0
-        if lu >= lv:                                     # eixo ao longo de u
+        if eixo == "u":                                  # eixo ao longo de u
             vm = (v0 + v1) / 2.0 - vc
             out.append(LaminaPilar(i, u0 - uc, vm, u1 - uc, vm, lv))
         else:                                            # eixo ao longo de v
@@ -85,6 +86,8 @@ def laminas_da_secao(forma: str, b: float, h: float, abas=None, canto: str = "Ca
 
 
 def laminas_do_pilar(pilar, lance) -> list[LaminaPilar]:
-    """Lâminas do `modelo.elementos.Pilar` no lance do modelo (`modelo.elementos.LancePilar`)."""
+    """Lâminas do `modelo.elementos.Pilar` no lance do modelo (`modelo.elementos.LancePilar`), nos eixos locais com a
+    origem no centroide; o ângulo do pilar e a posição do centroide em planta ficam com quem usa (o gerador do
+    pórtico, D-232)."""
     return laminas_da_secao(pilar.forma, lance.b, lance.h, getattr(lance, "abas", None),
                             getattr(pilar, "canto_abas", "Canto 1"))

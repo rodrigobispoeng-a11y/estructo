@@ -118,6 +118,7 @@ class EsforcoLamina:
         if self.origem not in ORIGENS:
             raise ValueError(f"origem desconhecida: {self.origem}")
 
+
 @dataclass(frozen=True)
 class PilarEntrada:
     """Entrada do motor de pilares: posição, rotação e lances (de baixo para cima), esforços e efeitos já cobertos

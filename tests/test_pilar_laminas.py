@@ -45,3 +45,11 @@ def test_laminas_do_pilar_do_modelo():
     p = Pilar(forma="Em L", canto_abas="Canto 1")
     lc = LancePilar("pav1", b=0.6, h=0.6, abas=[(0.6, 0.2), (0.6, 0.2)])
     assert laminas_do_pilar(p, lc) == laminas_da_secao("Em L", 0.6, 0.6, [(0.6, 0.2), (0.6, 0.2)])
+
+
+def test_aba_curta_segue_a_direcao_da_aba():
+    # L com abas (0,6; 0,2) e (0,3; 0,2): L2 = 0..0,2 × 0,2..0,3 (0,2 × 0,1) corre em v, espessura 0,2, embora seja
+    # mais curta que a espessura (revisor do U.11d1)
+    _, l2 = laminas_da_secao("Em L", 0.6, 0.3, [(0.6, 0.2), (0.3, 0.2)])
+    assert l2.u0 == pytest.approx(l2.u1) and l2.espessura == pytest.approx(0.2)
+    assert l2.comprimento == pytest.approx(0.1)

@@ -38,6 +38,7 @@ class OrigemAnalitica:
     elemento_revisao: int
     papel: str                                   # "barra" | "trecho_rigido" | "apoio" | "no" | "carga"
     intervalo: tuple[float, float] | None        # m: pelo eixo (viga) ou a partir da base do lance (pilar)
+    # casca do muro (S.7c): (y0, y1) do fundo da base no fuste; (x0, x1) da face livre da ponta na base
     ocorrencia: int
     sentido: int
     motivo: str

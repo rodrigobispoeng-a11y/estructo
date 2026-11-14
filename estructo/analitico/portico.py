@@ -69,6 +69,7 @@ class _Estacao:
     poligono: tuple = ()
     encontros: list = field(default_factory=list)    # (outra viga, ponto desenhado, rótula?)
     apoio_viga: bool = False        # a viga desta estação se apoia na outra aqui (ponto de apoio do vão, P11)
+    muro_nos: list = field(default_factory=list)     # S.7d: (nó do topo do muro, muro, ocorrência) sob a viga aqui
 
 
 class _Gerador:
@@ -389,6 +390,10 @@ class _Gerador:
         self._nivel_lajes = self.lajes_do_nivel(pav, inst)
         self._nivel_faixas = [(v.id, r, eixos[v.id]) for v, r in vigas if v.id in eixos]
         estacoes = {v.id: self.estacoes_nos_pilares(eixos[v.id], r, pilares) for v, r in vigas if v.id in eixos}
+        if nivel == 0:
+            for v, r in vigas:
+                if v.id in eixos:
+                    estacoes[v.id] += self.estacoes_nos_muros(eixos[v.id], r, pav, inst)
         self.encontros(vigas, eixos, estacoes, pilares)
         for v, r in vigas:
             if v.id in eixos:
@@ -413,6 +418,37 @@ class _Gerador:
                         dentro.append(s)
             if dentro:
                 saida.append(_Estacao(min(dentro), max(dentro), "pilar", no, pilar.id, pilar.nome, poli))
+        return saida
+
+    def estacoes_nos_muros(self, eixo, viga, pav, inst) -> list[_Estacao]:
+        """S.7d (D-193): viga apoiada no topo do muro integrado da mesma ocorrência. O topo do fuste fica na altura da
+        viga (do fundo dela, com folga de 1 mm, ao topo) e o nó do topo do muro a até (b + t_topo)/2 +
+        `grelha_folga_laje_viga` do eixo: a viga ganha nó na projeção dele, ligado ao nó do muro por elo rígido
+        (apoio contínuo, discretizado no passo da malha do muro)."""
+        saida: list[_Estacao] = []
+        topo_v = self._cota - float(viga.dfs)
+        fundo_v = topo_v - float(viga.h)
+        folga = float(self.p("grelha_folga_laje_viga"))
+        acum = _acumulados(eixo)
+        for pav_m, inst_m, m, topo in self._topos_muro:
+            if pav_m.id != pav.id or inst_m.indice != inst.indice:
+                continue
+            alcance = (float(viga.b) + float(m.espessura_topo)) / 2.0 + folga
+            for no in topo:
+                x, y, z = self.xyz(no)
+                if not fundo_v - 1e-3 <= z <= topo_v + 1e-3:
+                    continue
+                melhor = None
+                for i, (a, b) in enumerate(zip(eixo, eixo[1:])):
+                    if math.dist(a, b) <= pg.TOL:
+                        continue
+                    d = pg.distancia_ponto_segmento((x, y), a, b)
+                    if d <= alcance + pg.TOL and (melhor is None or d < melhor[0]):
+                        melhor = (d, acum[i] + _projecao((x, y), a, b) * math.dist(a, b))
+                if melhor is not None:
+                    est = _Estacao(melhor[1], melhor[1], "muro")
+                    est.muro_nos.append((no, m, inst.indice))
+                    saida.append(est)
         return saida
 
     def encontros(self, vigas, eixos, estacoes, pilares) -> None:
@@ -452,7 +488,7 @@ class _Gerador:
         lista = list(estacoes)
         for i, s in enumerate(acum):                       # pontas e vértices
             lista.append(_Estacao(s, s, "ponta" if i in (0, len(eixo) - 1) else "vertice"))
-        lista.sort(key=lambda e: (e.s0, {"pilar": 0, "viga": 1, "vertice": 2, "ponta": 3}[e.tipo]))
+        lista.sort(key=lambda e: (e.s0, {"pilar": 0, "viga": 1, "vertice": 2, "muro": 2, "ponta": 3}[e.tipo]))
         fundidas: list[_Estacao] = []
         for e in lista:                                    # pilar engole o que cai dentro dele; iguais se juntam
             ult = fundidas[-1] if fundidas else None
@@ -465,6 +501,7 @@ class _Gerador:
             if ult is not None and abs(e.s0 - ult.s1) <= pg.TOL and e.tipo != "pilar":
                 ult.encontros += e.encontros
                 ult.apoio_viga = ult.apoio_viga or e.apoio_viga
+                ult.muro_nos += e.muro_nos
                 continue
             if ult is not None and abs(e.s0 - ult.s1) <= pg.TOL and e.tipo == "pilar" and ult.tipo != "pilar":
                 e.encontros += ult.encontros
@@ -480,6 +517,8 @@ class _Gerador:
             else:
                 x, y = _ponto_em(eixo, e.s0)
                 nos.append(self.no(x, y, z, pav.id, inst.indice, origem_no))
+                for no_muro, m, k in e.muro_nos:            # S.7d: viga sobre o topo do muro
+                    self.elo(no_muro, nos[-1], [(v.id, v.revisao, k), (m.id, m.revisao, k)], "viga_sobre_muro")
         self._nos_de_encontro[(pav.id, inst.indice, v.id)] = [(e, n) for e, n in zip(fundidas, nos)]
         f = self.p_pav("inercia_vigas", pav)
         divisor = r.divisor_torcao or self.p_pav("portico_divisor_torcao_vigas", pav)
@@ -888,6 +927,34 @@ class _Gerador:
                        "elos na seção (S.7d) ainda não entra; o peso próprio, o travamento do topo pela laje (S.7b4) e "
                        "o aterro (S.7c: empuxo, peso sobre o talão e sobrecarga) entram")
 
+    def pilares_nos_muros(self) -> None:
+        """S.7d (D-193): pilar que nasce no topo do muro integrado (a base dele na cota do topo do fuste, com o
+        centroide a até (t_topo)/2 + `grelha_folga_laje_viga` de um nó do topo, na mesma ocorrência): a base liga ao nó
+        mais próximo do topo por elo rígido e perde o vínculo externo (o muro é o apoio). O pilar que atravessa o muro
+        (nasce abaixo do topo) não liga ao fuste (fora deste item)."""
+        if not self._topos_muro:
+            return
+        folga = float(self.p("grelha_folga_laje_viga"))
+        pilares = {p.id: p for p in self.ed.pilares}
+        for pid, base in sorted(self.base_pilar.items()):
+            xb, yb, zb = self.xyz(base)
+            melhor = None
+            for _pav, inst, m, topo in self._topos_muro:
+                alcance = float(m.espessura_topo) / 2.0 + folga
+                for no in topo:
+                    x, y, z = self.xyz(no)
+                    d = math.hypot(x - xb, y - yb)
+                    if abs(z - zb) <= 1e-3 and d <= alcance + pg.TOL and (melhor is None or d < melhor[0]):
+                        melhor = (d, no, m, inst.indice)
+            if melhor is None:
+                continue
+            _d, no, m, k = melhor
+            p = pilares[pid]
+            self.vinculos = [v for v in self.vinculos if v.no != base]
+            self.elo(no, base, [(p.id, p.revisao, k), (m.id, m.revisao, k)], "pilar_no_muro")
+            self.aviso("S7-PILAR-NO-MURO", f"{p.nome}: nasce no topo do muro {m.nome}; a base liga ao fuste por "
+                           "elo rígido, sem vínculo externo (S.7d)", p.id)
+
     # --- escada em balanço (S.8a, K.10d2) --------------------------------------------------------------------------
     def vigas_de_escada(self) -> list:
         """As vigas inclinadas das escadas em balanço com pilar no Início e no Fim (`escadas.viga_inclinada`), por
@@ -1021,8 +1088,9 @@ class _Gerador:
         self._vigas_escada = self.vigas_de_escada()
         self._nos_pilar_escada: dict[tuple[str, float], str] = {}
         self.pilares()
+        self.muros()                      # S.7d: antes das vigas, que ganham nó sobre os nós do topo do muro
         self.vigas()
-        self.muros()
+        self.pilares_nos_muros()
         self.escadas_em_balanco()
         self.elos_de_encontro()
         self.diafragmas()

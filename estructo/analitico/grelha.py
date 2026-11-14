@@ -399,6 +399,61 @@ class _Gerador:
         self.faixas = [(v, r, eixo, [_faixa(a, b, r.b) for a, b in zip(eixo, eixo[1:]) if math.dist(a, b) > pg.TOL])
                        for v, r, eixo in self.vigas]
 
+    # --- S.7d: muro integrado como apoio linear rígido em Z (D-193) ------------------------------------------------
+    def ler_muros(self) -> None:
+        """Muros integrados da planta (só no nível 0): a linha do meio do topo do fuste (x = a + t_topo/2 da seção) e a
+        faixa do topo (largura t_topo), por trecho. A laje cuja altura alcança o topo (rebaixo ≤ dfs ≤ rebaixo +
+        espessura, como o travamento do S.7b4) apoia nele: a linha da malha para na faixa e a ponta vai à linha do meio,
+        com apoio rígido em Z (sem rotação: a favor da segurança no vão). A viga sobre o muro (topo do fuste entre o
+        fundo e o topo dela) apoia em Z em cada nó dela sobre a faixa. As reações vão ao topo do muro no pórtico
+        (`transferencia`, S.7d)."""
+        from estructo.modelo import muros as mu
+        self.muros_apoio: list[tuple] = []
+        if self.nivel:
+            return
+        for m in sorted(getattr(self.pav, "muros", ()) or (), key=lambda x: x.id):
+            m = pt.ler(m, self.pav.id, self.k)
+            if not m.integrado or mu.problema_da_linha(m) or not mu._trechos(m.pontos):
+                continue
+            tt = float(m.espessura_topo)
+            linha = [tuple(q) for q in mu.paralela(m.pontos, mu.deslocamento_esquerda(m, float(m.ponta) + tt / 2.0))]
+            faixas = [_faixa(a, b, tt) for a, b in zip(linha, linha[1:]) if math.dist(a, b) > pg.TOL]
+            self.muros_apoio.append((m, linha, faixas))
+
+    def muros_da_laje(self, r) -> list[tuple]:
+        """Os muros em que a laje (resolvida) apoia: o topo do fuste na altura dela."""
+        reb, esp = float(getattr(r, "rebaixo", 0.0) or 0.0), float(r.espessura)
+        return [x for x in self.muros_apoio if reb - 1e-6 <= float(x[0].dfs) <= reb + esp + 1e-6]
+
+    def apoio_muro(self, m, x, y) -> str:
+        origem = ct.OrigemAnalitica(m.id, m.revisao, "apoio", None, self.k, 1, "apoio_muro_grelha")
+        no = self.no(x, y, origem)
+        if ct.id_curto("V", no) not in self.vinculos:
+            self.vinculo(no, origem, None)
+        return no
+
+    def apoiar_vigas_nos_muros(self) -> None:
+        if not self.muros_apoio:
+            return
+        folga = self.p("grelha_folga_laje_viga")
+        por_viga = defaultdict(set)
+        for b in self.barras:
+            if b.tipo == "grelha_viga":
+                por_viga[b.origem[0].elemento_id] |= {b.no_i, b.no_j}
+        for v, r, _eixo in self.vigas:
+            topo_v = -float(r.dfs)
+            for m, linha, _f in self.muros_apoio:
+                if not topo_v - float(r.h) - 1e-3 <= -float(m.dfs) <= topo_v + 1e-3:
+                    continue
+                alcance = (float(r.b) + float(m.espessura_topo)) / 2.0 + folga
+                for no in sorted(por_viga.get(v.id, ())):
+                    q = self.nos[no]["xyz"][:2]
+                    if any(pg.distancia_ponto_segmento(q, a, b) <= alcance + pg.TOL for a, b in zip(linha, linha[1:])):
+                        origem = ct.OrigemAnalitica(m.id, m.revisao, "apoio", None, self.k, 1, "apoio_muro_grelha")
+                        if ct.id_curto("V", no) not in self.vinculos:
+                            self.vinculo(no, origem, None)
+                            self.nos[no]["origem"].append(origem)
+
     # --- vigas: zonas nos pilares, encontros e nascimentos ---------------------------------------------------------
     def zonas_nos_pilares(self) -> None:
         """Por viga, o trecho do eixo dentro de cada pilar vira um nó só (o apoio, G7)."""
@@ -500,8 +555,9 @@ class _Gerador:
                            "grelha; a excentricidade em relação às vigas fica para o K.3d", laje.id)
             contorno = [tuple(map(float, q)) for q in r.contorno]
             vazios = [[tuple(map(float, q)) for q in f] for f in r.furos if len(f) >= 3] + aberturas[laje.id]
+            self._muros_laje = self.muros_da_laje(r)
             obstaculos = vazios + [poli for _v, _r, _e, fx in self.faixas for poli in fx] + \
-                [poli for _p, poli, _c in self.pilares]
+                [poli for _p, poli, _c in self.pilares] + [poli for _m, _l, fx in self._muros_laje for poli in fx]
             regiao = (contorno, obstaculos)
             fj = 1.0 / self.p("grelha_divisor_torcao_lajes")
             xs = [q[0] for q in contorno]
@@ -521,7 +577,8 @@ class _Gerador:
             for direcao in ("y", "x"):
                 # K.3d6b: as linhas da malha (não as nervuras, que são físicas) perdem o trecho a menos de `dmin` de
                 # um lado paralelo do contorno ou de uma faixa de viga (CRITGRE, D-97); a linha sobre o lado fica
-                lados = [contorno] + [poli for _v, _r, _e, fx in self.faixas for poli in fx]
+                lados = [contorno] + [poli for _v, _r, _e, fx in self.faixas for poli in fx] + \
+                    [poli for _m, _l, fx in self._muros_laje for poli in fx]
                 trechos[direcao], cortados[direcao] = {}, {}
                 for c in linhas[direcao]:
                     trechos[direcao][c], cortados[direcao][c] = _longe_dos_lados(
@@ -569,6 +626,10 @@ class _Gerador:
         toco_a = plastifica and apoio_a == "viga" and t0 - ta > pg.TOL
         toco_b = plastifica and apoio_b == "viga" and tb - t1 > pg.TOL
         meio = [t for t in cruzam if t0 + pg.TOL < t < t1 - pg.TOL]
+        # S.7d: a linha que apoia no muro ganha nó na borda da laje (onde as linhas cruzadas da borda chegam) e segue
+        # até a linha do meio do topo, sem plastificação
+        meio = sorted(meio + [t for t, ext, apoio in ((t0, ta, apoio_a), (t1, tb, apoio_b))
+                              if apoio == "muro" and abs(t - ext) > pg.TOL])
         params = _divididos([t0 if toco_a else ta, *meio, t1 if toco_b else tb], self.p("grelha_barra_maxima"))
         meio = params[1:-1]
         ponto = lambda t: self.no(p0[0] + t * d[0], p0[1] + t * d[1], origem_no)   # noqa: E731
@@ -743,7 +804,7 @@ class _Gerador:
 
     def ponta(self, laje, p0, d, t, sentido, origem_no):
         """Ponta da linha de laje: prolonga até o eixo da viga (nó da viga), apoia no pilar (G11) ou fica livre.
-        Devolve (parâmetro, nó, "viga" | "pilar" | "livre")."""
+        Devolve (parâmetro, nó, "viga" | "muro" | "pilar" | "livre")."""
         q = (p0[0] + t * d[0], p0[1] + t * d[1])
         melhor = None
         for v, r, eixo in self.vigas:
@@ -768,6 +829,24 @@ class _Gerador:
             self.estacoes[v.id].append((s, "laje", False))
             zona = self.zona(v.id, s)
             return corte, (zona if zona is not None else self.no(x, y, origem_no)), "viga"
+        for m, linha, _f in getattr(self, "_muros_laje", ()):        # S.7d: apoio no topo do muro
+            alcance = float(m.espessura_topo) / 2.0 + self.p("grelha_folga_laje_viga")
+            for a, b in zip(linha, linha[1:]):
+                L = math.dist(a, b)
+                if L <= pg.TOL or pg.distancia_ponto_segmento(q, a, b) > alcance + pg.TOL:
+                    continue
+                seno = abs(d[0] * (b[1] - a[1]) - d[1] * (b[0] - a[0])) / L
+                if seno < SENO_MINIMO:
+                    continue
+                corte = _corte_reta(p0, d, a, b)
+                if corte is None:
+                    continue
+                dt = (corte - t) * sentido
+                if -pg.TOL <= dt <= alcance / seno + pg.TOL and (melhor is None or dt < melhor[0]):
+                    melhor = (dt, corte, m)
+        if melhor is not None:
+            _dt, corte, m = melhor
+            return corte, self.apoio_muro(m, p0[0] + corte * d[0], p0[1] + corte * d[1]), "muro"
         no = self.apoio_no_pilar(laje, q, origem_no)
         if no is not None:
             return t, no, "pilar"
@@ -1069,6 +1148,7 @@ class _Gerador:
         self._nascendo: list = []
         self.ler_pilares()
         self.ler_vigas()
+        self.ler_muros()
         self.zonas_nos_pilares()
         self.encontros()
         self.nascimentos_nas_vigas()
@@ -1080,6 +1160,7 @@ class _Gerador:
         self.unir_nos_nos_apoios_g11()
         self.molas_g11()
         self.barras_das_vigas()
+        self.apoiar_vigas_nos_muros()
         self.elos_de_encontro()
         self.conferir_conectividade()
         ligados = {o.elemento_id for v in self.vinculos.values() for o in v.origem}

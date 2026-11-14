@@ -217,6 +217,18 @@ class CascaAnalitica:
 
 
 @dataclass(frozen=True)
+class CargaNodal:
+    """S.7d: força e momento aplicados no nó, vetores globais (kN, kN·m). Hoje: a reação da laje apoiada no muro
+    integrado, levada da grelha ao nó do topo do muro no pórtico (`transferencia`), onde não há barra."""
+    id: str
+    caso: str
+    no: str
+    forca: tuple[float, float, float]
+    momento: tuple[float, float, float]
+    origem: tuple[OrigemAnalitica, ...]
+
+
+@dataclass(frozen=True)
 class CargaSuperficie:
     """S.7b1: carga por área na casca, kN/m². `pressao`: valores nos 4 nós (ordem da casca), na normal local +e3,
     variação bilinear (empuxo); `q`: vetor global uniforme (peso próprio, revestimento)."""
@@ -266,6 +278,7 @@ class AnalysisSnapshot:
     cascas: tuple[CascaAnalitica, ...] = ()                  # S.7b1
     cargas_de_superficie: tuple[CargaSuperficie, ...] = ()
     hash: str = field(default="")
+    cargas_nodais: tuple[CargaNodal, ...] = ()               # S.7d (depois do hash: chamadas posicionais antigas)
 
     @property
     def erros(self) -> list[Diagnostico]:
@@ -300,6 +313,8 @@ def texto_canonico(snapshot: AnalysisSnapshot) -> str:
     dados = asdict(snapshot)
     dados.pop("hash", None)
     dados.pop("revisao_origem", None)
+    if not dados.get("cargas_nodais"):           # S.7d: sem carga nodal, o mesmo texto (e hash) de antes
+        dados.pop("cargas_nodais", None)
     return json.dumps(_canonico(dados), sort_keys=True, ensure_ascii=False, separators=(",", ":"), allow_nan=False)
 
 

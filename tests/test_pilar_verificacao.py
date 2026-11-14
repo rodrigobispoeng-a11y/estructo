@@ -75,17 +75,20 @@ def test_cada_regra_reprova():
     assert menor_dimensao(circ) == pytest.approx(0.40, rel=1e-3)
 
 
-def test_recusa_secao_nao_convexa_ou_vazada_e_barra_interna():
-    # L de 1,0 × 1,0 com pernas de 0,20: bmín seria a perna (0,20), não a largura do contorno convexo
+def test_secao_nao_convexa_ou_vazada_e_barra_interna():
+    """U.10b2c: L e vazada passam a ser verificadas (antes recusadas). L de 1,0 × 1,0 com pernas de 0,20: bmín é a
+    perna (0,20), não a largura do contorno convexo; vazada 0,6 × 0,6 com furo 0,2 × 0,2: bmín = parede de 0,20."""
     perna = SecaoConcreto(Concreto(30), [[(0, 0), (1.0, 0), (1.0, 0.2), (0.2, 0.2), (0.2, 1.0), (0, 1.0)]], [],
                           [Barra(0.05, 0.05, 20.0), Barra(0.95, 0.05, 20.0), Barra(0.05, 0.95, 20.0)])
-    with pytest.raises(ValueError, match="convexa"):
-        verificar_arranjo(perna, [("C1", 100.0, 0.0, 0.0)])
+    v = por_item(verificar_arranjo(perna, [("C1", 100.0, 0.0, 0.0)], aproveitamento=False))
+    assert v["18.4.2.1 (φ máx)"].limite == pytest.approx(25.0)               # 200/8
+    assert not v["18.4.2.2 (vértices)"].ok                                    # faltam 3 dos 6 vértices
     vazada = SecaoConcreto(Concreto(30), [[(-0.3, -0.3), (0.3, -0.3), (0.3, 0.3), (-0.3, 0.3)]],
                            [[(-0.1, -0.1), (0.1, -0.1), (0.1, 0.1), (-0.1, 0.1)]],
                            [Barra(x, y, 16.0) for x in (-0.25, 0.25) for y in (-0.25, 0.25)])
-    with pytest.raises(ValueError, match="cheia"):
-        verificar_arranjo(vazada, [("C1", 100.0, 0.0, 0.0)])
+    v = por_item(verificar_arranjo(vazada, [("C1", 100.0, 0.0, 0.0)], aproveitamento=False))
+    assert v["18.4.2.1 (φ máx)"].limite == pytest.approx(25.0)
+    assert not v["18.4.2.2 (vértices)"].ok and v["18.4.2.2 (vértices)"].valor == 4   # o furo sem barras
     # barra interna no centro não vira "vizinha" no perímetro: o maior vão continua 210 mm
     v = por_item(verificar_arranjo(secao(BASE + [Barra(0.0, 0.10, 16.0)]), [("C1", 100.0, 0.0, 0.0)]))
     assert v["18.4.2.2 (eixos máx)"].valor == pytest.approx(210.0)

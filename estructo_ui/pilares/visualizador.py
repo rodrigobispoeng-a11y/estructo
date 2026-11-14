@@ -13,7 +13,7 @@ import math
 from PySide6.QtCore import Qt
 from PySide6.QtGui import QColor
 from PySide6.QtWidgets import (
-    QCheckBox, QComboBox, QFormLayout, QGroupBox, QHBoxLayout, QHeaderView, QLabel, QSplitter, QTableWidget,
+    QCheckBox, QComboBox, QFormLayout, QGroupBox, QHBoxLayout, QHeaderView, QLabel, QSlider, QSplitter, QTableWidget,
     QTableWidgetItem, QTabWidget, QVBoxLayout, QWidget)
 
 from estructo.pilares import vista as vp
@@ -96,6 +96,18 @@ class VisualizadorInteracao(QWidget):
             cb.toggled.connect(self._camadas_mudaram)
             cc.addWidget(cb)
             self.camadas[k] = cb
+        linha_op = QHBoxLayout()
+        linha_op.addWidget(QLabel("Opacidade da superfície"))
+        self.opacidade = QSlider(Qt.Orientation.Horizontal)
+        self.opacidade.setObjectName("opacidadeSuperficie")
+        self.opacidade.setRange(10, 100)
+        self.opacidade.setValue(round(self.vista3d_opacidade_inicial() * 100))
+        self.opacidade.setToolTip("Padrão no critério de Pilares \"opacidade da superfície\"; aqui só nesta janela")
+        self.rotulo_opacidade = QLabel(f"{self.opacidade.value()} %")
+        self.opacidade.valueChanged.connect(self._opacidade_mudou)
+        linha_op.addWidget(self.opacidade, 1)
+        linha_op.addWidget(self.rotulo_opacidade)
+        cc.addLayout(linha_op)
         col.addWidget(grupo_c)
         legenda = QLabel(f"<span style='color:{CORES.verde_ok}'>●</span> dentro da superfície &nbsp; "
                          f"<span style='color:{CORES.vermelho}'>●</span> fora<br>"
@@ -164,7 +176,16 @@ class VisualizadorInteracao(QWidget):
         rho = s.area_aco / s.area
         fis = sorted({bb.bitola_mm for bb in s.barras})
         circular = len(s.contornos) == 1 and len(s.contornos[0]) >= 16 and abs(b - h) < 1e-9 and not s.furos
-        forma = f"Seção circular Ø {b * 100:.0f} cm" if circular else f"Seção {b * 100:.0f} × {h * 100:.0f} cm"
+        if circular:
+            forma = f"Seção circular Ø {b * 100:.0f} cm"
+        elif s.furos:
+            forma = f"Seção vazada {b * 100:.0f} × {h * 100:.0f} cm"
+        elif len(s.contornos) == 1 and len(s.contornos[0]) == 4:
+            forma = f"Seção {b * 100:.0f} × {h * 100:.0f} cm"
+        else:
+            nv = len(s.contornos[0]) if len(s.contornos) == 1 else 0
+            nome = {6: "em L", 8: "em U"}.get(nv, "poligonal")
+            forma = f"Seção {nome} na caixa {b * 100:.0f} × {h * 100:.0f} cm"
         return (f"{forma}, C{s.concreto.fck:g}<br>"
                 f"{len(s.barras)} barras φ {', '.join(f'{f:g}' for f in fis)} mm<br>"
                 f"As = {_fmt(s.area_aco * 1e4)} cm², ρ = {_fmt(rho * 100)} %")
@@ -234,6 +255,16 @@ class VisualizadorInteracao(QWidget):
                 t.setItem(i, j, item)
         t.selectRow(self.selecionado())
         t.blockSignals(False)
+
+    @staticmethod
+    def vista3d_opacidade_inicial() -> float:
+        from estructo.criterios import valor_efetivo
+        return float(valor_efetivo("pilares_opacidade_superficie", (), "NBR 6118:2023 + Emenda 2026").valor)
+
+    def _opacidade_mudou(self, v: int) -> None:
+        self.rotulo_opacidade.setText(f"{v} %")
+        self.vista3d.opacidade = v / 100.0
+        self.vista3d.redesenhar()
 
     def _camadas_mudaram(self) -> None:
         self.vista3d.camadas = {k for k, cb in self.camadas.items() if cb.isChecked()}

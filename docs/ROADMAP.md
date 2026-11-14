@@ -809,6 +809,10 @@ dos apps da família como referência de aceite. Só DXF até o ADR da bibliotec
       - [x] P.6i3d4 Punção (contornos C e C', bordas): pilar retangular alinhado de sapata de um pilar; armadura de
         punção e contorno conjunto da associada ficam para o P.6i3d3b
       - [ ] P.6i3d5 Resultado na tela (só leitura), Central de avisos e armadura levada ao editor (P.6i3c)
+        - [x] P.6i3d5a Cálculo completo da sapata lançada (solo, flexão, cortante, punção, envoltória da armadura) e
+          avisos SAP-01 a SAP-10 na Central (origem "sapatas")
+        - [x] P.6i3d5b Janela "Calcular sapata" (esforços por pilar e caso, resultado só leitura), σadm e Df na tela
+        - [x] P.6i3d5c Armadura calculada levada ao editor da sapata (P.6i3c)
 - [ ] P.13 (regra do Eng. Rodrigo de 13/11/2026 14h22 Cuiabá, para o app todo) Central de avisos e erros: erro grave
   (consistência: laje sem apoio, viga solta, escada não apoiada) bloqueia o processamento global; erro e aviso vão para
   a Central depois do processamento. Contrato para as frentes em `docs/interface/CENTRAL-AVISOS.md`

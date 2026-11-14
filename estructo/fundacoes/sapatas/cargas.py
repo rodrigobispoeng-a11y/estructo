@@ -123,6 +123,23 @@ class CombinacaoSapata:
     vento_principal: bool = False
 
 
+def combinacoes_dos_casos(combs, casos) -> list[CombinacaoSapata]:
+    """P.6i3d5b: `CombinacaoSapata` das combinações geradas pelos casos característicos (`blocos.cargas.gerar`, com o
+    peso próprio): os esforços combinados por pilar, o γ do peso próprio da combinação e o vento como ação principal
+    na característica (parcela de vento com fator 1). Só ELU e característica (as demais não se verificam aqui)."""
+    tipos = {c.nome: c.tipo for c in casos}
+    saida = []
+    for c in combs:
+        if c.finalidade not in NATUREZA:
+            continue
+        vento = (c.finalidade == cb.CARACTERISTICA
+                 and any(tipos.get(p.caso) == cb.VENTO and abs(p.fator - 1.0) < 1e-9 for p in c.parcelas))
+        car = c.carregamento
+        saida.append(CombinacaoSapata(c.nome, c.finalidade, dict(car.esforcos),
+                                      float(car.fator_peso_proprio) if car.com_peso_proprio else 1.0, vento))
+    return saida
+
+
 def combinacoes_da_analise(combs, acoes: dict, tipos: dict) -> list[CombinacaoSapata]:
     """`CombinacaoSapata` das combinações da análise (`analitico.combinacoes.CombinacaoAnalise`) com as ações na
     fundação (`acoes_na_fundacao`: combinação -> {pilar: Esforcos}). O fator do peso próprio é o γ das parcelas

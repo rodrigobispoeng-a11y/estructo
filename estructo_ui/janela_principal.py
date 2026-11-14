@@ -6610,6 +6610,29 @@ class JanelaPrincipal(QMainWindow):
         except (AttributeError, ValueError, TypeError, IndexError):
             return None
 
+    def calcular_muro_selecionado(self):
+        """P.6c8d1: Geotecnia › Contenções › Calcular muro com um muro selecionado na planta: abre a janela de cálculo
+        (estabilidade e dimensionamento em cada etapa, `fundacoes.muros.central`). Devolve a janela (ou None)."""
+        from estructo_ui.janelas.calculo_muro import JanelaCalculoMuro
+        e, pav, muro = self._fundacao_selecionada("muros")
+        if muro is None:
+            self.statusBar().showMessage("Selecione um muro de arrimo na planta para calcular", 5000)
+            return None
+        janela = JanelaCalculoMuro(self.projeto, e, pav.id, muro)
+        self._janela_calculo_muro = janela
+        janela.calculado.connect(lambda r, m=muro: self._guardar_calculo_muro(m, r))
+        if janela.resultado is not None:
+            self._guardar_calculo_muro(muro, janela.resultado)
+        janela.show()
+        return janela
+
+    def _guardar_calculo_muro(self, muro, resultado) -> None:
+        """P.6c8d1: o último cálculo do muro, com uma cópia dele na hora (o arranjo só vale para o mesmo muro)."""
+        import copy
+        if not hasattr(self, "_calculos_muro"):
+            self._calculos_muro = {}
+        self._calculos_muro[muro.id] = (copy.deepcopy(muro), resultado)
+
     def _guardar_calculo_sapata(self, sapata, resultado) -> None:
         """P.6i3d5c: o último cálculo da sapata, com a assinatura dela na hora (a armadura só vale para a mesma)."""
         if not hasattr(self, "_calculos_sapata"):
@@ -6727,6 +6750,7 @@ class JanelaPrincipal(QMainWindow):
         r.definir_acao("lajes.vigotas_justapostas", lambda: ench.iniciar_justapostas(self))
         r.definir_acao("lajes.apagar_enchimentos", lambda: ench.apagar_todos(self))
         r.definir_acao("geotecnia.muro_arrimo", self.iniciar_muro)          # P.6c2
+        r.definir_acao("geotecnia.verificar", self.calcular_muro_selecionado)   # P.6c8d1
         r.definir_acao("modelagem.abertura", self.iniciar_abertura)
         r.definir_acao("editar.copiar", self.copiar_selecao)
         r.definir_acao("editar.espelhar", self.espelhar_selecao)

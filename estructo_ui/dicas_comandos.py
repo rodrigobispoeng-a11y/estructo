@@ -66,6 +66,8 @@ DICAS = {
                                "(outra sapata ou um pilar) e tecle Enter ou o botão direito. " + ESC,
     "fundacoes.calcular_bloco": "Selecione um bloco na planta: a janela pede os esforços por pilar e abre o "
                                 "visualizador (reações, bielas e tirantes).",
+    "geotecnia.verificar": "Selecione um muro de arrimo na planta: a janela calcula a estabilidade e o "
+                           "dimensionamento em cada etapa, com o arranjo adotado e os avisos.",
     "fundacoes.calcular_sapata": "Selecione uma sapata na planta: a janela pede os esforços por pilar e mostra o "
                                  "solo, a flexão, o cortante, a punção e os avisos.",
     "modelagem.laje": "Clique dentro de um vazio fechado por vigas e confirme (Enter); depois clique onde vai o título. "

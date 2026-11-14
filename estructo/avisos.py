@@ -112,6 +112,23 @@ class Central:
         return c
 
 
+def marcadores_da_central(central: "Central", pavimento_ids=None) -> list:
+    """P.13b: os erros e avisos da Central com lugar na planta (`pavimento_id` e `ponto`) no formato dos marcadores da
+    consistência (`modelo.consistencia_planta.Marcador`: "erro" vermelho, "aviso" âmbar), para a planta e o 3D. Os da
+    própria consistência ficam de fora (a planta já os marca pela consistência, J.6). `pavimento_ids` limita às plantas
+    de um edifício (None: todas)."""
+    from estructo.modelo.consistencia_planta import Marcador
+    saida = []
+    for a in central.avisos():
+        if a.origem == CONSISTENCIA or a.pavimento_id is None or a.ponto is None:
+            continue
+        if pavimento_ids is not None and a.pavimento_id not in pavimento_ids:
+            continue
+        saida.append(Marcador(a.codigo, "aviso" if a.gravidade == AVISO else "erro", a.mensagem, a.pavimento_id,
+                              (float(a.ponto[0]), float(a.ponto[1])), (a.elemento_id,) if a.elemento_id else ()))
+    return saida
+
+
 # --- conversores das verificações que já existem --------------------------------------------------------------------
 def avisos_de_consistencia(edificio) -> list[Aviso]:
     """As regras C-01 a C-11 da planta (`modelo.consistencia_planta`) no formato da Central: o erro da consistência é

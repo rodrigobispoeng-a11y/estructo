@@ -781,7 +781,7 @@ dos apps da família como referência de aceite. Só DXF até o ADR da bibliotec
   a Central depois do processamento. Contrato para as frentes em `docs/interface/CENTRAL-AVISOS.md`
   - [x] P.13a Formato comum `estructo/avisos.py` (`Aviso`: código, gravidade, mensagem, elemento, origem, planta,
     ponto; `Central` por origem; erro grave bloqueia), conversor da consistência e aviso de conforto das escadas
-  - [ ] P.13b Painel da Central (lista filtrável; clique seleciona o elemento e vai à planta; marcadores)
+  - [x] P.13b Painel da Central (lista filtrável; clique seleciona o elemento e vai à planta; marcadores)
   - [ ] P.13c Processar: junta as listas das frentes, recusa com erro grave e grava a Central no registro
 - [ ] P.7 Pranchas de armação com os detalhes editados (G11A, G.6)
   - [x] P.7.0 [validação] Proposta em `docs/desenho/PROPOSTA-PRANCHAS-P7.md` (D-262 a D-265). VALIDADO por Eng.

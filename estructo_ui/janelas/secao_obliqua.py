@@ -226,6 +226,8 @@ class JanelaSecaoObliqua(QDialog):
         self.abas.setObjectName("abasSecaoObliqua")
         self.abas.addTab(self.direita, "ELU — Curva resistente e 3D")
         self.abas.addTab(self._painel_nm1r(perfil), "ELU — Diagrama N, M, 1/r")
+        self.abas.addTab(self._painel_servico(perfil), "ELS — Tensões nas armaduras")
+        self.abas.currentChanged.connect(lambda _i: self.atualizar_servico())
         self.abas.currentChanged.connect(lambda _i: self.atualizar_nm1r())
         divisor = QSplitter()
         divisor.addWidget(rolagem)
@@ -324,6 +326,95 @@ class JanelaSecaoObliqua(QDialog):
         g.autoRange(padding=0.06)
         self.texto_nm1r.setText("<br>".join(partes))
 
+    # --- U.12f3: tensões em serviço (estádio II) ------------------------------------------------------------------
+    def _painel_servico(self, perfil) -> QWidget:
+        from estructo_ui.pilares.secao_tensoes import SecaoTensoes
+        w = QWidget()
+        col = QVBoxLayout(w)
+        linha = QHBoxLayout()
+
+        def campo(nome, grandeza, valor, **kw):
+            c = CampoNumerico(grandeza, valor, unidade=u.unidade_de_apresentacao(grandeza, perfil), **kw)
+            c.setObjectName(nome)
+            c.valorAlterado.connect(lambda _v: self.atualizar_servico())
+            return c
+
+        self.n_serv = campo("nServ", "forca", 700.0)
+        self.mx_serv = campo("mxServ", "momento", 35.0)
+        self.my_serv = campo("myServ", "momento", 0.0)
+        self.alfa_e = campo("alfaE", "adimensional", sa.ALFA_E_SERVICO, minimo=5.0, maximo=30.0)
+        for rot, c in (("N serviço", self.n_serv), ("Mx", self.mx_serv), ("My", self.my_serv), ("αe", self.alfa_e)):
+            linha.addWidget(QLabel(rot))
+            linha.addWidget(c)
+        linha.addStretch(1)
+        col.addLayout(linha)
+        meio = QSplitter()
+        self.grafico_servico = SecaoTensoes()
+        self.grafico_servico.info.setVisible(False)
+        self.tabela_servico = QTableWidget(0, 5)
+        self.tabela_servico.setObjectName("tabelaServico")
+        self.tabela_servico.setHorizontalHeaderLabels(["Barra", "x (cm)", "y (cm)", "φ (mm)", "σs (MPa)"])
+        self.tabela_servico.verticalHeader().setVisible(False)
+        self.tabela_servico.setEditTriggers(QTableWidget.EditTrigger.NoEditTriggers)
+        self.tabela_servico.horizontalHeader().setSectionResizeMode(QHeaderView.ResizeMode.Stretch)
+        meio.addWidget(self.grafico_servico)
+        meio.addWidget(self.tabela_servico)
+        meio.setSizes([600, 380])
+        col.addWidget(meio, 1)
+        self.texto_servico = QLabel()
+        self.texto_servico.setObjectName("textoServico")
+        self.texto_servico.setWordWrap(True)
+        self.texto_servico.setTextFormat(Qt.TextFormat.RichText)
+        col.addWidget(self.texto_servico)
+        nota = QLabel("Estádio II (17.3.3.2): concreto linear na compressão com Ec = Es/αe e sem tração, aço linear. "
+                      "Esforços de serviço (combinação frequente para a fissuração, 11.8.3); a tensão da barra é a σsi "
+                      "da 17.3.3.2. Mx > 0 comprime o lado −y, como na solicitação de cálculo.")
+        nota.setWordWrap(True)
+        nota.setStyleSheet(f"color:{CORES.texto_secundario};")
+        col.addWidget(nota)
+        self.servico = None
+        return w
+
+    def atualizar_servico(self) -> None:
+        """Refaz as tensões em serviço (só com a aba à vista)."""
+        if not hasattr(self, "tabela_servico") or self.abas.currentIndex() != 2:
+            return
+        from dataclasses import replace
+
+        from estructo.pilares import vista as vp
+        self.servico = None
+        self.tabela_servico.setRowCount(0)
+        v = (self.n_serv.valor(), self.mx_serv.valor(), self.my_serv.valor(), self.alfa_e.valor())
+        if self.secao is None or any(x is None for x in v):
+            self.grafico_servico.mostrar(None)
+            self.texto_servico.setText(f"<span style='color:{CORES.vermelho}'>Seção ou esforços inválidos.</span>")
+            return
+        n, mx, my, ae = v
+        r = sa.tensoes_servico(self.secao, n, -mx, my, ae)      # Mx da tela → núcleo (como na solicitação)
+        if not r.convergiu:
+            self.grafico_servico.mostrar(None)
+            self.texto_servico.setText(f"<span style='color:{CORES.vermelho}'>Sem equilíbrio no estádio II para "
+                                       "esses esforços.</span>")
+            return
+        self.servico = r
+        cena = replace(vp.cena_secao(r.secao, r.plano), linha_eps_c2=())
+        self.grafico_servico.mostrar(cena, "Tensões no estádio II")
+        for k, (b, sig) in enumerate(zip(r.secao.barras, r.sigma_barras), start=1):
+            self.tabela_servico.insertRow(k - 1)
+            for j, t in enumerate((str(k), _n(b.x * 100), _n(b.y * 100), f"{b.bitola_mm:g}".replace(".", ","),
+                                   _n(sig, 1))):
+                item = QTableWidgetItem(t)
+                item.setTextAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
+                self.tabela_servico.setItem(k - 1, j, item)
+        trac = [x for x in r.sigma_barras if x < 0.0]
+        partes = [f"σc,máx = {_n(r.sigma_c_max)} MPa; σs: de {_n(min(r.sigma_barras), 1)} a "
+                  f"{_n(max(r.sigma_barras), 1)} MPa (− tração)"]
+        partes.append(f"Maior tração: {_n(-min(trac), 1)} MPa" if trac else "Seção toda comprimida")
+        if r.escoou:
+            partes.append(f"<b style='color:{CORES.vermelho}'>Alguma barra chegou a fyd: os esforços não são de "
+                          "serviço ou a seção não atende.</b>")
+        self.texto_servico.setText("<br>".join(partes))
+
     # --- tabela ----------------------------------------------------------------------------------------------------
     def _linha_tabela(self, x: float, y: float, phi: float, recalcular: bool = True) -> None:
         self.tabela.blockSignals(True)
@@ -417,6 +508,7 @@ class JanelaSecaoObliqua(QDialog):
         """Refaz o visualizador do pilar (U.12) e o diagrama N, M, 1/r com a seção e a solicitação atuais."""
         self._timer.stop()
         self.atualizar_nm1r()
+        self.atualizar_servico()
         from estructo_ui.pilares.visualizador import VisualizadorInteracao
         if self.visualizador is not None:
             self._caixa_direita.removeWidget(self.visualizador)

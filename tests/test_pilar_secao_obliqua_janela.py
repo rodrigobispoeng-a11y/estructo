@@ -99,3 +99,25 @@ def test_aba_do_diagrama_n_m_1_r(qtbot, monkeypatch):
     js.recalcular()
     js.atualizar_interacao()
     assert js.diagrama is None and "inválido" in js.texto_nm1r.text()
+
+
+def test_aba_de_tensoes_em_servico(qtbot, monkeypatch):
+    """U.12f3: a aba mostra o `secao_avulsa.tensoes_servico` (oráculo do estádio II em test_pilar_secao_avulsa.py) com
+    o Mx da tela trocado para o núcleo, a tabela das barras e o aviso de fyd."""
+    import estructo_ui.janelas.secao_obliqua as so
+    monkeypatch.setattr(so, "ATRASO_MS", 10 ** 8)
+    js = JanelaSecaoObliqua(perfil="SI")
+    qtbot.addWidget(js)
+    js.abas.setCurrentIndex(2)
+    js.n_serv.definir_valor(300.0)
+    js.mx_serv.definir_valor(40.0)
+    js.my_serv.definir_valor(5.0)
+    js.atualizar_servico()
+    esperado = sa.tensoes_servico(js.secao, 300.0, -40.0, 5.0)
+    assert js.servico.sigma_barras == pytest.approx(esperado.sigma_barras)
+    assert js.tabela_servico.rowCount() == len(js.secao.barras)
+    assert js.tabela_servico.item(0, 4).text() == f"{esperado.sigma_barras[0]:.1f}".replace(".", ",")
+    assert "σc,máx" in js.texto_servico.text() and "fyd" not in js.texto_servico.text()
+    js.mx_serv.definir_valor(400.0)                         # muito além do serviço: barras em fyd
+    js.atualizar_servico()
+    assert js.servico is None or js.servico.escoou

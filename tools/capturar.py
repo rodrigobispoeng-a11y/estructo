@@ -90,7 +90,11 @@ def criar(nome: str):
         tela.msdx.definir_valor(250.0)
         tela.msdy.definir_valor(80.0)
         tela.recalcular()
-        tela.abas.setCurrentIndex(int(os.environ.get("ESTRUCTO_ABA_SECAO", "0")))   # U.12f2: "1" diagrama N, M, 1/r
+        tela.n_serv.definir_valor(700.0)       # U.12f3: esforços de serviço
+        tela.mx_serv.definir_valor(170.0)
+        tela.my_serv.definir_valor(50.0)
+        # U.12f2: "1" diagrama N, M, 1/r; U.12f3: "2" tensões em serviço
+        tela.abas.setCurrentIndex(int(os.environ.get("ESTRUCTO_ABA_SECAO", "0")))
         tela.atualizar_interacao()
         tela.resize(1500, 950)
         return tela

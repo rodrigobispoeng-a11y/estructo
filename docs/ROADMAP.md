@@ -1130,7 +1130,7 @@ Começa com esforços digitados. Dúvidas D-220 a D-239 e D-300 a D-319. Exemplo
     visual): modo envoltória (opaca, cores por N com o critério `pilares_mapa_cores_superficie`, malha branca) e modo
     combinação (translúcida, cortes Mx-My no N, N-Mx e N-My preenchidos), eixos em setas coloridas e cubo de
     orientação (capturas U.12g-superficie-envoltoria.png e U.12g-superficie-combinacao.png)
-  - [ ] U.12f Calculadora de seção à flexão composta oblíqua (pedido de 13/11)
+  - [x] U.12f Calculadora de seção à flexão composta oblíqua (pedido de 13/11)
     - [x] U.12f1 Seção avulsa retangular ou circular com barras por número ou tabela de coordenadas, desenho da
       seção numerada, N resistente e aproveitamento, e o visualizador do pilar (superfície, curvas Mx-My e N-M) com
       a solicitação (`estructo/pilares/secao_avulsa.py`, `estructo_ui/janelas/secao_obliqua.py`, botão
@@ -1139,7 +1139,9 @@ Começa com esforços digitados. Dúvidas D-220 a D-239 e D-300 a D-319. Exemplo
     - [x] U.12f2 Diagrama N, M, 1/r com 0,85fcd, 1,10fcd e rigidez secante (15.3.1): aba da calculadora de seção
       com as duas curvas, a secante até o ponto B (MRd/γf3), (EI)sec e κ, direção x ou y e γf3
       (`secao_avulsa.diagrama_nm1r`; captura U.12f2-diagrama-nm1r.png)
-    - [ ] U.12f3 Tensões nas barras em serviço (estádio II, 17.3.3)
+    - [x] U.12f3 Tensões nas barras em serviço (estádio II, 17.3.3.2): aba ELS da calculadora de seção com N, Mx, My de
+      serviço e αe (15), seção colorida pela tensão do concreto, linha neutra e tabela σs por barra
+      (`secao_avulsa.tensoes_servico`, diagrama `estadio_ii` no núcleo; captura U.12f3-tensoes-servico.png)
   - [ ] U.12c Lâminas em cores (depois do U.11a) e quadro de métodos
 - [x] U.12h Avisos dos pilares na Central de avisos e erros (P.13): `pilares.avisos.avisos_de_pilares`, PIL-01
   (13.2.3), PIL-02 (λ > 200), PIL-03 (sem arranjo), PIL-04 (lance não atende: bielas, estribo, torção) e PIL-09 (outro

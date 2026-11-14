@@ -142,6 +142,14 @@ def criar(nome: str):
         tela.atualizar_interacao()
         tela.resize(1500, 950)
         return tela
+    if nome == "sapata":                        # P.12d3: janela da sapata (desenho e detalhamento), aba por variável
+        from estructo_ui.janelas.sapata import JanelaSapata
+        tela = JanelaSapata()
+        tela.resize(int(os.environ.get("ESTRUCTO_LARGURA", "1600")), int(os.environ.get("ESTRUCTO_ALTURA", "1000")))
+        tela.abas.setCurrentIndex(int(os.environ.get("ESTRUCTO_ABA_SAPATA", "0")))
+        if os.environ.get("ESTRUCTO_SAPATA_TRAPEZOIDAL"):
+            tela.trapezoidal.setChecked(True)
+        return tela
     if nome == "bloco":                         # Q.8a: visualizador do bloco isolado com o exemplo de 4 estacas
         from estructo_ui.blocos.visualizador import exemplo
         tela = exemplo()
@@ -1211,7 +1219,7 @@ def main() -> None:
     for formato in (QSettings.Format.NativeFormat, QSettings.Format.IniFormat):
         QSettings.setPath(formato, QSettings.Scope.UserScope, limpo)
     app = QApplication.instance() or QApplication(sys.argv)
-    aplicar_tema(app)
+    aplicar_tema(app, os.environ.get("ESTRUCTO_TEMA") or None)
     from estructo_ui.janelas.insercao import JanelaInsercao
     JanelaInsercao.exec = lambda self: 1          # MOD-17: nas capturas a janela de inserção aceita os valores lembrados
     tela = criar(nome)

@@ -290,6 +290,9 @@ def estilo_ferramenta() -> str:
     from estructo_ui.tema import ESPACOS, TIPOGRAFIA
     c, t = CORES, TIPOGRAFIA
     r = ESPACOS.raio_px + 3
+    from estructo_ui.tema import caminho_icone
+    seta_cima = caminho_icone("seta_cima").as_posix()
+    seta_baixo = caminho_icone("seta_baixo").as_posix()
     return f"""
 QWidget {{ font-size: {t.tamanho_base_pt + 1}pt; }}
 QFrame#topoFerramenta {{ background: {c.marinho}; border: none; }}
@@ -318,6 +321,23 @@ QFrame#conteudoSecao {{ background: transparent; border: none; }}
 QFrame#conteudoSecao QLabel {{ background: transparent; }}
 
 QLineEdit, QSpinBox, QDoubleSpinBox, QComboBox {{ min-height: 24px; padding: 2px 8px; border-radius: {r - 2}px; }}
+QSpinBox, QDoubleSpinBox {{ padding-right: 22px; }}
+QSpinBox::up-button, QDoubleSpinBox::up-button {{ subcontrol-origin: border; subcontrol-position: top right; width: 20px;
+    border: none; border-left: 1px solid {c.borda}; border-top-right-radius: {r - 2}px; background: transparent; }}
+QSpinBox::down-button, QDoubleSpinBox::down-button {{ subcontrol-origin: border; subcontrol-position: bottom right;
+    width: 20px; border: none; border-left: 1px solid {c.borda}; border-bottom-right-radius: {r - 2}px;
+    background: transparent; }}
+QSpinBox::up-button:hover, QDoubleSpinBox::up-button:hover, QSpinBox::down-button:hover,
+QDoubleSpinBox::down-button:hover {{ background: {c.hover_botao}; }}
+QSpinBox::up-arrow, QDoubleSpinBox::up-arrow {{ image: url({seta_cima}); width: 10px; height: 10px; }}
+QSpinBox::down-arrow, QDoubleSpinBox::down-arrow {{ image: url({seta_baixo}); width: 10px; height: 10px; }}
+QPushButton[papel="forma"] {{ padding: 6px 16px; border: 1px solid {c.borda_forte}; border-radius: {r - 2}px;
+    background: {c.fundo_vista}; }}
+QPushButton[papel="forma"]:checked {{ background: {c.petroleo}; border-color: {c.petroleo}; color: {c.principal_texto};
+    font-weight: 700; }}
+QPushButton[papel="link"] {{ border: none; background: transparent; color: {c.petroleo}; text-decoration: underline;
+    text-align: left; padding: 2px 4px; }}
+QPushButton[papel="link"]:hover {{ color: {c.petroleo_escuro}; }}
 
 QFrame#faixaAviso {{ border-radius: {r}px; }}
 QFrame#faixaAviso QLabel {{ font-size: {t.tamanho_titulo_pt + 2}pt; font-weight: 700; background: transparent; }}
@@ -342,7 +362,7 @@ QTableView {{ background: {c.fundo_vista}; gridline-color: {c.borda}; }}
 QTableView::item {{ padding: 4px 8px; }}
 QHeaderView::section {{ padding: 6px 8px; font-size: {t.tamanho_base_pt + 1}pt; }}
 QFrame#cartaoResumo {{ border-radius: {r}px; }}
-QFrame#faixaInfo {{ background: {c.fundo_vista}; border: 1px solid {c.borda}; border-radius: {r}px; }}
+QFrame#faixaInfo {{ background: {c.hover_botao}; border: 1px solid {c.selecao_lista}; border-radius: {r}px; }}
 QFrame#faixaInfo QLabel {{ background: transparent; font-size: {t.tamanho_titulo_pt + 1}pt; }}
 QLabel#chipUnidades {{ border: 1px solid {c.petroleo}; border-radius: 12px; padding: 3px 12px; color: {c.petroleo_escuro};
     background: {c.hover_botao}; font-weight: 600; }}

@@ -938,7 +938,7 @@ dos apps da família como referência de aceite. Só DXF até o ADR da bibliotec
       barra escolhida (opção); vale também para o bloco do modelo
     - [x] P.12d2 Pilar: abas Resumo, Seções verificadas, Memória e Interação N-Mx-My na própria janela; entradas em
       Geometria e materiais, Lance e estabilidade, Esforços de cálculo, Cortantes e torção
-    - [ ] P.12d3 Sapata: inspector em abas (Geometria, Pilares, Armaduras, Desenho), desenho com 60–65 % da largura,
+    - [x] P.12d3 Sapata: inspector em abas (Geometria, Pilares, Armaduras, Desenho), desenho com 60–65 % da largura,
       Salvar como ação principal e prévia × documento salvo
 - [ ] P.9 Memorial único do edifício (pedido do Eng. Rodrigo de 13/11/2026, PLANEJAMENTO 7.4 [v0.18]): junta os
   memoriais dos apps da família (FundaCalc, FNSvigas, CalcPunc, SapataCalc, MuroCalc, Nokkentved) num só; por padrão,

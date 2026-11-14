@@ -6633,6 +6633,24 @@ class JanelaPrincipal(QMainWindow):
             self._calculos_muro = {}
         self._calculos_muro[muro.id] = (copy.deepcopy(muro), resultado)
 
+    def dados_do_detalhamento_do_muro(self, muro):
+        """P.6c8d2: os dados do detalhamento do muro (`aplicacoes.do_modelo.dados_do_muro`) com o arranjo do último
+        cálculo, se ele ainda vale; senão None (o P.6c5 abre o editor com eles). Vale quando o muro é o mesmo e o
+        cálculo refeito agora, com o edifício e os critérios atuais (fck das fundações, CAA, empuxo, γ…), dá o mesmo
+        arranjo com os mesmos materiais: o que o muro herda do edifício também invalida o arranjo guardado."""
+        from estructo.aplicacoes.do_modelo import dados_do_muro
+        from estructo.fundacoes.muros.central import calcular_muro
+        guardado = getattr(self, "_calculos_muro", {}).get(muro.id)
+        e = self._edificio_de_trabalho()
+        if guardado is None or guardado[0] != muro or guardado[1].erro is not None or e is None:
+            return None
+        agora = calcular_muro(self.projeto, e, muro)
+        try:
+            antes, depois = dados_do_muro(muro, guardado[1]), dados_do_muro(muro, agora)
+        except ValueError:
+            return None
+        return antes if antes == depois else None
+
     def _guardar_calculo_sapata(self, sapata, resultado) -> None:
         """P.6i3d5c: o último cálculo da sapata, com a assinatura dela na hora (a armadura só vale para a mesma)."""
         if not hasattr(self, "_calculos_sapata"):

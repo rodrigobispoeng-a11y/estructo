@@ -192,8 +192,8 @@ def cargas_no_muro_isolado(snap: ct.AnalysisSnapshot, resultados, transferidas=(
         for caso in sorted(resultados):
             r = resultados[caso].reacoes[v.no]
             saida.append(CargaNoMuro(ct.id_curto("M", "portico", caso, v.id), o.elemento_id, o.ocorrencia, caso,
-                                     (n.x, n.y, n.z), tuple(-float(x) for x in r[:3]),
-                                     tuple(-float(x) for x in r[3:6]), "portico"))
+                                     (n.x, n.y, n.z), tuple(ct.arred(-float(x)) for x in r[:3]),
+                                     tuple(ct.arred(-float(x)) for x in r[3:6]), "portico"))
     saida.sort(key=lambda c: (c.muro_id, c.ocorrencia, c.caso, c.origem, c.ponto, c.id))
     return saida
 

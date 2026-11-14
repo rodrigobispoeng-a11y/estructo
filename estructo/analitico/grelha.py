@@ -464,6 +464,9 @@ class _Gerador:
         self._avisos_muro = getattr(self, "_avisos_muro", set()) | {m.id}
         self.aviso("S7-MURO-APOIO-GRELHA", f"muro {m.nome}: apoio rígido em Z na linha média do topo, sem restrição "
                    "à rotação (D-193 item 2): o negativo da laje ou da viga sobre o muro não sai deste modelo", m.id)
+        if not m.integrado:
+            self.aviso("S7-MURO-ISOLADO", f"muro {m.nome}: não integrado; as reações da grelha nele vão ao cálculo "
+                       "isolado do muro, não ao pórtico (S.7e2, hipótese D-360)", m.id)
 
     def apoiar_vigas_nos_muros(self) -> None:
         if not self.muros_apoio:

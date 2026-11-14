@@ -105,6 +105,7 @@ def test_laje_entre_dois_muros_nao_integrados_vai_ao_calculo_isolado():
     g = cargas.carregar_grelha(proj, ed, grelha.gerar(proj, ed, "SUB", 1), "SUB")
     assert g.erros == []
     assert {v.origem[0].motivo for v in g.vinculos} == {"apoio_muro_isolado"}
+    assert "S7-MURO-ISOLADO" in {d.codigo for d in g.diagnosticos}
     portico_ = cargas.carregar_portico(proj, ed, portico.gerar(proj, ed))
     t = transferencia.transferir_edificio(proj, ed, portico_)
     assert not [d for d in t.diagnosticos if d.gravidade == "erro"]

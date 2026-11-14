@@ -6,10 +6,11 @@ Regras (NBR 6118:2023 + Emenda 1:2026):
 - eixo das barras a d = c + φt + φ/2 de cada face (18.4.2.2 e 7.4.7.6): cada aresta do contorno anda d para dentro
   do concreto e as barras ficam nos vértices do contorno deslocado; nos furos (seção vazada) o deslocamento é para
   fora do furo, também para dentro do concreto, e as barras dos vértices do furo armam a face interna;
-- uma barra em cada vértice da seção poligonal, convexo ou reentrante (18.4.2.2);
+- uma barra em cada vértice da seção poligonal, convexo ou reentrante, e nos vértices do furo (18.4.2.2; CONSERVADOR,
+  D-301);
 - barras intermediárias igualmente espaçadas em cada aresta do contorno deslocado, com distância entre eixos de
   barras vizinhas ≤ s (o catálogo começa em s = mín(2·bmín; 400 mm), 18.4.2.2, e desce em passos de 25 mm);
-- bmín da seção não convexa ou vazada: a menor espessura da seção (largura medida na normal de cada face até a face
+- bmín da seção não convexa ou vazada (CONSERVADOR, D-301): a menor espessura da seção (largura medida na normal de cada face até a face
   oposta), que é a espessura da perna mais fina da L ou da U e a parede da vazada (`menor_espessura`).
 
 O catálogo usa uma bitola só por arranjo e a mesma distância-alvo em todas as arestas: mais barras só nas arestas

@@ -128,3 +128,21 @@ def test_secao_convexa_segue_a_regra_do_u10a():
     v = _por_item(verificar_arranjo(s, [("C1", 300.0, 0.0, 0.0)], aproveitamento=False))
     assert v["18.4.2.1 (φ máx)"].limite == pytest.approx(25.0)
     assert v["18.4.2.2 (eixos máx)"].valor == pytest.approx(320.0)
+
+
+def test_anel_sem_barras_junto_reprova_o_espacamento():
+    """Revisão do U.10b2c: L 2,0 × 2,0 de pernas 0,40 com φ 16 a 0,10 m das faces (c = 3, φt = 5: d nominal =
+    0,043 m; alcance = máx(√2·0,051; 1,25·√2·0,043) ≈ 0,076 m < 0,10). Nenhuma barra fica junto do contorno, então o
+    espaçamento entre eixos não tem medida e a linha reprova (antes saía 0 mm e ok). O mesmo para a vazada com o furo
+    sem barras: a face interna não está armada."""
+    s = SecaoConcreto(Concreto(30), [[(0, 0), (2.0, 0), (2.0, 0.4), (0.4, 0.4), (0.4, 2.0), (0, 2.0)]], [],
+                      [Barra(x, y, 16.0) for x, y in ((0.1, 0.1), (1.9, 0.1), (1.9, 0.3), (0.3, 0.3), (0.3, 1.9),
+                                                      (0.1, 1.9))])
+    v = _por_item(verificar_arranjo(s, [("C1", 500.0, 0.0, 0.0)], aproveitamento=False))
+    assert not v["18.4.2.2 (eixos máx)"].ok and v["18.4.2.2 (eixos máx)"].valor == math.inf
+    vaz = SecaoConcreto(Concreto(30), [[(-0.4, -0.3), (0.4, -0.3), (0.4, 0.3), (-0.4, 0.3)]],
+                        [[(-0.2, -0.1), (0.2, -0.1), (0.2, 0.1), (-0.2, 0.1)]],
+                        [Barra(x, y, 10.0) for x in (-0.36, 0.0, 0.36) for y in (-0.26, 0.26)]
+                        + [Barra(x, 0.0, 10.0) for x in (-0.36, 0.36)])
+    v = _por_item(verificar_arranjo(vaz, [("C1", 500.0, 0.0, 0.0)], aproveitamento=False))
+    assert not v["18.4.2.2 (eixos máx)"].ok and "sem duas barras" in v["18.4.2.2 (eixos máx)"].porque

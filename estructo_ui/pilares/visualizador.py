@@ -171,7 +171,9 @@ class VisualizadorInteracao(QWidget):
         elif len(s.contornos) == 1 and len(s.contornos[0]) == 4:
             forma = f"Seção {b * 100:.0f} × {h * 100:.0f} cm"
         else:
-            forma = f"Seção poligonal na caixa {b * 100:.0f} × {h * 100:.0f} cm"
+            nv = len(s.contornos[0]) if len(s.contornos) == 1 else 0
+            nome = {6: "em L", 8: "em U"}.get(nv, "poligonal")
+            forma = f"Seção {nome} na caixa {b * 100:.0f} × {h * 100:.0f} cm"
         return (f"{forma}, C{s.concreto.fck:g}<br>"
                 f"{len(s.barras)} barras φ {', '.join(f'{f:g}' for f in fis)} mm<br>"
                 f"As = {_fmt(s.area_aco * 1e4)} cm², ρ = {_fmt(rho * 100)} %")

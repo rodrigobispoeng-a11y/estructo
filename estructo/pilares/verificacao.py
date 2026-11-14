@@ -79,10 +79,12 @@ def _vizinhas_no_perimetro(barras) -> list[tuple[int, int]]:
     return [(idx[i], idx[(i + 1) % len(idx)]) for i in range(len(idx))]
 
 
-def _vizinhas_nos_aneis(secao, barras, alcance: float) -> list[tuple[int, int]]:
-    """Seção não convexa ou vazada (U.10b2c): cada barra a até `alcance` de um anel (√2·(c + φt + φ), para alcançar
-    a barra do vértice reentrante, que fica a √2·d do vértice) fica nele, na posição do ponto mais próximo ao longo do anel; vizinhas = consecutivas em cada anel (barras mais para dentro
-    não entram)."""
+def _vizinhas_nos_aneis(secao, barras, alcance: float) -> list[tuple[int, int]] | None:
+    """Seção não convexa ou vazada (U.10b2c): cada barra a até `alcance` de um anel fica nele, na posição do ponto
+    mais próximo ao longo do anel; vizinhas = consecutivas em cada anel (barras mais para dentro não entram).
+    `alcance` é o maior entre √2·(c + φt + φ) (a barra do vértice reentrante fica a √2·d do vértice) e a tolerância
+    de barra no vértice. None quando algum anel fica com menos de duas barras: a face dele não está armada e o
+    espaçamento não tem como ser medido (reprova)."""
     aneis = [np.asarray(c, dtype=float) for c in list(secao.contornos) + list(secao.furos)]
     por_anel: dict[int, list[tuple[float, int]]] = {}
     for k, b in enumerate(barras):
@@ -100,6 +102,8 @@ def _vizinhas_nos_aneis(secao, barras, alcance: float) -> list[tuple[int, int]]:
                 pos += L
         if melhor is not None and melhor[0] <= alcance + 1e-9:
             por_anel.setdefault(melhor[1], []).append((melhor[2], k))
+    if len(por_anel) < len(aneis) or any(len(v) < 2 for v in por_anel.values()):
+        return None
     pares = []
     for lista in por_anel.values():
         idx = [k for _, k in sorted(lista)]
@@ -170,14 +174,18 @@ def verificar_arranjo(secao, esforcos, *, dmax_agregado_mm: float = 19.0, emenda
                                f"menor espaçamento livre {livre_min:.1f} mm ≥ máx(20; φ; 1,2·dmáx) = {lim:.1f} mm"))
     # espaçamento máximo entre eixos de barras vizinhas no perímetro
     if len(barras) >= 2:
-        pares = (_vizinhas_no_perimetro(barras) if convexa
-                 else _vizinhas_nos_aneis(secao, barras, math.sqrt(2.0) * (cobrimento + (estribo_mm + phi_max) / 1000.0)))
-        smax = max((math.hypot(barras[i].x - barras[j].x, barras[i].y - barras[j].y) for i, j in pares),
-                   default=0.0) * 1000.0
+        tol_v = (fator_vertice * math.sqrt(2.0) * (cobrimento + (estribo_mm + phi_max / 2.0) / 1000.0)
+                 if tol_vertice is None else tol_vertice)
+        alcance = max(math.sqrt(2.0) * (cobrimento + (estribo_mm + phi_max) / 1000.0), tol_v)
+        pares = _vizinhas_no_perimetro(barras) if convexa else _vizinhas_nos_aneis(secao, barras, alcance)
+        smax = math.inf if not pares else max(
+            math.hypot(barras[i].x - barras[j].x, barras[i].y - barras[j].y) for i, j in pares) * 1000.0
         lim = min(2.0 * bmin * 1000.0, 400.0)
-        out.append(Verificacao("18.4.2.2 (eixos máx)", smax <= lim + 1e-9, smax, lim,
-                               f"maior distância entre eixos de barras vizinhas {smax:.0f} mm ≤ mín(2·bmín; 400) = "
-                               f"{lim:.0f} mm"))
+        txt = (f"maior distância entre eixos de barras vizinhas {smax:.0f} mm ≤ mín(2·bmín; 400) = {lim:.0f} mm"
+               if math.isfinite(smax) else
+               f"face (contorno ou furo) sem duas barras junto dela: espaçamento entre eixos sem medida, limite "
+               f"mín(2·bmín; 400) = {lim:.0f} mm")
+        out.append(Verificacao("18.4.2.2 (eixos máx)", smax <= lim + 1e-9, smax, lim, txt))
     if circular:
         out.append(Verificacao("18.4.2.2 (circular)", len(barras) >= 6, len(barras), 6,
                                f"{len(barras)} barras na seção circular (mínimo 6)"))

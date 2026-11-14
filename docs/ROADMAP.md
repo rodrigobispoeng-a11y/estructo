@@ -1124,7 +1124,7 @@ Começa com esforços digitados. Dúvidas D-220 a D-239 e D-300 a D-319. Exemplo
       φℓ,mín no 12φℓ (18.4.3; 4 testes)
     - [x] U.10b2c L, U e vazadas na seção: barras no contorno deslocado (vértices reentrantes e face do furo),
       catálogo por bitola e distância entre eixos, verificação do U.10a com bmín pela menor espessura e vizinhas ao
-      longo de cada anel; formas novas na calculadora de seção (`estructo/pilares/arranjo_poligonal.py`; 5 testes)
+      longo de cada anel; formas novas na calculadora de seção (`estructo/pilares/arranjo_poligonal.py`; 6 testes; D-301)
     - [ ] U.10b2 Busca no lance para L, U e vazadas (2ª ordem pelo método geral), pilar-parede e arranjos não
       simétricos; uniformização entre lances e bitolas do escritório (D-228)
   - [x] U.10c Cortante e torção (17.4, 17.5), estribos e grampos (18.4.3, 18.2.4)

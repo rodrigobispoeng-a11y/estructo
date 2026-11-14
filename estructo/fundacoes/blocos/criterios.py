@@ -26,7 +26,7 @@ class ParametrosBlocos:
     phi_pele: float                     # mm
     phi_tirante: float                  # mm
     phi_d_linha: float                  # mm
-    metodo_reacoes: str                 # "Rígido 6 GL (R2)" ou "Nokkentved (R1)"
+    metodo_reacoes: str                 # "Rígido 6 GL (R2)", "Nokkentved (R1)" ou "Grelha sobre molas (R3)"
     estacas_sem_tracao: bool
     solucao_trelica: str                # "elástica" ou "mínimo aço"
     tirantes: str                       # "contorno", "delaunay" ou "todas"
@@ -38,6 +38,11 @@ class ParametrosBlocos:
         from estructo.fundacoes.blocos import reacoes as rc
         if self.metodo_reacoes.startswith("Nokkentved"):
             return rc.nokkentved
+        if self.metodo_reacoes.startswith("Grelha"):
+            from estructo.fundacoes.blocos import grelha as gr
+            if self.estacas_sem_tracao:
+                return lambda bloco, carga: gr.grelha_sobre_molas(bloco, carga, frozenset(e.id for e in bloco.estacas))
+            return gr.grelha_sobre_molas
         if self.estacas_sem_tracao:
             return lambda bloco, carga: rc.rigido_6gl(bloco, carga, frozenset(e.id for e in bloco.estacas))
         return rc.rigido_6gl

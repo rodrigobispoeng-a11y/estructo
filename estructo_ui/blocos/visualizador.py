@@ -32,7 +32,9 @@ from estructo_ui.tema import CORES
 
 # rótulo → (blocos_metodo_reacoes, blocos_estacas_sem_tracao)
 METODOS = (("R2 — rígido de 6 GL (Schiel)", ("Rígido 6 GL (R2)", False)), ("R1 — Nokkentved", ("Nokkentved (R1)", False)),
-           ("R2 — estacas só à compressão (D-243)", ("Rígido 6 GL (R2)", True)))
+           ("R2 — estacas só à compressão (D-243)", ("Rígido 6 GL (R2)", True)),
+           ("R3 — grelha sobre molas", ("Grelha sobre molas (R3)", False)),
+           ("R3 — estacas só à compressão", ("Grelha sobre molas (R3)", True)))
 SOLUCOES = (("Elástica (energia mínima)", "elástica"), ("Mínimo aço (caminho de carga)", "mínimo aço"))
 CAMADAS = (("bielas", "Bielas"), ("tirantes", "Tirantes, arranque e suspensão"), ("nodal", "Região nodal"),
            ("rotulos", "Forças nas barras"), ("setas", "Cargas e reações (3D)"))
@@ -71,7 +73,7 @@ class VisualizadorBloco(QWidget):
         for rot, _ in METODOS:
             self.metodo.addItem(rot)
         escolha = (self.criterios.metodo_reacoes,
-                   self.criterios.estacas_sem_tracao and self.criterios.metodo_reacoes.startswith("Rígido"))
+                   self.criterios.estacas_sem_tracao and not self.criterios.metodo_reacoes.startswith("Nokkentved"))
         self.metodo.setCurrentIndex(next((k for k, (_, m) in enumerate(METODOS) if m == escolha), 0))
         self.solucao = QComboBox()
         for rot, s in SOLUCOES:
@@ -165,7 +167,7 @@ class VisualizadorBloco(QWidget):
         crit = self.criterios_atuais()
         try:
             self.envoltoria = ev.calcular(self.bloco, self.combinacoes, metodo=crit.reacoes(), criterios=crit)
-        except ForaDoDominio as erro:
+        except (ForaDoDominio, ValueError, RuntimeError) as erro:    # a tela não cai nem mostra outro método
             self.envoltoria = None
             self.lista_avisos.clear()
             self.lista_avisos.addItem(f"Reações: {erro}")
@@ -208,7 +210,7 @@ class VisualizadorBloco(QWidget):
                 avisos += list(self.complementares.avisos)
             except (ValueError, ForaDoDominio) as erro:
                 avisos.append(f"Armaduras complementares: {erro}")
-        except ForaDoDominio as erro:
+        except (ForaDoDominio, ValueError, RuntimeError) as erro:
             avisos.append(f"Bielas e tirantes: {erro}")
         avisos += [a for a in self.envoltoria.avisos if a.startswith(c.nome + ":")]
         if c.finalidade != cg.ELU:

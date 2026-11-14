@@ -772,7 +772,7 @@ dos apps da família como referência de aceite. Só DXF até o ADR da bibliotec
   Associar pilares está bloqueada porque a sapata não é elemento do modelo) Sapata isolada, associada e com viga
   alavanca como elementos do modelo, no padrão do bloco (Q.2b1/Q.2b2). Domínio combinado com a frente de Blocos
   (mesma ligação pilar → fundação, arranques e cargas na base dos pilares; esforços pelo `ArranquePilar`)
-  - [ ] P.6i1 Domínio: `Sapata` (origem, ângulo, contorno da base, alturas h0/h1, pilares que nascem nela, fck/fyk/
+  - [x] P.6i1 Domínio: `Sapata` (origem, ângulo, contorno da base, alturas h0/h1, pilares que nascem nela, fck/fyk/
     cobrimento None = os do edifício) e `VigaAlavanca` (sapata de divisa, sapata/pilar de equilíbrio, seção);
     arquivo de projeto, comandos de domínio (criar, alterar, apagar, desfazer), validação e consistência (pilar que
     nasce em sapata sem sapata embaixo = C-05), sem Qt

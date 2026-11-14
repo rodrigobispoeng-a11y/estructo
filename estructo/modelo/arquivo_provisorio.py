@@ -21,6 +21,7 @@ from estructo.modelo.registro_processamento import RegistroProcessamento
 from estructo.modelo.vento import Vento
 from estructo.modelo.empuxo import Empuxo
 from estructo.modelo.elementos import construir_bloco, construir_desenho, construir_eixo, construir_escada
+from estructo.modelo.elementos import construir_sapata, construir_viga_alavanca
 from estructo.modelo.elementos import construir_abertura, construir_bordo, construir_furo_viga, construir_laje, construir_pilar, construir_viga
 from estructo.modelo.titulos import PadraoTitulo
 from estructo.modelo.volumetria import construir_volumetria
@@ -80,6 +81,10 @@ def _com_vigas(pavimento: Any, caminho: str) -> Any:
                        for j, x in enumerate(pavimento.get("blocos", []))],
             "muros": [construir_muro(x, construtor(f"muros[{j}]"))
                       for j, x in enumerate(pavimento.get("muros", []))],
+            "sapatas": [construir_sapata(x, construtor(f"sapatas[{j}]"))          # P.6i1
+                        for j, x in enumerate(pavimento.get("sapatas", []))],
+            "vigas_alavanca": [construir_viga_alavanca(x, construtor(f"vigas_alavanca[{j}]"))
+                               for j, x in enumerate(pavimento.get("vigas_alavanca", []))],
             "cortes": [_construir(CortePlanta, _corte_do_arquivo(c), f"{caminho}.cortes[{j}]")
                        for j, c in enumerate(pavimento.get("cortes", []))],
             "niveis_auxiliares": [_construir(NivelAuxiliar, n, f"{caminho}.niveis_auxiliares[{j}]")

@@ -147,7 +147,7 @@ def test_nome_repetido_e_pilar_em_dois_blocos():
     fund.blocos.append(el.BlocoEstacas("B1", origem=(9.0, 2.0), contorno=list(CONTORNO), pilares=["P1"],
                                        estacas=[ct.Estaca("E1", 0.0, 0.0, 0.40)]))
     msgs = [p.mensagem for p in _problemas(proj)]
-    assert any("nome de bloco repetido" in m for m in msgs) and any("outro bloco" in m for m in msgs)
+    assert any("nome de bloco repetido" in m for m in msgs) and any("outra fundação" in m for m in msgs)   # P.6i1: blocos e sapatas
 
 
 def test_comandos_criar_mover_apagar_e_pilar_apagado():

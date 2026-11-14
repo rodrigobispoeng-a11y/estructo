@@ -262,7 +262,7 @@ class JanelaSecaoObliqua(QDialog):
         self.grafico_nm1r.showGrid(x=True, y=True, alpha=0.18)
         self.grafico_nm1r.setMenuEnabled(False)
         self.grafico_nm1r.getPlotItem().hideButtons()
-        self.grafico_nm1r.addLegend(offset=(10, 10))
+        self.grafico_nm1r.addLegend(offset=(-10, -40))     # embaixo à direita: os valores ficam livres
         col.addWidget(self.grafico_nm1r, 1)
         self.texto_nm1r = QLabel()
         self.texto_nm1r.setObjectName("textoNM1R")
@@ -302,28 +302,63 @@ class JanelaSecaoObliqua(QDialog):
         rot_m = "Mx" if direcao == "x" else "My"
         g.setLabel("bottom", f"(1/r){direcao} (1/m)")
         g.setLabel("left", f"{rot_m} ({um})")
+        r = d.rigidez
+        # TQS-like (pedido de 13/11/2026 22h02): valores exatos dos pontos no gráfico, nos eixos e nas pontas
+        curva_2a = list(d.curva_2a)
+        if r is not None:                          # 2ª ordem até o ponto B (MRd/γf3), como na Figura 15.1
+            curva_2a = [p for p in curva_2a if p[0] < r.curvatura_b] + [(r.curvatura_b, r.ponto_b.momento)]
         for curva, cor, nome in ((d.curva_elu, CORES.petroleo, "0,85·fcd (ELU), N = Nsd"),
-                                 (d.curva_2a, CORES.marinho, "1,10·fcd (2ª ordem), N = Nsd/γf3")):
+                                 (curva_2a, CORES.marinho, "1,10·fcd (2ª ordem), N = Nsd/γf3")):
             if curva:
                 k, m = zip(*curva)
                 g.plot(list(k), [v / km for v in m], pen=pg.mkPen(cor, width=2.4), name=nome)
         partes = [f"Nsd = {_n(d.n / u.grandeza('forca').fator(uf))} {uf}; MRd = {_n(d.m_rd / km)} {um}"]
-        r = d.rigidez
+        tracejado = pg.mkPen(CORES.texto_secundario, width=1, style=Qt.PenStyle.DashLine)
+        self.rotulos_nm1r = []
+
+        def rotulo(texto, x, y, cor, ancora):
+            t = pg.TextItem(texto, color=cor, anchor=ancora)
+            t.setPos(x, y)
+            g.addItem(t)
+            self.rotulos_nm1r.append(texto)
+
+        def guia(x, y, cor):                         # tracejado do ponto aos dois eixos, com os valores
+            g.plot([0.0, x, x], [y, y, 0.0], pen=pg.mkPen(cor, width=1, style=Qt.PenStyle.DashLine))
+            rotulo(_n(y), 0.0, y, cor, (1.05, 0.5))
+            rotulo(_n(x, 6), x, 0.0, cor, (0.5, -0.15))
+
+        k_max, m_max = 0.0, d.m_rd / km
+        if d.curva_elu:
+            k_u, m_u = d.curva_elu[-1][0], d.curva_elu[-1][1] / km
+            guia(k_u, m_u, CORES.petroleo)
+            rotulo("0,85fcd", k_u, m_u, CORES.petroleo, (0.0, 1.0))
+            k_max, m_max = max(k_max, k_u), max(m_max, m_u)
+        msd = self.solicitacao()
+        msd = abs(msd[1] if direcao == "x" else msd[2]) / km if msd is not None else 0.0
         if r is not None:
             kb, mb = r.curvatura_b, r.ponto_b.momento / km
-            k_fim = max(kb, d.curva_elu[-1][0] if d.curva_elu else kb)
-            g.plot([0.0, k_fim], [0.0, mb * k_fim / kb], pen=pg.mkPen(CORES.texto, width=1.4), name="secante")
-            tracejado = pg.mkPen(CORES.texto_secundario, width=1, style=Qt.PenStyle.DashLine)
-            g.addItem(pg.InfiniteLine(mb, angle=0, pen=tracejado))
-            g.addItem(pg.InfiniteLine(d.m_rd / km, angle=0, pen=tracejado))
-            g.addItem(pg.InfiniteLine(kb, angle=90, pen=tracejado))
+            guia(kb, mb, CORES.marinho)
+            rotulo("1,10fcd", kb, mb, CORES.marinho, (0.0, 1.0))
             g.plot([kb], [mb], pen=None, symbol="o", symbolBrush=CORES.ambar, symbolSize=9)
-            ei_un = f"{u.unidade_de_apresentacao('forca', self._perfil)}·m²"
+            ei = r.ei_sec / u.grandeza("forca").fator(uf)
+            ei_un = f"{uf}·m²"
+            k_sec = max(k_max, kb, msd * kb / mb if msd > 0 else 0.0)
+            k_sec = min(k_sec, 1.08 * max(m_max, mb, msd) * kb / mb)    # a secante não sai do quadro
+            g.plot([0.0, k_sec], [0.0, mb * k_sec / kb], pen=pg.mkPen(CORES.texto, width=1.4), name="secante")
+            rotulo(f"(EI)sec = {_n(ei, 1)} {ei_un}", 0.55 * kb, 0.55 * mb, CORES.texto, (-0.05, 0.0))
+            if msd > 0.0:                            # Msd da solicitação na secante: (1/r) = Msd/(EI)sec
+                guia(msd * kb / mb, msd, CORES.texto)
+                rotulo("Msd", msd * kb / mb, msd, CORES.texto, (1.1, 1.0))
+            k_max, m_max = max(k_max, k_sec), max(m_max, mb, msd)
             partes.append(f"MRd/γf3 = {_n(mb)} {um} em (1/r)B = {_n(kb, 6)} 1/m; (EI)sec = "
-                          f"{_n(r.ei_sec / u.grandeza('forca').fator(uf), 1)} {ei_un}; κ = {_n(r.kappa, 2)}")
+                          f"{_n(ei, 1)} {ei_un}; κ = {_n(r.kappa, 2)}")
         else:
             partes.append(f"Sem rigidez secante: {html.escape(d.porque)}")
-        g.autoRange(padding=0.06)
+        if k_max > 0.0 and m_max > 0.0:              # folga à esquerda e embaixo para os valores dos eixos
+            g.setXRange(-0.14 * k_max, 1.10 * k_max, padding=0.0)
+            g.setYRange(-0.10 * m_max, 1.12 * m_max, padding=0.0)
+        else:
+            g.autoRange(padding=0.06)
         self.texto_nm1r.setText("<br>".join(partes))
 
     # --- U.12f3: tensões em serviço (estádio II) ------------------------------------------------------------------

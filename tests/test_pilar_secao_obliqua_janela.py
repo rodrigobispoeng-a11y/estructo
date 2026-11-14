@@ -92,6 +92,13 @@ def test_aba_do_diagrama_n_m_1_r(qtbot, monkeypatch):
     esperado = sa.diagrama_nm1r(js.secao, 800.0, "x", 1.1)
     assert d.m_rd == pytest.approx(esperado.m_rd) and d.rigidez.ei_sec == pytest.approx(esperado.rigidez.ei_sec)
     assert "(EI)sec" in js.texto_nm1r.text() and "κ" in js.texto_nm1r.text()
+    # valores exatos no gráfico (pedido de 13/11 22h02): MRd e (1/r) do fim da curva de ELU, MRd/γf3 e (1/r)B
+    rot = js.rotulos_nm1r
+    k_u, m_u = esperado.curva_elu[-1]
+    for v in (f"{m_u:.2f}", f"{k_u:.6f}", f"{esperado.rigidez.ponto_b.momento:.2f}",
+              f"{esperado.rigidez.curvatura_b:.6f}"):
+        assert v.replace(".", ",") in rot
+    assert any(t.startswith("(EI)sec = ") for t in rot) and "0,85fcd" in rot and "1,10fcd" in rot
     js.direcao_nm1r.setCurrentIndex(js.direcao_nm1r.findData("y"))
     assert js.diagrama.direcao == "y" and js.diagrama.m_rd < d.m_rd       # 20 × 50: menos braço em y
     js.b.definir_valor(0.10)

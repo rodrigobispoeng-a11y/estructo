@@ -25,6 +25,9 @@ Códigos (estáveis):
   resultado não serve com a estaca fora do bloco).
 - BLO-13 aviso: espaçamento entre eixos abaixo do critério (k·D) ou eixo perto da borda (D/2 + folga) (D-242).
   Hipótese provisória: o critério do escritório não atendido sem impedir o cálculo é aviso; a sobreposição é erro.
+- BLO-15 aviso: quadro comparativo das reações (Q.3f, tolerâncias aprovadas em 14/11/2026): no bloco rígido (D-211),
+  R3 ou R4 a mais de 5 % do R2 (redistribuição; acima de 10 %, comportamento flexível), ou malha da grelha ou da placa
+  sem convergir a 1 %. A reação de projeto continua a do método do critério.
 - BLO-14 aviso: pendência do cálculo que pede revisão (região nodal tracionada, biela tracionada, barra de arranque ou
   suspensão comprimida, ancoragem não verificada).
 
@@ -166,6 +169,15 @@ def avisos_de_bloco(nome: str, ident: str, pavimento_id: str | None, ponto, r) -
         saida.append(aviso("BLO-10", av.AVISO, f"biela {barra} com θ = {_num(theta, 1)}°, abaixo da tg θ mínima "
                                                f"{_num(tg_min)} (NBR 6118, 22.3.1), ligada por falta de estaca na "
                                                f"faixa (combinação {comb}){_mais(len({x[1] for x in fora}))}."))
+    # BLO-15: quadro comparativo (Q.3f); a pior diferença entre as combinações ELU
+    comps = [(max(c.comparacao.diferencas.values(), default=0.0), c.combinacao, c.comparacao.avisos)
+             for c in r.combinacoes if c.comparacao is not None and c.comparacao.avisos]
+    if comps:
+        _d, comb, textos = max(comps, key=lambda x: x[0])
+        # a pior diferença primeiro (o aviso de convergência só se não houver de diferença)
+        texto = next((t for t in textos if "difere" in t), textos[0])
+        saida.append(aviso("BLO-15", av.AVISO, f"quadro comparativo das reações: {_frase(texto)} (combinação "
+                                               f"{comb}){_mais(len(comps))}."))
     saida += _geometria_e_pendencias(r, aviso)
     return saida
 
@@ -194,9 +206,9 @@ def _geometria_e_pendencias(r, aviso) -> list[av.Aviso]:
 
 def _frase(texto: str) -> str:
     """Texto do cálculo dentro da mensagem: sem ponto final e com vírgula decimal só nos números com unidade (m, kN,
-    kPa, ·D, °); itens da norma (21.2, 22.7.3) e nomes de nós (P1.1) ficam como estão."""
+    kPa, ·D, °, %); itens da norma (21.2, 22.7.3) e nomes de nós (P1.1) ficam como estão."""
     import re
-    return re.sub(r"(\d+)\.(\d+)(?=\s?(?:m\b|kN|kPa|·D|°))", r"\1,\2", texto.rstrip("."))
+    return re.sub(r"(\d+)\.(\d+)(?=\s?(?:m\b|kN|kPa|·D|°|%))", r"\1,\2", texto.rstrip("."))
 
 
 def avisos_de_blocos(projeto, edificio, resultados) -> list[av.Aviso]:

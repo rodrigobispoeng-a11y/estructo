@@ -77,6 +77,8 @@ class Figura:
     arestas: tuple[tuple[Ponto, Ponto], ...] | None = None   # viga: linhas desenhadas (sem as do encontro com outra
     #                                                          viga de mesmo fundo, PLA-49); None = o contorno todo;
     #                                                          escada (K.9b3): degraus e seta, além do contorno
+    arestas_continuas: bool = False         # P.6i3b: arestas com a caneta do contorno (o chanfro da sapata), não a das
+    #                                         estacas do bloco
 
     @property
     def rotulo(self) -> str:
@@ -919,7 +921,8 @@ def _figuras_sapatas(edificio, pavimento, camada: str) -> list[Figura]:
         saida.append(Figura(s.id, "Bloco", s.nome, (contorno,), camada=camada, eixo=(tuple(s.origem),), titulo=s.nome,
                             dimensao=f"h={_cm(s.altura)}/{_cm(s.altura_borda)}",
                             desnivel=-desnivel if abs(desnivel) > pg.TOL else None,
-                            posicao_rotulo=(min(xs), max(ys)), ancora_rotulo="inicio", arestas=tuple(arestas)))
+                            posicao_rotulo=(min(xs), max(ys)), ancora_rotulo="inicio", arestas=tuple(arestas),
+                            arestas_continuas=True))
     for va in getattr(pavimento, "vigas_alavanca", []):
         try:
             if any(p.severidade == "erro" for p in sp.validar_viga_alavanca(va, "va", edificio, pavimento)):

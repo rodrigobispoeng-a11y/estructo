@@ -905,6 +905,119 @@ class AtributosCubeta:
         return alterar_cubetas(edificio, [o.ident for o in objetos], **campos) if campos else None
 
 
+# P.6i3b: sapata e viga alavanca no painel. A base muda por B e L (o modo "dimensões" da janela, com o lado da divisa
+# mantido); tipo, abas e lado ficam na janela do lançamento (dois cliques). Tudo pelo comando `alterar`.
+AJUDA_FOLGA_SAPATA = ("Da face dos pilares à borda da plataforma do topo, na sapata chanfrada (D-277: padrão 5 cm, o "
+                      "mínimo construtivo).")
+DESCRICAO_SAPATA = DescricaoObjeto("Sapata", "sapata", (
+    Propriedade("nome", "Nome", "Identificação", TEXTO, botoes=BOTOES_TITULO),
+    Propriedade("tipo", "Tipo", "Identificação", CALCULADO, calcular=lambda o: o.get("tipo"),
+                ajuda="Tipo, abas e lado da divisa mudam na janela da sapata (dois cliques na planta)."),
+    Propriedade("pilares", "Pilares", "Identificação", CALCULADO, calcular=lambda o: o.get("pilares")),
+    Propriedade("b", "B (x local)", "Base", NUMERO, grandeza="dimensao_secao", minimo=0.0, minimo_inclusivo=False,
+                casas=1),
+    Propriedade("l", "L (y local)", "Base", NUMERO, grandeza="dimensao_secao", minimo=0.0, minimo_inclusivo=False,
+                casas=1),
+    Propriedade("altura", "h1 (centro)", "Altura", NUMERO, grandeza="dimensao_secao", minimo=0.0,
+                minimo_inclusivo=False, casas=1),
+    Propriedade("altura_borda", "h0 (borda)", "Altura", NUMERO, grandeza="dimensao_secao", minimo=0.0,
+                minimo_inclusivo=False, casas=1, ajuda="Igual a h1: sapata reta."),
+    Propriedade("folga", "Folga da plataforma", "Altura", NUMERO, grandeza="dimensao_secao", minimo=0.0, casas=1,
+                ajuda=AJUDA_FOLGA_SAPATA),
+    Propriedade("desnivel_topo", "DFS (desnível do topo)", "Altura", NUMERO, grandeza="dimensao_secao", casas=1,
+                ajuda=AJUDA_DESNIVEL, figura="desnivel"),
+    Propriedade("volume", "Volume de concreto", "Quantidades", CALCULADO, calcular=lambda o: o.get("volume")),
+))
+CALCULADOS_SAPATA = ("tipo", "pilares", "volume")
+GEOMETRIA_SAPATA = ("b", "l", "altura", "altura_borda", "folga")
+
+
+class AtributosSapata:
+    """P.6i3b: adaptador do painel da sapata; escreve só pelo comando de domínio `alterar` (`campos_do_dominio`)."""
+    tipo_titulo = "Sapata"
+    dominio = True
+    lista = "sapatas"
+
+    def __init__(self, sapata, pavimento: Pavimento | None = None, edificio: Edificio | None = None) -> None:
+        self.obj, self.pavimento, self.edificio = sapata, pavimento, edificio
+
+    def titulos_em_uso(self) -> list[str]:
+        return [x.nome for x in self.pavimento.sapatas] if self.pavimento else [self.obj.nome]
+
+    def get(self, chave: str, padrao: Any = None) -> Any:
+        from estructo.modelo import sapatas as sp
+        s = self.obj
+        if chave in ("b", "l"):
+            us, vs = [q[0] for q in s.contorno], [q[1] for q in s.contorno]
+            return (max(us) - min(us)) if chave == "b" else (max(vs) - min(vs))
+        if chave == "pilares":
+            nomes = {p.id: p.nome for p in (self.edificio.pilares if self.edificio else ())}
+            return ", ".join(nomes.get(i, i) for i in s.pilares) or "—"
+        if chave == "volume":
+            try:
+                return f"{sp.volume_da_sapata(self.edificio, self.pavimento.id, s):.3f} m³".replace(".", ",")
+            except (TypeError, ValueError, ZeroDivisionError, IndexError, AttributeError):
+                return "—"
+        return getattr(s, chave, padrao)
+
+    def __getitem__(self, chave: str) -> Any:
+        return self.get(chave)
+
+    def campos_do_dominio(self, alteracoes: dict[str, Any]) -> dict[str, Any]:
+        from estructo.modelo import sapatas as sp
+        campos = {k: v for k, v in alteracoes.items() if k not in CALCULADOS_SAPATA and k not in GEOMETRIA_SAPATA}
+        geometria = {k: alteracoes[k] for k in GEOMETRIA_SAPATA if k in alteracoes}
+        if geometria:
+            valores = sp.parametros_da_sapata(self.edificio, self.pavimento.id, self.obj)
+            if "b" in geometria or "l" in geometria:
+                valores["modo"] = "dimensoes"
+            novos = sp.campos_redimensionados(self.edificio, self.pavimento.id, self.obj, valores | geometria)
+            if "b" not in geometria and "l" not in geometria:
+                novos.pop("contorno")                   # só altura ou folga: a base fica como está (mesmo descentrada)
+            campos |= novos
+        return campos
+
+
+DESCRICAO_VIGA_ALAVANCA = DescricaoObjeto("Viga alavanca", "viga_alavanca", (
+    Propriedade("nome", "Nome", "Identificação", TEXTO, botoes=BOTOES_TITULO),
+    Propriedade("ligacao", "Liga", "Identificação", CALCULADO, calcular=lambda o: o.get("ligacao")),
+    Propriedade("b", "Largura b", "Seção", NUMERO, grandeza="dimensao_secao", minimo=0.0, minimo_inclusivo=False,
+                casas=1),
+    Propriedade("h", "Altura h", "Seção", NUMERO, grandeza="dimensao_secao", minimo=0.0, minimo_inclusivo=False,
+                casas=1),
+    Propriedade("desnivel_topo", "DFS (desnível do topo)", "Seção", NUMERO, grandeza="dimensao_secao", casas=1,
+                ajuda=AJUDA_DESNIVEL, figura="desnivel"),
+    Propriedade("comprimento", "Comprimento (eixo)", "Quantidades", CALCULADO, calcular=lambda o: o.get("comprimento")),
+))
+
+
+class AtributosVigaAlavanca(AtributosSapata):
+    """P.6i3b: adaptador do painel da viga alavanca (b, h e DFS pelo `alterar`)."""
+    tipo_titulo = "VigaAlavanca"
+    lista = "vigas_alavanca"
+
+    def titulos_em_uso(self) -> list[str]:
+        return [x.nome for x in self.pavimento.vigas_alavanca] if self.pavimento else [self.obj.nome]
+
+    def get(self, chave: str, padrao: Any = None) -> Any:
+        from estructo.modelo import sapatas as sp
+        va = self.obj
+        if chave == "ligacao":
+            nomes = {x.id: x.nome for x in (*(self.edificio.pilares if self.edificio else ()),
+                                            *(self.pavimento.sapatas if self.pavimento else ()))}
+            return f"{nomes.get(va.sapata_divisa, '?')} → {nomes.get(va.equilibrio, '?')}"
+        if chave == "comprimento":
+            try:
+                (ax, ay), (bx, by) = sp.eixo_da_viga_alavanca(self.edificio, self.pavimento, va)
+            except (TypeError, ValueError, ZeroDivisionError, IndexError, AttributeError):
+                return "—"
+            return f"{math.hypot(bx - ax, by - ay):.2f} m".replace(".", ",")
+        return getattr(va, chave, padrao)
+
+    def campos_do_dominio(self, alteracoes: dict[str, Any]) -> dict[str, Any]:
+        return {k: v for k, v in alteracoes.items() if k not in ("ligacao", "comprimento")}
+
+
 # J.3b: furo em viga no painel (medidas em cm, como a seção; a posição ao longo da viga em m)
 DESCRICAO_FURO_VIGA = DescricaoObjeto("Furo em viga", "furo_viga", (
     Propriedade("nome", "Nome", "Identificação", TEXTO),

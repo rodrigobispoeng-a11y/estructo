@@ -110,13 +110,15 @@ class PreviaSapata(QWidget):
 
 class DialogoSapata(QDialog):
     """Medidas da sapata. `pilares`: [(nome, seção local)] já escolhidos (Associar pilares), ou vazio (a planta pede os
-    pilares depois); `tipo_fixo`: "Associada" no Associar pilares; `anteriores`: os `valores()` do último lançamento."""
+    pilares depois); `tipo_fixo`: "Associada" no Associar pilares; `anteriores`: os `valores()` do último lançamento.
+    P.6i3b: `editar` (nome da sapata) abre a janela para alterar a sapata lançada, preenchida com
+    `modelo.sapatas.parametros_da_sapata`."""
 
     def __init__(self, anteriores: dict | None = None, parent: QWidget | None = None, pilares=(),
-                 tipo_fixo: str = "") -> None:
+                 tipo_fixo: str = "", editar: str = "") -> None:
         super().__init__(parent)
         v = dict(anteriores or {})
-        self.setWindowTitle("Sapata")
+        self.setWindowTitle(f"Sapata {editar}" if editar else "Sapata")
         self.secoes = [list(s) for _n, s in pilares] if pilares else [list(PILAR_REFERENCIA)]
         col = QVBoxLayout(self)
         form = QFormLayout()
@@ -151,6 +153,9 @@ class DialogoSapata(QDialog):
         self.h1.setToolTip("Altura total, no centro (h1)")
         self.h0 = _campo(0.10, 5.0, v.get("altura_borda", 0.25))
         self.h0.setToolTip("Altura na borda (h0); igual a h1: sapata reta")
+        self.folga = _campo(0.0, 0.50, v.get("folga", 0.05), passo=0.01)
+        self.folga.setToolTip("Da face dos pilares à borda da plataforma do topo, na chanfrada (D-277: 5 cm, o mínimo "
+                              "construtivo)")
         form.addRow("Tipo", self.tipo)
         form.addRow("Lado da divisa", self.lado)
         form.addRow("Base", self.modo)
@@ -159,13 +164,16 @@ class DialogoSapata(QDialog):
         form.addRow("L (y)", self.l)
         form.addRow("h1 (centro)", self.h1)
         form.addRow("h0 (borda)", self.h0)
+        form.addRow("Folga da plataforma", self.folga)
         self._form = form
         linha = QHBoxLayout()
         linha.addLayout(form)
         self.previa = PreviaSapata()
         linha.addWidget(self.previa, 1)
         col.addLayout(linha)
-        nota = QLabel("Ao aplicar, a sapata é inserida sob os pilares, com origem no centro deles." if pilares else
+        nota = QLabel("Ao aplicar, a sapata é refeita em volta dos mesmos pilares, na mesma posição (Ctrl+Z desfaz)."
+                      if editar else
+                      "Ao aplicar, a sapata é inserida sob os pilares, com origem no centro deles." if pilares else
                       "Ao aplicar, selecione na planta o pilar (ou os pilares da associada) e tecle Enter ou o botão "
                       "direito. A prévia usa um pilar 20 × 50 de referência.")
         nota.setWordWrap(True)
@@ -178,7 +186,7 @@ class DialogoSapata(QDialog):
         col.addWidget(self.botoes)
         for sinal in (self.tipo.currentIndexChanged, self.lado.currentIndexChanged, self.modo.currentIndexChanged,
                       self.aba.valueChanged, self.b.valueChanged, self.l.valueChanged, self.h1.valueChanged,
-                      self.h0.valueChanged):
+                      self.h0.valueChanged, self.folga.valueChanged):
             sinal.connect(self._atualizar)
         self._atualizar()
 
@@ -203,26 +211,28 @@ class DialogoSapata(QDialog):
         """As escolhas da janela (serializáveis), guardadas para o próximo lançamento."""
         return {"tipo": self.tipo.currentData(), "modo": self.modo.currentData(), "aba": self.aba.value(),
                 "b": self.b.value(), "l": self.l.value(), "lado_divisa": self.lado.currentData(),
-                "altura": self.h1.value(), "altura_borda": self.h0.value()}
+                "altura": self.h1.value(), "altura_borda": self.h0.value(), "folga": self.folga.value()}
 
 
 def montar_sapata(valores: dict, edificio, pavimento_id: str, ids_pilares, nome: str, tipo: str | None = None):
     """Sapata do domínio com as escolhas da janela sob os pilares escolhidos na planta (ValueError com o motivo)."""
     por_aba = valores.get("modo", "aba") == "aba"
-    return sp.sapata_sob_pilares(edificio, pavimento_id, list(ids_pilares), tipo or valores["tipo"],
+    sapata = sp.sapata_sob_pilares(edificio, pavimento_id, list(ids_pilares), tipo or valores["tipo"],
                                  aba=valores["aba"] if por_aba else None,
                                  dimensoes=None if por_aba else (valores["b"], valores["l"]),
                                  lado_divisa=valores.get("lado_divisa", "Esquerda"), altura=valores["altura"],
                                  altura_borda=valores["altura_borda"], nome=nome)
+    sapata.folga = float(valores.get("folga", sapata.folga))                  # P.6i3b (D-277)
+    return sapata
 
 
 class DialogoVigaAlavanca(QDialog):
     """Seção da viga alavanca antes de escolher a sapata de divisa e o equilíbrio na planta."""
 
-    def __init__(self, anteriores: dict | None = None, parent: QWidget | None = None) -> None:
+    def __init__(self, anteriores: dict | None = None, parent: QWidget | None = None, editar: str = "") -> None:
         super().__init__(parent)
         v = dict(anteriores or {})
-        self.setWindowTitle("Viga alavanca")
+        self.setWindowTitle(f"Viga alavanca {editar}" if editar else "Viga alavanca")
         col = QVBoxLayout(self)
         form = QFormLayout()
         self.b = _campo(0.10, 2.0, v.get("b", 0.25))
@@ -230,7 +240,8 @@ class DialogoVigaAlavanca(QDialog):
         form.addRow("Largura b", self.b)
         form.addRow("Altura h", self.h)
         col.addLayout(form)
-        nota = QLabel("Ao aplicar, selecione na planta a sapata de divisa e o equilíbrio (outra sapata ou um pilar) e "
+        nota = QLabel("Ao aplicar, a seção da viga alavanca muda (Ctrl+Z desfaz)." if editar else
+                      "Ao aplicar, selecione na planta a sapata de divisa e o equilíbrio (outra sapata ou um pilar) e "
                       "tecle Enter ou o botão direito.")
         nota.setWordWrap(True)
         nota.setObjectName("textoSecundario")

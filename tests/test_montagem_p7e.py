@@ -1,16 +1,16 @@
 """P.7e: montagem automática das folhas pelos critérios de pranchas (ordenação, empacotamento, caderno).
 
 Oráculo à mão, folha A1 (moldura 25…831 × 10…584 mm; notas 651…831 × 130…584; corte 561…651 × 10…160; detalhes
-típicos 25…561 × 10…110; espaçamento 20 mm entre vistas):
-- documento 2 × 1 m a 1:50 = 40 × 20 mm. O primeiro entra no alto à esquerda, (25, 564). O segundo precisa de
-  x ≥ 25 + 40 + 20 = 85, (85, 564); o terceiro (145, 564).
-- documento 30 × 20 m a 1:50 = 600 × 400 mm: entra em (25, 584 − 400) = (25, 184). Um segundo igual não cabe na mesma
-  folha (sobram 626 − 600 − 20 = 6 mm de largura e 184 − 20 − 110 = 54 mm de altura).
-- o pequeno 40 × 20 depois do grande: acima de 164 (184 − 20) não há lugar à esquerda das notas; a varredura desce de
-  5 em 5 mm desde 564 e o primeiro y com topo ≤ 164 é 144: (25, 144).
+típicos 25…561 × 10…110; espaçamento 20 mm entre vistas; afastamento de 10 mm da moldura, pedido de 14/11/2026):
+- documento 2 × 1 m a 1:50 = 40 × 20 mm. O primeiro entra no alto à esquerda, (25 + 10, 584 − 10 − 20) = (35, 554).
+  O segundo precisa de x ≥ 35 + 40 + 20 = 95, (95, 554); o terceiro (155, 554).
+- documento 30 × 20 m a 1:50 = 600 × 400 mm: entra em (35, 574 − 400) = (35, 174). Um segundo igual não cabe na mesma
+  folha (sobram 626 − 600 − 20 = 6 mm de largura e 174 − 20 − 110 = 44 mm de altura).
+- o pequeno 40 × 20 depois do grande: acima de 154 (174 − 20) não há lugar à esquerda das notas; a varredura desce de
+  5 em 5 mm desde 554 e o primeiro y com topo ≤ 154 é 134: (35, 134).
 Folha A3 do caderno (moldura 25…410 × 10…287; carimbo 230…410 × 10…130; notas 230…410 × 130…287; corte
 140…230 × 10…160; detalhes típicos 25…140 × 10…110): documento 15 × 8 m a 1:50 = 300 × 160 mm não cabe (largura
-útil 205 mm); a 1:75 = 200 × 106,67 mm cabe em (25, 287 − 106,67) = (25, 180,33).
+útil 205 mm); a 1:75 = 200 × 106,67 mm cabe em (25, 287 − 106,67) = (25, 180,33), sem o afastamento da moldura.
 """
 from __future__ import annotations
 

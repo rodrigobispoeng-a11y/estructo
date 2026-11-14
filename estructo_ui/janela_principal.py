@@ -5083,12 +5083,33 @@ class JanelaPrincipal(QMainWindow):
             if isinstance(aba, AbaFolha) and aba.folha_id == folha_id:
                 self.abas_centrais.setCurrentIndex(i)
                 return aba
-        aba = AbaFolha(self.projeto, edificio, folha_id, self._executar_dominio)
+        aba = AbaFolha(self.projeto, edificio, folha_id, self._executar_dominio,
+                       atualizar=lambda fid, data, e=edificio: self.atualizar_detalhamento_da_folha(e, fid, data))
         aba.vista.abrirDocumento.connect(lambda doc_id, e=edificio: self.abrir_documento_do_projeto(e, doc_id))
         indice = self.abas_centrais.addTab(aba, f"Folha • {folha.titulo or '(sem título)'}")
         self.abas_centrais.setTabToolTip(indice, f"{EDITOR_FOLHAS} • {folha.formato} • {folha.status}")
         self.abas_centrais.setCurrentIndex(indice)
         return aba
+
+    def atualizar_detalhamento_da_folha(self, edificio, folha_id: str, data: str) -> bool:
+        """P.7g (DOC-21): a revisão seguinte da folha, com a descrição das alterações, numa alteração da lista de
+        emissão (como a janela da lista de emissão grava)."""
+        import copy
+
+        from estructo.modelo.emissao import atualizar_detalhamento
+        from estructo_ui.janelas.emissao import SubstituirFolhas
+        folhas = copy.deepcopy(edificio.folhas)
+        folha = next((f for f in folhas if f.id == folha_id), None)
+        if folha is None:
+            return False
+        try:
+            revisao = atualizar_detalhamento(folha, data)
+        except ValueError as erro:
+            self.statusBar().showMessage(str(erro), 5000)
+            return False
+        self._configurar(SubstituirFolhas(self.projeto, edificio, folhas, f"Atualizar detalhamento {folha.titulo}"))
+        self.statusBar().showMessage(f"{folha.titulo}: {revisao.rotulo} aguardando emissão ({revisao.descricao})", 6000)
+        return True
 
     def abrir_documento_do_projeto(self, edificio, documento_id: str):
         """P.7c: duplo clique numa vista da folha abre o documento numa janela do editor gráfico; OK grava a edição

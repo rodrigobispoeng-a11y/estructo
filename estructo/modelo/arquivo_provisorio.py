@@ -116,6 +116,22 @@ def _vista(dados: Any, caminho: str):
     return _construir(VistaFolha, dados, caminho)
 
 
+def _folha(dados: Any, caminho: str):
+    """P.7g: as revisões voltam como RevisaoFolha; as alterações pendentes, como listas [natureza, tipo, nome]."""
+    from estructo.modelo.emissao import RevisaoFolha
+    if isinstance(dados, dict):
+        revisoes = dados.get("revisoes", [])
+        if not isinstance(revisoes, list):
+            raise ArquivoInvalido(f"{caminho}.revisoes: esperada lista")
+        dados = {**dados, "revisoes": [_construir(RevisaoFolha, r, f"{caminho}.revisoes[{k}]")
+                                       for k, r in enumerate(revisoes)]}
+        alteracoes = dados.get("alteracoes", [])
+        if not (isinstance(alteracoes, list) and all(isinstance(a, list) and len(a) == 3
+                                                      and all(isinstance(x, str) for x in a) for a in alteracoes)):
+            raise ArquivoInvalido(f"{caminho}.alteracoes: esperada lista de [natureza, tipo, nome]")
+    return _construir(Folha, dados, caminho)
+
+
 def de_dicionario(dados: dict[str, Any]) -> Projeto:
     if not isinstance(dados, dict) or dados.get("formato") != FORMATO:
         raise ArquivoInvalido("não é um arquivo de projeto do Estructo")
@@ -147,7 +163,7 @@ def de_dicionario(dados: dict[str, Any]) -> Projeto:
                            for k, j in enumerate(e.get("juntas", []))],
                 "anotacoes": [_construir(Anotacao, a, f"edificios[{i}].anotacoes[{k}]")
                               for k, a in enumerate(e.get("anotacoes", []))],
-                "folhas": [_construir(Folha, f, f"edificios[{i}].folhas[{k}]")
+                "folhas": [_folha(f, f"edificios[{i}].folhas[{k}]")
                            for k, f in enumerate(e.get("folhas", []))],
                 # P.7a (D-262): documentos de desenho e vistas nas folhas
                 "documentos": [_documento(d, f"edificios[{i}].documentos[{k}]")

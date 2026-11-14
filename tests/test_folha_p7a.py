@@ -6,8 +6,9 @@ Oráculos à mão:
 - vista 1:50 com origem (1, 2) m na posição (100, 200) mm: o ponto (3, 4) m cai em 100 + 2 × 20 = 140 e
   200 + 2 × 20 = 240 mm;
 - documento de 2 × 1 m a 1:50 ocupa 40 × 20 mm; o primeiro lugar livre é o canto de cima à esquerda da moldura,
-  (25, 584 − 20) = (25, 564); o segundo fica depois do primeiro mais o espaçamento de 20 mm: x = 25 + 40 + 20 = 85;
-- a 1:25 a mesma vista mede 80 × 40 mm e continua centrada em (45, 574): canto (5, 554).
+  afastado 10 mm dela (critério, pedido de 14/11/2026): (25 + 10, 584 − 10 − 20) = (35, 554); o segundo fica depois
+  do primeiro mais o espaçamento de 20 mm: x = 35 + 40 + 20 = 95;
+- a 1:25 a mesma vista mede 80 × 40 mm e continua centrada em (55, 564): canto (15, 544).
 """
 from __future__ import annotations
 

@@ -283,13 +283,32 @@ class VistaFolha(VistaDesenho2D):
 class AbaFolha(QWidget):
     """Aba do editor de folhas: barra (inserir documento, escala da vista, Enquadrar, avisos) e a folha."""
 
-    def __init__(self, projeto, edificio, folha_id: str, executar, parent=None) -> None:
+    def __init__(self, projeto, edificio, folha_id: str, executar, parent=None, atualizar=None) -> None:
         super().__init__(parent)
         self.setObjectName("abaFolha")
         self.folha_id = folha_id
+        # P.7g: `atualizar(folha_id, data) -> bool` grava a revisão (a janela principal, no desfazer das configurações)
+        self._gravar_atualizacao = atualizar
         coluna = QVBoxLayout(self)
         coluna.setContentsMargins(0, 0, 0, 0)
         coluna.setSpacing(0)
+        # P.7g (DOC-20): sinal vermelho claro quando a folha emitida mudou, com o que mudou e o botão de atualizar
+        self.sinal = QWidget()
+        self.sinal.setObjectName("sinalAtualizar")
+        self.sinal.setStyleSheet("#sinalAtualizar{background:#FDECEA; border-bottom:2px solid #C62828;}")
+        faixa = QHBoxLayout(self.sinal)
+        faixa.setContentsMargins(8, 4, 8, 4)
+        self.sinal_texto = QLabel()
+        self.sinal_texto.setObjectName("sinalAtualizarTexto")
+        self.sinal_texto.setWordWrap(True)
+        self.sinal_texto.setStyleSheet("color:#C62828; font-weight:600;")
+        faixa.addWidget(self.sinal_texto, 1)
+        self.botao_atualizar = QPushButton("Atualizar e confirmar")
+        self.botao_atualizar.setObjectName("atualizarDetalhamento")
+        self.botao_atualizar.setToolTip("Gera a revisão seguinte da folha com a descrição dos elementos alterados; "
+                                        "a folha fica aguardando emissão")
+        faixa.addWidget(self.botao_atualizar)
+        coluna.addWidget(self.sinal)
         barra = QWidget()
         barra.setObjectName("barraFolha")
         linha = QHBoxLayout(barra)
@@ -341,9 +360,54 @@ class AbaFolha(QWidget):
         self.escala.lineEdit().editingFinished.connect(lambda: self.trocar_escala(self.escala.currentText()))
         self.vista.selecaoMudou.connect(self._ao_selecionar)
         self.vista.folhaMudou.connect(self._atualizar)
+        self.botao_atualizar.clicked.connect(lambda: self.atualizar_detalhamento())
         self._atualizar()
 
+    def showEvent(self, evento) -> None:  # noqa: N802 (nome do Qt): o modelador pode ter mudado com a aba escondida
+        super().showEvent(evento)
+        self._atualizar()
+
+    def descricao_pendente(self) -> str:
+        from estructo.modelo.emissao import descricao_das_alteracoes
+        folha = self.vista.folha
+        return descricao_das_alteracoes(folha.alteracoes) if folha is not None else ""
+
+    def atualizar_detalhamento(self, data: str | None = None, confirmar: bool = True) -> bool:
+        """Atualizar e confirmar (DOC-21): mostra a descrição da revisão e, confirmada, grava a revisão seguinte."""
+        import datetime
+
+        from estructo.modelo.emissao import ATUALIZAR, atualizar_detalhamento
+        folha = self.vista.folha
+        if folha is None or folha.status != ATUALIZAR:
+            return False
+        descricao = self.descricao_pendente() or "Revisão"
+        if confirmar:
+            from PySide6.QtWidgets import QMessageBox
+            resposta = QMessageBox.question(
+                self, "Atualizar detalhamento",
+                f"A folha {folha.titulo} passa para a revisão R{folha.revisao + 1:02d}, aguardando emissão:\n\n"
+                f"{descricao}\n\nConfirmar?")
+            if resposta != QMessageBox.StandardButton.Yes:
+                return False
+        data = data or datetime.date.today().strftime("%d/%m/%Y")
+        if self._gravar_atualizacao is not None:
+            ok = bool(self._gravar_atualizacao(self.folha_id, data))
+        else:
+            atualizar_detalhamento(folha, data)
+            ok = True
+        self.vista.redesenhar()
+        self._atualizar()
+        return ok
+
     def _atualizar(self) -> None:
+        from estructo.modelo.emissao import ATUALIZAR, ROTULO_ATUALIZAR
+        folha = self.vista.folha
+        pendente = folha is not None and folha.status == ATUALIZAR
+        self.sinal.setVisible(pendente)
+        if pendente:
+            descricao = self.descricao_pendente()
+            self.sinal_texto.setText(f"● {ROTULO_ATUALIZAR}: a folha {folha.rotulo_revisao} mudou depois da emissão"
+                                     + (f". {descricao}." if descricao else "."))
         vista = self.vista
         atual = self.documentos.currentData()
         self.documentos.clear()

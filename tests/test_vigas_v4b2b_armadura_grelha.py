@@ -9,6 +9,8 @@ rigidez de Branson, 17.3.2.1.1).
 """
 from __future__ import annotations
 
+import dataclasses
+
 import pytest
 
 from estructo.analitico import els_grelha as eg
@@ -64,3 +66,15 @@ def test_grelha_com_a_armadura_real():
     w = sv.deformada_da_viga(r, vid, divisoes=4).valor(2.0)
     w2 = sv.deformada_da_viga(r2, vid, divisoes=4).valor(2.0)
     assert w2 > w > 0
+
+
+def test_vazio_entre_barras_dentro_do_trecho():
+    """As 2 cortadas da biapoiada de 6 m partidas em [a; 2,2] e [2,6; b]: no trecho [1,5; 4,5], entre 2,2 e 2,6 só
+    passam as 2 corridas, e nenhuma ponta do trecho nem o meio (3,0) cai no vazio: a menor é 2·A1, não 4·A1."""
+    res, arm = _armada(q=16.7, L=6.0)
+    [cort] = [b for b in arm.barras if b.face == am.INFERIOR and "cortado" in b.descricao]
+    partes = [dataclasses.replace(cort, s1=2.2), dataclasses.replace(cort, s0=2.6)]
+    arm.barras = [b for b in arm.barras if b is not cort] + partes
+    assert am._n_barras(arm.barras, am.INFERIOR, 2.4) == 2 and am._n_barras(arm.barras, am.INFERIOR, 3.0) == 4
+    r = sv.armadura_no_trecho(arm, res, 1.5, 4.5)
+    assert r.as_inf == pytest.approx(2 * A1 / 1e4, rel=1e-12)

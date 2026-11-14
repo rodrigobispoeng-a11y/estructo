@@ -185,7 +185,8 @@ def armadura_no_trecho(arm: am.ArmacaoViga, res, sa: float, sb: float,
     """Armadura da barra da grelha que cobre o trecho [sa, sb] do eixo (m), a partir da armação do V.6.
 
     Em cada face, a menor das armaduras principais (as que entram no MRd, `mrd_barra > 0`) presentes no trecho, nas
-    pontas, no meio e nas pontas das barras da face que caem dentro dele (a favor da segurança: menos aço, menos
+    pontas, nas pontas das barras da face que caem dentro dele e no meio de cada par vizinho desses pontos (n é constante
+    por partes, então um vazio entre duas barras não escapa) (a favor da segurança: menos aço, menos
     rigidez de Branson e mais flecha); zero só quando a face não tem barra principal no trecho. Porta-estribos, As′
     e pele ficam de fora (também a favor da segurança). c (m) é a distância do CG das barras à face no arranjo real
     em camadas (`detalhamento.arranjar`), com a bitola `phi_long` do V.5."""
@@ -198,6 +199,9 @@ def armadura_no_trecho(arm: am.ArmacaoViga, res, sa: float, sb: float,
         pontos = {lo, hi, (lo + hi) / 2.0}
         pontos |= {p for b in arm.barras if b.face == face and b.mrd_barra > 0 for p in (b.s0, b.s1)
                    if lo - TOL <= p <= hi + TOL}
+        # n é constante por partes entre as pontas: com o ponto médio de cada par vizinho, nenhum vazio escapa
+        ordem = sorted(pontos)
+        pontos |= {(p + q) / 2.0 for p, q in zip(ordem, ordem[1:])}
         ns = [n for n in (am._n_barras(arm.barras, face, x) for x in pontos) if n > 0]
         n = min(ns) if ns else 0
         if n == 0:

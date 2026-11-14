@@ -1305,7 +1305,7 @@ importados até o G06 (D-282), desenho pelo padrão TQS do app e aceite contra o
   ponto, no arranjo real em camadas (17.3.3.2, Tabela 13.4); faces e centro dos apoios (D-288) e pontas das barras; a pior seção de
   cada trecho; VIG-07 na Central (`estructo/vigas/fissuracao.py`; 7 testes com estádio II e wk à mão)
 - [x] V.4b2b Armadura real da viga para a grelha não linear: `ArmaduraBarra` de cada barra da grelha pela armação do
-  V.6, a menor armadura principal de cada face no trecho da barra (`servico.armaduras_da_grelha`; 2 testes)
+  V.6, a menor armadura principal de cada face no trecho da barra (`servico.armaduras_da_grelha`; 3 testes)
 - [ ] V.4b2c Vibração (23.3) pela grelha
 - [x] V.5 Dimensionamento ao longo da viga: seções de cálculo, envoltória decalada (18.3.2.3), redistribuição (14.6.4.3)
   (`estructo/vigas/dimensionamento.py`; 9 testes com estática à mão e Bastos p. 18; D-288 aberta: δ da viga ou

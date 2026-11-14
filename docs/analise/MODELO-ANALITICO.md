@@ -336,6 +336,15 @@ integrado. As reações viram as cargas do cálculo isolado do muro (`esforcos_m
 pórtico, o contrário da reação de cada vínculo do muro por caso; da grelha, pela transferência
 (`Transferencia.cargas_muros`), que não as leva ao pórtico e as conta no balanço.
 
+Etapas construtivas do muro integrado (S.7g, hipótese D-361): o pórtico global calcula a obra pronta (última etapa).
+Cada etapa anterior vai para um modelo próprio, só com o muro (`etapas_muro.modelo_da_etapa`), com o aterro, a
+sobrecarga, o NA e a situação dela: em balanço com o empuxo ativo, ou, se a etapa é travada pela laje e o pórtico
+global tem laje no topo daquela ocorrência, com presos em X e Y só os nós do topo que o pórtico global trava (a laje
+rígida no plano; o resto do topo livre) e o empuxo pelo critério do repouso (D-198). Sem as cargas das peças apoiadas e sem vento. A malha de todos os modelos tem as fileiras
+de todas as etapas, e o dimensionamento e a estabilidade usam a envoltória (`esforcos_muro.envoltoria`) da obra
+pronta e das etapas; os esforços saem por caso, e a combinação pela situação da etapa (Permanente ou Transitória,
+NBR 8681) fica com o dimensionamento (P.6c8) e a estabilidade (S.7f).
+
 Escada em balanço com pilar no Início e no Fim (S.8a, K.10d2): a viga inclinada (`escadas.viga_inclinada`) é barra do
 pórtico entre os pilares, com nós no topo da seção e offset vertical (h/2)/cos α até o centroide; salto do patamar e
 ligação aos pilares por elos rígidos (o pilar ganha nó na cota da chegada). Sem divisor de torção (torção de equilíbrio,

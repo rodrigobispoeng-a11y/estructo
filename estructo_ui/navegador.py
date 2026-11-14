@@ -724,6 +724,8 @@ class VistaPrincipal(QWidget):
         self.setObjectName("vistaPrincipal")
         self.alvo: Alvo | None = None
         self.miniatura_de = None          # P.7i: miniatura do desenho do detalhe (a janela principal liga)
+        # pedido de 14/11/2026: (alvo, largura, altura, escuro) -> QPixmap | None, o detalhe em quase toda a área
+        self.previa_de = None
         self.fundo_escuro = False
         self.vista3d = None               # I.3: criada na primeira vez que há edifício para mostrar
         self.edificio = None
@@ -755,8 +757,10 @@ class VistaPrincipal(QWidget):
         caixa = QVBoxLayout(self.corpo)
         caixa.addStretch(1)
         self.figura = QLabel()
+        self.figura.setObjectName("figuraVista")
         self.figura.setAlignment(Qt.AlignmentFlag.AlignCenter)
         caixa.addWidget(self.figura, 0, Qt.AlignmentFlag.AlignCenter)
+        self._caixa_corpo = caixa
         self.dica = QLabel()
         self.dica.setObjectName("dicaVista")
         self.dica.setAlignment(Qt.AlignmentFlag.AlignCenter)
@@ -830,7 +834,9 @@ class VistaPrincipal(QWidget):
             self.botao_abrir.setText("Abrir no editor")
             return
         self.titulo.setText(f"  {alvo.titulo} • {alvo.local}" if alvo.local else f"  {alvo.titulo}")
-        figura = self.miniatura_de(alvo, 140, self.fundo_escuro) if (alvo.ref and self.miniatura_de) else None
+        figura = self._previa(alvo)
+        if figura is None and alvo.ref and self.miniatura_de:
+            figura = self.miniatura_de(alvo, 140, self.fundo_escuro)
         self.figura.setPixmap(figura if figura is not None else miniatura(alvo.miniatura, 140, self.fundo_escuro))
         lista = alvo.editor in (ANOTACOES, COMPATIBILIZACAO)   # D.2O.1: janela de lista, sem desenho
         self.aviso.setVisible(not lista and not alvo.ref)      # P.7i: o detalhe mostra o próprio desenho
@@ -841,6 +847,30 @@ class VistaPrincipal(QWidget):
         destino = "modelador" if alvo.modelador else "editor"
         self.botao_abrir.setText(f"Abrir no {destino}")
         self.dica.setText(f"Duplo clique ou “Abrir no {destino}” abre o {alvo.editor[0].lower()}{alvo.editor[1:]}")
+
+    def area_da_previa(self) -> tuple[int, int]:
+        """O retângulo livre do corpo para a prévia do detalhe: tudo, menos a dica e as margens."""
+        m = self._caixa_corpo.contentsMargins()
+        livre_h = self.corpo.height() - m.top() - m.bottom() - self.dica.sizeHint().height() - 2 * self._caixa_corpo.spacing()
+        return max(self.corpo.width() - m.left() - m.right(), 16), max(livre_h, 16)
+
+    def _previa(self, alvo):
+        """Pedido de 14/11/2026: o detalhe ocupa quase toda a área da vista (o desenho completo, como na folha)."""
+        if not (alvo.ref and self.previa_de):
+            return None
+        largura, altura = self.area_da_previa()
+        return self.previa_de(alvo, largura, altura, self.fundo_escuro)
+
+    def resizeEvent(self, evento) -> None:  # noqa: N802 (nome do Qt): a prévia acompanha o tamanho da vista
+        super().resizeEvent(evento)
+        if self.alvo is not None and self.alvo.ref and self.previa_de:
+            if not hasattr(self, "_relogio_previa"):
+                from PySide6.QtCore import QTimer
+                self._relogio_previa = QTimer(self)
+                self._relogio_previa.setSingleShot(True)
+                self._relogio_previa.setInterval(120)
+                self._relogio_previa.timeout.connect(lambda: self.mostrar(self.alvo))
+            self._relogio_previa.start()
 
     def _abrir(self) -> None:
         if self.alvo is not None:

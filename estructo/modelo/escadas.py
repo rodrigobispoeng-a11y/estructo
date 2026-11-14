@@ -252,7 +252,7 @@ def topo_da_viga_no_pe(e, pe: float) -> float:
 def topo_da_viga_no_patamar(e, pe: float) -> float | None:
     """m (K.10n2): cota do trecho horizontal do topo da viga sob o patamar (topo dele t_pat = pe + (k + 1)·e): na
     espinha o fundo da laje do patamar (t_pat − t_p); no balanço d acima do topo dele (t_pat + d), como nos degraus.
-    None sem patamar. Hipótese da D-275 (aberta)."""
+    None sem patamar. D-275, decidida em 14/11/2026."""
     k = indice_do_patamar(e)
     if k is None:
         return None

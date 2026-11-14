@@ -89,6 +89,18 @@ def criar(nome: str):
         tela.nsd.definir_valor(1000.0)
         tela.msdx.definir_valor(250.0)
         tela.msdy.definir_valor(80.0)
+        forma = tela.forma.currentData()
+        if forma in ("L", "U", "vazada"):         # U.10b2c: L 60 × 60, U 80 × 50 e vazada 80 × 60
+            b, h, ex, ey = {"L": (0.60, 0.60, 0.20, 0.20), "U": (0.80, 0.50, 0.15, 0.20),
+                            "vazada": (0.80, 0.60, 0.20, 0.20)}[forma]
+            for c, v in ((tela.b, b), (tela.h, h), (tela.esp_x, ex), (tela.esp_y, ey), (tela.cobrimento, 0.03)):
+                c.definir_valor(v)
+            tela.bitola.setCurrentIndex(tela.bitola.findData(16.0))
+            tela.estribo.setCurrentIndex(tela.estribo.findData(6.3))
+            tela.espacamento.setValue(200)
+            tela.nsd.definir_valor(2000.0)
+            tela.msdx.definir_valor(200.0)
+            tela.msdy.definir_valor(120.0)
         tela.recalcular()
         tela.n_serv.definir_valor(700.0)       # U.12f3: esforços de serviço
         tela.mx_serv.definir_valor(170.0)

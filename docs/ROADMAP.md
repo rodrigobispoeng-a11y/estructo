@@ -1133,8 +1133,11 @@ Começa com esforços digitados. Dúvidas D-220 a D-239 e D-300 a D-319. Exemplo
     - [x] U.10b2b Retângulo com bitolas mistas: cantos até n bitolas acima das intermediárias (critério
       `pilares_bitolas_mistas_saltos`, padrão 0), cada barra encostada no estribo, estribo com φℓ,máx no φt e no d e
       φℓ,mín no 12φℓ (18.4.3; 4 testes)
-    - [ ] U.10b2 L, U, vazadas, pilar-parede e arranjos não simétricos; uniformização entre lances e bitolas do
-      escritório (D-228)
+    - [x] U.10b2c L, U e vazadas na seção: barras no contorno deslocado (vértices reentrantes e face do furo),
+      catálogo por bitola e distância entre eixos, verificação do U.10a com bmín pela menor espessura e vizinhas ao
+      longo de cada anel; formas novas na calculadora de seção (`estructo/pilares/arranjo_poligonal.py`; 6 testes; D-301)
+    - [ ] U.10b2 Busca no lance para L, U e vazadas (2ª ordem pelo método geral), pilar-parede e arranjos não
+      simétricos; uniformização entre lances e bitolas do escritório (D-228)
   - [x] U.10c Cortante e torção (17.4, 17.5), estribos e grampos (18.4.3, 18.2.4)
     - [x] U.10c1 Estribos da 18.4.3, grampos da 18.2.4 e cortante pelo modelo I (17.4.2.2) por direção, com o mínimo
       da 17.4.1.1.1, a dispensa da 17.4.1.1.2 c) e os espaçamentos da 18.3.3.2 (`estructo/pilares/transversal.py`;
@@ -1229,8 +1232,14 @@ importados até o G06 (D-282), desenho pelo padrão TQS do app e aceite contra o
   dimensionada), VIG-02 (taxa acima da máxima), VIG-03 (bielas da cortante), VIG-04 (cortante com torção), VIG-05
   (flecha acima do limite), todos ERRO, e VIG-06 (avisos, AVISO); `registrar` troca a lista da origem «vigas»
   (4 testes)
-- [ ] V.6 Armação: posições, ancoragem nos apoios, corte das barras, estribos por trecho, porta-estribos, pele e furos,
-  como ferros inteligentes da Fase P
+- [x] V.6a Armação ao longo do eixo a partir do V.5 (regras do `armacao_continua` do VigaCalc, D26/D31 do app):
+  positivos com 1/3 ou 1/4 aos apoios (18.3.2.4), corte pela envoltória decalada (18.3.2.3.1) com a capacidade pelo
+  arranjo real mais ℓb, negativos longos e curtos, ganchos calculados nos apoios extremos (9.4.2.5, 18.3.2.4.1), 10φ
+  além da face nos internos, porta-estribos, As′, pele e estribos por vão; marcas por forma e tabela de ferros e resumo
+  só pelo `tabela_aco` (`estructo/vigas/armacao.py`; 11 testes com corte, ancoragem e estribos à mão; cobertura da decalada com aviso
+  por trecho; correção da 3ª rodada do revisor sem nova revisão, bloqueio registrado no progresso)
+- [ ] V.6b Armação: picos de sinal trocado (gravidade e vento) e positivo no balanço, hoje só com aviso de cobertura;
+  barras dobradas, furos, suspensão, cortes da seção, como ferros inteligentes da Fase P
 - [ ] V.7 Documento da viga: elevação, barras rebatidas, estribos, cortes, forma do estribo, tabela e resumo; captura
 - [ ] V.8 Aplicação «Viga» no editor, aberta pelo duplo clique na viga não protendida; edição com reverificação,
   reconciliação, Verificar e cadeado (DOC-17, DOC-22), miniatura na árvore (DOC-15)

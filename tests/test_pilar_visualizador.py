@@ -86,7 +86,7 @@ def test_abas_da_secao_e_do_metodo_geral():
 
 
 def test_superficie_3d_envoltoria_e_combinacao():
-    """U.12g (pedido do Eng. Rodrigo, 13/11): na envoltória a superfície é opaca, colorida por N com o mapa do critério
+    """U.12g (pedido do Eng. Rodrigo, 13/11): na envoltória a superfície é colorida (translúcida desde 14/11), colorida por N com o mapa do critério
     (Turbo: Nmáx no vermelho, Nmín no azul) e com a malha nas arestas; na combinação ela fica translúcida e os planos
     Mx-My no N, N-Mx e N-My entram como cortes preenchidos. O cubo de orientação segue a câmera."""
     from PySide6.QtWidgets import QApplication
@@ -106,7 +106,12 @@ def test_superficie_3d_envoltoria_e_combinacao():
         return next(a for a in _atores(v3) if a.GetMapper() is not None and a.GetMapper().GetScalarVisibility())
 
     sup = superficie()
-    assert sup.GetProperty().GetOpacity() == 1.0 and sup.GetProperty().GetEdgeVisibility()
+    # 14/11 (pedido do Eng. Rodrigo): translúcida pelo critério (padrão 0,6), ajustável no controle da janela
+    assert POR_CHAVE["pilares_opacidade_superficie"].padrao == 0.6
+    assert sup.GetProperty().GetOpacity() == pytest.approx(0.6) and sup.GetProperty().GetEdgeVisibility()
+    v.opacidade.setValue(100)
+    assert superficie().GetProperty().GetOpacity() == 1.0 and v.rotulo_opacidade.text() == "100 %"
+    v.opacidade.setValue(60)
     n_env = v3.ren.GetViewProps().GetNumberOfItems()
     v.modo_3d.setCurrentIndex(1)
     for k in ("plano_nmx", "plano_nmy"):

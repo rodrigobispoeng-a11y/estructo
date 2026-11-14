@@ -385,7 +385,8 @@ def test_tabela_de_ferros_acompanha_o_ferro(qtbot):
     # P.3g2: a tabela é desenhada com os ferros de agora; editar o ferro refaz a tabela sem tocar nela
     from PySide6.QtWidgets import QGraphicsSimpleTextItem
     from estructo.desenho.ferro_desenho import Ferro
-    from estructo.desenho.relacao_ferros import CABECALHO_TABELA, TabelaFerros
+    from estructo.desenho.relacao_ferros import TabelaFerros
+    from estructo.desenho.tabela_aco import TEXTOS_CABECALHO as CABECALHO_TABELA
     f = Ferro(pontos=[(0.0, 0.0), (2.0, 0.0)], bitola=10.0, marca=1, quantidade=3, tipo="reto")
     doc = dd.DocumentoDesenho(escala=50, objetos=[dd.ObjetoDesenho(ferro=f, id="F"),
                                                   dd.ObjetoDesenho(tabela=TabelaFerros(origem=(3.0, 2.0)), id="T")])

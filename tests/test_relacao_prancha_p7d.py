@@ -78,10 +78,11 @@ def test_desenho_no_alto_a_esquerda_das_notas():
     ed, folha = _montar()
     d = rp.desenho(ed, folha)
     textos = [t.texto for t in d.textos]
-    assert textos[0] == "SAPATA S2" and "RESUMO DO AÇO" in textos and "2000" in textos
-    assert d.textos[0].pontos[0] == pytest.approx((512.0 + 134.0 / 2, 576.0))
+    # modelo do escritório (tabela_aco): uma tabela de 110 mm com o título de cada elemento; borda direita a 5 mm das
+    # notas (651 − 5 = 646), esquerda em 646 − 110 = 536; topo 5 mm abaixo da moldura (584 − 5 = 579)
+    assert "SAPATA S2" in textos and "RESUMO DE AÇO" in textos and "2000" in textos
     c = rp.caixa(d)
-    assert c[0] == pytest.approx(512.0) and c[2] == pytest.approx(646.0) and c[3] == pytest.approx(576.0)
+    assert c[0] == pytest.approx(536.0) and c[2] == pytest.approx(646.0) and c[3] == pytest.approx(579.0)
     p = fl.papel(folha.formato)
     assert fl.cabe(c, p)
 

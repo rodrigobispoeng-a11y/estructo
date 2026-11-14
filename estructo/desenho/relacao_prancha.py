@@ -6,7 +6,8 @@ aço e bitola, ferro a ferro (como `relacao_ferros.resumo`, D-146), com o acrés
 
 Os critérios mandam: `so_resumo` tira a relação; `relacao_por_prancha` desligado também a tira (a relação fica só no
 detalhe de cada elemento). O desenho sai em mm de papel, no alto da área útil, encostado à esquerda da coluna de notas
-(ou da moldura), a relação em cima e o resumo embaixo.
+(ou da moldura), a relação em cima e o resumo embaixo, no modelo do escritório (`tabela_aco`): uma tabela só com o
+título de cada elemento sobre as posições dele.
 """
 from __future__ import annotations
 
@@ -17,7 +18,6 @@ from estructo.desenho import ferros as fe
 from estructo.desenho import relacao_ferros as rf
 
 FOLGA_MM = 5.0                 # entre a borda e a tabela, e entre os blocos
-ALTURA_TITULO_MM = 3.0         # título do elemento acima da tabela dele
 
 
 @dataclass
@@ -67,7 +67,8 @@ def resumo(edificio, folha_id: str, criterios=None) -> fe.Resumo | None:
 
 
 def largura_mm() -> float:
-    return max(sum(rf.LARGURAS_TABELA_MM), sum(rf.LARGURAS_RESUMO_MM))
+    from estructo.desenho import tabela_aco as ta
+    return ta.LARGURA_MM
 
 
 def _limite_direito(folha, criterios=None) -> tuple[float, object]:
@@ -93,23 +94,8 @@ def desenho(edificio, folha, criterios=None) -> rf.DesenhoTabela | None:
     limite, p = _limite_direito(folha, c)
     x = limite - FOLGA_MM - largura_mm()
     y = p.moldura[3] - FOLGA_MM
-    saida = rf.DesenhoTabela([], [])
-    for b in blocos:
-        saida.textos.append(fdz._texto(b.titulo, (x + sum(rf.LARGURAS_TABELA_MM) / 2, y - ALTURA_TITULO_MM), 0.0,
-                                       ALTURA_TITULO_MM))
-        y -= ALTURA_TITULO_MM + 2.0
-        t = rf.desenho_tabela(b.linhas, (x, y), 1000.0)
-        saida.linhas += t.linhas
-        saida.textos += t.textos
-        y -= rf.ALTURA_CABECALHO_MM + rf.ALTURA_LINHA_MM * len(b.linhas) + FOLGA_MM
-    if r is not None:
-        saida.textos.append(fdz._texto("RESUMO DO AÇO", (x + sum(rf.LARGURAS_RESUMO_MM) / 2, y - ALTURA_TITULO_MM),
-                                       0.0, ALTURA_TITULO_MM))
-        y -= ALTURA_TITULO_MM + 2.0
-        t = rf.desenho_resumo(r, (x, y), 1000.0)
-        saida.linhas += t.linhas
-        saida.textos += t.textos
-    return saida
+    from estructo.desenho import tabela_aco as ta
+    return ta.desenho([(b.titulo, b.linhas) for b in blocos], r, (x, y), 1000.0)
 
 
 def caixa(d: rf.DesenhoTabela) -> tuple[float, float, float, float] | None:

@@ -55,6 +55,29 @@ class _CanvasFolha(CanvasDesenho2D):
             return
         super().mouseDoubleClickEvent(evento)
 
+    # P.7c2: o detalhe arrastado da árvore (lista da pasta) entra na folha onde for solto
+    def _id_do_detalhe(self, evento) -> str:
+        from estructo_ui.navegador import MIME_DETALHE
+        dados = evento.mimeData()
+        return bytes(dados.data(MIME_DETALHE)).decode() if dados.hasFormat(MIME_DETALHE) else ""
+
+    def dragEnterEvent(self, evento) -> None:  # noqa: N802
+        if self.dona.aceita_detalhe(self._id_do_detalhe(evento)):
+            evento.acceptProposedAction()
+        else:
+            evento.ignore()
+
+    def dragMoveEvent(self, evento) -> None:  # noqa: N802
+        self.dragEnterEvent(evento)
+
+    def dropEvent(self, evento) -> None:  # noqa: N802
+        ref = self._id_do_detalhe(evento)
+        if self.dona.aceita_detalhe(ref):
+            self.dona.inserir_detalhe(ref, self.mapToScene(evento.position().toPoint()))
+            evento.acceptProposedAction()
+        else:
+            evento.ignore()
+
     def keyPressEvent(self, evento) -> None:  # noqa: N802
         if evento.key() == Qt.Key.Key_Delete:
             self.dona.apagar_selecionada()
@@ -81,6 +104,7 @@ class VistaFolha(VistaDesenho2D):
         self.cena.setSceneRect(-2000.0, -2000.0, 6000.0, 6000.0)
         self.canvas = _CanvasFolha(self)
         self.canvas.setScene(self.cena)
+        self.canvas.setAcceptDrops(True)        # P.7c2: detalhe arrastado da árvore
         QVBoxLayout(self).addWidget(self.canvas)
         self.layout().setContentsMargins(0, 0, 0, 0)
         self.selecionada = ""
@@ -192,19 +216,31 @@ class VistaFolha(VistaDesenho2D):
         return item
 
     def _desenhar_documento(self, v, doc) -> None:
-        """As primitivas do documento levadas ao papel: p_papel = posição + (p − origem) × 1000 / N."""
+        """P.7c2: o desenho do documento como sai na folha (o DXF da vista, com textos, cotas, ferros, hachuras e
+        tabelas, `desenho_vista`), levado ao papel: p_papel = posição + (p − origem) × 1000 / N. Sem o desenho do
+        ezdxf (erro), as primitivas e os eixos dos ferros, como na P.7c1."""
         k = 1000.0 / v.escala
         t = QTransform(k, 0.0, 0.0, k, v.posicao[0] - v.origem[0] * k, v.posicao[1] - v.origem[1] * k)
-        caminho = QPainterPath()
-        from estructo.desenho import documento as dd
-        for o in getattr(doc, "objetos", []):    # primitivas e eixos dos ferros; textos, cotas e tabelas: P.7f
-            prim = dd.geometria(o)
-            if prim is not None and prim.pontos:
-                caminho_da_primitiva(prim, caminho)
-        if caminho.isEmpty():
-            return
-        item = QGraphicsPathItem(t.map(caminho))
-        item.setPen(QPen(QColor(COR_DOC), 0))
+        item = None
+        try:
+            from estructo_ui.folha.desenho_vista import grupo_do_documento
+            item = grupo_do_documento(doc, self.criterios)
+        except Exception:  # noqa: BLE001 (a folha continua de pé com o desenho simples)
+            item = None
+        if item is not None:
+            s = 1.0 / v.escala                                  # mm do modelo → mm de papel
+            item.setTransform(QTransform(s, 0.0, 0.0, s, v.posicao[0] - v.origem[0] * k, v.posicao[1] - v.origem[1] * k))
+        else:
+            caminho = QPainterPath()
+            from estructo.desenho import documento as dd
+            for o in getattr(fl.na_folha(doc, self.criterios), "objetos", []):
+                prim = dd.geometria(o)
+                if prim is not None and prim.pontos:
+                    caminho_da_primitiva(prim, caminho)
+            if caminho.isEmpty():
+                return
+            item = QGraphicsPathItem(t.map(caminho))
+            item.setPen(QPen(QColor(COR_DOC), 0))
         if v.recorte:                       # o recorte limita o que aparece: um quadro que corta os filhos
             a, b = fl.para_papel(v, v.recorte[:2]), fl.para_papel(v, v.recorte[2:])
             quadro = QGraphicsRectItem(QRectF(QPointF(*a), QPointF(*b)).normalized())
@@ -214,6 +250,27 @@ class VistaFolha(VistaDesenho2D):
             self.cena.addItem(quadro)
             return
         self.cena.addItem(item)
+
+    # --- detalhe arrastado da árvore (P.7c2) -------------------------------------------------------------------------
+    def aceita_detalhe(self, documento_id: str) -> bool:
+        return bool(documento_id) and self.folha is not None and documento_id in self._documentos()
+
+    def inserir_detalhe(self, documento_id: str, centro: QPointF) -> bool:
+        """A vista nova do documento, na escala dele, centrada no ponto solto (mm de papel)."""
+        from estructo.desenho import documento as dd
+        doc = self._documentos().get(documento_id)
+        if doc is None or self.folha is None:
+            return False
+        c = dd.caixa(fl.na_folha(doc, self.criterios)) or (0.0, 0.0, 0.0, 0.0)
+        largura, altura = (c[2] - c[0]) * 1000.0 / doc.escala, (c[3] - c[1]) * 1000.0 / doc.escala
+        posicao = (round(centro.x() - largura / 2, 1), round(centro.y() - altura / 2, 1))
+        ok = bool(self.executar(fl.inserir_vista(self.edificio, self.folha_id, documento_id, posicao=posicao)))
+        if ok:
+            nova = self.vistas()[-1] if self.vistas() else None
+            self.redesenhar()
+            if nova is not None:
+                self.selecionar_vista(nova.id)
+        return ok
 
     # --- seleção e arrasto --------------------------------------------------------------------------------------------
     def vista_em(self, ponto: QPointF) -> str:

@@ -79,13 +79,15 @@ def test_duplo_clique_pede_o_documento(aba, qtbot):
 
 
 def test_desenha_carimbo_reservas_e_documento(aba):
-    from PySide6.QtWidgets import QGraphicsPathItem, QGraphicsSimpleTextItem
+    from PySide6.QtWidgets import QGraphicsSimpleTextItem
     aba.inserir_documento()
     textos = {i.text() for i in aba.vista.cena.items() if isinstance(i, QGraphicsSimpleTextItem)}
     assert {"EST-GER-01", "1/1", "Notas (reservado)", "S1 1:50"} <= textos
-    caminhos = [i for i in aba.vista.cena.items() if isinstance(i, QGraphicsPathItem)]
-    r = caminhos[0].path().boundingRect()                 # a linha de (0, 0) a (2, 1) m a 1:50 no papel
-    assert (r.left(), r.top(), r.right(), r.bottom()) == pytest.approx((35.0, 554.0, 75.0, 574.0))
+    from PySide6.QtWidgets import QGraphicsItemGroup
+    grupos = [i for i in aba.vista.cena.items() if isinstance(i, QGraphicsItemGroup)]
+    r = grupos[0].sceneBoundingRect()                     # P.7c2: o DXF da vista; a linha de (0, 0) a (2, 1) m a 1:50
+    assert (r.left(), r.top(), r.right(), r.bottom()) == pytest.approx((35.0, 554.0, 75.0, 574.0), abs=0.3)
+    assert grupos[0].childItems()                         # a linha, desenhada pelo ezdxf
 
 
 def test_documento_grande_recusado_avisa(aba):

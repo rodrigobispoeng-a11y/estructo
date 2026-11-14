@@ -75,13 +75,29 @@ def _cores_da_folha(origem, doc, criterios, tabelas=None) -> None:
                 e.dxf.discard("true_color")
 
 
-def _bloco_da_vista(dxf, v, doc, k: int, tabelas=None, criterios=None) -> str:
-    from ezdxf.addons.importer import Importer
-
+def dxf_da_vista(doc, criterios=None, tabelas=None):
+    """O DXF do documento como ele entra na folha (mm do modelo): sem o que a folha tira (`folha.na_folha`), com as
+    barras na camada do ferro e a hachura do pilar na cor dos critérios. A aba da folha desenha este mesmo DXF
+    (P.7c2), para a tela mostrar o que sai no DXF e no PDF."""
     from estructo.desenho import dxf_documento as dx
     no_papel = fl.na_folha(doc, criterios)
     origem, _ = dx.exportar(no_papel, unidade="mm", tabelas=tabelas)
     _cores_da_folha(origem, no_papel, criterios, tabelas)
+    return origem
+
+
+def colorida(entity, camada_ferro: str) -> bool:
+    """Sai com a cor dela no PDF e na tela: a barra (camada do ferro) e a hachura com cor ACI própria (a do pilar)."""
+    camada = (entity.dxf.get("layer", "") or "").upper()
+    return camada == camada_ferro.upper() or (
+        entity.dxftype() == "HATCH" and entity.dxf.get("color", 256) not in (0, 256)
+        and not entity.dxf.hasattr("true_color"))
+
+
+def _bloco_da_vista(dxf, v, doc, k: int, tabelas=None, criterios=None) -> str:
+    from ezdxf.addons.importer import Importer
+
+    origem = dxf_da_vista(doc, criterios, tabelas)
     nome = f"VISTA_{k:02d}_{_NAO_NOME.sub('_', doc.nome).strip('_') or 'DOC'}"[:250]
     bloco = dxf.blocks.new(nome)
     imp = Importer(origem, dxf)
@@ -173,9 +189,7 @@ class _FundoReportLab(BackendInterface):
         # só as barras (camada do ferro) e a hachura do pilar saem com cor; o resto em preto (pedido de 14/11/2026)
         camada = (properties.layer or "").upper()
         # (a hachura do pilar é a única com cor ACI própria: as outras ficam pela camada)
-        self._colorida = camada == self.camada_ferro or (
-            entity.dxftype() == "HATCH" and entity.dxf.get("color", 256) not in (0, 256)
-            and not entity.dxf.hasattr("true_color"))
+        self._colorida = camada == self.camada_ferro or colorida(entity, self.camada_ferro)
 
     def exit_entity(self, entity) -> None:
         pass

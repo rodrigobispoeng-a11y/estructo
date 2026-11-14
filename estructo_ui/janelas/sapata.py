@@ -45,9 +45,11 @@ def _spin(nome: str, minimo: float, maximo: float, sufixo: str = " cm", casas: i
 
 class JanelaSapata(QDialog):
     def __init__(self, doc: dd.DocumentoDesenho | None = None, caminho: str | Path | None = None,
-                 parent=None) -> None:
+                 parent=None, gravar_no_projeto=None) -> None:
         super().__init__(parent)
         self.setObjectName("janelaSapata")
+        # P.7i: `gravar_no_projeto(doc) -> str` grava o detalhe no projeto aberto (a janela principal liga)
+        self._gravar_no_projeto = gravar_no_projeto
         self.resize(1280, 800)
         self.caminho = Path(caminho) if caminho else None
         self._carregando = False
@@ -156,6 +158,8 @@ class JanelaSapata(QDialog):
                                   ("Abrir…", "abrirSapata", self.abrir),
                                   ("Salvar", "salvarSapata", self.salvar),
                                   ("Exportar DXF…", "exportarSapata", self.exportar_dxf),
+                                  *((("Gravar no projeto", "gravarNoProjetoSapata", self.gravar_no_projeto),)
+                                    if gravar_no_projeto is not None else ()),
                                   ("Fechar", "fecharSapata", self.reject)):
             b = QPushButton(texto)
             b.setObjectName(nome)
@@ -450,6 +454,14 @@ class JanelaSapata(QDialog):
         sugestao = str((self.caminho.parent if self.caminho else Path.home()) / f"{self.vista.doc.nome or 'sapata'}.dxf")
         caminho, _ = QFileDialog.getSaveFileName(self, "Exportar DXF", sugestao, "Desenho DXF (*.dxf)")
         return caminho or None
+
+    def gravar_no_projeto(self) -> bool:
+        """P.7i (DOC-16): grava o detalhe no projeto aberto; ele aparece na árvore do edifício, com miniatura."""
+        if self._gravar_no_projeto is None:
+            return False
+        mensagem = self._gravar_no_projeto(self.vista.doc)
+        self.mensagem.setText(mensagem or "Não foi gravado no projeto")
+        return bool(mensagem)
 
     def salvar(self) -> bool:
         caminho = self.caminho or self.perguntar_arquivo(True)

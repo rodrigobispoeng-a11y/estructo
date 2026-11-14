@@ -46,28 +46,9 @@ PADROES_HACHURA = ("SOLID", "ANSI31", "ANSI37")
 ESPACAMENTO_HACHURA_MM = 2.0          # mm de papel entre as linhas da hachura inclinada
 ESPACAMENTO_ANSI31 = 3.175            # unidades do acad.pat (1/8") entre as linhas do ANSI31 na escala 1
 
-# Parte do esquema → nível do TQS na planta de fôrmas (numeração dos níveis do TQS-Formas, a do LAYERST.DAT de
-# fôrmas). Hipótese DUVIDAS D-340: a correspondência foi montada pela planta de fôrmas de exemplo do TQS
-# (F_2_2_Planta_de_formas.DXF, REF-TQS) e pelos nomes das camadas; partes sem nível (eixo e nós da viga, apoios,
-# contorno da laje, bordo, muro) ficam na layer da configuração do DWG.
-NIVEL_TQS: dict[tuple[str, str], int] = {
-    ("Viga", "face"): 1, ("Viga", "titulo"): 8, ("Viga", "dimensao"): 11,
-    ("Viga", "desnivel_negativo"): 60, ("Viga", "desnivel_positivo"): 60, ("Viga", "preenchimento"): 23,
-    ("Pilar", "contorno"): 3, ("Pilar", "morre"): 4, ("Pilar", "preenchimento"): 6, ("Pilar", "hachura_continua"): 6,
-    ("Pilar", "centro"): 242, ("Pilar", "titulo"): 9, ("Pilar", "dimensao"): 12,
-    ("Laje", "titulo"): 10, ("Laje", "dimensao"): 13, ("Laje", "desnivel_negativo"): 60,
-    ("Laje", "desnivel_positivo"): 60, ("Laje", "direcao"): 240,
-    ("Abertura", "contorno"): 241, ("Abertura", "diagonais"): 241,
-    ("Escada", "contorno"): 25, ("Escada", "degraus"): 25,
-    ("Cubeta", "contorno"): 251, ("Cubeta", "interno"): 252, ("Cubeta", "enchimento"): 208,
-    ("Bloco", "contorno"): 39, ("Bloco", "estacas"): 36,
-    ("Furo de viga", "quadro"): 40, ("Furo de viga", "titulo"): 41,
-    ("Eixo", "linha"): 205, ("Eixo", "bolha"): 205, ("Eixo", "texto"): 29,
-    ("Corte", "linha"): 20, ("Corte", "texto"): 19,
-    ("Cota", "linha"): 221, ("Cota", "simbolo"): 221, ("Cota", "texto"): 221,
-    ("Nível", "simbolo"): 17, ("Nível", "texto"): 17,
-    ("Texto", "texto"): 32,
-}
+# Parte do esquema → nível do TQS: o padrão está em `config_dwg.NIVEL_TQS_PADRAO` e cada parte o leva na
+# configuração do DWG (`LayerDwg.nivel_tqs`, editável; D-340 confirmada em 14/11/2026).
+NIVEL_TQS = cd.NIVEL_TQS_PADRAO
 
 
 class PlantaDxfInvalida(ValueError):
@@ -138,14 +119,14 @@ def config_com_layerst(cfg: cd.ConfigDwg, tabela: cm.TabelaCamadas | None) -> cd
         return cfg
     if tabela.tipo != "formas":
         raise PlantaDxfInvalida("a planta de fôrmas usa a tabela de camadas de fôrmas")
-    saida = cd.ConfigDwg({o: {p: cd.LayerDwg(c.layer, c.cor, c.tipo_linha, c.espessura_mm) for p, c in partes.items()}
-                          for o, partes in cfg.partes.items()})
-    for (objeto, parte), nivel in NIVEL_TQS.items():
-        nome, cor = tabela.camada(nivel), tabela.cor(nivel)
-        atual = saida.partes.get(objeto, {}).get(parte)
-        if nome is None or atual is None:
+    saida = cd.ConfigDwg({o: {p: cd.LayerDwg(c.layer, c.cor, c.tipo_linha, c.espessura_mm, c.nivel_tqs)
+                              for p, c in partes.items()} for o, partes in cfg.partes.items()})
+    for atual in (c for partes in saida.partes.values() for c in partes.values()):
+        nome = tabela.camada(atual.nivel_tqs) if atual.nivel_tqs else None
+        if nome is None:
             continue
         atual.layer = nome
+        cor = tabela.cor(atual.nivel_tqs)
         if cor is not None and 1 <= cor <= 255:
             atual.cor = cor
     return saida

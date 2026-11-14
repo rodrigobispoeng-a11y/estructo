@@ -31,6 +31,30 @@ TIPOS_LINHA_DWG = {"Contínua": "CONTINUOUS", "Tracejada": "DASHED", "Traço-pon
 # lineweights padrão do DWG, em mm (AutoCAD)
 LINEWEIGHTS_MM = (0.0, 0.05, 0.09, 0.13, 0.15, 0.18, 0.20, 0.25, 0.30, 0.35, 0.40, 0.50, 0.53, 0.60, 0.70, 0.80,
                   0.90, 1.00, 1.06, 1.20, 1.40, 1.58, 2.00, 2.11)
+# Parte do esquema → nível do TQS na planta de fôrmas (numeração dos níveis do TQS-Formas, a do LAYERST.DAT de
+# fôrmas). DUVIDAS D-340, confirmada pelo Eng. Rodrigo em 14/11/2026 (ele ajusta as camadas depois,
+# por isso o nível é editável por parte): a correspondência foi montada pela planta de fôrmas de exemplo do TQS
+# (F_2_2_Planta_de_formas.DXF, REF-TQS) e pelos nomes das camadas; partes sem nível (eixo e nós da viga, apoios,
+# contorno da laje, bordo, muro) ficam na layer da configuração do DWG.
+NIVEL_TQS_PADRAO: dict[tuple[str, str], int] = {
+    ("Viga", "face"): 1, ("Viga", "titulo"): 8, ("Viga", "dimensao"): 11,
+    ("Viga", "desnivel_negativo"): 60, ("Viga", "desnivel_positivo"): 60, ("Viga", "preenchimento"): 23,
+    ("Pilar", "contorno"): 3, ("Pilar", "morre"): 4, ("Pilar", "preenchimento"): 6, ("Pilar", "hachura_continua"): 6,
+    ("Pilar", "centro"): 242, ("Pilar", "titulo"): 9, ("Pilar", "dimensao"): 12,
+    ("Laje", "titulo"): 10, ("Laje", "dimensao"): 13, ("Laje", "desnivel_negativo"): 60,
+    ("Laje", "desnivel_positivo"): 60, ("Laje", "direcao"): 240,
+    ("Abertura", "contorno"): 241, ("Abertura", "diagonais"): 241,
+    ("Escada", "contorno"): 25, ("Escada", "degraus"): 25,
+    ("Cubeta", "contorno"): 251, ("Cubeta", "interno"): 252, ("Cubeta", "enchimento"): 208,
+    ("Bloco", "contorno"): 39, ("Bloco", "estacas"): 36,
+    ("Furo de viga", "quadro"): 40, ("Furo de viga", "titulo"): 41,
+    ("Eixo", "linha"): 205, ("Eixo", "bolha"): 205, ("Eixo", "texto"): 29,
+    ("Corte", "linha"): 20, ("Corte", "texto"): 19,
+    ("Cota", "linha"): 221, ("Cota", "simbolo"): 221, ("Cota", "texto"): 221,
+    ("Nível", "simbolo"): 17, ("Nível", "texto"): 17,
+    ("Texto", "texto"): 32,
+}
+NIVEL_TQS_MAXIMO = 255
 _NOME_LAYER = re.compile(r"^[A-Za-z0-9_$\-]{1,255}$")
 
 
@@ -46,6 +70,7 @@ class LayerDwg:
     cor: int = 7
     tipo_linha: str = "CONTINUOUS"
     espessura_mm: float = 0.18
+    nivel_tqs: int = 0          # nível do TQS-Formas (LAYERST.DAT) que dá nome e cor à layer; 0 = sem nível (D-340)
 
 
 @dataclass
@@ -86,7 +111,7 @@ def padrao(esquema: ep.Esquema | None = None) -> ConfigDwg:
             p = esquema.propriedades(objeto, parte, "formas")
             cfg.partes.setdefault(objeto, {})[parte] = LayerDwg(
                 nome_padrao(objeto, parte), int(p.nivel), TIPOS_LINHA_DWG.get(p.estilo_linha, "CONTINUOUS"),
-                float(esquema.pena_impressa(p.nivel).espessura_mm))
+                float(esquema.pena_impressa(p.nivel).espessura_mm), NIVEL_TQS_PADRAO.get((objeto, parte), 0))
     return cfg
 
 
@@ -119,6 +144,12 @@ def _ler_layer(dados, caminho: str, erros: list, base: LayerDwg) -> LayerDwg:
             saida.espessura_mm = float(v)
         else:
             erros.append(f"{caminho}.espessura_mm: de 0 a {LINEWEIGHTS_MM[-1]} mm")
+    if "nivel_tqs" in dados:
+        v = dados["nivel_tqs"]
+        if isinstance(v, int) and not isinstance(v, bool) and 0 <= v <= NIVEL_TQS_MAXIMO:
+            saida.nivel_tqs = v
+        else:
+            erros.append(f"{caminho}.nivel_tqs: inteiro de 0 (sem nível) a {NIVEL_TQS_MAXIMO}")
     return saida
 
 

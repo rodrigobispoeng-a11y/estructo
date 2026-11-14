@@ -60,7 +60,7 @@ class CriteriosPranchas:
     representar_curvatura: bool = True
     acrescimo_peso_protensao: float = 0.0  # % sobre o peso do aço de protensão
     # carimbo provisório por campos (P.7b, D-263): alturas de texto em mm de papel e o código da folha. O código segue
-    # a nomenclatura do escritório só nas siglas dos pavimentos (D-23); o resto do modelo é hipótese (DUVIDAS D-342)
+    # a nomenclatura do escritório nas siglas dos pavimentos (D-23); modelo EST-<sigla>-<nº> confirmado (D-342, 14/11/2026)
     altura_texto_carimbo: float = 2.5     # mm, valores das células
     altura_titulo_carimbo: float = 3.5    # mm, título da folha
     disciplina_codigo: str = "EST"

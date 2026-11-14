@@ -23,7 +23,7 @@ TABELA = "VIGAS,1,0,7\r\nPILARES,3,0,13\r\nNOMEPIL,9,0,113\r\nBLOCOEPS,208,0,8\r
 
 def _cfg():
     cfg = cd.padrao()
-    cfg.partes["Viga"]["face"] = cd.LayerDwg("FORMA-VIGA", 3, "DASHED", 0.5)
+    cfg.partes["Viga"]["face"] = cd.LayerDwg("FORMA-VIGA", 3, "DASHED", 0.5, nivel_tqs=1)
     return cfg
 
 
@@ -72,6 +72,21 @@ def test_layerst_de_formas_da_nome_e_cor():
     assert pd.config_com_layerst(cfg, None) is cfg
     with pytest.raises(pd.PlantaDxfInvalida):
         pd.config_com_layerst(cfg, cm.ler_texto("FERRO,6,0,1\r\n", "armaduras"))
+
+
+def test_nivel_tqs_editavel_na_configuracao():
+    """D-340 confirmada (14/11/2026): o nível do TQS de cada parte é campo da configuração do DWG, editável."""
+    tabela = cm.ler_texto(TABELA, "formas")
+    assert cd.padrao().layer("Pilar", "titulo").nivel_tqs == 9 and cd.padrao().layer("Laje", "contorno").nivel_tqs == 0
+    cfg = cd.aplicar_sobre(cd.padrao(), {"partes": {"Laje": {"contorno": {"nivel_tqs": 3}},
+                                                    "Pilar": {"titulo": {"nivel_tqs": 0}}}})
+    final = pd.config_com_layerst(cfg, tabela)
+    assert final.layer("Laje", "contorno").layer == "PILARES"               # passou a usar o nível 3
+    assert final.layer("Pilar", "titulo").layer == cd.nome_padrao("Pilar", "titulo")   # sem nível: a da config
+    assert cd.diferencas(cd.padrao(), cfg) == {"partes": {"Laje": {"contorno": {"nivel_tqs": 3}},
+                                                          "Pilar": {"titulo": {"nivel_tqs": 0}}}}
+    with pytest.raises(cd.ConfigDwgInvalida):
+        cd.aplicar_sobre(cd.padrao(), {"partes": {"Laje": {"contorno": {"nivel_tqs": 300}}}})
 
 
 def test_tracos_invalidos():

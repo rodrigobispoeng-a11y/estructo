@@ -2906,6 +2906,40 @@ class JanelaPrincipal(QMainWindow):
         """Gancho dos testes."""
         return bool(janela.exec())
 
+    def exportar_planta_dxf(self, caminho: str | None = None) -> bool:
+        """P.7l1: a planta do pavimento de trabalho em DXF, como sai nas fôrmas (Ctrl+P), com as layers da
+        configuração do DWG do edifício e, se o LAYERST.DAT de fôrmas estiver importado nas Preferências, os nomes e
+        as cores das layers do TQS."""
+        from estructo.desenho import config_dwg as cd
+        from estructo.desenho import esquema_plotagem as ep
+        from estructo.desenho import planta_dxf as pd
+        from estructo_ui.planta import exportar_dxf as ex
+        planta = self._planta_de_trabalho()
+        if planta is None or getattr(planta, "edificio", None) is None or not planta.pavimento_ativo:
+            self.statusBar().showMessage("Abra a planta de um pavimento para exportar o DXF", 5000)
+            return False
+        e = planta.edificio
+        pav = next((p for p in e.pavimentos if p.id == planta.pavimento_ativo), None)
+        if caminho is None:
+            nome = f"{e.nome}-{pav.nome if pav is not None else 'planta'}-formas.dxf".replace(" ", "_")
+            caminho, _ = QFileDialog.getSaveFileName(self, "Planta de fôrmas em DXF", nome, "Desenho DXF (*.dxf)")
+            if not caminho:
+                return False
+        try:
+            esquema = ep.do_edificio(e.esquema_plotagem)
+            config = cd.do_edificio(e.config_dwg, esquema)
+        except (ep.EsquemaInvalido, cd.ConfigDwgInvalida):
+            config = cd.padrao()
+        tabela = pref.ler_tabelas_camadas(self.configuracoes).get("formas")
+        try:
+            _, rel = ex.exportar_planta_formas(planta, caminho, config, tabela)
+        except (OSError, pd.PlantaDxfInvalida) as erro:
+            QMessageBox.critical(self, "Não foi possível exportar", f"{caminho}\n\n{erro}")
+            return False
+        origem = "layers do LAYERST.DAT" if tabela is not None else "layers da configuração do DWG"
+        self.statusBar().showMessage(f"Planta exportada: {caminho} ({rel.resumo()}, {origem})", 8000)
+        return True
+
     def editar_config_dwg(self) -> bool:
         """J.14d: layers do DWG do edifício (começam iguais às layers da fôrma do esquema de plotagem)."""
         from estructo.desenho import esquema_plotagem as ep
@@ -5942,6 +5976,7 @@ class JanelaPrincipal(QMainWindow):
         r.definir_acao("ferramentas.blocos", self.gerenciar_detalhes_tipicos)
         r.definir_acao("projeto.esquema_plotagem", self.editar_esquema_plotagem)  # J.14c
         r.definir_acao("projeto.config_dwg", self.editar_config_dwg)              # J.14d
+        r.definir_acao("documentacao.planta_dxf", self.exportar_planta_dxf)       # P.7l1
         r.definir_acao("desenho.malha_eixos", self.malha_de_eixos)                 # J.3i
         r.definir_acao("modelagem.eixos", self.malha_de_eixos)
         r.definir_acao("modelagem.inserir_eixo", lambda: self.iniciar_anotacao("eixo"))

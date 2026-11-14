@@ -399,6 +399,10 @@ CATALOGO: tuple[DefinicaoCriterio, ...] = (
                       "Turbo", 0.0, 0.0, "adimensional", "critério de aparência (pedido do Eng. Rodrigo, 13/11/2026)",
                       ("escritório", "edifício"), (), tipo="escolha",
                       opcoes=("Estructo", "Viridis", "Turbo", "Inferno", "Cividis", "Magma")),
+    DefinicaoCriterio("pilares_opacidade_superficie",
+                      "Visualizador do pilar: opacidade da superfície de interação 3D na envoltória (1 = opaca)",
+                      "Aparência", 0.6, 0.1, 1.0, "adimensional",
+                      "critério de aparência (pedido do Eng. Rodrigo, 14/11/2026)", ("escritório", "edifício"), ()),
     DefinicaoCriterio("pilares_mapa_cores_tensoes",
                       "Visualizador do pilar: mapa de cores das tensões", "Aparência", "Estructo", 0.0, 0.0,
                       "adimensional", "critério de aparência (pedido do Eng. Rodrigo, 12/11/2026)",
@@ -757,6 +761,7 @@ _ELEMENTOS = {
     "formas_viga_viga_distancia_maxima": ("Formas", "Vigas"),   # J.15o
     "pilares_mapa_cores_tensoes": ("Pilares", "Aparência"),
     "pilares_mapa_cores_superficie": ("Pilares", "Aparência"),
+    "pilares_opacidade_superficie": ("Pilares", "Aparência"),
     "pilares_alfa_b_caso_d": ("Pilares",),
     "pilares_m1d_min_altera_mb": ("Pilares",),
     "pilares_m1d_min_parcela_fixa": ("Pilares",),

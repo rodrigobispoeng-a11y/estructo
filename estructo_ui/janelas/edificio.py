@@ -38,7 +38,7 @@ from estructo.modelo.empuxo import METODOS_EMPUXO, PHI_MAXIMO, Empuxo
 from estructo.normas.isopletas import MapaInvalido, ler_mapa
 from estructo_ui.corte_esquematico import CorteEsquematico
 from estructo_ui.mapa_isopletas import MapaIsopletasWidget
-from estructo.unidades import formatar_numero
+from estructo.unidades import de_interna, formatar_numero
 from estructo_ui.entrada import BarraAplicarCancelar, CampoNumerico, Coluna, TabelaEditavel
 from estructo_ui.tema import CORES
 
@@ -166,6 +166,10 @@ class SubstituirEdificio(QUndoCommand):
                 _atualizar_por_id(getattr(self.alvo, nome), getattr(origem, nome))
             else:
                 setattr(self.alvo, nome, copy.deepcopy(getattr(origem, nome)))
+        # P.6c7d e K.10a: muros e escadas com nível vinculado acompanham as cotas e os pés-direitos novos (no desfazer,
+        # o estado de antes já é coerente e nada muda)
+        from estructo.modelo.niveis import sincronizar_niveis
+        sincronizar_niveis(self.alvo)
 
     def redo(self) -> None:
         self._aplicar(self.depois)
@@ -656,7 +660,7 @@ class JanelaEdificio(QDialog):
         # (campo, rótulo, grandeza, mínimo, mínimo inclusivo, máximo, casas, obrigatório)
         definicoes = (
             ("gama", "γ (peso específico natural)", "peso_especifico", 0.0, False, None, 2, True),
-            ("gama_sat", "γsat (peso específico saturado)", "peso_especifico", 0.0, False, None, 2, True),
+            ("gama_sat", "γsat (peso específico saturado)", "peso_especifico", 0.0, False, None, 2, False),
             ("phi", "φ' (ângulo de atrito efetivo)", "angulo", 0.0, True, PHI_MAXIMO - 1e-9, 1, True),
             ("coesao", "c' (coesão efetiva)", "pressao", 0.0, True, None, 2, True),
             ("delta", "δ (atrito muro-solo, só no Coulomb)", "angulo", 0.0, True, PHI_MAXIMO - 1e-9, 1, True),
@@ -677,20 +681,32 @@ class JanelaEdificio(QDialog):
             self.campos_empuxo[chave] = campo
             (form_cargas if chave in ("sobrecarga", "nivel_agua") else form_aterro).addRow(rotulo, campo)
         self.campos_empuxo["nivel_agua"].editor.setPlaceholderText("sem água")
+        # P.6c7c (D-271): γsat vazio = o critério `muros_gama_sat` (Central de critérios › Muros), mostrado na dica
+        campo_sat = self.campos_empuxo["gama_sat"]
+        gsat = self.gama_sat_do_criterio()
+        texto_sat = f"{formatar_numero(de_interna(gsat, 'peso_especifico', campo_sat.unidade), 2)} {campo_sat.unidade}"
+        campo_sat.editor.setPlaceholderText(f"do critério ({texto_sat})")
+        campo_sat.editor.setToolTip(f"Vazio = o critério \"Muros: γsat padrão do aterro\" ({texto_sat} neste "
+                                    "edifício), configurável na Central de critérios (D-271).")
         caixa.addWidget(aterro)
         caixa.addWidget(cargas)
         nota = QLabel("Dados do solo para os muros de arrimo do edifício. O empuxo de terra é um caso de carga permanente "
                       "próprio e a sobrecarga q no aterro um caso variável próprio; a Análise monta os casos (D-193). "
                       "Cada muro pode sobrepor estes valores no painel Propriedades (vazio = o do edifício). "
                       "Nível d'água em cota absoluta, como as cotas dos pavimentos; vazio = sem água (γsat só entra "
-                      "com água). Padrões do MuroCalc; γsat padrão é hipótese (D-271). Faixas: γ > 0, γsat ≥ γ, "
-                      "0 ≤ φ' < 90°, c' ≥ 0, 0 ≤ δ ≤ φ', q ≥ 0.")
+                      "com água). Padrões do MuroCalc; γsat vazio = o critério Muros: γsat padrão do aterro (D-271). Faixas: γ > 0, γsat ≥ γ, "
+                      "0 ≤ φ' < 50°, c' ≥ 0, 0 ≤ δ ≤ φ', q ≥ 0.")
         nota.setObjectName("notaEmpuxo")
         nota.setWordWrap(True)
         nota.setStyleSheet(f"color:{CORES.texto_secundario};")
         caixa.addWidget(nota)
         caixa.addStretch(1)
         self.abas.addTab(aba, "Empuxo")
+
+    def gama_sat_do_criterio(self) -> float:
+        """γsat (kN/m³) do critério `muros_gama_sat` neste edifício (o padrão do catálogo sem projeto)."""
+        from estructo.modelo.empuxo import gama_sat_do_criterio
+        return gama_sat_do_criterio(self.projeto, self.original)
 
     def empuxo(self) -> Empuxo:
         """Empuxo da aba; campo com erro fica com o último valor válido (a barra já bloqueia o OK)."""
@@ -1059,7 +1075,10 @@ class JanelaEdificio(QDialog):
             self.barra.motivo.setText("Edifício sem nome." if not self.nome.text().strip()
                                       else "" if alterado else "Nada alterado")
         e = self.edificio()
-        problemas = [p for p in validar(Projeto(edificios=[e], regioes=[])) if p.caminho.startswith("edificios[0]")
+        # P.6c7c: os critérios do projeto entram para o γsat vazio valer o critério do edifício (D-271)
+        criterios = list(self.projeto.criterios) if self.projeto is not None else []
+        problemas = [p for p in validar(Projeto(edificios=[e], regioes=[], criterios=criterios))
+                     if p.caminho.startswith("edificios[0]")
                      and p.caminho != "edificios[0].nome"]
         erros = [p.mensagem for p in problemas if p.severidade == ERRO]
         avisos = [p.mensagem for p in problemas if p.severidade == AVISO]

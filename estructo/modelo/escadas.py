@@ -80,11 +80,80 @@ def tipo(e) -> str:
     return getattr(e, "tipo", "Lisa") or "Lisa"
 
 
+def com_espelho(e) -> bool:
+    """K.10g: degraus com espelho (bloco maciço e × p) ou sem (placa h). None = o padrão do tipo: sem espelho na espinha
+    de peixe e no balanço (pedido de 13/11/2026: «os degraus podem ficar soltos, sem espelho»); na lisa e na plissada
+    os degraus sempre têm espelho."""
+    valor = getattr(e, "degraus_com_espelho", None)
+    if tipo(e) not in ("Espinha de peixe", "Balanço"):
+        return True
+    return False if valor is None else bool(valor)
+
+
+def espessura_do_degrau(e) -> float:
+    """m, na vertical (K.10g): o degrau maciço tem a altura do espelho; a placa, a espessura h."""
+    return float(e.espelho) if com_espelho(e) else float(e.espessura)
+
+
+def altura_minima_da_viga(e) -> float:
+    """m, na perpendicular à rampa (K.10g, geometria): no balanço o degrau k ocupa s de k·p a (k+1)·p e z de
+    t_k − placa a t_k na face da viga, cujo topo é a reta t_0 + d + s·e/p. Cabe se o topo em s = k·p (t_k + d) passa
+    o topo do degrau (d ≥ 0) e o fundo em s = (k+1)·p (t_k + d + e − h_v/cos α) fica sob o fundo do degrau:
+    h_v/cos α ≥ e + d + placa, logo h_v ≥ (e + d + placa)·cos α. Na espinha de peixe e nos outros tipos, 0."""
+    if tipo(e) != "Balanço":
+        return 0.0
+    vertical = float(e.espelho) + float(getattr(e, "posicao_degraus", 0.0) or 0.0) + espessura_do_degrau(e)
+    # D-274 (decisão de 13/11/2026 15h14 Cuiabá): o desnível manual da viga (d, positivo para baixo, linear) entra: o
+    # fundo em s = (k+1)·p desce a t_k + d_pos + e − d(s) − h_v/cos α, logo h_v/cos α ≥ e + d_pos + placa − d(s); o pior
+    # caso é o menor d (d linear: numa das pontas)
+    vertical = max(0.0, vertical - min(desniveis_da_viga(e)))
+    # K.10l: com piso de ajuste, vale o trecho de menor inclinação (o maior cos α pede a maior h_v)
+    return vertical / min(u for _i0, _i1, u, _p in trechos_da_linha(e))
+
+
+def altura_da_viga(e) -> float:
+    """m (K.10g): a altura informada ou, se não comporta os degraus do balanço, a mínima (a validação avisa)."""
+    return max(float(e.viga_h), altura_minima_da_viga(e))
+
+
 def volume_da_viga(e) -> float:
-    """m³ (K.9b5): viga inclinada da espinha de peixe e do balanço, b × h (h na perpendicular à rampa) × L / cos α."""
+    """m³ (K.9b5): viga inclinada da espinha de peixe e do balanço, b × h (h na perpendicular à rampa) × L / cos α;
+    h = `altura_da_viga` (K.10g)."""
     if tipo(e) not in ("Espinha de peixe", "Balanço"):
         return 0.0
-    return float(e.viga_b) * float(e.viga_h) * comprimento(e) * um_sobre_cos(e)
+    if ajuste_do_piso(e) is not None or indice_do_patamar(e) is not None:   # K.10l/K.10n: perfil exato
+        return float(e.viga_b) * area_do_perfil(perfil_da_viga(e, 0.0))
+    return float(e.viga_b) * altura_da_viga(e) * comprimento(e) * um_sobre_cos(e)
+
+
+def tem_triangulos_de_ligacao(e) -> bool:
+    """K.10k (pedido de 13/11/2026 14h30 Cuiabá): na espinha de peixe sem espelho, um triângulo de concreto liga cada
+    placa à viga. Com espelho a viga passa dentro do degrau maciço; no balanço a viga é lateral: sem triângulo."""
+    return tipo(e) == "Espinha de peixe" and not com_espelho(e)
+
+
+def volume_dos_triangulos(e) -> float:
+    """m³ (K.10k, geometria do K.10g): a placa k tem o fundo em t_k − h de s = k·p a (k+1)·p e o topo da viga é a reta
+    t_0 − e − h + s·e/p, que toca o fundo da placa em s = (k+1)·p e fica e abaixo em s = k·p. O vão é o triângulo de
+    catetos p e e na largura b da viga: b·e·p/2 por degrau, b·e·L/2 no lance (L = (n − 1)·p)."""
+    if not tem_triangulos_de_ligacao(e):
+        return 0.0
+    # K.10m (revisão): com o desnível manual da viga (d positivo para baixo, linear de d0 a d1), a ligação desce junto:
+    # trapézio de alturas e + d(s_k) na frente e d(s_{k+1}) atrás; somado no lance, b·(e·L/2 + L·(d0 + d1)/2)
+    d0, d1 = desniveis_da_viga(e)
+    return float(e.viga_b) * comprimento(e) * (float(e.espelho) + d0 + d1) / 2
+
+
+def desniveis_da_viga(e) -> tuple[float, float]:
+    """m (K.10m): desnível manual do topo da viga inclinada no início e no fim (positivo para baixo)."""
+    return (float(getattr(e, "viga_desnivel_inicio", 0.0) or 0.0), float(getattr(e, "viga_desnivel_fim", 0.0) or 0.0))
+
+
+def desnivel_da_viga(e, s: float) -> float:
+    """m (K.10m): o desnível da viga no ponto s da linha (linear entre as pontas)."""
+    d0, d1 = desniveis_da_viga(e)
+    L = comprimento(e)
+    return d0 + (d1 - d0) * s / L if L > 0 else d0
 
 
 def volume(e) -> float:
@@ -92,16 +161,25 @@ def volume(e) -> float:
     - lisa: (h / cos α + e / 2) × L × b (D-115);
     - plissada: dobra de espessura h seguindo espelho e piso: h × (e + p) por degrau, h × (e + p) / p × L × b em
       projeção (os cantos convexo e côncavo de cada degrau se compensam);
-    - espinha de peixe: degraus maciços (decisão do Eng. Rodrigo em 12/11/2026 14h58), cada um um bloco cheio de
-      espelho × piso × largura sobre a viga: e × L × b, mais a viga inclinada (`volume_da_viga`); a espessura h não entra;
-    - balanço: placas dos degraus h × L × b mais a viga inclinada."""
+    - espinha de peixe e balanço (K.10g): degraus sem espelho (padrão, placas h × L × b) ou com espelho (maciços,
+      decisão de 12/11/2026 14h58 para a espinha: e × L × b), mais a viga inclinada (`volume_da_viga`) e, na espinha
+      sem espelho, os triângulos de ligação das placas com a viga (`volume_dos_triangulos`, K.10k).
+    K.10l: com piso de ajuste, a lisa e a viga pelo perfil exato (`perfil_da_lisa`, `perfil_da_viga`) e a plissada
+    h × (e + p_k) por degrau."""
     t = tipo(e)
+    # K.10l/K.10n: com piso de ajuste ou patamar, pela geometria de cada degrau
+    ajuste = ajuste_do_piso(e) is not None or indice_do_patamar(e) is not None
     if t == "Plissada":
+        if ajuste:
+            h, pat = float(e.espessura), indice_do_patamar(e)
+            area = sum((float(getattr(e, "patamar_espessura", h) or h) if k == pat else h) * p + h * float(e.espelho)
+                       for k, p in enumerate(pisos(e)))
+            return area * float(e.largura)
         return float(e.espessura) * (float(e.espelho) + float(e.piso)) / float(e.piso) * area_projetada(e)
-    if t == "Espinha de peixe":
-        return float(e.espelho) * area_projetada(e) + volume_da_viga(e)
-    if t == "Balanço":
-        return float(e.espessura) * area_projetada(e) + volume_da_viga(e)
+    if t in ("Espinha de peixe", "Balanço"):
+        return espessura_do_degrau(e) * area_projetada(e) + volume_da_viga(e) + volume_dos_triangulos(e)
+    if ajuste:
+        return area_do_perfil(perfil_da_lisa(e)) * float(e.largura)
     return espessura_media(e) * area_projetada(e)
 
 
@@ -124,20 +202,209 @@ def contorno(e) -> list[tuple[float, float]]:
     return [(x0 - nx, y0 - ny), (x1 - nx, y1 - ny), (x1 + nx, y1 + ny), (x0 + nx, y0 + ny)]
 
 
+AJUSTES_PISO = ("Último", "Primeiro")       # K.10l (o mesmo de `elementos.AJUSTES_PISO`)
+
+
+def indice_do_patamar(e) -> int | None:
+    """K.10n (pedido de 13/11/2026 14h41–14h42): o piso (0 a n − 2) que é o patamar, o do degrau cujo topo fica na
+    altura do patamar (m, do piso acabado de partida): k = round(altura / espelho) − 1. None sem patamar ou fora do
+    lance (a validação recusa)."""
+    alt = getattr(e, "patamar_altura", None)
+    if alt is None or not e.espelho:
+        return None
+    try:
+        k = int(round(float(alt) / float(e.espelho))) - 1
+    except (TypeError, ValueError, OverflowError):
+        return None
+    return k if 0 <= k <= numero_de_espelhos(e) - 2 else None
+
+
+def _comprimento_do_patamar(e) -> float:
+    return float(getattr(e, "patamar_comprimento", 0.0) or 0.0) if indice_do_patamar(e) is not None else 0.0
+
+
+def ajuste_do_piso(e) -> float | None:
+    """m (K.10l): a sobra que vai para o piso de ajuste, ou None quando não há ajuste: a linha (menos o patamar, K.10n)
+    fecha com os pisos a `TOL_PISO` (todos iguais, como antes) ou não comporta os pisos normais (a ≤ 0; a validação
+    avisa e os pisos ficam divididos igualmente). Com m pisos fora o patamar: a = (L − patamar) − (m − 1)·p."""
+    n = numero_de_espelhos(e)
+    m = n - 1 - (1 if indice_do_patamar(e) is not None else 0)
+    if m < 2:
+        return None
+    resto, p = comprimento(e) - _comprimento_do_patamar(e), float(e.piso)
+    if abs(resto - m * p) <= TOL_PISO:
+        return None
+    a = resto - (m - 1) * p
+    return a if a > TOL_PISO else None
+
+
+def pisos(e) -> list[float]:
+    """m (K.10l, K.10n): os n − 1 pisos do pé ao topo. O do patamar tem o comprimento dele; dos outros, com ajuste, os
+    normais têm `piso` e o de ajuste (`ajuste_piso`: o último, padrão, ou o primeiro) fica com a sobra; sem ajuste, o
+    resto da linha dividido igualmente."""
+    n = numero_de_espelhos(e)
+    if n < 2:
+        return []
+    pat = indice_do_patamar(e)
+    comp = _comprimento_do_patamar(e)
+    resto = comprimento(e) - comp
+    if pat is not None and resto <= 1e-9:          # a validação recusa; a geometria fica sem o patamar
+        pat, comp, resto = None, 0.0, comprimento(e)
+    m = n - 1 - (1 if pat is not None else 0)
+    a = ajuste_do_piso(e) if (pat is not None) == (indice_do_patamar(e) is not None) else None
+    if m == 0:
+        saida = []
+    elif a is None:
+        saida = [resto / m] * m
+    else:
+        normais = [float(e.piso)] * (m - 1)
+        saida = [a] + normais if getattr(e, "ajuste_piso", "Último") == "Primeiro" else normais + [a]
+    if pat is not None:
+        saida.insert(pat, comp)
+    return saida
+
+
+def inicios_dos_pisos(e) -> list[float]:
+    """m: s_k, o começo de cada piso na linha de subida, e o fim (s_{n−1} = L): n valores."""
+    s, saida = 0.0, [0.0]
+    for p in pisos(e):
+        s += p
+        saida.append(s)
+    if saida:
+        saida[-1] = comprimento(e)
+    return saida
+
+
+def trechos_da_linha(e) -> list[tuple[int, int, float, bool]]:
+    """K.10l/K.10n: os pisos agrupados em trechos (i0, i1, 1/cos α, patamar): pisos i0 a i1 − 1 de mesma largura, ou
+    o patamar sozinho (1/cos α = 1). A linha dos degraus passa pelos cantos (s_k, k·e). Sem ajuste e sem patamar, um
+    trecho só com 1/cos α = `um_sobre_cos` (tg α = espelho / piso, como antes)."""
+    lista = pisos(e)
+    pat = indice_do_patamar(e)
+    if pat is not None and len(lista) != numero_de_espelhos(e) - 1:
+        pat = None
+    if ajuste_do_piso(e) is None and pat is None:
+        return [(0, len(lista), um_sobre_cos(e), False)]
+    esp = float(e.espelho)
+    saida = []
+    i = 0
+    while i < len(lista):
+        if i == pat:
+            saida.append((i, i + 1, 1.0, True))
+            i += 1
+            continue
+        j = i + 1
+        while j < len(lista) and j != pat and abs(lista[j] - lista[i]) <= 1e-9:
+            j += 1
+        saida.append((i, j, math.sqrt(1.0 + (esp / lista[i]) ** 2), False))
+        i = j
+    return saida
+
+
+def fundo_da_linha(e, z0: float, vertical, vertical_patamar=None) -> list[tuple[float, float]]:
+    """K.10l/K.10n: a poligonal abaixo da linha dos degraus (que passa em (s_k, z0 + k·e)): em cada trecho, a reta
+    paralela a ele a `vertical(1/cos α)` na vertical (h/cos α para a espessura h na perpendicular); no patamar, a reta
+    horizontal a `vertical_patamar` abaixo do topo dele (z0 + (k + 1)·e; None = como um trecho comum). Retas vizinhas
+    se encontram em s*; quando o encontro cai fora do lance (trecho curto e íngreme na ponta, revisão do K.10l), a reta
+    de fora não entra. Pontos (s, z) de s = 0 a s = L."""
+    esp = float(e.espelho)
+    s_k = inicios_dos_pisos(e)
+    L = comprimento(e)
+    retas = []
+    for i0, i1, u, patamar in trechos_da_linha(e):
+        if patamar and vertical_patamar is not None:
+            retas.append((0.0, z0 + (i0 + 1) * esp - vertical_patamar))
+            continue
+        m = (i1 - i0) * esp / (s_k[i1] - s_k[i0])
+        retas.append((m, z0 + i0 * esp - m * s_k[i0] - vertical(u)))
+
+    def z(reta, s):
+        return reta[0] * s + reta[1]
+
+    def encontro(a, b):
+        return (b[1] - a[1]) / (a[0] - b[0])
+    # revisão do K.10n: pilha de retas; uma reta cujo trecho útil some (o encontro com a seguinte cai antes do encontro
+    # com a anterior) sai, e o encontro é refeito entre as vizinhas (o fundo segue paralelo a cada reta que fica)
+    pilha = [retas[0]]
+    for prox in retas[1:]:
+        while pilha:
+            atual = pilha[-1]
+            if abs(atual[0] - prox[0]) <= 1e-12:
+                if prox[1] < atual[1] - 1e-12:         # paralelas: fica a de baixo (a mais grossa)
+                    pilha.pop()
+                    continue
+                prox = None
+                break
+            s = encontro(atual, prox)
+            if s >= L - 1e-9:                          # a seguinte só começaria depois do fim do lance
+                prox = None
+                break
+            inicio = encontro(pilha[-2], atual) if len(pilha) > 1 else 0.0
+            if s <= inicio + 1e-9:
+                pilha.pop()
+                continue
+            break
+        if prox is not None:
+            pilha.append(prox)
+    pontos = [(0.0, z(pilha[0], 0.0))]
+    for a, b in zip(pilha, pilha[1:]):
+        s = encontro(a, b)
+        pontos.append((s, z(a, s)))
+    pontos.append((L, z(pilha[-1], L)))
+    return pontos
+
+
+def perfil_da_lisa(e, pe: float = 0.0) -> list[tuple[float, float]]:
+    """K.9b7/K.10l: perfil (s, z) da lisa, anti-horário: o fundo (`fundo_da_linha` a h na perpendicular) e os degraus
+    em cima (piso k de s_k a s_{k+1} na cota pé + (k + 1)·e, espelhos verticais)."""
+    h, esp = float(e.espessura), float(e.espelho)
+    s_k = inicios_dos_pisos(e)
+    n_deg = len(s_k) - 1
+    t_pat = float(getattr(e, "patamar_espessura", h) or h)
+    perfil = fundo_da_linha(e, pe, lambda u: h * u, t_pat)            # K.10n: sob o patamar, a espessura dele
+    perfil.append((s_k[-1], pe + n_deg * esp))
+    for k in range(n_deg - 1, -1, -1):             # do topo para o pé: fim do piso k, começo do piso k
+        perfil += [(s_k[k + 1], pe + (k + 1) * esp), (s_k[k], pe + (k + 1) * esp)]
+    limpo = []
+    for q in perfil:
+        if not limpo or math.dist(q, limpo[-1]) > 1e-9:
+            limpo.append(q)
+    return limpo[:-1] if math.dist(limpo[0], limpo[-1]) <= 1e-9 else limpo
+
+
+def perfil_da_viga(e, topo0: float) -> list[tuple[float, float]]:
+    """K.9b8/K.10l: perfil (s, z) da viga inclinada da espinha e do balanço: topo na poligonal (s_k, topo0 + k·e),
+    fundo a h_v na perpendicular (`altura_da_viga`) de cada trecho."""
+    hv, esp = altura_da_viga(e), float(e.espelho)
+    s_k = inicios_dos_pisos(e)
+    topo = [(s, topo0 + k * esp) for k, s in enumerate(s_k)]
+    bordas = [s_k[i1] for _i0, i1, _u, _p in trechos_da_linha(e)][:-1]
+    cantos = [topo[0]] + [q for q in topo[1:-1] if any(abs(q[0] - b) <= 1e-9 for b in bordas)] + [topo[-1]]
+    perfil = fundo_da_linha(e, topo0, lambda u: hv * u) + cantos[::-1]
+    # K.10m (pedido de 13/11/2026 14h40): desnível manual da viga no início e no fim (m, positivo para baixo, como o
+    # desnível das vigas), linear ao longo da linha: z − d0 − (d1 − d0)·s/L. É um cisalhamento vertical: a altura
+    # vertical e a área do perfil (o volume) não mudam
+    return [(s, z - desnivel_da_viga(e, s)) for s, z in perfil]
+
+
+def area_do_perfil(perfil) -> float:
+    return abs(sum(x0 * y1 - x1 * y0 for (x0, y0), (x1, y1) in zip(perfil, perfil[1:] + perfil[:1]))) / 2
+
+
 def degraus(e) -> list[tuple[list[tuple[float, float]], int]]:
-    """Os n − 1 degraus em planta, do pé ao topo: (retângulo, k), cada um com o piso dividido igualmente pelo
-    comprimento da linha de subida (que a validação confere com os pisos)."""
+    """Os n − 1 degraus em planta, do pé ao topo: (retângulo, k), cada um com o seu piso (`pisos`, K.10l: os normais e
+    o de ajuste; sem ajuste, a linha dividida igualmente)."""
     n = numero_de_espelhos(e)
     if n < 2:
         return []
     (x0, y0), _ = e.pontos
     ux, uy = direcao(e)
-    passo = comprimento(e) / (n - 1)
+    s_k = inicios_dos_pisos(e)
     nx, ny = -uy * e.largura / 2, ux * e.largura / 2
     saida = []
     for k in range(n - 1):
-        a = (x0 + ux * passo * k, y0 + uy * passo * k)
-        b = (x0 + ux * passo * (k + 1), y0 + uy * passo * (k + 1))
+        a = (x0 + ux * s_k[k], y0 + uy * s_k[k])
+        b = (x0 + ux * s_k[k + 1], y0 + uy * s_k[k + 1])
         saida.append(([(a[0] - nx, a[1] - ny), (b[0] - nx, b[1] - ny), (b[0] + nx, b[1] + ny), (a[0] + nx, a[1] + ny)],
                       k))
     return saida
@@ -174,6 +441,226 @@ def parametros_por_dois_pontos(edificio, pavimento_id: str, pe, topo, espelho_al
             "piso": math.dist(pe, topo) / (n - 1)}
 
 
+TOL_CLIQUE_APOIO = 0.05      # m: clique a até 5 cm da borda do elemento conta como sobre ele (hipótese de interface)
+PRIORIDADE_APOIO = ("Pilar", "Bloco", "Viga", "Muro", "Laje")
+
+
+def _distancia_ao_segmento(p, a, b) -> tuple[float, tuple[float, float]]:
+    ax, ay = a
+    dx, dy = b[0] - ax, b[1] - ay
+    n2 = dx * dx + dy * dy
+    t = 0.0 if n2 <= 0 else max(0.0, min(1.0, ((p[0] - ax) * dx + (p[1] - ay) * dy) / n2))
+    q = (ax + t * dx, ay + t * dy)
+    return math.dist(p, q), q
+
+
+def apoio_no_ponto(edificio, pavimento_id: str, ponto, tol: float = TOL_CLIQUE_APOIO):
+    """K.10h: (tipo de apoio, id, ponto travado) do elemento sob o clique na planta `pavimento_id`, ou None. Vale o
+    contorno em planta dos sólidos do elemento naquela planta (`geometria.solidos`), com a tolerância `tol`; prioridade
+    pilar, bloco, viga, muro, laje (o menor elemento primeiro). Na viga o ponto trava na projeção sobre o eixo, como a
+    viga trava no apoio; nos outros fica o ponto clicado."""
+    from estructo.geometria import poligonos as pg
+    from estructo.geometria.solidos import solidos_do_elemento
+    from estructo.modelo.elementos import tipo_de_apoio
+    pav = next((p for p in edificio.pavimentos if p.id == pavimento_id), None)
+    if pav is None:
+        return None
+    p = (float(ponto[0]), float(ponto[1]))
+    candidatos = [("Pilar", x) for x in edificio.pilares if x.lance(pavimento_id) is not None]
+    candidatos += [(tipo_de_apoio(t), x) for t, lista in (("BlocoEstacas", pav.blocos), ("Viga", pav.vigas),
+                                                          ("Muro", pav.muros), ("Laje", pav.lajes)) for x in lista]
+    achados = []
+    for tipo_ap, obj in candidatos:
+        try:
+            prismas = [s for s in solidos_do_elemento(edificio, obj.id) if s.pavimento_id == pavimento_id]
+        except (TypeError, ValueError, ZeroDivisionError, IndexError, AttributeError):
+            continue
+        for s in prismas:
+            c = [tuple(q) for q in s.contorno]
+            if len(c) < 3:
+                continue
+            dentro = pg.ponto_no_poligono(p, c) != pg.FORA
+            perto = min(_distancia_ao_segmento(p, c[i], c[(i + 1) % len(c)])[0] for i in range(len(c))) <= tol
+            if dentro or perto:
+                achados.append((tipo_ap, obj))
+                break
+    if not achados:
+        return None
+    tipo_ap, obj = min(achados, key=lambda a: PRIORIDADE_APOIO.index(a[0]))
+    travado = p
+    if tipo_ap == "Viga" and len(obj.pontos) >= 2:
+        travado = min((_distancia_ao_segmento(p, a, b) for a, b in zip(obj.pontos, obj.pontos[1:])),
+                      key=lambda d: d[0])[1]
+    return tipo_ap, obj.id, (float(travado[0]), float(travado[1]))
+
+
+def subidas_do_lancamento(edificio, nivel_inicio, nivel_fim) -> list[float]:
+    """K.10h (revisão): a subida (m) em cada ocorrência da planta onde a escada morre. `ValueError` se o nível de
+    início não fica abaixo do de chegada em alguma ocorrência, ou se a subida muda de uma ocorrência para outra (por
+    exemplo, nascer num pavimento que não se repete e morrer num que se repete: a cota de baixo é uma só, a de cima
+    sobe a cada repetição, e uma escada só não serve a todas)."""
+    from dataclasses import replace
+    from estructo.modelo import niveis as nv
+    if nivel_fim is None or nivel_fim.pavimento is None:
+        raise ValueError("escolha o pavimento onde a escada morre")
+    dono = nivel_fim.pavimento
+    fim = replace(nivel_fim, pavimento=None)
+    pav = nv._pavimento(edificio, dono)
+    subidas = []
+    for k in range(1, nv.repeticoes(pav) + 1):
+        plano = nv.cota_da_planta(edificio, dono, k)
+        c_ini = (plano - desnivel_da_planta_abaixo(edificio, dono) if nivel_inicio is None
+                 else nv.cota(nivel_inicio, edificio, dono, k))
+        c_fim = nv.cota(fim, edificio, dono, k)
+        if c_ini >= c_fim - nv.TOL_COTA:
+            raise ValueError("o nível onde a escada nasce tem de ficar abaixo do nível onde ela morre")
+        subidas.append(round(c_fim - c_ini, nv.CASAS))
+    if max(subidas) - min(subidas) > TOL_DESNIVEL:
+        de = nv._pavimento(edificio, nivel_inicio.pavimento).nome if nivel_inicio is not None else "a planta de baixo"
+        raise ValueError(f"{pav.nome} se repete {len(subidas)} vezes e o desnível até {de} muda a cada repetição "
+                         f"(de {min(subidas):.2f} a {max(subidas):.2f} m)".replace(".", ",")
+                         + "; escolha «Planta de baixo» ou um nível do próprio pavimento onde ela morre")
+    return subidas
+
+
+CRITERIOS_CONFORTO = ("escadas_blondel_min", "escadas_blondel_max", "escadas_espelho_min", "escadas_espelho_max",
+                      "escadas_piso_min", "escadas_piso_max", "escadas_modulo_piso")
+
+
+def limites_de_conforto(projeto=None, edificio=None, elemento: str | None = None) -> dict[str, float]:
+    """K.10j: as faixas de conforto dos critérios (Central de critérios, categoria Escadas) no ponto; sem projeto, os
+    padrões do catálogo. Chaves sem o prefixo: blondel_min, blondel_max, espelho_min, espelho_max, piso_min, piso_max e
+    modulo_piso (K.10l)."""
+    from estructo import criterios as cr
+    saida = {}
+    for chave in CRITERIOS_CONFORTO:
+        if projeto is None:
+            v = cr.POR_CHAVE[chave].padrao
+        else:
+            norma = getattr(edificio, "norma", None) or getattr(projeto, "norma", "")
+            v = cr.valor_efetivo(chave, getattr(projeto, "criterios", []), norma,
+                                 edificio=getattr(edificio, "id", None), elemento=elemento).valor
+        saida[chave.removeprefix("escadas_")] = float(v)
+    return saida
+
+
+def degraus_por_conforto(subida: float, comprimento_linha: float, limites: dict | None = None) -> tuple[int, float, float, bool]:
+    """K.10j e K.10l (pedidos de 13/11/2026 14h22 e 14h32): (n espelhos, espelho, piso, atende) para a subida e a linha
+    de subida dadas (os dois pontos clicados ficam). O espelho fecha a subida (e = subida / n, pode ser quebrado); o
+    piso é múltiplo do módulo (5 cm, critério `escadas_modulo_piso`); dos n − 1 pisos, n − 2 têm o piso e o de ajuste
+    (primeiro ou último, `pisos`) fica com a sobra a = L − (n − 2)·p, que tem de ser positiva. Ordem de escolha:
+    1) a soma das distâncias de 2e + p, e e p às faixas (0 = atende); 2) a distância do ajuste à faixa do piso (o
+    ajuste mais perto de um piso normal); 3) 2e + p mais perto do meio da faixa. Os pesos iguais em 1) são hipótese
+    (as três faixas em metros, somadas). `atende` diz se os degraus normais ficam nas três faixas (o ajuste fora da
+    faixa vira aviso na Central)."""
+    lim = {**limites_de_conforto(), **(limites or {})}
+    if subida <= 0 or comprimento_linha <= 0:
+        raise ValueError("subida e linha de subida precisam ser positivas")
+    modulo = float(lim.get("modulo_piso") or 0.05)
+
+    def fora(v, a, b):
+        return max(a - v, 0.0, v - b)
+    meio = (lim["blondel_min"] + lim["blondel_max"]) / 2
+    multiplos = range(max(1, math.floor((lim["piso_min"] - modulo) / modulo)),
+                      math.ceil((lim["piso_max"] + modulo) / modulo) + 1)
+    melhor = None
+    n_max = max(3, int(subida / 0.05) + 2)                 # espelho de 5 cm é o menor que faz sentido procurar
+    for n in range(2, n_max + 1):
+        e = subida / n
+        for m in multiplos:
+            p = round(m * modulo, 9)
+            ajuste = comprimento_linha - (n - 2) * p
+            if ajuste <= 1e-6:
+                continue
+            if n == 2:
+                p = ajuste                                 # um piso só: a linha toda
+            b = 2 * e + p
+            desvio = (fora(b, lim["blondel_min"], lim["blondel_max"]) + fora(e, lim["espelho_min"], lim["espelho_max"])
+                      + fora(p, lim["piso_min"], lim["piso_max"]))
+            chave = (round(desvio, 12), round(fora(ajuste, lim["piso_min"], lim["piso_max"]), 12), abs(b - meio))
+            if melhor is None or chave < melhor[0]:
+                melhor = (chave, n, e, p)
+    if melhor is None:
+        raise ValueError("a linha de subida não comporta os degraus")
+    (desvio, _a, _d), n, e, p = melhor
+    return n, e, p, desvio <= 1e-12
+
+
+def campos_do_lancamento(edificio, nivel_inicio, nivel_fim, pe, topo, apoios=(), limites: dict | None = None) -> dict:
+    """K.10h: campos da escada lançada pelo diálogo (pavimento ou nível auxiliar onde nasce e onde morre) e pelos dois
+    cliques. A escada pertence à planta onde morre (`pavimento`, como no K.9b3: o topo no nível dela); o nível do fim
+    guarda pavimento None (a própria planta). Espelho e piso pelo conforto (`degraus_por_conforto`, K.10j): o espelho
+    fecha a subida exato e os pisos são múltiplos de 5 cm, com a sobra na última pisada (K.10l, `ajuste_piso`). Os
+    desníveis saem dos níveis (`niveis.cota`, ocorrência 1)."""
+    from dataclasses import replace
+    from estructo.modelo import niveis as nv
+    pe, topo = (float(pe[0]), float(pe[1])), (float(topo[0]), float(topo[1]))
+    if math.dist(pe, topo) <= 1e-6:
+        raise ValueError("o pé e o topo da escada precisam ser pontos distintos")
+    subidas_do_lancamento(edificio, nivel_inicio, nivel_fim)       # recusa nível invertido e subida que muda
+    dono = nivel_fim.pavimento
+    fim = replace(nivel_fim, pavimento=None)
+    plano = nv.cota_da_planta(edificio, dono, 1)
+    c_fim = nv.cota(fim, edificio, dono)
+    # nível onde nasce None = «planta de baixo» (o K.9b3: `desnivel_da_planta_abaixo`, que na planta repetida é a
+    # ocorrência de baixo dela mesma), sem vínculo
+    c_ini = plano - desnivel_da_planta_abaixo(edificio, dono) if nivel_inicio is None else nv.cota(nivel_inicio, edificio,
+                                                                                                    dono)
+    if c_ini >= c_fim - nv.TOL_COTA:
+        raise ValueError("o nível onde a escada nasce tem de ficar abaixo do nível onde ela morre")
+    subida = c_fim - c_ini
+    n, espelho, piso, _atende = degraus_por_conforto(subida, math.dist(pe, topo), limites)   # K.10j
+    return {"pavimento": dono, "pontos": [pe, topo], "nivel_inicio": nivel_inicio, "nivel_fim": fim,
+            "desnivel_inicio": round(plano - c_ini, nv.CASAS), "desnivel_fim": round(plano - c_fim, nv.CASAS),
+            "espelho": espelho, "piso": piso, "apoios": list(apoios)}
+
+
+def planta_de_baixo(edificio, pavimento_id: str) -> str:
+    """K.10h: a planta onde se clica o pé da escada que nasce na «planta de baixo»: a própria, se ela se repete (a
+    ocorrência de baixo tem os mesmos elementos); senão a de cota logo abaixo; sem planta abaixo, a própria."""
+    pav = next((p for p in edificio.pavimentos if p.id == pavimento_id), None)
+    if pav is None:
+        raise ValueError(f"planta {pavimento_id} não existe")
+    if isinstance(pav.repeticoes, int) and pav.repeticoes > 1:
+        return pav.id
+    abaixo = [p for p in edificio.pavimentos if float(p.cota) < float(pav.cota) - 1e-9]
+    return max(abaixo, key=lambda p: float(p.cota)).id if abaixo else pav.id
+
+
+FOLGA_CAIXA_ESCADA = 0.50    # m: folga em planta da caixa de corte do «Abrir em 3D» (hipótese de interface)
+TOL_ALTURA_APOIO = 0.50      # m: peça do apoio a até isto da altura da escada entra na caixa (hipótese de interface)
+
+
+def caixa_da_escada(edificio, escada_id: str, folga: float = FOLGA_CAIXA_ESCADA):
+    """K.10e: caixa (mínimo, máximo) do «Abrir em 3D»: em planta, a escada e os pilares e blocos de apoio inteiros,
+    mais a folga (vigas, lajes e muros de apoio entram só no trecho junto da escada); em z, da cota mais baixa à mais
+    alta da escada (1.ª ocorrência) e das peças dos apoios nessa altura (a viga e a laje aparecem com a altura toda).
+    None se a escada não tem sólidos."""
+    from estructo.geometria.solidos import solidos_do_elemento
+    from estructo.modelo.comandos import ComandoRecusado, localizar
+    escada = localizar(edificio, escada_id)[3]
+    pecas = [s for s in solidos_do_elemento(edificio, escada_id) if s.ocorrencia == 1]   # planta repetida: a 1.ª
+    if not pecas:
+        return None
+    xs = [q[0] for s in pecas for q in s.contorno]
+    ys = [q[1] for s in pecas for q in s.contorno]
+    zs = [z for s in pecas for z in (s.z0, s.z1)]
+    ez0, ez1 = min(zs), max(zs)
+    for a in getattr(escada, "apoios", []) or []:
+        try:
+            solidos = solidos_do_elemento(edificio, a.elemento_id)
+        except (ComandoRecusado, TypeError, ValueError, ZeroDivisionError, IndexError, AttributeError):
+            continue
+        # só as peças do apoio na altura da escada (com meio metro de tolerância): as outras ocorrências e os
+        # outros lances do pilar ficam fora
+        solidos = [s for s in solidos if s.z1 >= ez0 - TOL_ALTURA_APOIO and s.z0 <= ez1 + TOL_ALTURA_APOIO]
+        zs += [z for s in solidos for z in (s.z0, s.z1)]
+        if a.tipo in ("Pilar", "Bloco"):
+            xs += [q[0] for s in solidos for q in s.contorno]
+            ys += [q[1] for s in solidos for q in s.contorno]
+    return ((min(xs) - folga, min(ys) - folga, min(zs) - 0.05), (max(xs) + folga, max(ys) + folga, max(zs) + 0.05))
+
+
 def linhas_da_planta(e, tamanho_seta: float | None = None) -> list[tuple[tuple[float, float], tuple[float, float]]]:
     """K.9b3: o que a planta desenha dentro do contorno do lance: as divisas dos degraus (n − 2 linhas na largura) e a
     seta de subida no meio da largura, do pé ao topo, com a ponta no topo (pernas a ±30°, de um quarto da largura,
@@ -204,3 +691,46 @@ def linhas_da_planta(e, tamanho_seta: float | None = None) -> list[tuple[tuple[f
         bx, by = -(ux * c - uy * si), -(uy * c + ux * si)           # a direção de volta, girada ±30°
         saida.append(((x1, y1), (x1 + bx * perna, y1 + by * perna)))
     return saida
+
+
+def validar_apoios_escada(edificio, e, base: str) -> list:
+    """K.10b: cada apoio um `ApoioEscada` com tipo, extremo e ligação conhecidos; sem duplicata (o mesmo elemento no
+    mesmo extremo); o tipo bate com o elemento. Elemento que não existe mais (apagado depois) é só aviso: a escada não é
+    apagada em cascata e o comando que apaga não é recusado; o apoio novo num elemento inexistente o comando já recusa
+    (`comandos._preparar_niveis_e_apoios`)."""
+    from estructo.modelo import AVISO, ERRO, Problema
+    from estructo.modelo import elementos as el
+    from estructo.modelo.comandos import ComandoRecusado, localizar
+    nome = e.nome or "Escada"
+    apoios = getattr(e, "apoios", [])
+    if not isinstance(apoios, list):
+        return [Problema(ERRO, f"{base}.apoios", f"{nome}: apoios inválidos.")]
+    p: list = []
+    vistos: set = set()
+    for i, a in enumerate(apoios):
+        ba = f"{base}.apoios[{i}]"
+        if not isinstance(a, el.ApoioEscada) or not isinstance(a.elemento_id, str) or not a.elemento_id:
+            p.append(Problema(ERRO, ba, f"{nome}: apoio {i + 1} inválido."))
+            continue
+        if a.tipo not in el.TIPOS_APOIO_ESCADA:
+            p.append(Problema(ERRO, f"{ba}.tipo", f"{nome}: o tipo do apoio {i + 1} deve ser Viga, Pilar, Laje, Muro ou Bloco."))
+        if a.extremo not in el.EXTREMOS_APOIO_ESCADA:
+            p.append(Problema(ERRO, f"{ba}.extremo", f"{nome}: o extremo do apoio {i + 1} deve ser Início, Fim ou "
+                                                       "Patamar."))
+        if a.ligacao not in el.LIGACOES_APOIO_ESCADA:
+            p.append(Problema(ERRO, f"{ba}.ligacao", f"{nome}: a ligação do apoio {i + 1} deve ser Articulada ou "
+                                                       "Engastada."))
+        chave = (a.elemento_id, a.extremo)
+        if chave in vistos:
+            p.append(Problema(ERRO, ba, f"{nome}: apoio repetido (o mesmo elemento no extremo {a.extremo})."))
+        vistos.add(chave)
+        try:
+            tipo, _pav, _k, obj = localizar(edificio, a.elemento_id)
+        except ComandoRecusado:
+            p.append(Problema(AVISO, ba, f"{nome}: o elemento de apoio {i + 1} ({a.tipo}) não existe mais; escolha "
+                                         "outro apoio ou remova este."))
+            continue
+        tipo = el.tipo_de_apoio(tipo)
+        if tipo != a.tipo:
+            p.append(Problema(ERRO, f"{ba}.tipo", f"{nome}: o apoio {getattr(obj, 'nome', '')} é {tipo}, não {a.tipo}."))
+    return p

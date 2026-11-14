@@ -40,6 +40,9 @@ class Ferro:
     # esse número não sai das `externas`. None = calculado pelo `barra.comprimento` (todos os outros ferros). A
     # conferência (`relacao_ferros.conferir`) avisa quando o eixo editado se afasta do declarado.
     comprimento_cm: int | None = None
+    # Q.9b: grupos de barras da faixa (a pele do bloco tem "2x3": dois U em cada uma das 3 camadas); multiplica a
+    # faixa. A `quantidade` continua valendo só sem faixa
+    grupos: int = 1
 
 
 CAMPOS_DOS_GANCHOS = ("bitola", "aco", "pino", "uso")
@@ -79,6 +82,8 @@ def validar_ferro(f: Ferro) -> list[str]:
         erros.append("marca do ferro deve ser inteiro positivo")
     if not _inteiro_positivo(f.quantidade):
         erros.append("quantidade do ferro deve ser inteiro positivo")
+    if not _inteiro_positivo(f.grupos):
+        erros.append("grupos do ferro deve ser inteiro positivo")
     if f.tipo not in TIPOS:
         erros.append(f"tipo de ferro desconhecido ({f.tipo})")
     if f.comprimento_cm is not None and not (isinstance(f.comprimento_cm, int) and not isinstance(f.comprimento_cm, bool)
@@ -100,8 +105,9 @@ def validar_ferro(f: Ferro) -> list[str]:
 
 
 def quantidade_total(f: Ferro) -> int:
+    """Barras do ferro: as da faixa vezes os grupos (Q.9b); sem faixa, a quantidade."""
     fx = faixa_de(f)
-    return fx.quantidade if fx is not None else f.quantidade
+    return fx.quantidade * f.grupos if fx is not None else f.quantidade
 
 
 def grupo_do_vertice(f: Ferro, indice: int) -> list[int]:
@@ -311,6 +317,24 @@ def texto_faixa_familia(f: Ferro) -> str:
     return f"{fx.quantidade} N{f.marca} C/{numero_familia(fx.espacamento * 100)}"
 
 
+# Formato do escritório (modelo de armação de blocos do Eng. Rodrigo, 14/11/2026, Q.9b): ponto decimal como o TQS, a
+# chamada completa "7 N2 ø 6.3 C/20 C=223" e a faixa sem a bitola "7 N2 C/20"; grupos escritos "2x3".
+FORMATO_ESCRITORIO = "escritorio"
+
+
+def _quantidade_escritorio(f: Ferro) -> str:
+    fx = faixa_de(f)
+    if fx is not None and f.grupos > 1:
+        return f"{f.grupos}x{fx.quantidade}"
+    return str(quantidade_total(f))
+
+
+def texto_faixa_escritorio(f: Ferro) -> str:
+    from estructo.desenho.ferros import texto_bitola
+    fx = faixa_de(f)
+    return f"{_quantidade_escritorio(f)} N{f.marca} C/{texto_bitola(fx.espacamento * 100)}"
+
+
 def comprimento_cm(f: Ferro, convencao: str = "externas") -> int:
     """C do ferro em cm inteiros: o declarado pela aplicação (`Ferro.comprimento_cm`) ou o da convenção, com o meio
     centímetro subindo (D-139)."""
@@ -325,6 +349,10 @@ def texto_chamada(f: Ferro, convencao: str = "externas", formato: str = "") -> s
     chamada completa "qtd N<marca> ø <bitola> [C/<s>] C=<cm>", com vírgula."""
     from estructo.desenho.ferros import texto_bitola
     c = comprimento_cm(f, convencao)
+    if formato == FORMATO_ESCRITORIO:
+        fx = faixa_de(f)
+        s = f" C/{texto_bitola(fx.espacamento * 100)}" if fx is not None else ""
+        return f"{_quantidade_escritorio(f)} N{f.marca} ø {texto_bitola(f.bitola)}{s} C={c:d}"
     if formato == FORMATO_FAMILIA:
         fx = faixa_de(f)
         s = f" C/{numero_familia(fx.espacamento * 100)}" if fx is not None else ""
@@ -407,7 +435,8 @@ def representacao(f: Ferro, escala: float, formato: str = "") -> Representacao:
                 faixa.append(Primitiva("Círculo", [p], raio=RAIO_MARCADOR_MM * mm))
             meio = ((fx.inicio[0] + fx.fim[0]) / 2 + nrm[0] * AFASTAMENTO_TEXTO_MM * mm,
                     (fx.inicio[1] + fx.fim[1]) / 2 + nrm[1] * AFASTAMENTO_TEXTO_MM * mm)
-            textos.append(_texto(ds.texto_faixa(fx, f.marca, f.bitola), meio, ang, _altura("texto.faixa")))
+            texto = texto_faixa_escritorio(f) if formato == FORMATO_ESCRITORIO else ds.texto_faixa(fx, f.marca, f.bitola)
+            textos.append(_texto(texto, meio, ang, _altura("texto.faixa")))
     retas = [p for p in eixo if p.tipo == "Linha"]
     if retas:
         # a chamada fica no meio do trecho reto mais longo, do lado de fora do ferro: o lado oposto ao centro dos

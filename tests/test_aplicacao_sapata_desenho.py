@@ -380,23 +380,23 @@ def test_formato_da_familia_como_o_dxf_de_referencia():
 
 
 def test_tabelas_no_formato_da_familia():
+    # pedido do Eng. Rodrigo de 14/11/2026: toda tabela segue o modelo do escritório (tabela_aco), bitola com ponto
     doc = sd.documento(sp.detalhar(_ref_s1()))
     tab, res = [o.tabela for o in doc.objetos if o.tabela is not None]
     assert (tab.formato, res.formato) == ("familia", "familia")
     t = rf.desenho_do_objeto(tab, doc, doc.escala)
     textos = [x.texto for x in t.textos]
-    # cabeçalho, linha do elemento e as linhas do DXF de referência
     assert textos[:10] == ["AÇO", "POS", "BIT", "QUANT", "COMPRIMENTO", "UNIT", "TOTAL", "mm", "cm", "cm"]
-    assert textos[10:] == ["S1", "50A", "1", "12,5", "31", "276", "8556", "50A", "2", "12,5", "19", "374", "7106"]
-    # largura 62,4 mm de papel (312,1 em 1:50) e altura 21 mm (105)
+    assert textos[10:] == ["S1", "50A", "1", "12.5", "31", "276", "8556", "50A", "2", "12.5", "19", "374", "7106"]
+    # 110 mm de largura (5,5 m em 1:50); altura 13,12 + 4,38 + 2 × 3,5 = 24,5 mm (1,225 m)
     xs = [p[0] for l in t.linhas for p in l.pontos]
     ys = [p[1] for l in t.linhas for p in l.pontos]
-    assert (max(xs) - min(xs)) == pytest.approx(3.121, abs=1e-3) and (max(ys) - min(ys)) == pytest.approx(1.05)
+    assert (max(xs) - min(xs)) == pytest.approx(5.5) and (max(ys) - min(ys)) == pytest.approx(1.225)
     r = rf.desenho_do_objeto(res, doc, doc.escala)
     assert [x.texto for x in r.textos] == ["RESUMO DE AÇO", "AÇO", "BIT", "COMPR", "PESO", "mm", "m", "kgf", "50A",
-                                           "12,5", "157", "151", "Peso Total", "50A =", "151 kgf"]
+                                           "12.5", "157", "151", "Peso Total        50A =", "151 kgf"]
     ys = [p[1] for l in r.linhas for p in l.pontos]
-    assert max(ys) - min(ys) == pytest.approx(0.88)          # 88 em 1:50 no DXF
+    assert max(ys) - min(ys) == pytest.approx((4.38 + 8.75 + 3.5 + 4.38) * 0.05)
 
 
 def test_formato_da_tabela_validado_e_gravado():

@@ -7,6 +7,7 @@ from estructo.desenho import comandos_documento as cd
 from estructo.desenho import documento as dd
 from estructo.desenho import ferramentas_documento as fdoc
 from estructo.desenho import relacao_ferros as rf
+from estructo.desenho import tabela_aco as ta
 from estructo.desenho.detalhes_tipicos import Primitiva
 from estructo.desenho.ferro_desenho import Ferro
 
@@ -48,9 +49,9 @@ def test_a_tabela_sai_dos_ferros_de_agora():
     doc = _doc()
     _aplicar(doc, fdoc.nova("Tabela de ferros").clicar(doc, [], (5.0, 3.0)))
     o = _tabela(doc)
-    assert ["50A", "1", "10", "3", "200", "600"] == _corpo(doc, o)[len(rf.CABECALHO_TABELA):]
+    assert ["50A", "1", "10", "3", "200", "600"] == _corpo(doc, o)[len(ta.TEXTOS_CABECALHO):]
     _aplicar(doc, cd.editar_ferro(doc, "F", quantidade=4))
-    assert ["50A", "1", "10", "4", "200", "800"] == _corpo(doc, o)[len(rf.CABECALHO_TABELA):]
+    assert ["50A", "1", "10", "4", "200", "800"] == _corpo(doc, o)[len(ta.TEXTOS_CABECALHO):]
     # a grade começa na origem (canto de cima à esquerda)
     rep = rf.desenho_do_objeto(o.tabela, doc, doc.escala)
     assert min(p[0] for l in rep.linhas for p in l.pontos) == pytest.approx(5.0)
@@ -61,8 +62,8 @@ def test_resumo_no_documento_usa_as_perdas_do_objeto():
     doc = _doc()
     doc.objetos.append(dd.ObjetoDesenho(tabela=rf.TabelaFerros(tipo="resumo", origem=(0.0, 0.0), perdas=0.0)))
     textos = _corpo(doc, doc.objetos[-1])
-    # 6,00 m de ø10 × 0,6165 kg/m = 3,70 kg → 4 sem perdas
-    assert "Peso Total 50A = 4 kgf" in textos and "Pesos com perdas de 0,0 %" in textos
+    # 6,00 m de ø10 × 0,6165 kg/m = 3,70 kg → 4 sem perdas; no modelo do escritório o total sai em dois textos
+    assert "Peso Total        50A =" in textos and "4 kgf" in textos
 
 
 def test_gravar_e_ler_com_a_tabela():
@@ -124,11 +125,12 @@ def test_biblioteca_nao_leva_a_tabela():
 
 
 def test_caixa_da_tabela_desenhada():
-    # 2 linhas de corpo: 6 + 2 × 5 = 16 mm de altura, largura da soma das colunas; na escala 1:50, × 0,05 m/mm
+    # modelo do escritório (tabela_aco): cabeçalho de 13,12 mm e 2 linhas de 3,5 mm (sem elemento, sem a faixa do
+    # título) = 20,12 mm de altura e 110 mm de largura; na escala 1:50, × 0,05 m/mm
     doc = _doc()
     doc.objetos.append(dd.ObjetoDesenho(ferro=Ferro(pontos=[(0.0, 1.0), (1.0, 1.0)], bitola=8.0, marca=2)))
     t = rf.TabelaFerros(origem=(1.0, 2.0))
     x0, y0, x1, y1 = rf.caixa_do_objeto(t, doc, 50)
     assert (x0, y1) == pytest.approx((1.0, 2.0))
-    assert x1 - x0 == pytest.approx(sum(rf.LARGURAS_TABELA_MM) * 0.05)
-    assert y1 - y0 == pytest.approx(16 * 0.05)
+    assert x1 - x0 == pytest.approx(110.0 * 0.05)
+    assert y1 - y0 == pytest.approx(20.12 * 0.05)

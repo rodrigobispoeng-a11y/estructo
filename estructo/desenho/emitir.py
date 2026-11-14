@@ -182,3 +182,38 @@ def _emitir_memorial(projeto, edificio, folha, pasta, formatos, criterios, resul
     resultado.avisos += avisos
     resultado.arquivos.append(str(caminho))
     return True
+
+
+def memorial_da_selecao(projeto, edificio, documento_ids, caminho, data: str = "") -> list:
+    """P.9d: o memorial DETALHADO só dos elementos escolhidos (árvore, planta ou lista), fora da lista de emissão: não
+    gera revisão nem muda o edifício. Agrupamento e seções pelos critérios do memorial (P.9e). Devolve os avisos;
+    sem elemento com memória, nada é gravado."""
+    from estructo.aplicacoes import memorias as mm
+    from estructo.desenho import memorial_pdf as mp
+    ids = list(documento_ids)
+    docs = {d.id: d for d in edificio.documentos}
+    memorias, avisos = [], []
+    for i in ids:
+        doc = docs.get(i)
+        if doc is None:
+            continue
+        try:
+            m = mm.memoria_do_documento(doc)
+        except (KeyError, TypeError, ValueError) as erro:
+            avisos.append(f"{doc.nome}: memória não gerada ({erro}).")
+            continue
+        if m is None:
+            avisos.append(f"{doc.nome}: detalhe sem memória de cálculo (desenhado à mão ou de outra aplicação).")
+        else:
+            memorias.append(m)
+    if not memorias:
+        avisos.append("Nenhum elemento escolhido tem memória de cálculo.")
+        return avisos
+    o = opcoes_do_memorial(projeto, edificio)
+    titulo = memorias[0].elemento if len(memorias) == 1 else f"{len(memorias)} elementos"
+    folha = em.Folha(f"Memorial detalhado — {titulo}", em.CONTEUDO_MEMORIAL, "A4")
+    folha.data_emissao = data
+    from pathlib import Path
+    Path(caminho).parent.mkdir(parents=True, exist_ok=True)
+    mp.gerar_pdf(projeto, edificio, folha, memorias, caminho, mp.DETALHADO, o["agrupamento"], o["secoes"], avisos)
+    return avisos

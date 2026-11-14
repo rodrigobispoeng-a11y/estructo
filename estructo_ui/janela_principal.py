@@ -595,6 +595,7 @@ class JanelaPrincipal(QMainWindow):
         self.itens.itemEscolhido.connect(self.vista_principal.mostrar)
         self.itens.itemAberto.connect(self.abrir_editor)
         self.itens.verificarPedido.connect(lambda alvo: self.verificar_detalhe(alvo.ref))
+        self.itens.memorialPedido.connect(lambda alvos: self.memorial_detalhado([a.ref for a in alvos]))
         self.itens.pastaEscolhida.connect(self.selecionar_na_arvore)
         return self.itens
 
@@ -5418,6 +5419,29 @@ class JanelaPrincipal(QMainWindow):
             self._executar_dominio(vf.alterar_detalhe(edificio, doc.id, **campos))
             self.redesenhar_folhas()
         return janela
+
+    def memorial_detalhado(self, documento_ids, caminho: str | None = None) -> list | None:
+        """P.9d: o memorial detalhado dos detalhes escolhidos, em PDF (sem `caminho`, pergunta onde gravar). Não entra
+        na lista de emissão nem gera revisão."""
+        from datetime import date
+
+        from estructo.desenho import emitir as emt
+        ids = [i for i in documento_ids if i]
+        e = next((x for x in (self.projeto.edificios if self.projeto else [])
+                  if any(d.id in ids for d in x.documentos)), None)
+        if e is None:
+            return None
+        if caminho is None:
+            from PySide6.QtWidgets import QFileDialog
+            caminho, _ = QFileDialog.getSaveFileName(self, "Memorial detalhado", "Memorial detalhado.pdf",
+                                                     "PDF (*.pdf)")
+            if not caminho:
+                return None
+        avisos = emt.memorial_da_selecao(self.projeto, e, ids, caminho, date.today().strftime("%d/%m/%Y"))
+        gravou = not any(a.startswith("Nenhum elemento") for a in avisos)
+        self.statusBar().showMessage((f"Memorial detalhado gravado em {caminho}" if gravou else avisos[-1])
+                                     + (f"; {len(avisos)} aviso(s)" if gravou and avisos else ""), 8000)
+        return avisos
 
     def verificar_detalhe(self, documento_id: str) -> bool:
         """P.7j (DOC-17): marca o detalhe como verificado e detalhado (menu do detalhe na pasta ou o editor). Não mexe

@@ -941,7 +941,9 @@ dos apps da família como referência de aceite. Só DXF até o ADR da bibliotec
   - [ ] P.9c Memorial resumido do edifício: hipóteses, materiais, critérios e combinações uma vez; tabela de verificações
     por elemento, agrupada por pavimento ou por tipo; PDF no padrão `PADRAO-MEMORIAL-PDF`; formato final e parte descritiva pelo
     modelo que o Eng. Rodrigo vai fornecer (D-267, pendente)
-  - [ ] P.9d Memorial detalhado por seleção (árvore, planta ou lista), com o mesmo detalhe dos apps isolados
+  - [x] P.9d Memorial detalhado por seleção (árvore, planta ou lista), com o mesmo detalhe dos apps isolados
+    (árvore: «Memorial detalhado…» no menu do detalhe, com Ctrl/Shift para vários; `emitir.memorial_da_selecao`, fora
+    da lista de emissão e sem revisão; planta e lista entram quando tiverem seleção de detalhes)
   - [x] P.9e Critérios de Emissão do memorial (nível de detalhe padrão, seções, agrupamento, formato), pela regra do P.8
     (`memorial_nivel`, `memorial_agrupamento`, `memorial_secoes`, `memorial_formato` na categoria Emissão; padrões
     provisórios até a D-267; formato só PDF pela decisão de 14/11/2026)

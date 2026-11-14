@@ -146,11 +146,12 @@ def gerar_pdf(projeto, edificio, folha, memorias, caminho, nivel: str = RESUMIDO
     e, d, s, i = (v * MM for v in MARGENS)
     largura = A4[0] - e - d
     cabecalho = f"ESTRUTURAS | MEMORIAL DE CÁLCULO | {edificio.nome}".upper()
-    rodape = f"{dados['codigo']} · Rev. {folha.revisao:02d} · {folha.data_emissao or me.NAO_INFORMADO}"
+    rev = f"{folha.revisao:02d}" if folha.revisao >= 0 else "--"          # memorial por seleção: fora da lista
+    rodape = f"{dados['codigo']} · Rev. {rev} · {folha.data_emissao or me.NAO_INFORMADO}"
 
     h: list = [Paragraph("ESTRUTURAS / MEMORIAL DE CÁLCULO", est["topo"]), Spacer(1, 30),
                Paragraph(f"Memorial de cálculo<br/>{_e(edificio.nome)}", est["capa"]), Spacer(1, 12),
-               Paragraph(f"MEMORIAL DE CÁLCULO · REVISÃO {folha.revisao:02d} · NÍVEL {nivel.upper()}", est["topo"]),
+               Paragraph(f"MEMORIAL DE CÁLCULO · REVISÃO {rev} · NÍVEL {nivel.upper()}", est["topo"]),
                Spacer(1, 18),
                _tabela(["Identificação", "Informação"],
                        [["Obra", dados["obra"] or me.NAO_INFORMADO], ["Cliente", dados["cliente"] or me.NAO_INFORMADO],

@@ -93,6 +93,24 @@ def _corte_do_arquivo(dados: Any) -> Any:
     return {k: (tuple(v) if k in ("a", "b") and isinstance(v, list) else v) for k, v in dados.items()}
 
 
+def _documento(dados: Any, caminho: str):
+    from estructo.desenho import documento as dd
+    if not isinstance(dados, dict):
+        raise ArquivoInvalido(f"{caminho}: esperado objeto")
+    try:
+        return dd.de_dict({"formato": dd.FORMATO, "versao_formato": dd.VERSAO_FORMATO, **dados})
+    except dd.DocumentoInvalido as erro:
+        raise ArquivoInvalido(f"{caminho}: {erro}") from erro
+
+
+def _vista(dados: Any, caminho: str):
+    from estructo.modelo.emissao import VistaFolha
+    if isinstance(dados, dict):                       # pares e recorte voltam como tuplas
+        dados = {k: (tuple(v) if k in ("posicao", "origem", "recorte") and isinstance(v, list) else v)
+                 for k, v in dados.items()}
+    return _construir(VistaFolha, dados, caminho)
+
+
 def de_dicionario(dados: dict[str, Any]) -> Projeto:
     if not isinstance(dados, dict) or dados.get("formato") != FORMATO:
         raise ArquivoInvalido("não é um arquivo de projeto do Estructo")
@@ -126,6 +144,11 @@ def de_dicionario(dados: dict[str, Any]) -> Projeto:
                               for k, a in enumerate(e.get("anotacoes", []))],
                 "folhas": [_construir(Folha, f, f"edificios[{i}].folhas[{k}]")
                            for k, f in enumerate(e.get("folhas", []))],
+                # P.7a (D-262): documentos de desenho e vistas nas folhas
+                "documentos": [_documento(d, f"edificios[{i}].documentos[{k}]")
+                               for k, d in enumerate(e.get("documentos", []))],
+                "vistas_folha": [_vista(v, f"edificios[{i}].vistas_folha[{k}]")
+                                 for k, v in enumerate(e.get("vistas_folha", []))],
                 "cortes": [_construir(CortePlanta, _corte_do_arquivo(c), f"edificios[{i}].cortes[{k}]")
                            for k, c in enumerate(e.get("cortes", []))],
                 "eixos": [construir_eixo(x, lambda c, d, cam, i=i, k=k: _construir(c, d, f"edificios[{i}].eixos[{k}]"))

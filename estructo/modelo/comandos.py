@@ -36,8 +36,10 @@ LISTAS = {"Pilar": "pilares", "Viga": "vigas", "Laje": "lajes", "Abertura": "abe
           "ObjetoVolumetria": "volumetria",   # N.1: sólidos de volumetria (sem caráter estrutural)
           "Escada": "escadas",           # K.9b: lances de escada
           "BlocoEstacas": "blocos",      # Q.2b: blocos sobre estacas
-          "Muro": "muros"}               # P.6c1: muros de arrimo em L
-DO_EDIFICIO = ("Pilar", "Eixo")      # tipos guardados no edifício, não no pavimento
+          "Muro": "muros",               # P.6c1: muros de arrimo em L
+          "DocumentoDesenho": "documentos",   # P.7a (D-262): documentos do detalhamento no projeto
+          "VistaFolha": "vistas_folha"}       # P.7a: vistas dos documentos nas folhas
+DO_EDIFICIO = ("Pilar", "Eixo", "DocumentoDesenho", "VistaFolha")   # tipos guardados no edifício, não no pavimento
 
 
 class ComandoRecusado(ValueError):
@@ -1951,7 +1953,7 @@ class Historico:
 
 
 def _containers(edificio) -> list[list]:
-    listas = [edificio.pilares, edificio.eixos]
+    listas = [getattr(edificio, LISTAS[t]) for t in DO_EDIFICIO]      # pilares, eixos, documentos e vistas (P.7a)
     for pav in edificio.pavimentos:
         listas += [pav.vigas, pav.lajes, pav.aberturas, pav.bordos, pav.desenhos, pav.furos_viga, pav.volumetria,
                    pav.escadas, pav.blocos, pav.muros]

@@ -98,6 +98,7 @@ class DocumentoDesenho:
     # P.6a3a: o documento feito por uma aplicação (sapata...) guarda os dados dela, em JSON, e os IDs dos objetos que
     # ela gerou: {"tipo": "sapata", "dados": {...}, "objetos": [...]}; vazio no documento desenhado à mão
     aplicacao: dict = field(default_factory=dict)
+    revisao: int = 0                   # P.7a: contagem do histórico (H.4) quando o documento mora no projeto (D-262)
 
     @property
     def tabela_camadas(self) -> str:

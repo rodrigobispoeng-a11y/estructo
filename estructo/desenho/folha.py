@@ -1,0 +1,211 @@
+"""Folha de desenho (P.7a, proposta P.7.0 validada em 13/11/2026: D-262 a D-265). Sem Qt.
+
+A folha da lista de emissão (`modelo.emissao.Folha`) ganha conteúdo: o papel no formato da NBR 10068 com a moldura,
+o carimbo no canto inferior direito e as vistas (`VistaFolha`), cada uma apontando para um documento de desenho
+gravado no projeto (`Edificio.documentos`, D-262) numa escala e numa posição do papel. Unidades: mm de papel para a
+folha (como `modelo.pranchas`), m para o documento.
+
+Formatos (NBR 10068, série A, folha deitada): A0 1189 × 841, A1 841 × 594, A2 594 × 420, A3 420 × 297 e A4 297 × 210
+mm (o A4 deitado é hipótese, DUVIDAS D-341; a norma o prevê em pé). Margens e carimbo: os dos critérios de pranchas
+(D.2O.3; margem esquerda de 25 mm para a encadernação e 10 mm nas outras, carimbo 180 × 120 mm, D-14).
+
+Comandos (diferença e desfazer, como os elementos): `documento_no_projeto`, `inserir_vista`, `mover_vista`,
+`alterar_vista` e `apagar_vista`; apagar um documento que tem vista é recusado pela validação (a vista ficaria órfã).
+"""
+from __future__ import annotations
+
+from dataclasses import dataclass
+
+from estructo.modelo.emissao import FORMATOS_FOLHA, VistaFolha
+
+FORMATOS_MM: dict[str, tuple[float, float]] = {"A0": (1189.0, 841.0), "A1": (841.0, 594.0), "A2": (594.0, 420.0),
+                                               "A3": (420.0, 297.0), "A4": (297.0, 210.0)}
+assert set(FORMATOS_MM) == set(FORMATOS_FOLHA)
+Retangulo = tuple[float, float, float, float]      # (xmin, ymin, xmax, ymax)
+
+
+class FolhaInvalida(ValueError):
+    pass
+
+
+@dataclass(frozen=True)
+class Papel:
+    """O papel montado: tamanho, moldura (o retângulo de dentro das margens), carimbo e área útil (a moldura sem o
+    carimbo, em dois retângulos: a faixa acima do carimbo e a faixa à esquerda dele, que se sobrepõem no canto)."""
+    formato: str
+    largura: float
+    altura: float
+    moldura: Retangulo
+    carimbo: Retangulo
+    faixas_livres: tuple[Retangulo, Retangulo]
+
+
+def papel(formato: str, criterios=None) -> Papel:
+    from estructo.modelo.pranchas import CriteriosPranchas
+    if formato not in FORMATOS_MM:
+        raise FolhaInvalida(f"formato {formato!r} (um de {', '.join(FORMATOS_MM)})")
+    c = criterios or CriteriosPranchas()
+    w, h = FORMATOS_MM[formato]
+    moldura = (c.margem_esquerda, c.margem_demais, w - c.margem_demais, h - c.margem_demais)
+    if moldura[2] - moldura[0] < c.largura_selo or moldura[3] - moldura[1] < c.altura_selo:
+        raise FolhaInvalida(f"o carimbo de {c.largura_selo:g} × {c.altura_selo:g} mm não cabe na moldura do {formato}")
+    carimbo = (moldura[2] - c.largura_selo, moldura[1], moldura[2], moldura[1] + c.altura_selo)
+    acima = (moldura[0], carimbo[3], moldura[2], moldura[3])
+    esquerda = (moldura[0], moldura[1], carimbo[0], moldura[3])
+    return Papel(formato, w, h, moldura, carimbo, (acima, esquerda))
+
+
+def _referencia(doc) -> tuple[float, float]:
+    from estructo.desenho import documento as dd
+    c = dd.caixa(doc)
+    return (c[0], c[1]) if c is not None else (0.0, 0.0)
+
+
+def para_papel(vista: VistaFolha, ponto) -> tuple[float, float]:
+    """Ponto do documento (m) no papel (mm): posição + (p − origem) × 1000 / N."""
+    k = 1000.0 / vista.escala
+    return (vista.posicao[0] + (ponto[0] - vista.origem[0]) * k, vista.posicao[1] + (ponto[1] - vista.origem[1]) * k)
+
+
+def do_papel(vista: VistaFolha, ponto) -> tuple[float, float]:
+    k = vista.escala / 1000.0
+    return (vista.origem[0] + (ponto[0] - vista.posicao[0]) * k, vista.origem[1] + (ponto[1] - vista.posicao[1]) * k)
+
+
+def caixa_no_papel(vista: VistaFolha, doc) -> Retangulo | None:
+    """O retângulo (mm) que a vista ocupa: o recorte, ou a caixa do documento, levado ao papel."""
+    from estructo.desenho import documento as dd
+    r = tuple(vista.recorte) if vista.recorte else dd.caixa(doc)
+    if r is None:
+        return None
+    a, b = para_papel(vista, (r[0], r[1])), para_papel(vista, (r[2], r[3]))
+    return (a[0], a[1], b[0], b[1])
+
+
+def _dentro(r: Retangulo, de: Retangulo, tol: float = 1e-6) -> bool:
+    return r[0] >= de[0] - tol and r[1] >= de[1] - tol and r[2] <= de[2] + tol and r[3] <= de[3] + tol
+
+
+def _cruza(a: Retangulo, b: Retangulo, tol: float = 1e-6) -> bool:
+    return a[0] < b[2] - tol and b[0] < a[2] - tol and a[1] < b[3] - tol and b[1] < a[3] - tol
+
+
+def cabe(r: Retangulo, p: Papel) -> bool:
+    """O retângulo fica dentro da moldura e fora do carimbo."""
+    return _dentro(r, p.moldura) and not _cruza(r, p.carimbo)
+
+
+def problemas_da_folha(edificio, folha) -> list[str]:
+    """Avisos de montagem da folha (não bloqueiam): vista fora da moldura ou sobre o carimbo, vistas sobrepostas."""
+    docs = {d.id: d for d in edificio.documentos}
+    p = papel(folha.formato, None)
+    caixas = []
+    saida = []
+    for v in vistas_da_folha(edificio, folha.id):
+        r = caixa_no_papel(v, docs[v.documento_id]) if v.documento_id in docs else None
+        if r is None:
+            continue
+        if not cabe(r, p):
+            saida.append(f"{v.nome or 'Vista'} sai da moldura ou cobre o carimbo da folha {folha.titulo}.")
+        for nome, outra in caixas:
+            if _cruza(r, outra):
+                saida.append(f"{v.nome or 'Vista'} sobrepõe {nome} na folha {folha.titulo}.")
+        caixas.append((v.nome or "vista", r))
+    return saida
+
+
+def vistas_da_folha(edificio, folha_id: str) -> list[VistaFolha]:
+    return [v for v in edificio.vistas_folha if v.folha_id == folha_id]
+
+
+def lugar_livre(edificio, folha, largura: float, altura: float, criterios=None) -> tuple[float, float] | None:
+    """Canto inferior esquerdo (mm) do primeiro lugar livre para um retângulo de largura × altura, varrendo a área
+    útil de cima para baixo e da esquerda para a direita, com o espaçamento dos critérios entre as vistas (a
+    montagem automática pelos critérios é a P.7e). None se não couber."""
+    from estructo.modelo.pranchas import CriteriosPranchas
+    c = criterios or CriteriosPranchas()
+    p = papel(folha.formato, c)
+    docs = {d.id: d for d in edificio.documentos}
+    ocupados = []
+    for v in vistas_da_folha(edificio, folha.id):
+        r = caixa_no_papel(v, docs[v.documento_id]) if v.documento_id in docs else None
+        if r is not None:
+            ocupados.append((r[0] - c.espacamento_horizontal, r[1] - c.espacamento_vertical,
+                             r[2] + c.espacamento_horizontal, r[3] + c.espacamento_vertical))
+    x0, y0, x1, y1 = p.moldura
+    passo = 5.0
+    y = y1 - altura
+    while y >= y0 - 1e-9:
+        x = x0
+        while x + largura <= x1 + 1e-9:
+            r = (x, y, x + largura, y + altura)
+            if cabe(r, p) and not any(_cruza(r, o) for o in ocupados):
+                return (x, y)
+            x += passo
+        y -= passo
+    return None
+
+
+# --- comandos (diferença e desfazer) ---------------------------------------------------------------------------------
+def documento_no_projeto(edificio, doc):
+    """Grava um documento de desenho no projeto (D-262): o documento solto passa a morar no `.estr`."""
+    from estructo.desenho import documento as dd
+    from estructo.modelo import comandos as cm
+    erros = dd.validar(doc)
+    if erros:
+        raise cm.ComandoRecusado("; ".join(erros))
+    if any(d.id == doc.id for d in edificio.documentos):
+        raise cm.ComandoRecusado(f"o documento {doc.nome} já está no projeto")
+    return cm.criar(edificio, doc)
+
+
+def inserir_vista(edificio, folha_id: str, documento_id: str, escala: int | None = None,
+                  posicao: tuple[float, float] | None = None, criterios=None):
+    """Vista nova do documento na folha: escala do documento (ou a dada) e, sem posição, o primeiro lugar livre da
+    área útil (recusa se não couber). A origem é o canto inferior esquerdo da caixa do documento."""
+    from estructo.modelo import comandos as cm
+    folha = next((f for f in edificio.folhas if f.id == folha_id), None)
+    doc = next((d for d in edificio.documentos if d.id == documento_id), None)
+    if folha is None or doc is None:
+        raise cm.ComandoRecusado("folha ou documento que não existe")
+    escala = int(escala or doc.escala)
+    origem = _referencia(doc)
+    if posicao is None:
+        from estructo.desenho import documento as dd
+        c = dd.caixa(doc) or (0.0, 0.0, 0.0, 0.0)
+        largura, altura = (c[2] - c[0]) * 1000.0 / escala, (c[3] - c[1]) * 1000.0 / escala
+        posicao = lugar_livre(edificio, folha, largura, altura, criterios)
+        if posicao is None:
+            raise cm.ComandoRecusado(f"{doc.nome} a 1:{escala} não cabe na folha {folha.titulo}")
+    vista = VistaFolha(folha_id, documento_id, escala, (float(posicao[0]), float(posicao[1])), origem,
+                       nome=f"{doc.nome} 1:{escala}")
+    return cm.criar(edificio, vista)
+
+
+def mover_vista(edificio, vista_id: str, dx: float, dy: float):
+    from estructo.modelo import comandos as cm
+    v = cm.localizar(edificio, vista_id)[3]
+    return cm.alterar(edificio, vista_id, posicao=(v.posicao[0] + dx, v.posicao[1] + dy))
+
+
+def alterar_vista(edificio, vista_id: str, **campos):
+    """Escala, posição, origem, recorte e nome; trocar a escala mantém o centro da vista no papel."""
+    from estructo.modelo import comandos as cm
+    v = cm.localizar(edificio, vista_id)[3]
+    if "escala" in campos and "posicao" not in campos and campos["escala"] != v.escala:
+        doc = next((d for d in edificio.documentos if d.id == v.documento_id), None)
+        r = caixa_no_papel(v, doc) if doc is not None else None
+        if r is not None:
+            cx, cy = (r[0] + r[2]) / 2, (r[1] + r[3]) / 2
+            centro_doc = do_papel(v, (cx, cy))
+            k = 1000.0 / int(campos["escala"])
+            campos["posicao"] = (cx - (centro_doc[0] - v.origem[0]) * k, cy - (centro_doc[1] - v.origem[1]) * k)
+        if v.nome.endswith(f"1:{v.escala}") and "nome" not in campos:
+            campos["nome"] = v.nome[: -len(f"1:{v.escala}")] + f"1:{int(campos['escala'])}"
+    return cm.alterar(edificio, vista_id, **campos)
+
+
+def apagar_vista(edificio, vista_id: str):
+    from estructo.modelo import comandos as cm
+    return cm.apagar(edificio, [vista_id])
+

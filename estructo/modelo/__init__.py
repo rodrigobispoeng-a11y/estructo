@@ -14,7 +14,7 @@ from typing import Any
 
 from estructo.geometria.secoes import SecaoInvalida, validar_parametros
 from estructo.modelo.anotacoes import Anotacao, validar_anotacao
-from estructo.modelo.emissao import Folha, validar_folha
+from estructo.modelo.emissao import Folha, VistaFolha, validar_folha, validar_vista
 from estructo.modelo.pranchas import CriteriosPranchas, validar_criterios_pranchas
 from estructo.modelo.registro_processamento import RegistroProcessamento, validar_registro
 from estructo.modelo.vento import Vento, validar_vento
@@ -209,6 +209,10 @@ class Edificio:
     pilares: list[Pilar] = field(default_factory=list)   # pilares do edifício, com seção por planta (D.2K)
     anotacoes: list[Anotacao] = field(default_factory=list)   # anotações e compatibilização (D.2O, ANO-01/04)
     folhas: list[Folha] = field(default_factory=list)    # folhas e lista de emissão (D.2O.2, DOC-02/13)
+    # P.7a (D-262): documentos de desenho do detalhamento (estructo.desenho.documento.DocumentoDesenho) gravados no
+    # projeto, e as vistas deles nas folhas (emissao.VistaFolha); documentação, fora da assinatura do modelo
+    documentos: list = field(default_factory=list)
+    vistas_folha: list = field(default_factory=list)
     vento: Vento = field(default_factory=Vento)          # V0, S1, S2 e S3 (D.2Q); forças no G05
     empuxo: Empuxo = field(default_factory=Empuxo)       # P.6c7: solo do aterro e sobrecarga (D-270, D-193)
     processamento: RegistroProcessamento = field(default_factory=RegistroProcessamento)   # último global (D.2P)
@@ -743,6 +747,22 @@ def _validar(projeto: Projeto) -> list[Problema]:
             if isinstance(folha.pavimento_id, str) and folha.pavimento_id and folha.pavimento_id not in ids_pavimentos:
                 p.append(Problema(AVISO, f"{bf}.pavimento_id",
                                   f"{e.nome}: a folha {folha.titulo} é de uma planta que não existe mais."))
+        ids_folhas = {f.id for f in e.folhas}
+        ids_documentos = {getattr(d, "id", None) for d in e.documentos}
+        for k, d in enumerate(e.documentos):           # P.7a: documentos de desenho do projeto (D-262)
+            from estructo.desenho.documento import validar as validar_documento
+            p.extend(Problema(ERRO, f"{base}.documentos[{k}]", f"{e.nome}: documento {getattr(d, 'nome', '')}: {m}")
+                     for m in validar_documento(d))
+        for k, v in enumerate(e.vistas_folha):
+            bv = f"{base}.vistas_folha[{k}]"
+            p.extend(Problema(ERRO, bv, f"{e.nome}: {m}") for m in validar_vista(v))
+            if v.folha_id not in ids_folhas:
+                p.append(Problema(ERRO, f"{bv}.folha_id", f"{e.nome}: {v.nome or 'vista'} numa folha que não existe.",
+                                  chave=f"vista-sem-folha:{v.id}"))
+            if v.documento_id not in ids_documentos:
+                p.append(Problema(ERRO, f"{bv}.documento_id",
+                                  f"{e.nome}: {v.nome or 'vista'} de um documento que não existe.",
+                                  chave=f"vista-sem-documento:{v.id}"))
         for k, pav in enumerate(e.pavimentos):
             nomes_vigas = [v.nome for v in pav.vigas]
             for j, viga in enumerate(pav.vigas):

@@ -128,3 +128,30 @@ def test_aba_de_tensoes_em_servico(qtbot, monkeypatch):
     js.mx_serv.definir_valor(400.0)                         # muito além do serviço: barras em fyd
     js.atualizar_servico()
     assert js.servico is None or js.servico.escoou
+
+
+def test_formas_l_u_e_vazada(qtbot, monkeypatch):
+    """U.10b2c: a forma em L, em U ou vazada mostra as espessuras e a distância entre eixos e esconde as barras por face;
+    a seção é a de `secao_avulsa` (oráculos em test_pilar_arranjo_poligonal.py), com o furo desenhado."""
+    import estructo_ui.janelas.secao_obliqua as so
+    monkeypatch.setattr(so, "ATRASO_MS", 10 ** 8)
+    js = JanelaSecaoObliqua(perfil="TQS")
+    qtbot.addWidget(js)
+    js.forma.setCurrentIndex(js.forma.findData("vazada"))
+    js.b.definir_valor(0.80)
+    js.h.definir_valor(0.60)
+    js.esp_x.definir_valor(0.20)
+    js.esp_y.definir_valor(0.20)
+    js.bitola.setCurrentIndex(js.bitola.findData(10.0))
+    js.recalcular()
+    assert js.form_secao.isRowVisible(js.esp_x) and not js.form_secao.isRowVisible(js.nx)
+    d = js.dados()
+    assert (d.forma, d.esp_x, d.esp_y, d.espacamento_mm) == ("vazada", 0.20, 0.20, 0.0)
+    assert len(js.secao.furos) == 1 and len(js.secao.barras) == 14
+    js.espacamento.setValue(200)
+    assert js.dados().espacamento_mm == 200.0
+    assert [(b.x, b.y) for b in js.secao.barras] == [(b.x, b.y) for b in sa.montar_secao(js.dados()).barras]
+    js.forma.setCurrentIndex(js.forma.findData("U"))
+    assert len(js.secao.contornos[0]) == 8 and not js.secao.furos
+    js.forma.setCurrentIndex(js.forma.findData("retangular"))
+    assert js.form_secao.isRowVisible(js.nx) and not js.form_secao.isRowVisible(js.esp_x)

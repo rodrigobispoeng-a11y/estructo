@@ -10,6 +10,8 @@ incluída (Md,tot) nas seções de verificação.
 - 18.4.2.1: 10 mm ≤ φ ≤ bmín/8, bmín a menor dimensão transversal (menor largura do contorno convexo);
 - 18.4.2.2: espaçamento livre entre barras ≥ máx(20 mm, φ, 1,2·dmáx); espaçamento entre eixos de barras vizinhas no
   perímetro ≤ mín(2·bmín, 400 mm); barra em cada vértice da seção poligonal; seis barras na circular;
+  na seção não convexa ou vazada (L, U, vazadas; U.10b2c), bmín é a menor espessura (`arranjo_poligonal.menor_espessura`)
+  e as vizinhas são as consecutivas ao longo de cada contorno e de cada furo;
 - Seção 17: aproveitamento na superfície de interação com N constante (D-224) ≤ 1 em cada combinação.
 """
 from __future__ import annotations
@@ -77,6 +79,35 @@ def _vizinhas_no_perimetro(barras) -> list[tuple[int, int]]:
     return [(idx[i], idx[(i + 1) % len(idx)]) for i in range(len(idx))]
 
 
+def _vizinhas_nos_aneis(secao, barras, alcance: float) -> list[tuple[int, int]]:
+    """Seção não convexa ou vazada (U.10b2c): cada barra a até `alcance` de um anel (√2·(c + φt + φ), para alcançar
+    a barra do vértice reentrante, que fica a √2·d do vértice) fica nele, na posição do ponto mais próximo ao longo do anel; vizinhas = consecutivas em cada anel (barras mais para dentro
+    não entram)."""
+    aneis = [np.asarray(c, dtype=float) for c in list(secao.contornos) + list(secao.furos)]
+    por_anel: dict[int, list[tuple[float, int]]] = {}
+    for k, b in enumerate(barras):
+        melhor = None
+        for ia, c in enumerate(aneis):
+            pos = 0.0
+            for i in range(len(c)):
+                a, f = c[i], c[(i + 1) % len(c)]
+                t = f - a
+                L = math.hypot(*t)
+                s = min(max(float(((b.x, b.y) - a) @ t) / (L * L), 0.0), 1.0)
+                dist = math.hypot(b.x - (a[0] + s * t[0]), b.y - (a[1] + s * t[1]))
+                if melhor is None or dist < melhor[0] - 1e-12:
+                    melhor = (dist, ia, pos + s * L)
+                pos += L
+        if melhor is not None and melhor[0] <= alcance + 1e-9:
+            por_anel.setdefault(melhor[1], []).append((melhor[2], k))
+    pares = []
+    for lista in por_anel.values():
+        idx = [k for _, k in sorted(lista)]
+        if len(idx) >= 2:
+            pares += [(idx[i], idx[(i + 1) % len(idx)]) for i in range(len(idx) if len(idx) > 2 else 1)]
+    return pares
+
+
 def verificar_arranjo(secao, esforcos, *, dmax_agregado_mm: float = 19.0, emenda_traspasse: bool = False,
                       circular: bool = False, cobrimento: float = 0.03, estribo_mm: float = 5.0,
                       tol_vertice: float | None = None, aproveitamento: bool = True,
@@ -94,17 +125,20 @@ def verificar_arranjo(secao, esforcos, *, dmax_agregado_mm: float = 19.0, emenda
     barras = list(secao.barras)
     if not barras:
         raise ValueError("seção sem barras")
-    # bmín e as vizinhas valem para seção convexa e cheia; L, U e vazadas (bmín por perna) ficam para o U.10b
-    if secao.furos or len(secao.contornos) != 1:
-        raise ValueError("verificação do arranjo só para seção cheia de um contorno (vazadas no U.10b)")
+    # seção convexa e cheia: bmín = menor largura do contorno convexo e vizinhas no contorno convexo das barras (U.10a);
+    # L, U, vazadas e outras não convexas (U.10b2c): bmín = menor espessura e vizinhas ao longo de cada anel
     casco = _casco(secao.extremos())
     x, y = casco[:, 0], casco[:, 1]
-    if 0.5 * float(np.sum(x * np.roll(y, -1) - np.roll(x, -1) * y)) > secao.area * (1.0 + 1e-9):
-        raise ValueError("verificação do arranjo só para seção convexa (L, U e outras no U.10b)")
+    convexa = (not secao.furos and len(secao.contornos) == 1
+               and 0.5 * float(np.sum(x * np.roll(y, -1) - np.roll(x, -1) * y)) <= secao.area * (1.0 + 1e-9))
     ac = secao.area
     as_ = secao.area_aco
     fyd = min(b.aco.fyd for b in barras)
-    bmin = menor_dimensao(secao)
+    if convexa:
+        bmin = menor_dimensao(secao)
+    else:
+        from estructo.pilares.arranjo_poligonal import menor_espessura
+        bmin = menor_espessura(secao)
     phi_max = max(b.bitola_mm for b in barras)
     phi_min = min(b.bitola_mm for b in barras)
     out = []
@@ -136,8 +170,10 @@ def verificar_arranjo(secao, esforcos, *, dmax_agregado_mm: float = 19.0, emenda
                                f"menor espaçamento livre {livre_min:.1f} mm ≥ máx(20; φ; 1,2·dmáx) = {lim:.1f} mm"))
     # espaçamento máximo entre eixos de barras vizinhas no perímetro
     if len(barras) >= 2:
-        smax = max(math.hypot(barras[i].x - barras[j].x, barras[i].y - barras[j].y)
-                   for i, j in _vizinhas_no_perimetro(barras)) * 1000.0
+        pares = (_vizinhas_no_perimetro(barras) if convexa
+                 else _vizinhas_nos_aneis(secao, barras, math.sqrt(2.0) * (cobrimento + (estribo_mm + phi_max) / 1000.0)))
+        smax = max((math.hypot(barras[i].x - barras[j].x, barras[i].y - barras[j].y) for i, j in pares),
+                   default=0.0) * 1000.0
         lim = min(2.0 * bmin * 1000.0, 400.0)
         out.append(Verificacao("18.4.2.2 (eixos máx)", smax <= lim + 1e-9, smax, lim,
                                f"maior distância entre eixos de barras vizinhas {smax:.0f} mm ≤ mín(2·bmín; 400) = "
@@ -149,7 +185,7 @@ def verificar_arranjo(secao, esforcos, *, dmax_agregado_mm: float = 19.0, emenda
         tol = (fator_vertice * math.sqrt(2.0) * (cobrimento + (estribo_mm + phi_max / 2.0) / 1000.0)
                if tol_vertice is None else tol_vertice)
         xy = np.array([(b.x, b.y) for b in barras])
-        vert = [v for c in secao.contornos for v in c]
+        vert = [v for c in list(secao.contornos) + list(secao.furos) for v in c]     # furos: face interna (U.10b2c)
         sem = [v for v in vert if float(np.min(np.hypot(xy[:, 0] - v[0], xy[:, 1] - v[1]))) > tol]
         out.append(Verificacao("18.4.2.2 (vértices)", not sem, len(vert) - len(sem), len(vert),
                                f"{len(vert) - len(sem)} de {len(vert)} vértices com barra a até {tol * 1000:.0f} mm"))

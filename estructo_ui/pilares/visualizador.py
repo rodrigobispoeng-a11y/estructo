@@ -164,7 +164,14 @@ class VisualizadorInteracao(QWidget):
         rho = s.area_aco / s.area
         fis = sorted({bb.bitola_mm for bb in s.barras})
         circular = len(s.contornos) == 1 and len(s.contornos[0]) >= 16 and abs(b - h) < 1e-9 and not s.furos
-        forma = f"Seção circular Ø {b * 100:.0f} cm" if circular else f"Seção {b * 100:.0f} × {h * 100:.0f} cm"
+        if circular:
+            forma = f"Seção circular Ø {b * 100:.0f} cm"
+        elif s.furos:
+            forma = f"Seção vazada {b * 100:.0f} × {h * 100:.0f} cm"
+        elif len(s.contornos) == 1 and len(s.contornos[0]) == 4:
+            forma = f"Seção {b * 100:.0f} × {h * 100:.0f} cm"
+        else:
+            forma = f"Seção poligonal na caixa {b * 100:.0f} × {h * 100:.0f} cm"
         return (f"{forma}, C{s.concreto.fck:g}<br>"
                 f"{len(s.barras)} barras φ {', '.join(f'{f:g}' for f in fis)} mm<br>"
                 f"As = {_fmt(s.area_aco * 1e4)} cm², ρ = {_fmt(rho * 100)} %")

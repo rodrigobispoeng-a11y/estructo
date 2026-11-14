@@ -22,6 +22,8 @@ FAIXAS = {
     "espacamento_horizontal": (0.0, 200.0), "espacamento_vertical": (0.0, 200.0),
     "acrescimo_peso": (0.0, 50.0), "acrescimo_peso_protensao": (0.0, 50.0),
     "altura_texto_carimbo": (1.0, 10.0), "altura_titulo_carimbo": (1.0, 15.0),
+    "largura_notas": (0.0, 400.0), "largura_corte": (0.0, 400.0), "altura_corte": (0.0, 400.0),
+    "altura_detalhes_tipicos": (0.0, 300.0),
 }
 # P.7b: campos que o modelo do código da folha pode usar (`modelo_codigo`, formatação do Python)
 CAMPOS_CODIGO = {"disciplina": "EST", "pavimento": "TER", "numero": 1, "total": 1, "formato": "A1"}
@@ -65,6 +67,16 @@ class CriteriosPranchas:
     altura_titulo_carimbo: float = 3.5    # mm, título da folha
     disciplina_codigo: str = "EST"
     modelo_codigo: str = "{disciplina}-{pavimento}-{numero:02d}"
+    # áreas reservadas da folha (pedido do Eng. Rodrigo, 14/11/2026 02h07 UTC, croqui sobre a folha A1): notas na
+    # coluna acima do carimbo, até o topo da moldura; corte esquemático à esquerda do carimbo, no pé da folha;
+    # detalhes típicos na faixa do pé, da margem esquerda até o corte. Medidas iniciais tiradas do croqui (hipótese)
+    reservar_notas: bool = True
+    largura_notas: float = 180.0          # mm (a largura do carimbo)
+    reservar_corte: bool = True
+    largura_corte: float = 90.0           # mm
+    altura_corte: float = 150.0           # mm
+    reservar_detalhes_tipicos: bool = True
+    altura_detalhes_tipicos: float = 100.0  # mm
 
 
 def _numero(v) -> bool:

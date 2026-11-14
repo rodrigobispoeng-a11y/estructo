@@ -51,7 +51,7 @@ def test_campos_do_carimbo():
     assert cb.dados_do_carimbo(projeto, ed, f2)["fck"] == "fck = 35 MPa"
     emitir(f1, "14/11/2026")
     d1 = cb.dados_do_carimbo(projeto, ed, f1)
-    assert (d1["revisao"], d1["data"]) == ("R00", "14/11/2026") and d1["revisoes"] == [("R00", "14/11/2026", "Emissão")]
+    assert (d1["revisao"], d1["data"]) == ("R00", "14/11/2026") and d1["revisoes"] == [("R00", "14/11/2026", "Emissão inicial da prancha")]
 
 
 def test_escala_unica_ou_indicada():

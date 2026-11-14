@@ -39,6 +39,10 @@ ROTULOS = {
     "Representar a curvatura das armaduras", "acrescimo_peso_protensao": "Acréscimo no peso do aço de protensão",
     "altura_texto_carimbo": "Altura do texto", "altura_titulo_carimbo": "Altura do título",
     "disciplina_codigo": "Disciplina no código", "modelo_codigo": "Modelo do código da folha",
+    "reservar_notas": "Reservar a coluna de notas (acima do carimbo)", "largura_notas": "Largura das notas",
+    "reservar_corte": "Reservar o corte esquemático (à esquerda do carimbo)", "largura_corte": "Largura do corte",
+    "altura_corte": "Altura do corte", "reservar_detalhes_tipicos": "Reservar a faixa de detalhes típicos (no pé)",
+    "altura_detalhes_tipicos": "Altura dos detalhes típicos",
 }
 OPCOES = {"formato": FORMATOS_FOLHA, "formato_caderno": FORMATOS_FOLHA, "ordenacao": ORDENACOES,
           "tipo_relacao": TIPOS_RELACAO, "apresentacao_resumo": APRESENTACOES_RESUMO}
@@ -51,6 +55,8 @@ GRUPOS = (
     ("Resumo do aço", ("apresentacao_resumo", "acrescimo_peso", "so_resumo", "comprimento_unitario")),
     ("Representação e protensão", ("representar_curvatura", "acrescimo_peso_protensao")),
     ("Carimbo (provisório)", ("altura_texto_carimbo", "altura_titulo_carimbo", "disciplina_codigo", "modelo_codigo")),
+    ("Áreas reservadas da folha", ("reservar_notas", "largura_notas", "reservar_corte", "largura_corte",
+                                   "altura_corte", "reservar_detalhes_tipicos", "altura_detalhes_tipicos")),
 )
 
 
@@ -104,6 +110,8 @@ class JanelaCriteriosPranchas(QDialog):
         self.barra.aplicar.connect(self.accept)
         self.barra.cancelar.connect(self.reject)
         self.campos["caderno"].toggled.connect(lambda *_: self._atualizar())
+        for chave in ("reservar_notas", "reservar_corte", "reservar_detalhes_tipicos"):
+            self.campos[chave].toggled.connect(lambda *_: self._atualizar())
         self._atualizar()
 
     def _criar_campo(self, chave: str, tipo: str, valor) -> QWidget:
@@ -163,6 +171,10 @@ class JanelaCriteriosPranchas(QDialog):
         caderno = self.campos["caderno"].isChecked()
         for chave in ("formato_caderno", "permitir_reducao_escala"):
             self.campos[chave].setEnabled(caderno)
+        for chave, medidas in (("reservar_notas", ("largura_notas",)), ("reservar_corte", ("largura_corte", "altura_corte")),
+                               ("reservar_detalhes_tipicos", ("altura_detalhes_tipicos",))):
+            for medida in medidas:
+                self.campos[medida].setEnabled(self.campos[chave].isChecked())
         erros = validar_criterios_pranchas(self.criterios())
         alterado = self.alterado()
         self.barra.botao_aplicar.setEnabled(alterado and not erros)

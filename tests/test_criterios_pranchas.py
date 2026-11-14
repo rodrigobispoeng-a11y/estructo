@@ -24,7 +24,10 @@ PEDIDOS = {"formato", "largura_selo", "altura_selo", "margem_esquerda", "margem_
            "relacao_por_prancha", "apresentacao_resumo", "acrescimo_peso", "so_resumo", "comprimento_unitario",
            "representar_curvatura", "acrescimo_peso_protensao", "largura_campo_pecas",
            # carimbo por campos (P.7b, D-263)
-           "altura_texto_carimbo", "altura_titulo_carimbo", "disciplina_codigo", "modelo_codigo"}
+           "altura_texto_carimbo", "altura_titulo_carimbo", "disciplina_codigo", "modelo_codigo",
+           # áreas reservadas da folha (pedido de 14/11/2026)
+           "reservar_notas", "largura_notas", "reservar_corte", "largura_corte", "altura_corte",
+           "reservar_detalhes_tipicos", "altura_detalhes_tipicos"}
 
 
 def test_todos_os_itens_do_doc05():

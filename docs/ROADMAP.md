@@ -787,9 +787,9 @@ dos apps da família como referência de aceite. Só DXF até o ADR da bibliotec
   - [x] P.7.0 [validação] Proposta em `docs/desenho/PROPOSTA-PRANCHAS-P7.md` (D-262 a D-265). VALIDADO por Eng.
     Rodrigo em 13/11/2026 (23h13 de 12/11 em Cuiabá): detalhes gravados no projeto com vistas vivas na folha, carimbo
     provisório por campos (D-14), saída DXF e PDF pelo reportlab, relação do aço por elemento sem renumerar
-  - [ ] P.7a Folha: formatos A0–A4, moldura, margens e área útil; vistas (documento, escala, posição, recorte);
+  - [x] P.7a Folha: formatos A0–A4, moldura, margens e área útil; vistas (documento, escala, posição, recorte);
     documentos do detalhamento no projeto, com comandos e desfazer
-  - [ ] P.7b Carimbo por campos (provisório, D-14), «folha n de N», código pela nomenclatura, escala «indicada»
+  - [x] P.7b Carimbo por campos (provisório, D-14), «folha n de N», código pela nomenclatura, escala «indicada»
   - [ ] P.7c Editor de folhas: aplicação `prancha`, arrastar detalhe para a folha, mover vista, duplo clique abre o detalhe
   - [ ] P.7d Relação e resumo do aço da prancha a partir dos detalhes nela
   - [ ] P.7e Montagem automática pelos critérios da D.2O.3 (empacotamento, ordenação, caderno)
@@ -1130,9 +1130,14 @@ Começa com esforços digitados. Dúvidas D-220 a D-239 e D-300 a D-319. Exemplo
     visual): modo envoltória (opaca, cores por N com o critério `pilares_mapa_cores_superficie`, malha branca) e modo
     combinação (translúcida, cortes Mx-My no N, N-Mx e N-My preenchidos), eixos em setas coloridas e cubo de
     orientação (capturas U.12g-superficie-envoltoria.png e U.12g-superficie-combinacao.png)
-  - [ ] U.12f Calculadora de seção à flexão composta oblíqua (pedido de 13/11): U.12f1 seção avulsa retangular ou
-    circular com barras por número ou tabela, curva resistente no N e superfície; U.12f2 diagrama N, M, 1/r com
-    0,85fcd, 1,10fcd e rigidez secante (15.3.1); U.12f3 tensões nas barras em serviço (estádio II, 17.3.3)
+  - [ ] U.12f Calculadora de seção à flexão composta oblíqua (pedido de 13/11)
+    - [x] U.12f1 Seção avulsa retangular ou circular com barras por número ou tabela de coordenadas, desenho da
+      seção numerada, N resistente e aproveitamento, e o visualizador do pilar (superfície, curvas Mx-My e N-M) com
+      a solicitação (`estructo/pilares/secao_avulsa.py`, `estructo_ui/janelas/secao_obliqua.py`, botão
+      `calculadora.secao_obliqua`; integração do concreto vetorizada, mesma conta, ~10× mais rápida na circular;
+      capturas U.12f1-secao-obliqua.png e U.12f1-secao-retangular.png)
+    - [ ] U.12f2 Diagrama N, M, 1/r com 0,85fcd, 1,10fcd e rigidez secante (15.3.1)
+    - [ ] U.12f3 Tensões nas barras em serviço (estádio II, 17.3.3)
   - [ ] U.12c Lâminas em cores (depois do U.11a) e quadro de métodos
 - [x] U.12h Avisos dos pilares na Central de avisos e erros (P.13): `pilares.avisos.avisos_de_pilares`, PIL-01
   (13.2.3), PIL-02 (λ > 200), PIL-03 (sem arranjo), PIL-04 (lance não atende: bielas, estribo, torção) e PIL-09 (outro

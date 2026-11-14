@@ -5179,6 +5179,16 @@ class JanelaPrincipal(QMainWindow):
         janela.raise_()
         janela.activateWindow()
 
+    def abrir_secao_obliqua(self) -> None:
+        """U.12f1: seção avulsa à flexão composta oblíqua (retangular ou circular); janela não modal, uma só."""
+        from estructo_ui.janelas.secao_obliqua import JanelaSecaoObliqua
+        janela = getattr(self, "_secao_obliqua", None)
+        if janela is None:
+            janela = self._secao_obliqua = JanelaSecaoObliqua(self)
+        janela.show()
+        janela.raise_()
+        janela.activateWindow()
+
     def editar_unidades(self) -> None:
         """Unidades do projeto por categoria, com casas decimais (D.2G)."""
         if self.projeto is None:
@@ -5911,6 +5921,7 @@ class JanelaPrincipal(QMainWindow):
         r.definir_acao("projeto.criterios_alterados", lambda: self.editar_criterios(so_alterados=True))
         r.definir_acao("calculadora.viga", self.abrir_calculadora_viga)                 # V.13b (D-289)
         r.definir_acao("calculadora.pilar", self.abrir_calculadora_pilar)               # U.12e
+        r.definir_acao("calculadora.secao_obliqua", self.abrir_secao_obliqua)          # U.12f1
         self.ribbon.criteriosPedidos.connect(self.editar_criterios)
         r.definir_acao("programa.configuracoes", self.abrir_configuracoes)
         r.definir_acao("programa.camadas", self.editar_camadas)

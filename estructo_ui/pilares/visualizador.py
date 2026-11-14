@@ -163,7 +163,9 @@ class VisualizadorInteracao(QWidget):
         h = float(ext[:, 1].max() - ext[:, 1].min())
         rho = s.area_aco / s.area
         fis = sorted({bb.bitola_mm for bb in s.barras})
-        return (f"Seção {b * 100:.0f} × {h * 100:.0f} cm, C{s.concreto.fck:g}<br>"
+        circular = len(s.contornos) == 1 and len(s.contornos[0]) >= 16 and abs(b - h) < 1e-9 and not s.furos
+        forma = f"Seção circular Ø {b * 100:.0f} cm" if circular else f"Seção {b * 100:.0f} × {h * 100:.0f} cm"
+        return (f"{forma}, C{s.concreto.fck:g}<br>"
                 f"{len(s.barras)} barras φ {', '.join(f'{f:g}' for f in fis)} mm<br>"
                 f"As = {_fmt(s.area_aco * 1e4)} cm², ρ = {_fmt(rho * 100)} %")
 

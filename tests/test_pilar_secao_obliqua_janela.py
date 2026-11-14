@@ -1,0 +1,77 @@
+"""U.12f1: janela da seção à flexão composta oblíqua (aba Calculadora). O cálculo é o de `pilares.secao_avulsa`
+(oráculos em test_pilar_secao_avulsa.py) e do núcleo de seção; aqui se confere a ligação: o botão abre a janela, os
+campos em cm e tf chegam ao núcleo em m e kN, a tabela substitui as barras por número e o visualizador recebe a seção."""
+from __future__ import annotations
+
+import pytest
+
+from estructo import unidades as u
+from estructo.pilares import secao_avulsa as sa
+from estructo_ui.janela_principal import JanelaPrincipal
+from estructo_ui.janelas.secao_obliqua import JanelaSecaoObliqua
+
+
+def test_botao_abre_a_janela(qtbot):
+    j = JanelaPrincipal()
+    qtbot.addWidget(j)
+    j.registro.executar("calculadora.secao_obliqua")
+    js = j.findChild(JanelaSecaoObliqua, "janelaSecaoObliqua")
+    assert js is not None and js.isVisible()
+    j.registro.executar("calculadora.secao_obliqua")
+    assert len(j.findChildren(JanelaSecaoObliqua)) == 1
+
+
+def test_circular_tabela_e_visualizador(qtbot, monkeypatch):
+    import estructo_ui.janelas.secao_obliqua as so
+    monkeypatch.setattr(so, "ATRASO_MS", 10 ** 8)          # o visualizador só quando o teste pede
+    js = JanelaSecaoObliqua(perfil="TQS")
+    qtbot.addWidget(js)
+    assert js.nsd.unidade == u.unidade_de_apresentacao("forca", "TQS") == "tf"
+    js.forma.setCurrentIndex(js.forma.findData("circular"))
+    js.diametro.definir_valor(0.50)
+    js.cobrimento.definir_valor(0.045)
+    js.bitola.setCurrentIndex(js.bitola.findData(20.0))
+    js.estribo.setCurrentIndex(js.estribo.findData(6.3))
+    js.nb.setValue(13)
+    d = js.dados()
+    assert (d.forma, d.diametro, d.cobrimento, d.n_barras, d.bitola_mm, d.estribo_mm) == ("circular", 0.50, 0.045,
+                                                                                          13, 20.0, 6.3)
+    esperado = sa.montar_secao(d)
+    assert [(b.x, b.y) for b in js.secao.barras] == [(b.x, b.y) for b in esperado.barras]
+    assert "13 barras" in js.saida.text() and "Atende" in js.saida.text()
+    js.copiar_para_tabela()
+    assert js.usar_tabela.isChecked() and js.tabela.rowCount() == 13
+    js.tabela.item(0, 2).setText("25")                     # 1ª barra vira φ 25 pela tabela
+    assert js.secao.barras[0].bitola_mm == 25.0 and js.secao.barras[1].bitola_mm == 20.0
+    assert js.secao.barras[0].x == pytest.approx(esperado.barras[0].x, abs=1e-4)   # tabela em cm com 2 casas
+    js.atualizar_interacao()
+    assert js.visualizador is not None and js.visualizador.secao is js.secao
+    js.tabela.item(0, 0).setText("40")                     # x = 40 cm, fora do círculo de raio 25 cm
+    assert js.secao is None and "fora da seção" in js.saida.text()
+    js.atualizar_interacao()
+    assert js.visualizador is None
+
+
+def test_sinal_de_mx_na_convencao_da_tela(qtbot, monkeypatch):
+    """Tela: Mx > 0 comprime o lado −y (contrato dos pilares, como a calculadora de pilar); núcleo: +Mx comprime o +y.
+    Seção 20 × 50 assimétrica pela tabela (2 φ 20 em y = +20 cm, 2 φ 10 em y = −20 cm), N = 300 kN: o Mx = +60 da tela
+    é o Mx = −60 do núcleo, que comprime o lado das barras finas e tracciona as grossas."""
+    import estructo_ui.janelas.secao_obliqua as so
+    monkeypatch.setattr(so, "ATRASO_MS", 10 ** 8)
+    js = JanelaSecaoObliqua(perfil="SI")
+    qtbot.addWidget(js)
+    js.b.definir_valor(0.20)
+    js.h.definir_valor(0.50)
+    js.tabela.setRowCount(0)
+    for x, y, phi in ((-0.06, 0.20, 20.0), (0.06, 0.20, 20.0), (-0.06, -0.20, 10.0), (0.06, -0.20, 10.0)):
+        js._linha_tabela(x, y, phi, recalcular=False)
+    js.usar_tabela.setChecked(True)
+    js.nsd.definir_valor(300.0)
+    js.msdx.definir_valor(60.0)
+    js.msdy.definir_valor(0.0)
+    js.recalcular()
+    assert js.solicitacao() == (300.0, -60.0, 0.0)
+    nucleo_neg = sa.resumo(js.secao, (300.0, -60.0, 0.0)).aproveitamento
+    nucleo_pos = sa.resumo(js.secao, (300.0, 60.0, 0.0)).aproveitamento
+    assert abs(nucleo_neg - nucleo_pos) > 0.05                   # a assimetria aparece
+    assert f"= {nucleo_neg:.3f}".replace(".", ",") in js.saida.text()

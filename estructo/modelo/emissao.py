@@ -36,6 +36,44 @@ class Folha:
         return "—" if self.revisao < 0 else f"R{self.revisao:02d}"
 
 
+@dataclass
+class VistaFolha:
+    """P.7a (D-262): uma vista na folha, viva: aponta para um documento de desenho do edifício (`Edificio.documentos`)
+    e diz em que escala e onde do papel ele aparece. O ponto `origem` do documento (m) cai em `posicao` (mm de papel,
+    a partir do canto inferior esquerdo da folha); `recorte` (xmin, ymin, xmax, ymax em m do documento) limita o que
+    aparece, vazio = o documento todo. Editar o documento muda a folha sem refazer a vista."""
+    folha_id: str = ""
+    documento_id: str = ""
+    escala: int = 50                       # 1:N
+    posicao: tuple[float, float] = (0.0, 0.0)     # mm de papel
+    origem: tuple[float, float] = (0.0, 0.0)      # m, no documento
+    recorte: tuple = ()                    # () ou (xmin, ymin, xmax, ymax) em m do documento
+    nome: str = ""
+    id: str = field(default_factory=_novo_id)
+    revisao: int = 0                       # contagem do histórico (H.4), não a revisão da emissão
+
+
+ESCALA_MINIMA, ESCALA_MAXIMA = 1, 10000
+
+
+def validar_vista(v: VistaFolha) -> list[str]:
+    nome = v.nome or "Vista"
+    erros = []
+    if not isinstance(v.escala, int) or isinstance(v.escala, bool) or not ESCALA_MINIMA <= v.escala <= ESCALA_MAXIMA:
+        erros.append(f"{nome}: escala 1:{v.escala} fora de 1:{ESCALA_MINIMA} a 1:{ESCALA_MAXIMA}.")
+    for campo in ("posicao", "origem"):
+        par = getattr(v, campo)
+        if not (isinstance(par, (tuple, list)) and len(par) == 2
+                and all(isinstance(c, (int, float)) and not isinstance(c, bool) and c == c and abs(c) < 1e9
+                        for c in par)):
+            erros.append(f"{nome}: {campo} deve ser um par de números.")
+    r = v.recorte
+    if r and not (isinstance(r, (tuple, list)) and len(r) == 4 and all(isinstance(c, (int, float)) for c in r)
+                  and r[0] < r[2] and r[1] < r[3]):
+        erros.append(f"{nome}: recorte deve ser (xmin, ymin, xmax, ymax) com o mínimo menor que o máximo.")
+    return erros
+
+
 def validar_folha(f: Folha) -> list[str]:
     textos = ("titulo", "conteudo", "formato", "pavimento_id", "status", "data_emissao")
     errados = [c for c in textos if not isinstance(getattr(f, c), str)]

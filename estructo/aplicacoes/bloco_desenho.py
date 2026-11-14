@@ -1,0 +1,323 @@
+"""Q.9b: documento de desenho da armação do bloco sobre estacas, no modelo do escritório. Sem Qt.
+
+O arranjo é o do modelo de armação de blocos enviado pelo Eng. Rodrigo em 14/11/2026 (DXF guardado só na pasta privada
+do projeto, nunca no repositório):
+- título com o nome do bloco e "(ESCALA 1:25)"; "PLANTA" em cima;
+- planta: forma, pilar, estacas com o eixo em cruz, as faixas de distribuição das malhas fora da forma (paralelas a y
+  em cima, paralelas a x à esquerda; a superior mais perto da forma, a inferior por fora), as cotas totais e as
+  marcas dos cortes A e B; à direita da planta, a dobra da pele;
+- CORTE A-A (ao longo de x) e CORTE B-B (ao longo de y) lado a lado, embaixo da planta: forma, toco do pilar, cabeças
+  das estacas, malhas em vista (U) e cortadas (pontos), pele cortada nas faces, faixa da pele (2x3 N1 C/20) à esquerda,
+  cotas da altura e do embutimento à direita, do pilar em cima e das estacas embaixo;
+- dobras: embaixo do A-A, a malha superior paralela a x e a inferior; embaixo do B-B, a superior paralela a y e a
+  inferior; à direita, o arranque (reto, em pé) e o estribo do arranque;
+- sem tabela de ferros e sem notas no detalhe: a tabela é a geral da folha (decisão do Eng. Rodrigo, 14/11/2026).
+
+Cada posição é um `Ferro` (as tabelas, o resumo e a conferência saem dos ferros, como em todo documento da Fase P), com
+o comprimento declarado pela solução de barras (`blocos.armacao`, regras do modelo, D-249) e a faixa de distribuição
+na planta (ou no corte, para a pele). Textos no formato do escritório (`ferro_desenho.FORMATO_ESCRITORIO`): ponto
+decimal e chamada completa. Coordenadas em m, origem no centro do bloco em planta.
+
+Níveis pelas camadas do modelo (os nomes COTAS e VIGAS vêm da tabela de conversão do escritório na exportação):
+216 forma, 220 barras em vista e ferros, 221 cotas e faixas, 222 título, 224 barras cortadas, 225 marcas de corte,
+226 círculos das barras cortadas, 231 estacas.
+"""
+from __future__ import annotations
+
+import math
+
+from estructo.aplicacoes import sapata_desenho as sd
+from estructo.desenho import documento as dd
+from estructo.desenho import tipos_ferro as tf
+from estructo.desenho.ferro_desenho import FORMATO_ESCRITORIO, Ferro
+from estructo.fundacoes.blocos import armacao as ar
+from estructo.fundacoes.blocos.contrato import Bloco
+
+N_FORMA, N_FERRO, N_COTA, N_TITULO = 216, 220, 221, 222
+N_BARRA_CORTE, N_CORTE, N_CIRCULO, N_ESTACA = 224, 225, 226, 231
+NIVEIS = ((N_FORMA, "Forma"), (N_FERRO, "Armaduras"), (N_COTA, "Cotas"), (N_TITULO, "Título"),
+          (N_BARRA_CORTE, "Barras cortadas"), (N_CORTE, "Marcas de corte"), (N_CIRCULO, "Círculos das barras"),
+          (N_ESTACA, "Estacas"))
+ESCALA = 25
+NOME_MM, TITULO_MM, TEXTO_MM = 4.0, 3.0, 2.0      # modelo: 10, 7,5 e 5 cm de texto em 1:25
+VAO = 4.0                                         # t entre as vistas
+TOCO = 0.8                                        # do pilar no corte, em h
+
+
+def _u(reto: float, perna: float, para_cima: bool) -> list:
+    """Eixo do U (m) com a base em y = 0 e a ponta esquerda em x = 0."""
+    s = 1.0 if para_cima else -1.0
+    return [(0.0, s * perna), (0.0, 0.0), (reto, 0.0), (reto, s * perna)]
+
+
+def _caixa_bloco(bloco: Bloco) -> tuple:
+    xs = [p[0] for p in bloco.contorno]
+    ys = [p[1] for p in bloco.contorno]
+    return min(xs), min(ys), max(xs), max(ys)
+
+
+class _Desenho:
+    def __init__(self, bloco: Bloco, arm: ar.ArmacaoBloco, escala: int):
+        self.b, self.arm = bloco, arm
+        self.f = sd._Folha(escala)
+        self.t = self.f.t
+        self.pecas = {p.familia: p for p in arm.pecas}
+        self.ferros: dict[str, Ferro] = {}
+
+    # ------------------------------------------------------------------ planta
+    def planta(self) -> None:
+        f, t, b = self.f, self.t, self.b
+        x0, y0, x1, y1 = _caixa_bloco(b)
+        f.prim(N_FORMA, "Polilinha", list(b.contorno), fechada=True)
+        for p in b.pilares:
+            f.prim(N_FORMA, "Polilinha", p.contorno(), fechada=True)
+        for e in b.estacas:
+            r = e.diametro / 2
+            f.prim(N_ESTACA, "Círculo", [(e.x, e.y)], raio=r)
+            f.prim(N_ESTACA, "Linha", [(e.x - 0.3 * r, e.y), (e.x + 1.3 * r, e.y)])
+            f.prim(N_ESTACA, "Linha", [(e.x, e.y + 0.3 * r), (e.x, e.y - 1.3 * r)])
+        f.cota((x0, y0), (x1, y0), (0.0, -1.0), 1.6 * t, x1 - x0)
+        f.cota((x1, y0), (x1, y1), (1.0, 0.0), 1.6 * t, y1 - y0)
+        self._faixas_planta(x0, y0, x1, y1)
+        self._marcas(x0, y0, x1, y1)
+
+    def _faixa(self, peca: ar.Peca, eixo: str, fora: float, x0, y0, x1, y1) -> list:
+        """[início, fim, s, n] da faixa na planta: barras paralelas a y distribuídas em x (acima da forma); paralelas
+        a x distribuídas em y (à esquerda)."""
+        c = self.b.cobrimento
+        if eixo == "y":
+            a, bb = (x0 + c, y1 + fora), (x1 - c, y1 + fora)
+        else:
+            a, bb = (x0 - fora, y0 + c), (x0 - fora, y1 - c)
+        return [a, bb, (peca.espacamento_cm or 1) / 100.0, peca.quantidade]
+
+    def _faixas_planta(self, x0, y0, x1, y1) -> None:
+        t = self.t
+        self.faixa = {}
+        for familia, eixo, k in (("superior y", "y", 0), ("inferior y", "y", 1),
+                                 ("superior x", "x", 0), ("inferior x", "x", 1)):
+            self.faixa[familia] = self._faixa(self.pecas[familia], eixo, (1.2 + 2.6 * k) * t, x0, y0, x1, y1)
+
+    def _marcas(self, x0, y0, x1, y1) -> None:
+        """Marcas dos cortes fora das cotas e das faixas: A-A na linha de estacas em y, B-B na linha em x."""
+        f, t = self.f, self.t
+        yc, xc = self._corte_em("x"), self._corte_em("y")
+        for xa, xb in ((x0 - 7.0 * t, x0 - 5.4 * t), (x1 + 4.0 * t, x1 + 5.6 * t)):
+            f.prim(N_CORTE, "Linha", [(xa, yc), (xb, yc)])
+            f.prim(N_CORTE, "Linha", [(xa, yc), (xa, yc - 0.8 * t)])
+            f.texto(N_CORTE, "A", ((xa + xb) / 2, yc + 0.9 * t), altura_mm=TITULO_MM)
+        for ya, yb in ((y0 - 5.6 * t, y0 - 4.0 * t), (y1 + 5.4 * t, y1 + 7.0 * t)):
+            f.prim(N_CORTE, "Linha", [(xc, ya), (xc, yb)])
+            f.prim(N_CORTE, "Linha", [(xc, ya), (xc + 0.8 * t, ya)])
+            f.texto(N_CORTE, "B", (xc - 0.9 * t, (ya + yb) / 2), altura_mm=TITULO_MM, angulo=math.pi / 2)
+
+    def _corte_em(self, eixo: str) -> float:
+        """Coordenada do corte: a linha de estacas mais perto do pilar (o corte mostra as estacas, como o modelo)."""
+        p = self.b.pilares[0]
+        ref = p.y if eixo == "x" else p.x
+        linhas = sorted({round(e.y if eixo == "x" else e.x, 6) for e in self.b.estacas}, key=lambda v: (abs(v - ref), v if eixo == "x" else -v))
+        return linhas[0]                       # empate como no modelo: o A na linha de baixo, o B na coluna da direita
+
+    # ------------------------------------------------------------------ cortes
+    def corte(self, eixo: str) -> list:
+        """Corte em coordenadas locais (u ao longo do corte, z para cima, base do bloco em z = 0)."""
+        f, t, b = self.f, self.t, self.b
+        n0 = len(f.objetos)
+        x0, y0, x1, y1 = _caixa_bloco(b)
+        u0, u1 = (x0, x1) if eixo == "x" else (y0, y1)
+        h, c, emb = b.altura, b.cobrimento, b.embutimento
+        f.prim(N_FORMA, "Polilinha", [(u0, 0.0), (u1, 0.0), (u1, h), (u0, h)], fechada=True)
+        # pilar: toco com a linha de interrupção
+        pil = b.pilares[0].contorno()
+        k = 0 if eixo == "x" else 1
+        a, bb = min(q[k] for q in pil), max(q[k] for q in pil)
+        topo = h + TOCO * h
+        f.prim(N_FORMA, "Linha", [(a, h), (a, topo)])
+        f.prim(N_FORMA, "Linha", [(bb, h), (bb, topo)])
+        m = bb - a
+        f.prim(N_FORMA, "Polilinha", [(a - 0.15 * m, topo), (a + 0.4 * m, topo), (a + 0.47 * m, topo + 0.6 * t),
+                                      (a + 0.53 * m, topo - 0.6 * t), (a + 0.6 * m, topo), (bb + 0.15 * m, topo)])
+        f.cota((a, topo), (bb, topo), (0.0, 1.0), 1.0 * t, bb - a)
+        # estacas da linha do corte: cabeça embutida e interrupção
+        v = self._corte_em(eixo)
+        us = []
+        for e in b.estacas:
+            if abs((e.y if eixo == "x" else e.x) - v) > 1e-6:
+                continue
+            u, r = (e.x if eixo == "x" else e.y), e.diametro / 2
+            us.append(u)
+            fundo = -1.2 * t
+            f.prim(N_ESTACA, "Polilinha", [(u - r, emb), (u - r, fundo), (u - 0.2 * r, fundo),
+                                           (u, fundo + 0.5 * t), (u + 0.2 * r, fundo - 0.5 * t), (u + r, fundo),
+                                           (u + r, emb), (u - r, emb)])
+        us.sort()
+        for ua, ub in zip(us, us[1:]):
+            f.cota((ua, -1.2 * t), (ub, -1.2 * t), (0.0, -1.0), 1.4 * t, ub - ua)
+        # malhas: as paralelas ao corte em vista (U), as outras cortadas
+        para = "x" if eixo == "x" else "y"
+        outra = "y" if eixo == "x" else "x"
+        inf, sup = self.pecas[f"inferior {para}"], self.pecas[f"superior {para}"]
+        zi = emb + inf.bitola / 2000
+        zs = h - c - sup.bitola / 2000
+        ri, rs = inf.trechos[0] / 100, sup.trechos[0] / 100
+        f.prim(N_FERRO, "Polilinha", [(u0 + c, zi + ri), (u0 + c, zi), (u1 - c, zi), (u1 - c, zi + ri)])
+        f.prim(N_FERRO, "Polilinha", [(u0 + c, zs - rs), (u0 + c, zs), (u1 - c, zs), (u1 - c, zs - rs)])
+        for peca, z in ((self.pecas[f"inferior {outra}"], zi + inf.bitola / 1000),
+                        (self.pecas[f"superior {outra}"], zs - sup.bitola / 1000)):
+            n = peca.quantidade
+            passo = (u1 - u0 - 2 * c) / (n - 1) if n > 1 else 0.0
+            for i in range(n):
+                self._ponto(u0 + c + i * passo, z, peca.bitola)
+        # pele cortada nas faces e a faixa dela à esquerda
+        pele = self.pecas["pele"]
+        n = pele.quantidade
+        za, zb = emb + 2 * inf.bitola / 1000 + 0.02, zs - 2 * sup.bitola / 1000 - 0.02
+        passo = (zb - za) / (n - 1) if n > 1 else 0.0
+        for i in range(n):
+            for u in (u0 + c, u1 - c):
+                self._ponto(u, za + i * passo, pele.bitola)
+        self.faixa_pele = [(u0 - 1.4 * t, za), (u0 - 1.4 * t, zb), (pele.espacamento_cm or 1) / 100.0, n]
+        # cotas: altura e embutimento à direita
+        f.cota((u1, 0.0), (u1, emb), (1.0, 0.0), 1.6 * t, emb)
+        f.cota((u1, emb), (u1, h), (1.0, 0.0), 1.6 * t, h - emb)
+        return f.objetos[n0:]
+
+    def _ponto(self, u: float, z: float, bitola: float) -> None:
+        r = max(bitola / 2000, 0.2 * self.t)
+        self.f.prim(N_CIRCULO, "Círculo", [(u, z)], raio=r)
+        self.f.prim(N_BARRA_CORTE, "Círculo", [(u, z)], raio=0.5 * r)
+
+    # ------------------------------------------------------------------ dobras
+    def ferro_u(self, peca: ar.Peca, faixa, para_cima: bool, quantidade: int = 1, grupos: int = 1) -> list:
+        f, t = self.f, self.t
+        n0 = len(f.objetos)
+        perna, reto = peca.trechos[0] / 100, peca.trechos[1] / 100
+        pts = _u(reto, perna, para_cima)
+        f.objetos.append(dd.ObjetoDesenho(nivel=N_FERRO, ferro=Ferro(
+            pontos=pts, bitola=peca.bitola, aco="50A", marca=peca.marca, faixa=faixa, quantidade=quantidade,
+            grupos=grupos, comprimento_cm=peca.comprimento_cm)))
+        s = 1.0 if para_cima else -1.0
+        # a medida do trecho reto vai por dentro do U; a chamada do ferro sai do lado de fora (`representacao`)
+        f.texto(N_COTA, str(peca.trechos[1]), (reto / 2, s * 0.9 * t))
+        for u in (-0.9 * t, reto + 0.9 * t):
+            f.texto(N_COTA, str(peca.trechos[0]), (u, s * perna / 2), angulo=math.pi / 2)
+        return f.objetos[n0:]
+
+    def ferro_reto(self, peca: ar.Peca) -> list:
+        f = self.f
+        n0 = len(f.objetos)
+        L = peca.comprimento_cm / 100
+        f.objetos.append(dd.ObjetoDesenho(nivel=N_FERRO, ferro=Ferro(
+            pontos=[(0.0, 0.0), (0.0, L)], bitola=peca.bitola, aco="50A", marca=peca.marca,
+            quantidade=peca.quantidade, tipo="reto", comprimento_cm=peca.comprimento_cm)))
+        return f.objetos[n0:]
+
+    def estribo(self, peca: ar.Peca, b_cm: float, h_cm: float, faixa=None) -> list:
+        f, t = self.f, self.t
+        n0 = len(f.objetos)
+        aco = "50A" if peca.bitola >= 6.3 else "60A"
+        barra = tf.estribo_retangular(b_cm / 100, h_cm / 100, peca.bitola, aco, 135)
+        f.objetos.append(dd.ObjetoDesenho(nivel=N_FERRO, ferro=Ferro(
+            pontos=list(barra.pontos), bitola=peca.bitola, aco=aco, uso="estribo", fechada=barra.fechada,
+            pino=barra.pino, marca=peca.marca, quantidade=1 if faixa else peca.quantidade, tipo="estribo",
+            ganchos_no_eixo=True, pontas_gancho=[1, 1], comprimento_cm=peca.comprimento_cm, faixa=faixa)))
+        f.texto(N_COTA, f"{b_cm:g}", (b_cm / 200, h_cm / 100 + 0.9 * t))
+        f.texto(N_COTA, f"{h_cm:g}", (-0.9 * t, h_cm / 200), angulo=math.pi / 2)
+        return f.objetos[n0:]
+
+
+def _mover(objetos: list, dx: float, dy: float) -> None:
+    sd._mover_croqui(objetos, dx, dy)
+
+
+def _mover_corte(objetos: list, dx: float, dy: float) -> None:
+    sd._transladar(objetos, dx, dy)
+
+
+def documento(bloco: Bloco, arm: ar.ArmacaoBloco, escala: int = ESCALA,
+              estribo_lados_cm: tuple[float, float] | None = None) -> dd.DocumentoDesenho:
+    """Documento "armadura_fundacao" do bloco no arranjo do modelo do escritório (cabeçalho do módulo)."""
+    d = _Desenho(bloco, arm, escala)
+    f, t = d.f, d.t
+    vao = VAO * t
+    d.planta()
+    planta = f.caixa()
+
+    # dobra da pele à direita da planta; a faixa dela vai no CORTE A-A (feito antes, para ter a posição)
+    n_aa = len(f.objetos)
+    aa = d.corte("x")
+    faixa_pele_aa = d.faixa_pele
+    cx = f.caixa(aa)
+    dy_cortes = planta[1] - 2.5 * vao - cx[3]
+    _mover_corte(aa, planta[0] - cx[0], dy_cortes)
+    dx_aa = planta[0] - cx[0]
+    faixa_pele = [(faixa_pele_aa[0][0] + dx_aa, faixa_pele_aa[0][1] + dy_cortes),
+                  (faixa_pele_aa[1][0] + dx_aa, faixa_pele_aa[1][1] + dy_cortes)] + faixa_pele_aa[2:]
+    caixa_aa = f.caixa(f.objetos[n_aa:])
+    f.texto(N_TITULO, "CORTE  A - A", (caixa_aa[0], caixa_aa[3] + 2.5 * t), altura_mm=TITULO_MM, alinhar="esquerda")
+
+    n_bb = len(f.objetos)
+    bb = d.corte("y")
+    cx = f.caixa(bb)
+    _mover_corte(bb, caixa_aa[2] + vao - cx[0], dy_cortes)
+    caixa_bb = f.caixa(f.objetos[n_bb:])
+    f.texto(N_TITULO, "CORTE  B - B", (caixa_bb[0], caixa_bb[3] + 2.5 * t), altura_mm=TITULO_MM, alinhar="esquerda")
+    xb = d.faixa_pele[0][0] + caixa_bb[0] - cx[0]
+    f.texto(N_COTA, _texto_faixa_pele(d.pecas["pele"]),
+            (xb - 0.6 * t, (caixa_bb[1] + caixa_bb[3]) / 2), angulo=math.pi / 2)
+
+    pele = d.pecas["pele"]
+    novos = d.ferro_u(pele, faixa_pele, para_cima=True, grupos=pele.grupos)
+    cx = f.caixa(novos)
+    _mover(novos, max(caixa_bb[0], planta[2] + vao) - cx[0], planta[3] - cx[3])
+
+    # dobras embaixo dos cortes
+    for familias, caixa in ((("superior x", "inferior x"), caixa_aa), (("superior y", "inferior y"), caixa_bb)):
+        baixo = caixa[1] - vao
+        for familia in familias:
+            peca = d.pecas[familia]
+            novos = d.ferro_u(peca, d.faixa[familia], para_cima=familia.startswith("inferior"))
+            cx = f.caixa(novos)
+            _mover(novos, (caixa[0] + caixa[2]) / 2 - (cx[0] + cx[2]) / 2, baixo - cx[3])
+            baixo = f.caixa(novos)[1] - vao
+    # faixas das barras a mais sobre as estacas: sem faixa própria, a quantidade no ferro
+    xd = f.caixa()[2] + vao
+    for peca in arm.pecas:
+        if peca.familia.startswith("faixa"):
+            novos = d.ferro_u(peca, None, para_cima=True, quantidade=peca.quantidade)
+            cx = f.caixa(novos)
+            _mover(novos, xd - cx[0], caixa_aa[1] - cx[3])
+            xd = f.caixa(novos)[2] + vao
+    # arranque e estribo à direita
+    topo = caixa_aa[1]
+    faixa_estribo = None
+    if "arranque" in d.pecas:
+        novos = d.ferro_reto(d.pecas["arranque"])
+        cx = f.caixa(novos)
+        _mover(novos, xd - cx[0], topo - cx[3])
+        xa = novos[0].ferro.pontos[0][0]
+        y1a = novos[0].ferro.pontos[1][1]
+        xd = f.caixa(novos)[2] + 2 * vao
+        if "estribo" in d.pecas:              # os estribos do arranque se distribuem ao longo dele
+            e = d.pecas["estribo"]
+            se = (e.espacamento_cm or 1) / 100
+            faixa_estribo = [(xa + 1.5 * t, y1a - (e.quantidade - 1) * se), (xa + 1.5 * t, y1a), se, e.quantidade]
+    if "estribo" in d.pecas and estribo_lados_cm is not None:
+        novos = d.estribo(d.pecas["estribo"], *estribo_lados_cm, faixa=faixa_estribo)
+        cx = f.caixa(novos)
+        _mover(novos, xd - cx[0], topo - 3 * vao - cx[3])
+
+    # título, escala e "PLANTA" em cima
+    y1 = f.caixa()[3]
+    f.texto(N_TITULO, "PLANTA", (planta[0], y1 + 1.5 * t), altura_mm=TITULO_MM, alinhar="esquerda")
+    f.texto(N_TITULO, f"(ESCALA 1:{escala})", (planta[0], y1 + 4.5 * t), altura_mm=TITULO_MM, alinhar="esquerda")
+    f.texto(N_TITULO, bloco.id, (planta[0], y1 + 7.0 * t), altura_mm=NOME_MM, alinhar="esquerda")
+    doc = dd.DocumentoDesenho(tipo="armadura_fundacao", nome=bloco.id, escala=escala,
+                              niveis=[dd.NivelDesenho(n, nome) for n, nome in NIVEIS], objetos=f.objetos)
+    doc.aplicacao = {"tipo": "bloco", "formato": FORMATO_ESCRITORIO, "escala": escala,
+                     "objetos": [o.id for o in doc.objetos]}
+    return doc
+
+
+def _texto_faixa_pele(p: ar.Peca) -> str:
+    return f"{p.grupos}x{p.quantidade} N{p.marca} C/{p.espacamento_cm}"

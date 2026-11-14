@@ -225,6 +225,8 @@ ETAPAS: tuple[Etapa, ...] = (
                                          _p("modelagem.verificar", "Verificar", "verificar"),
                                          _p("modelagem.marcadores", "Marcadores na planta e no 3D", "aviso",
                                             palavras=("marcador", "ocorrências", "consistência", "erros")),
+                                         _p("modelagem.central", "Central de avisos", "aviso",
+                                            palavras=("central", "avisos", "erros", "pendências")),
                                          _p("modelagem.conectividade", "Conectividade", "conectividade"))),
             GrupoRibbon("Visualização", (_g("modelo.visualizacao_3d", "Visualização do modelo 3D", "vista3d",
                                             palavras=("3D", "modelo 3D")),)),

@@ -255,6 +255,20 @@ CATALOGO: tuple[DefinicaoCriterio, ...] = (
                       "Pórtico espacial", 500000.0, 0.0, 1.0e9, "momento",
                       "critério de modelo (TQS: coeficientes padrão de mola, P18, D-18, D-260)",
                       ("escritório", "edifício"), _GLOBAL),
+    # S.7b3 (D-193, ADR-0012, D-195): muro de arrimo integrado ao pórtico em cascas
+    DefinicaoCriterio("muros_malha_tamanho", "Muro integrado: lado máximo das cascas do fuste e da base, em m",
+                      "Pórtico espacial", 0.5, 0.05, 2.0, "comprimento",
+                      "critério de modelo (ADR-0012: malha de 0,5 m em paredes de 20 a 40 cm)", _B_ESC, _GLOBAL),
+    DefinicaoCriterio("muros_kv", "Muro integrado: coeficiente de reação vertical do solo sob a base, em kN/m³ "
+                      "(0 = 40·3·σadm do muro, Bowles)", "Pórtico espacial", 0.0, 0.0, 1.0e7, "adimensional",
+                      "Bowles, Foundation Analysis and Design, 5.ª ed., 1996, seção 9-6 (ks = 40·FS·qa; D-195)",
+                      _B_ESC, _GLOBAL),
+    DefinicaoCriterio("muros_kh_relativo", "Muro integrado: coeficiente de reação horizontal sob a base, em fração "
+                      "do vertical", "Pórtico espacial", 1.0, 0.0, 10.0, "adimensional",
+                      "critério de modelo (hipótese kh = kv, D-195)", _B_ESC, _GLOBAL),
+    DefinicaoCriterio("muros_base_engastada", "Muro integrado: base engastada no topo da sapata em vez de sobre o "
+                      "solo (1 sim; 0 sobre o solo, o padrão)", "Pórtico espacial", 0.0, 0.0, 1.0, "adimensional",
+                      "D-193, item 3 (engaste só como opção explícita)", _B_ESC, _GLOBAL),
     DefinicaoCriterio("portico_p1_comprimento", "Pórtico: comprimento do trecho flexível na ponta da viga (P1), em m",
                       "Pórtico espacial", 0.10, 0.01, 1.0, "comprimento",
                       "critério de modelo (medido no CT-D1, TQS V26.8.42, D-188)", ("escritório", "edifício"), _GLOBAL),
@@ -686,6 +700,10 @@ _ELEMENTOS = {
     "portico_trecho_rigido_fracao_h": ("Análise", "Vigas"),
     "portico_mulaxi": ("Análise", "Pilares"),
     "portico_fator_modulo": ("Análise",),
+    "muros_malha_tamanho": ("Análise", "Muros"),
+    "muros_kv": ("Análise", "Muros", "Fundações"),
+    "muros_kh_relativo": ("Análise", "Muros", "Fundações"),
+    "muros_base_engastada": ("Análise", "Muros"),
     "portico_mola_base_horizontal": ("Análise", "Pilares", "Fundações"),
     "portico_mola_base_torcao": ("Análise", "Pilares", "Fundações"),
     "portico_p1_comprimento": ("Análise", "Vigas", "Pilares"),

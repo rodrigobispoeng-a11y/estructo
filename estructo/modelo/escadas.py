@@ -108,7 +108,14 @@ def altura_minima_da_viga(e) -> float:
     # caso é o menor d (d linear: numa das pontas)
     vertical = max(0.0, vertical - min(desniveis_da_viga(e)))
     # K.10l: com piso de ajuste, vale o trecho de menor inclinação (o maior cos α pede a maior h_v)
-    return vertical / min(u for _i0, _i1, u, _p in trechos_da_linha(e))
+    lances = [u for _i0, _i1, u, patamar in trechos_da_linha(e) if not patamar]
+    minima = vertical / min(lances) if lances else 0.0
+    if indice_do_patamar(e) is not None:
+        # K.10n2: sob o patamar o trecho é reto; a laje dele (t_p) pende da face da viga, cujo topo passa d acima do topo
+        # do patamar: t_pat + d − d(s) − h_v ≤ t_pat − t_p, logo h_v ≥ d + t_p − d(s) (pior caso: o menor d)
+        minima = max(minima, max(0.0, float(getattr(e, "posicao_degraus", 0.0) or 0.0) + espessura_do_patamar(e)
+                                 - min(desniveis_da_viga(e))))
+    return minima
 
 
 def altura_da_viga(e) -> float:
@@ -141,7 +148,10 @@ def volume_dos_triangulos(e) -> float:
     # K.10m (revisão): com o desnível manual da viga (d positivo para baixo, linear de d0 a d1), a ligação desce junto:
     # trapézio de alturas e + d(s_k) na frente e d(s_{k+1}) atrás; somado no lance, b·(e·L/2 + L·(d0 + d1)/2)
     d0, d1 = desniveis_da_viga(e)
-    return float(e.viga_b) * comprimento(e) * (float(e.espelho) + d0 + d1) / 2
+    # K.10n2: sob o patamar a viga encosta no fundo dele (sem o cateto e); fica só o trapézio do desnível, e a soma do
+    # desnível linear no lance todo continua L·(d0 + d1)/2
+    return float(e.viga_b) * (float(e.espelho) * (comprimento(e) - _comprimento_do_patamar(e))
+                              + comprimento(e) * (d0 + d1)) / 2
 
 
 def desniveis_da_viga(e) -> tuple[float, float]:
@@ -177,7 +187,10 @@ def volume(e) -> float:
             return area * float(e.largura)
         return float(e.espessura) * (float(e.espelho) + float(e.piso)) / float(e.piso) * area_projetada(e)
     if t in ("Espinha de peixe", "Balanço"):
-        return espessura_do_degrau(e) * area_projetada(e) + volume_da_viga(e) + volume_dos_triangulos(e)
+        # K.10n2: o patamar é uma laje de espessura t_p no comprimento dele
+        c = _comprimento_do_patamar(e)
+        placas = (espessura_do_degrau(e) * (comprimento(e) - c) + espessura_do_patamar(e) * c) * float(e.largura)
+        return placas + volume_da_viga(e) + volume_dos_triangulos(e)
     if ajuste:
         return area_do_perfil(perfil_da_lisa(e)) * float(e.largura)
     return espessura_media(e) * area_projetada(e)
@@ -221,6 +234,32 @@ def indice_do_patamar(e) -> int | None:
 
 def _comprimento_do_patamar(e) -> float:
     return float(getattr(e, "patamar_comprimento", 0.0) or 0.0) if indice_do_patamar(e) is not None else 0.0
+
+
+def espessura_do_patamar(e) -> float:
+    return float(getattr(e, "patamar_espessura", 0.0) or e.espessura)
+
+
+def topo_da_viga_no_pe(e, pe: float) -> float:
+    """m (K.9b8/K.10g): cota do topo da viga inclinada no pé (s = 0), com o pé do concreto em `pe`: espinha com
+    degrau maciço, pe (a viga passa pelo fundo do degrau no começo dele); espinha sem espelho, pe − h (a placa assenta
+    pela aresta de trás); balanço, pe + e + d (d acima do topo de cada degrau no começo dele)."""
+    if tipo(e) == "Espinha de peixe":
+        return pe if com_espelho(e) else pe - espessura_do_degrau(e)
+    return pe + float(e.espelho) + float(getattr(e, "posicao_degraus", 0.0) or 0.0)
+
+
+def topo_da_viga_no_patamar(e, pe: float) -> float | None:
+    """m (K.10n2): cota do trecho horizontal do topo da viga sob o patamar (topo dele t_pat = pe + (k + 1)·e): na
+    espinha o fundo da laje do patamar (t_pat − t_p); no balanço d acima do topo dele (t_pat + d), como nos degraus.
+    None sem patamar. Hipótese da D-275 (aberta)."""
+    k = indice_do_patamar(e)
+    if k is None:
+        return None
+    t_pat = pe + (k + 1) * float(e.espelho)
+    if tipo(e) == "Espinha de peixe":
+        return t_pat - espessura_do_patamar(e)
+    return t_pat + float(getattr(e, "posicao_degraus", 0.0) or 0.0)
 
 
 def ajuste_do_piso(e) -> float | None:
@@ -377,10 +416,18 @@ def perfil_da_viga(e, topo0: float) -> list[tuple[float, float]]:
     fundo a h_v na perpendicular (`altura_da_viga`) de cada trecho."""
     hv, esp = altura_da_viga(e), float(e.espelho)
     s_k = inicios_dos_pisos(e)
-    topo = [(s, topo0 + k * esp) for k, s in enumerate(s_k)]
-    bordas = [s_k[i1] for _i0, i1, _u, _p in trechos_da_linha(e)][:-1]
-    cantos = [topo[0]] + [q for q in topo[1:-1] if any(abs(q[0] - b) <= 1e-9 for b in bordas)] + [topo[-1]]
-    perfil = fundo_da_linha(e, topo0, lambda u: hv * u) + cantos[::-1]
+    # K.10n2: sob o patamar o topo é horizontal (`topo_da_viga_no_patamar`, com o pé tirado de topo0) e sobe ou desce na
+    # vertical até a reta do lance nas pontas; o fundo, horizontal h_v abaixo dele (trecho reto)
+    z_pat = topo_da_viga_no_patamar(e, topo0 - (topo_da_viga_no_pe(e, 0.0)))
+    cantos = []
+    for i0, i1, _u, patamar in trechos_da_linha(e):
+        cantos.append((s_k[i0], topo0 + i0 * esp))
+        if patamar and z_pat is not None:
+            cantos += [(s_k[i0], z_pat), (s_k[i1], z_pat)]
+        cantos.append((s_k[i1], topo0 + i1 * esp))
+    cantos = [q for i, q in enumerate(cantos) if i == 0 or math.dist(q, cantos[i - 1]) > 1e-9]
+    vp = None if z_pat is None else topo0 + (indice_do_patamar(e) + 1) * esp - z_pat + hv
+    perfil = fundo_da_linha(e, topo0, lambda u: hv * u, vp) + cantos[::-1]
     # K.10m (pedido de 13/11/2026 14h40): desnível manual da viga no início e no fim (m, positivo para baixo, como o
     # desnível das vigas), linear ao longo da linha: z − d0 − (d1 − d0)·s/L. É um cisalhamento vertical: a altura
     # vertical e a área do perfil (o volume) não mudam

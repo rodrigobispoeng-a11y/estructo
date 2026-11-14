@@ -188,18 +188,28 @@ def catalogo_poligonal(secao, *, bitolas, cobrimento: float = 0.03, estribo_mm: 
 
 def menor_arranjo_poligonal(lance, esforcos, rotacao: float, *, bitolas, cobrimento: float = 0.03,
                             estribo_mm: float = 5.0, dmax_agregado_mm: float = 19.0, emenda_traspasse: bool = True,
-                            fator_vertice: float = 1.25, gama_n: float = 1.0, **kw_lance):
+                            fator_vertice: float = 1.25, gama_n: float = 1.0, torcao: dict | None = None,
+                            **kw_lance):
     """Arranjo de menor peso do `catalogo_poligonal` que passa no detalhamento (U.10a, com a D-301) e em todas as
     seções do lance com a 2ª ordem pelo método geral (`lance_metodo_geral`, U.10b2d), refeitas por arranjo (a lei
     M-1/r depende da armadura). `lance.secao` dá o concreto e o contorno; as barras dela são ignoradas.
     `gama_n` (13.2.3; D-300): envoltória de (a) N e Md,tot finais × γn e (b) a 2ª ordem com a entrada × γn, como no
-    retângulo. Devolve `arranjos.Escolha`; SemArranjo se nenhum passa."""
+    retângulo. `torcao` (U.10b2g): {combinação: (caixas, Asl de cada parte)}; as seções da combinação são verificadas
+    com a Asl de torção descontada (`transversal_poligonal.secao_sem_torcao_poligonal`, 17.7.1.2), e o As,mín também.
+    Devolve `arranjos.Escolha`; SemArranjo se nenhum passa."""
     from dataclasses import replace
 
-    from estructo.pilares.arranjos import Escolha, SemArranjo, _majorar, _primeira_falha_de_secao
+    from estructo.pilares.arranjos import (
+        Escolha,
+        SemArranjo,
+        _majorar,
+        _primeira_falha_de_secao,
+        _verificar_grupos,
+    )
     from estructo.pilares.lance_metodo_geral import analisar_lance_metodo_geral
     from estructo.pilares.pilar_padrao import ForaDoDominio
     from estructo.pilares.secoes_lance import verificar_secoes_lance
+    from estructo.pilares.transversal_poligonal import secao_sem_torcao_poligonal
     from estructo.pilares.verificacao import verificar_arranjo
 
     base = replace(lance.secao, barras=[])
@@ -238,9 +248,32 @@ def menor_arranjo_poligonal(lance, esforcos, rotacao: float, *, bitolas, cobrime
         except ForaDoDominio as erro:
             recusados.append((arr, f"2ª ordem (método geral): {erro}"))
             continue
-        razao = _primeira_falha_de_secao(sec, ss)
-        if razao is not None:
-            recusados.append((arr, razao))
+        if not torcao:
+            razao = _primeira_falha_de_secao(sec, ss)
+            if razao is not None:
+                recusados.append((arr, razao))
+                continue
+            return Escolha(arr, sec, verificar_secoes_lance(sec, ss), tuple(recusados))
+        por_comb = {}
+        for s in ss:
+            por_comb.setdefault(s.combinacao, []).append(s)
+        try:
+            grupos = [(secao_sem_torcao_poligonal(sec, *torcao[c]) if c in torcao else sec, g)
+                      for c, g in por_comb.items()]
+        except ValueError as erro:
+            recusados.append((arr, str(erro)))
             continue
-        return Escolha(arr, sec, verificar_secoes_lance(sec, ss), tuple(recusados))
+        # As,mín das solicitações normais também sem a Asl de torção (17.7.1.2; CONSERVADOR, D-239)
+        as_min = next(v for v in det if v.item == "17.3.5.3.1")
+        curta = next((sf for sf, _ in grupos if sf.area_aco < as_min.limite - 1e-12), None)
+        if curta is not None:
+            as_t, as_m = (f"{v * 1e4:.2f}".replace(".", ",") for v in (curta.area_aco, as_min.limite))
+            recusados.append((arr, (f"17.3.5.3.1: As sem a Asl de torção = {as_t} cm² < As,mín = {as_m} cm² "
+                                    "(17.7.1.2)")))
+            continue
+        razao = next((r for sf, g in grupos if (r := _primeira_falha_de_secao(sf, g)) is not None), None)
+        if razao is not None:
+            recusados.append((arr, razao + " (sem a Asl de torção, 17.7.1.2)"))
+            continue
+        return Escolha(arr, sec, _verificar_grupos(grupos, ss), tuple(recusados))
     raise SemArranjo(f"nenhum dos {len(cat)} arranjos passa; o mais pesado: {recusados[-1][1]}")

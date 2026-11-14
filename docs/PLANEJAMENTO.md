@@ -1146,7 +1146,7 @@ Antes de comparar edifícios (CT-06 em diante), modelos mínimos no TQS que isol
 | D-02 | Público | **Revisto em 07/11/2026: uso comercial** (antes: uso próprio e depois código aberto, 05/11/2026) |
 | D-07 | Licença | **Revisto em 07/11/2026: proprietária, uso comercial** (arquivo `LICENSE`); a GPL-3.0 de 05/11/2026 foi abandonada, e com ela o LibreDWG |
 | D-03 | Resolução de colisão automática ou assistida | **Decidido em 05/11/2026: assistida, com menu de avisos e proposta automática por situação (12.4)** |
-| D-04 | Formatos de saída | **Decidido em 05/11/2026: DWG, DXF, PDF e IFC obrigatórios**; biblioteca DWG por ADR no G03 |
+| D-04 | Formatos de saída | **Decidido em 05/11/2026: DWG, DXF, PDF e IFC obrigatórios**; biblioteca DWG por ADR no G03. **Revisto em 14/11/2026 (Eng. Rodrigo, ADR-0013): exportação só em DXF e PDF; sem DWG** |
 | D-05 | Plataforma | **Decidido em 05/11/2026: só Windows** (o hardware de referência é Windows 11) |
 | D-08 [v0.10] | Controle por IA via MCP | **Decidido em 10/11/2026: o Estructo nasce preparado (10.1); princípios já; servidor MCP de leitura e modelagem depois do G05A, por ADR; documentação depois do G11A; processamento depois do G04** |
 | D-09 [v0.11] | Classe IFC padrão dos objetos de volumetria (15.4) | **[proposta]** `IfcBuildingElementProxy`, com escolha por objeto entre as classes não estruturais; nunca classe estrutural |

@@ -88,6 +88,12 @@ def _com_cortes(a: float, b: float, tamanho: float, obrigatorios) -> list[float]
     return saida
 
 
+def x_media(m: mu.Muro) -> float:
+    """x da seção (m, da ponta) da superfície média do fuste no modelo: a + (t_base + t_topo)/4 (média das espessuras
+    do fuste trapezoidal)."""
+    return float(m.ponta) + (float(m.espessura_base) + float(m.espessura_topo)) / 4.0
+
+
 CORTE_MINIMO = 0.05                                       # m: cortes da linha mais próximos que isso se juntam
 
 
@@ -147,7 +153,7 @@ def malha_do_muro(m: mu.Muro, cota_planta: float, *, material_id: str, conjuntos
         raise ValueError(f"muro {m.nome}: base sobre molas pede kv e kh positivos")
     H, h, B = float(m.altura), float(m.altura_base), float(m.largura_base)
     a = float(m.ponta)
-    xm = a + (float(m.espessura_base) + float(m.espessura_topo)) / 4.0
+    xm = x_media(m)
     z_topo = mu.cota_do_topo(m, cota_planta)
     z_fundo = z_topo - H
     y_pe = h if engastada else h / 2.0

@@ -45,7 +45,7 @@ from estructo_ui.janelas import elementos as jel
 from estructo_ui import volumetria as vol_ui
 from estructo_ui.inspector import Inspector
 from estructo_ui.navegador import (
-    ANOTACOES, COMPATIBILIZACAO, EDITOR_FOLHAS, LISTA_EMISSAO, PASTAS_DE_REVISAO, PASTAS_DO_EDIFICIO, PASTAS_DO_PAVIMENTO, Alvo, EditorEmConstrucao, PainelItens,
+    ANOTACOES, COMPATIBILIZACAO, EDITOR_ARMADURAS, EDITOR_FOLHAS, LISTA_EMISSAO, PASTAS_DE_REVISAO, PASTAS_DO_EDIFICIO, PASTAS_DO_PAVIMENTO, Alvo, EditorEmConstrucao, PainelItens,
     VistaPrincipal, alvo_do_item, disciplina_do_alvo, etapa_da_pasta, produtos_da_pasta,
 )
 from estructo.modelo import biblioteca
@@ -371,6 +371,7 @@ class JanelaPrincipal(QMainWindow):
         _Vista3D.estilo_projeto = _Estilo()          # outra janela ou projeto anterior não passa o estilo
         self.vista_principal = VistaPrincipal()
         self.vista_principal.abrirEditor.connect(self.abrir_editor)
+        self.vista_principal.miniatura_de = self._miniatura_do_detalhe     # P.7i
         # I.4: seleção cruzada árvore ↔ vistas 3D (lajes e aberturas ainda não estão na árvore: ficam à parte)
         self._selecao_3d: frozenset[str] = frozenset()
         self._fora_da_arvore: frozenset[str] = frozenset()
@@ -589,6 +590,7 @@ class JanelaPrincipal(QMainWindow):
     def _conteudo_itens_da_pasta(self) -> QWidget:
         """Coluna ao lado da árvore com os produtos da pasta escolhida (Gerenciador do TQS)."""
         self.itens = PainelItens()
+        self.itens.miniatura_de = self._miniatura_do_detalhe              # P.7i: o desenho do detalhe
         self.itens.itemEscolhido.connect(self.vista_principal.mostrar)
         self.itens.itemAberto.connect(self.abrir_editor)
         self.itens.pastaEscolhida.connect(self.selecionar_na_arvore)
@@ -2825,6 +2827,7 @@ class JanelaPrincipal(QMainWindow):
         if any(e.tipo in ("VistaFolha", "DocumentoDesenho")
                for e in (*diferenca.criados, *diferenca.apagados, *diferenca.alterados)):
             self.redesenhar_folhas()          # P.7c: desfazer e refazer das vistas e dos documentos
+            self.atualizar_pasta()            # P.7i: os detalhes da pasta e as miniaturas
         self._atualizar_marcadores(self._memo_consistencia)
 
     def editar_estilos_3d(self, vista=None) -> None:
@@ -4035,7 +4038,7 @@ class JanelaPrincipal(QMainWindow):
     def abrir_sapata(self) -> bool:
         """Armaduras › Sapata (P.6a3b): a aplicação de sapata no editor gráfico, numa janela própria."""
         from estructo_ui.janelas.sapata import JanelaSapata
-        janela = JanelaSapata(parent=self)
+        janela = JanelaSapata(parent=self, gravar_no_projeto=self.gravar_detalhe_no_projeto if self.projeto else None)
         janela.show()
         self._janela_sapata = janela
         return True
@@ -4043,7 +4046,7 @@ class JanelaPrincipal(QMainWindow):
     def abrir_alavanca(self) -> bool:
         """Armaduras › Viga alavanca (P.6a4d2c): a sapata de divisa com viga alavanca no editor, numa janela própria."""
         from estructo_ui.janelas.alavanca import JanelaAlavanca
-        janela = JanelaAlavanca(parent=self)
+        janela = JanelaAlavanca(parent=self, gravar_no_projeto=self.gravar_detalhe_no_projeto if self.projeto else None)
         janela.show()
         self._janela_alavanca = janela
         return True
@@ -4989,8 +4992,50 @@ class JanelaPrincipal(QMainWindow):
                                                                     for p in edificio.pavimentos) else None
         self.vista_principal.definir_modelo(edificio, pav)
         filhos = [item.child(i).data() for i in range(item.rowCount())]
-        self.itens.mostrar(self._caminho(item), produtos_da_pasta(item.data(), self._rotulos, filhos), atual=alvo)
+        self._item_da_pasta = item
+        self.itens.mostrar(self._caminho(item), produtos_da_pasta(item.data(), self._rotulos, filhos,
+                                                                  self._detalhes_da_pasta(item.data())), atual=alvo)
         self._atualizar_estado_navegacao()
+
+    def _miniatura_do_detalhe(self, alvo, tamanho: int, escuro: bool):
+        from estructo_ui.folha.miniatura_documento import miniatura_do_alvo
+        return miniatura_do_alvo(self.projeto.edificios if self.projeto else [], alvo, tamanho, escuro)
+
+    def _detalhes_da_pasta(self, dado) -> list:
+        """P.7i (DOC-15): os detalhes de armadura do projeto que a pasta mostra, com miniatura."""
+        from estructo.desenho import arvore_detalhes as ad
+        from estructo_ui.navegador import _local as _local_do_dado
+        from estructo_ui.navegador import produto_do_detalhe
+        if self.projeto is None or not isinstance(dado, tuple) or len(dado) < 2:
+            return []
+        e = next((x for x in self.projeto.edificios if x.id == dado[1]), None)
+        if e is None or not e.documentos:
+            return []
+        if dado[0] == "pasta_edificio" and dado[2] in ad.PASTAS_DO_EDIFICIO:
+            pasta, pav = dado[2], ""
+        elif dado[0] == "grupo" and dado[3] in ("vigas", "lajes", "desenhos"):
+            pasta, pav = dado[3], dado[2]
+        elif dado[0] == "edificio":
+            pasta, pav = ad.SEM_PAVIMENTO, ""
+        else:
+            return []
+        local = _local_do_dado(dado, self._rotulos)
+        return [produto_do_detalhe(d, f"{local} › {d.pavimento}" if d.pavimento and not pav else local)
+                for d in ad.detalhes_da_pasta(e, pasta, pav)]
+
+    def atualizar_pasta(self) -> None:
+        """Refaz a lista de itens da pasta escolhida (P.7i: um detalhe gravado ou apagado aparece na hora)."""
+        item = getattr(self, "_item_da_pasta", None)
+        if item is None or not shiboken6.isValid(self.itens):
+            return
+        try:
+            dado = item.data()
+        except RuntimeError:
+            return
+        filhos = [item.child(i).data() for i in range(item.rowCount())]
+        alvo = alvo_do_item(dado, self._rotulos)
+        self.itens.mostrar(self._caminho(item), produtos_da_pasta(dado, self._rotulos, filhos,
+                                                                  self._detalhes_da_pasta(dado)), atual=alvo)
 
     def _ao_clicar_na_arvore(self, indice) -> None:
         """Clique do usuário numa pasta: a etapa (e a aba) dela vem junto, como a aba do sistema
@@ -5028,6 +5073,9 @@ class JanelaPrincipal(QMainWindow):
                 itens = [self.modelo_arvore.itemFromIndex(i) for i in self.arvore.selectionModel().selectedIndexes()]
                 dado = itens[0].data() if itens else None
                 self.editar_edificio(dado[1] if isinstance(dado, tuple) and len(dado) > 1 else None)
+            return
+        if alvo.editor == EDITOR_ARMADURAS and alvo.ref:                  # P.7i (DOC-16): o detalhe do projeto
+            self.abrir_detalhe(alvo.ref)
             return
         if alvo.editor == EDITOR_FOLHAS and self.abrir_folha() is not None:   # P.7c: o editor de folhas
             self.trocar_etapa(alvo.etapa)
@@ -5086,10 +5134,30 @@ class JanelaPrincipal(QMainWindow):
         aba = AbaFolha(self.projeto, edificio, folha_id, self._executar_dominio,
                        atualizar=lambda fid, data, e=edificio: self.atualizar_detalhamento_da_folha(e, fid, data))
         aba.vista.abrirDocumento.connect(lambda doc_id, e=edificio: self.abrir_documento_do_projeto(e, doc_id))
+        aba.vista.selecaoMudou.connect(lambda *_, a=aba: self.propriedades_da_folha(a))
+        aba.vista.folhaMudou.connect(lambda *_, a=aba: self.propriedades_da_folha(a))
         indice = self.abas_centrais.addTab(aba, f"Folha • {folha.titulo or '(sem título)'}")
         self.abas_centrais.setTabToolTip(indice, f"{EDITOR_FOLHAS} • {folha.formato} • {folha.status}")
         self.abas_centrais.setCurrentIndex(indice)
         return aba
+
+    def propriedades_da_folha(self, aba) -> None:
+        """Pedido de 14/11/2026: com a aba da folha à frente e nenhuma vista escolhida, o painel Propriedades mostra a
+        folha (formato, carimbo, pavimentos, elementos detalhados) e, embaixo, a marcação vermelha de atualizar."""
+        if self.abas_centrais.currentWidget() is not aba:
+            return
+        folha = aba.vista.folha
+        if folha is None:
+            self.inspector.limpar()
+            return
+        v = next((x for x in aba.vista.vistas() if x.id == aba.vista.selecionada), None)
+        if v is not None:
+            self.inspector.limpar(v.nome or "Vista", f"Vista na escala 1:{v.escala}. Arraste para mover, Delete apaga, "
+                                  "duplo clique abre o detalhe. Clique fora das vistas para ver a folha.")
+            return
+        aba.propriedades.atualizar()
+        self.inspector.mostrar_painel(f"Folha {folha.titulo or '(sem título)'}", aba.propriedades,
+                                      aba.propriedades.sinal)
 
     def atualizar_detalhamento_da_folha(self, edificio, folha_id: str, data: str) -> bool:
         """P.7g (DOC-21): a revisão seguinte da folha, com a descrição das alterações, numa alteração da lista de
@@ -5110,6 +5178,68 @@ class JanelaPrincipal(QMainWindow):
         self._configurar(SubstituirFolhas(self.projeto, edificio, folhas, f"Atualizar detalhamento {folha.titulo}"))
         self.statusBar().showMessage(f"{folha.titulo}: {revisao.rotulo} aguardando emissão ({revisao.descricao})", 6000)
         return True
+
+    def abrir_detalhe(self, documento_id: str):
+        """P.7i (DOC-16): duplo clique no detalhe da árvore abre o editor de armaduras dele. O detalhe feito por uma
+        aplicação (sapata, viga alavanca) abre na janela da aplicação, com «Gravar no projeto»; o desenhado à mão, no
+        editor gráfico do documento (OK grava). O editor completo de cada elemento, com Verificar, é a P.7j."""
+        import copy
+        if self.projeto is None:
+            return None
+        e = next((x for x in self.projeto.edificios if any(d.id == documento_id for d in x.documentos)), None)
+        if e is None:
+            return None
+        doc = next(d for d in e.documentos if d.id == documento_id)
+        tipo = doc.aplicacao.get("tipo") if isinstance(doc.aplicacao, dict) else None
+        if tipo in ("sapata", "alavanca"):
+            if tipo == "sapata":
+                from estructo_ui.janelas.sapata import JanelaSapata as Janela
+            else:
+                from estructo_ui.janelas.alavanca import JanelaAlavanca as Janela
+            janela = Janela(copy.deepcopy(doc), parent=self, gravar_no_projeto=self.gravar_detalhe_no_projeto)
+            janela.show()
+            self._janela_detalhe = janela
+            return janela
+        return self.abrir_documento_do_projeto(e, documento_id)
+
+    def gravar_detalhe_no_projeto(self, doc) -> str:
+        """P.7i: grava o detalhe da aplicação no projeto: o mesmo documento (pelo id) é alterado; um novo entra no
+        edifício do pavimento de trabalho, com esse pavimento (D-262). Devolve a mensagem ("" se não gravou)."""
+        import copy
+
+        from estructo.desenho import folha as fl
+        from estructo.modelo import comandos as cm
+        if self.projeto is None or not self.projeto.edificios:
+            self.statusBar().showMessage("Crie ou abra um projeto primeiro (Ctrl+N / Ctrl+O)", 5000)
+            return ""
+        dados = doc.aplicacao.get("dados") if isinstance(doc.aplicacao, dict) else None
+        nome = dados.get("nome") if isinstance(dados, dict) else None
+        if isinstance(nome, str) and nome.strip() and nome != doc.nome:     # o nome do elemento é o do detalhe
+            doc = copy.copy(doc)
+            doc.nome = nome.strip()
+        e = next((x for x in self.projeto.edificios if any(d.id == doc.id for d in x.documentos)), None)
+        if e is not None:
+            atual = next(d for d in e.documentos if d.id == doc.id)
+            campos = {c: copy.deepcopy(getattr(doc, c)) for c in ("nome", "escala", "niveis", "objetos", "aplicacao")
+                      if getattr(doc, c) != getattr(atual, c)}
+            if not campos:
+                return f"{doc.nome}: nada mudou"
+            ok = self._executar_dominio(cm.alterar(e, doc.id, **campos))
+            mensagem = f"{doc.nome} atualizado no projeto" if ok else ""
+        else:
+            e = self._edificio_de_trabalho() or self.projeto.edificios[0]
+            novo = copy.deepcopy(doc)
+            novo.pavimento_id = self.pavimento_atual if any(p.id == self.pavimento_atual for p in e.pavimentos) else ""
+            try:
+                ok = self._executar_dominio(fl.documento_no_projeto(e, novo))
+            except cm.ComandoRecusado as recusa:
+                self.statusBar().showMessage(str(recusa), 5000)
+                return ""
+            mensagem = f"{doc.nome} gravado no projeto ({e.nome})" if ok else ""
+        if mensagem:
+            self.statusBar().showMessage(mensagem, 5000)
+            self.atualizar_pasta()
+        return mensagem
 
     def abrir_documento_do_projeto(self, edificio, documento_id: str):
         """P.7c: duplo clique numa vista da folha abre o documento numa janela do editor gráfico; OK grava a edição
@@ -5185,6 +5315,12 @@ class JanelaPrincipal(QMainWindow):
         elif not editor and getattr(self, "_perfil_editor", False) and self.painel_projeto_recolhido:
             self.expandir_painel_projeto()                      # fora do modelador, a árvore volta inteira
         self._perfil_editor = editor
+        from estructo_ui.folha.vista_folha import AbaFolha
+        aba = self.abas_centrais.currentWidget()
+        if isinstance(aba, AbaFolha):
+            self.propriedades_da_folha(aba)
+        elif getattr(getattr(self, "inspector", None), "painel_externo", None) is not None:
+            self.inspector.limpar()
         self.estado_navegacao.setVisible(not editor)
         for w in self._estado_de_editor:
             w.setVisible(editor)

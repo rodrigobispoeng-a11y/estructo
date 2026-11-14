@@ -372,6 +372,7 @@ class JanelaPrincipal(QMainWindow):
         self.vista_principal = VistaPrincipal()
         self.vista_principal.abrirEditor.connect(self.abrir_editor)
         self.vista_principal.miniatura_de = self._miniatura_do_detalhe     # P.7i
+        self.vista_principal.previa_de = self._previa_do_detalhe          # 14/11/2026: o detalhe em quase toda a área
         # I.4: seleção cruzada árvore ↔ vistas 3D (lajes e aberturas ainda não estão na árvore: ficam à parte)
         self._selecao_3d: frozenset[str] = frozenset()
         self._fora_da_arvore: frozenset[str] = frozenset()
@@ -5001,6 +5002,14 @@ class JanelaPrincipal(QMainWindow):
     def _miniatura_do_detalhe(self, alvo, tamanho: int, escuro: bool):
         from estructo_ui.folha.miniatura_documento import miniatura_do_alvo
         return miniatura_do_alvo(self.projeto.edificios if self.projeto else [], alvo, tamanho, escuro)
+
+    def _previa_do_detalhe(self, alvo, largura: int, altura: int, escuro: bool):
+        from estructo_ui.folha.desenho_vista import previa_do_documento
+        for e in (self.projeto.edificios if self.projeto else []):
+            doc = next((d for d in e.documentos if d.id == alvo.ref), None)
+            if doc is not None:
+                return previa_do_documento(doc, largura, altura, escuro, self.projeto.criterios_pranchas)
+        return None
 
     def _detalhes_da_pasta(self, dado) -> list:
         """P.7i (DOC-15): os detalhes de armadura do projeto que a pasta mostra, com miniatura."""

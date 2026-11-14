@@ -402,6 +402,51 @@ class BlocoEstacas:
     excecoes: dict[str, dict[str, Any]] = field(default_factory=dict)   # H.3
 
 
+TIPOS_SAPATA = ("Isolada", "Associada", "Divisa")      # P.6i1: Divisa = a da viga alavanca
+
+
+@dataclass
+class Sapata:
+    """P.6i1 (pedido de 13/11/2026 16h48; domínio combinado com a frente de Blocos): sapata como elemento da planta
+    (normalmente a Fundação), no padrão do `BlocoEstacas`. Sistema local: origem em `origem` (m, planta), x local
+    girado de `angulo` (rad, anti-horário). `contorno` é a base em coordenadas locais (m). Alturas como no SapataCalc:
+    `altura` (h1) a total, no centro, e `altura_borda` (h0) na borda (h0 = h1: sapata reta; h0 < h1: chanfrada). O topo
+    fica na cota da planta menos `desnivel_topo` (positivo para baixo, convenção do DFS). `pilares` são os ids dos
+    pilares que nascem nela (um: isolada ou de divisa; dois ou mais: associada). fck, fyk e cobrimento None = os do
+    edifício (fck das fundações, CA-50 e cobrimento em contato com o solo)."""
+    nome: str = "S1"
+    id: str = field(default_factory=_novo_id)
+    tipo: str = TIPOS_SAPATA[0]
+    origem: tuple[float, float] = (0.0, 0.0)          # m, planta
+    angulo: float = 0.0                                # rad
+    contorno: list[tuple[float, float]] = field(default_factory=list)   # m, local
+    altura: float = 0.60                               # m, h1 (total)
+    altura_borda: float = 0.25                         # m, h0 (na borda)
+    desnivel_topo: float = 0.0                         # m, positivo para baixo da cota da planta
+    pilares: list[str] = field(default_factory=list)   # ids dos pilares que nascem na sapata
+    fck: float | None = None                           # MPa; None = fck das fundações do edifício
+    fyk: float | None = None                           # MPa; None = 500 (CA-50)
+    cobrimento: float | None = None                    # m; None = o do edifício (em contato com o solo)
+    revisao: int = 0
+    excecoes: dict[str, dict[str, Any]] = field(default_factory=dict)   # H.3
+
+
+@dataclass
+class VigaAlavanca:
+    """P.6i1: viga alavanca (viga de equilíbrio) da sapata de divisa. Liga a sapata de divisa (`sapata_divisa`, id de
+    uma `Sapata`) ao elemento de equilíbrio (`equilibrio`, id de outra `Sapata` ou de um pilar), na planta das duas.
+    Seção b × h; topo na cota da planta menos `desnivel_topo` (positivo para baixo)."""
+    nome: str = "VA1"
+    id: str = field(default_factory=_novo_id)
+    sapata_divisa: str = ""
+    equilibrio: str = ""
+    b: float = 0.25                                    # m
+    h: float = 0.60                                    # m
+    desnivel_topo: float = 0.0                         # m
+    revisao: int = 0
+    excecoes: dict[str, dict[str, Any]] = field(default_factory=dict)   # H.3
+
+
 @dataclass
 class FechamentoBordo:
     """Fechamento de bordo (J.2f, PLA-27): linha que fecha o contorno da laje onde não há viga (borda livre).
@@ -855,7 +900,8 @@ def religar_elementos(edificio, mapa_pavimentos: dict[str, str]) -> None:
     for pav in edificio.pavimentos:
         for elemento in (*pav.vigas, *pav.lajes, *pav.aberturas, *pav.bordos, *pav.desenhos,
                          *getattr(pav, "furos_viga", ()), *getattr(pav, "volumetria", ()), *getattr(pav, "escadas", ()),
-                         *getattr(pav, "blocos", ())):
+                         *getattr(pav, "blocos", ()), *getattr(pav, "sapatas", ()),
+                         *getattr(pav, "vigas_alavanca", ())):
             antigo, elemento.id = elemento.id, _novo_id()
             mapa[antigo] = elemento.id
     def _chave(chave: str) -> str:
@@ -863,7 +909,8 @@ def religar_elementos(edificio, mapa_pavimentos: dict[str, str]) -> None:
         return f"{mapa_pavimentos.get(pav_id, '')}#{n}"
     for elemento in (*edificio.pilares, *(x for pv in edificio.pavimentos
                                           for x in (*pv.vigas, *pv.lajes, *pv.aberturas, *pv.bordos,
-                                                    *getattr(pv, "escadas", ()), *getattr(pv, "blocos", ())))):
+                                                    *getattr(pv, "escadas", ()), *getattr(pv, "blocos", ()),
+                                                    *getattr(pv, "sapatas", ()), *getattr(pv, "vigas_alavanca", ())))):
         if isinstance(elemento.excecoes, dict):      # H.3: a chave leva o id da planta
             elemento.excecoes = {_chave(k): v for k, v in elemento.excecoes.items()}
     for pav in edificio.pavimentos:
@@ -877,6 +924,10 @@ def religar_elementos(edificio, mapa_pavimentos: dict[str, str]) -> None:
             furo.viga_id = mapa.get(furo.viga_id, "")
         for bloco in getattr(pav, "blocos", ()):     # Q.2b
             bloco.pilares = [mapa.get(i, "") for i in bloco.pilares]
+        for sapata in getattr(pav, "sapatas", ()):   # P.6i1
+            sapata.pilares = [mapa.get(i, "") for i in sapata.pilares]
+        for va in getattr(pav, "vigas_alavanca", ()):
+            va.sapata_divisa, va.equilibrio = mapa.get(va.sapata_divisa, ""), mapa.get(va.equilibrio, "")
 
 
 # --- leitura de arquivo ------------------------------------------------------------------------
@@ -1007,6 +1058,18 @@ def construir_bloco(dados: dict[str, Any], construir) -> BlocoEstacas:
             bruto["estacas"] = [construir(Estaca, x, f"estacas[{i}]") if isinstance(x, dict) else x
                                 for i, x in enumerate(bruto["estacas"])]
     return construir(BlocoEstacas, bruto, "bloco")
+
+
+def construir_sapata(dados: dict[str, Any], construir) -> Sapata:
+    """P.6i1: os pares do JSON viram tuplas (origem e contorno)."""
+    bruto = _geometria_do_arquivo(dados)
+    if isinstance(bruto, dict) and isinstance(bruto.get("origem"), list) and len(bruto["origem"]) == 2:
+        bruto["origem"] = tuple(bruto["origem"])
+    return construir(Sapata, bruto, "sapata")
+
+
+def construir_viga_alavanca(dados: dict[str, Any], construir) -> VigaAlavanca:
+    return construir(VigaAlavanca, dados, "viga alavanca")
 
 
 def construir_bordo(dados: dict[str, Any], construir) -> FechamentoBordo:
@@ -1500,7 +1563,7 @@ def validar_relacoes(edificio, base: str) -> list:
     pares = [(pl.id, f"{base}.pilares[{k}]") for k, pl in enumerate(edificio.pilares)]
     for k, pav in enumerate(edificio.pavimentos):
         for nome_lista in ("vigas", "lajes", "aberturas", "bordos", "desenhos", "furos_viga", "volumetria", "escadas",
-                           "blocos"):
+                           "blocos", "sapatas", "vigas_alavanca"):
             pares += [(x.id, f"{base}.pavimentos[{k}].{nome_lista}[{j}]") for j, x in enumerate(getattr(pav, nome_lista))]
     for ident, caminho in pares:
         if not isinstance(ident, str) or not ident:
@@ -1509,7 +1572,7 @@ def validar_relacoes(edificio, base: str) -> list:
     elementos = [(x, f"{base}.pilares[{k}]") for k, x in enumerate(edificio.pilares)]
     for k, pav in enumerate(edificio.pavimentos):
         for nome_lista in ("vigas", "lajes", "aberturas", "bordos", "desenhos", "furos_viga", "volumetria", "escadas",
-                           "blocos"):
+                           "blocos", "sapatas", "vigas_alavanca"):
             elementos += [(x, f"{base}.pavimentos[{k}].{nome_lista}[{j}]") for j, x in enumerate(getattr(pav, nome_lista))]
     for x, caminho in elementos:
         if not isinstance(x.revisao, int) or isinstance(x.revisao, bool) or x.revisao < 0:
@@ -1668,6 +1731,19 @@ def elementos_fisicos(edificio) -> list[ElementoFisico]:
                                             tuple(q) if isinstance(q, (list, tuple)) else q
                                             for q in (bloco.contorno if isinstance(bloco.contorno, list) else ()))),
                                         (fck_b,), (bloco.altura,), tuple(("pilar", i) for i in pilares_b), bloco))
+        for sapata in getattr(pav, "sapatas", ()):     # P.6i1: como o bloco
+            fck_s = sapata.fck if sapata.fck is not None else edificio.fck_fundacoes
+            pilares_s = sapata.pilares if isinstance(sapata.pilares, list) else []
+            saida.append(ElementoFisico(sapata.id, sapata.revisao, "Sapata", sapata.nome, (pav.id,),
+                                        (sapata.origem, sapata.angulo, tuple(
+                                            tuple(q) if isinstance(q, (list, tuple)) else q
+                                            for q in (sapata.contorno if isinstance(sapata.contorno, list) else ()))),
+                                        (fck_s,), (sapata.altura, sapata.altura_borda),
+                                        tuple(("pilar", i) for i in pilares_s), sapata))
+        for va in getattr(pav, "vigas_alavanca", ()):
+            saida.append(ElementoFisico(va.id, va.revisao, "VigaAlavanca", va.nome, (pav.id,), (),
+                                        (edificio.fck_fundacoes,), (va.b, va.h),
+                                        (("sapata", va.sapata_divisa), ("equilibrio", va.equilibrio)), va))
     return saida
 
 

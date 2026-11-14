@@ -36,6 +36,8 @@ LISTAS = {"Pilar": "pilares", "Viga": "vigas", "Laje": "lajes", "Abertura": "abe
           "ObjetoVolumetria": "volumetria",   # N.1: sólidos de volumetria (sem caráter estrutural)
           "Escada": "escadas",           # K.9b: lances de escada
           "BlocoEstacas": "blocos",      # Q.2b: blocos sobre estacas
+          "Sapata": "sapatas",           # P.6i1: sapatas
+          "VigaAlavanca": "vigas_alavanca",   # P.6i1: vigas alavanca das sapatas de divisa
           "Muro": "muros",               # P.6c1: muros de arrimo em L
           "DocumentoDesenho": "documentos",   # P.7a (D-262): documentos do detalhamento no projeto
           "VistaFolha": "vistas_folha"}       # P.7a: vistas dos documentos nas folhas
@@ -218,6 +220,8 @@ FORA_DA_COPIA = {
              "cargas_lineares"},             # K.4d: a parede tem lugar na planta, não passa para outra laje
     "Escada": {"pontos", "apoios"},                    # K.10b: os apoios são do lugar da escada
     "BlocoEstacas": {"origem", "angulo", "pilares"},   # Q.2b: posição e pilares são do lugar, não passam adiante
+    "Sapata": {"origem", "angulo", "pilares"},         # P.6i1: como o bloco
+    "VigaAlavanca": {"sapata_divisa", "equilibrio"},
     "Muro": {"pontos", "lado_aterro"},                  # P.6c1: o lugar e o lado do aterro são da planta
 }
 
@@ -456,7 +460,7 @@ def _transladar(obj: Any, dx: float, dy: float) -> None:
         obj.contorno = [(x + dx, y + dy) for x, y in obj.contorno]
     elif isinstance(obj, (el.FechamentoBordo, el.DesenhoPlanta, el.Eixo, el.Escada, Muro)):
         obj.pontos = [(x + dx, y + dy) for x, y in obj.pontos]
-    elif isinstance(obj, (ObjetoVolumetria, el.BlocoEstacas)):   # N.3, Q.2b: geometria local, só a origem anda
+    elif isinstance(obj, (ObjetoVolumetria, el.BlocoEstacas, el.Sapata)):   # N.3, Q.2b, P.6i1: só a origem anda
         obj.origem = (obj.origem[0] + dx, obj.origem[1] + dy)
 
 
@@ -721,9 +725,13 @@ def copiar(edificio, ids: Iterable[str], dx: float, dy: float,
             novo.vigas_contorno = [mapa.get(i, i) for i in novo.vigas_contorno]
         elif isinstance(novo, el.Abertura):
             novo.laje_id = mapa.get(novo.laje_id, novo.laje_id)
-        elif isinstance(novo, el.BlocoEstacas):
+        elif isinstance(novo, (el.BlocoEstacas, el.Sapata)):
             # Q.2b1 (revisão): um pilar só nasce num bloco; a cópia leva só os pilares copiados junto, com os ids novos
+            # (P.6i1: a sapata também)
             novo.pilares = [mapa[i] for i in novo.pilares if i in mapa]
+        elif isinstance(novo, el.VigaAlavanca):          # P.6i1: liga as cópias das sapatas copiadas junto
+            novo.sapata_divisa = mapa.get(novo.sapata_divisa, "")
+            novo.equilibrio = mapa.get(novo.equilibrio, "")
         elif isinstance(novo, el.DesenhoPlanta) and any(novo.ancoras):
             # cota paramétrica (revisor J.12): amarrada a um elemento copiado junto, passa para a cópia dele; a um
             # que fica, solta-se no ponto em que ele está (a cópia não mede o original)
@@ -1270,6 +1278,11 @@ def _espelhar_objeto(obj: Any, a, b) -> None:
     elif isinstance(obj, Muro):        # P.6c1: o espelho troca esquerda e direita; o aterro vai junto com a linha
         obj.pontos = [ponto(p) for p in obj.pontos]
         obj.lado_aterro = "Direito" if obj.lado_aterro == "Esquerdo" else "Esquerdo"
+    elif isinstance(obj, el.Sapata):
+        # P.6i1: como o bloco, Ref·R(α) = R(2θ − α)·diag(1, −1): contorno local v → −v, em ordem inversa
+        obj.origem = ponto(obj.origem)
+        obj.angulo = (2 * th - obj.angulo) % (2 * math.pi)
+        obj.contorno = [(u, -v) for u, v in reversed(obj.contorno)]
     elif isinstance(obj, el.BlocoEstacas):
         # Q.2b: Ref·R(α) = R(2θ − α)·diag(1, −1): a origem refletida, o ângulo 2θ − α e o local espelhado em v
         # (contorno e cabeças das estacas v → −v, na ordem inversa para o contorno seguir anti-horário; azimute β → −β)
@@ -1378,7 +1391,7 @@ def _girar_objeto(obj: Any, centro, angulo: float, girar_secao: bool = True) -> 
         obj.contorno = [ponto(p) for p in obj.contorno]
     elif isinstance(obj, (el.FechamentoBordo, el.Eixo, el.Escada, Muro)):     # K.9b1, P.6c1
         obj.pontos = [ponto(p) for p in obj.pontos]
-    elif isinstance(obj, (ObjetoVolumetria, el.BlocoEstacas)):   # N.3, Q.2b: a origem gira e o sistema local soma φ
+    elif isinstance(obj, (ObjetoVolumetria, el.BlocoEstacas, el.Sapata)):   # N.3, Q.2b, P.6i1: a origem gira
         obj.origem = ponto(obj.origem)
         if girar_secao:
             obj.angulo = (obj.angulo + angulo) % (2 * math.pi)
@@ -1697,7 +1710,7 @@ def apagar(edificio, ids: Iterable[str], propagar: bool = False) -> Diferenca:
     if propagar:
         for ident in list(alvo):
             for dep in el.dependentes(edificio, ident):
-                if dep.tipo in ("Abertura", "FuroViga") and dep.id not in alvo:   # hospedados saem junto
+                if dep.tipo in ("Abertura", "FuroViga", "VigaAlavanca") and dep.id not in alvo:   # hospedados saem junto
                     alvo.append(dep.id)
     conjunto = set(alvo)
     apagados = [Entrada(i, t, p, k, o) for i, (t, p, k, o) in ((i, localizar(edificio, i)) for i in alvo)]
@@ -1714,7 +1727,7 @@ def apagar(edificio, ids: Iterable[str], propagar: bool = False) -> Diferenca:
         elif isinstance(depois, el.Laje):
             depois.vigas_contorno = [i for i in depois.vigas_contorno if i not in conjunto]
             depois = en.sem_cubetas(depois, cubetas)   # P.14: cubetas da mesma laje no mesmo Delete
-        elif isinstance(depois, el.BlocoEstacas):         # Q.2b: o pilar apagado sai do bloco
+        elif isinstance(depois, (el.BlocoEstacas, el.Sapata)):   # Q.2b, P.6i1: o pilar apagado sai da fundação
             depois.pilares = [i for i in depois.pilares if i not in conjunto]
         alterados.append(Entrada(dep.id, tipo, pav_id, antes=copy.deepcopy(obj), depois=depois))
     alterados += en.entradas_apagar(edificio, cubetas, fora=list(conjunto) + [e.id for e in alterados])
@@ -1977,7 +1990,7 @@ def _containers(edificio) -> list[list]:
     listas = [getattr(edificio, LISTAS[t]) for t in DO_EDIFICIO]      # pilares, eixos, documentos e vistas (P.7a)
     for pav in edificio.pavimentos:
         listas += [pav.vigas, pav.lajes, pav.aberturas, pav.bordos, pav.desenhos, pav.furos_viga, pav.volumetria,
-                   pav.escadas, pav.blocos, pav.muros]
+                   pav.escadas, pav.blocos, pav.muros, pav.sapatas, pav.vigas_alavanca]
     return listas
 
 

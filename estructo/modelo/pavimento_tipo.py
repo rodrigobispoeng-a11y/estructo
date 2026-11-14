@@ -129,7 +129,8 @@ def listar_excecoes(edificio) -> list[Excecao]:
     saida = []
     todos = (*edificio.pilares, *(x for pv in edificio.pavimentos
                                   for x in (*pv.vigas, *pv.lajes, *pv.aberturas, *pv.bordos, *getattr(pv, "escadas", ()),
-                                                      *getattr(pv, "blocos", ()), *getattr(pv, "muros", ()))))
+                                                      *getattr(pv, "blocos", ()), *getattr(pv, "muros", ()),
+                                                      *getattr(pv, "sapatas", ()), *getattr(pv, "vigas_alavanca", ()))))
     for x in todos:
         for k, valores in (x.excecoes.items() if isinstance(x.excecoes, dict) else ()):
             lida = ler_chave(k)
@@ -255,7 +256,8 @@ def validar_excecoes(edificio, base: str) -> list:
     grupos = [("pilares", None, edificio.pilares)]
     grupos += [(f"pavimentos[{k}].{nome}", pv, getattr(pv, nome))
                for k, pv in enumerate(edificio.pavimentos) for nome in ("vigas", "lajes", "aberturas", "bordos", "escadas",
-                                                                                    "blocos", "muros")
+                                                                                    "blocos", "muros", "sapatas",
+                                                                                    "vigas_alavanca")
                if hasattr(pv, nome)]
     for caminho_lista, pav_dono, lista in grupos:
         for j, x in enumerate(lista):
@@ -295,6 +297,12 @@ def validar_excecoes(edificio, base: str) -> list:
                 elif isinstance(r, el.BlocoEstacas):           # Q.2b: geometria do bloco da ocorrência
                     from estructo.modelo.blocos import validar_bloco
                     erros = validar_bloco(r, b)
+                elif isinstance(r, el.Sapata):                 # P.6i1: geometria da sapata da ocorrência
+                    from estructo.modelo.sapatas import validar_sapata
+                    erros = validar_sapata(r, b)
+                elif isinstance(r, el.VigaAlavanca):
+                    from estructo.modelo.sapatas import validar_viga_alavanca
+                    erros = validar_viga_alavanca(r, b)
                 elif type(r).__name__ == "Muro":               # P.6c1: seção do muro da ocorrência
                     from estructo.modelo.muros import validar_muro
                     erros = validar_muro(r, b)

@@ -21,6 +21,7 @@ from estructo.modelo.registro_processamento import RegistroProcessamento
 from estructo.modelo.vento import Vento
 from estructo.modelo.empuxo import Empuxo
 from estructo.modelo.elementos import construir_bloco, construir_desenho, construir_eixo, construir_escada
+from estructo.modelo.elementos import construir_sapata, construir_viga_alavanca
 from estructo.modelo.elementos import construir_abertura, construir_bordo, construir_furo_viga, construir_laje, construir_pilar, construir_viga
 from estructo.modelo.titulos import PadraoTitulo
 from estructo.modelo.volumetria import construir_volumetria
@@ -80,6 +81,10 @@ def _com_vigas(pavimento: Any, caminho: str) -> Any:
                        for j, x in enumerate(pavimento.get("blocos", []))],
             "muros": [construir_muro(x, construtor(f"muros[{j}]"))
                       for j, x in enumerate(pavimento.get("muros", []))],
+            "sapatas": [construir_sapata(x, construtor(f"sapatas[{j}]"))          # P.6i1
+                        for j, x in enumerate(pavimento.get("sapatas", []))],
+            "vigas_alavanca": [construir_viga_alavanca(x, construtor(f"vigas_alavanca[{j}]"))
+                               for j, x in enumerate(pavimento.get("vigas_alavanca", []))],
             "cortes": [_construir(CortePlanta, _corte_do_arquivo(c), f"{caminho}.cortes[{j}]")
                        for j, c in enumerate(pavimento.get("cortes", []))],
             "niveis_auxiliares": [_construir(NivelAuxiliar, n, f"{caminho}.niveis_auxiliares[{j}]")
@@ -109,6 +114,22 @@ def _vista(dados: Any, caminho: str):
         dados = {k: (tuple(v) if k in ("posicao", "origem", "recorte") and isinstance(v, list) else v)
                  for k, v in dados.items()}
     return _construir(VistaFolha, dados, caminho)
+
+
+def _folha(dados: Any, caminho: str):
+    """P.7g: as revisões voltam como RevisaoFolha; as alterações pendentes, como listas [natureza, tipo, nome]."""
+    from estructo.modelo.emissao import RevisaoFolha
+    if isinstance(dados, dict):
+        revisoes = dados.get("revisoes", [])
+        if not isinstance(revisoes, list):
+            raise ArquivoInvalido(f"{caminho}.revisoes: esperada lista")
+        dados = {**dados, "revisoes": [_construir(RevisaoFolha, r, f"{caminho}.revisoes[{k}]")
+                                       for k, r in enumerate(revisoes)]}
+        alteracoes = dados.get("alteracoes", [])
+        if not (isinstance(alteracoes, list) and all(isinstance(a, list) and len(a) == 3
+                                                      and all(isinstance(x, str) for x in a) for a in alteracoes)):
+            raise ArquivoInvalido(f"{caminho}.alteracoes: esperada lista de [natureza, tipo, nome]")
+    return _construir(Folha, dados, caminho)
 
 
 def de_dicionario(dados: dict[str, Any]) -> Projeto:
@@ -142,7 +163,7 @@ def de_dicionario(dados: dict[str, Any]) -> Projeto:
                            for k, j in enumerate(e.get("juntas", []))],
                 "anotacoes": [_construir(Anotacao, a, f"edificios[{i}].anotacoes[{k}]")
                               for k, a in enumerate(e.get("anotacoes", []))],
-                "folhas": [_construir(Folha, f, f"edificios[{i}].folhas[{k}]")
+                "folhas": [_folha(f, f"edificios[{i}].folhas[{k}]")
                            for k, f in enumerate(e.get("folhas", []))],
                 # P.7a (D-262): documentos de desenho e vistas nas folhas
                 "documentos": [_documento(d, f"edificios[{i}].documentos[{k}]")

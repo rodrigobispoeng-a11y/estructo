@@ -63,8 +63,12 @@ central.registrar(av.VIGAS, lista_de_avisos)   # troca a lista anterior dessa or
 | `av.VIGAS` | `estructo.vigas.central.avisos_de_vigas` | lista de `ResultadoVigaEdificio` |
 | `av.PILARES` | `estructo.pilares.avisos.avisos_de_pilares` | {(id do pilar, id da planta): `ResultadoPilar` ou a exceção} |
 | `av.FUNDACOES` | `estructo.fundacoes.blocos.central.avisos_de_blocos` | {id do bloco: `ResultadoBloco`} |
+| `av.ANALISE` | `estructo.analitico.central.avisos_de_analise` | sequência de snapshots, `Diagnostico`, `Bloqueado` ou `Mecanismo` |
 
-- Sem o resultado de uma frente, a lista anterior dela fica, porque é a do último processamento. Uma frente que
+- Sem o resultado de uma frente, a lista anterior dela fica, porque é a do último processamento. Exceção: os erros graves da
+  análise (ANA-, mecanismo e consistência achada ao montar o modelo analítico) são do processamento anterior. O
+  Processar limpa essa origem (`central.limpar(av.ANALISE)`) antes de consultar o bloqueio, e a análise refeita os
+  recalcula; senão, um grave já corrigido travaria o Processar para sempre. Uma frente que
   ainda não existe na versão fica de fora.
 - A frente nova se inscreve em `avisos.FRENTES_DO_MODELO` ou em `avisos.FRENTES_COM_RESULTADO`.
 

@@ -273,7 +273,8 @@ def apoio_do_pilar(edificio, pilar) -> bool:
     - Fundação ou solo: a planta é a mais baixa do edifício ou uma planta de fundação;
     - Viga: o centro fica na faixa de uma viga da planta (eixo a até b/2), a viga de transição;
     - Laje: o centro fica numa laje da planta (contorno fechado);
-    - Pilar, bloco, sapata ou tubulão: planta mais baixa ou de fundação (bloco, sapata, tubulão) ou outro pilar com
+    - Pilar, bloco, sapata ou tubulão: planta mais baixa ou de fundação (bloco, sapata, tubulão; com bloco ou sapata
+      lançado na planta, o pilar tem de estar num deles, D-276) ou outro pilar com
       seção na planta logo abaixo contendo o centro (pilar que muda de seção ou nasce sobre outro)."""
     from estructo.modelo.elementos import APOIOS_PILAR
     plantas = _plantas_por_cota(edificio)
@@ -295,7 +296,10 @@ def apoio_do_pilar(edificio, pilar) -> bool:
                    for lj in pav.lajes)
     if pilar.nasce_em == pilar_bloco:
         if base:
-            return True
+            # P.6i1 (D-276, hipótese conservadora): planta com fundação lançada (bloco ou sapata) exige que o pilar
+            # esteja numa delas; sem nenhuma lançada, vale como antes (projetos sem fundação modelada)
+            fundacoes = (*getattr(pav, "blocos", ()), *getattr(pav, "sapatas", ()))
+            return not fundacoes or any(isinstance(f.pilares, list) and pilar.id in f.pilares for f in fundacoes)
         abaixo = plantas[plantas.index(pav) - 1]
         return any(pg.ponto_no_poligono(centro, list(s)) != pg.FORA
                    for pid, s in _secoes(edificio, abaixo).items() if pid != pilar.id)

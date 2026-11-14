@@ -99,6 +99,9 @@ class DocumentoDesenho:
     # ela gerou: {"tipo": "sapata", "dados": {...}, "objetos": [...]}; vazio no documento desenhado à mão
     aplicacao: dict = field(default_factory=dict)
     revisao: int = 0                   # P.7a: contagem do histórico (H.4) quando o documento mora no projeto (D-262)
+    # P.7i (DOC-15): o pavimento do detalhe no projeto, para a árvore (pastas por pavimento e categoria); vazio = do
+    # edifício (pilares, fundações, contenções) ou sem pavimento
+    pavimento_id: str = ""
 
     @property
     def tabela_camadas(self) -> str:
@@ -148,6 +151,8 @@ def validar(doc: DocumentoDesenho, objetos=None) -> list[str]:
             erros.append(f"nível {n.numero}: sem nome")
         if not isinstance(n.visivel, bool) or not isinstance(n.travado, bool):
             erros.append(f"nível {n.numero}: visível e travado são sim ou não")
+    if not isinstance(doc.pavimento_id, str):
+        erros.append("pavimento do documento deve ser texto")
     if not isinstance(doc.aplicacao, dict):
         erros.append("aplicação do documento deve ser um dicionário")
     elif doc.aplicacao and not (isinstance(doc.aplicacao.get("tipo"), str)
@@ -326,8 +331,17 @@ def caixa_objeto(o: ObjetoDesenho) -> tuple[float, float, float, float] | None:
 
 
 def caixa(doc: DocumentoDesenho, so_visiveis: bool = True) -> tuple[float, float, float, float] | None:
-    """Caixa (xmin, ymin, xmax, ymax) em m dos objetos (visíveis, por padrão): a união das caixas de cada um."""
-    caixas = [c for c in map(caixa_objeto, doc.visiveis() if so_visiveis else doc.objetos) if c is not None]
+    """Caixa (xmin, ymin, xmax, ymax) em m dos objetos (visíveis, por padrão): a união das caixas de cada um. A tabela
+    de ferros entra com a grade desenhada (P.7f: a vista na folha precisa do tamanho todo, não só da inserção)."""
+    def de(o):
+        if o.tabela is not None:
+            from estructo.desenho.relacao_ferros import caixa_do_objeto
+            try:
+                return caixa_do_objeto(o.tabela, doc, doc.escala)
+            except ValueError:
+                return caixa_objeto(o)
+        return caixa_objeto(o)
+    caixas = [c for c in map(de, doc.visiveis() if so_visiveis else doc.objetos) if c is not None]
     if not caixas:
         return None
     return (min(c[0] for c in caixas), min(c[1] for c in caixas), max(c[2] for c in caixas),

@@ -13,7 +13,7 @@ from PySide6.QtWidgets import (QComboBox, QDialog, QDialogButtonBox, QDoubleSpin
 from estructo.desenho import config_dwg as cd
 from estructo.desenho import esquema_plotagem as ep
 
-COLUNAS = ("Objeto", "Parte", "Layer", "Cor (ACI)", "Tipo de linha", "Espessura (mm)")
+COLUNAS = ("Objeto", "Parte", "Layer", "Cor (ACI)", "Tipo de linha", "Espessura (mm)", "Nível TQS")
 
 
 class SubstituirConfigDwg(QUndoCommand):
@@ -97,6 +97,11 @@ class JanelaConfigDwg(QDialog):
             esp.setDecimals(2)
             esp.setSingleStep(0.01)
             t.setCellWidget(i, 5, esp)
+            nivel = QSpinBox()
+            nivel.setRange(0, cd.NIVEL_TQS_MAXIMO)
+            nivel.setSpecialValueText("—")            # 0 = sem nível do TQS (D-340)
+            nivel.setToolTip("Nível do TQS-Formas: com o LAYERST.DAT importado, dá o nome e a cor da layer")
+            t.setCellWidget(i, 6, nivel)
         self._carregar()
         t.resizeColumnsToContents()
         t.horizontalHeader().setStretchLastSection(True)
@@ -119,6 +124,7 @@ class JanelaConfigDwg(QDialog):
             self._pintar(t.cellWidget(i, 3), c.cor)
             t.cellWidget(i, 4).setCurrentText(c.tipo_linha)
             t.cellWidget(i, 5).setValue(c.espessura_mm)
+            t.cellWidget(i, 6).setValue(c.nivel_tqs)
 
     def configuracao(self) -> cd.ConfigDwg:
         """A configuração como está na tabela; ConfigDwgInvalida com os nomes de layer inválidos."""
@@ -127,7 +133,8 @@ class JanelaConfigDwg(QDialog):
         for i, (objeto, parte) in enumerate(self._linhas()):
             dados["partes"].setdefault(objeto, {})[parte] = {
                 "layer": t.item(i, 2).text().strip(), "cor": t.cellWidget(i, 3).value(),
-                "tipo_linha": t.cellWidget(i, 4).currentText(), "espessura_mm": round(t.cellWidget(i, 5).value(), 3)}
+                "tipo_linha": t.cellWidget(i, 4).currentText(), "espessura_mm": round(t.cellWidget(i, 5).value(), 3),
+                "nivel_tqs": t.cellWidget(i, 6).value()}
         return cd.aplicar_sobre(cd.padrao(self._esquema), dados)
 
     def sobreposicao(self) -> dict:

@@ -6,8 +6,9 @@ Oráculos à mão:
 - vista 1:50 com origem (1, 2) m na posição (100, 200) mm: o ponto (3, 4) m cai em 100 + 2 × 20 = 140 e
   200 + 2 × 20 = 240 mm;
 - documento de 2 × 1 m a 1:50 ocupa 40 × 20 mm; o primeiro lugar livre é o canto de cima à esquerda da moldura,
-  (25, 584 − 20) = (25, 564); o segundo fica depois do primeiro mais o espaçamento de 20 mm: x = 25 + 40 + 20 = 85;
-- a 1:25 a mesma vista mede 80 × 40 mm e continua centrada em (45, 574): canto (5, 554).
+  afastado 10 mm dela (critério, pedido de 14/11/2026): (25 + 10, 584 − 10 − 20) = (35, 554); o segundo fica depois
+  do primeiro mais o espaçamento de 20 mm: x = 35 + 40 + 20 = 95;
+- a 1:25 a mesma vista mede 80 × 40 mm e continua centrada em (55, 564): canto (15, 544).
 """
 from __future__ import annotations
 
@@ -58,13 +59,13 @@ def test_inserir_mover_escala_e_desfazer():
     hist.executar(fl.documento_no_projeto(ed, s2))
     hist.executar(fl.inserir_vista(ed, folha.id, s1.id))
     v1 = ed.vistas_folha[0]
-    assert (v1.escala, v1.posicao, v1.origem, v1.nome) == (50, pytest.approx((25.0, 564.0)), (0.0, 0.0), "S1 1:50")
-    assert fl.caixa_no_papel(v1, s1) == pytest.approx((25.0, 564.0, 65.0, 584.0))
+    assert (v1.escala, v1.posicao, v1.origem, v1.nome) == (50, pytest.approx((35.0, 554.0)), (0.0, 0.0), "S1 1:50")
+    assert fl.caixa_no_papel(v1, s1) == pytest.approx((35.0, 554.0, 75.0, 574.0))
     hist.executar(fl.inserir_vista(ed, folha.id, s2.id))
-    assert ed.vistas_folha[1].posicao == pytest.approx((85.0, 564.0))
+    assert ed.vistas_folha[1].posicao == pytest.approx((95.0, 554.0))
     hist.executar(fl.alterar_vista(ed, v1.id, escala=25))
     v1 = ed.vistas_folha[0]
-    assert (v1.escala, v1.nome) == (25, "S1 1:25") and v1.posicao == pytest.approx((5.0, 554.0))
+    assert (v1.escala, v1.nome) == (25, "S1 1:25") and v1.posicao == pytest.approx((15.0, 544.0))
     assert fl.problemas_da_folha(ed, folha)                                 # agora sai da margem e encosta na S2
     hist.desfazer()
     assert ed.vistas_folha[0].escala == 50 and not fl.problemas_da_folha(ed, folha)
@@ -111,8 +112,8 @@ def test_documentos_e_vistas_no_arquivo(tmp_path):
     assert [d.id for d in e2.documentos] == [s1.id] and e2.documentos[0].objetos[0].primitiva.pontos == [
         (0.0, 0.0), (2.0, 1.0)]
     v = e2.vistas_folha[0]
-    assert (v.posicao, v.origem, v.recorte) == ((25.0, 564.0), (0.0, 0.0), (0.0, 0.0, 1.0, 1.0))
-    assert fl.caixa_no_papel(v, e2.documentos[0]) == pytest.approx((25.0, 564.0, 45.0, 584.0))
+    assert (v.posicao, v.origem, v.recorte) == ((35.0, 554.0), (0.0, 0.0), (0.0, 0.0, 1.0, 1.0))
+    assert fl.caixa_no_papel(v, e2.documentos[0]) == pytest.approx((35.0, 554.0, 55.0, 574.0))
 
 
 def test_documentos_fora_da_assinatura():
@@ -121,3 +122,50 @@ def test_documentos_fora_da_assinatura():
     antes = prc.assinaturas(ed, projeto.criterios)
     hist.executar(fl.documento_no_projeto(ed, _doc()))
     assert prc.assinaturas(ed, projeto.criterios) == antes
+
+
+def test_areas_reservadas_notas_corte_e_detalhes_tipicos():
+    """Pedido de 14/11/2026 (croqui sobre a folha A1). Oráculos à mão, A1 com moldura (25, 10, 831, 584) e carimbo
+    (651, 10, 831, 130): notas 180 mm de largura acima do carimbo até o topo → (651, 130, 831, 584); corte
+    90 × 150 à esquerda do carimbo → (651 − 90, 10, 651, 10 + 150) = (561, 10, 651, 160); detalhes típicos com 100
+    mm de altura, da margem esquerda até o corte → (25, 10, 561, 110)."""
+    from estructo.modelo.pranchas import CriteriosPranchas
+    p = fl.papel("A1")
+    assert p.reservas == {"notas": (651.0, 130.0, 831.0, 584.0), "corte": (561.0, 10.0, 651.0, 160.0),
+                          "detalhes_tipicos": (25.0, 10.0, 561.0, 110.0)}
+    assert not fl.cabe((700.0, 300.0, 750.0, 350.0), p)                    # nas notas
+    assert fl.onde_cai((540.0, 100.0, 580.0, 150.0), p) == ["corte esquemático", "detalhes típicos"]
+    assert fl.cabe((25.0, 111.0, 560.0, 300.0), p)
+    # sem o corte, os detalhes típicos vão até o carimbo; sem as reservas, a área livre é a de antes
+    c = CriteriosPranchas(reservar_corte=False, largura_notas=100.0)
+    p2 = fl.papel("A1", c)
+    assert p2.reservas == {"notas": (731.0, 130.0, 831.0, 584.0), "detalhes_tipicos": (25.0, 10.0, 651.0, 110.0)}
+    assert fl.papel("A1", CriteriosPranchas(reservar_notas=False, reservar_corte=False,
+                                            reservar_detalhes_tipicos=False)).reservas == {}
+    # a inserção automática não cai nas reservas e a vista movida para cima delas vira aviso
+    projeto, ed, folha, hist = _projeto()
+    s1 = _doc("S1", 30.0, 10.0)                                            # 600 × 200 mm a 1:50
+    hist.executar(fl.documento_no_projeto(ed, s1))
+    hist.executar(fl.inserir_vista(ed, folha.id, s1.id))
+    assert fl.caixa_no_papel(ed.vistas_folha[0], s1) == pytest.approx((35.0, 374.0, 635.0, 574.0))
+    # a folha do teste é de armadura («Armação de fundações», pedido de 14/11/2026 04h15 UTC): sem o corte e com os
+    # detalhes típicos de 65 mm até o carimbo → (25, 10, 651, 75); a vista descida 320 mm fica em y 64…264
+    assert fl.papel_da_folha(folha).reservas == {"notas": (651.0, 130.0, 831.0, 584.0),
+                                                 "detalhes_tipicos": (25.0, 10.0, 651.0, 75.0)}
+    hist.executar(fl.mover_vista(ed, ed.vistas_folha[0].id, 0.0, -320.0))
+    problemas = fl.problemas_da_folha(ed, folha)
+    assert any("detalhes típicos" in m for m in problemas) and not any("corte" in m for m in problemas)
+    # numa folha de fôrmas o corte continua reservado
+    folha.conteudo = "Formas"
+    assert any("detalhes típicos" in m and "corte esquemático" in m for m in fl.problemas_da_folha(ed, folha))
+
+
+def test_afastamento_minimo_da_moldura():
+    """Pedido de 14/11/2026 04h27 UTC: o título do primeiro detalhe encostava na margem. Oráculo à mão: A1 com moldura
+    (25, 10, 831, 584); documento 2 × 1 m a 1:50 = 40 × 20 mm; com afastamento a, o primeiro lugar livre é
+    (25 + a, 584 − a − 20): a = 0 → (25, 564); a = 10 (padrão) → (35, 554); a = 30 → (55, 534)."""
+    from estructo.modelo.pranchas import CriteriosPranchas
+    projeto, ed, folha, hist = _projeto()
+    assert CriteriosPranchas().afastamento_moldura == 10.0
+    for a, esperado in ((0.0, (25.0, 564.0)), (10.0, (35.0, 554.0)), (30.0, (55.0, 534.0))):
+        assert fl.lugar_livre(ed, folha, 40.0, 20.0, CriteriosPranchas(afastamento_moldura=a)) == pytest.approx(esperado)

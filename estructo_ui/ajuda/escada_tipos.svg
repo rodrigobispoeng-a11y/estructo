@@ -1,0 +1,46 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 360 300" width="360" height="300" font-family="Segoe UI, Arial, sans-serif" font-size="11">
+  <!-- Ilustração original do Estructo (K.9b6): esquema de cada tipo de escada. Lisa e plissada em corte longitudinal;
+       espinha de peixe e balanço em corte transversal (perpendicular à linha de subida). -->
+  <rect x="0" y="0" width="360" height="300" fill="#FFFFFF"/>
+  <line x1="180" y1="6" x2="180" y2="294" stroke="#C9CED6" stroke-width="0.8"/>
+  <line x1="6" y1="150" x2="354" y2="150" stroke="#C9CED6" stroke-width="0.8"/>
+
+  <!-- Lisa: laje inclinada com os degraus por cima -->
+  <g>
+    <text x="90" y="18" text-anchor="middle" font-weight="bold" fill="#1E2633">Lisa</text>
+    <path d="M20 125 V111 H46 V97 H72 V83 H98 V69 H124 V55 H150 V70 L20 140 Z" fill="#D5D9DF" stroke="#1E2633"/>
+    <line x1="8" y1="125" x2="20" y2="125" stroke="#1E2633"/>
+    <line x1="150" y1="55" x2="172" y2="55" stroke="#1E2633"/>
+    <text x="90" y="142" text-anchor="middle" fill="#4A5566" font-size="9">corte longitudinal</text>
+  </g>
+
+  <!-- Plissada: laje dobrada de espessura constante -->
+  <g transform="translate(180,0)">
+    <text x="90" y="18" text-anchor="middle" font-weight="bold" fill="#1E2633">Plissada</text>
+    <path d="M20 125 V111 H46 V97 H72 V83 H98 V69 H124 V55 H150 V63 H132 V77 H106 V91 H80 V105 H54 V119 H28 V125 Z"
+          fill="#D5D9DF" stroke="#1E2633"/>
+    <line x1="8" y1="125" x2="20" y2="125" stroke="#1E2633"/>
+    <line x1="150" y1="55" x2="172" y2="55" stroke="#1E2633"/>
+    <text x="90" y="142" text-anchor="middle" fill="#4A5566" font-size="9">corte longitudinal</text>
+  </g>
+
+  <!-- Espinha de peixe: viga central inclinada, degraus em balanço dos dois lados -->
+  <g transform="translate(0,150)">
+    <text x="90" y="18" text-anchor="middle" font-weight="bold" fill="#1E2633">Espinha de peixe</text>
+    <rect x="25" y="50" width="130" height="10" fill="#D5D9DF" stroke="#1E2633"/>
+    <rect x="80" y="60" width="20" height="62" fill="#B8BFC9" stroke="#1E2633"/>
+    <text x="104" y="100" fill="#1F6F8B" font-size="9">viga</text>
+    <text x="40" y="44" fill="#4A5566" font-size="9">degrau</text>
+    <text x="90" y="142" text-anchor="middle" fill="#4A5566" font-size="9">corte transversal</text>
+  </g>
+
+  <!-- Balanço: viga lateral inclinada, degraus em balanço de um lado -->
+  <g transform="translate(180,150)">
+    <text x="90" y="18" text-anchor="middle" font-weight="bold" fill="#1E2633">Balanço</text>
+    <rect x="25" y="42" width="20" height="80" fill="#B8BFC9" stroke="#1E2633"/>
+    <rect x="45" y="52" width="110" height="10" fill="#D5D9DF" stroke="#1E2633"/>
+    <text x="49" y="100" fill="#1F6F8B" font-size="9">viga (lado)</text>
+    <text x="90" y="46" fill="#4A5566" font-size="9">degrau</text>
+    <text x="90" y="142" text-anchor="middle" fill="#4A5566" font-size="9">corte transversal</text>
+  </g>
+</svg>

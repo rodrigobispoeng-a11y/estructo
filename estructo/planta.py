@@ -904,10 +904,22 @@ def _figuras_sapatas(edificio, pavimento, camada: str) -> list[Figura]:
             continue
         xs, ys = [p[0] for p in contorno], [p[1] for p in contorno]
         desnivel = float(s.desnivel_topo)
+        arestas = []
+        try:                                       # P.6i3a: chanfrada: a plataforma e as quinas dos planos inclinados
+            plat = sp.plataforma(edificio, pavimento.id, s)
+        except (TypeError, ValueError, ZeroDivisionError, IndexError):
+            plat = None
+        if plat is not None:
+            u0, u1, v0, v1 = plat
+            b0, b1, c0, c1 = (min(q[0] for q in s.contorno), max(q[0] for q in s.contorno),
+                              min(q[1] for q in s.contorno), max(q[1] for q in s.contorno))
+            topo = [sp.para_planta(s, q) for q in ((u0, v0), (u1, v0), (u1, v1), (u0, v1))]
+            base = [sp.para_planta(s, q) for q in ((b0, c0), (b1, c0), (b1, c1), (b0, c1))]
+            arestas = [(topo[k], topo[(k + 1) % 4]) for k in range(4)] + [(base[k], topo[k]) for k in range(4)]
         saida.append(Figura(s.id, "Bloco", s.nome, (contorno,), camada=camada, eixo=(tuple(s.origem),), titulo=s.nome,
                             dimensao=f"h={_cm(s.altura)}/{_cm(s.altura_borda)}",
                             desnivel=-desnivel if abs(desnivel) > pg.TOL else None,
-                            posicao_rotulo=(min(xs), max(ys)), ancora_rotulo="inicio"))
+                            posicao_rotulo=(min(xs), max(ys)), ancora_rotulo="inicio", arestas=tuple(arestas)))
     for va in getattr(pavimento, "vigas_alavanca", []):
         try:
             if any(p.severidade == "erro" for p in sp.validar_viga_alavanca(va, "va", edificio, pavimento)):

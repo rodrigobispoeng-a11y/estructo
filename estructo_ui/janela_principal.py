@@ -195,7 +195,7 @@ TIPOS_SELECIONAVEIS = ("Pilares", "Vigas", "Lajes", "Fundações", "Cargas", "Co
 FILTROS_RAPIDOS = {"editar.filtro_pilares": "Pilares", "editar.filtro_vigas": "Vigas", "editar.filtro_lajes": "Lajes",
                    "editar.filtro_fundacoes": "Fundações", "editar.filtro_cargas": "Cargas"}   # Só cargas: 20h52
 TIPOS_DO_FILTRO = {"Pilares": ("Pilar",), "Vigas": ("Viga",), "Lajes": ("Laje",),
-                   "Fundações": ("Sapata", "Bloco", "Estaca", "Fundação"), "Cargas": ("Carga",),
+                   "Fundações": ("Sapata", "Bloco", "Estaca", "Fundação", "VigaAlavanca"), "Cargas": ("Carga",),
                    "Cotas e textos": ("DesenhoPlanta",)}
 
 

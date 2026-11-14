@@ -61,6 +61,8 @@ def validar_sapata(sapata, base: str, edificio=None, pavimento=None) -> list:
                                                          "altura total (h1)."))
     if not _finito(sapata.desnivel_topo):
         p.append(Problema(ERRO, f"{base}.desnivel_topo", f"{nome}: desnível do topo inválido."))
+    if not (_finito(sapata.folga) and sapata.folga >= 0):
+        p.append(Problema(ERRO, f"{base}.folga", f"{nome}: folga da plataforma deve ser número não negativo."))
     for campo, rotulo in (("fck", "fck"), ("fyk", "fyk"), ("cobrimento", "cobrimento")):
         valor = getattr(sapata, campo)
         if valor is not None and not _positivo(valor):
@@ -257,3 +259,93 @@ def secoes_locais(edificio, pavimento_id: str, pilares):
     secoes = [secao_do_pilar(edificio, p, pavimento_id) for p in pilares]
     ref = Sapata(origem=centro_dos_pilares(secoes), angulo=angulo_dos_pilares(list(pilares), secoes))
     return [[para_local(ref, q) for q in s] for s in secoes]
+
+
+
+# --- P.6i3a: forma em 3D e em planta --------------------------------------------------------------------------------
+def _caixa(pontos):
+    us, vs = [q[0] for q in pontos], [q[1] for q in pontos]
+    return min(us), max(us), min(vs), max(vs)
+
+
+def retangular(sapata) -> bool:
+    """A base é o retângulo da caixa dela no sistema local (o que o lançamento cria)."""
+    if not isinstance(sapata.contorno, list) or len(sapata.contorno) != 4:
+        return False
+    u0, u1, v0, v1 = _caixa(sapata.contorno)
+    return all(min(abs(u - u0), abs(u - u1)) < 1e-9 and min(abs(v - v0), abs(v - v1)) < 1e-9 for u, v in sapata.contorno)
+
+
+def plataforma(edificio, pavimento_id: str, sapata):
+    """P.6i3a: (u0, u1, v0, v1) local do topo plano (h1) da sapata chanfrada, como o `plataforma` do SapataCalc
+    (`aplicacoes.sapata.plataforma`): a caixa das seções dos pilares mais a `folga`, limitada à base. Sapata reta
+    (h0 = h1), sem pilares ou não retangular: None (prisma reto)."""
+    if abs(float(sapata.altura) - float(sapata.altura_borda)) < 1e-9 or not retangular(sapata):
+        return None
+    por_id = {p.id: p for p in edificio.pilares}
+    pts = []
+    for ident in sapata.pilares:
+        pilar = por_id.get(ident)
+        if pilar is None:
+            continue
+        try:
+            pts += [para_local(sapata, q) for q in secao_do_pilar(edificio, pilar, pavimento_id)]
+        except (TypeError, ValueError, ZeroDivisionError, IndexError):
+            continue
+    if not pts:
+        return None
+    b0, b1, c0, c1 = _caixa(sapata.contorno)
+    a0, a1, d0, d1 = _caixa(pts)
+    g = float(sapata.folga)
+    return max(a0 - g, b0), min(a1 + g, b1), max(d0 - g, c0), min(d1 + g, c1)
+
+
+def malha_da_sapata(edificio, pavimento_id: str, sapata, topo: float):
+    """P.6i3a: malha fechada em planta (vértices (x, y, z), triângulos, arestas) da sapata com topo na cota `topo`:
+    fundo em topo − h1; na chanfrada, as faces verticais da borda sobem até o fundo + h0 e os quatro planos inclinados
+    vão da borda à plataforma (h1); na reta, o prisma da base. None se a geometria não fechar."""
+    h1, h0 = float(sapata.altura), float(sapata.altura_borda)
+    fundo = topo - h1
+    contorno = list(sapata.contorno)
+    if pg.area_assinada(contorno) < 0:
+        contorno = contorno[::-1]
+    base = [para_planta(sapata, q) for q in contorno]
+    n = len(base)
+    plat = plataforma(edificio, pavimento_id, sapata)
+    vert = [(x, y, fundo) for x, y in base]
+    tris = [(0, k + 1, k) for k in range(1, n - 1)]                             # fundo, normal para baixo
+    ares = [(k, (k + 1) % n) for k in range(n)]
+    if plat is None:                                                            # prisma reto
+        vert += [(x, y, topo) for x, y in base]
+        tris += [(n, n + k, n + k + 1) for k in range(1, n - 1)]
+        for k in range(n):
+            a, b = k, (k + 1) % n
+            tris += [(a, b, n + b), (a, n + b, n + a)]
+            ares += [(n + a, n + b), (a, n + a)]
+        return vert, tris, ares
+    # chanfrada (base retangular, 4 cantos na ordem anti-horária do contorno)
+    u0, u1, v0, v1 = plat
+    b0, b1, c0, c1 = _caixa(contorno)
+    cantos_plat = []
+    for u, v in contorno:                                                       # canto da plataforma do mesmo quadrante
+        cantos_plat.append(para_planta(sapata, (u0 if abs(u - b0) < 1e-9 else u1, v0 if abs(v - c0) < 1e-9 else v1)))
+    vert += [(x, y, fundo + h0) for x, y in base]                               # 4..7: topo da borda
+    vert += [(x, y, topo) for x, y in cantos_plat]                              # 8..11: plataforma
+    for k in range(4):
+        a, b = k, (k + 1) % 4
+        tris += [(a, b, 4 + b), (a, 4 + b, 4 + a)]                              # face vertical da borda
+        tris += [(4 + a, 4 + b, 8 + b), (4 + a, 8 + b, 8 + a)]                  # plano inclinado
+        ares += [(4 + a, 4 + b), (8 + a, 8 + b), (a, 4 + a), (4 + a, 8 + a)]
+    tris += [(8, 9, 10), (8, 10, 11)]
+    return vert, tris, ares
+
+
+def volume_da_sapata(edificio, pavimento_id: str, sapata) -> float:
+    """m³ pela malha (teorema da divergência), para conferir com a fórmula do tronco no teste. Volume com sinal: a
+    malha tem as normais para fora, então um valor negativo denuncia triângulos invertidos (o teste confere)."""
+    vert, tris, _a = malha_da_sapata(edificio, pavimento_id, sapata, 0.0)
+    v = 0.0
+    for i, j, k in tris:
+        (x1, y1, z1), (x2, y2, z2), (x3, y3, z3) = vert[i], vert[j], vert[k]
+        v += (x1 * (y2 * z3 - y3 * z2) - x2 * (y1 * z3 - y3 * z1) + x3 * (y1 * z2 - y2 * z1)) / 6.0
+    return v

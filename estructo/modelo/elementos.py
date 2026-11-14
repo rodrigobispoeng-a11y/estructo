@@ -426,6 +426,9 @@ class Sapata:
     altura: float = 0.60                               # m, h1 (total)
     altura_borda: float = 0.25                         # m, h0 (na borda)
     desnivel_topo: float = 0.0                         # m, positivo para baixo da cota da planta
+    # P.6i3a (D-277, hipótese): da face dos pilares à borda da plataforma do topo (h1) na chanfrada, como a `folga` do
+    # SapataCalc, que não tem padrão; 5 cm
+    folga: float = 0.05
     pilares: list[str] = field(default_factory=list)   # ids dos pilares que nascem na sapata
     fck: float | None = None                           # MPa; None = fck das fundações do edifício
     fyk: float | None = None                           # MPa; None = 500 (CA-50)

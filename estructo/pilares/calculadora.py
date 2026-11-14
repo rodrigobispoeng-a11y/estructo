@@ -225,11 +225,11 @@ def _calcular_poligonal(d: DadosPilar) -> ResultadoPilar:
     geo = geometria_transversal(d.forma, d.b, d.h, d.esp_x, d.esp_y)
     phi_t = d.estribo_mm if d.estribo_mm is not None else min(o.bitolas_estribo)
 
-    def arranjo_e_estribo(phi_t, bitolas_t, torcao=None):
+    def arranjo_e_estribo(phi_t, bitolas_t, torcao=None, a_partir_de=None):
         escolha = menor_arranjo_poligonal(lance, esf, 0.0, bitolas=o.bitolas, cobrimento=d.cobrimento,
                                           estribo_mm=phi_t, emenda_traspasse=o.emenda_traspasse,
                                           fator_vertice=o.fator_vertice, gama_n=g, torcao=torcao,
-                                          m1d_min_coef=o.m1d_min_coef)
+                                          a_partir_de=a_partir_de, m1d_min_coef=o.m1d_min_coef)
         sol = [replace(s, n=s.n * g, vx=s.vx * g, vy=s.vy * g, t=s.t * g)
                for s in solicitacoes_transversais(escolha.resultado.verificadas, esf)]
         arr = escolha.arranjo
@@ -257,7 +257,8 @@ def _calcular_poligonal(d: DadosPilar) -> ResultadoPilar:
             # o maior já exigido em cada parte: a Asl descontada nunca diminui entre as voltas
             u = torcao.get(k, (geo.caixas, (0.0,) * len(e)))[1]
             torcao[k] = (geo.caixas, tuple(max(a, b) for a, b in zip(u, e)))
-        escolha, trans, sol_t, trans_comb = arranjo_e_estribo(phi_t, (phi_t,), torcao)
+        # a Asl só cresce entre as voltas, com o mesmo φt: os arranjos mais leves que o anterior seguem recusados
+        escolha, trans, sol_t, trans_comb = arranjo_e_estribo(phi_t, (phi_t,), torcao, escolha.arranjo)
     arr = escolha.arranjo
     estribo = estribo_18_4_3(arr.bitola_max_mm, bmin, phi_t_mm=phi_t, phi_long_min_mm=arr.bitola_min_mm)
     # cortantes da combinação de maior interação (as do φt adotado; sem estribo possível, as do φt pedido)

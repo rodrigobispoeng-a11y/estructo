@@ -3,8 +3,9 @@
 Abre pelo botão "Apoios…" do grupo Apoios do painel da escada. Cada linha: o elemento de apoio (escolhido numa lista dos
 elementos da planta da escada e das plantas dos níveis onde ela nasce e morre: vigas, lajes, muros e os pilares que
 passam por elas), o tipo (sai do elemento), o extremo (Início, Fim ou Patamar) e a ligação (Articulada ou Engastada).
-A escolha pela planta (clicar no elemento) fica como pendência do K.10b. A janela só monta a lista: quem aplica é o
-painel, pelo comando de domínio `alterar` (uma ação só no Ctrl+Z). Nenhum cálculo aqui.
+K.10c: «Escolher na planta» fecha a janela com `ESCOLHER`; a janela principal espera o clique no elemento e a reabre com
+a lista em edição (`apoios`) e o elemento clicado na linha escolhida (ou numa linha nova). A janela só monta a lista:
+quem aplica é o painel, pelo comando de domínio `alterar` (uma ação só no Ctrl+Z). Nenhum cálculo aqui.
 """
 from __future__ import annotations
 
@@ -22,6 +23,7 @@ from estructo_ui.entrada import BarraAplicarCancelar, CampoEscolha
 from estructo_ui.tema import CORES
 
 COLUNAS = ("Elemento", "Tipo", "Extremo", "Ligação")
+ESCOLHER = 2                       # K.10c: código do done() de «Escolher na planta»
 NOTA = ("Uma linha por apoio. <b>Início</b>: o pé do lance; <b>Fim</b>: o topo; <b>Patamar</b>: apoio intermediário. "
         "Ligação <b>articulada</b> (padrão) libera a rotação em torno da aresta de apoio; <b>engastada</b> a impede. "
         "A entrada dos apoios no modelo de análise é da frente de Análise (viga e muro por elos rígidos, laje como apoio "
@@ -54,16 +56,21 @@ def candidatos(edificio, escada: el.Escada, pavimento_id: str) -> list[tuple[str
 class JanelaApoiosEscada(QDialog):
     """`apoios()` devolve a lista editada (nova; a escada não muda aqui)."""
 
-    def __init__(self, escada: el.Escada, edificio, pavimento_id: str, pai: QWidget | None = None) -> None:
+    def __init__(self, escada: el.Escada, edificio, pavimento_id: str, pai: QWidget | None = None,
+                 apoios: list | None = None) -> None:
+        """`apoios`: a lista em edição ao reabrir depois de «Escolher na planta» (K.10c); o «alterado» continua medido
+        contra os apoios da escada."""
         super().__init__(pai)
         self.setObjectName("janelaApoiosEscada")
         self.setWindowTitle(f"Apoios da escada — {escada.nome}")
         self.resize(760, 340)
         self.escada, self.edificio = escada, edificio
         self._inicial = copy.deepcopy(list(escada.apoios))
+        em_edicao = copy.deepcopy(list(apoios)) if apoios is not None else copy.deepcopy(self._inicial)
+        self.linha_a_escolher: int | None = None
         self.opcoes = candidatos(edificio, escada, pavimento_id)
         self._tipos = {i: t for _r, i, t in self.opcoes}
-        for a in self._inicial:                        # apoio cujo elemento foi apagado: continua na lista, marcado
+        for a in self._inicial + em_edicao:            # apoio cujo elemento foi apagado: continua na lista, marcado
             if a.elemento_id not in self._tipos:
                 try:
                     tipo, _p, _k, obj = cm.localizar(edificio, a.elemento_id)
@@ -86,10 +93,16 @@ class JanelaApoiosEscada(QDialog):
         self.botao_adicionar.setObjectName("adicionarApoio")
         self.botao_remover = QPushButton("Remover apoio")
         self.botao_remover.setObjectName("removerApoio")
+        self.botao_escolher = QPushButton("Escolher na planta")
+        self.botao_escolher.setObjectName("escolherNaPlanta")
+        self.botao_escolher.setToolTip("Fecha esta janela até você clicar no elemento de apoio na planta (ou no 3D); "
+                                       "vale para a linha escolhida, ou cria uma linha nova. Clicar no vazio volta.")
         self.botao_adicionar.clicked.connect(lambda *_: self.adicionar())
         self.botao_remover.clicked.connect(lambda *_: self.remover())
+        self.botao_escolher.clicked.connect(lambda *_: self.escolher_na_planta())
         botoes.addWidget(self.botao_adicionar)
         botoes.addWidget(self.botao_remover)
+        botoes.addWidget(self.botao_escolher)
         botoes.addStretch(1)
         coluna.addLayout(botoes)
         nota = QLabel(NOTA)
@@ -106,7 +119,7 @@ class JanelaApoiosEscada(QDialog):
         coluna.addWidget(self.barra)
         self.barra.aplicar.connect(self.accept)
         self.barra.cancelar.connect(self.reject)
-        for a in self._inicial:
+        for a in em_edicao:
             self._nova_linha(a)
         self._atualizar()
 
@@ -118,6 +131,28 @@ class JanelaApoiosEscada(QDialog):
         ident = elemento_id if elemento_id in self._tipos else self.opcoes[0][1]
         self._nova_linha(el.ApoioEscada(ident, self._tipos[ident]))
         self._atualizar()
+
+    def escolher_na_planta(self) -> None:
+        """K.10c: fecha com `ESCOLHER`; `linha_a_escolher` é a linha atual (−1: linha nova)."""
+        self.linha_a_escolher = self.tabela.currentRow() if 0 <= self.tabela.currentRow() < len(self.linhas) else -1
+        self.done(ESCOLHER)
+
+    def ids_candidatos(self) -> set[str]:
+        return set(self._tipos)
+
+    def definir_elemento(self, linha: int, elemento_id: str) -> bool:
+        """K.10c: põe o elemento clicado na linha (−1 ou fora da tabela: linha nova, no início e articulada). Falso se
+        o elemento não pode apoiar a escada."""
+        if elemento_id not in self._tipos:
+            return False
+        if 0 <= linha < len(self.linhas):
+            self.linhas[linha]["elemento"].definir_valor(elemento_id)
+            self._ao_trocar_elemento(self.linhas[linha])
+            self.tabela.setCurrentCell(linha, 0)
+        else:
+            self.adicionar(elemento_id)
+            self.tabela.setCurrentCell(len(self.linhas) - 1, 0)
+        return True
 
     def remover(self, linha: int | None = None) -> None:
         if linha is None:

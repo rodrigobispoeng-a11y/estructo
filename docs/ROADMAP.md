@@ -365,7 +365,7 @@ Nenhuma tela mostra esforço, deslocamento ou reação antes do ADR do solver (G
   - [x] K.10b Apoios: `Escada.apoios` (`ApoioEscada`: elemento, tipo, extremo Início/Fim/Patamar, ligação
     Articulada/Engastada); validação (o elemento existe, o tipo bate, sem duplicata); apagar o apoio deixa aviso, sem
     cascata; tabela «Apoios…» no painel com a lista dos elementos das plantas da escada
-  - [ ] K.10c Escolha do elemento de apoio pela planta (clicar no elemento a partir da tabela de apoios; hoje é uma
+  - [x] K.10c Escolha do elemento de apoio pela planta (clicar no elemento a partir da tabela de apoios; hoje é uma
     lista); levar os apoios nas cópias (copiar planta, copiar, espelhar) quando o apoio também é copiado
   - [x] K.10f (pedidos de 13/11/2026 à tarde) Regras de apoio por tipo: «Bloco» entra nos tipos de apoio; C-09 espinha
     de peixe sem viga, pilar ou bloco no início e no fim («não está apoiada»); C-10 balanço sem pilar no início e no

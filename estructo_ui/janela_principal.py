@@ -375,7 +375,7 @@ class JanelaPrincipal(QMainWindow):
         self._selecao_3d: frozenset[str] = frozenset()
         self._fora_da_arvore: frozenset[str] = frozenset()
         self._do_3d = False
-        self.vista_principal.elementoClicado.connect(self._ao_clicar_no_3d)
+        self.vista_principal.elementoClicado.connect(self._ao_clicar_elemento)
         self.vista_principal.abrirEmJanela.connect(self.abrir_vista3d_em_janela)
         self.vista_principal.pedirEstilos.connect(self.editar_estilos_3d)
         self.vista_principal.comandoModelo.connect(self.comando_da_barra_3d)
@@ -1122,7 +1122,7 @@ class JanelaPrincipal(QMainWindow):
             return None
         pav = self.pavimento_atual if any(p.id == self.pavimento_atual for p in edificio.pavimentos) else None
         janela = JanelaVista3D(edificio, pav, self.vista_principal.fundo_escuro)
-        janela.vista.elementoClicado.connect(self._ao_clicar_no_3d)
+        janela.vista.elementoClicado.connect(self._ao_clicar_elemento)
         janela.vista.pedirEstilos.connect(self.editar_estilos_3d)
         janela.vista.comandoModelo.connect(self.comando_da_barra_3d)
         janela.vista.selecionar(self._selecao_3d)
@@ -1653,6 +1653,14 @@ class JanelaPrincipal(QMainWindow):
         self.registro.executar(ident)
         return True
 
+    def _ao_clicar_elemento(self, ident: str, aditivo: bool) -> None:
+        """Clique do usuário numa vista (planta, 3D, editor): durante «Escolher na planta» dos apoios da escada (K.10c)
+        o clique é a escolha; senão, a seleção (`_ao_clicar_no_3d`, que o próprio programa também chama)."""
+        if getattr(self, "_escolha_apoio_escada", None) is not None:
+            self._clique_na_escolha_de_apoio(ident)
+            return
+        self._ao_clicar_no_3d(ident, aditivo)
+
     def _ao_clicar_no_3d(self, ident: str, aditivo: bool) -> None:
         """Clique no 3D: escolhe o elemento (Ctrl soma ou tira); clique no vazio sem Ctrl limpa a seleção."""
         if aditivo:
@@ -1860,18 +1868,41 @@ class JanelaPrincipal(QMainWindow):
         elif acao == jel.ACAO_APOIOS_ESCADA:
             self.editar_apoios_escada(objeto)
 
-    def editar_apoios_escada(self, objeto) -> None:
+    def editar_apoios_escada(self, objeto, apoios: list | None = None,
+                             escolhido: tuple[int, str] | None = None) -> None:
         """K.10b: a tabela dos apoios da escada; o OK aplica pelo comando de domínio `alterar` (painel com `dominio`),
-        uma ação só no Ctrl+Z."""
-        from estructo_ui.janelas.apoios_escada import JanelaApoiosEscada
+        uma ação só no Ctrl+Z. K.10c: «Escolher na planta» fecha a janela e espera o clique no elemento
+        (`_escolha_apoio_escada`); o clique reabre a janela com a lista em edição (`apoios`) e o elemento na linha
+        (`escolhido` = (linha, id))."""
+        from estructo_ui.janelas.apoios_escada import ESCOLHER, JanelaApoiosEscada
         escada = objeto.obj
         if objeto.edificio is None or objeto.pavimento is None:
             return
-        self.janela_apoios_escada = janela = JanelaApoiosEscada(escada, objeto.edificio, objeto.pavimento.id, self)
-        if janela.exec() and janela.alterado():
+        self.janela_apoios_escada = janela = JanelaApoiosEscada(escada, objeto.edificio, objeto.pavimento.id, self,
+                                                                apoios=apoios)
+        if escolhido is not None:
+            janela.definir_elemento(*escolhido)
+        resultado = janela.exec()
+        self.janela_apoios_escada = None
+        if resultado == ESCOLHER:
+            self._escolha_apoio_escada = (objeto, janela.apoios(), janela.linha_a_escolher, janela.ids_candidatos())
+            self.statusBar().showMessage(f"Apoios da {escada.nome}: clique no elemento de apoio (no vazio, volta à "
+                                         "tabela)", 8000)
+            return
+        if resultado and janela.alterado():
             self._aplicar_pelo_dominio([objeto], {"apoios": janela.apoios()})
             self._ao_clicar_no_3d(escada.id, False)          # o painel volta com o resumo novo
-        self.janela_apoios_escada = None
+
+    def _clique_na_escolha_de_apoio(self, ident: str) -> None:
+        """K.10c: clique durante «Escolher na planta». Elemento que pode apoiar: volta à tabela com ele na linha;
+        vazio: volta à tabela sem mudar; outro elemento: avisa e continua esperando."""
+        objeto, apoios, linha, candidatos = self._escolha_apoio_escada
+        if ident and ident not in candidatos:
+            self.statusBar().showMessage("Esse elemento não pode apoiar a escada (vigas, lajes, muros, blocos e pilares "
+                                         "das plantas dela); clique em outro ou no vazio", 6000)
+            return
+        self._escolha_apoio_escada = None
+        self.editar_apoios_escada(objeto, apoios, (linha, ident) if ident else None)
 
     def editar_etapas_muro(self, objeto) -> None:
         """P.6c7b: a tabela das etapas construtivas do muro; o OK aplica pelo comando de domínio `alterar` (painel com
@@ -5003,7 +5034,7 @@ class JanelaPrincipal(QMainWindow):
         else:
             editor = EditorEmConstrucao(alvo, self.projeto.modelos_vista if self.projeto else None,
                                         self.arranjo_modelador(), self._fonte_3d)
-            editor.elementoClicado.connect(self._ao_clicar_no_3d)
+            editor.elementoClicado.connect(self._ao_clicar_elemento)
             editor.comandoModelo.connect(self.comando_da_barra_3d)
             editor.propriedadesPedidas.connect(self._dois_cliques_no_elemento)            # dois cliques no elemento
             # o editor refaz as janelas: fora do evento de dois cliques da planta que vai ser apagada
@@ -5534,6 +5565,7 @@ class JanelaPrincipal(QMainWindow):
         self.barra_opcoes.cancelar()   # seções e unidades eram do projeto anterior (revisão D.2B)
         self.projeto, self.caminho_projeto = projeto, caminho
         self.historico = Historico(projeto) if projeto is not None else None   # comandos de domínio (H.2)
+        self._escolha_apoio_escada = None                # K.10c: a espera do clique era do projeto anterior
         if hasattr(self, "central_avisos"):              # P.13b: a Central era do projeto anterior
             from estructo import avisos as av
             self.central, self.central_edificio_id = av.Central(), None
@@ -5851,6 +5883,7 @@ class JanelaPrincipal(QMainWindow):
 
     def _encerrar_espera_de_selecao(self, silencioso: bool = False) -> None:
         """Esc ou outro comando: encerra o que espera seleção na planta (viga entre pilares, bloco)."""
+        self._escolha_apoio_escada = None                 # K.10c: «Escolher na planta» dos apoios da escada
         if getattr(self, "_bloco_por_selecao", None) is not None:
             self._bloco_por_selecao = None
             if not silencioso:

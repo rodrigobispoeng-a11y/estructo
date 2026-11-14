@@ -825,8 +825,10 @@ dos apps da família como referência de aceite. Só DXF até o ADR da bibliotec
     (`DocumentoDesenho.pavimento_id`; vigas, lajes e punção no pavimento, pilares, fundações e muros no edifício; miniatura
     do próprio desenho; sapata e viga alavanca abrem na janela da aplicação com «Gravar no projeto». A geração pelo
     processamento global e o editor de cada elemento com Verificar ficam para a P.7j e as frentes de cada elemento)
-  - [ ] P.7j Botão Verificar no editor: elemento verificado e detalhado (ciclo da 11.3; DOC-17); verificado ganha
+  - [x] P.7j Botão Verificar no editor: elemento verificado e detalhado (ciclo da 11.3; DOC-17); verificado ganha
     cadeado na miniatura; reabrir e salvar avisa que já foi emitido e gera revisão na prancha (DOC-22)
+    (`DocumentoDesenho.verificacao` e `desenho/verificacao.py`; «Salvar e verificar» no editor do documento e
+    «Verificar» no menu do detalhe na pasta; verificar não marca folha; «aprovada» fica para o ato registrado)
   - [ ] P.7k Lista de emissão: folha vazia, puxar detalhes por pavimento, tabela geral de aço, salvar como «aguardando
     emissão» (DOC-18)
   - [ ] P.7l Emitir: todas as folhas (fôrmas e armaduras) nos formatos escolhidos, DXF e PDF (Eng. Rodrigo, 13/11: o Emitir fica só com DXF e PDF)

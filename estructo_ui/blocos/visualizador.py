@@ -34,7 +34,9 @@ from estructo_ui.tema import CORES
 METODOS = (("R2 — rígido de 6 GL (Schiel)", ("Rígido 6 GL (R2)", False)), ("R1 — Nokkentved", ("Nokkentved (R1)", False)),
            ("R2 — estacas só à compressão (D-243)", ("Rígido 6 GL (R2)", True)),
            ("R3 — grelha sobre molas", ("Grelha sobre molas (R3)", False)),
-           ("R3 — estacas só à compressão", ("Grelha sobre molas (R3)", True)))
+           ("R3 — estacas só à compressão", ("Grelha sobre molas (R3)", True)),
+           ("R4 — placa sobre molas", ("Placa sobre molas (R4)", False)),
+           ("R4 — estacas só à compressão", ("Placa sobre molas (R4)", True)))
 SOLUCOES = (("Elástica (energia mínima)", "elástica"), ("Mínimo aço (caminho de carga)", "mínimo aço"))
 CAMADAS = (("bielas", "Bielas"), ("tirantes", "Tirantes, arranque e suspensão"), ("nodal", "Região nodal"),
            ("rotulos", "Forças nas barras"), ("setas", "Cargas e reações (3D)"))

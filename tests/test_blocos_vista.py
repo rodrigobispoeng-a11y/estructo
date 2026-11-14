@@ -86,7 +86,8 @@ def test_tela_mostra_nos_e_ancoragem():
     assert {v.tab_nos.item(k, 5).text() for k in range(n)} <= {"OK", "NÃO ATENDE"}
 
 
-def test_r3_sem_rigidez_das_estacas_mostra_o_motivo():
+@pytest.mark.parametrize("rotulo", ["R3 — grelha sobre molas", "R4 — placa sobre molas"])
+def test_r3_sem_rigidez_das_estacas_mostra_o_motivo(rotulo):
     """R3 (Q.3c) exige a rigidez axial das estacas (D-207). Sem ela, a tela não cai e não fica com as reações do método
     anterior: limpa a vista e mostra o motivo; com o critério já em R3, o visualizador abre do mesmo jeito."""
     pytest.importorskip("PySide6")
@@ -101,7 +102,7 @@ def test_r3_sem_rigidez_das_estacas_mostra_o_motivo():
     combs, _ = cg.gerar(casos, finalidades=(cg.ELU,), com_peso_proprio=False)
     v = VisualizadorBloco(b, combs)
     assert v.envoltoria is not None
-    v.metodo.setCurrentIndex(next(k for k, (r, _) in enumerate(METODOS) if r == "R3 — grelha sobre molas"))
+    v.metodo.setCurrentIndex(next(k for k, (r, _) in enumerate(METODOS) if r == rotulo))
     app.processEvents()
     assert v.envoltoria is None and v.tab_reacoes.rowCount() == 0
     assert "rigidez axial" in v.lista_avisos.item(0).text()

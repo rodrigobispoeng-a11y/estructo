@@ -301,7 +301,8 @@ class VistaAnalitica3D(Vista3D):
                     ren.AddActor(a)
             from vtkmodules.vtkRenderingCore import vtkTextActor
             r = vtkTextActor()
-            r.SetInput("Unidades: m, kN/m" + (", kN/m² nas cascas" if self.cena_analitica.paineis else "") + (f"  •  caso {self.opcoes.caso}" if self.opcoes.caso else "")
+            cascas = ", kN/m² nas cascas" if self.cena_analitica.paineis else ""
+            r.SetInput("Unidades: m, kN/m" + cascas + (f"  •  caso {self.opcoes.caso}" if self.opcoes.caso else "")
                        + "\n" + self.cena_analitica.aviso)
             r.SetDisplayPosition(12, 12)
             tp = r.GetTextProperty()

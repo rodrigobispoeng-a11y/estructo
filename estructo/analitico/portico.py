@@ -914,8 +914,9 @@ class _Gerador:
         (h/2)/cos α (h na perpendicular à rampa, α a inclinação do trecho), como as vigas descem h/2. O salto vertical
         do patamar é elo rígido; cada ponta liga ao nó do pilar na mesma cota por elo rígido (o pilar ganha nó nessa
         cota, `pilares`). A torção da viga é de equilíbrio (a carga dos degraus é excêntrica e só a viga a leva aos
-        pilares): sem o divisor de torção das vigas (NBR 6118, 17.5.1.2: a redução só vale na torção de
-        compatibilidade). Inércias à flexão com `inercia_vigas` no ELU, como as vigas."""
+        pilares): sem o divisor de torção das vigas (P6). Hipótese D-199: a NBR 6118 reduz a rigidez à torção na
+        análise (14.6.7.2) e só deixa desprezar a torção de compatibilidade (17.5.1.2); com o divisor das vigas a torção
+        de equilíbrio quase sumiria, então a viga da escada fica com a rigidez integral. Inércias à flexão com `inercia_vigas` no ELU, como as vigas."""
         revisao_pilar = {p.id: p.revisao for p in self.ed.pilares}
         for pav, inst, e, v in self._vigas_escada:
             fck = getattr(e, "fck", None) or self.ed.fck_do_pavimento(pav)

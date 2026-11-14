@@ -202,26 +202,32 @@ def carregar_portico(projeto, edificio, snap: ct.AnalysisSnapshot) -> ct.Analysi
             cargas += _distribuir(geo, pilar, prisma.ocorrencia, _partes_por_intervalo(barras), totais, pilar.nome,
                                   diag)
     superficie = _peso_dos_muros(edificio, snap, gama, diag) + _cargas_do_aterro(projeto, edificio, snap, diag)
-    escada, momentos = _cargas_das_vigas_de_escada(edificio, snap, gama)
+    escada, momentos = _cargas_das_vigas_de_escada(edificio, snap, gama, diag)
     cargas += escada
     if any(p.lajes or getattr(p, "escadas", None) for p in edificio.pavimentos):
         diag.append(ct.Diagnostico("aviso", "K4-LAJES-PORTICO", "as cargas das lajes e das escadas chegam ao pórtico "
-                                   "pela transferência da grelha (ANA-02, S.3b); ainda não aplicadas neste pórtico"))
+                                   "pela transferência da grelha (ANA-02, S.3b); ainda não aplicadas neste pórtico (a "
+                                   "escada em balanço entre pilares já entra como barra, S.8a)"))
     return _com_cargas(snap, cargas, diag, "ELU_vertical", concentradas=momentos, superficie=superficie)
 
 
 PASSO_TORCAO = 0.25          # m: espaçamento dos momentos concentrados que representam a torção da escada (S.8a)
 
 
-def _cargas_das_vigas_de_escada(edificio, snap: ct.AnalysisSnapshot, gama: float):
+def _cargas_das_vigas_de_escada(edificio, snap: ct.AnalysisSnapshot, gama: float, diag):
     """S.8a (K.10d2): cargas da viga inclinada da escada em balanço (`escadas.viga_inclinada`) nas barras dela.
     - força: `cargas[caso]` do trecho, vetor global por metro de eixo, uniforme no trecho deformável (os offsets são
       verticais e iguais nas duas pontas, então o trecho deformável tem o comprimento do eixo);
     - torção: a parte excêntrica `excentricas[caso]` age a `braco` do eixo, na direção `normal` em planta: momento
-      distribuído m = (braco·n) × q por metro, vetor global (no eixo da barra é a torção m_t = q·braco do editor; a
-      componente transversal, nula no trecho horizontal, também entra). O contrato não tem momento distribuído; m vira
-      momentos concentrados m·L/n nos meios de n partes iguais de até `PASSO_TORCAO`: as reações e os esforços nas
-      pontas das partes são exatos, e entre elas o diagrama de torção é em degraus (erro ≤ m·L/(2n) ≤ m·0,125 m)."""
+      distribuído m = r × q por metro, r = braco·n (momento de uma força, Beer e Johnston, *Vector Mechanics for
+      Engineers*, seção 3.6), vetor global: no eixo da barra inclinada a torção é q·braco·cos α e a componente
+      transversal, q·braco·sen α (nula no patamar), também entra. O contrato não tem momento distribuído; m vira
+      momentos concentrados m·L/n nos meios de n partes iguais de até `PASSO_TORCAO`. Na torção (forma linear) a carga
+      nodal equivalente é exata e entre as partes o diagrama é em degraus (erro ≤ m·L/(2n) ≤ m·0,125 m); na flexão
+      lateral o erro do ponto médio é desprezível (da ordem de m·(L/n)²/(4L)).
+    - limitação: o offset usa a inclinação do topo real; com desnível manual diferente nas pontas (K.10m) o centroide
+      fica alguns milímetros fora do perfil do editor.
+    - `_com_cargas` soma só a componente vertical das cargas de uma barra: hoje a viga só tem carga vertical."""
     from estructo.modelo import escadas as esc
     barras = [b for b in snap.barras if b.tipo == "portico" and b.origem and b.origem[0].motivo == "trecho_escada"]
     if not barras:
@@ -245,6 +251,8 @@ def _cargas_das_vigas_de_escada(edificio, snap: ct.AnalysisSnapshot, gama: float
                 break
             s += math.dist(a, c)
         if k is None:
+            diag.append(ct.Diagnostico("erro", "S8-ESCADA-TRECHO", f"{v.nome}: trecho da viga inclinada sem par na "
+                                       "geometria da escada; as cargas dele não entraram", o.elemento_id))
             continue
         comp = o.intervalo[1] - o.intervalo[0]
         nx, ny = v.normal

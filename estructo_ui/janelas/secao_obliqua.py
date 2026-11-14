@@ -1,7 +1,7 @@
 """U.12f1: calculadora de seção à flexão composta oblíqua (aba Calculadora, botão `calculadora.secao_obliqua`).
 
 Pedido do Eng. Rodrigo de 13/11/2026 (telas da seção oblíqua do TQS como referência de conteúdo): materiais, seção
-retangular ou circular com as barras por número ou por tabela de coordenadas, desenho da seção com as barras
+retangular, circular, em L, em U ou vazada (U.10b2c) com as barras por número ou por tabela de coordenadas, desenho da seção com as barras
 numeradas e, à direita, o visualizador do pilar (U.12: superfície 3D, curvas Mx-My e N-M, seção no ELU) com a
 solicitação dada. Campos aplicam na hora (sem "Aplicar"); o visualizador é refeito um instante depois da última
 mudança. Sem cálculo aqui: a seção sai de `estructo.pilares.secao_avulsa` e o ELU do núcleo de seção.
@@ -41,7 +41,7 @@ from estructo_ui.tema import CORES
 CLASSES = (20, 25, 30, 35, 40, 45, 50, 55, 60, 70, 80, 90)
 BITOLAS_L = (10.0, 12.5, 16.0, 20.0, 22.0, 25.0, 32.0, 40.0)
 BITOLAS_T = (5.0, 6.3, 8.0, 10.0, 12.5)
-FORMAS = (("retangular", "Retangular"), ("circular", "Circular"))
+FORMAS = (("retangular", "Retangular"), ("circular", "Circular"), ("L", "Em L"), ("U", "Em U"), ("vazada", "Vazada"))
 ATRASO_MS = 350
 
 
@@ -98,6 +98,9 @@ class DesenhoSecao(QWidget):
         p.setBrush(QColor(CORES.fundo_campo))
         for c in s.contornos:
             p.drawPolygon([tela(float(x), float(y)) for x, y in c])
+        p.setBrush(QColor(CORES.fundo_janela))                    # furos da seção vazada (U.10b2c)
+        for c in s.furos:
+            p.drawPolygon([tela(float(x), float(y)) for x, y in c])
         p.setBrush(QColor(CORES.petroleo))
         for k, b in enumerate(s.barras, start=1):
             r = max(2.5, b.bitola_mm / 2000.0 * esc)
@@ -145,6 +148,15 @@ class JanelaSecaoObliqua(QDialog):
         self.b = campo("b", "dimensao_secao", d0.b, minimo=0.10, maximo=3.0)
         self.h = campo("h", "dimensao_secao", d0.h, minimo=0.10, maximo=5.0)
         self.diametro = campo("diametro", "dimensao_secao", d0.diametro, minimo=0.15, maximo=3.0)
+        self.esp_x = campo("espX", "dimensao_secao", d0.esp_x, minimo=0.10, maximo=2.0)
+        self.esp_y = campo("espY", "dimensao_secao", d0.esp_y, minimo=0.10, maximo=2.0)
+        self.espacamento = QSpinBox()
+        self.espacamento.setObjectName("espacamento")
+        self.espacamento.setRange(0, 400)
+        self.espacamento.setSingleStep(25)
+        self.espacamento.setSpecialValueText("mín(2·bmín; 400)")
+        self.espacamento.setSuffix(" mm")
+        self.espacamento.valueChanged.connect(lambda _v: self.recalcular())
         self.cobrimento = campo("cobrimento", "dimensao_secao", d0.cobrimento, minimo=0.015, maximo=0.10)
         self.bitola = _combo("bitola", BITOLAS_L, d0.bitola_mm)
         self.estribo = _combo("estribo", BITOLAS_T, d0.estribo_mm)
@@ -186,10 +198,12 @@ class JanelaSecaoObliqua(QDialog):
         g_sec = QGroupBox("Seção transversal e armaduras")
         self.form_secao = QFormLayout(g_sec)
         for rot, w in (("Seção", self.forma), ("b (em x)", self.b), ("h (em y)", self.h),
-                       ("Diâmetro", self.diametro), ("Cobrimento", self.cobrimento), ("Ø longitudinal (mm)",
+                       ("Diâmetro", self.diametro), ("Espessura em x (pernas em y)", self.esp_x),
+                       ("Espessura em y (pernas em x)", self.esp_y), ("Cobrimento", self.cobrimento), ("Ø longitudinal (mm)",
                                                                                       self.bitola),
                        ("Ø estribo (mm)", self.estribo), ("Barras por face em x", self.nx),
-                       ("Barras por face em y", self.ny), ("Número de barras", self.nb)):
+                       ("Barras por face em y", self.ny), ("Número de barras", self.nb),
+                       ("Eixos de barras a até", self.espacamento)):
             self.form_secao.addRow(rot, w)
         botoes = QHBoxLayout()
         botoes.addWidget(self.mais)
@@ -208,7 +222,8 @@ class JanelaSecaoObliqua(QDialog):
         self.saida.setWordWrap(True)
         self.saida.setTextFormat(Qt.TextFormat.RichText)
         nota = QLabel("Seção avulsa: não lê o modelo. Esforços de cálculo já majorados; a 2ª ordem é do usuário. "
-                      "My > 0 comprime o lado +x e Mx > 0 o lado −y. Coordenadas da tabela a partir do centro.")
+                      "My > 0 comprime o lado +x e Mx > 0 o lado −y. Coordenadas da tabela a partir do centroide "
+                     "(o centro na retangular, na circular e na vazada).")
         nota.setWordWrap(True)
         nota.setStyleSheet(f"color:{CORES.texto_secundario};")
         for w in (g_mat, g_sec, g_sol, self.desenho, self.saida, nota):
@@ -500,7 +515,8 @@ class JanelaSecaoObliqua(QDialog):
     # --- dados e cálculo -------------------------------------------------------------------------------------------
     def dados(self, tabela: bool | None = None) -> sa.DadosSecaoAvulsa | None:
         """Os dados do formulário em m, mm e MPa, ou None se algum campo está inválido (ValueError da tabela sobe)."""
-        campos = (self.gama_c, self.fyk, self.gama_s, self.b, self.h, self.diametro, self.cobrimento)
+        campos = (self.gama_c, self.fyk, self.gama_s, self.b, self.h, self.diametro, self.cobrimento, self.esp_x,
+                  self.esp_y)
         if any(c.valor() is None for c in campos):
             return None
         usar = self.usar_tabela.isChecked() if tabela is None else tabela
@@ -510,7 +526,8 @@ class JanelaSecaoObliqua(QDialog):
             bitola_mm=float(self.bitola.currentData()), nx=self.nx.value(), ny=self.ny.value(),
             n_barras=self.nb.value(), tabela=self._ler_tabela() if usar else None,
             fck=float(self.fck.currentData()), gama_c=self.gama_c.valor(), fyk=self.fyk.valor(),
-            gama_s=self.gama_s.valor())
+            gama_s=self.gama_s.valor(), esp_x=self.esp_x.valor(), esp_y=self.esp_y.valor(),
+            espacamento_mm=float(self.espacamento.value()))
 
     def solicitacao(self) -> tuple[float, float, float] | None:
         """(N, Mx, My) no sistema do núcleo de seção (Mx = ∫σ·y dA, +Mx comprime o lado +y). A tela usa a convenção
@@ -519,10 +536,12 @@ class JanelaSecaoObliqua(QDialog):
         return None if any(x is None for x in v) else (v[0], -v[1], v[2])
 
     def _visibilidade(self) -> None:
-        circ = self.forma.currentData() == "circular"
+        forma = self.forma.currentData()
+        circ, poli, ret = forma == "circular", forma in sa.POLIGONAIS, forma == "retangular"
         tab = self.usar_tabela.isChecked()
-        for w, ver in ((self.b, not circ), (self.h, not circ), (self.diametro, circ), (self.nx, not circ and not tab),
-                       (self.ny, not circ and not tab), (self.nb, circ and not tab), (self.tabela, tab),
+        for w, ver in ((self.b, not circ), (self.h, not circ), (self.diametro, circ), (self.nx, ret and not tab),
+                       (self.ny, ret and not tab), (self.nb, circ and not tab), (self.esp_x, poli),
+                       (self.esp_y, poli), (self.espacamento, poli and not tab), (self.tabela, tab),
                        (self.mais, tab), (self.menos, tab)):
             self.form_secao.setRowVisible(w, ver)
 

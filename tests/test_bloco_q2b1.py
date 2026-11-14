@@ -43,7 +43,7 @@ def _caso():
     proj = Projeto(edificios=[ed])
     fund, tipo = ed.pavimentos
     p1 = el.Pilar("P1", id="P1", x=5.0, y=2.0, nasce_pavimento_id=fund.id, morre_pavimento_id=tipo.id,
-                  nasce_em="Pilar, bloco, sapata ou tubulão")
+                  nasce_em="Pilar, sapata, bloco, tubulão ou cortina")
     el.sincronizar_lances(ed, p1)
     for lc in p1.lances:
         lc.b, lc.h = 0.20, 0.50

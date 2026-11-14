@@ -1,7 +1,7 @@
 """U.12a: superfície de interação N-Mx-My em 3D (VTK), com os pontos das combinações e as setas da 2ª ordem.
 
 Pinta a `estructo.pilares.vista.CenaInteracao` (sem cálculo próprio). U.12g (pedido do Eng. Rodrigo, 13/11): dois
-modos, "envoltoria" (superfície opaca colorida por N com o mapa do critério `pilares_mapa_cores_superficie`, malha
+modos, "envoltoria" (superfície colorida por N, translúcida pelo critério `pilares_opacidade_superficie`, 14/11 com o mapa do critério `pilares_mapa_cores_superficie`, malha
 branca) e "combinacao" (superfície cinza translúcida com os planos de corte Mx-My no N da combinação, N-Mx e N-My
 preenchidos); eixos em setas coloridas e cubo de orientação no canto. Eixos do desenho: x = My, y = Mx, z = N
 (compressão para cima), normalizados pelo maior |M| e pela faixa de N da superfície para a forma ficar legível; os
@@ -64,7 +64,11 @@ class Vista3DInteracao(Vista3DBloco):
         self.curva_plano: tuple[np.ndarray, np.ndarray] | None = None
         self.fator = 1.0                         # kN → unidade da tela
         self.un_f, self.un_m = "kN", "kN·m"
-        self.opacidade = 0.55
+        # pedido do Eng. Rodrigo (14/11): superfície da envoltória translúcida, opacidade pelo critério
+        # `pilares_opacidade_superficie` e ajustável na janela. Sem depth peeling: no desenho fora da tela ele apaga a
+        # superfície translúcida inteira; a mistura simples basta para uma superfície fechada
+        from estructo.criterios import valor_efetivo
+        self.opacidade = float(valor_efetivo("pilares_opacidade_superficie", (), "NBR 6118:2023 + Emenda 2026").valor)
 
     def mostrar_interacao(self, cena: CenaInteracao | None, selecionado: int | None = None, curva_plano=None,
                           fator: float = 1.0, un_f: str = "kN", un_m: str = "kN·m") -> None:
@@ -259,7 +263,7 @@ class Vista3DInteracao(Vista3DBloco):
             nrm.SplittingOff()
             nrm.ConsistencyOn()
             if envoltoria:
-                a = ator(nrm, None, 1.0, escalares=True)
+                a = ator(nrm, None, self.opacidade, escalares=True)
                 a.GetProperty().SetAmbient(0.25)
                 a.GetProperty().SetDiffuse(0.8)
                 a.GetProperty().SetSpecular(0.15)

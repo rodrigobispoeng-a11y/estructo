@@ -12,7 +12,7 @@ PRETO = QColor("#000000")
 _CACHE: dict = {}          # (documento, revisão, critérios) → o DXF da vista (o desenho do Qt se refaz na cena)
 
 
-def _fundo():
+def _fundo(traco: QColor = PRETO):
     from ezdxf.addons.drawing.pyqt import PyQtBackend
 
     from estructo.desenho import saida_folha as sf
@@ -29,13 +29,13 @@ def _fundo():
         def _get_pen(self, properties):
             caneta = super()._get_pen(properties)
             if not self._colorida():
-                caneta.setColor(PRETO)
+                caneta.setColor(traco)
             return caneta
 
         def _get_fill_brush(self, color):
             pincel = super()._get_fill_brush(color)
             if not self._colorida() and pincel.style() != Qt.BrushStyle.NoBrush:
-                pincel = QBrush(PRETO, pincel.style())
+                pincel = QBrush(traco, pincel.style())
             return pincel
     return Fundo
 
@@ -50,7 +50,7 @@ def dxf_da_vista(doc, criterios=None):
     return _CACHE[chave]
 
 
-def grupo_do_documento(doc, criterios=None) -> QGraphicsItemGroup | None:
+def grupo_do_documento(doc, criterios=None, traco: QColor = PRETO) -> QGraphicsItemGroup | None:
     """Os itens do desenho do documento (mm do modelo) num grupo fora de cena; None se não há o que desenhar."""
     from ezdxf.addons.drawing import Frontend, RenderContext
     from ezdxf.addons.drawing.config import ColorPolicy, Configuration
@@ -58,7 +58,7 @@ def grupo_do_documento(doc, criterios=None) -> QGraphicsItemGroup | None:
     from estructo.modelo.pranchas import CriteriosPranchas
     dxf = dxf_da_vista(doc, criterios)
     temporaria = QGraphicsScene()
-    fundo = _fundo()(temporaria)
+    fundo = _fundo(traco)(temporaria)
     fundo.camada_ferro = (criterios or CriteriosPranchas()).camada_ferro
     Frontend(RenderContext(dxf), fundo, config=Configuration(color_policy=ColorPolicy.COLOR)).draw_layout(
         dxf.modelspace(), finalize=True)
@@ -70,3 +70,44 @@ def grupo_do_documento(doc, criterios=None) -> QGraphicsItemGroup | None:
         temporaria.removeItem(item)
         grupo.addToGroup(item)
     return grupo
+
+
+_PREVIAS: dict = {}
+
+
+def previa_do_documento(doc, largura: int, altura: int, escuro: bool = False, criterios=None):
+    """A prévia do detalhe na vista principal (pedido de 14/11/2026: o detalhe ocupa quase toda a área): o mesmo
+    desenho da folha (textos, cotas, ferros, tabelas), ajustado ao retângulo com margem de 2 %. No fundo escuro o traço
+    sai claro. None se não há o que desenhar."""
+    from PySide6.QtCore import QRectF
+    from PySide6.QtGui import QPainter, QPixmap
+
+    from estructo_ui.tema import CORES
+    largura, altura = max(int(largura), 16), max(int(altura), 16)
+    chave = (doc.id, doc.revisao, len(doc.objetos), getattr(doc, "verificacao", ""), largura, altura, escuro)
+    if chave in _PREVIAS:
+        return _PREVIAS[chave]
+    traco = QColor(CORES.texto_vista_escuro) if escuro else PRETO
+    grupo = grupo_do_documento(doc, criterios, traco)
+    if grupo is None:
+        return None
+    from PySide6.QtGui import QTransform
+    grupo.setTransform(QTransform.fromScale(1.0, -1.0))   # o DXF tem y para cima; a tela, para baixo
+    cena = QGraphicsScene()
+    cena.addItem(grupo)
+    caixa = grupo.sceneBoundingRect()
+    imagem = QPixmap(largura * 2, altura * 2)
+    imagem.setDevicePixelRatio(2)
+    imagem.fill(QColor(CORES.fundo_vista_escuro if escuro else CORES.fundo_vista))
+    pintor = QPainter(imagem)
+    pintor.setRenderHint(QPainter.RenderHint.Antialiasing)
+    margem = 0.02 * min(largura, altura)
+    k = min((largura - 2 * margem) / max(caixa.width(), 1e-9), (altura - 2 * margem) / max(caixa.height(), 1e-9))
+    w, h = caixa.width() * k, caixa.height() * k
+    destino = QRectF((largura - w) / 2, (altura - h) / 2, w, h)        # centrado
+    cena.render(pintor, destino, caixa, Qt.AspectRatioMode.KeepAspectRatio)
+    pintor.end()
+    if len(_PREVIAS) > 40:
+        _PREVIAS.clear()
+    _PREVIAS[chave] = imagem
+    return imagem

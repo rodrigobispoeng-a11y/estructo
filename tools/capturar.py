@@ -46,6 +46,16 @@ def criar(nome: str):
         tela.recalcular()
         tela.resize(1300, 800)
         return tela
+    if nome == "calculadora_pilar_l":           # U.10b2e: pilar em L 60 × 60 com a 2ª ordem pelo método geral
+        from estructo_ui.janelas.calculadora_pilar import JanelaCalculadoraPilar
+        tela = JanelaCalculadoraPilar(perfil="TQS")
+        for campo, v in (("b", 0.60), ("h", 0.60), ("esp_x", 0.20), ("esp_y", 0.20), ("comprimento", 3.0),
+                         ("le_x", 3.0), ("le_y", 3.0), ("n", 1500.0), ("mx_topo", 40.0), ("my_topo", 25.0),
+                         ("mx_base", -20.0), ("my_base", 10.0)):
+            getattr(tela, campo).definir_valor(v)
+        tela.forma.setCurrentIndex(tela.forma.findData("L"))
+        tela.resize(1300, 900)
+        return tela
     if nome == "calculadora_pilar_torcao":      # U.10c2: estribo automático com torção
         from estructo_ui.janelas.calculadora_pilar import JanelaCalculadoraPilar
         tela = JanelaCalculadoraPilar(perfil="TQS")
@@ -89,6 +99,18 @@ def criar(nome: str):
         tela.nsd.definir_valor(1000.0)
         tela.msdx.definir_valor(250.0)
         tela.msdy.definir_valor(80.0)
+        forma = tela.forma.currentData()
+        if forma in ("L", "U", "vazada"):         # U.10b2c: L 60 × 60, U 80 × 50 e vazada 80 × 60
+            b, h, ex, ey = {"L": (0.60, 0.60, 0.20, 0.20), "U": (0.80, 0.50, 0.15, 0.20),
+                            "vazada": (0.80, 0.60, 0.20, 0.20)}[forma]
+            for c, v in ((tela.b, b), (tela.h, h), (tela.esp_x, ex), (tela.esp_y, ey), (tela.cobrimento, 0.03)):
+                c.definir_valor(v)
+            tela.bitola.setCurrentIndex(tela.bitola.findData(16.0))
+            tela.estribo.setCurrentIndex(tela.estribo.findData(6.3))
+            tela.espacamento.setValue(200)
+            tela.nsd.definir_valor(2000.0)
+            tela.msdx.definir_valor(200.0)
+            tela.msdy.definir_valor(120.0)
         tela.recalcular()
         tela.n_serv.definir_valor(700.0)       # U.12f3: esforços de serviço
         tela.mx_serv.definir_valor(170.0)

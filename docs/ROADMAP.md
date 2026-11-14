@@ -356,7 +356,7 @@ Nenhuma tela mostra esforço, deslocamento ou reação antes do ADR do solver (G
 - [x] K.9b8 (pedido de 13/11/2026 12h33) 3D da viga inclinada da espinha de peixe e do balanço com fundo reto, um sólido só (antes, um trecho em degrau por degrau); volume igual ao de `volume_da_viga`; plissada conferida (a dobra é o próprio tipo); capturas antes e depois
 - [ ] K.10d (pedido de 13/11/2026 12h34) Escada em balanço: a viga que suporta os degraus é uma viga inclinada lançada entre dois pilares e entra no modelo como viga (pórtico e grelha, com a frente de Análise); lançada de outro jeito, erro de consistência de viga solta no espaço, o mesmo da viga sem pilar
   - [x] K.10d1 Contrato da viga inclinada para a Análise: `escadas.viga_inclinada` (vértices no topo da seção, b e h efetivos, pilares do Início e do Fim, cargas por trecho e por caso, parte excêntrica e braço); None sem os dois pilares (C-10)
-  - [ ] K.10d2 (frente de Análise, S.8a) A barra no pórtico e na grelha, e a escada em balanço fora de `analitico.escadas.pontas`
+  - [x] K.10d2 (frente de Análise, S.8a) A barra no pórtico e na grelha, e a escada em balanço fora de `analitico.escadas.pontas`
 - [x] K.9b6 (resto do pedido de 12/11/2026 09h38) Desenho esquemático de cada tipo de escada no painel (corte da lisa, plissada, espinha de peixe e balanço), e campos da viga só ativos na espinha e no balanço; captura
 - [ ] K.10 (pedido de 13/11/2026 12h02) Escada: níveis onde nasce e morre vinculados aos pavimentos e elementos de
   apoio (viga, pilar, laje ou muro). A entrada dos apoios no modelo de análise é da frente de Análise: viga e muro por
@@ -507,14 +507,18 @@ Nenhuma tela mostra esforço, deslocamento ou reação antes do ADR do solver (G
     engasta (nota do S.7b0 no ADR-0012); base realista como o MuroCalc: sapata
     sobre molas verticais sem tração e mola horizontal no fundo, estacas por molas; engaste só como opção explícita;
     oráculo: parede em balanço e parede apoiada no topo com solução de livro, tensão no solo pela fórmula de Das
-  - [ ] S.7c Empuxo como caso permanente próprio definido no editor do edifício, como o vento (D-193, item 4; tela
+  - [x] S.7c Empuxo como caso permanente próprio definido no editor do edifício, como o vento (D-193, item 4; tela
     combinada com o editor); pressões no fuste por Rankine ou Coulomb do motor do MuroCalc, sobrecarga q e nível
     d'água; a laje apoiada trava o topo (item 5); γ pelos critérios de combinação; oráculo à mão
-  - [ ] S.7d Elementos apoiados no muro: viga sobre o muro (apoio contínuo ao longo do topo), pilar nascendo no muro
+  - [x] S.7d Elementos apoiados no muro: viga sobre o muro (apoio contínuo ao longo do topo), pilar nascendo no muro
     (nó do fuste), laje apoiada no bordo (na grelha, o muro como apoio linear rígido em z ou como viga equivalente,
     D-193) e transferência das reações da grelha ao pórtico
   - [ ] S.7e Esforços do muro integrado por faixa (N, M, V por metro) para o dimensionamento e o detalhamento do P.6c;
     muro não integrado recebe as reações das peças apoiadas como cargas do cálculo isolado, com aviso
+    - [x] S.7e1 `analitico.esforcos_muro`: N, M e V por metro no centro de cada casca do fuste (seção horizontal) e
+      da base (seção vertical, da ponta ao talão), por trecho da linha e por caso ou combinação, e a envoltória por
+      trecho e fileira; oráculo: estática do fuste em balanço (sobrecarga, empuxo, peso) e da base rígida (Das)
+    - [ ] S.7e2 Muro não integrado: as reações das peças apoiadas nele como cargas do cálculo isolado, com aviso
   - [ ] S.7g Etapas construtivas do muro (D-193, item 5): por muro e por etapa, se a laje trava o topo (padrão sim)
     e o que muda na etapa (aterro, sobrecarga, NA, situação), no padrão das fases do MuroCalc; etapa sem travamento é
     calculada com o muro em balanço no seu próprio modelo, e o dimensionamento e a estabilidade usam a envoltória das
@@ -526,7 +530,7 @@ Nenhuma tela mostra esforço, deslocamento ou reação antes do ADR do solver (G
   `analitico.central.avisos_de_analise` converte os diagnósticos do gerador, da checagem e do solver (ANA- + código de
   origem); erro grave só para a consistência do modelo (`GRAVES`, mecanismo), o resto do erro é erro, aviso é aviso;
   inscrita em `avisos.FRENTES_COM_RESULTADO`
-- [ ] S.8a Escada em balanço com viga inclinada entre pilares no pórtico e na grelha (K.10d, pedido do Eng. Rodrigo de
+- [x] S.8a Escada em balanço com viga inclinada entre pilares no pórtico e na grelha (K.10d, pedido do Eng. Rodrigo de
   13/11/2026 12h34): `escadas.viga_inclinada` do editor (eixo pelo topo, pilares das pontas, carga e torção por metro)
   ligada como barra inclinada; a escada sai do `pontas()`
 - [ ] S.3c Primeira comparação com o TQS (K.7c): grelha e pórtico do Mod-Padrão; faltam as cargas da Fundação (pilar sem lance abaixo) e a divergência de cargas do Tipo (≈ 3×, aguarda o Eng. Rodrigo)
@@ -780,11 +784,24 @@ dos apps da família como referência de aceite. Só DXF até o ADR da bibliotec
     `pilares_em_blocos` (validar) passa a juntar blocos e sapatas («pilar já ligado a outra fundação»); função
     `fundacao_do_pilar(pav, pilar_id)` procurando em `pav.blocos` e `pav.sapatas`; avisar Blocos quando mesclar, para
     liberar «Sapata associada» no Associar pilares (`DialogoBloco`, `_pilares_para_fundacao`, `_inserir_bloco`)
-  - [ ] P.6i2 Lançamento na planta de fundação: janela com prévia e cotas, seleção de pilares, Enter ou botão direito
+  - [x] P.6i2 Lançamento na planta de fundação: janela com prévia e cotas, seleção de pilares, Enter ou botão direito
     insere; sapata associada pela seleção de dois ou mais pilares (libera o «Sapata associada» do Associar pilares);
     viga alavanca pela escolha da sapata de divisa e do pilar de equilíbrio
   - [ ] P.6i3 3D e planta (sólidos, cotas, hachura) e propriedades; dimensionamento pelo motor do SapataCalc (P.6a)
     com as armaduras como resultado, só leitura; liga ao P.6a3b (editor da sapata) pela sapata escolhida
+    - [x] P.6i3a Sólidos 3D da sapata (reta ou chanfrada até a plataforma, D-277) e da viga alavanca; linhas da
+      chanfrada em planta
+    - [x] P.6i3b Propriedades no inspector e edição por dois cliques (janela do lançamento preenchida)
+    - [x] P.6i3c Liga ao editor da sapata (P.6a3b) e da viga alavanca (P.6a4d2c) pela sapata escolhida (dados da forma
+      e dos pilares vindos do modelo)
+    - [ ] P.6i3d Dimensionamento pelo motor do SapataCalc (tensões no solo, flexão, punção) com os esforços da base
+      dos pilares; armaduras como resultado, só leitura
+      - [x] P.6i3d1 Contato rígido unilateral (tensões no solo com descolamento, porta do `contact.py` do SapataCalc)
+        e verificações do solo: área comprimida mínima (NBR 6122:2022, 7.6.2) e pressão de borda × σadm (6.3.2)
+      - [x] P.6i3d2 Esforços da base dos pilares por combinação na sapata (arranques, como os blocos) e peso próprio
+      - [ ] P.6i3d3 Flexão e cortante nas seções de referência (porta do `design.py`)
+      - [ ] P.6i3d4 Punção (contornos C e C', bordas)
+      - [ ] P.6i3d5 Resultado na tela (só leitura), Central de avisos e armadura levada ao editor (P.6i3c)
 - [ ] P.13 (regra do Eng. Rodrigo de 13/11/2026 14h22 Cuiabá, para o app todo) Central de avisos e erros: erro grave
   (consistência: laje sem apoio, viga solta, escada não apoiada) bloqueia o processamento global; erro e aviso vão para
   a Central depois do processamento. Contrato para as frentes em `docs/interface/CENTRAL-AVISOS.md`
@@ -1128,8 +1145,17 @@ Começa com esforços digitados. Dúvidas D-220 a D-239 e D-300 a D-319. Exemplo
     - [x] U.10b2b Retângulo com bitolas mistas: cantos até n bitolas acima das intermediárias (critério
       `pilares_bitolas_mistas_saltos`, padrão 0), cada barra encostada no estribo, estribo com φℓ,máx no φt e no d e
       φℓ,mín no 12φℓ (18.4.3; 4 testes)
-    - [ ] U.10b2 L, U, vazadas, pilar-parede e arranjos não simétricos; uniformização entre lances e bitolas do
-      escritório (D-228)
+    - [x] U.10b2c L, U e vazadas na seção: barras no contorno deslocado (vértices reentrantes e face do furo),
+      catálogo por bitola e distância entre eixos, verificação do U.10a com bmín pela menor espessura e vizinhas ao
+      longo de cada anel; formas novas na calculadora de seção (`estructo/pilares/arranjo_poligonal.py`; 6 testes; D-301)
+    - [x] U.10b2d Busca no lance para L, U e vazadas com a 2ª ordem pelo método geral em flexão oblíqua: seções do
+      lance (topo, base, nós internos, envoltória mínima) e arranjo de menor peso do catálogo poligonal
+      (`estructo/pilares/lance_metodo_geral.py`, `arranjo_poligonal.menor_arranjo_poligonal`; 3 testes; D-302)
+    - [x] U.10b2e L, U e vazada na calculadora de pilar: armadura pelo método geral (U.10b2d), estribos da 18.4.3 com
+      bmín pela menor espessura; cortante e torção nessas seções ainda recusadas (`calculadora._calcular_poligonal`;
+      2 testes)
+    - [ ] U.10b2 Pilar-parede e arranjos não simétricos; uniformização entre lances e bitolas do escritório (D-228);
+      lances poligonais no dimensionamento do modelo; cortante e torção na L, na U e na vazada
   - [x] U.10c Cortante e torção (17.4, 17.5), estribos e grampos (18.4.3, 18.2.4)
     - [x] U.10c1 Estribos da 18.4.3, grampos da 18.2.4 e cortante pelo modelo I (17.4.2.2) por direção, com o mínimo
       da 17.4.1.1.1, a dispensa da 17.4.1.1.2 c) e os espaçamentos da 18.3.3.2 (`estructo/pilares/transversal.py`;
@@ -1224,8 +1250,14 @@ importados até o G06 (D-282), desenho pelo padrão TQS do app e aceite contra o
   dimensionada), VIG-02 (taxa acima da máxima), VIG-03 (bielas da cortante), VIG-04 (cortante com torção), VIG-05
   (flecha acima do limite), todos ERRO, e VIG-06 (avisos, AVISO); `registrar` troca a lista da origem «vigas»
   (4 testes)
-- [ ] V.6 Armação: posições, ancoragem nos apoios, corte das barras, estribos por trecho, porta-estribos, pele e furos,
-  como ferros inteligentes da Fase P
+- [x] V.6a Armação ao longo do eixo a partir do V.5 (regras do `armacao_continua` do VigaCalc, D26/D31 do app):
+  positivos com 1/3 ou 1/4 aos apoios (18.3.2.4), corte pela envoltória decalada (18.3.2.3.1) com a capacidade pelo
+  arranjo real mais ℓb, negativos longos e curtos, ganchos calculados nos apoios extremos (9.4.2.5, 18.3.2.4.1), 10φ
+  além da face nos internos, porta-estribos, As′, pele e estribos por vão; marcas por forma e tabela de ferros e resumo
+  só pelo `tabela_aco` (`estructo/vigas/armacao.py`; 11 testes com corte, ancoragem e estribos à mão; cobertura da decalada com aviso
+  por trecho; correção da 3ª rodada do revisor sem nova revisão, bloqueio registrado no progresso)
+- [ ] V.6b Armação: picos de sinal trocado (gravidade e vento) e positivo no balanço, hoje só com aviso de cobertura;
+  barras dobradas, furos, suspensão, cortes da seção, como ferros inteligentes da Fase P
 - [ ] V.7 Documento da viga: elevação, barras rebatidas, estribos, cortes, forma do estribo, tabela e resumo; captura
 - [ ] V.8 Aplicação «Viga» no editor, aberta pelo duplo clique na viga não protendida; edição com reverificação,
   reconciliação, Verificar e cadeado (DOC-17, DOC-22), miniatura na árvore (DOC-15)

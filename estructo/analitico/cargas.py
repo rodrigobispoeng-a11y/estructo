@@ -201,11 +201,80 @@ def carregar_portico(projeto, edificio, snap: ct.AnalysisSnapshot) -> ct.Analysi
             totais = {(pilar.id, "PP"): gama * prisma.volume}
             cargas += _distribuir(geo, pilar, prisma.ocorrencia, _partes_por_intervalo(barras), totais, pilar.nome,
                                   diag)
-    superficie = _peso_dos_muros(edificio, snap, gama, diag)
+    superficie = _peso_dos_muros(edificio, snap, gama, diag) + _cargas_do_aterro(projeto, edificio, snap, diag)
+    escada, momentos = _cargas_das_vigas_de_escada(edificio, snap, gama, diag)
+    cargas += escada
     if any(p.lajes or getattr(p, "escadas", None) for p in edificio.pavimentos):
         diag.append(ct.Diagnostico("aviso", "K4-LAJES-PORTICO", "as cargas das lajes e das escadas chegam ao pórtico "
-                                   "pela transferência da grelha (ANA-02, S.3b); ainda não aplicadas neste pórtico"))
-    return _com_cargas(snap, cargas, diag, "ELU_vertical", superficie=superficie)
+                                   "pela transferência da grelha (ANA-02, S.3b); ainda não aplicadas neste pórtico (a "
+                                   "escada em balanço entre pilares já entra como barra, S.8a)"))
+    return _com_cargas(snap, cargas, diag, "ELU_vertical", concentradas=momentos, superficie=superficie)
+
+
+PASSO_TORCAO = 0.25          # m: espaçamento dos momentos concentrados que representam a torção da escada (S.8a)
+
+
+def _cargas_das_vigas_de_escada(edificio, snap: ct.AnalysisSnapshot, gama: float, diag):
+    """S.8a (K.10d2): cargas da viga inclinada da escada em balanço (`escadas.viga_inclinada`) nas barras dela.
+    - força: `cargas[caso]` do trecho, vetor global por metro de eixo, uniforme no trecho deformável (os offsets são
+      verticais e iguais nas duas pontas, então o trecho deformável tem o comprimento do eixo);
+    - torção: a parte excêntrica `excentricas[caso]` age a `braco` do eixo, na direção `normal` em planta: momento
+      distribuído m = r × q por metro, r = braco·n (momento de uma força, Beer e Johnston, *Vector Mechanics for
+      Engineers*, seção 3.6), vetor global: no eixo da barra inclinada a torção é q·braco·cos α e a componente
+      transversal, q·braco·sen α (nula no patamar), também entra. O contrato não tem momento distribuído; m vira
+      momentos concentrados m·L/n nos meios de n partes iguais de até `PASSO_TORCAO`. Na torção (forma linear) a carga
+      nodal equivalente é exata e entre as partes o diagrama é em degraus (erro ≤ m·L/(2n) ≤ m·0,125 m); na flexão
+      lateral o erro do ponto médio é desprezível (da ordem de m·(L/n)²/(4L)).
+    - limitação: o offset usa a inclinação do topo real; com desnível manual diferente nas pontas (K.10m) o centroide
+      fica alguns milímetros fora do perfil do editor.
+    - `_com_cargas` soma só a componente vertical das cargas de uma barra: hoje a viga só tem carga vertical."""
+    from estructo.modelo import escadas as esc
+    barras = [b for b in snap.barras if b.tipo == "portico" and b.origem and b.origem[0].motivo == "trecho_escada"]
+    if not barras:
+        return [], []
+    escadas = {e.id: (p, e) for p in edificio.pavimentos for e in (getattr(p, "escadas", ()) or ())}
+    vigas: dict[tuple[str, int], object] = {}
+    cargas_, momentos = [], []
+    for b in sorted(barras, key=lambda x: x.id):
+        o = b.origem[0]
+        chave = (o.elemento_id, o.ocorrencia)
+        if chave not in vigas:
+            pav, e = escadas[o.elemento_id]
+            vigas[chave] = esc.viga_inclinada(edificio, e, pav.id, o.ocorrencia, gama)
+        v = vigas[chave]
+        if v is None:
+            continue
+        s, k = 0.0, None
+        for i, (a, c) in enumerate(zip(v.vertices, v.vertices[1:])):
+            if abs(s - o.intervalo[0]) <= 1e-6 and math.hypot(c[0] - a[0], c[1] - a[1]) > pg.TOL:
+                k = i
+                break
+            s += math.dist(a, c)
+        if k is None:
+            diag.append(ct.Diagnostico("erro", "S8-ESCADA-TRECHO", f"{v.nome}: trecho da viga inclinada sem par na "
+                                       "geometria da escada; as cargas dele não entraram", o.elemento_id))
+            continue
+        comp = o.intervalo[1] - o.intervalo[0]
+        nx, ny = v.normal
+        n = max(1, math.ceil(comp / PASSO_TORCAO - 1e-9))
+        for caso, por_trecho in sorted(v.cargas.items()):
+            q = por_trecho[k]
+            if any(abs(c) > 0.0 for c in q):
+                cargas_.append(ct.CargaBarra(ct.id_curto("CE", b.id, caso), caso, b.id, tuple(ct.arred(c) for c in q),
+                                             (ct.OrigemAnalitica(o.elemento_id, o.elemento_revisao, "carga", None,
+                                                                 o.ocorrencia, 1, "viga_escada"),)))
+            qe = v.excentricas.get(caso, ((0.0, 0.0, 0.0),) * len(por_trecho))[k]
+            rx, ry = v.braco * nx, v.braco * ny               # do eixo à linha da carga excêntrica
+            m = (ry * qe[2], -rx * qe[2], rx * qe[1] - ry * qe[0])
+            if not any(abs(c) > 1e-12 for c in m):
+                continue
+            for i in range(n):
+                momentos.append(ct.CargaConcentrada(
+                    ct.id_curto("ME", b.id, caso, i), caso, b.id, ct.arred((i + 0.5) * comp / n), (0.0, 0.0, 0.0),
+                    tuple(ct.arred(c * comp / n) for c in m),
+                    (ct.OrigemAnalitica(o.elemento_id, o.elemento_revisao, "carga", None, o.ocorrencia, 1,
+                                        "torcao_escada"),)))
+    return cargas_, momentos
 
 
 def _peso_dos_muros(edificio, snap: ct.AnalysisSnapshot, gama: float, diag) -> list[ct.CargaSuperficie]:
@@ -242,6 +311,84 @@ def _peso_dos_muros(edificio, snap: ct.AnalysisSnapshot, gama: float, diag) -> l
     return saida
 
 
+def _cargas_do_aterro(projeto, edificio, snap: ct.AnalysisSnapshot, diag) -> list[ct.CargaSuperficie]:
+    """S.7c (`empuxo_muro`): empuxo e água na face do aterro do fuste (pressão nos nós, +e3 do aterro para o lado
+    livre), peso do aterro e sobrecarga sobre o talão (q global para baixo), por muro e ocorrência. A faixa de cada
+    casca na seção vem de `OrigemAnalitica.intervalo` (`muro_casca`); a malha corta em h, y_s, y_w e na face do talão,
+    então a pressão é linear em cada casca e a interpolação bilinear é exata."""
+    if not snap.cascas:
+        return []
+    from estructo import criterios as cr
+    from estructo.analitico import empuxo_muro as em
+    from estructo.modelo import muros as mu
+    muros, pav_do_muro = {}, {}
+    for p in edificio.pavimentos:
+        for m in getattr(p, "muros", ()) or ():
+            muros[m.id], pav_do_muro[m.id] = m, p.id
+    cotas = {(i.pavimento_id, i.indice): i.cota for i in edificio.instancias()}
+    z = {n.id: n.z for n in snap.nos}
+    escravos = {n for d in snap.diafragmas for n in d.escravos}
+    por_muro: dict[tuple[str, int], list] = defaultdict(list)
+    for c in snap.cascas:
+        o = c.origem[0] if c.origem else None
+        if o and o.elemento_id in muros and c.trabalho in ("muro_fuste", "muro_base") and o.intervalo is not None:
+            por_muro[(o.elemento_id, o.ocorrencia)].append(c)
+    saida, coesao, subpressao, etapas = [], set(), set(), set()
+    for (mid, ocorrencia), cascas in sorted(por_muro.items()):
+        m = muros[mid]
+        ef = mu.empuxo_efetivo(edificio, m, projeto)
+        etapa = mu.etapas_efetivas(edificio, m)[-1]
+        z_fundo = cotas[(pav_do_muro[mid], ocorrencia)] - float(m.dfs) - float(m.altura)
+        fuste = [c for c in cascas if c.trabalho == "muro_fuste"]
+        z_topo = max(z[n] for c in fuste for n in c.nos)
+        topo = {n for c in fuste for n in c.nos if abs(z[n] - z_topo) < 1e-6}
+        travado = bool(topo & escravos) and etapa.travado_pela_laje
+        repouso = cr.valor_efetivo("muros_empuxo_repouso_travado", projeto.criterios, edificio.norma,
+                                   edificio=edificio.id, elemento=mid).valor >= 0.5
+        k, _origem = em.coeficiente(m, ef, travado, repouso)
+        at = em.aterro(m, ef, etapa, z_fundo, k)
+        if float(ef.coesao or 0.0) > 0.0:
+            coesao.add(m.nome)
+        if at.y_w is not None or (etapa.nivel_agua is not None and float(etapa.nivel_agua) > z_fundo):
+            subpressao.add(m.nome)
+        if len(m.etapas) > 1:
+            etapas.add(m.nome)
+        face = float(m.ponta) + float(m.espessura_base)
+        for c in cascas:
+            o = c.origem[0]
+            a0, a1 = o.intervalo
+            if c.trabalho == "muro_fuste":
+                if not at.no_aterro(a0, a1):
+                    continue
+                ys = [z[n] - z_fundo for n in c.nos]
+                pe = tuple(ct.arred(at.pressao(y)) for y in ys)
+                if any(pe):
+                    saida.append(ct.CargaSuperficie(ct.id_curto("GS", c.id, em.EMPUXO), em.EMPUXO, c.id, pe,
+                                                    (0.0, 0.0, 0.0), (o,)))
+                if at.q > 0.0:
+                    saida.append(ct.CargaSuperficie(ct.id_curto("GS", c.id, em.SOBRECARGA), em.SOBRECARGA, c.id,
+                                                    (ct.arred(at.k * at.q),) * 4, (0.0, 0.0, 0.0), (o,)))
+            elif a0 >= face - 1e-6:                     # talão: a malha corta na face do aterro
+                w = at.peso_sobre_talao()
+                if w > 0.0:
+                    saida.append(ct.CargaSuperficie(ct.id_curto("GS", c.id, em.PESO_ATERRO), em.PESO_ATERRO, c.id,
+                                                    (0.0,) * 4, (0.0, 0.0, -ct.arred(w)), (o,)))
+                if at.q > 0.0 and at.y_s > at.h:
+                    saida.append(ct.CargaSuperficie(ct.id_curto("GS", c.id, em.SOBRECARGA), em.SOBRECARGA, c.id,
+                                                    (0.0,) * 4, (0.0, 0.0, -ct.arred(at.q)), (o,)))
+    for nome in sorted(coesao):
+        diag.append(ct.Diagnostico("aviso", "S7-MURO-COESAO", f"muro {nome}: a coesão c' do aterro é desprezada no "
+                                   "empuxo do pórtico (hipótese conservadora, S.7c)"))
+    for nome in sorted(subpressao):
+        diag.append(ct.Diagnostico("aviso", "S7-MURO-SUBPRESSAO", f"muro {nome}: com nível d'água, a subpressão sob "
+                                   "a base não entra no pórtico (fica para a estabilidade do S.7f); o aterro sobre o "
+                                   "talão pesa com γsat abaixo do NA"))
+    for nome in sorted(etapas):
+        diag.append(ct.Diagnostico("aviso", "S7-MURO-ETAPAS", f"muro {nome}: o pórtico calcula só a obra pronta "
+                                   "(última etapa); as etapas construtivas entram no S.7g"))
+    return saida
+
+
 def balanco(snap: ct.AnalysisSnapshot) -> dict[str, tuple[float, float, float]]:
     """Por caso: (força vertical para baixo, kN; momento dela em torno do eixo x, Σ F·y; em torno do eixo y, Σ F·x),
     com cada carga no meio do trecho deformável da barra."""
@@ -273,6 +420,13 @@ def balanco(snap: ct.AnalysisSnapshot) -> dict[str, tuple[float, float, float]]:
         saida[g.caso][0] += f
         saida[g.caso][1] += f * cy
         saida[g.caso][2] += f * cx
+    for c in snap.cargas_nodais:                      # S.7d: força nodal no nó, mais o momento dela (transporte)
+        n = geo.nos[c.no]
+        f = -c.forca[2]
+        saida.setdefault(c.caso, [0.0, 0.0, 0.0])
+        saida[c.caso][0] += f
+        saida[c.caso][1] += f * n[1] - c.momento[0]       # Mx = y·Fz = −f·y
+        saida[c.caso][2] += f * n[0] + c.momento[1]       # My = −x·Fz = f·x
     return {c: tuple(v) for c, v in saida.items()}
 
 
@@ -587,7 +741,10 @@ def _distribuir(geo, elemento, ocorrencia, partes, totais, nome, diag) -> list[c
 
 
 def _com_cargas(snap, cargas, diag, conjunto, concentradas=(), superficie=()) -> ct.AnalysisSnapshot:
+    from estructo.analitico import empuxo_muro as em
     casos = tuple(ct.CasoAnalise(c, conjunto, "do somatório por pavimento (K.4a/K.4b)") for c in som.CASOS)
+    do_aterro = {g.caso for g in superficie} & set(em.CASOS)
+    casos += tuple(ct.CasoAnalise(c, conjunto, "aterro do muro integrado (S.7c)") for c in em.CASOS if c in do_aterro)
     juntas: dict[str, list] = defaultdict(list)
     for c in cargas:                                    # mesma barra, caso e elemento: uma carga só
         juntas[c.id].append(c)

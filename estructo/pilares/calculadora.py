@@ -18,8 +18,11 @@ from estructo.pilares.opcoes import OpcoesPilar
 
 @dataclass(frozen=True)
 class DadosPilar:
-    b: float = 0.20                 # m, em x
+    b: float = 0.20                 # m, em x (caixa da L, da U e da vazada)
     h: float = 0.50                 # m, em y
+    forma: str = "retangular"       # U.10b2e: "retangular", "L", "U" ou "vazada" (secao_avulsa.contorno_poligonal)
+    esp_x: float = 0.15             # m, L, U e vazada: espessura das pernas/paredes medida em x
+    esp_y: float = 0.15             # m, medida em y
     comprimento: float = 3.0        # m
     le_x: float = 3.0               # m, para o Mx do núcleo (flexão no plano y-z)
     le_y: float = 3.0               # m, para o My do núcleo
@@ -92,7 +95,12 @@ def lance_e_esforcos(d: DadosPilar):
     from estructo.concreto.secao import Concreto, SecaoConcreto
     from estructo.pilares.contrato import EsforcoPilar, LancePilar
 
-    secao = SecaoConcreto.retangular(Concreto(d.fck), d.b, d.h)
+    if d.forma == "retangular":
+        secao = SecaoConcreto.retangular(Concreto(d.fck), d.b, d.h)
+    else:
+        from estructo.pilares.secao_avulsa import DadosSecaoAvulsa, contorno_poligonal
+        cont, furos = contorno_poligonal(DadosSecaoAvulsa(forma=d.forma, b=d.b, h=d.h, esp_x=d.esp_x, esp_y=d.esp_y))
+        secao = SecaoConcreto(Concreto(d.fck), cont, furos)
     lance = LancePilar("L1", d.comprimento, 0.0, d.le_x, d.le_y, secao)
     esf = [EsforcoPilar("P1", "L1", "topo", d.comprimento, "C1", N=d.n, Vx=d.vx, Vy=d.vy, Mx=d.mx_topo,
                         My=d.my_topo, T=d.t),
@@ -114,6 +122,8 @@ def calcular(d: DadosPilar) -> ResultadoPilar:
         solicitacoes_transversais,
     )
 
+    if d.forma != "retangular":
+        return _calcular_poligonal(d)
     dim = verificar_dimensoes(min(d.b, d.h), d.b * d.h)         # 13.2.3: recusa abaixo de 14 cm ou de 360 cm²
     g = dim.gama_n
     lance, esf = lance_e_esforcos(d)
@@ -166,3 +176,37 @@ def calcular(d: DadosPilar) -> ResultadoPilar:
     sol = tuple((f"{v.secao.estacao} ({v.secao.combinacao})", v.secao.n, v.secao.mx, v.secao.my, v.secao.mx,
                  v.secao.my) for v in verificadas)
     return ResultadoPilar(escolha, estribo, cx, cy, sol, escolha.arranjo.area / (d.b * d.h), trans, torcao, dim)
+
+
+def _calcular_poligonal(d: DadosPilar) -> ResultadoPilar:
+    """U.10b2e: L, U ou vazada. Armadura longitudinal pelo `arranjo_poligonal.menor_arranjo_poligonal` (2ª ordem pelo
+    método geral, D-302; detalhamento com a D-301) e estribos da 18.4.3 com bmín = menor espessura. Cortante e torção
+    nessas seções ainda não são calculadas: com Vx, Vy ou T ≠ 0 a calculadora recusa (ValueError)."""
+    from estructo.pilares.arranjo_poligonal import menor_arranjo_poligonal, menor_espessura
+    from estructo.pilares.dimensoes import verificar_dimensoes
+    from estructo.pilares.transversal import altura_util, cortante_modelo_i, estribo_18_4_3
+
+    if d.vx or d.vy or d.t:
+        raise ValueError("cortante e torção da seção em L, em U ou vazada ainda não são calculadas (U.10c): "
+                         "deixe Vx, Vy e T nulos")
+    lance, esf = lance_e_esforcos(d)
+    sec = lance.secao
+    bmin = menor_espessura(sec)
+    dim = verificar_dimensoes(bmin, sec.area)                  # 13.2.3 com a menor espessura (D-301)
+    o = d.opcoes
+    phi_t = d.estribo_mm if d.estribo_mm is not None else min(o.bitolas_estribo)
+    escolha = menor_arranjo_poligonal(lance, esf, 0.0, bitolas=o.bitolas, cobrimento=d.cobrimento, estribo_mm=phi_t,
+                                      emenda_traspasse=o.emenda_traspasse, fator_vertice=o.fator_vertice,
+                                      gama_n=dim.gama_n, m1d_min_coef=o.m1d_min_coef)
+    arr = escolha.arranjo
+    estribo = estribo_18_4_3(arr.bitola_max_mm, bmin, phi_t_mm=phi_t, phi_long_min_mm=arr.bitola_min_mm)
+    # sem cortante (Vsd = 0, conferido acima): só um marcador do resultado até o cortante da L, U e vazada (U.10b2);
+    # largura = menor espessura (CONSERVADOR), sem significado físico com Vsd = 0
+    kw = dict(fck=d.fck, **o.kw_cortante())
+    cx = cortante_modelo_i(vsd=0.0, n_sd=d.n, m_sd=0.0, bw=bmin, h=d.b,
+                           d=altura_util(d.b, d.cobrimento, phi_t, arr.bitola_max_mm), **kw)
+    cy = cortante_modelo_i(vsd=0.0, n_sd=d.n, m_sd=0.0, bw=bmin, h=d.h,
+                           d=altura_util(d.h, d.cobrimento, phi_t, arr.bitola_max_mm), **kw)
+    sol = tuple((f"{v.secao.estacao} ({v.secao.combinacao})", v.secao.n, v.secao.mx, v.secao.my, v.secao.mx,
+                 v.secao.my) for v in escolha.resultado.verificadas)
+    return ResultadoPilar(escolha, estribo, cx, cy, sol, arr.area / sec.area, None, {}, dim)

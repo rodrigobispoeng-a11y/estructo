@@ -8,6 +8,8 @@ ocorrência do edifício), onde a carga se reparte pelas barras perto dela como 
 sobre uma viga, às barras da viga; senão, às da laje. Ponta sem grelha na cota: aviso, a metade fica fora.
 K.9b5 (D-116): na espinha de peixe e no balanço a linha da ponta é a largura da viga inclinada (a viga apoia nas pontas);
 no balanço a carga fica excêntrica da viga e a torção dela chega à ponta como momento (metade × braço), com aviso.
+S.8a (K.10d2): o balanço com pilar no Início e no Fim (`escadas.viga_inclinada`) sai daqui: a viga inclinada é barra do
+pórtico entre os pilares (`portico.escadas_em_balanco`), com as cargas e a torção dela (`cargas`).
 """
 from __future__ import annotations
 
@@ -55,6 +57,8 @@ def pontas(edificio) -> list[PontaEscada]:
         for escada in getattr(pav, "escadas", ()):
             for inst in edificio.instancias_de(pav.id):
                 r = pt.ler(escada, pav.id, inst.indice)
+                if esc.viga_inclinada(edificio, escada, pav.id, inst.indice) is not None:
+                    continue                 # S.8a: o balanço com pilares nas pontas é barra do pórtico, não ponta
                 try:
                     q = esc.contorno(r)
                 except (TypeError, ValueError, ZeroDivisionError, IndexError):

@@ -1,6 +1,7 @@
 """U.12f1: seção avulsa à flexão composta oblíqua (calculadora de seção, pedido do Eng. Rodrigo de 13/11/2026).
 
-Sem Qt. Seção retangular (b em x, h em y) ou circular (diâmetro), centrada na origem; barras por número (retangular:
+Sem Qt. Seção retangular (b em x, h em y) ou circular (diâmetro), centrada na origem, ou L, U e vazada na caixa b × h
+com o centroide na origem (U.10b2c; barras por número pelo `arranjo_poligonal`, com a distância máxima entre eixos); barras por número (retangular:
 nx por face em x e ny por face em y, como o arranjo do U.10b1; circular: n barras iguais num círculo) ou por tabela de
 coordenadas (x, y em m; φ em mm). O ELU sai do núcleo de seção (`estructo.concreto.secao`), já validado (U.3 a U.6):
 superfície, curvas e limites de N (17.2.2 e 17.2.5).
@@ -17,7 +18,8 @@ from dataclasses import dataclass
 
 import numpy as np
 
-FORMAS = ("retangular", "circular")
+FORMAS = ("retangular", "circular", "L", "U", "vazada")
+POLIGONAIS = ("L", "U", "vazada")
 
 
 @dataclass(frozen=True)
@@ -32,6 +34,9 @@ class DadosSecaoAvulsa:
     nx: int = 2                     # retangular: barras por face em x (contando os cantos)
     ny: int = 3                     # retangular: barras por face em y
     n_barras: int = 6               # circular
+    esp_x: float = 0.15             # m, L, U e vazada: espessura das pernas/paredes medida em x (perna ao longo de y)
+    esp_y: float = 0.15             # m, L, U e vazada: espessura das pernas/paredes medida em y (perna ao longo de x)
+    espacamento_mm: float = 0.0     # L, U e vazada: eixos de barras vizinhas a até este valor; 0 = mín(2·bmín; 400)
     tabela: tuple | None = None     # ((x, y, φ mm), ...): substitui as barras por número
     fck: float = 30.0               # MPa
     gama_c: float = 1.4
@@ -50,10 +55,38 @@ class ResumoSecao:
     aproveitamento: float | None    # |M|/|MRd| no N da solicitação (D-224); None sem solicitação
 
 
-def _dentro(d: DadosSecaoAvulsa, x: float, y: float) -> bool:
+def _dentro(d: DadosSecaoAvulsa, x: float, y: float, secao=None) -> bool:
     if d.forma == "circular":
         return math.hypot(x, y) < d.diametro / 2.0
+    if d.forma in POLIGONAIS:
+        return bool(secao.contem(x, y))
     return abs(x) < d.b / 2.0 and abs(y) < d.h / 2.0
+
+
+def contorno_poligonal(d: DadosSecaoAvulsa) -> tuple[list, list]:
+    """(contornos, furos) da L, da U ou da vazada na caixa b × h, com o centroide na origem (U.10b2c).
+    L: perna ao longo de x embaixo (espessura esp_y) e perna ao longo de y à esquerda (espessura esp_x);
+    U: alma embaixo (esp_y) e abas à esquerda e à direita (esp_x), aberta para cima;
+    vazada: paredes de cima e de baixo com esp_y e dos lados com esp_x."""
+    b, h, tx, ty = d.b, d.h, d.esp_x, d.esp_y
+    if min(b, h, tx, ty) <= 0.0:
+        raise ValueError("dimensões e espessuras devem ser positivas")
+    if d.forma == "L":
+        if tx >= b or ty >= h:
+            raise ValueError("espessura da perna maior que a caixa")
+        ext, furos = [(0, 0), (b, 0), (b, ty), (tx, ty), (tx, h), (0, h)], []
+    elif d.forma == "U":
+        if 2 * tx >= b or ty >= h:
+            raise ValueError("espessura das abas ou da alma maior que a caixa")
+        ext, furos = [(0, 0), (b, 0), (b, h), (b - tx, h), (b - tx, ty), (tx, ty), (tx, h), (0, h)], []
+    else:
+        if 2 * tx >= b or 2 * ty >= h:
+            raise ValueError("paredes mais grossas que a caixa")
+        ext, furos = [(0, 0), (b, 0), (b, h), (0, h)], [[(tx, ty), (b - tx, ty), (b - tx, h - ty), (tx, h - ty)]]
+    from estructo.concreto.secao import Concreto, SecaoConcreto
+    xc, yc = SecaoConcreto(Concreto(30.0), [ext], furos).centroide
+    mover = lambda pts: [(x - xc, y - yc) for x, y in pts]          # noqa: E731
+    return [mover(ext)], [mover(f) for f in furos]
 
 
 def _barras_circulares(d: DadosSecaoAvulsa, aco):
@@ -75,17 +108,30 @@ def montar_secao(d: DadosSecaoAvulsa):
         raise ValueError(f"forma de seção desconhecida: {d.forma!r} (use {' ou '.join(FORMAS)})")
     concreto = Concreto(d.fck, gama_c=d.gama_c)
     aco = Aco(fyk=d.fyk, gama_s=d.gama_s, es=d.es)
+    poli = None
+    if d.forma in POLIGONAIS:
+        contornos, furos = contorno_poligonal(d)
+        poli = SecaoConcreto(concreto, contornos, furos)
     if d.tabela is not None:
         barras = []
         for x, y, phi in d.tabela:
-            if not _dentro(d, float(x), float(y)):
+            if not _dentro(d, float(x), float(y), poli):
                 raise ValueError(f"barra em ({x:.3f}; {y:.3f}) fora da seção".replace(".", ","))
             barras.append(Barra(float(x), float(y), float(phi), aco))
     elif d.forma == "circular":
         barras = _barras_circulares(d, aco)
+    elif poli is not None:
+        from estructo.pilares.arranjo_poligonal import ArranjoPoligonal, intermediarias_para, menor_espessura
+        s_alvo = d.espacamento_mm or min(2.0 * menor_espessura(poli) * 1000.0, 400.0)      # 18.4.2.2
+        inter = intermediarias_para(poli, d.bitola_mm, s_alvo, cobrimento=d.cobrimento, estribo_mm=d.estribo_mm)
+        barras = ArranjoPoligonal(d.bitola_mm, inter, s_alvo).barras(poli, cobrimento=d.cobrimento,
+                                                                    estribo_mm=d.estribo_mm, aco=aco)
     else:
         barras = ArranjoRetangular(d.nx, d.ny, d.bitola_mm).barras(d.b, d.h, cobrimento=d.cobrimento,
                                                                     estribo_mm=d.estribo_mm, aco=aco)
+    if poli is not None:
+        poli.barras = list(barras)
+        return poli
     if d.forma == "circular":
         return SecaoConcreto.circular(concreto, d.diametro, barras)
     return SecaoConcreto.retangular(concreto, d.b, d.h, barras)

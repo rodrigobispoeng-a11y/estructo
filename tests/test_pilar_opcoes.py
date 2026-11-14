@@ -30,7 +30,7 @@ def test_padroes_iguais_aos_dos_motores():
     with pytest.raises(ValueError):
         momento_minimo(1000.0, 0.30, (0.010, 0.03))               # o motor também recusa abaixo da norma
     pilares = [d for d in cr.CATALOGO if d.chave.startswith("pilares_")]
-    assert len(pilares) == 13 and all("Pilares" in d.elementos for d in pilares)   # + bitolas mistas (U.10b2b), mapa 3D (U.12g)
+    assert len(pilares) == 14 and all("Pilares" in d.elementos for d in pilares)   # + bitolas mistas (U.10b2b), mapa 3D (U.12g), opacidade 3D (14/11)
     assert o.saltos_canto == 0 and o.kw_arranjo()["saltos_canto"] == 0           # padrão: bitola única
     assert o.bitolas_estribo == (5.0, 6.3, 8.0, 10.0) and o.passo_estribo == pytest.approx(10.0)   # U.10c2
 

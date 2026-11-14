@@ -77,6 +77,8 @@ class Figura:
     arestas: tuple[tuple[Ponto, Ponto], ...] | None = None   # viga: linhas desenhadas (sem as do encontro com outra
     #                                                          viga de mesmo fundo, PLA-49); None = o contorno todo;
     #                                                          escada (K.9b3): degraus e seta, além do contorno
+    arestas_continuas: bool = False         # P.6i3b: arestas com a caneta do contorno (o chanfro da sapata), não a das
+    #                                         estacas do bloco
 
     @property
     def rotulo(self) -> str:
@@ -886,6 +888,59 @@ def _figuras_blocos(pavimento, camada: str) -> list[Figura]:
     return saida
 
 
+def _figuras_sapatas(edificio, pavimento, camada: str) -> list[Figura]:
+    """P.6i2: sapata em planta como o bloco (figura "Bloco", camada Fundações): o contorno da base, título no canto
+    superior esquerdo e "h=60/25" (h1/h0 em cm); a viga alavanca como o retângulo de largura b no eixo do pilar da
+    divisa ao equilíbrio (`sapatas.eixo_da_viga_alavanca`), com "25x60". Geometria inválida não desenha (a validação
+    acusa). Cotas, hachura e o chanfro ficam para o P.6i3."""
+    from estructo.modelo import sapatas as sp
+    saida = []
+    for s in getattr(pavimento, "sapatas", []):
+        try:
+            if any(p.severidade == "erro" for p in sp.validar_sapata(s, "sapata")):
+                continue
+            contorno = _anti_horario(tuple((float(x), float(y)) for x, y in sp.contorno_na_planta(s)))
+        except (TypeError, ValueError, ZeroDivisionError, IndexError):
+            continue
+        if pg.area(contorno) <= pg.TOL_AREA:
+            continue
+        xs, ys = [p[0] for p in contorno], [p[1] for p in contorno]
+        desnivel = float(s.desnivel_topo)
+        arestas = []
+        try:                                       # P.6i3a: chanfrada: a plataforma e as quinas dos planos inclinados
+            plat = sp.plataforma(edificio, pavimento.id, s)
+        except (TypeError, ValueError, ZeroDivisionError, IndexError):
+            plat = None
+        if plat is not None:
+            u0, u1, v0, v1 = plat
+            b0, b1, c0, c1 = (min(q[0] for q in s.contorno), max(q[0] for q in s.contorno),
+                              min(q[1] for q in s.contorno), max(q[1] for q in s.contorno))
+            topo = [sp.para_planta(s, q) for q in ((u0, v0), (u1, v0), (u1, v1), (u0, v1))]
+            base = [sp.para_planta(s, q) for q in ((b0, c0), (b1, c0), (b1, c1), (b0, c1))]
+            arestas = [(topo[k], topo[(k + 1) % 4]) for k in range(4)] + [(base[k], topo[k]) for k in range(4)]
+        saida.append(Figura(s.id, "Bloco", s.nome, (contorno,), camada=camada, eixo=(tuple(s.origem),), titulo=s.nome,
+                            dimensao=f"h={_cm(s.altura)}/{_cm(s.altura_borda)}",
+                            desnivel=-desnivel if abs(desnivel) > pg.TOL else None,
+                            posicao_rotulo=(min(xs), max(ys)), ancora_rotulo="inicio", arestas=tuple(arestas),
+                            arestas_continuas=True))
+    for va in getattr(pavimento, "vigas_alavanca", []):
+        try:
+            if any(p.severidade == "erro" for p in sp.validar_viga_alavanca(va, "va", edificio, pavimento)):
+                continue
+            eixo = sp.eixo_da_viga_alavanca(edificio, pavimento, va)
+        except (TypeError, ValueError, ZeroDivisionError, IndexError):
+            continue
+        if eixo is None:
+            continue
+        (ax, ay), (bx, by) = eixo
+        comp = math.hypot(bx - ax, by - ay)
+        nx, ny = -(by - ay) / comp * va.b / 2, (bx - ax) / comp * va.b / 2
+        contorno = _anti_horario(((ax + nx, ay + ny), (ax - nx, ay - ny), (bx - nx, by - ny), (bx + nx, by + ny)))
+        saida.append(Figura(va.id, "Bloco", va.nome, (contorno,), camada=camada, eixo=eixo, titulo=va.nome,
+                            dimensao=f"{_cm(va.b)}x{_cm(va.h)}", posicao_rotulo=((ax + bx) / 2, (ay + by) / 2)))
+    return saida
+
+
 def figuras_da_planta(edificio, pavimento_id: str, vizinhos: str = VIZINHOS_PADRAO) -> list[Figura]:
     """Figuras da planta do pavimento: as do ativo e as dos vizinhos esmaecidos. Ordem de desenho: vizinhos,
     lajes, aberturas, vigas, pilares."""
@@ -899,6 +954,7 @@ def figuras_da_planta(edificio, pavimento_id: str, vizinhos: str = VIZINHOS_PADR
                                                                                                          "ativo")
     saida += _figuras_muros(pavimento, "ativo")         # P.6c2
     saida += _figuras_blocos(pavimento, "ativo")        # Q.2b2
+    saida += _figuras_sapatas(edificio, pavimento, "ativo")   # P.6i2
     pilares = _figuras_pilares(edificio, pavimento)
     # só o pilar que chega ao nível (passa ou morre) cruza a viga; o que nasce começa em cima dela (como no 3D)
     vigas = _figuras_vigas(pavimento, "ativo", [f.contornos[0] for f in pilares

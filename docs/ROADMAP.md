@@ -355,6 +355,8 @@ Nenhuma tela mostra esforço, deslocamento ou reação antes do ADR do solver (G
 - [x] K.9b7 (pedido de 13/11/2026 12h22) 3D da escada de fundo liso: um poliedro só com o perfil dos degraus em cima e o fundo liso paralelo à linha dos cantos internos, a h/cos α dela (antes, prismas por degrau com o fundo em serra); volume do sólido igual ao da D-115; capturas antes e depois
 - [x] K.9b8 (pedido de 13/11/2026 12h33) 3D da viga inclinada da espinha de peixe e do balanço com fundo reto, um sólido só (antes, um trecho em degrau por degrau); volume igual ao de `volume_da_viga`; plissada conferida (a dobra é o próprio tipo); capturas antes e depois
 - [ ] K.10d (pedido de 13/11/2026 12h34) Escada em balanço: a viga que suporta os degraus é uma viga inclinada lançada entre dois pilares e entra no modelo como viga (pórtico e grelha, com a frente de Análise); lançada de outro jeito, erro de consistência de viga solta no espaço, o mesmo da viga sem pilar
+  - [x] K.10d1 Contrato da viga inclinada para a Análise: `escadas.viga_inclinada` (vértices no topo da seção, b e h efetivos, pilares do Início e do Fim, cargas por trecho e por caso, parte excêntrica e braço); None sem os dois pilares (C-10)
+  - [ ] K.10d2 (frente de Análise, S.8a) A barra no pórtico e na grelha, e a escada em balanço fora de `analitico.escadas.pontas`
 - [x] K.9b6 (resto do pedido de 12/11/2026 09h38) Desenho esquemático de cada tipo de escada no painel (corte da lisa, plissada, espinha de peixe e balanço), e campos da viga só ativos na espinha e no balanço; captura
 - [ ] K.10 (pedido de 13/11/2026 12h02) Escada: níveis onde nasce e morre vinculados aos pavimentos e elementos de
   apoio (viga, pilar, laje ou muro). A entrada dos apoios no modelo de análise é da frente de Análise: viga e muro por
@@ -365,7 +367,7 @@ Nenhuma tela mostra esforço, deslocamento ou reação antes do ADR do solver (G
   - [x] K.10b Apoios: `Escada.apoios` (`ApoioEscada`: elemento, tipo, extremo Início/Fim/Patamar, ligação
     Articulada/Engastada); validação (o elemento existe, o tipo bate, sem duplicata); apagar o apoio deixa aviso, sem
     cascata; tabela «Apoios…» no painel com a lista dos elementos das plantas da escada
-  - [ ] K.10c Escolha do elemento de apoio pela planta (clicar no elemento a partir da tabela de apoios; hoje é uma
+  - [x] K.10c Escolha do elemento de apoio pela planta (clicar no elemento a partir da tabela de apoios; hoje é uma
     lista); levar os apoios nas cópias (copiar planta, copiar, espelhar) quando o apoio também é copiado
   - [x] K.10f (pedidos de 13/11/2026 à tarde) Regras de apoio por tipo: «Bloco» entra nos tipos de apoio; C-09 espinha
     de peixe sem viga, pilar ou bloco no início e no fim («não está apoiada»); C-10 balanço sem pilar no início e no

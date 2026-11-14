@@ -1,16 +1,16 @@
 """P.7e: montagem automática das folhas pelos critérios de pranchas (ordenação, empacotamento, caderno).
 
 Oráculo à mão, folha A1 (moldura 25…831 × 10…584 mm; notas 651…831 × 130…584; corte 561…651 × 10…160; detalhes
-típicos 25…561 × 10…110; espaçamento 20 mm entre vistas):
-- documento 2 × 1 m a 1:50 = 40 × 20 mm. O primeiro entra no alto à esquerda, (25, 564). O segundo precisa de
-  x ≥ 25 + 40 + 20 = 85, (85, 564); o terceiro (145, 564).
-- documento 30 × 20 m a 1:50 = 600 × 400 mm: entra em (25, 584 − 400) = (25, 184). Um segundo igual não cabe na mesma
-  folha (sobram 626 − 600 − 20 = 6 mm de largura e 184 − 20 − 110 = 54 mm de altura).
-- o pequeno 40 × 20 depois do grande: acima de 164 (184 − 20) não há lugar à esquerda das notas; a varredura desce de
-  5 em 5 mm desde 564 e o primeiro y com topo ≤ 164 é 144: (25, 144).
+típicos 25…561 × 10…110; espaçamento 20 mm entre vistas; afastamento de 10 mm da moldura, pedido de 14/11/2026):
+- documento 2 × 1 m a 1:50 = 40 × 20 mm. O primeiro entra no alto à esquerda, (25 + 10, 584 − 10 − 20) = (35, 554).
+  O segundo precisa de x ≥ 35 + 40 + 20 = 95, (95, 554); o terceiro (155, 554).
+- documento 30 × 20 m a 1:50 = 600 × 400 mm: entra em (35, 574 − 400) = (35, 174). Um segundo igual não cabe na mesma
+  folha (sobram 626 − 600 − 20 = 6 mm de largura e 174 − 20 − 110 = 44 mm de altura).
+- o pequeno 40 × 20 depois do grande: acima de 154 (174 − 20) não há lugar à esquerda das notas; a varredura desce de
+  5 em 5 mm desde 554 e o primeiro y com topo ≤ 154 é 134: (35, 134).
 Folha A3 do caderno (moldura 25…410 × 10…287; carimbo 230…410 × 10…130; notas 230…410 × 130…287; corte
 140…230 × 10…160; detalhes típicos 25…140 × 10…110): documento 15 × 8 m a 1:50 = 300 × 160 mm não cabe (largura
-útil 205 mm); a 1:75 = 200 × 106,67 mm cabe em (25, 287 − 106,67) = (25, 180,33).
+útil 205 mm); a 1:75 = 200 × 106,67 mm cabe em (25, 287 − 106,67) = (25, 180,33), sem o afastamento da moldura.
 """
 from __future__ import annotations
 
@@ -45,9 +45,9 @@ def test_sequencia_numerica_natural():
     assert r.nao_couberam == [] and ed.vistas_folha == []          # planejar não mexe no edifício
     hist.executar(r.diferenca)
     p = _posicoes(ed)
-    assert p["S1"][1] == pytest.approx((25.0, 564.0))
-    assert p["S2"][1] == pytest.approx((85.0, 564.0))
-    assert p["S10"][1] == pytest.approx((145.0, 564.0))
+    assert p["S1"][1] == pytest.approx((35.0, 554.0))
+    assert p["S2"][1] == pytest.approx((95.0, 554.0))
+    assert p["S10"][1] == pytest.approx((155.0, 554.0))
     hist.desfazer()                                                 # um Ctrl+Z desfaz a montagem toda
     assert ed.vistas_folha == []
 
@@ -58,14 +58,14 @@ def test_sequencia_passa_para_a_folha_seguinte_e_otimizar_aproveita():
     ids = [f.id for f in ed.folhas]
     hist.executar(mt.montar(ed, ids).diferenca)
     p = _posicoes(ed)
-    assert p["S1"][:2] == (0, pytest.approx((25.0, 184.0)))
-    assert p["S2"][:2] == (1, pytest.approx((25.0, 184.0)))
-    assert p["S3"][:2] == (1, pytest.approx((25.0, 144.0)))       # a sequência não volta para a folha 1
+    assert p["S1"][:2] == (0, pytest.approx((35.0, 174.0)))
+    assert p["S2"][:2] == (1, pytest.approx((35.0, 174.0)))
+    assert p["S3"][:2] == (1, pytest.approx((35.0, 134.0)))       # a sequência não volta para a folha 1
     hist.desfazer()
     c = CriteriosPranchas(ordenacao=ORDENACOES[1])
     hist.executar(mt.montar(ed, ids, criterios=c).diferenca)
     p = _posicoes(ed)
-    assert p["S3"][:2] == (0, pytest.approx((25.0, 144.0)))       # o menor preenche a folha 1
+    assert p["S3"][:2] == (0, pytest.approx((35.0, 134.0)))       # o menor preenche a folha 1
 
 
 def test_nao_couberam_e_vistas_existentes_ficam():
@@ -84,7 +84,8 @@ def test_caderno_reduz_a_escala_so_quando_permitido():
     _, ed, hist = _com_docs(_doc("S1", 15.0, 8.0), formato="A3")
     ids = [ed.folhas[0].id]
     assert mt.montar(ed, ids, criterios=CriteriosPranchas(caderno=True)).nao_couberam == [ed.documentos[0].id]
-    c = CriteriosPranchas(caderno=True, permitir_reducao_escala=True)
+    # sem o afastamento da moldura: o teste é da redução de escala, com a área útil do A3 justa para 1:75
+    c = CriteriosPranchas(caderno=True, permitir_reducao_escala=True, afastamento_moldura=0.0)
     r = mt.montar(ed, ids, criterios=c)
     hist.executar(r.diferenca)
     v = ed.vistas_folha[0]

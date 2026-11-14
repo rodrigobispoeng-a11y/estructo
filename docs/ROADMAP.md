@@ -799,18 +799,25 @@ dos apps da família como referência de aceite. Só DXF até o ADR da bibliotec
   - [x] P.7a Folha: formatos A0–A4, moldura, margens e área útil; vistas (documento, escala, posição, recorte);
     documentos do detalhamento no projeto, com comandos e desfazer
   - [x] P.7b Carimbo por campos (provisório, D-14), «folha n de N», código pela nomenclatura, escala «indicada»
-  - [ ] P.7c Editor de folhas: aplicação `prancha`, arrastar detalhe para a folha, mover vista, duplo clique abre o detalhe
+  - [x] P.7c Editor de folhas: aplicação `prancha`, arrastar detalhe para a folha, mover vista, duplo clique abre o detalhe
     - [x] P.7c1 Aba da folha (duplo clique na folha da árvore): papel, moldura, carimbo, áreas reservadas e vistas vivas;
       inserir documento do projeto, selecionar, arrastar, escala da vista, Delete, avisos; duplo clique abre o documento
-    - [ ] P.7c2 Arrastar o detalhe da árvore para a folha (com os nós de detalhes da P.7i); textos, cotas e tabelas do
+    - [x] P.7c2 Arrastar o detalhe da árvore para a folha (com os nós de detalhes da P.7i); textos, cotas e tabelas do
       documento na vista (com a saída da P.7f)
+      (solto no ponto, a vista fica centrada nele; a aba desenha o mesmo DXF da vista que vai para a folha)
   - [x] P.7d Relação e resumo do aço da prancha a partir dos detalhes nela
   - [x] P.7e Montagem automática pelos critérios da D.2O.3 (empacotamento, ordenação, caderno)
   - [x] P.7f Saída da folha: DXF multiescala e PDF vetorial
-  - [ ] P.7g Estado «atualizar detalhamento» (sinal vermelho) das folhas de fôrmas e de armaduras quando o modelador ou
+  - [x] P.7g Estado «atualizar detalhamento» (sinal vermelho) das folhas de fôrmas e de armaduras quando o modelador ou
     um detalhe muda; ao atualizar e confirmar, revisão automática com os elementos alterados (G.7; DOC-20, DOC-21)
-  - [ ] P.7i Árvore do edifício: detalhes de armadura em pastas por pavimento e categoria, com miniaturas; duplo clique
+    (histórico de revisões da folha no carimbo; modelador marca as folhas de fôrmas do pavimento alterado e do edifício,
+    detalhe marca as folhas que o mostram, mover vista marca a folha dela; atualizar leva à revisão seguinte aguardando
+    emissão; D-345 respondida)
+  - [x] P.7i Árvore do edifício: detalhes de armadura em pastas por pavimento e categoria, com miniaturas; duplo clique
     abre o editor de armaduras do elemento (DOC-15, DOC-16)
+    (`DocumentoDesenho.pavimento_id`; vigas, lajes e punção no pavimento, pilares, fundações e muros no edifício; miniatura
+    do próprio desenho; sapata e viga alavanca abrem na janela da aplicação com «Gravar no projeto». A geração pelo
+    processamento global e o editor de cada elemento com Verificar ficam para a P.7j e as frentes de cada elemento)
   - [ ] P.7j Botão Verificar no editor: elemento verificado e detalhado (ciclo da 11.3; DOC-17); verificado ganha
     cadeado na miniatura; reabrir e salvar avisa que já foi emitido e gera revisão na prancha (DOC-22)
   - [ ] P.7k Lista de emissão: folha vazia, puxar detalhes por pavimento, tabela geral de aço, salvar como «aguardando
@@ -968,7 +975,10 @@ Dúvidas D-200 a D-219.
   e C = b·h³/6 (Hambly 1991), estacas como molas com a rigidez informada (D-207, sem inventar rigidez), seção do pilar
   rígida, peso próprio exato por células, sem tração; opção "Grelha sobre molas (R3)" no critério e no visualizador.
   Passo padrão h/2 provisório até o Q.3f; sem deformação por cortante (D-181)
-- [ ] Q.3d R4 placa sobre molas (porta do ACM do SapataCalc; MITC4 depois)
+- [x] Q.3d R4 placa sobre molas (`blocos/placa.py`): porta do ACM do SapataCalc em malha retangular não uniforme pelas
+  estacas e pelo contorno, estacas como molas com a rigidez informada (D-207), pressão linear sob o pilar e peso
+  próprio com resultante exata, sem tração; opção "Placa sobre molas (R4)" no critério e no visualizador. Passo h/2
+  provisório até o Q.3f; contorno não retangular com rigidez pela fração de área; placa delgada (MITC4 no Q.7)
 - [ ] Q.3e R5 sólido 3D elástico próprio (patch test, cubo, viga) e estacas como barras ou molas
 - [ ] Q.3f Quadro comparativo de reações e convergência de malha (Richardson), com tolerâncias aprovadas antes
 - [x] Q.4a Casos de carga e combinações à vista (ELU, característica, frequente, quase permanente), com as parcelas,

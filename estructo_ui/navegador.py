@@ -96,6 +96,12 @@ LISTA_EMISSAO = "Lista de emissão"                              # janela da lis
 # marca do item da folha: emitida em dia ✓, a atualizar ⚠, em edição ou aguardando ✎ (folha não tem cálculo)
 ESTADO_DA_FOLHA = {"Emitida": "em_dia", "Atualizar": "desatualizado"}
 EDITOR_FOLHAS = "Editor de folhas"                              # conteúdo da folha no G11A
+EDITOR_ARMADURAS = "Editor de armaduras"                        # P.7i: detalhe de armadura do projeto (DOC-16)
+MIME_DETALHE = "application/x-estructo-detalhe"                 # P.7c2: arrastar o detalhe para a folha (id)
+# P.7i (DOC-15): seção da pasta onde entram os detalhes de armadura do projeto
+SECAO_DOS_DETALHES = {"vigas": "Armação de vigas", "lajes": "Armação de lajes", "pilares": "Armação de pilares",
+                      "fundacoes": "Armação de fundações", "contencoes": "Armação de contenções",
+                      "desenhos": "Desenhos de armação", "edificio": "Desenhos"}
 
 
 def proximo_arranjo(atual: str) -> str:
@@ -113,6 +119,7 @@ class Alvo:
     editor: str          # nome do editor, ex.: "Modelador estrutural"
     etapa: int           # etapa em que o editor trabalha (ACESSO-FERRAMENTAS 3.3)
     miniatura: str       # tipo de miniatura
+    ref: str = ""        # P.7i: id do documento de desenho (detalhe de armadura) que o editor abre
 
     @property
     def modelador(self) -> bool:
@@ -121,6 +128,8 @@ class Alvo:
     @property
     def chave(self) -> tuple[str, ...]:
         # cada folha tem a sua aba, mesmo com várias na mesma planta (D.2O.2)
+        if self.ref:
+            return (self.editor, self.ref)
         return (self.editor, self.local, self.titulo) if self.editor == EDITOR_FOLHAS else (self.editor, self.local)
 
 
@@ -214,11 +223,32 @@ def disciplina_do_alvo(alvo: Alvo) -> str:
     return next((d for d in DISCIPLINAS if alvo.titulo.endswith(d)), "")
 
 
-def produtos_da_pasta(dado, rotulos: dict[str, str], filhos=()) -> list[Secao]:
+def produto_do_detalhe(detalhe, local: str) -> Produto:
+    """P.7i: um detalhe de armadura do projeto (`arvore_detalhes.Detalhe`) como produto da pasta, com a miniatura do
+    próprio desenho; duplo clique abre o editor de armaduras (DOC-16)."""
+    descricao = detalhe.descricao + (" • na folha" if detalhe.em_folha else "")
+    return Produto(detalhe.nome, descricao, Alvo(detalhe.nome, local, EDITOR_ARMADURAS, 6, "documento",
+                                                 detalhe.documento_id), "editado")
+
+
+def produtos_da_pasta(dado, rotulos: dict[str, str], filhos=(), detalhes=()) -> list[Secao]:
     """Seções e produtos da pasta, na ordem do Gerenciador do TQS.
 
     `filhos` = dados dos nós filhos (edifícios do projeto, pavimentos do edifício), para as
-    pastas cujos produtos são os modelos de cada filho."""
+    pastas cujos produtos são os modelos de cada filho. `detalhes` = produtos dos detalhes de armadura da pasta
+    (P.7i), que entram na seção de armação dela."""
+    secoes = _produtos_da_pasta(dado, rotulos, filhos)
+    if detalhes:
+        nome = SECAO_DOS_DETALHES.get(chave_da_pasta(dado), "Desenhos")
+        secao = next((x for x in secoes if x.titulo == nome), None)
+        if secao is None:
+            secao = Secao(nome)
+            secoes.insert(1 if secoes else 0, secao)
+        secao.produtos = list(secao.produtos) + list(detalhes)
+    return secoes
+
+
+def _produtos_da_pasta(dado, rotulos: dict[str, str], filhos=()) -> list[Secao]:
     chave = chave_da_pasta(dado)
     if chave is None:
         return []
@@ -386,6 +416,24 @@ def miniatura(tipo: str, tamanho: int = TAMANHO_MINIATURA, escuro: bool = False,
     return imagem
 
 
+class _ListaItens(QTreeWidget):
+    """A lista dos produtos da pasta. P.7c2: o detalhe do projeto se arrasta para a folha (o id no MIME_DETALHE)."""
+
+    def mimeData(self, itens):  # noqa: N802 (nome do Qt)
+        from PySide6.QtCore import QMimeData
+        refs = [p.alvo.ref for p in (i.data(0, Qt.ItemDataRole.UserRole) for i in itens)
+                if isinstance(p, Produto) and p.alvo.ref]
+        if not refs:
+            return None
+        dados = QMimeData()
+        dados.setData(MIME_DETALHE, refs[0].encode())
+        dados.setText(refs[0])
+        return dados
+
+    def mimeTypes(self):  # noqa: N802
+        return [MIME_DETALHE]
+
+
 class PainelItens(QWidget):
     """Itens da pasta: caminho clicável, busca e seções recolhíveis com os produtos da pasta."""
     itemEscolhido = Signal(object)    # Alvo do produto escolhido
@@ -428,8 +476,10 @@ class PainelItens(QWidget):
         self.busca.setClearButtonEnabled(True)
         self.busca.textChanged.connect(self.filtrar)
         coluna.addWidget(self.busca)
-        self.lista = QTreeWidget()
+        self.lista = _ListaItens()
         self.lista.setObjectName("itensPasta")
+        self.lista.setDragEnabled(True)                     # P.7c2: o detalhe vai para a folha
+        self.lista.setDragDropMode(QTreeWidget.DragDropMode.DragOnly)
         self.lista.setColumnCount(2)
         self.lista.setHeaderHidden(True)
         self.lista.setIconSize(QSize(TAMANHO_MINIATURA, TAMANHO_MINIATURA * 3 // 4))
@@ -444,6 +494,12 @@ class PainelItens(QWidget):
         coluna.addWidget(self.lista, 1)
         self.secoes: list[Secao] = []
         self.setMinimumWidth(260)
+        # P.7i: (alvo, tamanho, escuro) -> QPixmap | None, a miniatura do desenho do detalhe (a janela principal liga)
+        self.miniatura_de = None
+
+    def _miniatura(self, alvo: Alvo, tamanho: int = TAMANHO_MINIATURA) -> QPixmap:
+        figura = self.miniatura_de(alvo, tamanho, False) if (alvo.ref and self.miniatura_de) else None
+        return figura if figura is not None else miniatura(alvo.miniatura, tamanho)
 
     # --- conteúdo --------------------------------------------------------------------------
     def mostrar(self, caminho: list[tuple[str, object]], secoes: list[Secao], atual: Alvo | None = None) -> None:
@@ -466,7 +522,7 @@ class PainelItens(QWidget):
                 simbolo, dica = ESTADOS[produto.estado]
                 item = QTreeWidgetItem([f"{produto.titulo}\n{produto.descricao}" if produto.descricao else produto.titulo,
                                         simbolo])
-                item.setIcon(0, QIcon(miniatura(produto.alvo.miniatura)))
+                item.setIcon(0, QIcon(self._miniatura(produto.alvo)))
                 item.setData(0, Qt.ItemDataRole.UserRole, produto)
                 item.setToolTip(0, f"{produto.titulo} • {produto.descricao}" if produto.descricao else produto.titulo)
                 item.setToolTip(1, dica)
@@ -630,6 +686,7 @@ class VistaPrincipal(QWidget):
         super().__init__()
         self.setObjectName("vistaPrincipal")
         self.alvo: Alvo | None = None
+        self.miniatura_de = None          # P.7i: miniatura do desenho do detalhe (a janela principal liga)
         self.fundo_escuro = False
         self.vista3d = None               # I.3: criada na primeira vez que há edifício para mostrar
         self.edificio = None
@@ -736,9 +793,10 @@ class VistaPrincipal(QWidget):
             self.botao_abrir.setText("Abrir no editor")
             return
         self.titulo.setText(f"  {alvo.titulo} • {alvo.local}" if alvo.local else f"  {alvo.titulo}")
-        self.figura.setPixmap(miniatura(alvo.miniatura, 140, self.fundo_escuro))
+        figura = self.miniatura_de(alvo, 140, self.fundo_escuro) if (alvo.ref and self.miniatura_de) else None
+        self.figura.setPixmap(figura if figura is not None else miniatura(alvo.miniatura, 140, self.fundo_escuro))
         lista = alvo.editor in (ANOTACOES, COMPATIBILIZACAO)   # D.2O.1: janela de lista, sem desenho
-        self.aviso.setVisible(not lista)
+        self.aviso.setVisible(not lista and not alvo.ref)      # P.7i: o detalhe mostra o próprio desenho
         if lista:
             self.botao_abrir.setText("Abrir lista")
             self.dica.setText(f"Duplo clique ou “Abrir lista” abre a lista de {alvo.editor.lower()}")

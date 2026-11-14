@@ -4,14 +4,17 @@ DXF em mm de papel ($INSUNITS = 4), no espaço do modelo, 1:1 com a folha impres
 - camada FOLHA-MOLDURA: o contorno do papel e a moldura;
 - camada FOLHA-CARIMBO: as linhas e os textos do carimbo (P.7b), textos à esquerda na base, em Romans;
 - camada FOLHA-TABELA-ACO: a relação e o resumo do aço da folha (P.7d, modelo do escritório em `tabela_aco`);
-- cada vista é um bloco com o documento inteiro como sai do DXF do documento (`dxf_documento.exportar`, em mm do
+- cada vista é um bloco com o documento (sem as tabelas de ferros dele: na prancha fica só a tabela geral) como sai do DXF do documento (`dxf_documento.exportar`, em mm do
   modelo: camadas por nível, ferros, tabelas, cotas, textos) e entra por um INSERT na escala 1/N, com o ponto
   `origem` do documento caindo em `posicao`. É o desenho multiescala: cada vista com a sua escala, os textos com a
   altura de papel. O recorte da vista vira um XCLIP do INSERT.
 As áreas reservadas são guia de montagem e não saem no desenho.
 
 PDF: o DXF da folha desenhado pelo `ezdxf.addons.drawing` (o mesmo desenho, sem rasterizar) numa página do tamanho
-do papel, em preto (a espessura por cor da plotagem do escritório fica para quando chegar a tabela de penas).
+do papel, em preto, menos as barras (camada FERRO, cor 160) e a hachura do pilar (cor 253), na cor delas (a espessura
+por cor da plotagem do escritório fica para quando chegar a tabela de penas).
+Barras na camada `camada_ferro` com a cor `cor_ferro`, hachura do pilar com `cor_hachura_pilar` e contorno preto, e
+as notas dos detalhes fora da folha (`notas_dos_detalhes`): pedidos de 14/11/2026, nos critérios.
 """
 from __future__ import annotations
 
@@ -27,11 +30,74 @@ MM_POR_PONTO = 25.4 / 72.0
 _NAO_NOME = re.compile(r"[^A-Za-z0-9_\-]+")
 
 
-def _bloco_da_vista(dxf, v, doc, k: int, tabelas=None) -> str:
+_SEM_COR_DE_FERRO = {"TEXT", "MTEXT", "DIMENSION", "INSERT", "POINT"}
+
+
+def _e_nivel_de_ferro(nome: str) -> bool:
+    """Nível das barras (Ferros, Barras na planta e no corte, Barras cortadas...), não o da tabela de ferros."""
+    n = nome.strip().lower()
+    return ("ferro" in n or "barra" in n) and "tabela" not in n
+
+
+def _e_nivel_de_pilar(nome: str) -> bool:
+    return nome.strip().lower().startswith("pilar")
+
+
+def _cores_da_folha(origem, doc, criterios, tabelas=None) -> None:
+    """Pedidos do Eng. Rodrigo de 14/11/2026 04h27 UTC, nos critérios: as barras (geometria dos níveis de ferro e os
+    ferros do documento) na camada `camada_ferro` com a cor `cor_ferro` por camada; a hachura do pilar com a cor
+    `cor_hachura_pilar` (ACI) e o contorno do pilar preto (ACI 7). Os textos do ferro ficam no nível deles."""
+    from estructo.desenho import dxf_documento as dx
+    from estructo.modelo.pranchas import CriteriosPranchas
+    c = criterios or CriteriosPranchas()
+    ferro = {dx.nome_da_camada(doc, n.numero, tabelas) for n in doc.niveis if _e_nivel_de_ferro(n.nome)}
+    pilar = {dx.nome_da_camada(doc, n.numero, tabelas) for n in doc.niveis if _e_nivel_de_pilar(n.nome)}
+    ids_ferro = {o.id for o in doc.objetos if o.ferro is not None}
+    if c.camada_ferro not in origem.layers:
+        origem.layers.add(c.camada_ferro, color=c.cor_ferro)
+    for e in origem.modelspace():
+        tipo, camada = e.dxftype(), e.dxf.get("layer", "0")
+        if camada in pilar:
+            if tipo == "HATCH":
+                if e.dxf.hasattr("true_color"):
+                    e.dxf.discard("true_color")
+                e.dxf.color = c.cor_hachura_pilar
+            elif tipo not in _SEM_COR_DE_FERRO:
+                e.dxf.color = 7
+            continue
+        if tipo in _SEM_COR_DE_FERRO:
+            continue
+        x = dx._ler_xdata(e)
+        if camada in ferro or (x and x[-1] in ids_ferro):
+            e.dxf.layer = c.camada_ferro
+            e.dxf.color = 256                               # pela camada
+            if e.dxf.hasattr("true_color"):
+                e.dxf.discard("true_color")
+
+
+def dxf_da_vista(doc, criterios=None, tabelas=None):
+    """O DXF do documento como ele entra na folha (mm do modelo): sem o que a folha tira (`folha.na_folha`), com as
+    barras na camada do ferro e a hachura do pilar na cor dos critérios. A aba da folha desenha este mesmo DXF
+    (P.7c2), para a tela mostrar o que sai no DXF e no PDF."""
+    from estructo.desenho import dxf_documento as dx
+    no_papel = fl.na_folha(doc, criterios)
+    origem, _ = dx.exportar(no_papel, unidade="mm", tabelas=tabelas)
+    _cores_da_folha(origem, no_papel, criterios, tabelas)
+    return origem
+
+
+def colorida(entity, camada_ferro: str) -> bool:
+    """Sai com a cor dela no PDF e na tela: a barra (camada do ferro) e a hachura com cor ACI própria (a do pilar)."""
+    camada = (entity.dxf.get("layer", "") or "").upper()
+    return camada == camada_ferro.upper() or (
+        entity.dxftype() == "HATCH" and entity.dxf.get("color", 256) not in (0, 256)
+        and not entity.dxf.hasattr("true_color"))
+
+
+def _bloco_da_vista(dxf, v, doc, k: int, tabelas=None, criterios=None) -> str:
     from ezdxf.addons.importer import Importer
 
-    from estructo.desenho import dxf_documento as dx
-    origem, _ = dx.exportar(doc, unidade="mm", tabelas=tabelas)
+    origem = dxf_da_vista(doc, criterios, tabelas)
     nome = f"VISTA_{k:02d}_{_NAO_NOME.sub('_', doc.nome).strip('_') or 'DOC'}"[:250]
     bloco = dxf.blocks.new(nome)
     imp = Importer(origem, dxf)
@@ -47,14 +113,18 @@ def dxf_da_folha(projeto, edificio, folha, criterios=None, tabelas=None):
 
     from estructo.desenho import carimbo as cb
     from estructo.desenho import relacao_prancha as rp
-    p = fl.papel(folha.formato, criterios)
+    p = fl.papel_da_folha(folha, criterios)
     dxf = ezdxf.new("R2018", setup=True)
     dxf.header["$INSUNITS"] = 4
     dxf.appids.add("ESTRUCTO")
     if ESTILO_ROMANS not in dxf.styles:
         dxf.styles.add(ESTILO_ROMANS, font="romans.shx")
+    from estructo.modelo.pranchas import CriteriosPranchas
+    c = criterios or CriteriosPranchas()
     for nome in (CAMADA_MOLDURA, CAMADA_CARIMBO, CAMADA_TABELA):
         dxf.layers.add(nome, color=7)
+    if c.camada_ferro not in dxf.layers:
+        dxf.layers.add(c.camada_ferro, color=c.cor_ferro)
     msp = dxf.modelspace()
 
     def retangulo(r, camada):
@@ -82,7 +152,7 @@ def dxf_da_folha(projeto, edificio, folha, criterios=None, tabelas=None):
         doc = docs.get(v.documento_id)
         if doc is None:
             continue
-        nome = _bloco_da_vista(dxf, v, doc, k, tabelas)
+        nome = _bloco_da_vista(dxf, v, doc, k, tabelas, criterios)
         s = 1.0 / v.escala                                  # mm do modelo → mm de papel
         ins = msp.add_blockref(nome, (v.posicao[0] - v.origem[0] * 1000.0 * s, v.posicao[1] - v.origem[1] * 1000.0 * s),
                                dxfattribs={"xscale": s, "yscale": s, "layer": CAMADA_MOLDURA})
@@ -105,16 +175,21 @@ from ezdxf.addons.drawing.backend import BackendInterface  # noqa: E402
 class _FundoReportLab(BackendInterface):
     """Backend do `ezdxf.addons.drawing` que desenha num canvas do reportlab (unidades do DXF em mm)."""
 
-    def __init__(self, canvas, k: float) -> None:
+    def __init__(self, canvas, k: float, camada_ferro: str = "FERRO") -> None:
         self.c = canvas
         self.k = k                                          # pontos por mm
+        self.camada_ferro = camada_ferro.upper()
+        self._colorida = False
 
     # a interface do ezdxf.addons.drawing.backend.BackendInterface
     def configure(self, config) -> None:
         self.config = config
 
     def enter_entity(self, entity, properties) -> None:
-        pass
+        # só as barras (camada do ferro) e a hachura do pilar saem com cor; o resto em preto (pedido de 14/11/2026)
+        camada = (properties.layer or "").upper()
+        # (a hachura do pilar é a única com cor ACI própria: as outras ficam pela camada)
+        self._colorida = camada == self.camada_ferro or colorida(entity, self.camada_ferro)
 
     def exit_entity(self, entity) -> None:
         pass
@@ -130,7 +205,7 @@ class _FundoReportLab(BackendInterface):
 
     def _caneta(self, properties) -> None:
         from reportlab.lib.colors import HexColor
-        cor = HexColor(properties.color[:7])
+        cor = HexColor(properties.color[:7] if self._colorida else "#000000")
         self.c.setStrokeColor(cor)
         self.c.setFillColor(cor)
         self.c.setLineWidth(max(float(properties.lineweight), 0.13) * self.k)
@@ -187,11 +262,11 @@ class _FundoReportLab(BackendInterface):
 
 
 def exportar_pdf(projeto, edificio, folha, caminho, criterios=None, tabelas=None):
-    """PDF vetorial de uma página do tamanho do papel, em preto."""
+    """PDF vetorial de uma página do tamanho do papel: em preto, menos as barras e a hachura do pilar, na cor delas."""
     from ezdxf.addons.drawing import Frontend, RenderContext
     from ezdxf.addons.drawing.config import ColorPolicy, Configuration
     from reportlab.pdfgen.canvas import Canvas
-    p = fl.papel(folha.formato, criterios)
+    p = fl.papel_da_folha(folha, criterios)
     dxf = dxf_da_folha(projeto, edificio, folha, criterios, tabelas)
     k = 1.0 / MM_POR_PONTO
     c = Canvas(str(caminho), pagesize=(p.largura * k, p.altura * k))
@@ -199,8 +274,9 @@ def exportar_pdf(projeto, edificio, folha, caminho, criterios=None, tabelas=None
     c.setCreator("Estructo")
     c.setLineCap(1)
     c.setLineJoin(1)
-    fundo = _FundoReportLab(c, k)
-    config = Configuration(color_policy=ColorPolicy.BLACK)
+    from estructo.modelo.pranchas import CriteriosPranchas
+    fundo = _FundoReportLab(c, k, (criterios or CriteriosPranchas()).camada_ferro)
+    config = Configuration(color_policy=ColorPolicy.COLOR)
     Frontend(RenderContext(dxf), fundo, config=config).draw_layout(dxf.modelspace(), finalize=True)
     c.showPage()
     c.save()

@@ -3,8 +3,11 @@
 Uma folha pertence a um pavimento do edifício (ou ao edifício todo, pavimento vazio) e entra na lista de
 emissão com um status: em edição, aguardando emissão, emitida ou atualizar (emitida e depois alterada).
 Emitir uma folha sobe a revisão: a primeira emissão é a revisão 0, como no carimbo usual (R00, R01…).
-O conteúdo da folha (vistas, detalhes, selo) e a marcação automática de "Atualizar" quando o modelo muda
-vêm no G11A.
+P.7g (DOC-20, DOC-21): a folha emitida que muda (modelador, detalhe de armadura ou disposição da folha, ver
+`invalidacao`) passa a "Atualizar" (na tela, «atualizar detalhamento», com sinal vermelho) e guarda em `alteracoes` o
+que mudou. Atualizar e confirmar gera a revisão seguinte com a descrição dos elementos alterados («Alterado
+detalhamento das vigas V101, V110 e V115»), e a folha fica aguardando emissão; emitir grava a revisão pendente. O
+histórico das revisões fica em `revisoes` e vai para a tabela de revisões do carimbo.
 """
 from __future__ import annotations
 
@@ -20,6 +23,36 @@ CONTEUDOS_FOLHA = ("Formas", "Locação", "Cargas", "Armação de pilares", "Arm
                    "Armação de fundações", "Escadas e reservatórios", "Detalhes", "Outro")
 
 
+# alteração pendente: [natureza, tipo, nome]; natureza = o que mudou na folha
+DETALHAMENTO, FORMA, ANOTACAO, DISPOSICAO, DADOS = "detalhamento", "forma", "anotacao", "disposicao", "dados"
+ROTULO_ATUALIZAR = "Atualizar detalhamento"          # o status "Atualizar" na tela (DOC-20)
+PRIMEIRA_EMISSAO = "Emissão inicial da prancha"      # pedido de 07/11/2026
+# tipo (dos comandos ou do documento) → (plural, singular, artigo) para a descrição da revisão
+CATEGORIAS = {
+    "Viga": ("vigas", "viga", "a"), "Pilar": ("pilares", "pilar", "o"), "Laje": ("lajes", "laje", "a"),
+    "Escada": ("escadas", "escada", "a"), "BlocoEstacas": ("blocos", "bloco", "o"), "Sapata": ("sapatas", "sapata", "a"),
+    "VigaAlavanca": ("vigas alavanca", "viga alavanca", "a"), "Muro": ("muros", "muro", "o"),
+    "Abertura": ("aberturas", "abertura", "a"), "FechamentoBordo": ("bordos", "bordo", "o"),
+    "FuroViga": ("furos de viga", "furo de viga", "o"),
+    "armadura_viga": ("vigas", "viga", "a"), "armadura_pilar": ("pilares", "pilar", "o"),
+    "armadura_laje": ("lajes", "laje", "a"), "armadura_fundacao": ("fundações", "fundação", "a"),
+    "armadura_muro": ("muros", "muro", "o"), "puncao": ("armaduras de punção", "armadura de punção", "a"),
+    "detalhe_tipico": ("detalhes típicos", "detalhe típico", "o"), "planta_formas": ("plantas de fôrmas", "planta de fôrmas", "a"),
+}
+
+
+@dataclass
+class RevisaoFolha:
+    numero: int = 0                # 0 = R00
+    data: str = ""                 # dd/mm/aaaa
+    descricao: str = ""
+    emitida: bool = True           # False: gerada ao atualizar, ainda aguardando emissão
+
+    @property
+    def rotulo(self) -> str:
+        return f"R{self.numero:02d}"
+
+
 @dataclass
 class Folha:
     titulo: str = ""
@@ -30,6 +63,8 @@ class Folha:
     revisao: int = -1              # -1 = nunca emitida; a primeira emissão é a revisão 0
     data_emissao: str = ""         # dd/mm/aaaa da última emissão
     id: str = field(default_factory=_novo_id)
+    revisoes: list = field(default_factory=list)     # RevisaoFolha, da primeira à última (P.7g)
+    alteracoes: list = field(default_factory=list)   # [natureza, tipo, nome] desde a última revisão (P.7g)
 
     @property
     def rotulo_revisao(self) -> str:
@@ -90,18 +125,104 @@ def validar_folha(f: Folha) -> list[str]:
         erros.append(f"{nome}: revisão deve ser inteiro ≥ 0 (ou −1 se nunca emitida).")
     elif f.status in (EMITIDA, ATUALIZAR) and f.revisao < 0:
         erros.append(f"{nome}: status {f.status} sem nenhuma emissão registrada.")
+    if not isinstance(f.revisoes, list) or not all(isinstance(r, RevisaoFolha) for r in f.revisoes):
+        erros.append(f"{nome}: histórico de revisões inválido.")
+    elif f.revisoes and (any(b.numero != a.numero + 1 for a, b in zip(f.revisoes, f.revisoes[1:]))
+                         or f.revisoes[-1].numero != f.revisao):
+        # o histórico pode começar depois da R00 (folha emitida antes da P.7g, sem histórico gravado)
+        erros.append(f"{nome}: histórico de revisões fora de ordem (uma revisão depois da outra, até a atual).")
     return erros
 
 
-def emitir(f: Folha, data: str) -> None:
-    """Registra a emissão: revisão seguinte (R00 na primeira), data e status Emitida."""
+def _lista_nomes(nomes: list[str]) -> str:
+    return nomes[0] if len(nomes) == 1 else ", ".join(nomes[:-1]) + " e " + nomes[-1]
+
+
+def _chave_natural(nome: str):
+    import re
+    return [(0, int(t), "") if t.isdigit() else (1, 0, t.casefold()) for t in re.split(r"(\d+)", nome) if t]
+
+
+def descricao_das_alteracoes(alteracoes) -> str:
+    """A descrição da revisão (DOC-21): por natureza e por tipo, na ordem em que apareceram, os nomes em ordem natural.
+    «Alterado detalhamento das vigas V101, V110 e V115»; «Alterada a fôrma do pilar P3»; partes separadas por «; »."""
+    grupos: dict[tuple[str, str], list[str]] = {}
+    outras: list[str] = []
+    for natureza, tipo, nome in alteracoes:
+        if natureza == ANOTACAO:
+            frase = "Alteradas as anotações da planta"
+        elif natureza == DISPOSICAO:
+            frase = "Alterada a disposição dos detalhes na folha"
+        elif natureza == DADOS:
+            frase = "Alterados os dados do edifício"
+        else:
+            nomes = grupos.setdefault((natureza, tipo), [])
+            if nome and nome not in nomes:
+                nomes.append(nome)
+            continue
+        if frase not in outras:
+            outras.append(frase)
+    partes = []
+    for (natureza, tipo), nomes in grupos.items():
+        plural, singular, artigo = CATEGORIAS.get(tipo, ("elementos", "elemento", "o"))
+        nomes = sorted(nomes, key=_chave_natural)
+        inicio = "Alterado detalhamento" if natureza == DETALHAMENTO else "Alterada a fôrma"
+        if not nomes:
+            partes.append(f"{inicio} d{artigo}s {plural}")
+        elif len(nomes) == 1:
+            partes.append(f"{inicio} d{artigo} {singular} {nomes[0]}")
+        else:
+            partes.append(f"{inicio} d{artigo}s {plural} {_lista_nomes(nomes)}")
+    return "; ".join(partes + outras)
+
+
+def registrar_alteracao(f: Folha, natureza: str, tipo: str, nome: str) -> bool:
+    """Folha emitida (ou já a atualizar) que mudou: passa a "Atualizar" e guarda o que mudou (sem repetir).
+    As que nunca foram emitidas, ou aguardam a emissão de uma revisão, não guardam: a próxima emissão as leva."""
+    if f.status not in (EMITIDA, ATUALIZAR):
+        return False
+    f.status = ATUALIZAR
+    item = [natureza, tipo, nome]
+    if item not in f.alteracoes:
+        f.alteracoes.append(item)
+    return True
+
+
+def _pendente(f: Folha) -> RevisaoFolha | None:
+    return f.revisoes[-1] if f.revisoes and not f.revisoes[-1].emitida else None
+
+
+def atualizar_detalhamento(f: Folha, data: str, descricao: str = "") -> RevisaoFolha:
+    """Atualizar e confirmar (DOC-21): a revisão seguinte, com a descrição das alterações (ou a dada), aguardando a
+    emissão. Só para a folha a atualizar."""
+    if f.status != ATUALIZAR:
+        raise ValueError(f"a folha {f.titulo} não está para atualizar")
     f.revisao += 1
+    r = RevisaoFolha(f.revisao, data, descricao.strip() or descricao_das_alteracoes(f.alteracoes) or "Revisão", False)
+    f.revisoes.append(r)
+    f.alteracoes = []
+    f.status = AGUARDANDO
+    return r
+
+
+def emitir(f: Folha, data: str, descricao: str = "") -> None:
+    """Registra a emissão: a revisão pendente (gerada ao atualizar), ou a revisão seguinte (R00 na primeira,
+    «Emissão inicial da prancha»), com data e status Emitida. A folha a atualizar ganha a descrição das alterações."""
+    r = _pendente(f)
+    if r is None:
+        f.revisao += 1
+        texto = descricao.strip() or (PRIMEIRA_EMISSAO if f.revisao == 0
+                                      else descricao_das_alteracoes(f.alteracoes) or "Revisão")
+        r = RevisaoFolha(f.revisao, data, texto)
+        f.revisoes.append(r)
+    r.emitida, r.data = True, data
+    f.alteracoes = []
     f.data_emissao = data
     f.status = EMITIDA
 
 
 def marcar_alterada(f: Folha) -> None:
-    """Folha emitida que mudou depois passa a "Atualizar"; as outras ficam como estão (G11A chama sozinho)."""
+    """Folha emitida que mudou depois passa a "Atualizar"; as outras ficam como estão."""
     if f.status == EMITIDA:
         f.status = ATUALIZAR
 

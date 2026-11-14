@@ -41,13 +41,42 @@ central.registrar(av.VIGAS, lista_de_avisos)   # troca a lista anterior dessa or
 - Cada frente expõe uma função pura `avisos_de_<frente>(projeto, edificio, resultados) -> list[Aviso]`, sem Qt e com
   teste de oráculo. Exemplos prontos: `avisos_de_consistencia(edificio)`, que converte as regras C-01 a C-11 em erro
   grave ou aviso, e `avisos_das_escadas(projeto, edificio)`, que gera o ESC-01 de conforto pelos critérios.
+  `modelo.enchimentos.avisos_de_enchimentos(projeto, edificio, resultados)` gera os ENC-01 a ENC-05 (faixa maciça
+  das aberturas, peça fora da laje, sobreposta, corte abaixo do mínimo, laje com fôrma sem enchimentos).
+  `pilares.avisos.avisos_de_pilares(projeto, edificio, resultados)` gera os PIL-01 a PIL-04, PIL-06 e PIL-09, com
+  `resultados` = {(id do pilar, id da planta do lance): ResultadoPilar ou a exceção do dimensionamento}.
 - `bloqueia_processamento(avisos)` ou `Central.bloqueia_processamento()` diz se há erro grave. O Processar consulta
   isso antes de rodar o global.
 - Classifiquem os erros de cada frente em erro grave, erro ou aviso. Só a consistência do modelo é erro grave. Um erro
   que só aparece com o resultado (dimensionamento, flecha, estabilidade) é erro ou aviso.
 
-## Próximos passos (frente J/P)
+## Como o Processar monta a Central (P.13c)
 
-- P.13b: painel da Central na tela, com lista filtrável por gravidade, origem e planta. O clique seleciona o elemento
-  e leva à planta, e o marcador aparece na planta.
-- P.13c: o Processar junta as listas das frentes e grava a Central no registro do processamento.
+`avisos.montar_central(projeto, edificio, resultados=None, central=None)` refaz a Central do edifício:
+
+- As frentes do modelo entram sempre: consistência (`avisos_de_consistencia`), conforto das escadas
+  (`avisos_das_escadas`) e enchimentos (`estructo.modelo.enchimentos.avisos_de_enchimentos`).
+- As frentes de cálculo entram com `resultados[origem]`, cada uma no seu formato:
+
+| Origem | Função | `resultados[origem]` |
+| --- | --- | --- |
+| `av.VIGAS` | `estructo.vigas.central.avisos_de_vigas` | lista de `ResultadoVigaEdificio` |
+| `av.PILARES` | `estructo.pilares.avisos.avisos_de_pilares` | {(id do pilar, id da planta): `ResultadoPilar` ou a exceção} |
+| `av.FUNDACOES` | `estructo.fundacoes.blocos.central.avisos_de_blocos` | {id do bloco: `ResultadoBloco`} |
+| `av.ANALISE` | `estructo.analitico.central.avisos_de_analise` | sequência de snapshots, `Diagnostico`, `Bloqueado` ou `Mecanismo` |
+
+- Sem o resultado de uma frente, a lista anterior dela fica, porque é a do último processamento. Exceção: os erros graves da
+  análise (ANA-, mecanismo e consistência achada ao montar o modelo analítico) são do processamento anterior. O
+  Processar limpa essa origem (`central.limpar(av.ANALISE)`) antes de consultar o bloqueio, e a análise refeita os
+  recalcula; senão, um grave já corrigido travaria o Processar para sempre. Uma frente que
+  ainda não existe na versão fica de fora.
+- A frente nova se inscreve em `avisos.FRENTES_DO_MODELO` ou em `avisos.FRENTES_COM_RESULTADO`.
+
+A Central vai para o registro do processamento do edifício (`RegistroProcessamento.avisos`, salvo com o projeto) por
+`avisos.gravar_no_registro` e volta por `avisos.central_do_registro`.
+
+O Processar refaz as frentes do modelo e recusa enquanto houver erro grave. A gravação das listas de cálculo entra com
+a execução do global (G05).
+
+Na tela (P.13b), o painel «Central de avisos» fica embaixo e tem um botão no grupo Consistência. Depois de um comando,
+a lista fica marcada como desatualizada até ser refeita.

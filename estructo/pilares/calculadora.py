@@ -126,8 +126,9 @@ def calcular(d: DadosPilar) -> ResultadoPilar:
         # γn também nas cortantes, na torção e no N do Vc (os momentos das seções já vêm majorados)
         sol = [replace(s, n=s.n * g, vx=s.vx * g, vy=s.vy * g, t=s.t * g)
                for s in solicitacoes_transversais(escolha.resultado.verificadas, esf)]
-        trans = estribo_do_lance(sol, b=d.b, h=d.h, phi_l=escolha.arranjo.bitola_mm, cobrimento=d.cobrimento,
-                                 fck=d.fck, **{**o.kw_estribo(), "bitolas_t": bitolas_t})
+        arr = escolha.arranjo
+        trans = estribo_do_lance(sol, b=d.b, h=d.h, phi_l=arr.bitola_max_mm, phi_l_min=arr.bitola_min_mm,
+                                 cobrimento=d.cobrimento, fck=d.fck, **{**o.kw_estribo(), "bitolas_t": bitolas_t})
         return escolha, trans
 
     # estribo automático: o arranjo sai com o menor φt e, se o estribo escolhido for outro, refaz-se com ele
@@ -148,8 +149,8 @@ def calcular(d: DadosPilar) -> ResultadoPilar:
             a_u, (lx, ly) = torcao.get(k, (0.0, (0.0, 0.0)))
             torcao[k] = (max(a_e, a_u), (max(lx, ex), max(ly, ey)))
         escolha, trans = arranjo_e_estribo(phi_t, (phi_t,), torcao)
-    phi_l = escolha.arranjo.bitola_mm
-    estribo = estribo_18_4_3(phi_l, min(d.b, d.h), phi_t_mm=phi_t)
+    phi_l = escolha.arranjo.bitola_max_mm         # d e φt ≥ φℓ/4 com a maior; s ≤ 12φℓ com a menor (U.10b2b)
+    estribo = estribo_18_4_3(phi_l, min(d.b, d.h), phi_t_mm=phi_t, phi_long_min_mm=escolha.arranjo.bitola_min_mm)
     # cortante em x: plano x-z, altura b, largura h, momento My; em y: plano y-z, altura h, largura b, momento Mx.
     # MSd,máx (17.4.2.2) = o maior das seções verificadas do lance, com a 2ª ordem local e o M1d,mín (11.3.3.4.3).
     verificadas = escolha.resultado.verificadas

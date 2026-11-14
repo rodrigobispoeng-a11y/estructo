@@ -225,6 +225,8 @@ ETAPAS: tuple[Etapa, ...] = (
                                          _p("modelagem.verificar", "Verificar", "verificar"),
                                          _p("modelagem.marcadores", "Marcadores na planta e no 3D", "aviso",
                                             palavras=("marcador", "ocorrências", "consistência", "erros")),
+                                         _p("modelagem.central", "Central de avisos", "aviso",
+                                            palavras=("central", "avisos", "erros", "pendências")),
                                          _p("modelagem.conectividade", "Conectividade", "conectividade"))),
             GrupoRibbon("Visualização", (_g("modelo.visualizacao_3d", "Visualização do modelo 3D", "vista3d",
                                             palavras=("3D", "modelo 3D")),)),
@@ -489,6 +491,9 @@ ETAPAS: tuple[Etapa, ...] = (
                                                          palavras=("quantitativos", "aço")),)),)),
         AbaRibbon("Emitir", (GrupoRibbon("Emitir", (_g("documentacao.exportar", "Exportar", "exportar",
                                                        palavras=("DWG", "DXF", "PDF", "plotar")),
+                                                    # P.7l1: a planta do pavimento como sai nas fôrmas (Ctrl+P)
+                                                    _p("documentacao.planta_dxf", "Planta de fôrmas em DXF", "exportar",
+                                                       palavras=("DXF", "fôrmas", "planta", "LAYERST", "layer")),
                                                     # D.2O.2 (DOC-02, MEM-01)
                                                     _g("documentacao.lista_emissao", "Lista de emissão", "lista_emissao",
                                                        palavras=("revisão", "status", "emitida")),
@@ -592,6 +597,8 @@ ETAPAS = ETAPAS + (
         AbaRibbon("Calculadora", (
             GrupoRibbon("Concreto armado", (_g("calculadora.viga", "Viga", "viga", palavras=("VigaCalc", "isolada")),
                                             _g("calculadora.pilar", "Pilar", "pilar", palavras=("isolado", "flexão")),
+                                            _p("calculadora.secao_obliqua", "Seção oblíqua", "pilar",
+                                               palavras=("flexão composta oblíqua", "interação", "seção avulsa")),
                                             _g("calculadora.laje", "Laje", "laje", palavras=("isolada",)))),
             GrupoRibbon("Lajes", (_g("calculadora.puncao", "Punção", "laje_ponto_interno",
                                      palavras=("CalcPunc", "pilar", "laje lisa")),)),

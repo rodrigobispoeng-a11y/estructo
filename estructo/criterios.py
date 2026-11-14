@@ -255,6 +255,20 @@ CATALOGO: tuple[DefinicaoCriterio, ...] = (
                       "Pórtico espacial", 500000.0, 0.0, 1.0e9, "momento",
                       "critério de modelo (TQS: coeficientes padrão de mola, P18, D-18, D-260)",
                       ("escritório", "edifício"), _GLOBAL),
+    # S.7b3 (D-193, ADR-0012, D-195): muro de arrimo integrado ao pórtico em cascas
+    DefinicaoCriterio("muros_malha_tamanho", "Muro integrado: lado máximo das cascas do fuste e da base, em m",
+                      "Pórtico espacial", 0.5, 0.05, 2.0, "comprimento",
+                      "critério de modelo (ADR-0012: malha de 0,5 m em paredes de 20 a 40 cm)", _B_ESC, _GLOBAL),
+    DefinicaoCriterio("muros_kv", "Muro integrado: coeficiente de reação vertical do solo sob a base, em kN/m³ "
+                      "(0 = 40·3·σadm do muro, Bowles)", "Pórtico espacial", 0.0, 0.0, 1.0e7, "adimensional",
+                      "Bowles, Foundation Analysis and Design, 5.ª ed., 1996, seção 9-6 (ks = 40·FS·qa; D-195)",
+                      _B_ESC, _GLOBAL),
+    DefinicaoCriterio("muros_kh_relativo", "Muro integrado: coeficiente de reação horizontal sob a base, em fração "
+                      "do vertical", "Pórtico espacial", 1.0, 0.0, 10.0, "adimensional",
+                      "critério de modelo (hipótese kh = kv, D-195)", _B_ESC, _GLOBAL),
+    DefinicaoCriterio("muros_base_engastada", "Muro integrado: base engastada no topo da sapata em vez de sobre o "
+                      "solo (1 sim; 0 sobre o solo, o padrão)", "Pórtico espacial", 0.0, 0.0, 1.0, "adimensional",
+                      "D-193, item 3 (engaste só como opção explícita)", _B_ESC, _GLOBAL),
     DefinicaoCriterio("portico_p1_comprimento", "Pórtico: comprimento do trecho flexível na ponta da viga (P1), em m",
                       "Pórtico espacial", 0.10, 0.01, 1.0, "comprimento",
                       "critério de modelo (medido no CT-D1, TQS V26.8.42, D-188)", ("escritório", "edifício"), _GLOBAL),
@@ -365,6 +379,11 @@ CATALOGO: tuple[DefinicaoCriterio, ...] = (
                       (10.0, 12.5, 16.0, 20.0, 22.0, 25.0, 32.0, 40.0), 0.0, 0.0, "adimensional",
                       "18.4.2.1 e NBR 7480 (D-228)", ("escritório", "edifício"), ("dimensionamento de pilares",),
                       tipo="lista", opcoes=(10.0, 12.5, 16.0, 20.0, 22.0, 25.0, 32.0, 40.0)),
+    # U.10b2b: cantos com bitola maior que as intermediárias (0 = todas as barras com a mesma bitola)
+    DefinicaoCriterio("pilares_bitolas_mistas_saltos",
+                      "Pilares: bitolas mistas no arranjo: cantos até n bitolas da lista acima das intermediárias "
+                      "(0 = bitola única)", "Pilares: armadura longitudinal", 0, 0, 3, "adimensional",
+                      "18.4.2.2 e critério de detalhamento (U.10b2b, D-228)", _TODOS, ("dimensionamento de pilares",)),
     # U.10c2: estribo do lance (φt ≥ 5 mm e ≤ bw/10 conferidos no motor; s arredondado para baixo no passo)
     DefinicaoCriterio("pilares_bitolas_estribos",
                       "Pilares: bitolas de estribo para a escolha do estribo do lance (mm)",
@@ -375,6 +394,11 @@ CATALOGO: tuple[DefinicaoCriterio, ...] = (
                       "Pilares: passo de arredondamento do espaçamento dos estribos (para baixo)",
                       "Pilares: armadura transversal", 0.01, 0.005, 0.05, "comprimento",
                       "critério de detalhamento (U.10c2)", _TODOS, ("dimensionamento de pilares",)),
+    DefinicaoCriterio("pilares_mapa_cores_superficie",
+                      "Visualizador do pilar: mapa de cores da superfície de interação 3D (por N)", "Aparência",
+                      "Turbo", 0.0, 0.0, "adimensional", "critério de aparência (pedido do Eng. Rodrigo, 13/11/2026)",
+                      ("escritório", "edifício"), (), tipo="escolha",
+                      opcoes=("Estructo", "Viridis", "Turbo", "Inferno", "Cividis", "Magma")),
     DefinicaoCriterio("pilares_mapa_cores_tensoes",
                       "Visualizador do pilar: mapa de cores das tensões", "Aparência", "Estructo", 0.0, 0.0,
                       "adimensional", "critério de aparência (pedido do Eng. Rodrigo, 12/11/2026)",
@@ -676,6 +700,10 @@ _ELEMENTOS = {
     "portico_trecho_rigido_fracao_h": ("Análise", "Vigas"),
     "portico_mulaxi": ("Análise", "Pilares"),
     "portico_fator_modulo": ("Análise",),
+    "muros_malha_tamanho": ("Análise", "Muros"),
+    "muros_kv": ("Análise", "Muros", "Fundações"),
+    "muros_kh_relativo": ("Análise", "Muros", "Fundações"),
+    "muros_base_engastada": ("Análise", "Muros"),
     "portico_mola_base_horizontal": ("Análise", "Pilares", "Fundações"),
     "portico_mola_base_torcao": ("Análise", "Pilares", "Fundações"),
     "portico_p1_comprimento": ("Análise", "Vigas", "Pilares"),
@@ -727,6 +755,7 @@ _ELEMENTOS = {
     "grelha_folga_laje_viga": ("Análise", "Lajes"),
     "formas_viga_viga_distancia_maxima": ("Formas", "Vigas"),   # J.15o
     "pilares_mapa_cores_tensoes": ("Pilares", "Aparência"),
+    "pilares_mapa_cores_superficie": ("Pilares", "Aparência"),
     "pilares_alfa_b_caso_d": ("Pilares",),
     "pilares_m1d_min_altera_mb": ("Pilares",),
     "pilares_m1d_min_parcela_fixa": ("Pilares",),
@@ -735,6 +764,7 @@ _ELEMENTOS = {
     "pilares_emenda_traspasse": ("Pilares",),
     "pilares_tolerancia_vertice": ("Pilares",),
     "pilares_bitolas_longitudinais": ("Pilares",),
+    "pilares_bitolas_mistas_saltos": ("Pilares",),
     "pilares_bitolas_estribos": ("Pilares",),
     "pilares_passo_espacamento_estribos": ("Pilares",),
     **{k: ("Fundações",) for k in ("blocos_espacamento_min_d", "blocos_folga_borda", "blocos_eficiencia_grupo",

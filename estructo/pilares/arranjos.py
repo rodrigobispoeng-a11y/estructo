@@ -11,7 +11,8 @@ Menor peso = menor área de aço (o comprimento é o mesmo no lance); empate fic
 bitola maior. A uniformização entre lances vizinhos e as bitolas do escritório são critérios da D-228 (aberta):
 aqui só a lista de bitolas é parâmetro, com as barras CA-50 da NBR 7480 a partir de 10 mm como padrão (18.4.2.1 pede
 φ ≥ 10 mm; o φ ≤ bmín/8 elimina as grossas na verificação). Empate de área: menos barras, depois bitola maior e,
-por fim, mais barras na face mais longa. A emenda por traspasse em cada lance é o padrão (17.3.5.3.2 com 2·As). L, U, vazadas e pilar-parede ficam para as próximas partes do U.10b.
+por fim, mais barras na face mais longa. Bitolas mistas (cantos maiores, U.10b2b) com o critério
+`pilares_bitolas_mistas_saltos`. A emenda por traspasse em cada lance é o padrão (17.3.5.3.2 com 2·As). L, U, vazadas e pilar-parede ficam para as próximas partes do U.10b.
 Unidades: m, mm nas bitolas, kN e kN·m.
 """
 from __future__ import annotations
@@ -29,53 +30,91 @@ BITOLAS_PADRAO = tuple(b for b in _BITOLAS_NBR7480["50A"] if b >= 10.0)   # 18.4
 
 @dataclass(frozen=True)
 class ArranjoRetangular:
-    """`nx` barras em cada face paralela a x (as de y = ±h/2) e `ny` em cada face paralela a y, cantos incluídos."""
+    """`nx` barras em cada face paralela a x (as de y = ±h/2) e `ny` em cada face paralela a y, cantos incluídos.
+
+    `bitola_canto_mm` (U.10b2b): as 4 barras de canto com bitola maior que a das intermediárias (`bitola_mm`);
+    None = todas iguais. Cada barra encosta no estribo: eixo a c + φt + φ/2 da face, com o φ dela."""
     nx: int
     ny: int
     bitola_mm: float
+    bitola_canto_mm: float | None = None
 
     @property
     def n_barras(self) -> int:
         return 2 * self.nx + 2 * (self.ny - 2)
 
     @property
+    def phi_canto(self) -> float:
+        return self.bitola_mm if self.bitola_canto_mm is None else self.bitola_canto_mm
+
+    @property
+    def bitola_max_mm(self) -> float:
+        return max(self.bitola_mm, self.phi_canto)
+
+    @property
+    def bitola_min_mm(self) -> float:
+        return min(self.bitola_mm, self.phi_canto)
+
+    @property
     def area(self) -> float:
-        return self.n_barras * math.pi * mm_para_m(self.bitola_mm) ** 2 / 4.0
+        a = lambda phi: math.pi * mm_para_m(phi) ** 2 / 4.0          # noqa: E731
+        return 4 * a(self.phi_canto) + (self.n_barras - 4) * a(self.bitola_mm)
 
     def descricao(self) -> str:
-        phi = f"{self.bitola_mm:g}".replace(".", ",")
-        return f"{self.n_barras} φ {phi} ({self.nx} por face em x, {self.ny} por face em y)"
+        def txt(phi):
+            return f"{phi:g}".replace(".", ",")
+        faces = f"{self.nx} por face em x, {self.ny} por face em y"
+        if self.bitola_canto_mm is None:
+            return f"{self.n_barras} φ {txt(self.bitola_mm)} ({faces})"
+        return (f"4 φ {txt(self.bitola_canto_mm)} nos cantos + {self.n_barras - 4} φ {txt(self.bitola_mm)} "
+                f"({faces})")
 
     def barras(self, b: float, h: float, *, cobrimento: float, estribo_mm: float, aco=None):
-        """Barras na seção b (em x) × h (em y) centrada na origem: eixo a c + φt + φl/2 das faces."""
+        """Barras na seção b (em x) × h (em y) centrada na origem: eixo a c + φt + φ/2 das faces, cada uma com o seu φ;
+        as intermediárias de cada face ficam igualmente espaçadas entre os eixos dos cantos."""
         from estructo.concreto.secao import Barra
 
-        d = cobrimento + mm_para_m(estribo_mm) + mm_para_m(self.bitola_mm) / 2.0
-        ax, ay = b / 2.0 - d, h / 2.0 - d
+        def recuo(phi):
+            return cobrimento + mm_para_m(estribo_mm) + mm_para_m(phi) / 2.0
+
+        dc, di = recuo(self.phi_canto), recuo(self.bitola_mm)
+        ax, ay = b / 2.0 - dc, h / 2.0 - dc
         if ax <= 0.0 or ay <= 0.0:
             raise ValueError("a seção não comporta o cobrimento, o estribo e a barra")
         xs, ys = np.linspace(-ax, ax, self.nx), np.linspace(-ay, ay, self.ny)
-        pos = [(float(x), y) for y in (-ay, ay) for x in xs] + [(x, float(y)) for x in (-ax, ax) for y in ys[1:-1]]
+        cantos = [(float(x), float(y), self.phi_canto) for y in (-ay, ay) for x in (-ax, ax)]
+        meio_x = [(float(x), y, self.bitola_mm) for y in (-(h / 2.0 - di), h / 2.0 - di) for x in xs[1:-1]]
+        meio_y = [(x, float(y), self.bitola_mm) for x in (-(b / 2.0 - di), b / 2.0 - di) for y in ys[1:-1]]
         kw = {} if aco is None else {"aco": aco}
-        return [Barra(x, y, self.bitola_mm, **kw) for x, y in pos]
+        return [Barra(x, y, phi, **kw) for x, y, phi in cantos + meio_x + meio_y]
 
 
 def catalogo_retangular(b: float, h: float, *, bitolas=BITOLAS_PADRAO, cobrimento: float = 0.03,
-                        estribo_mm: float = 5.0, dmax_agregado_mm: float = 19.0) -> list[ArranjoRetangular]:
-    """Arranjos que cabem com o espaçamento livre mínimo da 18.4.2.2 (máx(20 mm, φ, 1,2·dmáx)), em ordem de peso."""
+                        estribo_mm: float = 5.0, dmax_agregado_mm: float = 19.0,
+                        saltos_canto: int = 0) -> list[ArranjoRetangular]:
+    """Arranjos que cabem com o espaçamento livre mínimo da 18.4.2.2 (máx(20 mm, φ, 1,2·dmáx)), em ordem de peso.
+
+    `saltos_canto` (U.10b2b, critério `pilares_bitolas_mistas_saltos`): também arranjos com os cantos até essa
+    quantidade de bitolas da lista acima das intermediárias (só com intermediárias, nx > 2 ou ny > 2). O número de
+    barras por face desses arranjos sai com o passo da bitola maior (CONSERVADOR; o espaçamento real é conferido no
+    U.10a). Empate de área fica com o arranjo de bitola única."""
+    lista = sorted(bitolas)
     out = []
-    for phi in bitolas:
-        d = cobrimento + mm_para_m(estribo_mm) + mm_para_m(phi) / 2.0
-        livre = mm_para_m(max(20.0, phi, 1.2 * dmax_agregado_mm))
-        vx, vy = b - 2.0 * d, h - 2.0 * d
-        if vx <= 0.0 or vy <= 0.0:
-            continue
-        nmx = math.floor(vx / (livre + mm_para_m(phi)) + 1e-9) + 1
-        nmy = math.floor(vy / (livre + mm_para_m(phi)) + 1e-9) + 1
-        out += [ArranjoRetangular(nx, ny, phi) for nx in range(2, nmx + 1) for ny in range(2, nmy + 1)]
+    for i, phi in enumerate(lista):
+        for phi_c in [None] + lista[i + 1:i + 1 + max(saltos_canto, 0)]:
+            phi_max = phi if phi_c is None else phi_c
+            d = cobrimento + mm_para_m(estribo_mm) + mm_para_m(phi_max) / 2.0
+            livre = mm_para_m(max(20.0, phi_max, 1.2 * dmax_agregado_mm))
+            vx, vy = b - 2.0 * d, h - 2.0 * d
+            if vx <= 0.0 or vy <= 0.0:
+                continue
+            nmx = math.floor(vx / (livre + mm_para_m(phi_max)) + 1e-9) + 1
+            nmy = math.floor(vy / (livre + mm_para_m(phi_max)) + 1e-9) + 1
+            out += [ArranjoRetangular(nx, ny, phi, phi_c) for nx in range(2, nmx + 1) for ny in range(2, nmy + 1)
+                    if phi_c is None or nx > 2 or ny > 2]
     longa_x = b >= h
-    return sorted(out, key=lambda a: (round(a.area, 12), a.n_barras, -a.bitola_mm,
-                                      -(a.nx if longa_x else a.ny)))
+    return sorted(out, key=lambda a: (round(a.area, 12), a.n_barras, a.bitola_canto_mm is not None,
+                                      -a.bitola_max_mm, -(a.nx if longa_x else a.ny)))
 
 
 @dataclass(frozen=True)
@@ -146,7 +185,7 @@ def _primeira_falha_de_secao(secao, secoes) -> str | None:
 def menor_arranjo(lance, esforcos, rotacao: float, *, metodo: str, bitolas=BITOLAS_PADRAO, cobrimento: float = 0.03,
                   estribo_mm: float = 5.0, dmax_agregado_mm: float = 19.0, emenda_traspasse: bool = True,
                   fator_vertice: float = 1.25, torcao: dict | None = None, gama_n: float = 1.0,
-                  **kw_lance) -> Escolha:
+                  saltos_canto: int = 0, **kw_lance) -> Escolha:
     """Arranjo de menor peso do catálogo que passa no detalhamento (U.10a) e em todas as seções do lance (U.9c).
 
     `lance.secao` dá o concreto e o contorno (retângulo b × h centrado, b em x, lidos da própria seção); as barras
@@ -176,7 +215,7 @@ def menor_arranjo(lance, esforcos, rotacao: float, *, metodo: str, bitolas=BITOL
         return s, replace(lance, secao=s)
 
     cat = catalogo_retangular(b, h, bitolas=bitolas, cobrimento=cobrimento, estribo_mm=estribo_mm,
-                              dmax_agregado_mm=dmax_agregado_mm)
+                              dmax_agregado_mm=dmax_agregado_mm, saltos_canto=saltos_canto)
     if not cat:
         raise SemArranjo("nenhum arranjo cabe na seção")
     secoes = None

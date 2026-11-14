@@ -22,8 +22,10 @@ def mapa(indice: float) -> pg.ColorMap:
     return pg.colormap.get(NOMES[k].lower())
 
 
-def indice_do_criterio(sobrescritas=(), norma: str = "NBR 6118:2023 + Emenda 2026", **escopo) -> int:
+def indice_do_criterio(sobrescritas=(), norma: str = "NBR 6118:2023 + Emenda 2026", *,
+                       chave: str = "pilares_mapa_cores_tensoes", **escopo) -> int:
+    """Índice do mapa no critério `chave` (tensões da seção ou, U.12g, `pilares_mapa_cores_superficie`)."""
     from estructo.criterios import valor_efetivo
 
-    nome = valor_efetivo("pilares_mapa_cores_tensoes", sobrescritas, norma, **escopo).valor
+    nome = valor_efetivo(chave, sobrescritas, norma, **escopo).valor
     return NOMES.index(nome) if nome in NOMES else 0

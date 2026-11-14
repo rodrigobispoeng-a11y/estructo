@@ -71,6 +71,9 @@ class Figura:
     titulo_sobre_vazio: bool = False        # J.15p (C-08): título da laje sobre abertura ou furo, em vermelho
     ponto_fixo: Ponto | None = None         # pilar com canto de inserção (PLA-42): o canto que fica parado
     eixo_centroide: tuple[Ponto, ...] = ()  # viga: polilinha no centroide da seção, para o desenho (J.15a); vazio = eixo
+    # P.11a: laje com fôrma unidirecional (treliçada, nervurada em uma direção): símbolo da direção das vigotas, os
+    # segmentos da linha com uma seta em cada ponta (m, planta)
+    direcao: tuple[tuple[Ponto, Ponto], ...] = ()
     arestas: tuple[tuple[Ponto, Ponto], ...] | None = None   # viga: linhas desenhadas (sem as do encontro com outra
     #                                                          viga de mesmo fundo, PLA-49); None = o contorno todo;
     #                                                          escada (K.9b3): degraus e seta, além do contorno
@@ -667,6 +670,36 @@ def rotulo_da_viga(pontos: Sequence[Ponto], faixa: Sequence[Ponto] | None = None
     return posicao, angulo, "inicio" if u[0] * w[0] + u[1] * w[1] > 0 else "fim"
 
 
+DIRECAO_VIGOTAS_MIN, DIRECAO_VIGOTAS_MAX = 0.60, 2.00      # m: comprimento do símbolo na planta
+DIRECAO_VIGOTAS_SETA = 0.15                                 # m: perna da seta, a 25° da linha
+DIRECAO_VIGOTAS_ABAIXO = 0.45                               # m: o símbolo passa abaixo do título
+
+
+def simbolo_direcao_vigotas(laje, contorno, posicao) -> tuple[tuple[Ponto, Ponto], ...]:
+    """P.11a: linha na direção das vigotas (ângulo da fôrma) com seta nas duas pontas, como a convenção usual de laje
+    armada numa direção, deslocada para baixo do título. Comprimento: metade da extensão da laje nessa direção, entre
+    0,60 e 2,00 m. Bidirecional ou sem fôrma: sem símbolo."""
+    n = getattr(laje, "nervura", None)
+    if n is None or n.forma.tipo == "bidirecional":
+        return ()
+    a = math.radians(n.angulo)
+    u = (math.cos(a), math.sin(a))
+    v = (-u[1], u[0])
+    if v[1] > 0 or (abs(v[1]) < 1e-12 and v[0] < 0):        # "abaixo" do título: o lado de y menor
+        v = (-v[0], -v[1])
+    ts = [p[0] * u[0] + p[1] * u[1] for p in contorno]
+    comp = min(max((max(ts) - min(ts)) / 2, DIRECAO_VIGOTAS_MIN), DIRECAO_VIGOTAS_MAX)
+    c = (posicao[0] + v[0] * DIRECAO_VIGOTAS_ABAIXO, posicao[1] + v[1] * DIRECAO_VIGOTAS_ABAIXO)
+    p0 = (c[0] - u[0] * comp / 2, c[1] - u[1] * comp / 2)
+    p1 = (c[0] + u[0] * comp / 2, c[1] + u[1] * comp / 2)
+    saida = [(p0, p1)]
+    for ponta, sentido in ((p1, 1.0), (p0, -1.0)):
+        for giro in (math.radians(155), math.radians(-155)):
+            d = (math.cos(a + giro) * sentido, math.sin(a + giro) * sentido)
+            saida.append((ponta, (ponta[0] + d[0] * DIRECAO_VIGOTAS_SETA, ponta[1] + d[1] * DIRECAO_VIGOTAS_SETA)))
+    return tuple(saida)
+
+
 def _figuras_lajes(pavimento, camada: str) -> list[Figura]:
     from estructo.modelo import pavimento_tipo as pt
     from estructo.modelo.consistencia_planta import titulos_sobre_vazio
@@ -702,7 +735,8 @@ def _figuras_lajes(pavimento, camada: str) -> list[Figura]:
                             else None,
                             posicao_rotulo=posicao, titulo_movido=desl is not None, marcas_nivel=marcas,
                             deslocamento_dimensao=_vetor_ou_none(laje.deslocamento_dimensao),
-                            titulo_sobre_vazio=laje.id in sobre_vazio))
+                            titulo_sobre_vazio=laje.id in sobre_vazio,
+                            direcao=simbolo_direcao_vigotas(lj, contorno, posicao)))
     for ab in pavimento.aberturas:
         a = pt.ler(ab, pavimento.id, 1)
         if len(a.contorno) < 3 or pg.area(a.contorno) <= pg.TOL_AREA:
@@ -799,14 +833,18 @@ def figuras_das_cubetas(edificio, pavimento_id: str) -> list[Figura]:
     arrasto, Delete), com o ID `<laje>#cubeta:<k>`. Contorno: a pegada (a maior das faces); arestas: a outra face.
     Ficam fora de `figuras_da_planta` (cotas, vigas e prévia da IA não as consideram)."""
     from estructo.modelo import enchimentos as en
+    from estructo.geometria.solidos import tipo_do_enchimento
     pavimento = next((p for p in edificio.pavimentos if p.id == pavimento_id), None) if edificio is not None else None
     saida = []
     for laje in getattr(pavimento, "lajes", ()):
+        # P.14b2: o bloco de enchimento (EPS da treliçada) é "enchimento" na situação, para a parte própria do esquema
+        # e a layer própria no DXF (BLOCOEPS no TQS); a cubeta recuperável fica sem situação
+        situacao = "enchimento" if tipo_do_enchimento(laje) == "Enchimento" else ""
         for c in en.cubetas_da_laje(laje):
             interno = c.interno
             arestas = tuple((interno[k], interno[(k + 1) % len(interno)]) for k in range(len(interno)))
             saida.append(Figura(c.ident, "Cubeta", c.nome, (_anti_horario(c.contorno),), camada="ativo",
-                                posicao_rotulo=c.centro, arestas=arestas))
+                                situacao=situacao, posicao_rotulo=c.centro, arestas=arestas))
         for g in en.justapostas_da_laje(laje):         # P.14e: grupos de vigotas justapostas (divisas como arestas)
             d = g.interno
             arestas = tuple((d[i], d[i + 1]) for i in range(0, len(d) - 1, 2))

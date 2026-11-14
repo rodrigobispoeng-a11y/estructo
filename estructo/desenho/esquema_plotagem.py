@@ -51,11 +51,13 @@ PARTES: dict[str, dict[str, str]] = {
     "Viga": {"face": "linha", "preenchimento": "hachura", "eixo": "linha", "no": "linha", "apoio": "linha",
              "titulo": "texto", "dimensao": "texto", "desnivel_negativo": "hachura", "desnivel_positivo": "hachura"},
     "Laje": {"contorno": "linha", "preenchimento": "hachura", "titulo": "texto", "dimensao": "texto",
-             "desnivel_negativo": "hachura", "desnivel_positivo": "hachura"},
+             "desnivel_negativo": "hachura", "desnivel_positivo": "hachura",
+             "direcao": "linha"},                      # P.11a: símbolo da direção das vigotas (P.7l1: layer própria)
     "Abertura": {"contorno": "linha", "diagonais": "linha"},
     "Bordo": {"linha": "linha"},
     "Escada": {"contorno": "linha", "degraus": "linha"},       # K.9b3: lance de escada (degraus e seta de subida)
-    "Cubeta": {"contorno": "linha", "interno": "linha"},       # P.14: cubetas e enchimentos (pegada e a outra face)
+    "Cubeta": {"contorno": "linha", "interno": "linha",        # P.14: cubetas (pegada e a outra face)
+               "enchimento": "linha"},                         # P.14b2: bloco de enchimento (EPS) da treliçada
     "Muro": {"contorno": "linha", "preenchimento": "hachura", "base": "linha", "titulo": "texto",
              "dimensao": "texto"},                     # P.6c2: muro de arrimo (fuste em planta e a base tracejada)
     "Bloco": {"contorno": "linha", "preenchimento": "hachura", "estacas": "linha", "titulo": "texto",
@@ -82,7 +84,8 @@ NOMES_PARTES = {"contorno": "Contorno", "preenchimento": "Preenchimento", "hachu
                 "seta": "Seta", "forma": "Forma", "centro": "Ponto do centro (CG)",
                 "desnivel_negativo": "Desnível − (rebaixo)", "desnivel_positivo": "Desnível +",
                 "projecao": "Projeção", "degraus": "Degraus e seta", "base": "Base (projeção)",
-                "interno": "Face menor", "estacas": "Estacas"}
+                "interno": "Face menor", "estacas": "Estacas",
+                "direcao": "Direção das vigotas", "enchimento": "Bloco de enchimento (EPS)"}
 
 
 class EsquemaInvalido(ValueError):

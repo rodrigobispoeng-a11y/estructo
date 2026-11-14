@@ -332,6 +332,20 @@ DESCRICAO_LAJE = DescricaoObjeto("Laje", "laje", (
     Propriedade("nivel_auxiliar", "Nível", "Seção", ESCOLHA, opcoes=NIVEIS_AUXILIARES, ajuda=AJUDA_NIVEL_AUXILIAR),
 ))
 
+# P.11a: a laje com fôrma (nervurada, treliçada) mostra também a fôrma, a capa e o ângulo das vigotas. A capa e o ângulo
+# vão pelo comando de domínio `enchimentos.alterar_nervura` (o ângulo novo redistribui os enchimentos)
+CAMPOS_NERVURA = ("nervura_capa", "nervura_angulo")
+AJUDA_ANGULO_VIGOTAS = ("Direção das vigotas (ou das nervuras em x da fôrma), do eixo x da planta, anti-horário. Mudar "
+                        "o ângulo redistribui os enchimentos; os grupos de vigotas justapostas saem.")
+DESCRICAO_LAJE_NERVURADA = DescricaoObjeto("Laje", "laje", DESCRICAO_LAJE.propriedades + (
+    Propriedade("nervura_forma", "Fôrma ou enchimento", "Nervura", CALCULADO, calcular=lambda o: o.get("nervura_forma")),
+    Propriedade("nervura_capa", "Capa", "Nervura", NUMERO, grandeza="dimensao_secao", minimo=0.0,
+                minimo_inclusivo=False, casas=1),
+    Propriedade("nervura_angulo", "Ângulo das vigotas", "Nervura", NUMERO, grandeza="angulo", casas=1,
+                ajuda=AJUDA_ANGULO_VIGOTAS),
+    Propriedade("nervura_vazios", "Enchimentos", "Nervura", CALCULADO, calcular=lambda o: o.get("nervura_vazios")),
+))
+
 DESCRICAO_ABERTURA = DescricaoObjeto("Abertura", "abertura_laje", (
     Propriedade("nome", "Nome", "Identificação", TEXTO, botoes=BOTOES_TITULO),
     Propriedade("laje", "Laje", "Identificação", CALCULADO, calcular=lambda o: o.get("laje")),
@@ -478,7 +492,8 @@ AJUDA_POSICAO_DEGRAUS = ("Só no balanço: quanto o topo da viga passa acima do 
 AJUDA_ESPESSURA_ESCADA = ("K.10o (padrão 12 cm). <b>Lisa</b>: do vértice do encontro da pisada com o espelho até a "
                           "face inferior, na perpendicular à laje. <b>Plissada</b>: a da laje dobrada. <b>Espinha de "
                           "peixe e balanço</b>: a do degrau (placa; com espelho o degrau é maciço).")
-AJUDA_PATAMAR = ("K.10n: patamar no meio do lance (lisa e plissada). <b>Altura</b> do piso acabado de partida até o "
+AJUDA_PATAMAR = ("K.10n: patamar no meio do lance (todos os tipos; na espinha e no balanço a viga fica reta sob "
+                 "ele). <b>Altura</b> do piso acabado de partida até o "
                  "topo do patamar, no topo de um degrau (múltiplo do espelho); 0 = sem patamar. <b>Comprimento</b> ao "
                  "longo da linha de subida (os pisos ficam com o resto) e <b>espessura</b> da laje dele.")
 AJUDA_DESNIVEL_VIGA_ESCADA = ("Só na espinha de peixe e no balanço: ajuste manual do topo da viga inclinada nesta "
@@ -498,7 +513,8 @@ AJUDA_TIPO_ESCADA = ("<b>Lisa</b>: laje inclinada com os degraus por cima. <b>Pl
                      "viga chega às pontas).")
 DESCRICAO_ESCADA = DescricaoObjeto("Escada", "escada", (
     Propriedade("nome", "Nome", "Identificação", TEXTO, botoes=BOTOES_TITULO),
-    Propriedade("tipo", "Modelo", "Identificação", ESCOLHA, opcoes=_opcoes(el.TIPOS_ESCADA), ajuda=AJUDA_TIPO_ESCADA),
+    Propriedade("tipo", "Modelo", "Identificação", ESCOLHA, opcoes=_opcoes(el.TIPOS_ESCADA), ajuda=AJUDA_TIPO_ESCADA,
+                figura="escada_tipos"),                          # K.9b6: esquema de cada tipo
     Propriedade("largura", "Largura", "Lance", NUMERO, grandeza="dimensao_secao", minimo=0.0, minimo_inclusivo=False,
                 casas=1),
     Propriedade("espessura", "Espessura (h)", "Lance", NUMERO, grandeza="dimensao_secao",
@@ -575,6 +591,12 @@ def resumo_apoios(escada: el.Escada, edificio: Edificio | None) -> str:
     return "; ".join(partes)
 
 
+CAMPOS_VIGA_ESCADA = ("viga_b", "viga_h", "viga_desnivel_inicio", "viga_desnivel_fim", "degraus_com_espelho")
+CAMPOS_SO_BALANCO = ("lado_viga", "posicao_degraus")
+DICA_SO_COM_VIGA = "Só na espinha de peixe e no balanço: troque o modelo e aplique para editar."
+DICA_SO_BALANCO = "Só na escada em balanço: troque o modelo e aplique para editar."
+
+
 class AtributosEscada(_ComNiveis):
     """K.9b3: adaptador do painel da escada. A janela aplica pelo comando de domínio `alterar` (diferença, validação e
     desfazer do H.2; o caminho do MCP, PLANEJAMENTO 10.1), uma ação só no Ctrl+Z. K.10: níveis vinculados e apoios."""
@@ -587,6 +609,21 @@ class AtributosEscada(_ComNiveis):
 
     def _equivalente(self, campo: str) -> float:
         return float(self.obj.desnivel_inicio if campo == "nivel_inicio" else self.obj.desnivel_fim)
+
+    def bloqueados(self) -> dict[str, str]:
+        """K.9b6: além dos níveis, os campos da viga só valem na espinha de peixe e no balanço, e o lado da viga e a
+        posição dos degraus só no balanço (valor à vista, campo desligado, com o motivo)."""
+        from estructo.modelo import escadas as esc
+        saida = super().bloqueados()
+        try:
+            tipo = esc.tipo(self.obj)
+        except (TypeError, ValueError):
+            return saida
+        if tipo not in ("Espinha de peixe", "Balanço"):
+            saida.update(dict.fromkeys(CAMPOS_VIGA_ESCADA, DICA_SO_COM_VIGA))
+        if tipo != "Balanço":
+            saida.update(dict.fromkeys(CAMPOS_SO_BALANCO, DICA_SO_BALANCO))
+        return saida
 
     def titulos_em_uso(self) -> list[str]:
         return [x.nome for x in self.pavimento.escadas] if self.pavimento else [self.obj.nome]
@@ -1013,6 +1050,18 @@ class AtributosLaje(_NaOcorrencia):
         return [x.nome for x in self.pavimento.lajes] if self.pavimento else [self.laje.nome]
 
     def get(self, chave: str, padrao: Any = None) -> Any:
+        n = self.laje.nervura
+        if chave.startswith("nervura_"):                 # P.11a
+            if n is None:
+                return padrao
+            if chave == "nervura_forma":
+                return n.forma.nome or "—"
+            if chave == "nervura_capa":
+                return n.capa
+            if chave == "nervura_angulo":
+                return math.radians(n.angulo)            # grandeza "angulo" é rad no interno da tela
+            if chave == "nervura_vazios":
+                return str(len(n.vazios))
         lido = self._ler_na_ocorrencia(chave)
         return getattr(self.laje, chave, padrao) if lido is _NADA else lido
 

@@ -47,7 +47,7 @@ def test_definicao_do_criterio():
     assert d.afeta == ("análise global (esforços)", "dimensionamento de muros")
     assert cr.ETAPA_DO_RESULTADO["dimensionamento de muros"] == 5
     assert cr.etapas_invalidadas(["muros_gama_sat"]) == [4, 5]
-    assert cr.da_categoria("Muros") == ["muros_gama_sat"]
+    assert cr.da_categoria("Muros")[-1] == "muros_gama_sat"     # depois dos 4 do muro integrado (S.7b3)
     assert not d.valido(9.99) and d.valido(10.0) and d.valido(30.0) and not d.valido(30.01)
 
 

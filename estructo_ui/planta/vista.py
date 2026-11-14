@@ -1374,6 +1374,14 @@ class VistaPlanta(VistaDesenho2D):
             linhas = QGraphicsPathItem(caminho, item)
             linhas.setData(1, "linhas_escada")
             itens.append(linhas)
+        if f.tipo == "Laje" and f.direcao:              # P.11a: direção das vigotas (linha com setas)
+            caminho = QPainterPath()
+            for a, b in f.direcao:
+                caminho.moveTo(*a)
+                caminho.lineTo(*b)
+            linhas = QGraphicsPathItem(caminho, item)
+            linhas.setData(1, "direcao_vigotas")
+            itens.append(linhas)
         if f.tipo == "Laje" and f.elemento_id in getattr(self, "_arestas_laje", {}):
             caminho = QPainterPath()
             for a, b in self._arestas_laje[f.elemento_id]:
@@ -1778,7 +1786,8 @@ class VistaPlanta(VistaDesenho2D):
                 caneta = QPen(cor, 2.6)
                 caneta.setCosmetic(True)
             else:                                           # J.14b: estilo e espessura da parte no esquema
-                caneta = self.caneta_parte(f.tipo, PARTES_DA_FIGURA[f.tipo][0])
+                caneta = self.caneta_parte(f.tipo, "enchimento" if f.tipo == "Cubeta" and f.situacao == "enchimento"
+                                           else PARTES_DA_FIGURA[f.tipo][0])      # P.14b2: o EPS tem parte própria
             so_arestas = f.tipo == "Bordo" or (f.tipo == "Viga" and f.arestas is not None) or (
                 f.tipo == "Laje" and f.elemento_id in getattr(self, "_arestas_laje", {}))
             item.setPen(caneta if not so_arestas or selecionado else QPen(Qt.PenStyle.NoPen))
@@ -1796,6 +1805,9 @@ class VistaPlanta(VistaDesenho2D):
                     continue
                 if filho.data(1) == "linhas_cubeta":        # P.14: a face menor, com a caneta da parte
                     filho.setPen(caneta if selecionado else self.caneta_parte("Cubeta", "interno"))
+                    continue
+                if filho.data(1) == "direcao_vigotas":      # P.11a: direção das vigotas, com a caneta da parte
+                    filho.setPen(caneta if selecionado else self.caneta_parte("Laje", "direcao"))
                     continue
                 if filho.data(1) == "linhas_bloco":         # Q.2b2: estacas com a caneta da parte
                     filho.setPen(caneta if selecionado else self.caneta_parte("Bloco", "estacas"))

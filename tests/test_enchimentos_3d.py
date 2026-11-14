@@ -146,3 +146,23 @@ def test_painel_da_cubeta_mostra_e_altera_pelo_dominio(janela_planta):
     assert laje.nervura.vazios[0].centro[0] == pytest.approx(x0 + 0.05) and laje.nervura.vazios[0].medida_y == 0.30
     janela.pilha_desfazer.undo()
     assert laje.nervura.vazios[0].centro[0] == pytest.approx(x0) and laje.nervura.vazios[0].medida_y == 0.0
+
+
+def test_solido_sob_a_capa_sem_arestas_que_atravessam_a_capa():
+    # quadrado de 4 vértices: prisma comum tem 4 (baixo) + 4 (cima) + 4 (verticais) = 12 arestas; vazio sob a capa só
+    # as 4 de baixo; nervuras (tipo Laje) com um furo: 4 + 4 de baixo e as 4 verticais do contorno, sem as do furo
+    from estructo.geometria.solidos import Prisma
+    from estructo_ui.vista3d.malha import _peca
+    q = ((0.0, 0.0), (1.0, 0.0), (1.0, 1.0), (0.0, 1.0))
+    furo = ((0.25, 0.25), (0.75, 0.25), (0.75, 0.75), (0.25, 0.75))
+    z = {p: _peca(p)[2] for p in (Prisma("a", "a", "Laje", "p", 1, q, (), 0.0, 1.0),
+                                  Prisma("b", "b", "Cubeta", "p", 1, q, (), 0.0, 1.0, topo_coberto=True),
+                                  Prisma("c", "c", "Laje", "p", 1, q, (furo,), 0.0, 1.0, topo_coberto=True))}
+    a, b, c = z.values()
+    assert (len(a), len(b), len(c)) == (12, 4, 12)
+    pontos = _peca(Prisma("b", "b", "Cubeta", "p", 1, q, (), 0.0, 1.0, topo_coberto=True))[0]
+    assert all(pontos[i][2] == 0.0 and pontos[j][2] == 0.0 for i, j in b)
+    _, ed, pav, laje = _distribuida()
+    vista = so.solidos_da_laje_na_vista(ed, laje, pav.id, pav.aberturas)
+    assert all(p.topo_coberto for p in vista if p.tipo == "Cubeta" or ":nervuras:" in p.id)
+    assert not any(p.topo_coberto for p in vista if p.tipo == "Laje" and ":nervuras:" not in p.id)

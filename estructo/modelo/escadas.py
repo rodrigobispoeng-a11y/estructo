@@ -12,6 +12,7 @@ Hipóteses (D-115):
 from __future__ import annotations
 
 import math
+from dataclasses import dataclass
 
 TOL_DESNIVEL = 0.005        # m: n espelhos têm de fechar o desnível a 5 mm
 TOL_PISO = 0.01             # m: linha de subida diferente de (n − 1) pisos a mais de 1 cm dá aviso
@@ -108,7 +109,14 @@ def altura_minima_da_viga(e) -> float:
     # caso é o menor d (d linear: numa das pontas)
     vertical = max(0.0, vertical - min(desniveis_da_viga(e)))
     # K.10l: com piso de ajuste, vale o trecho de menor inclinação (o maior cos α pede a maior h_v)
-    return vertical / min(u for _i0, _i1, u, _p in trechos_da_linha(e))
+    lances = [u for _i0, _i1, u, patamar in trechos_da_linha(e) if not patamar]
+    minima = vertical / min(lances) if lances else 0.0
+    if indice_do_patamar(e) is not None:
+        # K.10n2: sob o patamar o trecho é reto; a laje dele (t_p) pende da face da viga, cujo topo passa d acima do topo
+        # do patamar: t_pat + d − d(s) − h_v ≤ t_pat − t_p, logo h_v ≥ d + t_p − d(s) (pior caso: o menor d)
+        minima = max(minima, max(0.0, float(getattr(e, "posicao_degraus", 0.0) or 0.0) + espessura_do_patamar(e)
+                                 - min(desniveis_da_viga(e))))
+    return minima
 
 
 def altura_da_viga(e) -> float:
@@ -141,7 +149,10 @@ def volume_dos_triangulos(e) -> float:
     # K.10m (revisão): com o desnível manual da viga (d positivo para baixo, linear de d0 a d1), a ligação desce junto:
     # trapézio de alturas e + d(s_k) na frente e d(s_{k+1}) atrás; somado no lance, b·(e·L/2 + L·(d0 + d1)/2)
     d0, d1 = desniveis_da_viga(e)
-    return float(e.viga_b) * comprimento(e) * (float(e.espelho) + d0 + d1) / 2
+    # K.10n2: sob o patamar a viga encosta no fundo dele (sem o cateto e); fica só o trapézio do desnível, e a soma do
+    # desnível linear no lance todo continua L·(d0 + d1)/2
+    return float(e.viga_b) * (float(e.espelho) * (comprimento(e) - _comprimento_do_patamar(e))
+                              + comprimento(e) * (d0 + d1)) / 2
 
 
 def desniveis_da_viga(e) -> tuple[float, float]:
@@ -177,7 +188,10 @@ def volume(e) -> float:
             return area * float(e.largura)
         return float(e.espessura) * (float(e.espelho) + float(e.piso)) / float(e.piso) * area_projetada(e)
     if t in ("Espinha de peixe", "Balanço"):
-        return espessura_do_degrau(e) * area_projetada(e) + volume_da_viga(e) + volume_dos_triangulos(e)
+        # K.10n2: o patamar é uma laje de espessura t_p no comprimento dele
+        c = _comprimento_do_patamar(e)
+        placas = (espessura_do_degrau(e) * (comprimento(e) - c) + espessura_do_patamar(e) * c) * float(e.largura)
+        return placas + volume_da_viga(e) + volume_dos_triangulos(e)
     if ajuste:
         return area_do_perfil(perfil_da_lisa(e)) * float(e.largura)
     return espessura_media(e) * area_projetada(e)
@@ -221,6 +235,32 @@ def indice_do_patamar(e) -> int | None:
 
 def _comprimento_do_patamar(e) -> float:
     return float(getattr(e, "patamar_comprimento", 0.0) or 0.0) if indice_do_patamar(e) is not None else 0.0
+
+
+def espessura_do_patamar(e) -> float:
+    return float(getattr(e, "patamar_espessura", 0.0) or e.espessura)
+
+
+def topo_da_viga_no_pe(e, pe: float) -> float:
+    """m (K.9b8/K.10g): cota do topo da viga inclinada no pé (s = 0), com o pé do concreto em `pe`: espinha com
+    degrau maciço, pe (a viga passa pelo fundo do degrau no começo dele); espinha sem espelho, pe − h (a placa assenta
+    pela aresta de trás); balanço, pe + e + d (d acima do topo de cada degrau no começo dele)."""
+    if tipo(e) == "Espinha de peixe":
+        return pe if com_espelho(e) else pe - espessura_do_degrau(e)
+    return pe + float(e.espelho) + float(getattr(e, "posicao_degraus", 0.0) or 0.0)
+
+
+def topo_da_viga_no_patamar(e, pe: float) -> float | None:
+    """m (K.10n2): cota do trecho horizontal do topo da viga sob o patamar (topo dele t_pat = pe + (k + 1)·e): na
+    espinha o fundo da laje do patamar (t_pat − t_p); no balanço d acima do topo dele (t_pat + d), como nos degraus.
+    None sem patamar. D-275, decidida em 14/11/2026."""
+    k = indice_do_patamar(e)
+    if k is None:
+        return None
+    t_pat = pe + (k + 1) * float(e.espelho)
+    if tipo(e) == "Espinha de peixe":
+        return t_pat - espessura_do_patamar(e)
+    return t_pat + float(getattr(e, "posicao_degraus", 0.0) or 0.0)
 
 
 def ajuste_do_piso(e) -> float | None:
@@ -372,15 +412,35 @@ def perfil_da_lisa(e, pe: float = 0.0) -> list[tuple[float, float]]:
     return limpo[:-1] if math.dist(limpo[0], limpo[-1]) <= 1e-9 else limpo
 
 
+def _cantos_do_topo(e, topo0: float) -> tuple[list[tuple[float, float]], float | None]:
+    """K.9b8/K.10l/K.10n2: cantos (s, z) do topo da viga inclinada, sem o desnível manual, e a cota do trecho do
+    patamar (None sem patamar). Topo na poligonal (s_k, topo0 + k·e); sob o patamar horizontal
+    (`topo_da_viga_no_patamar`, com o pé tirado de topo0), subindo ou descendo na vertical até a reta do lance."""
+    esp = float(e.espelho)
+    s_k = inicios_dos_pisos(e)
+    z_pat = topo_da_viga_no_patamar(e, topo0 - (topo_da_viga_no_pe(e, 0.0)))
+    cantos = []
+    for i0, i1, _u, patamar in trechos_da_linha(e):
+        cantos.append((s_k[i0], topo0 + i0 * esp))
+        if patamar and z_pat is not None:
+            cantos += [(s_k[i0], z_pat), (s_k[i1], z_pat)]
+        cantos.append((s_k[i1], topo0 + i1 * esp))
+    return [q for i, q in enumerate(cantos) if i == 0 or math.dist(q, cantos[i - 1]) > 1e-9], z_pat
+
+
+def topo_da_viga(e, topo0: float) -> list[tuple[float, float]]:
+    """K.10d1: a linha do topo da viga inclinada, (s, z) do pé ao topo, com o desnível manual (K.10m)."""
+    return [(s, z - desnivel_da_viga(e, s)) for s, z in _cantos_do_topo(e, topo0)[0]]
+
+
 def perfil_da_viga(e, topo0: float) -> list[tuple[float, float]]:
     """K.9b8/K.10l: perfil (s, z) da viga inclinada da espinha e do balanço: topo na poligonal (s_k, topo0 + k·e),
     fundo a h_v na perpendicular (`altura_da_viga`) de cada trecho."""
     hv, esp = altura_da_viga(e), float(e.espelho)
-    s_k = inicios_dos_pisos(e)
-    topo = [(s, topo0 + k * esp) for k, s in enumerate(s_k)]
-    bordas = [s_k[i1] for _i0, i1, _u, _p in trechos_da_linha(e)][:-1]
-    cantos = [topo[0]] + [q for q in topo[1:-1] if any(abs(q[0] - b) <= 1e-9 for b in bordas)] + [topo[-1]]
-    perfil = fundo_da_linha(e, topo0, lambda u: hv * u) + cantos[::-1]
+    # K.10n2: sob o patamar o fundo é horizontal, h_v abaixo do topo (trecho reto)
+    cantos, z_pat = _cantos_do_topo(e, topo0)
+    vp = None if z_pat is None else topo0 + (indice_do_patamar(e) + 1) * esp - z_pat + hv
+    perfil = fundo_da_linha(e, topo0, lambda u: hv * u, vp) + cantos[::-1]
     # K.10m (pedido de 13/11/2026 14h40): desnível manual da viga no início e no fim (m, positivo para baixo, como o
     # desnível das vigas), linear ao longo da linha: z − d0 − (d1 − d0)·s/L. É um cisalhamento vertical: a altura
     # vertical e a área do perfil (o volume) não mudam
@@ -734,3 +794,106 @@ def validar_apoios_escada(edificio, e, base: str) -> list:
         if tipo != a.tipo:
             p.append(Problema(ERRO, f"{ba}.tipo", f"{nome}: o apoio {getattr(obj, 'nome', '')} é {tipo}, não {a.tipo}."))
     return p
+
+
+# --------------------------------------------------------------------------------------- K.10d1: a viga do balanço
+
+
+@dataclass(frozen=True)
+class VigaInclinada:
+    """K.10d1 (pedido do Eng. Rodrigo de 13/11/2026 12h34; contrato com a frente de Análise, 14/11/2026): a viga
+    inclinada da escada em balanço como barra do modelo, numa ocorrência da planta.
+
+    - `vertices`: (x, y, z) em m, no eixo da viga em planta e na cota absoluta do TOPO da seção, do pé ao topo (o
+      pórtico desce h/2 por offset, como nas outras vigas). Com patamar, o trecho dele é horizontal e as pontas dele
+      podem ter um salto vertical (dois vértices de mesmo x, y): elo rígido, sem carga;
+    - `b`, `h`: m, a altura efetiva (`altura_da_viga`, na perpendicular à rampa);
+    - `pilar_inicio` e `pilar_fim`: ids dos pilares dos apoios Início e Fim; `vertices[0]` e `vertices[-1]` são os
+      pontos de chegada a eles;
+    - `cargas[caso]`: um vetor global (qx, qy, qz) em kN/m de eixo por trecho entre vértices consecutivos (o peso
+      próprio da viga, γ·b·h por metro de eixo, mais os degraus, o patamar e as cargas lançadas);
+    - `excentricas[caso]`: a parte de `cargas` aplicada fora do eixo, no meio da largura dos degraus (tudo menos o peso
+      da viga); `braco` (m) é a distância do eixo a essa linha, medida em planta na direção `normal` (unitária,
+      perpendicular ao eixo, à esquerda da subida). A torção distribuída é m_t = q·braco (frente de Análise).
+    Hipótese (a mesma do K.9b2, D-115): degraus, patamar e cargas lançadas uniformes em planta ao longo da linha de
+    subida (total ÷ L por metro em projeção); por metro de eixo inclinado, × (comprimento em planta ÷ comprimento real)
+    do trecho. O total é exato; com patamar mais grosso que os degraus a distribuição é aproximada (o excesso do
+    patamar se espalha pelo lance). O peso da viga, γ·b·h por metro de eixo, passa um pouco o volume exato do perfil
+    nos cantos do patamar (+0,17 % no caso do K.10n2): a favor da segurança.
+    Sinal: `braco` é medido do eixo para a carga na direção `normal` (−t com a viga à esquerda), o oposto de
+    `analitico.escadas.PontaEscada.braco_torcao` (+t com a viga à esquerda)."""
+    escada_id: str
+    nome: str
+    pavimento_id: str
+    ocorrencia: int
+    vertices: tuple[tuple[float, float, float], ...]
+    b: float
+    h: float
+    pilar_inicio: str
+    pilar_fim: str
+    braco: float
+    normal: tuple[float, float]
+    cargas: dict[str, tuple[tuple[float, float, float], ...]]
+    excentricas: dict[str, tuple[tuple[float, float, float], ...]]
+
+
+def viga_inclinada(edificio, escada, pavimento_id: str, ocorrencia: int, gama: float = 25.0) -> VigaInclinada | None:
+    """K.10d1: a viga da escada em balanço na ocorrência, para o pórtico e a grelha (`VigaInclinada`). `gama` (kN/m³)
+    é o peso específico do concreto armado do projeto (o chamador passa `cargas.somatorios.peso_especifico`). None se a
+    escada não é em balanço, se falta pilar no apoio Início ou Fim (a Central já acusa o C-10), se a ocorrência não
+    existe ou se a geometria é inválida (a validação acusa)."""
+    from estructo.cargas.somatorios import CASO_DA_NATUREZA, _validas
+    from estructo.modelo import pavimento_tipo as pt
+    r = pt.ler(escada, pavimento_id, ocorrencia)
+    if tipo(r) != "Balanço":
+        return None
+    existentes = {p.id for p in edificio.pilares}
+    pilares: dict[str, str] = {}
+    for a in getattr(r, "apoios", None) or ():
+        if a.tipo == "Pilar" and a.extremo in ("Início", "Fim") and a.elemento_id in existentes:
+            pilares.setdefault(a.extremo, a.elemento_id)
+    if set(pilares) != {"Início", "Fim"}:
+        return None
+    cota = next((i.cota for i in edificio.instancias_de(pavimento_id) if i.indice == ocorrencia), None)
+    if cota is None:
+        return None
+    try:
+        L = comprimento(r)
+        faixa = faixa_da_viga(r)
+        ux, uy = direcao(r)
+        pe = cota - float(r.desnivel_inicio) + deslocamento_do_concreto(r)
+        topo = topo_da_viga(r, topo_da_viga_no_pe(r, pe))
+        b, h = float(r.viga_b), altura_da_viga(r)
+        placas = gama * (volume(r) - volume_da_viga(r))
+        lancadas: dict[str, float] = {}
+        for c in _validas(r):
+            caso = CASO_DA_NATUREZA[c.natureza]
+            lancadas[caso] = lancadas.get(caso, 0.0) + float(c.valor) * area_projetada(r)
+    except (TypeError, ValueError, ZeroDivisionError, IndexError, AttributeError):
+        return None
+    if not (L > 0 and faixa is not None and all(math.isfinite(z) for _s, z in topo)):
+        return None
+    t = sum(faixa) / 2                                # o eixo da viga, à esquerda da subida
+    (x0, y0) = (float(r.pontos[0][0]), float(r.pontos[0][1]))
+    vertices = tuple((x0 + ux * s_ - uy * t, y0 + uy * s_ + ux * t, z) for s_, z in topo)
+    trechos = []                                      # (comprimento em planta, comprimento real) de cada trecho
+    for (s0, z0), (s1, z1) in zip(topo, topo[1:]):
+        trechos.append((s1 - s0, math.hypot(s1 - s0, z1 - z0)))
+
+    def por_metro(total_em_planta: float, com_viga: bool) -> tuple[tuple[float, float, float], ...]:
+        saida = []
+        for lh, l3 in trechos:
+            if lh <= 1e-9 or l3 <= 1e-9:              # salto vertical sob a ponta do patamar: elo rígido, sem carga
+                saida.append((0.0, 0.0, 0.0))
+                continue
+            q = total_em_planta / L * lh / l3 + (gama * b * h if com_viga else 0.0)
+            saida.append((0.0, 0.0, -q))
+        return tuple(saida)
+    cargas = {"PP": por_metro(placas, True)}
+    excentricas = {"PP": por_metro(placas, False)}
+    for caso, total in lancadas.items():
+        if caso == "PP":
+            continue
+        cargas[caso] = excentricas[caso] = por_metro(total, False)
+    return VigaInclinada(escada.id, r.nome, pavimento_id, ocorrencia, vertices, b, h, pilares["Início"],
+                         pilares["Fim"], -t, (-uy, ux), cargas, excentricas)

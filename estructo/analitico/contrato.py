@@ -11,9 +11,10 @@ import json
 from dataclasses import asdict, dataclass, field, replace
 from typing import Any
 
-VERSAO_ESQUEMA = 8       # 2: cargas nas barras (K.4b2), diafragma (K.2d); 3: cargas concentradas (S.3a); 4: mola G7 (S.2b2b-4);
+VERSAO_ESQUEMA = 9       # 2: cargas nas barras (K.4b2), diafragma (K.2d); 3: cargas concentradas (S.3a); 4: mola G7 (S.2b2b-4);
                          # 5: fator do módulo no material (D-261); 6: carga distribuída parcial (S.3e, D-184);
-                         # 7: trecho flexível da ligação viga–pilar (S.3f, P1); 8: cascas e cargas de superfície (S.7b1)
+                         # 7: trecho flexível da ligação viga–pilar (S.3f, P1); 8: cascas e cargas de superfície (S.7b1);
+                         # 9: apoio elástico da casca (S.7b2)
 GLS = ("UX", "UY", "UZ", "RX", "RY", "RZ")
 TODOS_GL = (True,) * 6
 CASAS = 9                 # arredondamento no JSON canônico e nos IDs (nm em m)
@@ -211,6 +212,7 @@ class CascaAnalitica:
     modificadores: tuple[tuple[str, tuple[float, float]], ...]
     origem: tuple[OrigemAnalitica, ...]
     trabalho: str = "parede"
+    apoio_elastico: tuple[float, float] = (0.0, 0.0)     # S.7b2: (kh, kv) de Winkler, kN/m³ (base do muro no solo)
 
 
 @dataclass(frozen=True)

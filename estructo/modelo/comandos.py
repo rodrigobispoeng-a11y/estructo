@@ -36,8 +36,10 @@ LISTAS = {"Pilar": "pilares", "Viga": "vigas", "Laje": "lajes", "Abertura": "abe
           "ObjetoVolumetria": "volumetria",   # N.1: sólidos de volumetria (sem caráter estrutural)
           "Escada": "escadas",           # K.9b: lances de escada
           "BlocoEstacas": "blocos",      # Q.2b: blocos sobre estacas
-          "Muro": "muros"}               # P.6c1: muros de arrimo em L
-DO_EDIFICIO = ("Pilar", "Eixo")      # tipos guardados no edifício, não no pavimento
+          "Muro": "muros",               # P.6c1: muros de arrimo em L
+          "DocumentoDesenho": "documentos",   # P.7a (D-262): documentos do detalhamento no projeto
+          "VistaFolha": "vistas_folha"}       # P.7a: vistas dos documentos nas folhas
+DO_EDIFICIO = ("Pilar", "Eixo", "DocumentoDesenho", "VistaFolha")   # tipos guardados no edifício, não no pavimento
 
 
 class ComandoRecusado(ValueError):
@@ -496,7 +498,8 @@ def elos_da_cadeia_travada(edificio, pav_id: str, cota) -> list:
 
 
 # Pedido de 11/11/2026 19h20: no modo fôrmas (Ctrl+P), a edição de anotação é livre; só a modelagem fica restrita.
-TIPOS_ANOTACAO = frozenset({"DesenhoPlanta", "Eixo"})      # textos, cotas, linhas, símbolos, legendas; eixos de locação
+TIPOS_ANOTACAO = frozenset({"DesenhoPlanta", "Eixo",          # textos, cotas, linhas, símbolos, legendas; eixos de locação
+                            "DocumentoDesenho", "VistaFolha"})  # P.7c: documentos e folhas são documentação
 CAMPOS_ANOTACAO = frozenset({"deslocamento_titulo", "deslocamento_dimensao", "titulo_invertido", "ponto_titulo",
                              "deslocamento_texto", "angulo_texto",    # títulos dos elementos e texto do furo
                              "marcas_nivel"})                         # marcas de nível da laje
@@ -665,6 +668,21 @@ def estender(edificio, ids: Iterable[str], caixa, dx: float, dy: float, paviment
     return Diferenca(f"Estender {len(alterados)} elemento(s)", edificio.id, alterados=tuple(alterados))
 
 
+def apoios_da_copia(apoios, mapa: dict[str, str], manter: Iterable[str] = ()) -> list:
+    """K.10c: apoios da cópia de uma escada. O apoio copiado junto passa à cópia dele (id novo); o de `manter` (na
+    cópia de planta, o pilar que chega à planta de cima) continua; os outros saem: a cópia está em outro lugar e não se
+    apoia no elemento que ficou (a consistência acusa a escada sem apoio, C-09 e C-10)."""
+    manter = set(manter)
+    saida = []
+    for a in apoios or ():
+        i = getattr(a, "elemento_id", None)
+        if i in mapa:
+            saida.append(dataclasses_replace(a, elemento_id=mapa[i]))
+        elif i in manter:
+            saida.append(dataclasses_replace(a))
+    return saida
+
+
 def copiar(edificio, ids: Iterable[str], dx: float, dy: float,
            nomear: Callable[[Any, list[str]], str] | None = None) -> Diferenca:
     """Cópias transladadas, com IDs novos. Relações entre elementos copiados juntos passam para as
@@ -697,6 +715,8 @@ def copiar(edificio, ids: Iterable[str], dx: float, dy: float,
         _excecoes_junto(novo, lambda o: _transladar(o, dx, dy))
         if isinstance(novo, el.Viga):
             novo.apoios = [mapa.get(i, i) for i in novo.apoios]
+        elif isinstance(novo, el.Escada):
+            novo.apoios = apoios_da_copia(novo.apoios, mapa)         # K.10c
         elif isinstance(novo, el.Laje):
             novo.vigas_contorno = [mapa.get(i, i) for i in novo.vigas_contorno]
         elif isinstance(novo, el.Abertura):
@@ -1244,6 +1264,9 @@ def _espelhar_objeto(obj: Any, a, b) -> None:
         obj.contorno = [ponto(p) for p in obj.contorno]
     elif isinstance(obj, (el.FechamentoBordo, el.Eixo, el.Escada)):     # K.9b1: a escada mantém pé → topo
         obj.pontos = [ponto(p) for p in obj.pontos]
+        if isinstance(obj, el.Escada) and obj.lado_viga in el.LADOS_VIGA_ESCADA:
+            # K.10c: com pé → topo mantido, o espelho troca a esquerda e a direita (a viga do balanço vai junto)
+            obj.lado_viga = "Direito" if obj.lado_viga == "Esquerdo" else "Esquerdo"
     elif isinstance(obj, Muro):        # P.6c1: o espelho troca esquerda e direita; o aterro vai junto com a linha
         obj.pontos = [ponto(p) for p in obj.pontos]
         obj.lado_aterro = "Direito" if obj.lado_aterro == "Esquerdo" else "Esquerdo"
@@ -1951,7 +1974,7 @@ class Historico:
 
 
 def _containers(edificio) -> list[list]:
-    listas = [edificio.pilares, edificio.eixos]
+    listas = [getattr(edificio, LISTAS[t]) for t in DO_EDIFICIO]      # pilares, eixos, documentos e vistas (P.7a)
     for pav in edificio.pavimentos:
         listas += [pav.vigas, pav.lajes, pav.aberturas, pav.bordos, pav.desenhos, pav.furos_viga, pav.volumetria,
                    pav.escadas, pav.blocos, pav.muros]
@@ -2022,6 +2045,8 @@ def copiar_planta(edificio, pavimento_id: str, grupos: Iterable[str]) -> Diferen
     # pilares que existem na planta de cima depois da cópia (a cota amarrada a eles continua amarrada)
     # (o que sobe da planta de cima e o que morre nela; a âncora tem de existir lá)
     from estructo.desenho.cotas import mapa_de_ancoras
+    pilares_no_destino = {p.id for p in edificio.pilares
+                          if destino.id in {x.id for x in el.plantas_do_pilar(edificio, p)}}
     no_destino = set(mapa_de_ancoras(edificio, destino)) if any(
         d.ancoras for t, d in objetos if t == "DesenhoPlanta") else set()
     for tipo, obj in objetos:
@@ -2038,6 +2063,9 @@ def copiar_planta(edificio, pavimento_id: str, grupos: Iterable[str]) -> Diferen
             novo.pontos = [tuple(q) for q in _pontos_atuais_da_cota(edificio, origem.id, novo)]
         if isinstance(novo, el.Viga):
             novo.apoios = [mapa.get(i, i) for i in novo.apoios]
+        elif isinstance(novo, el.Escada):
+            # K.10c: o apoio copiado junto passa à cópia; o pilar que chega à planta de cima continua; o resto sai
+            novo.apoios = apoios_da_copia(novo.apoios, mapa, pilares_no_destino)
         elif isinstance(novo, el.Laje):
             novo.vigas_contorno = [mapa.get(i, i) for i in novo.vigas_contorno]
         elif isinstance(novo, el.Abertura):

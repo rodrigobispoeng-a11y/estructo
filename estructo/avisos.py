@@ -112,6 +112,23 @@ class Central:
         return c
 
 
+def marcadores_da_central(central: "Central", pavimento_ids=None) -> list:
+    """P.13b: os erros e avisos da Central com lugar na planta (`pavimento_id` e `ponto`) no formato dos marcadores da
+    consistência (`modelo.consistencia_planta.Marcador`: "erro" vermelho, "aviso" âmbar), para a planta e o 3D. Os da
+    própria consistência ficam de fora (a planta já os marca pela consistência, J.6). `pavimento_ids` limita às plantas
+    de um edifício (None: todas)."""
+    from estructo.modelo.consistencia_planta import Marcador
+    saida = []
+    for a in central.avisos():
+        if a.origem == CONSISTENCIA or a.pavimento_id is None or a.ponto is None:
+            continue
+        if pavimento_ids is not None and a.pavimento_id not in pavimento_ids:
+            continue
+        saida.append(Marcador(a.codigo, "aviso" if a.gravidade == AVISO else "erro", a.mensagem, a.pavimento_id,
+                              (float(a.ponto[0]), float(a.ponto[1])), (a.elemento_id,) if a.elemento_id else ()))
+    return saida
+
+
 # --- conversores das verificações que já existem --------------------------------------------------------------------
 def avisos_de_consistencia(edificio) -> list[Aviso]:
     """As regras C-01 a C-11 da planta (`modelo.consistencia_planta`) no formato da Central: o erro da consistência é
@@ -161,3 +178,60 @@ def avisos_das_escadas(projeto, edificio) -> list[Aviso]:
 
 def _cm(v: float) -> str:
     return f"{v * 100:.1f}".replace(".", ",")
+
+
+# --- P.13c: a Central montada pelo Processar ------------------------------------------------------------------------
+ENCHIMENTOS = "enchimentos"
+# frentes que só olham o modelo (entram sempre) e frentes que dependem do resultado do cálculo (entram quando o
+# processamento traz o resultado delas). Função por caminho: a frente que ainda não chegou à main fica de fora.
+FRENTES_DO_MODELO = ((CONSISTENCIA, "estructo.avisos", "avisos_de_consistencia"),
+                     (ESCADAS, "estructo.avisos", "avisos_das_escadas"),
+                     (ENCHIMENTOS, "estructo.modelo.enchimentos", "avisos_de_enchimentos"))
+FRENTES_COM_RESULTADO = ((VIGAS, "estructo.vigas.central", "avisos_de_vigas"),
+                         (PILARES, "estructo.pilares.avisos", "avisos_de_pilares"),
+                         (FUNDACOES, "estructo.fundacoes.blocos.central", "avisos_de_blocos"),
+                         (ANALISE, "estructo.analitico.central", "avisos_de_analise"))
+
+
+def _funcao(modulo: str, nome: str):
+    import importlib
+    try:
+        return getattr(importlib.import_module(modulo), nome)
+    except ModuleNotFoundError as erro:
+        # só a frente que ainda não existe nesta versão fica de fora; um import quebrado dentro dela aparece
+        if erro.name and (modulo == erro.name or modulo.startswith(erro.name + ".")):
+            return None
+        raise
+
+
+def montar_central(projeto, edificio, resultados: dict | None = None, central: "Central | None" = None) -> "Central":
+    """P.13c: refaz a Central do edifício. As frentes do modelo (consistência, conforto das escadas, enchimentos)
+    entram sempre; as que dependem do cálculo (vigas, pilares, fundações, análise) entram com `resultados[origem]` (o formato de
+    cada uma está em `docs/interface/CENTRAL-AVISOS.md`). Sem o resultado de uma frente, a lista anterior dela fica
+    como estava (é a do último processamento). Uma frente que não existe nesta versão fica de fora."""
+    central = Central() if central is None else central
+    resultados = resultados or {}
+    for origem, modulo, nome in FRENTES_DO_MODELO:
+        f = _funcao(modulo, nome)
+        if f is None:
+            continue
+        lista = f(edificio) if origem == CONSISTENCIA else (f(projeto, edificio, None) if origem == ENCHIMENTOS
+                                                            else f(projeto, edificio))
+        central.registrar(origem, lista)
+    for origem, modulo, nome in FRENTES_COM_RESULTADO:
+        if origem not in resultados:
+            continue
+        f = _funcao(modulo, nome)
+        if f is not None:
+            central.registrar(origem, f(projeto, edificio, resultados[origem]))
+    return central
+
+
+def gravar_no_registro(registro, central: "Central") -> None:
+    """P.13c: a Central vai para o registro do processamento do edifício (`RegistroProcessamento.avisos`), salvo
+    com o projeto; `central_do_registro` a lê de volta."""
+    registro.avisos = central.para_dicionario()
+
+
+def central_do_registro(registro) -> "Central":
+    return Central.de_dicionario(getattr(registro, "avisos", None) or {})

@@ -12,7 +12,7 @@ from dataclasses import fields
 from PySide6.QtCore import QLocale
 from PySide6.QtGui import QUndoCommand
 from PySide6.QtWidgets import (
-    QCheckBox, QComboBox, QDialog, QDoubleSpinBox, QFormLayout, QGridLayout, QGroupBox, QLabel, QSpinBox,
+    QCheckBox, QComboBox, QDialog, QDoubleSpinBox, QFormLayout, QGridLayout, QGroupBox, QLabel, QLineEdit, QSpinBox,
     QVBoxLayout, QWidget,
 )
 
@@ -37,6 +37,12 @@ ROTULOS = {
     "acrescimo_peso": "Acréscimo no peso", "so_resumo": "Só o resumo (sem a relação)",
     "comprimento_unitario": "Comprimento unitário por bitola", "representar_curvatura":
     "Representar a curvatura das armaduras", "acrescimo_peso_protensao": "Acréscimo no peso do aço de protensão",
+    "altura_texto_carimbo": "Altura do texto", "altura_titulo_carimbo": "Altura do título",
+    "disciplina_codigo": "Disciplina no código", "modelo_codigo": "Modelo do código da folha",
+    "reservar_notas": "Reservar a coluna de notas (acima do carimbo)", "largura_notas": "Largura das notas",
+    "reservar_corte": "Reservar o corte esquemático (à esquerda do carimbo)", "largura_corte": "Largura do corte",
+    "altura_corte": "Altura do corte", "reservar_detalhes_tipicos": "Reservar a faixa de detalhes típicos (no pé)",
+    "altura_detalhes_tipicos": "Altura dos detalhes típicos",
 }
 OPCOES = {"formato": FORMATOS_FOLHA, "formato_caderno": FORMATOS_FOLHA, "ordenacao": ORDENACOES,
           "tipo_relacao": TIPOS_RELACAO, "apresentacao_resumo": APRESENTACOES_RESUMO}
@@ -48,6 +54,9 @@ GRUPOS = (
                         "relacao_por_prancha")),
     ("Resumo do aço", ("apresentacao_resumo", "acrescimo_peso", "so_resumo", "comprimento_unitario")),
     ("Representação e protensão", ("representar_curvatura", "acrescimo_peso_protensao")),
+    ("Carimbo (provisório)", ("altura_texto_carimbo", "altura_titulo_carimbo", "disciplina_codigo", "modelo_codigo")),
+    ("Áreas reservadas da folha", ("reservar_notas", "largura_notas", "reservar_corte", "largura_corte",
+                                   "altura_corte", "reservar_detalhes_tipicos", "altura_detalhes_tipicos")),
 )
 
 
@@ -101,6 +110,8 @@ class JanelaCriteriosPranchas(QDialog):
         self.barra.aplicar.connect(self.accept)
         self.barra.cancelar.connect(self.reject)
         self.campos["caderno"].toggled.connect(lambda *_: self._atualizar())
+        for chave in ("reservar_notas", "reservar_corte", "reservar_detalhes_tipicos"):
+            self.campos[chave].toggled.connect(lambda *_: self._atualizar())
         self._atualizar()
 
     def _criar_campo(self, chave: str, tipo: str, valor) -> QWidget:
@@ -113,6 +124,12 @@ class JanelaCriteriosPranchas(QDialog):
             campo = QCheckBox(ROTULOS[chave])
             campo.setChecked(valor)
             campo.toggled.connect(lambda *_: self._atualizar())
+        elif tipo == "str":
+            campo = QLineEdit(valor)
+            if chave == "modelo_codigo":
+                campo.setToolTip("Campos: {disciplina}, {pavimento} (sigla), {numero}, {total} e {formato}; "
+                                 "{numero:02d} escreve o número com dois dígitos.")
+            campo.textChanged.connect(lambda *_: self._atualizar())
         elif tipo == "int":
             campo = QSpinBox()
             campo.setRange(1, 999)
@@ -126,6 +143,7 @@ class JanelaCriteriosPranchas(QDialog):
             campo.setDecimals(1)
             campo.setLocale(QLocale(QLocale.Language.Portuguese, QLocale.Country.Brazil))   # vírgula decimal
             campo.setSuffix(" %" if chave.startswith("acrescimo") else " mm")
+            campo.setSingleStep(0.5 if "carimbo" in chave else 1.0)
             campo.setValue(valor)
             campo.valueChanged.connect(lambda *_: self._atualizar())
         campo.setObjectName(f"campo_{chave}")
@@ -140,6 +158,8 @@ class JanelaCriteriosPranchas(QDialog):
                 valores[chave] = campo.isChecked()
             elif isinstance(campo, QSpinBox):
                 valores[chave] = campo.value()
+            elif isinstance(campo, QLineEdit):
+                valores[chave] = campo.text()
             else:
                 valores[chave] = round(campo.value(), 1)
         return CriteriosPranchas(**valores)
@@ -151,6 +171,10 @@ class JanelaCriteriosPranchas(QDialog):
         caderno = self.campos["caderno"].isChecked()
         for chave in ("formato_caderno", "permitir_reducao_escala"):
             self.campos[chave].setEnabled(caderno)
+        for chave, medidas in (("reservar_notas", ("largura_notas",)), ("reservar_corte", ("largura_corte", "altura_corte")),
+                               ("reservar_detalhes_tipicos", ("altura_detalhes_tipicos",))):
+            for medida in medidas:
+                self.campos[medida].setEnabled(self.campos[chave].isChecked())
         erros = validar_criterios_pranchas(self.criterios())
         alterado = self.alterado()
         self.barra.botao_aplicar.setEnabled(alterado and not erros)

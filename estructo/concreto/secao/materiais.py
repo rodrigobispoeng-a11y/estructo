@@ -15,6 +15,7 @@ PERFIL_2014 = "NBR 6118:2014"
 # Diagramas do concreto
 DIAGRAMA_ELU = "elu"                    # 0,85·ηc·fcd (8.2.10.1; 17.2.2 e)
 DIAGRAMA_SEGUNDA_ORDEM = "segunda_ordem"  # 15.3.1: curva com 1,10·fcd; hipótese D-223 (ver abaixo)
+DIAGRAMA_ESTADIO_II = "estadio_ii"      # serviço, estádio II: σc = Ec·εc na compressão, zero na tração (17.3.3.2)
 
 
 def eps_c2(fck: float) -> float:
@@ -65,12 +66,15 @@ class Concreto:
     norma: str = PERFIL_2023
     diagrama: str = DIAGRAMA_ELU
     fluencia: float = 0.0         # φef: só no diagrama de 2ª ordem, alonga as deformações por (1 + φef) (U.7b2)
+    modulo_linear: float = 0.0    # MPa: Ec do diagrama linear do estádio II (U.12f3; 17.3.3.2: Es/αe com αe = 15)
 
     def __post_init__(self) -> None:
         if not 20.0 <= self.fck <= 90.0:
             raise ValueError(f"fck fora das classes C20 a C90 da NBR 6118 (8.2.1): {self.fck} MPa")
-        if self.diagrama not in (DIAGRAMA_ELU, DIAGRAMA_SEGUNDA_ORDEM):
+        if self.diagrama not in (DIAGRAMA_ELU, DIAGRAMA_SEGUNDA_ORDEM, DIAGRAMA_ESTADIO_II):
             raise ValueError(f"diagrama desconhecido: {self.diagrama}")
+        if self.diagrama == DIAGRAMA_ESTADIO_II and self.modulo_linear <= 0.0:
+            raise ValueError("o diagrama do estádio II precisa do módulo do concreto (modulo_linear > 0)")
         if self.fluencia < 0.0:
             raise ValueError("φef não pode ser negativo")
         if self.fluencia > 0.0 and self.diagrama != DIAGRAMA_SEGUNDA_ORDEM:
@@ -105,15 +109,21 @@ class Concreto:
 
     def quebras(self) -> tuple[float, ...]:
         """Deformações em que a expressão da tensão muda (para integrar por trechos)."""
+        if self.diagrama == DIAGRAMA_ESTADIO_II:
+            return (0.0,)
         return (0.0, self.eps_c2)
 
     def tensao(self, eps):
         e = np.asarray(eps, dtype=float)
+        if self.diagrama == DIAGRAMA_ESTADIO_II:          # linear na compressão, sem tração (estádio II)
+            return self.modulo_linear * 1000.0 * np.maximum(e, 0.0)
         t = np.clip(e / self.eps_c2, 0.0, 1.0)
         return self.sigma_pico * (1.0 - (1.0 - t) ** self.n)
 
     def tangente(self, eps):
         e = np.asarray(eps, dtype=float)
+        if self.diagrama == DIAGRAMA_ESTADIO_II:
+            return np.where(e > 0.0, self.modulo_linear * 1000.0, 0.0)
         dentro = (e > 0.0) & (e < self.eps_c2)
         t = np.clip(e / self.eps_c2, 0.0, 1.0)
         return np.where(dentro, self.sigma_pico * self.n / self.eps_c2 * (1.0 - t) ** (self.n - 1.0), 0.0)

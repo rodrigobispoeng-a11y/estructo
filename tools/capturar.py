@@ -28,6 +28,11 @@ def criar(nome: str):
         comb = os.environ.get("ESTRUCTO_COMB_PILAR")     # índice da combinação mostrada
         if comb:
             tela.combinacao.setCurrentIndex(int(comb))
+        modo = os.environ.get("ESTRUCTO_MODO_3D")        # U.12g: "1" combinação com os planos N-Mx e N-My
+        if modo:
+            tela.modo_3d.setCurrentIndex(int(modo))
+            for k in ("plano_nmx", "plano_nmy"):
+                tela.camadas[k].setChecked(modo == "1")
         mapa = os.environ.get("ESTRUCTO_MAPA_PILAR")     # índice do mapa de cores (critério de Pilares)
         if mapa:
             tela.mapa_cores.setCurrentIndex(int(mapa))
@@ -59,6 +64,39 @@ def criar(nome: str):
             getattr(tela, campo).definir_valor(v)
         tela.recalcular()
         tela.resize(1300, 900)
+        return tela
+    if nome == "calculadora_pilar_mistas":     # U.10b2b: cantos com bitola maior (critério com 1 salto)
+        from dataclasses import replace
+
+        from estructo_ui.janelas.calculadora_pilar import JanelaCalculadoraPilar
+        tela = JanelaCalculadoraPilar(perfil="TQS")
+        tela.opcoes = replace(tela.opcoes, saltos_canto=1)
+        for campo, v in (("n", 900.0), ("mx_topo", -120.0), ("my_topo", 10.0), ("mx_base", 60.0),
+                         ("my_base", -5.0), ("vy", 40.0)):
+            getattr(tela, campo).definir_valor(v)
+        tela.recalcular()
+        tela.resize(1300, 900)
+        return tela
+    if nome == "secao_obliqua":                 # U.12f1: seção circular 50 cm com 13 φ 20 (calculadora de seção)
+        from estructo_ui.janelas.secao_obliqua import JanelaSecaoObliqua
+        tela = JanelaSecaoObliqua(perfil="TQS")
+        tela.forma.setCurrentIndex(tela.forma.findData(os.environ.get("ESTRUCTO_FORMA_SECAO", "circular")))
+        tela.diametro.definir_valor(0.50)
+        tela.cobrimento.definir_valor(0.045)
+        tela.bitola.setCurrentIndex(tela.bitola.findData(20.0))
+        tela.estribo.setCurrentIndex(tela.estribo.findData(6.3))
+        tela.nb.setValue(13)
+        tela.nsd.definir_valor(1000.0)
+        tela.msdx.definir_valor(250.0)
+        tela.msdy.definir_valor(80.0)
+        tela.recalcular()
+        tela.n_serv.definir_valor(700.0)       # U.12f3: esforços de serviço
+        tela.mx_serv.definir_valor(170.0)
+        tela.my_serv.definir_valor(50.0)
+        # U.12f2: "1" diagrama N, M, 1/r; U.12f3: "2" tensões em serviço
+        tela.abas.setCurrentIndex(int(os.environ.get("ESTRUCTO_ABA_SECAO", "0")))
+        tela.atualizar_interacao()
+        tela.resize(1500, 950)
         return tela
     if nome == "bloco":                         # Q.8a: visualizador do bloco isolado com o exemplo de 4 estacas
         from estructo_ui.blocos.visualizador import exemplo
@@ -1131,6 +1169,8 @@ def main() -> None:
         from estructo_ui.blocos.vista3d_bloco import Vista3DBloco
         from PySide6.QtGui import QPainter as _Pintor
         for v3 in tela.findChildren(Vista3DBloco):
+            if not v3.isVisibleTo(tela):              # U.12f2: vista 3D em aba escondida não entra na captura
+                continue
             pintor = _Pintor(imagem)
             pintor.drawImage(v3.mapTo(tela, v3.rect().topLeft()), v3.imagem(v3.width(), v3.height()))
             pintor.end()

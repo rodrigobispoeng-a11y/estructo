@@ -21,7 +21,10 @@ FAIXAS = {
     "margem_esquerda": (0.0, 50.0), "margem_demais": (0.0, 50.0),
     "espacamento_horizontal": (0.0, 200.0), "espacamento_vertical": (0.0, 200.0),
     "acrescimo_peso": (0.0, 50.0), "acrescimo_peso_protensao": (0.0, 50.0),
+    "altura_texto_carimbo": (1.0, 10.0), "altura_titulo_carimbo": (1.0, 15.0),
 }
+# P.7b: campos que o modelo do código da folha pode usar (`modelo_codigo`, formatação do Python)
+CAMPOS_CODIGO = {"disciplina": "EST", "pavimento": "TER", "numero": 1, "total": 1, "formato": "A1"}
 
 
 @dataclass
@@ -56,6 +59,12 @@ class CriteriosPranchas:
     comprimento_unitario: bool = False
     representar_curvatura: bool = True
     acrescimo_peso_protensao: float = 0.0  # % sobre o peso do aço de protensão
+    # carimbo provisório por campos (P.7b, D-263): alturas de texto em mm de papel e o código da folha. O código segue
+    # a nomenclatura do escritório só nas siglas dos pavimentos (D-23); o resto do modelo é hipótese (DUVIDAS D-342)
+    altura_texto_carimbo: float = 2.5     # mm, valores das células
+    altura_titulo_carimbo: float = 3.5    # mm, título da folha
+    disciplina_codigo: str = "EST"
+    modelo_codigo: str = "{disciplina}-{pavimento}-{numero:02d}"
 
 
 def _numero(v) -> bool:
@@ -79,6 +88,15 @@ def validar_criterios_pranchas(c: CriteriosPranchas) -> list[tuple[str, str]]:
     for f in fields(c):
         if f.type in ("bool", bool) and not isinstance(getattr(c, f.name), bool):
             erros.append((f.name, f"{f.name.replace('_', ' ')} deve ser sim ou não."))
+    for campo in ("disciplina_codigo", "modelo_codigo"):
+        if not isinstance(getattr(c, campo), str) or not getattr(c, campo).strip():
+            erros.append((campo, f"{campo.replace('_', ' ')} não pode ficar vazio."))
+    if isinstance(c.modelo_codigo, str) and c.modelo_codigo.strip():
+        try:
+            c.modelo_codigo.format(**CAMPOS_CODIGO)
+        except (KeyError, IndexError, ValueError, AttributeError):
+            erros.append(("modelo_codigo", "modelo do código usa campo desconhecido (use {disciplina}, {pavimento}, "
+                                           "{numero}, {total} e {formato})."))
     if not erros and c.largura_campo_pecas > c.largura_selo:
         erros.append(("largura_campo_pecas", "o campo \"Peças detalhadas\" não cabe na largura do selo."))
     if not erros and c.caderno and FORMATOS_FOLHA.index(c.formato_caderno) <= FORMATOS_FOLHA.index(c.formato):

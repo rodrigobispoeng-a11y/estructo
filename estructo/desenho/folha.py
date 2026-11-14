@@ -127,6 +127,7 @@ def problemas_da_folha(edificio, folha, criterios=None) -> list[str]:
     """Avisos de montagem da folha (não bloqueiam): vista fora da moldura ou sobre o carimbo, vistas sobrepostas."""
     docs = {d.id: d for d in edificio.documentos}
     p = papel(folha.formato, criterios)
+    relacao = caixa_da_relacao(edificio, folha, criterios)
     caixas = []
     saida = []
     for v in vistas_da_folha(edificio, folha.id):
@@ -136,6 +137,8 @@ def problemas_da_folha(edificio, folha, criterios=None) -> list[str]:
         invadidos = onde_cai(r, p)
         if invadidos:
             saida.append(f"{v.nome or 'Vista'} na folha {folha.titulo}: {', '.join(invadidos)}.")
+        if relacao is not None and _cruza(r, relacao):
+            saida.append(f"{v.nome or 'Vista'} sobrepõe a relação do aço na folha {folha.titulo}.")
         for nome, outra in caixas:
             if _cruza(r, outra):
                 saida.append(f"{v.nome or 'Vista'} sobrepõe {nome} na folha {folha.titulo}.")
@@ -143,14 +146,23 @@ def problemas_da_folha(edificio, folha, criterios=None) -> list[str]:
     return saida
 
 
+def caixa_da_relacao(edificio, folha, criterios=None) -> Retangulo | None:
+    """P.7d: o retângulo (mm) da relação e do resumo do aço da folha (None sem ferro)."""
+    from estructo.desenho import relacao_prancha as rp
+    d = rp.desenho(edificio, folha, criterios)
+    return rp.caixa(d) if d is not None else None
+
+
 def vistas_da_folha(edificio, folha_id: str) -> list[VistaFolha]:
     return [v for v in edificio.vistas_folha if v.folha_id == folha_id]
 
 
-def lugar_livre(edificio, folha, largura: float, altura: float, criterios=None) -> tuple[float, float] | None:
+def lugar_livre(edificio, folha, largura: float, altura: float, criterios=None,
+                evitar=()) -> tuple[float, float] | None:
     """Canto inferior esquerdo (mm) do primeiro lugar livre para um retângulo de largura × altura, varrendo a área
     útil de cima para baixo e da esquerda para a direita, com o espaçamento dos critérios entre as vistas (a
-    montagem automática pelos critérios é a P.7e). None se não couber."""
+    montagem automática pelos critérios é a P.7e). `evitar`: retângulos a mais tratados como ocupados (a P.7e passa
+    a relação do aço já crescida com a vista nova). None se não couber."""
     from estructo.modelo.pranchas import CriteriosPranchas
     c = criterios or CriteriosPranchas()
     p = papel(folha.formato, c)
@@ -161,6 +173,14 @@ def lugar_livre(edificio, folha, largura: float, altura: float, criterios=None) 
         if r is not None:
             ocupados.append((r[0] - c.espacamento_horizontal, r[1] - c.espacamento_vertical,
                              r[2] + c.espacamento_horizontal, r[3] + c.espacamento_vertical))
+    relacao = caixa_da_relacao(edificio, folha, criterios)
+    if relacao is not None:       # P.7d/P.7e: a relação do aço e a coluna dela abaixo, onde ela cresce
+        from estructo.desenho import relacao_prancha as rp
+        col = rp.coluna(folha, criterios)
+        ocupados.append((relacao[0] - c.espacamento_horizontal, col[1], col[2], relacao[3] + c.espacamento_vertical))
+    for r in evitar:
+        ocupados.append((r[0] - c.espacamento_horizontal, r[1] - c.espacamento_vertical,
+                         r[2] + c.espacamento_horizontal, r[3] + c.espacamento_vertical))
     x0, y0, x1, y1 = p.moldura
     passo = 5.0
     y = y1 - altura

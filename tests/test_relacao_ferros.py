@@ -93,35 +93,33 @@ def test_ferro_sem_problema_nao_avisa():
 
 
 # --- desenho da tabela, em Romans -----------------------------------------------------------------------------------
-def test_desenho_da_tabela_textos_em_romans_e_alturas_do_padrao():
+def test_desenho_da_tabela_textos_em_romans_e_alturas_do_modelo():
+    from estructo.desenho import tabela_aco as ta
     doc = _doc(_reto(qtd=3), _estribo())
-    rep = rf.desenho_tabela(rf.tabela(doc, "V1"), (0.0, 0.0), escala=50)
+    rep = ta.desenho_tabela([("V1", rf.tabela(doc, "V1"))], (0.0, 0.0), escala=50)
     assert all(t.fonte == "Romans" for t in rep.textos)
     mm = 50 / 1000.0
-    cab = [t for t in rep.textos if t.texto in rf.CABECALHO_TABELA]
-    assert len(cab) == len(rf.CABECALHO_TABELA)
-    assert all(t.altura_texto == 2.5 for t in cab)                     # cabeçalho 2,5 mm (7.1)
-    corpo = [t for t in rep.textos if t not in cab]
-    assert all(t.altura_texto == 2.0 for t in corpo)                    # texto 2,0 mm (7.1)
-    linhas = {}
-    for t in corpo:
-        linhas.setdefault(round(t.pontos[0][1], 9), []).append(t)
-    conteudo = [[t.texto for t in sorted(v, key=lambda t: t.pontos[0][0])]
-                for _, v in sorted(linhas.items(), reverse=True)]
-    assert conteudo == [["50A", "1", "10", "3", "200", "600"], ["60A", "2", "5", "10", "122", "1220"]]
-    # a grade fecha a largura da soma das colunas, em mm de papel na escala
-    x = [p[0] for pr in rep.linhas for p in pr.pontos]
-    assert max(x) - min(x) == pytest.approx(sum(rf.LARGURAS_TABELA_MM) * mm)
-    assert min(x) == pytest.approx(0.0) and max(p[1] for pr in rep.linhas for p in pr.pontos) == pytest.approx(0.0)
-
-
-def test_desenho_do_resumo_fecha_com_total_e_perdas():
-    doc = _doc(_reto(qtd=3), _estribo())
-    rep = rf.desenho_resumo(rf.resumo(doc, "V1"), (0.0, 0.0), escala=50)
     textos = [t.texto for t in rep.textos]
-    # 50A ø10: 6,00 m × 0,6165 × 1,075 = 3,98 kgf → 4; 60A ø5: 12,20 m × 0,1541 × 1,075 = 2,02 → 2
-    assert "Peso Total 50A = 4 kgf" in textos and "Peso Total 60A = 2 kgf" in textos
-    assert "Pesos com perdas de 7,5 %" in textos
+    assert textos[:11] == ["AÇO", "POS", "BIT", "QUANT", "COMPRIMENTO", "UNIT", "TOTAL", "mm", "cm", "cm", "V1"]
+    assert [t.altura_texto for t in rep.textos[:11]] == [2.5] * 7 + [2.0] * 3 + [2.5]   # modelo: 2,5 e 2,0 mm
+    assert textos[11:] == ["50A", "1", "10", "3", "200", "600", "60A", "2", "5", "10", "122", "1220"]
+    assert all(t.altura_texto == 2.0 for t in rep.textos[11:])
+    # a grade: 110 mm de largura; cabeçalho 13,12 + título 4,38 + 2 × 3,5 = 24,5 mm de altura
+    x = [p[0] for pr in rep.linhas for p in pr.pontos]
+    y = [p[1] for pr in rep.linhas for p in pr.pontos]
+    assert max(x) - min(x) == pytest.approx(110.0 * mm) and min(y) == pytest.approx(-24.5 * mm)
+    assert min(x) == pytest.approx(0.0) and max(y) == pytest.approx(0.0)
+
+
+def test_desenho_do_resumo_fecha_com_os_totais_por_aco():
+    from estructo.desenho import tabela_aco as ta
+    doc = _doc(_reto(qtd=3), _estribo())
+    rep = ta.desenho_resumo(rf.resumo(doc, "V1"), (0.0, 0.0), escala=50)
+    textos = [t.texto for t in rep.textos]
+    # 50A ø10: 6,00 m × 0,6165 × 1,075 = 3,98 kgf → 4; 60A ø5: 12,20 m × 0,1541 × 1,075 = 2,02 → 2. Bitola
+    # crescente (ø5 antes de ø10) e os totais na ordem em que os aços aparecem, como no modelo
+    assert textos[8:] == ["60A", "5", "12", "2", "50A", "10", "6", "4", "Peso Total        60A =", "2 kgf",
+                          "Peso Total        50A =", "4 kgf"]
     assert all(t.fonte == "Romans" for t in rep.textos)
 
 

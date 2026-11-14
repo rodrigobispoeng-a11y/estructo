@@ -77,7 +77,11 @@ def test_caso_comparativo_s1_do_sapatacalc(tmp_path):
     assert d["Geometria SAP-TEXTOS"].so_no_app == ["(227.1, 16.0) (227.1, 181.8)", "(16.0, -280.5) (181.8, -280.5)"]
     assert d["Geometria do Estructo"].so_no_estructo == [
         "N221-Distribui_o_e_cotas: (225.8, 16.0) (225.8, 160.0)", "N221-Distribui_o_e_cotas: (16.0, -277.0) (160.0, -277.0)"]
-    assert d["Textos"].so_no_app == ["Envoltória das combinações de cálculo: C2."] and not d["Textos"].so_no_estructo
+    # tabela e resumo no modelo do escritório (pedido do Eng. Rodrigo de 14/11/2026 para todos os elementos): bitola
+    # com ponto e «Peso Total <aço> =» num texto só, como no modelo; o app escreve 12,5 e separa «Peso Total» e «50A =»
+    assert d["Textos"].so_no_app == ["12,5", "12,5", "12,5", "50A =", "Envoltória das combinações de cálculo: C2.",
+                                     "Peso Total"]
+    assert d["Textos"].so_no_estructo == ["12.5", "12.5", "12.5", "Peso Total 50A ="]
     # planta no mesmo lugar; corte A-A 3,5 cm acima e B-B 1,3 cm à esquerda; croquis deslocados (não comparado)
     desl = {t for _, t in r.deslocamentos}
     assert (0.0, 0.0) in desl and any(t == pytest.approx((0.0, 3.5)) for t in desl)

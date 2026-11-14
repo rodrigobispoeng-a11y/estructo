@@ -116,3 +116,16 @@ def test_janela_abre_a_folha_e_desfaz(qtbot):
     assert ed.vistas_folha == [] and aba.vista.itens_vista == {}           # desfazer redesenha a folha
     j.alternar_plotagem()                                                  # no estado fôrmas a folha também edita
     assert aba.inserir_documento() and len(ed.vistas_folha) == 1
+
+
+def test_montar_automaticamente_na_aba(aba):
+    s2, s10 = _doc("S10"), _doc("S2")
+    aba.hist.executar(fl.documento_no_projeto(aba.ed, s2))
+    aba.hist.executar(fl.documento_no_projeto(aba.ed, s10))
+    aba.vista.redesenhar()
+    assert aba.montar_automaticamente()
+    nomes = {d.id: d.nome for d in aba.ed.documentos}
+    assert [(nomes[v.documento_id], v.posicao) for v in aba.vista.vistas()] == [
+        ("S1", pytest.approx((25.0, 564.0))), ("S2", pytest.approx((85.0, 564.0))),
+        ("S10", pytest.approx((145.0, 564.0)))]
+    assert not aba.montar_automaticamente() and "Nenhum documento novo" in aba.avisos.text()

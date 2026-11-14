@@ -1,0 +1,245 @@
+"""P.6i2: lançar a sapata (Fundações › Sapata e Associar pilares) e a viga alavanca (Fundações › Viga alavanca).
+
+Fluxo como o do bloco (Q.2b2): a janela pede o tipo (isolada, de divisa, associada), as medidas da base (abas iguais
+ou B × L), o lado da divisa e as alturas h1/h0, com a prévia em planta; "Aplicar" passa à planta, que pede o pilar ou os
+pilares; Enter ou o botão direito inserem. A base é montada pelo domínio (`modelo.sapatas.sapata_sob_pilares`, prévia
+pela mesma `contorno_local`) e entra no modelo pelo comando `criar`, com desfazer. A tela não calcula.
+"""
+from __future__ import annotations
+
+from PySide6.QtCore import QPointF, QRectF, Qt
+from PySide6.QtGui import QColor, QPainter, QPen, QPolygonF
+from PySide6.QtWidgets import (
+    QComboBox, QDialog, QDialogButtonBox, QDoubleSpinBox, QFormLayout, QHBoxLayout, QLabel, QVBoxLayout, QWidget)
+
+from estructo.modelo import sapatas as sp
+from estructo.modelo.elementos import TIPOS_SAPATA
+from estructo_ui.tema import CORES
+
+# pilar de referência da prévia quando os pilares ainda não foram escolhidos (só para desenhar)
+PILAR_REFERENCIA = [(-0.10, -0.25), (0.10, -0.25), (0.10, 0.25), (-0.10, 0.25)]
+MODOS = (("aba", "Abas iguais"), ("dimensoes", "B × L"))
+
+
+def _m(valor: float) -> str:
+    return f"{valor:.2f}".replace(".", ",")
+
+
+def _campo(minimo: float, maximo: float, valor: float, sufixo: str = " m", passo: float = 0.05) -> QDoubleSpinBox:
+    campo = QDoubleSpinBox()
+    campo.setRange(minimo, maximo)
+    campo.setDecimals(2)
+    campo.setSingleStep(passo)
+    campo.setValue(valor)
+    campo.setSuffix(sufixo)
+    return campo
+
+
+class PreviaSapata(QWidget):
+    """Prévia em planta (sistema local): a base, as seções dos pilares e as cotas B e L. Base inválida mostra o motivo."""
+
+    MARGEM = 46
+
+    def __init__(self, parent: QWidget | None = None) -> None:
+        super().__init__(parent)
+        self.contorno: list[tuple[float, float]] = []
+        self.secoes: list[list[tuple[float, float]]] = []
+        self.motivo = ""
+        self.lado_divisa = ""
+        self.setMinimumSize(260, 260)
+
+    def mostrar(self, contorno, secoes, motivo: str = "", lado_divisa: str = "") -> None:
+        self.contorno, self.secoes, self.motivo, self.lado_divisa = list(contorno), list(secoes), motivo, lado_divisa
+        self.update()
+
+    def medidas(self) -> tuple[float, float]:
+        xs, ys = [q[0] for q in self.contorno], [q[1] for q in self.contorno]
+        return (max(xs) - min(xs), max(ys) - min(ys)) if xs else (0.0, 0.0)
+
+    def paintEvent(self, _evento) -> None:  # noqa: N802 (nome do Qt)
+        pintor = QPainter(self)
+        pintor.setRenderHint(QPainter.RenderHint.Antialiasing)
+        pintor.fillRect(self.rect(), QColor(CORES.fundo_vista))
+        texto = QColor(CORES.texto)
+        if not self.contorno:
+            pintor.setPen(QColor(CORES.texto_secundario))
+            pintor.drawText(self.rect().adjusted(12, 12, -12, -12), Qt.AlignmentFlag.AlignCenter | Qt.TextFlag.TextWordWrap,
+                            self.motivo or "Sem base")
+            return
+        pts = self.contorno + [q for s in self.secoes for q in s]
+        xs, ys = [q[0] for q in pts], [q[1] for q in pts]
+        x0, x1, y0, y1 = min(xs), max(xs), min(ys), max(ys)
+        m = self.MARGEM
+        esc = min((self.width() - 2 * m) / max(x1 - x0, 1e-6), (self.height() - 2 * m) / max(y1 - y0, 1e-6))
+        cx, cy, xm, ym = self.width() / 2, self.height() / 2, (x0 + x1) / 2, (y0 + y1) / 2
+
+        def T(x, y):
+            return QPointF(cx + (x - xm) * esc, cy - (y - ym) * esc)
+        pintor.setPen(QPen(texto, 1.6))
+        pintor.setBrush(QColor(CORES.fundo_campo_somente_leitura))
+        pintor.drawPolygon(QPolygonF([T(x, y) for x, y in self.contorno]))
+        pintor.setBrush(QColor(CORES.borda_forte))
+        pintor.setPen(QPen(texto, 1.2))
+        for s in self.secoes:
+            pintor.drawPolygon(QPolygonF([T(x, y) for x, y in s]))
+        cor = QColor(CORES.texto_secundario)
+        bx0, bx1 = min(q[0] for q in self.contorno), max(q[0] for q in self.contorno)
+        by0, by1 = min(q[1] for q in self.contorno), max(q[1] for q in self.contorno)
+        pintor.setPen(QPen(cor, 1))
+        p, q = T(bx0, by0) + QPointF(0, 16), T(bx1, by0) + QPointF(0, 16)
+        pintor.drawLine(p, q)
+        pintor.drawText(QRectF(p.x(), p.y(), q.x() - p.x(), 16), Qt.AlignmentFlag.AlignHCenter, f"B = {_m(bx1 - bx0)}")
+        p, q = T(bx0, by0) - QPointF(16, 0), T(bx0, by1) - QPointF(16, 0)
+        pintor.drawLine(p, q)
+        pintor.save()
+        pintor.translate((p + q) / 2)
+        pintor.rotate(-90)
+        pintor.drawText(QRectF(-50, -18, 100, 16), Qt.AlignmentFlag.AlignHCenter, f"L = {_m(by1 - by0)}")
+        pintor.restore()
+        if self.lado_divisa:                              # a linha da divisa, tracejada, fora da base
+            pintor.setPen(QPen(QColor(CORES.vermelho), 1.4, Qt.PenStyle.DashLine))
+            linha = {"Esquerda": (T(bx0, by0) + QPointF(-4, 12), T(bx0, by1) + QPointF(-4, -12)),
+                     "Direita": (T(bx1, by0) + QPointF(4, 12), T(bx1, by1) + QPointF(4, -12)),
+                     "Abaixo": (T(bx0, by0) + QPointF(-12, 4), T(bx1, by0) + QPointF(12, 4)),
+                     "Acima": (T(bx0, by1) + QPointF(-12, -4), T(bx1, by1) + QPointF(12, -4))}[self.lado_divisa]
+            pintor.drawLine(*linha)
+        if self.motivo:
+            pintor.setPen(QColor(CORES.vermelho))
+            pintor.drawText(QRectF(6, 4, self.width() - 12, 18), Qt.AlignmentFlag.AlignLeft, self.motivo)
+
+
+class DialogoSapata(QDialog):
+    """Medidas da sapata. `pilares`: [(nome, seção local)] já escolhidos (Associar pilares), ou vazio (a planta pede os
+    pilares depois); `tipo_fixo`: "Associada" no Associar pilares; `anteriores`: os `valores()` do último lançamento."""
+
+    def __init__(self, anteriores: dict | None = None, parent: QWidget | None = None, pilares=(),
+                 tipo_fixo: str = "") -> None:
+        super().__init__(parent)
+        v = dict(anteriores or {})
+        self.setWindowTitle("Sapata")
+        self.secoes = [list(s) for _n, s in pilares] if pilares else [list(PILAR_REFERENCIA)]
+        col = QVBoxLayout(self)
+        form = QFormLayout()
+        if pilares:
+            rotulo = QLabel(", ".join(n for n, _s in pilares))
+            rotulo.setWordWrap(True)
+            form.addRow("Pilares", rotulo)
+        self.tipo = QComboBox()
+        for t in TIPOS_SAPATA:
+            self.tipo.addItem(t, t)
+        self.tipo.setCurrentIndex(max(self.tipo.findData(tipo_fixo or v.get("tipo", "Isolada")), 0))
+        if tipo_fixo:
+            self.tipo.setEnabled(False)
+        else:                                              # sem pilares escolhidos, a associada vem do Associar pilares
+            self.tipo.setToolTip("A associada também pode ser lançada por Fundações › Associar pilares")
+        self.lado = QComboBox()
+        for lado in sp.LADOS_DIVISA:
+            self.lado.addItem(lado, lado)
+        self.lado.setCurrentIndex(max(self.lado.findData(v.get("lado_divisa", "Esquerda")), 0))
+        self.lado.setToolTip("Lado da divisa no eixo do pilar (x local = eixo b do pilar): a face da sapata fica na face "
+                             "do pilar")
+        self.modo = QComboBox()
+        for chave, nome in MODOS:
+            self.modo.addItem(nome, chave)
+        self.modo.setCurrentIndex(max(self.modo.findData(v.get("modo", "aba")), 0))
+        self.aba = _campo(0.0, 5.0, v.get("aba", 0.40))
+        self.aba.setToolTip("Da face do pilar (ou da envoltória dos pilares) à borda da sapata, em todos os lados")
+        self.b = _campo(0.10, 20.0, v.get("b", 1.20))
+        self.b.setToolTip("Dimensão da base no eixo x local (o b do pilar)")
+        self.l = _campo(0.10, 20.0, v.get("l", 1.50))
+        self.h1 = _campo(0.20, 5.0, v.get("altura", 0.60))
+        self.h1.setToolTip("Altura total, no centro (h1)")
+        self.h0 = _campo(0.10, 5.0, v.get("altura_borda", 0.25))
+        self.h0.setToolTip("Altura na borda (h0); igual a h1: sapata reta")
+        form.addRow("Tipo", self.tipo)
+        form.addRow("Lado da divisa", self.lado)
+        form.addRow("Base", self.modo)
+        form.addRow("Aba", self.aba)
+        form.addRow("B (x)", self.b)
+        form.addRow("L (y)", self.l)
+        form.addRow("h1 (centro)", self.h1)
+        form.addRow("h0 (borda)", self.h0)
+        self._form = form
+        linha = QHBoxLayout()
+        linha.addLayout(form)
+        self.previa = PreviaSapata()
+        linha.addWidget(self.previa, 1)
+        col.addLayout(linha)
+        nota = QLabel("Ao aplicar, a sapata é inserida sob os pilares, com origem no centro deles." if pilares else
+                      "Ao aplicar, selecione na planta o pilar (ou os pilares da associada) e tecle Enter ou o botão "
+                      "direito. A prévia usa um pilar 20 × 50 de referência.")
+        nota.setWordWrap(True)
+        nota.setObjectName("textoSecundario")
+        col.addWidget(nota)
+        self.botoes = QDialogButtonBox(QDialogButtonBox.StandardButton.Ok | QDialogButtonBox.StandardButton.Cancel)
+        self.botoes.button(QDialogButtonBox.StandardButton.Ok).setText("Aplicar")
+        self.botoes.accepted.connect(self.accept)
+        self.botoes.rejected.connect(self.reject)
+        col.addWidget(self.botoes)
+        for sinal in (self.tipo.currentIndexChanged, self.lado.currentIndexChanged, self.modo.currentIndexChanged,
+                      self.aba.valueChanged, self.b.valueChanged, self.l.valueChanged, self.h1.valueChanged,
+                      self.h0.valueChanged):
+            sinal.connect(self._atualizar)
+        self._atualizar()
+
+    def _atualizar(self, *_args) -> None:
+        divisa = self.tipo.currentData() == "Divisa"
+        por_aba = self.modo.currentData() == "aba"
+        for campo, ativo in ((self.lado, divisa), (self.aba, por_aba), (self.b, not por_aba), (self.l, not por_aba)):
+            campo.setEnabled(ativo)
+        v = self.valores()
+        motivo = ""
+        try:
+            contorno = sp.contorno_local(v["tipo"], self.secoes, v["aba"] if por_aba else None,
+                                         None if por_aba else (v["b"], v["l"]), v["lado_divisa"])
+        except ValueError as erro:
+            contorno, motivo = [], str(erro)
+        if not motivo and v["altura_borda"] > v["altura"]:
+            motivo = "h0 maior que h1"
+        self.previa.mostrar(contorno, self.secoes, motivo, v["lado_divisa"] if divisa else "")
+        self.botoes.button(QDialogButtonBox.StandardButton.Ok).setEnabled(not motivo)
+
+    def valores(self) -> dict:
+        """As escolhas da janela (serializáveis), guardadas para o próximo lançamento."""
+        return {"tipo": self.tipo.currentData(), "modo": self.modo.currentData(), "aba": self.aba.value(),
+                "b": self.b.value(), "l": self.l.value(), "lado_divisa": self.lado.currentData(),
+                "altura": self.h1.value(), "altura_borda": self.h0.value()}
+
+
+def montar_sapata(valores: dict, edificio, pavimento_id: str, ids_pilares, nome: str, tipo: str | None = None):
+    """Sapata do domínio com as escolhas da janela sob os pilares escolhidos na planta (ValueError com o motivo)."""
+    por_aba = valores.get("modo", "aba") == "aba"
+    return sp.sapata_sob_pilares(edificio, pavimento_id, list(ids_pilares), tipo or valores["tipo"],
+                                 aba=valores["aba"] if por_aba else None,
+                                 dimensoes=None if por_aba else (valores["b"], valores["l"]),
+                                 lado_divisa=valores.get("lado_divisa", "Esquerda"), altura=valores["altura"],
+                                 altura_borda=valores["altura_borda"], nome=nome)
+
+
+class DialogoVigaAlavanca(QDialog):
+    """Seção da viga alavanca antes de escolher a sapata de divisa e o equilíbrio na planta."""
+
+    def __init__(self, anteriores: dict | None = None, parent: QWidget | None = None) -> None:
+        super().__init__(parent)
+        v = dict(anteriores or {})
+        self.setWindowTitle("Viga alavanca")
+        col = QVBoxLayout(self)
+        form = QFormLayout()
+        self.b = _campo(0.10, 2.0, v.get("b", 0.25))
+        self.h = _campo(0.20, 5.0, v.get("h", 0.60))
+        form.addRow("Largura b", self.b)
+        form.addRow("Altura h", self.h)
+        col.addLayout(form)
+        nota = QLabel("Ao aplicar, selecione na planta a sapata de divisa e o equilíbrio (outra sapata ou um pilar) e "
+                      "tecle Enter ou o botão direito.")
+        nota.setWordWrap(True)
+        nota.setObjectName("textoSecundario")
+        col.addWidget(nota)
+        botoes = QDialogButtonBox(QDialogButtonBox.StandardButton.Ok | QDialogButtonBox.StandardButton.Cancel)
+        botoes.button(QDialogButtonBox.StandardButton.Ok).setText("Aplicar")
+        botoes.accepted.connect(self.accept)
+        botoes.rejected.connect(self.reject)
+        col.addWidget(botoes)
+
+    def valores(self) -> dict:
+        return {"b": self.b.value(), "h": self.h.value()}

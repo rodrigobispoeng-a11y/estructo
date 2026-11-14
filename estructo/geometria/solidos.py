@@ -519,6 +519,55 @@ def solidos_da_escada(edificio, escada, pavimento_id: str) -> list[Prisma]:
     return saida
 
 
+def solidos_da_sapata(edificio, sapata, pavimento_id: str) -> list[Prisma]:
+    """P.6i3a: a sapata como malha fechada (`modelo.sapatas.malha_da_sapata`: reta ou chanfrada até a plataforma), do
+    topo na cota da planta − desnível até o fundo (h1 abaixo), em cada ocorrência da planta."""
+    from estructo.modelo import pavimento_tipo as pt
+    from estructo.modelo import sapatas as sp
+    saida: list[Prisma] = []
+    for inst in _instancias(edificio, pavimento_id):
+        r = pt.ler(sapata, pavimento_id, inst.indice)
+        try:
+            topo = sp.cota_do_topo(r, inst.cota)
+            vert, tris, ares = sp.malha_da_sapata(edificio, pavimento_id, r, topo)
+            contorno = _anti_horario(sp.contorno_na_planta(r))
+            volume = sp.volume_da_sapata(edificio, pavimento_id, r)
+        except (TypeError, ValueError, ZeroDivisionError, IndexError):
+            continue
+        zs = [v[2] for v in vert]
+        saida.append(SolidoMalha(f"{sapata.id}:{pavimento_id}:{inst.indice}", sapata.id, "Sapata", pavimento_id,
+                                 inst.indice, contorno, (), min(zs), max(zs), True, tuple(vert), tuple(tris),
+                                 tuple(ares), (0.72, 0.72, 0.72), 1.0, volume))
+    return saida
+
+
+def solidos_da_viga_alavanca(edificio, va, pavimento_id: str) -> list[Prisma]:
+    """P.6i3a: a viga alavanca como prisma b × h no eixo do pilar da divisa ao equilíbrio
+    (`sapatas.eixo_da_viga_alavanca`), topo na cota da planta − desnível."""
+    from estructo.modelo import pavimento_tipo as pt
+    from estructo.modelo import sapatas as sp
+    pav = next((p for p in edificio.pavimentos if p.id == pavimento_id), None)
+    saida: list[Prisma] = []
+    if pav is None:
+        return saida
+    for inst in _instancias(edificio, pavimento_id):
+        r = pt.ler(va, pavimento_id, inst.indice)
+        try:
+            eixo = sp.eixo_da_viga_alavanca(edificio, pav, r)
+            if eixo is None:
+                continue
+            (ax, ay), (bx, by) = eixo
+            comp = math.hypot(bx - ax, by - ay)
+            nx, ny = -(by - ay) / comp * float(r.b) / 2, (bx - ax) / comp * float(r.b) / 2
+            topo = inst.cota - float(r.desnivel_topo)
+            contorno = _anti_horario(((ax + nx, ay + ny), (ax - nx, ay - ny), (bx - nx, by - ny), (bx + nx, by + ny)))
+        except (TypeError, ValueError, ZeroDivisionError):
+            continue
+        saida.append(Prisma(f"{va.id}:{pavimento_id}:{inst.indice}", va.id, "VigaAlavanca", pavimento_id,
+                            inst.indice, contorno, (), topo - float(r.h), topo))
+    return saida
+
+
 COMPRIMENTO_ESTACA_VISTA = 1.0     # m: estaca sem comprimento informado aparece com este toco, só na vista
 
 
@@ -627,6 +676,12 @@ def solidos_do_elemento(edificio, ident: str) -> list[Prisma]:
         for m in getattr(pav, "muros", ()):
             if m.id == ident:
                 return solidos_do_muro(edificio, m, pav.id)
+        for sap in getattr(pav, "sapatas", ()):            # P.6i3a
+            if sap.id == ident:
+                return solidos_da_sapata(edificio, sap, pav.id)
+        for va in getattr(pav, "vigas_alavanca", ()):
+            if va.id == ident:
+                return solidos_da_viga_alavanca(edificio, va, pav.id)
     return []
 
 
@@ -719,4 +774,8 @@ def solidos_do_edificio(edificio) -> dict[str, list[Prisma]]:
             saida[b.id] = solidos_do_bloco(edificio, b, pav.id)
         for m in getattr(pav, "muros", ()):              # P.6c1
             saida[m.id] = solidos_do_muro(edificio, m, pav.id)
+        for sap in getattr(pav, "sapatas", ()):          # P.6i3a
+            saida[sap.id] = solidos_da_sapata(edificio, sap, pav.id)
+        for va in getattr(pav, "vigas_alavanca", ()):
+            saida[va.id] = solidos_da_viga_alavanca(edificio, va, pav.id)
     return saida

@@ -8,7 +8,7 @@ edifício do TQS). Regras (D-98):
   usa a seção da planta seguinte (ou, se o pilar falta nela, a da mais próxima abaixo); posição e ângulo do pilar
   vêm da seção do primeiro lance. Planta repetida: todos os lances dela usam a seção da planta de cima (aviso se a
   da própria planta, que vale para os lances de dentro da repetição, for outra). Nasce na planta do `NAS`; morre na planta abaixo da do `MOR`.
-  Blocos de fundação (`FUNDACAO`) ficam fora (o pilar nasce "Pilar, bloco, sapata ou tubulão" com a HFUN como
+  Blocos de fundação (`FUNDACAO`) ficam fora (o pilar nasce "Vinculado no solo" (D-276) com a HFUN como
   altura da fundação).
 - Viga: o eixo pelos nós do LDF; o Estructo tem uma seção por viga, então a viga com seção variável é dividida onde
   a seção muda (V2, V2-2, ...), com aviso. `AV<n>` (apoia na viga V<n>) vira apoio declarado (`Viga.apoios`).
@@ -26,6 +26,7 @@ from dataclasses import dataclass, field
 
 from estructo.modelo import Edificio, Pavimento
 from estructo.geometria import poligonos as pg
+from estructo.modelo import elementos as el
 from estructo.modelo.elementos import CargaAplicada, CargaLinearLaje, LancePilar, Laje, NervuraLaje, Pilar, VazioLaje, Viga
 from estructo.modelo.formas_nervura import FormaNervura
 from estructo.unidades import KN_POR_TF
@@ -108,7 +109,9 @@ def _pilares(e: Edificio, plantas: list[PlantaTQS], avisos: list[str]) -> None:
         retangular = p1.forma == "R"
         pil = Pilar(nome, x=cx, y=cy, angulo=math.radians(p1.angulo) if retangular else 0.0,
                     forma="Retangular" if retangular else "Poligonal", insercao="Centro",
-                    nasce_em="Pilar, bloco, sapata ou tubulão" if p0.apoio else "Fundação ou solo",
+                    # D-276: o bloco do TQS não vem na importação; o pilar fica "Vinculado no solo" (sem C-05) e a
+                    # HFUN fica na altura_fundacao, para quando a fundação for lançada
+                    nasce_em=el.APOIOS_PILAR[0],
                     nasce_pavimento_id=_id_do_pavimento(e, pt0),
                     morre_pavimento_id=_id_do_pavimento(e, plantas[iu - 1]),
                     altura_fundacao=p0.altura_fundacao)

@@ -106,8 +106,9 @@ def _bloco_da_vista(dxf, v, doc, k: int, tabelas=None, criterios=None) -> str:
     return nome
 
 
-def dxf_da_folha(projeto, edificio, folha, criterios=None, tabelas=None):
-    """O documento do ezdxf com a folha montada, em mm de papel."""
+def dxf_da_folha(projeto, edificio, folha, criterios=None, tabelas=None, escala: str | None = None):
+    """O documento do ezdxf com a folha montada, em mm de papel. `escala`: o texto da escala no carimbo, quando a
+    folha não tem vistas (a planta de fôrmas, «1:50»)."""
     import ezdxf
     from ezdxf.enums import TextEntityAlignment
 
@@ -133,7 +134,10 @@ def dxf_da_folha(projeto, edificio, folha, criterios=None, tabelas=None):
 
     retangulo((0.0, 0.0, p.largura, p.altura), CAMADA_MOLDURA)
     retangulo(p.moldura, CAMADA_MOLDURA)
-    for e in cb.desenhar(p, cb.dados_do_carimbo(projeto, edificio, folha, criterios), criterios):
+    dados = cb.dados_do_carimbo(projeto, edificio, folha, criterios)
+    if escala:
+        dados["escala"] = escala
+    for e in cb.desenhar(p, dados, criterios):
         if e.tipo == "linha":
             msp.add_line(e.pontos[0], e.pontos[1], dxfattribs={"layer": CAMADA_CARIMBO})
         elif e.texto:
@@ -175,10 +179,11 @@ from ezdxf.addons.drawing.backend import BackendInterface  # noqa: E402
 class _FundoReportLab(BackendInterface):
     """Backend do `ezdxf.addons.drawing` que desenha num canvas do reportlab (unidades do DXF em mm)."""
 
-    def __init__(self, canvas, k: float, camada_ferro: str = "FERRO") -> None:
+    def __init__(self, canvas, k: float, camada_ferro: str = "FERRO", cinzas: bool = False) -> None:
         self.c = canvas
         self.k = k                                          # pontos por mm
         self.camada_ferro = camada_ferro.upper()
+        self.cinzas = cinzas                                # planta: a hachura em tom de cinza (desnível) fica cinza
         self._colorida = False
 
     # a interface do ezdxf.addons.drawing.backend.BackendInterface
@@ -189,7 +194,8 @@ class _FundoReportLab(BackendInterface):
         # só as barras (camada do ferro) e a hachura do pilar saem com cor; o resto em preto (pedido de 14/11/2026)
         camada = (properties.layer or "").upper()
         # (a hachura do pilar é a única com cor ACI própria: as outras ficam pela camada)
-        self._colorida = camada == self.camada_ferro or colorida(entity, self.camada_ferro)
+        self._colorida = camada == self.camada_ferro or colorida(entity, self.camada_ferro) or (
+            self.cinzas and entity.dxftype() == "HATCH" and _e_cinza(properties.color))
 
     def exit_entity(self, entity) -> None:
         pass
@@ -263,21 +269,119 @@ class _FundoReportLab(BackendInterface):
 
 def exportar_pdf(projeto, edificio, folha, caminho, criterios=None, tabelas=None):
     """PDF vetorial de uma página do tamanho do papel: em preto, menos as barras e a hachura do pilar, na cor delas."""
+    dxf = dxf_da_folha(projeto, edificio, folha, criterios, tabelas)
+    _pdf_do_dxf(dxf, folha, caminho, criterios)
+    return dxf
+
+
+def _e_cinza(cor: str) -> bool:
+    """«#rrggbb» com r = g = b: a retícula da plotagem (ACI 8, 9, 250–255), que na planta é o desnível."""
+    cor = (cor or "")[:7]
+    return len(cor) == 7 and cor[1:3] == cor[3:5] == cor[5:7]
+
+
+def _pdf_do_dxf(dxf, folha, caminho, criterios=None, cinzas: bool = False) -> None:
     from ezdxf.addons.drawing import Frontend, RenderContext
     from ezdxf.addons.drawing.config import ColorPolicy, Configuration
     from reportlab.pdfgen.canvas import Canvas
+
+    from estructo.modelo.pranchas import CriteriosPranchas
     p = fl.papel_da_folha(folha, criterios)
-    dxf = dxf_da_folha(projeto, edificio, folha, criterios, tabelas)
     k = 1.0 / MM_POR_PONTO
     c = Canvas(str(caminho), pagesize=(p.largura * k, p.altura * k))
     c.setTitle(f"{folha.titulo} ({folha.formato})")
     c.setCreator("Estructo")
     c.setLineCap(1)
     c.setLineJoin(1)
-    from estructo.modelo.pranchas import CriteriosPranchas
-    fundo = _FundoReportLab(c, k, (criterios or CriteriosPranchas()).camada_ferro)
+    fundo = _FundoReportLab(c, k, (criterios or CriteriosPranchas()).camada_ferro, cinzas)
     config = Configuration(color_policy=ColorPolicy.COLOR)
     Frontend(RenderContext(dxf), fundo, config=config).draw_layout(dxf.modelspace(), finalize=True)
     c.showPage()
     c.save()
-    return dxf
+
+
+# P.7l2: a planta de fôrmas na folha (PDF). Unidades do DXF da planta ($INSUNITS) → mm do modelo.
+MM_POR_UNIDADE = {4: 1.0, 5: 10.0, 6: 1000.0}
+BLOCO_PLANTA = "PLANTA_FORMAS"
+
+
+class PlantaNaoCabe(ValueError):
+    pass
+
+
+def areas_livres(faixas, reservas) -> list[tuple]:
+    """Os retângulos máximos das faixas livres fora das áreas reservadas (notas, corte, detalhes típicos): cada
+    reserva que corta um retângulo o troca pelos pedaços à esquerda, à direita, abaixo e acima dela; no fim saem os
+    contidos em outro."""
+    rets = [tuple(f) for f in faixas]
+    for r in reservas:
+        novos = []
+        for q in rets:
+            if r[0] >= q[2] or r[2] <= q[0] or r[1] >= q[3] or r[3] <= q[1]:
+                novos.append(q)
+                continue
+            for p in ((q[0], q[1], r[0], q[3]), (r[2], q[1], q[2], q[3]), (q[0], q[1], q[2], r[1]),
+                      (q[0], r[3], q[2], q[3])):
+                if p[2] - p[0] > 1e-9 and p[3] - p[1] > 1e-9:
+                    novos.append(p)
+        rets = novos
+    unicos = list(dict.fromkeys(rets))
+    return [q for q in unicos if not any(o != q and o[0] <= q[0] and o[1] <= q[1] and o[2] >= q[2] and o[3] >= q[3]
+                                         for o in unicos)]
+
+
+def escala_da_planta(largura_mm: float, altura_mm: float, papel, escala: float, criterios=None) -> tuple[int, tuple]:
+    """A escala 1:N em que a planta (largura × altura em mm do modelo) cabe numa das faixas livres do papel, com o
+    afastamento da moldura dos critérios: a da vista (`escala`) se couber; senão a usual seguinte que caiba, se os
+    critérios permitem reduzir a escala (`permitir_reducao_escala`). As áreas reservadas da folha ficam livres.
+    Devolve (N, retângulo escolhido: o de maior área entre os que cabem)."""
+    from estructo.desenho.montagem import ESCALAS_USUAIS
+    from estructo.modelo.pranchas import CriteriosPranchas
+    c = criterios or CriteriosPranchas()
+    a = c.afastamento_moldura
+    faixas = [(f[0] + a, f[1] + a, f[2] - a, f[3] - a)
+              for f in areas_livres(papel.faixas_livres, (papel.reservas or {}).values())]
+    n0 = float(escala)
+    candidatas = [n0] + ([float(e) for e in ESCALAS_USUAIS if e > n0] if c.permitir_reducao_escala else [])
+    for n in candidatas:
+        w, h = largura_mm / n, altura_mm / n
+        cabe = [f for f in faixas if w <= f[2] - f[0] + 1e-9 and h <= f[3] - f[1] + 1e-9]
+        if cabe:
+            return (int(n) if float(n).is_integer() else n), max(cabe, key=lambda f: (f[2] - f[0]) * (f[3] - f[1]))
+    raise PlantaNaoCabe(f"a planta 1:{n0:g} ({largura_mm / n0:.0f} × {altura_mm / n0:.0f} mm) não cabe na folha "
+                        f"{papel.formato}; troque o formato da folha"
+                        + ("" if c.permitir_reducao_escala else " ou permita reduzir a escala nos critérios"))
+
+
+def dxf_da_folha_planta(projeto, edificio, folha, planta, escala: float, criterios=None):
+    """A folha com a planta de fôrmas (o DXF da P.7l1, `planta`) num bloco inserido na escala 1:N, centrado na faixa
+    livre em que coube. Devolve (documento, N)."""
+    from ezdxf import bbox
+    from ezdxf.addons.importer import Importer
+    p = fl.papel_da_folha(folha, criterios)
+    mm = MM_POR_UNIDADE.get(int(planta.header.get("$INSUNITS", 5)), 10.0)
+    caixa = bbox.extents(planta.modelspace(), fast=True)
+    if not caixa.has_data:
+        raise ValueError("a planta do pavimento está vazia")
+    largura, altura = caixa.size.x * mm, caixa.size.y * mm
+    n, faixa = escala_da_planta(largura, altura, p, escala, criterios)
+    dxf = dxf_da_folha(projeto, edificio, folha, criterios, escala=f"1:{n}")
+    bloco = dxf.blocks.new(BLOCO_PLANTA)
+    imp = Importer(planta, dxf)
+    imp.import_entities(planta.modelspace(), target_layout=bloco)
+    imp.finalize()
+    s = mm / n                                              # unidades da planta → mm de papel
+    cx, cy = (faixa[0] + faixa[2]) / 2.0, (faixa[1] + faixa[3]) / 2.0
+    dxf.modelspace().add_blockref(BLOCO_PLANTA, (cx - caixa.center.x * s, cy - caixa.center.y * s),
+                                  dxfattribs={"xscale": s, "yscale": s, "layer": CAMADA_MOLDURA})
+    # tracejados: o mesmo comprimento no papel que a planta teria na escala da vista
+    dxf.header["$LTSCALE"] = float(planta.header.get("$LTSCALE", 1.0)) * n / float(escala)
+    return dxf, n
+
+
+def exportar_pdf_planta(projeto, edificio, folha, planta, escala: float, caminho, criterios=None) -> int:
+    """P.7l2: o PDF da folha de fôrmas, com a planta do pavimento (DXF da P.7l1) na escala da vista. Em preto, menos
+    as hachuras em tom de cinza (o desnível, ACI 9), que ficam cinza como na tela. Devolve N."""
+    dxf, n = dxf_da_folha_planta(projeto, edificio, folha, planta, escala, criterios)
+    _pdf_do_dxf(dxf, folha, caminho, criterios, cinzas=True)
+    return n

@@ -67,6 +67,11 @@ def validar_sapata(sapata, base: str, edificio=None, pavimento=None) -> list:
         valor = getattr(sapata, campo)
         if valor is not None and not _positivo(valor):
             p.append(Problema(ERRO, f"{base}.{campo}", f"{nome}: {rotulo} deve ser positivo (ou o do edifício)."))
+    if getattr(sapata, "tensao_admissivel", None) is not None and not _positivo(sapata.tensao_admissivel):
+        p.append(Problema(ERRO, f"{base}.tensao_admissivel", f"{nome}: tensão admissível deve ser positiva (ou vazia)."))
+    df = getattr(sapata, "profundidade", None)
+    if df is not None and not (_finito(df) and _positivo(sapata.altura) and df >= sapata.altura - 1e-9):
+        p.append(Problema(ERRO, f"{base}.profundidade", f"{nome}: a cota de apoio Df deve ser no mínimo a altura (h1)."))
     pilares = sapata.pilares if isinstance(sapata.pilares, list) else None
     if pilares is None or not all(isinstance(i, str) for i in pilares):
         p.append(Problema(ERRO, f"{base}.pilares", f"{nome}: pilares inválidos."))
@@ -407,3 +412,36 @@ def volume_da_sapata(edificio, pavimento_id: str, sapata) -> float:
         (x1, y1, z1), (x2, y2, z2), (x3, y3, z3) = vert[i], vert[j], vert[k]
         v += (x1 * (y2 * z3 - y3 * z2) - x2 * (y1 * z3 - y3 * z1) + x3 * (y1 * z2 - y2 * z1)) / 6.0
     return v
+
+
+def centroide_da_sapata(edificio, pavimento_id: str, sapata) -> tuple[float, float]:
+    """P.6i3d2: (u, v) local do centroide do volume da sapata, onde atua o peso próprio (o SapataCalc o põe no
+    centroide do volume: a plataforma fora do centro desloca a resultante). Pela malha: soma dos tetraedros com o
+    ápice na origem, volume com sinal vezes o centroide (a + b + c)/4."""
+    vert, tris, _a = malha_da_sapata(edificio, pavimento_id, sapata, 0.0)
+    v = sx = sy = 0.0
+    for i, j, k in tris:
+        (x1, y1, z1), (x2, y2, z2), (x3, y3, z3) = vert[i], vert[j], vert[k]
+        d = (x1 * (y2 * z3 - y3 * z2) - x2 * (y1 * z3 - y3 * z1) + x3 * (y1 * z2 - y2 * z1)) / 6.0
+        v += d
+        sx += d * (x1 + x2 + x3) / 4.0
+        sy += d * (y1 + y2 + y3) / 4.0
+    if abs(v) < 1e-12:
+        raise ValueError(f"{sapata.nome}: volume nulo")
+    return para_local(sapata, (sx / v, sy / v))
+
+
+def volume_do_reaterro(edificio, pavimento_id: str, sapata) -> float | None:
+    """P.6i3d2: m³ de solo entre o topo da sapata e o terreno, como o `volume_solo_acima` do SapataCalc: com Df ≥ h1,
+    Df·A − V da sapata − (Df − h1)·Σ área dos pilares (a seção do pilar acima do topo não é solo). None sem Df."""
+    df = getattr(sapata, "profundidade", None)
+    if df is None:
+        return None
+    h1 = float(sapata.altura)
+    if df < h1 - 1e-9:
+        raise ValueError(f"{sapata.nome}: a cota de apoio Df ({df:g} m) é menor que a altura da sapata ({h1:g} m)")
+    por_id = {p.id: p for p in edificio.pilares}
+    areas = sum(abs(pg.area(list(secao_do_pilar(edificio, por_id[i], pavimento_id))))
+                for i in sapata.pilares if i in por_id)
+    return max(0.0, df * abs(pg.area(list(sapata.contorno))) - volume_da_sapata(edificio, pavimento_id, sapata)
+               - max(0.0, df - h1) * areas)

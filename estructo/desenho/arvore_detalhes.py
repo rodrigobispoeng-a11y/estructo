@@ -29,6 +29,7 @@ class Detalhe:
     descricao: str          # tipo e escala, «Armadura de fundação • 1:50»
     pavimento: str          # nome do pavimento ("" no edifício)
     em_folha: bool          # já tem vista em alguma folha
+    verificacao: str = "Gerada"     # P.7j: o estado do ciclo de verificação do documento
 
 
 def pasta_do_documento(doc, pavimentos_ids=()) -> tuple[str, str]:
@@ -54,5 +55,5 @@ def detalhes_da_pasta(edificio, pasta: str, pavimento_id: str = "") -> list[Deta
             continue
         tipo = TIPOS_DOCUMENTO.get(d.tipo, ("", d.tipo))[1]
         saida.append(Detalhe(d.id, d.nome or "(sem nome)", f"{tipo} • 1:{d.escala}", nomes.get(d.pavimento_id, ""),
-                             d.id in com_vista))
+                             d.id in com_vista, d.verificacao))
     return sorted(saida, key=lambda x: (chave_natural(x.nome), x.documento_id))

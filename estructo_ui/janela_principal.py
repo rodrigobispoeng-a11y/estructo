@@ -593,6 +593,7 @@ class JanelaPrincipal(QMainWindow):
         self.itens.miniatura_de = self._miniatura_do_detalhe              # P.7i: o desenho do detalhe
         self.itens.itemEscolhido.connect(self.vista_principal.mostrar)
         self.itens.itemAberto.connect(self.abrir_editor)
+        self.itens.verificarPedido.connect(lambda alvo: self.verificar_detalhe(alvo.ref))
         self.itens.pastaEscolhida.connect(self.selecionar_na_arvore)
         return self.itens
 
@@ -5224,7 +5225,11 @@ class JanelaPrincipal(QMainWindow):
                       if getattr(doc, c) != getattr(atual, c)}
             if not campos:
                 return f"{doc.nome}: nada mudou"
-            ok = self._executar_dominio(cm.alterar(e, doc.id, **campos))
+            from estructo.desenho import verificacao as vf
+            aviso = vf.aviso_de_reedicao(e, doc.id)              # P.7j (DOC-22): verificado ou já emitido
+            if aviso and not self._confirmar_reedicao(doc.nome, aviso):
+                return ""
+            ok = self._executar_dominio(vf.alterar_detalhe(e, doc.id, **campos))
             mensagem = f"{doc.nome} atualizado no projeto" if ok else ""
         else:
             e = self._edificio_de_trabalho() or self.projeto.edificios[0]
@@ -5248,12 +5253,45 @@ class JanelaPrincipal(QMainWindow):
         doc = next((d for d in edificio.documentos if d.id == documento_id), None)
         if doc is None:
             return None
+        from estructo.desenho import verificacao as vf
         janela = JanelaDocumentoProjeto(doc, self)
-        if janela.exec() and janela.alterado():
-            from estructo.modelo import comandos as cm
-            self._executar_dominio(cm.alterar(edificio, doc.id, objetos=janela.documento().objetos))
+        if not janela.exec():
+            return janela
+        campos = {"objetos": janela.documento().objetos} if janela.alterado() else {}
+        if campos:
+            aviso = vf.aviso_de_reedicao(edificio, doc.id)          # P.7j (DOC-22)
+            if aviso and not self._confirmar_reedicao(doc.nome, aviso):
+                return janela
+        if janela.verificar_pedido and doc.verificacao != vf.VERIFICADA:
+            campos["verificacao"] = vf.VERIFICADA                     # P.7j (DOC-17): salvar e verificar
+        if campos:
+            self._executar_dominio(vf.alterar_detalhe(edificio, doc.id, **campos))
             self.redesenhar_folhas()
         return janela
+
+    def verificar_detalhe(self, documento_id: str) -> bool:
+        """P.7j (DOC-17): marca o detalhe como verificado e detalhado (menu do detalhe na pasta ou o editor). Não mexe
+        no desenho, por isso não marca folha para atualizar."""
+        from estructo.desenho import verificacao as vf
+        from estructo.modelo import comandos as cm
+        e = next((x for x in (self.projeto.edificios if self.projeto else []) if any(d.id == documento_id
+                                                                                       for d in x.documentos)), None)
+        if e is None:
+            return False
+        try:
+            ok = self._executar_dominio(vf.verificar(e, documento_id))
+        except cm.ComandoRecusado as recusa:
+            self.statusBar().showMessage(str(recusa), 5000)
+            return False
+        if ok:
+            nome = next(d.nome for d in e.documentos if d.id == documento_id)
+            self.statusBar().showMessage(f"{nome} verificado", 5000)
+        return ok
+
+    def _confirmar_reedicao(self, nome: str, aviso: str) -> bool:
+        """DOC-22: a caixa que avisa, ao salvar, que o detalhe já foi verificado ou emitido."""
+        resposta = QMessageBox.question(self, f"Salvar {nome}", f"{aviso}\n\nSalvar a edição?")
+        return resposta == QMessageBox.StandardButton.Yes
 
     def redesenhar_folhas(self) -> None:
         from estructo_ui.folha.vista_folha import AbaFolha

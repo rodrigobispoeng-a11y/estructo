@@ -87,6 +87,10 @@ def geometria(o: ObjetoDesenho):
     return None
 
 
+# P.7j: o ciclo de verificação do detalhe (PLANEJAMENTO 11.3; «aprovada» entra com o ato registrado, depois)
+ESTADOS_VERIFICACAO = ("Gerada", "Editada", "Necessita verificação", "Verificada")
+
+
 @dataclass
 class DocumentoDesenho:
     tipo: str = "detalhe_tipico"
@@ -102,6 +106,8 @@ class DocumentoDesenho:
     # P.7i (DOC-15): o pavimento do detalhe no projeto, para a árvore (pastas por pavimento e categoria); vazio = do
     # edifício (pilares, fundações, contenções) ou sem pavimento
     pavimento_id: str = ""
+    # P.7j (DOC-17, ciclo da 11.3): gerada → editada → necessita verificação → verificada (`desenho/verificacao.py`)
+    verificacao: str = "Gerada"
 
     @property
     def tabela_camadas(self) -> str:
@@ -153,6 +159,8 @@ def validar(doc: DocumentoDesenho, objetos=None) -> list[str]:
             erros.append(f"nível {n.numero}: visível e travado são sim ou não")
     if not isinstance(doc.pavimento_id, str):
         erros.append("pavimento do documento deve ser texto")
+    if doc.verificacao not in ESTADOS_VERIFICACAO:
+        erros.append(f"verificação do documento: uma de {', '.join(ESTADOS_VERIFICACAO)}")
     if not isinstance(doc.aplicacao, dict):
         erros.append("aplicação do documento deve ser um dicionário")
     elif doc.aplicacao and not (isinstance(doc.aplicacao.get("tipo"), str)

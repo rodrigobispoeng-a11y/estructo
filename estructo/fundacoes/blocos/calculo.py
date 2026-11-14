@@ -10,6 +10,7 @@ from __future__ import annotations
 from dataclasses import dataclass, replace
 
 from estructo.fundacoes.blocos import bielas as bt
+from estructo.fundacoes.blocos import comparacao as cmp
 from estructo.fundacoes.blocos import complementares as cp
 from estructo.fundacoes.blocos import envoltoria as ev
 from estructo.fundacoes.blocos import geotecnia as gt
@@ -27,6 +28,7 @@ class ResultadoCombinacao:
     nos: vn.ResultadoNos | None = None
     complementares: cp.Complementares | None = None
     erro: str | None = None                 # "bielas e tirantes: ...", "nós e ancoragem: ..." etc.
+    comparacao: cmp.Quadro | None = None    # Q.3f: R1 a R4 lado a lado (só com a rigidez das estacas informada)
 
 
 @dataclass(frozen=True)
@@ -56,15 +58,19 @@ def calcular_bloco(bloco: Bloco, combinacoes: list[Combinacao], criterios=None,
     except (ForaDoDominio, ValueError, RuntimeError) as erro:
         return ResultadoBloco(bloco, None, (), str(erro), **extra)
     saida = []
+    # Q.3f: o quadro comparativo precisa da rigidez das estacas (D-207); sem ela, R3 e R4 não se aplicam
+    compara = all(e.k_axial() is not None for e in bloco.estacas)
+    sem_tracao = frozenset(e.id for e in bloco.estacas) if crit.estacas_sem_tracao else frozenset()
     for c in combinacoes:
         if c.finalidade != ELU:
             continue
+        quadro = cmp.quadro(bloco, c.carregamento, sem_tracao) if compara else None
         so_pilares = replace(c.carregamento, com_peso_proprio=False)
         try:
             reac = crit.reacoes()(bloco, so_pilares)
             res = bt.resolver(bt.montar(bloco, so_pilares, reac, **crit.trelica(bloco)), bloco, solucao)
         except (ForaDoDominio, ValueError, RuntimeError) as erro:
-            saida.append(ResultadoCombinacao(c.nome, erro=f"bielas e tirantes: {erro}"))
+            saida.append(ResultadoCombinacao(c.nome, erro=f"bielas e tirantes: {erro}", comparacao=quadro))
             continue
         nos = compl = None
         erros = []
@@ -76,5 +82,5 @@ def calcular_bloco(bloco: Bloco, combinacoes: list[Combinacao], criterios=None,
             compl = cp.calcular(res, bloco, carga=so_pilares, **crit.complementares())
         except (ForaDoDominio, ValueError, RuntimeError) as erro:
             erros.append(f"armaduras complementares: {erro}")
-        saida.append(ResultadoCombinacao(c.nome, res, nos, compl, "; ".join(erros) or None))
+        saida.append(ResultadoCombinacao(c.nome, res, nos, compl, "; ".join(erros) or None, quadro))
     return ResultadoBloco(bloco, env, tuple(saida), None, **extra)

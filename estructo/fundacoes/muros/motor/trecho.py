@@ -1,0 +1,263 @@
+"""Construtores do trecho de muro em L (o `dict` que o motor lê), copiados de `murocalc/project.py` do MuroCalc
+(mesmo autor, commit c4b71cf de 14/11/2026), só a parte do muro em L com fundação direta: sem cortina, estacas,
+contrafortes, planta e validação do projeto. `validar` (P.6c8a) faz só o que o motor precisa, com as faixas do
+`project.validate` do app. Sem Qt."""
+import copy
+import math
+
+TOL = 1e-9
+SITUACOES_DRENAGEM = ('aterro', 'corte')
+REINFORCEMENT_POSITIONS = ('stem_soil', 'stem_free', 'base_top', 'base_bottom', 'distribution')
+ACUTE_ANGLE_MIN = 30.
+PILE_LENGTH_DEFAULT = 4.0
+PILE_DIAMETER_DEFAULT = 0.30
+H_FRONT_PADRAO = 0.40
+GAMMA_SOLO_PADRAO = 1.90 * 9.80665
+FOUNDATION_SOIL_MODES = ('sigma_adm', 'parameters')
+
+
+def new_criteria():
+    """Critérios de cálculo. FS mínimos da NBR 11682:2009 (estabilidade de encostas — estruturas de
+    contenção): tombamento 2,0; deslizamento 1,5; capacidade de carga da fundação 3,0. O número da
+    tabela/seção da norma não foi conferido no texto original: ver docs/DUVIDAS.md (D-07).
+    fs_bearing só se aplica à capacidade de carga calculada por parâmetros do solo; com σadm não
+    há FS adicional (D-06, decisão final no item 4.4).
+    e/B máximo = 1/6 (resultante no núcleo central, base inteiramente comprimida) — hipótese
+    conservadora, ver docs/DUVIDAS.md (D-02).
+    Combinações dos esforços (item 4.5, murocalc/esforcos.py, D-34): coeficientes de ponderação
+    do ELU normal da NBR 6118:2026, Tab. 11.1 (NBR 8681:2003): permanentes — peso próprio, peso do
+    solo e empuxo de terra (ação permanente direta, NBR 6118:2026, 11.3.2) — γg = 1,4
+    desfavorável / 1,0 favorável; EMPUXO DE TERRA com campo próprio `gamma_earth` = 1,4
+    desfavorável / `gamma_earth_fav` = 1,0 (NBR 6118:2026, Tab. 11.1, ações permanentes agrupadas
+    — decisão do engenheiro em 2026-10-22, D-34; o campo continua editável em Critérios, ex. 1,5
+    da NBR 8681:2003 para empuxos considerados separadamente). Arquivos antigos SEM o campo
+    recebem 1,4 (via `_merge` em `_normalize_segment`); arquivos que já gravaram um valor (ex.
+    1,5, padrão até a v0.5.0) mantêm o valor gravado — escolha salva não é sobrescrita.
+    Variável (sobrecarga q e o seu
+    empuxo) γq = 1,4 (favorável: 0); água (empuxo
+    hidrostático e subpressão no NA de cálculo) γ = 1,4 / 1,0 (hipótese conservadora, D-34).
+    Fatores de redução da sobrecarga para o ELS (NBR 6118:2026, Tab. 11.2):
+    ψ1 = 0,7 (combinação frequente, ELS-W) e ψ2 = 0,6 (quase permanente) — valores de
+    "bibliotecas, arquivos, oficinas e garagens", os maiores da tabela para cargas acidentais de
+    edifícios (conservador para a sobrecarga do terrapleno — D-34).
+    Planta (item 2.5, D-21 — decisão do engenheiro em 2026-10-22): `acute_angle_min` = limite
+    (graus) do AVISO de canto agudo na planta, padrão 30° (emenda em meia-esquadria de
+    1/sen(15°) = 3,9 vezes a espessura). Não é limite normativo e não entra no cálculo; faixa
+    aceita 0° <= θ <= 90° (0 desliga o aviso; 90° avisa todo canto agudo no sentido geométrico).
+    Arquivos antigos sem o campo recebem 30° (via `_merge` em `_normalize_segment`)."""
+    return dict(method='Rankine', fs_overturning=2.0, fs_sliding=1.5, fs_bearing=3.0,
+                e_max_ratio=1 / 6, gamma_g=1.4, gamma_g_fav=1.0, gamma_earth=1.4,
+                gamma_earth_fav=1.0, gamma_q=1.4, gamma_water=1.4,
+                gamma_water_fav=1.0, psi1=0.7, psi2=0.6, acute_angle_min=ACUTE_ANGLE_MIN,
+                # item 8.74 (D-206, decisão do engenheiro de 2026-11-04): c' no empuxo ativo do muro em L por padrão, com a
+                # pressão mínima de fluido equivalente k_min·z (kPa/m; 0 = sem) nas camadas com c' > 0 e água na fenda
+                # só nas camadas não drenadas (φ' = 0) — as regras da cortina (D-144, D-163)
+                coesao_ativo_muro=True, mefp_muro=5.0)
+
+
+
+def new_travamento():
+    """Topo da haste travado no muro em L (item 8.50, D-174): `y` None = o topo; `empuxo` 'repouso' (K0, padrão) ou 'ativo'; `sequencia` 'reaterro_apos' (padrão) ou 'reaterro_antes'."""
+    return dict(enabled=False, y=None, empuxo='repouso', sequencia='reaterro_apos')
+
+
+
+def new_key():
+    """Dente de deslizamento (opcional, padrão desligado = L normal). `position` = x da face do
+    dente mais próxima da origem; `width` na direção x; `height` abaixo da face inferior da base."""
+    return dict(enabled=False, width=0.30, height=0.30, position=0.0)
+
+
+
+def new_drainage():
+    """Drenagem (imagem 03). Valores usuais de projeto, não normativos (editáveis): barbacã Ø 75 mm
+    a cada 1,5 m; dreno de brita de 30 cm no tardoz, 30 cm abaixo do topo, com filtro de areia de
+    10 cm (`sand_thickness`, valor inicial da imagem 03, editável, não normativo — DUVIDAS D-14);
+    dreno de fundo com tubo perfurado Ø 100 mm envolto em 30 cm de brita; impermeabilização da
+    face em contato com o solo.
+    Manta geocomposta (`geotextile`, decisão do engenheiro em 2026-10-22 — D-14/D-25): envolve a
+    brita do lado do solo/areia; padrão DESLIGADA e SEM gramatura (`weight_gm2` = None, g/m²: dado
+    do projeto/fornecedor, nada inventado). Ligada exige gramatura > 0.
+    Transpasse (decisão do engenheiro em 2026-10-22, D-25): `overlap` = largura do transpasse
+    entre panos (m) e `roll_width` = largura do rolo (m), ambos SEM valor inicial (None = não
+    informado: o transpasse não é quantificado e o 3D avisa); overlap >= 0 (0 = sem transpasse);
+    com overlap > 0 a largura do rolo é obrigatória e > overlap (regra em
+    murocalc/drenagem3d.area_transpasse).
+    `situacao` ('aterro' | 'corte', padrão 'aterro'; decisão do engenheiro em 2026-10-22, D-14):
+    escolhe a variante do DETALHE TÍPICO de drenagem das folhas DXF (06 = aterro, 07 = corte, com
+    as estacas da fundação). Não entra no cálculo nem no quantitativo. A manta é o GEOCOMPOSTO
+    drenante (MacDrain 2L do detalhe típico) e envolve a brita E o tubo (sem luva separada)."""
+    return dict(situacao=SITUACOES_DRENAGEM[0], weep_holes=dict(enabled=True, diameter=0.075, spacing=1.5),
+                back_drain=dict(enabled=True, thickness=0.30, top_gap=0.30, sand_filter=True,
+                                sand_thickness=0.10),
+                bottom_drain=dict(enabled=True, pipe_diameter=0.10, gravel=0.30),
+                waterproofing=True,
+                geotextile=dict(enabled=False, weight_gm2=None, overlap=None, roll_width=None))
+
+
+
+def new_reinforcement():
+    """Armadura adotada por posição: Ø (mm, NBR 7480) e espaçamento (m). Ponto de partida para o
+    dimensionamento; os valores calculados virão do módulo estrutural.
+    `key` (opcional, item 5.1, D-41): armadura do dente de deslizamento {diameter, spacing}; AUSENTE
+    (ou null no arquivo, descartado na normalização) = não informada: o dente ligado fica sem
+    posição de armadura e com pendência. Não faz parte de REINFORCEMENT_POSITIONS (as telas de
+    armadura e o pré-dimensionamento tratam só as cinco); use `reinforcement.get('key')`."""
+    return dict(stem_soil=dict(diameter=10., spacing=0.15),
+                stem_free=dict(diameter=8., spacing=0.20),
+                base_top=dict(diameter=10., spacing=0.15),
+                base_bottom=dict(diameter=10., spacing=0.15),
+                distribution=dict(diameter=6.3, spacing=0.20))
+
+
+
+def new_foundation_soil():
+    """Solo de fundação (item 4.4c, D-33): modo 'sigma_adm' (padrão; usa soil.sigma_adm) ou
+    'parameters' (c', φ', γ; capacidade de carga com FS). Parâmetros sem padrão (None = não
+    informado): nada é inventado."""
+    return dict(mode='sigma_adm', gamma=None, gamma_sat=None, phi=None, c=None,
+                gamma_front=None, phi_front=None)
+
+
+
+def new_foundation():
+    return dict(type='direct', piles=None)
+
+
+
+def new_piles():
+    """Estacas em binário (dados de projeto). x_front e x_back = posição das duas linhas de
+    estacas na seção (eixo x da convenção), DERIVADAS de Ø e B pela folga de 0,10 m (item 8.34a,
+    D-148; `validate` as reescreve — os valores abaixo são os de B = 2,0 m); `informar` = medida
+    que o usuário informa na tela ('B' largura da base | 'e' distância entre eixos). Ø 0,30 m
+    (padrão da D-148). `spacing` = espaçamento longitudinal comum;
+    `spacing_front`/`spacing_back` = espaçamento próprio de cada linha (None = `spacing`, item
+    6.3a). `length` = comprimento da estaca (m; valor inicial 4,0 m — hipótese de valor usual,
+    editável, D-56; não entra no cálculo do binário).
+    As capacidades ADMISSÍVEIS por estaca (kN, com o FS; D-54) — compressão, tração e horizontal —
+    vêm do projeto geotécnico e NÃO têm padrão: None = não informada (verificação das estacas
+    "Não verificado"; docs/DUVIDAS.md D-12). Geometria inicial editável, não normativa."""
+    return dict(kind='Hélice contínua', diameter=PILE_DIAMETER_DEFAULT, spacing=2.0, spacing_front=None,
+                spacing_back=None, x_front=0.25, x_back=1.75, informar='B', length=PILE_LENGTH_DEFAULT,
+                compression=None, tension=None, horizontal=None)
+
+
+
+def new_materials():
+    """CAA II (urbana) com C30 e CA-50; γc = 1,4 e γs = 1,15 (NBR 6118:2026, Tab. 12.1, combinações
+    normais); concreto armado 25 kN/m³ (NBR 6118:2026, 8.2.2).
+    Cobrimento de 45 mm nas faces em contato com o solo (nota da Tab. 7.2 da NBR 6118:2026: c_nom >= 45 mm
+    nas peças em contato com o solo junto aos elementos de fundação) e 30 mm na face livre (Tab. 7.2, CAA II):
+    padrão decidido pelo engenheiro em 2026-11-03 (item 8.61; antes 50 mm, D-03), editável na tela.
+    CA-50, γc, γs e o peso específico ficam fixos na tela (item 8.61): são os da norma e não se editam."""
+    return dict(fck=30., fyk=500., exposure_class='II', cover_soil=0.045, cover_free=0.03,
+                gamma_c=1.4, gamma_s=1.15, concrete_weight=25.)
+
+
+
+def exigir_muro(segment):
+    """Recusa (ValueError) um trecho que não é muro em L nas funções de cálculo do muro."""
+    if segment.get('typology') == 'CORTINA':
+        raise ValueError(f'Trecho {segment.get("name", "")}: tipologia CORTINA (cortina de estacas) — '
+                         'as verificações do muro em L não se aplicam; a cortina é verificada por '
+                         'murocalc.cortina.verificacao (item 8.19); a memória da cortina entra no item '
+                         '8.23 (Fase 8).')
+
+
+
+def new_segment(name='T1', wall_height=3.0, base_level=0.0):
+    """Trecho L-INT com valores plausíveis de demonstração (não é laudo): solo arenoso
+    γ = 18 kN/m³, φ' = 30°, c' = 0, δ = 2/3 φ' (usado só no método de Coulomb), sobrecarga 10 kPa."""
+    H = wall_height
+    return dict(
+        name=name, typology='L-INT', fill_side='left', base_level=base_level,
+        section=dict(wall_height=H, t_top=0.20, t_base=0.20, tapered=False, base_height=0.30, travamento=new_travamento(),
+                     B=2.0, a=0.30, key=new_key()),
+        soil=dict(h_soil=H, gamma=18., gamma_sat=None, phi=30., c=0., delta=20., beta=0., q=10.,
+                  water_level=None, passive=False, h_front=H_FRONT_PADRAO, sigma_adm=200., layers=[]),
+        materials=new_materials(), reinforcement=new_reinforcement(), foundation=new_foundation(),
+        foundation_soil=new_foundation_soil(), drainage=new_drainage(), criteria=new_criteria(),
+        armadura_auto={p: True for p in REINFORCEMENT_POSITIONS + ('bloco_estribo',)})     # item 8.59: trecho novo nasce com a armadura automática
+
+
+
+
+def example():
+    """O exemplo de 3 trechos do MuroCalc (`project.example`), base dos oráculos dos testes vindos do app."""
+    t1 = new_segment('T1')
+    t2 = new_segment('T2')
+    t3 = new_segment('T3', wall_height=3.5, base_level=-0.5)
+    t3['section'].update(base_height=0.35, B=2.3)
+    for t in (t1, t2, t3):
+        t['armadura_auto'] = {p: False for p in REINFORCEMENT_POSITIONS + ('bloco_estribo',)}
+        t['materials']['cover_soil'] = 0.05
+        t['soil']['h_front'] = 0.0
+        t['soil']['gamma'] = 18.
+    return dict(schema_version=1, format='MuroCalc', name='Exemplo — muro em L de 3 trechos', author='',
+                alignment=dict(vertices=[dict(x=0., y=0.), dict(x=10., y=0.), dict(x=10., y=6.),
+                                         dict(x=13., y=10.)], closed=False),
+                segments=[t1, t2, t3])
+
+
+def validar_trecho(s):
+    """As regras do `project.validate` do MuroCalc que o motor pressupõe (seção, dente, solo, NA e camadas), com as
+    mesmas mensagens; ValueError no primeiro problema. Não normaliza nada (o trecho vem do adaptador ou dos testes)."""
+    w = f"Trecho {s.get('name', '')}: "
+    if s.get('typology') not in ('L-INT', 'L-EXT'):
+        raise ValueError(f'{w}tipologia L-INT ou L-EXT (o motor do Estructo só tem o muro em L).')
+    if s['foundation']['type'] != 'direct':
+        raise ValueError(f'{w}só fundação direta no motor do Estructo.')
+    sec, so = s['section'], s['soil']
+    ws = w + 'seção: '
+    for k in ('wall_height', 't_top', 't_base', 'base_height', 'B'):
+        if not (isinstance(sec[k], (int, float)) and math.isfinite(sec[k]) and sec[k] > 0):
+            raise ValueError(f'{ws}{k} deve ser positivo.')
+    H, tt, tb, hb, B, a = (sec[k] for k in ('wall_height', 't_top', 't_base', 'base_height', 'B', 'a'))
+    if a < 0:
+        raise ValueError(f'{ws}a não pode ser negativo.')
+    if sec['tapered']:
+        if tt > tb + TOL:
+            raise ValueError(f'{ws}fuste trapezoidal exige t_top <= t_base.')
+    elif abs(tt - tb) > TOL:
+        raise ValueError(f'{ws}fuste prismático exige t_base = t_top (ligue "fuste trapezoidal" para variar).')
+    if hb >= H - TOL:
+        raise ValueError(f'{ws}a altura da base h deve ser menor que a altura do muro h_muro.')
+    if a + tb > B + TOL:
+        raise ValueError(f'{ws}o fuste sai da base: a + t_base = {a + tb:.3f} m > B = {B:.3f} m.')
+    if s['typology'] == 'L-INT' and a + tb >= B - 1e-6:
+        raise ValueError(f'{ws}L-INT exige talão sob o aterro: a + t_base deve ser menor que B '
+                         f'(talão = B - a - t_base > 0).')
+    if s['typology'] == 'L-EXT' and abs(a + tb - B) > 1e-6:
+        raise ValueError(f'{ws}L-EXT (divisa) não tem talão sob o vizinho: exige a + t_base = B '
+                         f'(a = {B - tb:.3f} m).')
+    key = sec['key']
+    if key['enabled'] and (key['width'] <= 0 or key['height'] <= 0 or key['position'] < 0
+                           or key['position'] + key['width'] > B + TOL):
+        raise ValueError(f'{ws}dente: largura e altura positivas, dentro da base.')
+    wso = w + 'solo: '
+    if not so['h_soil'] > 0 or not so['gamma'] > 0 or so['c'] < 0 or so['q'] < 0 or so['delta'] < 0:
+        raise ValueError(f"{wso}h_solo e γ positivos; c', δ e q não negativos.")
+    if not 0 <= so['phi'] < 50:
+        raise ValueError(f"{wso}φ' deve estar entre 0° (inclusive) e 50° (exclusive).")
+    if so['phi'] == 0 and so['c'] <= 0:
+        raise ValueError(f"{wso}com φ' = 0 (análise não drenada) informe a coesão c > 0.")
+    if so['delta'] > so['phi'] + TOL:
+        raise ValueError(f"{wso}δ (atrito solo-muro) não pode passar de φ'.")
+    if so.get('beta', 0.) > so['phi'] + TOL:
+        raise ValueError(f"{wso}inclinação do terrapleno β não pode passar de φ'.")
+    if so['h_soil'] > H + TOL:
+        raise ValueError(f'{wso}h_solo não pode passar da altura do muro.')
+    if so['water_level'] is not None:
+        if so['water_level'] > so['h_soil'] + TOL:
+            raise ValueError(f"{wso}o nível d'água não pode ficar acima do solo arrimado (h_solo).")
+        if so['gamma_sat'] is None and not so.get('layers'):
+            raise ValueError(f"{wso}com nível d'água, informe γsat.")
+    return s
+
+
+def validate(project):
+    """Os trechos do projeto validados por `validar_trecho` (o nome do app, para os testes vindos dele)."""
+    p = copy.deepcopy(project)
+    for s in p['segments']:
+        validar_trecho(s)
+    return p

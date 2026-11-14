@@ -498,6 +498,14 @@ CATALOGO: tuple[DefinicaoCriterio, ...] = (
                       "peso_especifico", "SapataCalc (γ do reaterro); D-278", _B_ESC, ("dimensionamento de sapatas",)),
     DefinicaoCriterio("muros_gama_sat", "Muros: γsat padrão do aterro", "Muros de arrimo", 20.0, 10.0, 30.0,
                       "peso_especifico", "Godoy (1972), areia medianamente compacta; D-271", _B_ESC, _MUROS),
+    # P.6c8a: estabilidade do muro isolado (motor do MuroCalc), os padrões do `new_criteria` do app
+    DefinicaoCriterio("muros_fs_tombamento", "Muros: FS mínimo ao tombamento", "Muros de arrimo", 2.0, 1.0, 5.0,
+                      "adimensional", "NBR 11682:2009 (MuroCalc, D-07)", _B_ESC, _MUROS),
+    DefinicaoCriterio("muros_fs_deslizamento", "Muros: FS mínimo ao deslizamento", "Muros de arrimo", 1.5, 1.0, 5.0,
+                      "adimensional", "NBR 11682:2009 (MuroCalc, D-07)", _B_ESC, _MUROS),
+    DefinicaoCriterio("muros_e_max", "Muros: e/B máximo da resultante na base (1/6 = base toda comprimida)",
+                      "Muros de arrimo", 1.0 / 6.0, 0.0, 0.5, "adimensional",
+                      "Hipótese conservadora do MuroCalc (D-02 do app)", _B_ESC, _MUROS),
     # K.10j (pedido do Eng. Rodrigo de 13/11/2026 14h22 Cuiabá): conforto da escada. O lançamento escolhe o número de
     # degraus que atende a estas faixas; fora delas, aviso. Blondel 2e + p de 63 a 65 cm (decisão da D-116); espelho e
     # piso pela NBR 9050:2020, item 6.8.2 (faixas como padrão; o código de obras local pode pedir outras).
@@ -790,6 +798,7 @@ _ELEMENTOS = {
                                    "blocos_tirantes", "blocos_momento_nao_absorvido")},
     "bitolas_disponiveis": ("Armações", "Preferências do usuário"),   # P.8a
     "muros_gama_sat": ("Muros",),                                      # P.6c7c
+    **{c: ("Muros",) for c in ("muros_fs_tombamento", "muros_fs_deslizamento", "muros_e_max")},   # P.6c8a
     "sapatas_gama_reaterro": ("Fundações",),                           # P.6i3d2
     **{c: ("Escadas",) for c in ("escadas_blondel_min", "escadas_blondel_max", "escadas_espelho_min",
                                  "escadas_espelho_max", "escadas_piso_min", "escadas_piso_max",

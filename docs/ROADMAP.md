@@ -1116,9 +1116,9 @@ Dúvidas D-200 a D-219.
     camadas do modelo (`aplicacoes/bloco_desenho.py`); formato de texto do escritório nos ferros (ponto decimal,
     chamada completa, grupos "2x3" pelo campo `Ferro.grupos`); sem tabela no detalhe (tabela geral da folha); captura
     em docs/capturas/Q.9b-detalhe-bloco.png
-  - [ ] Q.9d DXF do detalhe idêntico ao modelo: R12 (AC1009), camadas COTAS e VIGAS, símbolos do TQS (ESTACP, FERCOR,
-    QUADROC, PILARCC), linhas tracejadas da planta, alturas de texto do modelo (5,0 e 5,5) e as diferenças da captura
-    listadas na entrada do Q.9b; o R12 e os símbolos esperam a resposta da D-249, pergunta 4
+  - [ ] Q.9d DXF do detalhe idêntico ao modelo: linhas tracejadas da planta, alturas de texto do modelo (5,0 e 5,5)
+    e as diferenças da captura listadas na entrada do Q.9b. Formato: R2018 com os níveis da tabela de conversão
+    (D-249, pergunta 4, respondida em 14/11/2026: sem R12, sem os símbolos do TQS e sem as camadas COTAS e VIGAS)
   - [ ] Q.9c Conferência com o modelo do escritório (fora do repositório), detalhe de blocos não retangulares e dos
     tirantes superior, de suspensão e de arranque
 - [ ] Q.10 Memorial do bloco com o método de cada número

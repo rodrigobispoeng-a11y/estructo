@@ -293,6 +293,42 @@ do aterro (γ acima do NA, γsat abaixo) e q sobre o talão. K: Rankine, ou o ma
 pressão linear por casca fica exata. Coesão desprezada e subpressão no S.7f (avisos `S7-MURO-COESAO`,
 `S7-MURO-SUBPRESSAO`); etapas construtivas no S.7g (`S7-MURO-ETAPAS`).
 
+Elementos apoiados no muro integrado (S.7d, D-193):
+- pórtico: a malha do muro passa, ao longo da linha, pela projeção na superfície média do fuste da base de cada
+  pilar que nasce no topo e dos vértices e cruzamentos com a linha do eixo de cada viga apoiada nele (cortes a menos de
+  5 cm se juntam), para a peça ligar na sua posição e não ao nó vizinho da malha. A viga cujo fundo e topo abrangem o
+  topo do fuste ganha nó na projeção de cada nó do topo do muro a até (b + t_topo)/2 + folga laje–viga do eixo,
+  ligado a ele por elo rígido (apoio contínuo, no passo da malha do muro; um nó do muro por nó da viga, o mais
+  próximo); o pilar que nasce na cota do topo, a até t_topo/2 + folga da linha do topo, liga ao nó mais próximo por
+  elo rígido e perde o vínculo externo (aviso `S7-PILAR-NO-MURO`). O pilar que atravessa o muro (nasce abaixo do topo)
+  não liga ao fuste (aviso `S7-MURO-PARCIAL`);
+- grelha: o muro é apoio rígido em Z na linha do meio do topo (x = a + t_topo/2), sem rotação (hipótese do item 2 da
+  D-193, aviso `S7-MURO-APOIO-GRELHA`: a favor da segurança no vão, contra no negativo sobre o muro). No pórtico, o nó
+  do topo fica na superfície média do fuste trapezoidal, x_m = a + (t_base + t_topo)/4; a diferença de linha entre os
+  dois modelos é coberta pelo momento de transporte da transferência. A faixa do topo tem esquadria nos vértices da
+  polilinha e, na ponta que encontra outro muro de mesmo topo, avança t_topo além dela (cobre o canto externo da
+  junta; no T com laje dos dois lados do muro corrido, abre um entalhe de t_topo × t_topo na laje do outro lado). Os cortes
+  a 5 cm de outro podem dar casca de proporção até 10 no topo (aceito: só no passo de uma fileira). A viga oblíqua
+  rasa sobre o muro pode ligar a mais de um nó do topo (elos laterais, até (b + t_topo)/2 + folga do eixo), o que
+  põe torção nela, como faria o apoio contínuo largo. A laje cuja altura
+  alcança o topo (rebaixo ≤ dfs ≤ rebaixo + espessura) tem a faixa do topo como obstáculo, e as linhas da malha vão da
+  borda à linha do meio, onde apoiam; a viga sobre o muro apoia em Z em cada nó dela sobre a faixa;
+- transferência: a reação de cada apoio de muro da grelha vai ao nó do topo do muro mais próximo em planta, na mesma
+  ocorrência, como carga nodal (`CargaNodal`, nova no contrato) com o momento de transporte (X − Q) × F. As cargas
+  nodais entram no balanço das cargas (com o momento), nos casos de desaprumo e no γz (S.6), como as concentradas.
+
+Esforços do muro integrado por faixa (S.7e1, `analitico.esforcos_muro`): de cada casca do muro, no centro, n, m e v
+por metro na direção do dimensionamento do L (como o MuroCalc): no fuste, a seção horizontal (t vertical); na base,
+a seção vertical perpendicular à linha (t da ponta ao talão), pela transformação do tensor de placa. Sinais: n de
+tração positiva; m do fuste positivo tracionando a face do aterro e m da base positivo tracionando a face inferior; v
+do fuste é a força do aterro na parte acima da seção (para o lado livre), v da base é a resultante para cima das
+cargas do lado da ponta. Cada valor leva o trecho da linha, as abscissas da faixa no trecho e a altura (fuste) ou a
+abscissa da ponta (base). O trecho sai da paralela da própria malha (esquadria nos vértices), e s é a fração ao longo
+do trecho dela vezes o comprimento do trecho lançado (fica entre 0 e L). A envoltória toma mínimo e máximo por trecho e fileira, sobre as faixas e os casos ou
+combinações dados. O valor no centro converge com O(h²): com a malha padrão de 0,5 m, o momento do fuste no empuxo
+fica cerca de 3 % acima da seção (lado da segurança); com 0,125 m, abaixo de 1 %. Perto das bordas livres de um muro
+curto a faixa difere da média (efeito de placa), e a envoltória pega o maior.
+
 Escada em balanço com pilar no Início e no Fim (S.8a, K.10d2): a viga inclinada (`escadas.viga_inclinada`) é barra do
 pórtico entre os pilares, com nós no topo da seção e offset vertical (h/2)/cos α até o centroide; salto do patamar e
 ligação aos pilares por elos rígidos (o pilar ganha nó na cota da chegada). Sem divisor de torção (torção de equilíbrio,

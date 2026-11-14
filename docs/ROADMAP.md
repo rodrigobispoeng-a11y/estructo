@@ -510,11 +510,15 @@ Nenhuma tela mostra esforço, deslocamento ou reação antes do ADR do solver (G
   - [x] S.7c Empuxo como caso permanente próprio definido no editor do edifício, como o vento (D-193, item 4; tela
     combinada com o editor); pressões no fuste por Rankine ou Coulomb do motor do MuroCalc, sobrecarga q e nível
     d'água; a laje apoiada trava o topo (item 5); γ pelos critérios de combinação; oráculo à mão
-  - [ ] S.7d Elementos apoiados no muro: viga sobre o muro (apoio contínuo ao longo do topo), pilar nascendo no muro
+  - [x] S.7d Elementos apoiados no muro: viga sobre o muro (apoio contínuo ao longo do topo), pilar nascendo no muro
     (nó do fuste), laje apoiada no bordo (na grelha, o muro como apoio linear rígido em z ou como viga equivalente,
     D-193) e transferência das reações da grelha ao pórtico
   - [ ] S.7e Esforços do muro integrado por faixa (N, M, V por metro) para o dimensionamento e o detalhamento do P.6c;
     muro não integrado recebe as reações das peças apoiadas como cargas do cálculo isolado, com aviso
+    - [x] S.7e1 `analitico.esforcos_muro`: N, M e V por metro no centro de cada casca do fuste (seção horizontal) e
+      da base (seção vertical, da ponta ao talão), por trecho da linha e por caso ou combinação, e a envoltória por
+      trecho e fileira; oráculo: estática do fuste em balanço (sobrecarga, empuxo, peso) e da base rígida (Das)
+    - [ ] S.7e2 Muro não integrado: as reações das peças apoiadas nele como cargas do cálculo isolado, com aviso
   - [ ] S.7g Etapas construtivas do muro (D-193, item 5): por muro e por etapa, se a laje trava o topo (padrão sim)
     e o que muda na etapa (aterro, sobrecarga, NA, situação), no padrão das fases do MuroCalc; etapa sem travamento é
     calculada com o muro em balanço no seu próprio modelo, e o dimensionamento e a estabilidade usam a envoltória das
@@ -1150,8 +1154,11 @@ Começa com esforços digitados. Dúvidas D-220 a D-239 e D-300 a D-319. Exemplo
     - [x] U.10b2d Busca no lance para L, U e vazadas com a 2ª ordem pelo método geral em flexão oblíqua: seções do
       lance (topo, base, nós internos, envoltória mínima) e arranjo de menor peso do catálogo poligonal
       (`estructo/pilares/lance_metodo_geral.py`, `arranjo_poligonal.menor_arranjo_poligonal`; 3 testes; D-302)
+    - [x] U.10b2e L, U e vazada na calculadora de pilar: armadura pelo método geral (U.10b2d), estribos da 18.4.3 com
+      bmín pela menor espessura; cortante e torção nessas seções ainda recusadas (`calculadora._calcular_poligonal`;
+      2 testes)
     - [ ] U.10b2 Pilar-parede e arranjos não simétricos; uniformização entre lances e bitolas do escritório (D-228);
-      lances poligonais na calculadora e no dimensionamento do modelo
+      lances poligonais no dimensionamento do modelo; cortante e torção na L, na U e na vazada
   - [x] U.10c Cortante e torção (17.4, 17.5), estribos e grampos (18.4.3, 18.2.4)
     - [x] U.10c1 Estribos da 18.4.3, grampos da 18.2.4 e cortante pelo modelo I (17.4.2.2) por direção, com o mínimo
       da 17.4.1.1.1, a dispensa da 17.4.1.1.2 c) e os espaçamentos da 18.3.3.2 (`estructo/pilares/transversal.py`;

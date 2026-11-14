@@ -163,6 +163,9 @@ def capacidades(snap: ct.AnalysisSnapshot, caso: str) -> tuple[list[ct.Diagnosti
                                f"({c.barra_id})"))
         elif not 0.0 <= c.posicao <= _comprimento(snap, b, offsets) + 1e-9:
             erros.append(_erro("S2-CARGA", f"carga concentrada {c.id} fora do trecho deformável da barra {b.id}"))
+    for c in snap.cargas_nodais:                          # S.7d
+        if c.caso == caso and c.no not in nos:
+            erros.append(_erro("S2-CARGA", f"carga nodal {c.id} em nó inexistente ({c.no})"))
     vistos: set[str] = set()
     for v in snap.vinculos:
         if v.no in vistos or v.no not in nos:
@@ -546,8 +549,15 @@ def resolver_snapshot(snap: ct.AnalysisSnapshot, caso: str, *, agregado: str = m
         cascas.append(cs.Casca(tuple(indice[n] for n in c.nos), mods[c.material_id][0], NU_CONCRETO, c.espessura,
                                tuple(pressoes.get(c.id, (0.0,) * 4)), tuple(globais.get(c.id, (0.0,) * 3)), fm, ff,
                                *c.apoio_elastico))
+    nodais: dict[int, list[float]] = {}                   # S.7d: cargas nodais do caso
+    for c in snap.cargas_nodais:
+        if c.caso == caso:
+            acc = nodais.setdefault(indice[c.no], [0.0] * 6)
+            for k, v in enumerate((*c.forca, *c.momento)):
+                acc[k] += v
     try:
-        r = nu.resolver(nu.Problema(pontos, elementos, restricoes, {}, molas, ativos, ligacoes, acopladas, cascas),
+        r = nu.resolver(nu.Problema(pontos, elementos, restricoes, {k: tuple(v) for k, v in nodais.items()}, molas,
+                                    ativos, ligacoes, acopladas, cascas),
                         metodo)
     except nu.Mecanismo as erro:
         raise MecanismoLocalizado(snap, erro) from erro

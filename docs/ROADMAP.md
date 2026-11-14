@@ -800,9 +800,13 @@ dos apps da família como referência de aceite. Só DXF até o ADR da bibliotec
     documentos do detalhamento no projeto, com comandos e desfazer
   - [x] P.7b Carimbo por campos (provisório, D-14), «folha n de N», código pela nomenclatura, escala «indicada»
   - [ ] P.7c Editor de folhas: aplicação `prancha`, arrastar detalhe para a folha, mover vista, duplo clique abre o detalhe
-  - [ ] P.7d Relação e resumo do aço da prancha a partir dos detalhes nela
-  - [ ] P.7e Montagem automática pelos critérios da D.2O.3 (empacotamento, ordenação, caderno)
-  - [ ] P.7f Saída da folha: DXF multiescala e PDF vetorial
+    - [x] P.7c1 Aba da folha (duplo clique na folha da árvore): papel, moldura, carimbo, áreas reservadas e vistas vivas;
+      inserir documento do projeto, selecionar, arrastar, escala da vista, Delete, avisos; duplo clique abre o documento
+    - [ ] P.7c2 Arrastar o detalhe da árvore para a folha (com os nós de detalhes da P.7i); textos, cotas e tabelas do
+      documento na vista (com a saída da P.7f)
+  - [x] P.7d Relação e resumo do aço da prancha a partir dos detalhes nela
+  - [x] P.7e Montagem automática pelos critérios da D.2O.3 (empacotamento, ordenação, caderno)
+  - [x] P.7f Saída da folha: DXF multiescala e PDF vetorial
   - [ ] P.7g Estado «atualizar detalhamento» (sinal vermelho) das folhas de fôrmas e de armaduras quando o modelador ou
     um detalhe muda; ao atualizar e confirmar, revisão automática com os elementos alterados (G.7; DOC-20, DOC-21)
   - [ ] P.7i Árvore do edifício: detalhes de armadura em pastas por pavimento e categoria, com miniaturas; duplo clique
@@ -944,9 +948,10 @@ Dúvidas D-200 a D-219.
 - [x] Q.2b3 Editar o bloco lançado: dois cliques abrem a janela do Q.2b4 preenchida (`parametros_do_bloco`) e Aplicar
   refaz estacas, contorno e altura pelo comando `alterar`, mantendo posição, ângulo e pilares (desfazer); arrastar
   (Mover) e girar (Rodar) pelos comandos de domínio (pedido do Eng. Rodrigo, 13/11/2026)
-- [ ] Q.2b6 Classificar os erros e avisos dos blocos na Central de avisos e erros (regra geral do Eng. Rodrigo,
-  13/11/2026: só erro grave de consistência bloqueia o processamento; bloco que não atende vai para a Central),
-  quando a frente do editor publicar o formato
+- [x] Q.2b6 Classificar os erros e avisos dos blocos na Central de avisos e erros (regra geral do Eng. Rodrigo,
+  13/11/2026: só erro grave de consistência bloqueia o processamento; bloco que não atende vai para a Central):
+  `fundacoes.blocos.calculo.calcular_bloco` (cálculo completo sem tela) e `fundacoes.blocos.central.avisos_de_blocos`
+  (BLO-01 a BLO-11, erro ou aviso, nunca erro grave); o Processar junta as listas no P.13c
 - [x] Q.2b4 Fluxo de lançamento do Eng. Rodrigo (13/11/2026): o botão abre a janela das dimensões (estacas, arranjo,
   diâmetro, espaçamento, folga, altura); Aplicar passa à planta, que pede o pilar ou os pilares (caixa ou Shift soma);
   Enter ou botão direito inserem o bloco (sai a lista de pilares da janela)
@@ -998,8 +1003,8 @@ Dúvidas D-200 a D-219.
 - [x] Q.5k Robustez da treliça B3 (D-247, recomendações a e b do estudo, padrões provisórios até a rodada de testes):
   estaca sob o pilar com carga direta de todos os nós do pilar; altura automática pela maior entre a D-211 e a do
   ângulo das bielas (critério `blocos_tg_altura`); seção sem direção principal dividida pelos eixos do bloco
-- [ ] Q.5k2 Bloco rígido que ainda não fecha (D-247 c): aviso na Central (com o Q.2b6); redistribuição entre os quartos
-  do pilar (limite inferior) só depois da rodada de testes
+- [ ] Q.5k2 Bloco rígido que ainda não fecha (D-247 c): o erro BLO-04 na Central já sai (Q.2b6); falta a
+  redistribuição entre os quartos do pilar (limite inferior), só depois da rodada de testes
 - [ ] Q.5k3 Incluir no roteiro CT-D de blocos os dois casos do estudo da D-247 (4 estacas com pilar 20 × 80 e Mx;
   5 estacas com My), com h = 0,60 e 0,80 m, para comparar com o TQS V26
 - [ ] Q.5e Edição da treliça (ligar, desligar e acrescentar barras) pelos comandos de domínio

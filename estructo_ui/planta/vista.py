@@ -1374,6 +1374,14 @@ class VistaPlanta(VistaDesenho2D):
             linhas = QGraphicsPathItem(caminho, item)
             linhas.setData(1, "linhas_escada")
             itens.append(linhas)
+        if f.tipo == "Laje" and f.direcao:              # P.11a: direção das vigotas (linha com setas)
+            caminho = QPainterPath()
+            for a, b in f.direcao:
+                caminho.moveTo(*a)
+                caminho.lineTo(*b)
+            linhas = QGraphicsPathItem(caminho, item)
+            linhas.setData(1, "direcao_vigotas")
+            itens.append(linhas)
         if f.tipo == "Laje" and f.elemento_id in getattr(self, "_arestas_laje", {}):
             caminho = QPainterPath()
             for a, b in self._arestas_laje[f.elemento_id]:

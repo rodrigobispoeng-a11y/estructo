@@ -332,6 +332,20 @@ DESCRICAO_LAJE = DescricaoObjeto("Laje", "laje", (
     Propriedade("nivel_auxiliar", "Nível", "Seção", ESCOLHA, opcoes=NIVEIS_AUXILIARES, ajuda=AJUDA_NIVEL_AUXILIAR),
 ))
 
+# P.11a: a laje com fôrma (nervurada, treliçada) mostra também a fôrma, a capa e o ângulo das vigotas. A capa e o ângulo
+# vão pelo comando de domínio `enchimentos.alterar_nervura` (o ângulo novo redistribui os enchimentos)
+CAMPOS_NERVURA = ("nervura_capa", "nervura_angulo")
+AJUDA_ANGULO_VIGOTAS = ("Direção das vigotas (ou das nervuras em x da fôrma), do eixo x da planta, anti-horário. Mudar "
+                        "o ângulo redistribui os enchimentos; os grupos de vigotas justapostas saem.")
+DESCRICAO_LAJE_NERVURADA = DescricaoObjeto("Laje", "laje", DESCRICAO_LAJE.propriedades + (
+    Propriedade("nervura_forma", "Fôrma ou enchimento", "Nervura", CALCULADO, calcular=lambda o: o.get("nervura_forma")),
+    Propriedade("nervura_capa", "Capa", "Nervura", NUMERO, grandeza="dimensao_secao", minimo=0.0,
+                minimo_inclusivo=False, casas=1),
+    Propriedade("nervura_angulo", "Ângulo das vigotas", "Nervura", NUMERO, grandeza="angulo", casas=1,
+                ajuda=AJUDA_ANGULO_VIGOTAS),
+    Propriedade("nervura_vazios", "Enchimentos", "Nervura", CALCULADO, calcular=lambda o: o.get("nervura_vazios")),
+))
+
 DESCRICAO_ABERTURA = DescricaoObjeto("Abertura", "abertura_laje", (
     Propriedade("nome", "Nome", "Identificação", TEXTO, botoes=BOTOES_TITULO),
     Propriedade("laje", "Laje", "Identificação", CALCULADO, calcular=lambda o: o.get("laje")),
@@ -1014,6 +1028,18 @@ class AtributosLaje(_NaOcorrencia):
         return [x.nome for x in self.pavimento.lajes] if self.pavimento else [self.laje.nome]
 
     def get(self, chave: str, padrao: Any = None) -> Any:
+        n = self.laje.nervura
+        if chave.startswith("nervura_"):                 # P.11a
+            if n is None:
+                return padrao
+            if chave == "nervura_forma":
+                return n.forma.nome or "—"
+            if chave == "nervura_capa":
+                return n.capa
+            if chave == "nervura_angulo":
+                return math.radians(n.angulo)            # grandeza "angulo" é rad no interno da tela
+            if chave == "nervura_vazios":
+                return str(len(n.vazios))
         lido = self._ler_na_ocorrencia(chave)
         return getattr(self.laje, chave, padrao) if lido is _NADA else lido
 

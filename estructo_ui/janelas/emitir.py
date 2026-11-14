@@ -10,7 +10,7 @@ from PySide6.QtWidgets import (
 )
 
 from estructo.desenho.emitir import AVISO_SEM_REVISAO, e_de_planta
-from estructo.modelo.emissao import ATUALIZAR, EMITIDA, ROTULO_ATUALIZAR
+from estructo.modelo.emissao import ATUALIZAR, EMITIDA, ROTULO_ATUALIZAR, e_memorial
 
 COLUNAS = ("Folha", "Conteúdo", "Status", "Revisão", "Sai como")
 VERMELHO = "#C62828"
@@ -32,7 +32,8 @@ class JanelaEmitir(QDialog):
         self.tabela.setEditTriggers(QTableWidget.EditTrigger.NoEditTriggers)
         for r, f in enumerate(edificio.folhas):
             status = f"● {ROTULO_ATUALIZAR}" if f.status == ATUALIZAR else f.status
-            saida = "Planta do pavimento" if e_de_planta(edificio, f) else "Folha"
+            saida = ("Memorial em PDF" if e_memorial(f) else "Planta do pavimento" if e_de_planta(edificio, f)
+                     else "Folha")
             for k, texto in enumerate((f.titulo, f.conteudo, status, f.rotulo_revisao, saida)):
                 item = QTableWidgetItem(texto)
                 if k == 0:

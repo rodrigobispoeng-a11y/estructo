@@ -88,6 +88,38 @@ class LancePilar:
 
 
 @dataclass(frozen=True)
+class EsforcoLamina:
+    """Esforços de uma lâmina (`laminas.LaminaPilar`) numa estação do lance, para uma combinação (U.11d, D-232; pórtico
+    com o pilar "Discretizado"). Eixos da lâmina: 1 do (u0, v0) para o (u1, v1), 2 o 1 girado de +90°, z para cima;
+    a mesma regra do cabeçalho com (1, 2, z) no lugar de (x, y, z):
+    - N > 0 é compressão; V_plano e V_fora são forças em +1 e +2;
+    - M_plano é a componente do vetor momento em torno de +2 (flexão no plano da lâmina): > 0 comprime a ponta
+      (u1, v1); M_fora, em torno de +1 (flexão fora do plano): > 0 comprime a face −2; T em torno de +z."""
+    pilar: str
+    lance: str
+    lamina: str
+    estacao: str
+    cota: float
+    combinacao: str
+    estado_limite: str = "ELU"
+    origem: str = "Estructo"
+    N: float = 0.0
+    V_plano: float = 0.0
+    V_fora: float = 0.0
+    M_plano: float = 0.0
+    M_fora: float = 0.0
+    T: float = 0.0
+
+    def __post_init__(self):
+        if self.estacao not in ESTACOES:
+            raise ValueError(f"estação desconhecida: {self.estacao}")
+        if self.estado_limite not in ESTADOS:
+            raise ValueError(f"estado-limite desconhecido: {self.estado_limite}")
+        if self.origem not in ORIGENS:
+            raise ValueError(f"origem desconhecida: {self.origem}")
+
+
+@dataclass(frozen=True)
 class PilarEntrada:
     """Entrada do motor de pilares: posição, rotação e lances (de baixo para cima), esforços e efeitos já cobertos
     pela análise (por exemplo {"global"} quando o γz ou o P-Δ vieram do pórtico, 15.7)."""

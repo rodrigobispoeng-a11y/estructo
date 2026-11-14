@@ -99,6 +99,12 @@ def _marcar_documentacao(edificio, dif) -> list[str]:
             for v in edificio.vistas_folha:
                 if v.documento_id == entrada.id:
                     marcar(v.folha_id, em.DETALHAMENTO, doc.tipo, doc.nome)
+            # P.9f: o elemento feito por aplicação está no memorial do edifício e no do pavimento dele
+            tipo_app = (getattr(doc, "aplicacao", None) or {}).get("tipo")
+            if tipo_app in ("sapata", "alavanca", "muro"):
+                for f in edificio.folhas:
+                    if em.e_memorial(f) and f.pavimento_id in ("", None, doc.pavimento_id):
+                        marcar(f.id, em.DETALHAMENTO, tipo_app, doc.nome)
         elif entrada.tipo == "VistaFolha":
             for v in _objetos(entrada):
                 marcar(v.folha_id, em.DISPOSICAO, "VistaFolha", "")

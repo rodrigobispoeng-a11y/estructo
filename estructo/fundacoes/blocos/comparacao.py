@@ -13,12 +13,19 @@ Tolerâncias aprovadas pelo Eng. Rodrigo em 14/11/2026 (06h25):
 
 R1 entra só onde vale (estacas verticais iguais e articuladas); R3 e R4 só com a rigidez das estacas informada (D-207):
 fora disso a coluna fica vazia com o motivo.
+
+Q.8b2: armadura inferior lado a lado (`armadura_inferior`), sem cálculo novo: o B3 (bielas e tirantes, As = T/fyd
+por tirante, `armacao.linhas_tirantes`) somado por direção, contra o B2 (CEB-70, `ceb70.calcular`, As da seção S1).
+Os totais não são a mesma grandeza física em tudo: o B3 concentra a armadura nas linhas das estacas e o CEB-70 a
+distribui na largura b1 do bloco; o quadro só põe os números lado a lado, a armadura de projeto continua a do
+critério.
 """
 from __future__ import annotations
 
 import math
 from dataclasses import dataclass, field
 
+from estructo.fundacoes.blocos import ceb70
 from estructo.fundacoes.blocos import grelha as gr
 from estructo.fundacoes.blocos import placa as pl
 from estructo.fundacoes.blocos import reacoes as rc
@@ -123,3 +130,40 @@ def quadro(bloco: Bloco, carga: Carregamento, sem_tracao: frozenset[str] | set[s
                               f"{100 * TOL_AVISO:.0f} % e {100 * TOL_FLEXIVEL:.0f} %): redistribuição pela "
                               "flexibilidade do bloco")
     return Quadro(carga.nome, ids, colunas, motivos, conv, e_rigido, dif, tuple(avisos))
+
+
+@dataclass(frozen=True)
+class ArmaduraMetodo:
+    metodo: str
+    as_x: float | None          # cm², barras paralelas a x (None: método fora do domínio)
+    as_y: float | None          # cm², barras paralelas a y
+    motivo: str = ""            # por que o método não se aplica
+    notas: tuple[str, ...] = ()
+
+
+def armadura_inferior(bloco: Bloco, carga: Carregamento, trelica=None, reacoes: rc.ResultadoReacoes | None = None,
+                      d_linha: float | None = None) -> tuple[ArmaduraMetodo, ArmaduraMetodo]:
+    """(B3, B2): armadura inferior principal por direção. `trelica` é o `bielas.ResultadoBT` já resolvido (None:
+    falhou, motivo genérico); `reacoes` e `d_linha` vão ao CEB-70. Para comparar só o modelo de flexão, passe a
+    mesma base do B3: `carga` só com as cargas dos pilares (sem o peso próprio, como a treliça) e as reações dela.
+    Com o peso próprio, o CEB-70 o deduz além de S1 (item 3.2) e a coluna B2 deixa de ter a base do B3."""
+    from estructo.fundacoes.blocos.armacao import linhas_tirantes
+    if trelica is None:
+        b3 = ArmaduraMetodo("B3 — bielas e tirantes", None, None, "a treliça não foi resolvida nesta combinação")
+    else:
+        linhas = linhas_tirantes(trelica)
+        soma = {d: sum(a for (dd, _p), a in linhas.items() if dd == d) for d in ("x", "y", "diagonal")}
+        notas = (f"soma das {sum(1 for d, _ in linhas if d != 'diagonal')} linhas de tirantes (a maior área de cada "
+                 "linha)",)
+        if soma["diagonal"] > 0:
+            notas += (f"tirantes fora de x e de y: {soma['diagonal']:.2f} cm² (o maior deles) não entram nas colunas",)
+        b3 = ArmaduraMetodo(f"B3 — bielas e tirantes ({trelica.solucao})", soma["x"], soma["y"], notas=notas)
+    try:
+        r = ceb70.calcular(bloco, carga, reacoes=reacoes, d_linha=d_linha)
+        notas = ["seção S1 na largura do bloco; inclui a regra de 1/5 (item 3.2)"]
+        if r.s2:
+            notas.append("cortante na S2 sem limite até a D-248 (só a demanda)")
+        b2 = ArmaduraMetodo("B2 — CEB-70", r.as_x, r.as_y, notas=tuple(notas) + r.avisos)
+    except (rc.ForaDoDominio, ValueError) as erro:
+        b2 = ArmaduraMetodo("B2 — CEB-70", None, None, str(erro))
+    return b3, b2

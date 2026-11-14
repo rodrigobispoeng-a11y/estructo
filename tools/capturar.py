@@ -77,6 +77,22 @@ def criar(nome: str):
         tela.recalcular()
         tela.resize(1300, 900)
         return tela
+    if nome == "secao_obliqua":                 # U.12f1: seção circular 50 cm com 13 φ 20 (calculadora de seção)
+        from estructo_ui.janelas.secao_obliqua import JanelaSecaoObliqua
+        tela = JanelaSecaoObliqua(perfil="TQS")
+        tela.forma.setCurrentIndex(tela.forma.findData(os.environ.get("ESTRUCTO_FORMA_SECAO", "circular")))
+        tela.diametro.definir_valor(0.50)
+        tela.cobrimento.definir_valor(0.045)
+        tela.bitola.setCurrentIndex(tela.bitola.findData(20.0))
+        tela.estribo.setCurrentIndex(tela.estribo.findData(6.3))
+        tela.nb.setValue(13)
+        tela.nsd.definir_valor(1000.0)
+        tela.msdx.definir_valor(250.0)
+        tela.msdy.definir_valor(80.0)
+        tela.recalcular()
+        tela.atualizar_interacao()
+        tela.resize(1500, 950)
+        return tela
     if nome == "bloco":                         # Q.8a: visualizador do bloco isolado com o exemplo de 4 estacas
         from estructo_ui.blocos.visualizador import exemplo
         tela = exemplo()

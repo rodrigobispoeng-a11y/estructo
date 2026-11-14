@@ -63,9 +63,11 @@ def _inteiro(nome, minimo, maximo) -> QSpinBox:
 
 class JanelaAlavanca(QDialog):
     def __init__(self, doc: dd.DocumentoDesenho | None = None, caminho: str | Path | None = None,
-                 parent=None) -> None:
+                 parent=None, gravar_no_projeto=None) -> None:
         super().__init__(parent)
         self.setObjectName("janelaAlavanca")
+        # P.7i: `gravar_no_projeto(doc) -> str` grava o detalhe no projeto aberto (a janela principal liga)
+        self._gravar_no_projeto = gravar_no_projeto
         self.resize(1280, 800)
         self.caminho = Path(caminho) if caminho else None
         self._carregando = False
@@ -204,6 +206,8 @@ class JanelaAlavanca(QDialog):
                                   ("Abrir…", "abrirAlavanca", self.abrir),
                                   ("Salvar", "salvarAlavanca", self.salvar),
                                   ("Exportar DXF…", "exportarAlavanca", self.exportar_dxf),
+                                  *((("Gravar no projeto", "gravarNoProjetoAlavanca", self.gravar_no_projeto),)
+                                    if gravar_no_projeto is not None else ()),
                                   ("Fechar", "fecharAlavanca", self.reject)):
             b = QPushButton(texto)
             b.setObjectName(nome)
@@ -418,6 +422,14 @@ class JanelaAlavanca(QDialog):
         caminho, _ = QFileDialog.getSaveFileName(self, "Exportar DXF", str(base / f"{self.vista.doc.nome}.dxf"),
                                                  "Desenho DXF (*.dxf)")
         return caminho or None
+
+    def gravar_no_projeto(self) -> bool:
+        """P.7i (DOC-16): grava o detalhe no projeto aberto; ele aparece na árvore do edifício, com miniatura."""
+        if self._gravar_no_projeto is None:
+            return False
+        mensagem = self._gravar_no_projeto(self.vista.doc)
+        self.mensagem.setText(mensagem or "Não foi gravado no projeto")
+        return bool(mensagem)
 
     def salvar(self) -> bool:
         caminho = self.caminho or self.perguntar_arquivo(True)

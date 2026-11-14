@@ -2,8 +2,9 @@
 selecionar, arrastar (mover_vista ao soltar), trocar a escala, apagar e o duplo clique que pede o documento; na janela
 principal, a aba por folha e o desfazer pelos comandos de domínio.
 
-Oráculo das posições (P.7a): documento de 2 × 1 m a 1:50 entra em (25, 564) mm; arrastado 100 mm para a direita e
-50 mm para baixo vai para (125, 514); trocar para 1:25 mantém o centro (45, 574) e leva o canto a (5, 554).
+Oráculo das posições (P.7a, com o afastamento de 10 mm da moldura): documento de 2 × 1 m a 1:50 entra em (35, 554) mm;
+arrastado 100 mm para a direita e 50 mm para baixo vai para (135, 504); trocar para 1:25 mantém o centro (55, 564) e
+leva o canto a (15, 544).
 """
 from __future__ import annotations
 
@@ -49,23 +50,23 @@ def test_inserir_selecionar_arrastar_escala_e_apagar(aba, qtbot):
     assert aba.documentos.count() == 1 and not vista.vistas()
     assert aba.inserir_documento()
     v = vista.vistas()[0]
-    assert v.posicao == pytest.approx((25.0, 564.0)) and vista.selecionada == v.id and aba.escala.isEnabled()
+    assert v.posicao == pytest.approx((35.0, 554.0)) and vista.selecionada == v.id and aba.escala.isEnabled()
     assert vista.vista_em(QPointF(45.0, 574.0)) == v.id and vista.vista_em(QPointF(400.0, 300.0)) == ""
     # arrastar: pressionar dentro, mover, soltar
     vista.pressionar(QPointF(45.0, 574.0), QPointF(100, 100))
     vista.arrastar(QPointF(145.0, 524.0), QPointF(300, 200))
     vista.soltar(QPointF(145.0, 524.0))
-    assert vista.vistas()[0].posicao == pytest.approx((125.0, 514.0))
+    assert vista.vistas()[0].posicao == pytest.approx((135.0, 504.0))
     aba.hist.desfazer()
     vista.redesenhar()
-    assert vista.vistas()[0].posicao == pytest.approx((25.0, 564.0))
+    assert vista.vistas()[0].posicao == pytest.approx((35.0, 554.0))
     # clique sem arrastar só seleciona
     vista.pressionar(QPointF(45.0, 574.0), QPointF(100, 100))
     vista.soltar(QPointF(45.0, 574.0))
-    assert vista.vistas()[0].posicao == pytest.approx((25.0, 564.0))
+    assert vista.vistas()[0].posicao == pytest.approx((35.0, 554.0))
     assert aba.trocar_escala("25")
     v = vista.vistas()[0]
-    assert (v.escala, v.nome) == (25, "S1 1:25") and v.posicao == pytest.approx((5.0, 554.0))
+    assert (v.escala, v.nome) == (25, "S1 1:25") and v.posicao == pytest.approx((15.0, 544.0))
     assert aba.avisos.isVisibleTo(aba) and "fora da moldura" in aba.avisos.text()
     assert vista.apagar_selecionada() and not vista.vistas()
 
@@ -78,13 +79,15 @@ def test_duplo_clique_pede_o_documento(aba, qtbot):
 
 
 def test_desenha_carimbo_reservas_e_documento(aba):
-    from PySide6.QtWidgets import QGraphicsPathItem, QGraphicsSimpleTextItem
+    from PySide6.QtWidgets import QGraphicsSimpleTextItem
     aba.inserir_documento()
     textos = {i.text() for i in aba.vista.cena.items() if isinstance(i, QGraphicsSimpleTextItem)}
     assert {"EST-GER-01", "1/1", "Notas (reservado)", "S1 1:50"} <= textos
-    caminhos = [i for i in aba.vista.cena.items() if isinstance(i, QGraphicsPathItem)]
-    r = caminhos[0].path().boundingRect()                 # a linha de (0, 0) a (2, 1) m a 1:50 no papel
-    assert (r.left(), r.top(), r.right(), r.bottom()) == pytest.approx((25.0, 564.0, 65.0, 584.0))
+    from PySide6.QtWidgets import QGraphicsItemGroup
+    grupos = [i for i in aba.vista.cena.items() if isinstance(i, QGraphicsItemGroup)]
+    r = grupos[0].sceneBoundingRect()                     # P.7c2: o DXF da vista; a linha de (0, 0) a (2, 1) m a 1:50
+    assert (r.left(), r.top(), r.right(), r.bottom()) == pytest.approx((35.0, 554.0, 75.0, 574.0), abs=0.3)
+    assert grupos[0].childItems()                         # a linha, desenhada pelo ezdxf
 
 
 def test_documento_grande_recusado_avisa(aba):
@@ -126,8 +129,8 @@ def test_montar_automaticamente_na_aba(aba):
     assert aba.montar_automaticamente()
     nomes = {d.id: d.nome for d in aba.ed.documentos}
     assert [(nomes[v.documento_id], v.posicao) for v in aba.vista.vistas()] == [
-        ("S1", pytest.approx((25.0, 564.0))), ("S2", pytest.approx((85.0, 564.0))),
-        ("S10", pytest.approx((145.0, 564.0)))]
+        ("S1", pytest.approx((35.0, 554.0))), ("S2", pytest.approx((95.0, 554.0))),
+        ("S10", pytest.approx((155.0, 554.0)))]
     assert not aba.montar_automaticamente() and "Nenhum documento novo" in aba.avisos.text()
 
 

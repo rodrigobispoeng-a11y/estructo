@@ -112,9 +112,10 @@ def dados_do_carimbo(projeto, edificio, folha, criterios=None) -> dict:
     linhas = folha.titulo.split("\n", 1)
     if len(linhas) == 1:
         linhas.append(folha.conteudo + (f" — {pavimento.nome}" if pavimento is not None else ""))
-    revisoes = []
-    if folha.revisao >= 0:     # a lista de emissão guarda só a última; o histórico entra com a P.7g; a primeira
-        #                         linha diz «Emissão inicial da prancha» (pedido de 07/11/2026)
+    # o histórico da folha (P.7g), com a revisão gerada ao atualizar e ainda não emitida; a primeira linha diz «Emissão
+    # inicial da prancha» (pedido de 07/11/2026). Folha emitida antes da P.7g, sem histórico: só a última revisão
+    revisoes = [(r.rotulo, r.data, r.descricao) for r in getattr(folha, "revisoes", [])]
+    if not revisoes and folha.revisao >= 0:
         revisoes.append((folha.rotulo_revisao, folha.data_emissao, "Emissão inicial da prancha" if folha.revisao == 0 else "Revisão"))
     local = "/".join(x for x in (obra.cidade, obra.uf) if x)
     return {

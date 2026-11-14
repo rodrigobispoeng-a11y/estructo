@@ -71,11 +71,22 @@ def largura_mm() -> float:
     return ta.LARGURA_MM
 
 
+def no_canto(folha, criterios=None) -> bool:
+    """Prancha de armadura com a tabela geral no canto de cima à direita (no alto da coluna de notas)."""
+    from estructo.desenho.folha import e_armadura
+    from estructo.modelo.pranchas import CriteriosPranchas
+    c = criterios or CriteriosPranchas()
+    return e_armadura(getattr(folha, "conteudo", "")) and c.tabela_aco_no_canto_armaduras
+
+
 def _limite_direito(folha, criterios=None) -> tuple[float, object]:
-    from estructo.desenho.folha import papel
-    p = papel(folha.formato, criterios)
+    """A borda direita da tabela: a moldura na prancha de armadura (canto de cima à direita), senão a coluna de notas."""
+    from estructo.desenho.folha import papel_da_folha
+    p = papel_da_folha(folha, criterios)
     reservas = p.reservas or {}
-    return (reservas["notas"][0] if "notas" in reservas else p.moldura[2]), p
+    if no_canto(folha, criterios) or "notas" not in reservas:
+        return p.moldura[2], p
+    return reservas["notas"][0], p
 
 
 def coluna(folha, criterios=None) -> tuple[float, float, float, float]:

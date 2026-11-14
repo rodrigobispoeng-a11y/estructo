@@ -326,8 +326,17 @@ def caixa_objeto(o: ObjetoDesenho) -> tuple[float, float, float, float] | None:
 
 
 def caixa(doc: DocumentoDesenho, so_visiveis: bool = True) -> tuple[float, float, float, float] | None:
-    """Caixa (xmin, ymin, xmax, ymax) em m dos objetos (visíveis, por padrão): a união das caixas de cada um."""
-    caixas = [c for c in map(caixa_objeto, doc.visiveis() if so_visiveis else doc.objetos) if c is not None]
+    """Caixa (xmin, ymin, xmax, ymax) em m dos objetos (visíveis, por padrão): a união das caixas de cada um. A tabela
+    de ferros entra com a grade desenhada (P.7f: a vista na folha precisa do tamanho todo, não só da inserção)."""
+    def de(o):
+        if o.tabela is not None:
+            from estructo.desenho.relacao_ferros import caixa_do_objeto
+            try:
+                return caixa_do_objeto(o.tabela, doc, doc.escala)
+            except ValueError:
+                return caixa_objeto(o)
+        return caixa_objeto(o)
+    caixas = [c for c in map(de, doc.visiveis() if so_visiveis else doc.objetos) if c is not None]
     if not caixas:
         return None
     return (min(c[0] for c in caixas), min(c[1] for c in caixas), max(c[2] for c in caixas),

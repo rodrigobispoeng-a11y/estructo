@@ -318,6 +318,12 @@ class AbaFolha(QWidget):
         enquadrar = QPushButton("Enquadrar")
         linha.addWidget(enquadrar)
         linha.addStretch(1)
+        self.exportar_dxf = QPushButton("Exportar DXF")
+        self.exportar_dxf.setObjectName("exportarFolhaDxf")
+        self.exportar_pdf = QPushButton("Exportar PDF")
+        self.exportar_pdf.setObjectName("exportarFolhaPdf")
+        linha.addWidget(self.exportar_dxf)
+        linha.addWidget(self.exportar_pdf)
         coluna.addWidget(barra)
         self.vista = VistaFolha(projeto, edificio, folha_id, executar, self)
         coluna.addWidget(self.vista, 1)
@@ -329,6 +335,8 @@ class AbaFolha(QWidget):
         self.inserir.clicked.connect(self.inserir_documento)
         self.montar.clicked.connect(self.montar_automaticamente)
         enquadrar.clicked.connect(self.vista.enquadrar)
+        self.exportar_dxf.clicked.connect(lambda: self._pedir_arquivo("dxf"))
+        self.exportar_pdf.clicked.connect(lambda: self._pedir_arquivo("pdf"))
         self.escala.activated.connect(lambda *_: self.trocar_escala(self.escala.currentText()))
         self.escala.lineEdit().editingFinished.connect(lambda: self.trocar_escala(self.escala.currentText()))
         self.vista.selecaoMudou.connect(self._ao_selecionar)
@@ -389,6 +397,32 @@ class AbaFolha(QWidget):
             self.avisos.setText("  •  ".join(avisos + self.vista.avisos()))
             self.avisos.setVisible(True)
         return ok
+
+    def _pedir_arquivo(self, formato: str) -> None:
+        from PySide6.QtWidgets import QFileDialog
+        folha = self.vista.folha
+        filtro = "DXF (*.dxf)" if formato == "dxf" else "PDF (*.pdf)"
+        caminho, _ = QFileDialog.getSaveFileName(self, f"Exportar a folha em {formato.upper()}",
+                                                 f"{folha.titulo or 'folha'}.{formato}", filtro)
+        if caminho:
+            self.exportar(caminho)
+
+    def exportar(self, caminho: str) -> bool:
+        """P.7f: a folha em DXF multiescala ou PDF vetorial, pela extensão do arquivo."""
+        from estructo.desenho import saida_folha as sf
+        v = self.vista
+        try:
+            if str(caminho).lower().endswith(".pdf"):
+                sf.exportar_pdf(v.projeto, v.edificio, v.folha, caminho, v.criterios)
+            else:
+                sf.exportar_dxf(v.projeto, v.edificio, v.folha, caminho, v.criterios)
+        except (OSError, ValueError) as erro:
+            self.avisos.setText(f"Não foi possível exportar: {erro}")
+            self.avisos.setVisible(True)
+            return False
+        self.avisos.setText(f"Folha exportada em {caminho}.")
+        self.avisos.setVisible(True)
+        return True
 
     def trocar_escala(self, texto: str) -> bool:
         vista_id = self.vista.selecionada

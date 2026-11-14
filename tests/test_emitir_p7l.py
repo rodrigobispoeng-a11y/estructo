@@ -5,7 +5,7 @@ Oráculo, pelas regras do fluxo de emissão (PLANEJAMENTO 13.6 e P.7g):
 - a folha «Atualizar detalhamento» R00 sai como R01 com a descrição das alterações;
 - a já emitida em dia, se escolhida, sai com a revisão que tem e não sobe;
 - «Emitir sem gerar revisão» grava os arquivos com a revisão atual e não muda a lista;
-- a folha de fôrmas sem vistas sai como a planta do pavimento em DXF (P.7l1); o PDF dela fica avisado.
+- a folha de fôrmas sem vistas sai como a planta do pavimento em DXF (P.7l1); o PDF dela é a P.7l2 (test_emitir_pdf_planta_p7l2).
 """
 from __future__ import annotations
 
@@ -65,7 +65,7 @@ def test_folha_vazia_e_planta_sem_gravador_avisam(tmp_path):
     assert emt.e_de_planta(e, formas) and not emt.e_de_planta(e, e.folhas[0])
     r = emt.emitir(projeto, e, [formas.id, vazia.id], tmp_path, "14/11/2026")
     assert r.arquivos == [] and r.emitidas == []
-    assert any("PDF da planta" in a for a in r.avisos) and any("vazia" in a for a in r.avisos)
+    assert any("sem pavimento" in a for a in r.avisos) and any("vazia" in a for a in r.avisos)
     gravadas = []
     r = emt.emitir(projeto, e, [formas.id], tmp_path, "14/11/2026", ["dxf"],
                    gravar_planta=lambda pav, caminho: gravadas.append((pav, caminho)) or open(caminho, "w").close())
@@ -85,7 +85,7 @@ def test_janela_emitir_e_a_janela_principal(qtbot, tmp_path, monkeypatch):
     janela = JanelaEmitir(projeto, e, str(tmp_path))
     qtbot.addWidget(janela)
     assert janela.escolhidas() == [e.folhas[0].id, e.folhas[1].id] and janela.formatos() == ["dxf", "pdf"]
-    assert janela.tabela.item(1, 4).text() == "Planta em DXF"
+    assert janela.tabela.item(1, 4).text() == "Planta do pavimento"
     janela.sem_revisao.setChecked(True)
     assert janela.aviso.isVisibleTo(janela) and "sem gerar revisão" in janela.aviso.text()
     monkeypatch.setattr(j, "_gravar_planta", lambda ed, pav, caminho: open(caminho, "w").close())

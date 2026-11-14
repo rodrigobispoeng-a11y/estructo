@@ -4,8 +4,9 @@ numa pasta; cada folha emitida ganha a revisão (P.7g), a não ser que o usuári
 
 - Folha com vistas (armação, detalhes): `saida_folha.exportar_dxf` e `exportar_pdf` (P.7f).
 - Folha de fôrmas, locação ou cargas sem vistas: a planta do pavimento da folha em DXF, pelo gravador da P.7l1
-  (`gravar_planta(pavimento_id, caminho)`, que a tela fornece, porque os traços saem da vista da planta). O PDF da planta
-  ainda não existe: fica avisado, sem inventar.
+  (`gravar_planta(pavimento_id, caminho)`, que a tela fornece, porque os traços saem da vista da planta; devolve o N da
+  escala 1:N da vista). O PDF (P.7l2) é a folha com moldura e carimbo e essa planta num bloco na escala da vista
+  (`saida_folha.exportar_pdf_planta`), ou reduzida se os critérios permitem e ela não cabe.
 - A folha é emitida (revisão nova, P.7g) antes de gravar, para o carimbo e o nome do arquivo já levarem a revisão
   desta emissão: `<código da folha>_<título>_<revisão>.<ext>`. Se nada for gravado, a folha fica como estava.
 
@@ -78,19 +79,15 @@ def emitir(projeto, edificio, folha_ids, pasta, data: str, formatos=FORMATOS, se
             resultado.avisos.append(f"{f.titulo}: folha vazia; puxe os detalhes antes de emitir.")
             continue
         gravou = False
-        for formato in formatos:
+        if planta:
+            gravou = _emitir_planta(projeto, edificio, alvo, pasta, formatos, criterios, gravar_planta, resultado)
+            formatos_folha = []
+        else:
+            formatos_folha = formatos
+        for formato in formatos_folha:
             caminho = pasta / nome_do_arquivo(projeto, edificio, alvo, formato, criterios)
             try:
-                if planta:
-                    if formato == "pdf":
-                        resultado.avisos.append(f"{f.titulo}: o PDF da planta de fôrmas ainda não existe; saiu só o "
-                                                "DXF.")
-                        continue
-                    if gravar_planta is None or not alvo.pavimento_id:
-                        resultado.avisos.append(f"{f.titulo}: folha de planta sem pavimento; nada gravado.")
-                        continue
-                    gravar_planta(alvo.pavimento_id, str(caminho))
-                elif formato == "dxf":
+                if formato == "dxf":
                     sf.exportar_dxf(projeto, edificio, alvo, caminho, criterios)
                 else:
                     sf.exportar_pdf(projeto, edificio, alvo, caminho, criterios)
@@ -103,3 +100,45 @@ def emitir(projeto, edificio, folha_ids, pasta, data: str, formatos=FORMATOS, se
             folhas[k] = alvo
             resultado.emitidas.append(f.id)
     return resultado
+
+
+def _emitir_planta(projeto, edificio, folha, pasta, formatos, criterios, gravar_planta, resultado) -> bool:
+    """A folha de planta: o DXF da planta (P.7l1) e o PDF da folha com a planta (P.7l2). Sem DXF pedido, a planta vai
+    para um arquivo temporário só para montar o PDF."""
+    import tempfile
+    from pathlib import Path
+
+    import ezdxf
+
+    from estructo import planta as pl
+    from estructo.desenho import saida_folha as sf
+    if gravar_planta is None or not folha.pavimento_id:
+        resultado.avisos.append(f"{folha.titulo}: folha de planta sem pavimento; nada gravado.")
+        return False
+    gravou = False
+    with tempfile.TemporaryDirectory() as tmp:
+        if "dxf" in formatos:
+            dxf = pasta / nome_do_arquivo(projeto, edificio, folha, "dxf", criterios)
+        else:
+            dxf = Path(tmp) / "planta.dxf"
+        try:
+            escala = gravar_planta(folha.pavimento_id, str(dxf)) or pl.ESCALA_VISTA_PADRAO
+        except (OSError, ValueError) as erro:
+            resultado.avisos.append(f"{folha.titulo} (DXF): {erro}")
+            return False
+        if "dxf" in formatos:
+            resultado.arquivos.append(str(dxf))
+            gravou = True
+        if "pdf" in formatos:
+            pdf = pasta / nome_do_arquivo(projeto, edificio, folha, "pdf", criterios)
+            try:
+                n = sf.exportar_pdf_planta(projeto, edificio, folha, ezdxf.readfile(str(dxf)), escala, pdf, criterios)
+            except (OSError, ValueError, ezdxf.DXFError) as erro:
+                resultado.avisos.append(f"{folha.titulo} (PDF): {erro}")
+            else:
+                resultado.arquivos.append(str(pdf))
+                gravou = True
+                if n != escala:
+                    resultado.avisos.append(f"{folha.titulo}: a planta não cabe na folha em 1:{escala:g}; o PDF saiu "
+                                            f"em 1:{n}.")
+    return gravou

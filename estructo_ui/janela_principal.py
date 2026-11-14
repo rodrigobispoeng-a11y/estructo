@@ -2021,8 +2021,9 @@ class JanelaPrincipal(QMainWindow):
         """Gancho dos testes."""
         return bool(janela.exec())
 
-    def _gravar_planta(self, edificio, pavimento_id: str, caminho: str) -> None:
-        """P.7l: a planta de fôrmas do pavimento em DXF (P.7l1), numa vista da planta fora da tela."""
+    def _gravar_planta(self, edificio, pavimento_id: str, caminho: str) -> float:
+        """P.7l: a planta de fôrmas do pavimento em DXF (P.7l1), numa vista da planta fora da tela. Devolve o N da
+        escala 1:N da vista (a do PDF da folha, P.7l2)."""
         from estructo.desenho import config_dwg as cd
         from estructo.desenho import esquema_plotagem as ep
         from estructo_ui.planta import exportar_dxf as ex
@@ -2036,6 +2037,7 @@ class JanelaPrincipal(QMainWindow):
                 config = cd.padrao()
             tabela = pref.ler_tabelas_camadas(self.configuracoes).get("formas")
             ex.exportar_planta_formas(vista, caminho, config, tabela)
+            return vista.escala_vista
         finally:
             vista.deleteLater()
 

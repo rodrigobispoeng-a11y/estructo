@@ -1069,6 +1069,13 @@ Dúvidas D-200 a D-219.
   aproveitamento das estacas em cor, cotas e troca combinação/envoltória; 3D com triedro, tipo dos nós (CCC/CCT/CTT,
   com o Q.5f) e seleção de barra com o "Por quê?"; rótulos sem sobreposição; cores da vista em tokens do tema
 - [ ] Q.9 Solução de barras e DXF fiel aos do escritório, com as peças da Fase P (depois da P.3g e da P.5)
+  - [x] Q.9a Solução de barras do bloco retangular no modelo do escritório (`blocos/armacao.py`): pele, malhas
+    superior e inferior em U, faixas sobre as estacas (22.7.4.1.1), arranque e estribos; numeração e tabela pelo
+    `desenho.tabela_aco`; regras de medida deduzidas do modelo (D-249)
+  - [ ] Q.9b Desenho do detalhe (planta, cortes A-A e B-B, dobras, chamadas) com as peças da Fase P e DXF R12 nas
+    camadas do modelo
+  - [ ] Q.9c Conferência com o modelo do escritório (fora do repositório), detalhe de blocos não retangulares e dos
+    tirantes superior, de suspensão e de arranque
 - [ ] Q.10 Memorial do bloco com o método de cada número
 - [ ] Q.11 [validação] Aceite do G10B: livros e edifícios de teste com blocos do TQS V22, tolerâncias aprovadas antes
 

@@ -109,3 +109,52 @@ def memoria_trecho_muro(d, detalhe, elemento_id: str = "") -> me.Memoria:
     pend = [PENDENCIA_DIMENSIONAMENTO] + [me.limpar(p) for p in (detalhe.pendencias or [])]
     return me.Memoria(elemento_id or detalhe.nome, f"Muro {detalhe.nome}", "Muros", "",
                       _secoes(objeto, dados, detalhe.posicoes, detalhe.avisos), [], pend)
+
+
+TIPOS_COM_MEMORIA = ("sapata", "alavanca", "muro")
+
+
+def memoria_do_documento(doc) -> me.Memoria | None:
+    """A memória do elemento de um documento feito por aplicação (sapata, alavanca, muro), refeita dos dados gravados
+    no documento (`doc.aplicacao`); None para o documento desenhado à mão ou de outra aplicação."""
+    from estructo.aplicacoes import alavanca as av
+    from estructo.aplicacoes import muro as am
+    from estructo.aplicacoes import sapata as sp
+    app = doc.aplicacao or {}
+    tipo = app.get("tipo")
+    if tipo == "sapata":
+        d = sp.de_dict(app["dados"])
+        m = memoria_sapata(d, sp.detalhar(d), doc.id)
+    elif tipo == "alavanca":
+        d = av.de_dict(app["dados"])
+        pos, avisos = av.detalhar(d)
+        m = memoria_alavanca(d, pos, avisos, doc.id)
+    elif tipo == "muro":
+        d = am.de_dict(app["dados"])
+        trechos = am.detalhar_muro(d)
+        k = int(app.get("trecho", 0) or 0)
+        if not 0 <= k < len(trechos):
+            raise ValueError(f"trecho {k + 1} não existe no muro {d.muro.nome}")
+        m = memoria_trecho_muro(d, trechos[k], doc.id)
+    else:
+        return None
+    m.pavimento_id = doc.pavimento_id
+    return m
+
+
+def memorias_do_edificio(edificio, pavimento_id: str = "") -> tuple[list, list]:
+    """As memórias dos elementos detalhados do edifício (documentos do projeto feitos por aplicação), na ordem dos
+    documentos; com `pavimento_id`, só os desse pavimento. Devolve (memórias, avisos dos que não puderam ser
+    refeitos)."""
+    memorias, avisos = [], []
+    for doc in edificio.documentos:
+        if pavimento_id and doc.pavimento_id != pavimento_id:
+            continue
+        try:
+            m = memoria_do_documento(doc)
+        except (KeyError, TypeError, ValueError) as erro:
+            avisos.append(f"{doc.nome}: memória não gerada ({erro}).")
+            continue
+        if m is not None:
+            memorias.append(m)
+    return memorias, avisos

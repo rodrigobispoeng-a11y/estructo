@@ -940,9 +940,14 @@ dos apps da família como referência de aceite. Só DXF até o ADR da bibliotec
     por elemento, agrupada por pavimento ou por tipo; PDF no padrão `PADRAO-MEMORIAL-PDF`; formato final e parte descritiva pelo
     modelo que o Eng. Rodrigo vai fornecer (D-267, pendente)
   - [ ] P.9d Memorial detalhado por seleção (árvore, planta ou lista), com o mesmo detalhe dos apps isolados
-  - [ ] P.9e Critérios de Emissão do memorial (nível de detalhe padrão, seções, agrupamento, formato), pela regra do P.8
-  - [ ] P.9f Memorial no fluxo de emissão (P.7g, P.7k, P.7l): ligado à revisão, «atualizar» quando um elemento muda,
+  - [x] P.9e Critérios de Emissão do memorial (nível de detalhe padrão, seções, agrupamento, formato), pela regra do P.8
+    (`memorial_nivel`, `memorial_agrupamento`, `memorial_secoes`, `memorial_formato` na categoria Emissão; padrões
+    provisórios até a D-267; formato só PDF pela decisão de 14/11/2026)
+  - [x] P.9f Memorial no fluxo de emissão (P.7g, P.7k, P.7l): ligado à revisão, «atualizar» quando um elemento muda,
     revisão ao emitir
+    (item «Memorial de cálculo» da lista de emissão, do edifício ou de um pavimento; Emitir grava o PDF pelo
+    `desenho/memorial_pdf.py`, FORMATO PROVISÓRIO isolado para trocar quando vier o modelo da D-267; alterar sapata,
+    alavanca ou muro deixa o memorial «Atualizar»)
   - [ ] P.9g [validação] Memorial de um edifício de exemplo conferido pelo Eng. Rodrigo
   - Vigas (frente própria, D-280 em diante), blocos (Q.10) e pilares (U.15) entregam o memorial pela estrutura do P.9b
 - A aplicação de lajes fica na Fase L (L.8), pelo tamanho da frente (pedido de 12/11/2026).

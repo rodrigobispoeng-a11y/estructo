@@ -4059,15 +4059,16 @@ class JanelaPrincipal(QMainWindow):
     def abrir_sapata(self) -> bool:
         """Armaduras › Sapata (P.6a3b): a aplicação de sapata no editor gráfico, numa janela própria. P.6i3c: com uma
         sapata lançada selecionada na planta, a forma e os pilares vêm dela (`aplicacoes.do_modelo.dados_da_sapata`);
-        o arranjo das barras ainda é o de partida da janela (o dimensionamento é o P.6i3d)."""
+        o arranjo é o de partida da janela, salvo a malha inferior do último cálculo da mesma sapata (P.6i3d5c)."""
         from estructo.aplicacoes import do_modelo as dm
         from estructo.aplicacoes import sapata_desenho as sd
         from estructo_ui.janelas.sapata import JanelaSapata, dados_iniciais
         doc = None
         e, pav, sapata = self._fundacao_selecionada("sapatas")
+        armadura = self.armadura_calculada_da_sapata(sapata) if sapata is not None else None
         if sapata is not None:
             try:
-                doc = sd.novo(dm.dados_da_sapata(e, pav.id, sapata, dados_iniciais()))
+                doc = sd.novo(dm.dados_da_sapata(e, pav.id, sapata, dados_iniciais(), armadura=armadura))
             except (ValueError, KeyError, IndexError, ZeroDivisionError) as erro:
                 self.statusBar().showMessage(f"{sapata.nome}: {erro}", 6000)
                 return False
@@ -4075,10 +4076,14 @@ class JanelaPrincipal(QMainWindow):
                               gravar_no_projeto=self.gravar_detalhe_no_projeto if self.projeto else None)
         janela.show()
         self._janela_sapata = janela
-        if sapata is not None:                           # revisão P.6i3c: o aviso fica no título, não só na barra
+        if sapata is not None and armadura:              # P.6i3d5c: malha inferior do último cálculo
+            janela.setWindowTitle(f"Sapata {sapata.nome} (do modelo) — malha inferior dimensionada")
+            self.statusBar().showMessage(f"{sapata.nome}: forma e pilares do modelo; malha inferior do cálculo "
+                                         "(Fundações › Calcular sapata)", 6000)
+        elif sapata is not None:                         # revisão P.6i3c: o aviso fica no título, não só na barra
             janela.setWindowTitle(f"Sapata {sapata.nome} (do modelo) — armadura de partida, não dimensionada")
             self.statusBar().showMessage(f"{sapata.nome}: forma e pilares do modelo; armadura de partida até o "
-                                         "dimensionamento", 6000)
+                                         "cálculo (Fundações › Calcular sapata)", 6000)
         return True
 
     def abrir_alavanca(self) -> bool:
@@ -6495,9 +6500,27 @@ class JanelaPrincipal(QMainWindow):
         janela = JanelaSapataDoModelo(e, pav.id, sapata, criterio("peso_especifico_concreto_armado"),
                                       criterio("sapatas_gama_reaterro"), esforcos,
                                       coeficientes=coeficientes_do_projeto(self.projeto, e))
-        self._janela_sapata = janela
+        self._janela_calculo_sapata = janela
+        janela.calculado.connect(lambda r, s=sapata: self._guardar_calculo_sapata(s, r))
+        if janela.resultado is not None:
+            self._guardar_calculo_sapata(sapata, janela.resultado)
         janela.show()
         return janela
+
+    def _guardar_calculo_sapata(self, sapata, resultado) -> None:
+        """P.6i3d5c: o último cálculo da sapata, com a cópia dela na hora (a armadura só vale para a mesma sapata)."""
+        import copy
+        if not hasattr(self, "_calculos_sapata"):
+            self._calculos_sapata = {}
+        self._calculos_sapata[sapata.id] = (copy.deepcopy(sapata), resultado)
+
+    def armadura_calculada_da_sapata(self, sapata) -> dict | None:
+        """P.6i3d5c: a envoltória da armadura inferior do último cálculo, se a sapata não mudou desde então."""
+        guardado = getattr(self, "_calculos_sapata", {}).get(sapata.id)
+        if guardado is None or guardado[0] != sapata or guardado[1].erro is not None:
+            return None
+        arm = {eixo: arr for eixo, (arr, _comb) in guardado[1].armadura.items() if arr is not None}
+        return arm or None
 
     def abrir_calculadora_bloco(self) -> None:
         """P.12c: calculadora de bloco sobre estacas isolado, em janela própria (não altera o modelo)."""

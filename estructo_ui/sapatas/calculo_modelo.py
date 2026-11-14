@@ -9,7 +9,7 @@ e os avisos SAP da Central (`sapatas.central`). A tela não calcula: monta a ent
 """
 from __future__ import annotations
 
-from PySide6.QtCore import Qt
+from PySide6.QtCore import Qt, Signal
 from PySide6.QtGui import QColor
 from PySide6.QtWidgets import (
     QHBoxLayout, QHeaderView, QLabel, QListWidget, QPushButton, QScrollArea, QTableWidget, QTableWidgetItem,
@@ -44,7 +44,9 @@ def _situacao(atende) -> str:
 
 class JanelaSapataDoModelo(QWidget):
     """Sapata do modelo + esforços por pilar e caso → cálculo e resumo. `esforcos`: {(id do pilar, caso): Esforcos em
-    kN} para preencher a tabela (testes, e o processamento quando entregar). `gama_c` e `gama_reaterro` em kN/m³."""
+    kN} para preencher a tabela (testes, e o processamento quando entregar). `gama_c` e `gama_reaterro` em kN/m³.
+    `calculado(ResultadoSapata)` sai a cada cálculo (P.6i3d5c: a malha inferior vai para o editor da sapata)."""
+    calculado = Signal(object)
 
     def __init__(self, edificio, pavimento_id: str, sapata, gama_c: float = 25.0, gama_reaterro: float = 18.0,
                  esforcos: dict | None = None, parent: QWidget | None = None, coeficientes=None) -> None:
@@ -162,6 +164,7 @@ class JanelaSapataDoModelo(QWidget):
                                self.gama_c, self.gama_reaterro)
         self.resultado = r
         self._mostrar(r)
+        self.calculado.emit(r)
         return True
 
     def _mostrar(self, r: sk.ResultadoSapata) -> None:

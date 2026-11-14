@@ -801,8 +801,13 @@ dos apps da família como referência de aceite. Só DXF até o ADR da bibliotec
       - [x] P.6i3d1 Contato rígido unilateral (tensões no solo com descolamento, porta do `contact.py` do SapataCalc)
         e verificações do solo: área comprimida mínima (NBR 6122:2022, 7.6.2) e pressão de borda × σadm (6.3.2)
       - [x] P.6i3d2 Esforços da base dos pilares por combinação na sapata (arranques, como os blocos) e peso próprio
-      - [ ] P.6i3d3 Flexão e cortante nas seções de referência (porta do `design.py`)
-      - [ ] P.6i3d4 Punção (contornos C e C', bordas)
+      - [x] P.6i3d3 Flexão e cortante nas seções de referência (porta do `design.py`): sapata de um pilar (isolada e
+        de divisa), CEB-70, seção real da chanfrada, cortante 19.4.1, classificação 22.6.1
+      - [ ] P.6i3d3b Flexão e cortante da associada (cortes em toda a largura, faixa transversal sob cada pilar) e
+        tirantes da sapata rígida (22.6.3), concentração da armadura junto ao pilar na flexível (CEB-70), ancoragem, armadura de
+        punção e contorno conjunto dos pilares próximos
+      - [x] P.6i3d4 Punção (contornos C e C', bordas): pilar retangular alinhado de sapata de um pilar; armadura de
+        punção e contorno conjunto da associada ficam para o P.6i3d3b
       - [ ] P.6i3d5 Resultado na tela (só leitura), Central de avisos e armadura levada ao editor (P.6i3c)
 - [ ] P.13 (regra do Eng. Rodrigo de 13/11/2026 14h22 Cuiabá, para o app todo) Central de avisos e erros: erro grave
   (consistência: laje sem apoio, viga solta, escada não apoiada) bloqueia o processamento global; erro e aviso vão para

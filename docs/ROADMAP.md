@@ -794,7 +794,7 @@ dos apps da família como referência de aceite. Só DXF até o ADR da bibliotec
       dos pilares; armaduras como resultado, só leitura
       - [x] P.6i3d1 Contato rígido unilateral (tensões no solo com descolamento, porta do `contact.py` do SapataCalc)
         e verificações do solo: área comprimida mínima (NBR 6122:2022, 7.6.2) e pressão de borda × σadm (6.3.2)
-      - [ ] P.6i3d2 Esforços da base dos pilares por combinação na sapata (arranques, como os blocos) e peso próprio
+      - [x] P.6i3d2 Esforços da base dos pilares por combinação na sapata (arranques, como os blocos) e peso próprio
       - [ ] P.6i3d3 Flexão e cortante nas seções de referência (porta do `design.py`)
       - [ ] P.6i3d4 Punção (contornos C e C', bordas)
       - [ ] P.6i3d5 Resultado na tela (só leitura), Central de avisos e armadura levada ao editor (P.6i3c)

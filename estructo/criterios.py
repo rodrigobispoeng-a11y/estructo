@@ -343,7 +343,8 @@ CATALOGO: tuple[DefinicaoCriterio, ...] = (
     DefinicaoCriterio("peso_especifico_concreto_armado", "Peso específico do concreto armado (peso próprio)",
                       "Cargas", 25.0, 20.0, 30.0, "peso_especifico", "NBR 6120:2019, tabela 1 (K.4a)",
                       ("escritório", "edifício"), ("análise global (esforços)", "dimensionamento de lajes",
-                                                   "dimensionamento de vigas", "dimensionamento de pilares")),
+                                                   "dimensionamento de vigas", "dimensionamento de pilares",
+                                                   "dimensionamento de sapatas")),
     DefinicaoCriterio("grelha_plastifica_lajes_vigas", "Grelha: plastificar as barras de laje sobre as vigas (1 = sim)",
                       "Modelo de grelha", 1.0, 0.0, 1.0, "adimensional",
                       "critério de modelo (TQS: GRE_IPSLJP = 1, G12)", ("escritório", "edifício", "pavimento"), _GRELHA),
@@ -491,6 +492,10 @@ CATALOGO: tuple[DefinicaoCriterio, ...] = (
                       25.0, 8.0, 40.0, "adimensional", "D-202 (barras sobre as cabeças das estacas)", _B_ESC, _BLOCOS),
     # Muros de arrimo (P.6c7c; decisão do Eng. Rodrigo de 13/11/2026 na D-271: 20 kN/m³, mas configurável). Vale
     # quando o γsat do edifício e o do muro estão vazios (`estructo.modelo.empuxo`); só entra no cálculo com NA.
+    # P.6i3d2 (D-278, hipótese): γ do solo de reaterro sobre a sapata, o padrão do SapataCalc (18 kN/m³); entra só na
+    # pressão bruta no solo, centrado, com o fator do peso próprio da combinação
+    DefinicaoCriterio("sapatas_gama_reaterro", "Sapatas: peso específico do reaterro", "Sapatas", 18.0, 10.0, 25.0,
+                      "peso_especifico", "SapataCalc (γ do reaterro); D-278", _B_ESC, ("dimensionamento de sapatas",)),
     DefinicaoCriterio("muros_gama_sat", "Muros: γsat padrão do aterro", "Muros de arrimo", 20.0, 10.0, 30.0,
                       "peso_especifico", "Godoy (1972), areia medianamente compacta; D-271", _B_ESC, _MUROS),
     # K.10j (pedido do Eng. Rodrigo de 13/11/2026 14h22 Cuiabá): conforto da escada. O lançamento escolhe o número de
@@ -785,6 +790,7 @@ _ELEMENTOS = {
                                    "blocos_tirantes", "blocos_momento_nao_absorvido")},
     "bitolas_disponiveis": ("Armações", "Preferências do usuário"),   # P.8a
     "muros_gama_sat": ("Muros",),                                      # P.6c7c
+    "sapatas_gama_reaterro": ("Fundações",),                           # P.6i3d2
     **{c: ("Escadas",) for c in ("escadas_blondel_min", "escadas_blondel_max", "escadas_espelho_min",
                                  "escadas_espelho_max", "escadas_piso_min", "escadas_piso_max",
                                  "escadas_modulo_piso")},   # K.10j, K.10l
@@ -832,6 +838,7 @@ ETAPA_DO_RESULTADO = {
     "verificação de flechas": 5,
     "dimensionamento de blocos": 5,
     "dimensionamento de muros": 5,          # P.6c7c
+    "dimensionamento de sapatas": 5,        # P.6i3d2
     "verificação de conforto das escadas": 5,   # K.10j: aviso na Central de avisos depois do processamento
     "detalhamento de armaduras": 6,
 }

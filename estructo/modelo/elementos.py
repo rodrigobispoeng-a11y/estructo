@@ -433,6 +433,11 @@ class Sapata:
     fck: float | None = None                           # MPa; None = fck das fundações do edifício
     fyk: float | None = None                           # MPa; None = 500 (CA-50)
     cobrimento: float | None = None                    # m; None = o do edifício (em contato com o solo)
+    # P.6i3d2: dados do solo, como no SapataCalc. σadm (kPa) nas combinações características (NBR 6122:2022, 7.6.2);
+    # None = pressão não verificada. Df (m): do terreno ao fundo da base, para o peso do reaterro sobre a sapata; None =
+    # reaterro desconhecido (a pressão no solo fica sem verificar, nunca vira zero)
+    tensao_admissivel: float | None = None
+    profundidade: float | None = None
     revisao: int = 0
     excecoes: dict[str, dict[str, Any]] = field(default_factory=dict)   # H.3
 

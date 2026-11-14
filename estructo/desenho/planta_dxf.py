@@ -34,8 +34,14 @@ ESTILO_TEXTO = "OpenGost"
 FONTE_TEXTO = "OpenGostTypeA-Regular.ttf"
 ESTILO_COTA = "Romans"
 FONTE_COTA = "romans.shx"
-TIPOS = ("linha", "hachura", "texto")
-ORDEM_DOS_TIPOS = {"hachura": 0, "linha": 1, "texto": 2}
+TIPOS = ("linha", "hachura", "texto", "cota")
+ORDEM_DOS_TIPOS = {"hachura": 0, "linha": 1, "texto": 2, "cota": 3}
+# P.7l2: símbolo da cota do Estructo (`cotas.SIMBOLOS_COTA`) → bloco de seta do DXF (DIMBLK; "" = seta cheia)
+DIMBLK = {"Tick arquitetônico": "ARCHTICK", "Oblíquo": "OBLIQUE", "Seta cheia": "", "Seta vazada": "CLOSEDBLANK",
+          "Seta aberta": "OPEN", "Ponto": "DOT", "Ponto vazado": "DOTBLANK", "Nenhum": "NONE"}
+UNIDADES_COTA = {"cm": 100.0, "m": 1.0, "mm": 1000.0}      # o mesmo de `cotas.UNIDADES_COTA`
+OBJETOS_EM_BLOCO = ("Cubeta",)                             # P.7l2: cubetas e EPS vão como BLOCK + INSERT (TQS)
+TOL_BLOCO = 1e-5                                           # m: peças com a mesma geometria a menos disso dividem o bloco
 PADROES_HACHURA = ("SOLID", "ANSI31", "ANSI37")
 ESPACAMENTO_HACHURA_MM = 2.0          # mm de papel entre as linhas da hachura inclinada
 ESPACAMENTO_ANSI31 = 3.175            # unidades do acad.pat (1/8") entre as linhas do ANSI31 na escala 1
@@ -76,7 +82,9 @@ class Traco:
     - hachura: `pontos` com os anéis da região (o primeiro é o de fora); `padrao` em `PADROES_HACHURA`; `angulo` em
       graus do padrão;
     - texto: `pontos` com um anel de um ponto, o canto esquerdo da linha de base; `altura` das maiúsculas em m do
-      modelo; `angulo` em graus, anti-horário.
+      modelo; `angulo` em graus, anti-horário;
+    - cota (P.7l2): `pontos` com um anel (p1, p2, posição da linha de cota); `padrao` "linear" ou "alinhada";
+      `orientacao` "horizontal", "vertical" ou "" (decidida pela posição, como na tela); `texto` "" = a medida.
     """
     objeto: str
     parte: str
@@ -88,6 +96,26 @@ class Traco:
     angulo: float = 0.0
     padrao: str = "SOLID"
     elemento_id: str = ""
+    orientacao: str = ""
+
+
+@dataclass(frozen=True)
+class EstiloCota:
+    """O estilo de cota do projeto (`EstiloPlanta.cota_*`), em mm de papel, para o DIMSTYLE do DXF."""
+    simbolo: str = "Tick arquitetônico"
+    simbolo_mm: float = 1.5
+    texto_mm: float = 2.0
+    afastamento_texto_mm: float = 0.8
+    extensao_mm: float = 1.5
+    afastamento_origem_mm: float = 1.0
+    unidade: str = "cm"
+    precisao: int = 0
+
+    @classmethod
+    def do_estilo(cls, estilo) -> "EstiloCota":
+        return cls(estilo.cota_simbolo, float(estilo.cota_simbolo_mm), float(estilo.cota_texto_mm),
+                   float(estilo.cota_afastamento_texto_mm), float(estilo.cota_extensao_mm),
+                   float(estilo.cota_afastamento_origem_mm), estilo.cota_unidade, int(estilo.cota_precisao))
 
 
 @dataclass
@@ -95,6 +123,7 @@ class RelatorioPlantaDxf:
     entidades: Counter = field(default_factory=Counter)
     por_layer: Counter = field(default_factory=Counter)
     sem_configuracao: set = field(default_factory=set)       # (objeto, parte) que foram para OBJETO-PARTE
+    blocos: Counter = field(default_factory=Counter)         # nome do bloco → inserções
 
     def resumo(self) -> str:
         total = sum(self.entidades.values())
@@ -133,13 +162,18 @@ def validar(tracos) -> list[str]:
             erros.append(f"traço {k}: hachura sem região de 3 pontos ou padrão {t.padrao!r}")
         elif t.tipo == "linha" and not any(len(p) >= 2 for p in t.pontos):
             erros.append(f"traço {k}: linha sem dois pontos")
+        elif t.tipo == "cota" and (len(t.pontos) != 1 or len(t.pontos[0]) != 3 or t.padrao not in ("linear",
+                                                                                                    "alinhada")):
+            erros.append(f"traço {k}: cota sem os três pontos ou de espécie {t.padrao!r}")
     return erros
 
 
 def gravar(tracos, config: cd.ConfigDwg | None = None, caminho=None, unidade: str = "cm",
-           escala: float = 50.0) -> tuple[object, RelatorioPlantaDxf]:
-    """Grava a planta em DXF (R2018). `escala`: denominador da escala da vista (1:N). Devolve (documento do ezdxf,
-    relatório); com `caminho`, salva nele."""
+           escala: float = 50.0, estilo_cota: EstiloCota | None = None,
+           blocos: bool = True) -> tuple[object, RelatorioPlantaDxf]:
+    """Grava a planta em DXF (R2018). `escala`: denominador da escala da vista (1:N); `estilo_cota`: o das cotas
+    (DIMENSION); `blocos`: cubetas e EPS como BLOCK + INSERT (como o TQS), senão polilinhas soltas. Devolve
+    (documento do ezdxf, relatório); com `caminho`, salva nele."""
     import ezdxf
     from ezdxf.enums import TextEntityAlignment
     if unidade not in METROS_POR_UNIDADE:
@@ -183,6 +217,23 @@ def gravar(tracos, config: cd.ConfigDwg | None = None, caminho=None, unidade: st
     def pt(p):
         return (float(p[0]) * k, float(p[1]) * k)
 
+    estilo_cota = estilo_cota or EstiloCota()
+    sobre_cota = {"dimtxt": estilo_cota.texto_mm * papel, "dimasz": estilo_cota.simbolo_mm * papel,
+                  "dimexe": estilo_cota.extensao_mm * papel, "dimexo": estilo_cota.afastamento_origem_mm * papel,
+                  "dimgap": estilo_cota.afastamento_texto_mm * papel, "dimtxsty": ESTILO_COTA,
+                  "dimdec": int(estilo_cota.precisao), "dimtad": 1, "dimtih": 0, "dimtoh": 0,
+                  # a medida no DXF é em unidades do arquivo; DIMLFAC leva à unidade da cota (cm por padrão)
+                  "dimlfac": UNIDADES_COTA.get(estilo_cota.unidade, 100.0) / k, "dimzin": 8}
+    seta = DIMBLK.get(estilo_cota.simbolo, "ARCHTICK")
+    if seta == "NONE":
+        sobre_cota["dimasz"] = 0.0
+    elif seta:
+        sobre_cota["dimblk"] = seta
+    if seta in ("ARCHTICK", "OBLIQUE"):
+        sobre_cota["dimtsz"] = estilo_cota.simbolo_mm * papel
+
+    tracos, insercoes = (_separar_blocos(dxf, tracos, layer_da, pt, rel) if blocos else (tracos, []))
+
     # ordem das entidades = ordem de desenho no CAD: hachuras atrás, depois as linhas e os textos por cima
     for t in sorted(tracos, key=lambda t: ORDEM_DOS_TIPOS[t.tipo]):
         nome = layer_da(t.objeto, t.parte)
@@ -207,6 +258,26 @@ def gravar(tracos, config: cd.ConfigDwg | None = None, caminho=None, unidade: st
                 if len(anel) >= 3:
                     h.paths.add_polyline_path([pt(q) for q in anel], is_closed=True)
             novas.append(h)
+        elif t.tipo == "cota":
+            p1, p2, pos = (pt(q) for q in t.pontos[0])
+            texto = t.texto or "<>"
+            if t.padrao == "alinhada":
+                from estructo.desenho.dxf_documento import _distancia_assinada
+                dim = msp.add_aligned_dim(p1=p1, p2=p2, distance=_distancia_assinada(p1, p2, pos), text=texto,
+                                          dxfattribs=atrib, override=dict(sobre_cota))
+            else:
+                from estructo.desenho.cotas import orientacao_linear
+                orient = t.orientacao or orientacao_linear(*(tuple(q) for q in t.pontos[0]))
+                dim = msp.add_linear_dim(base=pos, p1=p1, p2=p2, angle=0 if orient == "horizontal" else 90,
+                                         text=texto, dxfattribs=atrib, override=dict(sobre_cota))
+            dim.render()
+            # as linhas do bloco da cota nascem na layer 0 com cor BYBLOCK; vão para a layer da cota, BYLAYER (como
+            # as cotas da planta de fôrmas do TQS, tudo na COTAS), para a cor e a pena seguirem a layer em qualquer CAD
+            for e in dxf.blocks.get(dim.dimension.dxf.geometry):
+                if e.dxf.layer == "0":
+                    e.dxf.layer = nome
+                    e.dxf.color = 256
+            novas.append(dim.dimension)
         else:
             estilo = ESTILO_COTA if t.objeto == "Cota" else ESTILO_TEXTO
             e = msp.add_text(t.texto.replace("\n", " "), height=t.altura * k,
@@ -216,9 +287,75 @@ def gravar(tracos, config: cd.ConfigDwg | None = None, caminho=None, unidade: st
         for e in novas:
             rel.entidades[e.dxftype()] += 1
             rel.por_layer[nome] += 1
+    for nome_bloco, layer, ponto, rotacao in insercoes:          # as peças por cima da laje, como as linhas
+        msp.add_blockref(nome_bloco, ponto, dxfattribs={"layer": layer, "rotation": rotacao})
+        rel.entidades["INSERT"] += 1
+        rel.por_layer[layer] += 1
+        rel.blocos[nome_bloco] += 1
     if caminho is not None:
         dxf.saveas(str(Path(caminho)))
     return dxf, rel
+
+
+def _girar(p, c: float, s_: float):
+    return (p[0] * c - p[1] * s_, p[0] * s_ + p[1] * c)
+
+
+def _separar_blocos(dxf, tracos, layer_da, pt, rel):
+    """P.7l2: as linhas de cada cubeta (objeto em `OBJETOS_EM_BLOCO`, agrupadas pelo `elemento_id`) viram um bloco
+    na origem e uma inserção (como as cubetas da planta de fôrmas do TQS, INSERT de um bloco por tamanho). Origem do
+    bloco: o centro da caixa da pegada (o primeiro anel fechado), girado para a primeira aresta dela ficar na
+    horizontal; peças iguais (a menos de `TOL_BLOCO`) dividem o bloco. Dentro do bloco cada linha fica na layer da
+    parte dela (pegada e face menor); a inserção vai na layer da pegada. Devolve (os outros traços, inserções)."""
+    grupos: dict[str, list[Traco]] = {}
+    resto: list[Traco] = []
+    for t in tracos:
+        if t.objeto in OBJETOS_EM_BLOCO and t.tipo == "linha" and t.elemento_id:
+            grupos.setdefault(t.elemento_id, []).append(t)
+        else:
+            resto.append(t)
+    assinaturas: dict[tuple, str] = {}
+    insercoes = []
+    for ident, grupo in grupos.items():
+        pegada = next((a for t in grupo if t.fechada for a in t.pontos if len(a) >= 3), None)
+        if pegada is None:
+            resto += grupo
+            continue
+        (x0, y0), (x1, y1) = pegada[0], pegada[1]
+        ang = math.atan2(y1 - y0, x1 - x0)
+        c, s_ = math.cos(-ang), math.sin(-ang)
+        locais = [_girar(p, c, s_) for p in pegada]
+        xs, ys = [p[0] for p in locais], [p[1] for p in locais]
+        centro_local = ((min(xs) + max(xs)) / 2, (min(ys) + max(ys)) / 2)
+        centro = _girar(centro_local, math.cos(ang), math.sin(ang))
+
+        def local(p):
+            q = _girar((p[0] - centro[0], p[1] - centro[1]), c, s_)
+            return (round(q[0] / TOL_BLOCO) * TOL_BLOCO, round(q[1] / TOL_BLOCO) * TOL_BLOCO)
+
+        pecas = tuple(sorted((t.parte, t.fechada, tuple(tuple(local(p) for p in a) for a in t.pontos)) for t in grupo))
+        nome = assinaturas.get(pecas)
+        if nome is None:
+            parte_pegada = next(t.parte for t in grupo if t.fechada)
+            largura, altura = (max(xs) - min(xs)) * 100, (max(ys) - min(ys)) * 100
+            base = f"{'EPS' if parte_pegada == 'enchimento' else 'CUBETA'}_{largura:.0f}X{altura:.0f}"
+            nome, n = base, 1
+            while nome in dxf.blocks:
+                n += 1
+                nome = f"{base}_{n}"
+            bloco = dxf.blocks.new(nome)
+            for parte, fechada, aneis in pecas:
+                layer = layer_da(grupo[0].objeto, parte)
+                for anel in aneis:
+                    pts = [pt(q) for q in anel]
+                    if len(pts) == 2 and not fechada:
+                        bloco.add_line(pts[0], pts[1], dxfattribs={"layer": layer})
+                    else:
+                        bloco.add_lwpolyline(pts, close=fechada, dxfattribs={"layer": layer})
+            assinaturas[pecas] = nome
+        parte_pegada = next(t.parte for t in grupo if t.fechada)
+        insercoes.append((nome, layer_da(grupo[0].objeto, parte_pegada), pt(centro), math.degrees(ang)))
+    return resto, insercoes
 
 
 def angulo_do_vetor(dx: float, dy: float) -> float:

@@ -1877,6 +1877,8 @@ class JanelaPrincipal(QMainWindow):
             self.editar_padroes_titulo(tipo)
         elif acao == "etapas_muro":
             self.editar_etapas_muro(objeto)
+        elif acao == "camadas_muro":
+            self.editar_camadas_muro(objeto)
         elif acao == jel.ACAO_APOIOS_ESCADA:
             self.editar_apoios_escada(objeto)
 
@@ -1928,6 +1930,19 @@ class JanelaPrincipal(QMainWindow):
             self._aplicar_pelo_dominio([objeto], {"etapas": janela.etapas()})
             self._ao_clicar_no_3d(muro.id, False)            # o painel volta com o resumo novo
         self.janela_etapas_muro = None
+
+    def editar_camadas_muro(self, objeto) -> None:
+        """P.6c8c2: a tabela das camadas do aterro do muro; o OK aplica pelo comando de domínio `alterar`, uma ação só
+        no Ctrl+Z."""
+        from estructo_ui.janelas.camadas_muro import JanelaCamadasMuro
+        muro = objeto.obj
+        edificio = next((e for e in self.projeto.edificios if any(
+            any(x is muro for x in p.muros) for p in e.pavimentos)), None)
+        self.janela_camadas_muro = janela = JanelaCamadasMuro(muro, edificio, self)
+        if janela.exec() and janela.alterado():
+            self._aplicar_pelo_dominio([objeto], {"camadas": janela.camadas()})
+            self._ao_clicar_no_3d(muro.id, False)
+        self.janela_camadas_muro = None
 
     def _edificio_selecionado(self):
         """Edifício do item escolhido na árvore; sem escolha, o do pavimento de trabalho."""

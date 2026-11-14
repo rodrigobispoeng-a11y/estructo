@@ -206,6 +206,40 @@ def example():
                 segments=[t1, t2, t3])
 
 
+LAYER_SUM_TOL = 1e-3       # m: `project.LAYER_SUM_TOL` do MuroCalc
+
+
+def _validar_camadas(so, wso):
+    """Camadas do aterro (P.6c8c2): as regras do `project._validate_layers` do MuroCalc para o muro (sem a cortina e
+    sem as molas de Winkler, que o muro em L não usa), com as mesmas mensagens. Lista do topo para baixo, a partir de
+    h_solo; a soma das espessuras é h_solo; γsat obrigatório na camada com parte abaixo do NA."""
+    layers = so.get('layers') or []
+    if len(layers) > 20:
+        raise ValueError(f'{wso}camadas: no máximo 20.')
+    topo = so['h_soil']
+    for i, k in enumerate(layers):
+        wl = f'{wso}camada {i + 1}: '
+        if not (k['thickness'] > 0 and k['gamma'] > 0 and k.get('c', 0.) >= 0):
+            raise ValueError(f'{wl}espessura e γ positivos; c\' não negativo.')
+        if not 0 <= k['phi'] < 50:
+            raise ValueError(f"{wl}φ' deve estar entre 0° (inclusive) e 50° (exclusive).")
+        if k['phi'] == 0 and k.get('c', 0.) <= 0:
+            raise ValueError(f"{wl}com φ' = 0 (análise não drenada) informe a coesão c > 0.")
+        if so.get('beta', 0.) > k['phi'] + TOL or so['delta'] > k['phi'] + TOL:
+            raise ValueError(f"{wl}β e δ não podem passar do φ' da camada.")
+        base = topo - k['thickness']
+        if k.get('gamma_sat') is not None:
+            if not k['gamma_sat'] > 10:
+                raise ValueError(f'{wl}gamma_sat deve ser maior que 10.')
+        elif so['water_level'] is not None and base < so['water_level'] - TOL:
+            raise ValueError(f"{wl}a camada fica abaixo do nível d'água: informe γsat.")
+        topo = base
+    if layers and abs(topo) > LAYER_SUM_TOL:
+        soma = so['h_soil'] - topo
+        raise ValueError(f'{wso}a soma das espessuras das camadas ({soma:.2f} m) deve ser igual a '
+                         f'h_solo ({so["h_soil"]:.2f} m).'.replace('.', ','))
+
+
 def _validar_materiais(s, w, tt, hb):
     """O bloco de materiais do `project.validate` do MuroCalc (P.6c8b), com as mesmas mensagens."""
     m = s['materials']
@@ -289,6 +323,7 @@ def validar_trecho(s):
             raise ValueError(f"{wso}o nível d'água não pode ficar acima do solo arrimado (h_solo).")
         if so['gamma_sat'] is None and not so.get('layers'):
             raise ValueError(f"{wso}com nível d'água, informe γsat.")
+    _validar_camadas(so, wso)
     _validar_materiais(s, w, tt, hb)
     r = s['reinforcement']
     for k in REINFORCEMENT_POSITIONS + tuple(x for x in ('key',) if r.get(x) is not None):

@@ -240,7 +240,9 @@ def test_desaprumo_leva_as_cargas_nodais_do_muro():
     ([[(0.0, 0.0), (4.0, 0.0), (4.0, 3.0)]], [(-0.2, -0.2), (4.2, -0.2), (4.2, 3.0), (-0.2, 3.0)], 4.4 * 3.2),
     ([[(0.0, 0.0), (4.0, 0.0), (4.0, 3.0)], [(4.0, 3.0), (0.0, 3.0), (0.0, 0.0)]],
      [(-0.2, -0.2), (4.2, -0.2), (4.2, 3.2), (-0.2, 3.2)], 4.4 * 3.4),
-], ids=["L", "anel_de_dois_L"])
+    ([[(0.0, 0.0), (4.0, 0.0), (4.0, 0.0), (4.0, 3.0)], [(4.0, 3.0), (0.0, 3.0), (0.0, 0.0)]],
+     [(-0.2, -0.2), (4.2, -0.2), (4.2, 3.2), (-0.2, 3.2)], 4.4 * 3.4),
+], ids=["L", "anel_de_dois_L", "vertice_repetido"])
 def test_laje_ate_a_face_externa_de_muro_em_canto(muros, contorno, area):
     """Muro em L (polilinha) e anel de dois muros em L, laje até a face externa (aterro à direita, fuste por fora do
     eixo): o canto externo fica coberto pela faixa do topo (esquadria no vértice; na junta de dois muros, a faixa

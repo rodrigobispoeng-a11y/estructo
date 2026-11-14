@@ -422,10 +422,12 @@ class _Gerador:
             f1 = [list(q) for q in mu.paralela(m.pontos, mu.deslocamento_esquerda(m, a + tt))]
             # ponta do muro que encontra outro muro: a faixa avança t_topo além dela, para cobrir o quadrado do canto
             # externo que as faixas em esquadro dos dois não cobrem (a linha fechada é recusada, `problema_da_linha`)
-            pts = [tuple(map(float, q)) for q in m.pontos]
+            trechos = mu._trechos(m.pontos)                 # vértices repetidos fora, como em `paralela`
+            pts = [tuple(map(float, t[0])) for t in trechos] + [tuple(map(float, trechos[-1][1]))]
             for k, (i, j) in ((0, (0, 1)), (len(pts) - 1, (len(pts) - 1, len(pts) - 2))):
                 ponta = pts[i]
-                outros = [list(zip(o.pontos, o.pontos[1:])) for o in muros if o is not m]
+                outros = [mu._trechos(o.pontos) for o in muros
+                          if o is not m and abs(float(o.dfs) - float(m.dfs)) <= 1e-3]     # mesmo topo
                 encontra = any(pg.distancia_ponto_segmento(ponta, tuple(p), tuple(q)) <= tt + pg.TOL
                                           for segs in outros for p, q in segs)
                 L = math.dist(pts[i], pts[j])

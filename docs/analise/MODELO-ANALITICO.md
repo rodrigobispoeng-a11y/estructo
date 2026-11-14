@@ -306,7 +306,8 @@ Elementos apoiados no muro integrado (S.7d, D-193):
   D-193, aviso `S7-MURO-APOIO-GRELHA`: a favor da segurança no vão, contra no negativo sobre o muro). No pórtico, o nó
   do topo fica na superfície média do fuste trapezoidal, x_m = a + (t_base + t_topo)/4; a diferença de linha entre os
   dois modelos é coberta pelo momento de transporte da transferência. A faixa do topo tem esquadria nos vértices da
-  polilinha e, na ponta que encontra outro muro, avança t_topo além dela (cobre o canto externo da junta). Os cortes
+  polilinha e, na ponta que encontra outro muro de mesmo topo, avança t_topo além dela (cobre o canto externo da
+  junta; no T com laje dos dois lados do muro corrido, abre um entalhe de t_topo × t_topo na laje do outro lado). Os cortes
   a 5 cm de outro podem dar casca de proporção até 10 no topo (aceito: só no passo de uma fileira). A viga oblíqua
   rasa sobre o muro pode ligar a mais de um nó do topo (elos laterais, até (b + t_topo)/2 + folga do eixo), o que
   põe torção nela, como faria o apoio contínuo largo. A laje cuja altura

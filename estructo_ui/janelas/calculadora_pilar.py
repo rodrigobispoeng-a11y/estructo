@@ -37,6 +37,7 @@ from estructo.pilares.obliqua import (
 from estructo_ui.entrada import CampoNumerico
 from estructo_ui.tema import CORES
 
+FORMAS_PILAR = (("retangular", "Retangular"), ("L", "Em L"), ("U", "Em U"), ("vazada", "Vazada"))   # U.10b2e
 CLASSES = (20, 25, 30, 35, 40, 45, 50, 55, 60, 70, 80, 90)
 ESTRIBOS = (None, 5.0, 6.3, 8.0, 10.0, 12.5)       # None: o de menor consumo entre as bitolas dos critérios (U.10c2)
 METODOS = ((METODO_CURVATURA, "Curvatura aproximada (15.8.3.3.2)"),
@@ -91,6 +92,10 @@ class JanelaCalculadoraPilar(QDialog):
             return c
 
         d0 = calc.DadosPilar()
+        self.forma = _combo("formaPilar", tuple(k for k, _ in FORMAS_PILAR), "retangular",
+                            rotulos=[t for _, t in FORMAS_PILAR])
+        self.esp_x = campo("espX", "dimensao_secao", d0.esp_x, minimo=0.10, maximo=2.0)
+        self.esp_y = campo("espY", "dimensao_secao", d0.esp_y, minimo=0.10, maximo=2.0)
         self.b = campo("b", "dimensao_secao", d0.b, minimo=0.12, maximo=3.0)
         self.h = campo("h", "dimensao_secao", d0.h, minimo=0.12, maximo=5.0)
         self.cobrimento = campo("cobrimento", "dimensao_secao", d0.cobrimento, minimo=0.015, maximo=0.10)
@@ -110,13 +115,16 @@ class JanelaCalculadoraPilar(QDialog):
         self.vx = campo("vx", "forca", 0.0)
         self.vy = campo("vy", "forca", 0.0)
         self.t = campo("t", "momento", 0.0)
-        for c in (self.fck, self.estribo, self.metodo):
+        for c in (self.fck, self.estribo, self.metodo, self.forma):
             c.currentIndexChanged.connect(lambda _i: self.recalcular())
 
         form = QWidget()
         coluna = QVBoxLayout(form)
+        self._form_de: dict = {}
         for titulo, linhas in (
-                ("Seção (b em x, h em y)", (("b", self.b), ("h", self.h), ("Cobrimento", self.cobrimento),
+                ("Seção (b em x, h em y)", (("Forma", self.forma), ("b", self.b), ("h", self.h),
+                                            ("Espessura em x (pernas em y)", self.esp_x),
+                                            ("Espessura em y (pernas em x)", self.esp_y), ("Cobrimento", self.cobrimento),
                                             ("fck (MPa)", self.fck), ("Ø estribo (mm)", self.estribo))),
                 ("Lance e 2ª ordem local", (("Comprimento", self.comprimento), ("ℓe para Mx", self.le_x),
                                             ("ℓe para My", self.le_y), ("Método", self.metodo))),
@@ -128,6 +136,7 @@ class JanelaCalculadoraPilar(QDialog):
             f = QFormLayout(g)
             for rot, w in linhas:
                 f.addRow(rot, w)
+                self._form_de[w] = f
             coluna.addWidget(g)
         nota = QLabel("Calculadora isolada: não lê o modelo nem o pórtico. Esforços de cálculo de 1ª ordem (já "
                       "majorados, com a 2ª ordem global se houver); My > 0 comprime o lado +x e Mx > 0 o lado −y. "
@@ -165,17 +174,28 @@ class JanelaCalculadoraPilar(QDialog):
                   self.my_topo, self.mx_base, self.my_base, self.vx, self.vy, self.t)
         if any(c.valor() is None for c in campos):
             return None
+        poli = self.forma.currentData() != "retangular"
         return calc.DadosPilar(
+            forma=self.forma.currentData(), esp_x=self.esp_x.valor() or 0.15, esp_y=self.esp_y.valor() or 0.15,
             b=self.b.valor(), h=self.h.valor(), comprimento=self.comprimento.valor(), le_x=self.le_x.valor(),
             le_y=self.le_y.valor(), fck=float(self.fck.currentData()), cobrimento=self.cobrimento.valor(),
             estribo_mm=self.estribo.currentData(), metodo=self.metodo.currentData(), n=self.n.valor(),
             mx_topo=self.mx_topo.valor(), my_topo=self.my_topo.valor(), mx_base=self.mx_base.valor(),
-            my_base=self.my_base.valor(), vx=self.vx.valor(), vy=self.vy.valor(), t=self.t.valor(),
+            my_base=self.my_base.valor(), vx=0.0 if poli else self.vx.valor(), vy=0.0 if poli else self.vy.valor(),
+            t=0.0 if poli else self.t.valor(),
             opcoes=self.opcoes)
+
+    def _visibilidade(self) -> None:
+        """U.10b2e: L, U e vazada mostram as espessuras, saem com o método geral e ainda sem cortante e torção."""
+        poli = self.forma.currentData() != "retangular"
+        for w, ver in ((self.esp_x, poli), (self.esp_y, poli), (self.metodo, not poli), (self.vx, not poli),
+                       (self.vy, not poli), (self.t, not poli)):
+            self._form_de[w].setRowVisible(w, ver)
 
     def recalcular(self) -> None:
         if not hasattr(self, "saida"):
             return
+        self._visibilidade()
         d = self.dados()
         if d is None:
             self.resultado, self.erro = None, "Corrija os campos marcados."
@@ -222,7 +242,13 @@ class JanelaCalculadoraPilar(QDialog):
                   f"{_n(g.aproveitamento, 3)}</p>")]
         # a envoltória mínima tem muitos pontos: só o pior entra na tabela (todos vão para a interação)
         envoltoria = [v for v in e.resultado.verificadas if v.secao.estacao == "envoltoria_minima"]
-        mostradas = [v for v in e.resultado.verificadas if v.secao.estacao != "envoltoria_minima"]
+        # no método geral (L, U, vazada) há uma intermediária por nó da barra: só a pior entra na tabela
+        inter = [v for v in e.resultado.verificadas if v.secao.estacao == "intermediaria"]
+        muitas = len(inter) > 2
+        mostradas = [v for v in e.resultado.verificadas if v.secao.estacao != "envoltoria_minima"
+                     and not (muitas and v.secao.estacao == "intermediaria")]
+        if muitas:
+            mostradas.insert(min(2, len(mostradas)), max(inter, key=lambda v: v.aproveitamento))
         if envoltoria:
             mostradas.append(max(envoltoria, key=lambda v: v.aproveitamento))
 
@@ -230,6 +256,8 @@ class JanelaCalculadoraPilar(QDialog):
             nome = NOMES_SECAO.get(v.secao.estacao, v.secao.estacao)
             if v.secao.estacao == "envoltoria_minima":
                 return f"{nome} (pior de {len(envoltoria)})"
+            if muitas and v.secao.estacao == "intermediaria":
+                return f"{nome} (pior de {len(inter)} nós, método geral)"
             if r.dimensoes.gama_n > 1.0:                 # D-300: as duas leituras do γn
                 return nome + (" — γn na entrada" if "entrada × γn" in v.secao.porque else " — γn no final")
             return nome
@@ -248,6 +276,12 @@ class JanelaCalculadoraPilar(QDialog):
             partes.append(f"<p>Mais leves recusados (últimos {min(4, len(e.recusados))} de {len(e.recusados)}):"
                           f"</p><ul>{itens}</ul>")
         tr = r.transversal
+        if tr is None:                       # U.10b2e: L, U e vazada, ainda sem cortante e torção
+            partes.append("<h4>Estribos (18.4.3)</h4>"
+                          f"<p>{html.escape(r.estribo.porque)} (bmín = menor espessura, D-301)<br>"
+                          "Cortante e torção da seção em L, em U ou vazada ainda não são calculadas; a 2ª ordem "
+                          "local saiu do método geral (15.8.3.2; hipóteses na D-302).</p>")
+            return "".join(partes)
         cor_t = CORES.verde_ok if tr.ok else CORES.vermelho
         partes.append("<h4>Estribos (18.4.3), cortante (17.4.2.2, modelo I) e torção (17.5)</h4>"
                       f"<p><b style='color:{cor_t}'>Estribo do lance: {html.escape(tr.texto())}</b>"

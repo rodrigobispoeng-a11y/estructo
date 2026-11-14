@@ -119,7 +119,6 @@ def test_calculadora_de_pilar_em_l():
     assert rv.cortante_y.vrd2 == pytest.approx(570.24, rel=1e-3) and rv.cortante_y.vsd == pytest.approx(200.0)
 
 
-
 @pytest.mark.lento
 def test_calculadora_de_pilar_em_l_com_torcao_desconta_a_asl():
     """U.10b2g (17.7.1.2): a L do teste anterior com Vy = 200 kN e TSd = 10 kN·m. A Asl de cada perna (a do estribo

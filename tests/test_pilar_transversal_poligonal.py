@@ -99,9 +99,20 @@ def test_desconto_da_asl_de_torcao_por_parte_na_l():
     x ∈ [−0,22; −0,02], y ∈ [−0,22; 0,38]. Barras φ12,5 (1,2272 cm²) com d = 0,04 m da face:
       A (−0,18; −0,18) canto comum; B (0,34; −0,18) e C (0,34; −0,06) na ponta da perna de baixo;
       D (−0,18; 0,34) e E (−0,06; 0,34) na ponta da perna da esquerda; F (−0,06; −0,06) no canto reentrante.
-    Perna de baixo: A, B, C, F (4 barras); perna da esquerda: A, D, E, F (4 barras).
-    Asl = 2,0 cm² na de baixo e 1,2 cm² na da esquerda → 0,50 e 0,30 cm² por barra:
-      A e F pagam as duas: 1,2272 − 0,80 = 0,4272 cm²; B, C: 1,2272 − 0,50 = 0,7272; D, E: 1,2272 − 0,30 = 0,9272."""
+    Perna de baixo: A, B, C, F; perna da esquerda: A, D, E, F. Área por Δu (17.5.1.6), com Δu no contorno do
+    retângulo dos eixos das barras da parte (Ae pelas barras de canto), metade dos trechos às vizinhas (coordenadas
+    da caixa, d = 0,04 da face):
+      de baixo, retângulo 0,04–0,56 × 0,04–0,16 (ue = 1,28): A(0,04; 0,04) → B(0,56; 0,04) → C(0,56; 0,16) →
+        F(0,16; 0,16) → A pelo canto (0,04; 0,16): trechos 0,52; 0,12; 0,40; 0,12 + 0,12 = 0,24;
+        Δu: A = (0,24 + 0,52)/2 = 0,38; B = 0,32; C = 0,26; F = 0,32;
+      da esquerda, retângulo 0,04–0,16 × 0,04–0,56 (ue = 1,28): A → (0,16; 0,04) → F(0,16; 0,16): 0,24; F → E(0,16;
+        0,56): 0,40; E → D(0,04; 0,56): 0,12; D → A: 0,52; Δu: A = 0,38; F = 0,32; E = 0,26; D = 0,32.
+    Asl = 2,0 cm² na de baixo e 1,2 cm² na da esquerda; φ12,5 = 1,227185 cm²:
+      A: 1,227185 − 2,0·0,38/1,28 − 1,2·0,38/1,28 = 0,2772;  B: − 2,0·0,32/1,28 → 0,7272;
+      C: − 2,0·0,26/1,28 → 0,8209;  D: − 1,2·0,32/1,28 → 0,9272;  E: − 1,2·0,26/1,28 → 0,9834;
+      F: − 2,0·0,32/1,28 − 1,2·0,32/1,28 → 0,4272.
+    (Na 1ª versão do item a Asl saía em partes iguais por barra; o revisor mostrou que isso não segue a 17.5.1.6 e
+    deixa a barra A, a de maior Δu, pagar menos: a hipótese mudou, e o oráculo com ela.)"""
     import math
 
     from estructo.concreto.secao import Aco, Barra, Concreto, SecaoConcreto
@@ -114,6 +125,6 @@ def test_desconto_da_asl_de_torcao_por_parte_na_l():
     sec = SecaoConcreto(Concreto(30.0), [[(0, 0), (1, 0), (1, 1)]], [], [Barra(x, y, 12.5, Aco()) for x, y in pts])
     nova = secao_sem_torcao_poligonal(sec, geo.caixas, (2.0e-4, 1.2e-4))
     areas = [math.pi * (b.bitola_mm / 1000.0) ** 2 / 4.0 * 1e4 for b in nova.barras]
-    assert areas == pytest.approx([0.4272, 0.7272, 0.7272, 0.9272, 0.9272, 0.4272], abs=1e-4)
+    assert areas == pytest.approx([0.2772, 0.7272, 0.8209, 0.9272, 0.9834, 0.4272], abs=1e-4)
     with pytest.raises(ValueError, match="consome"):
         secao_sem_torcao_poligonal(sec, geo.caixas, (6.0e-4, 1.0e-4))

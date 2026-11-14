@@ -22,7 +22,7 @@ FORA = {"grip", "brilho", "caixa_selecao", "previa", "previa_faixa", "previa_ia"
         "marcador", "ponto_fixo", "centro_pilar"}
 # papel do item filho de uma figura → parte do esquema (o objeto é o tipo da figura)
 PARTE_DO_PAPEL = {"linhas_viga": "face", "linhas_laje": "contorno", "linhas_muro": "base", "linhas_cubeta": "interno",
-                  "linhas_bloco": "estacas", "linhas_escada": "degraus", "direcao_vigotas": "direcao",
+                  "linhas_bloco": "estacas", "linhas_sapata": "contorno", "linhas_escada": "degraus", "direcao_vigotas": "direcao",
                   "linha_bordo": "linha", "secao_abaixo": "morre", "borda_por_cima": "contorno"}
 # papel de um item solto (ou da raiz dele) → (objeto, parte das linhas, parte dos textos)
 OBJETO_DO_PAPEL = {"eixo": ("Viga", "eixo", "titulo"), "nos_viga": ("Viga", "no", "titulo"),

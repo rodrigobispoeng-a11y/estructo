@@ -1225,10 +1225,13 @@ Começa com esforços digitados. Dúvidas D-220 a D-239 e D-300 a D-319. Exemplo
     bitolas disponíveis; `estructo/pilares/opcoes.py` lê os valores efetivos e os repassa aos motores
   - [x] U.10d Dimensões mínimas e γn (13.2.3), λ ≤ 200 (`estructo/pilares/dimensoes.py`; envoltória do γn nos
     esforços finais e na entrada da 2ª ordem, D-300; λ > 200 recusado no lance, com γn·Nd; 5 testes)
-- [ ] U.11a Pilar-parede: lâminas automáticas e editáveis (`LaminaPilar`), dispensa da 15.9.2
+- [ ] U.11a Pilar-parede: lâminas automáticas e editáveis (`LaminaPilar`; a geometria automática já existe desde o U.11d1, `pilares/laminas.py`), dispensa da 15.9.2
 - [ ] U.11b Faixas da 15.9.3 (norma aplicada à mão no teste)
 - [ ] U.11c Modelo com malha (consistência com faixas desacopladas e com a casca elástica) e esforços transversais da 18.5 (D-225)
 - [ ] U.11d Pilar-parede discretizado no pórtico, combinado com a frente Análise (D-232)
+  - [x] U.11d1 Contrato com a Análise: lâminas da seção retangular, em L e em U (`estructo/pilares/laminas.py`,
+    `LaminaPilar`, `laminas_do_pilar`) e `contrato.EsforcoLamina` (esforços por lâmina, estação e combinação); 4 testes
+  - [ ] U.11d2 Dimensionamento por lâmina com os `EsforcoLamina` do pórtico (depois do caso CT-D6)
 - [ ] U.12 Visualizador: superfície 3D (VTK) com combinações e setas de 2ª ordem, curvas 2D (D-233), seção com tensões,
   deformada do método geral, lâminas em cores, quadro de métodos
   - [x] U.12a Superfície 3D com as combinações e as setas da 2ª ordem, curvas Mx-My e N-M (pyqtgraph), tabela com o

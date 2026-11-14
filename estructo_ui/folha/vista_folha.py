@@ -302,6 +302,11 @@ class AbaFolha(QWidget):
         self.inserir = QPushButton("Inserir na folha")
         self.inserir.setObjectName("inserirVista")
         linha.addWidget(self.inserir)
+        self.montar = QPushButton("Montar automaticamente")
+        self.montar.setObjectName("montarFolha")
+        self.montar.setToolTip("Distribui nesta folha os documentos que ainda não estão em nenhuma folha, pela "
+                               "ordenação e pelos espaçamentos dos critérios de pranchas")
+        linha.addWidget(self.montar)
         linha.addSpacing(16)
         linha.addWidget(QLabel("Escala da vista 1:"))
         self.escala = QComboBox()
@@ -322,6 +327,7 @@ class AbaFolha(QWidget):
         self.avisos.setStyleSheet("color:#9A6700; padding:3px 8px;")
         coluna.addWidget(self.avisos)
         self.inserir.clicked.connect(self.inserir_documento)
+        self.montar.clicked.connect(self.montar_automaticamente)
         enquadrar.clicked.connect(self.vista.enquadrar)
         self.escala.activated.connect(lambda *_: self.trocar_escala(self.escala.currentText()))
         self.escala.lineEdit().editingFinished.connect(lambda: self.trocar_escala(self.escala.currentText()))
@@ -364,6 +370,25 @@ class AbaFolha(QWidget):
         self.vista.redesenhar()
         self._ao_selecionar(self.vista.selecionada)
         return bool(ok)
+
+    def montar_automaticamente(self) -> bool:
+        """P.7e: os documentos sem vista entram nesta folha pelos critérios; avisa os que não couberam."""
+        from estructo.desenho import montagem as mt
+        ed = self.vista.edificio
+        r = mt.montar(ed, [self.folha_id], criterios=self.vista.criterios)
+        ok = bool(not r.diferenca.vazia and self.vista.executar(r.diferenca))
+        self.vista.redesenhar()
+        nomes = {d.id: d.nome for d in ed.documentos}
+        avisos = []
+        if r.nao_couberam:
+            avisos.append("Não couberam nesta folha: " + ", ".join(nomes[i] for i in r.nao_couberam) + ".")
+        avisos += [f"{nomes[i]} reduzido de 1:{a} para 1:{b}." for i, (a, b) in r.reduzidos.items()]
+        if not ok and not avisos:
+            avisos.append("Nenhum documento novo para montar: todos já estão em alguma folha.")
+        if avisos:
+            self.avisos.setText("  •  ".join(avisos + self.vista.avisos()))
+            self.avisos.setVisible(True)
+        return ok
 
     def trocar_escala(self, texto: str) -> bool:
         vista_id = self.vista.selecionada

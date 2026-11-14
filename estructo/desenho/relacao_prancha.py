@@ -70,16 +70,27 @@ def largura_mm() -> float:
     return max(sum(rf.LARGURAS_TABELA_MM), sum(rf.LARGURAS_RESUMO_MM))
 
 
+def _limite_direito(folha, criterios=None) -> tuple[float, object]:
+    from estructo.desenho.folha import papel
+    p = papel(folha.formato, criterios)
+    reservas = p.reservas or {}
+    return (reservas["notas"][0] if "notas" in reservas else p.moldura[2]), p
+
+
+def coluna(folha, criterios=None) -> tuple[float, float, float, float]:
+    """P.7e: a coluna da relação do aço, da moldura de baixo à de cima. A relação cresce para baixo a cada documento
+    com ferro que entra na folha; as vistas novas ficam fora da coluna para não serem cobertas depois."""
+    limite, p = _limite_direito(folha, criterios)
+    return (limite - FOLGA_MM - largura_mm(), p.moldura[1], limite, p.moldura[3])
+
+
 def desenho(edificio, folha, criterios=None) -> rf.DesenhoTabela | None:
     """A relação e o resumo em mm de papel, no alto da área útil à esquerda das notas. None sem ferro."""
-    from estructo.desenho.folha import papel
     c = criterios
     blocos, r = relacao(edificio, folha.id, c), resumo(edificio, folha.id, c)
     if not blocos and r is None:
         return None
-    p = papel(folha.formato, c)
-    reservas = p.reservas or {}
-    limite = reservas["notas"][0] if "notas" in reservas else p.moldura[2]
+    limite, p = _limite_direito(folha, c)
     x = limite - FOLGA_MM - largura_mm()
     y = p.moldura[3] - FOLGA_MM
     saida = rf.DesenhoTabela([], [])

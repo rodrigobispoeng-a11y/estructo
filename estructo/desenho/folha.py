@@ -157,10 +157,12 @@ def vistas_da_folha(edificio, folha_id: str) -> list[VistaFolha]:
     return [v for v in edificio.vistas_folha if v.folha_id == folha_id]
 
 
-def lugar_livre(edificio, folha, largura: float, altura: float, criterios=None) -> tuple[float, float] | None:
+def lugar_livre(edificio, folha, largura: float, altura: float, criterios=None,
+                evitar=()) -> tuple[float, float] | None:
     """Canto inferior esquerdo (mm) do primeiro lugar livre para um retângulo de largura × altura, varrendo a área
     útil de cima para baixo e da esquerda para a direita, com o espaçamento dos critérios entre as vistas (a
-    montagem automática pelos critérios é a P.7e). None se não couber."""
+    montagem automática pelos critérios é a P.7e). `evitar`: retângulos a mais tratados como ocupados (a P.7e passa
+    a relação do aço já crescida com a vista nova). None se não couber."""
     from estructo.modelo.pranchas import CriteriosPranchas
     c = criterios or CriteriosPranchas()
     p = papel(folha.formato, c)
@@ -172,9 +174,13 @@ def lugar_livre(edificio, folha, largura: float, altura: float, criterios=None) 
             ocupados.append((r[0] - c.espacamento_horizontal, r[1] - c.espacamento_vertical,
                              r[2] + c.espacamento_horizontal, r[3] + c.espacamento_vertical))
     relacao = caixa_da_relacao(edificio, folha, criterios)
-    if relacao is not None:                   # P.7d: a relação do aço ocupa o alto, à esquerda das notas
-        ocupados.append((relacao[0] - c.espacamento_horizontal, relacao[1] - c.espacamento_vertical,
-                         relacao[2] + c.espacamento_horizontal, relacao[3] + c.espacamento_vertical))
+    if relacao is not None:       # P.7d/P.7e: a relação do aço e a coluna dela abaixo, onde ela cresce
+        from estructo.desenho import relacao_prancha as rp
+        col = rp.coluna(folha, criterios)
+        ocupados.append((relacao[0] - c.espacamento_horizontal, col[1], col[2], relacao[3] + c.espacamento_vertical))
+    for r in evitar:
+        ocupados.append((r[0] - c.espacamento_horizontal, r[1] - c.espacamento_vertical,
+                         r[2] + c.espacamento_horizontal, r[3] + c.espacamento_vertical))
     x0, y0, x1, y1 = p.moldura
     passo = 5.0
     y = y1 - altura

@@ -15,6 +15,8 @@ class RegistroProcessamento:
     revisao: int = -1                                       # -1 = nunca processado
     data: str = ""
     formas: dict[str, str] = field(default_factory=dict)   # pavimento_id (ou "edificio") → assinatura
+    # P.13c: a Central de avisos e erros do último processamento (`estructo.avisos.Central.para_dicionario`)
+    avisos: dict[str, list] = field(default_factory=dict)
 
     @property
     def existe(self) -> bool:
@@ -30,4 +32,11 @@ def validar_registro(r: RegistroProcessamento) -> list[str]:
     if not isinstance(r.formas, dict) or not all(isinstance(k, str) and isinstance(v, str)
                                                   for k, v in r.formas.items()):
         erros.append("assinaturas das fôrmas inválidas.")
+    from estructo.avisos import Central
+    try:
+        if not isinstance(r.avisos, dict) or not all(isinstance(v, list) for v in r.avisos.values()):
+            raise ValueError
+        Central.de_dicionario(r.avisos)
+    except (ValueError, KeyError, TypeError):
+        erros.append("avisos da Central do último processamento inválidos.")
     return erros

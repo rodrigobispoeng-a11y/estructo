@@ -45,6 +45,13 @@ class PainelCentral(QWidget):
         self.resumo.setObjectName("resumoCentral")
         filtros.addWidget(self.resumo)
         coluna.addLayout(filtros)
+        # P.13c: depois de um comando a lista pode não valer mais (refaz pelo botão ou pelo Processar)
+        self.aviso_desatualizada = QLabel("Lista desatualizada: o modelo mudou depois dela. Use Central de avisos ou "
+                                          "Processar para refazer.")
+        self.aviso_desatualizada.setObjectName("centralDesatualizada")
+        self.aviso_desatualizada.setWordWrap(True)
+        self.aviso_desatualizada.hide()
+        coluna.addWidget(self.aviso_desatualizada)
         self.lista = QTreeWidget()
         self.lista.setObjectName("listaCentral")
         self.lista.setRootIsDecorated(False)
@@ -63,8 +70,16 @@ class PainelCentral(QWidget):
         quando a opção ainda existe."""
         self.central = central
         self.plantas = dict(plantas or {})
+        self.marcar_desatualizada(False)
         self._preencher_filtros()
         self._preencher()
+
+    def marcar_desatualizada(self, sim: bool = True) -> None:
+        self._desatualizada = bool(sim)
+        self.aviso_desatualizada.setVisible(self._desatualizada)
+
+    def desatualizada(self) -> bool:
+        return getattr(self, "_desatualizada", False)
 
     def _preencher_filtros(self) -> None:
         escolhas = [c.currentData() for c in (self.filtro_gravidade, self.filtro_origem, self.filtro_planta)]

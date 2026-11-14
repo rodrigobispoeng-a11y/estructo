@@ -1,0 +1,80 @@
+"""Q.2b6: cálculo completo de um bloco sobre as combinações, sem tela (o mesmo caminho do visualizador do Q.8a).
+
+Reações e envoltória com a geotecnia (`envoltoria.calcular`, G1 e G3) e, em cada combinação ELU, a treliça B3
+(`bielas.montar`/`resolver`), a verificação dos nós e das ancoragens (`nos.verificar`, Q.5f) e as armaduras
+complementares com a pressão de contato (`complementares.calcular`, Q.6a). Nada é recusado em silêncio: o motivo de
+cada recusa fica no resultado, para a Central de avisos (`central.avisos_de_blocos`). Sem Qt; kN, m, kPa.
+"""
+from __future__ import annotations
+
+from dataclasses import dataclass, replace
+
+from estructo.fundacoes.blocos import bielas as bt
+from estructo.fundacoes.blocos import complementares as cp
+from estructo.fundacoes.blocos import envoltoria as ev
+from estructo.fundacoes.blocos import geotecnia as gt
+from estructo.fundacoes.blocos import nos as vn
+from estructo.fundacoes.blocos.cargas import ELU, Combinacao
+from estructo.fundacoes.blocos.contrato import Bloco
+from estructo.fundacoes.blocos.reacoes import ForaDoDominio
+
+
+@dataclass(frozen=True)
+class ResultadoCombinacao:
+    """Uma combinação ELU: a treliça e as verificações, ou o motivo da recusa (`erro`, com a etapa)."""
+    combinacao: str
+    trelica: bt.ResultadoBT | None = None
+    nos: vn.ResultadoNos | None = None
+    complementares: cp.Complementares | None = None
+    erro: str | None = None                 # "bielas e tirantes: ...", "nós e ancoragem: ..." etc.
+
+
+@dataclass(frozen=True)
+class ResultadoBloco:
+    """Bloco calculado. `erro_reacoes`: as reações não saíram (estaqueamento sem solução); aí não há envoltória."""
+    bloco: Bloco
+    envoltoria: ev.ResultadoEnvoltoria | None
+    combinacoes: tuple[ResultadoCombinacao, ...] = ()
+    erro_reacoes: str | None = None
+    tg_min: float = bt.TG_MIN               # o critério usado na treliça (para a leitura dos ângulos)
+    grupo: gt.EfeitoGrupo | None = None     # geometria do estaqueamento: espaçamento e borda pelo critério (D-242)
+    momento_nao_absorvido: str = "travamento"   # critério D-210 usado ("travamento" ou "recusar")
+
+
+def calcular_bloco(bloco: Bloco, combinacoes: list[Combinacao], criterios=None,
+                   solucao: str | None = None) -> ResultadoBloco:
+    """`criterios`: `blocos.criterios.ParametrosBlocos` (valores efetivos); sem eles, os do catálogo."""
+    from estructo.fundacoes.blocos.criterios import parametros
+    crit = parametros() if criterios is None else criterios
+    solucao = crit.solucao_trelica if solucao is None else solucao
+    extra = dict(tg_min=crit.tg_min, momento_nao_absorvido=crit.momento_nao_absorvido,
+                 grupo=gt.efeito_grupo(bloco, crit.espacamento_min_d, crit.folga_borda) if bloco.estacas else None)
+    # RuntimeError: iteração sem convergir nas reações (estacas sem tração) ou na treliça; vira recusa com o motivo,
+    # para um bloco não derrubar o processamento inteiro
+    try:
+        env = ev.calcular(bloco, combinacoes, metodo=crit.reacoes(), criterios=crit)
+    except (ForaDoDominio, ValueError, RuntimeError) as erro:
+        return ResultadoBloco(bloco, None, (), str(erro), **extra)
+    saida = []
+    for c in combinacoes:
+        if c.finalidade != ELU:
+            continue
+        so_pilares = replace(c.carregamento, com_peso_proprio=False)
+        try:
+            reac = crit.reacoes()(bloco, so_pilares)
+            res = bt.resolver(bt.montar(bloco, so_pilares, reac, **crit.trelica(bloco)), bloco, solucao)
+        except (ForaDoDominio, ValueError, RuntimeError) as erro:
+            saida.append(ResultadoCombinacao(c.nome, erro=f"bielas e tirantes: {erro}"))
+            continue
+        nos = compl = None
+        erros = []
+        try:
+            nos = vn.verificar(res, bloco, **crit.ancoragem())
+        except (ForaDoDominio, ValueError, RuntimeError) as erro:
+            erros.append(f"nós e ancoragem: {erro}")
+        try:
+            compl = cp.calcular(res, bloco, carga=so_pilares, **crit.complementares())
+        except (ForaDoDominio, ValueError, RuntimeError) as erro:
+            erros.append(f"armaduras complementares: {erro}")
+        saida.append(ResultadoCombinacao(c.nome, res, nos, compl, "; ".join(erros) or None))
+    return ResultadoBloco(bloco, env, tuple(saida), None, **extra)

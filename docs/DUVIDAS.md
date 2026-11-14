@@ -213,6 +213,7 @@ Perguntas de produto ainda abertas no PLANEJAMENTO (seção 21): tipo de acesso 
 - Data: 12/11/2026. Item: U.11d (proposta em `docs/pilares/PROPOSTA-PILARES.md`).
 - Proposta: Com `pilar_parede = "Discretizado"`, o gerador troca a barra única por barras verticais por lâmina ligadas em cada nível (elos ou barras horizontais), e a geometria das lâminas é a mesma do dimensionamento (`LaminaPilar`). Até existir, decomposição linear dos esforços da barra única, marcada como aproximação.
 - Estado: Combinar com a frente Análise antes do U.11d.
+- 14/11/2026 (U.11d1): combinado com a frente da Análise. A geometria das lâminas e o `EsforcoLamina` estão em `estructo/pilares/laminas.py` e `contrato.py`. A Análise vai gerar uma barra por lâmina, ligada por elos rígidos ao nó do centroide em cada nível, a converter para os eixos globais (ângulo e inserção do pilar) do lado do gerador. O gerador ainda não foi feito. O pilar-parede retangular sai como uma lâmina só, e a subdivisão ao longo do comprimento fica para o caso CT-D6.
 
 ## D-231 — Referência de detalhamento: imagem Eberick e pranchas de pilares do escritório (respondida, 12/11/2026, U.1, U.13)
 

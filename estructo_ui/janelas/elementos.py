@@ -703,6 +703,10 @@ AJUDA_EMPUXO_MURO = ("Solo do aterro e sobrecarga deste muro. <b>Vazio</b> = o v
 AJUDA_FUNDACAO_MURO = ("Solo de fundação, para a estabilidade do muro (P.6c8): <b>σadm</b> do solo sob a base e o "
                        "<b>φ'</b> do solo de fundação, com o atrito na base tg(2/3·φ') (Das, cap. 8, como o MuroCalc). "
                        "Sem padrão no edifício: vazio = a informar, e o dimensionamento recusa o muro.")
+AJUDA_ATERRO_MURO = ("Para a estabilidade e o dimensionamento do muro (P.6c8, motor do MuroCalc): <b>β</b> do "
+                     "terrapleno (0 = horizontal; até o φ' do aterro); <b>solo à frente</b>, do fundo da base, com os "
+                     "parâmetros do aterro; <b>passivo</b> desse solo no deslizamento (reduzido por 2,0); "
+                     "<b>drenagem eficaz</b>: sem ela o aterro é calculado saturado (D-279, conservador).")
 METODO_DO_EDIFICIO = ""      # o "Do edifício" da escolha do método (None no domínio)
 # P.6c7b: etapas construtivas (D-193 item 5); a tabela abre no botão "Etapas…" (estructo_ui/janelas/etapas_muro.py)
 AJUDA_ETAPAS_MURO = ("Etapas da obra deste muro. Por padrão a laje trava o topo; marque a etapa em que ela ainda não "
@@ -765,6 +769,14 @@ DESCRICAO_MURO = DescricaoObjeto("Muro", "muro_arrimo", (
                   grupo="Solo de fundação", ajuda=AJUDA_FUNDACAO_MURO),
     _sobreposicao("atrito_base", "φ' do solo de fundação (atrito na base)", "angulo", casas=1, maximo=_ANGULO_MAXIMO,
                   grupo="Solo de fundação", ajuda=AJUDA_FUNDACAO_MURO),
+    Propriedade("inclinacao_aterro", "β (inclinação do aterro)", "Aterro, frente e drenagem", NUMERO, grandeza="angulo",
+                minimo=0.0, maximo=_ANGULO_MAXIMO, casas=1, ajuda=AJUDA_ATERRO_MURO),
+    Propriedade("solo_frente", "Solo à frente (altura do fundo da base)", "Aterro, frente e drenagem", NUMERO,
+                grandeza="comprimento", minimo=0.0, casas=2, ajuda=AJUDA_ATERRO_MURO),
+    Propriedade("passivo", "Passivo do solo à frente", "Aterro, frente e drenagem", ESCOLHA, opcoes=SIM_NAO,
+                ajuda=AJUDA_ATERRO_MURO),
+    Propriedade("drenagem_eficaz", "Drenagem eficaz (dreno, barbacãs)", "Aterro, frente e drenagem", ESCOLHA,
+                opcoes=SIM_NAO, ajuda=AJUDA_ATERRO_MURO),
     Propriedade("etapas", "Etapas", "Etapas construtivas", CALCULADO, calcular=lambda o: o.get("resumo_etapas"),
                 ajuda=AJUDA_ETAPAS_MURO, botoes=BOTOES_ETAPAS_MURO),
     Propriedade("area", "Área da seção", "Quantidades", CALCULADO, calcular=lambda o: o.get("area")),

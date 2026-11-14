@@ -1,0 +1,364 @@
+"""Editor de folhas (P.7c, D-262 e D-263): a folha da lista de emissão com o papel, a moldura, o carimbo provisório,
+as áreas reservadas e as vistas vivas dos documentos do projeto.
+
+A cena fica em mm de papel (y para cima, como a folha). Cada vista desenha o documento na escala dela, pela
+conversão de `estructo.desenho.folha`; mudar o documento redesenha a folha. Clique seleciona a vista, arrastar com o
+botão esquerdo move (um comando `mover_vista` ao soltar), Delete apaga a vista e o duplo clique pede para abrir o
+documento. Toda mudança passa pelos comandos de domínio (PLANEJAMENTO 10.1): a aba só chama `executar`.
+"""
+from __future__ import annotations
+
+from PySide6.QtCore import QPointF, QRectF, Qt, Signal
+from PySide6.QtGui import QBrush, QColor, QFont, QPainterPath, QPen, QTransform
+from PySide6.QtWidgets import (
+    QComboBox, QGraphicsPathItem, QGraphicsRectItem, QGraphicsScene, QGraphicsSimpleTextItem, QHBoxLayout, QLabel,
+    QPushButton, QVBoxLayout, QWidget,
+)
+
+from estructo.desenho import carimbo as cb
+from estructo.desenho import folha as fl
+from estructo_ui.desenho2d.documento_vista import caminho_da_primitiva
+from estructo_ui.desenho2d.vista import CanvasDesenho2D, VistaDesenho2D
+
+COR_PAPEL, COR_FORA = "#FFFFFF", "#D9DEDC"
+COR_MOLDURA, COR_CARIMBO, COR_RESERVA = "#000000", "#202D29", "#8A9590"
+COR_VISTA, COR_SELECAO, COR_DOC = "#28604D", "#2F80ED", "#1F2A26"
+ARRASTO_MINIMO_PX = 3.0
+
+
+class _CanvasFolha(CanvasDesenho2D):
+    def mousePressEvent(self, evento) -> None:  # noqa: N802 (nome do Qt)
+        if evento.button() == Qt.MouseButton.LeftButton:
+            self.dona.pressionar(self.mapToScene(evento.position().toPoint()), evento.position())
+            evento.accept()
+            return
+        super().mousePressEvent(evento)
+
+    def mouseMoveEvent(self, evento) -> None:  # noqa: N802
+        if self.dona.arrastando():
+            self.dona.arrastar(self.mapToScene(evento.position().toPoint()), evento.position())
+            evento.accept()
+            return
+        super().mouseMoveEvent(evento)
+
+    def mouseReleaseEvent(self, evento) -> None:  # noqa: N802
+        if evento.button() == Qt.MouseButton.LeftButton:
+            self.dona.soltar(self.mapToScene(evento.position().toPoint()))
+            evento.accept()
+            return
+        super().mouseReleaseEvent(evento)
+
+    def mouseDoubleClickEvent(self, evento) -> None:  # noqa: N802
+        if evento.button() == Qt.MouseButton.LeftButton:
+            self.dona.duplo_clique(self.mapToScene(evento.position().toPoint()))
+            evento.accept()
+            return
+        super().mouseDoubleClickEvent(evento)
+
+    def keyPressEvent(self, evento) -> None:  # noqa: N802
+        if evento.key() == Qt.Key.Key_Delete:
+            self.dona.apagar_selecionada()
+            evento.accept()
+            return
+        super().keyPressEvent(evento)
+
+
+class VistaFolha(VistaDesenho2D):
+    """A folha desenhada. `executar(diferenca) -> bool` é quem aplica os comandos (a janela principal, pelo
+    desfazer dela; nos testes, um `Historico`)."""
+
+    abrirDocumento = Signal(str)          # id do documento da vista que levou duplo clique
+    selecaoMudou = Signal(str)            # id da vista selecionada ("" = nenhuma)
+    folhaMudou = Signal()                 # a folha foi redesenhada (avisos novos)
+    modo_plotagem = True                  # papel: sem grade e sem os eixos da origem
+    grade_ligada = False
+
+    def __init__(self, projeto, edificio, folha_id: str, executar, parent=None) -> None:
+        super().__init__(parent)
+        self.projeto, self.edificio, self.folha_id = projeto, edificio, folha_id
+        self.executar = executar
+        self.cena = QGraphicsScene(self)
+        self.cena.setSceneRect(-2000.0, -2000.0, 6000.0, 6000.0)
+        self.canvas = _CanvasFolha(self)
+        self.canvas.setScene(self.cena)
+        QVBoxLayout(self).addWidget(self.canvas)
+        self.layout().setContentsMargins(0, 0, 0, 0)
+        self.selecionada = ""
+        self.itens_vista: dict[str, QGraphicsRectItem] = {}
+        self._pressao = None               # (vista_id, ponto da cena no pressionar, pixel)
+        self._deslocamento = (0.0, 0.0)
+        self.redesenhar()
+
+    # --- dados ------------------------------------------------------------------------------------------------------
+    @property
+    def folha(self):
+        return next((f for f in self.edificio.folhas if f.id == self.folha_id), None)
+
+    @property
+    def criterios(self):
+        return getattr(self.projeto, "criterios_pranchas", None)
+
+    def papel(self):
+        return fl.papel(self.folha.formato, self.criterios)
+
+    def _documentos(self) -> dict:
+        return {d.id: d for d in self.edificio.documentos}
+
+    def vistas(self) -> list:
+        return fl.vistas_da_folha(self.edificio, self.folha_id)
+
+    def avisos(self) -> list[str]:
+        return fl.problemas_da_folha(self.edificio, self.folha, self.criterios) if self.folha is not None else []
+
+    def _caixa_total(self):
+        p = self.papel()
+        return (0.0, 0.0, p.largura, p.altura)
+
+    # --- desenho ----------------------------------------------------------------------------------------------------
+    def redesenhar(self) -> None:
+        self.cena.clear()
+        self.itens_vista = {}
+        folha = self.folha
+        if folha is None:
+            return
+        p = self.papel()
+        fino = QPen(QColor(COR_MOLDURA), 0)
+        papel = self.cena.addRect(QRectF(0.0, 0.0, p.largura, p.altura), QPen(QColor(COR_FORA), 0),
+                                  QBrush(QColor(COR_PAPEL)))
+        papel.setZValue(-10)
+        m = p.moldura
+        moldura = QPen(QColor(COR_MOLDURA), 0.5)
+        self.cena.addRect(QRectF(m[0], m[1], m[2] - m[0], m[3] - m[1]), moldura)
+        for nome, r in (p.reservas or {}).items():
+            caneta = QPen(QColor(COR_RESERVA), 0)
+            caneta.setStyle(Qt.PenStyle.DashLine)
+            self.cena.addRect(QRectF(r[0], r[1], r[2] - r[0], r[3] - r[1]), caneta)
+            self._texto(f"{fl.NOMES_RESERVAS[nome].capitalize()} (reservado)", r[0] + 2.0, r[3] - 6.0, 3.5,
+                        COR_RESERVA)
+        for e in cb.desenhar(p, cb.dados_do_carimbo(self.projeto, self.edificio, folha, self.criterios),
+                             self.criterios):
+            if e.tipo == "linha":
+                self.cena.addLine(e.pontos[0][0], e.pontos[0][1], e.pontos[1][0], e.pontos[1][1],
+                                  QPen(QColor(COR_CARIMBO), 0))
+            else:
+                self._texto(e.texto, e.pontos[0][0], e.pontos[0][1], e.altura,
+                            COR_RESERVA if e.rotulo else COR_CARIMBO)
+        docs = self._documentos()
+        for v in self.vistas():
+            doc = docs.get(v.documento_id)
+            caixa = fl.caixa_no_papel(v, doc) if doc is not None else None
+            if caixa is None:
+                continue
+            self._desenhar_documento(v, doc)
+            ret = QGraphicsRectItem(QRectF(caixa[0], caixa[1], caixa[2] - caixa[0], caixa[3] - caixa[1]))
+            selecionada = v.id == self.selecionada
+            caneta = QPen(QColor(COR_SELECAO if selecionada else COR_VISTA), 0)
+            if not selecionada:
+                caneta.setStyle(Qt.PenStyle.DotLine)
+            ret.setPen(caneta)
+            ret.setData(0, v.id)
+            ret.setZValue(5)
+            self.cena.addItem(ret)
+            self.itens_vista[v.id] = ret
+            self._texto(v.nome, caixa[0], caixa[1] - 5.0, 3.0, COR_SELECAO if selecionada else COR_VISTA)
+        self.folhaMudou.emit()
+
+    def _texto(self, texto: str, x: float, y: float, altura: float, cor: str) -> QGraphicsSimpleTextItem:
+        """Texto com a base em (x, y) mm e `altura` mm de papel (a cena tem o y para cima: o texto se desvira)."""
+        item = QGraphicsSimpleTextItem(texto)
+        fonte = QFont("DejaVu Sans")
+        fonte.setPixelSize(100)
+        item.setFont(fonte)
+        item.setBrush(QBrush(QColor(cor)))
+        k = altura / 72.0                   # a altura das maiúsculas da fonte de 100 px é perto de 72 px
+        item.setTransform(QTransform().scale(k, -k))
+        item.setPos(x, y + item.boundingRect().height() * k * 0.78)
+        self.cena.addItem(item)
+        return item
+
+    def _desenhar_documento(self, v, doc) -> None:
+        """As primitivas do documento levadas ao papel: p_papel = posição + (p − origem) × 1000 / N."""
+        k = 1000.0 / v.escala
+        t = QTransform(k, 0.0, 0.0, k, v.posicao[0] - v.origem[0] * k, v.posicao[1] - v.origem[1] * k)
+        caminho = QPainterPath()
+        from estructo.desenho import documento as dd
+        for o in getattr(doc, "objetos", []):    # primitivas e eixos dos ferros; textos, cotas e tabelas: P.7f
+            prim = dd.geometria(o)
+            if prim is not None and prim.pontos:
+                caminho_da_primitiva(prim, caminho)
+        if caminho.isEmpty():
+            return
+        item = QGraphicsPathItem(t.map(caminho))
+        item.setPen(QPen(QColor(COR_DOC), 0))
+        if v.recorte:                       # o recorte limita o que aparece: um quadro que corta os filhos
+            a, b = fl.para_papel(v, v.recorte[:2]), fl.para_papel(v, v.recorte[2:])
+            quadro = QGraphicsRectItem(QRectF(QPointF(*a), QPointF(*b)).normalized())
+            quadro.setPen(QPen(Qt.PenStyle.NoPen))
+            quadro.setFlag(QGraphicsRectItem.GraphicsItemFlag.ItemClipsChildrenToShape, True)
+            item.setParentItem(quadro)
+            self.cena.addItem(quadro)
+            return
+        self.cena.addItem(item)
+
+    # --- seleção e arrasto --------------------------------------------------------------------------------------------
+    def vista_em(self, ponto: QPointF) -> str:
+        """A vista sob o ponto (mm); a última desenhada ganha."""
+        docs = self._documentos()
+        for v in reversed(self.vistas()):
+            doc = docs.get(v.documento_id)
+            c = fl.caixa_no_papel(v, doc) if doc is not None else None
+            if c is not None and c[0] <= ponto.x() <= c[2] and c[1] <= ponto.y() <= c[3]:
+                return v.id
+        return ""
+
+    def selecionar_vista(self, vista_id: str) -> None:
+        if vista_id != self.selecionada:
+            self.selecionada = vista_id
+            self.redesenhar()
+            self.selecaoMudou.emit(vista_id)
+
+    def arrastando(self) -> bool:
+        return self._pressao is not None
+
+    def pressionar(self, ponto: QPointF, pixel) -> None:
+        vista = self.vista_em(ponto)
+        self.selecionar_vista(vista)
+        self._pressao = (vista, ponto, QPointF(pixel)) if vista else None
+        self._deslocamento = (0.0, 0.0)
+
+    def arrastar(self, ponto: QPointF, pixel) -> None:
+        vista, inicio, px = self._pressao
+        if (QPointF(pixel) - px).manhattanLength() < ARRASTO_MINIMO_PX and self._deslocamento == (0.0, 0.0):
+            return
+        dx, dy = ponto.x() - inicio.x(), ponto.y() - inicio.y()
+        item = self.itens_vista.get(vista)
+        if item is not None:
+            item.setPos(dx, dy)                 # prévia: só o quadro anda até soltar
+        self._deslocamento = (dx, dy)
+
+    def soltar(self, ponto: QPointF) -> None:
+        pressao, self._pressao = self._pressao, None
+        dx, dy = self._deslocamento
+        self._deslocamento = (0.0, 0.0)
+        if pressao is None or (dx, dy) == (0.0, 0.0):
+            return
+        self.mover(pressao[0], dx, dy)
+
+    def mover(self, vista_id: str, dx: float, dy: float) -> bool:
+        ok = self.executar(fl.mover_vista(self.edificio, vista_id, round(dx, 1), round(dy, 1)))
+        self.redesenhar()
+        return bool(ok)
+
+    def duplo_clique(self, ponto: QPointF) -> None:
+        vista = self.vista_em(ponto)
+        v = next((x for x in self.vistas() if x.id == vista), None)
+        if v is not None:
+            self.abrirDocumento.emit(v.documento_id)
+
+    def apagar_selecionada(self) -> bool:
+        if not self.selecionada:
+            return False
+        ok = self.executar(fl.apagar_vista(self.edificio, self.selecionada))
+        if ok:
+            self.selecionada = ""
+        self.redesenhar()
+        return bool(ok)
+
+
+class AbaFolha(QWidget):
+    """Aba do editor de folhas: barra (inserir documento, escala da vista, Enquadrar, avisos) e a folha."""
+
+    def __init__(self, projeto, edificio, folha_id: str, executar, parent=None) -> None:
+        super().__init__(parent)
+        self.setObjectName("abaFolha")
+        self.folha_id = folha_id
+        coluna = QVBoxLayout(self)
+        coluna.setContentsMargins(0, 0, 0, 0)
+        coluna.setSpacing(0)
+        barra = QWidget()
+        barra.setObjectName("barraFolha")
+        linha = QHBoxLayout(barra)
+        linha.setContentsMargins(6, 4, 6, 4)
+        linha.addWidget(QLabel("Documento"))
+        self.documentos = QComboBox()
+        self.documentos.setObjectName("documentosFolha")
+        self.documentos.setMinimumWidth(220)
+        linha.addWidget(self.documentos)
+        self.inserir = QPushButton("Inserir na folha")
+        self.inserir.setObjectName("inserirVista")
+        linha.addWidget(self.inserir)
+        linha.addSpacing(16)
+        linha.addWidget(QLabel("Escala da vista 1:"))
+        self.escala = QComboBox()
+        self.escala.setObjectName("escalaVista")
+        self.escala.setEditable(True)
+        self.escala.addItems(["10", "20", "25", "50", "75", "100", "200"])
+        self.escala.setEnabled(False)
+        linha.addWidget(self.escala)
+        enquadrar = QPushButton("Enquadrar")
+        linha.addWidget(enquadrar)
+        linha.addStretch(1)
+        coluna.addWidget(barra)
+        self.vista = VistaFolha(projeto, edificio, folha_id, executar, self)
+        coluna.addWidget(self.vista, 1)
+        self.avisos = QLabel()
+        self.avisos.setObjectName("avisosFolha")
+        self.avisos.setWordWrap(True)
+        self.avisos.setStyleSheet("color:#9A6700; padding:3px 8px;")
+        coluna.addWidget(self.avisos)
+        self.inserir.clicked.connect(self.inserir_documento)
+        enquadrar.clicked.connect(self.vista.enquadrar)
+        self.escala.activated.connect(lambda *_: self.trocar_escala(self.escala.currentText()))
+        self.escala.lineEdit().editingFinished.connect(lambda: self.trocar_escala(self.escala.currentText()))
+        self.vista.selecaoMudou.connect(self._ao_selecionar)
+        self.vista.folhaMudou.connect(self._atualizar)
+        self._atualizar()
+
+    def _atualizar(self) -> None:
+        vista = self.vista
+        atual = self.documentos.currentData()
+        self.documentos.clear()
+        for d in vista.edificio.documentos:
+            self.documentos.addItem(f"{d.nome} (1:{d.escala})", d.id)
+        if atual is not None and self.documentos.findData(atual) >= 0:
+            self.documentos.setCurrentIndex(self.documentos.findData(atual))
+        self.inserir.setEnabled(self.documentos.count() > 0)
+        avisos = vista.avisos()
+        self.avisos.setText("  •  ".join(avisos))
+        self.avisos.setVisible(bool(avisos))
+
+    def _ao_selecionar(self, vista_id: str) -> None:
+        v = next((x for x in self.vista.vistas() if x.id == vista_id), None)
+        self.escala.setEnabled(v is not None)
+        if v is not None:
+            self.escala.setCurrentText(str(v.escala))
+
+    def inserir_documento(self) -> bool:
+        from estructo.modelo.comandos import ComandoRecusado
+        doc_id = self.documentos.currentData()
+        if doc_id is None:
+            return False
+        try:
+            dif = fl.inserir_vista(self.vista.edificio, self.folha_id, doc_id, criterios=self.vista.criterios)
+        except ComandoRecusado as recusa:
+            self.avisos.setText(f"Não foi possível: {recusa}")
+            self.avisos.setVisible(True)
+            return False
+        ok = self.vista.executar(dif)
+        self.vista.selecionada = dif.criados[0].id if ok and getattr(dif, "criados", None) else self.vista.selecionada
+        self.vista.redesenhar()
+        self._ao_selecionar(self.vista.selecionada)
+        return bool(ok)
+
+    def trocar_escala(self, texto: str) -> bool:
+        vista_id = self.vista.selecionada
+        try:
+            n = int(str(texto).strip())
+        except ValueError:
+            return False
+        v = next((x for x in self.vista.vistas() if x.id == vista_id), None)
+        if v is None or n < 1 or n == v.escala:
+            return False
+        ok = self.vista.executar(fl.alterar_vista(self.vista.edificio, vista_id, escala=n))
+        self.vista.redesenhar()
+        return bool(ok)

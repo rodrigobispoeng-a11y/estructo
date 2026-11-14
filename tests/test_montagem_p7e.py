@@ -45,9 +45,9 @@ def test_sequencia_numerica_natural():
     assert r.nao_couberam == [] and ed.vistas_folha == []          # planejar não mexe no edifício
     hist.executar(r.diferenca)
     p = _posicoes(ed)
-    assert p["S1"][1] == pytest.approx((25.0, 564.0))
-    assert p["S2"][1] == pytest.approx((85.0, 564.0))
-    assert p["S10"][1] == pytest.approx((145.0, 564.0))
+    assert p["S1"][1] == pytest.approx((35.0, 554.0))
+    assert p["S2"][1] == pytest.approx((95.0, 554.0))
+    assert p["S10"][1] == pytest.approx((155.0, 554.0))
     hist.desfazer()                                                 # um Ctrl+Z desfaz a montagem toda
     assert ed.vistas_folha == []
 
@@ -58,14 +58,14 @@ def test_sequencia_passa_para_a_folha_seguinte_e_otimizar_aproveita():
     ids = [f.id for f in ed.folhas]
     hist.executar(mt.montar(ed, ids).diferenca)
     p = _posicoes(ed)
-    assert p["S1"][:2] == (0, pytest.approx((25.0, 184.0)))
-    assert p["S2"][:2] == (1, pytest.approx((25.0, 184.0)))
-    assert p["S3"][:2] == (1, pytest.approx((25.0, 144.0)))       # a sequência não volta para a folha 1
+    assert p["S1"][:2] == (0, pytest.approx((35.0, 174.0)))
+    assert p["S2"][:2] == (1, pytest.approx((35.0, 174.0)))
+    assert p["S3"][:2] == (1, pytest.approx((35.0, 134.0)))       # a sequência não volta para a folha 1
     hist.desfazer()
     c = CriteriosPranchas(ordenacao=ORDENACOES[1])
     hist.executar(mt.montar(ed, ids, criterios=c).diferenca)
     p = _posicoes(ed)
-    assert p["S3"][:2] == (0, pytest.approx((25.0, 144.0)))       # o menor preenche a folha 1
+    assert p["S3"][:2] == (0, pytest.approx((35.0, 134.0)))       # o menor preenche a folha 1
 
 
 def test_nao_couberam_e_vistas_existentes_ficam():
@@ -84,7 +84,8 @@ def test_caderno_reduz_a_escala_so_quando_permitido():
     _, ed, hist = _com_docs(_doc("S1", 15.0, 8.0), formato="A3")
     ids = [ed.folhas[0].id]
     assert mt.montar(ed, ids, criterios=CriteriosPranchas(caderno=True)).nao_couberam == [ed.documentos[0].id]
-    c = CriteriosPranchas(caderno=True, permitir_reducao_escala=True)
+    # sem o afastamento da moldura: o teste é da redução de escala, com a área útil do A3 justa para 1:75
+    c = CriteriosPranchas(caderno=True, permitir_reducao_escala=True, afastamento_moldura=0.0)
     r = mt.montar(ed, ids, criterios=c)
     hist.executar(r.diferenca)
     v = ed.vistas_folha[0]

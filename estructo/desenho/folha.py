@@ -41,7 +41,16 @@ class Papel:
     reservas: dict = None          # nome → retângulo: «notas», «corte» e «detalhes_tipicos» (as que os critérios pedem)
 
 
-def papel(formato: str, criterios=None) -> Papel:
+def e_armadura(conteudo: str) -> bool:
+    """Prancha de armadura: conteúdo «Armação de …» (pilares, vigas, lajes, fundações)."""
+    return str(conteudo or "").startswith("Armação")
+
+
+def papel_da_folha(folha, criterios=None) -> Papel:
+    return papel(folha.formato, criterios, getattr(folha, "conteudo", ""))
+
+
+def papel(formato: str, criterios=None, conteudo: str = "") -> Papel:
     from estructo.modelo.pranchas import CriteriosPranchas
     if formato not in FORMATOS_MM:
         raise FolhaInvalida(f"formato {formato!r} (um de {', '.join(FORMATOS_MM)})")
@@ -53,32 +62,57 @@ def papel(formato: str, criterios=None) -> Papel:
     carimbo = (moldura[2] - c.largura_selo, moldura[1], moldura[2], moldura[1] + c.altura_selo)
     acima = (moldura[0], carimbo[3], moldura[2], moldura[3])
     esquerda = (moldura[0], moldura[1], carimbo[0], moldura[3])
-    return Papel(formato, w, h, moldura, carimbo, (acima, esquerda), _reservas(moldura, carimbo, c))
+    return Papel(formato, w, h, moldura, carimbo, (acima, esquerda), _reservas(moldura, carimbo, c, e_armadura(conteudo)))
 
 
 NOMES_RESERVAS = {"notas": "notas", "corte": "corte esquemático", "detalhes_tipicos": "detalhes típicos"}
 
 
-def _reservas(moldura: Retangulo, carimbo: Retangulo, c) -> dict:
+def _reservas(moldura: Retangulo, carimbo: Retangulo, c, armadura: bool = False) -> dict:
     """Áreas reservadas (mm), cortadas pela moldura: notas acima do carimbo, alinhadas à direita da moldura; corte
-    à esquerda do carimbo, no pé; detalhes típicos no pé, da margem esquerda até o corte (ou o carimbo)."""
+    à esquerda do carimbo, no pé; detalhes típicos no pé, da margem esquerda até o corte (ou o carimbo). Na prancha
+    de armadura valem `reservar_corte_armaduras` e `altura_detalhes_tipicos_armaduras`."""
     saida = {}
     if c.reservar_notas and c.largura_notas > 0 and carimbo[3] < moldura[3]:
         saida["notas"] = (max(moldura[2] - c.largura_notas, moldura[0]), carimbo[3], moldura[2], moldura[3])
     limite = carimbo[0]
-    if c.reservar_corte and c.largura_corte > 0 and c.altura_corte > 0:
+    reservar_corte = c.reservar_corte_armaduras if armadura else c.reservar_corte
+    altura_tipicos = c.altura_detalhes_tipicos_armaduras if armadura else c.altura_detalhes_tipicos
+    if reservar_corte and c.largura_corte > 0 and c.altura_corte > 0:
         x0 = max(carimbo[0] - c.largura_corte, moldura[0])
         saida["corte"] = (x0, moldura[1], carimbo[0], min(moldura[1] + c.altura_corte, moldura[3]))
         limite = x0
-    if c.reservar_detalhes_tipicos and c.altura_detalhes_tipicos > 0 and limite > moldura[0]:
-        saida["detalhes_tipicos"] = (moldura[0], moldura[1], limite,
-                                     min(moldura[1] + c.altura_detalhes_tipicos, moldura[3]))
+    if c.reservar_detalhes_tipicos and altura_tipicos > 0 and limite > moldura[0]:
+        saida["detalhes_tipicos"] = (moldura[0], moldura[1], limite, min(moldura[1] + altura_tipicos, moldura[3]))
+    return saida
+
+
+def _nivel_de_notas(doc, numero: int) -> bool:
+    n = doc.nivel(numero) if hasattr(doc, "nivel") else None
+    return n is not None and n.nome.strip().lower().startswith("nota")
+
+
+def na_folha(doc, criterios=None):
+    """O documento como entra na folha: sem as tabelas de ferros e resumos dele, que na prancha ficam só na tabela
+    geral (pedido do Eng. Rodrigo de 14/11/2026 04h13 UTC), e sem as notas (nível «Notas», pedido das 04h27). Com
+    «Relação por elemento» e «Notas de cada detalhe» ligados nos critérios, cada um volta."""
+    import copy
+    from estructo.modelo.pranchas import CriteriosPranchas
+    c = criterios or CriteriosPranchas()
+    tirar_tabela = not c.relacao_por_elemento
+    tirar_notas = not c.notas_dos_detalhes
+    objetos = [o for o in getattr(doc, "objetos", [])
+               if not (tirar_tabela and o.tabela is not None) and not (tirar_notas and _nivel_de_notas(doc, o.nivel))]
+    if len(objetos) == len(getattr(doc, "objetos", [])):
+        return doc
+    saida = copy.copy(doc)
+    saida.objetos = objetos
     return saida
 
 
 def _referencia(doc) -> tuple[float, float]:
     from estructo.desenho import documento as dd
-    c = dd.caixa(doc)
+    c = dd.caixa(na_folha(doc))
     return (c[0], c[1]) if c is not None else (0.0, 0.0)
 
 
@@ -96,7 +130,7 @@ def do_papel(vista: VistaFolha, ponto) -> tuple[float, float]:
 def caixa_no_papel(vista: VistaFolha, doc) -> Retangulo | None:
     """O retângulo (mm) que a vista ocupa: o recorte, ou a caixa do documento, levado ao papel."""
     from estructo.desenho import documento as dd
-    r = tuple(vista.recorte) if vista.recorte else dd.caixa(doc)
+    r = tuple(vista.recorte) if vista.recorte else dd.caixa(na_folha(doc))
     if r is None:
         return None
     a, b = para_papel(vista, (r[0], r[1])), para_papel(vista, (r[2], r[3]))
@@ -109,6 +143,13 @@ def _dentro(r: Retangulo, de: Retangulo, tol: float = 1e-6) -> bool:
 
 def _cruza(a: Retangulo, b: Retangulo, tol: float = 1e-6) -> bool:
     return a[0] < b[2] - tol and b[0] < a[2] - tol and a[1] < b[3] - tol and b[1] < a[3] - tol
+
+
+def cabe_relacao(r: Retangulo, p: Papel) -> bool:
+    """A tabela geral do aço: dentro da moldura, fora do carimbo e das reservas, menos a coluna de notas, onde ela
+    fica na prancha de armadura."""
+    return _dentro(r, p.moldura) and not _cruza(r, p.carimbo) and not any(
+        _cruza(r, a) for k, a in (p.reservas or {}).items() if k != "notas")
 
 
 def cabe(r: Retangulo, p: Papel) -> bool:
@@ -126,7 +167,7 @@ def onde_cai(r: Retangulo, p: Papel) -> list[str]:
 def problemas_da_folha(edificio, folha, criterios=None) -> list[str]:
     """Avisos de montagem da folha (não bloqueiam): vista fora da moldura ou sobre o carimbo, vistas sobrepostas."""
     docs = {d.id: d for d in edificio.documentos}
-    p = papel(folha.formato, criterios)
+    p = papel_da_folha(folha, criterios)
     relacao = caixa_da_relacao(edificio, folha, criterios)
     caixas = []
     saida = []
@@ -165,7 +206,7 @@ def lugar_livre(edificio, folha, largura: float, altura: float, criterios=None,
     a relação do aço já crescida com a vista nova). None se não couber."""
     from estructo.modelo.pranchas import CriteriosPranchas
     c = criterios or CriteriosPranchas()
-    p = papel(folha.formato, c)
+    p = papel_da_folha(folha, c)
     docs = {d.id: d for d in edificio.documentos}
     ocupados = []
     for v in vistas_da_folha(edificio, folha.id):
@@ -181,7 +222,8 @@ def lugar_livre(edificio, folha, largura: float, altura: float, criterios=None,
     for r in evitar:
         ocupados.append((r[0] - c.espacamento_horizontal, r[1] - c.espacamento_vertical,
                          r[2] + c.espacamento_horizontal, r[3] + c.espacamento_vertical))
-    x0, y0, x1, y1 = p.moldura
+    a = c.afastamento_moldura                 # afastamento mínimo dos detalhes até a moldura
+    x0, y0, x1, y1 = p.moldura[0] + a, p.moldura[1] + a, p.moldura[2] - a, p.moldura[3] - a
     passo = 5.0
     y = y1 - altura
     while y >= y0 - 1e-9:
@@ -221,7 +263,7 @@ def inserir_vista(edificio, folha_id: str, documento_id: str, escala: int | None
     origem = _referencia(doc)
     if posicao is None:
         from estructo.desenho import documento as dd
-        c = dd.caixa(doc) or (0.0, 0.0, 0.0, 0.0)
+        c = dd.caixa(na_folha(doc)) or (0.0, 0.0, 0.0, 0.0)
         largura, altura = (c[2] - c[0]) * 1000.0 / escala, (c[3] - c[1]) * 1000.0 / escala
         posicao = lugar_livre(edificio, folha, largura, altura, criterios)
         if posicao is None:

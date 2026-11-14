@@ -74,17 +74,21 @@ def test_criterios_tiram_a_relacao():
     assert rp.resumo(ed, folha.id, CriteriosPranchas(so_resumo=True)) is not None
 
 
-def test_desenho_no_alto_a_esquerda_das_notas():
+def test_desenho_no_canto_da_prancha_de_armadura_e_a_esquerda_das_notas_nas_outras():
     ed, folha = _montar()
     d = rp.desenho(ed, folha)
     textos = [t.texto for t in d.textos]
-    # modelo do escritório (tabela_aco): uma tabela de 110 mm com o título de cada elemento; borda direita a 5 mm das
-    # notas (651 − 5 = 646), esquerda em 646 − 110 = 536; topo 5 mm abaixo da moldura (584 − 5 = 579)
+    # modelo do escritório (tabela_aco): uma tabela de 110 mm com o título de cada elemento. Prancha de armadura
+    # (pedido de 14/11/2026 04h13 UTC): canto de cima à direita, borda direita a 5 mm da moldura (831 − 5 = 826),
+    # esquerda em 826 − 110 = 716; topo 5 mm abaixo da moldura (584 − 5 = 579)
     assert "SAPATA S2" in textos and "RESUMO DE AÇO" in textos and "2000" in textos
     c = rp.caixa(d)
+    assert c[0] == pytest.approx(716.0) and c[2] == pytest.approx(826.0) and c[3] == pytest.approx(579.0)
+    assert fl.cabe_relacao(c, fl.papel_da_folha(folha)) and not fl.cabe(c, fl.papel_da_folha(folha))
+    # outra folha (fôrmas): à esquerda da coluna de notas, 651 − 5 = 646 e 646 − 110 = 536
+    folha.conteudo = "Formas"
+    c = rp.caixa(rp.desenho(ed, folha))
     assert c[0] == pytest.approx(536.0) and c[2] == pytest.approx(646.0) and c[3] == pytest.approx(579.0)
-    p = fl.papel(folha.formato)
-    assert fl.cabe(c, p)
 
 
 def test_folha_sem_ferro():

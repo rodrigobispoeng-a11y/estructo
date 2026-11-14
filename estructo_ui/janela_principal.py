@@ -1059,6 +1059,15 @@ class JanelaPrincipal(QMainWindow):
     # --- seleção ↔ inspector (B.6) --------------------------------------------------------
     def _ao_selecionar(self) -> None:
         itens = [self.modelo_arvore.itemFromIndex(i) for i in self.arvore.selectionModel().selectedIndexes()]
+        # P.13c: outro edifício escolhido: a Central do anterior sai da tela (volta com Central de avisos)
+        central_id = getattr(self, "central_edificio_id", None)
+        if central_id is not None and self.projeto is not None:
+            e = self._edificio_selecionado()
+            if e is not None and e.id != central_id:
+                from estructo import avisos as av
+                self.central, self.central_edificio_id = av.Central(), None
+                self.central_avisos.mostrar(self.central)
+                self._atualizar_marcadores()
         if self._contexto_antes_do_comando is None:   # D.2R: com comando de criação ativo a aba Colocar fica
             self._contexto_da_selecao(itens)
         if not self._do_3d:
@@ -4685,6 +4694,8 @@ class JanelaPrincipal(QMainWindow):
     def _apos_alteracao(self, _indice: int = 0) -> None:
         if not shiboken6.isValid(self.modelo_arvore):
             return  # janela sendo destruída
+        if getattr(self, "central_edificio_id", None) is not None:   # P.13c: o modelo mudou depois da Central
+            self.central_avisos.marcar_desatualizada(True)
         self.atualizar_estado_do_projeto()
         self._atualizar_modelos_nos_editores()     # D.2M: desfazer/refazer dos parâmetros de visualização
         self._atualizar_tabelas()
@@ -6633,17 +6644,21 @@ class JanelaPrincipal(QMainWindow):
                 vista.definir_marcadores(do_edificio(vista.cena.edificio))
 
     def atualizar_central(self, mostrar: bool = True) -> bool:
-        """P.13b: refaz na Central as listas que não dependem de resultado (consistência do edifício, conforto das
-        escadas) para o edifício selecionado e mostra o painel. As frentes com resultado entram no Processar (P.13c)."""
+        """P.13b/P.13c: refaz na Central as listas que não dependem de resultado (consistência, conforto das escadas,
+        enchimentos; `avisos.montar_central`) para o edifício selecionado e mostra o painel. As listas das frentes de
+        cálculo (vigas, pilares, fundações) vêm do último processamento (`RegistroProcessamento.avisos`)."""
         from estructo import avisos as av
         e = self._edificio_selecionado() if self.projeto is not None else None
         if e is None:
             return False
         if self.central_edificio_id != e.id:
-            self.central = av.Central()
+            # P.13c: o edifício começa com a Central do último processamento (as listas das frentes de cálculo)
+            try:
+                self.central = av.central_do_registro(e.processamento)
+            except (ValueError, KeyError, TypeError):
+                self.central = av.Central()
             self.central_edificio_id = e.id
-        self.central.registrar(av.CONSISTENCIA, av.avisos_de_consistencia(e))
-        self.central.registrar(av.ESCADAS, av.avisos_das_escadas(self.projeto, e))
+        av.montar_central(self.projeto, e, None, self.central)     # P.13c: as frentes do modelo
         self.central_avisos.mostrar(self.central, {p.id: p.nome for p in e.pavimentos})
         self._atualizar_marcadores()
         if mostrar:
@@ -6705,11 +6720,20 @@ class JanelaPrincipal(QMainWindow):
         if resultado is None:
             return False
         impedimentos, _ = resultado
-        if impedimentos:
-            mensagem = (f"Processamento bloqueado: resolva {len(impedimentos)} erro(s) em Ocorrências "
-                        f"(o primeiro: {impedimentos[0].mensagem})")
+        # P.13c: a Central do edifício é refeita antes; erro grave nela (consistência) também bloqueia
+        self.atualizar_central(mostrar=False)
+        from estructo import avisos as av
+        graves = self.central.avisos(gravidade=av.ERRO_GRAVE)
+        if impedimentos or graves:
+            primeiro = impedimentos[0].mensagem if impedimentos else graves[0].mensagem
+            n = f"{len(impedimentos)} erro(s) em Ocorrências e {len(graves)} erro(s) grave(s) na Central de avisos"
+            mensagem = f"Processamento bloqueado: resolva {n} (o primeiro: {primeiro})"
+            n = len(impedimentos) + len(graves)
             self.lista_processamento.addItem(mensagem)
-            self._estado("erro", f"Processamento bloqueado: {len(impedimentos)} erro(s)")
+            self._estado("erro", f"Processamento bloqueado: {n} erro(s)")
+            if graves:
+                self.painel_central.show()
+                self.painel_central.raise_()
             return False
         e = self._edificio_selecionado()
         if e is None:
@@ -6726,6 +6750,9 @@ class JanelaPrincipal(QMainWindow):
         self.lista_processamento.addItem(janela.descricao())
         self.painel_processamento.show()
         self.painel_processamento.raise_()
+        # P.13c: a Central do processamento; a execução (G05) passa o resultado das frentes de cálculo a
+        # `avisos.montar_central` e a grava no registro com `avisos.gravar_no_registro`
+        self.painel_central.show()
         return True
 
     def compactar_modelo(self, destino: str | None = None, conteudo: str | None = None) -> Path | None:

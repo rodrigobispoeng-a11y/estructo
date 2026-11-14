@@ -50,8 +50,29 @@ central.registrar(av.VIGAS, lista_de_avisos)   # troca a lista anterior dessa or
 - Classifiquem os erros de cada frente em erro grave, erro ou aviso. Só a consistência do modelo é erro grave. Um erro
   que só aparece com o resultado (dimensionamento, flecha, estabilidade) é erro ou aviso.
 
-## Próximos passos (frente J/P)
+## Como o Processar monta a Central (P.13c)
 
-- P.13b: painel da Central na tela, com lista filtrável por gravidade, origem e planta. O clique seleciona o elemento
-  e leva à planta, e o marcador aparece na planta.
-- P.13c: o Processar junta as listas das frentes e grava a Central no registro do processamento.
+`avisos.montar_central(projeto, edificio, resultados=None, central=None)` refaz a Central do edifício:
+
+- As frentes do modelo entram sempre: consistência (`avisos_de_consistencia`), conforto das escadas
+  (`avisos_das_escadas`) e enchimentos (`estructo.modelo.enchimentos.avisos_de_enchimentos`).
+- As frentes de cálculo entram com `resultados[origem]`, cada uma no seu formato:
+
+| Origem | Função | `resultados[origem]` |
+| --- | --- | --- |
+| `av.VIGAS` | `estructo.vigas.central.avisos_de_vigas` | lista de `ResultadoVigaEdificio` |
+| `av.PILARES` | `estructo.pilares.avisos.avisos_de_pilares` | {(id do pilar, id da planta): `ResultadoPilar` ou a exceção} |
+| `av.FUNDACOES` | `estructo.fundacoes.blocos.central.avisos_de_blocos` | {id do bloco: `ResultadoBloco`} |
+
+- Sem o resultado de uma frente, a lista anterior dela fica, porque é a do último processamento. Uma frente que
+  ainda não existe na versão fica de fora.
+- A frente nova se inscreve em `avisos.FRENTES_DO_MODELO` ou em `avisos.FRENTES_COM_RESULTADO`.
+
+A Central vai para o registro do processamento do edifício (`RegistroProcessamento.avisos`, salvo com o projeto) por
+`avisos.gravar_no_registro` e volta por `avisos.central_do_registro`.
+
+O Processar refaz as frentes do modelo e recusa enquanto houver erro grave. A gravação das listas de cálculo entra com
+a execução do global (G05).
+
+Na tela (P.13b), o painel «Central de avisos» fica embaixo e tem um botão no grupo Consistência. Depois de um comando,
+a lista fica marcada como desatualizada até ser refeita.

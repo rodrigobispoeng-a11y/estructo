@@ -930,6 +930,14 @@ dos apps da família como referência de aceite. Só DXF até o ADR da bibliotec
   sapata, viga alavanca, bloco sobre estacas, muro de arrimo, escada, viga e laje protendidas)
   - [x] P.12a Estrutura da aba com os botões bloqueados pelo P.10 até cada frente ligar a sua calculadora
   - [ ] P.12b Sapata e viga alavanca isoladas (motores do P.6a), muro (P.6c) e punção (P.6d): esta frente
+    - [x] P.12b1 Sapata isolada: o motor da sapata lançada (P.6i3d5a) sobre um edifício provisório
+      (`fundacoes.sapatas.isolada`), a janela de cálculo do P.6i3d5b e «Abrir no editor de armaduras» com a malha do
+      cálculo; nada entra no projeto
+    - [x] P.12b2 Viga alavanca isolada: o editor do P.6a4 fora do modelo, com a armadura informada e o título «não
+      dimensionada»; o dimensionamento entra quando o motor da viga alavanca existir (G04T/G10A)
+    - [ ] P.12b3 Muro de arrimo isolado (motor do MuroCalc): depois do P.6c8d, reaproveitando a janela «Calcular muro»
+      como a sapata reaproveita a do P.6i3d5b
+    - [ ] P.12b4 Punção isolada (espera o motor do P.6d1)
   - [ ] P.12c Viga e viga protendida (frente de vigas), pilar (frente de pilares), bloco (frente de blocos), laje e laje
     protendida (Fase L), escada (P.6g): cada frente liga o seu botão com `definir_acao("calculadora.<elemento>", ...)`
     - [x] P.12c-bloco Calculadora de bloco sobre estacas: arranjos padrão do FundaCalc (`blocos/arranjos.py`), entrada

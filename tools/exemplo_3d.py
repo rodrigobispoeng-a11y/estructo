@@ -18,12 +18,12 @@ Novo modelo de teste (pedido de 11/11/2026 13h33), com o que entrou na planta de
   corte local; na Cobertura, inclinação do telhado e título.
 As cargas são valores de teste digitados (sem origem na biblioteca), não um carregamento de projeto.
 
-Atualizado em 14/11/2026 (pedido do Eng. Rodrigo, 06h24): na Fundação, sapatas isoladas, de divisa (S1, com a viga
+Atualizado em 14/11/2026 (pedido do Eng. Rodrigo, 06h24), em `exemplos/Edificio-exemplo-completo.estr`: na Fundação, sapatas isoladas, de divisa (S1, com a viga
 alavanca VA1 até a S2) e associada (S3), blocos de duas estacas e um muro de arrimo; os pilares da Fundação nascem em
 "Pilar, sapata, bloco, tubulão ou cortina" (D-276); no Tipo, uma escada entre o Térreo e o Tipo e a laje L3 nervurada
 com cubetas.
 
-Uso: python -m tools.exemplo_3d [caminho.estr]
+Uso: python -m tools.exemplo_3d [caminho.estr]  (sem caminho, grava os dois arquivos)
 """
 from __future__ import annotations
 
@@ -38,6 +38,9 @@ from estructo.modelo.elementos import (
 )
 
 DESTINO = Path(__file__).resolve().parents[1] / "exemplos" / ("Edificio-exemplo-3D" + arquivo.EXTENSAO)
+# Com os recursos recentes (fundações, muro, escada, cubetas). O arquivo acima continua sem eles porque é a entrada
+# dos testes de conservação de carga do K.4 (test_cargas_k4a/k4b2), validados só com pilares, vigas e lajes.
+DESTINO_COMPLETO = DESTINO.with_name("Edificio-exemplo-completo" + arquivo.EXTENSAO)
 
 XS = (0.0, 4.5, 9.5, 14.0)        # m, eixos dos pilares em x
 YS = (0.0, 5.0, 10.5)             # m, eixos dos pilares em y
@@ -231,19 +234,26 @@ def completar_recursos_recentes(e):
     return e
 
 
-def projeto_exemplo() -> Projeto:
+def projeto_exemplo(recursos_recentes: bool = True) -> Projeto:
+    e = completar_modelo_de_teste(edificio_exemplo())
     return Projeto(obra=Obra("Edifício Exemplo 3D", cliente="Exemplo (sem cliente)", cidade="São Paulo", uf="SP",
                              autores=["Eng. Rodrigo de Almeida Bispo"]),
-                   edificios=[completar_recursos_recentes(completar_modelo_de_teste(edificio_exemplo()))])
+                   edificios=[completar_recursos_recentes(e) if recursos_recentes else e])
 
 
-def main(argv: list[str]) -> int:
-    destino = Path(argv[1]) if len(argv) > 1 else DESTINO
+def _gravar(projeto: Projeto, destino: Path) -> None:
     destino.parent.mkdir(parents=True, exist_ok=True)
     if destino.exists():
         destino.unlink()
-    caminho = arquivo.salvar(projeto_exemplo(), destino)
-    print(f"Gravado: {caminho}")
+    print(f"Gravado: {arquivo.salvar(projeto, destino)}")
+
+
+def main(argv: list[str]) -> int:
+    if len(argv) > 1:
+        _gravar(projeto_exemplo(), Path(argv[1]))
+        return 0
+    _gravar(projeto_exemplo(recursos_recentes=False), DESTINO)
+    _gravar(projeto_exemplo(), DESTINO_COMPLETO)
     return 0
 
 

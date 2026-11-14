@@ -133,6 +133,12 @@ def aplicar(edificio, dif: Diferenca) -> None:
     for e in sorted(dif.criados, key=lambda x: (x.tipo, x.pavimento_id, x.indice)):
         lista = _lista(edificio, e.tipo, e.pavimento_id)
         lista.insert(e.indice if 0 <= e.indice <= len(lista) else len(lista), e.objeto)
+    # P.6c7d e K.10a: o vínculo de nível é vivo; o que volta pelo desfazer (ou chega pelo refazer) é recalculado com as
+    # cotas atuais dos pavimentos, que podem ter mudado depois da ação (Dados do edifício, fora deste histórico)
+    from estructo.modelo.niveis import NIVEIS_DO_TIPO, sincronizar_elemento
+    for e in (*dif.alterados, *dif.criados):
+        if e.tipo in NIVEIS_DO_TIPO:
+            sincronizar_elemento(edificio, localizar(edificio, e.id)[3], e.pavimento_id)
 
 
 def reverter(edificio, dif: Diferenca) -> None:
@@ -148,6 +154,8 @@ def criar(edificio, objeto: Any, pavimento_id: str = "") -> Diferenca:
         pavimento_id = ""
     if tipo == "Pilar":
         el.sincronizar_lances(edificio, objeto)
+    if tipo in ("Muro", "Escada"):                      # P.6c7d e K.10: níveis vinculados e apoios
+        _preparar_niveis_e_apoios(edificio, objeto, pavimento_id, [])
     lista = _lista(edificio, tipo, pavimento_id)
     return Diferenca(f"Criar {objeto.nome}", edificio.id, criados=(Entrada(objeto.id, tipo, pavimento_id, len(lista), objeto),))
 
@@ -166,10 +174,34 @@ def alterar(edificio, ident: str, **campos: Any) -> Diferenca:
         depois.pontos = depois.pontos[:1]               # nível em vista não tem chamada (pedido de 11/11/2026 09h16)
     if tipo == "Pilar" and {"nasce_pavimento_id", "morre_pavimento_id"} & set(campos):
         el.sincronizar_lances(edificio, depois)
+    if tipo in ("Muro", "Escada"):                      # P.6c7d e K.10: níveis vinculados e apoios
+        _preparar_niveis_e_apoios(edificio, depois, pav_id, getattr(obj, "apoios", []))
     if tipo == "Laje" and campos.get("tipo") == "Maciça" and "nervura" not in campos and depois.nervura is not None:
         depois.nervura = None                           # pedido de 13/11/2026 14h45: maciça perde fôrma e blocos
     return Diferenca(f"Alterar {obj.nome}", edificio.id,
                      alterados=(Entrada(ident, tipo, pav_id, antes=copy.deepcopy(obj), depois=depois),))
+
+
+def _preparar_niveis_e_apoios(edificio, obj: Any, pavimento_id: str, apoios_antes: list) -> None:
+    """P.6c7d e K.10 (no objeto novo ou no `depois`, antes da diferença): os níveis em dicionário (MCP) viram
+    `NivelVinculado` e os campos derivados saem sincronizados; na escada, os apoios em dicionário viram `ApoioEscada` e
+    o apoio novo num elemento que não existe é recusado (o apoio antigo cujo elemento foi apagado fica, com aviso da
+    validação, sem apagar em cascata)."""
+    from estructo.modelo.niveis import NIVEIS_DO_TIPO, nivel_do_dicionario, sincronizar_elemento
+    for campo, _derivado in NIVEIS_DO_TIPO[type(obj).__name__]:
+        setattr(obj, campo, nivel_do_dicionario(getattr(obj, campo)))
+    if isinstance(obj, el.Escada) and isinstance(obj.apoios, list):
+        obj.apoios = [el.apoio_do_dicionario(a) for a in obj.apoios]
+        antes = {getattr(a, "elemento_id", None) for a in apoios_antes or ()}
+        for a in obj.apoios:
+            ident = getattr(a, "elemento_id", None)
+            if ident in antes:
+                continue
+            try:
+                localizar(edificio, ident)
+            except ComandoRecusado:
+                raise ComandoRecusado(f"{obj.nome}: o elemento de apoio {ident or '(vazio)'} não existe") from None
+    sincronizar_elemento(edificio, obj, pavimento_id)
 
 
 # J.1k (PLA-38): copiar e aplicar propriedades entre elementos do mesmo tipo. Ficam de fora a identidade, a posição
@@ -182,7 +214,7 @@ FORA_DA_COPIA = {
     "Viga": {"pontos", "apoios", "alinhamento", "excentricidade"},
     "Laje": {"contorno", "furos", "vigas_contorno", "ponto_titulo", "marcas_nivel",
              "cargas_lineares"},             # K.4d: a parede tem lugar na planta, não passa para outra laje
-    "Escada": {"pontos"},
+    "Escada": {"pontos", "apoios"},                    # K.10b: os apoios são do lugar da escada
     "BlocoEstacas": {"origem", "angulo", "pilares"},   # Q.2b: posição e pilares são do lugar, não passam adiante
     "Muro": {"pontos", "lado_aterro"},                  # P.6c1: o lugar e o lado do aterro são da planta
 }
@@ -1674,7 +1706,7 @@ def apagar(edificio, ids: Iterable[str], propagar: bool = False) -> Diferenca:
 # C-05 pilar sem apoio (J.6): mesmo critério; o "Nasce em" muda antes de a viga de transição existir.
 # C-08 título da laje sobre abertura ou furo (J.15p): o lançamento da laje recusa na tela; uma abertura desenhada
 # sobre o título, ou o título levado para o shaft, fica lançado com o título vermelho (erro: o processamento não roda).
-ERROS_QUE_NAO_RECUSAM = ("C-04:", "C-05:", "C-08:")
+ERROS_QUE_NAO_RECUSAM = ("C-04:", "C-05:", "C-08:", "C-09:", "C-10:", "C-11:")   # K.10f: escadas
 
 
 def _erros(projeto) -> Counter:

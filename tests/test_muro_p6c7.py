@@ -3,7 +3,9 @@
 Oráculos independentes:
 - padrões: os números do MuroCalc lidos à mão em `murocalc/project.py` (só leitura): `new_criteria` method='Rankine';
   `GAMMA_SOLO_PADRAO` = 1,90 tf/m³ × 9,80665 kN/tf = 18,632635 kN/m³; `new_segment` φ' = 30°, c' = 0, δ = 20°, q = 10
-  kPa, water_level None. γsat = 20 kN/m³ é a hipótese da D-271 (Godoy, 1972, areia medianamente compacta).
+  kPa, water_level None. γsat = 20 kN/m³ é a decisão da D-271 (Godoy, 1972, areia medianamente compacta); desde o
+  P.6c7c (mudança de contrato pedida pelo Eng. Rodrigo, não de oráculo) o campo é None = o critério `muros_gama_sat`
+  e o valor resolvido continua 20,0.
 - ângulos em rad no domínio (ADR-0001): 30° = π/6 = 0,5235988 rad; 20° = π/9 = 0,3490659 rad.
 - faixas: um caso por faixa, cada um com o valor logo fora do limite (γ = 0; γsat = γ − 0,01; φ' = 90°; c' = −0,01;
   δ = −0,01 e δ = φ' + 1°; q = −0,01) e o limite aceito (φ' = 0, c' = 0, δ = φ', q = 0, γsat = γ).
@@ -31,7 +33,8 @@ def test_padroes_do_murocalc():
     e = Empuxo()
     assert e.metodo == "Rankine"
     assert e.gama == pytest.approx(18.632635, abs=1e-6)
-    assert e.gama_sat == 20.0
+    assert e.gama_sat is None                                           # P.6c7c: None = critério (D-271)
+    assert mu.empuxo_efetivo(Edificio("T"), mu.Muro()).gama_sat == 20.0   # resolvido: o mesmo 20,0 do P.6c7
     assert e.phi == pytest.approx(0.5235988, abs=1e-7) and e.delta == pytest.approx(0.3490659, abs=1e-7)
     assert (e.coesao, e.sobrecarga, e.nivel_agua) == (0.0, 10.0, None)
     assert validar_empuxo(e) == []
@@ -120,7 +123,7 @@ def test_empuxo_efetivo_resolve_a_heranca():
     assert (ef.metodo, ef.phi, ef.sobrecarga, ef.nivel_agua) == ("Rankine", math.radians(28.0), 0.0, -2.0)
     assert (ef.gama, ef.gama_sat, ef.coesao, ef.delta) == (19.0, 21.0, 5.0, ed.empuxo.delta)   # herdados
     assert ed.empuxo.metodo == "Coulomb" and ed.empuxo.sobrecarga == 15.0                     # o edifício não muda
-    assert mu.empuxo_efetivo(object(), mu.Muro()) == Empuxo()                                  # sem edifício: padrão
+    assert mu.empuxo_efetivo(object(), mu.Muro()) == Empuxo(gama_sat=20.0)   # sem edifício: padrão (γsat resolvido)
 
 
 # --- arquivo --------------------------------------------------------------------------------------------------------

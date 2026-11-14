@@ -26,7 +26,9 @@ from estructo.modelo import comandos as cmd
 from estructo.modelo import elementos as el
 
 FIXOS = {"id", "nome", "revisao", "excecoes", "apoios", "vigas_contorno", "laje_id",
-         "nasce_pavimento_id", "morre_pavimento_id", "lances"}
+         "nasce_pavimento_id", "morre_pavimento_id", "lances",
+         # P.6c7d e K.10: os níveis vinculados valem em todas as ocorrências (o derivado é que varia, `niveis`)
+         "nivel_topo", "nivel_base", "nivel_inicio", "nivel_fim"}
 # o pilar atravessa várias plantas: posição, giro, inserção e apoio na base não variam por ocorrência
 # (mudá-los numa ocorrência seria outro pilar; registro no PROGRESSO do H.3)
 FIXOS_PILAR = {"x", "y", "angulo", "insercao", "nasce_em", "inclinado", "forma"}

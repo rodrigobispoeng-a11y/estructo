@@ -101,7 +101,7 @@ def test_muro_no_painel_pelo_dominio(janela_planta):
     m1 = mu.Muro(nome="M1", pontos=[(30.0, 40.0), (40.0, 40.0)])
     assert janela._executar_dominio(cmd.criar(ed, m1, tipo.id))
     janela._ao_clicar_no_3d(m1.id, False)
-    assert janela.inspector.descricao is jel.DESCRICAO_MURO
+    assert janela.inspector.descricao.tipo == jel.DESCRICAO_MURO.tipo      # P.6c7d: com os pavimentos nas escolhas de nível
     o = janela.inspector.objetos[0]
     assert (o.get("area"), o.get("comprimento"), o.get("volume")) == ("1,140 m²/m", "10,00 m", "11,400 m³")
     assert o.get("talao") == "150,0 cm"

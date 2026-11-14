@@ -141,7 +141,7 @@ def verificar_area(contato: Contato, natureza: str) -> Verificacao:
     if natureza not in AREA_MINIMA:
         raise ValueError(f"natureza da combinação desconhecida ({natureza})")
     minimo = AREA_MINIMA[natureza]
-    return Verificacao("Área comprimida mínima", contato.fracao >= minimo - 1e-9, contato.fracao, minimo,
+    return Verificacao("Área comprimida mínima", bool(contato.fracao >= minimo - 1e-9), float(contato.fracao), minimo,
                        "NBR 6122:2022, 7.6.2")
 
 
@@ -156,4 +156,5 @@ def verificar_pressao(contato: Contato, tensao_admissivel: float | None, vento_p
     if tensao_admissivel is None or natureza != "característica":
         return Verificacao("Pressão de borda × σadm", None, contato.qmax, None, fonte)
     limite = float(tensao_admissivel) * (FATOR_VENTO if vento_principal else 1.0)
-    return Verificacao("Pressão de borda × σadm", contato.qmax <= limite + 1e-9, contato.qmax, limite, fonte)
+    return Verificacao("Pressão de borda × σadm", bool(contato.qmax <= limite + 1e-9), float(contato.qmax), limite,
+                      fonte)

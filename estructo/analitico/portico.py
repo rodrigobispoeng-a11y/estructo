@@ -298,16 +298,38 @@ class _Gerador:
                 # K.9a2: nível auxiliar dentro do lance (patamar a meia altura) parte o lance com nó próprio, ao qual as
                 # vigas daquele nível ligam; sem nível auxiliar, o lance continua uma barra só
                 de, s_de = no_nivel, ajuste_base
-                for z_aux, pav_aux, k_aux, n_aux, vigas_aux in auxiliares:
+                # S.8a: a viga inclinada da escada em balanço chega ao pilar numa cota qualquer do lance: nó próprio
+                for z_e in self._cotas_escada.get(pilar.id, ()):
+                    if abs(z_e - z0) <= pg.TOL:
+                        self._nos_pilar_escada[(pilar.id, ct.arred(z_e))] = no_nivel
+                    elif abs(z_e - z1) <= pg.TOL:
+                        self._nos_pilar_escada[(pilar.id, ct.arred(z_e))] = self.no(cx, cy, z1, pav.id, inst.indice,
+                                                                                  origem_no)
+                cortes = sorted([(z_aux, (pav_aux, k_aux, n_aux, vigas_aux))
+                                 for z_aux, pav_aux, k_aux, n_aux, vigas_aux in auxiliares] +
+                                [(z_e, None) for z_e in self._cotas_escada.get(pilar.id, ())
+                                 if z0 + pg.TOL < z_e < z1 - pg.TOL], key=lambda c: c[0])
+                for z_aux, aux in cortes:
+                    if aux is None:
+                        meio = self.no(cx, cy, z_aux, pav.id, inst.indice, origem_no)
+                        s_meio = z_aux - (z0 - ajuste_base)
+                        if meio != de:
+                            barra_pilar(de, meio, s_de, s_meio)
+                        de, s_de = meio, s_meio
+                        self._nos_pilar_escada[(pilar.id, ct.arred(z_aux))] = meio
+                        continue
+                    pav_aux, k_aux, n_aux, vigas_aux = aux
                     # só o pilar em que alguma viga do nível chega (como o TQS: nó próprio só onde a viga apoia)
                     if z0 + pg.TOL < z_aux < z1 - pg.TOL and any(
                             self.estacoes_nos_pilares(eixo, r, [(pilar, "", poligono)]) for r, eixo in vigas_aux):
                         meio = self.no(cx, cy, z_aux, pav.id, inst.indice, origem_no)
                         s_meio = z_aux - (z0 - ajuste_base)
-                        barra_pilar(de, meio, s_de, s_meio)
+                        if meio != de:
+                            barra_pilar(de, meio, s_de, s_meio)
                         de, s_de = meio, s_meio
                         self.pilares_no_auxiliar[(pav_aux, k_aux, n_aux)].append((pilar, meio, poligono))
-                barra_pilar(de, topo, s_de, comprimento)
+                if de != topo:
+                    barra_pilar(de, topo, s_de, comprimento)
                 anterior_topo = topo
                 if ultimo:
                     seguinte = ordem[(pav.id, inst.indice)] + 1
@@ -866,6 +888,73 @@ class _Gerador:
                        "elos na seção (S.7d) ainda não entra; o peso próprio, o travamento do topo pela laje (S.7b4) e "
                        "o aterro (S.7c: empuxo, peso sobre o talão e sobrecarga) entram")
 
+    # --- escada em balanço (S.8a, K.10d2) --------------------------------------------------------------------------
+    def vigas_de_escada(self) -> list:
+        """As vigas inclinadas das escadas em balanço com pilar no Início e no Fim (`escadas.viga_inclinada`), por
+        ocorrência: [(planta, instância, VigaInclinada)]; guarda em `_cotas_escada` as cotas em que cada pilar precisa
+        de nó (a chegada da viga)."""
+        from estructo.modelo import escadas as esc
+        self._cotas_escada: dict[str, list[float]] = defaultdict(list)
+        saida = []
+        for inst in self.instancias:
+            pav = self.pavs[inst.pavimento_id]
+            for e in sorted(getattr(pav, "escadas", ()) or (), key=lambda x: x.id):
+                v = esc.viga_inclinada(self.ed, e, pav.id, inst.indice)
+                if v is None:
+                    continue
+                saida.append((pav, inst, e, v))
+                for pid, z in ((v.pilar_inicio, v.vertices[0][2]), (v.pilar_fim, v.vertices[-1][2])):
+                    if ct.arred(z) not in self._cotas_escada[pid]:
+                        self._cotas_escada[pid].append(ct.arred(z))
+        return saida
+
+    def escadas_em_balanco(self) -> None:
+        """S.8a: a viga inclinada da escada em balanço como barras do pórtico entre os pilares. Os nós ficam nos vértices
+        do eixo, no topo da seção (`VigaInclinada.vertices`); cada barra desce até o centroide por offset vertical de
+        (h/2)/cos α (h na perpendicular à rampa, α a inclinação do trecho), como as vigas descem h/2. O salto vertical
+        do patamar é elo rígido; cada ponta liga ao nó do pilar na mesma cota por elo rígido (o pilar ganha nó nessa
+        cota, `pilares`). A torção da viga é de equilíbrio (a carga dos degraus é excêntrica e só a viga a leva aos
+        pilares): sem o divisor de torção das vigas (P6). Hipótese D-199: a NBR 6118 reduz a rigidez à torção na
+        análise (14.6.7.2) e só deixa desprezar a torção de compatibilidade (17.5.1.2); com o divisor das vigas a torção
+        de equilíbrio quase sumiria, então a viga da escada fica com a rigidez integral. Inércias à flexão com `inercia_vigas` no ELU, como as vigas."""
+        revisao_pilar = {p.id: p.revisao for p in self.ed.pilares}
+        for pav, inst, e, v in self._vigas_escada:
+            fck = getattr(e, "fck", None) or self.ed.fck_do_pavimento(pav)
+            mat = self.material(fck)
+            secao = self.secao_retangular(v.b, v.h)
+            origem_no = ct.OrigemAnalitica(e.id, e.revisao, "no", None, inst.indice, 1, "viga_escada")
+            nos = [self.no(x, y, z, pav.id, inst.indice, origem_no) for x, y, z in v.vertices]
+            f = self.p_pav("inercia_vigas", pav)
+            mods = tuple((c, (1.0, fy, fy, 1.0)) for c, fy in (("ELS", 1.0), ("ELU_horizontal", f), ("ELU_vertical", f)))
+            s = 0.0
+            for k, (a, b) in enumerate(zip(v.vertices, v.vertices[1:])):
+                planta = math.hypot(b[0] - a[0], b[1] - a[1])
+                real = math.dist(a, b)
+                if planta <= pg.TOL:                         # salto vertical do patamar
+                    self.elo(nos[k], nos[k + 1], [(e.id, e.revisao, inst.indice)], "salto_escada")
+                    s += real
+                    continue
+                desce = -(v.h / 2.0) * real / planta          # (h/2)/cos α, vertical
+                off_i = self.offset(nos[k], (0.0, 0.0, desce), "altura_viga", (a[0], a[1], a[2] + desce),
+                                    "centroide_viga_escada")
+                off_j = self.offset(nos[k + 1], (0.0, 0.0, desce), "altura_viga", (b[0], b[1], b[2] + desce),
+                                    "centroide_viga_escada")
+                self.barra("portico", nos[k], nos[k + 1], (0.0, 0.0, 1.0), secao, mat,
+                           [ct.OrigemAnalitica(e.id, e.revisao, "barra", (ct.arred(s), ct.arred(s + real)), inst.indice,
+                                               1, "trecho_escada")],
+                           off_i=off_i, off_j=off_j, modificadores=mods)
+                s += real
+            for pid, no in ((v.pilar_inicio, nos[0]), (v.pilar_fim, nos[-1])):
+                alvo = self._nos_pilar_escada.get((pid, ct.arred(self.xyz(no)[2])))
+                if alvo is None:
+                    self.erro("K2-APOIO-SEM-ENCONTRO", f"{v.nome}: a viga da escada não encontra o pilar na cota da "
+                              "ponta (o pilar não passa nessa cota)", e.id)
+                    continue
+                self.elo(alvo, no, [(e.id, e.revisao, inst.indice), (pid, revisao_pilar[pid], inst.indice)], "apoio_escada_pilar")
+        if self._vigas_escada:
+            self.aviso("S8-ESCADA-BALANCO", "escada em balanço: viga inclinada entre os pilares no pórtico, com a "
+                       "torção dos degraus por momentos concentrados ao longo da viga (S.8a)")
+
     def elos_de_encontro(self) -> None:
         por_ponto = defaultdict(list)
         for (pav_id, ocorrencia, viga_id), itens in self._nos_de_encontro.items():
@@ -929,9 +1018,12 @@ class _Gerador:
         self._nos_de_encontro = {}
         self._diafragmas: list = []
         self._topos_muro: list = []
+        self._vigas_escada = self.vigas_de_escada()
+        self._nos_pilar_escada: dict[tuple[str, float], str] = {}
         self.pilares()
         self.vigas()
         self.muros()
+        self.escadas_em_balanco()
         self.elos_de_encontro()
         self.diafragmas()
         self.conferir_nascimentos()

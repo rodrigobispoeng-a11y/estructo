@@ -31,6 +31,7 @@ from dataclasses import dataclass
 import numpy as np
 
 from estructo.analitico import contrato as ct
+from estructo.analitico import muro_casca as mc
 from estructo.analitico.solver import casca as cs
 from estructo.modelo import muros as mu
 
@@ -96,7 +97,7 @@ def esforcos_do_muro(snap: ct.AnalysisSnapshot, cascas: dict[str, tuple[float, .
     if not trechos:
         return []
     sentido = 1.0 if muro.lado_aterro == "Esquerdo" else -1.0          # x da seção cresce da ponta para o talão
-    xm = float(muro.ponta) + (float(muro.espessura_base) + float(muro.espessura_topo)) / 4.0     # como a malha
+    xm = mc.x_media(muro)
     nos = {n.id: (n.x, n.y, n.z) for n in snap.nos}
     saida = []
     for c in snap.cascas:

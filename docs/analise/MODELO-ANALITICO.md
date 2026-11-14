@@ -323,7 +323,8 @@ a seção vertical perpendicular à linha (t da ponta ao talão), pela transform
 tração positiva; m do fuste positivo tracionando a face do aterro e m da base positivo tracionando a face inferior; v
 do fuste é a força do aterro na parte acima da seção (para o lado livre), v da base é a resultante para cima das
 cargas do lado da ponta. Cada valor leva o trecho da linha, as abscissas da faixa no trecho e a altura (fuste) ou a
-abscissa da ponta (base). A envoltória toma mínimo e máximo por trecho e fileira, sobre as faixas e os casos ou
+abscissa da ponta (base). O trecho sai da paralela da própria malha (esquadria nos vértices), e s é a fração ao longo
+do trecho dela vezes o comprimento do trecho lançado (fica entre 0 e L). A envoltória toma mínimo e máximo por trecho e fileira, sobre as faixas e os casos ou
 combinações dados. O valor no centro converge com O(h²): com a malha padrão de 0,5 m, o momento do fuste no empuxo
 fica cerca de 3 % acima da seção (lado da segurança); com 0,125 m, abaixo de 1 %. Perto das bordas livres de um muro
 curto a faixa difere da média (efeito de placa), e a envoltória pega o maior.

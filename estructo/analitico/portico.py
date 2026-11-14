@@ -938,7 +938,7 @@ class _Gerador:
         from estructo.modelo import muros as mu
         folga = float(self.p("grelha_folga_laje_viga"))
         tt = float(m.espessura_topo)
-        xm = float(m.ponta) + (float(m.espessura_base) + tt) / 4.0
+        xm = mc.x_media(m)
         linha = mu.paralela(m.pontos, mu.deslocamento_esquerda(m, xm))
         segs = [(a, b) for a, b in zip(linha, linha[1:]) if math.dist(a, b) > pg.TOL]
 

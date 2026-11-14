@@ -394,7 +394,7 @@ Nenhuma tela mostra esforço, deslocamento ou reação antes do ADR do solver (G
   - [x] K.10n (pedido de 13/11/2026 14h41–14h42 Cuiabá) Patamar dentro do lance, no editor de geometria da escada: o
     usuário indica a altura do patamar, o comprimento e a espessura da laje (lisa e plissada)
   - [x] K.10n2 Patamar no lance da espinha de peixe e do balanço (viga com trecho horizontal sob o patamar)
-  - [ ] K.10i (revisão do lote K.10) A janela Dados do edifício valida os elementos com nível vinculado antes do OK
+  - [x] K.10i (revisão do lote K.10) A janela Dados do edifício valida os elementos com nível vinculado antes do OK
     (hoje mudar a cota pode deixar um muro com H ≤ h sem recusa; a validação acusa depois)
 - [ ] K.9d (pedido de 12/11/2026 09h26; depois do G04 e do "fora do plano" do K.3d) Escadas especiais por MEF: lance em balanço com viga central, escada em L/U com patamar e helicoidal, modeladas em cascas (degraus como sólidos ou nervuras), com deslocamentos e esforços de casca (N11, M11...) na vista analítica: escala por faixas, valor no cursor, eixos locais, deformada com ampliação e marcadores com rótulo (a apresentação junta-se ao K.5b). Nenhum resultado na tela antes do oráculo independente (escada helicoidal com solução analítica de livro, balanço e L conferidos à mão). Referência visual (imagens de terceiros, fora do repositório) em `estructo/privado/REF-ESCADAS` da pasta do projeto
 - [ ] K.8 [validação] Aceite parcial do G05 (gerador e ações; vento fica para depois do G04). Exceção à regra de gate completo, a decidir pelo Eng. Rodrigo (G00-ACEITE seção 4)

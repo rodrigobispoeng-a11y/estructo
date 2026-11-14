@@ -932,6 +932,11 @@ class JanelaEdificio(QDialog):
         from estructo.modelo.elementos import sincronizar_lances
         for pilar in e.pilares:
             sincronizar_lances(e, pilar)
+        # K.10i: muros e escadas com nível vinculado acompanham as cotas da janela já aqui, para a validação de antes do
+        # OK ver o H e os desníveis novos (com uma cota ainda inválida na tabela, sincronizar_elemento os deixa como
+        # estão e a pendência acusa)
+        from estructo.modelo.niveis import sincronizar_niveis
+        sincronizar_niveis(e)
         return e
 
     # --- ações -------------------------------------------------------------------------

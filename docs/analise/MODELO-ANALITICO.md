@@ -243,7 +243,7 @@ Offset
 
 | `Pilar.nasce_em` | No pórtico (Modelo IV) |
 |---|---|
-| Fundação ou solo; Pilar, bloco, sapata ou tubulão | Vínculo no nó da base conforme `Pilar.vinculo` |
+| Vinculado no solo; Pilar, sapata, bloco, tubulão ou cortina (D-276) | Vínculo no nó da base conforme `Pilar.vinculo` |
 | Viga | O nó da base é um nó da viga de transição (sem vínculo externo; D-20) |
 | Laje | No Modelo IV o pilar descarrega como carga na grelha da laje; no VI, nó da malha da laje. Pergunta Q5 |
 

@@ -30,7 +30,10 @@ def _novo_id() -> str:
 
 FORMAS_PILAR = ("Retangular", "Em L", "Em U", "Circular", "Poligonal", "Perfil")
 INSERCOES_PILAR = ("Centro", "Canto 1", "Canto 2", "Canto 3", "Canto 4")
-APOIOS_PILAR = ("Fundação ou solo", "Viga", "Pilar, bloco, sapata ou tubulão", "Laje")
+# D-276 (decisão do Eng. Rodrigo, 14/11/2026): "Vinculado no solo" é o padrão e não exige fundação lançada; na última
+# opção o apoio embaixo é reconhecido sozinho (sapata ou bloco que lista o pilar, pilar abaixo, muro ou cortina)
+APOIOS_PILAR = ("Vinculado no solo", "Viga", "Laje", "Pilar, sapata, bloco, tubulão ou cortina")
+APOIOS_PILAR_ANTIGOS = {"Fundação ou solo": APOIOS_PILAR[0], "Pilar, bloco, sapata ou tubulão": APOIOS_PILAR[3]}
 TRABALHO_PILAR = ("Compressão", "Tração e compressão", "Compatibilização", "Só tração (tirante)",
                   "Só compressão (escora)")
 VINCULOS_PILAR = ("Conforme critérios", "Articulado contínuo", "Articulado independente", "Elástico contínuo",
@@ -423,6 +426,9 @@ class Sapata:
     altura: float = 0.60                               # m, h1 (total)
     altura_borda: float = 0.25                         # m, h0 (na borda)
     desnivel_topo: float = 0.0                         # m, positivo para baixo da cota da planta
+    # P.6i3a (D-277, hipótese): da face dos pilares à borda da plataforma do topo (h1) na chanfrada, como a `folga` do
+    # SapataCalc, que não tem padrão; 5 cm
+    folga: float = 0.05
     pilares: list[str] = field(default_factory=list)   # ids dos pilares que nascem na sapata
     fck: float | None = None                           # MPa; None = fck das fundações do edifício
     fyk: float | None = None                           # MPa; None = 500 (CA-50)
@@ -935,6 +941,8 @@ def construir_pilar(dados: dict[str, Any], construir) -> Pilar:
     """`construir(classe, dados, caminho)` é o construtor estrito do formato (campos conhecidos)."""
     bruto = dict(dados)
     bruto["lances"] = [construir(LancePilar, lc, f"lances[{k}]") for k, lc in enumerate(bruto.get("lances", []))]
+    if bruto.get("nasce_em") in APOIOS_PILAR_ANTIGOS:          # D-276: arquivo de antes dos nomes novos
+        bruto["nasce_em"] = APOIOS_PILAR_ANTIGOS[bruto["nasce_em"]]
     for campo in ("deslocamento_titulo", "deslocamento_dimensao"):
         if isinstance(bruto.get(campo), list) and len(bruto[campo]) == 2:
             bruto[campo] = tuple(bruto[campo])

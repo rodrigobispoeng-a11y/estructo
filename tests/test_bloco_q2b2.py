@@ -18,7 +18,7 @@ def _caso(posicoes, b=0.20, h=0.50):
     fund, tipo = ed.pavimentos
     for i, (x, y) in enumerate(posicoes, 1):
         p = el.Pilar(f"P{i}", id=f"P{i}", x=x, y=y, nasce_pavimento_id=fund.id, morre_pavimento_id=tipo.id,
-                     nasce_em="Pilar, bloco, sapata ou tubulão")
+                     nasce_em="Pilar, sapata, bloco, tubulão ou cortina")
         el.sincronizar_lances(ed, p)
         for lc in p.lances:
             lc.b, lc.h = b, h
@@ -256,7 +256,7 @@ def test_associar_pilares(janela_planta):
     planta.repetirPedido.emit()
     (b,) = fund.blocos
     assert set(b.pilares) == {p1.id, p2.id} and len(b.estacas) == 6
-    assert vistos == {"tipo": "bloco", "sapata": False}
+    assert vistos == {"tipo": "bloco", "sapata": True}         # P.6i2: a sapata associada já é elemento
     assert not planta.confirma_selecao and not janela._associar_pilares
     assert janela.desfazer_modelo() and not fund.blocos
     janela.registro.executar("fundacoes.associar_pilares")

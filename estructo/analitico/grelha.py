@@ -401,7 +401,7 @@ class _Gerador:
 
     # --- S.7d: muro integrado como apoio linear rígido em Z (D-193) ------------------------------------------------
     def ler_muros(self) -> None:
-        """Muros integrados da planta (só no nível 0): a linha do meio do topo do fuste (x = a + t_topo/2 da seção) e a
+        """Muros da planta (só no nível 0; integrados ou não, S.7e2): a linha do meio do topo do fuste (x = a + t_topo/2 da seção) e a
         faixa do topo (largura t_topo), por trecho. A laje cuja altura alcança o topo (rebaixo ≤ dfs ≤ rebaixo +
         espessura, como o travamento do S.7b4) apoia nele: a linha da malha para na faixa e a ponta vai à linha do meio,
         com apoio rígido em Z (sem rotação: a favor da segurança no vão). A viga sobre o muro (topo do fuste entre o
@@ -412,7 +412,8 @@ class _Gerador:
         if self.nivel:
             return
         muros = [pt.ler(m, self.pav.id, self.k) for m in sorted(getattr(self.pav, "muros", ()) or (), key=lambda x: x.id)]
-        muros = [m for m in muros if m.integrado and not mu.problema_da_linha(m) and mu._trechos(m.pontos)]
+        # S.7e2: o muro não integrado apoia do mesmo jeito; a reação vai ao cálculo isolado dele (`transferencia`)
+        muros = [m for m in muros if not mu.problema_da_linha(m) and mu._trechos(m.pontos)]
         for m in muros:
             tt = float(m.espessura_topo)
             a = float(m.ponta)
@@ -448,7 +449,7 @@ class _Gerador:
         return [x for x in self.muros_apoio if reb - 1e-6 <= float(x[0].dfs) <= reb + esp + 1e-6]
 
     def apoio_muro(self, m, x, y) -> str:
-        origem = ct.OrigemAnalitica(m.id, m.revisao, "apoio", None, self.k, 1, "apoio_muro_grelha")
+        origem = ct.OrigemAnalitica(m.id, m.revisao, "apoio", None, self.k, 1, _motivo_muro(m))
         no = self.no(x, y, origem)
         if ct.id_curto("V", no) not in self.vinculos:
             self.vinculo(no, origem, None)
@@ -481,7 +482,7 @@ class _Gerador:
                 for no in sorted(por_viga.get(v.id, ())):
                     q = self.nos[no]["xyz"][:2]
                     if any(pg.distancia_ponto_segmento(q, a, b) <= alcance + pg.TOL for a, b in zip(linha, linha[1:])):
-                        origem = ct.OrigemAnalitica(m.id, m.revisao, "apoio", None, self.k, 1, "apoio_muro_grelha")
+                        origem = ct.OrigemAnalitica(m.id, m.revisao, "apoio", None, self.k, 1, _motivo_muro(m))
                         if ct.id_curto("V", no) not in self.vinculos:
                             self.vinculo(no, origem, None)
                             self.nos[no]["origem"].append(origem)
@@ -1317,6 +1318,12 @@ def _linhas_de(minimo: float, maximo: float, origem: float, e: float) -> list[fl
         saida.append(round(origem + k * e, 9))
         k += 1
     return saida
+
+
+def _motivo_muro(m) -> str:
+    """Motivo do apoio de muro na grelha: integrado (S.7d, vai ao topo do muro no pórtico) ou não (S.7e2, vai ao
+    cálculo isolado do muro)."""
+    return "apoio_muro_grelha" if m.integrado else "apoio_muro_isolado"
 
 
 def _faixa(a, b, largura) -> list[tuple[float, float]]:

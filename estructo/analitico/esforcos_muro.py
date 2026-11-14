@@ -163,4 +163,39 @@ def envoltoria(listas) -> list[Envoltoria]:
     return saida
 
 
-__all__ = ["EsforcoMuro", "Envoltoria", "esforcos_do_muro", "envoltoria"]
+# --- S.7e2: muro não integrado --------------------------------------------------------------------------------------
+@dataclass(frozen=True)
+class CargaNoMuro:
+    """Carga que uma peça apoiada aplica no muro não integrado (S.7e2, hipótese D-360), para o cálculo isolado dele
+    (P.6c8): força (kN) e momento (kN·m) globais no ponto (m), por caso. `origem`: "portico" (viga sobre o muro,
+    pilar que nasce no topo) ou "grelha" (laje e viga apoiadas, pela transferência)."""
+    id: str
+    muro_id: str
+    ocorrencia: int
+    caso: str
+    ponto: tuple[float, float, float]
+    forca: tuple[float, float, float]
+    momento: tuple[float, float, float]
+    origem: str
+
+
+def cargas_no_muro_isolado(snap: ct.AnalysisSnapshot, resultados, transferidas=()) -> list[CargaNoMuro]:
+    """As cargas nos muros não integrados: do pórtico, o contrário da reação de cada vínculo com origem
+    "apoio_muro_isolado" em cada caso de `resultados` ({caso: ResultadoSnapshot}); da grelha, as `transferidas`
+    (`Transferencia.cargas_muros`)."""
+    saida = list(transferidas)
+    for v in snap.vinculos:
+        o = next((x for x in v.origem if x.motivo == "apoio_muro_isolado"), None)
+        if o is None:
+            continue
+        n = snap.no(v.no)
+        for caso in sorted(resultados):
+            r = resultados[caso].reacoes[v.no]
+            saida.append(CargaNoMuro(ct.id_curto("M", "portico", caso, v.id), o.elemento_id, o.ocorrencia, caso,
+                                     (n.x, n.y, n.z), tuple(-float(x) for x in r[:3]),
+                                     tuple(-float(x) for x in r[3:6]), "portico"))
+    saida.sort(key=lambda c: (c.muro_id, c.ocorrencia, c.caso, c.origem, c.ponto, c.id))
+    return saida
+
+
+__all__ = ["EsforcoMuro", "Envoltoria", "CargaNoMuro", "esforcos_do_muro", "envoltoria", "cargas_no_muro_isolado"]

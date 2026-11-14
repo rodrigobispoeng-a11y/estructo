@@ -70,6 +70,7 @@ class _Estacao:
     encontros: list = field(default_factory=list)    # (outra viga, ponto desenhado, rótula?)
     apoio_viga: bool = False        # a viga desta estação se apoia na outra aqui (ponto de apoio do vão, P11)
     muro_nos: list = field(default_factory=list)     # S.7d: (nó do topo do muro, muro, ocorrência) sob a viga aqui
+    muro_apoio: list = field(default_factory=list)   # S.7e2: (muro não integrado, ocorrência) sob a viga aqui
 
 
 class _Gerador:
@@ -430,12 +431,14 @@ class _Gerador:
         fundo_v = topo_v - float(viga.h)
         folga = float(self.p("grelha_folga_laje_viga"))
         acum = _acumulados(eixo)
-        for pav_m, inst_m, m, topo in self._topos_muro:
+        todos = [(pm, im, m, topo, False) for pm, im, m, topo in self._topos_muro] + \
+            [(pm, im, m, topo, True) for pm, im, m, topo in self._topos_isolados]
+        for pav_m, inst_m, m, topo, isolado in todos:
             if pav_m.id != pav.id or inst_m.indice != inst.indice:
                 continue
             alcance = (float(viga.b) + float(m.espessura_topo)) / 2.0 + folga
             for no in topo:
-                x, y, z = self.xyz(no)
+                x, y, z = no if isolado else self.xyz(no)
                 if not fundo_v - 1e-3 <= z <= topo_v + 1e-3:
                     continue
                 melhor = None
@@ -447,7 +450,10 @@ class _Gerador:
                         melhor = (d, acum[i] + _projecao((x, y), a, b) * math.dist(a, b))
                 if melhor is not None:
                     est = _Estacao(melhor[1], melhor[1], "muro")
-                    est.muro_nos.append((no, m, inst.indice))
+                    if isolado:
+                        est.muro_apoio.append((m, inst.indice))
+                    else:
+                        est.muro_nos.append((no, m, inst.indice))
                     saida.append(est)
         return saida
 
@@ -502,6 +508,7 @@ class _Gerador:
                 ult.encontros += e.encontros
                 ult.apoio_viga = ult.apoio_viga or e.apoio_viga
                 ult.muro_nos += e.muro_nos
+                ult.muro_apoio += e.muro_apoio
                 continue
             if ult is not None and abs(e.s0 - ult.s1) <= pg.TOL and e.tipo == "pilar" and ult.tipo != "pilar":
                 e.encontros += ult.encontros
@@ -517,6 +524,10 @@ class _Gerador:
             else:
                 x, y = _ponto_em(eixo, e.s0)
                 nos.append(self.no(x, y, z, pav.id, inst.indice, origem_no))
+                if e.muro_apoio:                            # S.7e2: viga sobre o muro não integrado
+                    m, k = e.muro_apoio[0]
+                    self.apoio_muro_isolado(nos[-1], m, k, ct.OrigemAnalitica(v.id, v.revisao, "apoio", None, k, 1,
+                                                                             "viga_sobre_muro"))
                 if e.muro_nos:                              # S.7d: viga sobre o topo do muro, ao nó mais próximo
                     no_muro, m, k = min(e.muro_nos, key=lambda t: (math.hypot(self.xyz(t[0])[0] - x,
                                                                               self.xyz(t[0])[1] - y), t[0]))
@@ -885,6 +896,7 @@ class _Gerador:
             pav = self.pavs[inst.pavimento_id]
             for m in sorted(getattr(pav, "muros", ()) or (), key=lambda x: x.id):
                 if not m.integrado:
+                    self.muro_isolado(m, pav, inst)
                     continue
                 problema = mu.problema_da_linha(m)
                 if problema or len(mu._trechos(m.pontos)) == 0:
@@ -930,6 +942,39 @@ class _Gerador:
                        "topo (S.7d); não entram a viga ou o pilar que chega ao fuste abaixo do topo (pilar que "
                        "atravessa o muro não liga a ele) nem a viga que chega no plano do fuste por elos na seção")
 
+    def muro_isolado(self, m, pav, inst) -> None:
+        """S.7e2 (hipótese D-360): o muro não integrado não entra no pórtico, mas apoia o que se apoia nele. Os pontos
+        do topo (os mesmos nós que a malha do muro integrado teria, `muro_casca.malha_do_muro`) dão à viga sobre o
+        muro apoio rígido só em Z (vínculo, sem travar o pórtico no plano), e o pilar que nasce no topo mantém o
+        vínculo da base; as reações desses vínculos são as cargas do cálculo isolado do muro
+        (`esforcos_muro.cargas_no_muro_isolado`)."""
+        from estructo.modelo import muros as mu
+        if mu.problema_da_linha(m) or not mu._trechos(m.pontos):
+            return
+        malha = mc.malha_do_muro(m, inst.cota, material_id="", conjuntos=(), engastada=True,
+                                 tamanho=self.p_el("muros_malha_tamanho", m.id), planta_id=pav.id,
+                                 ocorrencia=inst.indice, pontos_linha=self.apoios_no_topo(m, pav, inst))
+        xyz = {n.id: (n.x, n.y, n.z) for n in malha.nos}
+        self._topos_isolados.append((pav, inst, m, [xyz[n] for n in malha.topo]))
+
+    def apoio_muro_isolado(self, no, m, k, origem_peca) -> None:
+        """Vínculo em Z (S.7e2) no nó da peça apoiada no muro não integrado `m`."""
+        ident = ct.id_curto("V", no)
+        if any(v.id == ident for v in self.vinculos):
+            return
+        origem = (ct.OrigemAnalitica(m.id, m.revisao, "apoio", None, k, 1, "apoio_muro_isolado"), origem_peca)
+        self.vinculos.append(ct.Vinculo(ident, no, (False, False, True, False, False, False), (), "kN/m", False,
+                                        origem))
+        self.aviso_muro_isolado(m)
+
+    def aviso_muro_isolado(self, m) -> None:
+        if m.id in self._muros_com_apoio:
+            return
+        self._muros_com_apoio.add(m.id)
+        self.aviso("S7-MURO-ISOLADO", f"muro {m.nome}: não integrado; as peças apoiadas nele têm apoio rígido em Z "
+                   "no topo (sem travar o pórtico no plano, hipótese D-360) e as reações vão ao cálculo isolado do "
+                   "muro (S.7e2)", m.id)
+
     def apoios_no_topo(self, m, pav, inst) -> list[tuple[float, float]]:
         """S.7d: pontos da planta que a malha do muro `m` (nesta ocorrência) tem de ter como nó do topo: a base dos
         pilares que nascem no topo e, das vigas do nível do pavimento cuja altura contém o topo, os vértices do eixo
@@ -974,12 +1019,25 @@ class _Gerador:
         topo (a malha tem nó na projeção dela, `apoios_no_topo`) por elo rígido e perde o vínculo externo (o muro é o
         apoio). O pilar que atravessa o muro
         (nasce abaixo do topo) não liga ao fuste (fora deste item)."""
-        if not self._topos_muro:
+        if not self._topos_muro and not self._topos_isolados:
             return
         folga = float(self.p("grelha_folga_laje_viga"))
         pilares = {p.id: p for p in self.ed.pilares}
         for pid, base in sorted(self.base_pilar.items()):
             xb, yb, zb = self.xyz(base)
+            for _pav, inst, m, topo in self._topos_isolados:      # S.7e2: o vínculo da base fica e leva o muro
+                if abs(topo[0][2] - zb) > 1e-3:
+                    continue
+                linha = min(pg.distancia_ponto_segmento((xb, yb), a[:2], b[:2]) for a, b in zip(topo, topo[1:]))
+                if linha > float(m.espessura_topo) / 2.0 + folga + pg.TOL:
+                    continue
+                k = inst.indice
+                o = ct.OrigemAnalitica(m.id, m.revisao, "apoio", None, k, 1, "apoio_muro_isolado")
+                self.vinculos = [replace(v, origem=(o, *v.origem)) if v.no == base and v.origem[0] != o else v
+                                 for v in self.vinculos]
+                if any(v.no == base for v in self.vinculos):
+                    self.aviso_muro_isolado(m)
+                break
             melhor = None
             for _pav, inst, m, topo in self._topos_muro:
                 alcance = float(m.espessura_topo) / 2.0 + folga
@@ -1132,6 +1190,8 @@ class _Gerador:
         self._nos_de_encontro = {}
         self._diafragmas: list = []
         self._topos_muro: list = []
+        self._topos_isolados: list = []       # S.7e2: (pav, inst, muro não integrado, [(x, y, z) do topo])
+        self._muros_com_apoio: set = set()
         self._vigas_escada = self.vigas_de_escada()
         self._nos_pilar_escada: dict[tuple[str, float], str] = {}
         self.pilares()

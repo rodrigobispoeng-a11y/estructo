@@ -18,6 +18,11 @@ Novo modelo de teste (pedido de 11/11/2026 13h33), com o que entrou na planta de
   corte local; na Cobertura, inclinação do telhado e título.
 As cargas são valores de teste digitados (sem origem na biblioteca), não um carregamento de projeto.
 
+Atualizado em 14/11/2026 (pedido do Eng. Rodrigo, 06h24): na Fundação, sapatas isoladas, de divisa (S1, com a viga
+alavanca VA1 até a S2) e associada (S3), blocos de duas estacas e um muro de arrimo; os pilares da Fundação nascem em
+"Pilar, sapata, bloco, tubulão ou cortina" (D-276); no Tipo, uma escada entre o Térreo e o Tipo e a laje L3 nervurada
+com cubetas.
+
 Uso: python -m tools.exemplo_3d [caminho.estr]
 """
 from __future__ import annotations
@@ -179,10 +184,57 @@ def completar_modelo_de_teste(e: Edificio) -> Edificio:
     return e
 
 
+def completar_recursos_recentes(e):
+    """Fundações, contenção, escada e laje nervurada (pedido de 14/11/2026 06h24): sapatas isoladas, de divisa com viga
+    alavanca e associada, bloco sobre estacas, muro de arrimo, escada entre o Térreo e o Tipo e cubetas numa laje do
+    Tipo. Só geometria de teste, sem dimensionamento."""
+    from estructo.fundacoes.blocos import arranjos as ar
+    from estructo.modelo import enchimentos as en
+    from estructo.modelo import escadas as esc
+    from estructo.modelo import sapatas as sp
+    from estructo.modelo.blocos import bloco_sob_pilares
+    from estructo.modelo.elementos import ApoioEscada, Escada, NervuraLaje
+    from estructo.modelo.formas_nervura import FormaNervura
+    from estructo.modelo.muros import Muro
+    fund = next(p for p in e.pavimentos if p.nome == "Fundação")
+    tipo = next(p for p in e.pavimentos if p.nome == "Tipo")
+    pil = {p.nome: p for p in e.pilares}
+    s = fund.sapatas
+    s.append(sp.sapata_sob_pilares(e, fund.id, [pil["P1"].id], "Divisa", dimensoes=(0.90, 1.80),
+                                   lado_divisa="Esquerda", nome="S1"))
+    s.append(sp.sapata_sob_pilares(e, fund.id, [pil["P6"].id], "Isolada", aba=0.60, altura=0.70, nome="S2"))
+    s.append(sp.sapata_sob_pilares(e, fund.id, [pil["P10"].id, pil["P11"].id], "Associada", aba=0.50, altura=0.80,
+                                   altura_borda=0.30, nome="S3"))
+    for k, nome in enumerate(("P5", "P9", "P2", "P3", "P7"), 4):
+        s.append(sp.sapata_sob_pilares(e, fund.id, [pil[nome].id], "Isolada", aba=0.50, nome=f"S{k}"))
+    fund.vigas_alavanca.append(sp.viga_alavanca_entre(e, fund, s[0].id, s[1].id, 0.25, 0.70, "VA1"))
+    for k, nome in enumerate(("P4", "P8", "P12"), 1):
+        fund.blocos.append(bloco_sob_pilares(e, fund.id, [pil[nome].id], ar.CATALOGO[2][0], 0.40, nome=f"B{k}"))
+    for p in e.pilares:                       # D-276: apoio reconhecido na fundação lançada
+        if p.nasce_pavimento_id == fund.id:
+            p.nasce_em = "Pilar, sapata, bloco, tubulão ou cortina"
+    fund.muros.append(Muro("M1", pontos=[(-1.0, 12.5), (15.0, 12.5)], lado_aterro="Esquerdo", altura=2.5,
+                           largura_base=1.6, ponta=0.30))
+    terreo = next(p for p in e.pavimentos if p.nome == "Térreo")
+    pe, topo = (9.5, 8.0), (9.5 + 15 * 0.28, 8.0)      # 16 espelhos de 18 cm e 15 pisos de 28 cm (2e + p = 64 cm)
+    v_pe = next(v for v in terreo.vigas if v.pontos[0][0] == 9.5 and v.pontos[-1][0] == 9.5)
+    v_topo = next(v for v in tipo.vigas if v.nome == "V7")
+    campos = esc.parametros_por_dois_pontos(e, tipo.id, pe, topo)
+    escada = Escada("E1", **campos)
+    escada.apoios = [ApoioEscada(v_pe.id, "Viga", "Início", "Articulada"),
+                     ApoioEscada(v_topo.id, "Viga", "Fim", "Articulada")]
+    tipo.escadas.append(escada)
+    forma = FormaNervura("CUB 80", "exemplo", "bidirecional", 0.20, 0.80, 0.70, 0.60, 0.80, 0.70, 0.60)
+    laje = next(l for l in tipo.lajes if l.nome == "L3")
+    laje.tipo, laje.espessura = "Nervurada", 0.25
+    laje.nervura = NervuraLaje(forma, 0.05, 0.0, 0.0, en.distribuir(laje.contorno, forma))
+    return e
+
+
 def projeto_exemplo() -> Projeto:
     return Projeto(obra=Obra("Edifício Exemplo 3D", cliente="Exemplo (sem cliente)", cidade="São Paulo", uf="SP",
                              autores=["Eng. Rodrigo de Almeida Bispo"]),
-                   edificios=[completar_modelo_de_teste(edificio_exemplo())])
+                   edificios=[completar_recursos_recentes(completar_modelo_de_teste(edificio_exemplo()))])
 
 
 def main(argv: list[str]) -> int:

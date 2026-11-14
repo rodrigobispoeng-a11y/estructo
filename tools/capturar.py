@@ -138,7 +138,26 @@ def criar(nome: str):
     if nome == "calculadora_bloco":             # P.12c: calculadora de bloco isolado (aba Calculadora)
         from estructo_ui.blocos.calculadora import CalculadoraBloco
         tela = CalculadoraBloco()
-        tela.resize(1700, 950)
+        tela.resize(int(os.environ.get("ESTRUCTO_LARGURA", "1700")), int(os.environ.get("ESTRUCTO_ALTURA", "950")))
+        cena = os.environ.get("ESTRUCTO_CENA_BLOCO", "")    # P.12d1: abas e estados para as capturas
+        v = tela.visualizador
+        if cena == "bielas":
+            v.abas.setCurrentWidget(v.tab_barras)
+            k = next(i for i in range(v.tab_barras.rowCount()) if v.tab_barras.item(i, 0).text() == "Tirante")
+            v.tab_barras.selectRow(k)
+            v.rotulos_todos.setCurrentIndex(1)
+        elif cena == "nos":
+            v.abas.setCurrentWidget(v.tab_nos)
+        elif cena == "avisos":
+            v.abas.setCurrentWidget(v.lista_avisos)
+        elif cena == "desatualizado":
+            tela.altura.setValue(1.30)
+        elif cena == "falha":
+            tela.tabela.item(0, 0).setText("x")
+            tela.calcular()
+        elif cena == "secoes_fechadas":
+            for s in ("Geometria", "Pilar e materiais"):
+                tela.secoes[s].definir_aberta(False)
         return tela
     if nome == "amostra":
         from estructo_ui.amostra_tema import AmostraTema

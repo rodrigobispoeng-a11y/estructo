@@ -90,6 +90,11 @@ def criar(nome: str):
         tela.msdx.definir_valor(250.0)
         tela.msdy.definir_valor(80.0)
         tela.recalcular()
+        tela.n_serv.definir_valor(700.0)       # U.12f3: esforços de serviço
+        tela.mx_serv.definir_valor(170.0)
+        tela.my_serv.definir_valor(50.0)
+        # U.12f2: "1" diagrama N, M, 1/r; U.12f3: "2" tensões em serviço
+        tela.abas.setCurrentIndex(int(os.environ.get("ESTRUCTO_ABA_SECAO", "0")))
         tela.atualizar_interacao()
         tela.resize(1500, 950)
         return tela
@@ -1164,6 +1169,8 @@ def main() -> None:
         from estructo_ui.blocos.vista3d_bloco import Vista3DBloco
         from PySide6.QtGui import QPainter as _Pintor
         for v3 in tela.findChildren(Vista3DBloco):
+            if not v3.isVisibleTo(tela):              # U.12f2: vista 3D em aba escondida não entra na captura
+                continue
             pintor = _Pintor(imagem)
             pintor.drawImage(v3.mapTo(tela, v3.rect().topLeft()), v3.imagem(v3.width(), v3.height()))
             pintor.end()

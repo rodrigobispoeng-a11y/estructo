@@ -28,6 +28,7 @@ from PySide6.QtWidgets import (
     QSplitter,
     QTableWidget,
     QTableWidgetItem,
+    QTabWidget,
     QVBoxLayout,
     QWidget,
 )
@@ -221,13 +222,233 @@ class JanelaSecaoObliqua(QDialog):
         self.direita = QWidget()
         self._caixa_direita = QVBoxLayout(self.direita)
         self._caixa_direita.setContentsMargins(0, 0, 0, 0)
+        self.abas = QTabWidget()
+        self.abas.setObjectName("abasSecaoObliqua")
+        self.abas.addTab(self.direita, "ELU — Curva resistente e 3D")
+        self.abas.addTab(self._painel_nm1r(perfil), "ELU — Diagrama N, M, 1/r")
+        self.abas.addTab(self._painel_servico(perfil), "ELS — Tensões nas armaduras")
+        self.abas.currentChanged.connect(lambda _i: self.atualizar_servico())
+        self.abas.currentChanged.connect(lambda _i: self.atualizar_nm1r())
         divisor = QSplitter()
         divisor.addWidget(rolagem)
-        divisor.addWidget(self.direita)
+        divisor.addWidget(self.abas)
         divisor.setSizes([400, 980])
         caixa = QHBoxLayout(self)
         caixa.addWidget(divisor)
         self.recalcular()                        # o visualizador vem pelo temporizador (a superfície leva um tempo)
+
+    # --- U.12f2: diagrama N, M, 1/r --------------------------------------------------------------------------------
+    def _painel_nm1r(self, perfil) -> QWidget:
+        import pyqtgraph as pg
+
+        from estructo_ui.pilares import curvas  # noqa: F401 (tema do pyqtgraph)
+        w = QWidget()
+        col = QVBoxLayout(w)
+        linha = QHBoxLayout()
+        self.direcao_nm1r = _combo("direcaoNM1R", ("x", "y"), "x",
+                                   rotulos=["Diagrama em x: Mx × (1/r)x", "Diagrama em y: My × (1/r)y"])
+        self.gama_f3 = CampoNumerico("adimensional", 1.1, unidade=u.unidade_de_apresentacao("adimensional", perfil),
+                                     minimo=1.0, maximo=1.5)
+        self.gama_f3.setObjectName("gamaF3")
+        self.direcao_nm1r.currentIndexChanged.connect(lambda _i: self.atualizar_nm1r())
+        self.gama_f3.valorAlterado.connect(lambda _v: self.atualizar_nm1r())
+        linha.addWidget(self.direcao_nm1r)
+        linha.addWidget(QLabel("γf3"))
+        linha.addWidget(self.gama_f3)
+        linha.addStretch(1)
+        col.addLayout(linha)
+        self.grafico_nm1r = pg.PlotWidget()
+        self.grafico_nm1r.setObjectName("graficoNM1R")
+        self.grafico_nm1r.showGrid(x=True, y=True, alpha=0.18)
+        self.grafico_nm1r.setMenuEnabled(False)
+        self.grafico_nm1r.getPlotItem().hideButtons()
+        self.grafico_nm1r.addLegend(offset=(-10, -40))     # embaixo à direita: os valores ficam livres
+        col.addWidget(self.grafico_nm1r, 1)
+        self.texto_nm1r = QLabel()
+        self.texto_nm1r.setObjectName("textoNM1R")
+        self.texto_nm1r.setWordWrap(True)
+        self.texto_nm1r.setTextFormat(Qt.TextFormat.RichText)
+        col.addWidget(self.texto_nm1r)
+        nota = QLabel("15.3.1 (Figura 15.1): curva com 0,85·fcd e N = Nsd (ELU), curva com 1,10·fcd e N = Nsd/γf3 "
+                      "(2ª ordem; hipótese da D-223) e a reta secante até o ponto B, em MRd/γf3: "
+                      "(EI)sec = (MRd/γf3)/(1/r)B e κ = (EI)sec/(Ac·h²·fcd).")
+        nota.setWordWrap(True)
+        nota.setStyleSheet(f"color:{CORES.texto_secundario};")
+        col.addWidget(nota)
+        self.diagrama = None
+        return w
+
+    def atualizar_nm1r(self) -> None:
+        """Refaz o diagrama N, M, 1/r (só com a aba à vista; a conta leva um instante)."""
+        if not hasattr(self, "abas") or self.abas.currentIndex() != 1:
+            return
+        import pyqtgraph as pg
+        g = self.grafico_nm1r
+        g.clear()
+        self.diagrama = None
+        sol, gf3 = self.solicitacao(), self.gama_f3.valor()
+        if self.secao is None or sol is None or gf3 is None:
+            self.texto_nm1r.setText(f"<span style='color:{CORES.vermelho}'>Seção ou Nsd inválido.</span>")
+            return
+        direcao = self.direcao_nm1r.currentData()
+        try:
+            d = sa.diagrama_nm1r(self.secao, sol[0], direcao, gf3)
+        except ValueError as e:
+            self.texto_nm1r.setText(f"<span style='color:{CORES.vermelho}'>{html.escape(str(e))}</span>")
+            return
+        self.diagrama = d
+        um, uf = u.unidade_de_apresentacao("momento", self._perfil), u.unidade_de_apresentacao("forca", self._perfil)
+        km = u.grandeza("momento").fator(um)
+        rot_m = "Mx" if direcao == "x" else "My"
+        g.setLabel("bottom", f"(1/r){direcao} (1/m)")
+        g.setLabel("left", f"{rot_m} ({um})")
+        r = d.rigidez
+        # TQS-like (pedido de 13/11/2026 22h02): valores exatos dos pontos no gráfico, nos eixos e nas pontas
+        curva_2a = list(d.curva_2a)
+        if r is not None:                          # 2ª ordem até o ponto B (MRd/γf3), como na Figura 15.1
+            curva_2a = [p for p in curva_2a if p[0] < r.curvatura_b] + [(r.curvatura_b, r.ponto_b.momento)]
+        for curva, cor, nome in ((d.curva_elu, CORES.petroleo, "0,85·fcd (ELU), N = Nsd"),
+                                 (curva_2a, CORES.marinho, "1,10·fcd (2ª ordem), N = Nsd/γf3")):
+            if curva:
+                k, m = zip(*curva)
+                g.plot(list(k), [v / km for v in m], pen=pg.mkPen(cor, width=2.4), name=nome)
+        partes = [f"Nsd = {_n(d.n / u.grandeza('forca').fator(uf))} {uf}; MRd = {_n(d.m_rd / km)} {um}"]
+        tracejado = pg.mkPen(CORES.texto_secundario, width=1, style=Qt.PenStyle.DashLine)
+        self.rotulos_nm1r = []
+
+        def rotulo(texto, x, y, cor, ancora):
+            t = pg.TextItem(texto, color=cor, anchor=ancora)
+            t.setPos(x, y)
+            g.addItem(t)
+            self.rotulos_nm1r.append(texto)
+
+        def guia(x, y, cor):                         # tracejado do ponto aos dois eixos, com os valores
+            g.plot([0.0, x, x], [y, y, 0.0], pen=pg.mkPen(cor, width=1, style=Qt.PenStyle.DashLine))
+            rotulo(_n(y), 0.0, y, cor, (1.05, 0.5))
+            rotulo(_n(x, 6), x, 0.0, cor, (0.5, -0.15))
+
+        k_max, m_max = 0.0, d.m_rd / km
+        if d.curva_elu:
+            k_u, m_u = d.curva_elu[-1][0], d.curva_elu[-1][1] / km
+            guia(k_u, m_u, CORES.petroleo)
+            rotulo("0,85fcd", k_u, m_u, CORES.petroleo, (0.0, 1.0))
+            k_max, m_max = max(k_max, k_u), max(m_max, m_u)
+        msd = self.solicitacao()
+        msd = abs(msd[1] if direcao == "x" else msd[2]) / km if msd is not None else 0.0
+        if r is not None:
+            kb, mb = r.curvatura_b, r.ponto_b.momento / km
+            guia(kb, mb, CORES.marinho)
+            rotulo("1,10fcd", kb, mb, CORES.marinho, (0.0, 1.0))
+            g.plot([kb], [mb], pen=None, symbol="o", symbolBrush=CORES.ambar, symbolSize=9)
+            ei = r.ei_sec / u.grandeza("forca").fator(uf)
+            ei_un = f"{uf}·m²"
+            k_sec = max(k_max, kb, msd * kb / mb if msd > 0 else 0.0)
+            k_sec = min(k_sec, 1.08 * max(m_max, mb, msd) * kb / mb)    # a secante não sai do quadro
+            g.plot([0.0, k_sec], [0.0, mb * k_sec / kb], pen=pg.mkPen(CORES.texto, width=1.4), name="secante")
+            rotulo(f"(EI)sec = {_n(ei, 1)} {ei_un}", 0.55 * kb, 0.55 * mb, CORES.texto, (-0.05, 0.0))
+            if msd > 0.0:                            # Msd da solicitação na secante: (1/r) = Msd/(EI)sec
+                guia(msd * kb / mb, msd, CORES.texto)
+                rotulo("Msd", msd * kb / mb, msd, CORES.texto, (1.1, 1.0))
+            k_max, m_max = max(k_max, k_sec), max(m_max, mb, msd)
+            partes.append(f"MRd/γf3 = {_n(mb)} {um} em (1/r)B = {_n(kb, 6)} 1/m; (EI)sec = "
+                          f"{_n(ei, 1)} {ei_un}; κ = {_n(r.kappa, 2)}")
+        else:
+            partes.append(f"Sem rigidez secante: {html.escape(d.porque)}")
+        if k_max > 0.0 and m_max > 0.0:              # folga à esquerda e embaixo para os valores dos eixos
+            g.setXRange(-0.14 * k_max, 1.10 * k_max, padding=0.0)
+            g.setYRange(-0.10 * m_max, 1.12 * m_max, padding=0.0)
+        else:
+            g.autoRange(padding=0.06)
+        self.texto_nm1r.setText("<br>".join(partes))
+
+    # --- U.12f3: tensões em serviço (estádio II) ------------------------------------------------------------------
+    def _painel_servico(self, perfil) -> QWidget:
+        from estructo_ui.pilares.secao_tensoes import SecaoTensoes
+        w = QWidget()
+        col = QVBoxLayout(w)
+        linha = QHBoxLayout()
+
+        def campo(nome, grandeza, valor, **kw):
+            c = CampoNumerico(grandeza, valor, unidade=u.unidade_de_apresentacao(grandeza, perfil), **kw)
+            c.setObjectName(nome)
+            c.valorAlterado.connect(lambda _v: self.atualizar_servico())
+            return c
+
+        self.n_serv = campo("nServ", "forca", 700.0)
+        self.mx_serv = campo("mxServ", "momento", 35.0)
+        self.my_serv = campo("myServ", "momento", 0.0)
+        self.alfa_e = campo("alfaE", "adimensional", sa.ALFA_E_SERVICO, minimo=5.0, maximo=30.0)
+        for rot, c in (("N serviço", self.n_serv), ("Mx", self.mx_serv), ("My", self.my_serv), ("αe", self.alfa_e)):
+            linha.addWidget(QLabel(rot))
+            linha.addWidget(c)
+        linha.addStretch(1)
+        col.addLayout(linha)
+        meio = QSplitter()
+        self.grafico_servico = SecaoTensoes()
+        self.grafico_servico.info.setVisible(False)
+        self.tabela_servico = QTableWidget(0, 5)
+        self.tabela_servico.setObjectName("tabelaServico")
+        self.tabela_servico.setHorizontalHeaderLabels(["Barra", "x (cm)", "y (cm)", "φ (mm)", "σs (MPa)"])
+        self.tabela_servico.verticalHeader().setVisible(False)
+        self.tabela_servico.setEditTriggers(QTableWidget.EditTrigger.NoEditTriggers)
+        self.tabela_servico.horizontalHeader().setSectionResizeMode(QHeaderView.ResizeMode.Stretch)
+        meio.addWidget(self.grafico_servico)
+        meio.addWidget(self.tabela_servico)
+        meio.setSizes([600, 380])
+        col.addWidget(meio, 1)
+        self.texto_servico = QLabel()
+        self.texto_servico.setObjectName("textoServico")
+        self.texto_servico.setWordWrap(True)
+        self.texto_servico.setTextFormat(Qt.TextFormat.RichText)
+        col.addWidget(self.texto_servico)
+        nota = QLabel("Estádio II (17.3.3.2): concreto linear na compressão com Ec = Es/αe e sem tração, aço linear. "
+                      "Esforços de serviço (combinação frequente para a fissuração, 11.8.3); a tensão da barra é a σsi "
+                      "da 17.3.3.2. Mx > 0 comprime o lado −y, como na solicitação de cálculo.")
+        nota.setWordWrap(True)
+        nota.setStyleSheet(f"color:{CORES.texto_secundario};")
+        col.addWidget(nota)
+        self.servico = None
+        return w
+
+    def atualizar_servico(self) -> None:
+        """Refaz as tensões em serviço (só com a aba à vista)."""
+        if not hasattr(self, "tabela_servico") or self.abas.currentIndex() != 2:
+            return
+        from dataclasses import replace
+
+        from estructo.pilares import vista as vp
+        self.servico = None
+        self.tabela_servico.setRowCount(0)
+        v = (self.n_serv.valor(), self.mx_serv.valor(), self.my_serv.valor(), self.alfa_e.valor())
+        if self.secao is None or any(x is None for x in v):
+            self.grafico_servico.mostrar(None)
+            self.texto_servico.setText(f"<span style='color:{CORES.vermelho}'>Seção ou esforços inválidos.</span>")
+            return
+        n, mx, my, ae = v
+        r = sa.tensoes_servico(self.secao, n, -mx, my, ae)      # Mx da tela → núcleo (como na solicitação)
+        if not r.convergiu:
+            self.grafico_servico.mostrar(None)
+            self.texto_servico.setText(f"<span style='color:{CORES.vermelho}'>Sem equilíbrio no estádio II para "
+                                       "esses esforços.</span>")
+            return
+        self.servico = r
+        cena = replace(vp.cena_secao(r.secao, r.plano), linha_eps_c2=())
+        self.grafico_servico.mostrar(cena, "Tensões no estádio II")
+        for k, (b, sig) in enumerate(zip(r.secao.barras, r.sigma_barras), start=1):
+            self.tabela_servico.insertRow(k - 1)
+            for j, t in enumerate((str(k), _n(b.x * 100), _n(b.y * 100), f"{b.bitola_mm:g}".replace(".", ","),
+                                   _n(sig, 1))):
+                item = QTableWidgetItem(t)
+                item.setTextAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
+                self.tabela_servico.setItem(k - 1, j, item)
+        trac = [x for x in r.sigma_barras if x < 0.0]
+        partes = [f"σc,máx = {_n(r.sigma_c_max)} MPa; σs: de {_n(min(r.sigma_barras), 1)} a "
+                  f"{_n(max(r.sigma_barras), 1)} MPa (− tração)"]
+        partes.append(f"Maior tração: {_n(-min(trac), 1)} MPa" if trac else "Seção toda comprimida")
+        if r.escoou:
+            partes.append(f"<b style='color:{CORES.vermelho}'>Alguma barra chegou a fyd: os esforços não são de "
+                          "serviço ou a seção não atende.</b>")
+        self.texto_servico.setText("<br>".join(partes))
 
     # --- tabela ----------------------------------------------------------------------------------------------------
     def _linha_tabela(self, x: float, y: float, phi: float, recalcular: bool = True) -> None:
@@ -319,8 +540,10 @@ class JanelaSecaoObliqua(QDialog):
         self._timer.start(ATRASO_MS)
 
     def atualizar_interacao(self) -> None:
-        """Refaz o visualizador do pilar (U.12) com a seção e a solicitação atuais."""
+        """Refaz o visualizador do pilar (U.12) e o diagrama N, M, 1/r com a seção e a solicitação atuais."""
         self._timer.stop()
+        self.atualizar_nm1r()
+        self.atualizar_servico()
         from estructo_ui.pilares.visualizador import VisualizadorInteracao
         if self.visualizador is not None:
             self._caixa_direita.removeWidget(self.visualizador)

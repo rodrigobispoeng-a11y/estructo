@@ -227,6 +227,15 @@ def marcar_alterada(f: Folha) -> None:
         f.status = ATUALIZAR
 
 
+def salvar_folha(f: Folha) -> bool:
+    """P.7k (DOC-18): salvar a folha montada a deixa «aguardando emissão». Só a folha em edição muda: a emitida segue
+    a revisão (P.7g) e a que já aguarda fica como está. Devolve se mudou."""
+    if f.status != EM_EDICAO:
+        return False
+    f.status = AGUARDANDO
+    return True
+
+
 def contagem_por_status(folhas: list[Folha]) -> dict[str, int]:
     return {s: sum(f.status == s for f in folhas) for s in STATUS_EMISSAO}
 

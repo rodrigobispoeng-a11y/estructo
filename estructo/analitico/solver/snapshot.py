@@ -66,7 +66,8 @@ CAPACIDADES: dict[str, tuple[str, str]] = {
     "gl_inativos": ("resolve", "grelha: UZ, RX e RY"),
     "carga_barra": ("resolve", "uniforme global no trecho deformável"),
     "carga_concentrada": ("resolve", "força e momento globais num ponto do trecho deformável (S.3a)"),
-    "casca": ("resolve", "casca plana de 4 nós, MITC4 + membrana com drilling (S.7b0, ADR-0012)"),
+    "casca": ("resolve", "casca plana de 4 nós, MITC4 + membrana com drilling (S.7b0, ADR-0012); apoio elástico de "
+              "Winkler consistente (S.7b2)"),
     "carga_superficie": ("resolve", "pressão bilinear na normal e carga global uniforme por área (S.7b1)"),
     "casca_invalida": ("bloqueia", "casca empenada, não convexa, degenerada, com nó repetido ou espessura inválida"),
     "casca_gl_inativo": ("bloqueia", "casca em nó com GL inativo (grelha) ou em nó mestre de diafragma"),
@@ -95,7 +96,8 @@ class ResultadoSnapshot:
     avisos: tuple[ct.Diagnostico, ...]
     # S.4b: barra → 12 GL locais das pontas do trecho deformável (com os liberados, recuperados da condensação)
     locais: dict[str, tuple[float, ...]] = field(default_factory=dict)
-    # S.7b1: casca → esforços por metro no centro, nos eixos locais (`casca.ESFORCOS`: nx, ny, nxy, mx, my, mxy, qx, qy)
+    # S.7b1: casca → esforços por metro no centro, nos eixos locais (`casca.ESFORCOS`: nx, ny, nxy, mx, my, mxy, qx, qy
+    # e, S.7b2, solo_x, solo_y, solo_z do apoio elástico)
     cascas: dict[str, tuple[float, ...]] = field(default_factory=dict)
     eixos_cascas: dict[str, tuple[tuple[float, float, float], ...]] = field(default_factory=dict)   # casca → e1, e2, e3
 
@@ -248,7 +250,8 @@ def _capacidades_cascas(snap, caso, conjunto, nos, materiais) -> list[ct.Diagnos
             continue
         fm, ff = dict(c.modificadores)[conjunto]
         try:                                      # geometria e dados pelo próprio elemento (E unitário basta)
-            cs._Local(cs.Casca((0, 1, 2, 3), 1.0, NU_CONCRETO, c.espessura, f_membrana=fm, f_flexao=ff),
+            cs._Local(cs.Casca((0, 1, 2, 3), 1.0, NU_CONCRETO, c.espessura, f_membrana=fm, f_flexao=ff,
+                               kh=c.apoio_elastico[0], kv=c.apoio_elastico[1]),
                       [(nos[n].x, nos[n].y, nos[n].z) for n in c.nos])
         except ValueError as e:
             erros.append(_erro("S7-CASCA", f"casca {c.id}: {e}", el))
@@ -541,7 +544,8 @@ def resolver_snapshot(snap: ct.AnalysisSnapshot, caso: str, *, agregado: str = m
     for c in snap.cascas:
         fm, ff = dict(c.modificadores)[conjunto]
         cascas.append(cs.Casca(tuple(indice[n] for n in c.nos), mods[c.material_id][0], NU_CONCRETO, c.espessura,
-                               tuple(pressoes.get(c.id, (0.0,) * 4)), tuple(globais.get(c.id, (0.0,) * 3)), fm, ff))
+                               tuple(pressoes.get(c.id, (0.0,) * 4)), tuple(globais.get(c.id, (0.0,) * 3)), fm, ff,
+                               *c.apoio_elastico))
     try:
         r = nu.resolver(nu.Problema(pontos, elementos, restricoes, {}, molas, ativos, ligacoes, acopladas, cascas),
                         metodo)

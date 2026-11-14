@@ -18,6 +18,10 @@ Formulação, no plano médio do elemento (eixos locais abaixo):
   γ = G (fator 1) a penalidade, integrada em 2 × 2 com θz bilinear, trava a membrana (a viga-parede dá 0,0317 m contra
   0,1081 m do oráculo; com 0,1·G, 0,0866 m); com 1e-3 dá 0,1071 m (test_casca_s7b0).
 - Integração de Gauss 2 × 2 em todos os termos.
+- S.7b2: apoio elástico de Winkler distribuído (kh no plano, kv na normal, kN/m³), com a matriz consistente
+  ∫ Nᵀ·k·N dA (Bathe, 2014, seção 4.2.1, a mesma forma da matriz de massa consistente). A mola concentrada nos nós por
+  área de influência superestima a rigidez de rotação da base em 2·(Δx/B)² (regra do trapézio em ∫x² dA); a consistente
+  é exata para deslocamento linear.
 - S.7b1: carga uniforme por área em vetor global (peso próprio), nodal consistente ∫N·q dA; modificadores do conjunto
   de rigidez: f_membrana multiplica a membrana e o drilling, f_flexao a flexão e o cortante transversal (hipótese:
   o cortante segue a flexão, como na placa de Reissner-Mindlin em que os dois vêm do mesmo campo de rotações; D-194).
@@ -54,6 +58,8 @@ class Casca:
     carga: tuple[float, float, float] = (0.0, 0.0, 0.0)  # S.7b1: kN/m² uniforme, vetor global (peso próprio)
     f_membrana: float = 1.0                 # S.7b1: modificadores do conjunto de rigidez (membrana e drilling)
     f_flexao: float = 1.0                   # flexão e cortante transversal
+    kh: float = 0.0                         # S.7b2: apoio elástico (Winkler) no plano, kN/m³, em u e v locais
+    kv: float = 0.0                         # S.7b2: apoio elástico normal, kN/m³, em w local
 
 
 def eixos(x: np.ndarray) -> np.ndarray:
@@ -93,6 +99,9 @@ class _Local:
         fm, ff = float(c.f_membrana), float(c.f_flexao)
         if fm <= 0 or ff <= 0:
             raise ValueError("casca com modificador de rigidez não positivo")
+        self.kw = np.array([float(c.kh), float(c.kh), float(c.kv)])
+        if np.any(self.kw < 0) or not np.all(np.isfinite(self.kw)):
+            raise ValueError("casca com apoio elástico negativo")
         g = e / (2 * (1 + nu))
         base = np.array([[1, nu, 0], [nu, 1, 0], [0, 0, (1 - nu) / 2]]) / (1 - nu ** 2)
         self.dm = fm * e * t * base
@@ -115,6 +124,10 @@ class _Local:
             bm, bb, bs, bd = self._b(xi, eta, jac)
             bi = self._b_inc(xi, eta) * (self.det0 / det)
             k += (bm.T @ self.dm @ bm + bb.T @ self.db @ bb + bs.T @ self.ds @ bs + self.kd * np.outer(bd, bd)) * det
+            if self.kw.any():                                 # Winkler consistente: ∫ Nᵀ·k·N dA (u, v, w locais)
+                n, _d = _forma(xi, eta)
+                for g in range(3):
+                    k[g::6, g::6] += self.kw[g] * np.outer(n, n) * det
             kci += bm.T @ self.dm @ bi * det
             kii += bi.T @ self.dm @ bi * det
         self.kci, self.kii_inv = kci, np.linalg.inv(kii)
@@ -187,10 +200,14 @@ class _Local:
         n = self.dm @ (bm @ ul + bi @ alfa)
         m = self.db @ (bb @ ul)
         q = self.ds @ (bs @ ul)
+        nf, _d = _forma(xi, eta)
+        solo = -self.kw * np.array([nf @ ul[g::6] for g in range(3)])   # força do apoio elástico na casca, kN/m²
         return {"nx": n[0], "ny": n[1], "nxy": n[2], "mx": m[0], "my": m[1], "mxy": m[2], "qx": q[0], "qy": q[1],
-                "eixos": tuple(self.r.ravel())}
+                "solo_x": solo[0], "solo_y": solo[1], "solo_z": solo[2], "eixos": tuple(self.r.ravel())}
 
 
-ESFORCOS = ("nx", "ny", "nxy", "mx", "my", "mxy", "qx", "qy")
+# solo_x, solo_y, solo_z: força por área que o apoio elástico (Winkler) faz na casca, eixos locais (S.7b2); solo_z > 0
+# é compressão do solo sob a base (w < 0)
+ESFORCOS = ("nx", "ny", "nxy", "mx", "my", "mxy", "qx", "qy", "solo_x", "solo_y", "solo_z")
 
 __all__ = ["Casca", "eixos", "FATOR_DRILLING", "EMPENAMENTO_MAXIMO", "KAPPA", "ESFORCOS"]

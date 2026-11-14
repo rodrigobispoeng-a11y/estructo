@@ -35,7 +35,10 @@ def test_criterio_aparece_em_cada_elemento_que_afeta():
                                           "gama_z_nos_fixos", "analise_desaprumo_reducao_prumadas", "grelha_espacamento_macica",   # D-18
                                           "portico_flexibilizar_ligacoes", "portico_lepmol", "portico_redmol",
                                           "portico_trecho_rigido", "portico_trecho_rigido_fracao_h", "portico_fator_modulo",
-                                          "portico_mola_base_horizontal", "portico_mola_base_torcao", "portico_p1_comprimento",
+                                          "portico_mola_base_horizontal", "portico_mola_base_torcao",
+                                          "muros_malha_tamanho", "muros_kv", "muros_kh_relativo",
+                                          "muros_base_engastada",   # S.7b3
+                                          "portico_p1_comprimento",
                                           "portico_p1_fator_inercia", "portico_j_pilar_poligonal",   # S.3g
                                           "portico_mulaxi",   # D-261
                                           "portico_divisor_torcao_vigas",   # K.2

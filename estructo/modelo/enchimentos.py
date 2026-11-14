@@ -1199,3 +1199,98 @@ def enchimentos_na_faixa_das_aberturas(edificio, pavimento_id: str) -> list[tupl
             if sum(abs(pyclipper.Area(c)) for c in dentro) / ESCALA ** 2 > 1e-6:
                 saida.append((laje.id, k, id_da_cubeta(laje.id, k)))
     return saida
+
+
+# --- P.14 / P.13 (Central de avisos, contrato em docs/interface/CENTRAL-AVISOS.md): avisos ENC- ----------------------
+def _area_comum(a: Sequence[Ponto], b: Sequence[Ponto]) -> float:
+    """Área (m²) da interseção de dois polígonos em planta (Clipper)."""
+    pc = pyclipper.Pyclipper()
+    pc.AddPath(_int(a), pyclipper.PT_SUBJECT, True)
+    pc.AddPath(_int(b), pyclipper.PT_CLIP, True)
+    return sum(abs(pyclipper.Area(c)) for c in pc.Execute(pyclipper.CT_INTERSECTION, pyclipper.PFT_NONZERO,
+                                                           pyclipper.PFT_NONZERO)) / ESCALA ** 2
+
+
+def _area_fora(peca: Sequence[Ponto], contorno: Sequence[Ponto], furos) -> float:
+    """Área (m²) da peça fora da laje (fora do contorno ou dentro de um furo)."""
+    pc = pyclipper.Pyclipper()
+    pc.AddPath(_int(peca), pyclipper.PT_SUBJECT, True)
+    pc.AddPath(_int(contorno), pyclipper.PT_CLIP, True)
+    for f in furos:
+        pc.AddPath(_int(f), pyclipper.PT_CLIP, True)
+    dentro = pc.Execute(pyclipper.CT_INTERSECTION, pyclipper.PFT_NONZERO, pyclipper.PFT_EVENODD)
+    return max(0.0, abs(pyclipper.Area(_int(peca))) / ESCALA ** 2
+               - sum(abs(pyclipper.Area(c)) for c in dentro) / ESCALA ** 2)
+
+
+AREA_TOLERADA = 1e-4          # m² (1 cm²): sobreposição ou sobra fora da laje menor que isso é resto numérico
+
+
+def avisos_de_enchimentos(projeto, edificio, resultados=None) -> list:
+    """Lista da Central para os enchimentos (origem "enchimentos"). Erro (o resultado não serve como está):
+    - ENC-01: enchimento na faixa maciça em volta de abertura ou shaft (pedido de 13/11/2026 14h27: o usuário retira);
+    - ENC-02: enchimento fora da laje (parte da pegada fora do contorno ou dentro de um furo);
+    - ENC-03: enchimentos sobrepostos.
+    Aviso (serve, mas pede atenção):
+    - ENC-04: peça cortada abaixo do recorte mínimo dos critérios (exequibilidade em obra, pedido de 13/11/2026);
+    - ENC-05: laje nervurada ou treliçada com a fôrma e sem nenhum enchimento (a conta a trata como maciça).
+    As peças movidas ou editadas à mão (Mover, painel da cubeta) são as que costumam gerar ENC-02 a ENC-04. `projeto` e
+    `resultados` ficam pelo contrato comum (os critérios lidos são os guardados na laje)."""
+    from estructo import avisos as av
+    origem = "enchimentos"
+    saida: list = []
+    for pav in edificio.pavimentos:
+        na_faixa = {ident for _l, _k, ident in enchimentos_na_faixa_das_aberturas(edificio, pav.id)}
+        for laje in pav.lajes:
+            n = laje.nervura
+            if n is None or validar_forma(n.forma) or len(laje.contorno) < 3:
+                continue
+            onde = f"{laje.nome} ({pav.nome})"
+            if not n.vazios:
+                if laje.tipo in TIPOS_LAJE_ENCHIMENTO:
+                    saida.append(av.Aviso("ENC-05", av.AVISO, f"{onde}: laje {laje.tipo.lower()} sem enchimentos; "
+                                          "a conta a trata como maciça. Use Lajes › Distribuir enchimentos.",
+                                          laje.id, origem, pav.id))
+                continue
+            crit = criterios_guardados(n)
+            pecas = []
+            for k, v in enumerate(n.vazios):
+                try:
+                    pecas.append((k, v, contorno_da_cubeta(n.forma, n.angulo, v, "pegada")))
+                except (TypeError, ValueError):
+                    continue
+            caixas = {k: (min(x for x, _ in c), min(y for _, y in c), max(x for x, _ in c), max(y for _, y in c))
+                      for k, _v, c in pecas}
+            sobrepostas: set[int] = set()
+            for i, (ka, _va, ca) in enumerate(pecas):
+                xa = caixas[ka]
+                for kb, _vb, cb in pecas[i + 1:]:
+                    xb = caixas[kb]
+                    if xa[0] < xb[2] and xb[0] < xa[2] and xa[1] < xb[3] and xb[1] < xa[3] \
+                            and _area_comum(ca, cb) > AREA_TOLERADA:
+                        sobrepostas.update((ka, kb))
+            furos = [f for f in laje.furos if len(f) >= 3]
+            for k, v, c in pecas:
+                ident = id_da_cubeta(laje.id, k)
+                nome = f"{laje.nome}-C{k + 1} ({pav.nome})"
+                ponto = tuple(v.centro)
+                if ident in na_faixa:
+                    saida.append(av.Aviso("ENC-01", av.ERRO, f"{nome}: enchimento na faixa maciça de "
+                                          f"{_txt_cm(crit.faixa_abertura)} cm em volta da abertura; retire a peça.",
+                                          ident, origem, pav.id, ponto))
+                if _area_fora(c, laje.contorno, furos) > AREA_TOLERADA:
+                    saida.append(av.Aviso("ENC-02", av.ERRO, f"{nome}: enchimento fora da laje {laje.nome}; mova ou "
+                                          "apague a peça.", ident, origem, pav.id, ponto))
+                if k in sobrepostas:
+                    saida.append(av.Aviso("ENC-03", av.ERRO, f"{nome}: enchimento sobreposto a outro; mova ou apague "
+                                          "uma das peças.", ident, origem, pav.id, ponto))
+                cortes = [m for m in (v.medida_x, v.medida_y) if m and m > 0]
+                if cortes and min(cortes) < crit.recorte_minimo - 1e-9:
+                    saida.append(av.Aviso("ENC-04", av.AVISO, f"{nome}: peça cortada com {_txt_cm(min(cortes))} cm, "
+                                          f"abaixo do recorte mínimo de {_txt_cm(crit.recorte_minimo)} cm dos critérios.",
+                                          ident, origem, pav.id, ponto))
+    return saida
+
+
+def _txt_cm(m: float) -> str:
+    return f"{m * 100:.1f}".rstrip("0").rstrip(".").replace(".", ",")

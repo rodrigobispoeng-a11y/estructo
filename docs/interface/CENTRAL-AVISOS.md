@@ -41,6 +41,8 @@ central.registrar(av.VIGAS, lista_de_avisos)   # troca a lista anterior dessa or
 - Cada frente expõe uma função pura `avisos_de_<frente>(projeto, edificio, resultados) -> list[Aviso]`, sem Qt e com
   teste de oráculo. Exemplos prontos: `avisos_de_consistencia(edificio)`, que converte as regras C-01 a C-11 em erro
   grave ou aviso, e `avisos_das_escadas(projeto, edificio)`, que gera o ESC-01 de conforto pelos critérios.
+  `modelo.enchimentos.avisos_de_enchimentos(projeto, edificio, resultados)` gera os ENC-01 a ENC-05 (faixa maciça
+  das aberturas, peça fora da laje, sobreposta, corte abaixo do mínimo, laje com fôrma sem enchimentos).
 - `bloqueia_processamento(avisos)` ou `Central.bloqueia_processamento()` diz se há erro grave. O Processar consulta
   isso antes de rodar o global.
 - Classifiquem os erros de cada frente em erro grave, erro ou aviso. Só a consistência do modelo é erro grave. Um erro

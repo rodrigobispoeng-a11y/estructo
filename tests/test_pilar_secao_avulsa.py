@@ -124,7 +124,7 @@ def test_tensoes_em_servico_estadio_ii_a_mao():
     assert (sigma_s, sigma_c) == pytest.approx((206.83, 7.67), abs=0.01)   # 50/(6,0319e-4·0,40079); 100/(0,2·0,16264·0,40079)
     s = montar_secao(DadosSecaoAvulsa(forma="retangular", b=0.20, h=0.50, fck=30.0,
                                       tabela=((-0.06, -0.205, 16.0), (0.0, -0.205, 16.0), (0.06, -0.205, 16.0))))
-    r = tensoes_servico(s, 0.0, 50.0, 0.0)
+    r = tensoes_servico(s, 0.0, 50.0, 0.0, alfa_e=15.0)   # αe dado à mão; o padrão (Es/Ecs) está no teste abaixo
     assert r.convergiu and not r.escoou
     assert all(v == pytest.approx(-sigma_s, rel=1e-4) for v in r.sigma_barras)    # tração
     assert r.sigma_c_max == pytest.approx(sigma_c, rel=1e-4)
@@ -138,6 +138,24 @@ def test_tensoes_em_servico_compressao_centrada():
     s = montar_secao(DadosSecaoAvulsa(forma="retangular", b=0.20, h=0.50, bitola_mm=16.0, nx=2, ny=3, fck=30.0))
     a_s = 6 * _a(16)
     eps = 1000.0 / (14_000e3 * (0.10 - a_s) + 210_000e3 * a_s)
-    r = tensoes_servico(s, 1000.0, 0.0, 0.0)
+    r = tensoes_servico(s, 1000.0, 0.0, 0.0, alfa_e=15.0)
     assert all(v == pytest.approx(210_000 * eps, rel=1e-6) for v in r.sigma_barras)
     assert r.sigma_c_max == pytest.approx(14_000 * eps, rel=1e-6)
+
+
+def test_tensoes_em_servico_com_alfa_e_padrao_es_sobre_ecs():
+    """D-291 (Eng. Rodrigo, 14/11/2026): sem αe dado, αe = Es/Ecs. À mão para C30, granito (8.2.8):
+    Eci = 1,0·5600·√30 = 30 672,46 MPa; αi = 0,8 + 0,2·30/80 = 0,875; Ecs = 26 838,40 MPa;
+    αe = 210 000/26 838,40 = 7,8246. Compressão centrada de 1000 kN na 20 × 50 com 6 φ 16:
+    ε = N/(Ecs·(Ac − As) + Es·As); σs = Es·ε; σc = Ecs·ε."""
+    from estructo.pilares.secao_avulsa import alfa_e_servico, tensoes_servico
+    ecs = 0.875 * 5600.0 * math.sqrt(30.0)
+    assert ecs == pytest.approx(26_838.40, abs=0.01)
+    assert alfa_e_servico(30.0) == pytest.approx(7.8246, abs=1e-4)
+    s = montar_secao(DadosSecaoAvulsa(forma="retangular", b=0.20, h=0.50, bitola_mm=16.0, nx=2, ny=3, fck=30.0))
+    a_s = 6 * _a(16)
+    eps = 1000.0 / (ecs * 1e3 * (0.10 - a_s) + 210_000e3 * a_s)
+    r = tensoes_servico(s, 1000.0, 0.0, 0.0)
+    assert r.alfa_e == pytest.approx(7.8246, abs=1e-4)
+    assert all(v == pytest.approx(210_000 * eps, rel=1e-6) for v in r.sigma_barras)
+    assert r.sigma_c_max == pytest.approx(ecs * eps, rel=1e-6)

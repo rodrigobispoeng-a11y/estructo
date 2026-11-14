@@ -6,6 +6,13 @@ import copy
 import math
 
 TOL = 1e-9
+SCHEMA_VERSION = 1                 # `project.SCHEMA_VERSION` do MuroCalc (o projeto mínimo do pré-dimensionamento)
+FORMAT = 'MuroCalc'
+FYK_VALUES = (250., 500., 600.)    # `project.FYK_VALUES` (CA-25, CA-50, CA-60)
+FCK_MIN = {'I': 20., 'II': 25., 'III': 30., 'IV': 40.}          # NBR 6118, tabela 7.1 (`project.FCK_MIN`)
+COVER_MIN_FREE = {'I': .025, 'II': .030, 'III': .040, 'IV': .050}   # NBR 6118, tabela 7.2 (`project.COVER_MIN_FREE`)
+COVER_MIN_SOIL = {'I': .030, 'II': .030, 'III': .040, 'IV': .050}   # idem, em contato com o solo
+BITOLAS = (5., 6.3, 8., 10., 12.5, 16., 20., 25., 32., 40.)   # Ø comerciais em mm (NBR 7480), `project.BITOLAS`
 SITUACOES_DRENAGEM = ('aterro', 'corte')
 REINFORCEMENT_POSITIONS = ('stem_soil', 'stem_free', 'base_top', 'base_bottom', 'distribution')
 ACUTE_ANGLE_MIN = 30.
@@ -199,8 +206,72 @@ def example():
                 segments=[t1, t2, t3])
 
 
+LAYER_SUM_TOL = 1e-3       # m: `project.LAYER_SUM_TOL` do MuroCalc
+
+
+def _validar_camadas(so, wso):
+    """Camadas do aterro (P.6c8c2): as regras do `project._validate_layers` do MuroCalc para o muro (sem a cortina e
+    sem as molas de Winkler, que o muro em L não usa), com as mesmas mensagens. Lista do topo para baixo, a partir de
+    h_solo; a soma das espessuras é h_solo; γsat obrigatório na camada com parte abaixo do NA."""
+    layers = so.get('layers') or []
+    if len(layers) > 20:
+        raise ValueError(f'{wso}camadas: no máximo 20.')
+    topo = so['h_soil']
+    for i, k in enumerate(layers):
+        wl = f'{wso}camada {i + 1}: '
+        if not (k['thickness'] > 0 and k['gamma'] > 0 and k.get('c', 0.) >= 0):
+            raise ValueError(f'{wl}espessura e γ positivos; c\' não negativo.')
+        if not 0 <= k['phi'] < 50:
+            raise ValueError(f"{wl}φ' deve estar entre 0° (inclusive) e 50° (exclusive).")
+        if k['phi'] == 0 and k.get('c', 0.) <= 0:
+            raise ValueError(f"{wl}com φ' = 0 (análise não drenada) informe a coesão c > 0.")
+        if so.get('beta', 0.) > k['phi'] + TOL or so['delta'] > k['phi'] + TOL:
+            raise ValueError(f"{wl}β e δ não podem passar do φ' da camada.")
+        base = topo - k['thickness']
+        if k.get('gamma_sat') is not None:
+            if not k['gamma_sat'] > 10:
+                raise ValueError(f'{wl}gamma_sat deve ser maior que 10.')
+        elif so['water_level'] is not None and base < so['water_level'] - TOL:
+            raise ValueError(f"{wl}a camada fica abaixo do nível d'água: informe γsat.")
+        topo = base
+    if layers and abs(topo) > LAYER_SUM_TOL:
+        soma = so['h_soil'] - topo
+        raise ValueError(f'{wso}a soma das espessuras das camadas ({soma:.2f} m) deve ser igual a '
+                         f'h_solo ({so["h_soil"]:.2f} m).'.replace('.', ','))
+
+
+def _validar_materiais(s, w, tt, hb):
+    """O bloco de materiais do `project.validate` do MuroCalc (P.6c8b), com as mesmas mensagens."""
+    m = s['materials']
+    wm = w + 'materiais: '
+    for k in ('fck', 'fyk', 'cover_soil', 'cover_free', 'concrete_weight'):
+        if not (isinstance(m[k], (int, float)) and math.isfinite(m[k]) and m[k] > 0):
+            raise ValueError(f'{wm}{k} deve ser positivo.')
+    for k in ('gamma_c', 'gamma_s'):
+        if not (isinstance(m[k], (int, float)) and math.isfinite(m[k]) and m[k] >= 1):
+            raise ValueError(f'{wm}{k} deve ser >= 1.')
+    caa = m.get('exposure_class')
+    if caa not in FCK_MIN:
+        raise ValueError(f'{wm}classe de agressividade ambiental deve ser I, II, III ou IV.')
+    if not 20 <= m['fck'] <= 90:
+        raise ValueError(f'{wm}fck: domínio da NBR 6118 é C20 a C90.')
+    if m['fck'] < FCK_MIN[caa]:
+        raise ValueError(f'{wm}CAA {caa} exige concreto >= C{FCK_MIN[caa]:g} (NBR 6118:2026, Tab. 7.1).')
+    if m['fyk'] not in FYK_VALUES:
+        raise ValueError(f'{wm}fyk deve ser 250, 500 ou 600 MPa (CA-25, CA-50, CA-60).')
+    if m['cover_soil'] < COVER_MIN_SOIL[caa] - TOL or m['cover_free'] < COVER_MIN_FREE[caa] - TOL:
+        raise ValueError(f'{wm}cobrimento abaixo do mínimo da NBR 6118:2026 Tab. 7.2 para CAA {caa} '
+                         f'(contato com o solo {COVER_MIN_SOIL[caa] * 1000:g} mm, '
+                         f'face livre {COVER_MIN_FREE[caa] * 1000:g} mm).')
+    if m['cover_soil'] + m['cover_free'] >= tt - TOL:
+        raise ValueError(f'{wm}os cobrimentos não cabem na espessura do topo do fuste.')
+    if 2 * m['cover_soil'] >= hb - TOL:
+        raise ValueError(f'{wm}os cobrimentos não cabem na altura da base.')
+
+
 def validar_trecho(s):
-    """As regras do `project.validate` do MuroCalc que o motor pressupõe (seção, dente, solo, NA e camadas), com as
+    """As regras do `project.validate` do MuroCalc que o motor pressupõe (seção, dente, solo, NA, camadas, materiais e
+    Ø da armadura), com as
     mesmas mensagens; ValueError no primeiro problema. Não normaliza nada (o trecho vem do adaptador ou dos testes)."""
     w = f"Trecho {s.get('name', '')}: "
     if s.get('typology') not in ('L-INT', 'L-EXT'):
@@ -252,6 +323,16 @@ def validar_trecho(s):
             raise ValueError(f"{wso}o nível d'água não pode ficar acima do solo arrimado (h_solo).")
         if so['gamma_sat'] is None and not so.get('layers'):
             raise ValueError(f"{wso}com nível d'água, informe γsat.")
+    _validar_camadas(so, wso)
+    _validar_materiais(s, w, tt, hb)
+    r = s['reinforcement']
+    for k in REINFORCEMENT_POSITIONS + tuple(x for x in ('key',) if r.get(x) is not None):
+        wr = f'{w}armadura {k}: '
+        bar = r[k]
+        if not (bar['diameter'] > 0 and bar['spacing'] > 0):
+            raise ValueError(f'{wr}diameter e spacing devem ser positivos.')
+        if bar['diameter'] not in BITOLAS:
+            raise ValueError(f'{wr}Ø comercial em mm ({", ".join(f"{b:g}" for b in BITOLAS)}; NBR 7480).')
     return s
 
 

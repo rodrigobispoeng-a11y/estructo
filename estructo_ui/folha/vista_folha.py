@@ -143,6 +143,7 @@ class VistaFolha(VistaDesenho2D):
             else:
                 self._texto(e.texto, e.pontos[0][0], e.pontos[0][1], e.altura,
                             COR_RESERVA if e.rotulo else COR_CARIMBO)
+        self._desenhar_relacao(folha)
         docs = self._documentos()
         for v in self.vistas():
             doc = docs.get(v.documento_id)
@@ -162,6 +163,20 @@ class VistaFolha(VistaDesenho2D):
             self.itens_vista[v.id] = ret
             self._texto(v.nome, caixa[0], caixa[1] - 5.0, 3.0, COR_SELECAO if selecionada else COR_VISTA)
         self.folhaMudou.emit()
+
+    def _desenhar_relacao(self, folha) -> None:
+        """P.7d: a relação e o resumo do aço da folha (mm de papel); o texto vem com o ponto no meio da base."""
+        from estructo.desenho import relacao_prancha as rp
+        d = rp.desenho(self.edificio, folha, self.criterios)
+        if d is None:
+            return
+        for l in d.linhas:
+            a, b = l.pontos[0], l.pontos[-1]
+            self.cena.addLine(a[0], a[1], b[0], b[1], QPen(QColor(COR_CARIMBO), 0))
+        for t in d.textos:
+            item = self._texto(t.texto, t.pontos[0][0], t.pontos[0][1], t.altura_texto, COR_CARIMBO)
+            k = t.altura_texto / 72.0
+            item.moveBy(-item.boundingRect().width() * k / 2, 0.0)
 
     def _texto(self, texto: str, x: float, y: float, altura: float, cor: str) -> QGraphicsSimpleTextItem:
         """Texto com a base em (x, y) mm e `altura` mm de papel (a cena tem o y para cima: o texto se desvira)."""

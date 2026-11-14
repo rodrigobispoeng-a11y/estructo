@@ -804,7 +804,7 @@ dos apps da família como referência de aceite. Só DXF até o ADR da bibliotec
       inserir documento do projeto, selecionar, arrastar, escala da vista, Delete, avisos; duplo clique abre o documento
     - [ ] P.7c2 Arrastar o detalhe da árvore para a folha (com os nós de detalhes da P.7i); textos, cotas e tabelas do
       documento na vista (com a saída da P.7f)
-  - [ ] P.7d Relação e resumo do aço da prancha a partir dos detalhes nela
+  - [x] P.7d Relação e resumo do aço da prancha a partir dos detalhes nela
   - [ ] P.7e Montagem automática pelos critérios da D.2O.3 (empacotamento, ordenação, caderno)
   - [ ] P.7f Saída da folha: DXF multiescala e PDF vetorial
   - [ ] P.7g Estado «atualizar detalhamento» (sinal vermelho) das folhas de fôrmas e de armaduras quando o modelador ou

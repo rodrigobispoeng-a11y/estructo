@@ -417,6 +417,9 @@ class _Canvas(CanvasDesenho2D):
             self.dona.alternar_ortogonal()
         elif evento.key() == Qt.Key.Key_Escape:
             self.dona.cancelar()
+        elif (evento.key() in (Qt.Key.Key_Return, Qt.Key.Key_Enter) and self.dona.comando == "escada"
+              and self.dona.fluxo_escada is not None):
+            self.dona.fluxo_escada("direito", None)     # K.10h: Enter faz o mesmo que o botão direito
         elif evento.key() in (Qt.Key.Key_Return, Qt.Key.Key_Enter) and self.dona.comando in COMANDOS_QUE_CONCLUEM:
             self.dona.concluir_e_selecionar()
         elif evento.key() in (Qt.Key.Key_Return, Qt.Key.Key_Enter) and self.dona.comando == "laje":
@@ -794,6 +797,8 @@ class VistaPlanta(VistaDesenho2D):
         self.lancamento: dict | None = None           # J.2: tipo e opções do elemento a lançar
         self.fonte_lancamento = None                  # J.2: função que devolve as opções atuais (barra de opções)
         self.pontos_viga: list[tuple[float, float]] = []
+        # K.10h: lançamento da escada pela janela inicial; a janela principal conduz os passos (clique, direito)
+        self.fluxo_escada = None
         self.vazio_escolhido = None                   # J.2e: painel vazio escolhido para a laje
         self.fase_laje = "vazio"                      # J.2e: "vazio" (escolher) ou "titulo" (posicionar o título)
         self.moveis: list = []                        # J.2d: contornos que acompanham o cursor (Mover, Colar)
@@ -1904,6 +1909,9 @@ class VistaPlanta(VistaDesenho2D):
     def botao_direito(self, pos, global_pos=None) -> bool:
         """Botão direito: no comando, fica para a confirmação (J.2e); sem comando, sobre um elemento fora da seleção
         seleciona só ele, e com seleção pede o menu (Propriedades, Mover, Copiar, Apagar, propriedades, Ponto fixo)."""
+        if self.comando == "escada" and self.fluxo_escada is not None:
+            self.fluxo_escada("direito", None)          # K.10h: troca para a planta onde a escada morre
+            return True
         if self.comando in COMANDOS_QUE_CONCLUEM:
             self.concluir_e_selecionar()                # PLA-39: conclui; desde 11/11/2026 volta ao Selecionar
             return True
@@ -3223,6 +3231,9 @@ class VistaPlanta(VistaDesenho2D):
                 self.elementoLancado.emit({"bordo": "Bordo", "abertura": "Abertura"}[self.comando], pontos)
                 self.ativar_selecionar()                # 11/11/2026: concluído, volta ao Selecionar
                 return
+        elif self.comando == "escada" and self.fluxo_escada is not None:
+            self.fluxo_escada("clique", ponto)          # K.10h: a janela principal conduz (apoio, troca de planta)
+            return
         elif self.comando == "escada":                  # K.9b3: pé e topo da linha de subida; o segundo clique lança
             if not self.pontos_viga:
                 self.pontos_viga, self.base = [ponto], ponto
@@ -3551,6 +3562,7 @@ class VistaPlanta(VistaDesenho2D):
 
     def ativar_selecionar(self) -> None:
         """Botão Selecionar (e Esc): sai do comando ativo."""
+        self.fluxo_escada = None                        # K.10h: o lançamento da escada em curso acaba
         self.largar_grip_pendente()
         self._ponto_digitado = None                     # revisão J.16: a coordenada digitada não sobra
         if self.entrada.text():

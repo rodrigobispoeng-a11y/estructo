@@ -21,6 +21,7 @@ import pytest
 
 from estructo.cargas import somatorios as som
 from estructo.geometria import solidos
+from estructo.modelo import escadas as esc
 from estructo.modelo import AVISO, ERRO, NivelAuxiliar, validar
 from estructo.modelo import arquivo
 from estructo.modelo import comandos as cmd
@@ -93,12 +94,15 @@ def test_validacao(campo, valor, trecho):
     assert any(trecho in p.mensagem for p in _problemas(proj)), [p.mensagem for p in _problemas(proj)]
 
 
-def test_comprimento_diferente_dos_pisos_e_aviso():
-    """Linha de subida de 2,10 m com 7 pisos de 0,28 (1,96): aviso, não erro (o lance pode ter piso de chegada maior)."""
+def test_comprimento_diferente_dos_pisos_vai_para_o_ajuste():
+    """Linha de subida de 2,10 m com pisos de 0,28: K.10l (pedido de 13/11/2026 14h32) a sobra vai para o último piso,
+    6 × 0,28 = 1,68 e o de ajuste 2,10 − 1,68 = 0,42, sem erro nem aviso de linha (antes, K.9b1, era aviso)."""
+    from estructo.modelo import escadas as esc
     proj, _ed, _tipo, e1 = _com_escada()
     e1.pontos = [(5.0, 0.6), (7.10, 0.6)]
     assert not _problemas(proj)
-    assert any("7 pisos de 28 cm" in p.mensagem for p in _problemas(proj, AVISO))
+    assert esc.pisos(e1) == pytest.approx([0.28] * 6 + [0.42])
+    assert not any("pisos" in p.mensagem for p in _problemas(proj, AVISO))
 
 
 def test_gravado_e_lido(tmp_path):
@@ -128,17 +132,29 @@ def test_comandos_alterar_mover_e_desfazer():
     assert e1.espelho == 0.175
 
 
-def test_solidos_um_prisma_por_degrau():
-    """7 degraus de 0,28 × 1,20. Degrau k (0 a 6): topo no pé + (k + 1) × 0,175; fundo na face inferior da laje no início
-    do degrau, pé + k × 0,175 − 0,1 × 1,179247642 (aproximação por prismas retos, só para a vista)."""
+def test_solidos_lisa_com_fundo_liso():
+    """K.9b7 (pedido do Eng. Rodrigo de 13/11/2026: conferir o 3D da escada de fundo liso). Antes eram 7 prismas retos
+    com o fundo em serra; agora é um poliedro só. Contas à mão (pé 1,60; e = 0,175; p = 0,28; 7 degraus; L = 1,96;
+    h/cos α = 0,1 × 1,179247642 = 0,1179248):
+    - perfil: pé (0; 1,60 − 0,1179248 = 1,4820752), fundo no topo (1,96; 1,60 + 7 × 0,175 − 0,1179248 = 2,7070752),
+      degrau k com o piso na cota 1,60 + (k + 1) × 0,175; vértices = 2 do fundo + 2 por degrau = 16 por lado;
+    - fundo liso: os vértices de baixo ficam na reta z = 1,4820752 + s × 0,175/0,28;
+    - volume = L × b × (h/cos α + e/2) = 1,96 × 1,20 × (0,1179248 + 0,0875) = 0,4831412 m³ (D-115)."""
     _proj, ed, tipo, e1 = _com_escada()
-    prismas = solidos.solidos_da_escada(ed, e1, tipo.id)
-    assert len(prismas) == 7 and {p.tipo for p in prismas} == {"Escada"}
-    for k, p in enumerate(sorted(prismas, key=lambda q: q.z1)):
-        assert p.z1 == pytest.approx(1.60 + (k + 1) * 0.175)
-        assert p.z0 == pytest.approx(1.60 + k * 0.175 - 0.1 * UM_SOBRE_COS)
-        xs = sorted({round(q[0], 9) for q in p.contorno})
-        assert xs == pytest.approx([5.0 + k * 0.28, 5.0 + (k + 1) * 0.28])
+    (s,) = solidos.solidos_da_escada(ed, e1, tipo.id)
+    assert s.tipo == "Escada" and len(s.vertices) == 2 * 16
+    assert s.z0 == pytest.approx(1.60 - 0.1 * UM_SOBRE_COS) and s.z1 == pytest.approx(1.60 + 7 * 0.175)
+    assert s.volume == pytest.approx(1.96 * 1.20 * (0.1 * UM_SOBRE_COS + 0.175 / 2), rel=1e-9)
+    assert s.volume == pytest.approx(esc.volume(e1), rel=1e-9)
+    reta = lambda x: 1.60 - 0.1 * UM_SOBRE_COS + (x - 5.0) * 0.175 / 0.28      # noqa: E731  (fundo liso)
+    fundo = {(round(v[0], 6), round(v[2], 6)) for v in s.vertices if v[2] == pytest.approx(reta(v[0]))}
+    assert fundo == {(5.0, round(1.60 - 0.1 * UM_SOBRE_COS, 6)), (6.96, round(1.60 + 7 * 0.175 - 0.1 * UM_SOBRE_COS, 6))}
+    # os outros vértices (degraus) ficam todos acima da reta dos cantos internos, que está h/cos α acima do fundo
+    assert all(v[2] >= reta(v[0]) + 0.1 * UM_SOBRE_COS - 1e-9 for v in s.vertices
+               if (round(v[0], 6), round(v[2], 6)) not in fundo)
+    pisos = {round(v[2], 6) for v in s.vertices}
+    assert all(round(1.60 + (k + 1) * 0.175, 6) in pisos for k in range(7))
+    assert sorted({round(v[1], 9) for v in s.vertices}) == pytest.approx([0.0, 1.2])
     assert solidos.solidos_do_elemento(ed, "E1") and "E1" in solidos.solidos_do_edificio(ed)
 
 

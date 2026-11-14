@@ -111,7 +111,7 @@ def test_central_edita_lista_e_mostra_grupos(qtbot):
     j.mostrar_grupo("Elementos")
     assert "gama_c" in j.visiveis() and "bitolas_disponiveis" not in j.visiveis()
     j.mostrar_categoria("Muros")
-    assert j.visiveis() == []
+    assert j.visiveis() == ["muros_gama_sat"]          # P.6c7c: o primeiro critério dos muros
     j.mostrar_grupo("Preferências do usuário")
     j.adicionar()
     t = j.tabelas["bitolas_disponiveis"]

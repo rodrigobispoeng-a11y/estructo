@@ -6,6 +6,7 @@ calculados em texto não editável e botão Aplicar no rodapé (Conceito A, item
 """
 from __future__ import annotations
 
+import re
 from pathlib import Path
 from typing import Any, Sequence
 
@@ -30,11 +31,24 @@ def figura_ajuda(nome: str) -> Path:
     return PASTA_AJUDA / f"{nome}.svg"
 
 
+def tamanho_figura(nome: str) -> tuple[int, int]:
+    """Largura e altura da ilustração, lidas do próprio SVG (K.9b6: antes toda figura saía em 360 × 170, e as mais altas
+    ficavam achatadas); sem as medidas no arquivo, 360 × 170."""
+    try:
+        cabeca = figura_ajuda(nome).read_text(encoding="utf-8")[:600]
+    except OSError:
+        return 360, 170
+    w = re.search(r'<svg[^>]*\swidth="(\d+)"', cabeca)
+    h = re.search(r'<svg[^>]*\sheight="(\d+)"', cabeca)
+    return (int(w.group(1)), int(h.group(1))) if w and h else (360, 170)
+
+
 def texto_ajuda(p) -> str:
     """Dica do ícone de ajuda: explicação curta e, se houver, a ilustração (pedido de 07/11/2026)."""
     linhas = f"<tr><td>{p.ajuda}</td></tr>"          # a tabela fixa a largura: a dica quebra em linhas
     if p.figura:
-        linhas += f"<tr><td><img src='{figura_ajuda(p.figura).as_posix()}' width='360' height='170'></td></tr>"
+        w, h = tamanho_figura(p.figura)
+        linhas += f"<tr><td><img src='{figura_ajuda(p.figura).as_posix()}' width='{w}' height='{h}'></td></tr>"
     texto = f"<table width='360'>{linhas}</table>"
     return f"<qt>{texto}</qt>"
 

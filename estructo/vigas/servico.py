@@ -293,7 +293,8 @@ def vibracao(deformada: Deformada, esforco, entrada: VigaEntrada, caso: str = "e
        limite inferior do modo da viga sobre apoios rígidos (na carga uniforme, ω² = 90·EI/(m·ℓ⁴), contra π⁴ do modo
        exato).
     3. Balanço: EI equivalente pelo trabalho virtual na ponta e no meio, eliminando o giro da raiz
-       (w(x) − w(raiz) − θ·x = ∫M·m̄/EI nos dois pontos), e Dunkerley do balanço engastado, flexibilidade (ξ − s_raiz)³/(3·EI). A raiz real gira: não é limite inferior
+       (w(x) − w(raiz) − θ·x = ∫M·m̄/EI nos dois pontos), e Dunkerley do balanço engastado, flexibilidade (ξ − s_raiz)³/(3·EI).
+       A raiz real gira: não é limite inferior
        (registrado na D-292)."""
     from estructo.vigas.esforcos import ELS_FREQ
     if caso not in els.FREQ_CRITICA:
@@ -365,6 +366,7 @@ def vibracao(deformada: Deformada, esforco, entrada: VigaEntrada, caso: str = "e
                       f"{_br(vib.f_min)} Hz (23.3, Tabela 23.1, {els.FREQ_CRITICA[caso][1]}): aumente a rigidez.")
         vib = dataclasses.replace(vib, avisos=tuple(avisos))
     return vib
+
 
 __all__ = ["Deformada", "FlechaVao", "deformada_da_viga", "flechas", "armadura_no_trecho", "armaduras_da_grelha",
            "VibracaoViga", "vibracao"]

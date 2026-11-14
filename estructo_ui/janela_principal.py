@@ -4660,6 +4660,8 @@ class JanelaPrincipal(QMainWindow):
     def _apos_alteracao(self, _indice: int = 0) -> None:
         if not shiboken6.isValid(self.modelo_arvore):
             return  # janela sendo destruída
+        if getattr(self, "central_edificio_id", None) is not None:   # P.13c: o modelo mudou depois da Central
+            self.central_avisos.marcar_desatualizada(True)
         self.atualizar_estado_do_projeto()
         self._atualizar_modelos_nos_editores()     # D.2M: desfazer/refazer dos parâmetros de visualização
         self._atualizar_tabelas()
@@ -4699,8 +4701,6 @@ class JanelaPrincipal(QMainWindow):
             self.barra_topo.titulo.setText(f"{TITULO} | {nome}{' *' if self.ha_alteracoes() else ''}")
 
     def atualizar_estado_do_projeto(self) -> None:
-        if getattr(self, "central_edificio_id", None) is not None:   # P.13c: o modelo pode ter mudado
-            self.central_avisos.marcar_desatualizada(True)
         nome = self.nome_do_projeto()
         alterado = self.ha_alteracoes()
         self.item_projeto.setText(nome)
@@ -6687,12 +6687,13 @@ class JanelaPrincipal(QMainWindow):
         impedimentos, _ = resultado
         # P.13c: a Central do edifício é refeita antes; erro grave nela (consistência) também bloqueia
         self.atualizar_central(mostrar=False)
-        graves = self.central.avisos(gravidade="erro grave")
+        from estructo import avisos as av
+        graves = self.central.avisos(gravidade=av.ERRO_GRAVE)
         if impedimentos or graves:
             primeiro = impedimentos[0].mensagem if impedimentos else graves[0].mensagem
-            n = max(len(impedimentos), len(graves))
-            mensagem = (f"Processamento bloqueado: resolva {n} erro(s) em Ocorrências e na Central de avisos "
-                        f"(o primeiro: {primeiro})")
+            n = f"{len(impedimentos)} erro(s) em Ocorrências e {len(graves)} erro(s) grave(s) na Central de avisos"
+            mensagem = f"Processamento bloqueado: resolva {n} (o primeiro: {primeiro})"
+            n = len(impedimentos) + len(graves)
             self.lista_processamento.addItem(mensagem)
             self._estado("erro", f"Processamento bloqueado: {n} erro(s)")
             if graves:

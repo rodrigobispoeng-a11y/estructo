@@ -72,6 +72,19 @@ def test_central_no_registro_e_no_arquivo(tmp_path):
     assert "avisos da Central do último processamento inválidos." in validar_registro(ruim)
 
 
+def test_arquivo_antigo_sem_avisos_no_registro(tmp_path):
+    import json
+    from estructo.modelo import arquivo_provisorio as ap
+    proj, ed, tipo = _caso()
+    caminho = ap.salvar(proj, tmp_path / "p")
+    dados = json.loads(caminho.read_text(encoding="utf-8"))
+    del dados["projeto"]["edificios"][0]["processamento"]["avisos"]              # arquivo de antes do P.13c
+    caminho.write_text(json.dumps(dados), encoding="utf-8")
+    lido = ap.abrir(caminho)
+    assert lido.edificios[0].processamento.avisos == {}
+    assert av.central_do_registro(lido.edificios[0].processamento).avisos() == []
+
+
 def test_processar_recusa_com_erro_grave_e_mostra_a_central(janela_planta, monkeypatch):
     janela, planta, ed, tipo = janela_planta
     from estructo_ui.janelas import processamento as jp

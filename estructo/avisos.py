@@ -196,8 +196,11 @@ def _funcao(modulo: str, nome: str):
     import importlib
     try:
         return getattr(importlib.import_module(modulo), nome)
-    except (ImportError, AttributeError):
-        return None
+    except ModuleNotFoundError as erro:
+        # só a frente que ainda não existe nesta versão fica de fora; um import quebrado dentro dela aparece
+        if erro.name and (modulo == erro.name or modulo.startswith(erro.name + ".")):
+            return None
+        raise
 
 
 def montar_central(projeto, edificio, resultados: dict | None = None, central: "Central | None" = None) -> "Central":

@@ -115,3 +115,36 @@ def test_central_blo_15():
     assert len(a) == 1 and "flexível" in a[0].mensagem and "combinação U1" in a[0].mensagem
     assert "%" in a[0].mensagem and "." not in a[0].mensagem.split("em ")[1].split(" %")[0]
     assert cl.calcular_bloco(_bloco(QUATRO, QUADRADO, k=None), comb).combinacoes[0].comparacao is None
+
+
+def test_armadura_inferior_b3_e_b2_lado_a_lado():
+    """Q.8b2. 4 estacas ±0,6, bloco 1,90 × 1,90 × 0,80, pilar 0,40, Nd = 2000 sem peso próprio → R = 500.
+    B3 no mínimo aço (isostático): nó da estaca em d' = 0,0625, nó do pilar a z = 0,85·0,7375 = 0,626875 acima, em
+    (±0,10; ±0,10); a biela leva 500 na vertical e 500·0,50/0,626875 = 398,8036 kN em cada direção, que o tirante do
+    lado equilibra; As = 398,8036/43,4783 = 9,1725 cm² por linha, duas linhas por direção → 18,345 cm².
+    B2: CEB-70 do mesmo bloco (oráculo de tests/test_blocos_ceb70.py) → 18,042 cm² em cada direção."""
+    from estructo.fundacoes.blocos import bielas as bt
+    from estructo.fundacoes.blocos import reacoes as rc
+    b = _bloco(QUATRO, QUADRADO, pilar=(0.0, 0.0, 0.40, 0.40))
+    c = _carga(N=2000.0)
+    r = rc.rigido_6gl(b, c)
+    tr = bt.resolver(bt.montar(b, c, r), b, "mínimo aço")
+    b3, b2 = cmp.armadura_inferior(b, c, tr, reacoes=r)
+    T = 500 * 0.50 / 0.626875
+    assert b3.as_x == pytest.approx(2 * T / (50 / 1.15), rel=1e-9) == pytest.approx(18.345, abs=1e-3)
+    assert b3.as_y == pytest.approx(b3.as_x) and b3.metodo.endswith("(mínimo aço)") and not b3.motivo
+    assert b2.as_x == pytest.approx(18.042, abs=1e-3) and b2.as_y == pytest.approx(18.042, abs=1e-3)
+    assert any("D-248" in n for n in b2.notas)
+
+
+def test_armadura_inferior_com_metodo_fora_do_dominio():
+    """Dois pilares: o CEB-70 recusa (um pilar só) e a coluna fica vazia com o motivo; sem treliça, o B3 também."""
+    est = [(-0.6, 0.0), (0.6, 0.0)]
+    b = Bloco("B", ((-0.95, -0.3), (0.95, -0.3), (0.95, 0.3), (-0.95, 0.3)), 0.80,
+              tuple(Estaca(f"E{i}", x, y, 0.40) for i, (x, y) in enumerate(est, 1)),
+              (PilarNoBloco("P1", -0.3, 0.0, retangulo(0.2, 0.2)), PilarNoBloco("P2", 0.3, 0.0, retangulo(0.2, 0.2))),
+              embutimento=0.05)
+    c = Carregamento("C", {"P1": Esforcos(N=500), "P2": Esforcos(N=500)}, com_peso_proprio=False)
+    b3, b2 = cmp.armadura_inferior(b, c, None)
+    assert b3.as_x is None and "não foi resolvida" in b3.motivo
+    assert b2.as_x is None and b2.as_y is None and "um pilar só" in b2.motivo

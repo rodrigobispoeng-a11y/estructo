@@ -1364,7 +1364,7 @@ class VistaPlanta(VistaDesenho2D):
                 caminho.moveTo(*a)
                 caminho.lineTo(*b)
             linhas = QGraphicsPathItem(caminho, item)
-            linhas.setData(1, "linhas_bloco")
+            linhas.setData(1, "linhas_sapata" if f.arestas_continuas else "linhas_bloco")   # P.6i3b: o chanfro
             itens.append(linhas)
         if f.tipo == "Escada" and f.arestas:            # K.9b3: degraus e seta de subida
             caminho = QPainterPath()
@@ -1808,6 +1808,9 @@ class VistaPlanta(VistaDesenho2D):
                     continue
                 if filho.data(1) == "direcao_vigotas":      # P.11a: direção das vigotas, com a caneta da parte
                     filho.setPen(caneta if selecionado else self.caneta_parte("Laje", "direcao"))
+                    continue
+                if filho.data(1) == "linhas_sapata":        # P.6i3b: o chanfro da sapata, com a caneta do contorno
+                    filho.setPen(caneta if selecionado else self.caneta_parte("Bloco", "contorno"))
                     continue
                 if filho.data(1) == "linhas_bloco":         # Q.2b2: estacas com a caneta da parte
                     filho.setPen(caneta if selecionado else self.caneta_parte("Bloco", "estacas"))

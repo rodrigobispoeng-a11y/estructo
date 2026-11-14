@@ -262,6 +262,64 @@ def secoes_locais(edificio, pavimento_id: str, pilares):
 
 
 
+# --- P.6i3b: edição da sapata lançada -------------------------------------------------------------------------------
+def secoes_no_sistema_da_sapata(edificio, pavimento_id: str, sapata):
+    por_id = {p.id: p for p in edificio.pilares}
+    pilares = [por_id[i] for i in sapata.pilares if i in por_id]
+    if not pilares:
+        raise ValueError(f"a sapata {sapata.nome} não tem pilar; apague e lance de novo sob o pilar")
+    return pilares, [[para_local(sapata, q) for q in secao_do_pilar(edificio, p, pavimento_id)] for p in pilares]
+
+
+def parametros_da_sapata(edificio, pavimento_id: str, sapata) -> dict:
+    """P.6i3b: as escolhas da janela de lançamento que reproduzem a sapata (para os dois cliques e o inspector),
+    lidas no sistema local dela: abas = distância da envoltória das seções dos pilares à borda em cada lado; abas iguais
+    (fora o lado da divisa, que tem aba zero) dão o modo "aba", senão o modo "dimensões" (B × L). ValueError sem
+    pilar."""
+    _p, locais = secoes_no_sistema_da_sapata(edificio, pavimento_id, sapata)
+    u0, u1, v0, v1 = _caixa([q for s in locais for q in s])
+    a0, a1, c0, c1 = _caixa(sapata.contorno)
+    abas = {"Esquerda": u0 - a0, "Direita": a1 - u1, "Abaixo": v0 - c0, "Acima": c1 - v1}
+    lado = LADOS_DIVISA[0]
+    if sapata.tipo == "Divisa":
+        lado = next((k for k in LADOS_DIVISA if abs(abas[k]) < 1e-6), LADOS_DIVISA[0])
+    outras = [v for k, v in abas.items() if not (sapata.tipo == "Divisa" and k == lado)]
+    por_aba = all(abs(v - outras[0]) < 1e-6 for v in outras) and outras[0] >= -1e-9
+    if sapata.tipo == "Divisa" and abs(abas[lado]) >= 1e-6:
+        por_aba = False
+    return {"tipo": sapata.tipo, "modo": "aba" if por_aba else "dimensoes",
+            "aba": round(max(outras[0], 0.0), 9) if por_aba else 0.40,
+            "b": round(a1 - a0, 9), "l": round(c1 - c0, 9), "lado_divisa": lado,
+            "altura": float(sapata.altura), "altura_borda": float(sapata.altura_borda), "folga": float(sapata.folga)}
+
+
+def campos_redimensionados(edificio, pavimento_id: str, sapata, valores: dict) -> dict:
+    """P.6i3b: os campos do comando `alterar` para a sapata com as escolhas `valores` (as da janela): a base refeita por
+    `contorno_local` em volta dos mesmos pilares, no sistema local atual (origem e ângulo ficam, inclusive se a sapata
+    foi girada à mão). ValueError com o motivo."""
+    from estructo.modelo.elementos import TIPOS_SAPATA
+    tipo = valores.get("tipo", sapata.tipo)
+    if tipo not in TIPOS_SAPATA:
+        raise ValueError(f"tipo de sapata desconhecido ({tipo})")
+    pilares, locais = secoes_no_sistema_da_sapata(edificio, pavimento_id, sapata)
+    if tipo == "Associada" and len(pilares) < 2:
+        raise ValueError("a sapata associada precisa de ao menos dois pilares")
+    if tipo != "Associada" and len(pilares) != 1:
+        raise ValueError(f"a sapata {tipo.lower()} é de um pilar só")
+    h1, h0 = float(valores.get("altura", sapata.altura)), float(valores.get("altura_borda", sapata.altura_borda))
+    if not (_positivo(h1) and _positivo(h0) and h0 <= h1):
+        raise ValueError("alturas inválidas: 0 < h0 ≤ h1")
+    folga = float(valores.get("folga", sapata.folga))
+    if not (_finito(folga) and folga >= 0):
+        raise ValueError("a folga deve ser um número não negativo")
+    por_aba = valores.get("modo", "aba") == "aba"
+    contorno = contorno_local(tipo, locais, valores.get("aba") if por_aba else None,
+                              None if por_aba else (valores["b"], valores["l"]),
+                              valores.get("lado_divisa", LADOS_DIVISA[0]))
+    return {"tipo": tipo, "contorno": [(float(u), float(v)) for u, v in contorno], "altura": h1, "altura_borda": h0,
+            "folga": folga}
+
+
 # --- P.6i3a: forma em 3D e em planta --------------------------------------------------------------------------------
 def _caixa(pontos):
     us, vs = [q[0] for q in pontos], [q[1] for q in pontos]

@@ -1759,6 +1759,14 @@ class JanelaPrincipal(QMainWindow):
                                    [jel.AtributosMuro(o, pav, self._edificio_do_pavimento(pav)) for o, pav in pares],
                                    objetos[0].nome)
             return
+        from estructo.modelo.elementos import Sapata, VigaAlavanca
+        for classe, descricao, atributos in ((Sapata, jel.DESCRICAO_SAPATA, jel.AtributosSapata),        # P.6i3b
+                                             (VigaAlavanca, jel.DESCRICAO_VIGA_ALAVANCA, jel.AtributosVigaAlavanca)):
+            if objetos and all(isinstance(o, classe) for o in objetos):
+                self.inspector.mostrar(descricao, [atributos(o, pav, self._edificio_do_pavimento(pav)) for o, pav in
+                                                   ((o, self._pavimento_do_objeto(o)) for o in objetos)],
+                                       objetos[0].nome)
+                return
         if objetos and all(isinstance(o, Escada) for o in objetos):               # K.9b3
             pares = [(o, self._pavimento_do_objeto(o)) for o in objetos]       # K.10: níveis e apoios
             ed = self._edificio_do_pavimento(pares[0][1])
@@ -4359,6 +4367,12 @@ class JanelaPrincipal(QMainWindow):
         if type(obj).__name__ == "BlocoEstacas":
             self.editar_bloco(ident)                     # Q.2b3: a janela das dimensões, preenchida
             return
+        if type(obj).__name__ == "Sapata":
+            self.editar_sapata(ident)                    # P.6i3b: a janela do lançamento, preenchida
+            return
+        if type(obj).__name__ == "VigaAlavanca":
+            self.editar_viga_alavanca(ident)             # P.6i3b
+            return
         if getattr(obj, "tipo", None) in TIPOS_COM_TEXTO and hasattr(obj, "texto"):
             self.abrir_caixa_texto(ident)
             return
@@ -4659,7 +4673,8 @@ class JanelaPrincipal(QMainWindow):
         difs = []
         for o in objetos:
             volumetria = isinstance(o.obj, ObjetoVolumetria)
-            lista = "volumetria" if volumetria else ("muros" if type(o.obj).__name__ == "Muro" else "escadas")
+            lista = "volumetria" if volumetria else getattr(o, "lista", None) or (
+                "muros" if type(o.obj).__name__ == "Muro" else "escadas")             # P.6i3b: sapatas e VA
             e = next((x for x in self.projeto.edificios if any(
                 any(y is o.obj for y in getattr(p, lista)) for p in x.pavimentos)), None)
             try:
@@ -4672,7 +4687,8 @@ class JanelaPrincipal(QMainWindow):
                 return
         if not difs:
             return
-        self.pilha_desfazer.beginMacro("Alterar volumetria")
+        self.pilha_desfazer.beginMacro("Alterar volumetria" if all(isinstance(o.obj, ObjetoVolumetria) for o in objetos)
+                                       else f"Alterar {objetos[0].obj.nome}" if len(objetos) == 1 else "Alterar")
         for dif in difs:
             self._executar_dominio(dif)
         self.pilha_desfazer.endMacro()
@@ -6301,6 +6317,74 @@ class JanelaPrincipal(QMainWindow):
         planta.selecionar({va.id})
         self.statusBar().showMessage(f"{va.nome} lançada: {divisa.nome} → equilíbrio, {va.b * 100:.0f}x{va.h * 100:.0f} "
                                      "(Enter repete)", 6000)
+        return True
+
+    def _achar_na_fundacao(self, lista: str, ident: str):
+        e = self._edificio_de_trabalho()
+        for pav in (e.pavimentos if e else []):
+            obj = next((x for x in getattr(pav, lista, []) if x.id == ident), None)
+            if obj is not None:
+                return e, pav, obj
+        return e, None, None
+
+    def editar_sapata(self, ident: str, aceitar=None) -> bool:
+        """P.6i3b: dois cliques numa sapata lançada abrem a janela do lançamento preenchida
+        (`sapatas.parametros_da_sapata`); Aplicar refaz a base em volta dos mesmos pilares, na mesma posição e ângulo
+        (`sapatas.campos_redimensionados`), pelo comando `alterar` (desfazer). `aceitar(dialogo) -> bool` substitui o
+        exec (testes e captura)."""
+        from PySide6.QtWidgets import QDialog
+        from estructo.modelo import comandos as cm
+        from estructo.modelo import sapatas as sp
+        from estructo_ui.sapatas.lancamento import DialogoSapata
+        e, pav, sapata = self._achar_na_fundacao("sapatas", ident)
+        if sapata is None:
+            return False
+        try:
+            valores = sp.parametros_da_sapata(e, pav.id, sapata)
+            _p, locais = sp.secoes_no_sistema_da_sapata(e, pav.id, sapata)
+        except (ValueError, ZeroDivisionError) as erro:
+            self.statusBar().showMessage(f"{sapata.nome}: {erro}", 6000)
+            return False
+        nomes = {p.id: p.nome for p in e.pilares}
+        dialogo = DialogoSapata(valores, self, pilares=[(nomes.get(i, i), s) for i, s in zip(sapata.pilares, locais)],
+                                tipo_fixo="Associada" if sapata.tipo == "Associada" else "", editar=sapata.nome)
+        aceitar = aceitar or getattr(self, "_aceitar_dialogo_teste", None)
+        ok = aceitar(dialogo) if aceitar is not None else dialogo.exec() == QDialog.DialogCode.Accepted
+        if not ok:
+            return False
+        try:
+            dif = cm.alterar(e, ident, **sp.campos_redimensionados(e, pav.id, sapata, dialogo.valores()))
+        except (ValueError, cm.ComandoRecusado) as erro:
+            self.statusBar().showMessage(f"{sapata.nome}: {erro}", 6000)
+            return False
+        if not self._executar_dominio(dif):
+            return False
+        self.statusBar().showMessage(f"{sapata.nome} alterada", 6000)
+        return True
+
+    def editar_viga_alavanca(self, ident: str, aceitar=None) -> bool:
+        """P.6i3b: dois cliques na viga alavanca abrem a janela da seção preenchida; Aplicar muda b e h pelo comando
+        `alterar` (desfazer)."""
+        from PySide6.QtWidgets import QDialog
+        from estructo.modelo import comandos as cm
+        from estructo_ui.sapatas.lancamento import DialogoVigaAlavanca
+        e, _pav, va = self._achar_na_fundacao("vigas_alavanca", ident)
+        if va is None:
+            return False
+        dialogo = DialogoVigaAlavanca({"b": va.b, "h": va.h}, self, editar=va.nome)
+        aceitar = aceitar or getattr(self, "_aceitar_dialogo_teste", None)
+        ok = aceitar(dialogo) if aceitar is not None else dialogo.exec() == QDialog.DialogCode.Accepted
+        if not ok:
+            return False
+        try:
+            dif = cm.alterar(e, ident, **dialogo.valores())
+        except cm.ComandoRecusado as erro:
+            self.statusBar().showMessage(f"{va.nome}: {erro}", 6000)
+            return False
+        if not self._executar_dominio(dif):
+            return False
+        self.statusBar().showMessage(f"{va.nome} alterada: {va.b * 100:.0f}x{va.h * 100:.0f} → "
+                                     f"{dif.alterados[0].depois.b * 100:.0f}x{dif.alterados[0].depois.h * 100:.0f}", 6000)
         return True
 
     def _encerrar_espera_de_selecao(self, silencioso: bool = False) -> None:

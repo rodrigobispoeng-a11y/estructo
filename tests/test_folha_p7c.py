@@ -2,8 +2,9 @@
 selecionar, arrastar (mover_vista ao soltar), trocar a escala, apagar e o duplo clique que pede o documento; na janela
 principal, a aba por folha e o desfazer pelos comandos de domínio.
 
-Oráculo das posições (P.7a): documento de 2 × 1 m a 1:50 entra em (25, 564) mm; arrastado 100 mm para a direita e
-50 mm para baixo vai para (125, 514); trocar para 1:25 mantém o centro (45, 574) e leva o canto a (5, 554).
+Oráculo das posições (P.7a, com o afastamento de 10 mm da moldura): documento de 2 × 1 m a 1:50 entra em (35, 554) mm;
+arrastado 100 mm para a direita e 50 mm para baixo vai para (135, 504); trocar para 1:25 mantém o centro (55, 564) e
+leva o canto a (15, 544).
 """
 from __future__ import annotations
 

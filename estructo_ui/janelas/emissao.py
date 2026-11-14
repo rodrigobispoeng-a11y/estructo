@@ -4,7 +4,8 @@ Criar folha: conteúdo, planta, formato e título (sugerido a partir do conteúd
 para a pasta Desenhos da planta e entra na lista de emissão "Em edição".
 Lista de emissão: todas as folhas do edifício com planta, formato, status, revisão e data da última
 emissão; filtro por status; trocar o status e emitir as escolhidas (revisão seguinte, data de hoje).
-O conteúdo das folhas e a marcação automática de "Atualizar" vêm no G11A. OK grava numa alteração só.
+A folha emitida que mudou aparece em vermelho, «Atualizar detalhamento» (P.7g), e o botão gera a revisão com a
+descrição dos elementos alterados. OK grava numa alteração só.
 """
 from __future__ import annotations
 
@@ -12,7 +13,7 @@ import copy
 import datetime
 
 from PySide6.QtCore import QItemSelectionModel, Qt
-from PySide6.QtGui import QUndoCommand
+from PySide6.QtGui import QColor, QUndoCommand
 from PySide6.QtWidgets import (
     QComboBox, QDialog, QFormLayout, QHBoxLayout, QHeaderView, QLabel, QLineEdit, QPushButton, QTableWidget,
     QTableWidgetItem, QVBoxLayout, QWidget,
@@ -20,13 +21,14 @@ from PySide6.QtWidgets import (
 
 from estructo.modelo import Edificio, Projeto
 from estructo.modelo.emissao import (
-    CONTEUDOS_FOLHA, FORMATOS_FOLHA, STATUS_EMISSAO, Folha, contagem_por_status, emitir,
-    titulo_sugerido,
+    ATUALIZAR, CONTEUDOS_FOLHA, FORMATOS_FOLHA, ROTULO_ATUALIZAR, STATUS_EMISSAO, Folha, atualizar_detalhamento,
+    contagem_por_status, descricao_das_alteracoes, emitir, titulo_sugerido,
 )
 from estructo_ui.entrada import BarraAplicarCancelar
 from estructo_ui.tema import CORES
 
 COLUNAS = ("Folha", "Planta", "Formato", "Status", "Revisão", "Emitida em")
+VERMELHO = "#C62828"                 # sinal de «atualizar detalhamento» (DOC-20)
 TODOS_STATUS = "Todos os status"
 DO_EDIFICIO = "— (edifício todo)"
 
@@ -148,10 +150,15 @@ class JanelaListaEmissao(QDialog):
         self.novo_status.addItems(STATUS_EMISSAO[:2])     # emitida e atualizar vêm de Emitir e do G11A
         self.botao_status = QPushButton("Trocar status")
         self.botao_emitir = QPushButton("Emitir escolhidas")
+        self.botao_atualizar = QPushButton(ROTULO_ATUALIZAR)
+        self.botao_atualizar.setObjectName("atualizarFolhas")
+        self.botao_atualizar.setToolTip("Folhas a atualizar: revisão seguinte com a descrição dos elementos alterados, "
+                                        "aguardando emissão")
         self.botao_emitir.setObjectName("emitirFolhas")
         self.botao_excluir = QPushButton("Excluir folha")
         botoes.addWidget(self.novo_status)
         botoes.addWidget(self.botao_status)
+        botoes.addWidget(self.botao_atualizar)
         botoes.addWidget(self.botao_emitir)
         botoes.addStretch(1)
         botoes.addWidget(self.botao_excluir)
@@ -169,6 +176,7 @@ class JanelaListaEmissao(QDialog):
         self.tabela.itemSelectionChanged.connect(self._atualizar_botoes)
         self.botao_status.clicked.connect(lambda: self.trocar_status(self.novo_status.currentText()))
         self.botao_emitir.clicked.connect(lambda: self.emitir_escolhidas())
+        self.botao_atualizar.clicked.connect(lambda: self.atualizar_escolhidas())
         self.botao_excluir.clicked.connect(self.excluir)
         self.barra.aplicar.connect(self.accept)
         self.barra.cancelar.connect(self.reject)
@@ -199,6 +207,13 @@ class JanelaListaEmissao(QDialog):
                 emitir(f, data or self.hoje)
         self._listar(manter=True)
 
+    def atualizar_escolhidas(self, data: str | None = None) -> None:
+        """P.7g (DOC-21): as escolhidas a atualizar ganham a revisão seguinte, com a descrição das alterações."""
+        for f in self.escolhidas():
+            if f.status == ATUALIZAR:
+                atualizar_detalhamento(f, data or self.hoje)
+        self._listar(manter=True)
+
     def excluir(self) -> None:
         for f in self.escolhidas():
             self.folhas.remove(f)
@@ -220,8 +235,14 @@ class JanelaListaEmissao(QDialog):
         self.tabela.setRowCount(len(visiveis))
         for r, f in enumerate(visiveis):
             planta = self.plantas.get(f.pavimento_id, "(planta removida)") if f.pavimento_id else "Edifício"
-            for k, texto in enumerate((f.titulo, planta, f.formato, f.status, f.rotulo_revisao, f.data_emissao)):
-                self.tabela.setItem(r, k, QTableWidgetItem(texto))
+            a_atualizar = f.status == ATUALIZAR
+            status = f"● {ROTULO_ATUALIZAR}" if a_atualizar else f.status
+            for k, texto in enumerate((f.titulo, planta, f.formato, status, f.rotulo_revisao, f.data_emissao)):
+                item = QTableWidgetItem(texto)
+                if a_atualizar:
+                    item.setForeground(QColor(VERMELHO))
+                    item.setToolTip(descricao_das_alteracoes(f.alteracoes) or ROTULO_ATUALIZAR)
+                self.tabela.setItem(r, k, item)
             if f.id in anteriores:   # selectRow troca a seleção; aqui ela acumula (seleção múltipla)
                 self.tabela.selectionModel().select(
                     self.tabela.model().index(r, 0),
@@ -232,13 +253,14 @@ class JanelaListaEmissao(QDialog):
         contagem = contagem_por_status(self.folhas)
         partes = [f"{n} {s.lower()}" for s, n in contagem.items() if n]
         self.resumo.setText(f"{len(self.folhas)} folha(s): " + (", ".join(partes) if partes else "nenhuma")
-                            + ". “Atualizar” = emitida e alterada depois; a marcação automática entra no G11A.")
+                            + f". «{ROTULO_ATUALIZAR}» (em vermelho) = emitida e alterada depois.")
         self._atualizar_botoes()
 
     def _atualizar_botoes(self) -> None:
         tem = bool(self.escolhidas())
         for b in (self.botao_status, self.botao_emitir, self.botao_excluir):
             b.setEnabled(tem)
+        self.botao_atualizar.setEnabled(any(f.status == ATUALIZAR for f in self.escolhidas()))
         alterado = self.alterado()
         self.barra.botao_aplicar.setEnabled(alterado)
         self.barra.motivo.setText("" if alterado else "Nada alterado")

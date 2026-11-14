@@ -504,11 +504,13 @@ Nenhuma tela mostra esforço, deslocamento ou reação antes do ADR do solver (G
     conectividade com as cascas
   - [x] S.7b4 Travamento do topo pela laje (diafragma da planta nos nós do topo do muro, D-193 item 5; com o P16,
     diafragma só nas plantas com muro travado, D-197)
-  - [ ] S.7b Fuste no pórtico em casca (ADR-0012, D-193); barra que chega ao muro no plano dele (viga engastada,
+  - [x] S.7b Fuste no pórtico em casca (ADR-0012, D-193); barra que chega ao muro no plano dele (viga engastada,
     pilar nascendo no muro) ligada por elos rígidos aos nós da parede na altura da seção, porque o drilling não
     engasta (nota do S.7b0 no ADR-0012); base realista como o MuroCalc: sapata
     sobre molas verticais sem tração e mola horizontal no fundo, estacas por molas; engaste só como opção explícita;
     oráculo: parede em balanço e parede apoiada no topo com solução de livro, tensão no solo pela fórmula de Das
+    (feito em S.7b0 a S.7b4; a falta de tração do solo é verificada no S.7f pela base rígida com contato parcial,
+    decisão de molas lineares de 13/11/2026; o muro do modelo não tem estacas, a cortina de estacas é o P.6h)
   - [x] S.7c Empuxo como caso permanente próprio definido no editor do edifício, como o vento (D-193, item 4; tela
     combinada com o editor); pressões no fuste por Rankine ou Coulomb do motor do MuroCalc, sobrecarga q e nível
     d'água; a laje apoiada trava o topo (item 5); γ pelos critérios de combinação; oráculo à mão
@@ -529,9 +531,11 @@ Nenhuma tela mostra esforço, deslocamento ou reação antes do ADR do solver (G
     etapas (exemplo: cortina de estacas em balanço antes da laje); campo e tela combinados com o editor
     (`etapas_muro`: modelo próprio por etapa anterior, só o muro, em balanço ou com o topo preso pela laje do pórtico
     global, hipótese D-361; malha com as fileiras de todas as etapas; campo `EtapaMuro` do P.6c7b)
-  - [ ] S.7f Estabilidade do muro integrado por trecho e combinação, com as reações do modelo global: tombamento,
+  - [x] S.7f Estabilidade do muro integrado por trecho e combinação, com as reações do modelo global: tombamento,
     deslizamento e tensões no solo (motor do MuroCalc trazido para `estructo/`, fatores da NBR 11682 nos critérios);
     oráculo: exemplo resolvido de livro usado pelo MuroCalc
+    (`estabilidade_muro`: reações das molas da base por trecho e combinação característica, verificações do motor do
+    P.6c8a; tombamento sem travamento remetido ao cálculo isolado; hipótese D-362)
 - [x] S.9 Avisos da Análise na Central de avisos e erros (P.13, regra do Eng. Rodrigo de 13/11/2026):
   `analitico.central.avisos_de_analise` converte os diagnósticos do gerador, da checagem e do solver (ANA- + código de
   origem); erro grave só para a consistência do modelo (`GRAVES`, mecanismo), o resto do erro é erro, aviso é aviso;

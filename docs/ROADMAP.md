@@ -968,7 +968,10 @@ Dúvidas D-200 a D-219.
   e C = b·h³/6 (Hambly 1991), estacas como molas com a rigidez informada (D-207, sem inventar rigidez), seção do pilar
   rígida, peso próprio exato por células, sem tração; opção "Grelha sobre molas (R3)" no critério e no visualizador.
   Passo padrão h/2 provisório até o Q.3f; sem deformação por cortante (D-181)
-- [ ] Q.3d R4 placa sobre molas (porta do ACM do SapataCalc; MITC4 depois)
+- [x] Q.3d R4 placa sobre molas (`blocos/placa.py`): porta do ACM do SapataCalc em malha retangular não uniforme pelas
+  estacas e pelo contorno, estacas como molas com a rigidez informada (D-207), pressão linear sob o pilar e peso
+  próprio com resultante exata, sem tração; opção "Placa sobre molas (R4)" no critério e no visualizador. Passo h/2
+  provisório até o Q.3f; contorno não retangular com rigidez pela fração de área; placa delgada (MITC4 no Q.7)
 - [ ] Q.3e R5 sólido 3D elástico próprio (patch test, cubo, viga) e estacas como barras ou molas
 - [ ] Q.3f Quadro comparativo de reações e convergência de malha (Richardson), com tolerâncias aprovadas antes
 - [x] Q.4a Casos de carga e combinações à vista (ELU, característica, frequente, quase permanente), com as parcelas,

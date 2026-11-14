@@ -37,7 +37,7 @@ RET_S2 = [(-0.90, -0.90), (0.90, -0.90), (0.90, 0.90), (-0.90, 0.90)]
 def _pilar(ed, nome, x, y):
     fund, tipo = ed.pavimentos
     p = el.Pilar(nome, id=nome, x=x, y=y, nasce_pavimento_id=fund.id, morre_pavimento_id=tipo.id,
-                 nasce_em="Pilar, bloco, sapata ou tubulão")
+                 nasce_em="Pilar, sapata, bloco, tubulão ou cortina")
     el.sincronizar_lances(ed, p)
     for lc in p.lances:
         lc.b, lc.h = 0.20, 0.50
@@ -239,21 +239,22 @@ def test_copiar_religa_so_o_que_foi_copiado_junto():
     assert any("sem a sapata de divisa" in p.mensagem for p in _problemas(proj))
 
 
-def test_c05_pilar_sobre_fundacao_com_sapata_lancada():
-    """D-276 (hipótese conservadora): na planta com bloco ou sapata lançado, o pilar que nasce em «Pilar, bloco, sapata
-    ou tubulão» precisa estar numa fundação; sem nenhuma lançada, vale como antes."""
+def test_c05_pilar_sobre_fundacao():
+    """D-276 (decisão do Eng. Rodrigo, 14/11/2026): o pilar que nasce em «Pilar, sapata, bloco, tubulão ou cortina»
+    precisa de apoio reconhecido embaixo (aqui, a sapata que o lista), também na planta de fundação; «Vinculado no
+    solo» não exige fundação lançada."""
     from estructo.modelo import consistencia_planta as cp
     proj, ed, fund, s1, s2, va = _caso()
     assert cp.pilares_sem_apoio(ed, fund) == []
-    s2.pilares = []                                             # o P2 fica sem fundação, com a S1 lançada na planta
+    s2.pilares = []                                             # o P2 fica sem fundação
     fund.vigas_alavanca.clear()
     assert cp.pilares_sem_apoio(ed, fund) == ["P2"]
-    ed.pilares[1].nasce_em = el.APOIOS_PILAR[0]                 # «Fundação ou solo»: não exige a fundação lançada
+    ed.pilares[1].nasce_em = el.APOIOS_PILAR[0]                 # «Vinculado no solo»: não exige a fundação lançada
     assert cp.pilares_sem_apoio(ed, fund) == []
     proj, ed, fund, *_r = _caso()
     fund.sapatas.clear()
     fund.vigas_alavanca.clear()
-    assert cp.pilares_sem_apoio(ed, fund) == []                 # planta sem fundação lançada
+    assert cp.pilares_sem_apoio(ed, fund) == ["P1", "P2"]       # nenhuma fundação lançada: os dois acusam
 
 
 def test_excecao_de_pavimento_tipo_na_sapata_e_validada():

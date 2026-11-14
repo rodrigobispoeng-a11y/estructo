@@ -32,7 +32,7 @@ def _caso():
     fund, tipo = ed.pavimentos
     for nome, x, y in (("P1", 5.0, 2.0), ("P2", 6.0, 2.0), ("P3", 5.0, 3.5), ("P4", 10.0, 2.0)):
         p = el.Pilar(nome, id=nome, x=x, y=y, nasce_pavimento_id=fund.id, morre_pavimento_id=tipo.id,
-                     nasce_em="Pilar, bloco, sapata ou tubulão")
+                     nasce_em="Pilar, sapata, bloco, tubulão ou cortina")
         el.sincronizar_lances(ed, p)
         for lc in p.lances:
             lc.b, lc.h = 0.20, 0.50

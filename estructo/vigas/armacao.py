@@ -1,4 +1,4 @@
-"""V.6a: armação da viga ao longo do eixo a partir do dimensionamento do V.5. Sem Qt.
+"""V.6a e V.6b: armação da viga ao longo do eixo a partir do dimensionamento do V.5. Sem Qt.
 
 Regras do detalhamento da viga contínua do VigaCalc (`viga.armacao_continua` e `armacao.py`, decisões D26 e D31 do
 app), levadas para a entrada do Estructo (`VigaEntrada`, `ResultadoViga`) sem mudar o cálculo:
@@ -12,13 +12,16 @@ app), levadas para a entrada do Estructo (`VigaEntrada`, `ResultadoViga`) sem mu
   maior que o ℓb,nec: a favor da segurança). Capacidade de k de n barras: MRd·k/n, com o MRd da seção pelo arranjo
   real (17.2.2, `flexao.verificar`). Se essa capacidade já cobre o vão, todas vão aos apoios. Se o arranjo real
   (camadas a mais baixam o d estimado no V.5) não resiste a |Md|, entra mais uma barra até resistir, no máximo o dobro.
-- Cobertura (`cobertura`): em cada ponto da envoltória decalada, nas duas faces, a soma dos MRd por barra das posições
-  que passam ali tem de cobrir o momento; onde não cobre (segundo pico de sinal trocado, como gravidade e vento, que
-  o V.6a ainda não arma; seção com As′, cujo MRd aqui é só o das tracionadas), sai um aviso por trecho.
 - Negativo de cada apoio: a metade das barras (pelo menos 2) longa, onde Md < 0; o resto curto, onde |Md| passa da
   capacidade das longas; os dois trechos deslocados do maior aℓ dos vãos vizinhos (como no VigaCalc) e mais ℓb. Se as
   longas já cobrem o apoio (armadura mínima governando), todas são longas. No lado de fora de um apoio extremo, as
   barras terminam no cobrimento com o gancho calculado; na ponta livre do balanço, com o gancho mínimo.
+- Cobertura e reforço (V.6b): em cada ponto da envoltória decalada, nas duas faces, o MRd das n barras que passam
+  ali pelo arranjo real em camadas (`capacidade`; não a soma linear MRd·k/n do VigaCalc, que superestima quando as
+  camadas a mais baixam o d) tem de cobrir o momento (`descobertos`). Onde não cobre (segundo pico de sinal trocado,
+  como gravidade e vento, positivo no balanço), entram k barras de reforço até o MRd das n + k chegar ao momento, no
+  trecho descoberto mais ℓb para cada lado; o que ainda sobra (As′, cujo MRd aqui é só o das tracionadas, ou barras
+  que não cabem) vira aviso por trecho (`cobertura`).
 - Ancoragem no apoio extremo (18.3.2.4.1): no positivo, Rst = (aℓ/d)·Vd e As,calc = Rst/fyd; no negativo, a As da
   seção. ℓb,nec = α·ℓb·As,calc/As,ef ≥ máx(0,3ℓb; 10φ; 100 mm) com α = 0,7 (gancho, 9.4.2.5), ℓb = φ/4·fyd/fbd ≥ 25φ
   (9.4.2.4), fbd = η1·η2·η3·fctd (9.3.2.1, `concreto.ancoragem`); a perna do gancho completa o que o trecho reto no
@@ -34,7 +37,7 @@ app), levadas para a entrada do Estructo (`VigaEntrada`, `ResultadoViga`) sem mu
   esquerda para a direita, depois estribos e pele (`ArmacaoViga.numerar`); tabela de ferros e resumo de aço só pelo
   módulo único `desenho.tabela_aco` (`tabela`).
 
-Ainda não (V.6b): barras dobradas, furos, cortes da seção, suspensão. Medidas: s em m ao longo do eixo (como a
+Ainda não (V.6c): barras dobradas, furos, cortes da seção, suspensão. Medidas: s em m ao longo do eixo (como a
 `VigaEntrada`), comprimentos de peça e ganchos em cm, bitolas em mm, momentos em kN·m.
 """
 from __future__ import annotations
@@ -290,34 +293,88 @@ def _camadas(arr: dt.Arranjo, h: float) -> list[fx.Camada]:
 # ---------------------------------------------------------------- armação
 
 
-def cobertura(barras: list[BarraViga], res: ResultadoViga) -> list[str]:
-    """Confere, nas duas faces e em cada ponto da envoltória decalada do V.5 (18.3.2.3.1), se a soma dos MRd por barra
-    das posições que passam ali cobre o momento (o «degrau» do TQS, `armacao.cobertura` do VigaCalc). Onde não cobre,
-    um aviso por trecho: a armação só arma em torno das seções de cálculo do V.5, e um segundo pico de sinal trocado
-    (gravidade e vento, por exemplo) pode ficar descoberto (V.6b arma esses picos; até lá, detalhe à mão)."""
+def capacidade(res: ResultadoViga, par: ParametrosArmacao = ParametrosArmacao()):
+    """Função (face, n) → MRd (kN·m) de n barras φ `phi_long` na face, pelo arranjo real em camadas (17.2.2): é a
+    capacidade usada na cobertura, em vez da soma linear MRd·k/n por barra do VigaCalc, que superestima quando mais
+    barras baixam o d. Com n = 1, metade do MRd de 2 (a favor da segurança: o braço de alavanca de 1 é maior). None
+    quando nenhum arranjo de 2 a n barras cabe na seção dentro do limite de ductilidade x/d (14.6.4.3) e da taxa
+    máxima As ≤ 4 % Ac (17.3.5.2.4); com barras demais para esses limites, vale o maior MRd dos arranjos que os
+    atendem (as barras a mais não contam), e o reforço que não passa disso vira aviso."""
+    ent, pv = res.entrada, res.parametros
+    bw, h = ent.b * CM, ent.h * CM
+    sec, conc, aco = fx.secao(bw, h), fx.concreto(pv.fck, pv.crit), fx.aco(pv.fyk, pv.crit)
+    memo: dict[tuple[str, int], float | None] = {}
+
+    def bruto(face: str, n: int) -> float | None:
+        if (face, n) not in memo:
+            try:
+                arr = dt.arranjar(n, pv.phi_long, bw, pv.cobrimento * CM, pv.phi_estribo, par.brita)
+                ver = fx.verificar(sec, _camadas(arr, h), conc, aco, positivo=face == INFERIOR, crit=pv.crit)
+                # x/d além do limite de ductilidade (14.6.4.3) ou As > taxa máxima (17.3.5.2.4): não vale
+                aceita = ver.ductil and arr.area <= pv.crit.rho_max * bw * h + 1e-9
+                memo[(face, n)] = ver.mrd / CM if aceita else None
+            except (dt.ErroDetalhamento, fx.ErroEntrada):
+                memo[(face, n)] = None           # as n barras não cabem na seção
+        return memo[(face, n)]
+
+    def cap(face: str, n: int) -> float | None:
+        if n <= 0:
+            return 0.0
+        if n == 1:
+            c2 = bruto(face, 2)
+            return None if c2 is None else 0.5 * c2
+        if (face, -n) not in memo:                # memo da envoltória dos arranjos válidos (chave negativa)
+            validos = [v for v in (bruto(face, m) for m in range(2, n + 1)) if v is not None]
+            memo[(face, -n)] = max(validos) if validos else None
+        return memo[(face, -n)]
+    return cap
+
+
+def _n_barras(barras: list[BarraViga], face: str, x: float) -> int:
+    """Barras principais (as que entram no MRd: mrd_barra > 0) da face que passam em x."""
+    return sum(b.qtd for b in barras if b.face == face and b.mrd_barra > 0 and b.s0 - 1e-6 <= x <= b.s1 + 1e-6)
+
+
+def descobertos(barras: list[BarraViga], res: ResultadoViga, par: ParametrosArmacao = ParametrosArmacao()) -> list:
+    """Trechos onde o MRd das barras que passam ali (`capacidade`) não cobre a envoltória decalada do V.5
+    (18.3.2.3.1; o «degrau» do TQS), nas duas faces, dentro das pontas das barras: (face, a, b, x, m, cap), com
+    [a, b] entre as amostras cobertas vizinhas (a favor da segurança) e (x, m, cap) o ponto de maior falta (cap None:
+    as barras que passam ali não cabem na seção)."""
     dec = res.decalada
+    cap_fn = capacidade(res, par)
+    ini = res.entrada.s_inicio + res.parametros.cobrimento
+    fim = res.entrada.s_fim - res.parametros.cobrimento
     saida = []
     for face, ys, sinal in ((INFERIOR, dec.m_max, 1.0), (SUPERIOR, dec.m_min, -1.0)):
-        trecho: list[tuple[float, float, float]] = []
-
-        def fechar():
-            if trecho:
-                a, b = trecho[0][0], trecho[-1][0]
-                pior = max(trecho, key=lambda p: p[1] - p[2])
-                saida.append(f"Armadura {face} insuficiente de s = {_n(a, 2)} a {_n(b, 2)} m: a envoltória decalada "
-                             f"chega a {_n(pior[1])} kN·m e as barras resistem {_n(pior[2])} kN·m (18.3.2.3.1). "
-                             "Detalhe à mão as barras desse trecho (V.6b).")
-                trecho.clear()
+        pts = []
         for x, y in zip(dec.x, ys):
+            if not ini - 1e-9 <= x <= fim + 1e-9:     # no cobrimento da ponta não há barra (ela termina no gancho)
+                continue
             m = sinal * y
-            cap = sum(b.qtd * b.mrd_barra for b in barras
-                      if b.face == face and b.s0 - 1e-6 <= x <= b.s1 + 1e-6)
-            if m > TOL and m > cap * (1.0 + 1e-6) + 1e-6:
-                trecho.append((x, m, cap))
-            else:
-                fechar()
-        fechar()
+            cap = cap_fn(face, _n_barras(barras, face, x)) if m > TOL else 0.0
+            pts.append((x, m, cap, m > TOL and (cap is None or m > cap * (1.0 + 1e-6) + 1e-6)))
+        i = 0
+        while i < len(pts):
+            if not pts[i][3]:
+                i += 1
+                continue
+            j = i
+            while j + 1 < len(pts) and pts[j + 1][3]:
+                j += 1
+            pior = max(pts[i:j + 1], key=lambda p: p[1] - (p[2] or 0.0))
+            saida.append((face, pts[max(i - 1, 0)][0], pts[min(j + 1, len(pts) - 1)][0], pior[0], pior[1], pior[2]))
+            i = j + 1
     return saida
+
+
+def cobertura(barras: list[BarraViga], res: ResultadoViga, par: ParametrosArmacao = ParametrosArmacao()) -> list[str]:
+    """Um aviso por trecho que a armação não cobre (`descobertos`): sobra só quando o reforço automático não cabe
+    (seção com As′, cujo MRd aqui é só o das tracionadas, ou barras demais para a largura)."""
+    return [f"Armadura {face} insuficiente de s = {_n(a, 2)} a {_n(b, 2)} m: a envoltória decalada chega a "
+            f"{_n(m)} kN·m e " + (f"as barras resistem {_n(cap)} kN·m" if cap is not None else
+                                  "as barras necessárias não cabem na seção ou passam do limite de ductilidade ou da taxa máxima")
+            + " (18.3.2.3.1). Detalhe à mão as barras desse trecho, use outra bitola ou aumente a seção."
+            for face, a, b, _, m, cap in descobertos(barras, res, par)]
 
 
 def armar_viga(res: ResultadoViga, par: ParametrosArmacao = ParametrosArmacao()) -> ArmacaoViga:
@@ -395,9 +452,6 @@ def armar_viga(res: ResultadoViga, par: ParametrosArmacao = ParametrosArmacao())
                 barra(INFERIOR, 2, par.phi_porta, ini, raiz.s1 + p10, pm_porta, 0.0, "porta-estribos do balanço")
             else:
                 barra(INFERIOR, 2, par.phi_porta, raiz.s0 - p10, fim, 0.0, pm_porta, "porta-estribos do balanço")
-            if f"Vão {v.indice}" in flex:              # positivo no balanço (carga para cima): não detalhado aqui
-                avisos.append(f"Vão {v.indice} (balanço): o positivo de {_n(flex[f'Vão {v.indice}'].md)} kN·m não "
-                              "entra na armação automática; detalhe a armadura inferior do balanço à mão (V.6b).")
             continue
         sf: SecaoFlexao | None = flex.get(f"Vão {v.indice}")
         p10 = 10 * par.phi_porta / 1000.0
@@ -565,7 +619,54 @@ def armar_viga(res: ResultadoViga, par: ParametrosArmacao = ParametrosArmacao())
         pele = dt.armar_pele(area_pele, par.phi_pele, bw, c, phit, c + 2.0, h - c - 2.0)
         barra(PELE, 2 * pele.n_face, pele.phi, ini, fim, 0.0, 0.0, "armadura de pele (as duas faces)")
 
-    avisos += cobertura(barras, res)
+    # V.6b: reforço onde a decalada ainda passa da capacidade (pico de sinal trocado, como gravidade e vento, e o
+    # positivo no balanço): k barras a mais no ponto de maior falta, até o MRd do arranjo das n + k barras que passam
+    # ali (17.2.2) chegar ao momento, no trecho descoberto mais ℓb para cada lado (18.3.2.3.1); nas pontas da viga, gancho calculado no
+    # apoio extremo (As,calc = As,ef, a favor da segurança) ou o mínimo na ponta livre
+    cap_fn = capacidade(res, par)
+    for _ in range(12):                               # no máximo 12 grupos de reforço
+        novas = False
+        for face, a, b, xp, mp, _ in descobertos(barras, res, par):
+            topo = face == SUPERIOR
+            n_ex = _n_barras(barras, face, xp)
+            k = mr = None
+            for kk in range(max(1, 2 - n_ex), 101):          # até não caberem mais barras
+                mr_kk = cap_fn(face, n_ex + kk)
+                if mr_kk is None:                     # não cabem mais barras: fica o aviso de cobertura
+                    break
+                if mr_kk >= mp * (1 + 1e-9):
+                    k, mr = kk, mr_kk
+                    break
+            if k is None:
+                continue
+            l_b = lb(phi, topo)
+            pa, pb = a - l_b, b + l_b
+            ganchos = [0.0, 0.0]
+            for lado, na_ponta in ((0, pa <= ini + 1e-6), (1, pb >= fim - 1e-6)):
+                if not na_ponta:
+                    continue
+                apoio = apoios[0] if lado == 0 else apoios[-1]
+                if (apoio.s0 <= ini + 1e-6) if lado == 0 else (apoio.s1 >= fim - 1e-6):
+                    area = k * pm.area_barra(phi)
+                    an = ancoragem(f"{k} Ø{_b(phi)} ({face}, reforço) em {apoio.nome}", pv.fck, phi, pv.fyk,
+                                   fbd_boa(phi, topo), area, area, apoio.largura * CM - c, h - 2 * c, crit)
+                    ancoragens.append(an)
+                    ganchos[lado] = min(an.perna, h - 2 * c)
+                    if not an.ok:
+                        avisos.append(f"Ancoragem de {an.rotulo} insuficiente: ℓb,nec = {_n(an.lb_nec, 1)} cm.")
+                else:
+                    ganchos[lado] = perna_minima(phi, pv.fyk)
+            nova = barra(face, k, phi, pa, pb, ganchos[0], ganchos[1], f"reforço {face} em s = {_n(xp, 2)} m",
+                         mr / (n_ex + k))
+            comprimentos.append((f"{k} Ø{_b(phi)} {face} (reforço)", f"s = {_n(nova.s0, 3)} a {_n(nova.s1, 3)} m",
+                                 f"decalada {_n(mp)} kN·m de {_n(a, 3)} a {_n(b, 3)} m; {n_ex} + {k} barras: {_n(mr)} kN·m;"
+                                 f" + ℓb = {_n(l_b * CM, 1)} cm"))
+            novas = True
+            break                                     # refaz a conferência com a barra nova
+        if not novas:
+            break
+
+    avisos += cobertura(barras, res, par)
 
     # estribos de cada vão
     estribos = []
@@ -597,5 +698,5 @@ def _n(v: float, casas: int = 2) -> str:
     return f"{v:.{casas}f}".replace(".", ",")
 
 
-__all__ = ["Ancoragem", "ArmacaoViga", "BarraViga", "EstriboViga", "ParametrosArmacao", "ancoragem", "armar_viga", "cobertura",
-           "boa_aderencia", "gancho_estribo", "perna_minima", "tabela"]
+__all__ = ["Ancoragem", "ArmacaoViga", "BarraViga", "EstriboViga", "ParametrosArmacao", "ancoragem", "armar_viga",
+           "boa_aderencia", "capacidade", "cobertura", "descobertos", "gancho_estribo", "perna_minima", "tabela"]

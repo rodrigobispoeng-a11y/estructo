@@ -1,7 +1,7 @@
 """P.6i3c: dados das aplicações de sapata (P.6a3b) e de viga alavanca (P.6a4d2c) a partir dos elementos lançados no
-modelo. A forma, os pilares, as alturas, o cobrimento, o fck e o aço vêm do modelo; o arranjo das barras ainda não
-(o dimensionamento é o P.6i3d): fica o arranjo de `base` (bitola e espaçamento), com a quantidade refeita para cobrir
-a medida nova. Sem Qt.
+modelo. A forma, os pilares, as alturas, o cobrimento, o fck e o aço vêm do modelo; o arranjo das barras vem de `base`
+(bitola e espaçamento, com a quantidade refeita para cobrir a medida nova) ou, na malha inferior, do dimensionamento
+quando houver (P.6i3d5c, `armadura`). Sem Qt.
 
 Convenções das aplicações (as do SapataCalc):
 - `SapataDados`: origem no centro da base, x ao longo de B; a malha "inferior_x" (barras em x) se distribui em L e a
@@ -50,13 +50,18 @@ def _alinhado(pontos, eixo) -> bool:
 
 
 def dados_da_sapata(edificio, pavimento_id: str, sapata, base: sp_ap.SapataDados,
-                    eixo_x: tuple[float, float] | None = None) -> sp_ap.SapataDados:
+                    eixo_x: tuple[float, float] | None = None, armadura: dict | None = None) -> sp_ap.SapataDados:
     """`SapataDados` da sapata lançada. B e L são os lados da base na direção `eixo_x` (planta; padrão: o x local da
     sapata, que gira com ela) e na perpendicular; os pilares, as seções nas mesmas direções, com a origem no centro da
     base (na de divisa o pilar fica fora do centro); h = h1, h0 só na chanfrada (h0 < h1), com a folga da plataforma.
     Cobrimento e fck: os da sapata ou os do edifício (fundações, em contato com o solo). Malhas: as de `base` com a
     quantidade refeita (`quantidade_no_vao`); sem faixas e sem estribos (dependem do dimensionamento). ValueError sem
-    pilar ou com a base fora das direções de `eixo_x`."""
+    pilar ou com a base fora das direções de `eixo_x`.
+
+    P.6i3d5c: `armadura` {"x": arranjo, "y": arranjo} (`fundacoes.sapatas.flexao.Arranjo`, a envoltória de
+    `calculo.ResultadoSapata.armadura`) substitui a malha inferior de partida na direção dela, com a bitola, a
+    quantidade e o espaçamento do dimensionamento (a mesma largura útil: lado − 2·cobrimento − Ø). Só nos eixos da
+    própria sapata (sem `eixo_x`): no alinhamento com a viga alavanca, B e L podem trocar de direção."""
     from estructo.modelo import sapatas as sm
     from estructo.modelo.blocos import cobrimento_do_bloco
     alinhar_com_viga = eixo_x is not None
@@ -83,6 +88,11 @@ def dados_da_sapata(edificio, pavimento_id: str, sapata, base: sp_ap.SapataDados
             malhas[chave] = _malha(m, L, cob)
         elif chave.endswith("_y"):
             malhas[chave] = _malha(m, B, cob)
+    if armadura and not alinhar_com_viga:
+        for eixo in ("x", "y"):
+            arr = armadura.get(eixo)
+            if arr is not None:
+                malhas[f"inferior_{eixo}"] = sp_ap.Malha(float(arr.phi), int(arr.n), float(arr.s))
     return sp_ap.SapataDados(
         nome=sapata.nome, B=B, L=L, h=float(sapata.altura), h0=float(sapata.altura_borda) if chanfrada else None,
         cobrimento=cob, aco=aco_do_fyk(sapata.fyk),

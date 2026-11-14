@@ -75,8 +75,8 @@ def test_torcao_e_estribo_automatico(qtbot):
 
 
 def test_forma_em_l_na_calculadora(qtbot):
-    """U.10b2e: a forma em L mostra as espessuras, esconde o método e as cortantes (ainda sem cortante e torção na L)
-    e entrega ao domínio a mesma L do teste à mão (test_pilar_lance_metodo_geral: 12 φ 10)."""
+    """U.10b2e/f: a forma em L mostra as espessuras, esconde o método, mantém as cortantes e a torção (U.10b2f) e
+    entrega ao domínio a mesma L do teste à mão (test_pilar_lance_metodo_geral: 12 φ 10)."""
     from estructo_ui.janelas.calculadora_pilar import JanelaCalculadoraPilar
     j = JanelaCalculadoraPilar(perfil="TQS")
     qtbot.addWidget(j)
@@ -87,10 +87,12 @@ def test_forma_em_l_na_calculadora(qtbot):
     j.mx_base.definir_valor(10.0)
     j.my_topo.definir_valor(5.0)
     j.my_base.definir_valor(5.0)
-    j.vy.definir_valor(30.0)                 # ignorada na L (linha escondida, vai 0 ao domínio)
+    j.vy.definir_valor(30.0)                 # U.10b2f: cortante na L, pela perna vertical
     j.forma.setCurrentIndex(j.forma.findData("L"))
     d = j.dados()
-    assert (d.forma, d.esp_x, d.esp_y, d.vy) == ("L", 0.20, 0.20, 0.0)
-    assert j._form_de[j.esp_x].isRowVisible(j.esp_x) and not j._form_de[j.vy].isRowVisible(j.vy)
+    assert (d.forma, d.esp_x, d.esp_y, d.vy) == ("L", 0.20, 0.20, 30.0)
+    assert j._form_de[j.esp_x].isRowVisible(j.esp_x) and j._form_de[j.vy].isRowVisible(j.vy)
+    assert not j._form_de[j.metodo].isRowVisible(j.metodo)
     assert j.resultado is not None and j.resultado.escolha.arranjo.n_barras == 12
-    assert "pior de" in j.saida.toPlainText() and "D-301" in j.saida.toPlainText()
+    assert "pior de" in j.saida.toPlainText() and "D-303" in j.saida.toPlainText()
+    assert j.resultado.cortante_y.vsd == pytest.approx(30.0)

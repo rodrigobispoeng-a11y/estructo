@@ -329,6 +329,13 @@ combinações dados. O valor no centro converge com O(h²): com a malha padrão 
 fica cerca de 3 % acima da seção (lado da segurança); com 0,125 m, abaixo de 1 %. Perto das bordas livres de um muro
 curto a faixa difere da média (efeito de placa), e a envoltória pega o maior.
 
+Muro não integrado (S.7e2, hipótese D-360): não entra no pórtico, mas apoia o que se apoia nele. A viga sobre o topo
+ganha vínculo rígido só em Z nos pontos do topo que a malha do muro integrado teria (aviso `S7-MURO-ISOLADO`); o
+pilar que nasce no topo mantém o vínculo da base, com o muro na origem; na grelha, o mesmo apoio rígido em Z do muro
+integrado. As reações viram as cargas do cálculo isolado do muro (`esforcos_muro.cargas_no_muro_isolado`): do
+pórtico, o contrário da reação de cada vínculo do muro por caso; da grelha, pela transferência
+(`Transferencia.cargas_muros`), que não as leva ao pórtico e as conta no balanço.
+
 Escada em balanço com pilar no Início e no Fim (S.8a, K.10d2): a viga inclinada (`escadas.viga_inclinada`) é barra do
 pórtico entre os pilares, com nós no topo da seção e offset vertical (h/2)/cos α até o centroide; salto do patamar e
 ligação aos pilares por elos rígidos (o pilar ganha nó na cota da chegada). Sem divisor de torção (torção de equilíbrio,

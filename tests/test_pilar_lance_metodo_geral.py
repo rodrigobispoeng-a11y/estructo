@@ -97,7 +97,9 @@ def test_calculadora_de_pilar_em_l():
     """U.10b2e: a calculadora de pilar com a L 60 × 60 (pernas de 20), N = 1500 kN e momentos pequenos chega ao mesmo
     12 φ 10 contado à mão acima (estribo de 5 mm: d = 0,04 m). Estribos da 18.4.3 com bmín = 0,20 m (D-301):
     φt ≥ máx(5; 10/4) = 5 mm; s ≤ mín(200; 200; 12·10) = 120 mm. γn = 1 (bmín ≥ 19 cm). Na U com abas de 15 cm,
-    γn = 1,95 − 0,05·15 = 1,20 (13.2.3, Tabela 13.1). Cortante na L ainda não: Vx ≠ 0 recusa."""
+    γn = 1,95 − 0,05·15 = 1,20 (13.2.3, Tabela 13.1). U.10b2f: com Vy = 200 kN a cortante sai da perna vertical com
+    a mesma VRd2 à mão de `test_pilar_transversal_poligonal` (bw = 0,20, d = 0,56: VRd2 = 570,24 kN, que não depende
+    de N); com TSd ≠ 0 fica a pendência da Asl de torção (D-303)."""
     from estructo.pilares.calculadora import DadosPilar, calcular
     from estructo.pilares.dimensoes import verificar_dimensoes
     d = DadosPilar(forma="L", b=0.60, h=0.60, esp_x=0.20, esp_y=0.20, comprimento=3.0, le_x=3.0, le_y=3.0,
@@ -109,5 +111,9 @@ def test_calculadora_de_pilar_em_l():
     assert r.ok
     assert verificar_dimensoes(0.15, 0.25).gama_n == pytest.approx(1.20)
     from dataclasses import replace
-    with pytest.raises(ValueError, match="cortante e torção"):
-        calcular(replace(d, vx=10.0))
+    rv = calcular(replace(d, vy=200.0))
+    assert rv.transversal is not None and rv.transversal.ok and rv.ok
+    assert rv.cortante_y.vrd2 == pytest.approx(570.24, rel=1e-3) and rv.cortante_y.vsd == pytest.approx(200.0)
+    rt = calcular(replace(d, vy=200.0, t=10.0))
+    assert len(rt.transversal.combinacoes[0].torcoes) == 2
+    assert not rt.ok and any("D-303" in p for p in rt.pendencias)

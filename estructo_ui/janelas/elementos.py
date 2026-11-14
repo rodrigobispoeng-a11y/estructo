@@ -926,6 +926,13 @@ DESCRICAO_SAPATA = DescricaoObjeto("Sapata", "sapata", (
                 ajuda=AJUDA_FOLGA_SAPATA),
     Propriedade("desnivel_topo", "DFS (desnível do topo)", "Altura", NUMERO, grandeza="dimensao_secao", casas=1,
                 ajuda=AJUDA_DESNIVEL, figura="desnivel"),
+    Propriedade("tensao_admissivel", "σadm (tensão admissível)", "Solo", NUMERO, grandeza="pressao", minimo=0.0,
+                minimo_inclusivo=False, casas=1, obrigatorio=False,
+                ajuda="Tensão admissível do solo na cota de apoio (NBR 6122:2022, 7.6.2). Vazio: pressão não "
+                      "verificada (aviso SAP-03)."),
+    Propriedade("profundidade", "Df (profundidade de apoio)", "Solo", NUMERO, grandeza="comprimento", minimo=0.0,
+                casas=3, obrigatorio=False,
+                ajuda="Do terreno à base da sapata: dá o reaterro sobre as abas na pressão no solo (D-278)."),
     Propriedade("volume", "Volume de concreto", "Quantidades", CALCULADO, calcular=lambda o: o.get("volume")),
 ))
 CALCULADOS_SAPATA = ("tipo", "pilares", "volume")

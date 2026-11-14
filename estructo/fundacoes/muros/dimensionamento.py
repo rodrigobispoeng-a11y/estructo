@@ -36,6 +36,9 @@ ATENDE, NAO_ATENDE, NAO_VERIFICADO = es.ATENDE, es.NAO_ATENDE, es.NAO_VERIFICADO
 FYK_PADRAO = 500.0                       # MPa, CA-50 (o app fixa o CA-50, item 8.61 dele)
 POSICOES = dict(stem_soil="fuste_aterro", stem_free="fuste_livre", base_top="base_superior",
                 base_bottom="base_inferior", distribution="distribuicao")
+ROTULOS = {"fuste_aterro": "fuste, face do aterro", "fuste_livre": "fuste, face livre",       # P.6c8d1: avisos
+           "base_superior": "base, face superior", "base_inferior": "base, face inferior",
+           "distribuicao": "distribuição"}
 
 
 @dataclass(frozen=True)
@@ -128,8 +131,9 @@ def dimensionar_muro(edificio, muro, projeto=None, drenagem_eficaz: bool | None 
             saida.append(EtapaDimensionada(etapa.nome, tuple(r["checks"]), r["estado"], tuple(r.get("avisos", ())), s))
     except ValueError as erro:
         return ResultadoDimensionamento(erro=str(erro))
-    avisos = tuple(f"{p}: nenhuma bitola disponível atende; ficou a maior (ver as verificações)" for p in sorted(sem_opcao))
-    avisos += tuple(f"{POSICOES[p]}: Ø {env[p]['diameter']:g} mm fora das bitolas disponíveis do escritório"
+    avisos = tuple(f"{ROTULOS.get(p, p)}: nenhuma bitola disponível atende; ficou a maior (ver as verificações)"
+                   for p in sorted(sem_opcao))
+    avisos += tuple(f"{ROTULOS[POSICOES[p]]}: Ø {env[p]['diameter']:g} mm fora das bitolas disponíveis do escritório"
                    for p in REINFORCEMENT_POSITIONS if env[p]["diameter"] not in disponiveis)
     return ResultadoDimensionamento(_arranjo_do_modelo(env), tuple(saida), avisos,
                                     hipoteses=es.hipoteses(muro, drenagem_eficaz))

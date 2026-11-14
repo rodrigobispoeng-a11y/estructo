@@ -747,8 +747,10 @@ dos apps da família como referência de aceite. Só DXF até o ADR da bibliotec
     - [x] P.6c8b Flexão e cortante do fuste, da ponta e do talão (NBR 6118) e As por face → arranjo pelas bitolas do
       critério `bitolas_disponiveis`, com o motor do MuroCalc (esforcos, armadura, dimensionamento)
     - [x] P.6c8c Dados que o P.6c7 não modela: inclinação do aterro β, solo à frente e passivo e drenagem (D-279)
-    - [ ] P.6c8c2 Camadas do aterro no muro (tabela no painel; o motor já as aceita, `soil.layers` do MuroCalc)
-    - [ ] P.6c8d Janela "Calcular muro", avisos na Central e o arranjo levado ao detalhamento do muro (P.6c3/P.6c4)
+    - [x] P.6c8c2 Camadas do aterro no muro (tabela no painel; o motor já as aceita, `soil.layers` do MuroCalc)
+    - [x] P.6c8d Janela "Calcular muro", avisos na Central e o arranjo levado ao detalhamento do muro (P.6c3/P.6c4)
+      - [x] P.6c8d1 Janela "Calcular muro" (Geotecnia › Contenções) e avisos MUR-01 a MUR-10 da Central
+      - [x] P.6c8d2 O arranjo do cálculo levado aos dados do detalhamento (`aplicacoes.do_modelo.dados_do_muro`)
   - [ ] P.6c9 Muro integrado no modelo global (D-270), com a frente de Análise: o muro entra no pórtico e na grelha
     (ligação muro-estrutura por ADR) e recebe os esforços de vigas, pilares e lajes apoiados nele; o dimensionamento
     soma esses esforços ao empuxo

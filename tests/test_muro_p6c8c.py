@@ -119,7 +119,7 @@ def test_painel_do_muro(janela_planta):
     assert janela._executar_dominio(cmd.criar(ed, m1, tipo.id))
     grupos = {p.chave: p.grupo for p in jel.DESCRICAO_MURO.propriedades}
     assert {c for c, g in grupos.items() if g == "Aterro, frente e drenagem"} == {
-        "inclinacao_aterro", "solo_frente", "passivo", "drenagem_eficaz"}
+        "inclinacao_aterro", "solo_frente", "passivo", "drenagem_eficaz", "camadas"}   # + camadas (P.6c8c2)
     janela._ao_clicar_no_3d(m1.id, False)
     janela._aplicar_propriedades({"inclinacao_aterro": math.radians(10.0), "passivo": True, "drenagem_eficaz": True,
                                   "solo_frente": 0.5})

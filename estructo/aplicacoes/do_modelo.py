@@ -1,5 +1,6 @@
 """P.6i3c: dados das aplicações de sapata (P.6a3b) e de viga alavanca (P.6a4d2c) a partir dos elementos lançados no
-modelo. A forma, os pilares, as alturas, o cobrimento, o fck e o aço vêm do modelo; o arranjo das barras vem de `base`
+modelo; P.6c8d2: os do muro de arrimo (P.6c3), com o arranjo do cálculo
+(D-270). A forma, os pilares, as alturas, o cobrimento, o fck e o aço vêm do modelo; o arranjo das barras vem de `base`
 (bitola e espaçamento, com a quantidade refeita para cobrir a medida nova) ou, na malha inferior, do dimensionamento
 quando houver (P.6i3d5c, `armadura`). Sem Qt.
 
@@ -183,3 +184,21 @@ def dados_da_viga_alavanca(edificio, pavimento, va, base: av.AlavancaDados,
     d2 = (dados_da_sapata(edificio, pavimento.id, s2, base_sapata2, eixo_x=d) if s2 is not None and base_sapata2
           else None)
     return dados, d2
+
+
+def dados_do_muro(muro, resultado):
+    """P.6c8d2 (D-270): dados do detalhamento do muro (`aplicacoes.muro.MuroDados`) com o arranjo do cálculo
+    (`fundacoes.muros.central.ResultadoMuro`, a envoltória das etapas) e os materiais com que ele foi calculado (fck,
+    cobrimentos na face do solo e na livre, γc e γs; CA-50), lidos do próprio resultado, nunca do edifício atual.
+    Cópias: o detalhamento não muda o muro nem o resultado. Sem cálculo válido (ausente, com erro ou sem arranjo) é
+    recusado: o arranjo não é dado do modelador."""
+    import copy
+
+    from estructo.aplicacoes import muro as am
+    dim = None if resultado is None or resultado.erro is not None else resultado.dimensionamento
+    if dim is None or dim.arranjo is None or not dim.etapas:
+        raise ValueError(f"{muro.nome}: sem cálculo válido do muro; calcule-o antes de detalhar (Calcular muro)")
+    mat = dim.etapas[0].trecho["materials"]           # os mesmos em todas as etapas (`dimensionamento._materiais`)
+    return am.MuroDados(copy.deepcopy(muro), copy.deepcopy(dim.arranjo), float(mat["fck"]), float(mat["cover_soil"]),
+                        float(mat["cover_free"]), aco="CA-50", gama_c=float(mat["gamma_c"]),
+                        gama_s=float(mat["gamma_s"]))

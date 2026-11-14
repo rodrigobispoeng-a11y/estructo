@@ -45,7 +45,7 @@ from estructo_ui.janelas import elementos as jel
 from estructo_ui import volumetria as vol_ui
 from estructo_ui.inspector import Inspector
 from estructo_ui.navegador import (
-    ANOTACOES, COMPATIBILIZACAO, LISTA_EMISSAO, PASTAS_DE_REVISAO, PASTAS_DO_EDIFICIO, PASTAS_DO_PAVIMENTO, Alvo, EditorEmConstrucao, PainelItens,
+    ANOTACOES, COMPATIBILIZACAO, EDITOR_FOLHAS, LISTA_EMISSAO, PASTAS_DE_REVISAO, PASTAS_DO_EDIFICIO, PASTAS_DO_PAVIMENTO, Alvo, EditorEmConstrucao, PainelItens,
     VistaPrincipal, alvo_do_item, disciplina_do_alvo, etapa_da_pasta, produtos_da_pasta,
 )
 from estructo.modelo import biblioteca
@@ -2791,6 +2791,9 @@ class JanelaPrincipal(QMainWindow):
             aba = self.abas_centrais.widget(i)
             if isinstance(aba, EditorEmConstrucao):
                 aba.aplicar_diferenca(diferenca)
+        if any(e.tipo in ("VistaFolha", "DocumentoDesenho")
+               for e in (*diferenca.criados, *diferenca.apagados, *diferenca.alterados)):
+            self.redesenhar_folhas()          # P.7c: desfazer e refazer das vistas e dos documentos
         self._atualizar_marcadores(self._memo_consistencia)
 
     def editar_estilos_3d(self, vista=None) -> None:
@@ -4995,6 +4998,9 @@ class JanelaPrincipal(QMainWindow):
                 dado = itens[0].data() if itens else None
                 self.editar_edificio(dado[1] if isinstance(dado, tuple) and len(dado) > 1 else None)
             return
+        if alvo.editor == EDITOR_FOLHAS and self.abrir_folha() is not None:   # P.7c: o editor de folhas
+            self.trocar_etapa(alvo.etapa)
+            return
         for i in range(1, self.abas_centrais.count()):
             aba = self.abas_centrais.widget(i)
             if isinstance(aba, EditorEmConstrucao) and _mesmo_editor(aba.alvo, alvo):
@@ -5024,6 +5030,55 @@ class JanelaPrincipal(QMainWindow):
         local = f" ({alvo.local})" if alvo.local else ""
         mensagem = f"{alvo.editor}{local}: em construção"
         self.lista_comandos.addItem(mensagem)   # a própria aba avisa; a barra de estado fica livre
+
+    def abrir_folha(self, edificio_id: str | None = None, folha_id: str | None = None):
+        """P.7c: a folha (a do nó selecionado na árvore, se nenhuma for dada) na aba do editor de folhas, uma aba por
+        folha. As vistas mudam pelos comandos de domínio, no desfazer da janela. Devolve a aba (None sem folha)."""
+        from estructo_ui.folha.vista_folha import AbaFolha
+        if self.projeto is None:
+            return None
+        if folha_id is None:
+            itens = [self.modelo_arvore.itemFromIndex(i) for i in self.arvore.selectionModel().selectedIndexes()]
+            dado = itens[0].data() if itens else None
+            if not (isinstance(dado, tuple) and dado and dado[0] == "folha"):
+                return None
+            edificio_id, folha_id = dado[1], dado[3]
+        edificio = next((e for e in self.projeto.edificios if e.id == edificio_id), None)
+        folha = next((f for f in edificio.folhas if f.id == folha_id), None) if edificio is not None else None
+        if folha is None:
+            return None
+        for i in range(1, self.abas_centrais.count()):
+            aba = self.abas_centrais.widget(i)
+            if isinstance(aba, AbaFolha) and aba.folha_id == folha_id:
+                self.abas_centrais.setCurrentIndex(i)
+                return aba
+        aba = AbaFolha(self.projeto, edificio, folha_id, self._executar_dominio)
+        aba.vista.abrirDocumento.connect(lambda doc_id, e=edificio: self.abrir_documento_do_projeto(e, doc_id))
+        indice = self.abas_centrais.addTab(aba, f"Folha • {folha.titulo or '(sem título)'}")
+        self.abas_centrais.setTabToolTip(indice, f"{EDITOR_FOLHAS} • {folha.formato} • {folha.status}")
+        self.abas_centrais.setCurrentIndex(indice)
+        return aba
+
+    def abrir_documento_do_projeto(self, edificio, documento_id: str):
+        """P.7c: duplo clique numa vista da folha abre o documento numa janela do editor gráfico; OK grava a edição
+        no projeto por um comando (desfazer da janela) e as folhas que mostram o documento se redesenham."""
+        from estructo_ui.folha.editor_documento import JanelaDocumentoProjeto
+        doc = next((d for d in edificio.documentos if d.id == documento_id), None)
+        if doc is None:
+            return None
+        janela = JanelaDocumentoProjeto(doc, self)
+        if janela.exec() and janela.alterado():
+            from estructo.modelo import comandos as cm
+            self._executar_dominio(cm.alterar(edificio, doc.id, objetos=janela.documento().objetos))
+            self.redesenhar_folhas()
+        return janela
+
+    def redesenhar_folhas(self) -> None:
+        from estructo_ui.folha.vista_folha import AbaFolha
+        for i in range(1, self.abas_centrais.count()):
+            aba = self.abas_centrais.widget(i)
+            if isinstance(aba, AbaFolha):
+                aba.vista.redesenhar()
 
     def fechar_editor(self, indice: int) -> None:
         if indice > 0:

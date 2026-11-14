@@ -798,6 +798,10 @@ dos apps da família como referência de aceite. Só DXF até o ADR da bibliotec
     documentos do detalhamento no projeto, com comandos e desfazer
   - [x] P.7b Carimbo por campos (provisório, D-14), «folha n de N», código pela nomenclatura, escala «indicada»
   - [ ] P.7c Editor de folhas: aplicação `prancha`, arrastar detalhe para a folha, mover vista, duplo clique abre o detalhe
+    - [x] P.7c1 Aba da folha (duplo clique na folha da árvore): papel, moldura, carimbo, áreas reservadas e vistas vivas;
+      inserir documento do projeto, selecionar, arrastar, escala da vista, Delete, avisos; duplo clique abre o documento
+    - [ ] P.7c2 Arrastar o detalhe da árvore para a folha (com os nós de detalhes da P.7i); textos, cotas e tabelas do
+      documento na vista (com a saída da P.7f)
   - [ ] P.7d Relação e resumo do aço da prancha a partir dos detalhes nela
   - [ ] P.7e Montagem automática pelos critérios da D.2O.3 (empacotamento, ordenação, caderno)
   - [ ] P.7f Saída da folha: DXF multiescala e PDF vetorial

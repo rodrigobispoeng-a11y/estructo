@@ -7,7 +7,10 @@ c1 = 0,030 + 0,005 + 0,005 = 0,040 m. fcd = 21 428,57 kPa, αv2 = 1 − 30/250 =
 import pytest
 
 from estructo.pilares.transversal import SolicitacaoTransversal, estribo_do_lance
-from estructo.pilares.transversal_poligonal import geometria_transversal, transversal_poligonal
+from estructo.pilares.transversal_poligonal import (
+    geometria_transversal,
+    transversal_poligonal,
+)
 
 REL = 1e-3
 

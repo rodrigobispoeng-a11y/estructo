@@ -188,10 +188,20 @@ def _calcular_poligonal(d: DadosPilar) -> ResultadoPilar:
     é descontada do arranjo: com TSd ≠ 0 fica a pendência da 17.7.1.2."""
     from dataclasses import replace
 
-    from estructo.pilares.arranjo_poligonal import menor_arranjo_poligonal, menor_espessura
+    from estructo.pilares.arranjo_poligonal import (
+        menor_arranjo_poligonal,
+        menor_espessura,
+    )
     from estructo.pilares.dimensoes import verificar_dimensoes
-    from estructo.pilares.transversal import estribo_18_4_3, estribo_do_lance, solicitacoes_transversais
-    from estructo.pilares.transversal_poligonal import geometria_transversal, transversal_poligonal
+    from estructo.pilares.transversal import (
+        estribo_18_4_3,
+        estribo_do_lance,
+        solicitacoes_transversais,
+    )
+    from estructo.pilares.transversal_poligonal import (
+        geometria_transversal,
+        transversal_poligonal,
+    )
 
     lance, esf = lance_e_esforcos(d)
     sec = lance.secao

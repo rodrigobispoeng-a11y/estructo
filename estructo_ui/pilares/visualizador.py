@@ -24,8 +24,10 @@ from estructo_ui.pilares.secao_tensoes import DeformadaGrafico, SecaoTensoes
 from estructo_ui.pilares.superficie3d import Vista3DInteracao
 from estructo_ui.tema import CORES
 
-CAMADAS = (("superficie", "Superfície de interação"), ("malha", "Meridianos e paralelos"),
-           ("pontos", "Combinações"), ("setas", "Setas da 2ª ordem"), ("plano", "Curva Mx-My no N escolhido"))
+CAMADAS = (("superficie", "Superfície de interação"), ("malha", "Malha da superfície"),
+           ("pontos", "Combinações"), ("setas", "Setas da 2ª ordem"), ("plano", "Plano Mx-My no N escolhido"),
+           ("plano_nmx", "Plano N-Mx (só na combinação)"), ("plano_nmy", "Plano N-My (só na combinação)"))
+MODOS_3D = (("envoltoria", "Envoltória (cores por N)"), ("combinacao", "Combinação (planos de corte)"))
 UNIDADES = {"tf": (1.0 / KN_POR_TF, "tf", "tf·m"), "kN": (1.0, "kN", "kN·m")}
 AVISO_TQS = "Resultado ainda não comparado com o TQS (paridade no U.8 e no gate G10P)."
 
@@ -82,10 +84,15 @@ class VisualizadorInteracao(QWidget):
         col.addWidget(grupo)
         grupo_c = QGroupBox("Camadas do 3D")
         cc = QVBoxLayout(grupo_c)
+        self.modo_3d = QComboBox()
+        for k, rot in MODOS_3D:
+            self.modo_3d.addItem(rot, k)
+        self.modo_3d.currentIndexChanged.connect(self._camadas_mudaram)
+        cc.addWidget(self.modo_3d)
         self.camadas: dict[str, QCheckBox] = {}
         for k, rot in CAMADAS:
             cb = QCheckBox(rot)
-            cb.setChecked(True)
+            cb.setChecked(k not in ("plano_nmx", "plano_nmy"))
             cb.toggled.connect(self._camadas_mudaram)
             cc.addWidget(cb)
             self.camadas[k] = cb
@@ -228,6 +235,7 @@ class VisualizadorInteracao(QWidget):
 
     def _camadas_mudaram(self) -> None:
         self.vista3d.camadas = {k for k, cb in self.camadas.items() if cb.isChecked()}
+        self.vista3d.modo = self.modo_3d.currentData()
         self.vista3d.redesenhar()
 
 

@@ -65,12 +65,20 @@ def _peca(p) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
     t += [(n + a, n + b, n + c) for a, b, c in tampa]  # topo
     ares = []
     inicio = 0
-    for anel in aneis:
+    # P.14b: sólido sob a capa (nervuras, vazios): sem o anel de cima e sem as verticais internas, que chegam ao fundo
+    # da capa e apareceriam através dela em vista rasante; ficam o anel de baixo e as verticais do contorno da laje
+    coberto = getattr(p, "topo_coberto", False)
+    for k, anel in enumerate(aneis):
         m = len(anel)
+        verticais = not coberto or (k == 0 and p.tipo == "Laje")
         for i in range(m):
             a, b = inicio + i, inicio + (i + 1) % m
             t += [(a, b, b + n), (a, b + n, a + n)]
-            ares += [(a, b), (a + n, b + n), (a, a + n)]
+            ares.append((a, b))
+            if not coberto:
+                ares.append((a + n, b + n))
+            if verticais:
+                ares.append((a, a + n))
         inicio += m
     return v, np.asarray(t, dtype=np.int64).reshape(-1, 3), np.asarray(ares, dtype=np.int64).reshape(-1, 2)
 

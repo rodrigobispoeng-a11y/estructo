@@ -22,7 +22,7 @@ Computational Geometry in C, 2ª ed., seção 1.3); volume e centroide de prisma
 from __future__ import annotations
 
 import math
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, field, replace
 from typing import Sequence
 
 from estructo.geometria import poligonos as pg
@@ -48,6 +48,9 @@ class Prisma:
     z0: float = 0.0
     z1: float = 0.0
     simplificado: bool = True     # sem recorte nos encontros (ADR-0006)
+    # P.14b: topo sempre coberto por outro sólido (nervuras e vazios sob a capa): a vista não desenha o anel de cima,
+    # que atravessaria a capa fina em vista rasante (as faces vão para trás pelo deslocamento do renderer)
+    topo_coberto: bool = field(default=False, kw_only=True)
 
     @property
     def altura(self) -> float:
@@ -673,7 +676,7 @@ def solidos_dos_enchimentos(edificio, laje, pavimento_id: str) -> list[Prisma]:
         tipo = tipo_do_enchimento(lj)
         for c in en.cubetas_da_laje(lj):
             saida.append(Prisma(f"{c.ident}:{pavimento_id}:{inst.indice}", c.ident, tipo, pavimento_id, inst.indice,
-                                _anti_horario(c.contorno), (), z0, z1))
+                                _anti_horario(c.contorno), (), z0, z1, topo_coberto=True))
     return saida
 
 
@@ -696,7 +699,7 @@ def solidos_da_laje_na_vista(edificio, laje, pavimento_id: str, aberturas: Seque
         saida.append(replace(p, z0=capa))
         for k, (contorno, furos) in enumerate(_uniao_menos(p.contorno, p.furos, dela), start=1):
             saida.append(replace(p, id=f"{p.id}:nervuras:{k}", contorno=_anti_horario(contorno),
-                                 furos=tuple(_anti_horario(f) for f in furos), z1=capa))
+                                 furos=tuple(_anti_horario(f) for f in furos), z1=capa, topo_coberto=True))
     return saida + vazios
 
 

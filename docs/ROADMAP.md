@@ -806,7 +806,7 @@ dos apps da família como referência de aceite. Só DXF até o ADR da bibliotec
       documento na vista (com a saída da P.7f)
   - [x] P.7d Relação e resumo do aço da prancha a partir dos detalhes nela
   - [x] P.7e Montagem automática pelos critérios da D.2O.3 (empacotamento, ordenação, caderno)
-  - [ ] P.7f Saída da folha: DXF multiescala e PDF vetorial
+  - [x] P.7f Saída da folha: DXF multiescala e PDF vetorial
   - [ ] P.7g Estado «atualizar detalhamento» (sinal vermelho) das folhas de fôrmas e de armaduras quando o modelador ou
     um detalhe muda; ao atualizar e confirmar, revisão automática com os elementos alterados (G.7; DOC-20, DOC-21)
   - [ ] P.7i Árvore do edifício: detalhes de armadura em pastas por pavimento e categoria, com miniaturas; duplo clique

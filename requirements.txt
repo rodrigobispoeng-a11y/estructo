@@ -13,3 +13,5 @@ scipy==1.18.1
 pyqtgraph==0.13.7
 # Servidor MCP para controle por IA (ADR-0008, aceito em 12/11/2026); MIT, dependências permissivas (LICENCAS.md)
 mcp==2.3.0
+# PDF vetorial da folha (P.7f, 14/11/2026); BSD, dependências pillow (MIT-CMU/HPND) e charset-normalizer (MIT)
+reportlab==5.0.1

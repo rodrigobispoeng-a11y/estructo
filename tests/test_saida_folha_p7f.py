@@ -1,0 +1,73 @@
+"""P.7f: saída da folha em DXF multiescala e PDF vetorial.
+
+Oráculo à mão: documento 2 × 1 m a 1:50 na folha A1 entra com a origem (0, 0) em (25, 564) mm; no DXF da folha ele é
+um bloco em mm do modelo (a linha vai de (0, 0) a (2000, 1000)) inserido com escala 1/50 = 0,02 no ponto
+(25 − 0 × 1000 × 0,02, 564 − 0) = (25, 564), de modo que a linha cai de (25, 564) a (65, 584) mm no papel. Página do
+PDF: 841 × 594 mm = 841 × 72 / 25,4 = 2383,94 pt por 594 × 72 / 25,4 = 1683,78 pt.
+"""
+from __future__ import annotations
+
+import re
+
+import pytest
+
+from estructo.desenho import folha as fl
+from estructo.desenho import saida_folha as sf
+from tests.test_folha_p7a import _doc, _projeto
+
+
+def _folha_com_vista(recorte=()):
+    projeto, ed, folha, hist = _projeto()
+    s1 = _doc("S1")
+    hist.executar(fl.documento_no_projeto(ed, s1))
+    hist.executar(fl.inserir_vista(ed, folha.id, s1.id))
+    if recorte:
+        hist.executar(fl.alterar_vista(ed, ed.vistas_folha[0].id, recorte=recorte))
+    return projeto, ed, folha
+
+
+def test_dxf_da_folha_multiescala(tmp_path):
+    projeto, ed, folha = _folha_com_vista()
+    dxf = sf.exportar_dxf(projeto, ed, folha, tmp_path / "f.dxf")
+    assert dxf.header["$INSUNITS"] == 4
+    msp = dxf.modelspace()
+    ins = msp.query("INSERT")
+    assert len(ins) == 1
+    i = ins[0]
+    assert (i.dxf.xscale, i.dxf.yscale) == pytest.approx((0.02, 0.02))
+    assert tuple(i.dxf.insert)[:2] == pytest.approx((25.0, 564.0))
+    linha = [e for e in dxf.blocks.get(i.dxf.name) if e.dxftype() == "LINE"][0]
+    assert tuple(linha.dxf.end)[:2] == pytest.approx((2000.0, 1000.0))
+    fim = i.matrix44().transform(linha.dxf.end)
+    assert (fim.x, fim.y) == pytest.approx((65.0, 584.0))
+    textos = {t.dxf.text for t in msp.query("TEXT")}
+    assert {"EST-GER-01", "1/1"} <= textos
+    camadas = {e.dxf.layer for e in msp}
+    assert {sf.CAMADA_MOLDURA, sf.CAMADA_CARIMBO} <= camadas
+    molduras = [e for e in msp.query("LWPOLYLINE") if e.dxf.layer == sf.CAMADA_MOLDURA]
+    caixas = sorted(tuple(round(v, 6) for v in (min(p[0] for p in e.get_points()), min(p[1] for p in e.get_points()),
+                                                 max(p[0] for p in e.get_points()), max(p[1] for p in e.get_points())))
+                    for e in molduras)
+    assert caixas == [(0.0, 0.0, 841.0, 594.0), (25.0, 10.0, 831.0, 584.0)]
+
+
+def test_recorte_vira_xclip(tmp_path):
+    from ezdxf import xclip
+    projeto, ed, folha = _folha_com_vista(recorte=(0.0, 0.0, 1.0, 1.0))
+    dxf = sf.dxf_da_folha(projeto, ed, folha)
+    i = dxf.modelspace().query("INSERT")[0]
+    c = xclip.XClip(i)
+    assert c.has_clipping_path
+    assert [tuple(p) for p in c.get_block_clipping_path().vertices] == [(0, 0), (1000, 0), (1000, 1000), (0, 1000)]
+
+
+def test_pdf_vetorial_do_tamanho_do_papel(tmp_path):
+    projeto, ed, folha = _folha_com_vista()
+    caminho = tmp_path / "f.pdf"
+    sf.exportar_pdf(projeto, ed, folha, caminho)
+    dados = caminho.read_bytes()
+    assert dados.startswith(b"%PDF")
+    caixa = re.search(rb"/MediaBox\s*\[\s*0 0 ([\d.]+) ([\d.]+)\s*\]", dados)
+    assert caixa and float(caixa.group(1)) == pytest.approx(2383.94, abs=0.01)
+    assert float(caixa.group(2)) == pytest.approx(1683.78, abs=0.01)
+    assert b"/Subtype /Image" not in dados               # nada rasterizado

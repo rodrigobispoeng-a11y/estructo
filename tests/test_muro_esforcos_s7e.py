@@ -155,3 +155,33 @@ def test_muro_em_l_separa_os_trechos():
     for k in (0, 1):
         assert min(e.s[0] for e in por[k]) == pytest.approx(0.0, abs=0.15)
         assert max(e.s[1] for e in por[k]) == pytest.approx(4.0, abs=0.15)
+
+
+@pytest.mark.parametrize("lado", ["Direito", "Esquerdo"])
+def test_muro_em_l_com_base_trecho_pela_malha_e_simetria(lado):
+    """Muro em L de (0; 0) a (4; 0) a (4; 4), base sobre o solo (aterro à direita: talão do lado de fora do vértice).
+    Cada casca vai ao trecho em que a malha a montou (antes, as cascas da base junto ao vértice iam ao prolongamento do
+    outro trecho, com s além de 4 e a direção da seção errada), e s fica entre 0 e 4. O L é simétrico pela reta x + y = 4 (a reflexão leva um trecho no outro, com o aterro do
+    mesmo lado), então a envoltória do empuxo por fileira é a mesma nos dois trechos."""
+    ed = Edificio("M", "Residencial", pavimentos=[Pavimento("Subsolo", 0.0, 3.0, "Subsolo")])
+    ed.empuxo = Empuxo(metodo="Rankine", gama=18.0, gama_sat=20.0, phi=math.radians(30.0), coesao=0.0,
+                       delta=math.radians(20.0), sobrecarga=10.0, nivel_agua=None)
+    m = mu.Muro(nome="M1", pontos=[(0.0, 0.0), (4.0, 0.0), (4.0, 4.0)], altura=H, altura_base=0.4, largura_base=2.0,
+                ponta=0.3, espessura_topo=0.2, espessura_base=0.2, integrado=True, tensao_admissivel=200.0,
+                lado_aterro=lado)
+    ed.pavimentos[0].muros.append(m)
+    proj = Projeto(edificios=[ed])
+    proj.criterios.append(Criterio("muros_malha_tamanho", 0.25, "edifício", ed.id))
+    snap = cargas.carregar_portico(proj, ed, portico.gerar(proj, ed))
+    assert snap.erros == []
+    es = esm.esforcos_do_muro(snap, ss.resolver_snapshot(snap, "Empuxo").cascas, m)
+    for e in es:
+        assert 0.0 <= e.s[0] <= e.s[1] <= 4.0
+    assert len([e for e in es if e.trecho == 0]) == len([e for e in es if e.trecho == 1])
+    env = {(x.parte, x.trecho, x.intervalo): x for x in esm.envoltoria([es])}
+    for (parte, k, iv), x in env.items():
+        if k == 0:
+            y = env[(parte, 1, iv)]
+            assert x.m == pytest.approx(y.m, abs=1e-6)
+            assert x.v == pytest.approx(y.v, abs=1e-6)
+            assert x.n == pytest.approx(y.n, abs=1e-6)

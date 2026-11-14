@@ -51,20 +51,31 @@ class EsforcoMuro:
     v: float
 
 
-def _trecho_e_abscissas(trechos, pontos):
-    """(trecho mais próximo do centro dos pontos, (s mínimo, s máximo) das projeções dos pontos nele)."""
+def _trecho_e_abscissas(muro, x_secao, pontos):
+    """(trecho, (s mínimo, s máximo)) da casca de nós `pontos` (planta): o trecho da paralela à linha lançada na
+    abscissa x_secao da seção (a superfície média do fuste, ou o meio da faixa da base) que contém o centro dela, como
+    a malha a monta (`muro_casca.malha_do_muro`: esquadria nos vértices). s é a fração ao longo desse trecho da
+    paralela vezes o comprimento do trecho lançado, entre 0 e o comprimento dele."""
+    par = mu.paralela(muro.pontos, mu.deslocamento_esquerda(muro, x_secao))
+    trechos = mu._trechos(muro.pontos)
     c = (sum(p[0] for p in pontos) / len(pontos), sum(p[1] for p in pontos) / len(pontos))
-    melhor = None
-    for k, (a, b) in enumerate(trechos):
+
+    def projecao(p, a, b):
         d = (b[0] - a[0], b[1] - a[1])
-        L = math.hypot(*d)
-        u = (d[0] / L, d[1] / L)
-        s = (c[0] - a[0]) * u[0] + (c[1] - a[1]) * u[1]
-        dist = abs((c[0] - a[0]) * u[1] - (c[1] - a[1]) * u[0]) + max(0.0, -s, s - L)
-        if melhor is None or dist < melhor[0] - 1e-12:
-            melhor = (dist, k, a, u)
-    _d, k, a, u = melhor
-    ss = [(p[0] - a[0]) * u[0] + (p[1] - a[1]) * u[1] for p in pontos]
+        L2 = d[0] * d[0] + d[1] * d[1]
+        return ((p[0] - a[0]) * d[0] + (p[1] - a[1]) * d[1]) / L2
+
+    melhor = None
+    for k, (a, b) in enumerate(zip(par, par[1:])):
+        f = projecao(c, a, b)
+        fc = min(1.0, max(0.0, f))
+        q = (a[0] + fc * (b[0] - a[0]), a[1] + fc * (b[1] - a[1]))
+        dist = math.dist(q, c)
+        if melhor is None or dist < melhor[0] - 1e-9:
+            melhor = (dist, k, a, b)
+    _d, k, a, b = melhor
+    L = math.dist(*trechos[k])
+    ss = [min(1.0, max(0.0, projecao(p, a, b))) * L for p in pontos]
     return k, (ct.arred(min(ss)), ct.arred(max(ss)))
 
 
@@ -85,6 +96,7 @@ def esforcos_do_muro(snap: ct.AnalysisSnapshot, cascas: dict[str, tuple[float, .
     if not trechos:
         return []
     sentido = 1.0 if muro.lado_aterro == "Esquerdo" else -1.0          # x da seção cresce da ponta para o talão
+    xm = float(muro.ponta) + (float(muro.espessura_base) + float(muro.espessura_topo)) / 4.0     # como a malha
     nos = {n.id: (n.x, n.y, n.z) for n in snap.nos}
     saida = []
     for c in snap.cascas:
@@ -97,17 +109,21 @@ def esforcos_do_muro(snap: ct.AnalysisSnapshot, cascas: dict[str, tuple[float, .
             raise ValueError(f"casca {c.id} do muro {muro.nome} sem resultado")
         x = np.array([nos[n] for n in c.nos], float)
         eixos = cs.eixos(x)
-        k, s = _trecho_e_abscissas(trechos, [tuple(p[:2]) for p in x])
+        x_secao = xm if c.trabalho == "muro_fuste" else sum(o.intervalo) / 2.0
+        k, s = _trecho_e_abscissas(muro, x_secao, [tuple(p[:2]) for p in x])
+        a, b = trechos[k]
+        L = math.dist(a, b)
+        ponta_talao = sentido * np.array([-(b[1] - a[1]) / L, (b[0] - a[0]) / L, 0.0])   # normal à esquerda × sentido
         if c.trabalho == "muro_fuste":
             t = np.array([0.0, 0.0, 1.0])
             nn, mm, qq = _na_direcao(cascas[c.id], eixos, t)
+            if float(np.dot(eixos[2], ponta_talao)) > 0.0:   # e3 do aterro (talão) para o lado livre (`malha_do_muro`)
+                mm, qq = -mm, -qq
             # e3 vai do aterro para o lado livre: o momento que traciona a face do aterro (−e3) é −m_tt; a parte de
             # cima tem a face cortada de normal −t, onde a casca dá −q_t·e3: a força do aterro nela é +q_t·e3
             parte, m, v = "fuste", -mm, qq
         else:
-            a, b = trechos[k]
-            L = math.dist(a, b)
-            t = sentido * np.array([-(b[1] - a[1]) / L, (b[0] - a[0]) / L, 0.0])      # normal à esquerda × sentido
+            t = ponta_talao
             nn, mm, qq = _na_direcao(cascas[c.id], eixos, t)
             if eixos[2][2] < 0.0:                                     # a base tem e3 para cima (`malha_do_muro`)
                 mm, qq = -mm, -qq

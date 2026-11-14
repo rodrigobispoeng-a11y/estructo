@@ -738,7 +738,7 @@ dos apps da família como referência de aceite. Só DXF até o ADR da bibliotec
     pela laje só vale no integrado). Vale para o muro não integrado (isolado, sem afetar o pórtico) e é a base do integrado
     - [x] P.6c8a Estabilidade do muro lançado (tombamento, deslizamento, e/B e tensão na base) por etapa, pelo motor do
       MuroCalc copiado em `estructo/fundacoes/muros/motor` com os testes dele; FS e e/B nos critérios; D-279 (drenagem)
-    - [ ] P.6c8b Flexão e cortante do fuste, da ponta e do talão (NBR 6118) e As por face → arranjo pelas bitolas do
+    - [x] P.6c8b Flexão e cortante do fuste, da ponta e do talão (NBR 6118) e As por face → arranjo pelas bitolas do
       critério `bitolas_disponiveis`, com o motor do MuroCalc (esforcos, armadura, dimensionamento)
     - [ ] P.6c8c Dados que o P.6c7 não modela: inclinação do aterro β, solo à frente e passivo, camadas e drenagem
     - [ ] P.6c8d Janela "Calcular muro", avisos na Central e o arranjo levado ao detalhamento do muro (P.6c3/P.6c4)

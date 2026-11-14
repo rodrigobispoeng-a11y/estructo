@@ -11,11 +11,12 @@ from PySide6.QtGui import QColor, QPainter, QPainterPath, QPen, QPixmap
 from estructo_ui.tema import CORES
 
 AZUL_FERRO = "#0040FF"                # ACI 160 (critério cor_ferro), como na folha
+COR_VERIFICADO = "#2E7D32"            # P.7j: o símbolo verde do detalhe verificado
 _CACHE: dict = {}
 
 
 def _chave(doc, tamanho: int, escuro: bool):
-    return (doc.id, doc.revisao, len(doc.objetos), tamanho, escuro)
+    return (doc.id, doc.revisao, len(doc.objetos), getattr(doc, "verificacao", ""), tamanho, escuro)
 
 
 def _geometria(doc):
@@ -76,9 +77,26 @@ def miniatura_do_documento(doc, tamanho: int = 72, escuro: bool = False) -> QPix
                 if g.fechada:
                     caminho.closeSubpath()
                 p.drawPath(caminho)
+    if getattr(doc, "verificacao", "") == "Verificada":
+        _cadeado(p, t)
     p.end()
     _CACHE[chave] = imagem
     return imagem
+
+
+def _cadeado(p: QPainter, t: float) -> None:
+    """P.7j (DOC-22): o cadeado verde no canto da miniatura do detalhe verificado, contra edição acidental."""
+    lado = max(10.0, t * 0.24)
+    x, y = t - lado - 2, t - lado - 2
+    p.setPen(QPen(QColor("#FFFFFF"), 1))
+    p.setBrush(QColor(COR_VERIFICADO))
+    p.drawRoundedRect(QRectF(x, y, lado, lado), 2, 2)
+    corpo = QRectF(x + lado * 0.22, y + lado * 0.46, lado * 0.56, lado * 0.40)
+    p.setPen(QPen(QColor("#FFFFFF"), max(1.0, lado * 0.09)))
+    p.setBrush(QColor("#FFFFFF"))
+    p.drawRect(corpo)
+    p.setBrush(QColor(0, 0, 0, 0))
+    p.drawArc(QRectF(x + lado * 0.30, y + lado * 0.16, lado * 0.40, lado * 0.50), 0, 180 * 16)
 
 
 def miniatura_do_alvo(edificios, alvo, tamanho: int, escuro: bool) -> QPixmap | None:

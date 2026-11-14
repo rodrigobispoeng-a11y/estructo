@@ -818,8 +818,10 @@ dos apps da família como referência de aceite. Só DXF até o ADR da bibliotec
     (`DocumentoDesenho.pavimento_id`; vigas, lajes e punção no pavimento, pilares, fundações e muros no edifício; miniatura
     do próprio desenho; sapata e viga alavanca abrem na janela da aplicação com «Gravar no projeto». A geração pelo
     processamento global e o editor de cada elemento com Verificar ficam para a P.7j e as frentes de cada elemento)
-  - [ ] P.7j Botão Verificar no editor: elemento verificado e detalhado (ciclo da 11.3; DOC-17); verificado ganha
+  - [x] P.7j Botão Verificar no editor: elemento verificado e detalhado (ciclo da 11.3; DOC-17); verificado ganha
     cadeado na miniatura; reabrir e salvar avisa que já foi emitido e gera revisão na prancha (DOC-22)
+    (`DocumentoDesenho.verificacao` e `desenho/verificacao.py`; «Salvar e verificar» no editor do documento e
+    «Verificar» no menu do detalhe na pasta; verificar não marca folha; «aprovada» fica para o ato registrado)
   - [ ] P.7k Lista de emissão: folha vazia, puxar detalhes por pavimento, tabela geral de aço, salvar como «aguardando
     emissão» (DOC-18)
   - [ ] P.7l Emitir: todas as folhas (fôrmas e armaduras) nos formatos escolhidos, DXF e PDF (Eng. Rodrigo, 13/11: o Emitir fica só com DXF e PDF)
@@ -980,7 +982,9 @@ Dúvidas D-200 a D-219.
   próprio com resultante exata, sem tração; opção "Placa sobre molas (R4)" no critério e no visualizador. Passo h/2
   provisório até o Q.3f; contorno não retangular com rigidez pela fração de área; placa delgada (MITC4 no Q.7)
 - [ ] Q.3e R5 sólido 3D elástico próprio (patch test, cubo, viga) e estacas como barras ou molas
-- [ ] Q.3f Quadro comparativo de reações e convergência de malha (Richardson), com tolerâncias aprovadas antes
+- [x] Q.3f Quadro comparativo de reações (R1 a R4) e convergência de malha (Richardson), tolerâncias aprovadas em
+  14/11/2026 (1 %; 5 % e 10 %): `blocos/comparacao.py`, quadro por combinação ELU no cálculo completo (com a rigidez das
+  estacas informada) e aviso BLO-15 na Central; a tela do quadro fica no Q.8b (comparação lado a lado)
 - [x] Q.4a Casos de carga e combinações à vista (ELU, característica, frequente, quase permanente), com as parcelas,
   peso próprio do bloco desfavorável e favorável (D-205, D-206, D-215)
 - [x] Q.4b Leitor dos esforços de fundação do TQS (`ESFORCOS-ATUANTES.TXT`/`PORLID.TXT`) com a `Convencao`, tf → kN

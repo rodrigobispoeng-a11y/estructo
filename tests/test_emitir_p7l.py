@@ -9,6 +9,8 @@ Oráculo, pelas regras do fluxo de emissão (PLANEJAMENTO 13.6 e P.7g):
 """
 from __future__ import annotations
 
+from pathlib import Path
+
 import ezdxf
 
 from estructo.desenho import arvore_detalhes as ad
@@ -31,7 +33,7 @@ def test_emite_dxf_e_pdf_com_a_revisao_nova(tmp_path):
     projeto, e, s1 = _montado()
     folha = e.folhas[0]
     r = emt.emitir(projeto, e, [folha.id], tmp_path, "14/11/2026")
-    nomes = sorted(p.split("/")[-1] for p in r.arquivos)
+    nomes = sorted(Path(p).name for p in r.arquivos)
     assert nomes == ["EST-FUN-01_Fundações_R00.dxf", "EST-FUN-01_Fundações_R00.pdf"]    # código_título_revisão
     assert r.emitidas == [folha.id] and folha.status == em.AGUARDANDO               # o edifício não muda aqui
     nova = next(f for f in r.folhas if f.id == folha.id)

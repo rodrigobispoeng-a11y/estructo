@@ -489,6 +489,17 @@ Nenhuma tela mostra esforço, deslocamento ou reação antes do ADR do solver (G
     combinação e mecanismo localizado com GL de casca; checagem K.6 com as cascas; esquema 8
   - [ ] S.7a Contrato com o editor: campo `Muro.integrado` (padrão sim, D-270 do editor), o que o modelador
     mostra e como a vista analítica desenha o muro integrado e o isolado
+  - [x] S.7b2 Malha do muro em cascas (`analitico/muro_casca.py`): fuste na superfície média, base (sapata) sobre
+    apoio de Winkler distribuído na casca (kh, kv; matriz consistente; esquema 9), engaste só como opção; kv de Bowles
+    (D-195); oráculos: rotação da base M/(kv·I), tensão no solo de Das, viga engastada e apoiada sob empuxo, peso no
+    muro em L
+  - [x] S.7b3 Muro integrado no gerador do pórtico: critérios `muros_malha_tamanho`, `muros_kv`, `muros_kh_relativo`
+    e `muros_base_engastada` (escopo até o elemento), kv de Bowles pela tensão admissível do muro (recusa sem ela),
+    nós pela posição (o nó do muro sobre o de pilar ou viga é o mesmo), modificadores dos conjuntos (D-196), peso
+    próprio das cascas (sem repetir o trecho do fuste dentro da base; dente com aviso), balanço com cargas de superfície,
+    conectividade com as cascas
+  - [x] S.7b4 Travamento do topo pela laje (diafragma da planta nos nós do topo do muro, D-193 item 5; com o P16,
+    diafragma só nas plantas com muro travado, D-197)
   - [ ] S.7b Fuste no pórtico em casca (ADR-0012, D-193); barra que chega ao muro no plano dele (viga engastada,
     pilar nascendo no muro) ligada por elos rígidos aos nós da parede na altura da seção, porque o drilling não
     engasta (nota do S.7b0 no ADR-0012); base realista como o MuroCalc: sapata

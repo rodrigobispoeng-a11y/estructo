@@ -76,7 +76,7 @@ def test_placa_apoiada_pelo_snapshot_com_carga_global():
     r = ss.resolver_snapshot(snap, "PP")
     d = E_C30 * 0.01 ** 3 / (12 * (1 - NU ** 2))
     assert -r.deslocamentos[centro][2] / (1.0 / d) == pytest.approx(0.00406, rel=0.02)
-    assert len(r.cascas) == 256 and len(r.cascas["S0"]) == 8
+    assert len(r.cascas) == 256 and len(r.cascas["S0"]) == len(cs.ESFORCOS)
     assert r.eixos_cascas["S0"][2] == pytest.approx((0.0, 0.0, 1.0))
 
 

@@ -192,12 +192,15 @@ SecaoAnalitica
 
 - `CascaAnalitica`: id, 4 nós (ordem anti-horária em torno da normal local e3 = (x3 − x1) × (x4 − x2)), espessura (m),
   material (E pela NBR 6118, item 8.2.8, e ν = 0,2 pelo 8.2.9), modificadores por conjunto de rigidez
-  (f_membrana, f_flexao), origem e trabalho ("parede"). Elemento do solver: `solver/casca.py` (MITC4 + membrana com
+  (f_membrana, f_flexao), origem, trabalho ("parede") e, desde o esquema 9 (S.7b2), `apoio_elastico` = (kh, kv) em
+  kN/m³ (Winkler distribuído, matriz consistente; base do muro no solo). Elemento do solver: `solver/casca.py` (MITC4 + membrana com
   drilling).
 - `CargaSuperficie` (kN/m²) por caso: `pressao` nos 4 nós, na normal +e3, bilinear (empuxo), e `q` global uniforme
   (peso próprio).
 - Resultado por caso e por combinação: esforços por metro no centro, nos eixos locais (nx, ny, nxy, mx, my, mxy, qx,
-  qy) e os eixos e1, e2, e3. A casca exige os 6 GL ativos nos seus nós; nó de grelha ou mestre de diafragma bloqueia.
+  qy; e solo_x, solo_y, solo_z, a força por área do apoio elástico na casca) e os eixos e1, e2, e3. A força do solo
+  não aparece em `reacoes` (que são só dos vínculos): o equilíbrio e a estabilidade (S.7f) integram solo_* nas cascas
+  da base. solo_* sai no centro do elemento; a tensão na borda (máxima de Das) pede a extrapolação no S.7f. A casca exige os 6 GL ativos nos seus nós; nó de grelha ou mestre de diafragma bloqueia.
 - O drilling não engasta uma barra ligada a um só nó no plano da casca: a ligação no plano é por elos rígidos na
   altura da seção (nota do S.7b0 no ADR-0012).
 
@@ -275,6 +278,11 @@ Duas formas, por pergunta Q3:
 Proposta: (b) no perfil de validação contra o TQS e (a) disponível como alternativa declarada, com o
 mesmo snapshot dizendo qual foi usada. Plantas com grandes aberturas ficam com aviso para diafragma
 semirrígido (6.2), sem decisão automática.
+
+Muro integrado (S.7b4, D-193 item 5): a laje apoiada no muro trava o topo do fuste. Os nós do topo ao alcance de uma
+laje da ocorrência (de qualquer tipo, com o topo na altura dela) entram como escravos do diafragma (a). Com o P16 em uso, a planta com muro travado recebe o
+diafragma (a) mesmo assim, e as outras seguem com o P16 (hipótese D-197, aviso `S7-MURO-DIAFRAGMA`). O topo sem laje
+ao alcance fica livre, com aviso `S7-MURO-TOPO`.
 
 ## 7. Grelha do pavimento e transferência ao pórtico (Modelo IV)
 

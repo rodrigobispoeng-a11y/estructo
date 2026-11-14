@@ -29,6 +29,7 @@ class OpcoesPilar:
     bitolas: tuple[float, ...] = BITOLAS_PADRAO
     bitolas_estribo: tuple[float, ...] = (5.0, 6.3, 8.0, 10.0)
     passo_estribo: float = 10.0          # mm
+    saltos_canto: int = 0                # U.10b2b: cantos até n bitolas acima das intermediárias (0 = bitola única)
 
     def kw_lance(self) -> dict:
         """Argumentos de `secoes_lance.analisar_lance_pilar_padrao`."""
@@ -45,7 +46,7 @@ class OpcoesPilar:
     def kw_arranjo(self) -> dict:
         """Argumentos de `arranjos.menor_arranjo` (inclui os do lance)."""
         return {"bitolas": self.bitolas, "emenda_traspasse": self.emenda_traspasse,
-                "fator_vertice": self.fator_vertice, **self.kw_lance()}
+                "fator_vertice": self.fator_vertice, "saltos_canto": self.saltos_canto, **self.kw_lance()}
 
 
 def opcoes_dos_criterios(sobrescritas=(), norma: str = NORMA_PADRAO, **escopo) -> OpcoesPilar:
@@ -71,4 +72,5 @@ def opcoes_dos_criterios(sobrescritas=(), norma: str = NORMA_PADRAO, **escopo) -
         fator_vertice=v("pilares_tolerancia_vertice"),
         bitolas=bitolas,
         bitolas_estribo=estribos,
-        passo_estribo=v("pilares_passo_espacamento_estribos") * 1000.0)
+        passo_estribo=v("pilares_passo_espacamento_estribos") * 1000.0,
+        saltos_canto=int(round(v("pilares_bitolas_mistas_saltos"))))

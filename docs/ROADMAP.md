@@ -1086,8 +1086,11 @@ Começa com esforços digitados. Dúvidas D-220 a D-239 e D-300 a D-319. Exemplo
       passa no detalhamento (U.10a) e nas seções do lance (U.9c) (`estructo/pilares/arranjos.py`; 4 testes)
     - [x] U.10b2a Armadura longitudinal de torção do U.10c2 descontada das barras na busca do arranjo (17.7.1.2,
       17.5.1.6; `arranjos.secao_sem_torcao`; seções e As,mín sem a Asl; D-239)
-    - [ ] U.10b2 L, U, vazadas, pilar-parede e arranjos não simétricos ou com bitolas mistas; uniformização entre
-      lances e bitolas do escritório (D-228)
+    - [x] U.10b2b Retângulo com bitolas mistas: cantos até n bitolas acima das intermediárias (critério
+      `pilares_bitolas_mistas_saltos`, padrão 0), cada barra encostada no estribo, estribo com φℓ,máx no φt e no d e
+      φℓ,mín no 12φℓ (18.4.3; 4 testes)
+    - [ ] U.10b2 L, U, vazadas, pilar-parede e arranjos não simétricos; uniformização entre lances e bitolas do
+      escritório (D-228)
   - [x] U.10c Cortante e torção (17.4, 17.5), estribos e grampos (18.4.3, 18.2.4)
     - [x] U.10c1 Estribos da 18.4.3, grampos da 18.2.4 e cortante pelo modelo I (17.4.2.2) por direção, com o mínimo
       da 17.4.1.1.1, a dispensa da 17.4.1.1.2 c) e os espaçamentos da 18.3.3.2 (`estructo/pilares/transversal.py`;
@@ -1117,6 +1120,13 @@ Começa com esforços digitados. Dúvidas D-220 a D-239 e D-300 a D-319. Exemplo
     combinação de ELU; arranjo de menor peso, seções do lance com 2ª ordem local, estribos e cortante, opções dos
     critérios; botão para a interação N-Mx-My (`estructo/pilares/calculadora.py`, `estructo_ui/janelas/
     calculadora_pilar.py`; captura U.12e-calculadora-pilar.png)
+  - [x] U.12g Superfície 3D no estilo pedido pelo Eng. Rodrigo (13/11, telas da seção oblíqua do TQS como referência
+    visual): modo envoltória (opaca, cores por N com o critério `pilares_mapa_cores_superficie`, malha branca) e modo
+    combinação (translúcida, cortes Mx-My no N, N-Mx e N-My preenchidos), eixos em setas coloridas e cubo de
+    orientação (capturas U.12g-superficie-envoltoria.png e U.12g-superficie-combinacao.png)
+  - [ ] U.12f Calculadora de seção à flexão composta oblíqua (pedido de 13/11): U.12f1 seção avulsa retangular ou
+    circular com barras por número ou tabela, curva resistente no N e superfície; U.12f2 diagrama N, M, 1/r com
+    0,85fcd, 1,10fcd e rigidez secante (15.3.1); U.12f3 tensões nas barras em serviço (estádio II, 17.3.3)
   - [ ] U.12c Lâminas em cores (depois do U.11a) e quadro de métodos
 - [ ] U.13 Detalhamento pelas pranchas do escritório com o ferro inteligente da Fase P: longitudinais, emendas, arranques, mudanças de
   seção, estribos e grampos, 3D e DXF (casos de pilar da 11.4)

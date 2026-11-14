@@ -43,16 +43,21 @@ class EstriboMinimo:
 
 
 def estribo_18_4_3(phi_long_mm: float, menor_dimensao: float, *, aco: str = "CA-50",
-                   phi_t_mm: float | None = None, fyk: float = 500.0, mesmo_aco: bool = True) -> EstriboMinimo:
+                   phi_t_mm: float | None = None, fyk: float = 500.0, mesmo_aco: bool = True,
+                   phi_long_min_mm: float | None = None) -> EstriboMinimo:
     """Diâmetro mínimo e espaçamento máximo dos estribos do pilar (18.4.3). `phi_t_mm` dado e menor que φℓ/4 aplica
-    a alternativa s ≤ 90 000·(φt²/φℓ)/fyk (mesmo aço nas duas armaduras)."""
+    a alternativa s ≤ 90 000·(φt²/φℓ)/fyk (mesmo aço nas duas armaduras).
+    Bitolas mistas (U.10b2b): `phi_long_mm` é a maior (φt ≥ φℓ/4 e a alternativa) e `phi_long_min_mm` a menor, usada
+    no s ≤ 12φℓ, que protege a barra mais fina contra a flambagem (CONSERVADOR); None = a mesma."""
     fator = {"CA-50": 12.0, "CA-25": 24.0}.get(aco)
     if fator is None:
         raise ValueError(f"aço sem limite na 18.4.3: {aco}")
+    phi_fino = phi_long_mm if phi_long_min_mm is None else min(phi_long_min_mm, phi_long_mm)
     phi_min = max(5.0, phi_long_mm / 4.0)
-    s = min(200.0, menor_dimensao * 1000.0, fator * phi_long_mm)
-    txt = (f"φt ≥ máx(5; φℓ/4) = {phi_min:g} mm; s ≤ mín(200; {menor_dimensao * 1000:.0f}; "
-           f"{fator:g}φℓ = {fator * phi_long_mm:g}) = {s:g} mm")
+    s = min(200.0, menor_dimensao * 1000.0, fator * phi_fino)
+    mx, mn = ("φℓ,máx", "φℓ,mín") if phi_fino < phi_long_mm else ("φℓ", "φℓ")
+    txt = (f"φt ≥ máx(5; {mx}/4) = {phi_min:g} mm; s ≤ mín(200; {menor_dimensao * 1000:.0f}; "
+           f"{fator:g}{mn} = {fator * phi_fino:g}) = {s:g} mm")
     if phi_t_mm is not None and phi_t_mm < phi_min:
         if phi_t_mm < 5.0:
             raise ValueError("φt < 5 mm não é permitido (18.4.3)")
@@ -318,12 +323,14 @@ def _transversal(sol: SolicitacaoTransversal, *, b, h, phi_t, phi_l, cobrimento,
 
 def estribo_do_lance(solicitacoes, *, b: float, h: float, phi_l: float, cobrimento: float, fck: float,
                      bitolas_t=(5.0, 6.3, 8.0, 10.0), passo: float = 10.0, gama_c: float = 1.4, fywk: float = 500.0,
-                     gama_s: float = 1.15, gama_f_max: float = 1.5, ramos: int = 2, aco: str = "CA-50") -> EstriboLance:
+                     gama_s: float = 1.15, gama_f_max: float = 1.5, ramos: int = 2, aco: str = "CA-50",
+                     phi_l_min: float | None = None) -> EstriboLance:
     """Estribo único do lance (U.10c2) para as cortantes e torções de todas as combinações: para cada φt das
     `bitolas_t`, s = o menor entre o exigido pela área (cortante + torção, 17.7.2.3), o da 18.4.3 e o da 18.3.3.2 de
     cada combinação, arredondado para baixo em múltiplos de `passo` (mm). Fica a bitola de menor consumo (área de um
     ramo por metro; empate: a menor). Só os `ramos` do estribo periférico contam (grampos não, a favor da segurança).
-    φt ≤ menor dimensão/10 (18.3.3.2)."""
+    φt ≤ menor dimensão/10 (18.3.3.2). Bitolas mistas: `phi_l` é a maior (d, c1 e φt ≥ φℓ/4) e `phi_l_min` a menor
+    (s ≤ 12φℓ da 18.4.3)."""
     if not solicitacoes:
         raise ValueError("sem combinação para a armadura transversal")
     if ramos < 2 or passo <= 0:
@@ -338,7 +345,7 @@ def estribo_do_lance(solicitacoes, *, b: float, h: float, phi_l: float, cobrimen
             recusadas.append((phi_t, f"φt > bw/10 = {min(b, h) * 100:g} mm (18.3.3.2)"))
             continue
         try:
-            minimo = estribo_18_4_3(phi_l, min(b, h), aco=aco, phi_t_mm=phi_t)
+            minimo = estribo_18_4_3(phi_l, min(b, h), aco=aco, phi_t_mm=phi_t, phi_long_min_mm=phi_l_min)
         except ValueError as exc:
             recusadas.append((phi_t, str(exc)))
             continue

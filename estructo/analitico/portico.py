@@ -918,7 +918,8 @@ class _Gerador:
                 mat = self.material(fck)
                 self.p_el("muros_empuxo_repouso_travado", m.id)          # vai aos parâmetros (S.7c, cargas)
                 z_fundo = mu.cota_do_topo(m, inst.cota) - float(m.altura)
-                cortes = em.cortes(m, mu.etapas_efetivas(self.ed, m)[-1], z_fundo)    # S.7c: aterro e NA
+                # S.7c: aterro e NA; S.7g: de todas as etapas, para as fileiras do modelo de cada etapa
+                cortes = tuple(sorted({y for e in mu.etapas_efetivas(self.ed, m) for y in em.cortes(m, e, z_fundo)}))
                 malha = mc.malha_do_muro(m, inst.cota, material_id=mat,
                                          conjuntos=("ELS", "ELU_horizontal", "ELU_vertical"),
                                          tamanho=self.p_el("muros_malha_tamanho", m.id), kv=kv, kh=kh,

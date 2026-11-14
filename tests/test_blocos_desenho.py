@@ -1,0 +1,78 @@
+"""Q.9b: desenho da armação do bloco no modelo do escritório (`aplicacoes.bloco_desenho`).
+
+Oráculo: o conteúdo do modelo enviado pelo Eng. Rodrigo em 14/11/2026 (bloco de 4 estacas 135 × 135 cm, h = 60 cm),
+com as posições refeitas à mão no teste do Q.9a: as chamadas das dobras, os textos das faixas na planta e no corte, os
+títulos e a escala; a tabela geral da folha sai dos ferros do documento com as mesmas quantidades.
+"""
+import pytest
+
+from estructo.aplicacoes import bloco_desenho as bd
+from estructo.desenho import documento as dd
+from estructo.desenho import ferro_desenho as fdz
+from estructo.desenho import relacao_ferros as rf
+from estructo.fundacoes.blocos import armacao as ar
+from tests.test_blocos_armacao import NEC, _b4
+
+
+def _doc():
+    b = _b4()
+    return b, bd.documento(b, ar.armar(b, NEC), estribo_lados_cm=(44, 14))
+
+
+def test_chamadas_e_faixas_do_modelo():
+    _b, doc = _doc()
+    ferros = [o.ferro for o in doc.objetos if o.ferro is not None]
+    chamadas = sorted(fdz.texto_chamada(f, formato=fdz.FORMATO_ESCRITORIO) for f in ferros)
+    assert chamadas == sorted([
+        "2x3 N1 ø 6.3 C/20 C=283", "7 N2 ø 6.3 C/20 C=223", "6 N3 ø 10 C/25 C=179", "6 N3 ø 10 C/25 C=179",
+        "7 N4 ø 6.3 C/20 C=225", "6 N5 ø 10 C=80", "4 N6 ø 5 C/12 C=131"])
+    faixas = sorted(fdz.texto_faixa_escritorio(f) for f in ferros if f.faixa is not None)
+    assert faixas == sorted(["2x3 N1 C/20", "7 N2 C/20", "6 N3 C/25", "6 N3 C/25", "7 N4 C/20", "4 N6 C/12"])
+    textos = {o.anotacao.texto for o in doc.objetos if o.anotacao is not None and o.anotacao.tipo == "Texto"}
+    assert {"B4", "(ESCALA 1:25)", "PLANTA", "CORTE  A - A", "CORTE  B - B", "2x3 N1 C/20"} <= textos
+    assert {"127", "26", "48", "49", "129", "77", "44", "14"} <= textos      # medidas das dobras
+
+
+def test_faixas_na_planta_fora_da_forma():
+    """Paralelas a y: faixa acima da forma (y > 0,675), a superior mais perto; paralelas a x: à esquerda (x < −0,675),
+    de 0,635 a 0,635 (cobrimento 4 cm)."""
+    _b, doc = _doc()
+    por_marca = {}
+    for o in doc.objetos:
+        if o.ferro is not None and o.ferro.faixa is not None:
+            por_marca.setdefault(o.ferro.marca, []).append(o.ferro.faixa)
+    (a4, b4, *_), = por_marca[4]
+    assert a4[1] == b4[1] > 0.675 and a4[0] == pytest.approx(-0.635) and b4[0] == pytest.approx(0.635)
+    (a2, b2, *_), = por_marca[2]
+    assert a2[0] == b2[0] < -0.675 and a2[1] == pytest.approx(-0.635)
+    ys3 = sorted(f[0][1] for f in por_marca[3] if f[0][1] == f[1][1])
+    assert ys3 and ys3[0] > a4[1]                                    # a inferior por fora da superior
+
+
+def test_tabela_geral_sai_dos_ferros():
+    b, doc = _doc()
+    pos = {p.marca: (p.quantidade, p.comprimento_cm, p.bitola_mm) for p in rf.posicoes(doc, "B4")}
+    esperado = {p.marca: (p.quantidade, p.comprimento_cm, p.bitola_mm) for p in ar.armar(b, NEC).posicoes()}
+    assert pos == esperado
+    assert dd.validar(doc) == []
+    assert {o.nivel for o in doc.objetos} <= {n for n, _ in bd.NIVEIS}
+    assert doc.aplicacao["formato"] == fdz.FORMATO_ESCRITORIO and doc.tipo == "armadura_fundacao"
+
+
+def test_exporta_dxf():
+    from estructo.desenho import dxf_documento as dx
+    _b, doc = _doc()
+    dxf, _rel = dx.exportar(doc)
+    textos = [e.dxf.text for e in dxf.modelspace() if e.dxftype() == "TEXT"]
+    assert "7 N2 ø 6.3 C/20 C=223" in textos and "6 N3 C/25" in textos
+
+
+def test_quantidade_com_faixa_nao_muda_sem_grupos():
+    """Regressão: ferro do editor com quantidade 3 e faixa de 1,00 m a cada 0,20 m continua com 6 barras (a quantidade
+    só vale sem faixa); os grupos multiplicam a faixa (pele 2x3 = 6)."""
+    f = fdz.Ferro(pontos=[(0.0, 0.0), (1.0, 0.0)], quantidade=3, faixa=[(0.0, 0.0), (0.0, 1.0), 0.20])
+    assert fdz.quantidade_total(f) == 6
+    g = fdz.Ferro(pontos=[(0.0, 0.0), (1.0, 0.0)], grupos=2, faixa=[(0.0, 0.0), (0.0, 0.4), 0.20, 3])
+    assert fdz.quantidade_total(g) == 6 and fdz.texto_faixa_escritorio(g) == "2x3 N1 C/20"
+    assert fdz.de_dict({"pontos": [[0, 0], [1, 0]], "grupos": 2}).grupos == 2
+    assert "grupos" in " ".join(fdz.validar_ferro(fdz.Ferro(pontos=[(0, 0), (1, 0)], grupos=0)))

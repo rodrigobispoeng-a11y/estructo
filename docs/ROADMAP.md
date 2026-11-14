@@ -521,10 +521,12 @@ Nenhuma tela mostra esforço, deslocamento ou reação antes do ADR do solver (G
     - [x] S.7e2 Muro não integrado: as reações das peças apoiadas nele como cargas do cálculo isolado, com aviso
       (`S7-MURO-ISOLADO`; apoio rígido só em Z no pórtico e na grelha, hipótese D-360;
       `esforcos_muro.cargas_no_muro_isolado` e `Transferencia.cargas_muros`)
-  - [ ] S.7g Etapas construtivas do muro (D-193, item 5): por muro e por etapa, se a laje trava o topo (padrão sim)
+  - [x] S.7g Etapas construtivas do muro (D-193, item 5): por muro e por etapa, se a laje trava o topo (padrão sim)
     e o que muda na etapa (aterro, sobrecarga, NA, situação), no padrão das fases do MuroCalc; etapa sem travamento é
     calculada com o muro em balanço no seu próprio modelo, e o dimensionamento e a estabilidade usam a envoltória das
     etapas (exemplo: cortina de estacas em balanço antes da laje); campo e tela combinados com o editor
+    (`etapas_muro`: modelo próprio por etapa anterior, só o muro, em balanço ou com o topo preso pela laje do pórtico
+    global, hipótese D-361; malha com as fileiras de todas as etapas; campo `EtapaMuro` do P.6c7b)
   - [ ] S.7f Estabilidade do muro integrado por trecho e combinação, com as reações do modelo global: tombamento,
     deslizamento e tensões no solo (motor do MuroCalc trazido para `estructo/`, fatores da NBR 11682 nos critérios);
     oráculo: exemplo resolvido de livro usado pelo MuroCalc
@@ -734,6 +736,12 @@ dos apps da família como referência de aceite. Só DXF até o ADR da bibliotec
     MuroCalc/livro; acrescenta os dados que o P.6c7 não modela (inclinação do aterro β, solo à frente e passivo,
     camadas) e a regra de σadm e φ' da fundação ausentes; no isolado, fuste em balanço em toda etapa (o travamento
     pela laje só vale no integrado). Vale para o muro não integrado (isolado, sem afetar o pórtico) e é a base do integrado
+    - [x] P.6c8a Estabilidade do muro lançado (tombamento, deslizamento, e/B e tensão na base) por etapa, pelo motor do
+      MuroCalc copiado em `estructo/fundacoes/muros/motor` com os testes dele; FS e e/B nos critérios; D-279 (drenagem)
+    - [ ] P.6c8b Flexão e cortante do fuste, da ponta e do talão (NBR 6118) e As por face → arranjo pelas bitolas do
+      critério `bitolas_disponiveis`, com o motor do MuroCalc (esforcos, armadura, dimensionamento)
+    - [ ] P.6c8c Dados que o P.6c7 não modela: inclinação do aterro β, solo à frente e passivo, camadas e drenagem
+    - [ ] P.6c8d Janela "Calcular muro", avisos na Central e o arranjo levado ao detalhamento do muro (P.6c3/P.6c4)
   - [ ] P.6c9 Muro integrado no modelo global (D-270), com a frente de Análise: o muro entra no pórtico e na grelha
     (ligação muro-estrutura por ADR) e recebe os esforços de vigas, pilares e lajes apoiados nele; o dimensionamento
     soma esses esforços ao empuxo
@@ -854,13 +862,19 @@ dos apps da família como referência de aceite. Só DXF até o ADR da bibliotec
     emissão» (DOC-18)
     (`arvore_detalhes.detalhes_para_puxar`/`puxar`, «Puxar detalhes…» e «Salvar folha» na aba da folha; a tabela geral
     de aço é a relação da P.7d, sempre na folha; o que não cabe fica avisado para outra folha)
-  - [ ] P.7l Emitir: todas as folhas (fôrmas e armaduras) nos formatos escolhidos, DXF e PDF (Eng. Rodrigo, 13/11: o Emitir fica só com DXF e PDF)
+  - [x] P.7l Emitir: todas as folhas (fôrmas e armaduras) nos formatos escolhidos, DXF e PDF (Eng. Rodrigo, 13/11: o Emitir fica só com DXF e PDF)
     (DOC-19, D-264); opção habilitável de emitir sem gerar revisão, com aviso (DOC-23)
+    (`estructo/desenho/emitir.py` e a janela Emitir › Emitir folhas; a folha de fôrmas sem vistas sai como a planta do
+    pavimento em DXF da P.7l1; o PDF dela é a P.7l3)
     - [x] P.7l1 Planta de fôrmas do pavimento em DXF (Emitir › Planta de fôrmas em DXF): o desenho do estado fôrmas
       (Ctrl+P), layers da configuração do DWG ou, com o LAYERST.DAT de fôrmas importado, nome e cor das layers do TQS
       (D-340); textos em OpenGost, hachuras, cm com LTSCALE do TQS. Gravador sem Qt em `estructo/desenho/planta_dxf.py`
     - [x] P.7l2 Paridade com o DXF de fôrmas do TQS: cubetas e EPS como BLOCK + INSERT (um bloco por peça igual,
       girado com a laje) e cotas lineares e alinhadas da planta como DIMENSION, com o estilo de cota do projeto
+    - [x] P.7l3 PDF da folha de fôrmas: moldura e carimbo da folha com a planta do pavimento (DXF da P.7l1) num bloco
+      na escala da vista, centrada no maior retângulo livre fora do carimbo e das áreas reservadas; a escala usual
+      seguinte só se os critérios permitem reduzir (`permitir_reducao_escala`), senão avisa; hachura de desnível cinza
+      (`saida_folha.exportar_pdf_planta`)
   - [ ] P.7h [validação] Prancha de sapatas e vigas alavanca montada e emitida, conferida pelo Eng. Rodrigo
 - [ ] P.8 Central de critérios ampliada (regra geral do Eng. Rodrigo de 13/11/2026, PLANEJAMENTO 7.2 [v0.17]): tudo o
   que tem mais de uma configuração possível é critério, editável na Central e gravado nos arquivos de critérios.
@@ -929,7 +943,7 @@ dos apps da família como referência de aceite. Só DXF até o ADR da bibliotec
 - [ ] P.9 Memorial único do edifício (pedido do Eng. Rodrigo de 13/11/2026, PLANEJAMENTO 7.4 [v0.18]): junta os
   memoriais dos apps da família (FundaCalc, FNSvigas, CalcPunc, SapataCalc, MuroCalc, Nokkentved) num só; por padrão,
   resumo das verificações por elemento; detalhado exportável para os elementos escolhidos
-  - [ ] P.9a Inventário dos memoriais dos apps: seções, grau de detalhe, o que é resumo e o que é passo a passo, e o que
+  - [x] P.9a Inventário dos memoriais dos apps: seções, grau de detalhe, o que é resumo e o que é passo a passo, e o que
     falta em cada um (`docs/desenho/REFERENCIA-MEMORIAIS.md`)
   - [ ] P.9b Estrutura comum que cada motor entrega (identificação, dados, verificações com resultado, razão e item,
     hipóteses conservadoras, pendências, passo a passo), no domínio e sem Qt; sapata, alavanca e muro primeiro
@@ -1099,8 +1113,13 @@ Dúvidas D-200 a D-219.
   - [x] Q.9a Solução de barras do bloco retangular no modelo do escritório (`blocos/armacao.py`): pele, malhas
     superior e inferior em U, faixas sobre as estacas (22.7.4.1.1), arranque e estribos; numeração e tabela pelo
     `desenho.tabela_aco`; regras de medida deduzidas do modelo (D-249)
-  - [ ] Q.9b Desenho do detalhe (planta, cortes A-A e B-B, dobras, chamadas) com as peças da Fase P e DXF R12 nas
-    camadas do modelo
+  - [x] Q.9b Desenho do detalhe (planta, cortes A-A e B-B, dobras, chamadas) com as peças da Fase P, nos níveis das
+    camadas do modelo (`aplicacoes/bloco_desenho.py`); formato de texto do escritório nos ferros (ponto decimal,
+    chamada completa, grupos "2x3" pelo campo `Ferro.grupos`); sem tabela no detalhe (tabela geral da folha); captura
+    em docs/capturas/Q.9b-detalhe-bloco.png
+  - [ ] Q.9d DXF do detalhe idêntico ao modelo: R12 (AC1009), camadas COTAS e VIGAS, símbolos do TQS (ESTACP, FERCOR,
+    QUADROC, PILARCC), linhas tracejadas da planta, alturas de texto do modelo (5,0 e 5,5) e as diferenças da captura
+    listadas na entrada do Q.9b; o R12 e os símbolos esperam a resposta da D-249, pergunta 4
   - [ ] Q.9c Conferência com o modelo do escritório (fora do repositório), detalhe de blocos não retangulares e dos
     tirantes superior, de suspensão e de arranque
 - [ ] Q.10 Memorial do bloco com o método de cada número

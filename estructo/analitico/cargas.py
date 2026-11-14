@@ -327,7 +327,9 @@ def _cargas_do_aterro(projeto, edificio, snap: ct.AnalysisSnapshot, diag) -> lis
             muros[m.id], pav_do_muro[m.id] = m, p.id
     cotas = {(i.pavimento_id, i.indice): i.cota for i in edificio.instancias()}
     z = {n.id: n.z for n in snap.nos}
+    # a laje no topo: o diafragma do pórtico global ou o topo preso no modelo de uma etapa (S.7g, `etapas_muro`)
     escravos = {n for d in snap.diafragmas for n in d.escravos}
+    escravos |= {v.no for v in snap.vinculos if any(o.motivo == "topo_travado_etapa" for o in v.origem)}
     por_muro: dict[tuple[str, int], list] = defaultdict(list)
     for c in snap.cascas:
         o = c.origem[0] if c.origem else None
@@ -384,8 +386,10 @@ def _cargas_do_aterro(projeto, edificio, snap: ct.AnalysisSnapshot, diag) -> lis
                                    "a base não entra no pórtico (fica para a estabilidade do S.7f); o aterro sobre o "
                                    "talão pesa com γsat abaixo do NA"))
     for nome in sorted(etapas):
-        diag.append(ct.Diagnostico("aviso", "S7-MURO-ETAPAS", f"muro {nome}: o pórtico calcula só a obra pronta "
-                                   "(última etapa); as etapas construtivas entram no S.7g"))
+        diag.append(ct.Diagnostico("aviso", "S7-MURO-ETAPAS", f"muro {nome}: o pórtico calcula a obra pronta "
+                                   "(última etapa); cada etapa anterior vai para um modelo próprio do muro, em balanço "
+                                   "ou com o topo preso pela laje (S.7g, `etapas_muro`, hipótese D-361), e o "
+                                   "dimensionamento usa a envoltória das etapas"))
     return saida
 
 

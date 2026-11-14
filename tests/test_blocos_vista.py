@@ -84,3 +84,27 @@ def test_tela_mostra_nos_e_ancoragem():
     n = sum(1 for x in v.verificacao.nos if x.sigma is not None) + len(v.verificacao.ancoragens)
     assert v.tab_nos.rowCount() == n and n > 0
     assert {v.tab_nos.item(k, 5).text() for k in range(n)} <= {"OK", "NÃO ATENDE"}
+
+
+def test_r3_sem_rigidez_das_estacas_mostra_o_motivo():
+    """R3 (Q.3c) exige a rigidez axial das estacas (D-207). Sem ela, a tela não cai e não fica com as reações do método
+    anterior: limpa a vista e mostra o motivo; com o critério já em R3, o visualizador abre do mesmo jeito."""
+    pytest.importorskip("PySide6")
+    from dataclasses import replace
+
+    from PySide6.QtWidgets import QApplication
+    app = QApplication.instance() or QApplication([])
+    from estructo.fundacoes.blocos.criterios import parametros
+    from estructo_ui.blocos.visualizador import METODOS, VisualizadorBloco
+    b = bloco()
+    casos = [cg.CasoCarga("G", cg.PERMANENTE, {"P1": Esforcos(N=1200)})]
+    combs, _ = cg.gerar(casos, finalidades=(cg.ELU,), com_peso_proprio=False)
+    v = VisualizadorBloco(b, combs)
+    assert v.envoltoria is not None
+    v.metodo.setCurrentIndex(next(k for k, (r, _) in enumerate(METODOS) if r == "R3 — grelha sobre molas"))
+    app.processEvents()
+    assert v.envoltoria is None and v.tab_reacoes.rowCount() == 0
+    assert "rigidez axial" in v.lista_avisos.item(0).text()
+    v2 = VisualizadorBloco(b, combs, criterios=replace(parametros(), metodo_reacoes="Grelha sobre molas (R3)",
+                                                         estacas_sem_tracao=True))
+    assert METODOS[v2.metodo.currentIndex()][0] == "R3 — estacas só à compressão" and v2.envoltoria is None

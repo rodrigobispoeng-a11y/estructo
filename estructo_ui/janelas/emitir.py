@@ -1,0 +1,99 @@
+"""Emitir (P.7l, DOC-19 e DOC-23): as folhas do edifício a emitir, os formatos (DXF e PDF; o DWG entra com o ADR do
+G03, D-264), a pasta e a opção «Emitir sem gerar revisão», desligada por padrão e com aviso em vermelho. A emissão em si
+é `estructo.desenho.emitir`; a janela principal grava a lista de folhas nova."""
+from __future__ import annotations
+
+from PySide6.QtCore import Qt
+from PySide6.QtWidgets import (
+    QCheckBox, QDialog, QDialogButtonBox, QFileDialog, QHBoxLayout, QLabel, QLineEdit, QPushButton, QTableWidget,
+    QTableWidgetItem, QVBoxLayout,
+)
+
+from estructo.desenho.emitir import AVISO_SEM_REVISAO, e_de_planta
+from estructo.modelo.emissao import ATUALIZAR, EMITIDA, ROTULO_ATUALIZAR
+
+COLUNAS = ("Folha", "Conteúdo", "Status", "Revisão", "Sai como")
+VERMELHO = "#C62828"
+
+
+class JanelaEmitir(QDialog):
+    def __init__(self, projeto, edificio, pasta: str = "", parent=None) -> None:
+        super().__init__(parent)
+        self.setObjectName("janelaEmitir")
+        self.setWindowTitle(f"Emitir — {edificio.nome}")
+        self.resize(860, 520)
+        self.projeto, self.edificio = projeto, edificio
+        coluna = QVBoxLayout(self)
+        coluna.addWidget(QLabel("Folhas a emitir (as que não estão emitidas em dia vêm marcadas):"))
+        self.tabela = QTableWidget(len(edificio.folhas), len(COLUNAS))
+        self.tabela.setObjectName("tabelaEmitir")
+        self.tabela.setHorizontalHeaderLabels(COLUNAS)
+        self.tabela.verticalHeader().hide()
+        self.tabela.setEditTriggers(QTableWidget.EditTrigger.NoEditTriggers)
+        for r, f in enumerate(edificio.folhas):
+            status = f"● {ROTULO_ATUALIZAR}" if f.status == ATUALIZAR else f.status
+            saida = "Planta em DXF" if e_de_planta(edificio, f) else "Folha"
+            for k, texto in enumerate((f.titulo, f.conteudo, status, f.rotulo_revisao, saida)):
+                item = QTableWidgetItem(texto)
+                if k == 0:
+                    item.setFlags(item.flags() | Qt.ItemFlag.ItemIsUserCheckable)
+                    item.setCheckState(Qt.CheckState.Unchecked if f.status == EMITIDA else Qt.CheckState.Checked)
+                    item.setData(Qt.ItemDataRole.UserRole, f.id)
+                if f.status == ATUALIZAR:
+                    item.setForeground(Qt.GlobalColor.red)
+                self.tabela.setItem(r, k, item)
+        self.tabela.resizeColumnsToContents()
+        coluna.addWidget(self.tabela, 1)
+        formatos = QHBoxLayout()
+        formatos.addWidget(QLabel("Formatos:"))
+        self.dxf, self.pdf = QCheckBox("DXF"), QCheckBox("PDF")
+        self.dxf.setObjectName("formatoDxf")
+        self.pdf.setObjectName("formatoPdf")
+        for c in (self.dxf, self.pdf):
+            c.setChecked(True)
+            formatos.addWidget(c)
+        formatos.addStretch(1)
+        coluna.addLayout(formatos)
+        linha = QHBoxLayout()
+        linha.addWidget(QLabel("Pasta:"))
+        self.pasta = QLineEdit(pasta)
+        self.pasta.setObjectName("pastaEmitir")
+        linha.addWidget(self.pasta, 1)
+        escolher = QPushButton("Escolher…")
+        escolher.clicked.connect(self._escolher_pasta)
+        linha.addWidget(escolher)
+        coluna.addLayout(linha)
+        self.sem_revisao = QCheckBox("Emitir sem gerar revisão")
+        self.sem_revisao.setObjectName("emitirSemRevisao")
+        coluna.addWidget(self.sem_revisao)
+        self.aviso = QLabel(AVISO_SEM_REVISAO)
+        self.aviso.setObjectName("avisoSemRevisao")
+        self.aviso.setWordWrap(True)
+        self.aviso.setStyleSheet(f"color:{VERMELHO}; font-weight:600;")
+        self.aviso.hide()
+        coluna.addWidget(self.aviso)
+        self.botoes = QDialogButtonBox(QDialogButtonBox.StandardButton.Ok | QDialogButtonBox.StandardButton.Cancel)
+        self.botoes.button(QDialogButtonBox.StandardButton.Ok).setText("Emitir")
+        self.botoes.accepted.connect(self.accept)
+        self.botoes.rejected.connect(self.reject)
+        coluna.addWidget(self.botoes)
+        self.sem_revisao.toggled.connect(self.aviso.setVisible)
+        for sinal in (self.dxf.toggled, self.pdf.toggled, self.pasta.textChanged, self.tabela.itemChanged):
+            sinal.connect(lambda *_: self._atualizar_ok())
+        self._atualizar_ok()
+
+    def _escolher_pasta(self) -> None:
+        pasta = QFileDialog.getExistingDirectory(self, "Pasta da emissão", self.pasta.text())
+        if pasta:
+            self.pasta.setText(pasta)
+
+    def escolhidas(self) -> list[str]:
+        return [self.tabela.item(r, 0).data(Qt.ItemDataRole.UserRole) for r in range(self.tabela.rowCount())
+                if self.tabela.item(r, 0).checkState() == Qt.CheckState.Checked]
+
+    def formatos(self) -> list[str]:
+        return [f for f, c in (("dxf", self.dxf), ("pdf", self.pdf)) if c.isChecked()]
+
+    def _atualizar_ok(self) -> None:
+        self.botoes.button(QDialogButtonBox.StandardButton.Ok).setEnabled(
+            bool(self.escolhidas() and self.formatos() and self.pasta.text().strip()))

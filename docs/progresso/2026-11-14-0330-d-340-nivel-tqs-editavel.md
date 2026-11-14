@@ -11,3 +11,8 @@
 - D-342 confirmada: código da folha `EST-<sigla>-<nº>`, editável nos critérios de pranchas.
 - Teste novo `test_nivel_tqs_editavel_na_configuracao`; o `_cfg` do teste do DXF passa a declarar o nível 1 da face
   da viga (antes vinha da constante).
+
+**EPS com linha contínua (pedido do Eng. Rodrigo, 14/11/2026 02h01 UTC):** a parte Cubeta › enchimento passa a
+«Contínua» no estado fôrmas do esquema de plotagem padrão (era «Tracejada»), na tela e no DXF (tipo de linha
+CONTINUOUS na BLOCOEPS). Continua configurável no arquivo de layers (.LAYER) e na configuração do DWG. Captura
+`docs/capturas/P14b2-eps-continuo.png`.

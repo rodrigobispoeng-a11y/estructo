@@ -597,6 +597,8 @@ ETAPAS = ETAPAS + (
         AbaRibbon("Calculadora", (
             GrupoRibbon("Concreto armado", (_g("calculadora.viga", "Viga", "viga", palavras=("VigaCalc", "isolada")),
                                             _g("calculadora.pilar", "Pilar", "pilar", palavras=("isolado", "flexão")),
+                                            _p("calculadora.secao_obliqua", "Seção oblíqua", "pilar",
+                                               palavras=("flexão composta oblíqua", "interação", "seção avulsa")),
                                             _g("calculadora.laje", "Laje", "laje", palavras=("isolada",)))),
             GrupoRibbon("Lajes", (_g("calculadora.puncao", "Punção", "laje_ponto_interno",
                                      palavras=("CalcPunc", "pilar", "laje lisa")),)),

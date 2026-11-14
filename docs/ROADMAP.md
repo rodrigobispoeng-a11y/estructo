@@ -510,7 +510,7 @@ Nenhuma tela mostra esforço, deslocamento ou reação antes do ADR do solver (G
   - [x] S.7c Empuxo como caso permanente próprio definido no editor do edifício, como o vento (D-193, item 4; tela
     combinada com o editor); pressões no fuste por Rankine ou Coulomb do motor do MuroCalc, sobrecarga q e nível
     d'água; a laje apoiada trava o topo (item 5); γ pelos critérios de combinação; oráculo à mão
-  - [ ] S.7d Elementos apoiados no muro: viga sobre o muro (apoio contínuo ao longo do topo), pilar nascendo no muro
+  - [x] S.7d Elementos apoiados no muro: viga sobre o muro (apoio contínuo ao longo do topo), pilar nascendo no muro
     (nó do fuste), laje apoiada no bordo (na grelha, o muro como apoio linear rígido em z ou como viga equivalente,
     D-193) e transferência das reações da grelha ao pórtico
   - [ ] S.7e Esforços do muro integrado por faixa (N, M, V por metro) para o dimensionamento e o detalhamento do P.6c;

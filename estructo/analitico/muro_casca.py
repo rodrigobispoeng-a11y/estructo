@@ -88,16 +88,56 @@ def _com_cortes(a: float, b: float, tamanho: float, obrigatorios) -> list[float]
     return saida
 
 
+CORTE_MINIMO = 0.05                                       # m: cortes da linha mais próximos que isso se juntam
+
+
+def _cortes_da_linha(linha, pontos) -> dict[int, list[float]]:
+    """{trecho: [frações do trecho]} da projeção de cada ponto na polilinha `linha` (no trecho mais próximo),
+    longe das pontas e uns dos outros pelo menos `CORTE_MINIMO`."""
+    saida: dict[int, list[float]] = {}
+    segs = list(zip(linha, linha[1:]))
+    comprimentos = [math.dist(a, b) for a, b in segs]
+    for p in pontos:
+        melhor = None
+        for k, (a, b) in enumerate(segs):
+            dx, dy = b[0] - a[0], b[1] - a[1]
+            L2 = dx * dx + dy * dy
+            if L2 <= 0.0:
+                continue
+            t = max(0.0, min(1.0, ((p[0] - a[0]) * dx + (p[1] - a[1]) * dy) / L2))
+            d = math.hypot(a[0] + t * dx - p[0], a[1] + t * dy - p[1])
+            if melhor is None or d < melhor[0] - 1e-12:
+                melhor = (d, k, t * math.sqrt(L2), math.sqrt(L2))
+        if melhor is None:
+            continue
+        _d, k, s, L = melhor
+        if CORTE_MINIMO <= s <= L - CORTE_MINIMO:
+            saida.setdefault(k, []).append(s)
+    for k, lista in saida.items():
+        juntos = []
+        for s in sorted(lista):
+            if not juntos or s - juntos[-1] >= CORTE_MINIMO:
+                juntos.append(s)
+        saida[k] = [s / comprimentos[k] for s in juntos]
+    return saida
+
+
 def malha_do_muro(m: mu.Muro, cota_planta: float, *, material_id: str, conjuntos: tuple[str, ...],
                   tamanho: float = 0.5, kv: float = 0.0, kh: float = 0.0, engastada: bool = False,
-                  corpo: str = "", planta_id: str = "", ocorrencia: int = 0, cortes_fuste=()) -> MalhaMuro:
+                  corpo: str = "", planta_id: str = "", ocorrencia: int = 0, cortes_fuste=(),
+                  pontos_linha=()) -> MalhaMuro:
     """Nós, cascas e vínculos do muro `m` lançado numa planta de cota `cota_planta` (m). `kv` e `kh` em kN/m³ (só sem
     engaste; os dois > 0). Modificadores (1, 1) em cada conjunto de `conjuntos` (o gerador ajusta).
 
     S.7c: as fileiras do fuste passam pelo topo da base (y = h) e pelas alturas de `cortes_fuste` (m a partir do fundo
     da base: superfície do aterro, nível d'água), e as linhas da base pela face do aterro no pé do fuste
     (x = a + t_base): o empuxo, linear por trechos entre esses pontos, fica exato na interpolação bilinear da casca, e
-    o solo sobre o talão começa numa linha da malha."""
+    o solo sobre o talão começa numa linha da malha.
+
+    S.7d: as divisões ao longo da linha passam pela projeção, na superfície média do fuste, de cada ponto de
+    `pontos_linha` (planta: base de pilar e eixo de viga apoiados no topo), para que a peça ligue a um nó do topo
+    na sua posição, e não ao nó vizinho da malha. Pontos a menos de `CORTE_MINIMO` de uma ponta do trecho ou de
+    outro corte se juntam a ele (sem casca estreita)."""
     if tamanho <= 0:
         raise ValueError("tamanho da malha do muro deve ser positivo")
     trechos = mu._trechos(m.pontos)
@@ -118,11 +158,12 @@ def malha_do_muro(m: mu.Muro, cota_planta: float, *, material_id: str, conjuntos
     def origem(papel: str, motivo: str, intervalo=None):
         return (ct.OrigemAnalitica(m.id, m.revisao, papel, intervalo, ocorrencia, 1, motivo),)
 
-    # divisões ao longo da linha: frações em cada trecho
+    # divisões ao longo da linha: frações em cada trecho, pelos cortes da projeção dos pontos de apoio (S.7d)
+    cortes_trecho = _cortes_da_linha(mu.paralela(m.pontos, mu.deslocamento_esquerda(m, xm)), pontos_linha)
     fracoes = []
-    for p0, p1 in trechos:
-        n = _divisoes(math.dist(p0, p1), tamanho)
-        fracoes.append([k / n for k in range(n + 1)])
+    for k, (p0, p1) in enumerate(trechos):
+        L = math.dist(p0, p1)
+        fracoes.append([c / L for c in _com_cortes(0.0, L, tamanho, [f * L for f in cortes_trecho.get(k, ())])])
 
     def pontos_da_linha(x: float) -> list[tuple[float, float]]:
         par = mu.paralela(m.pontos, mu.deslocamento_esquerda(m, x))

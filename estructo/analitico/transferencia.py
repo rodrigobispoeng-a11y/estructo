@@ -13,6 +13,8 @@ da laje e sem repetir o peso das vigas (que o pórtico já recebe pelo `cargas.c
   na barra da mesma viga no pórtico, no trecho exato (S.3e, D-184: o TQS leva a carga sobre a viga ao pórtico como
   FUZLL com as distâncias ao início e ao fim; CT-D1, V26); o pedaço sem barra no pórtico (dentro do pilar), pela
   resultante concentrada;
+- S.7d: nó com apoio no muro integrado (laje ou viga apoiada no topo do fuste, `grelha.ler_muros`): carga nodal
+  (`CargaNodal`) no nó do topo do muro da mesma ocorrência no pórtico mais próximo em planta;
 - nó só de laje: a soma tem de ser nula (equilíbrio do nó); o que sobra é erro (a carga não pode sumir).
 A mesma grelha (pelo hash) não se transfere duas vezes ao mesmo pórtico: erro S3-REPETIDA.
 
@@ -94,6 +96,22 @@ class _Portico:
         for n in snap.nos:
             for o in n.origem:
                 self.pilar_nos[o.elemento_id].append(n)
+        # S.7d: nós do topo do fuste de cada muro, por ocorrência
+        por_muro = defaultdict(set)
+        for c in snap.cascas:
+            if c.trabalho == "muro_fuste" and c.origem:
+                por_muro[(c.origem[0].elemento_id, c.origem[0].ocorrencia)] |= set(c.nos)
+        self.topo_muro = {}
+        for chave, nos in por_muro.items():
+            z = max(self.nos[n].z for n in nos)
+            self.topo_muro[chave] = sorted(n for n in nos if abs(self.nos[n].z - z) <= 1e-6)
+
+    def no_muro(self, muro_id, ocorrencia, x):
+        """Nó do topo do muro mais próximo de x em planta, ou None."""
+        nos = self.topo_muro.get((muro_id, ocorrencia))
+        if not nos:
+            return None
+        return min(nos, key=lambda n: (math.hypot(self.nos[n].x - x[0], self.nos[n].y - x[1]), n))
 
     def ponto(self, no_id):
         n = self.nos[no_id]
@@ -169,6 +187,7 @@ def transferir(portico: ct.AnalysisSnapshot, grelhas, *, agregado: str = m6118.A
     casos_portico = {c.id for c in portico.casos}
     novas: list[ct.CargaConcentrada] = []
     novas_q: list[ct.CargaBarra] = []
+    novas_n: list[ct.CargaNodal] = []
     diag: list[ct.Diagnostico] = []
     balanco = {}
     rastros = []
@@ -182,7 +201,8 @@ def transferir(portico: ct.AnalysisSnapshot, grelhas, *, agregado: str = m6118.A
             continue
         ja.add(g.hash)
         rastros.append((pav, k, nivel, g.hash))
-        _transferir_grelha(g, pav, k, nivel, pt, casos_portico, novas, diag, balanco, agregado, metodo, novas_q)
+        _transferir_grelha(g, pav, k, nivel, pt, casos_portico, novas, diag, balanco, agregado, metodo, novas_q,
+                           novas_n)
     diagnosticos = tuple(sorted(set(portico.diagnosticos) | set(diag),
                                 key=lambda d: (d.gravidade, d.codigo, d.elemento_id, d.mensagem)))
     anteriores = tuple(_parametro(portico, "grelhas_transferidas", ()))
@@ -191,8 +211,9 @@ def transferir(portico: ct.AnalysisSnapshot, grelhas, *, agregado: str = m6118.A
                      "S.3b: grelhas (pavimento, ocorrência, nível auxiliar, hash) transferidas ao pórtico (ANA-02)"),)
     concentradas = tuple(sorted((*portico.cargas_concentradas, *novas), key=lambda c: c.id))
     distribuidas = tuple(sorted((*portico.cargas, *novas_q), key=lambda c: c.id))
+    nodais = tuple(sorted((*portico.cargas_nodais, *novas_n), key=lambda c: c.id))
     novo = ct.com_hash(replace(portico, cargas_concentradas=concentradas, cargas=distribuidas, diagnosticos=diagnosticos,
-                               parametros=parametros))
+                               parametros=parametros, cargas_nodais=nodais))
     return Transferencia(novo, balanco, tuple(diag))
 
 
@@ -219,7 +240,7 @@ def transferir_edificio(projeto, edificio, portico: ct.AnalysisSnapshot, *,
 
 
 def _transferir_grelha(g, pav, k, nivel, pt: _Portico, casos_portico, novas, diag, balanco, agregado, metodo,
-                       novas_q):
+                       novas_q, novas_n):
     nos = {n.id: n for n in g.nos}
     barras = {b.id: b for b in g.barras}
     corpos = _Corpos(g)
@@ -250,7 +271,8 @@ def _transferir_grelha(g, pav, k, nivel, pt: _Portico, casos_portico, novas, dia
         membros = corpos.do_no(no_id)
         for m in membros:
             if m in apoio:
-                return ("pilar", apoio[m].origem[0].elemento_id)
+                o = apoio[m].origem[0]
+                return ("muro" if o.motivo == "apoio_muro_grelha" else "pilar", o.elemento_id)
         if da_viga.get(no_id):
             return ("viga", sorted(da_viga[no_id], key=lambda b: b.id)[0], no_id)
         for m in membros:
@@ -260,6 +282,17 @@ def _transferir_grelha(g, pav, k, nivel, pt: _Portico, casos_portico, novas, dia
 
     def aplicar(caso, alvo, x, f, m, ident, origem):
         """Carga (f, m) no ponto x da grelha levada ao pórtico; devolve (F, M) aplicados (momento sobre a origem)."""
+        if alvo[0] == "muro":                                 # S.7d: nó do topo do muro, carga nodal
+            no = pt.no_muro(alvo[1], k, x)
+            if no is None:
+                diag.append(ct.Diagnostico("erro", "S3-SEM-DESTINO", f"transferência da grelha: muro {alvo[1]} "
+                                           f"(ocorrência {k}) sem nós no pórtico", alvo[1]))
+                return None
+            q = pt.ponto(no)
+            m_total = _soma(m, _vetorial(_sub(x, q), f))      # ΔM = (X − Q) × F
+            novas_n.append(ct.CargaNodal(ct.id_curto("N", MOTIVO, caso, pav, k, nivel, ident), caso, no,
+                                         tuple(ct.arred(v) for v in f), tuple(ct.arred(v) for v in m_total), origem))
+            return f, _soma(m_total, _vetorial(q, f))
         if alvo[0] == "pilar":
             onde = pt.no_pilar(alvo[1], x[2])
             texto = f"pilar {alvo[1]} sem nó no pórtico na cota {x[2]:g} m"

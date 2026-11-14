@@ -491,6 +491,9 @@ ETAPAS: tuple[Etapa, ...] = (
                                                          palavras=("quantitativos", "aço")),)),)),
         AbaRibbon("Emitir", (GrupoRibbon("Emitir", (_g("documentacao.exportar", "Exportar", "exportar",
                                                        palavras=("DWG", "DXF", "PDF", "plotar")),
+                                                    # P.7l1: a planta do pavimento como sai nas fôrmas (Ctrl+P)
+                                                    _p("documentacao.planta_dxf", "Planta de fôrmas em DXF", "exportar",
+                                                       palavras=("DXF", "fôrmas", "planta", "LAYERST", "layer")),
                                                     # D.2O.2 (DOC-02, MEM-01)
                                                     _g("documentacao.lista_emissao", "Lista de emissão", "lista_emissao",
                                                        palavras=("revisão", "status", "emitida")),

@@ -1,0 +1,129 @@
+"""Q.9a: solução de barras do bloco no modelo de armação do escritório (`fundacoes.blocos.armacao`).
+
+Oráculo: o detalhe de um bloco de 4 estacas do modelo enviado pelo Eng. Rodrigo em 14/11/2026 (135 × 135 cm,
+h = 60 cm, cobrimento 4 cm, embutimento 5 cm), refeito à mão pelas regras do cabeçalho do módulo (D-249):
+- malha inferior: trecho 135 − 2·4 = 127; ⌊127/25⌋ + 1 = 6 barras ∅10 C/25; perna 60/2 − 4 = 26; C = 26 + 127 + 26
+  = 179, nas duas direções (mesma marca);
+- malha superior: ⌊127/20⌋ + 1 = 7 ∅6,3 C/20; perna de cima 60 − 4 − (5 + 2) = 49 → C = 225; a de baixo 49 − ⌈0,63⌉
+  = 48 → C = 223;
+- pele: camadas ⌊(60 − 5 − 4)/20⌋ + 1 = 3, ∅6,3 C/20; reto 127 + 2 = 129; pernas (129 + 40·0,63)/2 = 77,1 → 77;
+  C = 283, "2x3";
+- numeração: N1 pele, N2 superior em x, N3 inferior, N4 superior em y, N5 arranque, N6 estribos.
+"""
+import pytest
+
+from estructo.desenho import ferros
+from estructo.fundacoes.blocos import armacao as ar
+from estructo.fundacoes.blocos.contrato import Bloco, Estaca, PilarNoBloco, retangulo
+from estructo.fundacoes.blocos.reacoes import ForaDoDominio
+
+
+def _b4(contorno=None):
+    est = tuple(Estaca(f"E{i}", x, y, 0.30) for i, (x, y) in
+                enumerate([(-0.375, -0.375), (0.375, -0.375), (0.375, 0.375), (-0.375, 0.375)], 1))
+    cont = contorno or ((-0.675, -0.675), (0.675, -0.675), (0.675, 0.675), (-0.675, 0.675))
+    return Bloco("B4", cont, 0.60, est, (PilarNoBloco("P1", 0.0, 0.0, retangulo(0.50, 0.20)),),
+                 embutimento=0.05, cobrimento=0.04)
+
+
+NEC = ar.Necessidades(as_dist_x=1.0, as_dist_y=1.0, as_face=0.5, arranque=ar.Arranque(6, 10.0, 80),
+                      estribos=ar.EstriboArranque(4, 5.0, 12, 131))
+
+
+def test_modelo_do_escritorio():
+    arm = ar.armar(_b4(), NEC)
+    pos = {p.marca: p for p in arm.posicoes()}
+    assert [ferros.chamada(pos[m]) for m in sorted(pos)] == [
+        "6  N1  ø 6.3  C/20  C=283",
+        "7  N2  ø 6.3  C/20  C=223",
+        "12  N3  ø 10  C/25  C=179",
+        "7  N4  ø 6.3  C/20  C=225",
+        "6  N5  ø 10  C=80",
+        "4  N6  ø 5  C/12  C=131"]
+    pele = next(p for p in arm.pecas if p.familia == "pele")
+    assert (pele.grupos, pele.quantidade, pele.trechos) == (2, 3, (77, 129, 77))
+    assert pos[6].aco == "60A" and pos[3].aco == "50A"
+    assert arm.avisos == ()
+
+
+def test_malha_maior_e_faixa_sobre_a_estaca():
+    """As da distribuição 6,0 cm² em x: ∅10 (0,7854) com s = 25 dá 6 barras = 4,71 < 6,0; descendo o espaçamento,
+    s = 21 → ⌊127/21⌋ + 1 = 7 barras = 5,50; s = 18 → 8 barras = 6,28 ≥ 6,0 (primeiro s, de 25 para baixo, que basta).
+    Faixa do tirante em y = 0,375, 3,0 cm², ∅ estaca 30 → faixa 36 cm; a malha não é abatida (22.7.4.1.1, D-249):
+    ∅10 → ⌈3,0/0,7854⌉ = 4 barras; 4·1,0 + 3·máx(2; 1,0; 1,2·1,9 = 2,28) = 10,84 ≤ 36: cabem. Mesma peça da malha (N3)
+    com espaçamentos diferentes: a posição da tabela fica sem C/."""
+    nec = ar.Necessidades(as_dist_x=6.0, as_dist_y=1.0, as_face=0.5, faixas=(ar.Faixa("x", 0.375, 3.0),))
+    arm = ar.armar(_b4(), nec)
+    inf_x = next(p for p in arm.pecas if p.familia == "inferior x")
+    assert (inf_x.bitola, inf_x.espacamento_cm, inf_x.quantidade) == (10.0, 18, 8)
+    faixa = next(p for p in arm.pecas if p.familia == "faixa x")
+    assert (faixa.quantidade, faixa.bitola, faixa.posicao) == (4, 10.0, 0.375) and faixa.marca == inf_x.marca
+    n3 = next(p for p in arm.posicoes() if p.marca == inf_x.marca)
+    assert n3.quantidade == 8 + 6 + 4 and n3.espacamento_cm is None
+
+
+def test_faixa_troca_a_bitola_quando_nao_cabe():
+    """Faixa de 36 cm com 12,0 cm²: ∅10 → 16 barras: 16 + 15·2,28 = 50,2 > 36; ∅12,5 (1,2272) → 10: 12,5 + 9·2,28 =
+    33,0 ≤ 36: cabe. Com 40 cm² nem ∅25 cabe (9 barras: 22,5 + 8·2,5 = 42,5 > 36): recusa."""
+    arm = ar.armar(_b4(), ar.Necessidades(as_dist_x=1.0, as_dist_y=1.0, faixas=(ar.Faixa("y", -0.375, 12.0),)))
+    faixa = next(p for p in arm.pecas if p.familia == "faixa y")
+    assert (faixa.bitola, faixa.quantidade) == (12.5, 10)
+    with pytest.raises(ForaDoDominio, match="não comporta"):
+        ar.armar(_b4(), ar.Necessidades(faixas=(ar.Faixa("y", -0.375, 40.0),)))
+
+
+def test_recusas():
+    with pytest.raises(ForaDoDominio, match="retangular"):
+        ar.armar(_b4(((-0.675, -0.675), (0.675, -0.675), (0.0, 0.675))), NEC)
+    with pytest.raises(ForaDoDominio, match="direções x e y"):
+        ar.armar(_b4(), ar.Necessidades(faixas=(ar.Faixa("diagonal", 0.0, 1.0),)))
+
+
+def test_tabela_pelo_modulo_unico():
+    d = ar.tabela(ar.armar(_b4(), NEC), (0.0, 0.0), 25.0)
+    textos = " ".join(t.texto for t in d.textos)
+    assert "B4" in textos and "RESUMO DE AÇO" in textos
+
+
+def test_necessidades_do_calculo_completo():
+    """Bloco de 4 estacas ±0,6 com Nd = 2000: os quatro tirantes do contorno viram quatro faixas (duas em x, duas em y)
+    com a área do tirante da treliça (As = T/fyd, conferida no teste da treliça); a distribuição e a pele vêm do Q.6."""
+    from estructo.fundacoes.blocos import calculo as cl
+    from estructo.fundacoes.blocos.cargas import ELU, Combinacao
+    from estructo.fundacoes.blocos.contrato import Carregamento, Esforcos
+    est = tuple(Estaca(f"E{i}", x, y, 0.40) for i, (x, y) in
+                enumerate([(-0.6, -0.6), (0.6, -0.6), (0.6, 0.6), (-0.6, 0.6)], 1))
+    b = Bloco("B1", ((-0.95, -0.95), (0.95, -0.95), (0.95, 0.95), (-0.95, 0.95)), 0.80, est,
+              (PilarNoBloco("P1", 0.0, 0.0, retangulo(0.40, 0.40)),), embutimento=0.05)
+    comb = [Combinacao("U1", ELU, (), Carregamento("U1", {"P1": Esforcos(N=2000.0)}, com_peso_proprio=False), False)]
+    r = cl.calcular_bloco(b, comb)
+    nec = ar.necessidades(r)
+    tir = max(1e4 * x.as_nec for x in r.combinacoes[0].trelica.barras if x.barra.tipo == "tirante")
+    assert sorted((f.direcao, f.posicao) for f in nec.faixas) == [("x", -0.6), ("x", 0.6), ("y", -0.6), ("y", 0.6)]
+    assert all(f.as_cm2 == pytest.approx(tir) for f in nec.faixas)
+    cp = r.combinacoes[0].complementares
+    assert nec.as_dist_x == pytest.approx(1e4 * cp.as_dist_x) and nec.as_face == pytest.approx(1e4 * cp.pele.as_face)
+    arm = ar.armar(b, nec)
+    assert {p.familia for p in arm.pecas} >= {"pele", "superior x", "inferior x", "inferior y", "superior y"}
+
+
+def test_necessidades_recusa_envoltoria_incompleta():
+    """Sem reações, combinação com erro ou tirante superior tracionado: recusa com o motivo (nada some em silêncio)."""
+    from types import SimpleNamespace as NS
+    with pytest.raises(ForaDoDominio, match="sem reações"):
+        ar.necessidades(NS(erro_reacoes="mecanismo", combinacoes=()))
+    with pytest.raises(ForaDoDominio, match="U2"):
+        ar.necessidades(NS(erro_reacoes=None, combinacoes=(NS(combinacao="U2", erro="bielas e tirantes: sem solução",
+                                                                trelica=None, complementares=None),)))
+    pele = NS(as_face=0.0)
+    comp = NS(as_dist_x=0.0, as_dist_y=0.0, pele=pele, suspensao_exigida=True)
+    no = NS(xyz=(0.0, 0.0, 0.7))
+    sup = NS(barra=NS(tipo="superior", i=0, j=1), forca=50.0, as_nec=1e-4)
+    tre = NS(modelo=NS(nos=(no, no)), barras=(sup,))
+    with pytest.raises(ForaDoDominio, match="superior"):
+        ar.necessidades(NS(erro_reacoes=None, combinacoes=(NS(combinacao="U1", erro=None, trelica=tre,
+                                                                complementares=comp),)))
+    res = ar.necessidades(NS(erro_reacoes=None, combinacoes=(NS(combinacao="U1", erro=None,
+                                                                 trelica=NS(modelo=NS(nos=()), barras=()),
+                                                                 complementares=comp),)))
+    assert any("suspensão" in a for a in res.avisos)

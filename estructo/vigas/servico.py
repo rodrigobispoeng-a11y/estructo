@@ -19,6 +19,7 @@ efetivo (14.6.2.4) e o dobro do balanço; ℓ/500 com o teto de 10 mm. A contraf
 from __future__ import annotations
 
 import bisect
+import math
 from dataclasses import dataclass, field
 
 from estructo.analitico import combinacoes as cm
@@ -227,4 +228,107 @@ def armaduras_da_grelha(snap, viga_id: str, arm, res, tipo: str = lt.GRELHA, oco
     return saida
 
 
-__all__ = ["Deformada", "FlechaVao", "deformada_da_viga", "flechas", "armadura_no_trecho", "armaduras_da_grelha"]
+# ---------------------------------------------------------------- V.4b2c: vibração (23.3) pela grelha (D-292)
+
+GRAVIDADE = 9.80665                   # m/s²
+
+
+@dataclass(frozen=True)
+class VibracaoViga:
+    caso: str                         # chave de els.FREQ_CRITICA
+    f_crit: float                     # Hz (Tabela 23.1)
+    f_sistema: float | None           # Hz, Rayleigh na deformada da grelha (D-292, item 1)
+    f_vaos: tuple[tuple[int, float], ...]   # (vão, Hz) do vão biapoiado equivalente (D-292, item 2)
+    avisos: tuple[str, ...] = ()
+
+    @property
+    def f(self) -> float:
+        valores = [v for _, v in self.f_vaos] + ([self.f_sistema] if self.f_sistema is not None else [])
+        return min(valores)
+
+    @property
+    def governa(self) -> str:
+        if self.f_sistema is not None and all(self.f_sistema <= v for _, v in self.f_vaos):
+            return "grelha"
+        return f"vão {min(self.f_vaos, key=lambda p: p[1])[0]}"
+
+    @property
+    def f_min(self) -> float:
+        return 1.2 * self.f_crit      # 23.3: f > 1,2·fcrit
+
+    @property
+    def ok(self) -> bool:
+        return self.f > self.f_min
+
+
+def _br(v: float) -> str:
+    return f"{v:.2f}".replace(".", ",")
+
+
+def _amostras(a: float, b: float, extras, n: int = 400) -> list[float]:
+    xs = {a + (b - a) * i / n for i in range(n + 1)} | {x for x in extras if a < x < b}
+    return sorted(xs)
+
+
+def vibracao(deformada: Deformada, esforco, entrada: VigaEntrada, caso: str = "escritorio") -> VibracaoViga:
+    """1ª frequência natural da viga pela grelha (hipótese conservadora da D-292) e a verificação de 23.3,
+    f > 1,2·fcrit (Tabela 23.1). `deformada`: a da combinação frequente na grelha (`deformada_da_viga`, flecha para
+    baixo positiva, m); `esforco`: o `EsforcoViga` com o diagrama ELS-FREQ da mesma combinação (M em kN·m, V em kN).
+
+    1. Rayleigh (ω² = g·Σ p·w / Σ |p|·w²) na deformada absoluta, com p·ds = −dV em cada trecho do diagrama
+       (os saltos de V são as cargas concentradas).
+    2. Vão biapoiado equivalente: δ = w(meio) − média de w nos centros dos apoios; EI = ∫M·m̄ ds / δ com m̄ o momento
+       da carga unitária no meio do vão biapoiado (trabalho virtual); p̄ = (V(a⁺) − V(b⁻))/ℓ;
+       f = (π/(2ℓ²))·√(EI·g/p̄) (viga biapoiada uniforme, 1º modo)."""
+    from estructo.vigas.esforcos import ELS_FREQ
+    if caso not in els.FREQ_CRITICA:
+        raise ValueError(f"Caso de vibração desconhecido: {caso}.")
+    diags = esforco.do_tipo(ELS_FREQ)
+    if len(diags) != 1:
+        raise ValueError("A vibração usa um diagrama ELS-FREQ (o da combinação da deformada).")
+    d = diags[0]
+    avisos: list[str] = []
+    # 1. Rayleigh na deformada da grelha
+    xs, vs = d.x, d._serie("v")
+    num = den = 0.0
+    for i in range(len(xs) - 1):
+        carga = -(vs[i + 1] - vs[i])                # kN: p·ds no trecho (ou a concentrada, no salto)
+        w = deformada.valor(0.5 * (xs[i] + xs[i + 1]))
+        num += carga * w
+        den += abs(carga) * w * w
+    f_sis = math.sqrt(GRAVIDADE * num / den) / (2.0 * math.pi) if den > 0 and num > 0 else None
+    if f_sis is None:
+        avisos.append("Sem massa ou sem deformada no sentido das cargas: Rayleigh da grelha não calculado.")
+    # 2. vãos biapoiados equivalentes, entre os centros dos apoios
+    f_vaos = []
+    for v in entrada.vaos:
+        if v.balanco:
+            continue
+        a, b = v.apoio_esq.centro, v.apoio_dir.centro
+        ell, meio = b - a, 0.5 * (a + b)
+        delta = deformada.valor(meio) - 0.5 * (deformada.valor(a) + deformada.valor(b))
+        pbar = (d.valor("v", a, "dir") - d.valor("v", b, "esq")) / ell
+        pts = _amostras(a, b, list(xs) + [meio])
+        trab = 0.0
+        for x0, x1 in zip(pts, pts[1:]):
+            def mm(x):
+                return d.valor("m", x) * ((x - a) / 2.0 if x <= meio else (b - x) / 2.0)
+            trab += 0.5 * (mm(x0) + mm(x1)) * (x1 - x0)
+        if delta <= 0 or trab <= 0 or pbar <= 0:
+            avisos.append(f"Vão {v.indice}: sem flecha ou carga no sentido da gravidade, vão biapoiado equivalente "
+                          "não calculado.")
+            continue
+        ei = trab / delta
+        f_vaos.append((v.indice, math.pi / (2.0 * ell ** 2) * math.sqrt(ei * GRAVIDADE / pbar)))
+    if f_sis is None and not f_vaos:
+        raise ValueError("Vibração: nem o Rayleigh da grelha nem os vãos puderam ser calculados.")
+    vib = VibracaoViga(caso, els.FREQ_CRITICA[caso][0], f_sis, tuple(f_vaos), tuple(avisos))
+    if not vib.ok:
+        avisos.append(f"Frequência natural de {_br(vib.f)} Hz ({vib.governa}) abaixo de 1,2·fcrit = "
+                      f"{_br(vib.f_min)} Hz (23.3, Tabela 23.1, {els.FREQ_CRITICA[caso][1]}): aumente a rigidez.")
+        vib = VibracaoViga(caso, vib.f_crit, f_sis, tuple(f_vaos), tuple(avisos))
+    return vib
+
+
+__all__ = ["Deformada", "FlechaVao", "deformada_da_viga", "flechas", "armadura_no_trecho", "armaduras_da_grelha",
+           "VibracaoViga", "vibracao"]

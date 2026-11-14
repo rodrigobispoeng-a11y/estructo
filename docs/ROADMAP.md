@@ -355,7 +355,7 @@ Nenhuma tela mostra esforço, deslocamento ou reação antes do ADR do solver (G
 - [x] K.9b7 (pedido de 13/11/2026 12h22) 3D da escada de fundo liso: um poliedro só com o perfil dos degraus em cima e o fundo liso paralelo à linha dos cantos internos, a h/cos α dela (antes, prismas por degrau com o fundo em serra); volume do sólido igual ao da D-115; capturas antes e depois
 - [x] K.9b8 (pedido de 13/11/2026 12h33) 3D da viga inclinada da espinha de peixe e do balanço com fundo reto, um sólido só (antes, um trecho em degrau por degrau); volume igual ao de `volume_da_viga`; plissada conferida (a dobra é o próprio tipo); capturas antes e depois
 - [ ] K.10d (pedido de 13/11/2026 12h34) Escada em balanço: a viga que suporta os degraus é uma viga inclinada lançada entre dois pilares e entra no modelo como viga (pórtico e grelha, com a frente de Análise); lançada de outro jeito, erro de consistência de viga solta no espaço, o mesmo da viga sem pilar
-- [ ] K.9b6 (resto do pedido de 12/11/2026 09h38) Desenho esquemático de cada tipo de escada no painel (corte da lisa, plissada, espinha de peixe e balanço), e campos da viga só ativos na espinha e no balanço; captura
+- [x] K.9b6 (resto do pedido de 12/11/2026 09h38) Desenho esquemático de cada tipo de escada no painel (corte da lisa, plissada, espinha de peixe e balanço), e campos da viga só ativos na espinha e no balanço; captura
 - [ ] K.10 (pedido de 13/11/2026 12h02) Escada: níveis onde nasce e morre vinculados aos pavimentos e elementos de
   apoio (viga, pilar, laje ou muro). A entrada dos apoios no modelo de análise é da frente de Análise: viga e muro por
   elos rígidos (a ligação «Articulada» libera a rotação em torno da aresta), laje como apoio linear na grelha, pilar
@@ -394,7 +394,7 @@ Nenhuma tela mostra esforço, deslocamento ou reação antes do ADR do solver (G
   - [x] K.10n (pedido de 13/11/2026 14h41–14h42 Cuiabá) Patamar dentro do lance, no editor de geometria da escada: o
     usuário indica a altura do patamar, o comprimento e a espessura da laje (lisa e plissada)
   - [x] K.10n2 Patamar no lance da espinha de peixe e do balanço (viga com trecho horizontal sob o patamar)
-  - [ ] K.10i (revisão do lote K.10) A janela Dados do edifício valida os elementos com nível vinculado antes do OK
+  - [x] K.10i (revisão do lote K.10) A janela Dados do edifício valida os elementos com nível vinculado antes do OK
     (hoje mudar a cota pode deixar um muro com H ≤ h sem recusa; a validação acusa depois)
 - [ ] K.9d (pedido de 12/11/2026 09h26; depois do G04 e do "fora do plano" do K.3d) Escadas especiais por MEF: lance em balanço com viga central, escada em L/U com patamar e helicoidal, modeladas em cascas (degraus como sólidos ou nervuras), com deslocamentos e esforços de casca (N11, M11...) na vista analítica: escala por faixas, valor no cursor, eixos locais, deformada com ampliação e marcadores com rótulo (a apresentação junta-se ao K.5b). Nenhum resultado na tela antes do oráculo independente (escada helicoidal com solução analítica de livro, balanço e L conferidos à mão). Referência visual (imagens de terceiros, fora do repositório) em `estructo/privado/REF-ESCADAS` da pasta do projeto
 - [ ] K.8 [validação] Aceite parcial do G05 (gerador e ações; vento fica para depois do G04). Exceção à regra de gate completo, a decidir pelo Eng. Rodrigo (G00-ACEITE seção 4)

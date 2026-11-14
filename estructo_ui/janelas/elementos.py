@@ -513,7 +513,8 @@ AJUDA_TIPO_ESCADA = ("<b>Lisa</b>: laje inclinada com os degraus por cima. <b>Pl
                      "viga chega às pontas).")
 DESCRICAO_ESCADA = DescricaoObjeto("Escada", "escada", (
     Propriedade("nome", "Nome", "Identificação", TEXTO, botoes=BOTOES_TITULO),
-    Propriedade("tipo", "Modelo", "Identificação", ESCOLHA, opcoes=_opcoes(el.TIPOS_ESCADA), ajuda=AJUDA_TIPO_ESCADA),
+    Propriedade("tipo", "Modelo", "Identificação", ESCOLHA, opcoes=_opcoes(el.TIPOS_ESCADA), ajuda=AJUDA_TIPO_ESCADA,
+                figura="escada_tipos"),                          # K.9b6: esquema de cada tipo
     Propriedade("largura", "Largura", "Lance", NUMERO, grandeza="dimensao_secao", minimo=0.0, minimo_inclusivo=False,
                 casas=1),
     Propriedade("espessura", "Espessura (h)", "Lance", NUMERO, grandeza="dimensao_secao",
@@ -590,6 +591,12 @@ def resumo_apoios(escada: el.Escada, edificio: Edificio | None) -> str:
     return "; ".join(partes)
 
 
+CAMPOS_VIGA_ESCADA = ("viga_b", "viga_h", "viga_desnivel_inicio", "viga_desnivel_fim", "degraus_com_espelho")
+CAMPOS_SO_BALANCO = ("lado_viga", "posicao_degraus")
+DICA_SO_COM_VIGA = "Só na espinha de peixe e no balanço: troque o modelo e aplique para editar."
+DICA_SO_BALANCO = "Só na escada em balanço: troque o modelo e aplique para editar."
+
+
 class AtributosEscada(_ComNiveis):
     """K.9b3: adaptador do painel da escada. A janela aplica pelo comando de domínio `alterar` (diferença, validação e
     desfazer do H.2; o caminho do MCP, PLANEJAMENTO 10.1), uma ação só no Ctrl+Z. K.10: níveis vinculados e apoios."""
@@ -602,6 +609,21 @@ class AtributosEscada(_ComNiveis):
 
     def _equivalente(self, campo: str) -> float:
         return float(self.obj.desnivel_inicio if campo == "nivel_inicio" else self.obj.desnivel_fim)
+
+    def bloqueados(self) -> dict[str, str]:
+        """K.9b6: além dos níveis, os campos da viga só valem na espinha de peixe e no balanço, e o lado da viga e a
+        posição dos degraus só no balanço (valor à vista, campo desligado, com o motivo)."""
+        from estructo.modelo import escadas as esc
+        saida = super().bloqueados()
+        try:
+            tipo = esc.tipo(self.obj)
+        except (TypeError, ValueError):
+            return saida
+        if tipo not in ("Espinha de peixe", "Balanço"):
+            saida.update(dict.fromkeys(CAMPOS_VIGA_ESCADA, DICA_SO_COM_VIGA))
+        if tipo != "Balanço":
+            saida.update(dict.fromkeys(CAMPOS_SO_BALANCO, DICA_SO_BALANCO))
+        return saida
 
     def titulos_em_uso(self) -> list[str]:
         return [x.nome for x in self.pavimento.escadas] if self.pavimento else [self.obj.nome]

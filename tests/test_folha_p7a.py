@@ -121,3 +121,31 @@ def test_documentos_fora_da_assinatura():
     antes = prc.assinaturas(ed, projeto.criterios)
     hist.executar(fl.documento_no_projeto(ed, _doc()))
     assert prc.assinaturas(ed, projeto.criterios) == antes
+
+
+def test_areas_reservadas_notas_corte_e_detalhes_tipicos():
+    """Pedido de 14/11/2026 (croqui sobre a folha A1). Oráculos à mão, A1 com moldura (25, 10, 831, 584) e carimbo
+    (651, 10, 831, 130): notas 180 mm de largura acima do carimbo até o topo → (651, 130, 831, 584); corte
+    90 × 150 à esquerda do carimbo → (651 − 90, 10, 651, 10 + 150) = (561, 10, 651, 160); detalhes típicos com 100
+    mm de altura, da margem esquerda até o corte → (25, 10, 561, 110)."""
+    from estructo.modelo.pranchas import CriteriosPranchas
+    p = fl.papel("A1")
+    assert p.reservas == {"notas": (651.0, 130.0, 831.0, 584.0), "corte": (561.0, 10.0, 651.0, 160.0),
+                          "detalhes_tipicos": (25.0, 10.0, 561.0, 110.0)}
+    assert not fl.cabe((700.0, 300.0, 750.0, 350.0), p)                    # nas notas
+    assert fl.onde_cai((540.0, 100.0, 580.0, 150.0), p) == ["corte esquemático", "detalhes típicos"]
+    assert fl.cabe((25.0, 111.0, 560.0, 300.0), p)
+    # sem o corte, os detalhes típicos vão até o carimbo; sem as reservas, a área livre é a de antes
+    c = CriteriosPranchas(reservar_corte=False, largura_notas=100.0)
+    p2 = fl.papel("A1", c)
+    assert p2.reservas == {"notas": (731.0, 130.0, 831.0, 584.0), "detalhes_tipicos": (25.0, 10.0, 651.0, 110.0)}
+    assert fl.papel("A1", CriteriosPranchas(reservar_notas=False, reservar_corte=False,
+                                            reservar_detalhes_tipicos=False)).reservas == {}
+    # a inserção automática não cai nas reservas e a vista movida para cima delas vira aviso
+    projeto, ed, folha, hist = _projeto()
+    s1 = _doc("S1", 30.0, 10.0)                                            # 600 × 200 mm a 1:50
+    hist.executar(fl.documento_no_projeto(ed, s1))
+    hist.executar(fl.inserir_vista(ed, folha.id, s1.id))
+    assert fl.caixa_no_papel(ed.vistas_folha[0], s1) == pytest.approx((25.0, 384.0, 625.0, 584.0))
+    hist.executar(fl.mover_vista(ed, ed.vistas_folha[0].id, 0.0, -300.0))
+    assert any("detalhes típicos" in m and "corte esquemático" in m for m in fl.problemas_da_folha(ed, folha))

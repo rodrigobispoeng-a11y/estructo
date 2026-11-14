@@ -38,6 +38,7 @@ class Papel:
     moldura: Retangulo
     carimbo: Retangulo
     faixas_livres: tuple[Retangulo, Retangulo]
+    reservas: dict = None          # nome → retângulo: «notas», «corte» e «detalhes_tipicos» (as que os critérios pedem)
 
 
 def papel(formato: str, criterios=None) -> Papel:
@@ -52,7 +53,27 @@ def papel(formato: str, criterios=None) -> Papel:
     carimbo = (moldura[2] - c.largura_selo, moldura[1], moldura[2], moldura[1] + c.altura_selo)
     acima = (moldura[0], carimbo[3], moldura[2], moldura[3])
     esquerda = (moldura[0], moldura[1], carimbo[0], moldura[3])
-    return Papel(formato, w, h, moldura, carimbo, (acima, esquerda))
+    return Papel(formato, w, h, moldura, carimbo, (acima, esquerda), _reservas(moldura, carimbo, c))
+
+
+NOMES_RESERVAS = {"notas": "notas", "corte": "corte esquemático", "detalhes_tipicos": "detalhes típicos"}
+
+
+def _reservas(moldura: Retangulo, carimbo: Retangulo, c) -> dict:
+    """Áreas reservadas (mm), cortadas pela moldura: notas acima do carimbo, alinhadas à direita da moldura; corte
+    à esquerda do carimbo, no pé; detalhes típicos no pé, da margem esquerda até o corte (ou o carimbo)."""
+    saida = {}
+    if c.reservar_notas and c.largura_notas > 0 and carimbo[3] < moldura[3]:
+        saida["notas"] = (max(moldura[2] - c.largura_notas, moldura[0]), carimbo[3], moldura[2], moldura[3])
+    limite = carimbo[0]
+    if c.reservar_corte and c.largura_corte > 0 and c.altura_corte > 0:
+        x0 = max(carimbo[0] - c.largura_corte, moldura[0])
+        saida["corte"] = (x0, moldura[1], carimbo[0], min(moldura[1] + c.altura_corte, moldura[3]))
+        limite = x0
+    if c.reservar_detalhes_tipicos and c.altura_detalhes_tipicos > 0 and limite > moldura[0]:
+        saida["detalhes_tipicos"] = (moldura[0], moldura[1], limite,
+                                     min(moldura[1] + c.altura_detalhes_tipicos, moldura[3]))
+    return saida
 
 
 def _referencia(doc) -> tuple[float, float]:
@@ -91,22 +112,30 @@ def _cruza(a: Retangulo, b: Retangulo, tol: float = 1e-6) -> bool:
 
 
 def cabe(r: Retangulo, p: Papel) -> bool:
-    """O retângulo fica dentro da moldura e fora do carimbo."""
-    return _dentro(r, p.moldura) and not _cruza(r, p.carimbo)
+    """O retângulo fica dentro da moldura, fora do carimbo e fora das áreas reservadas."""
+    return _dentro(r, p.moldura) and not _cruza(r, p.carimbo) and not any(_cruza(r, a) for a in (p.reservas or {}).values())
 
 
-def problemas_da_folha(edificio, folha) -> list[str]:
+def onde_cai(r: Retangulo, p: Papel) -> list[str]:
+    """O que o retângulo invade: «fora da moldura», «carimbo» e o nome das áreas reservadas."""
+    saida = [] if _dentro(r, p.moldura) else ["fora da moldura"]
+    saida += ["carimbo"] if _cruza(r, p.carimbo) else []
+    return saida + [NOMES_RESERVAS[k] for k, a in (p.reservas or {}).items() if _cruza(r, a)]
+
+
+def problemas_da_folha(edificio, folha, criterios=None) -> list[str]:
     """Avisos de montagem da folha (não bloqueiam): vista fora da moldura ou sobre o carimbo, vistas sobrepostas."""
     docs = {d.id: d for d in edificio.documentos}
-    p = papel(folha.formato, None)
+    p = papel(folha.formato, criterios)
     caixas = []
     saida = []
     for v in vistas_da_folha(edificio, folha.id):
         r = caixa_no_papel(v, docs[v.documento_id]) if v.documento_id in docs else None
         if r is None:
             continue
-        if not cabe(r, p):
-            saida.append(f"{v.nome or 'Vista'} sai da moldura ou cobre o carimbo da folha {folha.titulo}.")
+        invadidos = onde_cai(r, p)
+        if invadidos:
+            saida.append(f"{v.nome or 'Vista'} na folha {folha.titulo}: {', '.join(invadidos)}.")
         for nome, outra in caixas:
             if _cruza(r, outra):
                 saida.append(f"{v.nome or 'Vista'} sobrepõe {nome} na folha {folha.titulo}.")

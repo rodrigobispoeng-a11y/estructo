@@ -15,6 +15,8 @@ from __future__ import annotations
 import math
 from dataclasses import dataclass
 
+import numpy as np
+
 FORMAS = ("retangular", "circular")
 
 
@@ -96,3 +98,79 @@ def resumo(secao, solicitacao: tuple[float, float, float] | None = None) -> Resu
     n_min, n_max = limites_normal(secao)
     ap = None if solicitacao is None else aproveitamento_n_constante(secao, *solicitacao)
     return ResumoSecao(secao.area, a_s, a_s / secao.area, n_min, n_max, ap)
+
+
+# --- U.12f2: diagrama N, M, 1/r (15.3.1, Figura 15.1) ------------------------------------------------------------
+# direção na convenção da tela (contrato dos pilares): "x" = Mx > 0, que comprime o lado −y (β = −π/2 no núcleo,
+# em que +Mx comprime o +y); "y" = My > 0, que comprime o lado +x (β = 0)
+BETA_DA_DIRECAO = {"x": -math.pi / 2.0, "y": 0.0}
+
+
+@dataclass(frozen=True)
+class DiagramaNM1R:
+    direcao: str
+    n: float                        # kN, N de cálculo dado
+    gama_f3: float
+    curva_elu: tuple                # ((1/r em 1/m, M em kN·m), ...): diagrama de ELU (0,85·fcd), com N
+    curva_2a: tuple                 # diagrama de 2ª ordem (1,10·fcd, D-223), com N/γf3
+    m_rd: float                     # kN·m, momento resistente em N (fim da curva de ELU)
+    rigidez: object | None          # momento_curvatura.RigidezSecante (ponto B em MRd/γf3), None se não alcança
+    porque: str = ""                # motivo quando a rigidez secante não sai
+
+
+def diagrama_nm1r(secao, n: float, direcao: str = "x", gama_f3: float = 1.1, n_pontos: int = 40) -> DiagramaNM1R:
+    """Curvas M × 1/r com N dado (diagrama de ELU) e com N/γf3 (diagrama de 2ª ordem) e a rigidez secante
+    (EI)sec = (MRd/γf3)/(1/r)B da Figura 15.1 (15.3.1), na direção dada. Momentos positivos na direção."""
+    from dataclasses import replace
+
+    from estructo.concreto.secao.materiais import DIAGRAMA_ELU, DIAGRAMA_SEGUNDA_ORDEM
+    from estructo.concreto.secao.momento_curvatura import SemEquilibrio, curva_momento_curvatura, rigidez_secante
+    if direcao not in BETA_DA_DIRECAO:
+        raise ValueError(f"direção desconhecida: {direcao!r} (use x ou y)")
+    beta = BETA_DA_DIRECAO[direcao]
+    elu = replace(secao, concreto=replace(secao.concreto, diagrama=DIAGRAMA_ELU, fluencia=0.0))
+    seg = replace(secao, concreto=replace(secao.concreto, diagrama=DIAGRAMA_SEGUNDA_ORDEM))
+    c_elu = tuple((p.curvatura, p.momento) for p in curva_momento_curvatura(elu, n, beta, n_pontos=n_pontos))
+    c_2a = tuple((p.curvatura, p.momento) for p in curva_momento_curvatura(seg, n / gama_f3, beta,
+                                                                         n_pontos=n_pontos))
+    try:
+        rig, porque = rigidez_secante(secao, n, beta, gama_f3), ""
+    except (SemEquilibrio, ValueError) as e:
+        rig, porque = None, str(e)
+    m_rd = rig.m_rd if rig is not None else (c_elu[-1][1] if c_elu else 0.0)
+    return DiagramaNM1R(direcao, n, gama_f3, c_elu, c_2a, m_rd, rig, porque)
+
+
+# --- U.12f3: tensões em serviço no estádio II (17.3.3.2) ------------------------------------------------------------
+ALFA_E_SERVICO = 15.0           # 17.3.3.2: relação Es/Ec no estádio II para a tensão da armadura
+
+
+@dataclass(frozen=True)
+class ResultadoServico:
+    convergiu: bool
+    plano: object                   # PlanoDeformacao (núcleo)
+    secao: object                   # a seção no diagrama do estádio II (para desenhar as tensões)
+    sigma_barras: tuple             # MPa por barra, na ordem da seção; + compressão, − tração
+    sigma_c_max: float              # MPa, maior compressão no concreto (vértices)
+    escoou: bool                    # alguma barra chegou a fyd: fora do regime elástico admitido no estádio II
+
+
+def tensoes_servico(secao, n: float, mx: float, my: float, alfa_e: float = ALFA_E_SERVICO) -> ResultadoServico:
+    """Tensões nas barras e no concreto para (N, Mx, My) de serviço no núcleo (kN, kN·m): estádio II, concreto linear
+    com Ec = Es/αe na compressão e sem tração, aço linear (17.3.3.2). Tensões em MPa."""
+    from dataclasses import replace
+
+    from estructo.concreto.secao.equilibrio import equilibrio
+    from estructo.concreto.secao.materiais import DIAGRAMA_ESTADIO_II
+    if alfa_e <= 0.0:
+        raise ValueError("αe deve ser positivo")
+    es = secao.barras[0].aco.es if secao.barras else 210_000.0          # MPa, 8.3.5 (seção sem barras)
+    s2 = replace(secao, concreto=replace(secao.concreto, diagrama=DIAGRAMA_ESTADIO_II, fluencia=0.0,
+                                         modulo_linear=es / alfa_e))
+    r = equilibrio(s2, n, mx, my)
+    p = r.plano
+    sig = tuple(float(b.aco.tensao(p.em(b.x, b.y))) / 1000.0 for b in s2.barras)
+    ext = s2.extremos()
+    eps_max = float(np.max(p.em(ext[:, 0], ext[:, 1])))
+    escoou = any(abs(v) >= b.aco.fyd / 1000.0 - 1e-6 for v, b in zip(sig, s2.barras))
+    return ResultadoServico(r.convergiu, p, s2, sig, float(s2.concreto.tensao(eps_max)) / 1000.0, escoou)

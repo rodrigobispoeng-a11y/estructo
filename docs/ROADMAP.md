@@ -489,8 +489,10 @@ Nenhuma tela mostra esforço, deslocamento ou reação antes do ADR do solver (G
     elemento distorcido e o comportamento do drilling com barra no plano
   - [x] S.7b1 Cascas no contrato do snapshot (`cascas`, `cargas_de_superficie`, conjunto de rigidez), resultados por
     combinação e mecanismo localizado com GL de casca; checagem K.6 com as cascas; esquema 8
-  - [ ] S.7a Contrato com o editor: campo `Muro.integrado` (padrão sim, D-270 do editor), o que o modelador
-    mostra e como a vista analítica desenha o muro integrado e o isolado
+  - [x] S.7a Contrato com o editor: campo `Muro.integrado` (padrão sim, D-270 do editor), o que o modelador
+    mostra e como a vista analítica desenha o muro integrado e o isolado (`vista.Painel`: cascas do muro integrado
+    translúcidas com a malha, camada "Cascas do muro", seta da carga de superfície do caso no centro da casca em
+    kN/m²; apoio do muro não integrado com símbolo próprio, `apoio_muro`; o campo e o modelador são do P.6c)
   - [x] S.7b2 Malha do muro em cascas (`analitico/muro_casca.py`): fuste na superfície média, base (sapata) sobre
     apoio de Winkler distribuído na casca (kh, kv; matriz consistente; esquema 9), engaste só como opção; kv de Bowles
     (D-195); oráculos: rotação da base M/(kv·I), tensão no solo de Das, viga engastada e apoiada sob empuxo, peso no

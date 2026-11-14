@@ -35,8 +35,11 @@ CAMADAS: dict[str, tuple[str, tuple[float, float, float]]] = {
     "eixos": ("Eixos locais", (1.0, 1.0, 1.0)),
     "cargas": ("Cargas", (0.90, 0.25, 0.25)),
     "diafragma": ("Diafragma", (0.55, 0.75, 0.55)),
+    "muros": ("Cascas do muro", (0.40, 0.78, 0.74)),
 }
-LIGADAS_PADRAO = frozenset({"laje", "viga", "pilar", "rigido", "elo", "apoios", "cargas", "diafragma"})
+LIGADAS_PADRAO = frozenset({"laje", "viga", "pilar", "rigido", "elo", "apoios", "cargas", "diafragma", "muros"})
+COR_APOIO_MURO = (0.40, 0.78, 0.74)     # S.7a: apoio no topo do muro não integrado, na cor das cascas do muro
+OPACIDADE_MURO = 0.35
 SOLIDOS = (("Sólido desligado", "desligado"), ("Sólido transparente", "transparente"), ("Sólido normal", "normal"))
 # K.5c (pedido de 12/11/2026 00h07): no pórtico, a volumetria aparece por padrão, cinza escuro e 85 % transparente
 COR_VOLUMETRIA = (0.25, 0.25, 0.27)
@@ -113,6 +116,23 @@ def atores(cena: va.CenaAnalitica, opcoes: OpcoesVista, nomes: dict[str, str] | 
         juntar.Update()
         return ator_de(juntar.GetOutput(), cor, iluminado=True)
 
+    if "muros" in opcoes.camadas:
+        # S.7a: cascas do muro integrado, faces translúcidas e arestas (a malha) na mesma cor
+        pts, cel, arestas = vtkPoints(), vtkCellArray(), []
+        for pn in cena.paineis:
+            if pn.elemento_id in ocultos:
+                continue
+            cel.InsertNextCell(len(pn.vertices))
+            for v in pn.vertices:
+                cel.InsertCellPoint(pts.InsertNextPoint(*v))
+            arestas.extend(zip(pn.vertices, pn.vertices[1:] + pn.vertices[:1]))
+        if arestas:
+            poly = vtkPolyData()
+            poly.SetPoints(pts)
+            poly.SetPolys(cel)
+            faces = ator_de(poly, CAMADAS["muros"][1], iluminado=True)
+            faces.GetProperty().SetOpacity(OPACIDADE_MURO)
+            saida["muros"] = [faces, linhas(arestas, CAMADAS["muros"][1], 1.0)]
     for tipo in ("laje", "viga", "pilar", "rigido", "elo"):
         if tipo in opcoes.camadas:
             seg = [(t.a, t.b) for t in cena.tracos if t.tipo == tipo and t.elemento_id not in ocultos]
@@ -128,11 +148,18 @@ def atores(cena: va.CenaAnalitica, opcoes: OpcoesVista, nomes: dict[str, str] | 
         poly.SetVerts(cel)
         saida["nos"] = [ator_de(poly, CAMADAS["nos"][1], pontos=max(2.0, 4.0 * opcoes.escala))]
     if "apoios" in opcoes.camadas:
-        cubos, esferas = [], []
+        cubos, esferas, muro = [], [], []
         for ap in cena.apoios:
             if ap.elemento_id in ocultos:
                 continue
-            if ap.tipo == "mola":
+            if ap.tipo == "apoio_muro":                 # S.7a: placa sob a peça apoiada no muro não integrado
+                f = vtkCubeSource()
+                f.SetXLength(lado)
+                f.SetYLength(lado)
+                f.SetZLength(lado * 0.25)
+                f.SetCenter(ap.p[0], ap.p[1], ap.p[2] - lado * 0.125)
+                muro.append(f)
+            elif ap.tipo == "mola":
                 f = vtkSphereSource()
                 f.SetRadius(lado * 0.6)
                 f.SetThetaResolution(10)
@@ -147,8 +174,10 @@ def atores(cena: va.CenaAnalitica, opcoes: OpcoesVista, nomes: dict[str, str] | 
                 f.SetCenter(*ap.p)
                 cubos.append(f)
         saida["apoios"] = ([solidos(cubos, CAMADAS["apoios"][1])] if cubos else []) + \
-            ([solidos(esferas, (0.95, 0.75, 0.35))] if esferas else [])
+            ([solidos(esferas, (0.95, 0.75, 0.35))] if esferas else []) + \
+            ([solidos(muro, COR_APOIO_MURO)] if muro else [])
     elemento_da_barra = {t.barra_id: t.elemento_id for t in cena.tracos}
+    elemento_da_barra.update({p.casca_id: p.elemento_id for p in cena.paineis})
     triedros = [t for t in cena.triedros if elemento_da_barra.get(t.barra_id) not in ocultos]
     setas_vis = [s for s in cena.setas if elemento_da_barra.get(s.barra_id) not in ocultos]
     if "eixos" in opcoes.camadas and triedros:
@@ -272,7 +301,7 @@ class VistaAnalitica3D(Vista3D):
                     ren.AddActor(a)
             from vtkmodules.vtkRenderingCore import vtkTextActor
             r = vtkTextActor()
-            r.SetInput("Unidades: m, kN/m" + (f"  •  caso {self.opcoes.caso}" if self.opcoes.caso else "")
+            r.SetInput("Unidades: m, kN/m" + (", kN/m² nas cascas" if self.cena_analitica.paineis else "") + (f"  •  caso {self.opcoes.caso}" if self.opcoes.caso else "")
                        + "\n" + self.cena_analitica.aviso)
             r.SetDisplayPosition(12, 12)
             tp = r.GetTextProperty()
@@ -467,7 +496,7 @@ class JanelaModeloAnalitico(QWidget):
         if chave not in self._cache:
             self._cache[chave] = va.gerar_modelo(self.projeto, self.edificio, chave)
         self.snapshot = self._cache[chave]
-        casos = sorted({c.caso for c in self.snapshot.cargas})
+        casos = list(va.montar([self.snapshot], eixos=False).casos)     # S.7a: também os das cascas
         self.caso.blockSignals(True)
         self.caso.clear()
         self.caso.addItem("Nenhum", None)
@@ -503,7 +532,8 @@ class JanelaModeloAnalitico(QWidget):
         self.cena = cena
         n = cena.contagem
         self.objetos.setText(f"Nós: {n['nós']}\nBarras: {n['barras']}\nVínculos: {n['vínculos']}\n"
-                             f"Cargas no caso: {n['cargas']}\nCasos: {', '.join(cena.casos) or '—'}")
+                             f"Cargas no caso: {n['cargas']}\nCasos: {', '.join(cena.casos) or '—'}"
+                             + (f"\nCascas do muro: {n['cascas']}" if "cascas" in n else ""))
         self.vista.mostrar(cena)
         if enquadrar:
             self.vista.enquadrar()

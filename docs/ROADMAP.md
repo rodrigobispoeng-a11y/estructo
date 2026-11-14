@@ -520,6 +520,13 @@ Nenhuma tela mostra esforço, deslocamento ou reação antes do ADR do solver (G
   - [ ] S.7f Estabilidade do muro integrado por trecho e combinação, com as reações do modelo global: tombamento,
     deslizamento e tensões no solo (motor do MuroCalc trazido para `estructo/`, fatores da NBR 11682 nos critérios);
     oráculo: exemplo resolvido de livro usado pelo MuroCalc
+- [x] S.9 Avisos da Análise na Central de avisos e erros (P.13, regra do Eng. Rodrigo de 13/11/2026):
+  `analitico.central.avisos_de_analise` converte os diagnósticos do gerador, da checagem e do solver (ANA- + código de
+  origem); erro grave só para a consistência do modelo (`GRAVES`, mecanismo), o resto do erro é erro, aviso é aviso;
+  inscrita em `avisos.FRENTES_COM_RESULTADO`
+- [ ] S.8a Escada em balanço com viga inclinada entre pilares no pórtico e na grelha (K.10d, pedido do Eng. Rodrigo de
+  13/11/2026 12h34): `escadas.viga_inclinada` do editor (eixo pelo topo, pilares das pontas, carga e torção por metro)
+  ligada como barra inclinada; a escada sai do `pontas()`
 - [ ] S.3c Primeira comparação com o TQS (K.7c): grelha e pórtico do Mod-Padrão; faltam as cargas da Fundação (pilar sem lance abaixo) e a divergência de cargas do Tipo (≈ 3×, aguarda o Eng. Rodrigo)
 
 ## Fase M — Controle por IA via MCP (PLANEJAMENTO 10.1, D-08)

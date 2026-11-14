@@ -189,7 +189,8 @@ FRENTES_DO_MODELO = ((CONSISTENCIA, "estructo.avisos", "avisos_de_consistencia")
                      (ENCHIMENTOS, "estructo.modelo.enchimentos", "avisos_de_enchimentos"))
 FRENTES_COM_RESULTADO = ((VIGAS, "estructo.vigas.central", "avisos_de_vigas"),
                          (PILARES, "estructo.pilares.avisos", "avisos_de_pilares"),
-                         (FUNDACOES, "estructo.fundacoes.blocos.central", "avisos_de_blocos"))
+                         (FUNDACOES, "estructo.fundacoes.blocos.central", "avisos_de_blocos"),
+                         (ANALISE, "estructo.analitico.central", "avisos_de_analise"))
 
 
 def _funcao(modulo: str, nome: str):
@@ -205,7 +206,7 @@ def _funcao(modulo: str, nome: str):
 
 def montar_central(projeto, edificio, resultados: dict | None = None, central: "Central | None" = None) -> "Central":
     """P.13c: refaz a Central do edifício. As frentes do modelo (consistência, conforto das escadas, enchimentos)
-    entram sempre; as que dependem do cálculo (vigas, pilares, fundações) entram com `resultados[origem]` (o formato de
+    entram sempre; as que dependem do cálculo (vigas, pilares, fundações, análise) entram com `resultados[origem]` (o formato de
     cada uma está em `docs/interface/CENTRAL-AVISOS.md`). Sem o resultado de uma frente, a lista anterior dela fica
     como estava (é a do último processamento). Uma frente que não existe nesta versão fica de fora."""
     central = Central() if central is None else central

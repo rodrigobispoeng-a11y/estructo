@@ -4077,7 +4077,10 @@ class JanelaPrincipal(QMainWindow):
         janela.show()
         self._janela_sapata = janela
         if sapata is not None and armadura:              # P.6i3d5c: malha inferior do último cálculo
-            janela.setWindowTitle(f"Sapata {sapata.nome} (do modelo) — malha inferior dimensionada")
+            r = self._calculos_sapata[sapata.id][1]
+            ruim = r.flexao_atende is False or any(not a.ok for a in armadura.values())
+            janela.setWindowTitle(f"Sapata {sapata.nome} (do modelo) — malha inferior "
+                                  f"{'do cálculo, flexão não atende' if ruim else 'dimensionada'}")
             self.statusBar().showMessage(f"{sapata.nome}: forma e pilares do modelo; malha inferior do cálculo "
                                          "(Fundações › Calcular sapata)", 6000)
         elif sapata is not None:                         # revisão P.6i3c: o aviso fica no título, não só na barra
@@ -6507,17 +6510,31 @@ class JanelaPrincipal(QMainWindow):
         janela.show()
         return janela
 
-    def _guardar_calculo_sapata(self, sapata, resultado) -> None:
-        """P.6i3d5c: o último cálculo da sapata, com a cópia dela na hora (a armadura só vale para a mesma sapata)."""
+    def _assinatura_sapata(self, sapata):
+        """P.6i3d5c: o que o cálculo da sapata usou do modelo: ela mesma, os materiais efetivos (fck, fyk, cobrimento,
+        que podem vir do edifício) e as seções dos pilares que nascem nela."""
         import copy
+        from estructo.fundacoes.sapatas.calculo import materiais
+        from estructo.modelo.sapatas import secao_do_pilar
+        e = self._edificio_de_trabalho()
+        pav = next((p for p in (e.pavimentos if e else []) if sapata in getattr(p, "sapatas", ())), None)
+        try:
+            secoes = tuple(tuple(map(tuple, secao_do_pilar(e, p, pav.id))) for p in e.pilares if p.id in sapata.pilares)
+            return copy.deepcopy(sapata), materiais(e, sapata), secoes
+        except (AttributeError, ValueError, TypeError, IndexError):
+            return None
+
+    def _guardar_calculo_sapata(self, sapata, resultado) -> None:
+        """P.6i3d5c: o último cálculo da sapata, com a assinatura dela na hora (a armadura só vale para a mesma)."""
         if not hasattr(self, "_calculos_sapata"):
             self._calculos_sapata = {}
-        self._calculos_sapata[sapata.id] = (copy.deepcopy(sapata), resultado)
+        self._calculos_sapata[sapata.id] = (self._assinatura_sapata(sapata), resultado)
 
     def armadura_calculada_da_sapata(self, sapata) -> dict | None:
-        """P.6i3d5c: a envoltória da armadura inferior do último cálculo, se a sapata não mudou desde então."""
+        """P.6i3d5c: a envoltória da armadura inferior do último cálculo, se nada do que ele usou mudou desde então."""
         guardado = getattr(self, "_calculos_sapata", {}).get(sapata.id)
-        if guardado is None or guardado[0] != sapata or guardado[1].erro is not None:
+        if (guardado is None or guardado[0] is None or guardado[0] != self._assinatura_sapata(sapata)
+                or guardado[1].erro is not None):
             return None
         arm = {eixo: arr for eixo, (arr, _comb) in guardado[1].armadura.items() if arr is not None}
         return arm or None

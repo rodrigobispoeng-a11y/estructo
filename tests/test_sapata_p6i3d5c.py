@@ -70,6 +70,11 @@ def test_calcular_e_abrir_no_editor(janela):
     assert (m.phi, m.n) == (10.0, 20) and m.s == pytest.approx(S, abs=1e-4)
     assert "dimensionada" in ed_sap.windowTitle() and "não dimensionada" not in ed_sap.windowTitle()
     ed_sap.close()
+    p1 = next(p for p in ed.pilares if p.id == "P1")
+    p1.lances[0].b = 0.50                                # seção do pilar mudou: o cálculo deixa de valer
+    assert j.armadura_calculada_da_sapata(s) is None
+    p1.lances[0].b = 0.40
+    assert j.armadura_calculada_da_sapata(s) is not None
     s.altura = 0.60
     assert j.armadura_calculada_da_sapata(s) is None
     assert j.abrir_sapata() and "não dimensionada" in j._janela_sapata.windowTitle()

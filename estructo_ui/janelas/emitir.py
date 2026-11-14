@@ -1,5 +1,5 @@
-"""Emitir (P.7l, DOC-19 e DOC-23): as folhas do edifício a emitir, os formatos (DXF e PDF; o DWG entra com o ADR do
-G03, D-264; a folha de fôrmas sai como a planta do pavimento), a pasta e a opção «Emitir sem gerar revisão», desligada por padrão e com aviso em vermelho. A emissão em si
+"""Emitir (P.7l, DOC-19 e DOC-23): as folhas do edifício a emitir, os formatos (só DXF e PDF: decisão do Eng. Rodrigo de
+14/11/2026, ADR-0013; a folha de fôrmas sai como a planta do pavimento), a pasta e a opção «Emitir sem gerar revisão», desligada por padrão e com aviso em vermelho. A emissão em si
 é `estructo.desenho.emitir`; a janela principal grava a lista de folhas nova."""
 from __future__ import annotations
 
@@ -10,7 +10,7 @@ from PySide6.QtWidgets import (
 )
 
 from estructo.desenho.emitir import AVISO_SEM_REVISAO, e_de_planta
-from estructo.modelo.emissao import ATUALIZAR, EMITIDA, ROTULO_ATUALIZAR
+from estructo.modelo.emissao import ATUALIZAR, EMITIDA, ROTULO_ATUALIZAR, e_memorial
 
 COLUNAS = ("Folha", "Conteúdo", "Status", "Revisão", "Sai como")
 VERMELHO = "#C62828"
@@ -32,7 +32,8 @@ class JanelaEmitir(QDialog):
         self.tabela.setEditTriggers(QTableWidget.EditTrigger.NoEditTriggers)
         for r, f in enumerate(edificio.folhas):
             status = f"● {ROTULO_ATUALIZAR}" if f.status == ATUALIZAR else f.status
-            saida = "Planta do pavimento" if e_de_planta(edificio, f) else "Folha"
+            saida = ("Memorial em PDF" if e_memorial(f) else "Planta do pavimento" if e_de_planta(edificio, f)
+                     else "Folha")
             for k, texto in enumerate((f.titulo, f.conteudo, status, f.rotulo_revisao, saida)):
                 item = QTableWidgetItem(texto)
                 if k == 0:

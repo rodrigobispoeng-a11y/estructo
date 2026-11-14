@@ -498,6 +498,14 @@ CATALOGO: tuple[DefinicaoCriterio, ...] = (
                       "peso_especifico", "SapataCalc (γ do reaterro); D-278", _B_ESC, ("dimensionamento de sapatas",)),
     DefinicaoCriterio("muros_gama_sat", "Muros: γsat padrão do aterro", "Muros de arrimo", 20.0, 10.0, 30.0,
                       "peso_especifico", "Godoy (1972), areia medianamente compacta; D-271", _B_ESC, _MUROS),
+    # P.6c8a: estabilidade do muro isolado (motor do MuroCalc), os padrões do `new_criteria` do app
+    DefinicaoCriterio("muros_fs_tombamento", "Muros: FS mínimo ao tombamento", "Muros de arrimo", 2.0, 1.0, 5.0,
+                      "adimensional", "NBR 11682:2009 (MuroCalc, D-07)", _B_ESC, _MUROS),
+    DefinicaoCriterio("muros_fs_deslizamento", "Muros: FS mínimo ao deslizamento", "Muros de arrimo", 1.5, 1.0, 5.0,
+                      "adimensional", "NBR 11682:2009 (MuroCalc, D-07)", _B_ESC, _MUROS),
+    DefinicaoCriterio("muros_e_max", "Muros: e/B máximo da resultante na base (1/6 = base toda comprimida)",
+                      "Muros de arrimo", 1.0 / 6.0, 0.0, 0.5, "adimensional",
+                      "Hipótese conservadora do MuroCalc (D-02 do app)", _B_ESC, _MUROS),
     # K.10j (pedido do Eng. Rodrigo de 13/11/2026 14h22 Cuiabá): conforto da escada. O lançamento escolhe o número de
     # degraus que atende a estas faixas; fora delas, aviso. Blondel 2e + p de 63 a 65 cm (decisão da D-116); espelho e
     # piso pela NBR 9050:2020, item 6.8.2 (faixas como padrão; o código de obras local pode pedir outras).
@@ -687,6 +695,27 @@ CATALOGO = CATALOGO + (
                       "NBR 7480:2022 (diâmetros nominais)", ("escritório",), ("detalhamento de armaduras",),
                       tipo="lista", opcoes=tuple(sorted(set(_BITOLAS_7480["50A"]) | set(_BITOLAS_7480["60A"])))),
 )
+# P.9e: critérios de emissão do memorial (pela regra do P.8). Hipótese provisória até o modelo do Eng. Rodrigo (D-267):
+# o formato fica isolado em `desenho/memorial_pdf.py`; estes valores só escolhem o que entra.
+SECOES_MEMORIAL = ("Objeto e escopo", "Dados de entrada", "Armadura e detalhamento", "Avisos do detalhamento",
+                   "Hipóteses e pendências")
+CATALOGO = CATALOGO + (
+    DefinicaoCriterio("memorial_nivel", "Memorial: nível de detalhe padrão", "Emissão do memorial", "Resumido",
+                      0.0, 0.0, "adimensional", "critério de emissão (P.9e; hipótese provisória, D-267)",
+                      ("escritório", "edifício"), (), tipo="escolha", opcoes=("Resumido", "Detalhado")),
+    DefinicaoCriterio("memorial_agrupamento", "Memorial: agrupamento dos elementos", "Emissão do memorial",
+                      "Por tipo de elemento", 0.0, 0.0, "adimensional",
+                      "critério de emissão (P.9e; hipótese provisória, D-267)", ("escritório", "edifício"), (),
+                      tipo="escolha", opcoes=("Por tipo de elemento", "Por pavimento")),
+    DefinicaoCriterio("memorial_secoes", "Memorial detalhado: seções de cada elemento", "Emissão do memorial",
+                      SECOES_MEMORIAL, 0.0, 0.0, "adimensional",
+                      "critério de emissão (P.9e; hipótese provisória, D-267)", ("escritório", "edifício"), (),
+                      tipo="lista", opcoes=SECOES_MEMORIAL),
+    DefinicaoCriterio("memorial_formato", "Memorial: formato do arquivo", "Emissão do memorial", "PDF",
+                      0.0, 0.0, "adimensional",
+                      "critério de emissão (P.9e; exportação só em DXF e PDF, decisão de 14/11/2026)",
+                      ("escritório", "edifício"), (), tipo="escolha", opcoes=("PDF",)),
+)
 _ELEMENTOS = {
     "gama_c": ("Gerais", "Vigas", "Pilares", "Lajes", "Fundações"),
     "gama_s": ("Gerais", "Vigas", "Pilares", "Lajes", "Fundações"),
@@ -790,7 +819,10 @@ _ELEMENTOS = {
                                    "blocos_tirantes", "blocos_momento_nao_absorvido")},
     "bitolas_disponiveis": ("Armações", "Preferências do usuário"),   # P.8a
     "muros_gama_sat": ("Muros",),                                      # P.6c7c
+    **{c: ("Muros",) for c in ("muros_fs_tombamento", "muros_fs_deslizamento", "muros_e_max")},   # P.6c8a
     "sapatas_gama_reaterro": ("Fundações",),                           # P.6i3d2
+    **{c: ("Emissão",) for c in ("memorial_nivel", "memorial_agrupamento", "memorial_secoes",
+                                 "memorial_formato")},                # P.9e
     **{c: ("Escadas",) for c in ("escadas_blondel_min", "escadas_blondel_max", "escadas_espelho_min",
                                  "escadas_espelho_max", "escadas_piso_min", "escadas_piso_max",
                                  "escadas_modulo_piso")},   # K.10j, K.10l

@@ -489,8 +489,10 @@ Nenhuma tela mostra esforço, deslocamento ou reação antes do ADR do solver (G
     elemento distorcido e o comportamento do drilling com barra no plano
   - [x] S.7b1 Cascas no contrato do snapshot (`cascas`, `cargas_de_superficie`, conjunto de rigidez), resultados por
     combinação e mecanismo localizado com GL de casca; checagem K.6 com as cascas; esquema 8
-  - [ ] S.7a Contrato com o editor: campo `Muro.integrado` (padrão sim, D-270 do editor), o que o modelador
-    mostra e como a vista analítica desenha o muro integrado e o isolado
+  - [x] S.7a Contrato com o editor: campo `Muro.integrado` (padrão sim, D-270 do editor), o que o modelador
+    mostra e como a vista analítica desenha o muro integrado e o isolado (`vista.Painel`: cascas do muro integrado
+    translúcidas com a malha, camada "Cascas do muro", seta da carga de superfície do caso no centro da casca em
+    kN/m²; apoio do muro não integrado com símbolo próprio, `apoio_muro`; o campo e o modelador são do P.6c)
   - [x] S.7b2 Malha do muro em cascas (`analitico/muro_casca.py`): fuste na superfície média, base (sapata) sobre
     apoio de Winkler distribuído na casca (kh, kv; matriz consistente; esquema 9), engaste só como opção; kv de Bowles
     (D-195); oráculos: rotação da base M/(kv·I), tensão no solo de Das, viga engastada e apoiada sob empuxo, peso no
@@ -736,6 +738,12 @@ dos apps da família como referência de aceite. Só DXF até o ADR da bibliotec
     MuroCalc/livro; acrescenta os dados que o P.6c7 não modela (inclinação do aterro β, solo à frente e passivo,
     camadas) e a regra de σadm e φ' da fundação ausentes; no isolado, fuste em balanço em toda etapa (o travamento
     pela laje só vale no integrado). Vale para o muro não integrado (isolado, sem afetar o pórtico) e é a base do integrado
+    - [x] P.6c8a Estabilidade do muro lançado (tombamento, deslizamento, e/B e tensão na base) por etapa, pelo motor do
+      MuroCalc copiado em `estructo/fundacoes/muros/motor` com os testes dele; FS e e/B nos critérios; D-279 (drenagem)
+    - [ ] P.6c8b Flexão e cortante do fuste, da ponta e do talão (NBR 6118) e As por face → arranjo pelas bitolas do
+      critério `bitolas_disponiveis`, com o motor do MuroCalc (esforcos, armadura, dimensionamento)
+    - [ ] P.6c8c Dados que o P.6c7 não modela: inclinação do aterro β, solo à frente e passivo, camadas e drenagem
+    - [ ] P.6c8d Janela "Calcular muro", avisos na Central e o arranjo levado ao detalhamento do muro (P.6c3/P.6c4)
   - [ ] P.6c9 Muro integrado no modelo global (D-270), com a frente de Análise: o muro entra no pórtico e na grelha
     (ligação muro-estrutura por ADR) e recebe os esforços de vigas, pilares e lajes apoiados nele; o dimensionamento
     soma esses esforços ao empuxo
@@ -925,15 +933,23 @@ dos apps da família como referência de aceite. Só DXF até o ADR da bibliotec
   resumo das verificações por elemento; detalhado exportável para os elementos escolhidos
   - [x] P.9a Inventário dos memoriais dos apps: seções, grau de detalhe, o que é resumo e o que é passo a passo, e o que
     falta em cada um (`docs/desenho/REFERENCIA-MEMORIAIS.md`)
-  - [ ] P.9b Estrutura comum que cada motor entrega (identificação, dados, verificações com resultado, razão e item,
+  - [x] P.9b Estrutura comum que cada motor entrega (identificação, dados, verificações com resultado, razão e item,
     hipóteses conservadoras, pendências, passo a passo), no domínio e sem Qt; sapata, alavanca e muro primeiro
+    (`estructo/memoria.py`: seções e blocos tipados como no MuroCalc, `Verificacao` com razão e situação por extenso,
+    `resumo`; `aplicacoes/memorias.py`: sapata, alavanca e trecho de muro com dados, aço adotado e massa nominal,
+    «NÃO VERIFICADO» até o dimensionamento chegar)
   - [ ] P.9c Memorial resumido do edifício: hipóteses, materiais, critérios e combinações uma vez; tabela de verificações
     por elemento, agrupada por pavimento ou por tipo; PDF no padrão `PADRAO-MEMORIAL-PDF`; formato final e parte descritiva pelo
     modelo que o Eng. Rodrigo vai fornecer (D-267, pendente)
   - [ ] P.9d Memorial detalhado por seleção (árvore, planta ou lista), com o mesmo detalhe dos apps isolados
-  - [ ] P.9e Critérios de Emissão do memorial (nível de detalhe padrão, seções, agrupamento, formato), pela regra do P.8
-  - [ ] P.9f Memorial no fluxo de emissão (P.7g, P.7k, P.7l): ligado à revisão, «atualizar» quando um elemento muda,
+  - [x] P.9e Critérios de Emissão do memorial (nível de detalhe padrão, seções, agrupamento, formato), pela regra do P.8
+    (`memorial_nivel`, `memorial_agrupamento`, `memorial_secoes`, `memorial_formato` na categoria Emissão; padrões
+    provisórios até a D-267; formato só PDF pela decisão de 14/11/2026)
+  - [x] P.9f Memorial no fluxo de emissão (P.7g, P.7k, P.7l): ligado à revisão, «atualizar» quando um elemento muda,
     revisão ao emitir
+    (item «Memorial de cálculo» da lista de emissão, do edifício ou de um pavimento; Emitir grava o PDF pelo
+    `desenho/memorial_pdf.py`, FORMATO PROVISÓRIO isolado para trocar quando vier o modelo da D-267; alterar sapata,
+    alavanca ou muro deixa o memorial «Atualizar»)
   - [ ] P.9g [validação] Memorial de um edifício de exemplo conferido pelo Eng. Rodrigo
   - Vigas (frente própria, D-280 em diante), blocos (Q.10) e pilares (U.15) entregam o memorial pela estrutura do P.9b
 - A aplicação de lajes fica na Fase L (L.8), pelo tamanho da frente (pedido de 12/11/2026).
@@ -1192,8 +1208,11 @@ Começa com esforços digitados. Dúvidas D-220 a D-239 e D-300 a D-319. Exemplo
       2 testes)
     - [x] U.10b2f Cortante e torção na L, na U e na vazada: almas por direção (17.4), retângulos (17.5.1.4.2) e
       parede real (17.5.1.4.3); calculadora com Vx, Vy e T (`estructo/pilares/transversal_poligonal.py`; 4 testes; D-303)
+    - [x] U.10b2g Asl de torção descontada das barras de cada parte da L, da U e da vazada (17.7.1.2) na busca do
+      arranjo e na calculadora (`transversal_poligonal.secao_sem_torcao_poligonal`; 2 testes; D-303)
     - [ ] U.10b2 Pilar-parede e arranjos não simétricos; uniformização entre lances e bitolas do escritório (D-228);
-      lances poligonais no dimensionamento do modelo; Asl de torção no arranjo poligonal
+      lances poligonais no dimensionamento do modelo; desempenho do método geral na busca (cache da lei M-1/r);
+      lâminas como no TQS se o CT-D6 mostrar diferença
   - [x] U.10c Cortante e torção (17.4, 17.5), estribos e grampos (18.4.3, 18.2.4)
     - [x] U.10c1 Estribos da 18.4.3, grampos da 18.2.4 e cortante pelo modelo I (17.4.2.2) por direção, com o mínimo
       da 17.4.1.1.1, a dispensa da 17.4.1.1.2 c) e os espaçamentos da 18.3.3.2 (`estructo/pilares/transversal.py`;

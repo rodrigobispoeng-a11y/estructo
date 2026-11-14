@@ -1,0 +1,129 @@
+"""P.6c8a: estabilidade externa do muro lançado no modelo (tombamento, deslizamento, excentricidade e tensão na
+base), por etapa construtiva, pelo motor do MuroCalc (`motor.estabilidade.verificar_trecho`). Sem Qt; kN, m, kPa.
+
+O adaptador `trecho_do_muro` leva o muro e o empuxo efetivo (`modelo.muros.empuxo_efetivo`) ao trecho do app
+(`motor.trecho.new_segment`), com as convenções que os dois já compartilham (`modelo/muros.py`: x para o aterro, y
+para cima, origem na aresta inferior da base do lado sem aterro):
+- seção: H, t_topo, t_base, h, B, a e o dente com os mesmos nomes; fuste trapezoidal quando t_base ≠ t_topo;
+- solo: h_solo = h + altura do aterro da etapa (alturas a partir do fundo da base, D-01 do app); γ, γsat, φ', c',
+  δ, q do empuxo efetivo (ângulos em graus no app); NA = cota absoluta − cota do fundo da base, acima do aterro vale
+  a superfície (saturado até o topo) e abaixo do fundo da base não há água;
+- solo de fundação: σadm do muro (`tensao_admissivel`) e φ' da base (`atrito_base`, atrito tg(2/3·φ'), Das cap. 8).
+  Sem os dois o muro não é verificado (a regra do P.6c7: o modelo não tem padrão para eles);
+- critérios do Estructo: γ do concreto armado, FS mínimos ao tombamento e ao deslizamento e e/B máximo.
+
+Drenagem (D-279, hipótese conservadora até a decisão do Eng. Rodrigo): o muro do modelo ainda não tem dados de
+drenagem, então o padrão é SEM drenagem eficaz: o motor satura o aterro (NA = h_solo, regra D-13 do MuroCalc,
+`empuxo.na_de_calculo`), com empuxo da água e subpressão. `drenagem_eficaz=True` liga a drenagem do trecho novo do
+app (`new_drainage`: dreno no tardoz, barbacãs e dreno de fundo) e passa a valer o NA da etapa.
+
+Outras hipóteses (marcadas nas hipóteses do resultado): terrapleno horizontal (β = 0),
+sem passivo e sem solo à frente (a favor da segurança no deslizamento), aterro numa camada só. O muro isolado é
+sempre em balanço (o travamento pela laje só vale no integrado, `EtapaMuro`). β, passivo, solo à frente e camadas
+ficam para o P.6c8c.
+"""
+from __future__ import annotations
+
+import math
+from dataclasses import dataclass, field
+
+from estructo.fundacoes.muros.motor import estabilidade as me
+from estructo.fundacoes.muros.motor import trecho as mt
+
+ATENDE, NAO_ATENDE, NAO_VERIFICADO = me.ATENDE, me.NAO_ATENDE, me.NAO_VERIFICADO
+SEM_DRENAGEM = ("sem drenagem eficaz (D-279, conservadora): aterro saturado até a superfície, com empuxo da água e "
+                "subpressão na base")
+COM_DRENAGEM = "drenagem eficaz (dreno no tardoz, barbacãs e dreno de fundo): vale o NA da etapa"
+HIPOTESES = (SEM_DRENAGEM,
+             "terrapleno horizontal (β = 0), aterro numa camada, sem passivo e sem solo à frente da base",
+             "muro isolado em balanço (o travamento pela laje só vale no muro integrado)",
+             "coesão c' desprezada no empuxo ativo e sem o método MEFP (item 8.74 do MuroCalc, por critério no app)",
+             "NA acima da superfície do aterro de uma etapa parcial vale a superfície (sem aviso próprio)")
+
+
+@dataclass(frozen=True)
+class EtapaVerificada:
+    etapa: str
+    checks: tuple                  # os 4 checks do motor (dict: verificacao, estado, valor, limite, memoria…)
+    estado: str
+    trecho: dict = field(repr=False, compare=False, default_factory=dict)
+
+
+@dataclass(frozen=True)
+class ResultadoEstabilidade:
+    etapas: tuple[EtapaVerificada, ...] = ()
+    erro: str | None = None
+    hipoteses: tuple[str, ...] = HIPOTESES
+
+    @property
+    def estado(self) -> str:
+        if self.erro is not None:
+            return NAO_VERIFICADO
+        return me.pior_estado(e.estado for e in self.etapas)
+
+
+def _pavimento(edificio, muro):
+    for pav in edificio.pavimentos:
+        if any(m is muro or m.id == muro.id for m in getattr(pav, "muros", ())):
+            return pav
+    raise ValueError(f"{muro.nome}: muro fora dos pavimentos do edifício")
+
+
+def _criterio(projeto, edificio, muro, chave: str) -> float:
+    from estructo.criterios import valor_efetivo
+    crit = getattr(projeto, "criterios", None) or []
+    return float(valor_efetivo(chave, crit, edificio.norma, edificio=edificio.id, elemento=muro.id).valor)
+
+
+def trecho_do_muro(edificio, muro, etapa, projeto=None, drenagem_eficaz: bool = False) -> dict:
+    """O trecho do MuroCalc do `muro` na `etapa` (`modelo.muros.EtapaMuro` já resolvida), validado. ValueError sem
+    σadm ou φ' da base, ou com a seção ou o solo fora das regras do app. Sem `drenagem_eficaz` (padrão, D-279) os
+    drenos do trecho ficam desligados e o motor satura o aterro."""
+    from estructo.modelo import muros as mu
+    nome = muro.nome or "Muro"
+    if muro.tensao_admissivel is None or muro.atrito_base is None:
+        raise ValueError(f"{nome}: informe a tensão admissível e o φ' do solo de fundação (painel do muro)")
+    pav = _pavimento(edificio, muro)
+    ef = mu.empuxo_efetivo(edificio, muro, projeto)
+    H, hb = float(muro.altura), float(muro.altura_base)
+    z_fundo = mu.cota_do_topo(muro, pav.cota) - H
+    h_solo = min(hb + max(0.0, float(etapa.altura_aterro or 0.0)), H)
+    na = None
+    if etapa.nivel_agua is not None and float(etapa.nivel_agua) > z_fundo:
+        na = min(float(etapa.nivel_agua) - z_fundo, h_solo)
+    s = mt.new_segment(nome, wall_height=H)
+    s["typology"] = muro.tipologia
+    s["section"].update(t_top=float(muro.espessura_topo), t_base=float(muro.espessura_base),
+                        tapered=bool(muro.trapezoidal), base_height=hb, B=float(muro.largura_base),
+                        a=float(muro.ponta))
+    s["section"]["key"].update(enabled=bool(muro.dente), width=float(muro.dente_largura),
+                               height=float(muro.dente_altura), position=float(muro.dente_posicao))
+    s["soil"].update(h_soil=h_solo, gamma=float(ef.gama), gamma_sat=float(ef.gama_sat), phi=math.degrees(ef.phi),
+                     c=float(ef.coesao), delta=math.degrees(ef.delta), beta=0.0,
+                     q=max(0.0, float(etapa.sobrecarga or 0.0)), water_level=na, passive=False, h_front=0.0,
+                     sigma_adm=float(muro.tensao_admissivel), layers=[])
+    if not drenagem_eficaz:
+        for parte in ("back_drain", "weep_holes", "bottom_drain"):
+            s["drainage"][parte]["enabled"] = False
+    s["materials"]["concrete_weight"] = _criterio(projeto, edificio, muro, "peso_especifico_concreto_armado")
+    s["criteria"].update(method=ef.metodo, fs_overturning=_criterio(projeto, edificio, muro, "muros_fs_tombamento"),
+                         fs_sliding=_criterio(projeto, edificio, muro, "muros_fs_deslizamento"),
+                         e_max_ratio=_criterio(projeto, edificio, muro, "muros_e_max"))
+    return mt.validar_trecho(s)
+
+
+def verificar_muro(edificio, muro, projeto=None, drenagem_eficaz: bool = False) -> ResultadoEstabilidade:
+    """Os 4 checks do motor em cada etapa construtiva (`modelo.muros.etapas_efetivas`); erro de dado no
+    `ResultadoEstabilidade.erro`, sem exceção. `drenagem_eficaz`: ver `trecho_do_muro` (D-279)."""
+    from estructo.modelo import muros as mu
+    try:
+        saida = []
+        for etapa in mu.etapas_efetivas(edificio, muro):
+            s = trecho_do_muro(edificio, muro, etapa, projeto, drenagem_eficaz)
+            phi_base = math.degrees(float(muro.atrito_base))
+            r = me.verificar_trecho(s, phi_base=phi_base)
+            saida.append(EtapaVerificada(etapa.nome, tuple(r["checks"]), r["estado"], s))
+    except ValueError as erro:
+        return ResultadoEstabilidade(erro=str(erro))
+    hip = HIPOTESES if not drenagem_eficaz else (COM_DRENAGEM,) + HIPOTESES[1:]
+    return ResultadoEstabilidade(tuple(saida), hipoteses=hip)

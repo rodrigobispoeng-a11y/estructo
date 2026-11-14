@@ -115,3 +115,24 @@ def pytest_collection_modifyitems(config, items):
             item.add_marker(pytest.mark.lento)
         if _na_lista(item.nodeid, TESTES_SERIAIS):
             item.add_marker(pytest.mark.serial)
+
+
+# P.6c8a: fixtures dos testes vindos do MuroCalc (tests/test_muro_motor_*.py), as do `tests/conftest.py` do app, com o
+# motor copiado em estructo/fundacoes/muros/motor: fixam os padrões de antes para os oráculos à mão do app (oráculo
+# intacto, hipótese explícita)
+@pytest.fixture
+def padroes_antes_861(monkeypatch):
+    """Item 8.61 do MuroCalc: cobrimento de 50 mm no contato com o solo e sem solo à frente."""
+    from estructo.fundacoes.muros.motor import trecho as P
+    novo = P.new_materials
+    monkeypatch.setattr(P, 'new_materials', lambda: dict(novo(), cover_soil=0.05))
+    monkeypatch.setattr(P, 'H_FRONT_PADRAO', 0.0)
+    yield
+
+
+@pytest.fixture
+def capacidade_antes_873(monkeypatch):
+    """Item 8.73 do MuroCalc: capacidade de carga só pelo Das (sem a envoltória do EN 1997, Anexo D)."""
+    from estructo.fundacoes.muros.motor import estabilidade as S
+    monkeypatch.setattr(S, 'CAPACIDADE_ENVOLTORIA_EN', False)
+    yield

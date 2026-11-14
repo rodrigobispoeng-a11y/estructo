@@ -521,10 +521,12 @@ Nenhuma tela mostra esforço, deslocamento ou reação antes do ADR do solver (G
     - [x] S.7e2 Muro não integrado: as reações das peças apoiadas nele como cargas do cálculo isolado, com aviso
       (`S7-MURO-ISOLADO`; apoio rígido só em Z no pórtico e na grelha, hipótese D-360;
       `esforcos_muro.cargas_no_muro_isolado` e `Transferencia.cargas_muros`)
-  - [ ] S.7g Etapas construtivas do muro (D-193, item 5): por muro e por etapa, se a laje trava o topo (padrão sim)
+  - [x] S.7g Etapas construtivas do muro (D-193, item 5): por muro e por etapa, se a laje trava o topo (padrão sim)
     e o que muda na etapa (aterro, sobrecarga, NA, situação), no padrão das fases do MuroCalc; etapa sem travamento é
     calculada com o muro em balanço no seu próprio modelo, e o dimensionamento e a estabilidade usam a envoltória das
     etapas (exemplo: cortina de estacas em balanço antes da laje); campo e tela combinados com o editor
+    (`etapas_muro`: modelo próprio por etapa anterior, só o muro, em balanço ou com o topo preso pela laje do pórtico
+    global, hipótese D-361; malha com as fileiras de todas as etapas; campo `EtapaMuro` do P.6c7b)
   - [ ] S.7f Estabilidade do muro integrado por trecho e combinação, com as reações do modelo global: tombamento,
     deslizamento e tensões no solo (motor do MuroCalc trazido para `estructo/`, fatores da NBR 11682 nos critérios);
     oráculo: exemplo resolvido de livro usado pelo MuroCalc
@@ -854,13 +856,19 @@ dos apps da família como referência de aceite. Só DXF até o ADR da bibliotec
     emissão» (DOC-18)
     (`arvore_detalhes.detalhes_para_puxar`/`puxar`, «Puxar detalhes…» e «Salvar folha» na aba da folha; a tabela geral
     de aço é a relação da P.7d, sempre na folha; o que não cabe fica avisado para outra folha)
-  - [ ] P.7l Emitir: todas as folhas (fôrmas e armaduras) nos formatos escolhidos, DXF e PDF (Eng. Rodrigo, 13/11: o Emitir fica só com DXF e PDF)
+  - [x] P.7l Emitir: todas as folhas (fôrmas e armaduras) nos formatos escolhidos, DXF e PDF (Eng. Rodrigo, 13/11: o Emitir fica só com DXF e PDF)
     (DOC-19, D-264); opção habilitável de emitir sem gerar revisão, com aviso (DOC-23)
+    (`estructo/desenho/emitir.py` e a janela Emitir › Emitir folhas; a folha de fôrmas sem vistas sai como a planta do
+    pavimento em DXF da P.7l1; o PDF dela é a P.7l3)
     - [x] P.7l1 Planta de fôrmas do pavimento em DXF (Emitir › Planta de fôrmas em DXF): o desenho do estado fôrmas
       (Ctrl+P), layers da configuração do DWG ou, com o LAYERST.DAT de fôrmas importado, nome e cor das layers do TQS
       (D-340); textos em OpenGost, hachuras, cm com LTSCALE do TQS. Gravador sem Qt em `estructo/desenho/planta_dxf.py`
     - [x] P.7l2 Paridade com o DXF de fôrmas do TQS: cubetas e EPS como BLOCK + INSERT (um bloco por peça igual,
       girado com a laje) e cotas lineares e alinhadas da planta como DIMENSION, com o estilo de cota do projeto
+    - [x] P.7l3 PDF da folha de fôrmas: moldura e carimbo da folha com a planta do pavimento (DXF da P.7l1) num bloco
+      na escala da vista, centrada no maior retângulo livre fora do carimbo e das áreas reservadas; a escala usual
+      seguinte só se os critérios permitem reduzir (`permitir_reducao_escala`), senão avisa; hachura de desnível cinza
+      (`saida_folha.exportar_pdf_planta`)
   - [ ] P.7h [validação] Prancha de sapatas e vigas alavanca montada e emitida, conferida pelo Eng. Rodrigo
 - [ ] P.8 Central de critérios ampliada (regra geral do Eng. Rodrigo de 13/11/2026, PLANEJAMENTO 7.2 [v0.17]): tudo o
   que tem mais de uma configuração possível é critério, editável na Central e gravado nos arquivos de critérios.
@@ -915,7 +923,7 @@ dos apps da família como referência de aceite. Só DXF até o ADR da bibliotec
 - [ ] P.9 Memorial único do edifício (pedido do Eng. Rodrigo de 13/11/2026, PLANEJAMENTO 7.4 [v0.18]): junta os
   memoriais dos apps da família (FundaCalc, FNSvigas, CalcPunc, SapataCalc, MuroCalc, Nokkentved) num só; por padrão,
   resumo das verificações por elemento; detalhado exportável para os elementos escolhidos
-  - [ ] P.9a Inventário dos memoriais dos apps: seções, grau de detalhe, o que é resumo e o que é passo a passo, e o que
+  - [x] P.9a Inventário dos memoriais dos apps: seções, grau de detalhe, o que é resumo e o que é passo a passo, e o que
     falta em cada um (`docs/desenho/REFERENCIA-MEMORIAIS.md`)
   - [ ] P.9b Estrutura comum que cada motor entrega (identificação, dados, verificações com resultado, razão e item,
     hipóteses conservadoras, pendências, passo a passo), no domínio e sem Qt; sapata, alavanca e muro primeiro

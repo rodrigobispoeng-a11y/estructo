@@ -21,6 +21,8 @@ Estado: Proposto | Data: <dd/mm/aaaa> | Gate: <Gxx>
 Propostas em 08/11/2026 (E.10): ADR-0004 formato de projeto, ADR-0005 renderer 3D, ADR-0006
 geometria do modelador e planta de lançamento.
 
+Proposto em 14/11/2026 (G03, pedido do coordenador): ADR-0013 saída em DWG (ODA File Converter agora, SDK da ODA antes da venda se a ODA não aceitar).
+
 Aprovado em 12/11/2026: ADR-0007 editor gráfico e de armaduras (Fase P).
 
 Proposto em 12/11/2026 (M.1): ADR-0008 servidor MCP para controle por IA (Fase M).

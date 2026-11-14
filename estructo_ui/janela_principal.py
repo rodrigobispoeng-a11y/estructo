@@ -595,6 +595,7 @@ class JanelaPrincipal(QMainWindow):
         self.itens.itemEscolhido.connect(self.vista_principal.mostrar)
         self.itens.itemAberto.connect(self.abrir_editor)
         self.itens.verificarPedido.connect(lambda alvo: self.verificar_detalhe(alvo.ref))
+        self.itens.memorialPedido.connect(lambda alvos: self.memorial_detalhado([a.ref for a in alvos]))
         self.itens.pastaEscolhida.connect(self.selecionar_na_arvore)
         return self.itens
 
@@ -1877,6 +1878,8 @@ class JanelaPrincipal(QMainWindow):
             self.editar_padroes_titulo(tipo)
         elif acao == "etapas_muro":
             self.editar_etapas_muro(objeto)
+        elif acao == "camadas_muro":
+            self.editar_camadas_muro(objeto)
         elif acao == jel.ACAO_APOIOS_ESCADA:
             self.editar_apoios_escada(objeto)
 
@@ -1928,6 +1931,19 @@ class JanelaPrincipal(QMainWindow):
             self._aplicar_pelo_dominio([objeto], {"etapas": janela.etapas()})
             self._ao_clicar_no_3d(muro.id, False)            # o painel volta com o resumo novo
         self.janela_etapas_muro = None
+
+    def editar_camadas_muro(self, objeto) -> None:
+        """P.6c8c2: a tabela das camadas do aterro do muro; o OK aplica pelo comando de domínio `alterar`, uma ação só
+        no Ctrl+Z."""
+        from estructo_ui.janelas.camadas_muro import JanelaCamadasMuro
+        muro = objeto.obj
+        edificio = next((e for e in self.projeto.edificios if any(
+            any(x is muro for x in p.muros) for p in e.pavimentos)), None)
+        self.janela_camadas_muro = janela = JanelaCamadasMuro(muro, edificio, self)
+        if janela.exec() and janela.alterado():
+            self._aplicar_pelo_dominio([objeto], {"camadas": janela.camadas()})
+            self._ao_clicar_no_3d(muro.id, False)
+        self.janela_camadas_muro = None
 
     def _edificio_selecionado(self):
         """Edifício do item escolhido na árvore; sem escolha, o do pavimento de trabalho."""
@@ -5419,6 +5435,29 @@ class JanelaPrincipal(QMainWindow):
             self.redesenhar_folhas()
         return janela
 
+    def memorial_detalhado(self, documento_ids, caminho: str | None = None) -> list | None:
+        """P.9d: o memorial detalhado dos detalhes escolhidos, em PDF (sem `caminho`, pergunta onde gravar). Não entra
+        na lista de emissão nem gera revisão."""
+        from datetime import date
+
+        from estructo.desenho import emitir as emt
+        ids = [i for i in documento_ids if i]
+        e = next((x for x in (self.projeto.edificios if self.projeto else [])
+                  if any(d.id in ids for d in x.documentos)), None)
+        if e is None:
+            return None
+        if caminho is None:
+            from PySide6.QtWidgets import QFileDialog
+            caminho, _ = QFileDialog.getSaveFileName(self, "Memorial detalhado", "Memorial detalhado.pdf",
+                                                     "PDF (*.pdf)")
+            if not caminho:
+                return None
+        avisos = emt.memorial_da_selecao(self.projeto, e, ids, caminho, date.today().strftime("%d/%m/%Y"))
+        gravou = not any(a.startswith("Nenhum elemento") for a in avisos)
+        self.statusBar().showMessage((f"Memorial detalhado gravado em {caminho}" if gravou else avisos[-1])
+                                     + (f"; {len(avisos)} aviso(s)" if gravou and avisos else ""), 8000)
+        return avisos
+
     def verificar_detalhe(self, documento_id: str) -> bool:
         """P.7j (DOC-17): marca o detalhe como verificado e detalhado (menu do detalhe na pasta ou o editor). Não mexe
         no desenho, por isso não marca folha para atualizar."""
@@ -6595,6 +6634,47 @@ class JanelaPrincipal(QMainWindow):
         except (AttributeError, ValueError, TypeError, IndexError):
             return None
 
+    def calcular_muro_selecionado(self):
+        """P.6c8d1: Geotecnia › Contenções › Calcular muro com um muro selecionado na planta: abre a janela de cálculo
+        (estabilidade e dimensionamento em cada etapa, `fundacoes.muros.central`). Devolve a janela (ou None)."""
+        from estructo_ui.janelas.calculo_muro import JanelaCalculoMuro
+        e, pav, muro = self._fundacao_selecionada("muros")
+        if muro is None:
+            self.statusBar().showMessage("Selecione um muro de arrimo na planta para calcular", 5000)
+            return None
+        janela = JanelaCalculoMuro(self.projeto, e, pav.id, muro)
+        self._janela_calculo_muro = janela
+        janela.calculado.connect(lambda r, m=muro: self._guardar_calculo_muro(m, r))
+        if janela.resultado is not None:
+            self._guardar_calculo_muro(muro, janela.resultado)
+        janela.show()
+        return janela
+
+    def _guardar_calculo_muro(self, muro, resultado) -> None:
+        """P.6c8d1: o último cálculo do muro, com uma cópia dele na hora (o arranjo só vale para o mesmo muro)."""
+        import copy
+        if not hasattr(self, "_calculos_muro"):
+            self._calculos_muro = {}
+        self._calculos_muro[muro.id] = (copy.deepcopy(muro), resultado)
+
+    def dados_do_detalhamento_do_muro(self, muro):
+        """P.6c8d2: os dados do detalhamento do muro (`aplicacoes.do_modelo.dados_do_muro`) com o arranjo do último
+        cálculo, se ele ainda vale; senão None (o P.6c5 abre o editor com eles). Vale quando o muro é o mesmo e o
+        cálculo refeito agora, com o edifício e os critérios atuais (fck das fundações, CAA, empuxo, γ…), dá o mesmo
+        arranjo com os mesmos materiais: o que o muro herda do edifício também invalida o arranjo guardado."""
+        from estructo.aplicacoes.do_modelo import dados_do_muro
+        from estructo.fundacoes.muros.central import calcular_muro
+        guardado = getattr(self, "_calculos_muro", {}).get(muro.id)
+        e = self._edificio_de_trabalho()
+        if guardado is None or guardado[0] != muro or guardado[1].erro is not None or e is None:
+            return None
+        agora = calcular_muro(self.projeto, e, muro)
+        try:
+            antes, depois = dados_do_muro(muro, guardado[1]), dados_do_muro(muro, agora)
+        except ValueError:
+            return None
+        return antes if antes == depois else None
+
     def _guardar_calculo_sapata(self, sapata, resultado) -> None:
         """P.6i3d5c: o último cálculo da sapata, com a assinatura dela na hora (a armadura só vale para a mesma)."""
         if not hasattr(self, "_calculos_sapata"):
@@ -6615,6 +6695,35 @@ class JanelaPrincipal(QMainWindow):
         from estructo_ui.blocos.calculadora import CalculadoraBloco
         self._calculadora_bloco = CalculadoraBloco()
         self._calculadora_bloco.show()
+
+    def abrir_calculadora_sapata(self):
+        """P.12b1: calculadora de sapata isolada, em janela própria (não altera o modelo). γc, γ do reaterro e os
+        coeficientes das combinações vêm dos critérios do projeto aberto; sem projeto, dos padrões."""
+        from estructo.criterios import POR_CHAVE, valor_efetivo
+        from estructo_ui.sapatas.calculadora import CalculadoraSapata
+        chaves = ("peso_especifico_concreto_armado", "sapatas_gama_reaterro")
+        gama_c, gama_r = (float(POR_CHAVE[k].padrao) for k in chaves)
+        coef = None
+        e = self._edificio_de_trabalho() if self.projeto else None
+        if e is not None:
+            from estructo.analitico.combinacoes import coeficientes_do_projeto
+            crit = self.projeto.criterios
+            gama_c, gama_r = (float(valor_efetivo(k, crit, e.norma, edificio=e.id).valor) for k in chaves)
+            coef = coeficientes_do_projeto(self.projeto, e)
+        self._calculadora_sapata = CalculadoraSapata(gama_c, gama_r, coef)
+        self._calculadora_sapata.show()
+        return self._calculadora_sapata
+
+    def abrir_calculadora_alavanca(self):
+        """P.12b2: calculadora de viga alavanca isolada. Ainda não há motor de dimensionamento da viga alavanca (os
+        esforços chegam com o G04T/G10A): abre o editor da sapata de divisa com viga alavanca (P.6a4) fora do modelo,
+        com a armadura informada, e o título diz que ela não foi dimensionada. Nada entra no projeto."""
+        from estructo_ui.janelas.alavanca import JanelaAlavanca
+        janela = JanelaAlavanca(None, parent=self)
+        janela.setWindowTitle("Calculadora — viga alavanca (armadura informada, não dimensionada)")
+        janela.show()
+        self._calculadora_alavanca = janela
+        return janela
 
     # --- comportamento -----------------------------------------------------------------
     def _ligar_comandos(self) -> None:
@@ -6640,6 +6749,8 @@ class JanelaPrincipal(QMainWindow):
         r.definir_acao("fundacoes.calcular_bloco", self.calcular_bloco_selecionado)       # Q.8b1
         r.definir_acao("fundacoes.calcular_sapata", self.calcular_sapata_selecionada)    # P.6i3d5b
         r.definir_acao("calculadora.bloco", self.abrir_calculadora_bloco)                # P.12c
+        r.definir_acao("calculadora.sapata", self.abrir_calculadora_sapata)              # P.12b1
+        r.definir_acao("calculadora.alavanca", self.abrir_calculadora_alavanca)          # P.12b2
         r.definir_acao("fundacoes.associar_pilares", self.iniciar_associar_pilares)       # 13/11/2026
         r.definir_acao("modelagem.fundacao", self.lancar_bloco)                          # Q.2b2
         r.definir_acao("fundacoes.sapata", self.lancar_sapata)                          # P.6i2
@@ -6712,6 +6823,7 @@ class JanelaPrincipal(QMainWindow):
         r.definir_acao("lajes.vigotas_justapostas", lambda: ench.iniciar_justapostas(self))
         r.definir_acao("lajes.apagar_enchimentos", lambda: ench.apagar_todos(self))
         r.definir_acao("geotecnia.muro_arrimo", self.iniciar_muro)          # P.6c2
+        r.definir_acao("geotecnia.verificar", self.calcular_muro_selecionado)   # P.6c8d1
         r.definir_acao("modelagem.abertura", self.iniciar_abertura)
         r.definir_acao("editar.copiar", self.copiar_selecao)
         r.definir_acao("editar.espelhar", self.espelhar_selecao)

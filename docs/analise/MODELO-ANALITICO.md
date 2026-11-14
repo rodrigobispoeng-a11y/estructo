@@ -345,6 +345,13 @@ de todas as etapas, e o dimensionamento e a estabilidade usam a envoltória (`es
 pronta e das etapas; os esforços saem por caso, e a combinação pela situação da etapa (Permanente ou Transitória,
 NBR 8681) fica com o dimensionamento (P.6c8) e a estabilidade (S.7f).
 
+Estabilidade do muro integrado (S.7f, hipótese D-362, `estabilidade_muro`): por trecho e combinação característica,
+as reações das molas da base (−k·u integrado por Gauss 2 × 2 em cada casca) dão N, H e o momento em torno da ponta por
+metro, com o atrito levado à face inferior. As verificações são as do motor do P.6c8a: e/B e σ total máxima de base
+rígida (contato parcial sem tração), subpressão linear pelo NA da etapa, deslizamento N'·tg(2/3·φ')/H. O tombamento
+não se aplica com o topo travado pela laje; sem travamento, vale o cálculo isolado do P.6c8a. Os modelos das etapas
+(S.7g) passam pela mesma função.
+
 Escada em balanço com pilar no Início e no Fim (S.8a, K.10d2): a viga inclinada (`escadas.viga_inclinada`) é barra do
 pórtico entre os pilares, com nós no topo da seção e offset vertical (h/2)/cos α até o centroide; salto do patamar e
 ligação aos pilares por elos rígidos (o pilar ganha nó na cota da chegada). Sem divisor de torção (torção de equilíbrio,

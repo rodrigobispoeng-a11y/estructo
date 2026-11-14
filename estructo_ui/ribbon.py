@@ -551,8 +551,9 @@ ETAPAS: tuple[Etapa, ...] = (
                                      palavras=("MuroCalc", "muro em L", "empuxo")),
                                   _g("geotecnia.cortina_estacas", "Cortina de estacas", "cortina_estacas",
                                      palavras=("contenção", "estacas justapostas")))),
-            GrupoRibbon("Processar", (_g("geotecnia.verificar", "Verificar", "verificar_contencao",
-                                         palavras=("tombamento", "deslizamento", "estabilidade")),)),
+            GrupoRibbon("Processar", (_g("geotecnia.verificar", "Calcular muro", "verificar_contencao",   # P.6c8d1
+                                         palavras=("tombamento", "deslizamento", "estabilidade", "muro selecionado",
+                                                   "armadura do muro")),)),
             GrupoRibbon("Relatório", (_g("geotecnia.memorial", "Memorial da contenção", "memorial"),)),
         )),
     )),

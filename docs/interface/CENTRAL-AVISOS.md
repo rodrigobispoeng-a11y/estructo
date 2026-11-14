@@ -64,6 +64,7 @@ central.registrar(av.VIGAS, lista_de_avisos)   # troca a lista anterior dessa or
 | `av.PILARES` | `estructo.pilares.avisos.avisos_de_pilares` | {(id do pilar, id da planta): `ResultadoPilar` ou a exceção} |
 | `av.FUNDACOES` | `estructo.fundacoes.blocos.central.avisos_de_blocos` | {id do bloco: `ResultadoBloco`} |
 | `av.SAPATAS` | `estructo.fundacoes.sapatas.central.avisos_de_sapatas` | {id da sapata: `ResultadoSapata`} |
+| `av.MUROS` | `estructo.fundacoes.muros.central.avisos_de_muros` | {id do muro: `ResultadoMuro`} (`calcular_muros`); MUR-01 a MUR-10. Nenhum processamento o passa ainda (como as sapatas: entra com o G05) |
 | `av.ANALISE` | `estructo.analitico.central.avisos_de_analise` | sequência de snapshots, `Diagnostico`, `Bloqueado` ou `Mecanismo` |
 
 - Sem o resultado de uma frente, a lista anterior dela fica, porque é a do último processamento. Exceção: os erros graves da

@@ -118,7 +118,8 @@ def test_planta_do_exemplo_com_layerst(janela_planta, tmp_path):
         xs, ys = [p[0] * 100 for p in f.contornos[0]], [p[1] * 100 for p in f.contornos[0]]
         assert min(xs) - 5 <= x <= max(xs) + 80 and min(ys) - 80 <= y <= max(ys) + 5
     assert len(msp.query("LWPOLYLINE[layer=='PILARES']")) >= len(pilares)
-    assert len(msp.query("LWPOLYLINE[layer=='BLOCOEPS']")) == n_eps
+    assert len(msp.query("INSERT[layer=='BLOCOEPS']")) == n_eps            # P.7l2: um INSERT por bloco de EPS
+    assert all(b.startswith("EPS_") for b in rel.blocos) and sum(rel.blocos.values()) == n_eps
     assert rel.por_layer["VIGAS"] > 0 and not rel.sem_configuracao
 
 
@@ -141,3 +142,72 @@ def test_botao_do_ribbon_exporta_a_planta(janela_planta, tmp_path):
     msp = ezdxf.readfile(str(caminho)).modelspace()
     assert {e.dxf.text for e in msp.query("TEXT[layer=='LAJE-TITULO']")} == {lj.nome for lj in tipo.lajes}
     assert "Planta exportada" in janela.statusBar().currentMessage()
+
+
+def _cubeta(ident, cx, cy, girada=False, parte="contorno"):
+    """Pegada 0,70 × 0,70 e face menor 0,60 × 0,60, centradas em (cx, cy); girada = 90° (a primeira aresta sobe)."""
+    def q(m):
+        pts = ((cx - m, cy - m), (cx + m, cy - m), (cx + m, cy + m), (cx - m, cy + m))
+        return pts[1:] + pts[:1] if girada else pts
+    return [pd.Traco("Cubeta", parte, "linha", (q(0.35),), True, elemento_id=ident),
+            pd.Traco("Cubeta", "interno", "linha", (q(0.30),), True, elemento_id=ident)]
+
+
+def test_cubetas_iguais_dividem_o_bloco():
+    """Oráculo: três cubetas iguais (uma girada 90°) → um bloco CUBETA_70X70 com a pegada na layer da pegada e a face
+    menor na da face menor, três INSERT nos centros (cm) com rotação 0, 90 e 0; o EPS ganha bloco próprio."""
+    tracos = (_cubeta("c1", 1.0, 1.0) + _cubeta("c2", 2.0, 1.0, girada=True) + _cubeta("c3", 3.0, 2.5)
+              + _cubeta("e1", 5.0, 5.0, parte="enchimento"))
+    dxf, rel = pd.gravar(tracos, _cfg())
+    insercoes = list(dxf.modelspace().query("INSERT"))
+    assert [(i.dxf.name, tuple(i.dxf.insert)[:2], i.dxf.rotation) for i in insercoes] == [
+        ("CUBETA_70X70", pytest.approx((100.0, 100.0)), pytest.approx(0.0)),
+        ("CUBETA_70X70", pytest.approx((200.0, 100.0)), pytest.approx(90.0)),
+        ("CUBETA_70X70", pytest.approx((300.0, 250.0)), pytest.approx(0.0)),
+        ("EPS_70X70", pytest.approx((500.0, 500.0)), pytest.approx(0.0))]
+    assert insercoes[0].dxf.layer == "CUBETA-CONTORNO" and insercoes[3].dxf.layer == "CUBETA-ENCHIMENTO"
+    bloco = dxf.blocks.get("CUBETA_70X70")
+    camadas = sorted(e.dxf.layer for e in bloco)
+    assert camadas == ["CUBETA-CONTORNO", "CUBETA-INTERNO"]
+    pegada = next(e for e in bloco if e.dxf.layer == "CUBETA-CONTORNO")
+    assert sorted(tuple(round(v, 6) for v in p[:2]) for p in pegada.get_points()) == [
+        (-35.0, -35.0), (-35.0, 35.0), (35.0, -35.0), (35.0, 35.0)]
+    assert rel.blocos == {"CUBETA_70X70": 3, "EPS_70X70": 1} and not dxf.modelspace().query("LWPOLYLINE")
+    soltas, _ = pd.gravar(tracos, _cfg(), blocos=False)
+    assert len(soltas.modelspace().query("LWPOLYLINE")) == 8 and not soltas.modelspace().query("INSERT")
+
+
+def test_cota_linear_e_alinhada_como_dimension():
+    """Oráculo: cota linear horizontal de (0,0) a (2,0) com a linha em y = 0,5 mede 200 cm; a alinhada de (0,0) a
+    (3,4) mede 500 cm; arquivo em cm e cota em cm → DIMLFAC 1; texto de 2 mm a 1:50 = 10 cm; tick arquitetônico."""
+    tracos = [pd.Traco("Cota", "linha", "cota", (((0.0, 0.0), (2.0, 0.0), (1.0, 0.5)),), padrao="linear"),
+              pd.Traco("Cota", "linha", "cota", (((0.0, 0.0), (3.0, 4.0), (0.0, 1.0)),), padrao="alinhada",
+                       texto="<> (eixo)")]
+    dxf, rel = pd.gravar(tracos, _cfg(), escala=50.0)
+    dims = list(dxf.modelspace().query("DIMENSION"))
+    assert len(dims) == 2 and rel.entidades["DIMENSION"] == 2
+    assert dims[0].get_measurement() == pytest.approx(200.0)
+    assert dims[1].get_measurement() == pytest.approx(500.0) and dims[1].dxf.text == "<> (eixo)"
+    sobre = dims[0].override()
+    assert sobre.get("dimlfac") == pytest.approx(1.0) and sobre.get("dimtxt") == pytest.approx(10.0)
+    assert sobre.get("dimblk") == "ARCHTICK" and dims[0].dxf.layer == "COTA-LINHA"
+    linhas = [e for e in dxf.blocks.get(dims[0].dxf.geometry) if e.dxftype() == "LINE"]
+    assert linhas and all(e.dxf.layer == "COTA-LINHA" and e.dxf.color == 256 for e in linhas)
+    with pytest.raises(pd.PlantaDxfInvalida):
+        pd.gravar([pd.Traco("Cota", "linha", "cota", (((0, 0), (1, 0)),), padrao="linear")])
+
+
+def test_cota_da_planta_sai_como_dimension(janela_planta, tmp_path):
+    """Uma cota linear lançada na planta do Tipo sai como uma DIMENSION na layer COTAS (LAYERST), com a medida."""
+    from estructo.modelo.elementos import DesenhoPlanta
+    from estructo_ui.planta import exportar_dxf as ex
+    janela, planta, ed, tipo = janela_planta
+    tipo.desenhos.append(DesenhoPlanta("Cota linear", pontos=[(0.0, -1.0), (4.0, -1.0), (2.0, -1.5)],
+                                       orientacao="horizontal"))
+    planta.redesenhar()
+    tabela = cm.ler_texto(TABELA + "COTAS,221,0,12\r\n", "formas")
+    dxf, _ = ex.exportar_planta_formas(planta, tabela=tabela)
+    dims = list(dxf.modelspace().query("DIMENSION"))
+    assert len(dims) == 1 and dims[0].dxf.layer == "COTAS"
+    assert dims[0].get_measurement() == pytest.approx(400.0)
+    assert not dxf.modelspace().query("TEXT[layer=='COTAS']")           # nada da cota explodido

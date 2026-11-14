@@ -807,6 +807,8 @@ dos apps da família como referência de aceite. Só DXF até o ADR da bibliotec
     - [x] P.7l1 Planta de fôrmas do pavimento em DXF (Emitir › Planta de fôrmas em DXF): o desenho do estado fôrmas
       (Ctrl+P), layers da configuração do DWG ou, com o LAYERST.DAT de fôrmas importado, nome e cor das layers do TQS
       (D-340); textos em OpenGost, hachuras, cm com LTSCALE do TQS. Gravador sem Qt em `estructo/desenho/planta_dxf.py`
+    - [x] P.7l2 Paridade com o DXF de fôrmas do TQS: cubetas e EPS como BLOCK + INSERT (um bloco por peça igual,
+      girado com a laje) e cotas lineares e alinhadas da planta como DIMENSION, com o estilo de cota do projeto
   - [ ] P.7h [validação] Prancha de sapatas e vigas alavanca montada e emitida, conferida pelo Eng. Rodrigo
 - [ ] P.8 Central de critérios ampliada (regra geral do Eng. Rodrigo de 13/11/2026, PLANEJAMENTO 7.2 [v0.17]): tudo o
   que tem mais de uma configuração possível é critério, editável na Central e gravado nos arquivos de critérios.

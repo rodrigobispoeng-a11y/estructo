@@ -114,9 +114,12 @@ class _Leitor:
         self.vista = vista
         self.figuras = {f.elemento_id: f for f in getattr(vista, "figuras", []) if f.camada == "ativo"}
         self.desenhos = {}
+        self.cotas: dict[str, object] = {}                     # P.7l2: cotas lineares e alinhadas → DIMENSION
         try:
             for d in vista._desenhos_do_pavimento():
                 self.desenhos[d.id] = d.tipo
+                if d.tipo in ("Cota linear", "Cota alinhada") and len(d.pontos) == 3:
+                    self.cotas[d.id] = d
         except (AttributeError, TypeError):
             pass
 
@@ -182,8 +185,28 @@ class _Leitor:
             return tipo, contorno, preenchimento or contorno, "titulo"
         return "Desenho", papel or "linha", papel or "linha", "texto"
 
+    def tracos_das_cotas(self, ids) -> list[pd.Traco]:
+        """As cotas lineares e alinhadas desenhadas (visíveis) como DIMENSION: os pontos atuais (os amarrados vêm do
+        modelo, como na tela) e o texto próprio ("" = a medida)."""
+        from estructo.desenho import cotas as ct
+        mapa = {}
+        if any(getattr(d, "ancoras", None) for d in self.cotas.values()):
+            try:
+                mapa = self.vista.mapa_de_ancoras()
+            except (AttributeError, TypeError):
+                mapa = {}
+        saida = []
+        for ident in ids:
+            d = self.cotas[ident]
+            pontos, _perdida = ct.pontos_da_cota(d, mapa)
+            saida.append(pd.Traco("Cota", "linha", "cota", (tuple(tuple(q) for q in pontos),),
+                                  texto=d.texto or "", padrao="alinhada" if d.tipo == "Cota alinhada" else "linear",
+                                  orientacao=getattr(d, "orientacao", "") or "", elemento_id=ident))
+        return saida
+
     def tracos(self) -> list[pd.Traco]:
         saida: list[pd.Traco] = []
+        cotas_vistas: list[str] = []
         fundo = self.vista.fundo_pintado() if hasattr(self.vista, "fundo_pintado") else None
         for item in sorted(self.vista.cena.items(), key=lambda i: i.zValue()):
             if not item.isVisible() or item.effectiveOpacity() <= 0.0:
@@ -193,6 +216,10 @@ class _Leitor:
                 continue
             objeto, parte_linha, parte_hachura, parte_texto = classe
             ident = str(_raiz(item).data(0) or _raiz(item).data(4) or "")
+            if _papel(_raiz(item)) == "desenho" and ident in self.cotas:
+                if ident not in cotas_vistas:                   # a cota inteira vira uma DIMENSION
+                    cotas_vistas.append(ident)
+                continue
             if isinstance(item, QGraphicsSimpleTextItem):
                 t = self._texto(item, objeto, parte_texto, ident)
                 if t is not None:
@@ -223,7 +250,7 @@ class _Leitor:
                     saida.append(pd.Traco(objeto, parte_linha, "linha", abertos, False, elemento_id=ident))
                 if fechados:
                     saida.append(pd.Traco(objeto, parte_linha, "linha", fechados, True, elemento_id=ident))
-        return saida
+        return saida + self.tracos_das_cotas(cotas_vistas)
 
     @staticmethod
     def _texto(item: QGraphicsSimpleTextItem, objeto: str, parte: str, ident: str) -> pd.Traco | None:
@@ -266,7 +293,7 @@ def tracos_da_planta(vista) -> list[pd.Traco]:
     return _Leitor(vista).tracos()
 
 
-def exportar_planta_formas(vista, caminho=None, config=None, tabela=None, unidade: str = "cm"):
+def exportar_planta_formas(vista, caminho=None, config=None, tabela=None, unidade: str = "cm", blocos: bool = True):
     """Grava a planta do pavimento da vista no estado fôrmas (troca e volta, se estava em outro). `config`: a
     configuração do DWG (a do edifício, se não vier); `tabela`: o LAYERST.DAT de fôrmas (opcional). Devolve
     (documento do ezdxf, relatório)."""
@@ -285,5 +312,7 @@ def exportar_planta_formas(vista, caminho=None, config=None, tabela=None, unidad
         esquema = ep.do_edificio(getattr(edificio, "esquema_plotagem", None))
         config = cd.do_edificio(getattr(edificio, "config_dwg", None), esquema)
     config = pd.config_com_layerst(config, tabela)
-    return pd.gravar(tracos, config, caminho, unidade, vista.escala_vista)
+    estilo = getattr(vista, "estilo_projeto", None)
+    estilo_cota = pd.EstiloCota.do_estilo(estilo) if estilo is not None else None
+    return pd.gravar(tracos, config, caminho, unidade, vista.escala_vista, estilo_cota, blocos)
 

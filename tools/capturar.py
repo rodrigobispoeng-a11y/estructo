@@ -44,7 +44,19 @@ def criar(nome: str):
                          ("mx_base", 20.0), ("my_base", -10.0), ("vx", 15.0), ("vy", 40.0)):
             getattr(tela, campo).definir_valor(v)
         tela.recalcular()
-        tela.resize(1300, 800)
+        tela.resize(int(os.environ.get("ESTRUCTO_LARGURA", "1300")), int(os.environ.get("ESTRUCTO_ALTURA", "800")))
+        aba = os.environ.get("ESTRUCTO_ABA_PILAR", "")         # P.12d2: Resumo, secoes, memoria, interacao, erro
+        if aba == "secoes":
+            tela.abas.setCurrentIndex(1)
+            tela.tabela_secoes.selectRow(0)
+        elif aba == "memoria":
+            tela.abas.setCurrentIndex(2)
+        elif aba == "interacao":
+            tela.tabela_secoes.selectRow(1)
+            tela.abrir_interacao()
+        elif aba == "erro":
+            tela.n.definir_valor(60_000.0)                    # nenhum arranjo passa: sem resultado, nada antigo
+            tela.recalcular()
         return tela
     if nome == "calculadora_pilar_l":           # U.10b2e: pilar em L 60 × 60 com a 2ª ordem pelo método geral
         from estructo_ui.janelas.calculadora_pilar import JanelaCalculadoraPilar

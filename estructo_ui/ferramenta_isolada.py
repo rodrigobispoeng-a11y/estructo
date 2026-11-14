@@ -42,31 +42,55 @@ class SecaoRecolhivel(QWidget):
 
     alternada = Signal(bool)
 
-    def __init__(self, titulo: str, aberta: bool = True, parent: QWidget | None = None) -> None:
+    def __init__(self, titulo: str, aberta: bool = True, parent: QWidget | None = None, simbolo: str = "") -> None:
         super().__init__(parent)
         self.setObjectName("secaoRecolhivel")
         col = QVBoxLayout(self)
         col.setContentsMargins(0, 0, 0, 0)
         col.setSpacing(0)
+        self.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, True)
         self.botao = QToolButton()
         self.botao.setObjectName("tituloSecao")
-        self.botao.setText(titulo)
+        self.botao.setAccessibleName(titulo)
         self.botao.setCheckable(True)
         self.botao.setChecked(aberta)
-        self.botao.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonTextBesideIcon)
+        self.botao.setMinimumHeight(40)
         self.botao.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
+        self.botao.setCursor(Qt.CursorShape.PointingHandCursor)
         self.botao.toggled.connect(self._alternar)
+        # chevron à direita, como na proposta (⌃ aberta, ⌄ fechada)
+        lay = QHBoxLayout(self.botao)
+        lay.setContentsMargins(14, 0, 12, 0)
+        lay.setSpacing(10)
+        if simbolo:
+            sim = QLabel(simbolo)
+            sim.setObjectName("simboloSecao")
+            sim.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents, True)
+            lay.addWidget(sim)
+        self.rotulo = QLabel(titulo)               # QToolButton não alinha o texto à esquerda: o título é um rótulo
+        self.rotulo.setObjectName("rotuloSecao")
+        self.rotulo.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents, True)
+        lay.addWidget(self.rotulo)
+        lay.addStretch(1)
+        self.chevron = QLabel()
+        self.chevron.setObjectName("chevronSecao")
+        self.chevron.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents, True)
+        lay.addWidget(self.chevron)
         self.conteudo = QFrame()
         self.conteudo.setObjectName("conteudoSecao")
         self.layout_conteudo = QVBoxLayout(self.conteudo)
-        self.layout_conteudo.setContentsMargins(10, 6, 8, 8)
+        self.layout_conteudo.setContentsMargins(14, 4, 12, 12)
         col.addWidget(self.botao)
         col.addWidget(self.conteudo)
         self._alternar(aberta)
 
     @property
     def titulo(self) -> str:
-        return self.botao.text()
+        return self.rotulo.text()
+
+    def definir_titulo(self, titulo: str) -> None:
+        self.rotulo.setText(titulo)
+        self.botao.setAccessibleName(titulo)
 
     def aberta(self) -> bool:
         return self.botao.isChecked()
@@ -75,7 +99,7 @@ class SecaoRecolhivel(QWidget):
         self.botao.setChecked(aberta)
 
     def _alternar(self, aberta: bool) -> None:
-        self.botao.setArrowType(Qt.ArrowType.DownArrow if aberta else Qt.ArrowType.RightArrow)
+        self.chevron.setText("︿" if aberta else "﹀")
         self.conteudo.setVisible(aberta)
         self.alternada.emit(aberta)
 
@@ -86,6 +110,7 @@ class FaixaEstado(QFrame):
     def __init__(self, parent: QWidget | None = None) -> None:
         super().__init__(parent)
         self.setObjectName("faixaEstado")
+        self.setSizePolicy(QSizePolicy.Policy.Preferred, QSizePolicy.Policy.Fixed)
         linha = QHBoxLayout(self)
         linha.setContentsMargins(8, 4, 8, 4)
         self.simbolo = QLabel()
@@ -120,6 +145,7 @@ class FaixaAviso(QFrame):
     def __init__(self, texto: str, parent: QWidget | None = None) -> None:
         super().__init__(parent)
         self.setObjectName("faixaAviso")
+        self.setSizePolicy(QSizePolicy.Policy.Preferred, QSizePolicy.Policy.Fixed)
         self.setProperty("aviso", "ambar")
         linha = QHBoxLayout(self)
         linha.setContentsMargins(8, 4, 8, 4)
@@ -198,16 +224,26 @@ class BotaoCamadas(QToolButton):
 
 
 class CabecalhoFerramenta(QFrame):
-    """Faixa do topo da ferramenta: título e subtítulo à esquerda, ações à direita (a principal por último)."""
+    """Faixa azul-marinho do topo, como na proposta: marca ESTRUCTO, "Estructo / <ferramenta>", subtítulo e as ações à
+    direita (a principal por último). Fica dentro da janela; a barra de título continua a nativa."""
 
     def __init__(self, titulo: str, subtitulo: str = "", parent: QWidget | None = None) -> None:
         super().__init__(parent)
         self.setObjectName("topoFerramenta")
+        self.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, True)
         linha = QHBoxLayout(self)
-        linha.setContentsMargins(12, 6, 12, 6)
+        linha.setContentsMargins(16, 10, 16, 10)
+        linha.setSpacing(14)
+        marca = QLabel("◈ ESTRUCTO")
+        marca.setObjectName("marcaFerramenta")
+        sep = QFrame()
+        sep.setObjectName("separadorTopo")
+        sep.setFixedWidth(1)
+        linha.addWidget(marca)
+        linha.addWidget(sep)
         col = QVBoxLayout()
         col.setSpacing(0)
-        self.titulo = QLabel(titulo)
+        self.titulo = QLabel(f"Estructo / {titulo}")
         self.titulo.setObjectName("tituloFerramenta")
         self.subtitulo = QLabel(subtitulo)
         self.subtitulo.setObjectName("subtituloFerramenta")
@@ -217,7 +253,7 @@ class CabecalhoFerramenta(QFrame):
         col.addWidget(self.subtitulo)
         linha.addLayout(col, 1)
         self.acoes = QHBoxLayout()
-        self.acoes.setSpacing(6)
+        self.acoes.setSpacing(8)
         linha.addLayout(self.acoes)
 
     def adicionar_acao(self, botao: QWidget) -> QWidget:
@@ -229,3 +265,146 @@ def botao_principal(texto: str) -> QPushButton:
     b = QPushButton(texto)
     b.setProperty("papel", "principal")
     return b
+
+
+def cartao(widget: QWidget, titulo: str = "") -> QFrame:
+    """Envolve uma vista num cartão branco de cantos arredondados (planta, 3D, tabelas), com título opcional."""
+    c = QFrame()
+    c.setObjectName("cartaoFerramenta")
+    c.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, True)
+    lay = QVBoxLayout(c)
+    lay.setContentsMargins(8, 8, 8, 8)
+    lay.setSpacing(4)
+    if titulo:
+        t = QLabel(titulo)
+        t.setObjectName("tituloCartao")
+        lay.addWidget(t)
+    lay.addWidget(widget, 1)
+    return c
+
+
+def estilo_ferramenta() -> str:
+    """Folha de estilo das ferramentas isoladas (proposta de 14/11/2026), aplicada só na raiz de cada ferramenta: letra
+    maior, campos mais altos, seções em cartões, abas grandes com a ativa em verde-petróleo, tabelas arejadas. Só
+    tokens do tema."""
+    from estructo_ui.tema import ESPACOS, TIPOGRAFIA
+    c, t = CORES, TIPOGRAFIA
+    r = ESPACOS.raio_px + 3
+    return f"""
+QWidget {{ font-size: {t.tamanho_base_pt + 1}pt; }}
+QFrame#topoFerramenta {{ background: {c.marinho}; border: none; }}
+QFrame#topoFerramenta QLabel {{ color: {c.marinho_texto}; background: transparent; }}
+QLabel#marcaFerramenta {{ font-size: {t.tamanho_titulo_pt + 4}pt; font-weight: 800; letter-spacing: 1px; }}
+QFrame#separadorTopo {{ background: {c.marinho_borda}; }}
+QLabel#tituloFerramenta {{ font-size: {t.tamanho_titulo_pt + 5}pt; font-weight: 700; }}
+QLabel#subtituloFerramenta {{ color: {c.ambiente_texto}; }}
+QFrame#topoFerramenta QPushButton {{ background: {c.marinho_realce}; color: {c.marinho_texto};
+    border: 1px solid {c.marinho_borda}; border-radius: {r}px; padding: 8px 18px; }}
+QFrame#topoFerramenta QPushButton:hover {{ border-color: {c.marinho_texto}; }}
+QFrame#topoFerramenta QPushButton[papel="principal"] {{ background: {c.petroleo}; border: 1px solid {c.petroleo};
+    color: {c.principal_texto}; font-size: {t.tamanho_titulo_pt + 3}pt; font-weight: 700; padding: 8px 26px; }}
+QFrame#topoFerramenta QPushButton[papel="principal"]:hover {{ background: {c.petroleo_escuro}; }}
+QFrame#topoFerramenta QPushButton:disabled {{ color: {c.ambiente_texto}; background: {c.marinho}; }}
+
+QWidget#secaoRecolhivel {{ background: {c.fundo_vista}; border: 1px solid {c.borda}; border-radius: {r}px; }}
+QToolButton#tituloSecao {{ background: {c.grupo_inspector}; border: none; border-bottom: 1px solid {c.borda};
+    border-top-left-radius: {r}px; border-top-right-radius: {r}px; }}
+QToolButton#tituloSecao:!checked {{ border-bottom: none; border-radius: {r}px; }}
+QToolButton#tituloSecao:hover {{ background: {c.hover_botao}; }}
+QLabel#rotuloSecao {{ font-size: {t.tamanho_titulo_pt + 2}pt; font-weight: 700; color: {c.texto}; background: transparent; }}
+QLabel#simboloSecao {{ font-size: {t.tamanho_titulo_pt + 4}pt; color: {c.petroleo}; background: transparent; }}
+QLabel#chevronSecao {{ font-size: {t.tamanho_titulo_pt + 2}pt; font-weight: 700; color: {c.texto}; background: transparent; }}
+QFrame#conteudoSecao {{ background: transparent; border: none; }}
+QFrame#conteudoSecao QLabel {{ background: transparent; }}
+
+QLineEdit, QSpinBox, QDoubleSpinBox, QComboBox {{ min-height: 24px; padding: 2px 8px; border-radius: {r - 2}px; }}
+
+QFrame#faixaAviso {{ border-radius: {r}px; }}
+QFrame#faixaAviso QLabel {{ font-size: {t.tamanho_titulo_pt + 2}pt; font-weight: 700; background: transparent; }}
+QFrame#faixaEstado {{ border-radius: {r}px; }}
+QFrame#faixaEstado QLabel {{ font-size: {t.tamanho_titulo_pt}pt; background: transparent; }}
+QLabel#tituloEstado {{ font-weight: 700; }}
+
+QFrame#barraContexto {{ background: {c.fundo_vista}; border: 1px solid {c.borda}; border-radius: {r}px; }}
+QFrame#barraContexto QLabel {{ background: transparent; }}
+QToolButton#botaoCamadas {{ border: 1px solid {c.borda_forte}; border-radius: {r - 2}px; padding: 4px 12px; }}
+QFrame#cartaoFerramenta {{ background: {c.fundo_vista}; border: 1px solid {c.borda}; border-radius: {r}px; }}
+QLabel#tituloCartao {{ font-weight: 700; font-size: {t.tamanho_titulo_pt + 1}pt; background: transparent; }}
+
+QTabWidget::pane {{ border: 1px solid {c.borda}; border-radius: {r}px; background: {c.fundo_vista}; top: -1px; }}
+QTabBar::tab {{ background: {c.fundo_janela}; border: 1px solid {c.borda}; border-bottom: none;
+    border-top-left-radius: {r}px; border-top-right-radius: {r}px; padding: 8px 26px; margin-right: 4px;
+    font-size: {t.tamanho_titulo_pt + 1}pt; color: {c.texto}; }}
+QTabBar::tab:selected {{ background: {c.fundo_vista}; color: {c.petroleo}; font-weight: 700;
+    border-top: 3px solid {c.petroleo_aba}; }}
+QTabBar::tab:hover:!selected {{ background: {c.hover_botao}; }}
+QTableView {{ background: {c.fundo_vista}; gridline-color: {c.borda}; }}
+QTableView::item {{ padding: 4px 8px; }}
+QHeaderView::section {{ padding: 6px 8px; font-size: {t.tamanho_base_pt + 1}pt; }}
+QFrame#cartaoResumo {{ border-radius: {r}px; }}
+QFrame#faixaInfo {{ background: {c.fundo_vista}; border: 1px solid {c.borda}; border-radius: {r}px; }}
+QFrame#faixaInfo QLabel {{ background: transparent; font-size: {t.tamanho_titulo_pt + 1}pt; }}
+QLabel#chipUnidades {{ border: 1px solid {c.petroleo}; border-radius: 12px; padding: 3px 12px; color: {c.petroleo_escuro};
+    background: {c.hover_botao}; font-weight: 600; }}
+QFrame#rodapeFerramenta {{ background: {c.fundo_painel}; border: none; border-top: 1px solid {c.borda}; }}
+QFrame#rodapeFerramenta QLabel {{ background: transparent; color: {c.texto_secundario}; }}
+QLabel#simboloCartao {{ font-size: {t.tamanho_titulo_pt + 9}pt; color: {c.petroleo}; font-weight: 700;
+    background: transparent; }}
+QLabel#tituloIndicador {{ font-size: {t.tamanho_titulo_pt}pt; background: transparent; }}
+QLabel#valorCartao {{ font-size: {t.tamanho_titulo_pt + 7}pt; font-weight: 800; background: transparent; }}
+QFrame#semBorda {{ border: none; background: transparent; }}
+QFrame#cartaoEstribo {{ background: {c.hover_botao}; border: 1px solid {c.selecao_lista}; }}
+QFrame#faixaSituacao {{ border-radius: {r}px; }}
+QFrame#faixaSituacao QLabel {{ background: transparent; }}
+QProgressBar#barraAproveitamento {{ border: none; border-radius: 7px; background: {c.borda}; }}
+QProgressBar#barraAproveitamento::chunk {{ border-radius: 7px; background: {c.petroleo}; }}
+QProgressBar#barraAproveitamento[estado="erro"]::chunk {{ background: {c.vermelho}; }}
+QLabel#textoBarra {{ font-size: {t.tamanho_titulo_pt + 1}pt; background: transparent; }}
+"""
+
+
+def aplicar_estilo(raiz: QWidget) -> None:
+    raiz.setObjectName(raiz.objectName() or "ferramentaIsolada")
+    raiz.setStyleSheet(estilo_ferramenta())
+    for t in raiz.findChildren(QWidget):          # linhas mais altas nas tabelas, como na proposta
+        from PySide6.QtWidgets import QTableWidget
+        if isinstance(t, QTableWidget):
+            t.verticalHeader().setDefaultSectionSize(32)
+
+
+class FaixaInfo(QFrame):
+    """Faixa informativa (ⓘ texto) com um selo opcional à direita, como "cm · tf · tf·m" na proposta do pilar."""
+
+    def __init__(self, texto: str, selo: str = "", parent: QWidget | None = None) -> None:
+        super().__init__(parent)
+        self.setObjectName("faixaInfo")
+        self.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, True)
+        self.setSizePolicy(QSizePolicy.Policy.Preferred, QSizePolicy.Policy.Fixed)
+        linha = QHBoxLayout(self)
+        linha.setContentsMargins(12, 6, 12, 6)
+        simbolo = QLabel("ⓘ")
+        simbolo.setStyleSheet(f"color:{CORES.petroleo}; font-size:14pt;")
+        self.texto = QLabel(texto)
+        self.texto.setWordWrap(True)
+        linha.addWidget(simbolo)
+        linha.addWidget(self.texto, 1)
+        self.selo = QLabel(selo)
+        self.selo.setObjectName("chipUnidades")
+        self.selo.setVisible(bool(selo))
+        linha.addWidget(self.selo)
+
+
+class Rodape(QFrame):
+    """Rodapé da ferramenta: estado à esquerda, informações à direita."""
+
+    def __init__(self, parent: QWidget | None = None) -> None:
+        super().__init__(parent)
+        self.setObjectName("rodapeFerramenta")
+        self.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, True)
+        self.linha = QHBoxLayout(self)
+        self.linha.setContentsMargins(12, 4, 12, 4)
+        self.linha.setSpacing(12)
+
+    def adicionar(self, w: QWidget, esticar: int = 0) -> QWidget:
+        self.linha.addWidget(w, esticar)
+        return w

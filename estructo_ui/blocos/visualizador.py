@@ -30,7 +30,7 @@ from estructo.fundacoes.blocos.reacoes import ForaDoDominio
 from estructo_ui.blocos.planta_bloco import PlantaBloco
 from estructo_ui.blocos.vista3d_bloco import Vista3DBloco
 from estructo_ui.ferramenta_isolada import (
-    ATUALIZADO, DESATUALIZADO, FALHA, BarraContexto, BotaoCamadas, FaixaAviso, FaixaEstado)
+    ATUALIZADO, DESATUALIZADO, FALHA, BarraContexto, BotaoCamadas, FaixaAviso, FaixaEstado, cartao)
 
 # rótulo → (blocos_metodo_reacoes, blocos_estacas_sem_tracao)
 METODOS = (("R2 — rígido de 6 GL (Schiel)", ("Rígido 6 GL (R2)", False)), ("R1 — Nokkentved", ("Nokkentved (R1)", False)),
@@ -114,11 +114,10 @@ class VisualizadorBloco(QWidget):
         self.rotulos_todos.currentIndexChanged.connect(self._camadas_mudaram)
         self.botao_camadas.adicionar_widget(self.rotulos_todos)
         barra = BarraContexto()
-        barra.adicionar("Combinação", self.combinacao)
-        barra.adicionar("", self.explicacao, 1)
-        barra.adicionar("Reações", self.metodo)
-        barra.adicionar("Bielas e tirantes", self.solucao)
-        barra.adicionar("", self.botao_camadas)
+        barra.adicionar("Combinação:", self.combinacao)
+        barra.adicionar("Reações:", self.metodo)
+        barra.adicionar("Bielas e tirantes:", self.solucao, 1)
+        barra.adicionar("Camadas:", self.botao_camadas)
         hexa = lambda rgb: "#" + "".join(f"{int(round(c * 255)):02X}" for c in rgb)
         legenda = QLabel(f"<span style='color:{hexa(vb.COMPRESSAO)}'>■</span> compressão (bielas tracejadas na "
                          f"planta) &nbsp; <span style='color:{hexa(vb.TRACAO)}'>■</span> tração &nbsp; "
@@ -133,11 +132,12 @@ class VisualizadorBloco(QWidget):
         esquerda = QWidget()
         ce = QVBoxLayout(esquerda)
         ce.setContentsMargins(0, 0, 0, 0)
+        ce.addWidget(self.explicacao)                    # a combinação por extenso, no alto da vista 3D
         ce.addWidget(self.vista3d, 1)
         ce.addWidget(legenda)
         topo = QSplitter(Qt.Orientation.Horizontal)
-        topo.addWidget(esquerda)
-        topo.addWidget(self.planta)
+        topo.addWidget(cartao(esquerda))
+        topo.addWidget(cartao(self.planta))
         topo.setSizes([640, 420])
 
         self.abas = QTabWidget()
@@ -158,6 +158,7 @@ class VisualizadorBloco(QWidget):
                                                 "Taxa", "Situação"])
         for t in (self.tab_reacoes, self.tab_barras, self.tab_nos):
             t.verticalHeader().setVisible(False)
+            t.verticalHeader().setDefaultSectionSize(32)
             t.setEditTriggers(QTableWidget.EditTrigger.NoEditTriggers)
             t.setAlternatingRowColors(True)
             t.horizontalHeader().setSectionResizeMode(QHeaderView.ResizeMode.ResizeToContents)
@@ -178,9 +179,11 @@ class VisualizadorBloco(QWidget):
         centro.addWidget(topo)
         centro.addWidget(baixo)
         centro.setSizes([540, 300])
+        centro.setHandleWidth(8)
+        topo.setHandleWidth(8)
         coluna = QVBoxLayout(self)
-        coluna.setContentsMargins(6, 6, 6, 6)
-        coluna.setSpacing(6)
+        coluna.setContentsMargins(0, 0, 0, 0)
+        coluna.setSpacing(8)
         coluna.addWidget(self.faixa_tqs)
         coluna.addWidget(barra)
         coluna.addWidget(centro, 1)
@@ -325,6 +328,9 @@ class VisualizadorBloco(QWidget):
 
     def _camadas_mudaram(self) -> None:
         ligadas = {k for k, cb in self.camadas.items() if cb.isChecked()}
+        n = len(ligadas) + self.transparente.isChecked()
+        total = len(self.camadas) + 1
+        self.botao_camadas.setText("Todas" if n == total else ("Nenhuma" if n == 0 else f"{n} de {total}"))
         self.vista3d.camadas = ligadas
         self.vista3d.transparencia = 0.82 if self.transparente.isChecked() else 0.0
         self.planta.camadas = ligadas

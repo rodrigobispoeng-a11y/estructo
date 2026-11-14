@@ -21,8 +21,10 @@ from estructo.fundacoes.blocos import arranjos as ar
 from estructo.fundacoes.blocos import cargas as cg
 from estructo.fundacoes.blocos.contrato import Esforcos
 from estructo.fundacoes.blocos.criterios import parametros
-from estructo_ui.blocos.visualizador import VisualizadorBloco
-from estructo_ui.ferramenta_isolada import CabecalhoFerramenta, SecaoRecolhivel, botao_principal
+from estructo_ui.blocos.visualizador import AVISO_TQS, DETALHE_TQS, VisualizadorBloco
+from estructo_ui.ferramenta_isolada import (
+    CabecalhoFerramenta, FaixaAviso, SecaoRecolhivel, aplicar_estilo, botao_principal)
+from estructo_ui.tema.qt import icone_claro
 
 CASOS = (("G", cg.PERMANENTE, None), ("Q", cg.VARIAVEL, None), ("Vento 0°", cg.VENTO, 0.0),
          ("Vento 90°", cg.VENTO, 90.0))
@@ -72,10 +74,10 @@ class CalculadoraBloco(QWidget):
         self.secoes: dict[str, SecaoRecolhivel] = {}
         entrada = QWidget()
         col = QVBoxLayout(entrada)
-        col.setContentsMargins(0, 0, 0, 0)
-        col.setSpacing(4)
-        for titulo, linhas in (("Geometria", (("Quantidade de estacas", self.n), ("Arranjo", self.arranjo),
-                                              ("Diâmetro das estacas", self.diametro),
+        col.setContentsMargins(0, 0, 6, 0)
+        col.setSpacing(10)
+        for titulo, linhas in (("Geometria", (("Quantidade", self.n), ("Arranjo", self.arranjo),
+                                              ("Diâmetro", self.diametro),
                                               ("Espaçamento entre eixos", self.fator), ("Altura h", self.altura),
                                               ("Embutimento das estacas", self.embutimento))),
                                ("Pilar e materiais", (("Pilar bx", self.bx), ("Pilar by", self.by),
@@ -84,13 +86,15 @@ class CalculadoraBloco(QWidget):
                                                             ("Admissível à tração", self.adm_t)))):
             sec = SecaoRecolhivel(titulo)
             f = QFormLayout()
-            f.setLabelAlignment(Qt.AlignmentFlag.AlignLeft)
+            f.setLabelAlignment(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter)
+            f.setVerticalSpacing(8)
             for rot, w in linhas:
                 f.addRow(rot, w)
             sec.layout_conteudo.addLayout(f)
             col.addWidget(sec)
             self.secoes[titulo] = sec
-        sec = SecaoRecolhivel("Casos de carga")
+        self.secoes["Capacidades das estacas"].definir_aberta(False)    # como na proposta: recolhidas
+        sec = SecaoRecolhivel("Casos de carga", aberta=False)
         self.secoes[sec.titulo] = sec
         explica = QLabel("Esforços <b>característicos</b> no topo do bloco, por caso; o domínio gera as combinações "
                          "de ELU e de serviço.")
@@ -126,9 +130,12 @@ class CalculadoraBloco(QWidget):
         self.calcular_bt.setShortcut("F5")
         self.calcular_bt.setToolTip("Calcula com as entradas atuais (F5)")
         self.calcular_bt.clicked.connect(self.calcular)
+        self.calcular_bt.setIcon(icone_claro("processar"))
         cabecalho = CabecalhoFerramenta(
             "Bloco sobre estacas", "Bloco isolado com pilar retangular centrado; não lê o modelo nem o pórtico.")
         cabecalho.adicionar_acao(self.calcular_bt)
+        self.faixa_tqs = FaixaAviso(AVISO_TQS)
+        self.faixa_tqs.setToolTip(DETALHE_TQS)
 
         self.area = QWidget()
         self._layout_area = QVBoxLayout(self.area)
@@ -138,11 +145,19 @@ class CalculadoraBloco(QWidget):
         self.divisor.addWidget(self.area)
         self.divisor.setStretchFactor(1, 1)
         self.divisor.setSizes([360, 1140])
+        self.divisor.setHandleWidth(10)
+        corpo = QWidget()
+        lc = QVBoxLayout(corpo)
+        lc.setContentsMargins(12, 10, 12, 10)
+        lc.setSpacing(10)
+        lc.addWidget(self.faixa_tqs)
+        lc.addWidget(self.divisor, 1)
         lay = QVBoxLayout(self)
         lay.setContentsMargins(0, 0, 0, 0)
         lay.setSpacing(0)
         lay.addWidget(cabecalho)
-        lay.addWidget(self.divisor, 1)
+        lay.addWidget(corpo, 1)
+        aplicar_estilo(self)
         self.n.setCurrentIndex(list(ar.CATALOGO).index(4))
         self._arranjos()
         # P.12d1: qualquer edição que afeta o cálculo deixa o resultado na tela como desatualizado
@@ -206,6 +221,7 @@ class CalculadoraBloco(QWidget):
             self._layout_area.removeWidget(self.visualizador)
             self.visualizador.deleteLater()
         self.visualizador = VisualizadorBloco(bloco, combs)
+        self.visualizador.faixa_tqs.hide()          # a faixa do TQS fica uma só, no alto da janela
         if contexto is not None:                   # mesma combinação, métodos, camadas e aba de antes
             self.visualizador.aplicar_contexto(contexto)
         self._layout_area.addWidget(self.visualizador)

@@ -922,7 +922,7 @@ dos apps da família como referência de aceite. Só DXF até o ADR da bibliotec
       carga), combinação e métodos numa barra acima das vistas, camadas num menu, estado Atualizado/Desatualizado/
       Falha, contexto mantido ao recalcular, barra escolhida na tabela destacada no 3D e na planta, rótulos só da
       barra escolhida (opção); vale também para o bloco do modelo
-    - [ ] P.12d2 Pilar: abas Resumo, Seções verificadas, Memória e Interação N-Mx-My na própria janela; entradas em
+    - [x] P.12d2 Pilar: abas Resumo, Seções verificadas, Memória e Interação N-Mx-My na própria janela; entradas em
       Geometria e materiais, Lance e estabilidade, Esforços de cálculo, Cortantes e torção
     - [ ] P.12d3 Sapata: inspector em abas (Geometria, Pilares, Armaduras, Desenho), desenho com 60–65 % da largura,
       Salvar como ação principal e prévia × documento salvo

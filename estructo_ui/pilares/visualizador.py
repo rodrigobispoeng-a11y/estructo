@@ -13,8 +13,8 @@ import math
 from PySide6.QtCore import Qt
 from PySide6.QtGui import QColor
 from PySide6.QtWidgets import (
-    QCheckBox, QComboBox, QFormLayout, QGroupBox, QHBoxLayout, QHeaderView, QLabel, QSlider, QSplitter, QTableWidget,
-    QTableWidgetItem, QTabWidget, QVBoxLayout, QWidget)
+    QCheckBox, QComboBox, QHBoxLayout, QHeaderView, QLabel, QSlider, QSplitter, QTableWidget, QTableWidgetItem,
+    QTabWidget, QVBoxLayout, QWidget)
 
 from estructo.pilares import vista as vp
 from estructo.unidades import KN_POR_TF
@@ -22,6 +22,7 @@ from estructo_ui.pilares.curvas import nova_mx_my, nova_n_m
 from estructo_ui.pilares import mapas_cores
 from estructo_ui.pilares.secao_tensoes import DeformadaGrafico, SecaoTensoes
 from estructo_ui.pilares.superficie3d import Vista3DInteracao
+from estructo_ui.ferramenta_isolada import BarraContexto, BotaoCamadas, FaixaAviso
 from estructo_ui.tema import CORES
 
 CAMADAS = (("superficie", "Superfície de interação"), ("malha", "Malha da superfície"),
@@ -29,7 +30,8 @@ CAMADAS = (("superficie", "Superfície de interação"), ("malha", "Malha da sup
            ("plano_nmx", "Plano N-Mx (só na combinação)"), ("plano_nmy", "Plano N-My (só na combinação)"))
 MODOS_3D = (("envoltoria", "Envoltória (cores por N)"), ("combinacao", "Combinação (planos de corte)"))
 UNIDADES = {"tf": (1.0 / KN_POR_TF, "tf", "tf·m"), "kN": (1.0, "kN", "kN·m")}
-AVISO_TQS = "Resultado ainda não comparado com o TQS (paridade no U.8 e no gate G10P)."
+AVISO_TQS = "Resultado ainda não comparado com o TQS."
+DETALHE_TQS = "A comparação com o TQS é o item U.8 do roteiro e faz parte do gate G10P; até lá, nenhuma paridade."
 
 
 def _fmt(v: float, casas: int = 2) -> str:
@@ -51,22 +53,19 @@ class VisualizadorInteracao(QWidget):
         self._secoes: dict[int, object] = {}
         self.deformadas = dict(deformadas or {})        # nome da combinação → vista.DeformadaLance
 
-        lateral = QWidget()
-        lateral.setFixedWidth(300)
-        col = QVBoxLayout(lateral)
-        col.setContentsMargins(8, 8, 8, 8)
-        grupo = QGroupBox("Seção e combinação")
-        form = QFormLayout(grupo)
-        form.setRowWrapPolicy(QFormLayout.RowWrapPolicy.WrapAllRows)
-        self.resumo = QLabel(self._resumo_secao())
-        self.resumo.setWordWrap(True)
+        # P.12d2: sem a lateral fixa de 300 px; seção, combinação e unidades numa barra acima das vistas, camadas num
+        # menu recolhível (mesmo padrão do bloco, `estructo_ui/ferramenta_isolada.py`)
+        self.resumo = QLabel(self._resumo_secao().replace("<br>", " · "))
+        self.resumo.setObjectName("textoSecundario")
         self.combinacao = QComboBox()
+        self.combinacao.setObjectName("combinacaoPilar")
         for p in self.cena.pontos:
             self.combinacao.addItem(p.nome)
         self.unidade = QComboBox()
         for u in UNIDADES:
             self.unidade.addItem(u, u)
         self.unidade.setCurrentIndex(list(UNIDADES).index(unidade))
+        self.unidade.setToolTip("Unidade dos esforços nesta janela")
         self.situacao = QLabel()
         self.situacao.setWordWrap(True)
         if mapa_cores is None:
@@ -76,52 +75,49 @@ class VisualizadorInteracao(QWidget):
             self.mapa_cores.addItem(nome, k)
         self.mapa_cores.setCurrentIndex(int(mapa_cores))
         self.mapa_cores.setToolTip("Padrão no critério de Pilares \"mapa de cores das tensões\"; aqui só nesta janela")
-        form.addRow(self.resumo)
-        form.addRow("Combinação", self.combinacao)
-        form.addRow(self.situacao)
-        form.addRow("Unidade dos esforços", self.unidade)
-        form.addRow("Mapa de cores das tensões", self.mapa_cores)
-        col.addWidget(grupo)
-        grupo_c = QGroupBox("Camadas do 3D")
-        cc = QVBoxLayout(grupo_c)
+        self.botao_camadas = BotaoCamadas("Camadas")
         self.modo_3d = QComboBox()
         for k, rot in MODOS_3D:
             self.modo_3d.addItem(rot, k)
         self.modo_3d.currentIndexChanged.connect(self._camadas_mudaram)
-        cc.addWidget(self.modo_3d)
-        self.camadas: dict[str, QCheckBox] = {}
+        self.botao_camadas.adicionar_widget(self.modo_3d)
+        self.botao_camadas.separador()
         for k, rot in CAMADAS:
-            cb = QCheckBox(rot)
-            cb.setChecked(k not in ("plano_nmx", "plano_nmy"))
-            cb.toggled.connect(self._camadas_mudaram)
-            cc.addWidget(cb)
-            self.camadas[k] = cb
-        linha_op = QHBoxLayout()
+            self.botao_camadas.adicionar(k, rot, k not in ("plano_nmx", "plano_nmy")).toggled.connect(
+                self._camadas_mudaram)
+        self.camadas: dict[str, QCheckBox] = dict(self.botao_camadas.caixas)
+        self.botao_camadas.separador()
+        op = QWidget()
+        linha_op = QHBoxLayout(op)
+        linha_op.setContentsMargins(0, 0, 0, 0)
         linha_op.addWidget(QLabel("Opacidade da superfície"))
         self.opacidade = QSlider(Qt.Orientation.Horizontal)
         self.opacidade.setObjectName("opacidadeSuperficie")
         self.opacidade.setRange(10, 100)
+        self.opacidade.setMinimumWidth(120)
         self.opacidade.setValue(round(self.vista3d_opacidade_inicial() * 100))
         self.opacidade.setToolTip("Padrão no critério de Pilares \"opacidade da superfície\"; aqui só nesta janela")
         self.rotulo_opacidade = QLabel(f"{self.opacidade.value()} %")
         self.opacidade.valueChanged.connect(self._opacidade_mudou)
         linha_op.addWidget(self.opacidade, 1)
         linha_op.addWidget(self.rotulo_opacidade)
-        cc.addLayout(linha_op)
-        col.addWidget(grupo_c)
+        self.botao_camadas.adicionar_widget(op)
+        self.botao_camadas.adicionar_widget(QLabel("Mapa de cores das tensões"))
+        self.botao_camadas.adicionar_widget(self.mapa_cores)
+        barra = BarraContexto()
+        barra.adicionar("", self.resumo, 1)
+        barra.adicionar("Combinação", self.combinacao)
+        barra.adicionar("Unidade", self.unidade)
+        barra.adicionar("", self.botao_camadas)
         legenda = QLabel(f"<span style='color:{CORES.verde_ok}'>●</span> dentro da superfície &nbsp; "
-                         f"<span style='color:{CORES.vermelho}'>●</span> fora<br>"
+                         f"<span style='color:{CORES.vermelho}'>●</span> fora &nbsp; "
                          f"<span style='color:{CORES.texto_secundario}'>○</span> 1ª ordem &nbsp; "
-                         f"<span style='color:{CORES.ambar}'>➜</span> acréscimo da 2ª ordem (Md,tot)<br>"
-                         "Número junto ao ponto: aproveitamento |M|/|MR| com N constante")
+                         f"<span style='color:{CORES.ambar}'>➜</span> acréscimo da 2ª ordem (Md,tot) &nbsp; "
+                         "número junto ao ponto: aproveitamento |M|/|MR| com N constante")
         legenda.setWordWrap(True)
         legenda.setObjectName("textoSecundario")
-        col.addWidget(legenda)
-        faixa = QLabel("⚠ " + (aviso_exemplo + " " if aviso_exemplo else "") + AVISO_TQS)
-        faixa.setWordWrap(True)
-        faixa.setStyleSheet(f"background:{CORES.ambar_fundo}; border:1px solid {CORES.ambar}; padding:6px;")
-        col.addWidget(faixa)
-        col.addStretch(1)
+        self.faixa_tqs = FaixaAviso((aviso_exemplo + " " if aviso_exemplo else "") + AVISO_TQS)
+        self.faixa_tqs.setToolTip(DETALHE_TQS)
 
         self.vista3d = Vista3DInteracao()
         self.graf_mxmy = nova_mx_my()
@@ -153,14 +149,22 @@ class VisualizadorInteracao(QWidget):
         self.abas.addTab(self.tabela, "Combinações")
         self.abas.addTab(self.secao_elu, "Seção no ELU")
         self.abas.addTab(self.deformada, "Método geral")
+        baixo = QWidget()
+        cb = QVBoxLayout(baixo)
+        cb.setContentsMargins(0, 0, 0, 0)
+        cb.addWidget(self.situacao)
+        cb.addWidget(self.abas, 1)
         centro = QSplitter(Qt.Orientation.Vertical)
         centro.addWidget(topo)
-        centro.addWidget(self.abas)
+        centro.addWidget(baixo)
         centro.setSizes([500, 400])
-        linha = QHBoxLayout(self)
-        linha.setContentsMargins(0, 0, 0, 0)
-        linha.addWidget(lateral)
-        linha.addWidget(centro, 1)
+        coluna = QVBoxLayout(self)
+        coluna.setContentsMargins(6, 6, 6, 6)
+        coluna.setSpacing(6)
+        coluna.addWidget(self.faixa_tqs)
+        coluna.addWidget(barra)
+        coluna.addWidget(legenda)
+        coluna.addWidget(centro, 1)
 
         self.combinacao.currentIndexChanged.connect(self.atualizar)
         self.unidade.currentIndexChanged.connect(self.atualizar)

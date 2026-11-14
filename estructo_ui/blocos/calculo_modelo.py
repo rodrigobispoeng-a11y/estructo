@@ -18,7 +18,7 @@ from estructo import unidades as un
 from estructo.fundacoes.blocos import cargas as cg
 from estructo.fundacoes.blocos.contrato import Esforcos
 from estructo_ui.blocos.visualizador import VisualizadorBloco
-from estructo_ui.ferramenta_isolada import botao_principal
+from estructo_ui.ferramenta_isolada import aplicar_estilo, botao_principal
 
 CASOS = (("G", cg.PERMANENTE, None), ("Q", cg.VARIAVEL, None), ("Vento 0°", cg.VENTO, 0.0),
          ("Vento 90°", cg.VENTO, 90.0))
@@ -102,6 +102,7 @@ class JanelaBlocoDoModelo(QWidget):
         self.divisor.setSizes([420, 1080])
         lay = QHBoxLayout(self)
         lay.addWidget(self.divisor)
+        aplicar_estilo(self)
         self.tabela.itemChanged.connect(self._entrada_mudou)
         if esforcos:
             self.calcular()

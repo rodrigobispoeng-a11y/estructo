@@ -94,21 +94,30 @@ def test_detalhe_alterado_marca_so_a_folha_que_o_mostra():
     assert dados["revisao"] == "R01"
 
 
-def test_modelador_marca_todas_as_emitidas_com_o_nome_do_elemento():
+def test_modelador_marca_so_as_folhas_que_dependem_da_planta():
+    """D-345 (Eng. Rodrigo, 14/11/2026: «marcar todas as folhas em que houve alteração»): a viga do Tipo muda a folha de
+    fôrmas do Tipo e a de fôrmas do edifício; a de fôrmas do Térreo e a de armação ficam emitidas (a de armação muda
+    quando o redimensionamento refaz o detalhe dela)."""
     from estructo.modelo import Obra, Projeto, adicionar_edificio
     from tests.test_elementos_fisicos import _modelo
     projeto = Projeto(obra=Obra("Obra", autores=["A"]))
     ed = adicionar_edificio(projeto, _modelo())
-    folha, outra = Folha("Formas — Tipo"), Folha("Armação — V1", "Armação de vigas")
-    ed.folhas += [folha, outra]
+    tipo = next(p for p in ed.pavimentos if p.nome == "Tipo")
+    terreo = next(p for p in ed.pavimentos if p.nome == "Térreo")
+    formas_tipo = Folha("Formas — Tipo", pavimento_id=tipo.id)
+    formas_terreo = Folha("Formas — Térreo", pavimento_id=terreo.id)
+    geral = Folha("Formas — edifício")
+    armacao = Folha("Armação — V1", "Armação de vigas", pavimento_id=tipo.id)
+    ed.folhas += [formas_tipo, formas_terreo, geral, armacao]
     for f in ed.folhas:
         em.emitir(f, "14/11/2026")
     hist = cm.Historico(projeto)
-    viga = next(v for p in ed.pavimentos for v in p.vigas)
+    viga = tipo.vigas[0]
     hist.executar(cm.alterar(ed, viga.id, h=viga.h + 0.1))
-    assert folha.status == outra.status == ATUALIZAR
-    assert folha.alteracoes == outra.alteracoes == [[em.FORMA, "Viga", viga.nome]]
-    assert em.descricao_das_alteracoes(folha.alteracoes) == f"Alterada a fôrma da viga {viga.nome}"
+    assert [f.status for f in ed.folhas] == [ATUALIZAR, EMITIDA, ATUALIZAR, EMITIDA]
+    assert hist.invalidacoes[-1].folhas_para_atualizar == (formas_tipo.id, geral.id)
+    assert formas_tipo.alteracoes == [[em.FORMA, "Viga", viga.nome]]
+    assert em.descricao_das_alteracoes(formas_tipo.alteracoes) == f"Alterada a fôrma da viga {viga.nome}"
 
 
 def test_historico_vai_e_volta_do_arquivo():

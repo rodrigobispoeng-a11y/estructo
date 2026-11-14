@@ -7,9 +7,10 @@ Cada diferença confirmada pelo `Historico` (e cada desfazer ou refazer) passa p
 - se o processamento global é obrigatório: vem do plano do `estructo.processamento` (assinaturas
   das plantas contra o último global, D-16), que é a fonte persistida; desfazer até o conteúdo do
   último global volta a liberar o processamento do pavimento (equivalência da 8.3);
-- todas as folhas do edifício ficam desatualizadas, emitidas ou não (PRC-04): as emitidas passam a
-  "Atualizar" (`emissao.marcar_alterada`); as outras ainda não têm conteúdo (G11A) e só entram na
-  contagem do plano.
+- as folhas emitidas que dependem das plantas alteradas passam a "Atualizar" (D-345, decisão do Eng. Rodrigo de
+  14/11/2026: só as folhas em que houve alteração): fôrmas, locação e cargas do pavimento alterado ou do edifício
+  todo; as de armação, quando os detalhes delas mudam (abaixo). Todas as folhas do edifício entram na contagem do
+  plano (PRC-04).
 
 P.7g (DOC-20): além do modelador, mudar um documento de desenho do edifício (detalhe de armadura) marca as folhas
 que têm vista dele, e mexer numa vista (posição, escala, recorte; criar ou apagar) marca a folha dela. Cada folha
@@ -109,17 +110,29 @@ def invalidar(projeto, dif) -> Invalidacao:
     marcadas = _marcar_documentacao(e, dif)
     if not plantas:
         return Invalidacao(e.id, (), False, tuple(marcadas), len(marcadas))
-    for f_id in _marcar_folhas(e, _alteracoes_do_modelador(dif)):
+    for f_id in _marcar_folhas(e, _alteracoes_do_modelador(dif), plantas):
         if f_id not in marcadas:
             marcadas.append(f_id)
     return Invalidacao(e.id, plantas, global_obrigatorio(projeto, e), tuple(marcadas), len(e.folhas))
 
 
-def _marcar_folhas(edificio, alteracoes=()) -> list[str]:
-    """Mudança no modelador: todas as folhas emitidas do edifício (PRC-04), com o que mudou."""
+def _depende_das_plantas(folha, plantas) -> bool:
+    """D-345 (Eng. Rodrigo, 14/11/2026: marcar só as folhas em que houve alteração): a folha de fôrmas, locação ou
+    cargas do pavimento alterado, ou do edifício todo, muda com o modelador; a folha de armação muda quando os
+    detalhes dela mudam (o redimensionamento refaz o documento, que marca as folhas que o mostram)."""
+    from estructo.desenho.folha import e_armadura
+    if e_armadura(folha.conteudo):
+        return False
+    return not folha.pavimento_id or folha.pavimento_id in plantas
+
+
+def _marcar_folhas(edificio, alteracoes=(), plantas=()) -> list[str]:
+    """Mudança no modelador: as folhas emitidas que dependem das plantas alteradas (D-345), com o que mudou."""
     marcadas = []
     for folha in edificio.folhas:
         if folha.status not in (em.EMITIDA, ATUALIZAR):
+            continue
+        if not _depende_das_plantas(folha, plantas):
             continue
         for natureza, tipo, nome in alteracoes or ([em.DADOS, "", ""],):
             em.registrar_alteracao(folha, natureza, tipo, nome)
@@ -144,7 +157,7 @@ def invalidar_edificio(projeto, edificio, referencia) -> Invalidacao:
     if not plantas:
         return Invalidacao(edificio.id, (), False, (), 0)
     return Invalidacao(edificio.id, plantas, global_obrigatorio(projeto, edificio),
-                       tuple(_marcar_folhas(edificio)), len(edificio.folhas))
+                       tuple(_marcar_folhas(edificio, plantas=plantas)), len(edificio.folhas))
 
 
 def folhas_a_atualizar(edificio) -> list[str]:

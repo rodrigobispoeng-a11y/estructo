@@ -62,18 +62,18 @@ def _linha(pontos):
     return Primitiva("Linha", list(pontos))
 
 
-def _texto_esquerda(textos, texto, x, y_base, altura):
-    """Texto com a inserção à esquerda em x (o desenho guarda o meio da base)."""
+def _texto_esquerda(textos, texto, x, y_base, altura, k=1.0):
+    """Texto com a inserção à esquerda em x (o desenho guarda o meio da base); `k` leva mm de papel ao desenho."""
     from estructo.desenho.ferro_desenho import _texto
-    textos.append(_texto(texto, (x + len(texto) * LARGURA_CARACTERE * altura / 2.0, y_base), 0.0, altura))
+    textos.append(_texto(texto, (x + len(texto) * LARGURA_CARACTERE * altura / 2.0 * k, y_base), 0.0, altura))
 
 
-def _campo(textos, valor, x, formato, y_base, altura):
+def _campo(textos, valor, x, formato, y_base, altura, k=1.0):
     """Valor no campo de largura fixa: o fim do campo é x + n × avanço; o texto sem os espaços termina ali."""
     cheio = formato.format(valor)
-    fim = x + len(cheio) * LARGURA_CARACTERE * altura
+    fim = x + len(cheio) * LARGURA_CARACTERE * altura * k
     visivel = cheio.strip()
-    _texto_esquerda(textos, visivel, fim - len(visivel) * LARGURA_CARACTERE * altura, y_base, altura)
+    _texto_esquerda(textos, visivel, fim - len(visivel) * LARGURA_CARACTERE * altura * k, y_base, altura, k)
 
 
 def altura_tabela_mm(blocos) -> float:
@@ -114,14 +114,14 @@ def desenho_tabela(blocos, origem, escala: float) -> DesenhoTabela:
     linhas.append(_linha([(X(75.2), Y(SUBLINHA_COMPRIMENTO_MM)), (X(LARGURA_MM), Y(SUBLINHA_COMPRIMENTO_MM))]))
     linhas.append(_linha([(X(91.3), Y(SUBLINHA_COMPRIMENTO_MM)), (X(91.3), Y(CABECALHO_MM))]))
     for texto, x, base, h in TEXTOS_CABECALHO:
-        _texto_esquerda(textos, texto, X(x), Y(base), h)
+        _texto_esquerda(textos, texto, X(x), Y(base), h, k)
     y = CABECALHO_MM
     for titulo, posicoes in blocos:
         linhas.append(_linha([(X(0), Y(y)), (X(LARGURA_MM), Y(y))]))
         if titulo:
             for x in (0.0, LARGURA_MM):
                 linhas.append(_linha([(X(x), Y(y)), (X(x), Y(y + TITULO_MM))]))
-            _texto_esquerda(textos, str(titulo), X(X_TITULO_ELEMENTO), Y(y + BASE_TITULO_MM), TEXTO_GRANDE_MM)
+            _texto_esquerda(textos, str(titulo), X(X_TITULO_ELEMENTO), Y(y + BASE_TITULO_MM), TEXTO_GRANDE_MM, k)
             y += TITULO_MM
             linhas.append(_linha([(X(xs[1]), Y(y)), (X(LARGURA_MM), Y(y))]))
         for l in posicoes:
@@ -130,7 +130,7 @@ def desenho_tabela(blocos, origem, escala: float) -> DesenhoTabela:
             valores = (l.aco, l.pos, l.bitola, l.quantidade, l.comprimento_unit_cm, l.comprimento_total_cm)
             for j, (v, (x, formato)) in enumerate(zip(valores, CAMPOS_TABELA)):
                 base = BASE_BITOLA_MM if j == 2 else BASE_VALOR_MM
-                _campo(textos, v, X(x), formato, Y(y + base), TEXTO_MM)
+                _campo(textos, v, X(x), formato, Y(y + base), TEXTO_MM, k)
             y += LINHA_MM
     linhas.append(_linha([(X(0), Y(y)), (X(LARGURA_MM), Y(y))]))
     return DesenhoTabela(linhas, textos)
@@ -158,18 +158,18 @@ def desenho_resumo(r: fe.Resumo, origem, escala: float) -> DesenhoTabela:
     for x in xs[1:-1]:
         linhas.append(_linha([(X(x), Y(y_cab)), (X(x), Y(y_fim))]))
     texto, x, base, h = TITULO_RESUMO
-    _texto_esquerda(textos, texto, X(x), Y(base), h)
+    _texto_esquerda(textos, texto, X(x), Y(base), h, k)
     for texto, x, base, h in TEXTOS_CABECALHO_RESUMO:
-        _texto_esquerda(textos, texto, X(x), Y(y_cab + base), h)
+        _texto_esquerda(textos, texto, X(x), Y(y_cab + base), h, k)
     for i, l in enumerate(corpo):
         y = y_corpo + LINHA_MM * i
         valores = (l.aco, l.bitola, round(l.comprimento_m), round(l.peso_kgf))
         for j, (v, (x, formato)) in enumerate(zip(valores, CAMPOS_RESUMO)):
-            _campo(textos, v, X(x), formato, Y(y + (BASE_BITOLA_MM if j == 1 else BASE_VALOR_MM)), TEXTO_MM)
+            _campo(textos, v, X(x), formato, Y(y + (BASE_BITOLA_MM if j == 1 else BASE_VALOR_MM)), TEXTO_MM, k)
     for i, aco in enumerate(acos):
         y = y_fim + TITULO_MM * i + BASE_TITULO_MM
-        _texto_esquerda(textos, f"Peso Total{aco:>11} =", X(X_PESO_TOTAL), Y(y), TEXTO_GRANDE_MM)
-        _campo(textos, f"{round(r.total_por_aco[aco]):>8} kgf", X(X_PESO_TOTAL_VALOR), "{}", Y(y), TEXTO_GRANDE_MM)
+        _texto_esquerda(textos, f"Peso Total{aco:>11} =", X(X_PESO_TOTAL), Y(y), TEXTO_GRANDE_MM, k)
+        _campo(textos, f"{round(r.total_por_aco[aco]):>8} kgf", X(X_PESO_TOTAL_VALOR), "{}", Y(y), TEXTO_GRANDE_MM, k)
     return DesenhoTabela(linhas, textos)
 
 

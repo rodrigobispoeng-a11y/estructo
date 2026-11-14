@@ -129,3 +129,10 @@ def test_montar_automaticamente_na_aba(aba):
         ("S1", pytest.approx((25.0, 564.0))), ("S2", pytest.approx((85.0, 564.0))),
         ("S10", pytest.approx((145.0, 564.0)))]
     assert not aba.montar_automaticamente() and "Nenhum documento novo" in aba.avisos.text()
+
+
+def test_exportar_dxf_e_pdf_pela_aba(aba, tmp_path):
+    aba.inserir_documento()
+    assert aba.exportar(str(tmp_path / "f.dxf")) and (tmp_path / "f.dxf").read_text(errors="ignore").find("INSERT") > 0
+    assert aba.exportar(str(tmp_path / "f.pdf")) and (tmp_path / "f.pdf").read_bytes().startswith(b"%PDF")
+    assert "exportada" in aba.avisos.text()

@@ -71,3 +71,13 @@ def test_tabela_e_resumo_juntos_com_10_mm_entre_eles():
     assert -21.0 in tops and -31.0 in tops and not any(-31.0 < y < -21.0 for y in tops)   # 13,12 + 4,38 + 3,5 = 21
     so_resumo = ta.desenho([], r, (0.0, 0.0), 1000.0)
     assert so_resumo.textos[0].texto == "RESUMO DE AÇO"
+
+
+def test_textos_acompanham_a_escala():
+    # na escala 1:50 tudo (grade e textos) é o desenho em mm de papel × 0,05 m/mm; o texto não pode ficar fora da grade
+    mm = ta.desenho_tabela([("P1", _linhas())], (0.0, 0.0), 1000.0)
+    m = ta.desenho_tabela([("P1", _linhas())], (0.0, 0.0), 50.0)
+    for a, b in zip(mm.textos, m.textos):
+        assert b.pontos[0] == pytest.approx((a.pontos[0][0] * 0.05, a.pontos[0][1] * 0.05))
+    r = fe.resumo_aco([fe.Posicao("P1", 1, "50A", 10.0, 4, 250)], 0.0)
+    assert max(t.pontos[0][0] for t in ta.desenho_resumo(r, (0.0, 0.0), 50.0).textos) < 110.0 * 0.05

@@ -187,7 +187,8 @@ class JanelaCalculadoraPilar(QDialog):
             opcoes=self.opcoes)
 
     def _visibilidade(self) -> None:
-        """U.10b2e: L, U e vazada mostram as espessuras, saem com o método geral e ainda sem cortante e torção."""
+        """U.10b2e/f: L, U e vazada mostram as espessuras e saem com o método geral; cortante e torção pelas almas e
+        pelos retângulos (U.10b2f)."""
         poli = self.forma.currentData() != "retangular"
         for w, ver in ((self.esp_x, poli), (self.esp_y, poli), (self.metodo, not poli)):
             self._form_de[w].setRowVisible(w, ver)

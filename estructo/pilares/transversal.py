@@ -95,10 +95,11 @@ class Cortante:
 
 def cortante_modelo_i(*, vsd: float, n_sd: float, m_sd: float, bw: float, h: float, d: float, fck: float,
                       gama_c: float = 1.4, fywk: float = 500.0, gama_s: float = 1.15, gama_f_max: float = 1.5,
-                      n_gama_1: float | None = None) -> Cortante:
+                      n_gama_1: float | None = None, w_ac: float | None = None) -> Cortante:
     """Cortante numa direção do pilar (modelo I, estribos a 90°). `n_sd` > 0 compressão, `m_sd` o momento de cálculo
     no plano da cortante (o MSd,máx da seção), `h` a altura da seção nesse plano, `d` a altura útil. `n_gama_1`: o N
-    concomitante com γf = 1,0 para o M0 (sem ele, Nd/`gama_f_max`, D-238)."""
+    concomitante com γf = 1,0 para o M0 (sem ele, Nd/`gama_f_max`, D-238). `w_ac`: W/Ac da seção real na borda
+    tracionada (m) para o M0 (17.4.2.2); sem ele, h/6 do retângulo bw × h."""
     fcd = fck * 1000.0 / gama_c
     vrd2 = 0.27 * (1.0 - fck / 250.0) * fcd * bw * d
     f_ctm = fctm(fck) * 1000.0                       # kPa
@@ -116,7 +117,7 @@ def cortante_modelo_i(*, vsd: float, n_sd: float, m_sd: float, bw: float, h: flo
         vc, caso = vc0, "flexão simples: Vc = Vc0"
     else:
         n0 = n_gama_1 if n_gama_1 is not None else n_sd / gama_f_max
-        m0 = max(n0, 0.0) * w / ac
+        m0 = max(n0, 0.0) * (w / ac if w_ac is None else w_ac)
         vc = 2.0 * vc0 if m_sd == 0.0 else min(vc0 * (1.0 + m0 / abs(m_sd)), 2.0 * vc0)
         origem = "N com γf = 1,0" if n_gama_1 is not None else f"Nd/{gama_f_max:g} (hipótese D-238)"
         caso = f"flexo-compressão: M0 = N·W/Ac = {m0:.2f} kN·m ({origem}), Vc = Vc0·(1 + M0/MSd) ≤ 2·Vc0"

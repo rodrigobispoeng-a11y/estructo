@@ -33,14 +33,18 @@ def test_l_com_cortante_e_torcao_pela_seccao_composta():
     # Vy pela perna vertical: bw = 0,20 m, altura 0,60, d = 0,60 − 0,04 = 0,56 m
     #   VRd2 = 0,27·0,88·21 428,57·0,2·0,56 = 570,24 kN
     #   fct,m = 0,3·30^(2/3) = 2,8965 MPa; fctd = 0,7·2896,5/1,4 = 1448,2 kPa; Vc0 = 0,6·1448,2·0,2·0,56 = 97,32 kN
-    #   M0 = (600/1,5)·0,6/6 = 40 kN·m; Vc = 97,32·(1 + 40/80) = 145,98 kN (≤ 2·Vc0)
-    #   Asw/s = (200 − 145,98)/(0,9·0,56·434 782,6) = 2,4651 cm²/m; mínimo 0,2·2,8965/500·0,2 = 2,3172 cm²/m
+    #   M0 = N0·W/Ac da L real (17.4.2.2), N0 = 600/1,5 = 400 kN. Centroide: (0,12·0,1 + 0,08·0,4)/0,20 = 0,22 m da
+    #   base; Ix = 0,6·0,2³/12 + 0,12·0,12² + 0,2·0,4³/12 + 0,08·0,18² = 0,0057867 m⁴; W/Ac no topo (0,38 m) =
+    #   0,0057867/0,38/0,20 = 0,076140 m (na base 0,13152; vale o menor) → M0 = 30,456 kN·m
+    #   Vc = 97,32·(1 + 30,456/80) = 134,37 kN (≤ 2·Vc0)
+    #   Asw/s = (200 − 134,37)/(0,9·0,56·434 782,6) = 2,9949 cm²/m; mínimo 0,2·2,8965/500·0,2 = 2,3172 cm²/m
+    assert geo.w_ac_y == pytest.approx(0.076140, rel=REL)
     assert r.cortante_y.vrd2 == pytest.approx(570.24, rel=REL)
-    assert r.cortante_y.vc == pytest.approx(145.98, rel=REL)
-    assert r.cortante_y.asw_s_calc * 1e4 == pytest.approx(2.4651, rel=REL)
+    assert r.cortante_y.vc == pytest.approx(134.37, rel=REL)
+    assert r.cortante_y.asw_s_calc * 1e4 == pytest.approx(2.9949, rel=REL)
     assert not r.cortante_y.dispensa_minimo                        # D-303: o mínimo vale sempre
-    # ramo: máx(2,4651/2 + 1,1979; 2,3172/2) = 2,4305 cm²/m; interação 200/570,24 + 4/24,137 = 0,5164
-    assert r.por_ramo_y * 1e4 == pytest.approx(2.4305, rel=REL)
+    # ramo: máx(2,9949/2 + 1,1979; 2,3172/2) = 2,6954 cm²/m; interação 200/570,24 + 4/24,137 = 0,5164
+    assert r.por_ramo_y * 1e4 == pytest.approx(2.6954, rel=REL)
     assert r.interacao_y == pytest.approx(0.5164, rel=REL)
     # Vx = 0: o ramo fica com A90/s e o mínimo; interação só com a torção
     assert r.interacao_x == pytest.approx(4.0 / 24.137, rel=REL)

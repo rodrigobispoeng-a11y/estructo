@@ -45,8 +45,8 @@ class DadosPilar:
 class ResultadoPilar:
     escolha: object                 # arranjos.Escolha
     estribo: object                 # transversal.EstriboMinimo
-    cortante_x: object              # transversal.Cortante (Vx, bw = h)
-    cortante_y: object              # transversal.Cortante (Vy, bw = b)
+    cortante_x: object              # transversal.Cortante (Vx; bw = h no retângulo, almas em x na L, U e vazada)
+    cortante_y: object              # transversal.Cortante (Vy; bw = b no retângulo, almas em y na L, U e vazada)
     solicitacoes: tuple             # [(nome, N, Mx1, My1, Mx, My)] para o visualizador, sistema do núcleo
     taxa: float = 0.0               # As/Ac
     transversal: object = None      # transversal.EstriboLance (U.10c2)

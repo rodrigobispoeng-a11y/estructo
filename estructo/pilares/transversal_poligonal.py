@@ -5,7 +5,8 @@ laterais, medidas em x) e esp_y (perna de baixo, alma e paredes de cima e de bai
 Cortante (17.4, modelo I) por direção, só com as almas paralelas à cortante:
   Vx (plano x-z, altura b, momento My): bw = esp_y na L e na U (a perna de baixo ou a alma); 2·esp_y na vazada;
   Vy (plano y-z, altura h, momento Mx): bw = esp_x na L (a perna da esquerda); 2·esp_x na U (as abas) e na vazada
-  (soma das almas mais externas, como diz a 17.5.1.2 para a vazada).
+  (soma das almas mais externas, como diz a 17.5.1.2 para a vazada). No Vc, M0 = N·W/Ac com o menor W/Ac da seção
+  real nas bordas da direção (17.4.2.2), e não o h/6 do retângulo bw × h (que seria contra a segurança na L e na U).
 Torção (17.5):
   L e U, seção composta de retângulos (17.5.1.4.2): TSd,i = TSd·ai³·bi/Σ(a³·b) (`vigas.torcao.repartir`) e cada
   retângulo pela seção vazada equivalente (17.5.1.4.1). Retângulos: a perna (ou alma) de baixo b × esp_y inteira e as
@@ -16,8 +17,8 @@ HIPÓTESES CONSERVADORAS (D-303):
     seção inteira seria contra a segurança;
   - interação das bielas (17.7.2.2) com a maior TSd,i/TRd2,i dos retângulos em cada direção, e o ramo do estribo com
     a maior A90/s dos retângulos somada à da cortante;
-  - vazada: Ae e ue pela linha a m = máx(esp_x, esp_y, 2·c1) das faces externas (a menor das linhas médias reais ou
-    a dos eixos das barras de canto), com o he da 17.5.1.4.3;
+  - vazada: Ae e ue pela linha a m/2 das faces externas, m = máx(esp_x, esp_y, 2·c1) (a menor das linhas médias
+    reais ou a dos eixos das barras de canto), com o he da 17.5.1.4.3;
   - Asl de torção não é descontada do arranjo poligonal: com TSd ≠ 0 fica a pendência (a calculadora não dá "atende").
 Unidades: kN, m, kN·m; mm nas bitolas.
 """
@@ -48,6 +49,8 @@ class GeometriaTransversal:
     bw_x: float                    # m, almas paralelas a x (cortante Vx)
     bw_y: float                    # m, almas paralelas a y (cortante Vy)
     retangulos: tuple              # ((a, b), ...) da seção composta; vazio na vazada
+    w_ac_x: float = 0.0            # m, menor W/Ac da seção real nas bordas em x (M0 do Vc da cortante Vx, 17.4.2.2)
+    w_ac_y: float = 0.0            # m, menor W/Ac nas bordas em y (M0 da cortante Vy)
 
     @property
     def menor(self) -> float:
@@ -61,11 +64,25 @@ def geometria_transversal(forma: str, b: float, h: float, esp_x: float, esp_y: f
     if min(b, h, esp_x, esp_y) <= 0.0:
         raise ValueError("dimensões e espessuras devem ser positivas")
     if forma == "L":
-        return GeometriaTransversal(forma, b, h, esp_x, esp_y, esp_y, esp_x, ((b, esp_y), (esp_x, h - esp_y)))
-    if forma == "U":
+        geo = GeometriaTransversal(forma, b, h, esp_x, esp_y, esp_y, esp_x, ((b, esp_y), (esp_x, h - esp_y)))
+    elif forma == "U":
         aba = (esp_x, h - esp_y)
-        return GeometriaTransversal(forma, b, h, esp_x, esp_y, esp_y, 2.0 * esp_x, ((b, esp_y), aba, aba))
-    return GeometriaTransversal(forma, b, h, esp_x, esp_y, 2.0 * esp_y, 2.0 * esp_x, ())
+        geo = GeometriaTransversal(forma, b, h, esp_x, esp_y, esp_y, 2.0 * esp_x, ((b, esp_y), aba, aba))
+    else:
+        geo = GeometriaTransversal(forma, b, h, esp_x, esp_y, 2.0 * esp_y, 2.0 * esp_x, ())
+    return replace(geo, **dict(zip(("w_ac_x", "w_ac_y"), _w_ac(forma, b, h, esp_x, esp_y))))
+
+
+def _w_ac(forma, b, h, esp_x, esp_y) -> tuple[float, float]:
+    """Menor W/Ac da seção real em cada direção: Iy/(xmáx·A) para Vx e Ix/(ymáx·A) para Vy, com a borda mais
+    afastada do centroide (o sinal de MSd não é guardado: a borda tracionada mais desfavorável, 17.4.2.2)."""
+    from estructo.concreto.secao import Concreto, SecaoConcreto
+    from estructo.pilares.secao_avulsa import DadosSecaoAvulsa, contorno_poligonal
+
+    cont, furos = contorno_poligonal(DadosSecaoAvulsa(forma=forma, b=b, h=h, esp_x=esp_x, esp_y=esp_y))
+    a, _, _, ixx, iyy, _ = SecaoConcreto(Concreto(30.0), cont, furos).momentos_de_area()   # centroide na origem
+    xs, ys = [p[0] for p in cont[0]], [p[1] for p in cont[0]]
+    return iyy / (max(-min(xs), max(xs)) * a), ixx / (max(-min(ys), max(ys)) * a)
 
 
 def torcao_vazada(*, tsd: float, b: float, h: float, esp_x: float, esp_y: float, c1: float, fck: float,
@@ -88,7 +105,7 @@ def torcao_vazada(*, tsd: float, b: float, h: float, esp_x: float, esp_y: float,
     asl = t / (2.0 * ae * fywd)                                      # 17.5.1.6 b), tg θ = 1
     rho = 0.2 * fctm(fck) / min(fywk, 500.0)                         # 17.5.1.2
     txt = (f"vazada: he = mín(parede {min(esp_x, esp_y) * 100:.1f} cm; A/u = {a_u * 100:.2f} cm) = {he * 100:.2f} cm, "
-           f"Ae = {ae * 1e4:.1f} cm², ue = {ue * 100:.1f} cm (17.5.1.4.3; Ae pela linha a {m * 100:.1f} cm das faces, "
+           f"Ae = {ae * 1e4:.1f} cm², ue = {ue * 100:.1f} cm (17.5.1.4.3; Ae pela linha a {m * 50:.1f} cm das faces, "
            f"CONSERVADOR, D-303); TSd = {t:.2f} kN·m; TRd2 = {trd2:.2f} kN·m; A90/s = {a90 * 1e4:.2f} cm²/m por "
            f"ramo; Asl/ue = {asl * 1e4:.2f} cm²/m")
     return Torcao(t, he, ae, ue, False, trd2, a90, asl, rho * he, txt, (lx, ly))
@@ -114,13 +131,13 @@ def transversal_poligonal(sol, geo: GeometriaTransversal, *, phi_t: float, phi_l
     kw = {"fck": fck, "gama_c": gama_c, "fywk": fywk, "gama_s": gama_s}
     dx, dy = geo.b - c1, geo.h - c1                                  # d = h − (c + φt + φℓ/2), barra de canto
 
-    def cortante(vsd, m_sd, bw, altura, d) -> Cortante:
+    def cortante(vsd, m_sd, bw, altura, d, w_ac) -> Cortante:
         c = cortante_modelo_i(vsd=vsd, n_sd=sol.n, m_sd=m_sd, bw=bw, h=altura, d=d, gama_f_max=gama_f_max,
-                              n_gama_1=sol.n_gama_1, **kw)
+                              n_gama_1=sol.n_gama_1, w_ac=w_ac, **kw)
         return replace(c, dispensa_minimo=False)                     # CONSERVADOR (D-303)
 
-    cx = cortante(sol.vx, sol.my_max, geo.bw_x, geo.b, dx)
-    cy = cortante(sol.vy, sol.mx_max, geo.bw_y, geo.h, dy)
+    cx = cortante(sol.vx, sol.my_max, geo.bw_x, geo.b, dx, geo.w_ac_x)
+    cy = cortante(sol.vy, sol.mx_max, geo.bw_y, geo.h, dy, geo.w_ac_y)
     ts = torcoes(geo, sol.t, c1, **kw)
     t_rel = max((t.tsd / t.trd2 for t in ts), default=0.0)
     a90 = max((t.a90_s for t in ts), default=0.0)

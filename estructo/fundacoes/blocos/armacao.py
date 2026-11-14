@@ -154,25 +154,34 @@ def necessidades(res, arranque: Arranque | None = None, estribos: EstriboArranqu
         dist_x = max(dist_x, 1e4 * c.complementares.as_dist_x)
         dist_y = max(dist_y, 1e4 * c.complementares.as_dist_y)
         face = max(face, 1e4 * c.complementares.pele.as_face)
-        nos = c.trelica.modelo.nos
         for b in c.trelica.barras:
-            if b.forca <= 0 or 1e4 * b.as_nec < MIN_AS:
-                continue
-            if b.barra.tipo in ("superior", "suspensao", "arranque"):
+            if b.forca > 0 and 1e4 * b.as_nec >= MIN_AS and b.barra.tipo in ("superior", "suspensao", "arranque"):
                 raise ForaDoDominio(f"tirante {b.barra.tipo} tracionado na combinação {c.combinacao}: o detalhe "
                                     "automático ainda não arma esse tirante (Q.9c)")
-            if b.barra.tipo != "tirante":
-                continue
-            (xi, yi, _), (xj, yj, _) = nos[b.barra.i].xyz, nos[b.barra.j].xyz
-            if abs(yi - yj) < 1e-6:
-                chave = ("x", round(yi, 6))
-            elif abs(xi - xj) < 1e-6:
-                chave = ("y", round(xi, 6))
-            else:
-                chave = ("diagonal", 0.0)
-            linhas[chave] = max(linhas.get(chave, 0.0), 1e4 * b.as_nec)
+        for chave, a in linhas_tirantes(c.trelica).items():
+            linhas[chave] = max(linhas.get(chave, 0.0), a)
     faixas = tuple(Faixa(d, p, a) for (d, p), a in sorted(linhas.items()))
     return Necessidades(dist_x, dist_y, faixas, face, arranque, estribos, tuple(sorted(avisos)))
+
+
+def linhas_tirantes(trelica) -> dict[tuple[str, float], float]:
+    """Tirantes inferiores tracionados de uma solução da treliça (B3, As = T/fyd), agrupados por linha: ("x", y) para
+    os paralelos a x, ("y", x) para os paralelos a y, ("diagonal", 0) para os demais; vale a maior área (cm²) da
+    linha."""
+    nos = trelica.modelo.nos
+    linhas: dict[tuple[str, float], float] = {}
+    for b in trelica.barras:
+        if b.barra.tipo != "tirante" or b.forca <= 0 or 1e4 * b.as_nec < MIN_AS:
+            continue
+        (xi, yi, _), (xj, yj, _) = nos[b.barra.i].xyz, nos[b.barra.j].xyz
+        if abs(yi - yj) < 1e-6:
+            chave = ("x", round(yi, 6))
+        elif abs(xi - xj) < 1e-6:
+            chave = ("y", round(xi, 6))
+        else:
+            chave = ("diagonal", 0.0)
+        linhas[chave] = max(linhas.get(chave, 0.0), 1e4 * b.as_nec)
+    return linhas
 
 
 def _area(phi: float) -> float:

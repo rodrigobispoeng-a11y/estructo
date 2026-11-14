@@ -40,6 +40,7 @@ def test_criterio_aparece_em_cada_elemento_que_afeta():
                                           "portico_mola_base_horizontal", "portico_mola_base_torcao",
                                           "muros_malha_tamanho", "muros_kv", "muros_kh_relativo",
                                           "muros_base_engastada",   # S.7b3
+                                          "muros_empuxo_repouso_travado",   # S.7c
                                           "portico_p1_comprimento",
                                           "portico_p1_fator_inercia", "portico_j_pilar_poligonal",   # S.3g
                                           "portico_mulaxi",   # D-261

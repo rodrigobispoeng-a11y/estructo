@@ -12,6 +12,10 @@ Geometria (convenções da seção em `modelo/muros.py`, as do MuroCalc):
   os nós ficam na esquadria (`muros.paralela`), como o sólido do muro;
 - o dente não entra na malha (só na estabilidade do S.7f, como no MuroCalc).
 
+Origem das cascas (S.7c): `OrigemAnalitica.intervalo` guarda a faixa da casca na seção, em m: no fuste, (y0, y1)
+acima do fundo da base; na base, (x0, x1) da face livre da ponta (x = 0) para o aterro. As cargas do aterro
+(`empuxo_muro`) se acham por ela, sem refazer a geometria.
+
 Orientação das cascas (para o empuxo do S.7c): no fuste, e3 aponta do aterro para o lado livre, então o empuxo é
 pressão positiva; na base, e3 = +Z (pressão positiva para cima).
 
@@ -75,11 +79,25 @@ def espessura_fuste(m: mu.Muro, y: float) -> float:
     return tb + (tt - tb) * (y - h) / (H - h)
 
 
+def _com_cortes(a: float, b: float, tamanho: float, obrigatorios) -> list[float]:
+    """Cortes de a a b com lado até `tamanho`, passando pelos cortes obrigatórios que caem dentro de (a, b)."""
+    pontos = sorted({a, b, *(c for c in obrigatorios if a + 1e-9 < c < b - 1e-9)})
+    saida = [a]
+    for p0, p1 in zip(pontos, pontos[1:]):
+        saida += _cortes(p0, p1, tamanho)[1:]
+    return saida
+
+
 def malha_do_muro(m: mu.Muro, cota_planta: float, *, material_id: str, conjuntos: tuple[str, ...],
                   tamanho: float = 0.5, kv: float = 0.0, kh: float = 0.0, engastada: bool = False,
-                  corpo: str = "", planta_id: str = "", ocorrencia: int = 0) -> MalhaMuro:
+                  corpo: str = "", planta_id: str = "", ocorrencia: int = 0, cortes_fuste=()) -> MalhaMuro:
     """Nós, cascas e vínculos do muro `m` lançado numa planta de cota `cota_planta` (m). `kv` e `kh` em kN/m³ (só sem
-    engaste; os dois > 0). Modificadores (1, 1) em cada conjunto de `conjuntos` (o gerador ajusta)."""
+    engaste; os dois > 0). Modificadores (1, 1) em cada conjunto de `conjuntos` (o gerador ajusta).
+
+    S.7c: as fileiras do fuste passam pelo topo da base (y = h) e pelas alturas de `cortes_fuste` (m a partir do fundo
+    da base: superfície do aterro, nível d'água), e as linhas da base pela face do aterro no pé do fuste
+    (x = a + t_base): o empuxo, linear por trechos entre esses pontos, fica exato na interpolação bilinear da casca, e
+    o solo sobre o talão começa numa linha da malha."""
     if tamanho <= 0:
         raise ValueError("tamanho da malha do muro deve ser positivo")
     trechos = mu._trechos(m.pontos)
@@ -97,8 +115,8 @@ def malha_do_muro(m: mu.Muro, cota_planta: float, *, material_id: str, conjuntos
     saida = MalhaMuro(m.id, z_topo=z_topo, z_pe=z_pe, x_media=xm)
     mods = tuple((c, (1.0, 1.0)) for c in conjuntos)
 
-    def origem(papel: str, motivo: str):
-        return (ct.OrigemAnalitica(m.id, m.revisao, papel, None, ocorrencia, 1, motivo),)
+    def origem(papel: str, motivo: str, intervalo=None):
+        return (ct.OrigemAnalitica(m.id, m.revisao, papel, intervalo, ocorrencia, 1, motivo),)
 
     # divisões ao longo da linha: frações em cada trecho
     fracoes = []
@@ -129,7 +147,7 @@ def malha_do_muro(m: mu.Muro, cota_planta: float, *, material_id: str, conjuntos
 
     # fuste: fileiras em z, do pé ao topo
     linha_m = pontos_da_linha(xm)
-    zs = [z_fundo + y for y in _cortes(y_pe, H, tamanho)]
+    zs = [z_fundo + y for y in _com_cortes(y_pe, H, tamanho, (h, *cortes_fuste))]
     ns = len(linha_m)
     ids_f = [[no(("F", j, k), *linha_m[k], zs[j]) for k in range(ns)] for j in range(len(zs))]
     saida.pe, saida.topo = list(ids_f[0]), list(ids_f[-1])
@@ -143,8 +161,9 @@ def malha_do_muro(m: mu.Muro, cota_planta: float, *, material_id: str, conjuntos
                 q = (q[0], q[3], q[2], q[1])
             ident = ct.id_curto("CMU", m.id, ocorrencia, "F", j, k)
             saida.fuste.append(ident)
+            faixa = (ct.arred(zs[j] - z_fundo), ct.arred(zs[j + 1] - z_fundo))
             saida.cascas.append(ct.CascaAnalitica(ident, q, ct.arred(t), material_id, mods,
-                                                  origem("casca", "fuste do muro"), "muro_fuste"))
+                                                  origem("casca", "fuste do muro", faixa), "muro_fuste"))
     if engastada:
         for ident in saida.pe:
             saida.vinculos.append(ct.Vinculo(ct.id_curto("VMU", m.id, ocorrencia, ident), ident, ct.TODOS_GL, (), "kN/m", False,
@@ -152,7 +171,9 @@ def malha_do_muro(m: mu.Muro, cota_planta: float, *, material_id: str, conjuntos
         return saida
 
     # base: linhas em x de 0 a B, com x_m entre elas (o nó do pé é comum ao fuste)
-    xs = _cortes(0.0, xm, tamanho)[:-1] + _cortes(xm, B, tamanho) if xm < B - 1e-9 else _cortes(0.0, xm, tamanho)
+    face = a + float(m.espessura_base)                     # face do aterro no pé do fuste (início do talão)
+    xs = (_cortes(0.0, xm, tamanho)[:-1] + _com_cortes(xm, B, tamanho, (face,)) if xm < B - 1e-9
+          else _cortes(0.0, xm, tamanho))
     linhas = []
     for i, x in enumerate(xs):
         if abs(x - xm) < 1e-9:
@@ -171,7 +192,8 @@ def malha_do_muro(m: mu.Muro, cota_planta: float, *, material_id: str, conjuntos
             ident = ct.id_curto("CMU", m.id, ocorrencia, "B", i, k)
             saida.base.append(ident)
             saida.cascas.append(ct.CascaAnalitica(ident, q, ct.arred(h), material_id, mods,
-                                                  origem("casca", "base do muro sobre o solo (Winkler; D-193, D-195)"),
+                                                  origem("casca", "base do muro sobre o solo (Winkler; D-193, D-195)",
+                                                         (ct.arred(xs[i]), ct.arred(xs[i + 1]))),
                                                   "muro_base", (float(kh), float(kv))))
     return saida
 

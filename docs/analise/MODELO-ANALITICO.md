@@ -284,6 +284,15 @@ laje da ocorrência (de qualquer tipo, com o topo na altura dela) entram como es
 diafragma (a) mesmo assim, e as outras seguem com o P16 (hipótese D-197, aviso `S7-MURO-DIAFRAGMA`). O topo sem laje
 ao alcance fica livre, com aviso `S7-MURO-TOPO`.
 
+Aterro do muro integrado (S.7c, D-270; `analitico/empuxo_muro.py`): três casos próprios, `Empuxo` e `Peso do
+aterro` (permanentes) e `Sobrecarga no aterro` (variável), no conjunto ELU_vertical. Empuxo do solo (K·σ'v) e água
+(γw = 10 kN/m³) como pressão nas cascas do fuste entre o topo da base e a superfície do aterro da última etapa; peso
+do aterro (γ acima do NA, γsat abaixo) e q sobre o talão. K: Rankine, ou o maior entre Rankine e Coulomb na face real
+(componente horizontal); com o topo travado pela laje, repouso K0 = 1 − sen φ' ≥ Ka (critério
+`muros_empuxo_repouso_travado`). A malha corta no topo da base, na superfície do aterro, no NA e na face do talão, e a
+pressão linear por casca fica exata. Coesão desprezada e subpressão no S.7f (avisos `S7-MURO-COESAO`,
+`S7-MURO-SUBPRESSAO`); etapas construtivas no S.7g (`S7-MURO-ETAPAS`).
+
 ## 7. Grelha do pavimento e transferência ao pórtico (Modelo IV)
 
 Por instância de planta (as repetições do tipo sem exceção compartilham a grelha; com exceção, a

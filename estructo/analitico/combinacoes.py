@@ -32,7 +32,9 @@ from estructo.fundacoes.blocos import cargas as cb
 from estructo.fundacoes.blocos.contrato import Esforcos
 from estructo.pilares.contrato import EsforcoPilar
 
-TIPO_DO_CASO = {"PP": cb.PERMANENTE, "Permanente": cb.PERMANENTE, "Variável": cb.VARIAVEL}
+TIPO_DO_CASO = {"PP": cb.PERMANENTE, "Permanente": cb.PERMANENTE, "Variável": cb.VARIAVEL,
+                # S.7c (D-270): o empuxo e o peso do aterro do muro, permanentes; a sobrecarga no aterro, variável
+                "Empuxo": cb.PERMANENTE, "Peso do aterro": cb.PERMANENTE, "Sobrecarga no aterro": cb.VARIAVEL}
 ESTADO_PILAR = {cb.ELU: "ELU", cb.CARACTERISTICA: "CARACTERISTICO", cb.FREQUENTE: "ELS-FREQ",
                 cb.QUASE_PERMANENTE: "ELS-QP"}
 COMPONENTES = ("N", "Vy", "Vz", "T", "My", "Mz")

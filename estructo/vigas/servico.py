@@ -24,7 +24,10 @@ from dataclasses import dataclass, field
 from estructo.analitico import combinacoes as cm
 from estructo.analitico import els_grelha as eg
 from estructo.fundacoes.blocos import cargas as cb
+from estructo.vigas import armacao as am
+from estructo.vigas import detalhamento as dt
 from estructo.vigas import els
+from estructo.vigas import parametros as pm
 from estructo.vigas import leitura as lt
 from estructo.vigas.entrada import VaoViga, VigaEntrada
 
@@ -174,4 +177,50 @@ def flechas(deformada: Deformada, entrada: VigaEntrada, t0: float | None = None,
     return saida
 
 
-__all__ = ["Deformada", "FlechaVao", "deformada_da_viga", "flechas"]
+# ---------------------------------------------------------------- V.4b2b: armadura real para a grelha não linear
+
+
+def armadura_no_trecho(arm: am.ArmacaoViga, res, sa: float, sb: float,
+                       par: am.ParametrosArmacao | None = None) -> eg.ArmaduraBarra:
+    """Armadura da barra da grelha que cobre o trecho [sa, sb] do eixo (m), a partir da armação do V.6.
+
+    Em cada face, a menor das armaduras principais (as que entram no MRd, `mrd_barra > 0`) presentes no trecho, nas
+    pontas, no meio e nas pontas das barras da face que caem dentro dele (a favor da segurança: menos aço, menos
+    rigidez de Branson e mais flecha); zero só quando a face não tem barra principal no trecho. Porta-estribos, As′
+    e pele ficam de fora (também a favor da segurança). c (m) é a distância do CG das barras à face no arranjo real
+    em camadas (`detalhamento.arranjar`), com a bitola `phi_long` do V.5."""
+    par = par or am.ParametrosArmacao()
+    ent, pv = res.entrada, res.parametros
+    c = pv.cobrimento
+    lo, hi = max(sa, ent.s_inicio + c), min(sb, ent.s_fim - c)
+    saida = {}
+    for face in (am.INFERIOR, am.SUPERIOR):
+        pontos = {lo, hi, (lo + hi) / 2.0}
+        pontos |= {p for b in arm.barras if b.face == face and b.mrd_barra > 0 for p in (b.s0, b.s1)
+                   if lo - TOL <= p <= hi + TOL}
+        ns = [n for n in (am._n_barras(arm.barras, face, x) for x in pontos) if n > 0]
+        n = min(ns) if ns else 0
+        if n == 0:
+            saida[face] = (0.0, 0.0)
+            continue
+        if n == 1:                                     # uma barra não forma arranjo: no canto, na 1ª camada
+            saida[face] = (pm.area_barra(pv.phi_long) / 1e4, c + (pv.phi_estribo + pv.phi_long / 2.0) / 1000.0)
+            continue
+        arr = dt.arranjar(n, pv.phi_long, ent.b * 100.0, c * 100.0, pv.phi_estribo, par.brita)
+        saida[face] = (arr.area / 1e4, arr.prof_cg / 100.0)
+    (ai, ci), (as_, cs) = saida[am.INFERIOR], saida[am.SUPERIOR]
+    return eg.ArmaduraBarra(ai, as_, ci, cs)
+
+
+def armaduras_da_grelha(snap, viga_id: str, arm, res, tipo: str = lt.GRELHA, ocorrencia: int | None = None,
+                        par=None) -> dict[str, eg.ArmaduraBarra]:
+    """`ArmaduraBarra` de cada barra da viga na grelha (`armaduras` do `els_grelha.resolver`, S.4c) pela armação do
+    V.6: o trecho de cada barra é o intervalo (sa, sb) da origem dela no eixo da viga (`armadura_no_trecho`)."""
+    saida = {}
+    for b in lt.barras_da_viga(snap, viga_id, tipo, ocorrencia):
+        sa, sb = sorted(lt._origem(b, viga_id).intervalo)
+        saida[b.id] = armadura_no_trecho(arm, res, sa, sb, par)
+    return saida
+
+
+__all__ = ["Deformada", "FlechaVao", "deformada_da_viga", "flechas", "armadura_no_trecho", "armaduras_da_grelha"]

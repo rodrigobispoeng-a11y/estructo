@@ -5134,10 +5134,30 @@ class JanelaPrincipal(QMainWindow):
         aba = AbaFolha(self.projeto, edificio, folha_id, self._executar_dominio,
                        atualizar=lambda fid, data, e=edificio: self.atualizar_detalhamento_da_folha(e, fid, data))
         aba.vista.abrirDocumento.connect(lambda doc_id, e=edificio: self.abrir_documento_do_projeto(e, doc_id))
+        aba.vista.selecaoMudou.connect(lambda *_, a=aba: self.propriedades_da_folha(a))
+        aba.vista.folhaMudou.connect(lambda *_, a=aba: self.propriedades_da_folha(a))
         indice = self.abas_centrais.addTab(aba, f"Folha • {folha.titulo or '(sem título)'}")
         self.abas_centrais.setTabToolTip(indice, f"{EDITOR_FOLHAS} • {folha.formato} • {folha.status}")
         self.abas_centrais.setCurrentIndex(indice)
         return aba
+
+    def propriedades_da_folha(self, aba) -> None:
+        """Pedido de 14/11/2026: com a aba da folha à frente e nenhuma vista escolhida, o painel Propriedades mostra a
+        folha (formato, carimbo, pavimentos, elementos detalhados) e, embaixo, a marcação vermelha de atualizar."""
+        if self.abas_centrais.currentWidget() is not aba:
+            return
+        folha = aba.vista.folha
+        if folha is None:
+            self.inspector.limpar()
+            return
+        v = next((x for x in aba.vista.vistas() if x.id == aba.vista.selecionada), None)
+        if v is not None:
+            self.inspector.limpar(v.nome or "Vista", f"Vista na escala 1:{v.escala}. Arraste para mover, Delete apaga, "
+                                  "duplo clique abre o detalhe. Clique fora das vistas para ver a folha.")
+            return
+        aba.propriedades.atualizar()
+        self.inspector.mostrar_painel(f"Folha {folha.titulo or '(sem título)'}", aba.propriedades,
+                                      aba.propriedades.sinal)
 
     def atualizar_detalhamento_da_folha(self, edificio, folha_id: str, data: str) -> bool:
         """P.7g (DOC-21): a revisão seguinte da folha, com a descrição das alterações, numa alteração da lista de
@@ -5295,6 +5315,12 @@ class JanelaPrincipal(QMainWindow):
         elif not editor and getattr(self, "_perfil_editor", False) and self.painel_projeto_recolhido:
             self.expandir_painel_projeto()                      # fora do modelador, a árvore volta inteira
         self._perfil_editor = editor
+        from estructo_ui.folha.vista_folha import AbaFolha
+        aba = self.abas_centrais.currentWidget()
+        if isinstance(aba, AbaFolha):
+            self.propriedades_da_folha(aba)
+        elif getattr(getattr(self, "inspector", None), "painel_externo", None) is not None:
+            self.inspector.limpar()
         self.estado_navegacao.setVisible(not editor)
         for w in self._estado_de_editor:
             w.setVisible(editor)

@@ -349,23 +349,12 @@ class AbaFolha(QWidget):
         coluna = QVBoxLayout(self)
         coluna.setContentsMargins(0, 0, 0, 0)
         coluna.setSpacing(0)
-        # P.7g (DOC-20): sinal vermelho claro quando a folha emitida mudou, com o que mudou e o botão de atualizar
-        self.sinal = QWidget()
-        self.sinal.setObjectName("sinalAtualizar")
-        self.sinal.setStyleSheet("#sinalAtualizar{background:#FDECEA; border-bottom:2px solid #C62828;}")
-        faixa = QHBoxLayout(self.sinal)
-        faixa.setContentsMargins(8, 4, 8, 4)
-        self.sinal_texto = QLabel()
-        self.sinal_texto.setObjectName("sinalAtualizarTexto")
-        self.sinal_texto.setWordWrap(True)
-        self.sinal_texto.setStyleSheet("color:#C62828; font-weight:600;")
-        faixa.addWidget(self.sinal_texto, 1)
-        self.botao_atualizar = QPushButton("Atualizar e confirmar")
-        self.botao_atualizar.setObjectName("atualizarDetalhamento")
-        self.botao_atualizar.setToolTip("Gera a revisão seguinte da folha com a descrição dos elementos alterados; "
-                                        "a folha fica aguardando emissão")
-        faixa.addWidget(self.botao_atualizar)
-        coluna.addWidget(self.sinal)
+        # P.7g (DOC-20) e pedido de 14/11/2026: as propriedades da folha vão para o painel Propriedades (a janela
+        # principal mostra `propriedades` com nada selecionado), com a marcação vermelha de atualizar embaixo
+        self.propriedades = PainelPropriedadesFolha(self)
+        self.sinal = self.propriedades.sinal
+        self.sinal_texto = self.propriedades.sinal_texto
+        self.botao_atualizar = self.propriedades.botao_atualizar
         barra = QWidget()
         barra.setObjectName("barraFolha")
         linha = QHBoxLayout(barra)
@@ -457,14 +446,7 @@ class AbaFolha(QWidget):
         return ok
 
     def _atualizar(self) -> None:
-        from estructo.modelo.emissao import ATUALIZAR, ROTULO_ATUALIZAR
-        folha = self.vista.folha
-        pendente = folha is not None and folha.status == ATUALIZAR
-        self.sinal.setVisible(pendente)
-        if pendente:
-            descricao = self.descricao_pendente()
-            self.sinal_texto.setText(f"● {ROTULO_ATUALIZAR}: a folha {folha.rotulo_revisao} mudou depois da emissão"
-                                     + (f". {descricao}." if descricao else "."))
+        self.propriedades.atualizar()
         vista = self.vista
         atual = self.documentos.currentData()
         self.documentos.clear()
@@ -557,3 +539,81 @@ class AbaFolha(QWidget):
         ok = self.vista.executar(fl.alterar_vista(self.vista.edificio, vista_id, escala=n))
         self.vista.redesenhar()
         return bool(ok)
+
+
+class PainelPropriedadesFolha(QWidget):
+    """Propriedades da folha (pedido de 14/11/2026): formato, carimbo, pavimento, pavimento de referência e
+    elementos detalhados, só leitura (a lista de emissão edita); embaixo, a marcação vermelha de «Atualizar
+    detalhamento» com o que mudou e o botão Atualizar e confirmar. A janela principal põe este painel no Propriedades."""
+
+    def __init__(self, aba: AbaFolha) -> None:
+        from PySide6.QtWidgets import QVBoxLayout as _V
+        super().__init__()
+        self.setObjectName("propriedadesFolha")
+        self.aba = aba
+        coluna = _V(self)
+        coluna.setContentsMargins(0, 0, 0, 0)
+        coluna.setSpacing(2)
+        self.corpo = QWidget()
+        self._coluna_corpo = _V(self.corpo)
+        self._coluna_corpo.setContentsMargins(0, 0, 0, 0)
+        self._coluna_corpo.setSpacing(2)
+        coluna.addWidget(self.corpo)
+        coluna.addStretch(1)
+        # a marcação vermelha: filha do painel, mas a janela põe-na fixa embaixo do Propriedades (fora da rolagem)
+        self.sinal = QWidget(self)
+        self.sinal.setObjectName("sinalAtualizar")
+        self.sinal.setStyleSheet("#sinalAtualizar{background:#FDECEA; border:2px solid #C62828; border-radius:3px;}")
+        caixa = _V(self.sinal)
+        caixa.setContentsMargins(8, 6, 8, 6)
+        self.sinal_texto = QLabel()
+        self.sinal_texto.setObjectName("sinalAtualizarTexto")
+        self.sinal_texto.setWordWrap(True)
+        self.sinal_texto.setStyleSheet("color:#C62828; font-weight:600; border:none;")
+        caixa.addWidget(self.sinal_texto)
+        self.botao_atualizar = QPushButton("Atualizar e confirmar")
+        self.botao_atualizar.setObjectName("atualizarDetalhamento")
+        self.botao_atualizar.setToolTip("Gera a revisão seguinte da folha com a descrição dos elementos alterados; "
+                                        "a folha fica aguardando emissão")
+        caixa.addWidget(self.botao_atualizar)
+        self.sinal.hide()
+        self.botao_atualizar.clicked.connect(lambda: aba.atualizar_detalhamento())
+        self.textos: dict[str, str] = {}
+        self.elementos: list[str] = []
+
+    def atualizar(self) -> None:
+        from estructo.desenho.propriedades_folha import propriedades_da_folha
+        from estructo_ui.inspector import GrupoRecolhivel
+        vista = self.aba.vista
+        folha = vista.folha
+        while self._coluna_corpo.count():
+            item = self._coluna_corpo.takeAt(0)
+            if item.widget() is not None:            # esconde já: o deleteLater só apaga no próximo ciclo
+                item.widget().hide()
+                item.widget().deleteLater()
+        self.textos, self.elementos = {}, []
+        if folha is None:
+            self.sinal.setVisible(False)
+            return
+        p = propriedades_da_folha(vista.projeto, vista.edificio, folha, vista.criterios)
+        for titulo, linhas in p.grupos:
+            grupo = GrupoRecolhivel(titulo)
+            for rotulo, valor in linhas:
+                texto = QLabel(str(valor))
+                texto.setWordWrap(True)
+                texto.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
+                grupo.formulario.addRow(rotulo, texto)
+                self.textos[rotulo if titulo == "Folha" else f"{titulo}.{rotulo}"] = str(valor)
+            self._coluna_corpo.addWidget(grupo)
+        grupo = GrupoRecolhivel("Elementos detalhados")
+        if p.elementos:
+            for nome, escala in p.elementos:
+                grupo.formulario.addRow(QLabel(f"{nome}  (1:{escala})"))
+                self.elementos.append(nome)
+        else:
+            vazio = QLabel("Nenhum: arraste um detalhe da árvore ou use Inserir na folha.")
+            vazio.setWordWrap(True)
+            grupo.formulario.addRow(vazio)
+        self._coluna_corpo.addWidget(grupo)
+        self.sinal.setVisible(p.pendente)
+        self.sinal_texto.setText(p.aviso)

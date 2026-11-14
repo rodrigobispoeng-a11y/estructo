@@ -11,9 +11,10 @@ solver devolvem no formato da Central (`estructo.avisos.Aviso`), com o prefixo A
 - `solver.nucleo.Mecanismo` (ou `MecanismoLocalizado`): vira ANA-MECANISMO, erro grave, um por elemento envolvido.
 
 Gravidade (só a consistência do modelo é erro grave, regra de 13/11/2026):
-- erro grave: os erros de consistência do modelo, em `GRAVES` (nó ou barra sem ligação, grupo sem caminho até um
-  apoio, mecanismo, pilar que nasce em viga ou laje que não existe, escada sem apoio, linha do muro inválida, muro sem
-  dado do solo);
+- erro grave: os erros de consistência do lançamento, em `GRAVES` (nó sem barra, grupo sem caminho até um apoio,
+  mecanismo achado pela checagem ou pelo solver, pilar que nasce em viga sem viga sob ele, contorno de pilar inválido,
+  trecho de viga sem comprimento, apoio declarado que a viga não encontra, linha do muro inválida, muro sem dado do
+  solo). Só os erros do gerador e da checagem: os avisos deles (escada sem apoio, desconexo…) ficam aviso;
 - erro: os outros erros do gerador e do solver (o pedido que o solver ainda não resolve, S2-*, e as conferências
   internas do contrato): o resultado não serve, mas a causa não é o lançamento;
 - aviso: os avisos do gerador e do solver.
@@ -30,10 +31,9 @@ PREFIXO = "ANA-"
 
 # erros de consistência do modelo (bloqueiam o processamento): o resto dos erros é ERRO
 GRAVES = frozenset({
-    "K2-NO-SOLTO", "K2-SEM-APOIO", "K2-NASCE-VIGA", "K2-NASCE-LAJE",
-    "K3-NO-SOLTO", "K3-SEM-APOIO", "K3-PILAR-SEM-BARRA", "K3-LAJE-SEM-BARRA",
-    "K6-NO-SOLTO", "K6-SEM-APOIO", "K6-DESCONEXO", "K6-BARRA-SEM-LIGACAO",
-    "K9-ESCADA-SEM-APOIO",
+    "K2-NO-SOLTO", "K2-SEM-APOIO", "K2-NASCE-VIGA", "K2-SECAO", "K2-BARRA-CURTA", "K2-APOIO-SEM-ENCONTRO",
+    "K3-NO-SOLTO", "K3-SEM-APOIO",
+    "K6-NO-SOLTO", "K6-SEM-APOIO", "K6-NO-ROTULADO",
     "S7-MURO-LINHA", "S7-MURO-SOLO",
 })
 MECANISMO = "MECANISMO"
@@ -43,7 +43,7 @@ def _indice(edificio) -> tuple[dict[str, tuple[str, str | None]], set[str]]:
     """{id do elemento: (nome, id da planta ou None)} e os ids das plantas."""
     elementos: dict[str, tuple[str, str | None]] = {}
     for pav in edificio.pavimentos:
-        for nome_lista in ("vigas", "lajes", "muros", "escadas", "aberturas"):
+        for nome_lista in ("vigas", "lajes", "muros", "escadas", "aberturas", "blocos"):
             for el in getattr(pav, nome_lista, ()) or ():
                 elementos[el.id] = (getattr(el, "nome", el.id), pav.id)
     for p in getattr(edificio, "pilares", ()) or ():
@@ -59,7 +59,14 @@ def _diagnosticos(resultados):
         if isinstance(r, ct.Diagnostico):
             yield r
         elif isinstance(r, ss.Bloqueado):
-            yield from r.diagnosticos
+            for d in r.diagnosticos:
+                # o solver troca cada erro do gerador por S2-SNAPSHOT ("…: <código>"): volta ao código de origem, para a
+                # gravidade e a deduplicação com o snapshot (a mensagem de origem só vem no snapshot)
+                if d.codigo == "S2-SNAPSHOT" and ": " in d.mensagem:
+                    origem = d.mensagem.rsplit(": ", 1)[1].strip()
+                    yield ct.Diagnostico("erro", origem, f"a análise não rodou ({origem})", d.elemento_id)
+                else:
+                    yield d
         elif isinstance(r, ss.MecanismoLocalizado):
             elementos = sorted({e for _n, _gl, els in r.locais for e in els})
             for e in elementos or [""]:
@@ -82,11 +89,15 @@ def avisos_de_analise(projeto, edificio, resultados) -> list[av.Aviso]:
     """Os diagnósticos da análise no formato da Central (ver o docstring do módulo). `projeto` fica pela assinatura
     comum das frentes."""
     elementos, plantas = _indice(edificio)
+    diags = list(_diagnosticos(resultados))
+    # o erro de origem que já veio com a mensagem do gerador dispensa o repasse do Bloqueado
+    com_mensagem = {(d.codigo, d.elemento_id or "") for d in diags if not d.mensagem.startswith("a análise não rodou")}
     vistos: set[tuple[str, str, str]] = set()
     saida: list[av.Aviso] = []
-    for d in _diagnosticos(resultados):
+    for d in diags:
         chave = (d.codigo, d.elemento_id or "", d.mensagem)
-        if chave in vistos:
+        if chave in vistos or (d.mensagem.startswith("a análise não rodou")
+                               and (d.codigo, d.elemento_id or "") in com_mensagem):
             continue
         vistos.add(chave)
         ident = d.elemento_id or None

@@ -90,3 +90,30 @@ def test_montar_central_com_a_analise():
     c = av.montar_central(proj, ed, {av.ANALISE: [portico.gerar(proj, ed)]})
     assert c.bloqueia_processamento()
     assert any(a.codigo == "ANA-S7-MURO-SOLO" for a in c.avisos())
+
+
+def test_bloqueado_do_solver_mantem_o_erro_grave_de_origem():
+    """Revisão do S.9: o solver troca o erro do gerador por S2-SNAPSHOT; a Central volta ao código de origem (grave) e,
+    com o snapshot junto, fica só a linha com a mensagem do gerador."""
+    proj, ed, _pav, m = _projeto(sigma=None)
+    s = portico.gerar(proj, ed)
+    from estructo.analitico import cargas
+    with pytest.raises(ss.Bloqueado) as e:
+        ss.resolver_snapshot(cargas.carregar_portico(proj, ed, s), "PP")
+    so = central.avisos_de_analise(proj, ed, [e.value])
+    assert [(a.codigo, a.gravidade, a.elemento_id) for a in so if a.gravidade != av.AVISO] == [
+        ("ANA-S7-MURO-SOLO", av.ERRO_GRAVE, m.id)]
+    assert av.bloqueia_processamento(so)
+    junto = central.avisos_de_analise(proj, ed, [s, e.value])
+    graves = [a for a in junto if a.gravidade == av.ERRO_GRAVE]
+    assert len(graves) == 1 and "tensão admissível" in graves[0].mensagem
+    assert not [a for a in junto if a.codigo == "ANA-S2-SNAPSHOT"]
+
+
+def test_graves_sao_erros_emitidos_como_erro():
+    """Cada código de GRAVES sai como erro em algum ponto do gerador ou da checagem (sem entrada morta)."""
+    import pathlib
+    import re
+    fonte = "".join(p.read_text(encoding="utf-8") for p in (pathlib.Path(__file__).resolve().parents[1] / "estructo" / "analitico").rglob("*.py"))
+    for codigo in central.GRAVES:
+        assert re.search(r'erro\(\s*"' + re.escape(codigo) + '"', fonte), codigo

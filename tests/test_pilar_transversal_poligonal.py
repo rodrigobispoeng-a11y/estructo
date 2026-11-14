@@ -91,3 +91,29 @@ def test_u_almas_e_estribo_do_lance():
 def test_forma_desconhecida():
     with pytest.raises(ValueError):
         geometria_transversal("T", 0.6, 0.6, 0.2, 0.2)
+
+
+def test_desconto_da_asl_de_torcao_por_parte_na_l():
+    """U.10b2g (17.7.1.2): na L 60 × 60 de pernas de 20, caixas no sistema do centroide (0,22 m da base e da face
+    esquerda, ver o teste da L acima): perna de baixo x ∈ [−0,22; 0,38], y ∈ [−0,22; −0,02]; perna da esquerda
+    x ∈ [−0,22; −0,02], y ∈ [−0,22; 0,38]. Barras φ12,5 (1,2272 cm²) com d = 0,04 m da face:
+      A (−0,18; −0,18) canto comum; B (0,34; −0,18) e C (0,34; −0,06) na ponta da perna de baixo;
+      D (−0,18; 0,34) e E (−0,06; 0,34) na ponta da perna da esquerda; F (−0,06; −0,06) no canto reentrante.
+    Perna de baixo: A, B, C, F (4 barras); perna da esquerda: A, D, E, F (4 barras).
+    Asl = 2,0 cm² na de baixo e 1,2 cm² na da esquerda → 0,50 e 0,30 cm² por barra:
+      A e F pagam as duas: 1,2272 − 0,80 = 0,4272 cm²; B, C: 1,2272 − 0,50 = 0,7272; D, E: 1,2272 − 0,30 = 0,9272."""
+    import math
+
+    from estructo.concreto.secao import Aco, Barra, Concreto, SecaoConcreto
+    from estructo.pilares.transversal_poligonal import secao_sem_torcao_poligonal
+
+    geo = geometria_transversal("L", 0.6, 0.6, 0.2, 0.2)
+    assert geo.caixas[0] == pytest.approx((-0.22, -0.22, 0.38, -0.02))
+    assert geo.caixas[1] == pytest.approx((-0.22, -0.22, -0.02, 0.38))
+    pts = [(-0.18, -0.18), (0.34, -0.18), (0.34, -0.06), (-0.18, 0.34), (-0.06, 0.34), (-0.06, -0.06)]
+    sec = SecaoConcreto(Concreto(30.0), [[(0, 0), (1, 0), (1, 1)]], [], [Barra(x, y, 12.5, Aco()) for x, y in pts])
+    nova = secao_sem_torcao_poligonal(sec, geo.caixas, (2.0e-4, 1.2e-4))
+    areas = [math.pi * (b.bitola_mm / 1000.0) ** 2 / 4.0 * 1e4 for b in nova.barras]
+    assert areas == pytest.approx([0.4272, 0.7272, 0.7272, 0.9272, 0.9272, 0.4272], abs=1e-4)
+    with pytest.raises(ValueError, match="consome"):
+        secao_sem_torcao_poligonal(sec, geo.caixas, (6.0e-4, 1.0e-4))

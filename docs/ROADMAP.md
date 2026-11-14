@@ -1146,6 +1146,10 @@ importados até o G06 (D-282), desenho pelo padrão TQS do app e aceite contra o
   (`estructo/vigas/dimensionamento.py`; 9 testes com estática à mão e Bastos p. 18; D-288 aberta: δ da viga ou
   plastificação no modelo, negativo na face do apoio). Os testes do app que usam o `viga.py` dele passam ao V.6
   (dobradas) e ao V.4b (ELS por tramo, vibração, contraflecha)
+- [x] V.14 Avisos das vigas na Central de avisos e erros (P.13): `vigas.central.avisos_de_vigas`, VIG-01 (não
+  dimensionada), VIG-02 (taxa acima da máxima), VIG-03 (bielas da cortante), VIG-04 (cortante com torção), VIG-05
+  (flecha acima do limite), todos ERRO, e VIG-06 (avisos, AVISO); `registrar` troca a lista da origem «vigas»
+  (4 testes)
 - [ ] V.6 Armação: posições, ancoragem nos apoios, corte das barras, estribos por trecho, porta-estribos, pele e furos,
   como ferros inteligentes da Fase P
 - [ ] V.7 Documento da viga: elevação, barras rebatidas, estribos, cortes, forma do estribo, tabela e resumo; captura

@@ -19,11 +19,12 @@ APRESENTACOES_RESUMO = ("Por bitola", "Por bitola e tipo de aço")
 FAIXAS = {
     "largura_selo": (50.0, 300.0), "altura_selo": (20.0, 300.0), "largura_campo_pecas": (0.0, 300.0),
     "margem_esquerda": (0.0, 50.0), "margem_demais": (0.0, 50.0),
-    "espacamento_horizontal": (0.0, 200.0), "espacamento_vertical": (0.0, 200.0),
+    "espacamento_horizontal": (0.0, 200.0), "afastamento_moldura": (0.0, 100.0), "espacamento_vertical": (0.0, 200.0),
     "acrescimo_peso": (0.0, 50.0), "acrescimo_peso_protensao": (0.0, 50.0),
     "altura_texto_carimbo": (1.0, 10.0), "altura_titulo_carimbo": (1.0, 15.0),
     "largura_notas": (0.0, 400.0), "largura_corte": (0.0, 400.0), "altura_corte": (0.0, 400.0),
     "altura_detalhes_tipicos": (0.0, 300.0), "altura_detalhes_tipicos_armaduras": (0.0, 300.0),
+    "cor_ferro": (1, 255), "cor_hachura_pilar": (1, 255),
 }
 # P.7b: campos que o modelo do código da folha pode usar (`modelo_codigo`, formatação do Python)
 CAMPOS_CODIGO = {"disciplina": "EST", "pavimento": "TER", "numero": 1, "total": 1, "formato": "A1"}
@@ -43,6 +44,10 @@ class CriteriosPranchas:
     margem_demais: float = 10.0           # mm, direita, superior e inferior
     espacamento_horizontal: float = 20.0  # mm entre detalhes
     espacamento_vertical: float = 20.0    # mm entre detalhes
+    # afastamento mínimo dos detalhes até a moldura (pedido do Eng. Rodrigo de 14/11/2026 04h27 UTC: o título do
+    # primeiro detalhe encostava na margem); a caixa do documento não conta a altura dos textos do título, por isso
+    # o valor inicial cobre o nome (4,8 mm) com folga (hipótese)
+    afastamento_moldura: float = 10.0     # mm
     # caderno: folha menor, com redução de escala opcional
     caderno: bool = False
     formato_caderno: str = "A3"
@@ -83,6 +88,12 @@ class CriteriosPranchas:
     tabela_aco_no_canto_armaduras: bool = True
     reservar_corte_armaduras: bool = False
     altura_detalhes_tipicos_armaduras: float = 65.0  # mm
+    # saída da folha (pedidos do Eng. Rodrigo de 14/11/2026 04h27 UTC): as notas de cada detalhe não saem na folha;
+    # as barras vão para a camada FERRO, cor 160 (azul); a hachura do pilar com a cor 253 e o contorno preto
+    notas_dos_detalhes: bool = False
+    camada_ferro: str = "FERRO"
+    cor_ferro: int = 160                  # ACI
+    cor_hachura_pilar: int = 253          # ACI
 
 
 def _numero(v) -> bool:

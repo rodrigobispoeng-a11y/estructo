@@ -29,6 +29,7 @@ ROTULOS = {
     "largura_campo_pecas": "Largura do campo \"Peças detalhadas\"",
     "margem_esquerda": "Margem esquerda", "margem_demais": "Demais margens",
     "espacamento_horizontal": "Horizontal", "espacamento_vertical": "Vertical",
+    "afastamento_moldura": "Afastamento mínimo da moldura",
     "caderno": "Emitir em caderno (folha menor)", "formato_caderno": "Formato do caderno",
     "permitir_reducao_escala": "Permitir redução de escala", "ordenacao": "Ordenação dos detalhes",
     "tipo_relacao": "Tipo", "numero_inicial": "Número inicial", "indicar_comprimento_total":
@@ -44,6 +45,8 @@ ROTULOS = {
     "altura_corte": "Altura do corte", "reservar_detalhes_tipicos": "Reservar a faixa de detalhes típicos (no pé)",
     "altura_detalhes_tipicos": "Altura dos detalhes típicos",
     "tabela_aco_no_canto_armaduras": "Armaduras: tabela do aço no canto de cima à direita",
+    "notas_dos_detalhes": "Notas de cada detalhe na folha", "camada_ferro": "Camada das barras",
+    "cor_ferro": "Cor das barras", "cor_hachura_pilar": "Cor da hachura do pilar",
     "reservar_corte_armaduras": "Armaduras: reservar o corte esquemático",
     "altura_detalhes_tipicos_armaduras": "Armaduras: altura dos detalhes típicos",
 }
@@ -51,7 +54,7 @@ OPCOES = {"formato": FORMATOS_FOLHA, "formato_caderno": FORMATOS_FOLHA, "ordenac
           "tipo_relacao": TIPOS_RELACAO, "apresentacao_resumo": APRESENTACOES_RESUMO}
 GRUPOS = (
     ("Folha e selo", ("formato", "largura_selo", "altura_selo", "largura_campo_pecas", "margem_esquerda", "margem_demais")),
-    ("Espaçamento entre detalhes", ("espacamento_horizontal", "espacamento_vertical", "ordenacao")),
+    ("Espaçamento entre detalhes", ("espacamento_horizontal", "espacamento_vertical", "afastamento_moldura", "ordenacao")),
     ("Caderno", ("caderno", "formato_caderno", "permitir_reducao_escala")),
     ("Relação do aço", ("tipo_relacao", "numero_inicial", "indicar_comprimento_total", "relacao_por_elemento",
                         "relacao_por_prancha")),
@@ -62,6 +65,7 @@ GRUPOS = (
                                    "altura_corte", "reservar_detalhes_tipicos", "altura_detalhes_tipicos",
                                    "tabela_aco_no_canto_armaduras", "reservar_corte_armaduras",
                                    "altura_detalhes_tipicos_armaduras")),
+    ("Saída da folha (DXF e PDF)", ("notas_dos_detalhes", "camada_ferro", "cor_ferro", "cor_hachura_pilar")),
 )
 
 
@@ -137,9 +141,13 @@ class JanelaCriteriosPranchas(QDialog):
             campo.textChanged.connect(lambda *_: self._atualizar())
         elif tipo == "int":
             campo = QSpinBox()
-            campo.setRange(1, 999)
+            if chave.startswith("cor_"):                 # cor do CAD (ACI 1 a 255)
+                campo.setRange(1, 255)
+                campo.setPrefix("ACI ")
+            else:
+                campo.setRange(1, 999)
+                campo.setPrefix("N")
             campo.setValue(valor)
-            campo.setPrefix("N")
             campo.valueChanged.connect(lambda *_: self._atualizar())
         else:
             campo = QDoubleSpinBox()

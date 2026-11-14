@@ -87,17 +87,26 @@ def _reservas(moldura: Retangulo, carimbo: Retangulo, c, armadura: bool = False)
     return saida
 
 
+def _nivel_de_notas(doc, numero: int) -> bool:
+    n = doc.nivel(numero) if hasattr(doc, "nivel") else None
+    return n is not None and n.nome.strip().lower().startswith("nota")
+
+
 def na_folha(doc, criterios=None):
     """O documento como entra na folha: sem as tabelas de ferros e resumos dele, que na prancha ficam só na tabela
-    geral (pedido do Eng. Rodrigo de 14/11/2026 04h13 UTC). Com `relacao_por_elemento` ligado nos critérios, as
-    tabelas de cada detalhe ficam."""
+    geral (pedido do Eng. Rodrigo de 14/11/2026 04h13 UTC), e sem as notas (nível «Notas», pedido das 04h27). Com
+    «Relação por elemento» e «Notas de cada detalhe» ligados nos critérios, cada um volta."""
     import copy
-    if criterios is not None and getattr(criterios, "relacao_por_elemento", False):
-        return doc
-    if not any(o.tabela is not None for o in getattr(doc, "objetos", [])):
+    from estructo.modelo.pranchas import CriteriosPranchas
+    c = criterios or CriteriosPranchas()
+    tirar_tabela = not c.relacao_por_elemento
+    tirar_notas = not c.notas_dos_detalhes
+    objetos = [o for o in getattr(doc, "objetos", [])
+               if not (tirar_tabela and o.tabela is not None) and not (tirar_notas and _nivel_de_notas(doc, o.nivel))]
+    if len(objetos) == len(getattr(doc, "objetos", [])):
         return doc
     saida = copy.copy(doc)
-    saida.objetos = [o for o in doc.objetos if o.tabela is None]
+    saida.objetos = objetos
     return saida
 
 
@@ -213,7 +222,8 @@ def lugar_livre(edificio, folha, largura: float, altura: float, criterios=None,
     for r in evitar:
         ocupados.append((r[0] - c.espacamento_horizontal, r[1] - c.espacamento_vertical,
                          r[2] + c.espacamento_horizontal, r[3] + c.espacamento_vertical))
-    x0, y0, x1, y1 = p.moldura
+    a = c.afastamento_moldura                 # afastamento mínimo dos detalhes até a moldura
+    x0, y0, x1, y1 = p.moldura[0] + a, p.moldura[1] + a, p.moldura[2] - a, p.moldura[3] - a
     passo = 5.0
     y = y1 - altura
     while y >= y0 - 1e-9:

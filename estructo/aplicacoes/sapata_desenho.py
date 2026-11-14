@@ -459,7 +459,7 @@ def _corte(f: _Folha, arm: sp.ArmacaoSapata, eixo: str, magro: float) -> list:
             texto = "PREVER ARRANQUES"
             # texto com a base em zt e sublinhado 0,4 t abaixo dela, que chega ao arranque com a seta aberta na ponta
             # (SapataCalc armacao.py e cad.seta: traços de 0,6 t a ±155°; conferido no DXF do app, P.6a5)
-            f.texto(N_NOTAS, texto, (xt, zt + TEXTO_MM * f.mm / 2), alinhar="esquerda")
+            f.texto(N_COTA, texto, (xt, zt + TEXTO_MM * f.mm / 2), alinhar="esquerda")   # anotação, não nota (P.7f)
             zl = zt - 0.4 * t
             fim = xt + len(texto) * LARGURA_LETRA * TEXTO_MM * f.mm       # largura da Romans (D-157 a)
             f.prim(N_COTA, "Linha", [(u1 - o, zl), (fim, zl)])

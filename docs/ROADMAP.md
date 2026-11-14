@@ -1136,8 +1136,11 @@ Começa com esforços digitados. Dúvidas D-220 a D-239 e D-300 a D-319. Exemplo
     - [x] U.10b2c L, U e vazadas na seção: barras no contorno deslocado (vértices reentrantes e face do furo),
       catálogo por bitola e distância entre eixos, verificação do U.10a com bmín pela menor espessura e vizinhas ao
       longo de cada anel; formas novas na calculadora de seção (`estructo/pilares/arranjo_poligonal.py`; 6 testes; D-301)
-    - [ ] U.10b2 Busca no lance para L, U e vazadas (2ª ordem pelo método geral), pilar-parede e arranjos não
-      simétricos; uniformização entre lances e bitolas do escritório (D-228)
+    - [x] U.10b2d Busca no lance para L, U e vazadas com a 2ª ordem pelo método geral em flexão oblíqua: seções do
+      lance (topo, base, nós internos, envoltória mínima) e arranjo de menor peso do catálogo poligonal
+      (`estructo/pilares/lance_metodo_geral.py`, `arranjo_poligonal.menor_arranjo_poligonal`; 3 testes; D-302)
+    - [ ] U.10b2 Pilar-parede e arranjos não simétricos; uniformização entre lances e bitolas do escritório (D-228);
+      lances poligonais na calculadora e no dimensionamento do modelo
   - [x] U.10c Cortante e torção (17.4, 17.5), estribos e grampos (18.4.3, 18.2.4)
     - [x] U.10c1 Estribos da 18.4.3, grampos da 18.2.4 e cortante pelo modelo I (17.4.2.2) por direção, com o mínimo
       da 17.4.1.1.1, a dispensa da 17.4.1.1.2 c) e os espaçamentos da 18.3.3.2 (`estructo/pilares/transversal.py`;

@@ -58,8 +58,12 @@ class ResultadoPilar:
         """O que o cálculo ainda não cobre e impede o "atende"."""
         out = []
         if self.transversal is not None and any(c.torcoes for c in self.transversal.combinacoes):
-            out.append("armadura longitudinal de torção da seção em L, em U ou vazada ainda não descontada do arranjo "
-                       "(17.7.1.2; D-303)")
+            # L, U e vazada (U.10b2g): {combinação: (caixas, Asl de cada parte)} descontado das barras
+            falta = [c.combinacao for c in self.transversal.combinacoes
+                     if c.torcoes and not _cobre_partes(self.torcao_no_arranjo.get(c.combinacao), c)]
+            if falta:
+                out.append("armadura longitudinal de torção do estribo adotado maior que a descontada no arranjo "
+                           f"em {', '.join(falta)} (17.7.1.2; D-303)")
         elif self.transversal is not None and self.transversal.asl_torcao > 0.0:
             falta = [c.combinacao for c in self.transversal.combinacoes
                      if c.torcao is not None and not _cobre(self.torcao_no_arranjo.get(c.combinacao), c.torcao)]
@@ -77,6 +81,14 @@ class ResultadoPilar:
 def _exigida(t) -> tuple[float, tuple[float, float]]:
     """(Asl/ue com a mínima, lados de Ae) de uma `transversal.Torcao`."""
     return max(t.asl_ue, t.asl_ue_min), t.lados
+
+
+def _cobre_partes(usada, comb) -> bool:
+    """L, U e vazada: a Asl descontada de cada parte cobre a exigida pela `TransversalCombinacao` (17.7.1.2)."""
+    if usada is None:
+        return False
+    exigida = tuple(t.asl_total for t in comb.torcoes)
+    return len(usada[1]) == len(exigida) and all(u >= e - 1e-12 for u, e in zip(usada[1], exigida))
 
 
 def _cobre(usada, t) -> bool:
@@ -184,8 +196,9 @@ def calcular(d: DadosPilar) -> ResultadoPilar:
 def _calcular_poligonal(d: DadosPilar) -> ResultadoPilar:
     """U.10b2e/f: L, U ou vazada. Armadura longitudinal pelo `arranjo_poligonal.menor_arranjo_poligonal` (2ª ordem pelo
     método geral, D-302; detalhamento com a D-301); estribo do lance com a cortante pelas almas de cada direção e a
-    torção pelos retângulos (L, U) ou pela parede real (vazada) (`transversal_poligonal`, D-303). A Asl de torção não
-    é descontada do arranjo: com TSd ≠ 0 fica a pendência da 17.7.1.2."""
+    torção pelos retângulos (L, U) ou pela parede real (vazada) (`transversal_poligonal`, D-303). U.10b2g: a Asl de
+    torção de cada parte sai das barras dela na verificação do arranjo (17.7.1.2), repetindo até cobrir a do estribo
+    final (no máximo 4 vezes, como no retângulo; senão fica a pendência)."""
     from dataclasses import replace
 
     from estructo.pilares.arranjo_poligonal import (
@@ -212,10 +225,11 @@ def _calcular_poligonal(d: DadosPilar) -> ResultadoPilar:
     geo = geometria_transversal(d.forma, d.b, d.h, d.esp_x, d.esp_y)
     phi_t = d.estribo_mm if d.estribo_mm is not None else min(o.bitolas_estribo)
 
-    def arranjo_e_estribo(phi_t, bitolas_t):
+    def arranjo_e_estribo(phi_t, bitolas_t, torcao=None):
         escolha = menor_arranjo_poligonal(lance, esf, 0.0, bitolas=o.bitolas, cobrimento=d.cobrimento,
                                           estribo_mm=phi_t, emenda_traspasse=o.emenda_traspasse,
-                                          fator_vertice=o.fator_vertice, gama_n=g, m1d_min_coef=o.m1d_min_coef)
+                                          fator_vertice=o.fator_vertice, gama_n=g, torcao=torcao,
+                                          m1d_min_coef=o.m1d_min_coef)
         sol = [replace(s, n=s.n * g, vx=s.vx * g, vy=s.vy * g, t=s.t * g)
                for s in solicitacoes_transversais(escolha.resultado.verificadas, esf)]
         arr = escolha.arranjo
@@ -234,6 +248,16 @@ def _calcular_poligonal(d: DadosPilar) -> ResultadoPilar:
     if d.estribo_mm is None and trans.phi_t is not None and trans.phi_t != phi_t:
         phi_t = trans.phi_t
         escolha, trans, sol_t, trans_comb = arranjo_e_estribo(phi_t, (phi_t,))
+    torcao = {}
+    for _ in range(4):
+        exigida = {c.combinacao: tuple(t.asl_total for t in c.torcoes) for c in trans.combinacoes if c.torcoes}
+        if all(_cobre_partes(torcao.get(c.combinacao), c) for c in trans.combinacoes if c.torcoes):
+            break
+        for k, e in exigida.items():
+            # o maior já exigido em cada parte: a Asl descontada nunca diminui entre as voltas
+            u = torcao.get(k, (geo.caixas, (0.0,) * len(e)))[1]
+            torcao[k] = (geo.caixas, tuple(max(a, b) for a, b in zip(u, e)))
+        escolha, trans, sol_t, trans_comb = arranjo_e_estribo(phi_t, (phi_t,), torcao)
     arr = escolha.arranjo
     estribo = estribo_18_4_3(arr.bitola_max_mm, bmin, phi_t_mm=phi_t, phi_long_min_mm=arr.bitola_min_mm)
     # cortantes da combinação de maior interação (as do φt adotado; sem estribo possível, as do φt pedido)
@@ -241,5 +265,5 @@ def _calcular_poligonal(d: DadosPilar) -> ResultadoPilar:
     pior = max(combs, key=lambda c: max(c.interacao_x, c.interacao_y))
     sol = tuple((f"{v.secao.estacao} ({v.secao.combinacao})", v.secao.n, v.secao.mx, v.secao.my, v.secao.mx,
                  v.secao.my) for v in escolha.resultado.verificadas)
-    return ResultadoPilar(escolha, estribo, pior.cortante_x, pior.cortante_y, sol, arr.area / sec.area, trans, {},
+    return ResultadoPilar(escolha, estribo, pior.cortante_x, pior.cortante_y, sol, arr.area / sec.area, trans, torcao,
                           dim)

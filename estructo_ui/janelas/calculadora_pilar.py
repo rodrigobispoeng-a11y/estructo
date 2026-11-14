@@ -717,7 +717,7 @@ class JanelaCalculadoraPilar(QDialog):
             for i, t in enumerate(c.torcoes):
                 partes.append(f"<p><b>T</b> no {'retângulo ' + str(i + 1) if len(c.torcoes) > 1 else 'contorno'} = "
                               f"{_n(t.tsd / km)} {um}: TRd2 = {_n(t.trd2 / km)} {um}; A90/s = {_n(t.a90_s * 1e4)} "
-                              f"cm²/m por ramo; Asl = {_n(t.asl_total * 1e4)} cm² (a somar ao arranjo, 17.7.1.2)</p>")
+                              f"cm²/m por ramo; Asl = {_n(t.asl_total * 1e4)} cm² (descontada das barras da parte na verificação do arranjo, 17.7.1.2)</p>")
             if c.torcoes:
                 partes.append(f"<p>VSd/VRd2 + máx(TSd,i/TRd2,i) = {_n(c.interacao_x, 3)} (x), "
                               f"{_n(c.interacao_y, 3)} (y)</p>")

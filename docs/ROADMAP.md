@@ -945,8 +945,11 @@ dos apps da família como referência de aceite. Só DXF até o ADR da bibliotec
   resumo das verificações por elemento; detalhado exportável para os elementos escolhidos
   - [x] P.9a Inventário dos memoriais dos apps: seções, grau de detalhe, o que é resumo e o que é passo a passo, e o que
     falta em cada um (`docs/desenho/REFERENCIA-MEMORIAIS.md`)
-  - [ ] P.9b Estrutura comum que cada motor entrega (identificação, dados, verificações com resultado, razão e item,
+  - [x] P.9b Estrutura comum que cada motor entrega (identificação, dados, verificações com resultado, razão e item,
     hipóteses conservadoras, pendências, passo a passo), no domínio e sem Qt; sapata, alavanca e muro primeiro
+    (`estructo/memoria.py`: seções e blocos tipados como no MuroCalc, `Verificacao` com razão e situação por extenso,
+    `resumo`; `aplicacoes/memorias.py`: sapata, alavanca e trecho de muro com dados, aço adotado e massa nominal,
+    «NÃO VERIFICADO» até o dimensionamento chegar)
   - [ ] P.9c Memorial resumido do edifício: hipóteses, materiais, critérios e combinações uma vez; tabela de verificações
     por elemento, agrupada por pavimento ou por tipo; PDF no padrão `PADRAO-MEMORIAL-PDF`; formato final e parte descritiva pelo
     modelo que o Eng. Rodrigo vai fornecer (D-267, pendente)
@@ -1209,8 +1212,11 @@ Começa com esforços digitados. Dúvidas D-220 a D-239 e D-300 a D-319. Exemplo
       2 testes)
     - [x] U.10b2f Cortante e torção na L, na U e na vazada: almas por direção (17.4), retângulos (17.5.1.4.2) e
       parede real (17.5.1.4.3); calculadora com Vx, Vy e T (`estructo/pilares/transversal_poligonal.py`; 4 testes; D-303)
+    - [x] U.10b2g Asl de torção descontada das barras de cada parte da L, da U e da vazada (17.7.1.2) na busca do
+      arranjo e na calculadora (`transversal_poligonal.secao_sem_torcao_poligonal`; 2 testes; D-303)
     - [ ] U.10b2 Pilar-parede e arranjos não simétricos; uniformização entre lances e bitolas do escritório (D-228);
-      lances poligonais no dimensionamento do modelo; Asl de torção no arranjo poligonal
+      lances poligonais no dimensionamento do modelo; desempenho do método geral na busca (cache da lei M-1/r);
+      lâminas como no TQS se o CT-D6 mostrar diferença
   - [x] U.10c Cortante e torção (17.4, 17.5), estribos e grampos (18.4.3, 18.2.4)
     - [x] U.10c1 Estribos da 18.4.3, grampos da 18.2.4 e cortante pelo modelo I (17.4.2.2) por direção, com o mínimo
       da 17.4.1.1.1, a dispensa da 17.4.1.1.2 c) e os espaçamentos da 18.3.3.2 (`estructo/pilares/transversal.py`;

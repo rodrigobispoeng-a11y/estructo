@@ -23,10 +23,6 @@ def montar(projeto):
     from estructo.aplicacoes import alavanca_desenho as avd
     from estructo.aplicacoes import do_modelo as dm
     from estructo.aplicacoes import sapata_desenho as sd
-    from estructo.desenho import arvore_detalhes as ad
-    from estructo.desenho import folha as fl
-    from estructo.modelo import comandos as cm
-    from estructo.modelo import emissao as em
     from estructo_ui.janelas.alavanca import dados_iniciais as d_alav
     from estructo_ui.janelas.alavanca import sapata2_inicial
     from estructo_ui.janelas.sapata import dados_iniciais as d_sap
@@ -48,6 +44,17 @@ def montar(projeto):
             docs.append(sd.novo(dm.dados_da_sapata(e, pav.id, s, d_sap())))
         except (ValueError, KeyError, IndexError, ZeroDivisionError) as erro:
             avisos.append(f"{s.nome}: {erro}")
+    folhas = _puxar_em_folhas(e, pav, docs, "Fundações", avisos)
+    return e, folhas, [d.nome for d in docs], avisos
+
+
+def _puxar_em_folhas(e, pav, docs, titulo: str, avisos: list, numerar_primeira: bool = True) -> list:
+    """Os documentos no projeto e puxados para folhas «Armação de fundações» A1 (P.7k; o que não cabe vai para a
+    seguinte), salvas e aguardando emissão."""
+    from estructo.desenho import arvore_detalhes as ad
+    from estructo.desenho import folha as fl
+    from estructo.modelo import comandos as cm
+    from estructo.modelo import emissao as em
     ids = []
     for doc in docs:
         novo = copy.deepcopy(doc)
@@ -55,8 +62,10 @@ def montar(projeto):
         cm.aplicar(e, fl.documento_no_projeto(e, novo))
         ids.append(novo.id)
     folhas, resto = [], ids
-    while resto and len(folhas) < 6:                  # o que não coube vai para a folha seguinte (P.7k)
-        folha = em.Folha(f"Fundações {len(folhas) + 1}", "Armação de fundações", "A1", pav.id)
+    while resto and len(folhas) < 6:
+        n = len(folhas) + 1
+        nome = f"{titulo} {n}" if numerar_primeira or n > 1 else titulo
+        folha = em.Folha(nome, "Armação de fundações", "A1", pav.id)
         e.folhas.append(folha)
         r = ad.puxar(e, folha.id, resto)
         cm.aplicar(e, r.diferenca)
@@ -66,6 +75,20 @@ def montar(projeto):
             avisos.append("detalhe maior que a folha A1: " + ", ".join(r.nao_couberam))
             break
         resto = list(r.nao_couberam)
+    return folhas
+
+
+def montar_blocos(projeto):
+    """P.7n: a prancha de blocos no formato da 005 (detalhe de cada bloco, iguais num detalhe só «B1=B3» com a
+    tabela «(X2)»); devolve (edifício, folhas, nomes, avisos). Armação de partida, sem esforços (Q.4d)."""
+    from estructo.aplicacoes import blocos_do_modelo as bm
+    e = projeto.edificios[0]
+    pav = next((p for p in e.pavimentos if getattr(p, "blocos", None)), None)
+    if pav is None:
+        return e, [], [], []
+    docs, avisos = bm.documentos(e, pav)
+    # o assunto da 005: «Det. armadura dos blocos»
+    folhas = _puxar_em_folhas(e, pav, docs, "Det. armadura dos blocos", avisos, numerar_primeira=False) if docs else []
     return e, folhas, [d.nome for d in docs], avisos
 
 
@@ -78,6 +101,8 @@ def main(argv: list[str]) -> int:
     projeto = arquivo.abrir(argv[1])
     pasta = Path(argv[2])
     e, folhas, nomes, avisos = montar(projeto)
+    _e, folhas_b, nomes_b, avisos_b = montar_blocos(projeto)
+    folhas, nomes, avisos = folhas + folhas_b, nomes + nomes_b, avisos + avisos_b
     r = emt.emitir(projeto, e, [f.id for f in folhas], pasta, "15/11/2026")
     e.folhas[:] = r.folhas
     arquivo.salvar(projeto, pasta / "Edificio-exemplo-fundacoes.estr")

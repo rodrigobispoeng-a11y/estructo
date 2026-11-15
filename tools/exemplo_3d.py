@@ -244,10 +244,12 @@ def projeto_exemplo(recursos_recentes: bool = True) -> Projeto:
 def projeto_com_pranchas() -> Projeto:
     """O exemplo completo com os detalhamentos das fundações e as folhas «Armação de fundações» montadas e salvas
     (aguardando emissão), no formato do escritório (pedido de 15/11/2026 06h04 UTC: «atualizar o edifício modelo
-    contendo essas pranchas e detalhamentos»; P.7m6). Os detalhes têm a armadura de partida, sem esforços."""
-    from tools.prancha_fundacoes import montar
+    contendo essas pranchas e detalhamentos»; P.7m6), e a prancha de blocos (P.7n). Os detalhes têm a armadura de
+    partida, sem esforços."""
+    from tools.prancha_fundacoes import montar, montar_blocos
     projeto = projeto_exemplo()
     montar(projeto)
+    montar_blocos(projeto)            # P.7n: a prancha de blocos no formato da 005
     return projeto
 
 

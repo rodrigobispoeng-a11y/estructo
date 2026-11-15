@@ -59,7 +59,8 @@ def test_exemplo_completo_traz_as_pranchas_de_fundacoes(tmp_path):
     destino = tmp_path / ("exemplo" + arquivo.EXTENSAO)
     assert main(["", str(destino)]) == 0
     e = arquivo.abrir(destino).edificios[0]
-    assert sorted(d.nome for d in e.documentos) == ["S3", "S4", "S5", "S6", "S7", "S8", "VA1"]
+    # P.7n: a prancha de blocos entrou no edifício-modelo (B1 e B3 iguais num detalhe só)
+    assert sorted(d.nome for d in e.documentos) == ["B1=B3", "B2", "S3", "S4", "S5", "S6", "S7", "S8", "VA1"]
     folhas = [f for f in e.folhas if f.conteudo == "Armação de fundações"]
     assert folhas and all(f.status == em.AGUARDANDO for f in folhas)
     nas_folhas = {v.documento_id for v in e.vistas_folha}

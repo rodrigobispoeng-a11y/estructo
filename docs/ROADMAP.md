@@ -940,6 +940,15 @@ dos apps da família como referência de aceite. Só DXF até o ADR da bibliotec
       sapatas e blocos, referências 005 e 006)
     - [x] P.7m5 Folha e carimbo no formato da referência (observações, revisões, campos do carimbo; D-349)
     - [x] P.7m6 Edifício-modelo atualizado com as pranchas e os detalhamentos (pedido de 15/11 06h04 UTC)
+  - [ ] P.7n Pranchas de blocos, pilares e fôrmas no formato completo das referências do escritório (005, 011;
+    privado/REF-PRANCHAS), pelo fluxo do programa (pedido do coordenador de 15/11/2026, foco gráfico)
+    - [x] P.7n1 Prancha de blocos (005): detalhe de cada bloco do modelo pela frente de blocos, elementos iguais num
+      detalhe só («B1=B3») e a tabela geral «B1=B3   (X2)» contando os dois (`aplicacoes/blocos_do_modelo.py`,
+      `DocumentoDesenho.multiplicador`, `relacao_prancha`); folha «Det. armadura dos blocos» no edifício-modelo;
+      armação de partida até o Q.4d entregar os esforços
+    - [ ] P.7n2 Prancha de pilares (011): espera o desenho do pilar (U.13, frente de pilares); a folha, a tabela geral
+      e as camadas comuns já servem
+    - [ ] P.7n3 Prancha de fôrmas do edifício-modelo no mesmo padrão (folha, carimbo, camadas e cores do escritório)
 - [ ] P.8 Central de critérios ampliada (regra geral do Eng. Rodrigo de 13/11/2026, PLANEJAMENTO 7.2 [v0.17]): tudo o
   que tem mais de uma configuração possível é critério, editável na Central e gravado nos arquivos de critérios.
   Feito antes do P.6c4, para os itens seguintes já nascerem com os seus valores no catálogo

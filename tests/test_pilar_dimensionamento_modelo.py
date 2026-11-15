@@ -1,0 +1,142 @@
+"""U.10b2i: lances dos pilares do modelo (retangulares, em L e em U) dimensionados com os `EsforcoPilar` da análise
+(`estructo/pilares/dimensionamento.py`).
+
+Oráculos independentes:
+- seção: o contorno da L da calculadora, girado do giro do canto, coincide com o contorno do modelo
+  (`geometria.solidos.poligono_abas`, outro código) levado ao centroide;
+- giro dos esforços à mão: com θ = 90° (c = 0, s = 1), u = y e v = −x: Vx = 10 → (Vu, Vv) = (0, −10); My = 5 →
+  (Mu, Mv) = (5, 0); e `para_eixos_da_secao(e, θ).no_nucleo(0) == e.no_nucleo(θ)` (contrato, teste de sinal do U.9a);
+- pilar 20 × 50 girado de 90° com My global = M é o pilar 20 × 50 da calculadora com Mx = M (pelo giro acima), com o
+  mesmo comprimento e os mesmos esforços: mesmo arranjo e mesma área.
+"""
+from __future__ import annotations
+
+import math
+
+import pytest
+
+from estructo.modelo import Pavimento
+from estructo.modelo import elementos as el
+from estructo.pilares import dimensionamento as dm
+from estructo.pilares.contrato import EsforcoPilar
+from tests.test_portico_espacial import _pilar, _projeto
+
+
+def _modelo(forma="Retangular", b=0.20, h=0.50, abas=None, canto="Canto 1", angulo=0.0):
+    _proj, ed = _projeto([Pavimento("Fundação", 0.0, 3.0, "Fundação"), Pavimento("Cobertura", 3.0, 3.0, "Cobertura")])
+    fund = ed.pavimentos[0]
+    p = _pilar(ed, "P1", 0.0, 0.0, b, h, fund, fund, forma=forma, canto_abas=canto)
+    if abas:
+        for lc in p.lances:
+            el.definir_abas(p, lc, abas)
+    p.angulo = angulo
+    return ed, p, fund
+
+
+def _esforcos(pid, planta, n=600.0, mx=0.0, my=0.0, vx=0.0, vy=0.0, comb="C1"):
+    return [EsforcoPilar(pid, planta, est, cota, comb, "ELU", "Estructo", N=n, Vx=vx, Vy=vy, Mx=mx, My=my)
+            for est, cota in (("base", 0.0), ("topo", 3.0))]
+
+
+def _normalizar(pts):
+    return sorted((round(x, 9) + 0.0, round(y, 9) + 0.0) for x, y in pts)
+
+
+@pytest.mark.parametrize("canto", ["Canto 1", "Canto 2", "Canto 3", "Canto 4"])
+def test_l_do_modelo_e_a_l_da_calculadora_girada(canto):
+    from estructo.geometria.solidos import poligono_abas
+    from estructo.pilares.secao_avulsa import DadosSecaoAvulsa, contorno_poligonal
+    abas = [(0.90, 0.20), (0.60, 0.25)]
+    _ed, p, fund = _modelo("Em L", abas=abas, canto=canto)
+    forma, b, h, esp_x, esp_y, giro = dm.geometria_do_lance(p, p.lance(fund.id))
+    assert forma == "L"
+    (cont,), _ = contorno_poligonal(DadosSecaoAvulsa(forma="L", b=b, h=h, esp_x=esp_x, esp_y=esp_y))
+    c, s = math.cos(math.radians(giro)), math.sin(math.radians(giro))
+    girado = [(c * x - s * y, s * x + c * y) for x, y in cont]
+    modelo, _, _ = poligono_abas("Em L", abas, canto)
+    area = 0.90 * 0.20 + (0.60 - 0.20) * 0.25
+    xc = (0.90 * 0.20 * 0.45 + 0.40 * 0.25 * 0.125) / area           # canto 1, à mão
+    yc = (0.90 * 0.20 * 0.10 + 0.40 * 0.25 * 0.40) / area
+    xc = 0.90 - xc if canto in ("Canto 2", "Canto 3") else xc        # os outros cantos espelham o canto 1
+    yc = 0.60 - yc if canto in ("Canto 3", "Canto 4") else yc
+    assert _normalizar(girado) == _normalizar([(x - xc, y - yc) for x, y in modelo])
+
+
+def test_u_do_modelo_e_formas_recusadas():
+    ed, p, fund = _modelo("Em U", abas=[(1.0, 0.20), (0.60, 0.15), (0.60, 0.15)])
+    assert dm.geometria_do_lance(p, p.lance(fund.id)) == ("U", 1.0, 0.60, 0.15, 0.20, 0.0)
+    ed, p, fund = _modelo("Em U", abas=[(1.0, 0.20), (0.60, 0.15), (0.50, 0.15)])
+    with pytest.raises(dm.FormaNaoDimensionada):
+        dm.geometria_do_lance(p, p.lance(fund.id))
+    ed, p, fund = _modelo("Circular", b=0.40, h=0.40)
+    res = dm.dimensionar_pilares(ed, _esforcos(p.id, fund.id))
+    assert isinstance(res[(p.id, fund.id)], dm.FormaNaoDimensionada)
+
+
+def test_giro_dos_esforcos_a_mao():
+    e = EsforcoPilar("P1", "L", "base", 0.0, "C1", N=100.0, Vx=10.0, Vy=0.0, Mx=0.0, My=5.0, T=2.0)
+    g = dm.para_eixos_da_secao(e, 90.0)
+    assert (g.N, g.Vx, g.Vy, g.Mx, g.My, g.T) == pytest.approx((100.0, 0.0, -10.0, 5.0, 0.0, 2.0), abs=1e-12)
+    for theta in (0.0, 30.0, 90.0, 217.0):
+        f = EsforcoPilar("P1", "L", "base", 0.0, "C1", N=50.0, Mx=3.0, My=-7.0)
+        assert dm.para_eixos_da_secao(f, theta).no_nucleo(0.0) == pytest.approx(f.no_nucleo(theta), abs=1e-12)
+
+
+def test_pilar_girado_e_a_calculadora_com_o_momento_trocado():
+    from estructo.pilares.calculadora import DadosPilar, calcular
+    ed, p, fund = _modelo(angulo=math.radians(90.0))
+    p.cobrimento = 0.03
+    res = dm.dimensionar_pilares(ed, _esforcos(p.id, fund.id, n=800.0, my=60.0, vx=20.0))
+    r = res[(p.id, fund.id)]
+    esperado = calcular(DadosPilar(b=0.20, h=0.50, comprimento=3.0, le_x=3.0, le_y=3.0, fck=30.0, cobrimento=0.03,
+                                   estribo_mm=None, n=800.0, mx_topo=60.0, mx_base=60.0, vy=-20.0))
+    assert r.escolha.arranjo == esperado.escolha.arranjo
+    assert r.escolha.arranjo.area == pytest.approx(esperado.escolha.arranjo.area)
+    assert r.cortante_y.vsd == pytest.approx(esperado.cortante_y.vsd)
+    assert r.ok == esperado.ok
+
+
+@pytest.mark.lento
+def test_pilar_em_l_do_modelo_com_duas_combinacoes_e_avisos():
+    """L canto 3 (giro de 180°) com duas combinações; o resultado sai pela calculadora com os esforços girados, e a
+    Central recebe as linhas pelo `avisos_de_pilares` com a chave (pilar, lance)."""
+    from estructo.pilares.avisos import avisos_de_pilares
+    from estructo.pilares.calculadora import DadosPilar, dimensionar_lance
+    from estructo.pilares.calculadora import lance_e_esforcos as secao_da_calculadora
+    from estructo.pilares.contrato import LancePilar
+    ed, p, fund = _modelo("Em L", abas=[(0.80, 0.20), (0.60, 0.20)], canto="Canto 3")
+    p.cobrimento = 0.03
+    es = _esforcos(p.id, fund.id, n=900.0, mx=30.0, comb="C1") + _esforcos(p.id, fund.id, n=700.0, my=-25.0, vx=15.0, comb="C2")
+    res = dm.dimensionar_pilares(ed, es)
+    r = res[(p.id, fund.id)]
+    # à mão: 180° troca o sinal de x e de y nas componentes (c = −1, s = 0)
+    girados = [EsforcoPilar("P1", fund.id, e.estacao, e.cota, e.combinacao, "ELU", "Estructo", N=e.N, Vx=-e.Vx,
+                            Vy=-e.Vy, Mx=-e.Mx, My=-e.My) for e in es]
+    d = DadosPilar(b=0.80, h=0.60, forma="L", esp_x=0.20, esp_y=0.20, comprimento=3.0, le_x=3.0, le_y=3.0,
+                   fck=30.0, cobrimento=0.03, estribo_mm=None)
+    lance = LancePilar(fund.id, 3.0, 0.0, 3.0, 3.0, secao_da_calculadora(d)[0].secao)
+    esperado = dimensionar_lance(d, lance, girados)
+    assert r.escolha.arranjo == esperado.escolha.arranjo
+    assert {v.secao.combinacao for v in r.escolha.resultado.verificadas} == {"C1", "C2"}
+    linhas = avisos_de_pilares(None, ed, {**res, (p.id, fund.id + "#2"): ValueError("teste")})
+    assert any("P1 (Fundação #2): lance não dimensionado (teste)" in a.mensagem for a in linhas)
+
+
+def test_esforcos_da_analise_entram_pela_chave_do_lance():
+    """Pórtico de um pilar 20 × 50 (peso próprio × 1,4): os `EsforcoPilar` do `esforcos_de_pilares` têm o lance como a
+    planta do lance do modelo e saem dimensionados (N = 1,4·25·0,10·3,0 = 10,5 kN na base: armadura mínima)."""
+    from estructo.analitico import cargas, portico
+    from estructo.analitico import combinacoes as cbn
+    from estructo.analitico.solver import snapshot as ss
+    from estructo.pilares.calculadora import ResultadoPilar
+    proj, ed2 = _projeto([Pavimento("Fundação", 0.0, 3.0, "Fundação"), Pavimento("Cobertura", 3.0, 3.0, "Cobertura")])
+    fund = ed2.pavimentos[0]
+    p = _pilar(ed2, "P1", 0.0, 0.0, 0.20, 0.50, fund, fund)
+    snap = cargas.carregar_portico(proj, ed2, portico.gerar(proj, ed2))
+    rs = {"PP": ss.resolver_snapshot(snap, "PP")}
+    es = cbn.esforcos_de_pilares(snap, rs, [cbn.CombinacaoAnalise("ELU1", "ELU", (("PP", 1.4),))])
+    assert {(e.pilar, e.lance) for e in es} == {(p.id, fund.id)}
+    base = next(e for e in es if e.estacao == "base")
+    assert base.N == pytest.approx(1.4 * 25.0 * 0.10 * 3.0, rel=1e-6)
+    r = dm.dimensionar_pilares(ed2, es)[(p.id, fund.id)]
+    assert isinstance(r, ResultadoPilar) and r.ok

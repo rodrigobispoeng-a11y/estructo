@@ -177,7 +177,7 @@ def _primeira_falha_de_secao(secao, secoes, memo: dict | None = None) -> str | N
         grupos[s.n].append(s)
     for n, ss in grupos.items():
         for s, u in zip(ss, aproveitamentos_n_constante(secao, n, [(s.mx, s.my) for s in ss])):
-            if memo is not None:
+            if memo is not None:            # chave id(s): vale porque cada SecaoLance cai num só grupo (um sf)
                 memo[id(s)] = u
             if u > 1.0 + 1e-9:
                 nome = {"intermediaria": "intermediária", "max_1a_ordem": "máximo de 1ª ordem",

@@ -7,7 +7,7 @@ Pedido da frente Emitir: o `processar_pilares` do edifício-modelo (12 pilares, 
 ### O que mudou (mesmos resultados, só menos trabalho repetido)
 
 - `estructo/concreto/secao/elu.py` (`_t_para_normal`): a varredura em t vem de t = 3 para baixo e
-  para na primeira troca de sinal; antes calculava as 61 amostras antes de procurar. Agora calcula
+  para na primeira troca de sinal; antes calculava as 13 amostras antes de procurar. Agora calcula
   só as amostras até a troca. Mesma raiz.
 - `estructo/pilares/arranjos.py` e `arranjo_poligonal.py`: os aproveitamentos de cada seção, já
   calculados na busca da primeira falha, ficam num memo por arranjo e são reaproveitados na

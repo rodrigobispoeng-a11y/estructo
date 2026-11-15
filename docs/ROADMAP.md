@@ -1300,8 +1300,9 @@ Dúvidas D-200 a D-219.
         inferiores desenhadas (faixas e malha, uma linha por barra); captura docs/capturas/Q.9f1-bloco-maior-planta.png
       - [x] Q.9f2 Pele em anel de dois U transpassados (croqui com as emendas) no bloco maior; captura
         docs/capturas/Q.9f2-pele-em-anel.png
-      - [ ] Q.9f3 Cortes do bloco maior: barras das faixas agrupadas sobre as estacas com chamada por grupo e nota de
-        espaçamento mínimo quando há duas camadas
+      - [x] Q.9f3 Cortes do bloco maior: barras das faixas agrupadas sobre as estacas com chamada por grupo e nota de
+        espaçamento mínimo quando há duas camadas (a nota fica para quando a armação tiver faixa em duas camadas);
+        captura docs/capturas/Q.9f3-faixas-no-corte.png
       - [ ] Q.9f4 Perna das faixas e transpasse da gaiola de dois U (ancoragem e transpasse, NBR 6118:2023 9.4.2.4 e
         9.5.2, com oráculo), depois da resposta da D-253
   - [ ] Q.9c Conferência com o modelo do escritório (fora do repositório), detalhe de blocos não retangulares e dos

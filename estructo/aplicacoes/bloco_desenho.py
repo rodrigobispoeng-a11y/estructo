@@ -220,6 +220,8 @@ class _Desenho:
             passo = (u1 - u0 - 2 * c) / (n - 1) if n > 1 else 0.0
             for i in range(n):
                 self._ponto(u0 + c + i * passo, z, peca.bitola)
+        if self.maior:
+            self._faixas_cortadas(outra)
         # pele cortada nas faces e a faixa dela à esquerda
         pele = self.pecas["pele"]
         n = pele.quantidade
@@ -233,6 +235,36 @@ class _Desenho:
         f.cota((u1, 0.0), (u1, emb), (1.0, 0.0), 1.6 * t, emb)
         f.cota((u1, emb), (u1, h), (1.0, 0.0), 1.6 * t, h - emb)
         return f.objetos[n0:]
+
+    def _faixas_cortadas(self, outra: str) -> None:
+        """Bloco maior (pranchas 006/007, Q.9f3): as barras das faixas perpendiculares ao corte aparecem cortadas,
+        agrupadas sobre as estacas, nas posições da colocação 3D; cada grupo leva a marca "Nk" acima dele, ligada a
+        cada barra por uma linha de chamada, como as 006/007 (texto e linhas no nível das cotas)."""
+        from estructo.colisao.colocacao import barras_bloco
+        f, t = self.f, self.t
+        faixas = [p for p in self.arm.pecas if p.familia == f"faixa {outra}"]
+        if not faixas:
+            return
+        origem: dict = {}
+        barras, _h, _c = barras_bloco(self.b, list(self.arm.pecas), self.arm.folgas_3d, origem)
+        k = 0 if outra == "y" else 1                   # coordenada ao longo do corte: x no A-A, y no B-B
+        grupos: dict[int, list] = {i: [] for i in range(len(faixas))}
+        for barra in barras:
+            peca = origem.get(barra.id)
+            i = next((j for j, q in enumerate(faixas) if q is peca), None)
+            if i is not None:
+                grupos[i].append((barra.pontos[1][k], barra.pontos[1][2]))
+        for i, pts in grupos.items():
+            if not pts:
+                continue
+            peca = faixas[i]
+            ztopo = max(z for _u, z in pts)
+            for u, z in pts:
+                self._ponto(u, z, peca.bitola)
+            zr = ztopo + RAIO_GRUPO_T * t
+            for u, z in pts:
+                f.prim(N_COTA, "Linha", [(peca.posicao, zr), (u, z + max(peca.bitola / 2000, 0.2 * t))])
+            f.texto(N_COTA, f"N{peca.marca}", (peca.posicao, zr + 0.4 * t))
 
     def _ponto(self, u: float, z: float, bitola: float) -> None:
         r = max(bitola / 2000, 0.2 * self.t)
@@ -310,6 +342,7 @@ class _Desenho:
 
 ABERTURA_MM, RECUO_MM, DESCIDA_MM = 2.8, 0.15, 0.23     # medidas de papel da 005 (B35) e da 006
 DESLOCA_ANEL_MM = 1.2                                    # 2º U da pele no croqui do anel (006/007)
+RAIO_GRUPO_T = 3.0                                       # altura (em t) da marca do grupo da faixa no corte
 
 
 def _gancho_135(canto, vindo_de, centro, comprimento):

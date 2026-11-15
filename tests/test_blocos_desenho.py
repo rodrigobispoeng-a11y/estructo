@@ -194,3 +194,30 @@ def test_bloco_maior_pele_em_anel_de_dois_u():
     assert pos[1] == 6
     from estructo.desenho import saida_folha as sf
     assert sf.categoria_do_nivel(dict(bd.NIVEIS)[bd.N_ANEL_PELE]) == "ferro"
+
+
+def test_bloco_maior_faixas_cortadas_com_chamada_por_grupo():
+    """Q.9f3 (pranchas 006/007): no corte do bloco maior, as barras da faixa perpendicular ao corte aparecem
+    cortadas sobre a estaca, com a marca do grupo acima e uma linha de chamada para cada barra. Conferência à mão no
+    B4 forçado a bloco maior com a faixa x de 3 cm² em y = 0,375: 4 ø10 na largura 1,2·0,30 = 0,36 m, de
+    0,375 − 0,18 + 0,005 = 0,200 a 0,550, passo 0,35/3 = 0,11667 m; o grupo é o do N3 (a faixa tem a marca da
+    malha inferior x, peças iguais). Sem faixa (NEC) o corte não ganha chamadas."""
+    b = _b4()
+    nec = ar.Necessidades(as_dist_x=6.0, as_dist_y=1.0, as_face=0.5, faixas=(ar.Faixa("x", 0.375, 3.0),))
+    arm = ar.armar(b, nec)
+    doc = bd.documento(b, arm, estacas_bloco_maior=3)
+    marcas = [o for o in doc.objetos if o.anotacao is not None and o.anotacao.tipo == "Texto" and o.anotacao.texto == "N3"]
+    assert len(marcas) == 1
+    linhas = [o.primitiva.pontos for o in doc.objetos if o.nivel == bd.N_COTA and o.primitiva is not None
+              and o.primitiva.tipo == "Linha"]
+    from collections import Counter
+    raiz, _n = Counter((round(p[0][0], 6), round(p[0][1], 6)) for p in linhas).most_common(1)[0]
+    leque = [p for p in linhas if (round(p[0][0], 6), round(p[0][1], 6)) == raiz]
+    assert len(leque) == 4
+    us = sorted(p[1][0] for p in leque)
+    for a_, b_ in zip(us, us[1:]):
+        assert b_ - a_ == pytest.approx(0.35 / 3)
+    assert us[0] - leque[0][0][0] == pytest.approx(0.200 - 0.375)       # a raiz sobre o eixo do tirante
+    assert len({round(p[1][1], 9) for p in leque}) == 1
+    sem = bd.documento(b, ar.armar(b, NEC), estribo_lados_cm=(44, 14), estacas_bloco_maior=3)
+    assert not [o for o in sem.objetos if o.anotacao is not None and o.anotacao.texto == "N3"]

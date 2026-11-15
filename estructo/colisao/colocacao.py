@@ -358,7 +358,7 @@ def _assento_na_dobra(pele, phi_l: float, recuo_perna: float, c: float, t0: floa
     return max(0.0, alvo - t0)
 
 
-def barras_bloco(bloco, pecas, folgas_3d: bool = False) -> tuple[list, list, set]:
+def barras_bloco(bloco, pecas, folgas_3d: bool = False, pecas_das_barras: dict | None = None) -> tuple[list, list, set]:
     """Barras 3D, hospedeiro e contatos esperados do bloco (`fundacoes.blocos.contrato.Bloco`) com as peças da
     armação (`blocos.armacao.Peca`), como o detalhe as dá (P.4e3b3; hipóteses de leitura na D-384). Coordenadas da
     planta do bloco, z = 0 no fundo; medidas externas das peças em cm; eixo das barras a c + ø/2 das faces.
@@ -374,6 +374,7 @@ def barras_bloco(bloco, pecas, folgas_3d: bool = False) -> tuple[list, list, set
       (traspasse por contato); camadas por igual com 2 cm livres acima da malha inferior e abaixo da superior (o corte
       esquemático põe o eixo a 2ø + 2 cm);
     - arranque e estribos do arranque: ficam com o pilar (a posição em planta vem do detalhe do pilar), fora daqui.
+    `pecas_das_barras` (opcional): o dicionário recebe id da barra → peça de origem.
     Bloco sobre uma estaca (`blocos.uma_estaca`, prancha 005): N1 horizontais fechados de 6 cm acima do fundo, C/s;
     N2 no plano xz e N3 no plano yz com a base de `bloco_uma_estaca_desenho` (FUNDO_N2 = 8 cm, FUNDO_N3 = 5 cm),
     centrados, a 25 cm (`ParametrosUmaEstaca.s_vertical`).
@@ -400,6 +401,8 @@ def barras_bloco(bloco, pecas, folgas_3d: bool = False) -> tuple[list, list, set
                        marca=peca.marca, elemento=bloco.id, **kw)
         barras.append(b)
         grupos_id.setdefault(familia, []).append(b.id)
+        if pecas_das_barras is not None:              # id da barra → peça (o desenho agrupa as faixas pela peça)
+            pecas_das_barras[b.id] = peca
         return b
 
     contatos: set = set()

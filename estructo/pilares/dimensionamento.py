@@ -145,10 +145,12 @@ def processar_pilares(projeto, edificio, snap, resultados, combinacoes, segunda_
     from estructo.analitico.combinacoes import esforcos_de_pilares
     from estructo.pilares.opcoes import opcoes_dos_criterios
 
-    elu = [c for c in combinacoes if c.finalidade == "ELU"]
+    from estructo.fundacoes.blocos.cargas import ELU
+    elu = [c for c in combinacoes if c.finalidade == ELU]
     esforcos = esforcos_de_pilares(snap, resultados, elu, segunda_ordem)
     criterios = getattr(projeto, "criterios", ()) or ()
 
     def opcoes(pilar, planta):
-        return opcoes_dos_criterios(criterios, edificio=edificio.id, pavimento=planta, elemento=pilar.id)
+        return opcoes_dos_criterios(criterios, edificio.norma, edificio=edificio.id, pavimento=planta,
+                                    elemento=pilar.id)
     return dimensionar_pilares(edificio, esforcos, opcoes=opcoes, metodo=metodo)

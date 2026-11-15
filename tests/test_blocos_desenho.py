@@ -104,9 +104,30 @@ def test_camadas_do_escritorio_na_folha():
     textos = {e.dxf.text: e.dxf.layer for e in ms if e.dxftype() == "TEXT"}
     assert textos["B4"] == "TITULOS" and textos["CORTE  B - B"] == "TEXTARM"
     ind = [e for e in ms if e.dxf.layer == "INDICACAO"]
-    assert sum(1 for e in ind if e.dxftype() == "LINE") == 2 * 4 + 2 * 14      # eixos + hachura do lastro (abaixo)
-    assert sum(1 for e in ind if e.dxftype() == "LWPOLYLINE") == 2 * 3          # lastro: 3 trechos em cada corte
-    assert len(ind) == 2 * 4 + 2 * 14 + 2 * 3
+    # cruz de eixo em planta (2 linhas × 4 estacas), hachura do lastro (14 por corte) e eixo no corte (2 estacas por corte)
+    assert sum(1 for e in ind if e.dxftype() == "LINE") == 2 * 4 + 2 * 14 + 2 * 2
+    # lastro (3 trechos por corte) e cabeça embutida (2 estacas por corte)
+    assert sum(1 for e in ind if e.dxftype() == "LWPOLYLINE") == 2 * 3 + 2 * 2
+    assert len(ind) == 2 * 4 + 2 * 14 + 2 * 2 + 2 * 3 + 2 * 2
+
+
+def test_tipos_de_linha_da_005():
+    """Q.9e5: como a prancha 005 (pelo nome do nível, `saida_folha.tipo_de_linha_do_nivel`): estaca em planta e cabeça
+    embutida tracejadas; eixos (cruz em planta e eixo no corte) em traço-ponto; estaca abaixo do bloco contínua."""
+    from estructo.desenho import saida_folha as sf
+    nomes = dict(bd.NIVEIS)
+    assert sf.tipo_de_linha_do_nivel(nomes[bd.N_ESTACA]) == "DASHED"
+    assert sf.tipo_de_linha_do_nivel(nomes[bd.N_CABECA]) == "DASHED"
+    assert sf.tipo_de_linha_do_nivel(nomes[bd.N_EIXO_CORTE]) == "DASHDOT"
+    assert sf.tipo_de_linha_do_nivel(nomes[bd.N_EIXO]) == "DASHDOT"
+    assert sf.tipo_de_linha_do_nivel(nomes[bd.N_ESTACA_CORTE]) is None
+    assert sf.categoria_do_nivel(nomes[bd.N_CABECA]) == sf.categoria_do_nivel(nomes[bd.N_EIXO_CORTE]) == "indicacao"
+    _b, doc = _doc()
+    ms = list(sf.dxf_da_vista(doc).modelspace())
+    tipos = {e.dxf.get("linetype", "BYLAYER") for e in ms if e.dxf.layer == "INDICACAO" and e.dxftype() == "LWPOLYLINE"}
+    assert "DASHED" in tipos
+    eixos = [e for e in ms if e.dxf.layer == "INDICACAO" and e.dxftype() == "LINE" and e.dxf.get("linetype") == "DASHDOT"]
+    assert len(eixos) == 2 * 4 + 2 * 2                                      # cruz em planta e eixo no corte
 
 
 def test_lastro_sob_o_corte():

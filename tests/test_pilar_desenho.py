@@ -119,7 +119,7 @@ def test_exporta_dxf():
 
 
 def test_estribo_alto_nao_cobre_a_secao():
-    """Pilar 20 × 40 (estribo 15 × 35, alto: a chamada vai em pé, do lado de fora): lance baixo de 1 m (o estribo vai
+    """Pilar 20 × 40 (estribo 15 × 35; a chamada vai embaixo, em duas linhas, desde 15/11/2026): lance baixo de 1 m (o estribo vai
     ao lado da seção) e lance de 3 m (embaixo dela). Em nenhum dos dois a caixa do estribo com a chamada encosta na
     seção com o texto "4 Nk ø 12.5" das longitudinais (achado do Emitir no edifício-modelo)."""
     from estructo.desenho.ferro_desenho import FORMATO_ESCRITORIO as FE
@@ -157,8 +157,13 @@ def test_estribo_alto_nao_cobre_a_secao():
         cx = (min(p[0] for p in est.pontos), min(p[1] for p in est.pontos),
               max(p[0] for p in est.pontos), max(p[1] for p in est.pontos))
         cham = texto_chamada(est, formato=FE)
-        t = next(t for t in representacao(est, 50, formato=FE).textos if t.texto == cham)
-        assert not cruza(secao, junta(cx, caixa_texto(t, True))), la.nivel
+        # a chamada vai embaixo do croqui em duas linhas (pedido de 15/11/2026, D-355): as duas entram na caixa
+        partes = [t for t in representacao(est, 50, formato=FE).textos if t.texto in cham and t.angulo == 0.0]
+        assert len(partes) == 2 and " ".join(t.texto for t in partes) == cham
+        caixa = cx
+        for t in partes:
+            caixa = junta(caixa, caixa_texto(t, True))
+        assert not cruza(secao, caixa), la.nivel
 
 
 def test_grampos_desenhados_e_na_tabela():

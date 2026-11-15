@@ -145,6 +145,65 @@ class ArranjoPoligonal:
         return out
 
 
+@dataclass(frozen=True)
+class ArranjoCircular:
+    """U.10b2l: seção circular de diâmetro `diametro` (m), `n` barras de uma bitola igualmente espaçadas num círculo de
+    raio D/2 − (c + φt + φℓ/2), a primeira no eixo +x (18.4.2.2: no mínimo seis barras no perímetro)."""
+    bitola_mm: float
+    n: int
+    diametro: float
+
+    @property
+    def n_barras(self) -> int:
+        return self.n
+
+    @property
+    def bitola_max_mm(self) -> float:
+        return self.bitola_mm
+
+    @property
+    def bitola_min_mm(self) -> float:
+        return self.bitola_mm
+
+    @property
+    def area(self) -> float:
+        return self.n * math.pi * mm_para_m(self.bitola_mm) ** 2 / 4.0
+
+    def descricao(self) -> str:
+        return f"{self.n} φ {self.bitola_mm:g}".replace(".", ",")
+
+    def raio(self, *, cobrimento: float, estribo_mm: float) -> float:
+        return self.diametro / 2.0 - cobrimento - mm_para_m(estribo_mm) - mm_para_m(self.bitola_mm) / 2.0
+
+    def barras(self, secao, *, cobrimento: float, estribo_mm: float, aco=None):
+        from estructo.concreto.secao import Barra
+        r = self.raio(cobrimento=cobrimento, estribo_mm=estribo_mm)
+        kw = {} if aco is None else {"aco": aco}
+        return [Barra(r * math.cos(2.0 * math.pi * k / self.n), r * math.sin(2.0 * math.pi * k / self.n),
+                      self.bitola_mm, **kw) for k in range(self.n)]
+
+
+def catalogo_circular(diametro: float, *, bitolas, cobrimento: float = 0.03, estribo_mm: float = 5.0,
+                      dmax_agregado_mm: float = 19.0) -> list[ArranjoCircular]:
+    """Arranjos da seção circular que cabem, em ordem de peso (18.4.2.2): n ≥ 6; distância entre eixos de vizinhas
+    (corda 2r·sen(π/n)) ≤ mín(2·D; 400 mm), com bmín = D; espaço livre entre barras ≥ máx(20 mm; φ; 1,2·dmáx).
+    Empate de área: menos barras, depois bitola maior."""
+    out = []
+    lim = min(2.0 * diametro * 1000.0, 400.0)
+    for phi in sorted(bitolas):
+        r = ArranjoCircular(phi, 6, diametro).raio(cobrimento=cobrimento, estribo_mm=estribo_mm)
+        if r <= 0.0:
+            continue
+        livre = max(20.0, phi, 1.2 * dmax_agregado_mm)
+        n = 6
+        while 2.0 * r * math.sin(math.pi / n) * 1000.0 > lim + 1e-9:
+            n += 1
+        while 2.0 * r * math.sin(math.pi / n) * 1000.0 - phi >= livre - 1e-9:
+            out.append(ArranjoCircular(phi, n, diametro))
+            n += 1
+    return sorted(out, key=lambda a: (round(a.area, 12), a.n_barras, -a.bitola_mm))
+
+
 def intermediarias_para(secao, bitola_mm: float, espacamento_mm: float, *, cobrimento: float,
                         estribo_mm: float) -> tuple[tuple[int, ...], ...]:
     """Menor número de intermediárias por aresta com distância entre eixos ≤ `espacamento_mm`."""
@@ -189,13 +248,14 @@ def catalogo_poligonal(secao, *, bitolas, cobrimento: float = 0.03, estribo_mm: 
 def menor_arranjo_poligonal(lance, esforcos, rotacao: float, *, bitolas, cobrimento: float = 0.03,
                             estribo_mm: float = 5.0, dmax_agregado_mm: float = 19.0, emenda_traspasse: bool = True,
                             fator_vertice: float = 1.25, gama_n: float = 1.0, torcao: dict | None = None,
-                            **kw_lance):
+                            catalogo=None, circular: bool = False, **kw_lance):
     """Arranjo de menor peso do `catalogo_poligonal` que passa no detalhamento (U.10a, com a D-301) e em todas as
     seções do lance com a 2ª ordem pelo método geral (`lance_metodo_geral`, U.10b2d), refeitas por arranjo (a lei
     M-1/r depende da armadura). `lance.secao` dá o concreto e o contorno; as barras dela são ignoradas.
     `gama_n` (13.2.3; D-300): envoltória de (a) N e Md,tot finais × γn e (b) a 2ª ordem com a entrada × γn, como no
     retângulo. `torcao` (U.10b2g): {combinação: (caixas, Asl de cada parte)}; as seções da combinação são verificadas
     com a Asl de torção descontada (`transversal_poligonal.secao_sem_torcao_poligonal`, 17.7.1.2), e o As,mín também.
+    `catalogo` (U.10b2l): outro catálogo (o `catalogo_circular`), com `circular=True` no detalhamento.
     Devolve `arranjos.Escolha`; SemArranjo se nenhum passa."""
     from dataclasses import replace
 
@@ -213,8 +273,8 @@ def menor_arranjo_poligonal(lance, esforcos, rotacao: float, *, bitolas, cobrime
     from estructo.pilares.verificacao import verificar_arranjo
 
     base = replace(lance.secao, barras=[])
-    cat = catalogo_poligonal(base, bitolas=bitolas, cobrimento=cobrimento, estribo_mm=estribo_mm,
-                             dmax_agregado_mm=dmax_agregado_mm)
+    cat = list(catalogo) if catalogo is not None else catalogo_poligonal(
+        base, bitolas=bitolas, cobrimento=cobrimento, estribo_mm=estribo_mm, dmax_agregado_mm=dmax_agregado_mm)
     if not cat:
         raise SemArranjo("nenhum arranjo cabe na seção")
 
@@ -238,7 +298,7 @@ def menor_arranjo_poligonal(lance, esforcos, rotacao: float, *, bitolas, cobrime
         la = replace(lance, secao=sec)
         det = verificar_arranjo(sec, [("Nd", nd, 0.0, 0.0)], dmax_agregado_mm=dmax_agregado_mm,
                                 emenda_traspasse=emenda_traspasse, cobrimento=cobrimento, estribo_mm=estribo_mm,
-                                aproveitamento=False, fator_vertice=fator_vertice)
+                                aproveitamento=False, fator_vertice=fator_vertice, circular=circular)
         falha = next((v for v in det if not v.ok), None)
         if falha is not None:
             recusados.append((arr, f"{falha.item}: {falha.porque}"))

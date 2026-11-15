@@ -78,6 +78,11 @@ def _materiais(edificio, muro, projeto) -> dict:
                 gamma_s=es._criterio(projeto, edificio, muro, "gama_s"))
 
 
+def _mm(phi: float) -> str:
+    """Ø em mm como na prancha: 6,3 e 10 (sem ",0")."""
+    return f"{float(phi):g}".replace(".", ",")
+
+
 def _area(barra: dict) -> float:
     return area_por_metro(barra["diameter"], barra["spacing"])
 
@@ -133,7 +138,8 @@ def dimensionar_muro(edificio, muro, projeto=None, drenagem_eficaz: bool | None 
         return ResultadoDimensionamento(erro=str(erro))
     avisos = tuple(f"{ROTULOS.get(p, p)}: nenhuma bitola disponível atende; ficou a maior (ver as verificações)"
                    for p in sorted(sem_opcao))
-    avisos += tuple(f"{ROTULOS[POSICOES[p]]}: Ø {env[p]['diameter']:g} mm fora das bitolas disponíveis do escritório"
+    avisos += tuple(f"{ROTULOS[POSICOES[p]]}: Ø {_mm(env[p]['diameter'])} mm fora das bitolas disponíveis do "
+                   "escritório"
                    for p in REINFORCEMENT_POSITIONS if env[p]["diameter"] not in disponiveis)
     return ResultadoDimensionamento(_arranjo_do_modelo(env), tuple(saida), avisos,
                                     hipoteses=es.hipoteses(muro, drenagem_eficaz))

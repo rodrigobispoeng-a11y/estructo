@@ -536,9 +536,6 @@ def corte_barras_fuste(segment, esforcos=None, fracao_curta=.5, passo=.01, n_bus
     s_l = s / (1. - fracao_curta)
     rho = _D.rho_min(fck, fyk, gc, gs)
     fu = es['fuste']
-    cargas = fu['cargas']
-    f_elu = fu['combinacoes']['ELU']['fatores']
-    f_frq = fu['combinacoes']['FREQUENTE']['fatores']
     d0 = _ES.d_fuste(segment, hb)
     al = decalagem_laje(d0)
     lb = lb_basico(phi_mm, fck, fyk, gc, gs, True)
@@ -562,7 +559,7 @@ def corte_barras_fuste(segment, esforcos=None, fracao_curta=.5, passo=.01, n_bus
 
     def _as_calc(yp):
         # item 8.50: com reaterro antes do travamento, a maior das duas fases
-        Ms = [_ES.esforcos_fuste_em(c_, yp, f_elu)[1] for c_ in (cargas, fu.get('cargas_travado')) if c_]
+        Ms = [vm[1] for vm in _ES.esforcos_fuste_combinacao(fu, yp, 'ELU')]
         M = max(Ms)
         if min(Ms) < -_TOL:
             return math.inf                   # face livre tracionada: não cortar (D-36)
@@ -612,13 +609,13 @@ def corte_barras_fuste(segment, esforcos=None, fracao_curta=.5, passo=.01, n_bus
 
     def cortante_ok(y):
         if y not in memo_v:
-            Vd = _D.gamma_n_balanco(t_de(y)) * abs(_ES.esforcos_fuste_em(cargas, y, f_elu)[0])
+            Vd = _D.gamma_n_balanco(t_de(y)) * max(abs(vm[0]) for vm in _ES.esforcos_fuste_combinacao(fu, y, 'ELU', False))
             memo_v[y] = not Vd > _D.vrd1_laje(_ES.d_fuste(segment, y), As_l, fck, gc)['VRd1'] + 1e-9
         return memo_v[y]
 
     def fissuracao_ok(y):
         if y not in memo_w:
-            Mf = _ES.esforcos_fuste_em(cargas, y, f_frq)[1]
+            Mf = max(vm[1] for vm in _ES.esforcos_fuste_combinacao(fu, y, 'FREQUENTE', False))
             ok = True
             if Mf > _TOL:
                 w = _D._fissuracao(Mf, 1., _ES.d_fuste(segment, y), t_de(y), bar_l, m)['wk']

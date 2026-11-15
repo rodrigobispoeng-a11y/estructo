@@ -58,8 +58,9 @@ TIPOLOGIAS_MURO = ("L-INT", "L-EXT")
 LADOS_ATERRO = ("Esquerdo", "Direito")
 EMENDAS_MURO = ("Contínua", "Arranque")
 TOL_SECAO = 1e-6           # m: a + t_base = B na divisa, como o `project.validate` do app
-# Ø nominais das barras (NBR 7480), mm
-BITOLAS_MURO = (5.0, 6.3, 8.0, 10.0, 12.5, 16.0, 20.0, 22.0, 25.0, 32.0, 40.0)
+# Ø nominais das barras CA-50 (NBR 7480), mm. P.6c5c: sem o fio Ø5 do CA-60, que o ferro do desenho do muro (CA-50,
+# `desenho.ferros.BITOLAS["50A"]`) não tem; o dimensionamento já não o escolhe (candidatas do app de 6,3 a 25)
+BITOLAS_MURO = (6.3, 8.0, 10.0, 12.5, 16.0, 20.0, 22.0, 25.0, 32.0, 40.0)
 
 
 def _novo_id() -> str:
@@ -723,7 +724,10 @@ def validar_arranjo(arr: ArranjoMuro, m: Muro | None = None, base: str = "arranj
         b = getattr(arr, f)
         if b is None and f == "dente":
             continue
-        if not isinstance(b, BarrasMuro) or b.diametro not in BITOLAS_MURO or not _positivo(b.espacamento):
+        if isinstance(b, BarrasMuro) and b.diametro == 5.0:
+            p.append(Problema(ERRO, f"{base}.{f}", f"{nome}: {f.replace('_', ' ')} com a bitola Ø5, que o muro "
+                                                            "(CA-50) não usa; a menor é Ø6,3."))
+        elif not isinstance(b, BarrasMuro) or b.diametro not in BITOLAS_MURO or not _positivo(b.espacamento):
             p.append(Problema(ERRO, f"{base}.{f}", f"{nome}: {f.replace('_', ' ')} com Ø da NBR 7480 e "
                                                             "espaçamento positivo."))
     if arr.emenda not in EMENDAS_MURO:

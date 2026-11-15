@@ -1198,6 +1198,11 @@ Dúvidas D-200 a D-219.
   - [ ] Q.9e Detalhe de blocos no formato da prancha de locação/armação de fundações que o Eng. Rodrigo mandou em
     15/11/2026 (privado/REF-PRANCHAS, fora do repositório), com as cores do PDF exatamente iguais; camadas, cores e
     folha comuns vêm do Emitir (PR #467), o desenho interno do bloco é desta frente
+    - [x] Q.9e2 Bloco sobre uma estaca (`fundacoes/blocos/uma_estaca.py`): N1 estribos horizontais pelo fendilhamento
+      T = 0,25·Nd·(1 − a/b) (Mörsch; NBR 6118, 21.2), N2 e N3 estribos verticais ø10 pelas medidas da prancha 005;
+      regras e hipóteses na D-250; teste com cálculo manual
+    - [ ] Q.9e3 Desenho do bloco sobre uma estaca no formato da prancha 005 (planta, corte A-A, chamadas)
+    - [ ] Q.9e1 Camadas, cores e títulos da prancha 005 no detalhe existente (depois do PR #467)
   - [ ] Q.9c Conferência com o modelo do escritório (fora do repositório), detalhe de blocos não retangulares e dos
     tirantes superior, de suspensão e de arranque
 - [ ] Q.10 Memorial do bloco com o método de cada número

@@ -96,6 +96,36 @@ class _Pilar:
             f.texto(N_COTA, f"{larg * 100:g}", (x0 + k * larg / 2, y0 + k * alt + self.x(1.8)))
             f.texto(N_COTA, f"{alt * 100:g}", (x0 - self.x(1.8), y0 + k * alt / 2), angulo=math.pi / 2)
 
+    def caixa_estribo(self, n_objetos: int) -> tuple:
+        """Caixa dos `n_objetos` últimos objetos (o estribo rebatido e as medidas dele) com a chamada que o ferro
+        ganha ao ser desenhado (`ferro_desenho.representacao`): no estribo alto ela vai em pé, do lado de fora."""
+        from estructo.desenho.ferro_desenho import representacao, texto_chamada
+        grupo = self.f.objetos[-n_objetos:]
+        x0, y0, x1, y1 = self.f.caixa(grupo)
+        for o in grupo:
+            if o.ferro is None:
+                continue
+            cham = texto_chamada(o.ferro, formato=FORMATO_ESCRITORIO)
+            for t in representacao(o.ferro, self.mm * 1000.0, formato=FORMATO_ESCRITORIO).textos:
+                if t.texto != cham:
+                    continue
+                w = len(t.texto) * sd.LARGURA_LETRA * t.altura_texto * self.mm
+                h = t.altura_texto * self.mm
+                c, sn = math.cos(t.angulo), math.sin(t.angulo)
+                px, py = t.pontos[0]
+                for u in (-w / 2, w / 2):
+                    for v in (0.0, h):
+                        qx, qy = px + c * u - sn * v, py + sn * u + c * v
+                        x0, y0, x1, y1 = min(x0, qx), min(y0, qy), max(x1, qx), max(y1, qy)
+        return x0, y0, x1, y1
+
+    def mover(self, n_objetos: int, dx: float, dy: float) -> None:
+        for o in self.f.objetos[-n_objetos:]:
+            if o.ferro is not None:
+                o.ferro.pontos = [(px + dx, py + dy) for px, py in o.ferro.pontos]
+            elif o.anotacao is not None:
+                o.anotacao.pontos = [(px + dx, py + dy) for px, py in o.anotacao.pontos]
+
     # ------------------------------------------------------------------ níveis e elevação (1:50)
     def nivel(self, nome: str, y: float, x1: float) -> None:
         f, xn = self.f, self.x(X_NIVEL_MM)
@@ -188,15 +218,19 @@ def documento(nome: str, lances, arm, *, nivel_base: str, cobrimento: float, aco
         k = K_SECAO
         y_sec = la.cota_topo - x(8.0) - la.h * k
         caixa = d.secao(la, p_long, 0.0, y_sec, cobrimento, nx, ny)
-        alt_est = (la.h - 2 * cobrimento) * k
-        y_est = caixa[1] - x(5.0) - alt_est
-        x_est = 0.0
-        if y_est < la.cota_base + x(4.0):
-            x_est, y_est = caixa[2] + x(10.0), y_sec
         # uma faixa por lance, como na prancha (D-311): a quantidade inclui os estribos adensados do traspasse
         # (9.5.2.4), escritos ao lado da faixa, no pé do lance
         faixa = [(xf, la.cota_base), (xf, topo), la.s_estribo, q_est]
-        d.estribo(la, p_est, x_est, y_est, cobrimento, faixa, q_est, aco_t)
+        n0 = len(f.objetos)
+        d.estribo(la, p_est, 0.0, 0.0, cobrimento, faixa, q_est, aco_t)
+        n_est = len(f.objetos) - n0
+        # o estribo rebatido embaixo da seção, com a chamada; se não cabe no lance, ao lado dela
+        ex0, ey0, _ex1, ey1 = d.caixa_estribo(n_est)
+        dy = caixa[1] - x(2.0) - ey1
+        if ey0 + dy >= la.cota_base + x(2.0):
+            d.mover(n_est, -ex0, dy)
+        else:
+            d.mover(n_est, caixa[2] + x(4.0) - ex0, caixa[3] - ey1)
         e = emendas.get(la.nivel)
         if e is not None:
             f.texto(N_COTA, f"{e.estribos} c/{texto_bitola(e.s_emenda_cm)} no traspasse",

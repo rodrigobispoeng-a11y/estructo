@@ -14,6 +14,8 @@ da D-311 (Eng. Rodrigo, 15/11/2026: desenho idêntico à prancha), o arranque s�
   "4 N1 ø 10", "4 N3 ø 10" e "4 N4 ø 10", gancho 20 e embutimento 35 do arranque, o adensamento "8 c/6.7 no
   traspasse", as medidas internas do estribo 25 e 9 e as escalas 1:25 e 1:50.
 """
+import math
+
 import pytest
 
 from estructo.aplicacoes import pilar_desenho as pdz
@@ -114,3 +116,46 @@ def test_exporta_dxf():
     dxf, _rel = dx.exportar(doc)
     textos = [e.dxf.text for e in dxf.modelspace() if e.dxftype() == "TEXT"]
     assert "4 N1 ø 10 C=430" in textos and "P39 Lances 1 - 3" in textos and "28 N2 C/12" in textos
+
+
+def test_estribo_alto_nao_cobre_a_secao():
+    """Pilar 20 × 40 (estribo 15 × 35, alto: a chamada vai em pé, do lado de fora): lance baixo de 1 m (o estribo vai
+    ao lado da seção) e lance de 3 m (embaixo dela). Em nenhum dos dois a caixa do estribo com a chamada encosta na
+    seção com o texto "4 Nk ø 12.5" das longitudinais (achado do Emitir no edifício-modelo)."""
+    from estructo.desenho.ferro_desenho import FORMATO_ESCRITORIO as FE
+    from estructo.desenho.ferro_desenho import representacao, texto_chamada
+    ls = [ar.LanceArmacao("TER", 0.0, 1.0, 0.20, 0.40, 4, 12.5, 5.0, 0.15),
+          ar.LanceArmacao("COB", 1.0, 4.0, 0.20, 0.40, 4, 12.5, 5.0, 0.15)]
+    arm = ar.armar_pilar(ls, fck=25.0, cobrimento=0.025, prolongamento_topo=0.80, embutimento_arranque=0.35)
+    doc = pdz.documento("P1", ls, arm, nivel_base="FUN", cobrimento=0.025)
+    mm = 0.05
+
+    def caixa_texto(t, centro_base):
+        w, h = len(t.texto) * 0.8 * t.altura_texto * mm, t.altura_texto * mm
+        c, s = math.cos(t.angulo), math.sin(t.angulo)
+        px, py = t.pontos[0]
+        us = (-w / 2, w / 2) if centro_base else (0.0, w)
+        pts = [(px + c * u - s * v, py + s * u + c * v) for u in us for v in (0.0, h)]
+        return min(p[0] for p in pts), min(p[1] for p in pts), max(p[0] for p in pts), max(p[1] for p in pts)
+
+    def junta(a, b):
+        return min(a[0], b[0]), min(a[1], b[1]), max(a[2], b[2]), max(a[3], b[3])
+
+    def cruza(a, b):
+        return a[0] < b[2] and b[0] < a[2] and a[1] < b[3] and b[1] < a[3]
+
+    for la in ls:
+        rotulo = next(o.anotacao for o in doc.objetos if o.anotacao is not None and o.anotacao.texto.startswith("4 N")
+                      and o.anotacao.pontos[0][1] > la.cota_base - 1.0 and o.anotacao.pontos[0][1] < la.cota_topo)
+        forma = [o.primitiva for o in doc.objetos if o.nivel == pdz.N_FORMA and o.primitiva is not None
+                 and la.cota_base - 1.0 < o.primitiva.pontos[0][1] < la.cota_topo]
+        xs = [p[0] for pr in forma for p in pr.pontos]
+        ys = [p[1] for pr in forma for p in pr.pontos]
+        secao = junta((min(xs), min(ys), max(xs), max(ys)), caixa_texto(rotulo, False))
+        est = next(o.ferro for o in doc.objetos if o.ferro is not None and o.ferro.tipo == "estribo"
+                   and o.ferro.faixa[0][1] == pytest.approx(la.cota_base))
+        cx = (min(p[0] for p in est.pontos), min(p[1] for p in est.pontos),
+              max(p[0] for p in est.pontos), max(p[1] for p in est.pontos))
+        cham = texto_chamada(est, formato=FE)
+        t = next(t for t in representacao(est, 50, formato=FE).textos if t.texto == cham)
+        assert not cruza(secao, junta(cx, caixa_texto(t, True))), la.nivel

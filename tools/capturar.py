@@ -803,8 +803,9 @@ def criar(nome: str):
             ls = [arp.LanceArmacao("TER", 0.0, 3.0, 0.30, 0.60, 4, 16.0, 5.0, 0.12),
                   arp.LanceArmacao("COB", 3.0, 6.0, 0.25, 0.55, 4, 16.0, 5.0, 0.12)]
             inclinacao = 1.0 / 6.0
+        junto = os.environ.get("ESTRUCTO_CENA_PILAR") != "arranque_separado"     # U.13e3f (D-317)
         arm = arp.armar_pilar(ls, fck=25.0, cobrimento=0.025, prolongamento_topo=0.80, embutimento_arranque=0.35,
-                              engarrafamento_inclinacao=inclinacao)
+                              engarrafamento_inclinacao=inclinacao, arranque_junto=junto)
         ed = JanelaDocumentoProjeto(pdz.documento("P39", ls, arm, nivel_base="SUB", cobrimento=0.025,
                                                   embutimento_arranque=0.35))
         ed.resize(1000, 1300)

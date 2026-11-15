@@ -1541,7 +1541,8 @@ Começa com esforços digitados. Dúvidas D-220 a D-239 e D-300 a D-319. Exemplo
     arranjo poligonal e os retângulos de `transversal_poligonal`) (4 testes; `docs/capturas/U.13e3e2-pilar-em-L.png` e
     `-em-U.png`; o 3D da L e da U fica com a frente do editor, recusado até lá)
   - [x] U.13e3f Arranque junto ou separado do primeiro lance (critério `pilares_juntar_arranque`, como o do TQS-Pilar;
-    padrão do escritório: junto), na armação, no desenho e no pilar do modelo (D-317; 3 testes; 3D recusa o separado)
+    padrão do escritório: junto), na armação e no desenho (D-317; 3 testes; 3D recusa o separado; a leitura do
+    critério no `montar_pilares` entra depois do PR do Emitir; `docs/capturas/U.13e3f-arranque-separado.png`)
   - [ ] U.13e3g Estribos suplementares fechados no lugar dos grampos (opção): parado na D-318, sem modelo do
     escritório; os grampos seguem
 - [ ] U.14 Edição de armadura do pilar: arranjo na seção com verificação na hora, ferramentas de lâminas e faixas

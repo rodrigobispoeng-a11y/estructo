@@ -88,7 +88,7 @@ def test_arranque_separado_do_primeiro_lance():
     Arranque: 20 + 60 + 40 (traspasse φ10 comprimida, o mesmo dos outros lances) = 120 cm, 4 barras.
     Longitudinais: L1 300 + 40 = 340 (agora começa no nível de baixo), L2 340 e L3 300 + 40 de prolongamento = 340 →
     uma posição só com 12 barras.
-    Emenda no pé de L1 como nos outros lances (40 cm, 4 ramos, s = 40/3/1 = 6,7, 8 estribos):
+    Emenda no pé de L1 como nos outros lances (40 cm, 4 ramos, s = 40/3/2 = 6,7, 8 estribos):
     estribos L1 8 + ⌈260/12⌉ = 22 → 30; L2 30; L3 8 + ⌈300/12⌉ = 25 → 33. Total 93.
     Na faixa constante (D-356), só ⌈altura/s⌉: 25 + 25 + ⌈340/12⌉ = 29 → 79, sem estribos na emenda."""
     ls = [ar.LanceArmacao("L1", 0.0, 3.0, 0.30, 0.14, 4, 10.0, 5.0, 0.12),

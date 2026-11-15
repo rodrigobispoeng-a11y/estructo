@@ -105,12 +105,14 @@ def uniformizar(lances, criterio_de, redimensionar) -> dict:
             if m is None and x.bitola_max_mm != s.bitola_max_mm:
                 m = f"uniformização entre lances: bitola diferente de φ{_fmt(s.bitola_max_mm)} do lance de cima"
             return m
-        a_pre = _arr(atual)
-        r = redimensionar(chaves[i], suave) if suave(a_pre) is not None else atual
-        if _ok(r) and _arr(r).area <= tol[i] * a_pre.area + 1e-12:
+        a_atual = _arr(atual)
+        r = redimensionar(chaves[i], suave) if suave(a_atual) is not None else atual
+        if _ok(r) and _arr(r).area <= tol[i] * a_atual.area + 1e-12:
             final[i] = r
-        elif cond(a_pre) is not None:                 # a pré-seleção não serve: a mais leve que atende
-            final[i] = redimensionar(chaves[i], cond)
+        elif cond(a_atual) is not None:               # o arranjo atual não serve: o mais leve que atende
+            forcado = redimensionar(chaves[i], cond)
+            if _ok(forcado):                          # sem arranjo que atenda, fica o atual (a regra decide depois)
+                final[i] = forcado
     # --- regra do Eng. Rodrigo: de cima para baixo, por último ------------------------------------------------------
     for i in range(1, len(chaves)):
         if not criterio_de(chaves[i]).superior_nao_excede:
@@ -121,9 +123,9 @@ def uniformizar(lances, criterio_de, redimensionar) -> dict:
         s = _arr(cima)
 
         def regra(x, s=s):
-            if x.bitola_max_mm < s.bitola_max_mm:
-                return (f"uniformização entre lances: φ{_fmt(x.bitola_max_mm)} menor que φ{_fmt(s.bitola_max_mm)} "
-                        "do lance de cima")
+            if x.bitola_max_mm < s.bitola_max_mm or x.bitola_min_mm < s.bitola_min_mm:   # bitolas mistas também
+                return (f"uniformização entre lances: φ{_fmt(x.bitola_min_mm)}–{_fmt(x.bitola_max_mm)} menor que "
+                        f"φ{_fmt(s.bitola_min_mm)}–{_fmt(s.bitola_max_mm)} do lance de cima")
             if x.n_barras < s.n_barras:
                 return f"uniformização entre lances: {x.n_barras} barras < {s.n_barras} do lance de cima"
             return None

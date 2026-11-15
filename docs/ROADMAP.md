@@ -1201,7 +1201,8 @@ Dúvidas D-200 a D-219.
     - [x] Q.9e2 Bloco sobre uma estaca (`fundacoes/blocos/uma_estaca.py`): N1 estribos horizontais pelo fendilhamento
       T = 0,25·Nd·(1 − a/b) (Mörsch; NBR 6118, 21.2), N2 e N3 estribos verticais ø10 pelas medidas da prancha 005;
       regras e hipóteses na D-250; teste com cálculo manual
-    - [ ] Q.9e3 Desenho do bloco sobre uma estaca no formato da prancha 005 (planta, corte A-A, chamadas)
+    - [x] Q.9e3 Desenho do bloco sobre uma estaca no formato da prancha 005 (planta, cortes A-A e B-B, dobras,
+      chamadas), `aplicacoes/bloco_uma_estaca_desenho.py`; captura em docs/capturas/Q.9e3-bloco-uma-estaca.png
     - [ ] Q.9e1 Camadas, cores e títulos da prancha 005 no detalhe existente (depois do PR #467)
   - [ ] Q.9c Conferência com o modelo do escritório (fora do repositório), detalhe de blocos não retangulares e dos
     tirantes superior, de suspensão e de arranque

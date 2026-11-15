@@ -706,7 +706,7 @@ AJUDA_FUNDACAO_MURO = ("Solo de fundação, para a estabilidade do muro (P.6c8):
 AJUDA_ATERRO_MURO = ("Para a estabilidade e o dimensionamento do muro (P.6c8, motor do MuroCalc): <b>β</b> do "
                      "terrapleno (0 = horizontal; até o φ' do aterro); <b>solo à frente</b>, do fundo da base, com os "
                      "parâmetros do aterro; <b>passivo</b> desse solo no deslizamento (reduzido por 2,0); "
-                     "<b>drenagem eficaz</b>: sem ela o aterro é calculado saturado (D-279, conservador); "
+                     "<b>drenagem eficaz</b> (padrão Sim, D-279): sem ela o aterro é calculado saturado; "
                      "<b>camadas</b> do aterro, de cima para baixo (vazio = homogêneo).")
 METODO_DO_EDIFICIO = ""      # o "Do edifício" da escolha do método (None no domínio)
 # P.6c7b: etapas construtivas (D-193 item 5); a tabela abre no botão "Etapas…" (estructo_ui/janelas/etapas_muro.py)

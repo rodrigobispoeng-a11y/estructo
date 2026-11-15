@@ -67,7 +67,7 @@ def test_arranjo_e_envoltoria_das_etapas():
 
 def test_sem_drenagem_pede_mais_armadura():
     """D-279: aterro saturado aumenta o empuxo no fuste e a armadura da face do aterro."""
-    ed, m = _caso(gama_sat=20.0)
+    ed, m = _caso(gama_sat=20.0, drenagem_eficaz=False)
     seco = dm.dimensionar_muro(ed, m, drenagem_eficaz=True).arranjo.fuste_aterro
     sat = dm.dimensionar_muro(ed, m).arranjo.fuste_aterro
     assert area_por_metro(sat.diametro, sat.espacamento) > area_por_metro(seco.diametro, seco.espacamento)

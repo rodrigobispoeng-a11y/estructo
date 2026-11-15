@@ -12,10 +12,10 @@ para cima, origem na aresta inferior da base do lado sem aterro):
   Sem os dois o muro não é verificado (a regra do P.6c7: o modelo não tem padrão para eles);
 - critérios do Estructo: γ do concreto armado, FS mínimos ao tombamento e ao deslizamento e e/B máximo.
 
-Drenagem (D-279, hipótese conservadora até a decisão do Eng. Rodrigo): o campo `drenagem_eficaz` do muro (P.6c8c)
-nasce False, SEM drenagem eficaz: o motor satura o aterro (NA = h_solo, regra D-13 do MuroCalc,
-`empuxo.na_de_calculo`), com empuxo da água e subpressão. Marcado (ou `drenagem_eficaz=True` na chamada), liga a
-drenagem do trecho novo do app (`new_drainage`: dreno no tardoz, barbacãs e dreno de fundo) e vale o NA da etapa.
+Drenagem (D-279, decisão do Eng. Rodrigo de 15/11/2026: o escritório sempre detalha a drenagem nos muros de arrimo):
+o campo `drenagem_eficaz` do muro (P.6c8c) nasce True e liga a drenagem do trecho novo do app (`new_drainage`: dreno
+no tardoz, barbacãs e dreno de fundo); vale o NA da etapa. Desmarcado (ou `drenagem_eficaz=False` na chamada), o motor
+satura o aterro (NA = h_solo, regra D-13 do MuroCalc, `empuxo.na_de_calculo`), com empuxo da água e subpressão.
 
 Aterro e frente (P.6c8c): β do muro (`inclinacao_aterro`, graus no app), solo à frente (`solo_frente`, o `h_front`,
 com o γ natural do aterro e o menor φ' entre o aterro e o solo de fundação, hipótese conservadora; o app usa o aterro
@@ -33,10 +33,10 @@ from estructo.fundacoes.muros.motor import estabilidade as me
 from estructo.fundacoes.muros.motor import trecho as mt
 
 ATENDE, NAO_ATENDE, NAO_VERIFICADO = me.ATENDE, me.NAO_ATENDE, me.NAO_VERIFICADO
-SEM_DRENAGEM = ("sem drenagem eficaz (D-279, conservadora): aterro saturado até a superfície, com empuxo da água e "
-                "subpressão na base")
+SEM_DRENAGEM = ("sem drenagem eficaz (desmarcada no muro; D-279): aterro saturado até a superfície, com empuxo da "
+                "água e subpressão na base")
 COM_DRENAGEM = "drenagem eficaz (dreno no tardoz, barbacãs e dreno de fundo): vale o NA da etapa"
-HIPOTESES = (SEM_DRENAGEM,
+HIPOTESES = (COM_DRENAGEM,
              "solo à frente com o γ natural do aterro, sem água, e o menor φ' entre aterro e fundação no passivo",
              "muro isolado em balanço (o travamento pela laje só vale no muro integrado)",
              "coesão c' desprezada no empuxo ativo e sem o método MEFP (item 8.74 do MuroCalc, por critério no app)",
@@ -136,8 +136,8 @@ def camadas_da_etapa(edificio, muro, aterro: float, projeto=None) -> list[dict]:
 
 def trecho_do_muro(edificio, muro, etapa, projeto=None, drenagem_eficaz: bool | None = None) -> dict:
     """O trecho do MuroCalc do `muro` na `etapa` (`modelo.muros.EtapaMuro` já resolvida), validado. ValueError sem
-    σadm ou φ' da base, ou com a seção ou o solo fora das regras do app. Sem `drenagem_eficaz` (padrão, D-279) os
-    drenos do trecho ficam desligados e o motor satura o aterro; None = o `drenagem_eficaz` do muro (P.6c8c)."""
+    σadm ou φ' da base, ou com a seção ou o solo fora das regras do app. `drenagem_eficaz` False desliga os drenos do
+    trecho e o motor satura o aterro; None = o `drenagem_eficaz` do muro (P.6c8c; padrão True, D-279)."""
     from estructo.modelo import muros as mu
     nome = muro.nome or "Muro"
     if muro.tensao_admissivel is None or muro.atrito_base is None:

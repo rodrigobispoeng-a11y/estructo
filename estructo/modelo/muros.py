@@ -36,7 +36,8 @@ estabilidade do P.6c8, sem padrão no edifício (None = a informar; o P.6c8 recu
 Aterro, frente e drenagem (P.6c8c, o resto do trecho do MuroCalc): `inclinacao_aterro` β (rad, terrapleno inclinado,
 0 ≤ β ≤ φ' do aterro), `solo_frente` (m, altura do solo à frente, do fundo da base, o `h_front` do app; os parâmetros
 dele são os do aterro, como o app no modo σadm), `passivo` (o passivo desse solo entra no deslizamento) e
-`drenagem_eficaz` (D-279: False, o padrão conservador, satura o aterro; True vale o NA informado).
+`drenagem_eficaz` (D-279, decisão do Eng. Rodrigo de 15/11/2026: True, o padrão, porque o escritório sempre detalha
+dreno no tardoz, barbacãs e dreno de fundo nos muros de arrimo, e vale o NA informado; False satura o aterro).
 Etapas construtivas (P.6c7b, D-193 item 5; contrato com a frente de Análise, S.7g): `etapas` (lista de `EtapaMuro`).
 Por padrão a laje trava o topo do muro; o engenheiro marca a etapa em que ela ainda não trava (cortina em balanço
 antes da laje), e a Análise calcula cada etapa não travada com o muro em balanço e usa a envoltória. Lista vazia vale
@@ -169,7 +170,7 @@ class Muro:
     inclinacao_aterro: float = 0.0      # rad: β do terrapleno (0 = horizontal); 0 ≤ β ≤ φ' (Rankine/Coulomb, Das cap. 7)
     solo_frente: float = 0.0            # m: altura do solo à frente da base, do fundo da base (o `h_front` do app)
     passivo: bool = False               # empuxo passivo do solo à frente no deslizamento (reduzido por 2,0, D-31 do app)
-    drenagem_eficaz: bool = False       # D-279: False = aterro saturado (conservador); True = vale o NA informado
+    drenagem_eficaz: bool = True        # D-279 (15/11/2026): o padrão do escritório; False = aterro saturado
     camadas: list[CamadaAterro] = field(default_factory=list)   # P.6c8c2: [] = aterro homogêneo (o empuxo efetivo)
     etapas: list[EtapaMuro] = field(default_factory=list)   # P.6c7b: [] = uma etapa única, travada
     # P.6c7d (pedido de 13/11/2026 11h59): níveis do topo do fuste e do fundo da base (cota de assentamento, sem o dente;

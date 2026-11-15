@@ -775,13 +775,15 @@ dos apps da família como referência de aceite. Só DXF até o ADR da bibliotec
         esforços do pórtico global e das etapas (`integrado.esforcos_globais_do_muro`, combinações do gerador)
       - [x] P.6c9b2 Janela "Calcular muro" e Central com o muro integrado: origem dos esforços, estabilidade do S.7f
         por combinação e o arranjo do global no detalhamento
-    - [ ] P.6c9c Muro não integrado: as cargas das peças apoiadas (S.7e2, `cargas_no_muro_isolado`) no cálculo isolado
+    - [x] P.6c9c Muro não integrado: as cargas das peças apoiadas (S.7e2, `cargas_no_muro_isolado`) no cálculo isolado
       (carga no topo do fuste: N, H e M por metro, na estabilidade e no dimensionamento)
       - [x] P.6c9c1 Cargas por metro no topo do muro isolado, por caso (`fundacoes.muros.cargas_topo`): média para a
         estabilidade e pico com espraiamento a 45° para a estrutura, com o momento de excentricidade (D-381)
-      - [ ] P.6c9c2 Motor: carga no topo do fuste na estabilidade (N e M por grupo, permanente e variável)
-      - [ ] P.6c9c3 Motor: carga no topo no fuste e na base (esforços e dimensionamento) e na Central
+      - [x] P.6c9c2 Motor: carga no topo do fuste na estabilidade (N e M por grupo, permanente e variável)
+      - [x] P.6c9c3 Motor: carga no topo no fuste e na base (esforços e dimensionamento) e na Central
   - [x] P.6c5 Aplicação Muro no editor, aberta pelo muro escolhido (Armaduras › Editor › Muro), com reconciliação quando
+    - [ ] P.6c9d Fuste do muro não integrado com tração das peças apoiadas no topo (N < 0): flexotração em vez do
+      aviso do P.6c9c3; limitar as combinações por família de carga no topo (2^n casos na base e na σ)
     o modelo muda; ao editar à mão o eixo de um ferro do muro, zerar o `Ferro.comprimento_cm` declarado; avisar no
     muro (ou tirar da escolha) a bitola Ø5, que o desenho recusa; desafogar leques e cotas na zona da base (revisão do P.6c4).
     Depende do P.6c8 (e do P.6c9 no muro integrado): o arranjo do documento é o resultado do dimensionamento (D-270), não um dado do usuário

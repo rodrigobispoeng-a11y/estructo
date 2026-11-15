@@ -75,8 +75,17 @@ def calcular_muro(projeto, edificio, muro, drenagem_eficaz: bool | None = None) 
             return ResultadoMuro(es.ResultadoEstabilidade(erro=str(erro)), dm.ResultadoDimensionamento(erro=str(erro)),
                                  GLOBAL)
         return ResultadoMuro(est, dm.dimensionar_muro(edificio, muro, projeto, esforcos_globais=porcomb), GLOBAL)
-    return ResultadoMuro(es.verificar_muro(edificio, muro, projeto, drenagem_eficaz),
-                         dm.dimensionar_muro(edificio, muro, projeto, drenagem_eficaz))
+    # P.6c9c (D-381): as peças apoiadas no topo do muro não integrado (pórtico e lajes) entram no cálculo isolado
+    topo = None
+    if projeto is not None:
+        from estructo.fundacoes.muros import cargas_topo as ctp
+        try:
+            topo = ctp.para_o_motor(ctp.cargas_no_topo(projeto, edificio, muro)) or None
+        except ValueError as erro:
+            msg = f"{muro.nome}: as cargas das peças apoiadas no topo não saem do modelo ({erro})"
+            return ResultadoMuro(es.ResultadoEstabilidade(erro=msg), dm.ResultadoDimensionamento(erro=msg))
+    return ResultadoMuro(es.verificar_muro(edificio, muro, projeto, drenagem_eficaz, topo),
+                         dm.dimensionar_muro(edificio, muro, projeto, drenagem_eficaz, cargas_topo=topo))
 
 
 def calcular_muros(projeto, edificio) -> dict:

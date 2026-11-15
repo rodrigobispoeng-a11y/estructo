@@ -134,7 +134,8 @@ def camadas_da_etapa(edificio, muro, aterro: float, projeto=None) -> list[dict]:
     return saida
 
 
-def trecho_do_muro(edificio, muro, etapa, projeto=None, drenagem_eficaz: bool | None = None) -> dict:
+def trecho_do_muro(edificio, muro, etapa, projeto=None, drenagem_eficaz: bool | None = None,
+                   cargas_topo=None) -> dict:
     """O trecho do MuroCalc do `muro` na `etapa` (`modelo.muros.EtapaMuro` já resolvida), validado. ValueError sem
     σadm ou φ' da base, ou com a seção ou o solo fora das regras do app. `drenagem_eficaz` False desliga os drenos do
     trecho e o motor satura o aterro; None = o `drenagem_eficaz` do muro (P.6c8c; padrão True, D-279)."""
@@ -172,17 +173,29 @@ def trecho_do_muro(edificio, muro, etapa, projeto=None, drenagem_eficaz: bool | 
     s["criteria"].update(method=ef.metodo, fs_overturning=_criterio(projeto, edificio, muro, "muros_fs_tombamento"),
                          fs_sliding=_criterio(projeto, edificio, muro, "muros_fs_deslizamento"),
                          e_max_ratio=_criterio(projeto, edificio, muro, "muros_e_max"))
-    return mt.validar_trecho(s)
+    s = mt.validar_trecho(s)
+    if cargas_topo:                    # P.6c9c: peças apoiadas no topo do muro não integrado (`cargas_topo.para_o_motor`)
+        s["cargas_topo"] = [dict(c) for c in cargas_topo]
+    return s
 
 
-def verificar_muro(edificio, muro, projeto=None, drenagem_eficaz: bool | None = None) -> ResultadoEstabilidade:
+CARGAS_TOPO = ("peças apoiadas no topo do muro (muro não integrado, S.7e2/D-360): carga por metro com espraiamento a "
+               "45° até o engaste do fuste (D-381), só na última etapa; a média na estabilidade (permanente sempre, "
+               "variável só onde desfavorece) e o pico no fuste e na base, com o binário da excentricidade")
+
+
+def verificar_muro(edificio, muro, projeto=None, drenagem_eficaz: bool | None = None,
+                   cargas_topo=None) -> ResultadoEstabilidade:
     """Os 4 checks do motor em cada etapa construtiva (`modelo.muros.etapas_efetivas`); erro de dado no
-    `ResultadoEstabilidade.erro`, sem exceção. `drenagem_eficaz`: ver `trecho_do_muro` (D-279)."""
+    `ResultadoEstabilidade.erro`, sem exceção. `drenagem_eficaz`: ver `trecho_do_muro` (D-279). `cargas_topo`: as
+    peças apoiadas no topo (P.6c9c), só na última etapa (a obra pronta, onde elas existem)."""
     from estructo.modelo import muros as mu
     try:
         saida = []
-        for etapa in mu.etapas_efetivas(edificio, muro):
-            s = trecho_do_muro(edificio, muro, etapa, projeto, drenagem_eficaz)
+        etapas = mu.etapas_efetivas(edificio, muro)
+        for i, etapa in enumerate(etapas):
+            s = trecho_do_muro(edificio, muro, etapa, projeto, drenagem_eficaz,
+                               cargas_topo if i == len(etapas) - 1 else None)
             phi_base = math.degrees(float(muro.atrito_base))
             # passivo: o menor φ' entre o aterro e o solo de fundação (hipótese conservadora, P.6c8c; o app usa o do
             # aterro só no modo σadm, em que não conhece o solo de fundação)
@@ -191,4 +204,5 @@ def verificar_muro(edificio, muro, projeto=None, drenagem_eficaz: bool | None = 
             saida.append(EtapaVerificada(etapa.nome, tuple(r["checks"]), r["estado"], s))
     except ValueError as erro:
         return ResultadoEstabilidade(erro=str(erro))
-    return ResultadoEstabilidade(tuple(saida), hipoteses=hipoteses(muro, drenagem_eficaz))
+    return ResultadoEstabilidade(tuple(saida), hipoteses=hipoteses(muro, drenagem_eficaz)
+                                 + ((CARGAS_TOPO,) if cargas_topo else ()))

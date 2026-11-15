@@ -21,7 +21,7 @@ from dataclasses import dataclass
 
 from estructo.modelo import muros as mu
 
-__all__ = ["CargaTopo", "distribuir", "maximo", "minimo", "cargas_no_topo", "posicao_no_muro"]
+__all__ = ["CargaTopo", "distribuir", "maximo", "minimo", "cargas_no_topo", "posicao_no_muro", "para_o_motor"]
 
 
 @dataclass(frozen=True)
@@ -102,6 +102,25 @@ def _por_ponto(muro, cargas):
     return saida
 
 
+def _tem_apoio(projeto, edificio, muro) -> bool:
+    """Alguma peça apoiada no muro (vínculo "apoio_muro_isolado" dele no pórtico ou na grelha de alguma planta), sem
+    resolver nada."""
+    from estructo.analitico import grelha, portico
+
+    def do_muro(vinculos):
+        return any(o.motivo == "apoio_muro_isolado" and o.elemento_id == muro.id for v in vinculos for o in v.origem)
+    if do_muro(portico.gerar(projeto, edificio).vinculos):
+        return True
+    for inst in edificio.instancias():
+        pav = next(p for p in edificio.pavimentos if p.id == inst.pavimento_id)
+        if not (pav.lajes or getattr(pav, "escadas", None)):
+            continue
+        for nivel in grelha.niveis_da_planta(edificio, pav.id, inst.indice):
+            if do_muro(grelha.gerar(projeto, edificio, pav.id, inst.indice, nivel).vinculos):
+                return True
+    return False
+
+
 def cargas_no_topo(projeto, edificio, muro) -> dict[str, CargaTopo]:
     """{caso: CargaTopo} das peças apoiadas no topo do muro não integrado (pórtico e grelha transferida, S.7e2). Com
     várias ocorrências do muro, a envoltória de cada valor, não concomitante (lado da estrutura). Sem peças apoiadas: {}. ValueError no muro integrado (as
@@ -109,14 +128,22 @@ def cargas_no_topo(projeto, edificio, muro) -> dict[str, CargaTopo]:
     from estructo.analitico import cargas, combinacoes as cm, esforcos_muro as esm, portico, transferencia
     if muro.integrado:
         raise ValueError(f"{muro.nome}: o muro é integrado ao pórtico; as peças apoiadas estão no modelo global")
+    try:
+        apoio = _tem_apoio(projeto, edificio, muro)
+    except ValueError:
+        raise
+    except Exception as erro:              # falha ao gerar o pórtico ou a grelha: vira mensagem do cálculo
+        raise ValueError(f"{muro.nome}: o modelo não se monta ({erro})") from erro
+    if not apoio:                          # nada apoiado: não monta nem resolve o modelo
+        return {}
     snap = cargas.carregar_portico(projeto, edificio, portico.gerar(projeto, edificio))
     if snap.erros:
         raise ValueError(f"{muro.nome}: o pórtico não resolve ({snap.erros[0]})")
-    t = transferencia.transferir_edificio(projeto, edificio, snap)
-    if not any(v.origem and v.origem[0].motivo == "apoio_muro_isolado" for v in t.portico.vinculos) \
-            and not t.cargas_muros:
-        return {}
-    res = cm.resolver_casos(t.portico)
+    try:
+        t = transferencia.transferir_edificio(projeto, edificio, snap)
+        res = cm.resolver_casos(t.portico)
+    except Exception as erro:              # Bloqueado, Mecanismo do solver: vira mensagem do cálculo (como no integrado)
+        raise ValueError(f"{muro.nome}: o modelo não resolve ({erro})") from erro
     lista = esm.cargas_no_muro_isolado(t.portico, res, t.cargas_muros)
     L = mu.comprimento(muro)
     largura = 2.0 * (float(muro.altura) - float(muro.altura_base))     # 45° até o engaste do fuste (D-381)
@@ -133,3 +160,14 @@ def cargas_no_topo(projeto, edificio, muro) -> dict[str, CargaTopo]:
                              min(velha.n_min, nova.n_min))
         por_caso[caso] = nova
     return {k: v for k, v in por_caso.items() if abs(v.n_max) > 1e-12 or abs(v.m_max) > 1e-12 or abs(v.m_min) > 1e-12}
+
+
+def para_o_motor(cargas: dict[str, CargaTopo]) -> list[dict]:
+    """P.6c9c3: as `CargaTopo` por caso no formato de `segment['cargas_topo']` do motor: média (N, M) para a
+    estabilidade e extremos ao longo do muro (N_max, N_min, M_max, M_min) para o fuste e a base. Caso permanente pelo tipo do caso
+    (`analitico.combinacoes.TIPO_DO_CASO`); os demais entram como variáveis (só onde desfavorecem)."""
+    from estructo.analitico import combinacoes as cm
+    from estructo.fundacoes.blocos import cargas as cb
+    return [dict(nome=f"Peças apoiadas no topo ({c.caso})", N=c.n_medio, M=c.m_medio, N_max=c.n_max, N_min=c.n_min,
+                 M_max=c.m_max, M_min=c.m_min, permanente=cm.TIPO_DO_CASO.get(c.caso) == cb.PERMANENTE)
+            for c in sorted(cargas.values(), key=lambda c: c.caso)]

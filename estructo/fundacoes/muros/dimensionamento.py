@@ -113,10 +113,11 @@ ETAPA_GLOBAL = "Modelo global (envoltória das etapas)"
 
 
 def dimensionar_muro(edificio, muro, projeto=None, drenagem_eficaz: bool | None = None,
-                     esforcos_globais: dict | None = None) -> ResultadoDimensionamento:
+                     esforcos_globais: dict | None = None, cargas_topo=None) -> ResultadoDimensionamento:
     """Arranjo (envoltória das etapas) e verificações estruturais do muro em cada etapa; erro de dado no
     `ResultadoDimensionamento.erro`, sem exceção. `esforcos_globais` ({nome do motor: listas}, de
-    `integrado.esforcos_globais_do_muro`): o muro integrado, com os esforços do modelo global (P.6c9b)."""
+    `integrado.esforcos_globais_do_muro`): o muro integrado, com os esforços do modelo global (P.6c9b). `cargas_topo`:
+    as peças apoiadas no topo do muro não integrado (P.6c9c, `cargas_topo.para_o_motor`), só na última etapa."""
     from estructo.modelo import muros as mu
     if esforcos_globais is not None:
         return _dimensionar_integrado(edificio, muro, projeto, drenagem_eficaz, esforcos_globais)
@@ -124,8 +125,10 @@ def dimensionar_muro(edificio, muro, projeto=None, drenagem_eficaz: bool | None 
     try:
         mat = _materiais(edificio, muro, projeto)
         trechos, arranjos, sem_opcao = [], [], set()
-        for etapa in mu.etapas_efetivas(edificio, muro):
-            s = es.trecho_do_muro(edificio, muro, etapa, projeto, drenagem_eficaz)
+        etapas = mu.etapas_efetivas(edificio, muro)
+        for i, etapa in enumerate(etapas):
+            s = es.trecho_do_muro(edificio, muro, etapa, projeto, drenagem_eficaz,
+                                  cargas_topo if i == len(etapas) - 1 else None)
             s["materials"].update(mat)
             mt.validar_trecho(s)              # materiais do Estructo nas regras do app (domínio, tabelas 7.1 e 7.2)
             s["armadura_auto"] = {p: True for p in REINFORCEMENT_POSITIONS} | {"bloco_estribo": False}
@@ -149,7 +152,8 @@ def dimensionar_muro(edificio, muro, projeto=None, drenagem_eficaz: bool | None 
                    "escritório"
                    for p in REINFORCEMENT_POSITIONS if env[p]["diameter"] not in disponiveis)
     return ResultadoDimensionamento(_arranjo_do_modelo(env), tuple(saida), avisos,
-                                    hipoteses=es.hipoteses(muro, drenagem_eficaz))
+                                    hipoteses=es.hipoteses(muro, drenagem_eficaz)
+                                    + ((es.CARGAS_TOPO,) if cargas_topo else ()))
 
 
 def _dimensionar_integrado(edificio, muro, projeto, drenagem_eficaz, porcomb) -> ResultadoDimensionamento:

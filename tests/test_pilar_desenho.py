@@ -214,3 +214,21 @@ def test_engarrafamento_dobra_na_elevacao():
     assert retos == [pytest.approx((3.00, 380))]
     t = next(o.anotacao for o in doc.objetos if o.anotacao is not None and "dobra" in o.anotacao.texto)
     assert t.texto == "+2 na dobra"
+
+
+def test_secao_circular_no_desenho():
+    """U.13e3c1 (oráculo em test_pilar_armacao.test_pilar_circular): D = 40 cm, 6 φ12,5, estribo φ5 c/15. Cada seção
+    tem a cota de 40; o estribo rebatido leva "ø35" e C = 141 da armação; não há grampo."""
+    ls = [ar.LanceArmacao("L1", 0.0, 3.00, 0.40, 0.40, 6, 12.5, 5.0, 0.15, forma="circular"),
+          ar.LanceArmacao("L2", 3.00, 6.00, 0.40, 0.40, 6, 12.5, 5.0, 0.15, forma="circular")]
+    arm = ar.armar_pilar(ls, fck=25.0, cobrimento=0.025, prolongamento_topo=0.80)
+    doc = pdz.documento("P7", ls, arm, nivel_base="FUN", cobrimento=0.025)
+    estribos = [f for f in _ferros(doc) if f.tipo == "estribo"]
+    assert [f.comprimento_cm for f in estribos] == [141, 141] and not any(f.tipo == "grampo" for f in _ferros(doc))
+    textos = [o.anotacao.texto for o in doc.objetos if o.anotacao is not None]
+    assert textos.count("ø35") == 2
+    cotas = sorted(o.anotacao.texto for o in doc.objetos if o.anotacao is not None
+                   and o.anotacao.tipo == "Cota alinhada")
+    assert cotas == ["40", "40"]
+    pos = {p.marca: (p.quantidade, p.comprimento_cm) for p in rf.posicoes(doc, "P7")}
+    assert pos == {p.numero: (p.quantidade, p.comprimento_cm) for p in arm.posicoes}

@@ -751,6 +751,12 @@ def barras_pilar(dados: dict) -> tuple[list, list, set]:
     from estructo.desenho.barra import pino_minimo
     from estructo.pilares.arranjos import ArranjoRetangular
     lances, arm, arranjos = dados["lances"], dados["armacao"], dados["arranjos"]
+    # bitola de canto diferente (U.13e3d): duas posições longitudinais por lance, que a colocação ainda não separa
+    # (frente do editor); recusada para não verificar colisão com bitolas e posições falsas
+    mistas = [la.nivel for la in lances if getattr(la, "mista", False)]
+    if mistas:
+        raise ValueError(f"bitola de canto diferente nos lances {', '.join(mistas)}: colocação 3D ainda não feita "
+                         "(U.13e3d)")
     nome, c, aco = dados["nome"], float(dados["cobrimento"]), dados["aco"]
     emendas = {e.nivel: e for e in arm.emendas}
     p_arr = next((p for p in arm.posicoes if p.tipo == "arranque"), None)

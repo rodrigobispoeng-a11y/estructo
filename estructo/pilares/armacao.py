@@ -301,6 +301,8 @@ def armar_pilar(lances, *, fck: float, cobrimento: float, prolongamento_topo: fl
             raise ValueError(f"lance circular {la.nivel} com b ≠ h")
         if la.mista and (la.forma == "circular" or la.n_barras <= 4):
             raise ValueError(f"lance {la.nivel}: bitola de canto só no retangular com barras intermediárias")
+        if la.mista and la.bitola_canto_mm < la.bitola_mm:
+            raise ValueError(f"lance {la.nivel}: bitola de canto menor que a das intermediárias (D-315)")
     for a, b in pairwise(lances):
         if a.forma != b.forma:
             raise ArmacaoNaoCoberta(f"forma muda entre os lances {a.nivel} e {b.nivel}")

@@ -322,6 +322,18 @@ def test_engarrafamento_no_pilar_circular():
         ("estribo", 141, 23, ["L1"]), ("estribo", 125, 36, ["L2"]),
         ("longitudinal", 351, 6, ["L1"]), ("longitudinal", 380, 6, ["L2"])]
     assert arm.engarrafamentos == (ar.Engarrafamento("L2", 5.21, 32, 3, 6),)
+    # φ16 embaixo e φ10 em cima (revisão do U.13e3b2d): r = 17,5 − 2,5 − 0,5 − 0,5 = 14,0; δ = (16 − 10)/20 = 0,3;
+    # encosto 1,3; fim no raio r1 = 13,7 a 1,3 da de cima; a de baixo a r0 = 14,0 + 5 = 19,0 do centro;
+    # cos θ = (14,0² + 13,7² − 1,3²)/(2 × 14,0 × 13,7) = 382/383,6 = 0,995829; d² = 19,0² + 13,7² − 2 × 19,0 × 13,7 ×
+    # 0,995829 = 30,26 → 5,50 cm; Lv = ⌈6 × 5,501 = 33,01⌉ = 34; inclinado √(34² + 30,26) = 34,44; L1 ⌈300,44⌉ + 65 =
+    # 366; força 6 × 2,011 × 43,48 = 524,5 kN × 5,501/34,44 × 1,5 = 125,7 kN → ⌈7,36⌉ = 8, 6 a mais: L1 com 26;
+    # camadas ⌊34/15⌋ + 1 + 6 = 9
+    ls = [ar.LanceArmacao("L1", 0.0, 3.00, 0.40, 0.40, 6, 16.0, 5.0, 0.15, forma="circular"),
+          ar.LanceArmacao("L2", 3.00, 6.00, 0.35, 0.35, 6, 10.0, 5.0, 0.15, forma="circular")]
+    grossa = ar.armar_pilar(ls, fck=25.0, cobrimento=0.025, prolongamento_topo=0.80, engarrafamento_inclinacao=1 / 6)
+    assert grossa.engarrafamentos == (ar.Engarrafamento("L2", 5.5, 34, 6, 9),)
+    assert [(p.tipo, p.comprimento_cm, p.quantidade) for p in grossa.posicoes if p.lances == ["L1"]] == [
+        ("estribo", 141, 26), ("longitudinal", 366, 6)]
     assert arm.emendas[0].comprimento_cm == 50 and not arm.emendas[0].no_lance_de_baixo
 
 
@@ -358,6 +370,8 @@ def test_bitola_de_canto_diferente():
     with pytest.raises(ValueError, match="bitola de canto"):
         ar.armar_pilar([ar.LanceArmacao("L1", 0.0, 3.0, 0.40, 0.40, 6, 12.5, 5.0, 0.15, forma="circular",
                                         bitola_canto_mm=16.0)], fck=25.0, cobrimento=0.025, prolongamento_topo=0.80)
+    with pytest.raises(ValueError, match="menor que a das intermediárias"):
+        ar.armar_pilar([lance("L1", 0.0, 0.30, 0.60, 12.5)], fck=25.0, cobrimento=0.025, prolongamento_topo=0.80)
 
 
 def test_comprimento_do_grampo_a_mao():

@@ -194,3 +194,30 @@ def test_sem_carga_avisa():
     s = _grelha_v1()
     r = ss.modos_snapshot(s, "Variável", 2)
     assert r.frequencias == () and "S10-SEM-MASSA" in {d.codigo for d in r.avisos}
+
+
+def test_modos_com_a_inercia_fissurada():
+    """D-365 (Eng. Rodrigo, 15/11/2026: inércia fissurada). V1 com q = 50 kN/m e As = 6 cm² (o caso do S.4c,
+    `test_els_grelha_s4c.test_viga_fissurada_bate_com_branson_a_mao`, onde os fatores de Branson já têm oráculo): os
+    modos usam o snapshot da grelha não linear, a frequência fica abaixo da integral e a massa é a mesma. Com q = 5
+    (M < Mr, sem fissurar) a fissurada é a integral."""
+    from test_solver_snapshot import _grelha_v1
+    from estructo.analitico import combinacoes as cm
+    from estructo.analitico import els_grelha as eg
+    from estructo.fundacoes.blocos import cargas as cb
+    from estructo.modelo import Edificio, Obra, Projeto
+    ed = Edificio("E")
+    proj = Projeto(obra=Obra("X"), edificios=[ed])
+    c = cm.CombinacaoAnalise("F1", cb.FREQUENTE, (("Permanente", 1.0),))
+    s = _grelha_v1(q=50.0)
+    arm = {b.id: eg.ArmaduraBarra(6e-4, 0.0, 0.04, 0.04) for b in s.barras if b.tipo == "grelha_viga"}
+    fis = modal.modos_fissurados(s, c, proj, ed, arm, 2)
+    integral = modal.modos_da_combinacao(s, c, 2)
+    nl = eg.resolver(s, c, proj, ed, arm)
+    assert fis.frequencias == pytest.approx(ss.modos_snapshot(nl.snapshot, "F1", 2).frequencias, rel=1e-12)
+    assert fis.frequencias[0] < integral.frequencias[0]
+    assert fis.massa == pytest.approx(integral.massa, rel=1e-12)
+    s = _grelha_v1(q=5.0)
+    fis = modal.modos_fissurados(s, c, proj, ed, None, 1)
+    assert fis.frequencias[0] == pytest.approx(modal.modos_da_combinacao(s, c, 1).frequencias[0], rel=1e-9)
+    assert any(d.codigo == "S4C-ARMADURA-MINIMA" for d in fis.avisos)

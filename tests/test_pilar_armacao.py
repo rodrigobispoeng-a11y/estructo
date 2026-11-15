@@ -232,11 +232,11 @@ def test_engarrafamento_na_secao_que_diminui():
                    ("longitudinal", 341, 4, ["L1"]), ("longitudinal", 380, 4, ["L2"])]
     (e,) = arm.emendas
     assert (e.nivel, e.comprimento_cm, e.estribos, e.no_lance_de_baixo) == ("L2", 40, 8, False)
-    assert arm.engarrafamentos == (ar.Engarrafamento("L2", 6.07, 37, 0, 4),)   # ⌈37/12⌉ = 4 camadas na rampa
+    assert arm.engarrafamentos == (ar.Engarrafamento("L2", 6.07, 37, 0, 4),)   # ⌊37/12⌋ + 1 = 4 camadas na rampa
     arm = arma(0.25, 0.55, 16.0)
     assert [(p.tipo, p.comprimento_cm, p.quantidade) for p in arm.posicoes if p.lances == ["L1"]] == [
         ("estribo", ar._comprimento_estribo_cm(0.25, 0.55, 5.0, "60A"), 27), ("longitudinal", 366, 4)]
-    assert arm.engarrafamentos == (ar.Engarrafamento("L2", 5.47, 33, 2, 5),)   # ⌈33/12⌉ + 2 = 5 camadas na rampa
+    assert arm.engarrafamentos == (ar.Engarrafamento("L2", 5.47, 33, 2, 5),)   # ⌊33/12⌋ + 1 + 2 = 5
     for arm in (arma(0.25, 0.50, 10.0), arma(0.25, 0.55, 10.0, altura1=1.20, inclinacao=0.05), arma(0.25, 0.55, 10.0, inclinacao=0.0)):
         assert arm.engarrafamentos == () and arm.emendas[0].no_lance_de_baixo
     with pytest.raises(ValueError, match="1:6"):

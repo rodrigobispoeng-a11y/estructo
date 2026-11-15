@@ -1348,7 +1348,8 @@ Dúvidas D-200 a D-219.
           (17.2.2); teste com cálculo à mão
         - [ ] Q.9g4b Ligar ao cálculo da sapata (`calculo.calcular_sapata`, hoje "associada → erro") com as forças
           de cada pilar por combinação, e levar a armadura superior ao detalhe (S3 do modelo é chanfrada: barras de
-          cima na largura da plataforma, hipótese da Q.9g4a)
+          cima na largura da plataforma, hipótese da Q.9g4a). Do revisor da Q.9g4a: teste com oráculo do ramo da
+          chanfrada; guarda para λx ≤ h0 na superior; o contato com a excentricidade do peso próprio da chanfrada
       - [ ] Q.9g5 Detalhes do modelo com os esforços da análise (hoje armação de partida, sem esforços: o B2 sai sem
         faixas sobre as estacas), quando a análise do modelo estiver validada (CT-D4)
 - [ ] Q.10 Memorial do bloco com o método de cada número

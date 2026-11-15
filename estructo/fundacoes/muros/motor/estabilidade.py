@@ -262,7 +262,53 @@ def forcas_verticais(segment, empuxo=None):
         forcas.append(_forca("Água no plano de empuxo — componente vertical Uv", 'agua_vertical',
                              ag['Uv'], ag['x_ap'], ag['y_ap_secao'], USO_SEMPRE,
                              'Pressão da água normal à face inclinada (D-29)'))
+    forcas += forcas_do_topo(segment)
     return forcas
+
+
+def _COM_TOPO(forcas):
+    """Complemento da memória quando há peças apoiadas no topo (P.6c9c2)."""
+    return ', peças no topo' if any(str(f['grupo']).startswith('carga_topo') for f in forcas) else ''
+
+
+def forcas_do_topo(segment):
+    """Estructo, P.6c9c2: as cargas das peças apoiadas no topo do fuste do muro não integrado (`segment['cargas_topo']`:
+    [{nome, N (kN/m, > 0 para baixo), M (kN·m/m, > 0 traciona a face do aterro), permanente}], as médias por metro da
+    D-381; uma entrada por caso: cada variável é uma família própria nas combinações do e/B e da σ, pelo `nome`). Aplicadas na superfície média do topo, x_c = a + t_topo/2; o momento entra como binário: em
+    torno da aresta da ponta, M = N·x_c − M_topo (a carga deslocada para a frente, M_topo > 0, tira braço).
+    Permanente: sempre (como o peso do muro). Variável: só onde desfavorece, em duas partes separadas, a força
+    vertical (N·x_c) e o binário (−M_topo): cada parte que desfavorece o tombamento ou o deslizamento (N < 0; binário
+    tombador, M_topo > 0) entra sempre; a que ajuda fica só nas verificações em que desfavorece (e/B e σ, família
+    própria, como a sobrecarga). Separar a força do binário é mais conservador que o físico. No tombamento, a parte
+    tombadora (M em torno da ponta < 0) vai ao denominador (`verificar_tombamento_deslizamento`)."""
+    sec = segment['section']
+    x_c, y_c = sec['a'] + sec['t_top'] / 2., sec['wall_height']
+    origem = 'Peças apoiadas no topo (muro não integrado, S.7e2/D-360; média por metro, D-381)'
+    saida = []
+    for c in segment.get('cargas_topo') or ():
+        N, M = float(c['N']), float(c.get('M', 0.))
+        if abs(N) <= 1e-12 and abs(M) <= 1e-12:
+            continue
+        nome = c.get('nome') or 'Carga no topo do fuste'
+        if c.get('permanente', True):
+            f = _forca(nome, 'carga_topo', N, x_c, y_c, USO_SEMPRE, origem, M_topo=M)
+            f['M'] = N * x_c - M
+            saida.append(f)
+            continue
+        if abs(N) > 1e-12:
+            saida.append(_forca(nome, 'carga_topo_variavel', N, x_c, y_c,
+                                USO_SEMPRE if N < 0 else USO_DESFAVORAVEL,
+                                origem + ('; variável que desfavorece (tração): sempre' if N < 0
+                                          else '; variável: só onde desfavorável (4.4)'), familia=nome))
+        if abs(M) > 1e-12:
+            f = _forca(nome + ' — binário da excentricidade', 'carga_topo_variavel', 0., x_c, y_c,
+                       USO_SEMPRE if M > 0 else USO_DESFAVORAVEL,
+                       origem + ('; binário variável tombador: sempre' if M > 0
+                                 else '; binário variável estabilizante: só onde desfavorável (4.4)'), M_topo=M,
+                       familia=nome)
+            f['M'] = -M
+            saida.append(f)
+    return saida
 
 
 def _cunha_divisa(section, soil):
@@ -531,11 +577,17 @@ def verificar_tombamento_deslizamento(segment, forcas=None, empuxo=None, phi_bas
     U, M_sub = sp['U'], sp['U'] * sp['x_ap']
 
     # tombamento: Eh do solo e Uh da água (empuxo['M_tomb']) + subpressão
-    M_tomb = empuxo['M_tomb']
+    # P.6c9c2: a parte tombadora das peças no topo (força ou binário com M em torno da ponta < 0) vai ao denominador
+    # (Das: ΣMR/ΣMO), não descontada do estabilizante (que daria o FS maior)
+    M_c = sum(-f['M'] for f in est if str(f['grupo']).startswith('carga_topo') and f['M'] < 0)
+    M_estab += M_c
+    M_tomb = empuxo['M_tomb'] + M_c
     t = fs_tombamento(M_estab, M_tomb, M_sub)
-    mem_t = [f'ΣM estab. (concreto, solo sobre o talão, Ev) = {_n(_U.vt(M_estab, 'momento_m'), _U.ct(2))} {_U.ut('momento_m')} '
-             f'(sobrecarga e cunhas desfavoráveis fora — D-17/D-30)',
-             f'M tomb. do empuxo (Eh·y + água) = {_n(_U.vt(M_tomb, 'momento_m'), _U.ct(2))} {_U.ut('momento_m')}']
+    mem_t = [f'ΣM estab. (concreto, solo sobre o talão, Ev{_COM_TOPO(forcas)}) = {_n(_U.vt(M_estab, 'momento_m'), _U.ct(2))} {_U.ut('momento_m')} '
+             f'(sobrecarga e cunhas desfavoráveis fora — D-17/D-30)'
+             + (f'; parte tombadora das peças no topo no M tomb.: {_nt(M_c, 'momento_m')} {_U.ut('momento_m')}'
+                if M_c > 0 else ''),
+             f'M tomb. do empuxo (Eh·y + água{" + peças no topo" if M_c > 0 else ""}) = {_n(_U.vt(M_tomb, 'momento_m'), _U.ct(2))} {_U.ut('momento_m')}']
     if U > 0:
         mem_t.append(f'Subpressão U = {_n(_U.vt(U, 'forca_m'), _U.ct(2))} {_U.ut('forca_m')} em x = {_n(sp["x_ap"], 3)} m: '
                      f'M_U = {_n(_U.vt(M_sub, 'momento_m'), _U.ct(2))} {_U.ut('momento_m')} ({t["forma"]}, forma mais conservadora — D-31)')
@@ -739,7 +791,7 @@ def _familias(forcas):
     fam = {}
     for f in forcas:
         if f['uso'] == USO_DESFAVORAVEL:
-            fam.setdefault(_FAMILIAS.get(f['grupo'], f['grupo']), []).append(f)
+            fam.setdefault(f.get('familia') or _FAMILIAS.get(f['grupo'], f['grupo']), []).append(f)
     return fam
 
 
@@ -810,7 +862,7 @@ def tensoes_base(segment, forcas=None, empuxo=None, subpressao='linear',
     ce, cs = casos[caso_e], casos[caso_s]
 
     # e/B
-    mem_e = [f'ΣV (concreto, solo sobre o talão, Ev) = {_n(_U.vt(V0, 'forca_m'), _U.ct(2))} {_U.ut('forca_m')}; ΣM estab. = {_nt(M0, 'momento_m')} '
+    mem_e = [f'ΣV (concreto, solo sobre o talão, Ev{_COM_TOPO(forcas)}) = {_n(_U.vt(V0, 'forca_m'), _U.ct(2))} {_U.ut('forca_m')}; ΣM estab. = {_nt(M0, 'momento_m')} '
              f'{_U.ut('momento_m')}; M tomb. (empuxo + água) = {_n(_U.vt(M_tomb, 'momento_m'), _U.ct(2))} {_U.ut('momento_m')}']
     if U > 0:
         mem_e.append(f'Subpressão U = {_n(_U.vt(U, 'forca_m'), _U.ct(2))} {_U.ut('forca_m')} em x = {_n(sp["x_ap"], 3)} m (M_U = {_nt(M_U, 'momento_m')} '

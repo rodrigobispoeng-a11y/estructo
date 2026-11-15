@@ -353,7 +353,8 @@ def _fuste(segment, es, checks, avisos):
     As_s, As_f = _as(bar_s), _as(bar_f)
     wk_lim = WK_LIMITE[m['exposure_class']]
     am = []
-    n_balanco = len(fu['combinacoes']['ELU']['amostras']) if fu['combinacoes']['ELU'].get('amostras_2') else None
+    n_balanco = (len(fu['combinacoes']['ELU']['amostras'])
+                 if fu['combinacoes']['ELU'].get('amostras_2') and fu.get('cargas_travado') else None)
     for i_am, (a, f, g) in enumerate(zip(elu, frq, geo)):
         t = g['t']
         gn = gamma_n_balanco(t)

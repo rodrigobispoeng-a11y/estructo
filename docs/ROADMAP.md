@@ -834,9 +834,9 @@ dos apps da família como referência de aceite. Só DXF até o ADR da bibliotec
   reconciliação quando o modelo muda (como a L.8); verificação só com esforços validados (G04, K.9d)
   - [x] P.6g0 [validação] Referência (`docs/desenho/REFERENCIA-ESCADAS.md`, D-266). VALIDADO por Eng. Rodrigo em
     13/11/2026: a lisa primeiro, por arranjo, com a prancha de escada do escritório como referência
-  - [ ] P.6g1 Escada lisa: arranjo e posições a partir da geometria do modelo (oráculo: lance conferido à mão)
-  - [ ] P.6g2 Documento: planta com cortes e sentido, cortes longitudinais com as barras rebatidas, chamadas, tabela
-    e resumo, como a prancha do escritório
+  - [x] P.6g1 Escada lisa: arranjo e posições a partir da geometria do modelo (oráculo: lance conferido à mão; D-352)
+  - [x] P.6g2 Documento: planta com cortes e sentido, cortes longitudinais com as barras rebatidas, chamadas, tabela
+    e resumo, como a prancha do escritório (folha «Det. armadura das escadas» no edifício-modelo; D-352)
   - [ ] P.6g3 Aplicação Escada no editor, aberta pela escada escolhida, com reconciliação quando o modelo muda
   - [ ] P.6g4 Plissada, espinha de peixe e balanço, quando houver referência
   - [ ] P.6g5 [validação] Comparação com a prancha do escritório nas tolerâncias da D-149
@@ -961,6 +961,14 @@ dos apps da família como referência de aceite. Só DXF até o ADR da bibliotec
       armação de partida até o Q.4d entregar os esforços
     - [ ] P.7n2 Prancha de pilares (011): espera o desenho do pilar (U.13, frente de pilares); a folha, a tabela geral
       e as camadas comuns já servem
+    - [x] P.7n4 (P.7o) Prancha de vigas pronta pela referência 028 e assunto das pranchas no modelo do escritório: o
+      pavimento (ou, na folha do edifício, o elemento: «PILAR») na primeira linha e o título na segunda; título
+      sugerido pelo conteúdo («Det. armadura das vigas», «Det. armadura pilares», «Det. arm. sapatas» da 004); armação sem a
+      escala no assunto; tabela geral e folha em ordem crescente (V1, V2, V10). Os detalhes de viga vêm da frente de vigas
+    - [x] P.7p Fluxo completo de emissão: lote pela lista («Marcar todas», «Só as pendentes»), revisão com os
+      elementos alterados (`RevisaoFolha.elementos`), nuvem de revisão com o triângulo do número em volta dos detalhes
+      alterados na R01 em diante (camada NUVEM, cor 1; D-351) e cada emissão numa pasta própria «Emissão aaaa-mm-dd»
+      (critério `pasta_por_emissao`)
     - [x] P.7n3 Prancha de fôrmas do edifício-modelo no mesmo padrão (folha, carimbo, camadas e cores do escritório):
       uma folha «Planta de fôrmas» A1 por pavimento com laje ou viga (Térreo, Tipo, Cobertura, Reservatório), salva e
       aguardando emissão, com o título da planta embaixo (`tools/exemplo_3d.montar_formas`)

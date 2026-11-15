@@ -40,7 +40,7 @@ FAIXAS = {
     "altura_notas_armaduras": (0.0, 600.0),
     "cor_ferro": (1, 255), "cor_hachura_pilar": (1, 255),
     "cor_textos": (1, 255), "cor_arranques": (1, 255), "cor_barras_cortadas": (1, 255), "cor_indicacao": (1, 255),
-    "cor_titulos": (1, 255), "cor_faixa": (1, 255),
+    "cor_titulos": (1, 255), "cor_faixa": (1, 255), "cor_nuvem": (1, 255),
 }
 # P.7b: campos que o modelo do código da folha pode usar (`modelo_codigo`, formatação do Python)
 CAMPOS_CODIGO = {"disciplina": "EST", "pavimento": "TER", "numero": 1, "total": 1, "formato": "A1"}
@@ -67,6 +67,12 @@ class CriteriosPranchas:
     camada_faixa: str = "22"              # faixa «PROJETO ESTRUTURAL» (SOLID na camada 22, cor 1, na referência)
     cor_faixa: int = 1
     cor_faixa_pdf: str = "#A9A9A9"        # cinza da faixa no PDF 006
+    # P.7p: emissão. Nuvem de revisão em volta dos detalhes alterados, com o triângulo do número da revisão (só a da
+    # revisão atual; hipótese D-351), e cada emissão numa pasta própria «Emissão aaaa-mm-dd»
+    nuvem_revisao: bool = True
+    camada_nuvem: str = "NUVEM"
+    cor_nuvem: int = 1
+    pasta_por_emissao: bool = True
     largura_campo_pecas: float = 160.0    # mm, campo "Peças detalhadas" do carimbo
     margem_esquerda: float = 25.0         # mm, lado da encadernação
     margem_demais: float = 10.0           # mm, direita, superior e inferior
@@ -178,7 +184,7 @@ def validar_criterios_pranchas(c: CriteriosPranchas) -> list[tuple[str, str]]:
         if not (isinstance(getattr(c, campo), str) and re.fullmatch(r"#[0-9A-Fa-f]{6}", getattr(c, campo))):
             erros.append((campo, f"{campo.replace('_', ' ')} deve ser #RRGGBB."))
     for campo in ("camada_ferro", "camada_textos", "camada_arranques", "camada_barras_cortadas", "camada_indicacao",
-                  "camada_hachura_pilar", "camada_titulos", "camada_faixa"):
+                  "camada_hachura_pilar", "camada_titulos", "camada_faixa", "camada_nuvem"):
         if not (isinstance(getattr(c, campo), str) and re.fullmatch(r"[A-Za-z0-9_$\-]{1,255}", getattr(c, campo))):
             erros.append((campo, f"{campo.replace('_', ' ')}: nome de camada inválido."))
     for campo in ("disciplina_codigo", "modelo_codigo"):

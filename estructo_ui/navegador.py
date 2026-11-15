@@ -104,7 +104,7 @@ EDITOR_FOLHAS = "Editor de folhas"                              # conteúdo da f
 EDITOR_ARMADURAS = "Editor de armaduras"                        # P.7i: detalhe de armadura do projeto (DOC-16)
 MIME_DETALHE = "application/x-estructo-detalhe"                 # P.7c2: arrastar o detalhe para a folha (id)
 # P.7i (DOC-15): seção da pasta onde entram os detalhes de armadura do projeto
-SECAO_DOS_DETALHES = {"vigas": "Armação de vigas", "lajes": "Armação de lajes", "pilares": "Armação de pilares",
+SECAO_DOS_DETALHES = {"vigas": "Armação de vigas", "lajes": "Armação de lajes", "escadas": "Armação de escadas", "pilares": "Armação de pilares",
                       "fundacoes": "Armação de fundações", "contencoes": "Armação de contenções",
                       "desenhos": "Desenhos de armação", "edificio": "Desenhos"}
 

@@ -42,7 +42,8 @@ def test_ciclo_emitir_alterar_atualizar_emitir():
         assert em.registrar_alteracao(f, em.DETALHAMENTO, "armadura_viga", nome)
     assert f.status == ATUALIZAR and len(f.alteracoes) == 3
     r = em.atualizar_detalhamento(f, "15/11/2026")
-    assert r == RevisaoFolha(1, "15/11/2026", "Alterado detalhamento das vigas V101, V110 e V115", False)
+    assert r == RevisaoFolha(1, "15/11/2026", "Alterado detalhamento das vigas V101, V110 e V115", False,
+                             ["V101", "V110", "V115"])                  # P.7p: os elementos, para a nuvem
     assert (f.status, f.revisao, f.alteracoes) == (AGUARDANDO, 1, [])
     assert em.validar_folha(f) == []
     em.emitir(f, "16/11/2026")                                                          # emite a pendente, sem subir
@@ -50,7 +51,7 @@ def test_ciclo_emitir_alterar_atualizar_emitir():
     assert [(x.rotulo, x.data, x.emitida) for x in f.revisoes] == [("R00", "14/11/2026", True), ("R01", "16/11/2026", True)]
     em.registrar_alteracao(f, em.FORMA, "Pilar", "P3")
     em.emitir(f, "17/11/2026")                                                          # emitir direto também descreve
-    assert f.revisoes[-1] == RevisaoFolha(2, "17/11/2026", "Alterada a fôrma do pilar P3", True)
+    assert f.revisoes[-1] == RevisaoFolha(2, "17/11/2026", "Alterada a fôrma do pilar P3", True, ["P3"])
     f.revisoes[1].numero = 5
     assert any("fora de ordem" in e for e in em.validar_folha(f))
 

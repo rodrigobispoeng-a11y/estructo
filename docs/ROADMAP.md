@@ -1446,6 +1446,16 @@ Começa com esforços digitados. Dúvidas D-220 a D-239 e D-300 a D-319. Exemplo
   seção, estribos e grampos, 3D e DXF (casos de pilar da 11.4)
   - Modelo do desenho: a prancha de armação de pilares (PDF e DXF) enviada pelo Eng. Rodrigo em 15/11/2026, na pasta
     privada de referências (fora do repositório); camadas, cores e folha comuns vêm do Emitir. Entra depois do U.11b2.
+  - [x] U.13a Armação ao longo dos lances, seção retangular constante: longitudinais com traspasse (9.5.2.3 para
+    barras comprimidas, 9.5.2.2 com α0t = 2,0 para tracionadas, e 40φ), estribos adensados na emenda (9.5.2.4),
+    último lance com prolongamento obrigatório (pendência se < ℓb,nec), arranque com o embutimento da fundação,
+    estribos por lance e numeração (`pilares/armacao.py`; D-309, D-310; 12 testes à mão)
+  - [ ] U.13b Armação a partir do pilar dimensionado no modelo (lances, níveis e o arranjo e o estribo de cada lance)
+  - [ ] U.13c Desenho do pilar no modelo da prancha (título "Pn Lances i - j", seções 1:25 com cotas e chamadas,
+    elevação 1:50 com níveis, pé-direito, barras e chamadas), com os ferros da Fase P; captura
+  - [ ] U.13d Folha de pilares com vários pilares e a tabela geral do Emitir; DXF nas camadas do modelo
+  - [ ] U.13e Mudança de seção (engarrafamento ou ancoragem de cima para baixo), L, U e circular, grampos e estribos
+    suplementares (20 φt), arranque com junção ao primeiro lance (critério do TQS)
 - [ ] U.14 Edição de armadura do pilar: arranjo na seção com verificação na hora, ferramentas de lâminas e faixas
 - [ ] U.15 Memorial do pilar com o método de cada número
 - [ ] U.16 [validação] Aceite do G10P: oráculos e edifícios de teste com pilares do TQS V22, tolerâncias aprovadas antes

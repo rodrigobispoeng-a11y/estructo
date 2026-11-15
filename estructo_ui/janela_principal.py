@@ -1980,7 +1980,8 @@ class JanelaPrincipal(QMainWindow):
         indices = self.arvore.selectionModel().selectedIndexes()
         dado = self.modelo_arvore.itemFromIndex(indices[0]).data() if indices else None
         planta = dado[2] if isinstance(dado, tuple) and dado[0] in ("pavimento", "grupo", "folha") else self.pavimento_atual
-        dialogo = DialogoCriarFolha(e, planta or "", self)
+        escritorio = getattr(self.projeto.criterios_pranchas, "modelo_carimbo", "") == "Escritório"
+        dialogo = DialogoCriarFolha(e, planta or "", self, escritorio)
         if not dialogo.exec():
             return None
         folha = dialogo.folha()
@@ -2022,12 +2023,16 @@ class JanelaPrincipal(QMainWindow):
                 return None
             pasta, folha_ids, formatos = janela.pasta.text().strip(), janela.escolhidas(), janela.formatos()
             sem_revisao = janela.sem_revisao.isChecked()
+            subpasta = janela.subpasta.isChecked()
+        else:
+            subpasta = False
         data = data or datetime.date.today().strftime("%d/%m/%Y")
         r = emt.emitir(self.projeto, e, folha_ids, pasta, data, formatos or emt.FORMATOS, bool(sem_revisao),
-                       self.projeto.criterios_pranchas, lambda pav, caminho, e=e: self._gravar_planta(e, pav, caminho))
+                       self.projeto.criterios_pranchas, lambda pav, caminho, e=e: self._gravar_planta(e, pav, caminho),
+                       subpasta)
         if r.emitidas:
             self._configurar(SubstituirFolhas(self.projeto, e, r.folhas, f"Emitir {len(r.emitidas)} folha(s)"))
-        self.statusBar().showMessage(f"Emitidos {len(r.arquivos)} arquivo(s) em {pasta}"
+        self.statusBar().showMessage(f"Emitidos {len(r.arquivos)} arquivo(s) em {r.pasta or pasta}"
                                      + (f"; {len(r.avisos)} aviso(s)" if r.avisos else ""), 8000)
         if r.avisos and pela_janela:
             QMessageBox.information(self, "Emitir", "\n".join(r.avisos))

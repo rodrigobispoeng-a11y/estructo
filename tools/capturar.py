@@ -762,6 +762,22 @@ def criar(nome: str):
             planta.mover_cursor(QPointF(alvo_px.x() + 4, alvo_px.y() + 3))
         janela.statusBar().clearMessage()
         return janela
+    if nome == "desenho_pilar":                  # U.13c: armação do pilar no modelo da prancha (3 lances e arranque)
+        from estructo.aplicacoes import pilar_desenho as pdz
+        from estructo.pilares import armacao as arp
+        from estructo_ui.folha.editor_documento import JanelaDocumentoProjeto
+        ls = [arp.LanceArmacao("TER", 0.0, 3.35, 0.30, 0.14, 4, 10.0, 5.0, 0.12),
+              arp.LanceArmacao("COB1", 3.35, 6.50, 0.30, 0.14, 4, 10.0, 5.0, 0.12),
+              arp.LanceArmacao("COB2", 6.50, 8.40, 0.30, 0.14, 4, 10.0, 5.0, 0.12)]
+        arm = arp.armar_pilar(ls, fck=25.0, cobrimento=0.025, prolongamento_topo=0.80, embutimento_arranque=0.35)
+        ed = JanelaDocumentoProjeto(pdz.documento("P39", ls, arm, nivel_base="SUB", cobrimento=0.025,
+                                                  embutimento_arranque=0.35))
+        ed.resize(1000, 1300)
+        ed.show()
+        from PySide6.QtWidgets import QApplication as _App
+        _App.instance().processEvents()
+        ed.vista.enquadrar(0.03)
+        return ed
     if nome in ("armaduras_3d_bloco", "armaduras_3d_bloco_folgas"):   # P.4e3b3/P.4e3b4: bloco de 4 estacas em 3D pela aplicação, a partir do editor
         from estructo.aplicacoes import bloco_desenho as bdz
         from estructo.fundacoes.blocos import armacao as arb

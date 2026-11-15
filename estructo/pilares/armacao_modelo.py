@@ -84,10 +84,25 @@ def _nivel(edificio, cota_topo: float, lance_id: str) -> str:
     return inst.nome if inst is not None and inst.nome else lance_id
 
 
+def _chaves(pilar, resultados: dict, cotas: dict) -> list:
+    """Chaves (pilar, lance) dos resultados do pilar com esforços, de baixo para cima."""
+    return sorted((k for k in resultados if k[0] == pilar.id and k[1] in cotas), key=lambda k: cotas[k[1]][0])
+
+
+def arranjos_do_modelo(edificio, pilar, resultados: dict, esforcos) -> list[tuple[int, int]]:
+    """(nx, ny) do arranjo adotado em cada lance, na ordem de `lances_de_armacao` (barras por face paralela a x, ao
+    longo de b, e por face paralela a y, cantos incluídos; `arranjos.ArranjoRetangular`): o `arranjos` que o
+    `aplicacoes.pilar_desenho.documento` pede. Valida os lances como `lances_de_armacao`."""
+    lances_de_armacao(edificio, pilar, resultados, esforcos)
+    cotas = _cotas(esforcos, pilar.id)
+    return [(resultados[k].escolha.arranjo.nx, resultados[k].escolha.arranjo.ny)
+            for k in _chaves(pilar, resultados, cotas)]
+
+
 def lances_de_armacao(edificio, pilar, resultados: dict, esforcos) -> tuple[list[LanceArmacao], float]:
     """(`LanceArmacao` de cada lance dimensionado do pilar, de baixo para cima; cobrimento, m)."""
     cotas = _cotas(esforcos, pilar.id)
-    chaves = sorted((k for k in resultados if k[0] == pilar.id and k[1] in cotas), key=lambda k: cotas[k[1]][0])
+    chaves = _chaves(pilar, resultados, cotas)
     if not chaves:
         raise ArmacaoNaoCoberta(f"{pilar.nome}: nenhum lance dimensionado")
     if pilar.forma != "Retangular":

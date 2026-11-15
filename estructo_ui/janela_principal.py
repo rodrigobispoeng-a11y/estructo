@@ -3995,6 +3995,9 @@ class JanelaPrincipal(QMainWindow):
         from estructo.modelo import DesenhoPlanta
         from estructo.modelo import comandos as cm
         e, pav_id = planta.edificio, planta.pavimento_ativo
+        from estructo_ui import comandos_modelador as cmod
+        if tipo in cmod.TIPOS_PEDIDOS:                           # Ver e modelador (thread «Interface e funções»)
+            return self.comandos_modelador.pedido(planta, tipo, estilo, pontos)
         if tipo == "Detalhe":                                    # J.20: o detalhe típico escolhido na janela
             return self._inserir_detalhe(planta, tuple(pontos[0]))
         if tipo == "NivelLaje" and e is not None:                # marca de nível da laje (10/11/2026)
@@ -7152,6 +7155,10 @@ class JanelaPrincipal(QMainWindow):
         r.definir_acao("ferramentas.restaurar", lambda: self.restaurar_modelo())
         r.definir_acao("analise.processar", self.processar)
         r.definir_acao("modelo.processar_pavimento", lambda: self.processar(so_pavimento=True))
+        # thread «Interface e funções» (15/11/2026): os comandos do modelador e das vistas que estavam em construção
+        from estructo_ui.comandos_modelador import ComandosModelador
+        self.comandos_modelador = ComandosModelador(self)
+        self.comandos_modelador.registrar(r)
         r.funcionalidade_ligada = self.ribbon.disponivel
         r.funcionalidadeDesligada.connect(self.oferecer_funcionalidade)
         r.emConstrucao.connect(self._comando_em_construcao)

@@ -44,6 +44,8 @@ from estructo.modelo.elementos import FONTE_PADRAO
 from estructo.geometria.coordenadas import Referencial
 from estructo_ui.tema import CORES, TIPOGRAFIA
 
+from estructo_ui.comandos_modelador import COMANDOS_POLIGONO_MODELADOR, COMANDOS_PONTO_MODELADOR  # noqa: E402
+
 # J.3g: comandos de desenho temporário (aba Desenho); entre eles as linhas de construção continuam
 COMANDOS_DESENHO = ("linha", "polilinha", "retangulo", "poligono", "circulo", "arco", "elipse")
 # Enter ou botão direito concluem e voltam ao Selecionar (pedidos de 11/11/2026: o Selecionar é a base); o pilar,
@@ -51,9 +53,10 @@ COMANDOS_DESENHO = ("linha", "polilinha", "retangulo", "poligono", "circulo", "a
 COMANDOS_QUE_CONCLUEM = ("viga", "muro", "bordo", "abertura", "linha", "polilinha", "pilar", "cota_continua", "hachura",
                          "vol_extrusao", "vol_varredura",
                          "enchimento", "cubeta",       # P.14: distribuir enchimentos e inserir cubeta
-                         "justapostas")                # P.14e: linha das vigotas justapostas
+                         "justapostas",                # P.14e: linha das vigotas justapostas
+                         *COMANDOS_POLIGONO_MODELADOR)  # Ver e modelador: polígono clicado até o Enter
 # J.3h: comandos que gravam desenho (texto e símbolos) na planta → (tipo do DesenhoPlanta, estilo, cliques)
-COMANDOS_ANOTACAO = {"texto": ("Texto", "planta", 1), "nivel": ("Nível", "planta", 1),
+COMANDOS_ANOTACAO = {**COMANDOS_PONTO_MODELADOR,"texto": ("Texto", "planta", 1), "nivel": ("Nível", "planta", 1),
                      "nivel_vista": ("Nível", "vista", 1), "inclinacao": ("Inclinação", "planta", 2),
                      "nota": ("Nota", "planta", 1), "eixo": ("Eixo", "Inclinado", 2),
                      "detalhes_tipicos": ("Detalhe", "", 1),          # J.20: ponto de inserção do detalhe típico escolhido
@@ -991,6 +994,7 @@ class VistaPlanta(VistaDesenho2D):
             self._desenhar_eixos()
         self._desenhar_linhas_temporarias()
         self._desenhar_marcadores()
+        self._aplicar_isolamento()
         caixa = self._caixa_total()
         self.cena.setSceneRect(QRectF(caixa[0] - MARGEM_CENA, caixa[1] - MARGEM_CENA,
                                       caixa[2] - caixa[0] + 2 * MARGEM_CENA, caixa[3] - caixa[1] + 2 * MARGEM_CENA))
@@ -4249,6 +4253,8 @@ class VistaPlanta(VistaDesenho2D):
             return self.concluir_enchimento()
         if self.comando == "hachura":
             return self.concluir_hachura()
+        if self.comando in COMANDOS_POLIGONO_MODELADOR:
+            return self.concluir_poligono_modelador()
         if self.comando == "vol_extrusao":
             return self.concluir_extrusao()
         if self.comando == "vol_varredura":
@@ -4286,6 +4292,53 @@ class VistaPlanta(VistaDesenho2D):
         self.cliques_forma, self.base = [], None
         self.desenhoPedido.emit("Volumetria", "Varredura", pontos)
         return True
+
+    def concluir_poligono_modelador(self) -> bool:
+        """Enter nos comandos de polígono do modelador (Inércia por pontos, Capitel, Furo em capa, Radier): três
+        vértices ou mais fecham o polígono; dois são os cantos opostos de um retângulo; menos, continua pedindo."""
+        pontos = [tuple(q) for q in self.cliques_forma]
+        if len(pontos) == 2:
+            (x0, y0), (x1, y1) = pontos
+            if abs(x1 - x0) <= 1e-9 or abs(y1 - y0) <= 1e-9:
+                self.cursorMudou.emit("O retângulo precisa de largura e altura")
+                return False
+            pontos = [(x0, y0), (x1, y0), (x1, y1), (x0, y1)]
+        elif len(pontos) < 3:
+            self.cursorMudou.emit("Clique os vértices e Enter (dois cantos opostos e Enter fazem um retângulo)")
+            return False
+        self.cliques_forma, self.base = [], None
+        tipo, estilo, _n = COMANDOS_ANOTACAO[self.comando]
+        self.desenhoPedido.emit(tipo, estilo, pontos)
+        return True
+
+    # Ver › Isolar / ocultar (thread «Interface e funções», 15/11/2026): só esta planta; o modelo não muda
+    ids_ocultos: frozenset = frozenset()
+    ids_isolados: frozenset | None = None
+
+    def definir_isolamento(self, ocultos=frozenset(), isolados=None) -> None:
+        """Esconde os elementos `ocultos` ou mostra só os `isolados` (None: todos); os escondidos não se escolhem."""
+        self.ids_ocultos = frozenset(ocultos)
+        self.ids_isolados = None if isolados is None else frozenset(isolados)
+        self.selecao = frozenset(i for i in self.selecao if self.visivel_pelo_isolamento(i))
+        self.redesenhar()
+
+    def visivel_pelo_isolamento(self, ident: str) -> bool:
+        if ident in self.ids_ocultos:
+            return False
+        return self.ids_isolados is None or ident in self.ids_isolados
+
+    def _aplicar_isolamento(self) -> None:
+        if not self.ids_ocultos and self.ids_isolados is None:
+            return
+        for grupo in (self.itens, getattr(self, "itens_desenho", {})):
+            for ident, itens in grupo.items():
+                if not self.visivel_pelo_isolamento(ident):
+                    for item in itens:
+                        item.setVisible(False)
+        for ident, item in list(getattr(self, "rotulos", {}).items()):
+            if not self.visivel_pelo_isolamento(ident):
+                for parte in (item if isinstance(item, (list, tuple)) else (item,)):
+                    parte.setVisible(False)
 
     def concluir_hachura(self) -> bool:
         """Enter na hachura: três vértices ou mais fecham o polígono; dois são os cantos opostos do retângulo; menos,
@@ -4652,7 +4705,7 @@ class VistaPlanta(VistaDesenho2D):
         saida = []
         for ident, itens in self.itens.items():
             item = itens[0]
-            if item.data(1) != "ativo":
+            if item.data(1) != "ativo" or not item.isVisible():
                 continue
             forma = item.mapToScene(item.shape())
             if janela:

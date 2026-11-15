@@ -65,16 +65,44 @@ class Fileira:
     v: float                             # o de maior módulo, com sinal
 
 
+def _confere_superposicao(resultados, c) -> None:
+    """As recusas de `combinacoes.combinar` (mesmo snapshot; mesmo conjunto de rigidez, salvo o Modelo IV no ELU),
+    sem somar o modelo inteiro."""
+    usados = [resultados[n] for n, _f in c.parcelas]
+    if len({r.hash_snapshot for r in usados}) > 1:
+        raise ValueError(f"{c.nome}: casos de snapshots diferentes não se superpõem")
+    conjuntos = {r.conjunto for r in usados}
+    if len(conjuntos) > 1 and not (conjuntos == cm.MODELO_IV and c.finalidade == cb.ELU):
+        raise ValueError(f"{c.nome}: casos em conjuntos de rigidez diferentes ({', '.join(sorted(conjuntos))}) não "
+                         "se superpõem (PLANEJAMENTO 6.4)")
+
+
 def esforcos_combinados(snap, resultados, combinacoes, muro, ocorrencia: int | None = None) -> dict[str, list]:
     """{nome do motor: [lista de `EsforcoMuro` por combinação]} das combinações da análise (`combinacoes`), pela
-    finalidade de cada uma; as recusas de superposição são as de `combinacoes.combinar`."""
+    finalidade de cada uma; as recusas de superposição são as de `combinacoes.combinar`. Os esforços do muro saem uma
+    vez por caso e as combinações superpõem só as listas do muro (a passagem das cascas para a direção do
+    dimensionamento, `esforcos_muro._na_direcao`, é linear nos esforços: a soma das listas é a lista da soma)."""
+    por_caso: dict[str, list] = {}
     saida: dict[str, list] = {}
     for c in combinacoes:
         nome = MOTOR.get(c.finalidade)
         if nome is None:
             continue
-        rc = cm.combinar(resultados, c)
-        saida.setdefault(nome, []).append(esm.esforcos_do_muro(snap, rc.cascas, muro, ocorrencia))
+        _confere_superposicao(resultados, c)
+        for caso, _f in c.parcelas:
+            if caso not in por_caso:
+                por_caso[caso] = esm.esforcos_do_muro(snap, resultados[caso].cascas, muro, ocorrencia)
+        listas = [por_caso[caso] for caso, _f in c.parcelas]
+        base = listas[0]
+        if any(len(x) != len(base) or any(a.casca_id != b.casca_id for a, b in zip(x, base)) for x in listas):
+            raise ValueError(f"{c.nome}: casos com cascas do muro diferentes")
+        comb = []
+        for k, e in enumerate(base):
+            n = sum(f * x[k].n for (_c, f), x in zip(c.parcelas, listas))
+            m = sum(f * x[k].m for (_c, f), x in zip(c.parcelas, listas))
+            v = sum(f * x[k].v for (_c, f), x in zip(c.parcelas, listas))
+            comb.append(esm.EsforcoMuro(e.casca_id, e.ocorrencia, e.parte, e.trecho, e.s, e.intervalo, n, m, v))
+        saida.setdefault(nome, []).append(comb)
     return saida
 
 
@@ -248,38 +276,133 @@ def combinacoes_por_grupo(casos, coef, psi_variavel) -> list:
     return saida
 
 
-def esforcos_globais_do_muro(projeto, edificio, muro) -> dict[str, list]:
-    """P.6c9b: {nome do motor: listas} do muro integrado: o pórtico global (obra pronta) e os modelos das etapas
-    anteriores (S.7g, `etapas_muro`), cada um com as combinações dos seus casos pelo gerador (`combinacoes`, γ e ψ dos
-    critérios) e as de γ por caso permanente (`combinacoes_por_grupo`, D-34), juntos para a envoltória. A sobrecarga no
-    aterro é um caso só no modelo (o empuxo dela e o peso dela sobre o talão juntos), onde o motor isolado separa os
-    dois grupos: hipótese D-380. Caso sem tipo de ação (o vento antes do G06) ou modelo com erro: ErroIntegrado.
-    As etapas transitórias usam as combinações normais (γ maiores que os da combinação especial: a favor da segurança)."""
+@dataclass(frozen=True)
+class ModeloDoMuro:
+    """Um modelo resolvido em que o muro integrado entra: o pórtico global (a obra pronta) ou o de uma etapa anterior
+    (S.7g), com as combinações dos casos dele."""
+    nome: str
+    snap: object
+    resultados: dict
+    combinacoes: tuple
+    etapa: object                       # `modelo.muros.EtapaMuro` resolvida
+    travadas: frozenset                 # ocorrências com o topo travado pela laje neste modelo
+
+
+def modelos_do_muro(projeto, edificio, muro) -> list[ModeloDoMuro]:
+    """P.6c9b: o pórtico global (obra pronta) e os modelos das etapas anteriores do muro (S.7g, `etapas_muro`),
+    resolvidos uma vez, cada um com as combinações do gerador (`combinacoes`, γ e ψ dos critérios) e as de γ por caso
+    permanente (`combinacoes_por_grupo`, D-34). Caso sem tipo de ação (o vento antes do G06), modelo com erro ou
+    mecanismo: ErroIntegrado. As etapas transitórias usam as combinações normais (γ maiores que os da combinação
+    especial: a favor da segurança)."""
     from estructo.analitico import cargas, etapas_muro, portico
+    from estructo.modelo import muros as mu
     if not getattr(muro, "integrado", False):
         raise ErroIntegrado(f"{muro.nome}: o muro não está integrado ao modelo global")
-    snap = cargas.carregar_portico(projeto, edificio, portico.gerar(projeto, edificio))
+    efetivas = mu.etapas_efetivas(edificio, muro)
+    try:
+        snap = cargas.carregar_portico(projeto, edificio, portico.gerar(projeto, edificio))
+    except ValueError as erro:
+        raise ErroIntegrado(f"{muro.nome}: o modelo global não se monta ({erro})") from erro
     if snap.erros:
         raise ErroIntegrado(f"{muro.nome}: o modelo global tem erros ({snap.erros[0]})")
-    snaps = [snap]
-    ks = etapas_muro.etapas_anteriores(muro)
-    if ks:
-        travadas = etapas_muro.topos_travados(snap, muro.id)
-        snaps += [etapas_muro.modelo_da_etapa(projeto, edificio, muro, k, travadas).snap for k in ks]
+    travadas_global = etapas_muro.topos_travados(snap, muro.id)
+    brutos = [("Obra pronta (modelo global)", snap, efetivas[-1], frozenset(travadas_global))]
+    for k in etapas_muro.etapas_anteriores(muro):
+        me_ = etapas_muro.modelo_da_etapa(projeto, edificio, muro, k, travadas_global)
+        brutos.append((f"{me_.nome} (modelo da etapa)", me_.snap, efetivas[k], frozenset(me_.travadas)))
     coef, psi = cm.coeficientes_do_projeto(projeto, edificio)
-    por = []
-    for sn in snaps:
+    saida = []
+    for nome, sn, etapa, travadas in brutos:
         try:
             ids = [c.id for c in sn.casos]
             combs, _avisos = cm.combinacoes(ids, coef, psi)
             combs += combinacoes_por_grupo(ids, coef, psi)
-            por.append(esforcos_combinados(sn, cm.resolver_casos(sn), combs, muro))
-        except ErroIntegrado:
-            raise
+            res = cm.resolver_casos(sn)
         except Exception as erro:                       # Bloqueado, Mecanismo, caso sem tipo: vira mensagem do cálculo
             raise ErroIntegrado(f"{muro.nome}: o modelo global não resolve ({erro})") from erro
-    return juntar(*por)
+        saida.append(ModeloDoMuro(nome, sn, res, tuple(combs), etapa, travadas))
+    return saida
+
+
+def esforcos_globais_do_muro(projeto, edificio, muro, modelos: list[ModeloDoMuro] | None = None) -> dict[str, list]:
+    """P.6c9b: {nome do motor: listas} do muro integrado, de todos os modelos (`modelos_do_muro`) juntos para a
+    envoltória. A sobrecarga no aterro é um caso só no modelo (o empuxo dela e o peso dela sobre o talão juntos), onde
+    o motor isolado separa os dois grupos: hipótese D-380."""
+    modelos = modelos if modelos is not None else modelos_do_muro(projeto, edificio, muro)
+    try:
+        return juntar(*(esforcos_combinados(md_.snap, md_.resultados, md_.combinacoes, muro) for md_ in modelos))
+    except ErroIntegrado:
+        raise
+    except ValueError as erro:
+        raise ErroIntegrado(f"{muro.nome}: {erro}") from erro
+
+
+ESTABILIDADE_INTEGRADO = ("estabilidade do muro integrado pelas reações do solo do modelo (S.7f), por trecho, nas "
+                          "combinações características de cada modelo (o global e os das etapas), a pior de cada "
+                          "verificação; tombamento: com o topo travado pela laje não se aplica, sem ele vale o do "
+                          "cálculo isolado em balanço (D-362); sem travamento, o deslizamento, o e/B e a σmáx são o pior "
+                          "do modelo e do cálculo isolado da mesma etapa (D-380, hipótese conservadora: o modelo tem a "
+                          "sobrecarga no aterro num caso só e não a tira do lado favorável, como o isolado, D-34); com o topo "
+                          "travado fica só o modelo, ainda sem o caso do empuxo de q sem o peso de q (D-380 aberta)")
+
+
+def _pior(checks: list[dict]) -> dict:
+    """O pior de uma verificação entre combinações: FS pelo menor valor/limite; e/B e σ pelo maior valor."""
+    com_valor = [c for c in checks if c.get("valor") is not None and c.get("limite")]
+    if not com_valor:
+        return checks[0]
+    if str(checks[0]["verificacao"]).startswith("FS"):
+        return min(com_valor, key=lambda c: c["valor"] / c["limite"])
+    return max(com_valor, key=lambda c: c["valor"])
+
+
+def estabilidade_integrada(projeto, edificio, muro, modelos: list[ModeloDoMuro]):
+    """P.6c9b: `fundacoes.muros.estabilidade.ResultadoEstabilidade` do muro integrado: por modelo, ocorrência e trecho,
+    o pior de cada verificação do S.7f (`analitico.estabilidade_muro.verificar`) nas combinações características; sem
+    travamento, o tombamento é o do cálculo isolado da mesma etapa (D-362) e as demais, o pior das duas (D-380)."""
+    from estructo.analitico import estabilidade_muro as em
+    from estructo.fundacoes.muros import estabilidade as es
+    try:
+        isolado = es.verificar_muro(edificio, muro, projeto)
+        if isolado.erro is not None:          # sem ele a envoltória (D-362, D-380) não fecha: não verificar pela metade
+            return es.ResultadoEstabilidade(erro=f"cálculo isolado da envoltória: {isolado.erro}")
+        do_isolado = {e.etapa: {c["verificacao"]: c for c in e.checks} for e in isolado.etapas}
+        etapas = []
+        for md_ in modelos:
+            grupos: dict[tuple, list] = {}
+            for c in md_.combinacoes:
+                if c.finalidade != cb.CARACTERISTICA:
+                    continue
+                _confere_superposicao(md_.resultados, c)
+                desl = cm.combinar(md_.resultados, c).deslocamentos
+                for t in em.verificar(projeto, edificio, md_.snap, muro, c, desl, md_.etapa, md_.travadas):
+                    grupos.setdefault((t.ocorrencia, t.trecho), []).append(t)
+            varias = len({oc for oc, _k in grupos}) > 1
+            for (oc, k), ts in sorted(grupos.items()):
+                checks = []
+                for i in range(len(ts[0].checks)):
+                    checks.append(_pior([t.checks[i] for t in ts]))
+                iso = do_isolado.get(md_.etapa.nome) if oc not in md_.travadas else None
+                for i, ck in enumerate(checks if iso else ()):
+                    ci = iso.get(ck["verificacao"])
+                    if ci is None:
+                        continue
+                    if str(ck["verificacao"]).startswith("FS tombamento"):        # D-362: só o isolado em balanço
+                        checks[i] = dict(ci, detalhe=f"{ci.get('detalhe', '')} (cálculo isolado em balanço, D-362)")
+                    elif _pior([ck, ci]) is ci and ci is not ck:                  # D-380: o pior dos dois
+                        checks[i] = dict(ci, detalhe=f"{ci.get('detalhe', '')} (cálculo isolado da etapa, pior que o "
+                                                     "modelo; D-380)")
+                rotulo = f"{md_.nome}, trecho {k + 1}" + (f", ocorrência {oc}" if varias else "")
+                estado = es.me.pior_estado(c_["estado"] for c_ in checks)
+                etapas.append(es.EtapaVerificada(rotulo, tuple(checks), estado))
+    except ErroIntegrado:
+        raise
+    except ValueError as erro:
+        return es.ResultadoEstabilidade(erro=str(erro))
+    hip = tuple(h for h in es.hipoteses(muro) if not h.startswith("muro isolado")) + (ESTABILIDADE_INTEGRADO,)
+    return es.ResultadoEstabilidade(tuple(etapas), hipoteses=hip)
 
 
 __all__ = ["MOTOR", "HIPOTESE", "ErroIntegrado", "Fileira", "esforcos_combinados", "juntar", "fileiras",
-           "interpolar", "esforcos_do_trecho", "combinacoes_por_grupo", "esforcos_globais_do_muro"]
+           "interpolar", "esforcos_do_trecho", "combinacoes_por_grupo", "esforcos_globais_do_muro",
+           "ModeloDoMuro", "modelos_do_muro", "estabilidade_integrada", "ESTABILIDADE_INTEGRADO"]

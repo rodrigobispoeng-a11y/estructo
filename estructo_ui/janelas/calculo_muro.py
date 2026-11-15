@@ -153,7 +153,7 @@ class JanelaCalculoMuro(QWidget):
             f"t = {un.formatar_numero(100 * m.espessura_topo, 1)}/{un.formatar_numero(100 * m.espessura_base, 1)} cm, "
             f"h = {un.formatar_numero(100 * m.altura_base, 1)} cm; {sigma}; "
             f"{'drenagem eficaz' if m.drenagem_eficaz else 'sem drenagem eficaz (desmarcada no muro)'}. "
-            f"Situação: {r.estado if r.erro is None else 'não calculado'}.")
+            f"Esforços e reações do solo: {r.origem}. Situação: {r.estado if r.erro is None else 'não calculado'}.")
         self.arranjo.setText(f"Cálculo não disponível: {r.erro}" if r.erro is not None else
                              "Arranjo adotado (envoltória das etapas): " + texto_arranjo(r.dimensionamento.arranjo) + ".")
         linhas = [] if r.erro is not None else linhas_do_resultado(r)
@@ -172,8 +172,8 @@ class JanelaCalculoMuro(QWidget):
                     item.setForeground(ruim)
                 self.tabela.setItem(i, j, item)
         self.hipoteses.clear()
-        hip = r.dimensionamento.hipoteses if r.dimensionamento.erro is None else r.estabilidade.hipoteses
-        for h in hip:
+        hip = (*r.estabilidade.hipoteses, *(r.dimensionamento.hipoteses if r.dimensionamento.erro is None else ()))
+        for h in dict.fromkeys(hip):                   # as duas listas, sem repetir (P.6c9b: a da estabilidade integrada)
             self.hipoteses.addItem(h)
         self.avisos.clear()
         pav = next((p for p in self.edificio.pavimentos if p.id == self.pavimento_id), None)

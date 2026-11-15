@@ -31,7 +31,8 @@ def _caso(gama_sat=None, **muro):
     ed = Edificio("M", pavimentos=[Pavimento("Térreo", 0.0, 3.0, "Térreo")])
     ed.empuxo = Empuxo(gama=18.0, gama_sat=gama_sat, phi=math.radians(30.0), coesao=0.0, delta=math.radians(20.0),
                        sobrecarga=10.0)
-    dados = dict(tensao_admissivel=200.0, atrito_base=math.radians(30.0)) | muro
+    # o cálculo isolado do P.6c8 (o muro integrado, padrão do campo, vai pelo modelo global desde o P.6c9b)
+    dados = dict(tensao_admissivel=200.0, atrito_base=math.radians(30.0), integrado=False) | muro
     m = mu.Muro("M1", pontos=[(0.0, 0.0), (10.0, 0.0)], **dados)
     ed.pavimentos[0].muros.append(m)
     return ed, m

@@ -150,3 +150,21 @@ def test_base_envolve_o_console_isolado(caso):
         assert abs(e["V"]) == max(abs(g["V"]), abs(i["V"]))
     assert env["fuste"]["combinacoes"]["ELU"]["amostras"] == so_global["fuste"]["combinacoes"]["ELU"]["amostras"]
     assert any("D-380" in h for h in env["hipoteses"])
+
+
+def test_superpor_as_listas_do_muro_e_o_mesmo_que_combinar_o_modelo(caso):
+    """A passagem das cascas para a direção do dimensionamento é linear: superpor as listas do muro por caso dá o
+    mesmo que combinar o modelo inteiro (`combinacoes.combinar`) e tirar os esforços do muro depois."""
+    from estructo.analitico import cargas, combinacoes as cm, esforcos_muro as esm, portico
+    from estructo.fundacoes.blocos import cargas as cb
+    proj, ed, m, _por = caso
+    snap = cargas.carregar_portico(proj, ed, portico.gerar(proj, ed))
+    res = cm.resolver_casos(snap)
+    c = cm.CombinacaoAnalise("X", cb.ELU, (("PP", 1.4), ("Empuxo", 1.0), ("Peso do aterro", 1.4),
+                                           ("Sobrecarga no aterro", 0.98)))
+    (rapido,) = ig.esforcos_combinados(snap, res, [c], m)["ELU"]
+    lento = esm.esforcos_do_muro(snap, cm.combinar(res, c).cascas, m)
+    assert len(rapido) == len(lento) > 50
+    for a, b in zip(rapido, lento):
+        assert a.casca_id == b.casca_id
+        assert (a.n, a.m, a.v) == pytest.approx((b.n, b.m, b.v), rel=1e-9, abs=1e-9)

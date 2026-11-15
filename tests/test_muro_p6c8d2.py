@@ -80,7 +80,8 @@ def test_janela_guarda_o_calculo_para_o_detalhamento(janela_planta):
     from estructo.modelo import muros as mu
     janela, _planta, ed, tipo = janela_planta
     m1 = mu.Muro(nome="M1", pontos=[(30.0, 40.0), (40.0, 40.0)], tensao_admissivel=200.0,
-                 atrito_base=math.radians(30.0), drenagem_eficaz=True)
+                 atrito_base=math.radians(30.0), drenagem_eficaz=True,
+                 integrado=False)                       # o isolado (o integrado: P.6c9b)
     assert janela._executar_dominio(cmd.criar(ed, m1, tipo.id))
     m = tipo.muros[0]
     assert janela.dados_do_detalhamento_do_muro(m) is None                  # ainda sem cálculo

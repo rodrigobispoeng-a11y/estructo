@@ -1363,6 +1363,8 @@ Dúvidas D-200 a D-219.
         estructo/fundacoes/estacas/detalhe.py, estacas iguais do pavimento num detalhe (aplicacoes/estacas_do_modelo);
         tipo e comprimento pelos critérios estacas_tipo e estacas_comprimento (D-255, hipótese); captura
         docs/capturas/Q.9g2-prancha-blocos-estacas.png
+        - [ ] Q.9g2a Linha VAR (N5) da tabela geral somando peça a peça, como o resumo de aço e o FundaCalc (D-255
+          respondida em 15/11/2026; espera o fim da pausa de análise)
       - [x] Q.9g3 Conferência do detalhe das sapatas e da VA1 do modelo na prancha (capturas
         docs/capturas/Q.9g3-modelo-S3-associada.png e Q.9g3-modelo-VA1.png); achados nos itens abaixo
       - [x] Q.9g4 Associada pelo motor do SapataCalc (ordem do Eng. Rodrigo de 15/11/2026: usar o motor existente,

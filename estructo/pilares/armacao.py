@@ -2,16 +2,26 @@
 de pilares do escritório (enviada pelo Eng. Rodrigo em 15/11/2026; guardada só na pasta privada do projeto). Sem Qt.
 
 Regras (cada uma com a origem):
+- todas as barras do lance são emendadas na mesma seção (no pé do lance de cima), como na prancha-modelo. A 9.5.2.1
+  só aceita isso com barras permanentemente comprimidas: é a HIPÓTESE do lance com `tracionadas=False` (padrão; o
+  U.13b informa o lance com tração em alguma combinação). Lance com barras tracionadas: traspasse da 9.5.2.2 com
+  α0t = 2,0 (mais de 50 % emendadas na mesma seção, Tabela 9.4), distância livre entre as barras emendadas ≤ 4φ;
 - longitudinais de um lance que tem lance em cima: C = altura do lance (piso a piso) + traspasse no lance de cima,
-  com a bitola da barra que sobe. Traspasse de barra comprimida (9.5.2.3): ℓ0c = ℓb,nec (9.4.2.5, As,calc/As,ef = 1 e
-  α = 1: CONSERVADOR, sem a redução pela armadura de sobra) ≥ ℓ0c,mín = máx(0,6·ℓb; 15φ; 200 mm). O comprimento
+  com a bitola da barra que sobe (a 9.5.2.1 manda a menor das duas: usar a de baixo nunca dá menos). Barra comprimida
+  (9.5.2.3): ℓ0c = ℓb,nec (9.4.2.5, As,calc/As,ef = 1 e α = 1: CONSERVADOR, sem a redução pela armadura de sobra) ≥
+  máx(0,6·ℓb; 15φ; 200 mm); tracionada (9.5.2.2): ℓ0t = 2,0·ℓb,nec ≥ máx(0,3·2,0·ℓb; 15φ; 200 mm). O comprimento
   adotado é o maior entre esse e n·φ do critério do escritório (padrão n = 40, o da prancha-modelo: barras φ10 com
   40 cm de traspasse), arredondado para cima de 5 em 5 cm (D-309);
-- longitudinais do último lance: C = altura do lance + prolongamento acima do último nível (dado; a prancha-modelo
-  mostra o último lance com a armadura passando do nível do topo) (D-309);
+- estribos na emenda (9.5.2.4.1 e 9.5.2.4.2, 100 % das barras emendadas na mesma seção): os ramos dos estribos no
+  traspasse resistem à força de uma barra emendada (Ast·fywd ≥ Aφ·fyd), metade em cada terço extremo; contam 2 ramos
+  por estribo, os paralelos ao plano da emenda (leitura da D-310); o espaçamento no traspasse cai para
+  s,emenda = mín(s; (ℓ0/3)/⌈n,ramos/4⌉), e entram 2 estribos a mais por emenda, um 4φ além de cada extremidade;
+- longitudinais do último lance: C = altura do lance + prolongamento acima do último nível (dado obrigatório; a
+  prancha-modelo mostra o último lance com a armadura passando do nível do topo). Prolongamento menor que ℓb,nec da
+  barra fica como pendência da armação: a ancoragem no topo não está verificada (CONTRA A SEGURANÇA até a D-309);
 - arranque (quando a fundação informa o embutimento): C = embutimento na fundação + traspasse no primeiro lance, com a
   bitola do primeiro lance (a ancoragem dentro da fundação é verificada pela frente de blocos e sapatas, D-204);
-- estribos de cada lance: n = ⌈(altura + prolongamento, no último)/s⌉ (a prancha-modelo: 315/12 → 27); medidas
+- estribos de cada lance: n = ⌈(altura + prolongamento, no último)/s⌉ fora da emenda (a prancha-modelo: 315/12 → 27); medidas
   externas b − 2c e h − 2c; comprimento pelo ferro inteligente da Fase P (`tipos_ferro.estribo_retangular`, ganchos de
   135° da 9.4.6.1, D-145).
 - numeração: N1 o arranque, depois os estribos (um N por medida e bitola), depois as longitudinais de baixo para cima;
@@ -31,6 +41,9 @@ from estructo.concreto import ancoragem as anc
 
 TRASPASSE_N_PHI = 40          # critério do escritório (prancha-modelo de 15/11/2026; D-309)
 ARREDONDAMENTO_CM = 5
+ALFA_0T = 2.0                 # Tabela 9.4: mais de 50 % das barras emendadas na mesma seção
+RAMOS_POR_ESTRIBO = 2         # 9.5.2.4.1: ramos paralelos ao plano da emenda (D-310)
+FYWD_MAX = 435.0              # MPa, 17.4.2.2: limite da tensão no estribo
 
 
 class ArmacaoNaoCoberta(ValueError):
@@ -39,7 +52,8 @@ class ArmacaoNaoCoberta(ValueError):
 
 @dataclass(frozen=True)
 class LanceArmacao:
-    """Um lance do pilar, de baixo para cima: nível do topo, cotas (m), seção b × h (m), barras e estribo."""
+    """Um lance do pilar, de baixo para cima: nível do topo, cotas (m), seção b × h (m), barras e estribo.
+    `tracionadas`: as barras do lance têm tração em alguma combinação (traspasse da 9.5.2.2)."""
     nivel: str
     cota_base: float
     cota_topo: float
@@ -49,6 +63,7 @@ class LanceArmacao:
     bitola_mm: float
     estribo_mm: float
     s_estribo: float          # m
+    tracionadas: bool = False
 
     @property
     def altura(self) -> float:
@@ -68,9 +83,23 @@ class PosicaoPilar:
 
 
 @dataclass(frozen=True)
+class EmendaPilar:
+    """Traspasse no pé do lance `nivel`: comprimento, bitola emendada e os estribos dele (9.5.2.4)."""
+    nivel: str
+    bitola_mm: float
+    comprimento_cm: int
+    tracionadas: bool
+    ramos_necessarios: int
+    s_emenda_cm: float
+    estribos: int             # no trecho do traspasse, mais os 2 a 4φ além das extremidades
+
+
+@dataclass(frozen=True)
 class ArmacaoPilar:
     posicoes: tuple
-    traspasses_cm: dict       # bitola (mm) → traspasse adotado (cm)
+    traspasses_cm: dict       # (bitola mm, tracionadas) → traspasse adotado (cm)
+    emendas: tuple = ()
+    pendencias: tuple = ()
 
     def da_posicao(self, numero: int) -> PosicaoPilar:
         return next(p for p in self.posicoes if p.numero == numero)
@@ -90,52 +119,98 @@ def traspasse_compressao_cm(fck: float, bitola_mm: float, aco: str = "CA-50", *,
     return _para_cima(max(l0c, n_phi * bitola_mm) / 10.0)
 
 
+def traspasse_tracao_cm(fck: float, bitola_mm: float, aco: str = "CA-50", *, n_phi: int = TRASPASSE_N_PHI,
+                        alfa_0t: float = ALFA_0T, gama_c: float = anc.GAMA_C, gama_s: float = anc.GAMA_S) -> int:
+    """cm: máx(ℓ0t da 9.5.2.2.1 = α0t·ℓb,nec ≥ máx(0,3·α0t·ℓb; 15φ; 200 mm); n·φ), de 5 em 5 cm para cima."""
+    lb = anc.lb(fck, bitola_mm, aco, True, gama_c, gama_s)
+    lb_nec = anc.lb_nec(fck, bitola_mm, 1.0, 1.0, aco, True, gama_c, gama_s)
+    l0t = max(alfa_0t * lb_nec, 0.3 * alfa_0t * lb, 15.0 * bitola_mm, 200.0)
+    return _para_cima(max(l0t, n_phi * bitola_mm) / 10.0)
+
+
+def ramos_na_emenda(bitola_mm: float, estribo_mm: float, aco: str = "CA-50", aco_estribo: str = "CA-60",
+                    gama_s: float = anc.GAMA_S) -> int:
+    """9.5.2.4.1: ramos de estribo que resistem à força de uma barra emendada, Aφ·fyd ≤ n·At·fywd (fywd ≤ 435 MPa)."""
+    fyd = anc.FYK[aco] / gama_s
+    fywd = min(anc.FYK[aco_estribo] / gama_s, FYWD_MAX)
+    return math.ceil((bitola_mm ** 2 * fyd) / (estribo_mm ** 2 * fywd) - 1e-9)
+
+
 def _comprimento_estribo_cm(largura: float, altura: float, bitola_mm: float, aco_ferro: str) -> int:
     from estructo.desenho import barra as br
     from estructo.desenho import tipos_ferro as tf
     return math.ceil(br.comprimento(tf.estribo_retangular(largura, altura, bitola_mm, aco_ferro)) * 100.0 - 1e-6)
 
 
-def armar_pilar(lances, *, fck: float, cobrimento: float, aco: str = "CA-50", aco_estribo: str = "CA-60",
-                prolongamento_topo: float = 0.0, embutimento_arranque: float | None = None,
+def armar_pilar(lances, *, fck: float, cobrimento: float, prolongamento_topo: float, aco: str = "CA-50",
+                aco_estribo: str = "CA-60", embutimento_arranque: float | None = None,
                 n_phi: int = TRASPASSE_N_PHI) -> ArmacaoPilar:
-    """Posições do pilar a partir dos `lances` (de baixo para cima, `LanceArmacao`), com o traspasse de cada bitola
-    (`traspasse_compressao_cm`). `prolongamento_topo` (m): armadura e estribos passam do nível do último lance.
-    `embutimento_arranque` (m): o arranque entra na fundação; None = sem arranque."""
+    """Posições do pilar a partir dos `lances` (de baixo para cima, `LanceArmacao`). `prolongamento_topo` (m,
+    obrigatório): armadura e estribos passam do nível do último lance. `embutimento_arranque` (m): o arranque entra na
+    fundação; None = sem arranque (sem emenda no pé do primeiro lance)."""
     lances = list(lances)
     if not lances:
         raise ValueError("pilar sem lances")
+    if prolongamento_topo < 0.0:
+        raise ValueError("prolongamento no topo negativo")
     for a, b in pairwise(lances):
         if abs(a.cota_topo - b.cota_base) > 1e-6:
             raise ValueError(f"lances {a.nivel} e {b.nivel} não se encontram")
         if abs(a.b - b.b) > 1e-6 or abs(a.h - b.h) > 1e-6:
             raise ArmacaoNaoCoberta(f"mudança de seção entre {a.nivel} e {b.nivel} (próximo sub-item do U.13)")
     aco_ferro = {"CA-50": "50A", "CA-60": "60A"}
-    trasp = {}
+    trasp: dict = {}
 
-    def t(phi):
-        if phi not in trasp:
-            trasp[phi] = traspasse_compressao_cm(fck, phi, aco, n_phi=n_phi)
-        return trasp[phi]
+    def t(phi, tracionadas):
+        if (phi, tracionadas) not in trasp:
+            f = traspasse_tracao_cm if tracionadas else traspasse_compressao_cm
+            trasp[phi, tracionadas] = f(fck, phi, aco, n_phi=n_phi)
+        return trasp[phi, tracionadas]
 
+    # emenda no pé de cada lance: a barra que vem de baixo (a do lance de baixo ou a do arranque)
+    de_baixo = {}
+    if embutimento_arranque is not None:
+        de_baixo[0] = lances[0]
+    for i in range(1, len(lances)):
+        de_baixo[i] = lances[i - 1]
+    emendas, pendencias = [], []
     brutas = []               # (tipo, bitola, C, quantidade, nível, medidas, espaçamento)
     if embutimento_arranque is not None:
         p0 = lances[0]
-        c = _para_cima(embutimento_arranque * 100.0, 1) + t(p0.bitola_mm)
+        c = math.ceil(embutimento_arranque * 100.0 - 1e-6) + t(p0.bitola_mm, p0.tracionadas)
         brutas.append(("arranque", p0.bitola_mm, c, p0.n_barras, p0.nivel, (), None))
     for i, la in enumerate(lances):
         ultimo = i == len(lances) - 1
         altura_cm = la.altura * 100.0 + (prolongamento_topo * 100.0 if ultimo else 0.0)
         larg, alt = la.b - 2.0 * cobrimento, la.h - 2.0 * cobrimento
         ce = _comprimento_estribo_cm(larg, alt, la.estribo_mm, aco_ferro[aco_estribo])
-        n_est = math.ceil(altura_cm / (la.s_estribo * 100.0) - 1e-9)
+        s_cm = la.s_estribo * 100.0
+        if i in de_baixo:
+            baixo = de_baixo[i]
+            l0 = t(baixo.bitola_mm, baixo.tracionadas)
+            if l0 >= altura_cm:
+                raise ArmacaoNaoCoberta(f"traspasse de {l0} cm maior que o lance {la.nivel}")
+            ramos = ramos_na_emenda(baixo.bitola_mm, la.estribo_mm, aco, aco_estribo)
+            por_terco = math.ceil(ramos / (2 * RAMOS_POR_ESTRIBO) - 1e-9)    # estribos em cada terço extremo
+            s_e = min(s_cm, l0 / 3.0 / por_terco)
+            n_emenda = math.ceil(l0 / s_e - 1e-9) + 2                         # + 2 a 4φ além das extremidades
+            n_est = n_emenda + math.ceil((altura_cm - l0) / s_cm - 1e-9)
+            emendas.append(EmendaPilar(la.nivel, baixo.bitola_mm, l0, baixo.tracionadas, ramos, round(s_e, 1),
+                                       n_emenda))
+        else:
+            n_est = math.ceil(altura_cm / s_cm - 1e-9)
         brutas.append(("estribo", la.estribo_mm, ce, n_est, la.nivel, (round(larg * 100.0, 1), round(alt * 100.0, 1)),
-                       round(la.s_estribo * 100.0, 1)))
+                       round(s_cm, 1)))
     for i, la in enumerate(lances):
         ultimo = i == len(lances) - 1
         altura_cm = la.altura * 100.0 + (prolongamento_topo * 100.0 if ultimo else 0.0)
-        c = round(altura_cm) if ultimo else round(altura_cm) + t(la.bitola_mm)
+        c = math.ceil(altura_cm - 1e-6) + (0 if ultimo else t(la.bitola_mm, la.tracionadas))
         brutas.append(("longitudinal", la.bitola_mm, c, la.n_barras, la.nivel, (), None))
+    topo = lances[-1]
+    lb_nec_cm = anc.lb_nec(fck, topo.bitola_mm, 1.0, 1.0, aco, True) / 10.0
+    if prolongamento_topo * 100.0 < lb_nec_cm - 1e-6:
+        pendencias.append(f"ancoragem do último lance ({topo.nivel}) no topo não verificada: prolongamento de "
+                          f"{prolongamento_topo * 100.0:.0f} cm < ℓb,nec = {lb_nec_cm:.0f} cm (9.4.2.5; D-309)")
     posicoes: list[PosicaoPilar] = []
     for tipo, phi, c, q, nivel, med, s in brutas:
         igual = next((p for p in posicoes if (p.tipo, p.bitola_mm, p.comprimento_cm, p.medidas_cm, p.espacamento_cm)
@@ -145,4 +220,4 @@ def armar_pilar(lances, *, fck: float, cobrimento: float, aco: str = "CA-50", ac
             igual.lances.append(nivel)
             continue
         posicoes.append(PosicaoPilar(len(posicoes) + 1, tipo, phi, c, q, [nivel], med, s))
-    return ArmacaoPilar(tuple(posicoes), dict(trasp))
+    return ArmacaoPilar(tuple(posicoes), dict(trasp), tuple(emendas), tuple(pendencias))

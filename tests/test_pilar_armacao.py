@@ -1,4 +1,13 @@
-"""U.13a: armação do pilar ao longo dos lances. Oráculos à mão (NBR 6118:2023, 9.3.2.1, 9.4.2.4, 9.4.2.5, 9.5.2.3)."""
+"""U.13a: armação do pilar ao longo dos lances. Oráculos à mão (NBR 6118:2023, 9.3.2.1, 9.4.2.4, 9.4.2.5, 9.4.6.1,
+9.5.2.2, 9.5.2.3 e 9.5.2.4).
+
+Valores comuns (C25, CA-50, boa aderência): fctm = 0,3·25^(2/3) = 2,5650; fctd = 0,7·2,5650/1,4 = 1,2825;
+fbd = 2,25·1,2825 = 2,8856 MPa; fyd = 500/1,15 = 434,78 MPa; φ10: ℓb = 10/4·434,78/2,8856 = 376,7 mm (≥ 25φ = 250).
+Estribo CA-60: fywd = mín(600/1,15 = 521,7; 435) = 435 MPa (17.4.2.2).
+Ramos na emenda φ10 com estribo φ5: n ≥ (10²·434,78)/(5²·435) = 3,998 → 4; 2 ramos por estribo (D-310) → 2 estribos,
+1 em cada terço extremo; s,emenda = mín(12; 40/3/1 = 13,3) = 12 cm; no traspasse de 40 cm: ⌈40/12⌉ = 4, mais 2 a 4φ
+além das pontas = 6.
+"""
 from __future__ import annotations
 
 import pytest
@@ -7,16 +16,38 @@ from estructo.pilares import armacao as ar
 
 
 def test_traspasse_de_compressao_a_mao():
-    """C25, CA-50, boa aderência. fctm = 0,3·25^(2/3) = 2,5650; fctd = 0,7·2,5650/1,4 = 1,2825; fbd = 2,25·1,2825 =
-    2,8856 MPa; fyd = 500/1,15 = 434,78 MPa.
-    φ10: ℓb = 10/4·434,78/2,8856 = 376,7 mm (≥ 25φ = 250); ℓ0c = máx(376,7; 0,6·376,7 = 226; 150; 200) = 376,7 mm;
-    40φ = 400 mm → 40 cm. φ12,5: ℓb = 470,8 mm; 40φ = 500 → 50 cm. φ20: ℓb = 753,4; 40φ = 800 → 80 cm.
+    """φ10: ℓb,nec = ℓb = 376,7 mm; ℓ0c = máx(376,7; 0,6·376,7 = 226; 150; 200) = 376,7 mm; 40φ = 400 mm → 40 cm.
+    φ12,5: ℓb = 470,8 mm; 40φ = 500 → 50 cm. φ20: ℓb = 753,4; 40φ = 800 → 80 cm.
     C20: fctm = 0,3·20^(2/3) = 2,2104; fbd = 2,25·0,7·2,2104/1,4 = 2,4867; φ10: ℓb = 2,5·434,78/2,4867 = 437,1 mm >
     40φ = 400 → 43,7 cm, de 5 em 5 para cima: 45 cm (a norma governa)."""
     assert ar.traspasse_compressao_cm(25.0, 10.0) == 40
     assert ar.traspasse_compressao_cm(25.0, 12.5) == 50
     assert ar.traspasse_compressao_cm(25.0, 20.0) == 80
     assert ar.traspasse_compressao_cm(20.0, 10.0) == 45
+
+
+def test_traspasse_de_tracao_a_mao():
+    """9.5.2.2.1, α0t = 2,0 (100 % emendadas na mesma seção, Tabela 9.4). C25 φ10: ℓ0t = 2,0·376,7 = 753,4 mm ≥
+    máx(0,3·2,0·376,7 = 226; 150; 200) e > 40φ = 400 → 75,3 cm → 80 cm. φ20: 2,0·753,4 = 1506,8 mm → 150,7 → 155 cm."""
+    assert ar.traspasse_tracao_cm(25.0, 10.0) == 80
+    assert ar.traspasse_tracao_cm(25.0, 20.0) == 155
+
+
+def test_ramos_de_estribo_na_emenda_a_mao():
+    """9.5.2.4.1: n·At·fywd ≥ Aφ·fyd. φ10/φ5: 3,998 → 4. φ20/φ5: 400·434,78/(25·435) = 15,99 → 16.
+    φ20/φ6,3: 400·434,78/(39,69·435) = 10,07 → 11."""
+    assert ar.ramos_na_emenda(10.0, 5.0) == 4
+    assert ar.ramos_na_emenda(20.0, 5.0) == 16
+    assert ar.ramos_na_emenda(20.0, 6.3) == 11
+
+
+def test_comprimento_do_estribo_30x14_a_mao():
+    """Estribo φ5 CA-60, medidas externas 25 × 9 cm, ganchos de 135° (9.4.6.1). Pino 3φ = 15 mm → raio no eixo
+    r = 7,5 + 2,5 = 10 mm; ponta reta máx(5φ; 5 cm) = 50 mm; trecho do gancho r·tg 67,5° + 50 = 24,14 + 50 = 74,14 mm.
+    Eixo: 24,5 + 8,5 + 24,5 + 8,5 = 66 cm, mais 2 ganchos de 7,414 = 80,83 cm. Convenção de medidas externas: + φ·tg(θ/2)
+    por dobra: 3 cantos de 90° × 0,5 = 1,5 cm e 2 dobras de 135° × 0,5·tg 67,5° = 2,41 cm → 84,74 cm → 85 cm.
+    (A prancha-modelo cota 83, pela convenção do escritório: fica na D-309.)"""
+    assert ar._comprimento_estribo_cm(0.25, 0.09, 5.0, "60A") == 85
 
 
 def _lances():
@@ -27,36 +58,84 @@ def _lances():
 
 def test_pilar_de_tres_lances_a_mao():
     """Pilar 30 × 14, c = 2,5 cm, 4 φ10 em todos os lances, estribo φ5 c/12, C25; lances de 335, 315 e 190 cm, com
-    80 cm de prolongamento no último (o arranjo da prancha-modelo).
+    80 cm de prolongamento no último (o arranjo da prancha-modelo). Barras comprimidas (hipótese, D-309).
     Longitudinais: 335 + 40 = 375; 315 + 40 = 355; último 190 + 80 = 270 (sem traspasse).
-    Estribos: medidas 30 − 5 = 25 e 14 − 5 = 9 cm; n = ⌈335/12⌉ = 28, ⌈315/12⌉ = 27, ⌈270/12⌉ = 23 → 78 da mesma
-    posição. Comprimento do estribo pelo ferro inteligente (ganchos de 135°, 9.4.6.1), não conferido aqui (é o da
-    Fase P, testado nos testes dela).
+    Estribos: medidas 30 − 5 = 25 e 14 − 5 = 9 cm.
+      TER (sem emenda no pé, sem arranque): ⌈335/12⌉ = 28.
+      COB1: 6 na emenda + ⌈(315 − 40)/12 = 22,9⌉ = 23 → 29.
+      COB2: 6 na emenda + ⌈(270 − 40)/12 = 19,2⌉ = 20 → 26. Total 28 + 29 + 26 = 83 da mesma posição.
+    (A prancha-modelo tem 28 + 27 + 23 = 78: não adensa na emenda; a 9.5.2.4 manda adensar quando é preciso, D-310.)
+    Prolongamento 80 cm ≥ ℓb,nec = 37,7 cm: sem pendência.
     Numeração: N1 estribos, N2 a N4 as longitudinais de baixo para cima."""
     arm = ar.armar_pilar(_lances(), fck=25.0, cobrimento=0.025, prolongamento_topo=0.80)
     est = arm.da_posicao(1)
-    assert est.tipo == "estribo" and est.medidas_cm == (25.0, 9.0) and est.quantidade == 28 + 27 + 23
-    assert est.espacamento_cm == 12.0 and est.lances == ["TER", "COB1", "COB2"]
+    assert est.tipo == "estribo" and est.medidas_cm == (25.0, 9.0) and est.quantidade == 28 + 29 + 26
+    assert est.espacamento_cm == 12.0 and est.lances == ["TER", "COB1", "COB2"] and est.comprimento_cm == 85
     longs = [arm.da_posicao(n) for n in (2, 3, 4)]
     assert [(p.tipo, p.comprimento_cm, p.quantidade, p.lances) for p in longs] == [
         ("longitudinal", 375, 4, ["TER"]), ("longitudinal", 355, 4, ["COB1"]), ("longitudinal", 270, 4, ["COB2"])]
-    assert arm.traspasses_cm == {10.0: 40}
+    assert arm.traspasses_cm == {(10.0, False): 40}
+    assert [(e.nivel, e.comprimento_cm, e.ramos_necessarios, e.s_emenda_cm, e.estribos) for e in arm.emendas] == [
+        ("COB1", 40, 4, 12.0, 6), ("COB2", 40, 4, 12.0, 6)]
+    assert arm.pendencias == ()
 
 
 def test_arranque_e_lances_iguais_somam():
-    """Arranque com 60 cm de embutimento: C = 60 + 40 = 100, N1, 4 barras. Dois lances iguais de 300 cm com lance em
-    cima: a mesma posição, 8 barras de 300 + 40 = 340."""
+    """Arranque com 60 cm de embutimento: C = 60 + 40 = 100, N1, 4 barras. Três lances de 300 cm, prolongamento de
+    40 cm: L1 e L2 com 300 + 40 = 340 e o último 300 + 40 = 340 → uma posição só, 12 barras.
+    Estribos (emenda no pé dos três, a do L1 com o arranque): L1 e L2: 6 + ⌈260/12 = 21,7⌉ = 22 → 28 cada;
+    L3: altura 340, 6 + ⌈300/12⌉ = 25 → 31. Total 87. Prolongamento 40 ≥ 37,7: sem pendência."""
     ls = [ar.LanceArmacao("L1", 0.0, 3.0, 0.30, 0.14, 4, 10.0, 5.0, 0.12),
           ar.LanceArmacao("L2", 3.0, 6.0, 0.30, 0.14, 4, 10.0, 5.0, 0.12),
           ar.LanceArmacao("L3", 6.0, 9.0, 0.30, 0.14, 4, 10.0, 5.0, 0.12)]
-    arm = ar.armar_pilar(ls, fck=25.0, cobrimento=0.025, embutimento_arranque=0.60)
+    arm = ar.armar_pilar(ls, fck=25.0, cobrimento=0.025, prolongamento_topo=0.40, embutimento_arranque=0.60)
     assert (arm.da_posicao(1).tipo, arm.da_posicao(1).comprimento_cm, arm.da_posicao(1).quantidade) == ("arranque", 100, 4)
+    assert (arm.da_posicao(2).tipo, arm.da_posicao(2).quantidade) == ("estribo", 28 + 28 + 31)
     longs = [p for p in arm.posicoes if p.tipo == "longitudinal"]
-    assert [(p.comprimento_cm, p.quantidade, p.lances) for p in longs] == [(340, 8, ["L1", "L2"]), (300, 4, ["L3"])]
+    assert [(p.comprimento_cm, p.quantidade, p.lances) for p in longs] == [(340, 12, ["L1", "L2", "L3"])]
+    assert [e.nivel for e in arm.emendas] == ["L1", "L2", "L3"] and arm.pendencias == ()
+
+
+def test_lance_tracionado_usa_traspasse_de_tracao():
+    """L1 com barras tracionadas: traspasse de tração de 80 cm (acima). L1: C = 300 + 80 = 380. L2 (último, 40 cm de
+    prolongamento): 340. Emenda no pé do L2 com 80 cm: 4 ramos, s,emenda = mín(12; 80/3 = 26,7) = 12;
+    ⌈80/12 = 6,7⌉ = 7 + 2 = 9 no traspasse; fora: ⌈(340 − 80)/12 = 21,7⌉ = 22 → 31. L1 sem emenda: ⌈300/12⌉ = 25."""
+    ls = [ar.LanceArmacao("L1", 0.0, 3.0, 0.30, 0.14, 4, 10.0, 5.0, 0.12, tracionadas=True),
+          ar.LanceArmacao("L2", 3.0, 6.0, 0.30, 0.14, 4, 10.0, 5.0, 0.12)]
+    arm = ar.armar_pilar(ls, fck=25.0, cobrimento=0.025, prolongamento_topo=0.40)
+    longs = [p for p in arm.posicoes if p.tipo == "longitudinal"]
+    assert [(p.comprimento_cm, p.lances) for p in longs] == [(380, ["L1"]), (340, ["L2"])]
+    assert arm.traspasses_cm == {(10.0, True): 80}
+    (e,) = arm.emendas
+    assert (e.nivel, e.comprimento_cm, e.tracionadas, e.estribos) == ("L2", 80, True, 9)
+    assert arm.da_posicao(1).quantidade == 25 + 31
+
+
+def test_emenda_de_barra_grossa_adensa_os_estribos():
+    """Dois lances de 300 cm, 4 φ20, estribo φ5 c/12, C25, 40 cm de prolongamento no topo. Traspasse φ20 = 80 cm
+    (acima); 16 ramos → 8 estribos, 4 em cada terço extremo: s,emenda = mín(12; 80/3/4 = 6,67) = 6,67 cm;
+    ⌈80/6,67⌉ = 12 + 2 = 14 no traspasse; fora: ⌈(340 − 80)/12⌉ = 22 → L2 com 36; L1: ⌈300/12⌉ = 25.
+    Prolongamento 40 cm < ℓb,nec φ20 = 75,3 cm → pendência (ancoragem do topo não verificada)."""
+    ls = [ar.LanceArmacao("L1", 0.0, 3.0, 0.40, 0.40, 4, 20.0, 5.0, 0.12),
+          ar.LanceArmacao("L2", 3.0, 6.0, 0.40, 0.40, 4, 20.0, 5.0, 0.12)]
+    arm = ar.armar_pilar(ls, fck=25.0, cobrimento=0.025, prolongamento_topo=0.40)
+    (e,) = arm.emendas
+    assert (e.ramos_necessarios, e.s_emenda_cm, e.estribos) == (16, 6.7, 14)
+    assert arm.da_posicao(1).quantidade == 25 + 36
+    assert len(arm.pendencias) == 1 and "75 cm" in arm.pendencias[0]
+
+
+def test_prolongamento_curto_fica_pendente():
+    """φ10, prolongamento de 30 cm < ℓb,nec = 37,7 cm → pendência; 40 cm → sem pendência."""
+    curto = ar.armar_pilar(_lances(), fck=25.0, cobrimento=0.025, prolongamento_topo=0.30)
+    assert len(curto.pendencias) == 1 and "COB2" in curto.pendencias[0]
+    assert ar.armar_pilar(_lances(), fck=25.0, cobrimento=0.025, prolongamento_topo=0.40).pendencias == ()
+    with pytest.raises(TypeError):
+        ar.armar_pilar(_lances(), fck=25.0, cobrimento=0.025)     # prolongamento obrigatório
 
 
 def test_mudanca_de_secao_fica_para_o_proximo_sub_item():
     ls = [ar.LanceArmacao("L1", 0.0, 3.0, 0.30, 0.20, 4, 10.0, 5.0, 0.12),
           ar.LanceArmacao("L2", 3.0, 6.0, 0.30, 0.14, 4, 10.0, 5.0, 0.12)]
     with pytest.raises(ar.ArmacaoNaoCoberta):
-        ar.armar_pilar(ls, fck=25.0, cobrimento=0.025)
+        ar.armar_pilar(ls, fck=25.0, cobrimento=0.025, prolongamento_topo=0.80)

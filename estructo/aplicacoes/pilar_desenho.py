@@ -297,5 +297,42 @@ def documento(nome: str, lances, arm, *, nivel_base: str, cobrimento: float, aco
     doc = dd.DocumentoDesenho(tipo="armadura_pilar", nome=nome, escala=escala,
                               niveis=[dd.NivelDesenho(n, t) for n, t in NIVEIS], objetos=f.objetos)
     doc.aplicacao = {"tipo": "pilar", "formato": FORMATO_ESCRITORIO, "escala": escala,
-                     "objetos": [o.id for o in doc.objetos]}
+                     "objetos": [o.id for o in doc.objetos],
+                     "dados": dados_da_aplicacao(nome, lances, arm, arranjos, nivel_base=nivel_base,
+                                                 cobrimento=cobrimento, aco=aco, aco_estribo=aco_estribo,
+                                                 embutimento_arranque=embutimento_arranque)}
     return doc
+
+
+# ---------------------------------------------------------------------------------------------- dados da aplicação
+def dados_da_aplicacao(nome: str, lances, arm, arranjos, *, nivel_base: str, cobrimento: float, aco: str,
+                       aco_estribo: str, embutimento_arranque: float | None) -> dict:
+    """P.4e3d: o que o documento guarda para refazer a armação fora do desenho (a colocação 3D, `colisao.colocacao`):
+    os lances, a armação e o arranjo de cada lance, em tipos simples (JSON)."""
+    from dataclasses import asdict
+    return {"nome": nome, "nivel_base": nivel_base, "cobrimento": cobrimento, "aco": aco, "aco_estribo": aco_estribo,
+            "embutimento_arranque": embutimento_arranque,
+            "arranjos": [list(a) for a in arranjos],
+            "lances": [{**asdict(la), "arranjo": list(la.arranjo) if la.arranjo is not None else None}
+                       for la in lances],
+            "armacao": {"posicoes": [{**asdict(p), "medidas_cm": list(p.medidas_cm)} for p in arm.posicoes],
+                        "traspasses_cm": [[phi, trac, v] for (phi, trac), v in arm.traspasses_cm.items()],
+                        "emendas": [asdict(e) for e in arm.emendas], "pendencias": list(arm.pendencias),
+                        "embutimento_arranque": arm.embutimento_arranque,
+                        "gancho_arranque_cm": arm.gancho_arranque_cm}}
+
+
+def de_dados(dados: dict) -> dict:
+    """O inverso de `dados_da_aplicacao`: os lances (`LanceArmacao`) e a armação (`ArmacaoPilar`) de volta, com o resto
+    dos dados como estão."""
+    from estructo.pilares import armacao as ar
+    lances = [ar.LanceArmacao(**{**la, "arranjo": tuple(la["arranjo"]) if la["arranjo"] is not None else None})
+              for la in dados["lances"]]
+    a = dados["armacao"]
+    arm = ar.ArmacaoPilar(
+        tuple(ar.PosicaoPilar(**{**p, "medidas_cm": tuple(p["medidas_cm"]), "lances": list(p["lances"]),
+                                 "quantidades": list(p["quantidades"])}) for p in a["posicoes"]),
+        {(phi, trac): v for phi, trac, v in a["traspasses_cm"]},
+        tuple(ar.EmendaPilar(**e) for e in a["emendas"]), tuple(a["pendencias"]), a["embutimento_arranque"],
+        a["gancho_arranque_cm"])
+    return {**dados, "lances": lances, "armacao": arm, "arranjos": [tuple(x) for x in dados["arranjos"]]}

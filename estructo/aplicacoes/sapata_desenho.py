@@ -607,7 +607,7 @@ def documento(arm: sp.ArmacaoSapata, escala: int | None = None, magro: float = M
 
     # título em cima, à esquerda da planta
     y1 = f.caixa()[3]
-    f.texto(N_TITULO, f"(ESCALA 1:{escala})", (planta[0], y1 + 1.5 * t), alinhar="esquerda")
+    f.texto(N_CORTE, f"(ESCALA 1:{escala})", (planta[0], y1 + 1.5 * t), alinhar="esquerda")    # TEXTARM, como a 004
     f.texto(N_TITULO, d.nome, (planta[0], y1 + 3.3 * t + (NOME_MM - TEXTO_MM) * f.mm / 2), altura_mm=NOME_MM,
             alinhar="esquerda")
     doc.aplicacao = {"tipo": "sapata", "dados": sp.para_dict(d), "magro": magro, "escala": escala_pedida,

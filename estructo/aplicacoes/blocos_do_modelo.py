@@ -1,0 +1,75 @@
+"""P.7n: detalhes dos blocos do modelo para a prancha de blocos (formato da 005 do escritório). Sem Qt.
+
+Cada bloco do pavimento vira o contrato do cálculo (`modelo.blocos.para_contrato`), a armação (`blocos.armacao` ou,
+sobre uma estaca, `blocos.uma_estaca`) e o documento de desenho da frente de blocos (`aplicacoes.bloco_desenho` e
+`bloco_uma_estaca_desenho`). O processamento ainda não entrega os esforços dos blocos (Q.4d), então a armação é a de
+partida (necessidades nulas: só as armaduras mínimas e construtivas do arranjo); a prancha serve para conferir o
+desenho, não as armaduras, como a das sapatas (P.7h).
+
+Elementos iguais saem num detalhe só, como na prancha 005 («B40=B41», tabela «(X2)»): mesma forma, estacas, altura,
+embutimento, materiais, cobrimento, seção e posição dos pilares e as mesmas peças de armação. O nome junta os nomes em
+ordem crescente e o `multiplicador` do documento conta os elementos.
+"""
+from __future__ import annotations
+
+from dataclasses import replace
+
+from estructo.desenho.montagem import chave_natural
+from estructo.fundacoes.blocos.reacoes import ForaDoDominio
+
+_R = 4                                  # casas (m) na comparação de geometria: 0,1 mm
+
+
+def _arredondar(v):
+    if isinstance(v, float):
+        return round(v, _R) + 0.0
+    if isinstance(v, (tuple, list)):
+        return tuple(_arredondar(x) for x in v)
+    return v
+
+
+def assinatura(contrato, armacao) -> tuple:
+    """O que precisa coincidir para dois blocos saírem no mesmo detalhe (sem o nome nem os IDs)."""
+    estacas = tuple(_arredondar((e.x, e.y, e.diametro, e.inclinacao, e.azimute)) for e in contrato.estacas)
+    pilares = tuple(_arredondar((p.x, p.y, p.poligono, p.rotacao)) for p in contrato.pilares)
+    pecas = tuple((q.marca, q.aco, q.bitola_mm, q.quantidade, q.comprimento_cm, q.grupos)
+                  for q in armacao.posicoes())
+    return (_arredondar(contrato.contorno), _arredondar((contrato.altura, contrato.embutimento, contrato.fck,
+                                                         contrato.fyk, contrato.cobrimento)), estacas, pilares, pecas)
+
+
+def _armar(contrato):
+    """(armação, função de desenho) do bloco; sobre uma estaca, o arranjo da D-250 com Nd = 0 (partida)."""
+    if len(contrato.estacas) == 1:
+        from estructo.aplicacoes import bloco_uma_estaca_desenho as bu
+        from estructo.fundacoes.blocos import uma_estaca as ue
+        arm, _f = ue.armar(contrato, 0.0)
+        return arm, bu.documento
+    from estructo.aplicacoes import bloco_desenho as bd
+    from estructo.fundacoes.blocos import armacao as ar
+    return ar.armar(contrato, ar.Necessidades()), bd.documento
+
+
+def documentos(edificio, pavimento) -> tuple[list, list[str]]:
+    """(documentos em ordem crescente, avisos). Cada documento tem o `pavimento_id` do bloco e o `multiplicador` dos
+    blocos iguais; o bloco que não detalha vira aviso com o nome dele."""
+    from estructo.modelo.blocos import para_contrato
+    grupos: dict[tuple, list] = {}
+    avisos = []
+    for b in sorted(getattr(pavimento, "blocos", []), key=lambda b: chave_natural(b.nome)):
+        try:
+            contrato = para_contrato(edificio, pavimento.id, b)
+            arm, desenhar = _armar(contrato)
+        except (ForaDoDominio, ValueError, KeyError, IndexError, ZeroDivisionError) as erro:
+            avisos.append(f"{b.nome}: {erro}")
+            continue
+        grupos.setdefault(assinatura(contrato, arm), []).append((b.nome, contrato, arm, desenhar))
+    docs = []
+    for membros in grupos.values():
+        nome = "=".join(m[0] for m in membros)
+        _n, contrato, arm, desenhar = membros[0]
+        doc = desenhar(replace(contrato, id=nome), arm)
+        doc.nome, doc.pavimento_id, doc.multiplicador = nome, pavimento.id, len(membros)
+        docs.append(doc)
+    docs.sort(key=lambda d: chave_natural(d.nome))
+    return docs, avisos

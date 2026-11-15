@@ -180,7 +180,7 @@ def _atende(seg: dict, p: str, cand: tuple) -> bool:
     """A candidata, com o resto do trecho como está, deixa todas as verificações da posição sem Não atende? Confere o estado e não
     só a As,nec: seção insuficiente, x/d, fissuração, detalhamento e ancoragem também (revisão do 8.59)."""
     import json
-    chave = (json.dumps(seg, sort_keys=True, default=str), p, cand[:2])
+    chave = (json.dumps(seg, sort_keys=True, default=str), p, cand[:2], _D.ficha_esforcos())   # P.6c9b: esforços de fora
     if chave not in _MEMO:
         if len(_MEMO) > MEMO_MAX:
             _MEMO.clear()
@@ -346,7 +346,7 @@ def _dimensionar(seg: dict) -> dict:
     if cache is None:
         return _D.dimensionar_trecho(seg)
     try:
-        k = _json.dumps(seg, sort_keys=True, default=str)
+        k = (_json.dumps(seg, sort_keys=True, default=str), _D.ficha_esforcos())   # P.6c9b: esforços de fora
     except (TypeError, ValueError):
         return _D.dimensionar_trecho(seg)
     if k not in cache:

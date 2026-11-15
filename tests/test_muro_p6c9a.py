@@ -82,7 +82,7 @@ def test_fuste_no_engaste_pela_estatica(modelo):
     proj, ed, m, snap, res = modelo
     por = ig.esforcos_combinados(snap, res, _combs(("Empuxo", 1.4), ("Sobrecarga no aterro", 1.4)), m)
     assert set(por) == {"ELU", "FREQUENTE"}
-    e = ig.esforcos_do_trecho(_segmento(proj, ed, m), por)
+    e = ig.esforcos_do_trecho(_segmento(proj, ed, m), por, com_isolado=False)
     a0 = e["fuste"]["combinacoes"]["ELU"]["amostras"][0]
     assert a0["y"] == pytest.approx(0.4)
     assert M_ENGASTE == pytest.approx(40.3797, abs=1e-4)
@@ -117,7 +117,7 @@ def test_ponta_e_talao_pela_base_rigida(modelo, tamanho):
     else:
         proj, ed, m, snap, res = _modelo(tamanho=tamanho)
     por = ig.esforcos_combinados(snap, res, _combs(("PP", 1.0)), m)
-    e = ig.esforcos_do_trecho(_segmento(proj, ed, m), por)
+    e = ig.esforcos_do_trecho(_segmento(proj, ed, m), por, com_isolado=False)
     ponta = e["base"]["combinacoes"]["ELU"]["ponta"]
     talao = e["base"]["combinacoes"]["ELU"]["talao"]
     assert 0.98 * 0.76635 <= ponta["M_max"] <= 1.25 * 0.76635

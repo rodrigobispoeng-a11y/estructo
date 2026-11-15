@@ -1350,7 +1350,9 @@ importados até o G06 (D-282), desenho pelo padrão TQS do app e aceite contra o
   `descobertos`; 3 testes à mão)
 - [x] V.6c1 Armação: suspensão no apoio indireto (18.3.6), As,susp = Rd/fywd com a reação inteira em estribos somados
   aos da cortante (D-293 decidida) (`armacao.suspender`, `CargaIndireta`; 5 testes)
-- [ ] V.6c2 Armação: furos (13.2.5) e cortes da seção para o desenho
+- [x] V.6c2 Armação: cortes da seção para o desenho, um em cada seção de cálculo do V.5, com as barras nas posições
+  do arranjo real (`armacao.cortes`; 2 testes)
+- [ ] V.6c4 Armação: furos na viga (13.2.5): dispensa de verificação, avisos e reforço em volta
 - [ ] V.6c3 Armação: barras dobradas, inclusive as de suspensão (preferência do Eng. Rodrigo, D-293); espaço de porta-estribos e As′ no arranjo da cobertura, como ferros
   inteligentes da Fase P
 - [ ] V.7 Documento da viga: elevação, barras rebatidas, estribos, cortes, forma do estribo, tabela e resumo; captura

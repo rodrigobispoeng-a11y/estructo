@@ -37,8 +37,8 @@ app), levadas para a entrada do Estructo (`VigaEntrada`, `ResultadoViga`) sem mu
   esquerda para a direita, depois estribos e pele (`ArmacaoViga.numerar`); tabela de ferros e resumo de aço só pelo
   módulo único `desenho.tabela_aco` (`tabela`).
 
-Suspensão (V.6c1): `suspender`, estribos somados aos da cortante (D-293). Ainda não (V.6c2/c3): barras dobradas,
-furos, cortes da seção. Medidas: s em m ao longo do eixo (como a
+Suspensão (V.6c1): `suspender`, estribos somados aos da cortante (D-293). Cortes da seção (V.6c2): `cortes`. Ainda não:
+barras dobradas (V.6c3), furos. Medidas: s em m ao longo do eixo (como a
 `VigaEntrada`), comprimentos de peça e ganchos em cm, bitolas em mm, momentos em kN·m.
 """
 from __future__ import annotations
@@ -754,6 +754,77 @@ def suspender(arm: ArmacaoViga, res: ResultadoViga, cargas: list[CargaIndireta])
                               "aumente a bitola dos estribos ou use barras dobradas de suspensão.")
     arm.numerar()
     return novos
+
+
+# ---------------------------------------------------------------- V.6c2: cortes da seção para o desenho
+
+
+@dataclass(frozen=True)
+class BarraNoCorte:
+    marca: int
+    x: float                          # cm, da face esquerda da alma
+    y: float                          # cm, da face inferior
+    phi: float                        # mm
+
+
+@dataclass(frozen=True)
+class CorteSecao:
+    rotulo: str                       # «A-A», «B-B», ...
+    secao: str                        # a seção de cálculo do V.5 («Vão 1», «Apoio P2»)
+    s: float                          # m
+    bw: float                         # cm
+    h: float                          # cm
+    barras: tuple[BarraNoCorte, ...]
+    estribo: int | None               # marca do estribo do vão (None: dentro de um apoio sem estribo)
+    pele: int | None                  # marca da armadura de pele
+
+
+def _ordem_cantos(arr: dt.Arranjo) -> list[int]:
+    """Índices das posições do arranjo: os dois cantos da 1ª camada primeiro (são os que seguram o estribo), depois o
+    resto na ordem do arranjo."""
+    k = arr.por_camada[0] if arr.por_camada else 0
+    cantos = [0, k - 1] if k >= 2 else list(range(k))
+    return cantos + [i for i in range(len(arr.barras)) if i not in cantos]
+
+
+def cortes(arm: ArmacaoViga, res: ResultadoViga, par: ParametrosArmacao = ParametrosArmacao()) -> list[CorteSecao]:
+    """Um corte em cada seção de cálculo do V.5 (meio dos vãos e apoios), com as barras que passam ali nas posições do
+    arranjo real (`detalhamento.arranjar`, o mesmo da cobertura): em cada face, as principais (`mrd_barra > 0`),
+    com as mais longas nos cantos; sem principal na face, as demais (porta-estribos, As′), cada grupo com a sua
+    bitola. Coordenadas em cm a partir do canto inferior esquerdo da alma; y = profundidade na face inferior e
+    h − profundidade na superior."""
+    ent, pv = res.entrada, res.parametros
+    bw, h, c = ent.b * CM, ent.h * CM, pv.cobrimento * CM
+    saida = []
+    for k, sf in enumerate(sorted(res.flexao, key=lambda f: f.s)):
+        x = sf.s
+        pecas: list[BarraNoCorte] = []
+        for face in (INFERIOR, SUPERIOR):
+            aqui = [b for b in arm.barras if b.face == face and b.s0 - 1e-6 <= x <= b.s1 + 1e-6]
+            principais = [b for b in aqui if b.mrd_barra > 0]
+            grupos = [principais] if principais else [[b] for b in aqui]
+            for grupo in grupos:
+                n = sum(b.qtd for b in grupo)
+                if n < 2:
+                    continue
+                phi = max(b.phi for b in grupo)
+                try:
+                    arr = dt.arranjar(n, phi, bw, c, pv.phi_estribo, par.brita)
+                except dt.ErroDetalhamento:
+                    arm.avisos.append(f"Corte em s = {_n(x)} m: {n} Ø{_b(phi)} {face} não cabem na seção.")
+                    continue
+                donos = [b for b in sorted(grupo, key=lambda b: -(b.s1 - b.s0)) for _ in range(b.qtd)]
+                for idx, dono in zip(_ordem_cantos(arr), donos):
+                    p = arr.barras[idx]
+                    y = p.prof if face == INFERIOR else h - p.prof
+                    pecas.append(BarraNoCorte(arm.marca(dono), round(p.x, 3), round(y, 3), dono.phi))
+        est = next((e for e in arm.estribos if not e.suspensao and e.s0 - 1e-6 <= x <= e.s1 + 1e-6), None)
+        pele = next((b for b in arm.barras if b.face == PELE), None)
+        letra = chr(ord("A") + k % 26) * (1 + k // 26)
+        saida.append(CorteSecao(f"{letra}-{letra}", sf.rotulo, x, bw, h,
+                                tuple(sorted(pecas, key=lambda q: (q.y, q.x))),
+                                arm.marca(est) if est else None, arm.marca(pele) if pele else None))
+    return saida
 
 
 def _b(phi: float) -> str:

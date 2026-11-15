@@ -720,6 +720,7 @@ dos apps da família como referência de aceite. Só DXF até o ADR da bibliotec
         lances, arranque, estribos e grampos; o detector acusa as emendas no mesmo eixo (D-388)
       - [x] P.4e3d3 Pilar: o engarrafamento da armação (U.13e3b) no 3D, com os estribos a mais na dobra
       - [x] P.4e3d4 Pilar circular (U.13e3c1) no 3D: barras no círculo, estribo e concreto poligonais (D-388)
+      - [x] P.4e3d5 Engarrafamento no 3D com o encosto do U.13e3b2a (contato declarado; conflito por fora, D-388)
       - [ ] P.4e3d2 Viga (elevação e seções) e laje (planta), quando os detalhes deles vierem da aplicação
   - [x] P.4f Engarrafamento proposto nas emendas de pilares (`propostas._engarrafar`): a barra de baixo desvia 1:6
     para dentro e encosta na de cima, emenda por contato declarada (D-389)

@@ -808,38 +808,29 @@ def barras_pilar(dados: dict) -> tuple[list, list, set]:
         return saida
 
     engarrafa = {g.nivel: g for g in getattr(arm, "engarrafamentos", ())}
+    longs: dict = {}            # ids das longitudinais por lance, na ordem das posições
+    encostos: list = []         # (barra dobrada, lance de cima, índice da barra de cima): contato declarado
     hosp = []
     for i, (la, (nx, ny)) in enumerate(zip(lances, arranjos, strict=True)):
         hid = f"{nome}-{la.nivel}"
         # engarrafamento (U.13e3b): as barras deste lance dobram no topo para as posições das do lance de cima
         eng = engarrafa.get(lances[i + 1].nivel) if i + 1 < len(lances) else None
-        alvo = None
+        alvo, par = None, []
         if eng is not None:
-            from dataclasses import replace as _rep
-            cima_l = _rep(lances[i + 1], bitola_mm=la.bitola_mm)
-        if eng is not None and (la.forma == "circular" or cima_l.forma == "circular"):
-            if la.forma != cima_l.forma or la.n_barras != cima_l.n_barras:
-                raise ValueError(f"engarrafamento entre formas ou quantidades diferentes no lance {la.nivel}")
-            alvo = [(x, y) for x, y, _c, _f in assentadas(cima_l, 0, 0)]      # mesmo ângulo, no círculo de cima
-        elif eng is not None:
-            # a posição de chegada é a da barra de BAIXO (a bitola dela) assentada na seção de cima: o canto vai para o
-            # canto de cima, assentado na dobra do estribo de cima; a intermediária vai para a face correspondente, com a
-            # coordenada ao longo da face na mesma proporção (arranjos diferentes)
-            cima = assentadas(cima_l, *arranjos[i + 1])
-            kx, ky = next((abs(q[0]), abs(q[1])) for q in cima if q[2])
-            def face(lc):
-                return lc.b / 2.0 - c - lc.estribo_mm / 1000.0 - la.bitola_mm / 2000.0, \
-                    lc.h / 2.0 - c - lc.estribo_mm / 1000.0 - la.bitola_mm / 2000.0
-            fx1, fy1 = face(cima_l)
-            fx0, fy0 = face(la)
+            # U.13e3b2a (#508): a barra dobrada termina ENCOSTADA na de cima, com o fim na reta entre os eixos, a
+            # (φ1 + φ2)/2 do eixo da barra de cima (a mais próxima, nas posições reais do lance de cima, com a bitola
+            # dele); a mesma geometria da armação, que mede o desvio como √(Δb² + Δh²) − (φ1 + φ2)/2 (D-388)
+            cima = [(q[0], q[1]) for q in assentadas(lances[i + 1], *arranjos[i + 1])]
+            s_enc = (la.bitola_mm + lances[i + 1].bitola_mm) / 2000.0
             alvo = []
-            for x, y, canto, face_x in assentadas(la, nx, ny):
-                if canto:
-                    alvo.append((_sinal(x) * kx, _sinal(y) * ky))
-                elif face_x:
-                    alvo.append((x * fx1 / fx0, _sinal(y) * fy1))
+            for x, y, _canto, _fx in assentadas(la, nx, ny):
+                ux, uy = min(cima, key=lambda q: math.hypot(q[0] - x, q[1] - y))
+                par.append(cima.index((ux, uy)))
+                d = math.hypot(x - ux, y - uy)
+                if d <= s_enc + 1e-9:
+                    alvo.append((x, y))                       # já encostada: sobe reta (espera)
                 else:
-                    alvo.append((_sinal(x) * fx1, y * fy1 / fy0))
+                    alvo.append((ux + s_enc * (x - ux) / d, uy + s_enc * (y - uy) / d))
         ultimo = i == len(lances) - 1
         aco_t = ACO_FERRO[la.aco_estribo or dados["aco_estribo"]]
         phi_l, phi_t = la.bitola_mm / 1000.0, la.estribo_mm / 1000.0
@@ -875,7 +866,10 @@ def barras_pilar(dados: dict) -> tuple[list, list, set]:
                 pts = [(x + gx, y + gy, pe)] + corpo
             else:
                 pts = corpo
-            nova(pos, pts, ACO_FERRO[aco], hid)
+            b_l = nova(pos, pts, ACO_FERRO[aco], hid)
+            longs.setdefault(i, []).append(b_l.id)
+            if alvo is not None:
+                encostos.append((b_l.id, i + 1, par[k]))
         # estribos e grampos
         p_est, q_est = posicao("estribo", la.nivel)
         a = c + phi_t / 2.0
@@ -948,6 +942,8 @@ def barras_pilar(dados: dict) -> tuple[list, list, set]:
             # (viga ou laje, fora do documento) entra fictício com a seção do lance e FOLGA_FUNDACAO de espessura (D-388)
             hosp.append(hp.Prisma(f"{nome}-piso-{la.nivel}", ret, FOLGA_FUNDACAO,
                                   origem=(0.0, 0.0, la.cota_base - FOLGA_FUNDACAO), cobrimento=c))
+    for b_id, i_c, k_c in encostos:          # a emenda encostada é contato de projeto (como o aceite do P.4f)
+        contatos.add(frozenset((b_id, longs[i_c][k_c])))
     # fundação fictícia (D-388): o arranque (ou o pé das barras do 1º lance) dentro de concreto
     l0 = lances[0]
     mx, my = l0.b / 2.0 + g + FOLGA_FUNDACAO, l0.h / 2.0 + g + FOLGA_FUNDACAO

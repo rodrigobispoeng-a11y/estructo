@@ -84,3 +84,25 @@ def test_multiplicador_ao_lado_do_nome():
     assert mult.pontos[0][0] > nome.pontos[0][0]
     doc.multiplicador = 1
     assert marcar_multiplicador(doc) is False
+
+
+@pytest.mark.parametrize("nome, tipo", [
+    ("Estacas abaixo do bloco (tracejada)", "DASHED"), ("Eixos das estacas (traço-ponto)", "DASHDOT"),
+    ("Eixos das estacas", None), ("Forma", None)])
+def test_tipo_de_linha_pelo_nome_do_nivel(nome, tipo):
+    assert sf.tipo_de_linha_do_nivel(nome) == tipo
+
+
+def test_tipo_de_linha_no_dxf_da_vista():
+    """O nível marcado «(tracejada)» sai DASHED no DXF; o resto fica com o tipo da camada."""
+    from estructo.desenho import documento as dd
+    from estructo.desenho import dxf_documento as dx
+    from estructo.desenho.detalhes_tipicos import Primitiva
+    doc = dd.DocumentoDesenho(tipo="armadura_fundacao", nome="X", escala=25,
+                              niveis=[dd.NivelDesenho(216, "Forma"), dd.NivelDesenho(231, "Estacas (tracejada)")])
+    doc.objetos = [dd.ObjetoDesenho(nivel=216, primitiva=Primitiva("Linha", [(0, 0), (1, 0)])),
+                   dd.ObjetoDesenho(nivel=231, primitiva=Primitiva("Linha", [(0, 1), (1, 1)]))]
+    origem, _rel = dx.exportar(doc)
+    sf._tipos_de_linha(origem, doc)
+    tipos = sorted(e.dxf.get("linetype", "BYLAYER") for e in origem.modelspace().query("LINE LWPOLYLINE"))
+    assert tipos == ["BYLAYER", "DASHED"]

@@ -29,9 +29,9 @@ from estructo.fundacoes.blocos import armacao as ar
 from estructo.fundacoes.blocos.contrato import Bloco, bloco_para_dict
 from estructo.fundacoes.blocos.uma_estaca import ParametrosUmaEstaca
 
-N_LASTRO = 232
-NIVEIS = bd.NIVEIS + ((N_LASTRO, "Lastro"),)
-LASTRO = 0.05                     # m, lastro de concreto magro sob o bloco (cota "5" do modelo)
+N_LASTRO = bd.N_LASTRO
+NIVEIS = bd.NIVEIS                # com o do lastro (Q.9e4: o bloco de várias estacas também tem)
+LASTRO = bd.LASTRO
 FUNDO_N3, FUNDO_N2 = 0.05, 0.08   # m, base do N3 e do N2 acima do fundo do bloco (medidas do modelo, D-250)
 ESTACA_ABAIXO = 3.0               # × t (unidade do arranjo), trecho da estaca desenhado abaixo do bloco
 
@@ -132,15 +132,7 @@ class _DesenhoUmaEstaca(bd._Desenho):
         f.cota((ue - r, fundo), (ue + r, fundo), (0.0, -1.0), 1.6 * t, 2 * r)
         # lastro dos dois lados da estaca, hachurado a 45°
         for la, lb in ((u0, ue - r), (ue + r, u1)):
-            if lb - la < 1e-6:
-                continue
-            f.prim(N_LASTRO, "Polilinha", [(la, -LASTRO), (lb, -LASTRO), (lb, 0.0), (la, 0.0)], fechada=True)
-            xs = la - LASTRO                    # linhas a 45°: y = −L + (x − xs), recortadas em [la, lb]
-            while xs < lb:
-                xa, xb_ = max(la, xs), min(lb, xs + LASTRO)
-                if xb_ - xa > 1e-4:
-                    f.prim(N_LASTRO, "Linha", [(xa, -LASTRO + xa - xs), (xb_, -LASTRO + xb_ - xs)])
-                xs += 1.2 * LASTRO
+            bd.lastro(f, la, lb)
         # estribo vertical do plano (em vista) e o do outro plano (cortado em cima e embaixo)
         rv = self.par.recuo_vertical / 100
         visto, outro = (self.n2, self.n3) if eixo == "x" else (self.n3, self.n2)

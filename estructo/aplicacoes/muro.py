@@ -69,6 +69,9 @@ class MuroDados:
     aco: str = "CA-50"
     gama_c: float = anc.GAMA_C
     gama_s: float = anc.GAMA_S
+    # P.4e3c2 (D-386, recomendações adotadas): False aplica as regras de folga do 3D; True reproduz o detalhe do MuroCalc
+    # (item 8.77 do app) como ele é, para a comparação com o app
+    compativel_murocalc: bool = False
 
 
 @dataclass
@@ -299,12 +302,28 @@ class _Ctx:
         self.aco = d.aco
         self.fd = self.arr.distribuicao.diametro / 1000.0
         self.lint = m.tipologia == "L-INT"
+        self.compat = bool(d.compativel_murocalc)
+        # D-386 item 5: o cobrimento é a distância da face à barra (NBR 6118:2023 7.4.7.2), na normal da face inclinada
+        # do fuste; o recuo horizontal é d/cos θ = d·√(1 + i²) (no app, d)
+        inc = (self.tb - self.tt) / (self.H - self.hb)
+        self.k_inc = 1.0 if self.compat else math.hypot(1.0, inc)
         self.avisos: list[str] = []
         self.pend: list[str] = []
 
     def x_face_aterro(self, y: float) -> float:
         """x da face do aterro do fuste na cota y (hb ≤ y ≤ H): linear entre a + t_base e a + t_topo (D-08 do app)."""
         return self.a + self.tb - (self.tb - self.tt) * (y - self.hb) / (self.H - self.hb)
+
+    def y_dobra_livre(self) -> float:
+        """Cota do eixo da dobra do topo da face livre: por baixo da do aterro; fora do modo do MuroCalc, a_h abaixo
+        dela (D-386 item 2; a_h, a folga horizontal de 18.3.2.2, mais conservadora que a vertical)."""
+        fT, fL = self.arr.fuste_aterro.diametro / 1000.0, self.arr.fuste_livre.diametro / 1000.0
+        y = self.H - self.cl - fT - fL / 2
+        return y if self.compat else y - _folga_livre(max(fT, fL))
+
+    def x_aterro(self, y: float, d: float) -> float:
+        """x do ponto a d (m, na normal) da face do aterro na cota y; no modo do MuroCalc, d na horizontal."""
+        return self.x_face_aterro(y) - d * self.k_inc
 
     def pino(self, phi_mm: float) -> float:
         D = pino_dobramento(phi_mm, self.aco)
@@ -359,7 +378,7 @@ def ancoragem_fuste_base(ctx: _Ctx) -> dict:
     if D is None:
         return dict(ok=None, geometria=None, motivo=f"Ø{_bitola(phi_mm)} sem pino na Tab. 9.1")
     r = D / 2 + phi / 2
-    x_barra = ctx.a + ctx.tb - ctx.cs - phi / 2
+    x_barra = ctx.x_aterro(ctx.hb, ctx.cs + phi / 2)
     y_pe = ctx.cs + ctx.fd + fbb + phi / 2
     lv = ctx.hb - y_pe - r
     if ctx.lint:
@@ -386,13 +405,72 @@ def ancoragem_fuste_base(ctx: _Ctx) -> dict:
                 norma="NBR 6118:2023, 9.4.2.3/Tab. 9.1, 9.4.2.4, 9.4.2.5; D-36 do MuroCalc")
 
 
+DMAX_AGREGADO = 0.019              # m, brita 1 (D-151), para a folga livre entre barras paralelas (NBR 6118:2023 18.3.2.2)
+FOLGA_CORDA = 0.001                # m, além da tangência com o arco de uma dobra (o detector mede o arco em cordas)
+
+
+def _folga_livre(phi: float) -> float:
+    """a_h = máx(2 cm; Ø; 1,2·dmax), m (NBR 6118:2023 18.3.2.2)."""
+    return max(0.02, phi, 1.2 * DMAX_AGREGADO)
+
+
+def _defasar_da_base(ctx: _Ctx, L: float, ts: list, phi_mm: float, nome: str) -> list:
+    """D-386 item 3 (recomendação adotada): as estações das verticais do fuste fora dos planos dos U da base. A vertical
+    (e a espera, um Ø ao lado dela no 3D) cruza o U de cima e o pé corre paralelo ao U de baixo; com espaçamentos
+    múltiplos as famílias, todas começando a c + Ø/2 das pontas, caem no mesmo plano.
+    Zona proibida em volta de cada estação do U: do U de cima, (Ø + Ø_s)/2 + Ø (cruzam encostadas, amarradas); do U de
+    baixo, a parte em planta de a_h + (Ø + Ø_i)/2 descontado o desnível do pé até o eixo do U (no L-EXT a vertical e o
+    ramo estão no mesmo x: desnível 0), + Ø; a_h = máx(2 cm; Ø; 1,2·dmax) (NBR 6118:2023 18.3.2.2).
+    A família inteira anda δ (de 0 à sobra do trecho, de mm em mm) para o δ com mais estações livres (o menor, no
+    empate): o espaçamento e a quantidade ficam os do desenho (c/s). As que continuam no plano de um U ficam, com aviso
+    (sem ajuste estação por estação, que tiraria o espaçamento do c/s da prancha; revisão do P.4e3c2)."""
+    if ctx.compat or not ts:
+        return ts
+    phi = phi_mm / 1000.0
+    ah = _folga_livre(phi)
+    zonas = []
+    for bar, cima in ((ctx.arr.base_superior, True), (ctx.arr.base_inferior, False)):
+        fb = bar.diametro / 1000.0
+        if cima:
+            r = (phi + fb) / 2
+        else:
+            dy = (ctx.fd + (fb + phi) / 2) if ctx.lint else 0.0
+            r = math.sqrt(max(0.0, (ah + (phi + fb) / 2) ** 2 - dy ** 2))
+        r += phi
+        zonas += [(o - r, o + r) for o in estacoes(L, bar.espacamento, ctx.cs, bar.diametro)[0]]
+    zonas.sort()
+    unidas: list = []
+    for a, b in zonas:
+        if unidas and a <= unidas[-1][1]:
+            unidas[-1] = (unidas[-1][0], max(unidas[-1][1], b))
+        else:
+            unidas.append((a, b))
+
+    def presa(t):
+        return next(((a, b) for a, b in unidas if a + _TOL < t < b - _TOL), None)
+    hi = L - ctx.cl - phi / 2
+    sobra = max(0.0, hi - ts[-1])
+    melhor = (sum(presa(t) is None for t in ts), 0.0)
+    for k in range(1, int(sobra * 1000 + 1e-9) + 1):
+        d = k / 1000.0
+        livres = sum(presa(t + d) is None for t in ts)
+        if livres > melhor[0]:
+            melhor = (livres, d)
+    ts = [t + melhor[1] for t in ts]
+    presas = len(ts) - melhor[0]
+    if presas:
+        ctx.avisos.append(f"{nome}: {presas} estação(ões) no plano de um U da base, sem defasagem da família que as "
+                          "tire (D-386)")
+    return ts
+
+
 def _fuste(ctx: _Ctx, L: float, posicoes: list) -> None:
     bar = ctx.arr.fuste_aterro
     phi, phi_mm, s = bar.diametro / 1000.0, bar.diametro, bar.espacamento
     hb, H = ctx.hb, ctx.H
     bb = ctx.arr.base_inferior.diametro / 1000.0
     a_anc = ancoragem_fuste_base(ctx)
-    xb = ctx.a + ctx.tb - ctx.cs - phi / 2
+    xb = ctx.x_aterro(hb, ctx.cs + phi / 2)
     y_pe = ctx.cs + ctx.fd + bb + phi / 2
     # item 8.77 do app: a barra que chega ao topo dobra a 90° e segue até o cobrimento da face livre
     y_tt, x_tt = H - ctx.cl - phi / 2, ctx.a + ctx.cl + phi / 2
@@ -400,7 +478,7 @@ def _fuste(ctx: _Ctx, L: float, posicoes: list) -> None:
     inclinado = abs(ctx.tb - ctx.tt) > 1e-9           # fuste trapezoidal: a barra segue a face inclinada
 
     def x_bar(y):
-        return ctx.x_face_aterro(y) - ctx.cs - phi / 2
+        return ctx.x_aterro(y, ctx.cs + phi / 2)
 
     def inclina(cantos, raios):
         if not inclinado:
@@ -422,6 +500,7 @@ def _fuste(ctx: _Ctx, L: float, posicoes: list) -> None:
 
     ts, av = estacoes(L, s, ctx.cl, phi_mm)
     ctx.avisos += [f"fuste face do aterro: {x}" for x in av]
+    ts = _defasar_da_base(ctx, L, ts, phi_mm, "fuste face do aterro")
     arranque = ctx.arr.emenda == "Arranque"
     if a_anc.get("geometria") and a_anc["cabe_curva"]:
         rr, pe, sentido = a_anc["raio_eixo"], a_anc["pe"], a_anc["sentido"]
@@ -489,6 +568,7 @@ def _fuste_livre(ctx: _Ctx, L: float, posicoes: list) -> None:
     xf = ctx.a + ctx.cl + phi / 2
     ts, av = estacoes(L, s, ctx.cl, phi_mm)
     ctx.avisos += [f"fuste face livre: {x}" for x in av]
+    ts = _defasar_da_base(ctx, L, ts, phi_mm, "fuste face livre")
     y_ponta_reta = ctx.cs + ctx.fd + bb                 # apoiada na malha inferior
     lb = ctx.lb(phi_mm, True)
     D = ctx.pino(phi_mm)
@@ -506,8 +586,20 @@ def _fuste_livre(ctx: _Ctx, L: float, posicoes: list) -> None:
     if not g["ok"]:
         ctx.pend.append(f"Fuste face livre: ancoragem na base não cabe (pé necessário {_br(g['pe'] * 100)} cm, "
                         f"disponível {_br(max(disp, 0) * 100)} cm).")
-    y_t = H - ctx.cl - ctx.arr.fuste_aterro.diametro / 1000.0 - phi / 2
+    y_t = ctx.y_dobra_livre()
     x_t = ctx.x_face_aterro(H) - ctx.cs - phi / 2
+    if not ctx.compat:
+        # D-386 item 2: a ponta para antes da dobra do topo da vertical do aterro (no início do arco dela), por baixo do
+        # trecho reto da dobra, em vez de ir até o cobrimento da face do aterro
+        fT = ctx.arr.fuste_aterro.diametro / 1000.0
+        y_tt = H - ctx.cl - fT / 2
+        x_tt = ctx.x_aterro(y_tt, ctx.cs + fT / 2)
+        r_t = ctx.pino(ctx.arr.fuste_aterro.diametro) / 2 + fT / 2
+        x_t = min(x_t, x_tt - r_t)
+        if x_t - xf < rr + _TOL:
+            ctx.pend.append("Fuste face livre: a dobra do topo não cabe antes da dobra da face do aterro; mantida até o "
+                            "cobrimento da face do aterro (D-386).")
+            x_t = ctx.x_aterro(H, ctx.cs + phi / 2)
     l0t = traspasse_tracao(lb, lb_necessario(lb, phi_mm, 1.0, 1.0), phi_mm)
     posicoes.append(ctx.pos("fuste_livre", "Fuste, face livre (do topo da base ao topo, traspasse com o arranque)",
                             "livre", phi_mm, s, [(x_t, y_t), (xf, y_t), (xf, hb)], [rr], ts))
@@ -644,14 +736,25 @@ def _distribuicao(ctx: _Ctx, L: float, posicoes: list) -> None:
     s, fd = ctx.arr.distribuicao.espacamento, ctx.fd
     fT, fL = ctx.arr.fuste_aterro.diametro / 1000.0, ctx.arr.fuste_livre.diametro / 1000.0
     y0 = H - ctx.cl - fT - fL - fd / 2
+    if not ctx.compat:
+        # D-386 item 1: a linha de cima abaixo do início das dobras do topo (o arco não invade a distribuição)
+        r_t = ctx.pino(ctx.arr.fuste_aterro.diametro) / 2 + fT / 2
+        r_l = ctx.pino(ctx.arr.fuste_livre.diametro) / 2 + fL / 2
+        y_l = ctx.y_dobra_livre()
+        y0 = min(y0, (H - ctx.cl - fT / 2) - r_t - FOLGA_CORDA, y_l - r_l - FOLGA_CORDA)
     n = int(math.floor((y0 - hb) / s + 1e-9)) + 1
     ys = [y0 - k * s for k in range(max(n, 0))]
     _linhas(ctx, "dist_fuste_terra", "Distribuição do fuste, face do aterro", "terra",
-            [(ctx.x_face_aterro(y) - ctx.cs - fT - fd / 2, y) for y in ys], L, ctx.cl, False, posicoes)
+            [(ctx.x_aterro(y, ctx.cs + fT + fd / 2), y) for y in ys], L, ctx.cl, False, posicoes)
     _linhas(ctx, "dist_fuste_livre", "Distribuição do fuste, face livre", "livre",
             [(ctx.a + ctx.cl + fL + fd / 2, y) for y in ys], L, ctx.cl, False, posicoes)
     fi, fs = ctx.arr.base_inferior.diametro / 1000.0, ctx.arr.base_superior.diametro / 1000.0
     x0 = ctx.cs + fi + fs + fd / 2
+    if not ctx.compat:
+        # D-386 item 1: a primeira e a última linha da base depois das dobras dos dois U (fora do arco)
+        r_i = ctx.pino(ctx.arr.base_inferior.diametro) / 2 + fi / 2
+        r_s = ctx.pino(ctx.arr.base_superior.diametro) / 2 + fs / 2
+        x0 = max(x0, ctx.cs + fi / 2 + r_i + FOLGA_CORDA, ctx.cs + fi + fs / 2 + r_s + FOLGA_CORDA)
     nb = int(math.floor((B - 2 * x0) / s + 1e-9)) + 1
     xs = [x0 + k * s for k in range(max(nb, 0))]
     yb, yt = ctx.cs + fi + fd / 2, hb - ctx.cs - fs - fd / 2
@@ -664,6 +767,10 @@ def _distribuicao(ctx: _Ctx, L: float, posicoes: list) -> None:
         hd, w, px = float(m.dente_altura), float(m.dente_largura), float(m.dente_posicao)
         fk = ctx.arr.dente.diametro / 1000.0
         yb0 = -hd + ctx.cs + fk + fd / 2
+        if not ctx.compat:
+            # D-386 item 1: a linha de baixo acima das dobras do fundo do estribo do dente
+            D = pino_estribo(ctx.arr.dente.diametro, ctx.aco) or ctx.pino(ctx.arr.dente.diametro)
+            yb0 = max(yb0, -hd + ctx.cs + fk / 2 + D / 2 + fk / 2 + FOLGA_CORDA)
         nd = int(math.floor((-ctx.cs - fd / 2 - yb0) / s + 1e-9)) + 1
         yd = [yb0 + k * s for k in range(max(nd, 0))]
         xl, xr = max(px + ctx.cs, ctx.cs + fi + fs), min(px + w - ctx.cs, B - ctx.cs - fi - fs)
@@ -750,7 +857,8 @@ def para_dict(d: MuroDados) -> dict:
     if erros:
         raise ValueError("; ".join(erros))
     from dataclasses import asdict
-    return {"muro": asdict(d.muro), "arranjo": asdict(d.arranjo), **{c: getattr(d, c) for c in CAMPOS_DADOS}}
+    return {"muro": asdict(d.muro), "arranjo": asdict(d.arranjo), **{c: getattr(d, c) for c in CAMPOS_DADOS},
+            **({"compativel_murocalc": True} if d.compativel_murocalc else {})}   # gravado só quando ligado (D-386)
 
 
 def _construtor(caminho_base: str):
@@ -769,14 +877,15 @@ def de_dict(dados: dict) -> MuroDados:
     gravado dentro do muro): o arranjo de dentro do muro passa a ser o do detalhamento."""
     if not isinstance(dados, dict):
         raise ValueError("dados do muro: esperado objeto")
-    desconhecidos = set(dados) - set(CAMPOS_DADOS) - {"muro", "arranjo"}
+    desconhecidos = set(dados) - set(CAMPOS_DADOS) - {"muro", "arranjo", "compativel_murocalc"}
     if desconhecidos:
         raise ValueError(f"dados do muro: campos desconhecidos {sorted(desconhecidos)}")
     try:
         bruto_arr = dados["arranjo"] if "arranjo" in dados else dados["muro"]["arranjo"]
         arranjo = mu.construir_arranjo(bruto_arr, _construtor("arranjo"))
         muro = mu.construir_muro(dados["muro"], _construtor("muro"))
-        d = MuroDados(muro=muro, arranjo=arranjo, **{c: dados[c] for c in CAMPOS_DADOS if c in dados})
+        d = MuroDados(muro=muro, arranjo=arranjo, **{c: dados[c] for c in CAMPOS_DADOS if c in dados},
+                      compativel_murocalc=dados.get("compativel_murocalc", False) is True)
     except (KeyError, TypeError) as erro:
         raise ValueError(f"dados do muro: muro ou materiais inválidos ({erro})") from erro
     erros = validar_dados(d)

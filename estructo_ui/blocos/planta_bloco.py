@@ -1,5 +1,8 @@
 """Q.8a: planta 2D do bloco isolado (QPainter). Contorno do bloco, estacas com a reação da combinação, pilares e a
 projeção das barras da treliça (vermelho comprimido, azul tracionado, espessura ∝ |F|), com a força nos tirantes.
+
+Q.8b3: camada "aproveitamento": estaca pintada pelo R/adm da envoltória (`vista.cor_aproveitamento`), com a taxa e a
+combinação crítica no rótulo e a legenda no canto.
 """
 from __future__ import annotations
 
@@ -23,13 +26,29 @@ class PlantaBloco(QWidget):
         self.cena: vb.CenaBloco | None = None
         self.reacoes: dict[str, float] = {}
         self.sufixo_reacao = ""                   # " (c/ PP)" quando a reação inclui o peso próprio
-        self.camadas = {"bielas", "tirantes", "nodal", "rotulos"}
+        self.aproveitamento: dict[str, tuple[float | None, str]] = {}   # id -> (R/adm da envoltória, comb. crítica)
+        self.camadas = {"bielas", "tirantes", "nodal", "rotulos", "aproveitamento"}
         self.setMinimumSize(320, 260)
 
-    def mostrar(self, cena: vb.CenaBloco | None, reacoes: dict[str, float] | None = None) -> None:
+    def mostrar(self, cena: vb.CenaBloco | None, reacoes: dict[str, float] | None = None,
+                aproveitamento: dict[str, tuple[float | None, str]] | None = None) -> None:
         self.cena = cena
         self.reacoes = reacoes or {}
+        self.aproveitamento = aproveitamento or {}
         self.update()
+
+    def cor_estaca(self, id_: str) -> QColor:
+        """Preenchimento da estaca: pelo aproveitamento com a camada ligada, senão o neutro do Q.8a."""
+        if "aproveitamento" in self.camadas and id_ in self.aproveitamento:
+            return _cor(vb.cor_aproveitamento(self.aproveitamento[id_][0]), 170)
+        return QColor(210, 200, 180, 120)
+
+    def texto_estaca(self, id_: str) -> str:
+        txt = id_ + (f"\n{self.reacoes[id_]:.0f} kN{self.sufixo_reacao}" if id_ in self.reacoes else "")
+        if "aproveitamento" in self.camadas and id_ in self.aproveitamento:
+            taxa, comb = self.aproveitamento[id_]
+            txt += "\nR/adm sem admissível" if taxa is None else f"\nR/adm env. {taxa:.2f}".replace(".", ",") + f" ({comb})"
+        return txt
 
     def _transformacao(self):
         c = self.cena
@@ -70,7 +89,7 @@ class PlantaBloco(QWidget):
             centro = T(k.a[0], k.a[1])
             r = k.raio * esc
             pintor.setPen(QPen(QColor(CORES.texto), 1.2, Qt.PenStyle.DashLine))
-            pintor.setBrush(QColor(210, 200, 180, 120))
+            pintor.setBrush(self.cor_estaca(k.id))
             pintor.drawEllipse(centro, r, r)
         tipos = {"biela": "bielas", "tirante": "tirantes", "superior": "tirantes", "arranque": "tirantes",
                  "suspensao": "tirantes", "nodal": "nodal"}
@@ -96,9 +115,9 @@ class PlantaBloco(QWidget):
         for k in c.cilindros:                          # nome e reação da estaca
             centro = T(k.a[0], k.a[1])
             r = k.raio * esc
-            txt = k.id + (f"\n{self.reacoes[k.id]:.0f} kN{self.sufixo_reacao}" if k.id in self.reacoes else "")
+            txt = self.texto_estaca(k.id)
             pintor.setPen(QColor(CORES.texto))
-            pintor.drawText(QRectF(centro.x() - 60, centro.y() + r + 2, 120, 30),
+            pintor.drawText(QRectF(centro.x() - 80, centro.y() + r + 2, 160, 46),
                             Qt.AlignmentFlag.AlignHCenter | Qt.AlignmentFlag.AlignTop, txt)
         for p in c.prismas:
             if p.tipo == "pilar":
@@ -107,6 +126,24 @@ class PlantaBloco(QWidget):
                 q = T(sum(xs) / len(xs), max(ys))
                 pintor.setPen(QColor(CORES.texto))
                 pintor.drawText(QRectF(q.x() - 40, q.y() - 18, 80, 16), Qt.AlignmentFlag.AlignHCenter, p.id)
+        if "aproveitamento" in self.camadas and self.aproveitamento:
+            self._legenda(pintor)
+
+    def _legenda(self, pintor: QPainter) -> None:
+        """Escala de cor do aproveitamento no canto inferior esquerdo."""
+        x0, y0, w, h = 10.0, self.height() - 34.0, 120.0, 10.0
+        for k in range(int(w)):
+            pintor.fillRect(QRectF(x0 + k, y0, 1.0, h), _cor(vb.cor_aproveitamento(k / (w - 1))))
+        pintor.fillRect(QRectF(x0 + w + 4, y0, 14, h), _cor(vb.cor_aproveitamento(1.01)))
+        pintor.setPen(QColor(CORES.texto_secundario))
+        f = QFont(self.font())
+        f.setPointSizeF(max(6.0, f.pointSizeF() - 1))
+        pintor.setFont(f)
+        pintor.drawText(QRectF(x0, y0 + h + 1, 30, 14), Qt.AlignmentFlag.AlignLeft, "0")
+        pintor.drawText(QRectF(x0 + w - 30, y0 + h + 1, 30, 14), Qt.AlignmentFlag.AlignRight, "1,0")
+        pintor.drawText(QRectF(x0 + w + 4, y0 + h + 1, 40, 14), Qt.AlignmentFlag.AlignLeft, "> 1")
+        pintor.drawText(QRectF(x0, y0 - 15, 220, 14), Qt.AlignmentFlag.AlignLeft, "Aproveitamento R/adm (envoltória)")
+        pintor.setFont(self.font())
 
     def _rotulo(self, pintor: QPainter, p: QPointF, texto: str, cor: QColor) -> None:
         fm = pintor.fontMetrics()

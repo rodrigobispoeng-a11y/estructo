@@ -44,7 +44,8 @@ METODOS = (("R2 — rígido de 6 GL (Schiel)", ("Rígido 6 GL (R2)", False)), ("
            ("R4 — estacas só à compressão", ("Placa sobre molas (R4)", True)))
 SOLUCOES = (("Elástica (energia mínima)", "elástica"), ("Mínimo aço (caminho de carga)", "mínimo aço"))
 CAMADAS = (("bielas", "Bielas"), ("tirantes", "Tirantes, arranque e suspensão"), ("nodal", "Região nodal"),
-           ("rotulos", "Forças nas barras"), ("setas", "Cargas e reações (3D)"))
+           ("rotulos", "Forças nas barras"), ("setas", "Cargas e reações (3D)"),
+           ("aproveitamento", "Aproveitamento das estacas (planta)"))
 AVISO_TQS = "Resultado ainda não comparado com o TQS (paridade no Q.5j e no gate G10B)."
 
 
@@ -255,7 +256,8 @@ class VisualizadorBloco(QWidget):
         cena = vb.montar(self.bloco, c.carregamento, self.resultado, reac, c.nome)
         self.vista3d.mostrar(cena)
         self.planta.sufixo_reacao = " (c/ PP)" if c.carregamento.com_peso_proprio else ""
-        self.planta.mostrar(cena, {r.id: r.normal for r in reac.estacas})
+        self.planta.mostrar(cena, {r.id: r.normal for r in reac.estacas},
+                            {e.id: (e.taxa, e.comb_critica) for e in self.envoltoria.estacas})
         self._camadas_mudaram()
         self._preencher_reacoes(reac)
         self._preencher_barras()

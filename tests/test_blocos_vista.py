@@ -172,3 +172,35 @@ def test_comparacao_de_armaduras_na_base_da_trelica():
     assert b2.as_x == pytest.approx(r.as_x) and b2.as_y == pytest.approx(r.as_y)
     com_pp = ceb70.calcular(v.bloco, c.carregamento, d_linha=crit.d_linha(v.bloco))
     assert abs(com_pp.as_x - r.as_x) > 1e-3          # o teste distingue as duas bases
+
+
+def test_cor_do_aproveitamento():
+    """Q.8b3: escala contínua verde (0) → âmbar (1,0), vermelho acima de 1,0, neutro sem admissível."""
+    assert vb.cor_aproveitamento(0.0) == pytest.approx(vb.APROV_BAIXO)
+    assert vb.cor_aproveitamento(1.0) == pytest.approx(vb.APROV_LIMITE)
+    meio = tuple((a + b) / 2 for a, b in zip(vb.APROV_BAIXO, vb.APROV_LIMITE))
+    assert vb.cor_aproveitamento(0.5) == pytest.approx(meio)
+    assert vb.cor_aproveitamento(1.0001) == vb.APROV_EXCEDE and vb.cor_aproveitamento(None) == vb.APROV_SEM
+    assert vb.cor_aproveitamento(-0.2) == pytest.approx(vb.APROV_BAIXO)
+
+
+def test_planta_pinta_o_aproveitamento_da_envoltoria():
+    """Q.8b3: a planta recebe o R/adm e a combinação crítica da envoltória de cada estaca (sem cálculo na tela) e pinta
+    pela escala; desligada a camada, volta ao neutro e o rótulo perde a taxa."""
+    pytest.importorskip("PySide6")
+    from PySide6.QtWidgets import QApplication
+    app = QApplication.instance() or QApplication([])
+    from estructo_ui.blocos.planta_bloco import _cor
+    from estructo_ui.blocos.visualizador import exemplo
+    v = exemplo()
+    app.processEvents()
+    p = v.planta
+    for e in v.envoltoria.estacas:
+        assert p.aproveitamento[e.id] == (e.taxa, e.comb_critica)
+        assert e.taxa is not None
+        assert p.cor_estaca(e.id) == _cor(vb.cor_aproveitamento(e.taxa), 170)
+        assert f"R/adm env. {e.taxa:.2f}".replace(".", ",") in p.texto_estaca(e.id) and e.comb_critica in p.texto_estaca(e.id)
+    p.grab()                                            # pinta sem erro, com a legenda
+    v.camadas["aproveitamento"].setChecked(False)
+    e1 = v.envoltoria.estacas[0].id
+    assert "R/adm" not in p.texto_estaca(e1) and p.cor_estaca(e1).alpha() == 120

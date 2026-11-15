@@ -712,7 +712,9 @@ dos apps da família como referência de aceite. Só DXF até o ADR da bibliotec
         `aplicacao["dados"]` e `["pecas"]`); o detector acusa os conflitos do detalhe do bloco comum (D-384)
       - [x] P.4e3b4 Bloco comum: o 3D com a opção `folgas_3d` da frente Blocos (as recomendações da D-384, que aguarda
         resposta): distribuição, canto na dobra da pele, faixas nos vãos da malha; sobra o C2 das pernas no canto
-      - [ ] P.4e3c Muro de arrimo (fuste, base e dente, por trecho)
+      - [x] P.4e3c Muro de arrimo (fuste, base e dente, por trecho; `colocacao.barras_muro`); o detector acusa os
+        conflitos do detalhe (D-386)
+      - [ ] P.4e3c2 Adotar as recomendações da D-386 no detalhe do muro, com o modo do MuroCalc preservado
       - [ ] P.4e3d Viga e pilar (elevação e seções) e laje (planta), quando os detalhes deles vierem da aplicação
   - [ ] P.4f Engarrafamento proposto nas emendas e na mudança de seção de pilares e nas emendas e nós de vigas
   - [ ] P.4g [validação] CT-20 e CT-22 com colisões plantadas e versão limpa: AGUARDA VALIDAÇÃO do G03A

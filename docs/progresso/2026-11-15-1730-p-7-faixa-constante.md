@@ -1,0 +1,23 @@
+## 15/11/2026 — P.7 ajustes: suplementar preto, tique na faixa e faixa de estribos constante (D-356)
+
+- Pedido do Eng. Rodrigo (15/11/2026 13h10 Cuiabá), em quatro partes:
+  - estribo suplementar preto no gabarito;
+  - cota de faixa com o símbolo de tique inclinado;
+  - faixa de estribos constante, sem aumento no traspasse, como critério;
+  - com o critério ativo, o texto do estribo sobre a linha da faixa, com quebra de linha.
+- O que mudou:
+  - `pilar_desenho`: o laço do suplementar na seção vai para o nível do contorno do estribo (preto).
+  - `pilar_desenho`: a faixa usa o espaçamento da armação.
+  - `pilar_desenho`: com «Mais estribos no traspasse», o trecho tem tiques nas pontas e o texto «8 c/11.7» / «no
+    traspasse» em pé, à direita da linha.
+  - `ferro_desenho.tique`: no formato do escritório, as pontas da faixa têm um tique de 45° (2 mm) no lugar do círculo.
+  - `armacao.armar_pilar(estribos_traspasse=…)`: na faixa constante, o lance com emenda usa
+    ⌊mín(s, s,emenda)⌋ em cm, numa faixa só (D-356).
+  - Critério `pilares_estribos_traspasse` (Pilares: armadura transversal), com o padrão «Faixa constante no lance».
+    É passado por `pilares_do_modelo` e pela prancha do edifício-modelo.
+- Testes mudados pela regra nova:
+  - `test_pilar_desenho`: o texto do traspasse agora sai em duas linhas;
+  - contagens de critérios: Pilares passa de 18 para 19 e de 33 para 34.
+- Teste novo: `tests/test_pilar_traspasse_constante.py`, com o oráculo de ⌈300/9⌉ = 34.
+- Capturas: `capturas-P7/ajustes-pilares-faixa-constante.png` e `ajustes-pilares-criterio-mais-estribos.png`.
+- Pendências: D-356; o padrão de `armar_pilar` continua «Mais estribos» para os oráculos da frente Pilares.

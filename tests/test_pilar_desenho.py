@@ -49,7 +49,7 @@ def test_chamadas_e_textos_a_mao():
         "28 N2 ø 5 C/12 C=85", "31 N2 ø 5 C/12 C=85", "28 N2 ø 5 C/12 C=85"])
     textos = {o.anotacao.texto for o in doc.objetos if o.anotacao is not None and o.anotacao.tipo == "Texto"}
     assert {"P39 Lances 1 - 3", "SUB", "TER", "COB1", "COB2", "335", "315", "190", "4 N1 ø 10", "4 N3 ø 10",
-            "4 N4 ø 10", "20", "35", "8 c/6.7 no traspasse", "25", "9", "1:25", "1:50"} <= textos
+            "4 N4 ø 10", "20", "35", "8 c/6.7", "no traspasse", "25", "9", "1:25", "1:50"} <= textos
     assert sum(1 for t in textos if "traspasse" in t) == 1
     cotas = sorted(o.anotacao.texto for o in doc.objetos if o.anotacao is not None
                    and o.anotacao.tipo == "Cota alinhada")
@@ -191,9 +191,11 @@ def test_secao_que_diminui_esperas_na_elevacao():
     doc = pdz.documento("P6", ls, arm, nivel_base="FUN", cobrimento=0.025)
     retos = sorted((f.pontos[0][1], f.pontos[-1][1], f.comprimento_cm) for f in _ferros(doc) if f.tipo == "reto")
     assert retos == [pytest.approx((0.0, 2.97, 297)), pytest.approx((2.42, 6.80, 438))]
-    t = next(o.anotacao for o in doc.objetos if o.anotacao is not None and "traspasse" in o.anotacao.texto)
-    assert t.texto == "8 c/9.2 no traspasse"
-    assert t.pontos[0][1] + t.altura_texto * 0.05 / 2 == pytest.approx(2.695)
+    # com «Mais estribos no traspasse», o texto vai ao longo da faixa em duas linhas (pedido de 15/11/2026 13h10, D-356),
+    # centrado no meio da sobreposição: o início do texto em pé fica meia largura abaixo de 2,695
+    t = next(o.anotacao for o in doc.objetos if o.anotacao is not None and o.anotacao.texto == "8 c/9.2")
+    assert any(o.anotacao is not None and o.anotacao.texto == "no traspasse" for o in doc.objetos)
+    assert t.angulo == pytest.approx(math.pi / 2) and t.pontos[0][1] < 2.695
     cotas = sorted(o.anotacao.texto for o in doc.objetos if o.anotacao is not None
                    and o.anotacao.tipo == "Cota alinhada")
     assert cotas == ["25", "30", "50", "60"]

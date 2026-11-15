@@ -409,6 +409,14 @@ CATALOGO: tuple[DefinicaoCriterio, ...] = (
                       "(0 = sem engarrafamento, esperas)", "Pilares: armadura longitudinal", 0.0, 0.0, 1.0 / 6.0,
                       "adimensional", "ACI 318-19 10.7.4 por analogia (D-312)", _TODOS,
                       ("dimensionamento de pilares",)),
+    # pedido do Eng. Rodrigo de 15/11/2026 13h10 Cuiabá (D-356): faixa de estribos constante no lance, sem trecho
+    # adensado no traspasse; o espaçamento do lance já sai o menor entre o do lance e o da emenda (9.5.2.4)
+    DefinicaoCriterio("pilares_estribos_traspasse",
+                      "Pilares: estribos na região do traspasse",
+                      "Pilares: armadura transversal", "Faixa constante no lance", 0.0, 0.0, "adimensional",
+                      "9.5.2.4 e critério de detalhamento (D-356)", _TODOS,
+                      ("dimensionamento de pilares", "detalhamento de armaduras"), tipo="escolha",
+                      opcoes=("Faixa constante no lance", "Mais estribos no traspasse")),
     # U.10c2: estribo do lance (φt ≥ 5 mm e ≤ bw/10 conferidos no motor; s arredondado para baixo no passo)
     DefinicaoCriterio("pilares_bitolas_estribos",
                       "Pilares: bitolas de estribo para a escolha do estribo do lance (mm)",
@@ -834,6 +842,7 @@ _ELEMENTOS = {
     "pilares_selecao_bitolas_lances": ("Pilares",),
     "pilares_porcentagem_admissivel_lances": ("Pilares",),
     "pilares_engarrafamento_inclinacao": ("Pilares",),
+    "pilares_estribos_traspasse": ("Pilares",),
     "pilares_bitolas_estribos": ("Pilares",),
     "pilares_passo_espacamento_estribos": ("Pilares",),
     **{k: ("Fundações",) for k in ("blocos_espacamento_min_d", "blocos_folga_borda", "blocos_eficiencia_grupo",

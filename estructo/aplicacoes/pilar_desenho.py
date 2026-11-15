@@ -133,15 +133,16 @@ class _Pilar:
             from estructo.pilares.transversal import barras_sem_protecao
             sem = barras_sem_protecao([_B(x=px / k, y=py / k) for px, py in pontos], phi_t_mm=la.estribo_mm)
             # na seção, como o estribo suplementar da 011 (pedido de 15/11/2026): abraça as duas barras com meia volta
-            # e volta 5 cm do outro lado (o lado inteiro em cima ou à esquerda, as pontas embaixo ou à direita)
+            # e volta 5 cm do outro lado (o lado inteiro em cima ou à esquerda, as pontas embaixo ou à direita); preto,
+            # no nível do contorno do estribo na seção, como o estribo (pedido de 15/11/2026 13h10 Cuiabá)
             rw = r + la.estribo_mm / 2000.0 * k
             perna = GRAMPO_CROQUI_M[1] * k
             for v in sorted({round(pontos[i][0], 9) for i in sem if xs[0] < pontos[i][0] < xs[-1]}):
                 laco = _laco_grampo(ys[0], ys[-1], rw, perna)          # no referencial do grampo deitado
-                f.prim(N_FERRO, "Polilinha", [(v - q, p) for p, q in laco])
+                f.prim(N_FORMA, "Polilinha", [(v - q, p) for p, q in laco])
                 n_grampos += 1
             for v in sorted({round(pontos[i][1], 9) for i in sem if ys[0] < pontos[i][1] < ys[-1]}):
-                f.prim(N_FERRO, "Polilinha", [(p, v + q) for p, q in _laco_grampo(xs[0], xs[-1], rw, perna)])
+                f.prim(N_FORMA, "Polilinha", [(p, v + q) for p, q in _laco_grampo(xs[0], xs[-1], rw, perna)])
                 n_grampos += 1
         f.cota((x0, y0 + h), (x0 + b, y0 + h), (0.0, 1.0), self.x(2.0), la.b)
         f.cota((x0, y0), (x0, y0 + h), (-1.0, 0.0), self.x(2.0), la.h)
@@ -390,7 +391,8 @@ def documento(nome: str, lances, arm, *, nivel_base: str, cobrimento: float, aco
         caixa = d.secao(la, p_long, 0.0, y_sec, cobrimento, nx, ny, grampos=tem_grampo)
         # uma faixa por lance, como na prancha (D-311): a quantidade inclui os estribos adensados do traspasse
         # (9.5.2.4), escritos ao lado da faixa, no pé do lance
-        faixa = [(xf, la.cota_base), (xf, topo), la.s_estribo, q_est]
+        s_faixa = p_est.espacamento_cm / 100.0 if p_est.espacamento_cm else la.s_estribo   # D-356: o da armação
+        faixa = [(xf, la.cota_base), (xf, topo), s_faixa, q_est]
         n0 = len(f.objetos)
         d.estribo(la, p_est, 0.0, 0.0, cobrimento, faixa, q_est, aco_t)
         # grampos (18.2.4, U.13e1): rebatidos embaixo do estribo, com a faixa 4 mm à direita da dele e "n×q" na
@@ -420,14 +422,20 @@ def documento(nome: str, lances, arm, *, nivel_base: str, cobrimento: float, aco
         for texto, ponto in textos_grampo:          # depois de mover o croqui: o texto é da faixa, na elevação
             f.texto(N_COTA, texto, ponto, altura_mm=fd._altura("texto.faixa"), angulo=math.pi / 2)
         e = emendas.get(la.nivel)
-        if e is not None:
+        if e is not None and e.estribos:     # 0: faixa constante no lance, sem trecho próprio (D-356)
+            # com o critério «Mais estribos no traspasse»: o trecho do traspasse marcado na faixa com os tiques e o
+            # texto ao longo da linha, em duas linhas (pedido de 15/11/2026 13h10 Cuiabá)
             if e.no_lance_de_baixo:          # no meio da sobreposição, no topo do lance de baixo
                 y_e = la.cota_base - (e.descida_cm - e.comprimento_cm / 2.0) / 100.0
-                g_e = any(p.tipo == "grampo" and lances[i - 1].nivel in p.lances for p in arm.posicoes)
             else:
-                y_e, g_e = la.cota_base + e.comprimento_cm / 200.0, tem_grampo
-            f.texto(N_COTA, f"{e.estribos} c/{texto_bitola(e.s_emenda_cm)} no traspasse",
-                    (xf + x(6.0 if g_e else 2.0), y_e), alinhar="esquerda")
+                y_e = la.cota_base + e.comprimento_cm / 200.0
+            for y_t in (y_e - e.comprimento_cm / 200.0, y_e + e.comprimento_cm / 200.0):
+                f.prim(N_COTA, "Linha", list(fd.tique((xf, y_t), (0.0, 1.0), d.mm)))
+            h_t = fd._altura("texto.faixa")
+            for j, linha in enumerate((f"{e.estribos} c/{texto_bitola(e.s_emenda_cm)}", "no traspasse")):
+                # do lado direito da faixa, longe das barras (o texto em pé tem o topo para a esquerda)
+                f.texto(N_COTA, linha, (xf + d.mm * (fd.AFASTAMENTO_TEXTO_MM + h_t * (1.0 + 1.4 * j)), y_e),
+                        altura_mm=h_t, angulo=math.pi / 2)
         if eng is not None and eng.estribos_extra:   # estribos a mais na dobra (ACI 318-19, 10.7.4; U.13e3b)
             f.texto(N_COTA, f"+{eng.estribos_extra} na dobra", (xf + x(6.0 if tem_grampo else 2.0),
                                                                  la.cota_topo - eng.altura_cm / 100.0),

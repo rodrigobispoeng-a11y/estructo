@@ -70,12 +70,14 @@ Unidades: m nas cotas e medidas de entrada, cm inteiros nos comprimentos de cort
 from __future__ import annotations
 
 import math
-from dataclasses import dataclass, field
+from dataclasses import dataclass, replace, field
 from itertools import pairwise
 
 from estructo.concreto import ancoragem as anc
 
 TRASPASSE_N_PHI = 40          # critério do escritório (prancha-modelo de 15/11/2026; D-309)
+TRASPASSE_MAIS_ESTRIBOS = "Mais estribos no traspasse"   # 9.5.2.4: faixa própria no traspasse (D-356)
+TRASPASSE_CONSTANTE = "Faixa constante no lance"         # pedido de 15/11/2026: faixa única (D-356)
 ARREDONDAMENTO_CM = 5
 ALFA_0T = 2.0                 # Tabela 9.4: mais de 50 % das barras emendadas na mesma seção
 RAMOS_POR_ESTRIBO = 1         # 9.5.2.4.1: ramo ao lado da emenda de canto, paralelo ao plano dela (CONSERVADOR, D-310)
@@ -156,7 +158,7 @@ class EmendaPilar:
     tracionadas: bool
     ramos_necessarios: int
     s_emenda_cm: float
-    estribos: int             # no trecho do traspasse, mais os 2 a 4φ além das extremidades
+    estribos: int             # no trecho do traspasse, mais os 2 a 4φ além das extremidades; 0 = faixa constante (D-356)
     no_lance_de_baixo: bool = False   # seção que diminui (U.13e2a): esperas do lance no topo do lance de baixo
     descida_cm: float = 0.0
 
@@ -254,12 +256,18 @@ def grampos_por_camada(la: LanceArmacao, cobrimento: float) -> list[float]:
 def armar_pilar(lances, *, fck: float, cobrimento: float, prolongamento_topo: float, aco: str = "CA-50",
                 aco_estribo: str = "CA-60", embutimento_arranque: float | None = None,
                 gancho_arranque_cm: int = GANCHO_ARRANQUE_CM, n_phi: int = TRASPASSE_N_PHI,
-                engarrafamento_inclinacao: float = 0.0) -> ArmacaoPilar:
+                engarrafamento_inclinacao: float = 0.0, estribos_traspasse: str = TRASPASSE_MAIS_ESTRIBOS) -> ArmacaoPilar:
     """Posições do pilar a partir dos `lances` (de baixo para cima, `LanceArmacao`). `prolongamento_topo` (m,
     obrigatório): armadura e estribos passam do nível do último lance. `embutimento_arranque` (m): as barras do
     primeiro lance entram na fundação com o gancho `gancho_arranque_cm` no pé (o arranque, N1); None = sem arranque.
     `engarrafamento_inclinacao` (horizontal / vertical, até 1/6): na seção que diminui, dobra as barras de baixo em vez
-    de descer esperas, quando cabe (U.13e3b); 0 = nunca (padrão)."""
+    de descer esperas, quando cabe (U.13e3b); 0 = nunca (padrão). `estribos_traspasse` (critério
+    `pilares_estribos_traspasse`, D-356): `TRASPASSE_MAIS_ESTRIBOS` reduz o espaçamento só no traspasse e põe os 2 a
+    mais (9.5.2.4); `TRASPASSE_CONSTANTE` usa no lance inteiro o menor espaçamento entre o do lance e o da emenda,
+    arredondado para baixo em cm inteiros, numa faixa só (a 9.5.2.4 fica atendida no traspasse; os 2 a 4φ além das
+    pontas ficam cobertos pelos estribos que continuam no mesmo espaçamento, hipótese da D-356)."""
+    if estribos_traspasse not in (TRASPASSE_MAIS_ESTRIBOS, TRASPASSE_CONSTANTE):
+        raise ValueError(f"estribos no traspasse: {estribos_traspasse!r}")
     lances = list(lances)
     if not lances:
         raise ValueError("pilar sem lances")
@@ -399,7 +407,13 @@ def armar_pilar(lances, *, fck: float, cobrimento: float, prolongamento_topo: fl
             n_est += n_emenda
             emendas.append(EmendaPilar(lances[j].nivel, phi_e, lj, trac_e, ramos, round(s_e, 1), n_emenda,
                                        j != i, descida(j) if j != i else 0.0))
-        n_est += math.ceil(resto / s_cm - 1e-9)
+        if estribos_traspasse == TRASPASSE_CONSTANTE and aqui:
+            # faixa única no lance (D-356): o menor espaçamento (lance ou emendas), para baixo em cm inteiros
+            s_cm = float(math.floor(min([s_cm] + [e.s_emenda_cm for e in emendas[-len(aqui):]]) + 1e-9))
+            n_est = math.ceil(altura_cm / s_cm - 1e-9)
+            emendas[-len(aqui):] = [replace(e, s_emenda_cm=s_cm, estribos=0) for e in emendas[-len(aqui):]]
+        else:
+            n_est += math.ceil(resto / s_cm - 1e-9)
         if i + 1 in engarrafa:
             # estribos na dobra de baixo (ACI 318-19, 10.7.4): 1,5 × a componente horizontal da força As·fyd de todas
             # as barras, em cada direção (desvio Δb ou Δh no trecho inclinado), com 2 ramos por estribo

@@ -30,6 +30,7 @@ def test_criterio_aparece_em_cada_elemento_que_afeta():
                                           "pilares_lance_superior_nao_excede",        # U.10b2n (D-228)
                                           "pilares_selecao_bitolas_lances",
                                           "pilares_porcentagem_admissivel_lances", "pilares_engarrafamento_inclinacao",
+                                          "pilares_estribos_traspasse",   # D-356
                                           "pilares_bitolas_estribos", "pilares_passo_espacamento_estribos",   # U.10c2
                                           "pilares_mapa_cores_superficie",            # U.12g
                                           "pilares_opacidade_superficie",             # 14/11
@@ -100,7 +101,7 @@ def _projeto_dois_edificios():
 def test_arvore_separa_por_elemento(qtbot):
     j = _janela(qtbot, _projeto_dois_edificios())
     textos = [j.itens_categoria[c].text(0) for c in cr.CATEGORIAS]
-    assert textos[2] == "Vigas (18)" and textos[3] == "Pilares (33)"   # U.13e3b (engarrafamento), U.10b2n (3: uniformização entre lances), opacidade da superfície 3D (14/11), U.12g (mapa da superfície 3D), U.10b2b (bitolas mistas), U.10e (8 opções do pilar), U.10c2 (2: estribos), mapa de cores do pilar; K.2, K.2b, K.3, J.15o (viga × viga), K.3d7a e K.3d6a; S.3g (P1 em vigas e pilares, molas da base, J, G11)
+    assert textos[2] == "Vigas (18)" and textos[3] == "Pilares (34)"   # D-356 (estribos no traspasse), U.13e3b (engarrafamento), U.10b2n (3: uniformização entre lances), opacidade da superfície 3D (14/11), U.12g (mapa da superfície 3D), U.10b2b (bitolas mistas), U.10e (8 opções do pilar), U.10c2 (2: estribos), mapa de cores do pilar; K.2, K.2b, K.3, J.15o (viga × viga), K.3d7a e K.3d6a; S.3g (P1 em vigas e pilares, molas da base, J, G11)
     assert "Plotagem (vazio)" in textos
     j.mostrar_categoria("Pilares")
     assert j.visiveis() == cr.da_categoria("Pilares")                  # a árvore mostra a lista da categoria

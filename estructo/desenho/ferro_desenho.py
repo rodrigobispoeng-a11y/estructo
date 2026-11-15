@@ -232,6 +232,14 @@ def de_dict(dados, caminho: str = "ferro") -> Ferro:
 
 # --- representação (P.3d2) -------------------------------------------------------------------------------------------
 RAIO_MARCADOR_MM = 0.75          # marcador da ponta da faixa, mm de papel (PADRAO-DESENHO-ARMACAO 5: marcador pequeno)
+TIQUE_MM = 2.0                   # tique inclinado (45°) nas pontas da faixa no formato do escritório, mm de papel
+
+
+def tique(p, u, mm: float) -> tuple:
+    """Tique de 45° em `p` sobre a faixa de direção unitária `u` (como o tique das cotas), com TIQUE_MM de papel."""
+    c = math.sqrt(0.5) * TIQUE_MM / 2.0 * mm
+    dx, dy = c * (u[0] - u[1]), c * (u[1] + u[0])
+    return ((p[0] - dx, p[1] - dy), (p[0] + dx, p[1] + dy))
 AFASTAMENTO_TEXTO_MM = 1.0       # do traço até a base do texto, mm de papel
 SETA_FAMILIA_MM = 1.2            # seta aberta da faixa no formato da família (0,6 t, SapataCalc cad.seta)
 FONTE_FERRO = "Romans"           # textos de ferro em Romans (pedido de 12/11/2026, ROADMAP P.3)
@@ -445,7 +453,10 @@ def representacao(f: Ferro, escala: float, formato: str = "") -> Representacao:
             textos.append(_texto(texto_faixa_familia(f), meio, ang, altura))
         else:
             for p in (fx.inicio, fx.fim):
-                faixa.append(Primitiva("Círculo", [p], raio=RAIO_MARCADOR_MM * mm))
+                if formato == FORMATO_ESCRITORIO:   # tique inclinado, como as cotas (pedido de 15/11/2026 13h10)
+                    faixa.append(Primitiva("Linha", list(tique(p, u, mm))))
+                else:
+                    faixa.append(Primitiva("Círculo", [p], raio=RAIO_MARCADOR_MM * mm))
             meio = ((fx.inicio[0] + fx.fim[0]) / 2 + nrm[0] * AFASTAMENTO_TEXTO_MM * mm,
                     (fx.inicio[1] + fx.fim[1]) / 2 + nrm[1] * AFASTAMENTO_TEXTO_MM * mm)
             texto = texto_faixa_escritorio(f) if formato == FORMATO_ESCRITORIO else ds.texto_faixa(fx, f.marca, f.bitola)

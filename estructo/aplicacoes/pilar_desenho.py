@@ -99,11 +99,14 @@ class _Pilar:
         return v_mm * self.mm
 
     # ------------------------------------------------------------------ seção e estribo (1:25)
-    def secao(self, la, posicao, x0: float, y0: float, cobrimento: float, nx: int, ny: int,
+    def secao(self, la, posicoes, x0: float, y0: float, cobrimento: float, nx: int, ny: int,
               grampos: bool = False) -> tuple:
-        """Seção com o canto de baixo à esquerda em (x0, y0); devolve a caixa."""
+        """Seção com o canto de baixo à esquerda em (x0, y0); devolve a caixa. `posicoes`: [(posição, quantidade)] das
+        barras do lance, uma chamada cada (bitola de canto, U.13e3d: a dos cantos primeiro)."""
         if la.forma == "circular":
-            return self._secao_circular(la, posicao, x0, y0, cobrimento)
+            return self._secao_circular(la, posicoes[0][0], x0, y0, cobrimento)
+        if la.forma in ("L", "U"):
+            return self._secao_composta(la, posicoes, x0, y0, cobrimento)
         f, k = self.f, K_SECAO
         b, h = la.b * k, la.h * k
         # a seção com a hachura sólida do pilar, como na prancha 011 do escritório (SOLID na HACHURA, cor 9; pedido
@@ -117,13 +120,19 @@ class _Pilar:
         c = cobrimento * k
         f.prim(N_FORMA, "Polilinha", [(x0 + c, y0 + c), (x0 + b - c, y0 + c), (x0 + b - c, y0 + h - c),
                                       (x0 + c, y0 + h - c)], fechada=True)
-        d = (cobrimento + la.estribo_mm / 1000.0 + la.bitola_mm / 2000.0) * k
+        # cada barra encostada no estribo com o seu φ (como o `ArranjoRetangular.barras`): os cantos com a bitola de
+        # canto, as intermediárias igualmente espaçadas entre os eixos dos cantos
+        phi_c = la.bitola_canto_mm if getattr(la, "mista", False) else la.bitola_mm
+        d = (cobrimento + la.estribo_mm / 1000.0 + phi_c / 2000.0) * k
+        di = (cobrimento + la.estribo_mm / 1000.0 + la.bitola_mm / 2000.0) * k
         xs = [x0 + d + i * (b - 2 * d) / (nx - 1) for i in range(nx)]
         ys = [y0 + d + j * (h - 2 * d) / (ny - 1) for j in range(ny)]
-        pontos = [(x, y) for y in (ys[0], ys[-1]) for x in xs] + [(x, y) for x in (xs[0], xs[-1]) for y in ys[1:-1]]
-        r = max(la.bitola_mm / 2000.0 * k, self.x(RAIO_BARRA_MM))
-        for p in pontos:
-            f.prim(N_BARRA_CORTE, "Círculo", [p], raio=r)
+        cantos = [(x, y) for y in (ys[0], ys[-1]) for x in (xs[0], xs[-1])]
+        meios = [(x, y) for y in (y0 + di, y0 + h - di) for x in xs[1:-1]] + \
+                [(x, y) for x in (x0 + di, x0 + b - di) for y in ys[1:-1]]
+        pontos = cantos + meios
+        for p, phi in [(p, phi_c) for p in cantos] + [(p, la.bitola_mm) for p in meios]:
+            f.prim(N_BARRA_CORTE, "Círculo", [p], raio=max(phi / 2000.0 * k, self.x(RAIO_BARRA_MM)))
         n_grampos = 0
         if grampos:
             # grampos (18.2.4): as barras sem a proteção do estribo, ligadas à da face oposta (só o traço, sem posição;
@@ -145,9 +154,10 @@ class _Pilar:
                 n_grampos += 1
         f.cota((x0, y0 + h), (x0 + b, y0 + h), (0.0, 1.0), self.x(2.0), la.b)
         f.cota((x0, y0), (x0, y0 + h), (-1.0, 0.0), self.x(2.0), la.h)
-        f.texto(N_COTA, f"{la.n_barras} N{posicao.numero} ø {texto_bitola(la.bitola_mm)}",
-                (x0, y0 - self.x(3.0)), alinhar="esquerda")
-        return f.caixa(f.objetos[-(len(pontos) + n_grampos + 6):])
+        for j, (pos, q) in enumerate(posicoes):
+            f.texto(N_COTA, f"{q} N{pos.numero} ø {texto_bitola(pos.bitola_mm)}",
+                    (x0, y0 - self.x(3.0) * (j + 1)), alinhar="esquerda")
+        return f.caixa(f.objetos[-(len(pontos) + n_grampos + 5 + len(posicoes)):])
 
     def _secao_circular(self, la, posicao, x0: float, y0: float, cobrimento: float) -> tuple:
         """Seção circular (U.13e3c1) na caixa com o canto de baixo à esquerda em (x0, y0): contorno, cobrimento e as
@@ -175,11 +185,50 @@ class _Pilar:
                 (x0, y0 - self.x(3.0)), alinhar="esquerda")
         return f.caixa(f.objetos[-(la.n_barras + 5):])
 
+    def _secao_composta(self, la, posicoes, x0: float, y0: float, cobrimento: float) -> tuple:
+        """Seção em L ou em U (U.13e3e2) com o canto de baixo à esquerda da caixa envolvente em (x0, y0): o contorno
+        (a união dos retângulos de `la.caixas`, com a hachura do pilar), o estribo de cada retângulo (a c das faces
+        dele), as barras de `la.barras_xy`, o traço de cada grampo atravessando o seu retângulo
+        (`armacao.grampos_das_caixas`), as cotas da caixa e a chamada das longitudinais."""
+        from estructo.aplicacoes.sapata_desenho import COR_PILAR
+        from estructo.modelo.elementos import DesenhoPlanta
+        from estructo.pilares.armacao import grampos_das_caixas
+        f, k = self.f, K_SECAO
+        n0 = len(f.objetos)
+        contorno = [(x0 + k * px, y0 + k * py) for px, py in contorno_das_caixas(la.caixas)]
+        f.objetos.append(dd.ObjetoDesenho(nivel=N_PILAR, anotacao=DesenhoPlanta(
+            tipo="Hachura", pontos=list(contorno), padrao_hachura="Sólida", cor=COR_PILAR, opacidade=1.0)))
+        f.prim(N_PILAR, "Polilinha", contorno, fechada=True)
+        c = cobrimento
+        for cx0, cy0, cx1, cy1 in la.caixas:
+            f.prim(N_FORMA, "Polilinha", [(x0 + k * (cx0 + c), y0 + k * (cy0 + c)), (x0 + k * (cx1 - c), y0 + k * (cy0 + c)),
+                                          (x0 + k * (cx1 - c), y0 + k * (cy1 - c)), (x0 + k * (cx0 + c), y0 + k * (cy1 - c))],
+                   fechada=True)
+        for px, py in la.barras_xy:
+            f.prim(N_BARRA_CORTE, "Círculo", [(x0 + k * px, y0 + k * py)],
+                   raio=max(la.bitola_mm / 2000.0 * k, self.x(RAIO_BARRA_MM)))
+        for i, o, u, _m in grampos_das_caixas(la, cobrimento):
+            cx0, cy0, cx1, cy1 = la.caixas[i]
+            if o == "h":           # em pé, na abscissa da barra, de face a face do retângulo
+                f.prim(N_FERRO, "Linha", [(x0 + k * u, y0 + k * (cy0 + c)), (x0 + k * u, y0 + k * (cy1 - c))])
+            else:
+                f.prim(N_FERRO, "Linha", [(x0 + k * (cx0 + c), y0 + k * u), (x0 + k * (cx1 - c), y0 + k * u)])
+        f.cota((x0, y0 + k * la.h), (x0 + k * la.b, y0 + k * la.h), (0.0, 1.0), self.x(2.0), la.b)
+        f.cota((x0, y0), (x0, y0 + k * la.h), (-1.0, 0.0), self.x(2.0), la.h)
+        for j, (pos, q) in enumerate(posicoes):
+            f.texto(N_COTA, f"{q} N{pos.numero} ø {texto_bitola(pos.bitola_mm)}",
+                    (x0, y0 - self.x(3.0) * (j + 1)), alinhar="esquerda")
+        return f.caixa(f.objetos[n0:])
+
     def estribo(self, la, posicao, x0: float, y0: float, cobrimento: float, faixa, quantidade: int,
-                aco: str, cotas: bool = True) -> None:
-        """Estribo rebatido (ou dentro da seção, `cotas=False`) com o canto de baixo à esquerda em (x0, y0)."""
+                aco: str, cotas: bool = True, grupos: int = 1, faixa_desenhada: bool = True) -> None:
+        """Estribo rebatido (ou dentro da seção, `cotas=False`) com o canto de baixo à esquerda em (x0, y0). L e U
+        (U.13e3e2): as medidas externas da posição (um estribo por retângulo da seção), `grupos` estribos iguais por
+        camada e `faixa_desenhada=False` nos que contam pela faixa do primeiro."""
         f, k = self.f, K_SECAO
         larg, alt = la.b - 2 * cobrimento, la.h - 2 * cobrimento
+        if la.forma in ("L", "U"):
+            larg, alt = posicao.medidas_cm[0] / 100.0, posicao.medidas_cm[1] / 100.0
         if la.forma == "circular":     # U.13e3c1: polígono de 36 lados no eixo, fechando em cima com os ganchos
             re = (larg - la.estribo_mm / 1000.0) / 2.0
             eixo = [(larg / 2 + re * math.cos(math.pi / 2 - 2 * math.pi * i / 36),
@@ -206,7 +255,8 @@ class _Pilar:
         f.objetos.append(dd.ObjetoDesenho(nivel=N_FERRO, ferro=Ferro(chamada=chamada,
             pontos=pontos, bitola=la.estribo_mm, aco=ACO_FERRO[aco], uso="estribo", fechada=fechada,
             pino=barra.pino, marca=posicao.numero, quantidade=quantidade, tipo="estribo", ganchos_no_eixo=no_eixo,
-            pontas_gancho=pontas, comprimento_cm=posicao.comprimento_cm, faixa=faixa)))
+            pontas_gancho=pontas, comprimento_cm=posicao.comprimento_cm, faixa=faixa, grupos=grupos,
+            faixa_desenhada=faixa_desenhada)))
         if cotas and la.forma == "circular":
             f.texto(N_COTA, f"ø{larg * 100:g}", (x0 + k * larg / 2, y0 + k * alt + self.x(1.8)))
         elif cotas:
@@ -296,7 +346,7 @@ class _Pilar:
             tipo="reto" if dobra is None else "generico", comprimento_cm=posicao.comprimento_cm)))
 
     def arranque(self, x: float, cota_base: float, embutimento: float, posicao, quantidade: int, aco: str,
-                 gancho_cm: int, dobra=None) -> None:
+                 gancho_cm: int, dobra=None, cotas: bool = True) -> None:
         """Arranque em pé: do fundo do embutimento (gancho de `gancho_cm` para a direita no pé) até o fim do traspasse
         com o 2º lance; as medidas do gancho e do embutimento escritas ao lado, como na prancha."""
         y0, g = cota_base - embutimento, gancho_cm / 100.0
@@ -304,9 +354,49 @@ class _Pilar:
         self.f.objetos.append(dd.ObjetoDesenho(nivel=N_FERRO, ferro=Ferro(
             pontos=[(x + g, y0)] + _com_dobra([(x, y0), (x, y1)], dobra), bitola=posicao.bitola_mm, aco=ACO_FERRO[aco],
             marca=posicao.numero, quantidade=quantidade, comprimento_cm=posicao.comprimento_cm)))
-        self.f.texto(N_COTA, f"{gancho_cm}", (x + g / 2, y0 - self.x(2.5)))
-        self.f.texto(N_COTA, f"{round(embutimento * 100)}", (x - self.x(1.5), y0 + embutimento / 2),
-                     angulo=math.pi / 2)
+        if cotas:
+            self.f.texto(N_COTA, f"{gancho_cm}", (x + g / 2, y0 - self.x(2.5)))
+            self.f.texto(N_COTA, f"{round(embutimento * 100)}", (x - self.x(1.5), y0 + embutimento / 2),
+                         angulo=math.pi / 2)
+
+
+def contorno_das_caixas(caixas) -> list:
+    """Contorno (anti-horário, sem vértices alinhados) da união dos retângulos (x0, y0, x1, y1) de eixos paralelos
+    a x e y, que se tocam formando uma figura só (L e U, U.13e3e2): as células da grade das abscissas e ordenadas dos
+    retângulos, as cheias pelos centros, e as arestas entre uma cheia e uma vazia encadeadas."""
+    xs = sorted({round(v, 9) for c in caixas for v in (c[0], c[2])})
+    ys = sorted({round(v, 9) for c in caixas for v in (c[1], c[3])})
+
+    def cheia(i, j):
+        if not (0 <= i < len(xs) - 1 and 0 <= j < len(ys) - 1):
+            return False
+        cx, cy = (xs[i] + xs[i + 1]) / 2, (ys[j] + ys[j + 1]) / 2
+        return any(c[0] < cx < c[2] and c[1] < cy < c[3] for c in caixas)
+
+    prox = {}
+    for i in range(len(xs) - 1):
+        for j in range(len(ys) - 1):
+            if not cheia(i, j):
+                continue
+            a, b, cc, d = (i, j), (i + 1, j), (i + 1, j + 1), (i, j + 1)
+            for viz, (p, q) in (((i, j - 1), (a, b)), ((i + 1, j), (b, cc)), ((i, j + 1), (cc, d)),
+                                ((i - 1, j), (d, a))):
+                if not cheia(*viz):
+                    if p in prox:
+                        raise ValueError("retângulos que não formam um contorno simples")
+                    prox[p] = q
+    inicio = min(prox)
+    anel, p = [inicio], prox[inicio]
+    while p != inicio:
+        anel.append(p)
+        p = prox[p]
+    if len(anel) != len(prox):
+        raise ValueError("retângulos que não formam uma figura só")
+    pts = [(xs[i], ys[j]) for i, j in anel]
+    n = len(pts)
+    return [pts[m] for m in range(n)
+            if abs((pts[m][0] - pts[m - 1][0]) * (pts[(m + 1) % n][1] - pts[m][1])
+                   - (pts[m][1] - pts[m - 1][1]) * (pts[(m + 1) % n][0] - pts[m][0])) > 1e-12]
 
 
 def _com_dobra(pontos, dobra):
@@ -321,10 +411,14 @@ def _com_dobra(pontos, dobra):
 
 
 def _da_posicao(arm, tipo: str, nivel: str):
-    for p in arm.posicoes:
-        if p.tipo == tipo and nivel in p.lances:
-            return p, p.quantidades[p.lances.index(nivel)]
+    for p, q in _das_posicoes(arm, tipo, nivel):
+        return p, q
     raise ValueError(f"sem posição {tipo} no lance {nivel}")
+
+
+def _das_posicoes(arm, tipo: str, nivel: str) -> list:
+    """[(posição, quantidade no lance)] de `tipo` no lance `nivel`, na ordem da armação (bitola de canto primeiro)."""
+    return [(p, p.quantidades[p.lances.index(nivel)]) for p in arm.posicoes if p.tipo == tipo and nivel in p.lances]
 
 
 def documento(nome: str, lances, arm, *, nivel_base: str, cobrimento: float, aco: str = "CA-50",
@@ -334,14 +428,14 @@ def documento(nome: str, lances, arm, *, nivel_base: str, cobrimento: float, aco
     armação `arm` (`armacao.armar_pilar`). `arranjos`: [(nx, ny)] de cada lance (barras por face em x e em y, cantos
     incluídos); None = 2 × 2 (só aceita 4 barras)."""
     lances = list(lances)
-    if arranjos is None and all(la.arranjo is not None or la.forma == "circular" for la in lances):
-        arranjos = [la.arranjo or (0, 0) for la in lances]   # circular: barras no círculo, sem arranjo por face
+    if arranjos is None and all(la.arranjo is not None or la.forma in ("circular", "L", "U") for la in lances):
+        arranjos = [la.arranjo or (0, 0) for la in lances]   # circular, L e U: sem arranjo por face
     if arranjos is None:
         if any(la.n_barras != 4 for la in lances):
             raise ValueError("informe o arranjo (nx, ny) dos lances com mais de 4 barras")
         arranjos = [(2, 2)] * len(lances)
     for la, (nx, ny) in zip(lances, arranjos, strict=True):
-        if la.forma == "circular":
+        if la.forma in ("circular", "L", "U"):
             continue
         if nx < 2 or ny < 2 or 2 * nx + 2 * (ny - 2) != la.n_barras:
             raise ValueError(f"o arranjo ({nx}, {ny}) não dá as {la.n_barras} barras do lance {la.nivel}")
@@ -356,7 +450,8 @@ def documento(nome: str, lances, arm, *, nivel_base: str, cobrimento: float, aco
         d.nivel(la.nivel, la.cota_topo, x_dir)
         d.pe_direito(la.cota_base, la.cota_topo, round(la.altura * 100))
     # arranque: as barras do primeiro lance, do fundo do embutimento com o gancho de 20 cm no pé (D-311, prancha)
-    p_arr = next((p for p in arm.posicoes if p.tipo == "arranque"), None)
+    p_arrs = [(p, p.quantidades[0]) for p in arm.posicoes if p.tipo == "arranque"]
+    p_arr = p_arrs[0][0] if p_arrs else None
     if embutimento_arranque is None:
         embutimento_arranque = arm.embutimento_arranque
     elif arm.embutimento_arranque is None or abs(embutimento_arranque - arm.embutimento_arranque) > 1e-9:
@@ -369,34 +464,56 @@ def documento(nome: str, lances, arm, *, nivel_base: str, cobrimento: float, aco
         eng = engarrafa.get(lances[i + 1].nivel) if i + 1 < len(lances) else None
         dobra = None if eng is None else (la.cota_topo, eng.altura_cm / 100.0,
                                           (1.0 if i % 2 == 0 else -1.0) * eng.desvio_cm / 100.0)
+        # bitola de canto (U.13e3d): uma barra por posição, as das intermediárias 3 mm à esquerda das de canto (a
+        # chamada de cada uma ao lado dela, sem sobrepor)
         if i == 0 and p_arr is not None:
-            p_long, q_long = p_arr, p_arr.quantidades[0]
-            d.arranque(xb, la.cota_base, embutimento_arranque, p_arr, q_long, aco, arm.gancho_arranque_cm, dobra)
+            longs = p_arrs
+            for j, (p_a, q_a) in enumerate(longs):
+                d.arranque(xb - x(3.0) * j, la.cota_base, embutimento_arranque, p_a, q_a, aco, arm.gancho_arranque_cm,
+                           dobra, cotas=j == 0)
             fim = la.cota_base - embutimento_arranque + (p_arr.comprimento_cm - arm.gancho_arranque_cm) / 100.0
         else:
-            p_long, q_long = _da_posicao(arm, "longitudinal", la.nivel)
+            longs = _das_posicoes(arm, "longitudinal", la.nivel)
+            if not longs:
+                raise ValueError(f"sem posição longitudinal no lance {la.nivel}")
             # seção que diminui (U.13e2a, D-312): as barras do lance descem como esperas no lance de baixo
             e_pe = emendas.get(la.nivel)
             pe = la.cota_base - (e_pe.descida_cm / 100.0 if e_pe is not None and e_pe.no_lance_de_baixo else 0.0)
-            d.barra(xb, pe, p_long, q_long, aco, dobra)
-            fim = pe + p_long.comprimento_cm / 100.0
-        p_est, q_est = _da_posicao(arm, "estribo", la.nivel)
+            for j, (p_l, q_l) in enumerate(longs):
+                d.barra(xb - x(3.0) * j, pe, p_l, q_l, aco, dobra)
+            fim = pe + longs[0][0].comprimento_cm / 100.0
+        estribos = _das_posicoes(arm, "estribo", la.nivel)
+        if not estribos:
+            raise ValueError(f"sem posição estribo no lance {la.nivel}")
+        p_est, q_est = estribos[0]
         xf = x(X_FAIXA_MM)
         topo = la.cota_topo if i < len(lances) - 1 else fim
         # seção (1:25) no alto do lance e o estribo rebatido embaixo, ou ao lado se o lance é baixo
         k = K_SECAO
         y_sec = la.cota_topo - x(8.0) - la.h * k
         tem_grampo = any(p.tipo == "grampo" and la.nivel in p.lances for p in arm.posicoes)
-        caixa = d.secao(la, p_long, 0.0, y_sec, cobrimento, nx, ny, grampos=tem_grampo)
+        caixa = d.secao(la, longs, 0.0, y_sec, cobrimento, nx, ny, grampos=tem_grampo)
         # uma faixa por lance, como na prancha (D-311): a quantidade inclui os estribos adensados do traspasse
         # (9.5.2.4), escritos ao lado da faixa, no pé do lance
         faixa = [(xf, la.cota_base), (xf, topo), la.s_estribo, q_est]
         n0 = len(f.objetos)
         d.estribo(la, p_est, 0.0, 0.0, cobrimento, faixa, q_est, aco_t)
-        # grampos (18.2.4, U.13e1): rebatidos embaixo do estribo, com a faixa 4 mm à direita da dele e "n×q" na
-        # chamada (n grampos em cada camada de estribo)
         y_g = -x(12.0)                  # abaixo da chamada do estribo, que fica embaixo do croqui (D-355)
         n_grampo, textos_grampo = 0, []
+        # L e U (U.13e3e2): os outros estribos da camada (um por retângulo) rebatidos à direita do primeiro, na mesma
+        # linha, contando pela faixa dele sem desenhar a linha; o texto de cada um ao lado da faixa, como o dos grampos
+        for p_o, q_o in estribos[1:]:
+            if q_o % q_est:
+                raise ValueError(f"estribos do lance {la.nivel} fora das camadas")
+            x_o = d.caixa_estribo(len(f.objetos) - n0)[2] + x(4.0)
+            i_o = len(f.objetos)
+            d.estribo(la, p_o, x_o, 0.0, cobrimento, faixa, q_o, aco_t, grupos=q_o // q_est, faixa_desenhada=False)
+            lado = d.mm * (fd.AFASTAMENTO_TEXTO_MM + fd._altura("texto.faixa") / 2 + 4.0 * n_grampo)
+            textos_grampo.append((fd.texto_faixa_escritorio(f.objetos[i_o].ferro),
+                                  (xf + lado, (la.cota_base + topo) / 2)))
+            n_grampo += 1
+        # grampos (18.2.4, U.13e1): rebatidos embaixo do estribo, com a faixa 4 mm à direita da dele e "n×q" na
+        # chamada (n grampos em cada camada de estribo)
         for p_g in (p for p in arm.posicoes if p.tipo == "grampo" and la.nivel in p.lances):
             q_g = p_g.quantidades[p_g.lances.index(la.nivel)]
             if q_g % q_est:
@@ -478,7 +595,10 @@ def de_dados(dados: dict) -> dict:
     """O inverso de `dados_da_aplicacao`: os lances (`LanceArmacao`) e a armação (`ArmacaoPilar`) de volta, com o resto
     dos dados como estão."""
     from estructo.pilares import armacao as ar
-    lances = [ar.LanceArmacao(**{**la, "arranjo": tuple(la["arranjo"]) if la["arranjo"] is not None else None})
+    lances = [ar.LanceArmacao(**{**la, "arranjo": tuple(la["arranjo"]) if la["arranjo"] is not None else None,
+                                 **({"caixas": tuple(tuple(c) for c in la["caixas"])} if "caixas" in la else {}),
+                                 **({"barras_xy": tuple(tuple(p) for p in la["barras_xy"])} if "barras_xy" in la
+                                    else {})})
               for la in dados["lances"]]
     a = dados["armacao"]
     arm = ar.ArmacaoPilar(

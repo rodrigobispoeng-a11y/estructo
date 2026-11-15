@@ -535,3 +535,29 @@ def test_engarrafamento_com_bitola_de_canto():
         b = _dobrada(col, 0.11, 0.26)
         assert b.bitola == 20.0 and b.pontos[2][:2] == pytest.approx(alvo, abs=1e-6)
         assert _graves(col) == []
+
+
+def test_grampos_seguem_as_barras_na_rampa():
+    """U.13e3b2c: 8 φ12,5 (2 × 4), estribo φ5 c/15, L1 30 × 60 → L2 25 × 55 (e = 8,0, Lv = 49; 7 camadas na rampa pela
+    armação). À mão, para a intermediária (−0,11375; −0,087917) de L1:
+    - fim ao lado da de cima ao longo da face: (−0,08875; −0,092083) (anda 0,025 em x e −0,0041667 em y);
+    - r · tg(θ/2) = 0,0375 · tg(atan(√(0,025² + 0,0041667²)/0,49)/2) = 0,000969; rampa de 3,00 − 0,49 − 0,000969 =
+      2,509031 a 2,999031;
+    - o grampo deitado da camada 2,6525 fica φt abaixo, em 2,6475: s = (2,6475 − 2,509031)/0,49 = 0,282590; a barra
+      está em y = −0,087917 − 0,0041667 · 0,282590 = −0,089094; inclinação dy/dz = −0,0041667/0,49 = −0,0085034; o
+      grampo fica do lado de dentro a (12,5 + 5)/2000 · √(1 + 0,0085034²) = 0,0087503 da barra em y: −0,080344, para
+      a distância entre os eixos (perpendicular à barra inclinada) ser 8,75 mm;
+    - abaixo da rampa (camada 2,5025, grampo em 2,4975) ele fica onde sempre esteve: −0,087917 + 0,00875 = −0,079167.
+    As camadas com grampo andado (cotas 2,5775; 2,6525; 2,7275; 2,8775) são 4, não mais que as 7 da armação."""
+    arm, doc = _engarrafado(8, 12.5, arranjo=(2, 4))
+    assert arm.engarrafamentos[0].camadas_na_rampa == 7
+    col = co.do_documento(doc)
+    deit = [b for b in col.barras if b.elemento == "P7-L1" and b.papel == "estribo" and not b.fechada
+            and b.pontos[0][1] < 0 and abs(b.pontos[0][1]) < 0.15]
+    em = {round(b.pontos[0][2], 4): b.pontos[0][1] for b in deit}
+    assert em[2.6475] == pytest.approx(-0.080344, abs=1e-6)
+    assert em[2.4975] == pytest.approx(-0.079167, abs=1e-6)
+    andadas = {z for z, y in em.items() if abs(y + 0.079167) > 1e-6}
+    assert andadas == {2.5725, 2.6475, 2.7225, 2.8725}
+    assert len(andadas) <= arm.engarrafamentos[0].camadas_na_rampa
+    assert _graves(col) == []

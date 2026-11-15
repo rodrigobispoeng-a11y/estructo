@@ -676,6 +676,14 @@ dos apps da família como referência de aceite. Só DXF até o ADR da bibliotec
     - [x] P.3g1 Tabela, resumo e conferência tirados dos ferros do documento; desenho das tabelas em Romans (D-146)
     - [x] P.3g2 Tabela de ferros e resumo de aço como objetos do documento, refeitos a cada mudança dos ferros (D-147)
     - [x] P.3g3 Conferência contínua no editor: lista de avisos que seleciona os ferros apontados
+  - [x] P.3h Editor de armaduras 2D no detalhe do elemento (Eng. Rodrigo, 15/11/2026: «primeiro quero ver como vai
+    ficar o editor de armadura em 2D»): a janela do detalhe do projeto (pilar, bloco, sapata...) ganha as barras do
+    editor de detalhe típico (níveis, desenho e edição, ferros, conferência ao lado), num módulo só
+    (`estructo_ui/folha/edicao_documento.py`); OK grava objetos e níveis num comando que passa o detalhe a «editado»;
+    Cancelar com mudança pergunta. Pendente: escala local das vistas ampliadas na conferência (D-390)
+  - [x] P.3i Ferro em vista ampliada e croqui esquemático (D-390): `Ferro.ampliacao` (desenho / real; a conferência e
+    as verificações da barra medem o eixo dividido por ela) e `Ferro.esquematico` (forma só de desenho, o C é o da
+    aplicação e não se mede); o estribo rebatido e o grampo do pilar (1:25 em 1:50, modelo da 011) usam os dois
 - [ ] P.4 [validação] Ferros em 3D e interferências (G03A): barra 3D com diâmetro envolvente e raio de dobra, seleção
   2D e 3D ligada, colisão C1 a C5 (PLANEJAMENTO 12), nó viga–pilar, engarrafamento proposto em pilares e vigas,
   resolução assistida; CT-20 a CT-23 com colisões plantadas e versão limpa
@@ -1529,7 +1537,7 @@ Começa com esforços digitados. Dúvidas D-220 a D-239 e D-300 a D-319. Exemplo
   - [x] U.13e3b2d Engarrafamento: fim da barra dobrada dentro do estribo de cima, ao lado da barra de cima ao longo da
     face (o da diagonal, U.13e3b2a, ficava fora da gaiola de cima; D-388); circular ao lado no círculo das barras de cima
     (D-312; 3 testes refeitos à mão)
-  - [ ] U.13e3b2c Colocação 3D (frente do editor): grampos das `camadas_na_rampa` camadas de cima do lance de baixo na
+  - [x] U.13e3b2c Colocação 3D (frente do editor): grampos das `camadas_na_rampa` camadas de cima do lance de baixo na
     posição das barras dobradas do engarrafamento, e a dobra das barras no 3D (D-312, D-388)
   - [x] U.13e3d Bitola de canto diferente (arranjo do U.10b2b): uma posição para os cantos e outra para as
     intermediárias, com o mesmo comprimento; emenda e adensamento pela maior bitola (D-315, CONSERVADOR); chamada por
@@ -1540,8 +1548,11 @@ Começa com esforços digitados. Dúvidas D-220 a D-239 e D-300 a D-319. Exemplo
   - [x] U.13e3e2 L e U no desenho (seção com os estribos de cada retângulo, chamadas) e no pilar do modelo (barras do
     arranjo poligonal e os retângulos de `transversal_poligonal`) (4 testes; `docs/capturas/U.13e3e2-pilar-em-L.png` e
     `-em-U.png`; o 3D da L e da U fica com a frente do editor, recusado até lá)
-  - [ ] U.13e3 Estribos suplementares fechados no lugar dos grampos (opção), arranque com junção ao primeiro lance
-    (critério do TQS)
+  - [x] U.13e3f Arranque junto ou separado do primeiro lance (critério `pilares_juntar_arranque`, como o do TQS-Pilar;
+    padrão do escritório: junto), na armação e no desenho (D-317; 3 testes; 3D recusa o separado; a leitura do
+    critério no `montar_pilares` entra depois do PR do Emitir; `docs/capturas/U.13e3f-arranque-separado.png`)
+  - [ ] U.13e3g Estribos suplementares fechados no lugar dos grampos (opção): parado na D-318, sem modelo do
+    escritório; os grampos seguem
 - [ ] U.14 Edição de armadura do pilar: arranjo na seção com verificação na hora, ferramentas de lâminas e faixas
 - [ ] U.15 Memorial do pilar com o método de cada número
 - [ ] U.16 [validação] Aceite do G10P: oráculos e edifícios de teste com pilares do TQS V22, tolerâncias aprovadas antes

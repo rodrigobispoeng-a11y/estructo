@@ -803,13 +803,33 @@ def criar(nome: str):
             ls = [arp.LanceArmacao("TER", 0.0, 3.0, 0.30, 0.60, 4, 16.0, 5.0, 0.12),
                   arp.LanceArmacao("COB", 3.0, 6.0, 0.25, 0.55, 4, 16.0, 5.0, 0.12)]
             inclinacao = 1.0 / 6.0
+        junto = os.environ.get("ESTRUCTO_CENA_PILAR") != "arranque_separado"     # U.13e3f (D-317)
         arm = arp.armar_pilar(ls, fck=25.0, cobrimento=0.025, prolongamento_topo=0.80, embutimento_arranque=0.35,
-                              engarrafamento_inclinacao=inclinacao)
+                              engarrafamento_inclinacao=inclinacao, arranque_junto=junto)
         ed = JanelaDocumentoProjeto(pdz.documento("P39", ls, arm, nivel_base="SUB", cobrimento=0.025,
                                                   embutimento_arranque=0.35))
-        ed.resize(1000, 1300)
+        ed.resize(1500, 1300)                     # P.3h: as barras de edição pedem a janela mais larga
         ed.show()
         from PySide6.QtWidgets import QApplication as _App
+        _App.instance().processEvents()
+        ed.vista.enquadrar(0.03)
+        return ed
+    if nome == "editor_2d_bloco":                 # P.3h: o detalhe do bloco na janela do elemento, com as barras de edição
+        from estructo_ui.folha.editor_documento import JanelaDocumentoProjeto
+        from PySide6.QtWidgets import QApplication as _App
+        from estructo.aplicacoes import bloco_desenho as bdz
+        from estructo.fundacoes.blocos import armacao as arb
+        from estructo.fundacoes.blocos.contrato import Bloco, Estaca, PilarNoBloco, retangulo
+        est = tuple(Estaca(f"E{i}", x, y, 0.30) for i, (x, y) in
+                    enumerate([(-0.375, -0.375), (0.375, -0.375), (0.375, 0.375), (-0.375, 0.375)], 1))
+        bl = Bloco("B4", ((-0.675, -0.675), (0.675, -0.675), (0.675, 0.675), (-0.675, 0.675)), 0.60, est,
+                   (PilarNoBloco("P1", 0.0, 0.0, retangulo(0.50, 0.20)),), embutimento=0.05, cobrimento=0.04)
+        nec = arb.Necessidades(as_dist_x=1.0, as_dist_y=1.0, as_face=0.5,
+                               faixas=tuple(arb.Faixa(dr, v, 3.0) for dr in ("x", "y") for v in (-0.375, 0.375)))
+        doc = bdz.documento(bl, arb.armar(bl, nec, arb.Parametros()))
+        ed = JanelaDocumentoProjeto(doc)
+        ed.resize(1500, 950)
+        ed.show()
         _App.instance().processEvents()
         ed.vista.enquadrar(0.03)
         return ed
@@ -890,6 +910,27 @@ def criar(nome: str):
             tela.vista.cena.camera = cam
             tela.vista.renderer.definir_camera(cam)
             tela.vista.desenhar()
+        return tela
+    if nome == "armaduras_3d_pilar_rampa":       # U.13e3b2c: engarrafamento da armação com os grampos na rampa
+        from estructo.aplicacoes import pilar_desenho as _pdz
+        from estructo.colisao import colocacao as _co
+        from estructo.pilares import armacao as _ar
+        from estructo_ui.vista3d.armaduras import JanelaArmaduras3D
+        ls = [_ar.LanceArmacao("L1", 0.0, 3.00, 0.30, 0.60, 8, 12.5, 5.0, 0.15, arranjo=(2, 4)),
+              _ar.LanceArmacao("L2", 3.00, 6.00, 0.25, 0.55, 8, 12.5, 5.0, 0.15, arranjo=(2, 4))]
+        arm = _ar.armar_pilar(ls, fck=25.0, cobrimento=0.025, prolongamento_topo=0.80, engarrafamento_inclinacao=1 / 6)
+        c = _co.do_documento(_pdz.documento("P7", ls, arm, nivel_base="FUN", cobrimento=0.025))
+        tela = JanelaArmaduras3D(c.barras, c.hospedeiros, titulo="P7 engarrafado", contatos=c.contatos)
+        tela.resize(1400, 860)
+        tela.show()
+        tela.vista.vista_padrao("iso")
+        tela.vista.enquadrar()
+        from dataclasses import replace as _rep       # perto da rampa (2,51 a 3,00)
+        alvo = (0.0, 0.0, 2.75)
+        tela.vista.cena.camera = _rep(tela.vista.cena.camera, alvo=alvo,
+                                      posicao=(alvo[0] + 1.3, alvo[1] - 1.7, alvo[2] + 0.7))
+        tela.vista.cena.renderer.definir_camera(tela.vista.cena.camera)
+        tela.vista.desenhar()
         return tela
     if nome == "armaduras_3d_pilar_circular":     # P.4e3d4: pilar circular D = 40, 6 φ12,5, dois lances, em 3D
         from estructo.aplicacoes import pilar_desenho as _pdz

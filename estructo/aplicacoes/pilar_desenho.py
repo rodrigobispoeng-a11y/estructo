@@ -246,18 +246,18 @@ class _Pilar:
             # desenho: o comprimento é o da armação (135°, 9.4.6.1)
             locais, cota_curta = _croqui_estribo(larg, alt)
             pontos = [(x0 + k * px, y0 + k * py) for px, py in locais]
-            fechada, no_eixo, pontas = False, False, [0, 0]
+            fechada, no_eixo, pontas, esquematico = False, False, [0, 0], True
             # a chamada embaixo do croqui, em duas linhas, como na P40 (pedido de 15/11/2026, D-355)
             chamada = [x0 + k * larg / 2, y0 - self.x(1.5)]
         else:
             pontos = [(x0 + k * px, y0 + k * py) for px, py in barra.pontos]
-            fechada, no_eixo, pontas = barra.fechada, True, [1, 1]
+            fechada, no_eixo, pontas, esquematico = barra.fechada, True, [1, 1], False
             chamada = None
         f.objetos.append(dd.ObjetoDesenho(nivel=N_FERRO, ferro=Ferro(chamada=chamada,
             pontos=pontos, bitola=la.estribo_mm, aco=ACO_FERRO[aco], uso="estribo", fechada=fechada,
             pino=barra.pino, marca=posicao.numero, quantidade=quantidade, tipo="estribo", ganchos_no_eixo=no_eixo,
             pontas_gancho=pontas, comprimento_cm=posicao.comprimento_cm, faixa=faixa, grupos=grupos,
-            faixa_desenhada=faixa_desenhada)))
+            faixa_desenhada=faixa_desenhada, ampliacao=k, esquematico=esquematico)))
         if cotas and la.forma == "circular":
             f.texto(N_COTA, f"ø{larg * 100:g}", (x0 + k * larg / 2, y0 + k * alt + self.x(1.8)))
         elif cotas:
@@ -287,7 +287,7 @@ class _Pilar:
         self.f.objetos.append(dd.ObjetoDesenho(nivel=N_FERRO, ferro=Ferro(
             chamada=[x0 + k * L / 2, y0 - self.x(1.5)], pontos=pontos, bitola=posicao.bitola_mm, aco=ACO_FERRO[aco], uso="estribo", pino=barra.pino,
             marca=posicao.numero, quantidade=grupos, grupos=grupos, tipo="grampo", ganchos_no_eixo=False,
-            faixa_desenhada=False, comprimento_cm=posicao.comprimento_cm, faixa=faixa)))
+            faixa_desenhada=False, comprimento_cm=posicao.comprimento_cm, faixa=faixa, ampliacao=k, esquematico=True)))
 
     def caixa_estribo(self, n_objetos: int) -> tuple:
         """Caixa dos `n_objetos` últimos objetos (o estribo rebatido e as medidas dele) com a chamada que o ferro
@@ -472,7 +472,14 @@ def documento(nome: str, lances, arm, *, nivel_base: str, cobrimento: float, aco
                                           (1.0 if i % 2 == 0 else -1.0) * eng.desvio_cm / 100.0)
         # bitola de canto (U.13e3d): uma barra por posição, as das intermediárias 3 mm à esquerda das de canto (a
         # chamada de cada uma ao lado dela, sem sobrepor)
-        if i == 0 and p_arr is not None:
+        separado = i == 0 and p_arr is not None and bool(_das_posicoes(arm, "longitudinal", la.nivel))
+        if separado:
+            # arranque separado (U.13e3f, D-317): o arranque curto afastado das barras do lance, como as de um lance
+            # vizinho, com a emenda no pé do primeiro lance
+            for j, (p_a, q_a) in enumerate(p_arrs):
+                d.arranque(x(X_BARRA_MM) - x(3.0) * j, la.cota_base, embutimento_arranque, p_a, q_a, aco,
+                           arm.gancho_arranque_cm, None, cotas=j == 0)
+        if i == 0 and p_arr is not None and not separado:
             longs = p_arrs
             for j, (p_a, q_a) in enumerate(longs):
                 d.arranque(xb - x(3.0) * j, la.cota_base, embutimento_arranque, p_a, q_a, aco, arm.gancho_arranque_cm,

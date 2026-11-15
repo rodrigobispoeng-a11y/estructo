@@ -150,3 +150,17 @@ def test_entradas_invalidas():
     sem_v = DiagramaViga("F", ELS_FREQ, (0.0, L), (0.0, 0.0))
     with pytest.raises(ValueError, match="não traz V"):
         sv.vibracao(_deformada([0.0, 0.0], xs), EsforcoViga("V1", DIGITADO, (sem_v,)), _viga([0.0, L]))
+
+
+def test_piso_nunca_abaixo_de_3_hz_e_aviso_da_modal():
+    """Emenda 1:2026 de 23.3: a frequência do piso nunca abaixo de 3 Hz. Com fcrit = 2 Hz (hipotético, fora da Tabela
+    23.1), 1,2·fcrit = 2,4 Hz e o mínimo fica 3 Hz: 2,9 Hz não passa. A Central lembra que a frequência é estimativa
+    até a análise modal (23.3 pede a modal)."""
+    vib = sv.VibracaoViga("escritorio", 2.0, 2.9, (), (), ())
+    assert vib.f_min == 3.0 and not vib.ok
+    assert sv.VibracaoViga("escritorio", 4.0, 4.9, (), (), ()).f_min == pytest.approx(4.8)
+    r = central.ResultadoVigaEdificio("T1", "V1", None, erro="teste", vibracao=sv.VibracaoViga("escritorio", 4.0, 9.0,
+                                                                                               (), (), ()))
+    lista = central.avisos_de_vigas(None, SimpleNamespace(pavimentos=[]), [r])
+    assert not [a for a in lista if a.codigo == "VIG-08"]
+    assert any(a.codigo == "VIG-06" and "análise modal" in a.mensagem for a in lista)

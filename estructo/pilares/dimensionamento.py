@@ -115,9 +115,10 @@ def dimensionar_lance_do_modelo(edificio, pilar, lance_id: str, esforcos: list[E
     return dimensionar_lance(d, la, [para_eixos_da_secao(e, rotacao) for e in es])
 
 
-def dimensionar_pilares(edificio, esforcos: list[EsforcoPilar], *, opcoes: OpcoesPilar | None = None,
+def dimensionar_pilares(edificio, esforcos: list[EsforcoPilar], *, opcoes=None,
                         metodo: str = METODO_CURVATURA) -> dict:
-    """{(id do pilar, lance): ResultadoPilar ou a exceção} de todos os lances com esforços de ELU."""
+    """{(id do pilar, lance): ResultadoPilar ou a exceção} de todos os lances com esforços de ELU. `opcoes`:
+    `OpcoesPilar` para todos, ou uma função (pilar, id da planta) → `OpcoesPilar` (critérios por elemento)."""
     pilares = {p.id: p for p in edificio.pilares}
     por: dict = {}
     for e in esforcos:
@@ -126,8 +127,28 @@ def dimensionar_pilares(edificio, esforcos: list[EsforcoPilar], *, opcoes: Opcoe
     saida = {}
     for (pid, lance_id), es in sorted(por.items()):
         try:
+            o = opcoes(pilares[pid], lance_id.partition("#")[0]) if callable(opcoes) else opcoes
             saida[(pid, lance_id)] = dimensionar_lance_do_modelo(edificio, pilares[pid], lance_id, es,
-                                                                 opcoes=opcoes, metodo=metodo)
+                                                                 opcoes=o, metodo=metodo)
         except ValueError as exc:                                 # SemArranjo, EsbeltezExcessiva, dimensões, forma
             saida[(pid, lance_id)] = exc
     return saida
+
+
+def processar_pilares(projeto, edificio, snap, resultados, combinacoes, segunda_ordem: dict | None = None, *,
+                      metodo: str = METODO_CURVATURA) -> dict:
+    """Passo dos pilares no processamento (U.10b2j): os `EsforcoPilar` das combinações de ELU do pórtico
+    (`analitico.combinacoes.esforcos_de_pilares`, com a 2ª ordem global de `segunda_ordem`, S.6) e o
+    `dimensionar_pilares` com as opções da Central de critérios no ponto de cada pilar (edifício, planta, elemento).
+    A saída é `resultados[avisos.PILARES]` do `avisos.montar_central`. Erro da leitura dos esforços (por exemplo a
+    2ª ordem global recusada, S6-SEGUNDA-ORDEM-RECUSADA) sobe para quem processa."""
+    from estructo.analitico.combinacoes import esforcos_de_pilares
+    from estructo.pilares.opcoes import opcoes_dos_criterios
+
+    elu = [c for c in combinacoes if c.finalidade == "ELU"]
+    esforcos = esforcos_de_pilares(snap, resultados, elu, segunda_ordem)
+    criterios = getattr(projeto, "criterios", ()) or ()
+
+    def opcoes(pilar, planta):
+        return opcoes_dos_criterios(criterios, edificio=edificio.id, pavimento=planta, elemento=pilar.id)
+    return dimensionar_pilares(edificio, esforcos, opcoes=opcoes, metodo=metodo)

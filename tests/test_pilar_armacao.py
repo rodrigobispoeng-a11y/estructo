@@ -241,6 +241,9 @@ def test_engarrafamento_na_secao_que_diminui():
         assert arm.engarrafamentos == () and arm.emendas[0].no_lance_de_baixo
     with pytest.raises(ValueError, match="1:6"):
         arma(0.25, 0.55, 10.0, inclinacao=0.2)
+    # 30 × 60 → 29 × 60 com φ10: distância 1 cm ≤ (φ1 + φ2)/2 = 1 cm, nada a dobrar: esperas (U.13e3b2a)
+    arm = arma(0.29, 0.60, 10.0)
+    assert arm.engarrafamentos == () and arm.emendas[0].no_lance_de_baixo
     # dois engarrafamentos seguidos, de baixo para cima: o do meio tem emenda no pé (φ16: 65 cm, sem a distância) e a
     # dobra de cima tem que caber acima dela: 33 + 65 = 98 cm. Com L2 de 1,10 m cabe; com 0,97 m não cabe e cairia
     # em esperas, que pedem ainda mais (65 + 75 + folga): recusado

@@ -49,7 +49,8 @@ Regras (cada uma com a origem):
   NBR 6118 não trata; adotada por analogia a ACI 318-19, 10.7.4: inclinação do trecho dobrado ≤ 1:6, sem dobrar
   quando alguma face recua 75 mm ou mais (esperas, como acima), e estribos a até 150 mm da dobra resistindo a 1,5 × a
   componente horizontal da força no trecho inclinado. Desvio da barra no pior caso (alinhamento por um canto):
-  e = √(Δb² + Δh²) − (φ1 + φ2)/2, porque a barra dobrada termina encostada na de cima, e não sobre ela (U.13e3b2);
+  e = √(Δb² + Δh²) − (φ1 + φ2)/2, porque a barra dobrada termina encostada na de cima, e não sobre ela, com o fim na
+  diagonal entre os eixos (U.13e3b2a, HIPÓTESE de geometria; e ≤ (φ1 + φ2)/2: esperas);
   trecho inclinado na altura Lv = e / inclinação (cm inteiros, para cima), terminando no nível; força
   na barra As·fyd e todas as barras desviadas por Δb e Δh (CONSERVADOR); o trecho do pé do lance de cima fica como
   na seção igual (traspasse sem a distância, barras alinhadas). Estribos que faltam na dobra (os de 2 ramos em cada

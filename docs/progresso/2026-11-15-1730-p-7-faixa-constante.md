@@ -26,3 +26,11 @@
   `capturas-P7/ajustes-pilares-niveis-sem-v.png`.
 - Mescla da main (seção L/U e bitola de canto, frente Pilares): o laço do suplementar usa as barras intermediárias
   (`di`). O teste da seção em L conta mais 2 textos «15», que são a medida dos croquis dos grampos.
+- Pedido de 15/11/2026 14h16 Cuiabá, «diminua a distância horizontal entre a cota do pé-direito e a linha do ferro»: as
+  barras foram de 101 para 85 mm e as faixas de 106 para 90 mm, e a coluna do pilar ficou mais estreita. O teste
+  `test_elevacao_nas_cotas_do_edificio` mudou os x (4,25 e 4,15 m) por essa regra nova.
+- Na mesma revisão:
+  - no lance baixo com lance embaixo, quando os croquis vão ao lado da seção, os grampos ficam à direita do estribo e
+    não invadem mais o lance de baixo;
+  - a escala «1:25» vai abaixo das chamadas dos croquis (`Desenho.caixa_croqui`).
+- Captura: `capturas-P7/ajustes-pilares-cota-perto-do-ferro.png`.

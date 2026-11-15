@@ -123,9 +123,7 @@ def lances_de_armacao(edificio, pilar, resultados: dict, esforcos) -> tuple[list
         if isinstance(r, Exception):
             raise ArmacaoNaoCoberta(f"{pilar.nome}, lance {lance_id}: sem dimensionamento ({r})")
         arr = r.escolha.arranjo
-        canto = getattr(arr, "bitola_canto_mm", None)
-        if canto is not None and abs(canto - arr.bitola_mm) > 1e-9:
-            raise ArmacaoNaoCoberta(f"{pilar.nome}, lance {lance_id}: bitolas mistas nos cantos (U.13e)")
+        canto = getattr(arr, "bitola_canto_mm", None)      # bitola mista nos cantos (U.10b2b, U.13e3d)
         t = r.transversal
         if t is None or t.phi_t is None:
             raise ArmacaoNaoCoberta(f"{pilar.nome}, lance {lance_id}: sem estribo adotado")
@@ -139,7 +137,7 @@ def lances_de_armacao(edificio, pilar, resultados: dict, esforcos) -> tuple[list
                                  arr.bitola_mm, t.phi_t, t.s / 1000.0, tracionadas=barras_tracionadas(r),
                                  aco_estribo=aco_do_estribo(t.phi_t),
                                  arranjo=None if circular else (arr.nx, arr.ny),
-                                 forma="circular" if circular else "retangular"),
+                                 forma="circular" if circular else "retangular", bitola_canto_mm=canto),
                     cobrimento_do_pilar(edificio, ocorrencia)))
     cobs = {round(c, 6) for _, c in out}
     if len(cobs) > 1:

@@ -1525,11 +1525,21 @@ Começa com esforços digitados. Dúvidas D-220 a D-239 e D-300 a D-319. Exemplo
   - [x] U.13e3b2b Engarrafamento: grampos na faixa da rampa. Proposta inicial (fora da rampa, com estribos no lugar)
     trocada pela CONSERVADORA de mantê-los (18.2.4) acompanhando as barras; a armação informa as camadas na rampa para
     a colocação 3D (D-312, troca registrada para o Eng. Rodrigo; colisões apontadas pela colocação 3D, D-388)
+  - [x] U.13e3b2d Engarrafamento: fim da barra dobrada dentro do estribo de cima, ao lado da barra de cima ao longo da
+    face (o da diagonal, U.13e3b2a, ficava fora da gaiola de cima; D-388); circular ao lado no círculo das barras de cima
+    (D-312; 3 testes refeitos à mão)
   - [ ] U.13e3b2c Colocação 3D (frente do editor): grampos das `camadas_na_rampa` camadas de cima do lance de baixo na
     posição das barras dobradas do engarrafamento, e a dobra das barras no 3D (D-312, D-388)
-  - [ ] U.13e3 L e U,
-    estribos suplementares fechados no lugar dos grampos (opção), bitola de canto diferente, arranque com junção ao
-    primeiro lance (critério do TQS)
+  - [x] U.13e3d Bitola de canto diferente (arranjo do U.10b2b): uma posição para os cantos e outra para as
+    intermediárias, com o mesmo comprimento; emenda e adensamento pela maior bitola (D-315, CONSERVADOR); chamada por
+    posição na seção e uma barra por posição na elevação; o pilar do modelo com cantos mistos deixa de ser recusado
+    (3 testes; `docs/capturas/U.13e3d-bitola-de-canto.png`)
+  - [x] U.13e3e1 Pilar em L e em U na armação: um estribo fechado por retângulo da seção composta, grampos por
+    retângulo com as barras do canto reentrante travadas, seção igual entre os lances (D-316, CONSERVADOR; 1 teste)
+  - [ ] U.13e3e2 L e U no desenho (seção com os estribos de cada retângulo, chamadas) e no pilar do modelo (barras do
+    arranjo poligonal e os retângulos de `transversal_poligonal`)
+  - [ ] U.13e3 Estribos suplementares fechados no lugar dos grampos (opção), arranque com junção ao primeiro lance
+    (critério do TQS)
 - [ ] U.14 Edição de armadura do pilar: arranjo na seção com verificação na hora, ferramentas de lâminas e faixas
 - [ ] U.15 Memorial do pilar com o método de cada número
 - [ ] U.16 [validação] Aceite do G10P: oráculos e edifícios de teste com pilares do TQS V22, tolerâncias aprovadas antes

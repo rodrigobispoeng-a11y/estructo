@@ -203,8 +203,9 @@ def test_secao_que_diminui_esperas_na_elevacao():
 
 def test_engarrafamento_dobra_na_elevacao():
     """U.13e3b (oráculo em test_pilar_armacao.test_engarrafamento_na_secao_que_diminui): L1 30 × 60 e L2 25 × 55,
-    4 φ16, inclinação 1:6. A barra de L1 (C = 366) sobe reta até 3,00 − 0,33 = 2,67 m, desvia 5,47 cm até o nível
-    (3,00 m; encostada na de cima, U.13e3b2) e segue deslocada; o topo fica em 3,66 − (√(33² + 5,47²) − 33)/100 m. A
+    4 φ16, inclinação 1:6. A barra de L1 (C = 366) sobe reta até 3,00 − 0,50 = 2,50 m, desvia 8,28 cm até o nível
+    (3,00 m; ao lado da de cima, dentro do estribo, U.13e3b2d) e segue deslocada; o topo fica em
+    3,66 − (√(50² + 8,28²) − 50)/100 m. A
     barra de L2 nasce no nível. "+2 na dobra" no início do trecho inclinado."""
     ls = [ar.LanceArmacao("L1", 0.0, 3.00, 0.30, 0.60, 4, 16.0, 5.0, 0.12),
           ar.LanceArmacao("L2", 3.00, 6.00, 0.25, 0.55, 4, 16.0, 5.0, 0.12)]
@@ -212,9 +213,9 @@ def test_engarrafamento_dobra_na_elevacao():
     doc = pdz.documento("P6", ls, arm, nivel_base="FUN", cobrimento=0.025)
     (dobrada,) = [f for f in _ferros(doc) if f.tipo == "generico" and len(f.pontos) == 4]
     (x0, y0), (x1, y1), (x2, y2), (x3, y3) = dobrada.pontos
-    assert (y0, y1, y2) == pytest.approx((0.0, 2.67, 3.00))
-    assert x1 == pytest.approx(x0) and x2 - x1 == pytest.approx(0.0547) and x3 == pytest.approx(x2)
-    assert y3 == pytest.approx(3.66 - (math.hypot(33.0, 5.47) - 33.0) / 100.0, abs=1e-4)
+    assert (y0, y1, y2) == pytest.approx((0.0, 2.50, 3.00))
+    assert x1 == pytest.approx(x0) and x2 - x1 == pytest.approx(0.0828) and x3 == pytest.approx(x2)
+    assert y3 == pytest.approx(3.66 - (math.hypot(50.0, 8.28) - 50.0) / 100.0, abs=1e-4)
     retos = [(f.pontos[0][1], f.comprimento_cm) for f in _ferros(doc) if f.tipo == "reto"]
     assert retos == [pytest.approx((3.00, 380))]
     t = next(o.anotacao for o in doc.objetos if o.anotacao is not None and "dobra" in o.anotacao.texto)
@@ -237,3 +238,29 @@ def test_secao_circular_no_desenho():
     assert cotas == ["40", "40"]
     pos = {p.marca: (p.quantidade, p.comprimento_cm) for p in rf.posicoes(doc, "P7")}
     assert pos == {p.numero: (p.quantidade, p.comprimento_cm) for p in arm.posicoes}
+
+
+def test_bitola_de_canto_no_desenho():
+    """U.13e3d (oráculo em test_pilar_armacao.test_bitola_de_canto_diferente): 30 × 60, 4 φ20 nos cantos e 4 φ16, dois
+    lances e arranque. Cada seção leva uma chamada por posição, a de canto primeiro ("4 N1 ø 20" e "4 N2 ø 16" no
+    arranque, "4 N5 ø 20" e "4 N6 ø 16" em L2); na elevação, uma barra por posição, a das intermediárias 3 mm de papel
+    (0,15 m em 1:50) à esquerda da de canto; as cotas do gancho e do embutimento saem uma vez só. A colocação 3D
+    recusa (U.13e3d; feita depois pela frente do editor)."""
+    def lance(nome, z0):
+        return ar.LanceArmacao(nome, z0, z0 + 3.00, 0.30, 0.60, 8, 16.0, 5.0, 0.12, arranjo=(2, 4),
+                               bitola_canto_mm=20.0)
+
+    ls = [lance("L1", 0.0), lance("L2", 3.0)]
+    arm = ar.armar_pilar(ls, fck=25.0, cobrimento=0.025, prolongamento_topo=0.80, embutimento_arranque=0.35)
+    doc = pdz.documento("P8", ls, arm, nivel_base="FUN", cobrimento=0.025)
+    textos = [o.anotacao.texto for o in doc.objetos if o.anotacao is not None]
+    import re
+    assert [t for t in textos if re.fullmatch(r"\d+ N\d+ ø [\d,]+", t)] == [
+        "4 N1 ø 20", "4 N2 ø 16", "4 N5 ø 20", "4 N6 ø 16"]
+    assert textos.count("35") == 1 and textos.count("20") == 1
+    x = {f.marca: f.pontos[0][0] for f in _ferros(doc) if f.marca in (1, 2, 5, 6)}
+    assert x[1] - x[2] == pytest.approx(0.15) and x[5] - x[6] == pytest.approx(0.15)
+    # a colocação 3D ainda usa uma bitola por lance: recusa em vez de verificar colisão com barras falsas
+    from estructo.colisao import colocacao as co
+    with pytest.raises(ValueError, match="bitola de canto diferente nos lances L1, L2"):
+        co.barras_pilar(pdz.de_dados(doc.aplicacao["dados"]))

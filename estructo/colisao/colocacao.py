@@ -765,6 +765,12 @@ def barras_pilar(dados: dict) -> tuple[list, list, set]:
     from estructo.desenho.barra import pino_minimo
     from estructo.pilares.arranjos import ArranjoRetangular
     lances, arm, arranjos = dados["lances"], dados["armacao"], dados["arranjos"]
+    # bitola de canto diferente (U.13e3d): duas posições longitudinais por lance, que a colocação ainda não separa
+    # (frente do editor); recusada para não verificar colisão com bitolas e posições falsas
+    mistas = [la.nivel for la in lances if getattr(la, "mista", False)]
+    if mistas:
+        raise ValueError(f"bitola de canto diferente nos lances {', '.join(mistas)}: colocação 3D ainda não feita "
+                         "(U.13e3d)")
     nome, c, aco = dados["nome"], float(dados["cobrimento"]), dados["aco"]
     emendas = {e.nivel: e for e in arm.emendas}
     p_arr = next((p for p in arm.posicoes if p.tipo == "arranque"), None)
@@ -817,20 +823,35 @@ def barras_pilar(dados: dict) -> tuple[list, list, set]:
         eng = engarrafa.get(lances[i + 1].nivel) if i + 1 < len(lances) else None
         alvo, par = None, []
         if eng is not None:
-            # U.13e3b2a (#508): a barra dobrada termina ENCOSTADA na de cima, com o fim na reta entre os eixos, a
-            # (φ1 + φ2)/2 do eixo da barra de cima (a mais próxima, nas posições reais do lance de cima, com a bitola
-            # dele); a mesma geometria da armação, que mede o desvio como √(Δb² + Δh²) − (φ1 + φ2)/2 (D-388)
-            cima = [(q[0], q[1]) for q in assentadas(lances[i + 1], *arranjos[i + 1])]
+            # U.13e3b2d (D-312, D-388): a barra dobrada termina DENTRO do estribo de cima, ao lado da barra de cima
+            # (a mais próxima, nas posições reais do lance de cima) ao longo da face da direção em que ela anda mais,
+            # a (φ1 + φ2)/2 entre eixos; a de baixo mais grossa fica (φ1 − φ2)/2 mais para dentro na outra direção.
+            # Barra de cima no meio de uma face: ao lado dela ao longo da face, do lado de onde a de baixo vem
+            cima_q = assentadas(lances[i + 1], *arranjos[i + 1])
+            cima = [(q[0], q[1]) for q in cima_q]
             s_enc = (la.bitola_mm + lances[i + 1].bitola_mm) / 2000.0
+            dentro = max(0.0, (la.bitola_mm - lances[i + 1].bitola_mm) / 2000.0)
             alvo = []
             for x, y, _canto, _fx in assentadas(la, nx, ny):
                 ux, uy = min(cima, key=lambda q: math.hypot(q[0] - x, q[1] - y))
                 par.append(cima.index((ux, uy)))
-                d = math.hypot(x - ux, y - uy)
-                if d <= s_enc + 1e-9:
-                    alvo.append((x, y))                       # já encostada: sobe reta (espera)
-                else:
-                    alvo.append((ux + s_enc * (x - ux) / d, uy + s_enc * (y - uy) / d))
+                dx, dy = ux - x, uy - y
+                if la.forma == "circular":     # no círculo das de cima (raio r − δ), à corda (φ1 + φ2)/2 dela
+                    r = math.hypot(ux, uy)
+                    r1 = r - dentro
+                    t = math.atan2(uy, ux) + math.acos((r * r + r1 * r1 - s_enc * s_enc) / (2.0 * r * r1))
+                    alvo.append((r1 * math.cos(t), r1 * math.sin(t)))
+                elif cima_q[par[-1]][2]:         # canto de cima: passa dele na direção em que anda mais (para dentro)
+                    if abs(dx) >= abs(dy):
+                        alvo.append((ux + _sinal(dx) * s_enc, uy - _sinal(uy) * dentro))
+                    else:
+                        alvo.append((ux - _sinal(ux) * dentro, uy + _sinal(dy) * s_enc))
+                elif cima_q[par[-1]][3]:         # na face paralela a x: ao lado em x, do lado de onde vem
+                    sx = -_sinal(dx) if abs(dx) > 1e-9 else -_sinal(ux)
+                    alvo.append((ux + sx * s_enc, uy - _sinal(uy) * dentro))
+                else:                            # na face paralela a y: ao lado em y, do lado de onde vem
+                    sy = -_sinal(dy) if abs(dy) > 1e-9 else -_sinal(uy)
+                    alvo.append((ux - _sinal(ux) * dentro, uy + sy * s_enc))
         ultimo = i == len(lances) - 1
         aco_t = ACO_FERRO[la.aco_estribo or dados["aco_estribo"]]
         phi_l, phi_t = la.bitola_mm / 1000.0, la.estribo_mm / 1000.0

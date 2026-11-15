@@ -137,15 +137,26 @@ def test_lance_com_tracao_usa_traspasse_de_tracao():
     assert arm.emendas[0].tracionadas
 
 
+def test_lance_com_bitola_de_canto():
+    """U.13e3d: o lance de baixo com o arranjo (3, 2) de 4 φ12,5 nos cantos e 2 φ10 (U.10b2b) e o de cima com 8 φ10:
+    a armação recebe a bitola de canto e separa as posições do Térreo; a emenda usa a maior, φ12,5: 40φ = 50 cm
+    (oráculo do traspasse em test_pilar_armacao), Térreo 300 + 50 = 350 nas duas posições."""
+    ed, p, fund, ter, es = _modelo()
+    mista = _resultado([(600.0, 0.0, 0.0)], arr=ArranjoRetangular(3, 2, 10.0, 12.5))
+    ok = _resultado([(600.0, 0.0, 0.0)])
+    arm = am.armar_pilar_do_modelo(ed, p, {(p.id, fund.id): mista, (p.id, ter.id): ok}, es, prolongamento_topo=0.80)
+    longs = [(x.bitola_mm, x.comprimento_cm, x.quantidade, x.lances) for x in arm.posicoes if x.tipo == "longitudinal"]
+    assert longs[:2] == [(12.5, 350, 4, ["Térreo"]), (10.0, 350, 2, ["Térreo"])]
+    assert arm.emendas[0].bitola_mm == 12.5
+
+
 def test_recusas():
     ed, p, fund, ter, es = _modelo()
     ok = _resultado([(600.0, 0.0, 0.0)])
     with pytest.raises(ArmacaoNaoCoberta, match="sem dimensionamento"):
         am.armar_pilar_do_modelo(ed, p, {(p.id, fund.id): ValueError("sem arranjo"), (p.id, ter.id): ok}, es,
                                  prolongamento_topo=0.80)
-    mista = _resultado([(600.0, 0.0, 0.0)], arr=ArranjoRetangular(3, 2, 10.0, 12.5))
-    with pytest.raises(ArmacaoNaoCoberta, match="bitolas mistas"):
-        am.armar_pilar_do_modelo(ed, p, {(p.id, fund.id): mista, (p.id, ter.id): ok}, es, prolongamento_topo=0.80)
+    # bitolas mistas nos cantos entram desde o U.13e3d (test_lance_com_bitola_de_canto)
     sem_estribo = _resultado([(600.0, 0.0, 0.0)], phi_t=None, s=None)
     with pytest.raises(ArmacaoNaoCoberta, match="sem estribo"):
         am.armar_pilar_do_modelo(ed, p, {(p.id, fund.id): sem_estribo, (p.id, ter.id): ok}, es,

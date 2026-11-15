@@ -17,6 +17,10 @@ COMANDOS_PONTO_MODELADOR = {
     "ligacao_pilar": ("LigacaoPilar", "", 2),             # Vigas › Ligação forçada: a ponta da viga e o pilar
     "pilares_janela": ("PilaresJanela", "", 2),           # Colocar pilar › Vários em janela: dois cantos
     "estaca": ("InserirEstaca", "", 1),                   # Fundações › Inserir estacas: o ponto dentro do bloco
+    "capitel": ("Capitel", "", 2),                        # Lajes › Capitéis: dois cantos dentro da nervurada
+    "nervura_linha": ("InserirNervura", "", 2),           # Lajes › Inserir nervuras: início e fim da nervura
+    "copiar_nervura": ("CopiarNervura", "", 2),           # Lajes › Copiar formas de nervura: origem e destino
+    "radier": ("Radier", "", 2),                          # Lajes › Radier: dois cantos na planta de fundação
 }
 # os de polígono: o Enter fecha (dois cliques e Enter: retângulo)
 COMANDOS_POLIGONO_MODELADOR = ("inercia",)
@@ -35,10 +39,20 @@ DICAS = {
     "pilares_janela": ("Vários pilares em janela", "clique dois cantos opostos: um pilar em cada cruzamento de eixos "
                        "dentro da janela que ainda não tem pilar"),
     "estaca": ("Inserir estacas", "clique dentro do bloco onde vai a estaca (o diâmetro é o das estacas dele)"),
+    "capitel": ("Capitéis", "clique dois cantos opostos do capitel dentro da laje nervurada; os enchimentos debaixo "
+                "dele saem"),
+    "nervura_linha": ("Inserir nervuras", "clique o início e o fim da nervura dentro da laje nervurada; os "
+                      "enchimentos que a linha atravessa saem"),
+    "copiar_nervura": ("Copiar formas de nervura", "clique a laje de origem e depois a de destino; o destino fica com "
+                       "a fôrma, a capa e o ângulo da origem, com os enchimentos redistribuídos"),
+    "radier": ("Radier", "clique dois cantos opostos do radier na planta de fundação (a espessura vem dos critérios "
+               "de modelagem)"),
 }
 COMANDO_DO_PONTO = {"inercia": "ver.inercia", "chamada_detalhe": "ver.chamada", "mover_face": "vigas.mover_face",
                     "articular": "vigas.articular", "ligacao_pilar": "vigas.ligacao_pilar",
-                    "pilares_janela": "colocar.pilar.janela", "estaca": "fundacoes.estacas"}
+                    "pilares_janela": "colocar.pilar.janela", "estaca": "fundacoes.estacas", "capitel": "lajes.capiteis",
+                    "nervura_linha": "lajes.nervuras", "copiar_nervura": "lajes.copiar_nervuras",
+                    "radier": "lajes.radier"}
 
 
 class ComandosModelador:
@@ -71,6 +85,13 @@ class ComandosModelador:
         r.definir_acao("fundacoes.estacas", lambda: self.iniciar_ponto("estaca"))
         r.definir_acao("fundacoes.cota", self.cota_fundacao)
         r.definir_acao("fundacoes.importar", self.importar_fundacao)
+        # lote 4: Lajes
+        r.definir_acao("lajes.vinculacoes", self.vinculacoes_das_lajes)
+        r.definir_acao("lajes.furo_capa", lambda: j.iniciar_abertura("Furo em laje"))
+        r.definir_acao("lajes.capiteis", lambda: self.iniciar_ponto("capitel"))
+        r.definir_acao("lajes.nervuras", lambda: self.iniciar_ponto("nervura_linha"))
+        r.definir_acao("lajes.copiar_nervuras", lambda: self.iniciar_ponto("copiar_nervura"))
+        r.definir_acao("lajes.radier", lambda: self.iniciar_ponto("radier"))
 
     # --- utilitários -----------------------------------------------------------------------------------------------
     def avisar(self, texto: str, ms: int = 6000) -> None:
@@ -102,6 +123,8 @@ class ComandosModelador:
             return self.pilares_nos_cruzamentos((x0, y0, x1, y1))
         if tipo == "InserirEstaca":
             return self.inserir_estaca(planta, tuple(pontos[0]))
+        if tipo in ("Capitel", "InserirNervura", "CopiarNervura", "Radier"):
+            return self.comando_de_laje(planta, tipo, [tuple(p) for p in pontos])
         if tipo in ("MoverFace", "ArticularExtremo", "LigacaoPilar"):
             return self.comando_de_viga(planta, tipo, [tuple(p) for p in pontos])
         return False
@@ -159,6 +182,65 @@ class ComandosModelador:
             self.avisar(f"{rotulo}: o segundo clique precisa ser num pilar")
             return False
         return self.executar(rotulo, lambda: cmd.ligacao_forcada_com_pilar(e, viga.id, pilar.elemento_id, pontos[0]))
+
+    # --- Lajes ---------------------------------------------------------------------------------------------------------
+    @staticmethod
+    def laje_no_ponto(pav, ponto):
+        """A laje do pavimento que contém o ponto (a menor, se houver mais de uma), ou None."""
+        from estructo.geometria import poligonos as pg
+        achadas = [(abs(pg.area_assinada(lj.contorno)), lj) for lj in pav.lajes
+                   if len(lj.contorno) >= 3 and pg.ponto_no_poligono(ponto, lj.contorno) != pg.FORA]
+        return min(achadas, key=lambda x: x[0])[1] if achadas else None
+
+    def comando_de_laje(self, planta, tipo: str, pontos) -> bool:
+        from estructo import criterios as cr
+        from estructo.modelo import comandos_modelador as cmd
+        from estructo.modelo.titulos import padrao_do_tipo, proximo_titulo
+        e = planta.edificio
+        pav = next((p for p in e.pavimentos if p.id == planta.pavimento_ativo), None) if e is not None else None
+        if pav is None:
+            return False
+        rotulo = {"Capitel": "Capitéis", "InserirNervura": "Inserir nervuras", "CopiarNervura": "Copiar formas de nervura",
+                  "Radier": "Radier"}[tipo]
+        if tipo == "Radier":
+            esp = cr.valor_efetivo("modelagem_radier_espessura", self.j.projeto.criterios, e.norma, edificio=e.id).valor
+            padroes = self.j.projeto.padroes_titulo if self.j.projeto else []
+            nome = proximo_titulo(padrao_do_tipo(padroes, "Laje"), [lj.nome for lj in pav.lajes])
+            return self.executar(rotulo, lambda: cmd.lancar_radier(e, pav.id, pontos[0], pontos[1], esp, nome))
+        # capitel e nervura: a laje que contém o meio dos dois cliques (um canto no eixo serve a quatro lajes)
+        ref = pontos[0] if tipo == "CopiarNervura" else ((pontos[0][0] + pontos[1][0]) / 2,
+                                                         (pontos[0][1] + pontos[1][1]) / 2)
+        laje = self.laje_no_ponto(pav, ref)
+        if laje is None:
+            self.avisar(f"{rotulo}: o primeiro clique precisa ser numa laje")
+            return False
+        if tipo == "Capitel":
+            return self.executar(rotulo, lambda: cmd.inserir_capitel(e, laje.id, pontos[0], pontos[1]))
+        if tipo == "InserirNervura":
+            return self.executar(rotulo, lambda: cmd.inserir_nervura(e, laje.id, pontos[0], pontos[1]))
+        destino = self.laje_no_ponto(pav, pontos[1])
+        if destino is None:
+            self.avisar(f"{rotulo}: o segundo clique precisa ser na laje de destino")
+            return False
+        return self.executar(rotulo, lambda: cmd.copiar_forma_nervura(e, laje.id, [destino.id]))
+
+    def vinculacoes_das_lajes(self) -> bool:
+        from estructo.modelo import consultas_planta as cq
+        e = self.j._edificio_de_trabalho()
+        if e is None:
+            return False
+        lajes = [i for i in self.j._selecao_3d if self.j._tipo_do_id(e, i) == "Laje"]
+        if not lajes:
+            self.avisar("Vinculações: escolha as lajes primeiro", 5000)
+            return False
+        linhas = []
+        for ident in lajes:
+            nome = cm_nome(e, ident)
+            linhas.extend(cq.linhas_vinculacoes(nome, cq.vinculacoes_da_laje(e, ident)))
+        self.mostrar_consulta("Vinculações das lajes", linhas,
+                              "Leitura clássica das bordas (placas isoladas): contínua no mesmo nível = engastada; "
+                              "viga sem vizinha = apoiada; sem viga = livre. A grelha trata a continuidade sozinha.")
+        return True
 
     # --- Pilares e fundações -----------------------------------------------------------------------------------------
     def _pavimento_de_trabalho(self):
@@ -495,3 +577,8 @@ class ComandosModelador:
         pav = next((p for p in e.pavimentos if planta is not None and p.id == planta.pavimento_ativo), None)
         donos = [e] + ([pav] if pav is not None else [])
         return [(c.id, c.titulo) for dono in donos for c in dono.cortes]
+
+
+def cm_nome(edificio, ident: str) -> str:
+    from estructo.modelo import comandos as cm
+    return getattr(cm.localizar(edificio, ident)[3], "nome", ident)

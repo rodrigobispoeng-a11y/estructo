@@ -486,6 +486,9 @@ CATALOGO: tuple[DefinicaoCriterio, ...] = (
     DefinicaoCriterio("modelagem_retificar_tolerancia", "Retificar pelos eixos: distância máxima do vértice ao eixo",
                       "Modelagem", 0.10, 0.0, 1.0, "comprimento", "critério de modelagem (hipótese D-392)",
                       ("escritório", "edifício"), ()),
+    # Lajes › Radier: espessura inicial da laje do radier (hipótese D-392, item 8; o usuário ajusta no painel)
+    DefinicaoCriterio("modelagem_radier_espessura", "Radier: espessura inicial da laje", "Modelagem", 0.40, 0.10,
+                      3.0, "comprimento", "critério de modelagem (hipótese D-392)", ("escritório", "edifício"), ()),
     DefinicaoCriterio("grelha_divisor_plastificacao", "Grelha: divisor da inércia à flexão do trecho plastificado",
                       "Modelo de grelha", 40.0, 1.0, 1000.0, "adimensional",
                       "critério de modelo (TQS: divisor 40 de GREPLA, G12)",
@@ -883,6 +886,7 @@ _ELEMENTOS = {
     "grelha_folga_laje_viga": ("Análise", "Lajes"),
     "formas_viga_viga_distancia_maxima": ("Formas", "Vigas"),   # J.15o
     "modelagem_retificar_tolerancia": ("Modelagem", "Vigas"),
+    "modelagem_radier_espessura": ("Modelagem", "Lajes"),
     "pilares_mapa_cores_tensoes": ("Pilares", "Aparência"),
     "pilares_mapa_cores_superficie": ("Pilares", "Aparência"),
     "pilares_opacidade_superficie": ("Pilares", "Aparência"),

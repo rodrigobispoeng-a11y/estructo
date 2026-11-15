@@ -351,3 +351,130 @@ def sapatas_do_sapatacalc(edificio, pavimento_id: str, dados: dict) -> Diferenca
     dif = criar(edificio, sapata, pavimento_id)
     return Diferenca(f"Importar {nome} do SapataCalc ({dados.get('name', '')})".replace(" ()", ""), edificio.id,
                      criados=dif.criados)
+
+
+# --- Lajes (lote 4) ----------------------------------------------------------------------------------------------------
+def _laje(edificio, ident: str):
+    from estructo.modelo.elementos import Laje
+    tipo, pav_id, _, obj = localizar(edificio, ident)
+    if not isinstance(obj, Laje):
+        raise ComandoRecusado(f"{getattr(obj, 'nome', ident)} não é laje")
+    return pav_id, obj
+
+
+def _retangulo(a: Ponto, b: Ponto) -> list[Ponto]:
+    x0, x1 = sorted((float(a[0]), float(b[0])))
+    y0, y1 = sorted((float(a[1]), float(b[1])))
+    if x1 - x0 < 1e-3 or y1 - y0 < 1e-3:
+        raise ComandoRecusado("os dois cantos precisam formar um retângulo (mais de 1 mm em cada lado)")
+    return [(x0, y0), (x1, y0), (x1, y1), (x0, y1)]
+
+
+def _vazios_fora(laje, regiao: list[Ponto]) -> tuple[list, int]:
+    """Os vazios da nervura cuja pegada não tem área comum com `regiao` (m²; acima de 1 cm × 1 mm), e quantos saem."""
+    from estructo.modelo.consultas_planta import AREA_MINIMA_INTERFERENCIA, area_comum
+    from estructo.modelo.enchimentos import contorno_da_cubeta
+    n = laje.nervura
+    ficam = [v for v in n.vazios
+             if area_comum(contorno_da_cubeta(n.forma, n.angulo, v), regiao) <= AREA_MINIMA_INTERFERENCIA]
+    return ficam, len(n.vazios) - len(ficam)
+
+
+def _laje_nervurada_com(edificio, laje_id: str, pontos: Iterable[Ponto], acao: str):
+    import copy
+    pav_id, laje = _laje(edificio, laje_id)
+    if laje.nervura is None:
+        raise ComandoRecusado(f"{laje.nome} não é nervurada nem treliçada: {acao} só em laje com fôrma")
+    if any(pg.ponto_no_poligono(tuple(p), laje.contorno) == pg.FORA for p in pontos):
+        raise ComandoRecusado(f"{acao}: fica fora da {laje.nome}")
+    return pav_id, laje, copy.deepcopy(laje)
+
+
+def inserir_capitel(edificio, laje_id: str, canto_a: Ponto, canto_b: Ponto) -> Diferenca:
+    """Lajes › Capitéis: região maciça retangular (dois cantos) na laje nervurada, o CAPITEL do TQS (K.3d8c). Os
+    vazios com pegada sobre o capitel saem (maciço). Pode encostar no contorno da laje, não sair dele."""
+    import copy
+    from estructo.modelo.comandos import Entrada
+    capitel = _retangulo(canto_a, canto_b)
+    pav_id, laje, depois = _laje_nervurada_com(edificio, laje_id, capitel, "o capitel")
+    depois.nervura.vazios, saem = _vazios_fora(laje, capitel)
+    depois.nervura.capiteis.append(capitel)
+    return Diferenca(f"Capitel em {laje.nome} ({saem} enchimento(s) a menos)", edificio.id,
+                     alterados=(Entrada(laje_id, "Laje", pav_id, antes=copy.deepcopy(laje), depois=depois),))
+
+
+def inserir_nervura(edificio, laje_id: str, inicio: Ponto, fim: Ponto, largura: float = 0.002) -> Diferenca:
+    """Lajes › Inserir nervuras: nervura maciça ao longo da linha (dois pontos dentro da laje); saem os vazios
+    cortados pela linha (faixa de 2 mm em volta dela, para pegar só o que a linha atravessa). Recusa se a linha não
+    corta vazio nenhum."""
+    import copy
+    from estructo.modelo.comandos import Entrada
+    if math.dist(inicio, fim) < 1e-3:
+        raise ComandoRecusado("a nervura precisa de dois pontos distintos")
+    pav_id, laje, depois = _laje_nervurada_com(edificio, laje_id, (inicio, fim), "a nervura")
+    ux, uy = _unitario(inicio, fim)
+    nx, ny = -uy * largura / 2, ux * largura / 2
+    faixa = [(inicio[0] + nx, inicio[1] + ny), (fim[0] + nx, fim[1] + ny), (fim[0] - nx, fim[1] - ny),
+             (inicio[0] - nx, inicio[1] - ny)]
+    depois.nervura.vazios, saem = _vazios_fora(laje, faixa)
+    if not saem:
+        raise ComandoRecusado("a linha não atravessa nenhum enchimento")
+    return Diferenca(f"Nervura em {laje.nome} ({saem} enchimento(s) a menos)", edificio.id,
+                     alterados=(Entrada(laje_id, "Laje", pav_id, antes=copy.deepcopy(laje), depois=depois),))
+
+
+def copiar_forma_nervura(edificio, origem_id: str, destino_ids: Iterable[str]) -> Diferenca:
+    """Lajes › Copiar formas de nervura: o destino fica com o tipo, a fôrma, a capa, o ângulo, o material de
+    enchimento e os critérios de distribuição da origem; a espessura vira capa + altura da fôrma (D-99) e os vazios
+    são redistribuídos no contorno do destino (`enchimentos.redistribuir`). Os capitéis do destino ficam; os grupos de
+    vigotas justapostas saem (eram do arranjo antigo)."""
+    import copy
+    from estructo.modelo import enchimentos as en
+    from estructo.modelo.comandos import Entrada
+    from estructo.modelo.elementos import NervuraLaje
+    _pav_o, origem = _laje(edificio, origem_id)
+    if origem.nervura is None:
+        raise ComandoRecusado(f"{origem.nome} não tem fôrma de nervura para copiar")
+    o = origem.nervura
+    alterados = []
+    for ident in dict.fromkeys(destino_ids):
+        if ident == origem_id:
+            continue
+        pav_id, laje = _laje(edificio, ident)
+        if len(laje.contorno) < 3:
+            raise ComandoRecusado(f"{laje.nome}: laje sem contorno fechado")
+        depois = copy.deepcopy(laje)
+        depois.tipo = origem.tipo
+        depois.espessura = round(o.capa + o.forma.altura, 9)
+        depois.nervura = NervuraLaje(forma=copy.deepcopy(o.forma), capa=o.capa, angulo=o.angulo,
+                                     peso_enchimento=o.peso_enchimento, vazios=[],
+                                     capiteis=copy.deepcopy(laje.nervura.capiteis) if laje.nervura else [],
+                                     distribuicao=copy.deepcopy(o.distribuicao))
+        en.redistribuir(edificio, pav_id, depois)
+        if depois.nervura.capiteis:
+            for capitel in depois.nervura.capiteis:
+                depois.nervura.vazios, _ = _vazios_fora(depois, capitel)
+        alterados.append(Entrada(ident, "Laje", pav_id, antes=copy.deepcopy(laje), depois=depois))
+    if not alterados:
+        raise ComandoRecusado("escolha a laje de destino (diferente da de origem)")
+    return Diferenca(f"Copiar a fôrma de {origem.nome} ({o.forma.nome}) para {len(alterados)} laje(s)", edificio.id,
+                     alterados=tuple(alterados))
+
+
+def lancar_radier(edificio, pavimento_id: str, canto_a: Ponto, canto_b: Ponto, espessura: float, nome: str) -> Diferenca:
+    """Lajes › Radier (hipótese D-392, item 8): laje maciça retangular (dois cantos) na planta de fundação, com a
+    espessura do critério. Recusa fora de planta de fundação e sobre laje existente. O apoio no solo (molas) é da
+    análise, não deste comando."""
+    from estructo.modelo.comandos import criar
+    from estructo.modelo.consultas_planta import AREA_MINIMA_INTERFERENCIA, area_comum
+    from estructo.modelo.elementos import Laje
+    pav = next((p for p in edificio.pavimentos if p.id == pavimento_id), None)
+    if pav is None or pav.tipo != "Fundação":
+        raise ComandoRecusado("o radier vai na planta de fundação")
+    if not (isinstance(espessura, (int, float)) and math.isfinite(espessura) and espessura > 0):
+        raise ComandoRecusado("a espessura do radier precisa ser maior que zero")
+    contorno = _retangulo(canto_a, canto_b)
+    for outra in pav.lajes:
+        if len(outra.contorno) >= 3 and area_comum(contorno, outra.contorno) > AREA_MINIMA_INTERFERENCIA:
+            raise ComandoRecusado(f"o radier ficaria sobre a {outra.nome}")
+    return criar(edificio, Laje(nome, contorno=contorno, espessura=float(espessura)), pavimento_id)

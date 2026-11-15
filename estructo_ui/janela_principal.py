@@ -174,7 +174,7 @@ PREFIXO_DESENHO = {"Texto": "T", "Nível": "N", "Inclinação": "I", "Nota": "NT
 # P.16a: «Dados da fundação» e «Alterar fundação» abrem a janela do lançamento destes, preenchida
 FUNDACOES_EDITAVEIS = ("BlocoEstacas", "Sapata", "VigaAlavanca")
 # PLA-50: comandos que o botão direito ou o Enter repetem (os de lançamento e edição na planta)
-REPETIVEIS = frozenset({*OPCOES_DO_COMANDO, "lajes.bordo", "lajes.escada", "geotecnia.muro_arrimo", "modelagem.abertura", "vigas.apoios", "editar.mover", "editar.copiar",
+REPETIVEIS = frozenset({*OPCOES_DO_COMANDO, "lajes.bordo", "lajes.escada", "geotecnia.muro_arrimo", "modelagem.abertura", "lajes.furo_capa", "vigas.apoios", "editar.mover", "editar.copiar",
                         "editar.espelhar", "editar.rodar", "editar.escalar", "editar.estender", "desenho.linha", *(f"desenho.{c}" for c in FORMAS_DESENHO),
                         *(f"desenho.{c}" for c in ANOTACOES_DESENHO)})
 from estructo_ui.tema import CORES
@@ -2591,15 +2591,17 @@ class JanelaPrincipal(QMainWindow):
                                      f"{escada.piso * 100:.1f} cm; ajuste no painel".replace(".", ","), 6000)
         return True
 
-    def iniciar_abertura(self) -> bool:
+    def iniciar_abertura(self, tipo: str = "Shaft") -> bool:
         """J.3: abertura (shaft, passagem) desenhada por cliques dentro de uma laje (Enter ou botão direito fecha o
-        polígono, U desfaz o vértice, Esc sai); fica hospedada na laje que contém o polígono."""
+        polígono, U desfaz o vértice, Esc sai); fica hospedada na laje que contém o polígono. `tipo`: "Shaft" ou, por
+        Lajes › Furo em capa, "Furo em laje" (não mexe nos enchimentos)."""
+        self._tipo_abertura = tipo
         planta = self._planta_de_trabalho()
         if planta is None:
             self.statusBar().showMessage("Abra o modelador na planta para desenhar a abertura", 4000)
             return False
         planta.iniciar_lancamento("Abertura")
-        self._ultimo_comando = "modelagem.abertura"
+        self._ultimo_comando = "modelagem.abertura" if tipo == "Shaft" else "lajes.furo_capa"
         self.statusBar().showMessage("Abertura: escolha a forma na barra da planta (retangular: dois cantos; circular: centro e "
                                      "raio; poligonal: clique os vértices e Enter fecha)", 6000)
         return True
@@ -2625,7 +2627,7 @@ class JanelaPrincipal(QMainWindow):
             return False
         abertura = el.Abertura(nome=proximo_titulo(padrao_do_tipo(self.projeto.padroes_titulo if self.projeto else [],
                                                                   "Abertura"), [a.nome for a in pav.aberturas]),
-                               laje_id=laje.id, contorno=contorno)
+                               laje_id=laje.id, contorno=contorno, tipo=getattr(self, "_tipo_abertura", "Shaft"))
         if not self._executar_dominio(criar(e, abertura, pav.id)):
             return False
         self.statusBar().showMessage(f"{abertura.nome} em {laje.nome}; desenhe a próxima (Esc encerra)", 4000)
@@ -7070,7 +7072,7 @@ class JanelaPrincipal(QMainWindow):
         r.definir_acao("lajes.apagar_enchimentos", lambda: ench.apagar_todos(self))
         r.definir_acao("geotecnia.muro_arrimo", self.iniciar_muro)          # P.6c2
         r.definir_acao("geotecnia.verificar", self.calcular_muro_selecionado)   # P.6c8d1
-        r.definir_acao("modelagem.abertura", self.iniciar_abertura)
+        r.definir_acao("modelagem.abertura", lambda: self.iniciar_abertura())
         r.definir_acao("editar.copiar", self.copiar_selecao)
         r.definir_acao("editar.espelhar", self.espelhar_selecao)
         r.definir_acao("editar.rodar", self.rodar_selecao)                        # J.4

@@ -7,6 +7,7 @@ fora e são listados à parte.
 """
 from __future__ import annotations
 
+import math
 from dataclasses import dataclass
 from typing import Iterable
 
@@ -131,3 +132,66 @@ def linhas_interferencias(achadas: list[Interferencia]) -> list[tuple[str, str]]
     if not achadas:
         return [("Resultado", "Nenhuma interferência")]
     return [(f"{i.pavimento}: {i.a_nome} × {i.b_nome}", f"área comum {_n(i.area * 1e4, 1)} cm²") for i in achadas]
+
+
+# --- vinculações das lajes (Lajes › Vinculações) ----------------------------------------------------------------------
+TOLERANCIA_VINCULO = 0.01        # m: o ponto do lado afastado 1 cm para fora procura a laje vizinha
+
+
+@dataclass(frozen=True)
+class VinculoDeBordo:
+    lado: int                  # 1, 2, ... na ordem do contorno
+    comprimento: float         # m
+    condicao: str              # "Engastada", "Apoiada" ou "Livre"
+    apoio: str                 # o que está sob o lado (viga, fechamento de bordo) e a laje vizinha
+
+
+def _distancia_polilinha(p, pontos) -> float:
+    from estructo.geometria import poligonos as pg
+    return min((pg.distancia_ponto_segmento(p, a, b) for a, b in zip(pontos, pontos[1:])), default=math.inf)
+
+
+def vinculacoes_da_laje(edificio, laje_id: str) -> list[VinculoDeBordo]:
+    """Condição de cada lado da laje para o cálculo por placas isoladas (tabelas de Czerny e de Bares; Pinheiro,
+    «Fundamentos do concreto e projeto de edifícios», EESC-USP, 2007, capítulo de lajes maciças, vinculação): lado com laje vizinha no mesmo nível, contínua sobre o apoio,
+    é engastado; lado sobre viga ou parede sem vizinha (ou com vizinha em outro nível, rebaixo diferente) é apoiado;
+    lado sem viga e sem vizinha é livre (fechamento de bordo ou nada). Hipótese D-392, item 9: a grelha do Estructo
+    trata a continuidade sozinha; esta consulta é só a leitura clássica das bordas."""
+    from estructo.geometria import poligonos as pg
+    from estructo.modelo import comandos as cm
+    _tipo, pav_id, _, laje = cm.localizar(edificio, laje_id)
+    pav = next(p for p in edificio.pavimentos if p.id == pav_id)
+    contorno = list(laje.contorno)
+    if len(contorno) < 3:
+        return []
+    horario = pg.area_assinada(contorno) < 0
+    vinculos = []
+    for k, (a, b) in enumerate(zip(contorno, contorno[1:] + contorno[:1]), 1):
+        comp = math.dist(a, b)
+        if comp < 1e-9:
+            continue
+        meio = ((a[0] + b[0]) / 2, (a[1] + b[1]) / 2)
+        ux, uy = (b[0] - a[0]) / comp, (b[1] - a[1]) / comp
+        nx, ny = (uy, -ux) if not horario else (-uy, ux)          # normal para fora
+        fora = (meio[0] + nx * TOLERANCIA_VINCULO, meio[1] + ny * TOLERANCIA_VINCULO)
+        vizinha = next((o for o in pav.lajes if o.id != laje.id and len(o.contorno) >= 3
+                        and pg.ponto_no_poligono(fora, o.contorno) == pg.DENTRO), None)
+        viga = next((v for v in pav.vigas if _distancia_polilinha(meio, v.pontos) <= v.b / 2 + TOLERANCIA_VINCULO),
+                    None)
+        bordo = next((f for f in pav.bordos if _distancia_polilinha(meio, f.pontos) <= TOLERANCIA_VINCULO), None)
+        apoio = viga.nome if viga is not None else (f"fechamento {bordo.nome}" if bordo is not None else "")
+        if vizinha is not None and abs(vizinha.rebaixo - laje.rebaixo) <= 1e-6:
+            condicao, texto = "Engastada", f"contínua com {vizinha.nome}" + (f" sobre {apoio}" if apoio else "")
+        elif vizinha is not None:
+            condicao, texto = ("Apoiada" if viga is not None else "Livre",
+                               f"{apoio or 'sem viga'}; {vizinha.nome} em outro nível")
+        elif viga is not None:
+            condicao, texto = "Apoiada", apoio
+        else:
+            condicao, texto = "Livre", apoio or "sem viga nem fechamento"
+        vinculos.append(VinculoDeBordo(k, comp, condicao, texto))
+    return vinculos
+
+
+def linhas_vinculacoes(nome: str, vinculos: list[VinculoDeBordo]) -> list[tuple[str, str]]:
+    return [(f"{nome}, lado {v.lado} ({_n(v.comprimento, 2)} m)", f"{v.condicao}: {v.apoio}") for v in vinculos]

@@ -450,6 +450,9 @@ def barras_bloco(bloco, pecas, folgas_3d: bool = False, pecas_das_barras: dict |
             return f_
         camada = {d: max(_espessura(p) for p in pecas if p.familia in (f"inferior {d}", f"faixa {d}"))
                   for d in ("x", "y")}
+        # maior bitola da direção (m), para a dobra e a folga a_h: a espessura da camada não é bitola
+        bitola_dir = {d: max(p.bitola / 1000.0 for p in pecas if p.familia in (f"inferior {d}", f"faixa {d}"))
+                      for d in ("x", "y")}
 
         def _dobra(phi_m: float) -> float:          # ø + D/2 da barra de ø_m (m; D: NBR 6118:2023 Tabela 9.1)
             from estructo.desenho import barra as br
@@ -461,16 +464,20 @@ def barras_bloco(bloco, pecas, folgas_3d: bool = False, pecas_das_barras: dict |
         # pernas no canto, ou da dobra da superior y contada da perna dela (regra 2b), o que for maior
         recuo_borda = {"inferior x": c_ef, "superior y": c_ef, "inferior y": c_ef, "superior x": c_ef}
         if folgas_3d:
-            recuo_borda["inferior y"] = recuo_borda["superior y"] = c_ef + _dobra(camada["x"])
-            a_h = max(0.02, camada["y"], phi["superior x"], 1.2 * ar.DMAX_AGREGADO / 100.0)
+            recuo_borda["inferior y"] = recuo_borda["superior y"] = c_ef + _dobra(bitola_dir["x"])
+            # Q.9f5: a malha y também fica fora da dobra do U de dentro da faixa x em duas camadas (`armacao`)
+            recuo_borda["inferior y"] += max([ar.recuo_segunda_camada(p.bitola) / 100.0 for p in pecas
+                                              if p.familia == "faixa x" and getattr(p, "camada", 1) == 2], default=0.0)
+            a_h = max(0.02, bitola_dir["y"], phi["superior x"], 1.2 * ar.DMAX_AGREGADO / 100.0)
             # regra 2b: a dobra da superior y conta da perna dela, já recuada pela regra 3 (reto da peça)
             recuo_sy = (y1 - y0 - por["superior y"].trechos[1] / 100.0) / 2.0
-            recuo_borda["superior x"] = max(c_ef + _dobra(camada["y"]) + a_h, recuo_sy + _dobra(phi["superior y"]))
+            recuo_borda["superior x"] = max(c_ef + _dobra(bitola_dir["y"]) + a_h, recuo_sy + _dobra(phi["superior y"]))
         base = {"x": emb, "y": emb + camada["x"]}
         z_inf = {d: base[d] + phi[f"inferior {d}"] / 2.0 for d in ("x", "y")}
         z_sup = {"y": h - c - phi["superior y"] / 2.0}
         z_sup["x"] = h - c - phi["superior y"] - phi["superior x"] / 2.0
         na_malha: dict = {}                               # d → [(eixo, ø)] das barras da malha inferior
+        primeira: dict = {}                               # (d, posição) → (eixos, z) da camada de baixo da faixa
         ordem = sorted(pecas, key=lambda q: q.familia.startswith("faixa"))     # as faixas depois das malhas
         for p in ordem:                                   # as faixas repetem a família (uma por tirante)
             if p.familia.split()[0] not in ("inferior", "superior", "faixa"):
@@ -491,10 +498,13 @@ def barras_bloco(bloco, pecas, folgas_3d: bool = False, pecas_das_barras: dict |
                 sob = [e.largura((0.0, 1.0) if em_x else (1.0, 0.0)) for e in bloco.estacas
                        if abs((e.y if em_x else e.x) - p.posicao) < 1e-6]
                 larg = ar.FAIXA_SOBRE_DIAMETRO * min(sob, default=0.0)
-                ts = _distribuir(p.posicao - larg / 2.0 + f / 2.0, p.posicao + larg / 2.0 - f / 2.0, p.quantidade)
+                lo_f, hi_f = p.posicao - larg / 2.0 + f / 2.0, p.posicao + larg / 2.0 - f / 2.0
+                if folgas_3d:       # Q.9f5: a faixa também fica dentro da borda da malha da camada (dobras de fora)
+                    borda = recuo_borda[f"inferior {d}"]
+                    lo_f, hi_f = max(lo_f, tlo + borda + f / 2.0), min(hi_f, thi - borda - f / 2.0)
+                ts = _distribuir(lo_f, hi_f, p.quantidade)
                 if folgas_3d:
-                    ts = _faixa_nos_vaos(ts, na_malha.get(d, []), f, p.posicao - larg / 2.0 + f / 2.0,
-                                         p.posicao + larg / 2.0 - f / 2.0)
+                    ts = _faixa_nos_vaos(ts, na_malha.get(d, []), f, lo_f, hi_f)
             else:
                 borda = recuo_borda[f"{face} {d}"]
                 ts = _distribuir(tlo + borda + f / 2.0, thi - borda - f / 2.0, p.quantidade)
@@ -507,14 +517,21 @@ def barras_bloco(bloco, pecas, folgas_3d: bool = False, pecas_das_barras: dict |
                     na_malha[d] = [(t, f) for t in ts]
             chave = f"{'inferior' if face == 'faixa' else face} {d}"
             if face == "faixa" and getattr(p, "camadas", 1) == 2:
-                # Q.9f5: ⌈n/2⌉ barras na 1ª camada e o resto na 2ª, a ø + av acima, nas mesmas posições da 1ª
-                k = (p.quantidade + 1) // 2
-                ts1 = _distribuir(p.posicao - larg / 2.0 + f / 2.0, p.posicao + larg / 2.0 - f / 2.0, k)
-                z2 = z + f + _av(f)
-                for t in ts1:
-                    nova(p, _u3(d, t, centro, meia, z, ponta), chave)
-                for t in ts1[:p.quantidade - k]:
-                    nova(p, _u3(d, t, centro, meia, z2, ponta + (z2 - z)), chave)   # mesma peça: perna igual
+                # Q.9f5: uma peça por camada (`armacao`, D-253 d). A de baixo (⌈n/2⌉ barras) como uma faixa de uma
+                # camada (com folgas_3d, nos vãos da malha, D-384); a de cima, U por dentro do de baixo, a ø + av acima,
+                # sobre as barras da de baixo; com uma a menos, sai a do meio (fica centrada)
+                if getattr(p, "camada", 1) == 1:
+                    primeira[(d, p.posicao)] = (ts, z)
+                    for t in ts:
+                        nova(p, _u3(d, t, centro, meia, z, ponta), chave)
+                    continue
+                ts1, z1 = primeira[(d, p.posicao)]
+                k = len(ts1)
+                ts2 = ts1 if p.quantidade == k else ts1[:k // 2] + ts1[k // 2 + 1:]
+                z2 = z1 + f + _av(f)
+                ponta2 = z2 - f / 2.0 + p.trechos[0] / 100.0
+                for t in ts2[:p.quantidade]:
+                    nova(p, _u3(d, t, centro, meia, z2, ponta2), chave)
                 continue
             for t in ts:
                 nova(p, _u3(d, t, centro, meia, z, ponta), chave)

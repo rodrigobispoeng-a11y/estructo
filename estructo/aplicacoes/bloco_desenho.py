@@ -264,14 +264,17 @@ class _Desenho:
             if not pts:
                 continue
             peca = faixas[i]
-            ztopo = max(z for _u, z in pts)
+            # faixa em duas camadas (uma marca por camada, Q.9f5): as duas marcas na mesma altura, contada do topo
+            # do tirante inteiro, a da camada de baixo à esquerda e a da de cima à direita (cada leque legível)
+            ztopo = max(z for j, q in enumerate(faixas) if q.posicao == peca.posicao for _u, z in grupos[j])
             for u, z in pts:
                 self._ponto(u, z, peca.bitola)
             zr = ztopo + RAIO_GRUPO_T * t
+            ur = peca.posicao + ((peca.camada - 1.5) * 2.4 * t if peca.camadas == 2 else 0.0)
             for u, z in pts:
-                f.prim(N_COTA, "Linha", [(peca.posicao, zr), (u, z + max(peca.bitola / 2000, 0.2 * t))])
-            f.texto(N_COTA, f"N{peca.marca}", (peca.posicao, zr + 0.4 * t))
-        duas = [(i, faixas[i]) for i, pts in grupos.items() if pts and faixas[i].camadas == 2]
+                f.prim(N_COTA, "Linha", [(ur, zr), (u, z + max(peca.bitola / 2000, 0.2 * t))])
+            f.texto(N_COTA, f"N{peca.marca}", (ur, zr + 0.4 * t))
+        duas = [(i, faixas[i]) for i, pts in grupos.items() if pts and faixas[i].camada == 2]
         if duas:
             self._nota_espacamento(*duas[0], grupos)
 

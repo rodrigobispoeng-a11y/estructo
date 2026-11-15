@@ -258,7 +258,10 @@ def test_faixa_em_duas_camadas_na_colocacao():
     """Q.9f5: faixa x de 50 cm² no B4 = 16 ø20 em 2 camadas (teste da armação). Conferência à mão da colocação:
     8 barras por camada na largura 0,36 m centrada em y = 0,375, eixos de 0,375 − 0,18 + 0,01 = 0,205 a 0,545
     (passo 0,34/7); 1ª camada com o eixo em z = emb + ø/2 = 0,05 + 0,01 = 0,060; 2ª a ø + av acima, av = máx(2 cm;
-    ø = 2 cm; 0,5·1,9) = 0,02: z = 0,060 + 0,02 + 0,02 = 0,100. Perna igual nas duas camadas (mesma peça)."""
+    ø = 2 cm; 0,5·1,9) = 0,02: z = 0,060 + 0,02 + 0,02 = 0,100. Uma peça por camada (D-253 d): a de cima é o U de
+    dentro, com reto 127 − 9 = 118 cm e perna 26 − 4 = 22 cm (`test_faixa_em_duas_camadas_quando_nao_cabe_numa`), as
+    pernas a 1,27/2 − 0,01 = 0,625 e 1,18/2 − 0,01 = 0,580 do centro (0,045 entre eixos, 2,5 cm livres ≥ ah = 2,28) e
+    as pontas na mesma altura: 0,06 − 0,01 + 0,26 = 0,10 − 0,01 + 0,22 = 0,31."""
     from estructo.colisao.colocacao import barras_bloco
     from estructo.fundacoes.blocos import armacao as ar
     from tests.test_blocos_armacao import _b4
@@ -273,5 +276,24 @@ def test_faixa_em_duas_camadas_na_colocacao():
     for z in zs:
         ys = sorted(x.pontos[1][1] for x in faixa if round(x.pontos[1][2], 6) == z)
         assert ys[0] == pytest.approx(0.205) and ys[-1] == pytest.approx(0.545) and len(ys) == 8
-    pernas = {round(x.pontos[0][2] - x.pontos[1][2], 6) for x in faixa}
-    assert len(pernas) == 1
+    assert {round(x.pontos[0][2], 6) for x in faixa} == {0.31}
+    assert {round(abs(x.pontos[0][0]), 6) for x in faixa if round(x.pontos[1][2], 6) == 0.06} == {0.625}
+    assert {round(abs(x.pontos[0][0]), 6) for x in faixa if round(x.pontos[1][2], 6) == 0.1} == {0.58}
+
+
+@pytest.mark.parametrize("area", [20.0, 25.0, pytest.param(30.0, marks=pytest.mark.xfail(strict=True, reason=(
+    "D-384 item 5: a armação aprova a faixa y pela conta aproximada de `_faixa` (malha na melhor posição) e o 3D não "
+    "acha lugar nos vãos reais; 2 C1 malha y × faixa y, mecanismo anterior ao Q.9f5 (pendência no ROADMAP)"))), 35.0])
+def test_faixa_em_duas_camadas_sem_colisao_com_folgas_3d(area):
+    """Q.9f5, revisão: com folgas_3d e faixas de duas camadas nas duas direções do B4 (tirantes em ±0,375), nenhuma
+    interpenetração (C1) no 3D. No commit anterior à correção (2ª camada como a mesma peça, com as pernas no lugar das
+    da 1ª e fora dos vãos da malha) eram 20, 40, 54 e 68 C1 com 20, 25, 30 e 35 cm². Agora a de cima é um U por dentro,
+    a malha y e a superior ficam por dentro da dobra dele, e a faixa fica na borda da malha da camada."""
+    from dataclasses import replace
+    from estructo.colisao import colocacao as co, ocorrencias as oc
+    nec = replace(NEC, faixas=tuple(ar.Faixa(d, v, area) for d in ("x", "y") for v in (-0.375, 0.375)))
+    doc = _b4_folgas(nec)
+    assert any(p.get("camadas") == 2 for p in doc.aplicacao["pecas"])
+    col = co.do_documento(doc)
+    graves = [o for o in oc.verificar(col.barras, col.hospedeiros, col.contatos) if o.severidade == "grave"]
+    assert graves == []

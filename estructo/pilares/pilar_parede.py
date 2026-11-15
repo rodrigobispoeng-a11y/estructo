@@ -19,6 +19,7 @@
 """
 from __future__ import annotations
 
+import math
 from dataclasses import dataclass
 
 LIVRE, APOIADA, ENGASTADA = "livre", "apoiada", "engastada"
@@ -155,3 +156,75 @@ def dispensa_efeitos_localizados(laminas, comprimento: float, *, fixado_nas_laje
         reduz = engastado_topo_base and comprimento / b <= 1.0
         out.append(LaminaVerificada(lam.id, b, lam.espessura, vs, caso, le, lam_i * (0.85 if reduz else 1.0), reduz))
     return DispensaLocalizados(eh_pilar_parede(laminas), fixado_nas_lajes, tuple(out))
+
+
+# --- U.11b1: faixas da 15.9.3 -----------------------------------------------------------------------------------------
+LARGURA_MAXIMA_FAIXA = 1.00     # m, 15.9.3: ai = 3h ≤ 100 cm
+
+
+@dataclass(frozen=True)
+class FaixaPilarParede:
+    """Faixa vertical da lâmina (15.9.3): trecho [t0, t1] do eixo da lâmina (m, a partir de (u0, v0)), largura ai,
+    espessura h, centro (u, v), força normal Ni (kN, compressão positiva) e momento Myid (kN·m) em torno da menor
+    dimensão da faixa, positivo comprimindo o lado do eixo 2 da lâmina (o eixo 1 girado de +90°)."""
+    lamina: str
+    indice: int
+    t0: float
+    t1: float
+    espessura: float
+    centro: tuple[float, float]
+    n: float
+    m: float
+
+    @property
+    def largura(self) -> float:
+        return self.t1 - self.t0
+
+
+def divisao_em_faixas(lamina) -> list[tuple[float, float]]:
+    """[(t0, t1)] da lâmina em faixas iguais de largura ai ≤ mín(3h; 100 cm) (15.9.3), o menor número delas."""
+    L = lamina.comprimento
+    alvo = min(3.0 * lamina.espessura, LARGURA_MAXIMA_FAIXA)
+    n = max(1, math.ceil(L / alvo - 1e-9))
+    return [(L * i / n, L * (i + 1) / n) for i in range(n)]
+
+
+def esforcos_das_faixas(laminas, n: float, mx: float, my: float) -> list[FaixaPilarParede]:
+    """Ni e Myid de cada faixa (15.9.3, Figura 15.5) pela distribuição linear das tensões normais na seção inteira
+    (Navier, as lâminas sem sobreposição e a origem no centroide), com N, Mx e My no núcleo (`contrato`: compressão
+    positiva, Mx = ∫σ·v dA, My = ∫σ·u dA): Ni = ∫σ dA na faixa e Myid = ∫σ·n dA, n a coordenada na espessura.
+    Numa lâmina isolada dá a Figura 15.5: Ni pela n_d(x) de Nd e M1xd, e Myid = m1yd·ai. Na seção composta (L, U)
+    a mesma integral reparte também o momento fora do plano de cada lâmina (HIPÓTESE, D-307)."""
+    area = suu = svv = suv = su = sv = 0.0
+    for lam in laminas:
+        du, dv, L = _eixo(lam)
+        nu, nv = -dv, du
+        a = L * lam.espessura
+        uc, vc = lam.centro
+        i_s, i_n = lam.espessura * L ** 3 / 12.0, L * lam.espessura ** 3 / 12.0
+        area += a
+        su += a * uc
+        sv += a * vc
+        suu += a * uc * uc + i_s * du * du + i_n * nu * nu
+        svv += a * vc * vc + i_s * dv * dv + i_n * nv * nv
+        suv += a * uc * vc + i_s * du * dv + i_n * nu * nv
+    uc0, vc0 = su / area, sv / area                       # ~0 (origem no centroide); tirado por segurança
+    suu -= area * uc0 * uc0
+    svv -= area * vc0 * vc0
+    suv -= area * uc0 * vc0
+    det = suu * svv - suv * suv
+    # σ = N/A + a·(u − uc0) + b·(v − vc0), com ∫σ·u = My e ∫σ·v = Mx
+    ka = (my * svv - mx * suv) / det
+    kb = (mx * suu - my * suv) / det
+    out = []
+    for lam in laminas:
+        du, dv, _L = _eixo(lam)
+        nu, nv = -dv, du
+        for i, (t0, t1) in enumerate(divisao_em_faixas(lam)):
+            tm = (t0 + t1) / 2.0
+            cu, cv = lam.u0 + du * tm, lam.v0 + dv * tm
+            ai = t1 - t0
+            sig = n / area + ka * (cu - uc0) + kb * (cv - vc0)
+            m = (ka * nu + kb * nv) * ai * lam.espessura ** 3 / 12.0
+            out.append(FaixaPilarParede(lam.id, i + 1, t0, t1, lam.espessura, (cu, cv), sig * ai * lam.espessura, m))
+    return out

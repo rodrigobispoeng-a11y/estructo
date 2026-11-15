@@ -19,6 +19,7 @@
 """
 from __future__ import annotations
 
+import math
 from dataclasses import dataclass
 
 LIVRE, APOIADA, ENGASTADA = "livre", "apoiada", "engastada"
@@ -155,3 +156,145 @@ def dispensa_efeitos_localizados(laminas, comprimento: float, *, fixado_nas_laje
         reduz = engastado_topo_base and comprimento / b <= 1.0
         out.append(LaminaVerificada(lam.id, b, lam.espessura, vs, caso, le, lam_i * (0.85 if reduz else 1.0), reduz))
     return DispensaLocalizados(eh_pilar_parede(laminas), fixado_nas_lajes, tuple(out))
+
+
+# --- U.11b1: faixas da 15.9.3 -----------------------------------------------------------------------------------------
+LARGURA_MAXIMA_FAIXA = 1.00     # m, 15.9.3: ai = 3h ≤ 100 cm
+
+
+@dataclass(frozen=True)
+class FaixaPilarParede:
+    """Faixa vertical da lâmina (15.9.3): trecho [t0, t1] do eixo da lâmina (m, a partir de (u0, v0)), largura ai,
+    espessura h, centro (u, v), força normal Ni (kN, compressão positiva) e momento Myid (kN·m) em torno da menor
+    dimensão da faixa, positivo comprimindo o lado do eixo 2 da lâmina (o eixo 1 girado de +90°)."""
+    lamina: str
+    indice: int
+    t0: float
+    t1: float
+    espessura: float
+    centro: tuple[float, float]
+    n: float
+    m: float
+
+    @property
+    def largura(self) -> float:
+        return self.t1 - self.t0
+
+
+def divisao_em_faixas(lamina) -> list[tuple[float, float]]:
+    """[(t0, t1)] da lâmina em faixas iguais de largura ai ≤ mín(3h; 100 cm) (15.9.3), o menor número delas."""
+    L = lamina.comprimento
+    alvo = min(3.0 * lamina.espessura, LARGURA_MAXIMA_FAIXA)
+    n = max(1, math.ceil(L / alvo - 1e-9))
+    return [(L * i / n, L * (i + 1) / n) for i in range(n)]
+
+
+def esforcos_das_faixas(laminas, n: float, mx: float, my: float) -> list[FaixaPilarParede]:
+    """Ni e Myid de cada faixa (15.9.3, Figura 15.5) pela distribuição linear das tensões normais na seção inteira
+    (Navier, as lâminas sem sobreposição e a origem no centroide), com N, Mx e My no núcleo (`contrato`: compressão
+    positiva, Mx = ∫σ·v dA, My = ∫σ·u dA): Ni = ∫σ dA na faixa e Myid = ∫σ·n dA, n a coordenada na espessura.
+    Numa lâmina isolada dá a Figura 15.5: Ni pela n_d(x) de Nd e M1xd, e Myid = m1yd·ai. Na seção composta (L, U)
+    a mesma integral reparte também o momento fora do plano de cada lâmina (HIPÓTESE, D-307)."""
+    area = suu = svv = suv = su = sv = 0.0
+    for lam in laminas:
+        du, dv, L = _eixo(lam)
+        nu, nv = -dv, du
+        a = L * lam.espessura
+        uc, vc = lam.centro
+        i_s, i_n = lam.espessura * L ** 3 / 12.0, L * lam.espessura ** 3 / 12.0
+        area += a
+        su += a * uc
+        sv += a * vc
+        suu += a * uc * uc + i_s * du * du + i_n * nu * nu
+        svv += a * vc * vc + i_s * dv * dv + i_n * nv * nv
+        suv += a * uc * vc + i_s * du * dv + i_n * nu * nv
+    uc0, vc0 = su / area, sv / area                       # ~0 (origem no centroide); tirado por segurança
+    suu -= area * uc0 * uc0
+    svv -= area * vc0 * vc0
+    suv -= area * uc0 * vc0
+    det = suu * svv - suv * suv
+    # σ = N/A + a·(u − uc0) + b·(v − vc0), com ∫σ·u = My e ∫σ·v = Mx
+    ka = (my * svv - mx * suv) / det
+    kb = (mx * suu - my * suv) / det
+    out = []
+    for lam in laminas:
+        du, dv, _L = _eixo(lam)
+        nu, nv = -dv, du
+        for i, (t0, t1) in enumerate(divisao_em_faixas(lam)):
+            tm = (t0 + t1) / 2.0
+            cu, cv = lam.u0 + du * tm, lam.v0 + dv * tm
+            ai = t1 - t0
+            sig = n / area + ka * (cu - uc0) + kb * (cv - vc0)
+            m = (ka * nu + kb * nv) * ai * lam.espessura ** 3 / 12.0
+            out.append(FaixaPilarParede(lam.id, i + 1, t0, t1, lam.espessura, (cu, cv), sig * ai * lam.espessura, m))
+    return out
+
+
+# --- U.11b2a: 2ª ordem localizada de cada faixa (15.9.3) -----------------------------------------------------------
+ALFA_B_MAXIMO_FAIXA = 0.6       # 15.9.3: αb não precisa passar de 0,6 quando Myid < M1d,mín
+
+
+@dataclass(frozen=True)
+class SegundaOrdemFaixa:
+    """Pilar isolado equivalente à faixa (15.9.3): seção ai × h, flexão em torno da menor dimensão."""
+    lamina: str
+    indice: int
+    largura: float
+    espessura: float
+    le: float
+    lam: float
+    ni: float                # kN, o maior Ni de compressão entre topo e base
+    m1d_a: float             # kN·m, o maior |Myid| dos extremos, já com o mínimo
+    m1d_min: float
+    alfa_b: float
+    dispensada: bool         # lâmina dispensada pela 15.9.2 ou faixa com λ < λ1 (15.8.2)
+    md_tot: float            # kN·m
+
+
+def segunda_ordem_das_faixas(topo, base, verificacao, fcd: float, comprimento: float, *, le_da_lamina: bool = False,
+                             m1d_min_coef=None) -> list[SegundaOrdemFaixa]:
+    """Md,tot de cada faixa como pilar isolado (15.9.3), pelo κ aproximado na forma direta (15.8.3.3.3), o mesmo do
+    exemplo 25 do Kimura. `topo` e `base`: as faixas de `esforcos_das_faixas` nas duas seções do lance (mesma divisão);
+    o Myid entra no αb com o sinal do diagrama (mesmo sinal = mesma face tracionada, como os momentos de seção do
+    núcleo). `verificacao`: o `DispensaLocalizados` do lance (ℓe e λi de cada lâmina, Figura 15.4). `fcd` em kPa.
+    - Pilar dispensado pela 15.9.2 (todas as lâminas com λi < 35 e fixado nas lajes): Md,tot = M1d,A em todas.
+    - Myid abaixo de M1d,mín (11.3.3.4.3): M1d,A = M1d,mín e αb ≤ 0,6 (15.9.3).
+    - ℓe da faixa: a norma não diz qual (D-308). Padrão CONSERVADOR: ℓe = ℓ (`comprimento`, a faixa como pilar
+      isolado sem as lâminas vizinhas); `le_da_lamina` usa o ℓe da Figura 15.4 da lâmina. O redutor 0,85 da 15.9.2
+      é só da verificação da dispensa e não entra aqui. λ = ℓe·√12/h; dispensa pela 15.8.2 (λ < λ1).
+    - λ ≥ 90 na faixa com 2ª ordem: fora do processo aproximado (15.9.3), `ForaDoDominio`.
+    - Faixa tracionada nos dois extremos: fica fora (o efeito de 2ª ordem é de compressão)."""
+    from estructo.pilares.esbeltez import M1D_MIN_COEF, analisar_direcao
+    from estructo.pilares.pilar_padrao import ForaDoDominio, kappa_aproximado_direto
+
+    coef = M1D_MIN_COEF if m1d_min_coef is None else m1d_min_coef
+    por_lamina = {lam.id: lam for lam in verificacao.laminas}
+    out = []
+    for ft, fb in zip(topo, base):
+        if (ft.lamina, ft.indice) != (fb.lamina, fb.indice):
+            raise ValueError("topo e base com divisões em faixas diferentes")
+        ni = max(ft.n, fb.n)
+        if ni <= 0.0:
+            continue
+        lv = por_lamina[ft.lamina]
+        a, h = ft.largura, ft.espessura
+        le = lv.le if le_da_lamina else comprimento    # D-308; sem o 0,85 da 15.9.2 (só da dispensa)
+        d = analisar_direcao(nd=ni, m_topo=ft.m, m_base=fb.m, h=h, inercia=a * h ** 3 / 12.0, area=a * h, le=le,
+                             fcd=fcd, m1d_min_coef=coef)
+        ab = d.alfa_b
+        if max(abs(ft.m), abs(fb.m)) < d.m1d_min:
+            ab = min(ab, ALFA_B_MAXIMO_FAIXA)
+        # λ1 com o αb sem o teto de 0,6 (λ1 menor, mais faixas com 2ª ordem: CONSERVADOR)
+        # 15.9.2: a dispensa vale para o pilar inteiro (a condição em todas as lâminas), nunca lâmina a lâmina: com o
+        # ℓe = ℓ da faixa, uma lâmina curta dispensada não tira da 2ª ordem as faixas dela (CONSERVADOR)
+        sem_2a = verificacao.dispensa or d.lam < d.lambda_1
+        if not sem_2a and d.lam >= LIMITE_PROCESSO:
+            raise ForaDoDominio(f"faixa {ft.lamina}-{ft.indice}: λ = {d.lam:.1f} ≥ 90, fora do processo aproximado "
+                                "da 15.9.3")
+        if sem_2a:
+            md = d.m1d_a
+        else:
+            md = kappa_aproximado_direto(nd=ni, h=h, ac=a * h, fcd=fcd, le=le, lam=d.lam, m1d_a=d.m1d_a,
+                                         alfa_b=ab).md_tot
+        out.append(SegundaOrdemFaixa(ft.lamina, ft.indice, a, h, le, d.lam, ni, d.m1d_a, d.m1d_min, ab, sem_2a, md))
+    return out

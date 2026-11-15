@@ -29,7 +29,18 @@ PEDIDOS = {"formato", "largura_selo", "altura_selo", "margem_esquerda", "margem_
            "reservar_notas", "largura_notas", "reservar_corte", "largura_corte", "altura_corte",
            "reservar_detalhes_tipicos", "altura_detalhes_tipicos", "tabela_aco_no_canto_armaduras",
            "reservar_corte_armaduras", "altura_detalhes_tipicos_armaduras", "notas_dos_detalhes", "camada_ferro", "afastamento_moldura",
-           "cor_ferro", "cor_hachura_pilar"}
+           "cor_ferro", "cor_hachura_pilar",
+           # pedido de 15/11/2026: distribuição em linhas e notas só num trecho acima do carimbo nas armaduras
+           "altura_notas_armaduras", "distribuir_em_linhas",
+           # pedido de 15/11/2026 01h36: hachura do pilar mais clara (PDF e tela), por baixo do contorno
+           "cor_hachura_pilar_pdf",
+           # pedido de 15/11/2026 01h38: camadas e cores do DXF no padrão do escritório (referência 004)
+           "camadas_do_escritorio", "camada_textos", "cor_textos", "camada_arranques", "cor_arranques",
+           "camada_barras_cortadas", "cor_barras_cortadas", "camada_indicacao", "cor_indicacao",
+           "camada_hachura_pilar", "camada_titulos", "cor_titulos",
+           # P.7m5: carimbo do escritório (referências 004 e 006)
+           "modelo_carimbo", "escritorio_nome", "escritorio_endereco", "escritorio_contato", "desenhista",
+           "observacoes_armacao", "camada_faixa", "cor_faixa", "cor_faixa_pdf"}
 
 
 def test_todos_os_itens_do_doc05():

@@ -7,11 +7,24 @@ a única grandeza do Estructo que não segue o ADR-0001, porque é medida da fol
 from __future__ import annotations
 
 import math
+import re
 from dataclasses import dataclass, fields
 
 from estructo.modelo.emissao import FORMATOS_FOLHA
 
 ORDENACOES = ("Manter a sequência numérica", "Otimizar a área útil")
+# P.7m5: o carimbo do escritório (referências 004/006, pedido de 15/11/2026) ou o provisório da P.7b (D-263)
+MODELOS_CARIMBO = ("Escritório", "Provisório")
+# observações da prancha de armação, como na referência 006 (texto do escritório, não de norma)
+OBSERVACOES_ARMACAO = (
+    "1. AS ARMADURAS DEVEM ESTAR LIMPAS, DE ACORDO COM O QUE SE ESTABELECE NAS NORMAS DE EXECUÇÃO, COM AS FERRAGENS "
+    "DEVIDAMENTE POSICIONADAS CONFORME INDICA O PROJETO, UTILIZANDO-SE DE POSICIONADORES E ESPAÇADORES ADEQUADOS, "
+    "GARANTINDO OS COBRIMENTOS;\n"
+    "2. FATOR ÁGUA/CIMENTO A/C < 0.55;\n"
+    "3. AÇOS\n"
+    "   - CA50 = 500MPa;\n"
+    "   - CA60 = 600MPa;\n"
+    "4. DEMAIS CONSIDERAÇÕES VIDE PRANCHA DE FÔRMAS.")
 TIPOS_RELACAO = ("Completa (posição, bitola, quantidade, comprimentos)", "Resumida (posição, bitola, quantidade)")
 APRESENTACOES_RESUMO = ("Por bitola", "Por bitola e tipo de aço")
 
@@ -24,7 +37,10 @@ FAIXAS = {
     "altura_texto_carimbo": (1.0, 10.0), "altura_titulo_carimbo": (1.0, 15.0),
     "largura_notas": (0.0, 400.0), "largura_corte": (0.0, 400.0), "altura_corte": (0.0, 400.0),
     "altura_detalhes_tipicos": (0.0, 300.0), "altura_detalhes_tipicos_armaduras": (0.0, 300.0),
+    "altura_notas_armaduras": (0.0, 600.0),
     "cor_ferro": (1, 255), "cor_hachura_pilar": (1, 255),
+    "cor_textos": (1, 255), "cor_arranques": (1, 255), "cor_barras_cortadas": (1, 255), "cor_indicacao": (1, 255),
+    "cor_titulos": (1, 255), "cor_faixa": (1, 255),
 }
 # P.7b: campos que o modelo do código da folha pode usar (`modelo_codigo`, formatação do Python)
 CAMPOS_CODIGO = {"disciplina": "EST", "pavimento": "TER", "numero": 1, "total": 1, "formato": "A1"}
@@ -37,8 +53,20 @@ class CriteriosPranchas:
     # selo (carimbo): 180 × 120 mm e campo "Peças detalhadas" de 160 mm, padrão provisório do Eng. Rodrigo em
     # 08/11/2026 (DUVIDAS D-14), tirado dos critérios de plotagem do TQS do escritório; o modelo de folha e
     # carimbo do escritório substitui estes valores quando chegar
+    # P.7m5 (pedido de 15/11/2026 01h38–01h40 Cuiabá: «inclusive a folha e o carimbo», «deixe exatamente idêntico»):
+    # o carimbo do escritório tem medidas fixas, 175 × 196,4 mm com a tabela de revisões (referência 004), e as
+    # observações da armação logo acima dele. O tamanho abaixo vale para o carimbo provisório.
+    modelo_carimbo: str = MODELOS_CARIMBO[0]
     largura_selo: float = 180.0           # mm
     altura_selo: float = 120.0            # mm
+    escritorio_nome: str = ""             # o quadro do logotipo: nome, endereço e contato do escritório
+    escritorio_endereco: str = ""
+    escritorio_contato: str = ""
+    desenhista: str = ""                  # sigla da coluna «DES.» das revisões
+    observacoes_armacao: str = OBSERVACOES_ARMACAO   # linhas separadas por \n
+    camada_faixa: str = "22"              # faixa «PROJETO ESTRUTURAL» (SOLID na camada 22, cor 1, na referência)
+    cor_faixa: int = 1
+    cor_faixa_pdf: str = "#A9A9A9"        # cinza da faixa no PDF 006
     largura_campo_pecas: float = 160.0    # mm, campo "Peças detalhadas" do carimbo
     margem_esquerda: float = 25.0         # mm, lado da encadernação
     margem_demais: float = 10.0           # mm, direita, superior e inferior
@@ -87,13 +115,41 @@ class CriteriosPranchas:
     # detalhes típicos mais baixa (65 mm tirados do croqui, hipótese), da margem esquerda até o carimbo
     tabela_aco_no_canto_armaduras: bool = True
     reservar_corte_armaduras: bool = False
-    altura_detalhes_tipicos_armaduras: float = 65.0  # mm
+    # pedido de 15/11/2026 01h34 Cuiabá: na prancha de armadura há poucas notas e poucos detalhes típicos, e a folha
+    # deve levar mais detalhamentos: a faixa do pé fica livre (0) e as notas ocupam só um trecho acima do carimbo,
+    # como na prancha de sapatas do escritório (privado/REF-PRANCHAS, ~60 mm de observações; hipótese, D-346)
+    altura_detalhes_tipicos_armaduras: float = 0.0  # mm
+    altura_notas_armaduras: float = 60.0            # mm acima do carimbo; 0 = até o topo da moldura
+    # pedido de 15/11/2026 01h34 Cuiabá: detalhes em linhas alinhadas pelo topo, em ordem crescente da esquerda para
+    # a direita e de cima para baixo, com o espaçamento mínimo (na «sequência numérica»)
+    distribuir_em_linhas: bool = True
     # saída da folha (pedidos do Eng. Rodrigo de 14/11/2026 04h27 UTC): as notas de cada detalhe não saem na folha;
     # as barras vão para a camada FERRO, cor 160 (azul); a hachura do pilar com a cor 253 e o contorno preto
     notas_dos_detalhes: bool = False
     camada_ferro: str = "FERRO"
     cor_ferro: int = 160                  # ACI
-    cor_hachura_pilar: int = 253          # ACI
+    # pedido de 15/11/2026 01h36 Cuiabá: «a hachura do pilar deve ser um pouco mais clara e não deve sobrepor à linha
+    # de borda do contorno do pilar»; 02h15: não é recuo, a hachura fica por baixo da linha do contorno (ordem de
+    # desenho). Referências do escritório (privado/REF-PRANCHAS): no DXF 004 o pilar é SOLID na camada HACHURA, cor 9
+    # (era 253, mais escura); no PDF 006 o cinza é RGB (235, 242, 242).
+    cor_hachura_pilar: int = 9            # ACI, no DXF
+    cor_hachura_pilar_pdf: str = "#EBF2F2"  # no PDF e na tela
+    # pedido de 15/11/2026 01h38 Cuiabá: «gostaria que as cores no DXF obedecessem exatamente essas cores (pode alterar
+    # no padrão para que saia nesse exato formato (cor e layer); inclusive a folha e o carimbo)». Camadas e cores da
+    # referência 004 (privado/REF-PRANCHAS), todas as entidades com a cor da camada (BYLAYER). Desligado, cada nível
+    # sai na camada dele (N2xx) como antes. D-348.
+    camadas_do_escritorio: bool = True
+    camada_textos: str = "TEXTARM"        # contornos, cotas, textos, folha, carimbo e tabela de aço
+    cor_textos: int = 50
+    camada_arranques: str = "FERROLONG"   # arranques e barras ocultas
+    cor_arranques: int = 4
+    camada_barras_cortadas: str = "LINHACOTA"   # círculos das barras cortadas
+    cor_barras_cortadas: int = 3
+    camada_indicacao: str = "INDICACAO"   # hachura do lastro, terreno e aterro
+    cor_indicacao: int = 1
+    camada_hachura_pilar: str = "HACHURA"
+    camada_titulos: str = "TITULOS"       # título de cada detalhe
+    cor_titulos: int = 124
 
 
 def _numero(v) -> bool:
@@ -108,6 +164,7 @@ def validar_criterios_pranchas(c: CriteriosPranchas) -> list[tuple[str, str]]:
         if not _numero(v) or not minimo <= v <= maximo:
             erros.append((campo, f"{campo.replace('_', ' ')} deve estar entre {minimo:g} e {maximo:g}."))
     for campo, lista in (("formato", FORMATOS_FOLHA), ("formato_caderno", FORMATOS_FOLHA),
+                         ("modelo_carimbo", MODELOS_CARIMBO),
                          ("ordenacao", ORDENACOES), ("tipo_relacao", TIPOS_RELACAO),
                          ("apresentacao_resumo", APRESENTACOES_RESUMO)):
         if getattr(c, campo) not in lista:
@@ -117,6 +174,13 @@ def validar_criterios_pranchas(c: CriteriosPranchas) -> list[tuple[str, str]]:
     for f in fields(c):
         if f.type in ("bool", bool) and not isinstance(getattr(c, f.name), bool):
             erros.append((f.name, f"{f.name.replace('_', ' ')} deve ser sim ou não."))
+    for campo in ("cor_hachura_pilar_pdf", "cor_faixa_pdf"):
+        if not (isinstance(getattr(c, campo), str) and re.fullmatch(r"#[0-9A-Fa-f]{6}", getattr(c, campo))):
+            erros.append((campo, f"{campo.replace('_', ' ')} deve ser #RRGGBB."))
+    for campo in ("camada_ferro", "camada_textos", "camada_arranques", "camada_barras_cortadas", "camada_indicacao",
+                  "camada_hachura_pilar", "camada_titulos", "camada_faixa"):
+        if not (isinstance(getattr(c, campo), str) and re.fullmatch(r"[A-Za-z0-9_$\-]{1,255}", getattr(c, campo))):
+            erros.append((campo, f"{campo.replace('_', ' ')}: nome de camada inválido."))
     for campo in ("disciplina_codigo", "modelo_codigo"):
         if not isinstance(getattr(c, campo), str) or not getattr(c, campo).strip():
             erros.append((campo, f"{campo.replace('_', ' ')} não pode ficar vazio."))

@@ -39,7 +39,8 @@ def test_emite_dxf_e_pdf_com_a_revisao_nova(tmp_path):
     nova = next(f for f in r.folhas if f.id == folha.id)
     assert (nova.status, nova.rotulo_revisao, nova.data_emissao) == (em.EMITIDA, "R00", "14/11/2026")
     textos = {t.dxf.text for t in ezdxf.readfile(next(p for p in r.arquivos if p.endswith(".dxf"))).query("TEXT")}
-    assert "R00" in textos and "14/11/2026" in textos                               # o carimbo já sai emitido
+    # o carimbo já sai emitido; P.7m5: no carimbo do escritório a revisão sai como «00», com a descrição
+    assert {"00", "14/11/2026", "EMISSÃO INICIAL DA PRANCHA"} <= textos
     assert (tmp_path / nomes[1]).read_bytes().startswith(b"%PDF")
 
 

@@ -199,12 +199,32 @@ def efeitos_localizados(pilar, lance, comprimento: float):
                                         vinculos=vinculos)
 
 
+_EDIFICIO_DO_PROCESSO = None
+
+
+def _iniciar_processo(edificio) -> None:
+    global _EDIFICIO_DO_PROCESSO
+    _EDIFICIO_DO_PROCESSO = edificio
+
+
+def _dimensionar_no_processo(pilar, lance_id, esforcos, opcoes, metodo):
+    """Um lance num processo de trabalho (`dimensionar_pilares` com `processos` > 1): a mesma chamada do serial."""
+    try:
+        return dimensionar_lance_do_modelo(_EDIFICIO_DO_PROCESSO, pilar, lance_id, esforcos, opcoes=opcoes,
+                                           metodo=metodo)
+    except ValueError as exc:
+        return exc
+
+
 def dimensionar_pilares(edificio, esforcos: list[EsforcoPilar], *, opcoes=None,
-                        metodo: str = METODO_CURVATURA) -> dict:
+                        metodo: str = METODO_CURVATURA, processos: int = 1) -> dict:
     """{(id do pilar, lance): ResultadoPilar ou a exceção} de todos os lances com esforços de ELU. `opcoes`:
     `OpcoesPilar` para todos, ou uma função (pilar, id da planta) → `OpcoesPilar` (critérios por elemento).
     U.10b2n: depois do lance a lance, a uniformização entre os lances de cada pilar (`uniformizacao.uniformizar`, de
-    cima para baixo pela cota da base), com os critérios do lance de baixo de cada par (D-228)."""
+    cima para baixo pela cota da base), com os critérios do lance de baixo de cada par (D-228).
+    `processos` > 1: o lance a lance (a primeira passada, cada lance independente) roda em paralelo em tantos
+    processos; o resultado é o mesmo do serial (as mesmas chamadas, só em outro processo). A uniformização segue
+    serial. Desempenho do dimensionamento do edifício-modelo."""
     from estructo.pilares.uniformizacao import uniformizar
     pilares = {p.id: p for p in edificio.pilares}
     por: dict = {}
@@ -221,7 +241,16 @@ def dimensionar_pilares(edificio, esforcos: list[EsforcoPilar], *, opcoes=None,
                                                opcoes=opcoes_de(pid, lance_id), metodo=metodo, restricao=restricao)
         except ValueError as exc:                                 # SemArranjo, EsbeltezExcessiva, dimensões, forma
             return exc
-    saida = {k: dimensionar(*k) for k in sorted(por)}
+    chaves = sorted(por)
+    if processos > 1 and len(chaves) > 1:
+        from concurrent.futures import ProcessPoolExecutor
+        with ProcessPoolExecutor(min(processos, len(chaves)), initializer=_iniciar_processo,
+                                 initargs=(edificio,)) as ex:
+            fut = {k: ex.submit(_dimensionar_no_processo, pilares[k[0]], k[1], por[k], opcoes_de(*k), metodo)
+                   for k in chaves}
+            saida = {k: fut[k].result() for k in chaves}
+    else:
+        saida = {k: dimensionar(*k) for k in chaves}
     cota = {k: min((e.cota for e in es if e.estacao == "base"), default=0.0) for k, es in por.items()}
     for pid in {k[0] for k in por}:
         lances = sorted(((k, saida[k]) for k in por if k[0] == pid), key=lambda kr: -cota[kr[0]])
@@ -232,7 +261,7 @@ def dimensionar_pilares(edificio, esforcos: list[EsforcoPilar], *, opcoes=None,
 
 
 def processar_pilares(projeto, edificio, snap, resultados, combinacoes, segunda_ordem: dict | None = None, *,
-                      metodo: str = METODO_CURVATURA) -> dict:
+                      metodo: str = METODO_CURVATURA, processos: int = 1) -> dict:
     """Passo dos pilares no processamento (U.10b2j): os `EsforcoPilar` das combinações de ELU do pórtico
     (`analitico.combinacoes.esforcos_de_pilares`, com a 2ª ordem global de `segunda_ordem`, S.6) e o
     `dimensionar_pilares` com as opções da Central de critérios no ponto de cada pilar (edifício, planta, elemento).
@@ -248,4 +277,4 @@ def processar_pilares(projeto, edificio, snap, resultados, combinacoes, segunda_
     def opcoes(pilar, planta):
         return opcoes_dos_criterios(criterios, edificio.norma, edificio=edificio.id, pavimento=planta,
                                     elemento=pilar.id)
-    return dimensionar_pilares(edificio, esforcos, opcoes=opcoes, metodo=metodo)
+    return dimensionar_pilares(edificio, esforcos, opcoes=opcoes, metodo=metodo, processos=processos)

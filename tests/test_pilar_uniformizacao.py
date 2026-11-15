@@ -179,3 +179,32 @@ def test_modelo_de_dois_lances_com_a_regra():
     assert (baixo.bitola_max_mm, baixo.n_barras, baixo.area) == (cima.bitola_max_mm, cima.n_barras, cima.area)
     assert com[(p.id, fund.id)].ok
     assert any("uniformização entre lances" in m for _a, m in com[(p.id, fund.id)].escolha.recusados)
+
+
+@pytest.mark.lento
+def test_paralelo_igual_ao_serial():
+    """`dimensionar_pilares(processos=2)`: o lance a lance em dois processos dá o mesmo resultado do serial (mesmas
+    chamadas; desempenho do edifício-modelo). Mesmo modelo de dois lances do teste acima, com a uniformização."""
+    from estructo.modelo import Pavimento
+    from estructo.pilares import dimensionamento as dm
+    from estructo.pilares.contrato import EsforcoPilar
+    from estructo.pilares.opcoes import OpcoesPilar
+    from tests.test_portico_espacial import _pilar, _projeto
+    _proj, ed = _projeto([Pavimento("Fundação", 0.0, 3.0, "Fundação"), Pavimento("Tipo", 3.0, 3.0, "Tipo"),
+                          Pavimento("Cobertura", 6.0, 3.0, "Cobertura")])
+    fund, tipo = ed.pavimentos[0], ed.pavimentos[1]
+    p = _pilar(ed, "P1", 0.0, 0.0, 0.20, 0.50, fund, tipo)
+    p.cobrimento = 0.03
+    es = [EsforcoPilar(p.id, fund.id, est, cota, "C1", N=600.0) for est, cota in (("base", 0.0), ("topo", 3.0))]
+    es += [EsforcoPilar(p.id, tipo.id, est, cota, "C1", N=600.0, Mx=120.0) for est, cota in (("base", 3.0),
+                                                                                          ("topo", 6.0))]
+    op = OpcoesPilar(porcentagem_lances=0.0)
+    serial = dm.dimensionar_pilares(ed, es, opcoes=op)
+    paralelo = dm.dimensionar_pilares(ed, es, opcoes=op, processos=2)
+    assert set(serial) == set(paralelo)
+    for k in serial:
+        a, b = serial[k], paralelo[k]
+        assert type(a) is type(b)
+        assert a.escolha.arranjo == b.escolha.arranjo and a.ok == b.ok
+        assert a.escolha.recusados == b.escolha.recusados
+        assert repr(a) == repr(b)

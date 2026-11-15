@@ -11,3 +11,12 @@
   `esforcos` em três planos inclinados). Testes de seção, ELU, pilar, oblíqua e curvatura verdes.
 - Pendências: o modelo inteiro ainda leva cerca de 1 h; próximos passos são guardar extremos e escala da
   seção entre chamadas e reduzir o número de planos testados por lance.
+
+### Lance a lance em paralelo (mesma data)
+
+- `dimensionar_pilares(..., processos=n)` e `processar_pilares(..., processos=n)`: a primeira passada (cada lance
+  independente) roda num `ProcessPoolExecutor` com o edifício carregado uma vez por processo; a uniformização entre
+  lances segue serial. Padrão 1 (sem mudança para quem chama). Teste `test_paralelo_igual_ao_serial` (lento): mesmo
+  resultado, inclusive o `repr`, com 2 processos.
+- Pendência: passar `processos` no `pilares_do_modelo.dimensionar` e no `tools/exemplo_3d.py` (arquivos da frente
+  de Emitir até o PR dela mesclar).

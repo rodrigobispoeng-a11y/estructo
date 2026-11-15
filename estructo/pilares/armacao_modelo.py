@@ -6,18 +6,27 @@ com as regras do U.13a (`armacao.armar_pilar`). Sem Qt; m, kN, mm nas bitolas.
 - nível do lance: o nome do pavimento cuja cota é a do topo do lance (o do título da prancha, "Lances i - j");
   sem pavimento nessa cota, o id do lance;
 - de cada `ResultadoPilar`: a seção b × h do lance, o arranjo (n barras de bitola única) e o estribo adotado
-  (`transversal.EstriboLance`: φt e s). Aço do estribo: CA-60 no φ5 (a NBR 7480 só tem φ5 em CA-60) e CA-50 nas
-  outras bitolas; nos dois o fywd da emenda é limitado a 435 MPa (17.4.2.2), e o dimensionamento usa fywk = 500;
+  (`transversal.EstriboLance`: φt e s). Seção b × h e cobrimento da ocorrência do lance (`pavimento_tipo.ler`, com
+  as exceções dela, como o dimensionamento); cobrimento diferente entre lances fica recusado. Aço do estribo:
+  HIPÓTESE CA-60 no φ5 (a NBR 7480 só tem φ5 em CA-60) e CA-50 nas outras bitolas (há φ6 e φ8 em CA-60: a escolha
+  do aço será critério); nos dois o fywd da emenda é limitado a 435 MPa (17.4.2.2) e o dimensionamento usa
+  fywk = 500, então muda só o pino de dobra do estribo;
 - barras tracionadas no lance (escolhe o traspasse da 9.5.2.2 em vez da 9.5.2.3): o plano de deformação em
   equilíbrio (`concreto.secao.equilibrio`) de cada seção verificada do lance (todas as combinações de ELU e
   estações), na seção com as barras adotadas; alguma barra com ε < 0 (tração) em alguma delas → tracionadas.
-  Seção sem equilíbrio (não deveria acontecer num lance que passou) conta como tracionada (CONSERVADOR);
+  Seção sem equilíbrio (não deveria acontecer num lance que passou) conta como tracionada (CONSERVADOR). Lance com
+  torção (parte das longitudinais é a Asl de torção, tracionada na treliça: 17.5.1.6 e 17.7.1.2) e lance de
+  pilar-parede com as faixas da 15.9.3 (os momentos localizados das faixas não estão nas seções verificadas) contam
+  como tracionados (CONSERVADOR);
 - fck da armação: o menor dos lances (o traspasse cresce com o fck menor: CONSERVADOR); cobrimento do pilar
   (`dimensionamento.cobrimento_do_pilar`).
 Ficam recusados (`ArmacaoNaoCoberta`, com o motivo): lance sem dimensionamento (a exceção dele), forma que não é
-retangular, bitolas mistas nos cantos e mudança de seção entre lances (U.13e).
+retangular, bitolas mistas nos cantos, lances que não se encadeiam (lance do meio sem esforços) e mudança de seção
+entre lances (U.13e).
 """
 from __future__ import annotations
+
+from itertools import pairwise
 
 from estructo.pilares.armacao import (
     ArmacaoNaoCoberta,
@@ -30,8 +39,14 @@ TOL_COTA = 1e-6
 
 
 def barras_tracionadas(resultado) -> bool:
-    """Alguma barra do arranjo adotado com tração (ε < 0) em alguma seção verificada do lance."""
+    """Alguma barra do arranjo adotado com tração (ε < 0) em alguma seção verificada do lance; torção e faixas do
+    pilar-parede contam como tração (cabeçalho)."""
     from estructo.concreto.secao.equilibrio import equilibrio
+    t = getattr(resultado, "transversal", None)
+    if getattr(resultado, "torcao_no_arranjo", None) or (t is not None and getattr(t, "asl_torcao", 0.0) > 0.0):
+        return True                                               # CONSERVADOR (cabeçalho)
+    if getattr(resultado, "faixas", ()):
+        return True                                               # CONSERVADOR (cabeçalho)
     secao = resultado.escolha.secao
     for v in resultado.escolha.resultado.verificadas:
         s = v.secao
@@ -63,19 +78,26 @@ def _cotas(esforcos, pid: str) -> dict:
 
 
 def _nivel(edificio, cota_topo: float, lance_id: str) -> str:
-    pav = next((p for p in edificio.pavimentos if abs(p.cota - cota_topo) < TOL_COTA), None)
-    return pav.nome if pav is not None and pav.nome else lance_id
+    """Nome da ocorrência de pavimento na cota do topo (`Edificio.instancias`: "nome k" no pavimento tipo); sem
+    ocorrência nessa cota, o id do lance."""
+    inst = next((i for i in edificio.instancias() if abs(i.cota - cota_topo) < TOL_COTA), None)
+    return inst.nome if inst is not None and inst.nome else lance_id
 
 
-def lances_de_armacao(edificio, pilar, resultados: dict, esforcos) -> list[LanceArmacao]:
-    """`LanceArmacao` de cada lance dimensionado do pilar, de baixo para cima."""
+def lances_de_armacao(edificio, pilar, resultados: dict, esforcos) -> tuple[list[LanceArmacao], float]:
+    """(`LanceArmacao` de cada lance dimensionado do pilar, de baixo para cima; cobrimento, m)."""
     cotas = _cotas(esforcos, pilar.id)
     chaves = sorted((k for k in resultados if k[0] == pilar.id and k[1] in cotas), key=lambda k: cotas[k[1]][0])
     if not chaves:
         raise ArmacaoNaoCoberta(f"{pilar.nome}: nenhum lance dimensionado")
     if pilar.forma != "Retangular":
         raise ArmacaoNaoCoberta(f"{pilar.nome}: pilar {pilar.forma.lower()} (armação no U.13e)")
+    from estructo.modelo import pavimento_tipo as pt
+    from estructo.pilares.dimensionamento import cobrimento_do_pilar
     out = []
+    for a, b in pairwise(chaves):
+        if abs(cotas[a[1]][1] - cotas[b[1]][0]) > TOL_COTA:
+            raise ArmacaoNaoCoberta(f"{pilar.nome}: lances {a[1]} e {b[1]} não se encadeiam (lance sem esforços?)")
     for k in chaves:
         lance_id = k[1]
         r = resultados[k]
@@ -87,13 +109,17 @@ def lances_de_armacao(edificio, pilar, resultados: dict, esforcos) -> list[Lance
         t = r.transversal
         if t is None or t.phi_t is None:
             raise ArmacaoNaoCoberta(f"{pilar.nome}, lance {lance_id}: sem estribo adotado")
-        planta = lance_id.partition("#")[0]
-        lance = pilar.lance(planta)
+        planta, _, n = lance_id.partition("#")
+        ocorrencia = pt.ler(pilar, planta, int(n) if n else 1)
+        lance = ocorrencia.lance(planta)
         base, topo = cotas[lance_id]
-        out.append(LanceArmacao(_nivel(edificio, topo, lance_id), base, topo, lance.b, lance.h, arr.n_barras,
-                                arr.bitola_mm, t.phi_t, t.s / 1000.0, tracionadas=barras_tracionadas(r),
-                                aco_estribo=aco_do_estribo(t.phi_t)))
-    return out
+        out.append((LanceArmacao(_nivel(edificio, topo, lance_id), base, topo, lance.b, lance.h, arr.n_barras,
+                                 arr.bitola_mm, t.phi_t, t.s / 1000.0, tracionadas=barras_tracionadas(r),
+                                 aco_estribo=aco_do_estribo(t.phi_t)), cobrimento_do_pilar(edificio, ocorrencia)))
+    cobs = {round(c, 6) for _, c in out}
+    if len(cobs) > 1:
+        raise ArmacaoNaoCoberta(f"{pilar.nome}: cobrimento diferente entre os lances (U.13e)")
+    return [la for la, _ in out], out[0][1]
 
 
 def armar_pilar_do_modelo(edificio, pilar, resultados: dict, esforcos, *, prolongamento_topo: float,
@@ -101,8 +127,7 @@ def armar_pilar_do_modelo(edificio, pilar, resultados: dict, esforcos, *, prolon
     """`ArmacaoPilar` do pilar do modelo com os `resultados` do `dimensionar_pilares` e os `esforcos` (ELU) que os
     geraram. `prolongamento_topo` e `embutimento_arranque` como no `armacao.armar_pilar`."""
     from estructo.modelo import pavimento_tipo as pt
-    from estructo.pilares.dimensionamento import cobrimento_do_pilar
-    lances = lances_de_armacao(edificio, pilar, resultados, esforcos)
+    lances, cobrimento = lances_de_armacao(edificio, pilar, resultados, esforcos)
     fcks = []
     for k in (k for k in resultados if k[0] == pilar.id):
         planta, _, n = k[1].partition("#")
@@ -111,5 +136,5 @@ def armar_pilar_do_modelo(edificio, pilar, resultados: dict, esforcos, *, prolon
         if pav is not None:
             fcks.append(p.fck or edificio.fck_do_pavimento(pav, pilares=True))
     kw = {} if n_phi is None else {"n_phi": n_phi}
-    return armar_pilar(lances, fck=min(fcks), cobrimento=cobrimento_do_pilar(edificio, pilar),
+    return armar_pilar(lances, fck=min(fcks), cobrimento=cobrimento,
                        prolongamento_topo=prolongamento_topo, embutimento_arranque=embutimento_arranque, **kw)

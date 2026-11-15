@@ -546,6 +546,8 @@ Nenhuma tela mostra esforço, deslocamento ou reação antes do ADR do solver (G
 - [x] S.10 Análise modal da grelha (pedido da frente de vigas de 15/11/2026, vibração do 23.3, D-292): `nucleo.modos`
   (K·φ = ω²·M·φ, massa consistente das cargas, m = |Fz|/g), `snapshot.modos_snapshot` e
   `modal.modos_da_combinacao` (massa da combinação frequente, 11.8.3.1); hipóteses na D-365
+  - [x] S.10a Inércia fissurada na vibração (D-365, decisão do Eng. Rodrigo de 15/11/2026): `modal.modos_fissurados`
+    (rigidez de Branson do S.4c na mesma combinação da massa)
 - [x] S.9 Avisos da Análise na Central de avisos e erros (P.13, regra do Eng. Rodrigo de 13/11/2026):
   `analitico.central.avisos_de_analise` converte os diagnósticos do gerador, da checagem e do solver (ANA- + código de
   origem); erro grave só para a consistência do modelo (`GRAVES`, mecanismo), o resto do erro é erro, aviso é aviso;
@@ -767,8 +769,12 @@ dos apps da família como referência de aceite. Só DXF até o ADR da bibliotec
     - [x] P.6c9a Esforços do muro integrado (S.7e, por combinação) no formato do motor do MuroCalc: fuste nas seções
       do motor (envoltória ao longo do muro, interpolada entre as fileiras), ponta e talão nas faces do fuste, as duas
       faces tracionadas; o corte de barras com o M(y) do modelo global; `dimensionar_trecho` com esses esforços
-    - [ ] P.6c9b Dimensionamento do muro integrado pelo modelo global (`dimensionar_muro` com a origem dos esforços,
+    - [x] P.6c9b Dimensionamento do muro integrado pelo modelo global (`dimensionar_muro` com a origem dos esforços,
       envoltória das etapas do S.7g) e a estabilidade do S.7f na janela "Calcular muro" e na Central
+      - [x] P.6c9b1 `dimensionar_muro(..., esforcos_globais)`: armadura automática e verificações do motor com os
+        esforços do pórtico global e das etapas (`integrado.esforcos_globais_do_muro`, combinações do gerador)
+      - [x] P.6c9b2 Janela "Calcular muro" e Central com o muro integrado: origem dos esforços, estabilidade do S.7f
+        por combinação e o arranjo do global no detalhamento
     - [ ] P.6c9c Muro não integrado: as cargas das peças apoiadas (S.7e2, `cargas_no_muro_isolado`) no cálculo isolado
       (carga no topo do fuste: N, H e M por metro, na estabilidade e no dimensionamento)
   - [x] P.6c5 Aplicação Muro no editor, aberta pelo muro escolhido (Armaduras › Editor › Muro), com reconciliação quando
@@ -1269,8 +1275,10 @@ Começa com esforços digitados. Dúvidas D-220 a D-239 e D-300 a D-319. Exemplo
     - [x] U.10b2l Pilar circular na calculadora e no modelo: catálogo de n barras (18.4.2.2), método geral, cortante
       e torção no quadrado inscrito (D-305) (`arranjo_poligonal.catalogo_circular`, `calculadora._calcular_circular`;
       2 testes)
+    - [x] U.10b2m Circular e aba da direita da U na tela da calculadora (diâmetro no campo b; espessura e altura da
+      aba da direita, 0 = igual à da esquerda; 2 testes; capturas `u-10b2m-*.png`)
     - [ ] U.10b2 Pilar-parede e arranjos não simétricos; uniformização entre lances e bitolas do escritório (D-228);
-      poligonal e perfil no modelo; circular na tela da calculadora; lance com duas estações intermediárias; cache da lei M-1/r na busca;
+      poligonal e perfil no modelo; lance com duas estações intermediárias; cache da lei M-1/r na busca;
       lâminas como no TQS se o CT-D6 mostrar diferença
   - [x] U.10c Cortante e torção (17.4, 17.5), estribos e grampos (18.4.3, 18.2.4)
     - [x] U.10c1 Estribos da 18.4.3, grampos da 18.2.4 e cortante pelo modelo I (17.4.2.2) por direção, com o mínimo

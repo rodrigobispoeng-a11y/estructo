@@ -187,7 +187,8 @@ def test_janela_calcular_muro(janela_planta):
     janela, _planta, ed, tipo = janela_planta
     assert janela.calcular_muro_selecionado() is None                       # nada selecionado
     m1 = mu.Muro(nome="M1", pontos=[(30.0, 40.0), (40.0, 40.0)], tensao_admissivel=200.0,
-                 atrito_base=math.radians(30.0), drenagem_eficaz=True)
+                 atrito_base=math.radians(30.0), drenagem_eficaz=True,
+                 integrado=False)                       # o isolado (o integrado: P.6c9b)
     assert janela._executar_dominio(cmd.criar(ed, m1, tipo.id))
     janela._ao_clicar_no_3d(m1.id, False)
     jm = janela.calcular_muro_selecionado()

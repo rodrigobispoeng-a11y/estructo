@@ -60,6 +60,15 @@ def test_blocos_iguais_com_o_multiplicador(modelo):
     e = modelo.edificios[0]
     folha = next(f for f in e.folhas if f.titulo == "Det. armadura dos blocos")
     _dxf, textos = _textos_por_camada(modelo, e, folha)
+    # desde o detalhamento padrão (15/11/2026) os blocos do modelo são todos diferentes: nome em TITULOS, sem «1X»
+    assert textos["B1"] == textos["B2"] == textos["B3"] == {"TITULOS"}
+    assert "1X" not in textos
+    # oráculo da 005 com blocos iguais: o B3 trocado por um igual ao B1
+    from tests.test_prancha_blocos_p7n import projeto_com_blocos_iguais
+    from tools.prancha_fundacoes import montar_blocos
+    projeto = projeto_com_blocos_iguais()
+    e2, folhas, _n, _a = montar_blocos(projeto)
+    _dxf, textos = _textos_por_camada(projeto, e2, folhas[0])
     assert textos["B1=B3"] == {"TITULOS"} and textos["2X"] == {"INDICACAO"}
     assert "1X" not in textos
 

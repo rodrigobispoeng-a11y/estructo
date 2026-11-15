@@ -64,12 +64,19 @@ def test_malha_maior_e_faixa_sobre_a_estaca():
 
 def test_faixa_troca_a_bitola_quando_nao_cabe():
     """Faixa de 36 cm com 12,0 cm²: ∅10 → 16 barras: 16 + 15·2,28 = 50,2 > 36; ∅12,5 (1,2272) → 10: 12,5 + 9·2,28 =
-    33,0 ≤ 36: cabe. Com 40 cm² nem ∅25 cabe (9 barras: 22,5 + 8·2,5 = 42,5 > 36): recusa."""
+    33,0 ≤ 36: cabe. Com 40 cm² nem ∅25 cabe numa camada (9 barras: 22,5 + 8·2,5 = 42,5 > 36). Desde o Q.9f5
+    (pranchas 006/007) a faixa vai então para duas camadas: ∅16 → 20 barras, 10 por camada: 16 + 9·2,28 = 36,5 > 36;
+    ∅20 (3,1416) → 13 barras, 7 por camada: 14 + 6·2,28 = 27,7 ≤ 36: cabe. Com 70 cm² nem ∅25 em duas camadas
+    (15 barras, 8 por camada: 20 + 7·2,5 = 37,5 > 36): recusa. Uma peça por camada (D-253 d): 7 na de baixo e 6 na de
+    cima."""
     arm = ar.armar(_b4(), ar.Necessidades(as_dist_x=1.0, as_dist_y=1.0, faixas=(ar.Faixa("y", -0.375, 12.0),)))
     faixa = next(p for p in arm.pecas if p.familia == "faixa y")
-    assert (faixa.bitola, faixa.quantidade) == (12.5, 10)
+    assert (faixa.bitola, faixa.quantidade, faixa.camadas) == (12.5, 10, 1)
+    arm = ar.armar(_b4(), ar.Necessidades(faixas=(ar.Faixa("y", -0.375, 40.0),)))
+    faixas = [(p.bitola, p.quantidade, p.camadas, p.camada) for p in arm.pecas if p.familia == "faixa y"]
+    assert faixas == [(20.0, 7, 2, 1), (20.0, 6, 2, 2)]
     with pytest.raises(ForaDoDominio, match="não comporta"):
-        ar.armar(_b4(), ar.Necessidades(faixas=(ar.Faixa("y", -0.375, 40.0),)))
+        ar.armar(_b4(), ar.Necessidades(faixas=(ar.Faixa("y", -0.375, 70.0),)))
 
 
 def test_recusas():
@@ -222,3 +229,24 @@ def test_folgas_3d_superior_x_depois_da_dobra_da_superior_y():
     fam = {p.familia: p for p in ar.armar(b, NEC, ar.Parametros(folgas_3d=True)).pecas}
     assert fam["superior y"].trechos[1] == 103
     assert fam["superior x"].quantidade == 6
+
+
+def test_faixa_em_duas_camadas_quando_nao_cabe_numa():
+    """Q.9f5 (pranchas 006/007: faixas em duas camadas com a nota de espaçamento mínimo). Cálculo à mão, B4, faixa x
+    de 50 cm² na largura 1,2·30 = 36 cm, ah = máx(2; φ; 1,2·1,9 = 2,28) cm (NBR 6118:2023, 18.3.2.2):
+    - uma camada não cabe com nenhuma bitola: ø25 (4,909 cm²) pede 11 barras, 11·2,5 + 10·2,5 = 52,5 > 36;
+    - duas camadas, menor bitola: ø16 pede 25 barras, 13 por camada: 13·1,6 + 12·2,28 = 48,2 > 36; ø20 (3,1416 cm²)
+      pede 16 barras, 8 por camada: 8·2,0 + 7·2,28 = 31,96 ≤ 36. Resultado: 16 ø20 em 2 camadas.
+    Faixa que cabe numa camada continua numa (3 cm²: 4 ø10, camadas = 1)."""
+    arm = ar.armar(_b4(), ar.Necessidades(as_dist_x=1.0, as_dist_y=1.0, faixas=(ar.Faixa("x", 0.375, 50.0),)))
+    f1, f2 = [p for p in arm.pecas if p.familia == "faixa x"]
+    assert (f1.bitola, f1.quantidade, f1.camadas, f1.camada) == (20.0, 8, 2, 1)
+    assert (f2.bitola, f2.quantidade, f2.camadas, f2.camada) == (20.0, 8, 2, 2)
+    # uma marca por camada (pranchas 006/007, D-253 d). A de cima é um U por dentro do de baixo: φ + ah = 2 + 2,28 =
+    # 4,28 cm de cada lado entre eixos, o reto 2·4,28 = 8,56 → 9 cm mais curto (cm inteiro para cima); a perna φ + av =
+    # 2 + 2 = 4 cm mais curta (av = máx(2; φ; 0,5·1,9)), as pontas na mesma altura
+    assert f1.marca != f2.marca
+    assert f2.trechos == (f1.trechos[0] - 4, f1.trechos[1] - 9, f1.trechos[2] - 4)
+    arm = ar.armar(_b4(), ar.Necessidades(as_dist_x=1.0, as_dist_y=1.0, faixas=(ar.Faixa("x", 0.375, 3.0),)))
+    (f,) = [p for p in arm.pecas if p.familia == "faixa x"]
+    assert (f.bitola, f.quantidade, f.camadas) == (10.0, 4, 1)

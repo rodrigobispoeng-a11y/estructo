@@ -93,8 +93,9 @@ def cobrimento_do_pilar(edificio, pilar) -> float:
 
 def dimensionar_lance_do_modelo(edificio, pilar, lance_id: str, esforcos: list[EsforcoPilar], *,
                                 opcoes: OpcoesPilar | None = None, metodo: str = METODO_CURVATURA,
-                                cobrimento: float | None = None):
-    """`calculadora.ResultadoPilar` do lance `lance_id` ("planta" ou "planta#n") com os esforços dele (ELU)."""
+                                cobrimento: float | None = None, restricao=None):
+    """`calculadora.ResultadoPilar` do lance `lance_id` ("planta" ou "planta#n") com os esforços dele (ELU).
+    `restricao`: filtro de arranjos da uniformização entre lances (`DadosPilar.restricao`, U.10b2n)."""
     from estructo.modelo import pavimento_tipo as pt
     from estructo.pilares.calculadora import DadosPilar, dimensionar_lance
     from estructo.pilares.calculadora import lance_e_esforcos as _secao
@@ -119,7 +120,7 @@ def dimensionar_lance_do_modelo(edificio, pilar, lance_id: str, esforcos: list[E
                    comprimento=comprimento,
                    le_x=beta * comprimento, le_y=beta * comprimento, fck=fck,
                    cobrimento=cobrimento if cobrimento is not None else cobrimento_do_pilar(edificio, pilar),
-                   estribo_mm=None, metodo=metodo, opcoes=opcoes or OpcoesPilar())
+                   estribo_mm=None, metodo=metodo, opcoes=opcoes or OpcoesPilar(), restricao=restricao)
     secao = _secao(d)[0].secao                                    # a seção da calculadora, centroide na origem
     rotacao = math.degrees(pilar.angulo) + giro
     la = LancePilar(lance_id, comprimento, cota_base, d.le_x, d.le_y, secao)
@@ -129,20 +130,32 @@ def dimensionar_lance_do_modelo(edificio, pilar, lance_id: str, esforcos: list[E
 def dimensionar_pilares(edificio, esforcos: list[EsforcoPilar], *, opcoes=None,
                         metodo: str = METODO_CURVATURA) -> dict:
     """{(id do pilar, lance): ResultadoPilar ou a exceção} de todos os lances com esforços de ELU. `opcoes`:
-    `OpcoesPilar` para todos, ou uma função (pilar, id da planta) → `OpcoesPilar` (critérios por elemento)."""
+    `OpcoesPilar` para todos, ou uma função (pilar, id da planta) → `OpcoesPilar` (critérios por elemento).
+    U.10b2n: depois do lance a lance, a uniformização entre os lances de cada pilar (`uniformizacao.uniformizar`, de
+    cima para baixo pela cota da base), com os critérios do lance de baixo de cada par (D-228)."""
+    from estructo.pilares.uniformizacao import uniformizar
     pilares = {p.id: p for p in edificio.pilares}
     por: dict = {}
     for e in esforcos:
         if e.pilar in pilares:
             por.setdefault((e.pilar, e.lance), []).append(e)
-    saida = {}
-    for (pid, lance_id), es in sorted(por.items()):
+
+    def opcoes_de(pid, lance_id):
+        return (opcoes(pilares[pid], lance_id.partition("#")[0]) if callable(opcoes) else opcoes) or OpcoesPilar()
+
+    def dimensionar(pid, lance_id, restricao=None):
         try:
-            o = opcoes(pilares[pid], lance_id.partition("#")[0]) if callable(opcoes) else opcoes
-            saida[(pid, lance_id)] = dimensionar_lance_do_modelo(edificio, pilares[pid], lance_id, es,
-                                                                 opcoes=o, metodo=metodo)
+            return dimensionar_lance_do_modelo(edificio, pilares[pid], lance_id, por[(pid, lance_id)],
+                                               opcoes=opcoes_de(pid, lance_id), metodo=metodo, restricao=restricao)
         except ValueError as exc:                                 # SemArranjo, EsbeltezExcessiva, dimensões, forma
-            saida[(pid, lance_id)] = exc
+            return exc
+    saida = {k: dimensionar(*k) for k in sorted(por)}
+    cota = {k: min((e.cota for e in es if e.estacao == "base"), default=0.0) for k, es in por.items()}
+    for pid in {k[0] for k in por}:
+        lances = sorted(((k, saida[k]) for k in por if k[0] == pid), key=lambda kr: -cota[kr[0]])
+        if len(lances) > 1:
+            saida.update(uniformizar(lances, lambda k: opcoes_de(*k).criterio_lances(),
+                                     lambda k, aceita: dimensionar(*k, restricao=aceita)))
     return saida
 
 

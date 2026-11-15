@@ -1283,7 +1283,10 @@ Começa com esforços digitados. Dúvidas D-220 a D-239 e D-300 a D-319. Exemplo
       2 testes)
     - [x] U.10b2m Circular e aba da direita da U na tela da calculadora (diâmetro no campo b; espessura e altura da
       aba da direita, 0 = igual à da esquerda; 2 testes; capturas `u-10b2m-*.png`)
-    - [ ] U.10b2 Pilar-parede e arranjos não simétricos; uniformização entre lances e bitolas do escritório (D-228);
+    - [x] U.10b2n Uniformização entre lances (D-228): regra do Eng. Rodrigo (lance de cima nunca com bitola maior nem
+      mais barras) e os três modos do K39 do TQS com a porcentagem admissível, nos critérios de pilares
+      (`pilares/uniformizacao.py`; filtro de arranjo nas buscas; 7 testes à mão)
+    - [ ] U.10b2 Pilar-parede e arranjos não simétricos;
       poligonal e perfil no modelo; lance com duas estações intermediárias; cache da lei M-1/r na busca;
       lâminas como no TQS se o CT-D6 mostrar diferença
   - [x] U.10c Cortante e torção (17.4, 17.5), estribos e grampos (18.4.3, 18.2.4)
@@ -1415,9 +1418,13 @@ importados até o G06 (D-282), desenho pelo padrão TQS do app e aceite contra o
 - [x] V.6c3b Armação: espaço do As′, dos porta-estribos e das dobradas de suspensão no arranjo da cobertura, da
   fissuração e no corte (`BarraViga.papel`, `arranjo_misto`, principais nas posições de menor d); As′ até o cobrimento
   no apoio extremo no lugar do porta-estribos (5 testes)
-- [ ] V.6c3c Armação: barras dobradas da cortante junto aos apoios (D47 do VigaCalc, `cortante.barras_dobradas`),
-  opção dos critérios
-- [ ] V.6c4 Armação: furos na viga (13.2.5): dispensa de verificação, avisos e reforço em volta
+- [x] V.6c3c Armação: barras dobradas da cortante junto aos apoios (D47 do VigaCalc, `cortante.barras_dobradas`),
+  opção `ParametrosViga.dobradas` (desligada; vai à tela de critérios na V.9); corte e desenho dos planos na V.7
+- [x] V.6c4a Furos na viga: condições de 13.2.5.1 (com a alínea b da Emenda 1), dispensa da verificação, avisos e
+  VIG-09 na Central para o furo perto da face
+- [ ] V.6c4b Furos na viga: os que não dispensam, armadura pelo modelo de dois banzos (D67 do VigaCalc) e reforço em
+  volta (barras horizontais e estribos verticais, sem 45°); conferir de novo a alínea d) contra as barras e camadas da
+  armação (na V.6c4a, estimada com duas camadas de `phi_long`)
 - [ ] V.7 Documento da viga: elevação, barras rebatidas, estribos, cortes, forma do estribo, tabela e resumo; captura
 - [ ] V.8 Aplicação «Viga» no editor, aberta pelo duplo clique na viga não protendida; edição com reverificação,
   reconciliação, Verificar e cadeado (DOC-17, DOC-22), miniatura na árvore (DOC-15)

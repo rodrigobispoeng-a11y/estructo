@@ -30,6 +30,15 @@ class OpcoesPilar:
     bitolas_estribo: tuple[float, ...] = (5.0, 6.3, 8.0, 10.0)
     passo_estribo: float = 10.0          # mm
     saltos_canto: int = 0                # U.10b2b: cantos até n bitolas acima das intermediárias (0 = bitola única)
+    # U.10b2n (D-228): uniformização entre lances (`pilares.uniformizacao`)
+    lance_superior_nao_excede: bool = True
+    selecao_bitolas_lances: str = "Por lance"
+    porcentagem_lances: float = 10.0     # %
+
+    def criterio_lances(self):
+        """`uniformizacao.CriterioLances` destas opções."""
+        from estructo.pilares.uniformizacao import CriterioLances
+        return CriterioLances(self.selecao_bitolas_lances, self.porcentagem_lances, self.lance_superior_nao_excede)
 
     def kw_lance(self) -> dict:
         """Argumentos de `secoes_lance.analisar_lance_pilar_padrao`."""
@@ -73,4 +82,7 @@ def opcoes_dos_criterios(sobrescritas=(), norma: str = NORMA_PADRAO, **escopo) -
         bitolas=bitolas,
         bitolas_estribo=estribos,
         passo_estribo=v("pilares_passo_espacamento_estribos") * 1000.0,
-        saltos_canto=int(round(v("pilares_bitolas_mistas_saltos"))))
+        saltos_canto=int(round(v("pilares_bitolas_mistas_saltos"))),
+        lance_superior_nao_excede=v("pilares_lance_superior_nao_excede"),
+        selecao_bitolas_lances=v("pilares_selecao_bitolas_lances"),
+        porcentagem_lances=v("pilares_porcentagem_admissivel_lances"))

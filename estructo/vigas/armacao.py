@@ -252,6 +252,56 @@ class DobradaViga:
                 round(self.reto_sup))
 
 
+@dataclass(frozen=True)
+class DobradaCortante:
+    """V.6c3c: um plano de barras dobradas da cortante (D47 do VigaCalc, `armacao.Dobrada`): trecho reto de cima
+    voltado para o apoio, inclinado de α e trecho reto de baixo voltado para o vão. s em m; y e trechos em cm."""
+    qtd: int
+    phi: float                        # mm
+    alpha: float                      # graus
+    s_sup: float                      # m, dobra de cima
+    s_inf: float                      # m, dobra de baixo
+    y_sup: float                      # cm, da face inferior
+    y_inf: float
+    reto_sup: float                   # cm, para o lado do apoio
+    reto_inf: float                   # cm, para o lado do vão
+    gancho_sup: float = 0.0           # cm, perna a 90° na ponta de cima (0 = sem)
+    apoio: str = ""
+
+    @property
+    def sentido(self) -> int:
+        """+1 com o vão à direita (apoio à esquerda); −1 ao contrário."""
+        return 1 if self.s_inf >= self.s_sup else -1
+
+    @property
+    def inclinado(self) -> float:
+        return (self.y_sup - self.y_inf) / math.sin(math.radians(self.alpha))
+
+    @property
+    def comprimento(self) -> int:
+        return math.ceil(self.reto_sup + self.inclinado + self.reto_inf + self.gancho_sup - 1e-6)
+
+    @property
+    def s0(self) -> float:
+        return min(p[0] for p in self.pontos())
+
+    @property
+    def s1(self) -> float:
+        return max(p[0] for p in self.pontos())
+
+    def pontos(self) -> list[tuple[float, float]]:
+        """Polilinha do eixo (s em m, y em cm), da ponta de cima à de baixo."""
+        k = self.sentido
+        ponta = self.s_sup - k * self.reto_sup / CM
+        pts = [(ponta, self.y_sup - self.gancho_sup)] if self.gancho_sup else []
+        return pts + [(ponta, self.y_sup), (self.s_sup, self.y_sup), (self.s_inf, self.y_inf),
+                      (self.s_inf + k * self.reto_inf / CM, self.y_inf)]
+
+    def forma(self) -> tuple:
+        return ("dobrada cortante", self.phi, self.comprimento, round(self.reto_sup), round(self.inclinado),
+                round(self.reto_inf), round(self.gancho_sup))
+
+
 @dataclass
 class ArmacaoViga:
     viga: str
@@ -264,6 +314,7 @@ class ArmacaoViga:
     aco_estribo: str
     marcas: dict[int, int] = field(default_factory=dict)          # id(peça) → N
     dobradas: list[DobradaViga] = field(default_factory=list)     # V.6c3a: barras dobradas de suspensão
+    dobradas_cortante: list[DobradaCortante] = field(default_factory=list)     # V.6c3c
 
     def numerar(self) -> None:
         """N1, N2, ...: em cima, embaixo (da esquerda para a direita), barras dobradas, estribos e pele; peças da
@@ -274,7 +325,7 @@ class ArmacaoViga:
         for b in sorted(self.barras, key=lambda b: (ordem[b.face], b.s0)):
             if b.face != PELE:
                 self.marcas[id(b)] = numeros.setdefault(b.forma(), len(numeros) + 1)
-        for d in sorted(self.dobradas, key=lambda d: d.s0):
+        for d in sorted([*self.dobradas_cortante, *self.dobradas], key=lambda d: d.s0):
             self.marcas[id(d)] = numeros.setdefault(d.forma(), len(numeros) + 1)
         for e in sorted(self.estribos, key=lambda e: e.s0):
             self.marcas[id(e)] = numeros.setdefault(e.forma(), len(numeros) + 1)
@@ -292,7 +343,7 @@ class ArmacaoViga:
         for b in self.barras:
             linha = por.setdefault(self.marca(b), [self.aco, b.phi, 0, b.comprimento, face[b.face]])
             linha[2] += b.qtd
-        for d in self.dobradas:
+        for d in [*self.dobradas_cortante, *self.dobradas]:
             linha = por.setdefault(self.marca(d), [self.aco, d.phi, 0, d.comprimento, ""])
             linha[2] += d.qtd
         for e in self.estribos:
@@ -793,11 +844,68 @@ def armar_viga(res: ResultadoViga, par: ParametrosArmacao = ParametrosArmacao())
         if est.ramos > 2 and v is vaos[0]:
             avisos.append(f"Estribos de {est.ramos} ramos: o quadro conta {por_pos} estribos fechados por posição.")
 
+    dob_cortante = _planos_no_desenho(res, ini, fim, avisos, comprimentos)
+
     aco_est = par.aco_estribo or ("50A" if phit in ferros.BITOLAS["50A"] else "60A")
     arm = ArmacaoViga(ent.nome or ent.viga_id, barras, estribos, ancoragens, comprimentos, avisos,
-                      ACO_TABELA[pv.fyk], aco_est)
+                      ACO_TABELA[pv.fyk], aco_est, dobradas_cortante=dob_cortante)
     arm.numerar()
     return arm
+
+
+def _planos_no_desenho(res: ResultadoViga, ini: float, fim: float, avisos: list, comprimentos: list
+                       ) -> list[DobradaCortante]:
+    """V.6c3c: as peças dos planos de barras dobradas da cortante (`TrechoCortante.planos`, D47 do VigaCalc,
+    `dobradas_no_desenho`): o meio do trecho inclinado do plano i a (i + 1/2)·s da face, a dobra de cima do lado do
+    apoio, nas camadas de cima e de baixo (c + φt + φ/2). Trechos retos com o ℓb básico (9.4.2.4) com a aderência da
+    posição (9.3.1), a favor da segurança (As,calc/As,ef = 1). Na ponta da viga, o reto de cima que não cabe termina
+    em gancho a 90° de perna mínima (9.4.2.3), e o próprio trecho reto tem de chegar a ℓb,nec (18.3.3.3.1): α = 0,7
+    só com cobrimento lateral c + φt ≥ 3φ (9.4.2.5), senão α = 1; a perna do gancho não conta. Se não chega, aviso.
+    """
+    pv = res.parametros
+    h = res.entrada.h * CM
+    saida = []
+    for t in res.cortante:
+        dob = t.dobradas
+        if dob is None or not t.planos:
+            continue
+        y_inf = pv.cobrimento * CM + pv.phi_estribo / 10.0 + dob.phi / 20.0
+        y_sup = h - y_inf
+        z = y_sup - y_inf
+        delta = z / math.tan(math.radians(dob.alpha)) / CM                  # m, projeção do inclinado
+        lb_sup = lb_cm(pv.fck, dob.phi, pv.fyk, boa_aderencia(y_sup, h), pv.crit)
+        lb_inf = lb_cm(pv.fck, dob.phi, pv.fyk, boa_aderencia(y_inf, h), pv.crit)
+        lateral = pv.cobrimento * CM + pv.phi_estribo / 10.0                  # cm, cobrimento no plano normal
+        alfa = 0.7 if lateral >= 3.0 * dob.phi / 10.0 - 1e-9 else 1.0          # 9.4.2.5
+        nec_gancho = max(alfa * lb_sup, 0.3 * lb_sup, 10.0 * dob.phi / 10.0, 10.0)
+        rotulo_alfa = ("α = 0,7 com gancho" if alfa < 1.0 else
+                       f"α = 1: cobrimento lateral {_n(lateral, 1)} cm < 3φ = {_n(3.0 * dob.phi / 10.0, 2)} cm")
+        vao = next(v for v in res.entrada.vaos if v.indice == t.vao)
+        for p in t.planos:
+            face = vao.s0 if p.lado == 1 else vao.s1
+            for i in range(p.planos):
+                xc = face + p.lado * (i + 0.5) * dob.s / CM
+                s_sup, s_inf = xc - p.lado * delta / 2.0, xc + p.lado * delta / 2.0
+                disp = (s_sup - ini) * CM if p.lado == 1 else (fim - s_sup) * CM
+                reto_sup, gancho = lb_sup, 0.0
+                if disp < lb_sup - 1e-6:
+                    reto_sup = max(math.floor(disp + 1e-6), 0)
+                    gancho = min(perna_minima(dob.phi, pv.fyk), math.floor(z))
+                    if reto_sup < nec_gancho - 1e-6:
+                        avisos.append(f"Barras dobradas junto a {p.apoio}: o plano {i + 1} tem {_n(reto_sup, 0)} cm "
+                                      f"retos até a ponta, menos que ℓb,nec = {_n(nec_gancho, 1)} cm "
+                                      f"({rotulo_alfa}; 18.3.3.3.1, 9.4.2.5); use barras mais finas "
+                                      "ou desligue as dobradas.")
+                disp_inf = (fim - s_inf) * CM if p.lado == 1 else (s_inf - ini) * CM
+                reto_inf = min(lb_inf, max(math.floor(disp_inf + 1e-6), 0))
+                saida.append(DobradaCortante(dob.n, dob.phi, dob.alpha, s_sup, s_inf, y_sup, y_inf, reto_sup,
+                                             reto_inf, gancho, p.apoio))
+            if p.planos:
+                comprimentos.append((f"{p.planos} planos de {dob.n} Ø{_b(dob.phi)} dobradas junto a {p.apoio}",
+                                     f"a cada {_n(dob.s, 1)} cm, até {_n(p.alcance, 2)} m da face",
+                                     f"Vsb aproveitado {_n(dob.vsb_util, 1)} kN (≤ 60 % de Vsw, 17.4.1.1.3); "
+                                     f"estribos e concreto resistem {_n(p.v_estribos, 1)} kN além dos planos"))
+    return saida
 
 
 # ---------------------------------------------------------------- V.6c1: suspensão (D-293)
@@ -1048,6 +1156,6 @@ def _n(v: float, casas: int = 2) -> str:
     return f"{v:.{casas}f}".replace(".", ",")
 
 
-__all__ = ["Ancoragem", "ArmacaoViga", "BarraViga", "CargaIndireta", "CorteSecao", "DobradaViga", "EstriboViga",
+__all__ = ["Ancoragem", "ArmacaoViga", "BarraViga", "CargaIndireta", "CorteSecao", "DobradaCortante", "DobradaViga", "EstriboViga",
            "ParametrosArmacao", "ancoragem", "armar_viga", "boa_aderencia", "capacidade", "cobertura", "cortes",
            "descobertos", "gancho_estribo", "perna_minima", "suspender", "tabela"]

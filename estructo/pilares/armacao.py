@@ -208,7 +208,8 @@ def _comprimento_estribo_cm(largura: float, altura: float, bitola_mm: float, aco
 def _comprimento_estribo_circular_cm(diametro_externo: float, bitola_mm: float, aco_ferro: str) -> int:
     """Estribo circular de diâmetro externo `diametro_externo` (m): círculo no eixo π·(D − φt), pontas sobrepostas
     `SOBREPOSICAO_ESTRIBO_CIRCULAR_CM` e um gancho de 135° em cada ponta, com o mesmo comprimento que os ganchos do
-    grampo (9.4.6.1; o que o grampo tem a mais que o trecho reto no eixo)."""
+    grampo (9.4.6.1; o que o grampo tem a mais que o trecho reto no eixo, inclusive os 2,41 cm da convenção de
+    medidas externas do grampo: cerca de 2,4 cm a mais no estribo medido no eixo, a favor da segurança)."""
     from estructo.desenho import barra as br
     from estructo.desenho import tipos_ferro as tf
     ref = 0.20

@@ -20,10 +20,10 @@ com as regras do U.13a (`armacao.armar_pilar`). Sem Qt; m, kN, mm nas bitolas.
   como tracionados (CONSERVADOR);
 - fck da armação: o menor dos lances (o traspasse cresce com o fck menor: CONSERVADOR); cobrimento da ocorrência de cada
   lance (`dimensionamento.cobrimento_do_pilar`), o mesmo em todos.
-Pilar circular (U.13e3c1): D = b da ocorrência, `forma="circular"`, sem arranjo por face.
-Ficam recusados (`ArmacaoNaoCoberta`, com o motivo): lance sem dimensionamento (a exceção dele), forma que não é
-retangular nem circular, bitolas mistas nos cantos, lances que não se encadeiam (lance do meio sem esforços) e mudança de seção
-entre lances (U.13e).
+Pilar circular (U.13e3c1): D = b da ocorrência, `forma="circular"`, sem arranjo por face ((0, 0) no
+`arranjos_do_modelo`).
+Ficam recusados (`ArmacaoNaoCoberta`, com o motivo): lance sem dimensionamento (a exceção dele), forma em L, em U ou
+outra (U.13e3), bitolas mistas nos cantos e lances que não se encadeiam (lance do meio sem esforços).
 """
 from __future__ import annotations
 
@@ -96,6 +96,8 @@ def arranjos_do_modelo(edificio, pilar, resultados: dict, esforcos) -> list[tupl
     `aplicacoes.pilar_desenho.documento` pede. Valida os lances como `lances_de_armacao`."""
     lances_de_armacao(edificio, pilar, resultados, esforcos)
     cotas = _cotas(esforcos, pilar.id)
+    if pilar.forma == "Circular":         # barras no círculo, sem arranjo por face (U.13e3c1)
+        return [(0, 0)] * len(_chaves(pilar, resultados, cotas))
     return [(resultados[k].escolha.arranjo.nx, resultados[k].escolha.arranjo.ny)
             for k in _chaves(pilar, resultados, cotas)]
 

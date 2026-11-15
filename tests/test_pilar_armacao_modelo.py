@@ -171,6 +171,13 @@ def test_pilar_circular_do_modelo():
     arm = am.armar_pilar_do_modelo(ed, p, res, es, prolongamento_topo=0.80)
     assert {x.medidas_cm for x in arm.posicoes if x.tipo == "estribo"} == {(25.0,)}
     assert not any(x.tipo == "grampo" for x in arm.posicoes) and arm.pendencias == ()
+    # o caminho da prancha (achado da revisão: o `ArranjoCircular` não tem nx/ny): arranjos (0, 0) e o desenho sai
+    assert am.arranjos_do_modelo(ed, p, res, es) == [(0, 0), (0, 0)]
+    from estructo.aplicacoes import pilar_desenho as pdz
+    from estructo.aplicacoes import pilares_do_modelo as pm
+    lances, arranjos, base, cob, arm = pm.armar_dimensionado(ed, p, res, es)
+    doc = pdz.documento(p.nome, lances, arm, arranjos=arranjos, nivel_base=base, cobrimento=cob)
+    assert sum(o.ferro is not None and o.ferro.tipo == "estribo" for o in doc.objetos) == 2
 
 
 @pytest.mark.lento

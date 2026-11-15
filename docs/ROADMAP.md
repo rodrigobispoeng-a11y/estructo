@@ -1251,6 +1251,7 @@ Dúvidas D-200 a D-219.
       continua o modelo do escritório até o Eng. Rodrigo decidir
     - [x] Q.9a2 `folgas_3d`: folga ah no canto da superior x e maior bitola da direção (malha e faixas) nas folgas
       (revisão do 3D, D-384)
+    - [x] Q.9a3 `folgas_3d`: superior x depois da dobra da superior y recuada (2b) e faixa nos vãos da malha (5)
   - [x] Q.9b Desenho do detalhe (planta, cortes A-A e B-B, dobras, chamadas) com as peças da Fase P, nos níveis das
     camadas do modelo (`aplicacoes/bloco_desenho.py`); formato de texto do escritório nos ferros (ponto decimal,
     chamada completa, grupos "2x3" pelo campo `Ferro.grupos`); sem tabela no detalhe (tabela geral da folha); captura

@@ -718,6 +718,7 @@ dos apps da família como referência de aceite. Só DXF até o ADR da bibliotec
       - [x] P.4e3c3 Verticais do muro no espaçamento do U de cima com meio passo (D-387)
       - [x] P.4e3d Pilar da prancha de pilares em 3D (`colocacao.barras_pilar`, dados da armação no documento):
         lances, arranque, estribos e grampos; o detector acusa as emendas no mesmo eixo (D-388)
+      - [x] P.4e3d3 Pilar: o engarrafamento da armação (U.13e3b) no 3D, com os estribos a mais na dobra
       - [ ] P.4e3d2 Viga (elevação e seções) e laje (planta), quando os detalhes deles vierem da aplicação
   - [x] P.4f Engarrafamento proposto nas emendas de pilares (`propostas._engarrafar`): a barra de baixo desvia 1:6
     para dentro e encosta na de cima, emenda por contato declarada (D-389)
@@ -1517,8 +1518,10 @@ Começa com esforços digitados. Dúvidas D-220 a D-239 e D-300 a D-319. Exemplo
     (D-312; 2 testes; `docs/capturas/U.13e3b-engarrafamento.png`)
   - [x] U.13e3c1 Pilar circular: estribo circular com sobreposição de 15 cm e ganchos de 135°, sem grampos (D-314),
     seção circular na prancha, pilar circular do modelo (4 testes; `docs/capturas/U.13e3c1-pilar-circular.png`)
-  - [ ] U.13e3b2 Engarrafamento: barra dobrada terminando encostada na de cima ((φ1 + φ2)/2) e grampos fora da faixa
-    da rampa, com estribos no lugar (colisões apontadas pela colocação 3D, D-388)
+  - [x] U.13e3b2a Engarrafamento: barra dobrada terminando encostada na de cima ((φ1 + φ2)/2, na diagonal) (colisão
+    apontada pela colocação 3D, D-388; D-312)
+  - [ ] U.13e3b2b Engarrafamento: grampos fora da faixa da rampa, com estribos no lugar (colisões dos grampos apontadas
+    pela colocação 3D, D-388)
   - [ ] U.13e3 L e U,
     estribos suplementares fechados no lugar dos grampos (opção), bitola de canto diferente, arranque com junção ao
     primeiro lance (critério do TQS)

@@ -20,9 +20,17 @@ import numpy as np
 from scipy.optimize import brentq
 
 from estructo.concreto.secao.geometria import SecaoConcreto
-from estructo.concreto.secao.integracao import PlanoDeformacao, esforcos
+from estructo.concreto.secao.integracao import PlanoDeformacao, resultantes
 
 EPS_SU = 10e-3          # alongamento último convencional do aço (17.2.2, pivô A)
+
+
+@dataclass(frozen=True)
+class _R:
+    """(N, Mx, My) resistentes de um plano (`integracao.resultantes`)."""
+    n: float
+    mx: float
+    my: float
 
 
 @dataclass(frozen=True)
@@ -107,7 +115,7 @@ class PontoRuina:
 
 
 def _ponto(secao, theta, t) -> PontoRuina:
-    r = esforcos(secao, plano_de_ruina(secao, theta, t))
+    r = _R(*resultantes(secao, plano_de_ruina(secao, theta, t)))
     return PontoRuina(theta, t, r.n, r.mx, r.my, dominio(secao, theta, t))
 
 
@@ -116,7 +124,7 @@ def superficie_interacao(secao: SecaoConcreto, n_theta: int = 72, n_t: int = 61)
     out = np.empty((n_theta, n_t, 3))
     for i, th in enumerate(np.linspace(0.0, 2.0 * math.pi, n_theta, endpoint=False)):
         for j, t in enumerate(np.linspace(0.0, 3.0, n_t)):
-            r = esforcos(secao, plano_de_ruina(secao, th, t))
+            r = _R(*resultantes(secao, plano_de_ruina(secao, th, t)))
             out[i, j] = (r.n, r.mx, r.my)
     return out
 
@@ -125,7 +133,7 @@ def limites_normal(secao: SecaoConcreto) -> tuple[float, float]:
     """(N mínimo, N máximo) resistentes: tração uniforme de 10‰ e compressão uniforme εc2 (t = 0 e t = 3).
     HIPÓTESE CONSERVADORA: com armadura assimétrica, N(t) no pivô C pode ter pico antes de t = 3 (até ~1 % acima
     de N(3) nos casos conferidos); esse excesso é desprezado aqui e nas curvas (D-224)."""
-    return (esforcos(secao, plano_de_ruina(secao, 0.0, 0.0)).n, esforcos(secao, plano_de_ruina(secao, 0.0, 3.0)).n)
+    return (resultantes(secao, plano_de_ruina(secao, 0.0, 0.0))[0], resultantes(secao, plano_de_ruina(secao, 0.0, 3.0))[0])
 
 
 def _t_para_normal(secao: SecaoConcreto, theta: float, n_alvo: float, amostras: int = 13) -> float | None:
@@ -136,7 +144,7 @@ def _t_para_normal(secao: SecaoConcreto, theta: float, n_alvo: float, amostras: 
 
     def n_em(k):
         if ns[k] is None:
-            ns[k] = esforcos(secao, plano_de_ruina(secao, theta, float(ts[k]))).n - n_alvo
+            ns[k] = resultantes(secao, plano_de_ruina(secao, theta, float(ts[k])))[0] - n_alvo
         return ns[k]
 
     if abs(n_em(amostras - 1)) < 1e-9:
@@ -145,7 +153,7 @@ def _t_para_normal(secao: SecaoConcreto, theta: float, n_alvo: float, amostras: 
         if n_em(k - 1) * n_em(k) <= 0.0:
             if ns[k - 1] == 0.0:
                 return float(ts[k - 1])
-            return brentq(lambda t: esforcos(secao, plano_de_ruina(secao, theta, t)).n - n_alvo,
+            return brentq(lambda t: resultantes(secao, plano_de_ruina(secao, theta, t))[0] - n_alvo,
                           ts[k - 1], ts[k], xtol=1e-12)
     return None
 
@@ -178,7 +186,7 @@ def _varredura(secao: SecaoConcreto, n: float, n_theta: int = 24):
         t = _t_para_normal(secao, float(th), n)
         if t is None:
             raise ForaDaCurva("N fora dos limites resistentes em alguma direção")
-        r = esforcos(secao, plano_de_ruina(secao, float(th), t))
+        r = _R(*resultantes(secao, plano_de_ruina(secao, float(th), t)))
         ms.append((r.mx, r.my))
     return ths, np.array(ms)
 
@@ -193,7 +201,7 @@ def _theta_para_direcao(secao: SecaoConcreto, n: float, beta: float, centro: tup
 
     def dif(th):
         t = _t_para_normal(secao, th, n)
-        r = esforcos(secao, plano_de_ruina(secao, th, t))
+        r = _R(*resultantes(secao, plano_de_ruina(secao, th, t)))
         return math.remainder(_direcao(r.mx - cmx, r.my - cmy) - beta, 2.0 * math.pi)
 
     giro = sum(math.remainder(ang[k + 1] - ang[k], 2.0 * math.pi) for k in range(m))
@@ -225,7 +233,7 @@ def _razao_ao_contorno(secao: SecaoConcreto, n: float, mx: float, my: float) -> 
         th, t = _theta_para_direcao(secao, n, _direcao(mx - c[0], my - c[1]), centro=(c[0], c[1]), varredura=v)
     except ForaDaCurva:                          # curva degenerada junto de N máximo: tratado como fora (conservador)
         return math.inf
-    r = esforcos(secao, plano_de_ruina(secao, th, t))
+    r = _R(*resultantes(secao, plano_de_ruina(secao, th, t)))
     return dm / math.hypot(r.mx - c[0], r.my - c[1])
 
 
@@ -288,7 +296,7 @@ def aproveitamentos_n_constante(secao: SecaoConcreto, n: float, momentos) -> lis
         if m == 0.0:
             out.append(0.0)
             continue
-        r = esforcos(secao, plano_de_ruina(secao, th, t))
+        r = _R(*resultantes(secao, plano_de_ruina(secao, th, t)))
         out.append(m / math.hypot(r.mx, r.my))
     return out
 

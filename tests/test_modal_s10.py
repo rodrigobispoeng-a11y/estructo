@@ -175,3 +175,22 @@ def test_grelha_com_laje():
     esparsa = ss.modos_snapshot(s, "PP", 4, denso_ate=0)
     assert esparsa.metodo == "esparso"
     assert esparsa.frequencias == pytest.approx(densa.frequencias, rel=1e-7)
+
+
+def test_massa_so_do_peso():
+    """Carga horizontal não vira massa: q = (5, 0, −10) dá a mesma frequência e a mesma massa que (0, 0, −10)."""
+    p = _viga()
+    p.gl_ativos = {k: (True, False, True, True, True, False) for k in range(9)}      # UX ativo para a carga axial
+    p.restricoes[0] = (True, False, True, True, False, False)
+    for el in p.elementos:
+        el.q = (5.0, 0.0, -W)
+    r = nu.modos(p, 1)
+    assert r.frequencias[0] == pytest.approx(F1, rel=1e-4)
+    assert r.massa == pytest.approx(M_LIN * L, rel=1e-12)
+
+
+def test_sem_carga_avisa():
+    from test_solver_snapshot import _grelha_v1
+    s = _grelha_v1()
+    r = ss.modos_snapshot(s, "Variável", 2)
+    assert r.frequencias == () and "S10-SEM-MASSA" in {d.codigo for d in r.avisos}

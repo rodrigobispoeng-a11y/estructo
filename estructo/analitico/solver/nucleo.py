@@ -23,11 +23,13 @@
 - S.7b0 (ADR-0012): cascas planas de 4 nós (`casca.Casca`) entram na mesma montagem, com a pressão como carga nodal
   equivalente; os esforços por metro saem em `Resultado.cascas`.
 - S.10 (D-292, D-365): modos de vibração pelo problema de autovalores generalizado K·φ = ω²·M·φ (Clough e Penzien,
-  *Dynamics of Structures*, 2.ª ed., cap. 11 e 12). Massa tirada das cargas do problema, m = |F|/g (g = 9,80665 m/s²,
-  `unidades.G_PADRAO`), igual nas três translações: carga distribuída como massa por metro com a matriz consistente
-  das funções de forma do elemento, M = ∫ m·Nᵀ·N dx (Przemieniecki, 1968, 11.3; Gauss de 4 pontos, exata para o
-  produto de cúbicas); carga concentrada na barra como massa no ponto, m·N(a)ᵀ·N(a); carga nodal como massa
-  concentrada no nó. Sem inércia de rotação nem de torção (hipótese, D-365). GL liberados condensados pela mesma
+  *Dynamics of Structures*, 2.ª ed., cap. 11 e 12). Massa tirada do peso das cargas do problema, m = |Fz|/g (só a
+  componente vertical global; g = 9,80665 m/s², `unidades.G_PADRAO`), igual nas três translações: carga distribuída
+  uniforme como massa por metro com a matriz consistente das funções de forma do elemento, M = ∫ m·Nᵀ·N dx
+  (Przemieniecki, 1968, 11.3; Gauss de 4 pontos, exata para o produto de cúbicas); carga concentrada na barra como
+  massa no ponto, m·N(a)ᵀ·N(a) (a carga uniforme parcial chega como 3 forças nos pontos de Gauss, `snapshot._gauss`,
+  e vira 3 massas no ponto: a massa total é exata e a matriz difere da consistente em até 1,5 % nos termos); carga
+  nodal como massa concentrada no nó. Sem inércia de rotação nem de torção (hipótese, D-365). GL liberados condensados pela mesma
   transformação estática da rigidez (redução de Guyan; Cook et al., 4.ª ed., 11.6).
 Unidades do ADR-0001: kN, m, rad, t (= kN·s²/m), s.
 """
@@ -120,7 +122,7 @@ class Resultado:
 class Modos:
     frequencias: tuple[float, ...]             # Hz, crescentes
     formas: list[np.ndarray]                   # por modo, 6 GL globais por nó, normalizadas pela massa (φᵀ·M·φ = 1)
-    massa: float                               # t, soma das massas translacionais (|F|/g) do problema
+    massa: float                               # t, soma de |Fz|/g de todas as cargas, inclusive em nós presos
     metodo: str                                # "denso" ou "esparso"
 
 
@@ -251,17 +253,17 @@ _GAUSS4 = np.polynomial.legendre.leggauss(4)
 
 def massa_local(el: Elemento, d: _Dados) -> np.ndarray:
     """Matriz de massa 12 × 12 nos GL locais das pontas do trecho deformável, já condensada nos GL liberados (Guyan,
-    com a mesma relação estática da rigidez): massa por metro |q|/g com a matriz consistente e massas |f|/g das cargas
+    com a mesma relação estática da rigidez): massa por metro |qz|/g com a matriz consistente e massas |fz|/g das cargas
     concentradas no ponto (ver o cabeçalho)."""
     L = d.L
     m = np.zeros((12, 12))
-    mq = float(np.linalg.norm(el.q)) / G_PADRAO
+    mq = abs(float(el.q[2])) / G_PADRAO
     if mq:
         for s, w in zip(*_GAUSS4):
             n = _forma(L * (s + 1) / 2, L)
             m += mq * w * L / 2 * (n.T @ n)
     for a, f, _mm in el.pontuais:
-        mp = float(np.linalg.norm(f)) / G_PADRAO
+        mp = abs(float(f[2])) / G_PADRAO
         if mp:
             n = _forma(a, L)
             m += mp * (n.T @ n)
@@ -381,10 +383,10 @@ def modos(p: Problema, n_modos: int, denso_ate: int = LIMITE_MODOS) -> Modos:
         linhas.append(np.repeat(d.gl, 12))
         colunas.append(np.tile(d.gl, 12))
         valores.append(mg.ravel())
-        massa += float(np.linalg.norm(el.q)) / G_PADRAO * d.L
-        massa += sum(float(np.linalg.norm(f)) / G_PADRAO for _a, f, _m in el.pontuais)
+        massa += abs(float(el.q[2])) / G_PADRAO * d.L
+        massa += sum(abs(float(f[2])) / G_PADRAO for _a, f, _m in el.pontuais)
     for no, f in p.cargas.items():
-        mn = float(np.linalg.norm(np.asarray(f[:3], float))) / G_PADRAO
+        mn = abs(float(f[2])) / G_PADRAO
         if mn:
             idx = np.arange(6 * no, 6 * no + 3)
             linhas.append(idx)

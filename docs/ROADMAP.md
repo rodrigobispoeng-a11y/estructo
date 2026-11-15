@@ -544,7 +544,7 @@ Nenhuma tela mostra esforço, deslocamento ou reação antes do ADR do solver (G
     eficaz o aterro satura, D-279) e passivo do solo à frente, pelo motor do MuroCalc (`empuxo_muro.perfil`,
     `estabilidade_muro.faixa_da_base` e `passivo`); 5 testes com oráculo à mão
 - [x] S.10 Análise modal da grelha (pedido da frente de vigas de 15/11/2026, vibração do 23.3, D-292): `nucleo.modos`
-  (K·φ = ω²·M·φ, massa consistente das cargas, m = |F|/g), `snapshot.modos_snapshot` e
+  (K·φ = ω²·M·φ, massa consistente das cargas, m = |Fz|/g), `snapshot.modos_snapshot` e
   `modal.modos_da_combinacao` (massa da combinação frequente, 11.8.3.1); hipóteses na D-365
 - [x] S.9 Avisos da Análise na Central de avisos e erros (P.13, regra do Eng. Rodrigo de 13/11/2026):
   `analitico.central.avisos_de_analise` converte os diagnósticos do gerador, da checagem e do solver (ANA- + código de

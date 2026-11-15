@@ -2,7 +2,7 @@
 23.3; D-292). Sem Qt; kN, m, t, s.
 
 - A combinação (S.4a) vira um caso único do snapshot, como na grelha não linear (`els_grelha`): as cargas de cada caso
-  multiplicadas pelo fator da combinação. A massa vem dessas cargas, m = |F|/g (`nucleo.modos`).
+  multiplicadas pelo fator da combinação. A massa vem dessas cargas, m = |Fz|/g, o peso (`nucleo.modos`).
 - Rigidez: a do conjunto dos casos da combinação. Para os modos com a rigidez fissurada de Branson (S.4c), chame
   `snapshot.modos_snapshot(resultado.snapshot, combinacao.nome, n)` com o snapshot devolvido por `els_grelha.resolver`.
 - A escolha da combinação (frequente, quase permanente) e o limite de frequência do 23.3 ficam com quem verifica a

@@ -381,7 +381,7 @@ ocorrência ganha grelha própria, pela regra do `pavimento_tipo.elementos_da_oc
   do catálogo; a faixa sem cubeta em volta do pilar é maciça. Seção e consumo conferem com a tabela do fabricante
   (`tests/test_grelha_pavplus_s5c.py`). O divisor de torção e a malha que o TQS usa na PavPlus se conferem no CT-D4.
 - **Modos de vibração (S.10, D-365)**: `snapshot.modos_snapshot` e `modal.modos_da_combinacao` resolvem
-  K·φ = ω²·M·φ com a rigidez do conjunto do caso e a massa das cargas (|F|/g; combinação frequente pelo 23.3 da
+  K·φ = ω²·M·φ com a rigidez do conjunto do caso e a massa do peso das cargas (|Fz|/g; combinação frequente pelo 23.3 da
   NBR 6118:2023). As formas saem normalizadas pela massa.
 - **Apoio das vigas e lajes nos pilares**: G7 a G11 (mola de pilar fictício, divisor REDMOL e
   multiplicador de largura LEPMOL),

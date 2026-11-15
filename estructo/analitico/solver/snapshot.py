@@ -604,7 +604,7 @@ class ResultadoModal:
     metodo: str
     frequencias: tuple[float, ...]                         # Hz, crescentes
     formas: tuple[dict[str, tuple[float, ...]], ...]       # por modo: nó → 6 GL globais, normalizadas pela massa
-    massa: float                                           # t, das cargas do caso (|F|/g)
+    massa: float                                           # t, |Fz|/g de todas as cargas do caso
     avisos: tuple = ()
 
 
@@ -613,11 +613,17 @@ def modos_snapshot(snap: ct.AnalysisSnapshot, caso: str, n_modos: int, *, agrega
     """S.10: modos de vibração de um caso do snapshot, com a rigidez do conjunto do caso e a massa das cargas dele
     (`nucleo.modos`). `Bloqueado` como o `resolver_snapshot`; `MecanismoLocalizado` com estrutura hipostática."""
     m = _montar(snap, caso, agregado)
+    if m.problema.cascas:
+        raise Bloqueado([_erro("S10-MODAL-CASCA", "análise modal ainda sem massa de casca (S.10)")])
     try:
         r = nu.modos(m.problema, n_modos, denso_ate)
     except nu.Mecanismo as erro:
         raise MecanismoLocalizado(snap, erro) from erro
+    avisos = tuple(m.avisos)
+    if not r.frequencias:
+        avisos += (ct.Diagnostico("aviso", "S10-SEM-MASSA",
+                                  f"caso {caso}: sem carga vertical nos GL livres, nenhum modo com massa", ""),)
     formas = tuple({n.id: tuple(float(x) for x in f[6 * k:6 * k + 6]) for k, n in enumerate(snap.nos)}
                    for f in r.formas)
-    return ResultadoModal(snap.hash, caso, m.conjunto, r.metodo, r.frequencias, formas, r.massa, m.avisos)
+    return ResultadoModal(snap.hash, caso, m.conjunto, r.metodo, r.frequencias, formas, r.massa, avisos)
 

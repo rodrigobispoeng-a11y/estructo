@@ -37,9 +37,13 @@ def test_retificar_leva_os_vertices_ao_eixo_e_ao_cruzamento(janela_planta):  # n
     assert v4.pontos == [pytest.approx((0.0, 0.0)), pytest.approx((0.0, 10.5))]
     janela.pilha_desfazer.undo()
     assert v4.pontos == [(0.05, 0.0), (0.03, 10.5)]
-    # longe de tudo (20 cm > 10 cm): recusa e nada muda
+    # tolerância de 1 cm: os vértices a 5 e 3 cm de A ficam longe; recusa e nada muda
     with pytest.raises(cm.ComandoRecusado):
         cmd.retificar_vigas(ed, [v4.id], 0.01)
+    # exceção de eixo por ocorrência (H.3): recusa, como o Ajustar face (revisor J.15i)
+    v4.excecoes = {"2": {"pontos": [(0.0, 0.0), (0.0, 10.5)]}}
+    with pytest.raises(cm.ComandoRecusado, match="exceção"):
+        cmd.retificar_vigas(ed, [v4.id], 0.10)
 
 
 def test_mover_face_muda_largura_e_excentricidade(janela_planta):  # noqa: F811

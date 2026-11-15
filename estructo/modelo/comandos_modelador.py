@@ -9,8 +9,8 @@ import math
 from typing import Iterable
 
 from estructo.geometria import poligonos as pg
-from estructo.modelo.comandos import (ComandoRecusado, Diferenca, _lados_da_viga, _soltar_cotas_das_vigas, alterar,
-                                      localizar)
+from estructo.modelo.comandos import (ComandoRecusado, Diferenca, _lados_da_viga, _sem_excecao_de_eixo,
+                                      _soltar_cotas_das_vigas, alterar, localizar)
 
 Ponto = tuple[float, float]
 
@@ -68,6 +68,7 @@ def retificar_vigas(edificio, ids: Iterable[str], tolerancia: float) -> Diferenc
             pav_id, viga = _viga(edificio, ident)
         except ComandoRecusado:
             continue
+        _sem_excecao_de_eixo(viga)          # revisor J.15i: exceção por ocorrência no eixo recusa
         novos = []
         for p in (tuple(map(float, q)) for q in viga.pontos):
             perto = sorted((math.dist(p, projetar_na_reta(p, a, b)), (a, b)) for a, b in eixos)
@@ -121,7 +122,7 @@ def mover_face(edificio, ident: str, ponto_face: Ponto, ponto_destino: Ponto) ->
     if abs(largura - viga.b) <= 1e-9 and abs(exc - viga.excentricidade) <= 1e-9:
         raise ComandoRecusado("a face já está nessa posição")
     alterados = list(alterar(edificio, ident, b=largura, excentricidade=exc).alterados)
-    return Diferenca(f"Mover face de {viga.nome} (b = {largura * 100:.1f} cm)", edificio.id,
+    return Diferenca(f"Mover face de {viga.nome} (b = {f'{largura * 100:.1f}'.replace('.', ',')} cm)", edificio.id,
                      alterados=tuple(alterados))
 
 
@@ -147,6 +148,7 @@ def alternar_articulacao(edificio, ident: str, ponto: Ponto) -> Diferenca:
     viga apoiada em viga, D-30) e engastada (`engaste_inicio`/`engaste_fim`, que o pórtico e a grelha já leem). Ponta
     dentro de pilar recusa: a ligação viga-pilar é rígida e a articulação nela ainda não existe no modelo de análise."""
     pav_id, viga = _viga(edificio, ident)
+    _sem_excecao_de_eixo(viga)
     if len(viga.pontos) < 2:
         raise ComandoRecusado("viga sem eixo")
     ponta = ponta_mais_perto(viga, ponto)
@@ -169,6 +171,7 @@ def ligacao_forcada_com_pilar(edificio, viga_id: str, pilar_id: str, ponto_viga:
     apoiar no pilar pela geometria, que é o que o pórtico e a grelha reconhecem."""
     from estructo import planta as pl
     pav_id, viga = _viga(edificio, viga_id)
+    _sem_excecao_de_eixo(viga)
     tipo, _p, _i, pilar = localizar(edificio, pilar_id)
     if tipo != "Pilar":
         raise ComandoRecusado("o segundo clique precisa ser num pilar")
@@ -277,10 +280,13 @@ def fixar_cota_fundacao(edificio, ids: Iterable[str], cota: float, referencia: s
     return Diferenca(f"Fixar cota de {referencia}: {', '.join(nomes)}", edificio.id, alterados=tuple(alterados))
 
 
-def inserir_estaca(edificio, bloco_id: str, ponto: Ponto) -> Diferenca:
-    """Inserir estacas (D-392, item 6): uma estaca no ponto clicado (planta), dentro do contorno do bloco, com o
-    diâmetro das estacas que ele já tem e sem encostar nelas (distância entre eixos ≥ um diâmetro). O bloco passa a
-    arranjo personalizado (`arranjo` vazio); altura, armadura e verificações são refeitas pelo cálculo do bloco."""
+def inserir_estaca(edificio, bloco_id: str, ponto: Ponto, espacamento_min: float = 3.0,
+                   folga_borda: float = 0.15) -> Diferenca:
+    """Inserir estacas (D-392, item 6): uma estaca no ponto clicado (planta), com o diâmetro D das estacas que o bloco já
+    tem. A cabeça inteira fica dentro do bloco, com o eixo a pelo menos D/2 + folga da borda, e o eixo a pelo menos
+    `espacamento_min` × D dos das outras (os critérios `blocos_folga_borda` e `blocos_espacamento_min_d`, os mesmos da
+    verificação do bloco). O bloco passa a arranjo personalizado (`arranjo` vazio); altura, armadura e verificações
+    são refeitas pelo cálculo do bloco."""
     import copy
     from estructo.fundacoes.blocos.contrato import Estaca
     from estructo.modelo import blocos as bl
@@ -290,11 +296,15 @@ def inserir_estaca(edificio, bloco_id: str, ponto: Ponto) -> Diferenca:
     if not bloco.estacas:
         raise ComandoRecusado(f"{bloco.nome} não tem estaca para dar o diâmetro")
     u, v = bl.para_local(bloco, ponto)
-    if pg.ponto_no_poligono((u, v), bloco.contorno) == pg.FORA:
+    if pg.ponto_no_poligono((u, v), bloco.contorno) != pg.DENTRO:
         raise ComandoRecusado(f"o ponto está fora do contorno de {bloco.nome}")
     d = float(bloco.estacas[0].diametro)
-    if any(math.dist((u, v), (e.x, e.y)) < d - 1e-9 for e in bloco.estacas):
-        raise ComandoRecusado("a estaca encostaria noutra (distância entre eixos menor que um diâmetro)")
+    lados = zip(bloco.contorno, bloco.contorno[1:] + bloco.contorno[:1])
+    if min(pg.distancia_ponto_segmento((u, v), a, b) for a, b in lados) < d / 2 + folga_borda - 1e-9:
+        raise ComandoRecusado(f"a estaca sai do bloco (eixo a menos de D/2 + {folga_borda * 100:.0f} cm da borda)"
+                              .replace(".", ","))
+    if any(math.dist((u, v), (e.x, e.y)) < espacamento_min * d - 1e-9 for e in bloco.estacas):
+        raise ComandoRecusado(f"espaçamento menor que {espacamento_min:g} × D entre eixos de estacas".replace(".", ","))
     usados = {e.id for e in bloco.estacas}
     k = len(bloco.estacas) + 1
     while f"E{k}" in usados:
@@ -307,16 +317,31 @@ def inserir_estaca(edificio, bloco_id: str, ponto: Ponto) -> Diferenca:
 def sapatas_do_sapatacalc(edificio, pavimento_id: str, dados: dict) -> Diferenca:
     """Fundações › Importar de outros programas: o projeto do SapataCalc (JSON do app da família, `schema_version` 4)
     vira uma sapata na planta, sob os pilares do modelo com os mesmos nomes dos pilares do app (`columns[].id`), que
-    precisam nascer nesta planta. Vêm B (x local), L (y local), h e h0 (`footing`; h0 vazio = sapata de altura constante,
-    h0 = h, hipótese conservadora D-392 item 7), o cobrimento, o fck, a profundidade e a tensão admissível (só no modo
-    «Admissível»). Só a base retangular; a trapezoidal recusa. O cálculo continua pelo SapataCalc dentro do Estructo."""
+    precisam nascer nesta planta. Vêm B (x local), L (y local), h, o cobrimento, o fck, a profundidade e a tensão
+    admissível (só no modo «Admissível»). A forma da sapata no SapataCalc (`footing.shape`) é a do perfil: «Retangular»
+    é a reta (h0 = h, por definição do app) e «Trapezoidal» a chanfrada (h0 e folga do arquivo); a base em planta é
+    B × L nas duas. A base do Estructo fica centrada no centroide das seções dos pilares (`sapata_sob_pilares`): sapata
+    do app com os pilares fora do centro dela (excêntrica, de divisa) é recusada, para não entrar em outro lugar
+    (D-392 item 7). O cálculo continua pelo SapataCalc dentro do Estructo."""
     from estructo.modelo.sapatas import sapata_sob_pilares
     sapata_app = dados.get("footing") if isinstance(dados, dict) else None
     colunas = dados.get("columns") if isinstance(dados, dict) else None
     if not isinstance(sapata_app, dict) or not isinstance(colunas, list) or not colunas:
         raise ComandoRecusado("o arquivo não é um projeto do SapataCalc (faltam a sapata ou os pilares)")
-    if sapata_app.get("shape", "Retangular") != "Retangular":
-        raise ComandoRecusado(f"base «{sapata_app.get('shape')}» do SapataCalc: só a retangular é importada")
+    forma = sapata_app.get("shape", "Retangular")
+    if forma not in ("Retangular", "Trapezoidal"):
+        raise ComandoRecusado(f"sapata «{forma}» do SapataCalc: forma desconhecida (Retangular ou Trapezoidal)")
+    try:
+        from estructo.fundacoes.sapatas.sapatacalc.geometry import outline
+        secoes = [outline({"angle": 0.0, **c}) for c in colunas]
+        areas = [abs(pg.area(q)) for q in secoes]
+        cx = sum(pg.centroide(q)[0] * a for q, a in zip(secoes, areas)) / sum(areas)
+        cy = sum(pg.centroide(q)[1] * a for q, a in zip(secoes, areas)) / sum(areas)
+    except (KeyError, TypeError, ValueError, ZeroDivisionError) as erro:
+        raise ComandoRecusado(f"SapataCalc: pilares do arquivo incompletos ({erro})") from None
+    if math.hypot(cx, cy) > 1e-3:
+        raise ComandoRecusado(f"no SapataCalc os pilares estão fora do centro da sapata ({cx:.3f}; {cy:.3f}) m: "
+                              "sapata excêntrica ou de divisa não é importada".replace(".", ","))
     pav = next((p for p in edificio.pavimentos if p.id == pavimento_id), None)
     if pav is None:
         raise ComandoRecusado("planta inexistente")
@@ -327,7 +352,7 @@ def sapatas_do_sapatacalc(edificio, pavimento_id: str, dados: dict) -> Diferenca
     ids = [por_nome[c["id"]].id for c in colunas]
     try:
         b, l, h = (float(sapata_app[k]) for k in ("B", "L", "h"))
-        h0 = float(sapata_app["h0"]) if sapata_app.get("h0") is not None else h
+        h0 = float(sapata_app["h0"]) if forma == "Trapezoidal" else h
         usados = {s.nome for s in pav.sapatas}
         k = len(pav.sapatas) + 1
         while f"S{k}" in usados:
@@ -337,6 +362,8 @@ def sapatas_do_sapatacalc(edificio, pavimento_id: str, dados: dict) -> Diferenca
                                     aba=None, dimensoes=(b, l), altura=h, altura_borda=h0, nome=nome)
     except (KeyError, TypeError, ValueError) as erro:
         raise ComandoRecusado(f"SapataCalc: {erro}") from None
+    if forma == "Trapezoidal" and sapata_app.get("folga") is not None:
+        sapata.folga = float(sapata_app["folga"])
     if sapata_app.get("cover") is not None:
         sapata.cobrimento = float(sapata_app["cover"])
     if sapata_app.get("depth") is not None:
@@ -371,7 +398,7 @@ def _retangulo(a: Ponto, b: Ponto) -> list[Ponto]:
 
 
 def _vazios_fora(laje, regiao: list[Ponto]) -> tuple[list, int]:
-    """Os vazios da nervura cuja pegada não tem área comum com `regiao` (m²; acima de 1 cm × 1 mm), e quantos saem."""
+    """Os vazios da nervura cuja pegada não tem área comum com `regiao` (m²; acima de 1 mm²), e quantos saem."""
     from estructo.modelo.consultas_planta import AREA_MINIMA_INTERFERENCIA, area_comum
     from estructo.modelo.enchimentos import contorno_da_cubeta
     n = laje.nervura
@@ -397,6 +424,10 @@ def inserir_capitel(edificio, laje_id: str, canto_a: Ponto, canto_b: Ponto) -> D
     from estructo.modelo.comandos import Entrada
     capitel = _retangulo(canto_a, canto_b)
     pav_id, laje, depois = _laje_nervurada_com(edificio, laje_id, capitel, "o capitel")
+    from estructo.modelo.consultas_planta import AREA_MINIMA_INTERFERENCIA, area_comum
+    if pg.area(capitel) - area_comum(capitel, laje.contorno) > AREA_MINIMA_INTERFERENCIA or any(
+            len(f) >= 3 and area_comum(capitel, f) > AREA_MINIMA_INTERFERENCIA for f in laje.furos):
+        raise ComandoRecusado(f"o capitel: fica fora da {laje.nome} (laje não convexa ou furo)")
     depois.nervura.vazios, saem = _vazios_fora(laje, capitel)
     depois.nervura.capiteis.append(capitel)
     return Diferenca(f"Capitel em {laje.nome} ({saem} enchimento(s) a menos)", edificio.id,
@@ -490,7 +521,8 @@ def editar_eixos(edificio, mudancas: dict[str, dict]) -> Diferenca:
     estranhos = set(mudancas) - set(atuais)
     if estranhos:
         raise ComandoRecusado(f"eixo {sorted(estranhos)[0]} não existe")
-    novos = {i: (m.get("nome", atuais[i].nome), m.get("pontos", atuais[i].pontos)) for i, m in mudancas.items()}
+    novos = {i: (str(m.get("nome", atuais[i].nome)).strip(), m.get("pontos", atuais[i].pontos))
+             for i, m in mudancas.items()}
     nomes = [novos[x.id][0] if x.id in novos else x.nome for x in edificio.eixos]
     for nome, pontos in novos.values():
         if not isinstance(nome, str) or not nome.strip():

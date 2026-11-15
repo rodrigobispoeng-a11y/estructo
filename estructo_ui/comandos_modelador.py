@@ -286,7 +286,7 @@ class ComandosModelador:
             return False
         self.mostrar_consulta("Interferências das instalações", cq.linhas_interferencias(cq.interferencias_de_instalacoes(e)),
                               "Shafts e furos de laje sobre pilares e vigas, em todas as plantas (área comum acima de "
-                              "1 cm × 1 mm).")
+                              "1 mm²).")
         return True
 
     def regerar(self) -> bool:
@@ -457,7 +457,11 @@ class ComandosModelador:
         if bloco is None:
             self.avisar("Inserir estacas: clique dentro de um bloco sobre estacas")
             return False
-        return self.executar("Inserir estacas", lambda: cmd.inserir_estaca(e, bloco.id, ponto))
+        from estructo import criterios as cr
+        crit = self.j.projeto.criterios if self.j.projeto else ()
+        esp = cr.valor_efetivo("blocos_espacamento_min_d", crit, e.norma, edificio=e.id).valor
+        folga = cr.valor_efetivo("blocos_folga_borda", crit, e.norma, edificio=e.id).valor
+        return self.executar("Inserir estacas", lambda: cmd.inserir_estaca(e, bloco.id, ponto, esp, folga))
 
     def pedir_cota_fundacao(self):
         """Gancho dos testes: (referência, cota) ou None."""
@@ -519,7 +523,8 @@ class ComandosModelador:
             self.avisar("Área e CG: escolha na planta os elementos (pilares, vigas, lajes, fundações)", 6000)
             return False
         self.mostrar_consulta("Área e CG", cq.linhas_area_e_cg(achados),
-                              "Área em planta e centro de gravidade, coordenadas da planta (furos descontados).")
+                              "Área em planta e centro de gravidade, coordenadas da planta (os furos do contorno da "
+                              "laje são descontados; as aberturas hospedadas, como shafts, não).")
         return True
 
     def inercia_dos_pontos(self, pontos) -> bool:

@@ -25,10 +25,10 @@ def _eixos(ed):
 
 
 def _bloco(ed):
-    """B1 em (30; 30), contorno local 1,6 × 0,8 centrado, h = 60 cm, estacas Ø30 em (−0,4; 0) e (0,4; 0)."""
+    """B1 em (30; 30), contorno local 3,0 × 1,6 centrado, h = 60 cm, estacas Ø30 em (−0,9; 0) e (0,9; 0)."""
     fund = _pav(ed, "Fundação")
-    b = BlocoEstacas("B1", origem=(30.0, 30.0), contorno=[(-0.8, -0.4), (0.8, -0.4), (0.8, 0.4), (-0.8, 0.4)],
-                     altura=0.60, estacas=[Estaca("E1", -0.4, 0.0, 0.30), Estaca("E2", 0.4, 0.0, 0.30)])
+    b = BlocoEstacas("B1", origem=(30.0, 30.0), contorno=[(-1.5, -0.8), (1.5, -0.8), (1.5, 0.8), (-1.5, 0.8)],
+                     altura=0.60, estacas=[Estaca("E1", -0.9, 0.0, 0.30), Estaca("E2", 0.9, 0.0, 0.30)])
     fund.blocos.append(b)
     return fund, b
 
@@ -110,18 +110,23 @@ def test_interferencia_de_pilares():
 
 
 def test_inserir_estaca_e_fixar_cota_do_bloco(janela_planta):  # noqa: F811
-    """Estaca nova em (30; 30,3) → local (0; 0,3): a 0,5 m de E1 e de E2 (≥ Ø 0,30). Em (30; 30,1), a 0,2 m da nova:
-    recusa. Cota: base em −2,00 → topo −2,00 + 0,60 = −1,40 → desnível = −1,00 − (−1,40) = 0,40 m."""
+    """Critérios padrão: espaçamento mínimo 3 × D = 0,90 m entre eixos e eixo a D/2 + 15 cm = 0,30 m da borda.
+    - (30; 30,6) → local (0; 0,6): a 0,2 m da borda de cima (v = 0,8) < 0,30: a cabeça sai do bloco, recusa.
+    - (30; 30) → local (0; 0): a 0,9 m de E1 e de E2 (= 0,90) e a 0,8 m das bordas: entra E3.
+    - (30,45; 30) → local (0,45; 0): a 0,45 m de E3 < 0,90: recusa.
+    Cota: base em −2,00 → topo −2,00 + 0,60 = −1,40 → desnível = −1,00 − (−1,40) = 0,40 m."""
     janela, planta, ed, _tipo = janela_planta
     fund, b = _bloco(ed)
+    with pytest.raises(cm.ComandoRecusado, match="sai do bloco"):
+        cmd.inserir_estaca(ed, b.id, (30.0, 30.6))
     janela.barra_topo.pavimento.setCurrentIndex(janela.barra_topo.pavimento.findData(fund.id))
     janela.registro.executar("fundacoes.estacas")
     assert planta.comando == "estaca"
-    planta.ponto_escolhido((30.0, 30.3))
-    assert [(x.id, x.x, x.y, x.diametro) for x in b.estacas][-1] == ("E3", pytest.approx(0.0), pytest.approx(0.3), 0.30)
+    planta.ponto_escolhido((30.0, 30.0))
+    assert [(x.id, x.x, x.y, x.diametro) for x in b.estacas][-1] == ("E3", pytest.approx(0.0), pytest.approx(0.0), 0.30)
     assert b.arranjo == ""
-    with pytest.raises(cm.ComandoRecusado, match="encostaria"):
-        cmd.inserir_estaca(ed, b.id, (30.0, 30.1))
+    with pytest.raises(cm.ComandoRecusado, match="espaçamento"):
+        cmd.inserir_estaca(ed, b.id, (30.45, 30.0))
     with pytest.raises(cm.ComandoRecusado, match="fora"):
         cmd.inserir_estaca(ed, b.id, (35.0, 35.0))
     janela.comandos_modelador.pedir_cota_fundacao = lambda: ("base", -2.0)
@@ -135,7 +140,9 @@ def test_inserir_estaca_e_fixar_cota_do_bloco(janela_planta):  # noqa: F811
 def test_importar_sapata_do_sapatacalc(janela_planta, tmp_path):  # noqa: F811
     """Projeto «Centrada» do SapataCalc (examples/Centrada.json, resumido): B = 2,0, L = 3,0, h = 0,9, h0 vazio, sob o
     P1 (20 × 40 centrado em (0; 0), nasce na Fundação). Base 2 × 3 centrada no pilar: contorno local (−1; −1,5),
-    (1; −1,5), (1; 1,5), (−1; 1,5); h0 = h = 0,9 (D-392, item 7); σadm 200 kPa; Df 1,5 m; cobrimento 4 cm; fck 30."""
+    (1; −1,5), (1; 1,5), (−1; 1,5); «Retangular» no SapataCalc é a sapata reta, h0 = h = 0,9; σadm 200 kPa; Df 1,5 m;
+    cobrimento 4 cm; fck 30. A mesma como «Trapezoidal» (chanfrada) com h0 = 0,40 e folga 5 cm: altura da borda 0,40 e
+    folga 0,05. O pilar em x = 0,30 do centro da sapata (excêntrica): recusa."""
     import json
     janela, _planta, ed, _tipo = janela_planta
     dados = {"schema_version": 4, "name": "Exemplo — Centrada",
@@ -153,10 +160,16 @@ def test_importar_sapata_do_sapatacalc(janela_planta, tmp_path):  # noqa: F811
                                                                          (-1.0, 1.5)]
     assert (s.altura, s.altura_borda, s.tensao_admissivel, s.profundidade, s.cobrimento, s.fck) == (
         0.9, 0.9, 200.0, 1.5, 0.04, 30.0)
-    dados["footing"]["shape"] = "Trapezoidal"
-    with pytest.raises(cm.ComandoRecusado, match="retangular"):
+    dados["footing"].update(shape="Trapezoidal", h0=0.40, folga=0.05)
+    dif = cmd.sapatas_do_sapatacalc(ed, fund.id, dados)
+    chanfrada = dif.criados[0].objeto
+    assert (chanfrada.altura, chanfrada.altura_borda, chanfrada.folga) == (0.9, 0.40, 0.05)
+    assert [tuple(round(v, 9) for v in q) for q in chanfrada.contorno] == [(-1.0, -1.5), (1.0, -1.5), (1.0, 1.5),
+                                                                           (-1.0, 1.5)]
+    dados["columns"][0]["x"] = 0.30
+    with pytest.raises(cm.ComandoRecusado, match="fora do centro"):
         cmd.sapatas_do_sapatacalc(ed, fund.id, dados)
-    dados["footing"]["shape"] = "Retangular"
+    dados["columns"][0]["x"] = 0.0
     dados["columns"][0]["id"] = "P99"
     with pytest.raises(cm.ComandoRecusado, match="P99"):
         cmd.sapatas_do_sapatacalc(ed, fund.id, dados)

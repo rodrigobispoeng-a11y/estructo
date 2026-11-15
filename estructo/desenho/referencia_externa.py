@@ -30,26 +30,40 @@ def unidade_do_arquivo(documento) -> float | None:
     return UNIDADES_DXF.get(int(documento.header.get("$INSUNITS", 0) or 0))
 
 
+def _no_mundo(ent, x: float, y: float, z: float = 0.0) -> tuple[float, float]:
+    """Ponto do sistema da entidade (OCS: CIRCLE, ARC, LWPOLYLINE e POLYLINE 2D) no sistema global (WCS). Bloco
+    espelhado gera extrusão (0, 0, −1): sem a conversão, a geometria cai do outro lado da origem."""
+    p = ent.ocs().to_wcs((x, y, z))
+    return (p[0], p[1])
+
+
 def _primitivas_da_entidade(ent, f: float, profundidade: int = 0) -> list:
     from estructo.desenho.detalhes_tipicos import Primitiva
     tipo = ent.dxftype()
-    if tipo == "LINE":
+    if tipo == "LINE":                                    # LINE já é global
         a, b = ent.dxf.start, ent.dxf.end
         return [Primitiva("Linha", [(a.x * f, a.y * f), (b.x * f, b.y * f)])]
     if tipo == "LWPOLYLINE":
-        pts = [(x * f, y * f) for x, y in ent.get_points("xy")]
+        z = ent.dxf.elevation
+        pts = [tuple(c * f for c in _no_mundo(ent, x, y, z)) for x, y in ent.get_points("xy")]
         return [Primitiva("Polilinha", pts, fechada=bool(ent.closed))] if len(pts) >= 2 else []
     if tipo == "POLYLINE" and not ent.is_3d_polyline and not ent.is_polygon_mesh and not ent.is_poly_face_mesh:
-        pts = [(v.dxf.location.x * f, v.dxf.location.y * f) for v in ent.vertices]
+        pts = [tuple(c * f for c in _no_mundo(ent, v.dxf.location.x, v.dxf.location.y, v.dxf.location.z))
+               for v in ent.vertices]
         return [Primitiva("Polilinha", pts, fechada=bool(ent.is_closed))] if len(pts) >= 2 else []
-    if tipo == "CIRCLE":
+    if tipo in ("CIRCLE", "ARC"):
         c = ent.dxf.center
-        return [Primitiva("Círculo", [(c.x * f, c.y * f)], raio=ent.dxf.radius * f)]
-    if tipo == "ARC":
-        c = ent.dxf.center
-        inicio = math.radians(ent.dxf.start_angle)
-        varredura = (math.radians(ent.dxf.end_angle) - inicio) % (2 * math.pi) or 2 * math.pi
-        return [Primitiva("Arco", [(c.x * f, c.y * f)], raio=ent.dxf.radius * f, inicio=inicio, varredura=varredura)]
+        cx, cy = _no_mundo(ent, c.x, c.y, c.z)
+        r = ent.dxf.radius
+        if tipo == "CIRCLE":
+            return [Primitiva("Círculo", [(cx * f, cy * f)], raio=r * f)]
+        a0, a1 = math.radians(ent.dxf.start_angle), math.radians(ent.dxf.end_angle)
+        varredura = (a1 - a0) % (2 * math.pi) or 2 * math.pi
+        # o arco vai anti-horário no OCS; com o z do OCS para baixo ele é horário no global: o início global é o fim
+        pontas = [_no_mundo(ent, c.x + r * math.cos(a), c.y + r * math.sin(a), c.z) for a in (a0, a1)]
+        de = pontas[0] if ent.dxf.extrusion[2] >= 0 else pontas[1]
+        inicio = math.atan2(de[1] - cy, de[0] - cx) % (2 * math.pi)
+        return [Primitiva("Arco", [(cx * f, cy * f)], raio=r * f, inicio=inicio, varredura=varredura)]
     if tipo == "INSERT" and profundidade < 8:
         saida = []
         for sub in ent.virtual_entities():

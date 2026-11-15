@@ -70,7 +70,7 @@ def linhas_inercia(p: pp.PropriedadesPlanas) -> list[tuple[str, str]]:
 
 
 # --- interferências (Pilares › Interferências e Modelo › Instalações › Interferências) ----------------------------------
-AREA_MINIMA_INTERFERENCIA = 1e-6          # m² (1 cm × 1 mm): abaixo disso é encosto, não interferência
+AREA_MINIMA_INTERFERENCIA = 1e-6          # m² (1 mm²): abaixo disso é encosto, não interferência
 
 
 def area_comum(p1, p2) -> float:
@@ -118,7 +118,7 @@ def _interferencias(edificio, tipos_a, tipos_b, filtro_a=None) -> list[Interfere
 
 def interferencias_de_pilares(edificio) -> list[Interferencia]:
     """Pilares › Interferências: em cada planta, pilar sobre pilar e pilar dentro de abertura (shaft, furo), com área
-    comum maior que 1 cm × 1 mm. Só os pilares com «Verificar interferências» ligado (campo do pilar)."""
+    comum maior que 1 mm². Só os pilares com «Verificar interferências» ligado (campo do pilar)."""
     marcados = {p.id for p in edificio.pilares if getattr(p, "verificar_interferencias", True)}
     return _interferencias(edificio, ("Pilar",), ("Pilar", "Abertura"), lambda f: f.elemento_id in marcados)
 

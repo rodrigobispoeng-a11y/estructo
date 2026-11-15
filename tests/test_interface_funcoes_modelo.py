@@ -43,6 +43,8 @@ def test_editar_eixos_renomeia_e_move_com_um_desfazer(janela_planta):  # noqa: F
     assert (a.nome, b.pontos) == ("A", [(20.0, -1.0), (20.0, 12.0)])
     with pytest.raises(cm.ComandoRecusado, match="outro eixo B"):
         cmd.editar_eixos(ed, {a.id: {"nome": "B"}})
+    with pytest.raises(cm.ComandoRecusado, match="outro eixo B"):       # o espaço no fim não faz outro nome
+        cmd.editar_eixos(ed, {a.id: {"nome": "B "}})
     with pytest.raises(cm.ComandoRecusado, match="distintas"):
         cmd.editar_eixos(ed, {a.id: {"pontos": [(1.0, 1.0), (1.0, 1.0)]}})
 
@@ -150,3 +152,27 @@ def test_conectividade_acha_ponta_solta_e_pilar_sem_viga(janela_planta):  # noqa
     assert vistos[0][0] == "Consistência do projeto"
     assert ("Interferências", "Nenhuma nesta planta") in vistos
     assert ("V9", "ponta final solta (balanço): confira o apoio") in vistos
+
+
+def test_referencia_externa_com_bloco_espelhado(tmp_path):
+    """DXF em m com o bloco PORTA (arco de centro (1; 0), r = 0,8, de 0° a 90°; círculo (2; 1), r = 0,5; polilinha
+    (0; 0)–(1; 1)) inserido em (10; 0) com xscale = −1 (espelhado: x → 10 − x). No global: arco de centro (9; 0) indo de
+    (9; 0,8) a (8,2; 0), anti-horário de 90° a 180° (início 90°, varredura 90°); círculo (8; 1); polilinha
+    (10; 0)–(9; 1). O ezdxf entrega as peças do bloco espelhado com extrusão (0, 0, −1)."""
+    import math
+
+    import ezdxf
+    doc = ezdxf.new()
+    doc.header["$INSUNITS"] = 6
+    bloco = doc.blocks.new("PORTA")
+    bloco.add_arc((1, 0), 0.8, 0, 90)
+    bloco.add_circle((2, 1), 0.5)
+    bloco.add_lwpolyline([(0, 0), (1, 1)])
+    doc.modelspace().add_blockref("PORTA", (10, 0), dxfattribs={"xscale": -1})
+    arquivo = tmp_path / "espelhado.dxf"
+    doc.saveas(arquivo)
+    arco, circulo, poli = rx.primitivas_do_dxf(arquivo)[0]
+    assert arco.pontos[0] == pytest.approx((9.0, 0.0)) and arco.raio == pytest.approx(0.8)
+    assert (math.degrees(arco.inicio), math.degrees(arco.varredura)) == pytest.approx((90.0, 90.0))
+    assert circulo.pontos[0] == pytest.approx((8.0, 1.0))
+    assert [tuple(q) for q in poli.pontos] == [pytest.approx((10.0, 0.0)), pytest.approx((9.0, 1.0))]

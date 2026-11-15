@@ -985,6 +985,8 @@ dos apps da família como referência de aceite. Só DXF até o ADR da bibliotec
       Geometria e materiais, Lance e estabilidade, Esforços de cálculo, Cortantes e torção
     - [x] P.12d3 Sapata: inspector em abas (Geometria, Pilares, Armaduras, Desenho), desenho com 60–65 % da largura,
       Salvar como ação principal e prévia × documento salvo
+    - [x] P.12d4 Demais calculadoras no mesmo padrão (pedido de 15/11): sapata (armadura calculada em destaque,
+      estado Atualizado/Desatualizado/Falha), viga, seção oblíqua e viga alavanca; indicador `CartaoIndicador` comum
 - [ ] P.9 Memorial único do edifício (pedido do Eng. Rodrigo de 13/11/2026, PLANEJAMENTO 7.4 [v0.18]): junta os
   memoriais dos apps da família (FundaCalc, FNSvigas, CalcPunc, SapataCalc, MuroCalc, Nokkentved) num só; por padrão,
   resumo das verificações por elemento; detalhado exportável para os elementos escolhidos

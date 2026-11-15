@@ -157,6 +157,11 @@ def criar(nome: str):
         tela.recalcular()
         tela.resize(int(os.environ.get("ESTRUCTO_LARGURA", "1500")), int(os.environ.get("ESTRUCTO_ALTURA", "900")))
         return tela
+    if nome == "alavanca":                      # P.12d4: janela da viga alavanca com o caso inicial
+        from estructo_ui.janelas.alavanca import JanelaAlavanca
+        tela = JanelaAlavanca()
+        tela.resize(int(os.environ.get("ESTRUCTO_LARGURA", "1600")), int(os.environ.get("ESTRUCTO_ALTURA", "950")))
+        return tela
     if nome == "sapata":                        # P.12d3: janela da sapata (desenho e detalhamento), aba por variável
         from estructo_ui.janelas.sapata import JanelaSapata
         tela = JanelaSapata()

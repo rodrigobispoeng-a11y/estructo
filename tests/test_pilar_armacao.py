@@ -10,6 +10,8 @@ de 40 cm: ⌈40/6,67⌉ = 6, mais 2 a 4φ além das pontas = 8.
 """
 from __future__ import annotations
 
+import math
+
 import pytest
 
 from estructo.pilares import armacao as ar
@@ -169,8 +171,103 @@ def test_prolongamento_curto_fica_pendente():
         ar.armar_pilar(_lances(), fck=25.0, cobrimento=0.025)     # prolongamento obrigatório
 
 
-def test_mudanca_de_secao_fica_para_o_proximo_sub_item():
-    ls = [ar.LanceArmacao("L1", 0.0, 3.0, 0.30, 0.20, 4, 10.0, 5.0, 0.12),
-          ar.LanceArmacao("L2", 3.0, 6.0, 0.30, 0.14, 4, 10.0, 5.0, 0.12)]
-    with pytest.raises(ar.ArmacaoNaoCoberta):
-        ar.armar_pilar(ls, fck=25.0, cobrimento=0.025, prolongamento_topo=0.80)
+def test_aumento_de_secao_emenda_no_pe_do_lance_de_cima():
+    """U.13e3a, seção que aumenta no lance de cima, sem engarrafamento (D-313, CONSERVADOR): a emenda fica no pé do
+    lance de cima, como na seção igual; as barras de baixo cabem na seção de cima e sobem o traspasse, acrescido da
+    distância entre os eixos no pior caso (alinhamento por um canto) quando passa de 4φ (analogia com a 9.5.2.2, como
+    na D-312); as de cima nascem no nível. L1 0–3,00 m 25 × 50 e L2 3,00–6,00 m 30 × 60, 4 φ10, estribo φ5 c/12,
+    c = 2,5 cm, C25, 80 cm de prolongamento.
+    - traspasse de compressão φ10: 40 cm (U.13a); distância √(5² + 10²) = 11,18 cm > 4φ = 4 cm → 51,18 → 55 cm;
+    - L1: 300 + 55 = 355; L2: 300 + 80 = 380, começando no nível;
+    - estribos L1 (20 × 45): ⌈300/12⌉ = 25; L2 (25 × 55): emenda no pé, 4 ramos (U.13a), s = mín(12; 55/3/2 = 9,17)
+      → ⌈55/9,17⌉ + 2 = 8, mais ⌈(380 − 55)/12 = 27,1⌉ = 28 → 36.
+    Seção que aumenta numa direção e diminui na outra fica recusada."""
+    ls = [ar.LanceArmacao("L1", 0.0, 3.00, 0.25, 0.50, 4, 10.0, 5.0, 0.12),
+          ar.LanceArmacao("L2", 3.00, 6.00, 0.30, 0.60, 4, 10.0, 5.0, 0.12)]
+    arm = ar.armar_pilar(ls, fck=25.0, cobrimento=0.025, prolongamento_topo=0.80)
+    pos = [(p.tipo, p.comprimento_cm, p.quantidade, p.lances, p.medidas_cm) for p in arm.posicoes]
+    assert pos == [("estribo", ar._comprimento_estribo_cm(0.20, 0.45, 5.0, "60A"), 25, ["L1"], (20.0, 45.0)),
+                   ("estribo", ar._comprimento_estribo_cm(0.25, 0.55, 5.0, "60A"), 36, ["L2"], (25.0, 55.0)),
+                   ("longitudinal", 355, 4, ["L1"], ()), ("longitudinal", 380, 4, ["L2"], ())]
+    (e,) = arm.emendas
+    assert (e.nivel, e.comprimento_cm, e.estribos, e.no_lance_de_baixo, e.descida_cm) == ("L2", 55, 8, False, 0.0)
+    with pytest.raises(ar.ArmacaoNaoCoberta, match="aumenta numa direção e diminui na outra"):
+        ar.armar_pilar([ar.LanceArmacao("L1", 0.0, 3.00, 0.30, 0.50, 4, 10.0, 5.0, 0.12),
+                        ar.LanceArmacao("L2", 3.00, 6.00, 0.25, 0.60, 4, 10.0, 5.0, 0.12)],
+                       fck=25.0, cobrimento=0.025, prolongamento_topo=0.80)
+
+
+def test_comprimento_do_grampo_a_mao():
+    """Grampo φ5 CA-60 com ganchos de 135° nas duas pontas (mesma regra do estribo acima): reta no eixo = medida
+    externa − φ; cada gancho r·tg 67,5° + 50 = 74,14 mm; convenção externas + 2 × 0,5·tg 67,5° = 2,41 cm.
+    25 cm: 24,5 + 14,83 + 2,41 = 41,74 → 42. 9 cm: 8,5 + 14,83 + 2,41 = 25,74 → 26."""
+    assert ar._comprimento_grampo_cm(0.25, 5.0, "60A") == 42
+    assert ar._comprimento_grampo_cm(0.09, 5.0, "60A") == 26
+
+
+def _um_lance(b, h, n, phi, arranjo, s=0.15):
+    return [ar.LanceArmacao("L1", 0.0, 3.00, b, h, n, phi, 5.0, s, arranjo=arranjo)]
+
+
+def test_grampos_pela_18_2_4():
+    """U.13e1, grampos (18.2.4; regra e leitura em `transversal.barras_sem_protecao`, D-238). Estribo φ5: 20φt = 10 cm
+    do eixo da barra de canto, ao longo da face. c = 2,5 cm; eixos a c + φt + φ/2 das faces. Um lance de 3,00 m com
+    80 cm de prolongamento: ⌈380/15⌉ = 26 estribos; os grampos vão em cada camada de estribo.
+    - 30 × 60, 2 × 4 φ12,5: eixos a 2,5 + 0,5 + 0,625 = 3,625 cm; nas faces x = ±b/2 as 4 barras estão em
+      y = ±(30 − 3,625) e ±(30 − 3,625)/3: as do meio a 52,75/3 = 17,58 cm do canto > 10 → sem proteção, 2 por face,
+      2 ordenadas → 2 grampos por camada, na horizontal, medida externa b − 2c = 25 cm: 2·26 = 52;
+    - 30 × 14, 3 × 2 φ10: eixos a 3,5 cm; a do meio a (30 − 7)/2 = 11,5 cm do canto > 10 → 1 grampo em pé, medida
+      h − 2c = 9 cm: 26;
+    - 25 × 14, 3 × 2 φ10: a do meio a (25 − 7)/2 = 9 cm ≤ 10 → protegida, sem grampo;
+    - sem o arranjo e com mais de 4 barras: sem grampo e com pendência (não verificado).
+    O comprimento de corte vem do ferro inteligente da Fase P (`tipos_ferro.grampo`, ganchos de 135°), como o do
+    estribo."""
+    from estructo.desenho import barra as br
+    from estructo.desenho import tipos_ferro as tf
+
+    def c_grampo(larg):
+        return math.ceil(br.comprimento(tf.grampo(larg, 5.0, "60A", 135)) * 100.0 - 1e-6)
+
+    arm = ar.armar_pilar(_um_lance(0.30, 0.60, 8, 12.5, (2, 4)), fck=25.0, cobrimento=0.025, prolongamento_topo=0.80)
+    g = [p for p in arm.posicoes if p.tipo == "grampo"]
+    assert [(p.quantidade, p.medidas_cm, p.comprimento_cm, p.espacamento_cm) for p in g] == [
+        (52, (25.0,), c_grampo(0.25), 15.0)]
+    assert arm.da_posicao(1).quantidade == 26 and g[0].numero == 2
+    arm = ar.armar_pilar(_um_lance(0.30, 0.14, 6, 10.0, (3, 2)), fck=25.0, cobrimento=0.025, prolongamento_topo=0.80)
+    g = [p for p in arm.posicoes if p.tipo == "grampo"]
+    assert [(p.quantidade, p.medidas_cm, p.comprimento_cm) for p in g] == [(26, (9.0,), c_grampo(0.09))]
+    arm = ar.armar_pilar(_um_lance(0.25, 0.14, 6, 10.0, (3, 2)), fck=25.0, cobrimento=0.025, prolongamento_topo=0.80)
+    assert not [p for p in arm.posicoes if p.tipo == "grampo"] and not arm.pendencias
+    arm = ar.armar_pilar(_um_lance(0.30, 0.60, 8, 12.5, None), fck=25.0, cobrimento=0.025, prolongamento_topo=0.80)
+    assert not [p for p in arm.posicoes if p.tipo == "grampo"]
+    assert any("18.2.4" in t for t in arm.pendencias)
+    with pytest.raises(ValueError, match="arranjo"):
+        ar.armar_pilar(_um_lance(0.30, 0.60, 6, 12.5, (2, 4)), fck=25.0, cobrimento=0.025, prolongamento_topo=0.80)
+
+
+def test_reducao_de_secao_com_esperas():
+    """U.13e2a, seção que diminui no lance de cima, sem engarrafamento (D-312, CONSERVADOR): as barras de baixo param
+    no topo do lance a menos do cobrimento (arredondado para baixo); as de cima descem como esperas o traspasse abaixo
+    do fim delas, acrescido da distância entre os eixos das barras emendadas no pior caso (alinhamento por um canto)
+    quando ela passa de 4φ (por analogia com a 9.5.2.2); o adensamento da 9.5.2.4 vai para o topo do lance de baixo.
+    L1 0–3,00 m 30 × 60 e L2 3,00–6,00 m 25 × 50, 4 φ10, estribo φ5 c/12, c = 2,5 cm, C25, 80 cm de prolongamento.
+    - traspasse de compressão φ10: 40 cm (U.13a); distância: √(5² + 10²) = 11,18 cm > 4φ = 4 cm → 40 + 11,18 =
+      51,18 → 55 cm;
+    - L1: 300 − 2,5 = 297,5 → 297 (para baixo, 7.4.7): a barra para a 3 cm do nível; as esperas descem o traspasse
+      inteiro abaixo dela: 55 + 3 = 58 cm; L2: 58 + 300 + 80 = 438;
+    - estribos L1 (25 × 55): emenda no topo, 4 ramos (U.13a), s = mín(12; 55/3/2 = 9,17) → ⌈55/9,17⌉ + 2 = 8, mais
+      ⌈(300 − 58)/12 = 20,2⌉ = 21 → 29; L2 (20 × 45): ⌈380/12 = 31,7⌉ = 32, sem emenda no pé.
+    (O aumento de seção, antes recusado aqui, entrou no U.13e3a: teste próprio acima.)
+    (A primeira versão deste teste usava máx(Δb; Δh) = 10 cm, sem o cobrimento na descida e com 298 arredondado para
+    cima; a revisão mostrou que isso ficava contra a segurança, e depois que a descida tem que contar o fim real da
+    barra de baixo (2,970 m, não 2,975): a regra mudou, não a conta.)"""
+    ls = [ar.LanceArmacao("L1", 0.0, 3.00, 0.30, 0.60, 4, 10.0, 5.0, 0.12),
+          ar.LanceArmacao("L2", 3.00, 6.00, 0.25, 0.50, 4, 10.0, 5.0, 0.12)]
+    arm = ar.armar_pilar(ls, fck=25.0, cobrimento=0.025, prolongamento_topo=0.80)
+    pos = [(p.tipo, p.comprimento_cm, p.quantidade, p.lances, p.medidas_cm) for p in arm.posicoes]
+    assert pos == [("estribo", ar._comprimento_estribo_cm(0.25, 0.55, 5.0, "60A"), 29, ["L1"], (25.0, 55.0)),
+                   ("estribo", ar._comprimento_estribo_cm(0.20, 0.45, 5.0, "60A"), 32, ["L2"], (20.0, 45.0)),
+                   ("longitudinal", 297, 4, ["L1"], ()), ("longitudinal", 438, 4, ["L2"], ())]
+    (e,) = arm.emendas
+    assert (e.nivel, e.comprimento_cm, e.estribos, e.no_lance_de_baixo) == ("L2", 55, 8, True)
+    assert e.descida_cm == 58

@@ -173,7 +173,8 @@ def test_com_o_dimensionamento_do_modelo():
 def test_pavimento_tipo_le_a_ocorrencia():
     """Tipo com 2 repetições (3 e 6 m) entre a fundação e a cobertura (9 m). Níveis: "Tipo 1" (3 m), "Tipo 2" (6 m)
     e "Cobertura" (9 m), pelas ocorrências do edifício. Com a exceção b = 0,40 m na ocorrência 2, a seção muda entre
-    os lances e a armação recusa (U.13e): a exceção da ocorrência é lida, como no dimensionamento."""
+    os lances (aumenta na Cobertura): a exceção da ocorrência é lida, como no dimensionamento, e a emenda da seção que
+    aumenta fica no pé da Cobertura (U.13e3a; antes recusada)."""
     from estructo.modelo import pavimento_tipo as pt
     _proj, ed = _projeto([Pavimento("Fundação", 0.0, 3.0, "Fundação"), Pavimento("Tipo", 3.0, 3.0, "Tipo", 2),
                           Pavimento("Cobertura", 9.0, 3.0, "Cobertura")])
@@ -188,8 +189,10 @@ def test_pavimento_tipo_le_a_ocorrencia():
     lances, cob = am.lances_de_armacao(ed, p, res, es)
     assert [la.nivel for la in lances] == ["Tipo 1", "Tipo 2", "Cobertura"] and cob == 0.025
     p.excecoes = {pt.chave(tipo.id, 2): {"b": 0.40}}                # exceção como o `definir_na_ocorrencia` grava
-    with pytest.raises(ArmacaoNaoCoberta, match="mudança de seção"):
-        am.armar_pilar_do_modelo(ed, p, res, es, prolongamento_topo=0.80)
+    arm = am.armar_pilar_do_modelo(ed, p, res, es, prolongamento_topo=0.80)
+    assert [(x.medidas_cm, x.lances) for x in arm.posicoes if x.tipo == "estribo"] == [
+        ((25.0, 9.0), ["Tipo 1", "Tipo 2"]), ((35.0, 9.0), ["Cobertura"])]
+    assert [(e.nivel, e.no_lance_de_baixo) for e in arm.emendas] == [("Tipo 2", False), ("Cobertura", False)]
 
 
 def test_lance_do_meio_sem_esforcos_e_recusado():

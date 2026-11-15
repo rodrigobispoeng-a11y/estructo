@@ -712,8 +712,13 @@ dos apps da família como referência de aceite. Só DXF até o ADR da bibliotec
         `aplicacao["dados"]` e `["pecas"]`); o detector acusa os conflitos do detalhe do bloco comum (D-384)
       - [x] P.4e3b4 Bloco comum: o 3D com a opção `folgas_3d` da frente Blocos (as recomendações da D-384, que aguarda
         resposta): distribuição, canto na dobra da pele, faixas nos vãos da malha; sobra o C2 das pernas no canto
-      - [ ] P.4e3c Muro de arrimo (fuste, base e dente, por trecho)
-      - [ ] P.4e3d Viga e pilar (elevação e seções) e laje (planta), quando os detalhes deles vierem da aplicação
+      - [x] P.4e3c Muro de arrimo (fuste, base e dente, por trecho; `colocacao.barras_muro`); o detector acusa os
+        conflitos do detalhe (D-386)
+      - [x] P.4e3c2 Adotar as recomendações da D-386 no detalhe do muro, com o modo do MuroCalc preservado
+      - [x] P.4e3c3 Verticais do muro no espaçamento do U de cima com meio passo (D-387)
+      - [x] P.4e3d Pilar da prancha de pilares em 3D (`colocacao.barras_pilar`, dados da armação no documento):
+        lances, arranque, estribos e grampos; o detector acusa as emendas no mesmo eixo (D-388)
+      - [ ] P.4e3d2 Viga (elevação e seções) e laje (planta), quando os detalhes deles vierem da aplicação
   - [ ] P.4f Engarrafamento proposto nas emendas e na mudança de seção de pilares e nas emendas e nós de vigas
   - [ ] P.4g [validação] CT-20 e CT-22 com colisões plantadas e versão limpa: AGUARDA VALIDAÇÃO do G03A
 - [x] P.5 DXF: exportação por níveis (F.5) com a identidade do ferro em XDATA e reabertura com os ferros; DXF de fora
@@ -963,8 +968,9 @@ dos apps da família como referência de aceite. Só DXF até o ADR da bibliotec
       detalhe só («B1=B3») e a tabela geral «B1=B3   (X2)» contando os dois (`aplicacoes/blocos_do_modelo.py`,
       `DocumentoDesenho.multiplicador`, `relacao_prancha`); folha «Det. armadura dos blocos» no edifício-modelo;
       armação de partida até o Q.4d entregar os esforços
-    - [ ] P.7n2 Prancha de pilares (011): espera o desenho do pilar (U.13, frente de pilares); a folha, a tabela geral
-      e as camadas comuns já servem
+    - [x] P.7n2 Prancha de pilares (011): folha do edifício «Det. armadura pilares» com o desenho do U.13c de cada
+      pilar, iguais num detalhe só («P1=P4=P9=P12», «4X», «(X4)»); armação do processamento dos pilares (U.13b) quando
+      ele roda, senão a de partida (`aplicacoes/pilares_do_modelo.py`; D-353)
     - [x] P.7n4 (P.7o) Prancha de vigas pronta pela referência 028 e assunto das pranchas no modelo do escritório: o
       pavimento (ou, na folha do edifício, o elemento: «PILAR») na primeira linha e o título na segunda; título
       sugerido pelo conteúdo («Det. armadura das vigas», «Det. armadura pilares», «Det. arm. sapatas» da 004); armação sem a
@@ -1485,9 +1491,22 @@ Começa com esforços digitados. Dúvidas D-220 a D-239 e D-300 a D-319. Exemplo
   - [x] U.13c Desenho do pilar no modelo da prancha (título "Pn Lances i - j", seções 1:25 com cotas e chamadas,
     elevação 1:50 com níveis, pé-direito, barras e chamadas; arranque com gancho e um estribo por lance, como na prancha),
     com os ferros da Fase P; captura (`aplicacoes/pilar_desenho.py`; D-311 respondida; 6 testes; `docs/capturas/U.13c-desenho-pilar.png`)
-  - [ ] U.13d Folha de pilares com vários pilares e a tabela geral do Emitir; DXF nas camadas do modelo
-  - [ ] U.13e Mudança de seção (engarrafamento ou ancoragem de cima para baixo), L, U e circular, grampos e estribos
-    suplementares (20 φt), arranque com junção ao primeiro lance (critério do TQS)
+  - [ ] U.13d Folha de pilares com vários pilares e a tabela geral do Emitir; DXF nas camadas do modelo (combinado em
+    15/11/2026: a montagem por grupos de pilares iguais é do Emitir, `aplicacoes/pilares_do_modelo.py`; aqui fica o layout
+    fino do lance curto)
+  - [x] U.13e1 Grampos pela 18.2.4 (20φt do canto, `transversal.barras_sem_protecao`): um grampo por barra sem
+    proteção, atravessando a seção, em cada camada de estribo; na armação (`LanceArmacao.arranjo`), no desenho
+    (traço na seção, grampo rebatido "2x26 N…", faixa própria) e na tabela; `armacao_modelo` passa o arranjo
+    (2 testes; `docs/capturas/U.13e1-grampos.png`)
+  - [x] U.13e2a Seção que diminui no lance de cima: barras de baixo param no topo (a menos do cobrimento), as de cima
+    descem como esperas o traspasse (+ cobrimento) + a distância entre as barras pelo canto quando passa de 4φ,
+    adensamento no topo do lance de baixo (D-312; 2 testes; `docs/capturas/U.13e2a-reducao-de-secao.png`)
+  - [x] U.13e3a Seção que aumenta: emenda no pé do lance de cima, barras de baixo sobem o traspasse com a distância
+    entre eixos, as de cima nascem no nível (D-313, CONSERVADOR); aumento numa direção e redução na outra recusado (2 testes;
+    `docs/capturas/U.13e3a-aumento-de-secao.png`)
+  - [ ] U.13e3 Engarrafamento como opção (D-312), L, U e circular,
+    estribos suplementares fechados no lugar dos grampos (opção), bitola de canto diferente, arranque com junção ao
+    primeiro lance (critério do TQS)
 - [ ] U.14 Edição de armadura do pilar: arranjo na seção com verificação na hora, ferramentas de lâminas e faixas
 - [ ] U.15 Memorial do pilar com o método de cada número
 - [ ] U.16 [validação] Aceite do G10P: oráculos e edifícios de teste com pilares do TQS V22, tolerâncias aprovadas antes

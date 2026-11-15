@@ -59,8 +59,10 @@ def test_exemplo_completo_traz_as_pranchas_de_fundacoes(tmp_path):
     destino = tmp_path / ("exemplo" + arquivo.EXTENSAO)
     assert main(["", str(destino)]) == 0
     e = arquivo.abrir(destino).edificios[0]
-    # P.7n: a prancha de blocos entrou no edifício-modelo (B1 e B3 iguais num detalhe só); P.6g2: e a escada E1
-    assert sorted(d.nome for d in e.documentos) == ["B1=B3", "B2", "E1", "S3", "S4", "S5", "S6", "S7", "S8", "VA1"]
+    # P.7n: a prancha de blocos entrou no edifício-modelo (B1 e B3 iguais num detalhe só); P.6g2: e a escada E1;
+    # P.7n2: e os pilares, iguais num detalhe só
+    assert sorted(d.nome for d in e.documentos) == ["B1=B3", "B2", "E1", "P10=P11", "P1=P4=P9=P12", "P2", "P3=P5=P8",
+                                                    "P6=P7", "S3", "S4", "S5", "S6", "S7", "S8", "VA1"]
     folhas = [f for f in e.folhas if f.conteudo == "Armação de fundações"]
     assert folhas and all(f.status == em.AGUARDANDO for f in folhas)
     nas_folhas = {v.documento_id for v in e.vistas_folha}
@@ -78,6 +80,10 @@ def test_exemplo_completo_traz_as_pranchas_de_fundacoes(tmp_path):
         ("Tipo", "Det. armadura das escadas", em.AGUARDANDO)]
     e1 = next(d for d in e.documentos if d.nome == "E1")
     assert e1.tipo == "armadura_escada" and e1.multiplicador == 6
+    # P.7n2: as folhas do edifício (sem pavimento) da prancha de pilares, armação de partida (D-353)
+    pilares = [f for f in e.folhas if f.conteudo == "Armação de pilares"]
+    assert [(f.pavimento_id, f.titulo, f.status) for f in pilares] == [
+        ("", "Det. armadura pilares", em.AGUARDANDO), ("", "Det. armadura pilares 2", em.AGUARDANDO)]
 
 
 def test_exemplo_completo_processa_sem_bloqueio():

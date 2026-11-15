@@ -269,7 +269,6 @@ def menor_arranjo_poligonal(lance, esforcos, rotacao: float, *, bitolas, cobrime
     )
     from estructo.pilares.lance_metodo_geral import analisar_lance_metodo_geral
     from estructo.pilares.pilar_padrao import ForaDoDominio
-    from estructo.pilares.secoes_lance import verificar_secoes_lance
     from estructo.pilares.transversal_poligonal import secao_sem_torcao_poligonal
     from estructo.pilares.verificacao import verificar_arranjo
 
@@ -312,15 +311,16 @@ def menor_arranjo_poligonal(lance, esforcos, rotacao: float, *, bitolas, cobrime
         except ForaDoDominio as erro:
             recusados.append((arr, f"2ª ordem (método geral): {erro}"))
             continue
+        memo: dict = {}
         if not torcao:
-            razao = _primeira_falha_de_secao(sec, ss)
+            razao = _primeira_falha_de_secao(sec, ss, memo)
             if razao is not None:
                 recusados.append((arr, razao))
                 continue
             if aceita_secao is not None and (motivo := aceita_secao(sec)) is not None:
                 recusados.append((arr, motivo))
                 continue
-            return Escolha(arr, sec, verificar_secoes_lance(sec, ss), tuple(recusados))
+            return Escolha(arr, sec, _verificar_grupos([(sec, ss)], ss, memo), tuple(recusados))
         por_comb = {}
         for s in ss:
             por_comb.setdefault(s.combinacao, []).append(s)
@@ -338,12 +338,12 @@ def menor_arranjo_poligonal(lance, esforcos, rotacao: float, *, bitolas, cobrime
             recusados.append((arr, (f"17.3.5.3.1: As sem a Asl de torção = {as_t} cm² < As,mín = {as_m} cm² "
                                     "(17.7.1.2)")))
             continue
-        razao = next((r for sf, g in grupos if (r := _primeira_falha_de_secao(sf, g)) is not None), None)
+        razao = next((r for sf, g in grupos if (r := _primeira_falha_de_secao(sf, g, memo)) is not None), None)
         if razao is not None:
             recusados.append((arr, razao + " (sem a Asl de torção, 17.7.1.2)"))
             continue
         if aceita_secao is not None and (motivo := aceita_secao(sec)) is not None:
             recusados.append((arr, motivo))
             continue
-        return Escolha(arr, sec, _verificar_grupos(grupos, ss), tuple(recusados))
+        return Escolha(arr, sec, _verificar_grupos(grupos, ss, memo), tuple(recusados))
     raise SemArranjo(f"nenhum dos {len(cat)} arranjos passa; o mais pesado: {recusados[-1][1]}")

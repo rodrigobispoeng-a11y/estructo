@@ -159,3 +159,38 @@ def test_estribo_alto_nao_cobre_a_secao():
         cham = texto_chamada(est, formato=FE)
         t = next(t for t in representacao(est, 50, formato=FE).textos if t.texto == cham)
         assert not cruza(secao, junta(cx, caixa_texto(t, True))), la.nivel
+
+
+def test_grampos_desenhados_e_na_tabela():
+    """Pilar 30 × 60 com 2 × 4 φ12,5 (arranjo no lance): 2 grampos de 25 cm por camada (oráculo em
+    test_pilar_armacao.test_grampos_pela_18_2_4), 26 camadas → chamada "2x26 N2 ø 5 C/15" e 52 na tabela geral, igual
+    à da armação; o arranjo do desenho vem do lance."""
+    ls = [ar.LanceArmacao("L1", 0.0, 3.00, 0.30, 0.60, 8, 12.5, 5.0, 0.15, arranjo=(2, 4))]
+    arm = ar.armar_pilar(ls, fck=25.0, cobrimento=0.025, prolongamento_topo=0.80)
+    doc = pdz.documento("P2", ls, arm, nivel_base="FUN", cobrimento=0.025)
+    g = [f for f in _ferros(doc) if f.tipo == "grampo"]
+    assert len(g) == 1 and fdz.texto_chamada(g[0], formato=fdz.FORMATO_ESCRITORIO).startswith("2x26 N2 ø 5 C/15 C=")
+    pos = {p.marca: (p.quantidade, p.comprimento_cm) for p in rf.posicoes(doc, "P2")}
+    assert pos == {p.numero: (p.quantidade, p.comprimento_cm) for p in arm.posicoes} and pos[2][0] == 52
+    assert dd.validar(doc) == []
+
+
+def test_secao_que_diminui_esperas_na_elevacao():
+    """U.13e2a (oráculo em test_pilar_armacao.test_reducao_de_secao_com_esperas): L1 30 × 60 e L2 25 × 50, 4 φ10.
+    As barras de L1 (C = 297) vão de 0 a 2,97 m; as de L2 (C = 438) descem 0,58 m: de 2,42 a 6,80 m (sobreposição de
+    2,42 a 2,97 = 55 cm, o traspasse). O adensamento "8 c/9.2 no traspasse" fica no meio da sobreposição:
+    2,42 + 0,275 = 2,695 m. Cada seção com as suas cotas."""
+    ls = [ar.LanceArmacao("L1", 0.0, 3.00, 0.30, 0.60, 4, 10.0, 5.0, 0.12),
+          ar.LanceArmacao("L2", 3.00, 6.00, 0.25, 0.50, 4, 10.0, 5.0, 0.12)]
+    arm = ar.armar_pilar(ls, fck=25.0, cobrimento=0.025, prolongamento_topo=0.80)
+    doc = pdz.documento("P6", ls, arm, nivel_base="FUN", cobrimento=0.025)
+    retos = sorted((f.pontos[0][1], f.pontos[-1][1], f.comprimento_cm) for f in _ferros(doc) if f.tipo == "reto")
+    assert retos == [pytest.approx((0.0, 2.97, 297)), pytest.approx((2.42, 6.80, 438))]
+    t = next(o.anotacao for o in doc.objetos if o.anotacao is not None and "traspasse" in o.anotacao.texto)
+    assert t.texto == "8 c/9.2 no traspasse"
+    assert t.pontos[0][1] + t.altura_texto * 0.05 / 2 == pytest.approx(2.695)
+    cotas = sorted(o.anotacao.texto for o in doc.objetos if o.anotacao is not None
+                   and o.anotacao.tipo == "Cota alinhada")
+    assert cotas == ["25", "30", "50", "60"]
+    pos = {p.marca: (p.quantidade, p.comprimento_cm) for p in rf.posicoes(doc, "P6")}
+    assert pos == {p.numero: (p.quantidade, p.comprimento_cm) for p in arm.posicoes}

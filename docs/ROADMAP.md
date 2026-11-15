@@ -1331,7 +1331,12 @@ Dúvidas D-200 a D-219.
         (estribos); capturas docs/capturas/Q.9g1-modelo-B2-seis-estacas.png e Q.9g1-modelo-B3-uma-estaca.png
       - [ ] Q.9g2 Detalhe padrão de estaca (armadura longitudinal e estribos ou espiral, NBR 6122:2022) na prancha de
         blocos, com tabela de ferros pelo módulo único; modelo do escritório na D-254
-      - [ ] Q.9g3 Conferência do detalhe das sapatas e da VA1 do modelo na prancha
+      - [x] Q.9g3 Conferência do detalhe das sapatas e da VA1 do modelo na prancha (capturas
+        docs/capturas/Q.9g3-modelo-S3-associada.png e Q.9g3-modelo-VA1.png); achados nos itens abaixo
+      - [ ] Q.9g4 Armadura superior da sapata associada entre os pilares (S3: momento negativo no trecho entre P10 e
+        P11, hoje só sai a malha inferior), com oráculo de livro ou cálculo à mão
+      - [ ] Q.9g5 Detalhes do modelo com os esforços da análise (hoje armação de partida, sem esforços: o B2 sai sem
+        faixas sobre as estacas), quando a análise do modelo estiver validada (CT-D4)
 - [ ] Q.10 Memorial do bloco com o método de cada número
 - [ ] Q.11 [validação] Aceite do G10B: livros e edifícios de teste com blocos do TQS V22, tolerâncias aprovadas antes
 

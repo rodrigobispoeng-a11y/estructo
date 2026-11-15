@@ -188,7 +188,8 @@ def _lance_poligonal(pilar, lance, r, nivel: str, base: float, topo: float, t, c
                                                          estribo_mm=t.phi_t)]
     # os retângulos da torção (`transversal_poligonal._caixas`): pernas e abas até a base, um estribo fechado cada
     cantos = [_girar([(c[0], c[1]), (c[2], c[3])], giro) for c in _caixas(forma, b, h, ex, ey, e2, h2)]
-    caixa = _girar([(0.0, 0.0), (b, h)], giro)
+    # a caixa envolvente pelos próprios retângulos: na U, h é a aba da esquerda e a da direita pode ser mais alta
+    caixa = [q for p in cantos for q in p]
     gx, gy = min(x for x, _ in caixa), min(y for _, y in caixa)
     largura, altura = max(x for x, _ in caixa) - gx, max(y for _, y in caixa) - gy
     caixas = tuple((min(p[0][0], p[1][0]) - gx, min(p[0][1], p[1][1]) - gy, max(p[0][0], p[1][0]) - gx,

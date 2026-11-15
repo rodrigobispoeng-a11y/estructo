@@ -308,6 +308,13 @@ def test_pilar_em_l_do_modelo_a_mao():
     assert [(x.tipo, x.quantidade, x.medidas_cm) for x in arm.posicoes] == [
         ("estribo", 26, (55.0, 15.0)), ("estribo", 26, (15.0, 55.0)), ("grampo", 104, (15.0,)),
         ("longitudinal", 10, ())]
+    # Canto 2 (troca de b e h e giro de 90°): com as abas iguais, o L girado de 90° anti-horário, (x, y) → (0,6 − y, x):
+    # a perna de baixo vai para a direita e a da esquerda para baixo, retângulos (40, 0, 60, 60) e (0, 0, 60, 20)
+    ed, p, fund, es = _modelo_em_l("Canto 2")
+    (la,), _ = am.lances_de_armacao(ed, p, {(p.id, fund.id): _resultado_em_l()}, es)
+    assert _plano(sorted(la.caixas)) == pytest.approx(_plano([(0.0, 0.0, 0.6, 0.2), (0.4, 0.0, 0.6, 0.6)]))
+    canto2 = sorted((round(0.6 - y, 9), round(x, 9)) for x, y in esperadas)
+    assert _plano(sorted((round(x, 9), round(y, 9)) for x, y in la.barras_xy)) == pytest.approx(_plano(canto2))
     ed, p, fund, es = _modelo_em_l("Canto 3")
     (la,), _ = am.lances_de_armacao(ed, p, {(p.id, fund.id): _resultado_em_l()}, es)
     assert _plano(sorted(la.caixas)) == pytest.approx(_plano([(0.0, 0.4, 0.6, 0.6), (0.4, 0.0, 0.6, 0.6)]))
@@ -355,3 +362,18 @@ def test_pilar_em_u_do_modelo_a_mao():
         ("longitudinal", 9, ())]
     # as duas abas iguais são a mesma posição, contada uma vez por lance com as duas camadas somadas
     assert (arm.posicoes[1].lances, arm.posicoes[1].quantidades) == ([la.nivel], [52])
+    # aba da direita mais alta (0,70 × 0,25; a da esquerda 0,50 × 0,20): a caixa envolvente é 80 × 70 (a aba maior,
+    # como o `solidos.poligono_abas`) e o retângulo da direita (55, 0, 80, 70) fica dentro dela
+    for lc in p.lances:
+        el.definir_abas(p, lc, [(0.8, 0.2), (0.5, 0.2), (0.7, 0.25)])
+    arr = ArranjoPoligonal(12.5, ((0,) * 8,))
+    cont, furos = contorno_poligonal(DadosSecaoAvulsa(forma="U", b=0.8, h=0.5, esp_x=0.2, esp_y=0.2, esp_x2=0.25,
+                                                      h2=0.7))
+    sec = SecaoConcreto(Concreto(fck=25.0), cont, furos)
+    sec = SecaoConcreto(Concreto(fck=25.0), cont, furos, arr.barras(sec, cobrimento=0.025, estribo_mm=5.0))
+    res = {(p.id, fund.id): _Pil(_Esc(arr, sec, _Res((_Ver(_Sec(600.0, 0.0, 0.0)),))), _Tr(5.0, 150.0))}
+    (la,), _ = am.lances_de_armacao(ed, p, res, es)
+    assert (la.b, la.h) == (pytest.approx(0.8), pytest.approx(0.7))
+    assert _plano(la.caixas) == pytest.approx(_plano([(0.0, 0.0, 0.8, 0.2), (0.0, 0.0, 0.2, 0.5),
+                                                      (0.55, 0.0, 0.8, 0.7)]))
+    assert max(y for _, y in la.barras_xy) == pytest.approx(0.7 - 0.03625)

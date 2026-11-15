@@ -25,6 +25,12 @@ LADOS_CIRCULO = 32
 COMPRESSAO = (0.80, 0.18, 0.15)      # vermelho (bielas e barras comprimidas)
 TRACAO = (0.13, 0.40, 0.80)          # azul (tirantes, arranque, suspensão)
 NEUTRO = (0.60, 0.60, 0.60)          # barra com força desprezível
+# Q.8b3: aproveitamento geotécnico da estaca (R/adm da envoltória). Escala contínua de verde (0) a âmbar (1,0); acima
+# de 1,0 (não atende) vermelho. Só cor de leitura: o único limite é o da própria verificação (taxa ≤ 1).
+APROV_BAIXO = (0.18, 0.49, 0.20)      # verde
+APROV_LIMITE = (0.85, 0.56, 0.02)     # âmbar
+APROV_EXCEDE = (0.78, 0.16, 0.16)     # vermelho
+APROV_SEM = (0.82, 0.78, 0.71)        # sem admissível informado
 ROTULO_TIPO = {"biela": "Biela", "tirante": "Tirante", "superior": "Tirante superior", "nodal": "Região nodal",
                "arranque": "Arranque", "suspensao": "Suspensão"}
 
@@ -83,6 +89,16 @@ def cor_forca(forca: float, fmax: float) -> tuple[float, float, float]:
     if fmax <= 0 or abs(forca) < 1e-3 * fmax:
         return NEUTRO
     return TRACAO if forca > 0 else COMPRESSAO
+
+
+def cor_aproveitamento(taxa: float | None) -> tuple[float, float, float]:
+    """Cor da estaca na planta pelo aproveitamento R/adm (`envoltoria.EnvoltoriaEstaca.taxa`)."""
+    if taxa is None:
+        return APROV_SEM
+    if taxa > 1.0 + 1e-9:
+        return APROV_EXCEDE
+    t = min(max(taxa, 0.0), 1.0)
+    return tuple(a + (b - a) * t for a, b in zip(APROV_BAIXO, APROV_LIMITE))
 
 
 def espessura(forca: float, fmax: float, minimo: float = 0.15) -> float:

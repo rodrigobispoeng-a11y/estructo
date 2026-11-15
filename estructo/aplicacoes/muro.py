@@ -414,54 +414,58 @@ def _folga_livre(phi: float) -> float:
     return max(0.02, phi, 1.2 * DMAX_AGREGADO)
 
 
-def _defasar_da_base(ctx: _Ctx, L: float, ts: list, phi_mm: float, nome: str) -> list:
-    """D-386 item 3 (recomendação adotada): as estações das verticais do fuste fora dos planos dos U da base. A vertical
-    (e a espera, um Ø ao lado dela no 3D) cruza o U de cima e o pé corre paralelo ao U de baixo; com espaçamentos
-    múltiplos as famílias, todas começando a c + Ø/2 das pontas, caem no mesmo plano.
-    Zona proibida em volta de cada estação do U: do U de cima, (Ø + Ø_s)/2 + Ø (cruzam encostadas, amarradas); do U de
-    baixo, a parte em planta de a_h + (Ø + Ø_i)/2 descontado o desnível do pé até o eixo do U (no L-EXT a vertical e o
-    ramo estão no mesmo x: desnível 0), + Ø; a_h = máx(2 cm; Ø; 1,2·dmax) (NBR 6118:2023 18.3.2.2).
-    A família inteira anda δ (de 0 à sobra do trecho, de mm em mm) para o δ com mais estações livres (o menor, no
-    empate): o espaçamento e a quantidade ficam os do desenho (c/s). As que continuam no plano de um U ficam, com aviso
-    (sem ajuste estação por estação, que tiraria o espaçamento do c/s da prancha; revisão do P.4e3c2)."""
-    if ctx.compat or not ts:
-        return ts
-    phi = phi_mm / 1000.0
-    ah = _folga_livre(phi)
-    zonas = []
-    for bar, cima in ((ctx.arr.base_superior, True), (ctx.arr.base_inferior, False)):
-        fb = bar.diametro / 1000.0
-        if cima:
-            r = (phi + fb) / 2
-        else:
-            dy = (ctx.fd + (fb + phi) / 2) if ctx.lint else 0.0
-            r = math.sqrt(max(0.0, (ah + (phi + fb) / 2) ** 2 - dy ** 2))
-        r += phi
-        zonas += [(o - r, o + r) for o in estacoes(L, bar.espacamento, ctx.cs, bar.diametro)[0]]
-    zonas.sort()
-    unidas: list = []
-    for a, b in zonas:
-        if unidas and a <= unidas[-1][1]:
-            unidas[-1] = (unidas[-1][0], max(unidas[-1][1], b))
-        else:
-            unidas.append((a, b))
+def _zona_u_inferior(ctx: _Ctx, phi: float) -> float:
+    """Meia largura (m) da zona em volta de cada estação do U de baixo em que a vertical (com a espera um Ø ao lado,
+    no 3D) fica perto demais dele: a parte em planta de a_h + (Ø + Ø_i)/2 descontado o desnível do pé até o eixo do U
+    (no L-EXT a vertical e o ramo do U estão no mesmo x: desnível 0), + Ø; a_h de 18.3.2.2 (D-386 item 3)."""
+    fb = ctx.arr.base_inferior.diametro / 1000.0
+    dy = (ctx.fd + (fb + phi) / 2) if ctx.lint else 0.0
+    return math.sqrt(max(0.0, (_folga_livre(phi) + (phi + fb) / 2) ** 2 - dy ** 2)) + phi
 
-    def presa(t):
-        return next(((a, b) for a, b in unidas if a + _TOL < t < b - _TOL), None)
-    hi = L - ctx.cl - phi / 2
-    sobra = max(0.0, hi - ts[-1])
-    melhor = (sum(presa(t) is None for t in ts), 0.0)
-    for k in range(1, int(sobra * 1000 + 1e-9) + 1):
-        d = k / 1000.0
-        livres = sum(presa(t + d) is None for t in ts)
-        if livres > melhor[0]:
-            melhor = (livres, d)
-    ts = [t + melhor[1] for t in ts]
-    presas = len(ts) - melhor[0]
+
+def _escreve_no_rotulo(s: float) -> bool:
+    """O rótulo da prancha escreve o espaçamento em cm inteiro ou meio cm (`PosicaoMuro.rotulo`)."""
+    return abs(s * 200 - round(s * 200)) < 1e-6
+
+
+def _verticais_meio_passo(ctx: _Ctx, L: float, s: float, phi_mm: float) -> tuple[float, list, list]:
+    """D-387 (recomendação adotada, 15/11/2026): as verticais do fuste no espaçamento do U de cima, com meio passo de
+    defasagem, para nunca cair no plano dele. Candidatos a s', do maior para o menor, todos ≤ s (As por metro não
+    diminui): os múltiplos k·s_U ≤ s e as frações s_U/m com m ímpar (com m par, s_U/2 + k·s_U/m cai numa estação do U),
+    só os que o rótulo escreve (cm inteiro ou meio) e ≥ s/2 (no máximo o dobro do aço). Estações em t0 + s_U/2 + j·s' (t0, a 1ª estação do U de cima),
+    de e a L − e (e = c + Ø/2 da face livre); fica o primeiro candidato que dá pelo menos as ⌊(L − 2e)/s⌋ + 1 barras do
+    c/s no trecho. Sem candidato, o c/s como no MuroCalc, com aviso. As que caem na zona do U de baixo
+    (`_zona_u_inferior`) ficam, com aviso. Devolve (s', estações, avisos)."""
+    phi = phi_mm / 1000.0
+    sup = ctx.arr.base_superior
+    s_u = sup.espacamento
+    e = ctx.cl + phi / 2
+    n0 = int(math.floor((L - 2 * e) / s + 1e-9)) + 1
+    cands = [s_u * k for k in range(int(math.floor(s / s_u + 1e-9)), 0, -1)]
+    cands += [s_u / m for m in range(3, 10, 2) if s_u / m <= s + _TOL]
+    escolha = None
+    origem = estacoes(L, s_u, ctx.cs, sup.diametro)[0][0] + s_u / 2
+    for s2 in (c for c in cands if _escreve_no_rotulo(c) and c >= s / 2 - _TOL):
+        t0 = origem - math.floor((origem - e) / s2 + 1e-9) * s2
+        n = int(math.floor((L - e - t0) / s2 + 1e-9)) + 1
+        if n >= max(n0, 1):
+            escolha = (s2, [t0 + k * s2 for k in range(n)])
+            break
+    if escolha is None:
+        ts, av = estacoes(L, s, ctx.cl, phi_mm)
+        return s, ts, av + ["sem espaçamento compatível com o U de cima que mantenha a quantidade do c/s; c/s do "
+                            "dimensionamento, como no MuroCalc (D-387)"]
+    s2, ts = escolha
+    av = []
+    if abs(s2 - s) > _TOL:
+        av.append(f"espaçamento {_br(s2 * 100)} cm (o do U de cima da base, múltiplo ou fração dele, D-387) no lugar de "
+                  f"{_br(s * 100)} cm do dimensionamento")
+    r = _zona_u_inferior(ctx, phi)
+    inf = estacoes(L, ctx.arr.base_inferior.espacamento, ctx.cs, ctx.arr.base_inferior.diametro)[0]
+    presas = sum(any(abs(t - o) < r - _TOL for o in inf) for t in ts)
     if presas:
-        ctx.avisos.append(f"{nome}: {presas} estação(ões) no plano de um U da base, sem defasagem da família que as "
-                          "tire (D-386)")
-    return ts
+        av.append(f"{presas} estação(ões) perto do plano do U de baixo da base (D-386, D-387)")
+    return s2, ts, av
 
 
 def _fuste(ctx: _Ctx, L: float, posicoes: list) -> None:
@@ -498,9 +502,11 @@ def _fuste(ctx: _Ctx, L: float, posicoes: list) -> None:
             return [(x_tt, y_tt), (x_bar(y_tt), y_tt)] + cantos[1:], [rr_t] + raios
         return cantos, raios
 
-    ts, av = estacoes(L, s, ctx.cl, phi_mm)
+    if ctx.compat:
+        ts, av = estacoes(L, s, ctx.cl, phi_mm)
+    else:
+        s, ts, av = _verticais_meio_passo(ctx, L, s, phi_mm)
     ctx.avisos += [f"fuste face do aterro: {x}" for x in av]
-    ts = _defasar_da_base(ctx, L, ts, phi_mm, "fuste face do aterro")
     arranque = ctx.arr.emenda == "Arranque"
     if a_anc.get("geometria") and a_anc["cabe_curva"]:
         rr, pe, sentido = a_anc["raio_eixo"], a_anc["pe"], a_anc["sentido"]
@@ -566,9 +572,11 @@ def _fuste_livre(ctx: _Ctx, L: float, posicoes: list) -> None:
     hb, H = ctx.hb, ctx.H
     bb = ctx.arr.base_inferior.diametro / 1000.0
     xf = ctx.a + ctx.cl + phi / 2
-    ts, av = estacoes(L, s, ctx.cl, phi_mm)
+    if ctx.compat:
+        ts, av = estacoes(L, s, ctx.cl, phi_mm)
+    else:
+        s, ts, av = _verticais_meio_passo(ctx, L, s, phi_mm)
     ctx.avisos += [f"fuste face livre: {x}" for x in av]
-    ts = _defasar_da_base(ctx, L, ts, phi_mm, "fuste face livre")
     y_ponta_reta = ctx.cs + ctx.fd + bb                 # apoiada na malha inferior
     lb = ctx.lb(phi_mm, True)
     D = ctx.pino(phi_mm)

@@ -33,7 +33,12 @@ def test_dados_do_muro_com_o_calculo():
     vistos = set()
     for p in det.posicoes:
         fam = getattr(d.arranjo, FAMILIA[p.papel])
-        assert (p.phi, p.espacamento) == (fam.diametro, fam.espacamento), p.papel
+        if p.papel.startswith("fuste") and p.espacamento != fam.espacamento:
+            # P.4e3c3 (D-387): as verticais vão para o espaçamento do U de cima (≤ o do cálculo), com aviso
+            assert p.phi == fam.diametro and p.espacamento < fam.espacamento, p.papel
+            assert any("D-387" in a for a in det.avisos)
+        else:
+            assert (p.phi, p.espacamento) == (fam.diametro, fam.espacamento), p.papel
         vistos.add(p.papel)
     assert {"fuste_terra_longa", "base_inferior", "base_superior"} <= vistos
 

@@ -273,7 +273,7 @@ def montar_pilares(projeto, dimensionar: bool = False) -> list:
     from estructo import criterios as cr
     traspasse = cr.valor_efetivo("pilares_estribos_traspasse", getattr(projeto, "criterios", ()) or (), e.norma,
                                  edificio=e.id).valor                       # D-356
-    docs, avisos = pm.documentos(e, resultados, esforcos, traspasse)
+    docs, avisos = pm.documentos(e, resultados, esforcos, traspasse, pm.opcoes_de_detalhamento(projeto, e))
     if not docs:
         return []
     return _puxar_em_folhas(e, SimpleNamespace(id=""), docs, "Det. armadura pilares", avisos, numerar_primeira=False,

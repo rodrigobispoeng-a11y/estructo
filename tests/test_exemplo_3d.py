@@ -60,9 +60,12 @@ def test_exemplo_completo_traz_as_pranchas_de_fundacoes(tmp_path):
     assert main(["", str(destino)]) == 0
     e = arquivo.abrir(destino).edificios[0]
     # P.7n: a prancha de blocos entrou no edifício-modelo (B1 e B3 iguais num detalhe só); P.6g2: e a escada E1;
-    # P.7n2: e os pilares, iguais num detalhe só
-    assert sorted(d.nome for d in e.documentos) == ["B1=B3", "B2", "E1", "P10=P11", "P1=P4=P9=P12", "P2", "P3=P5=P8",
-                                                    "P6=P7", "S3", "S4", "S5", "S6", "S7", "S8", "VA1"]
+    # P.7n2: e os pilares, iguais num detalhe só; no modelo DET-PILARES (15/11/2026) a prumada a 1:35 passa da altura
+    # útil da A1 e se divide em trechos de lances, como os títulos «Lances 1 - 3» do modelo
+    pil = [f"{p} Lances {t}" for p in ("P10=P11", "P6=P7") for t in ("1 - 6", "7 - 9")] + [
+        f"{p} Lances {t}" for p in ("P1=P4=P9=P12", "P2", "P3=P5=P8") for t in ("1 - 6", "7 - 8")]
+    assert sorted(d.nome for d in e.documentos) == sorted(["B1=B3", "B2", "E1", "S3", "S4", "S5", "S6", "S7", "S8",
+                                                           "VA1"] + pil)
     folhas = [f for f in e.folhas if f.conteudo == "Armação de fundações"]
     assert folhas and all(f.status == em.AGUARDANDO for f in folhas)
     nas_folhas = {v.documento_id for v in e.vistas_folha}

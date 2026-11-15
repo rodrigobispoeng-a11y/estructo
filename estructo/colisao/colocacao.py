@@ -1023,7 +1023,14 @@ def _pilar(doc) -> Colocacao:
     return Colocacao(barras, hosp, grupos, contatos, editavel=False, origem="pilar")
 
 
-APLICACOES = {"sapata": _sapata, "alavanca": _alavanca, "bloco": _bloco, "muro": _muro, "pilar": _pilar}
+def _pilar_lance(doc) -> Colocacao:
+    """Lance isolado do modelo de pilares (`aplicacoes.pilar_detalhe`): a colocação 3D do pilar inteiro fica no
+    documento do 1º lance; os outros lances não repetem as barras."""
+    return Colocacao([], editavel=False, origem="pilar")
+
+
+APLICACOES = {"sapata": _sapata, "alavanca": _alavanca, "bloco": _bloco, "muro": _muro, "pilar": _pilar,
+              "pilar_lance": _pilar_lance}
 
 
 def do_documento(doc) -> Colocacao:

@@ -1,0 +1,1041 @@
+"""Detalhamento do pilar no modelo definitivo do escritório (DXF «DET-PILARES» enviado pelo Eng. Rodrigo em 15/11/2026
+15h41 Cuiabá, guardado só na pasta privada do projeto, nunca no repositório). Sem Qt.
+
+Pedido: «siga estritamente as regras de detalhamento deste modelo para pilares (com lance isolado) e com prumada inteira
+(deixe como critério a escolha dos dois modelos) [...] inclusive as layers, cores do DXF, formato do estribo, estilo de
+cota da faixa de estribos, posição da quebra de linha do texto, hachuras, tamanho de texto, símbolos dos ferros»; e «a
+seção do pilar retangular sempre aparece com a maior dimensão na horizontal, com o estribo abaixo ou na lateral (deixe
+a posição do estribo configurável)».
+
+As medidas abaixo são as do modelo, em cm de papel (o DXF do modelo está em cm de papel), na notação `docs/desenho/
+MODELO-DETALHE-PILARES.md`. O documento fica na escala da elevação E (o modelo usa 1:50 no lance isolado e 1:35 na
+prumada); a seção e os croquis, na escala S (1:25), entram com as medidas multiplicadas por E/S. Coordenadas em m: x da
+coluna do pilar (0 no canto esquerdo da seção), y na cota do edifício (a elevação).
+
+Camadas (pelos nomes dos níveis, `saida_folha.categoria_do_nivel`): barras e croquis em FERRO (160), estribo e grampos
+na seção em FERROLONG (4), barras cortadas e símbolos em LINHACOTA (3), hachura em SOLID na HACHURA (9), contorno,
+cotas, faixa e textos em TEXTARM (50), níveis, moldura e o contorno tracejado da seção do lance de cima em INDICACAO
+(1), título em TITULOS (124).
+"""
+from __future__ import annotations
+
+import math
+from dataclasses import dataclass
+
+from estructo.desenho import documento as dd
+from estructo.desenho import tipos_ferro as tf
+from estructo.desenho.detalhes_tipicos import Primitiva
+from estructo.desenho.ferro_desenho import FORMATO_TQS, Ferro
+from estructo.desenho.ferros import texto_bitola
+from estructo.modelo.elementos import DesenhoPlanta
+
+MODELO_LANCE = "Lance isolado"
+MODELO_PRUMADA = "Prumada inteira"
+MODELOS = (MODELO_LANCE, MODELO_PRUMADA)
+ESTRIBO_ABAIXO = "Abaixo da seção"
+ESTRIBO_AO_LADO = "Ao lado da seção"
+POSICOES_ESTRIBO = (ESTRIBO_ABAIXO, ESTRIBO_AO_LADO)
+
+N_FERRO, N_TEXTOS, N_TITULO, N_BARRA_CORTE = 220, 221, 222, 224
+N_INDICACAO, N_PILAR, N_NA_SECAO, N_SECAO_ACIMA = 227, 228, 230, 231
+NIVEIS = ((N_FERRO, "Armaduras"), (N_TEXTOS, "Cotas e textos"), (N_TITULO, "Título"),
+          (N_BARRA_CORTE, "Barras cortadas"), (N_INDICACAO, "Indicação dos níveis e moldura"),
+          (N_PILAR, "Pilar (seção)"), (N_NA_SECAO, "Estribos e grampos na seção"),
+          (N_SECAO_ACIMA, "Indicação da seção do lance de cima (tracejada TQS)"))
+ACO_FERRO = {"CA-50": "50A", "CA-60": "60A"}
+
+# ------------------------------------------------------------------------------------------- medidas do modelo (cm)
+T = 0.2                      # altura dos textos do detalhe; o avanço de cada palavra é T × (letras + 1)
+T_TITULO = 0.4
+R_BARRA = 0.05               # barra cortada: círculo de 1 mm de diâmetro, qualquer bitola
+COTA_AFAST, COTA_GAP, COTA_ALEM, TIQUE = 0.3, 0.2, 0.18, 0.15   # linha de cota, chamada, passa, tique 45°
+COTA_TEXTO = 0.06            # base do texto acima da linha de cota
+LEGENDA_1, LEGENDA_PASSO = 0.58, 0.35   # base da 1ª chamada das longitudinais abaixo da seção e o passo entre elas
+CROQUI_GAP = 0.25            # da base da última chamada da seção ao topo da medida do croqui
+CHAMADA_CROQUI = 0.3         # base da chamada abaixo do croqui e o passo da segunda linha
+CROQUI_RECUO = 0.05          # início da chamada do croqui depois do canto esquerdo
+ANG_GANCHO = 120.0           # perna inclinada do gancho do estribo no croqui (graus)
+PROJ_MAX = 0.4               # projeção horizontal máxima do trecho reto inclinado (P13)
+MEDIDA_DIST = 0.1            # base da medida do lado comprido acima do croqui
+MEDIDA_INCLINADA = 0.2       # centro da medida do lado curto, para fora da perna inclinada
+GRAMPO_AFAST = 0.6           # croqui do grampo à direita da seção (lance isolado)
+GRAMPO_CHAMADA, LINHA2 = 0.33, 0.3   # base da 1ª linha da chamada do grampo, depois do lado das pontas; 2ª linha
+GRAMPO_CHAMADA_ABAIXO = 0.74 # início da chamada do grampo abaixo do pé dele
+FUNDO_GRUPO = 0.4            # o grupo da seção vai até a base da última chamada menos isto (centragem no lance)
+TOPO_GRUPO = 0.18            # na prumada, o grupo não passa do nível de cima menos isto
+CHAMADA_BARRA = 0.3          # base da chamada da barra em pé, à direita dela
+INICIO_CHAMADA_BARRA = 0.9   # a chamada da barra começa acima do nível de baixo
+SIMBOLO = 0.2                # símbolo da barra: antes da chamada (elevação) ou da legenda (seção)
+PASSO_BARRAS = 0.7           # barras de posições diferentes no mesmo lance
+FAIXA_DEPOIS_BARRA = 1.0     # linha da faixa à direita da última barra
+FAIXA_A, FAIXA_B = -0.06, 0.24   # bases das duas linhas do texto da faixa (uma de cada lado da linha)
+FAIXA_CENTRO = -0.08         # centro do texto da faixa abaixo do meio do lance
+COTA_BARRA = 0.45            # linha de cota do embutimento (e da espera) à esquerda da barra
+MARGEM_TITULO = 0.86         # título centrado na moldura menos isto (lance isolado)
+
+
+@dataclass(frozen=True)
+class Estilo:
+    """O que muda entre os dois modelos (prumada = 1,25 × nas setas e 1,5 × nos níveis)."""
+    pe_direito: float        # texto do pé-direito
+    seta: float              # fator das setas (0,6 de comprimento, 0,24 × 0,08 de ponta, 0,7 do meio)
+    nivel: float             # fator da marca do nível (0,8 de linha, triângulo de 0,3 × 0,2)
+    nome_nivel: float        # texto do nome do nível
+    nome_dy: float           # base do nome acima do nível
+    nivel_a_seta: float      # começo da linha do nível à esquerda da seta do pé-direito
+    faixa_a_borda: float     # fim da linha do nível (e da moldura) à direita da faixa
+    escala_texto: float
+    moldura_esq: float       # moldura à esquerda da seção
+
+
+ESTILOS = {
+    MODELO_LANCE: Estilo(pe_direito=0.2, seta=1.0, nivel=1.0, nome_nivel=0.2, nome_dy=0.26, nivel_a_seta=0.4,
+                         faixa_a_borda=0.9, escala_texto=0.2, moldura_esq=0.68),
+    MODELO_PRUMADA: Estilo(pe_direito=0.25, seta=1.25, nivel=1.5, nome_nivel=0.3, nome_dy=0.39, nivel_a_seta=0.7,
+                           faixa_a_borda=1.0, escala_texto=0.3, moldura_esq=0.71),
+}
+PRUMADA_BARRA = 2.42         # barras à direita da seta do pé-direito (prumada)
+PRUMADA_ALTERNA = 0.4        # barras de lances vizinhos (prumada)
+PRUMADA_NIVEL = 3.98         # começo da linha do nível depois do canto esquerdo da seção (prumada)
+
+
+def largura(texto: str, h: float = T) -> float:
+    """Largura de um texto no modelo: h por letra menos 0,2 h (medido nas cotas: «30» 0,36; «120» 0,56)."""
+    return h * (len(texto) - 0.2)
+
+
+def avanco(texto: str, h: float = T) -> float:
+    """Da palavra à seguinte, na chamada: h por letra mais um espaço de h («12 N1 ø 16»: 0,6, 0,6, 1,0)."""
+    return h * (len(texto) + 1)
+
+
+def comprimento_linha(palavras, h: float = T) -> float:
+    return sum(avanco(p, h) for p in palavras) - h
+
+
+def gancho_cm(phi_t_mm: float) -> float:
+    """Perna reta do gancho do estribo no desenho: max(7 cm, 10φ) (φ5 e φ6.3: 7; φ8: 8, no modelo)."""
+    return max(7.0, phi_t_mm)
+
+
+def raio_dobra_cm(phi_t_mm: float) -> float:
+    """Raio das dobras do gancho no desenho: 2,5 φ (φ5: 1,25 cm; φ6.3: 1,575; φ8: 2, no modelo)."""
+    return 2.5 * phi_t_mm / 10.0
+
+
+# --------------------------------------------------------------------------------------------------------- desenho
+class _Det:
+    """Os objetos de um detalhe em montagem: o que se escreve em cm de papel vira m do documento."""
+
+    def __init__(self, E: int, S: int, estilo: Estilo):
+        self.E, self.S, self.estilo = E, S, estilo
+        self.m = E / 100.0                     # m do documento por cm de papel
+        self.objetos: list = []
+
+    def p(self, v_cm: float) -> float:
+        return v_cm * self.m
+
+    def sec(self, v_m: float) -> float:
+        """Medida real (m) na seção ou no croqui, em cm de papel."""
+        return v_m * 100.0 / self.S
+
+    def _add(self, nivel, primitiva=None, anotacao=None, ferro=None):
+        self.objetos.append(dd.ObjetoDesenho(nivel=nivel, primitiva=primitiva, anotacao=anotacao, ferro=ferro))
+
+    # tudo em cm de papel a partir daqui
+    def linha(self, nivel, a, b):
+        self._add(nivel, primitiva=Primitiva("Linha", [self.pt(a), self.pt(b)]))
+
+    def poli(self, nivel, pontos, fechada=False):
+        self._add(nivel, primitiva=Primitiva("Polilinha", [self.pt(q) for q in pontos], fechada=fechada))
+
+    def circulo(self, nivel, c, r):
+        self._add(nivel, primitiva=Primitiva("Círculo", [self.pt(c)], raio=self.p(r)))
+
+    def arco(self, nivel, c, r, de_graus, ate_graus):
+        varre = (ate_graus - de_graus) % 360.0 or 360.0
+        self._add(nivel, primitiva=Primitiva("Arco", [self.pt(c)], raio=self.p(r), inicio=math.radians(de_graus),
+                                             varredura=math.radians(varre)))
+
+    def texto(self, nivel, texto, ins, h=T, graus=0.0):
+        """TEXT pelo canto de baixo à esquerda (a inserção do modelo), na altura h (cm de papel)."""
+        self._add(nivel, anotacao=DesenhoPlanta(tipo="Texto", pontos=[self.pt(ins)], texto=texto,
+                                                altura_texto=h * 10.0, angulo=math.radians(graus),
+                                                fonte="Romans"))
+
+    def palavras(self, nivel, palavras, ins, h=T, graus=0.0):
+        """Uma palavra por TEXT, como no modelo, avançando `avanco` na direção do texto."""
+        c, s = math.cos(math.radians(graus)), math.sin(math.radians(graus))
+        x, y = ins
+        for w in palavras:
+            self.texto(nivel, w, (x, y), h, graus)
+            a = avanco(w, h)
+            x, y = x + c * a, y + s * a
+
+    def pt(self, q):
+        return (q[0] * self.m, q[1] * self.m)
+
+    def ferro(self, ferro: Ferro):
+        ferro.pontos = [self.pt(q) for q in ferro.pontos]
+        if ferro.arcos:
+            ferro.arcos = [[i, r * self.m] for i, r in ferro.arcos]
+        self._add(N_FERRO, ferro=ferro)
+        return ferro
+
+    # ----------------------------------------------------------------------------------------------- peças do modelo
+    def cota(self, a, b, lado, valor: str):
+        """Cota do modelo entre a e b (cm de papel), do lado `lado` (normal unitária para fora): linhas de chamada a
+        0,2 do objeto passando 0,18 da linha de cota (a 0,3), linha passando 0,18 das chamadas, tiques de 0,15 a 45° e
+        o texto a 0,06 da linha, no meio."""
+        ux, uy = b[0] - a[0], b[1] - a[1]
+        L = math.hypot(ux, uy)
+        ux, uy = ux / L, uy / L
+        nx, ny = lado
+        da = (a[0] + nx * COTA_AFAST, a[1] + ny * COTA_AFAST)
+        db = (b[0] + nx * COTA_AFAST, b[1] + ny * COTA_AFAST)
+        self.linha(N_TEXTOS, (da[0] - ux * COTA_ALEM, da[1] - uy * COTA_ALEM),
+                   (db[0] + ux * COTA_ALEM, db[1] + uy * COTA_ALEM))
+        fim = COTA_AFAST + COTA_ALEM
+        for p in (a, b):
+            self.linha(N_TEXTOS, (p[0] + nx * COTA_GAP, p[1] + ny * COTA_GAP), (p[0] + nx * fim, p[1] + ny * fim))
+        tx, ty = (ux - uy) * math.sqrt(0.5) * TIQUE / 2, (uy + ux) * math.sqrt(0.5) * TIQUE / 2   # u girado de 45°
+        for p in (da, db):
+            self.linha(N_TEXTOS, (p[0] + tx, p[1] + ty), (p[0] - tx, p[1] - ty))
+        graus = math.degrees(math.atan2(uy, ux))
+        if graus <= -90.0 + 1e-9 or graus > 90.0 + 1e-9:
+            graus += 180.0
+        g = math.radians(graus)
+        dx, dy = math.cos(g), math.sin(g)
+        up = (-dy, dx)
+        meio = ((da[0] + db[0]) / 2, (da[1] + db[1]) / 2)
+        # o texto do lado de fora da linha: o «para cima» do texto é a normal para fora, ou a base fica do lado de fora
+        sinal = 1.0 if up[0] * nx + up[1] * ny > 0 else -1.0
+        base = COTA_TEXTO if sinal > 0 else COTA_TEXTO + T
+        w = largura(valor)
+        ins = (meio[0] - dx * w / 2 + nx * base, meio[1] - dy * w / 2 + ny * base)
+        self.texto(N_TEXTOS, valor, ins, T, graus)
+
+    def simbolo(self, c, tipo: str):
+        """Símbolo da barra (LINHACOTA): ○ continua acima, ● termina no lance (círculo cheio de 9 cordas a 45°), ⊖ nasce
+        no lance (traço horizontal de 0,141)."""
+        self.circulo(N_BARRA_CORTE, c, R_BARRA)
+        if tipo == "cheia":
+            for i in range(9):
+                d = -0.04 + 0.01 * i
+                meia = math.sqrt(max(R_BARRA ** 2 - d * d, 0.0))
+                fx, fy = c[0] + d * math.sqrt(0.5), c[1] - d * math.sqrt(0.5)
+                k = meia * math.sqrt(0.5)
+                self.linha(N_BARRA_CORTE, (fx - k, fy - k), (fx + k, fy + k))
+        elif tipo == "nasce":
+            self.linha(N_BARRA_CORTE, (c[0] - 0.0705, c[1]), (c[0] + 0.0705, c[1]))
+
+
+# ----------------------------------------------------------------------------------------------------- geometria
+def croqui_estribo(W: float, H: float, r: float, g: float, em_pe: bool = False):
+    """Croqui do estribo (cm de papel, canto de baixo à esquerda na origem): pontos do eixo, vértices com arco e a perna
+    inclinada (início, ângulo em graus). Deitado (lado comprido W na horizontal): ponta, V, BL, BR, TR, TL, fim; a perna
+    inclinada sai de BL a 120° (ou menos, se o trecho reto dela passar de 0,4 de projeção horizontal, P13) com o
+    comprimento do lado curto H até o vértice V, e a ponta sai de V a θ − 90° com g + r; o lado curto fecha em TL com
+    arco e desce g + r. Arcos de raio r só em V e TL; os outros cantos vivos. Em pé (W na vertical): o espelho
+    (u, v) → (H − v, W − u), como o N2 do P5."""
+    reto = H - r
+    th = ANG_GANCHO
+    if reto * abs(math.cos(math.radians(th))) > PROJ_MAX:
+        th = math.degrees(math.acos(-PROJ_MAX / reto))
+    t = math.radians(th)
+    V = (H * math.cos(t), H * math.sin(t))
+    tp = t - math.pi / 2
+    ponta = (V[0] + (g + r) * math.cos(tp), V[1] + (g + r) * math.sin(tp))
+    pts = [ponta, V, (0.0, 0.0), (W, 0.0), (W, H), (0.0, H), (0.0, H - g - r)]
+    perna = ((0.0, 0.0), th)
+    if em_pe:
+        esp = lambda q: (H - q[1], W - q[0])          # noqa: E731
+        pts = [esp(q) for q in pts]
+        # direção (cos θ, sin θ) espelhada: (−sin θ, −cos θ) → ângulo 270° − θ (150° no N2 do P5)
+        perna = (esp(perna[0]), (270.0 - th) % 360.0)
+    return pts, [[1, r], [5, r]], perna
+
+
+def grampo_em_pe(x_cheio: float, y0: float, L: float, r: float, perna: float):
+    """Grampo em pé (cm de papel): o lado inteiro em x_cheio (à esquerda), as pontas à direita voltando `perna`, de y0 a
+    y0 + L (medida externa). Vértices dos cantos com arco r."""
+    xr = x_cheio + 2 * r
+    pts = [(xr, y0 + L - r - perna), (xr, y0 + L), (x_cheio, y0 + L), (x_cheio, y0), (xr, y0), (xr, y0 + r + perna)]
+    return pts, [[1, r], [2, r], [3, r], [4, r]]
+
+
+def grampo_deitado(x0: float, y_cheio: float, L: float, r: float, perna: float):
+    """Grampo deitado: o lado inteiro embaixo (y_cheio), as pontas em cima voltando `perna` (o N3 do P5)."""
+    yt = y_cheio + 2 * r
+    pts = [(x0 + r + perna, yt), (x0, yt), (x0, y_cheio), (x0 + L, y_cheio), (x0 + L, yt), (x0 + L - r - perna, yt)]
+    return pts, [[1, r], [2, r], [3, r], [4, r]]
+
+
+def palavras_bitola(phi_mm: float) -> str:
+    return f"ø {texto_bitola(phi_mm)}"
+
+
+# ------------------------------------------------------------------------------------------------ dados do lance
+@dataclass
+class _Barra:
+    """Uma posição longitudinal desenhada num lance: a posição, a quantidade, o símbolo («aberta», «cheia», «nasce»),
+    o pé (m, cota do edifício) e, quando há, a cota à esquerda (embutimento ou descida da espera, m) e o gancho (cm)."""
+    pos: object
+    q: int
+    simbolo: str
+    pe: float
+    cota_esq: float | None = None
+    gancho_cm: int = 0
+    nivel_cota: float | None = None    # a outra ponta da cota à esquerda (m)
+
+
+def _secao_deitada(la, arranjo):
+    """(B, H, nx, ny, girada) da seção retangular com a maior dimensão na horizontal (pedido de 15/11/2026)."""
+    nx, ny = arranjo
+    if la.h > la.b + 1e-12:
+        return la.h, la.b, ny, nx, True
+    return la.b, la.h, nx, ny, False
+
+
+def _pontos_barras(B, H, nx, ny, c, phi_t_mm, phi_mm, phi_c_mm):
+    """Eixos das barras (m, canto de baixo à esquerda da seção na origem): os cantos com a bitola de canto, as do meio
+    igualmente espaçadas entre os eixos dos cantos, encostadas no estribo (como o `ArranjoRetangular.barras`). Devolve
+    (cantos, meios)."""
+    d = c + phi_t_mm / 1000.0 + phi_c_mm / 2000.0
+    di = c + phi_t_mm / 1000.0 + phi_mm / 2000.0
+    xs = [d + i * (B - 2 * d) / (nx - 1) for i in range(nx)]
+    ys = [d + j * (H - 2 * d) / (ny - 1) for j in range(ny)]
+    cantos = [(x, y) for y in (ys[0], ys[-1]) for x in (xs[0], xs[-1])]
+    meios = [(x, y) for y in (di, H - di) for x in xs[1:-1]] + [(x, y) for x in (di, B - di) for y in ys[1:-1]]
+    return cantos, meios, xs, ys
+
+
+def _mover(objetos, dx: float, dy: float) -> None:
+    """Translada (m) primitivas, anotações e ferros (sem a faixa, que é posta depois, na elevação)."""
+    for o in objetos:
+        if o.primitiva is not None:
+            o.primitiva.pontos = [(px + dx, py + dy) for px, py in o.primitiva.pontos]
+        elif o.anotacao is not None:
+            o.anotacao.pontos = [(px + dx, py + dy) for px, py in o.anotacao.pontos]
+        elif o.ferro is not None:
+            o.ferro.pontos = [(px + dx, py + dy) for px, py in o.ferro.pontos]
+
+
+def caixa_de(objetos, m: float):
+    """Caixa (m) dos objetos com os textos pela altura e a largura do modelo (`largura`)."""
+    xs, ys = [], []
+    for o in objetos:
+        if o.primitiva is not None:
+            p = o.primitiva
+            if p.tipo in ("Círculo", "Arco"):
+                (cx, cy), r = p.pontos[0], p.raio
+                xs += [cx - r, cx + r]
+                ys += [cy - r, cy + r]
+            else:
+                xs += [q[0] for q in p.pontos]
+                ys += [q[1] for q in p.pontos]
+        elif o.ferro is not None:
+            xs += [q[0] for q in o.ferro.pontos]
+            ys += [q[1] for q in o.ferro.pontos]
+        elif o.anotacao is not None and o.anotacao.tipo == "Texto":
+            for q in cantos_do_texto(o.anotacao, m):
+                xs.append(q[0])
+                ys.append(q[1])
+        elif o.anotacao is not None:
+            xs += [q[0] for q in o.anotacao.pontos]
+            ys += [q[1] for q in o.anotacao.pontos]
+    if not xs:
+        return None
+    return min(xs), min(ys), max(xs), max(ys)
+
+
+def cantos_do_texto(a, m: float) -> list:
+    """Os 4 cantos (m) do retângulo do texto: da inserção, `largura` na direção dele e a altura para cima."""
+    h = a.altura_texto / 10.0
+    w = largura(a.texto, h)
+    c, s = math.cos(a.angulo), math.sin(a.angulo)
+    x, y = a.pontos[0]
+    return [(x + (c * u - s * v) * m, y + (s * u + c * v) * m) for u, v in ((0, 0), (w, 0), (w, h), (0, h))]
+
+
+# --------------------------------------------------------------------------------------------- seção e croquis (S)
+def _grupo_secao(E: int, S: int, estilo: Estilo, la, arranjo, barras_lance, esperas, p_est, q_est, grampos,
+                 cobrimento: float, aco_t: str, modelo: str, posicao_estribo: str, la_cima):
+    """Seção, legenda, croqui do estribo e croquis dos grampos de um lance, com a seção no canto (0, 0) (cm de papel).
+    `barras_lance`: [_Barra] do lance (a primeira com a bitola de canto, se mista); `esperas`: [_Barra] que nascem no
+    lance (as do lance de cima descendo, seção que diminui, ⊖). Devolve (_Det, info) com o topo do grupo (texto da
+    cota), o fundo (base da última chamada − 0,4), a direita e os ferros do estribo e dos grampos (para a faixa)."""
+    d = _Det(E, S, estilo)
+    B, H, nx, ny, girada = _secao_deitada(la, arranjo)
+    Bp, Hp = d.sec(B), d.sec(H)
+    c = cobrimento
+    phi_c = la.bitola_canto_mm if getattr(la, "mista", False) else la.bitola_mm
+    # hachura (SOLID na HACHURA), contorno (TEXTARM) e a seção do lance de cima tracejada (INDICACAO)
+    contorno = [(0.0, 0.0), (Bp, 0.0), (Bp, Hp), (0.0, Hp)]
+    d._add(N_PILAR, anotacao=DesenhoPlanta(tipo="Hachura", pontos=[d.pt(q) for q in contorno], padrao_hachura="Sólida",
+                                           cor="#C0C0C0", opacidade=1.0))
+    if la_cima is not None and la_cima.forma == "retangular":
+        Bc, Hc = (la_cima.h, la_cima.b) if girada else (la_cima.b, la_cima.h)
+        Bc, Hc = d.sec(Bc), d.sec(Hc)
+    else:
+        Bc, Hc = Bp, Hp
+    # antes do contorno, como no modelo (o contorno do lance fica por cima onde coincidem)
+    d._add(N_SECAO_ACIMA, primitiva=Primitiva("Polilinha", [d.pt(q) for q in
+                                                         [(0.0, 0.0), (Bc, 0.0), (Bc, Hc), (0.0, Hc), (0.0, 0.0)]]))
+    d.poli(N_PILAR, contorno + [contorno[0]])
+    # cotas da seção: a maior em cima, a menor à esquerda
+    d.cota((0.0, Hp), (Bp, Hp), (0.0, 1.0), f"{round(B * 100):d}")
+    d.cota((0.0, 0.0), (0.0, Hp), (-1.0, 0.0), f"{round(H * 100):d}")
+    # estribo na seção (FERROLONG): no cobrimento, os dois ganchos sobre os lados no canto de cima à esquerda
+    r = d.sec(raio_dobra_cm(la.estribo_mm) / 100.0)
+    g = d.sec(gancho_cm(la.estribo_mm) / 100.0)
+    cp = d.sec(c)
+    xl, xr, yb, yt = cp, Bp - cp, cp, Hp - cp
+    d.linha(N_NA_SECAO, (xl + r + g, yt), (xl + r, yt))
+    d.arco(N_NA_SECAO, (xl + r, yt - r), r, 90.0, 180.0)
+    d.linha(N_NA_SECAO, (xl, yt - r), (xl, yb))
+    d.linha(N_NA_SECAO, (xl, yb), (xr, yb))
+    d.linha(N_NA_SECAO, (xr, yb), (xr, yt))
+    d.linha(N_NA_SECAO, (xr, yt), (xl + r, yt))
+    d.arco(N_NA_SECAO, (xl + r, yt - r), r, 90.0, 180.0)
+    d.linha(N_NA_SECAO, (xl, yt - r), (xl, yt - r - g))
+    # barras cortadas com o símbolo da posição
+    cantos, meios, xs, ys = _pontos_barras(B, H, nx, ny, c, la.estribo_mm, la.bitola_mm, phi_c)
+    sb0 = barras_lance[0].simbolo
+    sb1 = barras_lance[1].simbolo if len(barras_lance) > 1 and getattr(la, "mista", False) else sb0
+    for q in cantos:
+        d.simbolo((d.sec(q[0]), d.sec(q[1])), sb0)
+    for q in meios:
+        d.simbolo((d.sec(q[0]), d.sec(q[1])), sb1)
+    if esperas and la_cima is not None and la_cima.arranjo is not None:
+        Bc_m, Hc_m = (la_cima.h, la_cima.b) if girada else (la_cima.b, la_cima.h)
+        acx, acy = (la_cima.arranjo[1], la_cima.arranjo[0]) if girada else la_cima.arranjo
+        phi_cc = la_cima.bitola_canto_mm if getattr(la_cima, "mista", False) else la_cima.bitola_mm
+        c2, m2, _x, _y = _pontos_barras(Bc_m, Hc_m, acx, acy, c, la_cima.estribo_mm, la_cima.bitola_mm, phi_cc)
+        for q in c2 + m2:
+            d.simbolo((d.sec(q[0]), d.sec(q[1])), "nasce")
+    # grampos na seção (FERROLONG): as barras sem a proteção do estribo (18.2.4)
+    from types import SimpleNamespace as _B
+
+    from estructo.pilares.transversal import barras_sem_protecao
+    pontos = cantos + meios
+    sem = barras_sem_protecao([_B(x=px, y=py) for px, py in pontos], phi_t_mm=la.estribo_mm)
+    perna_g = d.sec(0.05)
+    em_x = sorted({round(pontos[i][0], 9) for i in sem if xs[0] + 1e-9 < pontos[i][0] < xs[-1] - 1e-9})
+    em_y = sorted({round(pontos[i][1], 9) for i in sem if ys[0] + 1e-9 < pontos[i][1] < ys[-1] - 1e-9})
+    if grampos:
+        y1, y2 = d.sec(ys[0]), d.sec(ys[-1])
+        for v in em_x:
+            x = d.sec(v)
+            d.linha(N_NA_SECAO, (x + r, y2 - perna_g), (x + r, y2))
+            d.arco(N_NA_SECAO, (x, y2), r, 0.0, 180.0)
+            d.linha(N_NA_SECAO, (x - r, y2), (x - r, y1))
+            d.arco(N_NA_SECAO, (x, y1), r, 180.0, 360.0)
+            d.linha(N_NA_SECAO, (x + r, y1), (x + r, y1 + perna_g))
+        x1, x2 = d.sec(xs[0]), d.sec(xs[-1])
+        for v in em_y:
+            y = d.sec(v)
+            d.linha(N_NA_SECAO, (x1 + perna_g, y + r), (x1, y + r))
+            d.arco(N_NA_SECAO, (x1, y), r, 90.0, 270.0)
+            d.linha(N_NA_SECAO, (x1, y - r), (x2, y - r))
+            d.arco(N_NA_SECAO, (x2, y), r, 270.0, 90.0)
+            d.linha(N_NA_SECAO, (x2, y + r), (x2 - perna_g, y + r))
+    # legenda das longitudinais embaixo da seção, com o símbolo quando o lance tem mais de uma posição ou é arranque
+    legendas = list(barras_lance) + list(esperas)
+    com_simbolo = len(legendas) > 1 or any(b.pos.tipo == "arranque" for b in legendas)
+    y_leg = -LEGENDA_1
+    for j, b in enumerate(legendas):
+        y_leg = -LEGENDA_1 - LEGENDA_PASSO * j
+        x_txt = SIMBOLO
+        if com_simbolo:
+            d.simbolo((SIMBOLO, y_leg + 0.1), b.simbolo)
+            x_txt += SIMBOLO
+        d.palavras(N_TEXTOS, [str(b.q), f"N{b.pos.numero}", palavras_bitola(b.pos.bitola_mm)], (x_txt, y_leg))
+    # croqui do estribo (FERRO): embaixo da seção, ou ao lado
+    W, Hs = B - 2 * c, H - 2 * c
+    Wp, Hsp = d.sec(W), d.sec(Hs)
+    pts, arcos, perna = croqui_estribo(Wp, Hsp, r, g)
+    if posicao_estribo == ESTRIBO_AO_LADO:
+        # à direita da seção, com o topo no da seção; a perna inclinada não encosta nela
+        x_cq = Bp + 0.6 + max(0.0, -min(q[0] for q in pts)) + 0.3
+        y_cq = Hp - Hsp
+    else:
+        x_cq = cp
+        y_cq = y_leg - CROQUI_GAP - T - MEDIDA_DIST - Hsp
+    pts = [(x_cq + q[0], y_cq + q[1]) for q in pts]
+    fe = Ferro(pontos=pts, bitola=la.estribo_mm, aco=ACO_FERRO[aco_t], uso="estribo", marca=p_est.numero,
+               quantidade=q_est, tipo="estribo", comprimento_cm=p_est.comprimento_cm, arcos=arcos)
+    d.ferro(fe)
+    # medidas: o lado comprido em cima, o curto ao longo da perna inclinada
+    txt = f"{round(W * 100):d}"
+    d.texto(N_TEXTOS, txt, (x_cq + Wp / 2 - largura(txt) / 2, y_cq + Hsp + MEDIDA_DIST))
+    (bx, by), th = perna
+    th_r = math.radians(th)
+    meio = (x_cq + bx + Hsp / 2 * math.cos(th_r), y_cq + by + Hsp / 2 * math.sin(th_r))
+    fora = (math.cos(th_r + math.pi / 2), math.sin(th_r + math.pi / 2))
+    centro = (meio[0] + fora[0] * MEDIDA_INCLINADA, meio[1] + fora[1] * MEDIDA_INCLINADA)
+    txt = f"{round(Hs * 100):d}"
+    ang = math.radians(th + 180.0)
+    dt, up = (math.cos(ang), math.sin(ang)), (-math.sin(ang), math.cos(ang))
+    w = largura(txt)
+    d.texto(N_TEXTOS, txt, (centro[0] - dt[0] * w / 2 - up[0] * T / 2, centro[1] - dt[1] * w / 2 - up[1] * T / 2),
+            T, th + 180.0)
+    # chamada do estribo: numa linha se cabe no croqui (lance isolado), senão em duas («q N ø» e «C/s C=»)
+    s_txt = texto_bitola(p_est.espacamento_cm) if p_est.espacamento_cm else texto_bitola(la.s_estribo * 100)
+    l1 = [str(q_est), f"N{p_est.numero}", palavras_bitola(la.estribo_mm)]
+    l2 = [f"C/{s_txt}", f"C={p_est.comprimento_cm}"]
+    x_ch = x_cq + CROQUI_RECUO
+    y_ch = y_cq - CHAMADA_CROQUI
+    if modelo == MODELO_LANCE and comprimento_linha(l1 + l2) <= Wp + 0.2:
+        d.palavras(N_TEXTOS, l1 + l2, (x_ch, y_ch))
+        y_fim = y_ch
+    else:
+        d.palavras(N_TEXTOS, l1, (x_ch, y_ch))
+        d.palavras(N_TEXTOS, l2, (x_ch, y_ch - CHAMADA_CROQUI))
+        y_fim = y_ch - CHAMADA_CROQUI
+    ferros_grampo = []
+    # croquis dos grampos: em pé, à direita da seção (ou do estribo ao lado), a chamada em duas linhas em pé ao lado
+    if grampos:
+        x_g = (max(q[0] for q in pts) if posicao_estribo == ESTRIBO_AO_LADO else Bp) + GRAMPO_AFAST
+        for p_g, grupos in grampos:
+            Lg = d.sec(p_g.medidas_cm[0] / 100.0)
+            yc = Hp / 2
+            gp, ga = grampo_em_pe(x_g, yc - Lg / 2, Lg, r, perna_g)
+            fg = Ferro(pontos=gp, bitola=p_g.bitola_mm, aco=ACO_FERRO[aco_t], uso="estribo", marca=p_g.numero,
+                       quantidade=grupos, grupos=grupos, tipo="grampo", comprimento_cm=p_g.comprimento_cm, arcos=ga,
+                       faixa_desenhada=False)
+            d.ferro(fg)
+            ferros_grampo.append((fg, grupos))
+            txt = f"{p_g.medidas_cm[0]:g}"
+            d.texto(N_TEXTOS, txt, (x_g - 0.1, yc - largura(txt) / 2), T, 90.0)
+            xa = x_g + 2 * r + GRAMPO_CHAMADA
+            y0 = yc - Lg / 2 - GRAMPO_CHAMADA_ABAIXO
+            d.palavras(N_TEXTOS, [f"{grupos}x{q_est}", f"N{p_g.numero}", palavras_bitola(p_g.bitola_mm)], (xa, y0),
+                       T, 90.0)
+            d.palavras(N_TEXTOS, [f"C/{s_txt}", f"C={p_g.comprimento_cm}"], (xa + LINHA2, y0), T, 90.0)
+            x_g = xa + LINHA2 + GRAMPO_AFAST
+    caixa = caixa_de(d.objetos, d.m)
+    info = {"chamada": y_fim, "topo": Hp + COTA_AFAST + COTA_TEXTO + T, "fundo": min(y_fim, caixa[1] / d.m + 0.4) - FUNDO_GRUPO,
+            "direita": caixa[2] / d.m, "esquerda": caixa[0] / d.m, "estribo": fe, "grampos": ferros_grampo,
+            "B": Bp, "H": Hp}
+    return d, info
+
+
+# ------------------------------------------------------------------------------------------------ elevação (E)
+def _nivel(d: _Det, nome: str, y: float, x_n: float, x_r: float) -> None:
+    """Linha do nível (INDICACAO) de x_n a x_r, a marca (linha de 0,8 k e triângulo de 0,3 k × 0,2 k com o vértice
+    no nível) e o nome à esquerda, alinhado pela direita no fim da marca."""
+    e = d.estilo
+    k = e.nivel
+    d.poli(N_INDICACAO, [(x_r, y), (x_n, y)])
+    d.poli(N_INDICACAO, [(x_n, y + 0.2 * k), (x_n + 0.8 * k, y + 0.2 * k), (x_n + 0.65 * k, y),
+                         (x_n + 0.5 * k, y + 0.2 * k)])
+    h = e.nome_nivel
+    d.texto(N_INDICACAO, nome, (x_n + 0.8 * k - h * len(nome), y + e.nome_dy), h)
+
+
+def _pe_direito(d: _Det, y0: float, y1: float, x_a: float, valor_cm: int) -> None:
+    """Setas abertas (TEXTARM) a 0,7 k do meio, de 0,6 k, ponta de 0,24 k × 0,08 k, e o valor em pé no meio."""
+    k = d.estilo.seta
+    meio = (y0 + y1) / 2
+    e = d.estilo
+    # no lance baixo a seta encurta para não entrar no nome do nível de baixo nem passar do nível de cima (o modelo
+    # deixa a seta do P26 atravessar «TOPO_FUN»; pedido de 15/11/2026 14h56: nenhuma sobreposição)
+    limites = {1.0: y1 - 0.05, -1.0: y0 + e.nome_dy + e.nome_nivel + 0.1}
+    for sinal in (1.0, -1.0):
+        a, b = meio + sinal * 0.7 * k, meio + sinal * 1.3 * k
+        b = min(b, limites[sinal]) if sinal > 0 else max(b, limites[sinal])
+        if (b - a) * sinal < 0.3 * k:
+            continue
+        d.poli(N_TEXTOS, [(x_a, a), (x_a, b)])
+        d.poli(N_TEXTOS, [(x_a - 0.08 * k, b - sinal * 0.24 * k), (x_a, b), (x_a + 0.08 * k, b - sinal * 0.24 * k)])
+    txt = str(valor_cm)
+    h = d.estilo.pe_direito
+    d.texto(N_TEXTOS, txt, (x_a + h / 2, meio - largura(txt, h) / 2), h, 90.0)
+
+
+def _barra_em_pe(d: _Det, b: _Barra, x: float, y_base: float, y_topo: float, aco: str, simbolo: bool) -> float:
+    """A barra em pé (FERRO) no x, do pé ao pé + C (o arranque com o gancho para a direita no pé), a chamada em pé à
+    direita, o símbolo antes dela e as cotas à esquerda (embutimento ou descida). Devolve o topo da barra (cm)."""
+    pe = b.pe
+    if b.gancho_cm:
+        g = b.gancho_cm / d.E
+        reto = (b.pos.comprimento_cm - b.gancho_cm) / d.E
+        pts = [(x + g, pe), (x, pe), (x, pe + reto)]
+        topo = pe + reto
+        d.texto(N_TEXTOS, f"{b.gancho_cm}", (x, pe - 0.3))
+        txt = f"{b.pos.comprimento_cm - b.gancho_cm}"
+        d.texto(N_TEXTOS, txt, (x - 0.1, (pe + topo) / 2 - largura(txt) / 2), T, 90.0)
+    else:
+        topo = pe + b.pos.comprimento_cm / d.E
+        pts = [(x, pe), (x, topo)]
+    d.ferro(Ferro(pontos=pts, bitola=b.pos.bitola_mm, aco=ACO_FERRO[aco], marca=b.pos.numero, quantidade=b.q,
+                  tipo="reto" if len(pts) == 2 else "generico", comprimento_cm=b.pos.comprimento_cm, arcos=[]))
+    if b.cota_esq is not None:
+        lo, hi = sorted((pe, b.nivel_cota))
+        _cota_vertical(d, x, lo, hi, f"{round(b.cota_esq * 100):d}")
+    palavras = [str(b.q), f"N{b.pos.numero}", palavras_bitola(b.pos.bitola_mm), f"C={b.pos.comprimento_cm}"]
+    L = comprimento_linha(palavras)
+    inicio = y_base + INICIO_CHAMADA_BARRA
+    if inicio + L > y_topo - 0.1:                 # lance baixo: desce até 0,3 acima do nível
+        inicio = max(y_base + 0.3, y_topo - 0.1 - L)
+    if inicio + L > y_topo - 0.1:                 # ainda não cabe: «C=» numa segunda linha ao lado, sem cruzar o nível
+        d.palavras(N_TEXTOS, palavras[:3], (x + CHAMADA_BARRA, inicio), T, 90.0)
+        d.palavras(N_TEXTOS, palavras[3:], (x + CHAMADA_BARRA + LINHA2, inicio), T, 90.0)
+    else:
+        d.palavras(N_TEXTOS, palavras, (x + CHAMADA_BARRA, inicio), T, 90.0)
+    if simbolo:
+        d.simbolo((x + SIMBOLO, inicio - SIMBOLO), b.simbolo)
+    return topo
+
+
+def _cota_vertical(d: _Det, x: float, y0: float, y1: float, valor: str) -> None:
+    """Cota à esquerda da barra (embutimento, descida da espera): a linha a 0,45, as chamadas de 0,2 a 0,63."""
+    xl = x - COTA_BARRA
+    d.linha(N_TEXTOS, (xl, y0 - COTA_ALEM), (xl, y1 + COTA_ALEM))
+    for y in (y0, y1):
+        d.linha(N_TEXTOS, (x - COTA_GAP, y), (x - COTA_BARRA - COTA_ALEM, y))
+        t = math.sqrt(0.5) * TIQUE / 2
+        d.linha(N_TEXTOS, (xl + t, y - t), (xl - t, y + t))
+    d.texto(N_TEXTOS, valor, (xl - COTA_TEXTO, (y0 + y1) / 2 - largura(valor) / 2), T, 90.0)
+
+
+def _texto_faixa(d: _Det, x_f: float, y0: float, y1: float, q: int, marca: int, phi_t: float, s_txt: str,
+                 grampos) -> None:
+    """Texto da faixa em duas linhas centradas no meio do lance − 0,08, uma de cada lado da linha: à esquerda
+    «Nk nXNg», à direita «q ø φ C/s» (P7: «N2 4XN3» / «17 ø 6.3 C/18»)."""
+    a = [f"N{marca}"] + [f"{g}XN{m}" for m, g in grampos]
+    b = [str(q), palavras_bitola(phi_t), f"C/{s_txt}"]
+    centro = (y0 + y1) / 2 + FAIXA_CENTRO
+    d.palavras(N_TEXTOS, a, (x_f + FAIXA_A, centro - comprimento_linha(a) / 2), T, 90.0)
+    d.palavras(N_TEXTOS, b, (x_f + FAIXA_B, centro - comprimento_linha(b) / 2), T, 90.0)
+
+
+# ------------------------------------------------------------------------------------------------ documentos
+def _barras_do_lance(arm, lances, i: int, E: int, embutimento) -> tuple[list, list]:
+    """(_Barra do lance i, esperas que nascem nele): pé em cm de papel. O símbolo: cheia quando a barra termina no
+    lance (último lance, ou o de cima é menor e tem as próprias esperas), aberta quando continua."""
+    from estructo.aplicacoes.pilar_desenho import _das_posicoes
+    la = lances[i]
+    emendas = {e.nivel: e for e in arm.emendas}
+    cima = emendas.get(lances[i + 1].nivel) if i + 1 < len(lances) else None
+    termina = i == len(lances) - 1 or (cima is not None and cima.no_lance_de_baixo)
+    simb = "cheia" if termina else "aberta"
+    arr = [(p, p.quantidades[0]) for p in arm.posicoes if p.tipo == "arranque"]
+    base = la.cota_base * 100.0 / E
+    saida = []
+    if i == 0 and arr:
+        for p, q in arr:
+            saida.append(_Barra(p, q, simb, base - embutimento * 100.0 / E, cota_esq=embutimento,
+                                gancho_cm=arm.gancho_arranque_cm, nivel_cota=base))
+    else:
+        e_pe = emendas.get(la.nivel)
+        desce = e_pe.descida_cm / 100.0 if e_pe is not None and e_pe.no_lance_de_baixo else 0.0
+        for p, q in _das_posicoes(arm, "longitudinal", la.nivel):
+            saida.append(_Barra(p, q, simb, base - desce * 100.0 / E, cota_esq=desce or None,
+                                nivel_cota=base if desce else None))
+    esperas = []
+    if cima is not None and cima.no_lance_de_baixo:
+        topo = la.cota_topo * 100.0 / E
+        for p, q in _das_posicoes(arm, "longitudinal", lances[i + 1].nivel):
+            esperas.append(_Barra(p, q, "nasce", topo - cima.descida_cm / E, cota_esq=cima.descida_cm / 100.0,
+                                  nivel_cota=topo))
+    return saida, esperas
+
+
+def _documento(nome, titulo, d: _Det, E, S, modelo, aplicacao) -> dd.DocumentoDesenho:
+    doc = dd.DocumentoDesenho(tipo="armadura_pilar", nome=nome, escala=E,
+                              niveis=[dd.NivelDesenho(n, t) for n, t in NIVEIS], objetos=d.objetos)
+    doc.aplicacao = {"tipo": aplicacao.pop("tipo", "pilar"), "formato": FORMATO_TQS, "escala": E, "escala_secao": S,
+                     "modelo": modelo, "titulo": titulo, "objetos": [o.id for o in doc.objetos], **aplicacao}
+    return doc
+
+
+def _faixa(d: _Det, info, x_f: float, y0: float, y1: float, s_m: float, q_est: int) -> None:
+    fe = info["estribo"]
+    fe.faixa = [(d.p(x_f), d.p(y0)), (d.p(x_f), d.p(y1)), s_m, q_est]
+    for fg, _g in info["grampos"]:
+        fg.faixa = [(d.p(x_f), d.p(y0)), (d.p(x_f), d.p(y1)), s_m, q_est]
+
+
+def _moldura(d: _Det, x0: float, x1: float, y0: float, y1: float) -> None:
+    d.poli(N_INDICACAO, [(x0, y0), (x1, y0), (x1, y1), (x0, y1), (x0, y0)])
+
+
+def _x_titulo(xc: float, w: float, esq: float, x_r: float) -> tuple[float, float]:
+    """(x do título centrado em xc, esquerda da moldura): o título fica 0,2 para dentro da moldura; se não cabe, a
+    moldura cresce para a esquerda."""
+    esq = min(esq, x_r - w - 0.4)
+    return min(max(xc - w / 2, esq + 0.2), x_r - 0.2 - w), esq
+
+
+def documentos(nome: str, lances, arm, *, nivel_base: str, cobrimento: float, aco: str = "CA-50",
+               aco_estribo: str = "CA-60", embutimento_arranque: float | None = None, arranjos=None,
+               modelo: str = MODELO_PRUMADA, escala_secao: int = 25, escala_elevacao: int = 35,
+               posicao_estribo: str = ESTRIBO_ABAIXO, vezes: int = 1,
+               altura_max_cm: float | None = None) -> list[dd.DocumentoDesenho]:
+    """Documentos «armadura_pilar» do pilar no modelo do escritório: um por lance (`MODELO_LANCE`, «P7 Lance 4») ou um
+    com a prumada inteira (`MODELO_PRUMADA`, «P26 Lances 1 - 3»). Seção retangular, sem engarrafamento; os outros casos
+    (L, U, circular, engarrafamento) ainda saem pelo desenho anterior (`pilar_desenho.documento`), um documento.
+    `vezes`: pilares iguais; o «nX» vai à direita do título, já com o lugar reservado (sem cruzar nada).
+    `altura_max_cm`: altura útil da folha (cm de papel); a prumada maior se divide em trechos de lances."""
+    from estructo.aplicacoes import pilar_desenho as pdz
+    lances = list(lances)
+    if modelo not in MODELOS:
+        raise ValueError(f"modelo de detalhamento desconhecido: {modelo}")
+    if posicao_estribo not in POSICOES_ESTRIBO:
+        raise ValueError(f"posição do estribo desconhecida: {posicao_estribo}")
+    if any(la.forma != "retangular" for la in lances) or arm.engarrafamentos:
+        return [pdz.documento(nome, lances, arm, nivel_base=nivel_base, cobrimento=cobrimento, aco=aco,
+                              aco_estribo=aco_estribo, embutimento_arranque=embutimento_arranque, arranjos=arranjos)]
+    if arranjos is None:
+        arranjos = [la.arranjo or (2, 2) for la in lances]
+    for la, (nx, ny) in zip(lances, arranjos, strict=True):
+        if nx < 2 or ny < 2 or 2 * nx + 2 * (ny - 2) != la.n_barras:
+            raise ValueError(f"o arranjo ({nx}, {ny}) não dá as {la.n_barras} barras do lance {la.nivel}")
+    if embutimento_arranque is None:
+        embutimento_arranque = arm.embutimento_arranque
+    elif arm.embutimento_arranque is None or abs(embutimento_arranque - arm.embutimento_arranque) > 1e-9:
+        raise ValueError("o embutimento do desenho difere do da armação")
+    E, S = escala_elevacao, escala_secao
+    estilo = ESTILOS[modelo]
+    dados = pdz.dados_da_aplicacao(nome, lances, arm, arranjos, nivel_base=nivel_base, cobrimento=cobrimento, aco=aco,
+                                   aco_estribo=aco_estribo, embutimento_arranque=embutimento_arranque)
+    partes = []
+    for i, la in enumerate(lances):
+        estribos = pdz._das_posicoes(arm, "estribo", la.nivel)
+        if not estribos:
+            raise ValueError(f"sem posição estribo no lance {la.nivel}")
+        p_est, q_est = estribos[0]
+        grampos = []
+        for p_g in (p for p in arm.posicoes if p.tipo == "grampo" and la.nivel in p.lances):
+            q_g = p_g.quantidades[p_g.lances.index(la.nivel)]
+            if q_g % q_est:
+                raise ValueError(f"grampos do lance {la.nivel} fora das camadas de estribo")
+            grampos.append((p_g, q_g // q_est))
+        barras, esperas = _barras_do_lance(arm, lances, i, E, embutimento_arranque or 0.0)
+        if not barras:
+            raise ValueError(f"sem posição longitudinal no lance {la.nivel}")
+        partes.append((la, p_est, q_est, grampos, barras, esperas if modelo == MODELO_LANCE else []))
+    if modelo == MODELO_LANCE:
+        docs = []
+        for i, (la, p_est, q_est, grampos, barras, esperas) in enumerate(partes):
+            d = _lance_isolado(E, S, estilo, lances, i, arranjos[i], la, p_est, q_est, grampos, barras, esperas,
+                               cobrimento, aco, la.aco_estribo or aco_estribo, posicao_estribo,
+                               lances[i - 1].nivel if i else nivel_base, nome, vezes)
+            titulo = f"{nome} Lance {i + 1}"
+            ap = {"dados": dados} if i == 0 else {"tipo": "pilar_lance", "pilar": nome}
+            docs.append(_documento(f"{nome} Lance {i + 1}", titulo, d, E, S, modelo, ap))
+        return docs
+
+    def prumada(a, b):
+        return _prumada(E, S, estilo, lances[a:b], arranjos[a:b], partes[a:b], cobrimento, aco, aco_estribo,
+                        posicao_estribo, lances[a - 1].nivel if a else nivel_base, nome, vezes, a,
+                        lances[b] if b < len(lances) else None)
+
+    def altura(d):
+        cx = caixa_de(d.objetos, d.m)
+        return (cx[3] - cx[1]) / d.m
+    # a prumada que passa da altura útil da folha (`altura_max_cm`) se divide em trechos de lances consecutivos, o
+    # maior que cabe em cada um («P1 Lances 1 - 4», «P1 Lances 5 - 8»), como os títulos do modelo
+    trechos, a = [], 0
+    while a < len(lances):
+        b, d = a + 1, prumada(a, a + 1)
+        while altura_max_cm is not None and b < len(lances):
+            d2 = prumada(a, b + 1)
+            if altura(d2) > altura_max_cm:
+                break
+            b, d = b + 1, d2
+        if altura_max_cm is None:
+            b, d = len(lances), prumada(a, len(lances))
+        trechos.append((a, b, d))
+        a = b
+    if len(trechos) == 1:
+        return [_documento(nome, f"{nome} Lances 1 - {len(lances)}", trechos[0][2], E, S, modelo, {"dados": dados})]
+    docs = []
+    for a, b, d in trechos:
+        t = f"{nome} Lances {a + 1} - {b}"
+        ap = {"dados": dados} if a == 0 else {"tipo": "pilar_lance", "pilar": nome}
+        docs.append(_documento(t, t, d, E, S, modelo, ap))
+    return docs
+
+
+def _anexar(d: _Det, g: _Det, dx: float, dy: float) -> None:
+    _mover(g.objetos, d.p(dx), d.p(dy))
+    d.objetos += g.objetos
+
+
+def _x_barras(barras, x_ini: float) -> list[float]:
+    """x das barras em pé: a primeira em x_ini (mais o espaço da cota à esquerda, se tem), as outras a 0,7 (idem)."""
+    xs, x = [], x_ini
+    for j, b in enumerate(barras):
+        if b.cota_esq is not None:
+            x += COTA_BARRA + COTA_ALEM + COTA_TEXTO + T
+        xs.append(x)
+        x += PASSO_BARRAS
+    return xs
+
+
+def _lance_isolado(E, S, estilo, lances, i, arranjo, la, p_est, q_est, grampos, barras, esperas, cobrimento, aco,
+                   aco_t, posicao_estribo, nome_base, nome, vezes=1) -> _Det:
+    d = _Det(E, S, estilo)
+    la_cima = lances[i + 1] if i + 1 < len(lances) else None
+    g, info = _grupo_secao(E, S, estilo, la, arranjo, barras, esperas, p_est, q_est, grampos, cobrimento, aco_t,
+                           MODELO_LANCE, posicao_estribo, la_cima)
+    yb, yt = la.cota_base * 100.0 / E, la.cota_topo * 100.0 / E
+    meio = (yb + yt) / 2
+    x_a = info["direita"] + 0.4
+    x_n = x_a - estilo.nivel_a_seta
+    todas = list(barras) + list(esperas)
+    xs = _x_barras(todas, x_a + 0.6)
+    x_f = xs[-1] + FAIXA_DEPOIS_BARRA
+    x_r = x_f + estilo.faixa_a_borda
+    _nivel(d, nome_base, yb, x_n, x_r)
+    _nivel(d, la.nivel, yt, x_n, x_r)
+    dy = _dy_livre(d, g, meio - (info["topo"] + info["fundo"]) / 2)   # centrado; fora dos nomes dos níveis
+    _anexar(d, g, 0.0, dy)
+    _pe_direito(d, yb, yt, x_a, round(la.altura * 100))
+    com_simbolo = len(todas) > 1 or any(b.pos.tipo == "arranque" for b in todas)
+    for b, x in zip(todas, xs):
+        if b.simbolo == "nasce":       # a espera do lance de cima: só o desenho (o ferro é do lance de cima)
+            _espera(d, b, x, yb, yt, com_simbolo)
+        else:
+            _barra_em_pe(d, b, x, yb, yt, aco, com_simbolo)
+    s_m = (p_est.espacamento_cm or la.s_estribo * 100) / 100.0
+    _faixa(d, info, x_f, yb, yt, s_m, q_est)
+    _texto_faixa(d, x_f, yb, yt, q_est, p_est.numero, la.estribo_mm, texto_bitola(s_m * 100),
+                 [(p.numero, gr) for p, gr in grampos])
+    # escalas, moldura e título
+    cx = caixa_de(d.objetos, d.m)
+    cx = [v / d.m for v in cx]
+    esq = min(-estilo.moldura_esq, cx[0] - 0.12)
+    fundo = min(yb - 0.12, info["chamada"] + dy - 0.56)     # «1:S» 0,16 acima, abaixo da última chamada
+    d.texto(N_TEXTOS, f"1:{S}", (info["B"] / 2 - largura(f"1:{S}", estilo.escala_texto) / 2, fundo + 0.16),
+            estilo.escala_texto)
+    d.texto(N_TEXTOS, f"1:{E}", (x_r - 0.04, yb + 0.2), estilo.escala_texto, 90.0)
+    fundo = min(fundo, cx[1] - 0.12)                     # o embutimento do arranque desce abaixo da legenda
+    topo = max(cx[3] + 0.12, info["topo"] + dy + 1.3)
+    titulo = f"{nome} Lance {i + 1}"
+    x_t, esq = _x_titulo((esq + x_r) / 2 - MARGEM_TITULO, largura_titulo(titulo, vezes), esq, x_r)
+    y_t = _titulo(d, titulo, vezes, x_t, topo - 0.76)
+    _moldura(d, esq, x_r, fundo, max(topo, y_t + 0.76))
+    return d
+
+
+def _espera(d: _Det, b: _Barra, x: float, yb: float, yt: float, simbolo: bool) -> None:
+    """Espera do lance de cima na seção que diminui (⊖): a barra (traço na camada do ferro, sem posição: o ferro é o do
+    lance de cima), a descida cotada à esquerda e a chamada."""
+    topo = b.pe + b.pos.comprimento_cm / d.E
+    d.linha(N_FERRO, (x, b.pe), (x, topo))
+    _cota_vertical(d, x, b.pe, b.nivel_cota, f"{round(b.cota_esq * 100):d}")
+    palavras = [str(b.q), f"N{b.pos.numero}", palavras_bitola(b.pos.bitola_mm), f"C={b.pos.comprimento_cm}"]
+    inicio = b.pe + INICIO_CHAMADA_BARRA
+    L = comprimento_linha(palavras)
+    if inicio < yt < inicio + L:                  # cruzaria o nível de cima: abaixo dele, ou acima se não cabe
+        inicio = yt - 0.1 - L if yt - 0.1 - L >= b.pe + 0.3 else yt + 0.3
+    d.palavras(N_TEXTOS, palavras, (x + CHAMADA_BARRA, inicio), T, 90.0)
+    if simbolo:
+        d.simbolo((x + SIMBOLO, inicio - SIMBOLO), b.simbolo)
+
+
+def _prumada(E, S, estilo, lances, arranjos, partes, cobrimento, aco, aco_estribo, posicao_estribo, nivel_base,
+             nome, vezes=1, ini=0, cima_do_ultimo=None) -> _Det:
+    """A prumada dos `lances` (os de número ini + 1 a ini + len), com o lance de cima do último (`cima_do_ultimo`)
+    para o contorno tracejado da seção dele."""
+    d = _Det(E, S, estilo)
+    grupos = []
+    for i, (la, p_est, q_est, grampos, barras, esperas) in enumerate(partes):
+        la_cima = lances[i + 1] if i + 1 < len(lances) else cima_do_ultimo
+        g, info = _grupo_secao(E, S, estilo, la, arranjos[i], barras, esperas, p_est, q_est, grampos, cobrimento,
+                               la.aco_estribo or aco_estribo, MODELO_PRUMADA, posicao_estribo, la_cima)
+        yb, yt = la.cota_base * 100.0 / E, la.cota_topo * 100.0 / E
+        dy = (yb + yt) / 2 - (info["topo"] + info["fundo"]) / 2
+        dy_max = yt - TOPO_GRUPO - info["topo"]
+        grupos.append((g, info, min(dy, dy_max), dy_max))
+    direita = max(info["direita"] for _g, info, _dy, _m in grupos)
+    x_n = max(PRUMADA_NIVEL, direita + 0.3)
+    x_a = x_n + estilo.nivel_a_seta
+    X_B = x_a + PRUMADA_BARRA
+    x_f = X_B + FAIXA_DEPOIS_BARRA
+    x_r = x_f + estilo.faixa_a_borda
+    y0 = lances[0].cota_base * 100.0 / E
+    _nivel(d, nivel_base, y0, x_n, x_r)
+    for la in lances:
+        _nivel(d, la.nivel, la.cota_topo * 100.0 / E, x_n, x_r)
+    fundo_esq = math.inf
+    for i, ((la, p_est, q_est, grampos, barras, _e), (g, info, dy, dy_max)) in enumerate(zip(partes, grupos)):
+        dy = _dy_livre(d, g, dy, dy_max)          # centrado no lance; fora dos nomes e dos grupos vizinhos
+        fundo_esq = min(fundo_esq, info["fundo"] + dy)
+        _anexar(d, g, 0.0, dy)
+        yb, yt = la.cota_base * 100.0 / E, la.cota_topo * 100.0 / E
+        _pe_direito(d, yb, yt, x_a, round(la.altura * 100))
+        xb = X_B - (PRUMADA_ALTERNA if (ini + i) % 2 else 0.0)
+        com_simbolo = len(barras) > 1 or any(b.pos.tipo == "arranque" for b in barras)
+        for j, b in enumerate(barras):
+            _barra_em_pe(d, b, xb - 0.8 * j, yb, yt, aco, com_simbolo)
+        s_m = (p_est.espacamento_cm or la.s_estribo * 100) / 100.0
+        _faixa(d, info, x_f, yb, yt, s_m, q_est)
+        _texto_faixa(d, x_f, yb, yt, q_est, p_est.numero, la.estribo_mm, texto_bitola(s_m * 100),
+                     [(p.numero, gr) for p, gr in grampos])
+    cx = [v / d.m for v in caixa_de(d.objetos, d.m)]
+    esq = min(-estilo.moldura_esq, cx[0] - 0.12)
+    fundo = min(cx[1] - 0.45, fundo_esq - 0.21 - 0.6)
+    yt_ult = lances[-1].cota_topo * 100.0 / E
+    y_tit = yt_ult + estilo.nome_dy + 0.41
+    d.texto(N_TEXTOS, f"1:{S}", (1.57, fundo + 0.21), estilo.escala_texto)
+    d.texto(N_TEXTOS, f"1:{E}", (x_r - 0.06, cx[1]), estilo.escala_texto, 90.0)
+    titulo = f"{nome} Lances {ini + 1} - {ini + len(lances)}"
+    x_t, esq = _x_titulo((esq + x_r) / 2 + 0.1, largura_titulo(titulo, vezes), esq, x_r)
+    y_tit = _titulo(d, titulo, vezes, x_t, y_tit)
+    _moldura(d, esq, x_r, fundo, max(y_tit + 0.55, cx[3] + 0.12))
+    return d
+
+
+# ------------------------------------------------------------------------------------------- conferência do desenho
+def _separados(P, Q) -> bool:
+    """Polígonos convexos (ou segmentos) separados por algum eixo (teorema do eixo separador)."""
+    for poli in (P, Q):
+        n = len(poli)
+        for i in range(n if n > 2 else 1):
+            a, b = poli[i], poli[(i + 1) % n]
+            nx, ny = a[1] - b[1], b[0] - a[0]
+            if abs(nx) + abs(ny) < 1e-15:
+                continue
+            pa = [nx * p[0] + ny * p[1] for p in P]
+            qa = [nx * q[0] + ny * q[1] for q in Q]
+            if max(pa) < min(qa) or max(qa) < min(pa):
+                return True
+    return False
+
+
+def _encolhido(cantos, d):
+    cx = sum(p[0] for p in cantos) / 4
+    cy = sum(p[1] for p in cantos) / 4
+    saida = []
+    for x, y in cantos:
+        vx, vy = x - cx, y - cy
+        L = math.hypot(vx, vy) or 1.0
+        saida.append((x - vx / L * d * math.sqrt(2), y - vy / L * d * math.sqrt(2)))
+    return saida
+
+
+def _caixa_pts(pts):
+    xs = [p[0] for p in pts]
+    ys = [p[1] for p in pts]
+    return min(xs), min(ys), max(xs), max(ys)
+
+
+def _formas(objetos, escala: int, folga_cm: float = 0.02):
+    """(textos [(texto, cantos, caixa)], linhas [(pontos, caixa)]) dos objetos, em m: os textos pelo retângulo do
+    modelo (`largura` × altura) encolhido de `folga_cm`; as linhas: primitivas, eixos e faixas dos ferros e o contorno
+    dos círculos (caixa). A hachura fica de fora."""
+    from estructo.desenho.ferro_desenho import representacao
+    m = escala / 100.0
+    d = folga_cm * m
+    textos, linhas = [], []
+
+    def seg(pts):
+        linhas.append((pts, _caixa_pts(pts)))
+
+    def prim(p):
+        if p.tipo == "Linha":
+            seg(list(p.pontos))
+        elif p.tipo == "Polilinha":
+            pts = list(p.pontos) + ([p.pontos[0]] if p.fechada else [])
+            for a, b in zip(pts, pts[1:]):
+                seg([a, b])
+        elif p.tipo in ("Círculo", "Arco"):
+            (cx, cy), r = p.pontos[0], p.raio
+            seg([(cx - r, cy - r), (cx + r, cy - r), (cx + r, cy + r), (cx - r, cy + r)])
+    for o in objetos:
+        if o.anotacao is not None and o.anotacao.tipo == "Hachura":
+            continue
+        if o.primitiva is not None:
+            prim(o.primitiva)
+        elif o.ferro is not None:
+            rep = representacao(o.ferro, escala, FORMATO_TQS)
+            for p in rep.eixo + rep.faixa:
+                prim(p)
+        elif o.anotacao is not None and o.anotacao.tipo == "Texto":
+            c = _encolhido(cantos_do_texto(o.anotacao, m), d)
+            textos.append((o.anotacao.texto, c, _caixa_pts(c)))
+    return textos, linhas
+
+
+def _toca(a, b) -> bool:
+    return not (a[2] < b[0] or b[2] < a[0] or a[3] < b[1] or b[3] < a[1])
+
+
+def _colide(A, B) -> bool:
+    """Algum texto de A sobre um texto ou uma linha de B, ou algum texto de B sobre uma linha de A."""
+    for _t, p, cp in A[0]:
+        for _u, q, cq in B[0]:
+            if _toca(cp, cq) and not _separados(p, q):
+                return True
+        for s, cs in B[1]:
+            if _toca(cp, cs) and not _separados(p, s):
+                return True
+    for _t, p, cp in B[0]:
+        for s, cs in A[1]:
+            if _toca(cp, cs) and not _separados(p, s):
+                return True
+    return False
+
+
+def _transladar(F, dx: float, dy: float):
+    def c(b):
+        return b[0] + dx, b[1] + dy, b[2] + dx, b[3] + dy
+    return ([(t, [(x + dx, y + dy) for x, y in p], c(b)) for t, p, b in F[0]],
+            [([(x + dx, y + dy) for x, y in s], c(b)) for s, b in F[1]])
+
+
+def _dy_livre(d: _Det, g: _Det, dy0: float, dy_max: float = math.inf, passo: float = 0.05,
+              alcance: float = 4.0) -> float:
+    """O deslocamento vertical (cm) do grupo `g` mais perto de `dy0` (até `dy_max`) em que nada dele cruza o que já está
+    em `d` (nomes e linhas dos níveis, os grupos já postos); sem nenhum livre no alcance, `dy0`."""
+    Fd = _formas(d.objetos, d.E)
+    Fg = _formas(g.objetos, d.E)
+    n = int(alcance / passo)
+    for k in range(n + 1):
+        for dy in ((dy0,) if k == 0 else (dy0 + k * passo, dy0 - k * passo)):
+            if dy > dy_max + 1e-9:
+                continue
+            if not _colide(_transladar(Fg, 0.0, d.p(dy)), Fd):
+                return dy
+    return min(dy0, dy_max)
+
+
+def _titulo(d: _Det, titulo: str, vezes: int, x: float, y: float, passo: float = 0.1) -> float:
+    """Título (TITULOS) e, nos pilares iguais, o «nX» à direita (INDICACAO, como `marcar_multiplicador`), na primeira
+    base a partir de `y` em que não cruzam nada do detalhe. Devolve a base usada."""
+    Fd = _formas(d.objetos, d.E)
+    while True:
+        t = _Det(d.E, d.S, d.estilo)
+        t.texto(N_TITULO, titulo, (x, y), T_TITULO)
+        if vezes > 1:
+            t.texto(N_INDICACAO, f"{vezes}X", (x + avanco(titulo, T_TITULO), y), T_TITULO)
+        if not _colide(_formas(t.objetos, d.E), Fd):
+            d.objetos += t.objetos
+            return y
+        y += passo
+
+
+def largura_titulo(titulo: str, vezes: int) -> float:
+    return largura(titulo, T_TITULO) + (avanco(titulo, T_TITULO) - largura(titulo, T_TITULO)
+                                        + largura(f"{vezes}X", T_TITULO) if vezes > 1 else 0.0)
+
+
+def sobreposicoes(doc, folga_cm: float = 0.02) -> list[str]:
+    """Textos que se sobrepõem a outro texto ou a uma linha do desenho («não pode haver sobreposições de textos e de
+    detalhes», Eng. Rodrigo, 15/11/2026 14h56 Cuiabá), pelas formas de `_formas`."""
+    m = doc.escala / 100.0
+    textos, linhas = _formas(doc.objetos, doc.escala, folga_cm)
+    erros = []
+    for i, (t1, p1, c1) in enumerate(textos):
+        for t2, p2, c2 in textos[i + 1:]:
+            if _toca(c1, c2) and not _separados(p1, p2):
+                erros.append(f"texto «{t1}» sobre o texto «{t2}»")
+        for seg, cs in linhas:
+            if _toca(c1, cs) and not _separados(p1, seg):
+                erros.append(f"texto «{t1}» sobre uma linha em ({seg[0][0] / m:.2f}, {seg[0][1] / m:.2f}) cm")
+    return erros

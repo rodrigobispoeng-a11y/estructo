@@ -250,7 +250,28 @@ def projeto_com_pranchas() -> Projeto:
     projeto = projeto_exemplo()
     montar(projeto)
     montar_blocos(projeto)            # P.7n: a prancha de blocos no formato da 005
+    montar_formas(projeto)            # P.7n3: as plantas de fôrmas dos pavimentos com laje
     return projeto
+
+
+def montar_formas(projeto) -> list:
+    """P.7n3: uma folha «Planta de fôrmas» A1 por pavimento com laje ou viga, salva e aguardando emissão. A folha de
+    fôrmas sem vista sai com a planta do pavimento na escala da vista (P.7l1/P.7l2), no carimbo do escritório."""
+    from estructo.modelo import emissao as em
+    e = projeto.edificios[0]
+    folhas = []
+    for pav in e.pavimentos:
+        if not (getattr(pav, "lajes", None) or getattr(pav, "vigas", None)):
+            continue
+        if not any(d.tipo == "Título" for d in getattr(pav, "desenhos", [])):
+            # o título embaixo da planta, como nas do tipo e da cobertura
+            pav.desenhos.append(DesenhoPlanta("Título", pontos=[(7.0, -3.2)], altura_texto=ALTURA_TITULO_MM,
+                                              texto=f"PLANTA DE FÔRMAS DO {pav.nome.upper()}"))
+        folha = em.Folha("Planta de fôrmas", "Formas", "A1", pav.id)
+        e.folhas.append(folha)
+        em.salvar_folha(folha)
+        folhas.append(folha)
+    return folhas
 
 
 def _gravar(projeto: Projeto, destino: Path) -> None:

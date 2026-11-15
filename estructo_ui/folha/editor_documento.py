@@ -5,23 +5,35 @@ janela principal grava a mudança no projeto por um comando de domínio. P.7j (D
 marca o detalhe como verificado e detalhado; o verificado mostra o cadeado (DOC-22) e a edição segue normal, com o
 aviso ao salvar. P.4e2: «Ferros em 3D» abre os ferros do documento na vista 3D com o menu de avisos de colisão; a
 seleção vai e volta entre as duas vistas e a proposta aceita entra como comando do documento (desfazer do editor).
+P.3h: as mesmas barras de edição do editor de detalhe típico (níveis, desenho e edição, ferros, conferência), para
+editar o detalhe gerado do pilar, do bloco ou da sapata com desfazer e a tabela refeita a cada mudança.
 """
 from __future__ import annotations
 
 import copy
 
 from PySide6.QtCore import Qt
-from PySide6.QtWidgets import QDialog, QDialogButtonBox, QLabel, QPushButton, QVBoxLayout
+from PySide6.QtWidgets import (
+    QDialog,
+    QDialogButtonBox,
+    QHBoxLayout,
+    QLabel,
+    QPushButton,
+    QVBoxLayout,
+)
 
 from estructo_ui.desenho2d.documento_vista import VistaDocumento
+from estructo_ui.folha.edicao_documento import EdicaoDocumento
 
 
-class JanelaDocumentoProjeto(QDialog):
+class JanelaDocumentoProjeto(EdicaoDocumento, QDialog):
+    TITULO_CONFIRMAR = "Detalhe do elemento"
+
     def __init__(self, doc, parent=None) -> None:
         super().__init__(parent)
         self.setObjectName("janelaDocumentoProjeto")
         self.setWindowTitle(f"{doc.nome} — documento do projeto")
-        self.resize(1000, 680)
+        self.resize(1280, 800)
         self.original = doc
         coluna = QVBoxLayout(self)
         estado = getattr(doc, "verificacao", "Gerada")
@@ -33,7 +45,8 @@ class JanelaDocumentoProjeto(QDialog):
             self.estado.setStyleSheet("color:#2E7D32; font-weight:600;")
         coluna.addWidget(self.estado)
         self.vista = VistaDocumento(copy.deepcopy(doc))
-        coluna.addWidget(self.vista, 1)
+        self.vista.setObjectName("vistaDocumentoProjeto")
+        self.montar_edicao(coluna, QHBoxLayout())                     # P.3h: níveis, ferramentas, ferros, conferência
         botoes = QDialogButtonBox(QDialogButtonBox.StandardButton.Ok | QDialogButtonBox.StandardButton.Cancel)
         self.verificar_pedido = False
         self.botao_verificar = QPushButton("Salvar e verificar")
@@ -53,12 +66,25 @@ class JanelaDocumentoProjeto(QDialog):
         botoes.accepted.connect(self.accept)
         botoes.rejected.connect(self.reject)
         coluna.addWidget(botoes)
+        self._listar_niveis()
+        self._conferir()
 
     def documento(self):
         return self.vista.doc
 
     def alterado(self) -> bool:
-        return self.vista.doc.objetos != self.original.objetos
+        return self.campos_alterados() != {}
+
+    def campos_alterados(self) -> dict:
+        """P.3h: o que a edição mudou no documento (objetos e níveis), para o comando de domínio da janela principal."""
+        return {c: getattr(self.vista.doc, c) for c in ("objetos", "niveis")
+                if getattr(self.vista.doc, c) != getattr(self.original, c)}
+
+    def reject(self) -> None:
+        """Cancelar com edição feita pergunta antes de descartar (P.3h: a janela agora edita de verdade)."""
+        if self.alterado() and not self.confirmar("Descartar as mudanças feitas no detalhe?"):
+            return
+        super().reject()
 
     def salvar_e_verificar(self) -> None:
         self.verificar_pedido = True

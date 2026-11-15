@@ -1,0 +1,102 @@
+"""P.3h: a janela do detalhe do elemento (documento do projeto) com as barras de edição do editor de detalhe típico.
+
+Edita o detalhe gerado com as mesmas ferramentas (desenho, ferros, níveis), desfazer, conferência refeita a cada
+mudança; OK grava objetos e níveis por um comando de domínio que passa o detalhe para «editado» (ciclo da 11.3)."""
+from __future__ import annotations
+
+import pytest
+
+from estructo.desenho import documento as dc
+from estructo.desenho import verificacao as vf
+from estructo.desenho.ferro_desenho import Ferro
+from tests.test_detalhes_arvore_p7i import _com_detalhes
+
+
+def _doc():
+    doc = dc.DocumentoDesenho(tipo="armadura_fundacao", nome="S9")
+    doc.objetos.append(dc.ObjetoDesenho(ferro=Ferro(pontos=[(0.0, 0.05), (2.0, 0.05)], bitola=10.0, marca=1)))
+    return doc
+
+
+def _janela(qtbot, doc):
+    from estructo_ui.folha.editor_documento import JanelaDocumentoProjeto
+    j = JanelaDocumentoProjeto(doc)
+    qtbot.addWidget(j)
+    return j
+
+
+def test_barras_de_edicao_na_janela_do_elemento(qtbot):
+    j = _janela(qtbot, _doc())
+    for nome in ("Linha", "Mover", "Ferro reto", "Estribo", "Grampo", "Tabela de ferros"):
+        assert nome in j.botoes
+    assert j.botao_verificar.text() == "Salvar e verificar" and j.botao_3d.text() == "Ferros em 3D"
+    assert j.nivel.count() == len(j.vista.doc.niveis) and j.botao_selecionar.isChecked()
+    assert j.titulo_conferencia.text().startswith("Conferência")
+
+
+def test_desenhar_ferro_desfazer_e_campos_para_gravar(qtbot):
+    doc = _doc()
+    j = _janela(qtbot, doc)
+    assert not j.alterado() and j.campos_alterados() == {}
+    assert j.usar("Ferro reto")
+    j.vista.clicar_ponto((0.0, 0.40))
+    j.vista.clicar_ponto((1.5, 0.40))
+    ferros = [o for o in j.vista.doc.objetos if o.ferro is not None]
+    assert len(ferros) == 2 and len(doc.objetos) == 1                   # edita a cópia; o original fica
+    assert set(j.campos_alterados()) == {"objetos"}
+    j.vista.desfazer()
+    assert not j.alterado()
+    # nível novo pelo comando do documento: entra nos campos a gravar
+    j.perguntar_texto = lambda *_a, **_k: "Ferros extra"
+    assert j.novo_nivel()
+    assert set(j.campos_alterados()) == {"niveis"}
+    assert any(n.nome == "Ferros extra" for n in j.campos_alterados()["niveis"])
+
+
+def test_cancelar_com_mudanca_pergunta(qtbot):
+    j = _janela(qtbot, _doc())
+    j.show()
+    assert j.usar("Ferro reto")
+    j.vista.clicar_ponto((0.0, 0.40))
+    j.vista.clicar_ponto((1.0, 0.40))
+    perguntas = []
+    j.confirmar = lambda texto: perguntas.append(texto) or False
+    j.reject()
+    assert perguntas and j.isVisible()                                   # recusou descartar: continua aberta
+    j.confirmar = lambda texto: True
+    j.reject()
+    assert not j.isVisible()
+
+
+@pytest.fixture
+def janela(qtbot):
+    from estructo_ui.janela_principal import JanelaPrincipal
+    j = JanelaPrincipal()
+    qtbot.addWidget(j)
+    j.show()
+    return j
+
+
+def test_ok_grava_objetos_e_niveis_e_marca_editado(janela, qtbot, monkeypatch):
+    from estructo_ui.folha import editor_documento as ed_doc
+    projeto, e, s1 = _com_detalhes()
+    janela.definir_projeto(projeto)
+    real = ed_doc.JanelaDocumentoProjeto
+
+    class Editada(real):
+        def exec(self):
+            self.usar("Ferro reto")
+            self.vista.clicar_ponto((0.0, 0.40))
+            self.vista.clicar_ponto((1.5, 0.40))
+            self.perguntar_texto = lambda *_a, **_k: "Ferros extra"
+            self.novo_nivel()
+            self.vista.ativar_selecionar()
+            return 1
+    monkeypatch.setattr(ed_doc, "JanelaDocumentoProjeto", Editada)
+    antes = len(s1.objetos)
+    assert s1.verificacao == vf.GERADA
+    janela.abrir_documento_do_projeto(e, s1.id)
+    assert len(s1.objetos) == antes + 1 and any(n.nome == "Ferros extra" for n in s1.niveis)
+    assert s1.verificacao == vf.estado_apos_edicao(vf.GERADA) != vf.GERADA
+    janela.pilha_desfazer.undo()                                        # um comando só desfaz tudo
+    assert len(s1.objetos) == antes and not any(n.nome == "Ferros extra" for n in s1.niveis)

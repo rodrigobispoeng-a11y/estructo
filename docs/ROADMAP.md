@@ -676,6 +676,11 @@ dos apps da família como referência de aceite. Só DXF até o ADR da bibliotec
     - [x] P.3g1 Tabela, resumo e conferência tirados dos ferros do documento; desenho das tabelas em Romans (D-146)
     - [x] P.3g2 Tabela de ferros e resumo de aço como objetos do documento, refeitos a cada mudança dos ferros (D-147)
     - [x] P.3g3 Conferência contínua no editor: lista de avisos que seleciona os ferros apontados
+  - [x] P.3h Editor de armaduras 2D no detalhe do elemento (Eng. Rodrigo, 15/11/2026: «primeiro quero ver como vai
+    ficar o editor de armadura em 2D»): a janela do detalhe do projeto (pilar, bloco, sapata...) ganha as barras do
+    editor de detalhe típico (níveis, desenho e edição, ferros, conferência ao lado), num módulo só
+    (`estructo_ui/folha/edicao_documento.py`); OK grava objetos e níveis num comando que passa o detalhe a «editado»;
+    Cancelar com mudança pergunta. Pendente: escala local das vistas ampliadas na conferência (D-390)
 - [ ] P.4 [validação] Ferros em 3D e interferências (G03A): barra 3D com diâmetro envolvente e raio de dobra, seleção
   2D e 3D ligada, colisão C1 a C5 (PLANEJAMENTO 12), nó viga–pilar, engarrafamento proposto em pilares e vigas,
   resolução assistida; CT-20 a CT-23 com colisões plantadas e versão limpa
@@ -1529,7 +1534,7 @@ Começa com esforços digitados. Dúvidas D-220 a D-239 e D-300 a D-319. Exemplo
   - [x] U.13e3b2d Engarrafamento: fim da barra dobrada dentro do estribo de cima, ao lado da barra de cima ao longo da
     face (o da diagonal, U.13e3b2a, ficava fora da gaiola de cima; D-388); circular ao lado no círculo das barras de cima
     (D-312; 3 testes refeitos à mão)
-  - [ ] U.13e3b2c Colocação 3D (frente do editor): grampos das `camadas_na_rampa` camadas de cima do lance de baixo na
+  - [x] U.13e3b2c Colocação 3D (frente do editor): grampos das `camadas_na_rampa` camadas de cima do lance de baixo na
     posição das barras dobradas do engarrafamento, e a dobra das barras no 3D (D-312, D-388)
   - [x] U.13e3d Bitola de canto diferente (arranjo do U.10b2b): uma posição para os cantos e outra para as
     intermediárias, com o mesmo comprimento; emenda e adensamento pela maior bitola (D-315, CONSERVADOR); chamada por

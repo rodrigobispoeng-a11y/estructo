@@ -892,6 +892,7 @@ def barras_pilar(dados: dict) -> tuple[list, list, set]:
             pe_ = la.cota_base - (e_.descida_cm / 100.0 if e_ is not None and e_.no_lance_de_baixo else 0.0)
             return p_l, pe_, pe_ + p_l.comprimento_cm / 100.0
         pos_l = assentadas(la, nx, ny)
+        eixos = []                  # intermediárias (x, y, face_x, eixo sem o gancho): os grampos as seguem na rampa
         phis_l = bitolas(la, len(pos_l))
         fim = None
         for k, (x, y, canto, face_x) in enumerate(pos_l):
@@ -926,6 +927,8 @@ def barras_pilar(dados: dict) -> tuple[list, list, set]:
             else:
                 pts = corpo
             b_l = nova(pos, pts, ACO_FERRO[aco], hid)
+            if not canto:
+                eixos.append((x, y, face_x, corpo))
             longs.setdefault(i, []).append(b_l.id)
             if alvo is not None:
                 encostos.append((b_l.id, i + 1, par[k]))
@@ -977,19 +980,42 @@ def barras_pilar(dados: dict) -> tuple[list, list, set]:
             contorno_est = _poligono_circular(la.b / 2.0 - a, la.n_barras)
         else:
             contorno_est = ((-ex, -ey), (ex, -ey), (ex, ey), (-ex, ey))
+        def seguida(v, eixo_x, zg):
+            """U.13e3b2c: a coordenada (x dos em pé, y dos deitados) das intermediárias que o grampo segura, na cota
+            dele; na rampa do engarrafamento elas andam, e o grampo vai junto (encostado, do lado de dentro). Média das
+            duas da mesma fila (simétricas); fora da rampa, a posição de sempre. Devolve também a inclinação dv/dz
+            da barra ali: o grampo, perpendicular a ela no plano (v, z), fica a `lado` · √(1 + (dv/dz)²) em v para a
+            distância entre os eixos ser `lado` (a barra inclinada encosta, não interpenetra)."""
+            vals, incl = [], []
+            for x0, y0, fx, eixo in eixos:
+                if fx != eixo_x or abs((x0 if eixo_x else y0) - v) > 1e-6:
+                    continue
+                for (xa, ya, za), (xb, yb, zb) in zip(eixo, eixo[1:]):
+                    if za - 1e-12 <= zg <= zb + 1e-12:
+                        va, vb = (xa, xb) if eixo_x else (ya, yb)
+                        t = 0.0 if zb - za < 1e-12 else (zg - za) / (zb - za)
+                        vals.append(va + t * (vb - va))
+                        incl.append(0.0 if zb - za < 1e-12 else (vb - va) / (zb - za))
+                        break
+            if not vals:
+                return v, 0.0
+            return sum(vals) / len(vals), max(incl, key=abs)
+
         for z in zs:
             est = nova(p_est, tuple((u, v, z) for u, v in contorno_est), aco_t, hid, uso="estribo",
                        fechada=True, papel="estribo")
             for v in em_pe:                       # por cima do estribo; os deitados por baixo: não se cruzam (D-388)
                 zg = z + phi_t
                 p_g = por_medida[round((la.h - 2 * c) * 100.0, 1)]
-                xg = v - _sinal(v) * lado
+                vz, k_v = seguida(v, True, zg)
+                xg = vz - _sinal(vz) * lado * math.hypot(1.0, k_v)
                 gb = nova(p_g, ((xg, -ey, zg), (xg, ey, zg)), aco_t, hid, uso="estribo", papel="estribo")
                 contatos.add(frozenset((gb.id, est.id)))
             for v in deit:
                 zg = z - phi_t
                 p_g = por_medida[round((la.b - 2 * c) * 100.0, 1)]
-                yg = v - _sinal(v) * lado
+                vz, k_v = seguida(v, False, zg)
+                yg = vz - _sinal(vz) * lado * math.hypot(1.0, k_v)
                 gb = nova(p_g, ((-ex, yg, zg), (ex, yg, zg)), aco_t, hid, uso="estribo", papel="estribo")
                 contatos.add(frozenset((gb.id, est.id)))
         ret = _poligono_circular(la.b / 2.0, la.n_barras) if la.forma == "circular" else \

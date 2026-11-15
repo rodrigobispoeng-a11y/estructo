@@ -778,6 +778,11 @@ def barras_pilar(dados: dict) -> tuple[list, list, set]:
     if compostas:                  # L e U (U.13e3e2): um estribo por retângulo, que a colocação ainda não monta
         raise ValueError(f"seção em L ou em U nos lances {', '.join(compostas)}: colocação 3D ainda não feita "
                          "(U.13e3e2)")
+    if lances and any(p.tipo == "arranque" for p in arm.posicoes) and any(
+            p.tipo == "longitudinal" and lances[0].nivel in p.lances for p in arm.posicoes):
+        # arranque separado do primeiro lance (U.13e3f, D-317): a colocação ainda monta o arranque como as barras
+        # do primeiro lance; recusa em vez de verificar colisão com barras falsas
+        raise ValueError("arranque separado do primeiro lance: colocação 3D ainda não feita (U.13e3f)")
     nome, c, aco = dados["nome"], float(dados["cobrimento"]), dados["aco"]
     emendas = {e.nivel: e for e in arm.emendas}
     p_arr = next((p for p in arm.posicoes if p.tipo == "arranque"), None)

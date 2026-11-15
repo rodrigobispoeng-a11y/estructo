@@ -98,8 +98,8 @@ class JanelaCalculadoraPilar(QDialog):
         self.esp_x = campo("espX", "dimensao_secao", d0.esp_x, minimo=0.10, maximo=2.0)
         self.esp_y = campo("espY", "dimensao_secao", d0.esp_y, minimo=0.10, maximo=2.0)
         # U.10b2m: aba da direita da U (U.10b2k); 0 = igual à da esquerda
-        self.esp_x2 = campo("espX2", "dimensao_secao", 0.0, minimo=0.0, maximo=2.0)
-        self.h2 = campo("h2", "dimensao_secao", 0.0, minimo=0.0, maximo=5.0)
+        self.esp_x2 = campo("espX2", "dimensao_secao", d0.esp_x2, minimo=0.0, maximo=2.0)
+        self.h2 = campo("h2", "dimensao_secao", d0.h2, minimo=0.0, maximo=5.0)
         self.b = campo("b", "dimensao_secao", d0.b, minimo=0.12, maximo=3.0)
         self.h = campo("h", "dimensao_secao", d0.h, minimo=0.12, maximo=5.0)
         self.cobrimento = campo("cobrimento", "dimensao_secao", d0.cobrimento, minimo=0.015, maximo=0.10)

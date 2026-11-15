@@ -18,7 +18,7 @@ centroide h(b1 + 2b2)/(3(b1 + b2)), inércia própria h³(b1² + 4b1b2 + b2²)/(
 - capa 0,61 × 0,10: A = 0,061; z = 0,15; I = 0,61 · 0,001 / 12 = 5,08333e-5;
 - A = 0,075 m² (= 750 cm²); zc = (0,000725 + 0,00915) / 0,075 = 0,131667 (13,2 cm);
 - I = 1,16220e-5 + 0,014 · 0,0798810² + 5,08333e-5 + 0,061 · 0,0183333² = 1,722917e-4 m⁴; maciça equivalente
-  (12 I / 0,61)^(1/3) = 0,15025 m (15,0 cm).
+  (12 I / 0,61)^(1/3) = 0,15021 m (15,0 cm).
 Vazio (prismatoide, V = h/6 · (A_inf + 4 A_meio + A_sup)): 0,1/6 · (0,485² + 4 · 0,47² + 0,455²) = 0,0220975 m³;
 consumo na região nervurada: (0,61² · 0,20 − 0,0220975) / 0,61² = 0,140614 m (14,1 cm).
 
@@ -73,7 +73,7 @@ def test_consumo_de_concreto_confere_com_o_fabricante():
     assert v == pytest.approx(0.0220975, rel=1e-6)
     consumo = (0.61 ** 2 * 0.20 - v) / 0.61 ** 2
     assert consumo == pytest.approx(0.141, abs=0.0005)                   # maciça de 14,1 cm do fabricante
-    assert consumo * 2500 == pytest.approx(352, abs=1.5)                 # 352 kg/m² do fabricante
+    assert consumo * 2500 == pytest.approx(352, abs=0.5)                 # 352 kg/m² do fabricante
 
 
 def test_malha_nervura_e_faixa_macica():

@@ -1485,9 +1485,16 @@ Começa com esforços digitados. Dúvidas D-220 a D-239 e D-300 a D-319. Exemplo
   - [x] U.13c Desenho do pilar no modelo da prancha (título "Pn Lances i - j", seções 1:25 com cotas e chamadas,
     elevação 1:50 com níveis, pé-direito, barras e chamadas; arranque com gancho e um estribo por lance, como na prancha),
     com os ferros da Fase P; captura (`aplicacoes/pilar_desenho.py`; D-311 respondida; 6 testes; `docs/capturas/U.13c-desenho-pilar.png`)
-  - [ ] U.13d Folha de pilares com vários pilares e a tabela geral do Emitir; DXF nas camadas do modelo
-  - [ ] U.13e Mudança de seção (engarrafamento ou ancoragem de cima para baixo), L, U e circular, grampos e estribos
-    suplementares (20 φt), arranque com junção ao primeiro lance (critério do TQS)
+  - [ ] U.13d Folha de pilares com vários pilares e a tabela geral do Emitir; DXF nas camadas do modelo (combinado em
+    15/11/2026: a montagem por grupos de pilares iguais é do Emitir, `aplicacoes/pilares_do_modelo.py`; aqui fica o layout
+    fino do lance curto)
+  - [x] U.13e1 Grampos pela 18.2.4 (20φt do canto, `transversal.barras_sem_protecao`): um grampo por barra sem
+    proteção, atravessando a seção, em cada camada de estribo; na armação (`LanceArmacao.arranjo`), no desenho
+    (traço na seção, grampo rebatido "2x26 N…", faixa própria) e na tabela; `armacao_modelo` passa o arranjo
+    (2 testes; `docs/capturas/U.13e1-grampos.png`)
+  - [ ] U.13e2 Mudança de seção (engarrafamento ou ancoragem de cima para baixo), L, U e circular, estribos
+    suplementares fechados no lugar dos grampos (opção), bitola de canto diferente, arranque com junção ao primeiro
+    lance (critério do TQS)
 - [ ] U.14 Edição de armadura do pilar: arranjo na seção com verificação na hora, ferramentas de lâminas e faixas
 - [ ] U.15 Memorial do pilar com o método de cada número
 - [ ] U.16 [validação] Aceite do G10P: oráculos e edifícios de teste com pilares do TQS V22, tolerâncias aprovadas antes

@@ -130,7 +130,8 @@ def lances_de_armacao(edificio, pilar, resultados: dict, esforcos) -> tuple[list
         base, topo = cotas[lance_id]
         out.append((LanceArmacao(_nivel(edificio, topo, lance_id), base, topo, lance.b, lance.h, arr.n_barras,
                                  arr.bitola_mm, t.phi_t, t.s / 1000.0, tracionadas=barras_tracionadas(r),
-                                 aco_estribo=aco_do_estribo(t.phi_t)), cobrimento_do_pilar(edificio, ocorrencia)))
+                                 aco_estribo=aco_do_estribo(t.phi_t), arranjo=(arr.nx, arr.ny)),
+                    cobrimento_do_pilar(edificio, ocorrencia)))
     cobs = {round(c, 6) for _, c in out}
     if len(cobs) > 1:
         raise ArmacaoNaoCoberta(f"{pilar.nome}: cobrimento diferente entre os lances (U.13e)")

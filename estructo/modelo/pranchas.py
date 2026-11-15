@@ -7,6 +7,7 @@ a única grandeza do Estructo que não segue o ADR-0001, porque é medida da fol
 from __future__ import annotations
 
 import math
+import re
 from dataclasses import dataclass, fields
 
 from estructo.modelo.emissao import FORMATOS_FOLHA
@@ -25,7 +26,7 @@ FAIXAS = {
     "largura_notas": (0.0, 400.0), "largura_corte": (0.0, 400.0), "altura_corte": (0.0, 400.0),
     "altura_detalhes_tipicos": (0.0, 300.0), "altura_detalhes_tipicos_armaduras": (0.0, 300.0),
     "altura_notas_armaduras": (0.0, 600.0),
-    "cor_ferro": (1, 255), "cor_hachura_pilar": (1, 255),
+    "cor_ferro": (1, 255), "cor_hachura_pilar": (1, 255), "recuo_hachura_pilar": (0.0, 5.0),
 }
 # P.7b: campos que o modelo do código da folha pode usar (`modelo_codigo`, formatação do Python)
 CAMPOS_CODIGO = {"disciplina": "EST", "pavimento": "TER", "numero": 1, "total": 1, "formato": "A1"}
@@ -101,7 +102,13 @@ class CriteriosPranchas:
     notas_dos_detalhes: bool = False
     camada_ferro: str = "FERRO"
     cor_ferro: int = 160                  # ACI
-    cor_hachura_pilar: int = 253          # ACI
+    # pedido de 15/11/2026 01h36 Cuiabá: «a hachura do pilar deve ser um pouco mais clara e não deve sobrepor à linha
+    # de borda do contorno do pilar». Referências do escritório (privado/REF-PRANCHAS): no DXF 004 o pilar é SOLID na
+    # camada HACHURA, cor 9 (era 253, mais escura); no PDF 006 o cinza é RGB (235, 242, 242), por dentro do contorno.
+    # O recuo de 0,3 mm de papel é hipótese (D-347): a hachura para antes do traço do contorno.
+    cor_hachura_pilar: int = 9            # ACI, no DXF
+    cor_hachura_pilar_pdf: str = "#EBF2F2"  # no PDF e na tela
+    recuo_hachura_pilar: float = 0.3      # mm de papel
 
 
 def _numero(v) -> bool:
@@ -125,6 +132,8 @@ def validar_criterios_pranchas(c: CriteriosPranchas) -> list[tuple[str, str]]:
     for f in fields(c):
         if f.type in ("bool", bool) and not isinstance(getattr(c, f.name), bool):
             erros.append((f.name, f"{f.name.replace('_', ' ')} deve ser sim ou não."))
+    if not (isinstance(c.cor_hachura_pilar_pdf, str) and re.fullmatch(r"#[0-9A-Fa-f]{6}", c.cor_hachura_pilar_pdf)):
+        erros.append(("cor_hachura_pilar_pdf", "cor da hachura do pilar no PDF deve ser #RRGGBB."))
     for campo in ("disciplina_codigo", "modelo_codigo"):
         if not isinstance(getattr(c, campo), str) or not getattr(c, campo).strip():
             erros.append((campo, f"{campo.replace('_', ' ')} não pode ficar vazio."))

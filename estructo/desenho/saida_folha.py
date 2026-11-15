@@ -62,6 +62,7 @@ def _cores_da_folha(origem, doc, criterios, tabelas=None) -> None:
                 if e.dxf.hasattr("true_color"):
                     e.dxf.discard("true_color")
                 e.dxf.color = c.cor_hachura_pilar
+                _recuar_hachura(e, c.recuo_hachura_pilar * doc.escala)
             elif tipo not in _SEM_COR_DE_FERRO:
                 e.dxf.color = 7
             continue
@@ -73,6 +74,41 @@ def _cores_da_folha(origem, doc, criterios, tabelas=None) -> None:
             e.dxf.color = 256                               # pela camada
             if e.dxf.hasattr("true_color"):
                 e.dxf.discard("true_color")
+
+
+def _recuar_hachura(hachura, d: float) -> None:
+    """Pedido de 15/11/2026 01h36 Cuiabá: a hachura do pilar não cobre o traço do contorno. Cada contorno da hachura
+    recua `d` (mm do modelo = mm de papel × N), cantos vivos (pyclipper, junta em esquadro). Contorno que some no
+    recuo (pilar menor que 2d) fica como estava."""
+    import pyclipper
+    if d <= 0:
+        return
+    novos = []
+    for caminho in hachura.paths:
+        if hasattr(caminho, "vertices"):
+            pts = [(v[0], v[1]) for v in caminho.vertices]
+        else:
+            pts = [(a.start[0], a.start[1]) for a in caminho.edges if hasattr(a, "start")]
+        if len(pts) < 3:
+            return
+        o = pyclipper.PyclipperOffset(miter_limit=10.0)
+        o.AddPath([(round(x * 1000), round(y * 1000)) for x, y in pts], pyclipper.JT_MITER,
+                  pyclipper.ET_CLOSEDPOLYGON)
+        r = o.Execute(-d * 1000)
+        if not r:
+            return
+        novos.extend([[(x / 1000, y / 1000) for x, y in q] for q in r])
+    hachura.paths.clear()
+    for q in novos:
+        hachura.paths.add_polyline_path(q, is_closed=True)
+
+
+def cor_da_hachura(entity, criterios=None) -> str | None:
+    """A cor de tela e de PDF da hachura do pilar (`cor_hachura_pilar_pdf`, a da referência 006); None nas outras."""
+    from estructo.modelo.pranchas import CriteriosPranchas
+    if entity.dxftype() != "HATCH" or entity.dxf.get("color", 256) in (0, 256) or entity.dxf.hasattr("true_color"):
+        return None
+    return (criterios or CriteriosPranchas()).cor_hachura_pilar_pdf
 
 
 def dxf_da_vista(doc, criterios=None, tabelas=None):
@@ -179,8 +215,11 @@ from ezdxf.addons.drawing.backend import BackendInterface  # noqa: E402
 class _FundoReportLab(BackendInterface):
     """Backend do `ezdxf.addons.drawing` que desenha num canvas do reportlab (unidades do DXF em mm)."""
 
-    def __init__(self, canvas, k: float, camada_ferro: str = "FERRO", cinzas: bool = False) -> None:
+    def __init__(self, canvas, k: float, camada_ferro: str = "FERRO", cinzas: bool = False,
+                 cor_pilar: str = "#EBF2F2") -> None:
         self.c = canvas
+        self.cor_pilar = cor_pilar                          # a hachura do pilar (pedido de 15/11/2026)
+        self._cor_propria = None
         self.k = k                                          # pontos por mm
         self.camada_ferro = camada_ferro.upper()
         self.cinzas = cinzas                                # planta: a hachura em tom de cinza (desnível) fica cinza
@@ -196,6 +235,7 @@ class _FundoReportLab(BackendInterface):
         # (a hachura do pilar é a única com cor ACI própria: as outras ficam pela camada)
         self._colorida = camada == self.camada_ferro or colorida(entity, self.camada_ferro) or (
             self.cinzas and entity.dxftype() == "HATCH" and _e_cinza(properties.color))
+        self._cor_propria = self.cor_pilar if (not self.cinzas and cor_da_hachura(entity) is not None) else None
 
     def exit_entity(self, entity) -> None:
         pass
@@ -211,7 +251,7 @@ class _FundoReportLab(BackendInterface):
 
     def _caneta(self, properties) -> None:
         from reportlab.lib.colors import HexColor
-        cor = HexColor(properties.color[:7] if self._colorida else "#000000")
+        cor = HexColor(self._cor_propria or (properties.color[:7] if self._colorida else "#000000"))
         self.c.setStrokeColor(cor)
         self.c.setFillColor(cor)
         self.c.setLineWidth(max(float(properties.lineweight), 0.13) * self.k)
@@ -293,7 +333,8 @@ def _pdf_do_dxf(dxf, folha, caminho, criterios=None, cinzas: bool = False) -> No
     c.setCreator("Estructo")
     c.setLineCap(1)
     c.setLineJoin(1)
-    fundo = _FundoReportLab(c, k, (criterios or CriteriosPranchas()).camada_ferro, cinzas)
+    cr = criterios or CriteriosPranchas()
+    fundo = _FundoReportLab(c, k, cr.camada_ferro, cinzas, cr.cor_hachura_pilar_pdf)
     config = Configuration(color_policy=ColorPolicy.COLOR)
     Frontend(RenderContext(dxf), fundo, config=config).draw_layout(dxf.modelspace(), finalize=True)
     c.showPage()

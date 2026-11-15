@@ -31,7 +31,9 @@ PEDIDOS = {"formato", "largura_selo", "altura_selo", "margem_esquerda", "margem_
            "reservar_corte_armaduras", "altura_detalhes_tipicos_armaduras", "notas_dos_detalhes", "camada_ferro", "afastamento_moldura",
            "cor_ferro", "cor_hachura_pilar",
            # pedido de 15/11/2026: distribuição em linhas e notas só num trecho acima do carimbo nas armaduras
-           "altura_notas_armaduras", "distribuir_em_linhas"}
+           "altura_notas_armaduras", "distribuir_em_linhas",
+           # pedido de 15/11/2026 01h36: hachura do pilar mais clara (PDF e tela) e recuada do contorno
+           "cor_hachura_pilar_pdf", "recuo_hachura_pilar"}
 
 
 def test_todos_os_itens_do_doc05():

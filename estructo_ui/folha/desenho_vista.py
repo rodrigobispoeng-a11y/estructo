@@ -32,8 +32,13 @@ def _fundo(traco: QColor = PRETO):
                 caneta.setColor(traco)
             return caneta
 
+        cor_pilar = "#EBF2F2"
+
         def _get_fill_brush(self, color):
             pincel = super()._get_fill_brush(color)
+            if self.entity_stack and pincel.style() != Qt.BrushStyle.NoBrush and \
+                    sf.cor_da_hachura(self.entity_stack[-1][0]) is not None:
+                return QBrush(QColor(self.cor_pilar), pincel.style())       # a hachura do pilar (pedido de 15/11)
             if not self._colorida() and pincel.style() != Qt.BrushStyle.NoBrush:
                 pincel = QBrush(traco, pincel.style())
             return pincel
@@ -60,6 +65,7 @@ def grupo_do_documento(doc, criterios=None, traco: QColor = PRETO) -> QGraphicsI
     temporaria = QGraphicsScene()
     fundo = _fundo(traco)(temporaria)
     fundo.camada_ferro = (criterios or CriteriosPranchas()).camada_ferro
+    fundo.cor_pilar = (criterios or CriteriosPranchas()).cor_hachura_pilar_pdf
     Frontend(RenderContext(dxf), fundo, config=Configuration(color_policy=ColorPolicy.COLOR)).draw_layout(
         dxf.modelspace(), finalize=True)
     itens = [i for i in temporaria.items() if i.parentItem() is None]

@@ -106,7 +106,7 @@ def _folha_com_sapata(criterios=None):
     return projeto, ed, folha, doc
 
 
-def test_ferro_na_camada_ferro_cor_160_e_hachura_do_pilar_253():
+def test_ferro_na_camada_ferro_cor_160_e_hachura_do_pilar():
     """Pedidos de 14/11/2026 04h27 UTC: barras na camada FERRO, cor 160 (ACI); hachura do pilar ACI 253 com o
     contorno preto (ACI 7); os textos dos ferros ficam no nível deles. Tudo nos critérios."""
     from estructo.modelo.pranchas import CriteriosPranchas
@@ -121,18 +121,20 @@ def test_ferro_na_camada_ferro_cor_160_e_hachura_do_pilar_253():
                    for e in bloco)                                          # nada de barra fora da FERRO
     pilar = [e for e in bloco if e.dxf.layer.startswith("N254")]
     hachuras = [e for e in pilar if e.dxftype() == "HATCH"]
-    assert hachuras and all(h.dxf.color == 253 and not h.dxf.hasattr("true_color") for h in hachuras)
+    # pedido de 15/11/2026 01h36 Cuiabá: hachura mais clara, ACI 9 como a camada HACHURA da referência 004 (era 253)
+    assert hachuras and all(h.dxf.color == 9 and not h.dxf.hasattr("true_color") for h in hachuras)
     assert all(e.dxf.color == 7 for e in pilar if e.dxftype() == "LWPOLYLINE")
-    c = CriteriosPranchas(camada_ferro="ARMADURA", cor_ferro=5, cor_hachura_pilar=9)
+    c = CriteriosPranchas(camada_ferro="ARMADURA", cor_ferro=5, cor_hachura_pilar=252)
     dxf2 = sf.dxf_da_folha(projeto, ed, folha, c)
     assert dxf2.layers.get("ARMADURA").dxf.color == 5
     bloco2 = list(dxf2.blocks.get(dxf2.modelspace().query("INSERT")[0].dxf.name))
     assert any(e.dxf.layer == "ARMADURA" for e in bloco2)
-    assert all(h.dxf.color == 9 for h in bloco2 if h.dxftype() == "HATCH" and h.dxf.layer.startswith("N254"))
+    assert all(h.dxf.color == 252 for h in bloco2 if h.dxftype() == "HATCH" and h.dxf.layer.startswith("N254"))
 
 
 def test_pdf_so_ferro_e_hachura_do_pilar_em_cor(tmp_path):
-    """No PDF o resto sai em preto; as barras em ACI 160 e a hachura do pilar em ACI 253, cores da paleta do ezdxf."""
+    """No PDF o resto sai em preto; as barras em ACI 160 (paleta do ezdxf) e a hachura do pilar no cinza da referência
+    006, RGB (235, 242, 242) (pedido de 15/11/2026 01h36 Cuiabá; antes ACI 253)."""
     from ezdxf.colors import DXF_DEFAULT_COLORS, int2rgb
     projeto, ed, folha, _ = _folha_com_sapata()
     sf.exportar_pdf(projeto, ed, folha, tmp_path / "f.pdf")
@@ -143,8 +145,9 @@ def test_pdf_so_ferro_e_hachura_do_pilar_em_cor(tmp_path):
         return f"{r / 255:.6g} {g / 255:.6g} {b / 255:.6g}".encode()
     cores = set(re.findall(rb"([\d.]+ [\d.]+ [\d.]+) RG", corpo))
     assert any(_mesma(c, rg(160)) for c in cores)
-    assert any(_mesma(c, rg(253)) for c in set(re.findall(rb"([\d.]+ [\d.]+ [\d.]+) rg", corpo)))
-    outras = [c for c in cores if not (_mesma(c, rg(160)) or _mesma(c, rg(253)))]
+    pilar = f"{235 / 255:.6g} {242 / 255:.6g} {242 / 255:.6g}".encode()
+    assert any(_mesma(c, pilar) for c in set(re.findall(rb"([\d.]+ [\d.]+ [\d.]+) rg", corpo)))
+    outras = [c for c in cores if not (_mesma(c, rg(160)) or _mesma(c, pilar))]
     assert all(_mesma(c, b"0 0 0") for c in outras)
 
 

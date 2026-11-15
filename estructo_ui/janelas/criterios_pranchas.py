@@ -46,7 +46,9 @@ ROTULOS = {
     "altura_detalhes_tipicos": "Altura dos detalhes típicos",
     "tabela_aco_no_canto_armaduras": "Armaduras: tabela do aço no canto de cima à direita",
     "notas_dos_detalhes": "Notas de cada detalhe na folha", "camada_ferro": "Camada das barras",
-    "cor_ferro": "Cor das barras", "cor_hachura_pilar": "Cor da hachura do pilar",
+    "cor_ferro": "Cor das barras", "cor_hachura_pilar": "Cor da hachura do pilar (DXF, ACI)",
+    "cor_hachura_pilar_pdf": "Cor da hachura do pilar (PDF e tela)",
+    "recuo_hachura_pilar": "Recuo da hachura do pilar (mm)",
     "reservar_corte_armaduras": "Armaduras: reservar o corte esquemático",
     "altura_detalhes_tipicos_armaduras": "Armaduras: altura dos detalhes típicos",
     "altura_notas_armaduras": "Armaduras: altura das notas acima do carimbo (0 = até o topo)",
@@ -68,7 +70,8 @@ GRUPOS = (
                                    "altura_corte", "reservar_detalhes_tipicos", "altura_detalhes_tipicos",
                                    "tabela_aco_no_canto_armaduras", "reservar_corte_armaduras",
                                    "altura_detalhes_tipicos_armaduras", "altura_notas_armaduras")),
-    ("Saída da folha (DXF e PDF)", ("notas_dos_detalhes", "camada_ferro", "cor_ferro", "cor_hachura_pilar")),
+    ("Saída da folha (DXF e PDF)", ("notas_dos_detalhes", "camada_ferro", "cor_ferro", "cor_hachura_pilar",
+                                      "cor_hachura_pilar_pdf", "recuo_hachura_pilar")),
 )
 
 

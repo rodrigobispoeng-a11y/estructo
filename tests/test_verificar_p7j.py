@@ -146,6 +146,9 @@ def test_menu_verificar_na_pasta_e_reedicao_pede_confirmacao(janela, monkeypatch
             d = dd.de_dict(dd.para_dict(self.doc))
             d.objetos = list(d.objetos) + [_doc("x", 1.0, 1.0).objetos[0]]
             return d
+
+        def campos_alterados(self):                                     # P.3h
+            return {"objetos": self.documento().objetos}
     monkeypatch.setattr(ed_doc, "JanelaDocumentoProjeto", Falsa)
     janela.abrir_documento_do_projeto(e, s1.id)
     assert len(avisos) == 1 and "já foi verificado" in avisos[0]

@@ -5493,7 +5493,7 @@ class JanelaPrincipal(QMainWindow):
         janela = JanelaDocumentoProjeto(doc, self)
         if not janela.exec():
             return janela
-        campos = {"objetos": janela.documento().objetos} if janela.alterado() else {}
+        campos = janela.campos_alterados()                         # P.3h: objetos e níveis
         if campos:
             aviso = vf.aviso_de_reedicao(edificio, doc.id)          # P.7j (DOC-22)
             if aviso and not self._confirmar_reedicao(doc.nome, aviso):

@@ -807,9 +807,28 @@ def criar(nome: str):
                               engarrafamento_inclinacao=inclinacao)
         ed = JanelaDocumentoProjeto(pdz.documento("P39", ls, arm, nivel_base="SUB", cobrimento=0.025,
                                                   embutimento_arranque=0.35))
-        ed.resize(1000, 1300)
+        ed.resize(1500, 1300)                     # P.3h: as barras de edição pedem a janela mais larga
         ed.show()
         from PySide6.QtWidgets import QApplication as _App
+        _App.instance().processEvents()
+        ed.vista.enquadrar(0.03)
+        return ed
+    if nome == "editor_2d_bloco":                 # P.3h: o detalhe do bloco na janela do elemento, com as barras de edição
+        from estructo_ui.folha.editor_documento import JanelaDocumentoProjeto
+        from PySide6.QtWidgets import QApplication as _App
+        from estructo.aplicacoes import bloco_desenho as bdz
+        from estructo.fundacoes.blocos import armacao as arb
+        from estructo.fundacoes.blocos.contrato import Bloco, Estaca, PilarNoBloco, retangulo
+        est = tuple(Estaca(f"E{i}", x, y, 0.30) for i, (x, y) in
+                    enumerate([(-0.375, -0.375), (0.375, -0.375), (0.375, 0.375), (-0.375, 0.375)], 1))
+        bl = Bloco("B4", ((-0.675, -0.675), (0.675, -0.675), (0.675, 0.675), (-0.675, 0.675)), 0.60, est,
+                   (PilarNoBloco("P1", 0.0, 0.0, retangulo(0.50, 0.20)),), embutimento=0.05, cobrimento=0.04)
+        nec = arb.Necessidades(as_dist_x=1.0, as_dist_y=1.0, as_face=0.5,
+                               faixas=tuple(arb.Faixa(dr, v, 3.0) for dr in ("x", "y") for v in (-0.375, 0.375)))
+        doc = bdz.documento(bl, arb.armar(bl, nec, arb.Parametros()))
+        ed = JanelaDocumentoProjeto(doc)
+        ed.resize(1500, 950)
+        ed.show()
         _App.instance().processEvents()
         ed.vista.enquadrar(0.03)
         return ed

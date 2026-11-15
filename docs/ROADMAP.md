@@ -761,7 +761,14 @@ dos apps da família como referência de aceite. Só DXF até o ADR da bibliotec
   - [ ] P.6c9 Muro integrado no modelo global (D-270), com a frente de Análise: o muro entra no pórtico e na grelha
     (ligação muro-estrutura por ADR) e recebe os esforços de vigas, pilares e lajes apoiados nele; o dimensionamento
     soma esses esforços ao empuxo
-  - [ ] P.6c5 Aplicação Muro no editor, aberta pelo muro escolhido (Armaduras › Editor › Muro), com reconciliação quando
+    - [x] P.6c9a Esforços do muro integrado (S.7e, por combinação) no formato do motor do MuroCalc: fuste nas seções
+      do motor (envoltória ao longo do muro, interpolada entre as fileiras), ponta e talão nas faces do fuste, as duas
+      faces tracionadas; o corte de barras com o M(y) do modelo global; `dimensionar_trecho` com esses esforços
+    - [ ] P.6c9b Dimensionamento do muro integrado pelo modelo global (`dimensionar_muro` com a origem dos esforços,
+      envoltória das etapas do S.7g) e a estabilidade do S.7f na janela "Calcular muro" e na Central
+    - [ ] P.6c9c Muro não integrado: as cargas das peças apoiadas (S.7e2, `cargas_no_muro_isolado`) no cálculo isolado
+      (carga no topo do fuste: N, H e M por metro, na estabilidade e no dimensionamento)
+  - [x] P.6c5 Aplicação Muro no editor, aberta pelo muro escolhido (Armaduras › Editor › Muro), com reconciliação quando
     o modelo muda; ao editar à mão o eixo de um ferro do muro, zerar o `Ferro.comprimento_cm` declarado; avisar no
     muro (ou tirar da escolha) a bitola Ø5, que o desenho recusa; desafogar leques e cotas na zona da base (revisão do P.6c4).
     Depende do P.6c8 (e do P.6c9 no muro integrado): o arranjo do documento é o resultado do dimensionamento (D-270), não um dado do usuário
@@ -769,7 +776,7 @@ dos apps da família como referência de aceite. Só DXF até o ADR da bibliotec
       preciso) e a situação do cálculo no título e no painel
     - [x] P.6c5b Reconciliação: detalhe gravado desatualizado quando o muro, o arranjo ou os materiais mudam, com o que
       mudou e "Atualizar do modelo" (o desenhado à mão fica)
-    - [ ] P.6c5c Ferro do muro editado à mão zera o `Ferro.comprimento_cm`; Ø5 no muro; desafogar leques e cotas na base
+    - [x] P.6c5c Ferro do muro editado à mão zera o `Ferro.comprimento_cm`; Ø5 no muro; desafogar leques e cotas na base
   - [ ] P.6c6 [validação] Caso comparativo com o DXF do MuroCalc nas tolerâncias aceitas
   - [x] P.6d0 [validação] Referência do CalcPunc (`docs/desenho/REFERENCIA-CALCPUNC.md`, D-159). VALIDADO por Eng.
     Rodrigo em 13/11/2026 (23h12 de 12/11 em Cuiabá): opção A (por arranjo), como um módulo do editor de armaduras de lajes

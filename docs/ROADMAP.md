@@ -1411,7 +1411,11 @@ importados até o G06 (D-282), desenho pelo padrão TQS do app e aceite contra o
   no apoio extremo no lugar do porta-estribos (5 testes)
 - [x] V.6c3c Armação: barras dobradas da cortante junto aos apoios (D47 do VigaCalc, `cortante.barras_dobradas`),
   opção `ParametrosViga.dobradas` (desligada; vai à tela de critérios na V.9); corte e desenho dos planos na V.7
-- [ ] V.6c4 Armação: furos na viga (13.2.5): dispensa de verificação, avisos e reforço em volta
+- [x] V.6c4a Furos na viga: condições de 13.2.5.1 (com a alínea b da Emenda 1), dispensa da verificação, avisos e
+  VIG-09 na Central para o furo perto da face
+- [ ] V.6c4b Furos na viga: os que não dispensam, armadura pelo modelo de dois banzos (D67 do VigaCalc) e reforço em
+  volta (barras horizontais e estribos verticais, sem 45°); conferir de novo a alínea d) contra as barras e camadas da
+  armação (na V.6c4a, estimada com duas camadas de `phi_long`)
 - [ ] V.7 Documento da viga: elevação, barras rebatidas, estribos, cortes, forma do estribo, tabela e resumo; captura
 - [ ] V.8 Aplicação «Viga» no editor, aberta pelo duplo clique na viga não protendida; edição com reverificação,
   reconciliação, Verificar e cadeado (DOC-17, DOC-22), miniatura na árvore (DOC-15)

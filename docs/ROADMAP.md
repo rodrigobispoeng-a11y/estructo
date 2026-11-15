@@ -1085,7 +1085,9 @@ dos apps da família como referência de aceite. Só DXF até o ADR da bibliotec
     (item «Memorial de cálculo» da lista de emissão, do edifício ou de um pavimento; Emitir grava o PDF pelo
     `desenho/memorial_pdf.py`, FORMATO PROVISÓRIO isolado para trocar quando vier o modelo da D-267; alterar sapata,
     alavanca ou muro deixa o memorial «Atualizar»)
-  - [ ] P.9g [validação] Memorial de um edifício de exemplo conferido pelo Eng. Rodrigo
+  - [x] P.9g [validação] Memorial de um edifício de exemplo conferido pelo Eng. Rodrigo. VALIDADO por Eng. Rodrigo em
+    15/11/2026 (14h26 UTC, «ok»): o memorial do edifício-modelo sai «NÃO VERIFICADO» até o dimensionamento alimentar as
+    memórias; o modelo de memorial do escritório segue na D-267
   - Vigas (frente própria, D-280 em diante), blocos (Q.10) e pilares (U.15) entregam o memorial pela estrutura do P.9b
 - A aplicação de lajes fica na Fase L (L.8), pelo tamanho da frente (pedido de 12/11/2026).
 

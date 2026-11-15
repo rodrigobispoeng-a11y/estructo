@@ -23,7 +23,9 @@ from __future__ import annotations
 import math
 from dataclasses import dataclass
 
+from estructo.vigas import cortante as ct
 from estructo.vigas import flexao as fx
+from estructo.vigas import parametros as pm
 from estructo.vigas.entrada import FuroNaViga
 
 TRACIONADA, COMPRIMIDA, ALTERNA, SEM_MOMENTO = "tracionada", "comprimida", "alterna", "sem momento"
@@ -51,6 +53,7 @@ class VerifFuro:
     folga_armadura: float             # cm, do furo ao lado de dentro das barras longitudinais (< 0 corta)
     md: float                         # kN·m, maior |Md| do furo, com sinal (+ traciona embaixo)
     x_ln: float                       # cm, linha neutra a partir da fibra comprimida (inf se não dimensiona)
+    armadura: "ArmaduraFuro | None" = None      # V.6c4b1: só nos que não dispensam e respeitam as faces
 
     @property
     def dimensao(self) -> float:
@@ -111,8 +114,8 @@ class VerifFuro:
             return (f"Furo {nome}: a {_n(self.borda)} cm da face da viga, menos que máx(5 cm; 2c) = "
                     f"{_n(self.borda_min)} cm (13.2.5.1); mova o furo.")
         falhas = "; ".join(f"{c} ({v})" for c, v, ok in self.condicoes()[1:] if not ok)
-        return (f"Furo {nome}: não dispensa a verificação da seção com o furo (13.2.5.1): {falhas}. A seção "
-                "remanescente tem de resistir aos esforços e permitir a concretagem; reforce em volta do furo.")
+        return (f"Furo {nome}: não dispensa a verificação da seção com o furo (13.2.5.1): {falhas}. Seção "
+                "verificada pelo modelo de dois banzos (armadura da região do furo na memória); confira a concretagem.")
 
 
 def _interp(xs, ys, x: float) -> float:
@@ -178,4 +181,142 @@ def verificar(res) -> tuple[VerifFuro, ...]:
             zona = TRACIONADA if math.isfinite(x_ln) and prof >= x_ln - 1e-9 else COMPRIMIDA
         saida.append(VerifFuro(f, vao, h, borda, max(5.0, 2.0 * c), min(dist, default=math.inf), zona,
                                min(vizinhos, default=math.inf), min(z_top, z_bot) - cob, md, x_ln))
+    return tuple(saida)
+
+
+# ---------------------------------------------------------------- V.6c4b1: armadura do furo que não dispensa
+#
+# A seção que sobra trabalha como uma viga Vierendeel de dois banzos, acima e abaixo da abertura (Leonhardt e Mönnig,
+# Construções de concreto, v. 3, aberturas em vigas; Fusco, Técnica de armar as estruturas de concreto). HIPÓTESES
+# CONSERVADORAS da D67 do VigaCalc (adotadas lá pela recomendação, aguardando revisão; aqui na D-295; a proibição de
+# barras a 45° é do Eng. Rodrigo, 05/11/2026):
+#   - o momento vira o binário N = Md/z entre os centroides dos banzos;
+#   - a cortante se reparte pela rigidez dos banzos (∝ h³), e cada banzo fica com o momento secundário Mb = Vi·a/2
+#     nas pontas da abertura (ponto de inflexão no meio); no tubo, a = φ (a favor da segurança);
+#   - banzo tracionado: N/2 ± Mb/zt nas duas camadas, só aço (concreto fissurado);
+#   - banzo comprimido: tensão elástica N/A + 6Mb/(b·h²) ≤ αc·ηc·fcd (0,85·fcd até C40; a favor da segurança);
+#   - cortante de cada banzo pelo Modelo I (17.4.2.2), Vc só no banzo comprimido, com a mínima de 17.4.1.1.1;
+#   - estribos de suspensão de cada lado da abertura para toda a cortante: Asw = Vd/fywd, numa faixa igual ao menor
+#     banzo (≥ 10 cm);
+#   - barras horizontais acima e abaixo da abertura, ancoradas ℓb além das bordas; só barras horizontais e verticais,
+#     dentro do gabarito (Eng. Rodrigo, 05/11/2026: sem barras a 45°).
+
+
+@dataclass(frozen=True)
+class ArmaduraFuro:
+    a: float                          # cm, comprimento da abertura ao longo da viga
+    hs: float                         # cm, banzo de cima
+    hi: float                         # cm, banzo de baixo
+    z: float                          # cm, braço entre os centroides dos banzos
+    md: float                         # kN·cm (+ traciona embaixo)
+    vd: float                         # kN
+    n: float                          # kN
+    v_sup: float                      # kN
+    v_inf: float
+    mb_sup: float                     # kN·cm
+    mb_inf: float
+    as_tracionado: float              # cm², banzo tracionado (as duas camadas somadas)
+    sigma_comprimido: float           # MPa
+    sigma_lim: float                  # MPa, αc·ηc·fcd (8.2.10.1)
+    asw_sup: float                    # cm²/m, estribos do banzo de cima
+    asw_inf: float
+    vrd2_sup: float                   # kN
+    vrd2_inf: float
+    asw_suspensao: float              # cm², estribos de cada lado da abertura
+    trecho_suspensao: float           # cm
+    avisos: tuple[str, ...] = ()
+
+    @property
+    def as_long(self) -> float:
+        """cm², camada do banzo tracionado junto à abertura (a outra é a armadura principal da viga)."""
+        return self.as_tracionado / 2.0
+
+    @property
+    def tracionado_embaixo(self) -> bool:
+        return self.md >= 0
+
+    @property
+    def ok(self) -> bool:
+        return (self.sigma_comprimido <= self.sigma_lim + 1e-9 and self.v_sup <= self.vrd2_sup + 1e-9
+                and self.v_inf <= self.vrd2_inf + 1e-9 and not self.avisos)
+
+
+def dimensionar(nome: str, hs: float, hi: float, a: float, h: float, bw: float, c: float, fck: float, fyk: float,
+                fywk: float, md: float, vd: float, phi_t: float, phi_l: float,
+                crit: pm.Criterios = pm.PADRAO) -> ArmaduraFuro:
+    """Armadura da região do furo (modelo de dois banzos, ver acima). Medidas em cm, md em kN·cm, vd em kN, fck,
+    fyk e fywk em MPa, φ em mm. Concreto pela classe (8.2.5 e 8.2.10.1, também acima de C50)."""
+    conc = fx.concreto(fck, crit)
+    fcd = conc.fcd                                              # kN/cm²
+    fyd = fyk / crit.gama_s / 10.0
+    fyw = ct.fywd(fywk, crit)                                   # 17.4.2.2: fywd ≤ 435 MPa
+    z = h - hs / 2.0 - hi / 2.0
+    n = abs(md) / z
+    ks, ki = hs ** 3, hi ** 3
+    v_sup, v_inf = abs(vd) * ks / (ks + ki), abs(vd) * ki / (ks + ki)
+    mb_sup, mb_inf = v_sup * a / 2.0, v_inf * a / 2.0
+    embaixo = md >= 0
+    ht, mbt = (hi, mb_inf) if embaixo else (hs, mb_sup)
+    hc, mbc = (hs, mb_sup) if embaixo else (hi, mb_inf)
+    rec = c + phi_t / 10.0 + phi_l / 20.0                       # cm, da face ao eixo das barras
+    avisos = []
+    zt = ht - 2.0 * rec
+    if zt <= 1.0:
+        avisos.append(f"Furo {nome}: o banzo tracionado ({_n(ht)} cm) não comporta duas camadas de barras com os "
+                      "cobrimentos.")
+        zt = max(zt, 1.0)
+    camada = max(n / 2.0 + mbt / zt, 0.0)                       # kN, a camada mais carregada
+    as_t = 2.0 * camada / fyd
+    sigma_c = (n / (bw * hc) + 6.0 * mbc / (bw * hc * hc)) * 10.0
+    # HIPÓTESE CONSERVADORA (D67 do VigaCalc): tensão elástica no banzo comprimido limitada a αc·ηc·fcd (8.2.10.1;
+    # 0,85·fcd até C40)
+    sigma_lim = conc.sigma_cd * 10.0
+    if sigma_c > sigma_lim + 1e-9:
+        avisos.append(f"Furo {nome}: o banzo comprimido ({_n(hc)} cm) passa de αc·ηc·fcd ({_n(sigma_c)} > "
+                      f"{_n(sigma_lim)} MPa); mova ou reduza o furo.")
+    av2 = ct.alpha_v2(fck)                                      # 17.4.2.2
+    f_ctd = ct.fctd(conc, crit)                                 # 8.2.5, kN/cm²
+    rho_bw = ct.taxa_minima(conc, fywk) * bw                    # 17.4.1.1.1, cm²/cm
+
+    def banzo(hb: float, v: float, comprimido: bool) -> tuple[float, float]:
+        d = max(hb - rec, 1.0)
+        vrd2 = 0.27 * av2 * fcd * bw * d
+        vc = 0.6 * f_ctd * bw * d if comprimido else 0.0
+        return max((v - vc) / (0.9 * d * fyw), rho_bw) * 100.0, vrd2
+
+    asw_s, vrd2_s = banzo(hs, v_sup, embaixo)
+    asw_i, vrd2_i = banzo(hi, v_inf, not embaixo)
+    for lado, v, vr in (("de cima", v_sup, vrd2_s), ("de baixo", v_inf, vrd2_i)):
+        if v > vr + 1e-9:
+            avisos.append(f"Furo {nome}: a cortante do banzo {lado} ({_n(v)} kN) passa de VRd2 ({_n(vr)} kN).")
+    return ArmaduraFuro(a, hs, hi, z, md, abs(vd), n, v_sup, v_inf, mb_sup, mb_inf, as_t, sigma_c, sigma_lim,
+                        asw_s, asw_i, vrd2_s, vrd2_i, abs(vd) / fyw, max(min(hs, hi), 10.0), tuple(avisos))
+
+
+def esforcos_no_furo(res, f: FuroNaViga) -> tuple[float, float]:
+    """Md (kN·m, + traciona embaixo) e Vd (kN) no trecho do furo: o maior |M| e o maior |V| das bordas e do centro
+    (envoltória de ELU), a favor da segurança."""
+    env = res.envoltoria
+    rx = f.largura / 2.0
+    xs = [min(max(x, env.x[0]), env.x[-1]) for x in (f.s - rx, f.s, f.s + rx)]
+    mx = max(_interp(env.x, env.m_max, x) for x in xs)
+    mn = min(_interp(env.x, env.m_min, x) for x in xs)
+    vv = max(max(abs(_interp(env.x, env.v_max, x)), abs(_interp(env.x, env.v_min, x))) for x in xs)
+    return (mx if abs(mx) >= abs(mn) else mn), vv
+
+
+def armar(res, verif: tuple[VerifFuro, ...]) -> tuple[VerifFuro, ...]:
+    """Dimensiona os furos que respeitam a distância às faces e não dispensam a verificação."""
+    from dataclasses import replace
+    pv, ent = res.parametros, res.entrada
+    saida = []
+    for v in verif:
+        if v.ok_borda and not v.dispensa:
+            md, vd = esforcos_no_furo(res, v.furo)
+            hs, hi = v.furo.topo * CM, (ent.h - v.furo.topo - v.furo.altura) * CM
+            arm = dimensionar(v.furo.nome, hs, hi, v.furo.largura * CM, ent.h * CM, ent.b * CM,
+                              pv.cobrimento * CM, pv.fck, pv.fyk, pv.fywk, md * CM, vd, pv.phi_estribo, pv.phi_long,
+                              pv.crit)
+            v = replace(v, armadura=arm)
+        saida.append(v)
     return tuple(saida)

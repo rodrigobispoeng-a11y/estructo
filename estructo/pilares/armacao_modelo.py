@@ -22,8 +22,11 @@ com as regras do U.13a (`armacao.armar_pilar`). Sem Qt; m, kN, mm nas bitolas.
   lance (`dimensionamento.cobrimento_do_pilar`), o mesmo em todos.
 Pilar circular (U.13e3c1): D = b da ocorrência, `forma="circular"`, sem arranjo por face ((0, 0) no
 `arranjos_do_modelo`).
-Ficam recusados (`ArmacaoNaoCoberta`, com o motivo): lance sem dimensionamento (a exceção dele), forma em L, em U ou
-outra (U.13e3), bitolas mistas nos cantos e lances que não se encadeiam (lance do meio sem esforços).
+Pilar em L e em U (U.13e3e2, D-316): os retângulos da seção da calculadora (`transversal_poligonal._caixas`, um
+estribo fechado cada) e as barras do arranjo poligonal, girados para os eixos locais do pilar e com a origem no canto de baixo à
+esquerda da caixa envolvente; (0, 0) no `arranjos_do_modelo`.
+Ficam recusados (`ArmacaoNaoCoberta`, com o motivo): lance sem dimensionamento (a exceção dele), forma poligonal ou
+outra (U.13e3), L ou U sem abas, e lances que não se encadeiam (lance do meio sem esforços).
 """
 from __future__ import annotations
 
@@ -96,7 +99,7 @@ def arranjos_do_modelo(edificio, pilar, resultados: dict, esforcos) -> list[tupl
     `aplicacoes.pilar_desenho.documento` pede. Valida os lances como `lances_de_armacao`."""
     lances_de_armacao(edificio, pilar, resultados, esforcos)
     cotas = _cotas(esforcos, pilar.id)
-    if pilar.forma == "Circular":         # barras no círculo, sem arranjo por face (U.13e3c1)
+    if pilar.forma in ("Circular", "Em L", "Em U"):   # sem arranjo por face (U.13e3c1, U.13e3e2)
         return [(0, 0)] * len(_chaves(pilar, resultados, cotas))
     return [(resultados[k].escolha.arranjo.nx, resultados[k].escolha.arranjo.ny)
             for k in _chaves(pilar, resultados, cotas)]
@@ -108,9 +111,10 @@ def lances_de_armacao(edificio, pilar, resultados: dict, esforcos) -> tuple[list
     chaves = _chaves(pilar, resultados, cotas)
     if not chaves:
         raise ArmacaoNaoCoberta(f"{pilar.nome}: nenhum lance dimensionado")
-    if pilar.forma not in ("Retangular", "Circular"):
+    if pilar.forma not in ("Retangular", "Circular", "Em L", "Em U"):
         raise ArmacaoNaoCoberta(f"{pilar.nome}: pilar {pilar.forma.lower()} (armação no U.13e3)")
     circular = pilar.forma == "Circular"
+    poligonal = pilar.forma in ("Em L", "Em U")
     from estructo.modelo import pavimento_tipo as pt
     from estructo.pilares.dimensionamento import cobrimento_do_pilar
     out = []
@@ -123,9 +127,7 @@ def lances_de_armacao(edificio, pilar, resultados: dict, esforcos) -> tuple[list
         if isinstance(r, Exception):
             raise ArmacaoNaoCoberta(f"{pilar.nome}, lance {lance_id}: sem dimensionamento ({r})")
         arr = r.escolha.arranjo
-        canto = getattr(arr, "bitola_canto_mm", None)
-        if canto is not None and abs(canto - arr.bitola_mm) > 1e-9:
-            raise ArmacaoNaoCoberta(f"{pilar.nome}, lance {lance_id}: bitolas mistas nos cantos (U.13e)")
+        canto = getattr(arr, "bitola_canto_mm", None)      # bitola mista nos cantos (U.10b2b, U.13e3d)
         t = r.transversal
         if t is None or t.phi_t is None:
             raise ArmacaoNaoCoberta(f"{pilar.nome}, lance {lance_id}: sem estribo adotado")
@@ -133,18 +135,69 @@ def lances_de_armacao(edificio, pilar, resultados: dict, esforcos) -> tuple[list
         ocorrencia = pt.ler(pilar, planta, int(n) if n else 1)
         lance = ocorrencia.lance(planta)
         base, topo = cotas[lance_id]
+        if poligonal:
+            out.append((_lance_poligonal(pilar, lance, r, _nivel(edificio, topo, lance_id), base, topo, t,
+                                         cobrimento_do_pilar(edificio, ocorrencia)),
+                        cobrimento_do_pilar(edificio, ocorrencia)))
+            continue
         # circular: D = b (K.2e1, D-81), sem arranjo por face
         h = lance.b if circular else lance.h
         out.append((LanceArmacao(_nivel(edificio, topo, lance_id), base, topo, lance.b, h, arr.n_barras,
                                  arr.bitola_mm, t.phi_t, t.s / 1000.0, tracionadas=barras_tracionadas(r),
                                  aco_estribo=aco_do_estribo(t.phi_t),
                                  arranjo=None if circular else (arr.nx, arr.ny),
-                                 forma="circular" if circular else "retangular"),
+                                 forma="circular" if circular else "retangular", bitola_canto_mm=canto),
                     cobrimento_do_pilar(edificio, ocorrencia)))
     cobs = {round(c, 6) for _, c in out}
     if len(cobs) > 1:
         raise ArmacaoNaoCoberta(f"{pilar.nome}: cobrimento diferente entre os lances (U.13e)")
     return [la for la, _ in out], out[0][1]
+
+
+def _girar(pts, giro: float) -> list:
+    """Pontos girados de `giro` graus (múltiplo de 90°, anti-horário), com contas exatas nos quartos de volta."""
+    k = round(giro / 90.0) % 4
+    c, s = ((1, 0), (0, 1), (-1, 0), (0, -1))[k]
+    return [(c * x - s * y, s * x + c * y) for x, y in pts]
+
+
+def _lance_poligonal(pilar, lance, r, nivel: str, base: float, topo: float, t, cobrimento: float) -> LanceArmacao:
+    """U.13e3e2: `LanceArmacao` da L ou da U com os retângulos dos estribos (`caixas`) e as barras do arranjo
+    (`barras_xy`), nos eixos locais do pilar (a seção da calculadora girada do `giro` do `geometria_do_lance`) e com a
+    origem no canto de baixo à esquerda da caixa envolvente."""
+    from estructo.pilares.dimensionamento import (
+        FormaNaoDimensionada,
+        aba_da_direita,
+        geometria_do_lance,
+    )
+    from estructo.pilares.secao_avulsa import DadosSecaoAvulsa, contorno_poligonal
+    from estructo.pilares.transversal_poligonal import _caixas
+    try:
+        forma, b, h, ex, ey, giro = geometria_do_lance(pilar, lance)
+    except FormaNaoDimensionada as exc:
+        raise ArmacaoNaoCoberta(f"{pilar.nome}: {exc}") from exc
+    e2, h2 = aba_da_direita(pilar, lance)
+    arr = r.escolha.arranjo
+    if getattr(arr, "bitola_canto_mm", None) is not None:
+        raise ArmacaoNaoCoberta(f"{pilar.nome}: pilar {pilar.forma.lower()} com bitola de canto diferente")
+    contorno = contorno_poligonal(DadosSecaoAvulsa(forma=forma, b=b, h=h, esp_x=ex, esp_y=ey, esp_x2=e2,
+                                                   h2=h2))[0][0]
+    # contorno e barras no centroide; a caixa da calculadora começa no mínimo do contorno
+    x0, y0 = min(x for x, _ in contorno), min(y for _, y in contorno)
+    barras = [(br.x - x0, br.y - y0) for br in arr.barras(r.escolha.secao, cobrimento=cobrimento,
+                                                         estribo_mm=t.phi_t)]
+    # os retângulos da torção (`transversal_poligonal._caixas`): pernas e abas até a base, um estribo fechado cada
+    cantos = [_girar([(c[0], c[1]), (c[2], c[3])], giro) for c in _caixas(forma, b, h, ex, ey, e2, h2)]
+    # a caixa envolvente pelos próprios retângulos: na U, h é a aba da esquerda e a da direita pode ser mais alta
+    caixa = [q for p in cantos for q in p]
+    gx, gy = min(x for x, _ in caixa), min(y for _, y in caixa)
+    largura, altura = max(x for x, _ in caixa) - gx, max(y for _, y in caixa) - gy
+    caixas = tuple((min(p[0][0], p[1][0]) - gx, min(p[0][1], p[1][1]) - gy, max(p[0][0], p[1][0]) - gx,
+                    max(p[0][1], p[1][1]) - gy) for p in cantos)
+    barras_xy = tuple((x - gx, y - gy) for x, y in _girar(barras, giro))
+    return LanceArmacao(nivel, base, topo, largura, altura, arr.n_barras, arr.bitola_mm, t.phi_t, t.s / 1000.0,
+                        tracionadas=barras_tracionadas(r), aco_estribo=aco_do_estribo(t.phi_t), arranjo=None,
+                        forma=forma, caixas=caixas, barras_xy=barras_xy)
 
 
 def armar_pilar_do_modelo(edificio, pilar, resultados: dict, esforcos, *, prolongamento_topo: float,

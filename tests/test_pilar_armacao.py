@@ -374,6 +374,50 @@ def test_bitola_de_canto_diferente():
         ar.armar_pilar([lance("L1", 0.0, 0.30, 0.60, 12.5)], fck=25.0, cobrimento=0.025, prolongamento_topo=0.80)
 
 
+def test_pilar_em_l_com_estribo_por_retangulo():
+    """U.13e3e1, pilar em L (D-316, CONSERVADOR): L de 60 × 60 com pernas de 20 cm, c = 2,5 cm, estribo φ5 c/15,
+    10 φ12,5, um lance de 3,00 m com 80 cm de prolongamento. Retângulos: a perna de baixo 60 × 20 e a da esquerda
+    20 × 60, um estribo fechado cada (55 × 15 e 15 × 55 externos), em todas as ⌈380/15⌉ = 26 camadas.
+    Eixos a d = 2,5 + 0,5 + 0,625 = 3,625 cm das faces: vértices (3,625; 3,625), (56,375; 3,625), (56,375; 16,375),
+    (16,375; 16,375) (o reentrante), (16,375; 56,375), (3,625; 56,375); intermediárias em x = 30 na face de baixo,
+    x = 36,375 na de cima da perna de baixo, y = 30 na da esquerda e y = 36,375 na da direita da perna vertical.
+    Grampos (20φt = 10 cm de uma barra travada, que são os cantos de cada estribo e o reentrante, no cruzamento do
+    ramo de cima do estribo de baixo com o ramo da direita do outro):
+    - estribo de baixo: x = 30 a 26,4 cm dos cantos e x = 36,375 a 20 cm do reentrante e do canto → 2 em pé, medida
+      20 − 5 = 15;
+    - estribo da esquerda: y = 30 a 26,4 cm e y = 36,375 a 20 cm → 2 deitados, 15;
+    4 por camada, C = 14,5 + 14,83 + 2,41 = 31,74 → 32 (test_comprimento_do_grampo_a_mao), 4 × 26 = 104.
+    Sem o reentrante como travada, o x = 36,375 (e o y = 36,375) ficaria a 20 cm dele de qualquer jeito: a regra
+    também se confere no retângulo, que dá os mesmos grampos do `grampos_por_camada` (30 × 60, 2 × 4 φ12,5)."""
+    d, e = 0.03625, 0.16375
+    barras = ((d, d), (0.30, d), (0.56375, d), (0.56375, e), (0.36375, e), (e, e), (e, 0.36375), (e, 0.56375),
+              (d, 0.56375), (d, 0.30))
+    caixas = ((0.0, 0.0, 0.60, 0.20), (0.0, 0.0, 0.20, 0.60))
+    la = ar.LanceArmacao("L1", 0.0, 3.00, 0.60, 0.60, 10, 12.5, 5.0, 0.15, forma="L", caixas=caixas,
+                         barras_xy=barras)
+    assert sorted(ar.grampos_por_caixa(la, 0.025)) == pytest.approx([0.15] * 4)
+    arm = ar.armar_pilar([la], fck=25.0, cobrimento=0.025, prolongamento_topo=0.80)
+    assert [(p.tipo, p.comprimento_cm, p.quantidade, p.medidas_cm) for p in arm.posicoes] == [
+        ("estribo", ar._comprimento_estribo_cm(0.55, 0.15, 5.0, "60A"), 26, (55.0, 15.0)),
+        ("estribo", ar._comprimento_estribo_cm(0.15, 0.55, 5.0, "60A"), 26, (15.0, 55.0)),
+        ("grampo", 32, 104, (15.0,)), ("longitudinal", 380, 10, ())]
+    # o retângulo pela mesma regra: 30 × 60 com 2 × 4 φ12,5 (test_grampos_pela_18_2_4): 2 grampos de 25 cm
+    from estructo.pilares.arranjos import ArranjoRetangular
+    bs = ArranjoRetangular(2, 4, 12.5).barras(0.30, 0.60, cobrimento=0.025, estribo_mm=5.0)
+    ret = ar.LanceArmacao("L1", 0.0, 3.00, 0.30, 0.60, 8, 12.5, 5.0, 0.15, caixas=((0.0, 0.0, 0.30, 0.60),),
+                          barras_xy=tuple((b.x + 0.15, b.y + 0.30) for b in bs))
+    assert ar.grampos_por_caixa(ret, 0.025) == pytest.approx([0.25, 0.25])
+    # seção em L que muda entre lances e barra fora dos estribos: recusadas
+    with pytest.raises(ar.ArmacaoNaoCoberta, match="seção em L que muda"):
+        ar.armar_pilar([la, ar.LanceArmacao("L2", 3.0, 6.0, 0.55, 0.60, 10, 12.5, 5.0, 0.15, forma="L",
+                                            caixas=((0.0, 0.0, 0.55, 0.20), (0.0, 0.0, 0.20, 0.60)),
+                                            barras_xy=barras)], fck=25.0, cobrimento=0.025, prolongamento_topo=0.80)
+    torta = ar.LanceArmacao("L1", 0.0, 3.00, 0.60, 0.60, 10, 12.5, 5.0, 0.15, forma="L", caixas=caixas,
+                            barras_xy=barras[:-1] + ((0.10, 0.30),))
+    with pytest.raises(ValueError, match="fora dos estribos"):
+        ar.armar_pilar([torta], fck=25.0, cobrimento=0.025, prolongamento_topo=0.80)
+
+
 def test_comprimento_do_grampo_a_mao():
     """Grampo φ5 CA-60 com ganchos de 135° nas duas pontas (mesma regra do estribo acima): reta no eixo = medida
     externa − φ; cada gancho r·tg 67,5° + 50 = 74,14 mm; convenção externas + 2 × 0,5·tg 67,5° = 2,41 cm.

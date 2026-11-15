@@ -246,18 +246,18 @@ class _Pilar:
             # desenho: o comprimento é o da armação (135°, 9.4.6.1)
             locais, cota_curta = _croqui_estribo(larg, alt)
             pontos = [(x0 + k * px, y0 + k * py) for px, py in locais]
-            fechada, no_eixo, pontas = False, False, [0, 0]
+            fechada, no_eixo, pontas, esquematico = False, False, [0, 0], True
             # a chamada embaixo do croqui, em duas linhas, como na P40 (pedido de 15/11/2026, D-355)
             chamada = [x0 + k * larg / 2, y0 - self.x(1.5)]
         else:
             pontos = [(x0 + k * px, y0 + k * py) for px, py in barra.pontos]
-            fechada, no_eixo, pontas = barra.fechada, True, [1, 1]
+            fechada, no_eixo, pontas, esquematico = barra.fechada, True, [1, 1], False
             chamada = None
         f.objetos.append(dd.ObjetoDesenho(nivel=N_FERRO, ferro=Ferro(chamada=chamada,
             pontos=pontos, bitola=la.estribo_mm, aco=ACO_FERRO[aco], uso="estribo", fechada=fechada,
             pino=barra.pino, marca=posicao.numero, quantidade=quantidade, tipo="estribo", ganchos_no_eixo=no_eixo,
             pontas_gancho=pontas, comprimento_cm=posicao.comprimento_cm, faixa=faixa, grupos=grupos,
-            faixa_desenhada=faixa_desenhada)))
+            faixa_desenhada=faixa_desenhada, ampliacao=k, esquematico=esquematico)))
         if cotas and la.forma == "circular":
             f.texto(N_COTA, f"ø{larg * 100:g}", (x0 + k * larg / 2, y0 + k * alt + self.x(1.8)))
         elif cotas:
@@ -287,7 +287,7 @@ class _Pilar:
         self.f.objetos.append(dd.ObjetoDesenho(nivel=N_FERRO, ferro=Ferro(
             chamada=[x0 + k * L / 2, y0 - self.x(1.5)], pontos=pontos, bitola=posicao.bitola_mm, aco=ACO_FERRO[aco], uso="estribo", pino=barra.pino,
             marca=posicao.numero, quantidade=grupos, grupos=grupos, tipo="grampo", ganchos_no_eixo=False,
-            faixa_desenhada=False, comprimento_cm=posicao.comprimento_cm, faixa=faixa)))
+            faixa_desenhada=False, comprimento_cm=posicao.comprimento_cm, faixa=faixa, ampliacao=k, esquematico=True)))
 
     def caixa_estribo(self, n_objetos: int) -> tuple:
         """Caixa dos `n_objetos` últimos objetos (o estribo rebatido e as medidas dele) com a chamada que o ferro

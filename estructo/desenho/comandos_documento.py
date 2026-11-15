@@ -170,7 +170,7 @@ def _reflexao(a, b):
 def _eixo_m(f) -> float:
     from estructo.desenho import barra as br
     from estructo.desenho import ferro_desenho as fd
-    return br.comprimento(fd.barra_de(f), "eixo")
+    return br.comprimento(fd.barra_real(f), "eixo")            # P.3i: na medida real (ampliação da vista)
 
 
 def _conferir_declarado(antes, depois) -> None:
@@ -179,7 +179,14 @@ def _conferir_declarado(antes, depois) -> None:
     (None) e vale o C da convenção do desenho. Mover, girar, espelhar e copiar não mudam o comprimento: ele fica."""
     if depois.comprimento_cm is None:
         return
-    if (antes.bitola, antes.pino) != (depois.bitola, depois.pino) or abs(_eixo_m(antes) - _eixo_m(depois)) > 1e-6:
+    outra_barra = (antes.bitola, antes.pino) != (depois.bitola, depois.pino)
+    if getattr(depois, "esquematico", False):
+        # P.3i (D-390): o croqui esquemático não tem a forma real; o C é sempre o da aplicação. Mexer no desenho fica;
+        # outra bitola ou outro pino mudariam o C real, que só a aplicação refaz
+        if outra_barra:
+            raise ComandoRecusado("croqui esquemático: a bitola e o pino mudam nos dados da aplicação")
+        return
+    if outra_barra or abs(_eixo_m(antes) - _eixo_m(depois)) > 1e-6:
         depois.comprimento_cm = None
 
 
@@ -414,6 +421,8 @@ def editar_ferro(doc: dd.DocumentoDesenho, ident: str, **campos) -> DiferencaDoc
     if "comprimento_cm" not in campos:               # P.6c5c: quem passa o C de propósito decide
         try:
             _conferir_declarado(obj.ferro, depois.ferro)
+        except ComandoRecusado:
+            raise
         except (TypeError, ValueError, IndexError):
             pass                                     # ferro inválido: a validação abaixo recusa com a mensagem certa
     erros = fd.validar_ferro(depois.ferro)
@@ -499,7 +508,7 @@ def _chave_do_ferro(f) -> tuple:
     trocados) e, no fechado, o que começa em outro vértice são o mesmo ferro: vale a menor das variantes."""
     from estructo.desenho import barra as br
     from estructo.desenho import ferro_desenho as fdz
-    b = fdz.barra_de(f)
+    b = fdz.barra_real(f)                                       # P.3i: forma na medida real (ampliação da vista)
     pts = _sem_colineares(list(b.pontos), b.fechada)
     trechos = [_medida(math.dist(p, q) * 100) for p, q in br._trechos(pts, b.fechada)]
     dobras = [_medida(d) for d in _dobras_com_sinal(pts, b.fechada)]

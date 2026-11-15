@@ -8,6 +8,7 @@ os ganchos já estão no eixo (`tipos_ferro`). A geometria, o comprimento e a ma
 """
 from __future__ import annotations
 
+import dataclasses
 import math
 from dataclasses import dataclass, field, fields
 
@@ -50,6 +51,12 @@ class Ferro:
     # horizontal, em duas linhas «q N ø» e «C/s C=» (croqui do estribo do pilar como na prancha P40 do escritório,
     # pedido de 15/11/2026). Anda com o ferro nas transformações
     chamada: list | None = None
+    # P.3i (D-390): desenho / real da vista em que o ferro está (a seção e o estribo do pilar saem em 1:25 dentro do
+    # documento em 1:50: 2). A conferência e a medida pelo eixo dividem por ela; o desenho não muda
+    ampliacao: float = 1.0
+    # P.3i (D-390): croqui só de desenho (o estribo rebatido e o grampo do pilar no modelo da prancha 011): a forma
+    # não é a do corte; o C é o da aplicação e a conferência não o mede pelo eixo
+    esquematico: bool = False
 
 
 CAMPOS_DOS_GANCHOS = ("bitola", "aco", "pino", "uso")
@@ -100,6 +107,11 @@ def validar_ferro(f: Ferro) -> list[str]:
         erros.append("ganchos_no_eixo deve ser sim ou não")
     if not isinstance(f.faixa_desenhada, bool):
         erros.append("faixa_desenhada deve ser sim ou não")
+    if (isinstance(f.ampliacao, bool) or not isinstance(f.ampliacao, (int, float))
+            or not 0.01 <= f.ampliacao <= 100):
+        erros.append("ampliação da vista do ferro deve ser um número de 0,01 a 100")
+    if not isinstance(f.esquematico, bool):
+        erros.append("esquematico deve ser sim ou não")
     if f.chamada is not None and not _ponto_ok(f.chamada):
         erros.append("posição da chamada do ferro inválida")
     pg = f.pontas_gancho
@@ -356,12 +368,21 @@ def texto_faixa_escritorio(f: Ferro) -> str:
     return f"{_quantidade_escritorio(f)} N{f.marca} C/{texto_bitola(fx.espacamento * 100)}"
 
 
+def barra_real(f: Ferro):
+    """A barra do ferro na medida real: o eixo desenhado dividido pela ampliação da vista (P.3i, D-390)."""
+    b = barra_de(f)
+    k = getattr(f, "ampliacao", 1.0) or 1.0
+    if k != 1.0:
+        b = dataclasses.replace(b, pontos=tuple((x / k, y / k) for x, y in b.pontos))
+    return b
+
+
 def comprimento_cm(f: Ferro, convencao: str = "externas") -> int:
     """C do ferro em cm inteiros: o declarado pela aplicação (`Ferro.comprimento_cm`) ou o da convenção, com o meio
     centímetro subindo (D-139)."""
     if f.comprimento_cm is not None:
         return int(f.comprimento_cm)
-    return math.floor(br.comprimento(barra_de(f), convencao) * 100 + 0.5)
+    return math.floor(br.comprimento(barra_real(f), convencao) * 100 + 0.5)
 
 
 def texto_chamada(f: Ferro, convencao: str = "externas", formato: str = "") -> str:

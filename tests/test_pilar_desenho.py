@@ -264,3 +264,58 @@ def test_bitola_de_canto_no_desenho():
     from estructo.colisao import colocacao as co
     with pytest.raises(ValueError, match="bitola de canto diferente nos lances L1, L2"):
         co.barras_pilar(pdz.de_dados(doc.aplicacao["dados"]))
+
+
+def test_contorno_das_caixas_a_mao():
+    """União dos retângulos, anti-horário a partir do vértice de menor (x, y), sem os vértices alinhados: L de pernas
+    de 20 cm na caixa 60 × 60 (6 vértices, o reentrante em (0,2; 0,2)) e U de alma 80 × 20 com abas de 50 e 40 cm
+    (8 vértices; a aba da direita mais baixa). Retângulos soltos: recusados."""
+    def plano(pts):
+        return [v for p in pts for v in p]
+
+    assert plano(pdz.contorno_das_caixas([(0.0, 0.0, 0.6, 0.2), (0.0, 0.0, 0.2, 0.6)])) == pytest.approx(
+        plano([(0.0, 0.0), (0.6, 0.0), (0.6, 0.2), (0.2, 0.2), (0.2, 0.6), (0.0, 0.6)]))
+    u = pdz.contorno_das_caixas([(0.0, 0.0, 0.8, 0.2), (0.0, 0.0, 0.2, 0.5), (0.65, 0.0, 0.8, 0.4)])
+    assert plano(u) == pytest.approx(plano([(0.0, 0.0), (0.8, 0.0), (0.8, 0.4), (0.65, 0.4), (0.65, 0.2), (0.2, 0.2),
+                                            (0.2, 0.5), (0.0, 0.5)]))
+    with pytest.raises(ValueError, match="figura só"):
+        pdz.contorno_das_caixas([(0.0, 0.0, 0.2, 0.2), (0.5, 0.0, 0.7, 0.2)])
+
+
+def test_secao_em_l_no_desenho():
+    """U.13e3e2 (oráculo da armação em test_pilar_armacao.test_pilar_em_l_com_estribo_por_retangulo): L 60 × 60 de
+    pernas de 20 cm, 10 φ12,5, estribo φ5 c/15, dois lances de 3 m. Em cada seção: o contorno de 6 vértices (escala
+    1:25, ×2 no documento), os 2 estribos (um por retângulo), as 10 barras, os 4 traços de grampo e as cotas 60 e 60.
+    Cada lance rebate os 2 estribos (55 × 15 e 15 × 55, medidas nos textos): o primeiro com a faixa desenhada, o
+    segundo contando pela mesma faixa sem a linha. A tabela sai das posições da armação. A colocação 3D recusa."""
+    d, e = 0.03625, 0.16375
+    barras = ((d, d), (0.30, d), (0.56375, d), (0.56375, e), (0.36375, e), (e, e), (e, 0.36375), (e, 0.56375),
+              (d, 0.56375), (d, 0.30))
+    caixas = ((0.0, 0.0, 0.60, 0.20), (0.0, 0.0, 0.20, 0.60))
+    ls = [ar.LanceArmacao(n, z, z + 3.0, 0.60, 0.60, 10, 12.5, 5.0, 0.15, forma="L", caixas=caixas, barras_xy=barras)
+          for n, z in (("L1", 0.0), ("L2", 3.0))]
+    arm = ar.armar_pilar(ls, fck=25.0, cobrimento=0.025, prolongamento_topo=0.80)
+    doc = pdz.documento("P9", ls, arm, nivel_base="FUN", cobrimento=0.025)
+    prims = [o.primitiva for o in doc.objetos if o.primitiva is not None]
+    pilar = [p for o, p in zip([o for o in doc.objetos if o.primitiva is not None], prims, strict=True)
+             if o.nivel == pdz.N_PILAR and p.tipo == "Polilinha"]
+    assert [len(p.pontos) for p in pilar] == [6, 6]
+    x0, y0 = min(px for px, _ in pilar[0].pontos), min(py for _, py in pilar[0].pontos)
+    assert [v for px, py in pilar[0].pontos for v in (px - x0, py - y0)] == pytest.approx(
+        [0.0, 0.0, 1.2, 0.0, 1.2, 0.4, 0.4, 0.4, 0.4, 1.2, 0.0, 1.2])
+    assert sum(1 for o in doc.objetos if o.primitiva is not None and o.nivel == pdz.N_FORMA) == 4
+    assert sum(1 for o in doc.objetos if o.primitiva is not None and o.nivel == pdz.N_BARRA_CORTE) == 20
+    assert sum(1 for o in doc.objetos if o.primitiva is not None and o.nivel == pdz.N_FERRO
+               and o.primitiva.tipo == "Linha") == 8
+    estribos = [f for f in _ferros(doc) if f.tipo == "estribo"]
+    assert [(f.faixa_desenhada, f.grupos) for f in estribos] == [(True, 1), (False, 1)] * 2
+    textos = [o.anotacao.texto for o in doc.objetos if o.anotacao is not None]
+    assert textos.count("55") == 4 and textos.count("15") == 4
+    cotas = sorted(o.anotacao.texto for o in doc.objetos if o.anotacao is not None
+                   and o.anotacao.tipo == "Cota alinhada")
+    assert cotas == ["60"] * 4
+    pos = {p.marca: (p.quantidade, p.comprimento_cm) for p in rf.posicoes(doc, "P9")}
+    assert pos == {p.numero: (p.quantidade, p.comprimento_cm) for p in arm.posicoes}
+    from estructo.colisao import colocacao as co
+    with pytest.raises(ValueError, match="seção em L ou em U nos lances L1, L2"):
+        co.barras_pilar(pdz.de_dados(doc.aplicacao["dados"]))

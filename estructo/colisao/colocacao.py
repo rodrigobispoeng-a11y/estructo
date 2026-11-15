@@ -771,6 +771,10 @@ def barras_pilar(dados: dict) -> tuple[list, list, set]:
     if mistas:
         raise ValueError(f"bitola de canto diferente nos lances {', '.join(mistas)}: colocação 3D ainda não feita "
                          "(U.13e3d)")
+    compostas = [la.nivel for la in lances if la.forma in ("L", "U")]
+    if compostas:                  # L e U (U.13e3e2): um estribo por retângulo, que a colocação ainda não monta
+        raise ValueError(f"seção em L ou em U nos lances {', '.join(compostas)}: colocação 3D ainda não feita "
+                         "(U.13e3e2)")
     nome, c, aco = dados["nome"], float(dados["cobrimento"]), dados["aco"]
     emendas = {e.nivel: e for e in arm.emendas}
     p_arr = next((p for p in arm.posicoes if p.tipo == "arranque"), None)

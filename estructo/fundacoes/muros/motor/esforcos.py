@@ -335,6 +335,18 @@ def esforcos_fuste_em(cargas, y, fatores):
             sum(fatores[k] * v[1] for k, v in gr.items()))
 
 
+def esforcos_fuste_combinacao(fu, y, nome, fases=True):
+    """[(V, M)] de cálculo na cota y na combinação `nome` ('ELU', 'FREQUENTE', ...), para quem precisa do fuste fora
+    das amostras (o corte de barras, `ancoragem.corte_barras_fuste`). Do diagrama de cargas do motor: um par, ou dois
+    no reaterro antes do travamento com `fases` (item 8.50). Muro integrado do Estructo (P.6c9a): a envoltória do
+    modelo global, `fu['esforcos_em'](y, nome)`, sem diagrama de cargas (pares com o M máximo e o mínimo)."""
+    if fu.get('esforcos_em') is not None:
+        return list(fu['esforcos_em'](y, nome))
+    f = fu['combinacoes'][nome]['fatores']
+    cargas = (fu['cargas'], fu.get('cargas_travado')) if fases else (fu['cargas'],)
+    return [esforcos_fuste_em(c, y, f) for c in cargas if c]
+
+
 def fuste(segment, n=21):
     """Esforços no fuste (console engastado no topo da base) para as 4 combinações.
     Devolve {cargas, y_engaste, comprimento (h_muro − h), combinacoes {nome: {fatores, M_base,

@@ -61,7 +61,8 @@ Regras (cada uma com a origem):
   15 cm e terminadas em ganchos de 135° (a NBR 6118 não trata o fechamento: ACI 318-19 25.7.2.4.1 por analogia;
   ganchos da 9.4.6.1, D-314), C = π·(D − 2c − φt) + 15 + os dois ganchos; sem grampos (barras no perímetro de um
   círculo ficam presas pelo estribo circular: ACI 318-19 25.7.2.3 por analogia, D-314). A mudança de seção entre lances
-  usa ΔD nas duas direções (√2·ΔD, CONSERVADOR); a forma não pode mudar entre lances.
+  usa o pior caso, os dois círculos tangentes num ponto: a barra do lado oposto anda ΔD (CONSERVADOR; centrados seria
+  ΔD/2); a forma não pode mudar entre lances.
 
 Por enquanto L e U ficam recusados (próximo sub-item do U.13).
 Unidades: m nas cotas e medidas de entrada, cm inteiros nos comprimentos de corte, mm nas bitolas.
@@ -281,7 +282,9 @@ def armar_pilar(lances, *, fck: float, cobrimento: float, prolongamento_topo: fl
             raise ArmacaoNaoCoberta(f"seção que aumenta numa direção e diminui na outra entre {a.nivel} e {b.nivel}")
     # seção que muda no lance i (D-312, D-313, sem engarrafamento): distância entre os eixos das barras emendadas no
     # pior caso, os dois lances alinhados por um canto: a barra do canto oposto anda Δb e Δh (cm)
-    dist = {i: math.hypot(lances[i - 1].b - lances[i].b, lances[i - 1].h - lances[i].h) * 100.0
+    # (circular: os dois círculos tangentes num ponto, a barra do lado oposto anda ΔD, D-314)
+    dist = {i: (abs(lances[i - 1].b - lances[i].b) if lances[i].forma == "circular"
+                else math.hypot(lances[i - 1].b - lances[i].b, lances[i - 1].h - lances[i].h)) * 100.0
             for i in range(1, len(lances))
             if abs(lances[i - 1].b - lances[i].b) > 1e-6 or abs(lances[i - 1].h - lances[i].h) > 1e-6}
     # seção que diminui (D-312): esperas do lance de cima descem no lance de baixo. Na que aumenta (D-313,

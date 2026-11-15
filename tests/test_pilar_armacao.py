@@ -267,8 +267,9 @@ def test_pilar_circular():
     - traspasse φ12,5: 50 cm (40φ, U.13a); L1 300 + 50 = 350; L2 300 + 80 = 380;
     - estribos: L1 ⌈300/15⌉ = 20; L2 emenda no pé, ramos ⌈12,5² × 434,8 / (5² × 435)⌉ = ⌈6,25⌉ = 7, 4 estribos por
       terço, s = mín(15; 50/3/4 = 4,17) → ⌈50/4,17⌉ + 2 = 14, mais ⌈330/15⌉ = 22 → 36; mesma posição: 56;
-    - seção que diminui de D = 40 para 30: distância √2 × 10 = 14,1 cm > 4φ → traspasse 50 + 14,1 → 65; forma que
-      muda entre lances e forma desconhecida são recusadas."""
+    - seção que diminui de D = 40 para 30: distância no pior caso (círculos tangentes num ponto) ΔD = 10 cm > 4φ →
+      traspasse 50 + 10 = 60; forma que muda entre lances e forma desconhecida são recusadas. (A primeira versão usava
+      √2·ΔD = 14,1 → 65, o pior caso do retangular, que no círculo não acontece: a regra mudou, não a conta.)"""
     def lance(nome, z0, d, forma="circular"):
         return ar.LanceArmacao(nome, z0, z0 + 3.00, d, d, 6, 12.5, 5.0, 0.15, forma=forma)
 
@@ -280,7 +281,7 @@ def test_pilar_circular():
     assert arm.pendencias == ()
     arm = ar.armar_pilar([lance("L1", 0.0, 0.40), lance("L2", 3.0, 0.30)], fck=25.0, cobrimento=0.025,
                          prolongamento_topo=0.80)
-    assert arm.emendas[0].comprimento_cm == 65 and arm.emendas[0].no_lance_de_baixo
+    assert arm.emendas[0].comprimento_cm == 60 and arm.emendas[0].no_lance_de_baixo
     with pytest.raises(ar.ArmacaoNaoCoberta, match="forma muda"):
         ar.armar_pilar([lance("L1", 0.0, 0.40), lance("L2", 3.0, 0.40, "retangular")], fck=25.0, cobrimento=0.025,
                        prolongamento_topo=0.80)

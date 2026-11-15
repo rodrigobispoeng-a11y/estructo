@@ -721,11 +721,15 @@ def _grampos_da_camada(la, cobrimento: float) -> tuple[list, list]:
     regra de `pilares.armacao.grampos_por_camada`."""
     from estructo.pilares.arranjos import ArranjoRetangular
     from estructo.pilares.transversal import barras_sem_protecao
-    bs = ArranjoRetangular(*la.arranjo, la.bitola_mm).barras(la.b, la.h, cobrimento=cobrimento, estribo_mm=la.estribo_mm)
+    nx, ny = la.arranjo
+    canto = la.bitola_canto_mm if getattr(la, "mista", False) else None     # U.13e3d: os cantos com a bitola deles
+    bs = ArranjoRetangular(nx, ny, la.bitola_mm, canto).barras(la.b, la.h, cobrimento=cobrimento,
+                                                               estribo_mm=la.estribo_mm)
     sem = barras_sem_protecao(bs, phi_t_mm=la.estribo_mm)
-    ax, ay = max(abs(b.x) for b in bs), max(abs(b.y) for b in bs)
-    em_pe = sorted({round(bs[i].x, 9) for i in sem if abs(abs(bs[i].y) - ay) < 1e-6 and abs(abs(bs[i].x) - ax) > 1e-6})
-    deit = sorted({round(bs[i].y, 9) for i in sem if abs(abs(bs[i].x) - ax) < 1e-6 and abs(abs(bs[i].y) - ay) > 1e-6})
+    # ordem de `ArranjoRetangular.barras`: 4 cantos, as intermediárias das faces paralelas a x, as das paralelas a y
+    n_x = 2 * max(nx - 2, 0)
+    em_pe = sorted({round(bs[i].x, 9) for i in sem if 4 <= i < 4 + n_x})
+    deit = sorted({round(bs[i].y, 9) for i in sem if i >= 4 + n_x})
     return em_pe, deit
 
 
@@ -765,15 +769,17 @@ def barras_pilar(dados: dict) -> tuple[list, list, set]:
     from estructo.desenho.barra import pino_minimo
     from estructo.pilares.arranjos import ArranjoRetangular
     lances, arm, arranjos = dados["lances"], dados["armacao"], dados["arranjos"]
-    # bitola de canto diferente (U.13e3d): duas posições longitudinais por lance, que a colocação ainda não separa
-    # (frente do editor); recusada para não verificar colisão com bitolas e posições falsas
-    mistas = [la.nivel for la in lances if getattr(la, "mista", False)]
+    # bitola de canto diferente (U.13e3d): duas posições longitudinais por lance (cantos e intermediárias), cada barra
+    # com a sua bitola e a sua posição; no circular não existe (não há canto)
+    mistas = [la.nivel for la in lances if getattr(la, "mista", False) and la.forma == "circular"]
     if mistas:
-        raise ValueError(f"bitola de canto diferente nos lances {', '.join(mistas)}: colocação 3D ainda não feita "
-                         "(U.13e3d)")
+        raise ValueError(f"bitola de canto diferente em lance circular ({', '.join(mistas)})")
     nome, c, aco = dados["nome"], float(dados["cobrimento"]), dados["aco"]
     emendas = {e.nivel: e for e in arm.emendas}
     p_arr = next((p for p in arm.posicoes if p.tipo == "arranque"), None)
+
+    def arranque(phi):
+        return next((p for p in arm.posicoes if p.tipo == "arranque" and abs(p.bitola_mm - phi) < 1e-9), p_arr)
     emb = arm.embutimento_arranque
     g = arm.gancho_arranque_cm / 100.0
     contador: dict = {}
@@ -787,11 +793,17 @@ def barras_pilar(dados: dict) -> tuple[list, list, set]:
         barras.append(b)
         return b
 
-    def posicao(tipo, nivel):
+    def posicao(tipo, nivel, phi=None):
         for p in arm.posicoes:
-            if p.tipo == tipo and nivel in p.lances:
+            if p.tipo == tipo and nivel in p.lances and (phi is None or abs(p.bitola_mm - phi) < 1e-9):
                 return p, p.quantidades[p.lances.index(nivel)]
         return None, 0
+
+    def bitolas(la, n):
+        """A bitola de cada barra, na ordem de `assentadas` (as 4 de canto primeiro; U.13e3d)."""
+        if la.forma == "circular" or not getattr(la, "mista", False):
+            return [la.bitola_mm] * n
+        return [la.bitola_canto_mm] * 4 + [la.bitola_mm] * (n - 4)
 
     def assentadas(la, nx, ny):
         """Posições (x, y, canto, face_x) das barras do lance, o canto assentado na dobra do estribo (D-383). Circular
@@ -802,9 +814,11 @@ def barras_pilar(dados: dict) -> tuple[list, list, set]:
                      False, False) for k in range(la.n_barras)]
         aco_e = ACO_FERRO[la.aco_estribo or dados["aco_estribo"]]
         pino = pino_minimo(la.estribo_mm, aco_e, "estribo") or 0.0
-        rd, rl = pino / 2000.0, la.bitola_mm / 2000.0
+        mista = getattr(la, "mista", False)
+        rd, rl = pino / 2000.0, (la.bitola_canto_mm if mista else la.bitola_mm) / 2000.0
         dl = max(0.0, rd - (rd - rl) / math.sqrt(2.0) - rl) if rd > rl else 0.0
-        bs = ArranjoRetangular(nx, ny, la.bitola_mm).barras(la.b, la.h, cobrimento=c, estribo_mm=la.estribo_mm)
+        bs = ArranjoRetangular(nx, ny, la.bitola_mm, la.bitola_canto_mm if mista else None).barras(
+            la.b, la.h, cobrimento=c, estribo_mm=la.estribo_mm)
         mx, my = max(abs(b.x) for b in bs), max(abs(b.y) for b in bs)
         saida = []
         for b in bs:
@@ -829,12 +843,15 @@ def barras_pilar(dados: dict) -> tuple[list, list, set]:
             # Barra de cima no meio de uma face: ao lado dela ao longo da face, do lado de onde a de baixo vem
             cima_q = assentadas(lances[i + 1], *arranjos[i + 1])
             cima = [(q[0], q[1]) for q in cima_q]
-            s_enc = (la.bitola_mm + lances[i + 1].bitola_mm) / 2000.0
-            dentro = max(0.0, (la.bitola_mm - lances[i + 1].bitola_mm) / 2000.0)
+            phi_cima = bitolas(lances[i + 1], len(cima))
+            baixo_q = assentadas(la, nx, ny)
+            phi_baixo = bitolas(la, len(baixo_q))
             alvo = []
-            for x, y, _canto, _fx in assentadas(la, nx, ny):
+            for k_b, (x, y, _canto, _fx) in enumerate(baixo_q):
                 ux, uy = min(cima, key=lambda q: math.hypot(q[0] - x, q[1] - y))
                 par.append(cima.index((ux, uy)))
+                p1, p2 = phi_baixo[k_b], phi_cima[par[-1]]          # cada par com as suas bitolas (U.13e3d)
+                s_enc, dentro = (p1 + p2) / 2000.0, max(0.0, (p1 - p2) / 2000.0)
                 dx, dy = ux - x, uy - y
                 if la.forma == "circular":     # no círculo das de cima (raio r − δ), à corda (φ1 + φ2)/2 dela
                     r = math.hypot(ux, uy)
@@ -855,26 +872,41 @@ def barras_pilar(dados: dict) -> tuple[list, list, set]:
         ultimo = i == len(lances) - 1
         aco_t = ACO_FERRO[la.aco_estribo or dados["aco_estribo"]]
         phi_l, phi_t = la.bitola_mm / 1000.0, la.estribo_mm / 1000.0
-        # longitudinais (ou o arranque, no primeiro lance)
-        if i == 0 and p_arr is not None:
-            pos, pe = p_arr, la.cota_base - emb
-            fim = pe + (p_arr.comprimento_cm - arm.gancho_arranque_cm) / 100.0
-        else:
-            pos, _q = posicao("longitudinal", la.nivel)
-            e = emendas.get(la.nivel)
-            pe = la.cota_base - (e.descida_cm / 100.0 if e is not None and e.no_lance_de_baixo else 0.0)
-            fim = pe + pos.comprimento_cm / 100.0
-        for k, (x, y, canto, face_x) in enumerate(assentadas(la, nx, ny)):
-            corpo = [(x, y, pe), (x, y, fim)]
+        # longitudinais (ou o arranque, no primeiro lance); com bitola de canto diferente, cada barra na posição da
+        # sua bitola (U.13e3d)
+        def da_barra(phi):
+            if i == 0 and p_arr is not None:
+                p_a = arranque(phi)
+                pe_ = la.cota_base - emb
+                return p_a, pe_, pe_ + (p_a.comprimento_cm - arm.gancho_arranque_cm) / 100.0
+            p_l, _q = posicao("longitudinal", la.nivel, phi)
+            if p_l is None:
+                p_l, _q = posicao("longitudinal", la.nivel)
+            e_ = emendas.get(la.nivel)
+            pe_ = la.cota_base - (e_.descida_cm / 100.0 if e_ is not None and e_.no_lance_de_baixo else 0.0)
+            return p_l, pe_, pe_ + p_l.comprimento_cm / 100.0
+        pos_l = assentadas(la, nx, ny)
+        phis_l = bitolas(la, len(pos_l))
+        fim = None
+        for k, (x, y, canto, face_x) in enumerate(pos_l):
+            pos, pe, fim_k = da_barra(phis_l[k])
+            fim = fim_k if fim is None else max(fim, fim_k)     # o topo do lance (estribos, hospedeiro): o maior
+            corpo = [(x, y, pe), (x, y, fim_k)]
             if alvo is not None:
                 # sobe até o início do trecho inclinado (altura Lv abaixo do nível), desvia até a posição de cima no
                 # nível e segue; o inclinado é mais comprido que a altura que vence: o topo desce o que a dobra consome
                 # (com o desvio da armação, o do pior caso, como o desenho `pilar_desenho._com_dobra`)
                 lv, e_arm = eng.altura_cm / 100.0, eng.desvio_cm / 100.0
                 xt, yt = alvo[k]
-                corpo = [(x, y, pe), (x, y, la.cota_topo - lv), (xt, yt, la.cota_topo),
-                         (xt, yt, fim - (math.hypot(lv, e_arm) - lv))]
-            if pos is p_arr and i == 0:
+                # a dobra de cima é um arco (raio r no eixo): para a barra já estar reta e no alvo no nível (onde a de
+                # cima começa, encostada), o trecho inclinado desce r·tg(θ/2) (θ = atan(desvio/Lv)); o arco no nível
+                # puxava a barra de volta para a de cima (0,1 mm, D-388). Mesmo critério do P.4f (D-389)
+                r_d = b3.raio_dobra(b3.Barra3D("_", ((0.0, 0.0, 0.0), (0.0, 0.0, 1.0)), bitola=pos.bitola_mm,
+                                               aco=ACO_FERRO[aco]))
+                t_d = r_d * math.tan(math.atan2(math.hypot(xt - x, yt - y), lv) / 2.0)
+                corpo = [(x, y, pe), (x, y, la.cota_topo - lv - t_d), (xt, yt, la.cota_topo - t_d),
+                         (xt, yt, fim_k - (math.hypot(lv, e_arm) - lv))]
+            if i == 0 and p_arr is not None:
                 if la.forma == "circular":                     # na radial, para fora
                     d = math.hypot(x, y)
                     gx, gy = g * x / d, g * y / d

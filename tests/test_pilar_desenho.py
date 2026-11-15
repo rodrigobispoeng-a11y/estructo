@@ -245,7 +245,7 @@ def test_bitola_de_canto_no_desenho():
     lances e arranque. Cada seção leva uma chamada por posição, a de canto primeiro ("4 N1 ø 20" e "4 N2 ø 16" no
     arranque, "4 N5 ø 20" e "4 N6 ø 16" em L2); na elevação, uma barra por posição, a das intermediárias 3 mm de papel
     (0,15 m em 1:50) à esquerda da de canto; as cotas do gancho e do embutimento saem uma vez só. A colocação 3D
-    recusa (U.13e3d; feita depois pela frente do editor)."""
+    separa as duas posições (P.4e3d6)."""
     def lance(nome, z0):
         return ar.LanceArmacao(nome, z0, z0 + 3.00, 0.30, 0.60, 8, 16.0, 5.0, 0.12, arranjo=(2, 4),
                                bitola_canto_mm=20.0)
@@ -260,7 +260,8 @@ def test_bitola_de_canto_no_desenho():
     assert textos.count("35") == 1 and textos.count("20") == 1
     x = {f.marca: f.pontos[0][0] for f in _ferros(doc) if f.marca in (1, 2, 5, 6)}
     assert x[1] - x[2] == pytest.approx(0.15) and x[5] - x[6] == pytest.approx(0.15)
-    # a colocação 3D ainda usa uma bitola por lance: recusa em vez de verificar colisão com barras falsas
+    # a colocação 3D separa as duas posições (oráculo em test_colisao_pilar.test_bitola_de_canto_em_3d)
     from estructo.colisao import colocacao as co
-    with pytest.raises(ValueError, match="bitola de canto diferente nos lances L1, L2"):
-        co.barras_pilar(pdz.de_dados(doc.aplicacao["dados"]))
+    longs = [b for b in co.barras_pilar(pdz.de_dados(doc.aplicacao["dados"]))[0] if b.papel == "longitudinal"]
+    assert sorted((b.marca, b.bitola) for b in longs) == sorted([(1, 20.0)] * 4 + [(2, 16.0)] * 4 + [(5, 20.0)] * 4
+                                                                 + [(6, 16.0)] * 4)

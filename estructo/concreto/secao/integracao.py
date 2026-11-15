@@ -41,8 +41,9 @@ class Esforcos:
     tangente: np.ndarray
 
 
-def _integrais_concreto(secao: SecaoConcreto, plano: PlanoDeformacao, funcao, quebras) -> np.ndarray:
-    """Devolve I[a, b] = ∫∫ f(ε)·x^a·y^b dA para a + b ≤ 2 (matriz 3×3 com a, b em 0..2)."""
+def _integrais_concreto(secao: SecaoConcreto, plano: PlanoDeformacao, funcao, quebras, grau: int = 2) -> np.ndarray:
+    """Devolve I[a, b] = ∫∫ f(ε)·x^a·y^b dA para a + b ≤ `grau` (matriz 3×3 com a, b em 0..2; com grau 1, só N e os
+    momentos, os termos de grau 2 ficam zero)."""
     gx, gy = plano.phi_y, plano.phi_x          # gradiente de ε em (x, y)
     g = float(np.hypot(gx, gy))
     I = np.zeros((3, 3))
@@ -78,9 +79,9 @@ def _integrais_concreto(secao: SecaoConcreto, plano: PlanoDeformacao, funcao, qu
         v = va[:, None, None] + ((vb - va) / (ub - ua))[:, None, None] * (u - ua[:, None, None])
         f = np.asarray(funcao((plano.e0 + g * u).ravel()), dtype=float).reshape(u.shape)
         wf = w * f
-        for p in range(3):
+        for p in range(grau + 1):
             up = wf * u ** p
-            for q in range(3 - p):
+            for q in range(grau + 1 - p):
                 J[p, q] -= float(np.sum(up * v ** (q + 1))) / (q + 1)
     # x = c·u − s·v ; y = s·u + c·v
     I[0, 0] = J[0, 0]
@@ -144,6 +145,31 @@ def esforcos(secao: SecaoConcreto, plano: PlanoDeformacao) -> Esforcos:
     n, mx, my, K = _montar(i_sig, i_tan)
     nb, mxb, myb, Kb = _barras(secao, plano)
     return Esforcos(n + nb, mx + mxb, my + myb, K + Kb)
+
+
+def resultantes(secao: SecaoConcreto, plano: PlanoDeformacao) -> tuple[float, float, float]:
+    """(N, Mx, My) de `esforcos` sem a tangente: as mesmas contas da tensão no concreto e nas barras, só sem a
+    integral da tangente, que o ELU (curvas e aproveitamentos) não usa (desempenho do dimensionamento do modelo)."""
+    conc = secao.concreto
+    i_sig = _integrais_concreto(secao, plano, _Funcao(conc.tensao, float(conc.n).is_integer()), conc.quebras(), grau=1)
+    n, mx, my = i_sig[0, 0], i_sig[0, 1], i_sig[1, 0]
+    for aco, (x, y, a) in _barras_por_aco(secao).items():
+        e = plano.e0 + plano.phi_x * y + plano.phi_y * x
+        sig = np.asarray(aco.tensao(e), dtype=float)
+        if secao.descontar_concreto_nas_barras:
+            sig = sig - np.asarray(conc.tensao(e), dtype=float)
+        f = sig * a
+        n, mx, my = n + float(f.sum()), mx + float((f * y).sum()), my + float((f * x).sum())
+    return float(n), float(mx), float(my)
+
+
+def _barras_por_aco(secao: SecaoConcreto) -> dict:
+    """{aço: (x, y, área)} das barras, em vetores (como o `_barras`)."""
+    grupos: dict = {}
+    for b in secao.barras:
+        grupos.setdefault(b.aco, []).append(b)
+    return {aco: (np.fromiter((b.x for b in bs), float, len(bs)), np.fromiter((b.y for b in bs), float, len(bs)),
+                  np.fromiter((b.area for b in bs), float, len(bs))) for aco, bs in grupos.items()}
 
 
 def esforcos_por_fibras(secao: SecaoConcreto, plano: PlanoDeformacao, lado: float = 0.005) -> Esforcos:

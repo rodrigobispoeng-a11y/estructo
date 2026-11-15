@@ -87,6 +87,9 @@ def test_aplicacao_grava_os_dados_do_bloco():
     app = json.loads(json.dumps(doc.aplicacao))
     assert app["dados"]["nome"] == "B4" and bloco_de_dict(app["dados"]) == b
     assert [p["marca"] for p in app["pecas"]] == [p.marca for p in ar.armar(b, NEC).pecas]
+    assert app["folgas_3d"] is False
+    doc3 = bd.documento(b, ar.armar(b, NEC, ar.Parametros(folgas_3d=True)))      # D-384: o 3D sabe como foi gerada
+    assert doc3.aplicacao["folgas_3d"] is True
 
 
 def test_camadas_do_escritorio_na_folha():

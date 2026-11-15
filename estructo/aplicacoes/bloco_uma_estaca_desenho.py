@@ -221,5 +221,6 @@ def documento(bloco: Bloco, arm: ar.ArmacaoBloco, escala: int = bd.ESCALA,
                               niveis=[dd.NivelDesenho(n, nome) for n, nome in NIVEIS], objetos=f.objetos)
     doc.aplicacao = {"tipo": "bloco", "formato": FORMATO_ESCRITORIO, "escala": escala,
                      "dados": bloco_para_dict(bloco), "pecas": [asdict(p) for p in arm.pecas],
+                     "folgas_3d": arm.folgas_3d,
                      "objetos": [o.id for o in doc.objetos]}
     return doc

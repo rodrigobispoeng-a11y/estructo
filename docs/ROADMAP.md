@@ -929,6 +929,17 @@ dos apps da família como referência de aceite. Só DXF até o ADR da bibliotec
       seguinte só se os critérios permitem reduzir (`permitir_reducao_escala`), senão avisa; hachura de desnível cinza
       (`saida_folha.exportar_pdf_planta`)
   - [ ] P.7h [validação] Prancha de sapatas e vigas alavanca montada e emitida, conferida pelo Eng. Rodrigo
+  - [x] P.7m Pranchas no formato do escritório (pedidos do Eng. Rodrigo de 15/11/2026 01h34–01h42 Cuiabá, referências em
+    privado/REF-PRANCHAS)
+    - [x] P.7m1 Detalhes em linhas alinhadas pelo topo, em ordem crescente da esquerda para a direita e de cima para
+      baixo; na armação, notas de 60 mm acima do carimbo e sem detalhes típicos (D-346)
+    - [x] P.7m2 Hachura do pilar mais clara e por baixo da linha do contorno (ACI 9 no DXF, #EBF2F2 no PDF, D-347)
+    - [x] P.7m3 DXF da folha com as camadas e cores do escritório (TEXTARM, FERRO, FERROLONG, LINHACOTA, INDICACAO,
+      HACHURA, TITULOS), folha e carimbo incluídos (D-348)
+    - [x] P.7m4 PDF com as cores da referência (preto, ferro azul, pilar #EBF2F2, faixa do carimbo cinza; vale para
+      sapatas e blocos, referências 005 e 006)
+    - [x] P.7m5 Folha e carimbo no formato da referência (observações, revisões, campos do carimbo; D-349)
+    - [x] P.7m6 Edifício-modelo atualizado com as pranchas e os detalhamentos (pedido de 15/11 06h04 UTC)
 - [ ] P.8 Central de critérios ampliada (regra geral do Eng. Rodrigo de 13/11/2026, PLANEJAMENTO 7.2 [v0.17]): tudo o
   que tem mais de uma configuração possível é critério, editável na Central e gravado nos arquivos de critérios.
   Feito antes do P.6c4, para os itens seguintes já nascerem com os seus valores no catálogo
@@ -1355,7 +1366,11 @@ Começa com esforços digitados. Dúvidas D-220 a D-239 e D-300 a D-319. Exemplo
   - [x] U.11b1 Divisão em faixas (ai = min(3h; 1,00 m), larguras iguais) e esforços Ni e Myid de cada faixa pela
     distribuição linear da seção inteira (Figura 15.5 na lâmina isolada; seção composta pela hipótese da D-307)
     (2 testes à mão: exemplo 25 do Kimura e uma U)
-  - [ ] U.11b2 Dimensionamento das faixas no modelo (αb ≤ 0,6 quando Myid < M1d,mín), no lugar da pendência do U.11a2
+  - [ ] U.11b2 Dimensionamento das faixas no modelo, no lugar da pendência do U.11a2
+    - [x] U.11b2a 2ª ordem localizada de cada faixa como pilar isolado (κ aproximado direto; αb ≤ 0,6 quando
+      Myid < M1d,mín; ℓe = ℓ, D-308; pilar dispensado pela 15.9.2 sem 2ª ordem) (`segunda_ordem_das_faixas`; 4 testes)
+    - [ ] U.11b2b Verificação das barras do arranjo em cada faixa (flexão composta reta da seção ai × h) como filtro da
+      busca de arranjos no modelo, e a pendência da Central trocada pelo resultado
 - [ ] U.11c Modelo com malha (consistência com faixas desacopladas e com a casca elástica) e esforços transversais da 18.5 (D-225)
 - [ ] U.11d Pilar-parede discretizado no pórtico, combinado com a frente Análise (D-232)
   - [x] U.11d1 Contrato com a Análise: lâminas da seção retangular, em L e em U (`estructo/pilares/laminas.py`,

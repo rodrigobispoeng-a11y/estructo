@@ -1,13 +1,15 @@
 """P.7e: montagem automática das folhas pelos critérios de pranchas (ordenação, empacotamento, caderno).
 
-Oráculo à mão, folha A1 (moldura 25…831 × 10…584 mm; notas 651…831 × 130…584; corte 561…651 × 10…160; detalhes
-típicos 25…561 × 10…110; espaçamento 20 mm entre vistas; afastamento de 10 mm da moldura, pedido de 14/11/2026):
+Oráculo à mão, folha A1 de armação (moldura 25…831 × 10…584 mm; carimbo 651…831 × 10…130; espaçamento 20 mm entre
+vistas; afastamento de 10 mm da moldura, pedido de 14/11/2026). Pedido de 15/11/2026 01h34 Cuiabá: na armação as
+notas ficam só 60 mm acima do carimbo (651…831 × 130…190, D-346), sem corte nem detalhes típicos, e os detalhes vão em
+linhas alinhadas pelo topo, em ordem crescente da esquerda para a direita e de cima para baixo:
 - documento 2 × 1 m a 1:50 = 40 × 20 mm. O primeiro entra no alto à esquerda, (25 + 10, 584 − 10 − 20) = (35, 554).
-  O segundo precisa de x ≥ 35 + 40 + 20 = 95, (95, 554); o terceiro (155, 554).
+  O segundo, na mesma linha, precisa de x ≥ 35 + 40 + 20 = 95: (95, 554); o terceiro (155, 554).
 - documento 30 × 20 m a 1:50 = 600 × 400 mm: entra em (35, 574 − 400) = (35, 174). Um segundo igual não cabe na mesma
-  folha (sobram 626 − 600 − 20 = 6 mm de largura e 174 − 20 − 110 = 44 mm de altura).
-- o pequeno 40 × 20 depois do grande: acima de 154 (174 − 20) não há lugar à esquerda das notas; a varredura desce de
-  5 em 5 mm desde 554 e o primeiro y com topo ≤ 154 é 134: (35, 134).
+  folha (sobram 821 − 635 − 20 = 166 mm de largura e 174 − 20 − 10 = 144 mm de altura).
+- o pequeno 40 × 20 depois do grande vai para a mesma linha (topo 574), à direita: x = 635 + 20 = 655, (655, 554),
+  longe das notas (topo 190).
 Folha A3 do caderno (moldura 25…410 × 10…287; carimbo 230…410 × 10…130; notas 230…410 × 130…287; corte
 140…230 × 10…160; detalhes típicos 25…140 × 10…110): documento 15 × 8 m a 1:50 = 300 × 160 mm não cabe (largura
 útil 205 mm); a 1:75 = 200 × 106,67 mm cabe em (25, 287 − 106,67) = (25, 180,33), sem o afastamento da moldura.
@@ -60,12 +62,12 @@ def test_sequencia_passa_para_a_folha_seguinte_e_otimizar_aproveita():
     p = _posicoes(ed)
     assert p["S1"][:2] == (0, pytest.approx((35.0, 174.0)))
     assert p["S2"][:2] == (1, pytest.approx((35.0, 174.0)))
-    assert p["S3"][:2] == (1, pytest.approx((35.0, 134.0)))       # a sequência não volta para a folha 1
+    assert p["S3"][:2] == (1, pytest.approx((655.0, 554.0)))      # a sequência não volta para a folha 1
     hist.desfazer()
     c = CriteriosPranchas(ordenacao=ORDENACOES[1])
     hist.executar(mt.montar(ed, ids, criterios=c).diferenca)
     p = _posicoes(ed)
-    assert p["S3"][:2] == (0, pytest.approx((35.0, 134.0)))       # o menor preenche a folha 1
+    assert p["S3"][:2] == (0, pytest.approx((655.0, 554.0)))      # o menor preenche a folha 1
 
 
 def test_nao_couberam_e_vistas_existentes_ficam():

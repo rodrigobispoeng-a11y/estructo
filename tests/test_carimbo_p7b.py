@@ -71,8 +71,10 @@ def test_escala_unica_ou_indicada():
 def test_desenho_do_carimbo_no_a1():
     projeto, ed, hist = _projeto()
     f = ed.folhas[0]
-    p = fl.papel("A1")
-    elementos = cb.desenhar(p, cb.dados_do_carimbo(projeto, ed, f))
+    # P.7m5: oráculo do carimbo provisório (P.7b), que continua como opção nos critérios; o do escritório está em test_carimbo_escritorio_p7m5
+    c = CriteriosPranchas(modelo_carimbo="Provisório")
+    p = fl.papel("A1", c)
+    elementos = cb.desenhar(p, cb.dados_do_carimbo(projeto, ed, f), c)
     celulas = cb.celulas(p)
     assert celulas["folha"] == pytest.approx((651.0, 10.0, 691.0, 24.0))
     assert celulas["titulo"] == pytest.approx((651.0, 38.0, 831.0, 58.0))
@@ -90,7 +92,7 @@ def test_desenho_do_carimbo_no_a1():
 
 
 def test_selo_dos_criterios():
-    c = CriteriosPranchas(largura_selo=200.0, altura_selo=100.0)
+    c = CriteriosPranchas(largura_selo=200.0, altura_selo=100.0, modelo_carimbo="Provisório")
     p = fl.papel("A1", c)
     r = cb.celulas(p)["folha"]
     assert (r[2] - r[0], r[3] - r[1]) == pytest.approx((44.444444, 11.666667))

@@ -84,7 +84,10 @@ def test_desenho_no_canto_da_prancha_de_armadura_e_a_esquerda_das_notas_nas_outr
     assert "SAPATA S2" in textos and "RESUMO DE AÇO" in textos and "2000" in textos
     c = rp.caixa(d)
     assert c[0] == pytest.approx(716.0) and c[2] == pytest.approx(826.0) and c[3] == pytest.approx(579.0)
-    assert fl.cabe_relacao(c, fl.papel_da_folha(folha)) and not fl.cabe(c, fl.papel_da_folha(folha))
+    # pedido de 15/11/2026 01h34 Cuiabá: na armação as notas ficam só 60 mm acima do carimbo (topo 190, D-346); a
+    # tabela, no alto, fica fora delas (antes ocupava a coluna das notas até o topo e por isso não «cabia»)
+    papel = fl.papel_da_folha(folha)
+    assert fl.cabe_relacao(c, papel) and c[1] > papel.reservas["notas"][3]
     # outra folha (fôrmas): à esquerda da coluna de notas, 651 − 5 = 646 e 646 − 110 = 536
     folha.conteudo = "Formas"
     c = rp.caixa(rp.desenho(ed, folha))

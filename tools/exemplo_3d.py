@@ -241,6 +241,16 @@ def projeto_exemplo(recursos_recentes: bool = True) -> Projeto:
                    edificios=[completar_recursos_recentes(e) if recursos_recentes else e])
 
 
+def projeto_com_pranchas() -> Projeto:
+    """O exemplo completo com os detalhamentos das fundações e as folhas «Armação de fundações» montadas e salvas
+    (aguardando emissão), no formato do escritório (pedido de 15/11/2026 06h04 UTC: «atualizar o edifício modelo
+    contendo essas pranchas e detalhamentos»; P.7m6). Os detalhes têm a armadura de partida, sem esforços."""
+    from tools.prancha_fundacoes import montar
+    projeto = projeto_exemplo()
+    montar(projeto)
+    return projeto
+
+
 def _gravar(projeto: Projeto, destino: Path) -> None:
     destino.parent.mkdir(parents=True, exist_ok=True)
     if destino.exists():
@@ -250,10 +260,10 @@ def _gravar(projeto: Projeto, destino: Path) -> None:
 
 def main(argv: list[str]) -> int:
     if len(argv) > 1:
-        _gravar(projeto_exemplo(), Path(argv[1]))
+        _gravar(projeto_com_pranchas(), Path(argv[1]))
         return 0
     _gravar(projeto_exemplo(recursos_recentes=False), DESTINO)
-    _gravar(projeto_exemplo(), DESTINO_COMPLETO)
+    _gravar(projeto_com_pranchas(), DESTINO_COMPLETO)
     return 0
 
 

@@ -164,3 +164,76 @@ def test_faixas_numa_u_a_mao():
     assert sum(f.n for f in fs) == pytest.approx(3000.0)
     assert [por["L1", i].m for i in (1, 2, 3, 4)] == pytest.approx([0.796] * 4, abs=0.001)
     assert [por[k, i].m for k in ("L2", "L3") for i in (1, 2)] == pytest.approx([0.271] * 4, abs=0.001)
+
+
+def test_segunda_ordem_das_faixas_do_exemplo_25_a_mao():
+    """U.11b2a, 15.9.3 com o κ aproximado (15.8.3.3.3), como no exemplo 25 do Kimura (comparação, não oráculo).
+    Lâmina 224 × 19, ℓe = ℓ = 3,0 m (caso A), λ = 3,0·√12/0,19 = 54,70; fcd = 35/1,4 = 25 MPa; Myid = 35 kN·m no
+    topo e 0 na base (o m1yd só no topo). Faixa de ponta (4): Ni = 2592,8125 kN.
+    M1d,mín = 2592,8125·(0,015 + 0,03·0,19) = 53,6712 > 35 → M1d,A = 53,6712 e αb = 0,6 (15.9.3; a fórmula da 15.8.2
+    também dá 0,6 + 0,4·0/35 = 0,6). λ1 = 35 (αb = 1 do caso d, sem o teto: conservador) < 54,70 → com 2ª ordem.
+    κ direto: 5h·M² + (h²·N − N·ℓe²/320 − 5h·αb·M1)·M − N·h²·αb·M1 = 0, com αb·M1 = 32,2027:
+    0,95·M² + (93,6005 − 72,9229 − 30,5926)·M − 3014,1928 = 0 → 0,95·M² − 9,9149·M − 3014,1928 = 0 →
+    M = (9,9149 + √(98,305 + 11453,93))/1,9 = (9,9149 + 107,4814)/1,9 = 61,788 kN·m.
+    Conferência pela forma iterativa: ν = 2592,8125/(0,56·0,19·25000) = 0,97474; κ = 32·(1 + 5·61,788/(0,19·2592,81))·ν
+    = 50,752; αb·M1/(1 − λ²/(120·κ/ν)) = 32,2027/(1 − 2991,7/6248,0) = 32,2027/0,52118 = 61,788 (fecha).
+    Faixa do meio (3): Ni = 2170,9375; M1d,mín = 44,9384 > 35 → αb = 0,6; o mesmo 2º grau dá 51,734 kN·m."""
+    lams = laminas_da_secao("Retangular", 2.24, 0.19)
+    topo = pp.esforcos_das_faixas(lams, 7840.0, 140.0, 1260.0)
+    base = pp.esforcos_das_faixas(lams, 7840.0, 0.0, 1260.0)
+    ver = pp.dispensa_efeitos_localizados(lams, 3.0, fixado_nas_lajes=True)
+    so = {f.indice: f for f in pp.segunda_ordem_das_faixas(topo, base, ver, 25000.0, 3.0)}
+    assert so[4].ni == pytest.approx(2592.8125) and so[4].m1d_a == pytest.approx(53.6712, abs=1e-4)
+    assert so[4].alfa_b == pytest.approx(0.6) and not so[4].dispensada
+    assert so[4].lam == pytest.approx(54.696, abs=1e-3)
+    assert so[4].md_tot == pytest.approx(61.788, abs=1e-3)
+    assert so[3].md_tot == pytest.approx(51.734, abs=1e-3)
+    assert so[1].ni == pytest.approx(1327.1875)
+
+
+def test_segunda_ordem_das_faixas_lamina_dispensada_e_tracionada():
+    """U.11b2a: lâmina com λi < 35 num pilar fixado nas lajes fica sem 2ª ordem localizada (Md,tot = M1d,A); faixa
+    tracionada nos dois extremos sai da lista. Lâmina 2,00 × 0,20 com ℓ = 1,5 m (caso A): λ = 1,5·√12/0,20 = 25,98.
+    N = 500, My = 400 (no plano): σ = 500/0,4 ± 400·u/(0,2·8/12) = 1250 ± 3000·u; faixas de 0,50 (4):
+    Ni = 0,1·σ(centro): u = −0,75 → 0,1·(1250 − 2250) = −100 (tração, fora); −0,25 → 50; 0,25 → 200; 0,75 → 350.
+    Sem Myid: M1d,A = M1d,mín = Ni·(0,015 + 0,006) = 0,021·Ni → 1,05; 4,2; 7,35 kN·m."""
+    lams = laminas_da_secao("Retangular", 2.0, 0.20)
+    fs = pp.esforcos_das_faixas(lams, 500.0, 0.0, 400.0)
+    ver = pp.dispensa_efeitos_localizados(lams, 1.5, fixado_nas_lajes=True)
+    so = pp.segunda_ordem_das_faixas(fs, fs, ver, 25000.0, 1.5)
+    assert [f.indice for f in so] == [2, 3, 4]
+    assert [f.ni for f in so] == pytest.approx([50.0, 200.0, 350.0])
+    assert all(f.dispensada for f in so)
+    assert [f.md_tot for f in so] == pytest.approx([1.05, 4.2, 7.35])
+
+
+def test_segunda_ordem_das_faixas_le_padrao_e_da_lamina():
+    """U.11b2a, D-308: lâmina 2,24 × 0,19 com as duas extremidades apoiadas, ℓ = 3,0. Padrão: ℓe = ℓ = 3,0 (λ = 54,70,
+    com 2ª ordem). Com o ℓe da lâmina: β = 3/2,24 = 1,3393 > 1, caso C, ℓe = 3/(2·1,3393) = 1,12 m e
+    λ = 1,12·√12/0,19 = 20,42 < λ1 = 35: sem 2ª ordem (Md,tot = M1d,A = M1d,mín = 53,6712 na faixa de ponta).
+    Pilar não fixado nas lajes, para a 15.9.2 não dispensar a lâmina (com a dispensa, nenhuma faixa teria 2ª ordem)."""
+    lams = laminas_da_secao("Retangular", 2.24, 0.19)
+    topo = pp.esforcos_das_faixas(lams, 7840.0, 140.0, 1260.0)
+    base = pp.esforcos_das_faixas(lams, 7840.0, 0.0, 1260.0)
+    ver = pp.dispensa_efeitos_localizados(lams, 3.0, fixado_nas_lajes=False,
+                                          vinculos={"L1": (pp.APOIADA, pp.APOIADA)})
+    padrao = {f.indice: f for f in pp.segunda_ordem_das_faixas(topo, base, ver, 25000.0, 3.0)}
+    lamina = {f.indice: f for f in pp.segunda_ordem_das_faixas(topo, base, ver, 25000.0, 3.0, le_da_lamina=True)}
+    assert padrao[4].le == pytest.approx(3.0) and padrao[4].md_tot == pytest.approx(61.788, abs=1e-3)
+    assert lamina[4].le == pytest.approx(1.12) and lamina[4].lam == pytest.approx(20.42, abs=0.01)
+    assert lamina[4].dispensada and lamina[4].md_tot == pytest.approx(53.6712, abs=1e-4)
+
+
+def test_segunda_ordem_das_faixas_dispensa_so_do_pilar_inteiro():
+    """U.11b2a (revisão): L com L1 de 3,00 × 0,20 e L2 de 0,40 × 0,20 (aba de 0,60 até a face de fora), ℓ = 3,0, fixado
+    nas lajes. Figura 15.4, caso B (uma extremidade apoiada): L1 β = 1, ℓe = 3/(1 + 1/9) = 2,70, λi = 3,46·270/20 =
+    46,71 ≥ 35; L2 β = 5, ℓe = 3/(1 + (5/3)²) = 0,794 ≥ 0,3·3 = 0,90 → 0,90, λi = 15,57 < 35. A 15.9.2 pede a condição em
+    todas as lâminas: o pilar não é dispensado, e as faixas da L2 (ℓe = ℓ = 3,0, λ = 3·√12/0,20 = 51,96 > λ1 = 35)
+    têm 2ª ordem, mesmo com a L2 sozinha abaixo de 35."""
+    lams = laminas_da_secao("Em L", 3.0, 0.6, [(3.0, 0.2), (0.6, 0.2)])
+    ver = pp.dispensa_efeitos_localizados(lams, 3.0, fixado_nas_lajes=True)
+    lv = {x.id: x for x in ver.laminas}
+    assert lv["L1"].lam == pytest.approx(46.71) and lv["L2"].lam == pytest.approx(15.57) and not ver.dispensa
+    fs = pp.esforcos_das_faixas(lams, 1000.0, 0.0, 0.0)
+    so = [f for f in pp.segunda_ordem_das_faixas(fs, fs, ver, 25000.0, 3.0) if f.lamina == "L2"]
+    assert so and all(not f.dispensada and f.lam == pytest.approx(51.96, abs=0.01) for f in so)

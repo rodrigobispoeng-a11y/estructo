@@ -45,6 +45,17 @@ class JanelaEmitir(QDialog):
                 self.tabela.setItem(r, k, item)
         self.tabela.resizeColumnsToContents()
         coluna.addWidget(self.tabela, 1)
+        # P.7p: emitir em lote pela lista — marcar todas ou só as pendentes (as que não estão emitidas em dia)
+        lote = QHBoxLayout()
+        self.todas, self.pendentes = QPushButton("Marcar todas"), QPushButton("Só as pendentes")
+        self.todas.setObjectName("emitirTodas")
+        self.pendentes.setObjectName("emitirPendentes")
+        self.todas.clicked.connect(lambda: self._marcar(lambda f: True))
+        self.pendentes.clicked.connect(lambda: self._marcar(lambda f: f.status != EMITIDA))
+        lote.addWidget(self.todas)
+        lote.addWidget(self.pendentes)
+        lote.addStretch(1)
+        coluna.addLayout(lote)
         formatos = QHBoxLayout()
         formatos.addWidget(QLabel("Formatos:"))
         self.dxf, self.pdf = QCheckBox("DXF"), QCheckBox("PDF")
@@ -64,6 +75,10 @@ class JanelaEmitir(QDialog):
         escolher.clicked.connect(self._escolher_pasta)
         linha.addWidget(escolher)
         coluna.addLayout(linha)
+        self.subpasta = QCheckBox("Cada emissão numa pasta própria («Emissão aaaa-mm-dd»)")
+        self.subpasta.setObjectName("emitirSubpasta")
+        self.subpasta.setChecked(bool(getattr(projeto.criterios_pranchas, "pasta_por_emissao", True)))
+        coluna.addWidget(self.subpasta)
         self.sem_revisao = QCheckBox("Emitir sem gerar revisão")
         self.sem_revisao.setObjectName("emitirSemRevisao")
         coluna.addWidget(self.sem_revisao)
@@ -82,6 +97,13 @@ class JanelaEmitir(QDialog):
         for sinal in (self.dxf.toggled, self.pdf.toggled, self.pasta.textChanged, self.tabela.itemChanged):
             sinal.connect(lambda *_: self._atualizar_ok())
         self._atualizar_ok()
+
+    def _marcar(self, criterio) -> None:
+        folhas = {f.id: f for f in self.edificio.folhas}
+        for r in range(self.tabela.rowCount()):
+            item = self.tabela.item(r, 0)
+            f = folhas.get(item.data(Qt.ItemDataRole.UserRole))
+            item.setCheckState(Qt.CheckState.Checked if f is not None and criterio(f) else Qt.CheckState.Unchecked)
 
     def _escolher_pasta(self) -> None:
         pasta = QFileDialog.getExistingDirectory(self, "Pasta da emissão", self.pasta.text())

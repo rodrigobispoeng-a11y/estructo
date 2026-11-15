@@ -40,7 +40,7 @@ CATEGORIAS = {
     "armadura_laje": ("lajes", "laje", "a"), "armadura_fundacao": ("fundações", "fundação", "a"),
     "armadura_muro": ("muros", "muro", "o"), "puncao": ("armaduras de punção", "armadura de punção", "a"),
     "sapata": ("sapatas", "sapata", "a"), "alavanca": ("vigas alavanca", "viga alavanca", "a"),
-    "muro": ("muros", "muro", "o"),
+    "muro": ("muros", "muro", "o"), "armadura_escada": ("escadas", "escada", "a"),
     "detalhe_tipico": ("detalhes típicos", "detalhe típico", "o"), "planta_formas": ("plantas de fôrmas", "planta de fôrmas", "a"),
 }
 
@@ -51,6 +51,8 @@ class RevisaoFolha:
     data: str = ""                 # dd/mm/aaaa
     descricao: str = ""
     emitida: bool = True           # False: gerada ao atualizar, ainda aguardando emissão
+    # P.7p: os elementos que mudaram nesta revisão (detalhamento ou fôrma), para a nuvem de revisão na folha
+    elementos: list = field(default_factory=list)
 
     @property
     def rotulo(self) -> str:
@@ -192,6 +194,15 @@ def registrar_alteracao(f: Folha, natureza: str, tipo: str, nome: str) -> bool:
     return True
 
 
+def elementos_alterados(alteracoes) -> list[str]:
+    """P.7p: os nomes dos elementos com detalhamento ou fôrma alterados, sem repetir, em ordem natural."""
+    nomes = []
+    for natureza, _tipo, nome in alteracoes:
+        if natureza in (DETALHAMENTO, FORMA) and nome and nome not in nomes:
+            nomes.append(nome)
+    return sorted(nomes, key=_chave_natural)
+
+
 def _pendente(f: Folha) -> RevisaoFolha | None:
     return f.revisoes[-1] if f.revisoes and not f.revisoes[-1].emitida else None
 
@@ -202,7 +213,8 @@ def atualizar_detalhamento(f: Folha, data: str, descricao: str = "") -> RevisaoF
     if f.status != ATUALIZAR:
         raise ValueError(f"a folha {f.titulo} não está para atualizar")
     f.revisao += 1
-    r = RevisaoFolha(f.revisao, data, descricao.strip() or descricao_das_alteracoes(f.alteracoes) or "Revisão", False)
+    r = RevisaoFolha(f.revisao, data, descricao.strip() or descricao_das_alteracoes(f.alteracoes) or "Revisão", False,
+                     elementos_alterados(f.alteracoes))
     f.revisoes.append(r)
     f.alteracoes = []
     f.status = AGUARDANDO
@@ -217,7 +229,7 @@ def emitir(f: Folha, data: str, descricao: str = "") -> None:
         f.revisao += 1
         texto = descricao.strip() or (PRIMEIRA_EMISSAO if f.revisao == 0
                                       else descricao_das_alteracoes(f.alteracoes) or "Revisão")
-        r = RevisaoFolha(f.revisao, data, texto)
+        r = RevisaoFolha(f.revisao, data, texto, elementos=elementos_alterados(f.alteracoes))
         f.revisoes.append(r)
     r.emitida, r.data = True, data
     f.alteracoes = []
@@ -252,9 +264,25 @@ def da_planta(folhas: list[Folha], pavimento_id: str) -> list[Folha]:
     return [f for f in folhas if f.pavimento_id == pavimento_id]
 
 
-def titulo_sugerido(conteudo: str, nome_planta: str, folhas: list[Folha]) -> str:
-    """"Formas — Tipo", e com número quando já existe ("Formas — Tipo (2)")."""
-    base = f"{conteudo} — {nome_planta}" if nome_planta else conteudo
+# P.7o: o título da folha no modelo do escritório (assunto das referências 005, 011 e 028); o pavimento vai na primeira
+# linha do assunto do carimbo, então não entra no título
+TITULOS_ESCRITORIO = {
+    "Formas": "Planta de fôrmas", "Locação": "Locação", "Cargas": "Cargas",
+    "Armação de pilares": "Det. armadura pilares", "Armação de vigas": "Det. armadura das vigas",
+    "Armação de lajes": "Det. armadura das lajes", "Armação de fundações": "Det. armadura das fundações",
+    "Escadas e reservatórios": "Det. armadura das escadas",
+}
+
+
+def titulo_sugerido(conteudo: str, nome_planta: str, folhas: list[Folha], escritorio: bool = False,
+                    pavimento_id: str = "") -> str:
+    """"Formas — Tipo", e com número quando já existe ("Formas — Tipo (2)"). No modelo do escritório (P.7o), o título
+    da referência («Det. armadura das vigas»), numerado só quando o mesmo pavimento já tem uma folha com ele."""
+    if escritorio:
+        base = TITULOS_ESCRITORIO.get(conteudo, conteudo)
+        folhas = [f for f in folhas if f.pavimento_id == pavimento_id]
+    else:
+        base = f"{conteudo} — {nome_planta}" if nome_planta else conteudo
     titulos = {f.titulo for f in folhas}
     if base not in titulos:
         return base

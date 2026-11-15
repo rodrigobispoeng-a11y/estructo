@@ -37,6 +37,8 @@ from estructo.fundacoes.blocos.contrato import Bloco, bloco_para_dict
 N_FORMA, N_FERRO, N_COTA, N_TITULO = 216, 220, 221, 222
 N_BARRA_CORTE, N_CORTE, N_CIRCULO, N_ESTACA = 224, 225, 226, 231
 N_PILAR, N_EIXO, N_VISTAS = 233, 234, 235
+N_LASTRO = 232
+LASTRO = 0.05                     # m, lastro de concreto magro sob o bloco (cota "5" do modelo e da prancha 005)
 # Q.9e1: os nomes dão a categoria das camadas do escritório na folha (`saida_folha.categoria_do_nivel`, referência
 # 005): Armaduras → FERRO, Barras cortadas e Círculos → LINHACOTA, Eixos e Lastro → INDICACAO, Pilar → contorno em
 # TEXTARM e hachura em HACHURA (por baixo do contorno), Título (o nome do bloco) → TITULOS, o resto (inclusive PLANTA,
@@ -44,7 +46,7 @@ N_PILAR, N_EIXO, N_VISTAS = 233, 234, 235
 NIVEIS = ((N_FORMA, "Forma"), (N_FERRO, "Armaduras"), (N_COTA, "Cotas"), (N_TITULO, "Título"),
           (N_BARRA_CORTE, "Barras cortadas"), (N_CORTE, "Marcas de corte"), (N_CIRCULO, "Círculos das barras"),
           (N_ESTACA, "Estacas"), (N_PILAR, "Pilar"), (N_EIXO, "Eixos das estacas"),
-          (N_VISTAS, "Títulos das vistas"))
+          (N_VISTAS, "Títulos das vistas"), (N_LASTRO, "Lastro"))
 ESCALA = 25
 NOME_MM, TITULO_MM, TEXTO_MM = 4.0, 3.0, 2.0      # modelo: 10, 7,5 e 5 cm de texto em 1:25
 VAO = 4.0                                         # t entre as vistas
@@ -171,6 +173,12 @@ class _Desenho:
                                            (u, fundo + 0.5 * t), (u + 0.2 * r, fundo - 0.5 * t), (u + r, fundo),
                                            (u + r, emb), (u - r, emb)])
         us.sort()
+        # lastro sob o bloco, da face do bloco à da estaca e entre as estacas (modelo do escritório; hachura da 005)
+        rs = sorted((e.x if eixo == "x" else e.y, e.diametro / 2) for e in b.estacas
+                    if abs((e.y if eixo == "x" else e.x) - v) <= 1e-6)
+        bordas = [u0] + [q for u, r in rs for q in (u - r, u + r)] + [u1]
+        for la, lb in zip(bordas[::2], bordas[1::2]):
+            lastro(f, la, lb)
         for ua, ub in zip(us, us[1:]):
             f.cota((ua, -1.2 * t), (ub, -1.2 * t), (0.0, -1.0), 1.4 * t, ub - ua)
         # malhas: as paralelas ao corte em vista (U), as outras cortadas
@@ -252,6 +260,20 @@ def _mover(objetos: list, dx: float, dy: float) -> None:
 
 def _mover_corte(objetos: list, dx: float, dy: float) -> None:
     sd._transladar(objetos, dx, dy)
+
+
+def lastro(f, la: float, lb: float) -> None:
+    """Lastro de concreto magro (LASTRO de altura) sob o bloco entre u = la e u = lb, com linhas a 45° de passo 1,2·LASTRO
+    como a prancha 005 (Q.9e3); trecho de largura nula não sai."""
+    if lb - la < 1e-6:
+        return
+    f.prim(N_LASTRO, "Polilinha", [(la, -LASTRO), (lb, -LASTRO), (lb, 0.0), (la, 0.0)], fechada=True)
+    xs = la - LASTRO                    # linhas a 45°: y = −L + (x − xs), recortadas em [la, lb]
+    while xs < lb:
+        xa, xb_ = max(la, xs), min(lb, xs + LASTRO)
+        if xb_ - xa > 1e-4:
+            f.prim(N_LASTRO, "Linha", [(xa, -LASTRO + xa - xs), (xb_, -LASTRO + xb_ - xs)])
+        xs += 1.2 * LASTRO
 
 
 def documento(bloco: Bloco, arm: ar.ArmacaoBloco, escala: int = ESCALA,
@@ -336,6 +358,7 @@ def documento(bloco: Bloco, arm: ar.ArmacaoBloco, escala: int = ESCALA,
                               niveis=[dd.NivelDesenho(n, nome) for n, nome in NIVEIS], objetos=f.objetos)
     doc.aplicacao = {"tipo": "bloco", "formato": FORMATO_ESCRITORIO, "escala": escala,
                      "dados": bloco_para_dict(bloco), "pecas": [asdict(p) for p in arm.pecas],
+                     "folgas_3d": arm.folgas_3d,
                      "objetos": [o.id for o in doc.objetos]}
     return doc
 

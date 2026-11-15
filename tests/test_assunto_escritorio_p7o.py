@@ -1,0 +1,77 @@
+"""P.7o: o assunto do carimbo do escritório e o título sugerido das pranchas de armação, pelas referências 005, 011 e
+028 (privado/REF-PRANCHAS, fora do repositório).
+
+Oráculo (textos do campo ASSUNTO nos DXF):
+- 028: «02-TERREO» na primeira linha e «DET. ARMADURA DAS VIGAS» na segunda (folha do pavimento);
+- 005: «FUNDAÇÃO» e «DET. ARMADURA DOS BLOCOS» (folha do pavimento Fundação);
+- 011: «PILAR» e «DET. ARMADURA PILARES» (folha do edifício, sem pavimento).
+A primeira linha é o pavimento; sem pavimento, o elemento da prancha. A segunda é o título da folha.
+"""
+from estructo.desenho import carimbo as cb
+from estructo.desenho import folha as fl
+from estructo.modelo import Edificio, Obra, Pavimento, Projeto
+from estructo.modelo import emissao as em
+from estructo.modelo.pranchas import CriteriosPranchas
+
+
+def _assunto(titulo, conteudo, pavimento=None):
+    e = Edificio("Ed", pavimentos=[Pavimento(pavimento, 0.0, 3.0)] if pavimento else [])
+    f = em.Folha(titulo, conteudo, "A1", e.pavimentos[0].id if pavimento else "")
+    e.folhas.append(f)
+    projeto = Projeto(obra=Obra("Obra"), edificios=[e])
+    c = CriteriosPranchas()
+    assert c.modelo_carimbo == "Escritório"
+    el = cb.desenhar(fl.papel_da_folha(f, c), cb.dados_do_carimbo(projeto, e, f, c), c)
+    return [x.texto for x in el if x.tipo == "texto" and x.campo == "assunto" and x.texto != "ASSUNTO"]
+
+
+def test_assunto_das_referencias():
+    assert _assunto("Det. armadura das vigas", "Armação de vigas", "02-Terreo")[:2] == ["02-TERREO",
+                                                                                         "DET. ARMADURA DAS VIGAS"]
+    assert _assunto("Det. armadura dos blocos", "Armação de fundações", "Fundação")[:2] == [
+        "FUNDAÇÃO", "DET. ARMADURA DOS BLOCOS"]
+    assert _assunto("Det. armadura pilares", "Armação de pilares")[:2] == ["PILAR", "DET. ARMADURA PILARES"]
+
+
+def test_titulo_em_duas_linhas_vale_como_esta():
+    assert _assunto("Linha 1\nLinha 2", "Armação de vigas", "Tipo")[:2] == ["LINHA 1", "LINHA 2"]
+
+
+def test_titulo_sugerido_no_modelo_do_escritorio():
+    assert em.titulo_sugerido("Armação de vigas", "Térreo", [], escritorio=True) == "Det. armadura das vigas"
+    assert em.titulo_sugerido("Armação de pilares", "", [], escritorio=True) == "Det. armadura pilares"
+    assert em.titulo_sugerido("Formas", "Tipo", [], escritorio=True) == "Planta de fôrmas"
+    # duas folhas do mesmo pavimento: a segunda numerada; de outro pavimento, o mesmo título (o pavimento vai no carimbo)
+    f = em.Folha("Det. armadura das vigas", "Armação de vigas", "A1", "p1")
+    assert em.titulo_sugerido("Armação de vigas", "Térreo", [f], escritorio=True, pavimento_id="p1") == \
+        "Det. armadura das vigas (2)"
+    assert em.titulo_sugerido("Armação de vigas", "Tipo", [f], escritorio=True, pavimento_id="p2") == \
+        "Det. armadura das vigas"
+    assert em.titulo_sugerido("Formas", "Tipo", []) == "Formas — Tipo"            # o modelo provisório não muda
+
+
+def test_folha_de_vigas_em_ordem_crescente():
+    """Referência 028: V131, V132… em ordem crescente na folha e na tabela geral (V2 antes de V10)."""
+    from estructo.desenho import relacao_prancha as rp
+    from tests.test_prancha_blocos_p7n import _doc_com_ferro, _edificio_com
+    docs = []
+    for nome in ("V10", "V2", "V1"):
+        d = _doc_com_ferro(nome)
+        d.tipo = "armadura_viga"
+        docs.append(d)
+    e, folha = _edificio_com(docs, conteudo="Armação de vigas")
+    assert [b.titulo for b in rp.relacao(e, folha.id)] == ["V1", "V2", "V10"]
+
+
+def test_armacao_sem_escala_no_assunto():
+    """005 e 028: o assunto da prancha de armação não leva a escala (os títulos dos detalhes dizem «(ESCALA 1:25)»)."""
+    e = Edificio("Ed", pavimentos=[Pavimento("Fundação", 0.0, 3.0)])
+    f = em.Folha("Det. armadura dos blocos", "Armação de fundações", "A1", e.pavimentos[0].id)
+    e.folhas.append(f)
+    d = cb.dados_do_carimbo(Projeto(obra=Obra("Obra"), edificios=[e]), e, f, CriteriosPranchas())
+    d["escala"] = "1:25"
+    p = fl.papel_da_folha(f, CriteriosPranchas())
+    textos = [x.texto for x in cb.desenhar(p, d, CriteriosPranchas()) if x.tipo == "texto"]
+    assert "ESCALA 1:25" not in textos
+    d["armadura"] = False
+    assert "ESCALA 1:25" in [x.texto for x in cb.desenhar(p, d, CriteriosPranchas()) if x.tipo == "texto"]

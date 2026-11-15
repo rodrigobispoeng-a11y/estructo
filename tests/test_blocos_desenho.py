@@ -87,6 +87,9 @@ def test_aplicacao_grava_os_dados_do_bloco():
     app = json.loads(json.dumps(doc.aplicacao))
     assert app["dados"]["nome"] == "B4" and bloco_de_dict(app["dados"]) == b
     assert [p["marca"] for p in app["pecas"]] == [p.marca for p in ar.armar(b, NEC).pecas]
+    assert app["folgas_3d"] is False
+    doc3 = bd.documento(b, ar.armar(b, NEC, ar.Parametros(folgas_3d=True)))      # D-384: o 3D sabe como foi gerada
+    assert doc3.aplicacao["folgas_3d"] is True
 
 
 def test_camadas_do_escritorio_na_folha():
@@ -100,4 +103,23 @@ def test_camadas_do_escritorio_na_folha():
     assert ms[0].dxftype() == "HATCH" and ms[0].dxf.layer == "HACHURA"
     textos = {e.dxf.text: e.dxf.layer for e in ms if e.dxftype() == "TEXT"}
     assert textos["B4"] == "TITULOS" and textos["CORTE  B - B"] == "TEXTARM"
-    assert sum(1 for e in ms if e.dxf.layer == "INDICACAO") == 2 * 4           # cruz de eixo de cada estaca
+    ind = [e for e in ms if e.dxf.layer == "INDICACAO"]
+    assert sum(1 for e in ind if e.dxftype() == "LINE") == 2 * 4 + 2 * 14      # eixos + hachura do lastro (abaixo)
+    assert sum(1 for e in ind if e.dxftype() == "LWPOLYLINE") == 2 * 3          # lastro: 3 trechos em cada corte
+    assert len(ind) == 2 * 4 + 2 * 14 + 2 * 3
+
+
+def test_lastro_sob_o_corte():
+    """Q.9e4: lastro de 5 cm sob o bloco nos cortes, da face do bloco à da estaca e entre as estacas, como o modelo do
+    escritório, com a hachura a 45° de passo 6 cm da prancha 005. À mão, B4 (135 cm, estacas ø30 a ±37,5 cm): trechos
+    de 15 (−67,5 a −52,5), 45 (−22,5 a 22,5) e 15 cm (52,5 a 67,5); linhas que nascem em la + 1, 7, 13… : 3 no trecho
+    de 15 (1, 7 e 13) e 8 no de 45 (1, 7, …, 43) → 14 por corte."""
+    _b, doc = _doc()
+    las = [o.primitiva for o in doc.objetos if o.nivel == bd.N_LASTRO]
+    rets = sorted({(round(min(x for x, _ in p.pontos), 4), round(max(x for x, _ in p.pontos), 4))
+                   for p in las if p.tipo == "Polilinha"})
+    larguras = sorted(round(b - a, 4) for a, b in rets)          # os dois cortes, cada um no seu lugar da folha
+    assert larguras == [0.15] * 4 + [0.45] * 2
+    assert sum(1 for p in las if p.tipo == "Linha") == 2 * 14
+    assert all(abs(max(y for _, y in p.pontos) - min(y for _, y in p.pontos) - bd.LASTRO) < 1e-9
+               for p in las if p.tipo == "Polilinha")                      # 5 cm de altura

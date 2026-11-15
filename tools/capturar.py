@@ -778,7 +778,7 @@ def criar(nome: str):
         _App.instance().processEvents()
         ed.vista.enquadrar(0.03)
         return ed
-    if nome == "armaduras_3d_bloco":             # P.4e3b3: bloco de 4 estacas em 3D pela aplicação, a partir do editor
+    if nome in ("armaduras_3d_bloco", "armaduras_3d_bloco_folgas"):   # P.4e3b3/P.4e3b4: bloco de 4 estacas em 3D pela aplicação, a partir do editor
         from estructo.aplicacoes import bloco_desenho as bdz
         from estructo.fundacoes.blocos import armacao as arb
         from estructo.fundacoes.blocos.contrato import Bloco, Estaca, PilarNoBloco, retangulo
@@ -789,7 +789,8 @@ def criar(nome: str):
                    (PilarNoBloco("P1", 0.0, 0.0, retangulo(0.50, 0.20)),), embutimento=0.05, cobrimento=0.04)
         nec = arb.Necessidades(as_dist_x=1.0, as_dist_y=1.0, as_face=0.5,
                                faixas=tuple(arb.Faixa(dr, v, 3.0) for dr in ("x", "y") for v in (-0.375, 0.375)))
-        ed = JanelaDocumentoProjeto(bdz.documento(bl, arb.armar(bl, nec)))
+        par = arb.Parametros(folgas_3d=nome.endswith("folgas"))      # P.4e3b4: opção da D-384
+        ed = JanelaDocumentoProjeto(bdz.documento(bl, arb.armar(bl, nec, par)))
         ed.show()
         tela = ed.abrir_3d()
         tela.resize(1400, 860)

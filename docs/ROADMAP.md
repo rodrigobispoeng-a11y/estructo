@@ -710,7 +710,8 @@ dos apps da família como referência de aceite. Só DXF até o ADR da bibliotec
       - [x] P.4e3b2 Adotar as recomendações da D-383 na alavanca (pontas da viga, perna do topo, viga apoiada na malha)
       - [x] P.4e3b3 Bloco sobre estacas, comum e de uma estaca (`colocacao.barras_bloco`, pelo contrato dos Blocos:
         `aplicacao["dados"]` e `["pecas"]`); o detector acusa os conflitos do detalhe do bloco comum (D-384)
-      - [ ] P.4e3b4 Bloco comum: adotar a resposta da D-384 no 3D (a solução de barras é da frente Blocos)
+      - [x] P.4e3b4 Bloco comum: o 3D com a opção `folgas_3d` da frente Blocos (as recomendações da D-384, que aguarda
+        resposta): distribuição, canto na dobra da pele, faixas nos vãos da malha; sobra o C2 das pernas no canto
       - [ ] P.4e3c Muro de arrimo (fuste, base e dente, por trecho)
       - [ ] P.4e3d Viga e pilar (elevação e seções) e laje (planta), quando os detalhes deles vierem da aplicação
   - [ ] P.4f Engarrafamento proposto nas emendas e na mudança de seção de pilares e nas emendas e nós de vigas
@@ -833,9 +834,9 @@ dos apps da família como referência de aceite. Só DXF até o ADR da bibliotec
   reconciliação quando o modelo muda (como a L.8); verificação só com esforços validados (G04, K.9d)
   - [x] P.6g0 [validação] Referência (`docs/desenho/REFERENCIA-ESCADAS.md`, D-266). VALIDADO por Eng. Rodrigo em
     13/11/2026: a lisa primeiro, por arranjo, com a prancha de escada do escritório como referência
-  - [ ] P.6g1 Escada lisa: arranjo e posições a partir da geometria do modelo (oráculo: lance conferido à mão)
-  - [ ] P.6g2 Documento: planta com cortes e sentido, cortes longitudinais com as barras rebatidas, chamadas, tabela
-    e resumo, como a prancha do escritório
+  - [x] P.6g1 Escada lisa: arranjo e posições a partir da geometria do modelo (oráculo: lance conferido à mão; D-352)
+  - [x] P.6g2 Documento: planta com cortes e sentido, cortes longitudinais com as barras rebatidas, chamadas, tabela
+    e resumo, como a prancha do escritório (folha «Det. armadura das escadas» no edifício-modelo; D-352)
   - [ ] P.6g3 Aplicação Escada no editor, aberta pela escada escolhida, com reconciliação quando o modelo muda
   - [ ] P.6g4 Plissada, espinha de peixe e balanço, quando houver referência
   - [ ] P.6g5 [validação] Comparação com a prancha do escritório nas tolerâncias da D-149
@@ -960,6 +961,17 @@ dos apps da família como referência de aceite. Só DXF até o ADR da bibliotec
       armação de partida até o Q.4d entregar os esforços
     - [ ] P.7n2 Prancha de pilares (011): espera o desenho do pilar (U.13, frente de pilares); a folha, a tabela geral
       e as camadas comuns já servem
+    - [x] P.7n4 (P.7o) Prancha de vigas pronta pela referência 028 e assunto das pranchas no modelo do escritório: o
+      pavimento (ou, na folha do edifício, o elemento: «PILAR») na primeira linha e o título na segunda; título
+      sugerido pelo conteúdo («Det. armadura das vigas», «Det. armadura pilares», «Det. arm. sapatas» da 004); armação sem a
+      escala no assunto; tabela geral e folha em ordem crescente (V1, V2, V10). Os detalhes de viga vêm da frente de vigas
+    - [x] P.7p Fluxo completo de emissão: lote pela lista («Marcar todas», «Só as pendentes»), revisão com os
+      elementos alterados (`RevisaoFolha.elementos`), nuvem de revisão com o triângulo do número em volta dos detalhes
+      alterados na R01 em diante (camada NUVEM, cor 1; D-351) e cada emissão numa pasta própria «Emissão aaaa-mm-dd»
+      (critério `pasta_por_emissao`)
+    - [x] P.7q Revisão camada a camada das pranchas do edifício-modelo contra as referências: escada com a forma, o
+      «Corte A-A» e o sentido em INDICACAO e «PLANTA»/escala em TEXTARM; multiplicador «2X»/«6X» ao lado do nome dos
+      detalhes iguais (INDICACAO, referência 005 e prancha de escada); escala das sapatas em TEXTARM (004)
     - [x] P.7n3 Prancha de fôrmas do edifício-modelo no mesmo padrão (folha, carimbo, camadas e cores do escritório):
       uma folha «Planta de fôrmas» A1 por pavimento com laje ou viga (Térreo, Tipo, Cobertura, Reservatório), salva e
       aguardando emissão, com o título da planta embaixo (`tools/exemplo_3d.montar_formas`)
@@ -1238,6 +1250,11 @@ Dúvidas D-200 a D-219.
   - [x] Q.9a Solução de barras do bloco retangular no modelo do escritório (`blocos/armacao.py`): pele, malhas
     superior e inferior em U, faixas sobre as estacas (22.7.4.1.1), arranque e estribos; numeração e tabela pelo
     `desenho.tabela_aco`; regras de medida deduzidas do modelo (D-249)
+    - [x] Q.9a1 Opção `folgas_3d` (D-384, desligada por padrão): pele por fora das malhas, camada de dentro depois
+      da dobra da de fora e superior por dentro da inferior, para o 3D do editor sem choque de barras; o padrão
+      continua o modelo do escritório até o Eng. Rodrigo decidir
+    - [x] Q.9a2 `folgas_3d`: folga ah no canto da superior x e maior bitola da direção (malha e faixas) nas folgas
+      (revisão do 3D, D-384)
   - [x] Q.9b Desenho do detalhe (planta, cortes A-A e B-B, dobras, chamadas) com as peças da Fase P, nos níveis das
     camadas do modelo (`aplicacoes/bloco_desenho.py`); formato de texto do escritório nos ferros (ponto decimal,
     chamada completa, grupos "2x3" pelo campo `Ferro.grupos`); sem tabela no detalhe (tabela geral da folha); captura
@@ -1257,6 +1274,8 @@ Dúvidas D-200 a D-219.
     - [x] Q.9e1 Camadas, cores e títulos da prancha 005 no detalhe (níveis com nomes pelas categorias do P.7m3: pilar
       hachurado em HACHURA por baixo, eixos e lastro em INDICACAO, barras cortadas em LINHACOTA, nome em TITULOS,
       PLANTA/CORTE/escala em TEXTARM); captura docs/capturas/Q.9e1-camadas-005.png
+    - [x] Q.9e4 Lastro sob os cortes do bloco de várias estacas (da face do bloco à da estaca e entre as estacas, como
+      o modelo do escritório; hachura a 45° da prancha 005, em INDICACAO); captura docs/capturas/Q.9e4-lastro-blocos.png
   - [ ] Q.9c Conferência com o modelo do escritório (fora do repositório), detalhe de blocos não retangulares e dos
     tirantes superior, de suspensão e de arranque
 - [ ] Q.10 Memorial do bloco com o método de cada número

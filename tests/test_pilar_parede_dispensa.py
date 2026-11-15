@@ -222,3 +222,18 @@ def test_segunda_ordem_das_faixas_le_padrao_e_da_lamina():
     assert padrao[4].le == pytest.approx(3.0) and padrao[4].md_tot == pytest.approx(61.788, abs=1e-3)
     assert lamina[4].le == pytest.approx(1.12) and lamina[4].lam == pytest.approx(20.42, abs=0.01)
     assert lamina[4].dispensada and lamina[4].md_tot == pytest.approx(53.6712, abs=1e-4)
+
+
+def test_segunda_ordem_das_faixas_dispensa_so_do_pilar_inteiro():
+    """U.11b2a (revisão): L com L1 de 3,00 × 0,20 e L2 de 0,40 × 0,20 (aba de 0,60 até a face de fora), ℓ = 3,0, fixado
+    nas lajes. Figura 15.4, caso B (uma extremidade apoiada): L1 β = 1, ℓe = 3/(1 + 1/9) = 2,70, λi = 3,46·270/20 =
+    46,71 ≥ 35; L2 β = 5, ℓe = 3/(1 + (5/3)²) = 0,794 ≥ 0,3·3 = 0,90 → 0,90, λi = 15,57 < 35. A 15.9.2 pede a condição em
+    todas as lâminas: o pilar não é dispensado, e as faixas da L2 (ℓe = ℓ = 3,0, λ = 3·√12/0,20 = 51,96 > λ1 = 35)
+    têm 2ª ordem, mesmo com a L2 sozinha abaixo de 35."""
+    lams = laminas_da_secao("Em L", 3.0, 0.6, [(3.0, 0.2), (0.6, 0.2)])
+    ver = pp.dispensa_efeitos_localizados(lams, 3.0, fixado_nas_lajes=True)
+    lv = {x.id: x for x in ver.laminas}
+    assert lv["L1"].lam == pytest.approx(46.71) and lv["L2"].lam == pytest.approx(15.57) and not ver.dispensa
+    fs = pp.esforcos_das_faixas(lams, 1000.0, 0.0, 0.0)
+    so = [f for f in pp.segunda_ordem_das_faixas(fs, fs, ver, 25000.0, 3.0) if f.lamina == "L2"]
+    assert so and all(not f.dispensada and f.lam == pytest.approx(51.96, abs=0.01) for f in so)

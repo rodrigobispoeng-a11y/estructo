@@ -466,6 +466,10 @@ Nenhuma tela mostra esforço, deslocamento ou reação antes do ADR do solver (G
     divisor de torção (200, NERVURA.DAT, K.3d8c2), direção transversal só pela capa ou por nervura de travamento,
     apoio da vigota na viga e no pilar, peso próprio pelo enchimento; conferir malha, inércias e flechas no CT-D4
   - S.5b Treliçada bidirecional (vigotas nas duas direções), se o CT-D4 trouxer
+  - [x] S.5c1 PavPlus na grelha pela regra da nervurada (K.3d8b) com a fôrma Impacto 10+10: seção T (750 cm², CG a
+    13,2 cm, maciça equivalente de 15,0 cm), consumo (14,1 cm, 352 kg/m²) conferidos com a tabela do fabricante e faixa maciça em
+    volta do pilar pela malha, sem código novo (`tests/test_grelha_pavplus_s5c.py`); divisor de torção e malha do
+    TQS para a PavPlus conferir no CT-D4 (S.5d); tipo de laje próprio no modelador espera a D-268 (P.11b)
   - S.5c PavPlus: lançada no TQS como laje nervurada com catálogo de fôrmas próprio (Eng. Rodrigo, 13/11/2026); é
     laje lisa nervurada protendida (frente TQS, PR #330): fôrma Impacto 10+10 = 20 cm, cubetas 61 × 61, maciço em volta
     do pilar; oráculo do fabricante: inércia de maciça de 15 cm (1,72·10⁻⁴ m⁴ por nervura de 0,61 m) e peso próprio de
@@ -761,6 +765,11 @@ dos apps da família como referência de aceite. Só DXF até o ADR da bibliotec
     o modelo muda; ao editar à mão o eixo de um ferro do muro, zerar o `Ferro.comprimento_cm` declarado; avisar no
     muro (ou tirar da escolha) a bitola Ø5, que o desenho recusa; desafogar leques e cotas na zona da base (revisão do P.6c4).
     Depende do P.6c8 (e do P.6c9 no muro integrado): o arranjo do documento é o resultado do dimensionamento (D-270), não um dado do usuário
+    - [x] P.6c5a Armaduras › Editor › Muro com o muro escolhido: o detalhe com o arranjo do cálculo (calcula na hora se
+      preciso) e a situação do cálculo no título e no painel
+    - [x] P.6c5b Reconciliação: detalhe gravado desatualizado quando o muro, o arranjo ou os materiais mudam, com o que
+      mudou e "Atualizar do modelo" (o desenhado à mão fica)
+    - [ ] P.6c5c Ferro do muro editado à mão zera o `Ferro.comprimento_cm`; Ø5 no muro; desafogar leques e cotas na base
   - [ ] P.6c6 [validação] Caso comparativo com o DXF do MuroCalc nas tolerâncias aceitas
   - [x] P.6d0 [validação] Referência do CalcPunc (`docs/desenho/REFERENCIA-CALCPUNC.md`, D-159). VALIDADO por Eng.
     Rodrigo em 13/11/2026 (23h12 de 12/11 em Cuiabá): opção A (por arranjo), como um módulo do editor de armaduras de lajes
@@ -1236,8 +1245,11 @@ Começa com esforços digitados. Dúvidas D-220 a D-239 e D-300 a D-319. Exemplo
       arranjo e na calculadora (`transversal_poligonal.secao_sem_torcao_poligonal`; 2 testes; D-303)
     - [x] U.10b2h Desempenho: barras do núcleo de seção integradas em vetor por aço (L com torção na calculadora de
       ~43 s para ~29 s, mesmos esforços e tangente até o arredondamento; sem teste novo)
+    - [x] U.10b2i Pilares do modelo dimensionados com os esforços da análise: retangular, L nos quatro cantos e U de
+      abas iguais, esforços girados para a seção, ℓe pelo maior β (D-304) (`estructo/pilares/dimensionamento.py`;
+      11 testes)
     - [ ] U.10b2 Pilar-parede e arranjos não simétricos; uniformização entre lances e bitolas do escritório (D-228);
-      lances poligonais no dimensionamento do modelo; cache da lei M-1/r na busca;
+      U com abas diferentes, circular e poligonal no modelo; lance com duas estações intermediárias; cache da lei M-1/r na busca;
       lâminas como no TQS se o CT-D6 mostrar diferença
   - [x] U.10c Cortante e torção (17.4, 17.5), estribos e grampos (18.4.3, 18.2.4)
     - [x] U.10c1 Estribos da 18.4.3, grampos da 18.2.4 e cortante pelo modelo I (17.4.2.2) por direção, com o mínimo
@@ -1357,9 +1369,12 @@ importados até o G06 (D-282), desenho pelo padrão TQS do app e aceite contra o
   `descobertos`; 3 testes à mão)
 - [x] V.6c1 Armação: suspensão no apoio indireto (18.3.6), As,susp = Rd/fywd com a reação inteira em estribos somados
   aos da cortante (D-293 decidida) (`armacao.suspender`, `CargaIndireta`; 5 testes)
-- [ ] V.6c2 Armação: furos (13.2.5) e cortes da seção para o desenho
-- [ ] V.6c3 Armação: barras dobradas, inclusive as de suspensão (preferência do Eng. Rodrigo, D-293); espaço de porta-estribos e As′ no arranjo da cobertura, como ferros
+- [x] V.6c2 Armação: cortes da seção para o desenho, um em cada seção de cálculo do V.5, com as barras nas posições
+  do arranjo real (`armacao.cortes`; 3 testes)
+- [ ] V.6c3 Armação: barras dobradas, inclusive as de suspensão (preferência do Eng. Rodrigo, D-293); espaço de
+  porta-estribos e As′ no arranjo da cobertura e no corte (As′ junto com barras principais), como ferros
   inteligentes da Fase P
+- [ ] V.6c4 Armação: furos na viga (13.2.5): dispensa de verificação, avisos e reforço em volta
 - [ ] V.7 Documento da viga: elevação, barras rebatidas, estribos, cortes, forma do estribo, tabela e resumo; captura
 - [ ] V.8 Aplicação «Viga» no editor, aberta pelo duplo clique na viga não protendida; edição com reverificação,
   reconciliação, Verificar e cadeado (DOC-17, DOC-22), miniatura na árvore (DOC-15)

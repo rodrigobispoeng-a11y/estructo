@@ -18,7 +18,7 @@ Códigos (estáveis):
 - MUR-07 aviso: posição do arranjo sem bitola do escritório que atenda, ou Ø fora da lista do escritório.
 - MUR-08 aviso: cálculo não disponível (dado do muro faltando ou fora das regras).
 - MUR-09 aviso: muro sem resultado de cálculo.
-- MUR-10 aviso: calculado sem drenagem eficaz (D-279, hipótese conservadora: aterro saturado).
+- MUR-10 aviso: calculado sem drenagem eficaz, desmarcada no muro (aterro saturado), contra o padrão do escritório (D-279).
 """
 from __future__ import annotations
 
@@ -130,10 +130,23 @@ def avisos_de_muro(nome: str, ident: str, pavimento_id, ponto, r: ResultadoMuro 
     if r.dimensionamento.avisos:
         saida.append(aviso("MUR-07", av.AVISO, "; ".join(r.dimensionamento.avisos) + "."))
     if es.SEM_DRENAGEM in r.estabilidade.hipoteses:
-        saida.append(aviso("MUR-10", av.AVISO, "calculado sem drenagem eficaz (D-279, hipótese conservadora: aterro "
-                                               "saturado, com empuxo da água); com dreno no tardoz, marque a drenagem "
-                                               "eficaz no muro."))
+        saida.append(aviso("MUR-10", av.AVISO, "calculado sem drenagem eficaz, desmarcada no muro (aterro saturado, "
+                                               "com empuxo da água); o padrão do escritório é com drenagem (D-279): "
+                                               "confira se o muro não leva dreno no tardoz."))
     return saida
+
+
+def situacao_do_muro(muro, r: ResultadoMuro) -> tuple[str, str]:
+    """P.6c5: (estado, texto) do cálculo para quem mostra o detalhe: o estado (`Atende`, `Não atende`…) e o primeiro
+    erro MUR (ou aviso), com a contagem dos demais; "atende" sem pendência quando não há nenhum."""
+    lista = avisos_de_muro(muro.nome, muro.id, None, None, r)
+    erros = [a for a in lista if a.gravidade == av.ERRO] or [a for a in lista if a.codigo in ("MUR-05", "MUR-08")]
+    if not erros:
+        return r.estado if r.erro is None else es.NAO_VERIFICADO, "Estabilidade e armadura atendem em todas as etapas."
+    resto = f" (e mais {len(erros) - 1}; ver Geotecnia › Calcular muro)" if len(erros) > 1 else \
+        " (ver Geotecnia › Calcular muro)"
+    texto = erros[0].mensagem.split(": ", 1)[-1].rstrip(".")
+    return (r.estado if r.erro is None else es.NAO_VERIFICADO), f"{erros[0].codigo}: {texto}{resto}."
 
 
 def ponto_do_muro(muro) -> tuple[float, float]:

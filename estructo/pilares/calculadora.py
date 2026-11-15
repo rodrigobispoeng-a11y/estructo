@@ -125,6 +125,14 @@ def lance_e_esforcos(d: DadosPilar):
 
 def calcular(d: DadosPilar) -> ResultadoPilar:
     """Arranjo de menor peso, estribos e cortante do pilar isolado. `arranjos.SemArranjo` se nada passa."""
+    lance, esf = lance_e_esforcos(d)
+    return dimensionar_lance(d, lance, esf)
+
+
+def dimensionar_lance(d: DadosPilar, lance, esf) -> ResultadoPilar:
+    """O mesmo cálculo com o lance (`contrato.LancePilar`, seção sem rotação) e os `EsforcoPilar` dados, já nos eixos
+    da seção (U.10b2i: lances do modelo, várias combinações). De `d` saem a forma, as dimensões, o fck, o cobrimento,
+    o estribo, o método e as opções; os esforços de `d` não entram."""
     from dataclasses import replace
 
     from estructo.pilares.arranjos import menor_arranjo
@@ -138,10 +146,9 @@ def calcular(d: DadosPilar) -> ResultadoPilar:
     )
 
     if d.forma != "retangular":
-        return _calcular_poligonal(d)
+        return _calcular_poligonal(d, lance, esf)
     dim = verificar_dimensoes(min(d.b, d.h), d.b * d.h)         # 13.2.3: recusa abaixo de 14 cm ou de 360 cm²
     g = dim.gama_n
-    lance, esf = lance_e_esforcos(d)
     o = d.opcoes
     phi_t = d.estribo_mm if d.estribo_mm is not None else min(o.bitolas_estribo)
 
@@ -181,10 +188,14 @@ def calcular(d: DadosPilar) -> ResultadoPilar:
     verificadas = escolha.resultado.verificadas
     m_y = max(abs(v.secao.my) for v in verificadas)
     m_x = max(abs(v.secao.mx) for v in verificadas)
+    # várias combinações (lance do modelo): a maior cortante com o menor N do lance (o Vc cai com N; envoltória a
+    # favor da segurança para o quadro; o estribo sai por combinação em `trans`)
     kw = dict(fck=d.fck, **o.kw_cortante())
-    cx = cortante_modelo_i(vsd=d.vx * g, n_sd=d.n * g, m_sd=m_y, bw=d.h, h=d.b,
+    n_min = min(e.N for e in esf)
+    v_x, v_y = max((e.Vx for e in esf), key=abs), max((e.Vy for e in esf), key=abs)   # com o sinal, como antes
+    cx = cortante_modelo_i(vsd=v_x * g, n_sd=n_min * g, m_sd=m_y, bw=d.h, h=d.b,
                            d=altura_util(d.b, d.cobrimento, phi_t, phi_l), **kw)
-    cy = cortante_modelo_i(vsd=d.vy * g, n_sd=d.n * g, m_sd=m_x, bw=d.b, h=d.h,
+    cy = cortante_modelo_i(vsd=v_y * g, n_sd=n_min * g, m_sd=m_x, bw=d.b, h=d.h,
                            d=altura_util(d.h, d.cobrimento, phi_t, phi_l), **kw)
     # Mx1/My1 = Md,tot: o visualizador não mostra a parcela de 1ª ordem das seções do lance (simplificação; nos
     # extremos as duas coincidem)
@@ -193,7 +204,7 @@ def calcular(d: DadosPilar) -> ResultadoPilar:
     return ResultadoPilar(escolha, estribo, cx, cy, sol, escolha.arranjo.area / (d.b * d.h), trans, torcao, dim)
 
 
-def _calcular_poligonal(d: DadosPilar) -> ResultadoPilar:
+def _calcular_poligonal(d: DadosPilar, lance, esf) -> ResultadoPilar:
     """U.10b2e/f: L, U ou vazada. Armadura longitudinal pelo `arranjo_poligonal.menor_arranjo_poligonal` (2ª ordem pelo
     método geral, D-302; detalhamento com a D-301); estribo do lance com a cortante pelas almas de cada direção e a
     torção pelos retângulos (L, U) ou pela parede real (vazada) (`transversal_poligonal`, D-303). U.10b2g: a Asl de
@@ -216,7 +227,6 @@ def _calcular_poligonal(d: DadosPilar) -> ResultadoPilar:
         transversal_poligonal,
     )
 
-    lance, esf = lance_e_esforcos(d)
     sec = lance.secao
     bmin = menor_espessura(sec)
     dim = verificar_dimensoes(bmin, sec.area)                  # 13.2.3 com a menor espessura (D-301)

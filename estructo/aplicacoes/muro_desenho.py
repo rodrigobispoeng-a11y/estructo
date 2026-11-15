@@ -455,3 +455,32 @@ def refazer(doc: dd.DocumentoDesenho, d: am.MuroDados, trecho: int = 0, escala: 
     props = (("niveis", copy.deepcopy(doc.niveis), niveis_), ("escala", doc.escala, novo_doc.escala),
              ("aplicacao", copy.deepcopy(doc.aplicacao), novo_doc.aplicacao))
     return cd.DiferencaDocumento(f"Muro {d.muro.nome}", doc.id, criados=criados, apagados=apagados, propriedades=props)
+
+
+# ------------------------------------------------------------------------------------------- reconciliação (P.6c5b)
+
+def diferencas(doc: dd.DocumentoDesenho, d: am.MuroDados) -> list[str]:
+    """P.6c5b: o que mudou entre os dados com que o detalhe foi desenhado (`aplicacao["dados"]`) e os de hoje (`d`,
+    muro + arranjo do cálculo + materiais): "muro", "arranjo" e os campos de material que diferem. Comparação pelo
+    dicionário gravado (o mesmo `para_dict` dos dois lados). Documento que não é de muro: ["documento"]."""
+    app = doc.aplicacao if isinstance(doc.aplicacao, dict) else {}
+    if app.get("tipo") != "muro" or not isinstance(app.get("dados"), dict):
+        return ["documento"]
+    import json
+    # pela forma gravada (JSON: tupla vira lista), para o detalhe lido do arquivo do projeto comparar igual
+    antes, agora = (json.loads(json.dumps(x)) for x in (app["dados"], am.para_dict(d)))
+    return [c for c in ("muro", "arranjo", *am.CAMPOS_DADOS) if antes.get(c) != agora.get(c)]
+
+
+def desatualizado(doc: dd.DocumentoDesenho, d: am.MuroDados) -> bool:
+    """P.6c5b: o detalhe não corresponde mais ao muro ou ao cálculo de hoje (refazer com `refazer` o atualiza)."""
+    return bool(diferencas(doc, d))
+
+
+def documentos_do_muro(edificio, muro_id: str) -> list[dd.DocumentoDesenho]:
+    """P.6c5: os detalhes do muro gravados no edifício (`Edificio.documentos`), na ordem dos trechos."""
+    achados = [doc for doc in getattr(edificio, "documentos", ())
+               if isinstance(doc.aplicacao, dict) and doc.aplicacao.get("tipo") == "muro"
+               and isinstance(doc.aplicacao.get("dados"), dict)
+               and (doc.aplicacao["dados"].get("muro") or {}).get("id") == muro_id]
+    return sorted(achados, key=lambda doc: doc.aplicacao.get("trecho", 0))

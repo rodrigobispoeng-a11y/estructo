@@ -152,7 +152,7 @@ class JanelaCalculoMuro(QWidget):
             f"{m.nome}: H = {un.formatar_numero(m.altura, 2)} m, B = {un.formatar_numero(m.largura_base, 2)} m, "
             f"t = {un.formatar_numero(100 * m.espessura_topo, 1)}/{un.formatar_numero(100 * m.espessura_base, 1)} cm, "
             f"h = {un.formatar_numero(100 * m.altura_base, 1)} cm; {sigma}; "
-            f"{'drenagem eficaz' if m.drenagem_eficaz else 'sem drenagem eficaz (D-279)'}. "
+            f"{'drenagem eficaz' if m.drenagem_eficaz else 'sem drenagem eficaz (desmarcada no muro)'}. "
             f"Situação: {r.estado if r.erro is None else 'não calculado'}.")
         self.arranjo.setText(f"Cálculo não disponível: {r.erro}" if r.erro is not None else
                              "Arranjo adotado (envoltória das etapas): " + texto_arranjo(r.dimensionamento.arranjo) + ".")

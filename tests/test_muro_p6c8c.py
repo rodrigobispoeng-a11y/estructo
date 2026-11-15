@@ -25,11 +25,15 @@ from tests.test_muro_p6c8a import _caso
 
 def test_padroes_mantem_o_calculo_de_antes():
     m = mu.Muro()
-    assert (m.inclinacao_aterro, m.solo_frente, m.passivo, m.drenagem_eficaz) == (0.0, 0.0, False, False)
+    # D-279 (Eng. Rodrigo, 15/11/2026): drenagem eficaz é o padrão do escritório
+    assert (m.inclinacao_aterro, m.solo_frente, m.passivo, m.drenagem_eficaz) == (0.0, 0.0, False, True)
     ed, m = _caso()
     s = es.trecho_do_muro(ed, m, mu.etapas_efetivas(ed, m)[0])
     assert (s["soil"]["beta"], s["soil"]["h_front"], s["soil"]["passive"]) == (0.0, 0.0, False)
-    assert not s["drainage"]["back_drain"]["enabled"]                     # D-279: sem drenagem eficaz
+    assert s["drainage"]["back_drain"]["enabled"]                         # D-279: drenagem eficaz por padrão
+    m.drenagem_eficaz = False
+    s = es.trecho_do_muro(ed, m, mu.etapas_efetivas(ed, m)[0])
+    assert not s["drainage"]["back_drain"]["enabled"]
 
 
 @pytest.mark.parametrize("campos, caminho", [
@@ -104,7 +108,7 @@ def test_arquivo_ida_e_volta_e_antigo():
     for c in ("inclinacao_aterro", "solo_frente", "passivo", "drenagem_eficaz"):
         del dmu[c]
     (m2,) = provisorio.de_dicionario(json.loads(json.dumps(bruto))).edificios[0].pavimentos[1].muros
-    assert (m2.inclinacao_aterro, m2.solo_frente, m2.passivo, m2.drenagem_eficaz) == (0.0, 0.0, False, False)
+    assert (m2.inclinacao_aterro, m2.solo_frente, m2.passivo, m2.drenagem_eficaz) == (0.0, 0.0, False, True)
 
 
 pytest.importorskip("PySide6")

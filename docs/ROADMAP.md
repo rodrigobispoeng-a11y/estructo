@@ -1298,7 +1298,8 @@ Dúvidas D-200 a D-219.
       use essa referência"): leitura em docs/blocos/PADRAO-DESENHO-BLOCOS.md (seção "Blocos maiores"), critério na D-253
       - [x] Q.9f1 Critério "bloco maior" (mais de 4 estacas, D-253) nos critérios de blocos e planta com as barras
         inferiores desenhadas (faixas e malha, uma linha por barra); captura docs/capturas/Q.9f1-bloco-maior-planta.png
-      - [ ] Q.9f2 Pele em anel de dois U transpassados (croqui com as emendas) no bloco maior
+      - [x] Q.9f2 Pele em anel de dois U transpassados (croqui com as emendas) no bloco maior; captura
+        docs/capturas/Q.9f2-pele-em-anel.png
       - [ ] Q.9f3 Cortes do bloco maior: barras das faixas agrupadas sobre as estacas com chamada por grupo e nota de
         espaçamento mínimo quando há duas camadas
       - [ ] Q.9f4 Perna das faixas e transpasse da gaiola de dois U (ancoragem e transpasse, NBR 6118:2023 9.4.2.4 e

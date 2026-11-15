@@ -39,7 +39,7 @@ N_BARRA_CORTE, N_CORTE, N_CIRCULO, N_ESTACA = 224, 225, 226, 231
 N_PILAR, N_EIXO, N_VISTAS = 233, 234, 235
 N_LASTRO = 232
 N_EIXO_CORTE, N_CABECA, N_ESTACA_CORTE = 236, 237, 238
-N_BARRA_PLANTA = 223
+N_BARRA_PLANTA, N_ANEL_PELE = 223, 227
 LASTRO = 0.05                     # m, lastro de concreto magro sob o bloco (cota "5" do modelo e da prancha 005)
 # Q.9e1: os nomes dão a categoria das camadas do escritório na folha (`saida_folha.categoria_do_nivel`, referência
 # 005): Armaduras → FERRO, Barras cortadas e Círculos → LINHACOTA, Eixos e Lastro → INDICACAO, Pilar → contorno em
@@ -51,7 +51,7 @@ NIVEIS = ((N_FORMA, "Forma"), (N_FERRO, "Armaduras"), (N_COTA, "Cotas"), (N_TITU
           (N_VISTAS, "Títulos das vistas"), (N_LASTRO, "Lastro"),
           (N_EIXO_CORTE, "Eixos das estacas no corte (traço-ponto)"),
           (N_CABECA, "Cabeça embutida das estacas (tracejada)"), (N_ESTACA_CORTE, "Estacas no corte"),
-          (N_BARRA_PLANTA, "Barras em planta"))
+          (N_BARRA_PLANTA, "Barras em planta"), (N_ANEL_PELE, "Armaduras: 2º U da pele"))
 # Tipos de linha da prancha 005 pelo nome do nível (saida_folha.tipo_de_linha_do_nivel, P.7q): estaca em planta e
 # cabeça embutida tracejadas, eixos (cruz em planta e eixo no corte) em traço-ponto, estaca abaixo do bloco contínua.
 ESCALA = 25
@@ -255,6 +255,23 @@ class _Desenho:
             f.texto(N_COTA, str(peca.trechos[0]), (u, s * perna / 2), angulo=math.pi / 2)
         return f.objetos[n0:]
 
+    def segundo_u_da_pele(self, pele: ar.Peca) -> list:
+        """Bloco maior (pranchas 006/007, Q.9f2): o croqui da pele mostra o anel inteiro, com o 2º U da camada (o da
+        face oposta, pernas para baixo) por cima do U da peça, deslocado 1,2 mm de papel para a esquerda para as duas
+        emendas aparecerem lado a lado, como as 006/007. É só desenho, sem ferro: a quantidade e o comprimento ficam
+        no U da peça (`grupos` = 2). Altura do anel = a medida externa da pele em y, ly − 2·folga, com a folga da face
+        à pele (lx − reto)/2, a mesma da colocação 3D (`colisao.colocacao.barras_bloco`)."""
+        f = self.f
+        n0 = len(f.objetos)
+        x0, y0, x1, y1 = _caixa_bloco(self.b)
+        reto, perna = pele.trechos[1] / 100.0, pele.trechos[0] / 100.0
+        folga = (x1 - x0 - reto) / 2.0
+        altura = (y1 - y0) - 2.0 * folga - pele.bitola / 1000.0       # eixo do U de cima ao eixo do de baixo
+        dx = -DESLOCA_ANEL_MM * f.mm
+        f.prim(N_ANEL_PELE, "Polilinha", [(dx, altura - perna), (dx, altura), (reto + dx, altura),
+                                      (reto + dx, altura - perna)])
+        return f.objetos[n0:]
+
     def ferro_reto(self, peca: ar.Peca) -> list:
         f = self.f
         n0 = len(f.objetos)
@@ -292,6 +309,7 @@ class _Desenho:
 
 
 ABERTURA_MM, RECUO_MM, DESCIDA_MM = 2.8, 0.15, 0.23     # medidas de papel da 005 (B35) e da 006
+DESLOCA_ANEL_MM = 1.2                                    # 2º U da pele no croqui do anel (006/007)
 
 
 def _gancho_135(canto, vindo_de, centro, comprimento):
@@ -380,6 +398,8 @@ def documento(bloco: Bloco, arm: ar.ArmacaoBloco, escala: int = ESCALA,
 
     pele = d.pecas["pele"]
     novos = d.ferro_u(pele, faixa_pele, para_cima=True, grupos=pele.grupos)
+    if d.maior:
+        novos += d.segundo_u_da_pele(pele)
     cx = f.caixa(novos)
     _mover(novos, max(caixa_bb[0], planta[2] + vao) - cx[0], planta[3] - cx[3])
 

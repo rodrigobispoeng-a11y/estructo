@@ -696,7 +696,7 @@ def armar_viga(res: ResultadoViga, par: ParametrosArmacao = ParametrosArmacao())
 # ---------------------------------------------------------------- V.6c1: suspensão (D-293)
 
 
-S_MIN_PRATICO = 7.0                   # cm, espaçamento mínimo dos estribos (o mesmo aviso da calculadora)
+S_MIN_PRATICO = 7.0                   # cm, critério prático (passagem do vibrador; o mesmo da calculadora.py), não normativo
 
 
 @dataclass(frozen=True)

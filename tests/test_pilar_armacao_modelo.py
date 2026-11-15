@@ -137,20 +137,35 @@ def test_lance_com_tracao_usa_traspasse_de_tracao():
     assert arm.emendas[0].tracionadas
 
 
+def test_lance_com_bitola_de_canto():
+    """U.13e3d: o lance de baixo com o arranjo (3, 2) de 4 φ12,5 nos cantos e 2 φ10 (U.10b2b) e o de cima com 8 φ10:
+    a armação recebe a bitola de canto e separa as posições do Térreo; a emenda usa a maior, φ12,5: 40φ = 50 cm
+    (oráculo do traspasse em test_pilar_armacao), Térreo 300 + 50 = 350 nas duas posições."""
+    ed, p, fund, ter, es = _modelo()
+    mista = _resultado([(600.0, 0.0, 0.0)], arr=ArranjoRetangular(3, 2, 10.0, 12.5))
+    ok = _resultado([(600.0, 0.0, 0.0)])
+    arm = am.armar_pilar_do_modelo(ed, p, {(p.id, fund.id): mista, (p.id, ter.id): ok}, es, prolongamento_topo=0.80)
+    longs = [(x.bitola_mm, x.comprimento_cm, x.quantidade, x.lances) for x in arm.posicoes if x.tipo == "longitudinal"]
+    assert longs[:2] == [(12.5, 350, 4, ["Térreo"]), (10.0, 350, 2, ["Térreo"])]
+    assert arm.emendas[0].bitola_mm == 12.5
+
+
 def test_recusas():
     ed, p, fund, ter, es = _modelo()
     ok = _resultado([(600.0, 0.0, 0.0)])
     with pytest.raises(ArmacaoNaoCoberta, match="sem dimensionamento"):
         am.armar_pilar_do_modelo(ed, p, {(p.id, fund.id): ValueError("sem arranjo"), (p.id, ter.id): ok}, es,
                                  prolongamento_topo=0.80)
-    mista = _resultado([(600.0, 0.0, 0.0)], arr=ArranjoRetangular(3, 2, 10.0, 12.5))
-    with pytest.raises(ArmacaoNaoCoberta, match="bitolas mistas"):
-        am.armar_pilar_do_modelo(ed, p, {(p.id, fund.id): mista, (p.id, ter.id): ok}, es, prolongamento_topo=0.80)
+    # bitolas mistas nos cantos entram desde o U.13e3d (test_lance_com_bitola_de_canto)
     sem_estribo = _resultado([(600.0, 0.0, 0.0)], phi_t=None, s=None)
     with pytest.raises(ArmacaoNaoCoberta, match="sem estribo"):
         am.armar_pilar_do_modelo(ed, p, {(p.id, fund.id): sem_estribo, (p.id, ter.id): ok}, es,
                                  prolongamento_topo=0.80)
-    p.forma = "Em L"                      # o circular entrou no U.13e3c1 (teste abaixo); L e U ainda não
+    # o circular entrou no U.13e3c1 e L e U no U.13e3e2 (testes abaixo); o poligonal ainda não, nem a L sem abas
+    p.forma = "Poligonal"
+    with pytest.raises(ArmacaoNaoCoberta, match="poligonal"):
+        am.armar_pilar_do_modelo(ed, p, {(p.id, fund.id): ok, (p.id, ter.id): ok}, es, prolongamento_topo=0.80)
+    p.forma = "Em L"
     with pytest.raises(ArmacaoNaoCoberta, match="em l"):
         am.armar_pilar_do_modelo(ed, p, {(p.id, fund.id): ok, (p.id, ter.id): ok}, es, prolongamento_topo=0.80)
 
@@ -240,3 +255,125 @@ def test_arranjos_do_modelo():
     assert am.arranjos_do_modelo(ed, p, res, es) == [(3, 2), (2, 2)]
     lances, _cob = am.lances_de_armacao(ed, p, res, es)
     assert [la.n_barras for la in lances] == [6, 4]
+
+
+def _plano(seq):
+    return [v for t in seq for v in t]
+
+
+def _modelo_em_l(canto="Canto 1"):
+    from estructo.modelo import elementos as el
+    _proj, ed = _projeto([Pavimento("Fundação", 0.0, 3.0, "Fundação"), Pavimento("Cobertura", 3.0, 3.0, "Cobertura")])
+    fund = ed.pavimentos[0]
+    p = _pilar(ed, "P1", 0.0, 0.0, 0.2, 0.2, fund, fund, forma="Em L", canto_abas=canto)
+    for lc in p.lances:
+        el.definir_abas(p, lc, [(0.6, 0.2), (0.6, 0.2)])
+    p.cobrimento, p.fck = 0.025, 25.0
+    es = [EsforcoPilar(p.id, fund.id, est, cota, "C1", "ELU", "Estructo", N=600.0)
+          for est, cota in (("base", 0.0), ("topo", 3.0))]
+    return ed, p, fund, es
+
+
+def _resultado_em_l():
+    """10 φ12,5 na L 60 × 60 de pernas de 20 cm: uma barra em cada vértice e uma intermediária nas arestas de baixo,
+    de cima da perna de baixo, da direita da perna da esquerda e da esquerda (ArranjoPoligonal, anel do
+    `contorno_poligonal`: (0,0)→(b,0)→(b,ty)→(tx,ty)→(tx,h)→(0,h))."""
+    from estructo.pilares.arranjo_poligonal import ArranjoPoligonal
+    from estructo.pilares.secao_avulsa import DadosSecaoAvulsa, contorno_poligonal
+    arr = ArranjoPoligonal(12.5, ((1, 0, 1, 1, 0, 1),))
+    cont, furos = contorno_poligonal(DadosSecaoAvulsa(forma="L", b=0.6, h=0.6, esp_x=0.2, esp_y=0.2))
+    sec = SecaoConcreto(Concreto(fck=25.0), cont, furos)
+    sec = SecaoConcreto(Concreto(fck=25.0), cont, furos, arr.barras(sec, cobrimento=0.025, estribo_mm=5.0))
+    return _Pil(_Esc(arr, sec, _Res((_Ver(_Sec(600.0, 0.0, 0.0)),))), _Tr(5.0, 150.0))
+
+
+def test_pilar_em_l_do_modelo_a_mao():
+    """U.13e3e2: o pilar em L do modelo (abas 0,60 × 0,20 e 0,60 × 0,20, Canto 1, c = 2,5 cm, estribo φ5 c/15) dá o
+    mesmo lance do test_pilar_armacao.test_pilar_em_l_com_estribo_por_retangulo, conferido lá à mão: caixa 60 × 60,
+    retângulos (0, 0, 60, 20) e (0, 0, 20, 60), barras a d = 3,625 cm das faces, (0, 0) no arranjo por face.
+    Canto 3 (o encontro no canto oposto, giro de 180°): o mesmo L espelhado nas duas direções, x → 0,60 − x e
+    y → 0,60 − y: retângulos (0, 40, 60, 60) e (40, 0, 60, 60), o reentrante em (43,625; 43,625)."""
+    d, e = 0.03625, 0.16375
+    esperadas = sorted([(d, d), (0.30, d), (0.56375, d), (0.56375, e), (0.36375, e), (e, e), (e, 0.36375),
+                        (e, 0.56375), (d, 0.56375), (d, 0.30)])
+    ed, p, fund, es = _modelo_em_l()
+    res = {(p.id, fund.id): _resultado_em_l()}
+    (la,), cob = am.lances_de_armacao(ed, p, res, es)
+    assert cob == pytest.approx(0.025)
+    assert (la.forma, la.b, la.h, la.n_barras, la.arranjo) == ("L", pytest.approx(0.6), pytest.approx(0.6), 10, None)
+    assert _plano(la.caixas) == pytest.approx(_plano([(0.0, 0.0, 0.6, 0.2), (0.0, 0.0, 0.2, 0.6)]))
+    assert _plano(sorted((round(x, 9), round(y, 9)) for x, y in la.barras_xy)) == pytest.approx(_plano(esperadas))
+    assert am.arranjos_do_modelo(ed, p, res, es) == [(0, 0)]
+    arm = am.armar_pilar_do_modelo(ed, p, res, es, prolongamento_topo=0.80)
+    assert [(x.tipo, x.quantidade, x.medidas_cm) for x in arm.posicoes] == [
+        ("estribo", 26, (55.0, 15.0)), ("estribo", 26, (15.0, 55.0)), ("grampo", 104, (15.0,)),
+        ("longitudinal", 10, ())]
+    # Canto 2 (troca de b e h e giro de 90°): com as abas iguais, o L girado de 90° anti-horário, (x, y) → (0,6 − y, x):
+    # a perna de baixo vai para a direita e a da esquerda para baixo, retângulos (40, 0, 60, 60) e (0, 0, 60, 20)
+    ed, p, fund, es = _modelo_em_l("Canto 2")
+    (la,), _ = am.lances_de_armacao(ed, p, {(p.id, fund.id): _resultado_em_l()}, es)
+    assert _plano(sorted(la.caixas)) == pytest.approx(_plano([(0.0, 0.0, 0.6, 0.2), (0.4, 0.0, 0.6, 0.6)]))
+    canto2 = sorted((round(0.6 - y, 9), round(x, 9)) for x, y in esperadas)
+    assert _plano(sorted((round(x, 9), round(y, 9)) for x, y in la.barras_xy)) == pytest.approx(_plano(canto2))
+    ed, p, fund, es = _modelo_em_l("Canto 3")
+    (la,), _ = am.lances_de_armacao(ed, p, {(p.id, fund.id): _resultado_em_l()}, es)
+    assert _plano(sorted(la.caixas)) == pytest.approx(_plano([(0.0, 0.4, 0.6, 0.6), (0.4, 0.0, 0.6, 0.6)]))
+    canto3 = sorted((round(0.6 - x, 9), round(0.6 - y, 9)) for x, y in esperadas)
+    assert _plano(sorted((round(x, 9), round(y, 9)) for x, y in la.barras_xy)) == pytest.approx(_plano(canto3))
+    assert (round(0.6 - e, 9), round(0.6 - e, 9)) in canto3
+
+
+def test_pilar_em_u_do_modelo_a_mao():
+    """U.13e3e2, pilar em U do modelo: alma 0,80 × 0,20 e abas 0,50 × 0,20 dos dois lados (caixa 80 × 50, aberta para
+    cima), c = 2,5 cm, estribo φ5 c/15, 9 φ12,5 (uma em cada um dos 8 vértices e uma intermediária no meio da face de
+    baixo), um lance de 3,00 m com 80 cm de prolongamento.
+    Retângulos: alma (0, 0, 80, 20), abas (0, 0, 20, 50) e (60, 0, 80, 50); estribos 75 × 15, 15 × 45 e 15 × 45.
+    Barras a d = 3,625 cm das faces: (3,625; 3,625), (76,375; 3,625), (76,375; 46,375), (63,625; 46,375),
+    (63,625; 16,375), (16,375; 16,375), (16,375; 46,375), (3,625; 46,375) e (40; 3,625).
+    Grampos (20φt = 10 cm): na face de baixo da alma as travadas são os cantos do estribo dela (x = 3,625 e 76,375);
+    a de x = 40 fica a 36,4 cm → um grampo em pé, medida 20 − 5 = 15; as outras barras são cantos de estribo ou
+    cruzamentos de faces de retângulos diferentes. Camadas ⌈380/15⌉ = 26: 26 grampos e 26 de cada estribo."""
+    from estructo.modelo import elementos as el
+    from estructo.pilares.arranjo_poligonal import ArranjoPoligonal
+    from estructo.pilares.secao_avulsa import DadosSecaoAvulsa, contorno_poligonal
+    _proj, ed = _projeto([Pavimento("Fundação", 0.0, 3.0, "Fundação"), Pavimento("Cobertura", 3.0, 3.0, "Cobertura")])
+    fund = ed.pavimentos[0]
+    p = _pilar(ed, "P1", 0.0, 0.0, 0.2, 0.2, fund, fund, forma="Em U")
+    for lc in p.lances:
+        el.definir_abas(p, lc, [(0.8, 0.2), (0.5, 0.2), (0.5, 0.2)])
+    p.cobrimento, p.fck = 0.025, 25.0
+    es = [EsforcoPilar(p.id, fund.id, est, cota, "C1", "ELU", "Estructo", N=600.0)
+          for est, cota in (("base", 0.0), ("topo", 3.0))]
+    arr = ArranjoPoligonal(12.5, ((1, 0, 0, 0, 0, 0, 0, 0),))
+    cont, furos = contorno_poligonal(DadosSecaoAvulsa(forma="U", b=0.8, h=0.5, esp_x=0.2, esp_y=0.2))
+    sec = SecaoConcreto(Concreto(fck=25.0), cont, furos)
+    sec = SecaoConcreto(Concreto(fck=25.0), cont, furos, arr.barras(sec, cobrimento=0.025, estribo_mm=5.0))
+    res = {(p.id, fund.id): _Pil(_Esc(arr, sec, _Res((_Ver(_Sec(600.0, 0.0, 0.0)),))), _Tr(5.0, 150.0))}
+    (la,), _ = am.lances_de_armacao(ed, p, res, es)
+    assert (la.forma, la.b, la.h, la.n_barras) == ("U", pytest.approx(0.8), pytest.approx(0.5), 9)
+    assert _plano(la.caixas) == pytest.approx(_plano([(0.0, 0.0, 0.8, 0.2), (0.0, 0.0, 0.2, 0.5),
+                                                      (0.6, 0.0, 0.8, 0.5)]))
+    d, e, f, g = 0.03625, 0.16375, 0.46375, 0.63625
+    esperadas = sorted([(d, d), (0.76375, d), (0.76375, f), (g, f), (g, e), (e, e), (e, f), (d, f), (0.40, d)])
+    assert _plano(sorted((round(x, 9), round(y, 9)) for x, y in la.barras_xy)) == pytest.approx(_plano(esperadas))
+    arm = am.armar_pilar_do_modelo(ed, p, res, es, prolongamento_topo=0.80)
+    assert [(x.tipo, x.quantidade, x.medidas_cm) for x in arm.posicoes] == [
+        ("estribo", 26, (75.0, 15.0)), ("estribo", 52, (15.0, 45.0)), ("grampo", 26, (15.0,)),
+        ("longitudinal", 9, ())]
+    # as duas abas iguais são a mesma posição, contada uma vez por lance com as duas camadas somadas
+    assert (arm.posicoes[1].lances, arm.posicoes[1].quantidades) == ([la.nivel], [52])
+    # aba da direita mais alta (0,70 × 0,25; a da esquerda 0,50 × 0,20): a caixa envolvente é 80 × 70 (a aba maior,
+    # como o `solidos.poligono_abas`) e o retângulo da direita (55, 0, 80, 70) fica dentro dela
+    for lc in p.lances:
+        el.definir_abas(p, lc, [(0.8, 0.2), (0.5, 0.2), (0.7, 0.25)])
+    arr = ArranjoPoligonal(12.5, ((0,) * 8,))
+    cont, furos = contorno_poligonal(DadosSecaoAvulsa(forma="U", b=0.8, h=0.5, esp_x=0.2, esp_y=0.2, esp_x2=0.25,
+                                                      h2=0.7))
+    sec = SecaoConcreto(Concreto(fck=25.0), cont, furos)
+    sec = SecaoConcreto(Concreto(fck=25.0), cont, furos, arr.barras(sec, cobrimento=0.025, estribo_mm=5.0))
+    res = {(p.id, fund.id): _Pil(_Esc(arr, sec, _Res((_Ver(_Sec(600.0, 0.0, 0.0)),))), _Tr(5.0, 150.0))}
+    (la,), _ = am.lances_de_armacao(ed, p, res, es)
+    assert (la.b, la.h) == (pytest.approx(0.8), pytest.approx(0.7))
+    assert _plano(la.caixas) == pytest.approx(_plano([(0.0, 0.0, 0.8, 0.2), (0.0, 0.0, 0.2, 0.5),
+                                                      (0.55, 0.0, 0.8, 0.7)]))
+    assert max(y for _, y in la.barras_xy) == pytest.approx(0.7 - 0.03625)

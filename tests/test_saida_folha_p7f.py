@@ -121,8 +121,10 @@ def test_ferro_na_camada_ferro_cor_160_e_hachura_do_pilar():
     no_ferro = [e for e in bloco if e.dxf.layer == "FERRO"]
     assert no_ferro and all(e.dxftype() not in ("TEXT", "MTEXT") for e in no_ferro)
     assert all(e.dxf.get("color", 256) == 256 for e in no_ferro)            # a cor vem da camada
+    # nada de barra fora da FERRO; a linha da faixa fica na camada «<nível> - faixa», preta (pedido de 15/11/2026)
     assert not any(e.dxf.layer.startswith(("N220", "N239", "N224")) and e.dxftype() not in ("TEXT", "MTEXT")
-                   for e in bloco)                                          # nada de barra fora da FERRO
+                   and not e.dxf.layer.endswith(" - faixa") for e in bloco)
+    assert all(e.dxf.color == 7 for e in bloco if e.dxf.layer.endswith(" - faixa"))
     pilar = [e for e in bloco if e.dxf.layer.startswith("N254")]
     hachuras = [e for e in pilar if e.dxftype() == "HATCH"]
     # pedido de 15/11/2026 01h36 Cuiabá: hachura mais clara, ACI 9 como a camada HACHURA da referência 004 (era 253)

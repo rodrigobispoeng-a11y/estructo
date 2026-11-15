@@ -202,19 +202,25 @@ def test_engarrafamento_na_secao_que_diminui():
     ≤ 1:6, sem dobrar quando uma face recua 75 mm ou mais, estribos a até 150 mm da dobra para 1,5 × a componente
     horizontal da força no trecho inclinado. L1 0–3,00 m 30 × 60, L2 3,00–6,00 m 25 × 55, estribo φ5 CA-60 c/12,
     c = 2,5 cm, C25, 80 cm de prolongamento, inclinação 1:6.
-    - recuos 5 e 5 cm < 7,5: dobra. Desvio no pior caso (alinhamento por um canto) e = √(5² + 5²) = 7,07 cm; trecho
-      inclinado em Lv = 6 × 7,07 = 42,4 → 43 cm, terminando no nível; o inclinado mede √(43² + 7,07²) = 43,58 cm,
-      0,58 cm a mais que a altura que vence;
-    - 4 φ10: traspasse de compressão 40 cm sem a distância (barras alinhadas depois da dobra); L1: ⌈300 + 0,58⌉ + 40 =
+    - recuos 5 e 5 cm < 7,5: dobra. No pior caso (alinhamento por um canto) a barra do canto oposto anda 5 e 5 cm; a
+      dobrada termina dentro do estribo de cima, ao lado da barra de cima ao longo da face, a (φ1 + φ2)/2 = 1,0 cm entre
+      eixos (U.13e3b2d): desvio √((5 + 1,0)² + 5²) = 7,81 cm com φ10; trecho inclinado em Lv = 6 × 7,81 = 46,9 → 47 cm,
+      terminando no nível; o inclinado mede √(47² + 7,81²) = 47,64 cm, 0,64 cm a mais que a altura que vence;
+    - 4 φ10: traspasse de compressão 40 cm sem a distância (barras encostadas depois da dobra); L1: ⌈300 + 0,64⌉ + 40 =
       341; L2: 380, nascendo no nível; estribos L2 (20 × 50): emenda no pé, 4 ramos, s = mín(12; 40/3/2 = 6,67) →
       ⌈40/6,67⌉ + 2 = 8, mais ⌈340/12 = 28,3⌉ = 29 → 37. Dobra: força na barra 0,785 cm² × 43,48 kN/cm² = 34,15 kN;
-      componente em cada direção (desvio 5 cm no trecho de 43,58) × 4 barras × 1,5 = 34,15 × 5/43,58 × 6 = 23,51 kN;
-      estribo com 2 ramos: 2 × 0,196 × 43,5 = 17,08 kN → ⌈1,38⌉ = 2 estribos; na faixa de ±15 cm há ⌊30/12⌋ = 2 →
-      nenhum a mais: L1 com ⌈300/12⌉ = 25;
-    - 4 φ16: traspasse 65 cm (40φ = 64 → 65); L1: 301 + 65 = 366; força 2,011 × 43,48 = 87,42 kN; 87,42 × 5/43,58 × 6
-      = 60,18 kN → ⌈3,52⌉ = 4 estribos, 2 a mais → L1 com 27;
+      desvio na direção de maior componente 5 + 1,0 = 6,0 cm no trecho de 47,64; × 4 barras × 1,5 = 34,15 × 6,0/47,64
+      × 6 = 25,80 kN; estribo com 2 ramos: 2 × 0,196 × 43,5 = 17,08 kN → ⌈1,51⌉ = 2 estribos; na faixa de ±15 cm há
+      ⌊30/12⌋ = 2 → nenhum a mais: L1 com ⌈300/12⌉ = 25; camadas na rampa ⌊47/12⌋ + 1 = 4;
+    - 4 φ16: desvio √((5 + 1,6)² + 5²) = 8,28 cm, Lv = 6 × 8,28 = 49,7 → 50 cm, inclinado √(50² + 8,28²) = 50,68;
+      traspasse 65 cm (40φ = 64 → 65); L1: ⌈300,68⌉ + 65 = 366; força 2,011 × 43,48 = 87,42 kN; componente 6,6 cm;
+      87,42 × 4 × 6,6/50,68 × 1,5 = 68,30 kN → ⌈68,30/17,08 = 3,998⌉ = 4 estribos, 2 a mais → L1 com 27; camadas
+      ⌊50/12⌋ + 1 + 2 = 7;
     - 30 × 60 → 25 × 50 (a face recua 10 cm ≥ 7,5) não dobra: esperas como na D-312; com o trecho inclinado maior que o
-      lance de baixo (inclinação 1:20: Lv = 20 × 7,07 = 142 cm > 120 cm), também esperas."""
+      lance de baixo (inclinação 1:20: Lv = 20 × 7,81 = 157 cm > 120 cm), também esperas.
+    (A primeira versão levava a barra dobrada até a posição da de cima, sobre ela: desvio 7,07 e Lv 43; a segunda
+    (U.13e3b2a) a parava na diagonal antes dela, 6,07 e Lv 37, fora do estribo de cima. A colocação 3D mostrou as duas
+    colisões (D-388); a regra mudou, não a conta.)"""
     def arma(b2, h2, phi, altura1=3.00, inclinacao=1 / 6):
         ls = [ar.LanceArmacao("L1", 0.0, altura1, 0.30, 0.60, 4, phi, 5.0, 0.12),
               ar.LanceArmacao("L2", altura1, altura1 + 3.00, b2, h2, 4, phi, 5.0, 0.12)]
@@ -228,27 +234,39 @@ def test_engarrafamento_na_secao_que_diminui():
                    ("longitudinal", 341, 4, ["L1"]), ("longitudinal", 380, 4, ["L2"])]
     (e,) = arm.emendas
     assert (e.nivel, e.comprimento_cm, e.estribos, e.no_lance_de_baixo) == ("L2", 40, 8, False)
-    assert arm.engarrafamentos == (ar.Engarrafamento("L2", 7.07, 43, 0),)
+    assert arm.engarrafamentos == (ar.Engarrafamento("L2", 7.81, 47, 0, 4),)
     arm = arma(0.25, 0.55, 16.0)
     assert [(p.tipo, p.comprimento_cm, p.quantidade) for p in arm.posicoes if p.lances == ["L1"]] == [
         ("estribo", ar._comprimento_estribo_cm(0.25, 0.55, 5.0, "60A"), 27), ("longitudinal", 366, 4)]
-    assert arm.engarrafamentos == (ar.Engarrafamento("L2", 7.07, 43, 2),)
+    assert arm.engarrafamentos == (ar.Engarrafamento("L2", 8.28, 50, 2, 7),)
     for arm in (arma(0.25, 0.50, 10.0), arma(0.25, 0.55, 10.0, altura1=1.20, inclinacao=0.05), arma(0.25, 0.55, 10.0, inclinacao=0.0)):
         assert arm.engarrafamentos == () and arm.emendas[0].no_lance_de_baixo
     with pytest.raises(ValueError, match="1:6"):
         arma(0.25, 0.55, 10.0, inclinacao=0.2)
+    # φ16 embaixo e φ10 em cima: encosto (16 + 10)/2 = 1,3 cm, e a de baixo 0,3 cm mais para dentro para não passar do
+    # estribo de cima: desvio √((5 + 1,3)² + (5 + 0,3)²) = √67,78 = 8,23 cm, Lv = ⌈49,4⌉ = 50, inclinado 50,67;
+    # força 87,42 × 4 × 6,3/50,67 × 1,5 = 65,2 kN → ⌈3,82⌉ = 4, 2 a mais; camadas 4 + 1 + 2 = 7; traspasse φ16 65 cm
+    ls = [ar.LanceArmacao("L1", 0.0, 3.00, 0.30, 0.60, 4, 16.0, 5.0, 0.12),
+          ar.LanceArmacao("L2", 3.00, 6.00, 0.25, 0.55, 4, 10.0, 5.0, 0.12)]
+    arm = ar.armar_pilar(ls, fck=25.0, cobrimento=0.025, prolongamento_topo=0.80, engarrafamento_inclinacao=1 / 6)
+    assert arm.engarrafamentos == (ar.Engarrafamento("L2", 8.23, 50, 2, 7),)
+    assert [p.comprimento_cm for p in arm.posicoes if p.tipo == "longitudinal"] == [366, 380]
+    # 30 × 60 → 29 × 60 com φ10: a barra ainda tem que entrar no estribo de cima e ficar ao lado da de cima: desvio
+    # √((1 + 1)² + 0²) = 2 cm, Lv = 12, camadas ⌊12/12⌋ + 1 = 2 (antes do U.13e3b2d: esperas)
+    arm = arma(0.29, 0.60, 10.0)
+    assert arm.engarrafamentos == (ar.Engarrafamento("L2", 2.0, 12, 0, 2),) and not arm.emendas[0].no_lance_de_baixo
     # dois engarrafamentos seguidos, de baixo para cima: o do meio tem emenda no pé (φ16: 65 cm, sem a distância) e a
-    # dobra de cima tem que caber acima dela: 43 + 65 = 108 cm. Com L2 de 1,10 m cabe; com 1,00 m não cabe e cairia
-    # em esperas, que pedem ainda mais (65 + 75 + 3 cm): recusado
+    # dobra de cima tem que caber acima dela: 50 + 65 = 115 cm. Com L2 de 1,16 m cabe; com 1,14 m não cabe e cairia
+    # em esperas, que pedem ainda mais (65 + 75 + folga): recusado
     def tres(altura2):
         ls = [ar.LanceArmacao("L1", 0.0, 3.00, 0.30, 0.60, 4, 16.0, 5.0, 0.12),
               ar.LanceArmacao("L2", 3.00, 3.00 + altura2, 0.25, 0.55, 4, 16.0, 5.0, 0.12),
               ar.LanceArmacao("L3", 3.00 + altura2, 6.00 + altura2, 0.20, 0.50, 4, 16.0, 5.0, 0.12)]
         return ar.armar_pilar(ls, fck=25.0, cobrimento=0.025, prolongamento_topo=0.80, engarrafamento_inclinacao=1 / 6)
 
-    assert [(g.nivel, g.altura_cm) for g in tres(1.10).engarrafamentos] == [("L2", 43), ("L3", 43)]
+    assert [(g.nivel, g.altura_cm) for g in tres(1.16).engarrafamentos] == [("L2", 50), ("L3", 50)]
     with pytest.raises(ar.ArmacaoNaoCoberta, match="maior que o lance L2"):
-        tres(1.00)
+        tres(1.14)
 
 
 def test_pilar_circular():
@@ -260,8 +278,9 @@ def test_pilar_circular():
     - traspasse φ12,5: 50 cm (40φ, U.13a); L1 300 + 50 = 350; L2 300 + 80 = 380;
     - estribos: L1 ⌈300/15⌉ = 20; L2 emenda no pé, ramos ⌈12,5² × 434,8 / (5² × 435)⌉ = ⌈6,25⌉ = 7, 4 estribos por
       terço, s = mín(15; 50/3/4 = 4,17) → ⌈50/4,17⌉ + 2 = 14, mais ⌈330/15⌉ = 22 → 36; mesma posição: 56;
-    - seção que diminui de D = 40 para 30: distância √2 × 10 = 14,1 cm > 4φ → traspasse 50 + 14,1 → 65; forma que
-      muda entre lances e forma desconhecida são recusadas."""
+    - seção que diminui de D = 40 para 30: distância no pior caso (círculos tangentes num ponto) ΔD = 10 cm > 4φ →
+      traspasse 50 + 10 = 60; forma que muda entre lances e forma desconhecida são recusadas. (A primeira versão usava
+      √2·ΔD = 14,1 → 65, o pior caso do retangular, que no círculo não acontece: a regra mudou, não a conta.)"""
     def lance(nome, z0, d, forma="circular"):
         return ar.LanceArmacao(nome, z0, z0 + 3.00, d, d, 6, 12.5, 5.0, 0.15, forma=forma)
 
@@ -273,12 +292,130 @@ def test_pilar_circular():
     assert arm.pendencias == ()
     arm = ar.armar_pilar([lance("L1", 0.0, 0.40), lance("L2", 3.0, 0.30)], fck=25.0, cobrimento=0.025,
                          prolongamento_topo=0.80)
-    assert arm.emendas[0].comprimento_cm == 65 and arm.emendas[0].no_lance_de_baixo
+    assert arm.emendas[0].comprimento_cm == 60 and arm.emendas[0].no_lance_de_baixo
     with pytest.raises(ar.ArmacaoNaoCoberta, match="forma muda"):
         ar.armar_pilar([lance("L1", 0.0, 0.40), lance("L2", 3.0, 0.40, "retangular")], fck=25.0, cobrimento=0.025,
                        prolongamento_topo=0.80)
     with pytest.raises(ar.ArmacaoNaoCoberta, match="forma em L"):
         ar.armar_pilar([lance("L1", 0.0, 0.40, "em L")], fck=25.0, cobrimento=0.025, prolongamento_topo=0.80)
+
+
+def test_engarrafamento_no_pilar_circular():
+    """Engarrafamento num pilar circular (D-312, D-314; revisão do U.13e3c1): D = 40 → 35 cm, 6 φ12,5, estribo φ5
+    CA-60 c/15, c = 2,5 cm, C25, 80 cm de prolongamento, inclinação 1:6.
+    - recuo ΔD = 5 cm < 7,5: dobra. Pior caso, círculos tangentes: a barra anda ΔD = 5 cm para dentro e termina ao lado
+      da de cima no círculo das barras de cima (raio r = 17,5 − 2,5 − 0,5 − 0,625 = 13,875 cm), a corda (φ1 + φ2)/2 =
+      1,25 cm dela (U.13e3b2d): desvio² = ΔD² + 1,25² × (1 + ΔD/r) = 25 + 1,5625 × 1,3604 = 27,126 → 5,21 cm;
+      Lv = 6 × 5,208 = 31,2 → 32 cm; inclinado √(32² + 27,126) = 32,42, 0,42 a mais;
+    - traspasse 50 cm sem a distância; L1: ⌈300,42⌉ + 50 = 351; L2: 300 + 80 = 380;
+    - dobra (no circular, o desvio inteiro numa direção, CONSERVADOR): 1,227 cm² × 43,48 = 53,35 kN por barra;
+      6 barras × 5,208/32,42 × 1,5 = 77,1 kN; estribo de 2 ramos 17,08 kN → ⌈4,52⌉ = 5, na faixa de ±15 cm há
+      ⌊30/15⌋ = 2 → 3 a mais: L1 com ⌈300/15⌉ + 3 = 23; camadas na rampa ⌊32/15⌋ + 1 + 3 = 6;
+    - estribo de L2: diâmetro externo 30, π × 29,5 = 92,68 + 17,24 + 15 = 124,92 → 125; quantidade como no
+      test_pilar_circular (emenda no pé): 36."""
+    def lance(nome, z0, d):
+        return ar.LanceArmacao(nome, z0, z0 + 3.00, d, d, 6, 12.5, 5.0, 0.15, forma="circular")
+
+    arm = ar.armar_pilar([lance("L1", 0.0, 0.40), lance("L2", 3.0, 0.35)], fck=25.0, cobrimento=0.025,
+                         prolongamento_topo=0.80, engarrafamento_inclinacao=1 / 6)
+    assert [(p.tipo, p.comprimento_cm, p.quantidade, p.lances) for p in arm.posicoes] == [
+        ("estribo", 141, 23, ["L1"]), ("estribo", 125, 36, ["L2"]),
+        ("longitudinal", 351, 6, ["L1"]), ("longitudinal", 380, 6, ["L2"])]
+    assert arm.engarrafamentos == (ar.Engarrafamento("L2", 5.21, 32, 3, 6),)
+    # φ16 embaixo e φ10 em cima (revisão do U.13e3b2d): r = 17,5 − 2,5 − 0,5 − 0,5 = 14,0; δ = (16 − 10)/20 = 0,3;
+    # encosto 1,3; fim no raio r1 = 13,7 a 1,3 da de cima; a de baixo a r0 = 14,0 + 5 = 19,0 do centro;
+    # cos θ = (14,0² + 13,7² − 1,3²)/(2 × 14,0 × 13,7) = 382/383,6 = 0,995829; d² = 19,0² + 13,7² − 2 × 19,0 × 13,7 ×
+    # 0,995829 = 30,26 → 5,50 cm; Lv = ⌈6 × 5,501 = 33,01⌉ = 34; inclinado √(34² + 30,26) = 34,44; L1 ⌈300,44⌉ + 65 =
+    # 366; força 6 × 2,011 × 43,48 = 524,5 kN × 5,501/34,44 × 1,5 = 125,7 kN → ⌈7,36⌉ = 8, 6 a mais: L1 com 26;
+    # camadas ⌊34/15⌋ + 1 + 6 = 9
+    ls = [ar.LanceArmacao("L1", 0.0, 3.00, 0.40, 0.40, 6, 16.0, 5.0, 0.15, forma="circular"),
+          ar.LanceArmacao("L2", 3.00, 6.00, 0.35, 0.35, 6, 10.0, 5.0, 0.15, forma="circular")]
+    grossa = ar.armar_pilar(ls, fck=25.0, cobrimento=0.025, prolongamento_topo=0.80, engarrafamento_inclinacao=1 / 6)
+    assert grossa.engarrafamentos == (ar.Engarrafamento("L2", 5.5, 34, 6, 9),)
+    assert [(p.tipo, p.comprimento_cm, p.quantidade) for p in grossa.posicoes if p.lances == ["L1"]] == [
+        ("estribo", 141, 26), ("longitudinal", 366, 6)]
+    assert arm.emendas[0].comprimento_cm == 50 and not arm.emendas[0].no_lance_de_baixo
+
+
+def test_bitola_de_canto_diferente():
+    """U.13e3d, 4 barras de canto com outra bitola (o `ArranjoRetangular.bitola_canto_mm` do U.10b2b): uma posição para
+    os cantos e outra para as intermediárias, com o mesmo comprimento; a emenda de todas com o traspasse e o
+    adensamento da maior bitola (CONSERVADOR, D-315). 30 × 60, arranjo (2, 4), estribo φ5 CA-60 c/12, c = 2,5 cm, C25.
+    - 4 φ20 + 4 φ16, dois lances de 3,00 m, 80 cm de prolongamento, arranque com 35 cm de embutimento e gancho de 20:
+      traspasse φ20 = 40φ = 80 cm (ℓb = 20/4 × 434,8/2,886 = 753 mm < 800); arranque 20 + 35 + 300 + 80 = 435 (N1 4 φ20 e
+      N2 4 φ16); L2 300 + 80 = 380 (4 φ20 e 4 φ16); emenda: ramos ⌈20² × 434,8/(5² × 435)⌉ = ⌈15,99⌉ = 16, 8 por terço,
+      s = mín(12; 80/3/8 = 3,33) → ⌈80/3,33⌉ + 2 = 26, mais ⌈300/12⌉ = 25 → 51 em L2; L1 25. Grampos: canto a
+      2,5 + 0,5 + 1,0 = 4,0 cm das faces (eixo y = 26), intermediárias em ±26/3 = ±8,67, a 17,3 cm do canto > 10 →
+      2 por camada, 25 cm (C = 42): 50 e 102;
+    - engarrafamento 30 × 60 → 25 × 55 com 4 φ16 nos cantos e 4 φ10, 1:6: encosto pela maior, (16 + 16)/2 = 1,6 cm,
+      desvio 8,28 e Lv 50 como no test_engarrafamento_na_secao_que_diminui; força de todas as barras
+      (4 × 2,011 + 4 × 0,785) × 43,48 = 486,3 kN; 486,3 × 6,6/50,68 × 1,5 = 95,0 kN → ⌈95,0/17,08 = 5,56⌉ = 6, 4 a mais
+      → L1 com 29; camadas ⌊50/12⌋ + 1 + 4 = 9; L1 ⌈300,68⌉ + 65 = 366 nas duas posições."""
+    def lance(nome, z0, b, h, canto, phi=16.0):
+        return ar.LanceArmacao(nome, z0, z0 + 3.00, b, h, 8, phi, 5.0, 0.12, arranjo=(2, 4), bitola_canto_mm=canto)
+
+    arm = ar.armar_pilar([lance("L1", 0.0, 0.30, 0.60, 20.0), lance("L2", 3.0, 0.30, 0.60, 20.0)], fck=25.0,
+                         cobrimento=0.025, prolongamento_topo=0.80, embutimento_arranque=0.35)
+    assert [(p.tipo, p.bitola_mm, p.comprimento_cm, p.quantidade, p.quantidades) for p in arm.posicoes] == [
+        ("arranque", 20.0, 435, 4, [4]), ("arranque", 16.0, 435, 4, [4]), ("estribo", 5.0, 177, 76, [25, 51]),
+        ("grampo", 5.0, 42, 152, [50, 102]), ("longitudinal", 20.0, 380, 4, [4]), ("longitudinal", 16.0, 380, 4, [4])]
+    (e,) = arm.emendas
+    assert (e.bitola_mm, e.comprimento_cm, e.ramos_necessarios, e.estribos) == (20.0, 80, 16, 26)
+    arm = ar.armar_pilar([lance("L1", 0.0, 0.30, 0.60, 16.0, 10.0), lance("L2", 3.0, 0.25, 0.55, 16.0, 10.0)],
+                         fck=25.0, cobrimento=0.025, prolongamento_topo=0.80, engarrafamento_inclinacao=1 / 6)
+    assert arm.engarrafamentos == (ar.Engarrafamento("L2", 8.28, 50, 4, 9),)
+    assert [(p.tipo, p.bitola_mm, p.comprimento_cm, p.quantidade) for p in arm.posicoes if p.lances == ["L1"]
+            and p.tipo != "grampo"] == [("estribo", 5.0, 177, 29), ("longitudinal", 16.0, 366, 4),
+                                        ("longitudinal", 10.0, 366, 4)]
+    with pytest.raises(ValueError, match="bitola de canto"):
+        ar.armar_pilar([ar.LanceArmacao("L1", 0.0, 3.0, 0.40, 0.40, 6, 12.5, 5.0, 0.15, forma="circular",
+                                        bitola_canto_mm=16.0)], fck=25.0, cobrimento=0.025, prolongamento_topo=0.80)
+    with pytest.raises(ValueError, match="menor que a das intermediárias"):
+        ar.armar_pilar([lance("L1", 0.0, 0.30, 0.60, 12.5)], fck=25.0, cobrimento=0.025, prolongamento_topo=0.80)
+
+
+def test_pilar_em_l_com_estribo_por_retangulo():
+    """U.13e3e1, pilar em L (D-316, CONSERVADOR): L de 60 × 60 com pernas de 20 cm, c = 2,5 cm, estribo φ5 c/15,
+    10 φ12,5, um lance de 3,00 m com 80 cm de prolongamento. Retângulos: a perna de baixo 60 × 20 e a da esquerda
+    20 × 60, um estribo fechado cada (55 × 15 e 15 × 55 externos), em todas as ⌈380/15⌉ = 26 camadas.
+    Eixos a d = 2,5 + 0,5 + 0,625 = 3,625 cm das faces: vértices (3,625; 3,625), (56,375; 3,625), (56,375; 16,375),
+    (16,375; 16,375) (o reentrante), (16,375; 56,375), (3,625; 56,375); intermediárias em x = 30 na face de baixo,
+    x = 36,375 na de cima da perna de baixo, y = 30 na da esquerda e y = 36,375 na da direita da perna vertical.
+    Grampos (20φt = 10 cm de uma barra travada, que são os cantos de cada estribo e o reentrante, no cruzamento do
+    ramo de cima do estribo de baixo com o ramo da direita do outro):
+    - estribo de baixo: x = 30 a 26,4 cm dos cantos e x = 36,375 a 20 cm do reentrante e do canto → 2 em pé, medida
+      20 − 5 = 15;
+    - estribo da esquerda: y = 30 a 26,4 cm e y = 36,375 a 20 cm → 2 deitados, 15;
+    4 por camada, C = 14,5 + 14,83 + 2,41 = 31,74 → 32 (test_comprimento_do_grampo_a_mao), 4 × 26 = 104.
+    Sem o reentrante como travada, o x = 36,375 (e o y = 36,375) ficaria a 20 cm dele de qualquer jeito: a regra
+    também se confere no retângulo, que dá os mesmos grampos do `grampos_por_camada` (30 × 60, 2 × 4 φ12,5)."""
+    d, e = 0.03625, 0.16375
+    barras = ((d, d), (0.30, d), (0.56375, d), (0.56375, e), (0.36375, e), (e, e), (e, 0.36375), (e, 0.56375),
+              (d, 0.56375), (d, 0.30))
+    caixas = ((0.0, 0.0, 0.60, 0.20), (0.0, 0.0, 0.20, 0.60))
+    la = ar.LanceArmacao("L1", 0.0, 3.00, 0.60, 0.60, 10, 12.5, 5.0, 0.15, forma="L", caixas=caixas,
+                         barras_xy=barras)
+    assert sorted(ar.grampos_por_caixa(la, 0.025)) == pytest.approx([0.15] * 4)
+    arm = ar.armar_pilar([la], fck=25.0, cobrimento=0.025, prolongamento_topo=0.80)
+    assert [(p.tipo, p.comprimento_cm, p.quantidade, p.medidas_cm) for p in arm.posicoes] == [
+        ("estribo", ar._comprimento_estribo_cm(0.55, 0.15, 5.0, "60A"), 26, (55.0, 15.0)),
+        ("estribo", ar._comprimento_estribo_cm(0.15, 0.55, 5.0, "60A"), 26, (15.0, 55.0)),
+        ("grampo", 32, 104, (15.0,)), ("longitudinal", 380, 10, ())]
+    # o retângulo pela mesma regra: 30 × 60 com 2 × 4 φ12,5 (test_grampos_pela_18_2_4): 2 grampos de 25 cm
+    from estructo.pilares.arranjos import ArranjoRetangular
+    bs = ArranjoRetangular(2, 4, 12.5).barras(0.30, 0.60, cobrimento=0.025, estribo_mm=5.0)
+    ret = ar.LanceArmacao("L1", 0.0, 3.00, 0.30, 0.60, 8, 12.5, 5.0, 0.15, caixas=((0.0, 0.0, 0.30, 0.60),),
+                          barras_xy=tuple((b.x + 0.15, b.y + 0.30) for b in bs))
+    assert ar.grampos_por_caixa(ret, 0.025) == pytest.approx([0.25, 0.25])
+    # seção em L que muda entre lances e barra fora dos estribos: recusadas
+    with pytest.raises(ar.ArmacaoNaoCoberta, match="seção em L que muda"):
+        ar.armar_pilar([la, ar.LanceArmacao("L2", 3.0, 6.0, 0.55, 0.60, 10, 12.5, 5.0, 0.15, forma="L",
+                                            caixas=((0.0, 0.0, 0.55, 0.20), (0.0, 0.0, 0.20, 0.60)),
+                                            barras_xy=barras)], fck=25.0, cobrimento=0.025, prolongamento_topo=0.80)
+    torta = ar.LanceArmacao("L1", 0.0, 3.00, 0.60, 0.60, 10, 12.5, 5.0, 0.15, forma="L", caixas=caixas,
+                            barras_xy=barras[:-1] + ((0.10, 0.30),))
+    with pytest.raises(ValueError, match="fora dos estribos"):
+        ar.armar_pilar([torta], fck=25.0, cobrimento=0.025, prolongamento_topo=0.80)
 
 
 def test_comprimento_do_grampo_a_mao():

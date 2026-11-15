@@ -718,6 +718,10 @@ dos apps da família como referência de aceite. Só DXF até o ADR da bibliotec
       - [x] P.4e3c3 Verticais do muro no espaçamento do U de cima com meio passo (D-387)
       - [x] P.4e3d Pilar da prancha de pilares em 3D (`colocacao.barras_pilar`, dados da armação no documento):
         lances, arranque, estribos e grampos; o detector acusa as emendas no mesmo eixo (D-388)
+      - [x] P.4e3d3 Pilar: o engarrafamento da armação (U.13e3b) no 3D, com os estribos a mais na dobra
+      - [x] P.4e3d4 Pilar circular (U.13e3c1) no 3D: barras no círculo, estribo e concreto poligonais (D-388)
+      - [x] P.4e3d5 Engarrafamento no 3D com o encosto do U.13e3b2a (contato declarado; conflito por fora, D-388)
+      - [x] P.4e3d6 3D do encosto dentro do estribo (U.13e3b2d) e da bitola de canto diferente (U.13e3d)
       - [ ] P.4e3d2 Viga (elevação e seções) e laje (planta), quando os detalhes deles vierem da aplicação
   - [x] P.4f Engarrafamento proposto nas emendas de pilares (`propostas._engarrafar`): a barra de baixo desvia 1:6
     para dentro e encosta na de cima, emenda por contato declarada (D-389)
@@ -849,6 +853,10 @@ dos apps da família como referência de aceite. Só DXF até o ADR da bibliotec
     editável (bitolas, espaçamentos, fração da negativa) com desfazer, «Atualizar do modelo» mantendo o arranjo e o
     desenhado à mão (D-153); a prancha de escadas sai pela aplicação (detalhe reconciliável); captura
     `docs/capturas/P.6g3-aplicacao-escada.png`
+  - [x] P.6g3a Apoios da escada no corte A-A (pedido do Eng. Rodrigo, 15/11/2026): viga, pilar e laje das pontas em
+    `aplicacoes/escada_apoios.py`, unidos e sem o perfil do lance, com o nome da viga e do pilar; as lajes do piso de
+    cada ponta que continuam para fora; o fundo do lance ligado ao fundo da laje de chegada; os apoios entram na
+    reconciliação; as N2 em cima do gabarito, com os ganchos para baixo (D-354)
   - [ ] P.6g4 Plissada, espinha de peixe e balanço, quando houver referência
   - [ ] P.6g5 [validação] Comparação com a prancha do escritório nas tolerâncias da D-149
 - [ ] P.6h (pedido de 13/11/2026 12h00) Cortina de estacas como elemento novo, com o motor `murocalc/cortina` do
@@ -1087,7 +1095,9 @@ dos apps da família como referência de aceite. Só DXF até o ADR da bibliotec
     (item «Memorial de cálculo» da lista de emissão, do edifício ou de um pavimento; Emitir grava o PDF pelo
     `desenho/memorial_pdf.py`, FORMATO PROVISÓRIO isolado para trocar quando vier o modelo da D-267; alterar sapata,
     alavanca ou muro deixa o memorial «Atualizar»)
-  - [ ] P.9g [validação] Memorial de um edifício de exemplo conferido pelo Eng. Rodrigo
+  - [x] P.9g [validação] Memorial de um edifício de exemplo conferido pelo Eng. Rodrigo. VALIDADO por Eng. Rodrigo em
+    15/11/2026 (14h26 UTC, «ok»): o memorial do edifício-modelo sai «NÃO VERIFICADO» até o dimensionamento alimentar as
+    memórias; o modelo de memorial do escritório segue na D-267
   - Vigas (frente própria, D-280 em diante), blocos (Q.10) e pilares (U.15) entregam o memorial pela estrutura do P.9b
 - A aplicação de lajes fica na Fase L (L.8), pelo tamanho da frente (pedido de 12/11/2026).
 
@@ -1525,11 +1535,27 @@ Começa com esforços digitados. Dúvidas D-220 a D-239 e D-300 a D-319. Exemplo
     (D-312; 2 testes; `docs/capturas/U.13e3b-engarrafamento.png`)
   - [x] U.13e3c1 Pilar circular: estribo circular com sobreposição de 15 cm e ganchos de 135°, sem grampos (D-314),
     seção circular na prancha, pilar circular do modelo (4 testes; `docs/capturas/U.13e3c1-pilar-circular.png`)
-  - [ ] U.13e3b2 Engarrafamento: barra dobrada terminando encostada na de cima ((φ1 + φ2)/2) e grampos fora da faixa
-    da rampa, com estribos no lugar (colisões apontadas pela colocação 3D, D-388)
-  - [ ] U.13e3 L e U,
-    estribos suplementares fechados no lugar dos grampos (opção), bitola de canto diferente, arranque com junção ao
-    primeiro lance (critério do TQS)
+  - [x] U.13e3b2a Engarrafamento: barra dobrada terminando encostada na de cima ((φ1 + φ2)/2, na diagonal) (colisão
+    apontada pela colocação 3D, D-388; D-312)
+  - [x] U.13e3b2b Engarrafamento: grampos na faixa da rampa. Proposta inicial (fora da rampa, com estribos no lugar)
+    trocada pela CONSERVADORA de mantê-los (18.2.4) acompanhando as barras; a armação informa as camadas na rampa para
+    a colocação 3D (D-312, troca registrada para o Eng. Rodrigo; colisões apontadas pela colocação 3D, D-388)
+  - [x] U.13e3b2d Engarrafamento: fim da barra dobrada dentro do estribo de cima, ao lado da barra de cima ao longo da
+    face (o da diagonal, U.13e3b2a, ficava fora da gaiola de cima; D-388); circular ao lado no círculo das barras de cima
+    (D-312; 3 testes refeitos à mão)
+  - [ ] U.13e3b2c Colocação 3D (frente do editor): grampos das `camadas_na_rampa` camadas de cima do lance de baixo na
+    posição das barras dobradas do engarrafamento, e a dobra das barras no 3D (D-312, D-388)
+  - [x] U.13e3d Bitola de canto diferente (arranjo do U.10b2b): uma posição para os cantos e outra para as
+    intermediárias, com o mesmo comprimento; emenda e adensamento pela maior bitola (D-315, CONSERVADOR); chamada por
+    posição na seção e uma barra por posição na elevação; o pilar do modelo com cantos mistos deixa de ser recusado
+    (3 testes; `docs/capturas/U.13e3d-bitola-de-canto.png`)
+  - [x] U.13e3e1 Pilar em L e em U na armação: um estribo fechado por retângulo da seção composta, grampos por
+    retângulo com as barras do canto reentrante travadas, seção igual entre os lances (D-316, CONSERVADOR; 1 teste)
+  - [x] U.13e3e2 L e U no desenho (seção com os estribos de cada retângulo, chamadas) e no pilar do modelo (barras do
+    arranjo poligonal e os retângulos de `transversal_poligonal`) (4 testes; `docs/capturas/U.13e3e2-pilar-em-L.png` e
+    `-em-U.png`; o 3D da L e da U fica com a frente do editor, recusado até lá)
+  - [ ] U.13e3 Estribos suplementares fechados no lugar dos grampos (opção), arranque com junção ao primeiro lance
+    (critério do TQS)
 - [ ] U.14 Edição de armadura do pilar: arranjo na seção com verificação na hora, ferramentas de lâminas e faixas
 - [ ] U.15 Memorial do pilar com o método de cada número
 - [ ] U.16 [validação] Aceite do G10P: oráculos e edifícios de teste com pilares do TQS V22, tolerâncias aprovadas antes

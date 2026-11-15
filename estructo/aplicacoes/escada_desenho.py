@@ -7,9 +7,10 @@ Arranjo pela prancha de escada do escritório (privado/REF-ESCADAS, fora do repo
   distribuição: a da N1 no meio do lance e as das N2 a 1/8 do vão de cada ponta (no meio da negativa), na largura;
 - "Corte A-A" (ao longo da linha de subida) embaixo da planta: perfil de concreto (`escadas.perfil_da_lisa`), N1 a c
   do fundo com os ganchos subindo, N2 a c da face de cima nas duas pontas com os ganchos descendo, N3 cortadas
-  (pontos) sobre a N1 e sob a N2; cotas do vão em projeção, da subida e da espessura;
-- dobras da N1 e das duas N2 (uma por ponta, cada uma com a sua faixa) inclinadas, paralelas ao lance e por baixo
-  dele, como na prancha de escada do escritório (D-352, item 7); a N3 reta embaixo do corte;
+  (pontos) sobre a N1 e sob a N2; os apoios nas pontas (viga, pilar, laje, P.6g3a, `escada_apoios`); cotas do vão em projeção, da subida e da espessura;
+- dobras da N1 e das duas N2 (uma por ponta, cada uma com a sua faixa) inclinadas, paralelas ao lance, como na
+  prancha de escada do escritório (D-352, item 7): a N1 por baixo do lance e as N2 em cima do gabarito, com os ganchos
+  para baixo (pedido de 15/11/2026); a N3 reta embaixo do corte;
 - sem tabela e sem notas no detalhe: a tabela é a geral da folha (decisão do Eng. Rodrigo, 14/11/2026).
 
 Cada posição é um `Ferro` com o comprimento declarado pelo arranjo (`escada_lisa.armar`); as tabelas, o resumo e a
@@ -41,8 +42,9 @@ VAO = 4.0                                         # t entre as vistas
 
 
 class _Desenho:
-    def __init__(self, escada, arm: el.ArmacaoEscada, escala: int):
+    def __init__(self, escada, arm: el.ArmacaoEscada, escala: int, apoios=()):
         self.e, self.arm = escada, arm
+        self.apoios = tuple(apoios)
         self.f = sd._Folha(escala)
         self.t = self.f.t
         self.pecas = {p.familia: p for p in arm.pecas}
@@ -85,6 +87,7 @@ class _Desenho:
         L, h, c = arm.vao, arm.espessura, arm.cobrimento
         perfil = es.perfil_da_lisa(e)
         f.prim(N_FORMA, "Polilinha", perfil, fechada=True)
+        self._apoios(perfil)
         (s0, z0), (s1, z1) = perfil[0], perfil[1]               # o fundo, do pé ao topo (tg α = espelho / piso)
         tg = (z1 - z0) / (s1 - s0)
         comp = math.hypot(1.0, tg)
@@ -119,12 +122,15 @@ class _Desenho:
         f.texto(N_COTA, f"N{n3.marca} C/{el._cm(n3.espacamento):g}", q, angulo=math.atan(tg))
         # dobras inclinadas, paralelas ao lance e afastadas por baixo dele, como na prancha de escada do escritório
         # (D-352, item 7): a N1 de ponta a ponta e as N2 debaixo da ponta de cada uma
+        # (pedido do Eng. Rodrigo, 15/11/2026): as N2 negativas ficam em cima do gabarito, com os ganchos para baixo,
+        # afastadas da quina dos degraus (h + espelho·cos α na normal) mais o gancho e uma folga
         alfa = math.atan(tg)
+        acima = h + float(e.espelho) / comp + n2.gancho_cm / 100 + 3.0 * t
         for peca, faixa, cima, s_ini, off in (
-                (n1, self.faixas["inferior"], True, c, 4.5 * t),
-                (n2, self.faixas["negativa pé"], False, c, 8.5 * t),
-                (n2, self.faixas["negativa topo"], False, L - c - reto2, 8.5 * t)):
-            self._inclinar(self.ferro_u(peca, faixa, cima), alfa, p(s_ini, -off))
+                (n1, self.faixas["inferior"], True, c, -4.5 * t),
+                (n2, self.faixas["negativa pé"], False, c, acima),
+                (n2, self.faixas["negativa topo"], False, L - c - reto2, acima)):
+            self._inclinar(self.ferro_u(peca, faixa, cima), alfa, p(s_ini, off))
         # cotas: vão em projeção embaixo de tudo, subida à direita, espessura na normal no meio
         cx = self.f.caixa(f.objetos[n0:])
         f.cota((0.0, z0), (L, z0), (0.0, -1.0), z0 - cx[1] + 1.6 * t, L)
@@ -133,6 +139,17 @@ class _Desenho:
         m = p(L * 0.3, 0.0)
         f.cota(m, (m[0] + n[0] * h, m[1] + n[1] * h), (d[1], -d[0]), 1.0 * t, h)
         return f.objetos[n0:]
+
+    def _apoios(self, perfil) -> None:
+        """P.6g3a: os apoios (viga, pilar, laje) nas pontas, unidos e sem o perfil do lance (`escada_apoios`); o nome da
+        viga e do pilar embaixo da seção."""
+        from estructo.aplicacoes import escada_apoios as eap
+        f, t = self.f, self.t
+        for pol in eap.poligonos(self.apoios, perfil):
+            f.prim(N_FORMA, "Polilinha", pol, fechada=True)
+        for a in self.apoios:
+            if a.tipo in ("Viga", "Pilar"):
+                f.texto(N_INDICACAO, a.nome, ((a.s0 + a.s1) / 2, a.z_topo - a.altura - 1.2 * t))
 
     def _ponto(self, u: float, z: float, bitola: float) -> None:
         r = max(bitola / 2000, 0.2 * self.t)
@@ -177,9 +194,10 @@ class _Desenho:
         return f.objetos[n0:]
 
 
-def documento(escada, arm: el.ArmacaoEscada, escala: int = ESCALA) -> dd.DocumentoDesenho:
-    """Documento "armadura_escada" do lance no arranjo do cabeçalho do módulo."""
-    d = _Desenho(escada, arm, escala)
+def documento(escada, arm: el.ArmacaoEscada, escala: int = ESCALA, apoios=()) -> dd.DocumentoDesenho:
+    """Documento "armadura_escada" do lance no arranjo do cabeçalho do módulo; `apoios` (`escada_apoios.ApoioNoCorte`)
+    entram no corte A-A (P.6g3a)."""
+    d = _Desenho(escada, arm, escala, apoios)
     f, t = d.f, d.t
     vao = VAO * t
     d.planta()

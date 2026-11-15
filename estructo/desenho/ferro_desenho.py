@@ -43,6 +43,13 @@ class Ferro:
     # Q.9b: grupos de barras da faixa (a pele do bloco tem "2x3": dois U em cada uma das 3 camadas); multiplica a
     # faixa. A `quantidade` continua valendo só sem faixa
     grupos: int = 1
+    # a faixa conta as barras e entra na chamada, mas a linha dela não se desenha: ela é a de outro ferro (o grampo do
+    # pilar na faixa do estribo, como na prancha 011 do escritório; pedido de 15/11/2026)
+    faixa_desenhada: bool = True
+    # posição da chamada: None = no meio do trecho reto mais longo; [x, y] = centrada embaixo desse ponto, na
+    # horizontal, em duas linhas «q N ø» e «C/s C=» (croqui do estribo do pilar como na prancha P40 do escritório,
+    # pedido de 15/11/2026). Anda com o ferro nas transformações
+    chamada: list | None = None
 
 
 CAMPOS_DOS_GANCHOS = ("bitola", "aco", "pino", "uso")
@@ -91,6 +98,10 @@ def validar_ferro(f: Ferro) -> list[str]:
         erros.append("comprimento declarado do ferro deve ser inteiro positivo, em cm")
     if not isinstance(f.ganchos_no_eixo, bool):
         erros.append("ganchos_no_eixo deve ser sim ou não")
+    if not isinstance(f.faixa_desenhada, bool):
+        erros.append("faixa_desenhada deve ser sim ou não")
+    if f.chamada is not None and not _ponto_ok(f.chamada):
+        erros.append("posição da chamada do ferro inválida")
     pg = f.pontas_gancho
     if not (isinstance(pg, (list, tuple)) and len(pg) == 2 and all(isinstance(k, int) and not isinstance(k, bool)
                                                                   and 0 <= k <= 2 for k in pg)):
@@ -183,6 +194,8 @@ def transformar(f: Ferro, func) -> None:
     f.pontos = [tuple(func(tuple(p))) for p in f.pontos]
     if f.faixa is not None:
         f.faixa = [tuple(func(tuple(f.faixa[0]))), tuple(func(tuple(f.faixa[1]))), *f.faixa[2:]]
+    if f.chamada is not None:
+        f.chamada = list(func(tuple(f.chamada)))
 
 
 def _ponto_ok(p) -> bool:
@@ -219,6 +232,14 @@ def de_dict(dados, caminho: str = "ferro") -> Ferro:
 
 # --- representação (P.3d2) -------------------------------------------------------------------------------------------
 RAIO_MARCADOR_MM = 0.75          # marcador da ponta da faixa, mm de papel (PADRAO-DESENHO-ARMACAO 5: marcador pequeno)
+TIQUE_MM = 2.0                   # tique inclinado (45°) nas pontas da faixa no formato do escritório, mm de papel
+
+
+def tique(p, u, mm: float) -> tuple:
+    """Tique de 45° em `p` sobre a faixa de direção unitária `u` (como o tique das cotas), com TIQUE_MM de papel."""
+    c = math.sqrt(0.5) * TIQUE_MM / 2.0 * mm
+    dx, dy = c * (u[0] - u[1]), c * (u[1] + u[0])
+    return ((p[0] - dx, p[1] - dy), (p[0] + dx, p[1] + dy))
 AFASTAMENTO_TEXTO_MM = 1.0       # do traço até a base do texto, mm de papel
 SETA_FAMILIA_MM = 1.2            # seta aberta da faixa no formato da família (0,6 t, SapataCalc cad.seta)
 FONTE_FERRO = "Romans"           # textos de ferro em Romans (pedido de 12/11/2026, ROADMAP P.3)
@@ -410,7 +431,7 @@ def representacao(f: Ferro, escala: float, formato: str = "") -> Representacao:
         eixo = eixo_desenhado(f)
     faixa, textos = [], []
     fx = faixa_de(f)
-    if fx is not None:
+    if fx is not None and f.faixa_desenhada:
         faixa.append(Primitiva("Linha", [fx.inicio, fx.fim]))
         u = _unit(fx.inicio, fx.fim) if fx.comprimento > 1e-9 else (1.0, 0.0)
         ang = _angulo_legivel(u)
@@ -432,13 +453,24 @@ def representacao(f: Ferro, escala: float, formato: str = "") -> Representacao:
             textos.append(_texto(texto_faixa_familia(f), meio, ang, altura))
         else:
             for p in (fx.inicio, fx.fim):
-                faixa.append(Primitiva("Círculo", [p], raio=RAIO_MARCADOR_MM * mm))
+                if formato == FORMATO_ESCRITORIO:   # tique inclinado, como as cotas (pedido de 15/11/2026 13h10)
+                    faixa.append(Primitiva("Linha", list(tique(p, u, mm))))
+                else:
+                    faixa.append(Primitiva("Círculo", [p], raio=RAIO_MARCADOR_MM * mm))
             meio = ((fx.inicio[0] + fx.fim[0]) / 2 + nrm[0] * AFASTAMENTO_TEXTO_MM * mm,
                     (fx.inicio[1] + fx.fim[1]) / 2 + nrm[1] * AFASTAMENTO_TEXTO_MM * mm)
             texto = texto_faixa_escritorio(f) if formato == FORMATO_ESCRITORIO else ds.texto_faixa(fx, f.marca, f.bitola)
             textos.append(_texto(texto, meio, ang, _altura("texto.faixa")))
     retas = [p for p in eixo if p.tipo == "Linha"]
-    if retas:
+    if f.chamada is not None:
+        altura = _altura("texto.corrente")
+        cham = texto_chamada(f, formato=formato)
+        k = cham.find(" C/") if " C/" in cham else cham.find(" C=")
+        linhas = [cham[:k], cham[k + 1:]] if k > 0 else [cham]
+        x, y = f.chamada
+        for i, t in enumerate(linhas):
+            textos.append(_texto(t, (x, y - (i + 1) * altura * mm - i * 0.6 * altura * mm), 0.0, altura))
+    elif retas:
         # a chamada fica no meio do trecho reto mais longo, do lado de fora do ferro: o lado oposto ao centro dos
         # vértices (ganchos, dobras, interior do estribo); na barra reta, acima
         # trechos que diferem menos de um ø empatam (medidos entre os vértices do ferro, sem o desconto das dobras; no

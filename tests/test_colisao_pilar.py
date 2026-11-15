@@ -35,6 +35,7 @@ import pytest
 from estructo.aplicacoes import pilar_desenho as pdz
 from estructo.colisao import colocacao as co
 from estructo.colisao import ocorrencias as oc
+from estructo.colisao import propostas as pr
 from estructo.pilares import armacao as ar
 from test_pilar_desenho import _doc
 
@@ -272,3 +273,265 @@ def test_secao_que_aumenta_com_piso_ficticio():
     assert piso.origem[2] == pytest.approx(2.90) and piso.comprimento == pytest.approx(0.10)
     assert max(p[0] for p in piso.contorno) == pytest.approx(0.15) and max(p[1] for p in piso.contorno) == pytest.approx(0.30)
     assert _acusados(col) == []
+
+
+def _engarrafado(n, phi, arranjo=None, **kw):
+    ls = [ar.LanceArmacao("L1", 0.0, 3.00, 0.30, 0.60, n, phi, 5.0, 0.15 if arranjo else 0.12, arranjo=arranjo),
+          ar.LanceArmacao("L2", 3.00, 6.00, 0.25, 0.55, n, phi, 5.0, 0.15 if arranjo else 0.12, arranjo=arranjo)]
+    arm = ar.armar_pilar(ls, fck=25.0, cobrimento=0.025, prolongamento_topo=0.80, engarrafamento_inclinacao=1 / 6,
+                         embutimento_arranque=kw.get("embutimento_arranque"))
+    return arm, pdz.documento("P7", ls, arm, nivel_base="FUN", cobrimento=0.025, **kw)
+
+
+def _graves(col):
+    return [o for o in oc.verificar(col.barras, col.hospedeiros, col.contatos) if o.severidade != "leve"]
+
+
+def _rtg(r_mm, desvio, lv):
+    """r · tg(θ/2) com θ = atan(desvio/Lv): quanto o trecho inclinado desce para a dobra de cima (arco de raio r no
+    eixo) terminar reta no nível (D-388, como o P.4f, D-389)."""
+    return r_mm / 1000.0 * math.tan(math.atan2(desvio, lv) / 2.0)
+
+
+def _dobrada(col, x, y):
+    return next(b for b in col.barras if b.papel == "longitudinal" and len(b.pontos) >= 4
+                and abs(b.pontos[-4 if len(b.pontos) == 5 else 0][0] - x) < 1e-6
+                and abs(b.pontos[-4 if len(b.pontos) == 5 else 0][1] - y) < 1e-6)
+
+
+def test_engarrafamento_da_armacao_em_3d():
+    """U.13e3b na armação (L1 30 × 60, L2 25 × 55, 4 φ10, arranque de 35 cm, inclinação 1:6), com o encosto dentro
+    do estribo de cima (U.13e3b2d, D-312): A = B = 5 cm, (φ1 + φ2)/2 = 1,0 cm, desvio √((5 + 1)² + 5²) = 7,81 cm e
+    Lv = ⌈7,81 · 6⌉ = 47 cm (oráculo da armação, frente Pilares). No 3D, com os lances centrados (D-388):
+    - a de cima, φ10 assentada em L2: (0,125 − 0,035 − δ; 0,275 − 0,035 − δ) = (0,089268; 0,239268);
+    - o canto de L1 (0,114268; 0,264268) anda 0,025 nas duas direções; passa da de cima em x (empate: a face de A é a
+      de x), por dentro do estribo, a 10 mm: (0,079268; 0,239268);
+    - percurso √(0,035² + 0,025²) = 0,043012 em Lv = 0,47: θ = atan(0,043012/0,47) = 5,229°; raio da dobra no eixo da
+      φ10 CA-50, pino 5φ (9.4.2.3): r = 25 + 5 = 30 mm; r · tg(θ/2) = 1,370 mm. A barra sobe até 3,00 − 0,47 − 0,00137
+      = 2,52863, dobra até o alvo em 3,00 − 0,00137 = 2,99863 (reta no nível, onde a de cima começa) e segue até −0,35 +
+      (396 − 20)/100 = 3,41 menos o que a dobra consome com o desvio da armação, √(0,47² + 0,0781²) − 0,47 = 0,006445:
+      3,403555 (como o desenho).
+    A emenda encostada é contato declarado. Nenhum grave."""
+    arm, doc = _engarrafado(4, 10.0, embutimento_arranque=0.35)
+    assert [(g.desvio_cm, g.altura_cm) for g in arm.engarrafamentos] == [(7.81, 47)]
+    col = co.do_documento(doc)
+    n1 = next(b for b in col.barras if b.id.startswith("N1#") and b.pontos[1][0] > 0 and b.pontos[1][1] > 0)
+    esperado = [(0.114268 + 0.141421, 0.264268 + 0.141421, -0.35), (0.114268, 0.264268, -0.35),
+                (0.114268, 0.264268, 2.528630), (0.079268, 0.239268, 2.998630), (0.079268, 0.239268, 3.403555)]
+    assert [c for p in n1.pontos for c in p] == pytest.approx([c for p in esperado for c in p], abs=2e-6)
+    assert _graves(col) == []
+
+
+def test_estribos_a_mais_na_dobra_do_engarrafamento():
+    """8 φ12,5 (2 × 4), estribo φ5 c/15, L1 30 × 60 → L2 25 × 55, inclinação 1:6, encosto do U.13e3b2d.
+
+    Desvio e altura (à mão): A = B = 5, (φ1 + φ2)/2 = 1,25: e = √(6,25² + 5²) = 8,00 cm, Lv = ⌈8,004 · 6⌉ = 49 cm.
+    Quantidade (ACI 318-19 10.7.4, mesma regra da armação): F = π · 0,625² · 50/1,15 = 53,36 kN por barra; desvio na
+    direção A + 1,25 = 6,25 cm no inclinado √(49² + 8,004²) = 49,65 cm; H = 1,5 · 8 · 53,36 · 6,25/49,65 = 80,6 kN;
+    um estribo φ5 CA-60 de 2 ramos, 2 · 0,196 · 43,5 = 17,1 kN → ⌈80,6/17,1⌉ = 5, menos os ⌊30/15⌋ = 2 da faixa = 3.
+
+    Cotas (à mão): sem os extras, 20 camadas em 0,0275 + 0,15k (k = 0…19). A dobra fica em 3,00 − 0,49 = 2,51; a faixa
+    2,36–2,66 tem 2,4275 (k = 16) e 2,5775 (k = 17); as vizinhas de fora são 2,2775 e 2,7275. As 2 + 3 = 5 camadas se
+    repartem por igual em 6 vãos de (2,7275 − 2,2775)/6 = 0,075: 2,3525; 2,4275; 2,5025; 2,5775; 2,6525."""
+    arm, doc = _engarrafado(8, 12.5, arranjo=(2, 4))
+    assert [(g.desvio_cm, g.altura_cm, g.estribos_extra) for g in arm.engarrafamentos] == [(8.0, 49, 3)]
+    col = co.do_documento(doc)
+    zs = sorted(b.pontos[0][2] for b in col.barras if b.fechada and b.elemento == "P7-L1")
+    fora = [0.0275 + 0.15 * k for k in range(20) if not 2.36 <= 0.0275 + 0.15 * k <= 2.66]
+    esperado = sorted(fora + [2.3525, 2.4275, 2.5025, 2.5775, 2.6525])
+    assert len(esperado) == 23
+    assert zs == pytest.approx(esperado, abs=1e-9)
+    assert _graves(col) == []
+
+
+def _engarrafado_livre(l1, l2):
+    ls = [l1, l2]
+    arm = ar.armar_pilar(ls, fck=25.0, cobrimento=0.025, prolongamento_topo=0.80, engarrafamento_inclinacao=1 / 6)
+    return arm, co.do_documento(pdz.documento("P7", ls, arm, nivel_base="FUN", cobrimento=0.025))
+
+
+def _ponto(col, prefixo, x, y, z):
+    return next(b for b in col.barras if b.id.startswith(prefixo) and any(
+        abs(p[0] - x) < 1e-6 and abs(p[1] - y) < 1e-6 and abs(p[2] - z) < 1e-6 for p in b.pontos))
+
+
+def test_engarrafamento_com_arranjos_diferentes():
+    """L1 30 × 60 com 8 φ12,5 (2 × 4) → L2 25 × 55 com 6 φ12,5 (2 × 3), estribo φ5, encosto do U.13e3b2d (e = 8,0,
+    Lv = 49). À mão, cada barra de baixo encosta na de cima mais próxima, a 12,5 mm entre eixos, dentro do estribo:
+    - canto de L1 (0,113384; 0,263384) → canto de L2 (0,088384; 0,238384): anda 0,025 nas duas (empate: face de x),
+      passa dele em x: (0,075884; 0,238384);
+    - intermediária de L1 (−0,11375; −0,087917): a mais próxima de cima é a do meio da face x = −0,08875, (−0,08875; 0),
+      a 0,0914 (o canto fica a 0,1526); termina ao lado dela ao longo da face, do lado de onde vem: (−0,08875; −0,0125).
+      As duas intermediárias da face encostam na mesma barra de cima, por lados opostos (regra da frente Pilares).
+    Conflitos que sobram, todos da armação e registrados na D-388: as duas intermediárias que convergem ficam a 25 mm
+    entre eixos (C2, livre 12,5 < 22,8); elas passam pelos grampos de L2 que seguram a barra do meio e pelos grampos de
+    L1 na rampa (C1; os da rampa são o U.13e3b2c). As emendas encostadas não acusam."""
+    arm, col = _engarrafado_livre(ar.LanceArmacao("L1", 0.0, 3.00, 0.30, 0.60, 8, 12.5, 5.0, 0.15, arranjo=(2, 4)),
+                                  ar.LanceArmacao("L2", 3.00, 6.00, 0.25, 0.55, 6, 12.5, 5.0, 0.15, arranjo=(2, 3)))
+    assert [(g.desvio_cm, g.altura_cm) for g in arm.engarrafamentos] == [(8.0, 49)]
+    for sx in (-1, 1):
+        for sy in (-1, 1):
+            b = _dobrada(col, sx * 0.113384, sy * 0.263384)
+            t = _rtg(37.5, math.hypot(0.0375, 0.025), 0.49)          # φ12,5: pino 5φ → r = 31,25 + 6,25
+            assert b.pontos[2] == pytest.approx((sx * 0.075884, sy * 0.238384, 3.00 - t), abs=1e-6)
+            b = _dobrada(col, sx * 0.11375, sy * 0.087917)
+            t = _rtg(37.5, math.hypot(0.025, 0.075417), 0.49)
+            assert b.pontos[2] == pytest.approx((sx * 0.08875, sy * 0.0125, 3.00 - t), abs=1e-6)
+    por_id = {b.id: b for b in col.barras}
+    for o in _graves(col):
+        a, b = (por_id[i] for i in o.ids)
+        inter = [x for x in (a, b) if x.papel == "longitudinal" and abs(abs(x.pontos[0][1]) - 0.087917) < 1e-6]
+        assert inter, o                                                   # sempre uma intermediária de L1
+        if o.classe == "C2":
+            assert len(inter) == 2
+        else:
+            assert o.classe == "C1" and any(x.papel == "estribo" and not x.fechada for x in (a, b)), o   # grampo
+
+
+def test_engarrafamento_com_bitolas_diferentes():
+    """L1 30 × 60 com 4 φ16 → L2 25 × 55 com 4 φ10, estribo φ5. À mão: A = B = 5, (16 + 10)/20 = 1,3 cm, δ = (16 −
+    10)/20 = 0,3 cm: e = √(6,3² + 5,3²) = 8,23 cm, Lv = ⌈49,4⌉ = 50. O canto de L1 não assenta (pino 15 mm < 16):
+    (0,112; 0,262). A φ10 de L2 fica em (0,089268; 0,239268); a dobrada passa dela em x a 13 mm e fica 3 mm para dentro
+    em y: (0,076268; 0,236268). Nenhum grave."""
+    arm, col = _engarrafado_livre(ar.LanceArmacao("L1", 0.0, 3.00, 0.30, 0.60, 4, 16.0, 5.0, 0.15),
+                                  ar.LanceArmacao("L2", 3.00, 6.00, 0.25, 0.55, 4, 10.0, 5.0, 0.12))
+    assert [(g.desvio_cm, g.altura_cm) for g in arm.engarrafamentos] == [(8.23, 50)]
+    for sx in (-1, 1):
+        for sy in (-1, 1):
+            b = _dobrada(col, sx * 0.112, sy * 0.262)
+            assert b.bitola == 16.0
+            t = _rtg(48.0, math.hypot(0.035732, 0.025732), 0.50)      # φ16: pino 5φ = 80 → r = 40 + 8
+            assert b.pontos[2] == pytest.approx((sx * 0.076268, sy * 0.236268, 3.00 - t), abs=1e-6)
+    assert _graves(col) == []
+
+
+def test_pilar_circular_em_3d():
+    """U.13e3c1 (#506) no 3D: D = 40 cm, 6 φ12,5, estribo φ5 c/15, c = 2,5 cm, arranque com 35 cm de embutimento.
+    À mão:
+    - barras no círculo de raio 0,20 − 0,025 − 0,005 − 0,00625 = 0,16375, a primeira em +x, de 60° em 60°
+      (como o desenho `_secao_circular`); o gancho do arranque sai na radial, para fora;
+    - o estribo é um polígono de 48 lados (8 por vão entre barras) circunscrito ao círculo do eixo do estribo,
+      raio 0,20 − 0,0275 = 0,1725, com cada barra no meio de um lado: a distância barra–estribo é 0,1725 − 0,16375 =
+      0,00875 = (5 + 12,5)/2000 (encostados), e os vértices a 0,1725/cos 3,75° = 0,1725/0,997859 = 0,172870;
+    - o concreto é o polígono de 48 lados com os mesmos ângulos, circunscrito ao círculo de 0,20: lados paralelos aos do
+      estribo, a 0,20 − 0,1725 = 0,0275 = c + φt/2 (o cobrimento certo em toda a volta);
+    - sem grampos (D-314). Graves: só as 6 emendas N1 × N3 no mesmo eixo (como no retangular); o engarrafamento
+      do P.4f resolve as 6."""
+    ls = [ar.LanceArmacao("L1", 0.0, 3.00, 0.40, 0.40, 6, 12.5, 5.0, 0.15, forma="circular"),
+          ar.LanceArmacao("L2", 3.00, 6.00, 0.40, 0.40, 6, 12.5, 5.0, 0.15, forma="circular")]
+    col = co.do_documento(_armar(ls, embutimento_arranque=0.35, nome="P7"))
+    r = 0.16375
+    for la in ("L1", "L2"):
+        longs = [b for b in col.barras if b.papel == "longitudinal" and b.elemento == f"P7-{la}"]
+        assert len(longs) == 6
+        planos = sorted((round(math.degrees(math.atan2(y, x))) % 360, math.hypot(x, y))
+                        for x, y, _z in (b.pontos[1] if la == "L1" else b.pontos[0] for b in longs))
+        assert [a for a, _ in planos] == [0, 60, 120, 180, 240, 300]
+        assert all(d == pytest.approx(r, abs=1e-9) for _a, d in planos)
+    arr = next(b for b in col.barras if b.elemento == "P7-L1" and b.papel == "longitudinal"
+               and b.pontos[1][0] == pytest.approx(r))
+    assert arr.pontos[0][:2] == pytest.approx((r + 0.20, 0.0), abs=1e-9)             # gancho de 20 cm na radial
+    est = [b for b in col.barras if b.fechada]
+    assert not any(b.papel == "estribo" and not b.fechada for b in col.barras)       # sem grampos
+    e = est[0]
+    assert len(e.pontos) == 48
+    raios = {round(math.hypot(x, y), 6) for x, y, _z in e.pontos}
+    assert raios == {0.17287}
+    angulos = sorted(math.degrees(math.atan2(y, x)) % 360 for x, y, _z in e.pontos)
+    assert angulos[0] == pytest.approx(3.75)
+    h = next(h for h in col.hospedeiros if h.id == "P7-L1")
+    assert len(h.contorno) == 48
+    assert {round(math.hypot(*p), 6) for p in h.contorno} == {round(0.20 / math.cos(math.radians(3.75)), 6)}
+    acus = _acusados(col)                                    # as 6 emendas no mesmo eixo, como no retangular
+    assert len(acus) == 6 and {(c, tuple(x.split("#")[0] for x in ids)) for c, ids in acus} == {("C1", ("N1", "N3"))}
+    s = pr.SessaoColisao(list(col.barras), list(col.hospedeiros), tuple(col.contatos))
+    pend = s.pendentes()
+    assert sum(p.codigo == "engarrafar" for _i, p in pend) == 6                        # P.4f resolve na radial
+    s.aceitar([k for k, (_i, p) in enumerate(pend) if p.codigo == "engarrafar"])
+    assert [o for o in oc.verificar(s.barras, s.hospedeiros, s.contatos) if o.severidade != "leve"] == []
+
+
+def test_engarrafamento_circular():
+    """D 45 → D 40, 8 φ12,5, estribo φ5 (c = 2,5 cm), inclinação 1:6, encosto do U.13e3b2d. Armação (à mão, pior caso
+    por tangência): ΔD = 5, r = 16,375, (φ1 + φ2)/2 = 1,25: e = √(25 + 1,25² · (1 + 5/16,375)) = √27,04 = 5,20 cm,
+    Lv = ⌈31,2⌉ = 32. No 3D (centrados): as barras de L1 no raio 0,225 − 0,03625 = 0,18875, de 45° em 45° a partir de
+    +x; a de cima no raio 0,16375, no mesmo ângulo; a dobrada fica no círculo das de cima, à corda 12,5 mm dela:
+    ângulo 2 · asin(0,0125/(2 · 0,16375)) = 4,3748° → para a de 0°: (0,163273; 0,012491). Nenhum grave. Com quantidades
+    diferentes (8 → 6) cada uma encosta na de cima mais próxima."""
+    ls = [ar.LanceArmacao("L1", 0.0, 3.00, 0.45, 0.45, 8, 12.5, 5.0, 0.15, forma="circular"),
+          ar.LanceArmacao("L2", 3.00, 6.00, 0.40, 0.40, 8, 12.5, 5.0, 0.15, forma="circular")]
+    arm, col = _engarrafado_livre(*ls)
+    assert [(g.desvio_cm, g.altura_cm) for g in arm.engarrafamentos] == [(5.2, 32)]
+    baixo = [b for b in col.barras if b.papel == "longitudinal" and b.elemento == "P7-L1"]
+    assert len(baixo) == 8
+    da = math.radians(4.374786)
+    for b in baixo:
+        (x0, y0, _), (x1, y1, _z1), (x2, y2, _z2) = b.pontos[0], b.pontos[1], b.pontos[2]
+        a0 = math.atan2(y0, x0)
+        assert math.hypot(x0, y0) == pytest.approx(0.18875, abs=1e-9)
+        assert (x2, y2) == pytest.approx((0.16375 * math.cos(a0 + da), 0.16375 * math.sin(a0 + da)), abs=1e-6)
+        t = _rtg(37.5, math.hypot(0.18875 - 0.16375 * math.cos(da), 0.16375 * math.sin(da)), 0.32)
+        assert (x1, y1, _z1, _z2) == pytest.approx((x0, y0, 3.00 - 0.32 - t, 3.00 - t), abs=1e-6)
+    n0 = next(b for b in baixo if abs(b.pontos[0][1]) < 1e-9 and b.pontos[0][0] > 0)
+    assert n0.pontos[2][:2] == pytest.approx((0.163273, 0.012491), abs=1e-6)
+    assert _graves(col) == []
+    _arm6, col6 = _engarrafado_livre(ls[0], ar.LanceArmacao("L2", 3.00, 6.00, 0.40, 0.40, 6, 12.5, 5.0, 0.15,
+                                                            forma="circular"))
+    assert sum(b.papel == "longitudinal" and b.elemento == "P7-L1" for b in col6.barras) == 8
+
+
+def test_circular_com_arranjo_informado_ignora_grampos():
+    """O circular não tem grampos (D-314) mesmo com `arranjo` no lance: o 3D ignora o arranjo, como a armação."""
+    ls = [ar.LanceArmacao("L1", 0.0, 3.00, 0.60, 0.60, 8, 12.5, 5.0, 0.15, forma="circular", arranjo=(3, 3)),
+          ar.LanceArmacao("L2", 3.00, 6.00, 0.60, 0.60, 8, 12.5, 5.0, 0.15, forma="circular", arranjo=(3, 3))]
+    col = co.do_documento(_armar(ls))
+    assert not any(b.papel == "estribo" and not b.fechada for b in col.barras)
+    assert sum(b.papel == "longitudinal" for b in col.barras) == 16
+
+
+def test_bitola_de_canto_em_3d():
+    """U.13e3d no 3D: 30 × 60, 4 φ20 nos cantos e 4 φ16 (2 × 4), estribo φ5, c = 2,5 cm, dois lances iguais e
+    arranque de 35 cm. À mão:
+    - cantos φ20 a c + φt + φ/2 = 0,025 + 0,005 + 0,010 = 0,040 das faces: (±0,11; ±0,26); sem assentar (pino do
+      estribo 3 · 5 = 15 mm < 20);
+    - intermediárias φ16 nas faces paralelas a y (ny = 4), a 0,025 + 0,005 + 0,008 = 0,038 da face: x = ±(0,15 − 0,038) = ±0,112 e
+      y = ±0,26/3 = ±0,086667 (igualmente espaçadas entre os eixos dos cantos);
+    - cada barra na posição da sua bitola: arranque N1 (φ20) e N2 (φ16), L2 N5 (φ20) e N6 (φ16);
+    - sem redução de seção: as emendas no mesmo eixo acusam C1, só entre barras da mesma bitola (N1 × N5 e N2 × N6),
+      como o P39 (o P.4f propõe o engarrafamento)."""
+    def lance(nome, z0):
+        return ar.LanceArmacao(nome, z0, z0 + 3.00, 0.30, 0.60, 8, 16.0, 5.0, 0.12, arranjo=(2, 4),
+                               bitola_canto_mm=20.0)
+
+    col = co.do_documento(_armar([lance("L1", 0.0), lance("L2", 3.0)], embutimento_arranque=0.35, nome="P8"))
+    longs = [b for b in col.barras if b.papel == "longitudinal"]
+    xy = sorted((b.marca, b.bitola, round(b.pontos[1][0], 6), round(b.pontos[1][1], 6)) for b in longs
+                if b.marca in (1, 2))
+    esperado = sorted([(1, 20.0, sx * 0.11, sy * 0.26) for sx in (-1, 1) for sy in (-1, 1)]
+                      + [(2, 16.0, sx * 0.112, sy * 0.086667) for sx in (-1, 1) for sy in (-1, 1)])
+    assert [(m, f) for m, f, *_ in xy] == [(m, f) for m, f, *_ in esperado]
+    assert [c for *_, x, y in xy for c in (x, y)] == pytest.approx([c for *_, x, y in esperado for c in (x, y)],
+                                                                    abs=1e-6)
+    assert sorted((b.marca, b.bitola) for b in longs if b.marca in (5, 6)) == [(5, 20.0)] * 4 + [(6, 16.0)] * 4
+    n1 = next(b for b in longs if b.marca == 1 and b.pontos[1][0] > 0 and b.pontos[1][1] > 0)
+    assert n1.pontos[0][:2] == pytest.approx((0.11 + 0.20 / math.sqrt(2.0), 0.26 + 0.20 / math.sqrt(2.0)), abs=1e-6)
+    pares = {tuple(sorted(i.split("#")[0] for i in ids)) for c, ids in _acusados(col) if c == "C1"}
+    assert pares == {("N1", "N5"), ("N2", "N6")} and len(_acusados(col)) == 8
+
+
+def test_engarrafamento_com_bitola_de_canto():
+    """U.13e3d com engarrafamento, L1 30 × 60 → L2 25 × 55, 2 × 4, intermediárias φ16, estribo φ5. À mão, para o canto:
+    - misto → misto (cantos φ20 nos dois): canto de L1 (0,11; 0,26), de L2 (0,125 − 0,04; 0,275 − 0,04) =
+      (0,085; 0,235); passa dele em x a (20 + 20)/2 = 20 mm: (0,065; 0,235);
+    - misto → simples (φ20 → φ16): canto de L2 φ16 (0,125 − 0,038; 0,275 − 0,038) = (0,087; 0,237); passa em x a
+      18 mm e fica δ = (20 − 16)/2 = 2 mm para dentro em y: (0,069; 0,235).
+    Nos dois, nenhum grave (as intermediárias φ16 também encostam, cada uma com o seu par)."""
+    def par(c1, c2):
+        return _engarrafado_livre(
+            ar.LanceArmacao("L1", 0.0, 3.00, 0.30, 0.60, 8, 16.0, 5.0, 0.12, arranjo=(2, 4), bitola_canto_mm=c1),
+            ar.LanceArmacao("L2", 3.00, 6.00, 0.25, 0.55, 8, 16.0, 5.0, 0.12, arranjo=(2, 4), bitola_canto_mm=c2))
+    for c2, alvo in ((20.0, (0.065, 0.235)), (None, (0.069, 0.235))):
+        _arm, col = par(20.0, c2)
+        b = _dobrada(col, 0.11, 0.26)
+        assert b.bitola == 20.0 and b.pontos[2][:2] == pytest.approx(alvo, abs=1e-6)
+        assert _graves(col) == []

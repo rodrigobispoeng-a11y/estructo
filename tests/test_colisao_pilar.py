@@ -470,6 +470,8 @@ def test_engarrafamento_circular():
         a0 = math.atan2(y0, x0)
         assert math.hypot(x0, y0) == pytest.approx(0.18875, abs=1e-9)
         assert (x2, y2) == pytest.approx((0.16375 * math.cos(a0 + da), 0.16375 * math.sin(a0 + da)), abs=1e-6)
+        t = _rtg(37.5, math.hypot(0.18875 - 0.16375 * math.cos(da), 0.16375 * math.sin(da)), 0.32)
+        assert (x1, y1, _z1, _z2) == pytest.approx((x0, y0, 3.00 - 0.32 - t, 3.00 - t), abs=1e-6)
     n0 = next(b for b in baixo if abs(b.pontos[0][1]) < 1e-9 and b.pontos[0][0] > 0)
     assert n0.pontos[2][:2] == pytest.approx((0.163273, 0.012491), abs=1e-6)
     assert _graves(col) == []
@@ -511,5 +513,25 @@ def test_bitola_de_canto_em_3d():
     assert [c for *_, x, y in xy for c in (x, y)] == pytest.approx([c for *_, x, y in esperado for c in (x, y)],
                                                                     abs=1e-6)
     assert sorted((b.marca, b.bitola) for b in longs if b.marca in (5, 6)) == [(5, 20.0)] * 4 + [(6, 16.0)] * 4
+    n1 = next(b for b in longs if b.marca == 1 and b.pontos[1][0] > 0 and b.pontos[1][1] > 0)
+    assert n1.pontos[0][:2] == pytest.approx((0.11 + 0.20 / math.sqrt(2.0), 0.26 + 0.20 / math.sqrt(2.0)), abs=1e-6)
     pares = {tuple(sorted(i.split("#")[0] for i in ids)) for c, ids in _acusados(col) if c == "C1"}
     assert pares == {("N1", "N5"), ("N2", "N6")} and len(_acusados(col)) == 8
+
+
+def test_engarrafamento_com_bitola_de_canto():
+    """U.13e3d com engarrafamento, L1 30 × 60 → L2 25 × 55, 2 × 4, intermediárias φ16, estribo φ5. À mão, para o canto:
+    - misto → misto (cantos φ20 nos dois): canto de L1 (0,11; 0,26), de L2 (0,125 − 0,04; 0,275 − 0,04) =
+      (0,085; 0,235); passa dele em x a (20 + 20)/2 = 20 mm: (0,065; 0,235);
+    - misto → simples (φ20 → φ16): canto de L2 φ16 (0,125 − 0,038; 0,275 − 0,038) = (0,087; 0,237); passa em x a
+      18 mm e fica δ = (20 − 16)/2 = 2 mm para dentro em y: (0,069; 0,235).
+    Nos dois, nenhum grave (as intermediárias φ16 também encostam, cada uma com o seu par)."""
+    def par(c1, c2):
+        return _engarrafado_livre(
+            ar.LanceArmacao("L1", 0.0, 3.00, 0.30, 0.60, 8, 16.0, 5.0, 0.12, arranjo=(2, 4), bitola_canto_mm=c1),
+            ar.LanceArmacao("L2", 3.00, 6.00, 0.25, 0.55, 8, 16.0, 5.0, 0.12, arranjo=(2, 4), bitola_canto_mm=c2))
+    for c2, alvo in ((20.0, (0.065, 0.235)), (None, (0.069, 0.235))):
+        _arm, col = par(20.0, c2)
+        b = _dobrada(col, 0.11, 0.26)
+        assert b.bitola == 20.0 and b.pontos[2][:2] == pytest.approx(alvo, abs=1e-6)
+        assert _graves(col) == []

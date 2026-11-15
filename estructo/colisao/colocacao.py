@@ -819,12 +819,14 @@ def barras_pilar(dados: dict) -> tuple[list, list, set]:
         dl = max(0.0, rd - (rd - rl) / math.sqrt(2.0) - rl) if rd > rl else 0.0
         bs = ArranjoRetangular(nx, ny, la.bitola_mm, la.bitola_canto_mm if mista else None).barras(
             la.b, la.h, cobrimento=c, estribo_mm=la.estribo_mm)
-        mx, my = max(abs(b.x) for b in bs), max(abs(b.y) for b in bs)
+        # pela ordem de `ArranjoRetangular.barras` (4 cantos, intermediárias das faces paralelas a x, as das paralelas
+        # a y): com canto mais grosso as intermediárias ficam mais perto da face que os cantos (U.13e3d)
+        n_x = 4 + 2 * max(nx - 2, 0)
         saida = []
-        for b in bs:
-            canto = abs(abs(b.x) - mx) < 1e-9 and abs(abs(b.y) - my) < 1e-9
+        for k_b, b in enumerate(bs):
+            canto = k_b < 4
             saida.append((b.x - _sinal(b.x) * dl if canto else b.x, b.y - _sinal(b.y) * dl if canto else b.y, canto,
-                          abs(abs(b.y) - my) < 1e-9))
+                          k_b < n_x))
         return saida
 
     engarrafa = {g.nivel: g for g in getattr(arm, "engarrafamentos", ())}

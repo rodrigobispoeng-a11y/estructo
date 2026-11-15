@@ -267,7 +267,160 @@ def _alavanca(doc) -> Colocacao:
     return Colocacao(barras, hosp, grupos, contatos, editavel=False, origem="alavanca")
 
 
-APLICACOES = {"sapata": _sapata, "alavanca": _alavanca}
+# --- bloco sobre estacas (aplicações bloco_desenho e bloco_uma_estaca_desenho) ------------------------------------
+def _distribuir(lo: float, hi: float, n: int) -> list:
+    """n eixos igualmente espaçados de lo a hi (um só: no meio)."""
+    if n <= 1:
+        return [(lo + hi) / 2.0]
+    return [lo + i * (hi - lo) / (n - 1) for i in range(n)]
+
+
+def _u3(direcao: str, t: float, centro: float, meia: float, z: float, ponta: float) -> tuple:
+    """U de eixo na cota z, reto ao longo de `direcao` (de centro − meia a centro + meia), na coordenada transversal t,
+    pernas verticais até a cota `ponta`."""
+    if direcao == "x":
+        return ((centro - meia, t, ponta), (centro - meia, t, z), (centro + meia, t, z), (centro + meia, t, ponta))
+    return ((t, centro - meia, ponta), (t, centro - meia, z), (t, centro + meia, z), (t, centro + meia, ponta))
+
+
+def _ret3(plano: str, t: float, a0: float, a1: float, z0: float, z1: float) -> tuple:
+    """Retângulo fechado de eixo no plano vertical xz (t = y) ou yz (t = x), de a0 a a1 na horizontal."""
+    if plano == "x":
+        return ((a0, t, z0), (a1, t, z0), (a1, t, z1), (a0, t, z1))
+    return ((t, a0, z0), (t, a1, z0), (t, a1, z1), (t, a0, z1))
+
+
+def barras_bloco(bloco, pecas) -> tuple[list, list, set]:
+    """Barras 3D, hospedeiro e contatos esperados do bloco (`fundacoes.blocos.contrato.Bloco`) com as peças da
+    armação (`blocos.armacao.Peca`), como o detalhe as dá (P.4e3b3; hipóteses de leitura na D-384). Coordenadas da
+    planta do bloco, z = 0 no fundo; medidas externas das peças em cm; eixo das barras a c + ø/2 das faces.
+    Bloco comum (`blocos.armacao`, modelo do escritório):
+    - malha inferior: 1ª camada a paralela a x (e as faixas x) com a face de baixo em z = emb, sobre a cabeça das
+      estacas; 2ª a paralela a y (e as faixas y) assentada na barra mais grossa da 1ª; U com as pernas para cima, perna externa da face de baixo
+      da barra até a ponta; barras distribuídas por igual de c + ø/2 a c + ø/2 das faces;
+    - faixas sobre as estacas: n barras na largura 1,2·φ da estaca (NBR 6118:2023 22.7.4.1.1) centrada no tirante;
+    - malha superior: a paralela a y em cima (eixo em h − c − ø/2), a paralela a x logo abaixo; pernas para baixo;
+    - pele: em cada camada, dois U horizontais (reto ao longo de x nas faces y0 e y1, pernas ao longo de y que se
+      traspassam), perímetro externo (lx − 2c + 2) × (ly − 2c + 2) como as medidas; o 2º U da camada um ø acima do 1º
+      (traspasse por contato); camadas por igual com 2 cm livres acima da malha inferior e abaixo da superior (o corte
+      esquemático põe o eixo a 2ø + 2 cm);
+    - arranque e estribos do arranque: ficam com o pilar (a posição em planta vem do detalhe do pilar), fora daqui.
+    Bloco sobre uma estaca (`blocos.uma_estaca`, prancha 005): N1 horizontais fechados de 6 cm acima do fundo, C/s;
+    N2 no plano xz e N3 no plano yz com a base de `bloco_uma_estaca_desenho` (FUNDO_N2 = 8 cm, FUNDO_N3 = 5 cm),
+    centrados, a 25 cm (`ParametrosUmaEstaca.s_vertical`)."""
+    from estructo.aplicacoes import bloco_uma_estaca_desenho as bu
+    from estructo.fundacoes.blocos import armacao as ar
+    from estructo.fundacoes.blocos import uma_estaca as ue
+    x0, x1, y0, y1 = ar._retangulo(bloco)
+    h, c, emb = bloco.altura, bloco.cobrimento, bloco.embutimento
+    cx, cy = (x0 + x1) / 2.0, (y0 + y1) / 2.0
+    por = {p.familia: p for p in pecas}
+    barras: list = []
+    contador: dict = {}
+    grupos_id: dict = {}
+
+    def nova(peca, pts, familia, **kw):
+        contador[peca.marca] = contador.get(peca.marca, 0) + 1
+        b = b3.Barra3D(f"N{peca.marca}#{contador[peca.marca]}", tuple(pts), bitola=peca.bitola, aco="50A",
+                       marca=peca.marca, elemento=bloco.id, **kw)
+        barras.append(b)
+        grupos_id.setdefault(familia, []).append(b.id)
+        return b
+
+    contatos: set = set()
+    if "estribo horizontal" in por:                        # bloco sobre uma estaca
+        par = ue.ParametrosUmaEstaca()
+        n1 = por["estribo horizontal"]
+        r = n1.bitola / 2000.0
+        for k in range(n1.quantidade):
+            z = par.fundo_n1 / 100.0 + r + k * (n1.espacamento_cm or 0) / 100.0
+            pts = ((x0 + c + r, y0 + c + r, z), (x1 - c - r, y0 + c + r, z), (x1 - c - r, y1 - c - r, z),
+                   (x0 + c + r, y1 - c - r, z))
+            nova(n1, pts, "n1", uso="estribo", fechada=True, papel="estribo")
+        for familia, plano, fundo, lo, hi, tlo, thi in (
+                ("estribo vertical x", "x", bu.FUNDO_N2, x0, x1, y0, y1),
+                ("estribo vertical y", "y", bu.FUNDO_N3, y0, y1, x0, x1)):
+            p = por[familia]
+            r = p.bitola / 2000.0
+            recuo = ((hi - lo) * 100.0 - p.trechos[0]) / 200.0        # (lado − largura)/2: 4 cm no modelo
+            meio = (tlo + thi) / 2.0
+            for i in range(p.quantidade):
+                t = meio + (i - (p.quantidade - 1) / 2.0) * par.s_vertical / 100.0
+                nova(p, _ret3(plano, t, lo + recuo + r, hi - recuo - r, fundo + r, fundo + p.trechos[1] / 100.0 - r),
+                     familia, uso="estribo", fechada=True, papel="estribo")
+        a, b_ = grupos_id.get("estribo vertical x", []), grupos_id.get("estribo vertical y", [])
+        contatos |= {frozenset((i, j)) for i in a for j in b_}      # gaiola amarrada
+    else:                                                   # bloco comum
+        phi = {f: por[f].bitola / 1000.0 for f in por}
+        # espessura de cada camada inferior: a maior bitola entre a malha e as faixas da direção (a faixa pode sair
+        # mais grossa que a malha, `armacao._faixa`); a camada y assenta sobre a mais grossa da x
+        camada = {d: max(p.bitola / 1000.0 for p in pecas if p.familia in (f"inferior {d}", f"faixa {d}"))
+                  for d in ("x", "y")}
+        base = {"x": emb, "y": emb + camada["x"]}
+        z_inf = {d: base[d] + phi[f"inferior {d}"] / 2.0 for d in ("x", "y")}
+        z_sup = {"y": h - c - phi["superior y"] / 2.0}
+        z_sup["x"] = h - c - phi["superior y"] - phi["superior x"] / 2.0
+        for p in pecas:                                   # as faixas repetem a família (uma por tirante)
+            if p.familia.split()[0] not in ("inferior", "superior", "faixa"):
+                continue
+            face, d = p.familia.split()
+            f = p.bitola / 1000.0
+            if face == "faixa":
+                z, sinal = base[d] + f / 2.0, 1.0
+            elif face == "inferior":
+                z, sinal = z_inf[d], 1.0
+            else:
+                z, sinal = z_sup[d], -1.0
+            meia = p.trechos[1] / 200.0 - f / 2.0
+            ponta = z - sinal * f / 2.0 + sinal * p.trechos[0] / 100.0
+            centro, (tlo, thi) = (cx, (y0, y1)) if d == "x" else (cy, (x0, x1))
+            if face == "faixa":
+                em_x = d == "x"
+                sob = [e.largura((0.0, 1.0) if em_x else (1.0, 0.0)) for e in bloco.estacas
+                       if abs((e.y if em_x else e.x) - p.posicao) < 1e-6]
+                larg = ar.FAIXA_SOBRE_DIAMETRO * min(sob, default=0.0)
+                ts = _distribuir(p.posicao - larg / 2.0 + f / 2.0, p.posicao + larg / 2.0 - f / 2.0, p.quantidade)
+            else:
+                ts = _distribuir(tlo + c + f / 2.0, thi - c - f / 2.0, p.quantidade)
+            chave = f"{'inferior' if face == 'faixa' else face} {d}"
+            for t in ts:
+                nova(p, _u3(d, t, centro, meia, z, ponta), chave)
+        pele = por.get("pele")
+        if pele is not None:
+            f = pele.bitola / 1000.0
+            reto, perna = pele.trechos[1] / 100.0, pele.trechos[0] / 100.0
+            folga = (x1 - x0 - reto) / 2.0                # lx − (lx − 2c + 2) = 2c − 2 (cm): c − 1 de cada lado
+            ex, ey0, ey1 = x0 + folga + f / 2.0, y0 + folga + f / 2.0, y1 - folga - f / 2.0
+            za = emb + camada["x"] + camada["y"] + 0.02 + f / 2.0
+            zb = h - c - phi["superior y"] - phi["superior x"] - 0.02 - 1.5 * f
+            for k, z in enumerate(_distribuir(za, zb, pele.quantidade)):
+                ya, yb = ey0, ey0 + perna - f / 2.0      # U de baixo: reto na face y0, pernas para +y
+                u1 = nova(pele, ((ex, yb, z), (ex, ya, z), (x1 - (ex - x0), ya, z), (x1 - (ex - x0), yb, z)), "pele")
+                ya, yb = ey1, ey1 - perna + f / 2.0      # U de cima, um ø acima: reto na face y1, pernas para −y
+                z2 = z + f
+                u2 = nova(pele, ((ex, yb, z2), (ex, ya, z2), (x1 - (ex - x0), ya, z2), (x1 - (ex - x0), yb, z2)),
+                          "pele")
+                contatos.add(frozenset((u1.id, u2.id)))     # traspasse
+        for face in ("inferior", "superior"):
+            a, b_ = grupos_id.get(f"{face} x", []), grupos_id.get(f"{face} y", [])
+            contatos |= {frozenset((i, j)) for i in a for j in b_}
+    hosp = [hp.Prisma(bloco.id, tuple(bloco.contorno), h, cobrimento=c, papel="fundacao")]
+    return barras, hosp, contatos
+
+
+def _bloco(doc) -> Colocacao:
+    from estructo.fundacoes.blocos import armacao as ar
+    from estructo.fundacoes.blocos.contrato import bloco_de_dict
+    app = doc.aplicacao
+    bloco = bloco_de_dict(app["dados"])
+    pecas = [ar.Peca(**{**p, "trechos": tuple(p["trechos"])}) for p in app["pecas"]]
+    barras, hosp, contatos = barras_bloco(bloco, pecas)
+    marcas = _objetos_por_marca(doc)
+    grupos = {b.id: tuple(marcas.get(b.marca, ())) for b in barras}
+    return Colocacao(barras, hosp, grupos, contatos, editavel=False, origem="bloco")
+
+
+APLICACOES = {"sapata": _sapata, "alavanca": _alavanca, "bloco": _bloco}
 
 
 def do_documento(doc) -> Colocacao:

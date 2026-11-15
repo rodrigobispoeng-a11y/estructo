@@ -26,7 +26,6 @@ from estructo.desenho import ferro_desenho as fdz
 from estructo.desenho import ferros as fe
 
 
-
 @dataclass(frozen=True)
 class Aviso:
     codigo: str
@@ -131,12 +130,13 @@ def conferir(doc) -> list[Aviso]:
     for i, f in ferros:
         if f.uso == "estribo" and f.fechada and not f.ganchos_no_eixo:
             avisos.append(Aviso("ESTRIBO-SEM-GANCHOS", f"N{f.marca}: estribo sem ganchos (NBR 6118 9.4.6.1)", (i,)))
-        for problema in br.verificar(fdz.barra_de(f)):
+        real = fdz.barra_real(f)
+        for problema in br.verificar(real):
             avisos.append(Aviso("BARRA", f"N{f.marca}: {problema}", (i,)))
-        if f.comprimento_cm is not None:
+        if f.comprimento_cm is not None and not f.esquematico:
             # o declarado soma cada trecho reto para cima em cm (até 1 cm por trecho) e o total para cima: o eixo
             # editado que se afasta disso deixou o número velho (P.6c4)
-            b = fdz.barra_de(f)
+            b = real
             eixo = br.comprimento(b, "eixo") * 100
             folga = len(br._trechos(b.pontos, b.fechada)) + 1.0
             if not (-0.5 <= f.comprimento_cm - eixo <= folga + 0.5):

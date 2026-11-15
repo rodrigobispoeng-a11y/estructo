@@ -82,6 +82,46 @@ def test_pilar_de_tres_lances_a_mao():
     assert arm.pendencias == ()
 
 
+def test_arranque_separado_do_primeiro_lance():
+    """U.13e3f (D-317), o arranque separado, como o TQS-Pilar sem "Juntar armadura do arranque e primeiro lance": os
+    três lances de 300 cm do test_arranque_e_lances_iguais_somam, 4 φ10 comprimidas, embutimento 60 cm, gancho 20.
+    Arranque: 20 + 60 + 40 (traspasse φ10 comprimida, o mesmo dos outros lances) = 120 cm, 4 barras.
+    Longitudinais: L1 300 + 40 = 340 (agora começa no nível de baixo), L2 340 e L3 300 + 40 de prolongamento = 340 →
+    uma posição só com 12 barras.
+    Emenda no pé de L1 como nos outros lances (40 cm, 4 ramos, s = 40/3/1 = 6,7, 8 estribos):
+    estribos L1 8 + ⌈260/12⌉ = 22 → 30; L2 30; L3 8 + ⌈300/12⌉ = 25 → 33. Total 93.
+    Na faixa constante (D-356), só ⌈altura/s⌉: 25 + 25 + ⌈340/12⌉ = 29 → 79, sem estribos na emenda."""
+    ls = [ar.LanceArmacao("L1", 0.0, 3.0, 0.30, 0.14, 4, 10.0, 5.0, 0.12),
+          ar.LanceArmacao("L2", 3.0, 6.0, 0.30, 0.14, 4, 10.0, 5.0, 0.12),
+          ar.LanceArmacao("L3", 6.0, 9.0, 0.30, 0.14, 4, 10.0, 5.0, 0.12)]
+    arm = ar.armar_pilar(ls, fck=25.0, cobrimento=0.025, prolongamento_topo=0.40, embutimento_arranque=0.60,
+                         arranque_junto=False)
+    assert [(p.tipo, p.comprimento_cm, p.quantidade, p.lances) for p in arm.posicoes] == [
+        ("arranque", 120, 4, ["L1"]), ("estribo", 85, 93, ["L1", "L2", "L3"]),
+        ("longitudinal", 340, 12, ["L1", "L2", "L3"])]
+    assert [(e.nivel, e.comprimento_cm, e.ramos_necessarios, e.s_emenda_cm, e.estribos) for e in arm.emendas] == [
+        ("L1", 40, 4, 6.7, 8), ("L2", 40, 4, 6.7, 8), ("L3", 40, 4, 6.7, 8)]
+    cte = ar.armar_pilar(ls, fck=25.0, cobrimento=0.025, prolongamento_topo=0.40, embutimento_arranque=0.60,
+                         arranque_junto=False, estribos_traspasse=ar.TRASPASSE_CONSTANTE)
+    assert cte.da_posicao(2).quantidade == 25 + 25 + 29
+    # sem embutimento não há arranque: a opção não muda nada
+    sem = ar.armar_pilar(ls, fck=25.0, cobrimento=0.025, prolongamento_topo=0.40, arranque_junto=False)
+    assert sem == ar.armar_pilar(ls, fck=25.0, cobrimento=0.025, prolongamento_topo=0.40)
+
+
+def test_criterio_de_juntar_o_arranque():
+    """D-317: sempre junto (o escritório, padrão), sempre separado, ou pelos limites do TQS-Pilar: junta com φ ≥ 16 mm
+    e pé-direito ≤ 6,00 m (valores adotados; a doc do TQS dá só que a junção é adequada a partir de φ16)."""
+    assert ar.juntar_arranque(ar.ARRANQUE_SEMPRE_JUNTO, 10.0, 9.0)
+    assert not ar.juntar_arranque(ar.ARRANQUE_SEPARADO, 25.0, 3.0)
+    assert ar.juntar_arranque(ar.ARRANQUE_PELOS_LIMITES, 16.0, 6.0)
+    assert not ar.juntar_arranque(ar.ARRANQUE_PELOS_LIMITES, 12.5, 3.0)
+    assert not ar.juntar_arranque(ar.ARRANQUE_PELOS_LIMITES, 20.0, 6.01)
+    assert ar.juntar_arranque(ar.ARRANQUE_PELOS_LIMITES, 12.5, 3.0, bitola_min_mm=12.5)
+    with pytest.raises(ValueError):
+        ar.juntar_arranque("talvez", 16.0, 3.0)
+
+
 def test_arranque_e_lances_iguais_somam():
     """Arranque como na prancha-modelo (D-311, regra trocada a pedido do Eng. Rodrigo em 15/11/2026: o desenho idêntico
     à prancha; antes era um arranque separado de 60 + 40 = 100 cm): as barras do primeiro lance descem 60 cm na

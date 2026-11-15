@@ -36,25 +36,7 @@ import math
 
 from estructo.aplicacoes.indicacoes import marcar_multiplicador
 from estructo.desenho.montagem import chave_natural
-from estructo.pilares.armacao import (
-    ARRANQUE_SEMPRE_JUNTO,
-    JUNTAR_ARRANQUE_BITOLA_MIN_MM,
-    JUNTAR_ARRANQUE_PE_DIREITO_MAX,
-    TRASPASSE_CONSTANTE,
-    ArmacaoNaoCoberta,
-    LanceArmacao,
-    armar_pilar,
-    juntar_arranque,
-)
-
-# critérios `pilares_juntar_arranque`, `..._bitola_min` e `..._pe_direito_max` (U.13e3f, D-317)
-JUNTAR_ARRANQUE_PADRAO = (ARRANQUE_SEMPRE_JUNTO, JUNTAR_ARRANQUE_BITOLA_MIN_MM, JUNTAR_ARRANQUE_PE_DIREITO_MAX)
-
-
-def _junto(lances, juntar) -> bool:
-    criterio, phi_min, pe_max = juntar
-    return juntar_arranque(criterio, lances[0].bitola_max_mm, lances[0].altura, bitola_min_mm=phi_min,
-                           pe_direito_max=pe_max)
+from estructo.pilares.armacao import TRASPASSE_CONSTANTE, ArmacaoNaoCoberta, LanceArmacao, armar_pilar
 
 BITOLAS_LONGITUDINAIS = (10.0, 12.5, 16.0, 20.0, 25.0)      # mm (NBR 7480; φℓ ≥ 10 mm, 17.3.5.3.1)
 BITOLAS_ESTRIBO = (5.0, 6.3, 8.0, 10.0)                     # mm (NBR 7480)
@@ -170,20 +152,18 @@ def _fck(edificio, pilar) -> float:
     return float(min(fcks))
 
 
-def armar(edificio, pilar, estribos_traspasse: str = TRASPASSE_CONSTANTE, juntar=JUNTAR_ARRANQUE_PADRAO):
+def armar(edificio, pilar, estribos_traspasse: str = TRASPASSE_CONSTANTE):
     """(lances, arranjos, nível da base, cobrimento, armação) da PARTIDA do pilar (cabeçalho). `estribos_traspasse`:
     critério `pilares_estribos_traspasse` (padrão: faixa constante no lance, D-356)."""
     lances, arranjos, nivel_base, cob = lances_do_pilar(edificio, pilar)
     fck = _fck(edificio, pilar)
     emb = embutimento_de_partida(edificio, pilar)
     arm = armar_pilar(lances, fck=fck, cobrimento=cob, prolongamento_topo=prolongamento_de_partida(
-        fck, lances[-1].bitola_mm), embutimento_arranque=emb, estribos_traspasse=estribos_traspasse,
-        arranque_junto=_junto(lances, juntar))
+        fck, lances[-1].bitola_mm), embutimento_arranque=emb, estribos_traspasse=estribos_traspasse)
     return lances, arranjos, nivel_base, cob, arm
 
 
-def armar_dimensionado(edificio, pilar, resultados: dict, esforcos, estribos_traspasse: str = TRASPASSE_CONSTANTE,
-                       juntar=JUNTAR_ARRANQUE_PADRAO):
+def armar_dimensionado(edificio, pilar, resultados: dict, esforcos, estribos_traspasse: str = TRASPASSE_CONSTANTE):
     """(lances, arranjos, nível da base, cobrimento, armação) pelo dimensionamento do modelo: lances, arranjos e
     estribos do U.13b (`armacao_modelo`), com o embutimento do arranque e o prolongamento do topo da partida (D-353,
     até a D-309)."""
@@ -194,7 +174,7 @@ def armar_dimensionado(edificio, pilar, resultados: dict, esforcos, estribos_tra
     arm = am.armar_pilar_do_modelo(edificio, pilar, resultados, esforcos,
                                    prolongamento_topo=prolongamento_de_partida(fck, lances[-1].bitola_mm),
                                    embutimento_arranque=embutimento_de_partida(edificio, pilar),
-                                   estribos_traspasse=estribos_traspasse, arranque_junto=_junto(lances, juntar))
+                                   estribos_traspasse=estribos_traspasse)
     base = _instancia_na_cota(edificio, lances[0].cota_base)
     return lances, arranjos, base.nome if base is not None else "", cob, arm
 
@@ -237,13 +217,12 @@ def dimensionar(projeto, edificio) -> tuple[dict, list, list[str]]:
 
 
 def documentos(edificio, resultados: dict | None = None, esforcos=None,
-               estribos_traspasse: str = TRASPASSE_CONSTANTE, juntar=JUNTAR_ARRANQUE_PADRAO) -> tuple[list, list[str]]:
+               estribos_traspasse: str = TRASPASSE_CONSTANTE) -> tuple[list, list[str]]:
     """(documentos "armadura_pilar" em ordem crescente, avisos). Folha do edifício (sem pavimento); `multiplicador`
     dos pilares iguais. Com `resultados` e `esforcos` (`pilares.dimensionamento.processar_pilares` e os `EsforcoPilar`
     de ELU que o geraram), a armação é a dimensionada (U.13b); o pilar que ela não cobre sai com a de PARTIDA e um
     aviso; sem eles, todos com a de partida. O pilar que nem a partida detalha vira aviso com o nome dele.
-    `estribos_traspasse`: critério `pilares_estribos_traspasse` (D-356). `juntar`: (critério, bitola mínima em mm,
-    pé-direito máximo em m) dos critérios `pilares_juntar_arranque*` (U.13e3f, D-317)."""
+    `estribos_traspasse`: critério `pilares_estribos_traspasse` (D-356)."""
     from estructo.aplicacoes import pilar_desenho as pd
     pilares = [p for pav in edificio.pavimentos for p in getattr(pav, "pilares", [])] or list(
         getattr(edificio, "pilares", []))
@@ -253,12 +232,12 @@ def documentos(edificio, resultados: dict | None = None, esforcos=None,
         feito = None
         if resultados is not None:
             try:
-                feito = armar_dimensionado(edificio, p, resultados, esforcos, estribos_traspasse, juntar)
+                feito = armar_dimensionado(edificio, p, resultados, esforcos, estribos_traspasse)
             except (ArmacaoNaoCoberta, ValueError, KeyError) as erro:
                 avisos.append(f"{p.nome}: sem a armação dimensionada ({erro}); vai a de partida (D-353)")
         if feito is None:
             try:
-                feito = armar(edificio, p, estribos_traspasse, juntar)
+                feito = armar(edificio, p, estribos_traspasse)
             except (ArmacaoNaoCoberta, ValueError) as erro:
                 avisos.append(f"{p.nome}: {erro}")
                 continue

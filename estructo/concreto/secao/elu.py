@@ -132,11 +132,17 @@ def _t_para_normal(secao: SecaoConcreto, theta: float, n_alvo: float, amostras: 
     """Parâmetro t do plano de ruína na direção θ com N = n_alvo (primeira troca de sinal a partir de t = 3,
     o lado mais comprimido; N cresce com t salvo pequenas oscilações do aço acima do pivô C)."""
     ts = np.linspace(0.0, 3.0, amostras)
-    ns = np.array([esforcos(secao, plano_de_ruina(secao, theta, t)).n for t in ts]) - n_alvo
-    if abs(ns[-1]) < 1e-9:
+    ns = [None] * amostras                 # avaliadas só até a primeira troca de sinal (a busca vem de t = 3)
+
+    def n_em(k):
+        if ns[k] is None:
+            ns[k] = esforcos(secao, plano_de_ruina(secao, theta, float(ts[k]))).n - n_alvo
+        return ns[k]
+
+    if abs(n_em(amostras - 1)) < 1e-9:
         return 3.0
     for k in range(amostras - 1, 0, -1):
-        if ns[k - 1] * ns[k] <= 0.0:
+        if n_em(k - 1) * n_em(k) <= 0.0:
             if ns[k - 1] == 0.0:
                 return float(ts[k - 1])
             return brentq(lambda t: esforcos(secao, plano_de_ruina(secao, theta, t)).n - n_alvo,

@@ -61,7 +61,8 @@ Regras (cada uma com a origem):
   15 cm e terminadas em ganchos de 135° (a NBR 6118 não trata o fechamento: ACI 318-19 25.7.2.4.1 por analogia;
   ganchos da 9.4.6.1, D-314), C = π·(D − 2c − φt) + 15 + os dois ganchos; sem grampos (barras no perímetro de um
   círculo ficam presas pelo estribo circular: ACI 318-19 25.7.2.3 por analogia, D-314). A mudança de seção entre lances
-  usa ΔD nas duas direções (√2·ΔD, CONSERVADOR); a forma não pode mudar entre lances.
+  usa o pior caso, os dois círculos tangentes num ponto: a barra do lado oposto anda ΔD (CONSERVADOR; centrados seria
+  ΔD/2); a forma não pode mudar entre lances.
 
 Por enquanto L e U ficam recusados (próximo sub-item do U.13).
 Unidades: m nas cotas e medidas de entrada, cm inteiros nos comprimentos de corte, mm nas bitolas.
@@ -92,11 +93,15 @@ FYWD_MAX = 435.0              # MPa, 17.4.2.2: limite da tensão no estribo
 @dataclass(frozen=True)
 class Engarrafamento:
     """Barras do lance de baixo dobradas para entrar na seção menor do lance `nivel` (U.13e3b): desvio e altura do
-    trecho inclinado (cm, terminando no nível) e os estribos a mais na dobra."""
+    trecho inclinado (cm, terminando no nível), os estribos a mais na dobra e as camadas de estribo do lance de baixo
+    na faixa do trecho inclinado (U.13e3b2b): os grampos dessas camadas ficam (18.2.4), com a medida da seção de baixo
+    (a maior), e devem acompanhar as barras dobradas; a armação informa a contagem para a colocação 3D pô-los na
+    posição das barras (U.13e3b2c, ainda aberto)."""
     nivel: str
     desvio_cm: float
     altura_cm: int
     estribos_extra: int
+    camadas_na_rampa: int = 0
 
 
 class ArmacaoNaoCoberta(ValueError):
@@ -277,7 +282,9 @@ def armar_pilar(lances, *, fck: float, cobrimento: float, prolongamento_topo: fl
             raise ArmacaoNaoCoberta(f"seção que aumenta numa direção e diminui na outra entre {a.nivel} e {b.nivel}")
     # seção que muda no lance i (D-312, D-313, sem engarrafamento): distância entre os eixos das barras emendadas no
     # pior caso, os dois lances alinhados por um canto: a barra do canto oposto anda Δb e Δh (cm)
-    dist = {i: math.hypot(lances[i - 1].b - lances[i].b, lances[i - 1].h - lances[i].h) * 100.0
+    # (circular: os dois círculos tangentes num ponto, a barra do lado oposto anda ΔD, D-314)
+    dist = {i: (abs(lances[i - 1].b - lances[i].b) if lances[i].forma == "circular"
+                else math.hypot(lances[i - 1].b - lances[i].b, lances[i - 1].h - lances[i].h)) * 100.0
             for i in range(1, len(lances))
             if abs(lances[i - 1].b - lances[i].b) > 1e-6 or abs(lances[i - 1].h - lances[i].h) > 1e-6}
     # seção que diminui (D-312): esperas do lance de cima descem no lance de baixo. Na que aumenta (D-313,
@@ -406,7 +413,10 @@ def armar_pilar(lances, *, fck: float, cobrimento: float, prolongamento_topo: fl
             n_nec = math.ceil(h_dir / f_est - 1e-9)
             extra = max(0, n_nec - math.floor(2.0 * FAIXA_DOBRA_CM / s_cm + 1e-9))
             n_est += extra
-            engarrafamentos.append(Engarrafamento(lances[i + 1].nivel, round(e, 2), lv, extra))
+            # camadas na faixa do trecho inclinado (de cima para baixo, a cada s, mais as a mais da dobra, CONSERVADOR):
+            # ⌊Lv/s⌋ + 1 + extra, sem contar com o afastamento da camada de cima até o topo
+            na_rampa = math.floor(lv / s_cm + 1e-9) + 1 + extra
+            engarrafamentos.append(Engarrafamento(lances[i + 1].nivel, round(e, 2), lv, extra, na_rampa))
         brutas.append(("estribo", la.estribo_mm, ce, n_est, la.nivel, medidas, round(s_cm, 1)))
         if la.forma == "circular":
             pass                                  # sem grampos no estribo circular (D-314)

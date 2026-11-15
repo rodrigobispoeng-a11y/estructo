@@ -51,9 +51,10 @@ Regras (cada uma com a origem):
   componente horizontal da força no trecho inclinado. A barra dobrada termina dentro do estribo do lance de cima,
   encostada ao lado da barra de cima ao longo da face, a (φ1 + φ2)/2 entre eixos (U.13e3b2d, HIPÓTESE de geometria;
   a versão do U.13e3b2a, na diagonal entre os eixos, ficava fora da gaiola de cima, D-388). Desvio no pior caso
-  (alinhamento por um canto, A = maior e B = menor de Δb e Δh): e = √((A + (φ1 + φ2)/2)² + B²), a barra seguindo a
-  face paralela à direção de A (a que dá o desvio maior, CONSERVADOR); no circular, ao lado da de cima no círculo
-  das barras de cima (raio r), e = √(ΔD² + ((φ1 + φ2)/2)²·(1 + ΔD/r)). Trecho inclinado na altura Lv =
+  (alinhamento por um canto, A = maior e B = menor de Δb e Δh): e = √((A + (φ1 + φ2)/2)² + (B + δ)²), a barra
+  seguindo a face paralela à direção de A (a que dá o desvio maior, CONSERVADOR), com δ = máx(0, (φ1 − φ2)/2) para a
+  barra de baixo mais grossa não passar do estribo; no circular, ao lado da de cima no círculo das barras de cima
+  (raio r; com δ, no raio r − δ), e = √(ΔD² + ((φ1 + φ2)/2)²·(1 + ΔD/r)) com δ = 0. Trecho inclinado na altura Lv =
   e / inclinação (cm inteiros, para cima), terminando no nível; força na barra As·fyd e todas as barras desviadas
   pela componente A + (φ1 + φ2)/2 em cada direção (no circular, e inteiro; CONSERVADOR); o trecho do pé do lance de cima fica como
   na seção igual (traspasse sem a distância, barras encostadas). Estribos que faltam na dobra (os de 2 ramos em cada
@@ -304,16 +305,23 @@ def armar_pilar(lances, *, fck: float, cobrimento: float, prolongamento_topo: fl
             # a barra dobrada termina dentro do estribo de cima, ao lado da barra de cima ao longo da face, a
             # (φ1 + φ2)/2 entre eixos (U.13e3b2d, D-312, D-388)
             encosto = (lances[i - 1].bitola_mm + lances[i].bitola_mm) / 20.0
+            # barra de baixo mais grossa: o eixo dela fica (φ1 − φ2)/2 mais para dentro que o das de cima, para não
+            # passar do estribo (revisão do U.13e3b2d)
+            dentro = max(0.0, (lances[i - 1].bitola_mm - lances[i].bitola_mm) / 20.0)
             if recuo < RECUO_MAX_ENGARRAFAMENTO_CM - 1e-9:
                 if lances[i].forma == "circular":
                     r = (lances[i].b / 2.0 - cobrimento - lances[i].estribo_mm / 1000.0
                          - lances[i].bitola_mm / 2000.0) * 100.0      # raio do círculo das barras de cima (cm)
-                    d = math.sqrt(e * e + encosto * encosto * (1.0 + e / r))
+                    # fim no raio r' = r − dentro, a enc da barra de cima; a de baixo a R = r + ΔD do centro, no
+                    # mesmo raio da de cima: lei dos cossenos nos dois triângulos com vértice no centro
+                    r1, r0 = r - dentro, r + e
+                    cos_t = (r * r + r1 * r1 - encosto * encosto) / (2.0 * r * r1)
+                    d = math.sqrt(r0 * r0 + r1 * r1 - 2.0 * r0 * r1 * cos_t)
                     comp = d
                 else:
                     a_, b_ = sorted((abs(lances[i - 1].b - lances[i].b) * 100.0,
                                      abs(lances[i - 1].h - lances[i].h) * 100.0), reverse=True)
-                    d, comp = math.hypot(a_ + encosto, b_), a_ + encosto
+                    d, comp = math.hypot(a_ + encosto, b_ + dentro), a_ + encosto
                 engarrafa[i] = (d, math.ceil(d / engarrafamento_inclinacao - 1e-6), comp)
     aco_ferro = {"CA-50": "50A", "CA-60": "60A"}
     trasp: dict = {}

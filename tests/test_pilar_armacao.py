@@ -243,6 +243,14 @@ def test_engarrafamento_na_secao_que_diminui():
         assert arm.engarrafamentos == () and arm.emendas[0].no_lance_de_baixo
     with pytest.raises(ValueError, match="1:6"):
         arma(0.25, 0.55, 10.0, inclinacao=0.2)
+    # φ16 embaixo e φ10 em cima: encosto (16 + 10)/2 = 1,3 cm, e a de baixo 0,3 cm mais para dentro para não passar do
+    # estribo de cima: desvio √((5 + 1,3)² + (5 + 0,3)²) = √67,78 = 8,23 cm, Lv = ⌈49,4⌉ = 50, inclinado 50,67;
+    # força 87,42 × 4 × 6,3/50,67 × 1,5 = 65,2 kN → ⌈3,82⌉ = 4, 2 a mais; camadas 4 + 1 + 2 = 7; traspasse φ16 65 cm
+    ls = [ar.LanceArmacao("L1", 0.0, 3.00, 0.30, 0.60, 4, 16.0, 5.0, 0.12),
+          ar.LanceArmacao("L2", 3.00, 6.00, 0.25, 0.55, 4, 10.0, 5.0, 0.12)]
+    arm = ar.armar_pilar(ls, fck=25.0, cobrimento=0.025, prolongamento_topo=0.80, engarrafamento_inclinacao=1 / 6)
+    assert arm.engarrafamentos == (ar.Engarrafamento("L2", 8.23, 50, 2, 7),)
+    assert [p.comprimento_cm for p in arm.posicoes if p.tipo == "longitudinal"] == [366, 380]
     # 30 × 60 → 29 × 60 com φ10: a barra ainda tem que entrar no estribo de cima e ficar ao lado da de cima: desvio
     # √((1 + 1)² + 0²) = 2 cm, Lv = 12, camadas ⌊12/12⌋ + 1 = 2 (antes do U.13e3b2d: esperas)
     arm = arma(0.29, 0.60, 10.0)

@@ -149,6 +149,14 @@ def criar(nome: str):
         tela.resize(int(os.environ.get("ESTRUCTO_LARGURA", "1600")), int(os.environ.get("ESTRUCTO_ALTURA", "950")))
         tela.calculo.abas.setCurrentIndex(int(os.environ.get("ESTRUCTO_ABA_SAPATA", "0")))
         return tela
+    if nome == "calculadora_viga":              # P.12d4: calculadora de viga com Md, Vd e fissuração
+        from estructo_ui.janelas.calculadora_viga import JanelaCalculadoraViga
+        tela = JanelaCalculadoraViga(perfil="TQS")
+        tela.vd.definir_valor(120.0)
+        tela.com_fissuracao.setChecked(True)
+        tela.recalcular()
+        tela.resize(int(os.environ.get("ESTRUCTO_LARGURA", "1500")), int(os.environ.get("ESTRUCTO_ALTURA", "900")))
+        return tela
     if nome == "sapata":                        # P.12d3: janela da sapata (desenho e detalhamento), aba por variável
         from estructo_ui.janelas.sapata import JanelaSapata
         tela = JanelaSapata()

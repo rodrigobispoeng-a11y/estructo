@@ -9,8 +9,9 @@ from __future__ import annotations
 
 import html
 
-from PySide6.QtWidgets import (QCheckBox, QComboBox, QDialog, QFormLayout, QGroupBox, QHBoxLayout, QLabel,
-                               QScrollArea, QSplitter, QTextBrowser, QVBoxLayout, QWidget)
+from PySide6.QtCore import Qt
+from PySide6.QtWidgets import (QCheckBox, QComboBox, QDialog, QFormLayout, QHBoxLayout, QLabel, QScrollArea, QSplitter,
+                               QTextBrowser, QVBoxLayout, QWidget)
 
 from estructo import unidades as u
 from estructo.vigas import calculadora as calc
@@ -20,6 +21,9 @@ from estructo.vigas import els
 from estructo.vigas import flexao as fx
 from estructo.vigas import parametros as pm
 from estructo_ui.entrada import CampoNumerico
+from estructo_ui.ferramenta_isolada import (
+    ATUALIZADO, FALHA, CabecalhoFerramenta, CartaoIndicador, FaixaEstado, FaixaInfo, Rodape, SecaoRecolhivel,
+    aplicar_estilo, cartao)
 from estructo_ui.tema import CORES
 
 CLASSES = (20, 25, 30, 35, 40, 45, 50, 55, 60, 70, 80, 90)
@@ -44,7 +48,6 @@ class JanelaCalculadoraViga(QDialog):
         super().__init__(pai)
         self.setObjectName("janelaCalculadoraViga")
         self.setWindowTitle("Calculadora de viga de concreto armado")
-        self.resize(1100, 720)
         self.resultado: calc.ResultadoSecao | None = None
         self.erro: str | None = None
 
@@ -90,44 +93,91 @@ class JanelaCalculadoraViga(QDialog):
                   self.agregado, self.caa, self.modelo, self.ramos):
             c.currentIndexChanged.connect(lambda _i: self.recalcular())
 
+        # P.12d4: padrão visual das ferramentas isoladas (seções recolhíveis, indicadores, memória e estado)
         form = QWidget()
         coluna = QVBoxLayout(form)
-        for titulo, linhas in (
-                ("Seção transversal", (("bw", self.bw), ("h", self.h), ("", self.secao_t), ("bf", self.bf),
-                                       ("hf", self.hf), ("Cobrimento", self.cobrimento))),
-                ("Materiais e bitolas", (("fck (MPa)", self.fck), ("Aço longitudinal", self.aco),
-                                         ("Aço dos estribos", self.aco_estribo), ("Ø tracionada (mm)", self.phi),
-                                         ("Ø comprimida (mm)", self.phi_c), ("Ø estribo (mm)", self.phi_t),
-                                         ("Ø pele (mm)", self.phi_pele), ("Agregado máx. (mm)", self.brita),
-                                         ("Agregado (Ecs)", self.agregado), ("CAA (wk,lim)", self.caa))),
-                ("Cortante (17.4)", (("Modelo", self.modelo), ("θ (°), modelo II", self.theta),
-                                     ("Ramos do estribo", self.ramos))),
-                ("Esforços de cálculo na seção", (("Md (+ traciona embaixo)", self.md), ("Vd", self.vd),
-                                                  ("Td", self.td), ("", self.com_fissuracao),
-                                                  ("M frequente (serviço)", self.m_freq)))):
-            g = QGroupBox(titulo)
-            f = QFormLayout(g)
+        coluna.setContentsMargins(0, 0, 6, 0)
+        coluna.setSpacing(10)
+        self.secoes: dict[str, SecaoRecolhivel] = {}
+        for titulo, simbolo, aberta, linhas in (
+                ("Seção transversal", "⬡", True, (("bw", self.bw), ("h", self.h), ("", self.secao_t), ("bf", self.bf),
+                                                  ("hf", self.hf), ("Cobrimento", self.cobrimento))),
+                ("Esforços de cálculo na seção", "⤓", True, (("Md (+ traciona embaixo)", self.md), ("Vd", self.vd),
+                                                            ("Td", self.td), ("", self.com_fissuracao),
+                                                            ("M frequente (serviço)", self.m_freq))),
+                ("Materiais e bitolas", "▦", True, (("fck (MPa)", self.fck), ("Aço longitudinal", self.aco),
+                                                     ("Aço dos estribos", self.aco_estribo),
+                                                     ("Ø tracionada (mm)", self.phi), ("Ø comprimida (mm)", self.phi_c),
+                                                     ("Ø estribo (mm)", self.phi_t), ("Ø pele (mm)", self.phi_pele),
+                                                     ("Agregado máx. (mm)", self.brita), ("Agregado (Ecs)", self.agregado),
+                                                     ("CAA (wk,lim)", self.caa))),
+                ("Cortante (17.4)", "⟲", False, (("Modelo", self.modelo), ("θ (°), modelo II", self.theta),
+                                                 ("Ramos do estribo", self.ramos)))):
+            sec = SecaoRecolhivel(titulo, aberta, simbolo=simbolo)
+            f = QFormLayout()
+            f.setLabelAlignment(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter)
+            f.setVerticalSpacing(8)
             for rot, w in linhas:
                 f.addRow(rot, w)
-            coluna.addWidget(g)
-        nota = QLabel("Calculadora isolada: não lê o modelo nem o solver. Os esforços são de cálculo (já majorados); a "
-                      "flecha das vigas do edifício vem da grelha do pavimento.")
+            sec.layout_conteudo.addLayout(f)
+            coluna.addWidget(sec)
+            self.secoes[titulo] = sec
+        nota = QLabel("Os esforços são de cálculo (já majorados); a flecha das vigas do edifício vem da grelha do "
+                      "pavimento.")
         nota.setWordWrap(True)
-        nota.setStyleSheet(f"color:{CORES.texto_secundario};")
+        nota.setObjectName("textoSecundario")
         coluna.addWidget(nota)
         coluna.addStretch(1)
         rolagem = QScrollArea()
         rolagem.setWidgetResizable(True)
         rolagem.setWidget(form)
+        rolagem.setFrameShape(QScrollArea.Shape.NoFrame)
+        rolagem.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        rolagem.setMinimumWidth(400)
 
         self.saida = QTextBrowser()
         self.saida.setObjectName("resultadoCalculadoraViga")
+        self.ind_longitudinal = CartaoIndicador("Armadura longitudinal", "⫽⫽")
+        self.ind_estribos = CartaoIndicador("Estribos", "⊓")
+        self.ind_situacao = CartaoIndicador("Situação", "✓")
+        kpis = QHBoxLayout()
+        kpis.setSpacing(10)
+        for c in (self.ind_longitudinal, self.ind_estribos, self.ind_situacao):
+            kpis.addWidget(c, 1)
+        direita = QWidget()
+        cd = QVBoxLayout(direita)
+        cd.setContentsMargins(0, 0, 0, 0)
+        cd.setSpacing(10)
+        cd.addLayout(kpis)
+        cd.addWidget(cartao(self.saida, "Memória de cálculo"), 1)
         divisor = QSplitter()
         divisor.addWidget(rolagem)
-        divisor.addWidget(self.saida)
-        divisor.setSizes([420, 680])
-        caixa = QHBoxLayout(self)
-        caixa.addWidget(divisor)
+        divisor.addWidget(direita)
+        divisor.setStretchFactor(1, 1)
+        divisor.setSizes([460, 820])
+        divisor.setHandleWidth(10)
+
+        cabecalho = CabecalhoFerramenta("Calculadora de viga")
+        perfil_un = " · ".join(u.unidade_de_apresentacao(g, perfil) for g in ("dimensao_secao", "forca", "momento"))
+        self.faixa_estado = FaixaEstado()
+        rodape = Rodape()
+        rodape.adicionar(self.faixa_estado, 1)
+        rodape.adicionar(QLabel("⟳  Atualização automática ao concluir a edição"))
+        corpo = QWidget()
+        cc = QVBoxLayout(corpo)
+        cc.setContentsMargins(12, 10, 12, 10)
+        cc.setSpacing(10)
+        cc.addWidget(FaixaInfo("Cálculo isolado de uma seção · sem apoios nem vãos · não lê o modelo nem o solver",
+                               perfil_un))
+        cc.addWidget(divisor, 1)
+        caixa = QVBoxLayout(self)
+        caixa.setContentsMargins(0, 0, 0, 0)
+        caixa.setSpacing(0)
+        caixa.addWidget(cabecalho)
+        caixa.addWidget(corpo, 1)
+        caixa.addWidget(rodape)
+        self.resize(1300, 820)
+        aplicar_estilo(self)
         self._habilitar()
 
     # --- dados e cálculo -------------------------------------------------------------------------------------------
@@ -171,6 +221,26 @@ class JanelaCalculadoraViga(QDialog):
             except (fx.ErroEntrada, dt.ErroDetalhamento, ValueError) as e:
                 self.resultado, self.erro = None, str(e)
         self.saida.setHtml(self._html())
+        self._indicadores()
+
+    def _indicadores(self) -> None:
+        r = self.resultado
+        if r is None:
+            for c in (self.ind_longitudinal, self.ind_estribos, self.ind_situacao):
+                c.definir("—")
+            self.faixa_estado.definir(FALHA, f"Sem resultado: {(self.erro or '').rstrip('.')}. Nenhum valor anterior "
+                                             "é mostrado.")
+            return
+        if r.flexao is not None:
+            dupla = f" + {r.arranjo_comp.texto()} (comprimida)" if r.arranjo_comp else ""
+            self.ind_longitudinal.definir(r.arranjo.texto(), f"As,calc = {_n(r.flexao.as_calc)} cm²{dupla}")
+        else:
+            self.ind_longitudinal.definir("—", "sem flexão")
+        self.ind_estribos.definir(r.estribos.texto(), f"s,máx = {_n(r.estribos.s_max, 1)} cm")
+        self.ind_situacao.definir("Atende" if r.ok else "NÃO atende", "às verificações executadas",
+                                  CORES.verde_ok if r.ok else CORES.vermelho)
+        self.faixa_estado.definir(ATUALIZADO, "Resultado das entradas atuais; \"Atende\" vale só para as verificações "
+                                              "executadas.")
 
     # --- apresentação ----------------------------------------------------------------------------------------------
     def _html(self) -> str:

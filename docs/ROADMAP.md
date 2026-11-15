@@ -1341,7 +1341,11 @@ Começa com esforços digitados. Dúvidas D-220 a D-239 e D-300 a D-319. Exemplo
   - [x] U.11b1 Divisão em faixas (ai = min(3h; 1,00 m), larguras iguais) e esforços Ni e Myid de cada faixa pela
     distribuição linear da seção inteira (Figura 15.5 na lâmina isolada; seção composta pela hipótese da D-307)
     (2 testes à mão: exemplo 25 do Kimura e uma U)
-  - [ ] U.11b2 Dimensionamento das faixas no modelo (αb ≤ 0,6 quando Myid < M1d,mín), no lugar da pendência do U.11a2
+  - [ ] U.11b2 Dimensionamento das faixas no modelo, no lugar da pendência do U.11a2
+    - [x] U.11b2a 2ª ordem localizada de cada faixa como pilar isolado (κ aproximado direto; αb ≤ 0,6 quando
+      Myid < M1d,mín; lâmina com λi < 35 sem 2ª ordem) (`segunda_ordem_das_faixas`; 2 testes à mão)
+    - [ ] U.11b2b Verificação das barras do arranjo em cada faixa (flexão composta reta da seção ai × h) como filtro da
+      busca de arranjos no modelo, e a pendência da Central trocada pelo resultado
 - [ ] U.11c Modelo com malha (consistência com faixas desacopladas e com a casca elástica) e esforços transversais da 18.5 (D-225)
 - [ ] U.11d Pilar-parede discretizado no pórtico, combinado com a frente Análise (D-232)
   - [x] U.11d1 Contrato com a Análise: lâminas da seção retangular, em L e em U (`estructo/pilares/laminas.py`,

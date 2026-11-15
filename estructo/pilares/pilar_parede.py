@@ -228,3 +228,64 @@ def esforcos_das_faixas(laminas, n: float, mx: float, my: float) -> list[FaixaPi
             m = (ka * nu + kb * nv) * ai * lam.espessura ** 3 / 12.0
             out.append(FaixaPilarParede(lam.id, i + 1, t0, t1, lam.espessura, (cu, cv), sig * ai * lam.espessura, m))
     return out
+
+
+# --- U.11b2a: 2ª ordem localizada de cada faixa (15.9.3) -----------------------------------------------------------
+ALFA_B_MAXIMO_FAIXA = 0.6       # 15.9.3: αb não precisa passar de 0,6 quando Myid < M1d,mín
+
+
+@dataclass(frozen=True)
+class SegundaOrdemFaixa:
+    """Pilar isolado equivalente à faixa (15.9.3): seção ai × h, flexão em torno da menor dimensão."""
+    lamina: str
+    indice: int
+    largura: float
+    espessura: float
+    le: float
+    lam: float
+    ni: float                # kN, o maior Ni de compressão entre topo e base
+    m1d_a: float             # kN·m, o maior |Myid| dos extremos, já com o mínimo
+    m1d_min: float
+    alfa_b: float
+    dispensada: bool         # lâmina dispensada pela 15.9.2 ou faixa com λ < λ1 (15.8.2)
+    md_tot: float            # kN·m
+
+
+def segunda_ordem_das_faixas(topo, base, verificacao, fcd: float, *, m1d_min_coef=None) -> list[SegundaOrdemFaixa]:
+    """Md,tot de cada faixa como pilar isolado (15.9.3), pelo κ aproximado na forma direta (15.8.3.3.3), o mesmo do
+    exemplo 25 do Kimura. `topo` e `base`: as faixas de `esforcos_das_faixas` nas duas seções do lance (mesma divisão);
+    o Myid entra no αb com o sinal do diagrama (mesmo sinal = mesma face tracionada, como os momentos de seção do
+    núcleo). `verificacao`: o `DispensaLocalizados` do lance (ℓe e λi de cada lâmina, Figura 15.4). `fcd` em kPa.
+    - Lâmina com λi < 35 num pilar fixado nas lajes (15.9.2): sem 2ª ordem localizada, Md,tot = M1d,A.
+    - Myid abaixo de M1d,mín (11.3.3.4.3): M1d,A = M1d,mín e αb ≤ 0,6 (15.9.3).
+    - λ da faixa = ℓe·√12/h com o ℓe da lâmina (× 0,85 quando a 15.9.2 o permite); dispensa pela 15.8.2 (λ < λ1).
+    - Faixa tracionada nos dois extremos: fica fora (o efeito de 2ª ordem é de compressão)."""
+    from estructo.pilares.esbeltez import M1D_MIN_COEF, analisar_direcao
+    from estructo.pilares.pilar_padrao import kappa_aproximado_direto
+
+    coef = M1D_MIN_COEF if m1d_min_coef is None else m1d_min_coef
+    por_lamina = {lam.id: lam for lam in verificacao.laminas}
+    out = []
+    for ft, fb in zip(topo, base):
+        if (ft.lamina, ft.indice) != (fb.lamina, fb.indice):
+            raise ValueError("topo e base com divisões em faixas diferentes")
+        ni = max(ft.n, fb.n)
+        if ni <= 0.0:
+            continue
+        lv = por_lamina[ft.lamina]
+        a, h = ft.largura, ft.espessura
+        le = lv.le * (0.85 if lv.reduzida else 1.0)    # ℓe da Figura 15.4 (com o 0,85 da 15.9.2, se couber)
+        d = analisar_direcao(nd=ni, m_topo=ft.m, m_base=fb.m, h=h, inercia=a * h ** 3 / 12.0, area=a * h, le=le,
+                             fcd=fcd, m1d_min_coef=coef)
+        ab = d.alfa_b
+        if max(abs(ft.m), abs(fb.m)) < d.m1d_min:
+            ab = min(ab, ALFA_B_MAXIMO_FAIXA)
+        # λ1 com o αb sem o teto de 0,6 (λ1 menor, mais faixas com 2ª ordem: CONSERVADOR)
+        sem_2a = (verificacao.fixado_nas_lajes and lv.dispensa) or d.lam < d.lambda_1
+        if sem_2a:
+            md = d.m1d_a
+        else:
+            md = kappa_aproximado_direto(nd=ni, h=h, ac=a * h, fcd=fcd, le=le, lam=d.lam, m1d_a=d.m1d_a,
+                                         alfa_b=ab).md_tot
+        out.append(SegundaOrdemFaixa(ft.lamina, ft.indice, a, h, le, d.lam, ni, d.m1d_a, d.m1d_min, ab, sem_2a, md))
+    return out

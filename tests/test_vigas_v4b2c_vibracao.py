@@ -158,6 +158,7 @@ def test_piso_nunca_abaixo_de_3_hz_e_aviso_da_modal():
     até a análise modal (23.3 pede a modal)."""
     vib = sv.VibracaoViga("escritorio", 2.0, 2.9, (), (), ())
     assert vib.f_min == 3.0 and not vib.ok
+    assert sv.VibracaoViga("escritorio", 2.0, 3.0, (), (), ()).ok           # 3,0 Hz atende (só abaixo é vedado)
     assert sv.VibracaoViga("escritorio", 4.0, 4.9, (), (), ()).f_min == pytest.approx(4.8)
     r = central.ResultadoVigaEdificio("T1", "V1", None, erro="teste", vibracao=sv.VibracaoViga("escritorio", 4.0, 9.0,
                                                                                                (), (), ()))

@@ -262,7 +262,12 @@ class VibracaoViga:
     @property
     def ok(self) -> bool:
         """Só com todos os vãos estimados: um vão pulado pode ser o que governa."""
-        return self.f > self.f_min and not self.pulados
+        return self.passa and not self.pulados
+
+    @property
+    def passa(self) -> bool:
+        """f > 1,2·fcrit (23.3) e f ≥ 3 Hz (Emenda 1:2026: só abaixo de 3 Hz é vedado)."""
+        return self.f > 1.2 * self.f_crit and self.f >= F_PISO_MIN
 
 
 F_PISO_MIN = 3.0                      # Hz, 23.3 com a Emenda 1:2026
@@ -367,7 +372,7 @@ def vibracao(deformada: Deformada, esforco, entrada: VigaEntrada, caso: str = "e
     if f_sis is None and not f_vaos:
         raise ValueError("Vibração: nem o Rayleigh da grelha nem os vãos puderam ser calculados.")
     vib = VibracaoViga(caso, els.FREQ_CRITICA[caso][0], f_sis, tuple(f_vaos), tuple(pulados), tuple(avisos))
-    if vib.f <= vib.f_min:
+    if not vib.passa:
         rotulo = "1,2·fcrit" if vib.f_min > F_PISO_MIN else "3 Hz (Emenda 1:2026)"
         avisos.append(f"Frequência natural de {_br(vib.f)} Hz ({vib.governa}) abaixo de {rotulo} = "
                       f"{_br(vib.f_min)} Hz (23.3, Tabela 23.1, {els.FREQ_CRITICA[caso][1]}): aumente a rigidez.")

@@ -116,7 +116,7 @@ def avisos_de_vigas(projeto, edificio, resultados) -> list[av.Aviso]:
             textos += [a for a in r.fissuracao.avisos if not a.startswith("Abertura de fissuras de")]
         if r.vibracao is not None:
             vb = r.vibracao
-            if vb.f <= vb.f_min:
+            if not vb.passa:
                 novo("VIG-08", av.ERRO, f"vibração excessiva (23.3, Tabela 23.1): frequência natural de {_n(vb.f)} Hz "
                      f"({vb.governa}) abaixo do mínimo de {_n(vb.f_min)} Hz (1,2·fcrit, nunca menos de 3 Hz): aumente a rigidez.")
             textos += [a for a in vb.avisos if not a.startswith("Frequência natural de")]

@@ -823,6 +823,28 @@ def criar(nome: str):
         tela.vista.vista_padrao("iso")
         tela.vista.enquadrar()
         return tela
+    if nome == "armaduras_3d_pilar":              # P.4e3d: pilar P39 da prancha (3 lances, arranque) em 3D, do editor
+        import sys as _sys
+        _sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tests"))
+        from estructo_ui.folha.editor_documento import JanelaDocumentoProjeto
+        from test_pilar_desenho import _doc as _doc_pilar
+        from PySide6.QtWidgets import QApplication as _QApp
+        ed = JanelaDocumentoProjeto(_doc_pilar()[2])
+        ed.show()
+        tela = ed.abrir_3d()
+        tela.resize(1400, 860)
+        tela._editor = ed
+        _QApp.processEvents()
+        tela.vista.vista_padrao("iso")
+        tela.vista.enquadrar()
+        # pilar alto e fino: o enquadramento padrão (1,5 diagonal) corta o topo; a câmera recua mais 60 %
+        from dataclasses import replace as _rep
+        cam = tela.vista.cena.camera
+        pos = tuple(a + 1.6 * (p - a) for p, a in zip(cam.posicao, cam.alvo))
+        tela.vista.cena.camera = _rep(cam, posicao=pos)
+        tela.vista.cena.renderer.definir_camera(tela.vista.cena.camera)
+        tela.vista.desenhar()
+        return tela
     if nome == "armaduras_3d_alavanca":          # P.4e3b: viga alavanca com as sapatas em 3D, a partir do editor
         from estructo.aplicacoes import alavanca_desenho as ad
         from estructo_ui.folha.editor_documento import JanelaDocumentoProjeto

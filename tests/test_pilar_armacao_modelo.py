@@ -149,7 +149,7 @@ def test_com_o_dimensionamento_do_modelo():
     esbelto, λ ≈ 74): a armação usa o arranjo e o estribo adotados em cada lance e os níveis do modelo (sem número
     à mão: só a coerência com o dimensionamento)."""
     from estructo.pilares import dimensionamento as dm
-    ed, p, fund, ter, es = _modelo(200.0)
+    ed, p, fund, _ter, es = _modelo(200.0)
     res = dm.dimensionar_pilares(ed, es)
     arm = am.armar_pilar_do_modelo(ed, p, res, es, prolongamento_topo=0.80)
     r0 = res[(p.id, fund.id)]

@@ -101,8 +101,9 @@ def test_blocos_iguais_num_detalhe_so():
     docs, avisos = bm.documentos(e, next(p for p in e.pavimentos if p.blocos))
     assert avisos == [] and [(d.nome, d.multiplicador) for d in docs] == [("B1=B3", 2), ("B2", 1)]
     e, folhas, nomes, avisos = montar_blocos(projeto)
-    assert nomes == ["B1=B3", "B2"] and avisos == [] and len(folhas) == 1
-    assert [b.titulo for b in rp.relacao(e, folhas[0].id)] == ["B1=B3   (X2)", "B2"]
+    # Q.9g2 (D-254): o detalhe das estacas (FundaCalc) entra na prancha dos blocos
+    assert nomes[:2] == ["B1=B3", "B2"] and nomes[2:] == ["Estacas Ø40"] and avisos == [] and len(folhas) == 1
+    assert [b.titulo for b in rp.relacao(e, folhas[0].id)][:2] == ["B1=B3   (X2)", "B2"]
 
 
 def test_folha_de_blocos_montada():
@@ -110,12 +111,13 @@ def test_folha_de_blocos_montada():
     from tools.prancha_fundacoes import montar_blocos
     projeto = projeto_exemplo()
     e, folhas, nomes, avisos = montar_blocos(projeto)
-    assert nomes == ["B1", "B2", "B3"] and avisos == [] and len(folhas) == 1
+    # Q.9g2 (D-254): mais o detalhe das estacas do FundaCalc na mesma prancha
+    assert nomes == ["B1", "B2", "B3", "Estacas Ø40"] and avisos == [] and len(folhas) == 1
     folha = folhas[0]
     assert folha.conteudo == "Armação de fundações" and folha.status == em.AGUARDANDO
     assert folha.titulo == "Det. armadura dos blocos"
     titulos = [b.titulo for b in rp.relacao(e, folha.id)]
-    assert titulos == ["B1", "B2", "B3"]
+    assert titulos == ["B1", "B2", "B3", "ESTACAS Ø40"]       # a relação escreve o nome em maiúsculas
 
 
 def test_criterio_do_bloco_maior_chega_ao_desenho():

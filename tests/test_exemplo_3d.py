@@ -61,8 +61,8 @@ def test_exemplo_completo_traz_as_pranchas_de_fundacoes(tmp_path):
     e = arquivo.abrir(destino).edificios[0]
     # P.7n: a prancha de blocos entrou no edifício-modelo (detalhamento padrão de 15/11/2026: B1 de duas estacas, B2
     # de seis e B3 de uma); P.6g2: e a escada E1; P.7n2: e os pilares, iguais num detalhe só (P8 e P12 à parte: a
-    # altura do bloco muda o arranque)
-    assert sorted(d.nome for d in e.documentos) == ["B1", "B2", "B3", "E1", "P10=P11", "P12", "P1=P4=P9", "P2",
+    # altura do bloco muda o arranque); Q.9g2 (D-254): e o detalhe das estacas pelo FundaCalc
+    assert sorted(d.nome for d in e.documentos) == ["B1", "B2", "B3", "E1", "Estacas Ø40", "P10=P11", "P12", "P1=P4=P9", "P2",
                                                     "P3=P5", "P6=P7", "P8", "S3", "S4", "S5", "S6", "S7", "S8",
                                                     "VA1"]
     folhas = [f for f in e.folhas if f.conteudo == "Armação de fundações"]

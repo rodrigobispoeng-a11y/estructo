@@ -124,7 +124,22 @@ def dimensionar_lance_do_modelo(edificio, pilar, lance_id: str, esforcos: list[E
     secao = _secao(d)[0].secao                                    # a seção da calculadora, centroide na origem
     rotacao = math.degrees(pilar.angulo) + giro
     la = LancePilar(lance_id, comprimento, cota_base, d.le_x, d.le_y, secao)
-    return dimensionar_lance(d, la, [para_eixos_da_secao(e, rotacao) for e in es])
+    r = dimensionar_lance(d, la, [para_eixos_da_secao(e, rotacao) for e in es])
+    return replace(r, localizados=efeitos_localizados(pilar, lance, comprimento))
+
+
+def efeitos_localizados(pilar, lance, comprimento: float):
+    """U.11a2: a dispensa da 15.9.2 (`pilar_parede.dispensa_efeitos_localizados`) das lâminas do lance retangular, em
+    L ou em U, com os vínculos do usuário (`Pilar.vinculos_laminas`) no lugar dos automáticos; None nas outras formas.
+    A condição a) vale: os pavimentos do modelo são diafragmas rígidos no pórtico e o lance vai de piso a piso
+    (HIPÓTESE, D-306 item 4)."""
+    from estructo.pilares.laminas import laminas_do_pilar
+    from estructo.pilares.pilar_parede import dispensa_efeitos_localizados
+    if pilar.forma not in ("Retangular", "Em L", "Em U") or getattr(lance, "poligono", None):
+        return None
+    vinculos = {k: tuple(v) for k, v in (getattr(pilar, "vinculos_laminas", None) or {}).items()}
+    return dispensa_efeitos_localizados(laminas_do_pilar(pilar, lance), comprimento, fixado_nas_lajes=True,
+                                        vinculos=vinculos)
 
 
 def dimensionar_pilares(edificio, esforcos: list[EsforcoPilar], *, opcoes=None,

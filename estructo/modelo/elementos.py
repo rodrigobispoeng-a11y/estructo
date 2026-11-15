@@ -163,6 +163,9 @@ class Pilar:
     flambagem_x: float = 1.0               # coeficiente de comprimento de flambagem
     flambagem_y: float = 1.0
     pe_direito_duplo: bool = False
+    # U.11a2: vínculos das extremidades verticais das lâminas (15.9.2, Figura 15.4) escolhidos pelo usuário:
+    # {id da lâmina: [vínculo da extremidade 0, da 1]} com "livre", "apoiada" ou "engastada"; vazio = automáticos
+    vinculos_laminas: dict[str, list[str]] = field(default_factory=dict)
     # m, deslocamento do título em relação à posição automática (grip, PLA-37); None = automática
     deslocamento_titulo: tuple[float, float] | None = None
     # m, deslocamento da dimensão (seção) em relação ao lugar automático junto do título; o título leva a dimensão
@@ -1188,6 +1191,11 @@ def validar_pilar(edificio, pilar: Pilar, base: str) -> list:
                   "desnivel_topo"):
         if not _finito(getattr(pilar, campo)):
             p.append(Problema(ERRO, f"{base}.{campo}", f"{nome}: valor numérico inválido."))
+    for lam_id, vs in (getattr(pilar, "vinculos_laminas", None) or {}).items():
+        from estructo.pilares.pilar_parede import VINCULOS
+        if not (isinstance(vs, (list, tuple)) and len(vs) == 2 and all(v in VINCULOS for v in vs)):
+            p.append(Problema(ERRO, f"{base}.vinculos_laminas", f"{nome}: vínculos da lâmina {lam_id} inválidos "
+                                                                  "(livre, apoiada ou engastada nas duas extremidades)."))
     if _finito(pilar.revestimento) and pilar.revestimento < 0:
         p.append(Problema(ERRO, f"{base}.revestimento", f"{nome}: revestimento não pode ser negativo."))
     for campo in ("folga_positiva", "folga_negativa"):

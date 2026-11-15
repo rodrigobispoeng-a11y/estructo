@@ -58,11 +58,15 @@ class ResultadoPilar:
     transversal: object = None      # transversal.EstriboLance (U.10c2)
     torcao_no_arranjo: dict = field(default_factory=dict)   # {combinação: (Asl/ue, (lx, ly))} descontado no arranjo
     dimensoes: object = None        # dimensoes.DimensoesPilar (U.10d: 13.2.3 e γn)
+    localizados: object = None      # pilar_parede.DispensaLocalizados do pilar-parede do modelo (U.11a2)
 
     @property
     def pendencias(self) -> list[str]:
         """O que o cálculo ainda não cobre e impede o "atende"."""
         out = []
+        if self.localizados is not None and self.localizados.pilar_parede and not self.localizados.dispensa:
+            out.append(f"pilar-parede: {self.localizados.porque}; o processo das faixas (15.9.3) ainda não é "
+                       "calculado no modelo (U.11b)")
         if self.transversal is not None and any(c.torcoes for c in self.transversal.combinacoes):
             # L, U e vazada (U.10b2g): {combinação: (caixas, Asl de cada parte)} descontado das barras
             falta = [c.combinacao for c in self.transversal.combinacoes

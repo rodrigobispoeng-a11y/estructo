@@ -1299,8 +1299,10 @@ Começa com esforços digitados. Dúvidas D-220 a D-239 e D-300 a D-319. Exemplo
   - [x] U.11a1 Dispensa dos efeitos localizados (15.9.2): pilar-parede pela 14.4.2.4, vínculos automáticos das
     extremidades verticais de cada lâmina, ℓe pela Figura 15.4 (casos A a D), λi e o redutor 0,85; b até a face de fora
     da lâmina que apoia (CONSERVADOR, D-306) (`estructo/pilares/pilar_parede.py`; 5 testes, um do exemplo 25 do Kimura)
-  - [ ] U.11a2 Vínculos das lâminas editáveis no pilar do modelo (comando de domínio) e na tela, e a dispensa no
-    dimensionamento do modelo e na Central
+  - [x] U.11a2 Vínculos das lâminas no pilar do modelo (`Pilar.vinculos_laminas`, pelo comando `alterar`, com
+    validação) e a dispensa no dimensionamento do modelo (`dimensionamento.efeitos_localizados`): pilar-parede sem
+    dispensa sai com pendência na Central até o U.11b (2 testes)
+  - [ ] U.11a3 Vínculos das lâminas na tela do pilar (pausada: prioridade no cálculo, pedido de 15/11/2026)
 - [ ] U.11b Faixas da 15.9.3 (norma aplicada à mão no teste)
 - [ ] U.11c Modelo com malha (consistência com faixas desacopladas e com a casca elástica) e esforços transversais da 18.5 (D-225)
 - [ ] U.11d Pilar-parede discretizado no pórtico, combinado com a frente Análise (D-232)

@@ -86,3 +86,41 @@ def test_redutor_085_com_topo_e_base_engastados():
     assert r.laminas[0].lam == pytest.approx(33.216 * 0.85) and r.laminas[0].reduzida
     r = pp.dispensa_efeitos_localizados(laminas_da_secao("Retangular", 2.24, 0.19), 3.0, engastado_topo_base=True)
     assert not r.laminas[0].reduzida and r.laminas[0].lam == pytest.approx(3.46 * 300 / 19)
+
+
+def test_pilar_parede_do_modelo_sem_dispensa_fica_pendente():
+    """U.11a2: pilar 100 × 19 cm do modelo (100 > 5·19: pilar-parede, 14.4.2.4), ℓ = 3,0 m: lâmina isolada (A),
+    λ = 3,46·300/19 = 54,6 ≥ 35, sem dispensa (15.9.2). Como as faixas da 15.9.3 ainda não são calculadas no modelo,
+    o lance sai com a pendência e não "atende"; a Central mostra o motivo. Pilar 50 × 19 (não é pilar-parede): sem
+    pendência."""
+    from estructo.pilares import dimensionamento as dm
+    from tests.test_pilar_dimensionamento_modelo import _esforcos, _modelo
+    ed, p, fund = _modelo(b=1.00, h=0.19)
+    p.cobrimento = 0.03
+    r = dm.dimensionar_pilares(ed, _esforcos(p.id, fund.id, n=1500.0))[(p.id, fund.id)]
+    assert r.localizados.pilar_parede and not r.localizados.dispensa
+    assert r.localizados.laminas[0].lam == pytest.approx(3.46 * 300 / 19)
+    assert not r.ok and any("15.9.3" in m and "15.9.2" in m for m in r.pendencias)
+    ed, p, fund = _modelo(b=0.50, h=0.19)
+    p.cobrimento = 0.03
+    r = dm.dimensionar_pilares(ed, _esforcos(p.id, fund.id, n=600.0))[(p.id, fund.id)]
+    assert not r.localizados.pilar_parede and not r.pendencias
+
+
+def test_vinculos_das_laminas_pelo_comando_de_dominio():
+    """U.11a2: os vínculos entram pelo comando `alterar` (desfazível) e vão para a dispensa; vínculo desconhecido é
+    erro na validação. Pilar 100 × 19, ℓ = 3,0, com as duas extremidades apoiadas pelo usuário: C, β = 3 > 1,
+    ℓe = 3/(2·3) = 0,5; λ = 3,46·50/19 = 9,1 < 35: dispensa."""
+    from estructo.modelo import comandos as cmd
+    from estructo.modelo.elementos import validar_pilar
+    from estructo.pilares import dimensionamento as dm
+    from tests.test_pilar_dimensionamento_modelo import _modelo
+    ed, p, fund = _modelo(b=1.00, h=0.19)
+    dif = cmd.alterar(ed, p.id, vinculos_laminas={"L1": ["apoiada", "apoiada"]})
+    cmd.aplicar(ed, dif)
+    loc = dm.efeitos_localizados(p, p.lance(fund.id), 3.0)
+    assert loc.laminas[0].caso == "C" and loc.laminas[0].lam == pytest.approx(3.46 * 50 / 19) and loc.dispensa
+    cmd.reverter(ed, dif)
+    assert not dm.efeitos_localizados(p, p.lance(fund.id), 3.0).dispensa
+    p.vinculos_laminas = {"L1": ["presa", "livre"]}
+    assert any(pr.caminho.endswith("vinculos_laminas") for pr in validar_pilar(ed, p, "p"))

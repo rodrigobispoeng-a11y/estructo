@@ -604,6 +604,10 @@ class JanelaPrincipal(QMainWindow):
         self.inspector.setMinimumWidth(260)
         return self.inspector
 
+    def _mostrar_estado_navegacao(self, mensagem: str = "") -> None:
+        self.estado_navegacao.setVisible(self._navegacao_visivel and not mensagem)
+        self.estado_modelo.setVisible(not mensagem)
+
     def _montar_barra_de_estado(self) -> None:
         barra = self.statusBar()
         self.estado_modelo = QWidget()
@@ -620,6 +624,9 @@ class JanelaPrincipal(QMainWindow):
         self.estado_navegacao = QLabel("")
         self.estado_navegacao.setObjectName("estadoNavegacao")
         barra.addWidget(self.estado_navegacao, 1)
+        # P.15a: com a mensagem temporária na barra, o texto da navegação some (antes ele voltava por cima dela)
+        self._navegacao_visivel = True
+        barra.messageChanged.connect(self._mostrar_estado_navegacao)
         # barra de comando (pedido de 11/11/2026): a linha de comando e, ao lado, o nome do comando chamado (botão,
         # atalho ou digitado) com a dica de como ele funciona, em até três linhas
         self.barra_comando = QToolBar("Barra de comando", self)
@@ -5471,6 +5478,10 @@ class JanelaPrincipal(QMainWindow):
             e = self._edificio_de_trabalho() or self.projeto.edificios[0]
             novo = copy.deepcopy(doc)
             novo.pavimento_id = self.pavimento_atual if any(p.id == self.pavimento_atual for p in e.pavimentos) else ""
+            # P.15a (D-391): o detalhe ajustado na janela da aplicação é trabalho do engenheiro: «Editada», para o
+            # Detalhar elementos não o refazer com os dados iniciais
+            from estructo.desenho import verificacao as vf
+            novo.verificacao = vf.EDITADA
             try:
                 ok = self._executar_dominio(fl.documento_no_projeto(e, novo))
             except cm.ComandoRecusado as recusa:
@@ -5481,6 +5492,53 @@ class JanelaPrincipal(QMainWindow):
             self.statusBar().showMessage(mensagem, 5000)
             self.atualizar_pasta()
         return mensagem
+
+    def perguntar_tipos_detalhar(self) -> tuple | None:
+        """P.15a: quais elementos detalhar (todos marcados); None = cancelou."""
+        from PySide6.QtWidgets import QDialogButtonBox
+
+        from estructo.aplicacoes import detalhar as dtl
+        caixa = QDialog(self)
+        caixa.setWindowTitle("Detalhar elementos")
+        coluna = QVBoxLayout(caixa)
+        coluna.addWidget(QLabel("Gerar os detalhes de armação do edifício pelas aplicações. O detalhe editado ou "
+                                "verificado não é sobrescrito."))
+        marcas = {}
+        for t in dtl.TIPOS:
+            marcas[t] = QCheckBox(dtl.ROTULOS[t])
+            marcas[t].setChecked(True)
+            coluna.addWidget(marcas[t])
+        botoes = QDialogButtonBox(QDialogButtonBox.StandardButton.Ok | QDialogButtonBox.StandardButton.Cancel)
+        botoes.accepted.connect(caixa.accept)
+        botoes.rejected.connect(caixa.reject)
+        coluna.addWidget(botoes)
+        if not caixa.exec():
+            return None
+        return tuple(t for t in dtl.TIPOS if marcas[t].isChecked())
+
+    def detalhar_elementos(self, tipos=None):
+        """P.15a: os detalhes dos elementos do edifício de trabalho pelas aplicações, num comando de domínio (um
+        desfazer); devolve o `detalhar.Resultado` (None sem projeto ou cancelado)."""
+        from estructo.aplicacoes import detalhar as dtl
+        if self.projeto is None or not self.projeto.edificios:
+            self.statusBar().showMessage("Crie ou abra um projeto primeiro (Ctrl+N / Ctrl+O)", 5000)
+            return None
+        if tipos is None:
+            tipos = self.perguntar_tipos_detalhar()
+            if not tipos:
+                return None
+        e = self._edificio_de_trabalho() or self.projeto.edificios[0]
+        try:
+            res = dtl.detalhar(self.projeto, e, tipos)
+        except ValueError as erro:
+            self.statusBar().showMessage(f"Detalhar elementos: {erro}", 8000)
+            return None
+        if not res.diferenca.vazia and not self._executar_dominio(res.diferenca):
+            return None
+        self.statusBar().showMessage(f"Detalhar elementos: {res.resumo()}", 15000)
+        self.atualizar_pasta()
+        self.redesenhar_folhas()
+        return res
 
     def abrir_documento_do_projeto(self, edificio, documento_id: str):
         """P.7c: duplo clique numa vista da folha abre o documento numa janela do editor gráfico; OK grava a edição
@@ -5618,7 +5676,8 @@ class JanelaPrincipal(QMainWindow):
             self.propriedades_da_folha(aba)
         elif getattr(getattr(self, "inspector", None), "painel_externo", None) is not None:
             self.inspector.limpar()
-        self.estado_navegacao.setVisible(not editor)
+        self._navegacao_visivel = not editor
+        self._mostrar_estado_navegacao(self.statusBar().currentMessage())
         for w in self._estado_de_editor:
             w.setVisible(editor)
         self._atualizar_estado_navegacao()
@@ -5941,11 +6000,8 @@ class JanelaPrincipal(QMainWindow):
         nome = Path(caminho).name.removesuffix(biblioteca.EXTENSAO)
         try:
             biblioteca.salvar(biblioteca.do_projeto(self.projeto, nome), caminho)
-        except (OSError, ValueError) as erro:
-            if silencioso:                     # J.23: o salvamento automático não abre caixa no meio do trabalho
-                self.statusBar().showMessage(f"Salvamento automático falhou: {caminho} ({erro})", 10000)
-            else:
-                QMessageBox.critical(self, "Não foi possível salvar", f"{caminho}\n\n{erro}")
+        except (OSError, ValueError) as erro:      # P.15a: o `silencioso` do salvamento automático não existe aqui
+            QMessageBox.critical(self, "Não foi possível salvar", f"{caminho}\n\n{erro}")
             return False
         self.statusBar().showMessage(f"Biblioteca salva: {caminho}", 5000)
         return True
@@ -6919,6 +6975,7 @@ class JanelaPrincipal(QMainWindow):
         r.definir_acao("desenho.detalhes_tipicos", self.abrir_detalhes_tipicos)        # J.20
         r.definir_acao("armaduras.muro", self.abrir_muro)                              # P.6c5a
         r.definir_acao("armaduras.escada", self.abrir_escada)                          # P.6g3
+        r.definir_acao("armaduras.detalhar", self.detalhar_elementos)                  # P.15a
         r.definir_acao("armaduras.sapata", self.abrir_sapata)                          # P.6a3b
         r.definir_acao("armaduras.alavanca", self.abrir_alavanca)                      # P.6a4d2c
         r.definir_acao("ferramentas.blocos", self.gerenciar_detalhes_tipicos)

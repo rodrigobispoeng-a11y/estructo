@@ -42,23 +42,8 @@ GEOMETRIA = (("f", "f (divisa à face do P1)", 0.0, 500.0), ("z", "z (eixo P1 ao
 S2 = (("B", "B (∥ viga)", 20.0, 2000.0), ("L", "L (transversal)", 20.0, 2000.0), ("h", "h", 10.0, 500.0))
 
 
-def dados_iniciais() -> av.AlavancaDados:
-    """O caso de test_aplicacao_alavanca: P1 20 × 40 a 5 cm da divisa, P2 30 × 30 a 4,00 m, sapata de divisa
-    1,40 × 2,60 (h 60/25), viga 30 × 80, CA-50, fck 25."""
-    return av.AlavancaDados(
-        nome="VA1", f=0.05, p1=av.Pilar("P1", 0.20, 0.40), p2=av.Pilar("P2", 0.30, 0.30), z=4.0, B1=1.40, A1=2.60,
-        h1=0.60, h0=0.25, bw=0.30, hv=0.80, cobrimento=0.05, aco="50A", fck=25.0, phi_l=16.0, n_topo=4, n_fundo=2,
-        pele=av.ArranjoBarras(10.0, 2), costura=2.0e-4, phi_costura=10.0, phi_t=8.0,
-        estribos_sapata=av.EstribosTrecho(0.10, 2), estribos_vao=av.EstribosTrecho(0.20, 2),
-        principal=av.ArranjoBarras(12.5, 9, 0.15), distribuicao=av.ArranjoBarras(8.0, 17, 0.15))
-
-
-def sapata2_inicial(d: av.AlavancaDados) -> sp.SapataDados:
-    """Sapata do P2 nova: 1,20 × 1,20 × 0,50, ø10 a 15,6 nas duas direções, o P2 no centro."""
-    s = (1.20 - 2 * d.cobrimento - 0.010) / 7
-    return sp.SapataDados(nome="S2", B=1.2, L=1.2, h=0.5, cobrimento=d.cobrimento, aco=d.aco, fck=d.fck,
-                          pilares=[(d.p2.id, _ret(d.p2.bx, d.p2.by))],
-                          malhas={"inferior_x": sp.Malha(10.0, 8, s), "inferior_y": sp.Malha(10.0, 8, s)})
+dados_iniciais = av.dados_iniciais                # o caso inicial mora no domínio (Detalhar elementos)
+sapata2_inicial = av.sapata2_inicial
 
 
 def _ret(bx, by):

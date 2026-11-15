@@ -45,9 +45,9 @@ K_SECAO = 2.0                          # 1:25 dentro do documento em 1:50
 TITULO_MM, NIVEL_MM, PE_DIREITO_MM, ESCALA_MM, TEXTO_MM = 4.0, 3.0, 2.5, 3.0, 2.0
 # posições na coluna, em mm de papel a partir do canto esquerdo das seções (prancha-modelo, D-311)
 X_NIVEL_MM = 66.8                      # setas do pé-direito e marca do nível
-X_BARRA_MM = 101.0                     # barras da elevação
+X_BARRA_MM = 85.0                      # barras da elevação (mais perto da cota do pé-direito, pedido de 15/11/2026 14h16)
 AFASTA_LANCE_MM = 2.0                  # barras de lances vizinhos, para a emenda aparecer
-X_FAIXA_MM = 106.0                     # faixas dos estribos
+X_FAIXA_MM = 90.0                      # faixas dos estribos (5 mm à direita das barras)
 MARGEM_MM = 8.0                        # moldura
 GANCHO_CROQUI_M = 0.0825               # segunda perna do gancho no croqui do estribo (0,33 cm de papel em 1:25, 011)
 GRAMPO_CROQUI_M = (0.025, 0.05)       # afastamento dos ganchos e perna no croqui do grampo (prancha 011)
@@ -292,8 +292,11 @@ class _Pilar:
     def caixa_estribo(self, n_objetos: int) -> tuple:
         """Caixa dos `n_objetos` últimos objetos (o estribo rebatido e as medidas dele) com a chamada que o ferro
         ganha ao ser desenhado (`ferro_desenho.representacao`): no estribo alto ela vai em pé, do lado de fora."""
+        return self.caixa_croqui(self.f.objetos[-n_objetos:])
+
+    def caixa_croqui(self, grupo) -> tuple:
+        """Caixa dos objetos `grupo` com as chamadas que os ferros ganham ao ser desenhados (ver `caixa_estribo`)."""
         from estructo.desenho.ferro_desenho import representacao, texto_chamada
-        grupo = self.f.objetos[-n_objetos:]
         x0, y0, x1, y1 = self.f.caixa(grupo)
         for o in grupo:
             if o.ferro is None:
@@ -458,6 +461,7 @@ def documento(nome: str, lances, arm, *, nivel_base: str, cobrimento: float, aco
         embutimento_arranque = arm.embutimento_arranque
     elif arm.embutimento_arranque is None or abs(embutimento_arranque - arm.embutimento_arranque) > 1e-9:
         raise ValueError("o embutimento do desenho difere do da armação")
+    y_croquis = math.inf                  # o pé dos croquis com as chamadas (a escala 1:25 vai abaixo dele)
     for i, (la, (nx, ny)) in enumerate(zip(lances, arranjos, strict=True)):
         aco_t = la.aco_estribo or aco_estribo
         # elevação: barras do lance (afastadas das do lance de baixo) e a faixa dos estribos
@@ -522,6 +526,7 @@ def documento(nome: str, lances, arm, *, nivel_base: str, cobrimento: float, aco
             textos_grampo.append((fd.texto_faixa_escritorio(f.objetos[i_o].ferro),
                                   (xf + lado, (la.cota_base + topo) / 2)))
             n_grampo += 1
+        n_g0 = len(f.objetos)            # daqui em diante, os grampos rebatidos (embaixo dos estribos)
         # grampos (18.2.4, U.13e1): rebatidos embaixo do estribo, com a faixa 4 mm à direita da dele e "n×q" na
         # chamada (n grampos em cada camada de estribo)
         for p_g in (p for p in arm.posicoes if p.tipo == "grampo" and la.nivel in p.lances):
@@ -544,6 +549,15 @@ def documento(nome: str, lances, arm, *, nivel_base: str, cobrimento: float, aco
             d.mover(n_est, -ex0, dy)
         else:
             d.mover(n_est, caixa[2] + x(4.0) - ex0, caixa[3] - ey1)
+            n_g = len(f.objetos) - n_g0
+            if i > 0 and n_g and ey0 + caixa[3] - ey1 < la.cota_base + x(2.0):
+                # lance baixo com lance embaixo: os grampos também não cabem embaixo do estribo, vão à direita dele,
+                # alinhados pelo topo (a chamada deles invadia o lance de baixo, pedido de 15/11/2026 14h16); no
+                # primeiro lance ficam embaixo, onde não há outro lance (à direita encostariam no nome do nível)
+                _a, _b, ex1_e, ey1_e = d.caixa_croqui(f.objetos[-n_est:-n_g])
+                gx0, _gy0, _gx1, gy1 = d.caixa_estribo(n_g)
+                d.mover(n_g, ex1_e + x(4.0) - gx0, ey1_e - gy1)
+        y_croquis = min(y_croquis, d.caixa_estribo(n_est)[1])
         for texto, ponto in textos_grampo:          # depois de mover o croqui: o texto é da faixa, na elevação
             f.texto(N_COTA, texto, ponto, altura_mm=fd._altura("texto.faixa"), angulo=math.pi / 2)
         e = emendas.get(la.nivel)
@@ -566,7 +580,7 @@ def documento(nome: str, lances, arm, *, nivel_base: str, cobrimento: float, aco
                                                                  la.cota_topo - eng.altura_cm / 100.0),
                     alinhar="esquerda")
     # escalas, título e moldura
-    y_min = min(f.caixa()[1], lances[0].cota_base - x(4.0))
+    y_min = min(f.caixa()[1], lances[0].cota_base - x(4.0), y_croquis)   # com as chamadas dos croquis
     f.texto(N_VISTAS, "1:25", (x(15.0), y_min - x(7.0)), altura_mm=ESCALA_MM)
     f.texto(N_VISTAS, "1:50", (x(X_FAIXA_MM + 6.0), y_min + x(6.0)), altura_mm=ESCALA_MM, angulo=math.pi / 2)
     cx = f.caixa()

@@ -57,16 +57,16 @@ def test_chamadas_e_textos_a_mao():
 
 
 def test_elevacao_nas_cotas_do_edificio():
-    """Barras em pé nas cotas do edifício (x da elevação em 101 mm × 0,05 = 5,05 m; lances pares afastados 2 mm de papel,
-    0,10 m em 1:50). Arranque (TER, x = 4,95): do fundo do embutimento, −0,35 m, com o gancho de 0,20 m para a direita,
-    até −0,35 + (430 − 20)/100 = 3,75 m (o topo do TER mais o traspasse). COB1 (x = 5,05) de 3,35 a 3,35 + 3,55 = 6,90 m;
-    COB2 (x = 4,95) de 6,50 a 6,50 + 2,70 = 9,20 m. Uma faixa por lance, do nível de baixo ao de cima (no último, ao
+    """Barras em pé nas cotas do edifício (x da elevação em 85 mm × 0,05 = 4,25 m, antes 101 mm: mais perto da cota do
+    pé-direito, pedido de 15/11/2026; lances pares afastados 2 mm de papel, 0,10 m em 1:50). Arranque (TER, x = 4,15): do fundo do embutimento, −0,35 m, com o gancho de 0,20 m para a direita,
+    até −0,35 + (430 − 20)/100 = 3,75 m (o topo do TER mais o traspasse). COB1 (x = 4,25) de 3,35 a 3,35 + 3,55 = 6,90 m;
+    COB2 (x = 4,15) de 6,50 a 6,50 + 2,70 = 9,20 m. Uma faixa por lance, do nível de baixo ao de cima (no último, ao
     topo da barra), com a quantidade do lance."""
     _ls, _arm, doc = _doc()
     fs = {f.marca: f for f in _ferros(doc) if f.faixa is None}
-    assert [tuple(p) for p in fs[1].pontos] == [pytest.approx(p) for p in [(5.15, -0.35), (4.95, -0.35), (4.95, 3.75)]]
-    assert [tuple(p) for p in fs[3].pontos] == [pytest.approx(p) for p in [(5.05, 3.35), (5.05, 6.90)]]
-    assert [tuple(p) for p in fs[4].pontos] == [pytest.approx(p) for p in [(4.95, 6.50), (4.95, 9.20)]]
+    assert [tuple(p) for p in fs[1].pontos] == [pytest.approx(p) for p in [(4.35, -0.35), (4.15, -0.35), (4.15, 3.75)]]
+    assert [tuple(p) for p in fs[3].pontos] == [pytest.approx(p) for p in [(4.25, 3.35), (4.25, 6.90)]]
+    assert [tuple(p) for p in fs[4].pontos] == [pytest.approx(p) for p in [(4.15, 6.50), (4.15, 9.20)]]
     faixas = sorted((f.faixa[0][1], f.faixa[1][1], f.faixa[2], f.faixa[3]) for f in _ferros(doc) if f.faixa)
     assert faixas == [pytest.approx(v) for v in [(0.0, 3.35, 0.12, 28), (3.35, 6.50, 0.12, 31),
                                                  (6.50, 9.20, 0.12, 28)]]

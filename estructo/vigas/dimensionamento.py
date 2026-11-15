@@ -52,6 +52,12 @@ class ParametrosViga:
     delta: float = 1.0                # 14.6.4.3: 1 = sem redistribuição (D-288)
     nos_moveis: bool = False          # 14.6.4.3: δ ≥ 0,90 com nós móveis, ≥ 0,75 com nós fixos
     crit: pm.Criterios = pm.PADRAO
+    # V.6c3c: barras dobradas da cortante junto aos apoios (D47 do VigaCalc; opção, desligada como no VigaCalc)
+    dobradas: bool = False
+    phi_dob: float = 12.5             # mm
+    n_dob: int = 2                    # barras por plano
+    alpha_dob: float = 45.0           # graus (17.4.1.1.5: 45° a 90°)
+    s_dob: float = 0.0                # cm entre planos; 0: o máximo de 18.3.3.3.2
 
     @property
     def d_linha(self) -> float:
@@ -288,6 +294,27 @@ class TrechoCortante:
     cortante: ct.ResultadoCortante
     torcao: tc.ResultadoTorcao | None
     estribos: tc.Estribos
+    dobradas: ct.BarrasDobradas | None = None          # V.6c3c: planos de barras dobradas (com estribos reduzidos)
+    planos: tuple["PlanosDobradas", ...] = ()
+
+
+@dataclass(frozen=True)
+class PlanosDobradas:
+    """V.6c3c: planos de barras dobradas junto a um apoio do vão (D47 do VigaCalc, `planos_dobradas`): o 1º centrado a
+    s/2 da face e os seguintes a cada s, até a cortante passar a caber nos estribos reduzidos (e no concreto)."""
+    vao: int
+    apoio: str
+    lado: int                         # +1: apoio à esquerda do vão; −1: à direita
+    planos: int
+    alcance: float                    # m a partir da face: planos·s
+    v_face: float                     # kN, |VSd| na face
+    v_fim: float                      # kN, maior |VSd| além dos planos
+    v_estribos: float                 # kN, o que os estribos reduzidos e o concreto resistem
+    limite: float                     # m, até onde os planos podem ir (meio do vão livre; o balanço inteiro)
+
+    @property
+    def ok(self) -> bool:
+        return self.v_fim <= self.v_estribos * (1 + 1e-6)
 
 
 @dataclass(frozen=True)
@@ -355,6 +382,87 @@ def aviso_dupla_reducao(esforco: EsforcoViga, delta: float) -> str | None:
     return None
 
 
+ACO_DOBRADAS = {250.0: "CA-25", 500.0: "CA-50", 600.0: "CA-60"}
+
+
+def _dobradas(v, cort: ct.ResultadoCortante, env: Envoltoria, par: ParametrosViga):
+    """V.6c3c: planos de barras dobradas do vão (D47 do VigaCalc, 17.4.1.1.3, 17.4.2.2, 18.3.3.3): Vsb dos planos a
+    cada s, no máximo 60 % de Vsw; os estribos ficam com o resto, nunca abaixo da mínima (17.4.1.1.1, a mínima é de
+    estribos). Os planos vão de cada face de apoio até a |VSd| caber nos estribos reduzidos e no concreto
+    (`cortante.capacidade` com o Asw calculado, a favor da segurança), no máximo até o meio do vão livre (o balanço
+    inteiro). Devolve (dobradas, cortante dos estribos, planos, avisos)."""
+    crit = par.crit
+    dob = ct.barras_dobradas(cort, par.phi_dob, par.n_dob, par.alpha_dob, ACO_DOBRADAS[par.fyk], par.s_dob or None,
+                             crit)
+    avisos = []
+    if not dob.uteis:
+        avisos.append("Barras dobradas: VSd ≤ Vc, a armadura mínima de estribos resiste sozinha; as dobradas ficam de "
+                      "fora.")
+        return None, cort, (), avisos
+    if cort.usa_minima:
+        avisos.append("Barras dobradas: os estribos já estão na armadura mínima, que é só de estribos (17.4.1.1.1); "
+                      "as dobradas não os reduzem e ficam de fora.")
+        return None, cort, (), avisos
+    if not dob.s_ok:
+        avisos.append(f"Barras dobradas: s = {_virg(dob.s)} cm entre planos passa de 0,6·d·(1 + cotg α) = "
+                      f"{_virg(dob.s_max)} cm (18.3.3.3.2).")
+    cort_est = ct.com_dobradas(cort, dob)
+    v_est = ct.capacidade(cort_est, cort_est.asw)
+    s_m = dob.s / CM
+    xs, vs = env.x, [max(abs(a), abs(b)) for a, b in zip(env.v_max, env.v_min)]
+    lados = []
+    livre = v.s1 - v.s0
+    if v.apoio_esq is not None:
+        lados.append((1, v.apoio_esq.nome, v.s0, livre if v.apoio_dir is None else livre / 2.0))
+    if v.apoio_dir is not None:
+        lados.append((-1, v.apoio_dir.nome, v.s1, livre if v.apoio_esq is None else livre / 2.0))
+    planos, curtos = [], []
+    for lado, nome, face, lim in lados:
+        def no_ponto(u: float) -> float:
+            return float(_interp(xs, vs, face + lado * u))
+
+        def alem(a: float) -> float:
+            """Maior |VSd| de a até o limite (distâncias da face, m)."""
+            a = min(a, lim)
+            dentro = [q for x, q in zip(xs, vs) if a - 1e-9 <= lado * (x - face) <= lim + 1e-9]
+            return max([no_ponto(a)] + dentro)
+
+        n_max = max(1, math.floor(lim / s_m + 1e-9))
+        n = 0
+        while n < n_max and alem(n * s_m) > v_est * (1 + 1e-6):
+            n += 1
+        v_fim = alem(n * s_m) if n * s_m < lim - 1e-9 else 0.0
+        p = PlanosDobradas(v.indice, nome, lado, n, n * s_m, no_ponto(0.0), v_fim, v_est, lim)
+        planos.append(p)
+        if not p.ok:
+            curtos.append(nome)
+    if curtos:
+        # Os estribos são os mesmos no vão inteiro: se os planos não cobrem todo o trecho em que a cortante passa da
+        # capacidade dos estribos reduzidos (balanço com carga na ponta, carga concentrada perto do meio), os
+        # estribos ficam sem redução e as dobradas saem (a favor da segurança).
+        avisos.append(f"Barras dobradas junto a {', '.join(curtos)}: os planos, a cada {_virg(dob.s)} cm até o meio "
+                      f"do vão, não chegam até onde a cortante cabe nos estribos reduzidos ({_virg(v_est)} kN); as "
+                      "dobradas ficam de fora e os estribos resistem sozinhos.")
+        return None, cort, (), avisos
+    if dob.limitada:
+        avisos.append("Barras dobradas: os planos resistiriam a mais de 60 % da armadura (17.4.1.1.3); vale só 60 %.")
+    return dob, cort_est, tuple(planos), avisos
+
+
+def _virg(x: float) -> str:
+    return f"{x:.1f}".replace(".", ",")
+
+
+def _interp(xs, ys, x: float) -> float:
+    if x <= xs[0]:
+        return ys[0]
+    for i in range(1, len(xs)):
+        if x <= xs[i] + 1e-12:
+            x0, x1 = xs[i - 1], xs[i]
+            return ys[i] if x1 - x0 < 1e-12 else ys[i - 1] + (ys[i] - ys[i - 1]) * (x - x0) / (x1 - x0)
+    return ys[-1]
+
+
 def dimensionar_viga(entrada: VigaEntrada, esforco: EsforcoViga, par: ParametrosViga) -> ResultadoViga:
     """Seções de cálculo, cortante, torção, estribos e envoltória decalada da viga (V.5)."""
     _validar(entrada, esforco, par)
@@ -389,9 +497,13 @@ def dimensionar_viga(entrada: VigaEntrada, esforco: EsforcoViga, par: Parametros
             tor = tc.dimensionar(bw * CM, h * CM, conc, tsd * CM, cort.theta, par.c1 * CM, cortante=cort,
                                  fywk=par.fywk, crit=crit)
             avisos += [f"Vão {v.indice}: {a}" for a in tor.avisos]
-        est = tc.estribos(cort, tor, par.phi_estribo, par.ramos, par.cobrimento * CM)
+        dob, planos, cort_est = None, (), cort
+        if par.dobradas:
+            dob, cort_est, planos, av = _dobradas(v, cort, env, par)
+            avisos += [f"Vão {v.indice}: {a}" for a in av]
+        est = tc.estribos(cort_est, tor, par.phi_estribo, par.ramos, par.cobrimento * CM)
         a_l[v.indice] = cort.a_l / CM
-        cortes.append(TrechoCortante(v.indice, vsd, tsd, cort.a_l / CM, cort, tor, est))
+        cortes.append(TrechoCortante(v.indice, vsd, tsd, cort.a_l / CM, cort, tor, est, dob, planos))
         avisos += [f"Vão {v.indice}: {a}" for a in cort.avisos]
 
     dec = envoltoria_decalada(env, entrada, a_l)

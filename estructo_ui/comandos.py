@@ -97,6 +97,8 @@ COMANDOS_EXTRAS = (
     Comando("projeto.salvar", "Salvar projeto", "salvar", "Arquivo"),
     Comando("programa.configuracoes", "Preferências", "menu", "Arquivo",
             palavras=("configurações", "opções", "atalhos", "unidades", "recuperação")),
+    Comando("programa.sobre", "Sobre o Estructo", "info", "Arquivo",
+            palavras=("versão", "novidades", "atualização", "changelog")),
     Comando("editar.desfazer", "Desfazer", "desfazer", "Barra superior"),
     Comando("editar.refazer", "Refazer", "refazer", "Barra superior"),
     Comando("programa.pesquisar", "Pesquisar comando", "pesquisar", "Barra superior", palavras=("buscar",)),

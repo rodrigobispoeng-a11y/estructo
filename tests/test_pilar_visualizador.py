@@ -146,7 +146,7 @@ def _atores(v3):
 
 def test_malha_da_superficie_e_fundo_seguem_o_tema():
     """Pedido do Eng. Rodrigo (14/11 16h58): linhas da malha da superfície em cinza médio no tema claro e cinza claro
-    no escuro (antes eram brancas); no escuro o fundo da vista acompanha o tema. O cubo segue o ViewCube do AutoCAD (referência do Eng. Rodrigo): cinza, com o anel de bússola."""
+    no escuro (antes eram brancas); no escuro o fundo da vista acompanha o tema. O cubo segue o ViewCube do AutoCAD (referência do Eng. Rodrigo): cinza, sem o anel de bússola (15/11)."""
     from PySide6.QtWidgets import QApplication
     app = QApplication.instance() or QApplication([])
     from estructo_ui.pilares.superficie3d import COR_MALHA
@@ -167,6 +167,6 @@ def test_malha_da_superficie_e_fundo_seguem_o_tema():
             assert sup(v3).GetProperty().GetEdgeColor() == pytest.approx(cor)
             fundo = v3.ren.GetBackground()
             assert (sum(fundo) > 2.9) if tema == "claro" else (sum(fundo) < 0.6)
-            assert v3.ren_cubo.GetViewProps().GetNumberOfItems() == 6          # cubo + anel + 4 direções
+            assert v3.ren_cubo.GetViewProps().GetNumberOfItems() == 1          # só o cubo (15/11: sem o anel)
     finally:
         definir_tema("claro")

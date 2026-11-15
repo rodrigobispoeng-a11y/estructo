@@ -122,7 +122,7 @@ class Vista3DInteracao(Vista3DBloco):
             getattr(cubo, f"Set{face}FaceText")(txt)
         cubo.SetFaceTextScale(0.30)
         # 14/11 (pedido do Eng. Rodrigo, referência: ViewCube do AutoCAD): cubo cinza claro e fosco, arestas cinza,
-        # letras planas em cinza-escuro e anel de bússola cinza embaixo com as direções dos momentos
+        # letras planas em cinza-escuro (15/11: sem o anel de bússola)
         prop = cubo.GetCubeProperty()
         prop.SetColor(0.86, 0.87, 0.89)
         prop.SetAmbient(0.70)
@@ -138,69 +138,14 @@ class Vista3DInteracao(Vista3DBloco):
                 fp.SetColor(0.18, 0.20, 0.23)
                 fp.SetAmbient(1.0)
                 fp.SetDiffuse(0.0)
-        bussola = self._bussola()
         self.ren_cubo = vtkRenderer()
-        self.ren_cubo.SetViewport(0.77, 0.66, 0.99, 0.99)
+        self.ren_cubo.SetViewport(0.82, 0.76, 0.99, 0.99)
         self.ren_cubo.SetLayer(1)
         self.ren_cubo.InteractiveOff()
         self.ren_cubo.AddViewProp(cubo)
-        for a in bussola:
-            self.ren_cubo.AddViewProp(a)
         self.janela.SetNumberOfLayers(2)
         self.janela.AddRenderer(self.ren_cubo)
         self.ren.GetActiveCamera().AddObserver("ModifiedEvent", lambda *_: self._seguir_camera())
-
-    @staticmethod
-    def _bussola() -> list:
-        """Anel achatado sob o cubo (como a bússola do ViewCube) com as direções +My, -My, +Mx e -Mx deitadas nele."""
-        from vtkmodules.vtkCommonTransforms import vtkTransform
-        from vtkmodules.vtkFiltersGeneral import vtkTransformPolyDataFilter
-        from vtkmodules.vtkFiltersSources import vtkDiskSource
-        from vtkmodules.vtkRenderingCore import vtkActor, vtkPolyDataMapper
-        from vtkmodules.vtkRenderingFreeType import vtkVectorText
-
-        z = -0.62
-        anel = vtkDiskSource()
-        anel.SetInnerRadius(0.92)
-        anel.SetOuterRadius(1.36)
-        anel.SetCircumferentialResolution(96)
-        t = vtkTransform()
-        t.Translate(0, 0, z)
-        f = vtkTransformPolyDataFilter()
-        f.SetInputConnection(anel.GetOutputPort())
-        f.SetTransform(t)
-        m = vtkPolyDataMapper()
-        m.SetInputConnection(f.GetOutputPort())
-        a = vtkActor()
-        a.SetMapper(m)
-        pa = a.GetProperty()
-        pa.SetColor(0.42, 0.45, 0.49)
-        pa.SetAmbient(0.7)
-        pa.SetDiffuse(0.3)
-        pa.SetOpacity(0.85)
-        saida = [a]
-        # (texto, ângulo da direção no plano, giro do texto para ficar tangente e legível de fora)
-        for txt, ang in (("+My", 0.0), ("+Mx", 90.0), ("-My", 180.0), ("-Mx", 270.0)):
-            vt = vtkVectorText()
-            vt.SetText(txt)
-            tt = vtkTransform()
-            r = 1.14
-            tt.Translate(r * math.cos(math.radians(ang)), r * math.sin(math.radians(ang)), z + 0.01)
-            tt.RotateZ(ang + 90.0)          # topo das letras para o centro, legível de fora
-            tt.Scale(0.24, 0.24, 0.24)
-            tt.Translate(-0.75 if len(txt) == 3 else -0.5, -0.5, 0)       # centra o texto (~1,5 × 1 unidades)
-            ft = vtkTransformPolyDataFilter()
-            ft.SetInputConnection(vt.GetOutputPort())
-            ft.SetTransform(tt)
-            mt = vtkPolyDataMapper()
-            mt.SetInputConnection(ft.GetOutputPort())
-            at = vtkActor()
-            at.SetMapper(mt)
-            at.GetProperty().SetColor(0.96, 0.97, 0.98)
-            at.GetProperty().SetAmbient(1.0)
-            at.GetProperty().SetDiffuse(0.0)
-            saida.append(at)
-        return saida
 
     def _seguir_camera(self) -> None:
         cam, c2 = self.ren.GetActiveCamera(), self.ren_cubo.GetActiveCamera()
@@ -208,7 +153,7 @@ class Vista3DInteracao(Vista3DBloco):
         d = pos - foco
         n = float(np.linalg.norm(d)) or 1.0
         c2.SetFocalPoint(0.0, 0.0, 0.0)
-        c2.SetPosition(*(d / n * 4.9))
+        c2.SetPosition(*(d / n * 3.4))
         c2.SetViewUp(*cam.GetViewUp())
         self.ren_cubo.ResetCameraClippingRange()
 

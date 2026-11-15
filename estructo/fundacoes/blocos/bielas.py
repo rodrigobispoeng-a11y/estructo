@@ -341,10 +341,11 @@ def montar(bloco: Bloco, carga: Carregamento, reacoes: ResultadoReacoes, beta: f
     d = bloco.altura - dl
     z_top = dl + beta * d
     avisos = list(reacoes.avisos)
-    if any(any(r.momento) for r in reacoes.estacas):     # Q.3b2: a treliça apoia as estacas só por força
-        raise ForaDoDominio("estacas com a cabeça engastada recebem momento do bloco; a treliça B3 apoia as estacas "
-                            "só por força (nó articulado) e não fecha o equilíbrio: modelo de bielas com engaste "
-                            "fica para o Q.5d2")
+    for r in reacoes.estacas:                            # Q.5d2b: momento da cabeça engastada por binário (D-252)
+        e_ = next(e for e in bloco.estacas if e.id == r.id)
+        if any(r.momento) and abs(e_.inclinacao) > 1e-9:
+            raise ForaDoDominio(f"estaca {r.id} inclinada com a cabeça engastada: o binário da D-252 vale só para "
+                                "estaca vertical")
     pilares = {p.id: p for p in bloco.pilares}
     m_nao = np.array(reacoes.nao_absorvido_momento, dtype=float)
     if np.any(m_nao):
@@ -373,6 +374,32 @@ def montar(bloco: Bloco, carga: Carregamento, reacoes: ResultadoReacoes, beta: f
         nos_est.append(No(est.id, tuple(float(v) for v in xyz), "estaca", est.id, tuple(float(v) for v in f), est.area))
     if np.linalg.norm(fh) > 1e-9:
         avisos.append("força horizontal não absorvida levada às cabeças das estacas em partes iguais na treliça")
+    # Q.5d2b (D-252, hipótese): o momento que a cabeça engastada aplica no bloco, m (= −momento da reação), entra como
+    # binário de forças verticais ±F em dois nós da estaca, na cota do tirante, afastados de z (braço interno pelo
+    # diagrama retangular, z = 4S/A; círculo: 4D/(3π)), na direção w = ẑ × m/|m|; F = |m|/z. Os nós do binário se ligam por barras
+    # da região nodal ao nó da estaca e às estacas vizinhas; o lado tracionado ganha a suspensão do Q.5d. A torção da
+    # estaca (componente vertical de m) não tem binário vertical e volta aos pilares com o erro de cota (abaixo).
+    nos_bin: list[No] = []
+    torcao = np.zeros(3)
+    for est, no in zip(bloco.estacas, nos_est):
+        m = -np.array(reacoes.reacao(est.id).momento, dtype=float)
+        mp = np.array([m[0], m[1], 0.0])
+        torcao += m - mp
+        if np.linalg.norm(mp) < 1e-9:
+            continue
+        w = np.array([-mp[1], mp[0], 0.0]) / np.linalg.norm(mp)
+        z = braco_interno(est, (float(w[0]), float(w[1])))
+        F = float(np.linalg.norm(mp)) / z
+        for sinal, nome in ((1.0, "+"), (-1.0, "−")):
+            xyz = np.array(no.xyz) + sinal * z / 2 * w
+            nos_bin.append(No(f"{est.id}.M{nome}", tuple(float(v) for v in xyz), "estaca", est.id,
+                              (0.0, 0.0, sinal * F), est.area / 2))
+    if nos_bin:
+        avisos.append("estaca de cabeça engastada: momento da cabeça como binário de forças verticais no nó da estaca, "
+                      "braço interno pelo diagrama retangular (hipótese conservadora da D-252)")
+    if np.linalg.norm(torcao) > 1e-9:
+        avisos.append(f"torção nas cabeças das estacas ({torcao[2]:.1f} kN·m) fora da treliça, devolvida aos pilares "
+                      "(D-252)")
     # as reações vêm com as forças horizontais na cabeça (z_cabeca) e os cortantes do pilar no topo (h); na treliça
     # eles agem nos nós (dl e z_top). O momento dessa mudança de cota volta aos pilares, repartido por N, para a
     # treliça fechar o equilíbrio de momentos (estática dos corpos rígidos; o braço é de poucos centímetros nas estacas)
@@ -380,6 +407,7 @@ def montar(bloco: Bloco, carga: Carregamento, reacoes: ResultadoReacoes, beta: f
     for no, est in zip(nos_est, bloco.estacas):
         cabeca = np.array([est.x, est.y, bloco.z_cabeca])
         erro += np.cross(np.array(no.xyz) - cabeca, np.array(no.forca))
+    erro -= torcao                                      # o binário fecha mp; a torção não entra (D-252)
     # pesos |N|/Σ|N| (somam 1 mesmo com pilar tracionado; iguais se todos os N forem nulos)
     n_abs = sum(abs(e.N) for e in carga.esforcos.values())
     pesos = {pid: (abs(e.N) / n_abs if n_abs > 0 else 1.0 / len(carga.esforcos)) for pid, e in carga.esforcos.items()}
@@ -442,8 +470,9 @@ def montar(bloco: Bloco, carga: Carregamento, reacoes: ResultadoReacoes, beta: f
             nos.append(No(f"{pid}.{k + 1}", (p.x + x, p.y + y, z_top), "pilar", pid, (fx, fy, -F), abs(a),
                           b_.bitola_mm if b_ else 0.0, b_.fyk if b_ else 0.0))
     n_sup = len(nos)
-    nos += nos_est
+    nos += nos_est + nos_bin
     n_base = len(nos)
+    n_princ = n_sup + len(nos_est)                     # nós das estacas no eixo (sem os do binário)
     _conferir_equilibrio(nos)
     # Q.5d: estaca tracionada recebe barra de suspensão até um nó na cota z_top acima dela; nó de pilar tracionado
     # recebe barra de arranque até um nó na cota do tirante abaixo dele (D-204)
@@ -537,12 +566,33 @@ def montar(bloco: Bloco, carga: Carregamento, reacoes: ResultadoReacoes, beta: f
         for j in sup[a + 1:]:
             mesmo = nos[i].tipo == nos[j].tipo == "pilar" and nos[i].dono == nos[j].dono
             barras.append(Barra(i, j, "nodal" if mesmo else "superior"))
-    barras += [Barra(i, j, "tirante") for i, j in _arestas_estacas(nos[n_sup:n_base], n_sup, tirantes)]
+    arestas = _arestas_estacas(nos[n_sup:n_princ], n_sup, tirantes)
+    barras += [Barra(i, j, "tirante") for i, j in arestas]
+    for k in range(n_princ, n_base):                           # binário (D-252): região nodal até a estaca e às vizinhas
+        dono = next(j for j in range(n_sup, n_princ) if nos[j].dono == nos[k].dono)
+        viz = {j for a_, b_ in arestas for j in (a_, b_) if dono in (a_, b_)} | {dono}
+        barras += [Barra(k, j, "nodal") for j in sorted(viz)]
     for a, (k, _) in enumerate(arr):                           # base dos arranques ligada às estacas e entre si
-        barras += [Barra(k, j, "tirante") for j in range(n_sup, n_base)]
+        barras += [Barra(k, j, "tirante") for j in range(n_sup, n_princ)]
         barras += [Barra(k, k2, "tirante") for k2, _ in arr[a + 1:]]
     barras += [Barra(k, j, "suspensao") for k, j in susp] + [Barra(i, k, "arranque") for k, i in arr]
     return ModeloBT(tuple(nos), tuple(barras), dl, beta * d, tuple(avisos))
+
+
+def braco_interno(est, w) -> float:
+    """D-252: braço interno da seção da estaca na flexão em torno do eixo normal a w (m), pelo diagrama retangular de
+    tensões (resultante de cada meia seção no centroide dela): z = 4·S/A, com S o momento estático da meia seção em
+    relação ao eixo da estaca (média dos dois lados) e A a área. Círculo: 4·(D³/12)/(πD²/4) = 4D/(3π); quadrado de lado
+    b com w normal a um lado: 4·(b³/8)/b² = b/2. É o menor braço entre os diagramas usuais (o elástico, I/S, dá
+    3πD/16 no círculo): hipótese conservadora, forças maiores."""
+    if est.secao is None:
+        return 4.0 * est.diametro / (3.0 * math.pi)
+    wx, wy = w
+    poli = [(x * wx + y * wy, -x * wy + y * wx) for x, y in est.secao]     # s ao longo de w no primeiro eixo
+    mais = recortar(poli, -1.0, 0.0, 0.0)                                  # s ≥ 0
+    menos = recortar(poli, 1.0, 0.0, 0.0)                                  # s ≤ 0
+    S = (integrais(mais).sx if len(mais) >= 3 else 0.0) - (integrais(menos).sx if len(menos) >= 3 else 0.0)
+    return 4.0 * (S / 2.0) / integrais(poli).a
 
 
 def _rateio_nao_absorvido(bloco: Bloco, carga: Carregamento, reacoes: ResultadoReacoes, m_nao) -> dict:
@@ -698,8 +748,10 @@ def resolver(modelo: ModeloBT, bloco: Bloco, solucao: str = "elástica", iteraco
             avisos.append(f"barra de {b.tipo} {modelo.nos[b.i].id}–{modelo.nos[b.j].id} comprimida ({t[k]:.1f} kN): "
                           "revisar a topologia")
         if b.tipo == "nodal" and t[k] > 1e-6:
+            junto = ("junto à estaca (binário da cabeça engastada, D-252)" if modelo.nos[b.i].tipo == "estaca"
+                     else "sob o pilar")
             avisos.append(f"região nodal {modelo.nos[b.i].id}–{modelo.nos[b.j].id} tracionada ({t[k]:.1f} kN): "
-                          "fendilhamento sob o pilar, verificar pela 21.2 (22.7.3)")
+                          f"fendilhamento {junto}, verificar pela 21.2 (22.7.3)")
         if b.tipo == "tirante" and t[k] < -1e-6:
             avisos.append(f"tirante {modelo.nos[b.i].id}–{modelo.nos[b.j].id} comprimido ({t[k]:.1f} kN): o concreto entre "
                           "as estacas trabalha como biela horizontal (D-214)")

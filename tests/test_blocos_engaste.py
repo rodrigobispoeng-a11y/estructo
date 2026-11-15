@@ -103,8 +103,9 @@ def test_r1_recusa_e_trelica_avisa_o_engaste():
     car = Carregamento("C", {"P1": Esforcos(N=1000, Vx=50)}, com_peso_proprio=False)
     with pytest.raises(ForaDoDominio, match="engastada"):
         nokkentved(b, car)
-    with pytest.raises(ForaDoDominio, match="engastada"):    # a treliça de nós articulados não fecha com momento
-        bt.montar(b, car, rigido_6gl(b, car))
+    # Q.5d2b: a treliça passou a levar o momento da cabeça por binário (D-252, `test_blocos_engaste_trelica`); recusa
+    # só a estaca inclinada engastada
+    assert any("D-252" in a for a in bt.montar(b, car, rigido_6gl(b, car)).avisos)
     neg = Bloco("B1", b.contorno, 1.0, (Estaca("E0", 0, 0, 0.4, rigidez_axial=1e5, rigidez_rotacao=-5.0),), b.pilares)
     with pytest.raises(ValueError, match="≥ 0"):
         rigido_6gl(neg, car)

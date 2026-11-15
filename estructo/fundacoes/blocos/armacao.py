@@ -271,7 +271,8 @@ def armar(bloco: Bloco, nec: Necessidades, par: Parametros = Parametros()) -> Ar
         if f.direcao not in ("x", "y"):
             raise ForaDoDominio("tirante fora das direções x e y: detalhe automático não disponível (D-249)")
         em_x = f.direcao == "x"
-        sob = [e.diametro for e in bloco.estacas if abs((e.y if em_x else e.x) - f.posicao) < 1e-6]
+        sob = [e.largura((0.0, 1.0) if em_x else (1.0, 0.0)) for e in bloco.estacas      # φ, ou a largura da seção
+               if abs((e.y if em_x else e.x) - f.posicao) < 1e-6]                   # transversal à faixa (Q.5d2)
         larg = FAIXA_SOBRE_DIAMETRO * 100 * min(sob, default=0.0)
         phi, n = _faixa(f.as_cm2, larg, inf[f.direcao][0], par)
         pecas.append(Peca(f"faixa {f.direcao}", phi, n, None, (perna_inf, _cm(reto_x if em_x else reto_y), perna_inf),

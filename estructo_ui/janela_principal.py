@@ -6757,6 +6757,8 @@ class JanelaPrincipal(QMainWindow):
         if (guardado is None or guardado[0] is None or guardado[0] != self._assinatura_sapata(sapata)
                 or guardado[1].erro is not None):
             return None
+        if guardado[1].motor is not None:                  # Q.9g4: associada pelo motor do SapataCalc
+            return guardado[1].motor["envoltoria"]
         arm = {eixo: arr for eixo, (arr, _comb) in guardado[1].armadura.items() if arr is not None}
         return arm or None
 

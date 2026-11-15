@@ -1,0 +1,179 @@
+"""Q.9g4: a sapata lançada calculada pelo motor do SapataCalc (`fundacoes.sapatas.sapatacalc`, o núcleo de cálculo do
+SapataCalc 1.2.1 trazido sem a interface, com os testes de oráculo dele em tests/sapatacalc). Sem Qt; kN, m, kPa.
+
+Ordem do Eng. Rodrigo (15/11/2026): a sapata usa o motor de cálculo do SapataCalc, não um cálculo novo. Este módulo só
+traduz: monta o projeto do SapataCalc (`projeto`) a partir da sapata do modelo e das combinações, roda
+`analysis.analyze` e devolve a envoltória das armaduras no formato do detalhe (`aplicacoes.sapata`: `Malha`,
+`FaixaPilar`, `Estribos`), pela mesma regra do `armacao.envoltoria` do SapataCalc (em cada malha e em cada faixa, o
+arranjo de maior As das combinações de cálculo).
+
+Tradução (o sistema do SapataCalc é o local da sapata com a origem no centro da base, como o do `aplicacoes.do_modelo`):
+- base: B e L da caixa local; h = h1; trapezoidal (chanfrada) com h0 e a folga da sapata; cobrimento e γ do concreto
+  do modelo e dos critérios; Df (`profundidade`) e o γ do reaterro dos critérios;
+- pilares: o retângulo alinhado entra exato (largura × profundidade no centro); os demais pelo contorno poligonal (o
+  SapataCalc usa o retângulo equivalente na flexão e o contorno real na punção);
+- combinações: ELU → «De cálculo», característica → «Característica» (as demais não entram), com o fator do peso
+  próprio e o vento principal; esforços de cada pilar no sistema local, aplicados no topo da sapata (z = h1); pilar sem
+  esforço na combinação entra com zeros (o SapataCalc exige a linha);
+- solo: a tensão admissível da sapata (0 = não verificada); sem perfil de recalques nem parâmetros de capacidade
+  (as verificações geotécnicas do modelo continuam as de `cargas.verificar_sapata`);
+- materiais: fck e fyk da sapata (ou os do edifício), γc = 1,4 e γs = 1,15 (NBR 6118:2023, 12.4.1), Ø da malha,
+  estribos de punção e de cortante habilitados com Ø 8 (o padrão do SapataCalc); contato rígido (o modelo de placa
+  pede o perfil de recalques).
+"""
+from __future__ import annotations
+
+from estructo.fundacoes.sapatas.sapatacalc import analysis as an
+from estructo.fundacoes.sapatas.sapatacalc import project as pj
+from estructo.fundacoes.sapatas.sapatacalc import structure as st
+
+NATUREZA = {"ELU": "De cálculo", "característica": "Característica"}
+PHI_ESTRIBO = 8.0          # mm, o padrão do SapataCalc (`project.new_materials`)
+ESTADOS = {"Atende": True, "Não atende": False, "Não verificado": None}
+
+
+def _coluna(nome: str, secao, uc: float, vc: float) -> dict:
+    pts = [(round(x - uc, 9), round(y - vc, 9)) for x, y in secao]      # sem o ruído de 1e-15 das rotações
+    xs, ys = [p[0] for p in pts], [p[1] for p in pts]
+    x0, x1, y0, y1 = min(xs), max(xs), min(ys), max(ys)
+    caixa = len(pts) == 4 and all(min(abs(x - x0), abs(x - x1)) < 1e-9 and min(abs(y - y0), abs(y - y1)) < 1e-9
+                                  for x, y in pts)
+    xc, yc = (x0 + x1) / 2, (y0 + y1) / 2
+    xc, yc, bx, by = (round(v, 9) for v in (xc, yc, x1 - x0, y1 - y0))
+    base = dict(id=nome, x=xc, y=yc, angle=0.0, width=bx, depth=by, diameter=max(bx, by))
+    vertices = [[round(x - xc, 9), round(y - yc, 9)] for x, y in pts]
+    return dict(base, shape="Retangular" if caixa else "Poligonal", vertices=vertices)
+
+
+def projeto(edificio, pavimento_id: str, sapata, combinacoes, gama_c: float, gama_reaterro: float,
+            phi_mm: float) -> tuple[dict, dict]:
+    """(projeto do SapataCalc, {nome do pilar no projeto: id do pilar no modelo}). ValueError se a base não for
+    retangular nos eixos locais ou se o SapataCalc recusar os dados (`project.validate`)."""
+    from estructo.fundacoes.sapatas import cargas as sc
+    from estructo.fundacoes.sapatas import calculo as sk
+    from estructo.modelo import sapatas as sm
+    if not sm.retangular(sapata):
+        raise ValueError(f"a base da sapata {sapata.nome} não é um retângulo nos eixos locais")
+    u0, u1, v0, v1 = sm._caixa(sapata.contorno)
+    uc, vc = (u0 + u1) / 2, (v0 + v1) / 2
+    h1, h0 = float(sapata.altura), float(sapata.altura_borda)
+    trapezoidal = h0 < h1 - 1e-9
+    mat, cob = sk.materiais(edificio, sapata)
+    df = getattr(sapata, "profundidade", None)
+    footing = dict(B=round(u1 - u0, 9), L=round(v1 - v0, 9), h=h1, cover=float(cob), concrete_weight=float(gama_c),
+                   depth=None if df is None else float(df), shape="Trapezoidal" if trapezoidal else "Retangular",
+                   h0=h0 if trapezoidal else None,
+                   folga=float(getattr(sapata, "folga", 0.0) or 0.0) if trapezoidal else None)
+    if df is not None:
+        footing["backfill_gamma"] = float(gama_reaterro)
+    pilares, locais = sm.secoes_no_sistema_da_sapata(edificio, pavimento_id, sapata)
+    nomes = {}
+    colunas = []
+    for p, secao in zip(pilares, locais):
+        nome = p.nome if p.nome not in nomes else p.id
+        nomes[nome] = p.id
+        colunas.append(_coluna(nome, secao, uc, vc))
+    ids = {v: k for k, v in nomes.items()}
+    casos, acoes = [], []
+    for comb in combinacoes:
+        natureza = NATUREZA.get(comb.finalidade)
+        if natureza is None:
+            continue
+        casos.append(dict(id=comb.nome, nature=natureza, source="Combinação do modelo do Estructo",
+                          self_weight_factor=float(comb.fator_peso_proprio),
+                          wind_principal=bool(comb.vento_principal)))
+        locais_comb = {a.pilar: a.esforcos for a in sc.acoes_da_sapata(edificio, pavimento_id, sapata, comb.esforcos)}
+        for pid, nome in ids.items():
+            e = locais_comb.get(pid)
+            v = (0.0,) * 6 if e is None else (e.N, e.Vx, e.Vy, e.Mx, e.My, e.T)
+            acoes.append(dict(case=comb.nome, column=nome, z=h1,
+                              **{k: float(x) for k, x in zip(("N", "Hx", "Hy", "Mx", "My", "Mz"), v)}))
+    if not casos:
+        raise ValueError(f"{sapata.nome}: sem combinação ELU ou característica")
+    sigma = getattr(sapata, "tensao_admissivel", None)
+    p = dict(schema_version=pj.SCHEMA_VERSION, name=sapata.nome, author="", footing=footing, columns=colunas,
+             cases=casos, actions=acoes,
+             soil=dict(limit=float(sigma or 0.0), nature="Característica", mode="Admissível",
+                       source="Tensão admissível da sapata no modelo do Estructo" if sigma else ""),
+             rigid_contact=True,
+             materials=dict(fck=float(mat.fck), fyk=float(mat.fyk), gamma_c=1.4, gamma_s=1.15,
+                            bar_diameter=float(phi_mm), alpha_e=1.0, column_bar_diameter=None,
+                            transverse_reinforcement=True, stirrup_diameter=PHI_ESTRIBO),
+             settlement=None, plate=pj.new_plate(), bearing=None, info=pj.new_info(), boring=None, batch=None,
+             lever=None)
+    pj.validate(p)
+    return p, nomes
+
+
+def calcular(edificio, pavimento_id: str, sapata, combinacoes, gama_c: float, gama_reaterro: float,
+             phi_mm: float) -> tuple[dict, dict, dict]:
+    """(projeto, análise do SapataCalc, nomes) da sapata lançada."""
+    p, nomes = projeto(edificio, pavimento_id, sapata, combinacoes, gama_c, gama_reaterro, phi_mm)
+    return p, an.analyze(p), nomes
+
+
+def verificacoes_estruturais(analise: dict) -> list[tuple[str, str, str, bool | None, str, str]]:
+    """[(combinação, item, estado, atende, detalhe, fonte)] dos itens estruturais (`structure.ITENS_ESTRUTURAIS`) das
+    combinações de cálculo; «Não aplicável» fica de fora."""
+    saida = []
+    for r in analise.get("results") or []:
+        if r.get("nature") != "De cálculo":
+            continue
+        for c in r.get("checks") or []:
+            item = c.get("verificacao", "")
+            if item not in st.ITENS_ESTRUTURAIS or c.get("estado") not in ESTADOS:
+                continue
+            saida.append((r.get("case"), item, c["estado"], ESTADOS[c["estado"]], c.get("detalhe", ""),
+                          c.get("fonte", "")))
+        if r.get("error"):
+            saida.append((r.get("case"), "Cálculo", "Não verificado", None, str(r["error"]), ""))
+    return saida
+
+
+def envoltoria(projeto_: dict, analise: dict, nomes: dict) -> dict:
+    """{"malhas": {chave: Malha}, "faixas": {nome do pilar: FaixaPilar}, "estribos": Estribos | None, "combinacoes":
+    {chave: combinação que governa}} pela regra do `armacao.envoltoria` do SapataCalc."""
+    from estructo.aplicacoes import sapata as sp_ap
+    malhas, faixas, governa = {}, {}, {}
+    for r in analise.get("results") or []:
+        det = r.get("design")
+        if not det:
+            continue
+        for chave, a in (det.get("armaduras") or {}).items():
+            if not a.get("n"):
+                continue
+            if chave not in malhas or (a.get("As") or 0) > (malhas[chave].get("As") or 0):
+                malhas[chave] = a
+                governa[chave] = r.get("case")
+        trans = det.get("transversal") or "y"
+        for f in det.get("faixas") or []:
+            ar = f.get("arranjo")
+            if not ar or ar.get("na_malha") or not ar.get("n"):
+                continue
+            pid = f.get("pilar")
+            if pid not in faixas or (ar.get("As") or 0) > (faixas[pid][0].get("As") or 0):
+                faixas[pid] = (ar, trans)
+                governa[f"faixa_{pid}"] = r.get("case")
+
+    def _t(v):
+        return None if v is None else tuple(float(x) for x in v)
+    saida_m = {k: sp_ap.Malha(float(a["phi"]), int(a["n"]), float(a["s"]), _t(a.get("coordenadas")),
+                              _t(a.get("trecho")), _t(a.get("vao"))) for k, a in malhas.items()}
+    saida_f = {pid: sp_ap.FaixaPilar(eixo, float(a["phi"]), int(a["n"]), float(a["s"]))
+               for pid, (a, eixo) in faixas.items()}
+    estribos = None
+    if projeto_["materials"].get("transverse_reinforcement"):
+        pun, cor = [], []
+        for r in analise.get("results") or []:
+            det = r.get("design")
+            if not det:
+                continue
+            dem = det.get("demandas_transversais") or dict(puncao=det.get("armadura_puncao") or [],
+                                                           cortante=det.get("estribos") or [])
+            pun += [a for a in dem["puncao"] if a.get("n")]
+            cor += list(dem["cortante"])
+        m = st.malha_do_projeto(projeto_, pun, cor) if (pun or cor) else None
+        if m and m.get("pares"):
+            estribos = sp_ap.Estribos(float(m["phi"]), float(m["s"]),
+                                      tuple((x0, y0, x1, y1) for (x0, y0), (x1, y1), _h in m["pares"]))
+    return dict(malhas=saida_m, faixas=saida_f, estribos=estribos, combinacoes=governa)

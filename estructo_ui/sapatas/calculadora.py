@@ -230,7 +230,8 @@ class CalculadoraSapata(QWidget):
         r = self.resultado
         armadura = None
         if r is not None and r.erro is None:
-            armadura = {eixo: arr for eixo, (arr, _c) in r.armadura.items() if arr is not None} or None
+            armadura = (r.motor["envoltoria"] if r.motor is not None else      # Q.9g4: associada
+                        {eixo: arr for eixo, (arr, _c) in r.armadura.items() if arr is not None} or None)
         try:
             doc = sd.novo(dm.dados_da_sapata(ed, pav_id, sapata, dados_iniciais(), armadura=armadura))
         except (ValueError, KeyError, IndexError, ZeroDivisionError) as erro:

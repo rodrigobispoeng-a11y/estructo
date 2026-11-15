@@ -7,7 +7,12 @@ Regra (PLANEJAMENTO 11.3 e D-345, adotada pela regra de não parar; D-391):
 - detalhe «Editada», «Necessita verificação» ou «Verificada»: NÃO é sobrescrito; se o cálculo mudou (os dados da
   aplicação que geraram o detalhe não são os de agora), fica marcado `desatualizado` (sai a marca quando o cálculo
   voltar a dar o mesmo); a edição do desenho sozinha não marca;
-- detalhe gerado cujo elemento sumiu do modelo: fica, com aviso (apagar é do usuário).
+- detalhe gerado cujo elemento sumiu do modelo: fica, com aviso (apagar é do usuário);
+- grupo de iguais que se dividiu («B1=B3» → «B1» e «B3»): o detalhe antigo sai, com as vistas dele (Eng. Rodrigo,
+  15/11/2026, D-391);
+- detalhe «Gerada» refeito numa folha já emitida: a janela pede confirmação; confirmado, a folha passa a «Atualizar»;
+  recusado, o detalhe fica e ganha a marca (`sem_refazer`);
+- «Refazer pelo cálculo» (`refazer_pelo_calculo`) volta o detalhe marcado ao cálculo de agora, «Gerada».
 
 O detalhe é reconhecido por (tipo, aplicação, pavimento, nome): o nome do detalhe é o dos elementos iguais («P1=P4»),
 então elementos que passam a ser iguais ou deixam de ser viram detalhes novos e o antigo fica com o aviso.
@@ -39,6 +44,9 @@ class Resultado:
     iguais: list = field(default_factory=list)
     desatualizados: list = field(default_factory=list)   # editados ou verificados que o cálculo daria diferente
     sem_elemento: list = field(default_factory=list)     # gerados antes, sem correspondente agora
+    divididos: list = field(default_factory=list)        # grupos que se dividiram: o detalhe antigo sai (D-391)
+    # refeitos que estão em folha já emitida: {id: nome}; a janela pede confirmação (D-391)
+    refeitos_emitidos: dict = field(default_factory=dict)
     avisos: list = field(default_factory=list)
 
     def resumo(self) -> str:
@@ -46,6 +54,9 @@ class Resultado:
         if self.desatualizados:
             partes.append(f"{len(self.desatualizados)} editado(s) ou verificado(s) desatualizado(s), não sobrescrito(s): "
                           + ", ".join(self.desatualizados))
+        if self.divididos:
+            partes.append(f"{len(self.divididos)} grupo(s) dividido(s), detalhe antigo apagado: "
+                          + ", ".join(self.divididos))
         if self.sem_elemento:
             partes.append(f"{len(self.sem_elemento)} sem elemento no modelo: " + ", ".join(self.sem_elemento))
         if self.avisos:
@@ -211,17 +222,89 @@ def detalhar(projeto, edificio, tipos=TIPOS, docs=None, avisos=None) -> Resultad
                 setattr(depois, c, copy.deepcopy(getattr(novo, c)))
             depois.desatualizado = False
             res.refeitos.append(atual.nome)
+            if vf.folhas_emitidas_com(edificio, atual.id):
+                res.refeitos_emitidos[atual.id] = atual.nome
         else:
             depois.desatualizado = atual.verificacao != vf.GERADA and not mesmo_calculo(atual, novo)
             (res.desatualizados if depois.desatualizado else res.iguais).append(atual.nome)
         if depois != atual:
             alterados.append(cm.Entrada(atual.id, "DocumentoDesenho", "", antes=copy.deepcopy(atual), depois=depois))
     pedidos = set().union(*(DETALHES_DO_TIPO[t] for t in tipos))
+    apagados = []
     for k, d in existentes.items():
         if k not in vistos and (k[0], k[1]) in pedidos:
-            res.sem_elemento.append(d.nome)
-    res.diferenca = cm.Diferenca("Detalhar elementos", edificio.id, criados=tuple(criados), alterados=tuple(alterados))
+            if _dividido(k, docs):
+                res.divididos.append(d.nome)
+                apagados += _entradas_apagar(edificio, d)
+            else:
+                res.sem_elemento.append(d.nome)
+    res.diferenca = cm.Diferenca("Detalhar elementos", edificio.id, criados=tuple(criados), alterados=tuple(alterados),
+                                 apagados=tuple(apagados))
     return res
+
+
+def _dividido(k, docs) -> bool:
+    """O detalhe «B1=B3» cujos elementos agora saem em outros detalhes do mesmo tipo e lugar (D-391: o antigo sai)."""
+    nomes = k[3].split("=")
+    if len(nomes) < 2:
+        return False
+    agora = {n for d in docs if chave(d)[:3] == k[:3] for n in d.nome.split("=")}
+    return set(nomes) <= agora
+
+
+def _entradas_apagar(edificio, doc) -> list:
+    """O documento e as vistas dele nas folhas (a folha emitida passa a «Atualizar» pela invalidação)."""
+    entradas = [cm.Entrada(v.id, "VistaFolha", "", k, v) for k, v in enumerate(edificio.vistas_folha)
+                if v.documento_id == doc.id]
+    k = next(i for i, d in enumerate(edificio.documentos) if d.id == doc.id)
+    return entradas + [cm.Entrada(doc.id, "DocumentoDesenho", "", k, doc)]
+
+
+def sem_refazer(res: Resultado, ids) -> Resultado:
+    """O resultado sem refazer os detalhes `ids` (o engenheiro recusou refazer na folha emitida): eles ficam como estão,
+    com a marca ⚠ (o cálculo mudou)."""
+    ids = set(ids)
+    alterados = []
+    for e in res.diferenca.alterados:
+        if e.id in ids:
+            depois = copy.deepcopy(e.antes)
+            depois.desatualizado = True
+            if depois != e.antes:
+                alterados.append(cm.Entrada(e.id, e.tipo, e.pavimento_id, antes=e.antes, depois=depois))
+        else:
+            alterados.append(e)
+    nomes = {res.refeitos_emitidos[i] for i in ids if i in res.refeitos_emitidos}
+    novo = copy.copy(res)
+    novo.refeitos = [n for n in res.refeitos if n not in nomes]
+    novo.desatualizados = res.desatualizados + sorted(nomes)
+    novo.refeitos_emitidos = {i: n for i, n in res.refeitos_emitidos.items() if i not in ids}
+    d = res.diferenca
+    novo.diferenca = cm.Diferenca(d.descricao, d.edificio_id, criados=d.criados, alterados=tuple(alterados),
+                                  apagados=d.apagados)
+    return novo
+
+
+def refazer_pelo_calculo(projeto, edificio, documento_id: str) -> cm.Diferenca:
+    """«Refazer pelo cálculo» (D-391): o detalhe volta a ser o do cálculo de agora, «Gerada», sem a marca; a edição
+    feita nele se perde (a janela confirma antes)."""
+    doc = next((d for d in edificio.documentos if d.id == documento_id), None)
+    if doc is None or not _da_aplicacao(doc):
+        raise cm.ComandoRecusado("o detalhe não é de uma aplicação do Detalhar elementos")
+    tipos = [t for t, kinds in DETALHES_DO_TIPO.items() if chave(doc)[:2] in kinds]
+    if not tipos:
+        raise cm.ComandoRecusado(f"{doc.nome}: tipo de detalhe que o Detalhar elementos não refaz")
+    docs, _ = gerar(projeto, edificio, tipos)
+    novo = next((d for d in docs if chave(d) == chave(doc)), None)
+    if novo is None:
+        raise cm.ComandoRecusado(f"{doc.nome}: o cálculo de agora não gera este detalhe (elemento apagado ou grupo "
+                                 "de iguais mudou); use Detalhar elementos")
+    depois = copy.deepcopy(doc)
+    for c in CAMPOS_DO_DESENHO:
+        setattr(depois, c, copy.deepcopy(getattr(novo, c)))
+    depois.verificacao, depois.desatualizado = vf.GERADA, False
+    return cm.Diferenca(f"Refazer {doc.nome} pelo cálculo", edificio.id,
+                        alterados=(cm.Entrada(doc.id, "DocumentoDesenho", "", antes=copy.deepcopy(doc),
+                                              depois=depois),))
 
 
 def _da_aplicacao(doc) -> bool:

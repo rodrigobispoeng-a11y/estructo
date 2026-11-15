@@ -149,7 +149,8 @@ def esforcos(secao: SecaoConcreto, plano: PlanoDeformacao) -> Esforcos:
 
 def resultantes(secao: SecaoConcreto, plano: PlanoDeformacao) -> tuple[float, float, float]:
     """(N, Mx, My) de `esforcos` sem a tangente: as mesmas contas da tensão no concreto e nas barras, só sem a
-    integral da tangente, que o ELU (curvas e aproveitamentos) não usa (desempenho do dimensionamento do modelo)."""
+    integral da tangente, que o ELU (curvas e aproveitamentos) não usa (desempenho do dimensionamento do modelo).
+    Com aços diferentes a ordem das somas muda e os valores podem diferir de `esforcos` no arredondamento (~1e-16 relativo)."""
     conc = secao.concreto
     i_sig = _integrais_concreto(secao, plano, _Funcao(conc.tensao, float(conc.n).is_integer()), conc.quebras(), grau=1)
     n, mx, my = i_sig[0, 0], i_sig[0, 1], i_sig[1, 0]

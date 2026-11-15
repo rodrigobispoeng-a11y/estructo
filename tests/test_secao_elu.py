@@ -243,3 +243,11 @@ def test_resultantes_sem_tangente_a_mao_e_iguais_a_esforcos():
     for p in (PlanoDeformacao(0.6e-3, 4e-3, -2e-3), PlanoDeformacao(-1e-3, 12e-3, 0.0), PlanoDeformacao(1e-3, -3e-3, 9e-3)):
         r, e = resultantes(s, p), esforcos(s, p)
         assert r == pytest.approx((e.n, e.mx, e.my), rel=1e-12, abs=1e-9)
+    # C70 (n fracionário) com CA-50 e CA-60 juntos e sem descontar o concreto nas barras: só a ordem das somas muda
+    from estructo.concreto.secao.materiais import Aco
+    s2 = SecaoConcreto.retangular(Concreto(70), B, H, [Barra(x, y, 16.0, aco=Aco(fyk=500.0 if y < 0 else 600.0))
+                                                       for x in (-0.06, 0.06) for y in (-YB, YB)])
+    s2.descontar_concreto_nas_barras = False
+    for p in (PlanoDeformacao(0.6e-3, 4e-3, -2e-3), PlanoDeformacao(1e-3, -3e-3, 9e-3)):
+        r, e = resultantes(s2, p), esforcos(s2, p)
+        assert r == pytest.approx((e.n, e.mx, e.my), rel=1e-12, abs=1e-9)

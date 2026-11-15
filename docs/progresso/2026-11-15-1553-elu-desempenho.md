@@ -6,7 +6,7 @@
   calculada. `esforcos` fica igual para quem precisa da tangente (equilíbrio, momento-curvatura).
 - Resultado: no P1 do edifício-modelo (dois primeiros lances, comparação na mesma máquina, duas rodadas)
   o dimensionamento caiu de cerca de 54 s para cerca de 25 s por lance (2,2×), com arranjo e aproveitamentos
-  idênticos até o último dígito.
+  idênticos até o último dígito (com aços diferentes, a ordem das somas pode mudar o arredondamento, ~1e-16 relativo).
 - Teste: `test_resultantes_sem_tangente_a_mao_e_iguais_a_esforcos` (compressão uniforme à mão e igualdade com
   `esforcos` em três planos inclinados). Testes de seção, ELU, pilar, oblíqua e curvatura verdes.
 - Pendências: o modelo inteiro ainda leva cerca de 1 h; próximos passos são guardar extremos e escala da

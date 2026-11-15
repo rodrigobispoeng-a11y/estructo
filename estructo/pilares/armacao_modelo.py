@@ -3,8 +3,8 @@ com as regras do U.13a (`armacao.armar_pilar`). Sem Qt; m, kN, mm nas bitolas.
 
 - lances do pilar na ordem das cotas (de baixo para cima), com as cotas da base e do topo dos `EsforcoPilar` de ELU
   de cada lance (as mesmas do dimensionamento; com o pavimento tipo, uma ocorrência "planta#n" por lance);
-- nível do lance: o nome do pavimento cuja cota é a do topo do lance (o do título da prancha, "Lances i - j");
-  sem pavimento nessa cota, o id do lance;
+- nível do lance: o nome da ocorrência de pavimento (`Edificio.instancias`, "Tipo 2" no tipo) cuja cota é a do topo
+  do lance (o do título da prancha, "Lances i - j"); sem ocorrência nessa cota, o id do lance;
 - de cada `ResultadoPilar`: a seção b × h do lance, o arranjo (n barras de bitola única) e o estribo adotado
   (`transversal.EstriboLance`: φt e s). Seção b × h e cobrimento da ocorrência do lance (`pavimento_tipo.ler`, com
   as exceções dela, como o dimensionamento); cobrimento diferente entre lances fica recusado. Aço do estribo:
@@ -18,8 +18,8 @@ com as regras do U.13a (`armacao.armar_pilar`). Sem Qt; m, kN, mm nas bitolas.
   torção (parte das longitudinais é a Asl de torção, tracionada na treliça: 17.5.1.6 e 17.7.1.2) e lance de
   pilar-parede com as faixas da 15.9.3 (os momentos localizados das faixas não estão nas seções verificadas) contam
   como tracionados (CONSERVADOR);
-- fck da armação: o menor dos lances (o traspasse cresce com o fck menor: CONSERVADOR); cobrimento do pilar
-  (`dimensionamento.cobrimento_do_pilar`).
+- fck da armação: o menor dos lances (o traspasse cresce com o fck menor: CONSERVADOR); cobrimento da ocorrência de cada
+  lance (`dimensionamento.cobrimento_do_pilar`), o mesmo em todos.
 Ficam recusados (`ArmacaoNaoCoberta`, com o motivo): lance sem dimensionamento (a exceção dele), forma que não é
 retangular, bitolas mistas nos cantos, lances que não se encadeiam (lance do meio sem esforços) e mudança de seção
 entre lances (U.13e).

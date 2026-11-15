@@ -30,6 +30,7 @@ import shiboken6
 
 import estructo
 from estructo import funcionalidades as fn
+from estructo import versao as versao_programa
 from estructo.modelo import ERRO, Projeto, validar
 from estructo.modelo import arquivo as arquivo_projeto
 from estructo.modelo import arquivo_provisorio
@@ -170,6 +171,8 @@ PREFIXO_DESENHO = {"Texto": "T", "Nível": "N", "Inclinação": "I", "Nota": "NT
                    "Chamada": "TC", "Tag": "TG", "Hachura": "HC", "Detalhe": "DT", **{t: "CT" for t in ("Cota linear", "Cota alinhada", "Cota angular",
                                                                       "Cota de arco", "Cota de raio",
                                                                       "Cota de diâmetro")}}
+# P.16a: «Dados da fundação» e «Alterar fundação» abrem a janela do lançamento destes, preenchida
+FUNDACOES_EDITAVEIS = ("BlocoEstacas", "Sapata", "VigaAlavanca")
 # PLA-50: comandos que o botão direito ou o Enter repetem (os de lançamento e edição na planta)
 REPETIVEIS = frozenset({*OPCOES_DO_COMANDO, "lajes.bordo", "lajes.escada", "geotecnia.muro_arrimo", "modelagem.abertura", "vigas.apoios", "editar.mover", "editar.copiar",
                         "editar.espelhar", "editar.rodar", "editar.escalar", "editar.estender", "desenho.linha", *(f"desenho.{c}" for c in FORMAS_DESENHO),
@@ -250,6 +253,11 @@ class BarraTopo(QWidget):
         self.titulo.setObjectName("tituloObra")
         self.titulo.setSizePolicy(QSizePolicy.Policy.Fixed, QSizePolicy.Policy.Preferred)   # o nome da obra não encolhe
         linha.addWidget(self.titulo)
+        # versão do programa (14/11/2026): clique abre Arquivo › Sobre; depois de uma atualização mostra "novidades"
+        self.versao = QToolButton()
+        self.versao.setObjectName("botaoVersao")
+        self.versao.setAutoRaise(True)
+        linha.addWidget(self.versao)
         separador = QLabel("|")
         separador.setObjectName("ambiente")
         linha.addWidget(separador)
@@ -485,6 +493,7 @@ class JanelaPrincipal(QMainWindow):
         self._aplicar_perfil_de_area()
         self._configurar_recuperacao()
         self._avisar_recuperacao()
+        self._avisar_atualizacao()
 
     # --- construção -------------------------------------------------------------------
     def _dock(self, titulo: str, nome: str, conteudo: QWidget, area) -> QDockWidget:
@@ -595,6 +604,7 @@ class JanelaPrincipal(QMainWindow):
         self.itens.itemEscolhido.connect(self.vista_principal.mostrar)
         self.itens.itemAberto.connect(self.abrir_editor)
         self.itens.verificarPedido.connect(lambda alvo: self.verificar_detalhe(alvo.ref))
+        self.itens.refazerPedido.connect(lambda alvo: self.refazer_detalhe_pelo_calculo(alvo.ref))   # P.15b
         self.itens.memorialPedido.connect(lambda alvos: self.memorial_detalhado([a.ref for a in alvos]))
         self.itens.pastaEscolhida.connect(self.selecionar_na_arvore)
         return self.itens
@@ -5551,12 +5561,47 @@ class JanelaPrincipal(QMainWindow):
         except ValueError as erro:
             self.statusBar().showMessage(f"Detalhar elementos: {erro}", 8000)
             return None
+        if res.refeitos_emitidos:                 # P.15b (D-391): refazer em folha emitida pede confirmação
+            nomes = ", ".join(res.refeitos_emitidos.values())
+            if not self.confirmar_detalhar(f"O cálculo mudou {nomes}, que já está(ão) em folha emitida. Refazer? A "
+                                           "folha passa a «Atualizar detalhamento». Não: o detalhe fica como está, "
+                                           "marcado ⚠."):
+                res = dtl.sem_refazer(res, list(res.refeitos_emitidos))
         if not res.diferenca.vazia and not self._executar_dominio(res.diferenca):
             return None
         self.statusBar().showMessage(f"Detalhar elementos: {res.resumo()}", 15000)
         self.atualizar_pasta()
         self.redesenhar_folhas()
         return res
+
+    def confirmar_detalhar(self, texto: str) -> bool:
+        return QMessageBox.question(self, "Detalhar elementos", texto) == QMessageBox.StandardButton.Yes
+
+    def refazer_detalhe_pelo_calculo(self, documento_id: str) -> bool:
+        """P.15b (D-391): o detalhe volta ao cálculo de agora («Gerada», sem a marca); a edição se perde, por isso
+        confirma; em folha emitida, a folha passa a «Atualizar detalhamento»."""
+        from estructo.aplicacoes import detalhar as dtl
+        from estructo.desenho import verificacao as vf
+        from estructo.modelo import comandos as cm
+        e = next((x for x in (self.projeto.edificios if self.projeto else [])
+                  if any(d.id == documento_id for d in x.documentos)), None)
+        if e is None:
+            return False
+        doc = next(d for d in e.documentos if d.id == documento_id)
+        try:
+            dif = dtl.refazer_pelo_calculo(self.projeto, e, documento_id)
+        except cm.ComandoRecusado as recusa:
+            self.statusBar().showMessage(f"Refazer pelo cálculo: {recusa}", 8000)
+            return False
+        texto = f"Refazer {doc.nome} pelo cálculo de agora? A edição feita no detalhe se perde."
+        if vf.folhas_emitidas_com(e, documento_id):
+            texto += " Ele está em folha emitida: a folha passa a «Atualizar detalhamento»."
+        if not self.confirmar_detalhar(texto) or not self._executar_dominio(dif):
+            return False
+        self.statusBar().showMessage(f"{doc.nome} refeito pelo cálculo", 5000)
+        self.atualizar_pasta()
+        self.redesenhar_folhas()
+        return True
 
     def abrir_documento_do_projeto(self, edificio, documento_id: str):
         """P.7c: duplo clique numa vista da folha abre o documento numa janela do editor gráfico; OK grava a edição
@@ -5912,6 +5957,49 @@ class JanelaPrincipal(QMainWindow):
         self.registro.executar(id_comando)
 
     # --- configurações e recuperação (D.1) -------------------------------------------------
+    def abrir_sobre(self, desde: str = "") -> None:
+        """Arquivo › Sobre o Estructo: versão e novidades (14/11/2026)."""
+        from estructo_ui.janelas.sobre import JanelaSobre
+        novidades = versao_programa.novidades(desde=desde) if desde else None
+        self.janela_sobre = JanelaSobre(self, novidades=novidades, desde=desde)
+        self.janela_sobre.open()
+
+    def _clicar_versao(self) -> None:
+        """Botão da versão na barra superior: abre o Sobre (com as novidades desde a versão anterior, depois de uma
+        atualização) e volta a mostrar só o número."""
+        desde, self._versao_anterior = getattr(self, "_versao_anterior", ""), ""
+        self.abrir_sobre(desde)
+        self._mostrar_versao_na_barra()
+
+    def _avisar_atualizacao(self) -> None:
+        """Na primeira abertura depois de uma atualização, a lista de comandos e a barra de estado dizem de que
+        versão para qual o programa foi e quantas atualizações entraram (Arquivo › Sobre mostra quais)."""
+        atual = versao_programa.atual().numero
+        anterior = str(self.configuracoes.value("versao/ultima_aberta", "") or "")
+        self._versao_anterior = ""
+        if versao_programa.chave(atual) is None:
+            self._mostrar_versao_na_barra()
+            return                        # sem contagem (sem git ou clone raso): nada a comparar nem guardar
+        self.configuracoes.setValue("versao/ultima_aberta", atual)
+        self._versao_anterior = anterior if versao_programa.mais_nova(atual, anterior) else ""
+        if self._versao_anterior:
+            n = versao_programa.chave(atual)[2] - versao_programa.chave(anterior)[2]
+            texto = (f"Estructo atualizado: {anterior} → {atual} ({n} atualizaç{'ão' if n == 1 else 'ões'}). "
+                     "Arquivo › Sobre o Estructo mostra as novidades.")
+            self.lista_comandos.addItem(texto)
+        self._mostrar_versao_na_barra()
+
+    def _mostrar_versao_na_barra(self) -> None:
+        botao = self.barra_topo.versao
+        atual = versao_programa.atual().numero
+        novidade = bool(getattr(self, "_versao_anterior", ""))
+        botao.setText(f"{atual} • novidades" if novidade else atual)
+        botao.setToolTip(f"Atualizado de {self._versao_anterior} para {atual}: clique para ver o que mudou"
+                         if novidade else f"Estructo {atual}: versão e novidades")
+        botao.setProperty("novidade", novidade)
+        botao.style().unpolish(botao)
+        botao.style().polish(botao)
+
     def abrir_configuracoes(self) -> None:
         janela = JanelaConfiguracoes(self.preferencias, self.registro, self)
         if janela.exec():
@@ -6212,10 +6300,17 @@ class JanelaPrincipal(QMainWindow):
                 if resposta != QMessageBox.StandardButton.Yes:
                     return False
                 aberto = arquivo_projeto.abrir_detalhado(caminho, confirmar_migracao=True)
+        except arquivo_projeto.ArquivoMaisNovo as erro:     # 14/11/2026: programa mais antigo que o arquivo
+            QMessageBox.warning(self, "Projeto de uma versão mais nova", f"{caminho}\n\n{erro}")
+            return False
         except (OSError, sqlite3.Error, arquivo_provisorio.ArquivoInvalido) as erro:
             QMessageBox.critical(self, "Não foi possível abrir", f"{caminho}\n\n{erro}")
             return False
         projeto = aberto.projeto
+        este = versao_programa.atual().numero
+        if versao_programa.mais_nova(aberto.versao_programa, este):
+            self.lista_comandos.addItem(f"Projeto salvo pelo Estructo {aberto.versao_programa}, mais novo que este "
+                                        f"({este}). Atualize o Estructo pelo atalho para ver as novidades.")
         from estructo.modelo import completar_criterios_dos_edificios
         criados = completar_criterios_dos_edificios(projeto)   # projetos anteriores a 07/11/2026
         # JSON provisório: importado com os mesmos IDs; o primeiro Salvar pede o nome do .estr
@@ -6907,6 +7002,8 @@ class JanelaPrincipal(QMainWindow):
         r.definir_acao("calculadora.secao_obliqua", self.abrir_secao_obliqua)          # U.12f1
         self.ribbon.criteriosPedidos.connect(self.editar_criterios)
         r.definir_acao("programa.configuracoes", self.abrir_configuracoes)
+        r.definir_acao("programa.sobre", self.abrir_sobre)
+        self.barra_topo.versao.clicked.connect(self._clicar_versao)
         r.definir_acao("programa.camadas", self.editar_camadas)
         r.definir_acao("projeto.tabela_cargas", self.editar_tabela_cargas)
         r.definir_acao("lajes.carregamentos", self.editar_cargas_do_elemento)
@@ -7022,6 +7119,25 @@ class JanelaPrincipal(QMainWindow):
         r.definir_acao("vigas.dados", lambda: self.dados_do_lancamento("modelagem.viga"))
         r.definir_acao("lajes.dados", lambda: self.dados_do_lancamento("modelagem.laje"))
         r.definir_acao("colocar.viga.entre_pilares", self.iniciar_viga_entre_pilares)       # 18h38
+        # P.16a: os modos da aba «Colocar» e os comandos do modelador que já tinham o motor
+        r.definir_acao("colocar.pilar.ponto", lambda: self.iniciar_comando("modelagem.pilar"))
+        r.definir_acao("colocar.viga.linha", lambda: self.iniciar_comando("modelagem.viga"))
+        r.definir_acao("colocar.viga.cadeia", self.colocar_viga_em_cadeia)                  # P.16b
+        r.definir_acao("vigas.inserir_face_inferior", lambda: self.colocar_viga_alinhada("inferior"))
+        r.definir_acao("vigas.inserir_face_superior", lambda: self.colocar_viga_alinhada("superior"))
+        r.definir_acao("pilares.ponto_insercao", lambda: self.modificar_insercao_pilar("F2"))
+        r.definir_acao("pilares.rotacionar", lambda: self.modificar_insercao_pilar("F4"))
+        r.definir_acao("colocar.laje.contorno", lambda: self.colocar_laje("contorno"))
+        r.definir_acao("colocar.laje.ponto_interno", lambda: self.colocar_laje("ponto"))
+        r.definir_acao("colocar.laje.retangulo", lambda: self.colocar_laje("retangulo"))
+        r.definir_acao("pilares.editar", lambda: self.editar_selecionado(("Pilar",), "Editar pilar"))
+        r.definir_acao("vigas.editar", lambda: self.editar_selecionado(("Viga",), "Editar viga"))
+        r.definir_acao("lajes.editar", lambda: self.editar_selecionado(("Laje",), "Editar laje"))
+        for ident, rotulo in (("fundacoes.dados", "Dados da fundação"), ("fundacoes.alterar", "Alterar fundação")):
+            r.definir_acao(ident, lambda rotulo=rotulo: self.editar_selecionado(FUNDACOES_EDITAVEIS, rotulo))
+        r.definir_acao("lajes.aberturas", self.iniciar_abertura)
+        r.definir_acao("ver.distancia", self.medir_distancia)
+        r.definir_acao("ver.vista3d", self.mostrar_vista3d)
         r.definir_acao("modelagem.numeracao", lambda: self._mostrar_menu(self.menu_renumerar(), "modelagem.numeracao"))
         r.definir_acao(COMANDO_MODIFICAR, self.barra_opcoes.cancelar)
         r.definir_acao("ver.minimizar_ribbon", lambda: self.minimizar_ribbon())   # D.2R
@@ -7071,7 +7187,8 @@ class JanelaPrincipal(QMainWindow):
                 botao.setToolTip(f"{botao.text()} ({r.atalho(id_)})")
         self.menu_arquivo = QMenu("Arquivo", self)
         self.menu_arquivo.setObjectName("menuArquivo")
-        for id_ in ("projeto.novo", "projeto.abrir", "projeto.salvar", None, "programa.configuracoes"):
+        for id_ in ("projeto.novo", "projeto.abrir", "projeto.salvar", None, "programa.configuracoes", None,
+                    "programa.sobre"):
             if id_ is None:
                 self.menu_arquivo.addSeparator()
             else:
@@ -7318,8 +7435,77 @@ class JanelaPrincipal(QMainWindow):
         self.statusBar().showMessage(f"{rotulo}: confira as opções e clique na planta (Esc cancela)", 5000)
         self._ultimo_comando = id_comando
         if id_comando in ("modelagem.pilar", "modelagem.viga", "modelagem.laje"):   # J.2: a planta passa a lançar
+            modo_laje, self._modo_laje = getattr(self, "_modo_laje", "auto"), "auto"     # P.16a: aba «Colocar laje»
+            modo_viga, self._modo_viga = getattr(self, "_modo_viga", "linha"), "linha"   # P.16b: «Em cadeia»
             for planta in self._plantas():
-                planta.iniciar_lancamento({"modelagem.pilar": "Pilar", "modelagem.viga": "Viga"}.get(id_comando, "Laje"))
+                planta.iniciar_lancamento({"modelagem.pilar": "Pilar", "modelagem.viga": "Viga"}.get(id_comando, "Laje"),
+                                          modo_laje, modo_viga)
+
+    def colocar_laje(self, modo: str) -> None:
+        """P.16a: os modos da aba «Colocar laje»: Contorno (todo clique é vértice; Enter fecha), Ponto interno (o clique
+        no vazio entre as vigas) e Retângulo (dois cantos opostos). Depois, o título segue o cursor como antes."""
+        self._modo_laje = modo
+        self.iniciar_comando("modelagem.laje")
+        self._modo_laje = "auto"
+        self._ultimo_comando = {"contorno": "colocar.laje.contorno", "ponto": "colocar.laje.ponto_interno",
+                                "retangulo": "colocar.laje.retangulo"}[modo]     # repetir volta ao mesmo modo
+        dica = {"contorno": "clique os vértices do contorno e tecle Enter",
+                "ponto": "clique dentro do vazio entre as vigas e tecle Enter",
+                "retangulo": "clique dois cantos opostos"}[modo]
+        self.statusBar().showMessage(f"Laje: {dica}; depois clique onde fica o título (Esc cancela)", 6000)
+
+    def colocar_viga_em_cadeia(self) -> None:
+        """P.16b: «Colocar viga › Em cadeia»: cada clique fecha uma viga reta e o fim dela é o início da próxima (vigas
+        separadas, não uma viga contínua poligonal); Enter ou Esc encerram a cadeia."""
+        self._modo_viga = "cadeia"
+        self.iniciar_comando("modelagem.viga")
+        self._modo_viga = "linha"
+        self._ultimo_comando = "colocar.viga.cadeia"
+        self.statusBar().showMessage("Viga em cadeia: cada clique fecha uma viga e começa a próxima (Esc encerra)", 6000)
+
+    def colocar_viga_alinhada(self, referencia: str) -> None:
+        """P.16b: Vigas › Alinhada pela face inferior ou superior: o lançamento da viga com a referência já na face
+        (a mesma do F2 na barra de opções)."""
+        self.iniciar_comando("modelagem.viga")
+        campo = self.barra_opcoes.campos.get("referencia") if self.barra_opcoes.comando == "modelagem.viga" else None
+        if campo is None:
+            return
+        campo.definir_valor(referencia)
+        self._ultimo_comando = f"vigas.inserir_face_{referencia}"
+        for planta in self._plantas():
+            planta._atualizar_marcador()
+
+    def modificar_insercao_pilar(self, tecla: str) -> bool:
+        """P.16b: Pilares › Ponto de inserção (F2) e Ângulo de inserção (F4): no lançamento do pilar, o mesmo que a
+        tecla; fora dele, as propriedades do pilar selecionado (onde ficam o ângulo e a inserção)."""
+        if self.barra_opcoes.comando == "modelagem.pilar":
+            self._tecla_lancamento(tecla)
+            return True
+        return self.editar_selecionado(("Pilar",), "Ponto de inserção" if tecla == "F2" else "Ângulo de inserção")
+
+    def editar_selecionado(self, tipos: tuple[str, ...], rotulo: str) -> bool:
+        """P.16a: Editar pilar, viga ou laje e Dados da fundação: a janela do elemento selecionado, a mesma dos dois
+        cliques (propriedades; bloco, sapata e viga alavanca na janela do lançamento, preenchida)."""
+        e = self._edificio_de_trabalho()
+        alvo = next((i for i in sorted(self._selecao_3d) if i and e is not None and self._tipo_do_id(e, i) in tipos),
+                    None)
+        if alvo is None:
+            self.statusBar().showMessage(f"{rotulo}: selecione o elemento na planta ou no 3D antes", 5000)
+            return False
+        self._dois_cliques_no_elemento(alvo)
+        return True
+
+    def mostrar_vista3d(self) -> None:
+        """P.16a: Ver › Vista 3D: o modelador aberto passa a mostrar a planta e o 3D lado a lado (o arranjo que já tem
+        3D fica); sem modelador aberto, o 3D numa janela."""
+        from estructo.vistas import ARRANJOS_MODELADOR
+        modelador = any(isinstance(self.abas_centrais.widget(i), EditorEmConstrucao)
+                        and self.abas_centrais.widget(i).alvo.modelador for i in range(1, self.abas_centrais.count()))
+        if not modelador:
+            self.abrir_vista3d_em_janela()
+            return
+        if "3D" not in self.arranjo_modelador():
+            self.definir_arranjo(ARRANJOS_MODELADOR[1])
 
     def abrir_janela_insercao(self, janela) -> bool:
         """Gancho para os testes: a janela de inserção (MOD-17); True se aceita."""

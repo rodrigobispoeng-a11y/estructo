@@ -185,6 +185,8 @@ def exportar(doc: dd.DocumentoDesenho, caminho=None, unidade: str = "cm", tabela
                 if a.cor:                        # cor própria da hachura (#RRGGBB); vazia = a da camada
                     h.rgb = tuple(int(a.cor[i:i + 2], 16) for i in (1, 3, 5))
                 h.paths.add_polyline_path([pt(q) for q in a.pontos], is_closed=True)
+                if a.padrao_hachura == "Terra":   # Q.9g2: EARTH a 45°, 0,5 mm de papel × escala (a do FundaCalc)
+                    h.set_pattern_fill("EARTH", scale=0.0005 * doc.escala * k, angle=45.0)
                 novas.append(h)
             else:
                 novas.append(msp.add_point(pt(a.pontos[0]) if a.pontos else (0.0, 0.0), dxfattribs=atrib))

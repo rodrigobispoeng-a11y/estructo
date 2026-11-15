@@ -220,6 +220,9 @@ def importar(origem, nome: str, categoria: str, escala: int = dt.ESCALA_PADRAO,
             if not no_plano(e):
                 continue
             solida = bool(e.dxf.solid_fill)
+            # Q.9g2: o EARTH (solo do detalhe da estaca do FundaCalc) fica Terra; os outros padrões, Diagonal
+            padrao = "Sólida" if solida else ("Terra" if str(e.dxf.get("pattern_name", "")).upper() == "EARTH"
+                                              else "Diagonal")
             entrou = sem_area = False
             for caminho in e.paths:
                 vertices = None
@@ -228,12 +231,18 @@ def importar(origem, nome: str, categoria: str, escala: int = dt.ESCALA_PADRAO,
                         vertices = list(caminho.vertices)
                 elif caminho.edges and all(type(a).__name__ == "LineEdge" for a in caminho.edges):
                     vertices = [(a.start[0], a.start[1]) for a in caminho.edges]   # arestas retas
+                elif (len(caminho.edges) == 1 and type(caminho.edges[0]).__name__ == "ArcEdge"
+                      and abs(abs(caminho.edges[0].end_angle - caminho.edges[0].start_angle) - 360.0) < 1e-6):
+                    # Q.9g2: círculo cheio (a barra cortada do FundaCalc), em 32 lados
+                    a = caminho.edges[0]
+                    vertices = [(a.center[0] + a.radius * math.cos(2 * math.pi * k / 32),
+                                 a.center[1] + a.radius * math.sin(2 * math.pi * k / 32)) for k in range(32)]
                 if vertices and len(vertices) >= 3 and not tem_area([(v[0], v[1]) for v in vertices]):
                     sem_area = True
                 elif vertices and len(vertices) >= 3:
                     brutos.append(("anot", DesenhoPlanta(tipo="Hachura",
                                                          pontos=[wcs(e, (v[0], v[1], 0.0)) for v in vertices],
-                                                         padrao_hachura="Sólida" if solida else "Diagonal",
+                                                         padrao_hachura=padrao,
                                                          opacidade=1.0 if solida else 0.45)))
                     entrou = True
             if entrou:

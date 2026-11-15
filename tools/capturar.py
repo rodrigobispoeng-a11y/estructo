@@ -249,6 +249,24 @@ def criar(nome: str):
         janela.detalhar_elementos(("pilares", "blocos", "sapatas", "escadas"))
         janela.selecionar_na_arvore(("pasta_edificio", e.id, "fundacoes"))
         return janela
+    if nome == "colocar_laje_retangulo":         # P.16a: aba «Colocar laje» com os modos ligados; retângulo pela metade
+        janela = criar("exemplo_3d")
+        e = janela.projeto.edificios[0]
+        tipo = next(p for p in e.pavimentos if p.nome == "Tipo")
+        combo = janela.barra_topo.pavimento
+        combo.setCurrentIndex(combo.findData(tipo.id))
+        janela.definir_arranjo("Só planta")
+        janela.abrir_editor(janela.vista_principal.alvo)
+        planta = janela.abas_centrais.currentWidget().plantas["Planta"]
+        removida = tipo.lajes.pop(0)                 # abre um vazio onde estava a primeira laje
+        planta.redesenhar()
+        xs, ys = [q[0] for q in removida.contorno], [q[1] for q in removida.contorno]
+        janela.registro.executar("colocar.laje.retangulo")
+        planta.enquadrar()
+        planta.ponto_escolhido((min(xs) + 0.8, min(ys) + 0.8))   # longe das vigas, para o retângulo aparecer
+        planta.ponto_cursor = (max(xs) - 0.8, max(ys) - 0.8)
+        planta._atualizar_marcador()
+        return janela
     if nome == "exemplo_3d":                     # edifício de exemplo para testes à mão (exemplos/)
         from estructo.modelo import arquivo
         from estructo_ui.janela_principal import JanelaPrincipal

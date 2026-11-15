@@ -35,12 +35,24 @@ from dataclasses import asdict, dataclass
 from pathlib import Path
 from typing import Any, Callable
 
+from estructo import versao as versao_programa
 from estructo.modelo import Projeto
 from estructo.modelo import arquivo_provisorio as provisorio
 from estructo.modelo.arquivo_provisorio import ArquivoInvalido
 
 FORMATO = "estructo-projeto"
 VERSAO_ESQUEMA = 1
+
+
+class ArquivoMaisNovo(ArquivoInvalido):
+    """O arquivo traz dados que este programa não lê, provavelmente por ter sido gravado por uma versão mais nova."""
+
+    def __init__(self, mensagem: str, versao_arquivo: str = "", versao_programa: str = "") -> None:
+        super().__init__(mensagem)
+        self.versao_arquivo = versao_arquivo
+        self.versao_programa = versao_programa
+
+
 EXTENSAO = ".estr"                                # decisão do Eng. Rodrigo, 09/11/2026
 CABECALHO_SQLITE = b"SQLite format 3\x00"
 UNIDADES = {"forca": "kN", "comprimento": "m", "momento": "kN·m", "tensao": "kPa", "material": "MPa",
@@ -161,9 +173,43 @@ def _montar(con: sqlite3.Connection) -> Projeto:
 
 # --- manifesto, esquema e migração ----------------------------------------------------------------
 def _manifesto(projeto: Projeto) -> dict[str, str]:
+    programa = versao_programa.atual()
     return {"formato": FORMATO, "versao_esquema": str(VERSAO_ESQUEMA), "unidades": _texto(UNIDADES),
             "referencial": REFERENCIAL, "norma": projeto.norma, "revisao": str(projeto.revisao),
-            "sqlite": sqlite3.sqlite_version}
+            "sqlite": sqlite3.sqlite_version,
+            # versão do programa que gravou (14/11/2026): chaves novas do manifesto não quebram a leitura nas versões
+            # anteriores, que só leem "formato" e "versao_esquema"
+            "programa_versao": programa.numero, "programa_commit": programa.commit}
+
+
+def _programa_do_arquivo(con: sqlite3.Connection) -> str:
+    """Versão do Estructo que gravou o arquivo ("" nos arquivos anteriores a 14/11/2026)."""
+    try:
+        linha = con.execute("SELECT valor FROM manifesto WHERE chave = 'programa_versao'").fetchone()
+    except sqlite3.DatabaseError:
+        return ""
+    return linha[0] if linha else ""
+
+
+def _montar_explicando(con: sqlite3.Connection) -> Projeto:
+    """`_montar`, com a causa provável quando o arquivo traz o que este programa não conhece: o elemento novo
+    (campo desconhecido) vem de uma versão mais nova do Estructo, que o usuário resolve atualizando o programa."""
+    try:
+        return _montar(con)
+    except ArquivoInvalido as erro:
+        gravou, este = _programa_do_arquivo(con), versao_programa.atual().numero
+        if versao_programa.mais_nova(gravou, este):
+            raise ArquivoMaisNovo(f"Este projeto foi salvo pelo Estructo {gravou}, mais novo que este ({este}), e "
+                                  f"traz dados que esta versão ainda não lê. Feche o Estructo e abra de novo pelo "
+                                  f"atalho \"Abrir Estructo\", que baixa a versão nova.\n\nDetalhe: {erro}",
+                                  gravou, este) from erro
+        if "campos desconhecidos" in str(erro):
+            origem = f"pelo Estructo {gravou}" if gravou else "por outra versão do Estructo"
+            raise ArquivoMaisNovo(f"Este projeto foi salvo {origem} e traz dados que esta versão ({este}) não "
+                                  f"conhece; o mais provável é que ele venha de uma versão mais nova. Feche o "
+                                  f"Estructo e abra de novo pelo atalho \"Abrir Estructo\", que baixa a versão "
+                                  f"nova.\n\nDetalhe: {erro}", gravou, este) from erro
+        raise
 
 
 def _criar_esquema(con: sqlite3.Connection) -> None:
@@ -219,6 +265,7 @@ class Aberto:
     origem: str                 # "estructo", "json_provisorio"
     esquema_original: int       # versão de esquema lida do disco (0 no JSON provisório)
     somente_leitura: bool       # emissão registrada e migração não confirmada
+    versao_programa: str = ""   # versão do Estructo que gravou o arquivo ("" antes de 14/11/2026 e no JSON)
 
 
 def _copiar_para_memoria(caminho: Path) -> sqlite3.Connection:
@@ -245,12 +292,14 @@ def _abrir_em_memoria(caminho: Path, confirmar_migracao: bool) -> tuple[sqlite3.
     con = _copiar_para_memoria(caminho)
     try:
         origem = _migrar(con)
-        projeto = _montar(con)
+        projeto = _montar_explicando(con)
+        gravou = _programa_do_arquivo(con)
     except BaseException:
         con.close()
         raise
     migrou = origem < VERSAO_ESQUEMA
-    return con, Aberto(projeto, "estructo", origem, migrou and not confirmar_migracao and _tem_emissao(projeto))
+    return con, Aberto(projeto, "estructo", origem, migrou and not confirmar_migracao and _tem_emissao(projeto),
+                       gravou)
 
 
 def abrir_detalhado(caminho: str | os.PathLike, confirmar_migracao: bool = False) -> Aberto:

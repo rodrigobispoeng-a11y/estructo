@@ -561,6 +561,16 @@ CATALOGO: tuple[DefinicaoCriterio, ...] = (
     DefinicaoCriterio("blocos_estacas_bloco_maior", "Blocos: desenho de bloco maior acima de quantas estacas",
                       "Blocos sobre estacas", 4.0, 1.0, 100.0, "adimensional", "D-253 (pranchas 006/007)", _B_ESC,
                       _BLOCOS),
+    # Q.9g2 (D-254, D-255 hipótese até a resposta): o detalhe da estaca é o do FundaCalc, que pede o tipo e o
+    # comprimento; a estaca do modelo ainda não os tem (o comprimento é opcional, só para a rigidez axial)
+    DefinicaoCriterio("estacas_tipo", "Estacas: tipo das estacas moldadas no local (detalhe do FundaCalc)",
+                      "Blocos sobre estacas", "Hélice contínua", 0.0, 0.0, "adimensional",
+                      "D-255 (hipótese; NBR 6122:2022, tabela 4)", _B_ESC, _BLOCOS, tipo="escolha",
+                      opcoes=("Hélice contínua", "Escavada sem fluido estabilizante",
+                              "Escavada com fluido estabilizante", "Estaca raiz", "Estaca Strauss",
+                              "Estaca Franki (fuste apiloado)")),
+    DefinicaoCriterio("estacas_comprimento", "Estacas: comprimento quando a estaca não o tem", "Blocos sobre estacas",
+                      12.0, 1.0, 60.0, "comprimento", "D-255 (hipótese, só para o detalhe)", _B_ESC, _BLOCOS),
     # Muros de arrimo (P.6c7c; decisão do Eng. Rodrigo de 13/11/2026 na D-271: 20 kN/m³, mas configurável). Vale
     # quando o γsat do edifício e o do muro estão vazios (`estructo.modelo.empuxo`); só entra no cálculo com NA.
     # P.6i3d2 (D-278, hipótese): γ do solo de reaterro sobre a sapata, o padrão do SapataCalc (18 kN/m³); entra só na
@@ -897,7 +907,8 @@ _ELEMENTOS = {
                                    "blocos_fracao_distribuicao", "blocos_consumo_cimento", "blocos_wk_pele",
                                    "blocos_phi_pele", "blocos_phi_tirante", "blocos_phi_d_linha",
                                    "blocos_metodo_reacoes", "blocos_estacas_sem_tracao", "blocos_solucao_trelica",
-                                   "blocos_tirantes", "blocos_momento_nao_absorvido")},
+                                   "blocos_tirantes", "blocos_momento_nao_absorvido", "estacas_tipo",
+                                   "estacas_comprimento")},
     "bitolas_disponiveis": ("Armações", "Preferências do usuário"),   # P.8a
     "muros_gama_sat": ("Muros",),                                      # P.6c7c
     **{c: ("Muros",) for c in ("muros_fs_tombamento", "muros_fs_deslizamento", "muros_e_max")},   # P.6c8a

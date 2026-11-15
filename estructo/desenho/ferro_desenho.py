@@ -61,6 +61,9 @@ class Ferro:
     # P.3i (D-390): croqui só de desenho (o estribo rebatido e o grampo do pilar no modelo da prancha 011): a forma
     # não é a do corte; o C é o da aplicação e a conferência não o mede pelo eixo
     esquematico: bool = False
+    # Q.9g2 (D-254): só na relação de ferros: o ferro conta na tabela geral da folha e no resumo, mas não se desenha
+    # (o desenho é o do app da família, importado como está: a estaca sai exatamente como no FundaCalc)
+    so_relacao: bool = False
 
 
 CAMPOS_DOS_GANCHOS = ("bitola", "aco", "pino", "uso")
@@ -116,6 +119,8 @@ def validar_ferro(f: Ferro) -> list[str]:
         erros.append("ampliação da vista do ferro deve ser um número de 0,01 a 100")
     if not isinstance(f.esquematico, bool):
         erros.append("esquematico deve ser sim ou não")
+    if not isinstance(f.so_relacao, bool):
+        erros.append("so_relacao deve ser sim ou não")
     if f.chamada is not None and not _ponto_ok(f.chamada):
         erros.append("posição da chamada do ferro inválida")
     if f.arcos is not None and not (isinstance(f.arcos, (list, tuple)) and all(
@@ -460,6 +465,8 @@ def representacao(f: Ferro, escala: float, formato: str = "") -> Representacao:
     """O que se desenha do ferro na escala 1:`escala`: eixo com as dobras, a faixa (linha, marcadores e o texto
     "n N ø C/s" ao longo dela) e a chamada no meio do trecho reto mais longo, acima dele. Textos em mm de papel."""
     from estructo.desenho.detalhes_tipicos import Primitiva
+    if f.so_relacao:                            # Q.9g2: só na relação, o desenho é o do app da família
+        return Representacao([], [], [])
     mm = escala / 1000.0
     familia = formato == FORMATO_FAMILIA
     # formato da família: cantos vivos, como o croqui do app (D-157 c, aprovada em 13/11/2026); o comprimento não muda

@@ -174,3 +174,110 @@ def test_detalhe_gravado_pela_janela_da_aplicacao_nao_e_refeito(janela, modelo):
     assert gravado.verificacao == vf.EDITADA
     r = dtl.detalhar(p, e, tipos=("sapatas",))
     assert doc.nome not in r.refeitos and doc.nome in r.iguais
+
+
+# --- respostas do Eng. Rodrigo à D-391 (15/11/2026 20h32 UTC) -----------------------------------------------------------
+def _folha_emitida_com(e, doc):
+    from estructo.modelo import emissao as em
+    f = em.Folha("Det. teste", formato="A1")
+    f.status, f.revisao = em.EMITIDA, 0
+    e.folhas.append(f)
+    e.vistas_folha.append(em.VistaFolha(folha_id=f.id, documento_id=doc.id))
+    return f
+
+
+def test_grupo_dividido_apaga_o_detalhe_antigo_e_a_vista(modelo):
+    import copy
+    p, e = modelo
+    docs, avisos = dtl.gerar(p, e, ("blocos",))
+    b1 = next(d for d in docs if d.nome == "B1")
+    grupo = copy.deepcopy(b1)
+    grupo.nome = "B1=B3"                                                 # como se B1 e B3 fossem iguais antes
+    antes = [grupo] + [d for d in docs if d.nome not in ("B1", "B3")]
+    cm.aplicar(e, dtl.detalhar(p, e, ("blocos",), docs=antes, avisos=avisos).diferenca)
+    grupo = next(d for d in e.documentos if d.nome == "B1=B3")
+    _folha_emitida_com(e, grupo)
+    r = dtl.detalhar(p, e, tipos=("blocos",))                            # agora B1 e B3 saem cada um no seu
+    assert r.divididos == ["B1=B3"] and "B1=B3" not in r.sem_elemento
+    assert {"B1", "B3"} <= set(r.novos)
+    cm.aplicar(e, r.diferenca)
+    assert all(d.id != grupo.id for d in e.documentos)
+    assert all(v.documento_id != grupo.id for v in e.vistas_folha)
+    cm.reverter(e, r.diferenca)                                          # o desfazer devolve o detalhe e a vista
+    assert any(d.id == grupo.id for d in e.documentos) and any(v.documento_id == grupo.id for v in e.vistas_folha)
+
+
+def test_refeito_em_folha_emitida_vai_para_confirmacao(modelo):
+    from estructo.modelo import emissao as em
+    p, e = modelo
+    cm.aplicar(e, dtl.detalhar(p, e, tipos=("blocos",)).diferenca)
+    b2 = next(d for d in e.documentos if d.nome == "B2")
+    folha = _folha_emitida_com(e, b2)
+    pav = next(x for x in e.pavimentos if getattr(x, "blocos", None))
+    bloco = next(x for x in pav.blocos if x.nome == "B2")
+    cm.aplicar(e, cm.alterar(e, bloco.id, altura=bloco.altura + 0.30))
+    r = dtl.detalhar(p, e, tipos=("blocos",))
+    assert r.refeitos_emitidos == {b2.id: "B2"} and "B2" in r.refeitos
+    # recusado: fica como está, marcado
+    recusado = dtl.sem_refazer(r, [b2.id])
+    assert "B2" in recusado.desatualizados and "B2" not in recusado.refeitos
+    antes = [o.id for o in b2.objetos]
+    cm.aplicar(e, recusado.diferenca)
+    assert [o.id for o in b2.objetos] == antes and b2.desatualizado and folha.status == em.EMITIDA
+    cm.reverter(e, recusado.diferenca)
+    assert not b2.desatualizado
+
+
+def test_refazer_pelo_calculo_descarta_a_edicao(modelo):
+    p, e = modelo
+    cm.aplicar(e, dtl.detalhar(p, e, tipos=("blocos",)).diferenca)
+    b2 = next(d for d in e.documentos if d.nome == "B2")
+    cm.aplicar(e, vf.alterar_detalhe(e, b2.id, objetos=b2.objetos[:-1]))
+    pav = next(x for x in e.pavimentos if getattr(x, "blocos", None))
+    bloco = next(x for x in pav.blocos if x.nome == "B2")
+    cm.aplicar(e, cm.alterar(e, bloco.id, altura=bloco.altura + 0.30))
+    cm.aplicar(e, dtl.detalhar(p, e, tipos=("blocos",)).diferenca)
+    assert b2.desatualizado and b2.verificacao == vf.EDITADA
+    dif = dtl.refazer_pelo_calculo(p, e, b2.id)
+    cm.aplicar(e, dif)
+    assert b2.verificacao == vf.GERADA and not b2.desatualizado
+    assert dtl.detalhar(p, e, tipos=("blocos",)).diferenca.vazia             # igual ao cálculo de agora
+    with pytest.raises(cm.ComandoRecusado):
+        from estructo.desenho import documento as dd
+        solto = dd.DocumentoDesenho(nome="à mão")
+        e.documentos.append(solto)
+        dtl.refazer_pelo_calculo(p, e, solto.id)
+
+
+def test_janela_confirma_refazer_em_folha_emitida_e_menu_refazer(janela, modelo):
+    from estructo.modelo import emissao as em
+    p, e = modelo
+    janela.definir_projeto(p)
+    janela.detalhar_elementos(("blocos",))
+    b2 = next(d for d in e.documentos if d.nome == "B2")
+    folha = _folha_emitida_com(e, b2)
+    pav = next(x for x in e.pavimentos if getattr(x, "blocos", None))
+    bloco = next(x for x in pav.blocos if x.nome == "B2")
+    janela._executar_dominio(cm.alterar(e, bloco.id, altura=bloco.altura + 0.30))
+    status_antes = folha.status            # a invalidação do modelo já pode ter marcado a folha (H.4b)
+    folha.status = em.EMITIDA              # aqui conta só o que o Detalhar faz
+    objetos_antes = [o.id for o in b2.objetos]
+    perguntas = []
+    janela.confirmar_detalhar = lambda texto: perguntas.append(texto) or False      # recusa
+    r = janela.detalhar_elementos(("blocos",))
+    assert perguntas and "B2" in perguntas[0] and "B2" in r.desatualizados and b2.desatualizado
+    assert [o.id for o in b2.objetos] == objetos_antes and folha.status == em.EMITIDA and status_antes
+    janela.confirmar_detalhar = lambda texto: True                                  # aceita: refaz e a folha
+    r = janela.detalhar_elementos(("blocos",))                                      # passa a «Atualizar»
+    assert "B2" in r.refeitos and not b2.desatualizado and folha.status == em.ATUALIZAR
+    # editado à mão: o menu da pasta oferece «Refazer pelo cálculo», que volta ao cálculo («Gerada»)
+    janela._executar_dominio(vf.alterar_detalhe(e, b2.id, objetos=b2.objetos[:-1]))
+    janela.selecionar_na_arvore(("pasta_edificio", e.id, "fundacoes"))
+    item = next(i for i in _itens(janela.itens.lista) if i.text(0).startswith("B2"))
+    assert "Refazer pelo cálculo" in dict(janela.itens.acoes_do_item(item))
+    janela.confirmar_detalhar = lambda texto: perguntas.append(texto) or True
+    assert janela.refazer_detalhe_pelo_calculo(b2.id)
+    assert "se perde" in perguntas[-1] and "folha emitida" in perguntas[-1]
+    assert b2.verificacao == vf.GERADA and not b2.desatualizado
+    janela.pilha_desfazer.undo()
+    assert b2.verificacao == vf.EDITADA

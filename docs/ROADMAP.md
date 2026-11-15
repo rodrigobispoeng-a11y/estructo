@@ -1095,7 +1095,7 @@ Dúvidas D-200 a D-219.
   da D-208
 - [x] Q.5b B2 CEB-70 (seções S1 e S2): `blocos/ceb70.py`, um pilar; S1 com M1, altura útil ≤ 1,5·c, As pela flexão
   de viga e regra de 1/5; S2 com posição (d/2, face por estaca próxima ou bloco alongado), T2, b2 e h2; limite do
-  cortante pendente da D-248 (sem veredito até a resposta); a tela entra no Q.8b
+  cortante pendente da D-248 (sem veredito até a resposta; limite pela hipótese da D-248 no Q.5b2); a tela entra no Q.8b
 - [x] Q.5c B3 treliça espacial gerada, um pilar: sub-regiões, nós, bielas, tirantes, solução elástica e por mínimo
   volume de aço; teste B3 = B1 no bloco simétrico (D-200, D-202, D-203); 4 estacas com momento por
   equilíbrio dos nós à mão (geometria de Gomes 2015, que é só conferência); antecipa parte do Q.5d (dois
@@ -1144,6 +1144,9 @@ Dúvidas D-200 a D-219.
   reações com envoltória e geotecnia, de barras com As e de avisos (captura em docs/capturas/Q.8a-visualizador-bloco.png)
 - [x] Q.8b1 Fundações › Calcular bloco: o bloco selecionado na planta abre o visualizador com a geometria do modelo e
   os esforços característicos por pilar e caso, nas unidades de apresentação (tf); os do processamento entram no Q.4d
+- [x] Q.5b2 CEB-70: limite Tm da S2 (6.3.2) pela hipótese conservadora da D-248, achada nas referências (fator 0,25,
+  MPa e MN do exemplo do tradutor, Macedo 2022, p. 62; γb = 1,5 fora da raiz); taxa T2/Tm e veredito com o aviso da
+  hipótese
 - [x] Q.8b2 Aba "Comparação de métodos": reações por estaca R1 a R4 (malha h/8, extrapolada, convergência e
   diferença contra o R2, do Q.3f) e armadura inferior principal B3 × B2 (CEB-70) lado a lado, na mesma base de carga
   da treliça, com o motivo de cada método fora do domínio (captura em docs/capturas/Q.8b2-comparacao.png)
@@ -1267,8 +1270,11 @@ Começa com esforços digitados. Dúvidas D-220 a D-239 e D-300 a D-319. Exemplo
       chama esse passo quando existir
     - [x] U.10b2k U com abas diferentes (espessura e altura de cada aba) na seção, na cortante e na torção, na
       calculadora e no modelo (`esp_x2`, `h2`; D-303 item 9; 2 testes)
+    - [x] U.10b2l Pilar circular na calculadora e no modelo: catálogo de n barras (18.4.2.2), método geral, cortante
+      e torção no quadrado inscrito (D-305) (`arranjo_poligonal.catalogo_circular`, `calculadora._calcular_circular`;
+      2 testes)
     - [ ] U.10b2 Pilar-parede e arranjos não simétricos; uniformização entre lances e bitolas do escritório (D-228);
-      circular e poligonal no modelo; lance com duas estações intermediárias; cache da lei M-1/r na busca;
+      poligonal e perfil no modelo; circular na tela da calculadora; lance com duas estações intermediárias; cache da lei M-1/r na busca;
       lâminas como no TQS se o CT-D6 mostrar diferença
   - [x] U.10c Cortante e torção (17.4, 17.5), estribos e grampos (18.4.3, 18.2.4)
     - [x] U.10c1 Estribos da 18.4.3, grampos da 18.2.4 e cortante pelo modelo I (17.4.2.2) por direção, com o mínimo
@@ -1368,6 +1374,9 @@ importados até o G06 (D-282), desenho pelo padrão TQS do app e aceite contra o
 - [x] V.4b2c Vibração (23.3) pela grelha: mínimo entre o Rayleigh na deformada frequente da grelha e o Dunkerley de
   cada vão solto da continuidade (EI pelo trabalho virtual), D-292 aberta (hipótese conservadora sem análise modal); VIG-08 na Central
   (`servico.vibracao`; 7 testes com Rayleigh e Dunkerley à mão)
+- [x] V.4b2d Vibração (23.3) pela análise modal da grelha (S.10, `analitico.modal`, D-365), como pede a norma:
+  1ª frequência do pavimento, fn > 1,2·fcrit e fn ≥ 3 Hz (Emenda 1:2026), com a inércia fissurada de Branson (decisão do
+  Eng. Rodrigo na D-365) (`servico.vibracao_modal`, `vibracao_fissurada`; 5 testes)
 - [x] V.5 Dimensionamento ao longo da viga: seções de cálculo, envoltória decalada (18.3.2.3), redistribuição (14.6.4.3)
   (`estructo/vigas/dimensionamento.py`; 9 testes com estática à mão e Bastos p. 18; D-288 aberta: δ da viga ou
   plastificação no modelo, negativo na face do apoio). Os testes do app que usam o `viga.py` dele passam ao V.6
@@ -1393,8 +1402,9 @@ importados até o G06 (D-282), desenho pelo padrão TQS do app e aceite contra o
 - [x] V.6c3a Armação: barras dobradas de suspensão (preferência do Eng. Rodrigo, D-293), na 1ª camada onde
   couberem, o resto em estribos; geometria e tensão em hipótese conservadora (D-294) (`armacao.DobradaViga`,
   `suspender`; 6 testes)
-- [ ] V.6c3b Armação: espaço de porta-estribos e As′ no arranjo da cobertura e no corte (As′ junto com barras
-  principais, campo próprio em vez da descrição), dobradas de suspensão nos cortes, como ferros inteligentes da Fase P
+- [x] V.6c3b Armação: espaço do As′, dos porta-estribos e das dobradas de suspensão no arranjo da cobertura, da
+  fissuração e no corte (`BarraViga.papel`, `arranjo_misto`, principais nas posições de menor d); As′ até o cobrimento
+  no apoio extremo no lugar do porta-estribos (5 testes)
 - [ ] V.6c3c Armação: barras dobradas da cortante junto aos apoios (D47 do VigaCalc, `cortante.barras_dobradas`),
   opção dos critérios
 - [ ] V.6c4 Armação: furos na viga (13.2.5): dispensa de verificação, avisos e reforço em volta

@@ -162,7 +162,9 @@ def armadura_inferior(bloco: Bloco, carga: Carregamento, trelica=None, reacoes: 
         r = ceb70.calcular(bloco, carga, reacoes=reacoes, d_linha=d_linha)
         notas = ["seção S1 na largura do bloco; inclui a regra de 1/5 (item 3.2)"]
         if r.s2:
-            notas.append("cortante na S2 sem limite até a D-248 (só a demanda)")
+            pior = max(r.s2, key=lambda t: t.taxa)
+            notas.append(f"cortante na S2: T2/Tm = {pior.taxa:.2f} no lado {pior.lado} "
+                         f"({'atende' if pior.atende else 'NÃO ATENDE'}; Tm pela hipótese da D-248)".replace(".", ",", 1))
         b2 = ArmaduraMetodo("B2 — CEB-70", r.as_x, r.as_y, notas=tuple(notas) + r.avisos)
     except (rc.ForaDoDominio, ValueError) as erro:
         b2 = ArmaduraMetodo("B2 — CEB-70", None, None, str(erro))

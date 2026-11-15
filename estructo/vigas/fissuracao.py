@@ -3,7 +3,8 @@
 O momento é o da combinação frequente (11.8.3.1, ψ1) que chega à viga pelos diagramas `ELS-FREQ` do `EsforcoViga`
 (D-287: no edifício, os da grelha do pavimento; aqui a viga só lê o diagrama). A armadura é a que o V.6 colocou
 (`armacao.ArmacaoViga`): em cada ponto, as barras principais da face tracionada que passam ali (as que entram no MRd,
-`mrd_barra > 0`), no arranjo real em camadas do `detalhamento.arranjar`, com a bitola `phi_long` do V.5.
+`mrd_barra > 0`), no arranjo real em camadas junto com o As′ e os porta-estribos do ponto (`armacao.arranjo_misto`, V.6c3b: as
+principais nas posições de menor d, a favor da segurança), com a bitola `phi_long` do V.5.
 
 Cálculo da seção (17.3.3.2), pelo motor do VigaCalc (`els.fissuracao`, sem mudar o cálculo):
 - Mr = α·fct·Ic/yt, fct = fctk,inf = 0,7·fctm, α = 1,5 na seção retangular (17.3.1); abaixo de Mr, wk = 0;
@@ -29,6 +30,7 @@ from estructo.vigas import armacao as am
 from estructo.vigas import detalhamento as dt
 from estructo.vigas import els
 from estructo.vigas import flexao as fx
+from estructo.vigas import parametros as pm
 from estructo.vigas.dimensionamento import ResultadoViga
 from estructo.vigas.esforcos import ELS_FREQ, EsforcoViga
 
@@ -130,17 +132,21 @@ def verificar_fissuracao(res: ResultadoViga, arm: am.ArmacaoViga, esforco: Esfor
     wk_lim = els.CAA[ps.caa]
     phi = pv.phi_long
 
-    armaduras: dict[int, els.Armadura | None] = {}
+    armaduras: dict[tuple, els.Armadura | None] = {}
 
-    def armadura(n: int) -> els.Armadura | None:
-        if n not in armaduras:
+    def armadura(n: int, outros: tuple[int, float]) -> els.Armadura | None:
+        """n principais no arranjo com o As′ e os porta-estribos do ponto (V.6c3b, `armacao.arranjo_misto`: as
+        principais nas posições de menor d, a favor da segurança)."""
+        if (n, outros) not in armaduras:
             try:
-                arr = dt.arranjar(n, phi, bw, pv.cobrimento * CM, pv.phi_estribo, par.brita)
-                profs = [b.prof for b in arr.barras]
-                armaduras[n] = els.Armadura(arr.area, h - arr.prof_cg, 0.0, 0.0, phi, max(profs), h - min(profs))
+                _, princ = am.arranjo_misto(n, phi, outros, bw, pv.cobrimento * CM, pv.phi_estribo, par.brita)
+                profs = [b.prof for b in princ]
+                area = n * pm.area_barra(phi)
+                armaduras[(n, outros)] = els.Armadura(area, h - sum(profs) / n, 0.0, 0.0, phi, max(profs),
+                                                      h - min(profs))
             except dt.ErroDetalhamento:
-                armaduras[n] = None
-        return armaduras[n]
+                armaduras[(n, outros)] = None
+        return armaduras[(n, outros)]
 
     piores: dict[tuple[str, str], tuple[float, FissuracaoSecao]] = {}
     avisos: list[str] = []
@@ -163,7 +169,7 @@ def verificar_fissuracao(res: ResultadoViga, arm: am.ArmacaoViga, esforco: Esfor
                                       f"com M frequente de {_n(m)} kN·m acima de Mr = {_n(mr)} kN·m ({d.nome}): "
                                       "fissuração não verificada.")
                     continue
-                a = armadura(n)
+                a = armadura(n, am.outros_na_face(arm.barras, face, x))
                 r = None if a is None else els.fissuracao(sec, positivo, a, m * CM, conc, ae, es, eta1, wk_lim)
                 if r is None and (rotulo, face, n) not in sem_barra:
                     sem_barra.add((rotulo, face, n))

@@ -66,7 +66,7 @@ class Concreto:
     norma: str = PERFIL_2023
     diagrama: str = DIAGRAMA_ELU
     fluencia: float = 0.0         # φef: só no diagrama de 2ª ordem, alonga as deformações por (1 + φef) (U.7b2)
-    modulo_linear: float = 0.0    # MPa: Ec do diagrama linear do estádio II (U.12f3; 17.3.3.2: Es/αe com αe = 15)
+    modulo_linear: float = 0.0    # MPa: Ec do diagrama linear do estádio II (U.12f3; 17.3.3.2: Es/αe, αe = Es/Ecs pela D-291)
 
     def __post_init__(self) -> None:
         if not 20.0 <= self.fck <= 90.0:

@@ -6735,6 +6735,35 @@ class JanelaPrincipal(QMainWindow):
         self._calculadora_bloco = CalculadoraBloco()
         self._calculadora_bloco.show()
 
+    def abrir_calculadora_sapata(self):
+        """P.12b1: calculadora de sapata isolada, em janela própria (não altera o modelo). γc, γ do reaterro e os
+        coeficientes das combinações vêm dos critérios do projeto aberto; sem projeto, dos padrões."""
+        from estructo.criterios import POR_CHAVE, valor_efetivo
+        from estructo_ui.sapatas.calculadora import CalculadoraSapata
+        chaves = ("peso_especifico_concreto_armado", "sapatas_gama_reaterro")
+        gama_c, gama_r = (float(POR_CHAVE[k].padrao) for k in chaves)
+        coef = None
+        e = self._edificio_de_trabalho() if self.projeto else None
+        if e is not None:
+            from estructo.analitico.combinacoes import coeficientes_do_projeto
+            crit = self.projeto.criterios
+            gama_c, gama_r = (float(valor_efetivo(k, crit, e.norma, edificio=e.id).valor) for k in chaves)
+            coef = coeficientes_do_projeto(self.projeto, e)
+        self._calculadora_sapata = CalculadoraSapata(gama_c, gama_r, coef)
+        self._calculadora_sapata.show()
+        return self._calculadora_sapata
+
+    def abrir_calculadora_alavanca(self):
+        """P.12b2: calculadora de viga alavanca isolada. Ainda não há motor de dimensionamento da viga alavanca (os
+        esforços chegam com o G04T/G10A): abre o editor da sapata de divisa com viga alavanca (P.6a4) fora do modelo,
+        com a armadura informada, e o título diz que ela não foi dimensionada. Nada entra no projeto."""
+        from estructo_ui.janelas.alavanca import JanelaAlavanca
+        janela = JanelaAlavanca(None, parent=self)
+        janela.setWindowTitle("Calculadora — viga alavanca (armadura informada, não dimensionada)")
+        janela.show()
+        self._calculadora_alavanca = janela
+        return janela
+
     # --- comportamento -----------------------------------------------------------------
     def _ligar_comandos(self) -> None:
         r = self.registro
@@ -6759,6 +6788,8 @@ class JanelaPrincipal(QMainWindow):
         r.definir_acao("fundacoes.calcular_bloco", self.calcular_bloco_selecionado)       # Q.8b1
         r.definir_acao("fundacoes.calcular_sapata", self.calcular_sapata_selecionada)    # P.6i3d5b
         r.definir_acao("calculadora.bloco", self.abrir_calculadora_bloco)                # P.12c
+        r.definir_acao("calculadora.sapata", self.abrir_calculadora_sapata)              # P.12b1
+        r.definir_acao("calculadora.alavanca", self.abrir_calculadora_alavanca)          # P.12b2
         r.definir_acao("fundacoes.associar_pilares", self.iniciar_associar_pilares)       # 13/11/2026
         r.definir_acao("modelagem.fundacao", self.lancar_bloco)                          # Q.2b2
         r.definir_acao("fundacoes.sapata", self.lancar_sapata)                          # P.6i2

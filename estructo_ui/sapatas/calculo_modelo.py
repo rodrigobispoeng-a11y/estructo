@@ -49,7 +49,8 @@ class JanelaSapataDoModelo(QWidget):
     calculado = Signal(object)
 
     def __init__(self, edificio, pavimento_id: str, sapata, gama_c: float = 25.0, gama_reaterro: float = 18.0,
-                 esforcos: dict | None = None, parent: QWidget | None = None, coeficientes=None) -> None:
+                 esforcos: dict | None = None, parent: QWidget | None = None, coeficientes=None,
+                 onde_editar: str = "no painel de propriedades da sapata") -> None:
         super().__init__(parent)
         self.setWindowTitle(f"Sapata {sapata.nome} — cálculo")
         self.resize(1400, 860)
@@ -67,8 +68,8 @@ class JanelaSapataDoModelo(QWidget):
                  else "σadm não informada")
         df = f"Df = {_texto(sapata.profundidade, 'comprimento')}" if sapata.profundidade else "Df não informado"
         resumo = QLabel(f"{sapata.nome} ({sapata.tipo}): h1 = {_texto(sapata.altura, 'dimensao_secao', 1)}, "
-                        f"h0 = {_texto(sapata.altura_borda, 'dimensao_secao', 1)}; {sigma}; {df}. σadm e Df ficam no "
-                        "painel de propriedades da sapata.")
+                        f"h0 = {_texto(sapata.altura_borda, 'dimensao_secao', 1)}; {sigma}; {df}. σadm e Df ficam "
+                        f"{onde_editar}.")
         resumo.setWordWrap(True)
         col.addWidget(resumo)
         col.addWidget(QLabel(f"Esforços característicos no pé dos pilares ({self.unidades['forca']}, "

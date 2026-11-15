@@ -392,8 +392,7 @@ class JanelaSecaoObliqua(QDialog):
         self.n_serv = campo("nServ", "forca", 700.0)
         self.mx_serv = campo("mxServ", "momento", 35.0)
         self.my_serv = campo("myServ", "momento", 0.0)
-        self.alfa_e = campo("alfaE", "adimensional", sa.ALFA_E_SERVICO, minimo=5.0, maximo=30.0)
-        for rot, c in (("N serviço", self.n_serv), ("Mx", self.mx_serv), ("My", self.my_serv), ("αe", self.alfa_e)):
+        for rot, c in (("N serviço", self.n_serv), ("Mx", self.mx_serv), ("My", self.my_serv)):
             linha.addWidget(QLabel(rot))
             linha.addWidget(c)
         linha.addStretch(1)
@@ -434,13 +433,13 @@ class JanelaSecaoObliqua(QDialog):
         from estructo.pilares import vista as vp
         self.servico = None
         self.tabela_servico.setRowCount(0)
-        v = (self.n_serv.valor(), self.mx_serv.valor(), self.my_serv.valor(), self.alfa_e.valor())
+        v = (self.n_serv.valor(), self.mx_serv.valor(), self.my_serv.valor())
         if self.secao is None or any(x is None for x in v):
             self.grafico_servico.mostrar(None)
             self.texto_servico.setText(f"<span style='color:{CORES.vermelho}'>Seção ou esforços inválidos.</span>")
             return
-        n, mx, my, ae = v
-        r = sa.tensoes_servico(self.secao, n, -mx, my, ae)      # Mx da tela → núcleo (como na solicitação)
+        n, mx, my = v
+        r = sa.tensoes_servico(self.secao, n, -mx, my)          # Mx da tela → núcleo; αe = Es/Ecs (D-291)
         if not r.convergiu:
             self.grafico_servico.mostrar(None)
             self.texto_servico.setText(f"<span style='color:{CORES.vermelho}'>Sem equilíbrio no estádio II para "
@@ -457,8 +456,9 @@ class JanelaSecaoObliqua(QDialog):
                 item.setTextAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
                 self.tabela_servico.setItem(k - 1, j, item)
         trac = [x for x in r.sigma_barras if x < 0.0]
-        partes = [f"σc,máx = {_n(r.sigma_c_max)} MPa; σs: de {_n(min(r.sigma_barras), 1)} a "
-                  f"{_n(max(r.sigma_barras), 1)} MPa (− tração)"]
+        partes = [(f"αe = Es/Ecs = {_n(r.alfa_e)}; "
+                   f"σc,máx = {_n(r.sigma_c_max)} MPa; σs: de {_n(min(r.sigma_barras), 1)} a "
+                   f"{_n(max(r.sigma_barras), 1)} MPa (− tração)")]
         partes.append(f"Maior tração: {_n(-min(trac), 1)} MPa" if trac else "Seção toda comprimida")
         if r.escoou:
             partes.append(f"<b style='color:{CORES.vermelho}'>Alguma barra chegou a fyd: os esforços não são de "

@@ -199,7 +199,7 @@ def carregar_portico(projeto, edificio, snap: ct.AnalysisSnapshot) -> ct.Analysi
         for prisma in sol.solidos_do_pilar(edificio, pilar):
             barras = [b for b, zm in lances[pilar.id] if prisma.z0 < zm < prisma.z1]
             totais = {(pilar.id, "PP"): gama * prisma.volume}
-            cargas += _distribuir(geo, pilar, prisma.ocorrencia, _partes_por_intervalo(barras), totais, pilar.nome,
+            cargas += _distribuir(geo, pilar, prisma.ocorrencia, _partes_do_pilar(snap, barras), totais, pilar.nome,
                                   diag)
     superficie = _peso_dos_muros(edificio, snap, gama, diag) + _cargas_do_aterro(projeto, edificio, snap, diag)
     escada, momentos = _cargas_das_vigas_de_escada(edificio, snap, gama, diag)
@@ -466,6 +466,18 @@ def _totais(s: som.Somatorio) -> dict[tuple[str, str], float]:
 def _partes_por_intervalo(barras) -> list[tuple[str, float]]:
     """(barra, fração do total): pelo trecho do eixo físico (viga) ou da altura (pilar) que a barra cobre."""
     medidas = [(b.id, b.origem[0].intervalo[1] - b.origem[0].intervalo[0]) for b in barras
+               if b.origem[0].intervalo is not None]
+    total = sum(m for _b, m in medidas)
+    return [(b, m / total) for b, m in sorted(medidas)] if total > 0 else []
+
+
+def _partes_do_pilar(snap, barras) -> list[tuple[str, float]]:
+    """Como `_partes_por_intervalo`; no pilar discretizado (U.11d), as barras das lâminas de um mesmo trecho dividem o
+    peso pela área de cada uma (o peso fica no centro de cada lâmina e a resultante no centroide da seção)."""
+    if not any(o.motivo.startswith("lamina:") for b in barras for o in b.origem):
+        return _partes_por_intervalo(barras)
+    area = {s.id: s.area for s in snap.secoes}
+    medidas = [(b.id, (b.origem[0].intervalo[1] - b.origem[0].intervalo[0]) * area[b.secao_id]) for b in barras
                if b.origem[0].intervalo is not None]
     total = sum(m for _b, m in medidas)
     return [(b, m / total) for b, m in sorted(medidas)] if total > 0 else []

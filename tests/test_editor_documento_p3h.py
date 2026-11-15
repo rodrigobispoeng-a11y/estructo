@@ -150,3 +150,36 @@ def test_pilar_sem_aviso_de_comprimento_no_croqui():
     # o estribo rebatido e o grampo têm a forma do modelo da prancha 011 (só desenho): esquemáticos
     assert all(f.esquematico for f in croquis)
     assert [a.mensagem for a in conferir(doc) if a.codigo == "COMPRIMENTO-DECLARADO"] == []
+
+
+def test_c_pela_convencao_divide_pela_ampliacao():
+    """Cálculo manual: ferro reto desenhado de 0 a 3,00 m numa vista ampliada 2× → eixo real 150 cm; reto, as externas
+    são o próprio eixo: C = 150 (sem a ampliação seria 300)."""
+    from estructo.desenho import ferro_desenho as fdz
+    f = Ferro(pontos=[(0.0, 0.0), (3.0, 0.0)], bitola=10.0, marca=1, ampliacao=2.0)
+    assert fdz.comprimento_cm(f) == 150
+    assert fdz.comprimento_cm(Ferro(pontos=[(0.0, 0.0), (3.0, 0.0)], bitola=10.0, marca=1)) == 300
+
+
+def test_editar_croqui_esquematico_mantem_o_c_da_aplicacao():
+    """Mexer no eixo do croqui esquemático não troca o C da aplicação pelo do desenho; outra bitola é recusada. No
+    ferro comum (não esquemático) o eixo editado tira o C declarado (P.6c5c, como antes)."""
+    from estructo.desenho import comandos_documento as cd
+
+    def doc(esq):
+        d = dc.DocumentoDesenho(tipo="armadura_pilar", nome="P")
+        d.objetos.append(dc.ObjetoDesenho(ferro=Ferro(pontos=[(0.0, 0.0), (2.0, 0.0)], bitola=10.0, marca=1,
+                                                      comprimento_cm=100, ampliacao=2.0, esquematico=esq)))
+        return d
+    from estructo.desenho import ferro_desenho as fdz
+    d = doc(True)
+    oid = d.objetos[0].id
+    cd.aplicar(d, cd.editar_ferro(d, oid, pontos=[(0.0, 0.0), (2.2, 0.0)]))
+    f = d.objetos[0].ferro
+    assert f.pontos[-1] == (2.2, 0.0) and f.comprimento_cm == 100 and fdz.comprimento_cm(f) == 100
+    with pytest.raises(cd.ComandoRecusado):
+        cd.editar_ferro(d, oid, bitola=12.5)
+    d = doc(False)
+    cd.aplicar(d, cd.editar_ferro(d, d.objetos[0].id, pontos=[(0.0, 0.0), (2.2, 0.0)]))
+    f = d.objetos[0].ferro
+    assert f.comprimento_cm is None and fdz.comprimento_cm(f) == 110      # 220 cm desenhados / 2

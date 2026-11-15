@@ -8,6 +8,7 @@ os ganchos já estão no eixo (`tipos_ferro`). A geometria, o comprimento e a ma
 """
 from __future__ import annotations
 
+import dataclasses
 import math
 from dataclasses import dataclass, field, fields
 
@@ -367,12 +368,21 @@ def texto_faixa_escritorio(f: Ferro) -> str:
     return f"{_quantidade_escritorio(f)} N{f.marca} C/{texto_bitola(fx.espacamento * 100)}"
 
 
+def barra_real(f: Ferro):
+    """A barra do ferro na medida real: o eixo desenhado dividido pela ampliação da vista (P.3i, D-390)."""
+    b = barra_de(f)
+    k = getattr(f, "ampliacao", 1.0) or 1.0
+    if k != 1.0:
+        b = dataclasses.replace(b, pontos=tuple((x / k, y / k) for x, y in b.pontos))
+    return b
+
+
 def comprimento_cm(f: Ferro, convencao: str = "externas") -> int:
     """C do ferro em cm inteiros: o declarado pela aplicação (`Ferro.comprimento_cm`) ou o da convenção, com o meio
     centímetro subindo (D-139)."""
     if f.comprimento_cm is not None:
         return int(f.comprimento_cm)
-    return math.floor(br.comprimento(barra_de(f), convencao) * 100 + 0.5)
+    return math.floor(br.comprimento(barra_real(f), convencao) * 100 + 0.5)
 
 
 def texto_chamada(f: Ferro, convencao: str = "externas", formato: str = "") -> str:

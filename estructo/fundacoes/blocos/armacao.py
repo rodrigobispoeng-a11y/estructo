@@ -30,16 +30,16 @@ a paralela a x; superior: a paralela a y); D é o pino de dobramento da camada d
    lado − 2c − 2ø_pele, distribuição a partir de c + ø_pele da face);
 2. a camada de dentro se distribui depois da dobra da de fora: largura da distribuição = lado − 2·(c + ø_pele + ø_fora
    + D_fora/2);
+   2b. na superior x, a regra 2 parte da dobra da superior y já recuada pela regra 3: borda = (lado_y − reto_sup_y)/2 +
+   ø_sup_y + D_sup_y/2, com o reto ao cm para baixo;
 3. a superior recua de cada lado ø_inf + D_inf/2 + ø_sup em relação à inferior paralela, e a perna da de cima vai até
    a face de cima da 2ª camada inferior: perna = h − c − emb − ø_inf_x − ø_inf_y (a de baixo ⌈ø⌉ mais curta).
    3b. a superior se distribui depois da dobra da inferior da outra direção: largura = lado − 2·(c + ø_pele + ø_inf +
    D_inf/2), somando na superior x a folga ah = máx(2 cm; ø; 1,2·dmáx) entre as pernas dela e as da inferior y no canto
    (NBR 6118:2023, 18.3.2.2); na camada de dentro vale a mais estreita entre essa e a da regra 2;
-2b. na superior x, a regra 2 parte da dobra da superior y já recuada pela regra 3: borda = (lado_y − reto_sup_y)/2 +
-   ø_sup_y + D_sup_y/2, com o reto ao cm para baixo;
-5. faixa sobre as estacas: as barras vão nos vãos da malha da mesma camada, então a bitola é a menor que cabe junto
-   com as ⌈largura/s⌉ barras da malha que podem cair na faixa;
 4. nas regras 2, 3 e 3b, ø e D da inferior são os da maior bitola da direção (malha e faixas sobre as estacas);
+5. faixa sobre as estacas: as barras vão nos vãos da malha da mesma camada, então a bitola é a menor que cabe junto
+   com as ⌊largura/s_real⌋ + 1 barras da malha que podem cair na faixa;
 Com a opção ligada, retos das malhas e das faixas e perna da superior vão ao cm para baixo (como a D-382), e a contagem
 usa a largura real: n = ⌈largura/s⌉ + 1, espaçamento real ≤ s. As áreas pedidas das malhas superiores continuam pela
 largura lado − 2c (a mesma do modelo).
@@ -257,14 +257,15 @@ def _faixa(as_nec: float, largura: float, phi_min: float, par: Parametros,
            malha: tuple[float, int] | None = None) -> tuple[float, int]:
     """Menor bitola (a partir da bitola da malha) cujas n = ⌈As/A⌉ barras cabem numa camada na faixa: n·φ +
     (n − 1)·ah ≤ largura, com ah = máx(2 cm; φ; 1,2·dmáx) e dmáx = 19 mm (brita 1, hipótese), NBR 6118:2023, 18.3.2.2.
-    `malha` = (φ, s) da malha da mesma camada (folgas_3d, D-384 item 5): as barras da faixa vão nos vãos da malha, então
-    cabem junto com as m = ⌈largura/s⌉ barras da malha que podem cair na faixa (limite de cima): (n + m)·φmáx +
-    (n + m − 1)·ah ≤ largura, com φmáx a maior das duas bitolas."""
+    `malha` = (φ, s_real) da malha da mesma camada, s_real o espaçamento real entre eixos (folgas_3d, D-384 item 5): as
+    barras da faixa vão nos vãos da malha, então cabem junto com as m = ⌊largura/s_real⌋ + 1 barras da malha que podem
+    cair na faixa (o máximo num trecho fechado): (n + m)·φmáx + (n + m − 1)·ah ≤ largura, com φmáx a maior das duas
+    bitolas."""
     for phi in (b for b in par.bitolas if b >= phi_min - 1e-9):
         n = max(int(math.ceil(as_nec / _area(phi) - 1e-9)), 1)
         m, phi_max = 0, phi
         if malha is not None:
-            m, phi_max = int(math.ceil(largura / malha[1] - 1e-9)), max(phi, malha[0])
+            m, phi_max = int(math.floor(largura / malha[1] + 1e-9)) + 1, max(phi, malha[0])
         ah = max(2.0, phi_max / 10.0, 1.2 * DMAX_AGREGADO)
         if (n + m) * phi_max / 10.0 + (n + m - 1) * ah <= largura + 1e-9:
             return phi, n
@@ -325,7 +326,9 @@ def armar(bloco: Bloco, nec: Necessidades, par: Parametros = Parametros()) -> Ar
             sob = [e.largura((0.0, 1.0) if em_x else (1.0, 0.0)) for e in bloco.estacas   # φ, ou a largura da seção
                    if abs((e.y if em_x else e.x) - f.posicao) < 1e-6]                # transversal à faixa (Q.5d2)
             larg = FAIXA_SOBRE_DIAMETRO * 100 * min(sob, default=0.0)
-            faixas.append((f, *_faixa(f.as_cm2, larg, inf[d][0], par, inf[d][:2] if folga else None)))
+            phi_m, _s, n_m = inf[d]       # espaçamento real entre eixos da malha (contagem pela largura real)
+            s_real = (largura - phi_m / 10.0) / (n_m - 1) if n_m > 1 else largura
+            faixas.append((f, *_faixa(f.as_cm2, larg, inf[d][0], par, (phi_m, s_real) if folga else None)))
         phi_dir[d] = max([inf[d][0]] + [phi for f, phi, _n in faixas if f.direcao == d])
 
     # malha superior: As das faces por metro na largura (lado − 2c); de fora a paralela a y, de dentro a paralela a x

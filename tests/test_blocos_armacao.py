@@ -172,9 +172,9 @@ def test_folgas_3d_faixa_com_reto_para_baixo():
 
 def test_folgas_3d_faixa_mais_grossa_que_a_malha():
     """D-384 (4): com a faixa x em ∅12,5 e a malha x em ∅10. Faixa de 36 cm com 8,0 cm², nos vãos da malha (item 5):
-    m = ⌈36/25⌉ = 2 barras da malha; ∅10 → 11 barras: 13·1,0 + 12·2,28 = 40,4 > 36; ∅12,5 → ⌈8,0/1,2272⌉ = 7 barras:
+    malha x com 7 barras em 125,74 → s_real = 124,74/6 = 20,79, m = ⌊36/20,79⌋ + 1 = 2 barras da malha; ∅10 → 11 barras: 13·1,0 + 12·2,28 = 40,4 > 36; ∅12,5 → ⌈8,0/1,2272⌉ = 7 barras:
     9·1,25 + 8·2,28 = 29,5 ≤ 36: cabe (a 1ª versão deste teste usava 12,0 cm², que com a regra 5 vai a ∅16).
-    As folgas usam a maior bitola da direção x, as folgas usam a maior bitola da direção x: ø = 1,25 e D = 5·1,25 = 6,25 (Tabela 9.1).
+    As folgas usam a maior bitola da direção x: ø = 1,25 e D = 5·1,25 = 6,25 (Tabela 9.1).
     À mão, B4 (c_ef = 4,63):
     - inferior y (de dentro): 135 − 2·(4,63 + 1,25 + 3,125) = 116,99 → ⌈4,68⌉ + 1 = 6;
     - superior y (de fora, depois da dobra da inferior x): 116,99 → ⌈5,85⌉ + 1 = 7;
@@ -199,8 +199,8 @@ def test_folgas_3d_folga_ah_no_canto_da_superior_x():
 
 
 def test_folgas_3d_faixa_nos_vaos_da_malha():
-    """D-384 (5): faixa x de 12,0 cm² na largura 1,2·30 = 36 cm, malha x ∅10 C/25 → m = ⌈36/25⌉ = 2 barras da malha na
-    faixa. ∅12,5 → 10 barras: 12·1,25 + 11·2,28 = 40,1 > 36; ∅16 (2,0106) → 6 barras: 8·1,6 + 7·2,28 = 28,8 ≤ 36.
+    """D-384 (5): faixa x de 12,0 cm² na largura 1,2·30 = 36 cm, malha x ∅10 com 7 barras (s_real = 20,79) → m = ⌊36/20,79⌋ + 1 = 2
+    barras da malha na faixa. ∅12,5 → 10 barras: 12·1,25 + 11·2,28 = 40,1 > 36; ∅16 (2,0106) → 6 barras: 8·1,6 + 7·2,28 = 28,8 ≤ 36.
     Sem a opção, a faixa sozinha cabe em ∅12,5 (10·1,25 + 9·2,28 = 33,0). Com ø_dir_x = 16 e D = 8 (Tabela 9.1):
     inferior y 135 − 2·(4,63 + 1,6 + 4,0) = 114,54 → 6; perna de cima ⌊60 − 4 − 5 − 1,6 − 1,0⌋ = 48, a de baixo 47;
     reto da superior x 125,74 − 2·(1,6 + 4,0 + 0,63) = 113,28 → 113."""

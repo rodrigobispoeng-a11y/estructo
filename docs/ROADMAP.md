@@ -1521,9 +1521,13 @@ Começa com esforços digitados. Dúvidas D-220 a D-239 e D-300 a D-319. Exemplo
     (D-312; 3 testes refeitos à mão)
   - [ ] U.13e3b2c Colocação 3D (frente do editor): grampos das `camadas_na_rampa` camadas de cima do lance de baixo na
     posição das barras dobradas do engarrafamento, e a dobra das barras no 3D (D-312, D-388)
+  - [x] U.13e3d Bitola de canto diferente (arranjo do U.10b2b): uma posição para os cantos e outra para as
+    intermediárias, com o mesmo comprimento; emenda e adensamento pela maior bitola (D-315, CONSERVADOR); chamada por
+    posição na seção e uma barra por posição na elevação; o pilar do modelo com cantos mistos deixa de ser recusado
+    (3 testes; `docs/capturas/U.13e3d-bitola-de-canto.png`)
   - [ ] U.13e3 L e U,
-    estribos suplementares fechados no lugar dos grampos (opção), bitola de canto diferente, arranque com junção ao
-    primeiro lance (critério do TQS)
+    estribos suplementares fechados no lugar dos grampos (opção), arranque com junção ao primeiro lance (critério do
+    TQS)
 - [ ] U.14 Edição de armadura do pilar: arranjo na seção com verificação na hora, ferramentas de lâminas e faixas
 - [ ] U.15 Memorial do pilar com o método de cada número
 - [ ] U.16 [validação] Aceite do G10P: oráculos e edifícios de teste com pilares do TQS V22, tolerâncias aprovadas antes

@@ -325,6 +325,41 @@ def test_engarrafamento_no_pilar_circular():
     assert arm.emendas[0].comprimento_cm == 50 and not arm.emendas[0].no_lance_de_baixo
 
 
+def test_bitola_de_canto_diferente():
+    """U.13e3d, 4 barras de canto com outra bitola (o `ArranjoRetangular.bitola_canto_mm` do U.10b2b): uma posição para
+    os cantos e outra para as intermediárias, com o mesmo comprimento; a emenda de todas com o traspasse e o
+    adensamento da maior bitola (CONSERVADOR, D-315). 30 × 60, arranjo (2, 4), estribo φ5 CA-60 c/12, c = 2,5 cm, C25.
+    - 4 φ20 + 4 φ16, dois lances de 3,00 m, 80 cm de prolongamento, arranque com 35 cm de embutimento e gancho de 20:
+      traspasse φ20 = 40φ = 80 cm (ℓb = 20/4 × 434,8/2,886 = 753 mm < 800); arranque 20 + 35 + 300 + 80 = 435 (N1 4 φ20 e
+      N2 4 φ16); L2 300 + 80 = 380 (4 φ20 e 4 φ16); emenda: ramos ⌈20² × 434,8/(5² × 435)⌉ = ⌈15,99⌉ = 16, 8 por terço,
+      s = mín(12; 80/3/8 = 3,33) → ⌈80/3,33⌉ + 2 = 26, mais ⌈300/12⌉ = 25 → 51 em L2; L1 25. Grampos: canto a
+      2,5 + 0,5 + 1,0 = 4,0 cm das faces (eixo y = 26), intermediárias em ±26/3 = ±8,67, a 17,3 cm do canto > 10 →
+      2 por camada, 25 cm (C = 42): 50 e 102;
+    - engarrafamento 30 × 60 → 25 × 55 com 4 φ16 nos cantos e 4 φ10, 1:6: encosto pela maior, (16 + 16)/2 = 1,6 cm,
+      desvio 8,28 e Lv 50 como no test_engarrafamento_na_secao_que_diminui; força de todas as barras
+      (4 × 2,011 + 4 × 0,785) × 43,48 = 486,3 kN; 486,3 × 6,6/50,68 × 1,5 = 95,0 kN → ⌈95,0/17,08 = 5,56⌉ = 6, 4 a mais
+      → L1 com 29; camadas ⌊50/12⌋ + 1 + 4 = 9; L1 ⌈300,68⌉ + 65 = 366 nas duas posições."""
+    def lance(nome, z0, b, h, canto, phi=16.0):
+        return ar.LanceArmacao(nome, z0, z0 + 3.00, b, h, 8, phi, 5.0, 0.12, arranjo=(2, 4), bitola_canto_mm=canto)
+
+    arm = ar.armar_pilar([lance("L1", 0.0, 0.30, 0.60, 20.0), lance("L2", 3.0, 0.30, 0.60, 20.0)], fck=25.0,
+                         cobrimento=0.025, prolongamento_topo=0.80, embutimento_arranque=0.35)
+    assert [(p.tipo, p.bitola_mm, p.comprimento_cm, p.quantidade, p.quantidades) for p in arm.posicoes] == [
+        ("arranque", 20.0, 435, 4, [4]), ("arranque", 16.0, 435, 4, [4]), ("estribo", 5.0, 177, 76, [25, 51]),
+        ("grampo", 5.0, 42, 152, [50, 102]), ("longitudinal", 20.0, 380, 4, [4]), ("longitudinal", 16.0, 380, 4, [4])]
+    (e,) = arm.emendas
+    assert (e.bitola_mm, e.comprimento_cm, e.ramos_necessarios, e.estribos) == (20.0, 80, 16, 26)
+    arm = ar.armar_pilar([lance("L1", 0.0, 0.30, 0.60, 16.0, 10.0), lance("L2", 3.0, 0.25, 0.55, 16.0, 10.0)],
+                         fck=25.0, cobrimento=0.025, prolongamento_topo=0.80, engarrafamento_inclinacao=1 / 6)
+    assert arm.engarrafamentos == (ar.Engarrafamento("L2", 8.28, 50, 4, 9),)
+    assert [(p.tipo, p.bitola_mm, p.comprimento_cm, p.quantidade) for p in arm.posicoes if p.lances == ["L1"]
+            and p.tipo != "grampo"] == [("estribo", 5.0, 177, 29), ("longitudinal", 16.0, 366, 4),
+                                        ("longitudinal", 10.0, 366, 4)]
+    with pytest.raises(ValueError, match="bitola de canto"):
+        ar.armar_pilar([ar.LanceArmacao("L1", 0.0, 3.0, 0.40, 0.40, 6, 12.5, 5.0, 0.15, forma="circular",
+                                        bitola_canto_mm=16.0)], fck=25.0, cobrimento=0.025, prolongamento_topo=0.80)
+
+
 def test_comprimento_do_grampo_a_mao():
     """Grampo φ5 CA-60 com ganchos de 135° nas duas pontas (mesma regra do estribo acima): reta no eixo = medida
     externa − φ; cada gancho r·tg 67,5° + 50 = 74,14 mm; convenção externas + 2 × 0,5·tg 67,5° = 2,41 cm.

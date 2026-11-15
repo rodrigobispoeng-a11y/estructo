@@ -68,6 +68,9 @@ Regras (cada uma com a origem):
   usa o pior caso, os dois círculos tangentes num ponto: a barra do lado oposto anda ΔD (CONSERVADOR; centrados seria
   ΔD/2); a forma não pode mudar entre lances.
 
+- bitola de canto diferente (U.13e3d, D-315, CONSERVADOR): uma posição para os cantos e outra para as intermediárias,
+  com o mesmo comprimento; emenda, adensamento e ancoragem no topo pela maior bitola.
+
 Por enquanto L e U ficam recusados (próximo sub-item do U.13).
 Unidades: m nas cotas e medidas de entrada, cm inteiros nos comprimentos de corte, mm nas bitolas.
 """
@@ -130,10 +133,30 @@ class LanceArmacao:
     aco_estribo: str | None = None
     arranjo: tuple | None = None   # (nx, ny) barras por face paralela a x e a y, cantos incluídos; None = não informado
     forma: str = "retangular"      # ou "circular" (b = h = D)
+    bitola_canto_mm: float | None = None   # as 4 de canto com outra bitola (U.13e3d); None = todas `bitola_mm`
 
     @property
     def altura(self) -> float:
         return self.cota_topo - self.cota_base
+
+    @property
+    def mista(self) -> bool:
+        return self.bitola_canto_mm is not None and abs(self.bitola_canto_mm - self.bitola_mm) > 1e-9
+
+    @property
+    def bitola_dos_cantos_mm(self) -> float:
+        return self.bitola_canto_mm if self.mista else self.bitola_mm
+
+    @property
+    def bitola_max_mm(self) -> float:
+        return max(self.bitola_mm, self.bitola_canto_mm) if self.mista else self.bitola_mm
+
+    @property
+    def barras_por_bitola(self) -> list:
+        """[(bitola mm, quantidade)]: as 4 de canto primeiro quando a bitola delas é outra (U.13e3d)."""
+        if not self.mista:
+            return [(self.bitola_mm, self.n_barras)]
+        return [(self.bitola_canto_mm, 4), (self.bitola_mm, self.n_barras - 4)]
 
 
 @dataclass
@@ -243,7 +266,7 @@ def grampos_por_camada(la: LanceArmacao, cobrimento: float) -> list[float]:
     from estructo.pilares.arranjos import ArranjoRetangular
     from estructo.pilares.transversal import barras_sem_protecao
     nx, ny = la.arranjo
-    arr = ArranjoRetangular(nx, ny, la.bitola_mm)
+    arr = ArranjoRetangular(nx, ny, la.bitola_mm, la.bitola_canto_mm if la.mista else None)
     if arr.n_barras != la.n_barras:
         raise ValueError(f"o arranjo ({nx}, {ny}) não dá as {la.n_barras} barras do lance {la.nivel}")
     barras = arr.barras(la.b, la.h, cobrimento=cobrimento, estribo_mm=la.estribo_mm)
@@ -276,6 +299,8 @@ def armar_pilar(lances, *, fck: float, cobrimento: float, prolongamento_topo: fl
             raise ArmacaoNaoCoberta(f"lance {la.nivel}: forma {la.forma} (U.13e3)")
         if la.forma == "circular" and abs(la.b - la.h) > 1e-9:
             raise ValueError(f"lance circular {la.nivel} com b ≠ h")
+        if la.mista and (la.forma == "circular" or la.n_barras <= 4):
+            raise ValueError(f"lance {la.nivel}: bitola de canto só no retangular com barras intermediárias")
     for a, b in pairwise(lances):
         if a.forma != b.forma:
             raise ArmacaoNaoCoberta(f"forma muda entre os lances {a.nivel} e {b.nivel}")
@@ -304,10 +329,12 @@ def armar_pilar(lances, *, fck: float, cobrimento: float, prolongamento_topo: fl
             recuo = max(lances[i - 1].b - lances[i].b, lances[i - 1].h - lances[i].h) * 100.0
             # a barra dobrada termina dentro do estribo de cima, ao lado da barra de cima ao longo da face, a
             # (φ1 + φ2)/2 entre eixos (U.13e3b2d, D-312, D-388)
-            encosto = (lances[i - 1].bitola_mm + lances[i].bitola_mm) / 20.0
+            # bitola de canto (U.13e3d): as do canto oposto são as que andam A e B, então valem as dos cantos
+            p1, p2 = lances[i - 1].bitola_dos_cantos_mm, lances[i].bitola_dos_cantos_mm
+            encosto = (p1 + p2) / 20.0
             # barra de baixo mais grossa: o eixo dela fica (φ1 − φ2)/2 mais para dentro que o das de cima, para não
             # passar do estribo (revisão do U.13e3b2d)
-            dentro = max(0.0, (lances[i - 1].bitola_mm - lances[i].bitola_mm) / 20.0)
+            dentro = max(0.0, (p1 - p2) / 20.0)
             if recuo < RECUO_MAX_ENGARRAFAMENTO_CM - 1e-9:
                 if lances[i].forma == "circular":
                     r = (lances[i].b / 2.0 - cobrimento - lances[i].estribo_mm / 1000.0
@@ -337,7 +364,8 @@ def armar_pilar(lances, *, fck: float, cobrimento: float, prolongamento_topo: fl
     de_baixo = {}
     for i in range(1, len(lances)):
         a, b = lances[i - 1], lances[i]
-        de_baixo[i] = (max(a.bitola_mm, b.bitola_mm), a.tracionadas or b.tracionadas)
+        # bitola mista (U.13e3d): todas as barras com o traspasse e o adensamento da maior (CONSERVADOR, D-315)
+        de_baixo[i] = (max(a.bitola_max_mm, b.bitola_max_mm), a.tracionadas or b.tracionadas)
     for phi, _ in de_baixo.values():
         if phi > PHI_MAX_TRASPASSE:
             raise ArmacaoNaoCoberta(f"barra φ{phi:g} > 32 mm não se emenda por traspasse (9.5.2.1)")
@@ -390,7 +418,8 @@ def armar_pilar(lances, *, fck: float, cobrimento: float, prolongamento_topo: fl
     if embutimento_arranque is not None:
         p0 = lances[0]
         c = gancho_arranque_cm + math.ceil(embutimento_arranque * 100.0 - 1e-6) + comprimento_longitudinal(0)
-        brutas.append(("arranque", p0.bitola_mm, c, p0.n_barras, p0.nivel, (), None))
+        for phi, q in p0.barras_por_bitola:
+            brutas.append(("arranque", phi, c, q, p0.nivel, (), None))
     for i, la in enumerate(lances):
         ultimo = i == len(lances) - 1
         altura_cm = la.altura * 100.0 + (prolongamento_topo * 100.0 if ultimo else 0.0)
@@ -425,10 +454,11 @@ def armar_pilar(lances, *, fck: float, cobrimento: float, prolongamento_topo: fl
             # as barras, em cada direção (desvio Δb ou Δh no trecho inclinado), com 2 ramos por estribo
             e, lv, comp = engarrafa[i + 1]
             inclinado = math.hypot(lv, e)
-            f_barra = math.pi * (la.bitola_mm / 20.0) ** 2 * anc.FYK[aco] / anc.GAMA_S / 10.0   # kN
+            f_todas = sum(q * math.pi * (phi / 20.0) ** 2 for phi, q in la.barras_por_bitola) \
+                * anc.FYK[aco] / anc.GAMA_S / 10.0                                         # kN, todas as barras
             a_t = math.pi * (la.estribo_mm / 20.0) ** 2
             f_est = 2.0 * a_t * min(anc.FYK[aco_t] / anc.GAMA_S, FYWD_MAX) / 10.0          # kN por estribo
-            h_dir = FATOR_FORCA_DOBRA * la.n_barras * f_barra * comp / inclinado     # comp: desvio na direção
+            h_dir = FATOR_FORCA_DOBRA * f_todas * comp / inclinado     # comp: desvio na direção
             n_nec = math.ceil(h_dir / f_est - 1e-9)
             extra = max(0, n_nec - math.floor(2.0 * FAIXA_DOBRA_CM / s_cm + 1e-9))
             n_est += extra
@@ -450,9 +480,10 @@ def armar_pilar(lances, *, fck: float, cobrimento: float, prolongamento_topo: fl
     for i, la in enumerate(lances):
         if i == 0 and embutimento_arranque is not None:
             continue                                  # as barras do primeiro lance são o arranque
-        brutas.append(("longitudinal", la.bitola_mm, comprimento_longitudinal(i), la.n_barras, la.nivel, (), None))
+        for phi, q in la.barras_por_bitola:
+            brutas.append(("longitudinal", phi, comprimento_longitudinal(i), q, la.nivel, (), None))
     topo = lances[-1]
-    lb_nec_cm = anc.lb_nec(fck, topo.bitola_mm, 1.0, 1.0, aco, True) / 10.0
+    lb_nec_cm = anc.lb_nec(fck, topo.bitola_max_mm, 1.0, 1.0, aco, True) / 10.0
     if prolongamento_topo * 100.0 < lb_nec_cm - 1e-6:
         pendencias.append(f"ancoragem do último lance ({topo.nivel}) no topo não verificada: prolongamento de "
                           f"{prolongamento_topo * 100.0:.0f} cm < ℓb,nec = {lb_nec_cm:.0f} cm (9.4.2.5; D-309)")

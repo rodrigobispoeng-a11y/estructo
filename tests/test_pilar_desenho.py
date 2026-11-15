@@ -233,3 +233,22 @@ def test_secao_circular_no_desenho():
     assert cotas == ["40", "40"]
     pos = {p.marca: (p.quantidade, p.comprimento_cm) for p in rf.posicoes(doc, "P7")}
     assert pos == {p.numero: (p.quantidade, p.comprimento_cm) for p in arm.posicoes}
+
+
+def test_bitola_de_canto_no_desenho():
+    """U.13e3d (oráculo em test_pilar_armacao.test_bitola_de_canto_diferente): 30 × 60, 4 φ20 nos cantos e 4 φ16, dois
+    lances e arranque. Cada seção leva uma chamada por posição, a de canto primeiro ("4 N1 ø 20" e "4 N2 ø 16" no
+    arranque, "4 N5 ø 20" e "4 N6 ø 16" em L2); na elevação, uma barra por posição, a das intermediárias 3 mm de papel
+    (0,15 m em 1:50) à esquerda da de canto; as cotas do gancho e do embutimento saem uma vez só."""
+    def lance(nome, z0):
+        return ar.LanceArmacao(nome, z0, z0 + 3.00, 0.30, 0.60, 8, 16.0, 5.0, 0.12, arranjo=(2, 4),
+                               bitola_canto_mm=20.0)
+
+    ls = [lance("L1", 0.0), lance("L2", 3.0)]
+    arm = ar.armar_pilar(ls, fck=25.0, cobrimento=0.025, prolongamento_topo=0.80, embutimento_arranque=0.35)
+    doc = pdz.documento("P8", ls, arm, nivel_base="FUN", cobrimento=0.025)
+    textos = [o.anotacao.texto for o in doc.objetos if o.anotacao is not None]
+    assert [t for t in textos if " N" in t] == ["4 N1 ø 20", "4 N2 ø 16", "4 N5 ø 20", "4 N6 ø 16"]
+    assert textos.count("35") == 1 and textos.count("20") == 1
+    x = {f.marca: f.pontos[0][0] for f in _ferros(doc) if f.marca in (1, 2, 5, 6)}
+    assert x[1] - x[2] == pytest.approx(0.15) and x[5] - x[6] == pytest.approx(0.15)

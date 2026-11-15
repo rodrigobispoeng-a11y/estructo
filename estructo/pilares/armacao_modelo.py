@@ -20,8 +20,9 @@ com as regras do U.13a (`armacao.armar_pilar`). Sem Qt; m, kN, mm nas bitolas.
   como tracionados (CONSERVADOR);
 - fck da armação: o menor dos lances (o traspasse cresce com o fck menor: CONSERVADOR); cobrimento da ocorrência de cada
   lance (`dimensionamento.cobrimento_do_pilar`), o mesmo em todos.
+Pilar circular (U.13e3c1): D = b da ocorrência, `forma="circular"`, sem arranjo por face.
 Ficam recusados (`ArmacaoNaoCoberta`, com o motivo): lance sem dimensionamento (a exceção dele), forma que não é
-retangular, bitolas mistas nos cantos, lances que não se encadeiam (lance do meio sem esforços) e mudança de seção
+retangular nem circular, bitolas mistas nos cantos, lances que não se encadeiam (lance do meio sem esforços) e mudança de seção
 entre lances (U.13e).
 """
 from __future__ import annotations
@@ -105,8 +106,9 @@ def lances_de_armacao(edificio, pilar, resultados: dict, esforcos) -> tuple[list
     chaves = _chaves(pilar, resultados, cotas)
     if not chaves:
         raise ArmacaoNaoCoberta(f"{pilar.nome}: nenhum lance dimensionado")
-    if pilar.forma != "Retangular":
-        raise ArmacaoNaoCoberta(f"{pilar.nome}: pilar {pilar.forma.lower()} (armação no U.13e)")
+    if pilar.forma not in ("Retangular", "Circular"):
+        raise ArmacaoNaoCoberta(f"{pilar.nome}: pilar {pilar.forma.lower()} (armação no U.13e3)")
+    circular = pilar.forma == "Circular"
     from estructo.modelo import pavimento_tipo as pt
     from estructo.pilares.dimensionamento import cobrimento_do_pilar
     out = []
@@ -119,7 +121,8 @@ def lances_de_armacao(edificio, pilar, resultados: dict, esforcos) -> tuple[list
         if isinstance(r, Exception):
             raise ArmacaoNaoCoberta(f"{pilar.nome}, lance {lance_id}: sem dimensionamento ({r})")
         arr = r.escolha.arranjo
-        if arr.bitola_canto_mm is not None and abs(arr.bitola_canto_mm - arr.bitola_mm) > 1e-9:
+        canto = getattr(arr, "bitola_canto_mm", None)
+        if canto is not None and abs(canto - arr.bitola_mm) > 1e-9:
             raise ArmacaoNaoCoberta(f"{pilar.nome}, lance {lance_id}: bitolas mistas nos cantos (U.13e)")
         t = r.transversal
         if t is None or t.phi_t is None:
@@ -128,9 +131,13 @@ def lances_de_armacao(edificio, pilar, resultados: dict, esforcos) -> tuple[list
         ocorrencia = pt.ler(pilar, planta, int(n) if n else 1)
         lance = ocorrencia.lance(planta)
         base, topo = cotas[lance_id]
-        out.append((LanceArmacao(_nivel(edificio, topo, lance_id), base, topo, lance.b, lance.h, arr.n_barras,
+        # circular: D = b (K.2e1, D-81), sem arranjo por face
+        h = lance.b if circular else lance.h
+        out.append((LanceArmacao(_nivel(edificio, topo, lance_id), base, topo, lance.b, h, arr.n_barras,
                                  arr.bitola_mm, t.phi_t, t.s / 1000.0, tracionadas=barras_tracionadas(r),
-                                 aco_estribo=aco_do_estribo(t.phi_t), arranjo=(arr.nx, arr.ny)),
+                                 aco_estribo=aco_do_estribo(t.phi_t),
+                                 arranjo=None if circular else (arr.nx, arr.ny),
+                                 forma="circular" if circular else "retangular"),
                     cobrimento_do_pilar(edificio, ocorrencia)))
     cobs = {round(c, 6) for _, c in out}
     if len(cobs) > 1:

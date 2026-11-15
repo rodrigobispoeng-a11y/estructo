@@ -251,6 +251,36 @@ def test_engarrafamento_na_secao_que_diminui():
         tres(1.00)
 
 
+def test_pilar_circular():
+    """U.13e3c1, seção circular (D-314): estribo circular fechado, pontas sobrepostas 15 cm (ACI 318-19 25.7.2.4.1 por
+    analogia) com ganchos de 135°; sem grampos (ACI 318-19 25.7.2.3 por analogia). D = 40 cm, c = 2,5 cm, 6 φ12,5,
+    estribo φ5 CA-60 c/15, C25, dois lances de 3,00 m, 80 cm de prolongamento.
+    - estribo: diâmetro externo 40 − 5 = 35 cm; círculo no eixo π × 34,5 = 108,38; os dois ganchos de 135° como no
+      grampo (test_comprimento_do_grampo_a_mao: 2 × 7,414 + 2,41 = 17,24); + 15 → 140,62 → 141;
+    - traspasse φ12,5: 50 cm (40φ, U.13a); L1 300 + 50 = 350; L2 300 + 80 = 380;
+    - estribos: L1 ⌈300/15⌉ = 20; L2 emenda no pé, ramos ⌈12,5² × 434,8 / (5² × 435)⌉ = ⌈6,25⌉ = 7, 4 estribos por
+      terço, s = mín(15; 50/3/4 = 4,17) → ⌈50/4,17⌉ + 2 = 14, mais ⌈330/15⌉ = 22 → 36; mesma posição: 56;
+    - seção que diminui de D = 40 para 30: distância √2 × 10 = 14,1 cm > 4φ → traspasse 50 + 14,1 → 65; forma que
+      muda entre lances e forma desconhecida são recusadas."""
+    def lance(nome, z0, d, forma="circular"):
+        return ar.LanceArmacao(nome, z0, z0 + 3.00, d, d, 6, 12.5, 5.0, 0.15, forma=forma)
+
+    assert ar._comprimento_estribo_circular_cm(0.35, 5.0, "60A") == 141
+    arm = ar.armar_pilar([lance("L1", 0.0, 0.40), lance("L2", 3.0, 0.40)], fck=25.0, cobrimento=0.025,
+                         prolongamento_topo=0.80)
+    assert [(p.tipo, p.comprimento_cm, p.quantidade, p.medidas_cm) for p in arm.posicoes] == [
+        ("estribo", 141, 56, (35.0,)), ("longitudinal", 350, 6, ()), ("longitudinal", 380, 6, ())]
+    assert arm.pendencias == ()
+    arm = ar.armar_pilar([lance("L1", 0.0, 0.40), lance("L2", 3.0, 0.30)], fck=25.0, cobrimento=0.025,
+                         prolongamento_topo=0.80)
+    assert arm.emendas[0].comprimento_cm == 65 and arm.emendas[0].no_lance_de_baixo
+    with pytest.raises(ar.ArmacaoNaoCoberta, match="forma muda"):
+        ar.armar_pilar([lance("L1", 0.0, 0.40), lance("L2", 3.0, 0.40, "retangular")], fck=25.0, cobrimento=0.025,
+                       prolongamento_topo=0.80)
+    with pytest.raises(ar.ArmacaoNaoCoberta, match="forma em L"):
+        ar.armar_pilar([lance("L1", 0.0, 0.40, "em L")], fck=25.0, cobrimento=0.025, prolongamento_topo=0.80)
+
+
 def test_comprimento_do_grampo_a_mao():
     """Grampo φ5 CA-60 com ganchos de 135° nas duas pontas (mesma regra do estribo acima): reta no eixo = medida
     externa − φ; cada gancho r·tg 67,5° + 50 = 74,14 mm; convenção externas + 2 × 0,5·tg 67,5° = 2,41 cm.

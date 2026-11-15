@@ -150,9 +150,27 @@ def test_recusas():
     with pytest.raises(ArmacaoNaoCoberta, match="sem estribo"):
         am.armar_pilar_do_modelo(ed, p, {(p.id, fund.id): sem_estribo, (p.id, ter.id): ok}, es,
                                  prolongamento_topo=0.80)
-    p.forma = "Circular"
-    with pytest.raises(ArmacaoNaoCoberta, match="circular"):
+    p.forma = "Em L"                      # o circular entrou no U.13e3c1 (teste abaixo); L e U ainda não
+    with pytest.raises(ArmacaoNaoCoberta, match="em l"):
         am.armar_pilar_do_modelo(ed, p, {(p.id, fund.id): ok, (p.id, ter.id): ok}, es, prolongamento_topo=0.80)
+
+
+def test_pilar_circular_do_modelo():
+    """U.13e3c1: pilar circular (D = b = 0,30 m, K.2e1) com 6 φ10 e estribo φ5 c/12 nos dois lances, comprimido
+    (N = 600 kN centrado). Os lances saem com forma circular, b = h = 0,30 e sem arranjo por face; a armação usa o
+    estribo circular de diâmetro externo 30 − 2 × 2,5 = 25 cm (comprimento conferido em test_pilar_armacao)."""
+    from estructo.pilares.arranjo_poligonal import ArranjoCircular
+    ed, p, fund, ter, es = _modelo()
+    p.forma = "Circular"
+    arr = ArranjoCircular(10.0, 6, 0.30)
+    sec = SecaoConcreto.circular(Concreto(fck=25.0), 0.30, arr.barras(None, cobrimento=0.025, estribo_mm=5.0))
+    r = _Pil(_Esc(arr, sec, _Res((_Ver(_Sec(600.0, 0.0, 0.0)),))), _Tr(5.0, 120.0))
+    res = {(p.id, fund.id): r, (p.id, ter.id): r}
+    lances, _cob = am.lances_de_armacao(ed, p, res, es)
+    assert [(la.forma, la.b, la.h, la.arranjo, la.n_barras) for la in lances] == [("circular", 0.30, 0.30, None, 6)] * 2
+    arm = am.armar_pilar_do_modelo(ed, p, res, es, prolongamento_topo=0.80)
+    assert {x.medidas_cm for x in arm.posicoes if x.tipo == "estribo"} == {(25.0,)}
+    assert not any(x.tipo == "grampo" for x in arm.posicoes) and arm.pendencias == ()
 
 
 @pytest.mark.lento

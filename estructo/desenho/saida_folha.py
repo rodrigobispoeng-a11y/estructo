@@ -53,7 +53,7 @@ def categoria_do_nivel(nome: str) -> str:
         return "arranques"
     if _e_nivel_de_ferro(nome):
         return "ferro"
-    if any(k in n for k in ("lastro", "magro", "terreno", "aterro")):
+    if any(k in n for k in ("lastro", "magro", "terreno", "aterro", "eixos")):      # eixos: referência 005 (Q.9e1)
         return "indicacao"
     if _e_nivel_de_pilar(nome):
         return "pilar"

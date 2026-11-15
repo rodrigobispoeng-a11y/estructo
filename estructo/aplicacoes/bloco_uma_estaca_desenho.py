@@ -44,19 +44,25 @@ class _DesenhoUmaEstaca(bd._Desenho):
         self.n2 = self.pecas["estribo vertical x"]
         self.n3 = self.pecas["estribo vertical y"]
 
+    def _ponto(self, u: float, z: float, bitola: float) -> None:
+        """Barra cortada: um círculo só, de raio 0,2·t (0,9 cm no modelo em 1:25), em LINHACOTA na folha (Q.9e1)."""
+        self.f.prim(bd.N_CIRCULO, "Círculo", [(u, z)], raio=0.2 * self.t)
+
     # ------------------------------------------------------------------ planta
     def planta(self) -> None:
         f, t, b = self.f, self.t, self.b
         x0, y0, x1, y1 = bd._caixa_bloco(b)
         c = b.cobrimento
         f.prim(bd.N_FORMA, "Polilinha", list(b.contorno), fechada=True)
-        for p in b.pilares:
-            f.prim(bd.N_FORMA, "Polilinha", p.contorno(), fechada=True)
+        bd.pilares_planta(f, b)
         e = b.estacas[0]
         r = e.diametro / 2
-        f.prim(bd.N_ESTACA, "Círculo", [(e.x, e.y)], raio=r)
-        f.prim(bd.N_ESTACA, "Linha", [(e.x - 1.375 * r, e.y), (e.x + 1.375 * r, e.y)])
-        f.prim(bd.N_ESTACA, "Linha", [(e.x, e.y - 1.375 * r), (e.x, e.y + 1.375 * r)])
+        if e.secao is None:
+            f.prim(bd.N_ESTACA, "Círculo", [(e.x, e.y)], raio=r)
+        else:
+            f.prim(bd.N_ESTACA, "Polilinha", e.contorno_secao(), fechada=True)
+        f.prim(bd.N_EIXO, "Linha", [(e.x - 1.375 * r, e.y), (e.x + 1.375 * r, e.y)])
+        f.prim(bd.N_EIXO, "Linha", [(e.x, e.y - 1.375 * r), (e.x, e.y + 1.375 * r)])
         f.prim(bd.N_FERRO, "Polilinha", [(x0 + c, y0 + c), (x1 - c, y0 + c), (x1 - c, y1 - c), (x0 + c, y1 - c)],
                fechada=True)
         f.cota((x0, y0), (x1, y0), (0.0, -1.0), 2.2 * t, x1 - x0)
@@ -118,11 +124,11 @@ class _DesenhoUmaEstaca(bd._Desenho):
         e = b.estacas[0]
         ue, r = (e.x if eixo == "x" else e.y), e.diametro / 2
         fundo = -ESTACA_ABAIXO * t
-        f.prim(bd.N_ESTACA, "Polilinha", [(ue - r, 0.0), (ue - r, emb), (ue + r, emb), (ue + r, 0.0)])
+        f.prim(bd.N_EIXO, "Polilinha", [(ue - r, 0.0), (ue - r, emb), (ue + r, emb), (ue + r, 0.0)])   # embutida
         f.prim(bd.N_ESTACA, "Polilinha", [(ue - r, 0.0), (ue - r, fundo), (ue - 0.3 * r, fundo),
                                           (ue, fundo - 0.4 * t), (ue, fundo + 0.4 * t), (ue + 0.3 * r, fundo),
                                           (ue + r, fundo), (ue + r, 0.0)])
-        f.prim(bd.N_ESTACA, "Linha", [(ue, fundo + 0.4 * t), (ue, emb)])
+        f.prim(bd.N_EIXO, "Linha", [(ue, fundo + 0.4 * t), (ue, emb)])
         f.cota((ue - r, fundo), (ue + r, fundo), (0.0, -1.0), 1.6 * t, 2 * r)
         # lastro dos dois lados da estaca, hachurado a 45°
         for la, lb in ((u0, ue - r), (ue + r, u1)):
@@ -180,7 +186,7 @@ def documento(bloco: Bloco, arm: ar.ArmacaoBloco, escala: int = bd.ESCALA,
     faixa_n1 = [(faixa_aa[0][0] + dx_aa, faixa_aa[0][1] + dy_cortes),
                 (faixa_aa[1][0] + dx_aa, faixa_aa[1][1] + dy_cortes)] + faixa_aa[2:]
     caixa_aa = f.caixa(f.objetos[n_aa:])
-    f.texto(bd.N_TITULO, "CORTE  A - A", (caixa_aa[0], caixa_aa[3] + 2.5 * t), altura_mm=bd.TITULO_MM,
+    f.texto(bd.N_VISTAS, "CORTE  A - A", (caixa_aa[0], caixa_aa[3] + 2.5 * t), altura_mm=bd.TITULO_MM,
             alinhar="esquerda")
 
     n_bb = len(f.objetos)
@@ -189,7 +195,7 @@ def documento(bloco: Bloco, arm: ar.ArmacaoBloco, escala: int = bd.ESCALA,
     dx_bb = caixa_aa[2] + vao - cx[0]
     bd._mover_corte(bb, dx_bb, dy_cortes)
     caixa_bb = f.caixa(f.objetos[n_bb:])
-    f.texto(bd.N_TITULO, "CORTE  B - B", (caixa_bb[0], caixa_bb[3] + 2.5 * t), altura_mm=bd.TITULO_MM,
+    f.texto(bd.N_VISTAS, "CORTE  B - B", (caixa_bb[0], caixa_bb[3] + 2.5 * t), altura_mm=bd.TITULO_MM,
             alinhar="esquerda")
     xb = d.faixa_n1[0][0] + dx_bb
     zb = (d.faixa_n1[0][1] + d.faixa_n1[1][1]) / 2 + dy_cortes
@@ -207,8 +213,8 @@ def documento(bloco: Bloco, arm: ar.ArmacaoBloco, escala: int = bd.ESCALA,
         bd._mover(novos, (caixa[0] + caixa[2]) / 2 - (cx[0] + cx[2]) / 2, caixa[1] - vao - cx[3])
 
     y1 = f.caixa()[3]
-    f.texto(bd.N_TITULO, "PLANTA", (planta[0], y1 + 1.5 * t), altura_mm=bd.TITULO_MM, alinhar="esquerda")
-    f.texto(bd.N_TITULO, f"(ESCALA 1:{escala})", (planta[0], y1 + 4.0 * t), altura_mm=bd.TITULO_MM,
+    f.texto(bd.N_VISTAS, "PLANTA", (planta[0], y1 + 1.5 * t), altura_mm=bd.TITULO_MM, alinhar="esquerda")
+    f.texto(bd.N_VISTAS, f"(ESCALA 1:{escala})", (planta[0], y1 + 4.0 * t), altura_mm=bd.TITULO_MM,
             alinhar="esquerda")
     f.texto(bd.N_TITULO, bloco.id, (planta[0], y1 + 6.5 * t), altura_mm=bd.NOME_MM, alinhar="esquerda")
     doc = dd.DocumentoDesenho(tipo="armadura_fundacao", nome=bloco.id, escala=escala,

@@ -37,7 +37,8 @@ from estructo.pilares.obliqua import (
 from estructo_ui.entrada import CampoNumerico
 from estructo_ui.tema import CORES
 
-FORMAS_PILAR = (("retangular", "Retangular"), ("L", "Em L"), ("U", "Em U"), ("vazada", "Vazada"))   # U.10b2e
+FORMAS_PILAR = (("retangular", "Retangular"), ("L", "Em L"), ("U", "Em U"), ("vazada", "Vazada"),
+               ("circular", "Circular"))                                              # U.10b2e, U.10b2m
 CLASSES = (20, 25, 30, 35, 40, 45, 50, 55, 60, 70, 80, 90)
 ESTRIBOS = (None, 5.0, 6.3, 8.0, 10.0, 12.5)       # None: o de menor consumo entre as bitolas dos critérios (U.10c2)
 METODOS = ((METODO_CURVATURA, "Curvatura aproximada (15.8.3.3.2)"),
@@ -96,6 +97,9 @@ class JanelaCalculadoraPilar(QDialog):
                             rotulos=[t for _, t in FORMAS_PILAR])
         self.esp_x = campo("espX", "dimensao_secao", d0.esp_x, minimo=0.10, maximo=2.0)
         self.esp_y = campo("espY", "dimensao_secao", d0.esp_y, minimo=0.10, maximo=2.0)
+        # U.10b2m: aba da direita da U (U.10b2k); 0 = igual à da esquerda
+        self.esp_x2 = campo("espX2", "dimensao_secao", 0.0, minimo=0.0, maximo=2.0)
+        self.h2 = campo("h2", "dimensao_secao", 0.0, minimo=0.0, maximo=5.0)
         self.b = campo("b", "dimensao_secao", d0.b, minimo=0.12, maximo=3.0)
         self.h = campo("h", "dimensao_secao", d0.h, minimo=0.12, maximo=5.0)
         self.cobrimento = campo("cobrimento", "dimensao_secao", d0.cobrimento, minimo=0.015, maximo=0.10)
@@ -124,7 +128,9 @@ class JanelaCalculadoraPilar(QDialog):
         for titulo, linhas in (
                 ("Seção (b em x, h em y)", (("Forma", self.forma), ("b", self.b), ("h", self.h),
                                             ("Espessura em x (pernas em y)", self.esp_x),
-                                            ("Espessura em y (pernas em x)", self.esp_y), ("Cobrimento", self.cobrimento),
+                                            ("Espessura em y (pernas em x)", self.esp_y),
+                                            ("Espessura da aba direita (0 = igual)", self.esp_x2),
+                                            ("Altura da aba direita (0 = h)", self.h2), ("Cobrimento", self.cobrimento),
                                             ("fck (MPa)", self.fck), ("Ø estribo (mm)", self.estribo))),
                 ("Lance e 2ª ordem local", (("Comprimento", self.comprimento), ("ℓe para Mx", self.le_x),
                                             ("ℓe para My", self.le_y), ("Método", self.metodo))),
@@ -172,14 +178,21 @@ class JanelaCalculadoraPilar(QDialog):
         """Os dados do formulário em m, kN e kN·m, ou None se algum campo está inválido."""
         campos = (self.b, self.h, self.cobrimento, self.comprimento, self.le_x, self.le_y, self.n, self.mx_topo,
                   self.my_topo, self.mx_base, self.my_base, self.vx, self.vy, self.t)
-        poli = self.forma.currentData() != "retangular"
-        if poli:
+        forma = self.forma.currentData()
+        circular = forma == "circular"
+        if circular:                                      # U.10b2m: h = b (diâmetro); o campo h fica escondido
+            campos = tuple(c for c in campos if c is not self.h)
+        if forma in ("L", "U", "vazada"):
             campos += (self.esp_x, self.esp_y)
+        if forma == "U":
+            campos += (self.esp_x2, self.h2)
         if any(c.valor() is None for c in campos):
             return None
+        u_ = forma == "U"
         return calc.DadosPilar(
-            forma=self.forma.currentData(), esp_x=self.esp_x.valor() or 0.0, esp_y=self.esp_y.valor() or 0.0,
-            b=self.b.valor(), h=self.h.valor(), comprimento=self.comprimento.valor(), le_x=self.le_x.valor(),
+            forma=forma, esp_x=self.esp_x.valor() or 0.0, esp_y=self.esp_y.valor() or 0.0,
+            esp_x2=(self.esp_x2.valor() or 0.0) if u_ else 0.0, h2=(self.h2.valor() or 0.0) if u_ else 0.0,
+            b=self.b.valor(), h=self.b.valor() if circular else self.h.valor(), comprimento=self.comprimento.valor(), le_x=self.le_x.valor(),
             le_y=self.le_y.valor(), fck=float(self.fck.currentData()), cobrimento=self.cobrimento.valor(),
             estribo_mm=self.estribo.currentData(), metodo=self.metodo.currentData(), n=self.n.valor(),
             mx_topo=self.mx_topo.valor(), my_topo=self.my_topo.valor(), mx_base=self.mx_base.valor(),
@@ -188,10 +201,13 @@ class JanelaCalculadoraPilar(QDialog):
 
     def _visibilidade(self) -> None:
         """U.10b2e/f: L, U e vazada mostram as espessuras e saem com o método geral; cortante e torção pelas almas e
-        pelos retângulos (U.10b2f)."""
-        poli = self.forma.currentData() != "retangular"
-        for w, ver in ((self.esp_x, poli), (self.esp_y, poli), (self.metodo, not poli)):
+        pelos retângulos (U.10b2f). U.10b2m: a U mostra a aba da direita; a circular só o diâmetro (no campo b)."""
+        forma = self.forma.currentData()
+        poli = forma in ("L", "U", "vazada")
+        for w, ver in ((self.esp_x, poli), (self.esp_y, poli), (self.metodo, forma == "retangular"),
+                       (self.esp_x2, forma == "U"), (self.h2, forma == "U"), (self.h, forma != "circular")):
             self._form_de[w].setRowVisible(w, ver)
+        self._form_de[self.b].labelForField(self.b).setText("Diâmetro" if forma == "circular" else "b")
 
     def recalcular(self) -> None:
         if not hasattr(self, "saida"):
@@ -283,7 +299,11 @@ class JanelaCalculadoraPilar(QDialog):
                       f"{' — governa ' + html.escape(tr.governa) if tr.governa else ''}"
                       f"{'' if tr.ok else ' (NÃO atende: bielas ou sem bitola)'}<br>"
                       f"{html.escape(r.estribo.porque)}</p>")
-        if self.forma.currentData() != "retangular":
+        if self.forma.currentData() == "circular":
+            partes.append("<p>Circular: seção como polígono inscrito de 48 lados, n barras iguais no círculo (mínimo 6, "
+                          "18.4.2.2), 2ª ordem pelo método geral; cortante e torção no quadrado inscrito D/√2 "
+                          "(hipótese conservadora, D-305).</p>")
+        elif self.forma.currentData() != "retangular":
             partes.append("<p>L, U ou vazada: cortante pelas almas paralelas a cada direção (bw = soma delas), torção "
                           "pelos retângulos (17.5.1.4.2) ou pela parede real (17.5.1.4.3); mínimo da 17.4.1.1.1 "
                           "sempre; 2ª ordem pelo método geral (D-301, D-302 e D-303).</p>")

@@ -719,7 +719,9 @@ dos apps da família como referência de aceite. Só DXF até o ADR da bibliotec
       - [x] P.4e3d Pilar da prancha de pilares em 3D (`colocacao.barras_pilar`, dados da armação no documento):
         lances, arranque, estribos e grampos; o detector acusa as emendas no mesmo eixo (D-388)
       - [ ] P.4e3d2 Viga (elevação e seções) e laje (planta), quando os detalhes deles vierem da aplicação
-  - [ ] P.4f Engarrafamento proposto nas emendas e na mudança de seção de pilares e nas emendas e nós de vigas
+  - [x] P.4f Engarrafamento proposto nas emendas de pilares (`propostas._engarrafar`): a barra de baixo desvia 1:6
+    para dentro e encosta na de cima, emenda por contato declarada (D-389)
+  - [ ] P.4f2 Engarrafamento nas emendas e nós de vigas, quando o detalhe da viga vier da aplicação (P.4e3d2)
   - [ ] P.4g [validação] CT-20 e CT-22 com colisões plantadas e versão limpa: AGUARDA VALIDAÇÃO do G03A
 - [x] P.5 DXF: exportação por níveis (F.5) com a identidade do ferro em XDATA e reabertura com os ferros; DXF de fora
   como desenho simples

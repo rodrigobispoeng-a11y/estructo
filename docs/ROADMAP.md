@@ -1537,8 +1537,9 @@ Começa com esforços digitados. Dúvidas D-220 a D-239 e D-300 a D-319. Exemplo
     (3 testes; `docs/capturas/U.13e3d-bitola-de-canto.png`)
   - [x] U.13e3e1 Pilar em L e em U na armação: um estribo fechado por retângulo da seção composta, grampos por
     retângulo com as barras do canto reentrante travadas, seção igual entre os lances (D-316, CONSERVADOR; 1 teste)
-  - [ ] U.13e3e2 L e U no desenho (seção com os estribos de cada retângulo, chamadas) e no pilar do modelo (barras do
-    arranjo poligonal e os retângulos de `transversal_poligonal`)
+  - [x] U.13e3e2 L e U no desenho (seção com os estribos de cada retângulo, chamadas) e no pilar do modelo (barras do
+    arranjo poligonal e os retângulos de `transversal_poligonal`) (4 testes; `docs/capturas/U.13e3e2-pilar-em-L.png` e
+    `-em-U.png`; o 3D da L e da U fica com a frente do editor, recusado até lá)
   - [ ] U.13e3 Estribos suplementares fechados no lugar dos grampos (opção), arranque com junção ao primeiro lance
     (critério do TQS)
 - [ ] U.14 Edição de armadura do pilar: arranjo na seção com verificação na hora, ferramentas de lâminas e faixas

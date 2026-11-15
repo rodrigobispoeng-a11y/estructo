@@ -785,6 +785,20 @@ def criar(nome: str):
         if os.environ.get("ESTRUCTO_CENA_PILAR") == "canto":     # U.13e3d: 4 φ20 nos cantos e 4 φ16
             ls = [arp.LanceArmacao("TER", 0.0, 3.0, 0.30, 0.60, 8, 16.0, 5.0, 0.12, arranjo=(2, 4), bitola_canto_mm=20.0),
                   arp.LanceArmacao("COB", 3.0, 6.0, 0.30, 0.60, 8, 16.0, 5.0, 0.12, arranjo=(2, 4), bitola_canto_mm=20.0)]
+        if os.environ.get("ESTRUCTO_CENA_PILAR") in ("L", "U"):     # U.13e3e2: L 60 × 60 e U 80 × 50, pernas de 20
+            d_, e_, f_, g_ = 0.03625, 0.16375, 0.46375, 0.63625
+            if os.environ["ESTRUCTO_CENA_PILAR"] == "L":
+                kw = {"forma": "L", "caixas": ((0.0, 0.0, 0.60, 0.20), (0.0, 0.0, 0.20, 0.60)),
+                      "barras_xy": ((d_, d_), (0.30, d_), (0.56375, d_), (0.56375, e_), (0.36375, e_), (e_, e_),
+                                    (e_, 0.36375), (e_, 0.56375), (d_, 0.56375), (d_, 0.30))}
+                bh, n_ = (0.60, 0.60), 10
+            else:
+                kw = {"forma": "U", "caixas": ((0.0, 0.0, 0.80, 0.20), (0.0, 0.0, 0.20, 0.50), (0.60, 0.0, 0.80, 0.50)),
+                      "barras_xy": ((d_, d_), (0.76375, d_), (0.76375, f_), (g_, f_), (g_, e_), (e_, e_), (e_, f_),
+                                    (d_, f_), (0.40, d_))}
+                bh, n_ = (0.80, 0.50), 9
+            ls = [arp.LanceArmacao("TER", 0.0, 3.0, *bh, n_, 12.5, 5.0, 0.15, **kw),
+                  arp.LanceArmacao("COB", 3.0, 6.0, *bh, n_, 12.5, 5.0, 0.15, **kw)]
         if os.environ.get("ESTRUCTO_CENA_PILAR") == "engarrafamento":   # U.13e3b: dobra em vez de esperas
             ls = [arp.LanceArmacao("TER", 0.0, 3.0, 0.30, 0.60, 4, 16.0, 5.0, 0.12),
                   arp.LanceArmacao("COB", 3.0, 6.0, 0.25, 0.55, 4, 16.0, 5.0, 0.12)]

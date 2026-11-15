@@ -286,13 +286,19 @@ def grampos_por_camada(la: LanceArmacao, cobrimento: float) -> list[float]:
 
 
 def grampos_por_caixa(la: LanceArmacao, cobrimento: float) -> list[float]:
+    """Medida externa (m) de cada grampo de uma camada da L ou da U (`grampos_das_caixas`)."""
+    return [m for _k, _o, _u, m in grampos_das_caixas(la, cobrimento)]
+
+
+def grampos_das_caixas(la: LanceArmacao, cobrimento: float) -> list[tuple]:
     """L e U (U.13e3e1, D-316, CONSERVADOR): medida externa (m) de cada grampo de uma camada. Cada retângulo da seção
     composta tem o seu estribo; o eixo das barras dele fica a d = c + φt + φ/2 das faces do retângulo. Ficam travadas
     (como as de canto) as barras nos cantos de algum estribo e as que estão no cruzamento de um ramo horizontal com
     um vertical de estribos diferentes (a barra do canto reentrante). Nas faces de cada estribo, as demais seguem a
     18.2.4 como no retangular (`transversal.barras_sem_protecao`: até 20φt de uma barra travada, no máximo duas
     nesse trecho); cada barra sem proteção ganha um grampo que atravessa o retângulo (em pé nas faces paralelas a x,
-    medida altura − 2c; deitado nas paralelas a y, largura − 2c), um por abscissa ou ordenada em cada retângulo."""
+    medida altura − 2c; deitado nas paralelas a y, largura − 2c), um por abscissa ou ordenada em cada retângulo.
+    Devolve (índice do retângulo, "h" em pé na abscissa u ou "v" deitado na ordenada u, u em m, medida em m)."""
     tol = 1e-6
     d = cobrimento + la.estribo_mm / 1000.0 + la.bitola_mm / 2000.0
     lim = 20.0 * la.estribo_mm / 1000.0
@@ -317,7 +323,7 @@ def grampos_por_caixa(la: LanceArmacao, cobrimento: float) -> list[float]:
     travadas = [p for p in barras if any(em(p, f) for f in todas if f[0] == "h")
                 and any(em(p, f) for f in todas if f[0] == "v")]
     medidas = []
-    for (x0, y0, x1, y1), r in zip(la.caixas, rets, strict=True):
+    for k, ((x0, y0, x1, y1), r) in enumerate(zip(la.caixas, rets, strict=True)):
         sem = set()
         for f in faces(r):
             na_face = [p for p in barras if em(p, f)]
@@ -329,8 +335,8 @@ def grampos_por_caixa(la: LanceArmacao, cobrimento: float) -> list[float]:
                                 len([q for q in meio if abs(ao_longo(q, f) - a) <= lim + tol]) <= 2 for a in ancoras)
                 if not protegida:
                     sem.add((f[0], round(u, 6)))
-        for o, _u in sorted(sem):
-            medidas.append((y1 - y0 if o == "h" else x1 - x0) - 2.0 * cobrimento)
+        for o, u in sorted(sem):
+            medidas.append((k, o, u, (y1 - y0 if o == "h" else x1 - x0) - 2.0 * cobrimento))
     return medidas
 
 
@@ -568,8 +574,11 @@ def armar_pilar(lances, *, fck: float, cobrimento: float, prolongamento_topo: fl
                       == (tipo, phi, c, med, s)), None)
         if igual is not None:
             igual.quantidade += q
-            igual.lances.append(nivel)
-            igual.quantidades.append(q)
+            if nivel in igual.lances:          # dois retângulos iguais no mesmo lance (abas da U, U.13e3e2)
+                igual.quantidades[igual.lances.index(nivel)] += q
+            else:
+                igual.lances.append(nivel)
+                igual.quantidades.append(q)
             continue
         posicoes.append(PosicaoPilar(len(posicoes) + 1, tipo, phi, c, q, [nivel], med, s, [q]))
     return ArmacaoPilar(tuple(posicoes), dict(trasp), tuple(emendas), tuple(pendencias), embutimento_arranque,

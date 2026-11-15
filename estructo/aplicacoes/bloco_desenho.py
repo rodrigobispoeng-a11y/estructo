@@ -39,6 +39,7 @@ N_BARRA_CORTE, N_CORTE, N_CIRCULO, N_ESTACA = 224, 225, 226, 231
 N_PILAR, N_EIXO, N_VISTAS = 233, 234, 235
 N_LASTRO = 232
 N_EIXO_CORTE, N_CABECA, N_ESTACA_CORTE = 236, 237, 238
+N_BARRA_PLANTA = 223
 LASTRO = 0.05                     # m, lastro de concreto magro sob o bloco (cota "5" do modelo e da prancha 005)
 # Q.9e1: os nomes dão a categoria das camadas do escritório na folha (`saida_folha.categoria_do_nivel`, referência
 # 005): Armaduras → FERRO, Barras cortadas e Círculos → LINHACOTA, Eixos e Lastro → INDICACAO, Pilar → contorno em
@@ -49,7 +50,8 @@ NIVEIS = ((N_FORMA, "Forma"), (N_FERRO, "Armaduras"), (N_COTA, "Cotas"), (N_TITU
           (N_ESTACA, "Estacas (tracejada)"), (N_PILAR, "Pilar"), (N_EIXO, "Eixos das estacas (traço-ponto)"),
           (N_VISTAS, "Títulos das vistas"), (N_LASTRO, "Lastro"),
           (N_EIXO_CORTE, "Eixos das estacas no corte (traço-ponto)"),
-          (N_CABECA, "Cabeça embutida das estacas (tracejada)"), (N_ESTACA_CORTE, "Estacas no corte"))
+          (N_CABECA, "Cabeça embutida das estacas (tracejada)"), (N_ESTACA_CORTE, "Estacas no corte"),
+          (N_BARRA_PLANTA, "Barras em planta"))
 # Tipos de linha da prancha 005 pelo nome do nível (saida_folha.tipo_de_linha_do_nivel, P.7q): estaca em planta e
 # cabeça embutida tracejadas, eixos (cruz em planta e eixo no corte) em traço-ponto, estaca abaixo do bloco contínua.
 ESCALA = 25
@@ -82,8 +84,9 @@ def _caixa_bloco(bloco: Bloco) -> tuple:
 
 
 class _Desenho:
-    def __init__(self, bloco: Bloco, arm: ar.ArmacaoBloco, escala: int):
+    def __init__(self, bloco: Bloco, arm: ar.ArmacaoBloco, escala: int, estacas_bloco_maior: int = 4):
         self.b, self.arm = bloco, arm
+        self.maior = len(bloco.estacas) > estacas_bloco_maior        # D-253: arranjo das pranchas 006/007
         self.f = sd._Folha(escala)
         self.t = self.f.t
         self.pecas = {p.familia: p for p in arm.pecas}
@@ -107,6 +110,20 @@ class _Desenho:
         f.cota((x1, y0), (x1, y1), (1.0, 0.0), 1.6 * t, y1 - y0)
         self._faixas_planta(x0, y0, x1, y1)
         self._marcas(x0, y0, x1, y1)
+        if self.maior:
+            self._barras_planta()
+
+    def _barras_planta(self) -> None:
+        """Bloco maior (pranchas 006/007, Q.9f1): as barras inferiores desenhadas em planta, uma linha por barra no
+        trecho reto (malha e faixas sobre as estacas), nas posições da colocação 3D (`colisao.colocacao.barras_bloco`),
+        para a planta e o 3D mostrarem as mesmas barras."""
+        from estructo.colisao.colocacao import barras_bloco
+        barras, _h, _c = barras_bloco(self.b, list(self.arm.pecas), self.arm.folgas_3d)
+        inferiores = {p.marca for p in self.arm.pecas if p.familia.split()[0] in ("inferior", "faixa")}
+        for barra in barras:
+            if barra.marca in inferiores:
+                a, b = barra.pontos[1], barra.pontos[2]
+                self.f.prim(N_BARRA_PLANTA, "Linha", [(a[0], a[1]), (b[0], b[1])])
 
     def _faixa(self, peca: ar.Peca, eixo: str, fora: float, x0, y0, x1, y1) -> list:
         """[início, fim, s, n] da faixa na planta: barras paralelas a y distribuídas em x (acima da forma); paralelas
@@ -327,9 +344,12 @@ def lastro(f, la: float, lb: float) -> None:
 
 
 def documento(bloco: Bloco, arm: ar.ArmacaoBloco, escala: int = ESCALA,
-              estribo_lados_cm: tuple[float, float] | None = None) -> dd.DocumentoDesenho:
-    """Documento "armadura_fundacao" do bloco no arranjo do modelo do escritório (cabeçalho do módulo)."""
-    d = _Desenho(bloco, arm, escala)
+              estribo_lados_cm: tuple[float, float] | None = None,
+              estacas_bloco_maior: int = 4) -> dd.DocumentoDesenho:
+    """Documento "armadura_fundacao" do bloco no arranjo do modelo do escritório (cabeçalho do módulo). Com mais
+    estacas que `estacas_bloco_maior` (critério blocos_estacas_bloco_maior, D-253), o arranjo de bloco maior das
+    pranchas 006/007 (Q.9f)."""
+    d = _Desenho(bloco, arm, escala, estacas_bloco_maior)
     f, t = d.f, d.t
     vao = VAO * t
     d.planta()

@@ -144,3 +144,30 @@ def test_lastro_sob_o_corte():
     assert sum(1 for p in las if p.tipo == "Linha") == 2 * 14
     assert all(abs(max(y for _, y in p.pontos) - min(y for _, y in p.pontos) - bd.LASTRO) < 1e-9
                for p in las if p.tipo == "Polilinha")                      # 5 cm de altura
+
+
+def test_bloco_maior_desenha_as_barras_inferiores_em_planta():
+    """Q.9f1 (pranchas 006/007, D-253): acima de `estacas_bloco_maior` estacas a planta mostra as barras inferiores,
+    uma linha por barra. Conferência à mão no B4 (135 × 135, c = 4 cm), forçado a bloco maior com o limite 3: malha
+    inferior "6 N3 ø 10 C/25" nas duas direções e nenhuma faixa = 12 linhas; eixo da barra de x0 + c + ø/2 = −0,630
+    a +0,630 (reto de 127 cm externo menos um ø: 1,26 m) e as seis paralelas a x em y = −0,630 + k·1,26/5. Com o
+    limite padrão (4) o B4 de 4 estacas fica no arranjo da 005, sem as linhas."""
+    b = _b4()
+    arm = ar.armar(b, NEC)
+    padrao = bd.documento(b, arm, estribo_lados_cm=(44, 14))
+    assert not [o for o in padrao.objetos if o.nivel == bd.N_BARRA_PLANTA]
+    doc = bd.documento(b, arm, estribo_lados_cm=(44, 14), estacas_bloco_maior=3)
+    linhas = [o.primitiva.pontos for o in doc.objetos if o.nivel == bd.N_BARRA_PLANTA]
+    assert len(linhas) == 12
+    em_x = sorted(round(a[1], 4) for a, b_ in linhas if abs(a[1] - b_[1]) < 1e-9)
+    em_y = sorted(round(a[0], 4) for a, b_ in linhas if abs(a[0] - b_[0]) < 1e-9)
+    esperado = [round(-0.63 + k * 1.26 / 5, 4) for k in range(6)]
+    assert em_x == esperado and em_y == esperado
+    for a, b_ in linhas:
+        assert abs(a[0] - b_[0]) + abs(a[1] - b_[1]) == pytest.approx(1.26)
+    assert dict(bd.NIVEIS)[bd.N_BARRA_PLANTA] == "Barras em planta"
+
+
+def test_criterio_do_bloco_maior():
+    from estructo.fundacoes.blocos import criterios as cb
+    assert cb.parametros().estacas_bloco_maior == 4

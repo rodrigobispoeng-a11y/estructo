@@ -1295,7 +1295,14 @@ Dúvidas D-200 a D-219.
       inclinado como a 005/006 (N1 com o topo levantado, N2/N3 com o lado esquerdo aberto) e ganchos de 135° em
       verdadeira grandeza; captura docs/capturas/Q.9e6-ganchos-135.png
     - [ ] Q.9f Blocos maiores no modelo das pranchas 006 e 007 do escritório (Rodrigo, 15/11/2026: "para blocos maiores,
-      use essa referência"): levantar o arranjo (planta com as malhas, cortes, dobras e faixas) e quebrar em sub-itens
+      use essa referência"): leitura em docs/blocos/PADRAO-DESENHO-BLOCOS.md (seção "Blocos maiores"), critério na D-253
+      - [x] Q.9f1 Critério "bloco maior" (mais de 4 estacas, D-253) nos critérios de blocos e planta com as barras
+        inferiores desenhadas (faixas e malha, uma linha por barra); captura docs/capturas/Q.9f1-bloco-maior-planta.png
+      - [ ] Q.9f2 Pele em anel de dois U transpassados (croqui com as emendas) no bloco maior
+      - [ ] Q.9f3 Cortes do bloco maior: barras das faixas agrupadas sobre as estacas com chamada por grupo e nota de
+        espaçamento mínimo quando há duas camadas
+      - [ ] Q.9f4 Perna das faixas e transpasse da gaiola de dois U (ancoragem e transpasse, NBR 6118:2023 9.4.2.4 e
+        9.5.2, com oráculo), depois da resposta da D-253
   - [ ] Q.9c Conferência com o modelo do escritório (fora do repositório), detalhe de blocos não retangulares e dos
     tirantes superior, de suspensão e de arranque
 - [ ] Q.10 Memorial do bloco com o método de cada número

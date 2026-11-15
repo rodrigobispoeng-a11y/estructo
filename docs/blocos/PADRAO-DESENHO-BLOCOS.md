@@ -42,3 +42,29 @@ números da obra. A leitura completa (medidas de cada símbolo, conferência bar
 - Há blocos unidos com vários pilares de formas diferentes: o Q.5d usa um caso de teste próprio, inventado, com
   essas características (nenhum dado das pranchas no repositório).
 - Os detalhes típicos e as notas entram pela biblioteca de detalhes típicos que o Estructo já tem (J.20).
+
+## Blocos maiores: pranchas 006 e 007 (Q.9f, leitura de 15/11/2026)
+
+Fonte: as pranchas 006 e 007 de armação de fundações (DXF R12 e PDF) que o Eng. Rodrigo mandou em 15/11/2026, com a
+ordem "para blocos maiores, use essa referência". Elas ficam na pasta privada (`privado/REF-PRANCHAS/`) e **nunca vão
+para o repositório**. Aqui estão só as convenções. As camadas e as cores são as mesmas da 005.
+
+As duas pranchas têm blocos de 2 a 20 estacas. Os blocos de 1 e de 2 estacas seguem o arranjo da 005: estribos
+fechados N1, N2 e N3 e planta com faixa. Os de 6 estacas ou mais (blocos com vários metros de lado e altura da ordem de 1,8 m) mudam assim:
+
+1. **Planta com as barras desenhadas.** Todas as barras inferiores aparecem na planta, uma linha por barra, na cor
+   do FERRO: as faixas concentradas sobre as linhas de estacas nas duas direções e, onde há, a malha distribuída. As
+   linhas de distribuição "2xn Nk C/s" e "n Nk C/s" ficam fora do contorno, em cima e à esquerda, como na 005.
+2. **Faixas sobre as estacas** em U, com as pernas subindo pela lateral. A chamada é "f x n Nk φ C=L" (f faixas de
+   n barras) e a perna não chega ao topo (da ordem de 45ø a 50ø, bem menor que a altura).
+3. **Malha das faces em gaiola.** Em cada direção, dois U iguais por posição, um inferior e um superior invertido,
+   com as pernas transpassadas na lateral: "2xn Nk φ C/s C=L". O croqui mostra o U com as pernas e o transpasse.
+   Outra opção da 007 é a malha inferior distribuída em U de pernas longas, com a superior reta e pontas de 14 cm.
+4. **Pele N1** em dois U horizontais transpassados nos lados menores ("2xn N1 φ C/s C=L"). O croqui mostra o anel
+   fechado com as duas emendas.
+5. **Cortes:** as barras das faixas aparecem agrupadas sobre cada estaca, com a marca de cada grupo ligada por
+   linhas de chamada. Quando há duas camadas, vai a nota "GARANTIR ESPAÇAMENTO (HORIZONTAL E VERTICAL) DE NO MÍNIMO
+   2.5cm ENTRE AS BARRAS", com seta.
+6. **Croquis das dobras** abaixo dos cortes, um por posição, com as pernas cotadas e as dobras arredondadas.
+
+Critério para usar este arranjo: a D-253 (por enquanto, mais de 4 estacas).

@@ -87,3 +87,24 @@ def test_folha_de_blocos_montada():
     assert folha.titulo == "Det. armadura dos blocos"
     titulos = [b.titulo for b in rp.relacao(e, folha.id)]
     assert titulos == ["B1=B3   (X2)", "B2"]
+
+
+def test_criterio_do_bloco_maior_chega_ao_desenho():
+    """Q.9f1 (D-253): o critério blocos_estacas_bloco_maior do projeto decide o arranjo. No edifício de exemplo os
+    blocos de várias estacas têm até 4 estacas: com o padrão (4) nenhum mostra as barras em planta; com a sobrescrita
+    de escritório em 1, todo bloco de mais de uma estaca mostra."""
+    from estructo.aplicacoes import bloco_desenho as bd
+    from estructo.aplicacoes import blocos_do_modelo as bm
+    from estructo.modelo import Criterio
+    from tools.exemplo_3d import projeto_exemplo
+    projeto = projeto_exemplo()
+    e = projeto.edificios[0]
+    pav = next(p for p in e.pavimentos if p.blocos)
+
+    def com_barras(criterios):
+        docs, _ = bm.documentos(e, pav, criterios)
+        return {d.nome for d in docs if any(o.nivel == bd.N_BARRA_PLANTA for o in d.objetos)}
+    assert com_barras(()) == set()
+    docs, _ = bm.documentos(e, pav)
+    varias = {d.nome for d in docs if len(d.aplicacao["dados"]["estacas"]) > 1}
+    assert varias and com_barras([Criterio("blocos_estacas_bloco_maior", 1.0, "escritório")]) == varias

@@ -3,12 +3,14 @@
 A janela edita uma cópia na vista do editor gráfico (`VistaDocumento`, com o desfazer dela); OK devolve a cópia e a
 janela principal grava a mudança no projeto por um comando de domínio. P.7j (DOC-17): «Salvar e verificar» grava e
 marca o detalhe como verificado e detalhado; o verificado mostra o cadeado (DOC-22) e a edição segue normal, com o
-aviso ao salvar.
+aviso ao salvar. P.4e2: «Ferros em 3D» abre os ferros do documento na vista 3D com o menu de avisos de colisão; a
+seleção vai e volta entre as duas vistas e a proposta aceita entra como comando do documento (desfazer do editor).
 """
 from __future__ import annotations
 
 import copy
 
+from PySide6.QtCore import Qt
 from PySide6.QtWidgets import QDialog, QDialogButtonBox, QLabel, QPushButton, QVBoxLayout
 
 from estructo_ui.desenho2d.documento_vista import VistaDocumento
@@ -39,6 +41,14 @@ class JanelaDocumentoProjeto(QDialog):
         self.botao_verificar.setToolTip("Grava e marca o detalhe como verificado e detalhado (cadeado na miniatura)")
         self.botao_verificar.setEnabled(estado != "Verificada")
         botoes.addButton(self.botao_verificar, QDialogButtonBox.ButtonRole.ActionRole)
+        self.botao_3d = QPushButton("Ferros em 3D")
+        self.botao_3d.setObjectName("ferrosEm3d")
+        self.botao_3d.setToolTip("Mostra os ferros do desenho em 3D, com os avisos de colisão e a seleção ligada")
+        self.botao_3d.clicked.connect(self.abrir_3d)
+        botoes.addButton(self.botao_3d, QDialogButtonBox.ButtonRole.ActionRole)
+        self.janela_3d = None
+        self.vista.selecaoMudou.connect(self._selecao_para_3d)        # uma ligação só, viva com a janela 3D ou não
+        self.vista.documentoMudou.connect(self._documento_mudou_3d)
         self.botao_verificar.clicked.connect(self.salvar_e_verificar)
         botoes.accepted.connect(self.accept)
         botoes.rejected.connect(self.reject)
@@ -53,3 +63,50 @@ class JanelaDocumentoProjeto(QDialog):
     def salvar_e_verificar(self) -> None:
         self.verificar_pedido = True
         self.accept()
+
+    # --- P.4e2: ferros em 3D ----------------------------------------------------------------------------------------
+    def abrir_3d(self):
+        from estructo.colisao import cena as cn
+        from estructo_ui.vista3d.armaduras import JanelaArmaduras3D
+        if self.janela_3d is not None and self.janela_3d.isVisible():
+            self.janela_3d.raise_()
+            return self.janela_3d
+        self.plano_3d = cn.PlanoDocumento()
+        j = JanelaArmaduras3D(cn.barras_do_documento(self.vista.doc), titulo=self.vista.doc.nome,
+                              aplicar=self._aplicar_proposta)
+        j.barrasSelecionadas.connect(lambda ids: self.vista.selecionar(ids))
+        j.destroyed.connect(lambda *_a, j=j: self._janela_3d_fechada() if self.janela_3d is j else None)
+        j.setAttribute(Qt.WidgetAttribute.WA_DeleteOnClose)
+        self.janela_3d = j
+        j.show()
+        j.selecionar_barras(list(self.vista.selecionados))
+        return j
+
+    def _janela_3d_fechada(self, *_):
+        self.janela_3d = None
+
+    def _selecao_para_3d(self, ids):
+        if self.janela_3d is not None and self.janela_3d.isVisible():
+            self.janela_3d.selecionar_barras(ids)
+
+    def _documento_mudou_3d(self):
+        if self.janela_3d is not None and self.janela_3d.isVisible():
+            from estructo.colisao import cena as cn
+            self.janela_3d.recarregar(cn.barras_do_documento(self.vista.doc))
+
+    def _aplicar_proposta(self, proposta) -> None:
+        from estructo.colisao import cena as cn
+        from estructo.desenho import comandos_documento as cd
+        try:
+            dif = cn.diferenca_no_documento(self.vista.doc, self.plano_3d, proposta)
+        except cd.ComandoRecusado as erro:
+            self.vista.comandoRecusado.emit(str(erro))
+            if self.janela_3d is not None:
+                self.janela_3d.proposta.setText(f"Recusado: {erro}")
+            return
+        self.vista.executar(dif)
+
+    def done(self, r) -> None:
+        if self.janela_3d is not None:
+            self.janela_3d.close()
+        super().done(r)

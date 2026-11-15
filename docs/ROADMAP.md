@@ -691,6 +691,16 @@ dos apps da família como referência de aceite. Só DXF até o ADR da bibliotec
     com desfazer e nova verificação; sessão do menu de avisos com filtro, recusar e lote explícito (a tela vai com a
     vista 3D no P.4e)
   - [ ] P.4e Barras na vista 3D VTK com seleção ligada ao 2D e "ir para colisão"
+    - [x] P.4e1 Cena 3D das armaduras sem Qt (`colisao/cena.py`): tubo de cada barra pela curva exata, hospedeiro
+      translúcido, marcador por aviso na cor da severidade, câmera e caixa de corte do "ir para colisão", ferros do
+      documento postos num plano e a proposta aceita de volta como comando do documento
+    - [x] P.4e2 Janela "Ferros em 3D" com o menu de avisos (filtro por classe e elemento, proposta, aceitar, recusar,
+      desfazer, ir para colisão) e a seleção ligada ao editor do documento (botão no editor; a proposta aceita entra
+      no desfazer do editor)
+    - [ ] P.4e3 Colocação 3D por aplicação: cada vista do detalhe (elevação e seções da viga e do pilar, planta da
+      laje, sapata, bloco, muro) no seu plano, com a repetição pela faixa, e o hospedeiro do elemento; abrir os ferros
+      em 3D do elemento a partir da árvore e da planta; ainda do 12.4/12.5: antes/depois da proposta em 2D e 3D,
+      filtro por pavimento, marcador do aviso na vista 2D e contagem por elemento no inspector
   - [ ] P.4f Engarrafamento proposto nas emendas e na mudança de seção de pilares e nas emendas e nós de vigas
   - [ ] P.4g [validação] CT-20 e CT-22 com colisões plantadas e versão limpa: AGUARDA VALIDAÇÃO do G03A
 - [x] P.5 DXF: exportação por níveis (F.5) com a identidade do ferro em XDATA e reabertura com os ferros; DXF de fora

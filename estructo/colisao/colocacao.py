@@ -886,9 +886,10 @@ def barras_pilar(dados: dict) -> tuple[list, list, set]:
         tp_z = (e_tp.estribos, e_tp.s_emenda_cm / 100.0) if e_tp is not None and e_tp.no_lance_de_baixo else None
         ex, ey = la.b / 2.0 - a, la.h / 2.0 - a
         # a armação só faz grampos com o arranjo no lance (sem ele, com mais de 4 barras, fica pendência)
-        if la.arranjo is not None and tuple(la.arranjo) != (nx, ny):
+        if la.forma != "circular" and la.arranjo is not None and tuple(la.arranjo) != (nx, ny):
             raise ValueError(f"o arranjo do desenho difere do da armação no lance {la.nivel}")
-        em_pe, deit = _grampos_da_camada(la, c) if la.arranjo is not None else ([], [])
+        # o circular não tem grampos (D-314), mesmo com um arranjo informado no lance
+        em_pe, deit = _grampos_da_camada(la, c) if la.arranjo is not None and la.forma != "circular" else ([], [])
         # os grampos em pé vão por cima do estribo: a última camada desce φt para eles ficarem no cobrimento (D-388)
         extra = eng.estribos_extra if eng is not None else 0
         zs = _estribos_do_lance(la.cota_base + a, topo - a - (phi_t if em_pe else 0.0), q_est - extra, la.s_estribo,

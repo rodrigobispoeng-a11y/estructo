@@ -435,3 +435,40 @@ def test_pilar_circular_em_3d():
     assert sum(p.codigo == "engarrafar" for _i, p in pend) == 6                        # P.4f resolve na radial
     s.aceitar([k for k, (_i, p) in enumerate(pend) if p.codigo == "engarrafar"])
     assert [o for o in oc.verificar(s.barras, s.hospedeiros, s.contatos) if o.severidade != "leve"] == []
+
+
+def test_engarrafamento_circular():
+    """D 45 → D 40, 8 φ12,5, estribo φ5 (c = 2,5 cm), inclinação 1:6. À mão: as barras de L1 no raio
+    0,225 − 0,03625 = 0,18875, de 45° em 45° a partir de +x; chegam no mesmo ângulo, no raio da mesma φ12,5 dentro de L2,
+    0,20 − 0,03625 = 0,16375 (encostadas no estribo de cima), no nível 3,00; a dobra de baixo fica Lv (o da armação)
+    abaixo dele. As barras de L2 nascem no mesmo ponto: a emenda "alinhada" acusa C1 nos 8 pares, como no retangular
+    (D-388). Com quantidades diferentes (8 → 6) o 3D recusa: não há par barra a barra (D-388, pendência)."""
+    ls = [ar.LanceArmacao("L1", 0.0, 3.00, 0.45, 0.45, 8, 12.5, 5.0, 0.15, forma="circular"),
+          ar.LanceArmacao("L2", 3.00, 6.00, 0.40, 0.40, 8, 12.5, 5.0, 0.15, forma="circular")]
+    arm, col = _engarrafado_livre(*ls)
+    lv = arm.engarrafamentos[0].altura_cm / 100.0
+    baixo = [b for b in col.barras if b.papel == "longitudinal" and b.elemento == "P7-L1"]
+    assert len(baixo) == 8
+    angulos = []
+    for b in baixo:
+        (x0, y0, _), (x1, y1, z1), (x2, y2, z2) = b.pontos[0], b.pontos[1], b.pontos[2]
+        assert (math.hypot(x0, y0), math.hypot(x2, y2)) == pytest.approx((0.18875, 0.16375), abs=1e-9)
+        assert (x1, y1, z1, z2) == pytest.approx((x0, y0, 3.00 - lv, 3.00), abs=1e-9)
+        assert math.atan2(y2, x2) == pytest.approx(math.atan2(y0, x0), abs=1e-9)
+        angulos.append(round(math.degrees(math.atan2(y0, x0))) % 360)
+    assert sorted(angulos) == [0, 45, 90, 135, 180, 225, 270, 315]
+    acus = _acusados(col)
+    assert len(acus) == 8 and all(c == "C1" for c, _ in acus)
+    por_id = {b.id: b for b in col.barras}
+    assert all({por_id[i].elemento for i in ids} == {"P7-L1", "P7-L2"} for _c, ids in acus)
+    with pytest.raises(ValueError, match="quantidades diferentes"):
+        _engarrafado_livre(ls[0], ar.LanceArmacao("L2", 3.00, 6.00, 0.40, 0.40, 6, 12.5, 5.0, 0.15, forma="circular"))
+
+
+def test_circular_com_arranjo_informado_ignora_grampos():
+    """O circular não tem grampos (D-314) mesmo com `arranjo` no lance: o 3D ignora o arranjo, como a armação."""
+    ls = [ar.LanceArmacao("L1", 0.0, 3.00, 0.60, 0.60, 8, 12.5, 5.0, 0.15, forma="circular", arranjo=(3, 3)),
+          ar.LanceArmacao("L2", 3.00, 6.00, 0.60, 0.60, 8, 12.5, 5.0, 0.15, forma="circular", arranjo=(3, 3))]
+    col = co.do_documento(_armar(ls))
+    assert not any(b.papel == "estribo" and not b.fechada for b in col.barras)
+    assert sum(b.papel == "longitudinal" for b in col.barras) == 16

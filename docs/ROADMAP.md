@@ -1020,6 +1020,18 @@ dos apps da família como referência de aceite. Só DXF até o ADR da bibliotec
 - [x] P.10 Botões em construção bloqueados para clique (pedido do Eng. Rodrigo de 13/11/2026): todo comando do ribbon
   sem ação no registro central fica desabilitado com a dica «em construção» (botões, opções de lista e cópias das abas
   contextuais); ao receber a ação (`definir_acao`), o botão libera sozinho; atalho e linha de comando ainda avisam
+- [ ] P.17 Comandos do modelador e das vistas que estavam em construção (thread «Interface e funções», entregável A
+  escolhido pelo Eng. Rodrigo em 15/11/2026; hipóteses na D-392; inventário em
+  `estructo/interface/COMANDOS-EM-CONSTRUCAO-2026-11-15.md` da pasta do projeto)
+  - [x] P.17a Ver: área e CG, inércia por pontos, isolar/ocultar, visibilidade, cortes, chamada de detalhe, capturas
+  - [x] P.17b Vigas: retificar pelos eixos, mover face, articular extremos, ligação forçada com pilar, cruzamentos
+  - [x] P.17c Pilares e fundações: pilares nos cruzamentos e em janela, seções por planta, vínculos, interferências,
+    inserir estacas, fixar cota, importar do SapataCalc
+  - [x] P.17d Lajes: vinculações, furo em capa, capitéis, inserir nervuras, copiar formas de nervura, radier
+  - [x] P.17e Modelo: editar eixos, furos e shafts, interferências, regerar, referência externa (DXF), verificar,
+    conectividade
+  - [ ] P.17f Geotecnia: sondagem, perfil do solo e cortina de estacas (elementos novos; junto com o P.6h1, D-392 item 13)
+  - [ ] P.17g [validação] O Eng. Rodrigo confere as capturas e a D-392
 - [ ] P.15 Fluxo lançar → processar → detalhar → editar → emitir no edifício-modelo (nova prioridade do Eng. Rodrigo de
   15/11/2026 19h07 UTC: funcionalidade do modelador, editor de armaduras e emissão com um detalhamento padrão de cada
   elemento)

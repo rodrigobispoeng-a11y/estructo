@@ -30,12 +30,7 @@ POSICAO_PILAR = {"nome": (0, 0), "bx": (0, 1), "by": (0, 2), "x": (0, 3), "y": (
                  "rotulo_faixa": (1, 0), "eixo": (1, 1), "phi": (1, 2), "n": (1, 3), "s": (1, 4)}
 
 
-def dados_iniciais() -> sp.SapataDados:
-    """Sapata nova: o caso 2,00 × 3,00 × 0,60 m do SapataCalc (c = 5 cm, ø12,5 nas duas direções, pilar 40 × 40)."""
-    return sp.SapataDados(nome="S1", B=2.0, L=3.0, h=0.6, cobrimento=0.05, aco="50A",
-                          malhas={"inferior_x": sp.Malha(12.5, 23, (3.00 - 0.10 - 0.0125) / 22),
-                                  "inferior_y": sp.Malha(12.5, 15, (2.00 - 0.10 - 0.0125) / 14)},
-                          pilares=[("P1", [(-0.2, -0.2), (0.2, -0.2), (0.2, 0.2), (-0.2, 0.2)])])
+dados_iniciais = sp.dados_iniciais                # P.4a do detalhar: o caso inicial mora no domínio
 
 
 def _spin(nome: str, minimo: float, maximo: float, sufixo: str = " cm", casas: int = 1) -> QDoubleSpinBox:

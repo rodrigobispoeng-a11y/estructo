@@ -556,6 +556,11 @@ CATALOGO: tuple[DefinicaoCriterio, ...] = (
                       20.0, 8.0, 40.0, "adimensional", "preferência do engenheiro (9.4.2.5)", _B_ESC, _BLOCOS),
     DefinicaoCriterio("blocos_phi_d_linha", "Blocos: bitola para a cota do tirante d' (mm)", "Blocos sobre estacas",
                       25.0, 8.0, 40.0, "adimensional", "D-202 (barras sobre as cabeças das estacas)", _B_ESC, _BLOCOS),
+    # Q.9f1 (D-253, hipótese até a resposta): acima deste número de estacas o detalhe segue o arranjo de bloco maior
+    # das pranchas 006/007 do escritório (planta com as barras inferiores desenhadas)
+    DefinicaoCriterio("blocos_estacas_bloco_maior", "Blocos: desenho de bloco maior acima de quantas estacas",
+                      "Blocos sobre estacas", 4.0, 1.0, 100.0, "adimensional", "D-253 (pranchas 006/007)", _B_ESC,
+                      _BLOCOS),
     # Muros de arrimo (P.6c7c; decisão do Eng. Rodrigo de 13/11/2026 na D-271: 20 kN/m³, mas configurável). Vale
     # quando o γsat do edifício e o do muro estão vazios (`estructo.modelo.empuxo`); só entra no cálculo com NA.
     # P.6i3d2 (D-278, hipótese): γ do solo de reaterro sobre a sapata, o padrão do SapataCalc (18 kN/m³); entra só na

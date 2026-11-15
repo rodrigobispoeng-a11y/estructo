@@ -200,7 +200,7 @@ def documento(bloco: Bloco, arm: ar.ArmacaoBloco, escala: int = bd.ESCALA,
     cx = f.caixa(novos)
     bd._mover(novos, max(caixa_bb[0], planta[2] + vao) - cx[0], planta[3] - cx[3])
     for peca, caixa in ((d.n2, caixa_aa), (d.n3, caixa_bb)):
-        novos = d.estribo(peca, peca.trechos[0], peca.trechos[1])
+        novos = d.estribo(peca, peca.trechos[0], peca.trechos[1], inclinar="esquerda")
         cx = f.caixa(novos)
         bd._mover(novos, (caixa[0] + caixa[2]) / 2 - (cx[0] + cx[2]) / 2, caixa[1] - vao - cx[3])
 

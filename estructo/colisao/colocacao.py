@@ -268,6 +268,13 @@ def _alavanca(doc) -> Colocacao:
 
 
 # --- bloco sobre estacas (aplicações bloco_desenho e bloco_uma_estaca_desenho) ------------------------------------
+def _av(phi: float) -> float:
+    """Espaçamento livre vertical mínimo entre camadas, m: máx(2 cm; ø; 0,5·dmáx), NBR 6118:2023, 18.3.2.2 (dmáx da
+    armação dos blocos, brita 1, hipótese)."""
+    from estructo.fundacoes.blocos import armacao as ar
+    return max(0.02, phi, 0.5 * ar.DMAX_AGREGADO / 100.0)
+
+
 def _distribuir(lo: float, hi: float, n: int) -> list:
     """n eixos igualmente espaçados de lo a hi (um só: no meio)."""
     if n <= 1:
@@ -358,7 +365,7 @@ def _assento_na_dobra(pele, phi_l: float, recuo_perna: float, c: float, t0: floa
     return max(0.0, alvo - t0)
 
 
-def barras_bloco(bloco, pecas, folgas_3d: bool = False) -> tuple[list, list, set]:
+def barras_bloco(bloco, pecas, folgas_3d: bool = False, pecas_das_barras: dict | None = None) -> tuple[list, list, set]:
     """Barras 3D, hospedeiro e contatos esperados do bloco (`fundacoes.blocos.contrato.Bloco`) com as peças da
     armação (`blocos.armacao.Peca`), como o detalhe as dá (P.4e3b3; hipóteses de leitura na D-384). Coordenadas da
     planta do bloco, z = 0 no fundo; medidas externas das peças em cm; eixo das barras a c + ø/2 das faces.
@@ -374,6 +381,7 @@ def barras_bloco(bloco, pecas, folgas_3d: bool = False) -> tuple[list, list, set
       (traspasse por contato); camadas por igual com 2 cm livres acima da malha inferior e abaixo da superior (o corte
       esquemático põe o eixo a 2ø + 2 cm);
     - arranque e estribos do arranque: ficam com o pilar (a posição em planta vem do detalhe do pilar), fora daqui.
+    `pecas_das_barras` (opcional): o dicionário recebe id da barra → peça de origem.
     Bloco sobre uma estaca (`blocos.uma_estaca`, prancha 005): N1 horizontais fechados de 6 cm acima do fundo, C/s;
     N2 no plano xz e N3 no plano yz com a base de `bloco_uma_estaca_desenho` (FUNDO_N2 = 8 cm, FUNDO_N3 = 5 cm),
     centrados, a 25 cm (`ParametrosUmaEstaca.s_vertical`).
@@ -400,6 +408,8 @@ def barras_bloco(bloco, pecas, folgas_3d: bool = False) -> tuple[list, list, set
                        marca=peca.marca, elemento=bloco.id, **kw)
         barras.append(b)
         grupos_id.setdefault(familia, []).append(b.id)
+        if pecas_das_barras is not None:              # id da barra → peça (o desenho agrupa as faixas pela peça)
+            pecas_das_barras[b.id] = peca
         return b
 
     contatos: set = set()
@@ -432,8 +442,17 @@ def barras_bloco(bloco, pecas, folgas_3d: bool = False) -> tuple[list, list, set
 
         # espessura de cada camada inferior: a maior bitola entre a malha e as faixas da direção (a faixa pode sair
         # mais grossa que a malha, `armacao._faixa`); a camada y assenta sobre a mais grossa da x
-        camada = {d: max(p.bitola / 1000.0 for p in pecas if p.familia in (f"inferior {d}", f"faixa {d}"))
+        # Q.9f5: a faixa em duas camadas ocupa 2ø + av, com av = máx(2 cm; ø; 0,5·dmáx) (NBR 6118:2023, 18.3.2.2)
+        def _espessura(p) -> float:
+            f_ = p.bitola / 1000.0
+            if getattr(p, "camadas", 1) == 2:
+                return 2 * f_ + _av(f_)
+            return f_
+        camada = {d: max(_espessura(p) for p in pecas if p.familia in (f"inferior {d}", f"faixa {d}"))
                   for d in ("x", "y")}
+        # maior bitola da direção (m), para a dobra e a folga a_h: a espessura da camada não é bitola
+        bitola_dir = {d: max(p.bitola / 1000.0 for p in pecas if p.familia in (f"inferior {d}", f"faixa {d}"))
+                      for d in ("x", "y")}
 
         def _dobra(phi_m: float) -> float:          # ø + D/2 da barra de ø_m (m; D: NBR 6118:2023 Tabela 9.1)
             from estructo.desenho import barra as br
@@ -445,16 +464,20 @@ def barras_bloco(bloco, pecas, folgas_3d: bool = False) -> tuple[list, list, set
         # pernas no canto, ou da dobra da superior y contada da perna dela (regra 2b), o que for maior
         recuo_borda = {"inferior x": c_ef, "superior y": c_ef, "inferior y": c_ef, "superior x": c_ef}
         if folgas_3d:
-            recuo_borda["inferior y"] = recuo_borda["superior y"] = c_ef + _dobra(camada["x"])
-            a_h = max(0.02, camada["y"], phi["superior x"], 1.2 * ar.DMAX_AGREGADO / 100.0)
+            recuo_borda["inferior y"] = recuo_borda["superior y"] = c_ef + _dobra(bitola_dir["x"])
+            # Q.9f5: a malha y também fica fora da dobra do U de dentro da faixa x em duas camadas (`armacao`)
+            recuo_borda["inferior y"] += max([ar.recuo_segunda_camada(p.bitola) / 100.0 for p in pecas
+                                              if p.familia == "faixa x" and getattr(p, "camada", 1) == 2], default=0.0)
+            a_h = max(0.02, bitola_dir["y"], phi["superior x"], 1.2 * ar.DMAX_AGREGADO / 100.0)
             # regra 2b: a dobra da superior y conta da perna dela, já recuada pela regra 3 (reto da peça)
             recuo_sy = (y1 - y0 - por["superior y"].trechos[1] / 100.0) / 2.0
-            recuo_borda["superior x"] = max(c_ef + _dobra(camada["y"]) + a_h, recuo_sy + _dobra(phi["superior y"]))
+            recuo_borda["superior x"] = max(c_ef + _dobra(bitola_dir["y"]) + a_h, recuo_sy + _dobra(phi["superior y"]))
         base = {"x": emb, "y": emb + camada["x"]}
         z_inf = {d: base[d] + phi[f"inferior {d}"] / 2.0 for d in ("x", "y")}
         z_sup = {"y": h - c - phi["superior y"] / 2.0}
         z_sup["x"] = h - c - phi["superior y"] - phi["superior x"] / 2.0
         na_malha: dict = {}                               # d → [(eixo, ø)] das barras da malha inferior
+        primeira: dict = {}                               # (d, posição) → (eixos, z) da camada de baixo da faixa
         ordem = sorted(pecas, key=lambda q: q.familia.startswith("faixa"))     # as faixas depois das malhas
         for p in ordem:                                   # as faixas repetem a família (uma por tirante)
             if p.familia.split()[0] not in ("inferior", "superior", "faixa"):
@@ -475,10 +498,13 @@ def barras_bloco(bloco, pecas, folgas_3d: bool = False) -> tuple[list, list, set
                 sob = [e.largura((0.0, 1.0) if em_x else (1.0, 0.0)) for e in bloco.estacas
                        if abs((e.y if em_x else e.x) - p.posicao) < 1e-6]
                 larg = ar.FAIXA_SOBRE_DIAMETRO * min(sob, default=0.0)
-                ts = _distribuir(p.posicao - larg / 2.0 + f / 2.0, p.posicao + larg / 2.0 - f / 2.0, p.quantidade)
+                lo_f, hi_f = p.posicao - larg / 2.0 + f / 2.0, p.posicao + larg / 2.0 - f / 2.0
+                if folgas_3d:       # Q.9f5: a faixa também fica dentro da borda da malha da camada (dobras de fora)
+                    borda = recuo_borda[f"inferior {d}"]
+                    lo_f, hi_f = max(lo_f, tlo + borda + f / 2.0), min(hi_f, thi - borda - f / 2.0)
+                ts = _distribuir(lo_f, hi_f, p.quantidade)
                 if folgas_3d:
-                    ts = _faixa_nos_vaos(ts, na_malha.get(d, []), f, p.posicao - larg / 2.0 + f / 2.0,
-                                         p.posicao + larg / 2.0 - f / 2.0)
+                    ts = _faixa_nos_vaos(ts, na_malha.get(d, []), f, lo_f, hi_f)
             else:
                 borda = recuo_borda[f"{face} {d}"]
                 ts = _distribuir(tlo + borda + f / 2.0, thi - borda - f / 2.0, p.quantidade)
@@ -490,6 +516,23 @@ def barras_bloco(bloco, pecas, folgas_3d: bool = False) -> tuple[list, list, set
                 if face == "inferior":
                     na_malha[d] = [(t, f) for t in ts]
             chave = f"{'inferior' if face == 'faixa' else face} {d}"
+            if face == "faixa" and getattr(p, "camadas", 1) == 2:
+                # Q.9f5: uma peça por camada (`armacao`, D-253 d). A de baixo (⌈n/2⌉ barras) como uma faixa de uma
+                # camada (com folgas_3d, nos vãos da malha, D-384); a de cima, U por dentro do de baixo, a ø + av acima,
+                # sobre as barras da de baixo; com uma a menos, sai a do meio (fica centrada)
+                if getattr(p, "camada", 1) == 1:
+                    primeira[(d, p.posicao)] = (ts, z)
+                    for t in ts:
+                        nova(p, _u3(d, t, centro, meia, z, ponta), chave)
+                    continue
+                ts1, z1 = primeira[(d, p.posicao)]
+                k = len(ts1)
+                ts2 = ts1 if p.quantidade == k else ts1[:k // 2] + ts1[k // 2 + 1:]
+                z2 = z1 + f + _av(f)
+                ponta2 = z2 - f / 2.0 + p.trechos[0] / 100.0
+                for t in ts2[:p.quantidade]:
+                    nova(p, _u3(d, t, centro, meia, z2, ponta2), chave)
+                continue
             for t in ts:
                 nova(p, _u3(d, t, centro, meia, z, ponta), chave)
         pele = por.get("pele")

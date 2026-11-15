@@ -1,0 +1,226 @@
+"""P.15a: «Detalhar elementos» — gera no projeto os detalhes de armação dos elementos do modelo pelas aplicações de
+cada tipo (pilares, blocos, sapatas e vigas alavanca, escadas lisas), num comando só (uma diferença, um desfazer).
+
+Regra (PLANEJAMENTO 11.3 e D-345, adotada pela regra de não parar; D-391):
+- detalhe novo (o elemento ainda não tem detalhe): entra no projeto «Gerada»;
+- detalhe «Gerada» que o cálculo refaz diferente: é substituído (o desenho é do cálculo);
+- detalhe «Editada», «Necessita verificação» ou «Verificada»: NÃO é sobrescrito; se o cálculo mudou (os dados da
+  aplicação que geraram o detalhe não são os de agora), fica marcado `desatualizado` (sai a marca quando o cálculo
+  voltar a dar o mesmo); a edição do desenho sozinha não marca;
+- detalhe gerado cujo elemento sumiu do modelo: fica, com aviso (apagar é do usuário).
+
+O detalhe é reconhecido por (tipo, aplicação, pavimento, nome): o nome do detalhe é o dos elementos iguais («P1=P4»),
+então elementos que passam a ser iguais ou deixam de ser viram detalhes novos e o antigo fica com o aviso.
+"""
+from __future__ import annotations
+
+import copy
+from dataclasses import dataclass, field
+
+from estructo.desenho import documento as dd
+from estructo.desenho import verificacao as vf
+from estructo.modelo import comandos as cm
+
+TIPOS = ("pilares", "blocos", "sapatas", "escadas")
+ROTULOS = {"pilares": "Pilares", "blocos": "Blocos de coroamento", "sapatas": "Sapatas e vigas alavanca",
+           "escadas": "Escadas lisas"}
+CAMPOS_DO_DESENHO = ("escala", "niveis", "objetos", "aplicacao", "multiplicador")
+# os detalhes que cada tipo gera: (tipo do documento, tipo da aplicação)
+# o pilar no modelo DET-PILARES gera também «pilar_lance»: os lances isolados e os trechos de prumada depois do 1º
+DETALHES_DO_TIPO = {"pilares": {("armadura_pilar", "pilar"), ("armadura_pilar", "pilar_lance")},
+                    "blocos": {("armadura_fundacao", "bloco")},
+                    "sapatas": {("armadura_fundacao", "sapata"), ("armadura_fundacao", "alavanca")},
+                    "escadas": {("armadura_escada", "escada")}}
+
+
+@dataclass
+class Resultado:
+    diferenca: cm.Diferenca
+    novos: list = field(default_factory=list)            # nomes
+    refeitos: list = field(default_factory=list)
+    iguais: list = field(default_factory=list)
+    desatualizados: list = field(default_factory=list)   # editados ou verificados que o cálculo daria diferente
+    sem_elemento: list = field(default_factory=list)     # gerados antes, sem correspondente agora
+    avisos: list = field(default_factory=list)
+
+    def resumo(self) -> str:
+        partes = [f"{len(self.novos)} novo(s)", f"{len(self.refeitos)} refeito(s)", f"{len(self.iguais)} sem mudança"]
+        if self.desatualizados:
+            partes.append(f"{len(self.desatualizados)} editado(s) ou verificado(s) desatualizado(s), não sobrescrito(s): "
+                          + ", ".join(self.desatualizados))
+        if self.sem_elemento:
+            partes.append(f"{len(self.sem_elemento)} sem elemento no modelo: " + ", ".join(self.sem_elemento))
+        if self.avisos:
+            partes.append(f"{len(self.avisos)} aviso(s)")
+        return "; ".join(partes)
+
+
+# --- geração ---------------------------------------------------------------------------------------------------------
+def gerar(projeto, edificio, tipos=TIPOS) -> tuple[list, list[str]]:
+    """Os documentos que as aplicações fazem hoje para o edifício (cada um com o `pavimento_id`), e os avisos."""
+    docs, avisos = [], []
+    for tipo in tipos:
+        if tipo not in TIPOS:
+            raise ValueError(f"tipo de detalhamento desconhecido: {tipo}")
+        feitos, av = _GERADORES[tipo](projeto, edificio)
+        docs += feitos
+        avisos += [f"{ROTULOS[tipo]}: {a}" for a in av]
+    return docs, avisos
+
+
+def _pilares(projeto, edificio):
+    from estructo import criterios as cr
+    from estructo.aplicacoes import pilares_do_modelo as pm
+    traspasse = cr.valor_efetivo("pilares_estribos_traspasse", getattr(projeto, "criterios", ()) or (), edificio.norma,
+                                 edificio=edificio.id).valor                     # D-356
+    docs, avisos = pm.documentos(edificio, None, None, traspasse)   # armação de partida sem o processamento (D-353)
+    for d in docs:
+        d.pavimento_id = ""                                          # folha do edifício
+    return docs, avisos
+
+
+def _blocos(projeto, edificio):
+    from estructo.aplicacoes import blocos_do_modelo as bm
+    docs, avisos = [], []
+    for pav in edificio.pavimentos:
+        if getattr(pav, "blocos", None):
+            d, a = bm.documentos(edificio, pav)
+            for doc in d:
+                doc.pavimento_id = pav.id
+            docs += d
+            avisos += a
+    return docs, avisos
+
+
+def _sapatas(projeto, edificio):
+    """Sapatas isoladas e vigas alavanca (a sapata de divisa e a do equilíbrio saem no detalhe da alavanca, P.6a4),
+    com os dados iniciais das aplicações completados pelo modelo (`do_modelo`), como a prancha da P.7h."""
+    from estructo.aplicacoes import alavanca as av
+    from estructo.aplicacoes import alavanca_desenho as avd
+    from estructo.aplicacoes import do_modelo as dm
+    from estructo.aplicacoes import sapata as sp
+    from estructo.aplicacoes import sapata_desenho as sd
+    docs, avisos = [], []
+    for pav in edificio.pavimentos:
+        alavancas = list(getattr(pav, "vigas_alavanca", []) or [])
+        em_alavanca = {i for va in alavancas for i in (va.sapata_divisa, va.equilibrio)}
+        for va in alavancas:
+            d0 = av.dados_iniciais()
+            try:
+                doc = avd.novo(*dm.dados_da_viga_alavanca(edificio, pav, va, d0, av.sapata2_inicial(d0)))
+            except (ValueError, KeyError, IndexError, ZeroDivisionError) as erro:
+                avisos.append(f"{va.nome}: {erro}")
+                continue
+            doc.pavimento_id = pav.id
+            docs.append(doc)
+        for s in getattr(pav, "sapatas", []) or []:
+            if s.id in em_alavanca:
+                continue
+            try:
+                doc = sd.novo(dm.dados_da_sapata(edificio, pav.id, s, sp.dados_iniciais()))
+            except (ValueError, KeyError, IndexError, ZeroDivisionError) as erro:
+                avisos.append(f"{s.nome}: {erro}")
+                continue
+            doc.pavimento_id = pav.id
+            docs.append(doc)
+    return docs, avisos
+
+
+def _escadas(projeto, edificio):
+    from estructo.aplicacoes import escada_lisa as el
+    docs, avisos = [], []
+    for pav in edificio.pavimentos:
+        if getattr(pav, "escadas", None):
+            d, a = el.documentos(edificio, pav)
+            for doc in d:
+                doc.pavimento_id = pav.id
+            docs += d
+            avisos += a
+    return docs, avisos
+
+
+_GERADORES = {"pilares": _pilares, "blocos": _blocos, "sapatas": _sapatas, "escadas": _escadas}
+
+
+# --- comparação e comando ----------------------------------------------------------------------------------------------
+def chave(doc) -> tuple:
+    a = doc.aplicacao if isinstance(doc.aplicacao, dict) else {}
+    return (doc.tipo, a.get("tipo", ""), doc.pavimento_id, doc.nome)
+
+
+def _sem_ids(v):
+    """O conteúdo sem os IDs (cada geração sorteia IDs novos para os objetos)."""
+    if isinstance(v, dict):
+        return {k: _sem_ids(x) for k, x in v.items() if k != "id"}
+    if isinstance(v, (list, tuple)):
+        return [_sem_ids(x) for x in v]
+    return v
+
+
+def _aplicacao_sem_objetos(doc) -> dict:
+    """Os dados da aplicação sem a lista dos IDs dos objetos que ela gerou (`aplicacao["objetos"]`, P.6a3a)."""
+    a = dd.para_dict(doc)["aplicacao"]
+    return _sem_ids({k: v for k, v in a.items() if k != "objetos"})
+
+
+def mesmo_desenho(a, b) -> bool:
+    """Os dois documentos têm o mesmo desenho (escala, níveis, objetos, dados da aplicação e multiplicador)."""
+    da, db = dd.para_dict(a), dd.para_dict(b)
+    return (all(_sem_ids(da[c]) == _sem_ids(db[c]) for c in CAMPOS_DO_DESENHO if c != "aplicacao")
+            and _aplicacao_sem_objetos(a) == _aplicacao_sem_objetos(b))
+
+
+def mesmo_calculo(atual, novo) -> bool:
+    """O cálculo que gerou o detalhe atual é o mesmo de agora: os dados da aplicação (a edição do desenho não os muda)
+    e o multiplicador. É o que decide a marca ⚠ do editado ou verificado (D-391, item 3)."""
+    return (_aplicacao_sem_objetos(atual) == _aplicacao_sem_objetos(novo)
+            and atual.multiplicador == novo.multiplicador)
+
+
+def detalhar(projeto, edificio, tipos=TIPOS, docs=None, avisos=None) -> Resultado:
+    """A diferença que põe no edifício os detalhes de `tipos` (ou os `docs` já gerados, para os testes), pela regra do
+    cabeçalho. Diferença vazia quando nada muda."""
+    if any(t not in TIPOS for t in tipos):
+        raise ValueError(f"tipo de detalhamento desconhecido: {[t for t in tipos if t not in TIPOS]}")
+    if docs is None:
+        docs, avisos = gerar(projeto, edificio, tipos)
+    res = Resultado(cm.Diferenca(), avisos=list(avisos or []))
+    existentes = {}
+    for d in edificio.documentos:
+        if _da_aplicacao(d):
+            if chave(d) in existentes:
+                res.avisos.append(f"{d.nome}: dois detalhes com o mesmo nome no mesmo lugar; só o último é comparado")
+            existentes[chave(d)] = d
+    criados, alterados, vistos = [], [], set()
+    n = len(edificio.documentos)
+    for novo in docs:
+        k = chave(novo)
+        vistos.add(k)
+        atual = existentes.get(k)
+        if atual is None:
+            obj = copy.deepcopy(novo)
+            obj.verificacao, obj.desatualizado = vf.GERADA, False
+            criados.append(cm.Entrada(obj.id, "DocumentoDesenho", "", n + len(criados), obj))
+            res.novos.append(obj.nome)
+            continue
+        depois = copy.deepcopy(atual)
+        if atual.verificacao == vf.GERADA and not mesmo_desenho(atual, novo):
+            for c in CAMPOS_DO_DESENHO:
+                setattr(depois, c, copy.deepcopy(getattr(novo, c)))
+            depois.desatualizado = False
+            res.refeitos.append(atual.nome)
+        else:
+            depois.desatualizado = atual.verificacao != vf.GERADA and not mesmo_calculo(atual, novo)
+            (res.desatualizados if depois.desatualizado else res.iguais).append(atual.nome)
+        if depois != atual:
+            alterados.append(cm.Entrada(atual.id, "DocumentoDesenho", "", antes=copy.deepcopy(atual), depois=depois))
+    pedidos = set().union(*(DETALHES_DO_TIPO[t] for t in tipos))
+    for k, d in existentes.items():
+        if k not in vistos and (k[0], k[1]) in pedidos:
+            res.sem_elemento.append(d.nome)
+    res.diferenca = cm.Diferenca("Detalhar elementos", edificio.id, criados=tuple(criados), alterados=tuple(alterados))
+    return res
+
+
+def _da_aplicacao(doc) -> bool:
+    return isinstance(doc.aplicacao, dict) and bool(doc.aplicacao.get("tipo"))

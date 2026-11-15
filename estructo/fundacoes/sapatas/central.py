@@ -17,6 +17,9 @@ Códigos (estáveis):
 - SAP-09 aviso: sapata sem resultado de cálculo.
 - SAP-10 aviso: cálculo não disponível para esta sapata (associada, base não retangular).
 - SAP-11 aviso: sem combinação de cálculo (ELU): flexão, cortante e punção não verificadas.
+- SAP-12 erro: associada (motor do SapataCalc, Q.9g4): bielas, pressão de contato do pilar, ancoragem, arranque,
+  fendilhamento, geometria da trapezoidal ou tração local no pilar não atende (flexão, cortante e punção usam SAP-04, SAP-06 e SAP-07).
+- SAP-13 aviso: associada: item estrutural não verificado pelo SapataCalc (com o motivo dele).
 """
 from __future__ import annotations
 
@@ -89,6 +92,33 @@ def avisos_de_sapata(nome: str, ident: str, pavimento_id, ponto, r) -> list[av.A
                                               f"τRd = {_n(k.tau_rd / 1000, 3)} MPa na combinação {nome_p}."))
     if pun_nv:
         saida.append(aviso("SAP-08", av.AVISO, f"punção não verificada: {pun_nv[0]}."))
+    if r.motor is not None:
+        saida += _avisos_do_motor(r.motor["verificacoes"], aviso)
+    return saida
+
+
+def _avisos_do_motor(verificacoes, aviso) -> list:
+    """Q.9g4: um aviso por código com a primeira ocorrência (o texto é o do SapataCalc)."""
+    from estructo.fundacoes.sapatas.calculo import ITENS_PUNCAO
+    saida, vistos = [], set()
+    for comb, item, _estado, atende, detalhe, _fonte in verificacoes:
+        if atende is True:
+            continue
+        if atende is None:
+            codigo, grav = "SAP-13", av.AVISO
+        elif item in ("Flexão e armaduras", "Armadura superior (tração no topo)"):
+            codigo, grav = "SAP-04", av.ERRO
+        elif item.startswith("Cortante"):
+            codigo, grav = "SAP-06", av.ERRO
+        elif item in ITENS_PUNCAO or item.startswith("Punção"):
+            codigo, grav = "SAP-07", av.ERRO
+        else:
+            codigo, grav = "SAP-12", av.ERRO
+        if codigo in vistos:
+            continue
+        vistos.add(codigo)
+        texto = f"{item} {'não verificado' if atende is None else 'não atende'} na combinação {comb}: {detalhe}"
+        saida.append(aviso(codigo, grav, texto if texto.endswith(".") else texto + "."))
     return saida
 
 

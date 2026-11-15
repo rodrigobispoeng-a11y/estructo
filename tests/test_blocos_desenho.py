@@ -144,3 +144,131 @@ def test_lastro_sob_o_corte():
     assert sum(1 for p in las if p.tipo == "Linha") == 2 * 14
     assert all(abs(max(y for _, y in p.pontos) - min(y for _, y in p.pontos) - bd.LASTRO) < 1e-9
                for p in las if p.tipo == "Polilinha")                      # 5 cm de altura
+
+
+def test_bloco_maior_desenha_as_barras_inferiores_em_planta():
+    """Q.9f1 (pranchas 006/007, D-253): acima de `estacas_bloco_maior` estacas a planta mostra as barras inferiores,
+    uma linha por barra. Conferência à mão no B4 (135 × 135, c = 4 cm), forçado a bloco maior com o limite 3: malha
+    inferior "6 N3 ø 10 C/25" nas duas direções e nenhuma faixa = 12 linhas; eixo da barra de x0 + c + ø/2 = −0,630
+    a +0,630 (reto de 127 cm externo menos um ø: 1,26 m) e as seis paralelas a x em y = −0,630 + k·1,26/5. Com o
+    limite padrão (4) o B4 de 4 estacas fica no arranjo da 005, sem as linhas."""
+    b = _b4()
+    arm = ar.armar(b, NEC)
+    padrao = bd.documento(b, arm, estribo_lados_cm=(44, 14))
+    assert not [o for o in padrao.objetos if o.nivel == bd.N_BARRA_PLANTA]
+    doc = bd.documento(b, arm, estribo_lados_cm=(44, 14), estacas_bloco_maior=3)
+    linhas = [o.primitiva.pontos for o in doc.objetos if o.nivel == bd.N_BARRA_PLANTA]
+    assert len(linhas) == 12
+    em_x = sorted(round(a[1], 4) for a, b_ in linhas if abs(a[1] - b_[1]) < 1e-9)
+    em_y = sorted(round(a[0], 4) for a, b_ in linhas if abs(a[0] - b_[0]) < 1e-9)
+    esperado = [round(-0.63 + k * 1.26 / 5, 4) for k in range(6)]
+    assert em_x == esperado and em_y == esperado
+    for a, b_ in linhas:
+        assert abs(a[0] - b_[0]) + abs(a[1] - b_[1]) == pytest.approx(1.26)
+    assert dict(bd.NIVEIS)[bd.N_BARRA_PLANTA] == "Barras em planta"
+
+
+def test_criterio_do_bloco_maior():
+    from estructo.fundacoes.blocos import criterios as cb
+    assert cb.parametros().estacas_bloco_maior == 4
+
+
+def test_bloco_maior_pele_em_anel_de_dois_u():
+    """Q.9f2 (pranchas 006/007): no bloco maior o croqui da pele mostra o 2º U da camada (face oposta, pernas para
+    baixo), deslocado 1,2 mm de papel (× 25 = 0,03 m) para a esquerda. Conferência à mão no B4 forçado a bloco maior:
+    pele "2x3 N1 ø 6.3 C/20 C=283" = U 129 com pernas 77; folga da face à pele (135 − 129)/2 = 3 cm; da base do U
+    de baixo ao topo do de cima, na medida nominal como o reto: 1,35 − 2·0,03 = 1,29 m (regra lida na 006: lado de
+    240 com reto de 384 em 390, folga 3, anel de 234). O 2º U é só desenho: a tabela continua com 2x3 N1."""
+    b = _b4()
+    arm = ar.armar(b, NEC)
+    padrao = bd.documento(b, arm, estribo_lados_cm=(44, 14))
+    assert not [o for o in padrao.objetos if o.nivel == bd.N_ANEL_PELE]
+    doc = bd.documento(b, arm, estribo_lados_cm=(44, 14), estacas_bloco_maior=3)
+    (anel,) = [o.primitiva.pontos for o in doc.objetos if o.nivel == bd.N_ANEL_PELE]
+    (u1,) = [o.ferro.pontos for o in doc.objetos if o.ferro is not None and o.ferro.marca == 1]
+    base = u1[1][1]
+    assert anel[1][1] - base == pytest.approx(1.29)
+    assert anel[1][1] - anel[0][1] == pytest.approx(0.77) and anel[2][1] - anel[3][1] == pytest.approx(0.77)
+    assert anel[1][0] - u1[1][0] == pytest.approx(-0.03) and anel[2][0] - anel[1][0] == pytest.approx(1.29)
+    pos = {p.marca: p.quantidade for p in rf.posicoes(doc, "B4")}
+    assert pos[1] == 6
+    from estructo.desenho import saida_folha as sf
+    assert sf.categoria_do_nivel(dict(bd.NIVEIS)[bd.N_ANEL_PELE]) == "ferro"
+
+
+def test_bloco_maior_faixas_cortadas_com_chamada_por_grupo():
+    """Q.9f3 (pranchas 006/007): no corte do bloco maior, as barras da faixa perpendicular ao corte aparecem
+    cortadas sobre a estaca, com a marca do grupo acima e uma linha de chamada para cada barra. Conferência à mão no
+    B4 forçado a bloco maior com a faixa x de 3 cm² em y = 0,375: 4 ø10 na largura 1,2·0,30 = 0,36 m, de
+    0,375 − 0,18 + 0,005 = 0,200 a 0,550, passo 0,35/3 = 0,11667 m; o grupo é o do N3 (a faixa tem a marca da
+    malha inferior x, peças iguais). Sem faixa (NEC) o corte não ganha chamadas."""
+    b = _b4()
+    nec = ar.Necessidades(as_dist_x=6.0, as_dist_y=1.0, as_face=0.5, faixas=(ar.Faixa("x", 0.375, 3.0),))
+    arm = ar.armar(b, nec)
+    doc = bd.documento(b, arm, estacas_bloco_maior=3)
+    marcas = [o for o in doc.objetos if o.anotacao is not None and o.anotacao.tipo == "Texto" and o.anotacao.texto == "N3"]
+    assert len(marcas) == 1
+    linhas = [o.primitiva.pontos for o in doc.objetos if o.nivel == bd.N_COTA and o.primitiva is not None
+              and o.primitiva.tipo == "Linha"]
+    from collections import Counter
+    raiz, _n = Counter((round(p[0][0], 6), round(p[0][1], 6)) for p in linhas).most_common(1)[0]
+    leque = [p for p in linhas if (round(p[0][0], 6), round(p[0][1], 6)) == raiz]
+    assert len(leque) == 4
+    us = sorted(p[1][0] for p in leque)
+    for a_, b_ in zip(us, us[1:]):
+        assert b_ - a_ == pytest.approx(0.35 / 3)
+    assert us[0] - leque[0][0][0] == pytest.approx(0.200 - 0.375)       # a raiz sobre o eixo do tirante
+    assert len({round(p[1][1], 9) for p in leque}) == 1
+    sem = bd.documento(b, ar.armar(b, NEC), estribo_lados_cm=(44, 14), estacas_bloco_maior=3)
+    assert not [o for o in sem.objetos if o.anotacao is not None and o.anotacao.texto == "N3"]
+
+
+def test_toco_do_pilar_no_corte_como_as_pranchas():
+    """Q.9f3b: em todos os cortes das pranchas 005, 006 e 007 o toco do pilar tem os lados de 0,60 cm de papel
+    (× 25 = 0,15 m) e o eixo do pilar sobe 0,72 cm (0,18 m) a partir do topo do bloco, no arranjo da 005 e no de bloco
+    maior (medido com ezdxf na polilinha do toco e no eixo tracejado, camada TEXTARM)."""
+    b = _b4()
+    arm = ar.armar(b, NEC)
+    for limite in (4, 3):
+        doc = bd.documento(b, arm, estribo_lados_cm=(44, 14), estacas_bloco_maior=limite)
+        verticais = [o.primitiva.pontos for o in doc.objetos if o.primitiva is not None and o.primitiva.tipo == "Linha"
+                     and abs(o.primitiva.pontos[0][0] - o.primitiva.pontos[1][0]) < 1e-9]
+        lados = [p for p in verticais if any(o.primitiva is not None and o.primitiva.pontos is p and o.nivel == bd.N_FORMA
+                                             for o in doc.objetos)]
+        assert sorted(round(abs(p[1][1] - p[0][1]), 6) for p in lados).count(0.15) == 4
+        eixos = [o.primitiva.pontos for o in doc.objetos if o.nivel == bd.N_EIXO_PILAR]
+        assert [round(abs(p[1][1] - p[0][1]), 6) for p in eixos] == [0.18, 0.18]
+        # interrupção (medida nas pranchas): termina nos lados, desce a 0,42 cm no meio, sobe a 0,78 e volta a 0,60,
+        # com a quebra de 35 % a 65 % da largura: ±1,8 mm de papel = ±0,045 m em volta da altura dos lados
+        quebras = [o.primitiva.pontos for o in doc.objetos if o.nivel == bd.N_FORMA and o.primitiva is not None
+                   and o.primitiva.tipo == "Polilinha" and len(o.primitiva.pontos) == 6]
+        assert len(quebras) == 2
+        for pts in quebras:
+            a, bb = pts[0][0], pts[-1][0]
+            topo = pts[0][1]
+            assert any(abs(p[0][0] - a) < 1e-9 and abs(max(p[0][1], p[1][1]) - topo) < 1e-9 for p in lados)
+            assert [round((x - a) / (bb - a), 6) for x, _ in pts] == [0.0, 0.35, 0.5, 0.5, 0.65, 1.0]
+            assert [round(y - topo, 6) for _, y in pts] == [0.0, 0.0, -0.045, 0.045, 0.0, 0.0]
+    # na folha, o eixo do pilar vai para TEXTARM com linha tracejada (como o ESTILO_TQS_0003 das pranchas)
+    from estructo.desenho import saida_folha as sf
+    nome = dict(bd.NIVEIS)[bd.N_EIXO_PILAR]
+    assert sf.categoria_do_nivel(nome) == "textos" and sf.tipo_de_linha_do_nivel(nome) == "DASHED"
+
+
+def test_bloco_maior_nota_de_espacamento_na_faixa_em_duas_camadas():
+    """Q.9f5 (pranchas 006/007): faixa em duas camadas leva a nota de espaçamento mínimo no corte. Faixa x de 50 cm²
+    no B4 = 16 ø20 em 2 camadas, 8 + 8, uma marca por camada (teste da armação); a = máx(ah = máx(2; 2,0; 2,28),
+    av = máx(2; 2,0; 0,95)) = 2,28 cm, arredondado para cima a 0,5 cm: 2,5 cm. As duas marcas aparecem no corte. Faixa
+    numa camada (3 cm²) não leva a nota."""
+    b = _b4()
+
+    def montar(as_cm2):
+        arm = ar.armar(b, ar.Necessidades(as_dist_x=1.0, as_dist_y=1.0, faixas=(ar.Faixa("x", 0.375, as_cm2),)))
+        doc = bd.documento(b, arm, estacas_bloco_maior=3)
+        return arm, [o.anotacao.texto for o in doc.objetos if o.anotacao is not None and o.anotacao.tipo == "Texto"]
+    arm, t = montar(50.0)
+    assert ["GARANTIR ESPAÇAMENTO", "(HORIZONTAL E VERTICAL)", "DE NO MÍNIMO 2.5cm", "ENTRE AS BARRAS"] == [
+        x for x in t if x.startswith(("GARANTIR", "(HORIZONTAL", "DE NO MÍNIMO", "ENTRE AS"))]
+    marcas = [p.marca for p in arm.pecas if p.familia == "faixa x"]
+    assert len(set(marcas)) == 2 and all(f"N{m}" in t for m in marcas)
+    assert not [x for x in montar(3.0)[1] if x.startswith("GARANTIR")]

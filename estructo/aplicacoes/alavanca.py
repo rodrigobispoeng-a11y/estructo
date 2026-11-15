@@ -21,8 +21,8 @@ from __future__ import annotations
 import math
 from dataclasses import dataclass
 
-from estructo.aplicacoes.sapata import (BITOLAS, BARRA_COMERCIAL, arred, br_num, gancho_estribo_cm, para_baixo,
-                                        perna_minima_gancho)
+from estructo.aplicacoes.sapata import (BARRA_COMERCIAL, BITOLAS, Malha, SapataDados, arred, br_num,
+                                        gancho_estribo_cm, para_baixo, perna_minima_gancho)
 from estructo.concreto import ancoragem as anc
 from estructo.desenho.ferros import massa_linear
 
@@ -401,3 +401,26 @@ def de_dict(dados: dict) -> AlavancaDados:
     if erros:
         raise ValueError("; ".join(erros))
     return d
+
+
+def dados_iniciais() -> AlavancaDados:
+    """O caso de test_aplicacao_alavanca: P1 20 × 40 a 5 cm da divisa, P2 30 × 30 a 4,00 m, sapata de divisa
+    1,40 × 2,60 (h 60/25), viga 30 × 80, CA-50, fck 25."""
+    return AlavancaDados(
+        nome="VA1", f=0.05, p1=Pilar("P1", 0.20, 0.40), p2=Pilar("P2", 0.30, 0.30), z=4.0, B1=1.40, A1=2.60,
+        h1=0.60, h0=0.25, bw=0.30, hv=0.80, cobrimento=0.05, aco="50A", fck=25.0, phi_l=16.0, n_topo=4, n_fundo=2,
+        pele=ArranjoBarras(10.0, 2), costura=2.0e-4, phi_costura=10.0, phi_t=8.0,
+        estribos_sapata=EstribosTrecho(0.10, 2), estribos_vao=EstribosTrecho(0.20, 2),
+        principal=ArranjoBarras(12.5, 9, 0.15), distribuicao=ArranjoBarras(8.0, 17, 0.15))
+
+
+def sapata2_inicial(d: AlavancaDados) -> SapataDados:
+    """Sapata do P2 nova: 1,20 × 1,20 × 0,50, ø10 a 15,6 nas duas direções, o P2 no centro."""
+    s = (1.20 - 2 * d.cobrimento - 0.010) / 7
+    return SapataDados(nome="S2", B=1.2, L=1.2, h=0.5, cobrimento=d.cobrimento, aco=d.aco, fck=d.fck,
+                          pilares=[(d.p2.id, _ret(d.p2.bx, d.p2.by))],
+                          malhas={"inferior_x": Malha(10.0, 8, s), "inferior_y": Malha(10.0, 8, s)})
+
+
+def _ret(bx, by):
+    return [(-bx / 2, -by / 2), (bx / 2, -by / 2), (bx / 2, by / 2), (-bx / 2, by / 2)]

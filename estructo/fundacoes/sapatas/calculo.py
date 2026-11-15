@@ -5,6 +5,11 @@ Materiais: fck da sapata ou o das fundações do edifício; fyk da sapata ou 500
 edifício em contato com o solo (`modelo.blocos.cobrimento_do_bloco`). Bitola da malha inferior: `phi_mm` (padrão
 10 mm, a do arranjo de partida do editor; o arranjo final sai com ela). ρ da punção = √(ρx·ρy) da armadura adotada na
 combinação (SapataCalc).
+
+Q.9g4: a associada (dois ou mais pilares) é calculada pelo motor do SapataCalc (`sapatas.motor`, ordem do Eng. Rodrigo
+de 15/11/2026): flexão longitudinal e transversal com as faixas sob os pilares, armadura superior, cortante, punção
+(com a conjunta), bielas, ancoragem e arranque. O solo continua o de `cargas.verificar_sapata`. O resultado fica em
+`ResultadoSapata.motor` (projeto, análise, verificações estruturais e a envoltória para o detalhe).
 """
 from __future__ import annotations
 
@@ -16,6 +21,8 @@ from estructo.fundacoes.sapatas import flexao as fx
 from estructo.fundacoes.sapatas import puncao as pc
 
 PHI_PADRAO = 10.0      # mm
+ITENS_PUNCAO = ("Punção: contorno C", "Punção: contorno C′", "Punção: contorno C″",
+                "Punção: busca do perímetro crítico a ≤ 2d (complementar EC2/fib)", "Punção conjunta (pilares próximos)")
 
 
 @dataclass(frozen=True)
@@ -31,7 +38,8 @@ class ResultadoSapata:
     solo: tuple = ()                                   # sc.ResultadoSolo por combinação
     elu: tuple[ResultadoELU, ...] = ()
     armadura: dict = field(default_factory=dict)       # "x" e "y": (fx.Arranjo | None, combinação que governa)
-    erro: str | None = None                            # cálculo não feito (associada, base não retangular…)
+    erro: str | None = None                            # cálculo não feito (base não retangular…)
+    motor: dict | None = None                          # Q.9g4: associada pelo SapataCalc (ver `_calcular_associada`)
 
     def _junta(self, valores):
         valores = list(valores)
@@ -47,12 +55,19 @@ class ResultadoSapata:
         return self._junta(v.atende for r in self.solo for i, v in enumerate(r.verificacoes)
                            if i == 0 or r.natureza == "característica")
 
+    def _motor(self, itens) -> bool | None:
+        return self._junta(a for _c, item, _e, a, _d, _f in self.motor["verificacoes"] if item in itens)
+
     @property
     def flexao_atende(self) -> bool | None:
+        if self.motor is not None:
+            return self._motor(("Flexão e armaduras", "Armadura superior (tração no topo)"))
         return self._junta(r.flexao.flexao_atende if r.flexao is not None else False for r in self.elu)
 
     @property
     def cortante_atende(self) -> bool | None:
+        if self.motor is not None:
+            return self._motor(("Cortante (uma direção)",))
         vs = [r.flexao.cortante_atende for r in self.elu if r.flexao is not None]
         if any(v is False for v in vs):
             return False
@@ -60,6 +75,8 @@ class ResultadoSapata:
 
     @property
     def puncao_atende(self) -> bool | None:
+        if self.motor is not None:
+            return self._motor(ITENS_PUNCAO)
         return self._junta(r.puncao.atende if r.puncao is not None else False for r in self.elu)
 
 
@@ -73,7 +90,9 @@ def materiais(edificio, sapata) -> tuple[fx.Materiais, float]:
 def calcular_sapata(edificio, pavimento_id: str, sapata, combinacoes, gama_c: float, gama_reaterro: float,
                     phi_mm: float = PHI_PADRAO) -> ResultadoSapata:
     """`combinacoes`: `cargas.CombinacaoSapata` (esforços globais por pilar). `gama_c` e `gama_reaterro` (kN/m³) dos
-    critérios. Erro de geometria ou associada: `ResultadoSapata.erro`, sem exceção."""
+    critérios. Erro de geometria: `ResultadoSapata.erro`, sem exceção. Associada: pelo motor do SapataCalc (Q.9g4)."""
+    if len(sapata.pilares) > 1:
+        return _calcular_associada(edificio, pavimento_id, sapata, combinacoes, gama_c, gama_reaterro, phi_mm)
     try:
         forma, caixa = fx.forma_e_pilar(edificio, pavimento_id, sapata)
         solo = sc.verificar_sapata(edificio, pavimento_id, sapata, combinacoes, gama_c, gama_reaterro)
@@ -107,6 +126,22 @@ def calcular_sapata(edificio, pavimento_id: str, sapata, combinacoes, gama_c: fl
     return ResultadoSapata(tuple(solo), tuple(elus), melhor)
 
 
+def _calcular_associada(edificio, pavimento_id, sapata, combinacoes, gama_c, gama_reaterro, phi_mm):
+    """Q.9g4: a associada pelo motor do SapataCalc; `armadura` fica vazia (o detalhe usa `motor["envoltoria"]`)."""
+    from estructo.fundacoes.sapatas import motor as mt
+    try:
+        solo = sc.verificar_sapata(edificio, pavimento_id, sapata, combinacoes, gama_c, gama_reaterro)
+        projeto, analise, nomes = mt.calcular(edificio, pavimento_id, sapata, combinacoes, gama_c, gama_reaterro,
+                                              phi_mm)
+    except ValueError as erro:
+        return ResultadoSapata(erro=str(erro))
+    elus = tuple(ResultadoELU(r["case"], None, None, str(r.get("error") or ""))
+                 for r in analise.get("results") or [] if r.get("nature") == "De cálculo")
+    motor = dict(projeto=projeto, analise=analise, nomes=nomes, verificacoes=mt.verificacoes_estruturais(analise),
+                 envoltoria=mt.envoltoria(projeto, analise, nomes))
+    return ResultadoSapata(tuple(solo), elus, {}, motor=motor)
+
+
 @dataclass(frozen=True)
 class Linha:
     """P.6i3d5b: uma linha do resumo do cálculo (a tela converte `valor` e `limite` pela `grandeza`; None = sem
@@ -130,6 +165,12 @@ def linhas_do_resultado(r: ResultadoSapata) -> list[Linha]:
             area = v.nome.lower().startswith("área")
             saida.append(Linha("Solo", s.combinacao.nome, v.nome, v.valor, v.limite,
                                "adimensional" if area else "pressao", v.atende, v.fonte or s.motivo))
+    if r.motor is not None:
+        for comb, item, estado, atende, detalhe, fonte in r.motor["verificacoes"]:
+            grupo = ("Punção" if item.startswith("Punção") else "Cortante" if item.startswith("Cortante") else
+                     "Flexão" if item in ("Flexão e armaduras", "Armadura superior (tração no topo)") else "ELU")
+            saida.append(Linha(grupo, comb, item, None, None, "", atende, detalhe or estado))
+        return saida
     for e in r.elu:
         f = e.flexao
         if f is None:

@@ -32,6 +32,7 @@ class ParametrosBlocos:
     tirantes: str                       # "contorno", "delaunay" ou "todas"
     momento_nao_absorvido: str = "travamento"   # D-210: "travamento" ou "recusar"
     tg_altura: float = 0.57             # D-247: tg θ alvo das bielas na altura automática (provisório)
+    estacas_bloco_maior: float = 4.0    # D-253: acima disto, desenho de bloco maior (pranchas 006/007)
 
     def reacoes(self):
         """Função de reações do critério (assinatura `f(bloco, carga)`)."""
@@ -80,7 +81,7 @@ _CAMPOS = {"espacamento_min_d": "blocos_espacamento_min_d", "folga_borda": "bloc
            "phi_d_linha": "blocos_phi_d_linha", "metodo_reacoes": "blocos_metodo_reacoes",
            "estacas_sem_tracao": "blocos_estacas_sem_tracao", "solucao_trelica": "blocos_solucao_trelica",
            "tirantes": "blocos_tirantes", "momento_nao_absorvido": "blocos_momento_nao_absorvido",
-           "tg_altura": "blocos_tg_altura"}
+           "tg_altura": "blocos_tg_altura", "estacas_bloco_maior": "blocos_estacas_bloco_maior"}
 
 
 def parametros(sobrescritas=(), norma: str = "NBR 6118:2023", edificio: str | None = None,

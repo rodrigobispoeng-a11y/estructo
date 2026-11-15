@@ -1020,6 +1020,13 @@ dos apps da família como referência de aceite. Só DXF até o ADR da bibliotec
 - [x] P.10 Botões em construção bloqueados para clique (pedido do Eng. Rodrigo de 13/11/2026): todo comando do ribbon
   sem ação no registro central fica desabilitado com a dica «em construção» (botões, opções de lista e cópias das abas
   contextuais); ao receber a ação (`definir_acao`), o botão libera sozinho; atalho e linha de comando ainda avisam
+- [ ] P.15 Fluxo lançar → processar → detalhar → editar → emitir no edifício-modelo (nova prioridade do Eng. Rodrigo de
+  15/11/2026 19h07 UTC: funcionalidade do modelador, editor de armaduras e emissão com um detalhamento padrão de cada
+  elemento)
+  - [x] P.15a «Detalhar elementos» (Armaduras › Editor): os detalhes das aplicações (pilares, blocos, sapatas e vigas
+    alavanca, escadas lisas) no projeto num comando com desfazer, sem sobrescrever o editado ou verificado (marca ⚠
+    na pasta, D-391); gerado na pasta mostra «Em dia» (não mais ✎); mensagem da barra de estado sem sobrepor a
+    navegação
 - [ ] P.11 Lajes treliçadas e PavPlus no modelador (pedido do Eng. Rodrigo de 13/11/2026, repassado pela frente
   Análise, S.5): a treliçada usa `Laje.nervura` (fôrma do catálogo, capa, ângulo das vigotas, enchimento, uni ou
   bidirecional), como a nervurada
@@ -1309,8 +1316,47 @@ Dúvidas D-200 a D-219.
       o modelo do escritório; hachura a 45° da prancha 005, em INDICACAO); captura docs/capturas/Q.9e4-lastro-blocos.png
     - [x] Q.9e5 Tipos de linha da prancha 005 nos detalhes de blocos pelo nome do nível (P.7q): estaca em planta e
       cabeça embutida tracejadas, eixos (cruz em planta e eixo no corte) em traço-ponto, estaca abaixo do bloco contínua; captura docs/capturas/Q.9e5-tipos-de-linha.png
+    - [x] Q.9e6 Dobras dos estribos a 135° (Rodrigo, 15/11/2026) nos blocos com armadura estilo estribo: lado do fecho
+      inclinado como a 005/006 (N1 com o topo levantado, N2/N3 com o lado esquerdo aberto) e ganchos de 135° em
+      verdadeira grandeza; captura docs/capturas/Q.9e6-ganchos-135.png
+    - [ ] Q.9f Blocos maiores no modelo das pranchas 006 e 007 do escritório (Rodrigo, 15/11/2026: "para blocos maiores,
+      use essa referência"): leitura em docs/blocos/PADRAO-DESENHO-BLOCOS.md (seção "Blocos maiores"), critério na D-253
+      - [x] Q.9f1 Critério "bloco maior" (mais de 4 estacas, D-253) nos critérios de blocos e planta com as barras
+        inferiores desenhadas (faixas e malha, uma linha por barra); captura docs/capturas/Q.9f1-bloco-maior-planta.png
+      - [x] Q.9f2 Pele em anel de dois U transpassados (croqui com as emendas) no bloco maior; captura
+        docs/capturas/Q.9f2-pele-em-anel.png
+      - [x] Q.9f3 Cortes do bloco maior: barras das faixas agrupadas sobre as estacas com chamada por grupo e nota de
+        espaçamento mínimo quando há duas camadas (a nota fica para quando a armação tiver faixa em duas camadas);
+        captura docs/capturas/Q.9f3-faixas-no-corte.png
+      - [x] Q.9f3b Toco do pilar no corte como as pranchas 005, 006 e 007 em todos os arranjos (lados de 0,60 cm de
+        papel, interrupção de 0,42 a 0,78 cm e eixo tracejado de 0,72 cm)
+      - [x] Q.9f5 Faixa em duas camadas quando não cabe numa (NBR 6118:2023 18.3.2.2), colocação 3D com a 2ª camada
+        a ø + av e nota "GARANTIR ESPAÇAMENTO…" no corte, como as 006/007; captura
+        docs/capturas/Q.9f5-faixa-em-duas-camadas.png
+      - [ ] Q.9f4 Perna das faixas e transpasse da gaiola de dois U (ancoragem e transpasse, NBR 6118:2023 9.4.2.4 e
+        9.5.2, com oráculo), depois da resposta da D-253
+      - [ ] Q.9f6 Faixa aprovada pela armação que não cabe nos vãos reais da malha com folgas_3d (D-384 item 5: a conta
+        de `armacao._faixa` supõe a malha na melhor posição; B4 com faixas de 30 cm² nas duas direções dá 2 C1, xfail
+        em `test_faixa_em_duas_camadas_sem_colisao_com_folgas_3d`): conferir a faixa nas posições reais da malha
   - [ ] Q.9c Conferência com o modelo do escritório (fora do repositório), detalhe de blocos não retangulares e dos
     tirantes superior, de suspensão e de arranque
+  - [ ] Q.9g Detalhamento padrão de cada elemento de fundação no edifício-modelo (ordem do Eng. Rodrigo de 15/11/2026
+    19h07 UTC; esta frente: bloco, estaca, sapata e viga alavanca; a frente Emitir coordena o conjunto)
+      - [x] Q.9g1 Blocos do modelo: B1 de duas estacas (005), B2 de seis (bloco maior, 006/007) e B3 de uma estaca
+        (estribos); capturas docs/capturas/Q.9g1-modelo-B2-seis-estacas.png e Q.9g1-modelo-B3-uma-estaca.png
+      - [ ] Q.9g2 Detalhe padrão de estaca na prancha de blocos, exatamente o que sai do FundaCalc (D-254 respondida
+        em 15/11/2026: motor de armadura e desenho do FundaCalc), com a tabela de ferros pelo módulo único
+      - [x] Q.9g3 Conferência do detalhe das sapatas e da VA1 do modelo na prancha (capturas
+        docs/capturas/Q.9g3-modelo-S3-associada.png e Q.9g3-modelo-VA1.png); achados nos itens abaixo
+      - [x] Q.9g4 Associada pelo motor do SapataCalc (ordem do Eng. Rodrigo de 15/11/2026: usar o motor existente,
+        não cálculo novo): núcleo de cálculo do SapataCalc 1.2.1 em estructo/fundacoes/sapatas/sapatacalc com os
+        testes de oráculo dele (tests/sapatacalc), tradução do modelo em sapatas/motor.py (flexão nas duas
+        direções com as faixas, armadura superior, cortante, punção, bielas, ancoragem e arranque), avisos SAP-12 e
+        SAP-13 e a envoltória no detalhe. A S3 do modelo recebe a armadura superior com os esforços do Q.9g5
+      - [ ] Q.9g4b Sapata isolada (e de divisa com viga alavanca, `sapatacalc.alavanca`) também pelo motor do
+        SapataCalc, com teste de equivalência contra o cálculo atual do P.6i3d5 antes de trocar
+      - [ ] Q.9g5 Detalhes do modelo com os esforços da análise (hoje armação de partida, sem esforços: o B2 sai sem
+        faixas sobre as estacas), quando a análise do modelo estiver validada (CT-D4)
 - [ ] Q.10 Memorial do bloco com o método de cada número
 - [ ] Q.11 [validação] Aceite do G10B: livros e edifícios de teste com blocos do TQS V22, tolerâncias aprovadas antes
 

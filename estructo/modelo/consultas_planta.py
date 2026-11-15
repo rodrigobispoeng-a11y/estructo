@@ -195,3 +195,63 @@ def vinculacoes_da_laje(edificio, laje_id: str) -> list[VinculoDeBordo]:
 
 def linhas_vinculacoes(nome: str, vinculos: list[VinculoDeBordo]) -> list[tuple[str, str]]:
     return [(f"{nome}, lado {v.lado} ({_n(v.comprimento, 2)} m)", f"{v.condicao}: {v.apoio}") for v in vinculos]
+
+
+# --- conectividade (Modelo › Consistência › Conectividade) -------------------------------------------------------------
+@dataclass(frozen=True)
+class Desconexao:
+    elemento_id: str
+    nome: str
+    problema: str
+
+
+def conectividade(edificio, pavimento_id: str) -> list[Desconexao]:
+    """Ligações da planta, como o modelo de grelha e de pórtico vai enxergar: cada ponta de viga tem de cair num pilar
+    (contorno), noutra viga (até meia largura dela + 1 cm do eixo) ou num muro; a ponta solta é balanço (avisada para
+    conferir). Pilar que passa na planta sem viga nenhuma chegando nele também é avisado (pilar sem travamento)."""
+    from estructo import planta as pl
+    from estructo.geometria import poligonos as pg
+    pav = next(p for p in edificio.pavimentos if p.id == pavimento_id)
+    figs = [f for f in pl.figuras_da_planta(edificio, pavimento_id, "Nenhum") if f.camada == "ativo" and f.contornos]
+    pilares = [f for f in figs if f.tipo == "Pilar"]
+    muros = [c for f in figs if f.tipo == "Muro" for c in f.contornos if len(c) >= 3]
+
+    def no_pilar(p):
+        return next((f for f in pilares for c in f.contornos if len(c) >= 3 and pg.ponto_no_poligono(p, c) != pg.FORA),
+                    None)
+
+    achadas, com_viga = [], set()
+    for v in pav.vigas:
+        if len(v.pontos) < 2:
+            continue
+        for ponta, p in (("inicial", v.pontos[0]), ("final", v.pontos[-1])):
+            pilar = no_pilar(p)
+            if pilar is not None:
+                com_viga.add(pilar.elemento_id)
+                continue
+            if any(o.id != v.id and _distancia_polilinha(p, o.pontos) <= o.b / 2 + TOLERANCIA_VINCULO
+                   for o in pav.vigas) or any(pg.ponto_no_poligono(p, c) != pg.FORA for c in muros):
+                continue
+            achadas.append(Desconexao(v.id, v.nome, f"ponta {ponta} solta (balanço): confira o apoio"))
+        for f in pilares:                           # viga cujo eixo atravessa o pilar (sem ponta nele) também liga
+            if f.elemento_id not in com_viga and any(len(c) >= 3 and _cruza(v.pontos, c) for c in f.contornos):
+                com_viga.add(f.elemento_id)
+    for f in pilares:
+        if f.elemento_id not in com_viga:
+            achadas.append(Desconexao(f.elemento_id, f.titulo or f.nome, "nenhuma viga chega no pilar nesta planta"))
+    return achadas
+
+
+def _cruza(pontos, contorno) -> bool:
+    """A polilinha toca o polígono (um vértice dentro ou um trecho cortando uma aresta)."""
+    from estructo.geometria import poligonos as pg
+    if any(pg.ponto_no_poligono(p, contorno) != pg.FORA for p in pontos):
+        return True
+    arestas = list(zip(contorno, contorno[1:] + contorno[:1]))
+    return any(pg.segmentos_se_tocam(a, b, c, d) for a, b in zip(pontos, pontos[1:]) for c, d in arestas)
+
+
+def linhas_conectividade(achadas: list[Desconexao]) -> list[tuple[str, str]]:
+    if not achadas:
+        return [("Resultado", "Todas as pontas de viga apoiadas e todos os pilares com viga")]
+    return [(d.nome, d.problema) for d in achadas]

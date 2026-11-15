@@ -478,3 +478,38 @@ def lancar_radier(edificio, pavimento_id: str, canto_a: Ponto, canto_b: Ponto, e
         if len(outra.contorno) >= 3 and area_comum(contorno, outra.contorno) > AREA_MINIMA_INTERFERENCIA:
             raise ComandoRecusado(f"o radier ficaria sobre a {outra.nome}")
     return criar(edificio, Laje(nome, contorno=contorno, espessura=float(espessura)), pavimento_id)
+
+
+# --- Modelo (lote 5) ---------------------------------------------------------------------------------------------------
+def editar_eixos(edificio, mudancas: dict[str, dict]) -> Diferenca:
+    """Modelo › Editar eixos: nome e pontas (m) de vários eixos numa diferença só. A orientação gravada é refeita pelos
+    pontos (""), como num eixo novo. Recusa nome vazio, nome repetido no edifício e eixo de comprimento zero."""
+    import copy
+    from estructo.modelo.comandos import Entrada
+    atuais = {x.id: x for x in edificio.eixos}
+    estranhos = set(mudancas) - set(atuais)
+    if estranhos:
+        raise ComandoRecusado(f"eixo {sorted(estranhos)[0]} não existe")
+    novos = {i: (m.get("nome", atuais[i].nome), m.get("pontos", atuais[i].pontos)) for i, m in mudancas.items()}
+    nomes = [novos[x.id][0] if x.id in novos else x.nome for x in edificio.eixos]
+    for nome, pontos in novos.values():
+        if not isinstance(nome, str) or not nome.strip():
+            raise ComandoRecusado("o eixo precisa de nome")
+        if nomes.count(nome) > 1:
+            raise ComandoRecusado(f"já existe outro eixo {nome}")
+        if len(pontos) != 2 or math.dist(*pontos) < 1e-3:
+            raise ComandoRecusado(f"eixo {nome}: as duas pontas precisam ser distintas")
+    alterados = []
+    for ident, (nome, pontos) in novos.items():
+        eixo = atuais[ident]
+        pontos = [(float(p[0]), float(p[1])) for p in pontos]
+        if nome == eixo.nome and pontos == list(eixo.pontos):
+            continue
+        depois = copy.deepcopy(eixo)
+        depois.nome, depois.pontos = nome.strip(), pontos
+        if pontos != list(eixo.pontos):
+            depois.orientacao = ""
+        alterados.append(Entrada(ident, "Eixo", "", antes=copy.deepcopy(eixo), depois=depois))
+    if not alterados:
+        raise ComandoRecusado("nenhum eixo mudou")
+    return Diferenca(f"Editar {len(alterados)} eixo(s)", edificio.id, alterados=tuple(alterados))

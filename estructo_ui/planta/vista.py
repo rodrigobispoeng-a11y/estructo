@@ -3780,6 +3780,9 @@ class VistaPlanta(VistaDesenho2D):
             if d.tipo != "Detalhe" or not d.pontos:
                 saida.append(d)
                 continue
+            if not getattr(self, "referencias_visiveis", True) and isinstance(d.conteudo, dict) \
+                    and d.conteudo.get("tamanho_real"):
+                continue                                      # Modelo › Ligar/desligar referências externas
             try:
                 prims, anots = dt.expandir(d, self.escala_vista)
             except (dt.ArquivoInvalido, TypeError, ValueError):

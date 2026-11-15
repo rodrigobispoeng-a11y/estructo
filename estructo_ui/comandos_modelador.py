@@ -92,6 +92,14 @@ class ComandosModelador:
         r.definir_acao("lajes.nervuras", lambda: self.iniciar_ponto("nervura_linha"))
         r.definir_acao("lajes.copiar_nervuras", lambda: self.iniciar_ponto("copiar_nervura"))
         r.definir_acao("lajes.radier", lambda: self.iniciar_ponto("radier"))
+        # lote 5: Modelo
+        r.definir_acao("modelagem.editar_eixos", self.editar_eixos)
+        r.definir_acao("modelagem.furos", lambda: j._mostrar_menu(self.menu_furos(), "modelagem.furos"))
+        r.definir_acao("modelagem.interferencias", self.interferencias_de_instalacoes)
+        r.definir_acao("modelo.regerar", self.regerar)
+        r.definir_acao("modelagem.referencia", self.referencia_externa)
+        r.definir_acao("modelagem.verificar", self.verificar)
+        r.definir_acao("modelagem.conectividade", self.conectividade)
 
     # --- utilitários -----------------------------------------------------------------------------------------------
     def avisar(self, texto: str, ms: int = 6000) -> None:
@@ -240,6 +248,112 @@ class ComandosModelador:
         self.mostrar_consulta("Vinculações das lajes", linhas,
                               "Leitura clássica das bordas (placas isoladas): contínua no mesmo nível = engastada; "
                               "viga sem vizinha = apoiada; sem viga = livre. A grelha trata a continuidade sozinha.")
+        return True
+
+    # --- Modelo ---------------------------------------------------------------------------------------------------------
+    def pedir_eixos(self, linhas):
+        """Gancho dos testes: a tabela dos eixos; devolve {id: {"nome", "pontos"}} ou None (cancelada)."""
+        from estructo_ui.janelas.modelador_dialogos import JanelaEditarEixos
+        janela = JanelaEditarEixos(linhas, self.j)
+        return janela.mudancas() if janela.exec() else None
+
+    def editar_eixos(self) -> bool:
+        """Modelo › Editar eixos: nome e pontas de todos os eixos numa tabela; um Ctrl+Z desfaz tudo."""
+        from estructo.modelo import comandos_modelador as cmd
+        e = self.j._edificio_de_trabalho()
+        if e is None or not e.eixos:
+            self.avisar("Editar eixos: o edifício não tem eixos (Modelo › Eixos ou Inserir eixo)", 5000)
+            return False
+        pedido = self.pedir_eixos([(x.id, x.nome, *x.pontos[0], *x.pontos[-1]) for x in e.eixos if len(x.pontos) == 2])
+        if not pedido:
+            return False
+        return self.executar("Editar eixos", lambda: cmd.editar_eixos(e, pedido))
+
+    def menu_furos(self):
+        from PySide6.QtWidgets import QMenu
+        j = self.j
+        menu = QMenu("Furos e shafts", j)
+        menu.setObjectName("menuFurosShafts")
+        menu.addAction("Shaft (abertura em laje)", lambda: j.iniciar_abertura("Shaft"))
+        menu.addAction("Furo em laje (passagem)", lambda: j.iniciar_abertura("Furo em laje"))
+        menu.addAction("Furo em viga", lambda: j.iniciar_anotacao("furo_viga"))
+        return menu
+
+    def interferencias_de_instalacoes(self) -> bool:
+        from estructo.modelo import consultas_planta as cq
+        e = self.j._edificio_de_trabalho()
+        if e is None:
+            return False
+        self.mostrar_consulta("Interferências das instalações", cq.linhas_interferencias(cq.interferencias_de_instalacoes(e)),
+                              "Shafts e furos de laje sobre pilares e vigas, em todas as plantas (área comum acima de "
+                              "1 cm × 1 mm).")
+        return True
+
+    def regerar(self) -> bool:
+        """Modelo › Regerar: redesenha todas as plantas abertas e remonta as vistas 3D a partir do modelo."""
+        for planta in self.j._plantas():
+            planta.redesenhar()
+        self.j._recarregar_3d()
+        self.avisar("Plantas e vistas 3D regeradas", 3000)
+        return True
+
+    def pedir_referencia(self):
+        """Gancho dos testes: (caminho do DXF, unidade quando o DXF não diz) ou None."""
+        from PySide6.QtWidgets import QFileDialog, QInputDialog
+        caminho, _ = QFileDialog.getOpenFileName(self.j, "Referência externa", "", "Desenho DXF (*.dxf)")
+        if not caminho:
+            return None
+        unidade, ok = QInputDialog.getItem(self.j, "Referência externa", "Unidade do desenho (se o DXF não disser)",
+                                           ["m", "cm", "mm"], 0, False)
+        return (caminho, unidade) if ok else None
+
+    def referencia_externa(self) -> bool:
+        """Modelo › Referência externa: o DXF (arquitetura) entra como fundo na planta atual, na origem do modelo."""
+        from estructo.desenho import referencia_externa as rx
+        e, pav = self._pavimento_de_trabalho()
+        if e is None or pav is None:
+            self.avisar("Escolha o pavimento de trabalho", 4000)
+            return False
+        pedido = self.pedir_referencia()
+        if not pedido:
+            return False
+        caminho, unidade = pedido
+        if not self.executar("Referência externa", lambda: rx.inserir_referencia(e, pav.id, caminho, unidade)):
+            return False
+        if not getattr(self.j, "referencias_visiveis", True):
+            self.j._definir_referencias(True)
+        return True
+
+    def conectividade(self) -> bool:
+        from estructo.modelo import consultas_planta as cq
+        e, pav = self._pavimento_de_trabalho()
+        if e is None or pav is None:
+            return False
+        achadas = cq.conectividade(e, pav.id)
+        if achadas:
+            self.j._selecionar_do_3d(frozenset(d.elemento_id for d in achadas))
+        self.mostrar_consulta(f"Conectividade: {pav.nome}", cq.linhas_conectividade(achadas),
+                              "Os elementos avisados ficam selecionados na planta.")
+        return True
+
+    def verificar(self) -> bool:
+        """Modelo › Consistência › Verificar: a conferência rápida da planta atual numa janela só (consistência do
+        projeto, interferências e conectividade da planta)."""
+        from estructo.modelo import consultas_planta as cq
+        e, pav = self._pavimento_de_trabalho()
+        if e is None or pav is None:
+            return False
+        resultado = self.j.consistencia_da_planta()
+        linhas = []
+        if resultado is not None:
+            impedimentos, observacoes = resultado
+            linhas.append(("Consistência do projeto", f"{len(impedimentos)} erro(s), {len(observacoes)} observação(ões) "
+                                                      "(detalhes no painel Ocorrências)"))
+        interf = [i for i in (*cq.interferencias_de_pilares(e), *cq.interferencias_de_instalacoes(e))
+                  if i.pavimento == pav.nome]
+        linhas += cq.linhas_interferencias(interf) if interf else [("Interferências", "Nenhuma nesta planta")]
+        linhas += cq.linhas_conectividade(cq.conectividade(e, pav.id))
+        self.mostrar_consulta(f"Verificar: {pav.nome}", linhas)
         return True
 
     # --- Pilares e fundações -----------------------------------------------------------------------------------------

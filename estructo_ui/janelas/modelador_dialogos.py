@@ -65,3 +65,45 @@ class JanelaCotaFundacao(QDialog):
     def pedido(self) -> tuple[str, float] | None:
         v = self.cota.valor()
         return (self.referencia.currentData(), v) if isinstance(v, float) else None
+
+
+class JanelaEditarEixos(QDialog):
+    """Modelo › Editar eixos: uma linha por eixo, com o nome e as duas pontas (m) editáveis."""
+
+    def __init__(self, linhas: list[tuple[str, str, float, float, float, float]], pai=None) -> None:
+        """`linhas`: (id, nome, x1, y1, x2, y2) em m."""
+        from PySide6.QtWidgets import QLineEdit
+        super().__init__(pai)
+        self.setObjectName("janelaEditarEixos")
+        self.setWindowTitle("Editar eixos")
+        self.originais = {l[0]: (l[1], [(l[2], l[3]), (l[4], l[5])]) for l in linhas}
+        coluna = QVBoxLayout(self)
+        self.tabela = QTableWidget(len(linhas), 5)
+        self.tabela.setHorizontalHeaderLabels(["Eixo", "x início (m)", "y início (m)", "x fim (m)", "y fim (m)"])
+        self.tabela.verticalHeader().setVisible(False)
+        self.campos = []
+        for k, (ident, nome, *coords) in enumerate(linhas):
+            cn = QLineEdit(nome)
+            self.tabela.setCellWidget(k, 0, cn)
+            cs = [CampoNumerico("comprimento", v, unidade="m", casas=3) for v in coords]
+            for c, campo in enumerate(cs, 1):
+                self.tabela.setCellWidget(k, c, campo)
+            self.campos.append((ident, cn, cs))
+        self.tabela.horizontalHeader().setSectionResizeMode(QHeaderView.ResizeMode.Stretch)
+        coluna.addWidget(self.tabela)
+        botoes = QDialogButtonBox(QDialogButtonBox.StandardButton.Ok | QDialogButtonBox.StandardButton.Cancel)
+        botoes.accepted.connect(self.accept)
+        botoes.rejected.connect(self.reject)
+        coluna.addWidget(botoes)
+        self.resize(560, 120 + 34 * len(linhas))
+
+    def mudancas(self) -> dict[str, dict]:
+        saida = {}
+        for ident, cn, cs in self.campos:
+            v = [c.valor() for c in cs]
+            if not all(isinstance(x, float) for x in v):
+                continue
+            nome, pontos = cn.text().strip(), [(v[0], v[1]), (v[2], v[3])]
+            if (nome, pontos) != self.originais[ident]:
+                saida[ident] = {"nome": nome, "pontos": pontos}
+        return saida

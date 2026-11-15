@@ -1228,6 +1228,7 @@ class JanelaPrincipal(QMainWindow):
         return do_projeto(self.projeto) if self.projeto is not None else Referencial()
 
     def _referencial_na_planta(self, planta) -> None:
+        planta.referencias_visiveis = getattr(self, "referencias_visiveis", True)   # planta aberta depois do botão
         novo = (self.referencial(), hasattr(self, "botao_compartilhada") and self.botao_compartilhada.isChecked())
         if (getattr(planta, "referencial", None), getattr(planta, "coordenadas_compartilhadas", None)) == novo:
             return          # nada mudou: qualquer alteração das configurações chega aqui, até no meio de um rebuild
@@ -7716,9 +7717,13 @@ class JanelaPrincipal(QMainWindow):
         botao = self.ribbon.botoes.get("modelo.referencias_visiveis")
         if botao is not None:
             botao.setChecked(visiveis)
+        for planta in self._plantas() if hasattr(self, "abas_centrais") else ():
+            if getattr(planta, "referencias_visiveis", True) != visiveis:
+                planta.referencias_visiveis = visiveis
+                planta.redesenhar()
 
     def alternar_referencias(self) -> None:
-        """Liga ou desliga as referências externas na planta (o desenho delas entra no G02)."""
+        """Liga ou desliga as referências externas (Modelo › Referência externa) em todas as plantas abertas."""
         self._definir_referencias(not self.referencias_visiveis)
         self.statusBar().showMessage(
             "Referências externas " + ("visíveis" if self.referencias_visiveis else "ocultas"), 4000)

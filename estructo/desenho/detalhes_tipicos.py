@@ -69,6 +69,9 @@ class DetalheTipico:
     nivel_objetos: list = field(default_factory=list)
     # P.3d1: ferros (ferro_desenho.Ferro, pontos locais em m); no nivel_objetos vêm depois das anotações
     ferros: list = field(default_factory=list)
+    # thread «Interface e funções» (15/11/2026): referência externa (DXF da arquitetura) inserida como detalhe; a
+    # geometria está em m do modelo e não cresce com a escala da planta (fator 1)
+    tamanho_real: bool = False
 
 
 @dataclass
@@ -413,7 +416,7 @@ def expandir(desenho, escala_planta: float) -> tuple[list[Primitiva], list[tuple
     original). A original serve para a tela escrever na cota a medida do objeto (antes de aumentar). Cota linear
     girada fora de múltiplo de 90° vira cota alinhada, para medir na direção certa."""
     detalhe = de_dict(desenho.conteudo) if isinstance(desenho.conteudo, dict) else desenho.conteudo
-    f = fator(escala_planta, detalhe.escala)
+    f = 1.0 if detalhe.tamanho_real else fator(escala_planta, detalhe.escala)
     ang = desenho.angulo
     t = _transformar(desenho.pontos[0], ang, f)
     prims = []

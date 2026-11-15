@@ -63,20 +63,16 @@ def _puxar_em_folhas(e, pav, docs, titulo: str, avisos: list, numerar_primeira: 
         novo.pavimento_id = pav.id
         cm.aplicar(e, fl.documento_no_projeto(e, novo))
         ids.append(novo.id)
-    folhas, resto = [], ids
-    while resto and len(folhas) < 6:
-        n = len(folhas) + 1
-        nome = f"{titulo} {n}" if numerar_primeira or n > 1 else titulo
-        folha = em.Folha(nome, conteudo, "A1", pav.id)
-        e.folhas.append(folha)
-        r = ad.puxar(e, folha.id, resto)
-        cm.aplicar(e, r.diferenca)
-        em.salvar_folha(folha)
-        folhas.append(folha)
-        if list(r.nao_couberam) == list(resto):
-            avisos.append("detalhe maior que a folha A1: " + ", ".join(r.nao_couberam))
-            break
-        resto = list(r.nao_couberam)
+    folha = em.Folha(f"{titulo} 1" if numerar_primeira else titulo, conteudo, "A1", pav.id)
+    e.folhas.append(folha)
+    r = ad.puxar_com_continuacao(e, folha.id, ids, max_folhas=5)     # as de continuação: «… 2», «… 3» (P.7k)
+    e.folhas += r.novas
+    cm.aplicar(e, r.diferenca)
+    folhas = [folha] + r.novas
+    for f in folhas:
+        em.salvar_folha(f)
+    if r.nao_couberam:
+        avisos.append("detalhe maior que a folha A1: " + ", ".join(r.nao_couberam))
     return folhas
 
 

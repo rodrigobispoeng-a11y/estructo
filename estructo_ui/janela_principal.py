@@ -1991,6 +1991,16 @@ class JanelaPrincipal(QMainWindow):
         self.statusBar().showMessage(f"Folha {folha.titulo} criada, em edição na lista de emissão", 5000)
         return folha
 
+    def criar_folhas_de_continuacao(self, edificio, folhas) -> bool:
+        """«Puxar detalhes» (DOC-18): as folhas de continuação entram na lista de emissão, em edição."""
+        from estructo_ui.janelas.emissao import SubstituirFolhas
+        if not folhas:
+            return True
+        self._configurar(SubstituirFolhas(self.projeto, edificio, edificio.folhas + list(folhas),
+                                          "Criar folhas de continuação " + ", ".join(f.titulo for f in folhas)))
+        self.statusBar().showMessage("Folhas de continuação criadas: " + ", ".join(f.titulo for f in folhas), 6000)
+        return True
+
     def editar_lista_emissao(self) -> None:
         """Lista de emissão do edifício (D.2O.2, DOC-02)."""
         e = self._edificio_selecionado() if self.projeto else None
@@ -5355,7 +5365,8 @@ class JanelaPrincipal(QMainWindow):
                 return aba
         aba = AbaFolha(self.projeto, edificio, folha_id, self._executar_dominio,
                        atualizar=lambda fid, data, e=edificio: self.atualizar_detalhamento_da_folha(e, fid, data),
-                       salvar=lambda fid, e=edificio: self.salvar_folha(e, fid))
+                       salvar=lambda fid, e=edificio: self.salvar_folha(e, fid),
+                       criar_folhas=lambda folhas, e=edificio: self.criar_folhas_de_continuacao(e, folhas))
         aba.vista.abrirDocumento.connect(lambda doc_id, e=edificio: self.abrir_documento_do_projeto(e, doc_id))
         aba.vista.selecaoMudou.connect(lambda *_, a=aba: self.propriedades_da_folha(a))
         aba.vista.folhaMudou.connect(lambda *_, a=aba: self.propriedades_da_folha(a))

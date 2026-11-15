@@ -127,3 +127,31 @@ def test_necessidades_recusa_envoltoria_incompleta():
                                                                  trelica=NS(modelo=NS(nos=()), barras=()),
                                                                  complementares=comp),)))
     assert any("suspensão" in a for a in res.avisos)
+
+
+def test_folgas_3d_da_d384():
+    """D-384 (opção `folgas_3d`, desligada por padrão). Oráculo à mão no B4 do modelo (135 × 135, h = 60, c = 4,
+    emb = 5), NBR 6118:2023 Tabela 9.1 (CA-50, ø < 20: pino D = 5ø):
+    - pele ø6,3: reto 135 − 2·4 = 127; pernas (127 + 40·0,63)/2 = 76,1 → 76; C = 279;
+    - malhas entram ø_pele: c_ef = 4,63; reto das malhas 135 − 2·4,63 = 125,74 → 126;
+    - inferior de fora (paralela a x) ø10: ⌊125,74/25⌋ + 1 = 6; de dentro (paralela a y): largura 135 − 2·(4,63 + 1,0
+      + 5,0/2) = 118,74 → ⌊118,74/25⌋ + 1 = 5; perna 26; C = 26 + 126 + 26 = 178, mesma marca, 11 barras;
+    - superior de fora (paralela a y) ø6,3: ⌊125,74/20⌋ + 1 = 7; de dentro (paralela a x): largura 135 − 2·(4,63 +
+      0,63 + 3,15/2) = 121,33 → 7;
+    - superior recua ø_inf + D_inf/2 + ø_sup = 1,0 + 2,5 + 0,63 = 4,13 de cada lado: reto 125,74 − 8,26 = 117,48 → 118;
+      perna de cima 60 − 4 − 5 − 1,0 − 1,0 = 49 → C = 216; a de baixo 49 − ⌈0,63⌉ = 48 → C = 214."""
+    arm = ar.armar(_b4(), NEC, ar.Parametros(folgas_3d=True))
+    pos = {p.marca: p for p in arm.posicoes()}
+    assert [ferros.chamada(pos[m]) for m in sorted(pos)] == [
+        "6  N1  ø 6.3  C/20  C=279",
+        "7  N2  ø 6.3  C/20  C=214",
+        "11  N3  ø 10  C/25  C=178",
+        "7  N4  ø 6.3  C/20  C=216",
+        "6  N5  ø 10  C=80",
+        "4  N6  ø 5  C/12  C=131"]
+    fam = {p.familia: p for p in arm.pecas}
+    assert fam["pele"].trechos == (76, 127, 76)
+    assert (fam["inferior x"].quantidade, fam["inferior y"].quantidade) == (6, 5)
+    assert fam["superior x"].trechos == (48, 118, 48) and fam["superior y"].trechos == (49, 118, 49)
+    assert any("D-384" in a for a in arm.avisos)
+    assert ar.Parametros().folgas_3d is False and ar.armar(_b4(), NEC).avisos == ()

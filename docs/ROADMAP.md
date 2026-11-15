@@ -1226,6 +1226,9 @@ Dúvidas D-200 a D-219.
   - [x] Q.9a Solução de barras do bloco retangular no modelo do escritório (`blocos/armacao.py`): pele, malhas
     superior e inferior em U, faixas sobre as estacas (22.7.4.1.1), arranque e estribos; numeração e tabela pelo
     `desenho.tabela_aco`; regras de medida deduzidas do modelo (D-249)
+    - [x] Q.9a1 Opção `folgas_3d` (D-384, desligada por padrão): pele por fora das malhas, camada de dentro depois
+      da dobra da de fora e superior por dentro da inferior, para o 3D do editor sem choque de barras; o padrão
+      continua o modelo do escritório até o Eng. Rodrigo decidir
   - [x] Q.9b Desenho do detalhe (planta, cortes A-A e B-B, dobras, chamadas) com as peças da Fase P, nos níveis das
     camadas do modelo (`aplicacoes/bloco_desenho.py`); formato de texto do escritório nos ferros (ponto decimal,
     chamada completa, grupos "2x3" pelo campo `Ferro.grupos`); sem tabela no detalhe (tabela geral da folha); captura

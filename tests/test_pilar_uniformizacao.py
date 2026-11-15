@@ -1,0 +1,181 @@
+"""U.10b2n: uniformização da armadura longitudinal entre lances (D-228; `estructo/pilares/uniformizacao.py`).
+
+Oráculos à mão. Nos testes da lógica, cada lance é um "lance falso": precisa de uma área mínima As,nec e aceita
+qualquer arranjo n φ com n·π·φ²/4 ≥ As,nec, n par de 4 a 12 e φ em {10; 12,5; 16; 20}; o mais leve que passa é achado
+à mão na tabela abaixo (áreas em cm², n·π·φ²/400):
+    φ10: 4 → 3,14; 6 → 4,71; 8 → 6,28; 10 → 7,85; 12 → 9,42
+    φ12,5: 4 → 4,91; 6 → 7,36; 8 → 9,82; 10 → 12,27; 12 → 14,73
+    φ16: 4 → 8,04; 6 → 12,06; 8 → 16,08; 10 → 20,11; 12 → 24,13
+    φ20: 4 → 12,57; 6 → 18,85; 8 → 25,13
+No modelo, um pilar 20 × 50 cm de dois lances: o de baixo só comprimido e o de cima com momento grande.
+"""
+from __future__ import annotations
+
+import math
+from dataclasses import dataclass
+
+import pytest
+
+from estructo.pilares import uniformizacao as un
+
+
+@dataclass(frozen=True)
+class Arr:
+    n_barras: int
+    bitola_mm: float
+
+    @property
+    def bitola_max_mm(self):
+        return self.bitola_mm
+
+    @property
+    def bitola_min_mm(self):
+        return self.bitola_mm
+
+    @property
+    def area(self):
+        return self.n_barras * math.pi * self.bitola_mm ** 2 / 4.0 * 1e-6
+
+    def descricao(self):
+        return f"{self.n_barras} φ {self.bitola_mm:g}"
+
+
+@dataclass(frozen=True)
+class Esc:
+    arranjo: Arr
+
+
+@dataclass(frozen=True)
+class Res:
+    escolha: Esc
+
+
+CATALOGO = sorted((Arr(n, phi) for phi in (10.0, 12.5, 16.0, 20.0) for n in (4, 6, 8, 10, 12)),
+                  key=lambda a: (round(a.area, 12), a.n_barras))
+
+
+def _falso(as_nec_cm2: dict):
+    def redim(chave, aceita=None):
+        for a in CATALOGO:
+            if a.area * 1e4 >= as_nec_cm2[chave] - 1e-9 and (aceita is None or aceita(a) is None):
+                return Res(Esc(a))
+        return ValueError("sem arranjo")
+    return redim
+
+
+def _rodar(as_nec, criterio):
+    redim = _falso(as_nec)
+    lances = [(k, redim(k)) for k in as_nec]                 # de cima para baixo
+    return {k: (r.escolha.arranjo.n_barras, r.escolha.arranjo.bitola_mm) if not isinstance(r, Exception) else r
+            for k, r in un.uniformizar(lances, lambda _k: criterio, redim).items()}
+
+
+def test_regra_do_lance_de_cima():
+    """Cima precisa de 8,0 cm² → 4 φ 16 (8,04); baixo de 4,0 → 6 φ 10 (4,71). Pela regra, o de baixo precisa de
+    φ ≥ 16 e n ≥ 4: o mais leve é 4 φ 16 (8,04). Sem a regra fica 6 φ 10."""
+    as_nec = {"T2": 8.0, "T1": 4.0}
+    assert _rodar(as_nec, un.CriterioLances(porcentagem=0.0)) == {"T2": (4, 16.0), "T1": (4, 16.0)}
+    sem = un.CriterioLances(porcentagem=0.0, superior_nao_excede=False)
+    assert _rodar(as_nec, sem) == {"T2": (4, 16.0), "T1": (6, 10.0)}
+
+
+def test_regra_tambem_no_numero_de_barras():
+    """Cima precisa de 9,5 → 8 φ 12,5 (9,82); baixo de 12,0 → 6 φ 16 (12,06). Pela regra, φ ≥ 12,5 e n ≥ 8:
+    8 φ 12,5 = 9,82 < 12,0; 10 φ 12,5 = 12,27 ≥ 12,0 → 10 φ 12,5 (8 φ 16 = 16,08 é mais pesado)."""
+    as_nec = {"T2": 9.5, "T1": 12.0}
+    assert _rodar(as_nec, un.CriterioLances(porcentagem=0.0)) == {"T2": (8, 12.5), "T1": (10, 12.5)}
+
+
+def test_por_lance_usa_a_bitola_de_baixo_dentro_da_porcentagem():
+    """Modo "Por lance" (K39 = 0), de baixo para cima. Baixo: 12,0 → 6 φ 16 (12,06). Cima: 7,0 → 6 φ 12,5 (7,36).
+    Com φ16 o mais leve de cima é 4 φ 16 = 8,04 = 1,092 × 7,36: com p = 5 % fica 6 φ 12,5; com p = 10 % fica
+    4 φ 16. Nos dois a regra não muda o de baixo (φ16 ≥ φ de cima e 6 ≥ n de cima).
+    (Correção do oráculo na primeira redação: eu tinha lido 4 φ 20 = 12,57 como o mais leve com 12,0 e esquecido
+    6 φ 16 = 12,06 da tabela; o cálculo à mão foi refeito, a regra testada é a mesma.)"""
+    as_nec = {"T2": 7.0, "T1": 12.0}
+    assert _rodar(as_nec, un.CriterioLances(un.POR_LANCE, 5.0)) == {"T2": (6, 12.5), "T1": (6, 16.0)}
+    assert _rodar(as_nec, un.CriterioLances(un.POR_LANCE, 10.0)) == {"T2": (4, 16.0), "T1": (6, 16.0)}
+
+
+def test_intervalos_de_suavizacao():
+    """Modo "Intervalos" (K39 = 1), sem a regra, p = 10 %. De cima para baixo: 3,0 → 4 φ 10 (3,14); 4,5 → 6 φ 10
+    (4,71); 8,0 → 4 φ 16 (8,04). Pré-seleção φ10, φ10, φ16: bitola não diminui, um intervalo só.
+    - 2º: 6 φ 10 já tem n ≥ 4 e a bitola de cima: fica.
+    - 3º: com φ10 e n ≥ 6, o mais leve com 8,0 é 12 φ 10 (9,42 > 1,10 × 8,04 = 8,85): não suaviza; 4 φ 16 tem
+      n = 4 < 6: a pré-seleção não serve; o mais leve com n ≥ 6 e 8,0, de qualquer bitola: 6 φ 12,5 = 7,36 não
+      passa, então 12 φ 10 (9,42; 8 φ 12,5 = 9,82 é mais pesado).
+    (Correção do oráculo na primeira redação: eu tinha pulado 12 φ 10 na escolha forçada, que aceita qualquer
+    bitola.)
+    Com 3,0, 4,5 e 6,0: o 3º pré-seleciona
+    8 φ 10 (6,28), já com a bitola de cima e n ≥ 6: fica."""
+    as_nec = {"T3": 3.0, "T2": 4.5, "T1": 8.0}
+    c = un.CriterioLances(un.INTERVALOS, 10.0, superior_nao_excede=False)
+    assert _rodar(as_nec, c) == {"T3": (4, 10.0), "T2": (6, 10.0), "T1": (12, 10.0)}
+    assert _rodar({"T3": 3.0, "T2": 4.5, "T1": 6.0}, c)["T1"] == (8, 10.0)
+
+
+def test_intervalos_quebram_e_intervalo_unico_nao():
+    """Cima 8,0 → 4 φ 16; meio 4,5 → 6 φ 10; baixo 4,0 → 6 φ 10. A bitola da pré-seleção diminui para baixo no meio:
+    nos "Intervalos" o meio começa um intervalo novo e nada muda (sem a regra). No "Intervalo único" (p = 0) o meio
+    precisa de n ≥ 4 e área ≥ 8,04 com a mais leve: 4 φ 16 (8,04); o de baixo idem: 4 φ 16."""
+    as_nec = {"T3": 8.0, "T2": 4.5, "T1": 4.0}
+    ci = un.CriterioLances(un.INTERVALOS, 0.0, superior_nao_excede=False)
+    assert _rodar(as_nec, ci) == {"T3": (4, 16.0), "T2": (6, 10.0), "T1": (6, 10.0)}
+    cu = un.CriterioLances(un.UNICO, 0.0, superior_nao_excede=False)
+    assert _rodar(as_nec, cu) == {"T3": (4, 16.0), "T2": (4, 16.0), "T1": (4, 16.0)}
+
+
+def test_lance_sem_solucao_pela_regra_e_lance_com_erro():
+    """Cima 24,0 → 12 φ 16 (24,13); baixo só aceita até 12 barras de φ ≤ 12,5 (catálogo cortado): a regra não acha
+    arranjo e o lance de baixo sai com UniformizacaoImpossivel. Lance com erro quebra a cadeia."""
+    as_nec = {"T2": 24.0, "T1": 4.0}
+    base = _falso(as_nec)
+
+    def redim(k, aceita=None):
+        if k == "T1":
+            def corta(a):
+                return "fora" if a.bitola_mm > 12.5 else (aceita(a) if aceita else None)
+            return base(k, corta)
+        return base(k, aceita)
+    lances = [(k, redim(k)) for k in as_nec]
+    out = un.uniformizar(lances, lambda _k: un.CriterioLances(porcentagem=0.0), redim)
+    assert isinstance(out["T1"], un.UniformizacaoImpossivel) and "12 φ 16" in str(out["T1"])
+    lances = [("T3", base("T2")), ("T2", ValueError("x")), ("T1", base("T1"))]
+    out = un.uniformizar(lances, lambda _k: un.CriterioLances(porcentagem=0.0), lambda k, a: base("T1", a))
+    assert out["T1"] is lances[2][1]                      # não compara com o de cima do lance com erro
+
+
+@pytest.mark.lento
+def test_modelo_de_dois_lances_com_a_regra():
+    """Pilar 20 × 50 cm de 0 a 6 m (lances Fundação e Tipo, 3 m cada), fck 30, cobrimento 3 cm.
+    - Tipo (cima): N = 600 kN e Mx = 120 kN·m: o mais leve que passa (calculadora) tem φ e n de referência;
+    - Fundação (baixo): N = 600 kN sem momento: As,mín = máx(0,15·600/434,78 = 2,07; 0,004·0,10 = 4,0) = 4,0 cm²
+      (17.3.5.3.1); sem a regra fica com o mesmo arranjo do pilar isolado com esses esforços;
+    - com a regra (padrão), o de baixo passa a ter φ ≥ e n ≥ os de cima, e é o mais leve assim: comprimido sem momento
+      ele passa com qualquer arranjo ≥ As,mín, então é o arranjo de cima (o mais leve com φ ≥ φs e n ≥ ns é o próprio
+      arranjo de cima, pela ordem do catálogo, quando passa no detalhamento)."""
+    from estructo.modelo import Pavimento
+    from estructo.pilares import dimensionamento as dm
+    from estructo.pilares.contrato import EsforcoPilar
+    from estructo.pilares.opcoes import OpcoesPilar
+    from tests.test_portico_espacial import _pilar, _projeto
+    _proj, ed = _projeto([Pavimento("Fundação", 0.0, 3.0, "Fundação"), Pavimento("Tipo", 3.0, 3.0, "Tipo"),
+                          Pavimento("Cobertura", 6.0, 3.0, "Cobertura")])
+    fund, tipo = ed.pavimentos[0], ed.pavimentos[1]
+    p = _pilar(ed, "P1", 0.0, 0.0, 0.20, 0.50, fund, tipo)
+    p.cobrimento = 0.03
+    es = [EsforcoPilar(p.id, fund.id, est, cota, "C1", N=600.0) for est, cota in (("base", 0.0), ("topo", 3.0))]
+    es += [EsforcoPilar(p.id, tipo.id, est, cota, "C1", N=600.0, Mx=120.0) for est, cota in (("base", 3.0),
+                                                                                          ("topo", 6.0))]
+    sem = dm.dimensionar_pilares(ed, es, opcoes=OpcoesPilar(lance_superior_nao_excede=False, porcentagem_lances=0.0))
+    com = dm.dimensionar_pilares(ed, es, opcoes=OpcoesPilar(porcentagem_lances=0.0))
+    cima, baixo_sem, baixo = (sem[(p.id, tipo.id)].escolha.arranjo, sem[(p.id, fund.id)].escolha.arranjo,
+                              com[(p.id, fund.id)].escolha.arranjo)
+    assert baixo_sem.area * 1e4 == pytest.approx(4.71, abs=0.01)          # 6 φ 10 (4 φ 10 = 3,14 < 4,0)
+    assert cima.n_barras > baixo_sem.n_barras                              # o caso: cima com mais barras
+    assert com[(p.id, tipo.id)].escolha.arranjo == cima
+    # o mais leve com φ ≥ φ de cima e n ≥ n de cima: a mesma bitola e o mesmo número de barras (a distribuição nas
+    # faces pode ser outra de mesmo peso, pela ordem do catálogo)
+    assert (baixo.bitola_max_mm, baixo.n_barras, baixo.area) == (cima.bitola_max_mm, cima.n_barras, cima.area)
+    assert com[(p.id, fund.id)].ok
+    assert any("uniformização entre lances" in m for _a, m in com[(p.id, fund.id)].escolha.recusados)

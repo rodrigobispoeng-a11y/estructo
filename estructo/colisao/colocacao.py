@@ -544,14 +544,15 @@ def _bloco(doc) -> Colocacao:
 # --- muro de arrimo (P.4e3c) -----------------------------------------------------------------------------------------
 # pares de papéis amarrados no detalhe do muro (item 8.77 do MuroCalc, `aplicacoes.muro`): a distribuição por dentro
 # das verticais e dos U, os pés das verticais sobre a distribuição da base, a dobra do topo da face livre sob a do
-# aterro e sobre a distribuição dele, os ramos do U de cima sobre a dobra do de baixo, o estribo do dente por dentro dos U. Só viram contato
+# aterro e sobre a distribuição dele, as verticais cruzando o U de cima encostadas (D-386), os ramos do U de cima sobre a dobra do de baixo, o estribo do dente por dentro dos U. Só viram contato
 # esperado onde as barras de fato encostam (eixos a (ø1 + ø2)/2, diâmetros nominais).
 _AMARRAS_MURO = (
     ({"fuste_terra_longa", "fuste_terra_curta", "fuste_terra_arranque"}, {"dist_fuste_terra", "dist_base_inferior"}),
     ({"fuste_livre", "fuste_livre_arranque"}, {"dist_fuste_livre", "dist_fuste_terra", "dist_base_inferior"}),
     ({"fuste_livre"}, {"fuste_terra_longa", "fuste_terra_curta"}),
     ({"base_inferior"}, {"dist_base_inferior"}),
-    ({"base_superior"}, {"dist_base_superior", "base_inferior"}),
+    ({"base_superior"}, {"dist_base_superior", "base_inferior", "fuste_terra_longa", "fuste_terra_curta",
+                         "fuste_terra_arranque", "fuste_livre_arranque"}),
     ({"dente"}, {"dist_dente", "base_inferior", "base_superior", "dist_base_superior"}),
 )
 # emendas por traspasse (barras encostadas; no detalhe 2D, e aqui, no mesmo eixo): a barra e o arranque da mesma estação

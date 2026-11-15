@@ -185,7 +185,7 @@ def _primeira_falha_de_secao(secao, secoes) -> str | None:
 def menor_arranjo(lance, esforcos, rotacao: float, *, metodo: str, bitolas=BITOLAS_PADRAO, cobrimento: float = 0.03,
                   estribo_mm: float = 5.0, dmax_agregado_mm: float = 19.0, emenda_traspasse: bool = True,
                   fator_vertice: float = 1.25, torcao: dict | None = None, gama_n: float = 1.0,
-                  saltos_canto: int = 0, aceita=None, **kw_lance) -> Escolha:
+                  saltos_canto: int = 0, aceita=None, aceita_secao=None, **kw_lance) -> Escolha:
     """Arranjo de menor peso do catálogo que passa no detalhamento (U.10a) e em todas as seções do lance (U.9c).
 
     `lance.secao` dá o concreto e o contorno (retângulo b × h centrado, b em x, lidos da própria seção); as barras
@@ -198,7 +198,8 @@ def menor_arranjo(lance, esforcos, rotacao: float, *, metodo: str, bitolas=BITOL
     (a) N e Md,tot finais (já com a 2ª ordem) × γn e (b) a 2ª ordem calculada com os esforços de entrada × γn. A
     leitura (b) governa no N-M-1/r e a (a) na curvatura aproximada; no κ as duas coincidem (CONSERVADOR).
     `aceita` (U.10b2n, uniformização entre lances): função (arranjo) → motivo da recusa ou None; o arranjo recusado
-    por ela nem é verificado."""
+    por ela nem é verificado. `aceita_secao` (U.11b2b2, faixas do pilar-parede): função (seção armada) → motivo ou
+    None, chamada por último, só no arranjo que passou em tudo (a verificação das faixas é cara)."""
     from estructo.pilares.obliqua import METODO_NM1R
     from estructo.pilares.pilar_padrao import ForaDoDominio
     from estructo.pilares.secoes_lance import (
@@ -264,6 +265,9 @@ def menor_arranjo(lance, esforcos, rotacao: float, *, metodo: str, bitolas=BITOL
         razao = next((r for sf, g in grupos if (r := _primeira_falha_de_secao(sf, g)) is not None), None)
         if razao is not None:
             recusados.append((arr, razao + (" (sem a Asl de torção, 17.7.1.2)" if torcao else "")))
+            continue
+        if aceita_secao is not None and (motivo := aceita_secao(sec)) is not None:
+            recusados.append((arr, motivo))
             continue
         return Escolha(arr, sec, _verificar_grupos(grupos, ss), tuple(recusados))
     raise SemArranjo(f"nenhum dos {len(cat)} arranjos passa; o mais pesado: {recusados[-1][1]}")

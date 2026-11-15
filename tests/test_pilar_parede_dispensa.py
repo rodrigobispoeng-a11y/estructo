@@ -10,6 +10,8 @@ Oráculos:
 """
 from __future__ import annotations
 
+from dataclasses import replace
+
 import pytest
 
 from estructo.pilares import pilar_parede as pp
@@ -88,23 +90,33 @@ def test_redutor_085_com_topo_e_base_engastados():
     assert not r.laminas[0].reduzida and r.laminas[0].lam == pytest.approx(3.46 * 300 / 19)
 
 
-def test_pilar_parede_do_modelo_sem_dispensa_fica_pendente():
-    """U.11a2: pilar 100 × 19 cm do modelo (100 > 5·19: pilar-parede, 14.4.2.4), ℓ = 3,0 m: lâmina isolada (A),
-    λ = 3,46·300/19 = 54,6 ≥ 35, sem dispensa (15.9.2). Como as faixas da 15.9.3 ainda não são calculadas no modelo,
-    o lance sai com a pendência e não "atende"; a Central mostra o motivo. Pilar 50 × 19 (não é pilar-parede): sem
-    pendência."""
+@pytest.mark.lento
+def test_pilar_parede_do_modelo_verifica_as_faixas():
+    """U.11a2 e U.11b2b2: pilar 100 × 19 cm do modelo (100 > 5·19: pilar-parede, 14.4.2.4), ℓ = 3,0 m: lâmina isolada
+    (A), λ = 3,46·300/19 = 54,6 ≥ 35, sem dispensa (15.9.2); as faixas da 15.9.3 entram na busca e a pendência sai.
+    Nd = 1500, My = 300 kN·m (global, no plano da lâmina: comprime +x, que é +u com o pilar a 0°). Faixas: ai ≤ 3·0,19
+    = 0,57 → 2 faixas de 0,50 (centros u = ∓0,25, área 0,095). σ = 1500/0,19 ± 300·u/(0,19·1³/12) = 7894,74 ± 18947,4·u:
+    N1 = 0,095·(7894,74 − 4736,84) = 300,0; N2 = 0,095·(7894,74 + 4736,84) = 1200,0 kN. Sem Myid (só o mínimo):
+    M1d,mín = Ni·(0,015 + 0,03·0,19) = 0,0207·Ni = 6,21 e 24,84; αb = 0,6 (15.9.3); ℓe = ℓ = 3,0 (D-308).
+    κ direto da faixa 2: 0,95·M² + (0,0361·1200 − 1200·9/320 − 0,95·0,6·24,84)·M − 1200·0,0361·0,6·24,84 = 0 →
+    0,95·M² − 4,5888·M − 645,6413 = 0 → M = (4,5888 + √(21,057 + 2453,44))/1,9 = (4,5888 + 49,744)/1,9 = 28,596 kN·m.
+    Faixa 1: 0,95·M² − 1,1472·M − 40,3526 = 0 → M = (1,1472 + √(1,3161 + 153,34))/1,9 = 7,149 kN·m.
+    Pilar 50 × 19 (não é pilar-parede): sem faixas e sem pendência."""
     from estructo.pilares import dimensionamento as dm
     from tests.test_pilar_dimensionamento_modelo import _esforcos, _modelo
     ed, p, fund = _modelo(b=1.00, h=0.19)
     p.cobrimento = 0.03
-    r = dm.dimensionar_pilares(ed, _esforcos(p.id, fund.id, n=1500.0))[(p.id, fund.id)]
+    r = dm.dimensionar_pilares(ed, _esforcos(p.id, fund.id, n=1500.0, my=300.0))[(p.id, fund.id)]
     assert r.localizados.pilar_parede and not r.localizados.dispensa
     assert r.localizados.laminas[0].lam == pytest.approx(3.46 * 300 / 19)
-    assert not r.ok and any("15.9.3" in m and "15.9.2" in m for m in r.pendencias)
+    fx = {d.faixa.indice: d.faixa for d in r.faixas}
+    assert [fx[1].ni, fx[2].ni] == pytest.approx([300.0, 1200.0])
+    assert [fx[1].md_tot, fx[2].md_tot] == pytest.approx([7.149, 28.596], abs=1e-3)
+    assert r.ok and not r.pendencias
     ed, p, fund = _modelo(b=0.50, h=0.19)
     p.cobrimento = 0.03
     r = dm.dimensionar_pilares(ed, _esforcos(p.id, fund.id, n=600.0))[(p.id, fund.id)]
-    assert not r.localizados.pilar_parede and not r.pendencias
+    assert not r.localizados.pilar_parede and not r.pendencias and not r.faixas
 
 
 def test_vinculos_das_laminas_pelo_comando_de_dominio():
@@ -237,3 +249,61 @@ def test_segunda_ordem_das_faixas_dispensa_so_do_pilar_inteiro():
     fs = pp.esforcos_das_faixas(lams, 1000.0, 0.0, 0.0)
     so = [f for f in pp.segunda_ordem_das_faixas(fs, fs, ver, 25000.0, 3.0) if f.lamina == "L2"]
     assert so and all(not f.dispensada and f.lam == pytest.approx(51.96, abs=0.01) for f in so)
+
+
+def _barras_kimura():
+    from estructo.concreto.secao.geometria import Barra
+    us = (-1.06, -0.56, 0.0, 0.60, 1.06)
+    return [Barra(u, y, 20.0) for u in us for y in (-0.05, 0.05)] + [Barra(0.3, 0.20, 20.0)]
+
+
+def test_barras_de_cada_faixa_a_mao():
+    """U.11b2b1: lâmina 224 × 19 (eixo de u = −1,12 a 1,12, em v = 0), faixas de 0,56: t em [0; 0,56], [0,56; 1,12],
+    [1,12; 1,68], [1,68; 2,24] (t = u + 1,12). Barras φ20 em u = −1,06 / −0,56 / 0 / 0,60 / 1,06 e v = ±0,05, e uma em
+    v = 0,20 (fora da espessura). t = 0,06 / 0,56 (divisa 1|2) / 1,12 (divisa 2|3) / 1,72 / 2,18.
+    Faixa 1 (centro t = 0,28): x = −0,22 (φ20) e x = +0,28 (divisa, φ20/√2 = 14,142), 2 de cada → 4 barras.
+    Faixa 2 (centro 0,84): x = −0,28 e +0,28, as duas de divisa → 4 barras de 14,142.
+    Faixa 3 (centro 1,40): só a divisa em x = −0,28 → 2 barras de 14,142 (t = 1,72 já é da faixa 4).
+    Faixa 4 (centro 1,96): x = −0,24 e +0,22, φ20 → 4 barras."""
+    (lam,) = laminas_da_secao("Retangular", 2.24, 0.19)
+    fx = pp.divisao_em_faixas(lam)
+    bs = _barras_kimura()
+    def resumo(i):
+        return sorted((round(b.x, 6), round(b.y, 6), round(b.bitola_mm, 3)) for b in pp.barras_da_faixa(lam, *fx[i], bs))
+    assert resumo(0) == [(-0.22, -0.05, 20.0), (-0.22, 0.05, 20.0), (0.28, -0.05, 14.142), (0.28, 0.05, 14.142)]
+    assert resumo(1) == [(-0.28, -0.05, 14.142), (-0.28, 0.05, 14.142), (0.28, -0.05, 14.142), (0.28, 0.05, 14.142)]
+    assert resumo(2) == [(-0.28, -0.05, 14.142), (-0.28, 0.05, 14.142)]
+    assert resumo(3) == [(-0.24, -0.05, 20.0), (-0.24, 0.05, 20.0), (0.22, -0.05, 20.0), (0.22, 0.05, 20.0)]
+
+
+def test_verificar_faixas_limite_de_compressao_a_mao():
+    """U.11b2b1: faixa 2 do teste anterior (56 × 19, 4 barras de φ14,142: As = 4·π·0,014142²/4 = 6,283 cm²), C35:
+    fcd = 25 MPa, ηc = 1. Nenhum ponto da superfície passa de N = 0,85·fcd·Ac + As·fyd = 0,85·25000·0,1064 +
+    6,283e-4·434783 = 2261,0 + 273,2 = 2534,2 kN: Ni = 4000 não passa (o motivo nomeia a faixa L1-2). Com Ni = 800 e
+    Md,tot = 20 a resposta é a da superfície de interação da seção montada à mão (motor já validado no U.2)."""
+    from estructo.concreto.secao.elu import dentro_da_superficie
+    from estructo.concreto.secao.geometria import Barra, SecaoConcreto
+    from estructo.concreto.secao.materiais import Concreto
+    (lam,) = laminas_da_secao("Retangular", 2.24, 0.19)
+    conc = Concreto(35.0)
+    base = pp.SegundaOrdemFaixa("L1", 2, 0.56, 0.19, 3.0, 54.7, 4000.0, 0.0, 0.0, 0.6, False, 20.0)
+    motivo = pp.verificar_faixas([lam], _barras_kimura(), [pp.DemandaFaixa("ELU1", base)], conc)
+    assert motivo is not None and "L1-2" in motivo and "ELU1" in motivo
+    leve = replace(base, ni=800.0)
+    mao = SecaoConcreto.retangular(conc, 0.56, 0.19, [Barra(x, y, 20.0 / 2 ** 0.5) for x in (-0.28, 0.28)
+                                                       for y in (-0.05, 0.05)])
+    esperado = dentro_da_superficie(mao, 800.0, 20.0, 0.0) and dentro_da_superficie(mao, 800.0, -20.0, 0.0)
+    assert esperado
+    assert pp.verificar_faixas([lam], _barras_kimura(), [pp.DemandaFaixa("ELU1", leve)], conc) is None
+
+
+def test_barra_no_encontro_de_duas_laminas_nao_conta_duas_vezes():
+    """U.11b2b (revisão): na L com L1 de 3,00 × 0,20 e L2 de 0,40 × 0,20 (aba de 0,60), a L2 começa na face de cima da
+    L1. Uma barra φ20 exatamente nessa face, no eixo da L2, cai nas duas lâminas: entra em cada uma com φ20/√2 =
+    14,142 (metade da área), e uma barra só da L2 (no meio dela) fica com φ20."""
+    from estructo.concreto.secao.geometria import Barra
+    lams = laminas_da_secao("Em L", 3.0, 0.6, [(3.0, 0.2), (0.6, 0.2)])
+    l2 = next(x for x in lams if x.id == "L2")
+    encontro, meio = Barra(l2.u0, l2.v0, 20.0), Barra(l2.u0, (l2.v0 + l2.v1) / 2.0, 20.0)
+    bs = pp._barras_divididas_entre_laminas(lams, [encontro, meio])
+    assert [round(b.bitola_mm, 3) for b in bs] == [14.142, 20.0]

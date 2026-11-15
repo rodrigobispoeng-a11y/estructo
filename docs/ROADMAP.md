@@ -1364,15 +1364,20 @@ Começa com esforços digitados. Dúvidas D-220 a D-239 e D-300 a D-319. Exemplo
     validação) e a dispensa no dimensionamento do modelo (`dimensionamento.efeitos_localizados`): pilar-parede sem
     dispensa sai com pendência na Central até o U.11b (2 testes)
   - [ ] U.11a3 Vínculos das lâminas na tela do pilar (pausada: prioridade no cálculo, pedido de 15/11/2026)
-- [ ] U.11b Faixas da 15.9.3 (norma aplicada à mão no teste)
+- [x] U.11b Faixas da 15.9.3 (norma aplicada à mão no teste)
   - [x] U.11b1 Divisão em faixas (ai = min(3h; 1,00 m), larguras iguais) e esforços Ni e Myid de cada faixa pela
     distribuição linear da seção inteira (Figura 15.5 na lâmina isolada; seção composta pela hipótese da D-307)
     (2 testes à mão: exemplo 25 do Kimura e uma U)
-  - [ ] U.11b2 Dimensionamento das faixas no modelo, no lugar da pendência do U.11a2
+  - [x] U.11b2 Dimensionamento das faixas no modelo, no lugar da pendência do U.11a2
     - [x] U.11b2a 2ª ordem localizada de cada faixa como pilar isolado (κ aproximado direto; αb ≤ 0,6 quando
       Myid < M1d,mín; ℓe = ℓ, D-308; pilar dispensado pela 15.9.2 sem 2ª ordem) (`segunda_ordem_das_faixas`; 4 testes)
-    - [ ] U.11b2b Verificação das barras do arranjo em cada faixa (flexão composta reta da seção ai × h) como filtro da
+    - [x] U.11b2b Verificação das barras do arranjo em cada faixa (flexão composta reta da seção ai × h) como filtro da
       busca de arranjos no modelo, e a pendência da Central trocada pelo resultado
+      - [x] U.11b2b1 Barras de cada faixa (as da divisa com metade da área, D-307) e verificação da faixa com Ni e
+        ±Md,tot (`barras_da_faixa`, `verificar_faixas`; 2 testes à mão)
+      - [x] U.11b2b2 No modelo: demandas por combinação nos eixos do pilar, filtro da busca pela seção armada e a
+        pendência do U.11a2 trocada pelo resultado (αb = 1 com estação intermediária; caso d) e M1d,mín das opções)
+        (`demandas_das_faixas`, `filtro_das_faixas`, `DadosPilar.restricao_secao`; 1 teste à mão, lento)
 - [ ] U.11c Modelo com malha (consistência com faixas desacopladas e com a casca elástica) e esforços transversais da 18.5 (D-225)
 - [ ] U.11d Pilar-parede discretizado no pórtico, combinado com a frente Análise (D-232)
   - [x] U.11d1 Contrato com a Análise: lâminas da seção retangular, em L e em U (`estructo/pilares/laminas.py`,

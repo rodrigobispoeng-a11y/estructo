@@ -16,7 +16,7 @@ from estructo.desenho.documento import ESTADOS_VERIFICACAO
 from estructo.modelo import comandos as cm
 
 GERADA, EDITADA, NECESSITA, VERIFICADA = ESTADOS_VERIFICACAO
-_FORA_DO_DESENHO = ("verificacao", "revisao")       # campos que não mudam o desenho do detalhe
+_FORA_DO_DESENHO = ("verificacao", "revisao", "desatualizado")   # campos que não mudam o desenho do detalhe
 
 
 def _documento(edificio, documento_id: str):

@@ -73,6 +73,9 @@ TAMANHO_MINIATURA = 72
 ESTADOS = {
     "em_dia": ("✓", "Em dia"),
     "desatualizado": ("⚠", "Desatualizado: dados mudaram depois do processamento"),
+    # P.15a: Detalhar elementos não sobrescreve o detalhe editado ou verificado que o cálculo daria diferente
+    "detalhe_desatualizado": ("⚠", "Desatualizado: o cálculo refeito daria outro desenho; o detalhe editado ou "
+                                   "verificado não foi sobrescrito"),
     "editado": ("✎", "Editado à mão depois do processamento"),
     "sem_calculo": ("○", "Sem processamento"),
     # P.7j (DOC-17, DOC-22): o detalhe verificado (símbolo verde, cadeado na miniatura) e o que mudou depois disso
@@ -80,7 +83,8 @@ ESTADOS = {
     "necessita_verificacao": ("⚠", "Necessita verificação: editado depois de verificado"),
 }
 COR_VERIFICADO = "#2E7D32"
-ESTADO_DO_DETALHE = {"Verificada": "verificado", "Necessita verificação": "necessita_verificacao"}
+ESTADO_DO_DETALHE = {"Verificada": "verificado", "Necessita verificação": "necessita_verificacao",
+                     "Gerada": "em_dia", "Editada": "editado"}    # P.15a: o gerado não é «editado à mão»
 
 # Etapa (e aba do ribbon) que a pasta escolhida traz, como a aba do sistema ativo no TQS
 ETAPA_DA_PASTA = {
@@ -233,6 +237,8 @@ def produto_do_detalhe(detalhe, local: str) -> Produto:
     próprio desenho; duplo clique abre o editor de armaduras (DOC-16)."""
     descricao = detalhe.descricao + (" • na folha" if detalhe.em_folha else "")
     estado = ESTADO_DO_DETALHE.get(getattr(detalhe, "verificacao", ""), "editado")
+    if getattr(detalhe, "desatualizado", False):     # P.15a: o cálculo refeito daria outro desenho (não sobrescrito)
+        estado = "detalhe_desatualizado"
     return Produto(detalhe.nome, descricao, Alvo(detalhe.nome, local, EDITOR_ARMADURAS, 6, "documento",
                                                  detalhe.documento_id), estado)
 

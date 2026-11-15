@@ -58,6 +58,7 @@ ESCALA = 25
 NOME_MM, TITULO_MM, TEXTO_MM = 4.0, 3.0, 2.0      # modelo: 10, 7,5 e 5 cm de texto em 1:25
 VAO = 4.0                                         # t entre as vistas
 TOCO = 0.8                                        # do pilar no corte, em h
+TOCO_MAIOR_MM = 7.2                               # bloco maior (006/007): toco do pilar no corte, mm de papel
 
 
 def _u(reto: float, perna: float, para_cima: bool) -> list:
@@ -175,7 +176,7 @@ class _Desenho:
         pil = b.pilares[0].contorno()
         k = 0 if eixo == "x" else 1
         a, bb = min(q[k] for q in pil), max(q[k] for q in pil)
-        topo = h + TOCO * h
+        topo = h + (TOCO_MAIOR_MM * f.mm if self.maior else TOCO * h)    # 006/007: toco de 7,2 mm de papel
         f.prim(N_FORMA, "Linha", [(a, h), (a, topo)])
         f.prim(N_FORMA, "Linha", [(bb, h), (bb, topo)])
         m = bb - a

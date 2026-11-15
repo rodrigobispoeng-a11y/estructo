@@ -221,3 +221,18 @@ def test_bloco_maior_faixas_cortadas_com_chamada_por_grupo():
     assert len({round(p[1][1], 9) for p in leque}) == 1
     sem = bd.documento(b, ar.armar(b, NEC), estribo_lados_cm=(44, 14), estacas_bloco_maior=3)
     assert not [o for o in sem.objetos if o.anotacao is not None and o.anotacao.texto == "N3"]
+
+
+def test_bloco_maior_toco_curto_do_pilar_no_corte():
+    """Q.9f3b (pranchas 006/007): no bloco maior o toco do pilar no corte tem 0,72 cm de papel em todos os cortes
+    das duas pranchas (× 25 = 0,18 m); no arranjo da 005 continua 0,8·h (B4: 0,48 m)."""
+    b = _b4()
+    arm = ar.armar(b, NEC)
+
+    def lados(doc):
+        return sorted(round(abs(o.primitiva.pontos[1][1] - o.primitiva.pontos[0][1]), 6) for o in doc.objetos
+                      if o.nivel == bd.N_FORMA and o.primitiva.tipo == "Linha"
+                      and abs(o.primitiva.pontos[0][0] - o.primitiva.pontos[1][0]) < 1e-9)
+    assert lados(bd.documento(b, arm, estribo_lados_cm=(44, 14))).count(0.48) == 4
+    maior = lados(bd.documento(b, arm, estribo_lados_cm=(44, 14), estacas_bloco_maior=3))
+    assert maior.count(0.18) == 4 and 0.48 not in maior

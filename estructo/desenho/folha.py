@@ -42,8 +42,10 @@ class Papel:
 
 
 def e_armadura(conteudo: str) -> bool:
-    """Prancha de armadura: conteúdo «Armação de …» (pilares, vigas, lajes, fundações)."""
-    return str(conteudo or "").startswith("Armação")
+    """Prancha de armadura: conteúdo «Armação de …» (pilares, vigas, lajes, fundações) e a de escadas e reservatórios
+    (P.6g2: a prancha de escada do escritório é de armação, com a tabela e o resumo de aço)."""
+    c = str(conteudo or "")
+    return c.startswith("Armação") or c == "Escadas e reservatórios"
 
 
 def papel_da_folha(folha, criterios=None) -> Papel:

@@ -49,8 +49,9 @@ def montar(projeto):
     return e, folhas, [d.nome for d in docs], avisos
 
 
-def _puxar_em_folhas(e, pav, docs, titulo: str, avisos: list, numerar_primeira: bool = True) -> list:
-    """Os documentos no projeto e puxados para folhas «Armação de fundações» A1 (P.7k; o que não cabe vai para a
+def _puxar_em_folhas(e, pav, docs, titulo: str, avisos: list, numerar_primeira: bool = True,
+                     conteudo: str = "Armação de fundações") -> list:
+    """Os documentos no projeto e puxados para folhas `conteudo` A1 (P.7k; o que não cabe vai para a
     seguinte), salvas e aguardando emissão."""
     from estructo.desenho import arvore_detalhes as ad
     from estructo.desenho import folha as fl
@@ -66,7 +67,7 @@ def _puxar_em_folhas(e, pav, docs, titulo: str, avisos: list, numerar_primeira: 
     while resto and len(folhas) < 6:
         n = len(folhas) + 1
         nome = f"{titulo} {n}" if numerar_primeira or n > 1 else titulo
-        folha = em.Folha(nome, "Armação de fundações", "A1", pav.id)
+        folha = em.Folha(nome, conteudo, "A1", pav.id)
         e.folhas.append(folha)
         r = ad.puxar(e, folha.id, resto)
         cm.aplicar(e, r.diferenca)

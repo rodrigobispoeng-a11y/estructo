@@ -757,5 +757,5 @@ class DialogoPuxarDetalhes(QDialog):
                 if self.lista.item(k).checkState() == Qt.CheckState.Checked]
 
 
-CATEGORIAS_PUXAR = (("vigas", "Vigas"), ("lajes", "Lajes e punção"), ("pilares", "Pilares"),
+CATEGORIAS_PUXAR = (("vigas", "Vigas"), ("lajes", "Lajes e punção"), ("escadas", "Escadas"), ("pilares", "Pilares"),
                     ("fundacoes", "Fundações"), ("contencoes", "Contenções"), ("desenhos", "Desenhos"))

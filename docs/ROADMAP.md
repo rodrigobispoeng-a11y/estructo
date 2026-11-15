@@ -832,9 +832,9 @@ dos apps da família como referência de aceite. Só DXF até o ADR da bibliotec
   reconciliação quando o modelo muda (como a L.8); verificação só com esforços validados (G04, K.9d)
   - [x] P.6g0 [validação] Referência (`docs/desenho/REFERENCIA-ESCADAS.md`, D-266). VALIDADO por Eng. Rodrigo em
     13/11/2026: a lisa primeiro, por arranjo, com a prancha de escada do escritório como referência
-  - [ ] P.6g1 Escada lisa: arranjo e posições a partir da geometria do modelo (oráculo: lance conferido à mão)
-  - [ ] P.6g2 Documento: planta com cortes e sentido, cortes longitudinais com as barras rebatidas, chamadas, tabela
-    e resumo, como a prancha do escritório
+  - [x] P.6g1 Escada lisa: arranjo e posições a partir da geometria do modelo (oráculo: lance conferido à mão; D-352)
+  - [x] P.6g2 Documento: planta com cortes e sentido, cortes longitudinais com as barras rebatidas, chamadas, tabela
+    e resumo, como a prancha do escritório (folha «Det. armadura das escadas» no edifício-modelo; D-352)
   - [ ] P.6g3 Aplicação Escada no editor, aberta pela escada escolhida, com reconciliação quando o modelo muda
   - [ ] P.6g4 Plissada, espinha de peixe e balanço, quando houver referência
   - [ ] P.6g5 [validação] Comparação com a prancha do escritório nas tolerâncias da D-149

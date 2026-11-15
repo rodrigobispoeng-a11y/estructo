@@ -40,7 +40,7 @@ CATEGORIAS = {
     "armadura_laje": ("lajes", "laje", "a"), "armadura_fundacao": ("fundações", "fundação", "a"),
     "armadura_muro": ("muros", "muro", "o"), "puncao": ("armaduras de punção", "armadura de punção", "a"),
     "sapata": ("sapatas", "sapata", "a"), "alavanca": ("vigas alavanca", "viga alavanca", "a"),
-    "muro": ("muros", "muro", "o"),
+    "muro": ("muros", "muro", "o"), "armadura_escada": ("escadas", "escada", "a"),
     "detalhe_tipico": ("detalhes típicos", "detalhe típico", "o"), "planta_formas": ("plantas de fôrmas", "planta de fôrmas", "a"),
 }
 

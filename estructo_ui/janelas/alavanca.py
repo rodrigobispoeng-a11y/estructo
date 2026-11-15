@@ -387,7 +387,7 @@ class JanelaAlavanca(QDialog):
                 self._bitolas(phi, mm.phi)
                 n.setValue(mm.n)
                 s.setValue(mm.s * 100)
-            self._mostrar_avisos(d)
+            self._mostrar_avisos(d, s2)
         finally:
             self._carregando = False
 
@@ -406,7 +406,8 @@ class JanelaAlavanca(QDialog):
             else None, costura=self.costura.value() / 1e4, phi_costura=self.phi_costura.currentData(),
             phi_t=self.phi_t.currentData(),
             **{k: av.EstribosTrecho(s.value() / 100, r.value()) for k, (s, r) in self.estribos.items()},
-            principal=arranjo("principal"), distribuicao=arranjo("distribuicao"))
+            principal=arranjo("principal"), distribuicao=arranjo("distribuicao"),
+            compativel_sapatacalc=bool(self._gravados()[0] and self._gravados()[0].compativel_sapatacalc))
         if not self.usar_s2.isChecked():
             return d, None
         _d, antes = self._gravados()
@@ -441,14 +442,14 @@ class JanelaAlavanca(QDialog):
         finally:
             self._aplicando = False
         if feito:
-            self._mostrar_avisos(d)
+            self._mostrar_avisos(d, s2)
             self.mensagem.setText(f"Viga alavanca {d.nome} refeita")
         return feito
 
-    def _mostrar_avisos(self, d: av.AlavancaDados) -> None:
+    def _mostrar_avisos(self, d: av.AlavancaDados, s2=None) -> None:
         self.avisos.clear()
         try:
-            self.avisos.addItems(av.detalhar(d)[1])
+            self.avisos.addItems(av.detalhar(d, s2)[1])
         except ValueError as erro:
             self.avisos.addItem(str(erro))
 

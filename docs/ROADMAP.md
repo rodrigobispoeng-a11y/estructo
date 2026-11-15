@@ -466,6 +466,10 @@ Nenhuma tela mostra esforço, deslocamento ou reação antes do ADR do solver (G
     divisor de torção (200, NERVURA.DAT, K.3d8c2), direção transversal só pela capa ou por nervura de travamento,
     apoio da vigota na viga e no pilar, peso próprio pelo enchimento; conferir malha, inércias e flechas no CT-D4
   - S.5b Treliçada bidirecional (vigotas nas duas direções), se o CT-D4 trouxer
+  - [x] S.5c1 PavPlus na grelha pela regra da nervurada (K.3d8b) com a fôrma Impacto 10+10: seção T (750 cm², CG a
+    13,2 cm, maciça equivalente de 15,0 cm), consumo (14,1 cm, 352 kg/m²) conferidos com a tabela do fabricante e faixa maciça em
+    volta do pilar pela malha, sem código novo (`tests/test_grelha_pavplus_s5c.py`); divisor de torção e malha do
+    TQS para a PavPlus conferir no CT-D4 (S.5d); tipo de laje próprio no modelador espera a D-268 (P.11b)
   - S.5c PavPlus: lançada no TQS como laje nervurada com catálogo de fôrmas próprio (Eng. Rodrigo, 13/11/2026); é
     laje lisa nervurada protendida (frente TQS, PR #330): fôrma Impacto 10+10 = 20 cm, cubetas 61 × 61, maciço em volta
     do pilar; oráculo do fabricante: inércia de maciça de 15 cm (1,72·10⁻⁴ m⁴ por nervura de 0,61 m) e peso próprio de
@@ -1129,6 +1133,9 @@ Dúvidas D-200 a D-219.
 - [x] Q.8b2 Aba "Comparação de métodos": reações por estaca R1 a R4 (malha h/8, extrapolada, convergência e
   diferença contra o R2, do Q.3f) e armadura inferior principal B3 × B2 (CEB-70) lado a lado, na mesma base de carga
   da treliça, com o motivo de cada método fora do domínio (captura em docs/capturas/Q.8b2-comparacao.png)
+- [x] Q.8b3 Planta com o aproveitamento das estacas em cor: R/adm da envoltória (escala verde → âmbar até 1,0,
+  vermelho acima), taxa e combinação crítica no rótulo, legenda e camada própria (captura em
+  docs/capturas/Q.8b3-aproveitamento-estacas.png)
 - [ ] Q.8b Visualizador: cortes 2D, comparação de métodos lado a lado, verificações (Q.5f/Q.6), campos de tensão no
   visual do All-Block, ligação com a janela principal (bloco escolhido na planta de fundação); planta com o
   aproveitamento das estacas em cor, cotas e troca combinação/envoltória; 3D com triedro, tipo dos nós (CCC/CCT/CTT,
@@ -1141,9 +1148,10 @@ Dúvidas D-200 a D-219.
     camadas do modelo (`aplicacoes/bloco_desenho.py`); formato de texto do escritório nos ferros (ponto decimal,
     chamada completa, grupos "2x3" pelo campo `Ferro.grupos`); sem tabela no detalhe (tabela geral da folha); captura
     em docs/capturas/Q.9b-detalhe-bloco.png
-  - [ ] Q.9d DXF do detalhe idêntico ao modelo: R12 (AC1009), camadas COTAS e VIGAS, símbolos do TQS (ESTACP, FERCOR,
-    QUADROC, PILARCC), linhas tracejadas da planta, alturas de texto do modelo (5,0 e 5,5) e as diferenças da captura
-    listadas na entrada do Q.9b; o R12 e os símbolos esperam a resposta da D-249, pergunta 4
+  - [ ] Q.9d DXF do detalhe idêntico ao modelo: linhas tracejadas da planta, alturas de texto do modelo (5,0 e 5,5)
+    e as diferenças da captura listadas na entrada do Q.9b; cotas de altura dos cortes como o modelo, um corte com a
+    altura do bloco e o embutimento, o outro a partir do topo do embutimento (D-249). Formato: R2018 com os níveis da tabela de conversão
+    (D-249, pergunta 4, respondida em 14/11/2026: sem R12, sem os símbolos do TQS e sem as camadas COTAS e VIGAS)
   - [ ] Q.9c Conferência com o modelo do escritório (fora do repositório), detalhe de blocos não retangulares e dos
     tirantes superior, de suspensão e de arranque
 - [ ] Q.10 Memorial do bloco com o método de cada número
@@ -1237,8 +1245,14 @@ Começa com esforços digitados. Dúvidas D-220 a D-239 e D-300 a D-319. Exemplo
       arranjo e na calculadora (`transversal_poligonal.secao_sem_torcao_poligonal`; 2 testes; D-303)
     - [x] U.10b2h Desempenho: barras do núcleo de seção integradas em vetor por aço (L com torção na calculadora de
       ~43 s para ~29 s, mesmos esforços e tangente até o arredondamento; sem teste novo)
+    - [x] U.10b2i Pilares do modelo dimensionados com os esforços da análise: retangular, L nos quatro cantos e U de
+      abas iguais, esforços girados para a seção, ℓe pelo maior β (D-304) (`estructo/pilares/dimensionamento.py`;
+      11 testes)
+    - [x] U.10b2j Passo dos pilares no processamento: `processar_pilares` (esforços de ELU do pórtico, critérios por
+      pilar, dimensionamento) com a saída no formato do `montar_central` (1 teste); a execução do Processar (G05)
+      chama esse passo quando existir
     - [ ] U.10b2 Pilar-parede e arranjos não simétricos; uniformização entre lances e bitolas do escritório (D-228);
-      lances poligonais no dimensionamento do modelo; cache da lei M-1/r na busca;
+      U com abas diferentes, circular e poligonal no modelo; lance com duas estações intermediárias; cache da lei M-1/r na busca;
       lâminas como no TQS se o CT-D6 mostrar diferença
   - [x] U.10c Cortante e torção (17.4, 17.5), estribos e grampos (18.4.3, 18.2.4)
     - [x] U.10c1 Estribos da 18.4.3, grampos da 18.2.4 e cortante pelo modelo I (17.4.2.2) por direção, com o mínimo

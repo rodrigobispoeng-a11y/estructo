@@ -377,6 +377,9 @@ ocorrência ganha grelha própria, pela regra do `pavimento_tipo.elementos_da_oc
   35 cm pela D-18; o efetivo do caso se confirma no CT-C3), origem e ângulo
   G5. Cada barra tem largura tributária igual ao espaçamento (ou à faixa até o bordo), espessura da laje,
   divisor de torção G1. Furos e aberturas cortam a malha; bordos livres ficam sem apoio.
+- **PavPlus (S.5c1)**: a laje lisa nervurada da Impacto entra como nervurada (K.3d8b, D-99) com a fôrma Impacto
+  do catálogo; a faixa sem cubeta em volta do pilar é maciça. Seção e consumo conferem com a tabela do fabricante
+  (`tests/test_grelha_pavplus_s5c.py`). O divisor de torção e a malha que o TQS usa na PavPlus se conferem no CT-D4.
 - **Apoio das vigas e lajes nos pilares**: G7 a G11 (mola de pilar fictício, divisor REDMOL e
   multiplicador de largura LEPMOL),
   plastificação G12 e G13, barras rígidas dentro do pilar G14.

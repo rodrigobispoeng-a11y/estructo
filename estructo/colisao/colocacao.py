@@ -541,7 +541,143 @@ def _bloco(doc) -> Colocacao:
     return Colocacao(barras, hosp, grupos, contatos, editavel=False, origem="bloco")
 
 
-APLICACOES = {"sapata": _sapata, "alavanca": _alavanca, "bloco": _bloco}
+# --- muro de arrimo (P.4e3c) -----------------------------------------------------------------------------------------
+# pares de papéis amarrados no detalhe do muro (item 8.77 do MuroCalc, `aplicacoes.muro`): a distribuição por dentro
+# das verticais e dos U, os pés das verticais sobre a distribuição da base, a dobra do topo da face livre sob a do
+# aterro e sobre a distribuição dele, os ramos do U de cima sobre a dobra do de baixo, o estribo do dente por dentro dos U. Só viram contato
+# esperado onde as barras de fato encostam (eixos a (ø1 + ø2)/2, diâmetros nominais).
+_AMARRAS_MURO = (
+    ({"fuste_terra_longa", "fuste_terra_curta", "fuste_terra_arranque"}, {"dist_fuste_terra", "dist_base_inferior"}),
+    ({"fuste_livre", "fuste_livre_arranque"}, {"dist_fuste_livre", "dist_fuste_terra", "dist_base_inferior"}),
+    ({"fuste_livre"}, {"fuste_terra_longa", "fuste_terra_curta"}),
+    ({"base_inferior"}, {"dist_base_inferior"}),
+    ({"base_superior"}, {"dist_base_superior", "base_inferior"}),
+    ({"dente"}, {"dist_dente", "base_inferior", "base_superior", "dist_base_superior"}),
+)
+# emendas por traspasse (barras encostadas; no detalhe 2D, e aqui, no mesmo eixo): a barra e o arranque da mesma estação
+_TRASPASSES_MURO = (("fuste_livre", "fuste_livre_arranque"), ("fuste_terra_longa", "fuste_terra_arranque"),
+                    ("fuste_terra_curta", "fuste_terra_arranque"))
+_TOL_ENCOSTO = 1e-4                  # m
+
+
+def _encostadas(a, b, caps: dict) -> bool:
+    """As duas barras se tocam pelos diâmetros nominais sem se interpenetrar: a menor distância entre os eixos (com as
+    dobras, em cordas de flecha ≤ ERRO_CORDA) é (øa + øb)/2, com a flecha de folga para cima."""
+    from estructo.colisao import distancia as ds
+    alvo = (a.bitola + b.bitola) / 2000.0
+    (ca, la, ha), (cb, lb, hb) = caps[a.id], caps[b.id]
+    if any(la[k] > hb[k] + alvo + b3.ERRO_CORDA or lb[k] > ha[k] + alvo + b3.ERRO_CORDA for k in range(3)):
+        return False
+    dmin = min(ds.segmentos(x.a, x.b, y.a, y.b)[0] for x in ca for y in cb)
+    return alvo - _TOL_ENCOSTO <= dmin <= alvo + b3.ERRO_CORDA + _TOL_ENCOSTO
+
+
+def barras_muro(d, det) -> tuple[list, list, set]:
+    """Barras 3D, hospedeiros e contatos esperados de um trecho do muro (`aplicacoes.muro.DetalheTrecho`).
+
+    Referencial do trecho: x ao longo dele a partir do vértice inicial (o t das estações), y na normal à esquerda da
+    linha lançada (`muros.deslocamento_esquerda`: o x da seção menos o da linha de referência, com o sinal do lado do
+    aterro), z para cima a partir da face inferior da base (o y da seção). Cada barra das estações é a polilinha do eixo
+    da posição (`perfil`, os vértices nas interseções dos retos, como na sapata) no plano da seção da estação; a
+    distribuição corrida vai de c a L − c, em peças com o traspasse ℓ0t quando passa da barra de 12 m (as peças da
+    linha no mesmo eixo, emendadas por contato). Hospedeiros: a seção (base e fuste) e o dente, prismas ao longo do
+    trecho; base e dente com o cobrimento do solo, o fuste com o maior dos dois (solo e face livre: o C3 confere um só
+    por prisma, e o maior é o lado conservador)."""
+    from estructo.aplicacoes.muro_desenho import ACOS
+    from estructo.modelo import muros as mu
+    m, L = d.muro, det.comprimento
+    sinal = 1.0 if m.lado_aterro == "Esquerdo" else -1.0
+    xr = mu.x_referencia(m)
+
+    def p3(t, x, y):
+        return (t, sinal * (x - xr), y)
+
+    barras, papel, estacao, contador = [], {}, {}, {}
+    for pos in det.posicoes:
+        marca = int(pos.N[1:])
+        uso = "estribo" if pos.papel == "dente" else "longitudinal"
+
+        def nova(pts, k_est):
+            contador[pos.N] = contador.get(pos.N, 0) + 1
+            b = b3.Barra3D(f"{pos.N}#{contador[pos.N]}", tuple(pts), bitola=pos.phi, aco=ACOS[pos.aco], uso=uso,
+                           papel=uso, marca=marca, elemento=m.nome)
+            barras.append(b)
+            papel[b.id], estacao[b.id] = pos.papel, k_est
+            return b
+        if pos.corrida:
+            n = pos.pecas_por_linha
+            unit = pos.comprimento_exato
+            l0t = pos.traspasse or 0.0
+            c_ext = (L - (n * unit - (n - 1) * l0t)) / 2.0
+            # peças emendadas lado a lado no plano da malha (na direção em que as linhas se repetem), a 2ª, a 4ª... a um ø
+            p0, p1 = (pos.linhas[0], pos.linhas[1]) if len(pos.linhas) > 1 else ((0.0, 0.0), (0.0, -1.0))
+            nd = math.dist(p0, p1) or 1.0
+            ex, ey = (p1[0] - p0[0]) / nd * pos.phi / 1000.0, (p1[1] - p0[1]) / nd * pos.phi / 1000.0
+            for k, (x, y) in enumerate(pos.linhas):
+                for j in range(n):
+                    t0 = c_ext + j * (unit - l0t)
+                    xj, yj = (x + ex, y + ey) if j % 2 else (x, y)
+                    nova((p3(t0, xj, yj), p3(t0 + unit, xj, yj)), (k, j))
+            continue
+        espera = pos.papel.endswith("_arranque")
+        for t in pos.estacoes:
+            # a espera ao lado da barra que ela emenda (mesmo Ø da face), para o meio do trecho
+            dt = (pos.phi / 1000.0) * (1.0 if t <= L / 2.0 else -1.0) if espera else 0.0
+            nova([p3(t + dt, x, y) for x, y in pos.perfil], round(t, 9))
+    contatos = set()
+    por_papel: dict = {}
+    for b in barras:
+        por_papel.setdefault(papel[b.id], []).append(b)
+    caps = {}
+    for b in barras:
+        cs = b3.capsulas(b, envolvente=False)
+        pts = [p for c in cs for p in (c.a, c.b)]
+        caps[b.id] = (cs, tuple(min(p[k] for p in pts) for k in range(3)), tuple(max(p[k] for p in pts) for k in range(3)))
+    for grupo_a, grupo_b in _AMARRAS_MURO:
+        for a in (b for pa in grupo_a for b in por_papel.get(pa, ())):
+            for c in (b for pb in grupo_b for b in por_papel.get(pb, ())):
+                if _encostadas(a, c, caps):
+                    contatos.add(frozenset((a.id, c.id)))
+    for pa, pb in _TRASPASSES_MURO:
+        idx = {estacao[b.id]: b.id for b in por_papel.get(pb, ())}
+        for b in por_papel.get(pa, ()):
+            if estacao[b.id] in idx:
+                contatos.add(frozenset((b.id, idx[estacao[b.id]])))
+    for b in barras:                              # peças da mesma linha da distribuição (traspasse ℓ0t)
+        e = estacao[b.id]
+        if isinstance(e, tuple) and e[1] > 0:
+            ant = next(x.id for x in por_papel[papel[b.id]] if estacao[x.id] == (e[0], e[1] - 1))
+            contatos.add(frozenset((b.id, ant)))
+    u = (0.0, sinal, 0.0)
+    origem = (0.0, -xr, 0.0) if sinal > 0 else (L, xr, 0.0)
+    cob = max(float(d.cobrimento_solo), float(d.cobrimento_livre))
+    # base, fuste e dente em prismas convexos (as faces encostadas de um no outro deixam de ser externas, `faces`)
+    H, hb, B, a = float(m.altura), float(m.altura_base), float(m.largura_base), float(m.ponta)
+    tb, tt = float(m.espessura_base), float(m.espessura_topo)
+    pecas = {m.nome: ((0.0, 0.0), (B, 0.0), (B, hb), (0.0, hb)),
+             f"{m.nome}-fuste": ((a, hb), (a + tb, hb), (a + tt, H), (a, H))}
+    pol = mu.poligonos_secao(m)
+    if "dente" in pol:
+        pecas[f"{m.nome}-dente"] = tuple(pol["dente"])
+    # cobrimento por peça: base e dente só têm faces no solo; o fuste tem as duas (o maior, lado conservador do C3)
+    cobs = {m.nome: float(d.cobrimento_solo), f"{m.nome}-fuste": cob, f"{m.nome}-dente": float(d.cobrimento_solo)}
+    hosp = [hp.Prisma(nome, contorno, L, origem=origem, eixo_u=u, eixo_v=(0.0, 0.0, 1.0), cobrimento=cobs[nome],
+                      papel="fundacao") for nome, contorno in pecas.items()]
+    return barras, hosp, contatos
+
+
+def _muro(doc) -> Colocacao:
+    from estructo.aplicacoes import muro as am
+    app = doc.aplicacao
+    d = am.de_dict(app["dados"])
+    det = am.detalhar_muro(d)[int(app.get("trecho", 0))]
+    barras, hosp, contatos = barras_muro(d, det)
+    marcas = _objetos_por_marca(doc)
+    grupos = {b.id: tuple(marcas.get(b.marca, ())) for b in barras}
+    return Colocacao(barras, hosp, grupos, contatos, editavel=False, origem="muro")
+
+
+APLICACOES = {"sapata": _sapata, "alavanca": _alavanca, "bloco": _bloco, "muro": _muro}
 
 
 def do_documento(doc) -> Colocacao:

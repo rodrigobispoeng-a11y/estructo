@@ -806,6 +806,20 @@ def criar(nome: str):
         n1 = [o.id for o in ed.vista.doc.objetos if o.ferro is not None and o.ferro.marca == 1]
         ed.vista.selecionar(n1[:1])
         return tela
+    if nome == "armaduras_3d_muro":               # P.4e3c: muro de arrimo (exemplo L-INT do MuroCalc) em 3D, do editor
+        import sys as _sys
+        _sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tests"))
+        from estructo.aplicacoes import muro_desenho as mdz
+        from estructo_ui.folha.editor_documento import JanelaDocumentoProjeto
+        from test_muro_p6c3 import _dados as _dados_muro
+        ed = JanelaDocumentoProjeto(mdz.documento(_dados_muro(pontos=[(0.0, 0.0), (3.0, 0.0)]), 0))
+        ed.show()
+        tela = ed.abrir_3d()
+        tela.resize(1400, 860)
+        tela._editor = ed
+        tela.vista.vista_padrao("iso")
+        tela.vista.enquadrar()
+        return tela
     if nome == "armaduras_3d_alavanca":          # P.4e3b: viga alavanca com as sapatas em 3D, a partir do editor
         from estructo.aplicacoes import alavanca_desenho as ad
         from estructo_ui.folha.editor_documento import JanelaDocumentoProjeto

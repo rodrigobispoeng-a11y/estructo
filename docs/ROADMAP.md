@@ -1081,7 +1081,7 @@ Dúvidas D-200 a D-219.
   da D-208
 - [x] Q.5b B2 CEB-70 (seções S1 e S2): `blocos/ceb70.py`, um pilar; S1 com M1, altura útil ≤ 1,5·c, As pela flexão
   de viga e regra de 1/5; S2 com posição (d/2, face por estaca próxima ou bloco alongado), T2, b2 e h2; limite do
-  cortante pendente da D-248 (sem veredito até a resposta); a tela entra no Q.8b
+  cortante pendente da D-248 (sem veredito até a resposta; limite pela hipótese da D-248 no Q.5b2); a tela entra no Q.8b
 - [x] Q.5c B3 treliça espacial gerada, um pilar: sub-regiões, nós, bielas, tirantes, solução elástica e por mínimo
   volume de aço; teste B3 = B1 no bloco simétrico (D-200, D-202, D-203); 4 estacas com momento por
   equilíbrio dos nós à mão (geometria de Gomes 2015, que é só conferência); antecipa parte do Q.5d (dois
@@ -1131,7 +1131,8 @@ Dúvidas D-200 a D-219.
 - [x] Q.8b1 Fundações › Calcular bloco: o bloco selecionado na planta abre o visualizador com a geometria do modelo e
   os esforços característicos por pilar e caso, nas unidades de apresentação (tf); os do processamento entram no Q.4d
 - [x] Q.5b2 CEB-70: limite Tm da S2 (6.3.2) pela hipótese conservadora da D-248, achada nas referências (fator 0,25,
-  MPa e MN do exemplo do tradutor, Macedo 2022, p. 62; γc fora da raiz); taxa T2/Tm e veredito com o aviso da hipótese
+  MPa e MN do exemplo do tradutor, Macedo 2022, p. 62; γb = 1,5 fora da raiz); taxa T2/Tm e veredito com o aviso da
+  hipótese
 - [x] Q.8b2 Aba "Comparação de métodos": reações por estaca R1 a R4 (malha h/8, extrapolada, convergência e
   diferença contra o R2, do Q.3f) e armadura inferior principal B3 × B2 (CEB-70) lado a lado, na mesma base de carga
   da treliça, com o motivo de cada método fora do domínio (captura em docs/capturas/Q.8b2-comparacao.png)

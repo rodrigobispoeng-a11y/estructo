@@ -26,8 +26,8 @@ S2, força cortante (itens 6.1 a 6.3.2), em cada direção e lado:
 - b2 = b + d (b = dimensão do pilar paralela à seção), limitada à largura do bloco na seção; h2 = min(d, 1,5·d1),
   d1 = distância de S2 ao eixo da estaca mais afastada (6.2.1);
 - limite (6.3.2) Tm = 0,25/γc·(1 − c/(5·d))·b2·h2·√fck, fck em MPa, b2 e h2 em m, Tm em MN (× 1000 para kN);
-  γc = 1,4 (NBR 6118:2023, 12.4.1). Hipótese da D-248, a mais conservadora das leituras encontradas: o tradutor do
-  apêndice (Macedo, 2022, dissertação, eq. 6.25, p. 62) escreve o fator como 0,25 com resistência em MPa e resultado
+  γc = 1,5, o γb do próprio CEB-FIP 1970 (a NBR 6118:2023, 12.4.1, usa 1,4; 1,5 dá limite menor). Hipótese da
+  D-248, a mais conservadora das leituras encontradas: o tradutor do apêndice (Macedo, 2022, dissertação, eq. 6.25, p. 62) escreve o fator como 0,25 com resistência em MPa e resultado
   em MN, mas sob a raiz põe fcd (= fck/γc); aqui o γc fica fora da raiz, como no texto do CEB (25/γb·√R'bk), o que dá
   limite menor. c é a distância da FACE do pilar ao eixo da estaca mais afastada (o texto mede da S2; da face é maior
   e reduz o fator) e d a altura útil. Fator 1 − c/(5·d) ≥ 0. Não se aplica a blocos sobre duas estacas (6.4, último
@@ -51,8 +51,8 @@ TRANSVERSAL = 0.2           # item 3.2: 1/5
 ALONGADO = 1.5              # item 6.2.2: c > 1,5·b'
 CAMPO_MIN, CAMPO_MAX = 0.5, 2.0     # item 1, figs. 1 e 2: ht/2 ≤ c ≤ 2·ht
 FATOR_TM = 0.25             # item 6.3.2, com fck em MPa e Tm em MN (hipótese da D-248)
-GAMA_C = 1.4                # NBR 6118:2023, 12.4.1 (combinação normal)
-HIPOTESE_TM = ("Tm pela hipótese conservadora da D-248 (0,25/γc·√fck em MPa, c da face do pilar), a confirmar pelo "
+GAMA_C = 1.5                # γb do CEB-FIP 1970 (hipótese conservadora da D-248; NBR 6118:2023, 12.4.1: 1,4)
+HIPOTESE_TM = ("Tm pela hipótese conservadora da D-248 (0,25/1,5·√fck em MPa, c da face do pilar), a confirmar pelo "
                "Eng. Rodrigo")
 LADOS = (("+x", (1.0, 0.0)), ("−x", (-1.0, 0.0)), ("+y", (0.0, 1.0)), ("−y", (0.0, -1.0)))
 
@@ -88,7 +88,9 @@ class SecaoS2:
 
     @property
     def taxa(self) -> float:
-        return self.cortante / self.limite if self.limite > 0 else float("inf")
+        if self.limite > 0:
+            return self.cortante / self.limite
+        return 0.0 if self.cortante <= 1e-9 else float("inf")
 
     @property
     def atende(self) -> bool:

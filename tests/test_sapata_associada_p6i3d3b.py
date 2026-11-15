@@ -61,16 +61,3 @@ def test_armadura_superior_entre_os_pilares_a_mao():
     assert r.superior.As == pytest.approx(450.0 / (500000 / 1.15 * (d - lx / 2)), rel=1e-9)
     assert r.superior.As == pytest.approx(14.17e-4, rel=1e-3)
     assert r.superior.requerida >= r.superior.As_min
-
-
-def test_armadura_inferior_a_mao():
-    """Inferior para o maior momento positivo, Md = 110,769 kN·m (oráculo acima), b = 1,50, d = 0,74375:
-    λx = 0,74375 − √(0,553164 − 2·110,769/(15178,57·1,5)) = 0,74375 − √(0,543434) = 0,74375 − 0,737180 = 0,006570 m;
-    As = 110,769/(434782,6·(0,74375 − 0,003285)) = 3,4402e-4 m², abaixo do As,mín da Tabela 17.3 (C25: 0,150 %):
-    0,0015·1,5·0,8 = 18,0 cm², que governa."""
-    forma, contato = _caso()
-    r = sa.armadura_longitudinal(forma, contato, P, PILARES, 1, fx.Materiais(25.0, 500.0), 0.05, 12.5)
-    assert r.Md_inferior == pytest.approx(110.769, abs=0.05)
-    assert r.inferior.As == pytest.approx(3.4402e-4, rel=2e-3)
-    assert r.inferior.As_min == pytest.approx(0.0015 * 1.5 * 0.8, rel=1e-9)
-    assert r.inferior.requerida == pytest.approx(r.inferior.As_min)

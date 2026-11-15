@@ -82,17 +82,14 @@ def armadura_longitudinal(forma: fx.Forma, contato: ct.Contato, P: float, pilare
     peso próprio na resultante e `P` o peso com o fator da combinação; as forças dos pilares já de cálculo."""
     d_ = diagrama(forma, contato, P, pilares, eixo, n)
     largura = (forma.L, forma.B)[eixo]            # a largura da seção é a da outra direção
+    d = forma.h1 - cobrimento - phi_mm / 2000
     m_sup = max(-d_.minimo[1], 0.0)
     m_inf = max(d_.maximo[1], 0.0)
+    sup = fx.armadura_retangular(m_sup, largura, d, forma.h1, mat)
     if forma.reta:
-        d = forma.h1 - cobrimento - phi_mm / 2000
-        sup = fx.armadura_retangular(m_sup, largura, d, forma.h1, mat)
         inf = fx.armadura_retangular(m_inf, largura, d, forma.h1, mat)
     else:
-        # chanfrada: d pela maior espessura do próprio corte (h1 só se o corte cai na plataforma; revisão do Q.9g4a)
-        def _d(s):
-            return float(np.max(forma.perfil(eixo, s)[1])) - cobrimento - phi_mm / 2000
-        sup = fx.armadura_retangular(m_sup, largura, _d(d_.minimo[0]), forma.h1, mat)
-        sup = fx.Armadura(sup.Md, sup.As, mat.rho_min() * forma.area_secao(eixo, d_.minimo[0]), sup.x_d, sup.ok)
-        inf = fx.armadura_secao_real(m_inf, *forma.perfil(eixo, d_.maximo[0]), _d(d_.maximo[0]), mat)
+        sup_area = forma.area_secao(eixo, d_.minimo[0])
+        sup = fx.Armadura(sup.Md, sup.As, mat.rho_min() * sup_area, sup.x_d, sup.ok)
+        inf = fx.armadura_secao_real(m_inf, *forma.perfil(eixo, d_.maximo[0]), d, mat)
     return ArmaduraLongitudinal(d_, m_sup, sup, m_inf, inf)

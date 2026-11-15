@@ -202,23 +202,25 @@ def test_engarrafamento_na_secao_que_diminui():
     ≤ 1:6, sem dobrar quando uma face recua 75 mm ou mais, estribos a até 150 mm da dobra para 1,5 × a componente
     horizontal da força no trecho inclinado. L1 0–3,00 m 30 × 60, L2 3,00–6,00 m 25 × 55, estribo φ5 CA-60 c/12,
     c = 2,5 cm, C25, 80 cm de prolongamento, inclinação 1:6.
-    - recuos 5 e 5 cm < 7,5: dobra. Distância no pior caso (alinhamento por um canto) √(5² + 5²) = 7,07 cm; a barra
-      dobrada termina encostada na de cima, a (φ1 + φ2)/2 entre eixos (U.13e3b2), então o desvio é 7,07 − 1,0 = 6,07
-      cm com φ10; trecho inclinado em Lv = 6 × 6,07 = 36,4 → 37 cm, terminando no nível; o inclinado mede
-      √(37² + 6,07²) = 37,49 cm, 0,49 cm a mais que a altura que vence;
-    - 4 φ10: traspasse de compressão 40 cm sem a distância (barras encostadas depois da dobra); L1: ⌈300 + 0,49⌉ + 40 =
+    - recuos 5 e 5 cm < 7,5: dobra. No pior caso (alinhamento por um canto) a barra do canto oposto anda 5 e 5 cm; a
+      dobrada termina dentro do estribo de cima, ao lado da barra de cima ao longo da face, a (φ1 + φ2)/2 = 1,0 cm entre
+      eixos (U.13e3b2d): desvio √((5 + 1,0)² + 5²) = 7,81 cm com φ10; trecho inclinado em Lv = 6 × 7,81 = 46,9 → 47 cm,
+      terminando no nível; o inclinado mede √(47² + 7,81²) = 47,64 cm, 0,64 cm a mais que a altura que vence;
+    - 4 φ10: traspasse de compressão 40 cm sem a distância (barras encostadas depois da dobra); L1: ⌈300 + 0,64⌉ + 40 =
       341; L2: 380, nascendo no nível; estribos L2 (20 × 50): emenda no pé, 4 ramos, s = mín(12; 40/3/2 = 6,67) →
       ⌈40/6,67⌉ + 2 = 8, mais ⌈340/12 = 28,3⌉ = 29 → 37. Dobra: força na barra 0,785 cm² × 43,48 kN/cm² = 34,15 kN;
-      desvio em cada direção 5 × 6,07/7,07 = 4,29 cm no trecho de 37,49; × 4 barras × 1,5 = 34,15 × 4,29/37,49 × 6 =
-      23,46 kN; estribo com 2 ramos: 2 × 0,196 × 43,5 = 17,08 kN → ⌈1,37⌉ = 2 estribos; na faixa de ±15 cm há
-      ⌊30/12⌋ = 2 → nenhum a mais: L1 com ⌈300/12⌉ = 25;
-    - 4 φ16: desvio 7,07 − 1,6 = 5,47 cm, Lv = 6 × 5,47 = 32,8 → 33 cm, inclinado √(33² + 5,47²) = 33,45; traspasse
-      65 cm (40φ = 64 → 65); L1: ⌈300,45⌉ + 65 = 366; força 2,011 × 43,48 = 87,42 kN; desvio na direção 5 × 5,47/7,07
-      = 3,87; 87,42 × 3,87/33,45 × 6 = 60,7 kN → ⌈3,55⌉ = 4 estribos, 2 a mais → L1 com 27;
+      desvio na direção de maior componente 5 + 1,0 = 6,0 cm no trecho de 47,64; × 4 barras × 1,5 = 34,15 × 6,0/47,64
+      × 6 = 25,80 kN; estribo com 2 ramos: 2 × 0,196 × 43,5 = 17,08 kN → ⌈1,51⌉ = 2 estribos; na faixa de ±15 cm há
+      ⌊30/12⌋ = 2 → nenhum a mais: L1 com ⌈300/12⌉ = 25; camadas na rampa ⌊47/12⌋ + 1 = 4;
+    - 4 φ16: desvio √((5 + 1,6)² + 5²) = 8,28 cm, Lv = 6 × 8,28 = 49,7 → 50 cm, inclinado √(50² + 8,28²) = 50,68;
+      traspasse 65 cm (40φ = 64 → 65); L1: ⌈300,68⌉ + 65 = 366; força 2,011 × 43,48 = 87,42 kN; componente 6,6 cm;
+      87,42 × 4 × 6,6/50,68 × 1,5 = 68,30 kN → ⌈68,30/17,08 = 3,998⌉ = 4 estribos, 2 a mais → L1 com 27; camadas
+      ⌊50/12⌋ + 1 + 2 = 7;
     - 30 × 60 → 25 × 50 (a face recua 10 cm ≥ 7,5) não dobra: esperas como na D-312; com o trecho inclinado maior que o
-      lance de baixo (inclinação 1:20: Lv = 20 × 6,07 = 122 cm > 120 cm), também esperas.
-    (A primeira versão levava a barra dobrada até a posição da de cima, sobre ela: desvio 7,07 e Lv 43. A colocação
-    3D mostrou a colisão; a regra mudou para o encosto (U.13e3b2), não a conta.)"""
+      lance de baixo (inclinação 1:20: Lv = 20 × 7,81 = 157 cm > 120 cm), também esperas.
+    (A primeira versão levava a barra dobrada até a posição da de cima, sobre ela: desvio 7,07 e Lv 43; a segunda
+    (U.13e3b2a) a parava na diagonal antes dela, 6,07 e Lv 37, fora do estribo de cima. A colocação 3D mostrou as duas
+    colisões (D-388); a regra mudou, não a conta.)"""
     def arma(b2, h2, phi, altura1=3.00, inclinacao=1 / 6):
         ls = [ar.LanceArmacao("L1", 0.0, altura1, 0.30, 0.60, 4, phi, 5.0, 0.12),
               ar.LanceArmacao("L2", altura1, altura1 + 3.00, b2, h2, 4, phi, 5.0, 0.12)]
@@ -232,20 +234,21 @@ def test_engarrafamento_na_secao_que_diminui():
                    ("longitudinal", 341, 4, ["L1"]), ("longitudinal", 380, 4, ["L2"])]
     (e,) = arm.emendas
     assert (e.nivel, e.comprimento_cm, e.estribos, e.no_lance_de_baixo) == ("L2", 40, 8, False)
-    assert arm.engarrafamentos == (ar.Engarrafamento("L2", 6.07, 37, 0, 4),)   # ⌊37/12⌋ + 1 = 4 camadas na rampa
+    assert arm.engarrafamentos == (ar.Engarrafamento("L2", 7.81, 47, 0, 4),)
     arm = arma(0.25, 0.55, 16.0)
     assert [(p.tipo, p.comprimento_cm, p.quantidade) for p in arm.posicoes if p.lances == ["L1"]] == [
         ("estribo", ar._comprimento_estribo_cm(0.25, 0.55, 5.0, "60A"), 27), ("longitudinal", 366, 4)]
-    assert arm.engarrafamentos == (ar.Engarrafamento("L2", 5.47, 33, 2, 5),)   # ⌊33/12⌋ + 1 + 2 = 5
+    assert arm.engarrafamentos == (ar.Engarrafamento("L2", 8.28, 50, 2, 7),)
     for arm in (arma(0.25, 0.50, 10.0), arma(0.25, 0.55, 10.0, altura1=1.20, inclinacao=0.05), arma(0.25, 0.55, 10.0, inclinacao=0.0)):
         assert arm.engarrafamentos == () and arm.emendas[0].no_lance_de_baixo
     with pytest.raises(ValueError, match="1:6"):
         arma(0.25, 0.55, 10.0, inclinacao=0.2)
-    # 30 × 60 → 29 × 60 com φ10: distância 1 cm ≤ (φ1 + φ2)/2 = 1 cm, nada a dobrar: esperas (U.13e3b2a)
+    # 30 × 60 → 29 × 60 com φ10: a barra ainda tem que entrar no estribo de cima e ficar ao lado da de cima: desvio
+    # √((1 + 1)² + 0²) = 2 cm, Lv = 12, camadas ⌊12/12⌋ + 1 = 2 (antes do U.13e3b2d: esperas)
     arm = arma(0.29, 0.60, 10.0)
-    assert arm.engarrafamentos == () and arm.emendas[0].no_lance_de_baixo
+    assert arm.engarrafamentos == (ar.Engarrafamento("L2", 2.0, 12, 0, 2),) and not arm.emendas[0].no_lance_de_baixo
     # dois engarrafamentos seguidos, de baixo para cima: o do meio tem emenda no pé (φ16: 65 cm, sem a distância) e a
-    # dobra de cima tem que caber acima dela: 33 + 65 = 98 cm. Com L2 de 1,10 m cabe; com 0,97 m não cabe e cairia
+    # dobra de cima tem que caber acima dela: 50 + 65 = 115 cm. Com L2 de 1,16 m cabe; com 1,14 m não cabe e cairia
     # em esperas, que pedem ainda mais (65 + 75 + folga): recusado
     def tres(altura2):
         ls = [ar.LanceArmacao("L1", 0.0, 3.00, 0.30, 0.60, 4, 16.0, 5.0, 0.12),
@@ -253,9 +256,9 @@ def test_engarrafamento_na_secao_que_diminui():
               ar.LanceArmacao("L3", 3.00 + altura2, 6.00 + altura2, 0.20, 0.50, 4, 16.0, 5.0, 0.12)]
         return ar.armar_pilar(ls, fck=25.0, cobrimento=0.025, prolongamento_topo=0.80, engarrafamento_inclinacao=1 / 6)
 
-    assert [(g.nivel, g.altura_cm) for g in tres(1.10).engarrafamentos] == [("L2", 33), ("L3", 33)]
+    assert [(g.nivel, g.altura_cm) for g in tres(1.16).engarrafamentos] == [("L2", 50), ("L3", 50)]
     with pytest.raises(ar.ArmacaoNaoCoberta, match="maior que o lance L2"):
-        tres(0.97)
+        tres(1.14)
 
 
 def test_pilar_circular():
@@ -292,12 +295,14 @@ def test_pilar_circular():
 def test_engarrafamento_no_pilar_circular():
     """Engarrafamento num pilar circular (D-312, D-314; revisão do U.13e3c1): D = 40 → 35 cm, 6 φ12,5, estribo φ5
     CA-60 c/15, c = 2,5 cm, C25, 80 cm de prolongamento, inclinação 1:6.
-    - recuo ΔD = 5 cm < 7,5: dobra. Pior caso, círculos tangentes: a barra anda ΔD = 5 cm; encostada na de cima, desvio
-      5 − 1,25 = 3,75 cm; Lv = 6 × 3,75 = 22,5 → 23 cm; inclinado √(23² + 3,75²) = 23,30, 0,30 a mais;
-    - traspasse 50 cm sem a distância; L1: ⌈300,30⌉ + 50 = 351; L2: 300 + 80 = 380;
-    - dobra: 1,227 cm² × 43,48 = 53,35 kN por barra; 6 barras × 3,75/23,30 × 1,5 = 77,3 kN; estribo de 2 ramos
-      17,08 kN → ⌈4,52⌉ = 5, na faixa de ±15 cm há ⌊30/15⌋ = 2 → 3 a mais: L1 com ⌈300/15⌉ + 3 = 23; camadas na rampa
-      ⌊23/15⌋ + 1 + 3 = 5;
+    - recuo ΔD = 5 cm < 7,5: dobra. Pior caso, círculos tangentes: a barra anda ΔD = 5 cm para dentro e termina ao lado
+      da de cima no círculo das barras de cima (raio r = 17,5 − 2,5 − 0,5 − 0,625 = 13,875 cm), a corda (φ1 + φ2)/2 =
+      1,25 cm dela (U.13e3b2d): desvio² = ΔD² + 1,25² × (1 + ΔD/r) = 25 + 1,5625 × 1,3604 = 27,126 → 5,21 cm;
+      Lv = 6 × 5,208 = 31,2 → 32 cm; inclinado √(32² + 27,126) = 32,42, 0,42 a mais;
+    - traspasse 50 cm sem a distância; L1: ⌈300,42⌉ + 50 = 351; L2: 300 + 80 = 380;
+    - dobra (no circular, o desvio inteiro numa direção, CONSERVADOR): 1,227 cm² × 43,48 = 53,35 kN por barra;
+      6 barras × 5,208/32,42 × 1,5 = 77,1 kN; estribo de 2 ramos 17,08 kN → ⌈4,52⌉ = 5, na faixa de ±15 cm há
+      ⌊30/15⌋ = 2 → 3 a mais: L1 com ⌈300/15⌉ + 3 = 23; camadas na rampa ⌊32/15⌋ + 1 + 3 = 6;
     - estribo de L2: diâmetro externo 30, π × 29,5 = 92,68 + 17,24 + 15 = 124,92 → 125; quantidade como no
       test_pilar_circular (emenda no pé): 36."""
     def lance(nome, z0, d):
@@ -308,7 +313,7 @@ def test_engarrafamento_no_pilar_circular():
     assert [(p.tipo, p.comprimento_cm, p.quantidade, p.lances) for p in arm.posicoes] == [
         ("estribo", 141, 23, ["L1"]), ("estribo", 125, 36, ["L2"]),
         ("longitudinal", 351, 6, ["L1"]), ("longitudinal", 380, 6, ["L2"])]
-    assert arm.engarrafamentos == (ar.Engarrafamento("L2", 3.75, 23, 3, 5),)
+    assert arm.engarrafamentos == (ar.Engarrafamento("L2", 5.21, 32, 3, 6),)
     assert arm.emendas[0].comprimento_cm == 50 and not arm.emendas[0].no_lance_de_baixo
 
 

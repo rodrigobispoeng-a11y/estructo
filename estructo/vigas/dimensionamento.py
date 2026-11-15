@@ -20,11 +20,12 @@ from __future__ import annotations
 
 import bisect
 import math
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 
 from estructo.vigas import cortante as ct
 from estructo.vigas import flexao as fx
 from estructo.vigas import parametros as pm
+from estructo.vigas import furos as fur
 from estructo.vigas import torcao as tc
 from estructo.vigas.entrada import ApoioViga, VaoViga, VigaEntrada
 from estructo.vigas.esforcos import ELU, SOLVER, TOL, DiagramaViga, Envoltoria, EsforcoViga
@@ -326,11 +327,13 @@ class ResultadoViga:
     flexao: tuple[SecaoFlexao, ...]
     cortante: tuple[TrechoCortante, ...]
     avisos: tuple[str, ...] = field(default_factory=tuple)
+    furos: tuple[fur.VerifFuro, ...] = field(default_factory=tuple)        # V.6c4a: `furos.VerifFuro` de cada furo (13.2.5.1)
 
     @property
     def ok(self) -> bool:
         return all(s.resultado.ok for s in self.flexao) and all(
-            t.cortante.ok and (t.torcao is None or t.torcao.ok) for t in self.cortante)
+            t.cortante.ok and (t.torcao is None or t.torcao.ok) for t in self.cortante) and all(
+            f.ok_borda for f in self.furos)
 
 
 def _validar(entrada: VigaEntrada, esforco: EsforcoViga, par: ParametrosViga) -> None:
@@ -507,4 +510,8 @@ def dimensionar_viga(entrada: VigaEntrada, esforco: EsforcoViga, par: Parametros
         avisos += [f"Vão {v.indice}: {a}" for a in cort.avisos]
 
     dec = envoltoria_decalada(env, entrada, a_l)
-    return ResultadoViga(entrada, par, env, dec, tuple(flexao), tuple(cortes), tuple(avisos))
+    res = ResultadoViga(entrada, par, env, dec, tuple(flexao), tuple(cortes), tuple(avisos))
+    if not entrada.furos:
+        return res
+    verif = fur.verificar(res)
+    return replace(res, furos=verif, avisos=res.avisos + tuple(a for a in (v.aviso() for v in verif) if a))

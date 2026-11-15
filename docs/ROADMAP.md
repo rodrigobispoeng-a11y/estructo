@@ -1422,6 +1422,8 @@ importados até o G06 (D-282), desenho pelo padrão TQS do app e aceite contra o
   dos banzos e de suspensão, sem 45°) e a alínea d) de novo contra as barras e camadas da armação (na V.6c4a,
   estimada com duas camadas de `phi_long`)
 - [ ] V.7 Documento da viga: elevação, barras rebatidas, estribos, cortes, forma do estribo, tabela e resumo; captura
+  (Eng. Rodrigo, 15/11/2026: a saída tem de ser idêntica à prancha de referência 028-SCO-PE-ARM-VIG-TER-R00, DXF e PDF
+  em `privado/REF-PRANCHAS/` da pasta do projeto; comparar camada a camada antes de marcar)
 - [ ] V.8 Aplicação «Viga» no editor, aberta pelo duplo clique na viga não protendida; edição com reverificação,
   reconciliação, Verificar e cadeado (DOC-17, DOC-22), miniatura na árvore (DOC-15)
 - [ ] V.9 Critérios de vigas na Central (P.8a)

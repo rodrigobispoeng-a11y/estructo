@@ -847,6 +847,10 @@ dos apps da família como referência de aceite. Só DXF até o ADR da bibliotec
     editável (bitolas, espaçamentos, fração da negativa) com desfazer, «Atualizar do modelo» mantendo o arranjo e o
     desenhado à mão (D-153); a prancha de escadas sai pela aplicação (detalhe reconciliável); captura
     `docs/capturas/P.6g3-aplicacao-escada.png`
+  - [x] P.6g3a Apoios da escada no corte A-A (pedido do Eng. Rodrigo, 15/11/2026): viga, pilar e laje das pontas em
+    `aplicacoes/escada_apoios.py`, unidos e sem o perfil do lance, com o nome da viga e do pilar; as lajes do piso de
+    cada ponta que continuam para fora; o fundo do lance ligado ao fundo da laje de chegada; os apoios entram na
+    reconciliação; as N2 em cima do gabarito, com os ganchos para baixo (D-354)
   - [ ] P.6g4 Plissada, espinha de peixe e balanço, quando houver referência
   - [ ] P.6g5 [validação] Comparação com a prancha do escritório nas tolerâncias da D-149
 - [ ] P.6h (pedido de 13/11/2026 12h00) Cortina de estacas como elemento novo, com o motor `murocalc/cortina` do

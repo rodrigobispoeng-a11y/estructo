@@ -43,6 +43,9 @@ class Ferro:
     # Q.9b: grupos de barras da faixa (a pele do bloco tem "2x3": dois U em cada uma das 3 camadas); multiplica a
     # faixa. A `quantidade` continua valendo só sem faixa
     grupos: int = 1
+    # a faixa conta as barras e entra na chamada, mas a linha dela não se desenha: ela é a de outro ferro (o grampo do
+    # pilar na faixa do estribo, como na prancha 011 do escritório; pedido de 15/11/2026)
+    faixa_desenhada: bool = True
 
 
 CAMPOS_DOS_GANCHOS = ("bitola", "aco", "pino", "uso")
@@ -410,7 +413,7 @@ def representacao(f: Ferro, escala: float, formato: str = "") -> Representacao:
         eixo = eixo_desenhado(f)
     faixa, textos = [], []
     fx = faixa_de(f)
-    if fx is not None:
+    if fx is not None and f.faixa_desenhada:
         faixa.append(Primitiva("Linha", [fx.inicio, fx.fim]))
         u = _unit(fx.inicio, fx.fim) if fx.comprimento > 1e-9 else (1.0, 0.0)
         ang = _angulo_legivel(u)

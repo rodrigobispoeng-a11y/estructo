@@ -83,6 +83,11 @@ def _adicionar_camadas(dxf, c) -> None:
             dxf.layers.add(camada, color=cor)
 
 
+def _e_faixa(e) -> bool:
+    from estructo.desenho import dxf_documento as dx
+    return e.dxf.get("layer", "0").endswith(dx.FAIXA)
+
+
 def _no_padrao_do_escritorio(origem, doc, c, tabelas=None) -> None:
     """Cada entidade na camada da categoria do nível dela, com a cor da camada (BYLAYER), como na referência 004. A
     hachura do pilar vai para a camada HACHURA; o contorno do pilar, para a dos textos."""
@@ -96,6 +101,8 @@ def _no_padrao_do_escritorio(origem, doc, c, tabelas=None) -> None:
         if camada == c.camada_ferro and not texto:
             continue                                    # as barras já foram para a camada do ferro
         cat = "ferro" if camada == c.camada_ferro else cats.get(camada, "textos")
+        if _e_faixa(e):
+            cat = "textos"                              # a linha da faixa sai preta (pedido de 15/11/2026)
         if cat == "pilar":
             cat = "hachura_pilar" if e.dxftype() == "HATCH" else "textos"
         elif texto and cat in ("ferro", "arranques", "barras_cortadas"):
@@ -132,6 +139,11 @@ def _cores_da_folha(origem, doc, criterios, tabelas=None) -> None:
         if tipo in _SEM_COR_DE_FERRO:
             continue
         x = dx._ler_xdata(e)
+        if _e_faixa(e):
+            e.dxf.color = 7                                 # a linha da faixa, preta (pedido de 15/11/2026)
+            if e.dxf.hasattr("true_color"):
+                e.dxf.discard("true_color")
+            continue
         if camada in ferro or (x and x[-1] in ids_ferro):
             e.dxf.layer = c.camada_ferro
             e.dxf.color = 256                               # pela camada

@@ -38,8 +38,11 @@ app), levadas para a entrada do Estructo (`VigaEntrada`, `ResultadoViga`) sem mu
   módulo único `desenho.tabela_aco` (`tabela`).
 
 Suspensão (V.6c1): `suspender`, estribos somados aos da cortante (D-293). Cortes da seção (V.6c2): `cortes`. Barras
-dobradas de suspensão (V.6c3a, D-294): `suspender`, em `ArmacaoViga.dobradas`. Ainda não: dobradas da cortante, As′
-junto com as principais no corte (V.6c3b), furos. Medidas: s em m ao longo do eixo (como a
+dobradas de suspensão (V.6c3a, D-294): `suspender`, em `ArmacaoViga.dobradas`. Espaço do As′ e
+dos porta-estribos (V.6c3b): papel de cada barra (`BarraViga.papel`); na cobertura, no reforço e na fissuração, as
+principais entram no arranjo junto com o As′ e os porta-estribos que passam no ponto, nas posições de menor d
+(`arranjo_misto`); o As′ do vão junto a um apoio extremo vai até o cobrimento e faz o papel do porta-estribos, que só
+entra fora dele; no corte, um arranjo com todas as barras da face. Ainda não: dobradas da cortante (V.6c3c), furos. Medidas: s em m ao longo do eixo (como a
 `VigaEntrada`), comprimentos de peça e ganchos em cm, bitolas em mm, momentos em kN·m.
 """
 from __future__ import annotations
@@ -60,6 +63,8 @@ from estructo.vigas.entrada import ApoioViga, VaoViga
 CM = 100.0
 TOL = 1e-9
 INFERIOR, SUPERIOR, PELE = "inferior", "superior", "pele"
+# papel da barra (V.6c3b): principal (entra no MRd), As′, porta-estribos, pele
+PRINCIPAL, COMPRIMIDA, PORTA = "principal", "comprimida", "porta"
 ACO_ANCORAGEM = {250.0: "CA-25", 500.0: "CA-50", 600.0: "CA-60"}
 ACO_TABELA = {500.0: "50A", 600.0: "60A"}
 
@@ -156,6 +161,7 @@ class BarraViga:
     gancho_d: float
     descricao: str
     mrd_barra: float = 0.0            # kN·m por barra (cobertura do diagrama)
+    papel: str = ""                   # PRINCIPAL, COMPRIMIDA, PORTA ou PELE (V.6c3b)
 
     @property
     def reto(self) -> float:
@@ -367,31 +373,59 @@ def capacidade(res: ResultadoViga, par: ParametrosArmacao = ParametrosArmacao())
     ent, pv = res.entrada, res.parametros
     bw, h = ent.b * CM, ent.h * CM
     sec, conc, aco = fx.secao(bw, h), fx.concreto(pv.fck, pv.crit), fx.aco(pv.fyk, pv.crit)
-    memo: dict[tuple[str, int], float | None] = {}
+    memo: dict[tuple, float | None] = {}
 
-    def bruto(face: str, n: int) -> float | None:
-        if (face, n) not in memo:
+    def bruto(face: str, n: int, outros: tuple[int, float]) -> float | None:
+        if (face, n, outros) not in memo:
             try:
-                arr = dt.arranjar(n, pv.phi_long, bw, pv.cobrimento * CM, pv.phi_estribo, par.brita)
-                ver = fx.verificar(sec, _camadas(arr, h), conc, aco, positivo=face == INFERIOR, crit=pv.crit)
+                arr, princ = arranjo_misto(n, pv.phi_long, outros, bw, pv.cobrimento * CM, pv.phi_estribo, par.brita)
+                ver = fx.verificar(sec, _camadas_de(princ, pv.phi_long, h), conc, aco, positivo=face == INFERIOR,
+                                   crit=pv.crit)
                 # x/d além do limite de ductilidade (14.6.4.3) ou As > taxa máxima (17.3.5.2.4): não vale
-                aceita = ver.ductil and arr.area <= pv.crit.rho_max * bw * h + 1e-9
-                memo[(face, n)] = ver.mrd / CM if aceita else None
+                area = n * pm.area_barra(pv.phi_long)
+                aceita = ver.ductil and area <= pv.crit.rho_max * bw * h + 1e-9
+                memo[(face, n, outros)] = ver.mrd / CM if aceita else None
             except (dt.ErroDetalhamento, fx.ErroEntrada):
-                memo[(face, n)] = None           # as n barras não cabem na seção
-        return memo[(face, n)]
+                memo[(face, n, outros)] = None   # as n barras (com as outras da face) não cabem na seção
+        return memo[(face, n, outros)]
 
-    def cap(face: str, n: int) -> float | None:
+    def cap(face: str, n: int, outros: tuple[int, float] = (0, 0.0)) -> float | None:
         if n <= 0:
             return 0.0
         if n == 1:
-            c2 = bruto(face, 2)
+            c2 = bruto(face, 2, outros)
             return None if c2 is None else 0.5 * c2
-        if (face, -n) not in memo:                # memo da envoltória dos arranjos válidos (chave negativa)
-            validos = [v for v in (bruto(face, m) for m in range(2, n + 1)) if v is not None]
-            memo[(face, -n)] = max(validos) if validos else None
-        return memo[(face, -n)]
+        if (face, -n, outros) not in memo:        # memo da envoltória dos arranjos válidos (chave negativa)
+            validos = [v for v in (bruto(face, m, outros) for m in range(2, n + 1)) if v is not None]
+            memo[(face, -n, outros)] = max(validos) if validos else None
+        return memo[(face, -n, outros)]
     return cap
+
+
+def arranjo_misto(n: int, phi: float, outros: tuple[int, float], bw: float, c: float, phi_t: float,
+                  brita: float) -> tuple[dt.Arranjo, list[dt.Barra]]:
+    """V.6c3b: arranjo das n barras principais φ junto com as outras barras da face que passam no mesmo ponto
+    (`outros` = (k, maior φ) de As′ e porta-estribos), todas com o maior φ no espaçamento (18.3.2.2). As principais
+    ficam, a favor da segurança, nas n posições mais afastadas da face tracionada (o menor d); numa camada só, todas
+    têm o mesmo d e nada muda. Devolve o arranjo e as posições das principais."""
+    k, phi_o = outros
+    arr = dt.arranjar(n + k, max(phi, phi_o) if k else phi, bw, c, phi_t, brita)
+    return arr, sorted(arr.barras, key=lambda b: -b.prof)[:n]
+
+
+def _camadas_de(posicoes: list[dt.Barra], phi: float, h: float) -> list[fx.Camada]:
+    """Camadas (17.2.2) das posições dadas, cada uma com a área de uma barra φ, profundidade da fibra comprimida."""
+    por: dict[float, int] = {}
+    for b in posicoes:
+        por[round(b.prof, 6)] = por.get(round(b.prof, 6), 0) + 1
+    a1 = pm.area_barra(phi)
+    return [fx.Camada(k * a1, h - p) for p, k in por.items()]
+
+
+def outros_na_face(barras: list[BarraViga], face: str, x: float) -> tuple[int, float]:
+    """(k, maior φ) das barras da face que passam em x e não entram no MRd: As′ e porta-estribos (V.6c3b)."""
+    aqui = [b for b in barras if b.face == face and b.papel in (COMPRIMIDA, PORTA) and b.s0 - 1e-6 <= x <= b.s1 + 1e-6]
+    return sum(b.qtd for b in aqui), max((b.phi for b in aqui), default=0.0)
 
 
 def _n_barras(barras: list[BarraViga], face: str, x: float) -> int:
@@ -415,7 +449,7 @@ def descobertos(barras: list[BarraViga], res: ResultadoViga, par: ParametrosArma
             if not ini - 1e-9 <= x <= fim + 1e-9:     # no cobrimento da ponta não há barra (ela termina no gancho)
                 continue
             m = sinal * y
-            cap = cap_fn(face, _n_barras(barras, face, x)) if m > TOL else 0.0
+            cap = cap_fn(face, _n_barras(barras, face, x), outros_na_face(barras, face, x)) if m > TOL else 0.0
             pts.append((x, m, cap, m > TOL and (cap is None or m > cap * (1.0 + 1e-6) + 1e-6)))
         i = 0
         while i < len(pts):
@@ -469,8 +503,8 @@ def armar_viga(res: ResultadoViga, par: ParametrosArmacao = ParametrosArmacao())
     def lb(phi_: float, topo: bool) -> float:
         return lb_cm(pv.fck, phi_, pv.fyk, fbd_boa(phi_, topo), crit) / CM          # m
 
-    def barra(face, qtd, phi_, sa, sb, ge, gd, desc, mrd=0.0) -> BarraViga:
-        b = BarraViga(face, qtd, phi_, max(sa, ini), min(sb, fim), ge, gd, desc, mrd)
+    def barra(face, qtd, phi_, sa, sb, ge, gd, desc, mrd=0.0, papel=PRINCIPAL) -> BarraViga:
+        b = BarraViga(face, qtd, phi_, max(sa, ini), min(sb, fim), ge, gd, desc, mrd, papel)
         barras.append(b)
         return b
 
@@ -513,14 +547,17 @@ def armar_viga(res: ResultadoViga, par: ParametrosArmacao = ParametrosArmacao())
             raiz = v.apoio_dir if v.apoio_esq is None else v.apoio_esq
             p10 = 10 * par.phi_porta / 1000.0
             if v.apoio_esq is None:
-                barra(INFERIOR, 2, par.phi_porta, ini, raiz.s1 + p10, pm_porta, 0.0, "porta-estribos do balanço")
+                barra(INFERIOR, 2, par.phi_porta, ini, raiz.s1 + p10, pm_porta, 0.0, "porta-estribos do balanço",
+                      papel=PORTA)
             else:
-                barra(INFERIOR, 2, par.phi_porta, raiz.s0 - p10, fim, 0.0, pm_porta, "porta-estribos do balanço")
+                barra(INFERIOR, 2, par.phi_porta, raiz.s0 - p10, fim, 0.0, pm_porta, "porta-estribos do balanço",
+                      papel=PORTA)
             continue
         sf: SecaoFlexao | None = flex.get(f"Vão {v.indice}")
         p10 = 10 * par.phi_porta / 1000.0
         if sf is None:
-            barra(INFERIOR, 2, par.phi_porta, v.s0 - p10, v.s1 + p10, 0.0, 0.0, "porta-estribos (sem positivo)")
+            barra(INFERIOR, 2, par.phi_porta, v.s0 - p10, v.s1 + p10, 0.0, 0.0, "porta-estribos (sem positivo)",
+                  papel=PORTA)
             continue
         r = sf.resultado
         nb, arr, m_rd = armadura(sf, True)
@@ -566,8 +603,14 @@ def armar_viga(res: ResultadoViga, par: ParametrosArmacao = ParametrosArmacao())
                                  f"{_n(t[0], 3)} a {_n(t[1], 3)} m; + aℓ = {_n(a_lk * CM, 1)} + ℓb = "
                                  f"{_n(l_b * CM, 1)} cm"))
         if r.armadura_dupla:
+            # As′ entre as faces; no apoio extremo, até o cobrimento com o gancho mínimo (faz o papel do
+            # porta-estribos ali, sem um pedaço de porta-estribos sobre o apoio, V.6c3b)
             nc = dt.barras_para_area(r.as_comp, par.phi_comp)
-            barra(SUPERIOR, nc, par.phi_comp, v.s0, v.s1, 0.0, 0.0, f"armadura comprimida (As′) do vão {v.indice}")
+            pm_comp = perna_minima(par.phi_comp, pv.fyk)
+            ext_e, ext_d = vao_do_lado(v.apoio_esq, False) is None, vao_do_lado(v.apoio_dir, True) is None
+            barra(SUPERIOR, nc, par.phi_comp, ini if ext_e else v.s0, fim if ext_d else v.s1,
+                  pm_comp if ext_e else 0.0, pm_comp if ext_d else 0.0,
+                  f"armadura comprimida (As′) do vão {v.indice}", papel=COMPRIMIDA)
         if arr.ah < arr.ah_min - 1e-9:
             avisos.append(f"Vão {v.indice}: espaçamento livre de {_n(arr.ah)} cm menor que ah,mín = "
                           f"{_n(arr.ah_min)} cm (18.3.2.2).")
@@ -659,8 +702,10 @@ def armar_viga(res: ResultadoViga, par: ParametrosArmacao = ParametrosArmacao())
 
     # porta-estribos em cima fora dos negativos longos, com traspasse ℓb
     lap = lb(par.phi_porta, True)
+    # o As′ (V.6c3b) também segura os estribos: o porta-estribos só entra fora dele, com o mesmo traspasse
     cobertos = sorted((b.s0, b.s1) for b in barras
-                      if b.face == SUPERIOR and b.descricao.endswith("(longo)") and b.qtd >= 2)
+                      if b.face == SUPERIOR and b.qtd >= 2
+                      and (b.descricao.endswith("(longo)") or b.papel == COMPRIMIDA))
     lacunas, sa = [], ini
     for x0, x1 in cobertos:
         if x0 > sa + 1e-6:
@@ -672,7 +717,7 @@ def armar_viga(res: ResultadoViga, par: ParametrosArmacao = ParametrosArmacao())
         pa = y0 if y0 <= ini + 1e-6 else y0 - lap
         pb = y1 if y1 >= fim - 1e-6 else y1 + lap
         barra(SUPERIOR, 2, par.phi_porta, pa, pb, pm_porta if ponta(pa) else 0.0, pm_porta if ponta(pb) else 0.0,
-              "porta-estribos (corridos)" if not cobertos else "porta-estribos")
+              "porta-estribos (corridos)" if not cobertos else "porta-estribos", papel=PORTA)
     if cobertos and lacunas:
         comprimentos.append((f"2 Ø{_b(par.phi_porta)} porta-estribos", "fora dos negativos longos",
                              f"traspasse ℓb = {_n(lap * CM, 1)} cm com os negativos"))
@@ -681,7 +726,7 @@ def armar_viga(res: ResultadoViga, par: ParametrosArmacao = ParametrosArmacao())
     area_pele = dt.armadura_pele(bw, h)
     if area_pele is not None:
         pele = dt.armar_pele(area_pele, par.phi_pele, bw, c, phit, c + 2.0, h - c - 2.0)
-        barra(PELE, 2 * pele.n_face, pele.phi, ini, fim, 0.0, 0.0, "armadura de pele (as duas faces)")
+        barra(PELE, 2 * pele.n_face, pele.phi, ini, fim, 0.0, 0.0, "armadura de pele (as duas faces)", papel=PELE)
 
     # V.6b: reforço onde a decalada ainda passa da capacidade (pico de sinal trocado, como gravidade e vento, e o
     # positivo no balanço): k barras a mais no ponto de maior falta, até o MRd do arranjo das n + k barras que passam
@@ -693,9 +738,10 @@ def armar_viga(res: ResultadoViga, par: ParametrosArmacao = ParametrosArmacao())
         for face, a, b, xp, mp, _ in descobertos(barras, res, par):
             topo = face == SUPERIOR
             n_ex = _n_barras(barras, face, xp)
+            outros = outros_na_face(barras, face, xp)
             k = mr = None
             for kk in range(max(1, 2 - n_ex), 101):          # até não caberem mais barras
-                mr_kk = cap_fn(face, n_ex + kk)
+                mr_kk = cap_fn(face, n_ex + kk, outros)
                 if mr_kk is None:                     # não cabem mais barras: fica o aviso de cobertura
                     break
                 if mr_kk >= mp * (1 + 1e-9):
@@ -776,12 +822,7 @@ def _na_face(arm: ArmacaoViga, face: str, x: float) -> tuple[int, float]:
     """(n, maior φ) das barras da face que passam em x, inclusive as dobradas já postas (trecho de baixo na face
     inferior, trechos de cima na superior)."""
     pecas = [(b.qtd, b.phi) for b in arm.barras if b.face == face and b.s0 - 1e-6 <= x <= b.s1 + 1e-6]
-    for d in arm.dobradas:
-        a, b = d.reto_inf / 2.0 / CM, (d.reto_inf / 2.0 + d.projecao) / CM
-        if face == INFERIOR and d.s - a - 1e-6 <= x <= d.s + a + 1e-6:
-            pecas.append((d.qtd, d.phi))
-        if face == SUPERIOR and (d.s0 - 1e-6 <= x <= d.s - b + 1e-6 or d.s + b - 1e-6 <= x <= d.s1 + 1e-6):
-            pecas.append((d.qtd, d.phi))
+    pecas += [(d.qtd, d.phi) for d in arm.dobradas if _dobrada_na_face(d, face, x)]
     return sum(q for q, _ in pecas), max((f for _, f in pecas), default=0.0)
 
 
@@ -946,10 +987,11 @@ def _ordem_cantos(arr: dt.Arranjo) -> list[int]:
 
 def cortes(arm: ArmacaoViga, res: ResultadoViga, par: ParametrosArmacao = ParametrosArmacao()) -> list[CorteSecao]:
     """Um corte em cada seção de cálculo do V.5 (meio dos vãos e apoios), com as barras que passam ali nas posições do
-    arranjo real (`detalhamento.arranjar`, o mesmo da cobertura): em cada face, as principais (`mrd_barra > 0`),
-    com as mais longas nos cantos; sem principal na face, o As′ (o porta-estribos sai, faz o mesmo papel);
-    sem As′, os porta-estribos. Um só arranjo por face, sem barras sobrepostas; o que fica fora vai para os avisos do corte. Coordenadas em cm a partir do canto inferior esquerdo da alma; y = profundidade na face inferior e
-    h − profundidade na superior."""
+    arranjo real (`detalhamento.arranjar`, o mesmo da cobertura). Em cada face, um só arranjo com todas as barras
+    (V.6c3b): as principais primeiro (as mais longas nos cantos, que seguram o estribo), depois as dobradas de
+    suspensão (V.6c3a), o As′ e os porta-estribos, com o maior φ no espaçamento. O que não forma arranjo vai para os
+    avisos do corte. Coordenadas em cm a partir do canto inferior esquerdo da alma; y = profundidade na face inferior
+    e h − profundidade na superior."""
     ent, pv = res.entrada, res.parametros
     bw, h, c = ent.b * CM, ent.h * CM, pv.cobrimento * CM
     saida = []
@@ -959,18 +1001,10 @@ def cortes(arm: ArmacaoViga, res: ResultadoViga, par: ParametrosArmacao = Parame
         avisos: list[str] = []
         for face in (INFERIOR, SUPERIOR):
             aqui = [b for b in arm.barras if b.face == face and b.s0 - 1e-6 <= x <= b.s1 + 1e-6]
-            principais = [b for b in aqui if b.mrd_barra > 0]
-            comprimidas = [b for b in aqui if b.mrd_barra <= 0 and b.descricao.startswith("armadura comprimida")]
-            porta = [b for b in aqui if b.mrd_barra <= 0 and b not in comprimidas]
-            # um só arranjo por face: as principais; sem elas, As′ (que faz o papel do porta-estribos, que sai);
-            # sem As′, os porta-estribos
-            if principais:
-                grupo = principais
-                if comprimidas:
-                    avisos.append(f"Corte em s = {_n(x)} m: As′ e barras principais na mesma face ({face}); o As′ "
-                                  "fica fora do corte até a V.6c3 arranjar as bitolas juntas.")
-            else:
-                grupo = comprimidas or porta
+            por_papel = {p: sorted((b for b in aqui if b.papel == p), key=lambda b: -(b.s1 - b.s0))
+                         for p in (PRINCIPAL, COMPRIMIDA, PORTA)}
+            dob = [d for d in arm.dobradas if _dobrada_na_face(d, face, x)]
+            grupo = por_papel[PRINCIPAL] + dob + por_papel[COMPRIMIDA] + por_papel[PORTA]
             n = sum(b.qtd for b in grupo)
             if not grupo:
                 continue
@@ -981,9 +1015,9 @@ def cortes(arm: ArmacaoViga, res: ResultadoViga, par: ParametrosArmacao = Parame
             try:
                 arr = dt.arranjar(n, phi, bw, c, pv.phi_estribo, par.brita)
             except dt.ErroDetalhamento:
-                avisos.append(f"Corte em s = {_n(x)} m: {n} Ø{_b(phi)} {face} não cabem na seção.")
+                avisos.append(f"Corte em s = {_n(x)} m: {n} barras {face} (até Ø{_b(phi)}) não cabem na seção.")
                 continue
-            donos = [b for b in sorted(grupo, key=lambda b: -(b.s1 - b.s0)) for _ in range(b.qtd)]
+            donos = [b for b in grupo for _ in range(b.qtd)]
             for idx, dono in zip(_ordem_cantos(arr), donos):
                 p = arr.barras[idx]
                 y = p.prof if face == INFERIOR else h - p.prof
@@ -996,6 +1030,14 @@ def cortes(arm: ArmacaoViga, res: ResultadoViga, par: ParametrosArmacao = Parame
                                 arm.marca(est) if est else None, arm.marca(pele) if pele else None,
                                 tuple(avisos)))
     return saida
+
+
+def _dobrada_na_face(d: DobradaViga, face: str, x: float) -> bool:
+    """A dobrada passa em x pelo trecho reto de baixo (face inferior) ou por um dos de cima (superior)."""
+    a, b = d.reto_inf / 2.0 / CM, (d.reto_inf / 2.0 + d.projecao) / CM
+    if face == INFERIOR:
+        return d.s - a - 1e-6 <= x <= d.s + a + 1e-6
+    return d.s0 - 1e-6 <= x <= d.s - b + 1e-6 or d.s + b - 1e-6 <= x <= d.s1 + 1e-6
 
 
 def _b(phi: float) -> str:

@@ -44,7 +44,9 @@ def test_quatro_estacas_s1_com_altura_limitada_e_s2_na_face():
     x = 1,25·0,60·(1 − √(1 − 460/(0,425·1,9·0,36·17 857,1))) = 0,034001 m; As = 460/(434 782,6·(0,60 − 0,0136))
     = 18,042 cm². Simétrico: as quatro seções iguais.
     S2: borda da estaca 0,60 − 0,20 = 0,40 < 0,20 + d/2 = 0,569 → S2 na face (6.2.3); T2 = 2·500 = 1000;
-    b2 = 0,40 + 0,7375 = 1,1375; d1 = 0,40 → h2 = min(0,7375; 0,60) = 0,60."""
+    b2 = 0,40 + 0,7375 = 1,1375; d1 = 0,40 → h2 = min(0,7375; 0,60) = 0,60.
+    Tm (6.3.2, hipótese da D-248, γb = 1,5): 1000·0,25/1,5·(1 − 0,40/(5·0,7375))·1,1375·0,60·√25
+    = 166,6667·0,891525·0,6825·5 = 507,055 kN < T2 = 1000: não atende (aviso)."""
     r = ceb70.calcular(_bloco(QUATRO, _ret(0.95, 0.95)), _carga(2000.0))
     s = _s1(r, "+x")
     assert s.posicao == pytest.approx(0.14) and s.momento == pytest.approx(460.0, rel=1e-9)
@@ -55,7 +57,9 @@ def test_quatro_estacas_s1_com_altura_limitada_e_s2_na_face():
     t = _s2(r, "−y")
     assert t.na_face and "menos de d/2" in t.motivo and t.posicao == pytest.approx(0.20)
     assert t.cortante == pytest.approx(1000.0) and t.b2 == pytest.approx(1.1375) and t.h2 == pytest.approx(0.60)
-    assert t.limite is None and "D-248" in t.pendente and any("D-248" in a for a in r.avisos)
+    assert t.c == pytest.approx(0.40) and t.limite == pytest.approx(507.055, abs=1e-3)
+    assert not t.atende and t.taxa == pytest.approx(1000 / 507.05508, rel=1e-6) and "D-248" in t.hipotese
+    assert any("D-248" in a for a in r.avisos) and any("S2 −y" in a and "Tm" in a for a in r.avisos)
 
 
 def test_s2_a_meia_altura_util_e_peso_proprio_deduzido():
@@ -66,7 +70,8 @@ def test_s2_a_meia_altura_util_e_peso_proprio_deduzido():
     M1 = 2·536,45·0,895 − 41,8507 = 918,3948 kN·m; x = 0,038799; As = 29,257 cm².
     S2: borda da estaca 0,80 > 0,15 + 0,36875 = 0,51875; c = 0,85 < 1,5·2,70: S2 a d/2 da face.
     T2 = 2·536,45 − 25·0,8·0,83125·2,7 = 1072,9 − 44,8875 = 1028,0125; b2 = 0,30 + 0,7375 = 1,0375;
-    d1 = 1,0 − 0,51875 = 0,48125 → h2 = min(0,7375; 0,721875) = 0,721875."""
+    d1 = 1,0 − 0,51875 = 0,48125 → h2 = min(0,7375; 0,721875) = 0,721875.
+    Tm = 1000·0,25/1,5·(1 − 0,85/(5·0,7375))·1,0375·0,721875·√25 = 166,6667·0,769492·0,748945·5 = 480,256 kN."""
     est = [(a / 0.6, b / 0.6) for a, b in QUATRO]                    # ±1,0
     r = ceb70.calcular(_bloco(est, _ret(1.35, 1.35), pilar=0.30), _carga(2000.0, pp=True))
     s = _s1(r, "+x")
@@ -76,6 +81,19 @@ def test_s2_a_meia_altura_util_e_peso_proprio_deduzido():
     assert not t.na_face and t.posicao == pytest.approx(0.51875)
     assert t.cortante == pytest.approx(1028.0125, abs=1e-4)
     assert t.b2 == pytest.approx(1.0375) and t.d1 == pytest.approx(0.48125) and t.h2 == pytest.approx(0.721875)
+    assert t.limite == pytest.approx(480.256, abs=1e-3) and not t.atende
+
+
+def test_limite_tm_reproduz_o_exemplo_do_tradutor():
+    """Forma do Tm conferida no exemplo resolvido do tradutor do apêndice: Macedo (2022), dissertação, eq. 6.25, p. 62:
+    Vd,lim = 0,25·(1 − 0,5/(5·0,9))·(0,2 + 0,9)·0,9·√25·10³ = 1100 kN, com √fcd (fcd = 25 MPa, sem γc fora da raiz).
+    Com γc = 1 e fck = 25 a função dá o mesmo número; a hipótese adotada (D-248) põe γb = 1,5 fora da raiz de fck,
+    o que dá menos: 0,166667·0,888889·0,99·5,916080 = 867,69 kN para o fck = 35 do exemplo (contra os 1100 dele)."""
+    assert ceb70.limite_tm(1.1, 0.9, 0.5, 0.9, fck=25.0, gama_c=1.0) == pytest.approx(1100.0, rel=1e-12)
+    assert ceb70.limite_tm(1.1, 0.9, 0.5, 0.9, fck=35.0) == pytest.approx(867.69, abs=1e-2)
+    assert ceb70.limite_tm(1.0, 1.0, 6.0, 1.0, fck=25.0) == 0.0          # c > 5·d: fator limitado a zero
+    nula = ceb70.SecaoS2("+x", 0.0, True, "", (), 0.0, 1.0, 1.0, 0.5, 6.0, 0.0)
+    assert nula.taxa == 0.0 and nula.atende                               # sem demanda e sem limite
 
 
 def test_duas_estacas_um_quinto_e_sem_s2():

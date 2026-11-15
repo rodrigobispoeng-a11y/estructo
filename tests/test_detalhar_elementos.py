@@ -26,7 +26,7 @@ def test_primeira_vez_cria_todos_e_segunda_nao_muda_nada(modelo):
     assert len(r.novos) == len(r.diferenca.criados) > 0 and not r.refeitos and not r.desatualizados
     cm.aplicar(e, r.diferenca)
     nomes = {d.nome for d in e.documentos}
-    assert {"P2", "B2", "E1", "VA1"} <= nomes                 # um de cada aplicação do edifício-modelo
+    assert {"P2 Lances 1 - 6", "B2", "E1", "VA1"} <= nomes     # um de cada aplicação (o pilar em trechos, DET-PILARES)
     assert all(d.verificacao == vf.GERADA and not d.desatualizado for d in e.documentos)
     assert {dtl.chave(d)[:2] for d in e.documentos} == set().union(*dtl.DETALHES_DO_TIPO.values())
     r2 = dtl.detalhar(p, e)

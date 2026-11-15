@@ -346,10 +346,13 @@ class AbaFolha(QWidget):
     """Aba do editor de folhas: barra (inserir documento, escala da vista, Enquadrar, avisos) e a folha."""
 
     def __init__(self, projeto, edificio, folha_id: str, executar, parent=None, atualizar=None,
-                 salvar=None) -> None:
+                 salvar=None, criar_folhas=None) -> None:
         super().__init__(parent)
         self.setObjectName("abaFolha")
         self.folha_id = folha_id
+        # «Puxar detalhes» com as folhas de continuação: `criar_folhas(folhas) -> bool` põe as folhas novas na lista
+        # de emissão (a janela principal, no desfazer das configurações); sem ela, entram direto no edifício
+        self._criar_folhas = criar_folhas
         # P.7k: `salvar(folha_id) -> bool` grava «aguardando emissão» (a janela principal, no desfazer das configurações)
         self._gravar_salvar = salvar
         # P.7g: `atualizar(folha_id, data) -> bool` grava a revisão (a janela principal, no desfazer das configurações)
@@ -526,20 +529,29 @@ class AbaFolha(QWidget):
             self.puxar_detalhes(dialogo.escolhidos())
 
     def puxar_detalhes(self, documento_ids) -> bool:
-        """P.7k (DOC-18): os detalhes escolhidos entram nesta folha, separados por pavimento; avisa os que não
-        couberam (crie outra folha para eles)."""
+        """P.7k (DOC-18): os detalhes escolhidos entram nesta folha, separados por pavimento; o que não cabe vai para
+        folhas de continuação criadas na hora («… 2», «… 3», mesmo conteúdo, formato e pavimento). Avisa as folhas
+        criadas e os detalhes maiores que uma folha vazia."""
         from estructo.desenho import arvore_detalhes as ad
         ed = self.vista.edificio
         ids = list(documento_ids)
         if not ids:
             return False
-        r = ad.puxar(ed, self.folha_id, ids, self.vista.criterios)
+        r = ad.puxar_com_continuacao(ed, self.folha_id, ids, self.vista.criterios)
+        if r.novas:
+            if self._criar_folhas is not None:
+                if not self._criar_folhas(r.novas):
+                    return False
+            else:
+                ed.folhas += r.novas
         ok = bool(not r.diferenca.vazia and self.vista.executar(r.diferenca))
         self.vista.redesenhar()
         nomes = {d.id: d.nome for d in ed.documentos}
         avisos = []
+        if r.novas:
+            avisos.append("Folhas de continuação criadas: " + ", ".join(f.titulo for f in r.novas) + ".")
         if r.nao_couberam:
-            avisos.append("Não couberam nesta folha (crie outra folha para eles): "
+            avisos.append("Maiores que uma folha vazia (não entraram): "
                           + ", ".join(nomes[i] for i in r.nao_couberam) + ".")
         avisos += [f"{nomes[i]} reduzido de 1:{a} para 1:{b}." for i, (a, b) in r.reduzidos.items()]
         self.avisos.setText("  •  ".join(avisos + self.vista.avisos()))

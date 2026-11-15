@@ -96,3 +96,67 @@ def puxar(edificio, folha_id: str, documento_ids, criterios=None):
     escolhidos = set(documento_ids)
     ordem = [d.documento_id for d in detalhes_para_puxar(edificio, so_livres=False) if d.documento_id in escolhidos]
     return mt.montar(edificio, [folha_id], ordem, criterios, ordem=ordem)
+
+
+@dataclass
+class ResultadoPuxar:
+    """`puxar_com_continuacao`: as folhas de continuação a criar (antes de aplicar a diferença), a diferença das vistas
+    em todas as folhas, os que não couberam nem numa folha vazia e os reduzidos de escala."""
+    novas: list
+    diferenca: object
+    nao_couberam: list
+    reduzidos: dict
+
+
+def titulo_da_continuacao(titulo: str, n: int) -> str:
+    """«Det. armadura pilares» → «Det. armadura pilares 2», «… 3»; o número final do título de base é trocado
+    («Det. armadura vigas 1» → «… 2»), como nas folhas de continuação do escritório."""
+    partes = titulo.rsplit(" ", 1)
+    base = partes[0] if len(partes) == 2 and partes[1].isdigit() else titulo
+    return f"{base} {n}"
+
+
+def puxar_com_continuacao(edificio, folha_id: str, documento_ids, criterios=None, max_folhas: int = 20):
+    """Puxar detalhes (DOC-18) criando as folhas de continuação: o que não cabe na folha vai para uma folha nova com o
+    mesmo conteúdo, formato e pavimento («Det. armadura pilares 2», «… 3»), até caber tudo. O detalhe maior que uma
+    folha vazia fica em `nao_couberam` (não gera folha). Não muda o edifício: devolve as folhas novas e uma diferença
+    única das vistas, para a tela pôr as folhas e executar a diferença no desfazer (MCP: os mesmos dois passos)."""
+    import copy
+
+    from estructo.modelo import comandos as cm
+    from estructo.modelo import emissao as em
+    folha = next(f for f in edificio.folhas if f.id == folha_id)
+    feitas, novas, reduzidos = [], [], {}
+    titulos = {f.titulo for f in edificio.folhas}
+    try:
+        r = puxar(edificio, folha_id, documento_ids, criterios)
+        while True:
+            if not r.diferenca.vazia:
+                cm.aplicar(edificio, r.diferenca)
+                feitas.append(r.diferenca)
+            reduzidos.update(r.reduzidos)
+            resto = list(r.nao_couberam)
+            if not resto or len(novas) >= max_folhas:
+                break
+            if novas and r.diferenca.vazia:          # nem a folha vazia recebeu nada: maiores que a folha
+                vazia = novas.pop()
+                edificio.folhas.remove(vazia)
+                break
+            n = len(novas) + 2
+            while titulo_da_continuacao(folha.titulo, n) in titulos:
+                n += 1
+            nova = em.Folha(titulo_da_continuacao(folha.titulo, n), folha.conteudo, folha.formato, folha.pavimento_id)
+            titulos.add(nova.titulo)
+            edificio.folhas.append(nova)
+            novas.append(nova)
+            r = puxar(edificio, nova.id, resto, criterios)
+    finally:
+        for dif in reversed(feitas):
+            cm.reverter(edificio, dif)
+        for nova in novas:
+            edificio.folhas.remove(nova)
+    dif = cm.Diferenca(f"Puxar detalhes para {folha.titulo}", edificio.id,
+                       criados=tuple(e for d in feitas for e in d.criados),
+                       alterados=tuple(e for d in feitas for e in d.alterados),
+                       apagados=tuple(e for d in feitas for e in d.apagados))
+    return ResultadoPuxar([copy.deepcopy(f) for f in novas], dif, resto, reduzidos)

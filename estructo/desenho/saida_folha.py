@@ -51,7 +51,9 @@ def categoria_do_nivel(nome: str) -> str:
     n = nome.strip().lower()
     if "cortad" in n or "círculos das barras" in n:
         return "barras_cortadas"
-    if "arranque" in n:
+    if "arranque" in n or "na seção" in n:
+        # «na seção»: o estribo e os grampos cortados na seção do pilar, em FERROLONG como no modelo de pilares do
+        # escritório (DXF «DET-PILARES», 15/11/2026)
         return "arranques"
     if _e_nivel_de_ferro(nome):
         return "ferro"
@@ -152,7 +154,30 @@ def _cores_da_folha(origem, doc, criterios, tabelas=None) -> None:
     if c.camadas_do_escritorio:
         _no_padrao_do_escritorio(origem, doc, c, tabelas)
     _tipos_de_linha(origem, doc, tabelas)
+    if (doc.aplicacao or {}).get("formato") == "tqs":
+        _como_o_modelo_de_pilares(origem, c)
     _hachuras_por_baixo(origem)
+
+
+def _como_o_modelo_de_pilares(origem, c) -> None:
+    """O que o modelo de pilares do escritório (DXF «DET-PILARES», 15/11/2026) tem e o DXF genérico não: a hachura do
+    pilar em SOLID (triângulos, como no modelo) e o ø dos textos como %%c."""
+    from ezdxf.math import Vec2
+    from ezdxf.math.triangulation import mapbox_earcut_2d
+    msp = origem.modelspace()
+    for e in list(msp):
+        tipo = e.dxftype()
+        if tipo == "TEXT" and "ø" in e.dxf.text:
+            e.dxf.text = e.dxf.text.replace("ø", "%%c")
+        elif tipo == "HATCH":
+            camada, cor = e.dxf.layer, e.dxf.color
+            for caminho in e.paths:
+                vs = [Vec2(v[0], v[1]) for v in getattr(caminho, "vertices", [])]
+                if len(vs) < 3:
+                    continue
+                for a, b, cc in mapbox_earcut_2d(vs):
+                    msp.add_solid([a, b, cc, cc], dxfattribs={"layer": camada, "color": cor})
+            msp.delete_entity(e)
 
 
 def tipo_de_linha_do_nivel(nome: str) -> str | None:
@@ -160,11 +185,23 @@ def tipo_de_linha_do_nivel(nome: str) -> str | None:
     → DASHDOT (na referência 005, a estaca em planta e a cabeça embutida são tracejadas, os eixos em traço-ponto e a
     estaca abaixo do bloco, contínua). Sem a marca, a linha fica contínua (a da camada)."""
     n = nome.strip().lower()
+    if "(tracejada tqs)" in n:
+        return LINHA_TQS
     if "(tracejad" in n:
         return "DASHED"
     if "(traço-ponto)" in n or "(traco-ponto)" in n:
         return "DASHDOT"
     return None
+
+
+LINHA_TQS = "ESTILO_TQS_0002"
+LINHA_TQS_PADRAO_MM = (4.0, 1.0, -3.0)    # o tracejado do modelo de pilares: 1 mm de traço e 3 mm de espaço no papel
+
+
+def _linha_tqs(origem) -> None:
+    if LINHA_TQS not in origem.linetypes:
+        total, *padrao = LINHA_TQS_PADRAO_MM
+        origem.linetypes.add(LINHA_TQS, pattern=[total, *padrao], description=". . . . . . . .")
 
 
 def _tipos_de_linha(origem, doc, tabelas=None) -> None:
@@ -175,6 +212,8 @@ def _tipos_de_linha(origem, doc, tabelas=None) -> None:
     if not any(por_numero.values()):
         return
     nivel_do_objeto = {o.id: o.nivel for o in doc.objetos}
+    if LINHA_TQS in por_numero.values():
+        _linha_tqs(origem)
     for e in origem.modelspace():
         if e.dxftype() in ("TEXT", "MTEXT", "DIMENSION", "HATCH", "SOLID"):
             continue
@@ -182,6 +221,8 @@ def _tipos_de_linha(origem, doc, tabelas=None) -> None:
         t = por_numero.get(nivel_do_objeto.get(x[-1])) if x else None
         if t is not None and t in origem.linetypes:
             e.dxf.linetype = t
+            if t == LINHA_TQS:              # o padrão é de papel: o bloco da vista entra em 1:N
+                e.dxf.ltscale = float(doc.escala)
 
 
 def _hachuras_por_baixo(origem) -> None:
@@ -213,9 +254,11 @@ def dxf_da_vista(doc, criterios=None, tabelas=None):
 
 def _e_hachura_do_pilar(entity, camada_hachura: str = "HACHURA") -> bool:
     """A hachura do pilar: na camada HACHURA (padrão do escritório) ou com cor ACI própria (camadas por nível)."""
+    camada = (entity.dxf.get("layer", "") or "").upper()
+    if entity.dxftype() == "SOLID":          # a hachura do modelo de pilares (DET-PILARES) é SOLID na HACHURA
+        return camada == camada_hachura.upper()
     if entity.dxftype() != "HATCH" or entity.dxf.hasattr("true_color"):
         return False
-    camada = (entity.dxf.get("layer", "") or "").upper()
     return camada == camada_hachura.upper() or entity.dxf.get("color", 256) not in (0, 256)
 
 

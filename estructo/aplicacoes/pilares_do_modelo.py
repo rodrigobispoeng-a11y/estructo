@@ -216,14 +216,38 @@ def dimensionar(projeto, edificio) -> tuple[dict, list, list[str]]:
     return res, esforcos, avisos
 
 
+def opcoes_de_detalhamento(projeto, edificio) -> dict:
+    """Os critérios do detalhamento de pilares (modelo do escritório, 15/11/2026) em parâmetros de
+    `pilar_detalhe.documentos`: modelo, posição do estribo rebatido e as escalas da seção e da vertical."""
+    from estructo import criterios as cr
+    crit = getattr(projeto, "criterios", ()) or ()
+
+    def v(nome):
+        return cr.valor_efetivo(nome, crit, edificio.norma, edificio=edificio.id).valor
+
+    def n(txt):
+        return int(str(txt).split(":")[-1])
+    return {"modelo": v("pilares_modelo_detalhamento"), "posicao_estribo": v("pilares_posicao_estribo"),
+            "escala_secao": n(v("pilares_escala_secao")), "escala_elevacao": n(v("pilares_escala_elevacao"))}
+
+
+def _altura_util_cm() -> float:
+    """Altura útil (cm de papel) da folha A1 de armação de pilares, menos 1 cm de folga: a prumada maior se divide."""
+    from estructo.desenho import folha as fl
+    p = fl.papel("A1", None, "Armação de pilares")
+    return (p.moldura[3] - p.moldura[1]) / 10.0 - 1.0
+
+
 def documentos(edificio, resultados: dict | None = None, esforcos=None,
-               estribos_traspasse: str = TRASPASSE_CONSTANTE) -> tuple[list, list[str]]:
+               estribos_traspasse: str = TRASPASSE_CONSTANTE, detalhe: dict | None = None) -> tuple[list, list[str]]:
     """(documentos "armadura_pilar" em ordem crescente, avisos). Folha do edifício (sem pavimento); `multiplicador`
     dos pilares iguais. Com `resultados` e `esforcos` (`pilares.dimensionamento.processar_pilares` e os `EsforcoPilar`
     de ELU que o geraram), a armação é a dimensionada (U.13b); o pilar que ela não cobre sai com a de PARTIDA e um
     aviso; sem eles, todos com a de partida. O pilar que nem a partida detalha vira aviso com o nome dele.
-    `estribos_traspasse`: critério `pilares_estribos_traspasse` (D-356)."""
-    from estructo.aplicacoes import pilar_desenho as pd
+    `estribos_traspasse`: critério `pilares_estribos_traspasse` (D-356). `detalhe`: `opcoes_de_detalhamento` (sem ele,
+    os padrões dos critérios: prumada inteira, estribo embaixo, 1:25 e 1:35); no lance isolado, um documento por lance.
+    """
+    from estructo.aplicacoes import pilar_detalhe as pdt
     pilares = [p for pav in edificio.pavimentos for p in getattr(pav, "pilares", [])] or list(
         getattr(edificio, "pilares", []))
     grupos: dict[tuple, list] = {}
@@ -248,10 +272,12 @@ def documentos(edificio, resultados: dict | None = None, esforcos=None,
     for membros in grupos.values():
         nome = "=".join(m[0] for m in membros)
         _n, lances, arranjos, nivel_base, cob, arm = membros[0]
-        doc = pd.documento(nome, lances, arm, nivel_base=nivel_base, cobrimento=cob, arranjos=arranjos)
-        doc.multiplicador = len(membros)
-        marcar_multiplicador(doc)
-        docs.append(doc)
+        for doc in pdt.documentos(nome, lances, arm, nivel_base=nivel_base, cobrimento=cob, arranjos=arranjos,
+                                  vezes=len(membros), altura_max_cm=_altura_util_cm(), **(detalhe or {})):
+            doc.multiplicador = len(membros)
+            if (doc.aplicacao or {}).get("formato") != pdt.FORMATO_TQS:   # o modelo TQS já põe o «nX» no título
+                marcar_multiplicador(doc)
+            docs.append(doc)
         avisos += [f"{nome}: {x}" for x in arm.pendencias]
     docs.sort(key=lambda d: chave_natural(d.nome))
     return docs, avisos

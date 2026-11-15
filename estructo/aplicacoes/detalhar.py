@@ -31,7 +31,9 @@ ROTULOS = {"pilares": "Pilares", "blocos": "Blocos de coroamento", "sapatas": "S
            "escadas": "Escadas lisas"}
 CAMPOS_DO_DESENHO = ("escala", "niveis", "objetos", "aplicacao", "multiplicador")
 # os detalhes que cada tipo gera: (tipo do documento, tipo da aplicação)
-DETALHES_DO_TIPO = {"pilares": {("armadura_pilar", "pilar")}, "blocos": {("armadura_fundacao", "bloco"), ("armadura_fundacao", "estaca")},
+# o pilar no modelo DET-PILARES gera também «pilar_lance»: os lances isolados e os trechos de prumada depois do 1º
+DETALHES_DO_TIPO = {"pilares": {("armadura_pilar", "pilar"), ("armadura_pilar", "pilar_lance")},
+                    "blocos": {("armadura_fundacao", "bloco"), ("armadura_fundacao", "estaca")},
                     "sapatas": {("armadura_fundacao", "sapata"), ("armadura_fundacao", "alavanca")},
                     "escadas": {("armadura_escada", "escada")}}
 

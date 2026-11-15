@@ -51,6 +51,10 @@ class Ferro:
     # horizontal, em duas linhas «q N ø» e «C/s C=» (croqui do estribo do pilar como na prancha P40 do escritório,
     # pedido de 15/11/2026). Anda com o ferro nas transformações
     chamada: list | None = None
+    # dobras desenhadas (modelo de pilares do escritório, 15/11/2026): [[índice do vértice, raio m]]; com a lista, só
+    # esses vértices ganham arco (no raio dado) e os outros cantos ficam vivos, como no croqui do estribo do modelo
+    # (arco só nas dobras do gancho). None = todos os vértices no raio do pino (`barra.raio_eixo`)
+    arcos: list | None = None
     # P.3i (D-390): desenho / real da vista em que o ferro está (a seção e o estribo do pilar saem em 1:25 dentro do
     # documento em 1:50: 2). A conferência e a medida pelo eixo dividem por ela; o desenho não muda
     ampliacao: float = 1.0
@@ -119,6 +123,10 @@ def validar_ferro(f: Ferro) -> list[str]:
         erros.append("so_relacao deve ser sim ou não")
     if f.chamada is not None and not _ponto_ok(f.chamada):
         erros.append("posição da chamada do ferro inválida")
+    if f.arcos is not None and not (isinstance(f.arcos, (list, tuple)) and all(
+            isinstance(a, (list, tuple)) and len(a) == 2 and isinstance(a[0], int) and not isinstance(a[0], bool)
+            and isinstance(a[1], (int, float)) and not isinstance(a[1], bool) and a[1] > 0 for a in f.arcos)):
+        erros.append("arcos do ferro deve ser [[vértice, raio], ...] com raio positivo")
     pg = f.pontas_gancho
     if not (isinstance(pg, (list, tuple)) and len(pg) == 2 and all(isinstance(k, int) and not isinstance(k, bool)
                                                                   and 0 <= k <= 2 for k in pg)):
@@ -277,7 +285,8 @@ def eixo_desenhado(f: Ferro) -> list:
     b = barra_de(f)
     pts = list(b.pontos)
     n = len(pts)
-    r = br.raio_eixo(b)
+    r0 = br.raio_eixo(b)
+    raios = None if f.arcos is None else {int(i): float(r) for i, r in f.arcos}
     # recuo de cada vértice e arco
     recuo = [0.0] * n
     arcos = {}
@@ -290,6 +299,9 @@ def eixo_desenhado(f: Ferro) -> list:
         th = abs(math.atan2(cruz, u[0] * v[0] + u[1] * v[1]))
         if th < 1e-9:
             continue
+        if raios is not None and k not in raios:
+            continue                                          # canto vivo
+        r = r0 if raios is None else raios[k]
         t = r * math.tan(th / 2.0)
         recuo[k] = t
         t1 = (p[0] - u[0] * t, p[1] - u[1] * t)
@@ -358,6 +370,12 @@ def texto_faixa_familia(f: Ferro) -> str:
 # Formato do escritório (modelo de armação de blocos do Eng. Rodrigo, 14/11/2026, Q.9b): ponto decimal como o TQS, a
 # chamada completa "7 N2 ø 6.3 C/20 C=223" e a faixa sem a bitola "7 N2 C/20"; grupos escritos "2x3".
 FORMATO_ESCRITORIO = "escritorio"
+
+# Formato do modelo de pilares do escritório (DXF «DET-PILARES», 15/11/2026): o ferro desenha só o eixo (com os arcos
+# de `Ferro.arcos`) e a faixa (a linha passando 1,8 mm das pontas e dois círculos concêntricos de 0,25 e 0,12 mm em cada
+# ponta); as chamadas e o texto da faixa, palavra por palavra, são da aplicação (`aplicacoes.pilar_detalhe`).
+FORMATO_TQS = "tqs"
+FAIXA_TQS_ALEM_MM, FAIXA_TQS_RAIOS_MM = 1.8, (0.25, 0.12)
 
 
 def _quantidade_escritorio(f: Ferro) -> str:
@@ -459,6 +477,16 @@ def representacao(f: Ferro, escala: float, formato: str = "") -> Representacao:
         eixo = eixo_desenhado(f)
     faixa, textos = [], []
     fx = faixa_de(f)
+    if formato == FORMATO_TQS:
+        if fx is not None and f.faixa_desenhada:
+            u = _unit(fx.inicio, fx.fim) if fx.comprimento > 1e-9 else (0.0, 1.0)
+            a = FAIXA_TQS_ALEM_MM * mm
+            faixa.append(Primitiva("Linha", [(fx.inicio[0] - u[0] * a, fx.inicio[1] - u[1] * a),
+                                             (fx.fim[0] + u[0] * a, fx.fim[1] + u[1] * a)]))
+            for p in (fx.inicio, fx.fim):
+                for r in FAIXA_TQS_RAIOS_MM:
+                    faixa.append(Primitiva("Círculo", [p], raio=r * mm))
+        return Representacao(eixo, faixa, textos)
     if fx is not None and f.faixa_desenhada:
         faixa.append(Primitiva("Linha", [fx.inicio, fx.fim]))
         u = _unit(fx.inicio, fx.fim) if fx.comprimento > 1e-9 else (1.0, 0.0)

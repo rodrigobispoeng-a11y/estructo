@@ -33,7 +33,9 @@ a paralela a x; superior: a paralela a y); D é o pino de dobramento da camada d
 3. a superior recua de cada lado ø_inf + D_inf/2 + ø_sup em relação à inferior paralela, e a perna da de cima vai até
    a face de cima da 2ª camada inferior: perna = h − c − emb − ø_inf_x − ø_inf_y (a de baixo ⌈ø⌉ mais curta).
    3b. a superior se distribui depois da dobra da inferior da outra direção: largura = lado − 2·(c + ø_pele + ø_inf +
-   D_inf/2); na camada de dentro vale a mais estreita entre essa e a da regra 2;
+   D_inf/2), somando na superior x a folga ah = máx(2 cm; ø; 1,2·dmáx) entre as pernas dela e as da inferior y no canto
+   (NBR 6118:2023, 18.3.2.2); na camada de dentro vale a mais estreita entre essa e a da regra 2;
+4. nas regras 2, 3 e 3b, ø e D da inferior são os da maior bitola da direção (malha e faixas sobre as estacas);
 Com a opção ligada, retos das malhas e das faixas e perna da superior vão ao cm para baixo (como a D-382), e a contagem
 usa a largura real: n = ⌈largura/s⌉ + 1, espaçamento real ≤ s. As áreas pedidas das malhas superiores continuam pela
 largura lado − 2c (a mesma do modelo).
@@ -293,28 +295,49 @@ def armar(bloco: Bloco, nec: Necessidades, par: Parametros = Parametros()) -> Ar
         """D-384 (2): largura da distribuição da camada de dentro, depois da dobra da de fora."""
         return lado - 2 * (c_ef + phi_fora / 10.0 + _pino(phi_fora, par.aco) / 2.0)
 
-    # malha inferior: de fora a paralela a x, de dentro a paralela a y (D-384)
+    # malha inferior: de fora a paralela a x, de dentro a paralela a y (D-384); faixas sobre as estacas
+    # (22.7.4.1.1): a faixa leva a área inteira do tirante. A malha de distribuição (22.7.4.1.2) não é abatida
+    # (leitura conservadora; o texto admite "adicional" ou "completando", D-249).
+    for f in nec.faixas:
+        if f.direcao not in ("x", "y"):
+            raise ForaDoDominio("tirante fora das direções x e y: detalhe automático não disponível (D-249)")
     perna_inf = _mais_proximo(h / 2.0 - c)
-    inf = {}
-    for d, reto, largura, as_d in (("x", malha_x, malha_y, nec.as_dist_x), ("y", malha_y, malha_x, nec.as_dist_y)):
+    inf: dict[str, tuple[float, int, int]] = {}
+    faixas: list[tuple[Faixa, float, int]] = []
+    phi_dir: dict[str, float] = {}        # D-384 (4): maior bitola da direção (malha e faixas), para as folgas
+    for d, largura, as_d in (("x", malha_y, nec.as_dist_x), ("y", malha_x, nec.as_dist_y)):
         if folga and d == "y":
-            largura = _dentro(lx, inf["x"][0])
+            largura = _dentro(lx, phi_dir["x"])
         inf[d] = _malha(as_d, largura, par, par.bitola_min_inferior, par.s_max_inferior, folga)
+        for f in (f for f in nec.faixas if f.direcao == d):
+            em_x = d == "x"
+            sob = [e.largura((0.0, 1.0) if em_x else (1.0, 0.0)) for e in bloco.estacas   # φ, ou a largura da seção
+                   if abs((e.y if em_x else e.x) - f.posicao) < 1e-6]                # transversal à faixa (Q.5d2)
+            larg = FAIXA_SOBRE_DIAMETRO * 100 * min(sob, default=0.0)
+            faixas.append((f, *_faixa(f.as_cm2, larg, inf[d][0], par)))
+        phi_dir[d] = max([inf[d][0]] + [phi for f, phi, _n in faixas if f.direcao == d])
 
     # malha superior: As das faces por metro na largura (lado − 2c); de fora a paralela a y, de dentro a paralela a x
     sup = {}
     for d, largura, largura_n in (("y", reto_x, malha_x), ("x", reto_y, malha_y)):
-        if folga:       # D-384 (3b): depois da dobra da inferior da outra direção; (2) na de dentro, o mais estreito
-            outra = "x" if d == "y" else "y"
-            phi_o = inf[outra][0]
-            largura_n = (lx if d == "y" else ly) - 2 * (c_ef + phi_o / 10.0 + _pino(phi_o, par.aco) / 2.0)
-            if d == "x":
-                largura_n = min(largura_n, _dentro(ly, sup["y"][0]))
-        sup[d] = _malha(nec.as_face * largura / 100.0, largura_n, par, par.bitola_min_superior, par.s_max_superior,
-                        folga)
+        phi_min = par.bitola_min_superior
+        while True:
+            if folga:   # D-384 (3b): depois da dobra da inferior da outra direção; (2) na de dentro, o mais estreito
+                outra = "x" if d == "y" else "y"
+                phi_o = phi_dir[outra]
+                borda = c_ef + phi_o / 10.0 + _pino(phi_o, par.aco) / 2.0
+                if d == "x":    # D-384 (1b): folga ah entre as pernas da superior x e as da inferior y no canto
+                    borda += max(2.0, phi_o / 10.0, phi_min / 10.0, 1.2 * DMAX_AGREGADO)
+                largura_n = (lx if d == "y" else ly) - 2 * borda
+                if d == "x":
+                    largura_n = min(largura_n, _dentro(ly, sup["y"][0]))
+            sup[d] = _malha(nec.as_face * largura / 100.0, largura_n, par, phi_min, par.s_max_superior, folga)
+            if sup[d][0] <= phi_min + 1e-9 or not folga:
+                break
+            phi_min = sup[d][0]          # a bitola subiu: refaz a folga ah com ela
     if folga:                                                      # D-384 (3)
-        perna_ext = _baixo(h - c - emb - (inf["x"][0] + inf["y"][0]) / 10.0)
-        recuo = {d: inf[d][0] / 10.0 + _pino(inf[d][0], par.aco) / 2.0 + sup[d][0] / 10.0 for d in ("x", "y")}
+        perna_ext = _baixo(h - c - emb - (phi_dir["x"] + phi_dir["y"]) / 10.0)
+        recuo = {d: phi_dir[d] / 10.0 + _pino(phi_dir[d], par.aco) / 2.0 + sup[d][0] / 10.0 for d in ("x", "y")}
         reto_sup = {"x": malha_x - 2 * recuo["x"], "y": malha_y - 2 * recuo["y"]}
     else:
         perna_ext = _cm(h - c - (emb + par.pe_superior))
@@ -331,19 +354,9 @@ def armar(bloco: Bloco, nec: Necessidades, par: Parametros = Parametros()) -> Ar
     if folga:
         avisos.append("detalhe com as folgas do 3D (D-384, aguarda o Eng. Rodrigo): comprimentos diferentes do modelo "
                       "do escritório")
-
-    # faixas sobre as estacas (22.7.4.1.1): a faixa leva a área inteira do tirante. A malha de distribuição
-    # (22.7.4.1.2) não é abatida (leitura conservadora; o texto admite "adicional" ou "completando", D-249).
-    for f in nec.faixas:
-        if f.direcao not in ("x", "y"):
-            raise ForaDoDominio("tirante fora das direções x e y: detalhe automático não disponível (D-249)")
-        em_x = f.direcao == "x"
-        sob = [e.largura((0.0, 1.0) if em_x else (1.0, 0.0)) for e in bloco.estacas      # φ, ou a largura da seção
-               if abs((e.y if em_x else e.x) - f.posicao) < 1e-6]                   # transversal à faixa (Q.5d2)
-        larg = FAIXA_SOBRE_DIAMETRO * 100 * min(sob, default=0.0)
-        phi, n = _faixa(f.as_cm2, larg, inf[f.direcao][0], par)
-        pecas.append(Peca(f"faixa {f.direcao}", phi, n, None, (perna_inf, reto_cm(malha_x if em_x else malha_y), perna_inf),
-                          posicao=f.posicao))
+    for f, phi, n in sorted(faixas, key=lambda t: nec.faixas.index(t[0])):
+        reto = malha_x if f.direcao == "x" else malha_y
+        pecas.append(Peca(f"faixa {f.direcao}", phi, n, None, (perna_inf, reto_cm(reto), perna_inf), posicao=f.posicao))
 
     if nec.arranque is not None:
         a = nec.arranque

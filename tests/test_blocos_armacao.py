@@ -167,3 +167,29 @@ def test_folgas_3d_faixa_com_reto_para_baixo():
     fx = next(p for p in ar.armar(_b4(), nec, ar.Parametros(folgas_3d=True)).pecas if p.familia == "faixa x")
     assert fx.trechos[1] == 125
     assert next(p for p in ar.armar(_b4(), nec).pecas if p.familia == "faixa x").trechos[1] == 127
+
+
+def test_folgas_3d_faixa_mais_grossa_que_a_malha():
+    """D-384 (4): com a faixa x em ∅12,5 (12,0 cm² na faixa de 36 cm, como `test_faixa_troca_a_bitola_quando_nao_cabe`)
+    e a malha x em ∅10, as folgas usam a maior bitola da direção x: ø = 1,25 e D = 5·1,25 = 6,25 (Tabela 9.1).
+    À mão, B4 (c_ef = 4,63):
+    - inferior y (de dentro): 135 − 2·(4,63 + 1,25 + 3,125) = 116,99 → ⌈4,68⌉ + 1 = 6;
+    - superior y (de fora, depois da dobra da inferior x): 116,99 → ⌈5,85⌉ + 1 = 7;
+    - perna da superior de cima ⌊60 − 4 − 5 − 1,25 − 1,0⌋ = ⌊48,75⌋ = 48; a de baixo 47;
+    - reto da superior x: 125,74 − 2·(1,25 + 3,125 + 0,63) = 115,73 → 115 (C = 209); superior y: 125,74 − 2·(1,0 + 2,5
+      + 0,63) = 117,48 → 117 (C = 213)."""
+    nec = ar.Necessidades(as_dist_x=1.0, as_dist_y=1.0, as_face=0.5, faixas=(ar.Faixa("x", 0.375, 12.0),))
+    fam = {p.familia: p for p in ar.armar(_b4(), nec, ar.Parametros(folgas_3d=True)).pecas}
+    assert (fam["faixa x"].bitola, fam["faixa x"].quantidade, fam["faixa x"].trechos) == (12.5, 10, (26, 125, 26))
+    assert (fam["inferior x"].quantidade, fam["inferior y"].quantidade) == (7, 6)
+    assert fam["superior y"].quantidade == 7
+    assert fam["superior x"].trechos == (47, 115, 47) and fam["superior y"].trechos == (48, 117, 48)
+
+
+def test_folgas_3d_folga_ah_no_canto_da_superior_x():
+    """D-384 (1b): bloco 135 × 120 (ly = 120). A superior x se distribui em y a partir de c_ef + ø_inf_y + D_inf_y/2 +
+    ah = 4,63 + 1,0 + 2,5 + 2,28 = 10,41 (ah = máx(2; 1,0; 1,2·1,9) = 2,28): largura 120 − 20,82 = 99,18 →
+    ⌈4,96⌉ + 1 = 6 barras (sem a folga ah seriam 103,74 → 7; a regra 2 dá 120 − 2·6,835 = 106,33, mais larga)."""
+    b = _b4(((-0.675, -0.60), (0.675, -0.60), (0.675, 0.60), (-0.675, 0.60)))
+    fam = {p.familia: p for p in ar.armar(b, NEC, ar.Parametros(folgas_3d=True)).pecas}
+    assert fam["superior x"].quantidade == 6

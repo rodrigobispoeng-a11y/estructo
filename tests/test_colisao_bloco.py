@@ -191,8 +191,9 @@ def test_folgas_3d_posicoes_a_mao():
       (−0,621065).
     - N3 em y: borda 4,63 + 1 + 2,5 = 8,13, 1º eixo 8,63 (−0,5887), z = 6,5.
     - N4 (superior y): borda 8,13, 1º eixo 8,445 (−0,59055), z = 55,685, ponta 56 − 49 = 7.
-    - N2 (superior x): borda 4,63 + max(1 + 2,5; 0,63 + 1,575) = 8,13, 1º eixo em y −0,59055; perna em x a ±(58,5 −
-      0,315) = ±58,185; z = 55,055; ponta 55,37 − 48 = 7,37."""
+    - N2 (superior x), regras 1b e 2b (#487 e Q.9a3 da frente Blocos): borda = máx(4,63 + 1 + 2,5 + a_h 2,28 = 10,41;
+      perna da N4 a (135 − 117)/2 = 9,0 + 0,63 + 1,575 = 11,205) = 11,205; 1º eixo em y −67,5 + 11,52 = −0,5598;
+      perna em x a ±(58,5 − 0,315) = ±58,185; z = 55,055; ponta 55,37 − 48 = 7,37."""
     doc = _b4_folgas()
     assert doc.aplicacao["folgas_3d"] is True
     col = co.do_documento(doc)
@@ -208,17 +209,16 @@ def test_folgas_3d_posicoes_a_mao():
     n4 = _pts(b["N4#1"])
     assert n4[1][0] == pytest.approx(-0.59055) and n4[1][2] == pytest.approx(0.55685) and n4[0][2] == pytest.approx(0.07)
     n2 = _pts(b["N2#1"])
-    assert n2[1] == pytest.approx((-0.58185, -0.59055, 0.55055)) and n2[0][2] == pytest.approx(0.0737)
+    assert n2[1] == pytest.approx((-0.58185, -0.5598, 0.55055)) and n2[0][2] == pytest.approx(0.0737)
     assert frozenset(("N1#1", "N3#1")) in col.contatos              # pele encostada na malha
 
 
-def test_folgas_3d_no_b4_sobra_o_c2_das_pernas_no_canto():
-    """Com as três regras da D-384 o B4 do modelo só tem o C2 médio entre as pernas da superior x e as da 1ª inferior y
-    perto dos cantos (pernas verticais paralelas, sobrepostas em altura). À mão: perna da N2 em (−58,185; −59,055),
-    perna da N3 em y em (−58,87; −62,0): distância 3,0236 cm, livre 3,0236 − 0,5 − 0,315 = 2,209 cm < a_h = 2,28. É
-    lacuna da regra combinada (D-384); o contato de projeto só cobre a ponta da superior apoiada na inferior."""
+def test_folgas_3d_limpam_o_b4():
+    """Com as regras da D-384 (inclusive a folga a_h no canto, 1b, e a dobra da superior y recuada, 2b) o B4 do modelo
+    fica sem conflito. As pernas da N2 (−58,185; −55,98) e da 1ª N3 em y (−58,87; −62,0) ficam a 6,06 cm, livre
+    6,06 − 0,5 − 0,315 = 5,24 cm > a_h; o contato de projeto só cobre a ponta da superior pousada na inferior."""
     col = co.do_documento(_b4_folgas())
-    assert _acusados(col) == {("C2", ("N2", "N3"))}
+    assert _acusados(col) == set()
     assert frozenset(("N2#1", "N3#8")) not in col.contatos           # pernas paralelas: não é apoio
     assert frozenset(("N4#1", "N3#8")) in col.contatos               # ponta da N4 pousada na 1ª N3 em y
 
@@ -235,7 +235,7 @@ def test_folgas_3d_faixas_nos_vaos_da_malha():
     b = _por_id(col)
     fx = [_pts(b[f"N3#{k}"])[1][1] for k in range(14, 18)]
     assert fx == pytest.approx([-0.55, -0.4486, -0.55 + 0.70 / 3, -0.2407], abs=1e-4)
-    assert _acusados(col) == {("C2", ("N2", "N3"))}                   # só o das pernas no canto
+    assert _acusados(col) == set()
 
 
 def test_folgas_3d_faixa_de_mais_barras_cabe_nos_vaos():
@@ -251,4 +251,4 @@ def test_folgas_3d_faixa_de_mais_barras_cabe_nos_vaos():
     b = _por_id(col)
     fx = [_pts(b[f"N3#{k}"])[1][1] for k in range(14, 22)]
     assert fx == pytest.approx([-0.55, -0.50, -0.45, -0.3830, -0.35, -0.3063, -0.2735, -0.2407], abs=1e-4)
-    assert _acusados(col) == {("C2", ("N2", "N3"))}
+    assert _acusados(col) == set()

@@ -430,21 +430,26 @@ def barras_bloco(bloco, pecas, folgas_3d: bool = False) -> tuple[list, list, set
         # D-384 com folgas_3d: as malhas por dentro da pele; a camada de dentro depois da dobra da de fora
         c_ef = c + (phi["pele"] if folgas_3d and "pele" in phi else 0.0)
 
-        def _dobra(familia: str) -> float:          # ø + D/2 da barra (D: pino da NBR 6118:2023 Tabela 9.1)
-            from estructo.desenho import barra as br
-            pino = br.pino_minimo(por[familia].bitola, "50A", "longitudinal") or 0.0
-            return phi[familia] + pino / 2000.0
-        # recuo da borda de cada camada (D-384 com folgas_3d, regra da frente Blocos no #484): de fora a c_ef; a
-        # inferior y e a superior y depois da dobra da inferior x; a superior x depois da maior dobra entre a inferior
-        # y e a superior y
-        recuo_borda = {"inferior x": c_ef, "superior y": c_ef, "inferior y": c_ef, "superior x": c_ef}
-        if folgas_3d:
-            recuo_borda["inferior y"] = recuo_borda["superior y"] = c_ef + _dobra("inferior x")
-            recuo_borda["superior x"] = c_ef + max(_dobra("inferior y"), _dobra("superior y"))
         # espessura de cada camada inferior: a maior bitola entre a malha e as faixas da direção (a faixa pode sair
         # mais grossa que a malha, `armacao._faixa`); a camada y assenta sobre a mais grossa da x
         camada = {d: max(p.bitola / 1000.0 for p in pecas if p.familia in (f"inferior {d}", f"faixa {d}"))
                   for d in ("x", "y")}
+
+        def _dobra(phi_m: float) -> float:          # ø + D/2 da barra de ø_m (m; D: NBR 6118:2023 Tabela 9.1)
+            from estructo.desenho import barra as br
+            pino = br.pino_minimo(round(phi_m * 1000.0, 1), "50A", "longitudinal") or 0.0
+            return phi_m + pino / 2000.0
+        # recuo da borda de cada camada (D-384 com folgas_3d, regra da frente Blocos nos #484 e #487, com ø e D da
+        # maior bitola da direção, malha e faixas): de fora a c_ef; a inferior y e a superior y depois da dobra da
+        # inferior x; a superior x depois da dobra da inferior y mais a folga a_h = máx(2 cm; ø; 1,2·dmáx) entre as
+        # pernas no canto, ou da dobra da superior y contada da perna dela (regra 2b), o que for maior
+        recuo_borda = {"inferior x": c_ef, "superior y": c_ef, "inferior y": c_ef, "superior x": c_ef}
+        if folgas_3d:
+            recuo_borda["inferior y"] = recuo_borda["superior y"] = c_ef + _dobra(camada["x"])
+            a_h = max(0.02, camada["y"], phi["superior x"], 1.2 * ar.DMAX_AGREGADO / 100.0)
+            # regra 2b: a dobra da superior y conta da perna dela, já recuada pela regra 3 (reto da peça)
+            recuo_sy = (y1 - y0 - por["superior y"].trechos[1] / 100.0) / 2.0
+            recuo_borda["superior x"] = max(c_ef + _dobra(camada["y"]) + a_h, recuo_sy + _dobra(phi["superior y"]))
         base = {"x": emb, "y": emb + camada["x"]}
         z_inf = {d: base[d] + phi[f"inferior {d}"] / 2.0 for d in ("x", "y")}
         z_sup = {"y": h - c - phi["superior y"] / 2.0}

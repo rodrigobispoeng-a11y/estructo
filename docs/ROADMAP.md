@@ -1488,8 +1488,9 @@ Começa com esforços digitados. Dúvidas D-220 a D-239 e D-300 a D-319. Exemplo
     proteção, atravessando a seção, em cada camada de estribo; na armação (`LanceArmacao.arranjo`), no desenho
     (traço na seção, grampo rebatido "2x26 N…", faixa própria) e na tabela; `armacao_modelo` passa o arranjo
     (2 testes; `docs/capturas/U.13e1-grampos.png`)
-  - [ ] U.13e2 Mudança de seção (engarrafamento ou ancoragem de cima para baixo), L, U e circular, arranque com
-    junção ao primeiro lance (critério do TQS)
+  - [ ] U.13e2 Mudança de seção (engarrafamento ou ancoragem de cima para baixo), L, U e circular, estribos
+    suplementares fechados no lugar dos grampos (opção), bitola de canto diferente, arranque com junção ao primeiro
+    lance (critério do TQS)
 - [ ] U.14 Edição de armadura do pilar: arranjo na seção com verificação na hora, ferramentas de lâminas e faixas
 - [ ] U.15 Memorial do pilar com o método de cada número
 - [ ] U.16 [validação] Aceite do G10P: oráculos e edifícios de teste com pilares do TQS V22, tolerâncias aprovadas antes

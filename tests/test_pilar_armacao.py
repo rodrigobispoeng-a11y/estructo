@@ -178,6 +178,14 @@ def test_mudanca_de_secao_fica_para_o_proximo_sub_item():
         ar.armar_pilar(ls, fck=25.0, cobrimento=0.025, prolongamento_topo=0.80)
 
 
+def test_comprimento_do_grampo_a_mao():
+    """Grampo φ5 CA-60 com ganchos de 135° nas duas pontas (mesma regra do estribo acima): reta no eixo = medida
+    externa − φ; cada gancho r·tg 67,5° + 50 = 74,14 mm; convenção externas + 2 × 0,5·tg 67,5° = 2,41 cm.
+    25 cm: 24,5 + 14,83 + 2,41 = 41,74 → 42. 9 cm: 8,5 + 14,83 + 2,41 = 25,74 → 26."""
+    assert ar._comprimento_grampo_cm(0.25, 5.0, "60A") == 42
+    assert ar._comprimento_grampo_cm(0.09, 5.0, "60A") == 26
+
+
 def _um_lance(b, h, n, phi, arranjo, s=0.15):
     return [ar.LanceArmacao("L1", 0.0, 3.00, b, h, n, phi, 5.0, s, arranjo=arranjo)]
 

@@ -88,7 +88,7 @@ def montar_blocos(projeto):
     pav = next((p for p in e.pavimentos if getattr(p, "blocos", None)), None)
     if pav is None:
         return e, [], [], []
-    docs, avisos = bm.documentos(e, pav)
+    docs, avisos = bm.documentos(e, pav, projeto.criterios)
     # o assunto da 005: «Det. armadura dos blocos»
     folhas = _puxar_em_folhas(e, pav, docs, "Det. armadura dos blocos", avisos, numerar_primeira=False) if docs else []
     return e, folhas, [d.nome for d in docs], avisos

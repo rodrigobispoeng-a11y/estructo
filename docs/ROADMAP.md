@@ -1309,8 +1309,42 @@ Dúvidas D-200 a D-219.
       o modelo do escritório; hachura a 45° da prancha 005, em INDICACAO); captura docs/capturas/Q.9e4-lastro-blocos.png
     - [x] Q.9e5 Tipos de linha da prancha 005 nos detalhes de blocos pelo nome do nível (P.7q): estaca em planta e
       cabeça embutida tracejadas, eixos (cruz em planta e eixo no corte) em traço-ponto, estaca abaixo do bloco contínua; captura docs/capturas/Q.9e5-tipos-de-linha.png
+    - [x] Q.9e6 Dobras dos estribos a 135° (Rodrigo, 15/11/2026) nos blocos com armadura estilo estribo: lado do fecho
+      inclinado como a 005/006 (N1 com o topo levantado, N2/N3 com o lado esquerdo aberto) e ganchos de 135° em
+      verdadeira grandeza; captura docs/capturas/Q.9e6-ganchos-135.png
+    - [ ] Q.9f Blocos maiores no modelo das pranchas 006 e 007 do escritório (Rodrigo, 15/11/2026: "para blocos maiores,
+      use essa referência"): leitura em docs/blocos/PADRAO-DESENHO-BLOCOS.md (seção "Blocos maiores"), critério na D-253
+      - [x] Q.9f1 Critério "bloco maior" (mais de 4 estacas, D-253) nos critérios de blocos e planta com as barras
+        inferiores desenhadas (faixas e malha, uma linha por barra); captura docs/capturas/Q.9f1-bloco-maior-planta.png
+      - [x] Q.9f2 Pele em anel de dois U transpassados (croqui com as emendas) no bloco maior; captura
+        docs/capturas/Q.9f2-pele-em-anel.png
+      - [x] Q.9f3 Cortes do bloco maior: barras das faixas agrupadas sobre as estacas com chamada por grupo e nota de
+        espaçamento mínimo quando há duas camadas (a nota fica para quando a armação tiver faixa em duas camadas);
+        captura docs/capturas/Q.9f3-faixas-no-corte.png
+      - [x] Q.9f3b Toco do pilar no corte como as pranchas 005, 006 e 007 em todos os arranjos (lados de 0,60 cm de
+        papel, interrupção de 0,42 a 0,78 cm e eixo tracejado de 0,72 cm)
+      - [x] Q.9f5 Faixa em duas camadas quando não cabe numa (NBR 6118:2023 18.3.2.2), colocação 3D com a 2ª camada
+        a ø + av e nota "GARANTIR ESPAÇAMENTO…" no corte, como as 006/007; captura
+        docs/capturas/Q.9f5-faixa-em-duas-camadas.png
+      - [ ] Q.9f4 Perna das faixas e transpasse da gaiola de dois U (ancoragem e transpasse, NBR 6118:2023 9.4.2.4 e
+        9.5.2, com oráculo), depois da resposta da D-253
+      - [ ] Q.9f6 Faixa aprovada pela armação que não cabe nos vãos reais da malha com folgas_3d (D-384 item 5: a conta
+        de `armacao._faixa` supõe a malha na melhor posição; B4 com faixas de 30 cm² nas duas direções dá 2 C1, xfail
+        em `test_faixa_em_duas_camadas_sem_colisao_com_folgas_3d`): conferir a faixa nas posições reais da malha
   - [ ] Q.9c Conferência com o modelo do escritório (fora do repositório), detalhe de blocos não retangulares e dos
     tirantes superior, de suspensão e de arranque
+  - [ ] Q.9g Detalhamento padrão de cada elemento de fundação no edifício-modelo (ordem do Eng. Rodrigo de 15/11/2026
+    19h07 UTC; esta frente: bloco, estaca, sapata e viga alavanca; a frente Emitir coordena o conjunto)
+      - [x] Q.9g1 Blocos do modelo: B1 de duas estacas (005), B2 de seis (bloco maior, 006/007) e B3 de uma estaca
+        (estribos); capturas docs/capturas/Q.9g1-modelo-B2-seis-estacas.png e Q.9g1-modelo-B3-uma-estaca.png
+      - [ ] Q.9g2 Detalhe padrão de estaca (armadura longitudinal e estribos ou espiral, NBR 6122:2022) na prancha de
+        blocos, com tabela de ferros pelo módulo único; modelo do escritório na D-254
+      - [x] Q.9g3 Conferência do detalhe das sapatas e da VA1 do modelo na prancha (capturas
+        docs/capturas/Q.9g3-modelo-S3-associada.png e Q.9g3-modelo-VA1.png); achados nos itens abaixo
+      - [ ] Q.9g4 Armadura superior da sapata associada entre os pilares (S3: momento negativo no trecho entre P10 e
+        P11, hoje só sai a malha inferior), com oráculo de livro ou cálculo à mão
+      - [ ] Q.9g5 Detalhes do modelo com os esforços da análise (hoje armação de partida, sem esforços: o B2 sai sem
+        faixas sobre as estacas), quando a análise do modelo estiver validada (CT-D4)
 - [ ] Q.10 Memorial do bloco com o método de cada número
 - [ ] Q.11 [validação] Aceite do G10B: livros e edifícios de teste com blocos do TQS V22, tolerâncias aprovadas antes
 

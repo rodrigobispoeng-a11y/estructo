@@ -1348,8 +1348,11 @@ importados até o G06 (D-282), desenho pelo padrão TQS do app e aceite contra o
   positivo no balanço), com o MRd das barras que passam em cada ponto pelo arranjo real em camadas (17.2.2), mais ℓb;
   só arranjos dúcteis (14.6.4.3) e até 4 % Ac; aviso onde não cabe ou a seção pede As′ (`armacao.capacidade`,
   `descobertos`; 3 testes à mão)
-- [ ] V.6c Armação: barras dobradas, furos, suspensão, cortes da seção, espaço de porta-estribos e As′ no arranjo da
-  cobertura, como ferros inteligentes da Fase P
+- [x] V.6c1 Armação: suspensão no apoio indireto (18.3.6), As,susp = Rd/fywd com a reação inteira em estribos somados
+  aos da cortante (D-293 decidida) (`armacao.suspender`, `CargaIndireta`; 5 testes)
+- [ ] V.6c2 Armação: furos (13.2.5) e cortes da seção para o desenho
+- [ ] V.6c3 Armação: barras dobradas, inclusive as de suspensão (preferência do Eng. Rodrigo, D-293); espaço de porta-estribos e As′ no arranjo da cobertura, como ferros
+  inteligentes da Fase P
 - [ ] V.7 Documento da viga: elevação, barras rebatidas, estribos, cortes, forma do estribo, tabela e resumo; captura
 - [ ] V.8 Aplicação «Viga» no editor, aberta pelo duplo clique na viga não protendida; edição com reverificação,
   reconciliação, Verificar e cadeado (DOC-17, DOC-22), miniatura na árvore (DOC-15)

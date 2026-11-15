@@ -64,3 +64,34 @@ def test_sem_modo_ou_caso_desconhecido():
         sv.vibracao_modal(vazio)
     with pytest.raises(ValueError, match="desconhecido"):
         sv.vibracao_modal(_modal(E), "boate")
+
+
+def test_rigidez_fissurada_decisao_d365():
+    """D-365 (Eng. Rodrigo, 15/11/2026): a vibração usa a inércia fissurada. Na grelha do S.4c com q = 50 kN/m e a
+    armadura real da viga, a modal sai do snapshot com os fatores de Branson. Oráculo pelo quociente de Rayleigh
+    (Courant–Fischer): com a rigidez de cada barra multiplicada por k entre kmín e 1 e a mesma massa,
+    √kmín·f_integral ≤ f_fissurada ≤ f_integral."""
+    from estructo.analitico import combinacoes as cm
+    from estructo.analitico import els_grelha as eg
+    from estructo.analitico import modal
+    from estructo.fundacoes.blocos import cargas as cb
+    from estructo.vigas import armacao as am
+    from estructo.vigas import dimensionamento as dm
+    from estructo.vigas.esforcos import DIGITADO, EsforcoViga
+    from test_els_grelha_s4c import _proj
+    from test_solver_snapshot import _grelha_v1
+    from tests.test_vigas_v6_armacao import _biapoiada, _par, _viga
+
+    proj, ed = _proj()
+    snap = _grelha_v1(q=50.0)
+    fr = cm.CombinacaoAnalise("FREQ1", cb.FREQUENTE, (("Permanente", 1.0),))
+    vid = next(o.elemento_id for b in snap.barras if b.tipo == "grelha_viga" for o in b.origem if o.papel == "barra")
+    res = dm.dimensionar_viga(_viga([0.0, 4.0]), EsforcoViga("V1", DIGITADO, (_biapoiada(37.5, 4.0),)), _par())
+    armaduras = sv.armaduras_da_grelha(snap, vid, am.armar_viga(res), res)
+    vib = sv.vibracao_fissurada(snap, fr, proj, ed, armaduras)
+    r = eg.resolver(snap, fr, proj, ed, armaduras)
+    kmin = min(r.fatores.values())
+    f_int = modal.modos_da_combinacao(snap, fr, 6).frequencias[0]
+    assert kmin < 1.0 and vib.modal
+    assert math.sqrt(kmin) * f_int * (1 - 1e-9) <= vib.f <= f_int * (1 + 1e-9)
+    assert vib.f < f_int

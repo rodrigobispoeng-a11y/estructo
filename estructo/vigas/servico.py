@@ -299,6 +299,19 @@ def vibracao_modal(modal, caso: str = "escritorio") -> VibracaoViga:
     return vib
 
 
+def vibracao_fissurada(snap, combinacao, projeto, edificio, armaduras=None, caso: str = "escritorio",
+                       n_modos: int = 6) -> VibracaoViga:
+    """V.4b2d com a rigidez fissurada (decisão do Eng. Rodrigo na D-365, 15/11/2026: «use a inércia fissurada»): a
+    grelha não linear da combinação frequente com a rigidez de Branson por barra e a armadura real da viga
+    (`els_grelha.resolver`, S.4c; `armaduras_da_grelha`) e a análise modal sobre o snapshot com esses fatores de
+    inércia (`snapshot.modos_snapshot`), que vai à `vibracao_modal`."""
+    from estructo.analitico import els_grelha as eg
+    from estructo.analitico.solver import snapshot as ss
+    r = eg.resolver(snap, combinacao, projeto, edificio, armaduras)
+    vib = vibracao_modal(ss.modos_snapshot(r.snapshot, combinacao.nome, n_modos), caso)
+    return dataclasses.replace(vib, avisos=tuple(f"grelha fissurada: {a}" for a in r.avisos) + vib.avisos)
+
+
 def _br(v: float) -> str:
     return f"{v:.2f}".replace(".", ",")
 
@@ -405,4 +418,4 @@ def vibracao(deformada: Deformada, esforco, entrada: VigaEntrada, caso: str = "e
 
 
 __all__ = ["Deformada", "FlechaVao", "deformada_da_viga", "flechas", "armadura_no_trecho", "armaduras_da_grelha",
-           "VibracaoViga", "vibracao", "vibracao_modal", "AVISO_MODAL", "F_PISO_MIN"]
+           "VibracaoViga", "vibracao", "vibracao_modal", "vibracao_fissurada", "AVISO_MODAL", "F_PISO_MIN"]

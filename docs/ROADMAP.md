@@ -707,7 +707,7 @@ dos apps da família como referência de aceite. Só DXF até o ADR da bibliotec
         dobra (D-382)
       - [x] P.4e3b Viga alavanca com a sapata de divisa e a do P2 (`colocacao.barras_alavanca`), barra de canto
         assentada na dobra do estribo; o detector acusa os conflitos do detalhe da aplicação (D-383)
-      - [ ] P.4e3b2 Adotar as recomendações da D-383 na alavanca (pontas da viga, perna do topo, viga apoiada na malha)
+      - [x] P.4e3b2 Adotar as recomendações da D-383 na alavanca (pontas da viga, perna do topo, viga apoiada na malha)
       - [ ] P.4e3b3 Bloco sobre estacas (o documento do bloco ainda não grava os dados do bloco: depende da frente
         Blocos)
       - [ ] P.4e3c Muro de arrimo (fuste, base e dente, por trecho)

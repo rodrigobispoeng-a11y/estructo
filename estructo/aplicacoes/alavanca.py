@@ -21,12 +21,13 @@ from __future__ import annotations
 import math
 from dataclasses import dataclass
 
-from estructo.aplicacoes.sapata import (BITOLAS, BARRA_COMERCIAL, arred, br_num, gancho_estribo_cm,
+from estructo.aplicacoes.sapata import (BITOLAS, BARRA_COMERCIAL, arred, br_num, gancho_estribo_cm, para_baixo,
                                         perna_minima_gancho)
 from estructo.concreto import ancoragem as anc
 from estructo.desenho.ferros import massa_linear
 
 ACO_ANCORAGEM = {"50A": "CA-50", "60A": "CA-60"}
+DMAX_CM = 1.9                  # cm, agregado graúdo (brita 1) da folga livre das pontas (D-151, como o detector)
 
 
 @dataclass(frozen=True)
@@ -76,6 +77,8 @@ class AlavancaDados:
     estribos_vao: EstribosTrecho | None = None
     principal: ArranjoBarras | None = None
     distribuicao: ArranjoBarras | None = None
+    # D-383: True volta às regras do SapataCalc (sem as recomendações adotadas em 15/11/2026)
+    compativel_sapatacalc: bool = False
 
     @property
     def x_p1(self) -> float:
@@ -207,15 +210,16 @@ def validar(d: AlavancaDados) -> list[str]:
     return erros
 
 
-def _zonas_estribos(d: AlavancaDados, s1: float, s2: float, phi_t: float) -> tuple:
+def _zonas_estribos(d: AlavancaDados, s1: float, s2: float, phi_t: float, dentro: float = 0.0) -> tuple:
     """cm: (x do trecho da sapata, x além dela). No primeiro, de c + ø/2 a B1 com n1 = ⌈L1/s1⌉ + 1 redistribuídos;
-    no segundo, de B1 (exclusive) a xend − c − ø/2 com n2 = ⌈L2/s2⌉ (SapataCalc _zonas_estribos)."""
+    no segundo, de B1 (exclusive) a xend − c − ø/2 com n2 = ⌈L2/s2⌉ (SapataCalc _zonas_estribos). `dentro` (cm): o
+    1º e o último estribo entram mais isso (D-383: por dentro das pernas do topo)."""
     c, B1, xend = d.cobrimento * 100, d.B1 * 100, d.xend * 100
-    x0 = c + phi_t / 20
+    x0 = c + phi_t / 20 + dentro
     L1 = max(B1 - x0, 0.0)
     n1 = int(math.ceil(L1 / s1 - 1e-9)) + 1
     z1 = [x0 + i * L1 / (n1 - 1) for i in range(n1)] if n1 > 1 else [x0]
-    x1 = xend - c - phi_t / 20
+    x1 = xend - c - phi_t / 20 - dentro
     L2 = max(x1 - B1, 0.0)
     n2 = int(math.ceil(L2 / s2 - 1e-9)) if L2 > 1e-6 else 0
     z2 = [B1 + (i + 1) * L2 / n2 for i in range(n2)]
@@ -227,42 +231,90 @@ def lb_costura_cm(d: AlavancaDados, phi: float) -> float:
     return anc.lb(d.fck, phi, ACO_ANCORAGEM[d.aco], boa_aderencia=False) / 10.0
 
 
-def detalhar(d: AlavancaDados) -> tuple[list, list]:
-    """(posições, avisos)."""
+@dataclass(frozen=True)
+class Geometria:
+    """D-383 (recomendações adotadas em 15/11/2026, aguardam o Eng. Rodrigo), cm:
+    - `apoio`: a armadura da viga apoia na malha das sapatas (a maior espessura entre a malha da sapata de divisa,
+      ø da principal + ø da distribuição, e a da sapata do P2, ø_x + o maior ø da 2ª camada): os estribos e o fundo
+      sobem isso na viga inteira, e a altura útil cai o mesmo;
+    - `ponta`: x (da face da ponta) onde começam o fundo, a pele e a costura, por dentro das pernas do topo com folga
+      livre max(2 cm; ø_l; 1,2·dmax) (NBR 6118:2023 18.3.2.2): c + ø_l + folga;
+    - `dentro`: o 1º e o último estribo entram ø_l, por dentro das pernas do topo.
+    No modo SapataCalc, tudo zero e `ponta` = c."""
+    apoio: float = 0.0
+    ponta: float = 0.0
+    dentro: float = 0.0
+    novo: bool = False
+
+
+def geometria(d: AlavancaDados, d2=None, compativel_sapatacalc: bool | None = None) -> Geometria:
+    compat = d.compativel_sapatacalc if compativel_sapatacalc is None else compativel_sapatacalc
+    c = d.cobrimento * 100
+    if compat:
+        return Geometria(0.0, c, 0.0, False)
+    t1 = (d.principal.phi + d.distribuicao.phi) / 10 if d.principal and d.distribuicao else (
+        (d.principal or d.distribuicao).phi / 10 if (d.principal or d.distribuicao) else 0.0)
+    t2 = 0.0
+    if d2 is not None:
+        ms = d2.malhas
+        segunda = [ms["inferior_y"].phi] if "inferior_y" in ms else []
+        segunda += [f.phi for f in d2.faixas.values()]
+        t2 = ((ms["inferior_x"].phi if "inferior_x" in ms else 0.0) + max(segunda or [0.0])) / 10
+    pl = d.phi_l / 10
+    # folga livre horizontal max(2 cm; ø; 1,2·dmax) (NBR 6118:2023 18.3.2.2), dmax 19 mm (brita 1, D-151)
+    return Geometria(max(t1, t2), c + pl + max(2.0, pl, 1.2 * DMAX_CM), pl, True)
+
+
+def detalhar(d: AlavancaDados, d2=None, compativel_sapatacalc: bool | None = None) -> tuple[list, list]:
+    """(posições, avisos). `d2`: a sapata do P2 (a malha dela entra no apoio da viga, D-383)."""
     erros = validar(d)
     if erros:
         raise ValueError("; ".join(erros))
+    g = geometria(d, d2, compativel_sapatacalc)
     c = d.cobrimento * 100
     hv, bw, xend, B1, A1 = d.hv * 100, d.bw * 100, d.xend * 100, d.B1 * 100, d.A1 * 100
+    pt = d.phi_t / 10
     out: list = []
 
     def novo(**kw):
         out.append(PosicaoAlavanca(nome=f"N{len(out) + 1}", **kw))
 
     reta = arred(xend - 2 * c)
+    # D-383: o que fica por dentro das pernas do topo (fundo, pele, costura) começa em `ponta`, reta para baixo
+    reta_dentro = para_baixo(xend - 2 * g.ponta) if g.novo else reta
+    # D-383: entre o estribo de cima e o de baixo, este apoiado na malha das sapatas
+    vertical = hv - 2 * c - (2 * pt + g.apoio if g.novo else 0.0)
     if d.n_topo:
-        perna = arred(hv - 2 * c)
+        perna = para_baixo(vertical) if g.novo else arred(hv - 2 * c)
         novo(elemento="Viga alavanca", tipo="topo", phi=d.phi_l, quantidade=d.n_topo, segmentos=[perna, reta, perna],
              descricao=f"Barras do topo, da divisa ao {d.p2.id}, pernas descendo até o fundo nas duas pontas")
     if d.n_fundo:
         pm = perna_minima_gancho(d.phi_l, d.aco) or 0.0
-        perna = arred(min(max(pm, d.phi_l), hv - 2 * c))          # max(8ø + D/2 + ø; 10ø), ø em cm × 10 = phi mm
+        if g.novo:
+            perna = arred(max(pm, d.phi_l))
+            perna = perna if perna <= vertical + 1e-6 else para_baixo(vertical)
+        else:
+            perna = arred(min(max(pm, d.phi_l), hv - 2 * c))          # max(8ø + D/2 + ø; 10ø), ø em cm × 10 = phi mm
         novo(elemento="Viga alavanca", tipo="fundo", phi=d.phi_l, quantidade=d.n_fundo,
-             segmentos=[perna, reta, perna], descricao="Barras do fundo, ganchos a 90° subindo")
+             segmentos=[perna, reta_dentro, perna], descricao="Barras do fundo, ganchos a 90° subindo")
     if d.pele is not None:
-        novo(elemento="Viga alavanca", tipo="pele", phi=d.pele.phi, quantidade=2 * d.pele.n, segmentos=[reta],
+        novo(elemento="Viga alavanca", tipo="pele", phi=d.pele.phi, quantidade=2 * d.pele.n, segmentos=[reta_dentro],
              descricao=f"Armadura de pele, {d.pele.n} por face (17.3.5.2.3)")
     if d.costura > 0:
         ab = math.pi * (d.phi_costura / 1000) ** 2 / 4
         nf = max(1, int(math.ceil(d.costura / 2 / ab - 1e-9)))
-        comp = arred(min(B1 + lb_costura_cm(d, d.phi_costura), xend - c) - c)
+        if g.novo:
+            comp = para_baixo(min(B1 + lb_costura_cm(d, d.phi_costura), xend - g.ponta) - g.ponta)
+        else:
+            comp = arred(min(B1 + lb_costura_cm(d, d.phi_costura), xend - c) - c)
         novo(elemento="Viga alavanca", tipo="costura", phi=d.phi_costura, quantidade=2 * nf, segmentos=[comp],
              descricao=(f"Costura 0,4·As = {br_num(d.costura * 1e4, 2)} cm² no trecho da sapata de divisa (Bastos, "
                         f"Fig. 1.129), {nf} por face, de c até B1 + ℓb"))
     e1, e2 = d.estribos_sapata, d.estribos_vao
-    z1, z2 = _zonas_estribos(d, e1.s * 100, e2.s * 100, d.phi_t)
+    z1, z2 = _zonas_estribos(d, e1.s * 100, e2.s * 100, d.phi_t, g.dentro)
+    geo = g
     g = arred(gancho_estribo_cm(d.phi_t, d.aco))
-    hb, hh = arred(bw - 2 * c), arred(hv - 2 * c)
+    hb, hh = arred(bw - 2 * c), (para_baixo(hv - 2 * c - geo.apoio) if geo.novo else arred(hv - 2 * c))
     zonas = [(len(z1), e1.s * 100, z1[0], z1[-1])] + ([(len(z2), e2.s * 100, z2[0], z2[-1])] if z2 else [])
     novo(elemento="Viga alavanca", tipo="estribo", phi=d.phi_t, quantidade=len(z1) + len(z2), segmentos=[hb, hh],
          gancho=g, zonas=zonas, coordenadas=z1 + z2,
@@ -276,7 +328,7 @@ def detalhar(d: AlavancaDados) -> tuple[list, list]:
     if d.principal is not None:
         a = d.principal
         s = a.s * 100
-        pk = arred((d.h0 if d.inclinada else d.h1) * 100 - 2 * c)
+        pk = (para_baixo if geo.novo else arred)((d.h0 if d.inclinada else d.h1) * 100 - 2 * c)   # D-382 e D-383
         novo(elemento="Sapata de divisa", tipo="principal", phi=a.phi, quantidade=a.n,
              segmentos=[pk, arred(A1 - 2 * c), pk], espacamento=s,
              coordenadas=[c + a.phi / 20 + i * s for i in range(a.n)],
@@ -295,6 +347,11 @@ def detalhar(d: AlavancaDados) -> tuple[list, list]:
         avisos.append("Sapata de divisa com a armadura de distribuição e sem a principal: confira o dimensionamento.")
     avisos += [f"{p.nome}: C = {p.comprimento} cm passa da barra comercial de 12 m; emendas por traspasse não "
               "detalhadas." for p in out if p.comprimento > BARRA_COMERCIAL + 1e-6]
+    if geo.novo:
+        avisos.append("Hipótese da D-383, aguardando o Eng. Rodrigo: fundo, pele, costura e o 1º estribo por dentro "
+                      "das pernas do topo; perna do topo até o estribo de baixo; armadura da viga apoiada na malha das "
+                      f"sapatas, {br_num(geo.apoio, 2)} cm acima do cobrimento (a altura útil cai o mesmo: confira o "
+                      "dimensionamento).")
     return out, avisos
 
 
@@ -314,13 +371,15 @@ def para_dict(d: AlavancaDados) -> dict:
             "p1": [d.p1.id, d.p1.bx, d.p1.by], "p2": [d.p2.id, d.p2.bx, d.p2.by],
             "estribos_sapata": [d.estribos_sapata.s, d.estribos_sapata.ramos],
             "estribos_vao": [d.estribos_vao.s, d.estribos_vao.ramos],
-            **{k: arranjo(getattr(d, k)) for k in ("pele", "principal", "distribuicao") if getattr(d, k) is not None}}
+            **{k: arranjo(getattr(d, k)) for k in ("pele", "principal", "distribuicao") if getattr(d, k) is not None},
+            **({"compativel_sapatacalc": True} if d.compativel_sapatacalc else {})}
 
 
 def de_dict(dados: dict) -> AlavancaDados:
     if not isinstance(dados, dict):
         raise ValueError("dados da viga alavanca: esperado objeto")
-    extras = {"p1", "p2", "estribos_sapata", "estribos_vao", "pele", "principal", "distribuicao"}
+    extras = {"p1", "p2", "estribos_sapata", "estribos_vao", "pele", "principal", "distribuicao",
+              "compativel_sapatacalc"}
     desconhecidos = set(dados) - set(CAMPOS_DADOS) - extras
     if desconhecidos:
         raise ValueError(f"dados da viga alavanca: campos desconhecidos {sorted(desconhecidos)}")
@@ -336,7 +395,8 @@ def de_dict(dados: dict) -> AlavancaDados:
                 arr[k] = ArranjoBarras(v[0], v[1], v[2] if len(v) == 3 else None)
     except (KeyError, TypeError, ValueError, IndexError) as erro:
         raise ValueError(f"dados da viga alavanca: pilares, estribos ou barras inválidos ({erro})") from erro
-    d = AlavancaDados(**{c: dados[c] for c in CAMPOS_DADOS if c in dados}, p1=p1, p2=p2, **est, **arr)
+    d = AlavancaDados(**{c: dados[c] for c in CAMPOS_DADOS if c in dados}, p1=p1, p2=p2, **est, **arr,
+                      compativel_sapatacalc=dados.get("compativel_sapatacalc", False) is True)
     erros = validar(d)
     if erros:
         raise ValueError("; ".join(erros))

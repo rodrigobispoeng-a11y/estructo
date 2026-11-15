@@ -166,9 +166,10 @@ def barras_alavanca(d, d2=None) -> tuple[list, list, set]:
       viga (xend × bw × hv) e a sapata do P2."""
     from estructo.aplicacoes import alavanca as av
     from estructo.aplicacoes import alavanca_desenho as ad
-    posicoes, _avisos = av.detalhar(d)
+    posicoes, _avisos = av.detalhar(d, d2)
     por_tipo = {p.tipo: p for p in posicoes}
-    nv = ad.niveis(d, por_tipo)
+    nv = ad.niveis(d, por_tipo, av.geometria(d, d2))
+    ap, xp = nv["apoio"], nv["ponta"]                  # D-383: apoio na malha das sapatas; início do que fica dentro
     c, hv, b2, xend, aco = d.cobrimento, d.hv, d.bw / 2.0, d.xend, d.aco
     # a barra de canto assenta na dobra do estribo (o desenho a põe encostada nos dois ramos retos): com o pino D do
     # estribo (NBR 6118:2023 9.4.6.1) maior que o ø da barra, o centro fica a D/2 − (D/2 − ø/2)/√2 das faces internas
@@ -182,7 +183,8 @@ def barras_alavanca(d, d2=None) -> tuple[list, list, set]:
     for p in posicoes:
         phi = p.phi / 1000.0
         if p.tipo in ("topo", "fundo"):
-            x0, x1 = c + phi / 2.0, xend - c - phi / 2.0
+            xa = c if p.tipo == "topo" else xp
+            x0, x1 = xa + phi / 2.0, xend - xa - phi / 2.0
             sinal = -1.0 if p.tipo == "topo" else 1.0
             k = 0
             for z, us in nv[p.tipo]:
@@ -200,13 +202,13 @@ def barras_alavanca(d, d2=None) -> tuple[list, list, set]:
             for z in nv[p.tipo]:
                 for u in (-nv["u_face"], nv["u_face"]):
                     k += 1
-                    barras.append(_barra(p.nome, k, ((c, u, z), (c + p.segmentos[0] / 100.0, u, z)), p.phi, aco,
+                    barras.append(_barra(p.nome, k, ((xp, u, z), (xp + p.segmentos[0] / 100.0, u, z)), p.phi, aco,
                                          viga))
         elif p.tipo == "estribo":
             o = c + phi / 2.0
             for k, x in enumerate(p.coordenadas, start=1):
                 x = x / 100.0
-                barras.append(_barra(p.nome, k, ((x, -b2 + o, o), (x, b2 - o, o), (x, b2 - o, hv - o),
+                barras.append(_barra(p.nome, k, ((x, -b2 + o, o + ap), (x, b2 - o, o + ap), (x, b2 - o, hv - o),
                                                  (x, -b2 + o, hv - o)), p.phi, aco, viga, uso="estribo",
                                      fechada=True, papel="estribo"))
         elif p.tipo == "grampo":
@@ -220,7 +222,7 @@ def barras_alavanca(d, d2=None) -> tuple[list, list, set]:
                 for j in range(1, ramos - 1):
                     k += 1
                     u = -larg / 2.0 + j * larg / (ramos - 1)
-                    barras.append(_barra(p.nome, k, ((x / 100.0, u, o), (x / 100.0, u, hv - o)), p.phi, aco, viga,
+                    barras.append(_barra(p.nome, k, ((x / 100.0, u, o + ap), (x / 100.0, u, hv - o)), p.phi, aco, viga,
                                          uso="estribo", papel="estribo"))
         elif p.tipo == "principal":
             z = c + phi / 2.0

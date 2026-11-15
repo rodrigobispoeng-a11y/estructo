@@ -56,8 +56,8 @@ def categoria_do_nivel(nome: str) -> str:
     if _e_nivel_de_ferro(nome):
         return "ferro"
     # eixos: referência 005 (Q.9e1); «indicação»: o que a referência põe em INDICACAO por elemento (a forma e os títulos
-    # dos cortes da escada, o «2X» dos detalhes iguais; P.7q)
-    if any(k in n for k in ("lastro", "magro", "terreno", "aterro", "eixos", "indica")):
+    # dos cortes da escada, o «2X» dos detalhes iguais; P.7q); cabeça embutida da estaca: referência 005 (Q.9e5)
+    if any(k in n for k in ("lastro", "magro", "terreno", "aterro", "eixos", "indica", "embutid")):
         return "indicacao"
     if _e_nivel_de_pilar(nome):
         return "pilar"
@@ -145,8 +145,8 @@ def _cores_da_folha(origem, doc, criterios, tabelas=None) -> None:
 
 def tipo_de_linha_do_nivel(nome: str) -> str | None:
     """P.7q: tipo de linha DXF pelo nome do nível, sem campo novo no documento: «(tracejada)» → DASHED, «(traço-ponto)»
-    → DASHDOT (na referência 005, a estaca abaixo do bloco e a cabeça embutida são tracejadas e o eixo, traço-ponto).
-    Sem a marca, a linha fica contínua (a da camada)."""
+    → DASHDOT (na referência 005, a estaca em planta e a cabeça embutida são tracejadas, os eixos em traço-ponto e a
+    estaca abaixo do bloco, contínua). Sem a marca, a linha fica contínua (a da camada)."""
     n = nome.strip().lower()
     if "(tracejad" in n:
         return "DASHED"

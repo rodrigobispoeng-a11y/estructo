@@ -298,3 +298,54 @@ def segunda_ordem_das_faixas(topo, base, verificacao, fcd: float, comprimento: f
                                          alfa_b=ab).md_tot
         out.append(SegundaOrdemFaixa(ft.lamina, ft.indice, a, h, le, d.lam, ni, d.m1d_a, d.m1d_min, ab, sem_2a, md))
     return out
+
+
+# --- U.11b2b1: barras do arranjo em cada faixa e verificação da faixa (15.9.3) ---------------------------------------
+@dataclass(frozen=True)
+class DemandaFaixa:
+    """O que a faixa tem de resistir numa combinação: Ni e Md,tot em torno da menor dimensão (15.9.3)."""
+    combinacao: str
+    faixa: SegundaOrdemFaixa
+
+
+def barras_da_faixa(lamina, t0: float, t1: float, barras, tol: float = 1e-6):
+    """Barras (`secao.geometria.Barra`, nos eixos da lâmina: u, v com a origem no centroide) dentro da faixa [t0, t1]
+    da `lamina`, nos eixos da faixa: x ao longo da largura (do centro dela) e y na espessura (eixo 2 da lâmina, o eixo
+    1 girado de +90°). Barra na divisa de duas faixas entra nas duas com metade da área (bitola φ/√2): HIPÓTESE, a
+    barra serve às duas faixas sem ser contada duas vezes (D-307)."""
+    from estructo.concreto.secao.geometria import Barra
+    du, dv, L = _eixo(lamina)
+    tm, out = (t0 + t1) / 2.0, []
+    for b in barras:
+        s = (b.x - lamina.u0) * du + (b.y - lamina.v0) * dv
+        n = -(b.x - lamina.u0) * dv + (b.y - lamina.v0) * du
+        if abs(n) > lamina.espessura / 2.0 + tol or s < t0 - tol or s > t1 + tol:
+            continue
+        divisa = (abs(s - t0) <= tol and t0 > tol) or (abs(s - t1) <= tol and t1 < L - tol)
+        phi = b.bitola_mm / math.sqrt(2.0) if divisa else b.bitola_mm
+        out.append(Barra(s - tm, n, phi, b.aco))
+    return out
+
+
+def verificar_faixas(laminas, barras, demandas, concreto) -> str | None:
+    """15.9.3: cada faixa, como pilar isolado de seção ai × h com as barras do arranjo que caem nela
+    (`barras_da_faixa`), resiste a Ni com Md,tot nos dois sentidos da menor dimensão (o sinal do Md,tot do processo
+    aproximado não é conhecido). Devolve o motivo da primeira faixa que não passa, ou None."""
+    from estructo.concreto.secao.elu import dentro_da_superficie
+    from estructo.concreto.secao.geometria import SecaoConcreto
+    por_id = {lam.id: lam for lam in laminas}
+    cache = {}
+    for d in demandas:
+        f = d.faixa
+        chave = (f.lamina, f.indice)
+        if chave not in cache:
+            lam = por_id[f.lamina]
+            t0, t1 = divisao_em_faixas(lam)[f.indice - 1]
+            cache[chave] = SecaoConcreto.retangular(concreto, t1 - t0, lam.espessura, barras_da_faixa(lam, t0, t1, barras))
+        sec = cache[chave]
+        for m in (f.md_tot, -f.md_tot):
+            if not dentro_da_superficie(sec, f.ni, m, 0.0):
+                return (f"pilar-parede: faixa {f.lamina}-{f.indice} ({f.largura * 100:.0f} × {f.espessura * 100:.0f} cm, "
+                        f"{len(sec.barras)} barras) não resiste a Ni = {f.ni:.1f} kN com Md,tot = {f.md_tot:.2f} kN·m "
+                        f"({d.combinacao}; 15.9.3)")
+    return None

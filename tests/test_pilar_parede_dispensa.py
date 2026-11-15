@@ -10,6 +10,8 @@ Oráculos:
 """
 from __future__ import annotations
 
+from dataclasses import replace
+
 import pytest
 
 from estructo.pilares import pilar_parede as pp
@@ -237,3 +239,49 @@ def test_segunda_ordem_das_faixas_dispensa_so_do_pilar_inteiro():
     fs = pp.esforcos_das_faixas(lams, 1000.0, 0.0, 0.0)
     so = [f for f in pp.segunda_ordem_das_faixas(fs, fs, ver, 25000.0, 3.0) if f.lamina == "L2"]
     assert so and all(not f.dispensada and f.lam == pytest.approx(51.96, abs=0.01) for f in so)
+
+
+def _barras_kimura():
+    from estructo.concreto.secao.geometria import Barra
+    us = (-1.06, -0.56, 0.0, 0.60, 1.06)
+    return [Barra(u, y, 20.0) for u in us for y in (-0.05, 0.05)] + [Barra(0.3, 0.20, 20.0)]
+
+
+def test_barras_de_cada_faixa_a_mao():
+    """U.11b2b1: lâmina 224 × 19 (eixo de u = −1,12 a 1,12, em v = 0), faixas de 0,56: t em [0; 0,56], [0,56; 1,12],
+    [1,12; 1,68], [1,68; 2,24] (t = u + 1,12). Barras φ20 em u = −1,06 / −0,56 / 0 / 0,60 / 1,06 e v = ±0,05, e uma em
+    v = 0,20 (fora da espessura). t = 0,06 / 0,56 (divisa 1|2) / 1,12 (divisa 2|3) / 1,72 / 2,18.
+    Faixa 1 (centro t = 0,28): x = −0,22 (φ20) e x = +0,28 (divisa, φ20/√2 = 14,142), 2 de cada → 4 barras.
+    Faixa 2 (centro 0,84): x = −0,28 e +0,28, as duas de divisa → 4 barras de 14,142.
+    Faixa 3 (centro 1,40): só a divisa em x = −0,28 → 2 barras de 14,142 (t = 1,72 já é da faixa 4).
+    Faixa 4 (centro 1,96): x = −0,24 e +0,22, φ20 → 4 barras."""
+    (lam,) = laminas_da_secao("Retangular", 2.24, 0.19)
+    fx = pp.divisao_em_faixas(lam)
+    bs = _barras_kimura()
+    def resumo(i):
+        return sorted((round(b.x, 6), round(b.y, 6), round(b.bitola_mm, 3)) for b in pp.barras_da_faixa(lam, *fx[i], bs))
+    assert resumo(0) == [(-0.22, -0.05, 20.0), (-0.22, 0.05, 20.0), (0.28, -0.05, 14.142), (0.28, 0.05, 14.142)]
+    assert resumo(1) == [(-0.28, -0.05, 14.142), (-0.28, 0.05, 14.142), (0.28, -0.05, 14.142), (0.28, 0.05, 14.142)]
+    assert resumo(2) == [(-0.28, -0.05, 14.142), (-0.28, 0.05, 14.142)]
+    assert resumo(3) == [(-0.24, -0.05, 20.0), (-0.24, 0.05, 20.0), (0.22, -0.05, 20.0), (0.22, 0.05, 20.0)]
+
+
+def test_verificar_faixas_limite_de_compressao_a_mao():
+    """U.11b2b1: faixa 2 do teste anterior (56 × 19, 4 barras de φ14,142: As = 4·π·0,014142²/4 = 6,283 cm²), C35:
+    fcd = 25 MPa, ηc = 1. Nenhum ponto da superfície passa de N = 0,85·fcd·Ac + As·fyd = 0,85·25000·0,1064 +
+    6,283e-4·434783 = 2261,0 + 273,2 = 2534,2 kN: Ni = 4000 não passa (o motivo nomeia a faixa L1-2). Com Ni = 800 e
+    Md,tot = 20 a resposta é a da superfície de interação da seção montada à mão (motor já validado no U.2)."""
+    from estructo.concreto.secao.elu import dentro_da_superficie
+    from estructo.concreto.secao.geometria import Barra, SecaoConcreto
+    from estructo.concreto.secao.materiais import Concreto
+    (lam,) = laminas_da_secao("Retangular", 2.24, 0.19)
+    conc = Concreto(35.0)
+    base = pp.SegundaOrdemFaixa("L1", 2, 0.56, 0.19, 3.0, 54.7, 4000.0, 0.0, 0.0, 0.6, False, 20.0)
+    motivo = pp.verificar_faixas([lam], _barras_kimura(), [pp.DemandaFaixa("ELU1", base)], conc)
+    assert motivo is not None and "L1-2" in motivo and "ELU1" in motivo
+    leve = replace(base, ni=800.0)
+    mao = SecaoConcreto.retangular(conc, 0.56, 0.19, [Barra(x, y, 20.0 / 2 ** 0.5) for x in (-0.28, 0.28)
+                                                       for y in (-0.05, 0.05)])
+    esperado = dentro_da_superficie(mao, 800.0, 20.0, 0.0) and dentro_da_superficie(mao, 800.0, -20.0, 0.0)
+    assert esperado
+    assert pp.verificar_faixas([lam], _barras_kimura(), [pp.DemandaFaixa("ELU1", leve)], conc) is None

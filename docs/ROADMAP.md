@@ -1366,6 +1366,10 @@ Começa com esforços digitados. Dúvidas D-220 a D-239 e D-300 a D-319. Exemplo
       Myid < M1d,mín; ℓe = ℓ, D-308; pilar dispensado pela 15.9.2 sem 2ª ordem) (`segunda_ordem_das_faixas`; 4 testes)
     - [ ] U.11b2b Verificação das barras do arranjo em cada faixa (flexão composta reta da seção ai × h) como filtro da
       busca de arranjos no modelo, e a pendência da Central trocada pelo resultado
+      - [x] U.11b2b1 Barras de cada faixa (as da divisa com metade da área, D-307) e verificação da faixa com Ni e
+        ±Md,tot (`barras_da_faixa`, `verificar_faixas`; 2 testes à mão)
+      - [ ] U.11b2b2 No modelo: demandas por combinação nos eixos do pilar, filtro da busca pela seção armada e a
+        pendência do U.11a2 trocada pelo resultado (αb = 1 com estação intermediária; caso d) e M1d,mín das opções)
 - [ ] U.11c Modelo com malha (consistência com faixas desacopladas e com a casca elástica) e esforços transversais da 18.5 (D-225)
 - [ ] U.11d Pilar-parede discretizado no pórtico, combinado com a frente Análise (D-232)
   - [x] U.11d1 Contrato com a Análise: lâminas da seção retangular, em L e em U (`estructo/pilares/laminas.py`,

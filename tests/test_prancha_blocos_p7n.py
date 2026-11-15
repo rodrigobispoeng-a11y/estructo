@@ -4,8 +4,9 @@ Oráculos (prancha 005 do escritório, fora do repositório; tabela conferida no
 - elementos iguais saem num detalhe só, com o título «B40=B41», e a tabela geral o lista como «B40=B41   (X2)»: a
   quantidade é a dos dois blocos (3 barras por bloco → 6) e o total é quantidade × comprimento (6 × 274 = 1644 cm);
 - o resumo da prancha conta os dois blocos.
-- Edifício-modelo: B1 e B3 têm pilar 20 × 40 e o mesmo bloco de 2 estacas; B2 tem pilar 20 × 50. A prancha leva
-  «B1=B3» (×2) e «B2», em ordem crescente.
+- Edifício-modelo (detalhamento padrão de 15/11/2026): B1 de 2 estacas, B2 de 6 e B3 de 1, todos diferentes. Com o
+  B3 trocado por um bloco de 2 estacas igual ao B1 (pilares P4 e P12 de 20 × 40), a prancha leva «B1=B3» (×2) e
+  «B2», em ordem crescente.
 """
 from __future__ import annotations
 
@@ -76,6 +77,32 @@ def test_blocos_do_edificio_modelo():
     titulos = {o.anotacao.texto for o in docs[0].objetos if o.anotacao is not None}
     assert {"B1", "(ESCALA 1:25)", "PLANTA", "CORTE  A - A", "CORTE  B - B"} <= titulos
     assert all(d.tipo == "armadura_fundacao" and d.pavimento_id == pav.id for d in docs)
+
+
+def projeto_com_blocos_iguais():
+    """O edifício-modelo com o B3 (P12) trocado por um bloco de 2 estacas igual ao B1 (P4, mesmo pilar 20 × 40)."""
+    from estructo.fundacoes.blocos import arranjos as ar
+    from estructo.modelo.blocos import bloco_sob_pilares
+    from tools.exemplo_3d import projeto_exemplo
+    projeto = projeto_exemplo()
+    e = projeto.edificios[0]
+    pav = next(p for p in e.pavimentos if p.blocos)
+    p12 = next(p for p in e.pilares if p.nome == "P12")
+    pav.blocos[2] = bloco_sob_pilares(e, pav.id, [p12.id], ar.CATALOGO[2][0], 0.40, nome="B3")
+    return projeto
+
+
+def test_blocos_iguais_num_detalhe_so():
+    """Oráculo da 005: blocos iguais num detalhe só, «B1=B3» com multiplicador 2, e «B1=B3   (X2)» na relação."""
+    from estructo.aplicacoes import blocos_do_modelo as bm
+    from tools.prancha_fundacoes import montar_blocos
+    projeto = projeto_com_blocos_iguais()
+    e = projeto.edificios[0]
+    docs, avisos = bm.documentos(e, next(p for p in e.pavimentos if p.blocos))
+    assert avisos == [] and [(d.nome, d.multiplicador) for d in docs] == [("B1=B3", 2), ("B2", 1)]
+    e, folhas, nomes, avisos = montar_blocos(projeto)
+    assert nomes == ["B1=B3", "B2"] and avisos == [] and len(folhas) == 1
+    assert [b.titulo for b in rp.relacao(e, folhas[0].id)] == ["B1=B3   (X2)", "B2"]
 
 
 def test_folha_de_blocos_montada():

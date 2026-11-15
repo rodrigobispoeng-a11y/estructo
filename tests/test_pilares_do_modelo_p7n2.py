@@ -36,7 +36,7 @@ def test_prolongamento_de_partida():
 
 
 def test_prancha_de_partida_do_edificio_modelo():
-    """Os 12 pilares do edifício-modelo, iguais num detalhe só (mesmos lances, arranjo, posições e fundação), sem aviso:
+    """Os 12 pilares do edifício-modelo, os iguais num detalhe só (mesmos lances, arranjo, posições e fundação), sem aviso:
     P6, P7, P10 e P11 diminuem de seção na Cobertura (U.13e2a). «3X» ao lado do título do P1=P4=P9. P8 e P12 à parte
     desde o detalhamento padrão dos blocos (15/11/2026: B2 de seis estacas e B3 de uma, alturas diferentes)."""
     from tools.exemplo_3d import projeto_exemplo

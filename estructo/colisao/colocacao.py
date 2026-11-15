@@ -729,6 +729,20 @@ def _grampos_da_camada(la, cobrimento: float) -> tuple[list, list]:
     return em_pe, deit
 
 
+LADOS_POR_VAO = 8      # lados do polígono do pilar circular por vão entre barras (com 6 barras, 48 lados)
+
+
+def _poligono_circular(raio: float, n_barras: int) -> tuple:
+    """Pilar circular no 3D (U.13e3c1, D-388): polígono circunscrito ao círculo de `raio` (cada lado tangente a ele),
+    com LADOS_POR_VAO lados por vão entre barras e o meio de um lado no ângulo de cada barra (k · 360°/n). O estribo e
+    o concreto usam os mesmos ângulos: os lados ficam paralelos, à distância exata dos raios, e a barra encosta no meio
+    do lado do estribo (a distância exata do círculo). Os vértices ficam fora do círculo, R · (1/cos(π/m) − 1)."""
+    m = max(n_barras, 1) * LADOS_POR_VAO
+    rv = raio / math.cos(math.pi / m)
+    return tuple((rv * math.cos(math.pi * (2 * j + 1) / m), rv * math.sin(math.pi * (2 * j + 1) / m))
+                 for j in range(m))
+
+
 def barras_pilar(dados: dict) -> tuple[list, list, set]:
     """Barras 3D, hospedeiros e contatos esperados do pilar da prancha (`aplicacoes.pilar_desenho.de_dados`).
 
@@ -774,7 +788,12 @@ def barras_pilar(dados: dict) -> tuple[list, list, set]:
         return None, 0
 
     def assentadas(la, nx, ny):
-        """Posições (x, y, canto) das barras do lance, o canto assentado na dobra do estribo (D-383)."""
+        """Posições (x, y, canto, face_x) das barras do lance, o canto assentado na dobra do estribo (D-383). Circular
+        (U.13e3c1): no círculo de raio D/2 − (c + φt + φℓ/2), a primeira em +x, como o desenho `_secao_circular`."""
+        if la.forma == "circular":
+            r = la.b / 2.0 - c - la.estribo_mm / 1000.0 - la.bitola_mm / 2000.0
+            return [(r * math.cos(2.0 * math.pi * k / la.n_barras), r * math.sin(2.0 * math.pi * k / la.n_barras),
+                     False, False) for k in range(la.n_barras)]
         aco_e = ACO_FERRO[la.aco_estribo or dados["aco_estribo"]]
         pino = pino_minimo(la.estribo_mm, aco_e, "estribo") or 0.0
         rd, rl = pino / 2000.0, la.bitola_mm / 2000.0
@@ -796,11 +815,16 @@ def barras_pilar(dados: dict) -> tuple[list, list, set]:
         eng = engarrafa.get(lances[i + 1].nivel) if i + 1 < len(lances) else None
         alvo = None
         if eng is not None:
+            from dataclasses import replace as _rep
+            cima_l = _rep(lances[i + 1], bitola_mm=la.bitola_mm)
+        if eng is not None and (la.forma == "circular" or cima_l.forma == "circular"):
+            if la.forma != cima_l.forma or la.n_barras != cima_l.n_barras:
+                raise ValueError(f"engarrafamento entre formas ou quantidades diferentes no lance {la.nivel}")
+            alvo = [(x, y) for x, y, _c, _f in assentadas(cima_l, 0, 0)]      # mesmo ângulo, no círculo de cima
+        elif eng is not None:
             # a posição de chegada é a da barra de BAIXO (a bitola dela) assentada na seção de cima: o canto vai para o
             # canto de cima, assentado na dobra do estribo de cima; a intermediária vai para a face correspondente, com a
             # coordenada ao longo da face na mesma proporção (arranjos diferentes)
-            from dataclasses import replace as _rep
-            cima_l = _rep(lances[i + 1], bitola_mm=la.bitola_mm)
             cima = assentadas(cima_l, *arranjos[i + 1])
             kx, ky = next((abs(q[0]), abs(q[1])) for q in cima if q[2])
             def face(lc):
@@ -839,7 +863,10 @@ def barras_pilar(dados: dict) -> tuple[list, list, set]:
                 corpo = [(x, y, pe), (x, y, la.cota_topo - lv), (xt, yt, la.cota_topo),
                          (xt, yt, fim - (math.hypot(lv, e_arm) - lv))]
             if pos is p_arr and i == 0:
-                if canto:
+                if la.forma == "circular":                     # na radial, para fora
+                    d = math.hypot(x, y)
+                    gx, gy = g * x / d, g * y / d
+                elif canto:
                     gx, gy = _sinal(x) * g / math.sqrt(2.0), _sinal(y) * g / math.sqrt(2.0)
                 elif face_x:                                  # face paralela a x: o gancho sai em y
                     gx, gy = 0.0, _sinal(y) * g
@@ -892,8 +919,12 @@ def barras_pilar(dados: dict) -> tuple[list, list, set]:
                                   if abs(m * 100.0 - p_g.medidas_cm[0]) < 0.06):
                 raise ValueError(f"grampos do lance {la.nivel} diferentes da armação")
         lado = (phi_l + phi_t) / 2.0
+        if la.forma == "circular":
+            contorno_est = _poligono_circular(la.b / 2.0 - a, la.n_barras)
+        else:
+            contorno_est = ((-ex, -ey), (ex, -ey), (ex, ey), (-ex, ey))
         for z in zs:
-            est = nova(p_est, ((-ex, -ey, z), (ex, -ey, z), (ex, ey, z), (-ex, ey, z)), aco_t, hid, uso="estribo",
+            est = nova(p_est, tuple((u, v, z) for u, v in contorno_est), aco_t, hid, uso="estribo",
                        fechada=True, papel="estribo")
             for v in em_pe:                       # por cima do estribo; os deitados por baixo: não se cruzam (D-388)
                 zg = z + phi_t
@@ -907,8 +938,8 @@ def barras_pilar(dados: dict) -> tuple[list, list, set]:
                 yg = v - _sinal(v) * lado
                 gb = nova(p_g, ((-ex, yg, zg), (ex, yg, zg)), aco_t, hid, uso="estribo", papel="estribo")
                 contatos.add(frozenset((gb.id, est.id)))
-        ret = ((-la.b / 2.0, -la.h / 2.0), (la.b / 2.0, -la.h / 2.0), (la.b / 2.0, la.h / 2.0),
-               (-la.b / 2.0, la.h / 2.0))
+        ret = _poligono_circular(la.b / 2.0, la.n_barras) if la.forma == "circular" else \
+            ((-la.b / 2.0, -la.h / 2.0), (la.b / 2.0, -la.h / 2.0), (la.b / 2.0, la.h / 2.0), (-la.b / 2.0, la.h / 2.0))
         alto = (max(la.cota_topo, fim + c) if ultimo else la.cota_topo) - la.cota_base
         hosp.append(hp.Prisma(hid, ret, alto, origem=(0.0, 0.0, la.cota_base), cobrimento=c, papel="pilar"))
         if i > 0 and (la.b > lances[i - 1].b + 1e-6 or la.h > lances[i - 1].h + 1e-6):

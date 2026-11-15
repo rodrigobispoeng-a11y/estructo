@@ -35,6 +35,7 @@ import pytest
 from estructo.aplicacoes import pilar_desenho as pdz
 from estructo.colisao import colocacao as co
 from estructo.colisao import ocorrencias as oc
+from estructo.colisao import propostas as pr
 from estructo.pilares import armacao as ar
 from test_pilar_desenho import _doc
 
@@ -388,3 +389,49 @@ def test_engarrafamento_com_bitolas_diferentes():
     assert len(acus) == 4 and all(c == "C1" for c, _ in acus)
     por_id = {b.id: b for b in col.barras}
     assert all({por_id[i].bitola for i in ids} == {16.0, 10.0} for _c, ids in acus)
+
+
+def test_pilar_circular_em_3d():
+    """U.13e3c1 (#506) no 3D: D = 40 cm, 6 φ12,5, estribo φ5 c/15, c = 2,5 cm, arranque com 35 cm de embutimento.
+    À mão:
+    - barras no círculo de raio 0,20 − 0,025 − 0,005 − 0,00625 = 0,16375, a primeira em +x, de 60° em 60°
+      (como o desenho `_secao_circular`); o gancho do arranque sai na radial, para fora;
+    - o estribo é um polígono de 48 lados (8 por vão entre barras) circunscrito ao círculo do eixo do estribo,
+      raio 0,20 − 0,0275 = 0,1725, com cada barra no meio de um lado: a distância barra–estribo é 0,1725 − 0,16375 =
+      0,00875 = (5 + 12,5)/2000 (encostados), e os vértices a 0,1725/cos 3,75° = 0,1725/0,997859 = 0,172870;
+    - o concreto é o polígono de 48 lados com os mesmos ângulos, circunscrito ao círculo de 0,20: lados paralelos aos do
+      estribo, a 0,20 − 0,1725 = 0,0275 = c + φt/2 (o cobrimento certo em toda a volta);
+    - sem grampos (D-314). Graves: só as 6 emendas N1 × N3 no mesmo eixo (como no retangular); o engarrafamento
+      do P.4f resolve as 6."""
+    ls = [ar.LanceArmacao("L1", 0.0, 3.00, 0.40, 0.40, 6, 12.5, 5.0, 0.15, forma="circular"),
+          ar.LanceArmacao("L2", 3.00, 6.00, 0.40, 0.40, 6, 12.5, 5.0, 0.15, forma="circular")]
+    col = co.do_documento(_armar(ls, embutimento_arranque=0.35, nome="P7"))
+    r = 0.16375
+    for la in ("L1", "L2"):
+        longs = [b for b in col.barras if b.papel == "longitudinal" and b.elemento == f"P7-{la}"]
+        assert len(longs) == 6
+        planos = sorted((round(math.degrees(math.atan2(y, x))) % 360, math.hypot(x, y))
+                        for x, y, _z in (b.pontos[1] if la == "L1" else b.pontos[0] for b in longs))
+        assert [a for a, _ in planos] == [0, 60, 120, 180, 240, 300]
+        assert all(d == pytest.approx(r, abs=1e-9) for _a, d in planos)
+    arr = next(b for b in col.barras if b.elemento == "P7-L1" and b.papel == "longitudinal"
+               and b.pontos[1][0] == pytest.approx(r))
+    assert arr.pontos[0][:2] == pytest.approx((r + 0.20, 0.0), abs=1e-9)             # gancho de 20 cm na radial
+    est = [b for b in col.barras if b.fechada]
+    assert not any(b.papel == "estribo" and not b.fechada for b in col.barras)       # sem grampos
+    e = est[0]
+    assert len(e.pontos) == 48
+    raios = {round(math.hypot(x, y), 6) for x, y, _z in e.pontos}
+    assert raios == {0.17287}
+    angulos = sorted(math.degrees(math.atan2(y, x)) % 360 for x, y, _z in e.pontos)
+    assert angulos[0] == pytest.approx(3.75)
+    h = next(h for h in col.hospedeiros if h.id == "P7-L1")
+    assert len(h.contorno) == 48
+    assert {round(math.hypot(*p), 6) for p in h.contorno} == {round(0.20 / math.cos(math.radians(3.75)), 6)}
+    acus = _acusados(col)                                    # as 6 emendas no mesmo eixo, como no retangular
+    assert len(acus) == 6 and {(c, tuple(x.split("#")[0] for x in ids)) for c, ids in acus} == {("C1", ("N1", "N3"))}
+    s = pr.SessaoColisao(list(col.barras), list(col.hospedeiros), tuple(col.contatos))
+    pend = s.pendentes()
+    assert sum(p.codigo == "engarrafar" for _i, p in pend) == 6                        # P.4f resolve na radial
+    s.aceitar([k for k, (_i, p) in enumerate(pend) if p.codigo == "engarrafar"])
+    assert [o for o in oc.verificar(s.barras, s.hospedeiros, s.contatos) if o.severidade != "leve"] == []

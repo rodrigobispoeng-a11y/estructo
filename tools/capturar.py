@@ -874,6 +874,20 @@ def criar(nome: str):
             tela.vista.renderer.definir_camera(cam)
             tela.vista.desenhar()
         return tela
+    if nome == "armaduras_3d_pilar_circular":     # P.4e3d4: pilar circular D = 40, 6 φ12,5, dois lances, em 3D
+        from estructo.aplicacoes import pilar_desenho as _pdz
+        from estructo.colisao import colocacao as _co
+        from estructo.pilares import armacao as _ar
+        from estructo_ui.vista3d.armaduras import JanelaArmaduras3D
+        ls = [_ar.LanceArmacao("L1", 0.0, 3.00, 0.40, 0.40, 6, 12.5, 5.0, 0.15, forma="circular"),
+              _ar.LanceArmacao("L2", 3.00, 6.00, 0.40, 0.40, 6, 12.5, 5.0, 0.15, forma="circular")]
+        arm = _ar.armar_pilar(ls, fck=25.0, cobrimento=0.025, prolongamento_topo=0.80, embutimento_arranque=0.35)
+        c = _co.do_documento(_pdz.documento("P7", ls, arm, nivel_base="FUN", cobrimento=0.025))
+        tela = JanelaArmaduras3D(c.barras, c.hospedeiros, titulo="P7 circular", contatos=c.contatos)
+        tela.resize(1400, 860)
+        tela.show()
+        tela.ir_para_colisao()
+        return tela
     if nome == "armaduras_3d_alavanca":          # P.4e3b: viga alavanca com as sapatas em 3D, a partir do editor
         from estructo.aplicacoes import alavanca_desenho as ad
         from estructo_ui.folha.editor_documento import JanelaDocumentoProjeto

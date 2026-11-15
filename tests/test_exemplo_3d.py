@@ -78,3 +78,21 @@ def test_exemplo_completo_traz_as_pranchas_de_fundacoes(tmp_path):
         ("Tipo", "Det. armadura das escadas", em.AGUARDANDO)]
     e1 = next(d for d in e.documentos if d.nome == "E1")
     assert e1.tipo == "armadura_escada" and e1.multiplicador == 6
+
+
+def test_exemplo_completo_processa_sem_bloqueio():
+    """Pedido de 15/11/2026 09h56 UTC: o edifício-modelo não processava (S7-MURO-SOLO no muro M1, que não tinha a
+    σadm do solo sob a base; S2-SECAO-IYZ nas vigas T de borda). Com o dado no exemplo e a D-385 (Iyz desprezado na
+    viga T), o pórtico sai sem erro e as capacidades do solver não bloqueiam nenhum caso."""
+    from estructo.analitico import cargas, portico
+    from estructo.analitico.solver import snapshot as ss
+    p = projeto_exemplo()
+    ed = p.edificios[0]
+    snap = portico.gerar(p, ed)
+    assert [d.codigo for d in snap.diagnosticos if d.gravidade == "erro"] == []
+    snap = cargas.carregar_portico(p, ed, snap)
+    assert snap.casos
+    for caso in snap.casos:
+        erros, avisos = ss.capacidades(snap, caso.id)
+        assert erros == [], (caso.id, [d.codigo for d in erros])
+    assert "S2-SECAO-IYZ-T" in {d.codigo for d in avisos}

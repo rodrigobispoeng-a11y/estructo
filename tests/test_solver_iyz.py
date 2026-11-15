@@ -95,11 +95,27 @@ def test_pilar_em_l_do_gerador_resolve():
     assert r.deslocamentos[topo][0] > 0 and abs(r.deslocamentos[topo][1]) > 1e-9   # flete também para fora do plano
 
 
-def test_viga_t_de_borda_continua_bloqueando():
-    s = _com_iyz(_com_carga_lateral(_pilar_isolado(), (2.0, 0.0, 0.0)))
+@pytest.mark.parametrize("modificadores_diferentes", [False, True])
+def test_viga_t_de_borda_flete_nos_eixos_locais(modificadores_diferentes):
+    """D-385 (hipótese adotada, a conferir no CT-C): na seção T de viga (mesa da laje ao lado, D-53) o Iyz não entra;
+    a flexão fica nos eixos locais, com ou sem o multiplicador do diafragma em Iz. Oráculo: o mesmo balanço sem Iyz,
+    v = q L⁴ / (8 E Iz·fIz) no plano da carga e w = 0 fora dele, com aviso S2-SECAO-IYZ-T."""
+    q, L = 2.0, 3.0
+    s = _com_iyz(_com_carga_lateral(_pilar_isolado(), (q, 0.0, 0.0)))
     s = replace(s, secoes=(replace(s.secoes[0], forma="T"),))
-    with pytest.raises(ss.Bloqueado, match="S2-SECAO-IYZ"):
-        ss.resolver_snapshot(s, "Lateral")
+    fiz = 1.0
+    if modificadores_diferentes:                      # o diafragma multiplica só o Iz (P16)
+        fiz = 10.0
+        b = s.barras[0]
+        mods = tuple((c, (m[0], m[1], m[2] * fiz, m[3])) for c, m in b.modificadores)
+        s = replace(s, barras=(replace(b, modificadores=mods),))
+    erros, avisos = ss.capacidades(s, "Lateral")
+    assert erros == [] and "S2-SECAO-IYZ-T" in {d.codigo for d in avisos}
+    r = ss.resolver_snapshot(s, "Lateral")
+    topo = next(n.id for n in s.nos if abs(n.z - 3.0) < 1e-9)
+    f_iz = dict(s.barras[0].modificadores)[next(iter(dict(s.barras[0].modificadores)))][2]
+    assert r.deslocamentos[topo][0] == pytest.approx(q * L ** 4 / (8 * E_POR * IZ * f_iz), rel=1e-9)
+    assert r.deslocamentos[topo][1] == pytest.approx(0.0, abs=1e-15)
 
 
 def test_modificadores_diferentes_bloqueiam():

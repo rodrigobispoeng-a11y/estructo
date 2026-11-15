@@ -44,6 +44,24 @@ CUBO_FACES = (("XPlus", "+My"), ("XMinus", "-My"), ("YPlus", "+Mx"), ("YMinus", 
               ("ZMinus", "-N"))
 
 
+# pedido do Eng. Rodrigo (14/11): linhas da malha da superfície em cinza médio no tema claro e cinza claro no escuro;
+# no escuro o fundo da vista acompanha o tema para as linhas claras aparecerem
+COR_MALHA = {"claro": (0.50, 0.51, 0.53), "escuro": (0.78, 0.80, 0.83)}
+
+
+def _escuro() -> bool:
+    from estructo_ui.tema import tema_atual
+    return tema_atual() == "escuro"
+
+
+def _rgb(hexa: str) -> tuple[float, float, float]:
+    return tuple(int(hexa[k:k + 2], 16) / 255 for k in (1, 3, 5))
+
+
+def cor_malha() -> tuple[float, float, float]:
+    return COR_MALHA["escuro" if _escuro() else "claro"]
+
+
 class Vista3DInteracao(Vista3DBloco):
     """`mostrar_interacao(cena, ...)`; camadas: "superficie", "malha", "pontos", "setas", "plano" (Mx-My no N),
     "plano_nmx", "plano_nmy"; `modo` em `MODOS`; `mapa`: `pyqtgraph.ColorMap` da envoltória."""
@@ -56,8 +74,8 @@ class Vista3DInteracao(Vista3DBloco):
             from estructo_ui.pilares import mapas_cores
             mapa = mapas_cores.mapa(mapas_cores.indice_do_criterio(chave="pilares_mapa_cores_superficie"))
         self.mapa = mapa
-        self.ren.SetBackground(1.0, 1.0, 1.0)
         self.ren.GradientBackgroundOff()
+        self._aplicar_fundo()
         self._montar_cubo()
         self.cena_i: CenaInteracao | None = None
         self.selecionado: int | None = None
@@ -76,7 +94,12 @@ class Vista3DInteracao(Vista3DBloco):
         self.fator, self.un_f, self.un_m = fator, un_f, un_m
         self.redesenhar()
 
+    def _aplicar_fundo(self) -> None:
+        from estructo_ui.tema import CORES
+        self.ren.SetBackground(*(_rgb(CORES.fundo_vista) if _escuro() else (1.0, 1.0, 1.0)))
+
     def redesenhar(self) -> None:
+        self._aplicar_fundo()
         self.ren.RemoveAllViewProps()
         if self.cena_i is not None:
             for a in self._atores_interacao(self.cena_i):
@@ -97,19 +120,26 @@ class Vista3DInteracao(Vista3DBloco):
         # vtkVectorText só tem ASCII: sinais com "+" e "-" (o "−" tipográfico some e inverteria a leitura)
         for face, txt in CUBO_FACES:
             getattr(cubo, f"Set{face}FaceText")(txt)
-        cubo.SetFaceTextScale(0.28)
+        cubo.SetFaceTextScale(0.30)
+        # 14/11 (pedido do Eng. Rodrigo, referência: ViewCube do AutoCAD): cubo cinza claro e fosco, arestas cinza,
+        # letras planas em cinza-escuro (15/11: sem o anel de bússola)
         prop = cubo.GetCubeProperty()
-        prop.SetColor(0.93, 0.94, 0.95)
-        prop.SetAmbient(0.55)
-        prop.SetDiffuse(0.55)
+        prop.SetColor(0.86, 0.87, 0.89)
+        prop.SetAmbient(0.70)
+        prop.SetDiffuse(0.35)
+        prop.SetSpecular(0.0)
         prop.SetEdgeVisibility(True)
-        prop.SetEdgeColor(0.45, 0.48, 0.52)
-        cubo.GetTextEdgesProperty().SetColor(0.45, 0.48, 0.52)
-        for f, c in (("X", COR_MY), ("Y", COR_MX), ("Z", COR_N)):
+        prop.SetEdgeColor(0.45, 0.47, 0.50)
+        prop.SetLineWidth(1.0)
+        cubo.SetTextEdgesVisibility(False)
+        for f in ("X", "Y", "Z"):
             for sinal in ("Plus", "Minus"):
-                getattr(cubo, f"Get{f}{sinal}FaceProperty")().SetColor(*c)
+                fp = getattr(cubo, f"Get{f}{sinal}FaceProperty")()
+                fp.SetColor(0.18, 0.20, 0.23)
+                fp.SetAmbient(1.0)
+                fp.SetDiffuse(0.0)
         self.ren_cubo = vtkRenderer()
-        self.ren_cubo.SetViewport(0.86, 0.80, 1.0, 1.0)
+        self.ren_cubo.SetViewport(0.82, 0.76, 0.99, 0.99)
         self.ren_cubo.SetLayer(1)
         self.ren_cubo.InteractiveOff()
         self.ren_cubo.AddViewProp(cubo)
@@ -123,7 +153,7 @@ class Vista3DInteracao(Vista3DBloco):
         d = pos - foco
         n = float(np.linalg.norm(d)) or 1.0
         c2.SetFocalPoint(0.0, 0.0, 0.0)
-        c2.SetPosition(*(d / n * 3.2))
+        c2.SetPosition(*(d / n * 3.4))
         c2.SetViewUp(*cam.GetViewUp())
         self.ren_cubo.ResetCameraClippingRange()
 
@@ -193,7 +223,11 @@ class Vista3DInteracao(Vista3DBloco):
             t.SetNumberOfSides(lados)
             return ator(t, cor, opacidade)
 
-        def texto(q, s, cor=(0.15, 0.15, 0.15), tamanho=13, fundo=0.75, deslocamento=(0, 0), esquerda=False):
+        escuro = _escuro()
+
+        def texto(q, s, cor=None, tamanho=13, fundo=0.75, deslocamento=(0, 0), esquerda=False):
+            if cor is None:
+                cor = (0.88, 0.90, 0.93) if escuro else (0.15, 0.15, 0.15)
             t = vtkBillboardTextActor3D()
             t.SetInput(s)
             t.SetPosition(*q)
@@ -201,7 +235,8 @@ class Vista3DInteracao(Vista3DBloco):
             tp = t.GetTextProperty()
             tp.SetFontSize(tamanho)
             tp.SetColor(*cor)
-            tp.SetBackgroundColor(1, 1, 1)
+            from estructo_ui.tema import CORES
+            tp.SetBackgroundColor(*(_rgb(CORES.fundo_vista) if escuro else (1, 1, 1)))
             tp.SetBackgroundOpacity(fundo)
             if esquerda:
                 tp.SetJustificationToLeft()
@@ -275,14 +310,14 @@ class Vista3DInteracao(Vista3DBloco):
             if "malha" in self.camadas:              # malha da discretização, como no TQS
                 prop = a.GetProperty()
                 prop.EdgeVisibilityOn()
-                prop.SetEdgeColor(*((1.0, 1.0, 1.0) if envoltoria else (0.55, 0.57, 0.60)))
+                prop.SetEdgeColor(*cor_malha())
                 prop.SetLineWidth(1.0)
             saida.append(a)
         elif "malha" in self.camadas:
             for i in range(0, nth, max(nth // 12, 1)):         # meridianos
-                saida.append(polilinha([p(*malha[i, j]) for j in range(nt)], 0.0035, COR_EIXO, opacidade=0.35))
+                saida.append(polilinha([p(*malha[i, j]) for j in range(nt)], 0.0035, cor_malha(), opacidade=0.6))
             for j in range(0, nt, max(nt // 8, 1)):            # paralelos (planos de ruína com o mesmo t)
-                saida.append(polilinha([p(*malha[i, j]) for i in range(nth)], 0.0035, COR_EIXO, True,
+                saida.append(polilinha([p(*malha[i, j]) for i in range(nth)], 0.0035, cor_malha(), True,
                                        opacidade=0.35))
 
         def corte(origem, normal, cor, opacidade=0.42):

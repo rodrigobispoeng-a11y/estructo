@@ -185,7 +185,7 @@ def _primeira_falha_de_secao(secao, secoes) -> str | None:
 def menor_arranjo(lance, esforcos, rotacao: float, *, metodo: str, bitolas=BITOLAS_PADRAO, cobrimento: float = 0.03,
                   estribo_mm: float = 5.0, dmax_agregado_mm: float = 19.0, emenda_traspasse: bool = True,
                   fator_vertice: float = 1.25, torcao: dict | None = None, gama_n: float = 1.0,
-                  saltos_canto: int = 0, **kw_lance) -> Escolha:
+                  saltos_canto: int = 0, aceita=None, **kw_lance) -> Escolha:
     """Arranjo de menor peso do catálogo que passa no detalhamento (U.10a) e em todas as seções do lance (U.9c).
 
     `lance.secao` dá o concreto e o contorno (retângulo b × h centrado, b em x, lidos da própria seção); as barras
@@ -196,7 +196,9 @@ def menor_arranjo(lance, esforcos, rotacao: float, *, metodo: str, bitolas=BITOL
     torção (`secao_sem_torcao`, 17.7.1.2), e o resultado da Escolha traz esses aproveitamentos.
     `gama_n` (U.10d, 13.2.3; D-300): as seções do lance são a envoltória de duas leituras, verificadas juntas:
     (a) N e Md,tot finais (já com a 2ª ordem) × γn e (b) a 2ª ordem calculada com os esforços de entrada × γn. A
-    leitura (b) governa no N-M-1/r e a (a) na curvatura aproximada; no κ as duas coincidem (CONSERVADOR)."""
+    leitura (b) governa no N-M-1/r e a (a) na curvatura aproximada; no κ as duas coincidem (CONSERVADOR).
+    `aceita` (U.10b2n, uniformização entre lances): função (arranjo) → motivo da recusa ou None; o arranjo recusado
+    por ela nem é verificado."""
     from estructo.pilares.obliqua import METODO_NM1R
     from estructo.pilares.pilar_padrao import ForaDoDominio
     from estructo.pilares.secoes_lance import (
@@ -225,6 +227,9 @@ def menor_arranjo(lance, esforcos, rotacao: float, *, metodo: str, bitolas=BITOL
     nd = max((s.n for s in secoes), default=0.0) if secoes is not None else None
     recusados = []
     for arr in cat:
+        if aceita is not None and (motivo := aceita(arr)) is not None:
+            recusados.append((arr, motivo))
+            continue
         sec, la = com(arr)
         if secoes is None or metodo == METODO_NM1R:
             try:

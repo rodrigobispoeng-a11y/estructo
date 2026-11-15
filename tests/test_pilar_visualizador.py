@@ -142,3 +142,31 @@ def _atores(v3):
         if a.IsA("vtkActor"):
             out.append(a)
     return out
+
+
+def test_malha_da_superficie_e_fundo_seguem_o_tema():
+    """Pedido do Eng. Rodrigo (14/11 16h58): linhas da malha da superfície em cinza médio no tema claro e cinza claro
+    no escuro (antes eram brancas); no escuro o fundo da vista acompanha o tema. O cubo segue o ViewCube do AutoCAD (referência do Eng. Rodrigo): cinza, sem o anel de bússola (15/11)."""
+    from PySide6.QtWidgets import QApplication
+    app = QApplication.instance() or QApplication([])
+    from estructo_ui.pilares.superficie3d import COR_MALHA
+    from estructo_ui.pilares.visualizador import VisualizadorInteracao
+    from estructo_ui.tema import definir_tema
+
+    def sup(v3):
+        return next(a for a in _atores(v3) if a.GetMapper() is not None and a.GetMapper().GetScalarVisibility())
+
+    claro, escuro = COR_MALHA["claro"], COR_MALHA["escuro"]
+    assert 0.4 <= min(claro) and max(claro) <= 0.6 and min(escuro) >= 0.7 and max(escuro) < 0.95
+    try:
+        for tema, cor in (("claro", claro), ("escuro", escuro)):
+            definir_tema(tema)
+            v = VisualizadorInteracao(secao(), [("C1", 800.0, 20.0, 10.0, 34.0, 15.0)], "P1")
+            app.processEvents()
+            v3 = v.vista3d
+            assert sup(v3).GetProperty().GetEdgeColor() == pytest.approx(cor)
+            fundo = v3.ren.GetBackground()
+            assert (sum(fundo) > 2.9) if tema == "claro" else (sum(fundo) < 0.6)
+            assert v3.ren_cubo.GetViewProps().GetNumberOfItems() == 1          # só o cubo (15/11: sem o anel)
+    finally:
+        definir_tema("claro")

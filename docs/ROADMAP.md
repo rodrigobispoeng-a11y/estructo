@@ -546,6 +546,8 @@ Nenhuma tela mostra esforço, deslocamento ou reação antes do ADR do solver (G
 - [x] S.10 Análise modal da grelha (pedido da frente de vigas de 15/11/2026, vibração do 23.3, D-292): `nucleo.modos`
   (K·φ = ω²·M·φ, massa consistente das cargas, m = |Fz|/g), `snapshot.modos_snapshot` e
   `modal.modos_da_combinacao` (massa da combinação frequente, 11.8.3.1); hipóteses na D-365
+  - [x] S.10a Inércia fissurada na vibração (D-365, decisão do Eng. Rodrigo de 15/11/2026): `modal.modos_fissurados`
+    (rigidez de Branson do S.4c na mesma combinação da massa)
 - [x] S.9 Avisos da Análise na Central de avisos e erros (P.13, regra do Eng. Rodrigo de 13/11/2026):
   `analitico.central.avisos_de_analise` converte os diagnósticos do gerador, da checagem e do solver (ANA- + código de
   origem); erro grave só para a consistência do modelo (`GRAVES`, mecanismo), o resto do erro é erro, aviso é aviso;
@@ -767,11 +769,21 @@ dos apps da família como referência de aceite. Só DXF até o ADR da bibliotec
     - [x] P.6c9a Esforços do muro integrado (S.7e, por combinação) no formato do motor do MuroCalc: fuste nas seções
       do motor (envoltória ao longo do muro, interpolada entre as fileiras), ponta e talão nas faces do fuste, as duas
       faces tracionadas; o corte de barras com o M(y) do modelo global; `dimensionar_trecho` com esses esforços
-    - [ ] P.6c9b Dimensionamento do muro integrado pelo modelo global (`dimensionar_muro` com a origem dos esforços,
+    - [x] P.6c9b Dimensionamento do muro integrado pelo modelo global (`dimensionar_muro` com a origem dos esforços,
       envoltória das etapas do S.7g) e a estabilidade do S.7f na janela "Calcular muro" e na Central
-    - [ ] P.6c9c Muro não integrado: as cargas das peças apoiadas (S.7e2, `cargas_no_muro_isolado`) no cálculo isolado
+      - [x] P.6c9b1 `dimensionar_muro(..., esforcos_globais)`: armadura automática e verificações do motor com os
+        esforços do pórtico global e das etapas (`integrado.esforcos_globais_do_muro`, combinações do gerador)
+      - [x] P.6c9b2 Janela "Calcular muro" e Central com o muro integrado: origem dos esforços, estabilidade do S.7f
+        por combinação e o arranjo do global no detalhamento
+    - [x] P.6c9c Muro não integrado: as cargas das peças apoiadas (S.7e2, `cargas_no_muro_isolado`) no cálculo isolado
       (carga no topo do fuste: N, H e M por metro, na estabilidade e no dimensionamento)
+      - [x] P.6c9c1 Cargas por metro no topo do muro isolado, por caso (`fundacoes.muros.cargas_topo`): média para a
+        estabilidade e pico com espraiamento a 45° para a estrutura, com o momento de excentricidade (D-381)
+      - [x] P.6c9c2 Motor: carga no topo do fuste na estabilidade (N e M por grupo, permanente e variável)
+      - [x] P.6c9c3 Motor: carga no topo no fuste e na base (esforços e dimensionamento) e na Central
   - [x] P.6c5 Aplicação Muro no editor, aberta pelo muro escolhido (Armaduras › Editor › Muro), com reconciliação quando
+    - [ ] P.6c9d Fuste do muro não integrado com tração das peças apoiadas no topo (N < 0): flexotração em vez do
+      aviso do P.6c9c3; limitar as combinações por família de carga no topo (2^n casos na base e na σ)
     o modelo muda; ao editar à mão o eixo de um ferro do muro, zerar o `Ferro.comprimento_cm` declarado; avisar no
     muro (ou tirar da escolha) a bitola Ø5, que o desenho recusa; desafogar leques e cotas na zona da base (revisão do P.6c4).
     Depende do P.6c8 (e do P.6c9 no muro integrado): o arranjo do documento é o resultado do dimensionamento (D-270), não um dado do usuário
@@ -965,6 +977,22 @@ dos apps da família como referência de aceite. Só DXF até o ADR da bibliotec
     - [x] P.12c-bloco Calculadora de bloco sobre estacas: arranjos padrão do FundaCalc (`blocos/arranjos.py`), entrada
       por caso (G, Q, vento 0° e 90°) e o visualizador do Q.8a (frente de blocos)
     - [x] P.12c-pilar Calculadora de pilar isolado (U.12e, frente de pilares)
+  - [ ] P.12d Revisão visual das ferramentas isoladas de pilar, bloco e sapata (pedido do Eng. Rodrigo de 14/11/2026,
+    propostas em `design/propostas-ferramentas-isoladas/`): padrão comum (lateral única redimensionável em seções
+    recolhíveis, barra de contexto acima das vistas, camadas recolhíveis, estado real do resultado); só apresentação,
+    sem mudar motor, critério, oráculo nem formato de arquivo
+    - [x] P.12d0 Componentes comuns (`estructo_ui/ferramenta_isolada.py`: seção recolhível, faixa de estado, faixa de
+      aviso, barra de contexto, botão de camadas, cabeçalho com a ação principal) e estilos no tema
+    - [x] P.12d1 Bloco sobre estacas: lateral única (Geometria; Pilar e materiais; Capacidades das estacas; Casos de
+      carga), combinação e métodos numa barra acima das vistas, camadas num menu, estado Atualizado/Desatualizado/
+      Falha, contexto mantido ao recalcular, barra escolhida na tabela destacada no 3D e na planta, rótulos só da
+      barra escolhida (opção); vale também para o bloco do modelo
+    - [x] P.12d2 Pilar: abas Resumo, Seções verificadas, Memória e Interação N-Mx-My na própria janela; entradas em
+      Geometria e materiais, Lance e estabilidade, Esforços de cálculo, Cortantes e torção
+    - [x] P.12d3 Sapata: inspector em abas (Geometria, Pilares, Armaduras, Desenho), desenho com 60–65 % da largura,
+      Salvar como ação principal e prévia × documento salvo
+    - [x] P.12d4 Demais calculadoras no mesmo padrão (pedido de 15/11): sapata (armadura calculada em destaque,
+      estado Atualizado/Desatualizado/Falha), viga, seção oblíqua e viga alavanca; indicador `CartaoIndicador` comum
 - [ ] P.9 Memorial único do edifício (pedido do Eng. Rodrigo de 13/11/2026, PLANEJAMENTO 7.4 [v0.18]): junta os
   memoriais dos apps da família (FundaCalc, FNSvigas, CalcPunc, SapataCalc, MuroCalc, Nokkentved) num só; por padrão,
   resumo das verificações por elemento; detalhado exportável para os elementos escolhidos
@@ -1274,8 +1302,13 @@ Começa com esforços digitados. Dúvidas D-220 a D-239 e D-300 a D-319. Exemplo
     - [x] U.10b2l Pilar circular na calculadora e no modelo: catálogo de n barras (18.4.2.2), método geral, cortante
       e torção no quadrado inscrito (D-305) (`arranjo_poligonal.catalogo_circular`, `calculadora._calcular_circular`;
       2 testes)
-    - [ ] U.10b2 Pilar-parede e arranjos não simétricos; uniformização entre lances e bitolas do escritório (D-228);
-      poligonal e perfil no modelo; circular na tela da calculadora; lance com duas estações intermediárias; cache da lei M-1/r na busca;
+    - [x] U.10b2m Circular e aba da direita da U na tela da calculadora (diâmetro no campo b; espessura e altura da
+      aba da direita, 0 = igual à da esquerda; 2 testes; capturas `u-10b2m-*.png`)
+    - [x] U.10b2n Uniformização entre lances (D-228): regra do Eng. Rodrigo (lance de cima nunca com bitola maior nem
+      mais barras) e os três modos do K39 do TQS com a porcentagem admissível, nos critérios de pilares
+      (`pilares/uniformizacao.py`; filtro de arranjo nas buscas; 7 testes à mão)
+    - [ ] U.10b2 Pilar-parede e arranjos não simétricos;
+      poligonal e perfil no modelo; lance com duas estações intermediárias; cache da lei M-1/r na busca;
       lâminas como no TQS se o CT-D6 mostrar diferença
   - [x] U.10c Cortante e torção (17.4, 17.5), estribos e grampos (18.4.3, 18.2.4)
     - [x] U.10c1 Estribos da 18.4.3, grampos da 18.2.4 e cortante pelo modelo I (17.4.2.2) por direção, com o mínimo
@@ -1290,6 +1323,11 @@ Começa com esforços digitados. Dúvidas D-220 a D-239 e D-300 a D-319. Exemplo
   - [x] U.10d Dimensões mínimas e γn (13.2.3), λ ≤ 200 (`estructo/pilares/dimensoes.py`; envoltória do γn nos
     esforços finais e na entrada da 2ª ordem, D-300; λ > 200 recusado no lance, com γn·Nd; 5 testes)
 - [ ] U.11a Pilar-parede: lâminas automáticas e editáveis (`LaminaPilar`; a geometria automática já existe desde o U.11d1, `pilares/laminas.py`), dispensa da 15.9.2
+  - [x] U.11a1 Dispensa dos efeitos localizados (15.9.2): pilar-parede pela 14.4.2.4, vínculos automáticos das
+    extremidades verticais de cada lâmina, ℓe pela Figura 15.4 (casos A a D), λi e o redutor 0,85; b até a face de fora
+    da lâmina que apoia (CONSERVADOR, D-306) (`estructo/pilares/pilar_parede.py`; 5 testes, um do exemplo 25 do Kimura)
+  - [ ] U.11a2 Vínculos das lâminas editáveis no pilar do modelo (comando de domínio) e na tela, e a dispensa no
+    dimensionamento do modelo e na Central
 - [ ] U.11b Faixas da 15.9.3 (norma aplicada à mão no teste)
 - [ ] U.11c Modelo com malha (consistência com faixas desacopladas e com a casca elástica) e esforços transversais da 18.5 (D-225)
 - [ ] U.11d Pilar-parede discretizado no pórtico, combinado com a frente Análise (D-232)
@@ -1375,6 +1413,9 @@ importados até o G06 (D-282), desenho pelo padrão TQS do app e aceite contra o
 - [x] V.4b2c Vibração (23.3) pela grelha: mínimo entre o Rayleigh na deformada frequente da grelha e o Dunkerley de
   cada vão solto da continuidade (EI pelo trabalho virtual), D-292 aberta (hipótese conservadora sem análise modal); VIG-08 na Central
   (`servico.vibracao`; 7 testes com Rayleigh e Dunkerley à mão)
+- [x] V.4b2d Vibração (23.3) pela análise modal da grelha (S.10, `analitico.modal`, D-365), como pede a norma:
+  1ª frequência do pavimento, fn > 1,2·fcrit e fn ≥ 3 Hz (Emenda 1:2026), com a inércia fissurada de Branson (decisão do
+  Eng. Rodrigo na D-365) (`servico.vibracao_modal`, `vibracao_fissurada`; 5 testes)
 - [x] V.5 Dimensionamento ao longo da viga: seções de cálculo, envoltória decalada (18.3.2.3), redistribuição (14.6.4.3)
   (`estructo/vigas/dimensionamento.py`; 9 testes com estática à mão e Bastos p. 18; D-288 aberta: δ da viga ou
   plastificação no modelo, negativo na face do apoio). Os testes do app que usam o `viga.py` dele passam ao V.6
@@ -1403,9 +1444,15 @@ importados até o G06 (D-282), desenho pelo padrão TQS do app e aceite contra o
 - [x] V.6c3b Armação: espaço do As′, dos porta-estribos e das dobradas de suspensão no arranjo da cobertura, da
   fissuração e no corte (`BarraViga.papel`, `arranjo_misto`, principais nas posições de menor d); As′ até o cobrimento
   no apoio extremo no lugar do porta-estribos (5 testes)
-- [ ] V.6c3c Armação: barras dobradas da cortante junto aos apoios (D47 do VigaCalc, `cortante.barras_dobradas`),
-  opção dos critérios
-- [ ] V.6c4 Armação: furos na viga (13.2.5): dispensa de verificação, avisos e reforço em volta
+- [x] V.6c3c Armação: barras dobradas da cortante junto aos apoios (D47 do VigaCalc, `cortante.barras_dobradas`),
+  opção `ParametrosViga.dobradas` (desligada; vai à tela de critérios na V.9); corte e desenho dos planos na V.7
+- [x] V.6c4a Furos na viga: condições de 13.2.5.1 (com a alínea b da Emenda 1), dispensa da verificação, avisos e
+  VIG-09 na Central para o furo perto da face
+- [x] V.6c4b1 Furos na viga: os que não dispensam, armadura pelo modelo de dois banzos (D67 do VigaCalc), avisos e
+  VIG-10 na Central quando a seção com o furo não resiste
+- [ ] V.6c4b2 Furos na viga: peças do reforço em volta (barras horizontais ancoradas ℓb além das bordas, estribos
+  dos banzos e de suspensão, sem 45°) e a alínea d) de novo contra as barras e camadas da armação (na V.6c4a,
+  estimada com duas camadas de `phi_long`)
 - [ ] V.7 Documento da viga: elevação, barras rebatidas, estribos, cortes, forma do estribo, tabela e resumo; captura
 - [ ] V.8 Aplicação «Viga» no editor, aberta pelo duplo clique na viga não protendida; edição com reverificação,
   reconciliação, Verificar e cadeado (DOC-17, DOC-22), miniatura na árvore (DOC-15)

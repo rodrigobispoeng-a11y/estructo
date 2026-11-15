@@ -28,6 +28,8 @@ class PlantaBloco(QWidget):
         self.sufixo_reacao = ""                   # " (c/ PP)" quando a reação inclui o peso próprio
         self.aproveitamento: dict[str, tuple[float | None, str]] = {}   # id -> (R/adm da envoltória, comb. crítica)
         self.camadas = {"bielas", "tirantes", "nodal", "rotulos", "aproveitamento"}
+        self.destaque: str | None = None          # P.12d1: barra escolhida na tabela (BarraCena.nome)
+        self.rotulos_so_destaque = False
         self.setMinimumSize(320, 260)
 
     def mostrar(self, cena: vb.CenaBloco | None, reacoes: dict[str, float] | None = None,
@@ -99,8 +101,12 @@ class PlantaBloco(QWidget):
             if tipos.get(b.tipo, "bielas") not in self.camadas or abs(b.forca) < 1e-6:
                 continue
             a, d = T(b.a[0], b.a[1]), T(b.b[0], b.b[1])
-            cor = _cor(vb.cor_forca(b.forca, c.fmax), 200 if b.tipo == "biela" else 255)
-            pen = QPen(cor, max(1.0, larg_max * vb.espessura(b.forca, c.fmax)))
+            escolhida = self.destaque is not None and b.nome == self.destaque
+            alfa = 200 if b.tipo == "biela" else 255
+            if self.destaque is not None and not escolhida:
+                alfa = 60                                  # P.12d1: as outras barras esmaecidas
+            cor = _cor(vb.cor_forca(b.forca, c.fmax), alfa)
+            pen = QPen(cor, max(1.0, larg_max * vb.espessura(b.forca, c.fmax)) * (1.6 if escolhida else 1.0))
             pen.setCapStyle(Qt.PenCapStyle.RoundCap)
             if b.tipo == "biela":
                 pen.setStyle(Qt.PenStyle.DashLine)
@@ -110,8 +116,10 @@ class PlantaBloco(QWidget):
                 pintor.drawEllipse(a, 3.5, 3.5)
             else:
                 pintor.drawLine(a, d)
-            if "rotulos" in self.camadas and b.tipo in ("tirante", "superior") and abs(b.forca) >= 0.05 * c.fmax:
-                self._rotulo(pintor, (a + d) / 2, f"{b.forca:.0f}", cor)
+            pelo_criterio = (b.tipo in ("tirante", "superior") and abs(b.forca) >= 0.05 * c.fmax
+                             and not self.rotulos_so_destaque)
+            if "rotulos" in self.camadas and (escolhida or pelo_criterio) and b.tipo != "nodal":
+                self._rotulo(pintor, (a + d) / 2, f"{b.forca:.0f}", _cor(vb.cor_forca(b.forca, c.fmax)))
         for k in c.cilindros:                          # nome e reação da estaca
             centro = T(k.a[0], k.a[1])
             r = k.raio * esc

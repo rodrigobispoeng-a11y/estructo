@@ -262,7 +262,18 @@ Perguntas de produto ainda abertas no PLANEJAMENTO (seção 21): tipo de acesso 
   barras. Uniformização entre lances ainda não feita.
 - U.10b2b (13/11): bitolas mistas no retângulo (cantos maiores) como critério `pilares_bitolas_mistas_saltos`,
   padrão 0 (bitola única) até a decisão do Eng. Rodrigo.
-- Estado: Aberta.
+- Resposta do Eng. Rodrigo (15/11/2026): seguir os critérios do TQS, "Seleção das bitolas" do TQS Pilar
+  (docs.tqs.com.br, id=1050474647; leitura parafraseada no `privado/`), e um critério explícito: o lance de cima
+  nunca com bitola maior nem com mais barras que o lance de baixo.
+- U.10b2n (15/11): `estructo/pilares/uniformizacao.py` com três critérios na categoria Pilares:
+  `pilares_lance_superior_nao_excede` (regra do Eng. Rodrigo, padrão ligado, aplicada por último de cima para baixo,
+  só aumentando a armadura de baixo), `pilares_selecao_bitolas_lances` (os três modos do K39: "Por lance",
+  "Intervalos de suavização", "Intervalo único") e `pilares_porcentagem_admissivel_lances` (p, %). A documentação do
+  TQS não dá os padrões do K39 nem de p: ficaram "Por lance" e 10 % (o exemplo da página usa 10 % e 15 %), a
+  confirmar pelo escritório. A leitura de cada modo (o que a página descreve, sem pseudocódigo) está no cabeçalho do
+  módulo; o número de bitolas e a porcentagem limite entre áreas das bitolas do K39 = 0 viraram "a bitola do lance de
+  baixo quando a área fica até (1 + p) × a mínima".
+- Estado: Respondida (padrões do K39 e de p a confirmar).
 
 ## D-227 — "M1d,mín altera MB" e envoltória mínima com 2ª ordem (caso d respondido, 12/11/2026, U.5)
 

@@ -36,10 +36,14 @@ ESTABILIDADE = (("FS tombamento", "MUR-01", "FS ao tombamento", 2, "", "FS míni
                 ("Tensão na base", "MUR-04", "σmáx na base", 1, " kPa", "σadm, NBR 6122:2022"))
 
 
+ISOLADO, GLOBAL = "cálculo isolado (motor do MuroCalc)", "modelo global (muro integrado ao pórtico)"
+
+
 @dataclass(frozen=True)
 class ResultadoMuro:
     estabilidade: es.ResultadoEstabilidade
     dimensionamento: dm.ResultadoDimensionamento
+    origem: str = ISOLADO              # P.6c9b: de onde vêm os esforços e as reações do solo
 
     @property
     def erro(self) -> str | None:
@@ -51,9 +55,37 @@ class ResultadoMuro:
 
 
 def calcular_muro(projeto, edificio, muro, drenagem_eficaz: bool | None = None) -> ResultadoMuro:
-    """Estabilidade e dimensionamento com a mesma hipótese de drenagem (D-279); erro de dado no resultado."""
-    return ResultadoMuro(es.verificar_muro(edificio, muro, projeto, drenagem_eficaz),
-                         dm.dimensionar_muro(edificio, muro, projeto, drenagem_eficaz))
+    """Estabilidade e dimensionamento com a mesma hipótese de drenagem (D-279); erro de dado no resultado.
+
+    P.6c9b (D-270): o muro integrado (`Muro.integrado`) é calculado pelo modelo global e pelos modelos das etapas
+    (`integrado`): o dimensionamento com os esforços deles e a estabilidade pelas reações do solo (S.7f). A drenagem
+    é a do muro (o modelo global segue o campo); `drenagem_eficaz` diferente dela vira erro do cálculo, sem trocar o
+    modelo em silêncio. Modelo que não se monta ou não resolve: erro do cálculo (MUR-08), sem cair no isolado."""
+    if getattr(muro, "integrado", False):
+        from estructo.fundacoes.muros import integrado as ig
+        if drenagem_eficaz is not None and bool(drenagem_eficaz) != bool(muro.drenagem_eficaz):
+            msg = (f"{muro.nome}: o muro integrado segue a drenagem do muro no modelo global; troque o campo do muro "
+                   "para calcular com outra drenagem")
+            return ResultadoMuro(es.ResultadoEstabilidade(erro=msg), dm.ResultadoDimensionamento(erro=msg), GLOBAL)
+        try:
+            modelos = ig.modelos_do_muro(projeto, edificio, muro)
+            porcomb = ig.esforcos_globais_do_muro(projeto, edificio, muro, modelos)
+            est = ig.estabilidade_integrada(projeto, edificio, muro, modelos)
+        except ig.ErroIntegrado as erro:
+            return ResultadoMuro(es.ResultadoEstabilidade(erro=str(erro)), dm.ResultadoDimensionamento(erro=str(erro)),
+                                 GLOBAL)
+        return ResultadoMuro(est, dm.dimensionar_muro(edificio, muro, projeto, esforcos_globais=porcomb), GLOBAL)
+    # P.6c9c (D-381): as peças apoiadas no topo do muro não integrado (pórtico e lajes) entram no cálculo isolado
+    topo = None
+    if projeto is not None:
+        from estructo.fundacoes.muros import cargas_topo as ctp
+        try:
+            topo = ctp.para_o_motor(ctp.cargas_no_topo(projeto, edificio, muro)) or None
+        except ValueError as erro:
+            msg = f"{muro.nome}: as cargas das peças apoiadas no topo não saem do modelo ({erro})"
+            return ResultadoMuro(es.ResultadoEstabilidade(erro=msg), dm.ResultadoDimensionamento(erro=msg))
+    return ResultadoMuro(es.verificar_muro(edificio, muro, projeto, drenagem_eficaz, topo),
+                         dm.dimensionar_muro(edificio, muro, projeto, drenagem_eficaz, cargas_topo=topo))
 
 
 def calcular_muros(projeto, edificio) -> dict:

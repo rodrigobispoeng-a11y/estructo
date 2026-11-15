@@ -353,7 +353,8 @@ def _fuste(segment, es, checks, avisos):
     As_s, As_f = _as(bar_s), _as(bar_f)
     wk_lim = WK_LIMITE[m['exposure_class']]
     am = []
-    n_balanco = len(fu['combinacoes']['ELU']['amostras']) if fu['combinacoes']['ELU'].get('amostras_2') else None
+    n_balanco = (len(fu['combinacoes']['ELU']['amostras'])
+                 if fu['combinacoes']['ELU'].get('amostras_2') and fu.get('cargas_travado') else None)
     for i_am, (a, f, g) in enumerate(zip(elu, frq, geo)):
         t = g['t']
         gn = gamma_n_balanco(t)
@@ -784,6 +785,34 @@ def _dente(segment, checks, pendencias):
 
 
 # ============================================================================= trecho
+# P.6c9b (Estructo): esforços de fora para todo `dimensionar_trecho` chamado sem `esforcos` dentro do contexto, inclusive
+# os da armadura automática (`armadura_auto_muro`) e do pré-dimensionamento, que chamam sem eles: o muro integrado
+# escolhe e verifica a armadura com os esforços do modelo global. O provedor recebe o trecho (o d muda com o Ø) e
+# devolve os esforços no formato de `esforcos.esforcos_trecho`. O ficha (inteiro único por contexto) entra na chave dos
+# caches de quem guarda resultados entre chamadas.
+import contextlib as _ctx
+import contextvars as _cv
+import itertools as _it
+
+_PROVEDOR = _cv.ContextVar('estructo_esforcos_externos', default=None)
+_FICHAS = _it.count(1)
+
+
+@_ctx.contextmanager
+def esforcos_externos(provedor):
+    tok = _PROVEDOR.set((next(_FICHAS), provedor))
+    try:
+        yield
+    finally:
+        _PROVEDOR.reset(tok)
+
+
+def ficha_esforcos() -> int:
+    """0 fora de `esforcos_externos`; senão, o ficha do contexto (para a chave dos caches)."""
+    p = _PROVEDOR.get()
+    return 0 if p is None else p[0]
+
+
 def dimensionar_trecho(segment, esforcos=None, n=21, subpressao='linear', emenda_fuste=None):
     """Dimensionamento estrutural de um trecho validado (itens 4.6 e 4.7).
     esforcos: de `esforcos.esforcos_trecho(segment, n, subpressao)` (calculado se None).
@@ -797,7 +826,9 @@ def dimensionar_trecho(segment, esforcos=None, n=21, subpressao='linear', emenda
     from estructo.fundacoes.muros.motor import ancoragem as _A          # import local: ancoragem importa este módulo
     from estructo.fundacoes.muros.motor.trecho import exigir_muro
     exigir_muro(segment)          # trecho CORTINA: cálculo próprio (Fase 8, item 8.19)
-    es = esforcos if esforcos is not None else _ES.esforcos_trecho(segment, n, subpressao)
+    prov = _PROVEDOR.get()
+    es = (esforcos if esforcos is not None else prov[1](segment) if prov is not None
+          else _ES.esforcos_trecho(segment, n, subpressao))
     checks, avisos, pendencias = [], list(es.get('avisos', [])), []
     r = segment['reinforcement']
     fu = _fuste(segment, es, checks, avisos)

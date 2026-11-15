@@ -289,6 +289,29 @@ def test_pilar_circular():
         ar.armar_pilar([lance("L1", 0.0, 0.40, "em L")], fck=25.0, cobrimento=0.025, prolongamento_topo=0.80)
 
 
+def test_engarrafamento_no_pilar_circular():
+    """Engarrafamento num pilar circular (D-312, D-314; revisão do U.13e3c1): D = 40 → 35 cm, 6 φ12,5, estribo φ5
+    CA-60 c/15, c = 2,5 cm, C25, 80 cm de prolongamento, inclinação 1:6.
+    - recuo ΔD = 5 cm < 7,5: dobra. Pior caso, círculos tangentes: a barra anda ΔD = 5 cm; encostada na de cima, desvio
+      5 − 1,25 = 3,75 cm; Lv = 6 × 3,75 = 22,5 → 23 cm; inclinado √(23² + 3,75²) = 23,30, 0,30 a mais;
+    - traspasse 50 cm sem a distância; L1: ⌈300,30⌉ + 50 = 351; L2: 300 + 80 = 380;
+    - dobra: 1,227 cm² × 43,48 = 53,35 kN por barra; 6 barras × 3,75/23,30 × 1,5 = 77,3 kN; estribo de 2 ramos
+      17,08 kN → ⌈4,52⌉ = 5, na faixa de ±15 cm há ⌊30/15⌋ = 2 → 3 a mais: L1 com ⌈300/15⌉ + 3 = 23; camadas na rampa
+      ⌊23/15⌋ + 1 + 3 = 5;
+    - estribo de L2: diâmetro externo 30, π × 29,5 = 92,68 + 17,24 + 15 = 124,92 → 125; quantidade como no
+      test_pilar_circular (emenda no pé): 36."""
+    def lance(nome, z0, d):
+        return ar.LanceArmacao(nome, z0, z0 + 3.00, d, d, 6, 12.5, 5.0, 0.15, forma="circular")
+
+    arm = ar.armar_pilar([lance("L1", 0.0, 0.40), lance("L2", 3.0, 0.35)], fck=25.0, cobrimento=0.025,
+                         prolongamento_topo=0.80, engarrafamento_inclinacao=1 / 6)
+    assert [(p.tipo, p.comprimento_cm, p.quantidade, p.lances) for p in arm.posicoes] == [
+        ("estribo", 141, 23, ["L1"]), ("estribo", 125, 36, ["L2"]),
+        ("longitudinal", 351, 6, ["L1"]), ("longitudinal", 380, 6, ["L2"])]
+    assert arm.engarrafamentos == (ar.Engarrafamento("L2", 3.75, 23, 3, 5),)
+    assert arm.emendas[0].comprimento_cm == 50 and not arm.emendas[0].no_lance_de_baixo
+
+
 def test_comprimento_do_grampo_a_mao():
     """Grampo φ5 CA-60 com ganchos de 135° nas duas pontas (mesma regra do estribo acima): reta no eixo = medida
     externa − φ; cada gancho r·tg 67,5° + 50 = 74,14 mm; convenção externas + 2 × 0,5·tg 67,5° = 2,41 cm.

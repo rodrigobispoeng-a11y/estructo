@@ -776,7 +776,8 @@ class CorteSecao:
     h: float                          # cm
     barras: tuple[BarraNoCorte, ...]
     estribo: int | None               # marca do estribo do vão (None: dentro de um apoio sem estribo)
-    pele: int | None                  # marca da armadura de pele
+    pele: int | None                  # marca da armadura de pele (as posições da pele entram com a V.7)
+    avisos: tuple[str, ...] = ()
 
 
 def _ordem_cantos(arr: dt.Arranjo) -> list[int]:
@@ -790,8 +791,8 @@ def _ordem_cantos(arr: dt.Arranjo) -> list[int]:
 def cortes(arm: ArmacaoViga, res: ResultadoViga, par: ParametrosArmacao = ParametrosArmacao()) -> list[CorteSecao]:
     """Um corte em cada seção de cálculo do V.5 (meio dos vãos e apoios), com as barras que passam ali nas posições do
     arranjo real (`detalhamento.arranjar`, o mesmo da cobertura): em cada face, as principais (`mrd_barra > 0`),
-    com as mais longas nos cantos; sem principal na face, as demais (porta-estribos, As′), cada grupo com a sua
-    bitola. Coordenadas em cm a partir do canto inferior esquerdo da alma; y = profundidade na face inferior e
+    com as mais longas nos cantos; sem principal na face, o As′ (o porta-estribos sai, faz o mesmo papel); sem As′,
+    os porta-estribos. Um só arranjo por face, sem barras sobrepostas; o que fica fora vai para os avisos do corte. Coordenadas em cm a partir do canto inferior esquerdo da alma; y = profundidade na face inferior e
     h − profundidade na superior."""
     ent, pv = res.entrada, res.parametros
     bw, h, c = ent.b * CM, ent.h * CM, pv.cobrimento * CM
@@ -799,31 +800,45 @@ def cortes(arm: ArmacaoViga, res: ResultadoViga, par: ParametrosArmacao = Parame
     for k, sf in enumerate(sorted(res.flexao, key=lambda f: f.s)):
         x = sf.s
         pecas: list[BarraNoCorte] = []
+        avisos: list[str] = []
         for face in (INFERIOR, SUPERIOR):
             aqui = [b for b in arm.barras if b.face == face and b.s0 - 1e-6 <= x <= b.s1 + 1e-6]
             principais = [b for b in aqui if b.mrd_barra > 0]
-            grupos = [principais] if principais else [[b] for b in aqui]
-            for grupo in grupos:
-                n = sum(b.qtd for b in grupo)
-                if n < 2:
-                    continue
-                phi = max(b.phi for b in grupo)
-                try:
-                    arr = dt.arranjar(n, phi, bw, c, pv.phi_estribo, par.brita)
-                except dt.ErroDetalhamento:
-                    arm.avisos.append(f"Corte em s = {_n(x)} m: {n} Ø{_b(phi)} {face} não cabem na seção.")
-                    continue
-                donos = [b for b in sorted(grupo, key=lambda b: -(b.s1 - b.s0)) for _ in range(b.qtd)]
-                for idx, dono in zip(_ordem_cantos(arr), donos):
-                    p = arr.barras[idx]
-                    y = p.prof if face == INFERIOR else h - p.prof
-                    pecas.append(BarraNoCorte(arm.marca(dono), round(p.x, 3), round(y, 3), dono.phi))
+            comprimidas = [b for b in aqui if b.mrd_barra <= 0 and b.descricao.startswith("armadura comprimida")]
+            porta = [b for b in aqui if b.mrd_barra <= 0 and b not in comprimidas]
+            # um só arranjo por face: as principais; sem elas, As′ (que faz o papel do porta-estribos, que sai);
+            # sem As′, os porta-estribos
+            if principais:
+                grupo = principais
+                if comprimidas:
+                    avisos.append(f"Corte em s = {_n(x)} m: As′ e barras principais na mesma face ({face}); o As′ "
+                                  "fica fora do corte até a V.6c3 arranjar as bitolas juntas.")
+            else:
+                grupo = comprimidas or porta
+            n = sum(b.qtd for b in grupo)
+            if not grupo:
+                continue
+            if n < 2:
+                avisos.append(f"Corte em s = {_n(x)} m: {n} barra {face} não forma arranjo; fica fora do corte.")
+                continue
+            phi = max(b.phi for b in grupo)
+            try:
+                arr = dt.arranjar(n, phi, bw, c, pv.phi_estribo, par.brita)
+            except dt.ErroDetalhamento:
+                avisos.append(f"Corte em s = {_n(x)} m: {n} Ø{_b(phi)} {face} não cabem na seção.")
+                continue
+            donos = [b for b in sorted(grupo, key=lambda b: -(b.s1 - b.s0)) for _ in range(b.qtd)]
+            for idx, dono in zip(_ordem_cantos(arr), donos):
+                p = arr.barras[idx]
+                y = p.prof if face == INFERIOR else h - p.prof
+                pecas.append(BarraNoCorte(arm.marca(dono), round(p.x, 3), round(y, 3), dono.phi))
         est = next((e for e in arm.estribos if not e.suspensao and e.s0 - 1e-6 <= x <= e.s1 + 1e-6), None)
         pele = next((b for b in arm.barras if b.face == PELE), None)
         letra = chr(ord("A") + k % 26) * (1 + k // 26)
         saida.append(CorteSecao(f"{letra}-{letra}", sf.rotulo, x, bw, h,
                                 tuple(sorted(pecas, key=lambda q: (q.y, q.x))),
-                                arm.marca(est) if est else None, arm.marca(pele) if pele else None))
+                                arm.marca(est) if est else None, arm.marca(pele) if pele else None,
+                                tuple(avisos)))
     return saida
 
 

@@ -31,13 +31,36 @@ def test_corte_no_meio_da_biapoiada():
     assert (corte.bw, corte.h) == (20.0, 50.0)
 
 
+def _xs(n: int) -> list[float]:
+    """x (cm) de n φ12,5 numa camada: 3,625 + j·(14 − 1,25)/(n − 1)."""
+    return [3.625 + j * (14 - 1.25) / (n - 1) for j in range(n)]
+
+
 def test_cortes_da_continua_em_ordem_e_com_o_negativo_em_cima():
     res = dm.dimensionar_viga(_viga([0.0, 5.0, 10.0]), EsforcoViga("V1", DIGITADO, (_dois_vaos(24.0, 5.0),)), _par())
     arm = am.armar_viga(res)
     cs = am.cortes(arm, res)
     assert [c.rotulo for c in cs] == ["A-A", "B-B", "C-C"]
     assert [c.secao for c in cs] == ["Vão 1", "Apoio P2", "Vão 2"]
-    meio = cs[1]
-    n_sup = am._n_barras(arm.barras, am.SUPERIOR, meio.s)
-    assert sum(1 for b in meio.barras if b.y > 25) == n_sup >= 2
-    assert all(b.y == pytest.approx(50 - 3.625) for b in meio.barras if b.y > 25 and n_sup <= 4)
+    topo = [b for b in cs[1].barras if b.y > 25]
+    n = len(topo)
+    assert 2 <= n <= 4                                       # uma camada: as posições à mão valem
+    assert [b.x for b in topo] == pytest.approx(_xs(n)) and all(b.y == pytest.approx(50 - 3.625) for b in topo)
+    assert all(not c.avisos for c in cs)
+
+
+def test_armadura_dupla_as_linha_no_lugar_do_porta_estribos():
+    """q = 80 kN/m na biapoiada 20×50: Md = 250 kN·m pede As′. No meio do vão, o As′ φ12,5 ocupa os cantos de cima
+    (x = 3,625 e 16,375 cm com 2 barras; y = 50 − 3,625) e o porta-estribos φ10 sai: nenhuma barra sobreposta."""
+    res = dm.dimensionar_viga(_viga([0.0, 5.0]), EsforcoViga("V1", DIGITADO, (_biapoiada(80.0, 5.0),)), _par())
+    arm = am.armar_viga(res)
+    [linha] = [b for b in arm.barras if b.descricao.startswith("armadura comprimida")]
+    [porta] = [b for b in arm.barras if b.descricao.startswith("porta-estribos")]
+    [corte] = am.cortes(arm, res)
+    topo = [b for b in corte.barras if b.y > 25]
+    assert {b.marca for b in topo} == {arm.marca(linha)} and arm.marca(porta) not in {b.marca for b in topo}
+    assert len(topo) == linha.qtd and linha.qtd <= 4
+    assert [b.x for b in topo] == pytest.approx(_xs(linha.qtd))
+    assert all(b.y == pytest.approx(50 - 3.625) for b in topo)
+    pares = [(a, b) for i, a in enumerate(corte.barras) for b in corte.barras[i + 1:]]
+    assert all(((a.x - b.x) ** 2 + (a.y - b.y) ** 2) ** 0.5 >= (a.phi + b.phi) / 20 for a, b in pares)

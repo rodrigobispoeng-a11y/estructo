@@ -134,3 +134,14 @@ def test_comando_na_janela_desfaz_e_marca_na_pasta(janela, modelo):
     assert item.text(1) == "⚠" and "não foi sobrescrito" in item.toolTip(1)
     janela.pilha_desfazer.undo()                                         # o desfazer tira a marca
     assert not b.desatualizado
+
+
+def test_salvar_biblioteca_com_erro_avisa_sem_quebrar(janela, modelo, tmp_path, monkeypatch):
+    """Achado ao revisar a barra de estado: a falha ao gravar a biblioteca dava NameError (`silencioso`)."""
+    from PySide6.QtWidgets import QMessageBox
+    p, _e = modelo
+    janela.definir_projeto(p)
+    avisos = []
+    monkeypatch.setattr(QMessageBox, "critical", lambda *a, **k: avisos.append(a[2]))
+    assert janela.salvar_biblioteca(str(tmp_path / "nao_existe" / "x.estrbib")) is False
+    assert avisos

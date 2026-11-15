@@ -5491,7 +5491,7 @@ class JanelaPrincipal(QMainWindow):
 
     def perguntar_tipos_detalhar(self) -> tuple | None:
         """P.15a: quais elementos detalhar (todos marcados); None = cancelou."""
-        from PySide6.QtWidgets import QCheckBox, QDialog, QDialogButtonBox, QLabel, QVBoxLayout
+        from PySide6.QtWidgets import QDialogButtonBox
 
         from estructo.aplicacoes import detalhar as dtl
         caixa = QDialog(self)
@@ -5996,11 +5996,8 @@ class JanelaPrincipal(QMainWindow):
         nome = Path(caminho).name.removesuffix(biblioteca.EXTENSAO)
         try:
             biblioteca.salvar(biblioteca.do_projeto(self.projeto, nome), caminho)
-        except (OSError, ValueError) as erro:
-            if silencioso:                     # J.23: o salvamento automático não abre caixa no meio do trabalho
-                self.statusBar().showMessage(f"Salvamento automático falhou: {caminho} ({erro})", 10000)
-            else:
-                QMessageBox.critical(self, "Não foi possível salvar", f"{caminho}\n\n{erro}")
+        except (OSError, ValueError) as erro:      # P.15a: o `silencioso` do salvamento automático não existe aqui
+            QMessageBox.critical(self, "Não foi possível salvar", f"{caminho}\n\n{erro}")
             return False
         self.statusBar().showMessage(f"Biblioteca salva: {caminho}", 5000)
         return True

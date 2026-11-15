@@ -142,3 +142,29 @@ def test_reabrir_o_3d_nao_duplica_a_verificacao(qtbot, monkeypatch):
     j.aceitar()
     assert len(chamadas) == 1
     j.close()
+
+
+def test_documento_de_sapata_liga_pela_marca_e_nao_aceita(qtbot):
+    from estructo.aplicacoes import sapata as sap
+    from estructo.aplicacoes import sapata_desenho as sd
+    from estructo_ui.folha.editor_documento import JanelaDocumentoProjeto
+    # no modo SapataCalc a perna da N2 arredondada para cima dá o C3 grave na lista (D-382)
+    d = sap.SapataDados(nome="S1", B=2.0, L=3.0, h=0.6, cobrimento=0.05, aco="50A", compativel_sapatacalc=True,
+                        malhas={"inferior_x": sap.Malha(12.5, 23, (3.00 - 0.10 - 0.0125) / 22),
+                                "inferior_y": sap.Malha(12.5, 15, (2.00 - 0.10 - 0.0125) / 14)},
+                        pilares=[("P1", [(-0.2, -0.2), (0.2, -0.2), (0.2, 0.2), (-0.2, 0.2)])])
+    ed = JanelaDocumentoProjeto(sd.novo(d))
+    qtbot.addWidget(ed)
+    j = ed.abrir_3d()
+    n2 = [o.id for o in ed.vista.doc.objetos if o.ferro is not None and o.ferro.marca == 2]
+    ed.vista.selecionar(n2[:1])
+    assert j.vista.cena.selecao == frozenset(f"N2#{k}" for k in range(1, 16))
+    j._clicado("N1#3", False)
+    assert set(ed.vista.selecionados) == {o.id for o in ed.vista.doc.objetos
+                                          if o.ferro is not None and o.ferro.marca == 1}
+    assert j.lista.count() >= 1 and not j.botao_aceitar.isEnabled() and "aplicação" in j.botao_aceitar.toolTip()
+    # os alertas leves ficam fora até pedir
+    n = j.lista.count()
+    j.mostrar_leves.setChecked(True)
+    assert j.lista.count() > n
+    j.close()

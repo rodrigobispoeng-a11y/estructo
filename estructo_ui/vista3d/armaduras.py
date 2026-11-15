@@ -11,8 +11,10 @@ a proposta vai como comando do documento (desfazer do editor) e o editor recarre
 """
 from __future__ import annotations
 
+from dataclasses import replace
+
 from PySide6.QtCore import Qt, Signal
-from PySide6.QtWidgets import (QComboBox, QHBoxLayout, QLabel, QListWidget, QListWidgetItem, QPushButton, QSplitter,
+from PySide6.QtWidgets import (QCheckBox, QComboBox, QHBoxLayout, QLabel, QListWidget, QListWidgetItem, QPushButton, QSplitter,
                                QVBoxLayout, QWidget)
 
 from estructo.colisao import cena as cn
@@ -35,12 +37,13 @@ class JanelaArmaduras3D(QWidget):
     barrasSelecionadas = Signal(list)       # IDs das barras escolhidas no 3D
     sessaoMudou = Signal()                  # aceitar, recusar ou desfazer
 
-    def __init__(self, barras, hospedeiros=(), titulo: str = "", aplicar=None, parent=None) -> None:
+    def __init__(self, barras, hospedeiros=(), titulo: str = "", aplicar=None, parent=None, contatos=()) -> None:
         super().__init__(parent, Qt.WindowType.Window)
         self.setObjectName("janelaArmaduras3d")
         self.setWindowTitle(f"Estructo • Ferros em 3D{' • ' + titulo if titulo else ''}")
         self._aplicar = aplicar
-        self.sessao = pr.SessaoColisao(list(barras), list(hospedeiros))
+        self.motivo_sem_aceitar = ""          # P.4e3a: desenho de aplicação, corrigido nos dados dela
+        self.sessao = pr.SessaoColisao(list(barras), list(hospedeiros), tuple(contatos))
         linha = QHBoxLayout(self)
         linha.setContentsMargins(0, 0, 0, 0)
         divisor = QSplitter(Qt.Orientation.Horizontal, self)
@@ -68,6 +71,13 @@ class JanelaArmaduras3D(QWidget):
         self.filtro_elemento.setObjectName("filtroElementoColisao")
         self.filtro_elemento.currentIndexChanged.connect(self._preencher)
         coluna.addWidget(self.filtro_elemento)
+        # D-382: o alerta leve do cobrimento pelo envolvente sai em toda barra no cobrimento nominal exato; fica na
+        # sessão, mas a lista e o 3D só o mostram a pedido
+        self.mostrar_leves = QCheckBox("Mostrar alertas leves")
+        self.mostrar_leves.setObjectName("mostrarLevesColisao")
+        self.mostrar_leves.setToolTip("Alertas de severidade leve (cobrimento pelo diâmetro envolvente, concretagem)")
+        self.mostrar_leves.toggled.connect(lambda _l: self._carregar())
+        coluna.addWidget(self.mostrar_leves)
         self.lista = QListWidget()
         self.lista.setObjectName("listaColisoes")
         self.lista.setWordWrap(True)
@@ -109,9 +119,17 @@ class JanelaArmaduras3D(QWidget):
         self.resize(1240, 780)
 
     # --- conteúdo --------------------------------------------------------------------------------------------------
+    def _mostra(self, item) -> bool:
+        return self.mostrar_leves.isChecked() or getattr(item, "severidade", "grave") != "leve"
+
     def _carregar(self, enquadrar: bool = False) -> None:
         pend = self.sessao.pendentes()
-        self.vista.cena.carregar_solidos(cn.solidos(self.sessao.barras, self.sessao.hospedeiros, pend))
+        marcados = [(k, i) for k, (i, _p) in enumerate(pend) if self._mostra(i)]
+        solidos = cn.solidos(self.sessao.barras, self.sessao.hospedeiros)
+        for k, item in marcados:                     # o marcador guarda o índice em pendentes()
+            m = cn.solidos((), (), [item])[0]
+            solidos.append(replace(m, id=f"{cn.PREFIXO_COLISAO}{k}", elemento_id=f"{cn.PREFIXO_COLISAO}{k}"))
+        self.vista.cena.carregar_solidos(solidos)
         elementos = sorted({b.elemento for b in self.sessao.barras if b.elemento})
         atual = self.filtro_elemento.currentData()
         self.filtro_elemento.blockSignals(True)
@@ -129,18 +147,19 @@ class JanelaArmaduras3D(QWidget):
         else:
             self.vista.desenhar()
 
-    def recarregar(self, barras, hospedeiros=None) -> None:
+    def recarregar(self, barras, hospedeiros=None, contatos=None) -> None:
         """Barras novas (o documento mudou): verifica de novo; os recusados continuam recusados."""
         recusados = set(self.sessao.recusados)
         hosp = self.sessao.hospedeiros if hospedeiros is None else list(hospedeiros)
-        self.sessao = pr.SessaoColisao(list(barras), hosp, recusados=recusados)
+        cont = self.sessao.contatos if contatos is None else tuple(contatos)
+        self.sessao = pr.SessaoColisao(list(barras), hosp, cont, recusados=recusados)
         self._carregar()
 
     def _preencher(self) -> None:
         classe, elemento = self.filtro_classe.currentData() or None, self.filtro_elemento.currentData() or None
         todos = self.sessao.pendentes()
         filtrados = {id(i) for i, _p in self.sessao.pendentes(classe, elemento)}
-        self._visiveis = [k for k, (i, _p) in enumerate(todos) if id(i) in filtrados]
+        self._visiveis = [k for k, (i, _p) in enumerate(todos) if id(i) in filtrados and self._mostra(i)]
         self.lista.blockSignals(True)
         self.lista.clear()
         for k in self._visiveis:
@@ -148,7 +167,10 @@ class JanelaArmaduras3D(QWidget):
         self.lista.blockSignals(False)
         vazio = not self._visiveis
         if vazio:
-            self.proposta.setText("Nenhum aviso de colisão." if not todos else "Nenhum aviso neste filtro.")
+            leves = sum(1 for i, _p in todos if not self._mostra(i))
+            self.proposta.setText("Nenhum aviso de colisão." if not todos else
+                                  f"Nenhum aviso neste filtro ({leves} alerta(s) leve(s) oculto(s))." if leves else
+                                  "Nenhum aviso neste filtro.")
         for b in (self.botao_ir, self.botao_aceitar, self.botao_recusar):
             b.setEnabled(not vazio)
         self.botao_desfazer.setEnabled(bool(self.sessao.historico))
@@ -165,7 +187,9 @@ class JanelaArmaduras3D(QWidget):
             return
         item, prop = self.sessao.pendentes()[self._visiveis[linha]]
         self.proposta.setText(f"Proposta: {prop.descricao}")
-        self.botao_aceitar.setEnabled(bool(prop.mudancas))
+        self.botao_aceitar.setEnabled(bool(prop.mudancas) and not self.motivo_sem_aceitar)
+        self.botao_aceitar.setToolTip(self.motivo_sem_aceitar or "Aplica a proposta como comando (com desfazer) e "
+                                                                  "verifica de novo")
 
     # --- ações -----------------------------------------------------------------------------------------------------
     def ir_para_colisao(self) -> None:

@@ -575,7 +575,8 @@ class JanelaSapata(QDialog):
                               pilares=[(nome, contorno) for nome, contorno, _f in self._pilares()],
                               faixas={nome: f for nome, _c, f in self._pilares() if f is not None},
                               folga=self.folga.value() / 100 if trap else None,
-                              estribos=self._gravado().estribos if self._gravado() else None)
+                              estribos=self._gravado().estribos if self._gravado() else None,
+                              compativel_sapatacalc=bool(self._gravado() and self._gravado().compativel_sapatacalc))
 
     def aplicar(self, *_args) -> bool:
         """Refaz o documento com os dados dos campos (comando com desfazer). Igual ao que já está: nada muda."""

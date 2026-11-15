@@ -60,6 +60,75 @@ def _contato_esperado(a: b3.Barra3D, b: b3.Barra3D, contatos: set) -> bool:
     return {a.papel, b.papel} == {"estribo", "longitudinal"} or frozenset((a.id, b.id)) in contatos
 
 
+def _ponta_plana_livre(barra, cap, p, q, outra, r_outra: float, r_propria: float) -> bool:
+    """D-382: a ponta da barra aberta é plana (corte), não a calota da cápsula. Quando o ponto mais perto `p` é a
+    ponta livre da barra e a outra barra passa de frente para o disco da ponta (eixo dela perpendicular ao da ponta,
+    além do plano da ponta), a distância do eixo da outra ao disco é √(max(0, ρ − r)² + h²), h axial e ρ radial: só
+    há interpenetração se ela for menor que o raio da outra. Fora desse caso fica a cápsula (conservadora)."""
+    if barra.fechada:
+        return False
+    ini, fim = tuple(map(float, barra.pontos[0])), tuple(map(float, barra.pontos[-1]))
+    if math.dist(p, ini) <= 1e-9:
+        dentro = cap.b if math.dist(cap.a, ini) <= 1e-9 else cap.a
+    elif math.dist(p, fim) <= 1e-9:
+        dentro = cap.a if math.dist(cap.b, fim) <= 1e-9 else cap.b
+    else:
+        return False
+    eixo = [p[k] - dentro[k] for k in range(3)]
+    n = math.sqrt(sum(x * x for x in eixo))
+    if n <= TOL:
+        return False
+    u = [x / n for x in eixo]
+    sep = [q[k] - p[k] for k in range(3)]
+    h = sum(sep[k] * u[k] for k in range(3))
+    rho = math.sqrt(max(0.0, sum(x * x for x in sep) - h * h))
+    if h <= 0.0:
+        return False
+    # a outra barra precisa cruzar de frente: o eixo dela (pela cápsula mais perto) perpendicular ao da ponta
+    v = [outra.b[k] - outra.a[k] for k in range(3)]
+    nv = math.sqrt(sum(x * x for x in v))
+    if nv > TOL and abs(sum(v[k] * u[k] for k in range(3))) / nv > 1e-6:
+        return False
+    # o eixo da outra é uma reta paralela ao plano da ponta, a h dele, com o pé `q` a ρ do centro: a distância ao
+    # disco é √(max(0, ρ − r)² + h²)
+    return math.hypot(max(0.0, rho - r_propria), h) >= r_outra - TOL
+
+
+def _dist_arco_segmento(arco, a, b) -> float:
+    """Menor distância entre o eixo do arco e o segmento a–b: amostras com flecha ≤ 0,01 mm e refino por seção
+    áurea entre as vizinhas da melhor."""
+    passo = 2.0 * math.acos(1.0 - 1e-5 / arco.raio) if arco.raio > 1e-5 else math.pi
+    n = max(2, math.ceil(arco.angulo / passo))
+
+    def f(fi):
+        q = arco.ponto(fi)
+        return dist.segmentos(q, q, a, b)[0]
+    vals = [f(arco.angulo * i / n) for i in range(n + 1)]
+    i = min(range(n + 1), key=vals.__getitem__)
+    lo, hi = arco.angulo * max(i - 1, 0) / n, arco.angulo * min(i + 1, n) / n
+    g = (math.sqrt(5.0) - 1.0) / 2.0
+    for _ in range(60):
+        m1, m2 = hi - g * (hi - lo), lo + g * (hi - lo)
+        if f(m1) <= f(m2):
+            hi = m2
+        else:
+            lo = m1
+    return min(vals[i], f((lo + hi) / 2.0))
+
+
+def _arco_livre(a, ci, cj, b, contatos) -> bool:
+    """P.4e3b: a corda da dobra fica do lado de dentro do arco e soma a flecha ao raio (conservador): a barra assentada
+    na dobra do estribo (barra de canto) dava C1 falso. Quando uma das cápsulas é corda de arco e a outra é reta,
+    mede a distância exata do arco ao segmento, com os raios sem a flecha."""
+    ta, tb = b3.curva(a)[ci.trecho], b3.curva(b)[cj.trecho]
+    if isinstance(ta, b3.Arco) == isinstance(tb, b3.Arco):
+        return False
+    arco, seg = (ta, cj) if isinstance(ta, b3.Arco) else (tb, ci)
+    nominal = _contato_esperado(a, b, contatos)
+    lim = (a.diametro(not nominal) + b.diametro(not nominal)) / 2000.0
+    return _dist_arco_segmento(arco, seg.a, seg.b) >= lim - TOL
+
+
 def interpenetracoes(barras, contatos=(), erro_corda: float = b3.ERRO_CORDA) -> list[Ocorrencia]:
     """C1 entre as barras dadas. `contatos`: pares de ids declarados em contato (emenda, feixe)."""
     por_id = {b.id: b for b in barras}
@@ -84,6 +153,10 @@ def interpenetracoes(barras, contatos=(), erro_corda: float = b3.ERRO_CORDA) -> 
         d, p, q = dist.segmentos(ci.a, ci.b, cj.a, cj.b)
         limite = ri + rj
         if d >= limite - TOL:
+            continue
+        if _ponta_plana_livre(a, ci, p, q, cj, rj, ri) or _ponta_plana_livre(b, cj, q, p, ci, ri, rj):
+            continue
+        if _arco_livre(a, ci, cj, b, contatos=pares_contato):
             continue
         chave = tuple(sorted((a.id, b.id)))
         folga = d - limite
@@ -133,6 +206,30 @@ def fora_do_concreto(barras, hospedeiros, erro_corda: float = b3.ERRO_CORDA) -> 
     return saida
 
 
+def _na_aresta(pf, ps, normal, d) -> bool:
+    """O ponto mais perto da face não está na direção da normal (caiu numa aresta)."""
+    v = [pf[k] - ps[k] for k in range(3)]
+    return abs(abs(sum(v[k] * normal[k] for k in range(3))) - d) > 1e-6 * max(d, 1e-3)
+
+
+def _ponta_a_arestas(ps, u, r, borda, alcance, n: int = 128) -> float:
+    """Menor distância da borda do disco da ponta (centro ps, eixo u, raio r) às arestas da borda da face que
+    estão a até `alcance` da ponta (amostrada em n pontos: erro ≤ r·(1 − cos π/n))."""
+    a = (1.0, 0.0, 0.0) if abs(u[0]) < 0.9 else (0.0, 1.0, 0.0)
+    e1 = (u[1] * a[2] - u[2] * a[1], u[2] * a[0] - u[0] * a[2], u[0] * a[1] - u[1] * a[0])
+    m = math.sqrt(sum(x * x for x in e1))
+    e1 = tuple(x / m for x in e1)
+    e2 = (u[1] * e1[2] - u[2] * e1[1], u[2] * e1[0] - u[0] * e1[2], u[0] * e1[1] - u[1] * e1[0])
+    perto = [(p, q) for p, q in borda if dist.segmentos(ps, ps, p, q)[0] <= alcance]
+    melhor = math.inf
+    for i in range(n):
+        t = 2.0 * math.pi * i / n
+        x = tuple(ps[k] + r * (math.cos(t) * e1[k] + math.sin(t) * e2[k]) for k in range(3))
+        for p, q in perto:
+            melhor = min(melhor, dist.segmentos(x, x, p, q)[0])
+    return melhor
+
+
 def cobrimentos(barras, hospedeiros, erro_corda: float = b3.ERRO_CORDA) -> list[Ocorrencia]:
     """C3: cobrimento (face externa do concreto à superfície da barra) abaixo do nominal do hospedeiro.
     Com o diâmetro nominal: grave. Só com o envolvente: leve (alerta, PLANEJAMENTO 12.2). Uma por barra e hospedeiro,
@@ -150,7 +247,13 @@ def cobrimentos(barras, hospedeiros, erro_corda: float = b3.ERRO_CORDA) -> list[
     saida = []
     for b in barras:
         extra = (b.diametro(True) - b.bitola) / 2000.0
-        menor: dict = {}                                     # id do hospedeiro → (cobrimento nominal, a, z)
+        menor: dict = {}                     # id do hospedeiro → (cobrimento nominal, ponto, sentido)
+        envm: dict = {}                      # o mesmo com o diâmetro envolvente (as nervuras só na lateral)
+        # P.4e3: a ponta da barra aberta é plana (corte da barra), não a calota da cápsula: perto dela, o cilindro de
+        # eixo u chega à face de normal n a d − r·√(1 − (u·n)²) (d − r na lateral, d na face do topo da barra)
+        pontas = () if b.fechada else (tuple(map(float, b.pontos[0])), tuple(map(float, b.pontos[-1])))
+        trechos = b3.curva(b)
+        exato: dict = {}                                     # (trecho, face) → cobrimento exato da dobra ou None
         for c in b3.capsulas(b, erro_corda, envolvente=False):
             for h in hospedeiros:
                 for t0, t1 in h.intervalos_dentro(c.a, c.b):
@@ -162,27 +265,106 @@ def cobrimentos(barras, hospedeiros, erro_corda: float = b3.ERRO_CORDA) -> list[
                     for f, borda, cx in todas:
                         if any(cx[k] > hi[k] or cx[k + 3] < lo[k] for k in range(3)):
                             continue
+                        t = trechos[c.trecho]
+                        fator = 1.0                  # parte do raio que conta para a face (1 na lateral)
+                        if isinstance(t, b3.Arco):
+                            chave = (c.trecho, id(f))
+                            if chave not in exato:
+                                exato[chave] = _cobrimento_do_arco(t, f, b.bitola / 2000.0, borda)
+                            if exato[chave] is not None:
+                                cob, ps = exato[chave]
+                                _guardar(menor, envm, h.id, cob, cob - extra, ps, tuple(-x for x in f.normal))
+                                continue
                         d, pf, ps = f.mais_proximo(a, z, borda)
                         if pf is None:
                             continue
-                        cob = d - c.raio
-                        if h.id not in menor or cob < menor[h.id][0]:
-                            sentido = _sentido(pf, ps) if d > 1e-9 else tuple(-x for x in f.normal)
-                            menor[h.id] = (cob, ps, sentido)
+                        na_ponta = any(math.dist(ps, q) <= 1e-9 for q in pontas)
+                        if na_ponta:
+                            u = _eixo(c)
+                            un = abs(sum(u[k] * f.normal[k] for k in range(3)))
+                            fator = math.sqrt(max(0.0, 1.0 - un * un))
+                        cob = d - c.raio * fator
+                        if na_ponta and d > 1e-9 and _na_aresta(pf, ps, f.normal, d):
+                            # P.4e3b: o mais perto da ponta plana é uma aresta da face (canto reentrante entre dois
+                            # hospedeiros): a distância é a da borda do disco da ponta às arestas
+                            cob = max(cob, _ponta_a_arestas(ps, _eixo(c), c.raio, borda, d + c.raio))
+                        sentido = _sentido(pf, ps) if d > 1e-9 else tuple(-x for x in f.normal)
+                        _guardar(menor, envm, h.id, cob, cob - extra * fator, ps, sentido)
         for h in hospedeiros:
             if h.id not in menor:
                 continue
             cob, ponto, sentido = menor[h.id]
             if cob < h.cobrimento - TOL:
                 sev, valor, nota = "grave", cob, "."
-            elif cob - extra < h.cobrimento - TOL:
-                sev, valor, nota = "leve", cob - extra, " (com o diâmetro envolvente)."
+            elif envm[h.id][0] < h.cobrimento - TOL:
+                (valor, ponto, sentido), sev, nota = envm[h.id], "leve", " (com o diâmetro envolvente)."
             else:
                 continue
             saida.append(Ocorrencia("C3", sev, (b.id, h.id), ponto, valor, h.cobrimento,
                                     f"{b.id} em {h.id}: cobrimento {valor * 1000:.1f} mm < "
                                     f"{h.cobrimento * 1000:.0f} mm{nota}", b.id, sentido))
     return saida
+
+
+def _guardar(menor: dict, envm: dict, chave, cob: float, cob_env: float, ponto, sentido) -> None:
+    if chave not in menor or cob < menor[chave][0]:
+        menor[chave] = (cob, ponto, sentido)
+    if chave not in envm or cob_env < envm[chave][0]:
+        envm[chave] = (cob_env, ponto, sentido)
+
+
+def _cobrimento_do_arco(arco: b3.Arco, f, raio: float, borda=None):
+    """(cobrimento exato, ponto) da dobra à face, sem a flecha das cordas: no plano da face, a distância da dobra
+    p(φ) = C + R(cos φ·e1 + sen φ·e2), φ ∈ [0; θ], é −(n·(p − O)); o máximo de A cos φ + B sen φ (A = R n·e1,
+    B = R n·e2) fica em φ* = atan2(B, A), se cair no arco, senão numa ponta. Vale quando o pé do ponto mais perto cai
+    na região externa da face e o arco está do lado de dentro. Senão, com a `borda`, a distância de pontos do arco
+    à região, com passo de flecha ≤ 0,01 mm e o mínimo refinado entre as amostras vizinhas; sem ela, None (fica a
+    cadeia de cordas)."""
+    n = f.normal
+    A = arco.raio * sum(n[k] * arco.e1[k] for k in range(3))
+    B = arco.raio * sum(n[k] * arco.e2[k] for k in range(3))
+    candidatos = [0.0, arco.angulo]
+    fi = math.atan2(B, A) % (2 * math.pi)
+    if fi <= arco.angulo:
+        candidatos.append(fi)
+    fi = max(candidatos, key=lambda x: A * math.cos(x) + B * math.sin(x))
+    p = arco.ponto(fi)
+    h = sum(n[k] * (p[k] - f.origem[k]) for k in range(3))
+    if h <= 0 and f.em_r(f.para_2d(p)):
+        return -h - raio, p
+    if borda is None:
+        return None
+    # P.4e3b: o pé fora de R (a dobra no plano de um furo, na junta de dois hospedeiros, ou o mais perto numa aresta):
+    # distância de pontos do eixo do arco à região externa, com passo de flecha ≤ 0,01 mm (sem a flecha das cordas)
+    passo = 2.0 * math.acos(1.0 - 1e-5 / arco.raio) if arco.raio > 1e-5 else math.pi
+    n = max(2, math.ceil(arco.angulo / passo))
+    melhor = None
+    for i in range(n + 1):
+        q = arco.ponto(arco.angulo * i / n)
+        if sum(f.normal[k] * (q[k] - f.origem[k]) for k in range(3)) > 1e-9 and f.em_r(f.para_2d(q)):
+            return None                                    # do lado de fora da face: fica a cadeia de cordas
+        dq = f.distancia(q, q, borda)
+        if melhor is None or dq < melhor[0]:
+            melhor = (dq, q, i)
+    if melhor is None or not math.isfinite(melhor[0]):
+        return None
+    # refina entre as amostras vizinhas (seção áurea); sem o refino, desconta o erro do passo
+    lo, hi = arco.angulo * max(melhor[2] - 1, 0) / n, arco.angulo * min(melhor[2] + 1, n) / n
+    g = (math.sqrt(5.0) - 1.0) / 2.0
+
+    def dist_em(fi):
+        q = arco.ponto(fi)
+        return f.distancia(q, q, borda), q
+    for _ in range(60):
+        m1, m2 = hi - g * (hi - lo), lo + g * (hi - lo)
+        if dist_em(m1)[0] <= dist_em(m2)[0]:
+            hi = m2
+        else:
+            lo = m1
+    d_ref, q_ref = dist_em((lo + hi) / 2.0)
+    if d_ref < melhor[0]:
+        melhor = (d_ref, q_ref, melhor[2])
+    return melhor[0] - raio, melhor[1]
 
 
 def espacamento_minimo(bitola_mm: float, vertical: bool, dmax_mm: float = DMAX_PADRAO) -> float:
@@ -363,7 +545,8 @@ def nos_viga_pilar(barras, hospedeiros) -> list[NoVigaPilar]:
     descidas iguais, fica por cima a de negativo mais grosso. O efeito em d volta ao dimensionamento como
     "necessita verificação", nunca é absorvido em silêncio (12.3)."""
     hosp = {h.id: h for h in hospedeiros}
-    pilares = [h for h in hospedeiros if abs(hp._dot(h.base[2], VERTICAL)) > 0.9]
+    pilares = [h for h in hospedeiros if abs(hp._dot(h.base[2], VERTICAL)) > 0.9
+               and getattr(h, "papel", "") in ("", "pilar")]
     retos = []
     for b in barras:
         r = _maior_reto(b)

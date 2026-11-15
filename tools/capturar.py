@@ -778,7 +778,13 @@ def criar(nome: str):
         if os.environ.get("ESTRUCTO_CENA_PILAR") == "aumento":     # U.13e3a: seção que aumenta (emenda no pé)
             ls = [arp.LanceArmacao("TER", 0.0, 3.0, 0.25, 0.50, 4, 12.5, 5.0, 0.15),
                   arp.LanceArmacao("COB", 3.0, 6.0, 0.30, 0.60, 4, 12.5, 5.0, 0.15)]
-        arm = arp.armar_pilar(ls, fck=25.0, cobrimento=0.025, prolongamento_topo=0.80, embutimento_arranque=0.35)
+        inclinacao = 0.0
+        if os.environ.get("ESTRUCTO_CENA_PILAR") == "engarrafamento":   # U.13e3b: dobra em vez de esperas
+            ls = [arp.LanceArmacao("TER", 0.0, 3.0, 0.30, 0.60, 4, 16.0, 5.0, 0.12),
+                  arp.LanceArmacao("COB", 3.0, 6.0, 0.25, 0.55, 4, 16.0, 5.0, 0.12)]
+            inclinacao = 1.0 / 6.0
+        arm = arp.armar_pilar(ls, fck=25.0, cobrimento=0.025, prolongamento_topo=0.80, embutimento_arranque=0.35,
+                              engarrafamento_inclinacao=inclinacao)
         ed = JanelaDocumentoProjeto(pdz.documento("P39", ls, arm, nivel_base="SUB", cobrimento=0.025,
                                                   embutimento_arranque=0.35))
         ed.resize(1000, 1300)

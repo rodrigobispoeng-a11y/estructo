@@ -139,9 +139,11 @@ def lances_de_armacao(edificio, pilar, resultados: dict, esforcos) -> tuple[list
 
 
 def armar_pilar_do_modelo(edificio, pilar, resultados: dict, esforcos, *, prolongamento_topo: float,
-                          embutimento_arranque: float | None = None, n_phi: int | None = None) -> ArmacaoPilar:
+                          embutimento_arranque: float | None = None, n_phi: int | None = None,
+                          engarrafamento_inclinacao: float = 0.0) -> ArmacaoPilar:
     """`ArmacaoPilar` do pilar do modelo com os `resultados` do `dimensionar_pilares` e os `esforcos` (ELU) que os
-    geraram. `prolongamento_topo` e `embutimento_arranque` como no `armacao.armar_pilar`."""
+    geraram. `prolongamento_topo`, `embutimento_arranque` e `engarrafamento_inclinacao` (critério
+    `pilares_engarrafamento_inclinacao`) como no `armacao.armar_pilar`."""
     from estructo.modelo import pavimento_tipo as pt
     lances, cobrimento = lances_de_armacao(edificio, pilar, resultados, esforcos)
     fcks = []
@@ -153,4 +155,5 @@ def armar_pilar_do_modelo(edificio, pilar, resultados: dict, esforcos, *, prolon
             fcks.append(p.fck or edificio.fck_do_pavimento(pav, pilares=True))
     kw = {} if n_phi is None else {"n_phi": n_phi}
     return armar_pilar(lances, fck=min(fcks), cobrimento=cobrimento,
-                       prolongamento_topo=prolongamento_topo, embutimento_arranque=embutimento_arranque, **kw)
+                       prolongamento_topo=prolongamento_topo, embutimento_arranque=embutimento_arranque,
+                       engarrafamento_inclinacao=engarrafamento_inclinacao, **kw)

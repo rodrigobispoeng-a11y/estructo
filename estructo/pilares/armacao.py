@@ -45,8 +45,17 @@ Regras (cada uma com a origem):
   de cima, como na seção igual; as barras de baixo cabem na seção de cima e sobem o traspasse, acrescido da mesma
   distância √(Δb² + Δh²) quando passa de 4φ; as de cima nascem no nível e se ancoram de cima para baixo pelo traspasse.
   Seção que aumenta numa direção e diminui na outra fica recusada.
+- engarrafamento na seção que diminui (U.13e3b, opção `engarrafamento_inclinacao`, desligada por padrão; D-312): a
+  NBR 6118 não trata; adotada por analogia a ACI 318-19, 10.7.4: inclinação do trecho dobrado ≤ 1:6, sem dobrar
+  quando alguma face recua 75 mm ou mais (esperas, como acima), e estribos a até 150 mm da dobra resistindo a 1,5 × a
+  componente horizontal da força no trecho inclinado. Desvio da barra no pior caso (alinhamento por um canto):
+  e = √(Δb² + Δh²); trecho inclinado na altura Lv = e / inclinação (cm inteiros, para cima), terminando no nível; força
+  na barra As·fyd e todas as barras desviadas por Δb e Δh (CONSERVADOR); o trecho do pé do lance de cima fica como
+  na seção igual (traspasse sem a distância, barras alinhadas). Estribos que faltam na dobra (os de 2 ramos em cada
+  direção, contando ⌊30/s⌋ na faixa de ±15 cm) entram a mais no lance de baixo. Só a dobra de baixo é verificada:
+  com as barras comprimidas é ela que empurra para fora; a de cima fica no nível, travada pela laje (HIPÓTESE).
 
-Por enquanto só a seção retangular; engarrafamento, L, U e circular são os próximos sub-itens do U.13.
+Por enquanto só a seção retangular; L, U e circular são os próximos sub-itens do U.13.
 Unidades: m nas cotas e medidas de entrada, cm inteiros nos comprimentos de corte, mm nas bitolas.
 """
 from __future__ import annotations
@@ -62,8 +71,22 @@ ARREDONDAMENTO_CM = 5
 ALFA_0T = 2.0                 # Tabela 9.4: mais de 50 % das barras emendadas na mesma seção
 RAMOS_POR_ESTRIBO = 1         # 9.5.2.4.1: ramo ao lado da emenda de canto, paralelo ao plano dela (CONSERVADOR, D-310)
 PHI_MAX_TRASPASSE = 32.0      # mm, 9.5.2.1: acima disso, sem emenda por traspasse
+INCLINACAO_ENGARRAFAMENTO_MAX = 1.0 / 6.0   # ACI 318-19, 10.7.4 (a NBR 6118 não trata; D-312)
+RECUO_MAX_ENGARRAFAMENTO_CM = 7.5           # ACI 318-19, 10.7.4: face que recua 75 mm ou mais não engarrafa
+FATOR_FORCA_DOBRA = 1.5                     # ACI 318-19, 10.7.4: estribos na dobra para 1,5 × a componente horizontal
+FAIXA_DOBRA_CM = 15.0                       # ACI 318-19, 10.7.4: estribos a até 150 mm da dobra
 GANCHO_ARRANQUE_CM = 20       # gancho de 90° no pé do arranque, critério do escritório (prancha-modelo; D-311)
 FYWD_MAX = 435.0              # MPa, 17.4.2.2: limite da tensão no estribo
+
+
+@dataclass(frozen=True)
+class Engarrafamento:
+    """Barras do lance de baixo dobradas para entrar na seção menor do lance `nivel` (U.13e3b): desvio e altura do
+    trecho inclinado (cm, terminando no nível) e os estribos a mais na dobra."""
+    nivel: str
+    desvio_cm: float
+    altura_cm: int
+    estribos_extra: int
 
 
 class ArmacaoNaoCoberta(ValueError):
@@ -130,6 +153,7 @@ class ArmacaoPilar:
     pendencias: tuple = ()
     embutimento_arranque: float | None = None   # m, None = sem arranque
     gancho_arranque_cm: int = 0
+    engarrafamentos: tuple = ()
 
     def da_posicao(self, numero: int) -> PosicaoPilar:
         return next(p for p in self.posicoes if p.numero == numero)
@@ -200,15 +224,20 @@ def grampos_por_camada(la: LanceArmacao, cobrimento: float) -> list[float]:
 
 def armar_pilar(lances, *, fck: float, cobrimento: float, prolongamento_topo: float, aco: str = "CA-50",
                 aco_estribo: str = "CA-60", embutimento_arranque: float | None = None,
-                gancho_arranque_cm: int = GANCHO_ARRANQUE_CM, n_phi: int = TRASPASSE_N_PHI) -> ArmacaoPilar:
+                gancho_arranque_cm: int = GANCHO_ARRANQUE_CM, n_phi: int = TRASPASSE_N_PHI,
+                engarrafamento_inclinacao: float = 0.0) -> ArmacaoPilar:
     """Posições do pilar a partir dos `lances` (de baixo para cima, `LanceArmacao`). `prolongamento_topo` (m,
     obrigatório): armadura e estribos passam do nível do último lance. `embutimento_arranque` (m): as barras do
-    primeiro lance entram na fundação com o gancho `gancho_arranque_cm` no pé (o arranque, N1); None = sem arranque."""
+    primeiro lance entram na fundação com o gancho `gancho_arranque_cm` no pé (o arranque, N1); None = sem arranque.
+    `engarrafamento_inclinacao` (horizontal / vertical, até 1/6): na seção que diminui, dobra as barras de baixo em vez
+    de descer esperas, quando cabe (U.13e3b); 0 = nunca (padrão)."""
     lances = list(lances)
     if not lances:
         raise ValueError("pilar sem lances")
     if prolongamento_topo < 0.0:
         raise ValueError("prolongamento no topo negativo")
+    if not 0.0 <= engarrafamento_inclinacao <= INCLINACAO_ENGARRAFAMENTO_MAX + 1e-12:
+        raise ValueError("inclinação do engarrafamento fora de 0 a 1:6 (ACI 318-19, 10.7.4)")
     for a, b in pairwise(lances):
         if abs(a.cota_topo - b.cota_base) > 1e-6:
             raise ValueError(f"lances {a.nivel} e {b.nivel} não se encontram")
@@ -225,6 +254,14 @@ def armar_pilar(lances, *, fck: float, cobrimento: float, prolongamento_topo: fl
     # e sobem o traspasse; as de cima nascem no nível, por fora delas, e se ancoram de cima para baixo pelo traspasse
     reduz = {i: d for i, d in dist.items()
              if lances[i - 1].b - lances[i].b > 1e-6 or lances[i - 1].h - lances[i].h > 1e-6}
+    # engarrafamento (U.13e3b): na seção que diminui com todas as faces recuando menos de 75 mm (no pior caso, o
+    # recuo inteiro numa face), as barras de baixo dobram e a emenda fica no pé do lance de cima, sem a distância
+    engarrafa = {}
+    if engarrafamento_inclinacao > 0.0:
+        for i, e in reduz.items():
+            recuo = max(lances[i - 1].b - lances[i].b, lances[i - 1].h - lances[i].h) * 100.0
+            if recuo < RECUO_MAX_ENGARRAFAMENTO_CM - 1e-9:
+                engarrafa[i] = (e, math.ceil(e / engarrafamento_inclinacao - 1e-6))
     aco_ferro = {"CA-50": "50A", "CA-60": "60A"}
     trasp: dict = {}
 
@@ -259,6 +296,9 @@ def armar_pilar(lances, *, fck: float, cobrimento: float, prolongamento_topo: fl
         la = lances[i]
         ultimo = i == len(lances) - 1
         altura_cm = la.altura * 100.0 + (prolongamento_topo * 100.0 if ultimo else 0.0)
+        if i + 1 in engarrafa:            # o trecho inclinado é mais comprido que a altura que ele vence
+            e, lv = engarrafa[i + 1]
+            altura_cm += math.hypot(lv, e) - lv
         if not ultimo and i + 1 in reduz:
             # para no topo a menos do cobrimento (7.4.7), arredondando para baixo para não comer o cobrimento
             return math.floor(altura_cm - cobrimento * 100.0 + 1e-6) + (descida(i) if i in reduz else 0)
@@ -274,6 +314,17 @@ def armar_pilar(lances, *, fck: float, cobrimento: float, prolongamento_topo: fl
         """Quanto as esperas do lance i descem abaixo do nível na seção que diminui: o traspasse inteiro abaixo do fim
         real das barras de baixo (cm inteiros, para cima)."""
         return math.ceil(l0(i) + folga_topo(i - 1) - 1e-6)
+
+    # o trecho inclinado tem que caber no lance de baixo, acima da emenda do pé dele; senão, esperas (D-312). De baixo
+    # para cima: a emenda do pé do lance de baixo já é a final (no pé dele, se a dele foi engarrafada ou se não há
+    # redução; com esperas, no lance de baixo dele, e não ocupa este)
+    for i in sorted(engarrafa):
+        pe = l0(i - 1) if i - 1 in de_baixo and i - 1 not in reduz else 0
+        if engarrafa[i][1] + pe > lances[i - 1].altura * 100.0 - 1e-6:
+            del engarrafa[i]
+        else:
+            del reduz[i], dist[i]
+    engarrafamentos = []
 
     if embutimento_arranque is not None:
         p0 = lances[0]
@@ -303,6 +354,20 @@ def armar_pilar(lances, *, fck: float, cobrimento: float, prolongamento_topo: fl
             emendas.append(EmendaPilar(lances[j].nivel, phi_e, lj, trac_e, ramos, round(s_e, 1), n_emenda,
                                        j != i, descida(j) if j != i else 0.0))
         n_est += math.ceil(resto / s_cm - 1e-9)
+        if i + 1 in engarrafa:
+            # estribos na dobra de baixo (ACI 318-19, 10.7.4): 1,5 × a componente horizontal da força As·fyd de todas
+            # as barras, em cada direção (desvio Δb ou Δh no trecho inclinado), com 2 ramos por estribo
+            e, lv = engarrafa[i + 1]
+            inclinado = math.hypot(lv, e)
+            f_barra = math.pi * (la.bitola_mm / 20.0) ** 2 * anc.FYK[aco] / anc.GAMA_S / 10.0   # kN
+            a_t = math.pi * (la.estribo_mm / 20.0) ** 2
+            f_est = 2.0 * a_t * min(anc.FYK[aco_t] / anc.GAMA_S, FYWD_MAX) / 10.0          # kN por estribo
+            desvio = max(la.b - lances[i + 1].b, la.h - lances[i + 1].h) * 100.0
+            h_dir = FATOR_FORCA_DOBRA * la.n_barras * f_barra * desvio / inclinado
+            n_nec = math.ceil(h_dir / f_est - 1e-9)
+            extra = max(0, n_nec - math.floor(2.0 * FAIXA_DOBRA_CM / s_cm + 1e-9))
+            n_est += extra
+            engarrafamentos.append(Engarrafamento(lances[i + 1].nivel, round(e, 2), lv, extra))
         brutas.append(("estribo", la.estribo_mm, ce, n_est, la.nivel, (round(larg * 100.0, 1), round(alt * 100.0, 1)),
                        round(s_cm, 1)))
         if la.arranjo is None and la.n_barras > 4:
@@ -333,4 +398,4 @@ def armar_pilar(lances, *, fck: float, cobrimento: float, prolongamento_topo: fl
             continue
         posicoes.append(PosicaoPilar(len(posicoes) + 1, tipo, phi, c, q, [nivel], med, s, [q]))
     return ArmacaoPilar(tuple(posicoes), dict(trasp), tuple(emendas), tuple(pendencias), embutimento_arranque,
-                        gancho_arranque_cm if embutimento_arranque is not None else 0)
+                        gancho_arranque_cm if embutimento_arranque is not None else 0, tuple(engarrafamentos))

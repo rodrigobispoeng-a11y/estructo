@@ -17,8 +17,8 @@ Códigos (estáveis):
 - SAP-09 aviso: sapata sem resultado de cálculo.
 - SAP-10 aviso: cálculo não disponível para esta sapata (associada, base não retangular).
 - SAP-11 aviso: sem combinação de cálculo (ELU): flexão, cortante e punção não verificadas.
-- SAP-12 erro: associada (motor do SapataCalc, Q.9g4): bielas, pressão de contato do pilar, ancoragem, arranque ou
-  fendilhamento não atende (flexão, cortante e punção usam SAP-04, SAP-06 e SAP-07).
+- SAP-12 erro: associada (motor do SapataCalc, Q.9g4): bielas, pressão de contato do pilar, ancoragem, arranque,
+  fendilhamento, geometria da trapezoidal ou tração local no pilar não atende (flexão, cortante e punção usam SAP-04, SAP-06 e SAP-07).
 - SAP-13 aviso: associada: item estrutural não verificado pelo SapataCalc (com o motivo dele).
 """
 from __future__ import annotations

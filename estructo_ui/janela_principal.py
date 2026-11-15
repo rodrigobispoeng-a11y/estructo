@@ -4163,8 +4163,10 @@ class JanelaPrincipal(QMainWindow):
                 ruim = r.flexao_atende is False or any(not a.ok for a in armadura.values())
                 janela.setWindowTitle(f"Sapata {sapata.nome} (do modelo) — malha inferior "
                                       f"{'do cálculo, flexão não atende' if ruim else 'dimensionada'}")
-            self.statusBar().showMessage(f"{sapata.nome}: forma e pilares do modelo; malha inferior do cálculo "
-                                         "(Fundações › Calcular sapata)", 6000)
+            origem = ("armaduras do SapataCalc" if r.motor is not None else "malha inferior do cálculo")
+            avisos = "; ".join(armadura.get("avisos") or []) if r.motor is not None else ""
+            self.statusBar().showMessage(f"{sapata.nome}: forma e pilares do modelo; {origem} "
+                                         f"(Fundações › Calcular sapata){'. ' + avisos if avisos else ''}", 9000)
         elif sapata is not None:                         # revisão P.6i3c: o aviso fica no título, não só na barra
             janela.setWindowTitle(f"Sapata {sapata.nome} (do modelo) — armadura de partida, não dimensionada")
             self.statusBar().showMessage(f"{sapata.nome}: forma e pilares do modelo; armadura de partida até o "

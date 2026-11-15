@@ -171,10 +171,12 @@ def test_prolongamento_curto_fica_pendente():
         ar.armar_pilar(_lances(), fck=25.0, cobrimento=0.025)     # prolongamento obrigatório
 
 
-def test_mudanca_de_secao_fica_para_o_proximo_sub_item():
-    ls = [ar.LanceArmacao("L1", 0.0, 3.0, 0.30, 0.20, 4, 10.0, 5.0, 0.12),
-          ar.LanceArmacao("L2", 3.0, 6.0, 0.30, 0.14, 4, 10.0, 5.0, 0.12)]
-    with pytest.raises(ar.ArmacaoNaoCoberta):
+def test_aumento_de_secao_fica_para_o_proximo_sub_item():
+    """A seção que diminui entrou no U.13e2a; a que aumenta no lance de cima (ancoragem de cima para baixo) fica para
+    o U.13e3."""
+    ls = [ar.LanceArmacao("L1", 0.0, 3.0, 0.30, 0.14, 4, 10.0, 5.0, 0.12),
+          ar.LanceArmacao("L2", 3.0, 6.0, 0.30, 0.20, 4, 10.0, 5.0, 0.12)]
+    with pytest.raises(ar.ArmacaoNaoCoberta, match="aumento"):
         ar.armar_pilar(ls, fck=25.0, cobrimento=0.025, prolongamento_topo=0.80)
 
 
@@ -224,3 +226,30 @@ def test_grampos_pela_18_2_4():
     assert any("18.2.4" in t for t in arm.pendencias)
     with pytest.raises(ValueError, match="arranjo"):
         ar.armar_pilar(_um_lance(0.30, 0.60, 6, 12.5, (2, 4)), fck=25.0, cobrimento=0.025, prolongamento_topo=0.80)
+
+
+def test_reducao_de_secao_com_esperas():
+    """U.13e2a, seção que diminui no lance de cima, sem engarrafamento (D-312, CONSERVADOR): as barras de baixo param
+    no topo do lance a menos do cobrimento; as de cima descem como esperas o traspasse no lance de baixo, acrescido da
+    maior distância possível entre as barras emendadas quando ela passa de 4φ (por analogia com a 9.5.2.2), e o
+    adensamento da 9.5.2.4 vai para o topo do lance de baixo, onde fica a emenda.
+    L1 0–3,00 m 30 × 60 e L2 3,00–6,00 m 25 × 50, 4 φ10, estribo φ5 c/12, c = 2,5 cm, C25, 80 cm de prolongamento.
+    - traspasse de compressão φ10: 40 cm (U.13a); distância entre as barras: pilar alinhado por uma face no pior caso,
+      máx(30 − 25; 60 − 50) = 10 cm > 4φ = 4 cm → 40 + 10 = 50 cm;
+    - L1: 300 − 2,5 = 297,5 → 298; L2: 50 + 300 + 80 = 430;
+    - estribos L1 (25 × 55): emenda no topo, 4 ramos (U.13a), s = mín(12; 50/3/2 = 8,33) → ⌈50/8,33⌉ + 2 = 8, mais
+      ⌈(300 − 50)/12 = 20,8⌉ = 21 → 29; L2 (20 × 45): ⌈380/12 = 31,7⌉ = 32, sem emenda no pé.
+    - aumento de seção no lance de cima continua recusado."""
+    ls = [ar.LanceArmacao("L1", 0.0, 3.00, 0.30, 0.60, 4, 10.0, 5.0, 0.12),
+          ar.LanceArmacao("L2", 3.00, 6.00, 0.25, 0.50, 4, 10.0, 5.0, 0.12)]
+    arm = ar.armar_pilar(ls, fck=25.0, cobrimento=0.025, prolongamento_topo=0.80)
+    pos = [(p.tipo, p.comprimento_cm, p.quantidade, p.lances, p.medidas_cm) for p in arm.posicoes]
+    assert pos == [("estribo", ar._comprimento_estribo_cm(0.25, 0.55, 5.0, "60A"), 29, ["L1"], (25.0, 55.0)),
+                   ("estribo", ar._comprimento_estribo_cm(0.20, 0.45, 5.0, "60A"), 32, ["L2"], (20.0, 45.0)),
+                   ("longitudinal", 298, 4, ["L1"], ()), ("longitudinal", 430, 4, ["L2"], ())]
+    (e,) = arm.emendas
+    assert (e.nivel, e.comprimento_cm, e.estribos, e.no_lance_de_baixo) == ("L2", 50, 8, True)
+    with pytest.raises(ar.ArmacaoNaoCoberta, match="aumento"):
+        ar.armar_pilar([ar.LanceArmacao("L1", 0.0, 3.00, 0.25, 0.50, 4, 10.0, 5.0, 0.12),
+                        ar.LanceArmacao("L2", 3.00, 6.00, 0.30, 0.60, 4, 10.0, 5.0, 0.12)],
+                       fck=25.0, cobrimento=0.025, prolongamento_topo=0.80)

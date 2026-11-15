@@ -237,8 +237,11 @@ def documento(nome: str, lances, arm, *, nivel_base: str, cobrimento: float, aco
             fim = la.cota_base - embutimento_arranque + (p_arr.comprimento_cm - arm.gancho_arranque_cm) / 100.0
         else:
             p_long, q_long = _da_posicao(arm, "longitudinal", la.nivel)
-            d.barra(xb, la.cota_base, p_long, q_long, aco)
-            fim = la.cota_base + p_long.comprimento_cm / 100.0
+            # seção que diminui (U.13e2a, D-312): as barras do lance descem como esperas no lance de baixo
+            e_pe = emendas.get(la.nivel)
+            pe = la.cota_base - (e_pe.comprimento_cm / 100.0 if e_pe is not None and e_pe.no_lance_de_baixo else 0.0)
+            d.barra(xb, pe, p_long, q_long, aco)
+            fim = pe + p_long.comprimento_cm / 100.0
         p_est, q_est = _da_posicao(arm, "estribo", la.nivel)
         xf = x(X_FAIXA_MM)
         topo = la.cota_topo if i < len(lances) - 1 else fim
@@ -272,8 +275,9 @@ def documento(nome: str, lances, arm, *, nivel_base: str, cobrimento: float, aco
             d.mover(n_est, caixa[2] + x(4.0) - ex0, caixa[3] - ey1)
         e = emendas.get(la.nivel)
         if e is not None:
+            y_e = la.cota_base + (-1.0 if e.no_lance_de_baixo else 1.0) * e.comprimento_cm / 200.0
             f.texto(N_COTA, f"{e.estribos} c/{texto_bitola(e.s_emenda_cm)} no traspasse",
-                    (xf + x(6.0 if tem_grampo else 2.0), la.cota_base + e.comprimento_cm / 200.0), alinhar="esquerda")
+                    (xf + x(6.0 if tem_grampo else 2.0), y_e), alinhar="esquerda")
     # escalas, título e moldura
     y_min = min(f.caixa()[1], lances[0].cota_base - x(4.0))
     f.texto(N_VISTAS, "1:25", (x(15.0), y_min - x(3.0)), altura_mm=ESCALA_MM)

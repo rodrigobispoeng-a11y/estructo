@@ -1245,7 +1245,7 @@ Dúvidas D-200 a D-219.
     e as diferenças da captura listadas na entrada do Q.9b; cotas de altura dos cortes como o modelo, um corte com a
     altura do bloco e o embutimento, o outro a partir do topo do embutimento (D-249). Formato: R2018 com os níveis da tabela de conversão
     (D-249, pergunta 4, respondida em 14/11/2026: sem R12, sem os símbolos do TQS e sem as camadas COTAS e VIGAS)
-  - [ ] Q.9e Detalhe de blocos no formato da prancha de locação/armação de fundações que o Eng. Rodrigo mandou em
+  - [x] Q.9e Detalhe de blocos no formato da prancha de locação/armação de fundações que o Eng. Rodrigo mandou em
     15/11/2026 (privado/REF-PRANCHAS, fora do repositório), com as cores do PDF exatamente iguais; camadas, cores e
     folha comuns vêm do Emitir (PR #467), o desenho interno do bloco é desta frente
     - [x] Q.9e2 Bloco sobre uma estaca (`fundacoes/blocos/uma_estaca.py`): N1 estribos horizontais pelo fendilhamento
@@ -1253,7 +1253,9 @@ Dúvidas D-200 a D-219.
       regras e hipóteses na D-250; teste com cálculo manual
     - [x] Q.9e3 Desenho do bloco sobre uma estaca no formato da prancha 005 (planta, cortes A-A e B-B, dobras,
       chamadas), `aplicacoes/bloco_uma_estaca_desenho.py`; captura em docs/capturas/Q.9e3-bloco-uma-estaca.png
-    - [ ] Q.9e1 Camadas, cores e títulos da prancha 005 no detalhe existente (depois do PR #467)
+    - [x] Q.9e1 Camadas, cores e títulos da prancha 005 no detalhe (níveis com nomes pelas categorias do P.7m3: pilar
+      hachurado em HACHURA por baixo, eixos e lastro em INDICACAO, barras cortadas em LINHACOTA, nome em TITULOS,
+      PLANTA/CORTE/escala em TEXTARM); captura docs/capturas/Q.9e1-camadas-005.png
   - [ ] Q.9c Conferência com o modelo do escritório (fora do repositório), detalhe de blocos não retangulares e dos
     tirantes superior, de suspensão e de arranque
 - [ ] Q.10 Memorial do bloco com o método de cada número

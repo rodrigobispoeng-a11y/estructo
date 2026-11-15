@@ -87,3 +87,17 @@ def test_aplicacao_grava_os_dados_do_bloco():
     app = json.loads(json.dumps(doc.aplicacao))
     assert app["dados"]["nome"] == "B4" and bloco_de_dict(app["dados"]) == b
     assert [p["marca"] for p in app["pecas"]] == [p.marca for p in ar.armar(b, NEC).pecas]
+
+
+def test_camadas_do_escritorio_na_folha():
+    """Q.9e1: pilar hachurado em HACHURA (por baixo), eixos das estacas em INDICACAO, nome em TITULOS e os títulos das
+    vistas em TEXTARM; nenhuma entidade fica em camada N2xx (a tabela de camadas ainda
+    lista as N2xx vazias; limpar fica para o Q.9d)."""
+    from estructo.desenho import saida_folha as sf
+    _b, doc = _doc()
+    ms = list(sf.dxf_da_vista(doc).modelspace())
+    assert {e.dxf.layer for e in ms} <= {"TEXTARM", "FERRO", "LINHACOTA", "INDICACAO", "HACHURA", "TITULOS"}
+    assert ms[0].dxftype() == "HATCH" and ms[0].dxf.layer == "HACHURA"
+    textos = {e.dxf.text: e.dxf.layer for e in ms if e.dxftype() == "TEXT"}
+    assert textos["B4"] == "TITULOS" and textos["CORTE  B - B"] == "TEXTARM"
+    assert sum(1 for e in ms if e.dxf.layer == "INDICACAO") == 2 * 4           # cruz de eixo de cada estaca

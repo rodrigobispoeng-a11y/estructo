@@ -36,9 +36,15 @@ from estructo.fundacoes.blocos.contrato import Bloco, bloco_para_dict
 
 N_FORMA, N_FERRO, N_COTA, N_TITULO = 216, 220, 221, 222
 N_BARRA_CORTE, N_CORTE, N_CIRCULO, N_ESTACA = 224, 225, 226, 231
+N_PILAR, N_EIXO, N_VISTAS = 233, 234, 235
+# Q.9e1: os nomes dão a categoria das camadas do escritório na folha (`saida_folha.categoria_do_nivel`, referência
+# 005): Armaduras → FERRO, Barras cortadas e Círculos → LINHACOTA, Eixos e Lastro → INDICACAO, Pilar → contorno em
+# TEXTARM e hachura em HACHURA (por baixo do contorno), Título (o nome do bloco) → TITULOS, o resto (inclusive PLANTA,
+# CORTE e a escala, em TEXTARM no modelo) → TEXTARM
 NIVEIS = ((N_FORMA, "Forma"), (N_FERRO, "Armaduras"), (N_COTA, "Cotas"), (N_TITULO, "Título"),
           (N_BARRA_CORTE, "Barras cortadas"), (N_CORTE, "Marcas de corte"), (N_CIRCULO, "Círculos das barras"),
-          (N_ESTACA, "Estacas"))
+          (N_ESTACA, "Estacas"), (N_PILAR, "Pilar"), (N_EIXO, "Eixos das estacas"),
+          (N_VISTAS, "Títulos das vistas"))
 ESCALA = 25
 NOME_MM, TITULO_MM, TEXTO_MM = 4.0, 3.0, 2.0      # modelo: 10, 7,5 e 5 cm de texto em 1:25
 VAO = 4.0                                         # t entre as vistas
@@ -49,6 +55,17 @@ def _u(reto: float, perna: float, para_cima: bool) -> list:
     """Eixo do U (m) com a base em y = 0 e a ponta esquerda em x = 0."""
     s = 1.0 if para_cima else -1.0
     return [(0.0, s * perna), (0.0, 0.0), (reto, 0.0), (reto, s * perna)]
+
+
+def pilares_planta(f, b: Bloco) -> None:
+    """Pilares em planta: contorno e hachura sólida no nível do pilar (Q.9e1; na folha, a hachura vai para HACHURA,
+    cor 9, por baixo do contorno, como o Emitir faz na sapata, P.7m2)."""
+    from estructo.aplicacoes.sapata_desenho import COR_PILAR
+    from estructo.modelo.elementos import DesenhoPlanta
+    for p in b.pilares:
+        f.objetos.append(dd.ObjetoDesenho(nivel=N_PILAR, anotacao=DesenhoPlanta(
+            tipo="Hachura", pontos=list(p.contorno()), padrao_hachura="Sólida", cor=COR_PILAR, opacidade=1.0)))
+        f.prim(N_PILAR, "Polilinha", p.contorno(), fechada=True)
 
 
 def _caixa_bloco(bloco: Bloco) -> tuple:
@@ -70,13 +87,15 @@ class _Desenho:
         f, t, b = self.f, self.t, self.b
         x0, y0, x1, y1 = _caixa_bloco(b)
         f.prim(N_FORMA, "Polilinha", list(b.contorno), fechada=True)
-        for p in b.pilares:
-            f.prim(N_FORMA, "Polilinha", p.contorno(), fechada=True)
+        pilares_planta(f, b)
         for e in b.estacas:
             r = e.diametro / 2
-            f.prim(N_ESTACA, "Círculo", [(e.x, e.y)], raio=r)
-            f.prim(N_ESTACA, "Linha", [(e.x - 0.3 * r, e.y), (e.x + 1.3 * r, e.y)])
-            f.prim(N_ESTACA, "Linha", [(e.x, e.y + 0.3 * r), (e.x, e.y - 1.3 * r)])
+            if e.secao is None:
+                f.prim(N_ESTACA, "Círculo", [(e.x, e.y)], raio=r)
+            else:
+                f.prim(N_ESTACA, "Polilinha", e.contorno_secao(), fechada=True)
+            f.prim(N_EIXO, "Linha", [(e.x - 0.3 * r, e.y), (e.x + 1.3 * r, e.y)])
+            f.prim(N_EIXO, "Linha", [(e.x, e.y + 0.3 * r), (e.x, e.y - 1.3 * r)])
         f.cota((x0, y0), (x1, y0), (0.0, -1.0), 1.6 * t, x1 - x0)
         f.cota((x1, y0), (x1, y1), (1.0, 0.0), 1.6 * t, y1 - y0)
         self._faixas_planta(x0, y0, x1, y1)
@@ -255,14 +274,14 @@ def documento(bloco: Bloco, arm: ar.ArmacaoBloco, escala: int = ESCALA,
     faixa_pele = [(faixa_pele_aa[0][0] + dx_aa, faixa_pele_aa[0][1] + dy_cortes),
                   (faixa_pele_aa[1][0] + dx_aa, faixa_pele_aa[1][1] + dy_cortes)] + faixa_pele_aa[2:]
     caixa_aa = f.caixa(f.objetos[n_aa:])
-    f.texto(N_TITULO, "CORTE  A - A", (caixa_aa[0], caixa_aa[3] + 2.5 * t), altura_mm=TITULO_MM, alinhar="esquerda")
+    f.texto(N_VISTAS, "CORTE  A - A", (caixa_aa[0], caixa_aa[3] + 2.5 * t), altura_mm=TITULO_MM, alinhar="esquerda")
 
     n_bb = len(f.objetos)
     bb = d.corte("y")
     cx = f.caixa(bb)
     _mover_corte(bb, caixa_aa[2] + vao - cx[0], dy_cortes)
     caixa_bb = f.caixa(f.objetos[n_bb:])
-    f.texto(N_TITULO, "CORTE  B - B", (caixa_bb[0], caixa_bb[3] + 2.5 * t), altura_mm=TITULO_MM, alinhar="esquerda")
+    f.texto(N_VISTAS, "CORTE  B - B", (caixa_bb[0], caixa_bb[3] + 2.5 * t), altura_mm=TITULO_MM, alinhar="esquerda")
     xb = d.faixa_pele[0][0] + caixa_bb[0] - cx[0]
     f.texto(N_COTA, _texto_faixa_pele(d.pecas["pele"]),
             (xb - 0.6 * t, (caixa_bb[1] + caixa_bb[3]) / 2), angulo=math.pi / 2)
@@ -310,8 +329,8 @@ def documento(bloco: Bloco, arm: ar.ArmacaoBloco, escala: int = ESCALA,
 
     # título, escala e "PLANTA" em cima
     y1 = f.caixa()[3]
-    f.texto(N_TITULO, "PLANTA", (planta[0], y1 + 1.5 * t), altura_mm=TITULO_MM, alinhar="esquerda")
-    f.texto(N_TITULO, f"(ESCALA 1:{escala})", (planta[0], y1 + 4.5 * t), altura_mm=TITULO_MM, alinhar="esquerda")
+    f.texto(N_VISTAS, "PLANTA", (planta[0], y1 + 1.5 * t), altura_mm=TITULO_MM, alinhar="esquerda")
+    f.texto(N_VISTAS, f"(ESCALA 1:{escala})", (planta[0], y1 + 4.5 * t), altura_mm=TITULO_MM, alinhar="esquerda")
     f.texto(N_TITULO, bloco.id, (planta[0], y1 + 7.0 * t), altura_mm=NOME_MM, alinhar="esquerda")
     doc = dd.DocumentoDesenho(tipo="armadura_fundacao", nome=bloco.id, escala=escala,
                               niveis=[dd.NivelDesenho(n, nome) for n, nome in NIVEIS], objetos=f.objetos)

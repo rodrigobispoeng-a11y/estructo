@@ -74,3 +74,23 @@ def test_aplicacao_grava_os_dados_do_bloco():
     b, arm, doc = _doc()
     app = json.loads(json.dumps(doc.aplicacao))
     assert bloco_de_dict(app["dados"]) == b and len(app["pecas"]) == 3
+
+
+def test_camadas_e_cores_da_prancha_005():
+    """Q.9e1: na folha (`saida_folha.dxf_da_vista`, padrão do escritório do P.7m3), o detalhe sai nas camadas da
+    prancha 005: barras em FERRO; barras cortadas (um círculo só) em LINHACOTA; lastro e eixos/cabeça da estaca em
+    INDICACAO; pilar hachurado em HACHURA, por baixo de tudo; o nome do bloco em TITULOS; PLANTA, CORTE, escala,
+    contornos, cotas e chamadas em TEXTARM. Todas com a cor da camada (BYLAYER)."""
+    from estructo.desenho import saida_folha as sf
+    _b, _arm, doc = _doc()
+    dxf = sf.dxf_da_vista(doc)
+    ms = list(dxf.modelspace())
+    camadas = {e.dxf.layer for e in ms}
+    assert camadas <= {"TEXTARM", "FERRO", "LINHACOTA", "INDICACAO", "HACHURA", "TITULOS"}
+    assert all(e.dxf.get("color", 256) == 256 for e in ms)
+    assert [e.dxf.layer for e in ms if e.dxftype() == "HATCH"] == ["HACHURA"] and ms[0].dxftype() == "HATCH"
+    textos = {e.dxf.text: e.dxf.layer for e in ms if e.dxftype() == "TEXT"}
+    assert textos["B35"] == "TITULOS" and textos["PLANTA"] == textos["CORTE  A - A"] == "TEXTARM"
+    assert textos["(ESCALA 1:25)"] == textos["4 N1 ø 6.3 C/15 C=272"] == "TEXTARM"
+    assert sum(1 for e in ms if e.dxftype() == "CIRCLE" and e.dxf.layer == "LINHACOTA") == 16 + 12
+    assert any(e.dxf.layer == "INDICACAO" for e in ms if e.dxftype() == "LINE")

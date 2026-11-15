@@ -1279,6 +1279,11 @@ Dúvidas D-200 a D-219.
       o modelo do escritório; hachura a 45° da prancha 005, em INDICACAO); captura docs/capturas/Q.9e4-lastro-blocos.png
     - [x] Q.9e5 Tipos de linha da prancha 005 nos detalhes de blocos pelo nome do nível (P.7q): estaca em planta e
       cabeça embutida tracejadas, eixos (cruz em planta e eixo no corte) em traço-ponto, estaca abaixo do bloco contínua; captura docs/capturas/Q.9e5-tipos-de-linha.png
+    - [x] Q.9e6 Dobras dos estribos a 135° (Rodrigo, 15/11/2026) nos blocos com armadura estilo estribo: lado do fecho
+      inclinado como a 005/006 (N1 com o topo levantado, N2/N3 com o lado esquerdo aberto) e ganchos de 135° em
+      verdadeira grandeza; captura docs/capturas/Q.9e6-ganchos-135.png
+    - [ ] Q.9f Blocos maiores no modelo das pranchas 006 e 007 do escritório (Rodrigo, 15/11/2026: "para blocos maiores,
+      use essa referência"): levantar o arranjo (planta com as malhas, cortes, dobras e faixas) e quebrar em sub-itens
   - [ ] Q.9c Conferência com o modelo do escritório (fora do repositório), detalhe de blocos não retangulares e dos
     tirantes superior, de suspensão e de arranque
 - [ ] Q.10 Memorial do bloco com o método de cada número

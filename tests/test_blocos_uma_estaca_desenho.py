@@ -95,3 +95,41 @@ def test_camadas_e_cores_da_prancha_005():
     assert textos["(ESCALA 1:25)"] == textos["4 N1 ø 6.3 C/15 C=272"] == "TEXTARM"
     assert sum(1 for e in ms if e.dxftype() == "CIRCLE" and e.dxf.layer == "LINHACOTA") == 16 + 12
     assert any(e.dxf.layer == "INDICACAO" for e in ms if e.dxftype() == "LINE")
+
+
+def _angulo(a, b, c):
+    """Deflexão (graus) da barra que vai de a para b e segue para c."""
+    import math
+    u = (b[0] - a[0], b[1] - a[1])
+    v = (c[0] - b[0], c[1] - b[1])
+    cos = (u[0] * v[0] + u[1] * v[1]) / (math.hypot(*u) * math.hypot(*v))
+    return math.degrees(math.acos(max(-1.0, min(1.0, cos))))
+
+
+def test_dobras_dos_estribos_a_135():
+    """Rodrigo (15/11/2026): "quero dobras a 135º" nos blocos com armadura estilo estribo. Conferência à mão, no
+    modelo das pranchas 005/006: 7 pontos (gancho, 4 cantos, ponta do fecho, gancho); a dobra de cada gancho desvia
+    135° do trecho anterior (NBR 6118:2023 item 9.4.6.1); perna em verdadeira grandeza = r·tan(67,5°) + ponta, com
+    pino de estribo CA-50 ø ≤ 10 = 3ø (Tabela 9.2) e ponta 5ø ≥ 5 cm: ø6.3 (N1): r = (18,9 + 6,3)/2 = 12,6 mm →
+    0,0126 × 2,41421 + 0,05 = 0,080419 m; ø10 (N2, N3): r = (30 + 10)/2 = 20 mm → 0,048284 + 0,05 = 0,098284 m; as
+    pontas ficam dentro do retângulo; o N1 tem o lado de cima levantado 2,8 mm × 25 = 0,07 m no canto do fecho e o N2/N3 o lado
+    esquerdo aberto 0,07 m para fora."""
+    import math
+    _b, _arm, doc = _doc()
+    estribos = {o.ferro.marca: o.ferro for o in doc.objetos if o.ferro is not None}
+    for marca, ferro in estribos.items():
+        p = ferro.pontos
+        assert len(p) == 7
+        assert _angulo(p[0], p[1], p[2]) == pytest.approx(135.0, abs=1e-6)     # primeiro gancho (lido ao contrário)
+        assert _angulo(p[4], p[5], p[6]) == pytest.approx(135.0, abs=1e-6)
+        perna = {1: 0.080419, 2: 0.098284, 3: 0.098284}[marca]
+        assert math.dist(p[0], p[1]) == pytest.approx(perna, abs=1e-6)
+        assert math.dist(p[5], p[6]) == pytest.approx(perna, abs=1e-6)
+        xs, ys = [q[0] for q in p[1:6]], [q[1] for q in p[1:6]]
+        for q in (p[0], p[6]):
+            assert min(xs) < q[0] < max(xs) and min(ys) < q[1] < max(ys)
+    n1 = estribos[1].pontos
+    assert n1[5][1] - n1[1][1] == pytest.approx(0.07) and n1[5][0] - n1[1][0] == pytest.approx(0.15 * 0.025)
+    for marca in (2, 3):
+        q = estribos[marca].pontos
+        assert q[2][0] - q[1][0] == pytest.approx(0.07)              # canto de baixo menos a ponta aberta

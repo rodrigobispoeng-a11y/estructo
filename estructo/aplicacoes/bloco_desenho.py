@@ -247,18 +247,61 @@ class _Desenho:
             quantidade=peca.quantidade, tipo="reto", comprimento_cm=peca.comprimento_cm)))
         return f.objetos[n0:]
 
-    def estribo(self, peca: ar.Peca, b_cm: float, h_cm: float, faixa=None) -> list:
+    def estribo(self, peca: ar.Peca, b_cm: float, h_cm: float, faixa=None, inclinar: str = "topo") -> list:
+        """Dobra do estribo no modelo das pranchas 005 e 006 do escritório: retângulo de medidas externas b × h com o
+        lado do fecho inclinado (`inclinar` "topo": o lado de cima sobe 2,8 mm de papel no canto esquerdo, como o N1;
+        "esquerda": o lado esquerdo abre 2,8 mm para fora no topo, como o N2 e o N3) e os dois ganchos no canto do
+        fecho, em verdadeira grandeza (a curva no pino e a ponta reta mínima). Os ganchos saem a 135° (Rodrigo,
+        15/11/2026: "quero dobras a 135º"; NBR 6118:2023 item 9.4.6.1, gancho de estribo a 45° interno), voltados para
+        dentro; as pranchas do escritório desenham a 90°. A figura é representativa: o comprimento C vem da peça."""
         f, t = self.f, self.t
         n0 = len(f.objetos)
         aco = "50A" if peca.bitola >= 6.3 else "60A"
-        barra = tf.estribo_retangular(b_cm / 100, h_cm / 100, peca.bitola, aco, 135)
+        pino = tf.estribo_retangular(b_cm / 100, h_cm / 100, peca.bitola, aco, 135).pino
+        # perna do gancho como em `tipos_ferro._gancho`: a curva de raio r ocupa r·tan(67,5°) e a ponta reta é a mínima
+        # do gancho de 135° do estribo (NBR 6118:2023 item 9.4.6.1: 5ø ≥ 5 cm; pino da Tabela 9.2)
+        perna = (tf._raio(peca.bitola, aco, "estribo", None) * math.tan(math.radians(67.5))
+                 + tf.ponta_minima(peca.bitola, 135, "estribo"))
+        pts = _estribo_escritorio(b_cm / 100, h_cm / 100, f.mm, inclinar, perna)
         f.objetos.append(dd.ObjetoDesenho(nivel=N_FERRO, ferro=Ferro(
-            pontos=list(barra.pontos), bitola=peca.bitola, aco=aco, uso="estribo", fechada=barra.fechada,
-            pino=barra.pino, marca=peca.marca, quantidade=1 if faixa else peca.quantidade, tipo="estribo",
+            pontos=pts, bitola=peca.bitola, aco=aco, uso="estribo", fechada=False,
+            pino=pino, marca=peca.marca, quantidade=1 if faixa else peca.quantidade, tipo="estribo",
             ganchos_no_eixo=True, pontas_gancho=[1, 1], comprimento_cm=peca.comprimento_cm, faixa=faixa)))
-        f.texto(N_COTA, f"{b_cm:g}", (b_cm / 200, h_cm / 100 + 0.9 * t))
-        f.texto(N_COTA, f"{h_cm:g}", (-0.9 * t, h_cm / 200), angulo=math.pi / 2)
+        a = ABERTURA_MM * f.mm                               # as medidas saem por fora do lado inclinado
+        f.texto(N_COTA, f"{b_cm:g}", (b_cm / 200, h_cm / 100 + 0.9 * t + (a / 2 if inclinar == "topo" else 0.0)))
+        f.texto(N_COTA, f"{h_cm:g}", (-0.9 * t - (a / 2 if inclinar == "esquerda" else 0.0), h_cm / 200),
+                angulo=math.pi / 2)
         return f.objetos[n0:]
+
+
+ABERTURA_MM, RECUO_MM, DESCIDA_MM = 2.8, 0.15, 0.23     # medidas de papel da 005 (B35) e da 006
+
+
+def _gancho_135(canto, vindo_de, centro, comprimento):
+    """Ponta do gancho a 135° no `canto` da barra que chega de `vindo_de`: a perna faz 45° com o trecho anterior
+    (dobra de 135°), do lado de dentro (o mais perto do `centro`)."""
+    rx, ry = vindo_de[0] - canto[0], vindo_de[1] - canto[1]
+    n = math.hypot(rx, ry)
+    rx, ry = rx / n, ry / n
+    c = math.sqrt(0.5)
+    candidatos = [(canto[0] + comprimento * (rx * c - s * ry * c), canto[1] + comprimento * (s * rx * c + ry * c))
+                  for s in (1.0, -1.0)]
+    return min(candidatos, key=lambda p: math.dist(p, centro))
+
+
+def _estribo_escritorio(b: float, h: float, mm: float, inclinar: str, g: float) -> list:
+    """Pontos do estribo desenhado (m), canto de baixo à esquerda em (0, 0); ver `Desenhista.estribo`."""
+    a, r = ABERTURA_MM * mm, RECUO_MM * mm
+    centro = (b / 2, h / 2)
+    if inclinar == "topo":
+        q = (r, h + a)                                       # ponta do lado de cima, levantada
+        miolo = [(0.0, h), (0.0, 0.0), (b, 0.0), (b, h), q]
+        return [_gancho_135((0.0, h), (0.0, 0.0), centro, g)] + miolo + [_gancho_135(q, (b, h), centro, g)]
+    if inclinar == "esquerda":
+        q = (-a, h - DESCIDA_MM * mm)                        # ponta do lado esquerdo, aberta para fora
+        miolo = [q, (0.0, 0.0), (b, 0.0), (b, h), (0.0, h)]
+        return [_gancho_135(q, (0.0, 0.0), centro, g)] + miolo + [_gancho_135((0.0, h), (b, h), centro, g)]
+    raise ValueError("inclinar deve ser 'topo' ou 'esquerda'")
 
 
 def _mover(objetos: list, dx: float, dy: float) -> None:

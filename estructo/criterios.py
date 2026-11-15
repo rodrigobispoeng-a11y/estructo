@@ -482,6 +482,10 @@ CATALOGO: tuple[DefinicaoCriterio, ...] = (
                       "Formas", 0.50, 0.0, 5.0, "comprimento",
                       "critério de desenho de fôrmas (TQS V22, Modelador, comando Viga x viga: 50 cm)",
                       ("escritório", "edifício"), ()),
+    # thread «Interface e funções» (15/11/2026): Vigas › Retificar pelos eixos (hipótese D-392, item 1)
+    DefinicaoCriterio("modelagem_retificar_tolerancia", "Retificar pelos eixos: distância máxima do vértice ao eixo",
+                      "Modelagem", 0.10, 0.0, 1.0, "comprimento", "critério de modelagem (hipótese D-392)",
+                      ("escritório", "edifício"), ()),
     DefinicaoCriterio("grelha_divisor_plastificacao", "Grelha: divisor da inércia à flexão do trecho plastificado",
                       "Modelo de grelha", 40.0, 1.0, 1000.0, "adimensional",
                       "critério de modelo (TQS: divisor 40 de GREPLA, G12)",
@@ -878,6 +882,7 @@ _ELEMENTOS = {
     "grelha_barras_rigidas_pilar": ("Análise", "Lajes"),
     "grelha_folga_laje_viga": ("Análise", "Lajes"),
     "formas_viga_viga_distancia_maxima": ("Formas", "Vigas"),   # J.15o
+    "modelagem_retificar_tolerancia": ("Modelagem", "Vigas"),
     "pilares_mapa_cores_tensoes": ("Pilares", "Aparência"),
     "pilares_mapa_cores_superficie": ("Pilares", "Aparência"),
     "pilares_opacidade_superficie": ("Pilares", "Aparência"),

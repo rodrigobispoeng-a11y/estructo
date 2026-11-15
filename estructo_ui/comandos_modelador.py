@@ -12,6 +12,9 @@ from __future__ import annotations
 COMANDOS_PONTO_MODELADOR = {
     "inercia": ("InerciaPontos", "", 10 ** 6),          # Ver › Inércia por pontos
     "chamada_detalhe": ("ChamadaDetalhe", "", 2),         # Ver › Chamada de detalhe: ponta e centro da tag
+    "mover_face": ("MoverFace", "", 2),                   # Vigas › Mover face: a face e o destino
+    "articular": ("ArticularExtremo", "", 1),             # Vigas › Articular extremos: perto da ponta
+    "ligacao_pilar": ("LigacaoPilar", "", 2),             # Vigas › Ligação forçada: a ponta da viga e o pilar
 }
 # os de polígono: o Enter fecha (dois cliques e Enter: retângulo)
 COMANDOS_POLIGONO_MODELADOR = ("inercia",)
@@ -21,8 +24,15 @@ DICAS = {
                 "retângulo); a área, o CG e as inércias aparecem numa janela"),
     "chamada_detalhe": ("Chamada de detalhe", "clique a ponta da chamada (no trecho detalhado) e depois o centro da "
                         "marca; o número do detalhe segue o último"),
+    "mover_face": ("Mover face", "clique perto da face da viga que vai andar e depois o ponto por onde ela passa; a "
+                   "outra face fica (muda a largura)"),
+    "articular": ("Articular extremos", "clique perto da ponta da viga: ela alterna entre articulada e engastada na "
+                  "viga de apoio"),
+    "ligacao_pilar": ("Ligação forçada com pilar", "clique perto da ponta da viga e depois no pilar: a ponta vai até "
+                      "o pilar na direção do trecho"),
 }
-COMANDO_DO_PONTO = {"inercia": "ver.inercia", "chamada_detalhe": "ver.chamada"}
+COMANDO_DO_PONTO = {"inercia": "ver.inercia", "chamada_detalhe": "ver.chamada", "mover_face": "vigas.mover_face",
+                    "articular": "vigas.articular", "ligacao_pilar": "vigas.ligacao_pilar"}
 
 
 class ComandosModelador:
@@ -39,6 +49,12 @@ class ComandosModelador:
         r.definir_acao("ver.isolar", lambda: j._mostrar_menu(self.menu_isolar(), "ver.isolar"))
         r.definir_acao("ver.visibilidade", self.visibilidade)
         r.definir_acao("ver.cortes", lambda: j._mostrar_menu(self.menu_cortes(), "ver.cortes"))
+        # lote 2: Vigas
+        r.definir_acao("vigas.retificar", self.retificar_vigas)
+        r.definir_acao("vigas.mover_face", lambda: self.iniciar_ponto("mover_face"))
+        r.definir_acao("vigas.articular", lambda: self.iniciar_ponto("articular"))
+        r.definir_acao("vigas.ligacao_pilar", lambda: self.iniciar_ponto("ligacao_pilar"))
+        r.definir_acao("vigas.cruzamentos", j.iniciar_apoios)       # o mesmo motor de Vigas › Apoios (J.2c)
 
     # --- utilitários -----------------------------------------------------------------------------------------------
     def avisar(self, texto: str, ms: int = 6000) -> None:
@@ -65,12 +81,63 @@ class ComandosModelador:
             return self.inercia_dos_pontos(pontos)
         if tipo == "ChamadaDetalhe":
             return self.criar_chamada_detalhe(planta, pontos)
+        if tipo in ("MoverFace", "ArticularExtremo", "LigacaoPilar"):
+            return self.comando_de_viga(planta, tipo, [tuple(p) for p in pontos])
         return False
+
+    def executar(self, rotulo: str, fazer) -> bool:
+        """Roda o comando de domínio `fazer()` e põe a diferença no desfazer; recusa vira aviso na barra."""
+        from estructo.modelo.comandos import ComandoRecusado
+        try:
+            dif = fazer()
+        except ComandoRecusado as recusa:
+            self.avisar(f"{rotulo}: {recusa}")
+            return False
+        if not self.j._executar_dominio(dif):
+            return False
+        self.avisar(dif.descricao, 5000)
+        return True
 
     def mostrar_consulta(self, titulo: str, linhas, nota: str = "") -> None:
         """Gancho dos testes: a janela do resultado (só leitura, com Copiar)."""
         from estructo_ui.janelas.consultas import JanelaResultadoConsulta
         JanelaResultadoConsulta(titulo, linhas, nota, self.j).exec()
+
+    # --- Vigas ------------------------------------------------------------------------------------------------------
+    def retificar_vigas(self) -> bool:
+        from estructo import criterios as cr
+        from estructo.modelo import comandos_modelador as cmd
+        e = self.j._edificio_de_trabalho()
+        if e is None:
+            return False
+        vigas = [i for i in self.j._selecao_3d if self.j._tipo_do_id(e, i) == "Viga"]
+        if not vigas:
+            self.avisar("Retificar pelos eixos: escolha as vigas primeiro", 5000)
+            return False
+        tol = cr.valor_efetivo("modelagem_retificar_tolerancia", self.j.projeto.criterios, e.norma,
+                               edificio=e.id).valor
+        return self.executar("Retificar pelos eixos", lambda: cmd.retificar_vigas(e, vigas, tol))
+
+    def comando_de_viga(self, planta, tipo: str, pontos) -> bool:
+        from estructo.modelo import comandos_modelador as cmd
+        e = planta.edificio
+        pav = next((p for p in e.pavimentos if p.id == planta.pavimento_ativo), None) if e is not None else None
+        achado = self.j._viga_perto(pav, pontos[0]) if pav is not None else None
+        rotulo = {"MoverFace": "Mover face", "ArticularExtremo": "Articular extremos",
+                  "LigacaoPilar": "Ligação forçada com pilar"}[tipo]
+        if achado is None:
+            self.avisar(f"{rotulo}: o primeiro clique precisa ser numa viga")
+            return False
+        viga = achado[0]
+        if tipo == "MoverFace":
+            return self.executar(rotulo, lambda: cmd.mover_face(e, viga.id, pontos[0], pontos[1]))
+        if tipo == "ArticularExtremo":
+            return self.executar(rotulo, lambda: cmd.alternar_articulacao(e, viga.id, pontos[0]))
+        pilar = self.j._figura_no_ponto(planta, pontos[1], tipos=("Pilar",))
+        if pilar is None:
+            self.avisar(f"{rotulo}: o segundo clique precisa ser num pilar")
+            return False
+        return self.executar(rotulo, lambda: cmd.ligacao_forcada_com_pilar(e, viga.id, pilar.elemento_id, pontos[0]))
 
     # --- Ver › Consultar --------------------------------------------------------------------------------------------
     def area_e_cg(self) -> bool:

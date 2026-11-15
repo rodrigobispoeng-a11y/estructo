@@ -595,6 +595,7 @@ class JanelaPrincipal(QMainWindow):
         self.itens.itemEscolhido.connect(self.vista_principal.mostrar)
         self.itens.itemAberto.connect(self.abrir_editor)
         self.itens.verificarPedido.connect(lambda alvo: self.verificar_detalhe(alvo.ref))
+        self.itens.refazerPedido.connect(lambda alvo: self.refazer_detalhe_pelo_calculo(alvo.ref))   # P.15b
         self.itens.memorialPedido.connect(lambda alvos: self.memorial_detalhado([a.ref for a in alvos]))
         self.itens.pastaEscolhida.connect(self.selecionar_na_arvore)
         return self.itens
@@ -5533,12 +5534,47 @@ class JanelaPrincipal(QMainWindow):
         except ValueError as erro:
             self.statusBar().showMessage(f"Detalhar elementos: {erro}", 8000)
             return None
+        if res.refeitos_emitidos:                 # P.15b (D-391): refazer em folha emitida pede confirmação
+            nomes = ", ".join(res.refeitos_emitidos.values())
+            if not self.confirmar_detalhar(f"O cálculo mudou {nomes}, que já está(ão) em folha emitida. Refazer? A "
+                                           "folha passa a «Atualizar detalhamento». Não: o detalhe fica como está, "
+                                           "marcado ⚠."):
+                res = dtl.sem_refazer(res, list(res.refeitos_emitidos))
         if not res.diferenca.vazia and not self._executar_dominio(res.diferenca):
             return None
         self.statusBar().showMessage(f"Detalhar elementos: {res.resumo()}", 15000)
         self.atualizar_pasta()
         self.redesenhar_folhas()
         return res
+
+    def confirmar_detalhar(self, texto: str) -> bool:
+        return QMessageBox.question(self, "Detalhar elementos", texto) == QMessageBox.StandardButton.Yes
+
+    def refazer_detalhe_pelo_calculo(self, documento_id: str) -> bool:
+        """P.15b (D-391): o detalhe volta ao cálculo de agora («Gerada», sem a marca); a edição se perde, por isso
+        confirma; em folha emitida, a folha passa a «Atualizar detalhamento»."""
+        from estructo.aplicacoes import detalhar as dtl
+        from estructo.desenho import verificacao as vf
+        from estructo.modelo import comandos as cm
+        e = next((x for x in (self.projeto.edificios if self.projeto else [])
+                  if any(d.id == documento_id for d in x.documentos)), None)
+        if e is None:
+            return False
+        doc = next(d for d in e.documentos if d.id == documento_id)
+        try:
+            dif = dtl.refazer_pelo_calculo(self.projeto, e, documento_id)
+        except cm.ComandoRecusado as recusa:
+            self.statusBar().showMessage(f"Refazer pelo cálculo: {recusa}", 8000)
+            return False
+        texto = f"Refazer {doc.nome} pelo cálculo de agora? A edição feita no detalhe se perde."
+        if vf.folhas_emitidas_com(e, documento_id):
+            texto += " Ele está em folha emitida: a folha passa a «Atualizar detalhamento»."
+        if not self.confirmar_detalhar(texto) or not self._executar_dominio(dif):
+            return False
+        self.statusBar().showMessage(f"{doc.nome} refeito pelo cálculo", 5000)
+        self.atualizar_pasta()
+        self.redesenhar_folhas()
+        return True
 
     def abrir_documento_do_projeto(self, edificio, documento_id: str):
         """P.7c: duplo clique numa vista da folha abre o documento numa janela do editor gráfico; OK grava a edição

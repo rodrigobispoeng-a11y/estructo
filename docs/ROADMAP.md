@@ -1027,6 +1027,9 @@ dos apps da família como referência de aceite. Só DXF até o ADR da bibliotec
     alavanca, escadas lisas) no projeto num comando com desfazer, sem sobrescrever o editado ou verificado (marca ⚠
     na pasta, D-391); gerado na pasta mostra «Em dia» (não mais ✎); mensagem da barra de estado sem sobrepor a
     navegação
+  - [x] P.15b Respostas da D-391: grupo de iguais que se dividiu apaga o detalhe antigo (com as vistas); detalhe
+    refeito em folha emitida pede confirmação (aceito, a folha passa a «Atualizar»; recusado, fica marcado ⚠);
+    «Refazer pelo cálculo» no menu do detalhe da pasta
 - [ ] P.11 Lajes treliçadas e PavPlus no modelador (pedido do Eng. Rodrigo de 13/11/2026, repassado pela frente
   Análise, S.5): a treliçada usa `Laje.nervura` (fôrma do catálogo, capa, ângulo das vigotas, enchimento, uni ou
   bidirecional), como a nervurada

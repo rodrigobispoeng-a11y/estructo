@@ -40,6 +40,7 @@ N_PILAR, N_EIXO, N_VISTAS = 233, 234, 235
 N_LASTRO = 232
 N_EIXO_CORTE, N_CABECA, N_ESTACA_CORTE = 236, 237, 238
 N_BARRA_PLANTA, N_ANEL_PELE = 223, 227
+N_EIXO_PILAR = 228
 LASTRO = 0.05                     # m, lastro de concreto magro sob o bloco (cota "5" do modelo e da prancha 005)
 # Q.9e1: os nomes dão a categoria das camadas do escritório na folha (`saida_folha.categoria_do_nivel`, referência
 # 005): Armaduras → FERRO, Barras cortadas e Círculos → LINHACOTA, Eixos e Lastro → INDICACAO, Pilar → contorno em
@@ -51,14 +52,16 @@ NIVEIS = ((N_FORMA, "Forma"), (N_FERRO, "Armaduras"), (N_COTA, "Cotas"), (N_TITU
           (N_VISTAS, "Títulos das vistas"), (N_LASTRO, "Lastro"),
           (N_EIXO_CORTE, "Eixos das estacas no corte (traço-ponto)"),
           (N_CABECA, "Cabeça embutida das estacas (tracejada)"), (N_ESTACA_CORTE, "Estacas no corte"),
-          (N_BARRA_PLANTA, "Barras em planta"), (N_ANEL_PELE, "Armaduras: 2º U da pele"))
+          (N_BARRA_PLANTA, "Barras em planta"), (N_ANEL_PELE, "Armaduras: 2º U da pele"),
+          (N_EIXO_PILAR, "Eixo do pilar no corte (tracejada)"))
 # Tipos de linha da prancha 005 pelo nome do nível (saida_folha.tipo_de_linha_do_nivel, P.7q): estaca em planta e
 # cabeça embutida tracejadas, eixos (cruz em planta e eixo no corte) em traço-ponto, estaca abaixo do bloco contínua.
 ESCALA = 25
 NOME_MM, TITULO_MM, TEXTO_MM = 4.0, 3.0, 2.0      # modelo: 10, 7,5 e 5 cm de texto em 1:25
 VAO = 4.0                                         # t entre as vistas
-TOCO = 0.8                                        # do pilar no corte, em h
-TOCO_MAIOR_MM = 7.2                               # bloco maior (006/007): toco do pilar no corte, mm de papel
+# toco do pilar no corte, mm de papel, medido nas pranchas 005, 006 e 007 (todos os cortes): lados de 6,0, interrupção
+# em zigue-zague de 4,2 a 7,8 e o eixo do pilar até 7,2
+TOCO_MM, QUEBRA_MM, EIXO_PILAR_MM = 6.0, 1.8, 7.2
 
 
 def _u(reto: float, perna: float, para_cima: bool) -> list:
@@ -176,13 +179,15 @@ class _Desenho:
         pil = b.pilares[0].contorno()
         k = 0 if eixo == "x" else 1
         a, bb = min(q[k] for q in pil), max(q[k] for q in pil)
-        topo = h + (TOCO_MAIOR_MM * f.mm if self.maior else TOCO * h)    # 006/007: toco de 7,2 mm de papel
+        topo = h + TOCO_MM * f.mm
+        q = QUEBRA_MM * f.mm
         f.prim(N_FORMA, "Linha", [(a, h), (a, topo)])
         f.prim(N_FORMA, "Linha", [(bb, h), (bb, topo)])
         m = bb - a
-        f.prim(N_FORMA, "Polilinha", [(a - 0.15 * m, topo), (a + 0.4 * m, topo), (a + 0.47 * m, topo + 0.6 * t),
-                                      (a + 0.53 * m, topo - 0.6 * t), (a + 0.6 * m, topo), (bb + 0.15 * m, topo)])
+        f.prim(N_FORMA, "Polilinha", [(a - 0.15 * m, topo), (a + 0.4 * m, topo), (a + 0.47 * m, topo + q),
+                                      (a + 0.53 * m, topo - q), (a + 0.6 * m, topo), (bb + 0.15 * m, topo)])
         f.cota((a, topo), (bb, topo), (0.0, 1.0), 1.0 * t, bb - a)
+        f.prim(N_EIXO_PILAR, "Linha", [((a + bb) / 2, h), ((a + bb) / 2, h + EIXO_PILAR_MM * f.mm)])   # eixo do pilar
         # estacas da linha do corte: cabeça embutida e interrupção
         v = self._corte_em(eixo)
         us = []

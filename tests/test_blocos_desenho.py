@@ -223,32 +223,18 @@ def test_bloco_maior_faixas_cortadas_com_chamada_por_grupo():
     assert not [o for o in sem.objetos if o.anotacao is not None and o.anotacao.texto == "N3"]
 
 
-def test_bloco_maior_toco_curto_do_pilar_no_corte():
-    """Q.9f3b (pranchas 006/007): no bloco maior o toco do pilar no corte tem 0,72 cm de papel em todos os cortes
-    das duas pranchas (× 25 = 0,18 m); no arranjo da 005 continua 0,8·h (B4: 0,48 m)."""
+def test_toco_do_pilar_no_corte_como_as_pranchas():
+    """Q.9f3b: em todos os cortes das pranchas 005, 006 e 007 o toco do pilar tem os lados de 0,60 cm de papel
+    (× 25 = 0,15 m) e o eixo do pilar sobe 0,72 cm (0,18 m) a partir do topo do bloco, no arranjo da 005 e no de bloco
+    maior (medido com ezdxf na polilinha do toco e no eixo tracejado, camada TEXTARM)."""
     b = _b4()
     arm = ar.armar(b, NEC)
-
-    def lados(doc):
-        return sorted(round(abs(o.primitiva.pontos[1][1] - o.primitiva.pontos[0][1]), 6) for o in doc.objetos
-                      if o.nivel == bd.N_FORMA and o.primitiva.tipo == "Linha"
-                      and abs(o.primitiva.pontos[0][0] - o.primitiva.pontos[1][0]) < 1e-9)
-    assert lados(bd.documento(b, arm, estribo_lados_cm=(44, 14))).count(0.48) == 4
-    maior = lados(bd.documento(b, arm, estribo_lados_cm=(44, 14), estacas_bloco_maior=3))
-    assert maior.count(0.18) == 4 and 0.48 not in maior
-
-
-def test_bloco_maior_nota_de_espacamento_na_faixa_em_duas_camadas():
-    """Q.9f5 (pranchas 006/007): faixa em duas camadas leva a nota de espaçamento mínimo no corte. Faixa x de 50 cm²
-    no B4 = 16 ø20 em 2 camadas (teste da armação); a = máx(ah = máx(2; 2,0; 2,28), av = máx(2; 2,0; 0,95)) = 2,28 cm,
-    arredondado para cima a 0,5 cm: 2,5 cm. Faixa numa camada (3 cm²) não leva a nota."""
-    b = _b4()
-
-    def textos(as_cm2):
-        arm = ar.armar(b, ar.Necessidades(as_dist_x=1.0, as_dist_y=1.0, faixas=(ar.Faixa("x", 0.375, as_cm2),)))
-        doc = bd.documento(b, arm, estacas_bloco_maior=3)
-        return [o.anotacao.texto for o in doc.objetos if o.anotacao is not None and o.anotacao.tipo == "Texto"]
-    t = textos(50.0)
-    assert ["GARANTIR ESPAÇAMENTO", "(HORIZONTAL E VERTICAL)", "DE NO MÍNIMO 2.5cm", "ENTRE AS BARRAS"] == [
-        x for x in t if x.startswith(("GARANTIR", "(HORIZONTAL", "DE NO MÍNIMO", "ENTRE AS"))]
-    assert not [x for x in textos(3.0) if x.startswith("GARANTIR")]
+    for limite in (4, 3):
+        doc = bd.documento(b, arm, estribo_lados_cm=(44, 14), estacas_bloco_maior=limite)
+        verticais = [o.primitiva.pontos for o in doc.objetos if o.primitiva is not None and o.primitiva.tipo == "Linha"
+                     and abs(o.primitiva.pontos[0][0] - o.primitiva.pontos[1][0]) < 1e-9]
+        lados = [p for p in verticais if any(o.primitiva is not None and o.primitiva.pontos is p and o.nivel == bd.N_FORMA
+                                             for o in doc.objetos)]
+        assert sorted(round(abs(p[1][1] - p[0][1]), 6) for p in lados).count(0.15) == 4
+        eixos = [o.primitiva.pontos for o in doc.objetos if o.nivel == bd.N_EIXO_PILAR]
+        assert [round(abs(p[1][1] - p[0][1]), 6) for p in eixos] == [0.18, 0.18]

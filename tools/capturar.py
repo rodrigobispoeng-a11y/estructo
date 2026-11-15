@@ -703,6 +703,33 @@ def criar(nome: str):
             planta.mover_cursor(QPointF(alvo_px.x() + 4, alvo_px.y() + 3))
         janela.statusBar().clearMessage()
         return janela
+    if nome in ("armaduras_3d", "armaduras_3d_ir"):   # P.4e2: ferros em 3D com o menu de avisos de colisão
+        from estructo.colisao import barra3d as b3
+        from estructo.colisao import hospedeiro as hp
+        from estructo_ui.vista3d.armaduras import JanelaArmaduras3D
+        pilar = hp.Prisma("P1", contorno=((0, 0), (0.3, 0), (0.3, 0.3), (0, 0.3)), comprimento=3.5, origem=(0, 0, -3.0))
+        vx = hp.Prisma("VX", contorno=((0.05, 0), (0.25, 0), (0.25, 0.5), (0.05, 0.5)), comprimento=2.3,
+                       origem=(-2.0, 0, 0), eixo_u=(0, 1, 0), eixo_v=(0, 0, 1))
+        vy = hp.Prisma("VY", contorno=((0.05, 0), (0.25, 0), (0.25, 0.5), (0.05, 0.5)), comprimento=2.3,
+                       origem=(0, 2.3, 0), eixo_u=(1, 0, 0), eixo_v=(0, 0, 1))
+        barras = [b3.Barra3D(f"X{i}", ((-1.9, y, 0.45), (0.27, y, 0.45)), bitola=12.5, elemento="VX")
+                  for i, y in enumerate((0.10, 0.20))]
+        barras += [b3.Barra3D(f"Y{i}", ((x, 2.2, 0.45), (x, 0.03, 0.45)), bitola=10.0, elemento="VY")
+                   for i, x in enumerate((0.10, 0.20))]
+        barras += [b3.Barra3D(f"XP{i}", ((-1.9, y, 0.045), (0.25, y, 0.045)), bitola=10.0, elemento="VX")
+                   for i, y in enumerate((0.09, 0.21))]
+        barras += [b3.Barra3D(f"P{i}", ((x, y, -2.95), (x, y, 0.42)), bitola=16.0, elemento="P1")
+                   for i, (x, y) in enumerate(((0.046, 0.046), (0.254, 0.046), (0.254, 0.254), (0.046, 0.254)))]
+        barras += [b3.Barra3D(f"E{k}", ((0.031, 0.031, z), (0.269, 0.031, z), (0.269, 0.269, z), (0.031, 0.269, z)),
+                              bitola=5.0, aco="60A", uso="estribo", fechada=True, papel="estribo", elemento="P1")
+                   for k, z in enumerate([-2.9 + 0.15 * i for i in range(20)])]
+        tela = JanelaArmaduras3D(barras, [pilar, vx, vy], titulo="Nó P1 com VX e VY")
+        tela.resize(1400, 860)
+        tela.vista.vista_padrao("iso")
+        tela.vista.enquadrar()
+        if nome == "armaduras_3d_ir":
+            tela.ir_para_colisao()
+        return tela
     if nome == "vista3d_secao":                  # I.6c: caixa de corte com as seções cheias e hachuradas
         from estructo.cena3d import Camera
         janela = criar("exemplo_3d")

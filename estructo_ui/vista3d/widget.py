@@ -708,7 +708,7 @@ class Vista3D(QWidget):
         if marcador is not None and marcador.ids:
             self.elementoClicado.emit(marcador.ids[0], aditivo)
             return marcador.ids[0]
-        elemento = self.renderer.escolher(x, y) if self.cena.edificio is not None else None
+        elemento = self.renderer.escolher(x, y) if self.cena.tem_conteudo else None
         self.elementoClicado.emit(elemento or "", aditivo)
         agora = time.monotonic()
         anterior, self._ultimo_clique = getattr(self, "_ultimo_clique", None), (agora, x, y, elemento or "")

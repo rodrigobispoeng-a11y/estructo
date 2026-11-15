@@ -35,8 +35,14 @@ def _projeto():
     return projeto, ed, ed.folhas[0], cm.Historico(projeto)
 
 
+def _provisorio(**kw):
+    from estructo.modelo.pranchas import CriteriosPranchas
+    return CriteriosPranchas(modelo_carimbo="Provisório", **kw)
+
+
 def test_papel_a1_moldura_e_carimbo():
-    p = fl.papel("A1")
+    # P.7m5: oráculo do carimbo provisório (P.7b), que continua como opção nos critérios; o do escritório está em test_carimbo_escritorio_p7m5
+    p = fl.papel("A1", _provisorio())
     assert (p.largura, p.altura) == (841.0, 594.0)
     assert p.moldura == (25.0, 10.0, 831.0, 584.0) and p.carimbo == (651.0, 10.0, 831.0, 130.0)
     assert fl.cabe((25.0, 140.0, 300.0, 584.0), p) and not fl.cabe((600.0, 20.0, 700.0, 60.0), p)
@@ -130,18 +136,19 @@ def test_areas_reservadas_notas_corte_e_detalhes_tipicos():
     90 × 150 à esquerda do carimbo → (651 − 90, 10, 651, 10 + 150) = (561, 10, 651, 160); detalhes típicos com 100
     mm de altura, da margem esquerda até o corte → (25, 10, 561, 110)."""
     from estructo.modelo.pranchas import CriteriosPranchas
-    p = fl.papel("A1")
+    # P.7m5: oráculo do carimbo provisório (P.7b), que continua como opção nos critérios; o do escritório está em test_carimbo_escritorio_p7m5
+    p = fl.papel("A1", _provisorio())
     assert p.reservas == {"notas": (651.0, 130.0, 831.0, 584.0), "corte": (561.0, 10.0, 651.0, 160.0),
                           "detalhes_tipicos": (25.0, 10.0, 561.0, 110.0)}
     assert not fl.cabe((700.0, 300.0, 750.0, 350.0), p)                    # nas notas
     assert fl.onde_cai((540.0, 100.0, 580.0, 150.0), p) == ["corte esquemático", "detalhes típicos"]
     assert fl.cabe((25.0, 111.0, 560.0, 300.0), p)
     # sem o corte, os detalhes típicos vão até o carimbo; sem as reservas, a área livre é a de antes
-    c = CriteriosPranchas(reservar_corte=False, largura_notas=100.0)
+    c = _provisorio(reservar_corte=False, largura_notas=100.0)
     p2 = fl.papel("A1", c)
     assert p2.reservas == {"notas": (731.0, 130.0, 831.0, 584.0), "detalhes_tipicos": (25.0, 10.0, 651.0, 110.0)}
-    assert fl.papel("A1", CriteriosPranchas(reservar_notas=False, reservar_corte=False,
-                                            reservar_detalhes_tipicos=False)).reservas == {}
+    assert fl.papel("A1", _provisorio(reservar_notas=False, reservar_corte=False,
+                                      reservar_detalhes_tipicos=False)).reservas == {}
     # a inserção automática não cai nas reservas e a vista movida para cima delas vira aviso
     projeto, ed, folha, hist = _projeto()
     s1 = _doc("S1", 30.0, 10.0)                                            # 600 × 200 mm a 1:50
@@ -153,7 +160,10 @@ def test_areas_reservadas_notas_corte_e_detalhes_tipicos():
     # típicos e notas com 60 mm acima do carimbo → (651, 130, 831, 130 + 60) (D-346). Antes eram os detalhes típicos
     # de 65 mm (pedido de 14/11 04h15 UTC), regra substituída por ele. A vista descida 320 mm (y 64…264, x 35…635)
     # não cai mais em reserva nenhuma.
-    assert fl.papel_da_folha(folha).reservas == {"notas": (651.0, 130.0, 831.0, 190.0)}
+    assert fl.papel_da_folha(folha, _provisorio()).reservas == {"notas": (651.0, 130.0, 831.0, 190.0)}
+    # P.7m5, carimbo do escritório (padrão): 175 × 196,4 mm → (656, 10, 831, 206,4); o quadro de observações da
+    # referência 006 vai de 206,4 a 206,4 + 64,6 = 271,0, na largura do carimbo
+    assert fl.papel_da_folha(folha).reservas == {"notas": (656.0, 206.4, 831.0, pytest.approx(271.0))}
     hist.executar(fl.mover_vista(ed, ed.vistas_folha[0].id, 0.0, -320.0))
     assert fl.problemas_da_folha(ed, folha) == []
     # numa folha de fôrmas o corte continua reservado

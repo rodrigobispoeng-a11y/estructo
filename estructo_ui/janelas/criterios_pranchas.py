@@ -19,7 +19,7 @@ from PySide6.QtWidgets import (
 from estructo.modelo import Projeto
 from estructo.modelo.emissao import FORMATOS_FOLHA
 from estructo.modelo.pranchas import (
-    APRESENTACOES_RESUMO, FAIXAS, ORDENACOES, TIPOS_RELACAO, CriteriosPranchas, validar_criterios_pranchas,
+    APRESENTACOES_RESUMO, FAIXAS, MODELOS_CARIMBO, ORDENACOES, TIPOS_RELACAO, CriteriosPranchas, validar_criterios_pranchas,
 )
 from estructo_ui.entrada import BarraAplicarCancelar
 from estructo_ui.tema import CORES
@@ -55,12 +55,17 @@ ROTULOS = {
     "camada_indicacao": "Camada das hachuras de lastro e terreno", "cor_indicacao": "Cor das indicações",
     "camada_hachura_pilar": "Camada da hachura do pilar", "camada_titulos": "Camada dos títulos",
     "cor_titulos": "Cor dos títulos",
+    "modelo_carimbo": "Modelo do carimbo", "escritorio_nome": "Escritório (nome)",
+    "escritorio_endereco": "Escritório (endereço)", "escritorio_contato": "Escritório (telefone e e-mail)",
+    "desenhista": "Desenhista (sigla nas revisões)", "observacoes_armacao": "Observações da armação",
+    "camada_faixa": "Camada da faixa «PROJETO ESTRUTURAL»", "cor_faixa": "Cor da faixa (DXF)",
+    "cor_faixa_pdf": "Cor da faixa (PDF e tela)",
     "reservar_corte_armaduras": "Armaduras: reservar o corte esquemático",
     "altura_detalhes_tipicos_armaduras": "Armaduras: altura dos detalhes típicos",
     "altura_notas_armaduras": "Armaduras: altura das notas acima do carimbo (0 = até o topo)",
     "distribuir_em_linhas": "Detalhes em linhas alinhadas pelo topo",
 }
-OPCOES = {"formato": FORMATOS_FOLHA, "formato_caderno": FORMATOS_FOLHA, "ordenacao": ORDENACOES,
+OPCOES = {"modelo_carimbo": MODELOS_CARIMBO, "formato": FORMATOS_FOLHA, "formato_caderno": FORMATOS_FOLHA, "ordenacao": ORDENACOES,
           "tipo_relacao": TIPOS_RELACAO, "apresentacao_resumo": APRESENTACOES_RESUMO}
 GRUPOS = (
     ("Folha e selo", ("formato", "largura_selo", "altura_selo", "largura_campo_pecas", "margem_esquerda", "margem_demais")),
@@ -71,6 +76,8 @@ GRUPOS = (
                         "relacao_por_prancha")),
     ("Resumo do aço", ("apresentacao_resumo", "acrescimo_peso", "so_resumo", "comprimento_unitario")),
     ("Representação e protensão", ("representar_curvatura", "acrescimo_peso_protensao")),
+    ("Carimbo", ("modelo_carimbo", "escritorio_nome", "escritorio_endereco", "escritorio_contato", "desenhista",
+                 "observacoes_armacao", "camada_faixa", "cor_faixa", "cor_faixa_pdf")),
     ("Carimbo (provisório)", ("altura_texto_carimbo", "altura_titulo_carimbo", "disciplina_codigo", "modelo_codigo")),
     ("Áreas reservadas da folha", ("reservar_notas", "largura_notas", "reservar_corte", "largura_corte",
                                    "altura_corte", "reservar_detalhes_tipicos", "altura_detalhes_tipicos",

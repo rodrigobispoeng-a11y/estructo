@@ -42,11 +42,12 @@ def test_dxf_da_folha_multiescala(tmp_path):
     fim = i.matrix44().transform(linha.dxf.end)
     assert (fim.x, fim.y) == pytest.approx((75.0, 574.0))
     textos = {t.dxf.text for t in msp.query("TEXT")}
-    assert {"EST-GER-01", "1/1"} <= textos
+    assert {"EST-GER-01", "001"} <= textos                  # P.7m5: a folha «001» no carimbo do escritório
     # pedido de 15/11/2026 01h38 Cuiabá (referência 004, P.7m3): a folha e o carimbo na camada TEXTARM, cor 50
     camadas = {e.dxf.layer for e in msp}
     assert "TEXTARM" in camadas and dxf.layers.get("TEXTARM").dxf.color == 50
-    molduras = [e for e in msp.query("LWPOLYLINE") if e.dxf.layer == "TEXTARM"]
+    # a borda do papel em TEXTARM e a moldura em INDICACAO (linha vermelha da referência 004)
+    molduras = [e for e in msp.query("LWPOLYLINE") if e.dxf.layer in ("TEXTARM", "INDICACAO")]
     caixas = sorted(tuple(round(v, 6) for v in (min(p[0] for p in e.get_points()), min(p[1] for p in e.get_points()),
                                                  max(p[0] for p in e.get_points()), max(p[1] for p in e.get_points())))
                     for e in molduras)
@@ -150,7 +151,8 @@ def test_pdf_so_ferro_e_hachura_do_pilar_em_cor(tmp_path):
     assert any(_mesma(c, rg(160)) for c in cores)
     pilar = f"{235 / 255:.6g} {242 / 255:.6g} {242 / 255:.6g}".encode()
     assert any(_mesma(c, pilar) for c in set(re.findall(rb"([\d.]+ [\d.]+ [\d.]+) rg", corpo)))
-    outras = [c for c in cores if not (_mesma(c, rg(160)) or _mesma(c, pilar))]
+    faixa = f"{169 / 255:.6g} {169 / 255:.6g} {169 / 255:.6g}".encode()     # P.7m5: a faixa do carimbo, cinza
+    outras = [c for c in cores if not (_mesma(c, rg(160)) or _mesma(c, pilar) or _mesma(c, faixa))]
     assert all(_mesma(c, b"0 0 0") for c in outras)
 
 

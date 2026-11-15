@@ -44,8 +44,12 @@ def test_folha_com_as_camadas_e_cores_da_referencia():
     assert {"TEXT", "MTEXT"} & por_camada["TITULOS"]
     assert {"LINE"} <= por_camada["INDICACAO"]
     assert por_camada["FERROLONG"] and por_camada["FERRO"]
+    # a folha e o carimbo em TEXTARM; a moldura em INDICACAO e a faixa «PROJETO ESTRUTURAL» como SOLID na camada 22
+    # (P.7m5), como na referência 004
     folha_e_carimbo = {e.dxf.layer for e in dxf.modelspace() if e.dxftype() != "INSERT"}
-    assert folha_e_carimbo == {"TEXTARM"}
+    assert folha_e_carimbo == {"TEXTARM", "INDICACAO", "22"}
+    assert dxf.layers.get("22").dxf.color == 1
+    assert {e.dxftype() for e in dxf.modelspace() if e.dxf.layer == "22"} == {"SOLID"}
 
 
 def test_camadas_configuraveis_e_desligaveis():
@@ -60,7 +64,7 @@ def test_camadas_configuraveis_e_desligaveis():
 
 def test_pdf_continua_preto_com_ferro_azul_e_pilar_claro(tmp_path):
     """Referência 006 (PDF): tudo em preto, as barras FERRO em azul e o pilar em RGB (235, 242, 242); arranques e
-    barras cortadas em preto."""
+    barras cortadas em preto; a faixa «PROJETO ESTRUTURAL» do carimbo (P.7m5) em RGB (169, 169, 169)."""
     import re
 
     from ezdxf.colors import DXF_DEFAULT_COLORS, int2rgb
@@ -72,9 +76,11 @@ def test_pdf_continua_preto_com_ferro_azul_e_pilar_claro(tmp_path):
     r, g, b = int2rgb(DXF_DEFAULT_COLORS[160])
     azul = f"{r / 255:.6g} {g / 255:.6g} {b / 255:.6g}".encode()
     pilar = f"{235 / 255:.6g} {242 / 255:.6g} {242 / 255:.6g}".encode()
+    faixa = f"{169 / 255:.6g} {169 / 255:.6g} {169 / 255:.6g}".encode()
     tracos = set(re.findall(rb"([\d.]+ [\d.]+ [\d.]+) RG", corpo))
     assert any(_mesma(c, azul) for c in tracos)
-    assert all(_mesma(c, azul) or _mesma(c, pilar) or _mesma(c, b"0 0 0") for c in tracos)
+    assert all(any(_mesma(c, x) for x in (azul, pilar, faixa, b"0 0 0")) for c in tracos)
+    assert any(_mesma(c, faixa) for c in set(re.findall(rb"([\d.]+ [\d.]+ [\d.]+) rg", corpo)))
     assert any(_mesma(c, pilar) for c in set(re.findall(rb"([\d.]+ [\d.]+ [\d.]+) rg", corpo)))
 
 
@@ -85,4 +91,4 @@ def test_chamadas_das_barras_em_textarm_e_tabela_so_com_as_camadas_da_referencia
     bloco = list(dxf.blocks.get(dxf.modelspace().query("INSERT")[0].dxf.name))
     assert not any(e.dxftype() in ("TEXT", "MTEXT") and e.dxf.layer in ("FERRO", "FERROLONG", "LINHACOTA")
                    for e in bloco)
-    assert {l.dxf.name for l in dxf.layers} <= set(REFERENCIA) | {"0", "Defpoints"}
+    assert {l.dxf.name for l in dxf.layers} <= set(REFERENCIA) | {"0", "Defpoints", "22"}

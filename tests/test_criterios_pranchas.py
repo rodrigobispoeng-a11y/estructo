@@ -37,7 +37,10 @@ PEDIDOS = {"formato", "largura_selo", "altura_selo", "margem_esquerda", "margem_
            # pedido de 15/11/2026 01h38: camadas e cores do DXF no padrão do escritório (referência 004)
            "camadas_do_escritorio", "camada_textos", "cor_textos", "camada_arranques", "cor_arranques",
            "camada_barras_cortadas", "cor_barras_cortadas", "camada_indicacao", "cor_indicacao",
-           "camada_hachura_pilar", "camada_titulos", "cor_titulos"}
+           "camada_hachura_pilar", "camada_titulos", "cor_titulos",
+           # P.7m5: carimbo do escritório (referências 004 e 006)
+           "modelo_carimbo", "escritorio_nome", "escritorio_endereco", "escritorio_contato", "desenhista",
+           "observacoes_armacao", "camada_faixa", "cor_faixa", "cor_faixa_pdf"}
 
 
 def test_todos_os_itens_do_doc05():

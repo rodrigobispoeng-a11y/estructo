@@ -39,13 +39,14 @@ def _planta(largura_cm: float, altura_cm: float, x0: float = 1000.0, y0: float =
 
 
 def test_areas_livres_e_escala():
-    p = fl.papel("A1", None, "Formas")
+    # P.7m5: oráculo do carimbo provisório (P.7b), que continua como opção nos critérios; o do escritório está em test_carimbo_escritorio_p7m5
+    p = fl.papel("A1", CriteriosPranchas(modelo_carimbo="Provisório"), "Formas")
     livres = sorted(sf.areas_livres(p.faixas_livres, p.reservas.values()))
     assert livres == [(25.0, 110.0, 561.0, 584.0), (25.0, 160.0, 651.0, 584.0)]
     assert sf.escala_da_planta(30000.0, 20000.0, p, 50) == (50, (35.0, 170.0, 641.0, 574.0))
     with pytest.raises(sf.PlantaNaoCabe, match="permita reduzir a escala"):
         sf.escala_da_planta(40000.0, 20000.0, p, 50)
-    c = CriteriosPranchas(permitir_reducao_escala=True)
+    c = CriteriosPranchas(permitir_reducao_escala=True, modelo_carimbo="Provisório")
     assert sf.escala_da_planta(40000.0, 20000.0, p, 50, c) == (75, (35.0, 170.0, 641.0, 574.0))
 
 
@@ -59,7 +60,8 @@ def test_folha_com_a_planta_no_bloco():
     # o centro da planta (2500, 500) cm cai no centro de B (338, 372)
     assert ins.dxf.insert.x + 2500.0 * 0.2 == pytest.approx(338.0)
     assert ins.dxf.insert.y + 500.0 * 0.2 == pytest.approx(372.0)
-    assert "1:50" in {t.dxf.text for t in dxf.modelspace().query("TEXT")}            # a escala no carimbo
+    # a escala no carimbo; P.7m5: no do escritório, na terceira linha do assunto
+    assert "ESCALA 1:50" in {t.dxf.text for t in dxf.modelspace().query("TEXT")}
     assert dxf.header["$LTSCALE"] == pytest.approx(50.0)
     assert len(dxf.blocks.get(sf.BLOCO_PLANTA).query("LWPOLYLINE")) == 1
 

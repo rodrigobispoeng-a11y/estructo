@@ -222,13 +222,19 @@ def dxf_da_folha(projeto, edificio, folha, criterios=None, tabelas=None, escala:
                            dxfattribs={"layer": camada})
 
     retangulo((0.0, 0.0, p.largura, p.altura), moldura)
-    retangulo(p.moldura, moldura)
+    # na referência 004 a moldura é a linha vermelha (INDICACAO) e a borda do papel fica em TEXTARM
+    retangulo(p.moldura, c.camada_indicacao if c.camadas_do_escritorio else moldura)
     dados = cb.dados_do_carimbo(projeto, edificio, folha, criterios)
     if escala:
         dados["escala"] = escala
     for e in cb.desenhar(p, dados, criterios):
         if e.tipo == "linha":
             msp.add_line(e.pontos[0], e.pontos[1], dxfattribs={"layer": carimbo})
+        elif e.tipo == "faixa":             # P.7m5: SOLID na camada 22, como na referência 004
+            if c.camada_faixa not in dxf.layers:
+                dxf.layers.add(c.camada_faixa, color=c.cor_faixa)
+            a, b, cc, d = e.pontos
+            msp.add_solid([a, b, d, cc], dxfattribs={"layer": c.camada_faixa})
         elif e.texto:
             t = msp.add_text(e.texto, height=e.altura, dxfattribs={"layer": carimbo, "style": ESTILO_ROMANS})
             t.set_placement(e.pontos[0], align=TextEntityAlignment.LEFT)
@@ -301,6 +307,7 @@ class _FundoReportLab(BackendInterface):
                  cor_pilar: str = "#EBF2F2") -> None:
         self.c = canvas
         self.cor_pilar = cor_pilar                          # a hachura do pilar (pedido de 15/11/2026)
+        self.camada_faixa, self.cor_faixa = "22", "#A9A9A9"
         self._cor_propria = None
         self.k = k                                          # pontos por mm
         self.camada_ferro = camada_ferro.upper()
@@ -318,6 +325,8 @@ class _FundoReportLab(BackendInterface):
         self._colorida = camada == self.camada_ferro or colorida(entity, self.camada_ferro) or (
             self.cinzas and entity.dxftype() == "HATCH" and _e_cinza(properties.color))
         self._cor_propria = self.cor_pilar if (not self.cinzas and cor_da_hachura(entity) is not None) else None
+        if entity.dxftype() == "SOLID" and camada == self.camada_faixa.upper():
+            self._cor_propria = self.cor_faixa                  # a faixa «PROJETO ESTRUTURAL» (P.7m5)
 
     def exit_entity(self, entity) -> None:
         pass
@@ -417,6 +426,7 @@ def _pdf_do_dxf(dxf, folha, caminho, criterios=None, cinzas: bool = False) -> No
     c.setLineJoin(1)
     cr = criterios or CriteriosPranchas()
     fundo = _FundoReportLab(c, k, cr.camada_ferro, cinzas, cr.cor_hachura_pilar_pdf)
+    fundo.camada_faixa, fundo.cor_faixa = cr.camada_faixa, cr.cor_faixa_pdf
     config = Configuration(color_policy=ColorPolicy.COLOR)
     Frontend(RenderContext(dxf), fundo, config=config).draw_layout(dxf.modelspace(), finalize=True)
     c.showPage()

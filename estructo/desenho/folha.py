@@ -57,12 +57,26 @@ def papel(formato: str, criterios=None, conteudo: str = "") -> Papel:
     c = criterios or CriteriosPranchas()
     w, h = FORMATOS_MM[formato]
     moldura = (c.margem_esquerda, c.margem_demais, w - c.margem_demais, h - c.margem_demais)
-    if moldura[2] - moldura[0] < c.largura_selo or moldura[3] - moldura[1] < c.altura_selo:
-        raise FolhaInvalida(f"o carimbo de {c.largura_selo:g} × {c.altura_selo:g} mm não cabe na moldura do {formato}")
-    carimbo = (moldura[2] - c.largura_selo, moldura[1], moldura[2], moldura[1] + c.altura_selo)
+    ls, hs = tamanho_do_carimbo(c, moldura)
+    if moldura[2] - moldura[0] < ls or moldura[3] - moldura[1] < hs:
+        raise FolhaInvalida(f"o carimbo de {ls:g} × {hs:g} mm não cabe na moldura do {formato}")
+    carimbo = (moldura[2] - ls, moldura[1], moldura[2], moldura[1] + hs)
     acima = (moldura[0], carimbo[3], moldura[2], moldura[3])
     esquerda = (moldura[0], moldura[1], carimbo[0], moldura[3])
     return Papel(formato, w, h, moldura, carimbo, (acima, esquerda), _reservas(moldura, carimbo, c, e_armadura(conteudo)))
+
+
+def tamanho_do_carimbo(c, moldura=None) -> tuple[float, float]:
+    """(largura, altura) do carimbo em mm: o do escritório tem as medidas da referência 004 (P.7m5), reduzidas por
+    igual quando não cabem na moldura (A4; hipótese D-349); o provisório, as dos critérios (`largura_selo`,
+    `altura_selo`)."""
+    if getattr(c, "modelo_carimbo", "Provisório") == "Escritório":
+        from estructo.desenho.carimbo import ALTURA_ESCRITORIO, LARGURA_ESCRITORIO
+        k = 1.0
+        if moldura is not None:
+            k = min(1.0, (moldura[2] - moldura[0]) / LARGURA_ESCRITORIO, (moldura[3] - moldura[1]) / ALTURA_ESCRITORIO)
+        return LARGURA_ESCRITORIO * k, ALTURA_ESCRITORIO * k
+    return c.largura_selo, c.altura_selo
 
 
 NOMES_RESERVAS = {"notas": "notas", "corte": "corte esquemático", "detalhes_tipicos": "detalhes típicos"}
@@ -75,9 +89,15 @@ def _reservas(moldura: Retangulo, carimbo: Retangulo, c, armadura: bool = False)
     saida = {}
     if c.reservar_notas and c.largura_notas > 0 and carimbo[3] < moldura[3]:
         topo = moldura[3]
-        if armadura and getattr(c, "altura_notas_armaduras", 0.0) > 0:      # 15/11/2026: só o trecho das notas
+        x0 = max(moldura[2] - c.largura_notas, moldura[0])
+        if armadura and getattr(c, "modelo_carimbo", "") == "Escritório":
+            # P.7m5: o quadro de observações da referência 006, na largura do carimbo, 2 mm acima dele
+            from estructo.desenho.carimbo import ALTURA_OBSERVACOES, LARGURA_ESCRITORIO
+            k = (carimbo[2] - carimbo[0]) / LARGURA_ESCRITORIO
+            topo, x0 = min(carimbo[3] + ALTURA_OBSERVACOES * k, moldura[3]), carimbo[0]
+        elif armadura and getattr(c, "altura_notas_armaduras", 0.0) > 0:    # 15/11/2026: só o trecho das notas
             topo = min(carimbo[3] + c.altura_notas_armaduras, moldura[3])
-        saida["notas"] = (max(moldura[2] - c.largura_notas, moldura[0]), carimbo[3], moldura[2], topo)
+        saida["notas"] = (x0, carimbo[3], moldura[2], topo)
     limite = carimbo[0]
     reservar_corte = c.reservar_corte_armaduras if armadura else c.reservar_corte
     altura_tipicos = c.altura_detalhes_tipicos_armaduras if armadura else c.altura_detalhes_tipicos

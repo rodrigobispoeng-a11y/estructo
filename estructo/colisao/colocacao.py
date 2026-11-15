@@ -729,6 +729,20 @@ def _grampos_da_camada(la, cobrimento: float) -> tuple[list, list]:
     return em_pe, deit
 
 
+LADOS_POR_VAO = 8      # lados do polígono do pilar circular por vão entre barras (com 6 barras, 48 lados)
+
+
+def _poligono_circular(raio: float, n_barras: int) -> tuple:
+    """Pilar circular no 3D (U.13e3c1, D-388): polígono circunscrito ao círculo de `raio` (cada lado tangente a ele),
+    com LADOS_POR_VAO lados por vão entre barras e o meio de um lado no ângulo de cada barra (k · 360°/n). O estribo e
+    o concreto usam os mesmos ângulos: os lados ficam paralelos, à distância exata dos raios, e a barra encosta no meio
+    do lado do estribo (a distância exata do círculo). Os vértices ficam fora do círculo, R · (1/cos(π/m) − 1)."""
+    m = max(n_barras, 1) * LADOS_POR_VAO
+    rv = raio / math.cos(math.pi / m)
+    return tuple((rv * math.cos(math.pi * (2 * j + 1) / m), rv * math.sin(math.pi * (2 * j + 1) / m))
+                 for j in range(m))
+
+
 def barras_pilar(dados: dict) -> tuple[list, list, set]:
     """Barras 3D, hospedeiros e contatos esperados do pilar da prancha (`aplicacoes.pilar_desenho.de_dados`).
 
@@ -774,7 +788,12 @@ def barras_pilar(dados: dict) -> tuple[list, list, set]:
         return None, 0
 
     def assentadas(la, nx, ny):
-        """Posições (x, y, canto) das barras do lance, o canto assentado na dobra do estribo (D-383)."""
+        """Posições (x, y, canto, face_x) das barras do lance, o canto assentado na dobra do estribo (D-383). Circular
+        (U.13e3c1): no círculo de raio D/2 − (c + φt + φℓ/2), a primeira em +x, como o desenho `_secao_circular`."""
+        if la.forma == "circular":
+            r = la.b / 2.0 - c - la.estribo_mm / 1000.0 - la.bitola_mm / 2000.0
+            return [(r * math.cos(2.0 * math.pi * k / la.n_barras), r * math.sin(2.0 * math.pi * k / la.n_barras),
+                     False, False) for k in range(la.n_barras)]
         aco_e = ACO_FERRO[la.aco_estribo or dados["aco_estribo"]]
         pino = pino_minimo(la.estribo_mm, aco_e, "estribo") or 0.0
         rd, rl = pino / 2000.0, la.bitola_mm / 2000.0
@@ -789,33 +808,29 @@ def barras_pilar(dados: dict) -> tuple[list, list, set]:
         return saida
 
     engarrafa = {g.nivel: g for g in getattr(arm, "engarrafamentos", ())}
+    longs: dict = {}            # ids das longitudinais por lance, na ordem das posições
+    encostos: list = []         # (barra dobrada, lance de cima, índice da barra de cima): contato declarado
     hosp = []
     for i, (la, (nx, ny)) in enumerate(zip(lances, arranjos, strict=True)):
         hid = f"{nome}-{la.nivel}"
         # engarrafamento (U.13e3b): as barras deste lance dobram no topo para as posições das do lance de cima
         eng = engarrafa.get(lances[i + 1].nivel) if i + 1 < len(lances) else None
-        alvo = None
+        alvo, par = None, []
         if eng is not None:
-            # a posição de chegada é a da barra de BAIXO (a bitola dela) assentada na seção de cima: o canto vai para o
-            # canto de cima, assentado na dobra do estribo de cima; a intermediária vai para a face correspondente, com a
-            # coordenada ao longo da face na mesma proporção (arranjos diferentes)
-            from dataclasses import replace as _rep
-            cima_l = _rep(lances[i + 1], bitola_mm=la.bitola_mm)
-            cima = assentadas(cima_l, *arranjos[i + 1])
-            kx, ky = next((abs(q[0]), abs(q[1])) for q in cima if q[2])
-            def face(lc):
-                return lc.b / 2.0 - c - lc.estribo_mm / 1000.0 - la.bitola_mm / 2000.0, \
-                    lc.h / 2.0 - c - lc.estribo_mm / 1000.0 - la.bitola_mm / 2000.0
-            fx1, fy1 = face(cima_l)
-            fx0, fy0 = face(la)
+            # U.13e3b2a (#508): a barra dobrada termina ENCOSTADA na de cima, com o fim na reta entre os eixos, a
+            # (φ1 + φ2)/2 do eixo da barra de cima (a mais próxima, nas posições reais do lance de cima, com a bitola
+            # dele); a mesma geometria da armação, que mede o desvio como √(Δb² + Δh²) − (φ1 + φ2)/2 (D-388)
+            cima = [(q[0], q[1]) for q in assentadas(lances[i + 1], *arranjos[i + 1])]
+            s_enc = (la.bitola_mm + lances[i + 1].bitola_mm) / 2000.0
             alvo = []
-            for x, y, canto, face_x in assentadas(la, nx, ny):
-                if canto:
-                    alvo.append((_sinal(x) * kx, _sinal(y) * ky))
-                elif face_x:
-                    alvo.append((x * fx1 / fx0, _sinal(y) * fy1))
+            for x, y, _canto, _fx in assentadas(la, nx, ny):
+                ux, uy = min(cima, key=lambda q: math.hypot(q[0] - x, q[1] - y))
+                par.append(cima.index((ux, uy)))
+                d = math.hypot(x - ux, y - uy)
+                if d <= s_enc + 1e-9:
+                    alvo.append((x, y))                       # já encostada: sobe reta (espera)
                 else:
-                    alvo.append((_sinal(x) * fx1, y * fy1 / fy0))
+                    alvo.append((ux + s_enc * (x - ux) / d, uy + s_enc * (y - uy) / d))
         ultimo = i == len(lances) - 1
         aco_t = ACO_FERRO[la.aco_estribo or dados["aco_estribo"]]
         phi_l, phi_t = la.bitola_mm / 1000.0, la.estribo_mm / 1000.0
@@ -839,7 +854,10 @@ def barras_pilar(dados: dict) -> tuple[list, list, set]:
                 corpo = [(x, y, pe), (x, y, la.cota_topo - lv), (xt, yt, la.cota_topo),
                          (xt, yt, fim - (math.hypot(lv, e_arm) - lv))]
             if pos is p_arr and i == 0:
-                if canto:
+                if la.forma == "circular":                     # na radial, para fora
+                    d = math.hypot(x, y)
+                    gx, gy = g * x / d, g * y / d
+                elif canto:
                     gx, gy = _sinal(x) * g / math.sqrt(2.0), _sinal(y) * g / math.sqrt(2.0)
                 elif face_x:                                  # face paralela a x: o gancho sai em y
                     gx, gy = 0.0, _sinal(y) * g
@@ -848,7 +866,10 @@ def barras_pilar(dados: dict) -> tuple[list, list, set]:
                 pts = [(x + gx, y + gy, pe)] + corpo
             else:
                 pts = corpo
-            nova(pos, pts, ACO_FERRO[aco], hid)
+            b_l = nova(pos, pts, ACO_FERRO[aco], hid)
+            longs.setdefault(i, []).append(b_l.id)
+            if alvo is not None:
+                encostos.append((b_l.id, i + 1, par[k]))
         # estribos e grampos
         p_est, q_est = posicao("estribo", la.nivel)
         a = c + phi_t / 2.0
@@ -859,9 +880,10 @@ def barras_pilar(dados: dict) -> tuple[list, list, set]:
         tp_z = (e_tp.estribos, e_tp.s_emenda_cm / 100.0) if e_tp is not None and e_tp.no_lance_de_baixo else None
         ex, ey = la.b / 2.0 - a, la.h / 2.0 - a
         # a armação só faz grampos com o arranjo no lance (sem ele, com mais de 4 barras, fica pendência)
-        if la.arranjo is not None and tuple(la.arranjo) != (nx, ny):
+        if la.forma != "circular" and la.arranjo is not None and tuple(la.arranjo) != (nx, ny):
             raise ValueError(f"o arranjo do desenho difere do da armação no lance {la.nivel}")
-        em_pe, deit = _grampos_da_camada(la, c) if la.arranjo is not None else ([], [])
+        # o circular não tem grampos (D-314), mesmo com um arranjo informado no lance
+        em_pe, deit = _grampos_da_camada(la, c) if la.arranjo is not None and la.forma != "circular" else ([], [])
         # os grampos em pé vão por cima do estribo: a última camada desce φt para eles ficarem no cobrimento (D-388)
         extra = eng.estribos_extra if eng is not None else 0
         zs = _estribos_do_lance(la.cota_base + a, topo - a - (phi_t if em_pe else 0.0), q_est - extra, la.s_estribo,
@@ -892,8 +914,12 @@ def barras_pilar(dados: dict) -> tuple[list, list, set]:
                                   if abs(m * 100.0 - p_g.medidas_cm[0]) < 0.06):
                 raise ValueError(f"grampos do lance {la.nivel} diferentes da armação")
         lado = (phi_l + phi_t) / 2.0
+        if la.forma == "circular":
+            contorno_est = _poligono_circular(la.b / 2.0 - a, la.n_barras)
+        else:
+            contorno_est = ((-ex, -ey), (ex, -ey), (ex, ey), (-ex, ey))
         for z in zs:
-            est = nova(p_est, ((-ex, -ey, z), (ex, -ey, z), (ex, ey, z), (-ex, ey, z)), aco_t, hid, uso="estribo",
+            est = nova(p_est, tuple((u, v, z) for u, v in contorno_est), aco_t, hid, uso="estribo",
                        fechada=True, papel="estribo")
             for v in em_pe:                       # por cima do estribo; os deitados por baixo: não se cruzam (D-388)
                 zg = z + phi_t
@@ -907,8 +933,8 @@ def barras_pilar(dados: dict) -> tuple[list, list, set]:
                 yg = v - _sinal(v) * lado
                 gb = nova(p_g, ((-ex, yg, zg), (ex, yg, zg)), aco_t, hid, uso="estribo", papel="estribo")
                 contatos.add(frozenset((gb.id, est.id)))
-        ret = ((-la.b / 2.0, -la.h / 2.0), (la.b / 2.0, -la.h / 2.0), (la.b / 2.0, la.h / 2.0),
-               (-la.b / 2.0, la.h / 2.0))
+        ret = _poligono_circular(la.b / 2.0, la.n_barras) if la.forma == "circular" else \
+            ((-la.b / 2.0, -la.h / 2.0), (la.b / 2.0, -la.h / 2.0), (la.b / 2.0, la.h / 2.0), (-la.b / 2.0, la.h / 2.0))
         alto = (max(la.cota_topo, fim + c) if ultimo else la.cota_topo) - la.cota_base
         hosp.append(hp.Prisma(hid, ret, alto, origem=(0.0, 0.0, la.cota_base), cobrimento=c, papel="pilar"))
         if i > 0 and (la.b > lances[i - 1].b + 1e-6 or la.h > lances[i - 1].h + 1e-6):
@@ -916,6 +942,8 @@ def barras_pilar(dados: dict) -> tuple[list, list, set]:
             # (viga ou laje, fora do documento) entra fictício com a seção do lance e FOLGA_FUNDACAO de espessura (D-388)
             hosp.append(hp.Prisma(f"{nome}-piso-{la.nivel}", ret, FOLGA_FUNDACAO,
                                   origem=(0.0, 0.0, la.cota_base - FOLGA_FUNDACAO), cobrimento=c))
+    for b_id, i_c, k_c in encostos:          # a emenda encostada é contato de projeto (como o aceite do P.4f)
+        contatos.add(frozenset((b_id, longs[i_c][k_c])))
     # fundação fictícia (D-388): o arranque (ou o pé das barras do 1º lance) dentro de concreto
     l0 = lances[0]
     mx, my = l0.b / 2.0 + g + FOLGA_FUNDACAO, l0.h / 2.0 + g + FOLGA_FUNDACAO

@@ -1364,6 +1364,8 @@ importados até o G06 (D-282), desenho pelo padrão TQS do app e aceite contra o
 - [x] V.4b2c Vibração (23.3) pela grelha: mínimo entre o Rayleigh na deformada frequente da grelha e o Dunkerley de
   cada vão solto da continuidade (EI pelo trabalho virtual), D-292 aberta (hipótese conservadora sem análise modal); VIG-08 na Central
   (`servico.vibracao`; 7 testes com Rayleigh e Dunkerley à mão)
+- [x] V.4b2d Vibração (23.3) pela análise modal da grelha (S.10, `analitico.modal`, D-365), como pede a norma:
+  1ª frequência do pavimento, fn > 1,2·fcrit e fn ≥ 3 Hz (Emenda 1:2026) (`servico.vibracao_modal`; 4 testes)
 - [x] V.5 Dimensionamento ao longo da viga: seções de cálculo, envoltória decalada (18.3.2.3), redistribuição (14.6.4.3)
   (`estructo/vigas/dimensionamento.py`; 9 testes com estática à mão e Bastos p. 18; D-288 aberta: δ da viga ou
   plastificação no modelo, negativo na face do apoio). Os testes do app que usam o `viga.py` dele passam ao V.6

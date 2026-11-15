@@ -242,6 +242,7 @@ class VibracaoViga:
     f_vaos: tuple[tuple[int, float], ...]   # (vão, Hz) de Dunkerley no vão solto (D-292, itens 2 e 3)
     pulados: tuple[int, ...] = ()     # vãos sem estimativa (sem flecha ou sem carga no sentido da gravidade)
     avisos: tuple[str, ...] = ()
+    modal: bool = False               # V.4b2d: f_sistema é a 1ª frequência da análise modal da grelha (23.3)
 
     @property
     def f(self) -> float:
@@ -250,6 +251,8 @@ class VibracaoViga:
 
     @property
     def governa(self) -> str:
+        if self.modal:
+            return "análise modal"
         if self.f_sistema is not None and all(self.f_sistema <= v for _, v in self.f_vaos):
             return "grelha"
         return f"vão {min(self.f_vaos, key=lambda p: p[1])[0]}"
@@ -273,6 +276,27 @@ class VibracaoViga:
 F_PISO_MIN = 3.0                      # Hz, 23.3 com a Emenda 1:2026
 AVISO_MODAL = ("vibração (23.3): a NBR 6118 pede as frequências naturais por análise modal; a frequência dada é a "
                "estimativa por Rayleigh e Dunkerley sobre a deformada da grelha (D-292) até a análise modal da grelha.")
+
+
+def vibracao_modal(modal, caso: str = "escritorio") -> VibracaoViga:
+    """V.4b2d: verificação de 23.3 com a análise modal da grelha do pavimento (`analitico.modal`, S.10, D-365), como
+    pede a norma: fn > 1,2·fcrit (Tabela 23.1) e fn ≥ 3 Hz (Emenda 1:2026). `modal`: o `ResultadoModal` da combinação
+    frequente (massas de 11.8.3.1); com a rigidez fissurada, o do `snapshot.modos_snapshot` sobre o snapshot do
+    `els_grelha.resolver` (D-365). fn é a 1ª frequência do pavimento, qualquer que seja o modo (a favor da segurança:
+    um modo local de outra peça também conta para a viga)."""
+    if caso not in els.FREQ_CRITICA:
+        raise ValueError(f"Caso de vibração desconhecido: {caso!r} (Tabela 23.1: {', '.join(els.FREQ_CRITICA)}).")
+    if not modal.frequencias:
+        raise ValueError("Vibração: a análise modal não achou modo com massa (" +
+                         "; ".join(getattr(a, "mensagem", str(a)) for a in modal.avisos) + ").")
+    herdados = tuple(f"análise modal: {getattr(a, 'mensagem', a)}" for a in modal.avisos)
+    vib = VibracaoViga(caso, els.FREQ_CRITICA[caso][0], float(modal.frequencias[0]), (), avisos=herdados, modal=True)
+    if not vib.passa:
+        rotulo = "1,2·fcrit" if vib.f_min > F_PISO_MIN else "3 Hz (Emenda 1:2026)"
+        vib = dataclasses.replace(vib, avisos=herdados + (
+            f"Frequência natural de {_br(vib.f)} Hz (análise modal do pavimento, combinação {modal.caso}) abaixo de "
+            f"{rotulo} = {_br(vib.f_min)} Hz (23.3, Tabela 23.1, {els.FREQ_CRITICA[caso][1]}): aumente a rigidez.",))
+    return vib
 
 
 def _br(v: float) -> str:
@@ -381,4 +405,4 @@ def vibracao(deformada: Deformada, esforco, entrada: VigaEntrada, caso: str = "e
 
 
 __all__ = ["Deformada", "FlechaVao", "deformada_da_viga", "flechas", "armadura_no_trecho", "armaduras_da_grelha",
-           "VibracaoViga", "vibracao", "AVISO_MODAL", "F_PISO_MIN"]
+           "VibracaoViga", "vibracao", "vibracao_modal", "AVISO_MODAL", "F_PISO_MIN"]

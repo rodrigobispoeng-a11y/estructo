@@ -32,7 +32,11 @@ a paralela a x; superior: a paralela a y); D é o pino de dobramento da camada d
    + D_fora/2);
 3. a superior recua de cada lado ø_inf + D_inf/2 + ø_sup em relação à inferior paralela, e a perna da de cima vai até
    a face de cima da 2ª camada inferior: perna = h − c − emb − ø_inf_x − ø_inf_y (a de baixo ⌈ø⌉ mais curta).
-As áreas pedidas das malhas superiores continuam pela largura lado − 2c (a mesma do modelo).
+   3b. a superior se distribui depois da dobra da inferior da outra direção: largura = lado − 2·(c + ø_pele + ø_inf +
+   D_inf/2); na camada de dentro vale a mais estreita entre essa e a da regra 2;
+Com a opção ligada, retos das malhas e das faixas e perna da superior vão ao cm para baixo (como a D-382), e a contagem
+usa a largura real: n = ⌈largura/s⌉ + 1, espaçamento real ≤ s. As áreas pedidas das malhas superiores continuam pela
+largura lado − 2c (a mesma do modelo).
 
 Recusa: bloco que não é retângulo de lados paralelos a x e y, e tirante inferior fora das direções x e y (o detalhe
 automático dessas formas é outro item).
@@ -210,6 +214,11 @@ def _pino(phi: float, aco: str) -> float:
     return d / 10.0
 
 
+def _baixo(v: float) -> int:
+    """cm para baixo (folgas_3d, D-384): a peça não passa da posição calculada."""
+    return int(math.floor(v + 1e-6))
+
+
 def _cm(v: float) -> int:
     return int(math.ceil(v - 1e-6))
 
@@ -219,15 +228,19 @@ def _mais_proximo(v: float) -> int:
     return int(math.floor(v + 0.5 + 1e-9))
 
 
-def _n_barras(trecho: float, s: int) -> int:
+def _n_barras(trecho: float, s: int, real: bool = False) -> int:
+    """Modelo do escritório: ⌊trecho/s⌋ + 1. `real` (folgas_3d, D-384): ⌈largura/s⌉ + 1, espaçamento real ≤ s."""
+    if real:
+        return int(math.ceil(trecho / s - 1e-9)) + 1
     return int(math.floor(trecho / s + 1e-9)) + 1
 
 
-def _malha(as_nec: float, trecho: float, par: Parametros, phi_min: float, s_max: int) -> tuple[float, int, int]:
+def _malha(as_nec: float, trecho: float, par: Parametros, phi_min: float, s_max: int,
+           real: bool = False) -> tuple[float, int, int]:
     """Menor bitola e maior espaçamento (cm inteiros, de s_max a s_min) com n·A ≥ As."""
     for phi in (b for b in par.bitolas if b >= phi_min - 1e-9):
         for s in range(s_max, par.s_min - 1, -1):
-            n = _n_barras(trecho, s)
+            n = _n_barras(trecho, s, real)
             if n * _area(phi) >= as_nec - 1e-9:
                 return phi, s, n
     raise ForaDoDominio(f"malha de {as_nec:.2f} cm² não cabe em {trecho:.0f} cm com as bitolas e o espaçamento "
@@ -286,27 +299,35 @@ def armar(bloco: Bloco, nec: Necessidades, par: Parametros = Parametros()) -> Ar
     for d, reto, largura, as_d in (("x", malha_x, malha_y, nec.as_dist_x), ("y", malha_y, malha_x, nec.as_dist_y)):
         if folga and d == "y":
             largura = _dentro(lx, inf["x"][0])
-        inf[d] = _malha(as_d, largura, par, par.bitola_min_inferior, par.s_max_inferior)
+        inf[d] = _malha(as_d, largura, par, par.bitola_min_inferior, par.s_max_inferior, folga)
 
     # malha superior: As das faces por metro na largura (lado − 2c); de fora a paralela a y, de dentro a paralela a x
     sup = {}
     for d, largura, largura_n in (("y", reto_x, malha_x), ("x", reto_y, malha_y)):
-        if folga and d == "x":
-            largura_n = _dentro(ly, sup["y"][0])
-        sup[d] = _malha(nec.as_face * largura / 100.0, largura_n, par, par.bitola_min_superior, par.s_max_superior)
+        if folga:       # D-384 (3b): depois da dobra da inferior da outra direção; (2) na de dentro, o mais estreito
+            outra = "x" if d == "y" else "y"
+            phi_o = inf[outra][0]
+            largura_n = (lx if d == "y" else ly) - 2 * (c_ef + phi_o / 10.0 + _pino(phi_o, par.aco) / 2.0)
+            if d == "x":
+                largura_n = min(largura_n, _dentro(ly, sup["y"][0]))
+        sup[d] = _malha(nec.as_face * largura / 100.0, largura_n, par, par.bitola_min_superior, par.s_max_superior,
+                        folga)
     if folga:                                                      # D-384 (3)
-        perna_ext = _cm(h - c - emb - (inf["x"][0] + inf["y"][0]) / 10.0)
+        perna_ext = _baixo(h - c - emb - (inf["x"][0] + inf["y"][0]) / 10.0)
         recuo = {d: inf[d][0] / 10.0 + _pino(inf[d][0], par.aco) / 2.0 + sup[d][0] / 10.0 for d in ("x", "y")}
         reto_sup = {"x": malha_x - 2 * recuo["x"], "y": malha_y - 2 * recuo["y"]}
     else:
         perna_ext = _cm(h - c - (emb + par.pe_superior))
         reto_sup = {"x": reto_x, "y": reto_y}
+    reto_cm = _baixo if folga else _cm              # D-384: retos para baixo (como a D-382), para não invadir a pele
     perna_int = perna_ext - _cm(sup["y"][0] / 10.0)
-    pecas.append(Peca("superior x", sup["x"][0], sup["x"][2], sup["x"][1], (perna_int, _cm(reto_sup["x"]), perna_int)))
+    pecas.append(Peca("superior x", sup["x"][0], sup["x"][2], sup["x"][1],
+                      (perna_int, reto_cm(reto_sup["x"]), perna_int)))
     for d, reto in (("x", malha_x), ("y", malha_y)):
         phi, s, n = inf[d]
-        pecas.append(Peca(f"inferior {d}", phi, n, s, (perna_inf, _cm(reto), perna_inf)))
-    pecas.append(Peca("superior y", sup["y"][0], sup["y"][2], sup["y"][1], (perna_ext, _cm(reto_sup["y"]), perna_ext)))
+        pecas.append(Peca(f"inferior {d}", phi, n, s, (perna_inf, reto_cm(reto), perna_inf)))
+    pecas.append(Peca("superior y", sup["y"][0], sup["y"][2], sup["y"][1],
+                      (perna_ext, reto_cm(reto_sup["y"]), perna_ext)))
     if folga:
         avisos.append("detalhe com as folgas do 3D (D-384, aguarda o Eng. Rodrigo): comprimentos diferentes do modelo "
                       "do escritório")
@@ -321,7 +342,7 @@ def armar(bloco: Bloco, nec: Necessidades, par: Parametros = Parametros()) -> Ar
                if abs((e.y if em_x else e.x) - f.posicao) < 1e-6]                   # transversal à faixa (Q.5d2)
         larg = FAIXA_SOBRE_DIAMETRO * 100 * min(sob, default=0.0)
         phi, n = _faixa(f.as_cm2, larg, inf[f.direcao][0], par)
-        pecas.append(Peca(f"faixa {f.direcao}", phi, n, None, (perna_inf, _cm(malha_x if em_x else malha_y), perna_inf),
+        pecas.append(Peca(f"faixa {f.direcao}", phi, n, None, (perna_inf, reto_cm(malha_x if em_x else malha_y), perna_inf),
                           posicao=f.posicao))
 
     if nec.arranque is not None:

@@ -295,3 +295,15 @@ def test_verificar_faixas_limite_de_compressao_a_mao():
     esperado = dentro_da_superficie(mao, 800.0, 20.0, 0.0) and dentro_da_superficie(mao, 800.0, -20.0, 0.0)
     assert esperado
     assert pp.verificar_faixas([lam], _barras_kimura(), [pp.DemandaFaixa("ELU1", leve)], conc) is None
+
+
+def test_barra_no_encontro_de_duas_laminas_nao_conta_duas_vezes():
+    """U.11b2b (revisão): na L com L1 de 3,00 × 0,20 e L2 de 0,40 × 0,20 (aba de 0,60), a L2 começa na face de cima da
+    L1. Uma barra φ20 exatamente nessa face, no eixo da L2, cai nas duas lâminas: entra em cada uma com φ20/√2 =
+    14,142 (metade da área), e uma barra só da L2 (no meio dela) fica com φ20."""
+    from estructo.concreto.secao.geometria import Barra
+    lams = laminas_da_secao("Em L", 3.0, 0.6, [(3.0, 0.2), (0.6, 0.2)])
+    l2 = next(x for x in lams if x.id == "L2")
+    encontro, meio = Barra(l2.u0, l2.v0, 20.0), Barra(l2.u0, (l2.v0 + l2.v1) / 2.0, 20.0)
+    bs = pp._barras_divididas_entre_laminas(lams, [encontro, meio])
+    assert [round(b.bitola_mm, 3) for b in bs] == [14.142, 20.0]

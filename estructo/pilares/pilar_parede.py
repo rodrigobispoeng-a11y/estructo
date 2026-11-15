@@ -334,6 +334,23 @@ def barras_da_faixa(lamina, t0: float, t1: float, barras, tol: float = 1e-6):
     return out
 
 
+def _barras_divididas_entre_laminas(laminas, barras, tol: float = 1e-6):
+    """Barra que cai em mais de uma lâmina (na face de encontro delas) entra em cada uma com a área dividida pelo
+    número delas (bitola φ/√k), para não ser contada duas vezes (HIPÓTESE, D-307)."""
+    from estructo.concreto.secao.geometria import Barra
+    out = []
+    for b in barras:
+        k = 0
+        for lam in laminas:
+            du, dv, L = _eixo(lam)
+            s = (b.x - lam.u0) * du + (b.y - lam.v0) * dv
+            n = -(b.x - lam.u0) * dv + (b.y - lam.v0) * du
+            if abs(n) <= lam.espessura / 2.0 + tol and -tol <= s <= L + tol:
+                k += 1
+        out.append(b if k <= 1 else Barra(b.x, b.y, b.bitola_mm / math.sqrt(k), b.aco))
+    return out
+
+
 def verificar_faixas(laminas, barras, demandas, concreto) -> str | None:
     """15.9.3: cada faixa, como pilar isolado de seção ai × h com as barras do arranjo que caem nela
     (`barras_da_faixa`), resiste a Ni com Md,tot nos dois sentidos da menor dimensão (o sinal do Md,tot do processo
@@ -341,6 +358,7 @@ def verificar_faixas(laminas, barras, demandas, concreto) -> str | None:
     from estructo.concreto.secao.elu import dentro_da_superficie
     from estructo.concreto.secao.geometria import SecaoConcreto
     por_id = {lam.id: lam for lam in laminas}
+    barras = _barras_divididas_entre_laminas(laminas, barras)
     cache = {}
     for d in demandas:
         f = d.faixa

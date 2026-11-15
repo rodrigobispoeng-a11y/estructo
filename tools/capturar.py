@@ -891,6 +891,27 @@ def criar(nome: str):
             tela.vista.renderer.definir_camera(cam)
             tela.vista.desenhar()
         return tela
+    if nome == "armaduras_3d_pilar_rampa":       # U.13e3b2c: engarrafamento da armação com os grampos na rampa
+        from estructo.aplicacoes import pilar_desenho as _pdz
+        from estructo.colisao import colocacao as _co
+        from estructo.pilares import armacao as _ar
+        from estructo_ui.vista3d.armaduras import JanelaArmaduras3D
+        ls = [_ar.LanceArmacao("L1", 0.0, 3.00, 0.30, 0.60, 8, 12.5, 5.0, 0.15, arranjo=(2, 4)),
+              _ar.LanceArmacao("L2", 3.00, 6.00, 0.25, 0.55, 8, 12.5, 5.0, 0.15, arranjo=(2, 4))]
+        arm = _ar.armar_pilar(ls, fck=25.0, cobrimento=0.025, prolongamento_topo=0.80, engarrafamento_inclinacao=1 / 6)
+        c = _co.do_documento(_pdz.documento("P7", ls, arm, nivel_base="FUN", cobrimento=0.025))
+        tela = JanelaArmaduras3D(c.barras, c.hospedeiros, titulo="P7 engarrafado", contatos=c.contatos)
+        tela.resize(1400, 860)
+        tela.show()
+        tela.vista.vista_padrao("iso")
+        tela.vista.enquadrar()
+        from dataclasses import replace as _rep       # perto da rampa (2,51 a 3,00)
+        alvo = (0.0, 0.0, 2.75)
+        tela.vista.cena.camera = _rep(tela.vista.cena.camera, alvo=alvo,
+                                      posicao=(alvo[0] + 1.3, alvo[1] - 1.7, alvo[2] + 0.7))
+        tela.vista.cena.renderer.definir_camera(tela.vista.cena.camera)
+        tela.vista.desenhar()
+        return tela
     if nome == "armaduras_3d_pilar_circular":     # P.4e3d4: pilar circular D = 40, 6 φ12,5, dois lances, em 3D
         from estructo.aplicacoes import pilar_desenho as _pdz
         from estructo.colisao import colocacao as _co

@@ -12,6 +12,7 @@ o motivo de não ter sido dimensionada). `avisos_de_vigas` traduz isso no format
   - VIG-07 abertura de fissuras acima do limite da Tabela 13.4 (17.3.3, V.4b2a);
   - VIG-08 frequência natural abaixo de 1,2·fcrit (23.3, Tabela 23.1, V.4b2c);
   - VIG-09 furo a menos de máx(5 cm; 2c) da face da viga (13.2.5.1, V.6c4a);
+  - VIG-10 região do furo que não resiste pelo modelo de dois banzos (13.2.5.1, V.6c4b1);
 - AVISO (serve, mas pede atenção): VIG-06, os avisos do dimensionamento, das flechas e da fissuração, juntos numa linha por viga,
   sem os que já saíram como ERRO.
 
@@ -106,6 +107,11 @@ def avisos_de_vigas(projeto, edificio, resultados) -> list[av.Aviso]:
                      + ", ".join(f"{f.furo.nome} a {_n(f.borda, 1)} cm, mínimo {_n(f.borda_min, 1)} cm" for f in perto)
                      + ": mova o furo.")
                 ja_erro.append("menos que máx(5 cm; 2c)")
+            fracos = [f for f in d.furos if f.armadura is not None and not f.armadura.ok]
+            if fracos:
+                novo("VIG-10", av.ERRO, "a seção com o furo não resiste (13.2.5.1, modelo de dois banzos): "
+                     + " ".join(a for f in fracos for a in f.armadura.avisos))
+                ja_erro += [a for f in fracos for a in f.armadura.avisos]
             textos += [a for a in d.avisos if not any(m in a for m in ja_erro)]
         excedidas = [f for f in r.flechas if not f.ok]
         if excedidas:

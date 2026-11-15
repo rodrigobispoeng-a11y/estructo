@@ -232,8 +232,8 @@ def barras_do_documento(doc, origem=(0.0, 0.0, 0.0), eixo_u=(1.0, 0.0, 0.0), eix
     objeto (o elo da seleção 2D ↔ 3D). Ferro inválido para a curva (dobra de 180° num canto, trecho curto) fica fora."""
     saida = []
     for o in doc.visiveis():
-        if o.ferro is None:
-            continue
+        if o.ferro is None or o.ferro.esquematico or o.ferro.ampliacao != 1.0:
+            continue      # P.3i (D-390): croqui esquemático ou em vista ampliada não está na posição real da peça
         b = b3.de_ferro(o.ferro, id=o.id, origem=origem, eixo_u=eixo_u, eixo_v=eixo_v, elemento=elemento)
         try:
             b3.curva(b)

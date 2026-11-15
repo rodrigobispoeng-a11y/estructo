@@ -84,11 +84,15 @@ def montar_blocos(projeto):
     """P.7n: a prancha de blocos no formato da 005 (detalhe de cada bloco, iguais num detalhe só «B1=B3» com a
     tabela «(X2)»); devolve (edifício, folhas, nomes, avisos). Armação de partida, sem esforços (Q.4d)."""
     from estructo.aplicacoes import blocos_do_modelo as bm
+    from estructo.aplicacoes import estacas_do_modelo as em
     e = projeto.edificios[0]
     pav = next((p for p in e.pavimentos if getattr(p, "blocos", None)), None)
     if pav is None:
         return e, [], [], []
     docs, avisos = bm.documentos(e, pav, projeto.criterios)
+    # Q.9g2 (D-254): o detalhe das estacas, exatamente o do FundaCalc, na prancha dos blocos
+    de, ae = em.documentos(e, pav, projeto.criterios)
+    docs, avisos = docs + de, avisos + ae
     # o assunto da 005: «Det. armadura dos blocos»
     folhas = _puxar_em_folhas(e, pav, docs, "Det. armadura dos blocos", avisos, numerar_primeira=False) if docs else []
     return e, folhas, [d.nome for d in docs], avisos

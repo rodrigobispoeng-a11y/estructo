@@ -1357,8 +1357,12 @@ Dúvidas D-200 a D-219.
     19h07 UTC; esta frente: bloco, estaca, sapata e viga alavanca; a frente Emitir coordena o conjunto)
       - [x] Q.9g1 Blocos do modelo: B1 de duas estacas (005), B2 de seis (bloco maior, 006/007) e B3 de uma estaca
         (estribos); capturas docs/capturas/Q.9g1-modelo-B2-seis-estacas.png e Q.9g1-modelo-B3-uma-estaca.png
-      - [ ] Q.9g2 Detalhe padrão de estaca na prancha de blocos, exatamente o que sai do FundaCalc (D-254 respondida
-        em 15/11/2026: motor de armadura e desenho do FundaCalc), com a tabela de ferros pelo módulo único
+      - [x] Q.9g2 Detalhe padrão de estaca na prancha de blocos, exatamente o que sai do FundaCalc (D-254 respondida
+        em 15/11/2026: motor de armadura e desenho do FundaCalc), com a tabela de ferros pelo módulo único: FundaCalc
+        1.0.1 em estructo/fundacoes/estacas/fundacalc (testes em tests/fundacalc), tradutor
+        estructo/fundacoes/estacas/detalhe.py, estacas iguais do pavimento num detalhe (aplicacoes/estacas_do_modelo);
+        tipo e comprimento pelos critérios estacas_tipo e estacas_comprimento (D-255, hipótese); captura
+        docs/capturas/Q.9g2-prancha-blocos-estacas.png
       - [x] Q.9g3 Conferência do detalhe das sapatas e da VA1 do modelo na prancha (capturas
         docs/capturas/Q.9g3-modelo-S3-associada.png e Q.9g3-modelo-VA1.png); achados nos itens abaixo
       - [x] Q.9g4 Associada pelo motor do SapataCalc (ordem do Eng. Rodrigo de 15/11/2026: usar o motor existente,

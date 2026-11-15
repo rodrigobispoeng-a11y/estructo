@@ -31,7 +31,7 @@ ROTULOS = {"pilares": "Pilares", "blocos": "Blocos de coroamento", "sapatas": "S
            "escadas": "Escadas lisas"}
 CAMPOS_DO_DESENHO = ("escala", "niveis", "objetos", "aplicacao", "multiplicador")
 # os detalhes que cada tipo gera: (tipo do documento, tipo da aplicação)
-DETALHES_DO_TIPO = {"pilares": {("armadura_pilar", "pilar")}, "blocos": {("armadura_fundacao", "bloco")},
+DETALHES_DO_TIPO = {"pilares": {("armadura_pilar", "pilar")}, "blocos": {("armadura_fundacao", "bloco"), ("armadura_fundacao", "estaca")},
                     "sapatas": {("armadura_fundacao", "sapata"), ("armadura_fundacao", "alavanca")},
                     "escadas": {("armadura_escada", "escada")}}
 
@@ -90,10 +90,14 @@ def _pilares(projeto, edificio):
 
 def _blocos(projeto, edificio):
     from estructo.aplicacoes import blocos_do_modelo as bm
+    from estructo.aplicacoes import estacas_do_modelo as em
     docs, avisos = [], []
     for pav in edificio.pavimentos:
         if getattr(pav, "blocos", None):
             d, a = bm.documentos(edificio, pav)
+            # Q.9g2 (D-254): as estacas dos blocos, pelo FundaCalc, na mesma prancha
+            de, ae = em.documentos(edificio, pav, getattr(projeto, "criterios", ()) or ())
+            d, a = d + de, a + ae
             for doc in d:
                 doc.pavimento_id = pav.id
             docs += d

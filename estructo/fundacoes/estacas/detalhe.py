@@ -1,0 +1,128 @@
+"""Q.9g2: detalhe de armação da estaca pelo FundaCalc (decisão do Eng. Rodrigo de 15/11/2026, D-254: «O detalhe da
+estaca é exatamente o que sai do programa fundacalc»).
+
+Só o tradutor. O cálculo (verificação estrutural, armadura mínima) e o desenho são os do FundaCalc 1.0.1
+(`estructo.fundacoes.estacas.fundacalc`, trazido sem mudar o cálculo, com os testes de oráculo dele em
+`tests/fundacalc`). Daqui sai:
+
+- `dimensionar`: o `Resultado` do FundaCalc só com a parte estrutural (sem sondagem: a carga admissível é a estrutural
+  do tipo, NBR 6122:2022, tabela 4; a tração geotécnica fica zero, que só pesa se a estaca for tracionada) e a armadura
+  mínima que atende (`armadura.armadura_minima`) verificada (`armadura.verificar`). Sem carga, a do FundaCalc: Padm.
+- `documento`: o DXF do FundaCalc sem a tabela de aço (`gerar_dxf(com_tabelas=False)`), importado camada a camada
+  para os níveis do documento (a folha leva cada nível para a camada do escritório, `saida_folha.categoria_do_nivel`),
+  mais as posições do FundaCalc como ferros «só na relação» num nível desligado: a tabela é a geral da folha, pelo
+  módulo único (`desenho.relacao_ferros` → `ferros.tabela_ferros`).
+
+Sem Qt.
+"""
+from __future__ import annotations
+
+import math
+from dataclasses import dataclass
+
+from estructo.fundacoes.estacas.fundacalc import armadura as arm
+from estructo.fundacoes.estacas.fundacalc import calculo as calc
+from estructo.fundacoes.estacas.fundacalc import dxf_armadura as dx
+from estructo.fundacoes.estacas.fundacalc import parametros as pm
+
+# tipo pelo nome do critério `estacas_tipo` (pré-moldadas ficam de fora: armadura do fabricante, NBR 9062)
+TIPO_DO_NOME = {nome: chave for chave, nome in pm.NOME_TIPO.items() if chave not in pm.PRE_MOLDADAS}
+
+# camada do DXF do FundaCalc → (número, nome do nível). O nome decide a camada do escritório na folha
+# (`saida_folha.categoria_do_nivel`): FERRO → ferro; TÍTULOS → títulos; eixos e hachura do solo → indicação; o resto
+# (contorno, cotas, textos de armação) → textos. «(tracejada)»: tipo de linha da camada EIXOS do FundaCalc.
+NIVEL_DA_CAMADA = {
+    "CONTORNO": (1, "Forma"),
+    "FERRO": (2, "Armaduras"),
+    "COTAS": (3, "Cotas"),
+    "TEXTARM": (4, "Textos de armação"),
+    "TÍTULOS": (5, "Título"),
+    "EIXOS": (6, "Eixos (tracejada)"),
+    "HATCH": (7, "Hachura do terreno"),
+    "COTAS_N1": (8, "Cotas dos estribos"),
+    "ALERTA": (9, "Alerta"),
+}
+N_RELACAO = 10
+NOME_RELACAO = "Posições do FundaCalc (só na relação)"
+
+
+@dataclass
+class Estaca:
+    """O que o detalhe pede da estaca (m, kN, MPa)."""
+    diametro: float
+    comprimento: float
+    tipo: str = "Hélice contínua"
+    carga: float | None = None      # kN característica no topo; None = Padm (padrão do FundaCalc)
+    fck: float | None = None        # None = fck mínimo do tipo (NBR 6122:2022, tabela 4)
+
+
+def dimensionar(e: Estaca, par: pm.Parametros | None = None):
+    """(resultado, verificação da armadura, parâmetros) do FundaCalc. ValueError se nenhum arranjo atende."""
+    if e.tipo not in TIPO_DO_NOME:
+        raise ValueError(f"tipo de estaca sem detalhe pelo FundaCalc: {e.tipo}")
+    par = par or pm.Parametros()
+    estaca = calc.Estaca(TIPO_DO_NOME[e.tipo], round(e.diametro * 100, 6), float(e.comprimento), fck=e.fck)
+    geo = calc.geometria(estaca)
+    avisos: list[str] = []
+    est = calc.estrutural(estaca, geo, par, avisos)
+    # sem sondagem: a admissível é a estrutural; tração geotécnica zero (só entra com a estaca tracionada)
+    tracao = calc.ResultadoTracao(0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, "estrutural")
+    res = calc.Resultado(estaca, geo, [], None, None, est, None, est.padm, est.padm, "estrutural", None, 0.0,
+                         tracao, avisos)
+    cargas = arm.Cargas(fz=e.carga)
+    a = arm.armadura_minima(res, arm.Armadura(), par, cargas)
+    if a is None:
+        raise ValueError(f"estaca Ø{e.diametro * 100:g}: nenhum arranjo de armadura atende (FundaCalc)")
+    ra = arm.verificar(res, a, par, cargas)
+    return res, ra, par
+
+
+def pecas(res, ra, qtd: int = 1) -> list[tuple[int, float, int, int]]:
+    """(marca, bitola mm, quantidade, comprimento cm) das posições do FundaCalc (`dxf_armadura.posicoes`); a posição
+    de comprimento variável (N5, VAR) sai peça a peça, com os comprimentos que o FundaCalc soma no total dela."""
+    saida = []
+    dt = dx.detalhe(res, ra)
+    for p in dx.posicoes(res, ra, qtd):
+        if p.variavel:
+            # os mesmos comprimentos que `posicoes` soma: estribo de raio variável no cone
+            for z in dt.z_cone:
+                saida.append((int(p.pos), p.phi_mm, qtd, round(2 * math.pi * dt.r_est_em(z))))
+        else:
+            saida.append((int(p.pos), p.phi_mm, p.quant, int(p.unit_cm)))
+    return saida
+
+
+def documento(e: Estaca, qtd: int = 1, nome: str | None = None, par: pm.Parametros | None = None,
+              escala: int = dx.ESCALA_PADRAO):
+    """`DocumentoDesenho` do detalhe da estaca, exatamente o DXF do FundaCalc (sem a tabela de aço dele)."""
+    import io
+
+    import ezdxf
+
+    from estructo.desenho import documento as dd
+    from estructo.desenho import importar_dxf_detalhe as imp
+    from estructo.desenho.ferro_desenho import Ferro
+    res, ra, par = dimensionar(e, par)
+    dados = dx.gerar_dxf(res, ra, par, qtd, "", escala, com_tabelas=False)
+    fonte = ezdxf.read(io.StringIO(dados.decode("utf-8") if isinstance(dados, bytes) else dados))
+    nome = nome or f"Estacas Ø{e.diametro * 100:g}"
+    por_camada: dict[str, list] = {}
+    for ent in fonte.modelspace():
+        por_camada.setdefault(ent.dxf.get("layer", "0"), []).append(ent)
+    objetos, niveis = [], {}
+    for camada, ents in por_camada.items():
+        numero, nome_nivel = NIVEL_DA_CAMADA.get(camada, (11, camada.title()))
+        detalhe, _rel = imp.importar(fonte, nome, "Fundações", escala, entidades=ents, no_canto=False)
+        niveis[numero] = nome_nivel
+        objetos += [dd.ObjetoDesenho(numero, primitiva=p) for p in detalhe.primitivas]
+        objetos += [dd.ObjetoDesenho(numero, anotacao=a) for a in detalhe.anotacoes]
+    aco = f"{par.tipos[res.estaca.tipo]['fyk'] / 10:g}A"
+    for marca, phi, q, c in pecas(res, ra, qtd):
+        objetos.append(dd.ObjetoDesenho(N_RELACAO, ferro=Ferro(
+            pontos=[(0.0, 0.0), (c / 100.0, 0.0)], bitola=phi, aco=aco, marca=marca, quantidade=q,
+            comprimento_cm=c, esquematico=True, so_relacao=True)))
+    lista = [dd.NivelDesenho(n, niveis[n]) for n in sorted(niveis)]
+    lista.append(dd.NivelDesenho(N_RELACAO, NOME_RELACAO, visivel=False))
+    doc = dd.DocumentoDesenho(tipo="armadura_fundacao", nome=nome, escala=escala, niveis=lista, objetos=objetos)
+    doc.aplicacao = {"tipo": "estaca", "formato": "FundaCalc", "escala": escala}
+    return doc, res, ra

@@ -44,7 +44,8 @@ def montar(projeto):
             docs.append(sd.novo(dm.dados_da_sapata(e, pav.id, s, d_sap())))
         except (ValueError, KeyError, IndexError, ZeroDivisionError) as erro:
             avisos.append(f"{s.nome}: {erro}")
-    folhas = _puxar_em_folhas(e, pav, docs, "Fundações", avisos)
+    # o assunto da referência 004: «FUNDAÇÃO / DET. ARM. SAPATAS» (P.7o)
+    folhas = _puxar_em_folhas(e, pav, docs, "Det. arm. sapatas", avisos, numerar_primeira=False)
     return e, folhas, [d.nome for d in docs], avisos
 
 

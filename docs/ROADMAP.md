@@ -959,6 +959,10 @@ dos apps da família como referência de aceite. Só DXF até o ADR da bibliotec
       armação de partida até o Q.4d entregar os esforços
     - [ ] P.7n2 Prancha de pilares (011): espera o desenho do pilar (U.13, frente de pilares); a folha, a tabela geral
       e as camadas comuns já servem
+    - [x] P.7n4 (P.7o) Prancha de vigas pronta pela referência 028 e assunto das pranchas no modelo do escritório: o
+      pavimento (ou, na folha do edifício, o elemento: «PILAR») na primeira linha e o título na segunda; título
+      sugerido pelo conteúdo («Det. armadura das vigas», «Det. armadura pilares», «Det. arm. sapatas» da 004); armação sem a
+      escala no assunto; tabela geral e folha em ordem crescente (V1, V2, V10). Os detalhes de viga vêm da frente de vigas
     - [x] P.7n3 Prancha de fôrmas do edifício-modelo no mesmo padrão (folha, carimbo, camadas e cores do escritório):
       uma folha «Planta de fôrmas» A1 por pavimento com laje ou viga (Térreo, Tipo, Cobertura, Reservatório), salva e
       aguardando emissão, com o título da planta embaixo (`tools/exemplo_3d.montar_formas`)

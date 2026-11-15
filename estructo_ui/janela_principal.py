@@ -1980,7 +1980,8 @@ class JanelaPrincipal(QMainWindow):
         indices = self.arvore.selectionModel().selectedIndexes()
         dado = self.modelo_arvore.itemFromIndex(indices[0]).data() if indices else None
         planta = dado[2] if isinstance(dado, tuple) and dado[0] in ("pavimento", "grupo", "folha") else self.pavimento_atual
-        dialogo = DialogoCriarFolha(e, planta or "", self)
+        escritorio = getattr(self.projeto.criterios_pranchas, "modelo_carimbo", "") == "Escritório"
+        dialogo = DialogoCriarFolha(e, planta or "", self, escritorio)
         if not dialogo.exec():
             return None
         folha = dialogo.folha()

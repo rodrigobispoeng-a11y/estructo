@@ -252,9 +252,25 @@ def da_planta(folhas: list[Folha], pavimento_id: str) -> list[Folha]:
     return [f for f in folhas if f.pavimento_id == pavimento_id]
 
 
-def titulo_sugerido(conteudo: str, nome_planta: str, folhas: list[Folha]) -> str:
-    """"Formas — Tipo", e com número quando já existe ("Formas — Tipo (2)")."""
-    base = f"{conteudo} — {nome_planta}" if nome_planta else conteudo
+# P.7o: o título da folha no modelo do escritório (assunto das referências 005, 011 e 028); o pavimento vai na primeira
+# linha do assunto do carimbo, então não entra no título
+TITULOS_ESCRITORIO = {
+    "Formas": "Planta de fôrmas", "Locação": "Locação", "Cargas": "Cargas",
+    "Armação de pilares": "Det. armadura pilares", "Armação de vigas": "Det. armadura das vigas",
+    "Armação de lajes": "Det. armadura das lajes", "Armação de fundações": "Det. armadura das fundações",
+    "Escadas e reservatórios": "Det. armadura das escadas",
+}
+
+
+def titulo_sugerido(conteudo: str, nome_planta: str, folhas: list[Folha], escritorio: bool = False,
+                    pavimento_id: str = "") -> str:
+    """"Formas — Tipo", e com número quando já existe ("Formas — Tipo (2)"). No modelo do escritório (P.7o), o título
+    da referência («Det. armadura das vigas»), numerado só quando o mesmo pavimento já tem uma folha com ele."""
+    if escritorio:
+        base = TITULOS_ESCRITORIO.get(conteudo, conteudo)
+        folhas = [f for f in folhas if f.pavimento_id == pavimento_id]
+    else:
+        base = f"{conteudo} — {nome_planta}" if nome_planta else conteudo
     titulos = {f.titulo for f in folhas}
     if base not in titulos:
         return base

@@ -130,7 +130,10 @@ def dados_do_carimbo(projeto, edificio, folha, criterios=None) -> dict:
     campos_codigo = {"disciplina": c.disciplina_codigo, "pavimento": _sigla(edificio, folha.pavimento_id),
                      "numero": numero, "total": total, "formato": folha.formato}
     linhas = folha.titulo.split("\n", 1)
-    if len(linhas) == 1:
+    if len(linhas) == 1 and getattr(c, "modelo_carimbo", "") == "Escritório":
+        # P.7o, referências 005, 011 e 028: o pavimento (ou, sem ele, o elemento da prancha) em cima e o título embaixo
+        linhas.insert(0, pavimento.nome if pavimento is not None else ELEMENTO_DA_PRANCHA.get(folha.conteudo, ""))
+    elif len(linhas) == 1:
         linhas.append(folha.conteudo + (f" — {pavimento.nome}" if pavimento is not None else ""))
     # o histórico da folha (P.7g), com a revisão gerada ao atualizar e ainda não emitida; a primeira linha diz «Emissão
     # inicial da prancha» (pedido de 07/11/2026). Folha emitida antes da P.7g, sem histórico: só a última revisão
@@ -143,7 +146,7 @@ def dados_do_carimbo(projeto, edificio, folha, criterios=None) -> dict:
         "numero": f"{numero:03d}", "endereco": ", ".join(x for x in (obra.endereco, local) if x),
         "autores_lista": list(obra.autores), "observacoes": c.observacoes_armacao if e_armadura(folha.conteudo) else "",
         "escritorio": [x for x in (c.escritorio_nome, c.escritorio_endereco, c.escritorio_contato)],
-        "desenhista": c.desenhista,
+        "desenhista": c.desenhista, "armadura": e_armadura(folha.conteudo),
         "obra": obra.nome, "cliente": obra.cliente, "local": local, "autores": ", ".join(obra.autores),
         "titulo": linhas, "escala": _escala(edificio, folha), "data": folha.data_emissao,
         "fck": f"fck = {_fck(edificio, folha, pavimento):g} MPa", "formato": folha.formato,
@@ -215,6 +218,12 @@ def _autor(texto: str) -> tuple[str, str]:
     return texto.strip(), ""
 
 
+# P.7o: a primeira linha do assunto da folha do edifício (sem pavimento), como o «PILAR» da referência 011
+ELEMENTO_DA_PRANCHA = {"Armação de pilares": "Pilar", "Armação de vigas": "Viga", "Armação de lajes": "Laje",
+                       "Armação de fundações": "Fundação", "Escadas e reservatórios": "Escada",
+                       "Formas": "Fôrmas", "Locação": "Locação", "Cargas": "Cargas"}
+
+
 def desenhar_escritorio(papel, dados: dict, criterios=None) -> list[ElementoCarimbo]:
     """O carimbo do escritório (P.7m5), com as medidas da referência 004. Os textos fixos são os da referência; os
     valores vêm do projeto (obra, local, proprietário, autores), da folha (data, assunto, número, formato, revisões)
@@ -257,7 +266,8 @@ def desenhar_escritorio(papel, dados: dict, criterios=None) -> list[ElementoCari
     texto("assunto", titulo[0].upper(), 59.7, 21.8, 86.3, H_VALOR)
     texto("assunto", titulo[1].upper(), 66.8, 16.5, 79.2, H_VALOR)
     escala = str(dados.get("escala", ""))
-    if escala.startswith("1:"):                  # folha de uma escala só (fôrmas): a escala na terceira linha
+    # folha de uma escala só (fôrmas): a escala na terceira linha; a de armação não a escreve (referências 005, 028)
+    if escala.startswith("1:") and not dados.get("armadura"):
         texto("assunto", f"ESCALA {escala}", 66.8, 9.0, 79.2, H_VALOR)
     # folha: número grande, traço e formato
     texto("folha", "FOLHA", 150.0, 38.3, 23.0, H_ROTULO, rotulo=True)

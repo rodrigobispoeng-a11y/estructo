@@ -235,13 +235,15 @@ def test_reducao_de_secao_com_esperas():
     quando ela passa de 4φ (por analogia com a 9.5.2.2); o adensamento da 9.5.2.4 vai para o topo do lance de baixo.
     L1 0–3,00 m 30 × 60 e L2 3,00–6,00 m 25 × 50, 4 φ10, estribo φ5 c/12, c = 2,5 cm, C25, 80 cm de prolongamento.
     - traspasse de compressão φ10: 40 cm (U.13a); distância: √(5² + 10²) = 11,18 cm > 4φ = 4 cm → 40 + 11,18 =
-      51,18 → 55 cm; as esperas descem 55 + 2,5 = 57,5 cm abaixo do nível;
-    - L1: 300 − 2,5 = 297,5 → 297 (para baixo, 7.4.7); L2: 57,5 + 300 + 80 = 437,5 → 438;
+      51,18 → 55 cm;
+    - L1: 300 − 2,5 = 297,5 → 297 (para baixo, 7.4.7): a barra para a 3 cm do nível; as esperas descem o traspasse
+      inteiro abaixo dela: 55 + 3 = 58 cm; L2: 58 + 300 + 80 = 438;
     - estribos L1 (25 × 55): emenda no topo, 4 ramos (U.13a), s = mín(12; 55/3/2 = 9,17) → ⌈55/9,17⌉ + 2 = 8, mais
-      ⌈(300 − 57,5)/12 = 20,2⌉ = 21 → 29; L2 (20 × 45): ⌈380/12 = 31,7⌉ = 32, sem emenda no pé.
+      ⌈(300 − 58)/12 = 20,2⌉ = 21 → 29; L2 (20 × 45): ⌈380/12 = 31,7⌉ = 32, sem emenda no pé.
     - aumento de seção no lance de cima continua recusado.
     (A primeira versão deste teste usava máx(Δb; Δh) = 10 cm, sem o cobrimento na descida e com 298 arredondado para
-    cima; a revisão mostrou que isso ficava contra a segurança: a regra mudou, não a conta.)"""
+    cima; a revisão mostrou que isso ficava contra a segurança, e depois que a descida tem que contar o fim real da
+    barra de baixo (2,970 m, não 2,975): a regra mudou, não a conta.)"""
     ls = [ar.LanceArmacao("L1", 0.0, 3.00, 0.30, 0.60, 4, 10.0, 5.0, 0.12),
           ar.LanceArmacao("L2", 3.00, 6.00, 0.25, 0.50, 4, 10.0, 5.0, 0.12)]
     arm = ar.armar_pilar(ls, fck=25.0, cobrimento=0.025, prolongamento_topo=0.80)
@@ -251,7 +253,7 @@ def test_reducao_de_secao_com_esperas():
                    ("longitudinal", 297, 4, ["L1"], ()), ("longitudinal", 438, 4, ["L2"], ())]
     (e,) = arm.emendas
     assert (e.nivel, e.comprimento_cm, e.estribos, e.no_lance_de_baixo) == ("L2", 55, 8, True)
-    assert e.descida_cm == pytest.approx(57.5)
+    assert e.descida_cm == 58
     with pytest.raises(ar.ArmacaoNaoCoberta, match="aumento"):
         ar.armar_pilar([ar.LanceArmacao("L1", 0.0, 3.00, 0.25, 0.50, 4, 10.0, 5.0, 0.12),
                         ar.LanceArmacao("L2", 3.00, 6.00, 0.30, 0.60, 4, 10.0, 5.0, 0.12)],

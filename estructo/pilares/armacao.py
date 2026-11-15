@@ -38,7 +38,7 @@ Regras (cada uma com a origem):
 
 - seção que diminui no lance de cima (U.13e2a, D-312, sem engarrafamento, CONSERVADOR): as barras de baixo param no
   topo a menos do cobrimento (arredondado para baixo); as de cima descem como esperas o traspasse abaixo do fim
-  delas (traspasse + cobrimento abaixo do nível), com o traspasse acrescido da distância entre os eixos das barras
+  real delas (traspasse + a folga até o nível, em cm inteiros para cima), com o traspasse acrescido da distância entre os eixos das barras
   emendadas no pior caso (alinhamento por um canto, √(Δb² + Δh²)) quando ela passa de 4φ, por analogia com a 9.5.2.2;
   o adensamento da 9.5.2.4 vai para o topo do lance de baixo.
 
@@ -252,13 +252,19 @@ def armar_pilar(lances, *, fck: float, cobrimento: float, prolongamento_topo: fl
         altura_cm = la.altura * 100.0 + (prolongamento_topo * 100.0 if ultimo else 0.0)
         if not ultimo and i + 1 in reduz:
             # para no topo a menos do cobrimento (7.4.7), arredondando para baixo para não comer o cobrimento
-            return math.floor(altura_cm - cobrimento * 100.0 + (descida(i) if i in reduz else 0.0) + 1e-6)
+            return math.floor(altura_cm - cobrimento * 100.0 + 1e-6) + (descida(i) if i in reduz else 0)
         return math.ceil(altura_cm + (descida(i) if i in reduz else 0.0) - 1e-6) + (0 if ultimo else l0(i + 1))
 
-    def descida(i: int) -> float:
+    def folga_topo(i: int) -> float:
+        """Distância do fim das barras do lance i, que param a menos do cobrimento com o comprimento arredondado para
+        baixo, até o nível do topo (cm; com a descida inteira, o fim fica em base + ⌊altura − c⌋)."""
+        altura_cm = lances[i].altura * 100.0
+        return altura_cm - math.floor(altura_cm - cobrimento * 100.0 + 1e-6)
+
+    def descida(i: int) -> int:
         """Quanto as esperas do lance i descem abaixo do nível na seção que diminui: o traspasse inteiro abaixo do fim
-        das barras de baixo, que param a um cobrimento do nível (cm)."""
-        return l0(i) + cobrimento * 100.0
+        real das barras de baixo (cm inteiros, para cima)."""
+        return math.ceil(l0(i) + folga_topo(i - 1) - 1e-6)
 
     if embutimento_arranque is not None:
         p0 = lances[0]
@@ -277,7 +283,7 @@ def armar_pilar(lances, *, fck: float, cobrimento: float, prolongamento_topo: fl
         for j in aqui:
             phi_e, trac_e = de_baixo[j]
             lj = l0(j)
-            resto -= lj + (cobrimento * 100.0 if j != i else 0.0)
+            resto -= lj + (folga_topo(i) if j != i else 0.0)
             if resto <= 0.0:
                 raise ArmacaoNaoCoberta(f"traspasse de {lj} cm maior que o lance {la.nivel}")
             ramos = ramos_na_emenda(phi_e, la.estribo_mm, aco, aco_t)

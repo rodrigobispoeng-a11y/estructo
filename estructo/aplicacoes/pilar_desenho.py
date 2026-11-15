@@ -49,12 +49,46 @@ X_BARRA_MM = 101.0                     # barras da elevação
 AFASTA_LANCE_MM = 2.0                  # barras de lances vizinhos, para a emenda aparecer
 X_FAIXA_MM = 106.0                     # faixas dos estribos
 MARGEM_MM = 8.0                        # moldura
-GANCHO_CROQUI_M = (0.08, 0.075)       # pernas do gancho rebatido no croqui do estribo (medidas na prancha 011)
+GANCHO_CROQUI_M = 0.0825               # segunda perna do gancho no croqui do estribo (0,33 cm de papel em 1:25, 011)
 GRAMPO_CROQUI_M = (0.025, 0.05)       # afastamento dos ganchos e perna no croqui do grampo (prancha 011)
 FOLGA_PONTA_M = 0.0075                # a outra ponta para antes do canto (prancha 011)
 RAIO_BARRA_MM = 0.5                    # barra em corte (1 mm de diâmetro no papel)
 ACO_FERRO = {"CA-50": "50A", "CA-60": "60A"}
 
+
+
+def _croqui_estribo(larg: float, alt: float) -> tuple[list, tuple]:
+    """Pontos do croqui do estribo (m, canto de baixo à esquerda na origem) e a cota do lado curto (meio da primeira
+    perna do gancho, normal para fora, ângulo de leitura), como na prancha 011 (D-355).
+
+    No referencial da 011 (lado comprido W deitado, lado curto H à esquerda): ponta, vértice, (0,0), (W,0), (W,H),
+    (0,H), (0, folga); o vértice a H do canto (0,0) na direção de 120° e a ponta a 8,25 cm do vértice a 30°. O
+    estribo em pé gira de −90°: (u, v) → (v, W − u)."""
+    W, H = max(larg, alt), min(larg, alt)
+    a1, a2 = math.radians(120.0), math.radians(30.0)
+    v = (H * math.cos(a1), H * math.sin(a1))
+    ponta = (v[0] + GANCHO_CROQUI_M * math.cos(a2), v[1] + GANCHO_CROQUI_M * math.sin(a2))
+    ref = [ponta, v, (0.0, 0.0), (W, 0.0), (W, H), (0.0, H), (0.0, FOLGA_PONTA_M)]
+    meio, normal, ang = (v[0] / 2, v[1] / 2), (-math.cos(a2), -math.sin(a2)), a1   # normal: para fora do retângulo
+    if larg < alt:
+        gira = lambda p: (p[1], W - p[0])               # noqa: E731
+        ref = [gira(p) for p in ref]
+        meio, normal, ang = gira(meio), (normal[1], -normal[0]), ang - math.pi / 2
+    while ang > math.pi / 2 + 1e-9:                    # o texto sempre legível
+        ang -= math.pi
+    while ang <= -math.pi / 2 + 1e-9:
+        ang += math.pi
+    return ref, (meio, normal, ang)
+
+
+def _laco_grampo(a: float, b: float, rw: float, perna: float, lados: int = 8) -> list:
+    """Laço do estribo suplementar na seção (011): das barras em a e b sobre o eixo (deslocamento 0), o lado inteiro
+    em +rw, meia volta de raio rw em cada barra e as pontas em −rw voltando `perna` (sem passar do meio)."""
+    perna = min(perna, (b - a) / 2.0 * 0.8)
+    meia = lambda cx, de, ate: [(cx + rw * math.cos(t), rw * math.sin(t))          # noqa: E731
+                                for t in (de + (ate - de) * i / lados for i in range(lados + 1))]
+    return ([(a + perna, -rw)] + meia(a, -math.pi / 2, -3 * math.pi / 2) + meia(b, math.pi / 2, -math.pi / 2)
+            + [(b - perna, -rw)])
 
 class _Pilar:
     def __init__(self, escala: int):
@@ -98,12 +132,16 @@ class _Pilar:
 
             from estructo.pilares.transversal import barras_sem_protecao
             sem = barras_sem_protecao([_B(x=px / k, y=py / k) for px, py in pontos], phi_t_mm=la.estribo_mm)
-            xa, xb, ya, yb = x0 + c, x0 + b - c, y0 + c, y0 + h - c
+            # na seção, como o estribo suplementar da 011 (pedido de 15/11/2026): abraça as duas barras com meia volta
+            # e volta 5 cm do outro lado (o lado inteiro em cima ou à esquerda, as pontas embaixo ou à direita)
+            rw = r + la.estribo_mm / 2000.0 * k
+            perna = GRAMPO_CROQUI_M[1] * k
             for v in sorted({round(pontos[i][0], 9) for i in sem if xs[0] < pontos[i][0] < xs[-1]}):
-                f.prim(N_FERRO, "Linha", [(v, ya), (v, yb)])
+                laco = _laco_grampo(ys[0], ys[-1], rw, perna)          # no referencial do grampo deitado
+                f.prim(N_FERRO, "Polilinha", [(v - q, p) for p, q in laco])
                 n_grampos += 1
             for v in sorted({round(pontos[i][1], 9) for i in sem if ys[0] < pontos[i][1] < ys[-1]}):
-                f.prim(N_FERRO, "Linha", [(xa, v), (xb, v)])
+                f.prim(N_FERRO, "Polilinha", [(p, v + q) for p, q in _laco_grampo(xs[0], xs[-1], rw, perna)])
                 n_grampos += 1
         f.cota((x0, y0 + h), (x0 + b, y0 + h), (0.0, 1.0), self.x(2.0), la.b)
         f.cota((x0, y0), (x0, y0 + h), (-1.0, 0.0), self.x(2.0), la.h)
@@ -150,14 +188,13 @@ class _Pilar:
         else:
             barra = tf.estribo_retangular(larg, alt, la.estribo_mm, ACO_FERRO[aco], 135)
         if cotas and la.forma != "circular":
-            # croqui do estribo como na prancha do escritório (011 e P40, pedido de 15/11/2026): o retângulo com o
-            # gancho rebatido para fora no canto de cima à esquerda, subindo a 120° e voltando a 30°; a outra ponta
-            # para pouco antes do canto. Só desenho: o comprimento é o da armação (135°, 9.4.6.1)
-            a1, a2 = math.radians(120.0), math.radians(30.0)
-            v = (GANCHO_CROQUI_M[0] * math.cos(a1), GANCHO_CROQUI_M[0] * math.sin(a1))
-            ponta = (v[0] + GANCHO_CROQUI_M[1] * math.cos(a2), v[1] + GANCHO_CROQUI_M[1] * math.sin(a2))
-            locais = [(px, alt + py) for px, py in (ponta, v)] + [(0.0, alt), (larg, alt), (larg, 0.0), (0.0, 0.0),
-                                                                 (0.0, alt - FOLGA_PONTA_M)]
+            # croqui do estribo como na prancha 011 do escritório (pedidos de 15/11/2026), medido no DXF: o gancho sai
+            # do canto onde o lado comprido começa e corre ao longo do lado CURTO, por fora, girado 30° (a primeira
+            # perna tem o comprimento do lado curto e leva a cota dele); a segunda perna dobra a 90° da primeira, com
+            # 8,25 cm, e passa sobre o canto oposto; o lado curto fecha parando 0,75 cm antes do canto do gancho. Na
+            # 011 o estribo é deitado (lado curto à esquerda); o estribo em pé é o mesmo desenho girado de 90°. Só
+            # desenho: o comprimento é o da armação (135°, 9.4.6.1)
+            locais, cota_curta = _croqui_estribo(larg, alt)
             pontos = [(x0 + k * px, y0 + k * py) for px, py in locais]
             fechada, no_eixo, pontas = False, False, [0, 0]
             # a chamada embaixo do croqui, em duas linhas, como na P40 (pedido de 15/11/2026, D-355)
@@ -173,23 +210,31 @@ class _Pilar:
         if cotas and la.forma == "circular":
             f.texto(N_COTA, f"ø{larg * 100:g}", (x0 + k * larg / 2, y0 + k * alt + self.x(1.8)))
         elif cotas:
-            f.texto(N_COTA, f"{larg * 100:g}", (x0 + k * larg / 2, y0 + k * alt + self.x(1.8)))
-            f.texto(N_COTA, f"{alt * 100:g}", (x0 - self.x(1.8), y0 + k * alt / 2), angulo=math.pi / 2)
+            (mx, my), (nx_, ny_), ang = cota_curta
+            f.texto(N_COTA, f"{min(larg, alt) * 100:g}", (x0 + k * mx + self.x(1.8) * nx_,
+                                                             y0 + k * my + self.x(1.8) * ny_), angulo=ang)
+            if larg >= alt:     # o lado comprido com a cota de sempre: em cima (deitado) ou à esquerda (em pé)
+                f.texto(N_COTA, f"{larg * 100:g}", (x0 + k * larg / 2, y0 + k * alt + self.x(1.8)))
+            else:
+                f.texto(N_COTA, f"{alt * 100:g}", (x0 - self.x(1.8), y0 + k * alt / 2), angulo=math.pi / 2)
 
     def grampo(self, posicao, x0: float, y0: float, faixa, grupos: int, aco: str) -> None:
-        """Grampo rebatido em 1:25, deitado, de (x0, y0), ganchos para cima; `grupos` grampos por camada.
+        """Grampo rebatido em 1:25, deitado, de (x0, y0), ganchos para baixo; `grupos` grampos por camada.
 
         Desenhado como o estribo suplementar da prancha 011 do escritório (pedido de 15/11/2026, D-355): a barra reta
-        com os dois ganchos dobrados de volta para o mesmo lado (180°), afastados 2,5 cm e com 5 cm de perna. Só
+        com os dois ganchos dobrados de volta para o mesmo lado (180°), afastados 2,5 cm e com 5 cm de perna (medidos na 011). Só
         desenho: o comprimento continua o da armação (`pilares.armacao`, ganchos de 135°)."""
         k = K_SECAO
         barra = tf.grampo(posicao.medidas_cm[0] / 100.0, posicao.bitola_mm, ACO_FERRO[aco], 135)
         L = posicao.medidas_cm[0] / 100.0 - posicao.bitola_mm / 1000.0
         a, perna = GRAMPO_CROQUI_M
-        locais = [(perna, a), (0.0, a), (0.0, 0.0), (L, 0.0), (L, a), (L - perna, a)]
+        # como na 011: o lado inteiro em cima, as pontas voltando embaixo, a medida em cima e a chamada embaixo, em
+        # duas linhas (pedido de 15/11/2026)
+        locais = [(perna, 0.0), (0.0, 0.0), (0.0, a), (L, a), (L, 0.0), (L - perna, 0.0)]
         pontos = [(x0 + k * px, y0 + k * py) for px, py in locais]
+        self.f.texto(N_COTA, f"{posicao.medidas_cm[0]:g}", (x0 + k * L / 2, y0 + k * a + self.x(1.8)))
         self.f.objetos.append(dd.ObjetoDesenho(nivel=N_FERRO, ferro=Ferro(
-            pontos=pontos, bitola=posicao.bitola_mm, aco=ACO_FERRO[aco], uso="estribo", pino=barra.pino,
+            chamada=[x0 + k * L / 2, y0 - self.x(1.5)], pontos=pontos, bitola=posicao.bitola_mm, aco=ACO_FERRO[aco], uso="estribo", pino=barra.pino,
             marca=posicao.numero, quantidade=grupos, grupos=grupos, tipo="grampo", ganchos_no_eixo=False,
             faixa_desenhada=False, comprimento_cm=posicao.comprimento_cm, faixa=faixa)))
 
@@ -363,7 +408,7 @@ def documento(nome: str, lances, arm, *, nivel_base: str, cobrimento: float, aco
             textos_grampo.append((fd.texto_faixa_escritorio(f.objetos[-1].ferro),
                                   (xf + lado, (la.cota_base + topo) / 2)))
             n_grampo += 1
-            y_g -= x(9.0)
+            y_g -= x(13.0)                  # a medida em cima e a chamada em duas linhas embaixo
         n_est = len(f.objetos) - n0
         # o estribo rebatido embaixo da seção, com a chamada; se não cabe no lance, ao lado dela
         ex0, ey0, _ex1, ey1 = d.caixa_estribo(n_est)

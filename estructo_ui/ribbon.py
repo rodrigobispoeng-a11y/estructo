@@ -469,7 +469,10 @@ ETAPAS: tuple[Etapa, ...] = (
                                           palavras=("SapataCalc", "divisa", "viga de equilíbrio", "fundação")),
                                        # P.6c5a: o muro escolhido na planta, com o arranjo do cálculo
                                        _g("armaduras.muro", "Muro", "muro_arrimo",
-                                          palavras=("MuroCalc", "muro de arrimo", "detalhamento", "contenção")))),
+                                          palavras=("MuroCalc", "muro de arrimo", "detalhamento", "contenção")),
+                                       # P.6g3: a escada escolhida na planta, com o arranjo editável
+                                       _p("armaduras.escada", "Escada", "escada",
+                                          palavras=("lance", "degraus", "detalhamento")))),
         )),
         AbaRibbon("Colisões", (
             GrupoRibbon("Verificar", (_g("armaduras.colisoes", "Verificar colisões", "colisoes"),)),

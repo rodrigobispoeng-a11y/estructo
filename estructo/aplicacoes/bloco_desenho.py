@@ -38,6 +38,7 @@ N_FORMA, N_FERRO, N_COTA, N_TITULO = 216, 220, 221, 222
 N_BARRA_CORTE, N_CORTE, N_CIRCULO, N_ESTACA = 224, 225, 226, 231
 N_PILAR, N_EIXO, N_VISTAS = 233, 234, 235
 N_LASTRO = 232
+N_EIXO_CORTE, N_CABECA, N_ESTACA_CORTE = 236, 237, 238
 LASTRO = 0.05                     # m, lastro de concreto magro sob o bloco (cota "5" do modelo e da prancha 005)
 # Q.9e1: os nomes dão a categoria das camadas do escritório na folha (`saida_folha.categoria_do_nivel`, referência
 # 005): Armaduras → FERRO, Barras cortadas e Círculos → LINHACOTA, Eixos e Lastro → INDICACAO, Pilar → contorno em
@@ -45,8 +46,12 @@ LASTRO = 0.05                     # m, lastro de concreto magro sob o bloco (cot
 # CORTE e a escala, em TEXTARM no modelo) → TEXTARM
 NIVEIS = ((N_FORMA, "Forma"), (N_FERRO, "Armaduras"), (N_COTA, "Cotas"), (N_TITULO, "Título"),
           (N_BARRA_CORTE, "Barras cortadas"), (N_CORTE, "Marcas de corte"), (N_CIRCULO, "Círculos das barras"),
-          (N_ESTACA, "Estacas"), (N_PILAR, "Pilar"), (N_EIXO, "Eixos das estacas"),
-          (N_VISTAS, "Títulos das vistas"), (N_LASTRO, "Lastro"))
+          (N_ESTACA, "Estacas (tracejada)"), (N_PILAR, "Pilar"), (N_EIXO, "Eixos das estacas (traço-ponto)"),
+          (N_VISTAS, "Títulos das vistas"), (N_LASTRO, "Lastro"),
+          (N_EIXO_CORTE, "Eixos das estacas no corte (traço-ponto)"),
+          (N_CABECA, "Cabeça embutida das estacas (tracejada)"), (N_ESTACA_CORTE, "Estacas no corte"))
+# Tipos de linha da prancha 005 pelo nome do nível (saida_folha.tipo_de_linha_do_nivel, P.7q): estaca em planta e
+# cabeça embutida tracejadas, eixos (cruz em planta e eixo no corte) em traço-ponto, estaca abaixo do bloco contínua.
 ESCALA = 25
 NOME_MM, TITULO_MM, TEXTO_MM = 4.0, 3.0, 2.0      # modelo: 10, 7,5 e 5 cm de texto em 1:25
 VAO = 4.0                                         # t entre as vistas
@@ -169,9 +174,11 @@ class _Desenho:
             u, r = (e.x if eixo == "x" else e.y), e.diametro / 2
             us.append(u)
             fundo = -1.2 * t
-            f.prim(N_ESTACA, "Polilinha", [(u - r, emb), (u - r, fundo), (u - 0.2 * r, fundo),
+            f.prim(N_CABECA, "Polilinha", [(u - r, 0.0), (u - r, emb), (u + r, emb), (u + r, 0.0)])
+            f.prim(N_ESTACA_CORTE, "Polilinha", [(u - r, 0.0), (u - r, fundo), (u - 0.2 * r, fundo),
                                            (u, fundo + 0.5 * t), (u + 0.2 * r, fundo - 0.5 * t), (u + r, fundo),
-                                           (u + r, emb), (u - r, emb)])
+                                           (u + r, 0.0)])
+            f.prim(N_EIXO_CORTE, "Linha", [(u, fundo), (u, emb)])
         us.sort()
         # lastro sob o bloco, da face do bloco à da estaca e entre as estacas (modelo do escritório; hachura da 005)
         rs = sorted((e.x if eixo == "x" else e.y, e.diametro / 2) for e in b.estacas

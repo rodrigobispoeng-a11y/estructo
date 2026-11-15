@@ -839,7 +839,11 @@ dos apps da família como referência de aceite. Só DXF até o ADR da bibliotec
   - [x] P.6g1 Escada lisa: arranjo e posições a partir da geometria do modelo (oráculo: lance conferido à mão; D-352)
   - [x] P.6g2 Documento: planta com cortes e sentido, cortes longitudinais com as barras rebatidas, chamadas, tabela
     e resumo, como a prancha do escritório (folha «Det. armadura das escadas» no edifício-modelo; D-352)
-  - [ ] P.6g3 Aplicação Escada no editor, aberta pela escada escolhida, com reconciliação quando o modelo muda
+  - [x] P.6g3 Aplicação Escada no editor, aberta pela escada escolhida, com reconciliação quando o modelo muda
+    (Armaduras › Editor › Aplicações › Escada; `aplicacoes/escada_aplicacao.py`, `estructo_ui/janelas/escada.py`): arranjo
+    editável (bitolas, espaçamentos, fração da negativa) com desfazer, «Atualizar do modelo» mantendo o arranjo e o
+    desenhado à mão (D-153); a prancha de escadas sai pela aplicação (detalhe reconciliável); captura
+    `docs/capturas/P.6g3-aplicacao-escada.png`
   - [ ] P.6g4 Plissada, espinha de peixe e balanço, quando houver referência
   - [ ] P.6g5 [validação] Comparação com a prancha do escritório nas tolerâncias da D-149
 - [ ] P.6h (pedido de 13/11/2026 12h00) Cortina de estacas como elemento novo, com o motor `murocalc/cortina` do
@@ -1279,6 +1283,8 @@ Dúvidas D-200 a D-219.
       PLANTA/CORTE/escala em TEXTARM); captura docs/capturas/Q.9e1-camadas-005.png
     - [x] Q.9e4 Lastro sob os cortes do bloco de várias estacas (da face do bloco à da estaca e entre as estacas, como
       o modelo do escritório; hachura a 45° da prancha 005, em INDICACAO); captura docs/capturas/Q.9e4-lastro-blocos.png
+    - [x] Q.9e5 Tipos de linha da prancha 005 nos detalhes de blocos pelo nome do nível (P.7q): estaca em planta e
+      cabeça embutida tracejadas, eixos (cruz em planta e eixo no corte) em traço-ponto, estaca abaixo do bloco contínua; captura docs/capturas/Q.9e5-tipos-de-linha.png
   - [ ] Q.9c Conferência com o modelo do escritório (fora do repositório), detalhe de blocos não retangulares e dos
     tirantes superior, de suspensão e de arranque
 - [ ] Q.10 Memorial do bloco com o método de cada número
@@ -1473,15 +1479,24 @@ Começa com esforços digitados. Dúvidas D-220 a D-239 e D-300 a D-319. Exemplo
     privada de referências (fora do repositório); camadas, cores e folha comuns vêm do Emitir. Entra depois do U.11b2.
   - [x] U.13a Armação ao longo dos lances, seção retangular constante: longitudinais com traspasse (9.5.2.3 para
     barras comprimidas, 9.5.2.2 com α0t = 2,0 para tracionadas, e 40φ), estribos adensados na emenda (9.5.2.4),
-    último lance com prolongamento obrigatório (pendência se < ℓb,nec), arranque com o embutimento da fundação,
+    último lance com prolongamento obrigatório (pendência se < ℓb,nec), arranque com o embutimento da fundação (desde a
+    D-311: atravessa o 1º lance, gancho de 20 cm no pé),
     estribos por lance e numeração (`pilares/armacao.py`; D-309, D-310; 12 testes à mão)
   - [x] U.13b Armação a partir do pilar dimensionado no modelo (lances, níveis e o arranjo e o estribo de cada lance;
     barras tracionadas pelo equilíbrio das seções verificadas, torção e faixas como tração; `pilares/armacao_modelo.py`; 9 testes)
-  - [ ] U.13c Desenho do pilar no modelo da prancha (título "Pn Lances i - j", seções 1:25 com cotas e chamadas,
-    elevação 1:50 com níveis, pé-direito, barras e chamadas), com os ferros da Fase P; captura
-  - [ ] U.13d Folha de pilares com vários pilares e a tabela geral do Emitir; DXF nas camadas do modelo
-  - [ ] U.13e Mudança de seção (engarrafamento ou ancoragem de cima para baixo), L, U e circular, grampos e estribos
-    suplementares (20 φt), arranque com junção ao primeiro lance (critério do TQS)
+  - [x] U.13c Desenho do pilar no modelo da prancha (título "Pn Lances i - j", seções 1:25 com cotas e chamadas,
+    elevação 1:50 com níveis, pé-direito, barras e chamadas; arranque com gancho e um estribo por lance, como na prancha),
+    com os ferros da Fase P; captura (`aplicacoes/pilar_desenho.py`; D-311 respondida; 6 testes; `docs/capturas/U.13c-desenho-pilar.png`)
+  - [ ] U.13d Folha de pilares com vários pilares e a tabela geral do Emitir; DXF nas camadas do modelo (combinado em
+    15/11/2026: a montagem por grupos de pilares iguais é do Emitir, `aplicacoes/pilares_do_modelo.py`; aqui fica o layout
+    fino do lance curto)
+  - [x] U.13e1 Grampos pela 18.2.4 (20φt do canto, `transversal.barras_sem_protecao`): um grampo por barra sem
+    proteção, atravessando a seção, em cada camada de estribo; na armação (`LanceArmacao.arranjo`), no desenho
+    (traço na seção, grampo rebatido "2x26 N…", faixa própria) e na tabela; `armacao_modelo` passa o arranjo
+    (2 testes; `docs/capturas/U.13e1-grampos.png`)
+  - [ ] U.13e2 Mudança de seção (engarrafamento ou ancoragem de cima para baixo), L, U e circular, estribos
+    suplementares fechados no lugar dos grampos (opção), bitola de canto diferente, arranque com junção ao primeiro
+    lance (critério do TQS)
 - [ ] U.14 Edição de armadura do pilar: arranjo na seção com verificação na hora, ferramentas de lâminas e faixas
 - [ ] U.15 Memorial do pilar com o método de cada número
 - [ ] U.16 [validação] Aceite do G10P: oráculos e edifícios de teste com pilares do TQS V22, tolerâncias aprovadas antes

@@ -4205,6 +4205,32 @@ class JanelaPrincipal(QMainWindow):
         self._janela_muro = janela
         return True
 
+    def abrir_escada(self) -> bool:
+        """P.6g3: Armaduras › Escada com uma escada selecionada na planta: o detalhamento do lance no editor, com a
+        armação de partida por arranjo (D-266/D-352) e o arranjo editável. Com detalhe da escada já gravado no projeto,
+        abre esse (uma cópia: gravar no projeto é o comando de domínio) e a janela mostra se ele ficou desatualizado em
+        relação à escada de hoje (reconciliação, como o muro)."""
+        import copy
+
+        from estructo.aplicacoes import escada_aplicacao as ea
+        from estructo_ui.janelas.escada import JanelaEscada
+        e, pav, escada = self._fundacao_selecionada("escadas")
+        if escada is None:
+            self.statusBar().showMessage("Selecione uma escada na planta para detalhar", 5000)
+            return False
+        gravados = ea.documentos_da_escada(e, escada.id)
+        try:
+            doc = copy.deepcopy(gravados[0]) if gravados else ea.novo(ea.dados_da_escada(e, pav, escada))
+            atuais = ea.dados_da_escada(e, pav, escada, ea.dados(doc).parametros)
+        except ValueError as erro:
+            self.statusBar().showMessage(f"{escada.nome}: {erro}", 8000)
+            return False
+        janela = JanelaEscada(doc, atuais, parent=self,
+                              gravar_no_projeto=self.gravar_detalhe_no_projeto if self.projeto else None)
+        janela.show()
+        self._janela_escada = janela
+        return True
+
     def abrir_alavanca(self) -> bool:
         """Armaduras › Viga alavanca (P.6a4d2c): a sapata de divisa com viga alavanca no editor, numa janela própria.
         P.6i3c: com uma viga alavanca lançada selecionada, a geometria vem do modelo
@@ -6892,6 +6918,7 @@ class JanelaPrincipal(QMainWindow):
         r.definir_acao("desenho.estilos_anotacao", self.editar_estilos_anotacao)
         r.definir_acao("desenho.detalhes_tipicos", self.abrir_detalhes_tipicos)        # J.20
         r.definir_acao("armaduras.muro", self.abrir_muro)                              # P.6c5a
+        r.definir_acao("armaduras.escada", self.abrir_escada)                          # P.6g3
         r.definir_acao("armaduras.sapata", self.abrir_sapata)                          # P.6a3b
         r.definir_acao("armaduras.alavanca", self.abrir_alavanca)                      # P.6a4d2c
         r.definir_acao("ferramentas.blocos", self.gerenciar_detalhes_tipicos)

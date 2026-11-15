@@ -124,11 +124,11 @@ class _DesenhoUmaEstaca(bd._Desenho):
         e = b.estacas[0]
         ue, r = (e.x if eixo == "x" else e.y), e.diametro / 2
         fundo = -ESTACA_ABAIXO * t
-        f.prim(bd.N_EIXO, "Polilinha", [(ue - r, 0.0), (ue - r, emb), (ue + r, emb), (ue + r, 0.0)])   # embutida
-        f.prim(bd.N_ESTACA, "Polilinha", [(ue - r, 0.0), (ue - r, fundo), (ue - 0.3 * r, fundo),
+        f.prim(bd.N_CABECA, "Polilinha", [(ue - r, 0.0), (ue - r, emb), (ue + r, emb), (ue + r, 0.0)])  # embutida
+        f.prim(bd.N_ESTACA_CORTE, "Polilinha", [(ue - r, 0.0), (ue - r, fundo), (ue - 0.3 * r, fundo),
                                           (ue, fundo - 0.4 * t), (ue, fundo + 0.4 * t), (ue + 0.3 * r, fundo),
                                           (ue + r, fundo), (ue + r, 0.0)])
-        f.prim(bd.N_EIXO, "Linha", [(ue, fundo + 0.4 * t), (ue, emb)])
+        f.prim(bd.N_EIXO_CORTE, "Linha", [(ue, fundo + 0.4 * t), (ue, emb)])
         f.cota((ue - r, fundo), (ue + r, fundo), (0.0, -1.0), 1.6 * t, 2 * r)
         # lastro dos dois lados da estaca, hachurado a 45°
         for la, lb in ((u0, ue - r), (ue + r, u1)):

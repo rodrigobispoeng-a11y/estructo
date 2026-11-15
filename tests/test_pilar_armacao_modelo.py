@@ -201,3 +201,14 @@ def test_lance_do_meio_sem_esforcos_e_recusado():
                for est, cota in (("base", 9.0), ("topo", 12.0))]
     with pytest.raises(ArmacaoNaoCoberta, match="não se encadeiam"):
         am.lances_de_armacao(ed, p, {(p.id, fund.id): ok, (p.id, ter.id): ok, (p.id, "X"): ok}, es_ter + es_cima)
+
+
+def test_arranjos_do_modelo():
+    """(nx, ny) do arranjo adotado em cada lance, de baixo para cima, para o `pilar_desenho.documento`: Térreo com
+    3 × 2 (6 barras: 2·3 + 2·0) e Cobertura com 2 × 2."""
+    ed, p, fund, ter, es = _modelo()
+    seis = ArranjoRetangular(3, 2, 10.0)
+    res = {(p.id, ter.id): _resultado([(600.0, 0.0, 0.0)]), (p.id, fund.id): _resultado([(600.0, 0.0, 0.0)], arr=seis)}
+    assert am.arranjos_do_modelo(ed, p, res, es) == [(3, 2), (2, 2)]
+    lances, _cob = am.lances_de_armacao(ed, p, res, es)
+    assert [la.n_barras for la in lances] == [6, 4]

@@ -22,16 +22,22 @@ Regras (cada uma com a origem):
 - longitudinais do último lance: C = altura do lance + prolongamento acima do último nível (dado obrigatório; a
   prancha-modelo mostra o último lance com a armadura passando do nível do topo). Prolongamento menor que ℓb,nec da
   barra fica como pendência da armação: a ancoragem no topo não está verificada (CONTRA A SEGURANÇA até a D-309);
-- arranque (quando a fundação informa o embutimento): C = embutimento na fundação + traspasse no primeiro lance, com a
-  bitola do primeiro lance (a ancoragem dentro da fundação é verificada pela frente de blocos e sapatas, D-204);
+- arranque (quando a fundação informa o embutimento), como na prancha-modelo (P39: N1 C = 215 = 20 + 35 + 120 + 40,
+  D-311): as barras do primeiro lance descem na fundação com gancho de 90° no pé, C = gancho (padrão 20 cm, critério
+  do escritório) + embutimento + altura do lance + traspasse no lance de cima; sem emenda no pé do primeiro lance (a
+  ancoragem dentro da fundação é verificada pela frente de blocos e sapatas, D-204);
 - estribos de cada lance: n = ⌈(altura + prolongamento, no último)/s⌉ fora da emenda (a prancha-modelo: 315/12 → 27); medidas
   externas b − 2c e h − 2c; comprimento pelo ferro inteligente da Fase P (`tipos_ferro.estribo_retangular`, ganchos de
   135° da 9.4.6.1, D-145).
-- numeração: N1 o arranque, depois os estribos (um N por medida e bitola), depois as longitudinais de baixo para cima;
+- grampos (18.2.4, U.13e1, com o arranjo (nx, ny) do lance): as barras fora da proteção do estribo (20φt do canto,
+  `transversal.barras_sem_protecao`, leitura CONSERVADORA da D-238) ganham um grampo que atravessa a seção, em cada
+  camada de estribo (inclusive as do traspasse), ganchos de 135°; sem o arranjo, com mais de 4 barras, fica pendência;
+- numeração: N1 o arranque, depois os estribos e os grampos de cada lance (um N por medida e bitola), depois as
+  longitudinais de baixo para cima;
   posições iguais (mesmo tipo, bitola, comprimento e medidas) ficam com o mesmo N e somam as quantidades.
 
 Por enquanto só a seção retangular com a mesma seção em todos os lances; mudança de seção (engarrafamento ou
-ancoragem de cima para baixo), L, U, circular, grampos e estribos suplementares são os próximos sub-itens do U.13.
+ancoragem de cima para baixo), L, U e circular são os próximos sub-itens do U.13.
 Unidades: m nas cotas e medidas de entrada, cm inteiros nos comprimentos de corte, mm nas bitolas.
 """
 from __future__ import annotations
@@ -47,6 +53,7 @@ ARREDONDAMENTO_CM = 5
 ALFA_0T = 2.0                 # Tabela 9.4: mais de 50 % das barras emendadas na mesma seção
 RAMOS_POR_ESTRIBO = 1         # 9.5.2.4.1: ramo ao lado da emenda de canto, paralelo ao plano dela (CONSERVADOR, D-310)
 PHI_MAX_TRASPASSE = 32.0      # mm, 9.5.2.1: acima disso, sem emenda por traspasse
+GANCHO_ARRANQUE_CM = 20       # gancho de 90° no pé do arranque, critério do escritório (prancha-modelo; D-311)
 FYWD_MAX = 435.0              # MPa, 17.4.2.2: limite da tensão no estribo
 
 
@@ -70,6 +77,7 @@ class LanceArmacao:
     s_estribo: float          # m
     tracionadas: bool = False
     aco_estribo: str | None = None
+    arranjo: tuple | None = None   # (nx, ny) barras por face paralela a x e a y, cantos incluídos; None = não informado
 
     @property
     def altura(self) -> float:
@@ -79,13 +87,14 @@ class LanceArmacao:
 @dataclass
 class PosicaoPilar:
     numero: int
-    tipo: str                 # "arranque", "longitudinal" ou "estribo"
+    tipo: str                 # "arranque", "longitudinal", "estribo" ou "grampo"
     bitola_mm: float
     comprimento_cm: int
     quantidade: int
     lances: list = field(default_factory=list)   # níveis do topo dos lances em que aparece
-    medidas_cm: tuple = ()    # estribo: (largura, altura) externas
+    medidas_cm: tuple = ()    # estribo: (largura, altura) externas; grampo: (largura,) externa
     espacamento_cm: float | None = None
+    quantidades: list = field(default_factory=list)   # quantidade em cada um dos `lances`, na mesma ordem
 
 
 @dataclass(frozen=True)
@@ -106,6 +115,8 @@ class ArmacaoPilar:
     traspasses_cm: dict       # (bitola mm, tracionadas) → traspasse adotado (cm)
     emendas: tuple = ()
     pendencias: tuple = ()
+    embutimento_arranque: float | None = None   # m, None = sem arranque
+    gancho_arranque_cm: int = 0
 
     def da_posicao(self, numero: int) -> PosicaoPilar:
         return next(p for p in self.posicoes if p.numero == numero)
@@ -148,12 +159,38 @@ def _comprimento_estribo_cm(largura: float, altura: float, bitola_mm: float, aco
     return math.ceil(br.comprimento(tf.estribo_retangular(largura, altura, bitola_mm, aco_ferro)) * 100.0 - 1e-6)
 
 
+def _comprimento_grampo_cm(largura: float, bitola_mm: float, aco_ferro: str) -> int:
+    from estructo.desenho import barra as br
+    from estructo.desenho import tipos_ferro as tf
+    return math.ceil(br.comprimento(tf.grampo(largura, bitola_mm, aco_ferro, 135)) * 100.0 - 1e-6)
+
+
+def grampos_por_camada(la: LanceArmacao, cobrimento: float) -> list[float]:
+    """Medida externa (m) de cada grampo de uma camada de estribos do lance pela 18.2.4 (U.13e1): as barras sem a
+    proteção do estribo (`transversal.barras_sem_protecao`, 20φt do canto) ganham um grampo que atravessa a seção e
+    envolve a barra da face oposta (o arranjo é simétrico): um por abscissa nas faces paralelas a x (em pé, medida
+    h − 2c) e um por ordenada nas faces paralelas a y (deitado, b − 2c)."""
+    from estructo.pilares.arranjos import ArranjoRetangular
+    from estructo.pilares.transversal import barras_sem_protecao
+    nx, ny = la.arranjo
+    arr = ArranjoRetangular(nx, ny, la.bitola_mm)
+    if arr.n_barras != la.n_barras:
+        raise ValueError(f"o arranjo ({nx}, {ny}) não dá as {la.n_barras} barras do lance {la.nivel}")
+    barras = arr.barras(la.b, la.h, cobrimento=cobrimento, estribo_mm=la.estribo_mm)
+    sem = barras_sem_protecao(barras, phi_t_mm=la.estribo_mm)
+    ax, ay = max(abs(bb.x) for bb in barras), max(abs(bb.y) for bb in barras)
+    em_pe = {round(barras[i].x, 6) for i in sem if abs(abs(barras[i].y) - ay) < 1e-6 and abs(abs(barras[i].x) - ax) > 1e-6}
+    deitados = {round(barras[i].y, 6) for i in sem if abs(abs(barras[i].x) - ax) < 1e-6
+                and abs(abs(barras[i].y) - ay) > 1e-6}
+    return [la.h - 2.0 * cobrimento] * len(em_pe) + [la.b - 2.0 * cobrimento] * len(deitados)
+
+
 def armar_pilar(lances, *, fck: float, cobrimento: float, prolongamento_topo: float, aco: str = "CA-50",
                 aco_estribo: str = "CA-60", embutimento_arranque: float | None = None,
-                n_phi: int = TRASPASSE_N_PHI) -> ArmacaoPilar:
+                gancho_arranque_cm: int = GANCHO_ARRANQUE_CM, n_phi: int = TRASPASSE_N_PHI) -> ArmacaoPilar:
     """Posições do pilar a partir dos `lances` (de baixo para cima, `LanceArmacao`). `prolongamento_topo` (m,
-    obrigatório): armadura e estribos passam do nível do último lance. `embutimento_arranque` (m): o arranque entra na
-    fundação; None = sem arranque (sem emenda no pé do primeiro lance)."""
+    obrigatório): armadura e estribos passam do nível do último lance. `embutimento_arranque` (m): as barras do
+    primeiro lance entram na fundação com o gancho `gancho_arranque_cm` no pé (o arranque, N1); None = sem arranque."""
     lances = list(lances)
     if not lances:
         raise ValueError("pilar sem lances")
@@ -173,11 +210,9 @@ def armar_pilar(lances, *, fck: float, cobrimento: float, prolongamento_topo: fl
             trasp[phi, tracionadas] = f(fck, phi, aco, n_phi=n_phi)
         return trasp[phi, tracionadas]
 
-    # emenda no pé de cada lance: entre a barra que vem de baixo (a do lance de baixo ou a do arranque) e a do lance;
-    # bitola = a maior das duas e tracionada se qualquer dos dois lances tiver tração (CONSERVADOR)
+    # emenda no pé de cada lance de cima: entre a barra do lance de baixo e a do lance; bitola = a maior das duas e
+    # tracionada se qualquer dos dois lances tiver tração (CONSERVADOR)
     de_baixo = {}
-    if embutimento_arranque is not None:
-        de_baixo[0] = (lances[0].bitola_mm, lances[0].tracionadas)
     for i in range(1, len(lances)):
         a, b = lances[i - 1], lances[i]
         de_baixo[i] = (max(a.bitola_mm, b.bitola_mm), a.tracionadas or b.tracionadas)
@@ -186,9 +221,16 @@ def armar_pilar(lances, *, fck: float, cobrimento: float, prolongamento_topo: fl
             raise ArmacaoNaoCoberta(f"barra φ{phi:g} > 32 mm não se emenda por traspasse (9.5.2.1)")
     emendas, pendencias = [], []
     brutas = []               # (tipo, bitola, C, quantidade, nível, medidas, espaçamento)
+
+    def comprimento_longitudinal(i: int) -> int:
+        la = lances[i]
+        ultimo = i == len(lances) - 1
+        altura_cm = la.altura * 100.0 + (prolongamento_topo * 100.0 if ultimo else 0.0)
+        return math.ceil(altura_cm - 1e-6) + (0 if ultimo else t(*de_baixo[i + 1]))
+
     if embutimento_arranque is not None:
         p0 = lances[0]
-        c = math.ceil(embutimento_arranque * 100.0 - 1e-6) + t(*de_baixo[0])
+        c = gancho_arranque_cm + math.ceil(embutimento_arranque * 100.0 - 1e-6) + comprimento_longitudinal(0)
         brutas.append(("arranque", p0.bitola_mm, c, p0.n_barras, p0.nivel, (), None))
     for i, la in enumerate(lances):
         ultimo = i == len(lances) - 1
@@ -213,11 +255,18 @@ def armar_pilar(lances, *, fck: float, cobrimento: float, prolongamento_topo: fl
             n_est = math.ceil(altura_cm / s_cm - 1e-9)
         brutas.append(("estribo", la.estribo_mm, ce, n_est, la.nivel, (round(larg * 100.0, 1), round(alt * 100.0, 1)),
                        round(s_cm, 1)))
+        if la.arranjo is None and la.n_barras > 4:
+            pendencias.append(f"grampos do lance {la.nivel} não verificados (18.2.4): arranjo das barras não informado")
+        elif la.arranjo is not None:
+            camada = grampos_por_camada(la, cobrimento)
+            for m in sorted(set(camada)):
+                n_g = camada.count(m)
+                brutas.append(("grampo", la.estribo_mm, _comprimento_grampo_cm(m, la.estribo_mm, aco_ferro[aco_t]),
+                               n_g * n_est, la.nivel, (round(m * 100.0, 1),), round(s_cm, 1)))
     for i, la in enumerate(lances):
-        ultimo = i == len(lances) - 1
-        altura_cm = la.altura * 100.0 + (prolongamento_topo * 100.0 if ultimo else 0.0)
-        c = math.ceil(altura_cm - 1e-6) + (0 if ultimo else t(*de_baixo[i + 1]))
-        brutas.append(("longitudinal", la.bitola_mm, c, la.n_barras, la.nivel, (), None))
+        if i == 0 and embutimento_arranque is not None:
+            continue                                  # as barras do primeiro lance são o arranque
+        brutas.append(("longitudinal", la.bitola_mm, comprimento_longitudinal(i), la.n_barras, la.nivel, (), None))
     topo = lances[-1]
     lb_nec_cm = anc.lb_nec(fck, topo.bitola_mm, 1.0, 1.0, aco, True) / 10.0
     if prolongamento_topo * 100.0 < lb_nec_cm - 1e-6:
@@ -230,6 +279,8 @@ def armar_pilar(lances, *, fck: float, cobrimento: float, prolongamento_topo: fl
         if igual is not None:
             igual.quantidade += q
             igual.lances.append(nivel)
+            igual.quantidades.append(q)
             continue
-        posicoes.append(PosicaoPilar(len(posicoes) + 1, tipo, phi, c, q, [nivel], med, s))
-    return ArmacaoPilar(tuple(posicoes), dict(trasp), tuple(emendas), tuple(pendencias))
+        posicoes.append(PosicaoPilar(len(posicoes) + 1, tipo, phi, c, q, [nivel], med, s, [q]))
+    return ArmacaoPilar(tuple(posicoes), dict(trasp), tuple(emendas), tuple(pendencias), embutimento_arranque,
+                        gancho_arranque_cm if embutimento_arranque is not None else 0)

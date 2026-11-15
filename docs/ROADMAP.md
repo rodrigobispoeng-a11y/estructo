@@ -1330,7 +1330,9 @@ importados até o G06 (D-282), desenho pelo padrão TQS do app e aceite contra o
   cada trecho; VIG-07 na Central (`estructo/vigas/fissuracao.py`; 7 testes com estádio II e wk à mão)
 - [x] V.4b2b Armadura real da viga para a grelha não linear: `ArmaduraBarra` de cada barra da grelha pela armação do
   V.6, a menor armadura principal de cada face no trecho da barra (`servico.armaduras_da_grelha`; 3 testes)
-- [ ] V.4b2c Vibração (23.3) pela grelha
+- [x] V.4b2c Vibração (23.3) pela grelha: mínimo entre o Rayleigh na deformada frequente da grelha e o Dunkerley de
+  cada vão solto da continuidade (EI pelo trabalho virtual), D-292 aberta (hipótese conservadora sem análise modal); VIG-08 na Central
+  (`servico.vibracao`; 7 testes com Rayleigh e Dunkerley à mão)
 - [x] V.5 Dimensionamento ao longo da viga: seções de cálculo, envoltória decalada (18.3.2.3), redistribuição (14.6.4.3)
   (`estructo/vigas/dimensionamento.py`; 9 testes com estática à mão e Bastos p. 18; D-288 aberta: δ da viga ou
   plastificação no modelo, negativo na face do apoio). Os testes do app que usam o `viga.py` dele passam ao V.6

@@ -266,6 +266,27 @@ class _Desenho:
             for u, z in pts:
                 f.prim(N_COTA, "Linha", [(peca.posicao, zr), (u, z + max(peca.bitola / 2000, 0.2 * t))])
             f.texto(N_COTA, f"N{peca.marca}", (peca.posicao, zr + 0.4 * t))
+        duas = [(i, faixas[i]) for i, pts in grupos.items() if pts and faixas[i].camadas == 2]
+        if duas:
+            self._nota_espacamento(*duas[0], grupos)
+
+    def _nota_espacamento(self, i: int, peca: ar.Peca, grupos: dict) -> None:
+        """Q.9f5 (pranchas 006/007): faixa em duas camadas leva a nota "GARANTIR ESPAÇAMENTO (HORIZONTAL E VERTICAL) DE
+        NO MÍNIMO a cm ENTRE AS BARRAS", com seta para o grupo; a = máx(ah, av) da NBR 6118:2023 18.3.2.2, ah = máx(2 cm;
+        ø; 1,2·dmáx), av = máx(2 cm; ø; 0,5·dmáx), arredondado para cima a 0,5 cm (ø25: 2,5 cm, como as pranchas)."""
+        f, t = self.f, self.t
+        phi = peca.bitola / 10.0
+        a = math.ceil(max(2.0, phi, 1.2 * ar.DMAX_AGREGADO) * 2.0 - 1e-9) / 2.0
+        ztopo = max(z for _u, z in grupos[i])
+        alvo = (peca.posicao, ztopo + RAIO_GRUPO_T * t + 1.4 * t)
+        x0, y0 = peca.posicao + 1.5 * t, ztopo + RAIO_GRUPO_T * t + 6.0 * t
+        linhas = ("GARANTIR ESPAÇAMENTO", "(HORIZONTAL E VERTICAL)", f"DE NO MÍNIMO {a:.1f}cm", "ENTRE AS BARRAS")
+        for k, texto in enumerate(linhas):
+            f.texto(N_COTA, texto, (x0, y0 - k * 1.5 * t), alinhar="esquerda")
+        f.prim(N_COTA, "Linha", [(x0 - 0.3 * t, y0 + 1.2 * t), (alvo[0], y0 + 1.2 * t)])
+        f.prim(N_COTA, "Linha", [(alvo[0], y0 + 1.2 * t), alvo])
+        f.prim(N_COTA, "Linha", [alvo, (alvo[0] - 0.25 * t, alvo[1] + 0.6 * t)])
+        f.prim(N_COTA, "Linha", [alvo, (alvo[0] + 0.25 * t, alvo[1] + 0.6 * t)])
 
     def _ponto(self, u: float, z: float, bitola: float) -> None:
         r = max(bitola / 2000, 0.2 * self.t)

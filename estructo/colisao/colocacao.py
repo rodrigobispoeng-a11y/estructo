@@ -268,6 +268,13 @@ def _alavanca(doc) -> Colocacao:
 
 
 # --- bloco sobre estacas (aplicações bloco_desenho e bloco_uma_estaca_desenho) ------------------------------------
+def _av(phi: float) -> float:
+    """Espaçamento livre vertical mínimo entre camadas, m: máx(2 cm; ø; 0,5·dmáx), NBR 6118:2023, 18.3.2.2 (dmáx da
+    armação dos blocos, brita 1, hipótese)."""
+    from estructo.fundacoes.blocos import armacao as ar
+    return max(0.02, phi, 0.5 * ar.DMAX_AGREGADO / 100.0)
+
+
 def _distribuir(lo: float, hi: float, n: int) -> list:
     """n eixos igualmente espaçados de lo a hi (um só: no meio)."""
     if n <= 1:
@@ -435,7 +442,13 @@ def barras_bloco(bloco, pecas, folgas_3d: bool = False, pecas_das_barras: dict |
 
         # espessura de cada camada inferior: a maior bitola entre a malha e as faixas da direção (a faixa pode sair
         # mais grossa que a malha, `armacao._faixa`); a camada y assenta sobre a mais grossa da x
-        camada = {d: max(p.bitola / 1000.0 for p in pecas if p.familia in (f"inferior {d}", f"faixa {d}"))
+        # Q.9f5: a faixa em duas camadas ocupa 2ø + av, com av = máx(2 cm; ø; 0,5·dmáx) (NBR 6118:2023, 18.3.2.2)
+        def _espessura(p) -> float:
+            f_ = p.bitola / 1000.0
+            if getattr(p, "camadas", 1) == 2:
+                return 2 * f_ + _av(f_)
+            return f_
+        camada = {d: max(_espessura(p) for p in pecas if p.familia in (f"inferior {d}", f"faixa {d}"))
                   for d in ("x", "y")}
 
         def _dobra(phi_m: float) -> float:          # ø + D/2 da barra de ø_m (m; D: NBR 6118:2023 Tabela 9.1)
@@ -493,6 +506,16 @@ def barras_bloco(bloco, pecas, folgas_3d: bool = False, pecas_das_barras: dict |
                 if face == "inferior":
                     na_malha[d] = [(t, f) for t in ts]
             chave = f"{'inferior' if face == 'faixa' else face} {d}"
+            if face == "faixa" and getattr(p, "camadas", 1) == 2:
+                # Q.9f5: ⌈n/2⌉ barras na 1ª camada e o resto na 2ª, a ø + av acima, nas mesmas posições da 1ª
+                k = (p.quantidade + 1) // 2
+                ts1 = _distribuir(p.posicao - larg / 2.0 + f / 2.0, p.posicao + larg / 2.0 - f / 2.0, k)
+                z2 = z + f + _av(f)
+                for t in ts1:
+                    nova(p, _u3(d, t, centro, meia, z, ponta), chave)
+                for t in ts1[:p.quantidade - k]:
+                    nova(p, _u3(d, t, centro, meia, z2, ponta + (z2 - z)), chave)   # mesma peça: perna igual
+                continue
             for t in ts:
                 nova(p, _u3(d, t, centro, meia, z, ponta), chave)
         pele = por.get("pele")

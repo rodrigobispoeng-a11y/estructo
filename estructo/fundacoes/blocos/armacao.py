@@ -123,6 +123,7 @@ class Peca:
     grupos: int = 1
     marca: int = 0
     posicao: float | None = None        # m, faixas: coordenada transversal do tirante
+    camadas: int = 1                    # faixas: 1 ou 2 camadas (Q.9f5, pranchas 006/007)
 
     @property
     def comprimento_cm(self) -> int:
@@ -254,23 +255,27 @@ def _malha(as_nec: float, trecho: float, par: Parametros, phi_min: float, s_max:
 
 
 def _faixa(as_nec: float, largura: float, phi_min: float, par: Parametros,
-           malha: tuple[float, int] | None = None) -> tuple[float, int]:
+           malha: tuple[float, int] | None = None) -> tuple[float, int, int]:
     """Menor bitola (a partir da bitola da malha) cujas n = ⌈As/A⌉ barras cabem numa camada na faixa: n·φ +
     (n − 1)·ah ≤ largura, com ah = máx(2 cm; φ; 1,2·dmáx) e dmáx = 19 mm (brita 1, hipótese), NBR 6118:2023, 18.3.2.2.
     `malha` = (φ, s_real) da malha da mesma camada, s_real o espaçamento real entre eixos (folgas_3d, D-384 item 5): as
     barras da faixa vão nos vãos da malha, então cabem junto com as m = ⌊largura/s_real⌋ + 1 barras da malha que podem
     cair na faixa (o máximo num trecho fechado): (n + m)·φmáx + (n + m − 1)·ah ≤ largura, com φmáx a maior das duas
-    bitolas."""
-    for phi in (b for b in par.bitolas if b >= phi_min - 1e-9):
-        n = max(int(math.ceil(as_nec / _area(phi) - 1e-9)), 1)
-        m, phi_max = 0, phi
-        if malha is not None:
-            m, phi_max = int(math.floor(largura / malha[1] + 1e-9)) + 1, max(phi, malha[0])
-        ah = max(2.0, phi_max / 10.0, 1.2 * DMAX_AGREGADO)
-        if (n + m) * phi_max / 10.0 + (n + m - 1) * ah <= largura + 1e-9:
-            return phi, n
-    raise ForaDoDominio(f"faixa de {largura:.0f} cm não comporta {as_nec:.2f} cm² numa camada com as bitolas dos "
-                        "critérios")
+    bitolas.
+    Q.9f5 (pranchas 006/007 do escritório): se nenhuma bitola cabe numa camada, a menor bitola cujas ⌈n/2⌉ barras
+    cabem em cada uma de duas camadas, pela mesma regra. Devolve (φ, n, camadas)."""
+    for camadas in (1, 2):
+        for phi in (b for b in par.bitolas if b >= phi_min - 1e-9):
+            n = max(int(math.ceil(as_nec / _area(phi) - 1e-9)), 1)
+            k = int(math.ceil(n / camadas))             # barras na camada mais cheia
+            m, phi_max = 0, phi
+            if malha is not None:
+                m, phi_max = int(math.floor(largura / malha[1] + 1e-9)) + 1, max(phi, malha[0])
+            ah = max(2.0, phi_max / 10.0, 1.2 * DMAX_AGREGADO)
+            if (k + m) * phi_max / 10.0 + (k + m - 1) * ah <= largura + 1e-9:
+                return phi, n, camadas
+    raise ForaDoDominio(f"faixa de {largura:.0f} cm não comporta {as_nec:.2f} cm² em duas camadas com as bitolas "
+                        "dos critérios")
 
 
 def _retangulo(bloco: Bloco) -> tuple[float, float, float, float]:
@@ -329,7 +334,7 @@ def armar(bloco: Bloco, nec: Necessidades, par: Parametros = Parametros()) -> Ar
             phi_m, _s, n_m = inf[d]       # espaçamento real entre eixos da malha (contagem pela largura real)
             s_real = (largura - phi_m / 10.0) / (n_m - 1) if n_m > 1 else largura
             faixas.append((f, *_faixa(f.as_cm2, larg, inf[d][0], par, (phi_m, s_real) if folga else None)))
-        phi_dir[d] = max([inf[d][0]] + [phi for f, phi, _n in faixas if f.direcao == d])
+        phi_dir[d] = max([inf[d][0]] + [phi for f, phi, _n, _k in faixas if f.direcao == d])
 
     # malha superior: As das faces por metro na largura (lado − 2c); de fora a paralela a y, de dentro a paralela a x
     sup = {}
@@ -372,9 +377,10 @@ def armar(bloco: Bloco, nec: Necessidades, par: Parametros = Parametros()) -> Ar
     if folga:
         avisos.append("detalhe com as folgas do 3D (D-384, aguarda o Eng. Rodrigo): comprimentos diferentes do modelo "
                       "do escritório")
-    for f, phi, n in sorted(faixas, key=lambda t: nec.faixas.index(t[0])):
+    for f, phi, n, k in sorted(faixas, key=lambda t: nec.faixas.index(t[0])):
         reto = malha_x if f.direcao == "x" else malha_y
-        pecas.append(Peca(f"faixa {f.direcao}", phi, n, None, (perna_inf, reto_cm(reto), perna_inf), posicao=f.posicao))
+        pecas.append(Peca(f"faixa {f.direcao}", phi, n, None, (perna_inf, reto_cm(reto), perna_inf), posicao=f.posicao,
+                          camadas=k))
 
     if nec.arranque is not None:
         a = nec.arranque
@@ -394,5 +400,5 @@ def _numerar(pecas: list[Peca]) -> list[Peca]:
         if chave not in marcas:
             marcas[chave] = len(marcas) + 1
         saida.append(Peca(p.familia, p.bitola, p.quantidade, p.espacamento_cm, p.trechos, p.grupos, marcas[chave],
-                          p.posicao))
+                          p.posicao, p.camadas))
     return saida

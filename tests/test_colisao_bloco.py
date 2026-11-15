@@ -252,3 +252,26 @@ def test_folgas_3d_faixa_de_mais_barras_cabe_nos_vaos():
     fx = [_pts(b[f"N3#{k}"])[1][1] for k in range(14, 22)]
     assert fx == pytest.approx([-0.55, -0.50, -0.45, -0.3830, -0.35, -0.3063, -0.2735, -0.2407], abs=1e-4)
     assert _acusados(col) == set()
+
+
+def test_faixa_em_duas_camadas_na_colocacao():
+    """Q.9f5: faixa x de 50 cm² no B4 = 16 ø20 em 2 camadas (teste da armação). Conferência à mão da colocação:
+    8 barras por camada na largura 0,36 m centrada em y = 0,375, eixos de 0,375 − 0,18 + 0,01 = 0,205 a 0,545
+    (passo 0,34/7); 1ª camada com o eixo em z = emb + ø/2 = 0,05 + 0,01 = 0,060; 2ª a ø + av acima, av = máx(2 cm;
+    ø = 2 cm; 0,5·1,9) = 0,02: z = 0,060 + 0,02 + 0,02 = 0,100. Perna igual nas duas camadas (mesma peça)."""
+    from estructo.colisao.colocacao import barras_bloco
+    from estructo.fundacoes.blocos import armacao as ar
+    from tests.test_blocos_armacao import _b4
+    b = _b4()
+    arm = ar.armar(b, ar.Necessidades(as_dist_x=1.0, as_dist_y=1.0, faixas=(ar.Faixa("x", 0.375, 50.0),)))
+    origem = {}
+    barras, _h, _c = barras_bloco(b, list(arm.pecas), False, origem)
+    faixa = [x for x in barras if origem[x.id].familia == "faixa x"]
+    assert len(faixa) == 16
+    zs = sorted({round(x.pontos[1][2], 6) for x in faixa})
+    assert zs == [0.06, 0.1]
+    for z in zs:
+        ys = sorted(x.pontos[1][1] for x in faixa if round(x.pontos[1][2], 6) == z)
+        assert ys[0] == pytest.approx(0.205) and ys[-1] == pytest.approx(0.545) and len(ys) == 8
+    pernas = {round(x.pontos[0][2] - x.pontos[1][2], 6) for x in faixa}
+    assert len(pernas) == 1

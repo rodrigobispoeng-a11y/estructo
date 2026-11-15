@@ -236,3 +236,19 @@ def test_bloco_maior_toco_curto_do_pilar_no_corte():
     assert lados(bd.documento(b, arm, estribo_lados_cm=(44, 14))).count(0.48) == 4
     maior = lados(bd.documento(b, arm, estribo_lados_cm=(44, 14), estacas_bloco_maior=3))
     assert maior.count(0.18) == 4 and 0.48 not in maior
+
+
+def test_bloco_maior_nota_de_espacamento_na_faixa_em_duas_camadas():
+    """Q.9f5 (pranchas 006/007): faixa em duas camadas leva a nota de espaçamento mínimo no corte. Faixa x de 50 cm²
+    no B4 = 16 ø20 em 2 camadas (teste da armação); a = máx(ah = máx(2; 2,0; 2,28), av = máx(2; 2,0; 0,95)) = 2,28 cm,
+    arredondado para cima a 0,5 cm: 2,5 cm. Faixa numa camada (3 cm²) não leva a nota."""
+    b = _b4()
+
+    def textos(as_cm2):
+        arm = ar.armar(b, ar.Necessidades(as_dist_x=1.0, as_dist_y=1.0, faixas=(ar.Faixa("x", 0.375, as_cm2),)))
+        doc = bd.documento(b, arm, estacas_bloco_maior=3)
+        return [o.anotacao.texto for o in doc.objetos if o.anotacao is not None and o.anotacao.tipo == "Texto"]
+    t = textos(50.0)
+    assert ["GARANTIR ESPAÇAMENTO", "(HORIZONTAL E VERTICAL)", "DE NO MÍNIMO 2.5cm", "ENTRE AS BARRAS"] == [
+        x for x in t if x.startswith(("GARANTIR", "(HORIZONTAL", "DE NO MÍNIMO", "ENTRE AS"))]
+    assert not [x for x in textos(3.0) if x.startswith("GARANTIR")]

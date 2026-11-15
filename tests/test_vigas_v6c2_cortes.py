@@ -12,7 +12,6 @@ import pytest
 from estructo.vigas import armacao as am
 from estructo.vigas import dimensionamento as dm
 from estructo.vigas.esforcos import DIGITADO, EsforcoViga
-
 from tests.test_vigas_v6_armacao import _biapoiada, _dois_vaos, _par, _viga
 
 

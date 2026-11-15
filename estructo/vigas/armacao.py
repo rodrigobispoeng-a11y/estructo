@@ -791,8 +791,8 @@ def _ordem_cantos(arr: dt.Arranjo) -> list[int]:
 def cortes(arm: ArmacaoViga, res: ResultadoViga, par: ParametrosArmacao = ParametrosArmacao()) -> list[CorteSecao]:
     """Um corte em cada seção de cálculo do V.5 (meio dos vãos e apoios), com as barras que passam ali nas posições do
     arranjo real (`detalhamento.arranjar`, o mesmo da cobertura): em cada face, as principais (`mrd_barra > 0`),
-    com as mais longas nos cantos; sem principal na face, o As′ (o porta-estribos sai, faz o mesmo papel); sem As′,
-    os porta-estribos. Um só arranjo por face, sem barras sobrepostas; o que fica fora vai para os avisos do corte. Coordenadas em cm a partir do canto inferior esquerdo da alma; y = profundidade na face inferior e
+    com as mais longas nos cantos; sem principal na face, o As′ (o porta-estribos sai, faz o mesmo papel);
+    sem As′, os porta-estribos. Um só arranjo por face, sem barras sobrepostas; o que fica fora vai para os avisos do corte. Coordenadas em cm a partir do canto inferior esquerdo da alma; y = profundidade na face inferior e
     h − profundidade na superior."""
     ent, pv = res.entrada, res.parametros
     bw, h, c = ent.b * CM, ent.h * CM, pv.cobrimento * CM

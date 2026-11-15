@@ -1248,6 +1248,9 @@ Começa com esforços digitados. Dúvidas D-220 a D-239 e D-300 a D-319. Exemplo
     - [x] U.10b2i Pilares do modelo dimensionados com os esforços da análise: retangular, L nos quatro cantos e U de
       abas iguais, esforços girados para a seção, ℓe pelo maior β (D-304) (`estructo/pilares/dimensionamento.py`;
       11 testes)
+    - [x] U.10b2j Passo dos pilares no processamento: `processar_pilares` (esforços de ELU do pórtico, critérios por
+      pilar, dimensionamento) com a saída no formato do `montar_central` (1 teste); a execução do Processar (G05)
+      chama esse passo quando existir
     - [ ] U.10b2 Pilar-parede e arranjos não simétricos; uniformização entre lances e bitolas do escritório (D-228);
       U com abas diferentes, circular e poligonal no modelo; lance com duas estações intermediárias; cache da lei M-1/r na busca;
       lâminas como no TQS se o CT-D6 mostrar diferença

@@ -21,3 +21,17 @@ Os agentes de IA rodam no PC do Eng. Rodrigo com o Claude Code, uma iteração d
 6. Os agentes não fazem push; publicar no GitHub é decisão do Eng. Rodrigo.
 
 Licença: proprietária, uso comercial (ver `LICENSE`). Decisão de 07/11/2026; antes era GPL-3.0.
+
+## Versão do programa
+
+Desde 14/11/2026 o Estructo tem número de versão `0.1.N` (`estructo/versao.py`). O `0.1` é a série da versão de
+entrega R0 (muda à mão a cada R do PLANEJAMENTO); o `N` conta os commits da main e é lido do git ao abrir, então sobe
+sozinho a cada PR mesclado, sem ninguém editar número e sem o CI gravar nada. Fora da main (ramo de uma frente) a
+versão leva o commit, `0.1.N+1a2b3c4`, para não parecer publicada.
+
+- A versão aparece na barra de título e na barra superior; o clique abre Arquivo › Sobre o Estructo, com a data, o
+  commit e as novidades (o título de cada PR mesclado). Depois de uma atualização, a barra mostra "• novidades".
+- Cada `.estr` guarda no manifesto a versão que o gravou (`programa_versao`, `programa_commit`). Projeto com dado que
+  esta versão não conhece abre com o aviso "salvo pelo Estructo X, mais novo que este (Y)", pedindo para atualizar
+  pelo atalho, em vez do erro seco de campos desconhecidos.
+- Novidades em Markdown: `python tools/novidades.py --desde 0.1.672`.

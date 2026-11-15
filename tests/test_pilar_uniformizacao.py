@@ -208,3 +208,15 @@ def test_paralelo_igual_ao_serial():
         assert a.escolha.arranjo == b.escolha.arranjo and a.ok == b.ok
         assert a.escolha.recusados == b.escolha.recusados
         assert repr(a) == repr(b)
+    # opções por elemento que falham num pilar de um só lance (sem bitola disponível): o erro é o resultado do lance,
+    # como no serial (em pilar de vários lances o erro das opções sobe pela uniformização, nos dois modos)
+    p2 = _pilar(ed, "P2", 5.0, 0.0, 0.20, 0.50, fund, fund)
+    es += [EsforcoPilar(p2.id, fund.id, est, cota, "C1", N=600.0) for est, cota in (("base", 0.0), ("topo", 3.0))]
+
+    def opcoes(pilar, planta):
+        if pilar.id == p2.id:
+            raise ValueError("nenhuma bitola longitudinal disponível")
+        return op
+    serial = dm.dimensionar_pilares(ed, es, opcoes=opcoes)
+    paralelo = dm.dimensionar_pilares(ed, es, opcoes=opcoes, processos=2)
+    assert isinstance(paralelo[(p2.id, fund.id)], ValueError) and repr(serial) == repr(paralelo)

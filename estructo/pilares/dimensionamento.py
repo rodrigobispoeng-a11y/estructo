@@ -244,11 +244,20 @@ def dimensionar_pilares(edificio, esforcos: list[EsforcoPilar], *, opcoes=None,
     chaves = sorted(por)
     if processos > 1 and len(chaves) > 1:
         from concurrent.futures import ProcessPoolExecutor
-        with ProcessPoolExecutor(min(processos, len(chaves)), initializer=_iniciar_processo,
-                                 initargs=(edificio,)) as ex:
-            fut = {k: ex.submit(_dimensionar_no_processo, pilares[k[0]], k[1], por[k], opcoes_de(*k), metodo)
-                   for k in chaves}
-            saida = {k: fut[k].result() for k in chaves}
+        saida, ops = {}, {}
+        for k in chaves:                          # opções no processo principal; o erro delas é o resultado do lance,
+            try:                                  # como no serial
+                ops[k] = opcoes_de(*k)
+            except ValueError as exc:
+                saida[k] = exc
+        ex = ProcessPoolExecutor(min(processos, len(chaves)), initializer=_iniciar_processo, initargs=(edificio,))
+        try:
+            fut = {k: ex.submit(_dimensionar_no_processo, pilares[k[0]], k[1], por[k], op, metodo)
+                   for k, op in ops.items()}
+            saida.update({k: fut[k].result() for k in fut})
+        finally:
+            ex.shutdown(wait=True, cancel_futures=True)   # erro fora de ValueError sobe sem esperar a fila
+        saida = {k: saida[k] for k in chaves}
     else:
         saida = {k: dimensionar(*k) for k in chaves}
     cota = {k: min((e.cota for e in es if e.estacao == "base"), default=0.0) for k, es in por.items()}

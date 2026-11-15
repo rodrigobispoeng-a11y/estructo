@@ -952,6 +952,17 @@ dos apps da família como referência de aceite. Só DXF até o ADR da bibliotec
       sapatas e blocos, referências 005 e 006)
     - [x] P.7m5 Folha e carimbo no formato da referência (observações, revisões, campos do carimbo; D-349)
     - [x] P.7m6 Edifício-modelo atualizado com as pranchas e os detalhamentos (pedido de 15/11 06h04 UTC)
+  - [ ] P.7n Pranchas de blocos, pilares e fôrmas no formato completo das referências do escritório (005, 011;
+    privado/REF-PRANCHAS), pelo fluxo do programa (pedido do coordenador de 15/11/2026, foco gráfico)
+    - [x] P.7n1 Prancha de blocos (005): detalhe de cada bloco do modelo pela frente de blocos, elementos iguais num
+      detalhe só («B1=B3») e a tabela geral «B1=B3   (X2)» contando os dois (`aplicacoes/blocos_do_modelo.py`,
+      `DocumentoDesenho.multiplicador`, `relacao_prancha`); folha «Det. armadura dos blocos» no edifício-modelo;
+      armação de partida até o Q.4d entregar os esforços
+    - [ ] P.7n2 Prancha de pilares (011): espera o desenho do pilar (U.13, frente de pilares); a folha, a tabela geral
+      e as camadas comuns já servem
+    - [x] P.7n3 Prancha de fôrmas do edifício-modelo no mesmo padrão (folha, carimbo, camadas e cores do escritório):
+      uma folha «Planta de fôrmas» A1 por pavimento com laje ou viga (Térreo, Tipo, Cobertura, Reservatório), salva e
+      aguardando emissão, com o título da planta embaixo (`tools/exemplo_3d.montar_formas`)
 - [ ] P.8 Central de critérios ampliada (regra geral do Eng. Rodrigo de 13/11/2026, PLANEJAMENTO 7.2 [v0.17]): tudo o
   que tem mais de uma configuração possível é critério, editável na Central e gravado nos arquivos de critérios.
   Feito antes do P.6c4, para os itens seguintes já nascerem com os seus valores no catálogo
@@ -1436,6 +1447,16 @@ Começa com esforços digitados. Dúvidas D-220 a D-239 e D-300 a D-319. Exemplo
   seção, estribos e grampos, 3D e DXF (casos de pilar da 11.4)
   - Modelo do desenho: a prancha de armação de pilares (PDF e DXF) enviada pelo Eng. Rodrigo em 15/11/2026, na pasta
     privada de referências (fora do repositório); camadas, cores e folha comuns vêm do Emitir. Entra depois do U.11b2.
+  - [x] U.13a Armação ao longo dos lances, seção retangular constante: longitudinais com traspasse (9.5.2.3 para
+    barras comprimidas, 9.5.2.2 com α0t = 2,0 para tracionadas, e 40φ), estribos adensados na emenda (9.5.2.4),
+    último lance com prolongamento obrigatório (pendência se < ℓb,nec), arranque com o embutimento da fundação,
+    estribos por lance e numeração (`pilares/armacao.py`; D-309, D-310; 12 testes à mão)
+  - [ ] U.13b Armação a partir do pilar dimensionado no modelo (lances, níveis e o arranjo e o estribo de cada lance)
+  - [ ] U.13c Desenho do pilar no modelo da prancha (título "Pn Lances i - j", seções 1:25 com cotas e chamadas,
+    elevação 1:50 com níveis, pé-direito, barras e chamadas), com os ferros da Fase P; captura
+  - [ ] U.13d Folha de pilares com vários pilares e a tabela geral do Emitir; DXF nas camadas do modelo
+  - [ ] U.13e Mudança de seção (engarrafamento ou ancoragem de cima para baixo), L, U e circular, grampos e estribos
+    suplementares (20 φt), arranque com junção ao primeiro lance (critério do TQS)
 - [ ] U.14 Edição de armadura do pilar: arranjo na seção com verificação na hora, ferramentas de lâminas e faixas
 - [ ] U.15 Memorial do pilar com o método de cada número
 - [ ] U.16 [validação] Aceite do G10P: oráculos e edifícios de teste com pilares do TQS V22, tolerâncias aprovadas antes

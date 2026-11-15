@@ -242,7 +242,7 @@ def projeto_exemplo(recursos_recentes: bool = True) -> Projeto:
                    edificios=[completar_recursos_recentes(e) if recursos_recentes else e])
 
 
-def projeto_com_pranchas() -> Projeto:
+def projeto_com_pranchas(dimensionar_pilares: bool = False) -> Projeto:
     """O exemplo completo com os detalhamentos das fundações e as folhas «Armação de fundações» montadas e salvas
     (aguardando emissão), no formato do escritório (pedido de 15/11/2026 06h04 UTC: «atualizar o edifício modelo
     contendo essas pranchas e detalhamentos»; P.7m6), e a prancha de blocos (P.7n). Os detalhes têm a armadura de
@@ -253,7 +253,28 @@ def projeto_com_pranchas() -> Projeto:
     montar_blocos(projeto)            # P.7n: a prancha de blocos no formato da 005
     montar_formas(projeto)            # P.7n3: as plantas de fôrmas dos pavimentos com laje
     montar_escadas(projeto)           # P.6g2: a prancha das escadas lisas, no padrão da prancha de escada do escritório
+    montar_pilares(projeto, dimensionar_pilares)   # P.7n2: a prancha de pilares no formato da 011
     return projeto
+
+
+def montar_pilares(projeto, dimensionar: bool = False) -> list:
+    """P.7n2: a folha do edifício «Det. armadura pilares» A1 com o detalhe de cada pilar (U.13c), iguais num detalhe
+    só («P1=P4») com o multiplicador, salva e aguardando emissão. `dimensionar`: armação pelo processamento dos pilares
+    do modelo (U.13b; passou de 2 h no edifício-modelo em 15/11/2026, por isso só com `--dimensionar-pilares` na
+    gravação); senão a de partida sem esforços (D-353), a dos testes e do arquivo de exemplo por enquanto."""
+    from types import SimpleNamespace
+
+    from estructo.aplicacoes import pilares_do_modelo as pm
+    from tools.prancha_fundacoes import _puxar_em_folhas
+    e = projeto.edificios[0]
+    resultados = esforcos = None
+    if dimensionar:
+        resultados, esforcos, _avisos = pm.dimensionar(projeto, e)
+    docs, avisos = pm.documentos(e, resultados, esforcos)
+    if not docs:
+        return []
+    return _puxar_em_folhas(e, SimpleNamespace(id=""), docs, "Det. armadura pilares", avisos, numerar_primeira=False,
+                            conteudo="Armação de pilares")
 
 
 def montar_escadas(projeto) -> list:
@@ -299,12 +320,18 @@ def _gravar(projeto: Projeto, destino: Path) -> None:
     print(f"Gravado: {arquivo.salvar(projeto, destino)}")
 
 
+DIMENSIONAR = "--dimensionar-pilares"     # P.7n2: armação dos pilares pelo processamento (passa de 2 h no modelo)
+
+
 def main(argv: list[str]) -> int:
+    argv = list(argv)
+    dimensionar = DIMENSIONAR in argv
+    argv = [a for a in argv if a != DIMENSIONAR]
     if len(argv) > 1:
-        _gravar(projeto_com_pranchas(), Path(argv[1]))
+        _gravar(projeto_com_pranchas(dimensionar), Path(argv[1]))
         return 0
     _gravar(projeto_exemplo(recursos_recentes=False), DESTINO)
-    _gravar(projeto_com_pranchas(), DESTINO_COMPLETO)
+    _gravar(projeto_com_pranchas(dimensionar), DESTINO_COMPLETO)
     return 0
 
 

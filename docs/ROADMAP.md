@@ -968,8 +968,9 @@ dos apps da família como referência de aceite. Só DXF até o ADR da bibliotec
       detalhe só («B1=B3») e a tabela geral «B1=B3   (X2)» contando os dois (`aplicacoes/blocos_do_modelo.py`,
       `DocumentoDesenho.multiplicador`, `relacao_prancha`); folha «Det. armadura dos blocos» no edifício-modelo;
       armação de partida até o Q.4d entregar os esforços
-    - [ ] P.7n2 Prancha de pilares (011): espera o desenho do pilar (U.13, frente de pilares); a folha, a tabela geral
-      e as camadas comuns já servem
+    - [x] P.7n2 Prancha de pilares (011): folha do edifício «Det. armadura pilares» com o desenho do U.13c de cada
+      pilar, iguais num detalhe só («P1=P4=P9=P12», «4X», «(X4)»); armação do processamento dos pilares (U.13b) quando
+      ele roda, senão a de partida (`aplicacoes/pilares_do_modelo.py`; D-353)
     - [x] P.7n4 (P.7o) Prancha de vigas pronta pela referência 028 e assunto das pranchas no modelo do escritório: o
       pavimento (ou, na folha do edifício, o elemento: «PILAR») na primeira linha e o título na segunda; título
       sugerido pelo conteúdo («Det. armadura das vigas», «Det. armadura pilares», «Det. arm. sapatas» da 004); armação sem a

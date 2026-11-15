@@ -60,7 +60,8 @@ class _Pilar:
         return v_mm * self.mm
 
     # ------------------------------------------------------------------ seção e estribo (1:25)
-    def secao(self, la, posicao, x0: float, y0: float, cobrimento: float, nx: int, ny: int) -> tuple:
+    def secao(self, la, posicao, x0: float, y0: float, cobrimento: float, nx: int, ny: int,
+              grampos: bool = False) -> tuple:
         """Seção com o canto de baixo à esquerda em (x0, y0); devolve a caixa."""
         f, k = self.f, K_SECAO
         b, h = la.b * k, la.h * k
@@ -75,11 +76,26 @@ class _Pilar:
         r = max(la.bitola_mm / 2000.0 * k, self.x(RAIO_BARRA_MM))
         for p in pontos:
             f.prim(N_BARRA_CORTE, "Círculo", [p], raio=r)
+        n_grampos = 0
+        if grampos:
+            # grampos (18.2.4): as barras sem a proteção do estribo, ligadas à da face oposta (só o traço, sem posição;
+            # o ferro é o grampo rebatido)
+            from types import SimpleNamespace as _B
+
+            from estructo.pilares.transversal import barras_sem_protecao
+            sem = barras_sem_protecao([_B(x=px / k, y=py / k) for px, py in pontos], phi_t_mm=la.estribo_mm)
+            xa, xb, ya, yb = x0 + c, x0 + b - c, y0 + c, y0 + h - c
+            for v in sorted({round(pontos[i][0], 9) for i in sem if xs[0] < pontos[i][0] < xs[-1]}):
+                f.prim(N_FERRO, "Linha", [(v, ya), (v, yb)])
+                n_grampos += 1
+            for v in sorted({round(pontos[i][1], 9) for i in sem if ys[0] < pontos[i][1] < ys[-1]}):
+                f.prim(N_FERRO, "Linha", [(xa, v), (xb, v)])
+                n_grampos += 1
         f.cota((x0, y0 + h), (x0 + b, y0 + h), (0.0, 1.0), self.x(2.0), la.b)
         f.cota((x0, y0), (x0, y0 + h), (-1.0, 0.0), self.x(2.0), la.h)
         f.texto(N_COTA, f"{la.n_barras} N{posicao.numero} ø {texto_bitola(la.bitola_mm)}",
                 (x0, y0 - self.x(3.0)), alinhar="esquerda")
-        return f.caixa(f.objetos[-(len(pontos) + 5):])
+        return f.caixa(f.objetos[-(len(pontos) + n_grampos + 5):])
 
     def estribo(self, la, posicao, x0: float, y0: float, cobrimento: float, faixa, quantidade: int,
                 aco: str, cotas: bool = True) -> None:
@@ -95,6 +111,16 @@ class _Pilar:
         if cotas:
             f.texto(N_COTA, f"{larg * 100:g}", (x0 + k * larg / 2, y0 + k * alt + self.x(1.8)))
             f.texto(N_COTA, f"{alt * 100:g}", (x0 - self.x(1.8), y0 + k * alt / 2), angulo=math.pi / 2)
+
+    def grampo(self, posicao, x0: float, y0: float, faixa, grupos: int, aco: str) -> None:
+        """Grampo rebatido em 1:25, deitado, de (x0, y0), ganchos para cima; `grupos` grampos por camada."""
+        k = K_SECAO
+        barra = tf.grampo(posicao.medidas_cm[0] / 100.0, posicao.bitola_mm, ACO_FERRO[aco], 135)
+        pontos = [(x0 + k * px, y0 + k * py) for px, py in barra.pontos]
+        self.f.objetos.append(dd.ObjetoDesenho(nivel=N_FERRO, ferro=Ferro(
+            pontos=pontos, bitola=posicao.bitola_mm, aco=ACO_FERRO[aco], uso="estribo", pino=barra.pino,
+            marca=posicao.numero, quantidade=grupos, grupos=grupos, tipo="grampo", ganchos_no_eixo=True,
+            pontas_gancho=[1, 1], comprimento_cm=posicao.comprimento_cm, faixa=faixa)))
 
     def caixa_estribo(self, n_objetos: int) -> tuple:
         """Caixa dos `n_objetos` últimos objetos (o estribo rebatido e as medidas dele) com a chamada que o ferro
@@ -177,6 +203,8 @@ def documento(nome: str, lances, arm, *, nivel_base: str, cobrimento: float, aco
     armação `arm` (`armacao.armar_pilar`). `arranjos`: [(nx, ny)] de cada lance (barras por face em x e em y, cantos
     incluídos); None = 2 × 2 (só aceita 4 barras)."""
     lances = list(lances)
+    if arranjos is None and all(la.arranjo is not None for la in lances):
+        arranjos = [la.arranjo for la in lances]
     if arranjos is None:
         if any(la.n_barras != 4 for la in lances):
             raise ValueError("informe o arranjo (nx, ny) dos lances com mais de 4 barras")
@@ -217,12 +245,23 @@ def documento(nome: str, lances, arm, *, nivel_base: str, cobrimento: float, aco
         # seção (1:25) no alto do lance e o estribo rebatido embaixo, ou ao lado se o lance é baixo
         k = K_SECAO
         y_sec = la.cota_topo - x(8.0) - la.h * k
-        caixa = d.secao(la, p_long, 0.0, y_sec, cobrimento, nx, ny)
+        tem_grampo = any(p.tipo == "grampo" and la.nivel in p.lances for p in arm.posicoes)
+        caixa = d.secao(la, p_long, 0.0, y_sec, cobrimento, nx, ny, grampos=tem_grampo)
         # uma faixa por lance, como na prancha (D-311): a quantidade inclui os estribos adensados do traspasse
         # (9.5.2.4), escritos ao lado da faixa, no pé do lance
         faixa = [(xf, la.cota_base), (xf, topo), la.s_estribo, q_est]
         n0 = len(f.objetos)
         d.estribo(la, p_est, 0.0, 0.0, cobrimento, faixa, q_est, aco_t)
+        # grampos (18.2.4, U.13e1): rebatidos embaixo do estribo, com a faixa 4 mm à direita da dele e "n×q" na
+        # chamada (n grampos em cada camada de estribo)
+        y_g = -x(9.0)
+        for p_g in (p for p in arm.posicoes if p.tipo == "grampo" and la.nivel in p.lances):
+            q_g = p_g.quantidades[p_g.lances.index(la.nivel)]
+            if q_g % q_est:
+                raise ValueError(f"grampos do lance {la.nivel} fora das camadas de estribo")
+            xg = x(X_FAIXA_MM + 4.0)
+            d.grampo(p_g, 0.0, y_g, [(xg, la.cota_base), (xg, topo), la.s_estribo, q_est], q_g // q_est, aco_t)
+            y_g -= x(9.0)
         n_est = len(f.objetos) - n0
         # o estribo rebatido embaixo da seção, com a chamada; se não cabe no lance, ao lado dela
         ex0, ey0, _ex1, ey1 = d.caixa_estribo(n_est)
@@ -234,7 +273,7 @@ def documento(nome: str, lances, arm, *, nivel_base: str, cobrimento: float, aco
         e = emendas.get(la.nivel)
         if e is not None:
             f.texto(N_COTA, f"{e.estribos} c/{texto_bitola(e.s_emenda_cm)} no traspasse",
-                    (xf + x(2.0), la.cota_base + e.comprimento_cm / 200.0), alinhar="esquerda")
+                    (xf + x(6.0 if tem_grampo else 2.0), la.cota_base + e.comprimento_cm / 200.0), alinhar="esquerda")
     # escalas, título e moldura
     y_min = min(f.caixa()[1], lances[0].cota_base - x(4.0))
     f.texto(N_VISTAS, "1:25", (x(15.0), y_min - x(3.0)), altura_mm=ESCALA_MM)

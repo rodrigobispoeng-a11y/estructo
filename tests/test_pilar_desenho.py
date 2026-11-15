@@ -159,3 +159,17 @@ def test_estribo_alto_nao_cobre_a_secao():
         cham = texto_chamada(est, formato=FE)
         t = next(t for t in representacao(est, 50, formato=FE).textos if t.texto == cham)
         assert not cruza(secao, junta(cx, caixa_texto(t, True))), la.nivel
+
+
+def test_grampos_desenhados_e_na_tabela():
+    """Pilar 30 × 60 com 2 × 4 φ12,5 (arranjo no lance): 2 grampos de 25 cm por camada (oráculo em
+    test_pilar_armacao.test_grampos_pela_18_2_4), 26 camadas → chamada "2x26 N2 ø 5 C/15" e 52 na tabela geral, igual
+    à da armação; o arranjo do desenho vem do lance."""
+    ls = [ar.LanceArmacao("L1", 0.0, 3.00, 0.30, 0.60, 8, 12.5, 5.0, 0.15, arranjo=(2, 4))]
+    arm = ar.armar_pilar(ls, fck=25.0, cobrimento=0.025, prolongamento_topo=0.80)
+    doc = pdz.documento("P2", ls, arm, nivel_base="FUN", cobrimento=0.025)
+    g = [f for f in _ferros(doc) if f.tipo == "grampo"]
+    assert len(g) == 1 and fdz.texto_chamada(g[0], formato=fdz.FORMATO_ESCRITORIO).startswith("2x26 N2 ø 5 C/15 C=")
+    pos = {p.marca: (p.quantidade, p.comprimento_cm) for p in rf.posicoes(doc, "P2")}
+    assert pos == {p.numero: (p.quantidade, p.comprimento_cm) for p in arm.posicoes} and pos[2][0] == 52
+    assert dd.validar(doc) == []

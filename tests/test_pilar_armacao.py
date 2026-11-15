@@ -10,6 +10,8 @@ de 40 cm: ⌈40/6,67⌉ = 6, mais 2 a 4φ além das pontas = 8.
 """
 from __future__ import annotations
 
+import math
+
 import pytest
 
 from estructo.pilares import armacao as ar
@@ -174,3 +176,43 @@ def test_mudanca_de_secao_fica_para_o_proximo_sub_item():
           ar.LanceArmacao("L2", 3.0, 6.0, 0.30, 0.14, 4, 10.0, 5.0, 0.12)]
     with pytest.raises(ar.ArmacaoNaoCoberta):
         ar.armar_pilar(ls, fck=25.0, cobrimento=0.025, prolongamento_topo=0.80)
+
+
+def _um_lance(b, h, n, phi, arranjo, s=0.15):
+    return [ar.LanceArmacao("L1", 0.0, 3.00, b, h, n, phi, 5.0, s, arranjo=arranjo)]
+
+
+def test_grampos_pela_18_2_4():
+    """U.13e1, grampos (18.2.4; regra e leitura em `transversal.barras_sem_protecao`, D-238). Estribo φ5: 20φt = 10 cm
+    do eixo da barra de canto, ao longo da face. c = 2,5 cm; eixos a c + φt + φ/2 das faces. Um lance de 3,00 m com
+    80 cm de prolongamento: ⌈380/15⌉ = 26 estribos; os grampos vão em cada camada de estribo.
+    - 30 × 60, 2 × 4 φ12,5: eixos a 2,5 + 0,5 + 0,625 = 3,625 cm; nas faces x = ±b/2 as 4 barras estão em
+      y = ±(30 − 3,625) e ±(30 − 3,625)/3: as do meio a 52,75/3 = 17,58 cm do canto > 10 → sem proteção, 2 por face,
+      2 ordenadas → 2 grampos por camada, na horizontal, medida externa b − 2c = 25 cm: 2·26 = 52;
+    - 30 × 14, 3 × 2 φ10: eixos a 3,5 cm; a do meio a (30 − 7)/2 = 11,5 cm do canto > 10 → 1 grampo em pé, medida
+      h − 2c = 9 cm: 26;
+    - 25 × 14, 3 × 2 φ10: a do meio a (25 − 7)/2 = 9 cm ≤ 10 → protegida, sem grampo;
+    - sem o arranjo e com mais de 4 barras: sem grampo e com pendência (não verificado).
+    O comprimento de corte vem do ferro inteligente da Fase P (`tipos_ferro.grampo`, ganchos de 135°), como o do
+    estribo."""
+    from estructo.desenho import barra as br
+    from estructo.desenho import tipos_ferro as tf
+
+    def c_grampo(larg):
+        return math.ceil(br.comprimento(tf.grampo(larg, 5.0, "60A", 135)) * 100.0 - 1e-6)
+
+    arm = ar.armar_pilar(_um_lance(0.30, 0.60, 8, 12.5, (2, 4)), fck=25.0, cobrimento=0.025, prolongamento_topo=0.80)
+    g = [p for p in arm.posicoes if p.tipo == "grampo"]
+    assert [(p.quantidade, p.medidas_cm, p.comprimento_cm, p.espacamento_cm) for p in g] == [
+        (52, (25.0,), c_grampo(0.25), 15.0)]
+    assert arm.da_posicao(1).quantidade == 26 and g[0].numero == 2
+    arm = ar.armar_pilar(_um_lance(0.30, 0.14, 6, 10.0, (3, 2)), fck=25.0, cobrimento=0.025, prolongamento_topo=0.80)
+    g = [p for p in arm.posicoes if p.tipo == "grampo"]
+    assert [(p.quantidade, p.medidas_cm, p.comprimento_cm) for p in g] == [(26, (9.0,), c_grampo(0.09))]
+    arm = ar.armar_pilar(_um_lance(0.25, 0.14, 6, 10.0, (3, 2)), fck=25.0, cobrimento=0.025, prolongamento_topo=0.80)
+    assert not [p for p in arm.posicoes if p.tipo == "grampo"] and not arm.pendencias
+    arm = ar.armar_pilar(_um_lance(0.30, 0.60, 8, 12.5, None), fck=25.0, cobrimento=0.025, prolongamento_topo=0.80)
+    assert not [p for p in arm.posicoes if p.tipo == "grampo"]
+    assert any("18.2.4" in t for t in arm.pendencias)
+    with pytest.raises(ValueError, match="arranjo"):
+        ar.armar_pilar(_um_lance(0.30, 0.60, 6, 12.5, (2, 4)), fck=25.0, cobrimento=0.025, prolongamento_topo=0.80)

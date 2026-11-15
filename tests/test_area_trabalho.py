@@ -105,11 +105,13 @@ def test_dica_do_modificar_cita_o_esc(janela):
 def test_modos_de_desenho_em_construcao(janela, qtbot):
     _no_modelador(janela)
     janela.registro.executar("modelagem.viga")
-    # P.10 (13/11/2026): o botão em construção fica bloqueado; o registro (atalho, linha de comando) ainda avisa
-    assert not janela.ribbon.botoes["colocar.viga.linha"].isEnabled()
+    # P.10 (13/11/2026): o botão em construção fica bloqueado; o registro (atalho, linha de comando) ainda avisa.
+    # P.16a ligou «Linha»; «Em cadeia» segue em construção
+    assert janela.ribbon.botoes["colocar.viga.linha"].isEnabled()
+    assert not janela.ribbon.botoes["colocar.viga.cadeia"].isEnabled()
     with qtbot.waitSignal(janela.registro.emConstrucao) as sinal:
-        janela.registro.executar("colocar.viga.linha")
-    assert sinal.args == ["colocar.viga.linha"]
+        janela.registro.executar("colocar.viga.cadeia")
+    assert sinal.args == ["colocar.viga.cadeia"]
 
 
 def test_modificar_e_um_so_comando_nas_tres_abas(qapp, tmp_path):

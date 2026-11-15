@@ -170,6 +170,8 @@ PREFIXO_DESENHO = {"Texto": "T", "Nível": "N", "Inclinação": "I", "Nota": "NT
                    "Chamada": "TC", "Tag": "TG", "Hachura": "HC", "Detalhe": "DT", **{t: "CT" for t in ("Cota linear", "Cota alinhada", "Cota angular",
                                                                       "Cota de arco", "Cota de raio",
                                                                       "Cota de diâmetro")}}
+# P.16a: «Dados da fundação» e «Alterar fundação» abrem a janela do lançamento destes, preenchida
+FUNDACOES_EDITAVEIS = ("BlocoEstacas", "Sapata", "VigaAlavanca")
 # PLA-50: comandos que o botão direito ou o Enter repetem (os de lançamento e edição na planta)
 REPETIVEIS = frozenset({*OPCOES_DO_COMANDO, "lajes.bordo", "lajes.escada", "geotecnia.muro_arrimo", "modelagem.abertura", "vigas.apoios", "editar.mover", "editar.copiar",
                         "editar.espelhar", "editar.rodar", "editar.escalar", "editar.estender", "desenho.linha", *(f"desenho.{c}" for c in FORMAS_DESENHO),
@@ -7038,6 +7040,20 @@ class JanelaPrincipal(QMainWindow):
         r.definir_acao("vigas.dados", lambda: self.dados_do_lancamento("modelagem.viga"))
         r.definir_acao("lajes.dados", lambda: self.dados_do_lancamento("modelagem.laje"))
         r.definir_acao("colocar.viga.entre_pilares", self.iniciar_viga_entre_pilares)       # 18h38
+        # P.16a: os modos da aba «Colocar» e os comandos do modelador que já tinham o motor
+        r.definir_acao("colocar.pilar.ponto", lambda: self.iniciar_comando("modelagem.pilar"))
+        r.definir_acao("colocar.viga.linha", lambda: self.iniciar_comando("modelagem.viga"))
+        r.definir_acao("colocar.laje.contorno", lambda: self.colocar_laje("contorno"))
+        r.definir_acao("colocar.laje.ponto_interno", lambda: self.colocar_laje("ponto"))
+        r.definir_acao("colocar.laje.retangulo", lambda: self.colocar_laje("retangulo"))
+        r.definir_acao("pilares.editar", lambda: self.editar_selecionado(("Pilar",), "Editar pilar"))
+        r.definir_acao("vigas.editar", lambda: self.editar_selecionado(("Viga",), "Editar viga"))
+        r.definir_acao("lajes.editar", lambda: self.editar_selecionado(("Laje",), "Editar laje"))
+        for ident, rotulo in (("fundacoes.dados", "Dados da fundação"), ("fundacoes.alterar", "Alterar fundação")):
+            r.definir_acao(ident, lambda rotulo=rotulo: self.editar_selecionado(FUNDACOES_EDITAVEIS, rotulo))
+        r.definir_acao("lajes.aberturas", self.iniciar_abertura)
+        r.definir_acao("ver.distancia", self.medir_distancia)
+        r.definir_acao("ver.vista3d", self.mostrar_vista3d)
         r.definir_acao("modelagem.numeracao", lambda: self._mostrar_menu(self.menu_renumerar(), "modelagem.numeracao"))
         r.definir_acao(COMANDO_MODIFICAR, self.barra_opcoes.cancelar)
         r.definir_acao("ver.minimizar_ribbon", lambda: self.minimizar_ribbon())   # D.2R
@@ -7334,8 +7350,47 @@ class JanelaPrincipal(QMainWindow):
         self.statusBar().showMessage(f"{rotulo}: confira as opções e clique na planta (Esc cancela)", 5000)
         self._ultimo_comando = id_comando
         if id_comando in ("modelagem.pilar", "modelagem.viga", "modelagem.laje"):   # J.2: a planta passa a lançar
+            modo_laje, self._modo_laje = getattr(self, "_modo_laje", "auto"), "auto"     # P.16a: aba «Colocar laje»
             for planta in self._plantas():
-                planta.iniciar_lancamento({"modelagem.pilar": "Pilar", "modelagem.viga": "Viga"}.get(id_comando, "Laje"))
+                planta.iniciar_lancamento({"modelagem.pilar": "Pilar", "modelagem.viga": "Viga"}.get(id_comando, "Laje"),
+                                          modo_laje)
+
+    def colocar_laje(self, modo: str) -> None:
+        """P.16a: os modos da aba «Colocar laje»: Contorno (todo clique é vértice; Enter fecha), Ponto interno (o clique
+        no vazio entre as vigas) e Retângulo (dois cantos opostos). Depois, o título segue o cursor como antes."""
+        self._modo_laje = modo
+        self.iniciar_comando("modelagem.laje")
+        self._modo_laje = "auto"
+        self._ultimo_comando = {"contorno": "colocar.laje.contorno", "ponto": "colocar.laje.ponto_interno",
+                                "retangulo": "colocar.laje.retangulo"}[modo]     # repetir volta ao mesmo modo
+        dica = {"contorno": "clique os vértices do contorno e tecle Enter",
+                "ponto": "clique dentro do vazio entre as vigas e tecle Enter",
+                "retangulo": "clique dois cantos opostos"}[modo]
+        self.statusBar().showMessage(f"Laje: {dica}; depois clique onde fica o título (Esc cancela)", 6000)
+
+    def editar_selecionado(self, tipos: tuple[str, ...], rotulo: str) -> bool:
+        """P.16a: Editar pilar, viga ou laje e Dados da fundação: a janela do elemento selecionado, a mesma dos dois
+        cliques (propriedades; bloco, sapata e viga alavanca na janela do lançamento, preenchida)."""
+        e = self._edificio_de_trabalho()
+        alvo = next((i for i in sorted(self._selecao_3d) if i and e is not None and self._tipo_do_id(e, i) in tipos),
+                    None)
+        if alvo is None:
+            self.statusBar().showMessage(f"{rotulo}: selecione o elemento na planta ou no 3D antes", 5000)
+            return False
+        self._dois_cliques_no_elemento(alvo)
+        return True
+
+    def mostrar_vista3d(self) -> None:
+        """P.16a: Ver › Vista 3D: o modelador aberto passa a mostrar a planta e o 3D lado a lado (o arranjo que já tem
+        3D fica); sem modelador aberto, o 3D numa janela."""
+        from estructo.vistas import ARRANJOS_MODELADOR
+        modelador = any(isinstance(self.abas_centrais.widget(i), EditorEmConstrucao)
+                        and self.abas_centrais.widget(i).alvo.modelador for i in range(1, self.abas_centrais.count()))
+        if not modelador:
+            self.abrir_vista3d_em_janela()
+            return
+        if "3D" not in self.arranjo_modelador():
+            self.definir_arranjo(ARRANJOS_MODELADOR[1])
 
     def abrir_janela_insercao(self, janela) -> bool:
         """Gancho para os testes: a janela de inserção (MOD-17); True se aceita."""

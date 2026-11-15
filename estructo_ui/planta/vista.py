@@ -801,6 +801,9 @@ class VistaPlanta(VistaDesenho2D):
         self.fluxo_escada = None
         self.vazio_escolhido = None                   # J.2e: painel vazio escolhido para a laje
         self.fase_laje = "vazio"                      # J.2e: "vazio" (escolher) ou "titulo" (posicionar o título)
+        # P.16a: modo da aba «Colocar laje»: "auto" (clique no vazio escolhe, fora começa o contorno), "ponto" (só o
+        # vazio), "contorno" (todo clique é vértice, mesmo dentro de um vazio) ou "retangulo" (dois cantos opostos)
+        self.modo_laje = "auto"
         self.moveis: list = []                        # J.2d: contornos que acompanham o cursor (Mover, Colar)
         self.caixa_cruzamento: tuple | None = None    # Estender: a última caixa da direita para a esquerda (m)
         self.ids_da_caixa: frozenset = frozenset()    # o que essa caixa pegou: outra seleção invalida a caixa
@@ -3255,13 +3258,22 @@ class VistaPlanta(VistaDesenho2D):
                 self.pontos_viga.append(ponto)
             self.base = self.pontos_viga[-1]
         elif self.comando == "laje":                    # J.2e (PLA-27): vazio, confirmação, título
-            if self.fase_laje == "vazio":
-                vazio = None if self.pontos_viga else next(
+            if self.fase_laje == "vazio" and self.modo_laje == "retangulo":   # P.16a: dois cantos opostos
+                if self.pontos_viga and math.dist(self.pontos_viga[0], ponto) > 1e-6:
+                    (x0, y0), (x1, y1) = self.pontos_viga[0], ponto
+                    if abs(x1 - x0) > 1e-6 and abs(y1 - y0) > 1e-6:
+                        self.pontos_viga = [(x0, y0), (x1, y0), (x1, y1), (x0, y1)]
+                        self.confirmar_vazio()          # o retângulo segue como o contorno desenhado
+                elif not self.pontos_viga:
+                    self.pontos_viga = [tuple(ponto)]
+                    self.base = tuple(ponto)
+            elif self.fase_laje == "vazio":
+                vazio = None if self.pontos_viga or self.modo_laje == "contorno" else next(
                     (c for c in self.vazios if pg_ponto_no_poligono(ponto, c) == pg_DENTRO), None)
                 # só dentro escolhe o vazio: o clique na borda (eixo da viga, snap no vértice) começa o contorno
                 if vazio is not None:
                     self.vazio_escolhido = vazio
-                elif self.vazio_escolhido is None:      # J.3: fora de vazio, o contorno é desenhado por cliques
+                elif self.vazio_escolhido is None and self.modo_laje != "ponto":   # J.3: fora de vazio, contorno
                     if not self.pontos_viga or math.dist(self.pontos_viga[-1], ponto) > 1e-6:
                         self.pontos_viga.append(ponto)
                     self.base = self.pontos_viga[-1]
@@ -3597,7 +3609,7 @@ class VistaPlanta(VistaDesenho2D):
             self.lancamentoEncerrado.emit()
 
     # --- lançamento de pilares e vigas (J.2, PLA-39, PLA-46) -----------------------------------------
-    def iniciar_lancamento(self, tipo: str) -> None:
+    def iniciar_lancamento(self, tipo: str, modo_laje: str = "auto") -> None:
         """Pilar: cada clique lança um pilar no ponto. Viga: cada clique é um vértice do eixo; Enter ou o botão
         direito concluem (dois pontos, viga reta; mais, uma viga contínua poligonal); U desfaz o último vértice.
         As opções (seção, ângulo, inserção, alinhamento, captura) vêm de `fonte_lancamento`."""
@@ -3618,6 +3630,7 @@ class VistaPlanta(VistaDesenho2D):
         self.acao_forma.setVisible(com_forma)
         self.auxiliar, self.pontos_auxiliares, self.referencia = None, [], None
         self.vazio_escolhido, self.fase_laje = None, "vazio"
+        self.modo_laje = modo_laje if tipo == "Laje" else "auto"
         self.base = self.base2 = None
         self.medida = None
         self._atualizar_selecionar()
@@ -4375,6 +4388,11 @@ class VistaPlanta(VistaDesenho2D):
             caminho.moveTo(*self.pontos_viga[0])
             for q in self.pontos_viga[1:] + [self.ponto_cursor]:
                 caminho.lineTo(*q)
+        elif (self.comando == "laje" and self.modo_laje == "retangulo" and len(self.pontos_viga) == 1
+              and self.ponto_cursor is not None):      # P.16a: o retângulo até o cursor
+            (x0, y0), (x1, y1) = self.pontos_viga[0], self.ponto_cursor
+            caminho.addPolygon(QPolygonF([QPointF(x0, y0), QPointF(x1, y0), QPointF(x1, y1), QPointF(x0, y1)]))
+            caminho.closeSubpath()
         elif self.comando in ("abertura", "laje") and self.pontos_viga and self.ponto_cursor is not None:
             caminho.addPolygon(QPolygonF([QPointF(*q) for q in self.pontos_viga + [self.ponto_cursor]]))
             caminho.closeSubpath()                      # J.3: contorno desenhado, fechado até o cursor

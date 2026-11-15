@@ -23,6 +23,8 @@ class DadosPilar:
     forma: str = "retangular"       # U.10b2e: "retangular", "L", "U" ou "vazada" (secao_avulsa.contorno_poligonal)
     esp_x: float = 0.15             # m, L, U e vazada: espessura das pernas/paredes medida em x
     esp_y: float = 0.15             # m, medida em y
+    esp_x2: float = 0.0             # m, U: aba da direita (0 = esp_x; U.10b2k)
+    h2: float = 0.0                 # m, U: altura da aba da direita (0 = h)
     comprimento: float = 3.0        # m
     le_x: float = 3.0               # m, para o Mx do núcleo (flexão no plano y-z)
     le_y: float = 3.0               # m, para o My do núcleo
@@ -114,7 +116,8 @@ def lance_e_esforcos(d: DadosPilar):
         secao = SecaoConcreto.retangular(Concreto(d.fck), d.b, d.h)
     else:
         from estructo.pilares.secao_avulsa import DadosSecaoAvulsa, contorno_poligonal
-        cont, furos = contorno_poligonal(DadosSecaoAvulsa(forma=d.forma, b=d.b, h=d.h, esp_x=d.esp_x, esp_y=d.esp_y))
+        cont, furos = contorno_poligonal(DadosSecaoAvulsa(forma=d.forma, b=d.b, h=d.h, esp_x=d.esp_x, esp_y=d.esp_y,
+                                                              esp_x2=d.esp_x2, h2=d.h2))
         secao = SecaoConcreto(Concreto(d.fck), cont, furos)
     lance = LancePilar("L1", d.comprimento, 0.0, d.le_x, d.le_y, secao)
     esf = [EsforcoPilar("P1", "L1", "topo", d.comprimento, "C1", N=d.n, Vx=d.vx, Vy=d.vy, Mx=d.mx_topo,
@@ -232,7 +235,7 @@ def _calcular_poligonal(d: DadosPilar, lance, esf) -> ResultadoPilar:
     dim = verificar_dimensoes(bmin, sec.area)                  # 13.2.3 com a menor espessura (D-301)
     g = dim.gama_n
     o = d.opcoes
-    geo = geometria_transversal(d.forma, d.b, d.h, d.esp_x, d.esp_y)
+    geo = geometria_transversal(d.forma, d.b, d.h, d.esp_x, d.esp_y, d.esp_x2, d.h2)
     phi_t = d.estribo_mm if d.estribo_mm is not None else min(o.bitolas_estribo)
 
     def arranjo_e_estribo(phi_t, bitolas_t, torcao=None):

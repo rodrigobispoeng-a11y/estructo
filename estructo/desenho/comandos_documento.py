@@ -167,6 +167,22 @@ def _reflexao(a, b):
     return (lambda q: (ax + c2 * (q[0] - ax) + s2 * (q[1] - ay), ay + s2 * (q[0] - ax) - c2 * (q[1] - ay))), th
 
 
+def _eixo_m(f) -> float:
+    from estructo.desenho import barra as br
+    from estructo.desenho import ferro_desenho as fd
+    return br.comprimento(fd.barra_de(f), "eixo")
+
+
+def _conferir_declarado(antes, depois) -> None:
+    """P.6c5c: o C declarado pela aplicação (`Ferro.comprimento_cm`, P.6c4) só vale para o eixo que ela desenhou. Eixo
+    editado à mão com outro comprimento (grip, estender, escalar, editar), outra bitola ou outro pino: o declarado sai
+    (None) e vale o C da convenção do desenho. Mover, girar, espelhar e copiar não mudam o comprimento: ele fica."""
+    if depois.comprimento_cm is None:
+        return
+    if (antes.bitola, antes.pino) != (depois.bitola, depois.pino) or abs(_eixo_m(antes) - _eixo_m(depois)) > 1e-6:
+        depois.comprimento_cm = None
+
+
 def _transformar(obj: dd.ObjetoDesenho, primitiva, anotacao, ponto=None) -> None:
     """Aplica a transformação ao conteúdo do objeto. O ferro (P.3d1) anda ponto a ponto por `ponto(q) → q` (eixo e
     pontas da faixa) e é recusado se deixar de ser uma barra válida. A tabela de ferros (P.3g2) leva só a origem: girar,
@@ -180,7 +196,9 @@ def _transformar(obj: dd.ObjetoDesenho, primitiva, anotacao, ponto=None) -> None
         if ponto is None:
             raise ComandoRecusado("esta ação não vale para ferros")
         from estructo.desenho import ferro_desenho as fd
+        antes = copy.deepcopy(obj.ferro)
         fd.transformar(obj.ferro, lambda q: tuple(_limpo(c) for c in ponto(q)))
+        _conferir_declarado(antes, obj.ferro)
         erros = fd.validar_ferro(obj.ferro)
         if erros:
             raise ComandoRecusado("; ".join(erros))
@@ -342,6 +360,7 @@ def mover_vertice(doc: dd.DocumentoDesenho, ident: str, indice: int, ponto) -> D
             raise ComandoRecusado(f"o objeto não tem o vértice {indice}")
         depois = copy.deepcopy(obj)
         fdz.mover_grip(depois.ferro, indice, ponto)
+        _conferir_declarado(obj.ferro, depois.ferro)
         erros = fdz.validar_ferro(depois.ferro)
         if erros:
             raise ComandoRecusado("; ".join(erros))
@@ -392,6 +411,11 @@ def editar_ferro(doc: dd.DocumentoDesenho, ident: str, **campos) -> DiferencaDoc
         depois.ferro.pontos = [tuple(p) for p in depois.ferro.pontos]
     except TypeError:
         raise ComandoRecusado("pontos do ferro devem ser uma lista de (x, y)") from None
+    if "comprimento_cm" not in campos:               # P.6c5c: quem passa o C de propósito decide
+        try:
+            _conferir_declarado(obj.ferro, depois.ferro)
+        except (TypeError, ValueError, IndexError):
+            pass                                     # ferro inválido: a validação abaixo recusa com a mensagem certa
     erros = fd.validar_ferro(depois.ferro)
     if erros:
         raise ComandoRecusado("; ".join(erros))

@@ -236,6 +236,23 @@ def _leque(f: sd._Folha, rotulo: str, centro: tuple, ancoras: list, raio: float,
             f.prim(N_COTA, "Círculo", [q], raio=0.15 * t)
 
 
+def empilhar_rotulos(itens: list[dict], minimo: float, piso: float) -> list[dict]:
+    """P.6c5c (desafogar a zona da base): a altura `ylab` de cada rótulo de uma coluna, perto da média das âncoras
+    (`y`), com pelo menos `minimo` entre vizinhos (2,5 alturas de texto; antes 2,0) e nenhum abaixo do `piso` (o fundo
+    da seção: os rótulos da base não descem para a zona das cotas e das fichas). Descendo de cima com o afastamento; o
+    que passar do piso sobe a coluna de baixo para cima. Devolve os itens de cima para baixo."""
+    ordem = sorted(itens, key=lambda i: -i["y"])
+    anterior = None
+    for it in ordem:
+        it["ylab"] = it["y"] if anterior is None else min(it["y"], anterior - minimo)
+        anterior = it["ylab"]
+    abaixo = None
+    for it in reversed(ordem):
+        it["ylab"] = max(it["ylab"], piso if abaixo is None else abaixo + minimo)
+        abaixo = it["ylab"]
+    return ordem
+
+
 def _secao(f: sd._Folha, d: am.MuroDados, det: am.DetalheTrecho) -> None:
     """A seção transversal na origem: concreto, terreno, barras, pontos, rótulos, cotas e níveis."""
     m, t = d.muro, f.t
@@ -254,20 +271,18 @@ def _secao(f: sd._Folha, d: am.MuroDados, det: am.DetalheTrecho) -> None:
                 f.prim(N_BARRA_CORTE, "Círculo", [(x, y)], raio=r)
         else:
             _prim_ferro(f.objetos, _ferro(d, [p], p.perfil), N_BARRA)
-    # rótulos em leque, uma coluna de cada lado: ordenados por y e afastados de 2 alturas de texto, de cima para baixo
+    # rótulos em leque, uma coluna de cada lado: ordenados por y, afastados de 2,5 alturas de texto e acima do piso (P.6c5c)
     colunas = {True: [], False: []}
     for p in det.posicoes:
         anc = _ancora(p)
         colunas[p.papel not in LADO_ESQUERDO].append(dict(
             y=sum(q[1] for q in anc) / len(anc), rotulo=p.rotulo, anc=anc,
             raio=max(p.phi / 2000, 0.13 * t) if p.corrida else 0.0))
-    minimo = 2.0 * TEXTO_MM * f.mm
+    # piso: o pé do texto (meia altura abaixo do centro) no fundo da seção, mais um quarto de altura de folga
+    piso = (-float(m.dente_altura) if m.dente else 0.0) + 0.75 * TEXTO_MM * f.mm
     for direita, itens in colunas.items():
-        anterior = None
         x = B + 6.0 * t if direita else -14.0 * t
-        for it in sorted(itens, key=lambda i: -i["y"]):
-            it["ylab"] = it["y"] if anterior is None else min(it["y"], anterior - minimo)
-            anterior = it["ylab"]
+        for it in empilhar_rotulos(itens, 2.5 * TEXTO_MM * f.mm, piso):
             _leque(f, it["rotulo"], (x, it["ylab"]), it["anc"], it["raio"], direita)
     # cota da distribuição da face livre "28x15 N8 C/15" (MuroCalc): n × s na vertical, à esquerda da face
     for p in det.posicoes:

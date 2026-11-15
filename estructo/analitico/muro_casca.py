@@ -219,8 +219,11 @@ def malha_do_muro(m: mu.Muro, cota_planta: float, *, material_id: str, conjuntos
 
     # base: linhas em x de 0 a B, com x_m entre elas (o nó do pé é comum ao fuste)
     face = a + float(m.espessura_base)                     # face do aterro no pé do fuste (início do talão)
-    xs = (_cortes(0.0, xm, tamanho)[:-1] + _com_cortes(xm, B, tamanho, (face,)) if xm < B - 1e-9
-          else _cortes(0.0, xm, tamanho))
+    # P.6c9a: corte também na face livre (x = a, fim da ponta), para a ponta ter fileira dos dois lados da face, onde
+    # o dimensionamento lê M e V (sem ele, com a malha de 0,5 m a ponta inteira vira uma fileira e o esforço da face
+    # sai do centro dela, menor)
+    ponta = _com_cortes(0.0, xm, tamanho, (a,))
+    xs = (ponta[:-1] + _com_cortes(xm, B, tamanho, (face,)) if xm < B - 1e-9 else ponta)
     linhas = []
     for i, x in enumerate(xs):
         if abs(x - xm) < 1e-9:

@@ -36,6 +36,8 @@ class DadosSecaoAvulsa:
     n_barras: int = 6               # circular
     esp_x: float = 0.15             # m, L, U e vazada: espessura das pernas/paredes medida em x (perna ao longo de y)
     esp_y: float = 0.15             # m, L, U e vazada: espessura das pernas/paredes medida em y (perna ao longo de x)
+    esp_x2: float = 0.0             # m, U: espessura da aba da direita (0 = esp_x; U.10b2k)
+    h2: float = 0.0                 # m, U: altura da aba da direita, com a alma (0 = h; h é a da esquerda)
     espacamento_mm: float = 0.0     # L, U e vazada: eixos de barras vizinhas a até este valor; 0 = mín(2·bmín; 400)
     tabela: tuple | None = None     # ((x, y, φ mm), ...): substitui as barras por número
     fck: float = 30.0               # MPa
@@ -66,7 +68,8 @@ def _dentro(d: DadosSecaoAvulsa, x: float, y: float, secao=None) -> bool:
 def contorno_poligonal(d: DadosSecaoAvulsa) -> tuple[list, list]:
     """(contornos, furos) da L, da U ou da vazada na caixa b × h, com o centroide na origem (U.10b2c).
     L: perna ao longo de x embaixo (espessura esp_y) e perna ao longo de y à esquerda (espessura esp_x);
-    U: alma embaixo (esp_y) e abas à esquerda e à direita (esp_x), aberta para cima;
+    U: alma embaixo (esp_y) e abas à esquerda (esp_x, altura h) e à direita (esp_x2, altura h2; 0 = as da esquerda),
+    aberta para cima; a caixa tem a altura da aba maior;
     vazada: paredes de cima e de baixo com esp_y e dos lados com esp_x."""
     b, h, tx, ty = d.b, d.h, d.esp_x, d.esp_y
     if min(b, h, tx, ty) <= 0.0:
@@ -76,9 +79,10 @@ def contorno_poligonal(d: DadosSecaoAvulsa) -> tuple[list, list]:
             raise ValueError("espessura da perna maior que a caixa")
         ext, furos = [(0, 0), (b, 0), (b, ty), (tx, ty), (tx, h), (0, h)], []
     elif d.forma == "U":
-        if 2 * tx >= b or ty >= h:
+        tx2, h2 = d.esp_x2 or tx, d.h2 or h
+        if tx + tx2 >= b or ty >= min(h, h2) or min(tx2, h2) <= 0.0:
             raise ValueError("espessura das abas ou da alma maior que a caixa")
-        ext, furos = [(0, 0), (b, 0), (b, h), (b - tx, h), (b - tx, ty), (tx, ty), (tx, h), (0, h)], []
+        ext, furos = [(0, 0), (b, 0), (b, h2), (b - tx2, h2), (b - tx2, ty), (tx, ty), (tx, h), (0, h)], []
     else:
         if 2 * tx >= b or 2 * ty >= h:
             raise ValueError("paredes mais grossas que a caixa")

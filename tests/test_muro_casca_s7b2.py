@@ -98,8 +98,8 @@ def test_geometria_e_apoio_elastico():
     assert malha.z_topo == pytest.approx(10.0) and malha.z_pe == pytest.approx(7.2)
     assert malha.x_media == pytest.approx(0.4)
     # 8 divisões em 4 m; fuste de 7,2 a 10,0 com corte no topo da base, 7,4 (S.7c): 7,2–7,4 (1) e 7,4–10,0 (2,6 m → 6);
-    # base em x: 0–0,4 (1), 0,4–0,5 até a face do aterro (1, S.7c) e 0,5–2,0 (3)
-    assert len(malha.topo) == 9 and len(malha.fuste) == 8 * 7 and len(malha.base) == 8 * 5
+    # base em x: 0–0,3 até a face livre (1, P.6c9a), 0,3–0,4 (1), 0,4–0,5 até a face do aterro (1, S.7c) e 0,5–2,0 (3)
+    assert len(malha.topo) == 9 and len(malha.fuste) == 8 * 7 and len(malha.base) == 8 * 6
     assert malha.vinculos == []
     nos = {n.id: n for n in malha.nos}
     base = [c for c in malha.cascas if c.id in malha.base]

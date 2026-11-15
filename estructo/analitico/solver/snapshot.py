@@ -421,10 +421,21 @@ def modulos(fck: float, agregado: str = m6118.AGREGADO_PADRAO) -> tuple[float, f
     return e, e * G_SOBRE_E
 
 
-def resolver_snapshot(snap: ct.AnalysisSnapshot, caso: str, *, agregado: str = m6118.AGREGADO_PADRAO,
-                      metodo: str = "auto") -> ResultadoSnapshot:
-    """Resolve um caso do snapshot. `Bloqueado` com os diagnósticos se a tabela de capacidades não permite;
-    `nucleo.Mecanismo` se a estrutura é hipostática."""
+@dataclass
+class _Montado:
+    problema: nu.Problema
+    conjunto: str
+    mods: dict
+    partes: dict
+    eixos: dict
+    girados: dict
+    barras: list
+    avisos: tuple
+
+
+def _montar(snap: ct.AnalysisSnapshot, caso: str, agregado: str) -> _Montado:
+    """O `nucleo.Problema` de um caso do snapshot (rigidez do conjunto do caso e as cargas dele), com o que a leitura
+    dos resultados precisa. `Bloqueado` se a tabela de capacidades não permite."""
     erros, avisos = capacidades(snap, caso)
     if erros:
         raise Bloqueado(erros)
@@ -555,10 +566,20 @@ def resolver_snapshot(snap: ct.AnalysisSnapshot, caso: str, *, agregado: str = m
             acc = nodais.setdefault(indice[c.no], [0.0] * 6)
             for k, v in enumerate((*c.forca, *c.momento)):
                 acc[k] += v
+    problema = nu.Problema(pontos, elementos, restricoes, {k: tuple(v) for k, v in nodais.items()}, molas, ativos,
+                           ligacoes, acopladas, cascas)
+    return _Montado(problema, conjunto, mods, partes, eixos, girados, barras, tuple(avisos))
+
+
+def resolver_snapshot(snap: ct.AnalysisSnapshot, caso: str, *, agregado: str = m6118.AGREGADO_PADRAO,
+                      metodo: str = "auto") -> ResultadoSnapshot:
+    """Resolve um caso do snapshot. `Bloqueado` com os diagnósticos se a tabela de capacidades não permite;
+    `nucleo.Mecanismo` se a estrutura é hipostática."""
+    m = _montar(snap, caso, agregado)
+    conjunto, mods, partes, eixos, girados, barras, avisos = (m.conjunto, m.mods, m.partes, m.eixos, m.girados,
+                                                              m.barras, m.avisos)
     try:
-        r = nu.resolver(nu.Problema(pontos, elementos, restricoes, {k: tuple(v) for k, v in nodais.items()}, molas,
-                                    ativos, ligacoes, acopladas, cascas),
-                        metodo)
+        r = nu.resolver(m.problema, metodo)
     except nu.Mecanismo as erro:
         raise MecanismoLocalizado(snap, erro) from erro
     vinculados = {v.no for v in snap.vinculos}
@@ -573,3 +594,36 @@ def resolver_snapshot(snap: ct.AnalysisSnapshot, caso: str, *, agregado: str = m
                            girados.get(b.id)) for b in barras},
         {c.id: tuple(float(e[k]) for k in cs.ESFORCOS) for c, e in zip(snap.cascas, r.cascas)},
         {c.id: tuple(tuple(e["eixos"][3 * k:3 * k + 3]) for k in range(3)) for c, e in zip(snap.cascas, r.cascas)})
+
+
+@dataclass(frozen=True)
+class ResultadoModal:
+    hash_snapshot: str
+    caso: str
+    conjunto: str
+    metodo: str
+    frequencias: tuple[float, ...]                         # Hz, crescentes
+    formas: tuple[dict[str, tuple[float, ...]], ...]       # por modo: nó → 6 GL globais, normalizadas pela massa
+    massa: float                                           # t, |Fz|/g de todas as cargas do caso
+    avisos: tuple = ()
+
+
+def modos_snapshot(snap: ct.AnalysisSnapshot, caso: str, n_modos: int, *, agregado: str = m6118.AGREGADO_PADRAO,
+                   denso_ate: int = nu.LIMITE_MODOS) -> ResultadoModal:
+    """S.10: modos de vibração de um caso do snapshot, com a rigidez do conjunto do caso e a massa das cargas dele
+    (`nucleo.modos`). `Bloqueado` como o `resolver_snapshot`; `MecanismoLocalizado` com estrutura hipostática."""
+    m = _montar(snap, caso, agregado)
+    if m.problema.cascas:
+        raise Bloqueado([_erro("S10-MODAL-CASCA", "análise modal ainda sem massa de casca (S.10)")])
+    try:
+        r = nu.modos(m.problema, n_modos, denso_ate)
+    except nu.Mecanismo as erro:
+        raise MecanismoLocalizado(snap, erro) from erro
+    avisos = tuple(m.avisos)
+    if not r.frequencias:
+        avisos += (ct.Diagnostico("aviso", "S10-SEM-MASSA",
+                                  f"caso {caso}: sem carga vertical nos GL livres, nenhum modo com massa", ""),)
+    formas = tuple({n.id: tuple(float(x) for x in f[6 * k:6 * k + 6]) for k, n in enumerate(snap.nos)}
+                   for f in r.formas)
+    return ResultadoModal(snap.hash, caso, m.conjunto, r.metodo, r.frequencias, formas, r.massa, avisos)
+

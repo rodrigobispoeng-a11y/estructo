@@ -1493,8 +1493,8 @@ Começa com esforços digitados. Dúvidas D-220 a D-239 e D-300 a D-319. Exemplo
     (traço na seção, grampo rebatido "2x26 N…", faixa própria) e na tabela; `armacao_modelo` passa o arranjo
     (2 testes; `docs/capturas/U.13e1-grampos.png`)
   - [x] U.13e2a Seção que diminui no lance de cima: barras de baixo param no topo (a menos do cobrimento), as de cima
-    descem como esperas o traspasse + a distância entre as barras quando passa de 4φ, adensamento no topo do lance de
-    baixo (D-312; 2 testes; `docs/capturas/U.13e2a-reducao-de-secao.png`)
+    descem como esperas o traspasse (+ cobrimento) + a distância entre as barras pelo canto quando passa de 4φ,
+    adensamento no topo do lance de baixo (D-312; 2 testes; `docs/capturas/U.13e2a-reducao-de-secao.png`)
   - [ ] U.13e3 Seção que aumenta (ancoragem de cima para baixo), engarrafamento como opção (D-312), L, U e circular,
     estribos suplementares fechados no lugar dos grampos (opção), bitola de canto diferente, arranque com junção ao
     primeiro lance (critério do TQS)

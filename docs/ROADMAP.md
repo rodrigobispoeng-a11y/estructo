@@ -1343,6 +1343,12 @@ Dúvidas D-200 a D-219.
         docs/capturas/Q.9g3-modelo-S3-associada.png e Q.9g3-modelo-VA1.png); achados nos itens abaixo
       - [ ] Q.9g4 Armadura superior da sapata associada entre os pilares (S3: momento negativo no trecho entre P10 e
         P11, hoje só sai a malha inferior), com oráculo de livro ou cálculo à mão
+        - [x] Q.9g4a Flexão longitudinal da associada como viga invertida (`fundacoes/sapatas/associada.py`, parte 1
+          do P.6i3d3b): diagrama de momentos com os pilares distribuídos na largura, armadura superior e inferior
+          (17.2.2); teste com cálculo à mão
+        - [ ] Q.9g4b Ligar ao cálculo da sapata (`calculo.calcular_sapata`, hoje "associada → erro") com as forças
+          de cada pilar por combinação, e levar a armadura superior ao detalhe (S3 do modelo é chanfrada: barras de
+          cima na largura da plataforma, hipótese da Q.9g4a)
       - [ ] Q.9g5 Detalhes do modelo com os esforços da análise (hoje armação de partida, sem esforços: o B2 sai sem
         faixas sobre as estacas), quando a análise do modelo estiver validada (CT-D4)
 - [ ] Q.10 Memorial do bloco com o método de cada número

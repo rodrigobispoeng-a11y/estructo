@@ -136,6 +136,19 @@ def avisos_de_muro(nome: str, ident: str, pavimento_id, ponto, r: ResultadoMuro 
     return saida
 
 
+def situacao_do_muro(muro, r: ResultadoMuro) -> tuple[str, str]:
+    """P.6c5: (estado, texto) do cálculo para quem mostra o detalhe: o estado (`Atende`, `Não atende`…) e o primeiro
+    erro MUR (ou aviso), com a contagem dos demais; "atende" sem pendência quando não há nenhum."""
+    lista = avisos_de_muro(muro.nome, muro.id, None, None, r)
+    erros = [a for a in lista if a.gravidade == av.ERRO] or [a for a in lista if a.codigo in ("MUR-05", "MUR-08")]
+    if not erros:
+        return r.estado if r.erro is None else es.NAO_VERIFICADO, "Estabilidade e armadura atendem em todas as etapas."
+    resto = f" (e mais {len(erros) - 1}; ver Geotecnia › Calcular muro)" if len(erros) > 1 else \
+        " (ver Geotecnia › Calcular muro)"
+    texto = erros[0].mensagem.split(": ", 1)[-1].rstrip(".")
+    return (r.estado if r.erro is None else es.NAO_VERIFICADO), f"{erros[0].codigo}: {texto}{resto}."
+
+
 def ponto_do_muro(muro) -> tuple[float, float]:
     """O marcador da Central: o meio da linha de referência (a média dos vértices, como a das sapatas)."""
     pts = list(muro.pontos) or [(0.0, 0.0)]

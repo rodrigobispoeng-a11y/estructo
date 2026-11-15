@@ -4,9 +4,9 @@
 Valores comuns (C25, CA-50, boa aderência): fctm = 0,3·25^(2/3) = 2,5650; fctd = 0,7·2,5650/1,4 = 1,2825;
 fbd = 2,25·1,2825 = 2,8856 MPa; fyd = 500/1,15 = 434,78 MPa; φ10: ℓb = 10/4·434,78/2,8856 = 376,7 mm (≥ 25φ = 250).
 Estribo CA-60: fywd = mín(600/1,15 = 521,7; 435) = 435 MPa (17.4.2.2).
-Ramos na emenda φ10 com estribo φ5: n ≥ (10²·434,78)/(5²·435) = 3,998 → 4; 2 ramos por estribo (D-310) → 2 estribos,
-1 em cada terço extremo; s,emenda = mín(12; 40/3/1 = 13,3) = 12 cm; no traspasse de 40 cm: ⌈40/12⌉ = 4, mais 2 a 4φ
-além das pontas = 6.
+Ramos na emenda φ10 com estribo φ5: n ≥ (10²·434,78)/(5²·435) = 3,998 → 4; 1 ramo por estribo na emenda de canto
+(CONSERVADOR, D-310) → 4 estribos, 2 em cada terço extremo; s,emenda = mín(12; 40/3/2 = 6,67) = 6,67 cm; no traspasse
+de 40 cm: ⌈40/6,67⌉ = 6, mais 2 a 4φ além das pontas = 8.
 """
 from __future__ import annotations
 
@@ -62,35 +62,35 @@ def test_pilar_de_tres_lances_a_mao():
     Longitudinais: 335 + 40 = 375; 315 + 40 = 355; último 190 + 80 = 270 (sem traspasse).
     Estribos: medidas 30 − 5 = 25 e 14 − 5 = 9 cm.
       TER (sem emenda no pé, sem arranque): ⌈335/12⌉ = 28.
-      COB1: 6 na emenda + ⌈(315 − 40)/12 = 22,9⌉ = 23 → 29.
-      COB2: 6 na emenda + ⌈(270 − 40)/12 = 19,2⌉ = 20 → 26. Total 28 + 29 + 26 = 83 da mesma posição.
+      COB1: 8 na emenda + ⌈(315 − 40)/12 = 22,9⌉ = 23 → 31.
+      COB2: 8 na emenda + ⌈(270 − 40)/12 = 19,2⌉ = 20 → 28. Total 28 + 31 + 28 = 87 da mesma posição.
     (A prancha-modelo tem 28 + 27 + 23 = 78: não adensa na emenda; a 9.5.2.4 manda adensar quando é preciso, D-310.)
     Prolongamento 80 cm ≥ ℓb,nec = 37,7 cm: sem pendência.
     Numeração: N1 estribos, N2 a N4 as longitudinais de baixo para cima."""
     arm = ar.armar_pilar(_lances(), fck=25.0, cobrimento=0.025, prolongamento_topo=0.80)
     est = arm.da_posicao(1)
-    assert est.tipo == "estribo" and est.medidas_cm == (25.0, 9.0) and est.quantidade == 28 + 29 + 26
+    assert est.tipo == "estribo" and est.medidas_cm == (25.0, 9.0) and est.quantidade == 28 + 31 + 28
     assert est.espacamento_cm == 12.0 and est.lances == ["TER", "COB1", "COB2"] and est.comprimento_cm == 85
     longs = [arm.da_posicao(n) for n in (2, 3, 4)]
     assert [(p.tipo, p.comprimento_cm, p.quantidade, p.lances) for p in longs] == [
         ("longitudinal", 375, 4, ["TER"]), ("longitudinal", 355, 4, ["COB1"]), ("longitudinal", 270, 4, ["COB2"])]
     assert arm.traspasses_cm == {(10.0, False): 40}
     assert [(e.nivel, e.comprimento_cm, e.ramos_necessarios, e.s_emenda_cm, e.estribos) for e in arm.emendas] == [
-        ("COB1", 40, 4, 12.0, 6), ("COB2", 40, 4, 12.0, 6)]
+        ("COB1", 40, 4, 6.7, 8), ("COB2", 40, 4, 6.7, 8)]
     assert arm.pendencias == ()
 
 
 def test_arranque_e_lances_iguais_somam():
     """Arranque com 60 cm de embutimento: C = 60 + 40 = 100, N1, 4 barras. Três lances de 300 cm, prolongamento de
     40 cm: L1 e L2 com 300 + 40 = 340 e o último 300 + 40 = 340 → uma posição só, 12 barras.
-    Estribos (emenda no pé dos três, a do L1 com o arranque): L1 e L2: 6 + ⌈260/12 = 21,7⌉ = 22 → 28 cada;
-    L3: altura 340, 6 + ⌈300/12⌉ = 25 → 31. Total 87. Prolongamento 40 ≥ 37,7: sem pendência."""
+    Estribos (emenda no pé dos três, a do L1 com o arranque): L1 e L2: 8 + ⌈260/12 = 21,7⌉ = 22 → 30 cada;
+    L3: altura 340, 8 + ⌈300/12⌉ = 25 → 33. Total 93. Prolongamento 40 ≥ 37,7: sem pendência."""
     ls = [ar.LanceArmacao("L1", 0.0, 3.0, 0.30, 0.14, 4, 10.0, 5.0, 0.12),
           ar.LanceArmacao("L2", 3.0, 6.0, 0.30, 0.14, 4, 10.0, 5.0, 0.12),
           ar.LanceArmacao("L3", 6.0, 9.0, 0.30, 0.14, 4, 10.0, 5.0, 0.12)]
     arm = ar.armar_pilar(ls, fck=25.0, cobrimento=0.025, prolongamento_topo=0.40, embutimento_arranque=0.60)
     assert (arm.da_posicao(1).tipo, arm.da_posicao(1).comprimento_cm, arm.da_posicao(1).quantidade) == ("arranque", 100, 4)
-    assert (arm.da_posicao(2).tipo, arm.da_posicao(2).quantidade) == ("estribo", 28 + 28 + 31)
+    assert (arm.da_posicao(2).tipo, arm.da_posicao(2).quantidade) == ("estribo", 30 + 30 + 33)
     longs = [p for p in arm.posicoes if p.tipo == "longitudinal"]
     assert [(p.comprimento_cm, p.quantidade, p.lances) for p in longs] == [(340, 12, ["L1", "L2", "L3"])]
     assert [e.nivel for e in arm.emendas] == ["L1", "L2", "L3"] and arm.pendencias == ()
@@ -98,7 +98,7 @@ def test_arranque_e_lances_iguais_somam():
 
 def test_lance_tracionado_usa_traspasse_de_tracao():
     """L1 com barras tracionadas: traspasse de tração de 80 cm (acima). L1: C = 300 + 80 = 380. L2 (último, 40 cm de
-    prolongamento): 340. Emenda no pé do L2 com 80 cm: 4 ramos, s,emenda = mín(12; 80/3 = 26,7) = 12;
+    prolongamento): 340. Emenda no pé do L2 com 80 cm: 4 ramos, s,emenda = mín(12; 80/3/2 = 13,3) = 12;
     ⌈80/12 = 6,7⌉ = 7 + 2 = 9 no traspasse; fora: ⌈(340 − 80)/12 = 21,7⌉ = 22 → 31. L1 sem emenda: ⌈300/12⌉ = 25."""
     ls = [ar.LanceArmacao("L1", 0.0, 3.0, 0.30, 0.14, 4, 10.0, 5.0, 0.12, tracionadas=True),
           ar.LanceArmacao("L2", 3.0, 6.0, 0.30, 0.14, 4, 10.0, 5.0, 0.12)]
@@ -111,17 +111,45 @@ def test_lance_tracionado_usa_traspasse_de_tracao():
     assert arm.da_posicao(1).quantidade == 25 + 31
 
 
+def test_tracao_no_lance_de_cima_tambem_governa_a_emenda():
+    """L1 comprimido, L2 tracionado, L3 comprimido: a emenda no pé do L2 tem barras do L1 e do L2, e o L2 traciona →
+    traspasse de tração de 80 cm (CONSERVADOR); a do pé do L3 também (barras do L2 tracionadas). L1: 300 + 80 = 380;
+    L2: 300 + 80 = 380; L3: 300 + 40 = 340."""
+    ls = [ar.LanceArmacao("L1", 0.0, 3.0, 0.30, 0.14, 4, 10.0, 5.0, 0.12),
+          ar.LanceArmacao("L2", 3.0, 6.0, 0.30, 0.14, 4, 10.0, 5.0, 0.12, tracionadas=True),
+          ar.LanceArmacao("L3", 6.0, 9.0, 0.30, 0.14, 4, 10.0, 5.0, 0.12)]
+    arm = ar.armar_pilar(ls, fck=25.0, cobrimento=0.025, prolongamento_topo=0.40)
+    assert [(e.nivel, e.comprimento_cm, e.tracionadas) for e in arm.emendas] == [("L2", 80, True), ("L3", 80, True)]
+    longs = [p for p in arm.posicoes if p.tipo == "longitudinal"]
+    assert [(p.comprimento_cm, p.lances) for p in longs] == [(380, ["L1", "L2"]), (340, ["L3"])]
+
+
+def test_bitolas_diferentes_emendam_pela_maior():
+    """φ12,5 embaixo e φ10 em cima: traspasse e ramos pela φ12,5 (CONSERVADOR): 50 cm; L1 = 300 + 50 = 350.
+    Ramos: 156,25·434,78/(25·435) = 6,25 → 7. φ > 32 mm: sem traspasse (9.5.2.1), recusado."""
+    ls = [ar.LanceArmacao("L1", 0.0, 3.0, 0.30, 0.14, 4, 12.5, 5.0, 0.12),
+          ar.LanceArmacao("L2", 3.0, 6.0, 0.30, 0.14, 4, 10.0, 5.0, 0.12)]
+    arm = ar.armar_pilar(ls, fck=25.0, cobrimento=0.025, prolongamento_topo=0.40)
+    (e,) = arm.emendas
+    assert (e.bitola_mm, e.comprimento_cm, e.ramos_necessarios) == (12.5, 50, 7)
+    assert [p.comprimento_cm for p in arm.posicoes if p.tipo == "longitudinal"] == [350, 340]
+    grossas = [ar.LanceArmacao("L1", 0.0, 3.0, 0.60, 0.60, 4, 40.0, 10.0, 0.20),
+               ar.LanceArmacao("L2", 3.0, 6.0, 0.60, 0.60, 4, 40.0, 10.0, 0.20)]
+    with pytest.raises(ar.ArmacaoNaoCoberta):
+        ar.armar_pilar(grossas, fck=25.0, cobrimento=0.025, prolongamento_topo=2.0)
+
+
 def test_emenda_de_barra_grossa_adensa_os_estribos():
     """Dois lances de 300 cm, 4 φ20, estribo φ5 c/12, C25, 40 cm de prolongamento no topo. Traspasse φ20 = 80 cm
-    (acima); 16 ramos → 8 estribos, 4 em cada terço extremo: s,emenda = mín(12; 80/3/4 = 6,67) = 6,67 cm;
-    ⌈80/6,67⌉ = 12 + 2 = 14 no traspasse; fora: ⌈(340 − 80)/12⌉ = 22 → L2 com 36; L1: ⌈300/12⌉ = 25.
+    (acima); 16 ramos → 16 estribos, 8 em cada terço extremo: s,emenda = mín(12; 80/3/8 = 3,33) = 3,33 cm;
+    ⌈80/3,33⌉ = 24 + 2 = 26 no traspasse; fora: ⌈(340 − 80)/12⌉ = 22 → L2 com 48; L1: ⌈300/12⌉ = 25.
     Prolongamento 40 cm < ℓb,nec φ20 = 75,3 cm → pendência (ancoragem do topo não verificada)."""
     ls = [ar.LanceArmacao("L1", 0.0, 3.0, 0.40, 0.40, 4, 20.0, 5.0, 0.12),
           ar.LanceArmacao("L2", 3.0, 6.0, 0.40, 0.40, 4, 20.0, 5.0, 0.12)]
     arm = ar.armar_pilar(ls, fck=25.0, cobrimento=0.025, prolongamento_topo=0.40)
     (e,) = arm.emendas
-    assert (e.ramos_necessarios, e.s_emenda_cm, e.estribos) == (16, 6.7, 14)
-    assert arm.da_posicao(1).quantidade == 25 + 36
+    assert (e.ramos_necessarios, e.s_emenda_cm, e.estribos) == (16, 3.3, 26)
+    assert arm.da_posicao(1).quantidade == 25 + 48
     assert len(arm.pendencias) == 1 and "75 cm" in arm.pendencias[0]
 
 

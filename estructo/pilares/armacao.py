@@ -4,18 +4,21 @@ de pilares do escritório (enviada pelo Eng. Rodrigo em 15/11/2026; guardada só
 Regras (cada uma com a origem):
 - todas as barras do lance são emendadas na mesma seção (no pé do lance de cima), como na prancha-modelo. A 9.5.2.1
   só aceita isso com barras permanentemente comprimidas: é a HIPÓTESE do lance com `tracionadas=False` (padrão; o
-  U.13b informa o lance com tração em alguma combinação). Lance com barras tracionadas: traspasse da 9.5.2.2 com
-  α0t = 2,0 (mais de 50 % emendadas na mesma seção, Tabela 9.4), distância livre entre as barras emendadas ≤ 4φ;
+  U.13b informa o lance com tração em alguma combinação). Emenda com barras tracionadas (no lance de baixo ou no de
+  cima: CONSERVADOR): traspasse da 9.5.2.2 com α0t = 2,0 (mais de 50 % emendadas na mesma seção, Tabela 9.4; 100 % na
+  mesma seção só com carga estática, Tabela 9.3, hipótese da D-309), distância livre entre as barras emendadas ≤ 4φ.
+  Barras de φ > 32 mm não se emendam por traspasse (9.5.2.1): recusadas (`ArmacaoNaoCoberta`);
 - longitudinais de um lance que tem lance em cima: C = altura do lance (piso a piso) + traspasse no lance de cima,
-  com a bitola da barra que sobe (a 9.5.2.1 manda a menor das duas: usar a de baixo nunca dá menos). Barra comprimida
+  com a maior das bitolas que se emendam (CONSERVADOR; a regra do escritório já não deixa a de cima ser maior). Barra comprimida
   (9.5.2.3): ℓ0c = ℓb,nec (9.4.2.5, As,calc/As,ef = 1 e α = 1: CONSERVADOR, sem a redução pela armadura de sobra) ≥
   máx(0,6·ℓb; 15φ; 200 mm); tracionada (9.5.2.2): ℓ0t = 2,0·ℓb,nec ≥ máx(0,3·2,0·ℓb; 15φ; 200 mm). O comprimento
   adotado é o maior entre esse e n·φ do critério do escritório (padrão n = 40, o da prancha-modelo: barras φ10 com
   40 cm de traspasse), arredondado para cima de 5 em 5 cm (D-309);
 - estribos na emenda (9.5.2.4.1 e 9.5.2.4.2, 100 % das barras emendadas na mesma seção): os ramos dos estribos no
-  traspasse resistem à força de uma barra emendada (Ast·fywd ≥ Aφ·fyd), metade em cada terço extremo; contam 2 ramos
-  por estribo, os paralelos ao plano da emenda (leitura da D-310); o espaçamento no traspasse cai para
-  s,emenda = mín(s; (ℓ0/3)/⌈n,ramos/4⌉), e entram 2 estribos a mais por emenda, um 4φ além de cada extremidade;
+  traspasse resistem à força de uma barra emendada (Ast·fywd ≥ Aφ·fyd), metade em cada terço extremo; conta 1 ramo
+  por estribo, o único ao lado da emenda de canto e paralelo ao plano dela (CONSERVADOR, D-310); o espaçamento no
+  traspasse cai para s,emenda = mín(s; (ℓ0/3)/⌈n,ramos/2⌉), e entram 2 estribos a mais por emenda, um 4φ além de
+  cada extremidade;
 - longitudinais do último lance: C = altura do lance + prolongamento acima do último nível (dado obrigatório; a
   prancha-modelo mostra o último lance com a armadura passando do nível do topo). Prolongamento menor que ℓb,nec da
   barra fica como pendência da armação: a ancoragem no topo não está verificada (CONTRA A SEGURANÇA até a D-309);
@@ -42,7 +45,8 @@ from estructo.concreto import ancoragem as anc
 TRASPASSE_N_PHI = 40          # critério do escritório (prancha-modelo de 15/11/2026; D-309)
 ARREDONDAMENTO_CM = 5
 ALFA_0T = 2.0                 # Tabela 9.4: mais de 50 % das barras emendadas na mesma seção
-RAMOS_POR_ESTRIBO = 2         # 9.5.2.4.1: ramos paralelos ao plano da emenda (D-310)
+RAMOS_POR_ESTRIBO = 1         # 9.5.2.4.1: ramo ao lado da emenda de canto, paralelo ao plano dela (CONSERVADOR, D-310)
+PHI_MAX_TRASPASSE = 32.0      # mm, 9.5.2.1: acima disso, sem emenda por traspasse
 FYWD_MAX = 435.0              # MPa, 17.4.2.2: limite da tensão no estribo
 
 
@@ -167,17 +171,22 @@ def armar_pilar(lances, *, fck: float, cobrimento: float, prolongamento_topo: fl
             trasp[phi, tracionadas] = f(fck, phi, aco, n_phi=n_phi)
         return trasp[phi, tracionadas]
 
-    # emenda no pé de cada lance: a barra que vem de baixo (a do lance de baixo ou a do arranque)
+    # emenda no pé de cada lance: entre a barra que vem de baixo (a do lance de baixo ou a do arranque) e a do lance;
+    # bitola = a maior das duas e tracionada se qualquer dos dois lances tiver tração (CONSERVADOR)
     de_baixo = {}
     if embutimento_arranque is not None:
-        de_baixo[0] = lances[0]
+        de_baixo[0] = (lances[0].bitola_mm, lances[0].tracionadas)
     for i in range(1, len(lances)):
-        de_baixo[i] = lances[i - 1]
+        a, b = lances[i - 1], lances[i]
+        de_baixo[i] = (max(a.bitola_mm, b.bitola_mm), a.tracionadas or b.tracionadas)
+    for phi, _ in de_baixo.values():
+        if phi > PHI_MAX_TRASPASSE:
+            raise ArmacaoNaoCoberta(f"barra φ{phi:g} > 32 mm não se emenda por traspasse (9.5.2.1)")
     emendas, pendencias = [], []
     brutas = []               # (tipo, bitola, C, quantidade, nível, medidas, espaçamento)
     if embutimento_arranque is not None:
         p0 = lances[0]
-        c = math.ceil(embutimento_arranque * 100.0 - 1e-6) + t(p0.bitola_mm, p0.tracionadas)
+        c = math.ceil(embutimento_arranque * 100.0 - 1e-6) + t(*de_baixo[0])
         brutas.append(("arranque", p0.bitola_mm, c, p0.n_barras, p0.nivel, (), None))
     for i, la in enumerate(lances):
         ultimo = i == len(lances) - 1
@@ -186,16 +195,16 @@ def armar_pilar(lances, *, fck: float, cobrimento: float, prolongamento_topo: fl
         ce = _comprimento_estribo_cm(larg, alt, la.estribo_mm, aco_ferro[aco_estribo])
         s_cm = la.s_estribo * 100.0
         if i in de_baixo:
-            baixo = de_baixo[i]
-            l0 = t(baixo.bitola_mm, baixo.tracionadas)
+            phi_e, trac_e = de_baixo[i]
+            l0 = t(phi_e, trac_e)
             if l0 >= altura_cm:
                 raise ArmacaoNaoCoberta(f"traspasse de {l0} cm maior que o lance {la.nivel}")
-            ramos = ramos_na_emenda(baixo.bitola_mm, la.estribo_mm, aco, aco_estribo)
+            ramos = ramos_na_emenda(phi_e, la.estribo_mm, aco, aco_estribo)
             por_terco = math.ceil(ramos / (2 * RAMOS_POR_ESTRIBO) - 1e-9)    # estribos em cada terço extremo
             s_e = min(s_cm, l0 / 3.0 / por_terco)
             n_emenda = math.ceil(l0 / s_e - 1e-9) + 2                         # + 2 a 4φ além das extremidades
             n_est = n_emenda + math.ceil((altura_cm - l0) / s_cm - 1e-9)
-            emendas.append(EmendaPilar(la.nivel, baixo.bitola_mm, l0, baixo.tracionadas, ramos, round(s_e, 1),
+            emendas.append(EmendaPilar(la.nivel, phi_e, l0, trac_e, ramos, round(s_e, 1),
                                        n_emenda))
         else:
             n_est = math.ceil(altura_cm / s_cm - 1e-9)
@@ -204,7 +213,7 @@ def armar_pilar(lances, *, fck: float, cobrimento: float, prolongamento_topo: fl
     for i, la in enumerate(lances):
         ultimo = i == len(lances) - 1
         altura_cm = la.altura * 100.0 + (prolongamento_topo * 100.0 if ultimo else 0.0)
-        c = math.ceil(altura_cm - 1e-6) + (0 if ultimo else t(la.bitola_mm, la.tracionadas))
+        c = math.ceil(altura_cm - 1e-6) + (0 if ultimo else t(*de_baixo[i + 1]))
         brutas.append(("longitudinal", la.bitola_mm, c, la.n_barras, la.nivel, (), None))
     topo = lances[-1]
     lb_nec_cm = anc.lb_nec(fck, topo.bitola_mm, 1.0, 1.0, aco, True) / 10.0

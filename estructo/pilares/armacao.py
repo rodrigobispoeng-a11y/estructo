@@ -80,7 +80,7 @@ Unidades: m nas cotas e medidas de entrada, cm inteiros nos comprimentos de cort
 from __future__ import annotations
 
 import math
-from dataclasses import dataclass, replace, field
+from dataclasses import dataclass, field, replace
 from itertools import pairwise
 
 from estructo.concreto import ancoragem as anc
@@ -99,6 +99,29 @@ RECUO_MAX_ENGARRAFAMENTO_CM = 7.5           # ACI 318-19, 10.7.4: face que recua
 FATOR_FORCA_DOBRA = 1.5                     # ACI 318-19, 10.7.4: estribos na dobra para 1,5 × a componente horizontal
 FAIXA_DOBRA_CM = 15.0                       # ACI 318-19, 10.7.4: estribos a até 150 mm da dobra
 GANCHO_ARRANQUE_CM = 20       # gancho de 90° no pé do arranque, critério do escritório (prancha-modelo; D-311)
+# junção do arranque com o primeiro lance (U.13e3f, D-317): como o critério "Juntar armadura do arranque e primeiro
+# lance" do TQS-Pilar (docs.tqs.com.br id=564442381, 8.1), que junta a partir de uma bitola mínima e até um pé-direito
+# máximo; o escritório junta sempre (prancha-modelo, D-311)
+ARRANQUE_SEMPRE_JUNTO = "Sempre junto ao primeiro lance"
+ARRANQUE_SEPARADO = "Sempre separado"
+ARRANQUE_PELOS_LIMITES = "Pela bitola e pelo pé-direito"
+JUNTAR_ARRANQUE_OPCOES = (ARRANQUE_SEMPRE_JUNTO, ARRANQUE_SEPARADO, ARRANQUE_PELOS_LIMITES)
+JUNTAR_ARRANQUE_BITOLA_MIN_MM = 16.0     # a doc do TQS diz que a junção é adequada a partir de φ16 (D-317)
+JUNTAR_ARRANQUE_PE_DIREITO_MAX = 6.0     # m, valor adotado (a doc do TQS não dá o padrão; D-317)
+
+
+def juntar_arranque(criterio: str, bitola_mm: float, pe_direito: float, *,
+                    bitola_min_mm: float = JUNTAR_ARRANQUE_BITOLA_MIN_MM,
+                    pe_direito_max: float = JUNTAR_ARRANQUE_PE_DIREITO_MAX) -> bool:
+    """U.13e3f (D-317): o arranque sai junto com as barras do primeiro lance? Pelos limites: bitola ≥ a mínima e
+    pé-direito do primeiro lance ≤ o máximo, como o TQS-Pilar."""
+    if criterio == ARRANQUE_SEMPRE_JUNTO:
+        return True
+    if criterio == ARRANQUE_SEPARADO:
+        return False
+    if criterio == ARRANQUE_PELOS_LIMITES:
+        return bitola_mm >= bitola_min_mm - 1e-9 and pe_direito <= pe_direito_max + 1e-9
+    raise ValueError(f"junção do arranque: {criterio!r}")
 FYWD_MAX = 435.0              # MPa, 17.4.2.2: limite da tensão no estribo
 
 
@@ -345,7 +368,8 @@ def grampos_das_caixas(la: LanceArmacao, cobrimento: float) -> list[tuple]:
 def armar_pilar(lances, *, fck: float, cobrimento: float, prolongamento_topo: float, aco: str = "CA-50",
                 aco_estribo: str = "CA-60", embutimento_arranque: float | None = None,
                 gancho_arranque_cm: int = GANCHO_ARRANQUE_CM, n_phi: int = TRASPASSE_N_PHI,
-                engarrafamento_inclinacao: float = 0.0, estribos_traspasse: str = TRASPASSE_MAIS_ESTRIBOS) -> ArmacaoPilar:
+                engarrafamento_inclinacao: float = 0.0, estribos_traspasse: str = TRASPASSE_MAIS_ESTRIBOS,
+                arranque_junto: bool = True) -> ArmacaoPilar:
     """Posições do pilar a partir dos `lances` (de baixo para cima, `LanceArmacao`). `prolongamento_topo` (m,
     obrigatório): armadura e estribos passam do nível do último lance. `embutimento_arranque` (m): as barras do
     primeiro lance entram na fundação com o gancho `gancho_arranque_cm` no pé (o arranque, N1); None = sem arranque.
@@ -353,7 +377,9 @@ def armar_pilar(lances, *, fck: float, cobrimento: float, prolongamento_topo: fl
     de descer esperas, quando cabe (U.13e3b); 0 = nunca (padrão). `estribos_traspasse` (critério
     `pilares_estribos_traspasse`, D-356): `TRASPASSE_MAIS_ESTRIBOS` reduz o espaçamento só no traspasse e põe os 2 a
     mais (9.5.2.4); `TRASPASSE_CONSTANTE` mantém o espaçamento do lance numa faixa só, sem adensamento nem os 2 a
-    mais (decisão do Eng. Rodrigo, D-356: a 9.5.2.4 não é conferida neste modo)."""
+    mais (decisão do Eng. Rodrigo, D-356: a 9.5.2.4 não é conferida neste modo). `arranque_junto` (U.13e3f, D-317,
+    `juntar_arranque`): False = arranque curto (gancho + embutimento + traspasse no pé do primeiro lance), com as
+    barras do primeiro lance começando no nível de baixo e a emenda no pé dele, como a dos outros lances."""
     if estribos_traspasse not in (TRASPASSE_MAIS_ESTRIBOS, TRASPASSE_CONSTANTE):
         raise ValueError(f"estribos no traspasse: {estribos_traspasse!r}")
     lances = list(lances)
@@ -442,6 +468,10 @@ def armar_pilar(lances, *, fck: float, cobrimento: float, prolongamento_topo: fl
         a, b = lances[i - 1], lances[i]
         # bitola mista (U.13e3d): todas as barras com o traspasse e o adensamento da maior (CONSERVADOR, D-315)
         de_baixo[i] = (max(a.bitola_max_mm, b.bitola_max_mm), a.tracionadas or b.tracionadas)
+    separado = embutimento_arranque is not None and not arranque_junto
+    if separado:
+        # arranque separado (U.13e3f): emenda no pé do primeiro lance com as barras dele (mesma bitola e tração)
+        de_baixo[0] = (lances[0].bitola_max_mm, lances[0].tracionadas)
     for phi, _ in de_baixo.values():
         if phi > PHI_MAX_TRASPASSE:
             raise ArmacaoNaoCoberta(f"barra φ{phi:g} > 32 mm não se emenda por traspasse (9.5.2.1)")
@@ -493,7 +523,8 @@ def armar_pilar(lances, *, fck: float, cobrimento: float, prolongamento_topo: fl
 
     if embutimento_arranque is not None:
         p0 = lances[0]
-        c = gancho_arranque_cm + math.ceil(embutimento_arranque * 100.0 - 1e-6) + comprimento_longitudinal(0)
+        c = gancho_arranque_cm + math.ceil(embutimento_arranque * 100.0 - 1e-6) + \
+            (l0(0) if separado else comprimento_longitudinal(0))
         for phi, q in p0.barras_por_bitola:
             brutas.append(("arranque", phi, c, q, p0.nivel, (), None))
     for i, la in enumerate(lances):
@@ -573,7 +604,7 @@ def armar_pilar(lances, *, fck: float, cobrimento: float, prolongamento_topo: fl
                 brutas.append(("grampo", la.estribo_mm, _comprimento_grampo_cm(m, la.estribo_mm, aco_ferro[aco_t]),
                                n_g * n_est, la.nivel, (round(m * 100.0, 1),), round(s_cm, 1)))
     for i, la in enumerate(lances):
-        if i == 0 and embutimento_arranque is not None:
+        if i == 0 and embutimento_arranque is not None and not separado:
             continue                                  # as barras do primeiro lance são o arranque
         for phi, q in la.barras_por_bitola:
             brutas.append(("longitudinal", phi, comprimento_longitudinal(i), q, la.nivel, (), None))

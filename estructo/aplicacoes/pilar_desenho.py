@@ -472,7 +472,14 @@ def documento(nome: str, lances, arm, *, nivel_base: str, cobrimento: float, aco
                                           (1.0 if i % 2 == 0 else -1.0) * eng.desvio_cm / 100.0)
         # bitola de canto (U.13e3d): uma barra por posição, as das intermediárias 3 mm à esquerda das de canto (a
         # chamada de cada uma ao lado dela, sem sobrepor)
-        if i == 0 and p_arr is not None:
+        separado = i == 0 and p_arr is not None and bool(_das_posicoes(arm, "longitudinal", la.nivel))
+        if separado:
+            # arranque separado (U.13e3f, D-317): o arranque curto afastado das barras do lance, como as de um lance
+            # vizinho, com a emenda no pé do primeiro lance
+            for j, (p_a, q_a) in enumerate(p_arrs):
+                d.arranque(x(X_BARRA_MM) - x(3.0) * j, la.cota_base, embutimento_arranque, p_a, q_a, aco,
+                           arm.gancho_arranque_cm, None, cotas=j == 0)
+        if i == 0 and p_arr is not None and not separado:
             longs = p_arrs
             for j, (p_a, q_a) in enumerate(longs):
                 d.arranque(xb - x(3.0) * j, la.cota_base, embutimento_arranque, p_a, q_a, aco, arm.gancho_arranque_cm,

@@ -323,3 +323,29 @@ def test_secao_em_l_no_desenho():
     from estructo.colisao import colocacao as co
     with pytest.raises(ValueError, match="seção em L ou em U nos lances L1, L2"):
         co.barras_pilar(pdz.de_dados(doc.aplicacao["dados"]))
+
+
+def test_arranque_separado_no_desenho():
+    """U.13e3f (oráculo da armação em test_pilar_armacao.test_arranque_separado_do_primeiro_lance): três lances de 3 m,
+    4 φ10, embutimento 60 cm. O desenho leva o arranque curto (N1, C = 120) e as barras de L1 começando no nível de
+    baixo (C = 340), afastadas 2 mm de papel (0,10 m em 1:50) uma da outra, como as de lances vizinhos; o arranque vai
+    do fundo do embutimento (−0,60) até −0,60 + (120 − 20)/100 = 0,40, 40 cm acima do nível (o traspasse no pé de
+    L1). A colocação 3D recusa."""
+    ls = [ar.LanceArmacao("L1", 0.0, 3.0, 0.30, 0.14, 4, 10.0, 5.0, 0.12),
+          ar.LanceArmacao("L2", 3.0, 6.0, 0.30, 0.14, 4, 10.0, 5.0, 0.12),
+          ar.LanceArmacao("L3", 6.0, 9.0, 0.30, 0.14, 4, 10.0, 5.0, 0.12)]
+    arm = ar.armar_pilar(ls, fck=25.0, cobrimento=0.025, prolongamento_topo=0.40, embutimento_arranque=0.60,
+                         arranque_junto=False)
+    doc = pdz.documento("P10", ls, arm, nivel_base="FUN", cobrimento=0.025)
+    fs = _ferros(doc)
+    arr = next(f for f in fs if f.marca == 1)
+    l1 = next(f for f in fs if f.marca == 3 and abs(f.pontos[0][1]) < 1e-9)
+    ys = [py for _, py in arr.pontos]
+    assert (min(ys), max(ys)) == (pytest.approx(-0.60), pytest.approx(0.40))
+    assert arr.pontos[1][0] - l1.pontos[0][0] == pytest.approx(0.10)
+    assert (l1.pontos[-1][1] - l1.pontos[0][1]) == pytest.approx(3.40)
+    pos = {p.marca: (p.quantidade, p.comprimento_cm) for p in rf.posicoes(doc, "P10")}
+    assert pos == {p.numero: (p.quantidade, p.comprimento_cm) for p in arm.posicoes}
+    from estructo.colisao import colocacao as co
+    with pytest.raises(ValueError, match="arranque separado"):
+        co.barras_pilar(pdz.de_dados(doc.aplicacao["dados"]))

@@ -273,3 +273,21 @@ class Carregamento:
     esforcos: dict = field(default_factory=dict)   # id do pilar -> Esforcos
     com_peso_proprio: bool = True
     fator_peso_proprio: float = 1.0                 # γ do peso próprio nesta combinação
+
+
+# ------------------------------------------------------------------------------------- serialização (P.7, editor)
+def bloco_para_dict(b: Bloco) -> dict:
+    """Dados do bloco para gravar no documento de desenho (`aplicacao["dados"]`), só tipos JSON; `nome` é o id."""
+    from dataclasses import asdict
+    d = asdict(b)
+    d["nome"] = b.id
+    return d
+
+
+def bloco_de_dict(d: dict) -> Bloco:
+    """Inverso de `bloco_para_dict` (listas voltam a tuplas; `nome` é ignorado, o id vale)."""
+    pts = lambda v: tuple((float(a), float(c)) for a, c in v)
+    est = tuple(Estaca(**{**e, "secao": pts(e["secao"]) if e.get("secao") else None}) for e in d["estacas"])
+    pil = tuple(PilarNoBloco(p["id"], p["x"], p["y"], pts(p["poligono"]), p.get("rotacao", 0.0)) for p in d["pilares"])
+    resto = {k: v for k, v in d.items() if k not in ("id", "contorno", "altura", "estacas", "pilares", "nome")}
+    return Bloco(d["id"], pts(d["contorno"]), d["altura"], est, pil, **resto)

@@ -66,3 +66,11 @@ def test_tabela_geral_niveis_e_dxf():
     dxf, _rel = dx.exportar(doc)
     textos = [e.dxf.text for e in dxf.modelspace() if e.dxftype() == "TEXT"]
     assert "4 N1 ø 6.3 C/15 C=272" in textos and "3 N2 ø 10 C=231" in textos
+
+
+def test_aplicacao_grava_os_dados_do_bloco():
+    import json
+    from estructo.fundacoes.blocos.contrato import bloco_de_dict
+    b, arm, doc = _doc()
+    app = json.loads(json.dumps(doc.aplicacao))
+    assert bloco_de_dict(app["dados"]) == b and len(app["pecas"]) == 3

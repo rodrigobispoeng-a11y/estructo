@@ -25,13 +25,14 @@ Níveis pelas camadas do modelo (os nomes COTAS e VIGAS vêm da tabela de conver
 from __future__ import annotations
 
 import math
+from dataclasses import asdict
 
 from estructo.aplicacoes import sapata_desenho as sd
 from estructo.desenho import documento as dd
 from estructo.desenho import tipos_ferro as tf
 from estructo.desenho.ferro_desenho import FORMATO_ESCRITORIO, Ferro
 from estructo.fundacoes.blocos import armacao as ar
-from estructo.fundacoes.blocos.contrato import Bloco
+from estructo.fundacoes.blocos.contrato import Bloco, bloco_para_dict
 
 N_FORMA, N_FERRO, N_COTA, N_TITULO = 216, 220, 221, 222
 N_BARRA_CORTE, N_CORTE, N_CIRCULO, N_ESTACA = 224, 225, 226, 231
@@ -315,6 +316,7 @@ def documento(bloco: Bloco, arm: ar.ArmacaoBloco, escala: int = ESCALA,
     doc = dd.DocumentoDesenho(tipo="armadura_fundacao", nome=bloco.id, escala=escala,
                               niveis=[dd.NivelDesenho(n, nome) for n, nome in NIVEIS], objetos=f.objetos)
     doc.aplicacao = {"tipo": "bloco", "formato": FORMATO_ESCRITORIO, "escala": escala,
+                     "dados": bloco_para_dict(bloco), "pecas": [asdict(p) for p in arm.pecas],
                      "objetos": [o.id for o in doc.objetos]}
     return doc
 

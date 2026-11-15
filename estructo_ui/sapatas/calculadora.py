@@ -230,14 +230,16 @@ class CalculadoraSapata(QWidget):
         r = self.resultado
         armadura = None
         if r is not None and r.erro is None:
-            armadura = {eixo: arr for eixo, (arr, _c) in r.armadura.items() if arr is not None} or None
+            armadura = (r.motor["envoltoria"] if r.motor is not None else      # Q.9g4: associada
+                        {eixo: arr for eixo, (arr, _c) in r.armadura.items() if arr is not None} or None)
         try:
             doc = sd.novo(dm.dados_da_sapata(ed, pav_id, sapata, dados_iniciais(), armadura=armadura))
         except (ValueError, KeyError, IndexError, ZeroDivisionError) as erro:
             self.erro.setText(f"⚠ {erro}")
             return None
         janela = JanelaSapata(doc, parent=self)
-        estado = "malha inferior do cálculo" if armadura else "armadura de partida, não dimensionada"
+        estado = ("armaduras do SapataCalc" if armadura and "malhas" in armadura else
+                  "malha inferior do cálculo" if armadura else "armadura de partida, não dimensionada")
         janela.setWindowTitle(f"Sapata {sapata.nome} (calculadora) — {estado}")
         janela.definir_origem_armadura(
             "Malha inferior calculada na calculadora de sapata — editar aqui muda só o desenho." if armadura

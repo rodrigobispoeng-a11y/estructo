@@ -138,8 +138,9 @@ def test_folgas_3d_da_d384():
     - inferior de fora (paralela a x) ø10: ⌈125,74/25⌉ + 1 = 7; de dentro (paralela a y): largura 135 − 2·(4,63 + 1,0
       + 5,0/2) = 118,74 → ⌈4,75⌉ + 1 = 6; perna 26; C = 26 + 125 + 26 = 177, mesma marca, 13 barras;
     - superior de fora (paralela a y) ø6,3, depois da dobra da inferior x (3b): 135 − 2·(4,63 + 1,0 + 2,5) = 118,74 →
-      ⌈5,94⌉ + 1 = 7; de dentro (paralela a x): o mais estreito entre 3b, 135 − 2·(4,63 + 1,0 + 2,5) = 118,74, e a
-      regra 2, 135 − 2·(4,63 + 0,63 + 3,15/2) = 121,33 → 118,74 → 7;
+      ⌈5,94⌉ + 1 = 7; de dentro (paralela a x): o mais estreito entre 3b com a folga ah do canto (Q.9a2),
+      135 − 2·(4,63 + 1,0 + 2,5 + 2,28) = 114,18, e a regra 2, 135 − 2·(4,63 + 0,63 + 3,15/2) = 121,33 → 114,18 →
+      ⌈5,71⌉ + 1 = 7;
     - superior recua ø_inf + D_inf/2 + ø_sup = 1,0 + 2,5 + 0,63 = 4,13 de cada lado: reto 125,74 − 8,26 = 117,48 → 117;
       perna de cima 60 − 4 − 5 − 1,0 − 1,0 = 49 → C = 215; a de baixo 49 − ⌈0,63⌉ = 48 → C = 213."""
     arm = ar.armar(_b4(), NEC, ar.Parametros(folgas_3d=True))

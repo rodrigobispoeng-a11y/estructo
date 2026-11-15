@@ -9,7 +9,9 @@ o motivo de não ter sido dimensionada). `avisos_de_vigas` traduz isso no format
   - VIG-03 bielas comprimidas da cortante, VSd > VRd2 (17.4.2.2);
   - VIG-04 interação cortante e torção, VSd/VRd2 + TSd/TRd2 > 1 (17.7.2.2);
   - VIG-05 flecha acima do limite da Tabela 13.3 (13.3);
-- AVISO (serve, mas pede atenção): VIG-06, os avisos do dimensionamento e das flechas, juntos numa linha por viga,
+  - VIG-07 abertura de fissuras acima do limite da Tabela 13.4 (17.3.3, V.4b2a);
+  - VIG-08 frequência natural abaixo de 1,2·fcrit (23.3, Tabela 23.1, V.4b2c);
+- AVISO (serve, mas pede atenção): VIG-06, os avisos do dimensionamento, das flechas e da fissuração, juntos numa linha por viga,
   sem os que já saíram como ERRO.
 
 Erro grave fica só com a consistência do modelo (`avisos.avisos_de_consistencia`). O marcador vai no meio do eixo da
@@ -21,7 +23,8 @@ from dataclasses import dataclass, field
 
 from estructo import avisos as av
 from estructo.vigas.dimensionamento import ResultadoViga
-from estructo.vigas.servico import FlechaVao
+from estructo.vigas.fissuracao import FissuracaoViga
+from estructo.vigas.servico import AVISO_MODAL, FlechaVao, VibracaoViga
 
 
 @dataclass(frozen=True)
@@ -32,6 +35,8 @@ class ResultadoVigaEdificio:
     dimensionamento: ResultadoViga | None = None
     flechas: tuple[FlechaVao, ...] = field(default_factory=tuple)
     erro: str | None = None           # motivo de não ter sido dimensionada
+    fissuracao: FissuracaoViga | None = None
+    vibracao: VibracaoViga | None = None
 
 
 def _n(v: float, casas: int = 2) -> str:
@@ -102,6 +107,21 @@ def avisos_de_vigas(projeto, edificio, resultados) -> list[av.Aviso]:
                              for f in excedidas) + ".")
         for f in r.flechas:
             textos += [f"vão {f.indice}: {a}" for a in f.avisos]
+        if r.fissuracao is not None:
+            abertas = r.fissuracao.excedidas
+            if abertas:
+                novo("VIG-07", av.ERRO, "abertura de fissuras acima do limite (17.3.3.2, Tabela 13.4) em "
+                     + ", ".join(f"{s.rotulo} ({_n(s.wk, 3)} mm, limite {_n(s.resultado.wk_lim, 1)} mm)"
+                                 for s in abertas) + ": aumente a armadura ou use barras mais finas.")
+            textos += [a for a in r.fissuracao.avisos if not a.startswith("Abertura de fissuras de")]
+        if r.vibracao is not None:
+            vb = r.vibracao
+            if not vb.passa:
+                novo("VIG-08", av.ERRO, f"vibração excessiva (23.3, Tabela 23.1): frequência natural de {_n(vb.f)} Hz "
+                     f"({vb.governa}) abaixo do mínimo de {_n(vb.f_min)} Hz (1,2·fcrit, nunca menos de 3 Hz): aumente a rigidez.")
+            textos += [a for a in vb.avisos if not a.startswith("Frequência natural de")]
+            if not vb.modal:
+                textos.append(AVISO_MODAL)
         unicos = list(dict.fromkeys(textos))
         if unicos:
             novo("VIG-06", av.AVISO, " ".join(unicos))

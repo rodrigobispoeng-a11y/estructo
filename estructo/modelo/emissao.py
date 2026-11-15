@@ -20,7 +20,9 @@ EM_EDICAO, AGUARDANDO, EMITIDA, ATUALIZAR = "Em edição", "Aguardando emissão"
 STATUS_EMISSAO = (EM_EDICAO, AGUARDANDO, EMITIDA, ATUALIZAR)
 # Conteúdo da folha, só para nomear e ordenar até o G11A (padrão de nomenclatura do escritório no G11A)
 CONTEUDOS_FOLHA = ("Formas", "Locação", "Cargas", "Armação de pilares", "Armação de vigas", "Armação de lajes",
-                   "Armação de fundações", "Escadas e reservatórios", "Detalhes", "Outro")
+                   "Armação de fundações", "Escadas e reservatórios", "Detalhes", "Memorial de cálculo", "Outro")
+# P.9f: o memorial de cálculo é um item da lista de emissão como as folhas (status, revisão, «atualizar»); sai em PDF
+CONTEUDO_MEMORIAL = "Memorial de cálculo"
 
 
 # alteração pendente: [natureza, tipo, nome]; natureza = o que mudou na folha
@@ -37,6 +39,8 @@ CATEGORIAS = {
     "armadura_viga": ("vigas", "viga", "a"), "armadura_pilar": ("pilares", "pilar", "o"),
     "armadura_laje": ("lajes", "laje", "a"), "armadura_fundacao": ("fundações", "fundação", "a"),
     "armadura_muro": ("muros", "muro", "o"), "puncao": ("armaduras de punção", "armadura de punção", "a"),
+    "sapata": ("sapatas", "sapata", "a"), "alavanca": ("vigas alavanca", "viga alavanca", "a"),
+    "muro": ("muros", "muro", "o"),
     "detalhe_tipico": ("detalhes típicos", "detalhe típico", "o"), "planta_formas": ("plantas de fôrmas", "planta de fôrmas", "a"),
 }
 
@@ -219,6 +223,10 @@ def emitir(f: Folha, data: str, descricao: str = "") -> None:
     f.alteracoes = []
     f.data_emissao = data
     f.status = EMITIDA
+
+
+def e_memorial(f: Folha) -> bool:
+    return f.conteudo == CONTEUDO_MEMORIAL
 
 
 def marcar_alterada(f: Folha) -> None:

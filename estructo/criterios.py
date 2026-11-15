@@ -685,7 +685,7 @@ GRUPOS: tuple[tuple[str, tuple[str, ...]], ...] = (
 
 # P.8a: bitolas que o detalhamento pode usar (preferência do escritório; na Central fica em Preferências do usuário e
 # em Armações, com escopo escritório). Padrão: todos os diâmetros nominais de barras CA-50 da NBR 7480:2022 mais o fio
-# de 5,0 mm do CA-60, igual a `muros.BITOLAS_MURO` do Estructo (o MuroCalc não tem o 22; o SapataCalc usa de 8 a 32).
+# de 5,0 mm do CA-60 (o muro, `muros.BITOLAS_MURO`, não usa o Ø5; o MuroCalc não tem o 22; o SapataCalc usa de 8 a 32).
 # Opções: todas as bitolas nominais da NBR 7480 de barras e fios. Editável pelo escritório.
 from estructo.desenho.ferros import BITOLAS as _BITOLAS_7480   # noqa: E402
 
@@ -694,6 +694,27 @@ CATALOGO = CATALOGO + (
                       (5.0, 6.3, 8.0, 10.0, 12.5, 16.0, 20.0, 22.0, 25.0, 32.0, 40.0), 0.0, 0.0, "adimensional",
                       "NBR 7480:2022 (diâmetros nominais)", ("escritório",), ("detalhamento de armaduras",),
                       tipo="lista", opcoes=tuple(sorted(set(_BITOLAS_7480["50A"]) | set(_BITOLAS_7480["60A"])))),
+)
+# P.9e: critérios de emissão do memorial (pela regra do P.8). Hipótese provisória até o modelo do Eng. Rodrigo (D-267):
+# o formato fica isolado em `desenho/memorial_pdf.py`; estes valores só escolhem o que entra.
+SECOES_MEMORIAL = ("Objeto e escopo", "Dados de entrada", "Armadura e detalhamento", "Avisos do detalhamento",
+                   "Hipóteses e pendências")
+CATALOGO = CATALOGO + (
+    DefinicaoCriterio("memorial_nivel", "Memorial: nível de detalhe padrão", "Emissão do memorial", "Resumido",
+                      0.0, 0.0, "adimensional", "critério de emissão (P.9e; hipótese provisória, D-267)",
+                      ("escritório", "edifício"), (), tipo="escolha", opcoes=("Resumido", "Detalhado")),
+    DefinicaoCriterio("memorial_agrupamento", "Memorial: agrupamento dos elementos", "Emissão do memorial",
+                      "Por tipo de elemento", 0.0, 0.0, "adimensional",
+                      "critério de emissão (P.9e; hipótese provisória, D-267)", ("escritório", "edifício"), (),
+                      tipo="escolha", opcoes=("Por tipo de elemento", "Por pavimento")),
+    DefinicaoCriterio("memorial_secoes", "Memorial detalhado: seções de cada elemento", "Emissão do memorial",
+                      SECOES_MEMORIAL, 0.0, 0.0, "adimensional",
+                      "critério de emissão (P.9e; hipótese provisória, D-267)", ("escritório", "edifício"), (),
+                      tipo="lista", opcoes=SECOES_MEMORIAL),
+    DefinicaoCriterio("memorial_formato", "Memorial: formato do arquivo", "Emissão do memorial", "PDF",
+                      0.0, 0.0, "adimensional",
+                      "critério de emissão (P.9e; exportação só em DXF e PDF, decisão de 14/11/2026)",
+                      ("escritório", "edifício"), (), tipo="escolha", opcoes=("PDF",)),
 )
 _ELEMENTOS = {
     "gama_c": ("Gerais", "Vigas", "Pilares", "Lajes", "Fundações"),
@@ -800,6 +821,8 @@ _ELEMENTOS = {
     "muros_gama_sat": ("Muros",),                                      # P.6c7c
     **{c: ("Muros",) for c in ("muros_fs_tombamento", "muros_fs_deslizamento", "muros_e_max")},   # P.6c8a
     "sapatas_gama_reaterro": ("Fundações",),                           # P.6i3d2
+    **{c: ("Emissão",) for c in ("memorial_nivel", "memorial_agrupamento", "memorial_secoes",
+                                 "memorial_formato")},                # P.9e
     **{c: ("Escadas",) for c in ("escadas_blondel_min", "escadas_blondel_max", "escadas_espelho_min",
                                  "escadas_espelho_max", "escadas_piso_min", "escadas_piso_max",
                                  "escadas_modulo_piso")},   # K.10j, K.10l

@@ -6,6 +6,10 @@ sem tração nas estacas) e a solução da treliça (elástica ou mínimo aço),
 geotecnia (Q.4c), a tabela de barras com As (Q.5c/Q.5d) e os avisos do cálculo. Faixa permanente: resultado ainda não
 comparado com o TQS (a paridade é o Q.5j e o gate G10B).
 
+Q.8b2: aba "Comparação de métodos": reações por estaca pelos quatro métodos (R1 a R4, com a convergência de malha e a
+diferença contra o R2, `comparacao.quadro`) e a armadura inferior principal pelo B3 e pelo B2 (CEB-70,
+`comparacao.armadura_inferior`), lado a lado. Coluna de método que não se aplica fica com "—" e o motivo embaixo.
+
 Q.2c2: os valores iniciais dos seletores e os parâmetros da treliça (β, d', tirantes, tg θ mínima), da ancoragem (φ do
 tirante) e dos complementares (distribuição, pele) vêm dos critérios do bloco (`blocos.criterios.parametros`).
 """
@@ -15,11 +19,12 @@ from dataclasses import replace
 
 from PySide6.QtCore import Qt
 from PySide6.QtWidgets import (
-    QCheckBox, QComboBox, QHeaderView, QLabel, QListWidget, QSplitter, QTableWidget, QTableWidgetItem, QTabWidget,
+    QCheckBox, QComboBox, QHBoxLayout, QHeaderView, QLabel, QListWidget, QSplitter, QTableWidget, QTableWidgetItem, QTabWidget,
     QVBoxLayout, QWidget)
 
 from estructo.fundacoes.blocos import bielas as bt
 from estructo.fundacoes.blocos import cargas as cg
+from estructo.fundacoes.blocos import comparacao as cmp
 from estructo.fundacoes.blocos import complementares as cp
 from estructo.fundacoes.blocos import envoltoria as ev
 from estructo.fundacoes.blocos import nos as vn
@@ -41,7 +46,8 @@ METODOS = (("R2 — rígido de 6 GL (Schiel)", ("Rígido 6 GL (R2)", False)), ("
            ("R4 — estacas só à compressão", ("Placa sobre molas (R4)", True)))
 SOLUCOES = (("Elástica (energia mínima)", "elástica"), ("Mínimo aço (caminho de carga)", "mínimo aço"))
 CAMADAS = (("bielas", "Bielas"), ("tirantes", "Tirantes, arranque e suspensão"), ("nodal", "Região nodal"),
-           ("rotulos", "Forças nas barras"), ("setas", "Cargas e reações (3D)"))
+           ("rotulos", "Forças nas barras"), ("setas", "Cargas e reações (3D)"),
+           ("aproveitamento", "Aproveitamento das estacas (planta)"))
 AVISO_TQS = "Resultado ainda não comparado com o TQS."
 DETALHE_TQS = "A comparação com o TQS é o item Q.5j do roteiro e faz parte do gate G10B; até lá, nenhuma paridade."
 # P.12d1: cabeçalhos curtos, com a explicação na dica
@@ -164,9 +170,35 @@ class VisualizadorBloco(QWidget):
             t.horizontalHeader().setSectionResizeMode(QHeaderView.ResizeMode.ResizeToContents)
             t.horizontalHeader().setStretchLastSection(True)
         self.lista_avisos = QListWidget()
+        self.tab_cmp_reacoes = QTableWidget(0, 7)
+        self.tab_cmp_reacoes.setHorizontalHeaderLabels(COLUNAS_CMP)
+        self.tab_cmp_as = QTableWidget(0, 4)
+        self.tab_cmp_as.setHorizontalHeaderLabels(["Método", "As em x (cm²)", "As em y (cm²)", "Observações"])
+        for t in (self.tab_cmp_reacoes, self.tab_cmp_as):
+            t.verticalHeader().setVisible(False)
+            t.setEditTriggers(QTableWidget.EditTrigger.NoEditTriggers)
+            t.setAlternatingRowColors(True)
+            t.horizontalHeader().setSectionResizeMode(QHeaderView.ResizeMode.ResizeToContents)
+            t.horizontalHeader().setStretchLastSection(True)
+        self.notas_cmp = QLabel()
+        self.notas_cmp.setWordWrap(True)
+        self.notas_cmp.setObjectName("textoSecundario")
+        self.notas_cmp.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
+        self.aba_cmp = QWidget()
+        cl = QHBoxLayout(self.aba_cmp)
+        cl.setContentsMargins(4, 4, 4, 4)
+        esq, dir_ = QVBoxLayout(), QVBoxLayout()
+        esq.addWidget(QLabel("<b>Reações por estaca nesta combinação, com o peso próprio se houver (kN)</b>"))
+        esq.addWidget(self.tab_cmp_reacoes, 1)
+        dir_.addWidget(QLabel("<b>Armadura inferior principal, só com as cargas dos pilares (cm²)</b>"))
+        dir_.addWidget(self.tab_cmp_as, 1)
+        dir_.addWidget(self.notas_cmp)
+        cl.addLayout(esq, 3)
+        cl.addLayout(dir_, 2)
         self.abas.addTab(self.tab_reacoes, "Reações")
         self.abas.addTab(self.tab_barras, "Bielas e tirantes")
         self.abas.addTab(self.tab_nos, "Nós e ancoragem")
+        self.abas.addTab(self.aba_cmp, "Comparação de métodos")
         self.abas.addTab(self.lista_avisos, "Avisos")
         baixo = QWidget()
         cb = QVBoxLayout(baixo)
@@ -215,6 +247,9 @@ class VisualizadorBloco(QWidget):
             self.tab_nos.setRowCount(0)
             self.abas.setTabText(self.abas.indexOf(self.lista_avisos), "Avisos (1)")
             self.faixa_estado.definir(FALHA, f"Reações não calculadas com este método: {erro}")
+            self.tab_cmp_reacoes.setRowCount(0)
+            self.tab_cmp_as.setRowCount(0)
+            self.notas_cmp.setText("")
             return
         self.atualizar()
 
@@ -235,8 +270,9 @@ class VisualizadorBloco(QWidget):
         self.resultado = None
         self.verificacao = None
         self.complementares = None
+        self.reacoes_bt = None
         try:
-            r_bt = metodo(self.bloco, so_pilares)
+            r_bt = self.reacoes_bt = metodo(self.bloco, so_pilares)
             self.resultado = bt.resolver(bt.montar(self.bloco, so_pilares, r_bt, **crit.trelica(self.bloco)),
                                          self.bloco, self.solucao.currentData())
             avisos += list(self.resultado.avisos)
@@ -258,11 +294,13 @@ class VisualizadorBloco(QWidget):
         cena = vb.montar(self.bloco, c.carregamento, self.resultado, reac, c.nome)
         self.vista3d.cena = cena
         self.planta.sufixo_reacao = " (c/ PP)" if c.carregamento.com_peso_proprio else ""
-        self.planta.mostrar(cena, {r.id: r.normal for r in reac.estacas})
+        self.planta.mostrar(cena, {r.id: r.normal for r in reac.estacas},
+                            {e.id: (e.taxa, e.comb_critica) for e in self.envoltoria.estacas})
         self._preencher_reacoes(reac)
         self._preencher_barras()
         self._camadas_mudaram()                 # redesenha o 3D com as camadas e a barra escolhida
         self._preencher_nos()
+        self._preencher_comparacao(c, crit, so_pilares)
         self.lista_avisos.clear()
         self.lista_avisos.addItems(avisos or ["Sem avisos."])
         self.abas.setTabText(self.abas.indexOf(self.lista_avisos), f"Avisos ({len(avisos)})")
@@ -366,6 +404,44 @@ class VisualizadorBloco(QWidget):
                     item.setTextAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
                 t.setItem(k, j, item)
 
+    def _preencher_comparacao(self, c: cg.Combinacao, crit: ParametrosBlocos, so_pilares) -> None:
+        """Reações com o peso próprio da combinação (como a aba de reações); armaduras na base da treliça: só as cargas
+        dos pilares e as reações do método escolhido, nos dois métodos (o B2 compara só o modelo de flexão)."""
+        sem_tracao = frozenset(e.id for e in self.bloco.estacas) if crit.estacas_sem_tracao else frozenset()
+        self.quadro = cmp.quadro(self.bloco, c.carregamento, sem_tracao)
+        self.armaduras = cmp.armadura_inferior(self.bloco, so_pilares, self.resultado, reacoes=self.reacoes_bt,
+                                               d_linha=crit.d_linha(self.bloco))
+        linhas = linhas_quadro(self.quadro)
+        t = self.tab_cmp_reacoes
+        t.setRowCount(len(linhas))
+        for k, linha in enumerate(linhas):
+            for j, v in enumerate(linha):
+                item = QTableWidgetItem(v)
+                if j > 0:
+                    item.setTextAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
+                t.setItem(k, j, item)
+        t = self.tab_cmp_as
+        t.setRowCount(len(self.armaduras))
+        for k, a in enumerate(self.armaduras):
+            obs = a.motivo or "; ".join(a.notas)
+            valores = (a.metodo, "—" if a.as_x is None else _fmt(a.as_x, 2), "—" if a.as_y is None else _fmt(a.as_y, 2),
+                       obs)
+            for j, v in enumerate(valores):
+                item = QTableWidgetItem(v)
+                if j in (1, 2):
+                    item.setTextAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
+                if j == 3:
+                    item.setToolTip(obs)
+                t.setItem(k, j, item)
+        notas = [f"{nome}: {m}" for nome, m in self.quadro.motivos.items()] + list(self.quadro.avisos)
+        if self.reacoes_bt is None:
+            notas.insert(0, "As reações do método escolhido falharam: o B2 usa o R2 interno do CEB-70 (base diferente).")
+        if c.finalidade != cg.ELU:
+            notas.insert(0, "Combinação de serviço: as armaduras dimensionam com as combinações ELU.")
+        notas.append(f"Método das reações escolhido: {METODOS[self.metodo.currentIndex()][0]}. O quadro só compara: "
+                     "a reação e a armadura de projeto continuam as do critério.")
+        self.notas_cmp.setText("\n".join(notas))
+
     def _preencher_barras(self) -> None:
         t = self.tab_barras
         linhas = vb.resumo_barras(self.resultado) if self.resultado is not None else []
@@ -385,6 +461,38 @@ class VisualizadorBloco(QWidget):
         else:
             self.destaque = None
         t.blockSignals(False)
+
+
+COLUNAS_CMP = ["Estaca", "R1 Nokkentved", "R2 rígido", "R3 grelha (h/8)", "R3 extrapolada", "R4 placa (h/8)",
+               "R4 extrapolada"]
+
+
+def linhas_quadro(q: cmp.Quadro) -> list[tuple[str, ...]]:
+    """Linhas da tabela de comparação das reações: uma por estaca, depois a convergência de malha e a diferença
+    contra o R2 (só formatação do `comparacao.Quadro`)."""
+    def col(nome, k):
+        v = q.colunas.get(nome)
+        return "—" if v is None else _fmt(v[k])
+
+    def ext(nome, k):
+        c = q.convergencia.get(nome)
+        return "—" if c is None else _fmt(c.extrapolada[k])
+
+    linhas = [(e, col("R1", k), col("R2", k), col("R3", k), ext("R3", k), col("R4", k), ext("R4", k))
+              for k, e in enumerate(q.estacas)]
+
+    def conv(nome):
+        c = q.convergencia.get(nome)
+        if c is None:
+            return "—"
+        return f"{_fmt(100 * c.variacao, 2)} % " + ("(convergiu)" if c.convergiu else "(não convergiu)")
+
+    def dif(nome):
+        return "—" if nome not in q.diferencas else f"{_fmt(100 * q.diferencas[nome], 1)} %"
+
+    linhas.append(("Convergência h/4 → h/8", "", "", conv("R3"), "", conv("R4"), ""))
+    linhas.append(("Diferença máx. contra o R2", "", "", dif("R3"), "", dif("R4"), ""))
+    return linhas
 
 
 def _situacao(atende: bool) -> str:

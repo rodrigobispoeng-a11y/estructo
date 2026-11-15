@@ -13,7 +13,8 @@ Erro
 Aviso
 - PIL-06: menor dimensão entre 14 e 19 cm, com os esforços majorados por γn (13.2.3, Tabela 13.1).
 
-`resultados`: {(id do pilar, id da planta do lance): calculadora.ResultadoPilar ou a exceção do dimensionamento}.
+`resultados`: {(id do pilar, lance): calculadora.ResultadoPilar ou a exceção do dimensionamento}, com o lance como no
+`EsforcoPilar` (id da planta, ou "planta#n" na ocorrência n do pavimento tipo; `dimensionamento.dimensionar_pilares`).
 Chave sem pilar ou sem lance no modelo é ignorada (resultado velho de pilar apagado).
 """
 from __future__ import annotations
@@ -70,12 +71,13 @@ def avisos_de_pilares(projeto, edificio, resultados=None) -> list:
     pilares = {p.id: p for p in edificio.pilares}
     pavs = {pav.id: pav for pav in edificio.pavimentos}
     saida: list = []
-    for (pid, pav_id), r in resultados.items():
+    for (pid, lance_id), r in resultados.items():
+        pav_id, _, ocorrencia = lance_id.partition("#")          # pavimento tipo: "planta#n" (U.10b2i)
         p = pilares.get(pid)
         if p is None or pav_id not in {ln.pavimento_id for ln in p.lances}:
             continue
         pav = pavs.get(pav_id)
-        onde = f"{p.nome} ({pav.nome if pav is not None else pav_id}): "
+        onde = f"{p.nome} ({pav.nome if pav is not None else pav_id}{' #' + ocorrencia if ocorrencia else ''}): "
 
         def linha(codigo, gravidade, texto):
             saida.append(av.Aviso(codigo, gravidade, onde + texto, p.id, av.PILARES, pav_id, (p.x, p.y)))

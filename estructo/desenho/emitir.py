@@ -39,7 +39,7 @@ def _limpo(texto: str) -> str:
 
 
 def e_de_planta(edificio, folha) -> bool:
-    """Folha de fôrmas, locação ou cargas sem vistas: sai a planta do pavimento (P.7l1)."""
+    """Folha de fôrmas, locação ou cargas sem vistas: sai a planta do pavimento (P.7l1). O memorial não é planta."""
     com_vista = any(v.folha_id == folha.id for v in edificio.vistas_folha)
     return folha.conteudo in CONTEUDOS_DE_PLANTA and not com_vista
 
@@ -74,6 +74,12 @@ def emitir(projeto, edificio, folha_ids, pasta, data: str, formatos=FORMATOS, se
         alvo = copy.deepcopy(f)
         if not sem_revisao and alvo.status != em.EMITIDA:
             em.emitir(alvo, data)
+        if em.e_memorial(alvo):
+            gravou = _emitir_memorial(projeto, edificio, alvo, pasta, formatos, criterios, resultado)
+            if gravou and alvo != f:
+                folhas[k] = alvo
+                resultado.emitidas.append(f.id)
+            continue
         planta = e_de_planta(edificio, alvo)
         if not planta and not any(v.folha_id == f.id for v in edificio.vistas_folha):
             resultado.avisos.append(f"{f.titulo}: folha vazia; puxe os detalhes antes de emitir.")
@@ -142,3 +148,72 @@ def _emitir_planta(projeto, edificio, folha, pasta, formatos, criterios, gravar_
                     resultado.avisos.append(f"{folha.titulo}: a planta não cabe na folha em 1:{escala:g}; o PDF saiu "
                                             f"em 1:{n}.")
     return gravou
+
+
+def opcoes_do_memorial(projeto, edificio) -> dict:
+    """Os critérios de emissão do memorial (P.9e) efetivos no edifício."""
+    from estructo import criterios as cr
+
+    def v(chave):
+        return cr.valor_efetivo(chave, projeto.criterios, edificio.norma, edificio=edificio.id).valor
+    return {"nivel": v("memorial_nivel"), "agrupamento": v("memorial_agrupamento"),
+            "secoes": list(v("memorial_secoes")), "formato": v("memorial_formato")}
+
+
+def _emitir_memorial(projeto, edificio, folha, pasta, formatos, criterios, resultado) -> bool:
+    """P.9f: o memorial do edifício (ou do pavimento do item) em PDF, com a revisão desta emissão no rodapé e na capa.
+    O memorial não tem DXF: pedido só em DXF, fica avisado."""
+    from estructo.aplicacoes import memorias as mm
+    from estructo.desenho import memorial_pdf as mp
+    if "pdf" not in formatos:
+        resultado.avisos.append(f"{folha.titulo}: o memorial sai só em PDF; marque o PDF para emiti-lo.")
+        return False
+    memorias, avisos = mm.memorias_do_edificio(edificio, folha.pavimento_id or "")
+    if not memorias:
+        resultado.avisos.append(f"{folha.titulo}: nenhum elemento detalhado para o memorial.")
+        return False
+    o = opcoes_do_memorial(projeto, edificio)
+    caminho = pasta / nome_do_arquivo(projeto, edificio, folha, "pdf", criterios)
+    try:
+        mp.gerar_pdf(projeto, edificio, folha, memorias, caminho, o["nivel"], o["agrupamento"], o["secoes"], avisos)
+    except (OSError, ValueError) as erro:
+        resultado.avisos.append(f"{folha.titulo} (PDF): {erro}")
+        return False
+    resultado.avisos += avisos
+    resultado.arquivos.append(str(caminho))
+    return True
+
+
+def memorial_da_selecao(projeto, edificio, documento_ids, caminho, data: str = "") -> list:
+    """P.9d: o memorial DETALHADO só dos elementos escolhidos (árvore, planta ou lista), fora da lista de emissão: não
+    gera revisão nem muda o edifício. Agrupamento e seções pelos critérios do memorial (P.9e). Devolve os avisos;
+    sem elemento com memória, nada é gravado."""
+    from estructo.aplicacoes import memorias as mm
+    from estructo.desenho import memorial_pdf as mp
+    ids = list(documento_ids)
+    docs = {d.id: d for d in edificio.documentos}
+    memorias, avisos = [], []
+    for i in ids:
+        doc = docs.get(i)
+        if doc is None:
+            continue
+        try:
+            m = mm.memoria_do_documento(doc)
+        except (KeyError, TypeError, ValueError) as erro:
+            avisos.append(f"{doc.nome}: memória não gerada ({erro}).")
+            continue
+        if m is None:
+            avisos.append(f"{doc.nome}: detalhe sem memória de cálculo (desenhado à mão ou de outra aplicação).")
+        else:
+            memorias.append(m)
+    if not memorias:
+        avisos.append("Nenhum elemento escolhido tem memória de cálculo.")
+        return avisos
+    o = opcoes_do_memorial(projeto, edificio)
+    titulo = memorias[0].elemento if len(memorias) == 1 else f"{len(memorias)} elementos"
+    folha = em.Folha(f"Memorial detalhado — {titulo}", em.CONTEUDO_MEMORIAL, "A4")
+    folha.data_emissao = data
+    from pathlib import Path
+    Path(caminho).parent.mkdir(parents=True, exist_ok=True)
+    mp.gerar_pdf(projeto, edificio, folha, memorias, caminho, mp.DETALHADO, o["agrupamento"], o["secoes"], avisos)
+    return avisos

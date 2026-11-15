@@ -15,6 +15,8 @@ DICAS = {
     "armaduras.sapata": "Abre a aplicação de sapata: forma, pilar e arranjo das malhas no formulário, e o desenho no "
                         "arranjo do SapataCalc (planta, cortes, croquis, tabela) refeito a cada campo, com desfazer. "
                         "Salva o desenho e exporta DXF.",
+    "armaduras.muro": "Selecione um muro de arrimo na planta: o detalhamento abre no editor com o arranjo do cálculo "
+                      "(Calcular muro) e avisa quando o muro ou o cálculo mudaram.",
     "armaduras.alavanca": "Abre a aplicação de viga alavanca: sapata de divisa, viga e, se quiser, a sapata do P2 no "
                           "formulário, e o desenho no arranjo do SapataCalc (planta, cortes, croquis, tabela "
                           "consolidada) refeito a cada campo, com desfazer. Salva o desenho e exporta DXF.",
@@ -66,6 +68,8 @@ DICAS = {
                                "(outra sapata ou um pilar) e tecle Enter ou o botão direito. " + ESC,
     "fundacoes.calcular_bloco": "Selecione um bloco na planta: a janela pede os esforços por pilar e abre o "
                                 "visualizador (reações, bielas e tirantes).",
+    "geotecnia.verificar": "Selecione um muro de arrimo na planta: a janela calcula a estabilidade e o "
+                           "dimensionamento em cada etapa, com o arranjo adotado e os avisos.",
     "fundacoes.calcular_sapata": "Selecione uma sapata na planta: a janela pede os esforços por pilar e mostra o "
                                  "solo, a flexão, o cortante, a punção e os avisos.",
     "modelagem.laje": "Clique dentro de um vazio fechado por vigas e confirme (Enter); depois clique onde vai o título. "

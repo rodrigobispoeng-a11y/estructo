@@ -44,7 +44,9 @@ central.registrar(av.VIGAS, lista_de_avisos)   # troca a lista anterior dessa or
   `modelo.enchimentos.avisos_de_enchimentos(projeto, edificio, resultados)` gera os ENC-01 a ENC-05 (faixa maciça
   das aberturas, peça fora da laje, sobreposta, corte abaixo do mínimo, laje com fôrma sem enchimentos).
   `pilares.avisos.avisos_de_pilares(projeto, edificio, resultados)` gera os PIL-01 a PIL-04, PIL-06 e PIL-09, com
-  `resultados` = {(id do pilar, id da planta do lance): ResultadoPilar ou a exceção do dimensionamento}.
+  `resultados` = {(id do pilar, lance): ResultadoPilar ou a exceção do dimensionamento}, com o lance = id da planta, ou
+  "planta#n" no pavimento tipo; quem produz é `pilares.dimensionamento.processar_pilares(projeto, edificio, snap,
+  resultados, combinações)` (U.10b2j).
 - `bloqueia_processamento(avisos)` ou `Central.bloqueia_processamento()` diz se há erro grave. O Processar consulta
   isso antes de rodar o global.
 - Classifiquem os erros de cada frente em erro grave, erro ou aviso. Só a consistência do modelo é erro grave. Um erro
@@ -61,9 +63,10 @@ central.registrar(av.VIGAS, lista_de_avisos)   # troca a lista anterior dessa or
 | Origem | Função | `resultados[origem]` |
 | --- | --- | --- |
 | `av.VIGAS` | `estructo.vigas.central.avisos_de_vigas` | lista de `ResultadoVigaEdificio` |
-| `av.PILARES` | `estructo.pilares.avisos.avisos_de_pilares` | {(id do pilar, id da planta): `ResultadoPilar` ou a exceção} |
+| `av.PILARES` | `estructo.pilares.avisos.avisos_de_pilares` | {(id do pilar, lance): `ResultadoPilar` ou a exceção}, de `pilares.dimensionamento.processar_pilares` |
 | `av.FUNDACOES` | `estructo.fundacoes.blocos.central.avisos_de_blocos` | {id do bloco: `ResultadoBloco`} |
 | `av.SAPATAS` | `estructo.fundacoes.sapatas.central.avisos_de_sapatas` | {id da sapata: `ResultadoSapata`} |
+| `av.MUROS` | `estructo.fundacoes.muros.central.avisos_de_muros` | {id do muro: `ResultadoMuro`} (`calcular_muros`); MUR-01 a MUR-10. Nenhum processamento o passa ainda (como as sapatas: entra com o G05) |
 | `av.ANALISE` | `estructo.analitico.central.avisos_de_analise` | sequência de snapshots, `Diagnostico`, `Bloqueado` ou `Mecanismo` |
 
 - Sem o resultado de uma frente, a lista anterior dela fica, porque é a do último processamento. Exceção: os erros graves da

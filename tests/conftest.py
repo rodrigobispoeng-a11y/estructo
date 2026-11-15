@@ -136,3 +136,16 @@ def capacidade_antes_873(monkeypatch):
     from estructo.fundacoes.muros.motor import estabilidade as S
     monkeypatch.setattr(S, 'CAPACIDADE_ENVOLTORIA_EN', False)
     yield
+
+
+@pytest.fixture
+def arranjo_antes_877(monkeypatch):
+    """Item 8.77 do MuroCalc (P.6c8b): a armadura principal do muro em L passou a ficar por fora, com a distribuição por
+    dentro; os oráculos do arranjo anterior (distribuição por fora) fixam o modelo de antes. Sem os caches da tela do
+    app, que o Estructo não tem."""
+    from estructo.fundacoes.muros.motor import armadura as AR
+    from estructo.fundacoes.muros.motor import armadura_auto_muro as AM
+    AM._MEMO.clear()
+    monkeypatch.setattr(AR, 'ARRANJO_877', False)
+    yield
+    AM._MEMO.clear()

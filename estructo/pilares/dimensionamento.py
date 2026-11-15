@@ -1,0 +1,166 @@
+"""U.10b2i: dimensionamento dos lances dos pilares do modelo com os `EsforcoPilar` da análise (retangulares, em L e em
+U), com os motores da calculadora de pilar (`calculadora.dimensionar_lance`). Sem Qt; kN, m, graus.
+
+Para cada lance do modelo (pilar, planta; com o pavimento tipo, cada ocorrência "planta#n" do `esforcos_de_pilares`):
+- seção nos eixos da calculadora: retângulo b × h, ou L e U da `secao_avulsa` (centroide na origem, onde a análise
+  põe o nó do pilar, `analitico.portico`). A L do modelo (abas [(lx, ex), (ly, ey)], `geometria.solidos.poligono_abas`)
+  no canto 1 é a L da `secao_avulsa` com b = lx, h = ly, esp_y = ex, esp_x = ey; nos outros cantos ela é essa L girada:
+  canto 3 de 180°; cantos 2 e 4 com as abas trocadas (b = ly, h = lx, esp_y = ey, esp_x = ex), girada de +90° e
+  de −90° (conferido no teste pelo contorno). A U (b = lx, h = l1, esp_x = e1, esp_y = ea,
+  esp_x2 = e2, h2 = l2; U.10b2k aceita abas diferentes); circular pelo diâmetro b (U.10b2l); poligonal e perfil ficam recusados (o motivo vai
+  para a Central);
+- esforços passados dos eixos globais para os da seção, girada de θ = ângulo do pilar + giro da L
+  (`para_eixos_da_secao`; vetor força e vetor momento giram juntos; N e T não mudam);
+- comprimento do lance = cota do topo − cota da base dos esforços; ℓe = β·ℓ nas duas direções com β = o maior dos
+  coeficientes de flambagem do pilar. HIPÓTESE CONSERVADORA (D-304): a 15.6 dá ℓe = mín(ℓ0 + h; ℓ), e ℓ (eixo a eixo)
+  é o maior dos dois; o maior β dispensa decidir qual coeficiente vale em cada direção da seção girada;
+- pavimento tipo: o pilar da ocorrência n com a exceção dela (`modelo.pavimento_tipo.ler`, como o pórtico);
+- fck do pilar ou o da planta do lance (`Edificio.fck_do_pavimento(..., pilares=True)`; o pórtico usa o da primeira
+  planta do pilar para a rigidez); cobrimento do pilar, do usuário ou da Tabela 7.2; opções da Central de critérios.
+- lance com duas estações intermediárias na mesma combinação (rebaixo mais nível auxiliar, nó de escada) sai recusado
+  pelos motores do lance (do lado seguro; pendência do U.10b2).
+
+Pilar com `pilar_parede = "Discretizado"`: entram os esforços somados no centroide (seção inteira), leitura
+conservadora até o caso CT-D6 (D-301; o dimensionamento por lâmina é o U.11d2).
+
+Saída: {(id do pilar, lance): ResultadoPilar ou a exceção do dimensionamento}, com o lance como no `EsforcoPilar`
+(id da planta, ou "planta#n"); é a entrada do `avisos.avisos_de_pilares`.
+"""
+from __future__ import annotations
+
+import math
+from dataclasses import replace
+
+from estructo.pilares.contrato import EsforcoPilar, LancePilar
+from estructo.pilares.obliqua import METODO_CURVATURA
+from estructo.pilares.opcoes import OpcoesPilar
+
+# canto da L do modelo → (abas trocadas, giro em graus) para chegar à L da secao_avulsa (canto 1)
+_CANTOS_L = {"Canto 1": (False, 0.0), "Canto 2": (True, 90.0), "Canto 3": (False, 180.0), "Canto 4": (True, -90.0)}
+
+
+class FormaNaoDimensionada(ValueError):
+    """Forma de pilar que o dimensionamento do modelo ainda não cobre."""
+
+
+def geometria_do_lance(pilar, lance) -> tuple[str, float, float, float, float, float]:
+    """(forma da calculadora, b, h, esp_x, esp_y, giro em graus da seção da calculadora até os eixos locais do pilar)."""
+    if pilar.forma == "Retangular" and not lance.poligono:
+        return "retangular", lance.b, lance.h, 0.0, 0.0, 0.0
+    if pilar.forma == "Em L" and lance.abas:
+        (lx, ex), (ly, ey) = lance.abas[0], lance.abas[1]
+        trocar, giro = _CANTOS_L[getattr(pilar, "canto_abas", "Canto 1")]
+        if trocar:
+            return "L", ly, lx, ex, ey, giro
+        return "L", lx, ly, ey, ex, giro
+    if pilar.forma == "Em U" and lance.abas:
+        (lx, ea), (l1, e1) = lance.abas[0], lance.abas[1]
+        return "U", lx, l1, e1, ea, 0.0                           # a aba da direita: `aba_da_direita`
+    if pilar.forma == "Circular" and not lance.poligono:
+        return "circular", lance.b, lance.b, 0.0, 0.0, 0.0        # U.10b2l: diâmetro = b (`solidos.contorno_do_pilar`)
+    raise FormaNaoDimensionada(f"pilar {pilar.forma.lower()} ainda não é dimensionado no modelo (U.10b2)")
+
+
+def aba_da_direita(pilar, lance) -> tuple[float, float]:
+    """U (U.10b2k): (esp_x2, h2) da calculadora = (e2, l2) da aba da direita do modelo; (0, 0) nas outras formas."""
+    if pilar.forma == "Em U" and lance.abas:
+        l2, e2 = lance.abas[2]
+        return e2, l2
+    return 0.0, 0.0
+
+
+def para_eixos_da_secao(e: EsforcoPilar, rotacao: float) -> EsforcoPilar:
+    """O mesmo esforço nos eixos da seção girada de `rotacao` graus (anti-horário) em relação aos globais: as
+    componentes x, y da força e do momento passam a u, v (u = c·x + s·y, v = −s·x + c·y); N e T não mudam.
+    `para_eixos_da_secao(e, θ).no_nucleo(0) == e.no_nucleo(θ)` (`contrato.EsforcoPilar.no_nucleo`)."""
+    c, s = math.cos(math.radians(rotacao)), math.sin(math.radians(rotacao))
+    return replace(e, Vx=c * e.Vx + s * e.Vy, Vy=-s * e.Vx + c * e.Vy, Mx=c * e.Mx + s * e.My,
+                   My=-s * e.Mx + c * e.My)
+
+
+def cobrimento_do_pilar(edificio, pilar) -> float:
+    """m: o do pilar; senão o do usuário no edifício para "viga/pilar"; senão o nominal da Tabela 7.2 pela CAA e pela
+    edição do edifício (`normas.durabilidade_6118`, como o `modelo.blocos.cobrimento_do_bloco`)."""
+    if pilar.cobrimento is not None:
+        return float(pilar.cobrimento)
+    usuario = getattr(edificio, "cobrimentos_usuario", {}).get("viga/pilar")
+    if usuario is not None:
+        return float(usuario) / 1000.0
+    from estructo.normas.durabilidade_6118 import cobrimento_nominal
+    c = cobrimento_nominal(edificio.caa, "viga/pilar", edificio.norma, controle_rigoroso=edificio.controle_rigoroso)
+    return c.valor / 1000.0
+
+
+def dimensionar_lance_do_modelo(edificio, pilar, lance_id: str, esforcos: list[EsforcoPilar], *,
+                                opcoes: OpcoesPilar | None = None, metodo: str = METODO_CURVATURA,
+                                cobrimento: float | None = None):
+    """`calculadora.ResultadoPilar` do lance `lance_id` ("planta" ou "planta#n") com os esforços dele (ELU)."""
+    from estructo.modelo import pavimento_tipo as pt
+    from estructo.pilares.calculadora import DadosPilar, dimensionar_lance
+    from estructo.pilares.calculadora import lance_e_esforcos as _secao
+    planta, _, n = lance_id.partition("#")
+    pilar = pt.ler(pilar, planta, int(n) if n else 1)      # a ocorrência com a exceção dela, como o pórtico
+    lance = pilar.lance(planta)
+    if lance is None:
+        raise ValueError(f"{pilar.nome}: sem lance na planta {planta}")
+    forma, b, h, esp_x, esp_y, giro = geometria_do_lance(pilar, lance)
+    es = [e for e in esforcos if e.estado_limite == "ELU"]
+    if not es:
+        raise ValueError(f"{pilar.nome}: lance sem esforços de ELU")
+    cota_base = min(e.cota for e in es if e.estacao == "base")
+    comprimento = max(e.cota for e in es if e.estacao == "topo") - cota_base
+    beta = max(pilar.flambagem_x, pilar.flambagem_y)              # D-304: hipótese conservadora (cabeçalho)
+    pav = next((p for p in edificio.pavimentos if p.id == planta), None)
+    if pav is None:
+        raise ValueError(f"{pilar.nome}: planta {planta} inexistente no edifício")
+    fck = pilar.fck or edificio.fck_do_pavimento(pav, pilares=True)
+    esp_x2, h2 = aba_da_direita(pilar, lance)
+    d = DadosPilar(b=b, h=h, forma=forma, esp_x=esp_x or 0.15, esp_y=esp_y or 0.15, esp_x2=esp_x2, h2=h2,
+                   comprimento=comprimento,
+                   le_x=beta * comprimento, le_y=beta * comprimento, fck=fck,
+                   cobrimento=cobrimento if cobrimento is not None else cobrimento_do_pilar(edificio, pilar),
+                   estribo_mm=None, metodo=metodo, opcoes=opcoes or OpcoesPilar())
+    secao = _secao(d)[0].secao                                    # a seção da calculadora, centroide na origem
+    rotacao = math.degrees(pilar.angulo) + giro
+    la = LancePilar(lance_id, comprimento, cota_base, d.le_x, d.le_y, secao)
+    return dimensionar_lance(d, la, [para_eixos_da_secao(e, rotacao) for e in es])
+
+
+def dimensionar_pilares(edificio, esforcos: list[EsforcoPilar], *, opcoes=None,
+                        metodo: str = METODO_CURVATURA) -> dict:
+    """{(id do pilar, lance): ResultadoPilar ou a exceção} de todos os lances com esforços de ELU. `opcoes`:
+    `OpcoesPilar` para todos, ou uma função (pilar, id da planta) → `OpcoesPilar` (critérios por elemento)."""
+    pilares = {p.id: p for p in edificio.pilares}
+    por: dict = {}
+    for e in esforcos:
+        if e.pilar in pilares:
+            por.setdefault((e.pilar, e.lance), []).append(e)
+    saida = {}
+    for (pid, lance_id), es in sorted(por.items()):
+        try:
+            o = opcoes(pilares[pid], lance_id.partition("#")[0]) if callable(opcoes) else opcoes
+            saida[(pid, lance_id)] = dimensionar_lance_do_modelo(edificio, pilares[pid], lance_id, es,
+                                                                 opcoes=o, metodo=metodo)
+        except ValueError as exc:                                 # SemArranjo, EsbeltezExcessiva, dimensões, forma
+            saida[(pid, lance_id)] = exc
+    return saida
+
+
+def processar_pilares(projeto, edificio, snap, resultados, combinacoes, segunda_ordem: dict | None = None, *,
+                      metodo: str = METODO_CURVATURA) -> dict:
+    """Passo dos pilares no processamento (U.10b2j): os `EsforcoPilar` das combinações de ELU do pórtico
+    (`analitico.combinacoes.esforcos_de_pilares`, com a 2ª ordem global de `segunda_ordem`, S.6) e o
+    `dimensionar_pilares` com as opções da Central de critérios no ponto de cada pilar (edifício, planta, elemento).
+    A saída é `resultados[avisos.PILARES]` do `avisos.montar_central`. Erro da leitura dos esforços (por exemplo a
+    2ª ordem global recusada, S6-SEGUNDA-ORDEM-RECUSADA) sobe para quem processa."""
+    from estructo.analitico.combinacoes import esforcos_de_pilares
+    from estructo.fundacoes.blocos.cargas import ELU
+    from estructo.pilares.opcoes import opcoes_dos_criterios
+    elu = [c for c in combinacoes if c.finalidade == ELU]
+    esforcos = esforcos_de_pilares(snap, resultados, elu, segunda_ordem)
+    criterios = getattr(projeto, "criterios", ()) or ()
+
+    def opcoes(pilar, planta):
+        return opcoes_dos_criterios(criterios, edificio.norma, edificio=edificio.id, pavimento=planta,
+                                    elemento=pilar.id)
+    return dimensionar_pilares(edificio, esforcos, opcoes=opcoes, metodo=metodo)

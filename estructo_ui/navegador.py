@@ -445,6 +445,7 @@ class PainelItens(QWidget):
     itemEscolhido = Signal(object)    # Alvo do produto escolhido
     itemAberto = Signal(object)       # duplo clique: Alvo a abrir no editor
     verificarPedido = Signal(object)  # P.7j: menu do detalhe, Verificar (Alvo)
+    memorialPedido = Signal(list)     # P.9d: menu do detalhe, memorial detalhado dos escolhidos (lista de Alvo)
     pastaEscolhida = Signal(object)   # clique no caminho: dado do nó da árvore
 
     def __init__(self) -> None:
@@ -486,6 +487,8 @@ class PainelItens(QWidget):
         self.lista = _ListaItens()
         self.lista.setObjectName("itensPasta")
         self.lista.setDragEnabled(True)                     # P.7c2: o detalhe vai para a folha
+        # P.9d: Ctrl e Shift escolhem vários detalhes (memorial detalhado dos escolhidos)
+        self.lista.setSelectionMode(QTreeWidget.SelectionMode.ExtendedSelection)
         self.lista.setDragDropMode(QTreeWidget.DragDropMode.DragOnly)
         self.lista.setColumnCount(2)
         self.lista.setHeaderHidden(True)
@@ -517,7 +520,20 @@ class PainelItens(QWidget):
                 acoes.append(("Verificado ✓", None))
             else:
                 acoes.append(("Verificar", lambda: self.verificarPedido.emit(produto.alvo)))
+            acoes.append(("Memorial detalhado…", lambda: self.memorialPedido.emit(self.alvos_escolhidos(item))))
         return acoes
+
+    def alvos_escolhidos(self, item=None) -> list:
+        """P.9d: os detalhes de armadura escolhidos na lista (o do clique entra mesmo fora da seleção)."""
+        itens = list(self.lista.selectedItems())
+        if item is not None and item not in itens:
+            itens.append(item)
+        alvos = []
+        for i in itens:
+            p = i.data(0, Qt.ItemDataRole.UserRole)
+            if isinstance(p, Produto) and p.alvo.editor == EDITOR_ARMADURAS and p.alvo not in alvos:
+                alvos.append(p.alvo)
+        return alvos
 
     def _menu_do_item(self, ponto) -> None:
         acoes = self.acoes_do_item(self.lista.itemAt(ponto))

@@ -16,11 +16,11 @@ from estructo.modelo import Criterio, Edificio, Pavimento, Projeto
 from estructo.modelo import muros as mu
 
 
-def _projeto(integrado=True, sigma=200.0, criterios=(), repeticoes=1, dente=False):
+def _projeto(integrado=True, drenagem_eficaz=True, sigma=200.0, criterios=(), repeticoes=1, dente=False):
     ed = Edificio("M", "Residencial", pavimentos=[Pavimento("Subsolo", 0.0, 3.0, "Subsolo")])
     ed.pavimentos[0].repeticoes = repeticoes
     m = mu.Muro(nome="M1", pontos=[(0.0, 0.0), (4.0, 0.0)], altura=3.0, altura_base=0.4, largura_base=2.0, ponta=0.3,
-                espessura_topo=0.2, espessura_base=0.2, dfs=0.0, integrado=integrado, tensao_admissivel=sigma,
+                espessura_topo=0.2, espessura_base=0.2, dfs=0.0, integrado=integrado, drenagem_eficaz=True, tensao_admissivel=sigma,
                 dente=dente)
     ed.pavimentos[0].muros.append(m)
     proj = Projeto(edificios=[ed], criterios=list(criterios))

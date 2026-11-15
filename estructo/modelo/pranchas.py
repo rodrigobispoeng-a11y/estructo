@@ -24,6 +24,7 @@ FAIXAS = {
     "altura_texto_carimbo": (1.0, 10.0), "altura_titulo_carimbo": (1.0, 15.0),
     "largura_notas": (0.0, 400.0), "largura_corte": (0.0, 400.0), "altura_corte": (0.0, 400.0),
     "altura_detalhes_tipicos": (0.0, 300.0), "altura_detalhes_tipicos_armaduras": (0.0, 300.0),
+    "altura_notas_armaduras": (0.0, 600.0),
     "cor_ferro": (1, 255), "cor_hachura_pilar": (1, 255),
 }
 # P.7b: campos que o modelo do código da folha pode usar (`modelo_codigo`, formatação do Python)
@@ -87,7 +88,14 @@ class CriteriosPranchas:
     # detalhes típicos mais baixa (65 mm tirados do croqui, hipótese), da margem esquerda até o carimbo
     tabela_aco_no_canto_armaduras: bool = True
     reservar_corte_armaduras: bool = False
-    altura_detalhes_tipicos_armaduras: float = 65.0  # mm
+    # pedido de 15/11/2026 01h34 Cuiabá: na prancha de armadura há poucas notas e poucos detalhes típicos, e a folha
+    # deve levar mais detalhamentos: a faixa do pé fica livre (0) e as notas ocupam só um trecho acima do carimbo,
+    # como na prancha de sapatas do escritório (privado/REF-PRANCHAS, ~60 mm de observações; hipótese, D-346)
+    altura_detalhes_tipicos_armaduras: float = 0.0  # mm
+    altura_notas_armaduras: float = 60.0            # mm acima do carimbo; 0 = até o topo da moldura
+    # pedido de 15/11/2026 01h34 Cuiabá: detalhes em linhas alinhadas pelo topo, em ordem crescente da esquerda para
+    # a direita e de cima para baixo, com o espaçamento mínimo (na «sequência numérica»)
+    distribuir_em_linhas: bool = True
     # saída da folha (pedidos do Eng. Rodrigo de 14/11/2026 04h27 UTC): as notas de cada detalhe não saem na folha;
     # as barras vão para a camada FERRO, cor 160 (azul); a hachura do pilar com a cor 253 e o contorno preto
     notas_dos_detalhes: bool = False

@@ -71,10 +71,13 @@ NOMES_RESERVAS = {"notas": "notas", "corte": "corte esquemático", "detalhes_tip
 def _reservas(moldura: Retangulo, carimbo: Retangulo, c, armadura: bool = False) -> dict:
     """Áreas reservadas (mm), cortadas pela moldura: notas acima do carimbo, alinhadas à direita da moldura; corte
     à esquerda do carimbo, no pé; detalhes típicos no pé, da margem esquerda até o corte (ou o carimbo). Na prancha
-    de armadura valem `reservar_corte_armaduras` e `altura_detalhes_tipicos_armaduras`."""
+    de armadura valem `reservar_corte_armaduras`, `altura_detalhes_tipicos_armaduras` e `altura_notas_armaduras`."""
     saida = {}
     if c.reservar_notas and c.largura_notas > 0 and carimbo[3] < moldura[3]:
-        saida["notas"] = (max(moldura[2] - c.largura_notas, moldura[0]), carimbo[3], moldura[2], moldura[3])
+        topo = moldura[3]
+        if armadura and getattr(c, "altura_notas_armaduras", 0.0) > 0:      # 15/11/2026: só o trecho das notas
+            topo = min(carimbo[3] + c.altura_notas_armaduras, moldura[3])
+        saida["notas"] = (max(moldura[2] - c.largura_notas, moldura[0]), carimbo[3], moldura[2], topo)
     limite = carimbo[0]
     reservar_corte = c.reservar_corte_armaduras if armadura else c.reservar_corte
     altura_tipicos = c.altura_detalhes_tipicos_armaduras if armadura else c.altura_detalhes_tipicos
@@ -204,7 +207,7 @@ def lugar_livre(edificio, folha, largura: float, altura: float, criterios=None,
     útil de cima para baixo e da esquerda para a direita, com o espaçamento dos critérios entre as vistas (a
     montagem automática pelos critérios é a P.7e). `evitar`: retângulos a mais tratados como ocupados (a P.7e passa
     a relação do aço já crescida com a vista nova). None se não couber."""
-    from estructo.modelo.pranchas import CriteriosPranchas
+    from estructo.modelo.pranchas import ORDENACOES, CriteriosPranchas
     c = criterios or CriteriosPranchas()
     p = papel_da_folha(folha, c)
     docs = {d.id: d for d in edificio.documentos}
@@ -225,6 +228,11 @@ def lugar_livre(edificio, folha, largura: float, altura: float, criterios=None,
     a = c.afastamento_moldura                 # afastamento mínimo dos detalhes até a moldura
     x0, y0, x1, y1 = p.moldura[0] + a, p.moldura[1] + a, p.moldura[2] - a, p.moldura[3] - a
     passo = 5.0
+    if getattr(c, "distribuir_em_linhas", False) and c.ordenacao == ORDENACOES[0]:
+        caixas = [caixa_no_papel(v, docs[v.documento_id]) for v in vistas_da_folha(edificio, folha.id)
+                  if v.documento_id in docs]
+        return _em_linhas([r for r in caixas if r is not None], largura, altura, p, ocupados,
+                          (x0, y0, x1, y1), c.espacamento_vertical, passo)
     y = y1 - altura
     while y >= y0 - 1e-9:
         x = x0
@@ -235,6 +243,39 @@ def lugar_livre(edificio, folha, largura: float, altura: float, criterios=None,
             x += passo
         y -= passo
     return None
+
+
+def _em_linhas(caixas, largura, altura, p, ocupados, area, esp_v, passo):
+    """Pedido de 15/11/2026 01h34 Cuiabá: os detalhes em linhas alinhadas pelo topo, em ordem crescente da esquerda
+    para a direita e de cima para baixo. A linha atual é a do último detalhe na ordem de leitura (o mesmo topo); o novo entra à
+    direita dele, no primeiro lugar livre da linha. Sem lugar, abre a linha de baixo: topo = a base mais baixa da linha
+    atual menos o espaçamento vertical. O espaçamento horizontal já está nos `ocupados`. None se não couber."""
+    x0, y0, x1, y1 = area
+
+    def na_linha(topo, x):
+        y = topo - altura
+        if y < y0 - 1e-9:
+            return None
+        while x + largura <= x1 + 1e-9:
+            r = (x, y, x + largura, topo)
+            if cabe(r, p) and not any(_cruza(r, o) for o in ocupados):
+                return (x, y)
+            x += passo
+        return None
+    def descendo(topo, x):
+        while topo - altura >= y0 - 1e-9:
+            pos = na_linha(topo, x)
+            if pos is not None:
+                return pos
+            da_linha = [r for r in caixas if abs(r[3] - topo) < 1e-6]
+            base = min((r[1] for r in da_linha), default=topo - passo)
+            topo, x = min(base - esp_v, topo - passo), x0
+        return None
+    if not caixas:
+        return descendo(y1, x0)
+    ultima = min(caixas, key=lambda r: (round(r[3], 6), -r[2]))   # o último na ordem de leitura
+    # depois do último não coube (por exemplo, uma vista posta à mão no pé da folha): procura do alto da folha
+    return descendo(ultima[3], ultima[2]) or descendo(y1, x0)
 
 
 # --- comandos (diferença e desfazer) ---------------------------------------------------------------------------------

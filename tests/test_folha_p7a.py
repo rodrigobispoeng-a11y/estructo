@@ -148,13 +148,14 @@ def test_areas_reservadas_notas_corte_e_detalhes_tipicos():
     hist.executar(fl.documento_no_projeto(ed, s1))
     hist.executar(fl.inserir_vista(ed, folha.id, s1.id))
     assert fl.caixa_no_papel(ed.vistas_folha[0], s1) == pytest.approx((35.0, 374.0, 635.0, 574.0))
-    # a folha do teste é de armadura («Armação de fundações», pedido de 14/11/2026 04h15 UTC): sem o corte e com os
-    # detalhes típicos de 65 mm até o carimbo → (25, 10, 651, 75); a vista descida 320 mm fica em y 64…264
-    assert fl.papel_da_folha(folha).reservas == {"notas": (651.0, 130.0, 831.0, 584.0),
-                                                 "detalhes_tipicos": (25.0, 10.0, 651.0, 75.0)}
+    # a folha do teste é de armadura («Armação de fundações»). Pedido de 15/11/2026 01h34 Cuiabá (croqui com os
+    # detalhes até o pé da folha; «a quantidade de notas em pranchas de armaduras é menor»): sem corte, sem detalhes
+    # típicos e notas com 60 mm acima do carimbo → (651, 130, 831, 130 + 60) (D-346). Antes eram os detalhes típicos
+    # de 65 mm (pedido de 14/11 04h15 UTC), regra substituída por ele. A vista descida 320 mm (y 64…264, x 35…635)
+    # não cai mais em reserva nenhuma.
+    assert fl.papel_da_folha(folha).reservas == {"notas": (651.0, 130.0, 831.0, 190.0)}
     hist.executar(fl.mover_vista(ed, ed.vistas_folha[0].id, 0.0, -320.0))
-    problemas = fl.problemas_da_folha(ed, folha)
-    assert any("detalhes típicos" in m for m in problemas) and not any("corte" in m for m in problemas)
+    assert fl.problemas_da_folha(ed, folha) == []
     # numa folha de fôrmas o corte continua reservado
     folha.conteudo = "Formas"
     assert any("detalhes típicos" in m and "corte esquemático" in m for m in fl.problemas_da_folha(ed, folha))

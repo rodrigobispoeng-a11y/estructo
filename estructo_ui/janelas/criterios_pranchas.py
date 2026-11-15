@@ -49,12 +49,15 @@ ROTULOS = {
     "cor_ferro": "Cor das barras", "cor_hachura_pilar": "Cor da hachura do pilar",
     "reservar_corte_armaduras": "Armaduras: reservar o corte esquemático",
     "altura_detalhes_tipicos_armaduras": "Armaduras: altura dos detalhes típicos",
+    "altura_notas_armaduras": "Armaduras: altura das notas acima do carimbo (0 = até o topo)",
+    "distribuir_em_linhas": "Detalhes em linhas alinhadas pelo topo",
 }
 OPCOES = {"formato": FORMATOS_FOLHA, "formato_caderno": FORMATOS_FOLHA, "ordenacao": ORDENACOES,
           "tipo_relacao": TIPOS_RELACAO, "apresentacao_resumo": APRESENTACOES_RESUMO}
 GRUPOS = (
     ("Folha e selo", ("formato", "largura_selo", "altura_selo", "largura_campo_pecas", "margem_esquerda", "margem_demais")),
-    ("Espaçamento entre detalhes", ("espacamento_horizontal", "espacamento_vertical", "afastamento_moldura", "ordenacao")),
+    ("Espaçamento entre detalhes", ("espacamento_horizontal", "espacamento_vertical", "afastamento_moldura", "ordenacao",
+                                    "distribuir_em_linhas")),
     ("Caderno", ("caderno", "formato_caderno", "permitir_reducao_escala")),
     ("Relação do aço", ("tipo_relacao", "numero_inicial", "indicar_comprimento_total", "relacao_por_elemento",
                         "relacao_por_prancha")),
@@ -64,7 +67,7 @@ GRUPOS = (
     ("Áreas reservadas da folha", ("reservar_notas", "largura_notas", "reservar_corte", "largura_corte",
                                    "altura_corte", "reservar_detalhes_tipicos", "altura_detalhes_tipicos",
                                    "tabela_aco_no_canto_armaduras", "reservar_corte_armaduras",
-                                   "altura_detalhes_tipicos_armaduras")),
+                                   "altura_detalhes_tipicos_armaduras", "altura_notas_armaduras")),
     ("Saída da folha (DXF e PDF)", ("notas_dos_detalhes", "camada_ferro", "cor_ferro", "cor_hachura_pilar")),
 )
 

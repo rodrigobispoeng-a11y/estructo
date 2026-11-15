@@ -60,6 +60,12 @@ def test_quatro_estacas_s1_com_altura_limitada_e_s2_na_face():
     assert t.c == pytest.approx(0.40) and t.limite == pytest.approx(507.055, abs=1e-3)
     assert not t.atende and t.taxa == pytest.approx(1000 / 507.05508, rel=1e-6) and "D-248" in t.hipotese
     assert any("D-248" in a for a in r.avisos) and any("S2 −y" in a and "Tm" in a for a in r.avisos)
+    # 6.4, cortante local: b2' = 0,7375 + 0,40 = 1,1375; h2' = 0,7375;
+    # Rm = 1000·0,12/1,5·1,1375·0,7375·√25 = 80·0,83890625·5 = 335,5625 kN < R = 500: não atende nas quatro.
+    assert [x.estaca for x in r.local] == ["E1", "E2", "E3", "E4"]
+    assert all(x.limite == pytest.approx(335.5625, rel=1e-12) and x.b2 == pytest.approx(1.1375) and not x.atende
+               for x in r.local)
+    assert sum("6.4" in a for a in r.avisos) == 4 and r.local[0].taxa == pytest.approx(500 / 335.5625)
 
 
 def test_s2_a_meia_altura_util_e_peso_proprio_deduzido():
@@ -106,7 +112,7 @@ def test_duas_estacas_um_quinto_e_sem_s2():
     assert s.momento == pytest.approx(247.5) and s.d == pytest.approx(0.675) and s.largura == pytest.approx(0.60)
     assert r.as_x == pytest.approx(8.7011, abs=1e-4)
     assert r.as_y_calc == 0.0 and r.as_y == pytest.approx(8.7011 / 5, abs=1e-4)
-    assert r.s2 == ()
+    assert r.s2 == () and r.local == ()                       # 6.4 não vale para duas estacas
 
 
 def test_bloco_alongado_poe_s2_na_face():

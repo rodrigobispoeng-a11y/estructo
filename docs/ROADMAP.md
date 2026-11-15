@@ -1143,6 +1143,8 @@ Dúvidas D-200 a D-219.
 - [x] Q.5b2 CEB-70: limite Tm da S2 (6.3.2) pela hipótese conservadora da D-248, achada nas referências (fator 0,25,
   MPa e MN do exemplo do tradutor, Macedo 2022, p. 62; γb = 1,5 fora da raiz); taxa T2/Tm e veredito com o aviso da
   hipótese
+- [x] Q.5b3 CEB-70: cortante local junto às estacas (6.4), Rm = 0,12/γb·b2'·h2'·√fck com a leitura da D-248 confirmada
+  (γb = 1,5 fora da raiz), em todas as estacas, com veredito e aviso
 - [x] Q.8b2 Aba "Comparação de métodos": reações por estaca R1 a R4 (malha h/8, extrapolada, convergência e
   diferença contra o R2, do Q.3f) e armadura inferior principal B3 × B2 (CEB-70) lado a lado, na mesma base de carga
   da treliça, com o motivo de cada método fora do domínio (captura em docs/capturas/Q.8b2-comparacao.png)

@@ -32,6 +32,10 @@ S2, força cortante (itens 6.1 a 6.3.2), em cada direção e lado:
   limite menor. c é a distância da FACE do pilar ao eixo da estaca mais afastada (o texto mede da S2; da face é maior
   e reduz o fator) e d a altura útil. Fator 1 − c/(5·d) ≥ 0. Não se aplica a blocos sobre duas estacas (6.4, último
   parágrafo).
+- cortante local junto à estaca (6.4): seção a h1/2 da face da estaca, b2' = h1 + φ da estaca, h2' = h1 = d (altura
+  útil, bloco de altura constante); R da estaca ≤ Rm = 0,12/γb·b2'·h2'·√fck, nas mesmas unidades e com o mesmo γb = 1,5
+  fora da raiz do Tm (leitura da D-248 confirmada pelo Eng. Rodrigo em 15/11/2026). Verificado em todas as estacas
+  (o texto cita as de canto como exemplo). Não se aplica a blocos sobre duas estacas.
 
 Um pilar só, estacas verticais. As reações vêm do R2 (bloco rígido) se não forem dadas; Md = momento já de cálculo
 (a combinação ELU vem pronta).
@@ -51,9 +55,10 @@ TRANSVERSAL = 0.2           # item 3.2: 1/5
 ALONGADO = 1.5              # item 6.2.2: c > 1,5·b'
 CAMPO_MIN, CAMPO_MAX = 0.5, 2.0     # item 1, figs. 1 e 2: ht/2 ≤ c ≤ 2·ht
 FATOR_TM = 0.25             # item 6.3.2, com fck em MPa e Tm em MN (hipótese da D-248)
+FATOR_RM = 0.12             # item 6.4, mesmas unidades
 GAMA_C = 1.5                # γb do CEB-FIP 1970 (hipótese conservadora da D-248; NBR 6118:2023, 12.4.1: 1,4)
-HIPOTESE_TM = ("Tm pela hipótese conservadora da D-248 (0,25/1,5·√fck em MPa, c da face do pilar), a confirmar pelo "
-               "Eng. Rodrigo")
+HIPOTESE_TM = ("Tm e Rm na leitura da D-248 (0,25 e 0,12/1,5·√fck em MPa, c da face do pilar; confirmada em "
+               "15/11/2026); b2 limitado ao bloco e o c do bloco alongado ainda são hipóteses (D-248, pergunta 3)")
 LADOS = (("+x", (1.0, 0.0)), ("−x", (-1.0, 0.0)), ("+y", (0.0, 1.0)), ("−y", (0.0, -1.0)))
 
 
@@ -98,6 +103,23 @@ class SecaoS2:
 
 
 @dataclass(frozen=True)
+class CortanteLocal:
+    estaca: str
+    reacao: float               # R de cálculo da estaca (kN)
+    b2: float                   # b2' = h1 + φ (m)
+    h2: float                   # h2' = h1 (m)
+    limite: float               # Rm (kN)
+
+    @property
+    def taxa(self) -> float:
+        return self.reacao / self.limite
+
+    @property
+    def atende(self) -> bool:
+        return self.reacao <= self.limite + 1e-9
+
+
+@dataclass(frozen=True)
 class ResultadoCEB70:
     carregamento: str
     d: float                                    # altura útil do bloco (m)
@@ -108,6 +130,7 @@ class ResultadoCEB70:
     as_x_calc: float
     as_y_calc: float
     avisos: tuple[str, ...] = field(default_factory=tuple)
+    local: tuple[CortanteLocal, ...] = ()         # 6.4, vazio em bloco de duas estacas
 
 
 def _n(v: float, casas: int = 2) -> str:
@@ -149,6 +172,11 @@ def limite_tm(b2: float, h2: float, c: float, d: float, fck: float, gama_c: floa
     """Tm (kN) do item 6.3.2 na leitura da D-248: 0,25/γc·(1 − c/(5·d))·b2·h2·√fck, fck em MPa, medidas em m."""
     fator = max(0.0, 1.0 - c / (5.0 * d))
     return 1000.0 * FATOR_TM / gama_c * fator * b2 * h2 * fck ** 0.5
+
+
+def limite_rm(b2: float, h2: float, fck: float, gama_c: float = GAMA_C) -> float:
+    """Rm (kN) do item 6.4: 0,12/γb·b2'·h2'·√fck, fck em MPa, medidas em m (leitura da D-248)."""
+    return 1000.0 * FATOR_RM / gama_c * b2 * h2 * fck ** 0.5
 
 
 def _as_flexao(b: float, d: float, d_linha: float, md: float, fck: float, fyk: float) -> tuple[float, list[str]]:
@@ -238,10 +266,20 @@ def calcular(bloco: Bloco, carga: Carregamento, reacoes: ResultadoReacoes | None
     as_y_calc = max(s.as_calc for s in s1s if s.lado in ("+y", "−y"))
     as_x = max(as_x_calc, TRANSVERSAL * as_y_calc)
     as_y = max(as_y_calc, TRANSVERSAL * as_x_calc)
+    local = []
+    if len(bloco.estacas) > 2:
+        for e, r in est:
+            b2l = d + e.diametro
+            cl = CortanteLocal(e.id, r, b2l, d, limite_rm(b2l, d, bloco.fck))
+            local.append(cl)
+            if not cl.atende:
+                avisos.append(f"Estaca {e.id}: R = {_n(r, 1)} kN > Rm = {_n(cl.limite, 1)} kN (CEB-70, 6.4, cortante "
+                              "local): aumentar a altura do bloco")
     for t in s2s:
         if not t.atende:
             avisos.append(f"S2 {t.lado}: T2 = {_n(t.cortante, 1)} kN > Tm = {_n(t.limite, 1)} kN (CEB-70, 6.3.2): "
                           "aumentar a altura do bloco")
     if s2s:
         avisos.append("S2: " + HIPOTESE_TM)
-    return ResultadoCEB70(carga.nome, d, tuple(s1s), tuple(s2s), as_x, as_y, as_x_calc, as_y_calc, tuple(avisos))
+    return ResultadoCEB70(carga.nome, d, tuple(s1s), tuple(s2s), as_x, as_y, as_x_calc, as_y_calc, tuple(avisos),
+                          tuple(local))

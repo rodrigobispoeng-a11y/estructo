@@ -163,8 +163,12 @@ def armadura_inferior(bloco: Bloco, carga: Carregamento, trelica=None, reacoes: 
         notas = ["seção S1 na largura do bloco; inclui a regra de 1/5 (item 3.2)"]
         if r.s2:
             pior = max(r.s2, key=lambda t: t.taxa)
-            notas.append(f"cortante na S2: T2/Tm = {pior.taxa:.2f} no lado {pior.lado} "
-                         f"({'atende' if pior.atende else 'NÃO ATENDE'}; Tm pela hipótese da D-248)".replace(".", ",", 1))
+            notas.append("cortante na S2: T2/Tm = " + f"{pior.taxa:.2f}".replace(".", ",") + f" no lado {pior.lado} "
+                         f"({'atende' if pior.atende else 'NÃO ATENDE'}; Tm na leitura da D-248)")
+        if r.local:
+            pior = max(r.local, key=lambda t: t.taxa)
+            notas.append("cortante local (6.4): R/Rm = " + f"{pior.taxa:.2f}".replace(".", ",")
+                         + f" na estaca {pior.estaca} ({'atende' if pior.atende else 'NÃO ATENDE'})")
         b2 = ArmaduraMetodo("B2 — CEB-70", r.as_x, r.as_y, notas=tuple(notas) + r.avisos)
     except (rc.ForaDoDominio, ValueError) as erro:
         b2 = ArmaduraMetodo("B2 — CEB-70", None, None, str(erro))

@@ -144,14 +144,14 @@ class _Pilar:
             # na seção, como o estribo suplementar da 011 (pedido de 15/11/2026): abraça as duas barras com meia volta
             # e volta 5 cm do outro lado (o lado inteiro em cima ou à esquerda, as pontas embaixo ou à direita); preto,
             # no nível do contorno do estribo na seção, como o estribo (pedido de 15/11/2026 13h10 Cuiabá)
-            rw = r + la.estribo_mm / 2000.0 * k
+            rw = max(la.bitola_mm / 2000.0 * k, self.x(RAIO_BARRA_MM)) + la.estribo_mm / 2000.0 * k
             perna = GRAMPO_CROQUI_M[1] * k
             for v in sorted({round(pontos[i][0], 9) for i in sem if xs[0] < pontos[i][0] < xs[-1]}):
-                laco = _laco_grampo(ys[0], ys[-1], rw, perna)          # no referencial do grampo deitado
+                laco = _laco_grampo(y0 + di, y0 + h - di, rw, perna)   # no referencial do grampo deitado
                 f.prim(N_FORMA, "Polilinha", [(v - q, p) for p, q in laco])
                 n_grampos += 1
             for v in sorted({round(pontos[i][1], 9) for i in sem if ys[0] < pontos[i][1] < ys[-1]}):
-                f.prim(N_FORMA, "Polilinha", [(p, v + q) for p, q in _laco_grampo(xs[0], xs[-1], rw, perna)])
+                f.prim(N_FORMA, "Polilinha", [(p, v + q) for p, q in _laco_grampo(x0 + di, x0 + b - di, rw, perna)])
                 n_grampos += 1
         f.cota((x0, y0 + h), (x0 + b, y0 + h), (0.0, 1.0), self.x(2.0), la.b)
         f.cota((x0, y0), (x0, y0 + h), (-1.0, 0.0), self.x(2.0), la.h)
@@ -325,7 +325,8 @@ class _Pilar:
     def nivel(self, nome: str, y: float, x1: float) -> None:
         f, xn = self.f, self.x(X_NIVEL_MM)
         f.prim(N_NIVEL, "Linha", [(xn - self.x(4.0), y), (x1, y)])
-        f.prim(N_NIVEL, "Polilinha", [(xn - self.x(1.0), y + self.x(3.0)), (xn, y), (xn + self.x(1.0), y + self.x(3.0))])
+        # sem a marca em V no nível: as setas do pé-direito já chegam na linha e a marca ficava sobreposta a elas
+        # (pedido de 15/11/2026 13h56 Cuiabá: «setas sobrepostas e setas sobrando»)
         f.texto(N_NIVEL, nome, (xn - self.x(4.0), y + self.x(2.4)), altura_mm=NIVEL_MM, alinhar="direita")
 
     def pe_direito(self, y0: float, y1: float, valor_cm: int) -> None:

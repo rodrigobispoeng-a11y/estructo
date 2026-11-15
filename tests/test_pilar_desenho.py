@@ -313,7 +313,8 @@ def test_secao_em_l_no_desenho():
     estribos = [f for f in _ferros(doc) if f.tipo == "estribo"]
     assert [(f.faixa_desenhada, f.grupos) for f in estribos] == [(True, 1), (False, 1)] * 2
     textos = [o.anotacao.texto for o in doc.objetos if o.anotacao is not None]
-    assert textos.count("55") == 4 and textos.count("15") == 4
+    # + a medida «15» em cima do croqui de cada grampo (estribo suplementar como na 011, #513)
+    assert textos.count("55") == 4 and textos.count("15") == 6
     cotas = sorted(o.anotacao.texto for o in doc.objetos if o.anotacao is not None
                    and o.anotacao.tipo == "Cota alinhada")
     assert cotas == ["60"] * 4

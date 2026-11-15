@@ -21,3 +21,8 @@
 - Teste novo: `tests/test_pilar_traspasse_constante.py`, com o oráculo de ⌈300/12⌉ = 25.
 - Capturas: `capturas-P7/ajustes-pilares-faixa-constante.png` e `ajustes-pilares-criterio-mais-estribos.png`.
 - Pendências: o padrão de `armar_pilar` continua «Mais estribos» para os oráculos da frente Pilares.
+- Depois (15/11/2026 13h56 Cuiabá), «verifique setas sobrepostas e setas sobrando»: a marca em V de cada nível saiu da
+  elevação, porque as setas do pé-direito já chegam na linha do nível e ficavam sobrepostas a ela. Captura:
+  `capturas-P7/ajustes-pilares-niveis-sem-v.png`.
+- Mescla da main (seção L/U e bitola de canto, frente Pilares): o laço do suplementar usa as barras intermediárias
+  (`di`). O teste da seção em L conta mais 2 textos «15», que são a medida dos croquis dos grampos.

@@ -216,8 +216,9 @@ def completar_recursos_recentes(e):
     for p in e.pilares:                       # D-276: apoio reconhecido na fundação lançada
         if p.nasce_pavimento_id == fund.id:
             p.nasce_em = "Pilar, sapata, bloco, tubulão ou cortina"
+    # σadm do solo sob a base do muro: dado do exemplo (sem ele a base sobre o solo não tem kv, S7-MURO-SOLO, D-195)
     fund.muros.append(Muro("M1", pontos=[(-1.0, 12.5), (15.0, 12.5)], lado_aterro="Esquerdo", altura=2.5,
-                           largura_base=1.6, ponta=0.30))
+                           largura_base=1.6, ponta=0.30, tensao_admissivel=200.0))
     terreo = next(p for p in e.pavimentos if p.nome == "Térreo")
     pe, topo = (9.5, 8.0), (9.5 + 15 * 0.28, 8.0)      # 16 espelhos de 18 cm e 15 pisos de 28 cm (2e + p = 64 cm)
     v_pe = next(v for v in terreo.vigas if v.pontos[0][0] == 9.5 and v.pontos[-1][0] == 9.5)

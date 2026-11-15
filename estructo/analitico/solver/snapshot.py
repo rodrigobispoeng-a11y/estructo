@@ -49,7 +49,9 @@ CAPACIDADES: dict[str, tuple[str, str]] = {
     "secao_iyz": ("resolve", "seção com produto de inércia nos eixos locais (pilar poligonal assimétrico): o núcleo "
                   "usa os eixos principais e os esforços voltam aos eixos locais da barra"),
     "secao_iyz_assimetrica": ("bloqueia", "seção com Iyz e liberação só em y ou só em z, ou modificadores de inércia "
-                              "diferentes em y e z (não se giram para os eixos principais), ou viga T de borda (D-53)"),
+                              "diferentes em y e z (não se giram para os eixos principais)"),
+    "secao_iyz_viga_t": ("aviso", "viga T de borda (D-53): Iyz desprezado, flexão nos eixos locais da barra (a laje ao "
+                         "lado impede a flecha lateral; hipótese da D-385, a conferir no CT-C)"),
     "vinculo_restricoes": ("resolve", "GL globais presos"),
     "vinculo_molas": ("resolve", "molas numéricas por GL global"),
     "vinculo_molas_a_conferir": ("aviso", "molas de unidade a conferir (P18, D-18) entram como kN/m e kN·m/rad"),
@@ -203,9 +205,14 @@ def capacidades(snap: ct.AnalysisSnapshot, caso: str) -> tuple[list[ct.Diagnosti
         s = secoes.get(b.secao_id)
         if s is None:
             erros.append(_erro("S2-SECAO", f"barra {b.id}: seção {b.secao_id!r} ausente", elemento()))
-        elif _com_iyz(s) and not _flexao_restrita(b, nos) and (s.forma == "T" or not _giravel(b, conjunto)):
-            # viga T de borda (D-53): girar faria a carga vertical dar flecha lateral, o que o TQS não mostra; bloqueia
-            # até o CT-C conferir
+        elif _com_iyz(s) and not _flexao_restrita(b, nos) and _viga_t(s):
+            # viga T de borda (D-53): girar faria a carga vertical dar flecha lateral, o que o TQS não mostra. Hipótese
+            # adotada (D-385, recomendação seguida pela ordem de não parar; a conferir no CT-C): a mesa só existe com
+            # a laje ao lado, que trava o deslocamento lateral da viga no plano dela, então a flexão fica nos eixos
+            # locais e o Iyz não entra (flexão com o deslocamento lateral impedido, Boresi e Schmidt, 6.ª ed., cap. 7)
+            avisos.append(ct.Diagnostico("aviso", "S2-SECAO-IYZ-T",
+                                         f"barra {b.id}: {CAPACIDADES['secao_iyz_viga_t'][1]}", elemento()))
+        elif _com_iyz(s) and not _flexao_restrita(b, nos) and not _giravel(b, conjunto):
             erros.append(_erro("S2-SECAO-IYZ", f"barra {b.id}: {CAPACIDADES['secao_iyz_assimetrica'][1]}", elemento()))
     for v in snap.vinculos:
         if v.mola_regra is not None and v.mola_regra.coeficientes:
@@ -367,6 +374,11 @@ def _ligacoes(snap: ct.AnalysisSnapshot) -> tuple[list[tuple[str, str, tuple[boo
     return lig, ativos
 
 
+def _viga_t(s: ct.SecaoAnalitica) -> bool:
+    """Seção T de viga com mesa colaborante (D-53): o Iyz não entra (D-385)."""
+    return s.forma == "T"
+
+
 def _com_iyz(s: ct.SecaoAnalitica) -> bool:
     return abs(s.iyz) > IYZ_RELATIVO * max(abs(s.iy), abs(s.iz))
 
@@ -477,7 +489,7 @@ def _montar(snap: ct.AnalysisSnapshot, caso: str, agregado: str) -> _Montado:
         fa, fiy, fiz, fj = dict(b.modificadores)[conjunto]
         e, g = mods[b.material_id]
         iy, iz, v_ref = s.iy * fiy, s.iz * fiz, z
-        if _com_iyz(s) and not _flexao_restrita(b, nos_por_id):   # eixos principais (S.2b2b-3); fiy = fiz aqui
+        if _com_iyz(s) and not _flexao_restrita(b, nos_por_id) and not _viga_t(s):   # eixos principais (S.2b2b-3)
             teta, iy, iz = principais(iy, iz, s.iyz * fiy)
             c_, s_ = math.cos(teta), math.sin(teta)
             v_ref = tuple(-s_ * y[k] + c_ * z[k] for k in range(3))

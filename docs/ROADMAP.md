@@ -710,7 +710,8 @@ dos apps da família como referência de aceite. Só DXF até o ADR da bibliotec
       - [x] P.4e3b2 Adotar as recomendações da D-383 na alavanca (pontas da viga, perna do topo, viga apoiada na malha)
       - [x] P.4e3b3 Bloco sobre estacas, comum e de uma estaca (`colocacao.barras_bloco`, pelo contrato dos Blocos:
         `aplicacao["dados"]` e `["pecas"]`); o detector acusa os conflitos do detalhe do bloco comum (D-384)
-      - [ ] P.4e3b4 Bloco comum: adotar a resposta da D-384 no 3D (a solução de barras é da frente Blocos)
+      - [x] P.4e3b4 Bloco comum: o 3D com a opção `folgas_3d` da frente Blocos (as recomendações da D-384, que aguarda
+        resposta): distribuição, canto na dobra da pele, faixas nos vãos da malha; sobra o C2 das pernas no canto
       - [ ] P.4e3c Muro de arrimo (fuste, base e dente, por trecho)
       - [ ] P.4e3d Viga e pilar (elevação e seções) e laje (planta), quando os detalhes deles vierem da aplicação
   - [ ] P.4f Engarrafamento proposto nas emendas e na mudança de seção de pilares e nas emendas e nós de vigas
@@ -1273,6 +1274,8 @@ Dúvidas D-200 a D-219.
     - [x] Q.9e1 Camadas, cores e títulos da prancha 005 no detalhe (níveis com nomes pelas categorias do P.7m3: pilar
       hachurado em HACHURA por baixo, eixos e lastro em INDICACAO, barras cortadas em LINHACOTA, nome em TITULOS,
       PLANTA/CORTE/escala em TEXTARM); captura docs/capturas/Q.9e1-camadas-005.png
+    - [x] Q.9e4 Lastro sob os cortes do bloco de várias estacas (da face do bloco à da estaca e entre as estacas, como
+      o modelo do escritório; hachura a 45° da prancha 005, em INDICACAO); captura docs/capturas/Q.9e4-lastro-blocos.png
   - [ ] Q.9c Conferência com o modelo do escritório (fora do repositório), detalhe de blocos não retangulares e dos
     tirantes superior, de suspensão e de arranque
 - [ ] Q.10 Memorial do bloco com o método de cada número

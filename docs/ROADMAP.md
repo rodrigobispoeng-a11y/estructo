@@ -707,9 +707,10 @@ dos apps da família como referência de aceite. Só DXF até o ADR da bibliotec
         dobra (D-382)
       - [x] P.4e3b Viga alavanca com a sapata de divisa e a do P2 (`colocacao.barras_alavanca`), barra de canto
         assentada na dobra do estribo; o detector acusa os conflitos do detalhe da aplicação (D-383)
-      - [ ] P.4e3b2 Adotar as recomendações da D-383 na alavanca (pontas da viga, perna do topo, viga apoiada na malha)
-      - [ ] P.4e3b3 Bloco sobre estacas (o documento do bloco ainda não grava os dados do bloco: depende da frente
-        Blocos)
+      - [x] P.4e3b2 Adotar as recomendações da D-383 na alavanca (pontas da viga, perna do topo, viga apoiada na malha)
+      - [x] P.4e3b3 Bloco sobre estacas, comum e de uma estaca (`colocacao.barras_bloco`, pelo contrato dos Blocos:
+        `aplicacao["dados"]` e `["pecas"]`); o detector acusa os conflitos do detalhe do bloco comum (D-384)
+      - [ ] P.4e3b4 Bloco comum: adotar a resposta da D-384 no 3D (a solução de barras é da frente Blocos)
       - [ ] P.4e3c Muro de arrimo (fuste, base e dente, por trecho)
       - [ ] P.4e3d Viga e pilar (elevação e seções) e laje (planta), quando os detalhes deles vierem da aplicação
   - [ ] P.4f Engarrafamento proposto nas emendas e na mudança de seção de pilares e nas emendas e nós de vigas
@@ -1455,7 +1456,8 @@ Começa com esforços digitados. Dúvidas D-220 a D-239 e D-300 a D-319. Exemplo
     barras comprimidas, 9.5.2.2 com α0t = 2,0 para tracionadas, e 40φ), estribos adensados na emenda (9.5.2.4),
     último lance com prolongamento obrigatório (pendência se < ℓb,nec), arranque com o embutimento da fundação,
     estribos por lance e numeração (`pilares/armacao.py`; D-309, D-310; 12 testes à mão)
-  - [ ] U.13b Armação a partir do pilar dimensionado no modelo (lances, níveis e o arranjo e o estribo de cada lance)
+  - [x] U.13b Armação a partir do pilar dimensionado no modelo (lances, níveis e o arranjo e o estribo de cada lance;
+    barras tracionadas pelo equilíbrio das seções verificadas, torção e faixas como tração; `pilares/armacao_modelo.py`; 9 testes)
   - [ ] U.13c Desenho do pilar no modelo da prancha (título "Pn Lances i - j", seções 1:25 com cotas e chamadas,
     elevação 1:50 com níveis, pé-direito, barras e chamadas), com os ferros da Fase P; captura
   - [ ] U.13d Folha de pilares com vários pilares e a tabela geral do Emitir; DXF nas camadas do modelo

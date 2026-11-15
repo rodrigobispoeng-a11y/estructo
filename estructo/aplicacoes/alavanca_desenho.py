@@ -172,17 +172,20 @@ def _croqui_estribo(f, p: av.PosicaoAlavanca, aco):
 # ---------------------------------------------------------------- níveis das barras na viga
 
 
-def niveis(d: av.AlavancaDados, por_tipo: dict) -> dict:
+def niveis(d: av.AlavancaDados, por_tipo: dict, geo: av.Geometria | None = None) -> dict:
     """m (z do fundo da viga): topo e fundo numa camada, com as posições u das barras (do eixo); pele e costura nas
     faces (SapataCalc _niveis: pele igualmente espaçada entre as barras longitudinais, costura nos meios dos vãos da
-    pele, de cima para baixo)."""
+    pele, de cima para baixo). Com `geo` (D-383), o estribo de baixo e o fundo sobem o apoio na malha das sapatas, e
+    `ponta` diz onde começam o fundo, a pele e a costura."""
+    geo = geo or av.Geometria(0.0, d.cobrimento * 100, 0.0, False)
     c, pl, pt, hv, bw = d.cobrimento, d.phi_l / 1000, d.phi_t / 1000, d.hv, d.bw
+    ap = geo.apoio / 100
     larg = bw - 2 * (c + pt) - pl
 
     def camada(n, z):
         return [(z, [-larg / 2 + j * larg / (n - 1) for j in range(n)] if n > 1 else [0.0])] if n else []
-    base = c + pt + pl
-    altura = hv - 2 * base
+    base = c + ap + pt + pl
+    altura = hv - c - pt - pl - base
     pele = []
     if "pele" in por_tipo:
         n = por_tipo["pele"].quantidade // 2
@@ -197,8 +200,9 @@ def niveis(d: av.AlavancaDados, por_tipo: dict) -> dict:
         else:
             cost = [base + (k + 1) * altura / (nf + 1) for k in range(nf)]
     fi = d.phi_costura if "costura" in por_tipo else (por_tipo["pele"].phi if "pele" in por_tipo else 0.0)
-    return dict(topo=camada(d.n_topo, hv - c - pt - pl / 2), fundo=camada(d.n_fundo, c + pt + pl / 2), pele=pele,
-                costura=cost, u_face=bw / 2 - c - pt - fi / 2000)
+    return dict(topo=camada(d.n_topo, hv - c - pt - pl / 2), fundo=camada(d.n_fundo, c + ap + pt + pl / 2), pele=pele,
+                costura=cost, u_face=bw / 2 - c - pt - fi / 2000, apoio=ap, ponta=geo.ponta / 100,
+                dentro=geo.dentro / 100)
 
 
 def _secao_viga(f, d, por_tipo, nv, ramos, costura):
@@ -207,14 +211,15 @@ def _secao_viga(f, d, por_tipo, nv, ramos, costura):
     pe = por_tipo.get("estribo")
     if pe:
         o = c + pe.phi / 2000
-        f.prim(N_BARRA, "Polilinha", [(-b2 + o, o), (b2 - o, o), (b2 - o, hv - o), (-b2 + o, hv - o)], fechada=True)
+        ob = o + nv.get("apoio", 0.0)                          # D-383: o ramo de baixo apoiado na malha das sapatas
+        f.prim(N_BARRA, "Polilinha", [(-b2 + o, ob), (b2 - o, ob), (b2 - o, hv - o), (-b2 + o, hv - o)], fechada=True)
         k = min(pe.gancho / 100, 0.4 * d.bw) / math.sqrt(2)
         f.prim(N_BARRA, "Linha", [(-b2 + o, hv - o), (-b2 + o + k, hv - o - k)])
         f.prim(N_BARRA, "Linha", [(-b2 + o + 0.25 * k, hv - o), (-b2 + o + 1.25 * k, hv - o - k)])
         larg = d.bw - 2 * o
         for j in range(1, ramos - 1):
             u = -larg / 2 + j * larg / (ramos - 1)
-            f.prim(N_BARRA, "Linha", [(u, o), (u, hv - o)])
+            f.prim(N_BARRA, "Linha", [(u, ob), (u, hv - o)])
     for chave in ("topo", "fundo"):
         p = por_tipo.get(chave)
         if p:
@@ -363,21 +368,24 @@ def _corte_longitudinal(f, d, d2, por_tipo, nv, magro) -> dict:
         z = nv["topo"][0][0]
         f.prim(N_BARRA_SUP, "Polilinha", [(c, hv - c - p.segmentos[0] / 100), (c, z), (xend - c, z),
                                           (xend - c, hv - c - p.segmentos[2] / 100)])
+    xp = nv.get("ponta", c)                                    # D-383: por dentro das pernas do topo
+    zb = c + nv.get("apoio", 0.0)
     p = por_tipo.get("fundo")
     if p and nv["fundo"]:
-        z, o = nv["fundo"][0][0], 0.4 * t
-        f.prim(N_BARRA, "Polilinha", [(c + o, c + p.segmentos[0] / 100), (c + o, z), (xend - c - o, z),
-                                      (xend - c - o, c + p.segmentos[2] / 100)])
+        z, o = nv["fundo"][0][0], (0.4 * t if xp <= c + 1e-9 else 0.0)
+        z0 = c if xp <= c + 1e-9 else z - p.phi / 2000            # D-383: a perna conta da face de baixo da barra
+        f.prim(N_BARRA, "Polilinha", [(xp + o, z0 + p.segmentos[0] / 100), (xp + o, z), (xend - xp - o, z),
+                                      (xend - xp - o, z0 + p.segmentos[2] / 100)])
     if "pele" in por_tipo:
         for z in nv["pele"]:
-            f.prim(N_BARRA, "Linha", [(c, z), (xend - c, z)])
+            f.prim(N_BARRA, "Linha", [(xp, z), (xend - xp, z)])
     pc = por_tipo.get("costura")
     if pc:
         for z in nv["costura"]:
-            f.prim(N_BARRA, "Linha", [(c, z), (c + pc.segmentos[0] / 100, z)])
+            f.prim(N_BARRA, "Linha", [(xp, z), (xp + pc.segmentos[0] / 100, z)])
     pe = por_tipo["estribo"]
     for x in pe.coordenadas:
-        f.prim(N_BARRA, "Linha", [(x / 100, c), (x / 100, hv - c)])
+        f.prim(N_BARRA, "Linha", [(x / 100, zb), (x / 100, hv - c)])
     # marcas N das longitudinais entre dois estribos do trecho além da sapata
     xs = sorted(x / 100 for x in pe.coordenadas)
     fim = x2a if x2a is not None else d.x_p2 - d.p2.bx / 2
@@ -492,7 +500,8 @@ def notas(d: av.AlavancaDados, avisos: list, magro: float) -> list[str]:
 def documento(d: av.AlavancaDados, d2: sp.SapataDados | None = None, escala: int | None = None,
               magro: float = MAGRO_PADRAO) -> dd.DocumentoDesenho:
     """Documento "armadura_fundacao" da viga alavanca com a sapata de divisa e, com `d2`, a sapata do P2."""
-    posicoes, avisos = av.detalhar(d)
+    posicoes, avisos = av.detalhar(d, d2)
+    geo = av.geometria(d, d2)
     if d2 is not None and d.x_p2 - d2.B / 2 <= d.B1 + 1e-9:
         raise ValueError(f"a sapata {d2.nome} invade a sapata de divisa (x = {sd.texto_cm(d.x_p2 - d2.B / 2)} cm)")
     if d2 is not None:
@@ -503,7 +512,7 @@ def documento(d: av.AlavancaDados, d2: sp.SapataDados | None = None, escala: int
     escala = escala or ESCALA_PADRAO
     magro = max(0.0, float(magro or 0.0))
     por_tipo = {p.tipo: p for p in posicoes}
-    nv = niveis(d, por_tipo)
+    nv = niveis(d, por_tipo, geo)
     f = sd._Folha(escala)
     t, vao = f.t, VAO * f.t
 

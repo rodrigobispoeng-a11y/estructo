@@ -8,14 +8,22 @@ topo (4) e no fundo (2), estribos ø8; sapata do P2 1,20 × 1,20 × 0,50 com ø1
 - Topo (N1): eixo em z = 80 − 5 − 0,8 − 0,8 = 73,4 cm; largura útil 30 − 2·(5 + 0,8) − 1,6 = 16,8 → u = ±8,4 cm.
   Barra de canto na dobra do estribo (pino 3ø = 24 mm, NBR 6118:2023 9.4.6.1): D/2 = 12 mm > ø/2 = 8 mm, o centro
   fica a 12 − (12 − 8)/√2 = 9,1716 mm das faces internas, δ = 1,1716 mm para dentro: u = ±8,28284 cm e
-  z = 73,28284 cm. Pernas de 70 cm: ponta em 73,28284 + 0,8 − 70 = 4,08284 cm; eixo das pernas em x = 5,8 e 424,2 cm.
-- Estribo (N5): retângulo no plano x, eixo a 5 + 0,4 = 5,4 cm das faces: y = ±9,6 cm, z de 5,4 a 74,6 cm.
+  z = 73,28284 cm. Eixo das pernas em x = 5,8 e 424,2 cm.
+  - modo SapataCalc: pernas de 70 cm, ponta em 73,28284 + 0,8 − 70 = 4,08284 cm;
+  - D-383 (regras adotadas): apoio na malha das sapatas max(1,25 + 0,8; 1 + 1) = 2,05 cm; perna
+    ⌊80 − 10 − 1,6 − 2,05⌋ = 66, ponta em 73,28284 + 0,8 − 66 = 8,08284 cm (o estribo de baixo, face de cima em
+    5 + 2,05 + 0,8 = 7,85 cm).
+- Estribo (N5): retângulo no plano x, eixo a 5 + 0,4 = 5,4 cm das faces: y = ±9,6 cm, z de 5,4 a 74,6 cm (modo
+  SapataCalc, 1º em x = 5,4 cm); D-383: o ramo de baixo em 5,4 + 2,05 = 7,45 cm e o 1º estribo em x = 5,4 + 1,6 = 7,0.
+- Fundo (N2), D-383: por dentro das pernas do topo com folga livre max(2; 1,6; 1,2 × 1,9) = 2,28 cm: começa em
+  x = 5 + 1,6 + 2,28 = 8,88 cm, eixo da perna em 9,68 cm; eixo em z = 5 + 2,05 + 0,8 + 0,8 = 8,65 cm (canto: + δ).
 - Principal da sapata de divisa (N6, ø12,5): 1ª em x = 5 + 0,625 = 5,625 cm, eixo em z = 5,625 cm, pernas em
   y = ±(250/2 − 0,625) = ±124,375 cm até z = 5 + 15 = 20 cm.
 """
 from __future__ import annotations
 
 import math
+from dataclasses import replace
 
 import pytest
 
@@ -27,9 +35,12 @@ from estructo.colisao import ocorrencias as oc
 from estructo_ui.janelas.alavanca import dados_iniciais, sapata2_inicial
 
 
-def _caso():
+def _caso(compativel_sapatacalc=False):
     d = dados_iniciais()
-    return d, sapata2_inicial(d)
+    d2 = sapata2_inicial(d)
+    if compativel_sapatacalc:
+        d, d2 = replace(d, compativel_sapatacalc=True), replace(d2, compativel_sapatacalc=True)
+    return d, d2
 
 
 def _por_id(barras):
@@ -43,9 +54,11 @@ def test_barras_da_viga_e_da_sapata_de_divisa_no_lugar():
     dl = 12.0 - 4.0 / math.sqrt(2.0) - 8.0                 # mm
     u, z = (8.4 - dl / 10) / 100, (73.4 - dl / 10) / 100
     assert [x for p in b["N1#1"].pontos for x in p] == pytest.approx(
-        [0.058, -u, z + 0.008 - 0.70, 0.058, -u, z, 4.242, -u, z, 4.242, -u, z + 0.008 - 0.70])
-    assert [x for p in b["N5#1"].pontos for x in p][1:3] == pytest.approx([-0.096, 0.054])
+        [0.058, -u, z + 0.008 - 0.66, 0.058, -u, z, 4.242, -u, z, 4.242, -u, z + 0.008 - 0.66])
+    assert [x for p in b["N5#1"].pontos for x in p][:3] == pytest.approx([0.070, -0.096, 0.0745])
     assert b["N5#1"].pontos[2][1:] == pytest.approx((0.096, 0.746)) and b["N5#1"].fechada
+    assert b["N2#1"].pontos[1][0] == pytest.approx(0.0968) and b["N2#1"].pontos[1][2] == pytest.approx(
+        0.0865 + dl / 1000)
     assert [x for p in b["N6#1"].pontos for x in p] == pytest.approx(
         [0.05625, -1.24375, 0.20, 0.05625, -1.24375, 0.05625, 0.05625, 1.24375, 0.05625, 0.05625, 1.24375, 0.20])
     assert [h.id for h in hosp] == ["VA1-P1", "VA1", "S2"]
@@ -64,16 +77,16 @@ def test_documento_da_alavanca_liga_pela_marca():
     assert {1, 2, 5, 6, 7} <= marcas and max(marcas) >= 8              # a sapata do P2 continua a numeração
 
 
-def test_o_detector_acusa_os_conflitos_do_detalhe_da_aplicacao():
-    """D-383: o detalhe da alavanca como o SapataCalc o faz cruza barras nas pontas da viga e sobre as malhas das
-    sapatas. O 3D mostra como é e o detector acusa:
+def test_o_detector_acusa_os_conflitos_do_detalhe_do_sapatacalc():
+    """D-383: o detalhe da alavanca como o SapataCalc o faz (modo SapataCalc) cruza barras nas pontas da viga e sobre
+    as malhas das sapatas. O 3D mostra como é e o detector acusa:
     - as pernas do topo (N1) descem no mesmo plano dos ganchos do fundo (N2), da pele (N3), da costura (N4) e do 1º
       estribo (N5, em x = 5,4 cm, a 4 mm da perna em 5,8 cm);
     - a perna do topo (hv − 2c, contada da face de cima da barra, que está abaixo do estribo) chega a 4,08 cm do fundo
       nas barras de canto e a 4,2 cm nas do meio: C3 de 40,8 e 42 mm < 50;
     - o fundo da viga (N2) e os estribos (N5) na cota da principal da sapata de divisa (N6) e da malha da sapata do
       P2."""
-    d, d2 = _caso()
+    d, d2 = _caso(True)
     barras, hosp, contatos = co.barras_alavanca(d, d2)
     oco = oc.verificar(barras, hosp, contatos)
     c1 = {tuple(sorted(x.split("#")[0] for x in o.ids)) for o in oco if o.classe == "C1"}
@@ -82,6 +95,17 @@ def test_o_detector_acusa_os_conflitos_do_detalhe_da_aplicacao():
     assert {o.ids[0].split("#")[0] for o in c3} == {"N1"}
     # cantos: ponta em 4,08284 cm → 40,83 mm; as do meio, sem o δ: 73,4 + 0,8 − 70 = 4,2 cm → 42 mm
     assert sorted({round(o.distancia, 6) for o in c3}) == pytest.approx([0.0408284, 0.042], abs=1e-6)
+
+
+def test_regras_adotadas_da_d383_limpam_o_detalhe():
+    """Com as regras adotadas, sobram só: as pernas da malha em x da sapata do P2 que caem na largura da viga sobem
+    pelo fundo dela (C1 N2 × N8, registrado na D-383) e a distribuição da sapata de divisa sob o fundo da viga com
+    folga livre de 17,9 mm < 22,8 (C2, média). Nenhum C3."""
+    d, d2 = _caso()
+    barras, hosp, contatos = co.barras_alavanca(d, d2)
+    oco = [o for o in oc.verificar(barras, hosp, contatos) if o.severidade != "leve"]
+    assert {(o.classe, tuple(sorted(x.split("#")[0] for x in o.ids))) for o in oco} == {
+        ("C1", ("N2", "N8")), ("C2", ("N2", "N7"))}
 
 
 def test_barras_corridas_da_viga_sem_conflito_com_os_estribos():

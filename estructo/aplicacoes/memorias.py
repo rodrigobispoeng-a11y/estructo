@@ -129,7 +129,7 @@ def memoria_do_documento(doc) -> me.Memoria | None:
         m = memoria_sapata(d, sp.detalhar(d), doc.id)
     elif tipo == "alavanca":
         d = av.de_dict(app["dados"])
-        pos, avisos = av.detalhar(d)
+        pos, avisos = av.detalhar(d, sp.de_dict(app["sapata2"]) if app.get("sapata2") else None)
         m = memoria_alavanca(d, pos, avisos, doc.id)
     elif tipo == "muro":
         d = am.de_dict(app["dados"])

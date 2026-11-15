@@ -762,6 +762,27 @@ def criar(nome: str):
             planta.mover_cursor(QPointF(alvo_px.x() + 4, alvo_px.y() + 3))
         janela.statusBar().clearMessage()
         return janela
+    if nome == "armaduras_3d_bloco":             # P.4e3b3: bloco de 4 estacas em 3D pela aplicação, a partir do editor
+        from estructo.aplicacoes import bloco_desenho as bdz
+        from estructo.fundacoes.blocos import armacao as arb
+        from estructo.fundacoes.blocos.contrato import Bloco, Estaca, PilarNoBloco, retangulo
+        from estructo_ui.folha.editor_documento import JanelaDocumentoProjeto
+        est = tuple(Estaca(f"E{i}", x, y, 0.30) for i, (x, y) in
+                    enumerate([(-0.375, -0.375), (0.375, -0.375), (0.375, 0.375), (-0.375, 0.375)], 1))
+        bl = Bloco("B4", ((-0.675, -0.675), (0.675, -0.675), (0.675, 0.675), (-0.675, 0.675)), 0.60, est,
+                   (PilarNoBloco("P1", 0.0, 0.0, retangulo(0.50, 0.20)),), embutimento=0.05, cobrimento=0.04)
+        nec = arb.Necessidades(as_dist_x=1.0, as_dist_y=1.0, as_face=0.5,
+                               faixas=tuple(arb.Faixa(dr, v, 3.0) for dr in ("x", "y") for v in (-0.375, 0.375)))
+        ed = JanelaDocumentoProjeto(bdz.documento(bl, arb.armar(bl, nec)))
+        ed.show()
+        tela = ed.abrir_3d()
+        tela.resize(1400, 860)
+        tela._editor = ed
+        tela.vista.vista_padrao("iso")
+        tela.vista.enquadrar()
+        n1 = [o.id for o in ed.vista.doc.objetos if o.ferro is not None and o.ferro.marca == 1]
+        ed.vista.selecionar(n1[:1])
+        return tela
     if nome == "armaduras_3d_alavanca":          # P.4e3b: viga alavanca com as sapatas em 3D, a partir do editor
         from estructo.aplicacoes import alavanca_desenho as ad
         from estructo_ui.folha.editor_documento import JanelaDocumentoProjeto

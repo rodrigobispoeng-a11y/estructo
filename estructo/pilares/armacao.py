@@ -53,7 +53,7 @@ Regras (cada uma com a origem):
   diagonal entre os eixos (U.13e3b2a, HIPÓTESE de geometria; e ≤ (φ1 + φ2)/2: esperas);
   trecho inclinado na altura Lv = e / inclinação (cm inteiros, para cima), terminando no nível; força
   na barra As·fyd e todas as barras desviadas por Δb e Δh (CONSERVADOR); o trecho do pé do lance de cima fica como
-  na seção igual (traspasse sem a distância, barras alinhadas). Estribos que faltam na dobra (os de 2 ramos em cada
+  na seção igual (traspasse sem a distância, barras encostadas). Estribos que faltam na dobra (os de 2 ramos em cada
   direção, contando ⌊30/s⌋ na faixa de ±15 cm) entram a mais no lance de baixo. Só a dobra de baixo é verificada:
   com as barras comprimidas é ela que empurra para fora; a de cima fica no nível, travada pela laje (HIPÓTESE).
 

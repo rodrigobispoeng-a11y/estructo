@@ -8,7 +8,8 @@ from tests.test_lancamento import janela_planta  # noqa: F401  (fixture)
 
 LIGADOS = ("colocar.pilar.ponto", "colocar.viga.linha", "colocar.laje.contorno", "colocar.laje.ponto_interno",
            "colocar.laje.retangulo", "pilares.editar", "vigas.editar", "lajes.editar", "fundacoes.dados",
-           "fundacoes.alterar", "lajes.aberturas", "ver.distancia", "ver.vista3d")
+           "fundacoes.alterar", "lajes.aberturas", "ver.distancia", "ver.vista3d", "colocar.viga.cadeia",
+           "vigas.inserir_face_inferior", "vigas.inserir_face_superior", "pilares.ponto_insercao", "pilares.rotacionar")
 
 
 def test_comandos_deixam_de_estar_em_construcao(janela_planta):  # noqa: F811
@@ -123,3 +124,52 @@ def test_distancia_e_vista3d(janela_planta):  # noqa: F811
     assert janela.arranjo_modelador() == "Só planta"
     janela.registro.executar("ver.vista3d")
     assert janela.arranjo_modelador() == "Planta e 3D"
+
+
+# --- P.16b ------------------------------------------------------------------------------------------------------------
+def test_viga_em_cadeia_lanca_vigas_separadas(janela_planta):  # noqa: F811
+    """Três cliques em (30;40), (34;40), (34;44): duas vigas retas, V(30;40)-(34;40) e V(34;40)-(34;44); o fim de uma é o
+    início da próxima. Enter encerra a cadeia sem lançar o ponto solto."""
+    janela, planta, _ed, tipo = janela_planta
+    n = len(tipo.vigas)
+    janela.registro.executar("colocar.viga.cadeia")
+    assert planta.comando == "viga" and planta.modo_viga == "cadeia"
+    janela.barra_opcoes.campos["b"].definir_valor(0.20)
+    janela.barra_opcoes.campos["h"].definir_valor(0.50)
+    for p in ((30.0, 40.0), (34.0, 40.0), (34.0, 44.0)):
+        planta.ponto_escolhido(p)
+    novas = tipo.vigas[n:]
+    assert [v.pontos for v in novas] == [[(30.0, 40.0), (34.0, 40.0)], [(34.0, 40.0), (34.0, 44.0)]]
+    assert planta.pontos_viga == [(34.0, 44.0)] and not planta.concluir_viga()
+    assert len(tipo.vigas) == n + 2
+    planta.cancelar()
+    janela.registro.executar("colocar.viga.linha")
+    assert planta.modo_viga == "linha"
+    planta.cancelar()
+
+
+def test_viga_alinhada_pela_face(janela_planta):  # noqa: F811
+    janela, planta, *_ = janela_planta
+    janela.registro.executar("vigas.inserir_face_superior")
+    assert planta.comando == "viga" and janela.barra_opcoes.campos["referencia"].valor() == "superior"
+    planta.cancelar()
+    janela.registro.executar("vigas.inserir_face_inferior")
+    assert janela.barra_opcoes.campos["referencia"].valor() == "inferior"
+    planta.cancelar()
+
+
+def test_ponto_e_angulo_de_insercao_do_pilar(janela_planta):  # noqa: F811
+    """No lançamento: F2 passa do centro ao canto 1; F4 soma 90° (π/2 rad). Fora dele, sem seleção, só a mensagem."""
+    import math
+    janela, planta, *_ = janela_planta
+    janela.registro.executar("modelagem.pilar")
+    campos = janela.barra_opcoes.campos
+    antes = campos["insercao"].valor()
+    janela.registro.executar("pilares.ponto_insercao")
+    assert campos["insercao"].valor() != antes
+    janela.registro.executar("pilares.rotacionar")
+    assert campos["angulo"].valor() == pytest.approx(math.pi / 2)
+    planta.cancelar()
+    janela.barra_opcoes.cancelar()
+    janela._selecao_3d = frozenset()
+    assert not janela.modificar_insercao_pilar("F4") and "selecione" in janela.statusBar().currentMessage()

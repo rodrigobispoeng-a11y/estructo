@@ -1037,6 +1037,9 @@ dos apps da família como referência de aceite. Só DXF até o ADR da bibliotec
   - [x] P.16a Modelador: modos da aba «Colocar laje» (Contorno, Ponto interno, Retângulo), «Colocar pilar › Ponto» e
     «Colocar viga › Linha»; Editar pilar/viga/laje e Dados/Alterar fundação abrem a janela do selecionado; Lajes ›
     Aberturas, Ver › Distância e Ver › Vista 3D deixam de estar «em construção»
+  - [x] P.16b Modelador: «Colocar viga › Em cadeia» (cada clique fecha uma viga reta e começa a próxima), Vigas ›
+    Alinhada pela face inferior/superior, Pilares › Ponto e Ângulo de inserção (F2/F4 no lançamento; fora dele, as
+    propriedades do pilar selecionado); repetir a laje por Retângulo, Contorno ou Ponto interno volta ao mesmo modo
 - [ ] P.11 Lajes treliçadas e PavPlus no modelador (pedido do Eng. Rodrigo de 13/11/2026, repassado pela frente
   Análise, S.5): a treliçada usa `Laje.nervura` (fôrma do catálogo, capa, ângulo das vigotas, enchimento, uni ou
   bidirecional), como a nervurada

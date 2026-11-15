@@ -7043,6 +7043,11 @@ class JanelaPrincipal(QMainWindow):
         # P.16a: os modos da aba «Colocar» e os comandos do modelador que já tinham o motor
         r.definir_acao("colocar.pilar.ponto", lambda: self.iniciar_comando("modelagem.pilar"))
         r.definir_acao("colocar.viga.linha", lambda: self.iniciar_comando("modelagem.viga"))
+        r.definir_acao("colocar.viga.cadeia", self.colocar_viga_em_cadeia)                  # P.16b
+        r.definir_acao("vigas.inserir_face_inferior", lambda: self.colocar_viga_alinhada("inferior"))
+        r.definir_acao("vigas.inserir_face_superior", lambda: self.colocar_viga_alinhada("superior"))
+        r.definir_acao("pilares.ponto_insercao", lambda: self.modificar_insercao_pilar("F2"))
+        r.definir_acao("pilares.rotacionar", lambda: self.modificar_insercao_pilar("F4"))
         r.definir_acao("colocar.laje.contorno", lambda: self.colocar_laje("contorno"))
         r.definir_acao("colocar.laje.ponto_interno", lambda: self.colocar_laje("ponto"))
         r.definir_acao("colocar.laje.retangulo", lambda: self.colocar_laje("retangulo"))
@@ -7351,9 +7356,10 @@ class JanelaPrincipal(QMainWindow):
         self._ultimo_comando = id_comando
         if id_comando in ("modelagem.pilar", "modelagem.viga", "modelagem.laje"):   # J.2: a planta passa a lançar
             modo_laje, self._modo_laje = getattr(self, "_modo_laje", "auto"), "auto"     # P.16a: aba «Colocar laje»
+            modo_viga, self._modo_viga = getattr(self, "_modo_viga", "linha"), "linha"   # P.16b: «Em cadeia»
             for planta in self._plantas():
                 planta.iniciar_lancamento({"modelagem.pilar": "Pilar", "modelagem.viga": "Viga"}.get(id_comando, "Laje"),
-                                          modo_laje)
+                                          modo_laje, modo_viga)
 
     def colocar_laje(self, modo: str) -> None:
         """P.16a: os modos da aba «Colocar laje»: Contorno (todo clique é vértice; Enter fecha), Ponto interno (o clique
@@ -7367,6 +7373,35 @@ class JanelaPrincipal(QMainWindow):
                 "ponto": "clique dentro do vazio entre as vigas e tecle Enter",
                 "retangulo": "clique dois cantos opostos"}[modo]
         self.statusBar().showMessage(f"Laje: {dica}; depois clique onde fica o título (Esc cancela)", 6000)
+
+    def colocar_viga_em_cadeia(self) -> None:
+        """P.16b: «Colocar viga › Em cadeia»: cada clique fecha uma viga reta e o fim dela é o início da próxima (vigas
+        separadas, não uma viga contínua poligonal); Enter ou Esc encerram a cadeia."""
+        self._modo_viga = "cadeia"
+        self.iniciar_comando("modelagem.viga")
+        self._modo_viga = "linha"
+        self._ultimo_comando = "colocar.viga.cadeia"
+        self.statusBar().showMessage("Viga em cadeia: cada clique fecha uma viga e começa a próxima (Esc encerra)", 6000)
+
+    def colocar_viga_alinhada(self, referencia: str) -> None:
+        """P.16b: Vigas › Alinhada pela face inferior ou superior: o lançamento da viga com a referência já na face
+        (a mesma do F2 na barra de opções)."""
+        self.iniciar_comando("modelagem.viga")
+        campo = self.barra_opcoes.campos.get("referencia") if self.barra_opcoes.comando == "modelagem.viga" else None
+        if campo is None:
+            return
+        campo.definir_valor(referencia)
+        self._ultimo_comando = f"vigas.inserir_face_{referencia}"
+        for planta in self._plantas():
+            planta._atualizar_marcador()
+
+    def modificar_insercao_pilar(self, tecla: str) -> bool:
+        """P.16b: Pilares › Ponto de inserção (F2) e Ângulo de inserção (F4): no lançamento do pilar, o mesmo que a
+        tecla; fora dele, as propriedades do pilar selecionado (onde ficam o ângulo e a inserção)."""
+        if self.barra_opcoes.comando == "modelagem.pilar":
+            self._tecla_lancamento(tecla)
+            return True
+        return self.editar_selecionado(("Pilar",), "Ponto de inserção" if tecla == "F2" else "Ângulo de inserção")
 
     def editar_selecionado(self, tipos: tuple[str, ...], rotulo: str) -> bool:
         """P.16a: Editar pilar, viga ou laje e Dados da fundação: a janela do elemento selecionado, a mesma dos dois

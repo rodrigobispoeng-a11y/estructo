@@ -804,6 +804,7 @@ class VistaPlanta(VistaDesenho2D):
         # P.16a: modo da aba «Colocar laje»: "auto" (clique no vazio escolhe, fora começa o contorno), "ponto" (só o
         # vazio), "contorno" (todo clique é vértice, mesmo dentro de um vazio) ou "retangulo" (dois cantos opostos)
         self.modo_laje = "auto"
+        self.modo_viga = "linha"                      # P.16b: "linha" (Enter conclui) ou "cadeia" (cada trecho é uma viga)
         self.moveis: list = []                        # J.2d: contornos que acompanham o cursor (Mover, Colar)
         self.caixa_cruzamento: tuple | None = None    # Estender: a última caixa da direita para a esquerda (m)
         self.ids_da_caixa: frozenset = frozenset()    # o que essa caixa pegou: outra seleção invalida a caixa
@@ -3257,6 +3258,10 @@ class VistaPlanta(VistaDesenho2D):
             if not self.pontos_viga or math.dist(self.pontos_viga[-1], ponto) > 1e-6:
                 self.pontos_viga.append(ponto)
             self.base = self.pontos_viga[-1]
+            if self.comando == "viga" and self.modo_viga == "cadeia" and len(self.pontos_viga) == 2:
+                a, b = self.pontos_viga                 # P.16b: em cadeia, o trecho vira viga e o fim é o próximo início
+                self.pontos_viga = [b]
+                self.elementoLancado.emit("Viga", [a, b])
         elif self.comando == "laje":                    # J.2e (PLA-27): vazio, confirmação, título
             if self.fase_laje == "vazio" and self.modo_laje == "retangulo":   # P.16a: dois cantos opostos
                 if self.pontos_viga and math.dist(self.pontos_viga[0], ponto) > 1e-6:
@@ -3609,7 +3614,7 @@ class VistaPlanta(VistaDesenho2D):
             self.lancamentoEncerrado.emit()
 
     # --- lançamento de pilares e vigas (J.2, PLA-39, PLA-46) -----------------------------------------
-    def iniciar_lancamento(self, tipo: str, modo_laje: str = "auto") -> None:
+    def iniciar_lancamento(self, tipo: str, modo_laje: str = "auto", modo_viga: str = "linha") -> None:
         """Pilar: cada clique lança um pilar no ponto. Viga: cada clique é um vértice do eixo; Enter ou o botão
         direito concluem (dois pontos, viga reta; mais, uma viga contínua poligonal); U desfaz o último vértice.
         As opções (seção, ângulo, inserção, alinhamento, captura) vêm de `fonte_lancamento`."""
@@ -3631,6 +3636,7 @@ class VistaPlanta(VistaDesenho2D):
         self.auxiliar, self.pontos_auxiliares, self.referencia = None, [], None
         self.vazio_escolhido, self.fase_laje = None, "vazio"
         self.modo_laje = modo_laje if tipo == "Laje" else "auto"
+        self.modo_viga = modo_viga if tipo == "Viga" else "linha"
         self.base = self.base2 = None
         self.medida = None
         self._atualizar_selecionar()

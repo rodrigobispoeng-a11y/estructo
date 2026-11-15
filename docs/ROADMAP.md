@@ -1500,7 +1500,10 @@ Começa com esforços digitados. Dúvidas D-220 a D-239 e D-300 a D-319. Exemplo
   - [x] U.13e2a Seção que diminui no lance de cima: barras de baixo param no topo (a menos do cobrimento), as de cima
     descem como esperas o traspasse (+ cobrimento) + a distância entre as barras pelo canto quando passa de 4φ,
     adensamento no topo do lance de baixo (D-312; 2 testes; `docs/capturas/U.13e2a-reducao-de-secao.png`)
-  - [ ] U.13e3 Seção que aumenta (ancoragem de cima para baixo), engarrafamento como opção (D-312), L, U e circular,
+  - [x] U.13e3a Seção que aumenta: emenda no pé do lance de cima, barras de baixo sobem o traspasse com a distância
+    entre eixos, as de cima nascem no nível (D-313, CONSERVADOR); aumento numa direção e redução na outra recusado (2 testes;
+    `docs/capturas/U.13e3a-aumento-de-secao.png`)
+  - [ ] U.13e3 Engarrafamento como opção (D-312), L, U e circular,
     estribos suplementares fechados no lugar dos grampos (opção), bitola de canto diferente, arranque com junção ao
     primeiro lance (critério do TQS)
 - [ ] U.14 Edição de armadura do pilar: arranjo na seção com verificação na hora, ferramentas de lâminas e faixas

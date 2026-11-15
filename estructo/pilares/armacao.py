@@ -41,9 +41,12 @@ Regras (cada uma com a origem):
   real delas (traspasse + a folga até o nível, em cm inteiros para cima), com o traspasse acrescido da distância entre os eixos das barras
   emendadas no pior caso (alinhamento por um canto, √(Δb² + Δh²)) quando ela passa de 4φ, por analogia com a 9.5.2.2;
   o adensamento da 9.5.2.4 vai para o topo do lance de baixo.
+- seção que aumenta no lance de cima (U.13e3a, D-313, sem engarrafamento, CONSERVADOR): a emenda fica no pé do lance
+  de cima, como na seção igual; as barras de baixo cabem na seção de cima e sobem o traspasse, acrescido da mesma
+  distância √(Δb² + Δh²) quando passa de 4φ; as de cima nascem no nível e se ancoram de cima para baixo pelo traspasse.
+  Seção que aumenta numa direção e diminui na outra fica recusada.
 
-Por enquanto só a seção retangular; seção que aumenta (ancoragem de cima para baixo), engarrafamento, L, U e
-circular são os próximos sub-itens do U.13.
+Por enquanto só a seção retangular; engarrafamento, L, U e circular são os próximos sub-itens do U.13.
 Unidades: m nas cotas e medidas de entrada, cm inteiros nos comprimentos de corte, mm nas bitolas.
 """
 from __future__ import annotations
@@ -64,7 +67,7 @@ FYWD_MAX = 435.0              # MPa, 17.4.2.2: limite da tensão no estribo
 
 
 class ArmacaoNaoCoberta(ValueError):
-    """Caso de armação que o U.13 ainda não cobre (seção que aumenta, outras formas)."""
+    """Caso de armação que o U.13 ainda não cobre (seção que aumenta numa direção e diminui na outra, outras formas)."""
 
 
 @dataclass(frozen=True)
@@ -209,12 +212,18 @@ def armar_pilar(lances, *, fck: float, cobrimento: float, prolongamento_topo: fl
     for a, b in pairwise(lances):
         if abs(a.cota_topo - b.cota_base) > 1e-6:
             raise ValueError(f"lances {a.nivel} e {b.nivel} não se encontram")
-        if b.b > a.b + 1e-6 or b.h > a.h + 1e-6:
-            raise ArmacaoNaoCoberta(f"aumento de seção entre {a.nivel} e {b.nivel} (ancoragem de cima para baixo, U.13e3)")
-    # seção que diminui no lance i (D-312, sem engarrafamento): distância entre os eixos das barras emendadas no pior
-    # caso, os dois lances alinhados por um canto: a barra do canto oposto anda Δb e Δh (cm)
-    reduz = {i: math.hypot(lances[i - 1].b - lances[i].b, lances[i - 1].h - lances[i].h) * 100.0
-             for i in range(1, len(lances))
+        db, dh = b.b - a.b, b.h - a.h
+        if (db > 1e-6 and dh < -1e-6) or (db < -1e-6 and dh > 1e-6):
+            raise ArmacaoNaoCoberta(f"seção que aumenta numa direção e diminui na outra entre {a.nivel} e {b.nivel}")
+    # seção que muda no lance i (D-312, D-313, sem engarrafamento): distância entre os eixos das barras emendadas no
+    # pior caso, os dois lances alinhados por um canto: a barra do canto oposto anda Δb e Δh (cm)
+    dist = {i: math.hypot(lances[i - 1].b - lances[i].b, lances[i - 1].h - lances[i].h) * 100.0
+            for i in range(1, len(lances))
+            if abs(lances[i - 1].b - lances[i].b) > 1e-6 or abs(lances[i - 1].h - lances[i].h) > 1e-6}
+    # seção que diminui (D-312): esperas do lance de cima descem no lance de baixo. Na que aumenta (D-313,
+    # CONSERVADOR) a emenda fica no pé do lance de cima, como na seção igual: as barras de baixo cabem na seção de cima
+    # e sobem o traspasse; as de cima nascem no nível, por fora delas, e se ancoram de cima para baixo pelo traspasse
+    reduz = {i: d for i, d in dist.items()
              if lances[i - 1].b - lances[i].b > 1e-6 or lances[i - 1].h - lances[i].h > 1e-6}
     aco_ferro = {"CA-50": "50A", "CA-60": "60A"}
     trasp: dict = {}
@@ -238,12 +247,12 @@ def armar_pilar(lances, *, fck: float, cobrimento: float, prolongamento_topo: fl
     brutas = []               # (tipo, bitola, C, quantidade, nível, medidas, espaçamento)
 
     def l0(i: int) -> int:
-        """Traspasse da emenda no pé do lance i; na seção que diminui, mais a distância entre as barras quando ela passa
-        de 4φ (9.5.2.2 por analogia, CONSERVADOR, D-312), de 5 em 5 cm."""
+        """Traspasse da emenda no pé do lance i; na seção que muda, mais a distância entre as barras quando ela passa
+        de 4φ (9.5.2.2 por analogia, CONSERVADOR, D-312 e D-313), de 5 em 5 cm."""
         phi, trac = de_baixo[i]
         v = t(phi, trac)
-        if i in reduz and reduz[i] > 4.0 * phi / 10.0 + 1e-9:
-            v = _para_cima(v + reduz[i])
+        if i in dist and dist[i] > 4.0 * phi / 10.0 + 1e-9:
+            v = _para_cima(v + dist[i])
         return v
 
     def comprimento_longitudinal(i: int) -> int:

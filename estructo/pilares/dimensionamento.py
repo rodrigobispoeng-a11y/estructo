@@ -124,8 +124,65 @@ def dimensionar_lance_do_modelo(edificio, pilar, lance_id: str, esforcos: list[E
     secao = _secao(d)[0].secao                                    # a seção da calculadora, centroide na origem
     rotacao = math.degrees(pilar.angulo) + giro
     la = LancePilar(lance_id, comprimento, cota_base, d.le_x, d.le_y, secao)
+    localizados = efeitos_localizados(pilar, lance, comprimento)
+    demandas = ()
+    if localizados is not None and localizados.pilar_parede and not localizados.dispensa:
+        demandas = demandas_das_faixas(pilar, lance, es, localizados, secao.concreto.fcd, comprimento, d.opcoes)
+        d = replace(d, restricao_secao=filtro_das_faixas(pilar, lance, demandas, secao.concreto, giro))
     r = dimensionar_lance(d, la, [para_eixos_da_secao(e, rotacao) for e in es])
-    return replace(r, localizados=efeitos_localizados(pilar, lance, comprimento))
+    return replace(r, localizados=localizados, faixas=demandas)
+
+
+def demandas_das_faixas(pilar, lance, esforcos, localizados, fcd: float, comprimento: float, opcoes) -> tuple:
+    """U.11b2b2: Ni e Md,tot de cada faixa do pilar-parede em cada combinação de ELU (15.9.3,
+    `pilar_parede.segunda_ordem_das_faixas`), com os esforços de topo e base nos eixos locais do pilar (núcleo, o das
+    lâminas), × γn da menor espessura das lâminas (13.2.3: CONSERVADOR, o γn majora os esforços). Combinação com
+    estação intermediária: αb = 1 (cargas no vão, 15.8.2; CONSERVADOR, sem decidir se há carga). O ℓe da faixa é o
+    padrão conservador da D-308."""
+    from estructo.pilares.dimensoes import gama_n
+    from estructo.pilares.laminas import laminas_do_pilar
+    from estructo.pilares.pilar_parede import (
+        DemandaFaixa,
+        esforcos_das_faixas,
+        segunda_ordem_das_faixas,
+    )
+    lams = laminas_do_pilar(pilar, lance)
+    g = gama_n(min(lam.espessura for lam in lams))
+    rot = math.degrees(pilar.angulo)
+    por_comb: dict = {}
+    for e in esforcos:
+        por_comb.setdefault(e.combinacao, {})[e.estacao] = e
+    out = []
+    for comb, est in por_comb.items():
+        if "topo" not in est or "base" not in est:
+            raise ValueError(f"{pilar.nome}: combinação {comb} sem topo ou sem base")
+        faixas = []
+        for nome in ("topo", "base"):
+            n, mx, my = est[nome].no_nucleo(rot)
+            faixas.append(esforcos_das_faixas(lams, g * n, g * mx, g * my))
+        for f in segunda_ordem_das_faixas(faixas[0], faixas[1], localizados, fcd, comprimento,
+                                          m1d_min_coef=opcoes.m1d_min_coef, caso_d=opcoes.caso_d,
+                                          altera_mb_tqs=opcoes.altera_mb_tqs,
+                                          cargas_transversais="intermediaria" in est):
+            out.append(DemandaFaixa(comb, f))
+    return tuple(out)
+
+
+def filtro_das_faixas(pilar, lance, demandas, concreto, giro: float):
+    """U.11b2b2: (seção armada da calculadora) → motivo ou None (`pilar_parede.verificar_faixas`). As barras vão dos
+    eixos da seção da calculadora para os locais do pilar (os das lâminas): os eixos da calculadora são os locais
+    girados de +giro (`geometria_do_lance`), então local = R(+giro)·calculadora (a mesma passagem do contorno no
+    `test_l_do_modelo_e_a_l_da_calculadora_girada`)."""
+    from estructo.concreto.secao.geometria import Barra
+    from estructo.pilares.laminas import laminas_do_pilar
+    from estructo.pilares.pilar_parede import verificar_faixas
+    lams = laminas_do_pilar(pilar, lance)
+    c, s = math.cos(math.radians(giro)), math.sin(math.radians(giro))
+
+    def aceita(secao):
+        barras = [Barra(c * b.x - s * b.y, s * b.x + c * b.y, b.bitola_mm, b.aco) for b in secao.barras]
+        return verificar_faixas(lams, barras, demandas, concreto)
+    return aceita
 
 
 def efeitos_localizados(pilar, lance, comprimento: float):

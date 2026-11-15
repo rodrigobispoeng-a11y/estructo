@@ -1260,8 +1260,11 @@ Começa com esforços digitados. Dúvidas D-220 a D-239 e D-300 a D-319. Exemplo
       chama esse passo quando existir
     - [x] U.10b2k U com abas diferentes (espessura e altura de cada aba) na seção, na cortante e na torção, na
       calculadora e no modelo (`esp_x2`, `h2`; D-303 item 9; 2 testes)
+    - [x] U.10b2l Pilar circular na calculadora e no modelo: catálogo de n barras (18.4.2.2), método geral, cortante
+      e torção no quadrado inscrito (D-305) (`arranjo_poligonal.catalogo_circular`, `calculadora._calcular_circular`;
+      2 testes)
     - [ ] U.10b2 Pilar-parede e arranjos não simétricos; uniformização entre lances e bitolas do escritório (D-228);
-      circular e poligonal no modelo; lance com duas estações intermediárias; cache da lei M-1/r na busca;
+      poligonal e perfil no modelo; circular na tela da calculadora; lance com duas estações intermediárias; cache da lei M-1/r na busca;
       lâminas como no TQS se o CT-D6 mostrar diferença
   - [x] U.10c Cortante e torção (17.4, 17.5), estribos e grampos (18.4.3, 18.2.4)
     - [x] U.10c1 Estribos da 18.4.3, grampos da 18.2.4 e cortante pelo modelo I (17.4.2.2) por direção, com o mínimo

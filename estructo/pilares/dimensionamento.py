@@ -7,7 +7,7 @@ Para cada lance do modelo (pilar, planta; com o pavimento tipo, cada ocorrência
   no canto 1 é a L da `secao_avulsa` com b = lx, h = ly, esp_y = ex, esp_x = ey; nos outros cantos ela é essa L girada:
   canto 3 de 180°; cantos 2 e 4 com as abas trocadas (b = ly, h = lx, esp_y = ey, esp_x = ex), girada de +90° e
   de −90° (conferido no teste pelo contorno). A U (b = lx, h = l1, esp_x = e1, esp_y = ea,
-  esp_x2 = e2, h2 = l2; U.10b2k aceita abas diferentes); circular, poligonal e perfil ficam recusados (o motivo vai
+  esp_x2 = e2, h2 = l2; U.10b2k aceita abas diferentes); circular pelo diâmetro b (U.10b2l); poligonal e perfil ficam recusados (o motivo vai
   para a Central);
 - esforços passados dos eixos globais para os da seção, girada de θ = ângulo do pilar + giro da L
   (`para_eixos_da_secao`; vetor força e vetor momento giram juntos; N e T não mudam);
@@ -56,6 +56,8 @@ def geometria_do_lance(pilar, lance) -> tuple[str, float, float, float, float, f
     if pilar.forma == "Em U" and lance.abas:
         (lx, ea), (l1, e1) = lance.abas[0], lance.abas[1]
         return "U", lx, l1, e1, ea, 0.0                           # a aba da direita: `aba_da_direita`
+    if pilar.forma == "Circular" and not lance.poligono:
+        return "circular", lance.b, lance.b, 0.0, 0.0, 0.0        # U.10b2l: diâmetro = b (`solidos.contorno_do_pilar`)
     raise FormaNaoDimensionada(f"pilar {pilar.forma.lower()} ainda não é dimensionado no modelo (U.10b2)")
 
 

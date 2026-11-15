@@ -259,14 +259,14 @@ class _Desenho:
         """Bloco maior (pranchas 006/007, Q.9f2): o croqui da pele mostra o anel inteiro, com o 2º U da camada (o da
         face oposta, pernas para baixo) por cima do U da peça, deslocado 1,2 mm de papel para a esquerda para as duas
         emendas aparecerem lado a lado, como as 006/007. É só desenho, sem ferro: a quantidade e o comprimento ficam
-        no U da peça (`grupos` = 2). Altura do anel = a medida externa da pele em y, ly − 2·folga, com a folga da face
-        à pele (lx − reto)/2, a mesma da colocação 3D (`colisao.colocacao.barras_bloco`)."""
+        no U da peça (`grupos` = 2). Altura do anel = ly − 2·folga, com a folga da face à pele (lx − reto)/2, na mesma
+        convenção nominal da largura (o reto), como a 006/007."""
         f = self.f
         n0 = len(f.objetos)
         x0, y0, x1, y1 = _caixa_bloco(self.b)
         reto, perna = pele.trechos[1] / 100.0, pele.trechos[0] / 100.0
         folga = (x1 - x0 - reto) / 2.0
-        altura = (y1 - y0) - 2.0 * folga - pele.bitola / 1000.0       # eixo do U de cima ao eixo do de baixo
+        altura = (y1 - y0) - 2.0 * folga         # medida nominal, como a largura (006: B de 240, folga 3 → 234)
         dx = -DESLOCA_ANEL_MM * f.mm
         f.prim(N_ANEL_PELE, "Polilinha", [(dx, altura - perna), (dx, altura), (reto + dx, altura),
                                       (reto + dx, altura - perna)])

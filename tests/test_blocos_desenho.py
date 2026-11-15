@@ -176,8 +176,9 @@ def test_criterio_do_bloco_maior():
 def test_bloco_maior_pele_em_anel_de_dois_u():
     """Q.9f2 (pranchas 006/007): no bloco maior o croqui da pele mostra o 2º U da camada (face oposta, pernas para
     baixo), deslocado 1,2 mm de papel (× 25 = 0,03 m) para a esquerda. Conferência à mão no B4 forçado a bloco maior:
-    pele "2x3 N1 ø 6.3 C/20 C=283" = U 129 com pernas 77; folga da face à pele (135 − 129)/2 = 3 cm; eixo a eixo dos
-    dois U: 1,35 − 2·0,03 − 0,0063 = 1,2837 m. O 2º U é só desenho: a tabela continua com 2x3 N1."""
+    pele "2x3 N1 ø 6.3 C/20 C=283" = U 129 com pernas 77; folga da face à pele (135 − 129)/2 = 3 cm; da base do U
+    de baixo ao topo do de cima, na medida nominal como o reto: 1,35 − 2·0,03 = 1,29 m (regra lida na 006: lado de
+    240 com reto de 384 em 390, folga 3, anel de 234). O 2º U é só desenho: a tabela continua com 2x3 N1."""
     b = _b4()
     arm = ar.armar(b, NEC)
     padrao = bd.documento(b, arm, estribo_lados_cm=(44, 14))
@@ -186,7 +187,7 @@ def test_bloco_maior_pele_em_anel_de_dois_u():
     (anel,) = [o.primitiva.pontos for o in doc.objetos if o.nivel == bd.N_ANEL_PELE]
     (u1,) = [o.ferro.pontos for o in doc.objetos if o.ferro is not None and o.ferro.marca == 1]
     base = u1[1][1]
-    assert anel[1][1] - base == pytest.approx(1.2837)
+    assert anel[1][1] - base == pytest.approx(1.29)
     assert anel[1][1] - anel[0][1] == pytest.approx(0.77) and anel[2][1] - anel[3][1] == pytest.approx(0.77)
     assert anel[1][0] - u1[1][0] == pytest.approx(-0.03) and anel[2][0] - anel[1][0] == pytest.approx(1.29)
     pos = {p.marca: p.quantidade for p in rf.posicoes(doc, "B4")}

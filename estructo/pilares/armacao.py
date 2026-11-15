@@ -36,8 +36,14 @@ Regras (cada uma com a origem):
   longitudinais de baixo para cima;
   posições iguais (mesmo tipo, bitola, comprimento e medidas) ficam com o mesmo N e somam as quantidades.
 
-Por enquanto só a seção retangular com a mesma seção em todos os lances; mudança de seção (engarrafamento ou
-ancoragem de cima para baixo), L, U e circular são os próximos sub-itens do U.13.
+- seção que diminui no lance de cima (U.13e2a, D-312, sem engarrafamento, CONSERVADOR): as barras de baixo param no
+  topo a menos do cobrimento (arredondado para baixo); as de cima descem como esperas o traspasse abaixo do fim
+  real delas (traspasse + a folga até o nível, em cm inteiros para cima), com o traspasse acrescido da distância entre os eixos das barras
+  emendadas no pior caso (alinhamento por um canto, √(Δb² + Δh²)) quando ela passa de 4φ, por analogia com a 9.5.2.2;
+  o adensamento da 9.5.2.4 vai para o topo do lance de baixo.
+
+Por enquanto só a seção retangular; seção que aumenta (ancoragem de cima para baixo), engarrafamento, L, U e
+circular são os próximos sub-itens do U.13.
 Unidades: m nas cotas e medidas de entrada, cm inteiros nos comprimentos de corte, mm nas bitolas.
 """
 from __future__ import annotations
@@ -58,7 +64,7 @@ FYWD_MAX = 435.0              # MPa, 17.4.2.2: limite da tensão no estribo
 
 
 class ArmacaoNaoCoberta(ValueError):
-    """Caso de armação que o U.13a ainda não cobre (mudança de seção, outras formas)."""
+    """Caso de armação que o U.13 ainda não cobre (seção que aumenta, outras formas)."""
 
 
 @dataclass(frozen=True)
@@ -99,7 +105,9 @@ class PosicaoPilar:
 
 @dataclass(frozen=True)
 class EmendaPilar:
-    """Traspasse no pé do lance `nivel`: comprimento, bitola emendada e os estribos dele (9.5.2.4)."""
+    """Traspasse das barras do lance `nivel` com as do lance de baixo: comprimento, bitola emendada e os estribos dele
+    (9.5.2.4). No pé do lance; na seção que diminui (`no_lance_de_baixo`), no topo do lance de baixo, com as esperas
+    descendo `descida_cm` abaixo do nível (traspasse + cobrimento)."""
     nivel: str
     bitola_mm: float
     comprimento_cm: int
@@ -107,6 +115,8 @@ class EmendaPilar:
     ramos_necessarios: int
     s_emenda_cm: float
     estribos: int             # no trecho do traspasse, mais os 2 a 4φ além das extremidades
+    no_lance_de_baixo: bool = False   # seção que diminui (U.13e2a): esperas do lance no topo do lance de baixo
+    descida_cm: float = 0.0
 
 
 @dataclass(frozen=True)
@@ -199,8 +209,13 @@ def armar_pilar(lances, *, fck: float, cobrimento: float, prolongamento_topo: fl
     for a, b in pairwise(lances):
         if abs(a.cota_topo - b.cota_base) > 1e-6:
             raise ValueError(f"lances {a.nivel} e {b.nivel} não se encontram")
-        if abs(a.b - b.b) > 1e-6 or abs(a.h - b.h) > 1e-6:
-            raise ArmacaoNaoCoberta(f"mudança de seção entre {a.nivel} e {b.nivel} (próximo sub-item do U.13)")
+        if b.b > a.b + 1e-6 or b.h > a.h + 1e-6:
+            raise ArmacaoNaoCoberta(f"aumento de seção entre {a.nivel} e {b.nivel} (ancoragem de cima para baixo, U.13e3)")
+    # seção que diminui no lance i (D-312, sem engarrafamento): distância entre os eixos das barras emendadas no pior
+    # caso, os dois lances alinhados por um canto: a barra do canto oposto anda Δb e Δh (cm)
+    reduz = {i: math.hypot(lances[i - 1].b - lances[i].b, lances[i - 1].h - lances[i].h) * 100.0
+             for i in range(1, len(lances))
+             if lances[i - 1].b - lances[i].b > 1e-6 or lances[i - 1].h - lances[i].h > 1e-6}
     aco_ferro = {"CA-50": "50A", "CA-60": "60A"}
     trasp: dict = {}
 
@@ -222,11 +237,34 @@ def armar_pilar(lances, *, fck: float, cobrimento: float, prolongamento_topo: fl
     emendas, pendencias = [], []
     brutas = []               # (tipo, bitola, C, quantidade, nível, medidas, espaçamento)
 
+    def l0(i: int) -> int:
+        """Traspasse da emenda no pé do lance i; na seção que diminui, mais a distância entre as barras quando ela passa
+        de 4φ (9.5.2.2 por analogia, CONSERVADOR, D-312), de 5 em 5 cm."""
+        phi, trac = de_baixo[i]
+        v = t(phi, trac)
+        if i in reduz and reduz[i] > 4.0 * phi / 10.0 + 1e-9:
+            v = _para_cima(v + reduz[i])
+        return v
+
     def comprimento_longitudinal(i: int) -> int:
         la = lances[i]
         ultimo = i == len(lances) - 1
         altura_cm = la.altura * 100.0 + (prolongamento_topo * 100.0 if ultimo else 0.0)
-        return math.ceil(altura_cm - 1e-6) + (0 if ultimo else t(*de_baixo[i + 1]))
+        if not ultimo and i + 1 in reduz:
+            # para no topo a menos do cobrimento (7.4.7), arredondando para baixo para não comer o cobrimento
+            return math.floor(altura_cm - cobrimento * 100.0 + 1e-6) + (descida(i) if i in reduz else 0)
+        return math.ceil(altura_cm + (descida(i) if i in reduz else 0.0) - 1e-6) + (0 if ultimo else l0(i + 1))
+
+    def folga_topo(i: int) -> float:
+        """Distância do fim das barras do lance i, que param a menos do cobrimento com o comprimento arredondado para
+        baixo, até o nível do topo (cm; com a descida inteira, o fim fica em base + ⌊altura − c⌋)."""
+        altura_cm = lances[i].altura * 100.0
+        return altura_cm - math.floor(altura_cm - cobrimento * 100.0 + 1e-6)
+
+    def descida(i: int) -> int:
+        """Quanto as esperas do lance i descem abaixo do nível na seção que diminui: o traspasse inteiro abaixo do fim
+        real das barras de baixo (cm inteiros, para cima)."""
+        return math.ceil(l0(i) + folga_topo(i - 1) - 1e-6)
 
     if embutimento_arranque is not None:
         p0 = lances[0]
@@ -239,20 +277,23 @@ def armar_pilar(lances, *, fck: float, cobrimento: float, prolongamento_topo: fl
         aco_t = la.aco_estribo or aco_estribo
         ce = _comprimento_estribo_cm(larg, alt, la.estribo_mm, aco_ferro[aco_t])
         s_cm = la.s_estribo * 100.0
-        if i in de_baixo:
-            phi_e, trac_e = de_baixo[i]
-            l0 = t(phi_e, trac_e)
-            if l0 >= altura_cm:
-                raise ArmacaoNaoCoberta(f"traspasse de {l0} cm maior que o lance {la.nivel}")
+        # emendas neste lance: a do pé (seção igual) e a do topo (esperas do lance de cima, seção que diminui)
+        aqui = [j for j in (i, i + 1) if j in de_baixo and ((j == i) != (j in reduz))]
+        n_est, resto = 0, altura_cm
+        for j in aqui:
+            phi_e, trac_e = de_baixo[j]
+            lj = l0(j)
+            resto -= lj + (folga_topo(i) if j != i else 0.0)
+            if resto <= 0.0:
+                raise ArmacaoNaoCoberta(f"traspasse de {lj} cm maior que o lance {la.nivel}")
             ramos = ramos_na_emenda(phi_e, la.estribo_mm, aco, aco_t)
             por_terco = math.ceil(ramos / (2 * RAMOS_POR_ESTRIBO) - 1e-9)    # estribos em cada terço extremo
-            s_e = min(s_cm, l0 / 3.0 / por_terco)
-            n_emenda = math.ceil(l0 / s_e - 1e-9) + 2                         # + 2 a 4φ além das extremidades
-            n_est = n_emenda + math.ceil((altura_cm - l0) / s_cm - 1e-9)
-            emendas.append(EmendaPilar(la.nivel, phi_e, l0, trac_e, ramos, round(s_e, 1),
-                                       n_emenda))
-        else:
-            n_est = math.ceil(altura_cm / s_cm - 1e-9)
+            s_e = min(s_cm, lj / 3.0 / por_terco)
+            n_emenda = math.ceil(lj / s_e - 1e-9) + 2                         # + 2 a 4φ além das extremidades
+            n_est += n_emenda
+            emendas.append(EmendaPilar(lances[j].nivel, phi_e, lj, trac_e, ramos, round(s_e, 1), n_emenda,
+                                       j != i, descida(j) if j != i else 0.0))
+        n_est += math.ceil(resto / s_cm - 1e-9)
         brutas.append(("estribo", la.estribo_mm, ce, n_est, la.nivel, (round(larg * 100.0, 1), round(alt * 100.0, 1)),
                        round(s_cm, 1)))
         if la.arranjo is None and la.n_barras > 4:

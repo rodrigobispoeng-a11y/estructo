@@ -772,6 +772,9 @@ def criar(nome: str):
         if os.environ.get("ESTRUCTO_CENA_PILAR") == "grampos":     # U.13e1: 30 × 60 com 2 × 4 barras e grampos
             ls = [arp.LanceArmacao("TER", 0.0, 1.0, 0.30, 0.60, 8, 12.5, 5.0, 0.15, arranjo=(2, 4)),
                   arp.LanceArmacao("COB", 1.0, 4.0, 0.30, 0.60, 8, 12.5, 5.0, 0.15, arranjo=(2, 4))]
+        if os.environ.get("ESTRUCTO_CENA_PILAR") == "reducao":     # U.13e2a: seção que diminui (esperas)
+            ls = [arp.LanceArmacao("TER", 0.0, 3.0, 0.30, 0.60, 4, 12.5, 5.0, 0.15),
+                  arp.LanceArmacao("COB", 3.0, 6.0, 0.25, 0.50, 4, 12.5, 5.0, 0.15)]
         arm = arp.armar_pilar(ls, fck=25.0, cobrimento=0.025, prolongamento_topo=0.80, embutimento_arranque=0.35)
         ed = JanelaDocumentoProjeto(pdz.documento("P39", ls, arm, nivel_base="SUB", cobrimento=0.025,
                                                   embutimento_arranque=0.35))

@@ -258,3 +258,17 @@ def test_arranjo_do_desenho_diferente_do_da_armacao_e_recusado():
     doc.aplicacao["dados"]["arranjos"] = [[3, 5]]
     with pytest.raises(ValueError, match="arranjo do desenho"):
         co.do_documento(doc)
+
+
+def test_secao_que_aumenta_com_piso_ficticio():
+    """A 25 × 50 e B 30 × 60 (U.13e3a): as barras de B nascem no nível 3,00, fora da seção de A (canto em
+    (±0,114268; ±0,264268), fora de ±0,125 × ±0,25). Sem o piso do nível o pé delas ficaria com cobrimento zero na face
+    de baixo de B; com o piso fictício (seção de B, 10 cm abaixo do nível, D-388) não há conflito grave. As barras de A
+    (canto em (±0,089268; ±0,214268)) sobem dentro de B."""
+    col = co.do_documento(_armar([ar.LanceArmacao("A", 0.0, 3.00, 0.25, 0.50, 4, 10.0, 5.0, 0.12),
+                                  ar.LanceArmacao("B", 3.00, 6.00, 0.30, 0.60, 4, 10.0, 5.0, 0.12)],
+                                 embutimento_arranque=0.35))
+    piso = next(h for h in col.hospedeiros if h.id == "PX-piso-B")
+    assert piso.origem[2] == pytest.approx(2.90) and piso.comprimento == pytest.approx(0.10)
+    assert max(p[0] for p in piso.contorno) == pytest.approx(0.15) and max(p[1] for p in piso.contorno) == pytest.approx(0.30)
+    assert _acusados(col) == []

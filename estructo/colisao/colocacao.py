@@ -852,6 +852,11 @@ def barras_pilar(dados: dict) -> tuple[list, list, set]:
                (-la.b / 2.0, la.h / 2.0))
         alto = (max(la.cota_topo, fim + c) if ultimo else la.cota_topo) - la.cota_base
         hosp.append(hp.Prisma(hid, ret, alto, origem=(0.0, 0.0, la.cota_base), cobrimento=c, papel="pilar"))
+        if i > 0 and (la.b > lances[i - 1].b + 1e-6 or la.h > lances[i - 1].h + 1e-6):
+            # seção que aumenta (U.13e3a): as barras do lance nascem no nível, fora da seção de baixo; o piso do nível
+            # (viga ou laje, fora do documento) entra fictício com a seção do lance e FOLGA_FUNDACAO de espessura (D-388)
+            hosp.append(hp.Prisma(f"{nome}-piso-{la.nivel}", ret, FOLGA_FUNDACAO,
+                                  origem=(0.0, 0.0, la.cota_base - FOLGA_FUNDACAO), cobrimento=c))
     # fundação fictícia (D-388): o arranque (ou o pé das barras do 1º lance) dentro de concreto
     l0 = lances[0]
     mx, my = l0.b / 2.0 + g + FOLGA_FUNDACAO, l0.h / 2.0 + g + FOLGA_FUNDACAO

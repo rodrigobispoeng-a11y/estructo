@@ -13,8 +13,11 @@ Para cada lance do modelo (pilar, planta; com o pavimento tipo, cada ocorrência
 - comprimento do lance = cota do topo − cota da base dos esforços; ℓe = β·ℓ nas duas direções com β = o maior dos
   coeficientes de flambagem do pilar. HIPÓTESE CONSERVADORA (D-304): a 15.6 dá ℓe = mín(ℓ0 + h; ℓ), e ℓ (eixo a eixo)
   é o maior dos dois; o maior β dispensa decidir qual coeficiente vale em cada direção da seção girada;
-- fck do pilar ou o da planta (`Edificio.fck_do_pavimento(..., pilares=True)`, como o pórtico); cobrimento do pilar
-  ou o do edifício; opções da Central de critérios (`opcoes`).
+- pavimento tipo: o pilar da ocorrência n com a exceção dela (`modelo.pavimento_tipo.ler`, como o pórtico);
+- fck do pilar ou o da planta do lance (`Edificio.fck_do_pavimento(..., pilares=True)`; o pórtico usa o da primeira
+  planta do pilar para a rigidez); cobrimento do pilar, do usuário ou da Tabela 7.2; opções da Central de critérios.
+- lance com duas estações intermediárias na mesma combinação (rebaixo mais nível auxiliar, nó de escada) sai recusado
+  pelos motores do lance (do lado seguro; pendência do U.10b2).
 
 Pilar com `pilar_parede = "Discretizado"`: entram os esforços somados no centroide (seção inteira), leitura
 conservadora até o caso CT-D6 (D-301; o dimensionamento por lâmina é o U.11d2).
@@ -83,10 +86,11 @@ def dimensionar_lance_do_modelo(edificio, pilar, lance_id: str, esforcos: list[E
                                 opcoes: OpcoesPilar | None = None, metodo: str = METODO_CURVATURA,
                                 cobrimento: float | None = None):
     """`calculadora.ResultadoPilar` do lance `lance_id` ("planta" ou "planta#n") com os esforços dele (ELU)."""
+    from estructo.modelo import pavimento_tipo as pt
     from estructo.pilares.calculadora import DadosPilar, dimensionar_lance
     from estructo.pilares.calculadora import lance_e_esforcos as _secao
-
-    planta = lance_id.split("#")[0]
+    planta, _, n = lance_id.partition("#")
+    pilar = pt.ler(pilar, planta, int(n) if n else 1)      # a ocorrência com a exceção dela, como o pórtico
     lance = pilar.lance(planta)
     if lance is None:
         raise ValueError(f"{pilar.nome}: sem lance na planta {planta}")
@@ -98,7 +102,9 @@ def dimensionar_lance_do_modelo(edificio, pilar, lance_id: str, esforcos: list[E
     comprimento = max(e.cota for e in es if e.estacao == "topo") - cota_base
     beta = max(pilar.flambagem_x, pilar.flambagem_y)              # D-304: hipótese conservadora (cabeçalho)
     pav = next((p for p in edificio.pavimentos if p.id == planta), None)
-    fck = pilar.fck or (edificio.fck_do_pavimento(pav, pilares=True) if pav is not None else 30.0)
+    if pav is None:
+        raise ValueError(f"{pilar.nome}: planta {planta} inexistente no edifício")
+    fck = pilar.fck or edificio.fck_do_pavimento(pav, pilares=True)
     d = DadosPilar(b=b, h=h, forma=forma, esp_x=esp_x or 0.15, esp_y=esp_y or 0.15, comprimento=comprimento,
                    le_x=beta * comprimento, le_y=beta * comprimento, fck=fck,
                    cobrimento=cobrimento if cobrimento is not None else cobrimento_do_pilar(edificio, pilar),

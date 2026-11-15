@@ -140,3 +140,42 @@ def test_esforcos_da_analise_entram_pela_chave_do_lance():
     assert base.N == pytest.approx(1.4 * 25.0 * 0.10 * 3.0, rel=1e-6)
     r = dm.dimensionar_pilares(ed2, es)[(p.id, fund.id)]
     assert isinstance(r, ResultadoPilar) and r.ok
+
+
+def test_ocorrencia_do_tipo_com_excecao_usa_a_secao_dela():
+    """Pavimento tipo com 2 repetições e a ocorrência 2 do pilar com 40 × 80 (exceção). À mão, peso próprio × 1,4 na
+    base de cada lance do tipo (só o próprio lance e os de cima): #2 = 1,4·25·0,32·3 = 33,6 kN; o lance #2 sai
+    dimensionado com a seção 40 × 80 (menor dimensão 0,40 m, Ac = 0,32 m²) e o #1 com 20 × 50."""
+    from estructo.analitico import cargas, portico
+    from estructo.analitico import combinacoes as cbn
+    from estructo.analitico.solver import snapshot as ss
+    proj, ed = _projeto([Pavimento("Fundação", 0.0, 3.0, "Fundação"), Pavimento("Tipo", 3.0, 3.0, "Tipo"),
+                         Pavimento("Cobertura", 9.0, 3.0, "Cobertura")])
+    ed.pavimentos[1].repeticoes = 2
+    fund, tipo = ed.pavimentos[0], ed.pavimentos[1]
+    p = _pilar(ed, "P1", 0.0, 0.0, 0.20, 0.50, fund, tipo)
+    p.excecoes = {f"{tipo.id}#2": {"b": 0.40, "h": 0.80}}
+    snap = cargas.carregar_portico(proj, ed, portico.gerar(proj, ed))
+    rs = {"PP": ss.resolver_snapshot(snap, "PP")}
+    es = cbn.esforcos_de_pilares(snap, rs, [cbn.CombinacaoAnalise("ELU1", "ELU", (("PP", 1.4),))])
+    base2 = next(e for e in es if e.lance == f"{tipo.id}#2" and e.estacao == "base")
+    assert base2.N == pytest.approx(1.4 * 25.0 * 0.32 * 3.0, rel=1e-6)
+    res = dm.dimensionar_pilares(ed, es)
+    r1, r2 = res[(p.id, f"{tipo.id}#1")], res[(p.id, f"{tipo.id}#2")]
+    assert r2.dimensoes.b_min == pytest.approx(0.40)
+    assert r2.taxa == pytest.approx(r2.escolha.arranjo.area / 0.32)
+    assert r1.dimensoes.b_min == pytest.approx(0.20) and r1.taxa == pytest.approx(r1.escolha.arranjo.area / 0.10)
+
+
+def test_u_do_modelo_e_a_u_da_calculadora():
+    from estructo.geometria.solidos import poligono_abas
+    from estructo.pilares.secao_avulsa import DadosSecaoAvulsa, contorno_poligonal
+    abas = [(1.0, 0.20), (0.60, 0.15), (0.60, 0.15)]
+    _ed, p, fund = _modelo("Em U", abas=abas)
+    forma, b, h, esp_x, esp_y, giro = dm.geometria_do_lance(p, p.lance(fund.id))
+    (cont,), _ = contorno_poligonal(DadosSecaoAvulsa(forma=forma, b=b, h=h, esp_x=esp_x, esp_y=esp_y))
+    modelo, _, _ = poligono_abas("Em U", abas)
+    a_alma, a_aba = 1.0 * 0.20, 0.15 * 0.40                         # à mão: alma inteira e abas acima dela
+    yc = (a_alma * 0.10 + 2 * a_aba * 0.40) / (a_alma + 2 * a_aba)
+    assert giro == 0.0
+    assert _normalizar(cont) == _normalizar([(x - 0.5, y - yc) for x, y in modelo])

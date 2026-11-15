@@ -192,7 +192,7 @@ def dimensionar_lance(d: DadosPilar, lance, esf) -> ResultadoPilar:
     # favor da segurança para o quadro; o estribo sai por combinação em `trans`)
     kw = dict(fck=d.fck, **o.kw_cortante())
     n_min = min(e.N for e in esf)
-    v_x, v_y = max(abs(e.Vx) for e in esf), max(abs(e.Vy) for e in esf)
+    v_x, v_y = max((e.Vx for e in esf), key=abs), max((e.Vy for e in esf), key=abs)   # com o sinal, como antes
     cx = cortante_modelo_i(vsd=v_x * g, n_sd=n_min * g, m_sd=m_y, bw=d.h, h=d.b,
                            d=altura_util(d.b, d.cobrimento, phi_t, phi_l), **kw)
     cy = cortante_modelo_i(vsd=v_y * g, n_sd=n_min * g, m_sd=m_x, bw=d.b, h=d.h,

@@ -86,6 +86,7 @@ class PosicaoPilar:
     lances: list = field(default_factory=list)   # níveis do topo dos lances em que aparece
     medidas_cm: tuple = ()    # estribo: (largura, altura) externas
     espacamento_cm: float | None = None
+    quantidades: list = field(default_factory=list)   # quantidade em cada um dos `lances`, na mesma ordem
 
 
 @dataclass(frozen=True)
@@ -230,6 +231,7 @@ def armar_pilar(lances, *, fck: float, cobrimento: float, prolongamento_topo: fl
         if igual is not None:
             igual.quantidade += q
             igual.lances.append(nivel)
+            igual.quantidades.append(q)
             continue
-        posicoes.append(PosicaoPilar(len(posicoes) + 1, tipo, phi, c, q, [nivel], med, s))
+        posicoes.append(PosicaoPilar(len(posicoes) + 1, tipo, phi, c, q, [nivel], med, s, [q]))
     return ArmacaoPilar(tuple(posicoes), dict(trasp), tuple(emendas), tuple(pendencias))

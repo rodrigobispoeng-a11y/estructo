@@ -1455,8 +1455,9 @@ Começa com esforços digitados. Dúvidas D-220 a D-239 e D-300 a D-319. Exemplo
     estribos por lance e numeração (`pilares/armacao.py`; D-309, D-310; 12 testes à mão)
   - [x] U.13b Armação a partir do pilar dimensionado no modelo (lances, níveis e o arranjo e o estribo de cada lance;
     barras tracionadas pelo equilíbrio das seções verificadas, torção e faixas como tração; `pilares/armacao_modelo.py`; 9 testes)
-  - [ ] U.13c Desenho do pilar no modelo da prancha (título "Pn Lances i - j", seções 1:25 com cotas e chamadas,
+  - [x] U.13c Desenho do pilar no modelo da prancha (título "Pn Lances i - j", seções 1:25 com cotas e chamadas,
     elevação 1:50 com níveis, pé-direito, barras e chamadas), com os ferros da Fase P; captura
+    (`aplicacoes/pilar_desenho.py`; D-311; 5 testes; `docs/capturas/U.13c-desenho-pilar.png`)
   - [ ] U.13d Folha de pilares com vários pilares e a tabela geral do Emitir; DXF nas camadas do modelo
   - [ ] U.13e Mudança de seção (engarrafamento ou ancoragem de cima para baixo), L, U e circular, grampos e estribos
     suplementares (20 φt), arranque com junção ao primeiro lance (critério do TQS)

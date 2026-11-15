@@ -5,7 +5,7 @@ q = 10 kPa; φ' da base 30°, atrito tg 20°; σadm = 200 kPa):
 - com drenagem eficaz: FS_tomb = 111,525/42 = 2,655 (atende 2,0); FS_desl = 101,4·tg 20°/37 = 0,99747 < 1,5
   (MUR-02, "1,00 < 1,50"); e/B = (1 − 69,525/101,4)/2 = 0,157175 (atende 1/6; não atende 0,15 → MUR-03,
   "0,157 > 0,150"); σmáx = 116,4/2·(1 + 6·e/2) = 100,3875 kPa (com σadm = 90: MUR-04, "100,4 kPa > 90,0 kPa");
-- sem drenagem (D-279, aterro saturado, γsat = 20): FS_tomb = 1,057826 < 2,0 (MUR-01, "1,06 < 2,00") e o aviso da
+- sem drenagem (desmarcada no muro, D-279; aterro saturado, γsat = 20): FS_tomb = 1,057826 < 2,0 (MUR-01, "1,06 < 2,00") e o aviso da
   hipótese conservadora (MUR-10).
 """
 import math
@@ -55,7 +55,7 @@ def test_deslizamento_com_drenagem():
 
 
 def test_tombamento_sem_drenagem_e_aviso_da_hipotese():
-    ed, m = _caso(gama_sat=20.0)
+    ed, m = _caso(gama_sat=20.0, drenagem_eficaz=False)
     lista = _avisos(ed, m)
     (a,) = [x for x in lista if x.codigo == "MUR-01"]
     assert a.gravidade == av.ERRO and "1,06 < 2,00" in a.mensagem
@@ -135,7 +135,7 @@ def test_nao_verificado_vira_mur05():
 def test_verificacao_estrutural_e_bitolas():
     """Sem drenagem o fuste pede Ø 25 c/10 e a distribuição não atende (o motor do app): MUR-06 (erro) e MUR-07
     (aviso da bitola sem opção)."""
-    ed, m = _caso(gama_sat=20.0)
+    ed, m = _caso(gama_sat=20.0, drenagem_eficaz=False)
     r = mc.calcular_muro(None, ed, m)
     falhas = [c for et in r.dimensionamento.etapas for c in et.checks
               if c["estado"] == mc.es.NAO_ATENDE and not c.get("informativo")]

@@ -18,7 +18,7 @@ Códigos (estáveis):
 - MUR-07 aviso: posição do arranjo sem bitola do escritório que atenda, ou Ø fora da lista do escritório.
 - MUR-08 aviso: cálculo não disponível (dado do muro faltando ou fora das regras).
 - MUR-09 aviso: muro sem resultado de cálculo.
-- MUR-10 aviso: calculado sem drenagem eficaz (D-279, hipótese conservadora: aterro saturado).
+- MUR-10 aviso: calculado sem drenagem eficaz, desmarcada no muro (aterro saturado), contra o padrão do escritório (D-279).
 """
 from __future__ import annotations
 
@@ -130,9 +130,9 @@ def avisos_de_muro(nome: str, ident: str, pavimento_id, ponto, r: ResultadoMuro 
     if r.dimensionamento.avisos:
         saida.append(aviso("MUR-07", av.AVISO, "; ".join(r.dimensionamento.avisos) + "."))
     if es.SEM_DRENAGEM in r.estabilidade.hipoteses:
-        saida.append(aviso("MUR-10", av.AVISO, "calculado sem drenagem eficaz (D-279, hipótese conservadora: aterro "
-                                               "saturado, com empuxo da água); com dreno no tardoz, marque a drenagem "
-                                               "eficaz no muro."))
+        saida.append(aviso("MUR-10", av.AVISO, "calculado sem drenagem eficaz, desmarcada no muro (aterro saturado, "
+                                               "com empuxo da água); o padrão do escritório é com drenagem (D-279): "
+                                               "confira se o muro não leva dreno no tardoz."))
     return saida
 
 

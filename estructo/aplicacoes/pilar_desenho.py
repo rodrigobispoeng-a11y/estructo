@@ -402,7 +402,10 @@ def de_dados(dados: dict) -> dict:
     """O inverso de `dados_da_aplicacao`: os lances (`LanceArmacao`) e a armação (`ArmacaoPilar`) de volta, com o resto
     dos dados como estão."""
     from estructo.pilares import armacao as ar
-    lances = [ar.LanceArmacao(**{**la, "arranjo": tuple(la["arranjo"]) if la["arranjo"] is not None else None})
+    lances = [ar.LanceArmacao(**{**la, "arranjo": tuple(la["arranjo"]) if la["arranjo"] is not None else None,
+                                 **({"caixas": tuple(tuple(c) for c in la["caixas"])} if "caixas" in la else {}),
+                                 **({"barras_xy": tuple(tuple(p) for p in la["barras_xy"])} if "barras_xy" in la
+                                    else {})})
               for la in dados["lances"]]
     a = dados["armacao"]
     arm = ar.ArmacaoPilar(

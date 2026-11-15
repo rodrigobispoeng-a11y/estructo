@@ -29,8 +29,12 @@ from estructo.modelo import escadas as es
 
 N_FORMA, N_FERRO, N_COTA, N_TITULO = 216, 220, 221, 222
 N_BARRA_CORTE, N_CORTE, N_CIRCULO = 224, 225, 226
-NIVEIS = ((N_FORMA, "Forma"), (N_FERRO, "Armaduras"), (N_COTA, "Cotas"), (N_TITULO, "Título"),
-          (N_BARRA_CORTE, "Barras cortadas"), (N_CORTE, "Marcas de corte"), (N_CIRCULO, "Círculos das barras"))
+N_VISTAS, N_INDICACAO = 235, 240
+# Camadas da prancha de escada do escritório (P.7q): a forma, «Corte A-A», o sentido e o multiplicador «6X» em
+# INDICACAO; «PLANTA» e a escala em TEXTARM; só o nome do lance em TITULOS
+NIVEIS = ((N_FORMA, "Forma (indicação)"), (N_FERRO, "Armaduras"), (N_COTA, "Cotas"), (N_TITULO, "Título"),
+          (N_BARRA_CORTE, "Barras cortadas"), (N_CORTE, "Marcas de corte"), (N_CIRCULO, "Círculos das barras"),
+          (N_VISTAS, "Títulos das vistas"), (N_INDICACAO, "Indicações"))
 ESCALA = 25
 NOME_MM, TITULO_MM, TEXTO_MM = 4.0, 3.0, 2.0      # como o detalhe de blocos (10, 7,5 e 5 cm de texto em 1:25)
 VAO = 4.0                                         # t entre as vistas
@@ -57,7 +61,7 @@ class _Desenho:
         for sg in (1, -1):
             a = math.radians(30)
             f.prim(N_FORMA, "Linha", [(L, 0.0), (L - perna * math.cos(a), sg * perna * math.sin(a))])
-        f.texto(N_FORMA, "SOBE", (0.6 * t, 0.8 * t), alinhar="esquerda")
+        f.texto(N_INDICACAO, "SOBE", (0.6 * t, 0.8 * t), alinhar="esquerda")
         f.cota((0.0, -b / 2), (L, -b / 2), (0.0, -1.0), 1.6 * t, L)
         f.cota((L, -b / 2), (L, b / 2), (1.0, 0.0), 1.6 * t, b)
         # faixas: a da N1 no meio do lance; as das N2 no meio de cada negativa (1/8 do vão a partir da ponta)
@@ -186,7 +190,7 @@ def documento(escada, arm: el.ArmacaoEscada, escala: int = ESCALA) -> dd.Documen
     cx = f.caixa(aa)
     sd._mover_croqui(aa, planta[0] - cx[0], planta[1] - 2.5 * vao - cx[3])      # com as dobras inclinadas
     caixa_aa = f.caixa(f.objetos[n_aa:])
-    f.texto(N_TITULO, "Corte A-A", (caixa_aa[0], caixa_aa[3] + 2.0 * t), altura_mm=TITULO_MM, alinhar="esquerda")
+    f.texto(N_INDICACAO, "Corte A-A", (caixa_aa[0], caixa_aa[3] + 2.0 * t), altura_mm=TITULO_MM, alinhar="esquerda")
 
     # dobras embaixo do corte, uma por linha, alinhadas à esquerda do corte
     baixo = caixa_aa[1] - vao
@@ -196,8 +200,8 @@ def documento(escada, arm: el.ArmacaoEscada, escala: int = ESCALA) -> dd.Documen
     sd._mover_croqui(objs, caixa_aa[0] + 2 * t - c[0], baixo - c[3])
 
     y1 = f.caixa()[3]
-    f.texto(N_TITULO, "PLANTA", (planta[0], y1 + 1.5 * t), altura_mm=TITULO_MM, alinhar="esquerda")
-    f.texto(N_TITULO, f"(ESCALA 1:{escala})", (planta[0], y1 + 4.5 * t), altura_mm=TITULO_MM, alinhar="esquerda")
+    f.texto(N_VISTAS, "PLANTA", (planta[0], y1 + 1.5 * t), altura_mm=TITULO_MM, alinhar="esquerda")
+    f.texto(N_VISTAS, f"(ESCALA 1:{escala})", (planta[0], y1 + 4.5 * t), altura_mm=TITULO_MM, alinhar="esquerda")
     f.texto(N_TITULO, escada.nome, (planta[0], y1 + 7.0 * t), altura_mm=NOME_MM, alinhar="esquerda")
     doc = dd.DocumentoDesenho(tipo="armadura_escada", nome=escada.nome, escala=escala,
                               niveis=[dd.NivelDesenho(nv, nome) for nv, nome in NIVEIS], objetos=f.objetos)

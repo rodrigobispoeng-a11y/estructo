@@ -49,7 +49,9 @@ CAPACIDADES: dict[str, tuple[str, str]] = {
     "secao_iyz": ("resolve", "seção com produto de inércia nos eixos locais (pilar poligonal assimétrico): o núcleo "
                   "usa os eixos principais e os esforços voltam aos eixos locais da barra"),
     "secao_iyz_assimetrica": ("bloqueia", "seção com Iyz e liberação só em y ou só em z, ou modificadores de inércia "
-                              "diferentes em y e z (não se giram para os eixos principais), ou viga T de borda (D-53)"),
+                              "diferentes em y e z (não se giram para os eixos principais)"),
+    "secao_iyz_viga_t": ("aviso", "viga T de borda (D-53): Iyz desprezado, flexão nos eixos locais da barra (a laje ao "
+                         "lado impede a flecha lateral; hipótese da D-385, a conferir no CT-C)"),
     "vinculo_restricoes": ("resolve", "GL globais presos"),
     "vinculo_molas": ("resolve", "molas numéricas por GL global"),
     "vinculo_molas_a_conferir": ("aviso", "molas de unidade a conferir (P18, D-18) entram como kN/m e kN·m/rad"),
@@ -203,9 +205,14 @@ def capacidades(snap: ct.AnalysisSnapshot, caso: str) -> tuple[list[ct.Diagnosti
         s = secoes.get(b.secao_id)
         if s is None:
             erros.append(_erro("S2-SECAO", f"barra {b.id}: seção {b.secao_id!r} ausente", elemento()))
-        elif _com_iyz(s) and not _flexao_restrita(b, nos) and (s.forma == "T" or not _giravel(b, conjunto)):
-            # viga T de borda (D-53): girar faria a carga vertical dar flecha lateral, o que o TQS não mostra; bloqueia
-            # até o CT-C conferir
+        elif _com_iyz(s) and not _flexao_restrita(b, nos) and _viga_t(s):
+            # viga T de borda (D-53): girar faria a carga vertical dar flecha lateral, o que o TQS não mostra. Hipótese
+            # adotada (D-385, recomendação seguida pela ordem de não parar; a conferir no CT-C): a mesa só existe com
+            # a laje ao lado, que trava o deslocamento lateral da viga no plano dela, então a flexão fica nos eixos
+            # locais e o Iyz não entra (flexão com o deslocamento lateral impedido, Boresi e Schmidt, 6.ª ed., cap. 7)
+            avisos.append(ct.Diagnostico("aviso", "S2-SECAO-IYZ-T",
+                                         f"barra {b.id}: {CAPACIDADES['secao_iyz_viga_t'][1]}", elemento()))
+        elif _com_iyz(s) and not _flexao_restrita(b, nos) and not _giravel(b, conjunto):
             erros.append(_erro("S2-SECAO-IYZ", f"barra {b.id}: {CAPACIDADES['secao_iyz_assimetrica'][1]}", elemento()))
     for v in snap.vinculos:
         if v.mola_regra is not None and v.mola_regra.coeficientes:
@@ -367,6 +374,11 @@ def _ligacoes(snap: ct.AnalysisSnapshot) -> tuple[list[tuple[str, str, tuple[boo
     return lig, ativos
 
 
+def _viga_t(s: ct.SecaoAnalitica) -> bool:
+    """Seção T de viga com mesa colaborante (D-53): o Iyz não entra (D-385)."""
+    return s.forma == "T"
+
+
 def _com_iyz(s: ct.SecaoAnalitica) -> bool:
     return abs(s.iyz) > IYZ_RELATIVO * max(abs(s.iy), abs(s.iz))
 
@@ -421,10 +433,21 @@ def modulos(fck: float, agregado: str = m6118.AGREGADO_PADRAO) -> tuple[float, f
     return e, e * G_SOBRE_E
 
 
-def resolver_snapshot(snap: ct.AnalysisSnapshot, caso: str, *, agregado: str = m6118.AGREGADO_PADRAO,
-                      metodo: str = "auto") -> ResultadoSnapshot:
-    """Resolve um caso do snapshot. `Bloqueado` com os diagnósticos se a tabela de capacidades não permite;
-    `nucleo.Mecanismo` se a estrutura é hipostática."""
+@dataclass
+class _Montado:
+    problema: nu.Problema
+    conjunto: str
+    mods: dict
+    partes: dict
+    eixos: dict
+    girados: dict
+    barras: list
+    avisos: tuple
+
+
+def _montar(snap: ct.AnalysisSnapshot, caso: str, agregado: str) -> _Montado:
+    """O `nucleo.Problema` de um caso do snapshot (rigidez do conjunto do caso e as cargas dele), com o que a leitura
+    dos resultados precisa. `Bloqueado` se a tabela de capacidades não permite."""
     erros, avisos = capacidades(snap, caso)
     if erros:
         raise Bloqueado(erros)
@@ -466,7 +489,7 @@ def resolver_snapshot(snap: ct.AnalysisSnapshot, caso: str, *, agregado: str = m
         fa, fiy, fiz, fj = dict(b.modificadores)[conjunto]
         e, g = mods[b.material_id]
         iy, iz, v_ref = s.iy * fiy, s.iz * fiz, z
-        if _com_iyz(s) and not _flexao_restrita(b, nos_por_id):   # eixos principais (S.2b2b-3); fiy = fiz aqui
+        if _com_iyz(s) and not _flexao_restrita(b, nos_por_id) and not _viga_t(s):   # eixos principais (S.2b2b-3)
             teta, iy, iz = principais(iy, iz, s.iyz * fiy)
             c_, s_ = math.cos(teta), math.sin(teta)
             v_ref = tuple(-s_ * y[k] + c_ * z[k] for k in range(3))
@@ -555,10 +578,20 @@ def resolver_snapshot(snap: ct.AnalysisSnapshot, caso: str, *, agregado: str = m
             acc = nodais.setdefault(indice[c.no], [0.0] * 6)
             for k, v in enumerate((*c.forca, *c.momento)):
                 acc[k] += v
+    problema = nu.Problema(pontos, elementos, restricoes, {k: tuple(v) for k, v in nodais.items()}, molas, ativos,
+                           ligacoes, acopladas, cascas)
+    return _Montado(problema, conjunto, mods, partes, eixos, girados, barras, tuple(avisos))
+
+
+def resolver_snapshot(snap: ct.AnalysisSnapshot, caso: str, *, agregado: str = m6118.AGREGADO_PADRAO,
+                      metodo: str = "auto") -> ResultadoSnapshot:
+    """Resolve um caso do snapshot. `Bloqueado` com os diagnósticos se a tabela de capacidades não permite;
+    `nucleo.Mecanismo` se a estrutura é hipostática."""
+    m = _montar(snap, caso, agregado)
+    conjunto, mods, partes, eixos, girados, barras, avisos = (m.conjunto, m.mods, m.partes, m.eixos, m.girados,
+                                                              m.barras, m.avisos)
     try:
-        r = nu.resolver(nu.Problema(pontos, elementos, restricoes, {k: tuple(v) for k, v in nodais.items()}, molas,
-                                    ativos, ligacoes, acopladas, cascas),
-                        metodo)
+        r = nu.resolver(m.problema, metodo)
     except nu.Mecanismo as erro:
         raise MecanismoLocalizado(snap, erro) from erro
     vinculados = {v.no for v in snap.vinculos}
@@ -573,3 +606,36 @@ def resolver_snapshot(snap: ct.AnalysisSnapshot, caso: str, *, agregado: str = m
                            girados.get(b.id)) for b in barras},
         {c.id: tuple(float(e[k]) for k in cs.ESFORCOS) for c, e in zip(snap.cascas, r.cascas)},
         {c.id: tuple(tuple(e["eixos"][3 * k:3 * k + 3]) for k in range(3)) for c, e in zip(snap.cascas, r.cascas)})
+
+
+@dataclass(frozen=True)
+class ResultadoModal:
+    hash_snapshot: str
+    caso: str
+    conjunto: str
+    metodo: str
+    frequencias: tuple[float, ...]                         # Hz, crescentes
+    formas: tuple[dict[str, tuple[float, ...]], ...]       # por modo: nó → 6 GL globais, normalizadas pela massa
+    massa: float                                           # t, |Fz|/g de todas as cargas do caso
+    avisos: tuple = ()
+
+
+def modos_snapshot(snap: ct.AnalysisSnapshot, caso: str, n_modos: int, *, agregado: str = m6118.AGREGADO_PADRAO,
+                   denso_ate: int = nu.LIMITE_MODOS) -> ResultadoModal:
+    """S.10: modos de vibração de um caso do snapshot, com a rigidez do conjunto do caso e a massa das cargas dele
+    (`nucleo.modos`). `Bloqueado` como o `resolver_snapshot`; `MecanismoLocalizado` com estrutura hipostática."""
+    m = _montar(snap, caso, agregado)
+    if m.problema.cascas:
+        raise Bloqueado([_erro("S10-MODAL-CASCA", "análise modal ainda sem massa de casca (S.10)")])
+    try:
+        r = nu.modos(m.problema, n_modos, denso_ate)
+    except nu.Mecanismo as erro:
+        raise MecanismoLocalizado(snap, erro) from erro
+    avisos = tuple(m.avisos)
+    if not r.frequencias:
+        avisos += (ct.Diagnostico("aviso", "S10-SEM-MASSA",
+                                  f"caso {caso}: sem carga vertical nos GL livres, nenhum modo com massa", ""),)
+    formas = tuple({n.id: tuple(float(x) for x in f[6 * k:6 * k + 6]) for k, n in enumerate(snap.nos)}
+                   for f in r.formas)
+    return ResultadoModal(snap.hash, caso, m.conjunto, r.metodo, r.frequencias, formas, r.massa, avisos)
+

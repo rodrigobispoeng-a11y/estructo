@@ -1,0 +1,1109 @@
+"""P.4e3: colocação 3D das barras de um documento de armadura, pela aplicação que o gerou. Sem Qt.
+
+O desenho 2D da aplicação mostra cada posição (N1, N2...) em vistas diferentes (planta, cortes, croquis); o 3D não sai
+do desenho e sim dos dados da aplicação, que dão a geometria real: cada barra da posição, no lugar dela, e o concreto
+(hospedeiro). O elo com o 2D é a marca: as barras da posição Nk ficam ligadas aos objetos de ferro com marca k do
+documento (selecionar N3 no 2D destaca as barras N3 no 3D, e vice-versa).
+
+Documento sem aplicação conhecida: os ferros no plano do desenho (`cena.barras_do_documento`), editáveis pelo 3D.
+Documento de aplicação: a proposta aceita no 3D não muda o desenho (ele é refeito pela aplicação, D-153); a correção
+vai nos dados da aplicação.
+
+Sapata (`aplicacoes.sapata`, origem no centro da base, z = 0 no fundo), medidas externas da `Posicao` em cm:
+- malha inferior: 1ª camada a do eixo x, eixo em z = c + ø/2; 2ª camada (eixo y e faixas sob os pilares) em
+  z = c + øx + ø/2. Superior: 1ª camada (x) em z = h − c − ø/2, 2ª (y) em h − c − øx − ø/2;
+- cada barra é um U (pernas para cima na inferior, para baixo na superior): eixo nas pontas a reta/2 − ø/2 do meio
+  da barra (`centro`), perna externa da face de fora da barra até a ponta;
+- estribos da malha única: retângulo fechado no plano vertical dos dois ramos, do eixo inferior a c + ø/2 ao superior
+  a c + altura − ø/2 (altura externa do estribo);
+- hospedeiro: o prisma B × L × h (na trapezoidal, o da altura da borda h0 e o da plataforma, unidos).
+"""
+from __future__ import annotations
+
+import math
+from dataclasses import dataclass, field
+
+from estructo.colisao import barra3d as b3
+from estructo.colisao import cena as cn
+from estructo.colisao import hospedeiro as hp
+
+
+@dataclass
+class Colocacao:
+    barras: list
+    hospedeiros: list = field(default_factory=list)
+    grupos: dict = field(default_factory=dict)        # id da barra → IDs dos objetos do documento ligados a ela
+    contatos: set = field(default_factory=set)        # pares em contato esperado (camadas cruzadas de uma malha)
+    editavel: bool = True                             # a proposta aceita vira comando do documento
+    origem: str = "plano"                             # "plano" ou o tipo da aplicação
+    plano: cn.PlanoDocumento = field(default_factory=cn.PlanoDocumento)
+
+    def objetos_de(self, ids_barras) -> list:
+        saida = []
+        for i in ids_barras:
+            for o in self.grupos.get(i, (i,)):
+                if o not in saida:
+                    saida.append(o)
+        return saida
+
+    def barras_de(self, ids_objetos) -> list:
+        alvo = set(ids_objetos)
+        return [b.id for b in self.barras if alvo & set(self.grupos.get(b.id, (b.id,)))]
+
+
+def _objetos_por_marca(doc) -> dict:
+    saida: dict = {}
+    for o in doc.objetos:
+        if o.ferro is not None:
+            saida.setdefault(int(o.ferro.marca), []).append(o.id)
+    return saida
+
+
+# --- sapata ----------------------------------------------------------------------------------------------------------
+def _camada(pos, d, est: float = 0.0) -> tuple[float, float]:
+    """(z do eixo da barra, sinal da perna) da posição da sapata, m. `est`: ø do estribo que envolve as malhas
+    (D-382, recomendação adotada), m; as camadas ficam por dentro dele."""
+    c, phi = d.cobrimento + est, pos.phi / 1000.0
+    phi_x = {f: (d.malhas[f"{f}_x"].phi / 1000.0 if f"{f}_x" in d.malhas else 0.0) for f in ("inferior", "superior")}
+    primeira = pos.chave in ("inferior_x", "superior_x")
+    desce = 0.0 if primeira else phi_x[pos.face]
+    if pos.face == "inferior":
+        return c + desce + phi / 2.0, 1.0
+    return d.h - c - desce - phi / 2.0, -1.0
+
+
+def contatos_de_malha(barras, primeira: set, segunda: set) -> set:
+    """Pares (1ª camada × 2ª camada da mesma face) que se cruzam encostados: a malha amarrada, contato esperado
+    (PLANEJAMENTO 12.2, exceção pelo papel; só conta se os diâmetros nominais se interpenetram)."""
+    a = [b.id for b in barras if b.id.split("#")[0] in primeira]
+    z = [b.id for b in barras if b.id.split("#")[0] in segunda]
+    return {frozenset((i, j)) for i in a for j in z}
+
+
+def barras_sapata(arm) -> tuple[list, list, set]:
+    """Barras 3D (id `<posição>#<k>`, k da 1ª barra = 1), hospedeiros e contatos esperados da `ArmacaoSapata`."""
+    d = arm.dados
+    est = 0.0 if (getattr(arm, "compativel_sapatacalc", True) or d.estribos is None) else d.estribos.phi / 1000.0
+    barras = []
+    for pos in arm.posicoes:
+        phi = pos.phi / 1000.0
+        z, sinal = _camada(pos, d, est)
+        meia = pos.reta / 200.0 - phi / 2.0
+        topo = z - sinal * phi / 2.0 + sinal * pos.perna / 100.0         # face de fora + perna externa
+        c0 = pos.centro / 100.0
+        for k, coord in enumerate(pos.coordenadas, start=1):
+            t = coord / 100.0
+            if pos.direcao == "x":
+                pts = ((c0 - meia, t, topo), (c0 - meia, t, z), (c0 + meia, t, z), (c0 + meia, t, topo))
+            else:
+                pts = ((t, c0 - meia, topo), (t, c0 - meia, z), (t, c0 + meia, z), (t, c0 + meia, topo))
+            barras.append(b3.Barra3D(f"{pos.nome}#{k}", pts, bitola=pos.phi, aco=d.aco, marca=int(pos.nome[1:]),
+                                     elemento=d.nome))
+    for est in arm.estribos:
+        phi = est.phi / 1000.0
+        for k, (tr, altura) in enumerate(zip(est.tracos, est.alturas), start=1):
+            x0, y0, x1, y1 = (v / 100.0 for v in tr)
+            z0, z1 = d.cobrimento + phi / 2.0, d.cobrimento + altura / 100.0 - phi / 2.0
+            barras.append(b3.Barra3D(f"{est.nome}#{k}", ((x0, y0, z0), (x1, y1, z0), (x1, y1, z1), (x0, y0, z1)),
+                                     bitola=est.phi, aco=d.aco, uso="estribo", fechada=True, papel="estribo",
+                                     marca=int(est.nome[1:]), elemento=d.nome))
+    bx, ly = d.B / 2.0, d.L / 2.0
+    ret = ((-bx, -ly), (bx, -ly), (bx, ly), (-bx, ly))
+    if d.h0 is None:
+        hosp = [hp.Prisma(d.nome, ret, d.h, cobrimento=d.cobrimento, papel="fundacao")]
+    else:
+        from estructo.aplicacoes import sapata as sp
+        x0, x1, y0, y1 = sp.plataforma(d)
+        hosp = [hp.Prisma(d.nome, ret, d.h0, cobrimento=d.cobrimento, papel="fundacao"),
+                hp.Prisma(f"{d.nome}-plataforma", ((x0, y0), (x1, y0), (x1, y1), (x0, y1)), d.h,
+                          cobrimento=d.cobrimento, papel="fundacao")]
+    contatos = set()
+    for face in ("inferior", "superior"):
+        primeira = {p.nome for p in arm.posicoes if p.chave == f"{face}_x"}
+        segunda = {p.nome for p in arm.posicoes if p.face == face and p.chave != f"{face}_x"}
+        contatos |= contatos_de_malha(barras, primeira, segunda)
+    if not getattr(arm, "compativel_sapatacalc", True):
+        # D-382: as pernas da superior se apoiam na malha inferior (contato de projeto, como a malha amarrada)
+        contatos |= contatos_de_malha(barras, {p.nome for p in arm.posicoes if p.face == "superior"},
+                                      {p.nome for p in arm.posicoes if p.face == "inferior"})
+    return barras, hosp, contatos
+
+
+def _sapata(doc) -> Colocacao:
+    from estructo.aplicacoes import sapata as sp
+    arm = sp.detalhar(sp.de_dict(doc.aplicacao["dados"]))
+    barras, hosp, contatos = barras_sapata(arm)
+    marcas = _objetos_por_marca(doc)
+    grupos = {b.id: tuple(marcas.get(b.marca, ())) for b in barras}
+    return Colocacao(barras, hosp, grupos, contatos, editavel=False, origem="sapata")
+
+
+# --- viga alavanca com a sapata de divisa (e a do P2) ------------------------------------------------------------
+def _barra(nome, k, pts, phi, aco, elemento, **kw):
+    return b3.Barra3D(f"{nome}#{k}", tuple(pts), bitola=phi, aco=aco, marca=int(nome[1:]), elemento=elemento, **kw)
+
+
+def _deslocar(barras, hosp, dx: float):
+    """Barras e hospedeiros da sapata do P2 levados de x = 0 (centro dela) ao eixo do P2."""
+    from dataclasses import replace
+    return ([replace(b, pontos=tuple((p[0] + dx, p[1], p[2]) for p in b.pontos)) for b in barras],
+            [replace(h, origem=(h.origem[0] + dx, h.origem[1], h.origem[2])) for h in hosp])
+
+
+def barras_alavanca(d, d2=None) -> tuple[list, list, set]:
+    """Barras 3D, hospedeiros e contatos esperados da viga alavanca (`aplicacoes.alavanca`), como o desenho
+    (`alavanca_desenho`): x ao longo da viga a partir da divisa, y transversal com a viga no eixo, z = 0 no fundo da
+    viga e das sapatas (o fundo da viga na base das sapatas, SapataCalc desenho_viga).
+    - topo e fundo: U nas posições u da seção (`alavanca_desenho.niveis`), pernas nas pontas a c da face (eixo a
+      c + ø/2), perna externa da face de fora da barra até a ponta;
+    - pele e costura: retas nas duas faces (u = ±u_face), de x = c;
+    - estribos: retângulos fechados no plano x de cada estribo, eixo a c + ø_t/2 das faces; grampos: ramos verticais
+      nos ramos internos dos estribos do trecho;
+    - sapata de divisa: a principal (paralela a A1, em x = coordenada) com as pernas para cima, eixo em c + ø/2; a
+      distribuição (paralela a B1, em y = coordenada) por cima dela, de x = c a c + reta;
+    - sapata do P2 (`barras_sapata`) com o centro no eixo do P2;
+    - hospedeiros: a sapata de divisa (B1 × A1 × h0 na inclinada, sem a rampa, conservador como na trapezoidal), a
+      viga (xend × bw × hv) e a sapata do P2."""
+    from estructo.aplicacoes import alavanca as av
+    from estructo.aplicacoes import alavanca_desenho as ad
+    posicoes, _avisos = av.detalhar(d, d2)
+    por_tipo = {p.tipo: p for p in posicoes}
+    nv = ad.niveis(d, por_tipo, av.geometria(d, d2))
+    ap, xp = nv["apoio"], nv["ponta"]                  # D-383: apoio na malha das sapatas; início do que fica dentro
+    c, hv, b2, xend, aco = d.cobrimento, d.hv, d.bw / 2.0, d.xend, d.aco
+    # a barra de canto assenta na dobra do estribo (o desenho a põe encostada nos dois ramos retos): com o pino D do
+    # estribo (NBR 6118:2023 9.4.6.1) maior que o ø da barra, o centro fica a D/2 − (D/2 − ø/2)/√2 das faces internas
+    # do estribo, em vez de ø/2 (δ a mais para dentro, em u e em z)
+    from estructo.desenho.barra import pino_minimo
+    pino_t = pino_minimo(d.phi_t, aco, "estribo")
+    rl, rd = d.phi_l / 2000.0, (pino_t or 0.0) / 2000.0
+    delta = max(0.0, rd - (rd - rl) / math.sqrt(2.0) - rl) if rd > rl else 0.0
+    viga, sap1 = d.nome, f"{d.nome}-{d.p1.id}"
+    barras: list = []
+    for p in posicoes:
+        phi = p.phi / 1000.0
+        if p.tipo in ("topo", "fundo"):
+            xa = c if p.tipo == "topo" else xp
+            x0, x1 = xa + phi / 2.0, xend - xa - phi / 2.0
+            sinal = -1.0 if p.tipo == "topo" else 1.0
+            k = 0
+            for z, us in nv[p.tipo]:
+                for j, u in enumerate(us):
+                    zz = z
+                    if j in (0, len(us) - 1) and delta:
+                        u, zz = u - math.copysign(delta, u) if u else u, z + sinal * delta
+                    ponta0 = zz - sinal * phi / 2.0 + sinal * p.segmentos[0] / 100.0
+                    ponta1 = zz - sinal * phi / 2.0 + sinal * p.segmentos[2] / 100.0
+                    k += 1
+                    barras.append(_barra(p.nome, k, ((x0, u, ponta0), (x0, u, zz), (x1, u, zz), (x1, u, ponta1)),
+                                         p.phi, aco, viga))
+        elif p.tipo in ("pele", "costura"):
+            k = 0
+            for z in nv[p.tipo]:
+                for u in (-nv["u_face"], nv["u_face"]):
+                    k += 1
+                    barras.append(_barra(p.nome, k, ((xp, u, z), (xp + p.segmentos[0] / 100.0, u, z)), p.phi, aco,
+                                         viga))
+        elif p.tipo == "estribo":
+            o = c + phi / 2.0
+            for k, x in enumerate(p.coordenadas, start=1):
+                x = x / 100.0
+                barras.append(_barra(p.nome, k, ((x, -b2 + o, o + ap), (x, b2 - o, o + ap), (x, b2 - o, hv - o),
+                                                 (x, -b2 + o, hv - o)), p.phi, aco, viga, uso="estribo",
+                                     fechada=True, papel="estribo"))
+        elif p.tipo == "grampo":
+            o = c + phi / 2.0
+            larg = d.bw - 2.0 * o
+            est = por_tipo["estribo"]
+            n1 = est.zonas[0][0]
+            k = 0
+            for i, x in enumerate(est.coordenadas):
+                ramos = (d.estribos_sapata if i < n1 else d.estribos_vao).ramos
+                for j in range(1, ramos - 1):
+                    k += 1
+                    u = -larg / 2.0 + j * larg / (ramos - 1)
+                    barras.append(_barra(p.nome, k, ((x / 100.0, u, o + ap), (x / 100.0, u, hv - o)), p.phi, aco, viga,
+                                         uso="estribo", papel="estribo"))
+        elif p.tipo == "principal":
+            z = c + phi / 2.0
+            meia = p.segmentos[1] / 200.0 - phi / 2.0
+            for k, x in enumerate(p.coordenadas, start=1):
+                x = x / 100.0
+                barras.append(_barra(p.nome, k, ((x, -meia, c + p.segmentos[0] / 100.0), (x, -meia, z), (x, meia, z),
+                                                 (x, meia, c + p.segmentos[2] / 100.0)), p.phi, aco, sap1))
+        elif p.tipo == "distribuicao":
+            pp = por_tipo.get("principal")
+            z = c + (pp.phi / 1000.0 if pp else 0.0) + phi / 2.0
+            for k, y in enumerate(p.coordenadas, start=1):
+                barras.append(_barra(p.nome, k, ((c, y / 100.0, z), (c + p.segmentos[0] / 100.0, y / 100.0, z)),
+                                     p.phi, aco, sap1))
+    a2 = d.A1 / 2.0
+    hosp = [hp.Prisma(sap1, ((0.0, -a2), (d.B1, -a2), (d.B1, a2), (0.0, a2)), d.h0 if d.inclinada else d.h1,
+                      cobrimento=c, papel="fundacao"),
+            hp.Prisma(viga, ((0.0, -b2), (xend, -b2), (xend, b2), (0.0, b2)), hv, cobrimento=c, papel="viga")]
+    nomes = {p.nome for p in posicoes}
+    contatos = contatos_de_malha(barras, {p.nome for p in posicoes if p.tipo == "principal"},
+                                 {p.nome for p in posicoes if p.tipo == "distribuicao"})
+    if d2 is not None:
+        arm2 = ad._sapata2(d2, len(posicoes) + 1)
+        b2s, h2s, c2s = barras_sapata(arm2)
+        b2s, h2s = _deslocar(b2s, h2s, d.x_p2)
+        barras += b2s
+        hosp += h2s
+        contatos |= c2s
+    assert all(b.id.split("#")[0] in nomes or d2 is not None for b in barras)
+    return barras, hosp, contatos
+
+
+def _alavanca(doc) -> Colocacao:
+    from estructo.aplicacoes import alavanca as av
+    from estructo.aplicacoes import sapata as sp
+    app = doc.aplicacao
+    d = av.de_dict(app["dados"])
+    d2 = sp.de_dict(app["sapata2"]) if app.get("sapata2") else None
+    barras, hosp, contatos = barras_alavanca(d, d2)
+    marcas = _objetos_por_marca(doc)
+    grupos = {b.id: tuple(marcas.get(b.marca, ())) for b in barras}
+    return Colocacao(barras, hosp, grupos, contatos, editavel=False, origem="alavanca")
+
+
+# --- bloco sobre estacas (aplicações bloco_desenho e bloco_uma_estaca_desenho) ------------------------------------
+def _av(phi: float) -> float:
+    """Espaçamento livre vertical mínimo entre camadas, m: máx(2 cm; ø; 0,5·dmáx), NBR 6118:2023, 18.3.2.2 (dmáx da
+    armação dos blocos, brita 1, hipótese)."""
+    from estructo.fundacoes.blocos import armacao as ar
+    return max(0.02, phi, 0.5 * ar.DMAX_AGREGADO / 100.0)
+
+
+def _distribuir(lo: float, hi: float, n: int) -> list:
+    """n eixos igualmente espaçados de lo a hi (um só: no meio)."""
+    if n <= 1:
+        return [(lo + hi) / 2.0]
+    return [lo + i * (hi - lo) / (n - 1) for i in range(n)]
+
+
+def _u3(direcao: str, t: float, centro: float, meia: float, z: float, ponta: float) -> tuple:
+    """U de eixo na cota z, reto ao longo de `direcao` (de centro − meia a centro + meia), na coordenada transversal t,
+    pernas verticais até a cota `ponta`."""
+    if direcao == "x":
+        return ((centro - meia, t, ponta), (centro - meia, t, z), (centro + meia, t, z), (centro + meia, t, ponta))
+    return ((t, centro - meia, ponta), (t, centro - meia, z), (t, centro + meia, z), (t, centro + meia, ponta))
+
+
+def _ret3(plano: str, t: float, a0: float, a1: float, z0: float, z1: float) -> tuple:
+    """Retângulo fechado de eixo no plano vertical xz (t = y) ou yz (t = x), de a0 a a1 na horizontal."""
+    if plano == "x":
+        return ((a0, t, z0), (a1, t, z0), (a1, t, z1), (a0, t, z1))
+    return ((t, a0, z0), (t, a1, z0), (t, a1, z1), (t, a0, z1))
+
+
+def _dist_ponto_segmento(p, a, b) -> float:
+    d = [b[k] - a[k] for k in range(3)]
+    L2 = sum(v * v for v in d)
+    t = 0.0 if L2 == 0 else max(0.0, min(1.0, sum((p[k] - a[k]) * d[k] for k in range(3)) / L2))
+    return math.dist(p, [a[k] + t * d[k] for k in range(3)])
+
+
+def _faixa_nos_vaos(alvos: list, malha: list, phi: float, lo: float, hi: float) -> list:
+    """D-384 item 5 com folgas_3d (regra combinada com a frente Blocos): as barras da faixa, na largura dela (lo a hi,
+    eixos), vão para os vãos livres da malha da mesma camada, com o espaço livre a_h = max(2 cm; ø; 1,2·dmáx)
+    (NBR 6118:2023 18.3.2.2; dmáx 19 mm, como `blocos.armacao._faixa`) das barras da malha e entre si. Cada barra vai
+    ao vão mais perto da sua posição por igual que ainda tenha lugar (a ordem se mantém e os vãos seguintes guardam
+    lugar para as barras que faltam); dentro do vão, a posição por igual levada para dentro dele e afastada das
+    vizinhas o necessário. Sem lugar para todas, as posições por igual ficam e o detector acusa."""
+    from estructo.fundacoes.blocos import armacao as ar
+    def ah(o):
+        return max(0.02, phi, o, 1.2 * ar.DMAX_AGREGADO / 100.0)
+    passo = ah(phi) + phi
+    proibido = sorted((m - ah(fm) - (phi + fm) / 2.0, m + ah(fm) + (phi + fm) / 2.0) for m, fm in malha)
+    vaos, a = [], lo                                    # intervalos livres dos eixos dentro da faixa
+    for pa, pb in proibido:
+        if pa > a:
+            vaos.append((a, min(pa, hi)))
+        a = max(a, pb)
+    if a <= hi:
+        vaos.append((a, hi))
+    vaos = [(va, vb) for va, vb in vaos if vb >= va - 1e-12]
+    cap = [int(math.floor((vb - va) / passo + 1e-9)) + 1 for va, vb in vaos]
+    if sum(cap) < len(alvos):
+        return list(alvos)
+    resto, por_vao, j = cap[:], [[] for _ in vaos], 0
+    for k, alvo in enumerate(alvos):
+        faltam = len(alvos) - k - 1
+        opcoes = [i for i in range(j, len(vaos)) if resto[i] > 0 and sum(resto[i:]) - 1 >= faltam]
+        i = min(opcoes, key=lambda q: 0.0 if vaos[q][0] <= alvo <= vaos[q][1]
+                else min(abs(alvo - vaos[q][0]), abs(alvo - vaos[q][1])))
+        por_vao[i].append(alvo)
+        resto[i] -= 1
+        j = i
+    saida = []
+    for (va, vb), ts in zip(vaos, por_vao):
+        pos = [min(max(t, va), vb) for t in ts]
+        for q in range(1, len(pos)):                    # afasta para a frente e depois para trás
+            pos[q] = max(pos[q], pos[q - 1] + passo)
+        for q in range(len(pos) - 1, -1, -1):
+            pos[q] = min(pos[q], vb if q == len(pos) - 1 else pos[q + 1] - passo)
+        saida += pos
+    return saida
+
+
+def _assento_na_dobra(pele, phi_l: float, recuo_perna: float, c: float, t0: float) -> float:
+    """m que a barra da ponta entra para a perna dela (vertical, a `recuo_perna` da face na direção do reto) assentar na
+    dobra horizontal da pele do canto (eixo da pele a c + ø_p/2 das faces, raio do eixo D/2 + ø_p/2, com D o pino da
+    NBR 6118:2023 Tabela 9.1): a perna encosta por dentro do arco. `t0`: distância atual da perna à outra face. Zero se
+    a perna está longe demais do canto para tocar o arco (|dx| maior que a folga) ou já passou do centro dele."""
+    from estructo.desenho import barra as br
+    fp = pele.bitola / 1000.0
+    pino = (br.pino_minimo(pele.bitola, "50A", "longitudinal") or 0.0) / 1000.0
+    raio = pino / 2.0 + fp / 2.0
+    centro = c + fp / 2.0 + raio                     # centro do arco, das duas faces
+    livre = raio - fp / 2.0 - phi_l / 2.0            # distância máxima do eixo da perna ao centro
+    dx = centro - recuo_perna
+    if livre <= 0 or abs(dx) > livre + 1e-9 or t0 >= centro:
+        return 0.0
+    alvo = centro - math.sqrt(max(0.0, livre * livre - dx * dx))
+    return max(0.0, alvo - t0)
+
+
+def barras_bloco(bloco, pecas, folgas_3d: bool = False, pecas_das_barras: dict | None = None) -> tuple[list, list, set]:
+    """Barras 3D, hospedeiro e contatos esperados do bloco (`fundacoes.blocos.contrato.Bloco`) com as peças da
+    armação (`blocos.armacao.Peca`), como o detalhe as dá (P.4e3b3; hipóteses de leitura na D-384). Coordenadas da
+    planta do bloco, z = 0 no fundo; medidas externas das peças em cm; eixo das barras a c + ø/2 das faces.
+    Bloco comum (`blocos.armacao`, modelo do escritório):
+    - malha inferior: 1ª camada a paralela a x (e as faixas x) com a face de baixo em z = emb, sobre a cabeça das
+      estacas; 2ª a paralela a y (e as faixas y) assentada na barra mais grossa da 1ª; U com as pernas para cima, perna externa da face de baixo
+      da barra até a ponta; barras distribuídas por igual de c + ø/2 a c + ø/2 das faces;
+    - faixas sobre as estacas: n barras na largura 1,2·φ da estaca (NBR 6118:2023 22.7.4.1.1) centrada no tirante;
+    - malha superior: a paralela a y em cima (eixo em h − c − ø/2), a paralela a x logo abaixo; pernas para baixo;
+    - pele: em cada camada, dois U horizontais (reto ao longo de x nas faces y0 e y1, pernas ao longo de y que se
+      traspassam), perímetro externo pelas medidas da peça ((lx − 2c + 2) × (ly − 2c + 2) no modelo; lx − 2c com
+      folgas_3d); o 2º U da camada um ø acima do 1º
+      (traspasse por contato); camadas por igual com 2 cm livres acima da malha inferior e abaixo da superior (o corte
+      esquemático põe o eixo a 2ø + 2 cm);
+    - arranque e estribos do arranque: ficam com o pilar (a posição em planta vem do detalhe do pilar), fora daqui.
+    `pecas_das_barras` (opcional): o dicionário recebe id da barra → peça de origem.
+    Bloco sobre uma estaca (`blocos.uma_estaca`, prancha 005): N1 horizontais fechados de 6 cm acima do fundo, C/s;
+    N2 no plano xz e N3 no plano yz com a base de `bloco_uma_estaca_desenho` (FUNDO_N2 = 8 cm, FUNDO_N3 = 5 cm),
+    centrados, a 25 cm (`ParametrosUmaEstaca.s_vertical`).
+    `folgas_3d` (D-384, opção `blocos.armacao.Parametros.folgas_3d`, P.4e3b4): as malhas por dentro da pele
+    (c_ef = c + ø_pele da face às barras de fora); a 1ª barra de cada camada a borda + ø/2 da face, com a borda c_ef
+    na inferior x, c_ef + ø_inf_x + D_inf_x/2 na inferior y e na superior y, e c_ef + o maior ø + D/2 entre a
+    inferior y e a superior y na superior x (D: pino da NBR 6118:2023 Tabela 9.1; regra combinada com a frente
+    Blocos); pernas e retos pelas medidas das peças; superior apoiada na inferior e pele encostada nas malhas como
+    contato de projeto."""
+    from estructo.aplicacoes import bloco_uma_estaca_desenho as bu
+    from estructo.fundacoes.blocos import armacao as ar
+    from estructo.fundacoes.blocos import uma_estaca as ue
+    x0, x1, y0, y1 = ar._retangulo(bloco)
+    h, c, emb = bloco.altura, bloco.cobrimento, bloco.embutimento
+    cx, cy = (x0 + x1) / 2.0, (y0 + y1) / 2.0
+    por = {p.familia: p for p in pecas}
+    barras: list = []
+    contador: dict = {}
+    grupos_id: dict = {}
+
+    def nova(peca, pts, familia, **kw):
+        contador[peca.marca] = contador.get(peca.marca, 0) + 1
+        b = b3.Barra3D(f"N{peca.marca}#{contador[peca.marca]}", tuple(pts), bitola=peca.bitola, aco="50A",
+                       marca=peca.marca, elemento=bloco.id, **kw)
+        barras.append(b)
+        grupos_id.setdefault(familia, []).append(b.id)
+        if pecas_das_barras is not None:              # id da barra → peça (o desenho agrupa as faixas pela peça)
+            pecas_das_barras[b.id] = peca
+        return b
+
+    contatos: set = set()
+    if "estribo horizontal" in por:                        # bloco sobre uma estaca
+        par = ue.ParametrosUmaEstaca()
+        n1 = por["estribo horizontal"]
+        r = n1.bitola / 2000.0
+        for k in range(n1.quantidade):
+            z = par.fundo_n1 / 100.0 + r + k * (n1.espacamento_cm or 0) / 100.0
+            pts = ((x0 + c + r, y0 + c + r, z), (x1 - c - r, y0 + c + r, z), (x1 - c - r, y1 - c - r, z),
+                   (x0 + c + r, y1 - c - r, z))
+            nova(n1, pts, "n1", uso="estribo", fechada=True, papel="estribo")
+        for familia, plano, fundo, lo, hi, tlo, thi in (
+                ("estribo vertical x", "x", bu.FUNDO_N2, x0, x1, y0, y1),
+                ("estribo vertical y", "y", bu.FUNDO_N3, y0, y1, x0, x1)):
+            p = por[familia]
+            r = p.bitola / 2000.0
+            recuo = ((hi - lo) * 100.0 - p.trechos[0]) / 200.0        # (lado − largura)/2: 4 cm no modelo
+            meio = (tlo + thi) / 2.0
+            for i in range(p.quantidade):
+                t = meio + (i - (p.quantidade - 1) / 2.0) * par.s_vertical / 100.0
+                nova(p, _ret3(plano, t, lo + recuo + r, hi - recuo - r, fundo + r, fundo + p.trechos[1] / 100.0 - r),
+                     familia, uso="estribo", fechada=True, papel="estribo")
+        a, b_ = grupos_id.get("estribo vertical x", []), grupos_id.get("estribo vertical y", [])
+        contatos |= {frozenset((i, j)) for i in a for j in b_}      # gaiola amarrada
+    else:                                                   # bloco comum
+        phi = {f: por[f].bitola / 1000.0 for f in por}
+        # D-384 com folgas_3d: as malhas por dentro da pele; a camada de dentro depois da dobra da de fora
+        c_ef = c + (phi["pele"] if folgas_3d and "pele" in phi else 0.0)
+
+        # espessura de cada camada inferior: a maior bitola entre a malha e as faixas da direção (a faixa pode sair
+        # mais grossa que a malha, `armacao._faixa`); a camada y assenta sobre a mais grossa da x
+        # Q.9f5: a faixa em duas camadas ocupa 2ø + av, com av = máx(2 cm; ø; 0,5·dmáx) (NBR 6118:2023, 18.3.2.2)
+        def _espessura(p) -> float:
+            f_ = p.bitola / 1000.0
+            if getattr(p, "camadas", 1) == 2:
+                return 2 * f_ + _av(f_)
+            return f_
+        camada = {d: max(_espessura(p) for p in pecas if p.familia in (f"inferior {d}", f"faixa {d}"))
+                  for d in ("x", "y")}
+        # maior bitola da direção (m), para a dobra e a folga a_h: a espessura da camada não é bitola
+        bitola_dir = {d: max(p.bitola / 1000.0 for p in pecas if p.familia in (f"inferior {d}", f"faixa {d}"))
+                      for d in ("x", "y")}
+
+        def _dobra(phi_m: float) -> float:          # ø + D/2 da barra de ø_m (m; D: NBR 6118:2023 Tabela 9.1)
+            from estructo.desenho import barra as br
+            pino = br.pino_minimo(round(phi_m * 1000.0, 1), "50A", "longitudinal") or 0.0
+            return phi_m + pino / 2000.0
+        # recuo da borda de cada camada (D-384 com folgas_3d, regra da frente Blocos nos #484 e #487, com ø e D da
+        # maior bitola da direção, malha e faixas): de fora a c_ef; a inferior y e a superior y depois da dobra da
+        # inferior x; a superior x depois da dobra da inferior y mais a folga a_h = máx(2 cm; ø; 1,2·dmáx) entre as
+        # pernas no canto, ou da dobra da superior y contada da perna dela (regra 2b), o que for maior
+        recuo_borda = {"inferior x": c_ef, "superior y": c_ef, "inferior y": c_ef, "superior x": c_ef}
+        if folgas_3d:
+            recuo_borda["inferior y"] = recuo_borda["superior y"] = c_ef + _dobra(bitola_dir["x"])
+            # Q.9f5: a malha y também fica fora da dobra do U de dentro da faixa x em duas camadas (`armacao`)
+            recuo_borda["inferior y"] += max([ar.recuo_segunda_camada(p.bitola) / 100.0 for p in pecas
+                                              if p.familia == "faixa x" and getattr(p, "camada", 1) == 2], default=0.0)
+            a_h = max(0.02, bitola_dir["y"], phi["superior x"], 1.2 * ar.DMAX_AGREGADO / 100.0)
+            # regra 2b: a dobra da superior y conta da perna dela, já recuada pela regra 3 (reto da peça)
+            recuo_sy = (y1 - y0 - por["superior y"].trechos[1] / 100.0) / 2.0
+            recuo_borda["superior x"] = max(c_ef + _dobra(bitola_dir["y"]) + a_h, recuo_sy + _dobra(phi["superior y"]))
+        base = {"x": emb, "y": emb + camada["x"]}
+        z_inf = {d: base[d] + phi[f"inferior {d}"] / 2.0 for d in ("x", "y")}
+        z_sup = {"y": h - c - phi["superior y"] / 2.0}
+        z_sup["x"] = h - c - phi["superior y"] - phi["superior x"] / 2.0
+        na_malha: dict = {}                               # d → [(eixo, ø)] das barras da malha inferior
+        primeira: dict = {}                               # (d, posição) → (eixos, z) da camada de baixo da faixa
+        ordem = sorted(pecas, key=lambda q: q.familia.startswith("faixa"))     # as faixas depois das malhas
+        for p in ordem:                                   # as faixas repetem a família (uma por tirante)
+            if p.familia.split()[0] not in ("inferior", "superior", "faixa"):
+                continue
+            face, d = p.familia.split()
+            f = p.bitola / 1000.0
+            if face == "faixa":
+                z, sinal = base[d] + f / 2.0, 1.0
+            elif face == "inferior":
+                z, sinal = z_inf[d], 1.0
+            else:
+                z, sinal = z_sup[d], -1.0
+            meia = p.trechos[1] / 200.0 - f / 2.0
+            ponta = z - sinal * f / 2.0 + sinal * p.trechos[0] / 100.0
+            centro, (tlo, thi) = (cx, (y0, y1)) if d == "x" else (cy, (x0, x1))
+            if face == "faixa":
+                em_x = d == "x"
+                sob = [e.largura((0.0, 1.0) if em_x else (1.0, 0.0)) for e in bloco.estacas
+                       if abs((e.y if em_x else e.x) - p.posicao) < 1e-6]
+                larg = ar.FAIXA_SOBRE_DIAMETRO * min(sob, default=0.0)
+                lo_f, hi_f = p.posicao - larg / 2.0 + f / 2.0, p.posicao + larg / 2.0 - f / 2.0
+                if folgas_3d:       # Q.9f5: a faixa também fica dentro da borda da malha da camada (dobras de fora)
+                    borda = recuo_borda[f"inferior {d}"]
+                    lo_f, hi_f = max(lo_f, tlo + borda + f / 2.0), min(hi_f, thi - borda - f / 2.0)
+                ts = _distribuir(lo_f, hi_f, p.quantidade)
+                if folgas_3d:
+                    ts = _faixa_nos_vaos(ts, na_malha.get(d, []), f, lo_f, hi_f)
+            else:
+                borda = recuo_borda[f"{face} {d}"]
+                ts = _distribuir(tlo + borda + f / 2.0, thi - borda - f / 2.0, p.quantidade)
+                if folgas_3d and (face, d) == ("inferior", "x") and "pele" in por and len(ts) > 1:
+                    # as pernas das barras das pontas ficam nos cantos, dentro da dobra da pele: assentadas nela
+                    # (como a barra de canto no estribo), e não encostadas nos dois ramos retos (D-384)
+                    sobe = _assento_na_dobra(por["pele"], f, (x1 - x0) / 2.0 - meia, c, ts[0] - tlo)
+                    ts[0], ts[-1] = ts[0] + sobe, ts[-1] - sobe
+                if face == "inferior":
+                    na_malha[d] = [(t, f) for t in ts]
+            chave = f"{'inferior' if face == 'faixa' else face} {d}"
+            if face == "faixa" and getattr(p, "camadas", 1) == 2:
+                # Q.9f5: uma peça por camada (`armacao`, D-253 d). A de baixo (⌈n/2⌉ barras) como uma faixa de uma
+                # camada (com folgas_3d, nos vãos da malha, D-384); a de cima, U por dentro do de baixo, a ø + av acima,
+                # sobre as barras da de baixo; com uma a menos, sai a do meio (fica centrada)
+                if getattr(p, "camada", 1) == 1:
+                    primeira[(d, p.posicao)] = (ts, z)
+                    for t in ts:
+                        nova(p, _u3(d, t, centro, meia, z, ponta), chave)
+                    continue
+                ts1, z1 = primeira[(d, p.posicao)]
+                k = len(ts1)
+                ts2 = ts1 if p.quantidade == k else ts1[:k // 2] + ts1[k // 2 + 1:]
+                z2 = z1 + f + _av(f)
+                ponta2 = z2 - f / 2.0 + p.trechos[0] / 100.0
+                for t in ts2[:p.quantidade]:
+                    nova(p, _u3(d, t, centro, meia, z2, ponta2), chave)
+                continue
+            for t in ts:
+                nova(p, _u3(d, t, centro, meia, z, ponta), chave)
+        pele = por.get("pele")
+        if pele is not None:
+            f = pele.bitola / 1000.0
+            reto, perna = pele.trechos[1] / 100.0, pele.trechos[0] / 100.0
+            folga = (x1 - x0 - reto) / 2.0                # da face à pele: c − 1 cm no modelo, c com folgas_3d
+            ex, ey0, ey1 = x0 + folga + f / 2.0, y0 + folga + f / 2.0, y1 - folga - f / 2.0
+            za = emb + camada["x"] + camada["y"] + 0.02 + f / 2.0
+            zb = h - c - phi["superior y"] - phi["superior x"] - 0.02 - 1.5 * f
+            for k, z in enumerate(_distribuir(za, zb, pele.quantidade)):
+                ya, yb = ey0, ey0 + perna - f / 2.0      # U de baixo: reto na face y0, pernas para +y
+                u1 = nova(pele, ((ex, yb, z), (ex, ya, z), (x1 - (ex - x0), ya, z), (x1 - (ex - x0), yb, z)), "pele")
+                ya, yb = ey1, ey1 - perna + f / 2.0      # U de cima, um ø acima: reto na face y1, pernas para −y
+                z2 = z + f
+                u2 = nova(pele, ((ex, yb, z2), (ex, ya, z2), (x1 - (ex - x0), ya, z2), (x1 - (ex - x0), yb, z2)),
+                          "pele")
+                contatos.add(frozenset((u1.id, u2.id)))     # traspasse
+        for face in ("inferior", "superior"):
+            a, b_ = grupos_id.get(f"{face} x", []), grupos_id.get(f"{face} y", [])
+            contatos |= {frozenset((i, j)) for i in a for j in b_}
+        if folgas_3d:
+            # D-384 (3): a ponta da perna da superior apoiada numa barra da malha inferior (contato de projeto, como a
+            # D-382). Só os pares que se tocam de fato: as pernas paralelas e vizinhas continuam conferidas (C2).
+            sup_ = grupos_id.get("superior x", []) + grupos_id.get("superior y", [])
+            inf_ = grupos_id.get("inferior x", []) + grupos_id.get("inferior y", [])
+            pb = {b.id: b for b in barras}
+            for i in sup_:
+                for ponta in (pb[i].pontos[0], pb[i].pontos[-1]):
+                    for j in inf_:
+                        a_, b_ = pb[j].pontos[1], pb[j].pontos[2]           # trecho reto da barra de baixo
+                        if _dist_ponto_segmento(ponta, a_, b_) <= (pb[i].bitola + pb[j].bitola) / 2000.0 + 1e-6:
+                            contatos.add(frozenset((i, j)))
+            # D-384 (1): a pele por fora das malhas, encostada nelas (as malhas entram ø_pele): amarração de projeto
+            contatos |= {frozenset((i, j)) for i in grupos_id.get("pele", []) for j in sup_ + inf_}
+    hosp = [hp.Prisma(bloco.id, tuple(bloco.contorno), h, cobrimento=c, papel="fundacao")]
+    return barras, hosp, contatos
+
+
+def _bloco(doc) -> Colocacao:
+    from estructo.fundacoes.blocos import armacao as ar
+    from estructo.fundacoes.blocos.contrato import bloco_de_dict
+    app = doc.aplicacao
+    bloco = bloco_de_dict(app["dados"])
+    pecas = [ar.Peca(**{**p, "trechos": tuple(p["trechos"])}) for p in app["pecas"]]
+    barras, hosp, contatos = barras_bloco(bloco, pecas, bool(app.get("folgas_3d", False)))
+    marcas = _objetos_por_marca(doc)
+    grupos = {b.id: tuple(marcas.get(b.marca, ())) for b in barras}
+    return Colocacao(barras, hosp, grupos, contatos, editavel=False, origem="bloco")
+
+
+# --- muro de arrimo (P.4e3c) -----------------------------------------------------------------------------------------
+# pares de papéis amarrados no detalhe do muro (item 8.77 do MuroCalc, `aplicacoes.muro`): a distribuição por dentro
+# das verticais e dos U, os pés das verticais sobre a distribuição da base, a dobra do topo da face livre sob a do
+# aterro e sobre a distribuição dele, as verticais cruzando o U de cima encostadas (D-386), os ramos do U de cima sobre a dobra do de baixo, o estribo do dente por dentro dos U. Só viram contato
+# esperado onde as barras de fato encostam (eixos a (ø1 + ø2)/2, diâmetros nominais).
+_AMARRAS_MURO = (
+    ({"fuste_terra_longa", "fuste_terra_curta", "fuste_terra_arranque"}, {"dist_fuste_terra", "dist_base_inferior"}),
+    ({"fuste_livre", "fuste_livre_arranque"}, {"dist_fuste_livre", "dist_fuste_terra", "dist_base_inferior"}),
+    ({"fuste_livre"}, {"fuste_terra_longa", "fuste_terra_curta"}),
+    ({"base_inferior"}, {"dist_base_inferior"}),
+    ({"base_superior"}, {"dist_base_superior", "base_inferior", "fuste_terra_longa", "fuste_terra_curta",
+                         "fuste_terra_arranque", "fuste_livre_arranque"}),
+    ({"dente"}, {"dist_dente", "base_inferior", "base_superior", "dist_base_superior"}),
+)
+# emendas por traspasse (barras encostadas; no detalhe 2D, e aqui, no mesmo eixo): a barra e o arranque da mesma estação
+_TRASPASSES_MURO = (("fuste_livre", "fuste_livre_arranque"), ("fuste_terra_longa", "fuste_terra_arranque"),
+                    ("fuste_terra_curta", "fuste_terra_arranque"))
+_TOL_ENCOSTO = 1e-4                  # m
+
+
+def _encostadas(a, b, caps: dict) -> bool:
+    """As duas barras se tocam pelos diâmetros nominais sem se interpenetrar: a menor distância entre os eixos (com as
+    dobras, em cordas de flecha ≤ ERRO_CORDA) é (øa + øb)/2, com a flecha de folga para cima."""
+    from estructo.colisao import distancia as ds
+    alvo = (a.bitola + b.bitola) / 2000.0
+    (ca, la, ha), (cb, lb, hb) = caps[a.id], caps[b.id]
+    if any(la[k] > hb[k] + alvo + b3.ERRO_CORDA or lb[k] > ha[k] + alvo + b3.ERRO_CORDA for k in range(3)):
+        return False
+    dmin = min(ds.segmentos(x.a, x.b, y.a, y.b)[0] for x in ca for y in cb)
+    return alvo - _TOL_ENCOSTO <= dmin <= alvo + b3.ERRO_CORDA + _TOL_ENCOSTO
+
+
+def barras_muro(d, det) -> tuple[list, list, set]:
+    """Barras 3D, hospedeiros e contatos esperados de um trecho do muro (`aplicacoes.muro.DetalheTrecho`).
+
+    Referencial do trecho: x ao longo dele a partir do vértice inicial (o t das estações), y na normal à esquerda da
+    linha lançada (`muros.deslocamento_esquerda`: o x da seção menos o da linha de referência, com o sinal do lado do
+    aterro), z para cima a partir da face inferior da base (o y da seção). Cada barra das estações é a polilinha do eixo
+    da posição (`perfil`, os vértices nas interseções dos retos, como na sapata) no plano da seção da estação; a
+    distribuição corrida vai de c a L − c, em peças com o traspasse ℓ0t quando passa da barra de 12 m (as peças da
+    linha no mesmo eixo, emendadas por contato). Hospedeiros: a seção (base e fuste) e o dente, prismas ao longo do
+    trecho; base e dente com o cobrimento do solo, o fuste com o maior dos dois (solo e face livre: o C3 confere um só
+    por prisma, e o maior é o lado conservador)."""
+    from estructo.aplicacoes.muro_desenho import ACOS
+    from estructo.modelo import muros as mu
+    m, L = d.muro, det.comprimento
+    sinal = 1.0 if m.lado_aterro == "Esquerdo" else -1.0
+    xr = mu.x_referencia(m)
+
+    def p3(t, x, y):
+        return (t, sinal * (x - xr), y)
+
+    barras, papel, estacao, contador = [], {}, {}, {}
+    for pos in det.posicoes:
+        marca = int(pos.N[1:])
+        uso = "estribo" if pos.papel == "dente" else "longitudinal"
+
+        def nova(pts, k_est):
+            contador[pos.N] = contador.get(pos.N, 0) + 1
+            b = b3.Barra3D(f"{pos.N}#{contador[pos.N]}", tuple(pts), bitola=pos.phi, aco=ACOS[pos.aco], uso=uso,
+                           papel=uso, marca=marca, elemento=m.nome)
+            barras.append(b)
+            papel[b.id], estacao[b.id] = pos.papel, k_est
+            return b
+        if pos.corrida:
+            n = pos.pecas_por_linha
+            unit = pos.comprimento_exato
+            l0t = pos.traspasse or 0.0
+            c_ext = (L - (n * unit - (n - 1) * l0t)) / 2.0
+            # peças emendadas lado a lado no plano da malha (na direção em que as linhas se repetem), a 2ª, a 4ª... a um ø
+            p0, p1 = (pos.linhas[0], pos.linhas[1]) if len(pos.linhas) > 1 else ((0.0, 0.0), (0.0, -1.0))
+            nd = math.dist(p0, p1) or 1.0
+            ex, ey = (p1[0] - p0[0]) / nd * pos.phi / 1000.0, (p1[1] - p0[1]) / nd * pos.phi / 1000.0
+            for k, (x, y) in enumerate(pos.linhas):
+                for j in range(n):
+                    t0 = c_ext + j * (unit - l0t)
+                    xj, yj = (x + ex, y + ey) if j % 2 else (x, y)
+                    nova((p3(t0, xj, yj), p3(t0 + unit, xj, yj)), (k, j))
+            continue
+        espera = pos.papel.endswith("_arranque")
+        for t in pos.estacoes:
+            # a espera ao lado da barra que ela emenda (mesmo Ø da face), para o meio do trecho
+            dt = (pos.phi / 1000.0) * (1.0 if t <= L / 2.0 else -1.0) if espera else 0.0
+            nova([p3(t + dt, x, y) for x, y in pos.perfil], round(t, 9))
+    contatos = set()
+    por_papel: dict = {}
+    for b in barras:
+        por_papel.setdefault(papel[b.id], []).append(b)
+    caps = {}
+    for b in barras:
+        cs = b3.capsulas(b, envolvente=False)
+        pts = [p for c in cs for p in (c.a, c.b)]
+        caps[b.id] = (cs, tuple(min(p[k] for p in pts) for k in range(3)), tuple(max(p[k] for p in pts) for k in range(3)))
+    for grupo_a, grupo_b in _AMARRAS_MURO:
+        for a in (b for pa in grupo_a for b in por_papel.get(pa, ())):
+            for c in (b for pb in grupo_b for b in por_papel.get(pb, ())):
+                if _encostadas(a, c, caps):
+                    contatos.add(frozenset((a.id, c.id)))
+    for pa, pb in _TRASPASSES_MURO:
+        idx = {estacao[b.id]: b.id for b in por_papel.get(pb, ())}
+        for b in por_papel.get(pa, ()):
+            if estacao[b.id] in idx:
+                contatos.add(frozenset((b.id, idx[estacao[b.id]])))
+    for b in barras:                              # peças da mesma linha da distribuição (traspasse ℓ0t)
+        e = estacao[b.id]
+        if isinstance(e, tuple) and e[1] > 0:
+            ant = next(x.id for x in por_papel[papel[b.id]] if estacao[x.id] == (e[0], e[1] - 1))
+            contatos.add(frozenset((b.id, ant)))
+    u = (0.0, sinal, 0.0)
+    origem = (0.0, -xr, 0.0) if sinal > 0 else (L, xr, 0.0)
+    cob = max(float(d.cobrimento_solo), float(d.cobrimento_livre))
+    # base, fuste e dente em prismas convexos (as faces encostadas de um no outro deixam de ser externas, `faces`)
+    H, hb, B, a = float(m.altura), float(m.altura_base), float(m.largura_base), float(m.ponta)
+    tb, tt = float(m.espessura_base), float(m.espessura_topo)
+    pecas = {m.nome: ((0.0, 0.0), (B, 0.0), (B, hb), (0.0, hb)),
+             f"{m.nome}-fuste": ((a, hb), (a + tb, hb), (a + tt, H), (a, H))}
+    pol = mu.poligonos_secao(m)
+    if "dente" in pol:
+        pecas[f"{m.nome}-dente"] = tuple(pol["dente"])
+    # cobrimento por peça: base e dente só têm faces no solo; o fuste tem as duas (o maior, lado conservador do C3)
+    cobs = {m.nome: float(d.cobrimento_solo), f"{m.nome}-fuste": cob, f"{m.nome}-dente": float(d.cobrimento_solo)}
+    hosp = [hp.Prisma(nome, contorno, L, origem=origem, eixo_u=u, eixo_v=(0.0, 0.0, 1.0), cobrimento=cobs[nome],
+                      papel="fundacao") for nome, contorno in pecas.items()]
+    return barras, hosp, contatos
+
+
+def _muro(doc) -> Colocacao:
+    from estructo.aplicacoes import muro as am
+    app = doc.aplicacao
+    d = am.de_dict(app["dados"])
+    det = am.detalhar_muro(d)[int(app.get("trecho", 0))]
+    barras, hosp, contatos = barras_muro(d, det)
+    marcas = _objetos_por_marca(doc)
+    grupos = {b.id: tuple(marcas.get(b.marca, ())) for b in barras}
+    return Colocacao(barras, hosp, grupos, contatos, editavel=False, origem="muro")
+
+
+# --- pilar (prancha de pilares, U.13c) --------------------------------------------------------------------------------
+FOLGA_FUNDACAO = 0.10                # m, a fundação fictícia passa disso do arranque (D-388)
+
+
+def _sinal(v: float) -> float:
+    return 1.0 if v >= 0.0 else -1.0
+
+
+def _estribos_do_lance(lo: float, hi: float, q: int, s: float, pe=None, topo=None) -> list:
+    """Cotas (m) das `q` camadas de estribo de um lance entre `lo` e `hi` (eixos), D-388: o adensamento da emenda no pé
+    (`pe` = (n, s_e)) de `lo` para cima e o do topo (`topo`, seção que diminui) de `hi` para baixo, a s_e; o resto a s
+    a partir do adensamento do pé (ou de `lo`), apertado por igual quando não cabe (s' = mín(s, vão/n)); com o
+    adensamento só no topo, por igual de `lo` até ele."""
+    zp = [lo + k * pe[1] for k in range(pe[0])] if pe else []
+    zt = [hi - k * topo[1] for k in range(topo[0])][::-1] if topo else []
+    n = q - len(zp) - len(zt)
+    if n < 0:
+        raise ValueError("adensamento com mais estribos que o lance")
+    a = zp[-1] if zp else None
+    b = zt[0] if zt else None
+    if a is None and b is None:
+        passo = min(s, (hi - lo) / (n - 1)) if n > 1 else 0.0
+        meio = [lo + k * passo for k in range(n)]
+    elif b is None:
+        passo = min(s, (hi - a) / n) if n else 0.0
+        meio = [a + k * passo for k in range(1, n + 1)]
+    elif a is None:                           # de lo até o adensamento do topo, por igual (a última a um passo dele)
+        passo = (b - lo) / n if n else 0.0
+        meio = [lo + k * passo for k in range(n)]
+    else:
+        passo = min(s, (b - a) / (n + 1))
+        meio = [a + k * passo for k in range(1, n + 1)]
+    z = zp + meio + zt
+    if any(y1 - y0 <= 1e-9 for y0, y1 in zip(z, z[1:])):
+        raise ValueError("as camadas de estribo do lance não cabem nele")
+    return z
+
+
+def _grampos_da_camada(la, cobrimento: float) -> tuple[list, list]:
+    """(abscissas dos grampos em pé, ordenadas dos deitados), m, do eixo das barras sem proteção (18.2.4), pela mesma
+    regra de `pilares.armacao.grampos_por_camada`."""
+    from estructo.pilares.arranjos import ArranjoRetangular
+    from estructo.pilares.transversal import barras_sem_protecao
+    nx, ny = la.arranjo
+    canto = la.bitola_canto_mm if getattr(la, "mista", False) else None     # U.13e3d: os cantos com a bitola deles
+    bs = ArranjoRetangular(nx, ny, la.bitola_mm, canto).barras(la.b, la.h, cobrimento=cobrimento,
+                                                               estribo_mm=la.estribo_mm)
+    sem = barras_sem_protecao(bs, phi_t_mm=la.estribo_mm)
+    # ordem de `ArranjoRetangular.barras`: 4 cantos, as intermediárias das faces paralelas a x, as das paralelas a y
+    n_x = 2 * max(nx - 2, 0)
+    em_pe = sorted({round(bs[i].x, 9) for i in sem if 4 <= i < 4 + n_x})
+    deit = sorted({round(bs[i].y, 9) for i in sem if i >= 4 + n_x})
+    return em_pe, deit
+
+
+LADOS_POR_VAO = 8      # lados do polígono do pilar circular por vão entre barras (com 6 barras, 48 lados)
+
+
+def _poligono_circular(raio: float, n_barras: int) -> tuple:
+    """Pilar circular no 3D (U.13e3c1, D-388): polígono circunscrito ao círculo de `raio` (cada lado tangente a ele),
+    com LADOS_POR_VAO lados por vão entre barras e o meio de um lado no ângulo de cada barra (k · 360°/n). O estribo e
+    o concreto usam os mesmos ângulos: os lados ficam paralelos, à distância exata dos raios, e a barra encosta no meio
+    do lado do estribo (a distância exata do círculo). Os vértices ficam fora do círculo, R · (1/cos(π/m) − 1)."""
+    m = max(n_barras, 1) * LADOS_POR_VAO
+    rv = raio / math.cos(math.pi / m)
+    return tuple((rv * math.cos(math.pi * (2 * j + 1) / m), rv * math.sin(math.pi * (2 * j + 1) / m))
+                 for j in range(m))
+
+
+def barras_pilar(dados: dict) -> tuple[list, list, set]:
+    """Barras 3D, hospedeiros e contatos esperados do pilar da prancha (`aplicacoes.pilar_desenho.de_dados`).
+
+    Referencial: x ao longo de b, y ao longo de h, com o eixo do pilar na origem (lances centrados, D-388), z na cota do
+    edifício. Por lance:
+    - longitudinais em pé nas posições do arranjo (`ArranjoRetangular.barras`, eixo a c + φt + φ/2 das faces), as de
+      canto assentadas na dobra do estribo (pino mínimo da 9.4.6.1, como a barra de canto da alavanca, D-383); do pé
+      (o nível, ou a descida das esperas na seção que diminui) até o pé mais C; o arranque do fundo do embutimento, com
+      o gancho para fora (de canto, na diagonal; D-388);
+    - estribos: retângulo fechado com o eixo a c + φt/2 das faces, nas cotas de `_estribos_do_lance` (entre c + φt/2
+      acima do nível e o mesmo abaixo do topo, ou do fim das barras no último lance);
+    - grampos: um segmento reto por grampo da camada (sem os ganchos), ao lado da barra que ele segura, do lado de
+      dentro, encostado no estribo: os em pé (paralelos a y) por cima, os deitados (paralelos a x) por baixo, para os
+      dois sentidos não se cruzarem; em contato declarado com o estribo da camada. Com grampos em pé, a última camada
+      do lance desce φt (o grampo de cima fica no cobrimento).
+    As barras de lances vizinhos que se emendam ficam no mesmo eixo, como o desenho: o detector acusa (o
+    engarrafamento é o P.4f). Hospedeiros: um prisma por lance (o último até o fim das barras mais c) e a fundação,
+    fictícia, para o arranque (D-388)."""
+    from estructo.aplicacoes.pilar_desenho import ACO_FERRO
+    from estructo.desenho.barra import pino_minimo
+    from estructo.pilares.arranjos import ArranjoRetangular
+    lances, arm, arranjos = dados["lances"], dados["armacao"], dados["arranjos"]
+    # bitola de canto diferente (U.13e3d): duas posições longitudinais por lance (cantos e intermediárias), cada barra
+    # com a sua bitola e a sua posição; no circular não existe (não há canto)
+    mistas = [la.nivel for la in lances if getattr(la, "mista", False) and la.forma == "circular"]
+    if mistas:
+        raise ValueError(f"bitola de canto diferente em lance circular ({', '.join(mistas)})")
+    compostas = [la.nivel for la in lances if la.forma in ("L", "U")]
+    if compostas:                  # L e U (U.13e3e2): um estribo por retângulo, que a colocação ainda não monta
+        raise ValueError(f"seção em L ou em U nos lances {', '.join(compostas)}: colocação 3D ainda não feita "
+                         "(U.13e3e2)")
+    if lances and any(p.tipo == "arranque" for p in arm.posicoes) and any(
+            p.tipo == "longitudinal" and lances[0].nivel in p.lances for p in arm.posicoes):
+        # arranque separado do primeiro lance (U.13e3f, D-317): a colocação ainda monta o arranque como as barras
+        # do primeiro lance; recusa em vez de verificar colisão com barras falsas
+        raise ValueError("arranque separado do primeiro lance: colocação 3D ainda não feita (U.13e3f)")
+    nome, c, aco = dados["nome"], float(dados["cobrimento"]), dados["aco"]
+    emendas = {e.nivel: e for e in arm.emendas}
+    p_arr = next((p for p in arm.posicoes if p.tipo == "arranque"), None)
+
+    def arranque(phi):
+        return next((p for p in arm.posicoes if p.tipo == "arranque" and abs(p.bitola_mm - phi) < 1e-9), p_arr)
+    emb = arm.embutimento_arranque
+    g = arm.gancho_arranque_cm / 100.0
+    contador: dict = {}
+    barras: list = []
+    contatos: set = set()
+
+    def nova(pos, pts, aco_f, elemento, **kw):
+        contador[pos.numero] = contador.get(pos.numero, 0) + 1
+        b = b3.Barra3D(f"N{pos.numero}#{contador[pos.numero]}", tuple(pts), bitola=pos.bitola_mm, aco=aco_f,
+                       marca=pos.numero, elemento=elemento, **kw)
+        barras.append(b)
+        return b
+
+    def posicao(tipo, nivel, phi=None):
+        for p in arm.posicoes:
+            if p.tipo == tipo and nivel in p.lances and (phi is None or abs(p.bitola_mm - phi) < 1e-9):
+                return p, p.quantidades[p.lances.index(nivel)]
+        return None, 0
+
+    def bitolas(la, n):
+        """A bitola de cada barra, na ordem de `assentadas` (as 4 de canto primeiro; U.13e3d)."""
+        if la.forma == "circular" or not getattr(la, "mista", False):
+            return [la.bitola_mm] * n
+        return [la.bitola_canto_mm] * 4 + [la.bitola_mm] * (n - 4)
+
+    def assentadas(la, nx, ny):
+        """Posições (x, y, canto, face_x) das barras do lance, o canto assentado na dobra do estribo (D-383). Circular
+        (U.13e3c1): no círculo de raio D/2 − (c + φt + φℓ/2), a primeira em +x, como o desenho `_secao_circular`."""
+        if la.forma == "circular":
+            r = la.b / 2.0 - c - la.estribo_mm / 1000.0 - la.bitola_mm / 2000.0
+            return [(r * math.cos(2.0 * math.pi * k / la.n_barras), r * math.sin(2.0 * math.pi * k / la.n_barras),
+                     False, False) for k in range(la.n_barras)]
+        aco_e = ACO_FERRO[la.aco_estribo or dados["aco_estribo"]]
+        pino = pino_minimo(la.estribo_mm, aco_e, "estribo") or 0.0
+        mista = getattr(la, "mista", False)
+        rd, rl = pino / 2000.0, (la.bitola_canto_mm if mista else la.bitola_mm) / 2000.0
+        dl = max(0.0, rd - (rd - rl) / math.sqrt(2.0) - rl) if rd > rl else 0.0
+        bs = ArranjoRetangular(nx, ny, la.bitola_mm, la.bitola_canto_mm if mista else None).barras(
+            la.b, la.h, cobrimento=c, estribo_mm=la.estribo_mm)
+        # pela ordem de `ArranjoRetangular.barras` (4 cantos, intermediárias das faces paralelas a x, as das paralelas
+        # a y): com canto mais grosso as intermediárias ficam mais perto da face que os cantos (U.13e3d)
+        n_x = 4 + 2 * max(nx - 2, 0)
+        saida = []
+        for k_b, b in enumerate(bs):
+            canto = k_b < 4
+            saida.append((b.x - _sinal(b.x) * dl if canto else b.x, b.y - _sinal(b.y) * dl if canto else b.y, canto,
+                          k_b < n_x))
+        return saida
+
+    engarrafa = {g.nivel: g for g in getattr(arm, "engarrafamentos", ())}
+    longs: dict = {}            # ids das longitudinais por lance, na ordem das posições
+    encostos: list = []         # (barra dobrada, lance de cima, índice da barra de cima): contato declarado
+    hosp = []
+    for i, (la, (nx, ny)) in enumerate(zip(lances, arranjos, strict=True)):
+        hid = f"{nome}-{la.nivel}"
+        # engarrafamento (U.13e3b): as barras deste lance dobram no topo para as posições das do lance de cima
+        eng = engarrafa.get(lances[i + 1].nivel) if i + 1 < len(lances) else None
+        alvo, par = None, []
+        if eng is not None:
+            # U.13e3b2d (D-312, D-388): a barra dobrada termina DENTRO do estribo de cima, ao lado da barra de cima
+            # (a mais próxima, nas posições reais do lance de cima) ao longo da face da direção em que ela anda mais,
+            # a (φ1 + φ2)/2 entre eixos; a de baixo mais grossa fica (φ1 − φ2)/2 mais para dentro na outra direção.
+            # Barra de cima no meio de uma face: ao lado dela ao longo da face, do lado de onde a de baixo vem
+            cima_q = assentadas(lances[i + 1], *arranjos[i + 1])
+            cima = [(q[0], q[1]) for q in cima_q]
+            phi_cima = bitolas(lances[i + 1], len(cima))
+            baixo_q = assentadas(la, nx, ny)
+            phi_baixo = bitolas(la, len(baixo_q))
+            alvo = []
+            for k_b, (x, y, _canto, _fx) in enumerate(baixo_q):
+                ux, uy = min(cima, key=lambda q: math.hypot(q[0] - x, q[1] - y))
+                par.append(cima.index((ux, uy)))
+                p1, p2 = phi_baixo[k_b], phi_cima[par[-1]]          # cada par com as suas bitolas (U.13e3d)
+                s_enc, dentro = (p1 + p2) / 2000.0, max(0.0, (p1 - p2) / 2000.0)
+                dx, dy = ux - x, uy - y
+                if la.forma == "circular":     # no círculo das de cima (raio r − δ), à corda (φ1 + φ2)/2 dela
+                    r = math.hypot(ux, uy)
+                    r1 = r - dentro
+                    t = math.atan2(uy, ux) + math.acos((r * r + r1 * r1 - s_enc * s_enc) / (2.0 * r * r1))
+                    alvo.append((r1 * math.cos(t), r1 * math.sin(t)))
+                elif cima_q[par[-1]][2]:         # canto de cima: passa dele na direção em que anda mais (para dentro)
+                    if abs(dx) >= abs(dy):
+                        alvo.append((ux + _sinal(dx) * s_enc, uy - _sinal(uy) * dentro))
+                    else:
+                        alvo.append((ux - _sinal(ux) * dentro, uy + _sinal(dy) * s_enc))
+                elif cima_q[par[-1]][3]:         # na face paralela a x: ao lado em x, do lado de onde vem
+                    sx = -_sinal(dx) if abs(dx) > 1e-9 else -_sinal(ux)
+                    alvo.append((ux + sx * s_enc, uy - _sinal(uy) * dentro))
+                else:                            # na face paralela a y: ao lado em y, do lado de onde vem
+                    sy = -_sinal(dy) if abs(dy) > 1e-9 else -_sinal(uy)
+                    alvo.append((ux - _sinal(ux) * dentro, uy + sy * s_enc))
+        ultimo = i == len(lances) - 1
+        aco_t = ACO_FERRO[la.aco_estribo or dados["aco_estribo"]]
+        phi_l, phi_t = la.bitola_mm / 1000.0, la.estribo_mm / 1000.0
+        # longitudinais (ou o arranque, no primeiro lance); com bitola de canto diferente, cada barra na posição da
+        # sua bitola (U.13e3d)
+        def da_barra(phi):
+            if i == 0 and p_arr is not None:
+                p_a = arranque(phi)
+                pe_ = la.cota_base - emb
+                return p_a, pe_, pe_ + (p_a.comprimento_cm - arm.gancho_arranque_cm) / 100.0
+            p_l, _q = posicao("longitudinal", la.nivel, phi)
+            if p_l is None:
+                p_l, _q = posicao("longitudinal", la.nivel)
+            e_ = emendas.get(la.nivel)
+            pe_ = la.cota_base - (e_.descida_cm / 100.0 if e_ is not None and e_.no_lance_de_baixo else 0.0)
+            return p_l, pe_, pe_ + p_l.comprimento_cm / 100.0
+        pos_l = assentadas(la, nx, ny)
+        eixos = []                  # intermediárias (x, y, face_x, eixo sem o gancho): os grampos as seguem na rampa
+        phis_l = bitolas(la, len(pos_l))
+        fim = None
+        for k, (x, y, canto, face_x) in enumerate(pos_l):
+            pos, pe, fim_k = da_barra(phis_l[k])
+            fim = fim_k if fim is None else max(fim, fim_k)     # o topo do lance (estribos, hospedeiro): o maior
+            corpo = [(x, y, pe), (x, y, fim_k)]
+            if alvo is not None:
+                # sobe até o início do trecho inclinado (altura Lv abaixo do nível), desvia até a posição de cima no
+                # nível e segue; o inclinado é mais comprido que a altura que vence: o topo desce o que a dobra consome
+                # (com o desvio da armação, o do pior caso, como o desenho `pilar_desenho._com_dobra`)
+                lv, e_arm = eng.altura_cm / 100.0, eng.desvio_cm / 100.0
+                xt, yt = alvo[k]
+                # a dobra de cima é um arco (raio r no eixo): para a barra já estar reta e no alvo no nível (onde a de
+                # cima começa, encostada), o trecho inclinado desce r·tg(θ/2) (θ = atan(desvio/Lv)); o arco no nível
+                # puxava a barra de volta para a de cima (0,1 mm, D-388). Mesmo critério do P.4f (D-389)
+                r_d = b3.raio_dobra(b3.Barra3D("_", ((0.0, 0.0, 0.0), (0.0, 0.0, 1.0)), bitola=pos.bitola_mm,
+                                               aco=ACO_FERRO[aco]))
+                t_d = r_d * math.tan(math.atan2(math.hypot(xt - x, yt - y), lv) / 2.0)
+                corpo = [(x, y, pe), (x, y, la.cota_topo - lv - t_d), (xt, yt, la.cota_topo - t_d),
+                         (xt, yt, fim_k - (math.hypot(lv, e_arm) - lv))]
+            if i == 0 and p_arr is not None:
+                if la.forma == "circular":                     # na radial, para fora
+                    d = math.hypot(x, y)
+                    gx, gy = g * x / d, g * y / d
+                elif canto:
+                    gx, gy = _sinal(x) * g / math.sqrt(2.0), _sinal(y) * g / math.sqrt(2.0)
+                elif face_x:                                  # face paralela a x: o gancho sai em y
+                    gx, gy = 0.0, _sinal(y) * g
+                else:
+                    gx, gy = _sinal(x) * g, 0.0
+                pts = [(x + gx, y + gy, pe)] + corpo
+            else:
+                pts = corpo
+            b_l = nova(pos, pts, ACO_FERRO[aco], hid)
+            if not canto:
+                eixos.append((x, y, face_x, corpo))
+            longs.setdefault(i, []).append(b_l.id)
+            if alvo is not None:
+                encostos.append((b_l.id, i + 1, par[k]))
+        # estribos e grampos
+        p_est, q_est = posicao("estribo", la.nivel)
+        a = c + phi_t / 2.0
+        topo = fim if ultimo else la.cota_topo
+        e_pe = emendas.get(la.nivel)
+        pe_z = (e_pe.estribos, e_pe.s_emenda_cm / 100.0) if e_pe is not None and not e_pe.no_lance_de_baixo else None
+        e_tp = emendas.get(lances[i + 1].nivel) if not ultimo else None
+        tp_z = (e_tp.estribos, e_tp.s_emenda_cm / 100.0) if e_tp is not None and e_tp.no_lance_de_baixo else None
+        ex, ey = la.b / 2.0 - a, la.h / 2.0 - a
+        # a armação só faz grampos com o arranjo no lance (sem ele, com mais de 4 barras, fica pendência)
+        if la.forma != "circular" and la.arranjo is not None and tuple(la.arranjo) != (nx, ny):
+            raise ValueError(f"o arranjo do desenho difere do da armação no lance {la.nivel}")
+        # o circular não tem grampos (D-314), mesmo com um arranjo informado no lance
+        em_pe, deit = _grampos_da_camada(la, c) if la.arranjo is not None and la.forma != "circular" else ([], [])
+        # os grampos em pé vão por cima do estribo: a última camada desce φt para eles ficarem no cobrimento (D-388)
+        extra = eng.estribos_extra if eng is not None else 0
+        zs = _estribos_do_lance(la.cota_base + a, topo - a - (phi_t if em_pe else 0.0), q_est - extra, la.s_estribo,
+                                pe_z, tp_z)
+        if extra:
+            # estribos a mais na dobra de baixo (ACI 318-19 10.7.4, U.13e3b): as camadas da faixa de ±15 cm em volta
+            # dela e as extras, por igual entre a última camada abaixo da faixa e a primeira acima (D-388)
+            z_d = la.cota_topo - eng.altura_cm / 100.0
+            dentro = [z for z in zs if abs(z - z_d) <= 0.15]
+            abaixo = [z for z in zs if z < z_d - 0.15]
+            acima = [z for z in zs if z > z_d + 0.15]
+            z0 = abaixo[-1] if abaixo else la.cota_base + a
+            z1 = acima[0] if acima else topo - a - (phi_t if em_pe else 0.0)
+            n = len(dentro) + extra
+            fecha0, fecha1 = not abaixo, not acima          # a borda do lance recebe camada
+            passos = n + 1 - fecha0 - fecha1
+            if passos <= 0:
+                raise ValueError(f"sem lugar para os estribos da dobra no lance {la.nivel}")
+            passo = (z1 - z0) / passos
+            novos = [z0 + (k + (0 if fecha0 else 1)) * passo for k in range(n)]
+            zs = abaixo + novos + acima
+        grampos = [(p, q) for p in arm.posicoes if p.tipo == "grampo" and la.nivel in p.lances
+                   for q in [p.quantidades[p.lances.index(la.nivel)]]]
+        por_medida = {}
+        for p_g, q_g in grampos:
+            por_medida[round(p_g.medidas_cm[0], 1)] = p_g
+            if q_g != q_est * sum(1 for m in ([la.h - 2 * c] * len(em_pe) + [la.b - 2 * c] * len(deit))
+                                  if abs(m * 100.0 - p_g.medidas_cm[0]) < 0.06):
+                raise ValueError(f"grampos do lance {la.nivel} diferentes da armação")
+        lado = (phi_l + phi_t) / 2.0
+        if la.forma == "circular":
+            contorno_est = _poligono_circular(la.b / 2.0 - a, la.n_barras)
+        else:
+            contorno_est = ((-ex, -ey), (ex, -ey), (ex, ey), (-ex, ey))
+        def seguida(v, eixo_x, zg):
+            """U.13e3b2c: a coordenada (x dos em pé, y dos deitados) das intermediárias que o grampo segura, na cota
+            dele; na rampa do engarrafamento elas andam, e o grampo vai junto (encostado, do lado de dentro). Média das
+            duas da mesma fila (simétricas); fora da rampa, a posição de sempre. Devolve também a inclinação dv/dz
+            da barra ali: o grampo, perpendicular a ela no plano (v, z), fica a `lado` · √(1 + (dv/dz)²) em v para a
+            distância entre os eixos ser `lado` (a barra inclinada encosta, não interpenetra)."""
+            vals, incl = [], []
+            for x0, y0, fx, eixo in eixos:
+                if fx != eixo_x or abs((x0 if eixo_x else y0) - v) > 1e-6:
+                    continue
+                for (xa, ya, za), (xb, yb, zb) in zip(eixo, eixo[1:]):
+                    if za - 1e-12 <= zg <= zb + 1e-12:
+                        va, vb = (xa, xb) if eixo_x else (ya, yb)
+                        t = 0.0 if zb - za < 1e-12 else (zg - za) / (zb - za)
+                        vals.append(va + t * (vb - va))
+                        incl.append(0.0 if zb - za < 1e-12 else (vb - va) / (zb - za))
+                        break
+            if not vals:
+                return v, 0.0
+            return sum(vals) / len(vals), max(incl, key=abs)
+
+        for z in zs:
+            est = nova(p_est, tuple((u, v, z) for u, v in contorno_est), aco_t, hid, uso="estribo",
+                       fechada=True, papel="estribo")
+            for v in em_pe:                       # por cima do estribo; os deitados por baixo: não se cruzam (D-388)
+                zg = z + phi_t
+                p_g = por_medida[round((la.h - 2 * c) * 100.0, 1)]
+                vz, k_v = seguida(v, True, zg)
+                xg = vz - _sinal(vz) * lado * math.hypot(1.0, k_v)
+                gb = nova(p_g, ((xg, -ey, zg), (xg, ey, zg)), aco_t, hid, uso="estribo", papel="estribo")
+                contatos.add(frozenset((gb.id, est.id)))
+            for v in deit:
+                zg = z - phi_t
+                p_g = por_medida[round((la.b - 2 * c) * 100.0, 1)]
+                vz, k_v = seguida(v, False, zg)
+                yg = vz - _sinal(vz) * lado * math.hypot(1.0, k_v)
+                gb = nova(p_g, ((-ex, yg, zg), (ex, yg, zg)), aco_t, hid, uso="estribo", papel="estribo")
+                contatos.add(frozenset((gb.id, est.id)))
+        ret = _poligono_circular(la.b / 2.0, la.n_barras) if la.forma == "circular" else \
+            ((-la.b / 2.0, -la.h / 2.0), (la.b / 2.0, -la.h / 2.0), (la.b / 2.0, la.h / 2.0), (-la.b / 2.0, la.h / 2.0))
+        alto = (max(la.cota_topo, fim + c) if ultimo else la.cota_topo) - la.cota_base
+        hosp.append(hp.Prisma(hid, ret, alto, origem=(0.0, 0.0, la.cota_base), cobrimento=c, papel="pilar"))
+        if i > 0 and (la.b > lances[i - 1].b + 1e-6 or la.h > lances[i - 1].h + 1e-6):
+            # seção que aumenta (U.13e3a): as barras do lance nascem no nível, fora da seção de baixo; o piso do nível
+            # (viga ou laje, fora do documento) entra fictício com a seção do lance e FOLGA_FUNDACAO de espessura (D-388)
+            hosp.append(hp.Prisma(f"{nome}-piso-{la.nivel}", ret, FOLGA_FUNDACAO,
+                                  origem=(0.0, 0.0, la.cota_base - FOLGA_FUNDACAO), cobrimento=c))
+    for b_id, i_c, k_c in encostos:          # a emenda encostada é contato de projeto (como o aceite do P.4f)
+        contatos.add(frozenset((b_id, longs[i_c][k_c])))
+    # fundação fictícia (D-388): o arranque (ou o pé das barras do 1º lance) dentro de concreto
+    l0 = lances[0]
+    mx, my = l0.b / 2.0 + g + FOLGA_FUNDACAO, l0.h / 2.0 + g + FOLGA_FUNDACAO
+    fundo = (emb or 0.0) + FOLGA_FUNDACAO
+    hosp.append(hp.Prisma(f"{nome}-fundacao", ((-mx, -my), (mx, -my), (mx, my), (-mx, my)), fundo,
+                          origem=(0.0, 0.0, l0.cota_base - fundo), cobrimento=c, papel="fundacao"))
+    return barras, hosp, contatos
+
+
+def _pilar(doc) -> Colocacao:
+    from estructo.aplicacoes import pilar_desenho as pdz
+    dados = doc.aplicacao.get("dados")
+    if dados is None:
+        raise ValueError("documento do pilar sem os dados da armação (refaça o desenho)")
+    barras, hosp, contatos = barras_pilar(pdz.de_dados(dados))
+    marcas = _objetos_por_marca(doc)
+    grupos = {b.id: tuple(marcas.get(b.marca, ())) for b in barras}
+    return Colocacao(barras, hosp, grupos, contatos, editavel=False, origem="pilar")
+
+
+APLICACOES = {"sapata": _sapata, "alavanca": _alavanca, "bloco": _bloco, "muro": _muro, "pilar": _pilar}
+
+
+def do_documento(doc) -> Colocacao:
+    """A colocação 3D do documento: pela aplicação que o gerou, se conhecida; senão os ferros no plano do desenho."""
+    tipo = (doc.aplicacao or {}).get("tipo")
+    if tipo in APLICACOES:
+        return APLICACOES[tipo](doc)
+    barras = cn.barras_do_documento(doc)
+    return Colocacao(barras, [], {b.id: (b.id,) for b in barras})

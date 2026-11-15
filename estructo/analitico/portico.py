@@ -279,12 +279,34 @@ class _Gerador:
                 mods = (("ELS", (1.0, 1.0, 1.0, 1.0)), ("ELU_horizontal", (1.0, f, f, 1.0)),
                         ("ELU_vertical", (self.p("portico_mulaxi"), f, f, 1.0)))
                 comprimento = z1 - (z0 - ajuste_base)
+                laminas = self.laminas(pilar, p, lance)
 
                 def barra_pilar(ni, nj, s0, s1):
-                    self.barra("portico", ni, nj, v_ref, secao, mat,
-                               [ct.OrigemAnalitica(pilar.id, pilar.revisao, "barra", (ct.arred(s0), ct.arred(s1)),
-                                                   inst.indice, 1, "lance_pilar")],
-                               modificadores=mods, trabalho=p.trabalho)
+                    o = ct.OrigemAnalitica(pilar.id, pilar.revisao, "barra", (ct.arred(s0), ct.arred(s1)),
+                                           inst.indice, 1, "lance_pilar")
+                    if not laminas:
+                        self.barra("portico", ni, nj, v_ref, secao, mat, [o], modificadores=mods, trabalho=p.trabalho)
+                        return
+                    # U.11d (D-232, D-363): uma barra por lâmina no centro dela, ligada aos nós do centroide em cada
+                    # nível por trecho rígido (offset da seção 5 do MODELO-ANALITICO; elo rígido como em McGuire,
+                    # Gallagher e Ziemian, *Matrix Structural Analysis*, 2.ª ed., 13.4); eixos da lâmina girados pelo
+                    # ângulo do pilar (contorno_do_pilar)
+                    c, s_ = math.cos(ang), math.sin(ang)
+                    for lam in laminas:
+                        uc, vc = lam.centro
+                        d = (uc * c - vc * s_, uc * s_ + vc * c, 0.0)
+                        e1 = ((lam.u1 - lam.u0) / lam.comprimento, (lam.v1 - lam.v0) / lam.comprimento)
+                        e1 = (e1[0] * c - e1[1] * s_, e1[0] * s_ + e1[1] * c)
+                        ponto_i, ponto_j = self.xyz(ni), self.xyz(nj)
+                        self.barra("portico", ni, nj, (-e1[1], e1[0], 0.0),
+                                   self.secao_retangular(lam.comprimento, lam.espessura), mat,
+                                   [o, ct.OrigemAnalitica(pilar.id, pilar.revisao, "barra", None, inst.indice, 1,
+                                                          f"lamina:{lam.id}")],
+                                   off_i=self.offset(ni, d, "eixo_pilar", tuple(a + b for a, b in zip(ponto_i, d)),
+                                                     "lamina_pilar"),
+                                   off_j=self.offset(nj, d, "eixo_pilar", tuple(a + b for a, b in zip(ponto_j, d)),
+                                                     "lamina_pilar"),
+                                   modificadores=mods, trabalho=p.trabalho)
                 if primeiro:
                     if ajuste_base > pg.TOL:
                         base = self.no(cx, cy, z0 - ajuste_base, pav.id, inst.indice, origem_no)
@@ -341,6 +363,22 @@ class _Gerador:
             if pilar.trabalho not in ("Compressão", "Tração e compressão"):
                 self.aviso("K2-TRABALHO", f"{pilar.nome}: \"{pilar.trabalho}\" entra como barra comum no solver "
                            "linear (não linearidade no G09)", pilar.id)
+
+    def laminas(self, pilar, p, lance) -> list:
+        """U.11d: lâminas do lance (`pilares.laminas`) com `pilar_parede = "Discretizado"`; [] nos outros casos. Pilar
+        circular ou poligonal discretizado: aviso e barra única (as lâminas só existem para retângulo, L e U)."""
+        if getattr(pilar, "pilar_parede", "Não") != "Discretizado":
+            return []
+        from estructo.pilares.laminas import laminas_do_pilar
+        if lance.poligono or p.forma not in ("Retangular", "Em L", "Em U"):
+            self.aviso("U11D-SEM-LAMINAS", f"{pilar.nome}: pilar {p.forma} sem lâminas; discretizado como barra única",
+                       pilar.id)
+            return []
+        try:
+            return laminas_do_pilar(p, lance)
+        except ValueError as exc:
+            self.erro("U11D-LAMINAS", f"{pilar.nome}: {exc}", pilar.id)
+            return []
 
     def vinculo_da_base(self, pilar, no, ocorrencia) -> None:
         origem = (ct.OrigemAnalitica(pilar.id, pilar.revisao, "apoio", None, ocorrencia, 1, "base_pilar"),)
@@ -746,8 +784,9 @@ class _Gerador:
                        "da viga ou viga inclinada em relação aos lados; trecho flexível P1 sem fórmula medida (D-188), "
                        "o solver bloqueia", est.pilar_id)
             return sem
-        lances = [math.dist(self.xyz(b.no_i), self.xyz(b.no_j)) for b in self.barras
-                  if est.pilar_no in (b.no_i, b.no_j) and b.origem[0].motivo == "lance_pilar"]
+        # U.11d: as barras das lâminas de um trecho têm os mesmos nós; o lance conta uma vez
+        lances = [math.dist(self.xyz(a), self.xyz(b)) for a, b in {(b.no_i, b.no_j) for b in self.barras
+                  if est.pilar_no in (b.no_i, b.no_j) and b.origem[0].motivo == "lance_pilar"}]
         soma = sum(1.0 / L for L in lances if L > pg.TOL)
         if soma <= 0.0:
             return sem
@@ -918,7 +957,8 @@ class _Gerador:
                 mat = self.material(fck)
                 self.p_el("muros_empuxo_repouso_travado", m.id)          # vai aos parâmetros (S.7c, cargas)
                 z_fundo = mu.cota_do_topo(m, inst.cota) - float(m.altura)
-                cortes = em.cortes(m, mu.etapas_efetivas(self.ed, m)[-1], z_fundo)    # S.7c: aterro e NA
+                # S.7c: aterro e NA; S.7g: de todas as etapas, para as fileiras do modelo de cada etapa
+                cortes = tuple(sorted({y for e in mu.etapas_efetivas(self.ed, m) for y in em.cortes(m, e, z_fundo)}))
                 malha = mc.malha_do_muro(m, inst.cota, material_id=mat,
                                          conjuntos=("ELS", "ELU_horizontal", "ELU_vertical"),
                                          tamanho=self.p_el("muros_malha_tamanho", m.id), kv=kv, kh=kh,

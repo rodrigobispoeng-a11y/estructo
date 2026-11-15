@@ -10,6 +10,7 @@ Mx > 0 comprime o lado −y; Vx e Vy nos eixos x e y; N > 0 compressão. b é a 
 """
 from __future__ import annotations
 
+import math
 from dataclasses import dataclass, field
 
 from estructo.pilares.obliqua import METODO_CURVATURA
@@ -20,9 +21,12 @@ from estructo.pilares.opcoes import OpcoesPilar
 class DadosPilar:
     b: float = 0.20                 # m, em x (caixa da L, da U e da vazada)
     h: float = 0.50                 # m, em y
-    forma: str = "retangular"       # U.10b2e: "retangular", "L", "U" ou "vazada" (secao_avulsa.contorno_poligonal)
+    forma: str = "retangular"       # U.10b2e: "retangular", "L", "U" ou "vazada" (secao_avulsa.contorno_poligonal);
+                                    # U.10b2l: "circular", com o diâmetro em b
     esp_x: float = 0.15             # m, L, U e vazada: espessura das pernas/paredes medida em x
     esp_y: float = 0.15             # m, medida em y
+    esp_x2: float = 0.0             # m, U: aba da direita (0 = esp_x; U.10b2k)
+    h2: float = 0.0                 # m, U: altura da aba da direita (0 = h)
     comprimento: float = 3.0        # m
     le_x: float = 3.0               # m, para o Mx do núcleo (flexão no plano y-z)
     le_y: float = 3.0               # m, para o My do núcleo
@@ -39,6 +43,10 @@ class DadosPilar:
     vy: float = 0.0
     t: float = 0.0                  # kN·m, momento torçor de cálculo (17.5)
     opcoes: OpcoesPilar = field(default_factory=OpcoesPilar)
+    # U.10b2n: função (arranjo) → motivo da recusa ou None, da uniformização entre lances (`pilares.uniformizacao`)
+    restricao: object = field(default=None, compare=False)
+    # U.11b2b2: função (seção armada) → motivo da recusa ou None (faixas do pilar-parede, 15.9.3)
+    restricao_secao: object = field(default=None, compare=False)
 
 
 @dataclass(frozen=True)
@@ -52,14 +60,26 @@ class ResultadoPilar:
     transversal: object = None      # transversal.EstriboLance (U.10c2)
     torcao_no_arranjo: dict = field(default_factory=dict)   # {combinação: (Asl/ue, (lx, ly))} descontado no arranjo
     dimensoes: object = None        # dimensoes.DimensoesPilar (U.10d: 13.2.3 e γn)
+    localizados: object = None      # pilar_parede.DispensaLocalizados do pilar-parede do modelo (U.11a2)
+    faixas: tuple = ()              # pilar_parede.DemandaFaixa verificadas no arranjo (U.11b2b2)
 
     @property
     def pendencias(self) -> list[str]:
         """O que o cálculo ainda não cobre e impede o "atende"."""
         out = []
+        if (self.localizados is not None and self.localizados.pilar_parede and not self.localizados.dispensa
+                and not self.faixas):
+            out.append(f"pilar-parede: {self.localizados.porque}; o processo das faixas (15.9.3) não foi aplicado")
+        if self.faixas and self.torcao_no_arranjo:
+            out.append("pilar-parede com torção: as faixas (15.9.3) foram verificadas sem o desconto da armadura "
+                       "longitudinal de torção (17.7.1.2)")
         if self.transversal is not None and any(c.torcoes for c in self.transversal.combinacoes):
-            out.append("armadura longitudinal de torção da seção em L, em U ou vazada ainda não descontada do arranjo "
-                       "(17.7.1.2; D-303)")
+            # L, U e vazada (U.10b2g): {combinação: (caixas, Asl de cada parte)} descontado das barras
+            falta = [c.combinacao for c in self.transversal.combinacoes
+                     if c.torcoes and not _cobre_partes(self.torcao_no_arranjo.get(c.combinacao), c)]
+            if falta:
+                out.append("armadura longitudinal de torção do estribo adotado maior que a descontada no arranjo "
+                           f"em {', '.join(falta)} (17.7.1.2; D-303)")
         elif self.transversal is not None and self.transversal.asl_torcao > 0.0:
             falta = [c.combinacao for c in self.transversal.combinacoes
                      if c.torcao is not None and not _cobre(self.torcao_no_arranjo.get(c.combinacao), c.torcao)]
@@ -79,6 +99,14 @@ def _exigida(t) -> tuple[float, tuple[float, float]]:
     return max(t.asl_ue, t.asl_ue_min), t.lados
 
 
+def _cobre_partes(usada, comb) -> bool:
+    """L, U e vazada: a Asl descontada de cada parte cobre a exigida pela `TransversalCombinacao` (17.7.1.2)."""
+    if usada is None:
+        return False
+    exigida = tuple(t.asl_total for t in comb.torcoes)
+    return len(usada[1]) == len(exigida) and all(u >= e - 1e-12 for u, e in zip(usada[1], exigida))
+
+
 def _cobre(usada, t) -> bool:
     """A Asl descontada cobre a exigida em cada face: (Asl/ue)·lado, nos dois lados (17.7.1.2)."""
     if usada is None:
@@ -94,15 +122,28 @@ def momentos_globais(secao_lance) -> tuple[float, float]:
     return -secao_lance.mx, secao_lance.my
 
 
+LADOS_SECAO_CIRCULAR = 48     # polígono inscrito no círculo (área menor que a do círculo: a favor da segurança)
+
+
+def contorno_circular(diametro: float) -> list[tuple[float, float]]:
+    """U.10b2l: o círculo de diâmetro D como polígono regular inscrito de LADOS_SECAO_CIRCULAR lados, centro na origem;
+    a área fica 0,3 % abaixo da do círculo (a favor da segurança)."""
+    r, n = diametro / 2.0, LADOS_SECAO_CIRCULAR
+    return [(r * math.cos(2.0 * math.pi * (k + 0.5) / n), r * math.sin(2.0 * math.pi * (k + 0.5) / n)) for k in range(n)]
+
+
 def lance_e_esforcos(d: DadosPilar):
     from estructo.concreto.secao import Concreto, SecaoConcreto
     from estructo.pilares.contrato import EsforcoPilar, LancePilar
 
     if d.forma == "retangular":
         secao = SecaoConcreto.retangular(Concreto(d.fck), d.b, d.h)
+    elif d.forma == "circular":
+        secao = SecaoConcreto(Concreto(d.fck), [contorno_circular(d.b)], [])
     else:
         from estructo.pilares.secao_avulsa import DadosSecaoAvulsa, contorno_poligonal
-        cont, furos = contorno_poligonal(DadosSecaoAvulsa(forma=d.forma, b=d.b, h=d.h, esp_x=d.esp_x, esp_y=d.esp_y))
+        cont, furos = contorno_poligonal(DadosSecaoAvulsa(forma=d.forma, b=d.b, h=d.h, esp_x=d.esp_x, esp_y=d.esp_y,
+                                                              esp_x2=d.esp_x2, h2=d.h2))
         secao = SecaoConcreto(Concreto(d.fck), cont, furos)
     lance = LancePilar("L1", d.comprimento, 0.0, d.le_x, d.le_y, secao)
     esf = [EsforcoPilar("P1", "L1", "topo", d.comprimento, "C1", N=d.n, Vx=d.vx, Vy=d.vy, Mx=d.mx_topo,
@@ -113,6 +154,14 @@ def lance_e_esforcos(d: DadosPilar):
 
 def calcular(d: DadosPilar) -> ResultadoPilar:
     """Arranjo de menor peso, estribos e cortante do pilar isolado. `arranjos.SemArranjo` se nada passa."""
+    lance, esf = lance_e_esforcos(d)
+    return dimensionar_lance(d, lance, esf)
+
+
+def dimensionar_lance(d: DadosPilar, lance, esf) -> ResultadoPilar:
+    """O mesmo cálculo com o lance (`contrato.LancePilar`, seção sem rotação) e os `EsforcoPilar` dados, já nos eixos
+    da seção (U.10b2i: lances do modelo, várias combinações). De `d` saem a forma, as dimensões, o fck, o cobrimento,
+    o estribo, o método e as opções; os esforços de `d` não entram."""
     from dataclasses import replace
 
     from estructo.pilares.arranjos import menor_arranjo
@@ -125,17 +174,19 @@ def calcular(d: DadosPilar) -> ResultadoPilar:
         solicitacoes_transversais,
     )
 
+    if d.forma == "circular":
+        return _calcular_circular(d, lance, esf)
     if d.forma != "retangular":
-        return _calcular_poligonal(d)
+        return _calcular_poligonal(d, lance, esf)
     dim = verificar_dimensoes(min(d.b, d.h), d.b * d.h)         # 13.2.3: recusa abaixo de 14 cm ou de 360 cm²
     g = dim.gama_n
-    lance, esf = lance_e_esforcos(d)
     o = d.opcoes
     phi_t = d.estribo_mm if d.estribo_mm is not None else min(o.bitolas_estribo)
 
     def arranjo_e_estribo(phi_t, bitolas_t, torcao=None):
         escolha = menor_arranjo(lance, esf, 0.0, metodo=d.metodo, cobrimento=d.cobrimento, estribo_mm=phi_t,
-                                torcao=torcao, gama_n=g, **o.kw_arranjo())
+                                torcao=torcao, gama_n=g, aceita=d.restricao, aceita_secao=d.restricao_secao,
+                                **o.kw_arranjo())
         # γn também nas cortantes, na torção e no N do Vc (os momentos das seções já vêm majorados)
         sol = [replace(s, n=s.n * g, vx=s.vx * g, vy=s.vy * g, t=s.t * g)
                for s in solicitacoes_transversais(escolha.resultado.verificadas, esf)]
@@ -169,10 +220,14 @@ def calcular(d: DadosPilar) -> ResultadoPilar:
     verificadas = escolha.resultado.verificadas
     m_y = max(abs(v.secao.my) for v in verificadas)
     m_x = max(abs(v.secao.mx) for v in verificadas)
+    # várias combinações (lance do modelo): a maior cortante com o menor N do lance (o Vc cai com N; envoltória a
+    # favor da segurança para o quadro; o estribo sai por combinação em `trans`)
     kw = dict(fck=d.fck, **o.kw_cortante())
-    cx = cortante_modelo_i(vsd=d.vx * g, n_sd=d.n * g, m_sd=m_y, bw=d.h, h=d.b,
+    n_min = min(e.N for e in esf)
+    v_x, v_y = max((e.Vx for e in esf), key=abs), max((e.Vy for e in esf), key=abs)   # com o sinal, como antes
+    cx = cortante_modelo_i(vsd=v_x * g, n_sd=n_min * g, m_sd=m_y, bw=d.h, h=d.b,
                            d=altura_util(d.b, d.cobrimento, phi_t, phi_l), **kw)
-    cy = cortante_modelo_i(vsd=d.vy * g, n_sd=d.n * g, m_sd=m_x, bw=d.b, h=d.h,
+    cy = cortante_modelo_i(vsd=v_y * g, n_sd=n_min * g, m_sd=m_x, bw=d.b, h=d.h,
                            d=altura_util(d.h, d.cobrimento, phi_t, phi_l), **kw)
     # Mx1/My1 = Md,tot: o visualizador não mostra a parcela de 1ª ordem das seções do lance (simplificação; nos
     # extremos as duas coincidem)
@@ -181,11 +236,12 @@ def calcular(d: DadosPilar) -> ResultadoPilar:
     return ResultadoPilar(escolha, estribo, cx, cy, sol, escolha.arranjo.area / (d.b * d.h), trans, torcao, dim)
 
 
-def _calcular_poligonal(d: DadosPilar) -> ResultadoPilar:
+def _calcular_poligonal(d: DadosPilar, lance, esf) -> ResultadoPilar:
     """U.10b2e/f: L, U ou vazada. Armadura longitudinal pelo `arranjo_poligonal.menor_arranjo_poligonal` (2ª ordem pelo
     método geral, D-302; detalhamento com a D-301); estribo do lance com a cortante pelas almas de cada direção e a
-    torção pelos retângulos (L, U) ou pela parede real (vazada) (`transversal_poligonal`, D-303). A Asl de torção não
-    é descontada do arranjo: com TSd ≠ 0 fica a pendência da 17.7.1.2."""
+    torção pelos retângulos (L, U) ou pela parede real (vazada) (`transversal_poligonal`, D-303). U.10b2g: a Asl de
+    torção de cada parte sai das barras dela na verificação do arranjo (17.7.1.2), repetindo até cobrir a do estribo
+    final (no máximo 4 vezes, como no retângulo; senão fica a pendência)."""
     from dataclasses import replace
 
     from estructo.pilares.arranjo_poligonal import (
@@ -203,19 +259,19 @@ def _calcular_poligonal(d: DadosPilar) -> ResultadoPilar:
         transversal_poligonal,
     )
 
-    lance, esf = lance_e_esforcos(d)
     sec = lance.secao
     bmin = menor_espessura(sec)
     dim = verificar_dimensoes(bmin, sec.area)                  # 13.2.3 com a menor espessura (D-301)
     g = dim.gama_n
     o = d.opcoes
-    geo = geometria_transversal(d.forma, d.b, d.h, d.esp_x, d.esp_y)
+    geo = geometria_transversal(d.forma, d.b, d.h, d.esp_x, d.esp_y, d.esp_x2, d.h2)
     phi_t = d.estribo_mm if d.estribo_mm is not None else min(o.bitolas_estribo)
 
-    def arranjo_e_estribo(phi_t, bitolas_t):
+    def arranjo_e_estribo(phi_t, bitolas_t, torcao=None):
         escolha = menor_arranjo_poligonal(lance, esf, 0.0, bitolas=o.bitolas, cobrimento=d.cobrimento,
                                           estribo_mm=phi_t, emenda_traspasse=o.emenda_traspasse,
-                                          fator_vertice=o.fator_vertice, gama_n=g, m1d_min_coef=o.m1d_min_coef)
+                                          fator_vertice=o.fator_vertice, gama_n=g, torcao=torcao,
+                                          m1d_min_coef=o.m1d_min_coef, aceita=d.restricao, aceita_secao=d.restricao_secao)
         sol = [replace(s, n=s.n * g, vx=s.vx * g, vy=s.vy * g, t=s.t * g)
                for s in solicitacoes_transversais(escolha.resultado.verificadas, esf)]
         arr = escolha.arranjo
@@ -234,6 +290,16 @@ def _calcular_poligonal(d: DadosPilar) -> ResultadoPilar:
     if d.estribo_mm is None and trans.phi_t is not None and trans.phi_t != phi_t:
         phi_t = trans.phi_t
         escolha, trans, sol_t, trans_comb = arranjo_e_estribo(phi_t, (phi_t,))
+    torcao = {}
+    for _ in range(4):
+        exigida = {c.combinacao: tuple(t.asl_total for t in c.torcoes) for c in trans.combinacoes if c.torcoes}
+        if all(_cobre_partes(torcao.get(c.combinacao), c) for c in trans.combinacoes if c.torcoes):
+            break
+        for k, e in exigida.items():
+            # o maior já exigido em cada parte: a Asl descontada nunca diminui entre as voltas
+            u = torcao.get(k, (geo.caixas, (0.0,) * len(e)))[1]
+            torcao[k] = (geo.caixas, tuple(max(a, b) for a, b in zip(u, e)))
+        escolha, trans, sol_t, trans_comb = arranjo_e_estribo(phi_t, (phi_t,), torcao)
     arr = escolha.arranjo
     estribo = estribo_18_4_3(arr.bitola_max_mm, bmin, phi_t_mm=phi_t, phi_long_min_mm=arr.bitola_min_mm)
     # cortantes da combinação de maior interação (as do φt adotado; sem estribo possível, as do φt pedido)
@@ -241,5 +307,69 @@ def _calcular_poligonal(d: DadosPilar) -> ResultadoPilar:
     pior = max(combs, key=lambda c: max(c.interacao_x, c.interacao_y))
     sol = tuple((f"{v.secao.estacao} ({v.secao.combinacao})", v.secao.n, v.secao.mx, v.secao.my, v.secao.mx,
                  v.secao.my) for v in escolha.resultado.verificadas)
-    return ResultadoPilar(escolha, estribo, pior.cortante_x, pior.cortante_y, sol, arr.area / sec.area, trans, {},
+    return ResultadoPilar(escolha, estribo, pior.cortante_x, pior.cortante_y, sol, arr.area / sec.area, trans, torcao,
                           dim)
+
+
+def _calcular_circular(d: DadosPilar, lance, esf) -> ResultadoPilar:
+    """U.10b2l: seção circular de diâmetro D = `d.b`. Armadura longitudinal pelo `menor_arranjo_poligonal` com o
+    `catalogo_circular` (2ª ordem pelo método geral, como na L e na U; seis barras no mínimo, 18.4.2.2); dimensões da
+    13.2.3 com bmín = D. Cortante e torção (17.4, 17.5) no quadrado inscrito de lado a = D/√2 (D-305, HIPÓTESE
+    CONSERVADORA: a NBR 6118 não dá bw nem d da seção circular; o quadrado cabe no círculo); a Asl de torção não é
+    descontada das barras (com T ≠ 0 fica a pendência da 17.7.1.2 e o lance não sai "atende")."""
+    from dataclasses import replace
+
+    from estructo.pilares.arranjo_poligonal import (
+        catalogo_circular,
+        menor_arranjo_poligonal,
+    )
+    from estructo.pilares.dimensoes import verificar_dimensoes
+    from estructo.pilares.transversal import (
+        altura_util,
+        cortante_modelo_i,
+        estribo_18_4_3,
+        estribo_do_lance,
+        solicitacoes_transversais,
+    )
+
+    diam = d.b
+    sec = lance.secao
+    dim = verificar_dimensoes(diam, sec.area)
+    g = dim.gama_n
+    o = d.opcoes
+    a = diam / math.sqrt(2.0)                                     # D-305: quadrado inscrito
+    phi_t = d.estribo_mm if d.estribo_mm is not None else min(o.bitolas_estribo)
+
+    def arranjo_e_estribo(phi_t, bitolas_t):
+        cat = catalogo_circular(diam, bitolas=o.bitolas, cobrimento=d.cobrimento, estribo_mm=phi_t)
+        escolha = menor_arranjo_poligonal(lance, esf, 0.0, bitolas=o.bitolas, cobrimento=d.cobrimento,
+                                          estribo_mm=phi_t, emenda_traspasse=o.emenda_traspasse,
+                                          fator_vertice=o.fator_vertice, gama_n=g, catalogo=cat, circular=True,
+                                          m1d_min_coef=o.m1d_min_coef, aceita=d.restricao, aceita_secao=d.restricao_secao)
+        sol = [replace(s, n=s.n * g, vx=s.vx * g, vy=s.vy * g, t=s.t * g)
+               for s in solicitacoes_transversais(escolha.resultado.verificadas, esf)]
+        arr = escolha.arranjo
+        trans = estribo_do_lance(sol, b=a, h=a, phi_l=arr.bitola_max_mm, phi_l_min=arr.bitola_min_mm,
+                                 cobrimento=d.cobrimento, fck=d.fck, menor_dimensao=diam,
+                                 **{**o.kw_estribo(), "bitolas_t": bitolas_t})
+        return escolha, trans
+
+    escolha, trans = arranjo_e_estribo(phi_t, (phi_t,) if d.estribo_mm is not None else o.bitolas_estribo)
+    if d.estribo_mm is None and trans.phi_t is not None and trans.phi_t != phi_t:
+        phi_t = trans.phi_t
+        escolha, trans = arranjo_e_estribo(phi_t, (phi_t,))
+    arr = escolha.arranjo
+    phi_l = arr.bitola_max_mm
+    estribo = estribo_18_4_3(phi_l, diam, phi_t_mm=phi_t, phi_long_min_mm=arr.bitola_min_mm)
+    verificadas = escolha.resultado.verificadas
+    m_y = max(abs(v.secao.my) for v in verificadas)
+    m_x = max(abs(v.secao.mx) for v in verificadas)
+    kw = dict(fck=d.fck, **o.kw_cortante())
+    n_min = min(e.N for e in esf)
+    v_x, v_y = max((e.Vx for e in esf), key=abs), max((e.Vy for e in esf), key=abs)
+    dd = altura_util(a, d.cobrimento, phi_t, phi_l)
+    cx = cortante_modelo_i(vsd=v_x * g, n_sd=n_min * g, m_sd=m_y, bw=a, h=a, d=dd, **kw)
+    cy = cortante_modelo_i(vsd=v_y * g, n_sd=n_min * g, m_sd=m_x, bw=a, h=a, d=dd, **kw)
+    sol = tuple((f"{v.secao.estacao} ({v.secao.combinacao})", v.secao.n, v.secao.mx, v.secao.my, v.secao.mx,
+                 v.secao.my) for v in verificadas)
+    return ResultadoPilar(escolha, estribo, cx, cy, sol, arr.area / sec.area, trans, {}, dim)

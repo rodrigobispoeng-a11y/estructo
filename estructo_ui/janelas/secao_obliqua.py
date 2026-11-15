@@ -18,7 +18,6 @@ from PySide6.QtWidgets import (
     QComboBox,
     QDialog,
     QFormLayout,
-    QGroupBox,
     QHBoxLayout,
     QHeaderView,
     QLabel,
@@ -36,6 +35,8 @@ from PySide6.QtWidgets import (
 from estructo import unidades as u
 from estructo.pilares import secao_avulsa as sa
 from estructo_ui.entrada import CampoNumerico
+from estructo_ui.ferramenta_isolada import (
+    ATUALIZADO, FALHA, CabecalhoFerramenta, FaixaEstado, FaixaInfo, Rodape, SecaoRecolhivel, aplicar_estilo, cartao)
 from estructo_ui.tema import CORES
 
 CLASSES = (20, 25, 30, 35, 40, 45, 50, 55, 60, 70, 80, 90)
@@ -124,7 +125,6 @@ class JanelaSecaoObliqua(QDialog):
         super().__init__(pai)
         self.setObjectName("janelaSecaoObliqua")
         self.setWindowTitle("Seção submetida à flexão composta oblíqua")
-        self.resize(1380, 860)
         self.secao = None
         self.erro: str | None = None
         self.visualizador = None
@@ -189,22 +189,30 @@ class JanelaSecaoObliqua(QDialog):
         self.usar_tabela.toggled.connect(lambda _b: self.recalcular())
         self.tabela.itemChanged.connect(lambda _i: self.recalcular())
 
+        # P.12d4: padrão visual das ferramentas isoladas (cabeçalho, seções recolhíveis, abas grandes, estado)
         form = QWidget()
         coluna = QVBoxLayout(form)
-        g_mat = QGroupBox("Materiais (concreto e aço)")
-        fm = QFormLayout(g_mat)
-        for rot, w in (("fck (MPa)", self.fck), ("γc", self.gama_c), ("fyk", self.fyk), ("γs", self.gama_s)):
-            fm.addRow(rot, w)
-        g_sec = QGroupBox("Seção transversal e armaduras")
-        self.form_secao = QFormLayout(g_sec)
-        for rot, w in (("Seção", self.forma), ("b (em x)", self.b), ("h (em y)", self.h),
-                       ("Diâmetro", self.diametro), ("Espessura em x (pernas em y)", self.esp_x),
-                       ("Espessura em y (pernas em x)", self.esp_y), ("Cobrimento", self.cobrimento), ("Ø longitudinal (mm)",
-                                                                                      self.bitola),
-                       ("Ø estribo (mm)", self.estribo), ("Barras por face em x", self.nx),
-                       ("Barras por face em y", self.ny), ("Número de barras", self.nb),
-                       ("Eixos de barras a até", self.espacamento)):
-            self.form_secao.addRow(rot, w)
+        coluna.setContentsMargins(0, 0, 6, 0)
+        coluna.setSpacing(10)
+
+        def forma_(linhas):
+            f = QFormLayout()
+            f.setLabelAlignment(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter)
+            f.setVerticalSpacing(8)
+            for rot, w in linhas:
+                f.addRow(rot, w)
+            return f
+
+        g_mat = SecaoRecolhivel("Materiais (concreto e aço)", simbolo="▦")
+        g_mat.layout_conteudo.addLayout(forma_((("fck (MPa)", self.fck), ("γc", self.gama_c), ("fyk", self.fyk),
+                                                ("γs", self.gama_s))))
+        g_sec = SecaoRecolhivel("Seção transversal e armaduras", simbolo="⬡")
+        self.form_secao = forma_((("Seção", self.forma), ("b (em x)", self.b), ("h (em y)", self.h),
+                                  ("Diâmetro", self.diametro), ("Espessura em x (pernas em y)", self.esp_x),
+                                  ("Espessura em y (pernas em x)", self.esp_y), ("Cobrimento", self.cobrimento),
+                                  ("Ø longitudinal (mm)", self.bitola), ("Ø estribo (mm)", self.estribo),
+                                  ("Barras por face em x", self.nx), ("Barras por face em y", self.ny),
+                                  ("Número de barras", self.nb), ("Eixos de barras a até", self.espacamento)))
         botoes = QHBoxLayout()
         botoes.addWidget(self.mais)
         botoes.addWidget(self.menos)
@@ -212,44 +220,72 @@ class JanelaSecaoObliqua(QDialog):
         self.form_secao.addRow(self.tabela)
         self.form_secao.addRow(botoes)
         self.form_secao.addRow(self.copiar)
-        g_sol = QGroupBox("Solicitação de cálculo (ELU)")
-        fs = QFormLayout(g_sol)
-        for rot, w in (("Nsd (+ compressão)", self.nsd), ("Msd,x", self.msdx), ("Msd,y", self.msdy)):
-            fs.addRow(rot, w)
+        g_sec.layout_conteudo.addLayout(self.form_secao)
+        g_sol = SecaoRecolhivel("Solicitação de cálculo (ELU)", simbolo="⤓")
+        g_sol.layout_conteudo.addLayout(forma_((("Nsd (+ compressão)", self.nsd), ("Msd,x", self.msdx),
+                                                ("Msd,y", self.msdy))))
         self.desenho = DesenhoSecao()
         self.saida = QLabel()
         self.saida.setObjectName("resumoSecaoObliqua")
         self.saida.setWordWrap(True)
         self.saida.setTextFormat(Qt.TextFormat.RichText)
-        nota = QLabel("Seção avulsa: não lê o modelo. Esforços de cálculo já majorados; a 2ª ordem é do usuário. "
-                      "My > 0 comprime o lado +x e Mx > 0 o lado −y. Coordenadas da tabela a partir do centroide "
-                     "(o centro na retangular, na circular e na vazada).")
+        nota = QLabel("Esforços de cálculo já majorados; a 2ª ordem é do usuário. My > 0 comprime o lado +x e Mx > 0 "
+                      "o lado −y. Coordenadas da tabela a partir do centroide (o centro na retangular, na circular e "
+                      "na vazada).")
         nota.setWordWrap(True)
-        nota.setStyleSheet(f"color:{CORES.texto_secundario};")
-        for w in (g_mat, g_sec, g_sol, self.desenho, self.saida, nota):
+        nota.setObjectName("textoSecundario")
+        g_sol.layout_conteudo.addWidget(nota)
+        caixa_secao = QWidget()
+        cs_ = QVBoxLayout(caixa_secao)
+        cs_.setContentsMargins(0, 0, 0, 0)
+        cs_.addWidget(self.desenho)
+        cs_.addWidget(self.saida)
+        for w in (g_mat, g_sec, g_sol, cartao(caixa_secao, "Seção e resultado")):
             coluna.addWidget(w)
         coluna.addStretch(1)
         rolagem = QScrollArea()
         rolagem.setWidgetResizable(True)
         rolagem.setWidget(form)
-        rolagem.setMinimumWidth(380)
+        rolagem.setMinimumWidth(420)
+        rolagem.setFrameShape(QScrollArea.Shape.NoFrame)
+        rolagem.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
 
         self.direita = QWidget()
         self._caixa_direita = QVBoxLayout(self.direita)
         self._caixa_direita.setContentsMargins(0, 0, 0, 0)
         self.abas = QTabWidget()
         self.abas.setObjectName("abasSecaoObliqua")
-        self.abas.addTab(self.direita, "ELU — Curva resistente e 3D")
-        self.abas.addTab(self._painel_nm1r(perfil), "ELU — Diagrama N, M, 1/r")
-        self.abas.addTab(self._painel_servico(perfil), "ELS — Tensões nas armaduras")
+        self.abas.addTab(self.direita, "∧  ELU — Curva resistente e 3D")
+        self.abas.addTab(self._painel_nm1r(perfil), "⌒  ELU — Diagrama N, M, 1/r")
+        self.abas.addTab(self._painel_servico(perfil), "▤  ELS — Tensões nas armaduras")
         self.abas.currentChanged.connect(lambda _i: self.atualizar_servico())
         self.abas.currentChanged.connect(lambda _i: self.atualizar_nm1r())
         divisor = QSplitter()
         divisor.addWidget(rolagem)
         divisor.addWidget(self.abas)
-        divisor.setSizes([400, 980])
-        caixa = QHBoxLayout(self)
-        caixa.addWidget(divisor)
+        divisor.setStretchFactor(1, 1)
+        divisor.setSizes([460, 1040])
+        divisor.setHandleWidth(10)
+        cabecalho = CabecalhoFerramenta("Seção à flexão composta oblíqua")
+        unidades = " · ".join(u.unidade_de_apresentacao(g, perfil) for g in ("dimensao_secao", "forca", "momento"))
+        self.faixa_estado = FaixaEstado()
+        rodape = Rodape()
+        rodape.adicionar(self.faixa_estado, 1)
+        rodape.adicionar(QLabel("⟳  Atualização automática ao concluir a edição"))
+        corpo = QWidget()
+        cc = QVBoxLayout(corpo)
+        cc.setContentsMargins(12, 10, 12, 10)
+        cc.setSpacing(10)
+        cc.addWidget(FaixaInfo("Seção avulsa · não lê o modelo nem o pórtico", unidades))
+        cc.addWidget(divisor, 1)
+        caixa = QVBoxLayout(self)
+        caixa.setContentsMargins(0, 0, 0, 0)
+        caixa.setSpacing(0)
+        caixa.addWidget(cabecalho)
+        caixa.addWidget(corpo, 1)
+        caixa.addWidget(rodape)
+        self.resize(1500, 900)
+        aplicar_estilo(self)
         self.recalcular()                        # o visualizador vem pelo temporizador (a superfície leva um tempo)
 
     # --- U.12f2: diagrama N, M, 1/r --------------------------------------------------------------------------------
@@ -392,8 +428,7 @@ class JanelaSecaoObliqua(QDialog):
         self.n_serv = campo("nServ", "forca", 700.0)
         self.mx_serv = campo("mxServ", "momento", 35.0)
         self.my_serv = campo("myServ", "momento", 0.0)
-        self.alfa_e = campo("alfaE", "adimensional", sa.ALFA_E_SERVICO, minimo=5.0, maximo=30.0)
-        for rot, c in (("N serviço", self.n_serv), ("Mx", self.mx_serv), ("My", self.my_serv), ("αe", self.alfa_e)):
+        for rot, c in (("N serviço", self.n_serv), ("Mx", self.mx_serv), ("My", self.my_serv)):
             linha.addWidget(QLabel(rot))
             linha.addWidget(c)
         linha.addStretch(1)
@@ -434,13 +469,13 @@ class JanelaSecaoObliqua(QDialog):
         from estructo.pilares import vista as vp
         self.servico = None
         self.tabela_servico.setRowCount(0)
-        v = (self.n_serv.valor(), self.mx_serv.valor(), self.my_serv.valor(), self.alfa_e.valor())
+        v = (self.n_serv.valor(), self.mx_serv.valor(), self.my_serv.valor())
         if self.secao is None or any(x is None for x in v):
             self.grafico_servico.mostrar(None)
             self.texto_servico.setText(f"<span style='color:{CORES.vermelho}'>Seção ou esforços inválidos.</span>")
             return
-        n, mx, my, ae = v
-        r = sa.tensoes_servico(self.secao, n, -mx, my, ae)      # Mx da tela → núcleo (como na solicitação)
+        n, mx, my = v
+        r = sa.tensoes_servico(self.secao, n, -mx, my)          # Mx da tela → núcleo; αe = Es/Ecs (D-291)
         if not r.convergiu:
             self.grafico_servico.mostrar(None)
             self.texto_servico.setText(f"<span style='color:{CORES.vermelho}'>Sem equilíbrio no estádio II para "
@@ -457,8 +492,9 @@ class JanelaSecaoObliqua(QDialog):
                 item.setTextAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
                 self.tabela_servico.setItem(k - 1, j, item)
         trac = [x for x in r.sigma_barras if x < 0.0]
-        partes = [f"σc,máx = {_n(r.sigma_c_max)} MPa; σs: de {_n(min(r.sigma_barras), 1)} a "
-                  f"{_n(max(r.sigma_barras), 1)} MPa (− tração)"]
+        partes = [(f"αe = Es/Ecs = {_n(r.alfa_e)}; "
+                   f"σc,máx = {_n(r.sigma_c_max)} MPa; σs: de {_n(min(r.sigma_barras), 1)} a "
+                   f"{_n(max(r.sigma_barras), 1)} MPa (− tração)")]
         partes.append(f"Maior tração: {_n(-min(trac), 1)} MPa" if trac else "Seção toda comprimida")
         if r.escoou:
             partes.append(f"<b style='color:{CORES.vermelho}'>Alguma barra chegou a fyd: os esforços não são de "
@@ -556,6 +592,12 @@ class JanelaSecaoObliqua(QDialog):
             self.secao, self.erro = None, str(e)
         self.desenho.definir(self.secao)
         self.saida.setText(self._html())
+        if self.secao is None:
+            self.faixa_estado.definir(FALHA, f"Sem resultado: {(self.erro or '').rstrip('.')}. Nenhum valor anterior "
+                                             "é mostrado.")
+        else:
+            self.faixa_estado.definir(ATUALIZADO, "Resultado das entradas atuais; a superfície 3D é refeita um "
+                                                  "instante depois da última mudança.")
         self._timer.start(ATRASO_MS)
 
     def atualizar_interacao(self) -> None:

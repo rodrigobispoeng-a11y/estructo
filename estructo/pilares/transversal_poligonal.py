@@ -24,6 +24,7 @@ Unidades: kN, m, kN·m; mm nas bitolas.
 """
 from __future__ import annotations
 
+import math
 from dataclasses import dataclass, replace
 
 from estructo.concreto.ancoragem import fctm
@@ -51,38 +52,62 @@ class GeometriaTransversal:
     retangulos: tuple              # ((a, b), ...) da seção composta; vazio na vazada
     w_ac_x: float = 0.0            # m, menor W/Ac da seção real nas bordas em x (M0 do Vc da cortante Vx, 17.4.2.2)
     w_ac_y: float = 0.0            # m, menor W/Ac nas bordas em y (M0 da cortante Vy)
+    caixas: tuple = ()             # (x0, y0, x1, y1) no sistema do centroide, uma por parte da torção (17.7.1.2)
+    esp_x2: float = 0.0            # m, U: aba da direita (0 = esp_x; U.10b2k)
+    altura_y: float = 0.0          # m, altura da cortante Vy (0 = h); U de abas desiguais: a aba menor (D-303, item 9)
 
     @property
     def menor(self) -> float:
         """Menor espessura (bmín da 18.4.3 e de φt ≤ bw/10, D-301)."""
-        return min(self.esp_x, self.esp_y)
+        return min(self.esp_x, self.esp_y, self.esp_x2 or self.esp_x)
 
 
-def geometria_transversal(forma: str, b: float, h: float, esp_x: float, esp_y: float) -> GeometriaTransversal:
+def geometria_transversal(forma: str, b: float, h: float, esp_x: float, esp_y: float, esp_x2: float = 0.0,
+                          h2: float = 0.0) -> GeometriaTransversal:
+    """U de abas desiguais (U.10b2k): `esp_x2` e `h2` são a espessura e a altura da aba da direita (0 = as da
+    esquerda); bw da Vy = esp_x + esp_x2 e a altura da Vy é a da aba menor (D-303, item 9, CONSERVADOR)."""
     if forma not in FORMAS_POLIGONAIS:
         raise ValueError(f"forma {forma!r} sem cortante poligonal (use {', '.join(FORMAS_POLIGONAIS)})")
     if min(b, h, esp_x, esp_y) <= 0.0:
         raise ValueError("dimensões e espessuras devem ser positivas")
+    e2, a2 = (esp_x2 or esp_x, h2 or h) if forma == "U" else (0.0, 0.0)
     if forma == "L":
         geo = GeometriaTransversal(forma, b, h, esp_x, esp_y, esp_y, esp_x, ((b, esp_y), (esp_x, h - esp_y)))
     elif forma == "U":
-        aba = (esp_x, h - esp_y)
-        geo = GeometriaTransversal(forma, b, h, esp_x, esp_y, esp_y, 2.0 * esp_x, ((b, esp_y), aba, aba))
+        geo = GeometriaTransversal(forma, b, max(h, a2), esp_x, esp_y, esp_y, esp_x + e2,
+                                   ((b, esp_y), (esp_x, h - esp_y), (e2, a2 - esp_y)), esp_x2=e2,
+                                   altura_y=min(h, a2))
     else:
         geo = GeometriaTransversal(forma, b, h, esp_x, esp_y, 2.0 * esp_y, 2.0 * esp_x, ())
-    return replace(geo, **dict(zip(("w_ac_x", "w_ac_y"), _w_ac(forma, b, h, esp_x, esp_y))))
+    (w_x, w_y), (xc, yc) = _w_ac(forma, b, h, esp_x, esp_y, e2, a2)
+    return replace(geo, w_ac_x=w_x, w_ac_y=w_y, caixas=tuple((float(x0 - xc), float(y0 - yc), float(x1 - xc), float(y1 - yc))
+                                                            for x0, y0, x1, y1 in _caixas(forma, b, h, esp_x, esp_y, e2, a2)))
 
 
-def _w_ac(forma, b, h, esp_x, esp_y) -> tuple[float, float]:
+def _caixas(forma, b, h, esp_x, esp_y, esp_x2=0.0, h2=0.0) -> tuple:
+    """Regiões das barras de cada parte da torção, na ordem de `torcoes` (origem no canto inferior esquerdo). As pernas
+    e abas verticais vão até a base: a barra do canto é das duas partes e paga a parcela de cada uma (D-303).
+    Vazada: a seção toda."""
+    if forma == "L":
+        return ((0.0, 0.0, b, esp_y), (0.0, 0.0, esp_x, h))
+    if forma == "U":
+        e2, a2 = esp_x2 or esp_x, h2 or h
+        return ((0.0, 0.0, b, esp_y), (0.0, 0.0, esp_x, h), (b - e2, 0.0, b, a2))
+    return ((0.0, 0.0, b, h),)
+
+
+def _w_ac(forma, b, h, esp_x, esp_y, esp_x2=0.0, h2=0.0) -> tuple[tuple[float, float], tuple[float, float]]:
     """Menor W/Ac da seção real em cada direção: Iy/(xmáx·A) para Vx e Ix/(ymáx·A) para Vy, com a borda mais
     afastada do centroide (o sinal de MSd não é guardado: a borda tracionada mais desfavorável, 17.4.2.2)."""
     from estructo.concreto.secao import Concreto, SecaoConcreto
     from estructo.pilares.secao_avulsa import DadosSecaoAvulsa, contorno_poligonal
 
-    cont, furos = contorno_poligonal(DadosSecaoAvulsa(forma=forma, b=b, h=h, esp_x=esp_x, esp_y=esp_y))
+    cont, furos = contorno_poligonal(DadosSecaoAvulsa(forma=forma, b=b, h=h, esp_x=esp_x, esp_y=esp_y, esp_x2=esp_x2,
+                                                      h2=h2))
     a, _, _, ixx, iyy, _ = SecaoConcreto(Concreto(30.0), cont, furos).momentos_de_area()   # centroide na origem
     xs, ys = [p[0] for p in cont[0]], [p[1] for p in cont[0]]
-    return iyy / (max(-min(xs), max(xs)) * a), ixx / (max(-min(ys), max(ys)) * a)
+    # o canto inferior esquerdo da caixa (0, 0) foi levado a (min xs, min ys): o centroide fica em (−min xs, −min ys)
+    return (iyy / (max(-min(xs), max(xs)) * a), ixx / (max(-min(ys), max(ys)) * a)), (-min(xs), -min(ys))
 
 
 def torcao_vazada(*, tsd: float, b: float, h: float, esp_x: float, esp_y: float, c1: float, fck: float,
@@ -129,7 +154,8 @@ def transversal_poligonal(sol, geo: GeometriaTransversal, *, phi_t: float, phi_l
     """`TransversalCombinacao` de uma `SolicitacaoTransversal` na L, na U ou na vazada (para `estribo_do_lance`)."""
     c1 = cobrimento + (phi_t + phi_l / 2.0) / 1000.0
     kw = {"fck": fck, "gama_c": gama_c, "fywk": fywk, "gama_s": gama_s}
-    dx, dy = geo.b - c1, geo.h - c1                                  # d = h − (c + φt + φℓ/2), barra de canto
+    ay = geo.altura_y or geo.h                                       # U de abas desiguais: a aba menor (D-303)
+    dx, dy = geo.b - c1, ay - c1                                     # d = h − (c + φt + φℓ/2), barra de canto
 
     def cortante(vsd, m_sd, bw, altura, d, w_ac) -> Cortante:
         c = cortante_modelo_i(vsd=vsd, n_sd=sol.n, m_sd=m_sd, bw=bw, h=altura, d=d, gama_f_max=gama_f_max,
@@ -137,7 +163,7 @@ def transversal_poligonal(sol, geo: GeometriaTransversal, *, phi_t: float, phi_l
         return replace(c, dispensa_minimo=False)                     # CONSERVADOR (D-303)
 
     cx = cortante(sol.vx, sol.my_max, geo.bw_x, geo.b, dx, geo.w_ac_x)
-    cy = cortante(sol.vy, sol.mx_max, geo.bw_y, geo.h, dy, geo.w_ac_y)
+    cy = cortante(sol.vy, sol.mx_max, geo.bw_y, ay, dy, geo.w_ac_y)
     ts = torcoes(geo, sol.t, c1, **kw)
     t_rel = max((t.tsd / t.trd2 for t in ts), default=0.0)
     a90 = max((t.a90_s for t in ts), default=0.0)
@@ -152,3 +178,56 @@ def transversal_poligonal(sol, geo: GeometriaTransversal, *, phi_t: float, phi_l
     governante = max(ts, key=lambda t: t.a90_s) if ts else None
     return TransversalCombinacao(sol.combinacao, cx, cy, governante, ix, iy, por_ramo(cx), por_ramo(cy),
                                  s_max(ix, dx), s_max(iy, dy), ts)
+
+
+def _delta_u(pts) -> tuple[list[int], list[float]]:
+    """(ordem, Δu) das barras `pts` no contorno do retângulo dos eixos delas (o contorno de Ae pelas barras de canto,
+    17.5.1.4.1): cada barra vai ao lado mais próximo, a posição é a distância percorrida no contorno (anti-horário a
+    partir do canto inferior esquerdo) e Δu é a metade dos trechos às duas vizinhas."""
+    x0, x1 = min(p[0] for p in pts), max(p[0] for p in pts)
+    y0, y1 = min(p[1] for p in pts), max(p[1] for p in pts)
+    w, h = x1 - x0, y1 - y0
+    perim = 2.0 * (w + h)
+
+    def pos(p):
+        x, y = p
+        lados = [(y - y0, x - x0), (x1 - x, w + (y - y0)), (y1 - y, w + h + (x1 - x)), (x - x0, 2 * w + h + (y1 - y))]
+        return min(lados)[1]
+    s = [pos(p) for p in pts]
+    ordem = sorted(range(len(pts)), key=lambda k: s[k])
+    n = len(ordem)
+    if n == 1 or perim <= 0.0:
+        return ordem, [1.0] * n
+    gap = [(s[ordem[(k + 1) % n]] - s[ordem[k]]) % perim for k in range(n)]
+    return ordem, [(gap[k - 1] + gap[k]) / 2.0 for k in range(n)]
+
+
+def secao_sem_torcao_poligonal(secao, caixas, asl, tol: float = 1e-6):
+    """Seção para as solicitações normais com a Asl de torção descontada das barras (17.7.1.2), L, U e vazada
+    (U.10b2g). A Asl de cada parte (`asl[i]`, m²) sai das barras dentro da caixa dela (`caixas[i]`, sistema do
+    centroide) com área proporcional ao trecho Δu de cada barra (17.5.1.6: ω·Asl/Δu constante na parte), medido no
+    contorno do retângulo dos eixos das barras da parte (`_delta_u`), e a barra paga asl[i]·Δu/ΣΔu (D-303). Uma barra em duas caixas paga as duas partes. Também nas comprimidas (sem a 17.7.1.3:
+    CONSERVADOR, D-239). Barra consumida: ValueError."""
+    if not any(a > 0.0 for a in asl):
+        return secao
+    barras = list(secao.barras)
+    resta = [b.area for b in barras]
+    for (x0, y0, x1, y1), a in zip(caixas, asl):
+        if a <= 0.0:
+            continue
+        dentro = [i for i, b in enumerate(barras) if x0 - tol <= b.x <= x1 + tol and y0 - tol <= b.y <= y1 + tol]
+        if not dentro:
+            raise ValueError("parte da seção sem barra para a Asl de torção (17.7.1.2)")
+        ordem, du = _delta_u([(barras[i].x, barras[i].y) for i in dentro])
+        ordem = [dentro[k] for k in ordem]
+        n = len(ordem)
+        soma = sum(du)
+        for k, i in enumerate(ordem):
+            resta[i] -= a * (du[k] / soma if soma > 0.0 else 1.0 / n)
+    novas = []
+    for b, r in zip(barras, resta):
+        phi = math.sqrt(4.0 * max(r, 0.0) / math.pi) * 1000.0
+        if phi < 3.0:
+            raise ValueError(f"a torção consome a barra em ({b.x:.3f}; {b.y:.3f}) (17.7.1.2)")
+        novas.append(replace(b, bitola_mm=phi) if r < b.area else b)
+    return replace(secao, barras=novas)

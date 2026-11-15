@@ -164,6 +164,11 @@ class VistaFolha(VistaDesenho2D):
             if e.tipo == "linha":
                 self.cena.addLine(e.pontos[0][0], e.pontos[0][1], e.pontos[1][0], e.pontos[1][1],
                                   QPen(QColor(COR_CARIMBO), 0))
+            elif e.tipo == "faixa":                 # P.7m5: a faixa «PROJETO ESTRUTURAL» em cinza, como no PDF
+                from PySide6.QtGui import QPolygonF
+                from PySide6.QtCore import QPointF
+                cor = QColor((self.criterios.cor_faixa_pdf if self.criterios else "#A9A9A9"))
+                self.cena.addPolygon(QPolygonF([QPointF(x, y) for x, y in e.pontos]), QPen(cor, 0), QBrush(cor))
             else:
                 self._texto(e.texto, e.pontos[0][0], e.pontos[0][1], e.altura,
                             COR_RESERVA if e.rotulo else COR_CARIMBO)
@@ -752,5 +757,5 @@ class DialogoPuxarDetalhes(QDialog):
                 if self.lista.item(k).checkState() == Qt.CheckState.Checked]
 
 
-CATEGORIAS_PUXAR = (("vigas", "Vigas"), ("lajes", "Lajes e punção"), ("pilares", "Pilares"),
+CATEGORIAS_PUXAR = (("vigas", "Vigas"), ("lajes", "Lajes e punção"), ("escadas", "Escadas"), ("pilares", "Pilares"),
                     ("fundacoes", "Fundações"), ("contencoes", "Contenções"), ("desenhos", "Desenhos"))

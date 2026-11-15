@@ -211,13 +211,16 @@ def completar_recursos_recentes(e):
     for k, nome in enumerate(("P5", "P9", "P6", "P3", "P7"), 4):     # P.6i3c: VA1 de S1 (P1) a S2 (P2), em linha
         s.append(sp.sapata_sob_pilares(e, fund.id, [pil[nome].id], "Isolada", aba=0.50, nome=f"S{k}"))
     fund.vigas_alavanca.append(sp.viga_alavanca_entre(e, fund, s[0].id, s[1].id, 0.25, 0.70, "VA1"))
-    for k, nome in enumerate(("P4", "P8", "P12"), 1):
-        fund.blocos.append(bloco_sob_pilares(e, fund.id, [pil[nome].id], ar.CATALOGO[2][0], 0.40, nome=f"B{k}"))
+    # detalhamento padrão (pedido de 15/11/2026 19h07 UTC): um bloco de cada tipo do escritório, B1 de duas estacas
+    # (005), B2 de seis estacas, no arranjo de bloco maior (006/007), e B3 de uma estaca, com armadura em estribos
+    for k, (nome, n) in enumerate((("P4", 2), ("P8", 6), ("P12", 1)), 1):
+        fund.blocos.append(bloco_sob_pilares(e, fund.id, [pil[nome].id], ar.CATALOGO[n][0], 0.40, nome=f"B{k}"))
     for p in e.pilares:                       # D-276: apoio reconhecido na fundação lançada
         if p.nasce_pavimento_id == fund.id:
             p.nasce_em = "Pilar, sapata, bloco, tubulão ou cortina"
+    # σadm do solo sob a base do muro: dado do exemplo (sem ele a base sobre o solo não tem kv, S7-MURO-SOLO, D-195)
     fund.muros.append(Muro("M1", pontos=[(-1.0, 12.5), (15.0, 12.5)], lado_aterro="Esquerdo", altura=2.5,
-                           largura_base=1.6, ponta=0.30))
+                           largura_base=1.6, ponta=0.30, tensao_admissivel=200.0))
     terreo = next(p for p in e.pavimentos if p.nome == "Térreo")
     pe, topo = (9.5, 8.0), (9.5 + 15 * 0.28, 8.0)      # 16 espelhos de 18 cm e 15 pisos de 28 cm (2e + p = 64 cm)
     v_pe = next(v for v in terreo.vigas if v.pontos[0][0] == 9.5 and v.pontos[-1][0] == 9.5)
@@ -241,6 +244,80 @@ def projeto_exemplo(recursos_recentes: bool = True) -> Projeto:
                    edificios=[completar_recursos_recentes(e) if recursos_recentes else e])
 
 
+def projeto_com_pranchas(dimensionar_pilares: bool = False) -> Projeto:
+    """O exemplo completo com os detalhamentos das fundações e as folhas «Armação de fundações» montadas e salvas
+    (aguardando emissão), no formato do escritório (pedido de 15/11/2026 06h04 UTC: «atualizar o edifício modelo
+    contendo essas pranchas e detalhamentos»; P.7m6), e a prancha de blocos (P.7n). Os detalhes têm a armadura de
+    partida, sem esforços."""
+    from tools.prancha_fundacoes import montar, montar_blocos
+    projeto = projeto_exemplo()
+    montar(projeto)
+    montar_blocos(projeto)            # P.7n: a prancha de blocos no formato da 005
+    montar_formas(projeto)            # P.7n3: as plantas de fôrmas dos pavimentos com laje
+    montar_escadas(projeto)           # P.6g2: a prancha das escadas lisas, no padrão da prancha de escada do escritório
+    montar_pilares(projeto, dimensionar_pilares)   # P.7n2: a prancha de pilares no formato da 011
+    return projeto
+
+
+def montar_pilares(projeto, dimensionar: bool = False) -> list:
+    """P.7n2: a folha do edifício «Det. armadura pilares» A1 com o detalhe de cada pilar (U.13c), iguais num detalhe
+    só («P1=P4») com o multiplicador, salva e aguardando emissão. `dimensionar`: armação pelo processamento dos pilares
+    do modelo (U.13b; passou de 2 h no edifício-modelo em 15/11/2026, por isso só com `--dimensionar-pilares` na
+    gravação); senão a de partida sem esforços (D-353), a dos testes e do arquivo de exemplo por enquanto."""
+    from types import SimpleNamespace
+
+    from estructo.aplicacoes import pilares_do_modelo as pm
+    from tools.prancha_fundacoes import _puxar_em_folhas
+    e = projeto.edificios[0]
+    resultados = esforcos = None
+    if dimensionar:
+        resultados, esforcos, _avisos = pm.dimensionar(projeto, e)
+    from estructo import criterios as cr
+    traspasse = cr.valor_efetivo("pilares_estribos_traspasse", getattr(projeto, "criterios", ()) or (), e.norma,
+                                 edificio=e.id).valor                       # D-356
+    docs, avisos = pm.documentos(e, resultados, esforcos, traspasse)
+    if not docs:
+        return []
+    return _puxar_em_folhas(e, SimpleNamespace(id=""), docs, "Det. armadura pilares", avisos, numerar_primeira=False,
+                            conteudo="Armação de pilares")
+
+
+def montar_escadas(projeto) -> list:
+    """P.6g2: uma folha «Det. armadura das escadas» A1 por pavimento com escada lisa, com o detalhe de cada lance
+    (armação de partida por arranjo, D-266/D-352) e o multiplicador das repetições do pavimento, salva e aguardando
+    emissão."""
+    from estructo.aplicacoes import escada_lisa as el
+    from tools.prancha_fundacoes import _puxar_em_folhas
+    e = projeto.edificios[0]
+    folhas = []
+    for pav in e.pavimentos:
+        docs, avisos = el.documentos(e, pav)
+        if docs:
+            folhas += _puxar_em_folhas(e, pav, docs, "Det. armadura das escadas", avisos, numerar_primeira=False,
+                                       conteudo="Escadas e reservatórios")
+    return folhas
+
+
+def montar_formas(projeto) -> list:
+    """P.7n3: uma folha «Planta de fôrmas» A1 por pavimento com laje ou viga, salva e aguardando emissão. A folha de
+    fôrmas sem vista sai com a planta do pavimento na escala da vista (P.7l1/P.7l2), no carimbo do escritório."""
+    from estructo.modelo import emissao as em
+    e = projeto.edificios[0]
+    folhas = []
+    for pav in e.pavimentos:
+        if not (getattr(pav, "lajes", None) or getattr(pav, "vigas", None)):
+            continue
+        if not any(d.tipo == "Título" for d in getattr(pav, "desenhos", [])):
+            # o título embaixo da planta, como nas do tipo e da cobertura
+            pav.desenhos.append(DesenhoPlanta("Título", pontos=[(7.0, -3.2)], altura_texto=ALTURA_TITULO_MM,
+                                              texto=f"PLANTA DE FÔRMAS DO {pav.nome.upper()}"))
+        folha = em.Folha("Planta de fôrmas", "Formas", "A1", pav.id)
+        e.folhas.append(folha)
+        em.salvar_folha(folha)
+        folhas.append(folha)
+    return folhas
+
+
 def _gravar(projeto: Projeto, destino: Path) -> None:
     destino.parent.mkdir(parents=True, exist_ok=True)
     if destino.exists():
@@ -248,12 +325,18 @@ def _gravar(projeto: Projeto, destino: Path) -> None:
     print(f"Gravado: {arquivo.salvar(projeto, destino)}")
 
 
+DIMENSIONAR = "--dimensionar-pilares"     # P.7n2: armação dos pilares pelo processamento (passa de 2 h no modelo)
+
+
 def main(argv: list[str]) -> int:
+    argv = list(argv)
+    dimensionar = DIMENSIONAR in argv
+    argv = [a for a in argv if a != DIMENSIONAR]
     if len(argv) > 1:
-        _gravar(projeto_exemplo(), Path(argv[1]))
+        _gravar(projeto_com_pranchas(dimensionar), Path(argv[1]))
         return 0
     _gravar(projeto_exemplo(recursos_recentes=False), DESTINO)
-    _gravar(projeto_exemplo(), DESTINO_COMPLETO)
+    _gravar(projeto_com_pranchas(dimensionar), DESTINO_COMPLETO)
     return 0
 
 

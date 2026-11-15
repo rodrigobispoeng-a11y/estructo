@@ -84,7 +84,12 @@ def test_barra_de_estado(janela):
     assert set(janela.botoes_captura) == {"Extremidade", "Ponto médio", "Interseção", "Perpendicular", "Mais próximo",
                                           "No eixo", "Ortogonal"}
     # Início: barra de navegação; linha de comando, XYZ e capturas só no editor (estudo de 07/11/2026)
+    janela.statusBar().clearMessage()          # P.15a: a mensagem temporária esconde a navegação (não sobrepõe)
     assert not janela.linha_comando.isVisible() and janela.estado_navegacao.isVisible()
+    janela.statusBar().showMessage("aviso")
+    assert not janela.estado_navegacao.isVisible() and not janela.estado_modelo.isVisible()
+    janela.statusBar().clearMessage()
+    assert janela.estado_navegacao.isVisible() and janela.estado_modelo.isVisible()
     from estructo_ui.navegador import Alvo
     janela.definir_projeto(__import__("estructo.modelo", fromlist=["Projeto"]).Projeto())
     janela.abrir_editor(Alvo("Planta de formas", "Torre › Tipo", "Modelador estrutural", 2, "formas"))

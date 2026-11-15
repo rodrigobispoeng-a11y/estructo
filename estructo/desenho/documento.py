@@ -41,6 +41,7 @@ TIPOS_DOCUMENTO: dict[str, tuple[str, str]] = {
     "armadura_laje": ("armaduras", "Armadura de laje"),
     "armadura_fundacao": ("armaduras", "Armadura de fundação"),
     "armadura_muro": ("armaduras", "Armadura de muro"),
+    "armadura_escada": ("armaduras", "Armadura de escada"),      # P.6g2
     "puncao": ("armaduras", "Punção"),
     "prancha": ("armaduras", "Prancha"),
 }
@@ -108,6 +109,12 @@ class DocumentoDesenho:
     pavimento_id: str = ""
     # P.7j (DOC-17, ciclo da 11.3): gerada → editada → necessita verificação → verificada (`desenho/verificacao.py`)
     verificacao: str = "Gerada"
+    # P.7n: elementos iguais num detalhe só («B40=B41» na prancha 005 do escritório): quantos elementos o detalhe vale.
+    # A tabela geral da folha mostra «(X2)» no título e conta as barras dos dois; o desenho não muda
+    multiplicador: int = 1
+    # Detalhar elementos (P.15a): o cálculo refeito daria outro desenho, mas o detalhe foi editado ou verificado e não foi
+    # sobrescrito; fica marcado até ser refeito pelo cálculo ou gerado de novo igual
+    desatualizado: bool = False
 
     @property
     def tabela_camadas(self) -> str:
@@ -157,6 +164,10 @@ def validar(doc: DocumentoDesenho, objetos=None) -> list[str]:
             erros.append(f"nível {n.numero}: sem nome")
         if not isinstance(n.visivel, bool) or not isinstance(n.travado, bool):
             erros.append(f"nível {n.numero}: visível e travado são sim ou não")
+    if not isinstance(doc.desatualizado, bool):
+        erros.append("desatualizado deve ser sim ou não")
+    if not _inteiro(doc.multiplicador) or doc.multiplicador < 1:
+        erros.append("multiplicador do documento (elementos iguais) deve ser inteiro positivo")
     if not isinstance(doc.pavimento_id, str):
         erros.append("pavimento do documento deve ser texto")
     if doc.verificacao not in ESTADOS_VERIFICACAO:

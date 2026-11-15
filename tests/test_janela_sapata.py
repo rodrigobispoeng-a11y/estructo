@@ -14,14 +14,15 @@ def _comprimentos(j):
 def test_campos_refazem_o_desenho_com_desfazer(qtbot):
     j = JanelaSapata()
     qtbot.addWidget(j)
-    assert j.B.value() == pytest.approx(200.0) and _comprimentos(j) == [290, 388]
+    # D-382 (regras adotadas): perna da N2 ⌊60 − 10 − 1,25⌋ = 48 → C = 290 + 2 × 48 = 386
+    assert j.B.value() == pytest.approx(200.0) and _comprimentos(j) == [290, 386]
     n = len(j.vista.historico.desfazer_pilha)
     j.B.setValue(240.0)                                   # reta de N1: 240 − 10 = 230 → C = 330
-    assert _comprimentos(j) == [330, 388] and len(j.vista.historico.desfazer_pilha) == n + 1
+    assert _comprimentos(j) == [330, 386] and len(j.vista.historico.desfazer_pilha) == n + 1
     j.B.setValue(240.0)                                   # mesmo valor: nada a refazer
     assert len(j.vista.historico.desfazer_pilha) == n + 1
     assert j.vista.desfazer()
-    assert _comprimentos(j) == [290, 388] and j.B.value() == pytest.approx(200.0)   # o campo acompanha
+    assert _comprimentos(j) == [290, 386] and j.B.value() == pytest.approx(200.0)   # o campo acompanha
     assert j.vista.refazer() and j.B.value() == pytest.approx(240.0)
 
 
@@ -120,12 +121,13 @@ def test_novo_pilar_faixa_e_apagar(qtbot):
     assert p2["nome"].text() == "P2"
     p2["y"].setValue(120.0)
     assert [n for n, _c in sd_dados(j).pilares] == ["P1", "P2"]
-    # faixa ∥ x sob P1, ø16, 5 barras a 10 cm: reta B − 2c = 190; perna ⌈60 − 10 − ø_x⌉ (2ª camada) = 49 → C = 288
+    # faixa ∥ x sob P1, ø16, 5 barras a 10 cm: reta B − 2c = 190; perna ⌊60 − 10 − ø_x⌋ (2ª camada, D-382) = 48
+    # → C = 286
     p1["eixo"].setCurrentIndex(p1["eixo"].findData("x"))
     j._bitolas(p1["phi"], 16.0)
     p1["phi"].currentIndexChanged.emit(p1["phi"].currentIndex())
     pos = {p.marca: p for p in rf.posicoes(j.vista.doc, "S1")}
-    assert 3 in pos and pos[3].comprimento_cm == 288 and pos[3].quantidade == 5
+    assert 3 in pos and pos[3].comprimento_cm == 286 and pos[3].quantidade == 5
     antes = list(j.vista.doc.aplicacao["objetos"])
     p2["nome"].setText("P1")                                   # nome repetido: recusado, o desenho não muda
     p2["nome"].editingFinished.emit()
@@ -186,3 +188,26 @@ def test_estribos_do_arquivo_mantidos_pelos_campos(qtbot):
     qtbot.addWidget(j)
     j.h.setValue(70.0)
     assert sd_dados(j).estribos == e and 3 in {p.marca for p in rf.posicoes(j.vista.doc, "S1")}
+
+
+def test_p12d3_forma_resumo_e_esquema(qtbot):
+    """P.12d3 (proposta visual do Eng. Rodrigo): só apresentação. h0 e folga aparecem só na trapezoidal; o resumo traz
+    só as malhas ativas; o esquema do corte recebe os valores dos campos; o rodapé diz se o documento está salvo."""
+    j = JanelaSapata()
+    qtbot.addWidget(j)
+    j.show()
+    assert j.botao_retangular.isChecked() and not j.h0.isVisible() and not j.folga.isVisible()
+    assert j.resumo_malhas.text().endswith("Malhas inferiores: X e Y")
+    assert j.esquema.valores["B"] == pytest.approx(200.0) and j.esquema.valores["h0"] is None
+    assert "não salvas" in j.estado_documento.text() or "salvo" in j.estado_documento.text()
+    j.folga.setValue(5.0)
+    j.h0.setValue(25.0)
+    j.botao_trapezoidal.click()
+    assert j.trapezoidal.isChecked() and j.botao_trapezoidal.isChecked() and not j.botao_retangular.isChecked()
+    assert j.h0.isVisible() and j.folga.isVisible()
+    assert j.esquema.valores["h0"] == pytest.approx(25.0)
+    usar = j.malhas["inferior_y"][0]
+    usar.setChecked(False)
+    assert j.resumo_malhas.text().endswith("Malha inferior: X")
+    assert "paralelas a y" not in j.resumo_armaduras.text()
+    assert "não salvas" in j.estado_documento.text()

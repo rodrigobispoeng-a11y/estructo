@@ -30,7 +30,21 @@ def test_padroes_iguais_aos_dos_motores():
     with pytest.raises(ValueError):
         momento_minimo(1000.0, 0.30, (0.010, 0.03))               # o motor também recusa abaixo da norma
     pilares = [d for d in cr.CATALOGO if d.chave.startswith("pilares_")]
-    assert len(pilares) == 14 and all("Pilares" in d.elementos for d in pilares)   # + bitolas mistas (U.10b2b), mapa 3D (U.12g), opacidade 3D (14/11)
+    assert len(pilares) == 22 and all("Pilares" in d.elementos for d in pilares)   # + 3 da junção do arranque (U.13e3f), + bitolas mistas (U.10b2b), mapa 3D (U.12g), opacidade 3D (14/11), 3 da uniformização entre lances (U.10b2n), engarrafamento (U.13e3b), estribos no traspasse (D-356)
+    # U.13e3b: engarrafamento desligado por padrão, como no motor (`armar_pilar`)
+    import inspect
+
+    from estructo.pilares import armacao
+    padrao = inspect.signature(armacao.armar_pilar).parameters["engarrafamento_inclinacao"].default
+    assert cr.POR_CHAVE["pilares_engarrafamento_inclinacao"].padrao == padrao == 0.0
+    # U.13e3f (D-317): arranque junto por padrão, como no motor e no escritório
+    assert inspect.signature(armacao.armar_pilar).parameters["arranque_junto"].default is True
+    assert cr.POR_CHAVE["pilares_juntar_arranque"].padrao == armacao.ARRANQUE_SEMPRE_JUNTO
+    assert cr.POR_CHAVE["pilares_juntar_arranque"].opcoes == armacao.JUNTAR_ARRANQUE_OPCOES
+    assert cr.POR_CHAVE["pilares_juntar_arranque_bitola_min"].padrao == armacao.JUNTAR_ARRANQUE_BITOLA_MIN_MM
+    assert cr.POR_CHAVE["pilares_juntar_arranque_pe_direito_max"].padrao == armacao.JUNTAR_ARRANQUE_PE_DIREITO_MAX
+    # U.10b2n (D-228): regra do Eng. Rodrigo ligada; modo "Por lance" (K39 = 0) e 10 % por padrão
+    assert (o.lance_superior_nao_excede, o.selecao_bitolas_lances, o.porcentagem_lances) == (True, "Por lance", 10.0)
     assert o.saltos_canto == 0 and o.kw_arranjo()["saltos_canto"] == 0           # padrão: bitola única
     assert o.bitolas_estribo == (5.0, 6.3, 8.0, 10.0) and o.passo_estribo == pytest.approx(10.0)   # U.10c2
 

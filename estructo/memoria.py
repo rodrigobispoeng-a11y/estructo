@@ -1,0 +1,181 @@
+"""P.9b: estrutura comum da memória de cálculo que cada motor entrega (memorial único do edifício, P.9). Sem Qt.
+
+Modelo de dados do MuroCalc (`murocalc/memoria.py`, só leitura; `docs/desenho/REFERENCIA-MEMORIAIS.md`, seção 2): a
+memória é uma lista de seções com blocos tipados, montada no domínio a partir do resultado do motor, sem recalcular.
+A tela e o PDF só desenham. O bloco `Verificacao` é o que o memorial resumido junta; o detalhado junta tudo.
+
+A situação segue o padrão editorial da família (`PADRAO-MEMORIAL-PDF`, seção 1): escrita por extenso, em maiúsculas.
+Sem verificação registrada, o elemento fica «NÃO VERIFICADO»; nada é dado como atendido sem cálculo.
+As referências internas do desenvolvimento (números de dúvida, caminhos, itens do roteiro) saem do texto (`limpar`),
+como no MuroCalc.
+"""
+from __future__ import annotations
+
+import re
+from dataclasses import asdict, dataclass, field
+
+ATENDE = "ATENDE"
+NAO_ATENDE = "NÃO ATENDE"
+PENDENTE = "PENDENTE"
+RESSALVA = "RESSALVA"
+NAO_VERIFICADO = "NÃO VERIFICADO"
+SITUACOES = (ATENDE, RESSALVA, PENDENTE, NAO_VERIFICADO, NAO_ATENDE)   # da melhor para a pior
+NAO_INFORMADO = "Não informado"
+
+
+class MemoriaInvalida(ValueError):
+    pass
+
+
+@dataclass
+class Paragrafo:
+    texto: str
+    tipo: str = "paragrafo"
+
+
+@dataclass
+class Aviso:
+    texto: str
+    tipo: str = "aviso"
+
+
+@dataclass
+class ChaveValor:
+    pares: list                                  # [(rótulo, valor em texto)]
+    tipo: str = "chave_valor"
+
+
+@dataclass
+class Formulas:
+    linhas: list                                 # [(expressão com os números, item da norma ou livro)]
+    tipo: str = "formulas"
+
+
+@dataclass
+class Tabela:
+    colunas: list                                # unidades no cabeçalho, entre parênteses
+    linhas: list
+    total: list | None = None                    # linha de totais, em negrito no PDF
+    tipo: str = "tabela"
+
+
+@dataclass
+class Verificacao:
+    """Uma verificação: solicitante e resistente na mesma unidade, o item da norma e a situação."""
+    nome: str
+    solicitante: float | None
+    resistente: float | None
+    unidade: str
+    referencia: str
+    situacao: str
+    combinacao: str = ""
+    observacao: str = ""
+    tipo: str = "verificacao"
+
+    def __post_init__(self) -> None:
+        if self.situacao not in SITUACOES:
+            raise MemoriaInvalida(f"situação {self.situacao!r} (uma de {', '.join(SITUACOES)})")
+
+    @property
+    def razao(self) -> float | None:
+        """Solicitante / resistente (≤ 1 atende, quando a verificação é desse tipo)."""
+        if self.solicitante is None or not self.resistente:
+            return None
+        return self.solicitante / self.resistente
+
+
+TIPOS_BLOCO = {"paragrafo": Paragrafo, "aviso": Aviso, "chave_valor": ChaveValor, "formulas": Formulas,
+               "tabela": Tabela, "verificacao": Verificacao}
+
+
+@dataclass
+class Secao:
+    titulo: str
+    blocos: list = field(default_factory=list)
+
+
+@dataclass
+class Memoria:
+    """A memória de um elemento. `elemento_id` é o mesmo da Central de avisos (P.13), para os dois apontarem o mesmo
+    item; `pavimento_id` vazio para os elementos do edifício (pilares, fundações, muros)."""
+    elemento_id: str
+    elemento: str                                # «Sapata S1», «Muro M1-T1»
+    categoria: str                               # «Fundações», «Muros»… (o agrupamento por tipo do memorial)
+    pavimento_id: str = ""
+    secoes: list = field(default_factory=list)
+    hipoteses: list = field(default_factory=list)    # hipóteses conservadoras, em frase de obra
+    pendencias: list = field(default_factory=list)
+
+    def verificacoes(self) -> list:
+        return [b for s in self.secoes for b in s.blocos if isinstance(b, Verificacao)]
+
+    @property
+    def situacao(self) -> str:
+        """A pior situação das verificações; sem verificação, «NÃO VERIFICADO»."""
+        return pior(v.situacao for v in self.verificacoes())
+
+    def para_dict(self) -> dict:
+        return asdict(self)
+
+    @classmethod
+    def de_dict(cls, d: dict) -> "Memoria":
+        secoes = []
+        for s in d.get("secoes", []):
+            blocos = []
+            for b in s.get("blocos", []):
+                b = dict(b)
+                tipo = TIPOS_BLOCO.get(b.get("tipo"))
+                if tipo is None:
+                    raise MemoriaInvalida(f"bloco de tipo {b.get('tipo')!r}")
+                blocos.append(tipo(**b))
+            secoes.append(Secao(s["titulo"], blocos))
+        return cls(d["elemento_id"], d["elemento"], d["categoria"], d.get("pavimento_id", ""), secoes,
+                   list(d.get("hipoteses", [])), list(d.get("pendencias", [])))
+
+
+def pior(situacoes) -> str:
+    lista = list(situacoes)
+    if not lista:
+        return NAO_VERIFICADO
+    for s in lista:
+        if s not in SITUACOES:
+            raise MemoriaInvalida(f"situação {s!r}")
+    return max(lista, key=SITUACOES.index)
+
+
+_INTERNOS = (
+    re.compile(r",\s*DUVIDAS\s+D-\d+"),                                # «…, DUVIDAS D-11)» dentro de um parêntese
+    re.compile(r"\s*\((?:D-\d+|DUVIDAS[^)]*|docs/[^)]*)\)"),          # «(D-158)», «(docs/...)»
+    re.compile(r"\s*\b(?:D-\d+)(?:\s*e\s*D-\d+)*\b,?"),               # «D-158» solto no texto
+    re.compile(r"\s*\b[A-Z]\.\d+[a-z0-9]*\b(?::)?"),                  # itens do roteiro: «P.6c3», «S.7d:»
+)
+
+
+def limpar(texto: str) -> str:
+    """Tira do texto as referências internas do desenvolvimento (dúvidas, caminhos, itens do roteiro)."""
+    t = str(texto or "")
+    for r in _INTERNOS:
+        t = r.sub("", t)
+    return re.sub(r"\s{2,}", " ", t).strip(" ,;")
+
+
+def resumo(memorias) -> Tabela:
+    """O quadro do memorial resumido (P.9c): uma linha por verificação, ou uma linha «NÃO VERIFICADO» para o
+    elemento sem verificação, agrupado na ordem em que as memórias chegam."""
+    linhas = []
+    for m in memorias:
+        vs = m.verificacoes()
+        if not vs:
+            linhas.append([m.elemento, "—", "—", "—", "—", "—", NAO_VERIFICADO])
+        for v in vs:
+            r = v.razao
+            linhas.append([m.elemento, v.nome, v.combinacao or "—", _num(v.solicitante, v.unidade),
+                           _num(v.resistente, v.unidade), "—" if r is None else f"{r:.2f}".replace(".", ","),
+                           v.situacao])
+    return Tabela(["Elemento", "Verificação", "Combinação", "Solicitante", "Resistente", "Razão", "Situação"], linhas)
+
+
+def _num(v, unidade: str) -> str:
+    if v is None:
+        return NAO_INFORMADO
+    return f"{v:.2f}".replace(".", ",") + (f" {unidade}" if unidade else "")

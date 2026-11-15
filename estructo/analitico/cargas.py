@@ -199,7 +199,7 @@ def carregar_portico(projeto, edificio, snap: ct.AnalysisSnapshot) -> ct.Analysi
         for prisma in sol.solidos_do_pilar(edificio, pilar):
             barras = [b for b, zm in lances[pilar.id] if prisma.z0 < zm < prisma.z1]
             totais = {(pilar.id, "PP"): gama * prisma.volume}
-            cargas += _distribuir(geo, pilar, prisma.ocorrencia, _partes_por_intervalo(barras), totais, pilar.nome,
+            cargas += _distribuir(geo, pilar, prisma.ocorrencia, _partes_do_pilar(snap, barras), totais, pilar.nome,
                                   diag)
     superficie = _peso_dos_muros(edificio, snap, gama, diag) + _cargas_do_aterro(projeto, edificio, snap, diag)
     escada, momentos = _cargas_das_vigas_de_escada(edificio, snap, gama, diag)
@@ -327,13 +327,15 @@ def _cargas_do_aterro(projeto, edificio, snap: ct.AnalysisSnapshot, diag) -> lis
             muros[m.id], pav_do_muro[m.id] = m, p.id
     cotas = {(i.pavimento_id, i.indice): i.cota for i in edificio.instancias()}
     z = {n.id: n.z for n in snap.nos}
+    # a laje no topo: o diafragma do pórtico global ou o topo preso no modelo de uma etapa (S.7g, `etapas_muro`)
     escravos = {n for d in snap.diafragmas for n in d.escravos}
+    escravos |= {v.no for v in snap.vinculos if any(o.motivo == "topo_travado_etapa" for o in v.origem)}
     por_muro: dict[tuple[str, int], list] = defaultdict(list)
     for c in snap.cascas:
         o = c.origem[0] if c.origem else None
         if o and o.elemento_id in muros and c.trabalho in ("muro_fuste", "muro_base") and o.intervalo is not None:
             por_muro[(o.elemento_id, o.ocorrencia)].append(c)
-    saida, coesao, subpressao, etapas = [], set(), set(), set()
+    saida, coesao, subpressao, etapas, saturados = [], set(), set(), set(), set()
     for (mid, ocorrencia), cascas in sorted(por_muro.items()):
         m = muros[mid]
         ef = mu.empuxo_efetivo(edificio, m, projeto)
@@ -345,12 +347,17 @@ def _cargas_do_aterro(projeto, edificio, snap: ct.AnalysisSnapshot, diag) -> lis
         travado = bool(topo & escravos) and etapa.travado_pela_laje
         repouso = cr.valor_efetivo("muros_empuxo_repouso_travado", projeto.criterios, edificio.norma,
                                    edificio=edificio.id, elemento=mid).valor >= 0.5
-        k, _origem = em.coeficiente(m, ef, travado, repouso)
-        at = em.aterro(m, ef, etapa, z_fundo, k)
-        if float(ef.coesao or 0.0) > 0.0:
+        try:
+            at = em.perfil(projeto, edificio, m, etapa, z_fundo, travado, repouso)
+        except ValueError as exc:
+            diag.append(ct.Diagnostico("erro", "S7-MURO-EMPUXO", f"muro {m.nome}: empuxo sem cálculo ({exc})", mid))
+            continue
+        if float(ef.coesao or 0.0) > 0.0 or any(float(c.coesao) > 0.0 for c in m.camadas):
             coesao.add(m.nome)
-        if at.y_w is not None or (etapa.nivel_agua is not None and float(etapa.nivel_agua) > z_fundo):
+        if at.y_w is not None:
             subpressao.add(m.nome)
+        if not getattr(m, "drenagem_eficaz", True):
+            saturados.add(m.nome)
         if len(m.etapas) > 1:
             etapas.add(m.nome)
         face = float(m.ponta) + float(m.espessura_base)
@@ -361,31 +368,39 @@ def _cargas_do_aterro(projeto, edificio, snap: ct.AnalysisSnapshot, diag) -> lis
                 if not at.no_aterro(a0, a1):
                     continue
                 ys = [z[n] - z_fundo for n in c.nos]
-                pe = tuple(ct.arred(at.pressao(y)) for y in ys)
+                lados = [1 if abs(y - a0) <= abs(y - a1) else -1 for y in ys]
+                pe = tuple(ct.arred(at.pressao(y, lado)) for y, lado in zip(ys, lados))
                 if any(pe):
                     saida.append(ct.CargaSuperficie(ct.id_curto("GS", c.id, em.EMPUXO), em.EMPUXO, c.id, pe,
                                                     (0.0, 0.0, 0.0), (o,)))
-                if at.q > 0.0:
+                pq = tuple(ct.arred(at.pressao_q(y, lado)) for y, lado in zip(ys, lados))
+                if at.q > 0.0 and any(pq):
                     saida.append(ct.CargaSuperficie(ct.id_curto("GS", c.id, em.SOBRECARGA), em.SOBRECARGA, c.id,
-                                                    (ct.arred(at.k * at.q),) * 4, (0.0, 0.0, 0.0), (o,)))
-            elif a0 >= face - 1e-6:                     # talão: a malha corta na face do aterro
-                w = at.peso_sobre_talao()
+                                                    pq, (0.0, 0.0, 0.0), (o,)))
+            elif a0 >= face - 1e-6 and at.y_s > at.h + 1e-9:   # talão (a malha corta na face), com aterro
+                w = at.peso_sobre_talao((a0 + a1) / 2.0)   # β: linear em x, o centro dá a resultante exata
                 if w > 0.0:
                     saida.append(ct.CargaSuperficie(ct.id_curto("GS", c.id, em.PESO_ATERRO), em.PESO_ATERRO, c.id,
                                                     (0.0,) * 4, (0.0, 0.0, -ct.arred(w)), (o,)))
-                if at.q > 0.0 and at.y_s > at.h:
+                if at.q > 0.0:
                     saida.append(ct.CargaSuperficie(ct.id_curto("GS", c.id, em.SOBRECARGA), em.SOBRECARGA, c.id,
                                                     (0.0,) * 4, (0.0, 0.0, -ct.arred(at.q)), (o,)))
     for nome in sorted(coesao):
         diag.append(ct.Diagnostico("aviso", "S7-MURO-COESAO", f"muro {nome}: a coesão c' do aterro é desprezada no "
                                    "empuxo do pórtico (hipótese conservadora, S.7c)"))
+    for nome in sorted(saturados):
+        diag.append(ct.Diagnostico("aviso", "S7-MURO-SATURADO", f"muro {nome}: sem drenagem eficaz, o aterro satura "
+                                   "até a superfície no pórtico, com empuxo d'água (D-279: a drenagem eficaz é o padrão do "
+                                   "escritório; marque \"Drenagem eficaz\" no muro para valer o NA informado)"))
     for nome in sorted(subpressao):
         diag.append(ct.Diagnostico("aviso", "S7-MURO-SUBPRESSAO", f"muro {nome}: com nível d'água, a subpressão sob "
                                    "a base não entra no pórtico (fica para a estabilidade do S.7f); o aterro sobre o "
                                    "talão pesa com γsat abaixo do NA"))
     for nome in sorted(etapas):
-        diag.append(ct.Diagnostico("aviso", "S7-MURO-ETAPAS", f"muro {nome}: o pórtico calcula só a obra pronta "
-                                   "(última etapa); as etapas construtivas entram no S.7g"))
+        diag.append(ct.Diagnostico("aviso", "S7-MURO-ETAPAS", f"muro {nome}: o pórtico calcula a obra pronta "
+                                   "(última etapa); cada etapa anterior vai para um modelo próprio do muro, em balanço "
+                                   "ou com o topo preso pela laje (S.7g, `etapas_muro`, hipótese D-361), e o "
+                                   "dimensionamento usa a envoltória das etapas"))
     return saida
 
 
@@ -462,6 +477,18 @@ def _totais(s: som.Somatorio) -> dict[tuple[str, str], float]:
 def _partes_por_intervalo(barras) -> list[tuple[str, float]]:
     """(barra, fração do total): pelo trecho do eixo físico (viga) ou da altura (pilar) que a barra cobre."""
     medidas = [(b.id, b.origem[0].intervalo[1] - b.origem[0].intervalo[0]) for b in barras
+               if b.origem[0].intervalo is not None]
+    total = sum(m for _b, m in medidas)
+    return [(b, m / total) for b, m in sorted(medidas)] if total > 0 else []
+
+
+def _partes_do_pilar(snap, barras) -> list[tuple[str, float]]:
+    """Como `_partes_por_intervalo`; no pilar discretizado (U.11d), as barras das lâminas de um mesmo trecho dividem o
+    peso pela área de cada uma (o peso fica no centro de cada lâmina e a resultante no centroide da seção)."""
+    if not any(o.motivo.startswith("lamina:") for b in barras for o in b.origem):
+        return _partes_por_intervalo(barras)
+    area = {s.id: s.area for s in snap.secoes}
+    medidas = [(b.id, (b.origem[0].intervalo[1] - b.origem[0].intervalo[0]) * area[b.secao_id]) for b in barras
                if b.origem[0].intervalo is not None]
     total = sum(m for _b, m in medidas)
     return [(b, m / total) for b, m in sorted(medidas)] if total > 0 else []

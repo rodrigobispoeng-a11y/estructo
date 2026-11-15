@@ -16,6 +16,7 @@ from estructo.desenho.montagem import chave_natural
 PASTA_DO_TIPO = {
     "armadura_viga": "vigas", "armadura_laje": "lajes", "puncao": "lajes",
     "armadura_pilar": "pilares", "armadura_fundacao": "fundacoes", "armadura_muro": "contencoes",
+    "armadura_escada": "escadas",
     "detalhe_tipico": "desenhos", "planta_formas": "desenhos", "prancha": "desenhos",
 }
 PASTAS_DO_EDIFICIO = ("pilares", "fundacoes", "contencoes")      # o resto é pasta do pavimento
@@ -30,6 +31,7 @@ class Detalhe:
     pavimento: str          # nome do pavimento ("" no edifício)
     em_folha: bool          # já tem vista em alguma folha
     verificacao: str = "Gerada"     # P.7j: o estado do ciclo de verificação do documento
+    desatualizado: bool = False     # P.15a: editado ou verificado que o cálculo refeito daria diferente
 
 
 def pasta_do_documento(doc, pavimentos_ids=()) -> tuple[str, str]:
@@ -55,7 +57,7 @@ def detalhes_da_pasta(edificio, pasta: str, pavimento_id: str = "") -> list[Deta
             continue
         tipo = TIPOS_DOCUMENTO.get(d.tipo, ("", d.tipo))[1]
         saida.append(Detalhe(d.id, d.nome or "(sem nome)", f"{tipo} • 1:{d.escala}", nomes.get(d.pavimento_id, ""),
-                             d.id in com_vista, d.verificacao))
+                             d.id in com_vista, d.verificacao, d.desatualizado))
     return sorted(saida, key=lambda x: (chave_natural(x.nome), x.documento_id))
 
 
@@ -82,7 +84,7 @@ def detalhes_para_puxar(edificio, pavimento_id=TODOS, pasta=TODOS, so_livres: bo
         tipo = TIPOS_DOCUMENTO.get(d.tipo, ("", d.tipo))[1]
         saida.append((ordem_pav.get(pav, len(ordem_pav)), categoria, chave_natural(d.nome), d.id,
                       Detalhe(d.id, d.nome or "(sem nome)", f"{tipo} • 1:{d.escala}", nomes.get(pav, ""),
-                              d.id in com_vista, d.verificacao)))
+                              d.id in com_vista, d.verificacao, d.desatualizado)))
     saida.sort(key=lambda x: x[:4])
     return [x[-1] for x in saida]
 

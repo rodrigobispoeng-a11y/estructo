@@ -703,6 +703,11 @@ AJUDA_EMPUXO_MURO = ("Solo do aterro e sobrecarga deste muro. <b>Vazio</b> = o v
 AJUDA_FUNDACAO_MURO = ("Solo de fundação, para a estabilidade do muro (P.6c8): <b>σadm</b> do solo sob a base e o "
                        "<b>φ'</b> do solo de fundação, com o atrito na base tg(2/3·φ') (Das, cap. 8, como o MuroCalc). "
                        "Sem padrão no edifício: vazio = a informar, e o dimensionamento recusa o muro.")
+AJUDA_ATERRO_MURO = ("Para a estabilidade e o dimensionamento do muro (P.6c8, motor do MuroCalc): <b>β</b> do "
+                     "terrapleno (0 = horizontal; até o φ' do aterro); <b>solo à frente</b>, do fundo da base, com os "
+                     "parâmetros do aterro; <b>passivo</b> desse solo no deslizamento (reduzido por 2,0); "
+                     "<b>drenagem eficaz</b> (padrão Sim, D-279): sem ela o aterro é calculado saturado; "
+                     "<b>camadas</b> do aterro, de cima para baixo (vazio = homogêneo).")
 METODO_DO_EDIFICIO = ""      # o "Do edifício" da escolha do método (None no domínio)
 # P.6c7b: etapas construtivas (D-193 item 5); a tabela abre no botão "Etapas…" (estructo_ui/janelas/etapas_muro.py)
 AJUDA_ETAPAS_MURO = ("Etapas da obra deste muro. Por padrão a laje trava o topo; marque a etapa em que ela ainda não "
@@ -710,6 +715,8 @@ AJUDA_ETAPAS_MURO = ("Etapas da obra deste muro. Por padrão a laje trava o topo
                      "usa a envoltória (D-193). Sem etapas, vale uma etapa única, travada.")
 ACAO_ETAPAS_MURO = "etapas_muro"
 BOTOES_ETAPAS_MURO = ((ACAO_ETAPAS_MURO, "", "Etapas…"),)   # ícone vazio: o botão mostra o texto
+ACAO_CAMADAS_MURO = "camadas_muro"                               # P.6c8c2: a tabela abre em janelas/camadas_muro.py
+BOTOES_CAMADAS_MURO = ((ACAO_CAMADAS_MURO, "", "Camadas…"),)
 _ANGULO_MAXIMO = math.radians(49.9)   # φ' < 50°, a faixa do domínio (`empuxo.PHI_MAXIMO`, a do MuroCalc)
 
 
@@ -765,6 +772,16 @@ DESCRICAO_MURO = DescricaoObjeto("Muro", "muro_arrimo", (
                   grupo="Solo de fundação", ajuda=AJUDA_FUNDACAO_MURO),
     _sobreposicao("atrito_base", "φ' do solo de fundação (atrito na base)", "angulo", casas=1, maximo=_ANGULO_MAXIMO,
                   grupo="Solo de fundação", ajuda=AJUDA_FUNDACAO_MURO),
+    Propriedade("inclinacao_aterro", "β (inclinação do aterro)", "Aterro, frente e drenagem", NUMERO, grandeza="angulo",
+                minimo=0.0, maximo=_ANGULO_MAXIMO, casas=1, ajuda=AJUDA_ATERRO_MURO),
+    Propriedade("solo_frente", "Solo à frente (altura do fundo da base)", "Aterro, frente e drenagem", NUMERO,
+                grandeza="comprimento", minimo=0.0, casas=2, ajuda=AJUDA_ATERRO_MURO),
+    Propriedade("passivo", "Passivo do solo à frente", "Aterro, frente e drenagem", ESCOLHA, opcoes=SIM_NAO,
+                ajuda=AJUDA_ATERRO_MURO),
+    Propriedade("drenagem_eficaz", "Drenagem eficaz (dreno, barbacãs)", "Aterro, frente e drenagem", ESCOLHA,
+                opcoes=SIM_NAO, ajuda=AJUDA_ATERRO_MURO),
+    Propriedade("camadas", "Camadas do aterro", "Aterro, frente e drenagem", CALCULADO,
+                calcular=lambda o: o.get("resumo_camadas"), ajuda=AJUDA_ATERRO_MURO, botoes=BOTOES_CAMADAS_MURO),
     Propriedade("etapas", "Etapas", "Etapas construtivas", CALCULADO, calcular=lambda o: o.get("resumo_etapas"),
                 ajuda=AJUDA_ETAPAS_MURO, botoes=BOTOES_ETAPAS_MURO),
     Propriedade("area", "Área da seção", "Quantidades", CALCULADO, calcular=lambda o: o.get("area")),
@@ -772,7 +789,7 @@ DESCRICAO_MURO = DescricaoObjeto("Muro", "muro_arrimo", (
     Propriedade("volume", "Volume de concreto", "Quantidades", CALCULADO, calcular=lambda o: o.get("volume")),
 ))
 
-CALCULADOS_MURO = ("talao", "area", "comprimento", "volume", "resumo_etapas")
+CALCULADOS_MURO = ("talao", "area", "comprimento", "volume", "resumo_etapas", "resumo_camadas")
 
 
 def resumo_etapas(etapas) -> str:
@@ -825,6 +842,9 @@ class AtributosMuro(_ComNiveis):
             return "—"
         if chave == "resumo_etapas":
             return resumo_etapas(m.etapas)                              # P.6c7b
+        if chave == "resumo_camadas":                                   # P.6c8c2
+            n = len(m.camadas)
+            return "Homogêneo" if not n else f"{n} camada{'s' if n > 1 else ''}"
         if chave == "metodo" and m.metodo is None:
             return METODO_DO_EDIFICIO                                   # P.6c7: a opção "Do edifício"
         return getattr(m, chave, padrao)

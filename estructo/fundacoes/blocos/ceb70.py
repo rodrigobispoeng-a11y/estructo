@@ -25,9 +25,20 @@ S2, força cortante (itens 6.1 a 6.3.2), em cada direção e lado:
 - T2 = Σ Ri das estacas além de S2, menos o peso próprio da parte além de S2 (6.1, componente normal da resultante);
 - b2 = b + d (b = dimensão do pilar paralela à seção), limitada à largura do bloco na seção; h2 = min(d, 1,5·d1),
   d1 = distância de S2 ao eixo da estaca mais afastada (6.2.1);
-- limite Tm = k/γc·(1 − c2/(5·d))·b2·h2·√fck (6.3.2): o fator k e as unidades da tradução são ambíguos (25, 0,25 ou
-  0,12; kgf/cm² ou MPa): D-248. Até a resposta, o limite NÃO é calculado e a S2 sai com a demanda e a geometria,
-  marcada como pendente. Não se aplica a blocos sobre duas estacas (6.4, último parágrafo).
+- limite (6.3.2) Tm = 0,25/γc·(1 − c/(5·d))·b2·h2·√fck, fck em MPa, b2 e h2 em m, Tm em MN (× 1000 para kN);
+  γc = 1,5, o γb do próprio CEB-FIP 1970 (a NBR 6118:2023, 12.4.1, usa 1,4; 1,5 dá limite menor). Hipótese da
+  D-248, a mais conservadora das leituras encontradas: o tradutor do apêndice (Macedo, 2022, dissertação, eq. 6.25, p. 62) escreve o fator como 0,25 com resistência em MPa e resultado
+  em MN, mas sob a raiz põe fcd (= fck/γc); aqui o γc fica fora da raiz, como no texto do CEB (25/γb·√R'bk), o que dá
+  limite menor. c é a distância da FACE do pilar ao eixo da estaca mais afastada (o texto mede da S2; da face é maior
+  e reduz o fator) e d a altura útil. Fator 1 − c/(5·d) ≥ 0. Não se aplica a blocos sobre duas estacas (6.4, último
+  parágrafo).
+- cortante local junto à estaca (6.4): seção a h1/2 da face da estaca, b2' = h1 + φ da estaca, h2' = h1 = d (altura
+  útil, bloco de altura constante). Hipótese conservadora (D-248, pergunta 3; a tradução não dá a direção da seção):
+  b2' centrada na estaca e cortada pela borda mais próxima do bloco, b2' = (h1 + φ)/2 + min((h1 + φ)/2, e), com e a
+  menor distância do eixo da estaca à borda; R da estaca ≤ Rm = 0,12/γb·b2'·h2'·√fck, nas mesmas unidades e com o mesmo γb = 1,5
+  fora da raiz do Tm (a leitura que o Eng. Rodrigo confirmou para o Tm em 15/11/2026, estendida ao Rm pela mesma
+  forma da expressão). Verificado em todas as estacas
+  (o texto cita as de canto como exemplo). Não se aplica a blocos sobre duas estacas.
 
 Um pilar só, estacas verticais. As reações vêm do R2 (bloco rígido) se não forem dadas; Md = momento já de cálculo
 (a combinação ELU vem pronta).
@@ -46,6 +57,13 @@ LIMITE_D = 1.5              # itens 3.1 e 6.2.1: altura útil ≤ 1,5·c
 TRANSVERSAL = 0.2           # item 3.2: 1/5
 ALONGADO = 1.5              # item 6.2.2: c > 1,5·b'
 CAMPO_MIN, CAMPO_MAX = 0.5, 2.0     # item 1, figs. 1 e 2: ht/2 ≤ c ≤ 2·ht
+FATOR_TM = 0.25             # item 6.3.2, com fck em MPa e Tm em MN (hipótese da D-248)
+FATOR_RM = 0.12             # item 6.4, mesmas unidades
+GAMA_C = 1.5                # γb do CEB-FIP 1970 (hipótese conservadora da D-248; NBR 6118:2023, 12.4.1: 1,4)
+HIPOTESE_TM = ("Tm na leitura da D-248 confirmada em 15/11/2026 (0,25/1,5·√fck em MPa, c da face do pilar); b2 "
+               "limitado ao bloco e o c do bloco alongado ainda são hipóteses (D-248, pergunta 3)")
+HIPOTESE_RM = ("Rm (6.4) na mesma leitura do Tm (0,12/1,5·√fck em MPa), com b2' cortada pela borda mais próxima do "
+               "bloco: hipótese conservadora da D-248, pergunta 3")
 LADOS = (("+x", (1.0, 0.0)), ("−x", (-1.0, 0.0)), ("+y", (0.0, 1.0)), ("−y", (0.0, -1.0)))
 
 
@@ -74,8 +92,36 @@ class SecaoS2:
     b2: float                   # m
     h2: float                   # m
     d1: float                   # S2 → estaca mais afastada (m)
-    limite: float | None = None         # Tm (kN); None enquanto a D-248 não for respondida
-    pendente: str = "limite Tm pendente da D-248 (fator e unidades da tradução do CEB-70)"
+    c: float = 0.0              # face do pilar → eixo da estaca mais afastada (m), usado no fator de Tm
+    limite: float = 0.0         # Tm (kN), hipótese da D-248
+    hipotese: str = HIPOTESE_TM
+
+    @property
+    def taxa(self) -> float:
+        if self.limite > 0:
+            return self.cortante / self.limite
+        return 0.0 if self.cortante <= 1e-9 else float("inf")
+
+    @property
+    def atende(self) -> bool:
+        return self.cortante <= self.limite + 1e-9
+
+
+@dataclass(frozen=True)
+class CortanteLocal:
+    estaca: str
+    reacao: float               # R de cálculo da estaca (kN)
+    b2: float                   # b2' = h1 + φ (m)
+    h2: float                   # h2' = h1 (m)
+    limite: float               # Rm (kN)
+
+    @property
+    def taxa(self) -> float:
+        return self.reacao / self.limite
+
+    @property
+    def atende(self) -> bool:
+        return self.reacao <= self.limite + 1e-9
 
 
 @dataclass(frozen=True)
@@ -89,6 +135,7 @@ class ResultadoCEB70:
     as_x_calc: float
     as_y_calc: float
     avisos: tuple[str, ...] = field(default_factory=tuple)
+    local: tuple[CortanteLocal, ...] = ()         # 6.4, vazio em bloco de duas estacas
 
 
 def _n(v: float, casas: int = 2) -> str:
@@ -124,6 +171,30 @@ def _peso_alem(bloco: Bloco, carga: Carregamento, u, s: float) -> tuple[float, f
     cx, cy = i.centroide
     w = bloco.gama * bloco.altura * i.a * carga.fator_peso_proprio
     return w, w * (u[0] * cx + u[1] * cy - s)
+
+
+def limite_tm(b2: float, h2: float, c: float, d: float, fck: float, gama_c: float = GAMA_C) -> float:
+    """Tm (kN) do item 6.3.2 na leitura da D-248: 0,25/γc·(1 − c/(5·d))·b2·h2·√fck, fck em MPa, medidas em m."""
+    fator = max(0.0, 1.0 - c / (5.0 * d))
+    return 1000.0 * FATOR_TM / gama_c * fator * b2 * h2 * fck ** 0.5
+
+
+def _distancia_borda(poligono, x: float, y: float) -> float:
+    """Menor distância do ponto (x, y) aos lados do polígono (m)."""
+    menor = float("inf")
+    n = len(poligono)
+    for k in range(n):
+        (ax, ay), (bx, by) = poligono[k], poligono[(k + 1) % n]
+        dx, dy = bx - ax, by - ay
+        L2 = dx * dx + dy * dy
+        t = 0.0 if L2 == 0 else min(1.0, max(0.0, ((x - ax) * dx + (y - ay) * dy) / L2))
+        menor = min(menor, ((x - ax - t * dx) ** 2 + (y - ay - t * dy) ** 2) ** 0.5)
+    return menor
+
+
+def limite_rm(b2: float, h2: float, fck: float, gama_c: float = GAMA_C) -> float:
+    """Rm (kN) do item 6.4: 0,12/γb·b2'·h2'·√fck, fck em MPa, medidas em m (leitura da D-248)."""
+    return 1000.0 * FATOR_RM / gama_c * b2 * h2 * fck ** 0.5
 
 
 def _as_flexao(b: float, d: float, d_linha: float, md: float, fck: float, fyk: float) -> tuple[float, list[str]]:
@@ -181,7 +252,7 @@ def calcular(bloco: Bloco, carga: Carregamento, reacoes: ResultadoReacoes | None
         # S2 (itens 6.1 a 6.2.3)
         if len(bloco.estacas) == 2:
             continue
-        perto = any(s + e.diametro / 2 > face + 1e-9 and s - e.diametro / 2 < face + d / 2 - 1e-9
+        perto = any(s + e.extensao(u) > face + 1e-9 and s - e.extensao((-u[0], -u[1])) < face + d / 2 - 1e-9
                     for e, _r, s in sp)
         largura_face = _corda(cont, u, face)
         alongado = c > ALONGADO * largura_face
@@ -197,7 +268,8 @@ def calcular(bloco: Bloco, carga: Carregamento, reacoes: ResultadoReacoes | None
         dd1 = max((s - s2 for _e, _r, s in sp if s > s2 + 1e-9), default=0.0)
         b2 = min(b_pilar + d, _corda(cont, u, s2))
         h2 = min(d, LIMITE_D * dd1) if dd1 > 0 else d
-        s2s.append(SecaoS2(lado, s2, s2 == face, motivo, ids2, t_est - w2, b2, h2, dd1))
+        s2s.append(SecaoS2(lado, s2, s2 == face, motivo, ids2, t_est - w2, b2, h2, dd1, c,
+                           limite_tm(b2, h2, c, d, bloco.fck)))
 
     # campo de aplicação (item 1)
     if max(cs.values()) < CAMPO_MIN * ht - 1e-9:
@@ -212,6 +284,26 @@ def calcular(bloco: Bloco, carga: Carregamento, reacoes: ResultadoReacoes | None
     as_y_calc = max(s.as_calc for s in s1s if s.lado in ("+y", "−y"))
     as_x = max(as_x_calc, TRANSVERSAL * as_y_calc)
     as_y = max(as_y_calc, TRANSVERSAL * as_x_calc)
+    if len(bloco.estacas) > 2 and any(e.secao is not None for e in bloco.estacas):
+        avisos.append("estaca poligonal: no cortante local (6.4) entra a menor largura da seção no lugar de φ "
+                      "(hipótese conservadora da D-251)")
+    local = []
+    if len(bloco.estacas) > 2:
+        for e, r in est:
+            meia = (d + e.largura_minima) / 2                # Q.5d2: φ, ou o lado da estaca poligonal (D-251)
+            b2l = meia + min(meia, _distancia_borda(cont, e.x, e.y))
+            cl = CortanteLocal(e.id, r, b2l, d, limite_rm(b2l, d, bloco.fck))
+            local.append(cl)
+            if not cl.atende:
+                avisos.append(f"Estaca {e.id}: R = {_n(r, 1)} kN > Rm = {_n(cl.limite, 1)} kN (CEB-70, 6.4, cortante "
+                              "local): aumentar a altura do bloco")
+    if local:
+        avisos.append("Cortante local: " + HIPOTESE_RM)
+    for t in s2s:
+        if not t.atende:
+            avisos.append(f"S2 {t.lado}: T2 = {_n(t.cortante, 1)} kN > Tm = {_n(t.limite, 1)} kN (CEB-70, 6.3.2): "
+                          "aumentar a altura do bloco")
     if s2s:
-        avisos.append("S2: limite do cortante pendente da D-248; a demanda T2 está calculada")
-    return ResultadoCEB70(carga.nome, d, tuple(s1s), tuple(s2s), as_x, as_y, as_x_calc, as_y_calc, tuple(avisos))
+        avisos.append("S2: " + HIPOTESE_TM)
+    return ResultadoCEB70(carga.nome, d, tuple(s1s), tuple(s2s), as_x, as_y, as_x_calc, as_y_calc, tuple(avisos),
+                          tuple(local))

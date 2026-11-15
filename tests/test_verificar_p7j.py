@@ -119,7 +119,7 @@ def test_menu_verificar_na_pasta_e_reedicao_pede_confirmacao(janela, monkeypatch
     janela.selecionar_na_arvore(("pasta_edificio", e.id, "fundacoes"))
     item = next(i for i in _itens(janela.itens.lista) if i.text(0).startswith("S1"))
     acoes = dict(janela.itens.acoes_do_item(item))
-    assert set(acoes) == {"Abrir", "Verificar"}
+    assert set(acoes) == {"Abrir", "Verificar", "Memorial detalhado…"}     # + P.9d
     acoes["Verificar"]()
     assert s1.verificacao == vf.VERIFICADA and e.folhas[0].status == em.EMITIDA
     item = next(i for i in _itens(janela.itens.lista) if i.text(0).startswith("S1"))   # a pasta se refaz
@@ -146,6 +146,9 @@ def test_menu_verificar_na_pasta_e_reedicao_pede_confirmacao(janela, monkeypatch
             d = dd.de_dict(dd.para_dict(self.doc))
             d.objetos = list(d.objetos) + [_doc("x", 1.0, 1.0).objetos[0]]
             return d
+
+        def campos_alterados(self):                                     # P.3h
+            return {"objetos": self.documento().objetos}
     monkeypatch.setattr(ed_doc, "JanelaDocumentoProjeto", Falsa)
     janela.abrir_documento_do_projeto(e, s1.id)
     assert len(avisos) == 1 and "já foi verificado" in avisos[0]

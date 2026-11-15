@@ -236,6 +236,23 @@ def _leque(f: sd._Folha, rotulo: str, centro: tuple, ancoras: list, raio: float,
             f.prim(N_COTA, "Círculo", [q], raio=0.15 * t)
 
 
+def empilhar_rotulos(itens: list[dict], minimo: float, piso: float) -> list[dict]:
+    """P.6c5c (desafogar a zona da base): a altura `ylab` de cada rótulo de uma coluna, perto da média das âncoras
+    (`y`), com pelo menos `minimo` entre vizinhos (2,5 alturas de texto; antes 2,0) e nenhum abaixo do `piso` (o fundo
+    da seção: os rótulos da base não descem para a zona das cotas e das fichas). Descendo de cima com o afastamento; o
+    que passar do piso sobe a coluna de baixo para cima. Devolve os itens de cima para baixo."""
+    ordem = sorted(itens, key=lambda i: -i["y"])
+    anterior = None
+    for it in ordem:
+        it["ylab"] = it["y"] if anterior is None else min(it["y"], anterior - minimo)
+        anterior = it["ylab"]
+    abaixo = None
+    for it in reversed(ordem):
+        it["ylab"] = max(it["ylab"], piso if abaixo is None else abaixo + minimo)
+        abaixo = it["ylab"]
+    return ordem
+
+
 def _secao(f: sd._Folha, d: am.MuroDados, det: am.DetalheTrecho) -> None:
     """A seção transversal na origem: concreto, terreno, barras, pontos, rótulos, cotas e níveis."""
     m, t = d.muro, f.t
@@ -254,20 +271,18 @@ def _secao(f: sd._Folha, d: am.MuroDados, det: am.DetalheTrecho) -> None:
                 f.prim(N_BARRA_CORTE, "Círculo", [(x, y)], raio=r)
         else:
             _prim_ferro(f.objetos, _ferro(d, [p], p.perfil), N_BARRA)
-    # rótulos em leque, uma coluna de cada lado: ordenados por y e afastados de 2 alturas de texto, de cima para baixo
+    # rótulos em leque, uma coluna de cada lado: ordenados por y, afastados de 2,5 alturas de texto e acima do piso (P.6c5c)
     colunas = {True: [], False: []}
     for p in det.posicoes:
         anc = _ancora(p)
         colunas[p.papel not in LADO_ESQUERDO].append(dict(
             y=sum(q[1] for q in anc) / len(anc), rotulo=p.rotulo, anc=anc,
             raio=max(p.phi / 2000, 0.13 * t) if p.corrida else 0.0))
-    minimo = 2.0 * TEXTO_MM * f.mm
+    # piso: o pé do texto (meia altura abaixo do centro) no fundo da seção, mais um quarto de altura de folga
+    piso = (-float(m.dente_altura) if m.dente else 0.0) + 0.75 * TEXTO_MM * f.mm
     for direita, itens in colunas.items():
-        anterior = None
         x = B + 6.0 * t if direita else -14.0 * t
-        for it in sorted(itens, key=lambda i: -i["y"]):
-            it["ylab"] = it["y"] if anterior is None else min(it["y"], anterior - minimo)
-            anterior = it["ylab"]
+        for it in empilhar_rotulos(itens, 2.5 * TEXTO_MM * f.mm, piso):
             _leque(f, it["rotulo"], (x, it["ylab"]), it["anc"], it["raio"], direita)
     # cota da distribuição da face livre "28x15 N8 C/15" (MuroCalc): n × s na vertical, à esquerda da face
     for p in det.posicoes:
@@ -455,3 +470,32 @@ def refazer(doc: dd.DocumentoDesenho, d: am.MuroDados, trecho: int = 0, escala: 
     props = (("niveis", copy.deepcopy(doc.niveis), niveis_), ("escala", doc.escala, novo_doc.escala),
              ("aplicacao", copy.deepcopy(doc.aplicacao), novo_doc.aplicacao))
     return cd.DiferencaDocumento(f"Muro {d.muro.nome}", doc.id, criados=criados, apagados=apagados, propriedades=props)
+
+
+# ------------------------------------------------------------------------------------------- reconciliação (P.6c5b)
+
+def diferencas(doc: dd.DocumentoDesenho, d: am.MuroDados) -> list[str]:
+    """P.6c5b: o que mudou entre os dados com que o detalhe foi desenhado (`aplicacao["dados"]`) e os de hoje (`d`,
+    muro + arranjo do cálculo + materiais): "muro", "arranjo" e os campos de material que diferem. Comparação pelo
+    dicionário gravado (o mesmo `para_dict` dos dois lados). Documento que não é de muro: ["documento"]."""
+    app = doc.aplicacao if isinstance(doc.aplicacao, dict) else {}
+    if app.get("tipo") != "muro" or not isinstance(app.get("dados"), dict):
+        return ["documento"]
+    import json
+    # pela forma gravada (JSON: tupla vira lista), para o detalhe lido do arquivo do projeto comparar igual
+    antes, agora = (json.loads(json.dumps(x)) for x in (app["dados"], am.para_dict(d)))
+    return [c for c in ("muro", "arranjo", *am.CAMPOS_DADOS) if antes.get(c) != agora.get(c)]
+
+
+def desatualizado(doc: dd.DocumentoDesenho, d: am.MuroDados) -> bool:
+    """P.6c5b: o detalhe não corresponde mais ao muro ou ao cálculo de hoje (refazer com `refazer` o atualiza)."""
+    return bool(diferencas(doc, d))
+
+
+def documentos_do_muro(edificio, muro_id: str) -> list[dd.DocumentoDesenho]:
+    """P.6c5: os detalhes do muro gravados no edifício (`Edificio.documentos`), na ordem dos trechos."""
+    achados = [doc for doc in getattr(edificio, "documentos", ())
+               if isinstance(doc.aplicacao, dict) and doc.aplicacao.get("tipo") == "muro"
+               and isinstance(doc.aplicacao.get("dados"), dict)
+               and (doc.aplicacao["dados"].get("muro") or {}).get("id") == muro_id]
+    return sorted(achados, key=lambda doc: doc.aplicacao.get("trecho", 0))

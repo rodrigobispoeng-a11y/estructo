@@ -101,7 +101,7 @@ def aplicar(doc: dd.DocumentoDesenho, dif: DiferencaDocumento) -> None:
         setattr(doc, campo, copy.deepcopy(depois))
 
 
-CAMPOS_DOCUMENTO = ("niveis", "nome", "escala", "aplicacao")     # escala e aplicação: P.6a3a
+CAMPOS_DOCUMENTO = ("niveis", "nome", "escala", "aplicacao", "multiplicador")     # escala e aplicação: P.6a3a; multiplicador: P.6g3
 
 
 def reverter(doc: dd.DocumentoDesenho, dif: DiferencaDocumento) -> None:
@@ -167,6 +167,29 @@ def _reflexao(a, b):
     return (lambda q: (ax + c2 * (q[0] - ax) + s2 * (q[1] - ay), ay + s2 * (q[0] - ax) - c2 * (q[1] - ay))), th
 
 
+def _eixo_m(f) -> float:
+    from estructo.desenho import barra as br
+    from estructo.desenho import ferro_desenho as fd
+    return br.comprimento(fd.barra_real(f), "eixo")            # P.3i: na medida real (ampliação da vista)
+
+
+def _conferir_declarado(antes, depois) -> None:
+    """P.6c5c: o C declarado pela aplicação (`Ferro.comprimento_cm`, P.6c4) só vale para o eixo que ela desenhou. Eixo
+    editado à mão com outro comprimento (grip, estender, escalar, editar), outra bitola ou outro pino: o declarado sai
+    (None) e vale o C da convenção do desenho. Mover, girar, espelhar e copiar não mudam o comprimento: ele fica."""
+    if depois.comprimento_cm is None:
+        return
+    outra_barra = (antes.bitola, antes.pino) != (depois.bitola, depois.pino)
+    if getattr(depois, "esquematico", False):
+        # P.3i (D-390): o croqui esquemático não tem a forma real; o C é sempre o da aplicação. Mexer no desenho fica;
+        # outra bitola ou outro pino mudariam o C real, que só a aplicação refaz
+        if outra_barra:
+            raise ComandoRecusado("croqui esquemático: a bitola e o pino mudam nos dados da aplicação")
+        return
+    if outra_barra or abs(_eixo_m(antes) - _eixo_m(depois)) > 1e-6:
+        depois.comprimento_cm = None
+
+
 def _transformar(obj: dd.ObjetoDesenho, primitiva, anotacao, ponto=None) -> None:
     """Aplica a transformação ao conteúdo do objeto. O ferro (P.3d1) anda ponto a ponto por `ponto(q) → q` (eixo e
     pontas da faixa) e é recusado se deixar de ser uma barra válida. A tabela de ferros (P.3g2) leva só a origem: girar,
@@ -180,7 +203,9 @@ def _transformar(obj: dd.ObjetoDesenho, primitiva, anotacao, ponto=None) -> None
         if ponto is None:
             raise ComandoRecusado("esta ação não vale para ferros")
         from estructo.desenho import ferro_desenho as fd
+        antes = copy.deepcopy(obj.ferro)
         fd.transformar(obj.ferro, lambda q: tuple(_limpo(c) for c in ponto(q)))
+        _conferir_declarado(antes, obj.ferro)
         erros = fd.validar_ferro(obj.ferro)
         if erros:
             raise ComandoRecusado("; ".join(erros))
@@ -342,6 +367,7 @@ def mover_vertice(doc: dd.DocumentoDesenho, ident: str, indice: int, ponto) -> D
             raise ComandoRecusado(f"o objeto não tem o vértice {indice}")
         depois = copy.deepcopy(obj)
         fdz.mover_grip(depois.ferro, indice, ponto)
+        _conferir_declarado(obj.ferro, depois.ferro)
         erros = fdz.validar_ferro(depois.ferro)
         if erros:
             raise ComandoRecusado("; ".join(erros))
@@ -392,6 +418,13 @@ def editar_ferro(doc: dd.DocumentoDesenho, ident: str, **campos) -> DiferencaDoc
         depois.ferro.pontos = [tuple(p) for p in depois.ferro.pontos]
     except TypeError:
         raise ComandoRecusado("pontos do ferro devem ser uma lista de (x, y)") from None
+    if "comprimento_cm" not in campos:               # P.6c5c: quem passa o C de propósito decide
+        try:
+            _conferir_declarado(obj.ferro, depois.ferro)
+        except ComandoRecusado:
+            raise
+        except (TypeError, ValueError, IndexError):
+            pass                                     # ferro inválido: a validação abaixo recusa com a mensagem certa
     erros = fd.validar_ferro(depois.ferro)
     if erros:
         raise ComandoRecusado("; ".join(erros))
@@ -475,7 +508,7 @@ def _chave_do_ferro(f) -> tuple:
     trocados) e, no fechado, o que começa em outro vértice são o mesmo ferro: vale a menor das variantes."""
     from estructo.desenho import barra as br
     from estructo.desenho import ferro_desenho as fdz
-    b = fdz.barra_de(f)
+    b = fdz.barra_real(f)                                       # P.3i: forma na medida real (ampliação da vista)
     pts = _sem_colineares(list(b.pontos), b.fechada)
     trechos = [_medida(math.dist(p, q) * 100) for p, q in br._trechos(pts, b.fechada)]
     dobras = [_medida(d) for d in _dobras_com_sinal(pts, b.fechada)]

@@ -73,6 +73,9 @@ TAMANHO_MINIATURA = 72
 ESTADOS = {
     "em_dia": ("✓", "Em dia"),
     "desatualizado": ("⚠", "Desatualizado: dados mudaram depois do processamento"),
+    # P.15a: Detalhar elementos não sobrescreve o detalhe editado ou verificado que o cálculo daria diferente
+    "detalhe_desatualizado": ("⚠", "Desatualizado: o cálculo refeito daria outro desenho; o detalhe editado ou "
+                                   "verificado não foi sobrescrito"),
     "editado": ("✎", "Editado à mão depois do processamento"),
     "sem_calculo": ("○", "Sem processamento"),
     # P.7j (DOC-17, DOC-22): o detalhe verificado (símbolo verde, cadeado na miniatura) e o que mudou depois disso
@@ -80,7 +83,8 @@ ESTADOS = {
     "necessita_verificacao": ("⚠", "Necessita verificação: editado depois de verificado"),
 }
 COR_VERIFICADO = "#2E7D32"
-ESTADO_DO_DETALHE = {"Verificada": "verificado", "Necessita verificação": "necessita_verificacao"}
+ESTADO_DO_DETALHE = {"Verificada": "verificado", "Necessita verificação": "necessita_verificacao",
+                     "Gerada": "em_dia", "Editada": "editado"}    # P.15a: o gerado não é «editado à mão»
 
 # Etapa (e aba do ribbon) que a pasta escolhida traz, como a aba do sistema ativo no TQS
 ETAPA_DA_PASTA = {
@@ -104,7 +108,7 @@ EDITOR_FOLHAS = "Editor de folhas"                              # conteúdo da f
 EDITOR_ARMADURAS = "Editor de armaduras"                        # P.7i: detalhe de armadura do projeto (DOC-16)
 MIME_DETALHE = "application/x-estructo-detalhe"                 # P.7c2: arrastar o detalhe para a folha (id)
 # P.7i (DOC-15): seção da pasta onde entram os detalhes de armadura do projeto
-SECAO_DOS_DETALHES = {"vigas": "Armação de vigas", "lajes": "Armação de lajes", "pilares": "Armação de pilares",
+SECAO_DOS_DETALHES = {"vigas": "Armação de vigas", "lajes": "Armação de lajes", "escadas": "Armação de escadas", "pilares": "Armação de pilares",
                       "fundacoes": "Armação de fundações", "contencoes": "Armação de contenções",
                       "desenhos": "Desenhos de armação", "edificio": "Desenhos"}
 
@@ -233,6 +237,8 @@ def produto_do_detalhe(detalhe, local: str) -> Produto:
     próprio desenho; duplo clique abre o editor de armaduras (DOC-16)."""
     descricao = detalhe.descricao + (" • na folha" if detalhe.em_folha else "")
     estado = ESTADO_DO_DETALHE.get(getattr(detalhe, "verificacao", ""), "editado")
+    if getattr(detalhe, "desatualizado", False):     # P.15a: o cálculo refeito daria outro desenho (não sobrescrito)
+        estado = "detalhe_desatualizado"
     return Produto(detalhe.nome, descricao, Alvo(detalhe.nome, local, EDITOR_ARMADURAS, 6, "documento",
                                                  detalhe.documento_id), estado)
 
@@ -445,6 +451,7 @@ class PainelItens(QWidget):
     itemEscolhido = Signal(object)    # Alvo do produto escolhido
     itemAberto = Signal(object)       # duplo clique: Alvo a abrir no editor
     verificarPedido = Signal(object)  # P.7j: menu do detalhe, Verificar (Alvo)
+    memorialPedido = Signal(list)     # P.9d: menu do detalhe, memorial detalhado dos escolhidos (lista de Alvo)
     pastaEscolhida = Signal(object)   # clique no caminho: dado do nó da árvore
 
     def __init__(self) -> None:
@@ -486,6 +493,8 @@ class PainelItens(QWidget):
         self.lista = _ListaItens()
         self.lista.setObjectName("itensPasta")
         self.lista.setDragEnabled(True)                     # P.7c2: o detalhe vai para a folha
+        # P.9d: Ctrl e Shift escolhem vários detalhes (memorial detalhado dos escolhidos)
+        self.lista.setSelectionMode(QTreeWidget.SelectionMode.ExtendedSelection)
         self.lista.setDragDropMode(QTreeWidget.DragDropMode.DragOnly)
         self.lista.setColumnCount(2)
         self.lista.setHeaderHidden(True)
@@ -517,7 +526,20 @@ class PainelItens(QWidget):
                 acoes.append(("Verificado ✓", None))
             else:
                 acoes.append(("Verificar", lambda: self.verificarPedido.emit(produto.alvo)))
+            acoes.append(("Memorial detalhado…", lambda: self.memorialPedido.emit(self.alvos_escolhidos(item))))
         return acoes
+
+    def alvos_escolhidos(self, item=None) -> list:
+        """P.9d: os detalhes de armadura escolhidos na lista (o do clique entra mesmo fora da seleção)."""
+        itens = list(self.lista.selectedItems())
+        if item is not None and item not in itens:
+            itens.append(item)
+        alvos = []
+        for i in itens:
+            p = i.data(0, Qt.ItemDataRole.UserRole)
+            if isinstance(p, Produto) and p.alvo.editor == EDITOR_ARMADURAS and p.alvo not in alvos:
+                alvos.append(p.alvo)
+        return alvos
 
     def _menu_do_item(self, ponto) -> None:
         acoes = self.acoes_do_item(self.lista.itemAt(ponto))

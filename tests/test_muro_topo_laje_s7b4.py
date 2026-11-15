@@ -31,7 +31,7 @@ L, D, H, H_BASE, T, P0 = 4.0, 4.0, 3.0, 0.4, 0.2, 30.0
 
 def _muro(nome, pontos, dfs=0.0):
     return mu.Muro(nome=nome, pontos=pontos, altura=H, altura_base=H_BASE, largura_base=2.0, ponta=0.3,
-                   espessura_topo=T, espessura_base=T, dfs=dfs, integrado=True, tensao_admissivel=200.0,
+                   espessura_topo=T, espessura_base=T, dfs=dfs, integrado=True, drenagem_eficaz=True, tensao_admissivel=200.0,
                    lado_aterro="Direito")
 
 

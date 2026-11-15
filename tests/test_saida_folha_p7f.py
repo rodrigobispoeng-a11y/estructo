@@ -42,10 +42,12 @@ def test_dxf_da_folha_multiescala(tmp_path):
     fim = i.matrix44().transform(linha.dxf.end)
     assert (fim.x, fim.y) == pytest.approx((75.0, 574.0))
     textos = {t.dxf.text for t in msp.query("TEXT")}
-    assert {"EST-GER-01", "1/1"} <= textos
+    assert {"EST-GER-01", "001"} <= textos                  # P.7m5: a folha «001» no carimbo do escritório
+    # pedido de 15/11/2026 01h38 Cuiabá (referência 004, P.7m3): a folha e o carimbo na camada TEXTARM, cor 50
     camadas = {e.dxf.layer for e in msp}
-    assert {sf.CAMADA_MOLDURA, sf.CAMADA_CARIMBO} <= camadas
-    molduras = [e for e in msp.query("LWPOLYLINE") if e.dxf.layer == sf.CAMADA_MOLDURA]
+    assert "TEXTARM" in camadas and dxf.layers.get("TEXTARM").dxf.color == 50
+    # a borda do papel em TEXTARM e a moldura em INDICACAO (linha vermelha da referência 004)
+    molduras = [e for e in msp.query("LWPOLYLINE") if e.dxf.layer in ("TEXTARM", "INDICACAO")]
     caixas = sorted(tuple(round(v, 6) for v in (min(p[0] for p in e.get_points()), min(p[1] for p in e.get_points()),
                                                  max(p[0] for p in e.get_points()), max(p[1] for p in e.get_points())))
                     for e in molduras)
@@ -106,33 +108,39 @@ def _folha_com_sapata(criterios=None):
     return projeto, ed, folha, doc
 
 
-def test_ferro_na_camada_ferro_cor_160_e_hachura_do_pilar_253():
+def test_ferro_na_camada_ferro_cor_160_e_hachura_do_pilar():
     """Pedidos de 14/11/2026 04h27 UTC: barras na camada FERRO, cor 160 (ACI); hachura do pilar ACI 253 com o
     contorno preto (ACI 7); os textos dos ferros ficam no nível deles. Tudo nos critérios."""
     from estructo.modelo.pranchas import CriteriosPranchas
     projeto, ed, folha, doc = _folha_com_sapata()
-    dxf = sf.dxf_da_folha(projeto, ed, folha)
+    # com as camadas por nível (N2xx); o padrão do escritório (P.7m3) está em test_camadas_escritorio_p7m3
+    por_nivel = CriteriosPranchas(camadas_do_escritorio=False)
+    dxf = sf.dxf_da_folha(projeto, ed, folha, por_nivel)
     assert dxf.layers.get("FERRO").dxf.color == 160
     bloco = list(dxf.blocks.get(dxf.modelspace().query("INSERT")[0].dxf.name))
     no_ferro = [e for e in bloco if e.dxf.layer == "FERRO"]
     assert no_ferro and all(e.dxftype() not in ("TEXT", "MTEXT") for e in no_ferro)
     assert all(e.dxf.get("color", 256) == 256 for e in no_ferro)            # a cor vem da camada
+    # nada de barra fora da FERRO; a linha da faixa fica na camada «<nível> - faixa», preta (pedido de 15/11/2026)
     assert not any(e.dxf.layer.startswith(("N220", "N239", "N224")) and e.dxftype() not in ("TEXT", "MTEXT")
-                   for e in bloco)                                          # nada de barra fora da FERRO
+                   and not e.dxf.layer.endswith(" - faixa") for e in bloco)
+    assert all(e.dxf.color == 7 for e in bloco if e.dxf.layer.endswith(" - faixa"))
     pilar = [e for e in bloco if e.dxf.layer.startswith("N254")]
     hachuras = [e for e in pilar if e.dxftype() == "HATCH"]
-    assert hachuras and all(h.dxf.color == 253 and not h.dxf.hasattr("true_color") for h in hachuras)
+    # pedido de 15/11/2026 01h36 Cuiabá: hachura mais clara, ACI 9 como a camada HACHURA da referência 004 (era 253)
+    assert hachuras and all(h.dxf.color == 9 and not h.dxf.hasattr("true_color") for h in hachuras)
     assert all(e.dxf.color == 7 for e in pilar if e.dxftype() == "LWPOLYLINE")
-    c = CriteriosPranchas(camada_ferro="ARMADURA", cor_ferro=5, cor_hachura_pilar=9)
+    c = CriteriosPranchas(camada_ferro="ARMADURA", cor_ferro=5, cor_hachura_pilar=252, camadas_do_escritorio=False)
     dxf2 = sf.dxf_da_folha(projeto, ed, folha, c)
     assert dxf2.layers.get("ARMADURA").dxf.color == 5
     bloco2 = list(dxf2.blocks.get(dxf2.modelspace().query("INSERT")[0].dxf.name))
     assert any(e.dxf.layer == "ARMADURA" for e in bloco2)
-    assert all(h.dxf.color == 9 for h in bloco2 if h.dxftype() == "HATCH" and h.dxf.layer.startswith("N254"))
+    assert all(h.dxf.color == 252 for h in bloco2 if h.dxftype() == "HATCH" and h.dxf.layer.startswith("N254"))
 
 
 def test_pdf_so_ferro_e_hachura_do_pilar_em_cor(tmp_path):
-    """No PDF o resto sai em preto; as barras em ACI 160 e a hachura do pilar em ACI 253, cores da paleta do ezdxf."""
+    """No PDF o resto sai em preto; as barras em ACI 160 (paleta do ezdxf) e a hachura do pilar no cinza da referência
+    006, RGB (235, 242, 242) (pedido de 15/11/2026 01h36 Cuiabá; antes ACI 253)."""
     from ezdxf.colors import DXF_DEFAULT_COLORS, int2rgb
     projeto, ed, folha, _ = _folha_com_sapata()
     sf.exportar_pdf(projeto, ed, folha, tmp_path / "f.pdf")
@@ -143,8 +151,10 @@ def test_pdf_so_ferro_e_hachura_do_pilar_em_cor(tmp_path):
         return f"{r / 255:.6g} {g / 255:.6g} {b / 255:.6g}".encode()
     cores = set(re.findall(rb"([\d.]+ [\d.]+ [\d.]+) RG", corpo))
     assert any(_mesma(c, rg(160)) for c in cores)
-    assert any(_mesma(c, rg(253)) for c in set(re.findall(rb"([\d.]+ [\d.]+ [\d.]+) rg", corpo)))
-    outras = [c for c in cores if not (_mesma(c, rg(160)) or _mesma(c, rg(253)))]
+    pilar = f"{235 / 255:.6g} {242 / 255:.6g} {242 / 255:.6g}".encode()
+    assert any(_mesma(c, pilar) for c in set(re.findall(rb"([\d.]+ [\d.]+ [\d.]+) rg", corpo)))
+    faixa = f"{169 / 255:.6g} {169 / 255:.6g} {169 / 255:.6g}".encode()     # P.7m5: a faixa do carimbo, cinza
+    outras = [c for c in cores if not (_mesma(c, rg(160)) or _mesma(c, pilar) or _mesma(c, faixa))]
     assert all(_mesma(c, b"0 0 0") for c in outras)
 
 

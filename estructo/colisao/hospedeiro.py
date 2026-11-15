@@ -83,6 +83,8 @@ class Prisma:
     eixo_u: tuple = (1.0, 0.0, 0.0)
     eixo_v: tuple = (0.0, 1.0, 0.0)
     cobrimento: float = 0.025          # m, cobrimento nominal (NBR 6118:2023 7.4.7)
+    papel: str = ""                    # P.4e3b: "" (não declarado) | "pilar" | "viga" | "fundacao"; o nó viga–pilar
+                                       # só procura em pilar (ou não declarado, extrudado na vertical)
 
     def __post_init__(self):
         if len(self.contorno) < 3 or abs(_area2(self.contorno)) < TOL or self.comprimento <= 0:
@@ -191,7 +193,19 @@ class Face:
         return tuple(self.origem[k] + q[0] * self.eu[k] + q[1] * self.ev[k] for k in range(3))
 
     def em_r(self, q) -> bool:
-        return dentro_poligono(q, self.poligono) and not any(dentro_poligono(q, f, borda=False) for f in self.furos)
+        """q no fecho de R (face menos os furos). Na borda de um furo, só se R chega até q: um ponto na borda comum do
+        furo e do polígono (a junta de dois sólidos, P.4e3b) fica coberto pelo vizinho e não é borda de R."""
+        if not dentro_poligono(q, self.poligono) or any(dentro_poligono(q, f, borda=False) for f in self.furos):
+            return False
+        if not any(dentro_poligono(q, f) for f in self.furos):
+            return True
+        eps = 1e-7
+        for k in range(16):
+            a = 2.0 * math.pi * (k + 0.5) / 16
+            v = (q[0] + eps * math.cos(a), q[1] + eps * math.sin(a))
+            if dentro_poligono(v, self.poligono, borda=False) and not any(dentro_poligono(v, f) for f in self.furos):
+                return True
+        return False
 
     def borda(self) -> list[tuple[tuple, tuple]]:
         """Arestas 3D da borda de R: arestas do polígono fora dos furos e arestas dos furos fora dos outros furos."""
@@ -308,5 +322,10 @@ def faces(h: Prisma, vizinhos=()) -> list[Face]:
                 continue
             furo = [f.para_2d(p) for p in corte]
             if abs(_area2(furo)) > 1e-10 and all(abs(_dot(_sub(p, f.origem), n)) < 1e-6 for p in corte):
+                # P.4e3b: o vizinho com uma face coplanar de mesma normal (dois sólidos com o fundo no mesmo plano)
+                # não cobre a face: ela continua externa. Só fura o que o vizinho tem do lado de fora da face.
+                cen = tuple(sum(p[k] for p in corte) / len(corte) for k in range(3))
+                if not g.contem(tuple(cen[k] + 1e-6 * n[k] for k in range(3)), folga=0.0):
+                    continue
                 f.furos.append(furo)
     return lista

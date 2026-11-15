@@ -292,7 +292,7 @@ def test_escala_padrao_e_recusas():
     with pytest.raises(ValueError, match="CA-25"):
         md.documento(d)
     d = _dados()
-    d.arranjo.fuste_livre.diametro = 5.0                         # Ø5 é do muro (NBR 7480) mas não do CA-50 do Estructo
+    d.arranjo.fuste_livre.diametro = 5.0                         # Ø5 fora das bitolas do muro (P.6c5c: a menor é Ø6,3)
     with pytest.raises(ValueError, match="bitola"):
         md.documento(d)
 

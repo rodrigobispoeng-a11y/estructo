@@ -41,19 +41,22 @@ def efeito_grupo(bloco: Bloco, espacamento_min_d: float = ESPACAMENTO_MIN_D,
                  folga_borda: float = FOLGA_BORDA) -> EfeitoGrupo:
     est = bloco.estacas
     pts = [(e.x, e.y) for e in est]
-    d = max(e.diametro for e in est)
+    d = max(2 * e.raio_circunscrito for e in est)   # φ; poligonal: diagonal, hipótese conservadora (D-251, item 7)
     avisos = []
+    if any(e.secao is not None for e in est):
+        avisos.append("estaca poligonal: borda pelo raio circunscrito e espaçamento pela diagonal (hipóteses "
+                      "conservadoras da D-251)")
     for e in est:
-        borda = [(e.x + e.diametro / 2 * math.cos(2 * math.pi * k / 16), e.y + e.diametro / 2 * math.sin(2 * math.pi * k / 16))
-                 for k in range(16)]
+        borda = e.contorno_secao(16)
         nb = len(bloco.contorno)
         dmin = min(distancia_ponto_segmento((e.x, e.y), bloco.contorno[k], bloco.contorno[(k + 1) % nb])
                    for k in range(nb))
         if any(ponto_no_poligono(q, bloco.contorno) == FORA for q in borda):
             avisos.append(f"estaca {e.id}: a seção sai do contorno do bloco")
-        elif dmin < e.diametro / 2 + folga_borda - 1e-9:
-            avisos.append(f"estaca {e.id}: eixo a {dmin:.3f} m da borda, menos que D/2 + {folga_borda:.2f} = "
-                          f"{e.diametro / 2 + folga_borda:.3f} m (D-242)")
+        elif dmin < e.raio_circunscrito + folga_borda - 1e-9:        # poligonal: raio circunscrito (D-251)
+            raio = "D/2" if e.secao is None else "R"
+            avisos.append(f"estaca {e.id}: eixo a {dmin:.3f} m da borda, menos que {raio} + {folga_borda:.2f} = "
+                          f"{e.raio_circunscrito + folga_borda:.3f} m (D-242)")
     n = len(est)
     if n < 2:
         return EfeitoGrupo(n, 0.0, d, 0, 0.0, 1.0, tuple(avisos))

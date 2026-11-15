@@ -6,30 +6,31 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from PySide6.QtCore import QLocale
-from PySide6.QtWidgets import (QCheckBox, QComboBox, QDialog, QDoubleSpinBox, QFileDialog, QFormLayout, QGridLayout,
-                               QGroupBox, QHBoxLayout, QLabel, QLineEdit, QListWidget, QPushButton, QScrollArea,
-                               QSpinBox, QSplitter, QVBoxLayout, QWidget)
+from PySide6.QtCore import QLocale, Qt
+from PySide6.QtWidgets import (QCheckBox, QComboBox, QDialog, QDoubleSpinBox, QFileDialog, QFormLayout, QFrame,
+                               QGridLayout, QHBoxLayout, QLabel, QLineEdit, QListWidget, QPushButton, QScrollArea,
+                               QSpinBox, QSplitter, QTabWidget, QVBoxLayout, QWidget)
 
 from estructo.aplicacoes import sapata as sp
 from estructo.aplicacoes import sapata_desenho as sd
 from estructo.desenho import documento as dd
 from estructo.desenho.ferros import BITOLAS
 from estructo_ui.desenho2d.documento_vista import VistaDocumento
+from estructo_ui.janelas.esquema_sapata import EsquemaSapata
+from estructo_ui.ferramenta_isolada import (
+    BarraContexto, CabecalhoFerramenta, FaixaAviso, FaixaInfo, Rodape, SecaoRecolhivel, aplicar_estilo, cartao)
 
 LOCAL_BR = QLocale(QLocale.Language.Portuguese, QLocale.Country.Brazil)
 ESCALAS = (("Automática", None), ("1:20", 20), ("1:25", 25), ("1:50", 50))
 
 
 COLUNAS_PILAR = ("nome", "bx", "by", "x", "y", "eixo", "phi", "n", "s", "apagar")
+# P.12d3: cada pilar ocupa duas linhas da grade (lados e centro em cima, a faixa embaixo): chave → (linha, coluna)
+POSICAO_PILAR = {"nome": (0, 0), "bx": (0, 1), "by": (0, 2), "x": (0, 3), "y": (0, 4), "apagar": (0, 5),
+                 "rotulo_faixa": (1, 0), "eixo": (1, 1), "phi": (1, 2), "n": (1, 3), "s": (1, 4)}
 
 
-def dados_iniciais() -> sp.SapataDados:
-    """Sapata nova: o caso 2,00 × 3,00 × 0,60 m do SapataCalc (c = 5 cm, ø12,5 nas duas direções, pilar 40 × 40)."""
-    return sp.SapataDados(nome="S1", B=2.0, L=3.0, h=0.6, cobrimento=0.05, aco="50A",
-                          malhas={"inferior_x": sp.Malha(12.5, 23, (3.00 - 0.10 - 0.0125) / 22),
-                                  "inferior_y": sp.Malha(12.5, 15, (2.00 - 0.10 - 0.0125) / 14)},
-                          pilares=[("P1", [(-0.2, -0.2), (0.2, -0.2), (0.2, 0.2), (-0.2, 0.2)])])
+dados_iniciais = sp.dados_iniciais                # P.4a do detalhar: o caso inicial mora no domínio
 
 
 def _spin(nome: str, minimo: float, maximo: float, sufixo: str = " cm", casas: int = 1) -> QDoubleSpinBox:
@@ -40,6 +41,7 @@ def _spin(nome: str, minimo: float, maximo: float, sufixo: str = " cm", casas: i
     s.setDecimals(casas)
     s.setSuffix(sufixo)
     s.setKeyboardTracking(False)               # refaz ao terminar de digitar, não a cada tecla
+    s.setMinimumWidth(64)                      # P.12d3: a grade encolhe com o painel, sem rolagem lateral
     return s
 
 
@@ -59,11 +61,7 @@ class JanelaSapata(QDialog):
         self.vista.setObjectName("vistaSapata")
         self.vista.documentoMudou.connect(self._ao_mudar_documento)
 
-        # --- formulário -------------------------------------------------------------------------------------------
-        painel = QWidget()
-        col = QVBoxLayout(painel)
-        forma = QGroupBox("Forma")
-        f = QFormLayout(forma)
+        # --- formulário (P.12d3: inspector em abas Geometria, Pilares, Armaduras e Desenho, como na proposta) ------
         self.nome = QLineEdit()
         self.nome.setObjectName("nomeSapata")
         self.B = _spin("ladoB", 20.0, 2000.0)
@@ -75,50 +73,123 @@ class JanelaSapata(QDialog):
         self.folga = _spin("folgaPlataforma", 0.0, 200.0)
         self.cobrimento = _spin("cobrimento", 1.0, 20.0)
         self.magro = _spin("magro", 0.0, sd.MAGRO_MAX * 100)
-        f.addRow("Nome", self.nome)
-        f.addRow("B (lado em x)", self.B)
-        f.addRow("L (lado em y)", self.L)
-        f.addRow("h", self.h)
-        f.addRow(self.trapezoidal)
-        f.addRow("h0 (na borda)", self.h0)
-        f.addRow("Folga da plataforma", self.folga)
-        f.addRow("Cobrimento", self.cobrimento)
-        f.addRow("Lastro de concreto magro", self.magro)
-        col.addWidget(forma)
 
-        # P.6a4b: vários pilares, cada um com a faixa transversal opcional (sapata associada)
-        pilares = QGroupBox("Pilares e faixas sob os pilares")
+        # Geometria: forma em dois botões (a caixa "Trapezoidal" continua sendo o dado; os botões só a espelham)
+        aba_geo = QWidget()
+        cg = QVBoxLayout(aba_geo)
+        cg.setContentsMargins(14, 12, 14, 12)
+        cg.setSpacing(10)
+        # grade em duas colunas (B, L, h, h0 à esquerda; cobrimento, magro e folga à direita), como na proposta
+        g = QGridLayout()
+        g.setHorizontalSpacing(12)
+        g.setVerticalSpacing(8)
+        g.addWidget(QLabel("Nome da sapata"), 0, 0)
+        g.addWidget(self.nome, 0, 1, 1, 3)
+        forma = QHBoxLayout()
+        self.botao_retangular = QPushButton("▭  Retangular")
+        self.botao_retangular.setObjectName("formaRetangular")
+        self.botao_trapezoidal = QPushButton("⏢  Trapezoidal")
+        self.botao_trapezoidal.setObjectName("formaTrapezoidal")
+        for b, valor in ((self.botao_retangular, False), (self.botao_trapezoidal, True)):
+            b.setCheckable(True)
+            b.setProperty("papel", "forma")
+            b.setMinimumWidth(140)
+            b.clicked.connect(lambda _c=False, v=valor: self.trapezoidal.setChecked(v))
+            forma.addWidget(b)
+        forma.addStretch(1)
+        self.trapezoidal.hide()
+        g.addWidget(QLabel("Forma"), 1, 0)
+        g.addLayout(forma, 1, 1, 1, 3)
+        self._rotulos_geo: dict = {}
+        for (rotulo, campo, linha, col) in (("B (lado em x)", self.B, 2, 0), ("L (lado em y)", self.L, 3, 0),
+                                            ("h (altura)", self.h, 4, 0), ("h0 (na borda)", self.h0, 5, 0),
+                                            ("Cobrimento", self.cobrimento, 2, 2), ("Concreto magro", self.magro, 3, 2),
+                                            ("Folga da plataforma", self.folga, 5, 2)):
+            r = QLabel(rotulo)
+            self._rotulos_geo[campo] = r
+            g.addWidget(r, linha, col)
+            g.addWidget(campo, linha, col + 1)
+        g.setColumnStretch(1, 1)
+        g.setColumnStretch(3, 1)
+        cg.addLayout(g)
+        cg.addWidget(self.trapezoidal)
+        esquema = QFrame()
+        esquema.setObjectName("cartaoFerramenta")
+        esquema.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, True)
+        ce = QVBoxLayout(esquema)
+        ce.setContentsMargins(12, 8, 12, 8)
+        te = QLabel("Esquema (corte A-A — sem escala)")
+        te.setObjectName("tituloCartao")
+        ce.addWidget(te)
+        self.esquema = EsquemaSapata()
+        ce.addWidget(self.esquema)
+        cg.addWidget(esquema)
+        resumo = QFrame()
+        resumo.setObjectName("cartaoFerramenta")
+        resumo.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, True)
+        rr = QGridLayout(resumo)
+        rr.setContentsMargins(12, 8, 12, 8)
+        t = QLabel("Resumo")
+        t.setObjectName("tituloCartao")
+        rr.addWidget(t, 0, 0, 1, 2)
+        self.resumo_pilares = QLabel()
+        self.resumo_malhas = QLabel()
+        self.resumo_malhas.setWordWrap(True)
+        ir_pilares = QPushButton("› Ir para Pilares")
+        ir_armaduras = QPushButton("› Ir para Armaduras")
+        for k, (rot, botao) in enumerate(((self.resumo_pilares, ir_pilares), (self.resumo_malhas, ir_armaduras)),
+                                         start=1):
+            botao.setProperty("papel", "link")
+            rr.addWidget(rot, k, 0)
+            rr.addWidget(botao, k, 1)
+        ir_pilares.clicked.connect(lambda: self.abas.setCurrentIndex(1))
+        ir_armaduras.clicked.connect(lambda: self.abas.setCurrentIndex(2))
+        cg.addWidget(resumo)
+        self.aviso_fck = FaixaAviso("fck não informado")
+        cg.addWidget(self.aviso_fck)
+        cg.addWidget(FaixaInfo("Informar o fck não executa verificação estrutural."))
+        cg.addStretch(1)
+
+        # Pilares: um cartão por pilar (nome, lados, centro; na linha de baixo a faixa sob o pilar)
+        aba_pil = QWidget()
+        cp = QVBoxLayout(aba_pil)
+        cp.setContentsMargins(14, 12, 14, 12)
+        cp.setSpacing(10)
+        cp.addWidget(FaixaInfo("Coordenadas x e y do centro de cada pilar a partir do centro da sapata (cm). "
+                               "Faixa sob o pilar: armadura transversal opcional (sapata associada)."))
+        pilares = QFrame()
+        pilares.setObjectName("cartaoFerramenta")
+        pilares.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, True)
         self.grade_pilares = QGridLayout(pilares)
-        for k, t in enumerate(("Pilar", "bx", "by", "x", "y", "Faixa ∥", "ø", "Barras", "s", "")):
-            self.grade_pilares.addWidget(QLabel(t), 0, k)
+        self.grade_pilares.setContentsMargins(10, 8, 10, 8)
+        self.grade_pilares.setVerticalSpacing(6)
+        for k, t in enumerate(("Pilar", "bx", "by", "x", "y", "")):
+            r = QLabel(f"<b>{t}</b>")
+            self.grade_pilares.addWidget(r, 0, k)
         self.linhas_pilar: list[dict] = []
-        self.novo_pilar_botao = QPushButton("Novo pilar")
+        self.novo_pilar_botao = QPushButton("+ Novo pilar")
         self.novo_pilar_botao.setObjectName("novoPilar")
         self.novo_pilar_botao.clicked.connect(self.novo_pilar)
-        col.addWidget(pilares)
-        col.addWidget(self.novo_pilar_botao)
+        cp.addWidget(pilares)
+        cp.addWidget(self.novo_pilar_botao, 0, Qt.AlignmentFlag.AlignLeft)
+        cp.addStretch(1)
 
-        mat = QGroupBox("Materiais e desenho")
-        m = QFormLayout(mat)
+        # Armaduras: aço e malhas; o resumo traz só as ativas
         self.aco = QComboBox()
         self.aco.setObjectName("acoSapata")
         for a in BITOLAS:
             self.aco.addItem(f"CA-{a[:2]}", a)
-        self.fck = _spin("fckSapata", 0.0, 100.0, " MPa", 0)
-        self.fck.setSpecialValueText("não informado")
-        self.escala = QComboBox()
-        self.escala.setObjectName("escalaSapata")
-        for rotulo, v in ESCALAS:
-            self.escala.addItem(rotulo, v)
-        m.addRow("Aço", self.aco)
-        m.addRow("fck", self.fck)
-        m.addRow("Escala", self.escala)
-        col.addWidget(mat)
-
-        malhas = QGroupBox("Armadura de flexão (arranjo do dimensionamento)")
-        g = QGridLayout(malhas)
-        for k, t in enumerate(("Malha", "ø (mm)", "Barras", "s")):
-            g.addWidget(QLabel(t), 0, k)
+        aba_arm = QWidget()
+        ca = QVBoxLayout(aba_arm)
+        ca.setContentsMargins(14, 12, 14, 12)
+        ca.setSpacing(10)
+        fa = QFormLayout()
+        fa.addRow("Aço", self.aco)
+        ca.addLayout(fa)
+        malhas = SecaoRecolhivel("Armaduras da sapata")
+        g = QGridLayout()
+        for k, t in enumerate(("Malha", "ø (mm)", "Barras", "s (cm)")):
+            g.addWidget(QLabel(f"<b>{t}</b>"), 0, k)
         self.malhas: dict[str, tuple] = {}
         for i, chave in enumerate(sp.ORDEM_MALHAS, start=1):
             usar = QCheckBox(sp.NOME_MALHA[chave].replace("Malha ", "").replace(", barras paralelas a", " ∥"))
@@ -133,49 +204,132 @@ class JanelaSapata(QDialog):
             for k, w in enumerate((usar, bit, n, s)):
                 g.addWidget(w, i, k)
             self.malhas[chave] = (usar, bit, n, s)
-        col.addWidget(malhas)
+        malhas.layout_conteudo.addLayout(g)
+        ca.addWidget(malhas)
+        res = SecaoRecolhivel("Resumo (armaduras ativas)")
+        self.resumo_armaduras = QLabel()
+        self.resumo_armaduras.setObjectName("resumoArmaduras")
+        self.resumo_armaduras.setTextFormat(Qt.TextFormat.RichText)
+        res.layout_conteudo.addWidget(self.resumo_armaduras)
+        ca.addWidget(res)
+        self.info_armaduras = FaixaInfo("Armaduras informadas — não verificadas nesta janela.")
+        ca.addWidget(self.info_armaduras)
+        ir_faixas = QPushButton("↗ Faixas sob pilares: editar na aba Pilares")
+        ir_faixas.setProperty("papel", "link")
+        ir_faixas.clicked.connect(lambda: self.abas.setCurrentIndex(1))
+        ca.addWidget(ir_faixas, 0, Qt.AlignmentFlag.AlignLeft)
+        ca.addStretch(1)
 
+        # Desenho: materiais indicados, escala e avisos
+        self.fck = _spin("fckSapata", 0.0, 100.0, " MPa", 0)
+        self.fck.setSpecialValueText("não informado")
+        self.escala = QComboBox()
+        self.escala.setObjectName("escalaSapata")
+        for rotulo, v in ESCALAS:
+            self.escala.addItem(rotulo, v)
+        aba_des = QWidget()
+        cd = QVBoxLayout(aba_des)
+        cd.setContentsMargins(14, 12, 14, 12)
+        cd.setSpacing(10)
+        fd = QFormLayout()
+        fd.addRow("fck indicado no desenho", self.fck)
+        cd.addLayout(fd)
+        cd.addWidget(QLabel("<b>Avisos do detalhamento</b>"))
         self.avisos = QListWidget()
         self.avisos.setObjectName("avisosSapata")
-        self.avisos.setMaximumHeight(120)
-        col.addWidget(QLabel("Avisos do detalhamento"))
-        col.addWidget(self.avisos)
-        col.addStretch(1)
-        rolagem = QScrollArea()
-        rolagem.setWidgetResizable(True)
-        rolagem.setWidget(painel)
-        # a grade de pilares inteira sem rolagem lateral (P.6a4b)
-        rolagem.setMinimumWidth(730)
+        cd.addWidget(self.avisos, 1)
+        cd.addWidget(FaixaInfo("A navegação e o zoom da prévia não mudam o que vai para o DXF."))
+
+        self.abas = QTabWidget()
+        self.abas.setObjectName("abasSapata")
+        for w, t in ((aba_geo, "Geometria"), (aba_pil, "Pilares"), (aba_arm, "Armaduras"), (aba_des, "Desenho")):
+            rol = QScrollArea()
+            rol.setWidgetResizable(True)
+            rol.setFrameShape(QScrollArea.Shape.NoFrame)
+            rol.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+            rol.setWidget(w)
+            self.abas.addTab(rol, t)
+
+        # desenho: barra (Enquadrar, escala) + documento + aviso principal
+        barra = BarraContexto()
+        enquadrar = QPushButton("⛶  Enquadrar")
+        enquadrar.setObjectName("enquadrarSapata")
+        enquadrar.clicked.connect(self.vista.enquadrar)
+        barra.adicionar("", enquadrar)
+        barra.fim()
+        barra.adicionar("Escala:", self.escala)
+        self.faixa_avisos = FaixaAviso("")
+        lado_desenho = QWidget()
+        cdes = QVBoxLayout(lado_desenho)
+        cdes.setContentsMargins(0, 0, 0, 0)
+        cdes.setSpacing(8)
+        cdes.addWidget(barra)
+        cdes.addWidget(cartao(self.vista), 1)
+        cdes.addWidget(self.faixa_avisos)
 
         divisor = QSplitter()
-        divisor.addWidget(rolagem)
-        divisor.addWidget(self.vista)
+        divisor.addWidget(self.abas)
+        divisor.addWidget(lado_desenho)
         divisor.setStretchFactor(1, 1)
+        divisor.setSizes([560, 1000])          # ~ 64 % para o desenho, ajustável
+        divisor.setHandleWidth(10)
 
-        botoes = QHBoxLayout()
-        for texto, nome, acao in (("Desfazer", "desfazerSapata", self.vista.desfazer),
-                                  ("Refazer", "refazerSapata", self.vista.refazer),
-                                  ("Abrir…", "abrirSapata", self.abrir),
-                                  ("Salvar", "salvarSapata", self.salvar),
-                                  ("Exportar DXF…", "exportarSapata", self.exportar_dxf),
-                                  *((("Gravar no projeto", "gravarNoProjetoSapata", self.gravar_no_projeto),)
-                                    if gravar_no_projeto is not None else ()),
-                                  ("Fechar", "fecharSapata", self.reject)):
+        rodape = Rodape()
+        self.botoes: dict[str, QPushButton] = {}
+        for texto, nome, acao, dica in (("↶", "desfazerSapata", self.vista.desfazer, "Desfazer"),
+                                        ("↷", "refazerSapata", self.vista.refazer, "Refazer")):
             b = QPushButton(texto)
             b.setObjectName(nome)
+            b.setToolTip(dica)
+            b.setAccessibleName(dica)
             b.clicked.connect(acao)
-            botoes.addWidget(b)
+            rodape.adicionar(b)
+            self.botoes[nome] = b
+        self.estado_documento = QLabel()
+        self.estado_documento.setObjectName("estadoDocumento")
+        self.origem_armadura = QLabel("Armaduras informadas — não verificadas nesta janela.")
+        rodape.adicionar(self.origem_armadura)
+        rodape.adicionar(self.estado_documento, 1)
+        for texto, nome, acao, papel in (("Abrir…", "abrirSapata", self.abrir, ""),
+                                         *((("Gravar no projeto", "gravarNoProjetoSapata", self.gravar_no_projeto,
+                                             ""),) if gravar_no_projeto is not None else ()),
+                                         ("💾  Salvar", "salvarSapata", self.salvar, "principal"),
+                                         ("Exportar DXF…", "exportarSapata", self.exportar_dxf, ""),
+                                         ("✕  Fechar", "fecharSapata", self.reject, "")):
+            b = QPushButton(texto)
+            b.setObjectName(nome)
+            if papel:
+                b.setProperty("papel", papel)
+            b.clicked.connect(acao)
+            rodape.adicionar(b)
+            self.botoes[nome] = b
         self.mensagem = QLabel("")
         self.mensagem.setObjectName("mensagemSapata")
         self.mensagem.setWordWrap(True)
 
+        self.cabecalho = CabecalhoFerramenta("Sapata — desenho e detalhamento")
+        corpo = QWidget()
+        lc = QVBoxLayout(corpo)
+        lc.setContentsMargins(12, 10, 12, 6)
+        lc.setSpacing(8)
+        lc.addWidget(FaixaInfo("Edição do detalhamento · sem dimensionamento nesta janela"))
+        lc.addWidget(divisor, 1)
+        lc.addWidget(self.mensagem)
         raiz = QVBoxLayout(self)
-        raiz.addWidget(divisor, 1)
-        raiz.addWidget(self.mensagem)
-        raiz.addLayout(botoes)
+        raiz.setContentsMargins(0, 0, 0, 0)
+        raiz.setSpacing(0)
+        raiz.addWidget(self.cabecalho)
+        raiz.addWidget(corpo, 1)
+        raiz.addWidget(rodape)
+        self._salvo = caminho is not None
+        aplicar_estilo(self)
 
         self._ligar()
         self._preencher()
+        self._marcar_estado()
+        # enquadra depois do layout dimensionado (P.12d3); depois só pelo botão, sem perder o zoom de trabalho
+        from PySide6.QtCore import QTimer
+        QTimer.singleShot(0, self.vista.canvas, self.vista.enquadrar)   # contexto: não roda se a janela fechou
         self.vista.enquadrar()
 
     # --- formulário ↔ dados -----------------------------------------------------------------------------------------
@@ -194,8 +348,14 @@ class JanelaSapata(QDialog):
             s.valueChanged.connect(self.aplicar)
 
     def _habilitar_trapezoidal(self, ligado: bool) -> None:
+        """h0 e folga só valem na trapezoidal: desabilitados e escondidos fora dela (o valor fica guardado)."""
         self.h0.setEnabled(ligado)
         self.folga.setEnabled(ligado)
+        for campo in (self.h0, self.folga):
+            campo.setVisible(ligado)
+            self._rotulos_geo[campo].setVisible(ligado)
+        self.botao_retangular.setChecked(not ligado)
+        self.botao_trapezoidal.setChecked(ligado)
 
     def _bitolas(self, combo: QComboBox, atual: float) -> None:
         """Refaz a lista de bitolas do aço sem disparar o campo (quem chama aplica depois)."""
@@ -272,14 +432,21 @@ class JanelaSapata(QDialog):
         n.setRange(1, 999)
         n.setKeyboardTracking(False)
         sp_ = _spin(f"faixaEspacamento{k}", 2.0, 100.0, "", 3)
+        for w in (nome, eixo, phi, n):
+            w.setMinimumWidth(56)
         apagar = QPushButton("×")
         apagar.setObjectName(f"apagarPilar{k}")
         apagar.setToolTip("Apagar o pilar")
-        apagar.setMaximumWidth(32)
-        campos.update(eixo=eixo, phi=phi, n=n, s=sp_, apagar=apagar, contorno=None)
-        linha = len(self.linhas_pilar) + 1
-        for c, chave in enumerate(COLUNAS_PILAR):
-            self.grade_pilares.addWidget(campos[chave], linha, c)
+        apagar.setFixedWidth(30)
+        apagar.setStyleSheet("padding: 0px; font-weight: 700;")
+        rotulo = QLabel("Faixa ∥ · ø · barras · s")
+        rotulo.setObjectName("textoSecundario")
+        eixo.setToolTip("Faixa sob o pilar: direção das barras (sem, x ou y)")
+        phi.setToolTip("Bitola da faixa (mm)")
+        n.setToolTip("Quantidade de barras da faixa")
+        sp_.setToolTip("Espaçamento da faixa (cm)")
+        campos.update(eixo=eixo, phi=phi, n=n, s=sp_, apagar=apagar, contorno=None, rotulo_faixa=rotulo)
+        self._posicionar(campos, len(self.linhas_pilar))
         nome.editingFinished.connect(self.aplicar)
         for chave in ("bx", "by", "x", "y", "s"):
             campos[chave].valueChanged.connect(self.aplicar)
@@ -290,17 +457,21 @@ class JanelaSapata(QDialog):
         self.linhas_pilar.append(campos)
         return campos
 
+    def _posicionar(self, campos: dict, k: int) -> None:
+        """Põe os campos do k-ésimo pilar (0 = primeiro) nas duas linhas dele na grade."""
+        for chave, (dl, c) in POSICAO_PILAR.items():
+            self.grade_pilares.removeWidget(campos[chave])
+            self.grade_pilares.addWidget(campos[chave], 1 + 2 * k + dl, c)
+
     def _remover_linha(self, linha: dict) -> None:
-        """Tira a linha da grade; as de baixo sobem uma casa."""
+        """Tira o pilar da grade; os de baixo sobem."""
         k = self.linhas_pilar.index(linha)
-        for chave in COLUNAS_PILAR:
+        for chave in POSICAO_PILAR:
             self.grade_pilares.removeWidget(linha[chave])
             linha[chave].deleteLater()
         self.linhas_pilar.pop(k)
-        for i, l in enumerate(self.linhas_pilar[k:], start=k + 1):
-            for c, chave in enumerate(COLUNAS_PILAR):
-                self.grade_pilares.removeWidget(l[chave])
-                self.grade_pilares.addWidget(l[chave], i, c)
+        for i, l in enumerate(self.linhas_pilar[k:], start=k):
+            self._posicionar(l, i)
 
     def _preencher_pilares(self, d: sp.SapataDados) -> None:
         """A grade com os pilares de `d`: reaproveita as linhas que existem (o campo em edição não some), cria ou
@@ -399,7 +570,8 @@ class JanelaSapata(QDialog):
                               pilares=[(nome, contorno) for nome, contorno, _f in self._pilares()],
                               faixas={nome: f for nome, _c, f in self._pilares() if f is not None},
                               folga=self.folga.value() / 100 if trap else None,
-                              estribos=self._gravado().estribos if self._gravado() else None)
+                              estribos=self._gravado().estribos if self._gravado() else None,
+                              compativel_sapatacalc=bool(self._gravado() and self._gravado().compativel_sapatacalc))
 
     def aplicar(self, *_args) -> bool:
         """Refaz o documento com os dados dos campos (comando com desfazer). Igual ao que já está: nada muda."""
@@ -429,13 +601,58 @@ class JanelaSapata(QDialog):
     def _mostrar_avisos(self, d: sp.SapataDados) -> None:
         self.avisos.clear()
         try:
-            self.avisos.addItems(sp.detalhar(d).avisos)
+            avisos = list(sp.detalhar(d).avisos)
         except ValueError as erro:
-            self.avisos.addItem(str(erro))
+            avisos = [str(erro)]
+        self.avisos.addItems(avisos)
+        # P.12d3: o primeiro aviso fica sob o desenho; todos na aba Desenho
+        self.faixa_avisos.texto.setText(avisos[0] + (f"  (+{len(avisos) - 1} na aba Desenho)" if len(avisos) > 1
+                                                     else "") if avisos else "")
+        self.faixa_avisos.setVisible(bool(avisos))
+        self.aviso_fck.setVisible(not d.fck)
+        self._mostrar_resumo(d)
+
+    def definir_origem_armadura(self, texto: str) -> None:
+        """Quem abre a janela diz de onde veio a malha (ex.: a calculadora, com a malha inferior do cálculo)."""
+        self.origem_armadura.setText(texto)
+        self.info_armaduras.texto.setText(texto)
+
+    def _mostrar_resumo(self, d: sp.SapataDados) -> None:
+        """Resumos da Geometria e da Armaduras: só as malhas ativas (desmarcada não entra)."""
+        self.resumo_pilares.setText(f"▯  Pilares: {len(d.pilares)}")
+        ativas = [k for k in sp.ORDEM_MALHAS if k in d.malhas]
+        partes = []
+        for face, plural in (("inferior", "inferiores"), ("superior", "superiores")):
+            eixos = [k.split("_")[1].upper() for k in ativas if k.startswith(face)]
+            if eixos:
+                partes.append(f"{plural if len(eixos) > 1 else face}: {' e '.join(eixos)}")
+        self.resumo_malhas.setText(("▦  Malhas " if len(ativas) > 1 else "▦  Malha ") +
+                                   ("; ".join(partes) if partes else "— nenhuma ativa"))
+        bx = None
+        if d.pilares:
+            xs = [x for x, _y in d.pilares[0][1]]
+            bx = (max(xs) - min(xs)) * 100
+        self.esquema.mostrar(d.B * 100, d.h * 100, self.magro.value(), bx,
+                             d.h0 * 100 if d.h0 is not None else None,
+                             d.folga * 100 if d.folga is not None else None)
+        linhas = []
+        for k in ativas:
+            m = d.malhas[k]
+            nome = sp.NOME_MALHA[k].replace("Malha ", "")
+            linhas.append(f"▦ <b>{nome}</b>: ø {m.phi:g} mm — {m.n} barras — s = "
+                          f"{m.s * 100:.3f} cm".replace(".", ","))
+        self.resumo_armaduras.setText("<br>".join(linhas) or "Nenhuma malha ativa.")
+        self.cabecalho.titulo.setText(f"Estructo / Sapata {d.nome} — desenho e detalhamento")
+
+    def _marcar_estado(self) -> None:
+        self.estado_documento.setText("Prévia atualizada automaticamente · " +
+                                      ("documento salvo" if self._salvo else "alterações não salvas"))
 
     def _ao_mudar_documento(self) -> None:
         """Desfazer e refazer trazem os dados de antes: os campos acompanham (o comando dos próprios campos não refaz a
         grade, para não tirar o campo em edição)."""
+        self._salvo = False
+        self._marcar_estado()
         if self._carregando or self._aplicando:
             return
         self._preencher()
@@ -473,6 +690,8 @@ class JanelaSapata(QDialog):
             self.mensagem.setText(f"Não foi possível salvar: {erro}")
             return False
         self.caminho = Path(caminho)
+        self._salvo = True
+        self._marcar_estado()
         self.mensagem.setText(f"Sapata gravada em {caminho}")
         return True
 
@@ -500,6 +719,8 @@ class JanelaSapata(QDialog):
             self.mensagem.setText(f"Não foi possível abrir: {erro}")
             return False
         self.caminho = Path(caminho)
+        self._salvo = True
+        self._marcar_estado()
         self.vista.enquadrar()
         self.mensagem.setText(f"Sapata aberta de {caminho}")
         return True

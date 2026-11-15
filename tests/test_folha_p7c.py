@@ -82,7 +82,8 @@ def test_desenha_carimbo_reservas_e_documento(aba):
     from PySide6.QtWidgets import QGraphicsSimpleTextItem
     aba.inserir_documento()
     textos = {i.text() for i in aba.vista.cena.items() if isinstance(i, QGraphicsSimpleTextItem)}
-    assert {"EST-GER-01", "1/1", "Notas (reservado)", "S1 1:50"} <= textos
+    # P.7m5: no carimbo do escritório a folha sai como «001» (número da folha com três dígitos, referência 004)
+    assert {"EST-GER-01", "001", "Notas (reservado)", "S1 1:50"} <= textos
     from PySide6.QtWidgets import QGraphicsItemGroup
     grupos = [i for i in aba.vista.cena.items() if isinstance(i, QGraphicsItemGroup)]
     r = grupos[0].sceneBoundingRect()                     # P.7c2: o DXF da vista; a linha de (0, 0) a (2, 1) m a 1:50

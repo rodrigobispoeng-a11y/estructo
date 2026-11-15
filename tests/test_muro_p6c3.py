@@ -46,7 +46,9 @@ def _dados(**k) -> am.MuroDados:
                              distribuicao=mu.BarrasMuro(8.0, 0.15), base_superior=mu.BarrasMuro(12.5, 0.10),
                              base_inferior=mu.BarrasMuro(16.0, 0.15), dente=mu.BarrasMuro(10.0, 0.15),
                              emenda=k.pop("emenda", "Arranque"), altura_corte=k.pop("altura_corte", None))
-    return am.MuroDados(_lint(**k), arranjo=arranjo, fck=20.0, cobrimento_solo=0.03, cobrimento_livre=0.03)
+    compat = k.pop("compativel_murocalc", True)       # P.4e3c2: o oráculo é o detalhe do MuroCalc como ele é
+    return am.MuroDados(_lint(**k), arranjo=arranjo, fck=20.0, cobrimento_solo=0.03, cobrimento_livre=0.03,
+                        compativel_murocalc=compat)
 
 
 def _por_papel(det):

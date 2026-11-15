@@ -435,9 +435,12 @@ def _corte(f: _Folha, arm: sp.ArmacaoSapata, eixo: str, magro: float) -> list:
         hachura_magro(f, -S / 2, -magro, S / 2, 0.0)
 
     phi = {p.chave: p.phi / 1000 for p in arm.posicoes}
-    nivel_z = {("inferior", "x"): c, ("inferior", "y"): c + phi.get("inferior_x", 0.0),
-               ("superior", "x"): h - c, ("superior", "y"): h - c - phi.get("superior_x", 0.0)}
-    z_malha = c + phi.get("inferior_x", 0.0) + phi.get("inferior_y", 0.0) + max(
+    # D-382 (regras adotadas): com estribos, as malhas ficam por dentro deles (um ø do estribo acima de c)
+    novo = not getattr(arm, "compativel_sapatacalc", True)
+    ce = c + (d.estribos.phi / 1000 if (novo and d.estribos is not None) else 0.0)
+    nivel_z = {("inferior", "x"): ce, ("inferior", "y"): ce + phi.get("inferior_x", 0.0),
+               ("superior", "x"): h - ce, ("superior", "y"): h - ce - phi.get("superior_x", 0.0)}
+    z_malha = ce + phi.get("inferior_x", 0.0) + phi.get("inferior_y", 0.0) + max(
         [p.phi / 1000 for p in arm.posicoes if p.pilar is not None] or [0.0])
 
     trechos = [tr for tr in (intervalo_corte(cn, eixo, v) for _, cn in d.pilares) if tr]
@@ -477,7 +480,10 @@ def _corte(f: _Folha, arm: sp.ArmacaoSapata, eixo: str, magro: float) -> list:
             a, b = (pos.centro - pos.reta / 2) / 100, (pos.centro + pos.reta / 2) / 100
             m = d.malhas.get(pos.chave)
             topo = h if m is not None and m.vao is not None else hb        # barra da plataforma: perna pela altura h
-            ponta = topo - c if pos.face == "inferior" else h - c - pos.perna / 100
+            if novo:                                   # D-382: a ponta pela perna (arredondada para baixo)
+                ponta = z + pos.perna / 100 if pos.face == "inferior" else z - pos.perna / 100
+            else:
+                ponta = topo - c if pos.face == "inferior" else h - c - pos.perna / 100
             f.prim(N_BARRA if pos.face == "inferior" else N_BARRA_SUP, "Polilinha",
                    [(a, ponta), (a, z), (b, z), (b, ponta)])
         else:
@@ -601,7 +607,7 @@ def documento(arm: sp.ArmacaoSapata, escala: int | None = None, magro: float = M
 
     # título em cima, à esquerda da planta
     y1 = f.caixa()[3]
-    f.texto(N_TITULO, f"(ESCALA 1:{escala})", (planta[0], y1 + 1.5 * t), alinhar="esquerda")
+    f.texto(N_CORTE, f"(ESCALA 1:{escala})", (planta[0], y1 + 1.5 * t), alinhar="esquerda")    # TEXTARM, como a 004
     f.texto(N_TITULO, d.nome, (planta[0], y1 + 3.3 * t + (NOME_MM - TEXTO_MM) * f.mm / 2), altura_mm=NOME_MM,
             alinhar="esquerda")
     doc.aplicacao = {"tipo": "sapata", "dados": sp.para_dict(d), "magro": magro, "escala": escala_pedida,

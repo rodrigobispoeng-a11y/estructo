@@ -1,0 +1,257 @@
+"""P.7n2: detalhes dos pilares do modelo para a prancha de pilares (formato da 011 do escritório). Sem Qt.
+
+O processamento do edifício-modelo ainda não entrega os esforços dos pilares (o pórtico está bloqueado), então a
+armação é a de PARTIDA, sem esforços, como a dos blocos (P.7n1) e a das escadas (P.6g2): a prancha serve para conferir
+o desenho (U.13c), não as armaduras. Hipóteses da partida (D-353, todas marcadas):
+
+- lances: os do pilar no modelo, de baixo para cima, com o pavimento tipo aberto nas ocorrências («Tipo 1» a
+  «Tipo 6»; `Edificio.instancias`), a seção de cada ocorrência (`pavimento_tipo.ler`, com as exceções dela) e as
+  cotas das ocorrências; o nível de cada lance é o nome da ocorrência na cota do topo (como o `_nivel` do U.13b) e o
+  nível da base do pilar, o da ocorrência onde ele nasce;
+- longitudinais (17.3.5.3): bitola única, a menor de 10, 12,5, 16, 20 e 25 mm (φℓ ≥ 10 mm, 17.3.5.3.1) com
+  As ≥ 0,4 % Ac (o mínimo da 17.3.5.3.1 sem o termo de Nd, que a partida não tem); barras nos cantos e, em cada face,
+  intermediárias até o espaçamento entre eixos ficar ≤ min(2b, 40 cm) (17.3.5.3.2);
+- estribos (18.4.3): φt = o menor de 5, 6,3, 8 e 10 mm com φt ≥ φℓ/4; s = min(20 cm, menor dimensão da seção,
+  12 φℓ no CA-50), em cm inteiros para baixo; aço do estribo como no U.13b (CA-60 no φ5);
+- barras tratadas como TRACIONADAS em todos os lances (traspasse da 9.5.2.2): sem esforços, não dá para garantir
+  barra só comprimida (CONSERVADOR);
+- fck: o dos pilares do edifício (`fck_do_pavimento(..., pilares=True)`, o menor das ocorrências); cobrimento: o do
+  pilar (`dimensionamento.cobrimento_do_pilar`);
+- arranque: embutido na fundação onde o pilar nasce (bloco ou sapata do pavimento de nascimento que lista o pilar),
+  até a altura dela menos o cobrimento dela (`modelo.blocos.cobrimento_do_bloco`), com o gancho de 20 cm no pé (D-311);
+  pilar sem fundação embaixo fica sem arranque;
+- prolongamento acima do último nível = ℓb,nec da barra do último lance (9.4.2.5, As,calc/As,ef = 1, boa aderência),
+  de 5 em 5 cm para cima: a ancoragem do topo fica coberta enquanto a D-309 não diz o critério do escritório;
+- grampos (18.2.4) pela armação do pilar (U.13e1), com o arranjo (nx, ny) de cada lance.
+
+Com o dimensionamento do modelo (`documentos(..., resultados, esforcos)`), lances, arranjos e estribos vêm do U.13b
+(`pilares.armacao_modelo`) e só o embutimento e o prolongamento ficam os da partida; o pilar que o U.13b não cobre sai
+com a partida e um aviso. Ficam de fora, com aviso, os pilares que a armação recusa (`armacao.ArmacaoNaoCoberta`: seção
+que aumenta numa direção e diminui na outra, forma em L, em U ou outra; U.13e3). Pilares iguais saem num detalhe só, como os blocos («P1=P3», tabela «(X2)»): mesmos
+lances (níveis, cotas, seção), mesmo arranjo e as mesmas posições.
+"""
+from __future__ import annotations
+
+import math
+
+from estructo.aplicacoes.indicacoes import marcar_multiplicador
+from estructo.desenho.montagem import chave_natural
+from estructo.pilares.armacao import TRASPASSE_CONSTANTE, ArmacaoNaoCoberta, LanceArmacao, armar_pilar
+
+BITOLAS_LONGITUDINAIS = (10.0, 12.5, 16.0, 20.0, 25.0)      # mm (NBR 7480; φℓ ≥ 10 mm, 17.3.5.3.1)
+BITOLAS_ESTRIBO = (5.0, 6.3, 8.0, 10.0)                     # mm (NBR 7480)
+TAXA_MINIMA = 0.004                                          # 17.3.5.3.1: As,min ≥ 0,4 % Ac
+ESPACAMENTO_MAXIMO = 0.40                                    # m, 17.3.5.3.2 (e ≤ 2b)
+S_ESTRIBO_MAXIMO = 0.20                                      # m, 18.4.3
+N_PHI_ESTRIBO_CA50 = 12                                      # 18.4.3: s ≤ 12 φℓ no CA-50
+PASSO_CM = 5
+TOL = 1e-6
+
+
+def _area(n: int, phi_mm: float) -> float:
+    return n * math.pi * (phi_mm / 1000.0) ** 2 / 4.0
+
+
+def estribo_minimo(phi_l_mm: float) -> float:
+    """18.4.3: o menor φt comercial com φt ≥ 5 mm e φt ≥ φℓ/4."""
+    return next(p for p in BITOLAS_ESTRIBO if p >= phi_l_mm / 4.0 - TOL)
+
+
+def barras_por_face(lado: float, menor_lado: float, cobrimento: float, phi_t_mm: float, phi_l_mm: float) -> int:
+    """Barras numa face de comprimento `lado` (cantos incluídos) para o espaçamento entre eixos ≤ min(2b, 40 cm)
+    (17.3.5.3.2), com os eixos das barras de canto a c + φt + φℓ/2 das faces."""
+    d = cobrimento + (phi_t_mm + phi_l_mm / 2.0) / 1000.0
+    emax = min(2.0 * menor_lado, ESPACAMENTO_MAXIMO)
+    return math.ceil((lado - 2.0 * d) / emax - 1e-9) + 1
+
+
+def arranjo_de_partida(b: float, h: float, cobrimento: float) -> tuple[float, int, int, float, float]:
+    """(φℓ mm, nx, ny, φt mm, s m) da partida (cabeçalho): nx barras na face de largura b, ny na de altura h."""
+    menor = min(b, h)
+    for phi in BITOLAS_LONGITUDINAIS:
+        phi_t = estribo_minimo(phi)
+        nx = barras_por_face(b, menor, cobrimento, phi_t, phi)
+        ny = barras_por_face(h, menor, cobrimento, phi_t, phi)
+        n = 2 * nx + 2 * (ny - 2)
+        if _area(n, phi) >= TAXA_MINIMA * b * h - 1e-12:
+            s_cm = math.floor(min(S_ESTRIBO_MAXIMO, menor, N_PHI_ESTRIBO_CA50 * phi / 1000.0) * 100.0 + 1e-6)
+            return phi, nx, ny, phi_t, s_cm / 100.0
+    raise ArmacaoNaoCoberta(f"seção {b:g} × {h:g} sem arranjo de partida até φ25")
+
+
+def _aco_do_estribo(phi_t_mm: float) -> str:
+    return "CA-60" if abs(phi_t_mm - 5.0) < 1e-9 else "CA-50"       # como o U.13b (`armacao_modelo.aco_do_estribo`)
+
+
+def _instancia_na_cota(edificio, cota: float):
+    return next((i for i in edificio.instancias() if abs(i.cota - cota) < TOL), None)
+
+
+def lances_do_pilar(edificio, pilar) -> tuple[list[LanceArmacao], list[tuple[int, int]], str, float]:
+    """(lances de armação de baixo para cima, arranjos (nx, ny), nível da base, cobrimento) do pilar do modelo."""
+    from estructo.modelo import pavimento_tipo as pt
+    from estructo.pilares.dimensionamento import cobrimento_do_pilar
+    if pilar.forma != "Retangular":
+        raise ArmacaoNaoCoberta(f"pilar {pilar.forma.lower()} (U.13e)")
+    insts = edificio.instancias()
+    plantas = {la.pavimento_id for la in pilar.lances}
+    lances, arranjos, cobs = [], [], set()
+    for k, inst in enumerate(insts[:-1]):
+        if inst.pavimento_id not in plantas:
+            continue
+        ocorrencia = pt.ler(pilar, inst.pavimento_id, inst.indice)
+        sec = ocorrencia.lance(inst.pavimento_id)
+        if sec is None:
+            continue
+        topo = insts[k + 1]
+        cob = cobrimento_do_pilar(edificio, ocorrencia)
+        cobs.add(round(cob, 6))
+        phi, nx, ny, phi_t, s = arranjo_de_partida(sec.b, sec.h, cob)
+        lances.append(LanceArmacao(topo.nome, inst.cota, topo.cota, sec.b, sec.h, 2 * nx + 2 * (ny - 2), phi, phi_t,
+                                   s, tracionadas=True, aco_estribo=_aco_do_estribo(phi_t), arranjo=(nx, ny)))
+        arranjos.append((nx, ny))
+    if not lances:
+        raise ArmacaoNaoCoberta("sem lances")
+    if len(cobs) > 1:
+        raise ArmacaoNaoCoberta("cobrimento diferente entre os lances (U.13e)")
+    base = _instancia_na_cota(edificio, lances[0].cota_base)
+    return lances, arranjos, base.nome if base is not None else "", next(iter(cobs))
+
+
+def fundacao_do_pilar(edificio, pilar):
+    """(fundação, altura) do bloco ou da sapata do pavimento de nascimento que lista o pilar; None sem fundação."""
+    pav = next((p for p in edificio.pavimentos if p.id == pilar.nasce_pavimento_id), None)
+    for chave in ("blocos", "sapatas"):
+        for f in getattr(pav, chave, None) or []:
+            if pilar.id in (getattr(f, "pilares", None) or []):
+                return f
+    return None
+
+
+def embutimento_de_partida(edificio, pilar) -> float | None:
+    """m: altura da fundação menos o cobrimento dela (cabeçalho); None sem fundação embaixo."""
+    from estructo.modelo.blocos import cobrimento_do_bloco
+    f = fundacao_do_pilar(edificio, pilar)
+    if f is None or not getattr(f, "altura", None):
+        return None
+    return round(float(f.altura) - cobrimento_do_bloco(edificio, f), 6)
+
+
+def prolongamento_de_partida(fck: float, phi_mm: float, aco: str = "CA-50") -> float:
+    """m: ℓb,nec (9.4.2.5, As,calc/As,ef = 1, α = 1, boa aderência) de 5 em 5 cm para cima."""
+    from estructo.concreto import ancoragem as anc
+    cm = anc.lb_nec(fck, phi_mm, 1.0, 1.0, aco, True) / 10.0
+    return math.ceil(cm / PASSO_CM - 1e-9) * PASSO_CM / 100.0
+
+
+def _fck(edificio, pilar) -> float:
+    if pilar.fck is not None:
+        return float(pilar.fck)
+    fcks = [edificio.fck_do_pavimento(p, pilares=True) for p in edificio.pavimentos
+            if any(la.pavimento_id == p.id for la in pilar.lances)]
+    return float(min(fcks))
+
+
+def armar(edificio, pilar, estribos_traspasse: str = TRASPASSE_CONSTANTE):
+    """(lances, arranjos, nível da base, cobrimento, armação) da PARTIDA do pilar (cabeçalho). `estribos_traspasse`:
+    critério `pilares_estribos_traspasse` (padrão: faixa constante no lance, D-356)."""
+    lances, arranjos, nivel_base, cob = lances_do_pilar(edificio, pilar)
+    fck = _fck(edificio, pilar)
+    emb = embutimento_de_partida(edificio, pilar)
+    arm = armar_pilar(lances, fck=fck, cobrimento=cob, prolongamento_topo=prolongamento_de_partida(
+        fck, lances[-1].bitola_mm), embutimento_arranque=emb, estribos_traspasse=estribos_traspasse)
+    return lances, arranjos, nivel_base, cob, arm
+
+
+def armar_dimensionado(edificio, pilar, resultados: dict, esforcos, estribos_traspasse: str = TRASPASSE_CONSTANTE):
+    """(lances, arranjos, nível da base, cobrimento, armação) pelo dimensionamento do modelo: lances, arranjos e
+    estribos do U.13b (`armacao_modelo`), com o embutimento do arranque e o prolongamento do topo da partida (D-353,
+    até a D-309)."""
+    from estructo.pilares import armacao_modelo as am
+    lances, cob = am.lances_de_armacao(edificio, pilar, resultados, esforcos)
+    arranjos = am.arranjos_do_modelo(edificio, pilar, resultados, esforcos)
+    fck = _fck(edificio, pilar)
+    arm = am.armar_pilar_do_modelo(edificio, pilar, resultados, esforcos,
+                                   prolongamento_topo=prolongamento_de_partida(fck, lances[-1].bitola_mm),
+                                   embutimento_arranque=embutimento_de_partida(edificio, pilar),
+                                   estribos_traspasse=estribos_traspasse)
+    base = _instancia_na_cota(edificio, lances[0].cota_base)
+    return lances, arranjos, base.nome if base is not None else "", cob, arm
+
+
+def assinatura(lances, arranjos, nivel_base, arm) -> tuple:
+    """O que precisa coincidir para dois pilares saírem no mesmo detalhe (sem o nome)."""
+    ls = tuple((la.nivel, round(la.cota_base, 4), round(la.cota_topo, 4), round(la.b, 4), round(la.h, 4), la.n_barras,
+                la.bitola_mm, la.estribo_mm, round(la.s_estribo, 4)) for la in lances)
+    ps = tuple((p.tipo, p.bitola_mm, p.comprimento_cm, p.quantidade, tuple(p.lances), p.medidas_cm,
+                p.espacamento_cm) for p in arm.posicoes)
+    return ls, tuple(arranjos), nivel_base, ps, arm.embutimento_arranque
+
+
+def dimensionar(projeto, edificio) -> tuple[dict, list, list[str]]:
+    """(resultados, esforços de ELU, avisos) do processamento dos pilares do edifício: pórtico com as cargas
+    (`analitico.portico` e `cargas`, com a transferência das grelhas quando ela monta), casos resolvidos, combinações
+    dos critérios, 2ª ordem global (γz, 15.5.3) e `pilares.dimensionamento.processar_pilares`. Pode levar dezenas de
+    minutos no edifício-modelo (integração da seção em Python): quem chama decide quando."""
+    from estructo.analitico import cargas, portico, transferencia
+    from estructo.analitico import combinacoes as cm
+    from estructo.analitico import desaprumo as dp
+    from estructo.fundacoes.blocos.cargas import ELU
+    from estructo.pilares.dimensionamento import processar_pilares
+    avisos = []
+    snap = cargas.carregar_portico(projeto, edificio, portico.gerar(projeto, edificio))
+    if snap.erros:
+        raise ValueError(f"o pórtico não monta ({snap.erros[0]})")
+    try:
+        snap = transferencia.transferir_edificio(projeto, edificio, snap).portico
+    except Exception as erro:              # grelha que não transfere: segue o pórtico com as cargas diretas, avisado
+        avisos.append(f"pilares sem a transferência das grelhas ({str(erro)[:120]})")
+    resultados = cm.resolver_casos(snap)
+    coef, psi = cm.coeficientes_do_projeto(projeto, edificio)
+    combs, av = cm.combinacoes([c.id for c in snap.casos], coef, psi)
+    avisos += list(av)
+    _gamas, mapa = dp.segunda_ordem_global(snap, resultados, combs, dp.limite_do_projeto(projeto, edificio))
+    res = processar_pilares(projeto, edificio, snap, resultados, combs, mapa)
+    esforcos = cm.esforcos_de_pilares(snap, resultados, [c for c in combs if c.finalidade == ELU], mapa)
+    return res, esforcos, avisos
+
+
+def documentos(edificio, resultados: dict | None = None, esforcos=None,
+               estribos_traspasse: str = TRASPASSE_CONSTANTE) -> tuple[list, list[str]]:
+    """(documentos "armadura_pilar" em ordem crescente, avisos). Folha do edifício (sem pavimento); `multiplicador`
+    dos pilares iguais. Com `resultados` e `esforcos` (`pilares.dimensionamento.processar_pilares` e os `EsforcoPilar`
+    de ELU que o geraram), a armação é a dimensionada (U.13b); o pilar que ela não cobre sai com a de PARTIDA e um
+    aviso; sem eles, todos com a de partida. O pilar que nem a partida detalha vira aviso com o nome dele.
+    `estribos_traspasse`: critério `pilares_estribos_traspasse` (D-356)."""
+    from estructo.aplicacoes import pilar_desenho as pd
+    pilares = [p for pav in edificio.pavimentos for p in getattr(pav, "pilares", [])] or list(
+        getattr(edificio, "pilares", []))
+    grupos: dict[tuple, list] = {}
+    avisos = []
+    for p in sorted(pilares, key=lambda p: chave_natural(p.nome)):
+        feito = None
+        if resultados is not None:
+            try:
+                feito = armar_dimensionado(edificio, p, resultados, esforcos, estribos_traspasse)
+            except (ArmacaoNaoCoberta, ValueError, KeyError) as erro:
+                avisos.append(f"{p.nome}: sem a armação dimensionada ({erro}); vai a de partida (D-353)")
+        if feito is None:
+            try:
+                feito = armar(edificio, p, estribos_traspasse)
+            except (ArmacaoNaoCoberta, ValueError) as erro:
+                avisos.append(f"{p.nome}: {erro}")
+                continue
+        lances, arranjos, nivel_base, cob, arm = feito
+        grupos.setdefault(assinatura(lances, arranjos, nivel_base, arm), []).append(
+            (p.nome, lances, arranjos, nivel_base, cob, arm))
+    docs = []
+    for membros in grupos.values():
+        nome = "=".join(m[0] for m in membros)
+        _n, lances, arranjos, nivel_base, cob, arm = membros[0]
+        doc = pd.documento(nome, lances, arm, nivel_base=nivel_base, cobrimento=cob, arranjos=arranjos)
+        doc.multiplicador = len(membros)
+        marcar_multiplicador(doc)
+        docs.append(doc)
+        avisos += [f"{nome}: {x}" for x in arm.pendencias]
+    docs.sort(key=lambda d: chave_natural(d.nome))
+    return docs, avisos

@@ -33,6 +33,11 @@ estabilidade do P.6c8, sem padrão no edifício (None = a informar; o P.6c8 recu
 - `atrito_base` (rad): o MuroCalc não usa um coeficiente de atrito base-solo, e sim o ângulo φ' do solo de fundação
   (`foundation_soil.phi`), com o atrito tg(k1·φ'), k1 = 2/3 (Das, Principles of Foundation Engineering, 7ª ed., cap. 8;
   `murocalc/estabilidade.py`, `fs_deslizamento`). `atrito_base` é esse φ' do solo de fundação; o fator 2/3 é do cálculo.
+Aterro, frente e drenagem (P.6c8c, o resto do trecho do MuroCalc): `inclinacao_aterro` β (rad, terrapleno inclinado,
+0 ≤ β ≤ φ' do aterro), `solo_frente` (m, altura do solo à frente, do fundo da base, o `h_front` do app; os parâmetros
+dele são os do aterro, como o app no modo σadm), `passivo` (o passivo desse solo entra no deslizamento) e
+`drenagem_eficaz` (D-279, decisão do Eng. Rodrigo de 15/11/2026: True, o padrão, porque o escritório sempre detalha
+dreno no tardoz, barbacãs e dreno de fundo nos muros de arrimo, e vale o NA informado; False satura o aterro).
 Etapas construtivas (P.6c7b, D-193 item 5; contrato com a frente de Análise, S.7g): `etapas` (lista de `EtapaMuro`).
 Por padrão a laje trava o topo do muro; o engenheiro marca a etapa em que ela ainda não trava (cortina em balanço
 antes da laje), e a Análise calcula cada etapa não travada com o muro em balanço e usa a envoltória. Lista vazia vale
@@ -53,8 +58,9 @@ TIPOLOGIAS_MURO = ("L-INT", "L-EXT")
 LADOS_ATERRO = ("Esquerdo", "Direito")
 EMENDAS_MURO = ("Contínua", "Arranque")
 TOL_SECAO = 1e-6           # m: a + t_base = B na divisa, como o `project.validate` do app
-# Ø nominais das barras (NBR 7480), mm
-BITOLAS_MURO = (5.0, 6.3, 8.0, 10.0, 12.5, 16.0, 20.0, 22.0, 25.0, 32.0, 40.0)
+# Ø nominais das barras CA-50 (NBR 7480), mm. P.6c5c: sem o fio Ø5 do CA-60, que o ferro do desenho do muro (CA-50,
+# `desenho.ferros.BITOLAS["50A"]`) não tem; o dimensionamento já não o escolhe (candidatas do app de 6,3 a 25)
+BITOLAS_MURO = (6.3, 8.0, 10.0, 12.5, 16.0, 20.0, 22.0, 25.0, 32.0, 40.0)
 
 
 def _novo_id() -> str:
@@ -87,6 +93,20 @@ class ArranjoMuro:
 
 SITUACOES_ETAPA = ("Permanente", "Transitória")
 NOME_ETAPA_UNICA = "Única"          # a etapa de um muro sem etapas (como o `nome_fase` do MuroCalc)
+
+
+@dataclass
+class CamadaAterro:
+    """Camada do aterro (P.6c8c2; `soil.layers` do MuroCalc, item 4.2 dele). As camadas do muro vão de cima para baixo,
+    a partir da superfície do aterro da obra pronta (a última etapa), interfaces horizontais; a soma das espessuras é a
+    altura desse aterro (conferida no cálculo, que conhece as etapas). Unidades as de `Empuxo`: `espessura` (m), `gama`
+    e `gama_sat` (kN/m³; None = o critério `muros_gama_sat`), `phi` (rad, φ' efetivo), `coesao` (kPa, c' efetivo)."""
+    espessura: float = 1.0
+    gama: float = 18.0
+    phi: float = math.radians(30.0)
+    coesao: float = 0.0
+    gama_sat: float | None = None
+    nome: str = ""
 
 
 @dataclass
@@ -147,6 +167,12 @@ class Muro:
     # P.6c7: solo de fundação, para a estabilidade (P.6c8); None = a informar (sem padrão no edifício)
     tensao_admissivel: float | None = None   # kPa (σadm)
     atrito_base: float | None = None    # rad: φ' do solo de fundação; atrito tg(2/3·φ'), Das cap. 8, como o MuroCalc
+    # P.6c8c: o resto do trecho do MuroCalc que a estabilidade e o dimensionamento usam (padrões = o cálculo de antes)
+    inclinacao_aterro: float = 0.0      # rad: β do terrapleno (0 = horizontal); 0 ≤ β ≤ φ' (Rankine/Coulomb, Das cap. 7)
+    solo_frente: float = 0.0            # m: altura do solo à frente da base, do fundo da base (o `h_front` do app)
+    passivo: bool = False               # empuxo passivo do solo à frente no deslizamento (reduzido por 2,0, D-31 do app)
+    drenagem_eficaz: bool = True        # D-279 (15/11/2026): o padrão do escritório; False = aterro saturado
+    camadas: list[CamadaAterro] = field(default_factory=list)   # P.6c8c2: [] = aterro homogêneo (o empuxo efetivo)
     etapas: list[EtapaMuro] = field(default_factory=list)   # P.6c7b: [] = uma etapa única, travada
     # P.6c7d (pedido de 13/11/2026 11h59): níveis do topo do fuste e do fundo da base (cota de assentamento, sem o dente;
     # o mesmo sentido de `altura`) vinculados a um pavimento (`estructo.modelo.niveis`). Definidos, `dfs` (topo) e
@@ -379,6 +405,7 @@ def construir_muro(dados: dict[str, Any], construir) -> Muro:
     if isinstance(bruto, dict):
         bruto.pop("arranjo", None)
         bruto = _etapas_do_arquivo(bruto, construir)
+        bruto = _camadas_do_arquivo(bruto, construir)               # P.6c8c2: arquivo antigo sem o campo abre igual
         from estructo.modelo.niveis import nivel_do_dicionario       # P.6c7d: arquivo antigo sem os níveis abre igual
         for campo in ("nivel_topo", "nivel_base"):
             if isinstance(bruto.get(campo), dict):
@@ -387,8 +414,16 @@ def construir_muro(dados: dict[str, Any], construir) -> Muro:
             for k, exc in list(bruto["excecoes"].items()):
                 if isinstance(exc, dict):
                     exc.pop("arranjo", None)
-                    bruto["excecoes"][k] = _etapas_do_arquivo(exc, construir)
+                    bruto["excecoes"][k] = _camadas_do_arquivo(_etapas_do_arquivo(exc, construir), construir)
     return construir(Muro, bruto, "muro")
+
+
+def _camadas_do_arquivo(bruto: dict[str, Any], construir) -> dict[str, Any]:
+    if isinstance(bruto.get("camadas"), list):
+        bruto = dict(bruto)
+        bruto["camadas"] = [construir(CamadaAterro, x, f"camadas[{i}]") if isinstance(x, dict) else x
+                            for i, x in enumerate(bruto["camadas"])]
+    return bruto
 
 
 def _etapas_do_arquivo(bruto: dict[str, Any], construir) -> dict[str, Any]:
@@ -494,7 +529,62 @@ def validar_muro(m: Muro, base: str) -> list:
     if m.atrito_base is not None and not (_finito(m.atrito_base) and 0.0 <= m.atrito_base < math.pi / 2):
         p.append(Problema(ERRO, f"{base}.atrito_base", f"{nome}: o φ' do solo de fundação deve estar entre 0° e 90° "
                                                         "(exclusive), ou vazio = a informar."))
+    if not (_finito(m.inclinacao_aterro) and 0.0 <= m.inclinacao_aterro < math.radians(50.0)):
+        p.append(Problema(ERRO, f"{base}.inclinacao_aterro", f"{nome}: a inclinação β do aterro deve estar entre 0° e "
+                                                              "50° (exclusive); o cálculo ainda a limita ao φ' do aterro."))
+    if not (_finito(m.solo_frente) and 0.0 <= m.solo_frente <= float(m.altura) + TOL_SECAO):
+        p.append(Problema(ERRO, f"{base}.solo_frente", f"{nome}: a altura do solo à frente vai de 0 à altura do muro."))
+    for campo in ("passivo", "drenagem_eficaz"):
+        if not isinstance(getattr(m, campo), bool):
+            p.append(Problema(ERRO, f"{base}.{campo}", f"{nome}: {campo} deve ser sim ou não."))
+    p.extend(validar_camadas(m, base))
     p.extend(validar_etapas(m, base))
+    return p
+
+
+MAX_CAMADAS = 20          # o máximo do app (`project._validate_layers`)
+
+
+def validar_camadas(m: Muro, base: str) -> list:
+    """P.6c8c2: as faixas de cada camada, as do app (`project._validate_layers` do MuroCalc): espessura > 0; γ > 0;
+    0 ≤ φ' < 50°; φ' = 0 só com c' > 0; c' ≥ 0; γsat > 10 kN/m³ (γw) e ≥ γ, ou vazio; até 20 camadas; soma até a
+    altura útil do fuste (H − h). A soma igual à altura do aterro e β, δ ≤ φ' de cada camada são do cálculo."""
+    from estructo.modelo import ERRO, Problema
+    nome = m.nome or "Muro"
+    if not isinstance(m.camadas, list):
+        return [Problema(ERRO, f"{base}.camadas", f"{nome}: camadas do aterro inválidas.")]
+    p: list = []
+    if len(m.camadas) > MAX_CAMADAS:
+        p.append(Problema(ERRO, f"{base}.camadas", f"{nome}: no máximo {MAX_CAMADAS} camadas."))
+    soma = 0.0
+    for i, c in enumerate(m.camadas):
+        bc = f"{base}.camadas[{i}]"
+        if not isinstance(c, CamadaAterro):
+            p.append(Problema(ERRO, bc, f"{nome}: camada {i + 1} inválida."))
+            continue
+        rot = f"{nome}, camada {c.nome or i + 1}"
+        if not _positivo(c.espessura):
+            p.append(Problema(ERRO, f"{bc}.espessura", f"{rot}: a espessura deve ser positiva."))
+        else:
+            soma += float(c.espessura)
+        if not _positivo(c.gama):
+            p.append(Problema(ERRO, f"{bc}.gama", f"{rot}: γ deve ser positivo."))
+        if not (_finito(c.phi) and 0.0 <= c.phi < math.radians(50.0)):
+            p.append(Problema(ERRO, f"{bc}.phi", f"{rot}: φ' deve estar entre 0° e 50° (exclusive)."))
+        if not (_finito(c.coesao) and c.coesao >= 0.0):
+            p.append(Problema(ERRO, f"{bc}.coesao", f"{rot}: c' deve ser de 0 para cima."))
+        elif _finito(c.phi) and c.phi <= 0.0 and c.coesao <= 0.0:
+            p.append(Problema(ERRO, f"{bc}.coesao", f"{rot}: solo sem atrito (φ' = 0) precisa de coesão c' positiva."))
+        if c.gama_sat is not None and not (_finito(c.gama_sat) and c.gama_sat > 10.0
+                                           and (not _positivo(c.gama) or c.gama_sat >= c.gama)):
+            p.append(Problema(ERRO, f"{bc}.gama_sat", f"{rot}: γsat deve passar de 10 kN/m³ (γw) e ser ≥ γ, ou "
+                                                       "vazio (= o critério)."))
+        if not isinstance(c.nome, str):
+            p.append(Problema(ERRO, f"{bc}.nome", f"{rot}: o nome da camada deve ser um texto."))
+    util = altura_util_fuste(m)
+    if util is not None and soma > util + 1e-3:
+        p.append(Problema(ERRO, f"{base}.camadas", f"{nome}: a soma das camadas ({soma:.3f} m) passa da altura útil do "
+                                                   f"fuste H − h ({util:.3f} m).".replace(".", ",")))
     return p
 
 
@@ -634,7 +724,10 @@ def validar_arranjo(arr: ArranjoMuro, m: Muro | None = None, base: str = "arranj
         b = getattr(arr, f)
         if b is None and f == "dente":
             continue
-        if not isinstance(b, BarrasMuro) or b.diametro not in BITOLAS_MURO or not _positivo(b.espacamento):
+        if isinstance(b, BarrasMuro) and b.diametro == 5.0:
+            p.append(Problema(ERRO, f"{base}.{f}", f"{nome}: {f.replace('_', ' ')} com a bitola Ø5, que o muro "
+                                                            "(CA-50) não usa; a menor é Ø6,3."))
+        elif not isinstance(b, BarrasMuro) or b.diametro not in BITOLAS_MURO or not _positivo(b.espacamento):
             p.append(Problema(ERRO, f"{base}.{f}", f"{nome}: {f.replace('_', ' ')} com Ø da NBR 7480 e "
                                                             "espaçamento positivo."))
     if arr.emenda not in EMENDAS_MURO:

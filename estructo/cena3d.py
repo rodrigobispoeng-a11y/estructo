@@ -237,6 +237,26 @@ class Cena3D:
         self.renderer.definir_estados(self.estados_pavimentos())
         self._avisar_visibilidade()
 
+    def carregar_solidos(self, solidos: Iterable[Prisma]) -> None:
+        """P.4e2: cena sem edifício, só com os sólidos dados (armaduras e colisões do editor de armaduras). Recarregar
+        mantém ocultar, isolar e cor dos IDs que continuam; a seleção perde só os que saíram."""
+        for pid in self.exibidos:
+            self.renderer.remover(pid)
+        self.exibidos = {}
+        self.edificio = None
+        self.por_elemento = {}
+        for p in solidos:
+            self.por_elemento.setdefault(p.elemento_id, []).append(p)
+        self.exibidos = {p.id: p for p in self.prismas()}
+        for p in self.exibidos.values():
+            self.renderer.adicionar(p)
+        self._limpar_selecao_inexistente()
+        self._avisar_visibilidade()
+
+    @property
+    def tem_conteudo(self) -> bool:
+        return self.edificio is not None or bool(self.por_elemento)
+
     def aplicar(self, diferenca) -> set[str]:
         """Atualiza só os elementos da diferença (criados, alterados, apagados). Abertura refaz a laje que
         a hospeda, antes e depois. Devolve os IDs de elementos refeitos."""

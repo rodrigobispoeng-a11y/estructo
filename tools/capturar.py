@@ -44,7 +44,19 @@ def criar(nome: str):
                          ("mx_base", 20.0), ("my_base", -10.0), ("vx", 15.0), ("vy", 40.0)):
             getattr(tela, campo).definir_valor(v)
         tela.recalcular()
-        tela.resize(1300, 800)
+        tela.resize(int(os.environ.get("ESTRUCTO_LARGURA", "1300")), int(os.environ.get("ESTRUCTO_ALTURA", "800")))
+        aba = os.environ.get("ESTRUCTO_ABA_PILAR", "")         # P.12d2: Resumo, secoes, memoria, interacao, erro
+        if aba == "secoes":
+            tela.abas.setCurrentIndex(1)
+            tela.tabela_secoes.selectRow(0)
+        elif aba == "memoria":
+            tela.abas.setCurrentIndex(2)
+        elif aba == "interacao":
+            tela.tabela_secoes.selectRow(1)
+            tela.abrir_interacao()
+        elif aba == "erro":
+            tela.n.definir_valor(60_000.0)                    # nenhum arranjo passa: sem resultado, nada antigo
+            tela.recalcular()
         return tela
     if nome == "calculadora_pilar_l":           # U.10b2e: pilar em L 60 × 60 com a 2ª ordem pelo método geral
         from estructo_ui.janelas.calculadora_pilar import JanelaCalculadoraPilar
@@ -130,6 +142,34 @@ def criar(nome: str):
         tela.atualizar_interacao()
         tela.resize(1500, 950)
         return tela
+    if nome == "calculadora_sapata":            # P.12d4: calculadora de sapata com G e Q de exemplo
+        from estructo.fundacoes.blocos.contrato import Esforcos
+        from estructo_ui.sapatas.calculadora import CalculadoraSapata
+        tela = CalculadoraSapata(esforcos={"G": Esforcos(N=600.0, Mx=20.0), "Q": Esforcos(N=200.0, My=15.0)})
+        tela.resize(int(os.environ.get("ESTRUCTO_LARGURA", "1600")), int(os.environ.get("ESTRUCTO_ALTURA", "950")))
+        tela.calculo.abas.setCurrentIndex(int(os.environ.get("ESTRUCTO_ABA_SAPATA", "0")))
+        return tela
+    if nome == "calculadora_viga":              # P.12d4: calculadora de viga com Md, Vd e fissuração
+        from estructo_ui.janelas.calculadora_viga import JanelaCalculadoraViga
+        tela = JanelaCalculadoraViga(perfil="TQS")
+        tela.vd.definir_valor(120.0)
+        tela.com_fissuracao.setChecked(True)
+        tela.recalcular()
+        tela.resize(int(os.environ.get("ESTRUCTO_LARGURA", "1500")), int(os.environ.get("ESTRUCTO_ALTURA", "900")))
+        return tela
+    if nome == "alavanca":                      # P.12d4: janela da viga alavanca com o caso inicial
+        from estructo_ui.janelas.alavanca import JanelaAlavanca
+        tela = JanelaAlavanca()
+        tela.resize(int(os.environ.get("ESTRUCTO_LARGURA", "1600")), int(os.environ.get("ESTRUCTO_ALTURA", "950")))
+        return tela
+    if nome == "sapata":                        # P.12d3: janela da sapata (desenho e detalhamento), aba por variável
+        from estructo_ui.janelas.sapata import JanelaSapata
+        tela = JanelaSapata()
+        tela.resize(int(os.environ.get("ESTRUCTO_LARGURA", "1600")), int(os.environ.get("ESTRUCTO_ALTURA", "1000")))
+        tela.abas.setCurrentIndex(int(os.environ.get("ESTRUCTO_ABA_SAPATA", "0")))
+        if os.environ.get("ESTRUCTO_SAPATA_TRAPEZOIDAL"):
+            tela.trapezoidal.setChecked(True)
+        return tela
     if nome == "bloco":                         # Q.8a: visualizador do bloco isolado com o exemplo de 4 estacas
         from estructo_ui.blocos.visualizador import exemplo
         tela = exemplo()
@@ -138,7 +178,26 @@ def criar(nome: str):
     if nome == "calculadora_bloco":             # P.12c: calculadora de bloco isolado (aba Calculadora)
         from estructo_ui.blocos.calculadora import CalculadoraBloco
         tela = CalculadoraBloco()
-        tela.resize(1700, 950)
+        tela.resize(int(os.environ.get("ESTRUCTO_LARGURA", "1700")), int(os.environ.get("ESTRUCTO_ALTURA", "950")))
+        cena = os.environ.get("ESTRUCTO_CENA_BLOCO", "")    # P.12d1: abas e estados para as capturas
+        v = tela.visualizador
+        if cena == "bielas":
+            v.abas.setCurrentWidget(v.tab_barras)
+            k = next(i for i in range(v.tab_barras.rowCount()) if v.tab_barras.item(i, 0).text() == "Tirante")
+            v.tab_barras.selectRow(k)
+            v.rotulos_todos.setCurrentIndex(1)
+        elif cena == "nos":
+            v.abas.setCurrentWidget(v.tab_nos)
+        elif cena == "avisos":
+            v.abas.setCurrentWidget(v.lista_avisos)
+        elif cena == "desatualizado":
+            tela.altura.setValue(1.30)
+        elif cena == "falha":
+            tela.tabela.item(0, 0).setText("x")
+            tela.calcular()
+        elif cena == "secoes_fechadas":
+            for s in ("Geometria", "Pilar e materiais"):
+                tela.secoes[s].definir_aberta(False)
         return tela
     if nome == "amostra":
         from estructo_ui.amostra_tema import AmostraTema
@@ -168,6 +227,27 @@ def criar(nome: str):
                                           Pavimento("Cobertura", 26.04, 3.0, "Cobertura")])]))
         tipo = janela.pavimentos_do_edificio(janela.nos["Edifícios"].child(0))[1]
         janela.selecionar_na_arvore(tipo.child(0).data())  # Vigas do Tipo
+        return janela
+    if nome == "detalhar_elementos":             # P.15a: Detalhar elementos no edifício-modelo, pasta Pilares
+        from estructo_ui.janela_principal import JanelaPrincipal
+        from tools.exemplo_3d import projeto_exemplo
+        janela = JanelaPrincipal()
+        janela.resize(1600, 900)
+        p = projeto_exemplo()
+        janela.definir_projeto(p)
+        janela.trocar_etapa(6)
+        janela.detalhar_elementos(("pilares", "blocos", "sapatas", "escadas"))
+        # B2 editado à mão e depois o bloco fica mais alto no modelo: o Detalhar não sobrescreve e marca ⚠
+        from estructo.desenho import verificacao as vf
+        from estructo.modelo import comandos as cm
+        e = p.edificios[0]
+        b2 = next(d for d in e.documentos if d.nome == "B2")
+        janela._executar_dominio(vf.alterar_detalhe(e, b2.id, objetos=b2.objetos[:-1]))
+        pav = next(x for x in e.pavimentos if getattr(x, "blocos", None))
+        bloco = next(x for x in pav.blocos if x.nome == "B2")
+        janela._executar_dominio(cm.alterar(e, bloco.id, altura=bloco.altura + 0.30))
+        janela.detalhar_elementos(("pilares", "blocos", "sapatas", "escadas"))
+        janela.selecionar_na_arvore(("pasta_edificio", e.id, "fundacoes"))
         return janela
     if nome == "exemplo_3d":                     # edifício de exemplo para testes à mão (exemplos/)
         from estructo.modelo import arquivo
@@ -703,6 +783,268 @@ def criar(nome: str):
             planta.mover_cursor(QPointF(alvo_px.x() + 4, alvo_px.y() + 3))
         janela.statusBar().clearMessage()
         return janela
+    if nome == "desenho_pilar":                  # U.13c: armação do pilar no modelo da prancha (3 lances e arranque)
+        from estructo.aplicacoes import pilar_desenho as pdz
+        from estructo.pilares import armacao as arp
+        from estructo_ui.folha.editor_documento import JanelaDocumentoProjeto
+        ls = [arp.LanceArmacao("TER", 0.0, 3.35, 0.30, 0.14, 4, 10.0, 5.0, 0.12),
+              arp.LanceArmacao("COB1", 3.35, 6.50, 0.30, 0.14, 4, 10.0, 5.0, 0.12),
+              arp.LanceArmacao("COB2", 6.50, 8.40, 0.30, 0.14, 4, 10.0, 5.0, 0.12)]
+        if os.environ.get("ESTRUCTO_CENA_PILAR") == "grampos":     # U.13e1: 30 × 60 com 2 × 4 barras e grampos
+            ls = [arp.LanceArmacao("TER", 0.0, 1.0, 0.30, 0.60, 8, 12.5, 5.0, 0.15, arranjo=(2, 4)),
+                  arp.LanceArmacao("COB", 1.0, 4.0, 0.30, 0.60, 8, 12.5, 5.0, 0.15, arranjo=(2, 4))]
+        if os.environ.get("ESTRUCTO_CENA_PILAR") == "reducao":     # U.13e2a: seção que diminui (esperas)
+            ls = [arp.LanceArmacao("TER", 0.0, 3.0, 0.30, 0.60, 4, 12.5, 5.0, 0.15),
+                  arp.LanceArmacao("COB", 3.0, 6.0, 0.25, 0.50, 4, 12.5, 5.0, 0.15)]
+        if os.environ.get("ESTRUCTO_CENA_PILAR") == "aumento":     # U.13e3a: seção que aumenta (emenda no pé)
+            ls = [arp.LanceArmacao("TER", 0.0, 3.0, 0.25, 0.50, 4, 12.5, 5.0, 0.15),
+                  arp.LanceArmacao("COB", 3.0, 6.0, 0.30, 0.60, 4, 12.5, 5.0, 0.15)]
+        inclinacao = 0.0
+        if os.environ.get("ESTRUCTO_CENA_PILAR") == "circular":     # U.13e3c1: pilar circular
+            ls = [arp.LanceArmacao("TER", 0.0, 3.0, 0.40, 0.40, 6, 12.5, 5.0, 0.15, forma="circular"),
+                  arp.LanceArmacao("COB", 3.0, 6.0, 0.40, 0.40, 6, 12.5, 5.0, 0.15, forma="circular")]
+        if os.environ.get("ESTRUCTO_CENA_PILAR") == "canto":     # U.13e3d: 4 φ20 nos cantos e 4 φ16
+            ls = [arp.LanceArmacao("TER", 0.0, 3.0, 0.30, 0.60, 8, 16.0, 5.0, 0.12, arranjo=(2, 4), bitola_canto_mm=20.0),
+                  arp.LanceArmacao("COB", 3.0, 6.0, 0.30, 0.60, 8, 16.0, 5.0, 0.12, arranjo=(2, 4), bitola_canto_mm=20.0)]
+        if os.environ.get("ESTRUCTO_CENA_PILAR") in ("L", "U"):     # U.13e3e2: L 60 × 60 e U 80 × 50, pernas de 20
+            d_, e_, f_, g_ = 0.03625, 0.16375, 0.46375, 0.63625
+            if os.environ["ESTRUCTO_CENA_PILAR"] == "L":
+                kw = {"forma": "L", "caixas": ((0.0, 0.0, 0.60, 0.20), (0.0, 0.0, 0.20, 0.60)),
+                      "barras_xy": ((d_, d_), (0.30, d_), (0.56375, d_), (0.56375, e_), (0.36375, e_), (e_, e_),
+                                    (e_, 0.36375), (e_, 0.56375), (d_, 0.56375), (d_, 0.30))}
+                bh, n_ = (0.60, 0.60), 10
+            else:
+                kw = {"forma": "U", "caixas": ((0.0, 0.0, 0.80, 0.20), (0.0, 0.0, 0.20, 0.50), (0.60, 0.0, 0.80, 0.50)),
+                      "barras_xy": ((d_, d_), (0.76375, d_), (0.76375, f_), (g_, f_), (g_, e_), (e_, e_), (e_, f_),
+                                    (d_, f_), (0.40, d_))}
+                bh, n_ = (0.80, 0.50), 9
+            ls = [arp.LanceArmacao("TER", 0.0, 3.0, *bh, n_, 12.5, 5.0, 0.15, **kw),
+                  arp.LanceArmacao("COB", 3.0, 6.0, *bh, n_, 12.5, 5.0, 0.15, **kw)]
+        if os.environ.get("ESTRUCTO_CENA_PILAR") == "engarrafamento":   # U.13e3b: dobra em vez de esperas
+            ls = [arp.LanceArmacao("TER", 0.0, 3.0, 0.30, 0.60, 4, 16.0, 5.0, 0.12),
+                  arp.LanceArmacao("COB", 3.0, 6.0, 0.25, 0.55, 4, 16.0, 5.0, 0.12)]
+            inclinacao = 1.0 / 6.0
+        junto = os.environ.get("ESTRUCTO_CENA_PILAR") != "arranque_separado"     # U.13e3f (D-317)
+        arm = arp.armar_pilar(ls, fck=25.0, cobrimento=0.025, prolongamento_topo=0.80, embutimento_arranque=0.35,
+                              engarrafamento_inclinacao=inclinacao, arranque_junto=junto)
+        ed = JanelaDocumentoProjeto(pdz.documento("P39", ls, arm, nivel_base="SUB", cobrimento=0.025,
+                                                  embutimento_arranque=0.35))
+        ed.resize(1500, 1300)                     # P.3h: as barras de edição pedem a janela mais larga
+        ed.show()
+        from PySide6.QtWidgets import QApplication as _App
+        _App.instance().processEvents()
+        ed.vista.enquadrar(0.03)
+        return ed
+    if nome == "editor_2d_bloco":                 # P.3h: o detalhe do bloco na janela do elemento, com as barras de edição
+        from estructo_ui.folha.editor_documento import JanelaDocumentoProjeto
+        from PySide6.QtWidgets import QApplication as _App
+        from estructo.aplicacoes import bloco_desenho as bdz
+        from estructo.fundacoes.blocos import armacao as arb
+        from estructo.fundacoes.blocos.contrato import Bloco, Estaca, PilarNoBloco, retangulo
+        est = tuple(Estaca(f"E{i}", x, y, 0.30) for i, (x, y) in
+                    enumerate([(-0.375, -0.375), (0.375, -0.375), (0.375, 0.375), (-0.375, 0.375)], 1))
+        bl = Bloco("B4", ((-0.675, -0.675), (0.675, -0.675), (0.675, 0.675), (-0.675, 0.675)), 0.60, est,
+                   (PilarNoBloco("P1", 0.0, 0.0, retangulo(0.50, 0.20)),), embutimento=0.05, cobrimento=0.04)
+        nec = arb.Necessidades(as_dist_x=1.0, as_dist_y=1.0, as_face=0.5,
+                               faixas=tuple(arb.Faixa(dr, v, 3.0) for dr in ("x", "y") for v in (-0.375, 0.375)))
+        doc = bdz.documento(bl, arb.armar(bl, nec, arb.Parametros()))
+        ed = JanelaDocumentoProjeto(doc)
+        ed.resize(1500, 950)
+        ed.show()
+        _App.instance().processEvents()
+        ed.vista.enquadrar(0.03)
+        return ed
+    if nome in ("armaduras_3d_bloco", "armaduras_3d_bloco_folgas"):   # P.4e3b3/P.4e3b4: bloco de 4 estacas em 3D pela aplicação, a partir do editor
+        from estructo.aplicacoes import bloco_desenho as bdz
+        from estructo.fundacoes.blocos import armacao as arb
+        from estructo.fundacoes.blocos.contrato import Bloco, Estaca, PilarNoBloco, retangulo
+        from estructo_ui.folha.editor_documento import JanelaDocumentoProjeto
+        est = tuple(Estaca(f"E{i}", x, y, 0.30) for i, (x, y) in
+                    enumerate([(-0.375, -0.375), (0.375, -0.375), (0.375, 0.375), (-0.375, 0.375)], 1))
+        bl = Bloco("B4", ((-0.675, -0.675), (0.675, -0.675), (0.675, 0.675), (-0.675, 0.675)), 0.60, est,
+                   (PilarNoBloco("P1", 0.0, 0.0, retangulo(0.50, 0.20)),), embutimento=0.05, cobrimento=0.04)
+        nec = arb.Necessidades(as_dist_x=1.0, as_dist_y=1.0, as_face=0.5,
+                               faixas=tuple(arb.Faixa(dr, v, 3.0) for dr in ("x", "y") for v in (-0.375, 0.375)))
+        par = arb.Parametros(folgas_3d=nome.endswith("folgas"))      # P.4e3b4: opção da D-384
+        ed = JanelaDocumentoProjeto(bdz.documento(bl, arb.armar(bl, nec, par)))
+        ed.show()
+        tela = ed.abrir_3d()
+        tela.resize(1400, 860)
+        tela._editor = ed
+        tela.vista.vista_padrao("iso")
+        tela.vista.enquadrar()
+        n1 = [o.id for o in ed.vista.doc.objetos if o.ferro is not None and o.ferro.marca == 1]
+        ed.vista.selecionar(n1[:1])
+        return tela
+    if nome == "armaduras_3d_muro":               # P.4e3c: muro de arrimo (exemplo L-INT do MuroCalc) em 3D, do editor
+        import sys as _sys
+        _sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tests"))
+        from estructo.aplicacoes import muro_desenho as mdz
+        from estructo_ui.folha.editor_documento import JanelaDocumentoProjeto
+        from test_muro_p6c3 import _dados as _dados_muro
+        ed = JanelaDocumentoProjeto(mdz.documento(_dados_muro(pontos=[(0.0, 0.0), (3.0, 0.0)]), 0))
+        ed.show()
+        tela = ed.abrir_3d()
+        tela.resize(1400, 860)
+        tela._editor = ed
+        tela.vista.vista_padrao("iso")
+        tela.vista.enquadrar()
+        return tela
+    if nome == "armaduras_3d_pilar":              # P.4e3d: pilar P39 da prancha (3 lances, arranque) em 3D, do editor
+        import sys as _sys
+        _sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tests"))
+        from estructo_ui.folha.editor_documento import JanelaDocumentoProjeto
+        from test_pilar_desenho import _doc as _doc_pilar
+        from PySide6.QtWidgets import QApplication as _QApp
+        ed = JanelaDocumentoProjeto(_doc_pilar()[2])
+        ed.show()
+        tela = ed.abrir_3d()
+        tela.resize(1400, 860)
+        tela._editor = ed
+        _QApp.processEvents()
+        tela.vista.vista_padrao("iso")
+        tela.vista.enquadrar()
+        # pilar alto e fino: o enquadramento padrão (1,5 diagonal) corta o topo; a câmera recua mais 60 %
+        from dataclasses import replace as _rep
+        cam = tela.vista.cena.camera
+        pos = tuple(a + 1.6 * (p - a) for p, a in zip(cam.posicao, cam.alvo))
+        tela.vista.cena.camera = _rep(cam, posicao=pos)
+        tela.vista.cena.renderer.definir_camera(tela.vista.cena.camera)
+        tela.vista.desenhar()
+        return tela
+    if nome in ("armaduras_3d_pilar_emenda", "armaduras_3d_pilar_engarrafado"):   # P.4f: antes e depois, na emenda
+        import sys as _sys
+        _sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tests"))
+        from estructo.colisao import colocacao as _co
+        from estructo_ui.vista3d.armaduras import JanelaArmaduras3D
+        from test_pilar_desenho import _doc as _doc_pilar
+        c = _co.do_documento(_doc_pilar()[2])
+        tela = JanelaArmaduras3D(c.barras, c.hospedeiros, titulo="P39", contatos=c.contatos)
+        tela.resize(1400, 860)
+        tela.show()
+        tela.ir_para_colisao()
+        if nome.endswith("engarrafado"):
+            cam = tela.vista.cena.camera
+            pend = tela.sessao.pendentes()
+            tela.sessao.aceitar([k for k, (_i, p) in enumerate(pend) if p.codigo == "engarrafar"])
+            tela._carregar()
+            tela.vista.cena.camera = cam
+            tela.vista.renderer.definir_camera(cam)
+            tela.vista.desenhar()
+        return tela
+    if nome == "armaduras_3d_pilar_rampa":       # U.13e3b2c: engarrafamento da armação com os grampos na rampa
+        from estructo.aplicacoes import pilar_desenho as _pdz
+        from estructo.colisao import colocacao as _co
+        from estructo.pilares import armacao as _ar
+        from estructo_ui.vista3d.armaduras import JanelaArmaduras3D
+        ls = [_ar.LanceArmacao("L1", 0.0, 3.00, 0.30, 0.60, 8, 12.5, 5.0, 0.15, arranjo=(2, 4)),
+              _ar.LanceArmacao("L2", 3.00, 6.00, 0.25, 0.55, 8, 12.5, 5.0, 0.15, arranjo=(2, 4))]
+        arm = _ar.armar_pilar(ls, fck=25.0, cobrimento=0.025, prolongamento_topo=0.80, engarrafamento_inclinacao=1 / 6)
+        c = _co.do_documento(_pdz.documento("P7", ls, arm, nivel_base="FUN", cobrimento=0.025))
+        tela = JanelaArmaduras3D(c.barras, c.hospedeiros, titulo="P7 engarrafado", contatos=c.contatos)
+        tela.resize(1400, 860)
+        tela.show()
+        tela.vista.vista_padrao("iso")
+        tela.vista.enquadrar()
+        from dataclasses import replace as _rep       # perto da rampa (2,51 a 3,00)
+        alvo = (0.0, 0.0, 2.75)
+        tela.vista.cena.camera = _rep(tela.vista.cena.camera, alvo=alvo,
+                                      posicao=(alvo[0] + 1.3, alvo[1] - 1.7, alvo[2] + 0.7))
+        tela.vista.cena.renderer.definir_camera(tela.vista.cena.camera)
+        tela.vista.desenhar()
+        return tela
+    if nome == "armaduras_3d_pilar_circular":     # P.4e3d4: pilar circular D = 40, 6 φ12,5, dois lances, em 3D
+        from estructo.aplicacoes import pilar_desenho as _pdz
+        from estructo.colisao import colocacao as _co
+        from estructo.pilares import armacao as _ar
+        from estructo_ui.vista3d.armaduras import JanelaArmaduras3D
+        ls = [_ar.LanceArmacao("L1", 0.0, 3.00, 0.40, 0.40, 6, 12.5, 5.0, 0.15, forma="circular"),
+              _ar.LanceArmacao("L2", 3.00, 6.00, 0.40, 0.40, 6, 12.5, 5.0, 0.15, forma="circular")]
+        arm = _ar.armar_pilar(ls, fck=25.0, cobrimento=0.025, prolongamento_topo=0.80, embutimento_arranque=0.35)
+        c = _co.do_documento(_pdz.documento("P7", ls, arm, nivel_base="FUN", cobrimento=0.025))
+        tela = JanelaArmaduras3D(c.barras, c.hospedeiros, titulo="P7 circular", contatos=c.contatos)
+        tela.resize(1400, 860)
+        tela.show()
+        tela.ir_para_colisao()
+        return tela
+    if nome == "armaduras_3d_alavanca":          # P.4e3b: viga alavanca com as sapatas em 3D, a partir do editor
+        from estructo.aplicacoes import alavanca_desenho as ad
+        from estructo_ui.folha.editor_documento import JanelaDocumentoProjeto
+        from estructo_ui.janelas.alavanca import dados_iniciais, sapata2_inicial
+        d = dados_iniciais()
+        ed = JanelaDocumentoProjeto(ad.novo(d, sapata2_inicial(d)))
+        ed.show()
+        tela = ed.abrir_3d()
+        tela.resize(1400, 860)
+        tela._editor = ed
+        tela.vista.vista_padrao("iso")
+        tela.vista.enquadrar()
+        n1 = [o.id for o in ed.vista.doc.objetos if o.ferro is not None and o.ferro.marca == 1]
+        ed.vista.selecionar(n1[:1])
+        return tela
+    if nome == "armaduras_3d_sapata_malhas":     # D-382: quatro malhas com as regras adotadas (superior por dentro)
+        from estructo.aplicacoes import sapata as sap
+        from estructo.aplicacoes import sapata_desenho as sd
+        from estructo_ui.folha.editor_documento import JanelaDocumentoProjeto
+        d = sap.SapataDados(nome="S1", B=2.0, L=2.0, h=0.6, cobrimento=0.05, aco="50A",
+                            malhas={k: sap.Malha(10.0, 10, 0.2)
+                                    for k in ("inferior_x", "inferior_y", "superior_x", "superior_y")},
+                            pilares=[("P1", [(-0.2, -0.2), (0.2, -0.2), (0.2, 0.2), (-0.2, 0.2)])])
+        ed = JanelaDocumentoProjeto(sd.novo(d))
+        ed.show()
+        tela = ed.abrir_3d()
+        tela.resize(1400, 860)
+        tela._editor = ed
+        tela.vista.vista_padrao("iso")
+        tela.vista.enquadrar()
+        n3 = [o.id for o in ed.vista.doc.objetos if o.ferro is not None and o.ferro.marca == 3]
+        ed.vista.selecionar(n3[:1])
+        return tela
+    if nome == "armaduras_3d_sapata":            # P.4e3a: sapata em 3D pela aplicação, a partir do editor
+        from estructo.aplicacoes import sapata as sap
+        from estructo.aplicacoes import sapata_desenho as sd
+        from estructo_ui.folha.editor_documento import JanelaDocumentoProjeto
+        d = sap.SapataDados(nome="S1", B=2.0, L=3.0, h=0.6, cobrimento=0.05, aco="50A",
+                            malhas={"inferior_x": sap.Malha(12.5, 23, (3.00 - 0.10 - 0.0125) / 22),
+                                    "inferior_y": sap.Malha(12.5, 15, (2.00 - 0.10 - 0.0125) / 14)},
+                            pilares=[("P1", [(-0.2, -0.2), (0.2, -0.2), (0.2, 0.2), (-0.2, 0.2)])])
+        ed = JanelaDocumentoProjeto(sd.novo(d))
+        ed.show()
+        tela = ed.abrir_3d()
+        tela.resize(1400, 860)
+        tela._editor = ed
+        tela.vista.vista_padrao("iso")
+        tela.vista.enquadrar()
+        n2 = [o.id for o in ed.vista.doc.objetos if o.ferro is not None and o.ferro.marca == 2]
+        ed.vista.selecionar(n2[:1])
+        return tela
+    if nome in ("armaduras_3d", "armaduras_3d_ir"):   # P.4e2: ferros em 3D com o menu de avisos de colisão
+        from estructo.colisao import barra3d as b3
+        from estructo.colisao import hospedeiro as hp
+        from estructo_ui.vista3d.armaduras import JanelaArmaduras3D
+        pilar = hp.Prisma("P1", contorno=((0, 0), (0.3, 0), (0.3, 0.3), (0, 0.3)), comprimento=3.5, origem=(0, 0, -3.0))
+        vx = hp.Prisma("VX", contorno=((0.05, 0), (0.25, 0), (0.25, 0.5), (0.05, 0.5)), comprimento=2.3,
+                       origem=(-2.0, 0, 0), eixo_u=(0, 1, 0), eixo_v=(0, 0, 1))
+        vy = hp.Prisma("VY", contorno=((0.05, 0), (0.25, 0), (0.25, 0.5), (0.05, 0.5)), comprimento=2.3,
+                       origem=(0, 2.3, 0), eixo_u=(1, 0, 0), eixo_v=(0, 0, 1))
+        barras = [b3.Barra3D(f"X{i}", ((-1.9, y, 0.45), (0.27, y, 0.45)), bitola=12.5, elemento="VX")
+                  for i, y in enumerate((0.10, 0.20))]
+        barras += [b3.Barra3D(f"Y{i}", ((x, 2.2, 0.45), (x, 0.03, 0.45)), bitola=10.0, elemento="VY")
+                   for i, x in enumerate((0.10, 0.20))]
+        barras += [b3.Barra3D(f"XP{i}", ((-1.9, y, 0.045), (0.25, y, 0.045)), bitola=10.0, elemento="VX")
+                   for i, y in enumerate((0.09, 0.21))]
+        barras += [b3.Barra3D(f"P{i}", ((x, y, -2.95), (x, y, 0.42)), bitola=16.0, elemento="P1")
+                   for i, (x, y) in enumerate(((0.046, 0.046), (0.254, 0.046), (0.254, 0.254), (0.046, 0.254)))]
+        barras += [b3.Barra3D(f"E{k}", ((0.031, 0.031, z), (0.269, 0.031, z), (0.269, 0.269, z), (0.031, 0.269, z)),
+                              bitola=5.0, aco="60A", uso="estribo", fechada=True, papel="estribo", elemento="P1")
+                   for k, z in enumerate([-2.9 + 0.15 * i for i in range(20)])]
+        tela = JanelaArmaduras3D(barras, [pilar, vx, vy], titulo="Nó P1 com VX e VY")
+        tela.resize(1400, 860)
+        tela.vista.vista_padrao("iso")
+        tela.vista.enquadrar()
+        if nome == "armaduras_3d_ir":
+            tela.ir_para_colisao()
+        return tela
     if nome == "vista3d_secao":                  # I.6c: caixa de corte com as seções cheias e hachuradas
         from estructo.cena3d import Camera
         janela = criar("exemplo_3d")
@@ -1180,7 +1522,7 @@ def main() -> None:
     for formato in (QSettings.Format.NativeFormat, QSettings.Format.IniFormat):
         QSettings.setPath(formato, QSettings.Scope.UserScope, limpo)
     app = QApplication.instance() or QApplication(sys.argv)
-    aplicar_tema(app)
+    aplicar_tema(app, os.environ.get("ESTRUCTO_TEMA") or None)
     from estructo_ui.janelas.insercao import JanelaInsercao
     JanelaInsercao.exec = lambda self: 1          # MOD-17: nas capturas a janela de inserção aceita os valores lembrados
     tela = criar(nome)

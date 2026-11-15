@@ -8,9 +8,10 @@ from __future__ import annotations
 import dataclasses
 from pathlib import Path
 
-from PySide6.QtWidgets import (QCheckBox, QComboBox, QDialog, QFileDialog, QFormLayout, QGroupBox, QHBoxLayout,
-                               QLabel, QLineEdit, QListWidget, QPushButton, QScrollArea, QSpinBox, QSplitter,
-                               QVBoxLayout, QWidget)
+from PySide6.QtCore import Qt, QTimer
+from PySide6.QtWidgets import (QCheckBox, QComboBox, QDialog, QFileDialog, QFormLayout, QHBoxLayout, QLabel,
+                               QLineEdit, QListWidget, QPushButton, QScrollArea, QSpinBox, QSplitter, QVBoxLayout,
+                               QWidget)
 
 from estructo.aplicacoes import alavanca as av
 from estructo.aplicacoes import alavanca_desenho as ad
@@ -18,7 +19,18 @@ from estructo.aplicacoes import sapata as sp
 from estructo.desenho import documento as dd
 from estructo.desenho.ferros import BITOLAS
 from estructo_ui.desenho2d.documento_vista import VistaDocumento
+from estructo_ui.ferramenta_isolada import (
+    BarraContexto, CabecalhoFerramenta, FaixaInfo, Rodape, SecaoRecolhivel, aplicar_estilo, botao_principal, cartao)
 from estructo_ui.janelas.sapata import _spin
+
+
+def _form(secao: SecaoRecolhivel) -> QFormLayout:
+    """Formulário dentro de uma seção recolhível (P.12d4)."""
+    f = QFormLayout()
+    f.setLabelAlignment(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter)
+    f.setVerticalSpacing(8)
+    secao.layout_conteudo.addLayout(f)
+    return f
 
 ESCALAS = (("1:25", None), ("1:50", 50))
 # campo: (rótulo, mínimo, máximo) em cm
@@ -30,23 +42,8 @@ GEOMETRIA = (("f", "f (divisa à face do P1)", 0.0, 500.0), ("z", "z (eixo P1 ao
 S2 = (("B", "B (∥ viga)", 20.0, 2000.0), ("L", "L (transversal)", 20.0, 2000.0), ("h", "h", 10.0, 500.0))
 
 
-def dados_iniciais() -> av.AlavancaDados:
-    """O caso de test_aplicacao_alavanca: P1 20 × 40 a 5 cm da divisa, P2 30 × 30 a 4,00 m, sapata de divisa
-    1,40 × 2,60 (h 60/25), viga 30 × 80, CA-50, fck 25."""
-    return av.AlavancaDados(
-        nome="VA1", f=0.05, p1=av.Pilar("P1", 0.20, 0.40), p2=av.Pilar("P2", 0.30, 0.30), z=4.0, B1=1.40, A1=2.60,
-        h1=0.60, h0=0.25, bw=0.30, hv=0.80, cobrimento=0.05, aco="50A", fck=25.0, phi_l=16.0, n_topo=4, n_fundo=2,
-        pele=av.ArranjoBarras(10.0, 2), costura=2.0e-4, phi_costura=10.0, phi_t=8.0,
-        estribos_sapata=av.EstribosTrecho(0.10, 2), estribos_vao=av.EstribosTrecho(0.20, 2),
-        principal=av.ArranjoBarras(12.5, 9, 0.15), distribuicao=av.ArranjoBarras(8.0, 17, 0.15))
-
-
-def sapata2_inicial(d: av.AlavancaDados) -> sp.SapataDados:
-    """Sapata do P2 nova: 1,20 × 1,20 × 0,50, ø10 a 15,6 nas duas direções, o P2 no centro."""
-    s = (1.20 - 2 * d.cobrimento - 0.010) / 7
-    return sp.SapataDados(nome="S2", B=1.2, L=1.2, h=0.5, cobrimento=d.cobrimento, aco=d.aco, fck=d.fck,
-                          pilares=[(d.p2.id, _ret(d.p2.bx, d.p2.by))],
-                          malhas={"inferior_x": sp.Malha(10.0, 8, s), "inferior_y": sp.Malha(10.0, 8, s)})
+dados_iniciais = av.dados_iniciais                # o caso inicial mora no domínio (Detalhar elementos)
+sapata2_inicial = av.sapata2_inicial
 
 
 def _ret(bx, by):
@@ -68,7 +65,6 @@ class JanelaAlavanca(QDialog):
         self.setObjectName("janelaAlavanca")
         # P.7i: `gravar_no_projeto(doc) -> str` grava o detalhe no projeto aberto (a janela principal liga)
         self._gravar_no_projeto = gravar_no_projeto
-        self.resize(1280, 800)
         self.caminho = Path(caminho) if caminho else None
         self._carregando = False
         self._aplicando = False
@@ -83,8 +79,10 @@ class JanelaAlavanca(QDialog):
 
         painel = QWidget()
         col = QVBoxLayout(painel)
-        geo = QGroupBox("Geometria (cm)")
-        g = QFormLayout(geo)
+        col.setContentsMargins(0, 0, 6, 0)
+        col.setSpacing(10)
+        geo = SecaoRecolhivel("Geometria (cm)")
+        g = _form(geo)
         self.nome = QLineEdit()
         self.nome.setObjectName("nomeViga")
         g.addRow("Nome da viga", self.nome)
@@ -96,8 +94,8 @@ class JanelaAlavanca(QDialog):
         g.addRow("Lastro de concreto magro", self.magro)
         col.addWidget(geo)
 
-        pil = QGroupBox("Pilares (cm; bx na direção da viga)")
-        p = QFormLayout(pil)
+        pil = SecaoRecolhivel("Pilares (cm; bx na direção da viga)")
+        p = _form(pil)
         self.pilares = {}
         for k in ("p1", "p2"):
             nome = QLineEdit()
@@ -110,8 +108,8 @@ class JanelaAlavanca(QDialog):
             self.pilares[k] = (nome, bx, by)
         col.addWidget(pil)
 
-        mat = QGroupBox("Materiais e desenho")
-        m = QFormLayout(mat)
+        mat = SecaoRecolhivel("Materiais e desenho")
+        m = _form(mat)
         self.aco = QComboBox()
         self.aco.setObjectName("acoAlavanca")
         for a in BITOLAS:
@@ -127,8 +125,8 @@ class JanelaAlavanca(QDialog):
         m.addRow("Escala", self.escala)
         col.addWidget(mat)
 
-        viga = QGroupBox("Viga (arranjo do dimensionamento)")
-        v = QFormLayout(viga)
+        viga = SecaoRecolhivel("Viga (arranjo do dimensionamento)")
+        v = _form(viga)
         self.phi_l = self._combo("phi_l")
         self.n_topo, self.n_fundo = _inteiro("n_topo", 0, 50), _inteiro("n_fundo", 0, 50)
         v.addRow("ø longitudinal", self.phi_l)
@@ -153,8 +151,8 @@ class JanelaAlavanca(QDialog):
             self.estribos[k] = (s, r)
         col.addWidget(viga)
 
-        sap = QGroupBox("Sapata de divisa (arranjo do dimensionamento)")
-        s_ = QFormLayout(sap)
+        sap = SecaoRecolhivel("Sapata de divisa (arranjo do dimensionamento)")
+        s_ = _form(sap)
         self.arranjos = {}
         for k, rotulo in (("principal", "Principal ∥ A1"), ("distribuicao", "Distribuição ∥ B1")):
             usar = QCheckBox(rotulo)
@@ -165,8 +163,8 @@ class JanelaAlavanca(QDialog):
             self.arranjos[k] = (usar, phi, n, s)
         col.addWidget(sap)
 
-        s2 = QGroupBox("Sapata do P2")
-        q = QFormLayout(s2)
+        s2 = SecaoRecolhivel("Sapata do P2")
+        q = _form(s2)
         self.usar_s2 = QCheckBox("Desenhar a sapata do P2")
         self.usar_s2.setObjectName("usarS2")
         q.addRow(self.usar_s2)
@@ -188,42 +186,79 @@ class JanelaAlavanca(QDialog):
         self.avisos = QListWidget()
         self.avisos.setObjectName("avisosAlavanca")
         self.avisos.setMaximumHeight(120)
-        col.addWidget(QLabel("Avisos do detalhamento"))
-        col.addWidget(self.avisos)
+        avisos = SecaoRecolhivel("Avisos do detalhamento")
+        avisos.layout_conteudo.addWidget(self.avisos)
+        col.addWidget(avisos)
         col.addStretch(1)
         rolagem = QScrollArea()
         rolagem.setWidgetResizable(True)
         rolagem.setWidget(painel)
         rolagem.setMinimumWidth(460)
 
+        rolagem.setFrameShape(QScrollArea.Shape.NoFrame)
+        rolagem.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        # P.12d4: padrão visual das ferramentas isoladas (como a janela da sapata, P.12d3)
+        barra = BarraContexto()
+        enquadrar = QPushButton("⛶  Enquadrar")
+        enquadrar.setObjectName("enquadrarAlavanca")
+        enquadrar.clicked.connect(self.vista.enquadrar)
+        barra.adicionar("", enquadrar)
+        barra.fim()
+        lado_desenho = QWidget()
+        cdes = QVBoxLayout(lado_desenho)
+        cdes.setContentsMargins(0, 0, 0, 0)
+        cdes.setSpacing(8)
+        cdes.addWidget(barra)
+        cdes.addWidget(cartao(self.vista), 1)
         divisor = QSplitter()
         divisor.addWidget(rolagem)
-        divisor.addWidget(self.vista)
+        divisor.addWidget(lado_desenho)
         divisor.setStretchFactor(1, 1)
-        botoes = QHBoxLayout()
-        for texto, nome, acao in (("Desfazer", "desfazerAlavanca", self.vista.desfazer),
-                                  ("Refazer", "refazerAlavanca", self.vista.refazer),
-                                  ("Abrir…", "abrirAlavanca", self.abrir),
-                                  ("Salvar", "salvarAlavanca", self.salvar),
-                                  ("Exportar DXF…", "exportarAlavanca", self.exportar_dxf),
-                                  *((("Gravar no projeto", "gravarNoProjetoAlavanca", self.gravar_no_projeto),)
-                                    if gravar_no_projeto is not None else ()),
-                                  ("Fechar", "fecharAlavanca", self.reject)):
+        divisor.setSizes([520, 1000])
+        divisor.setHandleWidth(10)
+        rodape = Rodape()
+        for texto, nome, acao in (("↶", "desfazerAlavanca", self.vista.desfazer),
+                                  ("↷", "refazerAlavanca", self.vista.refazer)):
             b = QPushButton(texto)
             b.setObjectName(nome)
+            b.setToolTip("Desfazer" if nome.startswith("desfazer") else "Refazer")
             b.clicked.connect(acao)
-            botoes.addWidget(b)
+            rodape.adicionar(b)
+        rodape.adicionar(QLabel("Arranjo informado — não dimensionado nesta janela."), 1)
+        for texto, nome, acao in (("Abrir…", "abrirAlavanca", self.abrir),
+                                  *((("Gravar no projeto", "gravarNoProjetoAlavanca", self.gravar_no_projeto),)
+                                    if gravar_no_projeto is not None else ()),
+                                  ("💾  Salvar", "salvarAlavanca", self.salvar),
+                                  ("Exportar DXF…", "exportarAlavanca", self.exportar_dxf),
+                                  ("✕  Fechar", "fecharAlavanca", self.reject)):
+            b = botao_principal(texto) if nome == "salvarAlavanca" else QPushButton(texto)
+            b.setObjectName(nome)
+            b.clicked.connect(acao)
+            rodape.adicionar(b)
         self.mensagem = QLabel("")
         self.mensagem.setObjectName("mensagemAlavanca")
         self.mensagem.setWordWrap(True)
+        self.cabecalho = CabecalhoFerramenta("Viga alavanca — desenho e detalhamento")
+        corpo = QWidget()
+        cc = QVBoxLayout(corpo)
+        cc.setContentsMargins(12, 10, 12, 6)
+        cc.setSpacing(10)
+        cc.addWidget(FaixaInfo("Edição do detalhamento · arranjo informado, sem dimensionamento nesta janela"))
+        cc.addWidget(divisor, 1)
+        cc.addWidget(self.mensagem)
         raiz = QVBoxLayout(self)
-        raiz.addWidget(divisor, 1)
-        raiz.addWidget(self.mensagem)
-        raiz.addLayout(botoes)
+        raiz.setContentsMargins(0, 0, 0, 0)
+        raiz.setSpacing(0)
+        raiz.addWidget(self.cabecalho)
+        raiz.addWidget(corpo, 1)
+        raiz.addWidget(rodape)
+        self.resize(1500, 900)
+        aplicar_estilo(self)
 
         self._ligar()
         self._preencher()
         self.vista.enquadrar()
+        QTimer.singleShot(0, self.vista.canvas, self.vista.enquadrar)   # de novo com o tamanho final da janela
 
     # --- montagem ---------------------------------------------------------------------------------------------------
     def _combo(self, nome: str) -> QComboBox:
@@ -337,7 +372,7 @@ class JanelaAlavanca(QDialog):
                 self._bitolas(phi, mm.phi)
                 n.setValue(mm.n)
                 s.setValue(mm.s * 100)
-            self._mostrar_avisos(d)
+            self._mostrar_avisos(d, s2)
         finally:
             self._carregando = False
 
@@ -356,7 +391,8 @@ class JanelaAlavanca(QDialog):
             else None, costura=self.costura.value() / 1e4, phi_costura=self.phi_costura.currentData(),
             phi_t=self.phi_t.currentData(),
             **{k: av.EstribosTrecho(s.value() / 100, r.value()) for k, (s, r) in self.estribos.items()},
-            principal=arranjo("principal"), distribuicao=arranjo("distribuicao"))
+            principal=arranjo("principal"), distribuicao=arranjo("distribuicao"),
+            compativel_sapatacalc=bool(self._gravados()[0] and self._gravados()[0].compativel_sapatacalc))
         if not self.usar_s2.isChecked():
             return d, None
         _d, antes = self._gravados()
@@ -391,14 +427,14 @@ class JanelaAlavanca(QDialog):
         finally:
             self._aplicando = False
         if feito:
-            self._mostrar_avisos(d)
+            self._mostrar_avisos(d, s2)
             self.mensagem.setText(f"Viga alavanca {d.nome} refeita")
         return feito
 
-    def _mostrar_avisos(self, d: av.AlavancaDados) -> None:
+    def _mostrar_avisos(self, d: av.AlavancaDados, s2=None) -> None:
         self.avisos.clear()
         try:
-            self.avisos.addItems(av.detalhar(d)[1])
+            self.avisos.addItems(av.detalhar(d, s2)[1])
         except ValueError as erro:
             self.avisos.addItem(str(erro))
 

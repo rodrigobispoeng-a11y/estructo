@@ -120,7 +120,7 @@ def nokkentved(bloco: Bloco, carga: Carregamento) -> ResultadoReacoes:
         raise ForaDoDominio("Nokkentved supõe estacas articuladas; há cabeça engastada (use o bloco rígido de 6 GL)")
     if any(abs(e.inclinacao) > 1e-9 for e in est):
         raise ForaDoDominio("Nokkentved supõe estacas verticais; há estaca inclinada (use o bloco rígido de 6 GL)")
-    if len({round(e.diametro, 6) for e in est}) > 1 or len({e.k_axial() for e in est}) > 1:
+    if len({(round(e.diametro, 6), e.secao) for e in est}) > 1 or len({e.k_axial() for e in est}) > 1:
         raise ForaDoDominio("Nokkentved supõe estacas iguais; há diâmetros ou rigidezes diferentes "
                             "(use o bloco rígido de 6 GL)")
     F, M, O = resultantes(bloco, carga)
@@ -186,7 +186,7 @@ def rigidezes(bloco: Bloco) -> tuple[list[float], list[str]]:
             raise ValueError(f"{bloco.id}: mola transversal nas estacas {', '.join(com_mola)} exige rigidez axial "
                              "informada (kN/m ou E e comprimento) em todas as estacas")
         avisos = []
-        if len({round(e.diametro, 6) for e in bloco.estacas}) > 1:
+        if len({round(e.area, 9) for e in bloco.estacas}) > 1:
             avisos.append("rigidez axial relativa pela área da estaca (mesmo módulo e mesmo comprimento; D-207)")
         return [e.area for e in bloco.estacas], avisos
     faltam = [e.id for e, k in zip(bloco.estacas, ks) if k is None]

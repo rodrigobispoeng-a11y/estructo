@@ -223,6 +223,20 @@ QPushButton[papel="principal"]:disabled {{ background: {c.principal_desabilitado
 QFrame[aviso="ambar"] {{ background: {c.ambar_fundo}; border: 1px solid {c.ambar}; border-radius: {e.raio_px}px; }}
 QFrame[aviso="erro"] {{ background: {c.vermelho_fundo}; border: 1px solid {c.vermelho}; border-radius: {e.raio_px}px; }}
 QFrame[aviso="info"] {{ background: {c.hover_botao}; border: 1px solid {c.petroleo}; border-radius: {e.raio_px}px; }}
+QFrame[aviso="ok"] {{ background: {c.fundo_painel}; border: 1px solid {c.verde_ok}; border-radius: {e.raio_px}px; }}
+
+QFrame#topoFerramenta {{ background: {c.fundo_painel}; border: none; border-bottom: 1px solid {c.borda}; }}
+QLabel#tituloFerramenta {{ font-size: {t.tamanho_titulo_pt}pt; font-weight: 700; }}
+QLabel#subtituloFerramenta {{ color: {c.texto_secundario}; }}
+QLabel#mensagemEntrada {{ color: {c.vermelho}; }}
+QFrame#barraContexto {{ background: {c.fundo_painel}; border: 1px solid {c.borda}; border-radius: {e.raio_px}px; }}
+QFrame#separadorContexto {{ color: {c.borda}; }}
+QToolButton#botaoCamadas {{ border: 1px solid {c.borda_forte}; padding: 2px 8px; }}
+QToolButton#tituloSecao {{ background: {c.grupo_inspector}; border: none; border-bottom: 1px solid {c.borda};
+    border-radius: 0; padding: 6px 8px; font-weight: 600; text-align: left; }}
+QToolButton#tituloSecao:checked {{ background: {c.grupo_inspector}; border-color: {c.borda}; }}
+QToolButton#tituloSecao:hover {{ background: {c.hover_botao}; }}
+QFrame#conteudoSecao {{ background: {c.fundo_painel}; border: none; }}
 
 QStatusBar {{ background: {c.fundo_vista}; border-top: 1px solid {c.borda}; }}
 QCheckBox::indicator:checked {{ background: {c.petroleo}; border: 1px solid {c.petroleo}; border-radius: 2px; }}

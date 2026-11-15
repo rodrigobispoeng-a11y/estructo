@@ -141,6 +141,8 @@ class SapataDados:
     folga: float | None = None
     faixas: dict = field(default_factory=dict)     # P.6a4a: {id do pilar: FaixaPilar}
     estribos: Estribos | None = None               # P.6a4d1
+    # D-382: True volta às regras do SapataCalc (perna para cima, superior no eixo da inferior, malhas sem os estribos)
+    compativel_sapatacalc: bool = False
 
 
 def validar(d: SapataDados) -> list[str]:
@@ -402,6 +404,7 @@ class ArmacaoSapata:
     posicoes: list
     avisos: list
     estribos: list = field(default_factory=list)   # P.6a4d1: PosicaoEstribo, numeradas depois das de flexão
+    compativel_sapatacalc: bool = False            # D-382: regras do SapataCalc (sem as recomendações adotadas)
 
     @property
     def massa(self) -> float:
@@ -424,7 +427,69 @@ def _folga_dobra(malhas: dict, chave: str, aco: str) -> float:
     return outra.phi / 10.0 + (0.0 if d is None else d / 2.0)
 
 
-def detalhar(d: SapataDados) -> ArmacaoSapata:
+def recuo_superior(d: SapataDados, eixo: str, compativel_sapatacalc: bool = False) -> float:
+    """D-382 (recomendação adotada em 15/11/2026): quanto (cm, de cada lado) a camada superior paralela a `eixo` entra
+    em relação às barras de baixo paralelas a ela (a malha inferior e as faixas sob os pilares no mesmo eixo): o maior
+    ø + D/2 entre elas (o fim da dobra de baixo, a mesma folga da 2ª camada em `_folga_dobra`) + ø_sup de folga
+    livre. As pernas de cima descem por dentro das de baixo e se apoiam no trecho reto da malha inferior, longe do arco
+    da dobra (a regra ø_inf + ø_sup da 1ª redação da D-382 punha a ponta sobre o arco; o detector de colisão mostrou).
+    Sem barra de baixo paralela ou no modo SapataCalc, zero (a superior sem inferior paralela fica como no SapataCalc;
+    D-382). Bitola sem pino na Tabela 9.1: só ø (o aviso «gancho não conferido» já sai)."""
+    sup = d.malhas.get(f"superior_{eixo}")
+    baixo = [m.phi for m in (d.malhas.get(f"inferior_{eixo}"),) if m is not None]
+    baixo += [f.phi for f in d.faixas.values() if f.eixo == eixo]
+    if compativel_sapatacalc or sup is None or not baixo:
+        return 0.0
+
+    def dobra(phi):
+        pino = pino_gancho_cm(phi, d.aco)
+        return phi / 10.0 + (0.0 if pino is None else pino / 2.0)
+    return max(dobra(phi) for phi in baixo) + sup.phi / 10.0
+
+
+def _reta_superior(d: SapataDados, eixo: str, compativel_sapatacalc: bool) -> int:
+    """cm, reta externa da superior paralela a `eixo` sem `vao` (vão inteiro): para baixo com o recuo (D-382)."""
+    vao = (d.B if eixo == "x" else d.L) * 100
+    recuo = 2 * recuo_superior(d, eixo, compativel_sapatacalc)
+    return (para_baixo if recuo else arred)(vao - 2 * d.cobrimento * 100 - recuo)
+
+
+def _recuo_da_outra(d: SapataDados, chave: str, compativel_sapatacalc: bool) -> float:
+    """D-382: cm a mais na folga das pontas da camada superior, porque as pernas da outra camada superior entram o
+    recuo efetivo dela, (vão − 2c − reta)/2 com a reta já arredondada para baixo (as barras da camada ficam fora da
+    dobra delas, como na inferior)."""
+    face, eixo = chave.split("_")
+    outro = "y" if eixo == "x" else "x"
+    m = d.malhas.get(f"superior_{outro}")
+    if face != "superior" or m is None or m.vao is not None or m.trecho is not None:
+        return 0.0
+    if not recuo_superior(d, outro, compativel_sapatacalc):
+        return 0.0
+    vao = (d.B if outro == "x" else d.L) * 100
+    return (vao - 2 * d.cobrimento * 100 - _reta_superior(d, outro, compativel_sapatacalc)) / 2.0
+
+
+def para_baixo(x: float) -> int:
+    """D-382 (recomendação adotada em 15/11/2026): perna que vai até o cobrimento, em cm inteiros para baixo (a ponta
+    não come o cobrimento nominal; tolerância de 1e−6)."""
+    if not math.isfinite(x):
+        raise ValueError(f"medida de peça não finita: {x}")
+    return int(math.floor(x + 1e-6))
+
+
+def detalhar(d: SapataDados, compativel_sapatacalc: bool | None = None) -> ArmacaoSapata:
+    """Posições e estribos da sapata. D-382 (recomendações adotadas em 15/11/2026, aguardam o Eng. Rodrigo):
+    - a perna que vai até o cobrimento é arredondada para baixo (o SapataCalc arredonda para cima e a ponta come até
+      1 cm do cobrimento);
+    - a malha superior fica por dentro da inferior: a reta da superior perde 2·(ø_inf + D_inf/2 + ø_sup)
+      (`recuo_superior`),
+      e as pernas descem por dentro das de baixo até se apoiarem no trecho reto da malha inferior; as barras da
+      superior começam depois da dobra da outra camada superior, já recuada;
+    - com estribos, as malhas ficam por dentro deles: as camadas sobem (e as pernas perdem) um ø do estribo.
+    `compativel_sapatacalc=True` (ou o campo dos dados) volta às regras do SapataCalc (referência de aceite do desenho,
+    D-149)."""
+    if compativel_sapatacalc is None:
+        compativel_sapatacalc = bool(d.compativel_sapatacalc)
     erros = validar(d)
     if erros:
         raise ValueError("; ".join(erros))
@@ -442,10 +507,18 @@ def detalhar(d: SapataDados) -> ArmacaoSapata:
                           + ("h0." if trap else "h."))
     phi_cm = {ch: m.phi / 10.0 for ch, m in d.malhas.items()}
     desconto = {"inferior_y": phi_cm.get("inferior_x", 0.0), "superior_y": phi_cm.get("superior_x", 0.0)}
+    perna_de = arred if compativel_sapatacalc else para_baixo
+    # D-382: com estribos, as malhas ficam por dentro deles (um ø do estribo em cima e embaixo)
+    est = 0.0 if (compativel_sapatacalc or d.estribos is None) else d.estribos.phi / 10.0
+    # D-382: as pernas da superior descem por dentro das de baixo e se apoiam na malha inferior (espessura das duas
+    # camadas de baixo; a 2ª camada é a maior bitola entre a malha em y e as faixas)
+    apoio = 0.0 if compativel_sapatacalc else (
+        phi_cm.get("inferior_x", 0.0)
+        + max([phi_cm.get("inferior_y", 0.0)] + [f.phi / 10.0 for f in d.faixas.values()]))
     posicoes = []
     for chave in ORDEM_MALHAS:
         if chave == "superior_x":
-            _faixas(d, posicoes, avisos, cob, hb, phi_cm.get("inferior_x", 0.0))
+            _faixas(d, posicoes, avisos, cob, hb, phi_cm.get("inferior_x", 0.0), perna_de, est)
         m = d.malhas.get(chave)
         if m is None:
             continue
@@ -465,19 +538,30 @@ def detalhar(d: SapataDados) -> ArmacaoSapata:
             coords = [v * 100 for v in m.coordenadas]
             origem += ", mínima fora das faixas sob os pilares"
         else:
-            coords = _coords_malha(span_d, cob, m.phi, m.n, m.s * 100, _folga_dobra(d.malhas, chave, d.aco))
+            coords = _coords_malha(span_d, cob, m.phi, m.n, m.s * 100,
+                                   _folga_dobra(d.malhas, chave, d.aco)
+                                   + _recuo_da_outra(d, chave, compativel_sapatacalc))
         if m.vao is not None:                          # barras só no comprimento da plataforma, perna pela altura h
             v0, v1 = (v * 100 for v in m.vao)
             vao, centro, altura = v1 - v0, (v0 + v1) / 2, d.h * 100
+        # D-382: a superior por dentro da inferior paralela a ela (`recuo_superior` de cada lado); a reta vai ao cm
+        # para baixo para o arredondamento não pôr a ponta de volta sobre a dobra de baixo
+        # (só no vão inteiro: a superior só da plataforma, `vao`, tem as pernas longe das dobras de baixo)
+        recuo = 2 * recuo_superior(d, eixo, compativel_sapatacalc) if (face == "superior" and m.vao is None) else 0.0
         pos = Posicao(nome=f"N{len(posicoes) + 1}", chave=chave, face=face, direcao=eixo, phi=float(m.phi),
-                      quantidade=m.n, espacamento=m.s * 100, reta=arred(vao - 2 * cob),
-                      perna=arred(altura - 2 * cob - desconto.get(chave, 0.0)), coordenadas=coords,
+                      quantidade=m.n, espacamento=m.s * 100,
+                      reta=(para_baixo if recuo else arred)(vao - 2 * cob - recuo),
+                      perna=perna_de(altura - 2 * cob - est - desconto.get(chave, 0.0)
+                                     - (est + apoio if face == "superior" else 0.0)), coordenadas=coords,
                       origem=origem, centro=centro)
         posicoes.append(pos)
         if pos.comprimento > BARRA_COMERCIAL + 1e-6:
             avisos.append(f"{pos.nome}: C = {pos.comprimento} cm passa da barra comercial de 12 m; emendas por "
                           "traspasse não detalhadas.")
-    return ArmacaoSapata(d, posicoes, avisos, _estribos(d, len(posicoes) + 1, avisos))
+    if not compativel_sapatacalc:
+        avisos.append("Hipótese da D-382, aguardando o Eng. Rodrigo: pernas arredondadas para baixo; malha superior "
+                      "por dentro da inferior, com as pernas apoiadas nela; malhas por dentro dos estribos.")
+    return ArmacaoSapata(d, posicoes, avisos, _estribos(d, len(posicoes) + 1, avisos), compativel_sapatacalc)
 
 
 def altura_estribo(d: SapataDados, par) -> int:
@@ -511,7 +595,8 @@ def _aviso_12m(pos: Posicao, avisos: list) -> None:
                       "traspasse não detalhadas.")
 
 
-def _faixas(d: SapataDados, posicoes: list, avisos: list, cob: float, hb: float, phi_x: float) -> None:
+def _faixas(d: SapataDados, posicoes: list, avisos: list, cob: float, hb: float, phi_x: float, perna_de=arred,
+            est: float = 0.0) -> None:
     """Faixas transversais sob os pilares, na ordem dos pilares, depois das malhas inferiores (SapataCalc): barras
     inferiores centradas no pilar, perna menor de um ø da malha inferior em x (2ª camada), reta pelo vão inteiro."""
     for pid, _contorno in d.pilares:
@@ -524,7 +609,7 @@ def _faixas(d: SapataDados, posicoes: list, avisos: list, cob: float, hb: float,
         vao = (d.B if fx.eixo == "x" else d.L) * 100
         pos = Posicao(nome=f"N{len(posicoes) + 1}", chave=f"faixa_{pid}", face="inferior", direcao=fx.eixo,
                       phi=float(fx.phi), quantidade=fx.n, espacamento=s, reta=arred(vao - 2 * cob),
-                      perna=arred(hb - 2 * cob - phi_x), coordenadas=coords,
+                      perna=perna_de(hb - 2 * cob - est - phi_x), coordenadas=coords,
                       origem=f"Faixa transversal sob {pid}, barras paralelas a {fx.eixo}", pilar=pid)
         posicoes.append(pos)
         _aviso_12m(pos, avisos)
@@ -543,7 +628,8 @@ def para_dict(d: SapataDados) -> dict:
             "pilares": [[nome, [list(p) for p in contorno]] for nome, contorno in d.pilares],
             "faixas": {pid: [f.eixo, f.phi, f.n, f.s] for pid, f in d.faixas.items()},
             **({"estribos": [d.estribos.phi, d.estribos.s, [list(p) for p in d.estribos.pares]]}
-               if d.estribos is not None else {})}
+               if d.estribos is not None else {}),
+            **({"compativel_sapatacalc": True} if d.compativel_sapatacalc else {})}
 
 
 def _extras_malha(m: Malha) -> list:
@@ -567,7 +653,8 @@ def _malha_de_lista(v) -> Malha:
 def de_dict(dados: dict) -> SapataDados:
     if not isinstance(dados, dict):
         raise ValueError("dados da sapata: esperado objeto")
-    desconhecidos = set(dados) - set(CAMPOS_DADOS) - {"malhas", "pilares", "faixas", "estribos"}
+    desconhecidos = (set(dados) - set(CAMPOS_DADOS)
+                     - {"malhas", "pilares", "faixas", "estribos", "compativel_sapatacalc"})
     if desconhecidos:
         raise ValueError(f"dados da sapata: campos desconhecidos {sorted(desconhecidos)}")
     for campo, tipo in (("malhas", dict), ("faixas", dict), ("pilares", list), ("estribos", list)):
@@ -587,8 +674,17 @@ def de_dict(dados: dict) -> SapataDados:
     except (TypeError, ValueError, IndexError) as erro:
         raise ValueError(f"dados da sapata: estribos inválidos ({erro})") from erro
     d = SapataDados(**{c: dados[c] for c in CAMPOS_DADOS if c in dados}, malhas=malhas, pilares=pilares,
-                    faixas=faixas, estribos=estribos)
+                    faixas=faixas, estribos=estribos,
+                    compativel_sapatacalc=dados.get("compativel_sapatacalc", False) is True)
     erros = validar(d)
     if erros:
         raise ValueError("; ".join(erros))
     return d
+
+
+def dados_iniciais() -> SapataDados:
+    """Sapata nova: o caso 2,00 × 3,00 × 0,60 m do SapataCalc (c = 5 cm, ø12,5 nas duas direções, pilar 40 × 40)."""
+    return SapataDados(nome="S1", B=2.0, L=3.0, h=0.6, cobrimento=0.05, aco="50A",
+                          malhas={"inferior_x": Malha(12.5, 23, (3.00 - 0.10 - 0.0125) / 22),
+                                  "inferior_y": Malha(12.5, 15, (2.00 - 0.10 - 0.0125) / 14)},
+                          pilares=[("P1", [(-0.2, -0.2), (0.2, -0.2), (0.2, 0.2), (-0.2, 0.2)])])

@@ -388,6 +388,53 @@ CATALOGO: tuple[DefinicaoCriterio, ...] = (
                       "Pilares: bitolas mistas no arranjo: cantos até n bitolas da lista acima das intermediárias "
                       "(0 = bitola única)", "Pilares: armadura longitudinal", 0, 0, 3, "adimensional",
                       "18.4.2.2 e critério de detalhamento (U.10b2b, D-228)", _TODOS, ("dimensionamento de pilares",)),
+    # U.10b2n (D-228): uniformização da armadura longitudinal entre lances (`pilares.uniformizacao`)
+    DefinicaoCriterio("pilares_lance_superior_nao_excede",
+                      "Pilares: lance de cima nunca com bitola maior nem mais barras que o lance de baixo",
+                      "Pilares: armadura longitudinal", True, 0.0, 0.0, "adimensional",
+                      "critério de detalhamento (Eng. Rodrigo, 15/11/2026; D-228)", _TODOS,
+                      ("dimensionamento de pilares",), tipo="sim/não"),
+    DefinicaoCriterio("pilares_selecao_bitolas_lances",
+                      "Pilares: seleção das bitolas entre lances (como o K39 do TQS)",
+                      "Pilares: armadura longitudinal", "Por lance", 0.0, 0.0, "adimensional",
+                      "critério de detalhamento (D-228)", _TODOS, ("dimensionamento de pilares",), tipo="escolha",
+                      opcoes=("Por lance", "Intervalos de suavização", "Intervalo único")),
+    DefinicaoCriterio("pilares_porcentagem_admissivel_lances",
+                      "Pilares: porcentagem admissível de área a mais para uniformizar a bitola entre lances (%)",
+                      "Pilares: armadura longitudinal", 10.0, 0.0, 100.0, "adimensional",
+                      "critério de detalhamento (D-228)", _TODOS, ("dimensionamento de pilares",)),
+    # U.13e3b (D-312): engarrafamento na seção que diminui; 0 = esperas sempre (padrão, CONSERVADOR)
+    DefinicaoCriterio("pilares_engarrafamento_inclinacao",
+                      "Pilares: engarrafamento na seção que diminui: inclinação máxima da dobra, horizontal/vertical "
+                      "(0 = sem engarrafamento, esperas)", "Pilares: armadura longitudinal", 0.0, 0.0, 1.0 / 6.0,
+                      "adimensional", "ACI 318-19 10.7.4 por analogia (D-312)", _TODOS,
+                      ("dimensionamento de pilares",)),
+    # U.13e3f (D-317): arranque junto com as barras do primeiro lance (escritório, prancha-modelo D-311) ou separado,
+    # como o critério "Juntar armadura do arranque e primeiro lance" do TQS-Pilar (bitola mínima e pé-direito máximo)
+    DefinicaoCriterio("pilares_juntar_arranque",
+                      "Pilares: arranque junto com as barras do primeiro lance",
+                      "Pilares: armadura longitudinal", "Sempre junto ao primeiro lance", 0.0, 0.0, "adimensional",
+                      "critério de detalhamento (D-311, D-317)", _TODOS,
+                      ("dimensionamento de pilares", "detalhamento de armaduras"), tipo="escolha",
+                      opcoes=("Sempre junto ao primeiro lance", "Sempre separado", "Pela bitola e pelo pé-direito")),
+    DefinicaoCriterio("pilares_juntar_arranque_bitola_min",
+                      "Pilares: bitola mínima para juntar o arranque ao primeiro lance (mm)",
+                      "Pilares: armadura longitudinal", 16.0, 5.0, 40.0, "adimensional",
+                      "critério de detalhamento (D-317)", _TODOS,
+                      ("dimensionamento de pilares", "detalhamento de armaduras")),
+    DefinicaoCriterio("pilares_juntar_arranque_pe_direito_max",
+                      "Pilares: pé-direito máximo do primeiro lance para juntar o arranque",
+                      "Pilares: armadura longitudinal", 6.0, 1.0, 12.0, "comprimento",
+                      "critério de detalhamento (D-317)", _TODOS,
+                      ("dimensionamento de pilares", "detalhamento de armaduras")),
+    # pedido do Eng. Rodrigo de 15/11/2026 13h10 Cuiabá (D-356): faixa de estribos constante no lance, sem trecho
+    # adensado no traspasse; o espaçamento do lance já sai o menor entre o do lance e o da emenda (9.5.2.4)
+    DefinicaoCriterio("pilares_estribos_traspasse",
+                      "Pilares: estribos na região do traspasse",
+                      "Pilares: armadura transversal", "Faixa constante no lance", 0.0, 0.0, "adimensional",
+                      "9.5.2.4 e critério de detalhamento (D-356)", _TODOS,
+                      ("dimensionamento de pilares", "detalhamento de armaduras"), tipo="escolha",
+                      opcoes=("Faixa constante no lance", "Mais estribos no traspasse")),
     # U.10c2: estribo do lance (φt ≥ 5 mm e ≤ bw/10 conferidos no motor; s arredondado para baixo no passo)
     DefinicaoCriterio("pilares_bitolas_estribos",
                       "Pilares: bitolas de estribo para a escolha do estribo do lance (mm)",
@@ -490,6 +537,11 @@ CATALOGO: tuple[DefinicaoCriterio, ...] = (
                       20.0, 8.0, 40.0, "adimensional", "preferência do engenheiro (9.4.2.5)", _B_ESC, _BLOCOS),
     DefinicaoCriterio("blocos_phi_d_linha", "Blocos: bitola para a cota do tirante d' (mm)", "Blocos sobre estacas",
                       25.0, 8.0, 40.0, "adimensional", "D-202 (barras sobre as cabeças das estacas)", _B_ESC, _BLOCOS),
+    # Q.9f1 (D-253, hipótese até a resposta): acima deste número de estacas o detalhe segue o arranjo de bloco maior
+    # das pranchas 006/007 do escritório (planta com as barras inferiores desenhadas)
+    DefinicaoCriterio("blocos_estacas_bloco_maior", "Blocos: desenho de bloco maior acima de quantas estacas",
+                      "Blocos sobre estacas", 4.0, 1.0, 100.0, "adimensional", "D-253 (pranchas 006/007)", _B_ESC,
+                      _BLOCOS),
     # Muros de arrimo (P.6c7c; decisão do Eng. Rodrigo de 13/11/2026 na D-271: 20 kN/m³, mas configurável). Vale
     # quando o γsat do edifício e o do muro estão vazios (`estructo.modelo.empuxo`); só entra no cálculo com NA.
     # P.6i3d2 (D-278, hipótese): γ do solo de reaterro sobre a sapata, o padrão do SapataCalc (18 kN/m³); entra só na
@@ -498,6 +550,14 @@ CATALOGO: tuple[DefinicaoCriterio, ...] = (
                       "peso_especifico", "SapataCalc (γ do reaterro); D-278", _B_ESC, ("dimensionamento de sapatas",)),
     DefinicaoCriterio("muros_gama_sat", "Muros: γsat padrão do aterro", "Muros de arrimo", 20.0, 10.0, 30.0,
                       "peso_especifico", "Godoy (1972), areia medianamente compacta; D-271", _B_ESC, _MUROS),
+    # P.6c8a: estabilidade do muro isolado (motor do MuroCalc), os padrões do `new_criteria` do app
+    DefinicaoCriterio("muros_fs_tombamento", "Muros: FS mínimo ao tombamento", "Muros de arrimo", 2.0, 1.0, 5.0,
+                      "adimensional", "NBR 11682:2009 (MuroCalc, D-07)", _B_ESC, _MUROS),
+    DefinicaoCriterio("muros_fs_deslizamento", "Muros: FS mínimo ao deslizamento", "Muros de arrimo", 1.5, 1.0, 5.0,
+                      "adimensional", "NBR 11682:2009 (MuroCalc, D-07)", _B_ESC, _MUROS),
+    DefinicaoCriterio("muros_e_max", "Muros: e/B máximo da resultante na base (1/6 = base toda comprimida)",
+                      "Muros de arrimo", 1.0 / 6.0, 0.0, 0.5, "adimensional",
+                      "Hipótese conservadora do MuroCalc (D-02 do app)", _B_ESC, _MUROS),
     # K.10j (pedido do Eng. Rodrigo de 13/11/2026 14h22 Cuiabá): conforto da escada. O lançamento escolhe o número de
     # degraus que atende a estas faixas; fora delas, aviso. Blondel 2e + p de 63 a 65 cm (decisão da D-116); espelho e
     # piso pela NBR 9050:2020, item 6.8.2 (faixas como padrão; o código de obras local pode pedir outras).
@@ -677,7 +737,7 @@ GRUPOS: tuple[tuple[str, tuple[str, ...]], ...] = (
 
 # P.8a: bitolas que o detalhamento pode usar (preferência do escritório; na Central fica em Preferências do usuário e
 # em Armações, com escopo escritório). Padrão: todos os diâmetros nominais de barras CA-50 da NBR 7480:2022 mais o fio
-# de 5,0 mm do CA-60, igual a `muros.BITOLAS_MURO` do Estructo (o MuroCalc não tem o 22; o SapataCalc usa de 8 a 32).
+# de 5,0 mm do CA-60 (o muro, `muros.BITOLAS_MURO`, não usa o Ø5; o MuroCalc não tem o 22; o SapataCalc usa de 8 a 32).
 # Opções: todas as bitolas nominais da NBR 7480 de barras e fios. Editável pelo escritório.
 from estructo.desenho.ferros import BITOLAS as _BITOLAS_7480   # noqa: E402
 
@@ -686,6 +746,27 @@ CATALOGO = CATALOGO + (
                       (5.0, 6.3, 8.0, 10.0, 12.5, 16.0, 20.0, 22.0, 25.0, 32.0, 40.0), 0.0, 0.0, "adimensional",
                       "NBR 7480:2022 (diâmetros nominais)", ("escritório",), ("detalhamento de armaduras",),
                       tipo="lista", opcoes=tuple(sorted(set(_BITOLAS_7480["50A"]) | set(_BITOLAS_7480["60A"])))),
+)
+# P.9e: critérios de emissão do memorial (pela regra do P.8). Hipótese provisória até o modelo do Eng. Rodrigo (D-267):
+# o formato fica isolado em `desenho/memorial_pdf.py`; estes valores só escolhem o que entra.
+SECOES_MEMORIAL = ("Objeto e escopo", "Dados de entrada", "Armadura e detalhamento", "Avisos do detalhamento",
+                   "Hipóteses e pendências")
+CATALOGO = CATALOGO + (
+    DefinicaoCriterio("memorial_nivel", "Memorial: nível de detalhe padrão", "Emissão do memorial", "Resumido",
+                      0.0, 0.0, "adimensional", "critério de emissão (P.9e; hipótese provisória, D-267)",
+                      ("escritório", "edifício"), (), tipo="escolha", opcoes=("Resumido", "Detalhado")),
+    DefinicaoCriterio("memorial_agrupamento", "Memorial: agrupamento dos elementos", "Emissão do memorial",
+                      "Por tipo de elemento", 0.0, 0.0, "adimensional",
+                      "critério de emissão (P.9e; hipótese provisória, D-267)", ("escritório", "edifício"), (),
+                      tipo="escolha", opcoes=("Por tipo de elemento", "Por pavimento")),
+    DefinicaoCriterio("memorial_secoes", "Memorial detalhado: seções de cada elemento", "Emissão do memorial",
+                      SECOES_MEMORIAL, 0.0, 0.0, "adimensional",
+                      "critério de emissão (P.9e; hipótese provisória, D-267)", ("escritório", "edifício"), (),
+                      tipo="lista", opcoes=SECOES_MEMORIAL),
+    DefinicaoCriterio("memorial_formato", "Memorial: formato do arquivo", "Emissão do memorial", "PDF",
+                      0.0, 0.0, "adimensional",
+                      "critério de emissão (P.9e; exportação só em DXF e PDF, decisão de 14/11/2026)",
+                      ("escritório", "edifício"), (), tipo="escolha", opcoes=("PDF",)),
 )
 _ELEMENTOS = {
     "gama_c": ("Gerais", "Vigas", "Pilares", "Lajes", "Fundações"),
@@ -780,6 +861,14 @@ _ELEMENTOS = {
     "pilares_tolerancia_vertice": ("Pilares",),
     "pilares_bitolas_longitudinais": ("Pilares",),
     "pilares_bitolas_mistas_saltos": ("Pilares",),
+    "pilares_lance_superior_nao_excede": ("Pilares",),
+    "pilares_selecao_bitolas_lances": ("Pilares",),
+    "pilares_porcentagem_admissivel_lances": ("Pilares",),
+    "pilares_engarrafamento_inclinacao": ("Pilares",),
+    "pilares_estribos_traspasse": ("Pilares",),
+    "pilares_juntar_arranque": ("Pilares",),
+    "pilares_juntar_arranque_bitola_min": ("Pilares",),
+    "pilares_juntar_arranque_pe_direito_max": ("Pilares",),
     "pilares_bitolas_estribos": ("Pilares",),
     "pilares_passo_espacamento_estribos": ("Pilares",),
     **{k: ("Fundações",) for k in ("blocos_espacamento_min_d", "blocos_folga_borda", "blocos_eficiencia_grupo",
@@ -790,7 +879,10 @@ _ELEMENTOS = {
                                    "blocos_tirantes", "blocos_momento_nao_absorvido")},
     "bitolas_disponiveis": ("Armações", "Preferências do usuário"),   # P.8a
     "muros_gama_sat": ("Muros",),                                      # P.6c7c
+    **{c: ("Muros",) for c in ("muros_fs_tombamento", "muros_fs_deslizamento", "muros_e_max")},   # P.6c8a
     "sapatas_gama_reaterro": ("Fundações",),                           # P.6i3d2
+    **{c: ("Emissão",) for c in ("memorial_nivel", "memorial_agrupamento", "memorial_secoes",
+                                 "memorial_formato")},                # P.9e
     **{c: ("Escadas",) for c in ("escadas_blondel_min", "escadas_blondel_max", "escadas_espelho_min",
                                  "escadas_espelho_max", "escadas_piso_min", "escadas_piso_max",
                                  "escadas_modulo_piso")},   # K.10j, K.10l

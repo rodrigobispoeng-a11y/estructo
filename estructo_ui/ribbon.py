@@ -460,13 +460,23 @@ ETAPAS: tuple[Etapa, ...] = (
     )),
     Etapa(6, "Armaduras", "viga", (
         AbaRibbon("Editor", (
-            GrupoRibbon("Editor", (_g("detalhamento.armaduras", "Armaduras", "armaduras", palavras=("barras", "ferros")),)),
+            GrupoRibbon("Editor", (_g("detalhamento.armaduras", "Armaduras", "armaduras", palavras=("barras", "ferros")),
+                                   # P.15a: os detalhes de todos os elementos do edifício pelas aplicações
+                                   _g("armaduras.detalhar", "Detalhar elementos", "armaduras",
+                                      palavras=("gerar detalhes", "detalhamento", "pilares", "blocos", "sapatas",
+                                                "escadas")))),
             # P.6a3b: aplicações da família no editor gráfico
             GrupoRibbon("Aplicações", (_g("armaduras.sapata", "Sapata", "fundacoes",
                                           palavras=("SapataCalc", "fundação", "malha", "detalhamento")),
                                        # P.6a4d2c: sapata de divisa com viga alavanca
                                        _g("armaduras.alavanca", "Viga alavanca", "fundacoes",
-                                          palavras=("SapataCalc", "divisa", "viga de equilíbrio", "fundação")))),
+                                          palavras=("SapataCalc", "divisa", "viga de equilíbrio", "fundação")),
+                                       # P.6c5a: o muro escolhido na planta, com o arranjo do cálculo
+                                       _g("armaduras.muro", "Muro", "muro_arrimo",
+                                          palavras=("MuroCalc", "muro de arrimo", "detalhamento", "contenção")),
+                                       # P.6g3: a escada escolhida na planta, com o arranjo editável
+                                       _p("armaduras.escada", "Escada", "escada",
+                                          palavras=("lance", "degraus", "detalhamento")))),
         )),
         AbaRibbon("Colisões", (
             GrupoRibbon("Verificar", (_g("armaduras.colisoes", "Verificar colisões", "colisoes"),)),
@@ -495,8 +505,8 @@ ETAPAS: tuple[Etapa, ...] = (
                                                         palavras=("pendências", "dúvidas", "revisão")),)))),
         AbaRibbon("Tabelas", (GrupoRibbon("Tabelas", (_g("documentacao.lista_ferros", "Lista de ferros", "lista_ferros",
                                                          palavras=("quantitativos", "aço")),)),)),
-        AbaRibbon("Emitir", (GrupoRibbon("Emitir", (_g("documentacao.exportar", "Exportar", "exportar",
-                                                       palavras=("DWG", "DXF", "PDF", "plotar")),
+        AbaRibbon("Emitir", (GrupoRibbon("Emitir", (_g("documentacao.exportar", "Emitir folhas", "exportar",   # P.7l
+                                                       palavras=("DWG", "DXF", "PDF", "plotar", "exportar", "revisão")),
                                                     # P.7l1: a planta do pavimento como sai nas fôrmas (Ctrl+P)
                                                     _p("documentacao.planta_dxf", "Planta de fôrmas em DXF", "exportar",
                                                        palavras=("DXF", "fôrmas", "planta", "LAYERST", "layer")),
@@ -551,8 +561,9 @@ ETAPAS: tuple[Etapa, ...] = (
                                      palavras=("MuroCalc", "muro em L", "empuxo")),
                                   _g("geotecnia.cortina_estacas", "Cortina de estacas", "cortina_estacas",
                                      palavras=("contenção", "estacas justapostas")))),
-            GrupoRibbon("Processar", (_g("geotecnia.verificar", "Verificar", "verificar_contencao",
-                                         palavras=("tombamento", "deslizamento", "estabilidade")),)),
+            GrupoRibbon("Processar", (_g("geotecnia.verificar", "Calcular muro", "verificar_contencao",   # P.6c8d1
+                                         palavras=("tombamento", "deslizamento", "estabilidade", "muro selecionado",
+                                                   "armadura do muro")),)),
             GrupoRibbon("Relatório", (_g("geotecnia.memorial", "Memorial da contenção", "memorial"),)),
         )),
     )),

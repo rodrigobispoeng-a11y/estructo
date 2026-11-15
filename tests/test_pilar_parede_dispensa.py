@@ -86,3 +86,81 @@ def test_redutor_085_com_topo_e_base_engastados():
     assert r.laminas[0].lam == pytest.approx(33.216 * 0.85) and r.laminas[0].reduzida
     r = pp.dispensa_efeitos_localizados(laminas_da_secao("Retangular", 2.24, 0.19), 3.0, engastado_topo_base=True)
     assert not r.laminas[0].reduzida and r.laminas[0].lam == pytest.approx(3.46 * 300 / 19)
+
+
+def test_pilar_parede_do_modelo_sem_dispensa_fica_pendente():
+    """U.11a2: pilar 100 × 19 cm do modelo (100 > 5·19: pilar-parede, 14.4.2.4), ℓ = 3,0 m: lâmina isolada (A),
+    λ = 3,46·300/19 = 54,6 ≥ 35, sem dispensa (15.9.2). Como as faixas da 15.9.3 ainda não são calculadas no modelo,
+    o lance sai com a pendência e não "atende"; a Central mostra o motivo. Pilar 50 × 19 (não é pilar-parede): sem
+    pendência."""
+    from estructo.pilares import dimensionamento as dm
+    from tests.test_pilar_dimensionamento_modelo import _esforcos, _modelo
+    ed, p, fund = _modelo(b=1.00, h=0.19)
+    p.cobrimento = 0.03
+    r = dm.dimensionar_pilares(ed, _esforcos(p.id, fund.id, n=1500.0))[(p.id, fund.id)]
+    assert r.localizados.pilar_parede and not r.localizados.dispensa
+    assert r.localizados.laminas[0].lam == pytest.approx(3.46 * 300 / 19)
+    assert not r.ok and any("15.9.3" in m and "15.9.2" in m for m in r.pendencias)
+    ed, p, fund = _modelo(b=0.50, h=0.19)
+    p.cobrimento = 0.03
+    r = dm.dimensionar_pilares(ed, _esforcos(p.id, fund.id, n=600.0))[(p.id, fund.id)]
+    assert not r.localizados.pilar_parede and not r.pendencias
+
+
+def test_vinculos_das_laminas_pelo_comando_de_dominio():
+    """U.11a2: os vínculos entram pelo comando `alterar` (desfazível) e vão para a dispensa; vínculo desconhecido é
+    erro na validação. Pilar 100 × 19, ℓ = 3,0, com as duas extremidades apoiadas pelo usuário: C, β = 3 > 1,
+    ℓe = 3/(2·3) = 0,5; λ = 3,46·50/19 = 9,1 < 35: dispensa."""
+    from estructo.modelo import comandos as cmd
+    from estructo.modelo.elementos import validar_pilar
+    from estructo.pilares import dimensionamento as dm
+    from tests.test_pilar_dimensionamento_modelo import _modelo
+    ed, p, fund = _modelo(b=1.00, h=0.19)
+    dif = cmd.alterar(ed, p.id, vinculos_laminas={"L1": ["apoiada", "apoiada"]})
+    cmd.aplicar(ed, dif)
+    loc = dm.efeitos_localizados(p, p.lance(fund.id), 3.0)
+    assert loc.laminas[0].caso == "C" and loc.laminas[0].lam == pytest.approx(3.46 * 50 / 19) and loc.dispensa
+    cmd.reverter(ed, dif)
+    assert not dm.efeitos_localizados(p, p.lance(fund.id), 3.0).dispensa
+    p.vinculos_laminas = {"L1": ["presa", "livre"]}
+    assert any(pr.caminho.endswith("vinculos_laminas") for pr in validar_pilar(ed, p, "p"))
+
+
+def test_faixas_do_exemplo_25_do_kimura_a_mao():
+    """U.11b1, 15.9.3. Kimura, exemplo 25: lâmina 224 × 19 cm, Nd = 7840 kN, M1xd = 1260 kN·m (no plano da lâmina),
+    m1yd = 62,5 kN·m/m no topo (fora do plano); o livro divide em 4 faixas de 19 × 56 cm (3h = 57 cm).
+    À mão: n_d(x) = Nd/b + 12·M1xd·x/b³ = 3500 + 15120/11,239424·x = 3500 + 1345,2647·x (kN/m, x do centro);
+    faixa de ponta [0,56; 1,12]: Ni = 3500·0,56 + 1345,2647·(1,12² − 0,56²)/2 = 1960 + 632,8125 = 2592,8125 kN;
+    faixa do meio [0; 0,56]: Ni = 1960 + 1345,2647·0,56²/2 = 1960 + 210,9375 = 2170,9375 kN; as do outro lado,
+    por simetria, 1960 − 210,9375 = 1749,0625 e 1960 − 632,8125 = 1327,1875 kN; Myid = m1yd·ai = 62,5·0,56 = 35 kN·m.
+    (Na primeira conta arredondei 1345,30 e cheguei a 2592,83 e 1327,17; refeito sem arredondar o coeficiente.)
+    No núcleo: lâmina ao longo de u, My = 1260 (σ varia com u) e Mx = 62,5·2,24 = 140 (σ varia com v)."""
+    lams = laminas_da_secao("Retangular", 2.24, 0.19)
+    fs = pp.esforcos_das_faixas(lams, 7840.0, 140.0, 1260.0)
+    assert [round(f.largura, 6) for f in fs] == [0.56] * 4
+    assert [f.n for f in fs] == pytest.approx([1327.1875, 1749.0625, 2170.9375, 2592.8125], abs=0.01)
+    assert sum(f.n for f in fs) == pytest.approx(7840.0)
+    assert all(f.m == pytest.approx(35.0) for f in fs)
+
+
+def test_faixas_numa_u_a_mao():
+    """U.11b1: U de alma 2,00 × 0,20 (em v = −2/9) e abas 0,80 × 0,20 (em u = ±0,90, centro em v = 5/18);
+    A = 0,40 + 2·0,16 = 0,72 m², centroide na origem (0,40·2/9 = 0,32·5/18). Simétrica em u: Iuv = 0.
+    Iv = ∫u² = 0,20·2³/12 + 2·(0,16·0,81 + 0,80·0,20³/12) = 0,133333 + 0,260267 = 0,3936 m⁴;
+    Iu = ∫v² = 0,40·(2/9)² + 2·0,20³/12 + 2·(0,16·(5/18)² + 0,20·0,80³/12) = 0,021086 + 0,041758 = 0,062844 m⁴.
+    N = 3000, Mx = 150, My = −400: σ(u, v) = 3000/0,72 − 400·u/0,3936 + 150·v/0,062844 (kPa).
+    Faixas de no máximo 3h = 0,60: alma em 4 de 0,50 (centros u = ±0,25, ±0,75; área 0,10), abas em 2 de 0,40
+    (centros v = 0,0778 e 0,4778; área 0,08). σ é linear, então Ni = σ(centro)·área:
+    alma 439,85 / 389,03 / 338,22 / 287,41; aba u = −0,9: 421,36 / 497,73; aba u = +0,9: 275,01 / 351,39 (soma 3000).
+    Myid = ∫σ·n na espessura: alma (n = +v) 150/0,062844·0,50·0,20³/12 = 0,796; abas (n = −u, de baixo para cima)
+    400/0,3936·0,40·0,20³/12 = 0,271 kN·m."""
+    lams = laminas_da_secao("Em U", 2.0, 1.0, [(2.0, 0.20), (1.0, 0.20), (1.0, 0.20)])
+    fs = pp.esforcos_das_faixas(lams, 3000.0, 150.0, -400.0)
+    por = {(f.lamina, f.indice): f for f in fs}
+    assert [round(por["L1", i].largura, 6) for i in (1, 2, 3, 4)] == [0.5] * 4
+    assert [por["L1", i].n for i in (1, 2, 3, 4)] == pytest.approx([439.85, 389.03, 338.22, 287.41], abs=0.01)
+    assert [por["L2", i].n for i in (1, 2)] == pytest.approx([421.36, 497.73], abs=0.01)
+    assert [por["L3", i].n for i in (1, 2)] == pytest.approx([275.01, 351.39], abs=0.01)
+    assert sum(f.n for f in fs) == pytest.approx(3000.0)
+    assert [por["L1", i].m for i in (1, 2, 3, 4)] == pytest.approx([0.796] * 4, abs=0.001)
+    assert [por[k, i].m for k in ("L2", "L3") for i in (1, 2)] == pytest.approx([0.271] * 4, abs=0.001)

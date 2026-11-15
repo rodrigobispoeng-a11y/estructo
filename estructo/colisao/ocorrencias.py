@@ -390,24 +390,23 @@ def nos_viga_pilar(barras, hospedeiros) -> list[NoVigaPilar]:
             if pil is None:
                 continue
             lim = (a.diametro(True) + b.diametro(True)) / 2000.0
+            if abs(x[2] - zb) >= lim - TOL:    # P.4e2: só o cruzamento que colide (a armadura de baixo da viga
+                continue                       # passa em planta sob o negativo da outra, longe dele)
             if a.elemento > b.elemento:
                 a, b, za, zb2 = b, a, zb, x[2]
             else:
                 za, zb2 = x[2], zb
             chave = (pil.id, a.elemento, b.elemento)
             g = grupos.setdefault(chave, {"pares": [], "pontos": [], "desce": {a.elemento: 0.0, b.elemento: 0.0},
-                                          "colide": False, "bit": {a.elemento: 0.0, b.elemento: 0.0}})
+                                          "bit": {a.elemento: 0.0, b.elemento: 0.0}})
             g["pares"].append((a.id, b.id))
             g["pontos"].append(ponto)
             g["desce"][a.elemento] = max(g["desce"][a.elemento], lim - (zb2 - za))
             g["desce"][b.elemento] = max(g["desce"][b.elemento], lim - (za - zb2))
             g["bit"][a.elemento] = max(g["bit"][a.elemento], a.bitola)
             g["bit"][b.elemento] = max(g["bit"][b.elemento], b.bitola)
-            g["colide"] = g["colide"] or abs(za - zb2) < lim - TOL
     saida = []
     for (pil, ea, eb), g in sorted(grupos.items()):
-        if not g["colide"]:
-            continue
         desce = {e: max(0.0, v) for e, v in g["desce"].items()}
 
         def chave(e):          # menor chave = fica por cima

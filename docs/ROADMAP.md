@@ -691,6 +691,16 @@ dos apps da família como referência de aceite. Só DXF até o ADR da bibliotec
     com desfazer e nova verificação; sessão do menu de avisos com filtro, recusar e lote explícito (a tela vai com a
     vista 3D no P.4e)
   - [ ] P.4e Barras na vista 3D VTK com seleção ligada ao 2D e "ir para colisão"
+    - [x] P.4e1 Cena 3D das armaduras sem Qt (`colisao/cena.py`): tubo de cada barra pela curva exata, hospedeiro
+      translúcido, marcador por aviso na cor da severidade, câmera e caixa de corte do "ir para colisão", ferros do
+      documento postos num plano e a proposta aceita de volta como comando do documento
+    - [x] P.4e2 Janela "Ferros em 3D" com o menu de avisos (filtro por classe e elemento, proposta, aceitar, recusar,
+      desfazer, ir para colisão) e a seleção ligada ao editor do documento (botão no editor; a proposta aceita entra
+      no desfazer do editor)
+    - [ ] P.4e3 Colocação 3D por aplicação: cada vista do detalhe (elevação e seções da viga e do pilar, planta da
+      laje, sapata, bloco, muro) no seu plano, com a repetição pela faixa, e o hospedeiro do elemento; abrir os ferros
+      em 3D do elemento a partir da árvore e da planta; ainda do 12.4/12.5: antes/depois da proposta em 2D e 3D,
+      filtro por pavimento, marcador do aviso na vista 2D e contagem por elemento no inspector
   - [ ] P.4f Engarrafamento proposto nas emendas e na mudança de seção de pilares e nas emendas e nós de vigas
   - [ ] P.4g [validação] CT-20 e CT-22 com colisões plantadas e versão limpa: AGUARDA VALIDAÇÃO do G03A
 - [x] P.5 DXF: exportação por níveis (F.5) com a identidade do ferro em XDATA e reabertura com os ferros; DXF de fora
@@ -1332,9 +1342,15 @@ Começa com esforços digitados. Dúvidas D-220 a D-239 e D-300 a D-319. Exemplo
   - [x] U.11a1 Dispensa dos efeitos localizados (15.9.2): pilar-parede pela 14.4.2.4, vínculos automáticos das
     extremidades verticais de cada lâmina, ℓe pela Figura 15.4 (casos A a D), λi e o redutor 0,85; b até a face de fora
     da lâmina que apoia (CONSERVADOR, D-306) (`estructo/pilares/pilar_parede.py`; 5 testes, um do exemplo 25 do Kimura)
-  - [ ] U.11a2 Vínculos das lâminas editáveis no pilar do modelo (comando de domínio) e na tela, e a dispensa no
-    dimensionamento do modelo e na Central
+  - [x] U.11a2 Vínculos das lâminas no pilar do modelo (`Pilar.vinculos_laminas`, pelo comando `alterar`, com
+    validação) e a dispensa no dimensionamento do modelo (`dimensionamento.efeitos_localizados`): pilar-parede sem
+    dispensa sai com pendência na Central até o U.11b (2 testes)
+  - [ ] U.11a3 Vínculos das lâminas na tela do pilar (pausada: prioridade no cálculo, pedido de 15/11/2026)
 - [ ] U.11b Faixas da 15.9.3 (norma aplicada à mão no teste)
+  - [x] U.11b1 Divisão em faixas (ai = min(3h; 1,00 m), larguras iguais) e esforços Ni e Myid de cada faixa pela
+    distribuição linear da seção inteira (Figura 15.5 na lâmina isolada; seção composta pela hipótese da D-307)
+    (2 testes à mão: exemplo 25 do Kimura e uma U)
+  - [ ] U.11b2 Dimensionamento das faixas no modelo (αb ≤ 0,6 quando Myid < M1d,mín), no lugar da pendência do U.11a2
 - [ ] U.11c Modelo com malha (consistência com faixas desacopladas e com a casca elástica) e esforços transversais da 18.5 (D-225)
 - [ ] U.11d Pilar-parede discretizado no pórtico, combinado com a frente Análise (D-232)
   - [x] U.11d1 Contrato com a Análise: lâminas da seção retangular, em L e em U (`estructo/pilares/laminas.py`,
@@ -1379,6 +1395,8 @@ Começa com esforços digitados. Dúvidas D-220 a D-239 e D-300 a D-319. Exemplo
   arranjo que passa já respeita a 17.3.5.3.2 (7 testes)
 - [ ] U.13 Detalhamento pelas pranchas do escritório com o ferro inteligente da Fase P: longitudinais, emendas, arranques, mudanças de
   seção, estribos e grampos, 3D e DXF (casos de pilar da 11.4)
+  - Modelo do desenho: a prancha de armação de pilares (PDF e DXF) enviada pelo Eng. Rodrigo em 15/11/2026, na pasta
+    privada de referências (fora do repositório); camadas, cores e folha comuns vêm do Emitir. Entra depois do U.11b2.
 - [ ] U.14 Edição de armadura do pilar: arranjo na seção com verificação na hora, ferramentas de lâminas e faixas
 - [ ] U.15 Memorial do pilar com o método de cada número
 - [ ] U.16 [validação] Aceite do G10P: oráculos e edifícios de teste com pilares do TQS V22, tolerâncias aprovadas antes

@@ -12,12 +12,13 @@ Oráculos:
 """
 from __future__ import annotations
 
-import subprocess
+import re
 
 from estructo import memoria as me
 from estructo.aplicacoes import memorias as mm
 from estructo.desenho import memorial_pdf as mp
 from tests.test_memorial_p9e_p9f import _com_elementos
+from tests.test_saida_folha_p7f import _conteudo_pdf
 
 
 def _tabela(secao, k=0):
@@ -58,7 +59,9 @@ def test_pdf_do_memorial_resumido(tmp_path):
     memorias, _ = mm.memorias_do_edificio(e)
     caminho = tmp_path / "memorial.pdf"
     mp.gerar_pdf(projeto, e, folha, memorias, caminho)
-    texto = subprocess.run(["pdftotext", "-layout", str(caminho), "-"], capture_output=True, text=True).stdout
+    # Sem pdftotext (o CI roda no Windows): o texto sai dos fluxos do reportlab, em WinAnsi com escapes octais.
+    conteudo = re.sub(rb"\\([0-7]{3})", lambda m: bytes([int(m.group(1), 8)]), _conteudo_pdf(caminho))
+    texto = conteudo.decode("cp1252", errors="replace")
     for trecho in ("Sumário", "Normas", "Materiais", "Durabilidade e cobrimentos", "Coeficientes e combinações",
                    "Conclusão condicionada", "Pendências"):
         assert trecho in texto, trecho

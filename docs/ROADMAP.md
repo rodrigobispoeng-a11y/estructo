@@ -1020,6 +1020,13 @@ dos apps da família como referência de aceite. Só DXF até o ADR da bibliotec
 - [x] P.10 Botões em construção bloqueados para clique (pedido do Eng. Rodrigo de 13/11/2026): todo comando do ribbon
   sem ação no registro central fica desabilitado com a dica «em construção» (botões, opções de lista e cópias das abas
   contextuais); ao receber a ação (`definir_acao`), o botão libera sozinho; atalho e linha de comando ainda avisam
+- [ ] P.15 Fluxo lançar → processar → detalhar → editar → emitir no edifício-modelo (nova prioridade do Eng. Rodrigo de
+  15/11/2026 19h07 UTC: funcionalidade do modelador, editor de armaduras e emissão com um detalhamento padrão de cada
+  elemento)
+  - [x] P.15a «Detalhar elementos» (Armaduras › Editor): os detalhes das aplicações (pilares, blocos, sapatas e vigas
+    alavanca, escadas lisas) no projeto num comando com desfazer, sem sobrescrever o editado ou verificado (marca ⚠
+    na pasta, D-391); gerado na pasta mostra «Em dia» (não mais ✎); mensagem da barra de estado sem sobrepor a
+    navegação
 - [ ] P.11 Lajes treliçadas e PavPlus no modelador (pedido do Eng. Rodrigo de 13/11/2026, repassado pela frente
   Análise, S.5): a treliçada usa `Laje.nervura` (fôrma do catálogo, capa, ângulo das vigotas, enchimento, uni ou
   bidirecional), como a nervurada

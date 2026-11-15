@@ -680,3 +680,11 @@ def de_dict(dados: dict) -> SapataDados:
     if erros:
         raise ValueError("; ".join(erros))
     return d
+
+
+def dados_iniciais() -> SapataDados:
+    """Sapata nova: o caso 2,00 × 3,00 × 0,60 m do SapataCalc (c = 5 cm, ø12,5 nas duas direções, pilar 40 × 40)."""
+    return SapataDados(nome="S1", B=2.0, L=3.0, h=0.6, cobrimento=0.05, aco="50A",
+                          malhas={"inferior_x": Malha(12.5, 23, (3.00 - 0.10 - 0.0125) / 22),
+                                  "inferior_y": Malha(12.5, 15, (2.00 - 0.10 - 0.0125) / 14)},
+                          pilares=[("P1", [(-0.2, -0.2), (0.2, -0.2), (0.2, 0.2), (-0.2, 0.2)])])

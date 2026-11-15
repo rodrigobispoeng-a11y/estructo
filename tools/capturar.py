@@ -228,6 +228,17 @@ def criar(nome: str):
         tipo = janela.pavimentos_do_edificio(janela.nos["Edifícios"].child(0))[1]
         janela.selecionar_na_arvore(tipo.child(0).data())  # Vigas do Tipo
         return janela
+    if nome == "detalhar_elementos":             # P.15a: Detalhar elementos no edifício-modelo, pasta Pilares
+        from estructo_ui.janela_principal import JanelaPrincipal
+        from tools.exemplo_3d import projeto_exemplo
+        janela = JanelaPrincipal()
+        janela.resize(1600, 900)
+        p = projeto_exemplo()
+        janela.definir_projeto(p)
+        janela.trocar_etapa(6)
+        janela.detalhar_elementos(("pilares", "blocos", "sapatas", "escadas"))
+        janela.selecionar_na_arvore(("pasta_edificio", p.edificios[0].id, "pilares"))
+        return janela
     if nome == "exemplo_3d":                     # edifício de exemplo para testes à mão (exemplos/)
         from estructo.modelo import arquivo
         from estructo_ui.janela_principal import JanelaPrincipal

@@ -135,7 +135,7 @@ def test_armadura_inferior_b3_e_b2_lado_a_lado():
     assert b3.as_y == pytest.approx(b3.as_x) and b3.metodo.endswith("(mínimo aço)") and not b3.motivo
     assert b2.as_x == pytest.approx(18.042, abs=1e-3) and b2.as_y == pytest.approx(18.042, abs=1e-3)
     assert any("D-248" in n for n in b2.notas)
-    assert any(n.startswith("cortante local (6.4): R/Rm = 1,49 na estaca") for n in b2.notas)   # 500/335,5625
+    assert any(n.startswith("cortante local (6.4): R/Rm = 1,84 na estaca") for n in b2.notas)   # 500/271,03125
 
 
 def test_armadura_inferior_com_metodo_fora_do_dominio():

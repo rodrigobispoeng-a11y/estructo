@@ -33,8 +33,11 @@ S2, força cortante (itens 6.1 a 6.3.2), em cada direção e lado:
   e reduz o fator) e d a altura útil. Fator 1 − c/(5·d) ≥ 0. Não se aplica a blocos sobre duas estacas (6.4, último
   parágrafo).
 - cortante local junto à estaca (6.4): seção a h1/2 da face da estaca, b2' = h1 + φ da estaca, h2' = h1 = d (altura
-  útil, bloco de altura constante); R da estaca ≤ Rm = 0,12/γb·b2'·h2'·√fck, nas mesmas unidades e com o mesmo γb = 1,5
-  fora da raiz do Tm (leitura da D-248 confirmada pelo Eng. Rodrigo em 15/11/2026). Verificado em todas as estacas
+  útil, bloco de altura constante). Hipótese conservadora (D-248, pergunta 3; a tradução não dá a direção da seção):
+  b2' centrada na estaca e cortada pela borda mais próxima do bloco, b2' = (h1 + φ)/2 + min((h1 + φ)/2, e), com e a
+  menor distância do eixo da estaca à borda; R da estaca ≤ Rm = 0,12/γb·b2'·h2'·√fck, nas mesmas unidades e com o mesmo γb = 1,5
+  fora da raiz do Tm (a leitura que o Eng. Rodrigo confirmou para o Tm em 15/11/2026, estendida ao Rm pela mesma
+  forma da expressão). Verificado em todas as estacas
   (o texto cita as de canto como exemplo). Não se aplica a blocos sobre duas estacas.
 
 Um pilar só, estacas verticais. As reações vêm do R2 (bloco rígido) se não forem dadas; Md = momento já de cálculo
@@ -57,8 +60,10 @@ CAMPO_MIN, CAMPO_MAX = 0.5, 2.0     # item 1, figs. 1 e 2: ht/2 ≤ c ≤ 2·ht
 FATOR_TM = 0.25             # item 6.3.2, com fck em MPa e Tm em MN (hipótese da D-248)
 FATOR_RM = 0.12             # item 6.4, mesmas unidades
 GAMA_C = 1.5                # γb do CEB-FIP 1970 (hipótese conservadora da D-248; NBR 6118:2023, 12.4.1: 1,4)
-HIPOTESE_TM = ("Tm e Rm na leitura da D-248 (0,25 e 0,12/1,5·√fck em MPa, c da face do pilar; confirmada em "
-               "15/11/2026); b2 limitado ao bloco e o c do bloco alongado ainda são hipóteses (D-248, pergunta 3)")
+HIPOTESE_TM = ("Tm na leitura da D-248 confirmada em 15/11/2026 (0,25/1,5·√fck em MPa, c da face do pilar); b2 "
+               "limitado ao bloco e o c do bloco alongado ainda são hipóteses (D-248, pergunta 3)")
+HIPOTESE_RM = ("Rm (6.4) na mesma leitura do Tm (0,12/1,5·√fck em MPa), com b2' cortada pela borda mais próxima do "
+               "bloco: hipótese conservadora da D-248, pergunta 3")
 LADOS = (("+x", (1.0, 0.0)), ("−x", (-1.0, 0.0)), ("+y", (0.0, 1.0)), ("−y", (0.0, -1.0)))
 
 
@@ -174,6 +179,19 @@ def limite_tm(b2: float, h2: float, c: float, d: float, fck: float, gama_c: floa
     return 1000.0 * FATOR_TM / gama_c * fator * b2 * h2 * fck ** 0.5
 
 
+def _distancia_borda(poligono, x: float, y: float) -> float:
+    """Menor distância do ponto (x, y) aos lados do polígono (m)."""
+    menor = float("inf")
+    n = len(poligono)
+    for k in range(n):
+        (ax, ay), (bx, by) = poligono[k], poligono[(k + 1) % n]
+        dx, dy = bx - ax, by - ay
+        L2 = dx * dx + dy * dy
+        t = 0.0 if L2 == 0 else min(1.0, max(0.0, ((x - ax) * dx + (y - ay) * dy) / L2))
+        menor = min(menor, ((x - ax - t * dx) ** 2 + (y - ay - t * dy) ** 2) ** 0.5)
+    return menor
+
+
 def limite_rm(b2: float, h2: float, fck: float, gama_c: float = GAMA_C) -> float:
     """Rm (kN) do item 6.4: 0,12/γb·b2'·h2'·√fck, fck em MPa, medidas em m (leitura da D-248)."""
     return 1000.0 * FATOR_RM / gama_c * b2 * h2 * fck ** 0.5
@@ -269,12 +287,15 @@ def calcular(bloco: Bloco, carga: Carregamento, reacoes: ResultadoReacoes | None
     local = []
     if len(bloco.estacas) > 2:
         for e, r in est:
-            b2l = d + e.diametro
+            meia = (d + e.diametro) / 2
+            b2l = meia + min(meia, _distancia_borda(cont, e.x, e.y))
             cl = CortanteLocal(e.id, r, b2l, d, limite_rm(b2l, d, bloco.fck))
             local.append(cl)
             if not cl.atende:
                 avisos.append(f"Estaca {e.id}: R = {_n(r, 1)} kN > Rm = {_n(cl.limite, 1)} kN (CEB-70, 6.4, cortante "
                               "local): aumentar a altura do bloco")
+    if local:
+        avisos.append("Cortante local: " + HIPOTESE_RM)
     for t in s2s:
         if not t.atende:
             avisos.append(f"S2 {t.lado}: T2 = {_n(t.cortante, 1)} kN > Tm = {_n(t.limite, 1)} kN (CEB-70, 6.3.2): "

@@ -60,12 +60,14 @@ def test_quatro_estacas_s1_com_altura_limitada_e_s2_na_face():
     assert t.c == pytest.approx(0.40) and t.limite == pytest.approx(507.055, abs=1e-3)
     assert not t.atende and t.taxa == pytest.approx(1000 / 507.05508, rel=1e-6) and "D-248" in t.hipotese
     assert any("D-248" in a for a in r.avisos) and any("S2 −y" in a and "Tm" in a for a in r.avisos)
-    # 6.4, cortante local: b2' = 0,7375 + 0,40 = 1,1375; h2' = 0,7375;
-    # Rm = 1000·0,12/1,5·1,1375·0,7375·√25 = 80·0,83890625·5 = 335,5625 kN < R = 500: não atende nas quatro.
+    # 6.4, cortante local: (h1 + φ)/2 = (0,7375 + 0,40)/2 = 0,56875; borda a e = 0,95 − 0,60 = 0,35 do eixo da estaca
+    # → b2' = 0,56875 + 0,35 = 0,91875 (hipótese conservadora da D-248); h2' = 0,7375;
+    # Rm = 1000·0,12/1,5·0,91875·0,7375·√25 = 80·0,677578·5 = 271,03125 kN < R = 500: não atende nas quatro.
     assert [x.estaca for x in r.local] == ["E1", "E2", "E3", "E4"]
-    assert all(x.limite == pytest.approx(335.5625, rel=1e-12) and x.b2 == pytest.approx(1.1375) and not x.atende
+    assert all(x.limite == pytest.approx(271.03125, rel=1e-12) and x.b2 == pytest.approx(0.91875) and not x.atende
                for x in r.local)
-    assert sum("6.4" in a for a in r.avisos) == 4 and r.local[0].taxa == pytest.approx(500 / 335.5625)
+    assert sum("(CEB-70, 6.4" in a for a in r.avisos) == 4 and r.local[0].taxa == pytest.approx(500 / 271.03125)
+    assert any(a.startswith("Cortante local: Rm") for a in r.avisos)
 
 
 def test_s2_a_meia_altura_util_e_peso_proprio_deduzido():
@@ -134,3 +136,10 @@ def test_campo_de_aplicacao():
     assert sum("fora do campo" in a for a in r.avisos) == 4
     with pytest.raises(ForaDoDominio, match="inclinada"):
         ceb70.calcular(_bloco(QUATRO, _ret(0.95, 0.95), inclinacao=5.0), _carga(1000.0))
+
+
+def test_cortante_local_sem_corte_da_borda():
+    """6.4 com a estaca longe da borda: 4 estacas ±0,6 num bloco 3,0 × 3,0 (borda a 0,90 > 0,56875 do eixo) →
+    b2' = 0,7375 + 0,40 = 1,1375; Rm = 80·1,1375·0,7375·5 = 335,5625 kN."""
+    r = ceb70.calcular(_bloco(QUATRO, _ret(1.5, 1.5)), _carga(2000.0))
+    assert all(x.b2 == pytest.approx(1.1375) and x.limite == pytest.approx(335.5625, rel=1e-12) for x in r.local)

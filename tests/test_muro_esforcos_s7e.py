@@ -39,7 +39,7 @@ def _muro(lado="Direito", engastada=True, kv=None, L=4.0):
     ed.empuxo = Empuxo(metodo="Rankine", gama=18.0, gama_sat=20.0, phi=math.radians(30.0), coesao=0.0,
                        delta=math.radians(20.0), sobrecarga=10.0, nivel_agua=None)
     m = mu.Muro(nome="M1", pontos=[(0.0, 0.0), (L, 0.0)], altura=H, altura_base=0.4, largura_base=2.0, ponta=0.3,
-                espessura_topo=0.2, espessura_base=0.2, integrado=True, tensao_admissivel=200.0, lado_aterro=lado)
+                espessura_topo=0.2, espessura_base=0.2, integrado=True, drenagem_eficaz=True, tensao_admissivel=200.0, lado_aterro=lado)
     ed.pavimentos[0].muros.append(m)
     proj = Projeto(edificios=[ed])
     proj.criterios.append(Criterio("muros_malha_tamanho", TAMANHO, "edifício", ed.id))
@@ -144,7 +144,7 @@ def test_muro_em_l_separa_os_trechos():
     """Muro em L (de (0; 0) a (4; 0) a (4; 4)): as cascas vão ao trecho delas, com as abscissas do início do trecho."""
     ed = Edificio("M", "Residencial", pavimentos=[Pavimento("Subsolo", 0.0, 3.0, "Subsolo")])
     m = mu.Muro(nome="M1", pontos=[(0.0, 0.0), (4.0, 0.0), (4.0, 4.0)], altura=H, altura_base=0.4, largura_base=2.0,
-                ponta=0.3, espessura_topo=0.2, espessura_base=0.2, integrado=True, tensao_admissivel=200.0)
+                ponta=0.3, espessura_topo=0.2, espessura_base=0.2, integrado=True, drenagem_eficaz=True, tensao_admissivel=200.0)
     ed.pavimentos[0].muros.append(m)
     proj = Projeto(edificios=[ed])
     proj.criterios.append(Criterio("muros_base_engastada", 1.0, "edifício", ed.id))
@@ -167,7 +167,7 @@ def test_muro_em_l_com_base_trecho_pela_malha_e_simetria(lado):
     ed.empuxo = Empuxo(metodo="Rankine", gama=18.0, gama_sat=20.0, phi=math.radians(30.0), coesao=0.0,
                        delta=math.radians(20.0), sobrecarga=10.0, nivel_agua=None)
     m = mu.Muro(nome="M1", pontos=[(0.0, 0.0), (4.0, 0.0), (4.0, 4.0)], altura=H, altura_base=0.4, largura_base=2.0,
-                ponta=0.3, espessura_topo=0.2, espessura_base=0.2, integrado=True, tensao_admissivel=200.0,
+                ponta=0.3, espessura_topo=0.2, espessura_base=0.2, integrado=True, drenagem_eficaz=True, tensao_admissivel=200.0,
                 lado_aterro=lado)
     ed.pavimentos[0].muros.append(m)
     proj = Projeto(edificios=[ed])

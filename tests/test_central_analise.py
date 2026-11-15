@@ -25,7 +25,7 @@ def _projeto(sigma=200.0, laje=True):
     ed = Edificio("M", "Residencial", pavimentos=[Pavimento("Subsolo", 0.0, 3.0, "Subsolo")])
     pav = ed.pavimentos[0]
     m = mu.Muro(nome="M1", pontos=[(0.0, 0.0), (4.0, 0.0)], altura=3.0, altura_base=0.4, largura_base=2.0, ponta=0.3,
-                espessura_topo=0.2, espessura_base=0.2, integrado=True, tensao_admissivel=sigma)
+                espessura_topo=0.2, espessura_base=0.2, integrado=True, drenagem_eficaz=True, tensao_admissivel=sigma)
     pav.muros.append(m)
     if laje:
         pav.lajes.append(el.Laje("L1", contorno=[(0.0, 2.0), (4.0, 2.0), (4.0, 6.0), (0.0, 6.0)], espessura=0.12))

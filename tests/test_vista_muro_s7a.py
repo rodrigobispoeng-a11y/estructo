@@ -24,7 +24,7 @@ def _projeto(integrado=True):
     ed.empuxo = Empuxo(metodo="Rankine", gama=18.0, gama_sat=20.0, phi=math.radians(30.0), coesao=0.0,
                        delta=math.radians(20.0), sobrecarga=0.0, nivel_agua=None)
     m = mu.Muro(nome="M1", id="M1", pontos=[(0.0, 0.0), (4.0, 0.0)], altura=3.0, altura_base=0.4, largura_base=2.0,
-                ponta=0.3, espessura_topo=0.2, espessura_base=0.2, integrado=integrado, tensao_admissivel=200.0,
+                ponta=0.3, espessura_topo=0.2, espessura_base=0.2, integrado=integrado, drenagem_eficaz=True, tensao_admissivel=200.0,
                 lado_aterro="Direito")
     ed.pavimentos[0].muros.append(m)
     proj = Projeto(edificios=[ed])

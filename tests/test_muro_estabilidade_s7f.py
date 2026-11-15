@@ -46,7 +46,7 @@ def _projeto(laje=False, nivel_agua=None):
     ed.empuxo = Empuxo(metodo="Rankine", gama=18.0, gama_sat=20.0, phi=math.radians(30.0), coesao=0.0,
                        delta=math.radians(20.0), sobrecarga=0.0, nivel_agua=nivel_agua)
     m = mu.Muro(nome="M1", pontos=[(0.0, 0.0), (4.0, 0.0)], altura=3.0, altura_base=0.4, largura_base=2.0, ponta=0.3,
-                espessura_topo=0.2, espessura_base=0.2, integrado=True, tensao_admissivel=200.0,
+                espessura_topo=0.2, espessura_base=0.2, integrado=True, drenagem_eficaz=True, tensao_admissivel=200.0,
                 atrito_base=math.radians(30.0), lado_aterro="Direito")
     ed.pavimentos[0].muros.append(m)
     if laje:
@@ -127,7 +127,7 @@ def test_topo_travado_tombamento_nao_se_aplica():
 def test_base_engastada_nao_tem_reacao_do_solo():
     from estructo.modelo import Criterio
     ed = Edificio("M", "Residencial", pavimentos=[Pavimento("Subsolo", 0.0, 3.0, "Subsolo")])
-    m = mu.Muro(nome="M1", pontos=[(0.0, 0.0), (4.0, 0.0)], integrado=True, tensao_admissivel=200.0)
+    m = mu.Muro(nome="M1", pontos=[(0.0, 0.0), (4.0, 0.0)], integrado=True, drenagem_eficaz=True, tensao_admissivel=200.0)
     ed.pavimentos[0].muros.append(m)
     proj = Projeto(edificios=[ed])
     proj.criterios.append(Criterio("muros_base_engastada", 1.0, "edifício", ed.id))
@@ -139,7 +139,7 @@ def test_muro_em_l_fecha_o_equilibrio_vertical_por_trecho():
     """Muro em L (dois trechos): Σ N·L dos trechos = a carga vertical do caso PP (`cargas.balanco`), equilíbrio."""
     ed = Edificio("M", "Residencial", pavimentos=[Pavimento("Subsolo", 0.0, 3.0, "Subsolo")])
     m = mu.Muro(nome="M1", pontos=[(0.0, 0.0), (4.0, 0.0), (4.0, 3.0)], altura=3.0, altura_base=0.4,
-                largura_base=2.0, ponta=0.3, espessura_topo=0.2, espessura_base=0.2, integrado=True,
+                largura_base=2.0, ponta=0.3, espessura_topo=0.2, espessura_base=0.2, integrado=True, drenagem_eficaz=True,
                 tensao_admissivel=200.0, atrito_base=math.radians(30.0), lado_aterro="Direito")
     ed.pavimentos[0].muros.append(m)
     proj = Projeto(edificios=[ed])

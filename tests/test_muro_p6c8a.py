@@ -11,7 +11,7 @@ aterro γ = 18, φ' = 30°, c' = 0, q = 10 kPa, sem água e com drenagem eficaz 
 - FS tombamento = 111,525/42 = 2,655 ≥ 2,0; FS deslizamento = 101,4·tg(20°)/37 = 0,997 < 1,5 (não atende).
 - Tensões: com a sobrecarga (15 kN/m em x = 1,25): N = 116,4; e = 1 − 88,275/116,4 = 0,241624;
   σmáx = 58,2·(1 + 6·0,241624/2) = 100,3875 ≤ 200; e/B pior sem a sobrecarga: (1 − 69,525/101,4)/2 = 0,157175.
-Sem drenagem (padrão, D-279): o aterro satura (NA = h_solo = 3,0); oráculo [C] do MuroCalc
+Sem drenagem (desmarcada no muro; padrão com drenagem, D-279): o aterro satura (NA = h_solo = 3,0); oráculo [C] do MuroCalc
 (`test_na_no_topo_com_subpressao`), γsat = 20, γw = 10: V = 109,5; M_estab = 121,65; ΣEh = 70; M_tomb = 75;
 subpressão U = 30 em x = 4/3 (M_U = 40); FS_tomb = min(121,65/115; 81,65/75) = 1,057826;
 FS_desl = (109,5 − 30)·tg 20°/70 = 0,413366.
@@ -103,8 +103,8 @@ def test_divisa_e_seção_invalida():
 
 
 def test_sem_drenagem_satura_o_aterro():
-    """Padrão D-279 (conservador): sem drenagem eficaz o NA vai à superfície do aterro (oráculo no docstring)."""
-    ed, m = _caso(gama_sat=20.0)
+    """D-279: com a drenagem desmarcada no muro o NA vai à superfície do aterro (oráculo no docstring)."""
+    ed, m = _caso(gama_sat=20.0, drenagem_eficaz=False)
     r = es.verificar_muro(ed, m)
     assert r.erro is None and r.hipoteses[0] == es.SEM_DRENAGEM
     s = r.etapas[0].trecho

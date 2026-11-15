@@ -4161,6 +4161,45 @@ class JanelaPrincipal(QMainWindow):
                                          "cálculo (Fundações › Calcular sapata)", 6000)
         return True
 
+    def abrir_muro(self) -> bool:
+        """P.6c5a: Armaduras › Muro com um muro selecionado na planta: o detalhamento do muro no editor, com o arranjo
+        do cálculo (D-270). Sem cálculo válido guardado, calcula agora (o mesmo do Calcular muro); cálculo com erro não
+        abre. Com detalhe do muro já gravado no projeto, abre esse (uma cópia: gravar no projeto é o comando de domínio)
+        e a janela mostra se ele ficou desatualizado (P.6c5b)."""
+        import copy
+
+        from estructo.aplicacoes import do_modelo as dmo
+        from estructo.aplicacoes import muro_desenho as md
+        from estructo.fundacoes.muros.central import calcular_muro
+        from estructo_ui.janelas.muro import JanelaMuro
+        e, _pav, muro = self._fundacao_selecionada("muros")
+        if muro is None:
+            self.statusBar().showMessage("Selecione um muro de arrimo na planta para detalhar", 5000)
+            return False
+        dados = self.dados_do_detalhamento_do_muro(muro)
+        if dados is None:
+            r = calcular_muro(self.projeto, e, muro)
+            self._guardar_calculo_muro(muro, r)
+            try:
+                dados = dmo.dados_do_muro(muro, r)
+            except ValueError as erro:
+                self.statusBar().showMessage(f"{muro.nome}: {r.erro or erro}", 8000)
+                return False
+        from estructo.fundacoes.muros.central import situacao_do_muro
+        situacao = situacao_do_muro(muro, self._calculos_muro[muro.id][1])
+        gravados = md.documentos_do_muro(e, muro.id)       # um detalhe por muro: o trecho se troca na janela
+        try:
+            doc = copy.deepcopy(gravados[0]) if gravados else md.novo(dados)
+        except ValueError as erro:
+            self.statusBar().showMessage(f"{muro.nome}: {erro}", 8000)
+            return False
+        janela = JanelaMuro(doc, dados, parent=self,
+                            gravar_no_projeto=self.gravar_detalhe_no_projeto if self.projeto else None,
+                            situacao=situacao)
+        janela.show()
+        self._janela_muro = janela
+        return True
+
     def abrir_alavanca(self) -> bool:
         """Armaduras › Viga alavanca (P.6a4d2c): a sapata de divisa com viga alavanca no editor, numa janela própria.
         P.6i3c: com uma viga alavanca lançada selecionada, a geometria vem do modelo
@@ -6847,6 +6886,7 @@ class JanelaPrincipal(QMainWindow):
         r.definir_acao("desenho.estilo_cota", self.editar_estilo_cota)
         r.definir_acao("desenho.estilos_anotacao", self.editar_estilos_anotacao)
         r.definir_acao("desenho.detalhes_tipicos", self.abrir_detalhes_tipicos)        # J.20
+        r.definir_acao("armaduras.muro", self.abrir_muro)                              # P.6c5a
         r.definir_acao("armaduras.sapata", self.abrir_sapata)                          # P.6a3b
         r.definir_acao("armaduras.alavanca", self.abrir_alavanca)                      # P.6a4d2c
         r.definir_acao("ferramentas.blocos", self.gerenciar_detalhes_tipicos)

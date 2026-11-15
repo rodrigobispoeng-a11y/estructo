@@ -188,7 +188,14 @@ def diagrama_nm1r(secao, n: float, direcao: str = "x", gama_f3: float = 1.1, n_p
 
 
 # --- U.12f3: tensões em serviço no estádio II (17.3.3.2) ------------------------------------------------------------
-ALFA_E_SERVICO = 15.0           # 17.3.3.2: relação Es/Ec no estádio II para a tensão da armadura
+
+
+def alfa_e_servico(fck: float, es: float = 210_000.0) -> float:
+    """αe = Es/Ecs do estádio II (17.3.3.2), com Ecs da 8.2.8 (agregado padrão, granito) e Es da 8.3.5.
+
+    Decisão do Eng. Rodrigo na D-291 (14/11/2026): αe = Es/Ecs no Estructo inteiro, como nas vigas, em vez de 15."""
+    from estructo.normas.materiais_6118 import modulo_secante
+    return es / modulo_secante(fck)
 
 
 @dataclass(frozen=True)
@@ -199,18 +206,22 @@ class ResultadoServico:
     sigma_barras: tuple             # MPa por barra, na ordem da seção; + compressão, − tração
     sigma_c_max: float              # MPa, maior compressão no concreto (vértices)
     escoou: bool                    # alguma barra chegou a fyd: fora do regime elástico admitido no estádio II
+    alfa_e: float = 0.0             # Es/Ec usado
 
 
-def tensoes_servico(secao, n: float, mx: float, my: float, alfa_e: float = ALFA_E_SERVICO) -> ResultadoServico:
+def tensoes_servico(secao, n: float, mx: float, my: float, alfa_e: float | None = None) -> ResultadoServico:
     """Tensões nas barras e no concreto para (N, Mx, My) de serviço no núcleo (kN, kN·m): estádio II, concreto linear
-    com Ec = Es/αe na compressão e sem tração, aço linear (17.3.3.2). Tensões em MPa."""
+    com Ec = Es/αe na compressão e sem tração, aço linear (17.3.3.2). Tensões em MPa. Sem `alfa_e`, αe = Es/Ecs
+    (`alfa_e_servico`, D-291)."""
     from dataclasses import replace
 
     from estructo.concreto.secao.equilibrio import equilibrio
     from estructo.concreto.secao.materiais import DIAGRAMA_ESTADIO_II
+    es = secao.barras[0].aco.es if secao.barras else 210_000.0          # MPa, 8.3.5 (seção sem barras)
+    if alfa_e is None:
+        alfa_e = alfa_e_servico(secao.concreto.fck, es)
     if alfa_e <= 0.0:
         raise ValueError("αe deve ser positivo")
-    es = secao.barras[0].aco.es if secao.barras else 210_000.0          # MPa, 8.3.5 (seção sem barras)
     s2 = replace(secao, concreto=replace(secao.concreto, diagrama=DIAGRAMA_ESTADIO_II, fluencia=0.0,
                                          modulo_linear=es / alfa_e))
     r = equilibrio(s2, n, mx, my)
@@ -219,4 +230,4 @@ def tensoes_servico(secao, n: float, mx: float, my: float, alfa_e: float = ALFA_
     ext = s2.extremos()
     eps_max = float(np.max(p.em(ext[:, 0], ext[:, 1])))
     escoou = any(abs(v) >= b.aco.fyd / 1000.0 - 1e-6 for v, b in zip(sig, s2.barras))
-    return ResultadoServico(r.convergiu, p, s2, sig, float(s2.concreto.tensao(eps_max)) / 1000.0, escoou)
+    return ResultadoServico(r.convergiu, p, s2, sig, float(s2.concreto.tensao(eps_max)) / 1000.0, escoou, alfa_e)

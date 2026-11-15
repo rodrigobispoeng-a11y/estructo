@@ -30,7 +30,7 @@ from estructo.analitico import contrato as ct
 from estructo.analitico.solver import snapshot as ss
 from estructo.fundacoes.blocos import cargas as cb
 from estructo.fundacoes.blocos.contrato import Esforcos
-from estructo.pilares.contrato import EsforcoPilar
+from estructo.pilares.contrato import EsforcoLamina, EsforcoPilar
 
 TIPO_DO_CASO = {"PP": cb.PERMANENTE, "Permanente": cb.PERMANENTE, "Variável": cb.VARIAVEL,
                 # S.7c (D-270): o empuxo e o peso do aterro do muro, permanentes; a sobrecarga no aterro, variável
@@ -426,28 +426,82 @@ def esforcos_de_pilares(snap, resultados, combs: list[CombinacaoAnalise],
     esforços já trazem a 2ª ordem global e o campo `segunda_ordem_global` vem True com o γz. As outras saem de 1ª
     ordem (False). Combinação marcada sem 2ª ordem válida (combinação None: γz > 1,3 ou instável) é recusada com
     S6-SEGUNDA-ORDEM-RECUSADA, para não sair de 1ª ordem sem aviso."""
+    segunda_ordem = _segunda_ordem_valida(segunda_ordem, combs)
+    saida = []
+    for pilar, lance, estacao, cota, c, gz, partes in _estacoes_de_pilar(snap, resultados, combs, segunda_ordem):
+        # U.11d: lâminas somadas no nó do centroide, M = Σ(Mᵢ + rᵢ × Fᵢ), rᵢ = centro da lâmina − centroide (offset):
+        # transporte de um sistema de forças a outro ponto (Beer e Johnston, *Vector Mechanics for Engineers*, 3.17)
+        n = vx = vy = mx = my = t = 0.0
+        for _lam, r, (ni, vxi, vyi, mxi, myi, ti), _b in partes:
+            fz = -ni                                    # força do trecho de cima no de baixo, z para cima
+            n, vx, vy, t = n + ni, vx + vxi, vy + vyi, t + ti + r[0] * vyi - r[1] * vxi
+            mx, my = mx + mxi + r[1] * fz, my + myi - r[0] * fz
+        saida.append(EsforcoPilar(pilar, lance, estacao, cota, c.nome, ESTADO_PILAR[c.finalidade],
+                                  "Estructo", n, vx, vy, mx, my, t, gz is not None, gz))
+    return saida
+
+
+def _segunda_ordem_valida(segunda_ordem, combs) -> dict:
     segunda_ordem = segunda_ordem or {}
     recusadas = [f"{c.nome} (γz = {segunda_ordem[c.nome][1] if segunda_ordem[c.nome][1] is not None else 'instável'})"
                  for c in combs if c.nome in segunda_ordem and segunda_ordem[c.nome][0] is None]
     if recusadas:
         raise ValueError("S6-SEGUNDA-ORDEM-RECUSADA: sem 2ª ordem global válida pelo γz (acima de 1,3 ou ΔM ≥ M1; "
                          "15.5.3 e 15.7.2) em " + ", ".join(recusadas))
-    saida = []
+    return segunda_ordem
+
+
+def _lamina_da_barra(b) -> str | None:
+    return next((o.motivo[len("lamina:"):] for o in b.origem if o.motivo.startswith("lamina:")), None)
+
+
+def _estacoes_de_pilar(snap, resultados, combs, segunda_ordem):
+    """(pilar, lance, estação, cota, combinação, γz, [(lâmina, r, (N, Vx, Vy, Mx, My, T) no eixo da barra, barra)]) na base e
+    no topo de cada lance e nos nós internos; sem lâminas, uma parte só com lâmina None e r = 0."""
     for (pilar, lance), bs in sorted(_barras_de_pilar(snap).items()):
-        pontos = [("base", bs[0], "i")] + [("intermediaria", b, "j") for b in bs[:-1]] + [("topo", bs[-1], "j")]
-        for estacao, b, lado in pontos:
-            L = _comprimento(snap, b)
-            # seção logo acima da base (carga em x = 0 fica embaixo) e logo abaixo do nó de cima (a carga que a
-            # transferência põe em x = L, a do próprio piso, fica em cima e entra no esforço)
-            est = Estacao(b.id, 0.0 if lado == "i" else L, "dir" if lado == "i" else "esq")
-            cota = _ponta(snap, b, lado)[2]
-            # o pilar é vertical: a ação do trecho de cima no de baixo é S(x) com x crescendo para cima
-            eixos = next(iter(resultados.values())).eixos[b.id]
+        trechos: dict = {}
+        for b in bs:                                   # as barras das lâminas de um trecho têm o mesmo intervalo
+            trechos.setdefault(b.origem[0].intervalo, []).append(b)
+        grupos = [sorted(g, key=lambda b: _lamina_da_barra(b) or "") for _iv, g in sorted(trechos.items())]
+        pontos = [("base", grupos[0], "i")] + [("intermediaria", g, "j") for g in grupos[:-1]] + \
+                 [("topo", grupos[-1], "j")]
+        for estacao, grupo, lado in pontos:
             for c in combs:
                 cc, gz = segunda_ordem.get(c.nome, (c, None))
-                n, vx, vy, mx, my, t = _pilar_global(esforcos_combinados(snap, resultados, cc, est), eixos)
-                saida.append(EsforcoPilar(pilar, lance, estacao, cota, c.nome, ESTADO_PILAR[c.finalidade],
-                                          "Estructo", n, vx, vy, mx, my, t, gz is not None, gz))
+                partes, cota = [], None
+                for b in grupo:
+                    L = _comprimento(snap, b)
+                    # seção logo acima da base (carga em x = 0 fica embaixo) e logo abaixo do nó de cima (a carga que a
+                    # transferência põe em x = L, a do próprio piso, fica em cima e entra no esforço)
+                    est = Estacao(b.id, 0.0 if lado == "i" else L, "dir" if lado == "i" else "esq")
+                    cota = _ponta(snap, b, lado)[2]
+                    off = snap.offset(b.offset_i if lado == "i" else b.offset_j)
+                    r = off.vetor if off else (0.0, 0.0, 0.0)
+                    # o pilar é vertical: a ação do trecho de cima no de baixo é S(x) com x crescendo para cima
+                    eixos = next(iter(resultados.values())).eixos[b.id]
+                    partes.append((_lamina_da_barra(b), r,
+                                   _pilar_global(esforcos_combinados(snap, resultados, cc, est), eixos), b))
+                yield pilar, lance, estacao, cota, c, gz, partes
+
+
+def esforcos_de_laminas(snap, resultados, combs: list[CombinacaoAnalise],
+                        segunda_ordem: dict | None = None) -> list[EsforcoLamina]:
+    """U.11d (D-232): `EsforcoLamina` de cada lâmina do pilar discretizado (`pilar_parede = "Discretizado"`) nas
+    estações do `esforcos_de_pilares`, por combinação, nos eixos da lâmina (`pilares.contrato`): com e1 e e2 globais
+    (e1 do (u0, v0) ao (u1, v1), girado pelo ângulo do pilar; e2 = e1 girado de +90°), V_plano = V·e1, V_fora = V·e2,
+    M_plano = M·e2 e M_fora = M·e1, M no centro da lâmina. A 2ª ordem global entra (e é recusada) como no
+    `esforcos_de_pilares`."""
+    segunda_ordem = _segunda_ordem_valida(segunda_ordem, combs)
+    saida = []
+    for pilar, lance, estacao, cota, c, _gz, partes in _estacoes_de_pilar(snap, resultados, combs, segunda_ordem):
+        for lam, _r, (n, vx, vy, mx, my, t), b in partes:
+            if lam is None:
+                continue
+            e2 = b.v_ref[:2]                            # z local da barra = e2 da lâmina (portico.pilares)
+            e1 = (e2[1], -e2[0])
+            saida.append(EsforcoLamina(pilar, lance, lam, estacao, cota, c.nome, ESTADO_PILAR[c.finalidade],
+                                       "Estructo", n, vx * e1[0] + vy * e1[1], vx * e2[0] + vy * e2[1],
+                                       mx * e2[0] + my * e2[1], mx * e1[0] + my * e1[1], t))
     return saida
 
 
@@ -474,4 +528,4 @@ def acoes_na_fundacao(snap, resultados, combs: list[CombinacaoAnalise]) -> dict[
 __all__ = ["CombinacaoAnalise", "ResultadoCombinado", "Estacao", "Extremo", "EnvoltoriaEstacao", "OrigemBarra",
            "coeficientes_do_projeto", "divisoes_do_projeto", "combinacoes", "explicar", "resolver_casos", "combinar", "esforcos_na_estacao",
            "estacoes", "esforcos_combinados", "ponto_da_estacao", "deslocamento_na_estacao", "deslocamento_combinado", "envoltoria", "origem_da_barra", "esforcos_de_pilares",
-           "acoes_na_fundacao", "TIPO_DO_CASO", "COMPONENTES"]
+           "acoes_na_fundacao", "esforcos_de_laminas", "TIPO_DO_CASO", "COMPONENTES"]

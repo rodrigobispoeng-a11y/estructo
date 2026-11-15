@@ -183,6 +183,11 @@ SecaoAnalitica
   Saint-Venant da própria relação de lados (e não `b·t³/3`, que superestima J em abas grossas, comuns no
   pilar L), marcada como aproximação até haver integração numérica com teste. A viga T usa a mesma regra
   (alma + mesa). A seção exata do livro para seções abertas entra com o teste de oráculo.
+- Pilar com `pilar_parede = "Discretizado"` (U.11d, D-232, hipótese D-363): no lugar da barra única, uma barra por
+  lâmina (`pilares.laminas`), retangular comprimento × espessura, no centro da lâmina, entre os nós do centroide do
+  pilar, com offsets rígidos horizontais (motivo `lamina_pilar`). A segunda origem da barra marca a lâmina
+  (`lamina:<id>`). Peso próprio pela área de cada lâmina. `esforcos_de_laminas` entrega o `EsforcoLamina`, e
+  `esforcos_de_pilares` soma as lâminas no centroide.
 - Mesa colaborante (P11): a largura vem de `Viga.mesa` ("Padrão da norma", "Máxima" ou "Fixa") e da
   NBR 6118, item 14.6.2.2, citado pelo número, nunca transcrito. Na grelha do Modelo IV a
   laje já tem rigidez própria; a seção T no pórtico é critério separado, para não duplicar rigidez

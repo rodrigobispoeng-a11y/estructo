@@ -14,14 +14,15 @@ def _comprimentos(j):
 def test_campos_refazem_o_desenho_com_desfazer(qtbot):
     j = JanelaSapata()
     qtbot.addWidget(j)
-    assert j.B.value() == pytest.approx(200.0) and _comprimentos(j) == [290, 388]
+    # D-382 (regras adotadas): perna da N2 ⌊60 − 10 − 1,25⌋ = 48 → C = 290 + 2 × 48 = 386
+    assert j.B.value() == pytest.approx(200.0) and _comprimentos(j) == [290, 386]
     n = len(j.vista.historico.desfazer_pilha)
     j.B.setValue(240.0)                                   # reta de N1: 240 − 10 = 230 → C = 330
-    assert _comprimentos(j) == [330, 388] and len(j.vista.historico.desfazer_pilha) == n + 1
+    assert _comprimentos(j) == [330, 386] and len(j.vista.historico.desfazer_pilha) == n + 1
     j.B.setValue(240.0)                                   # mesmo valor: nada a refazer
     assert len(j.vista.historico.desfazer_pilha) == n + 1
     assert j.vista.desfazer()
-    assert _comprimentos(j) == [290, 388] and j.B.value() == pytest.approx(200.0)   # o campo acompanha
+    assert _comprimentos(j) == [290, 386] and j.B.value() == pytest.approx(200.0)   # o campo acompanha
     assert j.vista.refazer() and j.B.value() == pytest.approx(240.0)
 
 
@@ -120,12 +121,13 @@ def test_novo_pilar_faixa_e_apagar(qtbot):
     assert p2["nome"].text() == "P2"
     p2["y"].setValue(120.0)
     assert [n for n, _c in sd_dados(j).pilares] == ["P1", "P2"]
-    # faixa ∥ x sob P1, ø16, 5 barras a 10 cm: reta B − 2c = 190; perna ⌈60 − 10 − ø_x⌉ (2ª camada) = 49 → C = 288
+    # faixa ∥ x sob P1, ø16, 5 barras a 10 cm: reta B − 2c = 190; perna ⌊60 − 10 − ø_x⌋ (2ª camada, D-382) = 48
+    # → C = 286
     p1["eixo"].setCurrentIndex(p1["eixo"].findData("x"))
     j._bitolas(p1["phi"], 16.0)
     p1["phi"].currentIndexChanged.emit(p1["phi"].currentIndex())
     pos = {p.marca: p for p in rf.posicoes(j.vista.doc, "S1")}
-    assert 3 in pos and pos[3].comprimento_cm == 288 and pos[3].quantidade == 5
+    assert 3 in pos and pos[3].comprimento_cm == 286 and pos[3].quantidade == 5
     antes = list(j.vista.doc.aplicacao["objetos"])
     p2["nome"].setText("P1")                                   # nome repetido: recusado, o desenho não muda
     p2["nome"].editingFinished.emit()

@@ -148,7 +148,8 @@ def test_documento_de_sapata_liga_pela_marca_e_nao_aceita(qtbot):
     from estructo.aplicacoes import sapata as sap
     from estructo.aplicacoes import sapata_desenho as sd
     from estructo_ui.folha.editor_documento import JanelaDocumentoProjeto
-    d = sap.SapataDados(nome="S1", B=2.0, L=3.0, h=0.6, cobrimento=0.05, aco="50A",
+    # no modo SapataCalc a perna da N2 arredondada para cima dá o C3 grave na lista (D-382)
+    d = sap.SapataDados(nome="S1", B=2.0, L=3.0, h=0.6, cobrimento=0.05, aco="50A", compativel_sapatacalc=True,
                         malhas={"inferior_x": sap.Malha(12.5, 23, (3.00 - 0.10 - 0.0125) / 22),
                                 "inferior_y": sap.Malha(12.5, 15, (2.00 - 0.10 - 0.0125) / 14)},
                         pilares=[("P1", [(-0.2, -0.2), (0.2, -0.2), (0.2, 0.2), (-0.2, 0.2)])])

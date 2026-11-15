@@ -705,7 +705,11 @@ dos apps da família como referência de aceite. Só DXF até o ADR da bibliotec
         pernas e os estribos, o concreto e a malha amarrada como contato esperado; ligação ao 2D pela marca; a proposta
         de um desenho de aplicação é recusada (corrige-se nos dados, D-153). Cobrimento exato na ponta plana e na
         dobra (D-382)
-      - [ ] P.4e3b Bloco sobre estacas e alavanca
+      - [x] P.4e3b Viga alavanca com a sapata de divisa e a do P2 (`colocacao.barras_alavanca`), barra de canto
+        assentada na dobra do estribo; o detector acusa os conflitos do detalhe da aplicação (D-383)
+      - [ ] P.4e3b2 Adotar as recomendações da D-383 na alavanca (pontas da viga, perna do topo, viga apoiada na malha)
+      - [ ] P.4e3b3 Bloco sobre estacas (o documento do bloco ainda não grava os dados do bloco: depende da frente
+        Blocos)
       - [ ] P.4e3c Muro de arrimo (fuste, base e dente, por trecho)
       - [ ] P.4e3d Viga e pilar (elevação e seções) e laje (planta), quando os detalhes deles vierem da aplicação
   - [ ] P.4f Engarrafamento proposto nas emendas e na mudança de seção de pilares e nas emendas e nós de vigas

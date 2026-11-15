@@ -80,7 +80,9 @@ def memoria_sapata(d, armacao, elemento_id: str = "") -> me.Memoria:
              ("Cobrimento", f"{_br(d.cobrimento * 100, 1)} cm"), ("Aço", d.aco),
              ("fck", me.NAO_INFORMADO if d.fck is None else f"{_br(d.fck, 0)} MPa")]
     posicoes = list(armacao.posicoes) + list(getattr(armacao, "estribos", None) or [])
-    objeto = (f"Sapata {d.nome}, {forma}: armadura de flexão detalhada pelas regras da família (SapataCalc). "
+    regras = ("pelas regras da família (SapataCalc)" if getattr(armacao, "compativel_sapatacalc", False) else
+              "pelas regras da família (SapataCalc) com as hipóteses da D-382")
+    objeto = (f"Sapata {d.nome}, {forma}: armadura de flexão detalhada {regras}. "
               "Ações, solo, verificações geotécnicas e dimensionamento entram com os esforços.")
     return me.Memoria(elemento_id or d.nome, f"Sapata {d.nome}", "Fundações", "",
                       _secoes(objeto, dados, posicoes, armacao.avisos), [], [PENDENCIA_DIMENSIONAMENTO])

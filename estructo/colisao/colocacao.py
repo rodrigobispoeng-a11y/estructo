@@ -20,6 +20,7 @@ Sapata (`aplicacoes.sapata`, origem no centro da base, z = 0 no fundo), medidas 
 """
 from __future__ import annotations
 
+import math
 from dataclasses import dataclass, field
 
 from estructo.colisao import barra3d as b3
@@ -59,9 +60,10 @@ def _objetos_por_marca(doc) -> dict:
 
 
 # --- sapata ----------------------------------------------------------------------------------------------------------
-def _camada(pos, d) -> tuple[float, float]:
-    """(z do eixo da barra, sinal da perna) da posição da sapata, m."""
-    c, phi = d.cobrimento, pos.phi / 1000.0
+def _camada(pos, d, est: float = 0.0) -> tuple[float, float]:
+    """(z do eixo da barra, sinal da perna) da posição da sapata, m. `est`: ø do estribo que envolve as malhas
+    (D-382, recomendação adotada), m; as camadas ficam por dentro dele."""
+    c, phi = d.cobrimento + est, pos.phi / 1000.0
     phi_x = {f: (d.malhas[f"{f}_x"].phi / 1000.0 if f"{f}_x" in d.malhas else 0.0) for f in ("inferior", "superior")}
     primeira = pos.chave in ("inferior_x", "superior_x")
     desce = 0.0 if primeira else phi_x[pos.face]
@@ -81,10 +83,11 @@ def contatos_de_malha(barras, primeira: set, segunda: set) -> set:
 def barras_sapata(arm) -> tuple[list, list, set]:
     """Barras 3D (id `<posição>#<k>`, k da 1ª barra = 1), hospedeiros e contatos esperados da `ArmacaoSapata`."""
     d = arm.dados
+    est = 0.0 if (getattr(arm, "compativel_sapatacalc", True) or d.estribos is None) else d.estribos.phi / 1000.0
     barras = []
     for pos in arm.posicoes:
         phi = pos.phi / 1000.0
-        z, sinal = _camada(pos, d)
+        z, sinal = _camada(pos, d, est)
         meia = pos.reta / 200.0 - phi / 2.0
         topo = z - sinal * phi / 2.0 + sinal * pos.perna / 100.0         # face de fora + perna externa
         c0 = pos.centro / 100.0
@@ -107,18 +110,22 @@ def barras_sapata(arm) -> tuple[list, list, set]:
     bx, ly = d.B / 2.0, d.L / 2.0
     ret = ((-bx, -ly), (bx, -ly), (bx, ly), (-bx, ly))
     if d.h0 is None:
-        hosp = [hp.Prisma(d.nome, ret, d.h, cobrimento=d.cobrimento)]
+        hosp = [hp.Prisma(d.nome, ret, d.h, cobrimento=d.cobrimento, papel="fundacao")]
     else:
         from estructo.aplicacoes import sapata as sp
         x0, x1, y0, y1 = sp.plataforma(d)
-        hosp = [hp.Prisma(d.nome, ret, d.h0, cobrimento=d.cobrimento),
+        hosp = [hp.Prisma(d.nome, ret, d.h0, cobrimento=d.cobrimento, papel="fundacao"),
                 hp.Prisma(f"{d.nome}-plataforma", ((x0, y0), (x1, y0), (x1, y1), (x0, y1)), d.h,
-                          cobrimento=d.cobrimento)]
+                          cobrimento=d.cobrimento, papel="fundacao")]
     contatos = set()
     for face in ("inferior", "superior"):
         primeira = {p.nome for p in arm.posicoes if p.chave == f"{face}_x"}
         segunda = {p.nome for p in arm.posicoes if p.face == face and p.chave != f"{face}_x"}
         contatos |= contatos_de_malha(barras, primeira, segunda)
+    if not getattr(arm, "compativel_sapatacalc", True):
+        # D-382: as pernas da superior se apoiam na malha inferior (contato de projeto, como a malha amarrada)
+        contatos |= contatos_de_malha(barras, {p.nome for p in arm.posicoes if p.face == "superior"},
+                                      {p.nome for p in arm.posicoes if p.face == "inferior"})
     return barras, hosp, contatos
 
 
@@ -131,7 +138,134 @@ def _sapata(doc) -> Colocacao:
     return Colocacao(barras, hosp, grupos, contatos, editavel=False, origem="sapata")
 
 
-APLICACOES = {"sapata": _sapata}
+# --- viga alavanca com a sapata de divisa (e a do P2) ------------------------------------------------------------
+def _barra(nome, k, pts, phi, aco, elemento, **kw):
+    return b3.Barra3D(f"{nome}#{k}", tuple(pts), bitola=phi, aco=aco, marca=int(nome[1:]), elemento=elemento, **kw)
+
+
+def _deslocar(barras, hosp, dx: float):
+    """Barras e hospedeiros da sapata do P2 levados de x = 0 (centro dela) ao eixo do P2."""
+    from dataclasses import replace
+    return ([replace(b, pontos=tuple((p[0] + dx, p[1], p[2]) for p in b.pontos)) for b in barras],
+            [replace(h, origem=(h.origem[0] + dx, h.origem[1], h.origem[2])) for h in hosp])
+
+
+def barras_alavanca(d, d2=None) -> tuple[list, list, set]:
+    """Barras 3D, hospedeiros e contatos esperados da viga alavanca (`aplicacoes.alavanca`), como o desenho
+    (`alavanca_desenho`): x ao longo da viga a partir da divisa, y transversal com a viga no eixo, z = 0 no fundo da
+    viga e das sapatas (o fundo da viga na base das sapatas, SapataCalc desenho_viga).
+    - topo e fundo: U nas posições u da seção (`alavanca_desenho.niveis`), pernas nas pontas a c da face (eixo a
+      c + ø/2), perna externa da face de fora da barra até a ponta;
+    - pele e costura: retas nas duas faces (u = ±u_face), de x = c;
+    - estribos: retângulos fechados no plano x de cada estribo, eixo a c + ø_t/2 das faces; grampos: ramos verticais
+      nos ramos internos dos estribos do trecho;
+    - sapata de divisa: a principal (paralela a A1, em x = coordenada) com as pernas para cima, eixo em c + ø/2; a
+      distribuição (paralela a B1, em y = coordenada) por cima dela, de x = c a c + reta;
+    - sapata do P2 (`barras_sapata`) com o centro no eixo do P2;
+    - hospedeiros: a sapata de divisa (B1 × A1 × h0 na inclinada, sem a rampa, conservador como na trapezoidal), a
+      viga (xend × bw × hv) e a sapata do P2."""
+    from estructo.aplicacoes import alavanca as av
+    from estructo.aplicacoes import alavanca_desenho as ad
+    posicoes, _avisos = av.detalhar(d)
+    por_tipo = {p.tipo: p for p in posicoes}
+    nv = ad.niveis(d, por_tipo)
+    c, hv, b2, xend, aco = d.cobrimento, d.hv, d.bw / 2.0, d.xend, d.aco
+    # a barra de canto assenta na dobra do estribo (o desenho a põe encostada nos dois ramos retos): com o pino D do
+    # estribo (NBR 6118:2023 9.4.6.1) maior que o ø da barra, o centro fica a D/2 − (D/2 − ø/2)/√2 das faces internas
+    # do estribo, em vez de ø/2 (δ a mais para dentro, em u e em z)
+    from estructo.desenho.barra import pino_minimo
+    pino_t = pino_minimo(d.phi_t, aco, "estribo")
+    rl, rd = d.phi_l / 2000.0, (pino_t or 0.0) / 2000.0
+    delta = max(0.0, rd - (rd - rl) / math.sqrt(2.0) - rl) if rd > rl else 0.0
+    viga, sap1 = d.nome, f"{d.nome}-{d.p1.id}"
+    barras: list = []
+    for p in posicoes:
+        phi = p.phi / 1000.0
+        if p.tipo in ("topo", "fundo"):
+            x0, x1 = c + phi / 2.0, xend - c - phi / 2.0
+            sinal = -1.0 if p.tipo == "topo" else 1.0
+            k = 0
+            for z, us in nv[p.tipo]:
+                for j, u in enumerate(us):
+                    zz = z
+                    if j in (0, len(us) - 1) and delta:
+                        u, zz = u - math.copysign(delta, u) if u else u, z + sinal * delta
+                    ponta0 = zz - sinal * phi / 2.0 + sinal * p.segmentos[0] / 100.0
+                    ponta1 = zz - sinal * phi / 2.0 + sinal * p.segmentos[2] / 100.0
+                    k += 1
+                    barras.append(_barra(p.nome, k, ((x0, u, ponta0), (x0, u, zz), (x1, u, zz), (x1, u, ponta1)),
+                                         p.phi, aco, viga))
+        elif p.tipo in ("pele", "costura"):
+            k = 0
+            for z in nv[p.tipo]:
+                for u in (-nv["u_face"], nv["u_face"]):
+                    k += 1
+                    barras.append(_barra(p.nome, k, ((c, u, z), (c + p.segmentos[0] / 100.0, u, z)), p.phi, aco,
+                                         viga))
+        elif p.tipo == "estribo":
+            o = c + phi / 2.0
+            for k, x in enumerate(p.coordenadas, start=1):
+                x = x / 100.0
+                barras.append(_barra(p.nome, k, ((x, -b2 + o, o), (x, b2 - o, o), (x, b2 - o, hv - o),
+                                                 (x, -b2 + o, hv - o)), p.phi, aco, viga, uso="estribo",
+                                     fechada=True, papel="estribo"))
+        elif p.tipo == "grampo":
+            o = c + phi / 2.0
+            larg = d.bw - 2.0 * o
+            est = por_tipo["estribo"]
+            n1 = est.zonas[0][0]
+            k = 0
+            for i, x in enumerate(est.coordenadas):
+                ramos = (d.estribos_sapata if i < n1 else d.estribos_vao).ramos
+                for j in range(1, ramos - 1):
+                    k += 1
+                    u = -larg / 2.0 + j * larg / (ramos - 1)
+                    barras.append(_barra(p.nome, k, ((x / 100.0, u, o), (x / 100.0, u, hv - o)), p.phi, aco, viga,
+                                         uso="estribo", papel="estribo"))
+        elif p.tipo == "principal":
+            z = c + phi / 2.0
+            meia = p.segmentos[1] / 200.0 - phi / 2.0
+            for k, x in enumerate(p.coordenadas, start=1):
+                x = x / 100.0
+                barras.append(_barra(p.nome, k, ((x, -meia, c + p.segmentos[0] / 100.0), (x, -meia, z), (x, meia, z),
+                                                 (x, meia, c + p.segmentos[2] / 100.0)), p.phi, aco, sap1))
+        elif p.tipo == "distribuicao":
+            pp = por_tipo.get("principal")
+            z = c + (pp.phi / 1000.0 if pp else 0.0) + phi / 2.0
+            for k, y in enumerate(p.coordenadas, start=1):
+                barras.append(_barra(p.nome, k, ((c, y / 100.0, z), (c + p.segmentos[0] / 100.0, y / 100.0, z)),
+                                     p.phi, aco, sap1))
+    a2 = d.A1 / 2.0
+    hosp = [hp.Prisma(sap1, ((0.0, -a2), (d.B1, -a2), (d.B1, a2), (0.0, a2)), d.h0 if d.inclinada else d.h1,
+                      cobrimento=c, papel="fundacao"),
+            hp.Prisma(viga, ((0.0, -b2), (xend, -b2), (xend, b2), (0.0, b2)), hv, cobrimento=c, papel="viga")]
+    nomes = {p.nome for p in posicoes}
+    contatos = contatos_de_malha(barras, {p.nome for p in posicoes if p.tipo == "principal"},
+                                 {p.nome for p in posicoes if p.tipo == "distribuicao"})
+    if d2 is not None:
+        arm2 = ad._sapata2(d2, len(posicoes) + 1)
+        b2s, h2s, c2s = barras_sapata(arm2)
+        b2s, h2s = _deslocar(b2s, h2s, d.x_p2)
+        barras += b2s
+        hosp += h2s
+        contatos |= c2s
+    assert all(b.id.split("#")[0] in nomes or d2 is not None for b in barras)
+    return barras, hosp, contatos
+
+
+def _alavanca(doc) -> Colocacao:
+    from estructo.aplicacoes import alavanca as av
+    from estructo.aplicacoes import sapata as sp
+    app = doc.aplicacao
+    d = av.de_dict(app["dados"])
+    d2 = sp.de_dict(app["sapata2"]) if app.get("sapata2") else None
+    barras, hosp, contatos = barras_alavanca(d, d2)
+    marcas = _objetos_por_marca(doc)
+    grupos = {b.id: tuple(marcas.get(b.marca, ())) for b in barras}
+    return Colocacao(barras, hosp, grupos, contatos, editavel=False, origem="alavanca")
+
+
+APLICACOES = {"sapata": _sapata, "alavanca": _alavanca}
 
 
 def do_documento(doc) -> Colocacao:

@@ -179,3 +179,29 @@ def test_u_do_modelo_e_a_u_da_calculadora():
     yc = (a_alma * 0.10 + 2 * a_aba * 0.40) / (a_alma + 2 * a_aba)
     assert giro == 0.0
     assert _normalizar(cont) == _normalizar([(x - 0.5, y - yc) for x, y in modelo])
+
+
+def test_processar_pilares_leva_os_resultados_a_central():
+    """U.10b2j: pórtico de dois pilares (peso próprio × 1,4): P1 20 × 50 dimensionado (sem linha na Central) e P2
+    12 × 30, abaixo do mínimo da 13.2.3 (menor dimensão 12 < 14 cm): PIL-01 na Central, pela `montar_central`."""
+    from estructo import avisos as av
+    from estructo.analitico import cargas, portico
+    from estructo.analitico import combinacoes as cbn
+    from estructo.analitico.solver import snapshot as ss
+    from estructo.pilares.calculadora import ResultadoPilar
+    from estructo.pilares.dimensoes import DimensaoInsuficiente
+    proj, ed = _projeto([Pavimento("Fundação", 0.0, 3.0, "Fundação"), Pavimento("Cobertura", 3.0, 3.0, "Cobertura")])
+    fund = ed.pavimentos[0]
+    p1 = _pilar(ed, "P1", 0.0, 0.0, 0.20, 0.50, fund, fund)
+    p2 = _pilar(ed, "P2", 5.0, 0.0, 0.12, 0.30, fund, fund)
+    snap = cargas.carregar_portico(proj, ed, portico.gerar(proj, ed))
+    rs = {"PP": ss.resolver_snapshot(snap, "PP")}
+    combs = [cbn.CombinacaoAnalise("ELU1", "ELU", (("PP", 1.4),)),
+             cbn.CombinacaoAnalise("CQP", "quase permanente", (("PP", 1.0),))]
+    res = dm.processar_pilares(proj, ed, snap, rs, combs)
+    assert set(res) == {(p1.id, fund.id), (p2.id, fund.id)}
+    assert isinstance(res[(p1.id, fund.id)], ResultadoPilar) and res[(p1.id, fund.id)].ok
+    assert isinstance(res[(p2.id, fund.id)], DimensaoInsuficiente)
+    central = av.montar_central(proj, ed, {av.PILARES: res})
+    linhas = central.por_origem[av.PILARES]
+    assert [(a.codigo, a.elemento_id) for a in linhas] == [("PIL-01", p2.id)]

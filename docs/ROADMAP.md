@@ -1140,6 +1140,9 @@ Dúvidas D-200 a D-219.
 - [x] Q.8b2 Aba "Comparação de métodos": reações por estaca R1 a R4 (malha h/8, extrapolada, convergência e
   diferença contra o R2, do Q.3f) e armadura inferior principal B3 × B2 (CEB-70) lado a lado, na mesma base de carga
   da treliça, com o motivo de cada método fora do domínio (captura em docs/capturas/Q.8b2-comparacao.png)
+- [x] Q.8b3 Planta com o aproveitamento das estacas em cor: R/adm da envoltória (escala verde → âmbar até 1,0,
+  vermelho acima), taxa e combinação crítica no rótulo, legenda e camada própria (captura em
+  docs/capturas/Q.8b3-aproveitamento-estacas.png)
 - [ ] Q.8b Visualizador: cortes 2D, comparação de métodos lado a lado, verificações (Q.5f/Q.6), campos de tensão no
   visual do All-Block, ligação com a janela principal (bloco escolhido na planta de fundação); planta com o
   aproveitamento das estacas em cor, cotas e troca combinação/envoltória; 3D com triedro, tipo dos nós (CCC/CCT/CTT,
@@ -1152,9 +1155,10 @@ Dúvidas D-200 a D-219.
     camadas do modelo (`aplicacoes/bloco_desenho.py`); formato de texto do escritório nos ferros (ponto decimal,
     chamada completa, grupos "2x3" pelo campo `Ferro.grupos`); sem tabela no detalhe (tabela geral da folha); captura
     em docs/capturas/Q.9b-detalhe-bloco.png
-  - [ ] Q.9d DXF do detalhe idêntico ao modelo: R12 (AC1009), camadas COTAS e VIGAS, símbolos do TQS (ESTACP, FERCOR,
-    QUADROC, PILARCC), linhas tracejadas da planta, alturas de texto do modelo (5,0 e 5,5) e as diferenças da captura
-    listadas na entrada do Q.9b; o R12 e os símbolos esperam a resposta da D-249, pergunta 4
+  - [ ] Q.9d DXF do detalhe idêntico ao modelo: linhas tracejadas da planta, alturas de texto do modelo (5,0 e 5,5)
+    e as diferenças da captura listadas na entrada do Q.9b; cotas de altura dos cortes como o modelo, um corte com a
+    altura do bloco e o embutimento, o outro a partir do topo do embutimento (D-249). Formato: R2018 com os níveis da tabela de conversão
+    (D-249, pergunta 4, respondida em 14/11/2026: sem R12, sem os símbolos do TQS e sem as camadas COTAS e VIGAS)
   - [ ] Q.9c Conferência com o modelo do escritório (fora do repositório), detalhe de blocos não retangulares e dos
     tirantes superior, de suspensão e de arranque
 - [ ] Q.10 Memorial do bloco com o método de cada número
@@ -1251,6 +1255,9 @@ Começa com esforços digitados. Dúvidas D-220 a D-239 e D-300 a D-319. Exemplo
     - [x] U.10b2i Pilares do modelo dimensionados com os esforços da análise: retangular, L nos quatro cantos e U de
       abas iguais, esforços girados para a seção, ℓe pelo maior β (D-304) (`estructo/pilares/dimensionamento.py`;
       11 testes)
+    - [x] U.10b2j Passo dos pilares no processamento: `processar_pilares` (esforços de ELU do pórtico, critérios por
+      pilar, dimensionamento) com a saída no formato do `montar_central` (1 teste); a execução do Processar (G05)
+      chama esse passo quando existir
     - [ ] U.10b2 Pilar-parede e arranjos não simétricos; uniformização entre lances e bitolas do escritório (D-228);
       U com abas diferentes, circular e poligonal no modelo; lance com duas estações intermediárias; cache da lei M-1/r na busca;
       lâminas como no TQS se o CT-D6 mostrar diferença
@@ -1374,9 +1381,13 @@ importados até o G06 (D-282), desenho pelo padrão TQS do app e aceite contra o
   aos da cortante (D-293 decidida) (`armacao.suspender`, `CargaIndireta`; 5 testes)
 - [x] V.6c2 Armação: cortes da seção para o desenho, um em cada seção de cálculo do V.5, com as barras nas posições
   do arranjo real (`armacao.cortes`; 3 testes)
-- [ ] V.6c3 Armação: barras dobradas, inclusive as de suspensão (preferência do Eng. Rodrigo, D-293); espaço de
-  porta-estribos e As′ no arranjo da cobertura e no corte (As′ junto com barras principais), como ferros
-  inteligentes da Fase P
+- [x] V.6c3a Armação: barras dobradas de suspensão (preferência do Eng. Rodrigo, D-293), na 1ª camada onde
+  couberem, o resto em estribos; geometria e tensão em hipótese conservadora (D-294) (`armacao.DobradaViga`,
+  `suspender`; 6 testes)
+- [ ] V.6c3b Armação: espaço de porta-estribos e As′ no arranjo da cobertura e no corte (As′ junto com barras
+  principais, campo próprio em vez da descrição), dobradas de suspensão nos cortes, como ferros inteligentes da Fase P
+- [ ] V.6c3c Armação: barras dobradas da cortante junto aos apoios (D47 do VigaCalc, `cortante.barras_dobradas`),
+  opção dos critérios
 - [ ] V.6c4 Armação: furos na viga (13.2.5): dispensa de verificação, avisos e reforço em volta
 - [ ] V.7 Documento da viga: elevação, barras rebatidas, estribos, cortes, forma do estribo, tabela e resumo; captura
 - [ ] V.8 Aplicação «Viga» no editor, aberta pelo duplo clique na viga não protendida; edição com reverificação,

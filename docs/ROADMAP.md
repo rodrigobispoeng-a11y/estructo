@@ -710,7 +710,8 @@ dos apps da família como referência de aceite. Só DXF até o ADR da bibliotec
       - [x] P.4e3b2 Adotar as recomendações da D-383 na alavanca (pontas da viga, perna do topo, viga apoiada na malha)
       - [x] P.4e3b3 Bloco sobre estacas, comum e de uma estaca (`colocacao.barras_bloco`, pelo contrato dos Blocos:
         `aplicacao["dados"]` e `["pecas"]`); o detector acusa os conflitos do detalhe do bloco comum (D-384)
-      - [ ] P.4e3b4 Bloco comum: adotar a resposta da D-384 no 3D (a solução de barras é da frente Blocos)
+      - [x] P.4e3b4 Bloco comum: o 3D com a opção `folgas_3d` da frente Blocos (as recomendações da D-384, que aguarda
+        resposta): distribuição, canto na dobra da pele, faixas nos vãos da malha; sobra o C2 das pernas no canto
       - [ ] P.4e3c Muro de arrimo (fuste, base e dente, por trecho)
       - [ ] P.4e3d Viga e pilar (elevação e seções) e laje (planta), quando os detalhes deles vierem da aplicação
   - [ ] P.4f Engarrafamento proposto nas emendas e na mudança de seção de pilares e nas emendas e nós de vigas

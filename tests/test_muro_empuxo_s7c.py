@@ -38,7 +38,7 @@ def _projeto(engastada=False, laje=False, repouso=None, metodo="Rankine", nivel_
                        delta=math.radians(20.0), sobrecarga=10.0, nivel_agua=nivel_agua)
     pav = ed.pavimentos[0]
     m = mu.Muro(nome="M1", pontos=[(0.0, 0.0), (L, 0.0)], altura=H, altura_base=H_BASE, largura_base=2.0, ponta=0.3,
-                espessura_topo=0.2, espessura_base=0.2, integrado=True, tensao_admissivel=200.0,
+                espessura_topo=0.2, espessura_base=0.2, integrado=True, drenagem_eficaz=True, tensao_admissivel=200.0,
                 lado_aterro="Direito", etapas=list(etapas))
     pav.muros.append(m)
     if laje:
@@ -178,7 +178,7 @@ def test_combinacoes_conhecem_os_casos():
 def test_casos_de_borda():
     # L-EXT (sem talão, a + t = B): só a face
     proj, ed, m = _projeto()
-    m.largura_base = 0.5
+    m.largura_base, m.tipologia = 0.5, "L-EXT"          # S.7h: o motor exige a tipologia coerente com a seção
     s = _carregado(proj, ed)
     assert em.PESO_ATERRO not in {c.id for c in s.casos}
     assert _resultantes(s, em.EMPUXO)[0] == pytest.approx(KA * 18.0 * HF ** 2 / 2 * L, rel=1e-9)
@@ -206,6 +206,6 @@ def test_muros_em_dois_pavimentos():
     ed.pavimentos.append(Pavimento("Térreo", 3.0, 3.0, "Térreo"))
     ed.pavimentos[1].muros.append(mu.Muro(nome="M2", pontos=[(0.0, 0.0), (L, 0.0)], altura=H, altura_base=H_BASE,
                                           largura_base=2.0, ponta=0.3, espessura_topo=0.2, espessura_base=0.2,
-                                          integrado=True, tensao_admissivel=200.0, lado_aterro="Direito"))
+                                          integrado=True, drenagem_eficaz=True, tensao_admissivel=200.0, lado_aterro="Direito"))
     s = _carregado(proj, ed)
     assert _resultantes(s, em.EMPUXO)[0] == pytest.approx(2 * KA * 18.0 * HF ** 2 / 2 * L, rel=1e-9)

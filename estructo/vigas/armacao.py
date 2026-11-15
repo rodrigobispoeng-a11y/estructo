@@ -37,11 +37,13 @@ app), levadas para a entrada do Estructo (`VigaEntrada`, `ResultadoViga`) sem mu
   esquerda para a direita, depois estribos e pele (`ArmacaoViga.numerar`); tabela de ferros e resumo de aço só pelo
   módulo único `desenho.tabela_aco` (`tabela`).
 
-Ainda não (V.6c): barras dobradas, furos, cortes da seção, suspensão. Medidas: s em m ao longo do eixo (como a
+Suspensão (V.6c1): `suspender`, estribos somados aos da cortante (D-293). Ainda não (V.6c2/c3): barras dobradas,
+furos, cortes da seção. Medidas: s em m ao longo do eixo (como a
 `VigaEntrada`), comprimentos de peça e ganchos em cm, bitolas em mm, momentos em kN·m.
 """
 from __future__ import annotations
 
+import dataclasses
 import math
 from dataclasses import dataclass, field
 
@@ -179,6 +181,7 @@ class EstriboViga:
     gancho: float                     # cm por ponta
     s0: float                         # m, trecho com estribos
     s1: float
+    suspensao: str = ""               # V.6c1: nome da viga suspensa (vazio: estribos da cortante)
 
     @property
     def comprimento(self) -> int:
@@ -688,6 +691,69 @@ def armar_viga(res: ResultadoViga, par: ParametrosArmacao = ParametrosArmacao())
                       ACO_TABELA[pv.fyk], aco_est)
     arm.numerar()
     return arm
+
+
+# ---------------------------------------------------------------- V.6c1: suspensão (D-293)
+
+
+S_MIN_PRATICO = 7.0                   # cm, critério prático (passagem do vibrador; o mesmo da calculadora.py), não normativo
+
+
+@dataclass(frozen=True)
+class CargaIndireta:
+    """Viga apoiada nesta (apoio indireto): reação de cálculo e seção da viga que chega. Medidas em m, Rd em kN."""
+    nome: str
+    s: float                          # m, eixo da viga apoiada ao longo desta
+    rd: float                         # kN, reação de cálculo da viga apoiada
+    bw: float                         # m, largura da viga apoiada
+    h: float                          # m, altura da viga apoiada
+
+
+def suspender(arm: ArmacaoViga, res: ResultadoViga, cargas: list[CargaIndireta]) -> list[EstriboViga]:
+    """Armadura de suspensão (18.3.6) para cada viga apoiada nesta, somada aos estribos da cortante.
+
+    Hipótese conservadora (D-293): a reação inteira é suspensa, As,susp = Rd/fywd (fywd ≤ 435 MPa, 17.4.2.2), sem a
+    redução pela posição relativa das vigas; estribos fechados de 2 ramos com a bitola dos estribos do vão (cada um
+    suspende 2·A1), espalhados na zona de largura bw + h da viga apoiada centrada no eixo dela (h/2 de cada lado da
+    face), limitada às faces dos apoios. Acrescenta os estribos a `arm` (mesma marca dos estribos de mesma forma) e
+    renumera."""
+    from estructo.vigas import cortante as ct
+    ent, pv = res.entrada, res.parametros
+    fyd = ct.fywd(pv.fywk, pv.crit)                                     # kN/cm²
+    novos = []
+    c = pv.cobrimento
+    ini, fim = ent.s_inicio + c, ent.s_fim - c
+    for cg in cargas:
+        if cg.rd <= 0:
+            arm.avisos.append(f"{cg.nome}: reação de cálculo {_n(cg.rd, 1)} kN não puxa {arm.viga} para baixo; sem "
+                              "suspensão (confira a ancoragem da viga apoiada).")
+            continue
+        if not ini - 1e-9 <= cg.s <= fim + 1e-9:
+            arm.avisos.append(f"{cg.nome} chega fora de {arm.viga} (s = {_n(cg.s)} m): sem suspensão.")
+            continue
+        vao = next((v for v in ent.vaos if v.s0 - 1e-9 <= cg.s <= v.s1 + 1e-9), None)
+        if vao is None:
+            arm.avisos.append(f"{cg.nome} chega sobre um apoio de {arm.viga} (s = {_n(cg.s)} m): sem suspensão.")
+            continue
+        base = next(e for e in arm.estribos if e.vao == vao.indice and not e.suspensao)
+        as_susp = cg.rd / fyd                                           # cm²
+        n = math.ceil(as_susp / (2.0 * pm.area_barra(base.phi)) - 1e-9)
+        meia = (cg.bw + cg.h) / 2.0
+        s0, s1 = max(cg.s - meia, vao.s0, ini), min(cg.s + meia, vao.s1, fim)
+        zona = (s1 - s0) * CM                                           # cm
+        est = dataclasses.replace(base, qtd=n, ramos=2, s=round(zona / n, 1), s0=s0, s1=s1, suspensao=cg.nome)
+        arm.estribos.append(est)
+        novos.append(est)
+        arm.comprimentos.append((f"{n} Ø{_b(base.phi)} suspensão de {cg.nome}", f"s = {_n(s0, 3)} a {_n(s1, 3)} m",
+                                 f"As,susp = Rd/fywd = {_n(cg.rd, 1)}/{_n(fyd)} = {_n(as_susp)} cm² (D-293)"))
+        # espaçamento resultante com os estribos da cortante que já estão na zona (s da cortante e n na zona)
+        s_tot = 1.0 / (1.0 / base.s + n / zona)
+        if s_tot < S_MIN_PRATICO:
+            arm.avisos.append(f"Suspensão de {cg.nome}: com os estribos da cortante, o espaçamento fica em "
+                              f"{_n(s_tot, 1)} cm, menos que {_n(S_MIN_PRATICO, 0)} cm para a passagem do vibrador: "
+                              "aumente a bitola dos estribos ou use barras dobradas de suspensão.")
+    arm.numerar()
+    return novos
 
 
 def _b(phi: float) -> str:

@@ -30,14 +30,14 @@ from estructo.modelo.empuxo import Empuxo
 H, L = 3.0, 4.0
 
 
-def _projeto(travado_na_etapa=False, laje=False, integrado=True, x_laje=L):
+def _projeto(travado_na_etapa=False, laje=False, integrado=True, drenagem_eficaz=True, x_laje=L):
     ed = Edificio("M", "Residencial", pavimentos=[Pavimento("Subsolo", 0.0, 3.0, "Subsolo")])
     ed.empuxo = Empuxo(metodo="Rankine", gama=18.0, gama_sat=20.0, phi=math.radians(30.0), coesao=0.0,
                        delta=math.radians(20.0), sobrecarga=10.0, nivel_agua=None)
     etapas = [mu.EtapaMuro("Aterro parcial", travado_pela_laje=travado_na_etapa, altura_aterro=2.0, sobrecarga=0.0),
               mu.EtapaMuro("Obra pronta", travado_pela_laje=True, altura_aterro=2.6, sobrecarga=10.0)]
     m = mu.Muro(nome="M1", pontos=[(0.0, 0.0), (L, 0.0)], altura=H, altura_base=0.4, largura_base=2.0, ponta=0.3,
-                espessura_topo=0.2, espessura_base=0.2, integrado=integrado, tensao_admissivel=200.0,
+                espessura_topo=0.2, espessura_base=0.2, integrado=integrado, drenagem_eficaz=True, tensao_admissivel=200.0,
                 lado_aterro="Direito", etapas=etapas)
     pav = ed.pavimentos[0]
     pav.muros.append(m)

@@ -110,19 +110,28 @@ def _montar(i_sig: np.ndarray, i_tan: np.ndarray) -> tuple[float, float, float, 
 
 
 def _barras(secao: SecaoConcreto, plano: PlanoDeformacao) -> tuple[float, float, float, np.ndarray]:
+    """As barras como pontos, em vetor por aço (a mesma conta barra a barra, só agrupada: desempenho, U.10b2h)."""
     n = mx = my = 0.0
     K = np.zeros((3, 3))
+    grupos: dict = {}
     for b in secao.barras:
-        e = float(plano.em(b.x, b.y))
-        sig = float(b.aco.tensao(e))
-        et = float(b.aco.tangente(e))
+        grupos.setdefault(b.aco, []).append(b)
+    for aco, bs in grupos.items():
+        x = np.fromiter((b.x for b in bs), float, len(bs))
+        y = np.fromiter((b.y for b in bs), float, len(bs))
+        a = np.fromiter((b.area for b in bs), float, len(bs))
+        e = plano.e0 + plano.phi_x * y + plano.phi_y * x
+        sig = np.asarray(aco.tensao(e), dtype=float)
+        et = np.asarray(aco.tangente(e), dtype=float)
         if secao.descontar_concreto_nas_barras:
-            sig -= float(secao.concreto.tensao(e))
-            et -= float(secao.concreto.tangente(e))
-        f = sig * b.area
-        n, mx, my = n + f, mx + f * b.y, my + f * b.x
-        z = np.array([1.0, b.y, b.x])
-        K += et * b.area * np.outer(z, z)
+            sig = sig - np.asarray(secao.concreto.tensao(e), dtype=float)
+            et = et - np.asarray(secao.concreto.tangente(e), dtype=float)
+        f = sig * a
+        n, mx, my = n + float(f.sum()), mx + float((f * y).sum()), my + float((f * x).sum())
+        k = et * a
+        K += np.array([[k.sum(), (k * y).sum(), (k * x).sum()],
+                       [(k * y).sum(), (k * y * y).sum(), (k * x * y).sum()],
+                       [(k * x).sum(), (k * x * y).sum(), (k * x * x).sum()]])
     return n, mx, my, K
 
 

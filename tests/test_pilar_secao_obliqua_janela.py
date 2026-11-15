@@ -125,6 +125,7 @@ def test_aba_de_tensoes_em_servico(qtbot, monkeypatch):
     assert js.tabela_servico.rowCount() == len(js.secao.barras)
     assert js.tabela_servico.item(0, 4).text() == f"{esperado.sigma_barras[0]:.1f}".replace(".", ",")
     assert "σc,máx" in js.texto_servico.text() and "fyd" not in js.texto_servico.text()
+    assert "αe = Es/Ecs" in js.texto_servico.text() and not hasattr(js, "alfa_e")      # D-291: sem campo de αe
     js.mx_serv.definir_valor(400.0)                         # muito além do serviço: barras em fyd
     js.atualizar_servico()
     assert js.servico is None or js.servico.escoou

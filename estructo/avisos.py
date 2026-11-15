@@ -192,6 +192,7 @@ FRENTES_COM_RESULTADO = ((VIGAS, "estructo.vigas.central", "avisos_de_vigas"),
                          (PILARES, "estructo.pilares.avisos", "avisos_de_pilares"),
                          (FUNDACOES, "estructo.fundacoes.blocos.central", "avisos_de_blocos"),
                          (SAPATAS, "estructo.fundacoes.sapatas.central", "avisos_de_sapatas"),
+                         (MUROS, "estructo.fundacoes.muros.central", "avisos_de_muros"),      # P.6c8d1
                          (ANALISE, "estructo.analitico.central", "avisos_de_analise"))
 
 

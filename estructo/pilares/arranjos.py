@@ -164,8 +164,10 @@ class SemArranjo(ValueError):
     """Nenhum arranjo do catálogo passa (a razão do mais pesado vai na mensagem)."""
 
 
-def _primeira_falha_de_secao(secao, secoes) -> str | None:
-    """Razão da primeira seção do lance que não passa, ou None; uma varredura por N e parada na primeira falha."""
+def _primeira_falha_de_secao(secao, secoes, memo: dict | None = None) -> str | None:
+    """Razão da primeira seção do lance que não passa, ou None; uma varredura por N e parada na primeira falha.
+    `memo` (desempenho): guarda o aproveitamento de cada seção calculada, por id, para o `_verificar_grupos` não
+    refazer a conta do arranjo que passou."""
     from collections import defaultdict
 
     from estructo.concreto.secao.elu import aproveitamentos_n_constante
@@ -175,6 +177,8 @@ def _primeira_falha_de_secao(secao, secoes) -> str | None:
         grupos[s.n].append(s)
     for n, ss in grupos.items():
         for s, u in zip(ss, aproveitamentos_n_constante(secao, n, [(s.mx, s.my) for s in ss])):
+            if memo is not None:
+                memo[id(s)] = u
             if u > 1.0 + 1e-9:
                 nome = {"intermediaria": "intermediária", "max_1a_ordem": "máximo de 1ª ordem",
                         "envoltoria_minima": "envoltória mínima"}.get(s.estacao, s.estacao)
@@ -262,14 +266,15 @@ def menor_arranjo(lance, esforcos, rotacao: float, *, metodo: str, bitolas=BITOL
                 razao = f"17.3.5.3.1: As sem a Asl de torção = {as_t} cm² < As,mín = {as_m} cm² (17.7.1.2)"
                 recusados.append((arr, razao))
                 continue
-        razao = next((r for sf, g in grupos if (r := _primeira_falha_de_secao(sf, g)) is not None), None)
+        memo: dict = {}
+        razao = next((r for sf, g in grupos if (r := _primeira_falha_de_secao(sf, g, memo)) is not None), None)
         if razao is not None:
             recusados.append((arr, razao + (" (sem a Asl de torção, 17.7.1.2)" if torcao else "")))
             continue
         if aceita_secao is not None and (motivo := aceita_secao(sec)) is not None:
             recusados.append((arr, motivo))
             continue
-        return Escolha(arr, sec, _verificar_grupos(grupos, ss), tuple(recusados))
+        return Escolha(arr, sec, _verificar_grupos(grupos, ss, memo), tuple(recusados))
     raise SemArranjo(f"nenhum dos {len(cat)} arranjos passa; o mais pesado: {recusados[-1][1]}")
 
 
@@ -283,12 +288,21 @@ def _grupos_torcao(sec, secoes, torcao):
     return [(secao_sem_torcao(sec, *torcao[c]) if c in torcao else sec, g) for c, g in grupos.items()]
 
 
-def _verificar_grupos(grupos, secoes):
-    """`verificar_secoes_lance` por grupo, na ordem original das seções."""
-    from estructo.pilares.secoes_lance import ResultadoLance, verificar_secoes_lance
+def _verificar_grupos(grupos, secoes, memo: dict | None = None):
+    """`verificar_secoes_lance` por grupo, na ordem original das seções; o grupo que o `_primeira_falha_de_secao`
+    já calculou inteiro (`memo`) não é refeito (mesmos valores: a mesma função, com os mesmos argumentos)."""
+    from estructo.pilares.secoes_lance import (
+        ResultadoLance,
+        SecaoVerificada,
+        verificar_secoes_lance,
+    )
 
     por_id = {}
     for sf, g in grupos:
+        if memo is not None and all(id(x) in memo for x in g):
+            for x in g:
+                por_id[id(x)] = SecaoVerificada(x, memo[id(x)])
+            continue
         for v in verificar_secoes_lance(sf, g).verificadas:
             por_id[id(v.secao)] = v
     return ResultadoLance(tuple(por_id[id(s)] for s in secoes))

@@ -851,6 +851,26 @@ def criar(nome: str):
         tela.vista.cena.renderer.definir_camera(tela.vista.cena.camera)
         tela.vista.desenhar()
         return tela
+    if nome in ("armaduras_3d_pilar_emenda", "armaduras_3d_pilar_engarrafado"):   # P.4f: antes e depois, na emenda
+        import sys as _sys
+        _sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tests"))
+        from estructo.colisao import colocacao as _co
+        from estructo_ui.vista3d.armaduras import JanelaArmaduras3D
+        from test_pilar_desenho import _doc as _doc_pilar
+        c = _co.do_documento(_doc_pilar()[2])
+        tela = JanelaArmaduras3D(c.barras, c.hospedeiros, titulo="P39", contatos=c.contatos)
+        tela.resize(1400, 860)
+        tela.show()
+        tela.ir_para_colisao()
+        if nome.endswith("engarrafado"):
+            cam = tela.vista.cena.camera
+            pend = tela.sessao.pendentes()
+            tela.sessao.aceitar([k for k, (_i, p) in enumerate(pend) if p.codigo == "engarrafar"])
+            tela._carregar()
+            tela.vista.cena.camera = cam
+            tela.vista.renderer.definir_camera(cam)
+            tela.vista.desenhar()
+        return tela
     if nome == "armaduras_3d_alavanca":          # P.4e3b: viga alavanca com as sapatas em 3D, a partir do editor
         from estructo.aplicacoes import alavanca_desenho as ad
         from estructo_ui.folha.editor_documento import JanelaDocumentoProjeto

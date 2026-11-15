@@ -341,7 +341,9 @@ def dados_da_aplicacao(nome: str, lances, arm, arranjos, *, nivel_base: str, cob
                         "traspasses_cm": [[phi, trac, v] for (phi, trac), v in arm.traspasses_cm.items()],
                         "emendas": [asdict(e) for e in arm.emendas], "pendencias": list(arm.pendencias),
                         "embutimento_arranque": arm.embutimento_arranque,
-                        "gancho_arranque_cm": arm.gancho_arranque_cm}}
+                        "gancho_arranque_cm": arm.gancho_arranque_cm,
+                        # U.13e3b (frente Pilares): engarrafamento na seção que diminui, quando a armação o tiver
+                        "engarrafamentos": [asdict(e) for e in getattr(arm, "engarrafamentos", ())]}}
 
 
 def de_dados(dados: dict) -> dict:
@@ -356,5 +358,7 @@ def de_dados(dados: dict) -> dict:
                                  "quantidades": list(p["quantidades"])}) for p in a["posicoes"]),
         {(phi, trac): v for phi, trac, v in a["traspasses_cm"]},
         tuple(ar.EmendaPilar(**e) for e in a["emendas"]), tuple(a["pendencias"]), a["embutimento_arranque"],
-        a["gancho_arranque_cm"])
+        a["gancho_arranque_cm"],
+        **({"engarrafamentos": tuple(ar.Engarrafamento(**e) for e in a["engarrafamentos"])}
+           if a.get("engarrafamentos") else {}))
     return {**dados, "lances": lances, "armacao": arm, "arranjos": [tuple(x) for x in dados["arranjos"]]}

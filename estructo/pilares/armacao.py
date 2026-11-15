@@ -52,9 +52,10 @@ Regras (cada uma com a origem):
   e = √(Δb² + Δh²); trecho inclinado na altura Lv = e / inclinação (cm inteiros, para cima), terminando no nível; força
   na barra As·fyd e todas as barras desviadas por Δb e Δh (CONSERVADOR); o trecho do pé do lance de cima fica como
   na seção igual (traspasse sem a distância, barras alinhadas). Estribos que faltam na dobra (os de 2 ramos em cada
-  direção, contando ⌊30/s⌋ na faixa de ±15 cm) entram a mais no lance de baixo.
+  direção, contando ⌊30/s⌋ na faixa de ±15 cm) entram a mais no lance de baixo. Só a dobra de baixo é verificada:
+  com as barras comprimidas é ela que empurra para fora; a de cima fica no nível, travada pela laje (HIPÓTESE).
 
-Por enquanto só a seção retangular; engarrafamento, L, U e circular são os próximos sub-itens do U.13.
+Por enquanto só a seção retangular; L, U e circular são os próximos sub-itens do U.13.
 Unidades: m nas cotas e medidas de entrada, cm inteiros nos comprimentos de corte, mm nas bitolas.
 """
 from __future__ import annotations
@@ -314,13 +315,15 @@ def armar_pilar(lances, *, fck: float, cobrimento: float, prolongamento_topo: fl
         real das barras de baixo (cm inteiros, para cima)."""
         return math.ceil(l0(i) + folga_topo(i - 1) - 1e-6)
 
-    # o trecho inclinado tem que caber no lance de baixo, acima da emenda do pé dele; senão, esperas (D-312)
-    for i, (_e, lv) in list(engarrafa.items()):
+    # o trecho inclinado tem que caber no lance de baixo, acima da emenda do pé dele; senão, esperas (D-312). De baixo
+    # para cima: a emenda do pé do lance de baixo já é a final (no pé dele, se a dele foi engarrafada ou se não há
+    # redução; com esperas, no lance de baixo dele, e não ocupa este)
+    for i in sorted(engarrafa):
         pe = l0(i - 1) if i - 1 in de_baixo and i - 1 not in reduz else 0
-        if lv + pe > lances[i - 1].altura * 100.0 - 1e-6:
+        if engarrafa[i][1] + pe > lances[i - 1].altura * 100.0 - 1e-6:
             del engarrafa[i]
-    for i in engarrafa:
-        del reduz[i], dist[i]
+        else:
+            del reduz[i], dist[i]
     engarrafamentos = []
 
     if embutimento_arranque is not None:

@@ -237,6 +237,18 @@ def test_engarrafamento_na_secao_que_diminui():
         assert arm.engarrafamentos == () and arm.emendas[0].no_lance_de_baixo
     with pytest.raises(ValueError, match="1:6"):
         arma(0.25, 0.55, 10.0, inclinacao=0.2)
+    # dois engarrafamentos seguidos, de baixo para cima: o do meio tem emenda no pé (φ16: 65 cm, sem a distância) e a
+    # dobra de cima tem que caber acima dela: 43 + 65 = 108 cm. Com L2 de 1,10 m cabe; com 1,00 m não cabe e cairia
+    # em esperas, que pedem ainda mais (65 + 75 + 3 cm): recusado
+    def tres(altura2):
+        ls = [ar.LanceArmacao("L1", 0.0, 3.00, 0.30, 0.60, 4, 16.0, 5.0, 0.12),
+              ar.LanceArmacao("L2", 3.00, 3.00 + altura2, 0.25, 0.55, 4, 16.0, 5.0, 0.12),
+              ar.LanceArmacao("L3", 3.00 + altura2, 6.00 + altura2, 0.20, 0.50, 4, 16.0, 5.0, 0.12)]
+        return ar.armar_pilar(ls, fck=25.0, cobrimento=0.025, prolongamento_topo=0.80, engarrafamento_inclinacao=1 / 6)
+
+    assert [(g.nivel, g.altura_cm) for g in tres(1.10).engarrafamentos] == [("L2", 43), ("L3", 43)]
+    with pytest.raises(ar.ArmacaoNaoCoberta, match="maior que o lance L2"):
+        tres(1.00)
 
 
 def test_comprimento_do_grampo_a_mao():

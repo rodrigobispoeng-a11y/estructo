@@ -27,7 +27,7 @@ o desenho (U.13c), não as armaduras. Hipóteses da partida (D-353, todas marcad
 Com o dimensionamento do modelo (`documentos(..., resultados, esforcos)`), lances, arranjos e estribos vêm do U.13b
 (`pilares.armacao_modelo`) e só o embutimento e o prolongamento ficam os da partida; o pilar que o U.13b não cobre sai
 com a partida e um aviso. Ficam de fora, com aviso, os pilares que a armação recusa (`armacao.ArmacaoNaoCoberta`: seção
-que aumenta no lance de cima, forma não retangular; U.13e). Pilares iguais saem num detalhe só, como os blocos («P1=P3», tabela «(X2)»): mesmos
+que aumenta numa direção e diminui na outra, forma em L, em U ou outra; U.13e3). Pilares iguais saem num detalhe só, como os blocos («P1=P3», tabela «(X2)»): mesmos
 lances (níveis, cotas, seção), mesmo arranjo e as mesmas posições.
 """
 from __future__ import annotations

@@ -20,9 +20,10 @@ com as regras do U.13a (`armacao.armar_pilar`). Sem Qt; m, kN, mm nas bitolas.
   como tracionados (CONSERVADOR);
 - fck da armação: o menor dos lances (o traspasse cresce com o fck menor: CONSERVADOR); cobrimento da ocorrência de cada
   lance (`dimensionamento.cobrimento_do_pilar`), o mesmo em todos.
-Ficam recusados (`ArmacaoNaoCoberta`, com o motivo): lance sem dimensionamento (a exceção dele), forma que não é
-retangular, bitolas mistas nos cantos, lances que não se encadeiam (lance do meio sem esforços) e mudança de seção
-entre lances (U.13e).
+Pilar circular (U.13e3c1): D = b da ocorrência, `forma="circular"`, sem arranjo por face ((0, 0) no
+`arranjos_do_modelo`).
+Ficam recusados (`ArmacaoNaoCoberta`, com o motivo): lance sem dimensionamento (a exceção dele), forma em L, em U ou
+outra (U.13e3), bitolas mistas nos cantos e lances que não se encadeiam (lance do meio sem esforços).
 """
 from __future__ import annotations
 
@@ -95,6 +96,8 @@ def arranjos_do_modelo(edificio, pilar, resultados: dict, esforcos) -> list[tupl
     `aplicacoes.pilar_desenho.documento` pede. Valida os lances como `lances_de_armacao`."""
     lances_de_armacao(edificio, pilar, resultados, esforcos)
     cotas = _cotas(esforcos, pilar.id)
+    if pilar.forma == "Circular":         # barras no círculo, sem arranjo por face (U.13e3c1)
+        return [(0, 0)] * len(_chaves(pilar, resultados, cotas))
     return [(resultados[k].escolha.arranjo.nx, resultados[k].escolha.arranjo.ny)
             for k in _chaves(pilar, resultados, cotas)]
 
@@ -105,8 +108,9 @@ def lances_de_armacao(edificio, pilar, resultados: dict, esforcos) -> tuple[list
     chaves = _chaves(pilar, resultados, cotas)
     if not chaves:
         raise ArmacaoNaoCoberta(f"{pilar.nome}: nenhum lance dimensionado")
-    if pilar.forma != "Retangular":
-        raise ArmacaoNaoCoberta(f"{pilar.nome}: pilar {pilar.forma.lower()} (armação no U.13e)")
+    if pilar.forma not in ("Retangular", "Circular"):
+        raise ArmacaoNaoCoberta(f"{pilar.nome}: pilar {pilar.forma.lower()} (armação no U.13e3)")
+    circular = pilar.forma == "Circular"
     from estructo.modelo import pavimento_tipo as pt
     from estructo.pilares.dimensionamento import cobrimento_do_pilar
     out = []
@@ -119,7 +123,8 @@ def lances_de_armacao(edificio, pilar, resultados: dict, esforcos) -> tuple[list
         if isinstance(r, Exception):
             raise ArmacaoNaoCoberta(f"{pilar.nome}, lance {lance_id}: sem dimensionamento ({r})")
         arr = r.escolha.arranjo
-        if arr.bitola_canto_mm is not None and abs(arr.bitola_canto_mm - arr.bitola_mm) > 1e-9:
+        canto = getattr(arr, "bitola_canto_mm", None)
+        if canto is not None and abs(canto - arr.bitola_mm) > 1e-9:
             raise ArmacaoNaoCoberta(f"{pilar.nome}, lance {lance_id}: bitolas mistas nos cantos (U.13e)")
         t = r.transversal
         if t is None or t.phi_t is None:
@@ -128,9 +133,13 @@ def lances_de_armacao(edificio, pilar, resultados: dict, esforcos) -> tuple[list
         ocorrencia = pt.ler(pilar, planta, int(n) if n else 1)
         lance = ocorrencia.lance(planta)
         base, topo = cotas[lance_id]
-        out.append((LanceArmacao(_nivel(edificio, topo, lance_id), base, topo, lance.b, lance.h, arr.n_barras,
+        # circular: D = b (K.2e1, D-81), sem arranjo por face
+        h = lance.b if circular else lance.h
+        out.append((LanceArmacao(_nivel(edificio, topo, lance_id), base, topo, lance.b, h, arr.n_barras,
                                  arr.bitola_mm, t.phi_t, t.s / 1000.0, tracionadas=barras_tracionadas(r),
-                                 aco_estribo=aco_do_estribo(t.phi_t), arranjo=(arr.nx, arr.ny)),
+                                 aco_estribo=aco_do_estribo(t.phi_t),
+                                 arranjo=None if circular else (arr.nx, arr.ny),
+                                 forma="circular" if circular else "retangular"),
                     cobrimento_do_pilar(edificio, ocorrencia)))
     cobs = {round(c, 6) for _, c in out}
     if len(cobs) > 1:
@@ -139,9 +148,11 @@ def lances_de_armacao(edificio, pilar, resultados: dict, esforcos) -> tuple[list
 
 
 def armar_pilar_do_modelo(edificio, pilar, resultados: dict, esforcos, *, prolongamento_topo: float,
-                          embutimento_arranque: float | None = None, n_phi: int | None = None) -> ArmacaoPilar:
+                          embutimento_arranque: float | None = None, n_phi: int | None = None,
+                          engarrafamento_inclinacao: float = 0.0) -> ArmacaoPilar:
     """`ArmacaoPilar` do pilar do modelo com os `resultados` do `dimensionar_pilares` e os `esforcos` (ELU) que os
-    geraram. `prolongamento_topo` e `embutimento_arranque` como no `armacao.armar_pilar`."""
+    geraram. `prolongamento_topo`, `embutimento_arranque` e `engarrafamento_inclinacao` (critério
+    `pilares_engarrafamento_inclinacao`) como no `armacao.armar_pilar`."""
     from estructo.modelo import pavimento_tipo as pt
     lances, cobrimento = lances_de_armacao(edificio, pilar, resultados, esforcos)
     fcks = []
@@ -153,4 +164,5 @@ def armar_pilar_do_modelo(edificio, pilar, resultados: dict, esforcos, *, prolon
             fcks.append(p.fck or edificio.fck_do_pavimento(pav, pilares=True))
     kw = {} if n_phi is None else {"n_phi": n_phi}
     return armar_pilar(lances, fck=min(fcks), cobrimento=cobrimento,
-                       prolongamento_topo=prolongamento_topo, embutimento_arranque=embutimento_arranque, **kw)
+                       prolongamento_topo=prolongamento_topo, embutimento_arranque=embutimento_arranque,
+                       engarrafamento_inclinacao=engarrafamento_inclinacao, **kw)

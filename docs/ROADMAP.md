@@ -719,7 +719,9 @@ dos apps da família como referência de aceite. Só DXF até o ADR da bibliotec
       - [x] P.4e3d Pilar da prancha de pilares em 3D (`colocacao.barras_pilar`, dados da armação no documento):
         lances, arranque, estribos e grampos; o detector acusa as emendas no mesmo eixo (D-388)
       - [ ] P.4e3d2 Viga (elevação e seções) e laje (planta), quando os detalhes deles vierem da aplicação
-  - [ ] P.4f Engarrafamento proposto nas emendas e na mudança de seção de pilares e nas emendas e nós de vigas
+  - [x] P.4f Engarrafamento proposto nas emendas de pilares (`propostas._engarrafar`): a barra de baixo desvia 1:6
+    para dentro e encosta na de cima, emenda por contato declarada (D-389)
+  - [ ] P.4f2 Engarrafamento nas emendas e nós de vigas, quando o detalhe da viga vier da aplicação (P.4e3d2)
   - [ ] P.4g [validação] CT-20 e CT-22 com colisões plantadas e versão limpa: AGUARDA VALIDAÇÃO do G03A
 - [x] P.5 DXF: exportação por níveis (F.5) com a identidade do ferro em XDATA e reabertura com os ferros; DXF de fora
   como desenho simples
@@ -1510,7 +1512,14 @@ Começa com esforços digitados. Dúvidas D-220 a D-239 e D-300 a D-319. Exemplo
   - [x] U.13e3a Seção que aumenta: emenda no pé do lance de cima, barras de baixo sobem o traspasse com a distância
     entre eixos, as de cima nascem no nível (D-313, CONSERVADOR); aumento numa direção e redução na outra recusado (2 testes;
     `docs/capturas/U.13e3a-aumento-de-secao.png`)
-  - [ ] U.13e3 Engarrafamento como opção (D-312), L, U e circular,
+  - [x] U.13e3b Engarrafamento como opção na seção que diminui (critério `pilares_engarrafamento_inclinacao`, desligado
+    por padrão): dobra ≤ 1:6, sem dobra com recuo ≥ 75 mm e estribos na dobra por analogia a ACI 318-19 10.7.4
+    (D-312; 2 testes; `docs/capturas/U.13e3b-engarrafamento.png`)
+  - [x] U.13e3c1 Pilar circular: estribo circular com sobreposição de 15 cm e ganchos de 135°, sem grampos (D-314),
+    seção circular na prancha, pilar circular do modelo (4 testes; `docs/capturas/U.13e3c1-pilar-circular.png`)
+  - [ ] U.13e3b2 Engarrafamento: barra dobrada terminando encostada na de cima ((φ1 + φ2)/2) e grampos fora da faixa
+    da rampa, com estribos no lugar (colisões apontadas pela colocação 3D, D-388)
+  - [ ] U.13e3 L e U,
     estribos suplementares fechados no lugar dos grampos (opção), bitola de canto diferente, arranque com junção ao
     primeiro lance (critério do TQS)
 - [ ] U.14 Edição de armadura do pilar: arranjo na seção com verificação na hora, ferramentas de lâminas e faixas

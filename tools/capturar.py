@@ -778,7 +778,16 @@ def criar(nome: str):
         if os.environ.get("ESTRUCTO_CENA_PILAR") == "aumento":     # U.13e3a: seção que aumenta (emenda no pé)
             ls = [arp.LanceArmacao("TER", 0.0, 3.0, 0.25, 0.50, 4, 12.5, 5.0, 0.15),
                   arp.LanceArmacao("COB", 3.0, 6.0, 0.30, 0.60, 4, 12.5, 5.0, 0.15)]
-        arm = arp.armar_pilar(ls, fck=25.0, cobrimento=0.025, prolongamento_topo=0.80, embutimento_arranque=0.35)
+        inclinacao = 0.0
+        if os.environ.get("ESTRUCTO_CENA_PILAR") == "circular":     # U.13e3c1: pilar circular
+            ls = [arp.LanceArmacao("TER", 0.0, 3.0, 0.40, 0.40, 6, 12.5, 5.0, 0.15, forma="circular"),
+                  arp.LanceArmacao("COB", 3.0, 6.0, 0.40, 0.40, 6, 12.5, 5.0, 0.15, forma="circular")]
+        if os.environ.get("ESTRUCTO_CENA_PILAR") == "engarrafamento":   # U.13e3b: dobra em vez de esperas
+            ls = [arp.LanceArmacao("TER", 0.0, 3.0, 0.30, 0.60, 4, 16.0, 5.0, 0.12),
+                  arp.LanceArmacao("COB", 3.0, 6.0, 0.25, 0.55, 4, 16.0, 5.0, 0.12)]
+            inclinacao = 1.0 / 6.0
+        arm = arp.armar_pilar(ls, fck=25.0, cobrimento=0.025, prolongamento_topo=0.80, embutimento_arranque=0.35,
+                              engarrafamento_inclinacao=inclinacao)
         ed = JanelaDocumentoProjeto(pdz.documento("P39", ls, arm, nivel_base="SUB", cobrimento=0.025,
                                                   embutimento_arranque=0.35))
         ed.resize(1000, 1300)
@@ -844,6 +853,26 @@ def criar(nome: str):
         tela.vista.cena.camera = _rep(cam, posicao=pos)
         tela.vista.cena.renderer.definir_camera(tela.vista.cena.camera)
         tela.vista.desenhar()
+        return tela
+    if nome in ("armaduras_3d_pilar_emenda", "armaduras_3d_pilar_engarrafado"):   # P.4f: antes e depois, na emenda
+        import sys as _sys
+        _sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tests"))
+        from estructo.colisao import colocacao as _co
+        from estructo_ui.vista3d.armaduras import JanelaArmaduras3D
+        from test_pilar_desenho import _doc as _doc_pilar
+        c = _co.do_documento(_doc_pilar()[2])
+        tela = JanelaArmaduras3D(c.barras, c.hospedeiros, titulo="P39", contatos=c.contatos)
+        tela.resize(1400, 860)
+        tela.show()
+        tela.ir_para_colisao()
+        if nome.endswith("engarrafado"):
+            cam = tela.vista.cena.camera
+            pend = tela.sessao.pendentes()
+            tela.sessao.aceitar([k for k, (_i, p) in enumerate(pend) if p.codigo == "engarrafar"])
+            tela._carregar()
+            tela.vista.cena.camera = cam
+            tela.vista.renderer.definir_camera(cam)
+            tela.vista.desenhar()
         return tela
     if nome == "armaduras_3d_alavanca":          # P.4e3b: viga alavanca com as sapatas em 3D, a partir do editor
         from estructo.aplicacoes import alavanca_desenho as ad

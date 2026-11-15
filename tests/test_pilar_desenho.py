@@ -194,3 +194,23 @@ def test_secao_que_diminui_esperas_na_elevacao():
     assert cotas == ["25", "30", "50", "60"]
     pos = {p.marca: (p.quantidade, p.comprimento_cm) for p in rf.posicoes(doc, "P6")}
     assert pos == {p.numero: (p.quantidade, p.comprimento_cm) for p in arm.posicoes}
+
+
+def test_engarrafamento_dobra_na_elevacao():
+    """U.13e3b (oráculo em test_pilar_armacao.test_engarrafamento_na_secao_que_diminui): L1 30 × 60 e L2 25 × 55,
+    4 φ16, inclinação 1:6. A barra de L1 (C = 366) sobe reta até 3,00 − 0,43 = 2,57 m, desvia 7,07 cm até o nível
+    (3,00 m) e segue deslocada; o topo fica em 3,66 − (√(43² + 7,07²) − 43)/100 = 3,66 − 0,00578 m. A barra de L2 nasce
+    no nível. "+2 na dobra" no início do trecho inclinado."""
+    ls = [ar.LanceArmacao("L1", 0.0, 3.00, 0.30, 0.60, 4, 16.0, 5.0, 0.12),
+          ar.LanceArmacao("L2", 3.00, 6.00, 0.25, 0.55, 4, 16.0, 5.0, 0.12)]
+    arm = ar.armar_pilar(ls, fck=25.0, cobrimento=0.025, prolongamento_topo=0.80, engarrafamento_inclinacao=1 / 6)
+    doc = pdz.documento("P6", ls, arm, nivel_base="FUN", cobrimento=0.025)
+    (dobrada,) = [f for f in _ferros(doc) if f.tipo == "generico" and len(f.pontos) == 4]
+    (x0, y0), (x1, y1), (x2, y2), (x3, y3) = dobrada.pontos
+    assert (y0, y1, y2) == pytest.approx((0.0, 2.57, 3.00))
+    assert x1 == pytest.approx(x0) and x2 - x1 == pytest.approx(0.0707) and x3 == pytest.approx(x2)
+    assert y3 == pytest.approx(3.66 - (math.hypot(43.0, 7.07) - 43.0) / 100.0, abs=1e-4)
+    retos = [(f.pontos[0][1], f.comprimento_cm) for f in _ferros(doc) if f.tipo == "reto"]
+    assert retos == [pytest.approx((3.00, 380))]
+    t = next(o.anotacao for o in doc.objetos if o.anotacao is not None and "dobra" in o.anotacao.texto)
+    assert t.texto == "+2 na dobra"

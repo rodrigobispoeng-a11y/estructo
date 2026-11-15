@@ -44,7 +44,19 @@ def criar(nome: str):
                          ("mx_base", 20.0), ("my_base", -10.0), ("vx", 15.0), ("vy", 40.0)):
             getattr(tela, campo).definir_valor(v)
         tela.recalcular()
-        tela.resize(1300, 800)
+        tela.resize(int(os.environ.get("ESTRUCTO_LARGURA", "1300")), int(os.environ.get("ESTRUCTO_ALTURA", "800")))
+        aba = os.environ.get("ESTRUCTO_ABA_PILAR", "")         # P.12d2: Resumo, secoes, memoria, interacao, erro
+        if aba == "secoes":
+            tela.abas.setCurrentIndex(1)
+            tela.tabela_secoes.selectRow(0)
+        elif aba == "memoria":
+            tela.abas.setCurrentIndex(2)
+        elif aba == "interacao":
+            tela.tabela_secoes.selectRow(1)
+            tela.abrir_interacao()
+        elif aba == "erro":
+            tela.n.definir_valor(60_000.0)                    # nenhum arranjo passa: sem resultado, nada antigo
+            tela.recalcular()
         return tela
     if nome == "calculadora_pilar_l":           # U.10b2e: pilar em L 60 × 60 com a 2ª ordem pelo método geral
         from estructo_ui.janelas.calculadora_pilar import JanelaCalculadoraPilar
@@ -130,6 +142,34 @@ def criar(nome: str):
         tela.atualizar_interacao()
         tela.resize(1500, 950)
         return tela
+    if nome == "calculadora_sapata":            # P.12d4: calculadora de sapata com G e Q de exemplo
+        from estructo.fundacoes.blocos.contrato import Esforcos
+        from estructo_ui.sapatas.calculadora import CalculadoraSapata
+        tela = CalculadoraSapata(esforcos={"G": Esforcos(N=600.0, Mx=20.0), "Q": Esforcos(N=200.0, My=15.0)})
+        tela.resize(int(os.environ.get("ESTRUCTO_LARGURA", "1600")), int(os.environ.get("ESTRUCTO_ALTURA", "950")))
+        tela.calculo.abas.setCurrentIndex(int(os.environ.get("ESTRUCTO_ABA_SAPATA", "0")))
+        return tela
+    if nome == "calculadora_viga":              # P.12d4: calculadora de viga com Md, Vd e fissuração
+        from estructo_ui.janelas.calculadora_viga import JanelaCalculadoraViga
+        tela = JanelaCalculadoraViga(perfil="TQS")
+        tela.vd.definir_valor(120.0)
+        tela.com_fissuracao.setChecked(True)
+        tela.recalcular()
+        tela.resize(int(os.environ.get("ESTRUCTO_LARGURA", "1500")), int(os.environ.get("ESTRUCTO_ALTURA", "900")))
+        return tela
+    if nome == "alavanca":                      # P.12d4: janela da viga alavanca com o caso inicial
+        from estructo_ui.janelas.alavanca import JanelaAlavanca
+        tela = JanelaAlavanca()
+        tela.resize(int(os.environ.get("ESTRUCTO_LARGURA", "1600")), int(os.environ.get("ESTRUCTO_ALTURA", "950")))
+        return tela
+    if nome == "sapata":                        # P.12d3: janela da sapata (desenho e detalhamento), aba por variável
+        from estructo_ui.janelas.sapata import JanelaSapata
+        tela = JanelaSapata()
+        tela.resize(int(os.environ.get("ESTRUCTO_LARGURA", "1600")), int(os.environ.get("ESTRUCTO_ALTURA", "1000")))
+        tela.abas.setCurrentIndex(int(os.environ.get("ESTRUCTO_ABA_SAPATA", "0")))
+        if os.environ.get("ESTRUCTO_SAPATA_TRAPEZOIDAL"):
+            tela.trapezoidal.setChecked(True)
+        return tela
     if nome == "bloco":                         # Q.8a: visualizador do bloco isolado com o exemplo de 4 estacas
         from estructo_ui.blocos.visualizador import exemplo
         tela = exemplo()
@@ -138,7 +178,26 @@ def criar(nome: str):
     if nome == "calculadora_bloco":             # P.12c: calculadora de bloco isolado (aba Calculadora)
         from estructo_ui.blocos.calculadora import CalculadoraBloco
         tela = CalculadoraBloco()
-        tela.resize(1700, 950)
+        tela.resize(int(os.environ.get("ESTRUCTO_LARGURA", "1700")), int(os.environ.get("ESTRUCTO_ALTURA", "950")))
+        cena = os.environ.get("ESTRUCTO_CENA_BLOCO", "")    # P.12d1: abas e estados para as capturas
+        v = tela.visualizador
+        if cena == "bielas":
+            v.abas.setCurrentWidget(v.tab_barras)
+            k = next(i for i in range(v.tab_barras.rowCount()) if v.tab_barras.item(i, 0).text() == "Tirante")
+            v.tab_barras.selectRow(k)
+            v.rotulos_todos.setCurrentIndex(1)
+        elif cena == "nos":
+            v.abas.setCurrentWidget(v.tab_nos)
+        elif cena == "avisos":
+            v.abas.setCurrentWidget(v.lista_avisos)
+        elif cena == "desatualizado":
+            tela.altura.setValue(1.30)
+        elif cena == "falha":
+            tela.tabela.item(0, 0).setText("x")
+            tela.calcular()
+        elif cena == "secoes_fechadas":
+            for s in ("Geometria", "Pilar e materiais"):
+                tela.secoes[s].definir_aberta(False)
         return tela
     if nome == "amostra":
         from estructo_ui.amostra_tema import AmostraTema
@@ -1180,7 +1239,7 @@ def main() -> None:
     for formato in (QSettings.Format.NativeFormat, QSettings.Format.IniFormat):
         QSettings.setPath(formato, QSettings.Scope.UserScope, limpo)
     app = QApplication.instance() or QApplication(sys.argv)
-    aplicar_tema(app)
+    aplicar_tema(app, os.environ.get("ESTRUCTO_TEMA") or None)
     from estructo_ui.janelas.insercao import JanelaInsercao
     JanelaInsercao.exec = lambda self: 1          # MOD-17: nas capturas a janela de inserção aceita os valores lembrados
     tela = criar(nome)

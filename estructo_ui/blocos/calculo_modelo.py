@@ -12,12 +12,13 @@ from dataclasses import replace
 
 from PySide6.QtCore import Qt
 from PySide6.QtWidgets import (
-    QHBoxLayout, QHeaderView, QLabel, QPushButton, QScrollArea, QTableWidget, QTableWidgetItem, QVBoxLayout, QWidget)
+    QHBoxLayout, QHeaderView, QLabel, QScrollArea, QSplitter, QTableWidget, QTableWidgetItem, QVBoxLayout, QWidget)
 
 from estructo import unidades as un
 from estructo.fundacoes.blocos import cargas as cg
 from estructo.fundacoes.blocos.contrato import Esforcos
 from estructo_ui.blocos.visualizador import VisualizadorBloco
+from estructo_ui.ferramenta_isolada import aplicar_estilo, botao_principal
 
 CASOS = (("G", cg.PERMANENTE, None), ("Q", cg.VARIAVEL, None), ("Vento 0°", cg.VENTO, 0.0),
          ("Vento 90°", cg.VENTO, 90.0))
@@ -77,7 +78,8 @@ class JanelaBlocoDoModelo(QWidget):
         nota.setObjectName("textoSecundario")
         col.addWidget(self.tabela, 1)
         col.addWidget(nota)
-        self.calcular_bt = QPushButton("Calcular")
+        self.calcular_bt = botao_principal("Calcular")
+        self.calcular_bt.setShortcut("F5")
         self.calcular_bt.setDefault(True)
         self.calcular_bt.clicked.connect(self.calcular)
         self.erro = QLabel()
@@ -88,15 +90,26 @@ class JanelaBlocoDoModelo(QWidget):
         rolagem = QScrollArea()
         rolagem.setWidget(entrada)
         rolagem.setWidgetResizable(True)
-        rolagem.setFixedWidth(420)
+        rolagem.setMinimumWidth(320)
         self.area = QWidget()
         self._layout_area = QVBoxLayout(self.area)
         self._layout_area.setContentsMargins(0, 0, 0, 0)
+        # P.12d1: lateral redimensionável (antes 420 px fixos) e o visualizador sem lateral própria
+        self.divisor = QSplitter(Qt.Orientation.Horizontal)
+        self.divisor.addWidget(rolagem)
+        self.divisor.addWidget(self.area)
+        self.divisor.setStretchFactor(1, 1)
+        self.divisor.setSizes([420, 1080])
         lay = QHBoxLayout(self)
-        lay.addWidget(rolagem)
-        lay.addWidget(self.area, 1)
+        lay.addWidget(self.divisor)
+        aplicar_estilo(self)
+        self.tabela.itemChanged.connect(self._entrada_mudou)
         if esforcos:
             self.calcular()
+
+    def _entrada_mudou(self, *_args) -> None:
+        if self.visualizador is not None:
+            self.visualizador.marcar_desatualizado()
 
     def casos(self) -> list[cg.CasoCarga]:
         """Casos de carga com os esforços da tabela convertidos para kN e kN·m (casos todos nulos ficam de fora)."""
@@ -128,11 +141,17 @@ class JanelaBlocoDoModelo(QWidget):
             combs, avisos = cg.gerar(casos, self.coef, finalidades=(cg.ELU, cg.CARACTERISTICA))
         except ValueError as erro:
             self.erro.setText(f"⚠ {erro}")
+            if self.visualizador is not None:
+                self.visualizador.marcar_falha(f"Entrada inválida: {erro}.")
             return False
         self.erro.setText("\n".join(f"⚠ {a}" for a in avisos))
+        contexto = None
         if self.visualizador is not None:
+            contexto = self.visualizador.contexto()
             self._layout_area.removeWidget(self.visualizador)
             self.visualizador.deleteLater()
         self.visualizador = VisualizadorBloco(self.contrato, combs, criterios=self.criterios)
+        if contexto is not None:
+            self.visualizador.aplicar_contexto(contexto)
         self._layout_area.addWidget(self.visualizador)
         return True

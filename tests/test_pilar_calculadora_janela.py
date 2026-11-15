@@ -98,6 +98,71 @@ def test_forma_em_l_na_calculadora(qtbot):
     assert j.resultado.cortante_y.vsd == pytest.approx(30.0)
 
 
+# ---------------------------------------------------------------- P.12d2: abas, seleção comum e estado
+def _pilar(qtbot):
+    j = JanelaCalculadoraPilar(perfil="TQS")
+    qtbot.addWidget(j)
+    for campo, v in ((j.le_x, 2.8), (j.le_y, 2.8), (j.n, 1200.0), (j.mx_topo, -40.0), (j.my_topo, 25.0),
+                     (j.mx_base, 20.0), (j.my_base, -10.0), (j.vy, 40.0)):
+        campo.definir_valor(v)
+    j.recalcular()
+    return j
+
+
+def test_abas_e_resumo_vem_do_resultado(qtbot):
+    from estructo_ui.ferramenta_isolada import ATUALIZADO
+    j = _pilar(qtbot)
+    assert [j.abas.tabText(k).split("  ")[-1] for k in range(j.abas.count())] == [
+        "Resumo", "Seções verificadas", "Memória", "Interação N-Mx-My"]
+    assert list(j.secoes) == ["Geometria e materiais", "Lance e estabilidade", "Esforços de cálculo",
+                              "Cortantes e torção"]
+    r = j.resultado
+    assert j.faixa_estado.estado == ATUALIZADO
+    assert j.resumo.armadura.valor.text() == r.escolha.arranjo.descricao().partition(" (")[0]
+    assert j.resumo.desenho.secao is r.escolha.secao
+    assert j.resumo.lista_recusadas.count() == len(r.escolha.recusados)
+    gov = r.escolha.resultado.governante()
+    linhas = [j.tabela_secoes.item(k, 0).text() for k in range(j.tabela_secoes.rowCount())]
+    assert sum(1 for t in linhas if t.startswith("◆")) == 1          # uma governante, marcada com símbolo
+    k = next(i for i, t in enumerate(linhas) if t.startswith("◆"))
+    assert j.tabela_secoes.item(k, 4).text() == f"{gov.aproveitamento:.3f}".replace(".", ",")
+    texto = j.saida.toPlainText()                                    # memória em seções, sem perder conteúdo
+    for titulo in ("Dados", "1. Dimensões", "2. Armadura longitudinal", "3. Estabilidade", "4. Estribos"):
+        assert titulo in texto
+
+
+def test_secao_escolhida_vai_para_a_interacao(qtbot):
+    j = _pilar(qtbot)
+    j.tabela_secoes.selectRow(1)                                     # base
+    k = j.secao_escolhida()
+    assert j.resultado.escolha.resultado.verificadas[k].secao.estacao == "base"
+    j.abrir_interacao()
+    assert j.abas.currentWidget() is j.aba_interacao and j._interacao.combinacao.currentIndex() == k
+    assert j._interacao.secao is j.resultado.escolha.secao
+
+
+def test_trocar_aba_nao_recalcula_e_entrada_nova_descarta_a_interacao(qtbot, monkeypatch):
+    from estructo.pilares import calculadora as calc_mod
+    from estructo_ui.ferramenta_isolada import FALHA
+    j = _pilar(qtbot)
+    chamadas = []
+    original = calc_mod.calcular
+    monkeypatch.setattr(calc_mod, "calcular", lambda d: chamadas.append(d) or original(d))
+    for k in range(j.abas.count()):
+        j.abas.setCurrentIndex(k)
+    assert chamadas == []
+    antiga = j._interacao
+    assert antiga is not None
+    j.n.definir_valor(1300.0)                                        # recálculo: a interação antiga sai
+    j.recalcular()
+    assert len(chamadas) == 1 and j._interacao is not antiga
+    j.n.definir_valor(60_000.0)                                      # sem solução: nada antigo fica na tela
+    j.recalcular()
+    assert j.resultado is None and j.faixa_estado.estado == FALHA
+    assert j._interacao is None and j.tabela_secoes.rowCount() == 0
+    assert j.resumo.armadura.valor.text() == "—"
+
+
 def test_forma_circular_na_calculadora(qtbot):
     """U.10b2m: a forma circular esconde h, as espessuras e o método (sai pelo método geral), chama b de diâmetro e
     entrega ao domínio o mesmo pilar do teste à mão do modelo (test_pilar_circular_do_modelo_a_mao: D = 40 cm,
@@ -119,7 +184,7 @@ def test_forma_circular_na_calculadora(qtbot):
     assert r.cortante_x.vrd2 == pytest.approx(349.71, abs=0.01)
     assert "D-305" in j.saida.toPlainText()
     j.forma.setCurrentIndex(j.forma.findData("retangular"))
-    assert j._form_de[j.b].labelForField(j.b).text() == "b" and j._form_de[j.h].isRowVisible(j.h)
+    assert j._form_de[j.b].labelForField(j.b).text() == "b (em x)" and j._form_de[j.h].isRowVisible(j.h)
 
 
 def test_u_com_aba_da_direita_na_calculadora(qtbot):

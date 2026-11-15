@@ -53,48 +53,57 @@ class GeometriaTransversal:
     w_ac_x: float = 0.0            # m, menor W/Ac da seção real nas bordas em x (M0 do Vc da cortante Vx, 17.4.2.2)
     w_ac_y: float = 0.0            # m, menor W/Ac nas bordas em y (M0 da cortante Vy)
     caixas: tuple = ()             # (x0, y0, x1, y1) no sistema do centroide, uma por parte da torção (17.7.1.2)
+    esp_x2: float = 0.0            # m, U: aba da direita (0 = esp_x; U.10b2k)
+    altura_y: float = 0.0          # m, altura da cortante Vy (0 = h); U de abas desiguais: a aba menor (D-303, item 9)
 
     @property
     def menor(self) -> float:
         """Menor espessura (bmín da 18.4.3 e de φt ≤ bw/10, D-301)."""
-        return min(self.esp_x, self.esp_y)
+        return min(self.esp_x, self.esp_y, self.esp_x2 or self.esp_x)
 
 
-def geometria_transversal(forma: str, b: float, h: float, esp_x: float, esp_y: float) -> GeometriaTransversal:
+def geometria_transversal(forma: str, b: float, h: float, esp_x: float, esp_y: float, esp_x2: float = 0.0,
+                          h2: float = 0.0) -> GeometriaTransversal:
+    """U de abas desiguais (U.10b2k): `esp_x2` e `h2` são a espessura e a altura da aba da direita (0 = as da
+    esquerda); bw da Vy = esp_x + esp_x2 e a altura da Vy é a da aba menor (D-303, item 9, CONSERVADOR)."""
     if forma not in FORMAS_POLIGONAIS:
         raise ValueError(f"forma {forma!r} sem cortante poligonal (use {', '.join(FORMAS_POLIGONAIS)})")
     if min(b, h, esp_x, esp_y) <= 0.0:
         raise ValueError("dimensões e espessuras devem ser positivas")
+    e2, a2 = (esp_x2 or esp_x, h2 or h) if forma == "U" else (0.0, 0.0)
     if forma == "L":
         geo = GeometriaTransversal(forma, b, h, esp_x, esp_y, esp_y, esp_x, ((b, esp_y), (esp_x, h - esp_y)))
     elif forma == "U":
-        aba = (esp_x, h - esp_y)
-        geo = GeometriaTransversal(forma, b, h, esp_x, esp_y, esp_y, 2.0 * esp_x, ((b, esp_y), aba, aba))
+        geo = GeometriaTransversal(forma, b, max(h, a2), esp_x, esp_y, esp_y, esp_x + e2,
+                                   ((b, esp_y), (esp_x, h - esp_y), (e2, a2 - esp_y)), esp_x2=e2,
+                                   altura_y=min(h, a2))
     else:
         geo = GeometriaTransversal(forma, b, h, esp_x, esp_y, 2.0 * esp_y, 2.0 * esp_x, ())
-    (w_x, w_y), (xc, yc) = _w_ac(forma, b, h, esp_x, esp_y)
+    (w_x, w_y), (xc, yc) = _w_ac(forma, b, h, esp_x, esp_y, e2, a2)
     return replace(geo, w_ac_x=w_x, w_ac_y=w_y, caixas=tuple((float(x0 - xc), float(y0 - yc), float(x1 - xc), float(y1 - yc))
-                                                            for x0, y0, x1, y1 in _caixas(forma, b, h, esp_x, esp_y)))
+                                                            for x0, y0, x1, y1 in _caixas(forma, b, h, esp_x, esp_y, e2, a2)))
 
 
-def _caixas(forma, b, h, esp_x, esp_y) -> tuple:
+def _caixas(forma, b, h, esp_x, esp_y, esp_x2=0.0, h2=0.0) -> tuple:
     """Regiões das barras de cada parte da torção, na ordem de `torcoes` (origem no canto inferior esquerdo). As pernas
     e abas verticais vão até a base: a barra do canto é das duas partes e paga a parcela de cada uma (D-303).
     Vazada: a seção toda."""
     if forma == "L":
         return ((0.0, 0.0, b, esp_y), (0.0, 0.0, esp_x, h))
     if forma == "U":
-        return ((0.0, 0.0, b, esp_y), (0.0, 0.0, esp_x, h), (b - esp_x, 0.0, b, h))
+        e2, a2 = esp_x2 or esp_x, h2 or h
+        return ((0.0, 0.0, b, esp_y), (0.0, 0.0, esp_x, h), (b - e2, 0.0, b, a2))
     return ((0.0, 0.0, b, h),)
 
 
-def _w_ac(forma, b, h, esp_x, esp_y) -> tuple[tuple[float, float], tuple[float, float]]:
+def _w_ac(forma, b, h, esp_x, esp_y, esp_x2=0.0, h2=0.0) -> tuple[tuple[float, float], tuple[float, float]]:
     """Menor W/Ac da seção real em cada direção: Iy/(xmáx·A) para Vx e Ix/(ymáx·A) para Vy, com a borda mais
     afastada do centroide (o sinal de MSd não é guardado: a borda tracionada mais desfavorável, 17.4.2.2)."""
     from estructo.concreto.secao import Concreto, SecaoConcreto
     from estructo.pilares.secao_avulsa import DadosSecaoAvulsa, contorno_poligonal
 
-    cont, furos = contorno_poligonal(DadosSecaoAvulsa(forma=forma, b=b, h=h, esp_x=esp_x, esp_y=esp_y))
+    cont, furos = contorno_poligonal(DadosSecaoAvulsa(forma=forma, b=b, h=h, esp_x=esp_x, esp_y=esp_y, esp_x2=esp_x2,
+                                                      h2=h2))
     a, _, _, ixx, iyy, _ = SecaoConcreto(Concreto(30.0), cont, furos).momentos_de_area()   # centroide na origem
     xs, ys = [p[0] for p in cont[0]], [p[1] for p in cont[0]]
     # o canto inferior esquerdo da caixa (0, 0) foi levado a (min xs, min ys): o centroide fica em (−min xs, −min ys)
@@ -145,7 +154,8 @@ def transversal_poligonal(sol, geo: GeometriaTransversal, *, phi_t: float, phi_l
     """`TransversalCombinacao` de uma `SolicitacaoTransversal` na L, na U ou na vazada (para `estribo_do_lance`)."""
     c1 = cobrimento + (phi_t + phi_l / 2.0) / 1000.0
     kw = {"fck": fck, "gama_c": gama_c, "fywk": fywk, "gama_s": gama_s}
-    dx, dy = geo.b - c1, geo.h - c1                                  # d = h − (c + φt + φℓ/2), barra de canto
+    ay = geo.altura_y or geo.h                                       # U de abas desiguais: a aba menor (D-303)
+    dx, dy = geo.b - c1, ay - c1                                     # d = h − (c + φt + φℓ/2), barra de canto
 
     def cortante(vsd, m_sd, bw, altura, d, w_ac) -> Cortante:
         c = cortante_modelo_i(vsd=vsd, n_sd=sol.n, m_sd=m_sd, bw=bw, h=altura, d=d, gama_f_max=gama_f_max,
@@ -153,7 +163,7 @@ def transversal_poligonal(sol, geo: GeometriaTransversal, *, phi_t: float, phi_l
         return replace(c, dispensa_minimo=False)                     # CONSERVADOR (D-303)
 
     cx = cortante(sol.vx, sol.my_max, geo.bw_x, geo.b, dx, geo.w_ac_x)
-    cy = cortante(sol.vy, sol.mx_max, geo.bw_y, geo.h, dy, geo.w_ac_y)
+    cy = cortante(sol.vy, sol.mx_max, geo.bw_y, ay, dy, geo.w_ac_y)
     ts = torcoes(geo, sol.t, c1, **kw)
     t_rel = max((t.tsd / t.trd2 for t in ts), default=0.0)
     a90 = max((t.a90_s for t in ts), default=0.0)

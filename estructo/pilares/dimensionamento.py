@@ -6,8 +6,9 @@ Para cada lance do modelo (pilar, planta; com o pavimento tipo, cada ocorrência
   põe o nó do pilar, `analitico.portico`). A L do modelo (abas [(lx, ex), (ly, ey)], `geometria.solidos.poligono_abas`)
   no canto 1 é a L da `secao_avulsa` com b = lx, h = ly, esp_y = ex, esp_x = ey; nos outros cantos ela é essa L girada:
   canto 3 de 180°; cantos 2 e 4 com as abas trocadas (b = ly, h = lx, esp_y = ey, esp_x = ex), girada de +90° e
-  de −90° (conferido no teste pelo contorno). A U só com as duas abas iguais (b = lx, h = l1, esp_x = e1,
-  esp_y = ea); U com abas diferentes, circular, poligonal e perfil ficam recusados (o motivo vai para a Central);
+  de −90° (conferido no teste pelo contorno). A U (b = lx, h = l1, esp_x = e1, esp_y = ea,
+  esp_x2 = e2, h2 = l2; U.10b2k aceita abas diferentes); circular, poligonal e perfil ficam recusados (o motivo vai
+  para a Central);
 - esforços passados dos eixos globais para os da seção, girada de θ = ângulo do pilar + giro da L
   (`para_eixos_da_secao`; vetor força e vetor momento giram juntos; N e T não mudam);
 - comprimento do lance = cota do topo − cota da base dos esforços; ℓe = β·ℓ nas duas direções com β = o maior dos
@@ -53,11 +54,17 @@ def geometria_do_lance(pilar, lance) -> tuple[str, float, float, float, float, f
             return "L", ly, lx, ex, ey, giro
         return "L", lx, ly, ey, ex, giro
     if pilar.forma == "Em U" and lance.abas:
-        (lx, ea), (l1, e1), (l2, e2) = lance.abas[0], lance.abas[1], lance.abas[2]
-        if abs(l1 - l2) > 1e-9 or abs(e1 - e2) > 1e-9:
-            raise FormaNaoDimensionada("pilar em U com abas diferentes ainda não é dimensionado (U.10b2)")
-        return "U", lx, l1, e1, ea, 0.0
+        (lx, ea), (l1, e1) = lance.abas[0], lance.abas[1]
+        return "U", lx, l1, e1, ea, 0.0                           # a aba da direita: `aba_da_direita`
     raise FormaNaoDimensionada(f"pilar {pilar.forma.lower()} ainda não é dimensionado no modelo (U.10b2)")
+
+
+def aba_da_direita(pilar, lance) -> tuple[float, float]:
+    """U (U.10b2k): (esp_x2, h2) da calculadora = (e2, l2) da aba da direita do modelo; (0, 0) nas outras formas."""
+    if pilar.forma == "Em U" and lance.abas:
+        l2, e2 = lance.abas[2]
+        return e2, l2
+    return 0.0, 0.0
 
 
 def para_eixos_da_secao(e: EsforcoPilar, rotacao: float) -> EsforcoPilar:
@@ -105,7 +112,9 @@ def dimensionar_lance_do_modelo(edificio, pilar, lance_id: str, esforcos: list[E
     if pav is None:
         raise ValueError(f"{pilar.nome}: planta {planta} inexistente no edifício")
     fck = pilar.fck or edificio.fck_do_pavimento(pav, pilares=True)
-    d = DadosPilar(b=b, h=h, forma=forma, esp_x=esp_x or 0.15, esp_y=esp_y or 0.15, comprimento=comprimento,
+    esp_x2, h2 = aba_da_direita(pilar, lance)
+    d = DadosPilar(b=b, h=h, forma=forma, esp_x=esp_x or 0.15, esp_y=esp_y or 0.15, esp_x2=esp_x2, h2=h2,
+                   comprimento=comprimento,
                    le_x=beta * comprimento, le_y=beta * comprimento, fck=fck,
                    cobrimento=cobrimento if cobrimento is not None else cobrimento_do_pilar(edificio, pilar),
                    estribo_mm=None, metodo=metodo, opcoes=opcoes or OpcoesPilar())

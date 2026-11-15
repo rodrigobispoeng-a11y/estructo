@@ -248,7 +248,7 @@ def catalogo_poligonal(secao, *, bitolas, cobrimento: float = 0.03, estribo_mm: 
 def menor_arranjo_poligonal(lance, esforcos, rotacao: float, *, bitolas, cobrimento: float = 0.03,
                             estribo_mm: float = 5.0, dmax_agregado_mm: float = 19.0, emenda_traspasse: bool = True,
                             fator_vertice: float = 1.25, gama_n: float = 1.0, torcao: dict | None = None,
-                            catalogo=None, circular: bool = False, aceita=None, **kw_lance):
+                            catalogo=None, circular: bool = False, aceita=None, aceita_secao=None, **kw_lance):
     """Arranjo de menor peso do `catalogo_poligonal` que passa no detalhamento (U.10a, com a D-301) e em todas as
     seções do lance com a 2ª ordem pelo método geral (`lance_metodo_geral`, U.10b2d), refeitas por arranjo (a lei
     M-1/r depende da armadura). `lance.secao` dá o concreto e o contorno; as barras dela são ignoradas.
@@ -256,7 +256,7 @@ def menor_arranjo_poligonal(lance, esforcos, rotacao: float, *, bitolas, cobrime
     retângulo. `torcao` (U.10b2g): {combinação: (caixas, Asl de cada parte)}; as seções da combinação são verificadas
     com a Asl de torção descontada (`transversal_poligonal.secao_sem_torcao_poligonal`, 17.7.1.2), e o As,mín também.
     `catalogo` (U.10b2l): outro catálogo (o `catalogo_circular`), com `circular=True` no detalhamento.
-    `aceita` (U.10b2n): como em `arranjos.menor_arranjo` (uniformização entre lances).
+    `aceita` (U.10b2n) e `aceita_secao` (U.11b2b2): como em `arranjos.menor_arranjo`.
     Devolve `arranjos.Escolha`; SemArranjo se nenhum passa."""
     from dataclasses import replace
 
@@ -317,6 +317,9 @@ def menor_arranjo_poligonal(lance, esforcos, rotacao: float, *, bitolas, cobrime
             if razao is not None:
                 recusados.append((arr, razao))
                 continue
+            if aceita_secao is not None and (motivo := aceita_secao(sec)) is not None:
+                recusados.append((arr, motivo))
+                continue
             return Escolha(arr, sec, verificar_secoes_lance(sec, ss), tuple(recusados))
         por_comb = {}
         for s in ss:
@@ -338,6 +341,9 @@ def menor_arranjo_poligonal(lance, esforcos, rotacao: float, *, bitolas, cobrime
         razao = next((r for sf, g in grupos if (r := _primeira_falha_de_secao(sf, g)) is not None), None)
         if razao is not None:
             recusados.append((arr, razao + " (sem a Asl de torção, 17.7.1.2)"))
+            continue
+        if aceita_secao is not None and (motivo := aceita_secao(sec)) is not None:
+            recusados.append((arr, motivo))
             continue
         return Escolha(arr, sec, _verificar_grupos(grupos, ss), tuple(recusados))
     raise SemArranjo(f"nenhum dos {len(cat)} arranjos passa; o mais pesado: {recusados[-1][1]}")

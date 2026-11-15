@@ -252,7 +252,8 @@ class SegundaOrdemFaixa:
 
 
 def segunda_ordem_das_faixas(topo, base, verificacao, fcd: float, comprimento: float, *, le_da_lamina: bool = False,
-                             m1d_min_coef=None) -> list[SegundaOrdemFaixa]:
+                             m1d_min_coef=None, cargas_transversais: bool = False, caso_d: str | None = None,
+                             altera_mb_tqs: bool = False) -> list[SegundaOrdemFaixa]:
     """Md,tot de cada faixa como pilar isolado (15.9.3), pelo κ aproximado na forma direta (15.8.3.3.3), o mesmo do
     exemplo 25 do Kimura. `topo` e `base`: as faixas de `esforcos_das_faixas` nas duas seções do lance (mesma divisão);
     o Myid entra no αb com o sinal do diagrama (mesmo sinal = mesma face tracionada, como os momentos de seção do
@@ -263,8 +264,13 @@ def segunda_ordem_das_faixas(topo, base, verificacao, fcd: float, comprimento: f
       isolado sem as lâminas vizinhas); `le_da_lamina` usa o ℓe da Figura 15.4 da lâmina. O redutor 0,85 da 15.9.2
       é só da verificação da dispensa e não entra aqui. λ = ℓe·√12/h; dispensa pela 15.8.2 (λ < λ1).
     - λ ≥ 90 na faixa com 2ª ordem: fora do processo aproximado (15.9.3), `ForaDoDominio`.
-    - Faixa tracionada nos dois extremos: fica fora (o efeito de 2ª ordem é de compressão)."""
-    from estructo.pilares.esbeltez import M1D_MIN_COEF, analisar_direcao
+    - Faixa tracionada nos dois extremos: fica fora (o efeito de 2ª ordem é de compressão).
+    - `cargas_transversais`, `caso_d` e `altera_mb_tqs` vão para o αb como no lance (`esbeltez.analisar_direcao`)."""
+    from estructo.pilares.esbeltez import (
+        CASO_D_MAIOR_EXTREMO,
+        M1D_MIN_COEF,
+        analisar_direcao,
+    )
     from estructo.pilares.pilar_padrao import ForaDoDominio, kappa_aproximado_direto
 
     coef = M1D_MIN_COEF if m1d_min_coef is None else m1d_min_coef
@@ -280,7 +286,8 @@ def segunda_ordem_das_faixas(topo, base, verificacao, fcd: float, comprimento: f
         a, h = ft.largura, ft.espessura
         le = lv.le if le_da_lamina else comprimento    # D-308; sem o 0,85 da 15.9.2 (só da dispensa)
         d = analisar_direcao(nd=ni, m_topo=ft.m, m_base=fb.m, h=h, inercia=a * h ** 3 / 12.0, area=a * h, le=le,
-                             fcd=fcd, m1d_min_coef=coef)
+                             fcd=fcd, m1d_min_coef=coef, cargas_transversais=cargas_transversais,
+                             caso_d=caso_d or CASO_D_MAIOR_EXTREMO, altera_mb_tqs=altera_mb_tqs)
         ab = d.alfa_b
         if max(abs(ft.m), abs(fb.m)) < d.m1d_min:
             ab = min(ab, ALFA_B_MAXIMO_FAIXA)

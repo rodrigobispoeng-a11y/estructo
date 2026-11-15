@@ -90,23 +90,33 @@ def test_redutor_085_com_topo_e_base_engastados():
     assert not r.laminas[0].reduzida and r.laminas[0].lam == pytest.approx(3.46 * 300 / 19)
 
 
-def test_pilar_parede_do_modelo_sem_dispensa_fica_pendente():
-    """U.11a2: pilar 100 × 19 cm do modelo (100 > 5·19: pilar-parede, 14.4.2.4), ℓ = 3,0 m: lâmina isolada (A),
-    λ = 3,46·300/19 = 54,6 ≥ 35, sem dispensa (15.9.2). Como as faixas da 15.9.3 ainda não são calculadas no modelo,
-    o lance sai com a pendência e não "atende"; a Central mostra o motivo. Pilar 50 × 19 (não é pilar-parede): sem
-    pendência."""
+@pytest.mark.lento
+def test_pilar_parede_do_modelo_verifica_as_faixas():
+    """U.11a2 e U.11b2b2: pilar 100 × 19 cm do modelo (100 > 5·19: pilar-parede, 14.4.2.4), ℓ = 3,0 m: lâmina isolada
+    (A), λ = 3,46·300/19 = 54,6 ≥ 35, sem dispensa (15.9.2); as faixas da 15.9.3 entram na busca e a pendência sai.
+    Nd = 1500, My = 300 kN·m (global, no plano da lâmina: comprime +x, que é +u com o pilar a 0°). Faixas: ai ≤ 3·0,19
+    = 0,57 → 2 faixas de 0,50 (centros u = ∓0,25, área 0,095). σ = 1500/0,19 ± 300·u/(0,19·1³/12) = 7894,74 ± 18947,4·u:
+    N1 = 0,095·(7894,74 − 4736,84) = 300,0; N2 = 0,095·(7894,74 + 4736,84) = 1200,0 kN. Sem Myid (só o mínimo):
+    M1d,mín = Ni·(0,015 + 0,03·0,19) = 0,0207·Ni = 6,21 e 24,84; αb = 0,6 (15.9.3); ℓe = ℓ = 3,0 (D-308).
+    κ direto da faixa 2: 0,95·M² + (0,0361·1200 − 1200·9/320 − 0,95·0,6·24,84)·M − 1200·0,0361·0,6·24,84 = 0 →
+    0,95·M² − 4,5888·M − 645,6413 = 0 → M = (4,5888 + √(21,057 + 2453,44))/1,9 = (4,5888 + 49,744)/1,9 = 28,596 kN·m.
+    Faixa 1: 0,95·M² − 1,1472·M − 40,3526 = 0 → M = (1,1472 + √(1,3161 + 153,34))/1,9 = 7,149 kN·m.
+    Pilar 50 × 19 (não é pilar-parede): sem faixas e sem pendência."""
     from estructo.pilares import dimensionamento as dm
     from tests.test_pilar_dimensionamento_modelo import _esforcos, _modelo
     ed, p, fund = _modelo(b=1.00, h=0.19)
     p.cobrimento = 0.03
-    r = dm.dimensionar_pilares(ed, _esforcos(p.id, fund.id, n=1500.0))[(p.id, fund.id)]
+    r = dm.dimensionar_pilares(ed, _esforcos(p.id, fund.id, n=1500.0, my=300.0))[(p.id, fund.id)]
     assert r.localizados.pilar_parede and not r.localizados.dispensa
     assert r.localizados.laminas[0].lam == pytest.approx(3.46 * 300 / 19)
-    assert not r.ok and any("15.9.3" in m and "15.9.2" in m for m in r.pendencias)
+    fx = {d.faixa.indice: d.faixa for d in r.faixas}
+    assert [fx[1].ni, fx[2].ni] == pytest.approx([300.0, 1200.0])
+    assert [fx[1].md_tot, fx[2].md_tot] == pytest.approx([7.149, 28.596], abs=1e-3)
+    assert r.ok and not r.pendencias
     ed, p, fund = _modelo(b=0.50, h=0.19)
     p.cobrimento = 0.03
     r = dm.dimensionar_pilares(ed, _esforcos(p.id, fund.id, n=600.0))[(p.id, fund.id)]
-    assert not r.localizados.pilar_parede and not r.pendencias
+    assert not r.localizados.pilar_parede and not r.pendencias and not r.faixas
 
 
 def test_vinculos_das_laminas_pelo_comando_de_dominio():

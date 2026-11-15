@@ -987,6 +987,22 @@ dos apps da família como referência de aceite. Só DXF até o ADR da bibliotec
     - [x] P.12c-bloco Calculadora de bloco sobre estacas: arranjos padrão do FundaCalc (`blocos/arranjos.py`), entrada
       por caso (G, Q, vento 0° e 90°) e o visualizador do Q.8a (frente de blocos)
     - [x] P.12c-pilar Calculadora de pilar isolado (U.12e, frente de pilares)
+  - [ ] P.12d Revisão visual das ferramentas isoladas de pilar, bloco e sapata (pedido do Eng. Rodrigo de 14/11/2026,
+    propostas em `design/propostas-ferramentas-isoladas/`): padrão comum (lateral única redimensionável em seções
+    recolhíveis, barra de contexto acima das vistas, camadas recolhíveis, estado real do resultado); só apresentação,
+    sem mudar motor, critério, oráculo nem formato de arquivo
+    - [x] P.12d0 Componentes comuns (`estructo_ui/ferramenta_isolada.py`: seção recolhível, faixa de estado, faixa de
+      aviso, barra de contexto, botão de camadas, cabeçalho com a ação principal) e estilos no tema
+    - [x] P.12d1 Bloco sobre estacas: lateral única (Geometria; Pilar e materiais; Capacidades das estacas; Casos de
+      carga), combinação e métodos numa barra acima das vistas, camadas num menu, estado Atualizado/Desatualizado/
+      Falha, contexto mantido ao recalcular, barra escolhida na tabela destacada no 3D e na planta, rótulos só da
+      barra escolhida (opção); vale também para o bloco do modelo
+    - [x] P.12d2 Pilar: abas Resumo, Seções verificadas, Memória e Interação N-Mx-My na própria janela; entradas em
+      Geometria e materiais, Lance e estabilidade, Esforços de cálculo, Cortantes e torção
+    - [x] P.12d3 Sapata: inspector em abas (Geometria, Pilares, Armaduras, Desenho), desenho com 60–65 % da largura,
+      Salvar como ação principal e prévia × documento salvo
+    - [x] P.12d4 Demais calculadoras no mesmo padrão (pedido de 15/11): sapata (armadura calculada em destaque,
+      estado Atualizado/Desatualizado/Falha), viga, seção oblíqua e viga alavanca; indicador `CartaoIndicador` comum
 - [ ] P.9 Memorial único do edifício (pedido do Eng. Rodrigo de 13/11/2026, PLANEJAMENTO 7.4 [v0.18]): junta os
   memoriais dos apps da família (FundaCalc, FNSvigas, CalcPunc, SapataCalc, MuroCalc, Nokkentved) num só; por padrão,
   resumo das verificações por elemento; detalhado exportável para os elementos escolhidos

@@ -60,6 +60,8 @@ class Vista3DBloco(QWidget):
         self.cena: vb.CenaBloco | None = None
         self.camadas = {"bielas", "tirantes", "nodal", "rotulos", "setas"}
         self.transparencia = 0.82
+        self.destaque: str | None = None          # P.12d1: barra escolhida na tabela (BarraCena.nome)
+        self.rotulos_so_destaque = False
         self._primeira = True
 
     # ------------------------------------------------------------------ montagem dos atores
@@ -181,11 +183,15 @@ class Vista3DBloco(QWidget):
         for b in cena.barras:
             if tipos.get(b.tipo, "bielas") not in self.camadas or abs(b.forca) < 1e-6:
                 continue
-            raio = r_max * vb.espessura(b.forca, cena.fmax)
-            saida.append(ator(tubo(b.a, b.b, raio), vb.cor_forca(b.forca, cena.fmax)))
+            escolhida = self.destaque is not None and b.nome == self.destaque
+            raio = r_max * vb.espessura(b.forca, cena.fmax) * (1.6 if escolhida else 1.0)
+            # P.12d1: com uma barra escolhida, as outras ficam esmaecidas
+            opacidade = 1.0 if self.destaque is None or escolhida else 0.25
+            saida.append(ator(tubo(b.a, b.b, raio), vb.cor_forca(b.forca, cena.fmax), opacidade))
             # rótulo nos tirantes (todos) e nas bielas mais carregadas, para não encobrir o desenho
             limite = 0.05 if b.tipo != "biela" else 0.6
-            if "rotulos" in self.camadas and abs(b.forca) >= limite * cena.fmax and b.tipo != "nodal":
+            pelo_criterio = abs(b.forca) >= limite * cena.fmax and not self.rotulos_so_destaque
+            if "rotulos" in self.camadas and (escolhida or pelo_criterio) and b.tipo != "nodal":
                 meio = tuple((b.a[k] + b.b[k]) / 2 for k in range(3))
                 saida.append(texto(meio, f"{b.forca:.0f}", vb.cor_forca(b.forca, cena.fmax)))
         if "setas" in self.camadas:

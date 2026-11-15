@@ -4,22 +4,32 @@ Entrada à esquerda (arranjo padrão, estaca, bloco, pilar retangular centrado, 
 caso: G, Q, vento 0° e vento 90°); "Calcular" monta o bloco (`blocos.arranjos.bloco_padrao`), gera as combinações
 (`blocos.cargas.gerar`, ELU e característica) e abre o visualizador do Q.8a à direita, que faz o cálculo. A tela
 não calcula: só monta a entrada. Espaçamento e folga de borda vêm dos critérios do catálogo (padrões).
+
+P.12d1 (proposta de interface de 14/11/2026): cabeçalho com o Calcular, uma lateral redimensionável em seções
+recolhíveis (Geometria; Pilar e materiais; Capacidades das estacas; Casos de carga) e o visualizador sem lateral
+própria. Editar qualquer entrada marca o resultado como desatualizado; entrada inválida mantém o resultado anterior
+identificado como anterior (faixa de estado do visualizador).
 """
 from __future__ import annotations
 
+from PySide6.QtCore import Qt
 from PySide6.QtWidgets import (
-    QComboBox, QDoubleSpinBox, QFormLayout, QGroupBox, QHBoxLayout, QHeaderView, QLabel, QPushButton, QScrollArea,
-    QTableWidget, QTableWidgetItem, QVBoxLayout, QWidget)
+    QComboBox, QDoubleSpinBox, QFormLayout, QHeaderView, QLabel, QScrollArea, QSplitter, QTableWidget,
+    QTableWidgetItem, QVBoxLayout, QWidget)
 
 from estructo.fundacoes.blocos import arranjos as ar
 from estructo.fundacoes.blocos import cargas as cg
 from estructo.fundacoes.blocos.contrato import Esforcos
 from estructo.fundacoes.blocos.criterios import parametros
-from estructo_ui.blocos.visualizador import VisualizadorBloco
+from estructo_ui.blocos.visualizador import AVISO_TQS, DETALHE_TQS, VisualizadorBloco
+from estructo_ui.ferramenta_isolada import (
+    CabecalhoFerramenta, FaixaAviso, SecaoRecolhivel, aplicar_estilo, botao_principal)
+from estructo_ui.tema.qt import icone_claro
 
 CASOS = (("G", cg.PERMANENTE, None), ("Q", cg.VARIAVEL, None), ("Vento 0°", cg.VENTO, 0.0),
          ("Vento 90°", cg.VENTO, 90.0))
 COLUNAS = ("N", "Mx", "My", "Vx", "Vy")
+UNIDADE_COLUNA = {"N": "kN", "Mx": "kNm", "My": "kNm", "Vx": "kN", "Vy": "kN"}
 PADRAO_CASOS = {"G": (1100.0, 0.0, 30.0, 0.0, 0.0), "Q": (400.0, 0.0, 10.0, 0.0, 0.0),
                 "Vento 0°": (0.0, 0.0, 90.0, 25.0, 0.0), "Vento 90°": (0.0, -90.0, 0.0, 0.0, 25.0)}
 
@@ -42,10 +52,6 @@ class CalculadoraBloco(QWidget):
         crit = parametros()
         self.visualizador: VisualizadorBloco | None = None
 
-        entrada = QWidget()
-        col = QVBoxLayout(entrada)
-        g_est = QGroupBox("Estacas")
-        f = QFormLayout(g_est)
         self.n = QComboBox()
         for n in ar.CATALOGO:
             self.n.addItem(str(n), n)
@@ -55,63 +61,117 @@ class CalculadoraBloco(QWidget):
         self.fator = _numero(2.0, 6.0, crit.espacamento_min_d, 2, "× D")
         self.adm_c = _numero(0.0, 1e5, 900.0, 0, "kN")
         self.adm_t = _numero(0.0, 1e5, 150.0, 0, "kN")
-        f.addRow("Quantidade", self.n)
-        f.addRow("Arranjo", self.arranjo)
-        f.addRow("Diâmetro", self.diametro)
-        f.addRow("Espaçamento entre eixos", self.fator)
-        f.addRow("Admissível à compressão", self.adm_c)
-        f.addRow("Admissível à tração", self.adm_t)
-        g_blo = QGroupBox("Bloco, pilar e materiais")
-        f2 = QFormLayout(g_blo)
         self.altura = _numero(0.3, 5.0, 1.10, 2, "m")
         self.embutimento = _numero(0.0, 0.3, 0.05, 2, "m")
         self.bx = _numero(0.1, 5.0, 0.60, 2, "m")
         self.by = _numero(0.1, 5.0, 0.40, 2, "m")
         self.fck = _numero(20.0, 90.0, 25.0, 0, "MPa")
         self.cobrimento = _numero(0.02, 0.10, 0.05, 3, "m")
-        f2.addRow("Altura h", self.altura)
-        f2.addRow("Embutimento das estacas", self.embutimento)
-        f2.addRow("Pilar bx", self.bx)
-        f2.addRow("Pilar by", self.by)
-        f2.addRow("fck", self.fck)
-        f2.addRow("Cobrimento", self.cobrimento)
-        g_car = QGroupBox("Esforços característicos no topo do bloco (kN, kN·m)")
-        v = QVBoxLayout(g_car)
+        self.adm_c.setToolTip("Zero: sem verificação geotécnica à compressão")
+        self.adm_t.setToolTip("Zero: sem verificação geotécnica à tração")
+
+        # P.12d1: uma lateral só, redimensionável, em seções recolhíveis
+        self.secoes: dict[str, SecaoRecolhivel] = {}
+        entrada = QWidget()
+        col = QVBoxLayout(entrada)
+        col.setContentsMargins(0, 0, 6, 0)
+        col.setSpacing(10)
+        for titulo, linhas in (("Geometria", (("Quantidade", self.n), ("Arranjo", self.arranjo),
+                                              ("Diâmetro", self.diametro),
+                                              ("Espaçamento entre eixos", self.fator), ("Altura h", self.altura),
+                                              ("Embutimento das estacas", self.embutimento))),
+                               ("Pilar e materiais", (("Pilar bx", self.bx), ("Pilar by", self.by),
+                                                      ("fck", self.fck), ("Cobrimento", self.cobrimento))),
+                               ("Capacidades das estacas", (("Admissível à compressão", self.adm_c),
+                                                            ("Admissível à tração", self.adm_t)))):
+            sec = SecaoRecolhivel(titulo)
+            f = QFormLayout()
+            f.setLabelAlignment(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter)
+            f.setVerticalSpacing(8)
+            for rot, w in linhas:
+                f.addRow(rot, w)
+            sec.layout_conteudo.addLayout(f)
+            col.addWidget(sec)
+            self.secoes[titulo] = sec
+        self.secoes["Capacidades das estacas"].definir_aberta(False)    # como na proposta: recolhidas
+        sec = SecaoRecolhivel("Casos de carga", aberta=False)
+        self.secoes[sec.titulo] = sec
+        explica = QLabel("Esforços <b>característicos</b> no topo do bloco, por caso; o domínio gera as combinações "
+                         "de ELU e de serviço.")
+        explica.setWordWrap(True)
         self.tabela = QTableWidget(len(CASOS), len(COLUNAS))
         self.tabela.setVerticalHeaderLabels([c[0] for c in CASOS])
-        self.tabela.setHorizontalHeaderLabels(COLUNAS)
+        self.tabela.setHorizontalHeaderLabels([f"{c}\n({UNIDADE_COLUNA[c]})" for c in COLUNAS])
         self.tabela.horizontalHeader().setSectionResizeMode(QHeaderView.ResizeMode.Stretch)
         for i, (nome, _, _) in enumerate(CASOS):
             for j, val in enumerate(PADRAO_CASOS[nome]):
                 self.tabela.setItem(i, j, QTableWidgetItem(f"{val:g}"))
-        self.tabela.setFixedHeight(150)
-        nota = QLabel("Convenção: N > 0 compressão; My > 0 comprime +x; Mx > 0 comprime −y.")
+        self.tabela.setFixedHeight(172)
+        nota = QLabel("Convenção (eixos do bloco): N > 0 compressão; My > 0 comprime +x; Mx > 0 comprime −y.")
         nota.setWordWrap(True)
         nota.setObjectName("textoSecundario")
-        v.addWidget(self.tabela)
-        v.addWidget(nota)
-        self.calcular_bt = QPushButton("Calcular")
-        self.calcular_bt.setDefault(True)
-        self.calcular_bt.clicked.connect(self.calcular)
+        sec.layout_conteudo.addWidget(explica)
+        sec.layout_conteudo.addWidget(self.tabela)
+        sec.layout_conteudo.addWidget(nota)
+        col.addWidget(sec)
         self.erro = QLabel()
         self.erro.setWordWrap(True)
-        for w in (g_est, g_blo, g_car, self.calcular_bt, self.erro):
-            col.addWidget(w)
+        self.erro.setObjectName("mensagemEntrada")
+        col.addWidget(self.erro)
         col.addStretch(1)
         rolagem = QScrollArea()
         rolagem.setWidget(entrada)
         rolagem.setWidgetResizable(True)
-        rolagem.setFixedWidth(340)
+        rolagem.setMinimumWidth(320)
+        rolagem.setFrameShape(QScrollArea.Shape.NoFrame)
+
+        self.calcular_bt = botao_principal("Calcular")
+        self.calcular_bt.setDefault(True)
+        self.calcular_bt.setShortcut("F5")
+        self.calcular_bt.setToolTip("Calcula com as entradas atuais (F5)")
+        self.calcular_bt.clicked.connect(self.calcular)
+        self.calcular_bt.setIcon(icone_claro("processar"))
+        cabecalho = CabecalhoFerramenta(
+            "Bloco sobre estacas", "Bloco isolado com pilar retangular centrado; não lê o modelo nem o pórtico.")
+        cabecalho.adicionar_acao(self.calcular_bt)
+        self.faixa_tqs = FaixaAviso(AVISO_TQS)
+        self.faixa_tqs.setToolTip(DETALHE_TQS)
 
         self.area = QWidget()
         self._layout_area = QVBoxLayout(self.area)
         self._layout_area.setContentsMargins(0, 0, 0, 0)
-        lay = QHBoxLayout(self)
-        lay.addWidget(rolagem)
-        lay.addWidget(self.area, 1)
+        self.divisor = QSplitter(Qt.Orientation.Horizontal)
+        self.divisor.addWidget(rolagem)
+        self.divisor.addWidget(self.area)
+        self.divisor.setStretchFactor(1, 1)
+        self.divisor.setSizes([360, 1140])
+        self.divisor.setHandleWidth(10)
+        corpo = QWidget()
+        lc = QVBoxLayout(corpo)
+        lc.setContentsMargins(12, 10, 12, 10)
+        lc.setSpacing(10)
+        lc.addWidget(self.faixa_tqs)
+        lc.addWidget(self.divisor, 1)
+        lay = QVBoxLayout(self)
+        lay.setContentsMargins(0, 0, 0, 0)
+        lay.setSpacing(0)
+        lay.addWidget(cabecalho)
+        lay.addWidget(corpo, 1)
+        aplicar_estilo(self)
         self.n.setCurrentIndex(list(ar.CATALOGO).index(4))
         self._arranjos()
+        # P.12d1: qualquer edição que afeta o cálculo deixa o resultado na tela como desatualizado
+        for w in (self.diametro, self.fator, self.adm_c, self.adm_t, self.altura, self.embutimento, self.bx, self.by,
+                  self.fck, self.cobrimento):
+            w.valueChanged.connect(self._entrada_mudou)
+        self.n.currentIndexChanged.connect(self._entrada_mudou)
+        self.arranjo.currentIndexChanged.connect(self._entrada_mudou)
+        self.tabela.itemChanged.connect(self._entrada_mudou)
         self.calcular()
+
+    def _entrada_mudou(self, *_args) -> None:
+        if self.visualizador is not None:
+            self.visualizador.marcar_desatualizado()
 
     def _arranjos(self) -> None:
         self.arranjo.clear()
@@ -151,10 +211,17 @@ class CalculadoraBloco(QWidget):
             combs, avisos = cg.gerar(casos, finalidades=(cg.ELU, cg.CARACTERISTICA))
         except ValueError as erro:
             self.erro.setText(f"⚠ {erro}")
+            if self.visualizador is not None:
+                self.visualizador.marcar_falha(f"Entrada inválida: {erro}.")
             return
         self.erro.setText("\n".join(f"⚠ {a}" for a in avisos))
+        contexto = None
         if self.visualizador is not None:
+            contexto = self.visualizador.contexto()
             self._layout_area.removeWidget(self.visualizador)
             self.visualizador.deleteLater()
         self.visualizador = VisualizadorBloco(bloco, combs)
+        self.visualizador.faixa_tqs.hide()          # a faixa do TQS fica uma só, no alto da janela
+        if contexto is not None:                   # mesma combinação, métodos, camadas e aba de antes
+            self.visualizador.aplicar_contexto(contexto)
         self._layout_area.addWidget(self.visualizador)

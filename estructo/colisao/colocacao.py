@@ -773,9 +773,49 @@ def barras_pilar(dados: dict) -> tuple[list, list, set]:
                 return p, p.quantidades[p.lances.index(nivel)]
         return None, 0
 
+    def assentadas(la, nx, ny):
+        """Posições (x, y, canto) das barras do lance, o canto assentado na dobra do estribo (D-383)."""
+        aco_e = ACO_FERRO[la.aco_estribo or dados["aco_estribo"]]
+        pino = pino_minimo(la.estribo_mm, aco_e, "estribo") or 0.0
+        rd, rl = pino / 2000.0, la.bitola_mm / 2000.0
+        dl = max(0.0, rd - (rd - rl) / math.sqrt(2.0) - rl) if rd > rl else 0.0
+        bs = ArranjoRetangular(nx, ny, la.bitola_mm).barras(la.b, la.h, cobrimento=c, estribo_mm=la.estribo_mm)
+        mx, my = max(abs(b.x) for b in bs), max(abs(b.y) for b in bs)
+        saida = []
+        for b in bs:
+            canto = abs(abs(b.x) - mx) < 1e-9 and abs(abs(b.y) - my) < 1e-9
+            saida.append((b.x - _sinal(b.x) * dl if canto else b.x, b.y - _sinal(b.y) * dl if canto else b.y, canto,
+                          abs(abs(b.y) - my) < 1e-9))
+        return saida
+
+    engarrafa = {g.nivel: g for g in getattr(arm, "engarrafamentos", ())}
     hosp = []
     for i, (la, (nx, ny)) in enumerate(zip(lances, arranjos, strict=True)):
         hid = f"{nome}-{la.nivel}"
+        # engarrafamento (U.13e3b): as barras deste lance dobram no topo para as posições das do lance de cima
+        eng = engarrafa.get(lances[i + 1].nivel) if i + 1 < len(lances) else None
+        alvo = None
+        if eng is not None:
+            # a posição de chegada é a da barra de BAIXO (a bitola dela) assentada na seção de cima: o canto vai para o
+            # canto de cima, assentado na dobra do estribo de cima; a intermediária vai para a face correspondente, com a
+            # coordenada ao longo da face na mesma proporção (arranjos diferentes)
+            from dataclasses import replace as _rep
+            cima_l = _rep(lances[i + 1], bitola_mm=la.bitola_mm)
+            cima = assentadas(cima_l, *arranjos[i + 1])
+            kx, ky = next((abs(q[0]), abs(q[1])) for q in cima if q[2])
+            def face(lc):
+                return lc.b / 2.0 - c - lc.estribo_mm / 1000.0 - la.bitola_mm / 2000.0, \
+                    lc.h / 2.0 - c - lc.estribo_mm / 1000.0 - la.bitola_mm / 2000.0
+            fx1, fy1 = face(cima_l)
+            fx0, fy0 = face(la)
+            alvo = []
+            for x, y, canto, face_x in assentadas(la, nx, ny):
+                if canto:
+                    alvo.append((_sinal(x) * kx, _sinal(y) * ky))
+                elif face_x:
+                    alvo.append((x * fx1 / fx0, _sinal(y) * fy1))
+                else:
+                    alvo.append((_sinal(x) * fx1, y * fy1 / fy0))
         ultimo = i == len(lances) - 1
         aco_t = ACO_FERRO[la.aco_estribo or dados["aco_estribo"]]
         phi_l, phi_t = la.bitola_mm / 1000.0, la.estribo_mm / 1000.0
@@ -788,25 +828,26 @@ def barras_pilar(dados: dict) -> tuple[list, list, set]:
             e = emendas.get(la.nivel)
             pe = la.cota_base - (e.descida_cm / 100.0 if e is not None and e.no_lance_de_baixo else 0.0)
             fim = pe + pos.comprimento_cm / 100.0
-        pino = pino_minimo(la.estribo_mm, aco_t, "estribo") or 0.0
-        rd, rl = pino / 2000.0, phi_l / 2.0
-        delta = max(0.0, rd - (rd - rl) / math.sqrt(2.0) - rl) if rd > rl else 0.0
-        bs = ArranjoRetangular(nx, ny, la.bitola_mm).barras(la.b, la.h, cobrimento=c, estribo_mm=la.estribo_mm)
-        ax, ay = max(abs(b.x) for b in bs), max(abs(b.y) for b in bs)
-        for b in bs:
-            canto = abs(abs(b.x) - ax) < 1e-9 and abs(abs(b.y) - ay) < 1e-9
-            x = b.x - _sinal(b.x) * delta if canto else b.x
-            y = b.y - _sinal(b.y) * delta if canto else b.y
+        for k, (x, y, canto, face_x) in enumerate(assentadas(la, nx, ny)):
+            corpo = [(x, y, pe), (x, y, fim)]
+            if alvo is not None:
+                # sobe até o início do trecho inclinado (altura Lv abaixo do nível), desvia até a posição de cima no
+                # nível e segue; o inclinado é mais comprido que a altura que vence: o topo desce o que a dobra consome
+                # (com o desvio da armação, o do pior caso, como o desenho `pilar_desenho._com_dobra`)
+                lv, e_arm = eng.altura_cm / 100.0, eng.desvio_cm / 100.0
+                xt, yt = alvo[k]
+                corpo = [(x, y, pe), (x, y, la.cota_topo - lv), (xt, yt, la.cota_topo),
+                         (xt, yt, fim - (math.hypot(lv, e_arm) - lv))]
             if pos is p_arr and i == 0:
                 if canto:
-                    gx, gy = _sinal(b.x) * g / math.sqrt(2.0), _sinal(b.y) * g / math.sqrt(2.0)
-                elif abs(abs(b.y) - ay) < 1e-9:              # face paralela a x: o gancho sai em y
-                    gx, gy = 0.0, _sinal(b.y) * g
+                    gx, gy = _sinal(x) * g / math.sqrt(2.0), _sinal(y) * g / math.sqrt(2.0)
+                elif face_x:                                  # face paralela a x: o gancho sai em y
+                    gx, gy = 0.0, _sinal(y) * g
                 else:
-                    gx, gy = _sinal(b.x) * g, 0.0
-                pts = ((x + gx, y + gy, pe), (x, y, pe), (x, y, fim))
+                    gx, gy = _sinal(x) * g, 0.0
+                pts = [(x + gx, y + gy, pe)] + corpo
             else:
-                pts = ((x, y, pe), (x, y, fim))
+                pts = corpo
             nova(pos, pts, ACO_FERRO[aco], hid)
         # estribos e grampos
         p_est, q_est = posicao("estribo", la.nivel)
@@ -822,8 +863,26 @@ def barras_pilar(dados: dict) -> tuple[list, list, set]:
             raise ValueError(f"o arranjo do desenho difere do da armação no lance {la.nivel}")
         em_pe, deit = _grampos_da_camada(la, c) if la.arranjo is not None else ([], [])
         # os grampos em pé vão por cima do estribo: a última camada desce φt para eles ficarem no cobrimento (D-388)
-        zs = _estribos_do_lance(la.cota_base + a, topo - a - (phi_t if em_pe else 0.0), q_est, la.s_estribo, pe_z,
-                                tp_z)
+        extra = eng.estribos_extra if eng is not None else 0
+        zs = _estribos_do_lance(la.cota_base + a, topo - a - (phi_t if em_pe else 0.0), q_est - extra, la.s_estribo,
+                                pe_z, tp_z)
+        if extra:
+            # estribos a mais na dobra de baixo (ACI 318-19 10.7.4, U.13e3b): as camadas da faixa de ±15 cm em volta
+            # dela e as extras, por igual entre a última camada abaixo da faixa e a primeira acima (D-388)
+            z_d = la.cota_topo - eng.altura_cm / 100.0
+            dentro = [z for z in zs if abs(z - z_d) <= 0.15]
+            abaixo = [z for z in zs if z < z_d - 0.15]
+            acima = [z for z in zs if z > z_d + 0.15]
+            z0 = abaixo[-1] if abaixo else la.cota_base + a
+            z1 = acima[0] if acima else topo - a - (phi_t if em_pe else 0.0)
+            n = len(dentro) + extra
+            fecha0, fecha1 = not abaixo, not acima          # a borda do lance recebe camada
+            passos = n + 1 - fecha0 - fecha1
+            if passos <= 0:
+                raise ValueError(f"sem lugar para os estribos da dobra no lance {la.nivel}")
+            passo = (z1 - z0) / passos
+            novos = [z0 + (k + (0 if fecha0 else 1)) * passo for k in range(n)]
+            zs = abaixo + novos + acima
         grampos = [(p, q) for p in arm.posicoes if p.tipo == "grampo" and la.nivel in p.lances
                    for q in [p.quantidades[p.lances.index(la.nivel)]]]
         por_medida = {}

@@ -1024,9 +1024,11 @@ dos apps da família como referência de aceite. Só DXF até o ADR da bibliotec
     (`estructo/memoria.py`: seções e blocos tipados como no MuroCalc, `Verificacao` com razão e situação por extenso,
     `resumo`; `aplicacoes/memorias.py`: sapata, alavanca e trecho de muro com dados, aço adotado e massa nominal,
     «NÃO VERIFICADO» até o dimensionamento chegar)
-  - [ ] P.9c Memorial resumido do edifício: hipóteses, materiais, critérios e combinações uma vez; tabela de verificações
+  - [x] P.9c Memorial resumido do edifício: hipóteses, materiais, critérios e combinações uma vez; tabela de verificações
     por elemento, agrupada por pavimento ou por tipo; PDF no padrão `PADRAO-MEMORIAL-PDF`; formato final e parte descritiva pelo
     modelo que o Eng. Rodrigo vai fornecer (D-267, pendente)
+    (`memorias.secoes_gerais` e `memorias.conclusao`; `memorial_pdf.gerar_pdf` com capa, sumário, seções numeradas e
+    conclusão condicionada às pendências; formato provisório até o modelo da D-267)
   - [x] P.9d Memorial detalhado por seleção (árvore, planta ou lista), com o mesmo detalhe dos apps isolados
     (árvore: «Memorial detalhado…» no menu do detalhe, com Ctrl/Shift para vários; `emitir.memorial_da_selecao`, fora
     da lista de emissão e sem revisão; planta e lista entram quando tiverem seleção de detalhes)

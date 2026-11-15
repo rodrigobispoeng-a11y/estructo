@@ -19,6 +19,8 @@ efetivo (14.6.2.4) e o dobro do balanço; ℓ/500 com o teto de 10 mm. A contraf
 from __future__ import annotations
 
 import bisect
+import dataclasses
+import math
 from dataclasses import dataclass, field
 
 from estructo.analitico import combinacoes as cm
@@ -227,4 +229,144 @@ def armaduras_da_grelha(snap, viga_id: str, arm, res, tipo: str = lt.GRELHA, oco
     return saida
 
 
-__all__ = ["Deformada", "FlechaVao", "deformada_da_viga", "flechas", "armadura_no_trecho", "armaduras_da_grelha"]
+# ---------------------------------------------------------------- V.4b2c: vibração (23.3) pela grelha (D-292)
+
+GRAVIDADE = 9.80665                   # m/s²
+
+
+@dataclass(frozen=True)
+class VibracaoViga:
+    caso: str                         # chave de els.FREQ_CRITICA
+    f_crit: float                     # Hz (Tabela 23.1)
+    f_sistema: float | None           # Hz, Rayleigh na deformada da grelha (D-292, item 1)
+    f_vaos: tuple[tuple[int, float], ...]   # (vão, Hz) de Dunkerley no vão solto (D-292, itens 2 e 3)
+    pulados: tuple[int, ...] = ()     # vãos sem estimativa (sem flecha ou sem carga no sentido da gravidade)
+    avisos: tuple[str, ...] = ()
+
+    @property
+    def f(self) -> float:
+        valores = [v for _, v in self.f_vaos] + ([self.f_sistema] if self.f_sistema is not None else [])
+        return min(valores)
+
+    @property
+    def governa(self) -> str:
+        if self.f_sistema is not None and all(self.f_sistema <= v for _, v in self.f_vaos):
+            return "grelha"
+        return f"vão {min(self.f_vaos, key=lambda p: p[1])[0]}"
+
+    @property
+    def f_min(self) -> float:
+        return 1.2 * self.f_crit      # 23.3: f > 1,2·fcrit
+
+    @property
+    def ok(self) -> bool:
+        """Só com todos os vãos estimados: um vão pulado pode ser o que governa."""
+        return self.f > self.f_min and not self.pulados
+
+
+def _br(v: float) -> str:
+    return f"{v:.2f}".replace(".", ",")
+
+
+def _amostras(a: float, b: float, extras, n: int = 400) -> list[float]:
+    xs = {a + (b - a) * i / n for i in range(n + 1)} | {x for x in extras if a < x < b}
+    return sorted(xs)
+
+
+def _integral(f, a: float, b: float, extras) -> float:
+    pts = _amostras(a, b, extras)
+    return sum(0.5 * (f(x0) + f(x1)) * (x1 - x0) for x0, x1 in zip(pts, pts[1:]))
+
+
+def vibracao(deformada: Deformada, esforco, entrada: VigaEntrada, caso: str = "escritorio") -> VibracaoViga:
+    """1ª frequência natural da viga pela grelha (hipótese da D-292) e a verificação de 23.3, f > 1,2·fcrit
+    (Tabela 23.1). `deformada`: a da combinação frequente na grelha (`deformada_da_viga`, flecha para baixo positiva,
+    m); `esforco`: o `EsforcoViga` com o diagrama ELS-FREQ da mesma combinação (M em kN·m, V em kN). Massas: as
+    cargas do diagrama, p·ds = −dV em cada trecho (um salto de V é uma carga concentrada); os saltos nos centros dos
+    apoios são reações e ficam de fora.
+
+    1. Rayleigh na deformada absoluta da grelha: ω² = g·Σ p·w / Σ |p|·w² (com o recalque dos apoios em outras vigas).
+    2. Vão entre apoios, solto da continuidade (biapoiado): EI equivalente pelo trabalho virtual, EI = ∫M·m̄ ds / δ,
+       com δ = w(meio) − média de w nos centros dos apoios e m̄ o momento da carga unitária no meio do vão biapoiado;
+       frequência de Dunkerley com as massas reais do vão, 1/ω² = Σ (|p|·ds/g)·(ξ − a)²(b − ξ)²/(3·EI·ℓ) (a
+       flexibilidade do vão biapoiado no ponto da massa). Soltar restrições e Dunkerley só baixam a frequência: é
+       limite inferior do modo da viga sobre apoios rígidos (na carga uniforme, ω² = 90·EI/(m·ℓ⁴), contra π⁴ do modo
+       exato).
+    3. Balanço: EI equivalente pelo trabalho virtual na ponta e no meio, eliminando o giro da raiz
+       (w(x) − w(raiz) − θ·x = ∫M·m̄/EI nos dois pontos), e Dunkerley do balanço engastado, flexibilidade (ξ − s_raiz)³/(3·EI).
+       A raiz real gira: não é limite inferior
+       (registrado na D-292)."""
+    from estructo.vigas.esforcos import ELS_FREQ
+    if caso not in els.FREQ_CRITICA:
+        raise ValueError(f"Caso de vibração desconhecido: {caso}.")
+    diags = esforco.do_tipo(ELS_FREQ)
+    if len(diags) != 1:
+        raise ValueError("A vibração usa um diagrama ELS-FREQ (o da combinação da deformada).")
+    d = diags[0]
+    if not d.v:
+        raise ValueError(f"{d.nome}: o diagrama frequente não traz V; as massas da vibração saem de −dV/ds.")
+    xs, vs = d.x, d.v
+    centros = [a.centro for a in entrada.apoios]
+    cargas = []                                       # (ξ, p·ds em kN) de cada trecho do diagrama
+    for i in range(len(xs) - 1):
+        x0, x1 = xs[i], xs[i + 1]
+        if x1 - x0 <= TOL and any(abs(x0 - c) <= 1e-6 for c in centros):
+            continue                                  # reação do apoio
+        cargas.append((0.5 * (x0 + x1), -(vs[i + 1] - vs[i])))
+    avisos: list[str] = []
+    num = sum(c * deformada.valor(x) for x, c in cargas)
+    den = sum(abs(c) * deformada.valor(x) ** 2 for x, c in cargas)
+    f_sis = math.sqrt(GRAVIDADE * num / den) / (2.0 * math.pi) if den > 0 and num > 0 else None
+    if f_sis is None:
+        avisos.append("Sem massa ou sem deformada no sentido das cargas: Rayleigh da grelha não calculado.")
+    f_vaos, pulados = [], []
+    for v in entrada.vaos:
+        if not v.balanco:
+            a, b = v.apoio_esq.centro, v.apoio_dir.centro
+            ell, meio = b - a, 0.5 * (a + b)
+            delta = deformada.valor(meio) - 0.5 * (deformada.valor(a) + deformada.valor(b))
+            trab = _integral(lambda x: d.valor("m", x) * ((x - a) / 2.0 if x <= meio else (b - x) / 2.0), a, b,
+                             list(xs) + [meio])
+
+            def flex(x, a=a, b=b, ell=ell):
+                return (x - a) ** 2 * (b - x) ** 2 / (3.0 * ell)
+        else:
+            raiz = v.apoio_esq.centro if v.apoio_esq is not None else v.apoio_dir.centro
+            ponta = entrada.s_fim if v.apoio_esq is not None else entrada.s_inicio
+            sentido = 1.0 if ponta > raiz else -1.0
+            a, b = sorted((raiz, ponta))
+            ell = abs(ponta - raiz)
+            meio = raiz + sentido * ell / 2.0
+
+            def trabalho(alvo):
+                # M do balanço com tração em cima (negativo no diagrama); m̄ = distância até o ponto da carga unitária
+                return _integral(lambda x: -d.valor("m", x) * max(abs(alvo - raiz) - abs(x - raiz), 0.0), a, b,
+                                 list(xs) + [meio])
+            # w(x) − w(raiz) − θ·x = ∫M·m̄/EI na ponta e no meio: θ (giro da raiz, desconhecido) se elimina
+            u_p, u_m = deformada.valor(ponta) - deformada.valor(raiz), deformada.valor(meio) - deformada.valor(raiz)
+            delta = u_p / ell - u_m / (ell / 2.0)
+            trab = trabalho(ponta) / ell - trabalho(meio) / (ell / 2.0)
+
+            def flex(x, raiz=raiz):
+                return abs(x - raiz) ** 3 / 3.0
+        massa = [(x, c) for x, c in cargas if a + 1e-6 < x < b - 1e-6]
+        if delta <= 0 or trab <= 0 or not massa:
+            pulados.append(v.indice)
+            avisos.append(f"Vão {v.indice}: sem flecha ou sem carga no sentido da gravidade; a frequência do vão não "
+                          "foi estimada e a vibração não fica verificada.")
+            continue
+        ei = trab / delta
+        inv = sum(abs(c) / GRAVIDADE * flex(x) / ei for x, c in massa)          # 1/ω² (Dunkerley)
+        f_vaos.append((v.indice, 1.0 / math.sqrt(inv) / (2.0 * math.pi)))
+    if f_sis is None and not f_vaos:
+        raise ValueError("Vibração: nem o Rayleigh da grelha nem os vãos puderam ser calculados.")
+    vib = VibracaoViga(caso, els.FREQ_CRITICA[caso][0], f_sis, tuple(f_vaos), tuple(pulados), tuple(avisos))
+    if vib.f <= vib.f_min:
+        avisos.append(f"Frequência natural de {_br(vib.f)} Hz ({vib.governa}) abaixo de 1,2·fcrit = "
+                      f"{_br(vib.f_min)} Hz (23.3, Tabela 23.1, {els.FREQ_CRITICA[caso][1]}): aumente a rigidez.")
+        vib = dataclasses.replace(vib, avisos=tuple(avisos))
+    return vib
+
+
+__all__ = ["Deformada", "FlechaVao", "deformada_da_viga", "flechas", "armadura_no_trecho", "armaduras_da_grelha",
+           "VibracaoViga", "vibracao"]

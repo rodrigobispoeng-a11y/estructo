@@ -20,12 +20,13 @@ Coordenadas em m, origem no centro do bloco em planta; nos cortes, base do bloco
 from __future__ import annotations
 
 import math
+from dataclasses import asdict
 
 from estructo.aplicacoes import bloco_desenho as bd
 from estructo.desenho import documento as dd
 from estructo.desenho.ferro_desenho import FORMATO_ESCRITORIO
 from estructo.fundacoes.blocos import armacao as ar
-from estructo.fundacoes.blocos.contrato import Bloco
+from estructo.fundacoes.blocos.contrato import Bloco, bloco_para_dict
 from estructo.fundacoes.blocos.uma_estaca import ParametrosUmaEstaca
 
 N_LASTRO = 232
@@ -213,5 +214,6 @@ def documento(bloco: Bloco, arm: ar.ArmacaoBloco, escala: int = bd.ESCALA,
     doc = dd.DocumentoDesenho(tipo="armadura_fundacao", nome=bloco.id, escala=escala,
                               niveis=[dd.NivelDesenho(n, nome) for n, nome in NIVEIS], objetos=f.objetos)
     doc.aplicacao = {"tipo": "bloco", "formato": FORMATO_ESCRITORIO, "escala": escala,
+                     "dados": bloco_para_dict(bloco), "pecas": [asdict(p) for p in arm.pecas],
                      "objetos": [o.id for o in doc.objetos]}
     return doc

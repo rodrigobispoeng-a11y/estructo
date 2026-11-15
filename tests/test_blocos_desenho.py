@@ -76,3 +76,14 @@ def test_quantidade_com_faixa_nao_muda_sem_grupos():
     assert fdz.quantidade_total(g) == 6 and fdz.texto_faixa_escritorio(g) == "2x3 N1 C/20"
     assert fdz.de_dict({"pontos": [[0, 0], [1, 0]], "grupos": 2}).grupos == 2
     assert "grupos" in " ".join(fdz.validar_ferro(fdz.Ferro(pontos=[(0, 0), (1, 0)], grupos=0)))
+
+
+def test_aplicacao_grava_os_dados_do_bloco():
+    """Pedido do editor de armaduras (15/11/2026): o documento leva o bloco (`dados`) e as peças, em JSON, e o bloco
+    volta igual pela leitura."""
+    import json
+    from estructo.fundacoes.blocos.contrato import bloco_de_dict
+    b, doc = _doc()
+    app = json.loads(json.dumps(doc.aplicacao))
+    assert app["dados"]["nome"] == "B4" and bloco_de_dict(app["dados"]) == b
+    assert [p["marca"] for p in app["pecas"]] == [p.marca for p in ar.armar(b, NEC).pecas]

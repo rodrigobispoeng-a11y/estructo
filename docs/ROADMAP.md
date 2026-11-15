@@ -769,6 +769,10 @@ dos apps da família como referência de aceite. Só DXF até o ADR da bibliotec
       faces tracionadas; o corte de barras com o M(y) do modelo global; `dimensionar_trecho` com esses esforços
     - [ ] P.6c9b Dimensionamento do muro integrado pelo modelo global (`dimensionar_muro` com a origem dos esforços,
       envoltória das etapas do S.7g) e a estabilidade do S.7f na janela "Calcular muro" e na Central
+      - [x] P.6c9b1 `dimensionar_muro(..., esforcos_globais)`: armadura automática e verificações do motor com os
+        esforços do pórtico global e das etapas (`integrado.esforcos_globais_do_muro`, combinações do gerador)
+      - [ ] P.6c9b2 Janela "Calcular muro" e Central com o muro integrado: origem dos esforços, estabilidade do S.7f
+        por combinação e o arranjo do global no detalhamento
     - [ ] P.6c9c Muro não integrado: as cargas das peças apoiadas (S.7e2, `cargas_no_muro_isolado`) no cálculo isolado
       (carga no topo do fuste: N, H e M por metro, na estabilidade e no dimensionamento)
   - [x] P.6c5 Aplicação Muro no editor, aberta pelo muro escolhido (Armaduras › Editor › Muro), com reconciliação quando

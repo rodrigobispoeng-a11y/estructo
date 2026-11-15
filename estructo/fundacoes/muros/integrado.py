@@ -17,7 +17,9 @@ isolado (console engastado na base sob o empuxo), com as mesmas chaves:
   favor da segurança.
   As amostras: primeiro uma com o M máximo em cada cota (face do aterro; a primeira é a do engaste) e depois, onde o
   M mínimo é negativo, uma com ele (face livre, a do topo preso pela laje), com a FREQUENTE do mesmo lado;
-- ponta e talão: M máximo, M mínimo e V de maior módulo nas faces do fuste (x = a e x = a + t_base), interpolados só
+- ponta e talão (D-380, hipótese conservadora): a envoltória do modelo global e do console isolado do motor, que
+  separa o empuxo da sobrecarga do peso dela sobre o talão (D-34; no modelo é um caso só). Do modelo global:
+  M máximo, M mínimo e V de maior módulo nas faces do fuste (x = a e x = a + t_base), interpolados só
   com as fileiras do mesmo lado da superfície média do fuste (onde a carga dele quebra o diagrama); a malha da base
   tem corte nas duas faces (`muro_casca.malha_do_muro`), então cada face fica entre dois centros do seu lado;
 - V entre fileiras de sinais opostos: o de maior módulo das duas (sem interpolar para perto de zero);
@@ -35,6 +37,7 @@ base): o erro é O(Δ²) da malha (S.7e: menos de 1 % com 0,125 m).
 from __future__ import annotations
 
 import copy
+import itertools
 from dataclasses import dataclass
 
 from estructo.analitico import combinacoes as cm
@@ -134,9 +137,19 @@ def _base(fs: list[Fileira] | None, x: float | None):
     return dict(M_max=m_max, caso_M_max=0, M_min=m_min, caso_M_min=0, V=v, caso_V=0)
 
 
-def esforcos_do_trecho(segment, porcomb: dict[str, list], ocorrencia: int | None = None, n: int = 21) -> dict:
+def _envolver(a: dict | None, b: dict | None) -> dict | None:
+    """Envoltória de dois esforços de console (M_max, M_min, V de maior módulo)."""
+    if a is None or b is None:
+        return a or b
+    return dict(M_max=max(a["M_max"], b["M_max"]), caso_M_max=0, M_min=min(a["M_min"], b["M_min"]), caso_M_min=0,
+                V=max(a["V"], b["V"], key=abs), caso_V=0)
+
+
+def esforcos_do_trecho(segment, porcomb: dict[str, list], ocorrencia: int | None = None, n: int = 21,
+                       com_isolado: bool = True) -> dict:
     """Esforços do motor (`esforcos_trecho`) com os do modelo global no lugar dos do console isolado (ver o
-    cabeçalho). `porcomb`: {nome do motor: listas}, de `esforcos_combinados` (ou de `juntar`)."""
+    cabeçalho). `porcomb`: {nome do motor: listas}, de `esforcos_combinados` (ou de `juntar`). `com_isolado` False:
+    a ponta e o talão só do modelo global (sem a envoltória da D-380)."""
     faltam = [k for k in ("ELU", "FREQUENTE") if not porcomb.get(k)]
     if faltam:
         raise ErroIntegrado(f"muro integrado sem as combinações {', '.join(faltam)} do modelo global")
@@ -184,21 +197,89 @@ def esforcos_do_trecho(segment, porcomb: dict[str, list], ocorrencia: int | None
     # a + (tb + tt)/4 (`muro_casca.x_media`), entre a e a + tb/2 (tt ≤ tb), e nenhuma fileira cai entre as duas
     x_m = a + tb / 2.0
     combs = {}
+    isolado = es["base"]["combinacoes"]
     for nome in fuste:
         fb = base.get(nome) or []
         combs[nome] = dict(casos=[], ponta=_base([f for f in fb if f.centro < x_m], x_ponta),
                            talao=_base([f for f in fb if f.centro > x_m], x_talao))
+        # D-380 (hipótese conservadora): a ponta e o talão também com o console isolado do motor (cada grupo de ações
+        # com o seu γ, o empuxo da sobrecarga separado do peso dela, D-34), e a envoltória dos dois
+        for lado in ("ponta", "talao") if com_isolado else ():
+            combs[nome][lado] = _envolver(combs[nome][lado], (isolado.get(nome) or {}).get(lado))
     if not base["ELU"]:
         raise ErroIntegrado("o modelo global não tem cascas da base deste muro (base engastada): ponta e talão "
                             "não se dimensionam pelo modelo")
     es["base"]["combinacoes"] = combs
     es["base"]["hipoteses"] = [h for h in es["base"]["hipoteses"] if "M > 0" in h] + [
-        "Ponta e talão: M e V do modelo global nas faces do fuste (base sobre molas de Winkler, S.7b2)"]
+        "Ponta e talão: envoltória do M e do V do modelo global nas faces do fuste (base sobre molas de Winkler, "
+        "S.7b2) e do console isolado do motor (γ por grupo de ações; hipótese conservadora D-380, enquanto a "
+        "sobrecarga no aterro for um caso só no modelo)"]
     es["hipoteses"] = fu["hipoteses"] + es["base"]["hipoteses"]
-    es["avisos"] = []
+    # os avisos da base do console isolado (base parcialmente comprimida…) seguem quando ele entra na envoltória (D-380)
+    es["avisos"] = [f"Console isolado (D-380): {a_}" for a_ in es["avisos"]] if com_isolado else []
     es["origem"] = "modelo global"
     return es
 
 
+def combinacoes_por_grupo(casos, coef, psi_variavel) -> list:
+    """P.6c9b (D-34 do MuroCalc): combinações de ELU com o γ de cada caso permanente escolhido à parte, favorável
+    (γg,fav) ou desfavorável (γg), e as variáveis fora, ou uma principal com γq e as demais com γq·ψ0 ou fora (NBR
+    8681:2003, 5.1.3 e 5.1.3.1; NBR 6118:2023, 11.7.1, tabela 11.1 e 11.8.2). Os casos de desaprumo ficam só nas
+    combinações do gerador (o muro não depende deles). O gerador (`combinacoes.combinacoes`) dá o mesmo
+    γ a todas as permanentes juntas; na base do muro o peso do aterro sobre o talão e o empuxo agem em sentidos
+    contrários, e o motor isolado envolve cada grupo à parte (D-34: "permanentes agrupadas" no γ, mas favorável ou
+    desfavorável por grupo). Estas somam-se às do gerador na envoltória; os casos sem tipo ficam de fora (o gerador
+    já os recusa)."""
+    tipos = cm.TIPO_DO_CASO
+    perm = [c for c in casos if tipos.get(c) == cb.PERMANENTE]
+    var = [c for c in casos if tipos.get(c) == cb.VARIAVEL]
+    opcoes_var = [()]
+    for q1 in var:
+        outras = [c for c in var if c != q1]
+        for ligadas in itertools.product((False, True), repeat=len(outras)):
+            opcoes_var.append(((q1, coef.gama_q),) + tuple((c, coef.gama_q * psi_variavel[0])
+                                                          for c, sim in zip(outras, ligadas) if sim))
+    saida = []
+    for gs in itertools.product((coef.gama_g, coef.gama_g_favoravel), repeat=len(perm)):
+        for v in opcoes_var:
+            parcelas = tuple(zip(perm, gs)) + v
+            saida.append(cm.CombinacaoAnalise(f"ELU-G{len(saida) + 1}", cb.ELU, parcelas,
+                                              "γ por caso permanente (D-34 do MuroCalc, P.6c9b)"))
+    return saida
+
+
+def esforcos_globais_do_muro(projeto, edificio, muro) -> dict[str, list]:
+    """P.6c9b: {nome do motor: listas} do muro integrado: o pórtico global (obra pronta) e os modelos das etapas
+    anteriores (S.7g, `etapas_muro`), cada um com as combinações dos seus casos pelo gerador (`combinacoes`, γ e ψ dos
+    critérios) e as de γ por caso permanente (`combinacoes_por_grupo`, D-34), juntos para a envoltória. A sobrecarga no
+    aterro é um caso só no modelo (o empuxo dela e o peso dela sobre o talão juntos), onde o motor isolado separa os
+    dois grupos: hipótese D-380. Caso sem tipo de ação (o vento antes do G06) ou modelo com erro: ErroIntegrado.
+    As etapas transitórias usam as combinações normais (γ maiores que os da combinação especial: a favor da segurança)."""
+    from estructo.analitico import cargas, etapas_muro, portico
+    if not getattr(muro, "integrado", False):
+        raise ErroIntegrado(f"{muro.nome}: o muro não está integrado ao modelo global")
+    snap = cargas.carregar_portico(projeto, edificio, portico.gerar(projeto, edificio))
+    if snap.erros:
+        raise ErroIntegrado(f"{muro.nome}: o modelo global tem erros ({snap.erros[0]})")
+    snaps = [snap]
+    ks = etapas_muro.etapas_anteriores(muro)
+    if ks:
+        travadas = etapas_muro.topos_travados(snap, muro.id)
+        snaps += [etapas_muro.modelo_da_etapa(projeto, edificio, muro, k, travadas).snap for k in ks]
+    coef, psi = cm.coeficientes_do_projeto(projeto, edificio)
+    por = []
+    for sn in snaps:
+        try:
+            ids = [c.id for c in sn.casos]
+            combs, _avisos = cm.combinacoes(ids, coef, psi)
+            combs += combinacoes_por_grupo(ids, coef, psi)
+            por.append(esforcos_combinados(sn, cm.resolver_casos(sn), combs, muro))
+        except ErroIntegrado:
+            raise
+        except Exception as erro:                       # Bloqueado, Mecanismo, caso sem tipo: vira mensagem do cálculo
+            raise ErroIntegrado(f"{muro.nome}: o modelo global não resolve ({erro})") from erro
+    return juntar(*por)
+
+
 __all__ = ["MOTOR", "HIPOTESE", "ErroIntegrado", "Fileira", "esforcos_combinados", "juntar", "fileiras",
-           "interpolar", "esforcos_do_trecho"]
+           "interpolar", "esforcos_do_trecho", "combinacoes_por_grupo", "esforcos_globais_do_muro"]

@@ -4,7 +4,8 @@
 Oráculos:
 - Kimura, "Pilares de Concreto Armado", exemplo 25 (pilar-parede 224 × 19 cm, ℓ = 3,0 m, topo e base travados): uma
   lâmina, as duas extremidades verticais livres (caso A), ℓe = ℓ = 3,0 m, λ = 3,46·300/19 = 54,6 > 35: os efeitos
-  localizados têm de ser calculados (o exemplo segue para as faixas da 15.9.3).
+  localizados têm de ser calculados (o exemplo segue para as faixas da 15.9.3). O livro confirma a conclusão; o valor
+  54,6 é cálculo à mão (não aparece no texto extraído da apostila).
 - Figura 15.4 aplicada à mão nos outros casos (contas no docstring de cada teste).
 """
 from __future__ import annotations
@@ -47,7 +48,7 @@ def test_u_com_vinculos_automaticos_e_dispensa():
       fora da alma = 1,00; β = 3; ℓe = 3/(1 + 1) = 1,5; λ = 3,46·1,5/0,20 = 25,95.
     Todas < 35: dispensa. Pilar-parede: 2,00 > 5·0,20."""
     lams = laminas_da_secao("Em U", 2.0, 1.0, [(2.0, 0.20), (1.0, 0.20), (1.0, 0.20)])
-    r = pp.dispensa_efeitos_localizados(lams, 3.0)
+    r = pp.dispensa_efeitos_localizados(lams, 3.0, fixado_nas_lajes=True)
     por = {lam.id: lam for lam in r.laminas}
     assert por["L1"].vinculos == (pp.APOIADA, pp.APOIADA) and por["L1"].b == pytest.approx(2.0)
     assert por["L1"].caso == "C" and por["L1"].lam == pytest.approx(17.3)
@@ -55,7 +56,7 @@ def test_u_com_vinculos_automaticos_e_dispensa():
         assert por[i].caso == "B" and por[i].b == pytest.approx(1.0) and por[i].lam == pytest.approx(25.95)
         assert pp.APOIADA in por[i].vinculos and pp.LIVRE in por[i].vinculos
     assert r.pilar_parede and r.dispensa
-    assert not pp.dispensa_efeitos_localizados(lams, 3.0, fixado_nas_lajes=False).dispensa
+    assert not pp.dispensa_efeitos_localizados(lams, 3.0).dispensa      # padrão: condição a) não informada
 
 
 def test_l_curta_apoia_uma_extremidade_so_e_vinculo_do_usuario():

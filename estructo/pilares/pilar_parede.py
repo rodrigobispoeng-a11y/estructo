@@ -138,12 +138,13 @@ def vinculos_automaticos(laminas) -> dict:
     return out
 
 
-def dispensa_efeitos_localizados(laminas, comprimento: float, *, fixado_nas_lajes: bool = True,
+def dispensa_efeitos_localizados(laminas, comprimento: float, *, fixado_nas_lajes: bool = False,
                                  engastado_topo_base: bool = False, vinculos: dict | None = None
                                  ) -> DispensaLocalizados:
     """15.9.2 para as `laminas` (`laminas.LaminaPilar`) do lance de altura `comprimento` (m, ℓ). `vinculos`:
     {id: (v0, v1)} do usuário, no lugar dos automáticos. `engastado_topo_base`: topo e base engastados (λi × 0,85
-    com β ≤ 1); padrão não (sem o redutor: CONSERVADOR)."""
+    com β ≤ 1); padrão não (sem o redutor: CONSERVADOR). `fixado_nas_lajes` (condição a): padrão não (sem dispensa:
+    CONSERVADOR); o modelo informa pelo diafragma dos pavimentos (U.11a2)."""
     auto = vinculos_automaticos(laminas)
     out = []
     for lam in laminas:

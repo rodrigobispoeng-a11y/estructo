@@ -70,9 +70,11 @@ def test_blocos_do_edificio_modelo():
     pav = next(p for p in e.pavimentos if p.blocos)
     docs, avisos = bm.documentos(e, pav)
     assert avisos == []
-    assert [(d.nome, d.multiplicador) for d in docs] == [("B1=B3", 2), ("B2", 1)]
+    # detalhamento padrão (15/11/2026): B1 de duas estacas, B2 de seis (bloco maior) e B3 de uma estaca
+    assert [(d.nome, d.multiplicador) for d in docs] == [("B1", 1), ("B2", 1), ("B3", 1)]
+    assert [len(d.aplicacao["dados"]["estacas"]) for d in docs] == [2, 6, 1]
     titulos = {o.anotacao.texto for o in docs[0].objetos if o.anotacao is not None}
-    assert {"B1=B3", "(ESCALA 1:25)", "PLANTA", "CORTE  A - A", "CORTE  B - B"} <= titulos
+    assert {"B1", "(ESCALA 1:25)", "PLANTA", "CORTE  A - A", "CORTE  B - B"} <= titulos
     assert all(d.tipo == "armadura_fundacao" and d.pavimento_id == pav.id for d in docs)
 
 
@@ -81,18 +83,18 @@ def test_folha_de_blocos_montada():
     from tools.prancha_fundacoes import montar_blocos
     projeto = projeto_exemplo()
     e, folhas, nomes, avisos = montar_blocos(projeto)
-    assert nomes == ["B1=B3", "B2"] and avisos == [] and len(folhas) == 1
+    assert nomes == ["B1", "B2", "B3"] and avisos == [] and len(folhas) == 1
     folha = folhas[0]
     assert folha.conteudo == "Armação de fundações" and folha.status == em.AGUARDANDO
     assert folha.titulo == "Det. armadura dos blocos"
     titulos = [b.titulo for b in rp.relacao(e, folha.id)]
-    assert titulos == ["B1=B3   (X2)", "B2"]
+    assert titulos == ["B1", "B2", "B3"]
 
 
 def test_criterio_do_bloco_maior_chega_ao_desenho():
     """Q.9f1 (D-253): o critério blocos_estacas_bloco_maior do projeto decide o arranjo. No edifício de exemplo os
-    blocos de várias estacas têm até 4 estacas: com o padrão (4) nenhum mostra as barras em planta; com a sobrescrita
-    de escritório em 1, todo bloco de mais de uma estaca mostra."""
+    blocos de várias estacas são o B1 (2 estacas) e o B2 (6 estacas, detalhamento padrão de 15/11/2026): com o padrão
+    (4) só o B2 mostra as barras em planta; com a sobrescrita de escritório em 1, todo bloco de mais de uma estaca."""
     from estructo.aplicacoes import bloco_desenho as bd
     from estructo.aplicacoes import blocos_do_modelo as bm
     from estructo.modelo import Criterio
@@ -104,7 +106,7 @@ def test_criterio_do_bloco_maior_chega_ao_desenho():
     def com_barras(criterios):
         docs, _ = bm.documentos(e, pav, criterios)
         return {d.nome for d in docs if any(o.nivel == bd.N_BARRA_PLANTA for o in d.objetos)}
-    assert com_barras(()) == set()
+    assert com_barras(()) == {"B2"}
     docs, _ = bm.documentos(e, pav)
     varias = {d.nome for d in docs if len(d.aplicacao["dados"]["estacas"]) > 1}
     assert varias and com_barras([Criterio("blocos_estacas_bloco_maior", 1.0, "escritório")]) == varias

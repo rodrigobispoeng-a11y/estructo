@@ -60,7 +60,8 @@ def test_blocos_iguais_com_o_multiplicador(modelo):
     e = modelo.edificios[0]
     folha = next(f for f in e.folhas if f.titulo == "Det. armadura dos blocos")
     _dxf, textos = _textos_por_camada(modelo, e, folha)
-    assert textos["B1=B3"] == {"TITULOS"} and textos["2X"] == {"INDICACAO"}
+    # desde o detalhamento padrão (15/11/2026) os blocos do modelo são todos diferentes: nome em TITULOS, sem «1X»
+    assert textos["B1"] == textos["B2"] == textos["B3"] == {"TITULOS"}
     assert "1X" not in textos
 
 

@@ -211,8 +211,10 @@ def completar_recursos_recentes(e):
     for k, nome in enumerate(("P5", "P9", "P6", "P3", "P7"), 4):     # P.6i3c: VA1 de S1 (P1) a S2 (P2), em linha
         s.append(sp.sapata_sob_pilares(e, fund.id, [pil[nome].id], "Isolada", aba=0.50, nome=f"S{k}"))
     fund.vigas_alavanca.append(sp.viga_alavanca_entre(e, fund, s[0].id, s[1].id, 0.25, 0.70, "VA1"))
-    for k, nome in enumerate(("P4", "P8", "P12"), 1):
-        fund.blocos.append(bloco_sob_pilares(e, fund.id, [pil[nome].id], ar.CATALOGO[2][0], 0.40, nome=f"B{k}"))
+    # detalhamento padrão (pedido de 15/11/2026 19h07 UTC): um bloco de cada tipo do escritório, B1 de duas estacas
+    # (005), B2 de seis estacas, no arranjo de bloco maior (006/007), e B3 de uma estaca, com armadura em estribos
+    for k, (nome, n) in enumerate((("P4", 2), ("P8", 6), ("P12", 1)), 1):
+        fund.blocos.append(bloco_sob_pilares(e, fund.id, [pil[nome].id], ar.CATALOGO[n][0], 0.40, nome=f"B{k}"))
     for p in e.pilares:                       # D-276: apoio reconhecido na fundação lançada
         if p.nasce_pavimento_id == fund.id:
             p.nasce_em = "Pilar, sapata, bloco, tubulão ou cortina"

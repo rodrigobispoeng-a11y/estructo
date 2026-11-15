@@ -55,8 +55,10 @@ def _hoje() -> str:
 
 
 class DialogoCriarFolha(QDialog):
-    def __init__(self, edificio: Edificio, pavimento_id: str = "", pai: QWidget | None = None) -> None:
+    def __init__(self, edificio: Edificio, pavimento_id: str = "", pai: QWidget | None = None,
+                 escritorio: bool = False) -> None:
         super().__init__(pai)
+        self.escritorio = escritorio      # P.7o: título sugerido no modelo do escritório («Det. armadura das vigas»)
         self.setObjectName("dialogoCriarFolha")
         self.setWindowTitle(f"Criar folha — {edificio.nome}")
         self.resize(520, 220)
@@ -101,7 +103,8 @@ class DialogoCriarFolha(QDialog):
     def _sugerir(self) -> None:
         if not self._titulo_editado:
             nome = self.planta.currentText() if self.planta.currentData() else ""
-            self.titulo.setText(titulo_sugerido(self.conteudo.currentText(), nome, self.edificio.folhas))
+            self.titulo.setText(titulo_sugerido(self.conteudo.currentText(), nome, self.edificio.folhas,
+                                                self.escritorio, self.planta.currentData() or ""))
         self._atualizar_ok()
 
     def _atualizar_ok(self) -> None:

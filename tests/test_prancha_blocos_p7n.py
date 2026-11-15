@@ -25,14 +25,14 @@ def _doc_com_ferro(nome, quantidade=3, comprimento=2.74, bitola=8.0):
                                objetos=[dd.ObjetoDesenho(1, ferro=f)])
 
 
-def _edificio_com(docs):
+def _edificio_com(docs, conteudo="Armação de fundações"):
     from estructo.desenho import folha as fl
     from estructo.desenho import arvore_detalhes as ad
     from estructo.modelo import Edificio, comandos as cm
     e = Edificio("T")
     for d in docs:
         cm.aplicar(e, fl.documento_no_projeto(e, d))
-    folha = em.Folha("Blocos", "Armação de fundações", "A1")
+    folha = em.Folha("Blocos", conteudo, "A1")
     e.folhas.append(folha)
     cm.aplicar(e, ad.puxar(e, folha.id, [d.id for d in docs]).diferenca)
     return e, folha

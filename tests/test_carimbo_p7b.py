@@ -45,7 +45,8 @@ def test_campos_do_carimbo():
     assert d1["obra"] == "Residencial Aurora" and d1["cliente"] == "Construtora X" and d1["local"] == "Cuiabá/MT"
     assert d1["autores"] == "Eng. A, Eng. B" and d1["formato"] == "A1"
     assert (d1["revisao"], d1["data"], d1["escala"]) == ("—", "", "—")
-    assert d1["titulo"] == ["Locação", "Locação"] and d2["titulo"] == ["Fundações", "Armação de fundações — Térreo"]
+    # P.7o (referências 005, 011, 028): no carimbo do escritório, o pavimento (ou o elemento) em cima e o título embaixo
+    assert d1["titulo"] == ["Locação", "Locação"] and d2["titulo"] == ["Térreo", "Fundações"]
     assert d1["fck"] == "fck = 30 MPa"
     ed.fck_fundacoes = 35.0
     assert cb.dados_do_carimbo(projeto, ed, f2)["fck"] == "fck = 35 MPa"

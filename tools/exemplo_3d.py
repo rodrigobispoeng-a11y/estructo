@@ -251,7 +251,24 @@ def projeto_com_pranchas() -> Projeto:
     montar(projeto)
     montar_blocos(projeto)            # P.7n: a prancha de blocos no formato da 005
     montar_formas(projeto)            # P.7n3: as plantas de fôrmas dos pavimentos com laje
+    montar_escadas(projeto)           # P.6g2: a prancha das escadas lisas, no padrão da prancha de escada do escritório
     return projeto
+
+
+def montar_escadas(projeto) -> list:
+    """P.6g2: uma folha «Det. armadura das escadas» A1 por pavimento com escada lisa, com o detalhe de cada lance
+    (armação de partida por arranjo, D-266/D-352) e o multiplicador das repetições do pavimento, salva e aguardando
+    emissão."""
+    from estructo.aplicacoes import escada_lisa as el
+    from tools.prancha_fundacoes import _puxar_em_folhas
+    e = projeto.edificios[0]
+    folhas = []
+    for pav in e.pavimentos:
+        docs, avisos = el.documentos(e, pav)
+        if docs:
+            folhas += _puxar_em_folhas(e, pav, docs, "Det. armadura das escadas", avisos, numerar_primeira=False,
+                                       conteudo="Escadas e reservatórios")
+    return folhas
 
 
 def montar_formas(projeto) -> list:

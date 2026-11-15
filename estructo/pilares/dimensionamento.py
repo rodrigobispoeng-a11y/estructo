@@ -143,9 +143,8 @@ def processar_pilares(projeto, edificio, snap, resultados, combinacoes, segunda_
     A saída é `resultados[avisos.PILARES]` do `avisos.montar_central`. Erro da leitura dos esforços (por exemplo a
     2ª ordem global recusada, S6-SEGUNDA-ORDEM-RECUSADA) sobe para quem processa."""
     from estructo.analitico.combinacoes import esforcos_de_pilares
-    from estructo.pilares.opcoes import opcoes_dos_criterios
-
     from estructo.fundacoes.blocos.cargas import ELU
+    from estructo.pilares.opcoes import opcoes_dos_criterios
     elu = [c for c in combinacoes if c.finalidade == ELU]
     esforcos = esforcos_de_pilares(snap, resultados, elu, segunda_ordem)
     criterios = getattr(projeto, "criterios", ()) or ()

@@ -1130,6 +1130,8 @@ Dúvidas D-200 a D-219.
   reações com envoltória e geotecnia, de barras com As e de avisos (captura em docs/capturas/Q.8a-visualizador-bloco.png)
 - [x] Q.8b1 Fundações › Calcular bloco: o bloco selecionado na planta abre o visualizador com a geometria do modelo e
   os esforços característicos por pilar e caso, nas unidades de apresentação (tf); os do processamento entram no Q.4d
+- [x] Q.5b2 CEB-70: limite Tm da S2 (6.3.2) pela hipótese conservadora da D-248, achada nas referências (fator 0,25,
+  MPa e MN do exemplo do tradutor, Macedo 2022, p. 62; γc fora da raiz); taxa T2/Tm e veredito com o aviso da hipótese
 - [x] Q.8b2 Aba "Comparação de métodos": reações por estaca R1 a R4 (malha h/8, extrapolada, convergência e
   diferença contra o R2, do Q.3f) e armadura inferior principal B3 × B2 (CEB-70) lado a lado, na mesma base de carga
   da treliça, com o motivo de cada método fora do domínio (captura em docs/capturas/Q.8b2-comparacao.png)

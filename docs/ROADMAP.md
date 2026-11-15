@@ -701,6 +701,17 @@ dos apps da família como referência de aceite. Só DXF até o ADR da bibliotec
       laje, sapata, bloco, muro) no seu plano, com a repetição pela faixa, e o hospedeiro do elemento; abrir os ferros
       em 3D do elemento a partir da árvore e da planta; ainda do 12.4/12.5: antes/depois da proposta em 2D e 3D,
       filtro por pavimento, marcador do aviso na vista 2D e contagem por elemento no inspector
+      - [x] P.4e3a Sapata (`colisao/colocacao.py`): as barras de cada posição no lugar real, com as camadas, as
+        pernas e os estribos, o concreto e a malha amarrada como contato esperado; ligação ao 2D pela marca; a proposta
+        de um desenho de aplicação é recusada (corrige-se nos dados, D-153). Cobrimento exato na ponta plana e na
+        dobra (D-382)
+      - [x] P.4e3b Viga alavanca com a sapata de divisa e a do P2 (`colocacao.barras_alavanca`), barra de canto
+        assentada na dobra do estribo; o detector acusa os conflitos do detalhe da aplicação (D-383)
+      - [ ] P.4e3b2 Adotar as recomendações da D-383 na alavanca (pontas da viga, perna do topo, viga apoiada na malha)
+      - [ ] P.4e3b3 Bloco sobre estacas (o documento do bloco ainda não grava os dados do bloco: depende da frente
+        Blocos)
+      - [ ] P.4e3c Muro de arrimo (fuste, base e dente, por trecho)
+      - [ ] P.4e3d Viga e pilar (elevação e seções) e laje (planta), quando os detalhes deles vierem da aplicação
   - [ ] P.4f Engarrafamento proposto nas emendas e na mudança de seção de pilares e nas emendas e nós de vigas
   - [ ] P.4g [validação] CT-20 e CT-22 com colisões plantadas e versão limpa: AGUARDA VALIDAÇÃO do G03A
 - [x] P.5 DXF: exportação por níveis (F.5) com a identidade do ferro em XDATA e reabertura com os ferros; DXF de fora
@@ -1024,9 +1035,11 @@ dos apps da família como referência de aceite. Só DXF até o ADR da bibliotec
     (`estructo/memoria.py`: seções e blocos tipados como no MuroCalc, `Verificacao` com razão e situação por extenso,
     `resumo`; `aplicacoes/memorias.py`: sapata, alavanca e trecho de muro com dados, aço adotado e massa nominal,
     «NÃO VERIFICADO» até o dimensionamento chegar)
-  - [ ] P.9c Memorial resumido do edifício: hipóteses, materiais, critérios e combinações uma vez; tabela de verificações
+  - [x] P.9c Memorial resumido do edifício: hipóteses, materiais, critérios e combinações uma vez; tabela de verificações
     por elemento, agrupada por pavimento ou por tipo; PDF no padrão `PADRAO-MEMORIAL-PDF`; formato final e parte descritiva pelo
     modelo que o Eng. Rodrigo vai fornecer (D-267, pendente)
+    (`memorias.secoes_gerais` e `memorias.conclusao`; `memorial_pdf.gerar_pdf` com capa, sumário, seções numeradas e
+    conclusão condicionada às pendências; formato provisório até o modelo da D-267)
   - [x] P.9d Memorial detalhado por seleção (árvore, planta ou lista), com o mesmo detalhe dos apps isolados
     (árvore: «Memorial detalhado…» no menu do detalhe, com Ctrl/Shift para vários; `emitir.memorial_da_selecao`, fora
     da lista de emissão e sem revisão; planta e lista entram quando tiverem seleção de detalhes)
@@ -1364,15 +1377,20 @@ Começa com esforços digitados. Dúvidas D-220 a D-239 e D-300 a D-319. Exemplo
     validação) e a dispensa no dimensionamento do modelo (`dimensionamento.efeitos_localizados`): pilar-parede sem
     dispensa sai com pendência na Central até o U.11b (2 testes)
   - [ ] U.11a3 Vínculos das lâminas na tela do pilar (pausada: prioridade no cálculo, pedido de 15/11/2026)
-- [ ] U.11b Faixas da 15.9.3 (norma aplicada à mão no teste)
+- [x] U.11b Faixas da 15.9.3 (norma aplicada à mão no teste)
   - [x] U.11b1 Divisão em faixas (ai = min(3h; 1,00 m), larguras iguais) e esforços Ni e Myid de cada faixa pela
     distribuição linear da seção inteira (Figura 15.5 na lâmina isolada; seção composta pela hipótese da D-307)
     (2 testes à mão: exemplo 25 do Kimura e uma U)
-  - [ ] U.11b2 Dimensionamento das faixas no modelo, no lugar da pendência do U.11a2
+  - [x] U.11b2 Dimensionamento das faixas no modelo, no lugar da pendência do U.11a2
     - [x] U.11b2a 2ª ordem localizada de cada faixa como pilar isolado (κ aproximado direto; αb ≤ 0,6 quando
       Myid < M1d,mín; ℓe = ℓ, D-308; pilar dispensado pela 15.9.2 sem 2ª ordem) (`segunda_ordem_das_faixas`; 4 testes)
-    - [ ] U.11b2b Verificação das barras do arranjo em cada faixa (flexão composta reta da seção ai × h) como filtro da
+    - [x] U.11b2b Verificação das barras do arranjo em cada faixa (flexão composta reta da seção ai × h) como filtro da
       busca de arranjos no modelo, e a pendência da Central trocada pelo resultado
+      - [x] U.11b2b1 Barras de cada faixa (as da divisa com metade da área, D-307) e verificação da faixa com Ni e
+        ±Md,tot (`barras_da_faixa`, `verificar_faixas`; 2 testes à mão)
+      - [x] U.11b2b2 No modelo: demandas por combinação nos eixos do pilar, filtro da busca pela seção armada e a
+        pendência do U.11a2 trocada pelo resultado (αb = 1 com estação intermediária; caso d) e M1d,mín das opções)
+        (`demandas_das_faixas`, `filtro_das_faixas`, `DadosPilar.restricao_secao`; 1 teste à mão, lento)
 - [ ] U.11c Modelo com malha (consistência com faixas desacopladas e com a casca elástica) e esforços transversais da 18.5 (D-225)
 - [ ] U.11d Pilar-parede discretizado no pórtico, combinado com a frente Análise (D-232)
   - [x] U.11d1 Contrato com a Análise: lâminas da seção retangular, em L e em U (`estructo/pilares/laminas.py`,

@@ -10,7 +10,8 @@ from estructo.aplicacoes import sapata as sp
 
 
 def _dados(**kw):
-    base = dict(nome="S1", B=2.0, L=3.0, h=0.60, cobrimento=0.05, aco="50A",
+    base = dict(compativel_sapatacalc=True,  # D-382: regras do SapataCalc
+                nome="S1", B=2.0, L=3.0, h=0.60, cobrimento=0.05, aco="50A",
                 malhas={"inferior_x": sp.Malha(12.5, 23, (3.00 - 0.10 - 0.0125) / 22),
                         "inferior_y": sp.Malha(12.5, 15, (2.00 - 0.10 - 0.0125) / 14)})
     base.update(kw)
@@ -114,7 +115,8 @@ def _associada(**kw):
     p1 = ("P1", [(-0.2, -1.4), (0.2, -1.4), (0.2, -1.0), (-0.2, -1.0)])      # centro (0; −1,20)
     p2 = ("P2", [(-0.2, 1.0), (0.2, 1.0), (0.2, 1.4), (-0.2, 1.4)])          # centro (0; 1,20)
     fx = sp.FaixaPilar("x", 16.0, 5, 0.10)
-    base = dict(nome="S1", B=2.0, L=4.0, h=0.60, cobrimento=0.05, aco="50A", pilares=[p1, p2],
+    base = dict(compativel_sapatacalc=True,  # D-382: regras do SapataCalc
+                nome="S1", B=2.0, L=4.0, h=0.60, cobrimento=0.05, aco="50A", pilares=[p1, p2],
                 malhas={"inferior_x": sp.Malha(12.5, 30, 0.13), "inferior_y": sp.Malha(12.5, 15, 0.13)},
                 faixas={"P1": fx, "P2": fx})
     base.update(kw)
@@ -305,3 +307,12 @@ def test_estribos_validados_e_gravados():
     dados["estribos"] = [8.0, 0.15]
     with pytest.raises(ValueError):
         sp.de_dict(dados)
+
+
+def test_modo_sapatacalc_vai_e_volta_no_arquivo():
+    """D-382: o modo SapataCalc fica nos dados (só aparece no arquivo quando ligado); sem ele, as regras adotadas."""
+    d = _dados()
+    assert d.compativel_sapatacalc and sp.de_dict(sp.para_dict(d)).compativel_sapatacalc
+    novo = sp.SapataDados(nome="S1", B=2.0, L=3.0, h=0.6, cobrimento=0.05, aco="50A")
+    assert "compativel_sapatacalc" not in sp.para_dict(novo)
+    assert not sp.de_dict(sp.para_dict(novo)).compativel_sapatacalc

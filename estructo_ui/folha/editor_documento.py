@@ -66,20 +66,31 @@ class JanelaDocumentoProjeto(QDialog):
 
     # --- P.4e2: ferros em 3D ----------------------------------------------------------------------------------------
     def abrir_3d(self):
-        from estructo.colisao import cena as cn
+        """P.4e3: as barras vêm da colocação da aplicação que gerou o documento (sapata...), ligadas ao 2D pela marca;
+        sem aplicação, os ferros no plano do desenho, um a um."""
+        from estructo.colisao import colocacao as co
         from estructo_ui.vista3d.armaduras import JanelaArmaduras3D
         if self.janela_3d is not None and self.janela_3d.isVisible():
             self.janela_3d.raise_()
             return self.janela_3d
-        self.plano_3d = cn.PlanoDocumento()
-        j = JanelaArmaduras3D(cn.barras_do_documento(self.vista.doc), titulo=self.vista.doc.nome,
-                              aplicar=self._aplicar_proposta)
-        j.barrasSelecionadas.connect(lambda ids: self.vista.selecionar(ids))
+        try:
+            self.colocacao = co.do_documento(self.vista.doc)
+        except ValueError as erro:
+            self.vista.comandoRecusado.emit(f"Ferros em 3D: {erro}")
+            return None
+        c = self.colocacao
+        j = JanelaArmaduras3D(c.barras, c.hospedeiros, titulo=self.vista.doc.nome,
+                              aplicar=self._aplicar_proposta, contatos=c.contatos)
+        if not c.editavel:
+            j.motivo_sem_aceitar = (f"O desenho é da aplicação ({c.origem}) e é refeito pelos dados dela: corrija nos "
+                                    "dados da aplicação")
+            j._preencher()
+        j.barrasSelecionadas.connect(lambda ids: self.vista.selecionar(self.colocacao.objetos_de(ids)))
         j.destroyed.connect(lambda *_a, j=j: self._janela_3d_fechada() if self.janela_3d is j else None)
         j.setAttribute(Qt.WidgetAttribute.WA_DeleteOnClose)
         self.janela_3d = j
         j.show()
-        j.selecionar_barras(list(self.vista.selecionados))
+        self._selecao_para_3d(list(self.vista.selecionados))
         return j
 
     def _janela_3d_fechada(self, *_):
@@ -87,18 +98,26 @@ class JanelaDocumentoProjeto(QDialog):
 
     def _selecao_para_3d(self, ids):
         if self.janela_3d is not None and self.janela_3d.isVisible():
-            self.janela_3d.selecionar_barras(ids)
+            self.janela_3d.selecionar_barras(self.colocacao.barras_de(ids))
 
     def _documento_mudou_3d(self):
         if self.janela_3d is not None and self.janela_3d.isVisible():
-            from estructo.colisao import cena as cn
-            self.janela_3d.recarregar(cn.barras_do_documento(self.vista.doc))
+            from estructo.colisao import colocacao as co
+            try:
+                self.colocacao = co.do_documento(self.vista.doc)
+            except ValueError:
+                return
+            c = self.colocacao
+            self.janela_3d.recarregar(c.barras, c.hospedeiros, c.contatos)
 
     def _aplicar_proposta(self, proposta) -> None:
         from estructo.colisao import cena as cn
         from estructo.desenho import comandos_documento as cd
         try:
-            dif = cn.diferenca_no_documento(self.vista.doc, self.plano_3d, proposta)
+            if not self.colocacao.editavel:
+                raise cd.ComandoRecusado(f"o desenho é da aplicação ({self.colocacao.origem}) e é refeito pelos dados "
+                                         "dela; corrija nos dados da aplicação")
+            dif = cn.diferenca_no_documento(self.vista.doc, self.colocacao.plano, proposta)
         except cd.ComandoRecusado as erro:
             self.vista.comandoRecusado.emit(str(erro))
             if self.janela_3d is not None:

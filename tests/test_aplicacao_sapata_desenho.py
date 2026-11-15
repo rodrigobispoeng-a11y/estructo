@@ -17,7 +17,8 @@ PILAR = ("P1", [(-0.2, -0.2), (0.2, -0.2), (0.2, 0.2), (-0.2, 0.2)])
 
 
 def _dados(**kw):
-    base = dict(nome="S1", B=2.0, L=3.0, h=0.60, cobrimento=0.05, aco="50A", pilares=[PILAR],
+    base = dict(compativel_sapatacalc=True,  # D-382: regras do SapataCalc
+                nome="S1", B=2.0, L=3.0, h=0.60, cobrimento=0.05, aco="50A", pilares=[PILAR],
                 malhas={"inferior_x": sp.Malha(12.5, 23, (3.00 - 0.10 - 0.0125) / 22),
                         "inferior_y": sp.Malha(12.5, 15, (2.00 - 0.10 - 0.0125) / 14)})
     base.update(kw)
@@ -310,7 +311,8 @@ def test_faixas_no_desenho():
 def test_malha_da_plataforma_no_desenho():
     # P.6a4c: a barra do topo plano vai de centro − reta/2 a centro + reta/2: 0,10 ± 0,35 → −0,25 a 0,45 (m)
     p1 = ("P1", [(-0.2, -1.4), (0.2, -1.4), (0.2, -1.0), (-0.2, -1.0)])
-    d = sp.SapataDados(nome="S1", B=2.0, L=4.0, h=0.6, h0=0.25, folga=0.1, cobrimento=0.05, aco="50A", pilares=[p1],
+    d = sp.SapataDados(compativel_sapatacalc=True,  # D-382: regras do SapataCalc
+                          nome="S1", B=2.0, L=4.0, h=0.6, h0=0.25, folga=0.1, cobrimento=0.05, aco="50A", pilares=[p1],
                        malhas={"inferior_x": sp.Malha(12.5, 30, 0.13),
                                "superior_x": sp.Malha(10.0, 20, 0.15, trecho=(-1.40, 1.60), vao=(-0.30, 0.50))})
     doc = sd.documento(sp.detalhar(d))
@@ -353,7 +355,8 @@ def _ref_s1():
     """S1 do DXF de referência (armadura-S1.dxf, SapataCalc): 200 × 300, trapezoidal h 90 / h0 50, plataforma 45 × 45
     (pilar 40 × 40, folga 2,5), c = 4, fck 30, ø12,5: N1 31 C/9,5 [42, 192, 42] C = 276; N2 19 C/10,5 [41, 292, 41]
     C = 374; resumo 157 m, 151 kgf."""
-    return sp.SapataDados(nome="S1", B=2.0, L=3.0, h=0.9, h0=0.5, folga=0.025, cobrimento=0.04, aco="50A", fck=30.0,
+    return sp.SapataDados(compativel_sapatacalc=True,  # D-382: regras do SapataCalc
+                          nome="S1", B=2.0, L=3.0, h=0.9, h0=0.5, folga=0.025, cobrimento=0.04, aco="50A", fck=30.0,
                           pilares=[PILAR], malhas={"inferior_x": sp.Malha(12.5, 31, (3.0 - 0.08 - 0.0125) / 30),
                                                    "inferior_y": sp.Malha(12.5, 19, (2.0 - 0.08 - 0.0125) / 18)})
 

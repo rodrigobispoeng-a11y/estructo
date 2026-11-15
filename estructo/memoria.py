@@ -144,6 +144,7 @@ def pior(situacoes) -> str:
 
 
 _INTERNOS = (
+    re.compile(r",\s*DUVIDAS\s+D-\d+"),                                # «…, DUVIDAS D-11)» dentro de um parêntese
     re.compile(r"\s*\((?:D-\d+|DUVIDAS[^)]*|docs/[^)]*)\)"),          # «(D-158)», «(docs/...)»
     re.compile(r"\s*\b(?:D-\d+)(?:\s*e\s*D-\d+)*\b,?"),               # «D-158» solto no texto
     re.compile(r"\s*\b[A-Z]\.\d+[a-z0-9]*\b(?::)?"),                  # itens do roteiro: «P.6c3», «S.7d:»

@@ -80,7 +80,9 @@ def memoria_sapata(d, armacao, elemento_id: str = "") -> me.Memoria:
              ("Cobrimento", f"{_br(d.cobrimento * 100, 1)} cm"), ("Aço", d.aco),
              ("fck", me.NAO_INFORMADO if d.fck is None else f"{_br(d.fck, 0)} MPa")]
     posicoes = list(armacao.posicoes) + list(getattr(armacao, "estribos", None) or [])
-    objeto = (f"Sapata {d.nome}, {forma}: armadura de flexão detalhada pelas regras da família (SapataCalc). "
+    regras = ("pelas regras da família (SapataCalc)" if getattr(armacao, "compativel_sapatacalc", False) else
+              "pelas regras da família (SapataCalc) com as hipóteses da D-382")
+    objeto = (f"Sapata {d.nome}, {forma}: armadura de flexão detalhada {regras}. "
               "Ações, solo, verificações geotécnicas e dimensionamento entram com os esforços.")
     return me.Memoria(elemento_id or d.nome, f"Sapata {d.nome}", "Fundações", "",
                       _secoes(objeto, dados, posicoes, armacao.avisos), [], [PENDENCIA_DIMENSIONAMENTO])
@@ -158,3 +160,84 @@ def memorias_do_edificio(edificio, pavimento_id: str = "") -> tuple[list, list]:
         if m is not None:
             memorias.append(m)
     return memorias, avisos
+
+
+# --- P.9c: dados gerais do edifício, uma vez no memorial ----------------------------------------------------------
+NORMAS_DO_MEMORIAL = (
+    ("NBR 6118", "Projeto de estruturas de concreto (edição do edifício)"),
+    ("NBR 6120:2019", "Ações para o cálculo de estruturas de edificações"),
+    ("NBR 6122:2022", "Projeto e execução de fundações"),
+    ("NBR 7480", "Aço destinado às armaduras para estruturas de concreto armado"),
+    ("NBR 8681:2003", "Ações e segurança nas estruturas"),
+)
+
+
+def secoes_gerais(projeto, edificio) -> list:
+    """P.9c: o que o memorial resumido diz uma vez para o edifício todo, tirado do modelo e dos critérios efetivos
+    (nada é escrito à mão aqui): normas (a NBR 6118 na edição fixada no edifício), materiais (fck por grupo e por
+    pavimento que difere; γc e γs dos critérios), durabilidade (CAA e cobrimentos nominais pela tabela 7.2, ou os do
+    usuário com a justificativa) e combinações (γ e ψ dos critérios, NBR 8681 e NBR 6118 11.7)."""
+    from estructo import criterios as cr
+    from estructo.analitico.combinacoes import coeficientes_do_projeto
+    from estructo.normas import durabilidade_6118 as du
+
+    def crit(chave):
+        return cr.valor_efetivo(chave, projeto.criterios, edificio.norma, edificio=edificio.id).valor
+
+    normas = me.Tabela(["Norma", "Assunto"],
+                       [[edificio.norma if n == "NBR 6118" else n, a] for n, a in NORMAS_DO_MEMORIAL])
+    fck = [["Vigas e lajes", _br(edificio.fck, 0)], ["Pilares", _br(edificio.fck_pilares, 0)],
+           ["Fundações", _br(edificio.fck_fundacoes, 0)]]
+    for p in edificio.pavimentos:
+        if getattr(p, "fck", None) is not None and p.fck != edificio.fck:
+            fck.append([f"Vigas e lajes do {p.nome}", _br(p.fck, 0)])
+        if getattr(p, "fck_pilares", None) is not None and p.fck_pilares != edificio.fck_pilares:
+            fck.append([f"Pilares do {p.nome}", _br(p.fck_pilares, 0)])
+    materiais = [me.Tabela(["Elementos", "fck (MPa)"], fck),
+                 me.ChaveValor([("γc (combinações normais)", _br(float(crit("gama_c")))),
+                                ("γs (combinações normais)", _br(float(crit("gama_s")))),
+                                ("Aço das armaduras", "o informado em cada elemento (padrão CA-50, NBR 7480)"),
+                                ("Peso específico do concreto armado",
+                                 f"{_br(float(crit('peso_especifico_concreto_armado')), 1)} kN/m³")])]
+    linhas = []
+    for elemento in du.ELEMENTOS_EDIFICIO:
+        if elemento in edificio.cobrimentos_usuario:
+            linhas.append([elemento, _br(float(edificio.cobrimentos_usuario[elemento]), 0),
+                           f"informado pelo usuário: {edificio.justificativa_cobrimento or me.NAO_INFORMADO}"])
+            continue
+        c = du.cobrimento_nominal(edificio.caa, elemento, edificio.norma, controle_rigoroso=edificio.controle_rigoroso)
+        linhas.append([elemento, _br(c.valor, 0), me.limpar(c.origem)])
+    durabilidade = [me.ChaveValor([("Classe de agressividade ambiental", edificio.caa),
+                                   ("Controle rigoroso de execução", "sim" if edificio.controle_rigoroso else "não")]),
+                    me.Tabela(["Elemento", "Cobrimento nominal (mm)", "Origem"], linhas)]
+    coef, psi = coeficientes_do_projeto(projeto, edificio)
+    combinacoes = [me.ChaveValor([("γg (permanentes, desfavorável)", _br(coef.gama_g)),
+                                  ("γg (permanentes, favorável)", _br(coef.gama_g_favoravel)),
+                                  ("γq (variáveis)", _br(coef.gama_q)),
+                                  ("ψ0 / ψ1 / ψ2 da ação variável", " / ".join(_br(v) for v in psi))]),
+                   me.Paragrafo("Combinações últimas normais e de serviço pela NBR 8681:2003 e pela NBR 6118, seção "
+                                "11; os valores acima são os dos critérios do projeto.")]
+    return [me.Secao("Normas", [normas]), me.Secao("Materiais", materiais),
+            me.Secao("Durabilidade e cobrimentos", durabilidade), me.Secao("Coeficientes e combinações", combinacoes)]
+
+
+def conclusao(memorias, avisos=()) -> tuple[str, str, list]:
+    """P.9c (`PADRAO-MEMORIAL-PDF`, seção 7): («Conclusão condicionada.» ou «Conclusão.», o texto, as pendências para
+    liberação). Condicionada quando algum elemento não está ATENDE ou quando há pendência, hipótese ou aviso."""
+    pend = []
+    for m in memorias:
+        if m.situacao != me.ATENDE:
+            pend.append(f"{m.elemento}: situação {m.situacao}.")
+        pend += [f"{m.elemento}: {x}" for x in (*m.hipoteses, *m.pendencias)]
+    pend += [me.limpar(a) for a in avisos]
+    vistos, unicos = set(), []
+    for x in pend:
+        if x not in vistos:
+            vistos.add(x)
+            unicos.append(x)
+    if not memorias:
+        return "Conclusão condicionada.", "Nenhum elemento detalhado no edifício.", unicos
+    if unicos:
+        return ("Conclusão condicionada.", "Os elementos só podem ser liberados depois de resolvidos os itens da "
+                "lista de pendências para liberação.", unicos)
+    return "Conclusão.", "Todos os elementos do memorial atendem às verificações calculadas.", []

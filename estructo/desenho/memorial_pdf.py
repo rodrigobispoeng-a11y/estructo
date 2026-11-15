@@ -9,8 +9,9 @@ o que entra vem dos critérios de emissão do memorial (P.9e). Segue o `PADRAO-M
 - situação por extenso; dado ausente por extenso.
 Diferença provisória: Helvetica (a métrica da Arial, sem embutir a fonte) em vez da Arial incorporada.
 
-Estrutura: capa (identificação e revisões), 1. Síntese das verificações (quadro do `memoria.resumo`, por grupo),
-2. Hipóteses e pendências, e no nível «Detalhado» 3. Memória por elemento, com as seções escolhidas nos critérios.
+Estrutura (P.9c, ordem do padrão, seção 6): capa, sumário, objeto, síntese com a conclusão condicionada, dados de
+entrada e premissas do edifício (uma vez), no «Detalhado» a memória por elemento com as seções escolhidas nos
+critérios, conclusão e pendências para liberação com a assinatura, e observações e referências em folha nova.
 """
 from __future__ import annotations
 
@@ -57,6 +58,8 @@ def _estilos():
                              spaceAfter=4, alignment=0, keepWithNext=1),
         "nota": ParagraphStyle("nota", parent=base, fontSize=10, leading=13, textColor=HexColor(COR_SECUNDARIA)),
         "capa": ParagraphStyle("capa", parent=base, fontName="Helvetica-Bold", fontSize=22, leading=28, alignment=0),
+        "referencia": ParagraphStyle("referencia", parent=base, textColor=HexColor("#000000"), spaceAfter=14,
+                                     alignment=0),
         "topo": ParagraphStyle("topo", parent=base, fontSize=10, leading=13, alignment=0,
                                textColor=HexColor(COR_SECUNDARIA)),
     }
@@ -133,13 +136,28 @@ def _pagina(cabecalho: str, rodape: str):
     return desenhar
 
 
+def _numeradas(nivel: str) -> list[str]:
+    """Os títulos de primeiro nível na ordem do padrão (seção 6), sem a seção que não se aplica (renumeradas)."""
+    titulos = ["Objeto, escopo e documentos", "Síntese dos resultados e condições de uso",
+               "Dados de entrada e premissas"]
+    if nivel == DETALHADO:
+        titulos.append("Memória por elemento")
+    return titulos + ["Conclusão condicionada e pendências", "Observações e referências"]
+
+
 def gerar_pdf(projeto, edificio, folha, memorias, caminho, nivel: str = RESUMIDO, agrupamento: str = POR_TIPO,
               secoes=None, avisos=()) -> None:
     """Grava o memorial em `caminho`. `folha`: o item «Memorial de cálculo» da lista de emissão (título, código e
-    revisões, já com a revisão desta emissão); `secoes`: as seções do detalhado (None = todas)."""
+    revisões, já com a revisão desta emissão); `secoes`: as seções do detalhado (None = todas).
+
+    P.9c (ordem do `PADRAO-MEMORIAL-PDF`, seção 6, só a parte de cálculo; a parte descritiva espera a D-267): capa;
+    sumário; objeto; síntese com a conclusão condicionada; dados de entrada e premissas do edifício, uma vez
+    (`aplicacoes.memorias.secoes_gerais`); no detalhado, a memória por elemento; conclusão e pendências para
+    liberação com a assinatura; observações e referências em folha nova."""
     from reportlab.lib.pagesizes import A4
     from reportlab.platypus import PageBreak, Paragraph, SimpleDocTemplate, Spacer
 
+    from estructo.aplicacoes import memorias as mm
     from estructo.desenho import carimbo as cb
     est = _estilos()
     dados = cb.dados_do_carimbo(projeto, edificio, folha)
@@ -148,59 +166,114 @@ def gerar_pdf(projeto, edificio, folha, memorias, caminho, nivel: str = RESUMIDO
     cabecalho = f"ESTRUTURAS | MEMORIAL DE CÁLCULO | {edificio.nome}".upper()
     rev = f"{folha.revisao:02d}" if folha.revisao >= 0 else "--"          # memorial por seleção: fora da lista
     rodape = f"{dados['codigo']} · Rev. {rev} · {folha.data_emissao or me.NAO_INFORMADO}"
+    titulos = _numeradas(nivel)
+    num = {t: f"{k + 1}. {t}" for k, t in enumerate(titulos)}
+    grupos_ = grupos(memorias, agrupamento, edificio)
+    rotulo, texto_conclusao, pendencias = mm.conclusao(memorias, avisos)
 
-    h: list = [Paragraph("ESTRUTURAS / MEMORIAL DE CÁLCULO", est["topo"]), Spacer(1, 30),
-               Paragraph(f"Memorial de cálculo<br/>{_e(edificio.nome)}", est["capa"]), Spacer(1, 12),
-               Paragraph(f"MEMORIAL DE CÁLCULO · REVISÃO {rev} · NÍVEL {nivel.upper()}", est["topo"]),
-               Spacer(1, 18),
-               _tabela(["Identificação", "Informação"],
-                       [["Obra", dados["obra"] or me.NAO_INFORMADO], ["Cliente", dados["cliente"] or me.NAO_INFORMADO],
-                        ["Local", dados["local"] or me.NAO_INFORMADO],
-                        ["Responsável técnico", dados["autores"] or me.NAO_INFORMADO],
-                        ["Documento", dados["codigo"]], ["Elementos", str(len(memorias))]],
-                       est, [largura * 0.35, largura * 0.65], esquerda=True),
-               Spacer(1, 14),
-               Paragraph("Natureza do documento: memória de cálculo dos elementos do edifício gerada pelo programa a "
-                         "partir do modelo; elemento sem verificação calculada aparece como NÃO VERIFICADO.",
-                         est["nota"]),
-               Spacer(1, 14),
-               _tabela(["Revisão", "Data", "Descrição"], [list(r) for r in dados["revisoes"]] or [["—", "—", "—"]],
-                       est, [largura * 0.15, largura * 0.2, largura * 0.65]),
-               PageBreak()]
-    h.append(Paragraph("1. Síntese das verificações", est["h1"]))
-    for nome, ms in grupos(memorias, agrupamento, edificio):
-        h.append(Paragraph(_e(nome), est["h2"]))
+    def h1(titulo):
+        return Paragraph(_e(num[titulo]), est["h1"])
+
+    def capa_e_sumario(paginas):
+        linhas = [[num[t], str(paginas.get(num[t], "—"))] for t in titulos]
+        return [Paragraph("ESTRUTURAS / MEMORIAL DE CÁLCULO", est["topo"]), Spacer(1, 30),
+                Paragraph(f"Memorial de cálculo<br/>{_e(edificio.nome)}", est["capa"]), Spacer(1, 12),
+                Paragraph(f"MEMORIAL DE CÁLCULO · REVISÃO {rev} · NÍVEL {nivel.upper()}", est["topo"]),
+                Spacer(1, 18),
+                _tabela(["Identificação", "Informação"],
+                        [["Obra", dados["obra"] or me.NAO_INFORMADO],
+                         ["Cliente", dados["cliente"] or me.NAO_INFORMADO],
+                         ["Local", dados["local"] or me.NAO_INFORMADO],
+                         ["Responsável técnico", dados["autores"] or me.NAO_INFORMADO],
+                         ["Documento", dados["codigo"]], ["Elementos", str(len(memorias))],
+                         ["Cálculo", "Estructo"]],
+                        est, [largura * 0.35, largura * 0.65], esquerda=True),
+                Spacer(1, 14),
+                Paragraph("Natureza do documento: memória de cálculo dos elementos do edifício gerada pelo programa "
+                          "a partir do modelo; elemento sem verificação calculada aparece como NÃO VERIFICADO.",
+                          est["nota"]),
+                Spacer(1, 14),
+                _tabela(["Revisão", "Data", "Descrição"],
+                        [list(r) for r in dados["revisoes"]] or [["—", "—", "—"]],
+                        est, [largura * 0.15, largura * 0.2, largura * 0.65]),
+                PageBreak(),
+                Paragraph("Sumário", est["h2"]),
+                _tabela(["Seção", "Folha"], linhas, est, [largura * 0.8, largura * 0.2], esquerda=True),
+                PageBreak()]
+
+    corpo: list = [h1("Objeto, escopo e documentos"),
+                   Paragraph(f"Memória de cálculo dos elementos detalhados do edifício {_e(edificio.nome)}: "
+                             f"{len(memorias)} elemento(s), agrupados {agrupamento.lower()}. O memorial junta, num "
+                             "documento só, a memória que cada motor do programa entrega; a parte descritiva do "
+                             "projeto fica para o modelo do escritório.", est["corpo"]),
+                   Paragraph("Formato provisório: a disposição deste documento segue o padrão editorial da família "
+                             "EstructoCalc até o modelo do escritório.", est["nota"]),
+                   h1("Síntese dos resultados e condições de uso")]
+    for nome, ms in grupos_:
+        corpo.append(Paragraph(_e(nome), est["h2"]))
         r = me.resumo(ms)
-        h += [_tabela(r.colunas, r.linhas, est), Spacer(1, 6)]
+        corpo += [_tabela(r.colunas, r.linhas, est), Spacer(1, 6)]
     if not memorias:
-        h.append(Paragraph("Nenhum elemento detalhado no edifício.", est["corpo"]))
-    h.append(Paragraph("2. Hipóteses e pendências", est["h1"]))
-    itens = [f"{m.elemento}: {x}" for m in memorias for x in (*m.hipoteses, *m.pendencias)] + list(avisos)
-    for x in itens or ["Nenhuma."]:
-        h.append(Paragraph(f"• {_e(x)}", est["corpo"]))
+        corpo.append(Paragraph("Nenhum elemento detalhado no edifício.", est["corpo"]))
+    corpo.append(Paragraph(f"<b>{rotulo}</b> {_e(texto_conclusao)}", est["corpo"]))
+    corpo.append(h1("Dados de entrada e premissas"))
+    k = titulos.index("Dados de entrada e premissas") + 1
+    for j, sec in enumerate(mm.secoes_gerais(projeto, edificio), 1):
+        corpo.append(Paragraph(f"{k}.{j} {_e(sec.titulo)}", est["h2"]))
+        for b in sec.blocos:
+            corpo += _bloco(b, est, largura)
     if nivel == DETALHADO:
-        h.append(Paragraph("3. Memória por elemento", est["h1"]))
+        corpo.append(h1("Memória por elemento"))
         escolhidas = set(secoes) if secoes is not None else None
-        for nome, ms in grupos(memorias, agrupamento, edificio):
+        for nome, ms in grupos_:
             for m in ms:
-                h.append(Paragraph(f"{_e(m.elemento)} — {m.situacao}", est["h2"]))
+                corpo.append(Paragraph(f"{_e(m.elemento)} — {m.situacao}", est["h2"]))
                 for sec in m.secoes:
                     if escolhidas is not None and sec.titulo not in escolhidas:
                         continue
-                    h.append(Paragraph(f"<b>{_e(sec.titulo)}</b>", est["corpo"]))
+                    corpo.append(Paragraph(f"<b>{_e(sec.titulo)}</b>", est["corpo"]))
                     for b in sec.blocos:
-                        h += _bloco(b, est, largura)
+                        corpo += _bloco(b, est, largura)
                 if (escolhidas is None or "Hipóteses e pendências" in escolhidas) and (m.hipoteses or m.pendencias):
-                    h.append(Paragraph("<b>Hipóteses e pendências</b>", est["corpo"]))
-                    h += [Paragraph(f"• {_e(x)}", est["corpo"]) for x in (*m.hipoteses, *m.pendencias)]
+                    corpo.append(Paragraph("<b>Hipóteses e pendências</b>", est["corpo"]))
+                    corpo += [Paragraph(f"• {_e(x)}", est["corpo"]) for x in (*m.hipoteses, *m.pendencias)]
+    corpo += [h1("Conclusão condicionada e pendências"),
+              Paragraph(f"<b>{rotulo}</b> {_e(texto_conclusao)}", est["corpo"]),
+              Paragraph("Pendências para liberação", est["h2"])]
+    corpo += [Paragraph(f"• {_e(x)}", est["corpo"]) for x in pendencias or ["Nenhuma."]]
+    autores = dados["autores"]
+    corpo += [Spacer(1, 40), _assinatura(autores, est, largura), PageBreak(),
+              h1("Observações e referências")]
+    corpo += [Paragraph(f"{_e(edificio.norma if n == 'NBR 6118' else n)}: {_e(a)}.", est["referencia"])
+              for n, a in mm.NORMAS_DO_MEMORIAL]
 
-    def montar(total):
-        doc = SimpleDocTemplate(str(caminho), pagesize=A4, leftMargin=e, rightMargin=d, topMargin=s, bottomMargin=i,
-                                title=f"Memorial de cálculo — {edificio.nome}", author="Estructo")
+    def montar(total, paginas):
+        from reportlab.platypus import SimpleDocTemplate as _Base
+
+        class Doc(_Base):
+            def afterFlowable(self, f):
+                if isinstance(f, Paragraph) and f.style.name == "h1":
+                    self.marcas[f.getPlainText()] = self.page
+        doc = Doc(str(caminho), pagesize=A4, leftMargin=e, rightMargin=d, topMargin=s, bottomMargin=i,
+                  title=f"Memorial de cálculo — {edificio.nome}", author="Estructo")
         doc.total_paginas = total
+        doc.marcas = {}
         pagina = _pagina(cabecalho, rodape)
         import copy
-        doc.build(copy.deepcopy(h), onFirstPage=pagina, onLaterPages=pagina)
-        return doc.page
-    total = montar("?")                      # duas passadas: a primeira conta as páginas para o «X / Y»
-    montar(total)
+        doc.build(capa_e_sumario(paginas) + copy.deepcopy(corpo), onFirstPage=pagina, onLaterPages=pagina)
+        return doc.page, doc.marcas
+    del SimpleDocTemplate
+    total, marcas = montar("?", {})         # duas passadas: a primeira conta as páginas e acha as seções
+    montar(total, marcas)
+
+
+def _assinatura(autores: str, est, largura):
+    """`PADRAO-MEMORIAL-PDF`, seção 8: linha de 90 mm e, centralizados, o responsável e o registro."""
+    from reportlab.platypus import Paragraph, Table, TableStyle
+    centro = est["celula"].clone("assinatura", fontSize=10, leading=13)
+    nome = (f"<b>{_e(autores)}</b>" if autores else "Responsável técnico: não informado")
+    t = Table([[Paragraph(nome, centro)], [Paragraph("Responsável técnico", centro)],
+               [Paragraph("Registro profissional: não informado", centro)]], colWidths=[90 * MM])
+    t.setStyle(TableStyle([("LINEABOVE", (0, 0), (-1, 0), 0.6, "#222222")]))
+    t.hAlign = "CENTER"
+    return t

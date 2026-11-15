@@ -762,6 +762,57 @@ def criar(nome: str):
             planta.mover_cursor(QPointF(alvo_px.x() + 4, alvo_px.y() + 3))
         janela.statusBar().clearMessage()
         return janela
+    if nome == "armaduras_3d_alavanca":          # P.4e3b: viga alavanca com as sapatas em 3D, a partir do editor
+        from estructo.aplicacoes import alavanca_desenho as ad
+        from estructo_ui.folha.editor_documento import JanelaDocumentoProjeto
+        from estructo_ui.janelas.alavanca import dados_iniciais, sapata2_inicial
+        d = dados_iniciais()
+        ed = JanelaDocumentoProjeto(ad.novo(d, sapata2_inicial(d)))
+        ed.show()
+        tela = ed.abrir_3d()
+        tela.resize(1400, 860)
+        tela._editor = ed
+        tela.vista.vista_padrao("iso")
+        tela.vista.enquadrar()
+        n1 = [o.id for o in ed.vista.doc.objetos if o.ferro is not None and o.ferro.marca == 1]
+        ed.vista.selecionar(n1[:1])
+        return tela
+    if nome == "armaduras_3d_sapata_malhas":     # D-382: quatro malhas com as regras adotadas (superior por dentro)
+        from estructo.aplicacoes import sapata as sap
+        from estructo.aplicacoes import sapata_desenho as sd
+        from estructo_ui.folha.editor_documento import JanelaDocumentoProjeto
+        d = sap.SapataDados(nome="S1", B=2.0, L=2.0, h=0.6, cobrimento=0.05, aco="50A",
+                            malhas={k: sap.Malha(10.0, 10, 0.2)
+                                    for k in ("inferior_x", "inferior_y", "superior_x", "superior_y")},
+                            pilares=[("P1", [(-0.2, -0.2), (0.2, -0.2), (0.2, 0.2), (-0.2, 0.2)])])
+        ed = JanelaDocumentoProjeto(sd.novo(d))
+        ed.show()
+        tela = ed.abrir_3d()
+        tela.resize(1400, 860)
+        tela._editor = ed
+        tela.vista.vista_padrao("iso")
+        tela.vista.enquadrar()
+        n3 = [o.id for o in ed.vista.doc.objetos if o.ferro is not None and o.ferro.marca == 3]
+        ed.vista.selecionar(n3[:1])
+        return tela
+    if nome == "armaduras_3d_sapata":            # P.4e3a: sapata em 3D pela aplicação, a partir do editor
+        from estructo.aplicacoes import sapata as sap
+        from estructo.aplicacoes import sapata_desenho as sd
+        from estructo_ui.folha.editor_documento import JanelaDocumentoProjeto
+        d = sap.SapataDados(nome="S1", B=2.0, L=3.0, h=0.6, cobrimento=0.05, aco="50A",
+                            malhas={"inferior_x": sap.Malha(12.5, 23, (3.00 - 0.10 - 0.0125) / 22),
+                                    "inferior_y": sap.Malha(12.5, 15, (2.00 - 0.10 - 0.0125) / 14)},
+                            pilares=[("P1", [(-0.2, -0.2), (0.2, -0.2), (0.2, 0.2), (-0.2, 0.2)])])
+        ed = JanelaDocumentoProjeto(sd.novo(d))
+        ed.show()
+        tela = ed.abrir_3d()
+        tela.resize(1400, 860)
+        tela._editor = ed
+        tela.vista.vista_padrao("iso")
+        tela.vista.enquadrar()
+        n2 = [o.id for o in ed.vista.doc.objetos if o.ferro is not None and o.ferro.marca == 2]
+        ed.vista.selecionar(n2[:1])
+        return tela
     if nome in ("armaduras_3d", "armaduras_3d_ir"):   # P.4e2: ferros em 3D com o menu de avisos de colisão
         from estructo.colisao import barra3d as b3
         from estructo.colisao import hospedeiro as hp

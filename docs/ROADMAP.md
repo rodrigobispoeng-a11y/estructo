@@ -1328,6 +1328,10 @@ Começa com esforços digitados. Dúvidas D-220 a D-239 e D-300 a D-319. Exemplo
     dispensa sai com pendência na Central até o U.11b (2 testes)
   - [ ] U.11a3 Vínculos das lâminas na tela do pilar (pausada: prioridade no cálculo, pedido de 15/11/2026)
 - [ ] U.11b Faixas da 15.9.3 (norma aplicada à mão no teste)
+  - [x] U.11b1 Divisão em faixas (ai = min(3h; 1,00 m), larguras iguais) e esforços Ni e Myid de cada faixa pela
+    distribuição linear da seção inteira (Figura 15.5 na lâmina isolada; seção composta pela hipótese da D-307)
+    (2 testes à mão: exemplo 25 do Kimura e uma U)
+  - [ ] U.11b2 Dimensionamento das faixas no modelo (αb ≤ 0,6 quando Myid < M1d,mín), no lugar da pendência do U.11a2
 - [ ] U.11c Modelo com malha (consistência com faixas desacopladas e com a casca elástica) e esforços transversais da 18.5 (D-225)
 - [ ] U.11d Pilar-parede discretizado no pórtico, combinado com a frente Análise (D-232)
   - [x] U.11d1 Contrato com a Análise: lâminas da seção retangular, em L e em U (`estructo/pilares/laminas.py`,
@@ -1372,6 +1376,8 @@ Começa com esforços digitados. Dúvidas D-220 a D-239 e D-300 a D-319. Exemplo
   arranjo que passa já respeita a 17.3.5.3.2 (7 testes)
 - [ ] U.13 Detalhamento pelas pranchas do escritório com o ferro inteligente da Fase P: longitudinais, emendas, arranques, mudanças de
   seção, estribos e grampos, 3D e DXF (casos de pilar da 11.4)
+  - Modelo do desenho: a prancha de armação de pilares (PDF e DXF) enviada pelo Eng. Rodrigo em 15/11/2026, na pasta
+    privada de referências (fora do repositório); camadas, cores e folha comuns vêm do Emitir. Entra depois do U.11b2.
 - [ ] U.14 Edição de armadura do pilar: arranjo na seção com verificação na hora, ferramentas de lâminas e faixas
 - [ ] U.15 Memorial do pilar com o método de cada número
 - [ ] U.16 [validação] Aceite do G10P: oráculos e edifícios de teste com pilares do TQS V22, tolerâncias aprovadas antes

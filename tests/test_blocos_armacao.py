@@ -171,17 +171,19 @@ def test_folgas_3d_faixa_com_reto_para_baixo():
 
 
 def test_folgas_3d_faixa_mais_grossa_que_a_malha():
-    """D-384 (4): com a faixa x em ∅12,5 (12,0 cm² na faixa de 36 cm, como `test_faixa_troca_a_bitola_quando_nao_cabe`)
-    e a malha x em ∅10, as folgas usam a maior bitola da direção x: ø = 1,25 e D = 5·1,25 = 6,25 (Tabela 9.1).
+    """D-384 (4): com a faixa x em ∅12,5 e a malha x em ∅10. Faixa de 36 cm com 8,0 cm², nos vãos da malha (item 5):
+    malha x com 7 barras em 125,74 → s_real = 124,74/6 = 20,79, m = ⌊36/20,79⌋ + 1 = 2 barras da malha; ∅10 → 11 barras: 13·1,0 + 12·2,28 = 40,4 > 36; ∅12,5 → ⌈8,0/1,2272⌉ = 7 barras:
+    9·1,25 + 8·2,28 = 29,5 ≤ 36: cabe (a 1ª versão deste teste usava 12,0 cm², que com a regra 5 vai a ∅16).
+    As folgas usam a maior bitola da direção x: ø = 1,25 e D = 5·1,25 = 6,25 (Tabela 9.1).
     À mão, B4 (c_ef = 4,63):
     - inferior y (de dentro): 135 − 2·(4,63 + 1,25 + 3,125) = 116,99 → ⌈4,68⌉ + 1 = 6;
     - superior y (de fora, depois da dobra da inferior x): 116,99 → ⌈5,85⌉ + 1 = 7;
     - perna da superior de cima ⌊60 − 4 − 5 − 1,25 − 1,0⌋ = ⌊48,75⌋ = 48; a de baixo 47;
     - reto da superior x: 125,74 − 2·(1,25 + 3,125 + 0,63) = 115,73 → 115 (C = 209); superior y: 125,74 − 2·(1,0 + 2,5
       + 0,63) = 117,48 → 117 (C = 213)."""
-    nec = ar.Necessidades(as_dist_x=1.0, as_dist_y=1.0, as_face=0.5, faixas=(ar.Faixa("x", 0.375, 12.0),))
+    nec = ar.Necessidades(as_dist_x=1.0, as_dist_y=1.0, as_face=0.5, faixas=(ar.Faixa("x", 0.375, 8.0),))
     fam = {p.familia: p for p in ar.armar(_b4(), nec, ar.Parametros(folgas_3d=True)).pecas}
-    assert (fam["faixa x"].bitola, fam["faixa x"].quantidade, fam["faixa x"].trechos) == (12.5, 10, (26, 125, 26))
+    assert (fam["faixa x"].bitola, fam["faixa x"].quantidade, fam["faixa x"].trechos) == (12.5, 7, (26, 125, 26))
     assert (fam["inferior x"].quantidade, fam["inferior y"].quantidade) == (7, 6)
     assert fam["superior y"].quantidade == 7
     assert fam["superior x"].trechos == (47, 115, 47) and fam["superior y"].trechos == (48, 117, 48)
@@ -193,4 +195,30 @@ def test_folgas_3d_folga_ah_no_canto_da_superior_x():
     ⌈4,96⌉ + 1 = 6 barras (sem a folga ah seriam 103,74 → 7; a regra 2 dá 120 − 2·6,835 = 106,33, mais larga)."""
     b = _b4(((-0.675, -0.60), (0.675, -0.60), (0.675, 0.60), (-0.675, 0.60)))
     fam = {p.familia: p for p in ar.armar(b, NEC, ar.Parametros(folgas_3d=True)).pecas}
+    assert fam["superior x"].quantidade == 6
+
+
+def test_folgas_3d_faixa_nos_vaos_da_malha():
+    """D-384 (5): faixa x de 12,0 cm² na largura 1,2·30 = 36 cm, malha x ∅10 com 7 barras (s_real = 20,79) → m = ⌊36/20,79⌋ + 1 = 2
+    barras da malha na faixa. ∅12,5 → 10 barras: 12·1,25 + 11·2,28 = 40,1 > 36; ∅16 (2,0106) → 6 barras: 8·1,6 + 7·2,28 = 28,8 ≤ 36.
+    Sem a opção, a faixa sozinha cabe em ∅12,5 (10·1,25 + 9·2,28 = 33,0). Com ø_dir_x = 16 e D = 8 (Tabela 9.1):
+    inferior y 135 − 2·(4,63 + 1,6 + 4,0) = 114,54 → 6; perna de cima ⌊60 − 4 − 5 − 1,6 − 1,0⌋ = 48, a de baixo 47;
+    reto da superior x 125,74 − 2·(1,6 + 4,0 + 0,63) = 113,28 → 113."""
+    nec = ar.Necessidades(as_dist_x=1.0, as_dist_y=1.0, as_face=0.5, faixas=(ar.Faixa("x", 0.375, 12.0),))
+    fam = {p.familia: p for p in ar.armar(_b4(), nec, ar.Parametros(folgas_3d=True)).pecas}
+    assert (fam["faixa x"].bitola, fam["faixa x"].quantidade) == (16.0, 6)
+    assert fam["inferior y"].quantidade == 6
+    assert fam["superior x"].trechos == (47, 113, 47) and fam["superior y"].trechos == (48, 117, 48)
+    padrao = {p.familia: p for p in ar.armar(_b4(), nec).pecas}
+    assert (padrao["faixa x"].bitola, padrao["faixa x"].quantidade) == (12.5, 10)
+
+
+def test_folgas_3d_superior_x_depois_da_dobra_da_superior_y():
+    """D-384 (2b): bloco 135 × 121,5. Superior y (ø6,3, D = 3,15) recuada pela regra 3: reto ⌊121,5 − 2·4,63 −
+    2·(1,0 + 2,5 + 0,63)⌋ = ⌊103,98⌋ = 103, pernas a (121,5 − 103)/2 = 9,25 da face. A superior x parte depois da dobra
+    dela: 9,25 + 0,63 + 1,575 = 11,455 → largura 121,5 − 22,91 = 98,59 → ⌈4,93⌉ + 1 = 6 barras. Pela 3b com ah
+    (4,63 + 1,0 + 2,5 + 2,28 = 10,41) seriam 100,68 → 7."""
+    b = _b4(((-0.675, -0.6075), (0.675, -0.6075), (0.675, 0.6075), (-0.675, 0.6075)))
+    fam = {p.familia: p for p in ar.armar(b, NEC, ar.Parametros(folgas_3d=True)).pecas}
+    assert fam["superior y"].trechos[1] == 103
     assert fam["superior x"].quantidade == 6

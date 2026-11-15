@@ -1,0 +1,364 @@
+"""U.13c: documento de desenho da armação do pilar, no modelo da prancha de pilares do escritório (enviada pelo
+Eng. Rodrigo em 15/11/2026, PDF e DXF guardados só na pasta privada do projeto, nunca no repositório). Sem Qt.
+
+Arranjo do modelo (uma coluna por pilar, os lances empilhados de baixo para cima):
+- título "Pn Lances i - j" no alto, à esquerda (4 mm de papel);
+- em cada lance, à esquerda, a SEÇÃO em 1:25 (contorno, estribo, barras cortadas, cotas das duas medidas e o texto
+  "n Nk ø φ" das longitudinais embaixo) e o ESTRIBO rebatido em 1:25 embaixo dela (ou ao lado, quando o lance é baixo),
+  com as medidas internas; no meio, a linha de cada nível com o nome (3 mm) e o pé-direito com setas (2,5 mm); à
+  direita, a ELEVAÇÃO em 1:50: as barras de cada lance em pé, do nível de baixo até o topo mais o traspasse (as de
+  lances vizinhos afastadas 2 mm de papel para a emenda aparecer), o arranque abaixo do primeiro nível, e as faixas
+  dos estribos ao lado (a do trecho do traspasse, adensada pela 9.5.2.4, separada da do resto do lance, com o estribo
+  dela rebatido embaixo do outro);
+- "1:25" embaixo das seções e "1:50" em pé embaixo da elevação; moldura em volta do pilar.
+
+O documento fica em 1:50 (a elevação); as seções e os estribos rebatidos são desenhados com as medidas multiplicadas
+por 2, para saírem em 1:25 no papel, com as cotas escritas pela medida real. Cada posição é um `Ferro` (a tabela geral da
+folha sai deles, como em todo documento da Fase P): as longitudinais e o arranque em pé na elevação, com o comprimento
+declarado pela armação (U.13a); os estribos com a faixa na elevação e o desenho no estribo rebatido (o resto do
+lance) e num segundo estribo rebatido embaixo dele, ou ao lado (o trecho do traspasse), com o comprimento declarado. Textos no formato do escritório
+(`ferro_desenho.FORMATO_ESCRITORIO`). Coordenadas em m: x da coluna do pilar (0 no canto esquerdo das seções), y na
+cota do edifício.
+
+Camadas: os nomes dos níveis dão a categoria do escritório na folha (`saida_folha.categoria_do_nivel`): Armaduras →
+FERRO, Barras cortadas → barras cortadas, Título → TITULOS, o resto em TEXTARM. Os nomes dos níveis do edifício vão em
+INDICACAO na prancha-modelo: a ligação fica com o Emitir.
+"""
+from __future__ import annotations
+
+import math
+
+from estructo.aplicacoes import sapata_desenho as sd
+from estructo.desenho import documento as dd
+from estructo.desenho import tipos_ferro as tf
+from estructo.desenho.ferro_desenho import FORMATO_ESCRITORIO, Ferro
+from estructo.desenho.ferros import texto_bitola
+
+N_FORMA, N_FERRO, N_COTA, N_TITULO = 216, 220, 221, 222
+N_BARRA_CORTE, N_NIVEL, N_VISTAS = 224, 227, 235
+NIVEIS = ((N_FORMA, "Forma"), (N_FERRO, "Armaduras"), (N_COTA, "Cotas"), (N_TITULO, "Título"),
+          (N_BARRA_CORTE, "Barras cortadas"), (N_NIVEL, "Níveis do edifício"), (N_VISTAS, "Textos e escalas"))
+ESCALA = 50
+K_SECAO = 2.0                          # 1:25 dentro do documento em 1:50
+TITULO_MM, NIVEL_MM, PE_DIREITO_MM, ESCALA_MM, TEXTO_MM = 4.0, 3.0, 2.5, 3.0, 2.0
+# posições na coluna, em mm de papel a partir do canto esquerdo das seções (prancha-modelo, D-311)
+X_NIVEL_MM = 66.8                      # setas do pé-direito e marca do nível
+X_BARRA_MM = 101.0                     # barras da elevação
+AFASTA_LANCE_MM = 2.0                  # barras de lances vizinhos, para a emenda aparecer
+X_FAIXA_MM = 106.0                     # faixas dos estribos
+MARGEM_MM = 8.0                        # moldura
+RAIO_BARRA_MM = 0.5                    # barra em corte (1 mm de diâmetro no papel)
+ACO_FERRO = {"CA-50": "50A", "CA-60": "60A"}
+
+
+class _Pilar:
+    def __init__(self, escala: int):
+        self.f = sd._Folha(escala)
+        self.mm = escala / 1000.0
+
+    def x(self, v_mm: float) -> float:
+        return v_mm * self.mm
+
+    # ------------------------------------------------------------------ seção e estribo (1:25)
+    def secao(self, la, posicao, x0: float, y0: float, cobrimento: float, nx: int, ny: int,
+              grampos: bool = False) -> tuple:
+        """Seção com o canto de baixo à esquerda em (x0, y0); devolve a caixa."""
+        f, k = self.f, K_SECAO
+        b, h = la.b * k, la.h * k
+        f.prim(N_FORMA, "Polilinha", [(x0, y0), (x0 + b, y0), (x0 + b, y0 + h), (x0, y0 + h)], fechada=True)
+        c = cobrimento * k
+        f.prim(N_FORMA, "Polilinha", [(x0 + c, y0 + c), (x0 + b - c, y0 + c), (x0 + b - c, y0 + h - c),
+                                      (x0 + c, y0 + h - c)], fechada=True)
+        d = (cobrimento + la.estribo_mm / 1000.0 + la.bitola_mm / 2000.0) * k
+        xs = [x0 + d + i * (b - 2 * d) / (nx - 1) for i in range(nx)]
+        ys = [y0 + d + j * (h - 2 * d) / (ny - 1) for j in range(ny)]
+        pontos = [(x, y) for y in (ys[0], ys[-1]) for x in xs] + [(x, y) for x in (xs[0], xs[-1]) for y in ys[1:-1]]
+        r = max(la.bitola_mm / 2000.0 * k, self.x(RAIO_BARRA_MM))
+        for p in pontos:
+            f.prim(N_BARRA_CORTE, "Círculo", [p], raio=r)
+        n_grampos = 0
+        if grampos:
+            # grampos (18.2.4): as barras sem a proteção do estribo, ligadas à da face oposta (só o traço, sem posição;
+            # o ferro é o grampo rebatido)
+            from types import SimpleNamespace as _B
+
+            from estructo.pilares.transversal import barras_sem_protecao
+            sem = barras_sem_protecao([_B(x=px / k, y=py / k) for px, py in pontos], phi_t_mm=la.estribo_mm)
+            xa, xb, ya, yb = x0 + c, x0 + b - c, y0 + c, y0 + h - c
+            for v in sorted({round(pontos[i][0], 9) for i in sem if xs[0] < pontos[i][0] < xs[-1]}):
+                f.prim(N_FERRO, "Linha", [(v, ya), (v, yb)])
+                n_grampos += 1
+            for v in sorted({round(pontos[i][1], 9) for i in sem if ys[0] < pontos[i][1] < ys[-1]}):
+                f.prim(N_FERRO, "Linha", [(xa, v), (xb, v)])
+                n_grampos += 1
+        f.cota((x0, y0 + h), (x0 + b, y0 + h), (0.0, 1.0), self.x(2.0), la.b)
+        f.cota((x0, y0), (x0, y0 + h), (-1.0, 0.0), self.x(2.0), la.h)
+        f.texto(N_COTA, f"{la.n_barras} N{posicao.numero} ø {texto_bitola(la.bitola_mm)}",
+                (x0, y0 - self.x(3.0)), alinhar="esquerda")
+        return f.caixa(f.objetos[-(len(pontos) + n_grampos + 5):])
+
+    def estribo(self, la, posicao, x0: float, y0: float, cobrimento: float, faixa, quantidade: int,
+                aco: str, cotas: bool = True) -> None:
+        """Estribo rebatido (ou dentro da seção, `cotas=False`) com o canto de baixo à esquerda em (x0, y0)."""
+        f, k = self.f, K_SECAO
+        larg, alt = la.b - 2 * cobrimento, la.h - 2 * cobrimento
+        barra = tf.estribo_retangular(larg, alt, la.estribo_mm, ACO_FERRO[aco], 135)
+        pontos = [(x0 + k * px, y0 + k * py) for px, py in barra.pontos]
+        f.objetos.append(dd.ObjetoDesenho(nivel=N_FERRO, ferro=Ferro(
+            pontos=pontos, bitola=la.estribo_mm, aco=ACO_FERRO[aco], uso="estribo", fechada=barra.fechada,
+            pino=barra.pino, marca=posicao.numero, quantidade=quantidade, tipo="estribo", ganchos_no_eixo=True,
+            pontas_gancho=[1, 1], comprimento_cm=posicao.comprimento_cm, faixa=faixa)))
+        if cotas:
+            f.texto(N_COTA, f"{larg * 100:g}", (x0 + k * larg / 2, y0 + k * alt + self.x(1.8)))
+            f.texto(N_COTA, f"{alt * 100:g}", (x0 - self.x(1.8), y0 + k * alt / 2), angulo=math.pi / 2)
+
+    def grampo(self, posicao, x0: float, y0: float, faixa, grupos: int, aco: str) -> None:
+        """Grampo rebatido em 1:25, deitado, de (x0, y0), ganchos para cima; `grupos` grampos por camada."""
+        k = K_SECAO
+        barra = tf.grampo(posicao.medidas_cm[0] / 100.0, posicao.bitola_mm, ACO_FERRO[aco], 135)
+        pontos = [(x0 + k * px, y0 + k * py) for px, py in barra.pontos]
+        self.f.objetos.append(dd.ObjetoDesenho(nivel=N_FERRO, ferro=Ferro(
+            pontos=pontos, bitola=posicao.bitola_mm, aco=ACO_FERRO[aco], uso="estribo", pino=barra.pino,
+            marca=posicao.numero, quantidade=grupos, grupos=grupos, tipo="grampo", ganchos_no_eixo=True,
+            pontas_gancho=[1, 1], comprimento_cm=posicao.comprimento_cm, faixa=faixa)))
+
+    def caixa_estribo(self, n_objetos: int) -> tuple:
+        """Caixa dos `n_objetos` últimos objetos (o estribo rebatido e as medidas dele) com a chamada que o ferro
+        ganha ao ser desenhado (`ferro_desenho.representacao`): no estribo alto ela vai em pé, do lado de fora."""
+        from estructo.desenho.ferro_desenho import representacao, texto_chamada
+        grupo = self.f.objetos[-n_objetos:]
+        x0, y0, x1, y1 = self.f.caixa(grupo)
+        for o in grupo:
+            if o.ferro is None:
+                continue
+            cham = texto_chamada(o.ferro, formato=FORMATO_ESCRITORIO)
+            for t in representacao(o.ferro, self.mm * 1000.0, formato=FORMATO_ESCRITORIO).textos:
+                if t.texto != cham:
+                    continue
+                w = len(t.texto) * sd.LARGURA_LETRA * t.altura_texto * self.mm
+                h = t.altura_texto * self.mm
+                c, sn = math.cos(t.angulo), math.sin(t.angulo)
+                px, py = t.pontos[0]
+                for u in (-w / 2, w / 2):
+                    for v in (0.0, h):
+                        qx, qy = px + c * u - sn * v, py + sn * u + c * v
+                        x0, y0, x1, y1 = min(x0, qx), min(y0, qy), max(x1, qx), max(y1, qy)
+        return x0, y0, x1, y1
+
+    def mover(self, n_objetos: int, dx: float, dy: float) -> None:
+        for o in self.f.objetos[-n_objetos:]:
+            if o.ferro is not None:
+                o.ferro.pontos = [(px + dx, py + dy) for px, py in o.ferro.pontos]
+            elif o.anotacao is not None:
+                o.anotacao.pontos = [(px + dx, py + dy) for px, py in o.anotacao.pontos]
+
+    # ------------------------------------------------------------------ níveis e elevação (1:50)
+    def nivel(self, nome: str, y: float, x1: float) -> None:
+        f, xn = self.f, self.x(X_NIVEL_MM)
+        f.prim(N_NIVEL, "Linha", [(xn - self.x(4.0), y), (x1, y)])
+        f.prim(N_NIVEL, "Polilinha", [(xn - self.x(1.0), y + self.x(3.0)), (xn, y), (xn + self.x(1.0), y + self.x(3.0))])
+        f.texto(N_NIVEL, nome, (xn - self.x(4.0), y + self.x(2.4)), altura_mm=NIVEL_MM, alinhar="direita")
+
+    def pe_direito(self, y0: float, y1: float, valor_cm: int) -> None:
+        f, xn, s = self.f, self.x(X_NIVEL_MM), self.x(1.0)
+        meio = (y0 + y1) / 2
+        vao = self.x(6.0)
+        for a, b in ((meio + vao, y1 - s), (meio - vao, y0 + s)):
+            f.prim(N_COTA, "Linha", [(xn, a), (xn, b)])
+            d = 1.0 if b > a else -1.0
+            f.prim(N_COTA, "Polilinha", [(xn - s, b - d * 3 * s), (xn, b), (xn + s, b - d * 3 * s)])
+        f.texto(N_COTA, str(valor_cm), (xn + self.x(1.3), meio), altura_mm=PE_DIREITO_MM, angulo=math.pi / 2)
+
+    def barra(self, x: float, y0: float, posicao, quantidade: int, aco: str, dobra=None) -> None:
+        """Barra em pé de `y0`; `dobra` = (cota do fim da dobra, altura e desvio do trecho inclinado, m): engarrafamento
+        (U.13e3b), o resto da barra segue deslocada do desvio."""
+        pontos = _com_dobra([(x, y0), (x, y0 + posicao.comprimento_cm / 100.0)], dobra)
+        self.f.objetos.append(dd.ObjetoDesenho(nivel=N_FERRO, ferro=Ferro(
+            pontos=pontos, bitola=posicao.bitola_mm, aco=ACO_FERRO[aco], marca=posicao.numero, quantidade=quantidade,
+            tipo="reto" if dobra is None else "generico", comprimento_cm=posicao.comprimento_cm)))
+
+    def arranque(self, x: float, cota_base: float, embutimento: float, posicao, quantidade: int, aco: str,
+                 gancho_cm: int, dobra=None) -> None:
+        """Arranque em pé: do fundo do embutimento (gancho de `gancho_cm` para a direita no pé) até o fim do traspasse
+        com o 2º lance; as medidas do gancho e do embutimento escritas ao lado, como na prancha."""
+        y0, g = cota_base - embutimento, gancho_cm / 100.0
+        y1 = y0 + (posicao.comprimento_cm - gancho_cm) / 100.0
+        self.f.objetos.append(dd.ObjetoDesenho(nivel=N_FERRO, ferro=Ferro(
+            pontos=[(x + g, y0)] + _com_dobra([(x, y0), (x, y1)], dobra), bitola=posicao.bitola_mm, aco=ACO_FERRO[aco],
+            marca=posicao.numero, quantidade=quantidade, comprimento_cm=posicao.comprimento_cm)))
+        self.f.texto(N_COTA, f"{gancho_cm}", (x + g / 2, y0 - self.x(2.5)))
+        self.f.texto(N_COTA, f"{round(embutimento * 100)}", (x - self.x(1.5), y0 + embutimento / 2),
+                     angulo=math.pi / 2)
+
+
+def _com_dobra(pontos, dobra):
+    """Trecho reto vertical `pontos` (2 pontos, de baixo para cima) com a dobra do engarrafamento: sobe até o início
+    do trecho inclinado, desvia `dx` até `y_fim` e segue o resto do comprimento deslocado. Como o inclinado é mais
+    comprido que a altura que vence, o topo desce o que a dobra consome (o comprimento de corte já conta isso)."""
+    if dobra is None:
+        return pontos
+    (x, y0), (_, y1) = pontos
+    y_fim, lv, dx = dobra
+    return [(x, y0), (x, y_fim - lv), (x + dx, y_fim), (x + dx, y1 - (math.hypot(lv, dx) - lv))]
+
+
+def _da_posicao(arm, tipo: str, nivel: str):
+    for p in arm.posicoes:
+        if p.tipo == tipo and nivel in p.lances:
+            return p, p.quantidades[p.lances.index(nivel)]
+    raise ValueError(f"sem posição {tipo} no lance {nivel}")
+
+
+def documento(nome: str, lances, arm, *, nivel_base: str, cobrimento: float, aco: str = "CA-50",
+              aco_estribo: str = "CA-60", embutimento_arranque: float | None = None, arranjos=None,
+              escala: int = ESCALA) -> dd.DocumentoDesenho:
+    """Documento "armadura_pilar" do pilar `nome` com os `lances` (`armacao.LanceArmacao`, de baixo para cima) e a
+    armação `arm` (`armacao.armar_pilar`). `arranjos`: [(nx, ny)] de cada lance (barras por face em x e em y, cantos
+    incluídos); None = 2 × 2 (só aceita 4 barras)."""
+    lances = list(lances)
+    if arranjos is None and all(la.arranjo is not None for la in lances):
+        arranjos = [la.arranjo for la in lances]
+    if arranjos is None:
+        if any(la.n_barras != 4 for la in lances):
+            raise ValueError("informe o arranjo (nx, ny) dos lances com mais de 4 barras")
+        arranjos = [(2, 2)] * len(lances)
+    for la, (nx, ny) in zip(lances, arranjos, strict=True):
+        if nx < 2 or ny < 2 or 2 * nx + 2 * (ny - 2) != la.n_barras:
+            raise ValueError(f"o arranjo ({nx}, {ny}) não dá as {la.n_barras} barras do lance {la.nivel}")
+    d = _Pilar(escala)
+    f, x = d.f, d.x
+    x_dir = x(X_BARRA_MM + 2 * AFASTA_LANCE_MM + MARGEM_MM + 2.0)
+    emendas = {e.nivel: e for e in arm.emendas}
+    engarrafa = {g.nivel: g for g in arm.engarrafamentos}
+    # níveis e pés-direitos
+    d.nivel(nivel_base, lances[0].cota_base, x_dir)
+    for la in lances:
+        d.nivel(la.nivel, la.cota_topo, x_dir)
+        d.pe_direito(la.cota_base, la.cota_topo, round(la.altura * 100))
+    # arranque: as barras do primeiro lance, do fundo do embutimento com o gancho de 20 cm no pé (D-311, prancha)
+    p_arr = next((p for p in arm.posicoes if p.tipo == "arranque"), None)
+    if embutimento_arranque is None:
+        embutimento_arranque = arm.embutimento_arranque
+    elif arm.embutimento_arranque is None or abs(embutimento_arranque - arm.embutimento_arranque) > 1e-9:
+        raise ValueError("o embutimento do desenho difere do da armação")
+    for i, (la, (nx, ny)) in enumerate(zip(lances, arranjos, strict=True)):
+        aco_t = la.aco_estribo or aco_estribo
+        # elevação: barras do lance (afastadas das do lance de baixo) e a faixa dos estribos
+        xb = x(X_BARRA_MM - (AFASTA_LANCE_MM if i % 2 == 0 else 0.0))
+        # engarrafamento (U.13e3b): a dobra no topo do lance, desviando para o lado das barras do lance de cima
+        eng = engarrafa.get(lances[i + 1].nivel) if i + 1 < len(lances) else None
+        dobra = None if eng is None else (la.cota_topo, eng.altura_cm / 100.0,
+                                          (1.0 if i % 2 == 0 else -1.0) * eng.desvio_cm / 100.0)
+        if i == 0 and p_arr is not None:
+            p_long, q_long = p_arr, p_arr.quantidades[0]
+            d.arranque(xb, la.cota_base, embutimento_arranque, p_arr, q_long, aco, arm.gancho_arranque_cm, dobra)
+            fim = la.cota_base - embutimento_arranque + (p_arr.comprimento_cm - arm.gancho_arranque_cm) / 100.0
+        else:
+            p_long, q_long = _da_posicao(arm, "longitudinal", la.nivel)
+            # seção que diminui (U.13e2a, D-312): as barras do lance descem como esperas no lance de baixo
+            e_pe = emendas.get(la.nivel)
+            pe = la.cota_base - (e_pe.descida_cm / 100.0 if e_pe is not None and e_pe.no_lance_de_baixo else 0.0)
+            d.barra(xb, pe, p_long, q_long, aco, dobra)
+            fim = pe + p_long.comprimento_cm / 100.0
+        p_est, q_est = _da_posicao(arm, "estribo", la.nivel)
+        xf = x(X_FAIXA_MM)
+        topo = la.cota_topo if i < len(lances) - 1 else fim
+        # seção (1:25) no alto do lance e o estribo rebatido embaixo, ou ao lado se o lance é baixo
+        k = K_SECAO
+        y_sec = la.cota_topo - x(8.0) - la.h * k
+        tem_grampo = any(p.tipo == "grampo" and la.nivel in p.lances for p in arm.posicoes)
+        caixa = d.secao(la, p_long, 0.0, y_sec, cobrimento, nx, ny, grampos=tem_grampo)
+        # uma faixa por lance, como na prancha (D-311): a quantidade inclui os estribos adensados do traspasse
+        # (9.5.2.4), escritos ao lado da faixa, no pé do lance
+        faixa = [(xf, la.cota_base), (xf, topo), la.s_estribo, q_est]
+        n0 = len(f.objetos)
+        d.estribo(la, p_est, 0.0, 0.0, cobrimento, faixa, q_est, aco_t)
+        # grampos (18.2.4, U.13e1): rebatidos embaixo do estribo, com a faixa 4 mm à direita da dele e "n×q" na
+        # chamada (n grampos em cada camada de estribo)
+        y_g = -x(9.0)
+        for p_g in (p for p in arm.posicoes if p.tipo == "grampo" and la.nivel in p.lances):
+            q_g = p_g.quantidades[p_g.lances.index(la.nivel)]
+            if q_g % q_est:
+                raise ValueError(f"grampos do lance {la.nivel} fora das camadas de estribo")
+            xg = x(X_FAIXA_MM + 4.0)
+            d.grampo(p_g, 0.0, y_g, [(xg, la.cota_base), (xg, topo), la.s_estribo, q_est], q_g // q_est, aco_t)
+            y_g -= x(9.0)
+        n_est = len(f.objetos) - n0
+        # o estribo rebatido embaixo da seção, com a chamada; se não cabe no lance, ao lado dela
+        ex0, ey0, _ex1, ey1 = d.caixa_estribo(n_est)
+        dy = caixa[1] - x(2.0) - ey1
+        if ey0 + dy >= la.cota_base + x(2.0):
+            d.mover(n_est, -ex0, dy)
+        else:
+            d.mover(n_est, caixa[2] + x(4.0) - ex0, caixa[3] - ey1)
+        e = emendas.get(la.nivel)
+        if e is not None:
+            if e.no_lance_de_baixo:          # no meio da sobreposição, no topo do lance de baixo
+                y_e = la.cota_base - (e.descida_cm - e.comprimento_cm / 2.0) / 100.0
+                g_e = any(p.tipo == "grampo" and lances[i - 1].nivel in p.lances for p in arm.posicoes)
+            else:
+                y_e, g_e = la.cota_base + e.comprimento_cm / 200.0, tem_grampo
+            f.texto(N_COTA, f"{e.estribos} c/{texto_bitola(e.s_emenda_cm)} no traspasse",
+                    (xf + x(6.0 if g_e else 2.0), y_e), alinhar="esquerda")
+        if eng is not None and eng.estribos_extra:   # estribos a mais na dobra (ACI 318-19, 10.7.4; U.13e3b)
+            f.texto(N_COTA, f"+{eng.estribos_extra} na dobra", (xf + x(6.0 if tem_grampo else 2.0),
+                                                                 la.cota_topo - eng.altura_cm / 100.0),
+                    alinhar="esquerda")
+    # escalas, título e moldura
+    y_min = min(f.caixa()[1], lances[0].cota_base - x(4.0))
+    f.texto(N_VISTAS, "1:25", (x(15.0), y_min - x(3.0)), altura_mm=ESCALA_MM)
+    f.texto(N_VISTAS, "1:50", (x(X_FAIXA_MM + 6.0), y_min + x(6.0)), altura_mm=ESCALA_MM, angulo=math.pi / 2)
+    cx = f.caixa()
+    n1, n2 = 1, len(lances)
+    f.texto(N_TITULO, f"{nome} Lances {n1} - {n2}", (x(4.0), cx[3] + x(6.0)), altura_mm=TITULO_MM,
+            alinhar="esquerda")
+    cx = f.caixa()
+    m = x(MARGEM_MM / 2)
+    f.prim(N_VISTAS, "Polilinha", [(cx[0] - m, cx[1] - m), (cx[2] + m, cx[1] - m), (cx[2] + m, cx[3] + m),
+                                   (cx[0] - m, cx[3] + m)], fechada=True)
+    doc = dd.DocumentoDesenho(tipo="armadura_pilar", nome=nome, escala=escala,
+                              niveis=[dd.NivelDesenho(n, t) for n, t in NIVEIS], objetos=f.objetos)
+    doc.aplicacao = {"tipo": "pilar", "formato": FORMATO_ESCRITORIO, "escala": escala,
+                     "objetos": [o.id for o in doc.objetos],
+                     "dados": dados_da_aplicacao(nome, lances, arm, arranjos, nivel_base=nivel_base,
+                                                 cobrimento=cobrimento, aco=aco, aco_estribo=aco_estribo,
+                                                 embutimento_arranque=embutimento_arranque)}
+    return doc
+
+
+# ---------------------------------------------------------------------------------------------- dados da aplicação
+def dados_da_aplicacao(nome: str, lances, arm, arranjos, *, nivel_base: str, cobrimento: float, aco: str,
+                       aco_estribo: str, embutimento_arranque: float | None) -> dict:
+    """P.4e3d: o que o documento guarda para refazer a armação fora do desenho (a colocação 3D, `colisao.colocacao`):
+    os lances, a armação e o arranjo de cada lance, em tipos simples (JSON)."""
+    from dataclasses import asdict
+    return {"nome": nome, "nivel_base": nivel_base, "cobrimento": cobrimento, "aco": aco, "aco_estribo": aco_estribo,
+            "embutimento_arranque": embutimento_arranque,
+            "arranjos": [list(a) for a in arranjos],
+            "lances": [{**asdict(la), "arranjo": list(la.arranjo) if la.arranjo is not None else None}
+                       for la in lances],
+            "armacao": {"posicoes": [{**asdict(p), "medidas_cm": list(p.medidas_cm)} for p in arm.posicoes],
+                        "traspasses_cm": [[phi, trac, v] for (phi, trac), v in arm.traspasses_cm.items()],
+                        "emendas": [asdict(e) for e in arm.emendas], "pendencias": list(arm.pendencias),
+                        "embutimento_arranque": arm.embutimento_arranque,
+                        "gancho_arranque_cm": arm.gancho_arranque_cm,
+                        # U.13e3b (frente Pilares): engarrafamento na seção que diminui, quando a armação o tiver
+                        "engarrafamentos": [asdict(e) for e in getattr(arm, "engarrafamentos", ())]}}
+
+
+def de_dados(dados: dict) -> dict:
+    """O inverso de `dados_da_aplicacao`: os lances (`LanceArmacao`) e a armação (`ArmacaoPilar`) de volta, com o resto
+    dos dados como estão."""
+    from estructo.pilares import armacao as ar
+    lances = [ar.LanceArmacao(**{**la, "arranjo": tuple(la["arranjo"]) if la["arranjo"] is not None else None})
+              for la in dados["lances"]]
+    a = dados["armacao"]
+    arm = ar.ArmacaoPilar(
+        tuple(ar.PosicaoPilar(**{**p, "medidas_cm": tuple(p["medidas_cm"]), "lances": list(p["lances"]),
+                                 "quantidades": list(p["quantidades"])}) for p in a["posicoes"]),
+        {(phi, trac): v for phi, trac, v in a["traspasses_cm"]},
+        tuple(ar.EmendaPilar(**e) for e in a["emendas"]), tuple(a["pendencias"]), a["embutimento_arranque"],
+        a["gancho_arranque_cm"],
+        **({"engarrafamentos": tuple(ar.Engarrafamento(**e) for e in a["engarrafamentos"])}
+           if a.get("engarrafamentos") else {}))
+    return {**dados, "lances": lances, "armacao": arm, "arranjos": [tuple(x) for x in dados["arranjos"]]}

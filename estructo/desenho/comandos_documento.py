@@ -101,7 +101,7 @@ def aplicar(doc: dd.DocumentoDesenho, dif: DiferencaDocumento) -> None:
         setattr(doc, campo, copy.deepcopy(depois))
 
 
-CAMPOS_DOCUMENTO = ("niveis", "nome", "escala", "aplicacao")     # escala e aplicação: P.6a3a
+CAMPOS_DOCUMENTO = ("niveis", "nome", "escala", "aplicacao", "multiplicador")     # escala e aplicação: P.6a3a; multiplicador: P.6g3
 
 
 def reverter(doc: dd.DocumentoDesenho, dif: DiferencaDocumento) -> None:

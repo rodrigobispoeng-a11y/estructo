@@ -119,17 +119,14 @@ def documentos(edificio, pavimento) -> tuple[list, list[str]]:
     """Os documentos de armação das escadas lisas do pavimento, com o multiplicador das repetições do pavimento (a
     prancha de escada do escritório escreve «(X14)» no pavimento tipo de 14 andares); as que estão fora do arranjo
     vão para os avisos."""
-    from estructo.aplicacoes import escada_desenho as ed
-    from estructo.aplicacoes.indicacoes import marcar_multiplicador
-    c = cobrimento_da_escada(edificio)
+    from estructo.aplicacoes import escada_aplicacao as ea
     docs, avisos = [], []
     for e in getattr(pavimento, "escadas", []):
         try:
-            doc = ed.documento(e, armar(e, c))
+            # P.6g3: pela aplicação, com os dados gravados no detalhe para a reconciliação; «6X» ao lado do nome (P.7q)
+            doc = ea.novo(ea.dados_da_escada(edificio, pavimento, e))
         except ForaDoArranjo as erro:
             avisos.append(str(erro))
             continue
-        doc.multiplicador = max(1, int(getattr(pavimento, "repeticoes", 1) or 1))
-        marcar_multiplicador(doc)              # «6X» ao lado do nome, como o «14X» da referência (P.7q)
         docs.append(doc)
     return docs, avisos

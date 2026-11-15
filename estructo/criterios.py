@@ -403,6 +403,12 @@ CATALOGO: tuple[DefinicaoCriterio, ...] = (
                       "Pilares: porcentagem admissível de área a mais para uniformizar a bitola entre lances (%)",
                       "Pilares: armadura longitudinal", 10.0, 0.0, 100.0, "adimensional",
                       "critério de detalhamento (D-228)", _TODOS, ("dimensionamento de pilares",)),
+    # U.13e3b (D-312): engarrafamento na seção que diminui; 0 = esperas sempre (padrão, CONSERVADOR)
+    DefinicaoCriterio("pilares_engarrafamento_inclinacao",
+                      "Pilares: engarrafamento na seção que diminui: inclinação máxima da dobra, horizontal/vertical "
+                      "(0 = sem engarrafamento, esperas)", "Pilares: armadura longitudinal", 0.0, 0.0, 1.0 / 6.0,
+                      "adimensional", "ACI 318-19 10.7.4 por analogia (D-312)", _TODOS,
+                      ("dimensionamento de pilares",)),
     # U.10c2: estribo do lance (φt ≥ 5 mm e ≤ bw/10 conferidos no motor; s arredondado para baixo no passo)
     DefinicaoCriterio("pilares_bitolas_estribos",
                       "Pilares: bitolas de estribo para a escolha do estribo do lance (mm)",
@@ -827,6 +833,7 @@ _ELEMENTOS = {
     "pilares_lance_superior_nao_excede": ("Pilares",),
     "pilares_selecao_bitolas_lances": ("Pilares",),
     "pilares_porcentagem_admissivel_lances": ("Pilares",),
+    "pilares_engarrafamento_inclinacao": ("Pilares",),
     "pilares_bitolas_estribos": ("Pilares",),
     "pilares_passo_espacamento_estribos": ("Pilares",),
     **{k: ("Fundações",) for k in ("blocos_espacamento_min_d", "blocos_folga_borda", "blocos_eficiencia_grupo",

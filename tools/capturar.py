@@ -762,6 +762,37 @@ def criar(nome: str):
             planta.mover_cursor(QPointF(alvo_px.x() + 4, alvo_px.y() + 3))
         janela.statusBar().clearMessage()
         return janela
+    if nome == "desenho_pilar":                  # U.13c: armação do pilar no modelo da prancha (3 lances e arranque)
+        from estructo.aplicacoes import pilar_desenho as pdz
+        from estructo.pilares import armacao as arp
+        from estructo_ui.folha.editor_documento import JanelaDocumentoProjeto
+        ls = [arp.LanceArmacao("TER", 0.0, 3.35, 0.30, 0.14, 4, 10.0, 5.0, 0.12),
+              arp.LanceArmacao("COB1", 3.35, 6.50, 0.30, 0.14, 4, 10.0, 5.0, 0.12),
+              arp.LanceArmacao("COB2", 6.50, 8.40, 0.30, 0.14, 4, 10.0, 5.0, 0.12)]
+        if os.environ.get("ESTRUCTO_CENA_PILAR") == "grampos":     # U.13e1: 30 × 60 com 2 × 4 barras e grampos
+            ls = [arp.LanceArmacao("TER", 0.0, 1.0, 0.30, 0.60, 8, 12.5, 5.0, 0.15, arranjo=(2, 4)),
+                  arp.LanceArmacao("COB", 1.0, 4.0, 0.30, 0.60, 8, 12.5, 5.0, 0.15, arranjo=(2, 4))]
+        if os.environ.get("ESTRUCTO_CENA_PILAR") == "reducao":     # U.13e2a: seção que diminui (esperas)
+            ls = [arp.LanceArmacao("TER", 0.0, 3.0, 0.30, 0.60, 4, 12.5, 5.0, 0.15),
+                  arp.LanceArmacao("COB", 3.0, 6.0, 0.25, 0.50, 4, 12.5, 5.0, 0.15)]
+        if os.environ.get("ESTRUCTO_CENA_PILAR") == "aumento":     # U.13e3a: seção que aumenta (emenda no pé)
+            ls = [arp.LanceArmacao("TER", 0.0, 3.0, 0.25, 0.50, 4, 12.5, 5.0, 0.15),
+                  arp.LanceArmacao("COB", 3.0, 6.0, 0.30, 0.60, 4, 12.5, 5.0, 0.15)]
+        inclinacao = 0.0
+        if os.environ.get("ESTRUCTO_CENA_PILAR") == "engarrafamento":   # U.13e3b: dobra em vez de esperas
+            ls = [arp.LanceArmacao("TER", 0.0, 3.0, 0.30, 0.60, 4, 16.0, 5.0, 0.12),
+                  arp.LanceArmacao("COB", 3.0, 6.0, 0.25, 0.55, 4, 16.0, 5.0, 0.12)]
+            inclinacao = 1.0 / 6.0
+        arm = arp.armar_pilar(ls, fck=25.0, cobrimento=0.025, prolongamento_topo=0.80, embutimento_arranque=0.35,
+                              engarrafamento_inclinacao=inclinacao)
+        ed = JanelaDocumentoProjeto(pdz.documento("P39", ls, arm, nivel_base="SUB", cobrimento=0.025,
+                                                  embutimento_arranque=0.35))
+        ed.resize(1000, 1300)
+        ed.show()
+        from PySide6.QtWidgets import QApplication as _App
+        _App.instance().processEvents()
+        ed.vista.enquadrar(0.03)
+        return ed
     if nome in ("armaduras_3d_bloco", "armaduras_3d_bloco_folgas"):   # P.4e3b3/P.4e3b4: bloco de 4 estacas em 3D pela aplicação, a partir do editor
         from estructo.aplicacoes import bloco_desenho as bdz
         from estructo.fundacoes.blocos import armacao as arb
@@ -783,6 +814,62 @@ def criar(nome: str):
         tela.vista.enquadrar()
         n1 = [o.id for o in ed.vista.doc.objetos if o.ferro is not None and o.ferro.marca == 1]
         ed.vista.selecionar(n1[:1])
+        return tela
+    if nome == "armaduras_3d_muro":               # P.4e3c: muro de arrimo (exemplo L-INT do MuroCalc) em 3D, do editor
+        import sys as _sys
+        _sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tests"))
+        from estructo.aplicacoes import muro_desenho as mdz
+        from estructo_ui.folha.editor_documento import JanelaDocumentoProjeto
+        from test_muro_p6c3 import _dados as _dados_muro
+        ed = JanelaDocumentoProjeto(mdz.documento(_dados_muro(pontos=[(0.0, 0.0), (3.0, 0.0)]), 0))
+        ed.show()
+        tela = ed.abrir_3d()
+        tela.resize(1400, 860)
+        tela._editor = ed
+        tela.vista.vista_padrao("iso")
+        tela.vista.enquadrar()
+        return tela
+    if nome == "armaduras_3d_pilar":              # P.4e3d: pilar P39 da prancha (3 lances, arranque) em 3D, do editor
+        import sys as _sys
+        _sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tests"))
+        from estructo_ui.folha.editor_documento import JanelaDocumentoProjeto
+        from test_pilar_desenho import _doc as _doc_pilar
+        from PySide6.QtWidgets import QApplication as _QApp
+        ed = JanelaDocumentoProjeto(_doc_pilar()[2])
+        ed.show()
+        tela = ed.abrir_3d()
+        tela.resize(1400, 860)
+        tela._editor = ed
+        _QApp.processEvents()
+        tela.vista.vista_padrao("iso")
+        tela.vista.enquadrar()
+        # pilar alto e fino: o enquadramento padrão (1,5 diagonal) corta o topo; a câmera recua mais 60 %
+        from dataclasses import replace as _rep
+        cam = tela.vista.cena.camera
+        pos = tuple(a + 1.6 * (p - a) for p, a in zip(cam.posicao, cam.alvo))
+        tela.vista.cena.camera = _rep(cam, posicao=pos)
+        tela.vista.cena.renderer.definir_camera(tela.vista.cena.camera)
+        tela.vista.desenhar()
+        return tela
+    if nome in ("armaduras_3d_pilar_emenda", "armaduras_3d_pilar_engarrafado"):   # P.4f: antes e depois, na emenda
+        import sys as _sys
+        _sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tests"))
+        from estructo.colisao import colocacao as _co
+        from estructo_ui.vista3d.armaduras import JanelaArmaduras3D
+        from test_pilar_desenho import _doc as _doc_pilar
+        c = _co.do_documento(_doc_pilar()[2])
+        tela = JanelaArmaduras3D(c.barras, c.hospedeiros, titulo="P39", contatos=c.contatos)
+        tela.resize(1400, 860)
+        tela.show()
+        tela.ir_para_colisao()
+        if nome.endswith("engarrafado"):
+            cam = tela.vista.cena.camera
+            pend = tela.sessao.pendentes()
+            tela.sessao.aceitar([k for k, (_i, p) in enumerate(pend) if p.codigo == "engarrafar"])
+            tela._carregar()
+            tela.vista.cena.camera = cam
+            tela.vista.renderer.definir_camera(cam)
+            tela.vista.desenhar()
         return tela
     if nome == "armaduras_3d_alavanca":          # P.4e3b: viga alavanca com as sapatas em 3D, a partir do editor
         from estructo.aplicacoes import alavanca_desenho as ad

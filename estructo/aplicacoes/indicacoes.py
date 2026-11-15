@@ -16,14 +16,15 @@ FOLGA_LETRAS = 2.0                # espaço entre o nome e o multiplicador, em a
 
 
 def marcar_multiplicador(doc: dd.DocumentoDesenho, vezes: int | None = None) -> bool:
-    """Põe «<n>X» à direita do texto do nome do detalhe (nível «Título», texto igual a `doc.nome`). Sem repetição
+    """Põe «<n>X» à direita do texto do nome do detalhe (nível «Título», texto igual a `doc.nome` ou começando por ele
+    e um espaço, como o «P1=P3 Lances 1 - 8» da prancha de pilares, P.7n2). Sem repetição
     (n ≤ 1) ou sem o nome no desenho, não faz nada. Devolve se marcou."""
     n = int(vezes if vezes is not None else getattr(doc, "multiplicador", 1) or 1)
     if n <= 1:
         return False
     titulo = {nv.numero for nv in doc.niveis if nv.nome.strip().lower() in ("título", "titulo")}
     nome = next((o for o in doc.objetos if o.nivel in titulo and o.anotacao is not None
-                 and o.anotacao.tipo == "Texto" and o.anotacao.texto == doc.nome), None)
+                 and o.anotacao.tipo == "Texto" and (o.anotacao.texto == doc.nome or o.anotacao.texto.startswith(doc.nome + " "))), None)
     if nome is None:
         return False
     a = nome.anotacao

@@ -17,6 +17,8 @@ DICAS = {
                         "Salva o desenho e exporta DXF.",
     "armaduras.muro": "Selecione um muro de arrimo na planta: o detalhamento abre no editor com o arranjo do cálculo "
                       "(Calcular muro) e avisa quando o muro ou o cálculo mudaram.",
+    "armaduras.escada": "Selecione uma escada na planta: o detalhamento do lance abre no editor com a armação de "
+                        "partida por arranjo, editável (bitolas, espaçamentos, negativa), e avisa quando a escada mudou.",
     "armaduras.alavanca": "Abre a aplicação de viga alavanca: sapata de divisa, viga e, se quiser, a sapata do P2 no "
                           "formulário, e o desenho no arranjo do SapataCalc (planta, cortes, croquis, tabela "
                           "consolidada) refeito a cada campo, com desfazer. Salva o desenho e exporta DXF.",

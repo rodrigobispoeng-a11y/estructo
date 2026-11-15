@@ -4155,9 +4155,14 @@ class JanelaPrincipal(QMainWindow):
         self._janela_sapata = janela
         if sapata is not None and armadura:              # P.6i3d5c: malha inferior do último cálculo
             r = self._calculos_sapata[sapata.id][1]
-            ruim = r.flexao_atende is False or any(not a.ok for a in armadura.values())
-            janela.setWindowTitle(f"Sapata {sapata.nome} (do modelo) — malha inferior "
-                                  f"{'do cálculo, flexão não atende' if ruim else 'dimensionada'}")
+            if r.motor is not None:                      # Q.9g4: associada pelo motor do SapataCalc
+                ruim = r.flexao_atende is False or bool(armadura.get("falhas"))
+                janela.setWindowTitle(f"Sapata {sapata.nome} (do modelo) — armaduras do SapataCalc"
+                                      f"{', flexão não atende' if ruim else ''}")
+            else:
+                ruim = r.flexao_atende is False or any(not a.ok for a in armadura.values())
+                janela.setWindowTitle(f"Sapata {sapata.nome} (do modelo) — malha inferior "
+                                      f"{'do cálculo, flexão não atende' if ruim else 'dimensionada'}")
             self.statusBar().showMessage(f"{sapata.nome}: forma e pilares do modelo; malha inferior do cálculo "
                                          "(Fundações › Calcular sapata)", 6000)
         elif sapata is not None:                         # revisão P.6i3c: o aviso fica no título, não só na barra

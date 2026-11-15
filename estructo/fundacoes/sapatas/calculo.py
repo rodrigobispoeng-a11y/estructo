@@ -21,7 +21,8 @@ from estructo.fundacoes.sapatas import flexao as fx
 from estructo.fundacoes.sapatas import puncao as pc
 
 PHI_PADRAO = 10.0      # mm
-ITENS_PUNCAO = ("Punção: contorno C", "Punção: contorno C′", "Punção conjunta (pilares próximos)")
+ITENS_PUNCAO = ("Punção: contorno C", "Punção: contorno C′", "Punção: contorno C″",
+                "Punção: busca do perímetro crítico a ≤ 2d (complementar EC2/fib)", "Punção conjunta (pilares próximos)")
 
 
 @dataclass(frozen=True)
@@ -89,7 +90,7 @@ def materiais(edificio, sapata) -> tuple[fx.Materiais, float]:
 def calcular_sapata(edificio, pavimento_id: str, sapata, combinacoes, gama_c: float, gama_reaterro: float,
                     phi_mm: float = PHI_PADRAO) -> ResultadoSapata:
     """`combinacoes`: `cargas.CombinacaoSapata` (esforços globais por pilar). `gama_c` e `gama_reaterro` (kN/m³) dos
-    critérios. Erro de geometria ou associada: `ResultadoSapata.erro`, sem exceção."""
+    critérios. Erro de geometria: `ResultadoSapata.erro`, sem exceção. Associada: pelo motor do SapataCalc (Q.9g4)."""
     if len(sapata.pilares) > 1:
         return _calcular_associada(edificio, pavimento_id, sapata, combinacoes, gama_c, gama_reaterro, phi_mm)
     try:

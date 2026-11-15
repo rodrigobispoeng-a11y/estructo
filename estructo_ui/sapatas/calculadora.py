@@ -238,7 +238,8 @@ class CalculadoraSapata(QWidget):
             self.erro.setText(f"⚠ {erro}")
             return None
         janela = JanelaSapata(doc, parent=self)
-        estado = "malha inferior do cálculo" if armadura else "armadura de partida, não dimensionada"
+        estado = ("armaduras do SapataCalc" if armadura and "malhas" in armadura else
+                  "malha inferior do cálculo" if armadura else "armadura de partida, não dimensionada")
         janela.setWindowTitle(f"Sapata {sapata.nome} (calculadora) — {estado}")
         janela.definir_origem_armadura(
             "Malha inferior calculada na calculadora de sapata — editar aqui muda só o desenho." if armadura

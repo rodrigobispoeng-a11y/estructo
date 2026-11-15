@@ -28,17 +28,25 @@ from estructo.fundacoes.sapatas.sapatacalc import project as pj
 from estructo.fundacoes.sapatas.sapatacalc import structure as st
 
 NATUREZA = {"ELU": "De cálculo", "característica": "Característica"}
+# verificações geotécnicas e de serviço do SapataCalc: no modelo o solo é o de `cargas.verificar_sapata`; todas as
+# demais (estruturais) entram no resultado, inclusive C″, geometria da trapezoidal e tração local no pilar
+GEOTECNICAS = ("Equilíbrio do contato", "Área comprimida", "Pressão de borda", "Distribuição das pressões", "Recalque",
+               "Rotação da base", "Distorção angular", "Capacidade de carga", "Contato", "Deslizamento", "Torção",
+               "Tombamento", "Subpressão", "Arrancamento")
 PHI_ESTRIBO = 8.0          # mm, o padrão do SapataCalc (`project.new_materials`)
 ESTADOS = {"Atende": True, "Não atende": False, "Não verificado": None}
 
 
 def _coluna(nome: str, secao, uc: float, vc: float) -> dict:
+    """Pilar no formato do SapataCalc com (x, y) no CENTROIDE da seção: o SapataCalc aplica N, H e M em (x, y)
+    (`analysis.transport`) e o Estructo refere os esforços ao centroide (`cargas.acoes_da_sapata`)."""
+    from estructo.geometria import poligonos as pg
     pts = [(round(x - uc, 9), round(y - vc, 9)) for x, y in secao]      # sem o ruído de 1e-15 das rotações
     xs, ys = [p[0] for p in pts], [p[1] for p in pts]
     x0, x1, y0, y1 = min(xs), max(xs), min(ys), max(ys)
     caixa = len(pts) == 4 and all(min(abs(x - x0), abs(x - x1)) < 1e-9 and min(abs(y - y0), abs(y - y1)) < 1e-9
                                   for x, y in pts)
-    xc, yc = (x0 + x1) / 2, (y0 + y1) / 2
+    xc, yc = pg.centroide(pts)
     xc, yc, bx, by = (round(v, 9) for v in (xc, yc, x1 - x0, y1 - y0))
     base = dict(id=nome, x=xc, y=yc, angle=0.0, width=bx, depth=by, diameter=max(bx, by))
     vertices = [[round(x - xc, 9), round(y - yc, 9)] for x, y in pts]
@@ -67,10 +75,12 @@ def projeto(edificio, pavimento_id: str, sapata, combinacoes, gama_c: float, gam
     if df is not None:
         footing["backfill_gamma"] = float(gama_reaterro)
     pilares, locais = sm.secoes_no_sistema_da_sapata(edificio, pavimento_id, sapata)
+    if len({p.nome for p in pilares}) != len(pilares):
+        raise ValueError(f"{sapata.nome}: pilares com o mesmo nome na sapata (o detalhe os identifica pelo nome)")
     nomes = {}
     colunas = []
     for p, secao in zip(pilares, locais):
-        nome = p.nome if p.nome not in nomes else p.id
+        nome = p.nome
         nomes[nome] = p.id
         colunas.append(_coluna(nome, secao, uc, vc))
     ids = {v: k for k, v in nomes.items()}
@@ -113,7 +123,7 @@ def calcular(edificio, pavimento_id: str, sapata, combinacoes, gama_c: float, ga
 
 
 def verificacoes_estruturais(analise: dict) -> list[tuple[str, str, str, bool | None, str, str]]:
-    """[(combinação, item, estado, atende, detalhe, fonte)] dos itens estruturais (`structure.ITENS_ESTRUTURAIS`) das
+    """[(combinação, item, estado, atende, detalhe, fonte)] de todos os itens não geotécnicos (`GEOTECNICAS`) das
     combinações de cálculo; «Não aplicável» fica de fora."""
     saida = []
     for r in analise.get("results") or []:
@@ -121,7 +131,7 @@ def verificacoes_estruturais(analise: dict) -> list[tuple[str, str, str, bool | 
             continue
         for c in r.get("checks") or []:
             item = c.get("verificacao", "")
-            if item not in st.ITENS_ESTRUTURAIS or c.get("estado") not in ESTADOS:
+            if item.startswith(GEOTECNICAS) or c.get("estado") not in ESTADOS:
                 continue
             saida.append((r.get("case"), item, c["estado"], ESTADOS[c["estado"]], c.get("detalhe", ""),
                           c.get("fonte", "")))
@@ -132,15 +142,18 @@ def verificacoes_estruturais(analise: dict) -> list[tuple[str, str, str, bool | 
 
 def envoltoria(projeto_: dict, analise: dict, nomes: dict) -> dict:
     """{"malhas": {chave: Malha}, "faixas": {nome do pilar: FaixaPilar}, "estribos": Estribos | None, "combinacoes":
-    {chave: combinação que governa}} pela regra do `armacao.envoltoria` do SapataCalc."""
+    {chave: combinação que governa}, "falhas": [texto], "avisos": [texto]} pela regra do `armacao.envoltoria` do
+    SapataCalc. Com alguma falha (malha ou faixa sem arranjo numa combinação, malha de estribos que não atende) o
+    detalhe é recusado, como no `armacao.motivo_sem_detalhamento` (`do_modelo.dados_da_sapata`)."""
     from estructo.aplicacoes import sapata as sp_ap
-    malhas, faixas, governa = {}, {}, {}
+    malhas, faixas, governa, falhas = {}, {}, {}, []
     for r in analise.get("results") or []:
         det = r.get("design")
         if not det:
             continue
         for chave, a in (det.get("armaduras") or {}).items():
             if not a.get("n"):
+                falhas.append(f"{chave} sem arranjo na combinação {r.get('case')}")
                 continue
             if chave not in malhas or (a.get("As") or 0) > (malhas[chave].get("As") or 0):
                 malhas[chave] = a
@@ -148,15 +161,24 @@ def envoltoria(projeto_: dict, analise: dict, nomes: dict) -> dict:
         trans = det.get("transversal") or "y"
         for f in det.get("faixas") or []:
             ar = f.get("arranjo")
-            if not ar or ar.get("na_malha") or not ar.get("n"):
-                continue
             pid = f.get("pilar")
+            if ar and ar.get("na_malha"):        # parcela da malha transversal única
+                continue
+            if not ar or not ar.get("n"):
+                falhas.append(f"faixa transversal sob {pid} sem arranjo na combinação {r.get('case')}")
+                continue
             if pid not in faixas or (ar.get("As") or 0) > (faixas[pid][0].get("As") or 0):
                 faixas[pid] = (ar, trans)
                 governa[f"faixa_{pid}"] = r.get("case")
 
     def _t(v):
         return None if v is None else tuple(float(x) for x in v)
+    avisos = []
+    trapezoidal = projeto_["footing"]["shape"] == "Trapezoidal"
+    for k in [k for k, a in malhas.items() if k.startswith("superior") and trapezoidal and not a.get("trecho")]:
+        avisos.append(f"{k}: armadura superior em sapata trapezoidal sem trecho na plataforma não detalhada (faces "
+                      "inclinadas; SapataCalc, armacao.detalhar); detalhe à parte")
+        del malhas[k]
     saida_m = {k: sp_ap.Malha(float(a["phi"]), int(a["n"]), float(a["s"]), _t(a.get("coordenadas")),
                               _t(a.get("trecho")), _t(a.get("vao"))) for k, a in malhas.items()}
     saida_f = {pid: sp_ap.FaixaPilar(eixo, float(a["phi"]), int(a["n"]), float(a["s"]))
@@ -176,4 +198,9 @@ def envoltoria(projeto_: dict, analise: dict, nomes: dict) -> dict:
         if m and m.get("pares"):
             estribos = sp_ap.Estribos(float(m["phi"]), float(m["s"]),
                                       tuple((x0, y0, x1, y1) for (x0, y0), (x1, y1), _h in m["pares"]))
-    return dict(malhas=saida_m, faixas=saida_f, estribos=estribos, combinacoes=governa)
+            if not m.get("ok", True):
+                falhas.append(f"malha de estribos NÃO atende a todas as exigências: {m.get('motivo')}")
+        elif m and not m.get("pares"):
+            falhas.append(f"malha de estribos não detalhada: {m.get('motivo') or 'sem ramos'}")
+    return dict(malhas=saida_m, faixas=saida_f, estribos=estribos, combinacoes=governa, falhas=falhas,
+                avisos=avisos)

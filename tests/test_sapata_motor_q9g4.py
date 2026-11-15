@@ -54,6 +54,7 @@ def test_equivale_ao_projeto_do_sapatacalc():
     for a in ref["actions"]:
         a["z"] = 0.6
     esperado = analyze(ref)
+    assert len(analise["results"]) == len(esperado["results"]) == 2
     for r, e in zip(analise["results"], esperado["results"]):
         assert r["case"] == e["case"]
         assert [(c["verificacao"], c["estado"]) for c in r["checks"]] == \
@@ -92,3 +93,53 @@ def test_envoltoria_vai_ao_detalhe():
     assert set(d.malhas) == set(r.motor["envoltoria"]["malhas"])
     assert "superior_x" in d.malhas and d.malhas["superior_x"].n == r.motor["envoltoria"]["malhas"]["superior_x"].n
     assert d.faixas == r.motor["envoltoria"]["faixas"]
+
+
+def test_pilar_poligonal_no_centroide():
+    """Pilar em L (0,8 × 0,6 com abas de 0,20): A = 0,16 + 0,08 = 0,24 m²; xc = (0,16·0,4 + 0,08·0,1)/0,24 = 0,30,
+    yc = (0,16·0,1 + 0,08·0,4)/0,24 = 0,20 (a caixa daria 0,40 e 0,30). O SapataCalc aplica os esforços em (x, y)."""
+    secao = [(0, 0), (0.8, 0), (0.8, 0.2), (0.2, 0.2), (0.2, 0.6), (0, 0.6)]
+    c = mt._coluna("P1", secao, 0.0, 0.0)
+    assert c["shape"] == "Poligonal" and (c["x"], c["y"]) == pytest.approx((0.30, 0.20))
+    assert [c["x"] + u for u, _v in c["vertices"]] == pytest.approx([x for x, _y in secao])
+    assert [c["y"] + v for _u, v in c["vertices"]] == pytest.approx([y for _x, y in secao])
+
+
+def test_sinais_dos_esforcos_iguais_aos_do_solo():
+    """A resultante que o SapataCalc monta (`analysis.resultant`) é a mesma do solo do Estructo
+    (`cargas.verificar_sapata`) com Hx, Hy, Mx, My e T nos dois pilares: as convenções de sinal e o z = h1 batem."""
+    from estructo.fundacoes.sapatas.sapatacalc.analysis import resultant
+    ed, fund, s = _associada((5.0, 9.0), (6.0, 1.5), 0.8)
+    comb = sc.CombinacaoSapata("ELU1", "ELU", {"P1": Esforcos(N=900.0, Vx=30.0, Vy=-20.0, Mx=40.0, My=-60.0, T=5.0),
+                                               "P2": Esforcos(N=700.0, Vx=-10.0, Vy=15.0, Mx=-25.0, My=80.0)}, 1.4)
+    p, _nomes = mt.projeto(ed, fund.id, s, [comb], 25.0, 18.0, 10.0)
+    f, peso = resultant(p, "ELU1")
+    (solo,) = sc.verificar_sapata(ed, fund.id, s, [comb], 25.0, 18.0)
+    r = solo.resultante
+    assert peso == pytest.approx(r.peso_proprio)
+    assert (f["N"], f["Hx"], f["Hy"], f["Mx"], f["My"]) == pytest.approx((r.N, r.Hx, r.Hy, r.Mx, r.My), abs=1e-9)
+
+
+def test_envoltoria_com_falha_recusa_o_detalhe():
+    from estructo.aplicacoes import do_modelo as dm
+    from estructo_ui.janelas.sapata import dados_iniciais
+    ed, fund, s = _associada((5.0, 9.0), (6.0, 1.5), 0.8)
+    env = {"malhas": {}, "faixas": {}, "estribos": None, "falhas": ["inferior_x sem arranjo na combinação ELU1"]}
+    with pytest.raises(ValueError, match="sem arranjo"):
+        dm.dados_da_sapata(ed, fund.id, s, dados_iniciais(), armadura=env)
+
+
+def test_janela_abre_a_associada_calculada(qtbot):
+    from estructo_ui.janela_principal import JanelaPrincipal
+    ed, fund, s = _associada((5.0, 9.0), (6.0, 1.5), 0.8)
+    elu = sc.CombinacaoSapata("ELU1", "ELU", {"P1": Esforcos(N=900.0), "P2": Esforcos(N=900.0)})
+    r = sk.calcular_sapata(ed, fund.id, s, [elu], 25.0, 18.0)
+    j = JanelaPrincipal()
+    qtbot.addWidget(j)
+    j._assinatura_sapata = lambda _s: "x"
+    j._fundacao_selecionada = lambda _lista: (ed, fund, s)
+    j._calculos_sapata = {s.id: ("x", r)}
+    assert j.armadura_calculada_da_sapata(s) is r.motor["envoltoria"]
+    assert j.abrir_sapata() is not False
+    assert "SapataCalc" in j._janela_sapata.windowTitle()
+    j._janela_sapata.close()

@@ -94,6 +94,8 @@ def dados_da_sapata(edificio, pavimento_id: str, sapata, base: sp_ap.SapataDados
     if armadura and "malhas" in armadura and not alinhar_com_viga:
         # Q.9g4: a envoltória do motor do SapataCalc (`fundacoes.sapatas.motor.envoltoria`, a associada) substitui
         # as malhas de partida, com as faixas sob os pilares e a malha de estribos do dimensionamento
+        if armadura.get("falhas"):
+            raise ValueError(f"{sapata.nome}: detalhe não gerado ({'; '.join(armadura['falhas'])})")
         malhas = dict(armadura["malhas"])
         faixas = dict(armadura.get("faixas") or {})
         estribos = armadura.get("estribos")

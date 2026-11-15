@@ -18,7 +18,9 @@ as notas dos detalhes fora da folha (`notas_dos_detalhes`): pedidos de 14/11/202
 """
 from __future__ import annotations
 
+import math
 import re
+from dataclasses import dataclass
 
 from estructo.desenho import folha as fl
 
@@ -191,6 +193,79 @@ def _bloco_da_vista(dxf, v, doc, k: int, tabelas=None, criterios=None) -> str:
     return nome
 
 
+@dataclass
+class Nuvem:
+    caixa: tuple            # mm de papel, já com a folga em volta do detalhe
+    numero: int             # a revisão (R01 → 1)
+    triangulo: tuple = ()   # (x, y) do canto de baixo à esquerda do triângulo da revisão
+
+
+FOLGA_NUVEM_MM, ARCO_NUVEM_MM, LADO_TRIANGULO_MM, TEXTO_TRIANGULO_MM = 4.0, 8.0, 8.0, 3.0
+
+
+def nuvens_da_revisao(edificio, folha, criterios=None) -> list[Nuvem]:
+    """P.7p: na revisão R01 em diante, uma nuvem em volta de cada detalhe cujo elemento mudou nela (o nome do documento,
+    ou um dos nomes de «B1=B3»). Só a revisão atual (hipótese D-351)."""
+    from estructo.modelo.pranchas import CriteriosPranchas
+    c = criterios or CriteriosPranchas()
+    revisoes = getattr(folha, "revisoes", [])
+    if not c.nuvem_revisao or not revisoes or revisoes[-1].numero < 1:
+        return []
+    r = revisoes[-1]
+    alterados = set(getattr(r, "elementos", []))
+    if not alterados:
+        return []
+    docs = {d.id: d for d in edificio.documentos}
+    m = fl.papel_da_folha(folha, c).moldura
+    saida = []
+    for v in fl.vistas_da_folha(edificio, folha.id):
+        doc = docs.get(v.documento_id)
+        if doc is None or not alterados & set(doc.nome.split("=")):
+            continue
+        cx = fl.caixa_no_papel(v, doc)
+        if cx is None:
+            continue
+        f = FOLGA_NUVEM_MM                       # a folga em volta, sem passar da moldura
+        caixa = (max(cx[0] - f, m[0] + 1.0), max(cx[1] - f, m[1] + 1.0), min(cx[2] + f, m[2] - 1.0),
+                 min(cx[3] + f, m[3] - 1.0))
+        # o triângulo centrado no canto de cima à esquerda da nuvem, como no TQS, sem sair da moldura
+        lado, alto = LADO_TRIANGULO_MM, LADO_TRIANGULO_MM * math.sqrt(3) / 2
+        tx = max(caixa[0] - lado / 2, m[0] + 0.5)
+        ty = min(caixa[3] - alto / 3, m[3] - 0.5 - alto)
+        saida.append(Nuvem(caixa, r.numero, (tx, ty)))
+    return saida
+    return saida
+
+
+def pontos_da_nuvem(caixa) -> list[tuple[float, float, float]]:
+    """(x, y, bulge) da polilinha fechada: arcos de ~8 mm em cada lado, no sentido anti-horário, para fora."""
+    x0, y0, x1, y1 = caixa
+    cantos = [(x0, y0), (x1, y0), (x1, y1), (x0, y1)]
+    saida = []
+    for (ax, ay), (bx, by) in zip(cantos, cantos[1:] + cantos[:1]):
+        n = max(1, round(math.hypot(bx - ax, by - ay) / ARCO_NUVEM_MM))
+        for k in range(n):
+            saida.append((ax + (bx - ax) * k / n, ay + (by - ay) * k / n, 0.5))
+    return saida
+
+
+def _desenhar_nuvens(msp, dxf, nuvens, c) -> None:
+    from ezdxf.enums import TextEntityAlignment
+    if not nuvens:
+        return
+    if c.camada_nuvem not in dxf.layers:
+        dxf.layers.add(c.camada_nuvem, color=c.cor_nuvem)
+    for n in nuvens:
+        msp.add_lwpolyline(pontos_da_nuvem(n.caixa), format="xyb", close=True, dxfattribs={"layer": c.camada_nuvem})
+        lado = LADO_TRIANGULO_MM
+        x0, base = n.triangulo
+        msp.add_lwpolyline([(x0, base), (x0 + lado, base), (x0 + lado / 2, base + lado * math.sqrt(3) / 2)],
+                           close=True, dxfattribs={"layer": c.camada_nuvem})
+        t = msp.add_text(str(n.numero), height=TEXTO_TRIANGULO_MM,
+                         dxfattribs={"layer": c.camada_nuvem, "style": ESTILO_ROMANS})
+        t.set_placement((x0 + lado / 2, base + lado * 0.3), align=TextEntityAlignment.MIDDLE_CENTER)
+
+
 def dxf_da_folha(projeto, edificio, folha, criterios=None, tabelas=None, escala: str | None = None):
     """O documento do ezdxf com a folha montada, em mm de papel. `escala`: o texto da escala no carimbo, quando a
     folha não tem vistas (a planta de fôrmas, «1:50»)."""
@@ -259,6 +334,7 @@ def dxf_da_folha(projeto, edificio, folha, criterios=None, tabelas=None, escala:
             from ezdxf import xclip
             x0, y0, x1, y1 = (c * 1000.0 for c in v.recorte)     # m do documento → unidades do bloco (mm)
             xclip.XClip(ins).set_block_clipping_path([(x0, y0), (x1, y0), (x1, y1), (x0, y1)])
+    _desenhar_nuvens(msp, dxf, nuvens_da_revisao(edificio, folha, c), c)        # P.7p
     if c.camadas_do_escritorio:
         _sem_camadas_vazias(dxf)
     return dxf

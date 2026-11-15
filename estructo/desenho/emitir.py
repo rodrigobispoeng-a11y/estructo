@@ -32,6 +32,7 @@ class ResultadoEmissao:
     arquivos: list = field(default_factory=list)        # caminhos gravados
     avisos: list = field(default_factory=list)
     emitidas: list = field(default_factory=list)        # ids das folhas que ganharam revisão
+    pasta: str = ""                                      # P.7p: onde os arquivos foram gravados
 
 
 def _limpo(texto: str) -> str:
@@ -52,9 +53,21 @@ def nome_do_arquivo(projeto, edificio, folha, formato: str, criterios=None) -> s
     return f"{_limpo(codigo)}_{_limpo(folha.titulo)}_{revisao}.{formato}"
 
 
+def pasta_da_emissao(pasta, data: str):
+    """P.7p: «Emissão aaaa-mm-dd» dentro de `pasta`; a segunda do mesmo dia, «… (2)», e assim por diante."""
+    from pathlib import Path
+    d, m, a = (data.split("/") + ["", "", ""])[:3]
+    base = f"Emissão {a}-{m}-{d}" if a and m and d else "Emissão"
+    alvo, n = Path(pasta) / base, 2
+    while alvo.exists():
+        alvo, n = Path(pasta) / f"{base} ({n})", n + 1
+    return alvo
+
+
 def emitir(projeto, edificio, folha_ids, pasta, data: str, formatos=FORMATOS, sem_revisao: bool = False,
-           criterios=None, gravar_planta=None) -> ResultadoEmissao:
-    """Grava os arquivos das folhas `folha_ids` em `pasta` e devolve a lista de folhas com as revisões novas."""
+           criterios=None, gravar_planta=None, subpasta: bool = False) -> ResultadoEmissao:
+    """Grava os arquivos das folhas `folha_ids` em `pasta` e devolve a lista de folhas com as revisões novas. Com
+    `subpasta` (P.7p), o pacote DXF + PDF vai para uma pasta própria da emissão (`pasta_da_emissao`)."""
     from pathlib import Path
 
     from estructo.desenho import saida_folha as sf
@@ -64,8 +77,9 @@ def emitir(projeto, edificio, folha_ids, pasta, data: str, formatos=FORMATOS, se
     if not formatos:
         resultado.avisos.append("Escolha ao menos um formato (DXF ou PDF).")
         return resultado
-    pasta = Path(pasta)
+    pasta = pasta_da_emissao(pasta, data) if subpasta else Path(pasta)
     pasta.mkdir(parents=True, exist_ok=True)
+    resultado.pasta = str(pasta)
     if sem_revisao:
         resultado.avisos.append(AVISO_SEM_REVISAO)
     for k, f in enumerate(folhas):

@@ -51,6 +51,8 @@ class RevisaoFolha:
     data: str = ""                 # dd/mm/aaaa
     descricao: str = ""
     emitida: bool = True           # False: gerada ao atualizar, ainda aguardando emissão
+    # P.7p: os elementos que mudaram nesta revisão (detalhamento ou fôrma), para a nuvem de revisão na folha
+    elementos: list = field(default_factory=list)
 
     @property
     def rotulo(self) -> str:
@@ -192,6 +194,15 @@ def registrar_alteracao(f: Folha, natureza: str, tipo: str, nome: str) -> bool:
     return True
 
 
+def elementos_alterados(alteracoes) -> list[str]:
+    """P.7p: os nomes dos elementos com detalhamento ou fôrma alterados, sem repetir, em ordem natural."""
+    nomes = []
+    for natureza, _tipo, nome in alteracoes:
+        if natureza in (DETALHAMENTO, FORMA) and nome and nome not in nomes:
+            nomes.append(nome)
+    return sorted(nomes, key=_chave_natural)
+
+
 def _pendente(f: Folha) -> RevisaoFolha | None:
     return f.revisoes[-1] if f.revisoes and not f.revisoes[-1].emitida else None
 
@@ -202,7 +213,8 @@ def atualizar_detalhamento(f: Folha, data: str, descricao: str = "") -> RevisaoF
     if f.status != ATUALIZAR:
         raise ValueError(f"a folha {f.titulo} não está para atualizar")
     f.revisao += 1
-    r = RevisaoFolha(f.revisao, data, descricao.strip() or descricao_das_alteracoes(f.alteracoes) or "Revisão", False)
+    r = RevisaoFolha(f.revisao, data, descricao.strip() or descricao_das_alteracoes(f.alteracoes) or "Revisão", False,
+                     elementos_alterados(f.alteracoes))
     f.revisoes.append(r)
     f.alteracoes = []
     f.status = AGUARDANDO
@@ -217,7 +229,7 @@ def emitir(f: Folha, data: str, descricao: str = "") -> None:
         f.revisao += 1
         texto = descricao.strip() or (PRIMEIRA_EMISSAO if f.revisao == 0
                                       else descricao_das_alteracoes(f.alteracoes) or "Revisão")
-        r = RevisaoFolha(f.revisao, data, texto)
+        r = RevisaoFolha(f.revisao, data, texto, elementos=elementos_alterados(f.alteracoes))
         f.revisoes.append(r)
     r.emitida, r.data = True, data
     f.alteracoes = []

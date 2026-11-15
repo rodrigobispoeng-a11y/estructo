@@ -963,6 +963,10 @@ dos apps da família como referência de aceite. Só DXF até o ADR da bibliotec
       pavimento (ou, na folha do edifício, o elemento: «PILAR») na primeira linha e o título na segunda; título
       sugerido pelo conteúdo («Det. armadura das vigas», «Det. armadura pilares», «Det. arm. sapatas» da 004); armação sem a
       escala no assunto; tabela geral e folha em ordem crescente (V1, V2, V10). Os detalhes de viga vêm da frente de vigas
+    - [x] P.7p Fluxo completo de emissão: lote pela lista («Marcar todas», «Só as pendentes»), revisão com os
+      elementos alterados (`RevisaoFolha.elementos`), nuvem de revisão com o triângulo do número em volta dos detalhes
+      alterados na R01 em diante (camada NUVEM, cor 1; D-351) e cada emissão numa pasta própria «Emissão aaaa-mm-dd»
+      (critério `pasta_por_emissao`)
     - [x] P.7n3 Prancha de fôrmas do edifício-modelo no mesmo padrão (folha, carimbo, camadas e cores do escritório):
       uma folha «Planta de fôrmas» A1 por pavimento com laje ou viga (Térreo, Tipo, Cobertura, Reservatório), salva e
       aguardando emissão, com o título da planta embaixo (`tools/exemplo_3d.montar_formas`)

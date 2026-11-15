@@ -40,7 +40,9 @@ PEDIDOS = {"formato", "largura_selo", "altura_selo", "margem_esquerda", "margem_
            "camada_hachura_pilar", "camada_titulos", "cor_titulos",
            # P.7m5: carimbo do escritório (referências 004 e 006)
            "modelo_carimbo", "escritorio_nome", "escritorio_endereco", "escritorio_contato", "desenhista",
-           "observacoes_armacao", "camada_faixa", "cor_faixa", "cor_faixa_pdf"}
+           "observacoes_armacao", "camada_faixa", "cor_faixa", "cor_faixa_pdf",
+           # P.7p: emissão (nuvem de revisão e pasta por emissão)
+           "nuvem_revisao", "camada_nuvem", "cor_nuvem", "pasta_por_emissao"}
 
 
 def test_todos_os_itens_do_doc05():

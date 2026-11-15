@@ -150,7 +150,13 @@ def cobrimentos(barras, hospedeiros, erro_corda: float = b3.ERRO_CORDA) -> list[
     saida = []
     for b in barras:
         extra = (b.diametro(True) - b.bitola) / 2000.0
-        menor: dict = {}                                     # id do hospedeiro → (cobrimento nominal, a, z)
+        menor: dict = {}                     # id do hospedeiro → (cobrimento nominal, ponto, sentido)
+        envm: dict = {}                      # o mesmo com o diâmetro envolvente (as nervuras só na lateral)
+        # P.4e3: a ponta da barra aberta é plana (corte da barra), não a calota da cápsula: perto dela, o cilindro de
+        # eixo u chega à face de normal n a d − r·√(1 − (u·n)²) (d − r na lateral, d na face do topo da barra)
+        pontas = () if b.fechada else (tuple(map(float, b.pontos[0])), tuple(map(float, b.pontos[-1])))
+        trechos = b3.curva(b)
+        exato: dict = {}                                     # (trecho, face) → cobrimento exato da dobra ou None
         for c in b3.capsulas(b, erro_corda, envolvente=False):
             for h in hospedeiros:
                 for t0, t1 in h.intervalos_dentro(c.a, c.b):
@@ -162,27 +168,67 @@ def cobrimentos(barras, hospedeiros, erro_corda: float = b3.ERRO_CORDA) -> list[
                     for f, borda, cx in todas:
                         if any(cx[k] > hi[k] or cx[k + 3] < lo[k] for k in range(3)):
                             continue
+                        t = trechos[c.trecho]
+                        fator = 1.0                  # parte do raio que conta para a face (1 na lateral)
+                        if isinstance(t, b3.Arco):
+                            chave = (c.trecho, id(f))
+                            if chave not in exato:
+                                exato[chave] = _cobrimento_do_arco(t, f, b.bitola / 2000.0)
+                            if exato[chave] is not None:
+                                cob, ps = exato[chave]
+                                _guardar(menor, envm, h.id, cob, cob - extra, ps, tuple(-x for x in f.normal))
+                                continue
                         d, pf, ps = f.mais_proximo(a, z, borda)
                         if pf is None:
                             continue
-                        cob = d - c.raio
-                        if h.id not in menor or cob < menor[h.id][0]:
-                            sentido = _sentido(pf, ps) if d > 1e-9 else tuple(-x for x in f.normal)
-                            menor[h.id] = (cob, ps, sentido)
+                        if any(math.dist(ps, q) <= 1e-9 for q in pontas):
+                            u = _eixo(c)
+                            un = abs(sum(u[k] * f.normal[k] for k in range(3)))
+                            fator = math.sqrt(max(0.0, 1.0 - un * un))
+                        cob = d - c.raio * fator
+                        sentido = _sentido(pf, ps) if d > 1e-9 else tuple(-x for x in f.normal)
+                        _guardar(menor, envm, h.id, cob, cob - extra * fator, ps, sentido)
         for h in hospedeiros:
             if h.id not in menor:
                 continue
             cob, ponto, sentido = menor[h.id]
             if cob < h.cobrimento - TOL:
                 sev, valor, nota = "grave", cob, "."
-            elif cob - extra < h.cobrimento - TOL:
-                sev, valor, nota = "leve", cob - extra, " (com o diâmetro envolvente)."
+            elif envm[h.id][0] < h.cobrimento - TOL:
+                (valor, ponto, sentido), sev, nota = envm[h.id], "leve", " (com o diâmetro envolvente)."
             else:
                 continue
             saida.append(Ocorrencia("C3", sev, (b.id, h.id), ponto, valor, h.cobrimento,
                                     f"{b.id} em {h.id}: cobrimento {valor * 1000:.1f} mm < "
                                     f"{h.cobrimento * 1000:.0f} mm{nota}", b.id, sentido))
     return saida
+
+
+def _guardar(menor: dict, envm: dict, chave, cob: float, cob_env: float, ponto, sentido) -> None:
+    if chave not in menor or cob < menor[chave][0]:
+        menor[chave] = (cob, ponto, sentido)
+    if chave not in envm or cob_env < envm[chave][0]:
+        envm[chave] = (cob_env, ponto, sentido)
+
+
+def _cobrimento_do_arco(arco: b3.Arco, f, raio: float):
+    """(cobrimento exato, ponto) da dobra à face, sem a flecha das cordas: no plano da face, a distância da dobra
+    p(φ) = C + R(cos φ·e1 + sen φ·e2), φ ∈ [0; θ], é −(n·(p − O)); o máximo de A cos φ + B sen φ (A = R n·e1,
+    B = R n·e2) fica em φ* = atan2(B, A), se cair no arco, senão numa ponta. Vale quando o pé do ponto mais perto cai
+    na região externa da face e o arco está do lado de dentro; senão None (fica a cadeia de cordas)."""
+    n = f.normal
+    A = arco.raio * sum(n[k] * arco.e1[k] for k in range(3))
+    B = arco.raio * sum(n[k] * arco.e2[k] for k in range(3))
+    candidatos = [0.0, arco.angulo]
+    fi = math.atan2(B, A) % (2 * math.pi)
+    if fi <= arco.angulo:
+        candidatos.append(fi)
+    fi = max(candidatos, key=lambda x: A * math.cos(x) + B * math.sin(x))
+    p = arco.ponto(fi)
+    h = sum(n[k] * (p[k] - f.origem[k]) for k in range(3))
+    if h > 0 or not f.em_r(f.para_2d(p)):
+        return None
+    return -h - raio, p
 
 
 def espacamento_minimo(bitola_mm: float, vertical: bool, dmax_mm: float = DMAX_PADRAO) -> float:

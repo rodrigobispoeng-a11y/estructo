@@ -762,6 +762,24 @@ def criar(nome: str):
             planta.mover_cursor(QPointF(alvo_px.x() + 4, alvo_px.y() + 3))
         janela.statusBar().clearMessage()
         return janela
+    if nome == "armaduras_3d_sapata":            # P.4e3a: sapata em 3D pela aplicação, a partir do editor
+        from estructo.aplicacoes import sapata as sap
+        from estructo.aplicacoes import sapata_desenho as sd
+        from estructo_ui.folha.editor_documento import JanelaDocumentoProjeto
+        d = sap.SapataDados(nome="S1", B=2.0, L=3.0, h=0.6, cobrimento=0.05, aco="50A",
+                            malhas={"inferior_x": sap.Malha(12.5, 23, (3.00 - 0.10 - 0.0125) / 22),
+                                    "inferior_y": sap.Malha(12.5, 15, (2.00 - 0.10 - 0.0125) / 14)},
+                            pilares=[("P1", [(-0.2, -0.2), (0.2, -0.2), (0.2, 0.2), (-0.2, 0.2)])])
+        ed = JanelaDocumentoProjeto(sd.novo(d))
+        ed.show()
+        tela = ed.abrir_3d()
+        tela.resize(1400, 860)
+        tela._editor = ed
+        tela.vista.vista_padrao("iso")
+        tela.vista.enquadrar()
+        n2 = [o.id for o in ed.vista.doc.objetos if o.ferro is not None and o.ferro.marca == 2]
+        ed.vista.selecionar(n2[:1])
+        return tela
     if nome in ("armaduras_3d", "armaduras_3d_ir"):   # P.4e2: ferros em 3D com o menu de avisos de colisão
         from estructo.colisao import barra3d as b3
         from estructo.colisao import hospedeiro as hp

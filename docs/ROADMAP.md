@@ -701,6 +701,13 @@ dos apps da família como referência de aceite. Só DXF até o ADR da bibliotec
       laje, sapata, bloco, muro) no seu plano, com a repetição pela faixa, e o hospedeiro do elemento; abrir os ferros
       em 3D do elemento a partir da árvore e da planta; ainda do 12.4/12.5: antes/depois da proposta em 2D e 3D,
       filtro por pavimento, marcador do aviso na vista 2D e contagem por elemento no inspector
+      - [x] P.4e3a Sapata (`colisao/colocacao.py`): as barras de cada posição no lugar real, com as camadas, as
+        pernas e os estribos, o concreto e a malha amarrada como contato esperado; ligação ao 2D pela marca; a proposta
+        de um desenho de aplicação é recusada (corrige-se nos dados, D-153). Cobrimento exato na ponta plana e na
+        dobra (D-382)
+      - [ ] P.4e3b Bloco sobre estacas e alavanca
+      - [ ] P.4e3c Muro de arrimo (fuste, base e dente, por trecho)
+      - [ ] P.4e3d Viga e pilar (elevação e seções) e laje (planta), quando os detalhes deles vierem da aplicação
   - [ ] P.4f Engarrafamento proposto nas emendas e na mudança de seção de pilares e nas emendas e nós de vigas
   - [ ] P.4g [validação] CT-20 e CT-22 com colisões plantadas e versão limpa: AGUARDA VALIDAÇÃO do G03A
 - [x] P.5 DXF: exportação por níveis (F.5) com a identidade do ferro em XDATA e reabertura com os ferros; DXF de fora

@@ -913,7 +913,7 @@ dos apps da família como referência de aceite. Só DXF até o ADR da bibliotec
       seguinte só se os critérios permitem reduzir (`permitir_reducao_escala`), senão avisa; hachura de desnível cinza
       (`saida_folha.exportar_pdf_planta`)
   - [ ] P.7h [validação] Prancha de sapatas e vigas alavanca montada e emitida, conferida pelo Eng. Rodrigo
-  - [ ] P.7m Pranchas no formato do escritório (pedidos do Eng. Rodrigo de 15/11/2026 01h34–01h42 Cuiabá, referências em
+  - [x] P.7m Pranchas no formato do escritório (pedidos do Eng. Rodrigo de 15/11/2026 01h34–01h42 Cuiabá, referências em
     privado/REF-PRANCHAS)
     - [x] P.7m1 Detalhes em linhas alinhadas pelo topo, em ordem crescente da esquerda para a direita e de cima para
       baixo; na armação, notas de 60 mm acima do carimbo e sem detalhes típicos (D-346)
@@ -923,7 +923,7 @@ dos apps da família como referência de aceite. Só DXF até o ADR da bibliotec
     - [x] P.7m4 PDF com as cores da referência (preto, ferro azul, pilar #EBF2F2, faixa do carimbo cinza; vale para
       sapatas e blocos, referências 005 e 006)
     - [x] P.7m5 Folha e carimbo no formato da referência (observações, revisões, campos do carimbo; D-349)
-    - [ ] P.7m6 Edifício-modelo atualizado com as pranchas e os detalhamentos (pedido de 15/11 06h04 UTC)
+    - [x] P.7m6 Edifício-modelo atualizado com as pranchas e os detalhamentos (pedido de 15/11 06h04 UTC)
 - [ ] P.8 Central de critérios ampliada (regra geral do Eng. Rodrigo de 13/11/2026, PLANEJAMENTO 7.2 [v0.17]): tudo o
   que tem mais de uma configuração possível é critério, editável na Central e gravado nos arquivos de critérios.
   Feito antes do P.6c4, para os itens seguintes já nascerem com os seus valores no catálogo

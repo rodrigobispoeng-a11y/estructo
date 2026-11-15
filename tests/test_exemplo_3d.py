@@ -50,3 +50,17 @@ def test_exemplo_traz_os_recursos_recentes():
     assert {s.tipo for s in fund.sapatas} == {"Isolada", "Divisa", "Associada"}
     assert fund.vigas_alavanca and fund.blocos and fund.muros and tipo.escadas
     assert any(l.nervura and l.nervura.vazios for l in tipo.lajes)
+
+
+def test_exemplo_completo_traz_as_pranchas_de_fundacoes(tmp_path):
+    """Pedido de 15/11/2026 06h04 UTC (P.7m6): o edifício-modelo leva os detalhamentos das fundações e as folhas de
+    armação montadas, aguardando emissão. A VA1 leva S1 e S2; as outras sapatas (S3 a S8) têm detalhe próprio."""
+    from estructo.modelo import emissao as em
+    destino = tmp_path / ("exemplo" + arquivo.EXTENSAO)
+    assert main(["", str(destino)]) == 0
+    e = arquivo.abrir(destino).edificios[0]
+    assert sorted(d.nome for d in e.documentos) == ["S3", "S4", "S5", "S6", "S7", "S8", "VA1"]
+    folhas = [f for f in e.folhas if f.conteudo == "Armação de fundações"]
+    assert folhas and all(f.status == em.AGUARDANDO for f in folhas)
+    nas_folhas = {v.documento_id for v in e.vistas_folha}
+    assert {d.id for d in e.documentos} <= nas_folhas

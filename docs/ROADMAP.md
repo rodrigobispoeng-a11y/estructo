@@ -1521,7 +1521,11 @@ Começa com esforços digitados. Dúvidas D-220 a D-239 e D-300 a D-319. Exemplo
   - [x] U.13e3b Engarrafamento como opção na seção que diminui (critério `pilares_engarrafamento_inclinacao`, desligado
     por padrão): dobra ≤ 1:6, sem dobra com recuo ≥ 75 mm e estribos na dobra por analogia a ACI 318-19 10.7.4
     (D-312; 2 testes; `docs/capturas/U.13e3b-engarrafamento.png`)
-  - [ ] U.13e3 L, U e circular,
+  - [x] U.13e3c1 Pilar circular: estribo circular com sobreposição de 15 cm e ganchos de 135°, sem grampos (D-314),
+    seção circular na prancha, pilar circular do modelo (4 testes; `docs/capturas/U.13e3c1-pilar-circular.png`)
+  - [ ] U.13e3b2 Engarrafamento: barra dobrada terminando encostada na de cima ((φ1 + φ2)/2) e grampos fora da faixa
+    da rampa, com estribos no lugar (colisões apontadas pela colocação 3D, D-388)
+  - [ ] U.13e3 L e U,
     estribos suplementares fechados no lugar dos grampos (opção), bitola de canto diferente, arranque com junção ao
     primeiro lance (critério do TQS)
 - [ ] U.14 Edição de armadura do pilar: arranjo na seção com verificação na hora, ferramentas de lâminas e faixas

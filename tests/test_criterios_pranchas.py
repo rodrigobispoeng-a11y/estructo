@@ -32,8 +32,12 @@ PEDIDOS = {"formato", "largura_selo", "altura_selo", "margem_esquerda", "margem_
            "cor_ferro", "cor_hachura_pilar",
            # pedido de 15/11/2026: distribuição em linhas e notas só num trecho acima do carimbo nas armaduras
            "altura_notas_armaduras", "distribuir_em_linhas",
-           # pedido de 15/11/2026 01h36: hachura do pilar mais clara (PDF e tela) e recuada do contorno
-           "cor_hachura_pilar_pdf", "recuo_hachura_pilar"}
+           # pedido de 15/11/2026 01h36: hachura do pilar mais clara (PDF e tela), por baixo do contorno
+           "cor_hachura_pilar_pdf",
+           # pedido de 15/11/2026 01h38: camadas e cores do DXF no padrão do escritório (referência 004)
+           "camadas_do_escritorio", "camada_textos", "cor_textos", "camada_arranques", "cor_arranques",
+           "camada_barras_cortadas", "cor_barras_cortadas", "camada_indicacao", "cor_indicacao",
+           "camada_hachura_pilar", "camada_titulos", "cor_titulos"}
 
 
 def test_todos_os_itens_do_doc05():

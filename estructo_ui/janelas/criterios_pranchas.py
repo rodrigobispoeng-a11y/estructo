@@ -48,7 +48,13 @@ ROTULOS = {
     "notas_dos_detalhes": "Notas de cada detalhe na folha", "camada_ferro": "Camada das barras",
     "cor_ferro": "Cor das barras", "cor_hachura_pilar": "Cor da hachura do pilar (DXF, ACI)",
     "cor_hachura_pilar_pdf": "Cor da hachura do pilar (PDF e tela)",
-    "recuo_hachura_pilar": "Recuo da hachura do pilar (mm)",
+    "camadas_do_escritorio": "Camadas e cores do escritório (TEXTARM, FERRO...)",
+    "camada_textos": "Camada dos contornos, cotas, textos, folha e carimbo", "cor_textos": "Cor dos textos",
+    "camada_arranques": "Camada dos arranques", "cor_arranques": "Cor dos arranques",
+    "camada_barras_cortadas": "Camada das barras cortadas", "cor_barras_cortadas": "Cor das barras cortadas",
+    "camada_indicacao": "Camada das hachuras de lastro e terreno", "cor_indicacao": "Cor das indicações",
+    "camada_hachura_pilar": "Camada da hachura do pilar", "camada_titulos": "Camada dos títulos",
+    "cor_titulos": "Cor dos títulos",
     "reservar_corte_armaduras": "Armaduras: reservar o corte esquemático",
     "altura_detalhes_tipicos_armaduras": "Armaduras: altura dos detalhes típicos",
     "altura_notas_armaduras": "Armaduras: altura das notas acima do carimbo (0 = até o topo)",
@@ -71,7 +77,11 @@ GRUPOS = (
                                    "tabela_aco_no_canto_armaduras", "reservar_corte_armaduras",
                                    "altura_detalhes_tipicos_armaduras", "altura_notas_armaduras")),
     ("Saída da folha (DXF e PDF)", ("notas_dos_detalhes", "camada_ferro", "cor_ferro", "cor_hachura_pilar",
-                                      "cor_hachura_pilar_pdf", "recuo_hachura_pilar")),
+                                      "cor_hachura_pilar_pdf")),
+    ("Camadas do DXF (padrão do escritório)", ("camadas_do_escritorio", "camada_textos", "cor_textos",
+                                               "camada_arranques", "cor_arranques", "camada_barras_cortadas",
+                                               "cor_barras_cortadas", "camada_indicacao", "cor_indicacao",
+                                               "camada_hachura_pilar", "camada_titulos", "cor_titulos")),
 )
 
 

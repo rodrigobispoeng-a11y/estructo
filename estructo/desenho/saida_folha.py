@@ -36,11 +36,70 @@ _SEM_COR_DE_FERRO = {"TEXT", "MTEXT", "DIMENSION", "INSERT", "POINT"}
 def _e_nivel_de_ferro(nome: str) -> bool:
     """Nível das barras (Ferros, Barras na planta e no corte, Barras cortadas...), não o da tabela de ferros."""
     n = nome.strip().lower()
-    return ("ferro" in n or "barra" in n) and "tabela" not in n
+    return ("ferro" in n or "barra" in n or "armadura" in n) and "tabela" not in n
 
 
 def _e_nivel_de_pilar(nome: str) -> bool:
     return nome.strip().lower().startswith("pilar")
+
+
+def categoria_do_nivel(nome: str) -> str:
+    """Categoria do nível do detalhe no padrão do escritório (referência 004, D-348): «ferro», «arranques»,
+    «barras_cortadas», «indicacao», «pilar», «titulos» ou «textos» (o resto: contornos, cotas, textos, tabelas)."""
+    n = nome.strip().lower()
+    if "cortad" in n or "círculos das barras" in n:
+        return "barras_cortadas"
+    if "arranque" in n:
+        return "arranques"
+    if _e_nivel_de_ferro(nome):
+        return "ferro"
+    if any(k in n for k in ("lastro", "magro", "terreno", "aterro")):
+        return "indicacao"
+    if _e_nivel_de_pilar(nome):
+        return "pilar"
+    if n in ("título", "titulo"):
+        return "titulos"
+    return "textos"
+
+
+def camadas_do_escritorio(c) -> dict[str, tuple[str, int]]:
+    """Categoria → (camada, cor ACI) dos critérios (pedido de 15/11/2026 01h38 Cuiabá, referência 004)."""
+    return {"ferro": (c.camada_ferro, c.cor_ferro), "arranques": (c.camada_arranques, c.cor_arranques),
+            "barras_cortadas": (c.camada_barras_cortadas, c.cor_barras_cortadas),
+            "indicacao": (c.camada_indicacao, c.cor_indicacao), "hachura_pilar": (c.camada_hachura_pilar,
+                                                                                  c.cor_hachura_pilar),
+            "titulos": (c.camada_titulos, c.cor_titulos), "textos": (c.camada_textos, c.cor_textos)}
+
+
+def _adicionar_camadas(dxf, c) -> None:
+    for camada, cor in camadas_do_escritorio(c).values():
+        if camada in dxf.layers:
+            dxf.layers.get(camada).dxf.color = cor
+        else:
+            dxf.layers.add(camada, color=cor)
+
+
+def _no_padrao_do_escritorio(origem, doc, c, tabelas=None) -> None:
+    """Cada entidade na camada da categoria do nível dela, com a cor da camada (BYLAYER), como na referência 004. A
+    hachura do pilar vai para a camada HACHURA; o contorno do pilar, para a dos textos."""
+    from estructo.desenho import dxf_documento as dx
+    cats = {dx.nome_da_camada(doc, n.numero, tabelas): categoria_do_nivel(n.nome) for n in doc.niveis}
+    mapa = camadas_do_escritorio(c)
+    _adicionar_camadas(origem, c)
+    for e in origem.modelspace():
+        camada = e.dxf.get("layer", "0")
+        texto = e.dxftype() in ("TEXT", "MTEXT", "DIMENSION")
+        if camada == c.camada_ferro and not texto:
+            continue                                    # as barras já foram para a camada do ferro
+        cat = "ferro" if camada == c.camada_ferro else cats.get(camada, "textos")
+        if cat == "pilar":
+            cat = "hachura_pilar" if e.dxftype() == "HATCH" else "textos"
+        elif texto and cat in ("ferro", "arranques", "barras_cortadas"):
+            cat = "textos"                              # as chamadas das barras ficam em TEXTARM, como na referência
+        e.dxf.layer = mapa[cat][0]
+        e.dxf.color = 256
+        if e.dxf.hasattr("true_color"):
+            e.dxf.discard("true_color")
 
 
 def _cores_da_folha(origem, doc, criterios, tabelas=None) -> None:
@@ -50,7 +109,8 @@ def _cores_da_folha(origem, doc, criterios, tabelas=None) -> None:
     from estructo.desenho import dxf_documento as dx
     from estructo.modelo.pranchas import CriteriosPranchas
     c = criterios or CriteriosPranchas()
-    ferro = {dx.nome_da_camada(doc, n.numero, tabelas) for n in doc.niveis if _e_nivel_de_ferro(n.nome)}
+    ferro = {dx.nome_da_camada(doc, n.numero, tabelas) for n in doc.niveis if _e_nivel_de_ferro(n.nome)
+             and not (c.camadas_do_escritorio and categoria_do_nivel(n.nome) != "ferro")}
     pilar = {dx.nome_da_camada(doc, n.numero, tabelas) for n in doc.niveis if _e_nivel_de_pilar(n.nome)}
     ids_ferro = {o.id for o in doc.objetos if o.ferro is not None}
     if c.camada_ferro not in origem.layers:
@@ -62,7 +122,6 @@ def _cores_da_folha(origem, doc, criterios, tabelas=None) -> None:
                 if e.dxf.hasattr("true_color"):
                     e.dxf.discard("true_color")
                 e.dxf.color = c.cor_hachura_pilar
-                _recuar_hachura(e, c.recuo_hachura_pilar * doc.escala)
             elif tipo not in _SEM_COR_DE_FERRO:
                 e.dxf.color = 7
             continue
@@ -74,41 +133,25 @@ def _cores_da_folha(origem, doc, criterios, tabelas=None) -> None:
             e.dxf.color = 256                               # pela camada
             if e.dxf.hasattr("true_color"):
                 e.dxf.discard("true_color")
+    if c.camadas_do_escritorio:
+        _no_padrao_do_escritorio(origem, doc, c, tabelas)
+    _hachuras_por_baixo(origem)
 
 
-def _recuar_hachura(hachura, d: float) -> None:
-    """Pedido de 15/11/2026 01h36 Cuiabá: a hachura do pilar não cobre o traço do contorno. Cada contorno da hachura
-    recua `d` (mm do modelo = mm de papel × N), cantos vivos (pyclipper, junta em esquadro). Contorno que some no
-    recuo (pilar menor que 2d) fica como estava."""
-    import pyclipper
-    if d <= 0:
-        return
-    novos = []
-    for caminho in hachura.paths:
-        if hasattr(caminho, "vertices"):
-            pts = [(v[0], v[1]) for v in caminho.vertices]
-        else:
-            pts = [(a.start[0], a.start[1]) for a in caminho.edges if hasattr(a, "start")]
-        if len(pts) < 3:
-            return
-        o = pyclipper.PyclipperOffset(miter_limit=10.0)
-        o.AddPath([(round(x * 1000), round(y * 1000)) for x, y in pts], pyclipper.JT_MITER,
-                  pyclipper.ET_CLOSEDPOLYGON)
-        r = o.Execute(-d * 1000)
-        if not r:
-            return
-        novos.extend([[(x / 1000, y / 1000) for x, y in q] for q in r])
-    hachura.paths.clear()
-    for q in novos:
-        hachura.paths.add_polyline_path(q, is_closed=True)
+def _hachuras_por_baixo(origem) -> None:
+    """Pedido de 15/11/2026 02h15 Cuiabá: «a hachura do pilar não é recuada do contorno. É só a ordem da hachura que
+    fica abaixo da linha do contorno». As hachuras vão para o começo do espaço do modelo, e o resto (contornos,
+    linhas, textos) é desenhado por cima delas no DXF, no PDF e na tela, como na referência 004 (SOLID antes da
+    polilinha)."""
+    lista = origem.modelspace().entity_space.entities
+    lista.sort(key=lambda e: e.dxftype() not in ("HATCH", "SOLID"))     # estável: a ordem de cada grupo fica
 
 
 def cor_da_hachura(entity, criterios=None) -> str | None:
     """A cor de tela e de PDF da hachura do pilar (`cor_hachura_pilar_pdf`, a da referência 006); None nas outras."""
     from estructo.modelo.pranchas import CriteriosPranchas
-    if entity.dxftype() != "HATCH" or entity.dxf.get("color", 256) in (0, 256) or entity.dxf.hasattr("true_color"):
-        return None
-    return (criterios or CriteriosPranchas()).cor_hachura_pilar_pdf
+    c = criterios or CriteriosPranchas()
+    return c.cor_hachura_pilar_pdf if _e_hachura_do_pilar(entity, c.camada_hachura_pilar) else None
 
 
 def dxf_da_vista(doc, criterios=None, tabelas=None):
@@ -122,12 +165,18 @@ def dxf_da_vista(doc, criterios=None, tabelas=None):
     return origem
 
 
-def colorida(entity, camada_ferro: str) -> bool:
-    """Sai com a cor dela no PDF e na tela: a barra (camada do ferro) e a hachura com cor ACI própria (a do pilar)."""
+def _e_hachura_do_pilar(entity, camada_hachura: str = "HACHURA") -> bool:
+    """A hachura do pilar: na camada HACHURA (padrão do escritório) ou com cor ACI própria (camadas por nível)."""
+    if entity.dxftype() != "HATCH" or entity.dxf.hasattr("true_color"):
+        return False
     camada = (entity.dxf.get("layer", "") or "").upper()
-    return camada == camada_ferro.upper() or (
-        entity.dxftype() == "HATCH" and entity.dxf.get("color", 256) not in (0, 256)
-        and not entity.dxf.hasattr("true_color"))
+    return camada == camada_hachura.upper() or entity.dxf.get("color", 256) not in (0, 256)
+
+
+def colorida(entity, camada_ferro: str, camada_hachura: str = "HACHURA") -> bool:
+    """Sai com a cor dela no PDF e na tela: a barra (camada do ferro) e a hachura do pilar."""
+    camada = (entity.dxf.get("layer", "") or "").upper()
+    return camada == camada_ferro.upper() or _e_hachura_do_pilar(entity, camada_hachura)
 
 
 def _bloco_da_vista(dxf, v, doc, k: int, tabelas=None, criterios=None) -> str:
@@ -158,33 +207,37 @@ def dxf_da_folha(projeto, edificio, folha, criterios=None, tabelas=None, escala:
         dxf.styles.add(ESTILO_ROMANS, font="romans.shx")
     from estructo.modelo.pranchas import CriteriosPranchas
     c = criterios or CriteriosPranchas()
-    for nome in (CAMADA_MOLDURA, CAMADA_CARIMBO, CAMADA_TABELA):
-        dxf.layers.add(nome, color=7)
+    moldura, carimbo, tabela = camadas_da_folha(c)
+    for nome in {moldura, carimbo, tabela}:
+        dxf.layers.add(nome, color=c.cor_textos if c.camadas_do_escritorio else 7)
     if c.camada_ferro not in dxf.layers:
         dxf.layers.add(c.camada_ferro, color=c.cor_ferro)
+    if c.camadas_do_escritorio:
+        _adicionar_camadas(dxf, c)
+        dxf.styles.get("Standard").dxf.font = "romans.shx"      # STANDARD em ROMANS.SHX, como na referência
     msp = dxf.modelspace()
 
     def retangulo(r, camada):
         msp.add_lwpolyline([(r[0], r[1]), (r[2], r[1]), (r[2], r[3]), (r[0], r[3])], close=True,
                            dxfattribs={"layer": camada})
 
-    retangulo((0.0, 0.0, p.largura, p.altura), CAMADA_MOLDURA)
-    retangulo(p.moldura, CAMADA_MOLDURA)
+    retangulo((0.0, 0.0, p.largura, p.altura), moldura)
+    retangulo(p.moldura, moldura)
     dados = cb.dados_do_carimbo(projeto, edificio, folha, criterios)
     if escala:
         dados["escala"] = escala
     for e in cb.desenhar(p, dados, criterios):
         if e.tipo == "linha":
-            msp.add_line(e.pontos[0], e.pontos[1], dxfattribs={"layer": CAMADA_CARIMBO})
+            msp.add_line(e.pontos[0], e.pontos[1], dxfattribs={"layer": carimbo})
         elif e.texto:
-            t = msp.add_text(e.texto, height=e.altura, dxfattribs={"layer": CAMADA_CARIMBO, "style": ESTILO_ROMANS})
+            t = msp.add_text(e.texto, height=e.altura, dxfattribs={"layer": carimbo, "style": ESTILO_ROMANS})
             t.set_placement(e.pontos[0], align=TextEntityAlignment.LEFT)
     relacao = rp.desenho(edificio, folha, criterios)
     if relacao is not None:
         for l in relacao.linhas:
-            msp.add_line(l.pontos[0], l.pontos[-1], dxfattribs={"layer": CAMADA_TABELA})
+            msp.add_line(l.pontos[0], l.pontos[-1], dxfattribs={"layer": tabela})
         for t in relacao.textos:
-            e = msp.add_text(t.texto, height=t.altura_texto, dxfattribs={"layer": CAMADA_TABELA,
+            e = msp.add_text(t.texto, height=t.altura_texto, dxfattribs={"layer": tabela,
                                                                          "style": ESTILO_ROMANS})
             e.set_placement(t.pontos[0], align=TextEntityAlignment.CENTER)
     docs = {d.id: d for d in edificio.documentos}
@@ -195,12 +248,41 @@ def dxf_da_folha(projeto, edificio, folha, criterios=None, tabelas=None, escala:
         nome = _bloco_da_vista(dxf, v, doc, k, tabelas, criterios)
         s = 1.0 / v.escala                                  # mm do modelo → mm de papel
         ins = msp.add_blockref(nome, (v.posicao[0] - v.origem[0] * 1000.0 * s, v.posicao[1] - v.origem[1] * 1000.0 * s),
-                               dxfattribs={"xscale": s, "yscale": s, "layer": CAMADA_MOLDURA})
+                               dxfattribs={"xscale": s, "yscale": s, "layer": moldura})
         if v.recorte:
             from ezdxf import xclip
             x0, y0, x1, y1 = (c * 1000.0 for c in v.recorte)     # m do documento → unidades do bloco (mm)
             xclip.XClip(ins).set_block_clipping_path([(x0, y0), (x1, y0), (x1, y1), (x0, y1)])
+    if c.camadas_do_escritorio:
+        _sem_camadas_vazias(dxf)
     return dxf
+
+
+def _sem_camadas_vazias(dxf) -> None:
+    """Tira as camadas que nenhuma entidade usa (as N2xx que vieram na importação das vistas), para a tabela de
+    camadas ficar só com as da referência."""
+    usadas = {"0", "Defpoints"}
+    for e in dxf.modelspace():
+        usadas.add(e.dxf.get("layer", "0"))
+    for bloco in dxf.blocks:
+        for e in bloco:
+            usadas.add(e.dxf.get("layer", "0"))
+    for camada in [l.dxf.name for l in dxf.layers]:
+        if camada not in usadas:
+            dxf.layers.remove(camada)
+
+
+def _criterios(criterios):
+    from estructo.modelo.pranchas import CriteriosPranchas
+    return criterios or CriteriosPranchas()
+
+
+def camadas_da_folha(c) -> tuple[str, str, str]:
+    """(moldura, carimbo, tabela de aço): no padrão do escritório, todas na camada dos textos (TEXTARM, referência
+    004, pedido de 15/11/2026 «inclusive a folha e o carimbo»)."""
+    if c.camadas_do_escritorio:
+        return (c.camada_textos,) * 3
+    return CAMADA_MOLDURA, CAMADA_CARIMBO, CAMADA_TABELA
 
 
 def exportar_dxf(projeto, edificio, folha, caminho, criterios=None, tabelas=None):
@@ -414,7 +496,7 @@ def dxf_da_folha_planta(projeto, edificio, folha, planta, escala: float, criteri
     s = mm / n                                              # unidades da planta → mm de papel
     cx, cy = (faixa[0] + faixa[2]) / 2.0, (faixa[1] + faixa[3]) / 2.0
     dxf.modelspace().add_blockref(BLOCO_PLANTA, (cx - caixa.center.x * s, cy - caixa.center.y * s),
-                                  dxfattribs={"xscale": s, "yscale": s, "layer": CAMADA_MOLDURA})
+                                  dxfattribs={"xscale": s, "yscale": s, "layer": camadas_da_folha(_criterios(criterios))[0]})
     # tracejados: o mesmo comprimento no papel que a planta teria na escala da vista
     dxf.header["$LTSCALE"] = float(planta.header.get("$LTSCALE", 1.0)) * n / float(escala)
     return dxf, n

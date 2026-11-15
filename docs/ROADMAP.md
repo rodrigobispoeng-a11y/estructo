@@ -917,9 +917,9 @@ dos apps da família como referência de aceite. Só DXF até o ADR da bibliotec
     privado/REF-PRANCHAS)
     - [x] P.7m1 Detalhes em linhas alinhadas pelo topo, em ordem crescente da esquerda para a direita e de cima para
       baixo; na armação, notas de 60 mm acima do carimbo e sem detalhes típicos (D-346)
-    - [x] P.7m2 Hachura do pilar mais clara e recuada, sem cobrir o contorno (ACI 9 no DXF, #EBF2F2 no PDF, D-347)
-    - [ ] P.7m3 DXF da folha com as camadas e cores do escritório (TEXTARM, FERRO, FERROLONG, LINHACOTA, INDICACAO,
-      HACHURA, TITULOS), folha e carimbo incluídos
+    - [x] P.7m2 Hachura do pilar mais clara e por baixo da linha do contorno (ACI 9 no DXF, #EBF2F2 no PDF, D-347)
+    - [x] P.7m3 DXF da folha com as camadas e cores do escritório (TEXTARM, FERRO, FERROLONG, LINHACOTA, INDICACAO,
+      HACHURA, TITULOS), folha e carimbo incluídos (D-348)
     - [ ] P.7m4 PDF com as cores da referência (preto, ferro azul, hachura cinza clara)
     - [ ] P.7m5 Folha e carimbo no formato da referência (observações, revisões, campos do carimbo)
     - [ ] P.7m6 Edifício-modelo atualizado com as pranchas e os detalhamentos (pedido de 15/11 06h04 UTC)

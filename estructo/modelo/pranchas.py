@@ -26,7 +26,9 @@ FAIXAS = {
     "largura_notas": (0.0, 400.0), "largura_corte": (0.0, 400.0), "altura_corte": (0.0, 400.0),
     "altura_detalhes_tipicos": (0.0, 300.0), "altura_detalhes_tipicos_armaduras": (0.0, 300.0),
     "altura_notas_armaduras": (0.0, 600.0),
-    "cor_ferro": (1, 255), "cor_hachura_pilar": (1, 255), "recuo_hachura_pilar": (0.0, 5.0),
+    "cor_ferro": (1, 255), "cor_hachura_pilar": (1, 255),
+    "cor_textos": (1, 255), "cor_arranques": (1, 255), "cor_barras_cortadas": (1, 255), "cor_indicacao": (1, 255),
+    "cor_titulos": (1, 255),
 }
 # P.7b: campos que o modelo do código da folha pode usar (`modelo_codigo`, formatação do Python)
 CAMPOS_CODIGO = {"disciplina": "EST", "pavimento": "TER", "numero": 1, "total": 1, "formato": "A1"}
@@ -103,12 +105,27 @@ class CriteriosPranchas:
     camada_ferro: str = "FERRO"
     cor_ferro: int = 160                  # ACI
     # pedido de 15/11/2026 01h36 Cuiabá: «a hachura do pilar deve ser um pouco mais clara e não deve sobrepor à linha
-    # de borda do contorno do pilar». Referências do escritório (privado/REF-PRANCHAS): no DXF 004 o pilar é SOLID na
-    # camada HACHURA, cor 9 (era 253, mais escura); no PDF 006 o cinza é RGB (235, 242, 242), por dentro do contorno.
-    # O recuo de 0,3 mm de papel é hipótese (D-347): a hachura para antes do traço do contorno.
+    # de borda do contorno do pilar»; 02h15: não é recuo, a hachura fica por baixo da linha do contorno (ordem de
+    # desenho). Referências do escritório (privado/REF-PRANCHAS): no DXF 004 o pilar é SOLID na camada HACHURA, cor 9
+    # (era 253, mais escura); no PDF 006 o cinza é RGB (235, 242, 242).
     cor_hachura_pilar: int = 9            # ACI, no DXF
     cor_hachura_pilar_pdf: str = "#EBF2F2"  # no PDF e na tela
-    recuo_hachura_pilar: float = 0.3      # mm de papel
+    # pedido de 15/11/2026 01h38 Cuiabá: «gostaria que as cores no DXF obedecessem exatamente essas cores (pode alterar
+    # no padrão para que saia nesse exato formato (cor e layer); inclusive a folha e o carimbo)». Camadas e cores da
+    # referência 004 (privado/REF-PRANCHAS), todas as entidades com a cor da camada (BYLAYER). Desligado, cada nível
+    # sai na camada dele (N2xx) como antes. D-348.
+    camadas_do_escritorio: bool = True
+    camada_textos: str = "TEXTARM"        # contornos, cotas, textos, folha, carimbo e tabela de aço
+    cor_textos: int = 50
+    camada_arranques: str = "FERROLONG"   # arranques e barras ocultas
+    cor_arranques: int = 4
+    camada_barras_cortadas: str = "LINHACOTA"   # círculos das barras cortadas
+    cor_barras_cortadas: int = 3
+    camada_indicacao: str = "INDICACAO"   # hachura do lastro, terreno e aterro
+    cor_indicacao: int = 1
+    camada_hachura_pilar: str = "HACHURA"
+    camada_titulos: str = "TITULOS"       # título de cada detalhe
+    cor_titulos: int = 124
 
 
 def _numero(v) -> bool:
@@ -134,6 +151,10 @@ def validar_criterios_pranchas(c: CriteriosPranchas) -> list[tuple[str, str]]:
             erros.append((f.name, f"{f.name.replace('_', ' ')} deve ser sim ou não."))
     if not (isinstance(c.cor_hachura_pilar_pdf, str) and re.fullmatch(r"#[0-9A-Fa-f]{6}", c.cor_hachura_pilar_pdf)):
         erros.append(("cor_hachura_pilar_pdf", "cor da hachura do pilar no PDF deve ser #RRGGBB."))
+    for campo in ("camada_ferro", "camada_textos", "camada_arranques", "camada_barras_cortadas", "camada_indicacao",
+                  "camada_hachura_pilar", "camada_titulos"):
+        if not (isinstance(getattr(c, campo), str) and re.fullmatch(r"[A-Za-z0-9_$\-]{1,255}", getattr(c, campo))):
+            erros.append((campo, f"{campo.replace('_', ' ')}: nome de camada inválido."))
     for campo in ("disciplina_codigo", "modelo_codigo"):
         if not isinstance(getattr(c, campo), str) or not getattr(c, campo).strip():
             erros.append((campo, f"{campo.replace('_', ' ')} não pode ficar vazio."))

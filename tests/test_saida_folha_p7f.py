@@ -43,9 +43,10 @@ def test_dxf_da_folha_multiescala(tmp_path):
     assert (fim.x, fim.y) == pytest.approx((75.0, 574.0))
     textos = {t.dxf.text for t in msp.query("TEXT")}
     assert {"EST-GER-01", "1/1"} <= textos
+    # pedido de 15/11/2026 01h38 Cuiabá (referência 004, P.7m3): a folha e o carimbo na camada TEXTARM, cor 50
     camadas = {e.dxf.layer for e in msp}
-    assert {sf.CAMADA_MOLDURA, sf.CAMADA_CARIMBO} <= camadas
-    molduras = [e for e in msp.query("LWPOLYLINE") if e.dxf.layer == sf.CAMADA_MOLDURA]
+    assert "TEXTARM" in camadas and dxf.layers.get("TEXTARM").dxf.color == 50
+    molduras = [e for e in msp.query("LWPOLYLINE") if e.dxf.layer == "TEXTARM"]
     caixas = sorted(tuple(round(v, 6) for v in (min(p[0] for p in e.get_points()), min(p[1] for p in e.get_points()),
                                                  max(p[0] for p in e.get_points()), max(p[1] for p in e.get_points())))
                     for e in molduras)
@@ -111,7 +112,9 @@ def test_ferro_na_camada_ferro_cor_160_e_hachura_do_pilar():
     contorno preto (ACI 7); os textos dos ferros ficam no nível deles. Tudo nos critérios."""
     from estructo.modelo.pranchas import CriteriosPranchas
     projeto, ed, folha, doc = _folha_com_sapata()
-    dxf = sf.dxf_da_folha(projeto, ed, folha)
+    # com as camadas por nível (N2xx); o padrão do escritório (P.7m3) está em test_camadas_escritorio_p7m3
+    por_nivel = CriteriosPranchas(camadas_do_escritorio=False)
+    dxf = sf.dxf_da_folha(projeto, ed, folha, por_nivel)
     assert dxf.layers.get("FERRO").dxf.color == 160
     bloco = list(dxf.blocks.get(dxf.modelspace().query("INSERT")[0].dxf.name))
     no_ferro = [e for e in bloco if e.dxf.layer == "FERRO"]
@@ -124,7 +127,7 @@ def test_ferro_na_camada_ferro_cor_160_e_hachura_do_pilar():
     # pedido de 15/11/2026 01h36 Cuiabá: hachura mais clara, ACI 9 como a camada HACHURA da referência 004 (era 253)
     assert hachuras and all(h.dxf.color == 9 and not h.dxf.hasattr("true_color") for h in hachuras)
     assert all(e.dxf.color == 7 for e in pilar if e.dxftype() == "LWPOLYLINE")
-    c = CriteriosPranchas(camada_ferro="ARMADURA", cor_ferro=5, cor_hachura_pilar=252)
+    c = CriteriosPranchas(camada_ferro="ARMADURA", cor_ferro=5, cor_hachura_pilar=252, camadas_do_escritorio=False)
     dxf2 = sf.dxf_da_folha(projeto, ed, folha, c)
     assert dxf2.layers.get("ARMADURA").dxf.color == 5
     bloco2 = list(dxf2.blocks.get(dxf2.modelspace().query("INSERT")[0].dxf.name))

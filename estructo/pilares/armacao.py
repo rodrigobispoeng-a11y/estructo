@@ -263,9 +263,8 @@ def armar_pilar(lances, *, fck: float, cobrimento: float, prolongamento_topo: fl
     `engarrafamento_inclinacao` (horizontal / vertical, até 1/6): na seção que diminui, dobra as barras de baixo em vez
     de descer esperas, quando cabe (U.13e3b); 0 = nunca (padrão). `estribos_traspasse` (critério
     `pilares_estribos_traspasse`, D-356): `TRASPASSE_MAIS_ESTRIBOS` reduz o espaçamento só no traspasse e põe os 2 a
-    mais (9.5.2.4); `TRASPASSE_CONSTANTE` usa no lance inteiro o menor espaçamento entre o do lance e o da emenda,
-    arredondado para baixo em cm inteiros, numa faixa só (a 9.5.2.4 fica atendida no traspasse; os 2 a 4φ além das
-    pontas ficam cobertos pelos estribos que continuam no mesmo espaçamento, hipótese da D-356)."""
+    mais (9.5.2.4); `TRASPASSE_CONSTANTE` mantém o espaçamento do lance numa faixa só, sem adensamento nem os 2 a
+    mais (decisão do Eng. Rodrigo, D-356: a 9.5.2.4 não é conferida neste modo)."""
     if estribos_traspasse not in (TRASPASSE_MAIS_ESTRIBOS, TRASPASSE_CONSTANTE):
         raise ValueError(f"estribos no traspasse: {estribos_traspasse!r}")
     lances = list(lances)
@@ -408,8 +407,9 @@ def armar_pilar(lances, *, fck: float, cobrimento: float, prolongamento_topo: fl
             emendas.append(EmendaPilar(lances[j].nivel, phi_e, lj, trac_e, ramos, round(s_e, 1), n_emenda,
                                        j != i, descida(j) if j != i else 0.0))
         if estribos_traspasse == TRASPASSE_CONSTANTE and aqui:
-            # faixa única no lance (D-356): o menor espaçamento (lance ou emendas), para baixo em cm inteiros
-            s_cm = float(math.floor(min([s_cm] + [e.s_emenda_cm for e in emendas[-len(aqui):]]) + 1e-9))
+            # faixa única no lance com o espaçamento do próprio lance, sem o adensamento do traspasse e sem os 2
+            # estribos além das pontas: decisão do Eng. Rodrigo na D-356 (15/11/2026 13h42 Cuiabá); a 9.5.2.4 não é
+            # conferida neste modo (quem quer a conferência usa «Mais estribos no traspasse»)
             n_est = math.ceil(altura_cm / s_cm - 1e-9)
             emendas[-len(aqui):] = [replace(e, s_emenda_cm=s_cm, estribos=0) for e in emendas[-len(aqui):]]
         else:

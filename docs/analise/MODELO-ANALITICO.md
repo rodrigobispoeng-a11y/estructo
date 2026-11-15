@@ -297,6 +297,10 @@ do aterro (γ acima do NA, γsat abaixo) e q sobre o talão. K: Rankine, ou o ma
 `muros_empuxo_repouso_travado`). A malha corta no topo da base, na superfície do aterro, no NA e na face do talão, e a
 pressão linear por casca fica exata. Coesão desprezada e subpressão no S.7f (avisos `S7-MURO-COESAO`,
 `S7-MURO-SUBPRESSAO`); etapas construtivas no S.7g (`S7-MURO-ETAPAS`).
+Desde o S.7h (D-364), as pressões e o peso sobre o talão vêm do motor do MuroCalc (`empuxo_muro.perfil`), o mesmo do
+cálculo isolado. Isso inclui o terrapleno inclinado β, as camadas (a malha corta nas interfaces) e a coesão pelos
+critérios do app. O NA de cálculo segue a drenagem: sem `drenagem_eficaz`, o aterro satura até a superfície (D-279,
+aviso `S7-MURO-SATURADO`).
 
 Elementos apoiados no muro integrado (S.7d, D-193):
 - pórtico: a malha do muro passa, ao longo da linha, pela projeção na superfície média do fuste da base de cada

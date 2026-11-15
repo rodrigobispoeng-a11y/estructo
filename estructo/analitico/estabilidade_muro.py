@@ -14,17 +14,20 @@ para o deslocamento bilinear) dão, por metro de muro:
 As verificações são as do motor do MuroCalc (`fundacoes.muros.motor.estabilidade`, P.6c8a), com as reações do modelo
 no lugar das forças do muro isolado (Das, *Principles of Foundation Engineering*, 7.ª ed., cap. 8):
 
-- empuxo no plano vertical pelo fim do talão até o fundo da base (Rankine, Das, cap. 8, como o motor do MuroCalc,
-  `motor/empuxo.py`): o S.7c carrega o fuste de y = h até a superfície e o peso do aterro sobre o talão, que dão o
-  mesmo que o plano virtual de h para cima; a faixa de 0 a h (a face do fim da base) não está no modelo e entra aqui,
+- empuxo no plano vertical pelo fim do talão até o fundo da base (Das, cap. 8; o plano do motor do MuroCalc,
+  `motor.empuxo.empuxo_trecho`, com β, camadas e o NA de cálculo pela drenagem, S.7h): o S.7c carrega o fuste de y = h até a superfície e o peso do aterro sobre o talão, que dão o
+  mesmo que o plano virtual de h para cima com β = 0 (com β > 0 o plano é mais alto e a diferença entra aqui,
+  `complemento_acima`, S.7h); a faixa de 0 a h (a face do fim da base) não está no modelo e entra aqui,
   com o K da etapa (ativo, ou repouso com o topo travado, D-198), a água e a sobrecarga, pelos fatores de "Empuxo" e
   "Sobrecarga no aterro" na combinação: H += ΔE e M −= ΔE·ȳ (ȳ do fundo);
-- subpressão linear sob a base, de γw·hw no talão a 0 na ponta (sem água à frente), hw = altura do NA da etapa acima
-  do fundo da base, até a superfície do aterro (também com o NA dentro da base): U = γw·hw·B/2 em x = 2B/3;
+- subpressão linear sob a base, de γw·hw no talão a 0 na ponta (sem água à frente), hw = altura do NA de cálculo
+  acima do fundo da base (`motor.empuxo.na_de_calculo`: o NA da etapa com drenagem eficaz, a superfície do aterro
+  sem ela, D-279), até a superfície do aterro (também com o NA dentro da base): U = γw·hw·B/2 em x = 2B/3;
   N' = N − U e M' = M − U·2B/3;
 - excentricidade e = B/2 − M'/N' e tensões de base rígida (`caso_tensoes`: trapézio ou contato parcial sem tração,
   Das; Bowles), σ total máxima (σ' + u) contra a σadm do muro; e/B contra o critério `muros_e_max`;
-- deslizamento FS = N'·tg(2/3·φ'base)/H (`fs_deslizamento`, Das, cap. 8; sem coesão e sem passivo, como o P.6c8a)
+- deslizamento FS = (N'·tg(2/3·φ'base) + Pp/2)/H (`fs_deslizamento`, Das, cap. 8; sem coesão; o passivo do solo
+  à frente só com `Muro.passivo`, como o P.6c8a, `passivo`)
   contra `muros_fs_deslizamento`;
 - tombamento: com o topo travado pela laje na ocorrência, não é mecanismo do muro (a laje segura o topo); sem
   travamento, vale o cálculo isolado em balanço do P.6c8a (`fundacoes.muros.estabilidade.verificar_muro`), que
@@ -36,7 +39,6 @@ nas pontas e nos cantos de um muro em L a tensão local pode passar da média (D
 """
 from __future__ import annotations
 
-import itertools
 import math
 from dataclasses import dataclass
 
@@ -132,40 +134,85 @@ def reacoes_do_solo(snap: ct.AnalysisSnapshot, deslocamentos: dict, muro: mu.Mur
     return saida
 
 
-def _alturas(edificio, muro: mu.Muro, ocorrencia: int, etapa) -> tuple[float, float, float | None]:
-    """(h, y_s, y_w) do fundo da base na ocorrência: o NA da etapa até a superfície do aterro, também dentro da base
-    (y_w ≤ 0: sem água)."""
+def _z_fundo(edificio, muro: mu.Muro, ocorrencia: int) -> float:
     pav = next(p for p in edificio.pavimentos if any(m.id == muro.id for m in getattr(p, "muros", ())))
     cota = next(i.cota for i in edificio.instancias() if i.pavimento_id == pav.id and i.indice == ocorrencia)
-    z_fundo = mu.cota_do_topo(muro, cota) - float(muro.altura)
-    h, y_s, _yw = em._alturas(muro, etapa, z_fundo)
-    y_w = None
-    if etapa.nivel_agua is not None:
-        y_w = min(float(etapa.nivel_agua) - z_fundo, y_s)
-        if y_w <= 0.0:
-            y_w = None
-    return h, y_s, y_w
+    return mu.cota_do_topo(muro, cota) - float(muro.altura)
 
 
-def faixa_da_base(h: float, y_s: float, y_w: float | None, gama: float, gama_sat: float, k: float, q: float):
-    """Empuxo na faixa de 0 a h do plano vertical pelo fim do talão, por metro: ((E solo e água, momento em torno
-    do fundo), (E da sobrecarga, momento)). σ'v e u seguem lineares de y = h para baixo (γ acima do NA, γsat − γw
-    abaixo; u = γw·(y_w − y)); a pressão é linear em cada pedaço (cortado no NA), então a regra de Simpson é exata."""
-    def sigma_v(y):
-        if y_w is None or y >= y_w:
-            return gama * (y_s - y)
-        return gama * (y_s - y_w) + (gama_sat - GAMA_AGUA) * (y_w - y)
+def _faixa(pontos, h: float) -> tuple[float, float]:
+    """(E, momento em torno do fundo) da parte de 0 a h do diagrama horizontal [(y, p)] do plano (exato por trecho
+    linear, `motor.esforcos.esforcos_diagrama`: V e M da parte acima de y em torno de y)."""
+    from estructo.fundacoes.muros.motor import esforcos as mes
+    v0, m0 = mes.esforcos_diagrama(list(pontos), 0.0)
+    vh, mh = mes.esforcos_diagrama(list(pontos), h)
+    return v0 - vh, m0 - (mh + vh * h)
 
-    def p(y):
-        return k * sigma_v(y) + (GAMA_AGUA * (y_w - y) if y_w is not None and y < y_w else 0.0)
 
-    cortes = sorted({0.0, h} | ({y_w} if y_w is not None and 0.0 < y_w < h else set()))
-    e = m = 0.0
-    for a, b in itertools.pairwise(cortes):
-        c = (a + b) / 2.0
-        e += (b - a) / 6.0 * (p(a) + 4.0 * p(c) + p(b))
-        m += (b - a) / 6.0 * (p(a) * a + 4.0 * p(c) * c + p(b) * b)
-    return (e, m), (k * q * h, k * q * h * h / 2.0)
+def _acima(pontos, h: float) -> tuple[float, float]:
+    """(E, momento em torno do fundo) da parte acima de h do diagrama [(y, p)]."""
+    from estructo.fundacoes.muros.motor import esforcos as mes
+    vh, mh = mes.esforcos_diagrama(list(pontos), h)
+    return vh, mh + vh * h
+
+
+def _plano(trecho: dict, travado: bool, repouso: bool):
+    """Diagramas horizontais [(y, p)] no plano do motor (`motor.empuxo.empuxo_trecho`: plano vertical pelo fim do
+    talão, Das cap. 8, com β, camadas, Coulomb e o NA de cálculo pela drenagem, D-279): (solo com q, solo sem q,
+    água). Topo travado com o critério de repouso: o solo passa a K0·(1 + sen β) camada a camada, tomado horizontal
+    como no fuste (`motor.esforcos._para_repouso` sobre a pressão σ do plano, não sobre σh = σ·cos β)."""
+    import copy
+    from estructo.fundacoes.muros.motor import empuxo as me_
+    from estructo.fundacoes.muros.motor import esforcos as mes
+    sem_q = copy.deepcopy(trecho)
+    sem_q["soil"]["q"] = 0.0
+    r_q, r_0 = me_.empuxo_trecho(trecho), me_.empuxo_trecho(sem_q)
+    hs = float(trecho["soil"]["h_soil"])
+    rep = travado and repouso
+
+    def solo(r):
+        if rep:
+            return mes._para_repouso([(p["y"], p["sigma"]) for p in r["pontos"]], trecho["soil"], hs)
+        return [(p["y"], p["sigma_h"]) for p in r["pontos"]]
+    return solo(r_q), solo(r_0), [(p["y"], p["u"]) for p in r_q["agua"]["pontos"]]
+
+
+def faixa_da_base(trecho: dict, h: float, travado: bool, repouso: bool):
+    """S.7h: empuxo na faixa de 0 a h do plano do motor (`_plano`), por metro: ((E solo e água, momento em torno do
+    fundo), (E da sobrecarga, momento))."""
+    s_q, s_0, agua = _plano(trecho, travado, repouso)
+    e_q, m_q = _faixa(s_q, h)
+    e_0, m_0 = _faixa(s_0, h)
+    e_w, m_w = _faixa(agua, h)
+    return (e_0 + e_w, m_0 + m_w), (e_q - e_0, m_q - m_0)
+
+
+def complemento_acima(trecho: dict, perfil_, h: float, travado: bool, repouso: bool):
+    """S.7h: o que falta ao modelo de h para cima em relação ao plano pelo fim do talão. Com β = 0 (Rankine) o plano e
+    a face carregada do fuste dão o mesmo (o peso sobre o talão está no modelo); com β > 0 o plano é mais alto (H') e
+    a pressão é maior que a da face, e a diferença viraria atrito no topo do talão, que o modelo não tem. Devolve
+    ((ΔE solo e água, ΔM em torno do fundo), (ΔE da sobrecarga, ΔM)), só quando ΔE > 0 (quando o fuste já leva mais,
+    como o Coulomb na face, fica o do modelo: a favor da segurança)."""
+    s_q, s_0, agua = _plano(trecho, travado, repouso)
+    pe, mp = (a + b for a, b in zip(_acima(s_0, h), _acima(agua, h)))
+    fe, mf = (a + b for a, b in zip(_acima(perfil_.empuxo, h), _acima(perfil_.agua, h)))
+    pq, mq = (a - b for a, b in zip(_acima(s_q, h), _acima(s_0, h)))
+    fq, mfq = (a - b for a, b in zip(_acima(perfil_.com_sobrecarga, h), _acima(perfil_.empuxo, h)))
+    solo = (pe - fe, mp - mf) if pe - fe > 1e-9 else (0.0, 0.0)
+    sob = (pq - fq, mq - mfq) if pq - fq > 1e-9 else (0.0, 0.0)
+    return solo, sob
+
+
+def passivo(trecho: dict, muro: mu.Muro) -> float:
+    """S.7h: o passivo do solo à frente no deslizamento (`muro.passivo`, `muro.solo_frente`), como o P.6c8a: Rankine na
+    altura do solo à frente (mais o dente), γ natural do aterro, o menor φ' entre aterro e fundação, sem água e sem
+    coesão, reduzido por 2,0 (D-31 do MuroCalc; Das, cap. 8, Ex. 8.1). kN/m."""
+    if not muro.passivo or float(muro.solo_frente) <= 0.0:
+        return 0.0
+    so, key = trecho["soil"], trecho["section"]["key"]
+    d = float(muro.solo_frente) + (float(key["height"]) if key.get("enabled") else 0.0)
+    phi = min(float(so["phi"]), math.degrees(float(muro.atrito_base)))
+    return me.empuxo_passivo(float(so["gamma"]), phi, d)["Pp"] / 2.0
 
 
 def verificar(projeto, edificio, snap: ct.AnalysisSnapshot, muro: mu.Muro, combinacao, deslocamentos: dict,
@@ -179,7 +226,6 @@ def verificar(projeto, edificio, snap: ct.AnalysisSnapshot, muro: mu.Muro, combi
     if muro.tensao_admissivel is None or muro.atrito_base is None:
         raise ValueError(f"{muro.nome}: informe a tensão admissível e o φ' do solo de fundação (painel do muro)")
     etapa = etapa if etapa is not None else mu.etapas_efetivas(edificio, muro)[-1]
-    ef = mu.empuxo_efetivo(edificio, muro, projeto)
     repouso = cr.valor_efetivo("muros_empuxo_repouso_travado", projeto.criterios, edificio.norma,
                                edificio=edificio.id, elemento=muro.id).valor >= 0.5
     f_emp = sum(f for c, f in combinacao.parcelas if c == em.EMPUXO)
@@ -192,24 +238,29 @@ def verificar(projeto, edificio, snap: ct.AnalysisSnapshot, muro: mu.Muro, combi
     fonte = "Das, Principles of Foundation Engineering, 7.ª ed., cap. 8; reações do solo do modelo (S.7f)"
     saida = []
     for r in reacoes_do_solo(snap, deslocamentos, muro):
-        h, y_s, y_w = _alturas(edificio, muro, r.ocorrencia, etapa)
         travado = r.ocorrencia in travadas and etapa.travado_pela_laje
-        k, _origem = em.coeficiente(muro, ef, travado, repouso)
-        gsat = float(ef.gama_sat if ef.gama_sat is not None else ef.gama)
-        (e_s, m_s), (e_q, m_q) = faixa_da_base(h, y_s, y_w, float(ef.gama), gsat, k,
-                                               max(0.0, float(etapa.sobrecarga or 0.0)))
-        H = r.H + f_emp * e_s + f_sob * e_q
-        M = r.M - f_emp * m_s - f_sob * m_q
-        u_talao = GAMA_AGUA * (y_w or 0.0)
+        pf = em.perfil(projeto, edificio, muro, etapa, _z_fundo(edificio, muro, r.ocorrencia), travado, repouso)
+        trecho = pf.trecho
+        h = float(muro.altura_base)
+        (e_s, m_s), (e_q, m_q) = faixa_da_base(trecho, h, travado, repouso)
+        (c_s, cm_s), (c_q, cm_q) = complemento_acima(trecho, pf, h, travado, repouso)
+        H = r.H + f_emp * (e_s + c_s) + f_sob * (e_q + c_q)
+        M = r.M - f_emp * (m_s + cm_s) - f_sob * (m_q + cm_q)
+        from estructo.fundacoes.muros.motor import empuxo as me_
+        na, _motivo = me_.na_de_calculo(trecho)
+        hw = 0.0 if na is None else min(max(float(na), 0.0), float(trecho["soil"]["h_soil"]))
+        u_talao = GAMA_AGUA * hw
         U = u_talao * B / 2.0
         sp = {"pontos": ((0.0, 0.0), (B, u_talao))} if U > 0.0 else None
+        pp = passivo(trecho, muro)
         d = me.caso_tensoes(r.N - U, M, 0.0, B, sp, U * 2.0 * B / 3.0)
-        fs = me.fs_deslizamento(r.N, abs(H), phi, B, 0.0, U)
+        fs = me.fs_deslizamento(r.N, abs(H), phi, B, 0.0, U, Pp=pp)
         checks = (
             me._check("FS tombamento", me.NAO_APLICAVEL, None, None,
                       TOMBAMENTO_TRAVADO if r.ocorrencia in travadas else TOMBAMENTO_BALANCO, "D-362"),
             me._check("FS deslizamento", me.ATENDE if fs["FS"] >= fs_min - 1e-9 else me.NAO_ATENDE, fs["FS"], fs_min,
-                      f"N' = {fs['N']:.2f} kN/m, H = {H:.2f} kN/m (ponta → talão), φ'base = {phi:.1f}° (2/3·φ')",
+                      f"N' = {fs['N']:.2f} kN/m, H = {H:.2f} kN/m (ponta → talão), φ'base = {phi:.1f}° (2/3·φ'), "
+                      f"passivo {pp:.2f} kN/m",
                       fonte),
             me._check("Excentricidade e/B", me.ATENDE if d["e_B"] <= e_max + 1e-9 else me.NAO_ATENDE, d["e_B"], e_max,
                       f"e = {d['e']:.3f} m, regime {d['regime']}", fonte),

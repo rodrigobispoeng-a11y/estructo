@@ -27,7 +27,7 @@ def _projeto(viga=True, pilar=False):
                                                   Pavimento("Térreo", 3.0, 3.0, "Térreo", id="TER")])
     sub = ed.pavimentos[0]
     m = mu.Muro(nome="M1", pontos=[(0.0, 0.0), (4.0, 0.0)], altura=3.0, altura_base=0.4, largura_base=2.0, ponta=0.3,
-                espessura_topo=0.2, espessura_base=0.2, integrado=True, tensao_admissivel=200.0)
+                espessura_topo=0.2, espessura_base=0.2, integrado=True, drenagem_eficaz=True, tensao_admissivel=200.0)
     sub.muros.append(m)
     if viga:
         sub.vigas.append(el.Viga("V1", id="V1", pontos=[(0.0, 0.0), (4.0, 0.0)], b=0.20, h=0.40))
@@ -152,7 +152,7 @@ def _duas_paredes(viga=False, lado="Direito"):
     sub = ed.pavimentos[0]
     for nome, pts in (("M1", [(0.0, 0.0), (4.0, 0.0)]), ("M2", [(4.0, 4.0), (0.0, 4.0)])):
         sub.muros.append(mu.Muro(nome=nome, id=nome, pontos=pts, altura=3.0, altura_base=0.4, largura_base=2.0,
-                                 ponta=0.3, espessura_topo=0.2, espessura_base=0.2, integrado=True,
+                                 ponta=0.3, espessura_topo=0.2, espessura_base=0.2, integrado=True, drenagem_eficaz=True,
                                  tensao_admissivel=200.0, lado_aterro=lado))
     sub.lajes.append(el.Laje("L1", id="L1", contorno=[(0.0, 0.0), (4.0, 0.0), (4.0, 4.0), (0.0, 4.0)], espessura=0.12))
     if viga:
@@ -253,7 +253,7 @@ def test_laje_ate_a_face_externa_de_muro_em_canto(muros, contorno, area):
     sub = ed.pavimentos[0]
     for i, pts in enumerate(muros):
         sub.muros.append(mu.Muro(nome=f"M{i + 1}", id=f"M{i + 1}", pontos=pts, altura=3.0, altura_base=0.4,
-                                 largura_base=2.0, ponta=0.3, espessura_topo=0.2, espessura_base=0.2, integrado=True,
+                                 largura_base=2.0, ponta=0.3, espessura_topo=0.2, espessura_base=0.2, integrado=True, drenagem_eficaz=True,
                                  tensao_admissivel=200.0, lado_aterro="Direito"))
     sub.lajes.append(el.Laje("L1", id="L1", contorno=contorno, espessura=0.12))
     proj = Projeto(edificios=[ed])

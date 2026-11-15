@@ -26,6 +26,13 @@ Coeficiente K (como `murocalc/esforcos.cargas_fuste`):
   Rankine (item 8.50 do MuroCalc, hipótese D-174 dele); travamento parcial (parte do topo sob a laje) vale para o muro
   todo (hipótese conservadora: K0 ≥ Ka).
 
+S.7h (D-364): as cargas do pórtico passam a vir do motor do MuroCalc (`Perfil`, `perfil`), o mesmo do cálculo isolado
+do P.6c8: `motor.esforcos.cargas_fuste` no trecho de `fundacoes.muros.estabilidade.trecho_do_muro`, com o terrapleno
+inclinado β, as camadas (`Muro.camadas`), o NA de cálculo pela drenagem (`Muro.drenagem_eficaz`; sem ela o aterro
+satura até a superfície, D-279), o Coulomb na face e o repouso com o topo travado (K0·(1 + sen β), Jaky). A coesão
+continua desprezada (o critério do app `coesao_ativo_muro` fica desligado no trecho). O peso sobre o talão sobe com tg β a partir da face e soma as camadas. As funções
+`coeficiente` e `aterro` ficam para a leitura do K e para os testes do S.7c.
+
 Hipóteses conservadoras (marcadas nos avisos): a coesão c' é desprezada (o MuroCalc só a usa por critério, item 8.74);
 a componente vertical do empuxo de Coulomb (E·sen(θ + δ)), que alivia, é desprezada;
 o peso do aterro sobre o talão é o total (γ acima do NA, γsat abaixo) e a subpressão sob a base fica para a
@@ -132,10 +139,129 @@ def aterro(muro, empuxo, etapa, z_fundo: float, k: float) -> Aterro:
 
 
 def cortes(muro, etapa, z_fundo: float) -> tuple[float, ...]:
-    """As alturas (do fundo da base) em que a malha do fuste precisa de fileira: superfície do aterro e NA."""
-    _h, y_s, y_w = _alturas(muro, etapa, z_fundo)
-    return tuple(y for y in (y_s, y_w) if y is not None)
+    """As alturas (do fundo da base) em que a malha do fuste precisa de fileira: superfície do aterro, NA (só com
+    drenagem eficaz; sem ela o aterro satura até a superfície, D-279) e as interfaces das camadas (S.7h; as camadas
+    sobem do topo da base, a de baixo primeiro, e a etapa só corta o que ainda não foi lançado no topo)."""
+    h, y_s, y_w = _alturas(muro, etapa, z_fundo)
+    if not getattr(muro, "drenagem_eficaz", True):
+        y_w = None
+    ys = [y_s] + ([y_w] if y_w is not None else [])
+    y = h
+    for c in reversed(getattr(muro, "camadas", None) or ()):
+        y += float(c.espessura)
+        if h + TOL < y < y_s - TOL:
+            ys.append(y)
+    return tuple(ys)
 
 
-__all__ = ["Aterro", "aterro", "coeficiente", "cortes", "ka_rankine", "ka_coulomb", "k0_jaky", "CASOS", "EMPUXO",
+# --- S.7h: o aterro pelo motor do MuroCalc (o mesmo do P.6c8 da frente do editor) ---------------------------------
+@dataclass(frozen=True)
+class Perfil:
+    """O aterro de um muro numa etapa pelo motor do MuroCalc (`fundacoes.muros.motor`): diagramas de pressão
+    horizontal na face do fuste [(y, p)] (y do fundo da base, kPa; pontos duplos nas interfaces das camadas), o peso
+    sobre o talão por coluna e a sobrecarga. `empuxo` = solo efetivo sem a sobrecarga; `agua`; `com_sobrecarga` = o solo
+    com a q (a parcela da q é a diferença). `trecho` é o trecho do app (a estabilidade, S.7f, usa o plano pelo fim do talão dele)."""
+    h: float
+    y_s: float
+    y_w: float | None                    # NA de cálculo (do fundo da base), com a regra da drenagem (D-279)
+    metodo: str | None                   # o candidato que governou no fuste ("Rankine", "Coulomb") ou "repouso"
+    empuxo: tuple[tuple[float, float], ...]
+    agua: tuple[tuple[float, float], ...]
+    com_sobrecarga: tuple[tuple[float, float], ...]
+    q: float
+    trecho: dict
+
+    def pressao(self, y: float, lado: int = 1) -> float:
+        """EMPUXO no fuste (kPa) na cota y; `lado` +1 = logo acima (a casca de cima numa interface), −1 = logo abaixo."""
+        return _valor(self.empuxo, y, lado) + _valor(self.agua, y, lado)
+
+    def pressao_q(self, y: float, lado: int = 1) -> float:
+        return _valor(self.com_sobrecarga, y, lado) - _valor(self.empuxo, y, lado)
+
+    def no_aterro(self, y0: float, y1: float) -> bool:
+        return y1 > self.h + TOL and y0 < self.y_s - TOL
+
+    def peso_sobre_talao(self, x: float) -> float:
+        """Peso do aterro (kPa) na coluna de abscissa x (da face livre da ponta) sobre o talão: do topo da base à
+        superfície, que sobe com tg β a partir da face do fuste na cota y_s (`motor.empuxo.plano_empuxo`); γ acima do
+        NA e γsat abaixo, camada a camada (a parte acima de y_s é da 1ª camada, como no motor). Sem o NA de cálculo
+        acima de y_s, a cunha acima de y_s fica seca; com o aterro saturado (NA = y_s) ela satura também (o motor leva
+        o NA à superfície, `empuxo_secao`)."""
+        so, sec = self.trecho["soil"], self.trecho["section"]
+        from estructo.fundacoes.muros.motor import empuxo as me_
+        x_s = me_._x_face(sec, self.y_s)
+        topo = self.y_s + max(0.0, x - x_s) * math.tan(math.radians(so.get("beta") or 0.0))
+        camadas = [(float(k["thickness"]), float(k["gamma"]), float(k["gamma_sat"])) for k in so.get("layers") or ()]
+        if not camadas:
+            camadas = [(self.y_s, float(so["gamma"]), float(so["gamma_sat"] or so["gamma"]))]
+        yw = topo if (self.y_w is not None and self.y_w >= self.y_s - TOL) else \
+            (self.y_w if self.y_w is not None else -math.inf)
+        w, hi = 0.0, topo
+        for i, (e, g, gs) in enumerate(camadas):
+            lo = self.h if i == len(camadas) - 1 else max(self.h, hi - e if i else self.y_s - e)
+            if hi > lo:
+                molhado = max(0.0, min(hi, yw) - lo)
+                w += g * (hi - lo - molhado) + gs * molhado
+            hi = lo
+        return w
+
+
+def _valor(pontos, y: float, lado: int) -> float:
+    """Valor do diagrama linear por trechos [(y, p)] em y, do lado `lado` (+1 acima, −1 abaixo) nas descontinuidades;
+    0 fora dele."""
+    yy = y + lado * 1e-7
+    for (y1, p1), (y2, p2) in zip(pontos, pontos[1:]):
+        lo, hi = min(y1, y2), max(y1, y2)
+        if hi - lo > TOL and lo <= yy <= hi:
+            return p1 + (p2 - p1) * (yy - y1) / (y2 - y1)
+    return 0.0
+
+
+def trecho_motor(projeto, edificio, muro, etapa, travado: bool = False, repouso: bool = True,
+                 z_fundo: float | None = None) -> dict:
+    """O trecho do app do `muro` na `etapa` (`fundacoes.muros.estabilidade.trecho_do_muro`, com a drenagem do muro,
+    D-279). Sem σadm ou φ' da base (só a estabilidade precisa deles) entram valores neutros, que não mexem no empuxo.
+    `travado`: topo travado pela laje (item 8.50 do app): repouso com o critério `muros_empuxo_repouso_travado`, senão
+    o ativo. `z_fundo`: a cota do fundo da base na ocorrência (pavimento repetido); o NA da etapa é medido dela, como no
+    `trecho_do_muro`, que só conhece a 1ª. A coesão c' fica fora do empuxo (hipótese conservadora do S.7c, mantida:
+    `coesao_ativo_muro` desligado no trecho)."""
+    from dataclasses import replace
+    from estructo.fundacoes.muros.estabilidade import trecho_do_muro
+    m = muro
+    if muro.tensao_admissivel is None or muro.atrito_base is None:
+        m = replace(muro, tensao_admissivel=muro.tensao_admissivel or 1.0e3,
+                    atrito_base=muro.atrito_base if muro.atrito_base is not None else math.radians(30.0))
+    s = trecho_do_muro(edificio, m, etapa, projeto)
+    s["section"]["travamento"].update(enabled=bool(travado), y=None, empuxo="repouso" if repouso else "ativo")
+    s["criteria"]["coesao_ativo_muro"] = False
+    if z_fundo is not None:
+        h_solo = float(s["soil"]["h_soil"])
+        na = None
+        if etapa.nivel_agua is not None and float(etapa.nivel_agua) > z_fundo:
+            na = min(float(etapa.nivel_agua) - z_fundo, h_solo)
+        s["soil"]["water_level"] = na
+    return s
+
+
+def perfil(projeto, edificio, muro, etapa, z_fundo: float, travado: bool = False, repouso: bool = True) -> Perfil:
+    """O `Perfil` do muro na etapa (S.7h): pressões no fuste por `motor.esforcos.cargas_fuste` (β, camadas, NA de
+    cálculo pela drenagem, Coulomb na face, repouso com o topo travado; c' desprezada)."""
+    from estructo.fundacoes.muros.motor import esforcos as mes
+    s = trecho_motor(projeto, edificio, muro, etapa, travado, repouso, z_fundo)
+    cf = mes.cargas_fuste(s)
+    dg = cf["diagramas"]
+    h = float(muro.altura_base)
+    y_s = float(s["soil"]["h_soil"])
+    na = cf["nivel_agua"]
+    y_w = None if na is None else h + float(na)
+    if y_w is None:                      # NA de cálculo abaixo do topo da base: só a subpressão (S.7f) o vê
+        from estructo.fundacoes.muros.motor import empuxo as me_
+        n, _motivo = me_.na_de_calculo(s)
+        y_w = None if n is None or n <= TOL else float(n)
+    met = "repouso" if travado and repouso and cf.get("travamento") else cf["metodo"]
+    return Perfil(h, y_s, y_w, met, tuple(dg["sem_sobrecarga"]), tuple(dg["agua"]), tuple(dg["com_sobrecarga"]),
+                  max(0.0, float(etapa.sobrecarga or 0.0)), s)
+
+
+__all__ = ["Aterro", "Perfil", "aterro", "perfil", "trecho_motor", "coeficiente", "cortes", "ka_rankine", "ka_coulomb", "k0_jaky", "CASOS", "EMPUXO",
            "PESO_ATERRO", "SOBRECARGA", "GAMA_AGUA"]

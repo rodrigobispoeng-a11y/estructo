@@ -49,9 +49,11 @@ Regras (cada uma com a origem):
   NBR 6118 não trata; adotada por analogia a ACI 318-19, 10.7.4: inclinação do trecho dobrado ≤ 1:6, sem dobrar
   quando alguma face recua 75 mm ou mais (esperas, como acima), e estribos a até 150 mm da dobra resistindo a 1,5 × a
   componente horizontal da força no trecho inclinado. Desvio da barra no pior caso (alinhamento por um canto):
-  e = √(Δb² + Δh²); trecho inclinado na altura Lv = e / inclinação (cm inteiros, para cima), terminando no nível; força
+  e = √(Δb² + Δh²) − (φ1 + φ2)/2, porque a barra dobrada termina encostada na de cima, e não sobre ela, com o fim na
+  diagonal entre os eixos (U.13e3b2a, HIPÓTESE de geometria; e ≤ (φ1 + φ2)/2: esperas);
+  trecho inclinado na altura Lv = e / inclinação (cm inteiros, para cima), terminando no nível; força
   na barra As·fyd e todas as barras desviadas por Δb e Δh (CONSERVADOR); o trecho do pé do lance de cima fica como
-  na seção igual (traspasse sem a distância, barras alinhadas). Estribos que faltam na dobra (os de 2 ramos em cada
+  na seção igual (traspasse sem a distância, barras encostadas). Estribos que faltam na dobra (os de 2 ramos em cada
   direção, contando ⌊30/s⌋ na faixa de ±15 cm) entram a mais no lance de baixo. Só a dobra de baixo é verificada:
   com as barras comprimidas é ela que empurra para fora; a de cima fica no nível, travada pela laje (HIPÓTESE).
 
@@ -289,8 +291,11 @@ def armar_pilar(lances, *, fck: float, cobrimento: float, prolongamento_topo: fl
     if engarrafamento_inclinacao > 0.0:
         for i, e in reduz.items():
             recuo = max(lances[i - 1].b - lances[i].b, lances[i - 1].h - lances[i].h) * 100.0
-            if recuo < RECUO_MAX_ENGARRAFAMENTO_CM - 1e-9:
-                engarrafa[i] = (e, math.ceil(e / engarrafamento_inclinacao - 1e-6))
+            # a barra dobrada termina encostada na de cima, a (φ1 + φ2)/2 entre eixos (U.13e3b2, D-312), não sobre ela
+            encosto = (lances[i - 1].bitola_mm + lances[i].bitola_mm) / 20.0
+            if recuo < RECUO_MAX_ENGARRAFAMENTO_CM - 1e-9 and e - encosto > 1e-9:
+                d = e - encosto
+                engarrafa[i] = (d, math.ceil(d / engarrafamento_inclinacao - 1e-6), e)
     aco_ferro = {"CA-50": "50A", "CA-60": "60A"}
     trasp: dict = {}
 
@@ -326,7 +331,7 @@ def armar_pilar(lances, *, fck: float, cobrimento: float, prolongamento_topo: fl
         ultimo = i == len(lances) - 1
         altura_cm = la.altura * 100.0 + (prolongamento_topo * 100.0 if ultimo else 0.0)
         if i + 1 in engarrafa:            # o trecho inclinado é mais comprido que a altura que ele vence
-            e, lv = engarrafa[i + 1]
+            e, lv, _ = engarrafa[i + 1]
             altura_cm += math.hypot(lv, e) - lv
         if not ultimo and i + 1 in reduz:
             # para no topo a menos do cobrimento (7.4.7), arredondando para baixo para não comer o cobrimento
@@ -391,12 +396,12 @@ def armar_pilar(lances, *, fck: float, cobrimento: float, prolongamento_topo: fl
         if i + 1 in engarrafa:
             # estribos na dobra de baixo (ACI 318-19, 10.7.4): 1,5 × a componente horizontal da força As·fyd de todas
             # as barras, em cada direção (desvio Δb ou Δh no trecho inclinado), com 2 ramos por estribo
-            e, lv = engarrafa[i + 1]
+            e, lv, e_total = engarrafa[i + 1]
             inclinado = math.hypot(lv, e)
             f_barra = math.pi * (la.bitola_mm / 20.0) ** 2 * anc.FYK[aco] / anc.GAMA_S / 10.0   # kN
             a_t = math.pi * (la.estribo_mm / 20.0) ** 2
             f_est = 2.0 * a_t * min(anc.FYK[aco_t] / anc.GAMA_S, FYWD_MAX) / 10.0          # kN por estribo
-            desvio = max(la.b - lances[i + 1].b, la.h - lances[i + 1].h) * 100.0
+            desvio = max(la.b - lances[i + 1].b, la.h - lances[i + 1].h) * 100.0 * e / e_total   # na direção
             h_dir = FATOR_FORCA_DOBRA * la.n_barras * f_barra * desvio / inclinado
             n_nec = math.ceil(h_dir / f_est - 1e-9)
             extra = max(0, n_nec - math.floor(2.0 * FAIXA_DOBRA_CM / s_cm + 1e-9))

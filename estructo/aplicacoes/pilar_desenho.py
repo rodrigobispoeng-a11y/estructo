@@ -30,14 +30,16 @@ import math
 
 from estructo.aplicacoes import sapata_desenho as sd
 from estructo.desenho import documento as dd
+from estructo.desenho import ferro_desenho as fd
 from estructo.desenho import tipos_ferro as tf
 from estructo.desenho.ferro_desenho import FORMATO_ESCRITORIO, Ferro
 from estructo.desenho.ferros import texto_bitola
 
 N_FORMA, N_FERRO, N_COTA, N_TITULO = 216, 220, 221, 222
-N_BARRA_CORTE, N_NIVEL, N_VISTAS = 224, 227, 235
+N_BARRA_CORTE, N_NIVEL, N_PILAR, N_VISTAS = 224, 227, 228, 235
 NIVEIS = ((N_FORMA, "Forma"), (N_FERRO, "Armaduras"), (N_COTA, "Cotas"), (N_TITULO, "Título"),
-          (N_BARRA_CORTE, "Barras cortadas"), (N_NIVEL, "Níveis do edifício"), (N_VISTAS, "Textos e escalas"))
+          (N_BARRA_CORTE, "Barras cortadas"), (N_NIVEL, "Níveis do edifício"), (N_PILAR, "Pilar (seção)"),
+          (N_VISTAS, "Textos e escalas"))
 ESCALA = 50
 K_SECAO = 2.0                          # 1:25 dentro do documento em 1:50
 TITULO_MM, NIVEL_MM, PE_DIREITO_MM, ESCALA_MM, TEXTO_MM = 4.0, 3.0, 2.5, 3.0, 2.0
@@ -47,6 +49,9 @@ X_BARRA_MM = 101.0                     # barras da elevação
 AFASTA_LANCE_MM = 2.0                  # barras de lances vizinhos, para a emenda aparecer
 X_FAIXA_MM = 106.0                     # faixas dos estribos
 MARGEM_MM = 8.0                        # moldura
+GANCHO_CROQUI_M = (0.08, 0.075)       # pernas do gancho rebatido no croqui do estribo (medidas na prancha 011)
+GRAMPO_CROQUI_M = (0.025, 0.05)       # afastamento dos ganchos e perna no croqui do grampo (prancha 011)
+FOLGA_PONTA_M = 0.0075                # a outra ponta para antes do canto (prancha 011)
 RAIO_BARRA_MM = 0.5                    # barra em corte (1 mm de diâmetro no papel)
 ACO_FERRO = {"CA-50": "50A", "CA-60": "60A"}
 
@@ -67,7 +72,14 @@ class _Pilar:
             return self._secao_circular(la, posicao, x0, y0, cobrimento)
         f, k = self.f, K_SECAO
         b, h = la.b * k, la.h * k
-        f.prim(N_FORMA, "Polilinha", [(x0, y0), (x0 + b, y0), (x0 + b, y0 + h), (x0, y0 + h)], fechada=True)
+        # a seção com a hachura sólida do pilar, como na prancha 011 do escritório (SOLID na HACHURA, cor 9; pedido
+        # de 15/11/2026): no nível do pilar, a folha leva a hachura para a camada HACHURA e o contorno para TEXTARM
+        from estructo.aplicacoes.sapata_desenho import COR_PILAR
+        from estructo.modelo.elementos import DesenhoPlanta
+        contorno = [(x0, y0), (x0 + b, y0), (x0 + b, y0 + h), (x0, y0 + h)]
+        f.objetos.append(dd.ObjetoDesenho(nivel=N_PILAR, anotacao=DesenhoPlanta(
+            tipo="Hachura", pontos=list(contorno), padrao_hachura="Sólida", cor=COR_PILAR, opacidade=1.0)))
+        f.prim(N_PILAR, "Polilinha", contorno, fechada=True)
         c = cobrimento * k
         f.prim(N_FORMA, "Polilinha", [(x0 + c, y0 + c), (x0 + b - c, y0 + c), (x0 + b - c, y0 + h - c),
                                       (x0 + c, y0 + h - c)], fechada=True)
@@ -97,7 +109,7 @@ class _Pilar:
         f.cota((x0, y0), (x0, y0 + h), (-1.0, 0.0), self.x(2.0), la.h)
         f.texto(N_COTA, f"{la.n_barras} N{posicao.numero} ø {texto_bitola(la.bitola_mm)}",
                 (x0, y0 - self.x(3.0)), alinhar="esquerda")
-        return f.caixa(f.objetos[-(len(pontos) + n_grampos + 5):])
+        return f.caixa(f.objetos[-(len(pontos) + n_grampos + 6):])
 
     def _secao_circular(self, la, posicao, x0: float, y0: float, cobrimento: float) -> tuple:
         """Seção circular (U.13e3c1) na caixa com o canto de baixo à esquerda em (x0, y0): contorno, cobrimento e as
@@ -106,7 +118,14 @@ class _Pilar:
         f, k = self.f, K_SECAO
         r_ext = la.b / 2.0 * k
         centro = (x0 + r_ext, y0 + r_ext)
-        f.prim(N_FORMA, "Círculo", [centro], raio=r_ext)
+        # a hachura sólida do pilar, como na seção retangular (prancha 011; polígono de 72 lados por baixo do círculo)
+        from estructo.aplicacoes.sapata_desenho import COR_PILAR
+        from estructo.modelo.elementos import DesenhoPlanta
+        f.objetos.append(dd.ObjetoDesenho(nivel=N_PILAR, anotacao=DesenhoPlanta(
+            tipo="Hachura", pontos=[(centro[0] + r_ext * math.cos(2 * math.pi * i / 72),
+                                     centro[1] + r_ext * math.sin(2 * math.pi * i / 72)) for i in range(72)],
+            padrao_hachura="Sólida", cor=COR_PILAR, opacidade=1.0)))
+        f.prim(N_PILAR, "Círculo", [centro], raio=r_ext)
         f.prim(N_FORMA, "Círculo", [centro], raio=r_ext - cobrimento * k)
         r = (la.b / 2.0 - cobrimento - la.estribo_mm / 1000.0 - la.bitola_mm / 2000.0) * k
         rb = max(la.bitola_mm / 2000.0 * k, self.x(RAIO_BARRA_MM))
@@ -116,7 +135,7 @@ class _Pilar:
         f.cota((x0, y0 + 2 * r_ext), (x0 + 2 * r_ext, y0 + 2 * r_ext), (0.0, 1.0), self.x(2.0), la.b)
         f.texto(N_COTA, f"{la.n_barras} N{posicao.numero} ø {texto_bitola(la.bitola_mm)}",
                 (x0, y0 - self.x(3.0)), alinhar="esquerda")
-        return f.caixa(f.objetos[-(la.n_barras + 4):])
+        return f.caixa(f.objetos[-(la.n_barras + 5):])
 
     def estribo(self, la, posicao, x0: float, y0: float, cobrimento: float, faixa, quantidade: int,
                 aco: str, cotas: bool = True) -> None:
@@ -130,11 +149,27 @@ class _Pilar:
             barra = tf.estribo_generico(eixo, la.estribo_mm, ACO_FERRO[aco], 135)
         else:
             barra = tf.estribo_retangular(larg, alt, la.estribo_mm, ACO_FERRO[aco], 135)
-        pontos = [(x0 + k * px, y0 + k * py) for px, py in barra.pontos]
-        f.objetos.append(dd.ObjetoDesenho(nivel=N_FERRO, ferro=Ferro(
-            pontos=pontos, bitola=la.estribo_mm, aco=ACO_FERRO[aco], uso="estribo", fechada=barra.fechada,
-            pino=barra.pino, marca=posicao.numero, quantidade=quantidade, tipo="estribo", ganchos_no_eixo=True,
-            pontas_gancho=[1, 1], comprimento_cm=posicao.comprimento_cm, faixa=faixa)))
+        if cotas and la.forma != "circular":
+            # croqui do estribo como na prancha do escritório (011 e P40, pedido de 15/11/2026): o retângulo com o
+            # gancho rebatido para fora no canto de cima à esquerda, subindo a 120° e voltando a 30°; a outra ponta
+            # para pouco antes do canto. Só desenho: o comprimento é o da armação (135°, 9.4.6.1)
+            a1, a2 = math.radians(120.0), math.radians(30.0)
+            v = (GANCHO_CROQUI_M[0] * math.cos(a1), GANCHO_CROQUI_M[0] * math.sin(a1))
+            ponta = (v[0] + GANCHO_CROQUI_M[1] * math.cos(a2), v[1] + GANCHO_CROQUI_M[1] * math.sin(a2))
+            locais = [(px, alt + py) for px, py in (ponta, v)] + [(0.0, alt), (larg, alt), (larg, 0.0), (0.0, 0.0),
+                                                                 (0.0, alt - FOLGA_PONTA_M)]
+            pontos = [(x0 + k * px, y0 + k * py) for px, py in locais]
+            fechada, no_eixo, pontas = False, False, [0, 0]
+            # a chamada embaixo do croqui, em duas linhas, como na P40 (pedido de 15/11/2026, D-355)
+            chamada = [x0 + k * larg / 2, y0 - self.x(1.5)]
+        else:
+            pontos = [(x0 + k * px, y0 + k * py) for px, py in barra.pontos]
+            fechada, no_eixo, pontas = barra.fechada, True, [1, 1]
+            chamada = None
+        f.objetos.append(dd.ObjetoDesenho(nivel=N_FERRO, ferro=Ferro(chamada=chamada,
+            pontos=pontos, bitola=la.estribo_mm, aco=ACO_FERRO[aco], uso="estribo", fechada=fechada,
+            pino=barra.pino, marca=posicao.numero, quantidade=quantidade, tipo="estribo", ganchos_no_eixo=no_eixo,
+            pontas_gancho=pontas, comprimento_cm=posicao.comprimento_cm, faixa=faixa)))
         if cotas and la.forma == "circular":
             f.texto(N_COTA, f"ø{larg * 100:g}", (x0 + k * larg / 2, y0 + k * alt + self.x(1.8)))
         elif cotas:
@@ -142,14 +177,21 @@ class _Pilar:
             f.texto(N_COTA, f"{alt * 100:g}", (x0 - self.x(1.8), y0 + k * alt / 2), angulo=math.pi / 2)
 
     def grampo(self, posicao, x0: float, y0: float, faixa, grupos: int, aco: str) -> None:
-        """Grampo rebatido em 1:25, deitado, de (x0, y0), ganchos para cima; `grupos` grampos por camada."""
+        """Grampo rebatido em 1:25, deitado, de (x0, y0), ganchos para cima; `grupos` grampos por camada.
+
+        Desenhado como o estribo suplementar da prancha 011 do escritório (pedido de 15/11/2026, D-355): a barra reta
+        com os dois ganchos dobrados de volta para o mesmo lado (180°), afastados 2,5 cm e com 5 cm de perna. Só
+        desenho: o comprimento continua o da armação (`pilares.armacao`, ganchos de 135°)."""
         k = K_SECAO
         barra = tf.grampo(posicao.medidas_cm[0] / 100.0, posicao.bitola_mm, ACO_FERRO[aco], 135)
-        pontos = [(x0 + k * px, y0 + k * py) for px, py in barra.pontos]
+        L = posicao.medidas_cm[0] / 100.0 - posicao.bitola_mm / 1000.0
+        a, perna = GRAMPO_CROQUI_M
+        locais = [(perna, a), (0.0, a), (0.0, 0.0), (L, 0.0), (L, a), (L - perna, a)]
+        pontos = [(x0 + k * px, y0 + k * py) for px, py in locais]
         self.f.objetos.append(dd.ObjetoDesenho(nivel=N_FERRO, ferro=Ferro(
             pontos=pontos, bitola=posicao.bitola_mm, aco=ACO_FERRO[aco], uso="estribo", pino=barra.pino,
-            marca=posicao.numero, quantidade=grupos, grupos=grupos, tipo="grampo", ganchos_no_eixo=True,
-            pontas_gancho=[1, 1], comprimento_cm=posicao.comprimento_cm, faixa=faixa)))
+            marca=posicao.numero, quantidade=grupos, grupos=grupos, tipo="grampo", ganchos_no_eixo=False,
+            faixa_desenhada=False, comprimento_cm=posicao.comprimento_cm, faixa=faixa)))
 
     def caixa_estribo(self, n_objetos: int) -> tuple:
         """Caixa dos `n_objetos` últimos objetos (o estribo rebatido e as medidas dele) com a chamada que o ferro
@@ -162,7 +204,7 @@ class _Pilar:
                 continue
             cham = texto_chamada(o.ferro, formato=FORMATO_ESCRITORIO)
             for t in representacao(o.ferro, self.mm * 1000.0, formato=FORMATO_ESCRITORIO).textos:
-                if t.texto != cham:
+                if t.texto != cham and not (o.ferro.chamada is not None and t.texto in cham):
                     continue
                 w = len(t.texto) * sd.LARGURA_LETRA * t.altura_texto * self.mm
                 h = t.altura_texto * self.mm
@@ -178,6 +220,8 @@ class _Pilar:
         for o in self.f.objetos[-n_objetos:]:
             if o.ferro is not None:
                 o.ferro.pontos = [(px + dx, py + dy) for px, py in o.ferro.pontos]
+                if o.ferro.chamada is not None:
+                    o.ferro.chamada = [o.ferro.chamada[0] + dx, o.ferro.chamada[1] + dy]
             elif o.anotacao is not None:
                 o.anotacao.pontos = [(px + dx, py + dy) for px, py in o.anotacao.pontos]
 
@@ -306,13 +350,19 @@ def documento(nome: str, lances, arm, *, nivel_base: str, cobrimento: float, aco
         d.estribo(la, p_est, 0.0, 0.0, cobrimento, faixa, q_est, aco_t)
         # grampos (18.2.4, U.13e1): rebatidos embaixo do estribo, com a faixa 4 mm à direita da dele e "n×q" na
         # chamada (n grampos em cada camada de estribo)
-        y_g = -x(9.0)
+        y_g = -x(12.0)                  # abaixo da chamada do estribo, que fica embaixo do croqui (D-355)
+        n_grampo, textos_grampo = 0, []
         for p_g in (p for p in arm.posicoes if p.tipo == "grampo" and la.nivel in p.lances):
             q_g = p_g.quantidades[p_g.lances.index(la.nivel)]
             if q_g % q_est:
                 raise ValueError(f"grampos do lance {la.nivel} fora das camadas de estribo")
-            xg = x(X_FAIXA_MM + 4.0)
-            d.grampo(p_g, 0.0, y_g, [(xg, la.cota_base), (xg, topo), la.s_estribo, q_est], q_g // q_est, aco_t)
+            # uma única faixa para o estribo e os grampos, como na prancha 011 (pedido de 15/11/2026): o grampo conta
+            # pela faixa do estribo, sem desenhar a linha (`faixa_desenhada`), e o texto dele vai do outro lado dela
+            d.grampo(p_g, 0.0, y_g, faixa, q_g // q_est, aco_t)
+            lado = d.mm * (fd.AFASTAMENTO_TEXTO_MM + fd._altura("texto.faixa") / 2 + 4.0 * n_grampo)
+            textos_grampo.append((fd.texto_faixa_escritorio(f.objetos[-1].ferro),
+                                  (xf + lado, (la.cota_base + topo) / 2)))
+            n_grampo += 1
             y_g -= x(9.0)
         n_est = len(f.objetos) - n0
         # o estribo rebatido embaixo da seção, com a chamada; se não cabe no lance, ao lado dela
@@ -322,6 +372,8 @@ def documento(nome: str, lances, arm, *, nivel_base: str, cobrimento: float, aco
             d.mover(n_est, -ex0, dy)
         else:
             d.mover(n_est, caixa[2] + x(4.0) - ex0, caixa[3] - ey1)
+        for texto, ponto in textos_grampo:          # depois de mover o croqui: o texto é da faixa, na elevação
+            f.texto(N_COTA, texto, ponto, altura_mm=fd._altura("texto.faixa"), angulo=math.pi / 2)
         e = emendas.get(la.nivel)
         if e is not None:
             if e.no_lance_de_baixo:          # no meio da sobreposição, no topo do lance de baixo
@@ -337,7 +389,7 @@ def documento(nome: str, lances, arm, *, nivel_base: str, cobrimento: float, aco
                     alinhar="esquerda")
     # escalas, título e moldura
     y_min = min(f.caixa()[1], lances[0].cota_base - x(4.0))
-    f.texto(N_VISTAS, "1:25", (x(15.0), y_min - x(3.0)), altura_mm=ESCALA_MM)
+    f.texto(N_VISTAS, "1:25", (x(15.0), y_min - x(7.0)), altura_mm=ESCALA_MM)
     f.texto(N_VISTAS, "1:50", (x(X_FAIXA_MM + 6.0), y_min + x(6.0)), altura_mm=ESCALA_MM, angulo=math.pi / 2)
     cx = f.caixa()
     n1, n2 = 1, len(lances)

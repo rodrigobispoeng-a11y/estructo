@@ -31,6 +31,7 @@ from pathlib import Path
 
 from estructo.desenho import documento as dd
 
+FAIXA = " - faixa"               # sufixo da camada da linha da faixa de distribuição de um ferro (sai preta)
 APLICACAO = "ESTRUCTO"
 DICIONARIO_OBJETOS = "ESTRUCTO_OBJETOS"
 ESTILO_ROMANS = "Romans"
@@ -136,8 +137,18 @@ def exportar(doc: dd.DocumentoDesenho, caminho=None, unidade: str = "cm", tabela
         elif o.ferro is not None:
             from estructo.desenho.ferro_desenho import representacao
             rep = representacao(o.ferro, doc.escala, (doc.aplicacao or {}).get("formato", ""))
-            for p in (*rep.eixo, *rep.faixa):
+            for p in rep.eixo:
                 prim(p)
+            n_eixo = len(novas)
+            for p in rep.faixa:
+                prim(p)
+            # a linha da faixa de distribuição vai para a camada «<nível> - faixa», preta (pedido do Eng. Rodrigo,
+            # 15/11/2026): a folha (`saida_folha`) a tira da camada do ferro
+            camada_faixa = camadas[o.nivel] + FAIXA
+            if camada_faixa not in dxf.layers:
+                dxf.layers.add(camada_faixa, color=7)
+            for e in novas[n_eixo:]:
+                e.dxf.layer = camada_faixa
             for t in rep.textos:
                 texto_centrado(t)
         elif o.tabela is not None:

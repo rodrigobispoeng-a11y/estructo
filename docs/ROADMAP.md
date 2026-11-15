@@ -852,6 +852,10 @@ dos apps da família como referência de aceite. Só DXF até o ADR da bibliotec
     editável (bitolas, espaçamentos, fração da negativa) com desfazer, «Atualizar do modelo» mantendo o arranjo e o
     desenhado à mão (D-153); a prancha de escadas sai pela aplicação (detalhe reconciliável); captura
     `docs/capturas/P.6g3-aplicacao-escada.png`
+  - [x] P.6g3a Apoios da escada no corte A-A (pedido do Eng. Rodrigo, 15/11/2026): viga, pilar e laje das pontas em
+    `aplicacoes/escada_apoios.py`, unidos e sem o perfil do lance, com o nome da viga e do pilar; as lajes do piso de
+    cada ponta que continuam para fora; o fundo do lance ligado ao fundo da laje de chegada; os apoios entram na
+    reconciliação; as N2 em cima do gabarito, com os ganchos para baixo (D-354)
   - [ ] P.6g4 Plissada, espinha de peixe e balanço, quando houver referência
   - [ ] P.6g5 [validação] Comparação com a prancha do escritório nas tolerâncias da D-149
 - [ ] P.6h (pedido de 13/11/2026 12h00) Cortina de estacas como elemento novo, com o motor `murocalc/cortina` do
@@ -1090,7 +1094,9 @@ dos apps da família como referência de aceite. Só DXF até o ADR da bibliotec
     (item «Memorial de cálculo» da lista de emissão, do edifício ou de um pavimento; Emitir grava o PDF pelo
     `desenho/memorial_pdf.py`, FORMATO PROVISÓRIO isolado para trocar quando vier o modelo da D-267; alterar sapata,
     alavanca ou muro deixa o memorial «Atualizar»)
-  - [ ] P.9g [validação] Memorial de um edifício de exemplo conferido pelo Eng. Rodrigo
+  - [x] P.9g [validação] Memorial de um edifício de exemplo conferido pelo Eng. Rodrigo. VALIDADO por Eng. Rodrigo em
+    15/11/2026 (14h26 UTC, «ok»): o memorial do edifício-modelo sai «NÃO VERIFICADO» até o dimensionamento alimentar as
+    memórias; o modelo de memorial do escritório segue na D-267
   - Vigas (frente própria, D-280 em diante), blocos (Q.10) e pilares (U.15) entregam o memorial pela estrutura do P.9b
 - A aplicação de lajes fica na Fase L (L.8), pelo tamanho da frente (pedido de 12/11/2026).
 

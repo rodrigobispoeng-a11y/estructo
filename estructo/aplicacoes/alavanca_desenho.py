@@ -270,7 +270,7 @@ def _planta(f, d: av.AlavancaDados, d2: sp.SapataDados | None, por_tipo: dict, a
     fim_vao = d.x_p2 - d2.B / 2 if d2 is not None else d.x_p2 - d.p2.bx / 2
     f.texto(N_FORMA, f"{d.nome} {sd.texto_cm(d.bw)}×{sd.texto_cm(d.hv)}", ((d.B1 + fim_vao) / 2,
                                                                             d.bw / 2 + 1.0 * t))
-    # cotas: em cima a posição do P1, B1, o vão e z; à esquerda A1 (além da divisa); bw no vão
+    # cotas: em cima a posição do P1, B1 e o vão (sem o z entre eixos, pedido de 15/11/2026); à esquerda A1 (além da divisa); bw no vão
     topo = (0.0, 1.0)
     af = (ym - a1) + 2.5 * t
     xs = [0.0] + ([d.f] if d.f > 1e-6 else []) + [d.f + d.p1.bx]
@@ -279,7 +279,6 @@ def _planta(f, d: av.AlavancaDados, d2: sp.SapataDados | None, por_tipo: dict, a
     pts = [0.0, d.B1, fim_vao] + ([d.x_p2 + d2.B / 2] if d2 is not None else [d.xend])
     for u, v in zip(pts, pts[1:]):
         f.cota((u, a1), (v, a1), topo, af + 2.4 * t, v - u)
-    _cota(f, (d.x_p1, a1), (d.x_p2, a1), topo, af + 4.8 * t, f"z = {sd.texto_cm(d.z)}")
     f.cota((0.0, -a1), (0.0, a1), (-1.0, 0.0), 4.5 * t, d.A1)
     xb = d.B1 + 0.25 * (fim_vao - d.B1)
     f.cota((xb, -d.bw / 2), (xb, d.bw / 2), (-1.0, 0.0), 0.0, d.bw)
@@ -433,12 +432,7 @@ def _corte_a(f, d, por_tipo, nv):
     if p and nv["topo"]:
         z, us = nv["topo"][0]
         cham.append((us[-1], z, hv + 1.0 * t, f"{p.quantidade} {p.nome} φ {sp.br_num(p.phi, 1)}"))
-    pe = por_tipo["estribo"]
-    o = d.cobrimento + pe.phi / 2000
-    txt = f"{pe.nome} φ {sp.br_num(pe.phi, 1)} C/{int(math.floor(d.estribos_vao.s * 100 + 1e-6))}"
-    if ramos > 2 and "grampo" in por_tipo:
-        txt += f" + {ramos - 2} {por_tipo['grampo'].nome}"
-    cham.append((b2 - o, 0.62 * hv, 0.62 * hv, txt))
+    # sem a chamada do estribo: ele está no croqui e no corte longitudinal (pedido de 15/11/2026)
     p = por_tipo.get("pele")
     if p and nv["pele"]:
         z = nv["pele"][len(nv["pele"]) // 2 - 1] if len(nv["pele"]) > 1 else nv["pele"][0]
@@ -575,7 +569,13 @@ def documento(d: av.AlavancaDados, d2: sp.SapataDados | None = None, escala: int
         doc2 = sd.documento(arm2, escala, magro, letras=("C", "D"))
         objs = [o for o in doc2.objetos if o.nivel not in (N_TABELA, N_NOTAS)]
         cx = f.caixa(objs)
-        sd._mover_croqui(objs, planta[0] - cx[0], baixo - 2 * vao - cx[3])
+        dx, dy = planta[0] - cx[0], baixo - 2 * vao - cx[3]
+        sd._mover_croqui(objs, dx, dy)
+        for o in objs:                      # a faixa anda com a sapata inteira (ficava na planta da S1)
+            if o.ferro is not None and o.ferro.faixa is not None:
+                fx = list(o.ferro.faixa)
+                fx[0], fx[1] = (fx[0][0] + dx, fx[0][1] + dy), (fx[1][0] + dx, fx[1][1] + dy)
+                o.ferro.faixa = fx
         f.objetos.extend(objs)
 
     # tabela e resumo consolidados à direita, abaixo da linha da planta; notas embaixo

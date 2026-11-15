@@ -8,7 +8,7 @@ pavimento). Ficam gravados no documento (`aplicacao["dados"]`), como no muro (P.
 - `refazer` é o comando com desfazer que troca os objetos gerados pelos dos dados novos; o que foi desenhado à mão
   fica, e mudança feita à mão num objeto gerado se perde ao refazer (D-153, como no muro e na sapata);
 - `diferencas` diz o que mudou entre os dados do detalhe e os de hoje do modelo ("escada", "cobrimento",
-  "multiplicador"). O arranjo é ajuste do detalhe, não do modelo: atualizar do modelo mantém o arranjo do detalhe
+  "multiplicador", "apoios": os apoios no corte A-A, `escada_apoios`, P.6g3a). O arranjo é ajuste do detalhe, não do modelo: atualizar do modelo mantém o arranjo do detalhe
   (`dados_da_escada(..., parametros=)`).
 
 A armação continua a de partida por arranjo (D-266/D-352): sem esforços validados não há verificação (G04, K.9d).
@@ -19,13 +19,14 @@ import copy
 import json
 from dataclasses import asdict, dataclass, field, fields
 
+from estructo.aplicacoes import escada_apoios as eap
 from estructo.aplicacoes import escada_lisa as el
 from estructo.desenho import documento as dd
 
 ESCALAS = (20, 25, 50)
 BITOLAS_MM = (5.0, 6.3, 8.0, 10.0, 12.5, 16.0, 20.0)       # NBR 7480
 CAMPOS_PARAMETROS = tuple(f.name for f in fields(el.ParametrosEscada))
-CAMPOS_RECONCILIACAO = ("escada", "cobrimento", "multiplicador")
+CAMPOS_RECONCILIACAO = ("escada", "cobrimento", "multiplicador", "apoios")
 
 
 @dataclass
@@ -34,6 +35,7 @@ class DadosEscada:
     cobrimento: float                                       # m
     parametros: el.ParametrosEscada = field(default_factory=el.ParametrosEscada)
     multiplicador: int = 1
+    apoios: tuple = ()                                      # `escada_apoios.ApoioNoCorte` do corte A-A (P.6g3a)
 
 
 def validar_parametros(p: el.ParametrosEscada) -> list[str]:
@@ -54,7 +56,7 @@ def para_dict(d: DadosEscada) -> dict:
     if erros:
         raise ValueError("; ".join(erros))
     return {"escada": asdict(d.escada), "cobrimento": float(d.cobrimento), "parametros": asdict(d.parametros),
-            "multiplicador": int(d.multiplicador)}
+            "multiplicador": int(d.multiplicador), "apoios": eap.para_lista(d.apoios)}
 
 
 def _construtor(cls, dados, caminho):
@@ -71,13 +73,14 @@ def de_dict(dados: dict) -> DadosEscada:
     from estructo.modelo.elementos import construir_escada
     if not isinstance(dados, dict):
         raise ValueError("dados da escada: esperado objeto")
-    desconhecidos = set(dados) - {"escada", "cobrimento", "parametros", "multiplicador"}
+    desconhecidos = set(dados) - {"escada", "cobrimento", "parametros", "multiplicador", "apoios"}
     if desconhecidos:
         raise ValueError(f"dados da escada: campos desconhecidos {sorted(desconhecidos)}")
     try:
         escada = construir_escada(copy.deepcopy(dados["escada"]), _construtor)
         par = _construtor(el.ParametrosEscada, dict(dados.get("parametros") or {}), "parametros")
-        d = DadosEscada(escada, float(dados["cobrimento"]), par, int(dados.get("multiplicador", 1)))
+        d = DadosEscada(escada, float(dados["cobrimento"]), par, int(dados.get("multiplicador", 1)),
+                        eap.de_lista(dados.get("apoios", [])))
     except (KeyError, TypeError) as erro:
         raise ValueError(f"dados da escada: escada ou arranjo inválidos ({erro})") from erro
     erros = validar_parametros(d.parametros)
@@ -89,9 +92,10 @@ def de_dict(dados: dict) -> DadosEscada:
 def dados_da_escada(edificio, pavimento, escada, parametros: el.ParametrosEscada | None = None) -> DadosEscada:
     """Os dados de hoje do modelo: a escada (cópia), o cobrimento do edifício para a escada e as repetições do
     pavimento; `parametros` = o arranjo a manter (o do detalhe), None = o de partida."""
+    apoios, _avisos = eap.apoios_no_corte(edificio, pavimento, escada)
     return DadosEscada(copy.deepcopy(escada), el.cobrimento_da_escada(edificio),
                        parametros if parametros is not None else el.ParametrosEscada(),
-                       max(1, int(getattr(pavimento, "repeticoes", 1) or 1)))
+                       max(1, int(getattr(pavimento, "repeticoes", 1) or 1)), apoios)
 
 
 def novo(d: DadosEscada, escala: int | None = None) -> dd.DocumentoDesenho:
@@ -101,7 +105,8 @@ def novo(d: DadosEscada, escala: int | None = None) -> dd.DocumentoDesenho:
     if escala is not None and escala not in ESCALAS:
         raise ValueError("escala da escada deve ser 1:20, 1:25 ou 1:50")
     dados = para_dict(d)
-    doc = ed.documento(d.escada, el.armar(d.escada, d.cobrimento, d.parametros), escala or ed.ESCALA)
+    doc = ed.documento(d.escada, el.armar(d.escada, d.cobrimento, d.parametros), escala or ed.ESCALA,
+                      apoios=d.apoios)
     doc.multiplicador = max(1, int(d.multiplicador))
     marcar_multiplicador(doc)
     doc.aplicacao.update({"dados": dados, "escala": escala, "objetos": [o.id for o in doc.objetos]})
@@ -140,7 +145,7 @@ def diferencas(doc: dd.DocumentoDesenho, d: DadosEscada) -> list[str]:
         return ["documento"]
     antes = json.loads(json.dumps(app["dados"]))
     agora = json.loads(json.dumps(para_dict(DadosEscada(d.escada, d.cobrimento, el.ParametrosEscada(**{
-        k: v for k, v in antes.get("parametros", {}).items() if k in CAMPOS_PARAMETROS}), d.multiplicador))))
+        k: v for k, v in antes.get("parametros", {}).items() if k in CAMPOS_PARAMETROS}), d.multiplicador, d.apoios))))
     return [c for c in CAMPOS_RECONCILIACAO if antes.get(c) != agora.get(c)]
 
 

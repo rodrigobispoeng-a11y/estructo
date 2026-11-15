@@ -57,41 +57,28 @@ def test_cobrimento_na_normal_da_face_inclinada():
     assert _pos(_dados(espessura_topo=0.20))["fuste_terra_longa"].perfil[-1] == pytest.approx([0.912, 0.25])
 
 
-def _zonas(phi, ah=0.0228, fd=0.008):
-    """Zonas proibidas refeitas aqui (docstring de `_defasar_da_base`): U de cima Ø12,5 c/10 a partir de 0,03625,
-    (Ø + 12,5)/2 + Ø; U de baixo Ø16 c/15 a partir de 0,038, √((a_h + (Ø + 16)/2)² − (8 + (16 + Ø)/2)²) + Ø."""
-    r_s = (phi + 0.0125) / 2 + phi
-    r_i = math.sqrt((ah + (phi + 0.016) / 2) ** 2 - (fd + (0.016 + phi) / 2) ** 2) + phi
-    return [(0.03625 + 0.10 * k, r_s) for k in range(100)] + [(0.038 + 0.15 * k, r_i) for k in range(67)]
-
-
-def _presas(ts, zonas):
-    return sum(any(abs(t - o) < r - 1e-9 for o, r in zonas) for t in ts)
-
-
-@pytest.mark.parametrize("papel,phi,s,n,nome", [("fuste_livre", 0.008, 0.20, 50, "face livre"),
-                                                ("fuste_terra_longa", 0.016, 0.125, 80, "face do aterro")])
-def test_familia_das_verticais_defasada_inteira(papel, phi, s, n, nome):
-    """A família anda δ ∈ [0; sobra] (sobra = 10 − 2·(0,03 + Ø/2) − (n − 1)·s) para o menor δ com mais estações fora
-    das zonas; espaçamento e quantidade do c/s mantidos; as que ficam presas vão para o aviso. A busca é refeita aqui
-    de mm em mm sobre as zonas recalculadas."""
+@pytest.mark.parametrize("papel,s2,n,presas,nome", [("fuste_terra_longa", 0.10, 99, 33, "face do aterro"),
+                                                     ("fuste_livre", 0.20, 50, 16, "face livre")])
+def test_verticais_no_meio_passo_do_u_de_cima(papel, s2, n, presas, nome):
+    """D-387: U de cima c/10 a partir de 0,03625; verticais em 0,03625 + 0,05 = 0,08625 + k·s'. Aterro c/12,5 → s' =
+    0,10·⌊1,25⌋ = 0,10, n = ⌊(10 − 0,038 − 0,08625)/0,10⌋ + 1 = 99; face livre c/20 → s' = 0,20, n = ⌊(9,966 −
+    0,08625)/0,20⌋ + 1 = 50. Nenhuma no plano do U de cima (a 5 cm dele). U de baixo c/15 a partir de 0,038: zona
+    √((22,8 + 16)² − 24²) + 16 = 46,49 mm (Ø16) e √((22,8 + 12)² − 20²) + 8 = 36,48 mm (Ø8); módulo 0,30 as verticais
+    caem em 0,08625, 0,18625 e 0,28625 e o U em 0,038 e 0,188: só a de 0,18625 (a 1,75 mm) fica presa, uma em três:
+    33 de 99 e 16 de 50."""
     det = am.detalhar_trecho(_novo(), 10.0)
-    ts = next(p for p in det.posicoes if p.papel == papel).estacoes
-    e = 0.03 + phi / 2
-    base = [e + k * s for k in range(n)]
-    sobra = 10.0 - 2 * e - (n - 1) * s
-    zonas = _zonas(phi)
-    melhor = min(range(int(sobra * 1000 + 1e-9) + 1), key=lambda k: (_presas([t + k / 1000 for t in base], zonas), k))
-    assert len(ts) == n and all(abs((b - a) - s) < 1e-9 for a, b in zip(ts, ts[1:]))
-    assert ts[0] == pytest.approx(e + melhor / 1000)
-    presas = _presas(ts, zonas)
-    assert presas > 0 and any(f"fuste {nome}: {presas} estação" in a for a in det.avisos)
+    p = next(x for x in det.posicoes if x.papel == papel)
+    assert (p.espacamento, p.quantidade) == (pytest.approx(s2), n)
+    assert p.estacoes[0] == pytest.approx(0.08625) and all(abs((b - a) - s2) < 1e-9 for a, b in zip(p.estacoes, p.estacoes[1:]))
+    sup = [0.03625 + 0.10 * k for k in range(100)]
+    assert all(min(abs(t - o) for o in sup) >= 0.05 - 1e-9 for t in p.estacoes)
+    assert any(f"fuste {nome}: {presas} estação" in a for a in det.avisos)
 
 
-def test_no_3d_sobram_so_as_estacoes_no_plano_dos_u():
-    """Com as regras adotadas, o detector só acusa as verticais (e os pés) que ficaram no plano dos U, as avisadas."""
-    assert _acusados(co.do_documento(md.documento(_novo(), 0))) == {
-        ("C1", ("N2", "N6")), ("C2", ("N2", "N5")), ("C2", ("N4", "N5"))}
+def test_no_3d_sobram_so_os_pes_paralelos_ao_u_de_baixo():
+    """Com as regras adotadas, o detector só acusa o pé das esperas paralelo ao U de baixo nas estações avisadas (C2,
+    folga livre menor que a_h); nenhuma interpenetração."""
+    assert _acusados(co.do_documento(md.documento(_novo(), 0))) == {("C2", ("N2", "N5")), ("C2", ("N4", "N5"))}
 
 
 def test_modo_murocalc_gravado_so_quando_ligado():
@@ -100,3 +87,48 @@ def test_modo_murocalc_gravado_so_quando_ligado():
     assert dd["compativel_murocalc"] is True and am.de_dict(dd).compativel_murocalc is True
     assert am.de_dict(am.para_dict(_novo())).compativel_murocalc is False
     assert replace(_dados(), compativel_murocalc=False) == _novo()
+
+
+def _arranjo(d, **k):
+    from estructo.modelo import muros as mu
+    troca = {c: mu.BarrasMuro(phi, s) for c, (phi, s) in k.items()}
+    return replace(d, arranjo=replace(d.arranjo, **troca))
+
+
+def test_trecho_curto_nao_perde_barra():
+    """L = 0,50, face livre c/20: c/s dá ⌊(0,50 − 0,068)/0,20⌋ + 1 = 3. Grade do U de cima com s' = 0,20 a partir de
+    0,08625: ⌊(0,466 − 0,08625)/0,20⌋ + 1 = 2 < 3; o próximo candidato, s' = 0,10: ⌊0,37975/0,10⌋ + 1 = 4."""
+    p = _pos(_novo(), 0.50)["fuste_livre"]
+    assert (p.quantidade, p.espacamento) == (4, pytest.approx(0.10)) and p.estacoes[0] == pytest.approx(0.08625)
+
+
+def test_quantidade_nunca_abaixo_da_do_c_s():
+    """Varredura de L de 0,20 a 6,00 m (passo de 1 cm), face livre c/20 e aterro c/12,5 com U de cima c/10."""
+    d = _novo()
+    for cm in range(20, 601):
+        L = cm / 100
+        pos = _pos(d, L)
+        for papel, phi, s in (("fuste_livre", 0.008, 0.20), ("fuste_terra_longa", 0.016, 0.125)):
+            n0 = math.floor((L - 2 * (0.03 + phi / 2)) / s + 1e-9) + 1
+            q = pos[papel].quantidade + (pos["fuste_terra_curta"].quantidade if "fuste_terra_curta" in pos
+                                         and papel == "fuste_terra_longa" else 0)
+            assert q >= n0, (L, papel)
+
+
+def test_u_de_cima_mais_espacado_que_a_vertical():
+    """s_U > s. (a) U c/15, face livre c/10: múltiplos não cabem; s_U/3 = 0,05 (m ímpar; ≥ s/2), t0 = 0,03625 + 0,075 −
+    0,05 = 0,06125, ⌊(9,966 − 0,06125)/0,05⌋ + 1 = 199 ≥ 100; as estações a 0,025 + 0,05·j − 0,15·k (múltiplo ímpar de
+    2,5 cm) do U, nunca no plano. (b) U c/20, aterro c/12,5: s_U/3 = 6,67 cm não sai no rótulo e s_U/5 = 4 cm passa do
+    dobro do aço: fica o c/12,5 do dimensionamento, com aviso."""
+    d = _arranjo(_novo(), base_superior=(12.5, 0.15), fuste_livre=(8.0, 0.10))
+    det = am.detalhar_trecho(d, 10.0)
+    p = next(x for x in det.posicoes if x.papel == "fuste_livre")
+    assert (p.quantidade, p.espacamento) == (199, pytest.approx(0.05)) and p.estacoes[0] == pytest.approx(0.06125)
+    sup = [0.03625 + 0.15 * k for k in range(67)]
+    assert all(min(abs(t - o) for o in sup) >= 0.025 - 1e-9 for t in p.estacoes)
+    assert p.rotulo.startswith("199 N") and "C/5 " in p.rotulo
+    d = _arranjo(_novo(), base_superior=(12.5, 0.20))
+    det = am.detalhar_trecho(d, 10.0)
+    p = next(x for x in det.posicoes if x.papel == "fuste_terra_longa")
+    assert (p.quantidade, p.espacamento, p.estacoes[0]) == (80, 0.125, pytest.approx(0.038))
+    assert any(a.startswith("fuste face do aterro: sem espaçamento compatível") for a in det.avisos)

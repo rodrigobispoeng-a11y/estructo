@@ -142,6 +142,13 @@ def criar(nome: str):
         tela.atualizar_interacao()
         tela.resize(1500, 950)
         return tela
+    if nome == "calculadora_sapata":            # P.12d4: calculadora de sapata com G e Q de exemplo
+        from estructo.fundacoes.blocos.contrato import Esforcos
+        from estructo_ui.sapatas.calculadora import CalculadoraSapata
+        tela = CalculadoraSapata(esforcos={"G": Esforcos(N=600.0, Mx=20.0), "Q": Esforcos(N=200.0, My=15.0)})
+        tela.resize(int(os.environ.get("ESTRUCTO_LARGURA", "1600")), int(os.environ.get("ESTRUCTO_ALTURA", "950")))
+        tela.calculo.abas.setCurrentIndex(int(os.environ.get("ESTRUCTO_ABA_SAPATA", "0")))
+        return tela
     if nome == "sapata":                        # P.12d3: janela da sapata (desenho e detalhamento), aba por variável
         from estructo_ui.janelas.sapata import JanelaSapata
         tela = JanelaSapata()

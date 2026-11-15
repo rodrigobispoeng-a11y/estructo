@@ -122,3 +122,25 @@ def test_calculadora_de_alavanca_abre_o_editor_fora_do_modelo(qtbot):
     janela = j._calculadora_alavanca
     assert "não dimensionada" in janela.windowTitle() and janela._gravar_no_projeto is None
     janela.close()
+
+
+def test_p12d4_armadura_calculada_em_destaque_e_estado(qtbot):
+    """P.12d4 (pedido do Eng. Rodrigo, 15/11: a armadura da calculadora é calculada, não informada): os indicadores
+    mostram a malha inferior do cálculo; editar uma entrada marca o resultado como anterior; o editor diz a origem."""
+    from estructo.fundacoes.blocos.contrato import Esforcos
+    from estructo_ui.ferramenta_isolada import ATUALIZADO, DESATUALIZADO
+    from estructo_ui.sapatas.calculadora import CalculadoraSapata
+    c = CalculadoraSapata(esforcos={"G": Esforcos(N=600.0), "Q": Esforcos(N=200.0)})
+    qtbot.addWidget(c)
+    r = c.resultado
+    assert r is not None and r.erro is None
+    arr, comb = r.armadura["x"]
+    assert c.calculo.armadura_x.valor.text().startswith(f"{arr.n} Ø") and comb in c.calculo.armadura_x.detalhe.text()
+    assert c.calculo.faixa_estado.estado == ATUALIZADO
+    c.B.setValue(c.B.value() + 0.2)
+    assert c.calculo.faixa_estado.estado == DESATUALIZADO
+    assert c.calcular() and c.calculo.faixa_estado.estado == ATUALIZADO
+    ed = c.abrir_editor()
+    qtbot.addWidget(ed)
+    assert "calculada" in ed.origem_armadura.text()
+    ed.close()

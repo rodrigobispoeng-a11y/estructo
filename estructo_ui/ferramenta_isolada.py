@@ -428,3 +428,39 @@ class Rodape(QFrame):
     def adicionar(self, w: QWidget, esticar: int = 0) -> QWidget:
         self.linha.addWidget(w, esticar)
         return w
+
+
+class CartaoIndicador(QFrame):
+    """Indicador de resultado, como na proposta: símbolo à esquerda, título pequeno e valor grande."""
+
+    def __init__(self, titulo: str, simbolo: str = "") -> None:
+        super().__init__()
+        self.setObjectName("cartaoFerramenta")
+        self.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, True)
+        linha = QHBoxLayout(self)
+        linha.setContentsMargins(14, 8, 14, 8)
+        linha.setSpacing(12)
+        if simbolo:
+            s = QLabel(simbolo)
+            s.setObjectName("simboloCartao")
+            linha.addWidget(s)
+        col = QVBoxLayout()
+        col.setSpacing(0)
+        t = QLabel(titulo)
+        t.setObjectName("tituloIndicador")
+        self.valor = QLabel()
+        self.valor.setObjectName("valorCartao")
+        self.valor.setWordWrap(True)
+        self.detalhe = QLabel()
+        self.detalhe.setObjectName("textoSecundario")
+        self.detalhe.setWordWrap(True)
+        col.addWidget(t)
+        col.addWidget(self.valor)
+        col.addWidget(self.detalhe)
+        linha.addLayout(col, 1)
+
+    def definir(self, valor: str, detalhe: str = "", cor: str | None = None) -> None:
+        self.valor.setText(valor)
+        self.valor.setStyleSheet(f"color:{cor or CORES.petroleo_escuro};")
+        self.detalhe.setText(detalhe)
+        self.detalhe.setVisible(bool(detalhe))

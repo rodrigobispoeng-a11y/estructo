@@ -217,7 +217,8 @@ class JanelaSapata(QDialog):
         self.resumo_armaduras.setTextFormat(Qt.TextFormat.RichText)
         res.layout_conteudo.addWidget(self.resumo_armaduras)
         ca.addWidget(res)
-        ca.addWidget(FaixaInfo("Armaduras informadas — não verificadas nesta janela."))
+        self.info_armaduras = FaixaInfo("Armaduras informadas — não verificadas nesta janela.")
+        ca.addWidget(self.info_armaduras)
         ir_faixas = QPushButton("↗ Faixas sob pilares: editar na aba Pilares")
         ir_faixas.setProperty("papel", "link")
         ir_faixas.clicked.connect(lambda: self.abas.setCurrentIndex(1))
@@ -291,7 +292,8 @@ class JanelaSapata(QDialog):
             self.botoes[nome] = b
         self.estado_documento = QLabel()
         self.estado_documento.setObjectName("estadoDocumento")
-        rodape.adicionar(QLabel("Armaduras informadas — não verificadas nesta janela."))
+        self.origem_armadura = QLabel("Armaduras informadas — não verificadas nesta janela.")
+        rodape.adicionar(self.origem_armadura)
         rodape.adicionar(self.estado_documento, 1)
         for texto, nome, acao, papel in (("Abrir…", "abrirSapata", self.abrir, ""),
                                          *((("Gravar no projeto", "gravarNoProjetoSapata", self.gravar_no_projeto,
@@ -332,7 +334,7 @@ class JanelaSapata(QDialog):
         self._marcar_estado()
         # enquadra depois do layout dimensionado (P.12d3); depois só pelo botão, sem perder o zoom de trabalho
         from PySide6.QtCore import QTimer
-        QTimer.singleShot(0, self.vista.enquadrar)
+        QTimer.singleShot(0, self.vista.canvas, self.vista.enquadrar)   # contexto: não roda se a janela fechou
         self.vista.enquadrar()
 
     # --- formulário ↔ dados -----------------------------------------------------------------------------------------
@@ -613,6 +615,11 @@ class JanelaSapata(QDialog):
         self.faixa_avisos.setVisible(bool(avisos))
         self.aviso_fck.setVisible(not d.fck)
         self._mostrar_resumo(d)
+
+    def definir_origem_armadura(self, texto: str) -> None:
+        """Quem abre a janela diz de onde veio a malha (ex.: a calculadora, com a malha inferior do cálculo)."""
+        self.origem_armadura.setText(texto)
+        self.info_armaduras.texto.setText(texto)
 
     def _mostrar_resumo(self, d: sp.SapataDados) -> None:
         """Resumos da Geometria e da Armaduras: só as malhas ativas (desmarcada não entra)."""

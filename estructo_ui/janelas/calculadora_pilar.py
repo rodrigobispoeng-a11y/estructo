@@ -45,7 +45,7 @@ from estructo.pilares.obliqua import (
 )
 from estructo_ui.entrada import CampoNumerico
 from estructo_ui.ferramenta_isolada import (
-    ATUALIZADO, FALHA, CabecalhoFerramenta, FaixaEstado, FaixaInfo, Rodape, SecaoRecolhivel, aplicar_estilo)
+    ATUALIZADO, FALHA, CabecalhoFerramenta, CartaoIndicador, FaixaEstado, FaixaInfo, Rodape, SecaoRecolhivel, aplicar_estilo)
 from estructo_ui.pilares.desenho_secao import DesenhoSecao
 from estructo_ui.tema import CORES
 
@@ -78,40 +78,7 @@ def _n(v: float, casas: int = 2) -> str:
     return f"{v:.{casas}f}".replace(".", ",")
 
 
-class _Cartao(QFrame):
-    """Indicador do Resumo, como na proposta: símbolo à esquerda, título pequeno e valor grande."""
-
-    def __init__(self, titulo: str, simbolo: str = "") -> None:
-        super().__init__()
-        self.setObjectName("cartaoFerramenta")
-        self.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, True)
-        linha = QHBoxLayout(self)
-        linha.setContentsMargins(14, 8, 14, 8)
-        linha.setSpacing(12)
-        if simbolo:
-            s = QLabel(simbolo)
-            s.setObjectName("simboloCartao")
-            linha.addWidget(s)
-        col = QVBoxLayout()
-        col.setSpacing(0)
-        t = QLabel(titulo)
-        t.setObjectName("tituloIndicador")
-        self.valor = QLabel()
-        self.valor.setObjectName("valorCartao")
-        self.valor.setWordWrap(True)
-        self.detalhe = QLabel()
-        self.detalhe.setObjectName("textoSecundario")
-        self.detalhe.setWordWrap(True)
-        col.addWidget(t)
-        col.addWidget(self.valor)
-        col.addWidget(self.detalhe)
-        linha.addLayout(col, 1)
-
-    def definir(self, valor: str, detalhe: str = "", cor: str | None = None) -> None:
-        self.valor.setText(valor)
-        self.valor.setStyleSheet(f"color:{cor or CORES.petroleo_escuro};")
-        self.detalhe.setText(detalhe)
-        self.detalhe.setVisible(bool(detalhe))
+_Cartao = CartaoIndicador      # P.12d4: o indicador passou a ser comum às ferramentas isoladas
 
 
 class PainelResumo(QWidget):

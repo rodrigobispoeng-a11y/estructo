@@ -119,6 +119,19 @@ class _Pilar:
             aco=ACO_FERRO[aco], marca=posicao.numero, quantidade=quantidade, tipo="reto",
             comprimento_cm=posicao.comprimento_cm)))
 
+    def arranque(self, x: float, cota_base: float, embutimento: float, posicao, quantidade: int, aco: str,
+                 gancho_cm: int) -> None:
+        """Arranque em pé: do fundo do embutimento (gancho de `gancho_cm` para a direita no pé) até o fim do traspasse
+        com o 2º lance; as medidas do gancho e do embutimento escritas ao lado, como na prancha."""
+        y0, g = cota_base - embutimento, gancho_cm / 100.0
+        y1 = y0 + (posicao.comprimento_cm - gancho_cm) / 100.0
+        self.f.objetos.append(dd.ObjetoDesenho(nivel=N_FERRO, ferro=Ferro(
+            pontos=[(x + g, y0), (x, y0), (x, y1)], bitola=posicao.bitola_mm, aco=ACO_FERRO[aco],
+            marca=posicao.numero, quantidade=quantidade, comprimento_cm=posicao.comprimento_cm)))
+        self.f.texto(N_COTA, f"{gancho_cm}", (x + g / 2, y0 - self.x(2.5)))
+        self.f.texto(N_COTA, f"{round(embutimento * 100)}", (x - self.x(1.5), y0 + embutimento / 2),
+                     angulo=math.pi / 2)
+
 
 def _da_posicao(arm, tipo: str, nivel: str):
     for p in arm.posicoes:
@@ -138,6 +151,9 @@ def documento(nome: str, lances, arm, *, nivel_base: str, cobrimento: float, aco
         if any(la.n_barras != 4 for la in lances):
             raise ValueError("informe o arranjo (nx, ny) dos lances com mais de 4 barras")
         arranjos = [(2, 2)] * len(lances)
+    for la, (nx, ny) in zip(lances, arranjos, strict=True):
+        if nx < 2 or ny < 2 or 2 * nx + 2 * (ny - 2) != la.n_barras:
+            raise ValueError(f"o arranjo ({nx}, {ny}) não dá as {la.n_barras} barras do lance {la.nivel}")
     d = _Pilar(escala)
     f, x = d.f, d.x
     x_dir = x(X_BARRA_MM + 2 * AFASTA_LANCE_MM + MARGEM_MM + 2.0)
@@ -147,24 +163,28 @@ def documento(nome: str, lances, arm, *, nivel_base: str, cobrimento: float, aco
     for la in lances:
         d.nivel(la.nivel, la.cota_topo, x_dir)
         d.pe_direito(la.cota_base, la.cota_topo, round(la.altura * 100))
-    # arranque
-    if embutimento_arranque is not None:
-        p_arr = next(p for p in arm.posicoes if p.tipo == "arranque")
-        d.barra(x(X_BARRA_MM), lances[0].cota_base - embutimento_arranque, p_arr,
-                p_arr.quantidade, aco)
+    # arranque: as barras do primeiro lance, do fundo do embutimento com o gancho de 20 cm no pé (D-311, prancha)
+    p_arr = next((p for p in arm.posicoes if p.tipo == "arranque"), None)
+    if embutimento_arranque is None:
+        embutimento_arranque = arm.embutimento_arranque
+    elif arm.embutimento_arranque is None or abs(embutimento_arranque - arm.embutimento_arranque) > 1e-9:
+        raise ValueError("o embutimento do desenho difere do da armação")
     for i, (la, (nx, ny)) in enumerate(zip(lances, arranjos, strict=True)):
         aco_t = la.aco_estribo or aco_estribo
-        # elevação: barras do lance (afastadas das do lance de baixo) e faixas dos estribos
-        p_long, q_long = _da_posicao(arm, "longitudinal", la.nivel)
+        # elevação: barras do lance (afastadas das do lance de baixo) e a faixa dos estribos
         xb = x(X_BARRA_MM - (AFASTA_LANCE_MM if i % 2 == 0 else 0.0))
-        d.barra(xb, la.cota_base, p_long, q_long, aco)
+        if i == 0 and p_arr is not None:
+            p_long, q_long = p_arr, p_arr.quantidades[0]
+            d.arranque(xb, la.cota_base, embutimento_arranque, p_arr, q_long, aco, arm.gancho_arranque_cm)
+            fim = la.cota_base - embutimento_arranque + (p_arr.comprimento_cm - arm.gancho_arranque_cm) / 100.0
+        else:
+            p_long, q_long = _da_posicao(arm, "longitudinal", la.nivel)
+            d.barra(xb, la.cota_base, p_long, q_long, aco)
+            fim = la.cota_base + p_long.comprimento_cm / 100.0
         p_est, q_est = _da_posicao(arm, "estribo", la.nivel)
         xf = x(X_FAIXA_MM)
-        e = emendas.get(la.nivel)
-        topo = la.cota_topo + (0.0 if i < len(lances) - 1 else (p_long.comprimento_cm / 100.0 - la.altura))
-        y_resto = la.cota_base
-        n_resto = q_est
-        # seção (1:25) no alto da faixa do lance; o estribo rebatido embaixo, ou ao lado se o lance é baixo
+        topo = la.cota_topo if i < len(lances) - 1 else fim
+        # seção (1:25) no alto do lance e o estribo rebatido embaixo, ou ao lado se o lance é baixo
         k = K_SECAO
         y_sec = la.cota_topo - x(8.0) - la.h * k
         caixa = d.secao(la, p_long, 0.0, y_sec, cobrimento, nx, ny)
@@ -173,16 +193,14 @@ def documento(nome: str, lances, arm, *, nivel_base: str, cobrimento: float, aco
         x_est = 0.0
         if y_est < la.cota_base + x(4.0):
             x_est, y_est = caixa[2] + x(10.0), y_sec
+        # uma faixa por lance, como na prancha (D-311): a quantidade inclui os estribos adensados do traspasse
+        # (9.5.2.4), escritos ao lado da faixa, no pé do lance
+        faixa = [(xf, la.cota_base), (xf, topo), la.s_estribo, q_est]
+        d.estribo(la, p_est, x_est, y_est, cobrimento, faixa, q_est, aco_t)
+        e = emendas.get(la.nivel)
         if e is not None:
-            y_e = la.cota_base + e.comprimento_cm / 100.0
-            faixa_e = [(xf, la.cota_base), (xf, y_e), e.s_emenda_cm / 100.0, e.estribos]
-            x_e, y_e_est = x_est, y_est - alt_est - x(7.0)
-            if y_e_est < la.cota_base + x(2.0):
-                x_e, y_e_est = x_est + (la.b - 2 * cobrimento) * k + x(26.0), y_est
-            d.estribo(la, p_est, x_e, y_e_est, cobrimento, faixa_e, e.estribos, aco_t, cotas=False)
-            y_resto, n_resto = y_e, q_est - e.estribos
-        faixa = [(xf, y_resto), (xf, topo), la.s_estribo, n_resto]
-        d.estribo(la, p_est, x_est, y_est, cobrimento, faixa, n_resto, aco_t)
+            f.texto(N_COTA, f"{e.estribos} c/{texto_bitola(e.s_emenda_cm)} no traspasse",
+                    (xf + x(2.0), la.cota_base + e.comprimento_cm / 200.0), alinhar="esquerda")
     # escalas, título e moldura
     y_min = min(f.caixa()[1], lances[0].cota_base - x(4.0))
     f.texto(N_VISTAS, "1:25", (x(15.0), y_min - x(3.0)), altura_mm=ESCALA_MM)

@@ -81,19 +81,26 @@ def test_pilar_de_tres_lances_a_mao():
 
 
 def test_arranque_e_lances_iguais_somam():
-    """Arranque com 60 cm de embutimento: C = 60 + 40 = 100, N1, 4 barras. Três lances de 300 cm, prolongamento de
-    40 cm: L1 e L2 com 300 + 40 = 340 e o último 300 + 40 = 340 → uma posição só, 12 barras.
-    Estribos (emenda no pé dos três, a do L1 com o arranque): L1 e L2: 8 + ⌈260/12 = 21,7⌉ = 22 → 30 cada;
-    L3: altura 340, 8 + ⌈300/12⌉ = 25 → 33. Total 93. Prolongamento 40 ≥ 37,7: sem pendência."""
+    """Arranque como na prancha-modelo (D-311, regra trocada a pedido do Eng. Rodrigo em 15/11/2026: o desenho idêntico
+    à prancha; antes era um arranque separado de 60 + 40 = 100 cm): as barras do primeiro lance descem 60 cm na
+    fundação com o gancho de 20 cm no pé: N1 = 20 + 60 + 300 + 40 = 420 cm, 4 barras, sem emenda no pé do L1.
+    Três lances de 300 cm, prolongamento de 40 cm: L2 300 + 40 = 340 e o último 300 + 40 = 340 → uma posição, 8 barras.
+    Estribos: L1 sem emenda ⌈300/12⌉ = 25; L2 8 + ⌈260/12 = 21,7⌉ = 22 → 30; L3 (altura 340) 8 + ⌈300/12⌉ = 25 → 33.
+    Total 88. Prolongamento 40 ≥ 37,7: sem pendência. Conferência com a prancha (P39, só medidas): 20 + 35 + 120 + 40 =
+    215 = o C do N1 dela."""
     ls = [ar.LanceArmacao("L1", 0.0, 3.0, 0.30, 0.14, 4, 10.0, 5.0, 0.12),
           ar.LanceArmacao("L2", 3.0, 6.0, 0.30, 0.14, 4, 10.0, 5.0, 0.12),
           ar.LanceArmacao("L3", 6.0, 9.0, 0.30, 0.14, 4, 10.0, 5.0, 0.12)]
     arm = ar.armar_pilar(ls, fck=25.0, cobrimento=0.025, prolongamento_topo=0.40, embutimento_arranque=0.60)
-    assert (arm.da_posicao(1).tipo, arm.da_posicao(1).comprimento_cm, arm.da_posicao(1).quantidade) == ("arranque", 100, 4)
-    assert (arm.da_posicao(2).tipo, arm.da_posicao(2).quantidade) == ("estribo", 30 + 30 + 33)
+    assert (arm.da_posicao(1).tipo, arm.da_posicao(1).comprimento_cm, arm.da_posicao(1).quantidade) == ("arranque", 420, 4)
+    assert (arm.da_posicao(2).tipo, arm.da_posicao(2).quantidade) == ("estribo", 25 + 30 + 33)
     longs = [p for p in arm.posicoes if p.tipo == "longitudinal"]
-    assert [(p.comprimento_cm, p.quantidade, p.lances) for p in longs] == [(340, 12, ["L1", "L2", "L3"])]
-    assert [e.nivel for e in arm.emendas] == ["L1", "L2", "L3"] and arm.pendencias == ()
+    assert [(p.comprimento_cm, p.quantidade, p.lances) for p in longs] == [(340, 8, ["L2", "L3"])]
+    assert [e.nivel for e in arm.emendas] == ["L2", "L3"] and arm.pendencias == ()
+    p39 = [ar.LanceArmacao("SUB", -1.20, 0.0, 0.30, 0.14, 4, 10.0, 5.0, 0.12),
+           ar.LanceArmacao("TER", 0.0, 3.35, 0.30, 0.14, 4, 10.0, 5.0, 0.12)]
+    assert ar.armar_pilar(p39, fck=25.0, cobrimento=0.025, prolongamento_topo=0.80,
+                          embutimento_arranque=0.35).da_posicao(1).comprimento_cm == 215
 
 
 def test_lance_tracionado_usa_traspasse_de_tracao():

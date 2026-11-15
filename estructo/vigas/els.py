@@ -419,11 +419,12 @@ class Vibracao:
 
     @property
     def f_min(self) -> float:
-        return 1.2 * self.f_crit
+        """23.3: f > 1,2·fcrit; com a Emenda 1:2026, nunca abaixo de 3 Hz."""
+        return max(1.2 * self.f_crit, 3.0)
 
     @property
     def ok(self) -> bool:
-        return self.f > self.f_min
+        return self.f > 1.2 * self.f_crit and self.f >= 3.0
 
 
 def flecha_aplicavel(esquema: str, positivo: bool) -> str | None:

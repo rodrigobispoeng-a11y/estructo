@@ -256,12 +256,23 @@ class VibracaoViga:
 
     @property
     def f_min(self) -> float:
-        return 1.2 * self.f_crit      # 23.3: f > 1,2·fcrit
+        """23.3: f > 1,2·fcrit; a Emenda 1:2026 acrescenta que a frequência do piso nunca fica abaixo de 3 Hz."""
+        return max(1.2 * self.f_crit, F_PISO_MIN)
 
     @property
     def ok(self) -> bool:
         """Só com todos os vãos estimados: um vão pulado pode ser o que governa."""
-        return self.f > self.f_min and not self.pulados
+        return self.passa and not self.pulados
+
+    @property
+    def passa(self) -> bool:
+        """f > 1,2·fcrit (23.3) e f ≥ 3 Hz (Emenda 1:2026: só abaixo de 3 Hz é vedado)."""
+        return self.f > 1.2 * self.f_crit and self.f >= F_PISO_MIN
+
+
+F_PISO_MIN = 3.0                      # Hz, 23.3 com a Emenda 1:2026
+AVISO_MODAL = ("vibração (23.3): a NBR 6118 pede as frequências naturais por análise modal; a frequência dada é a "
+               "estimativa por Rayleigh e Dunkerley sobre a deformada da grelha (D-292) até a análise modal da grelha.")
 
 
 def _br(v: float) -> str:
@@ -361,12 +372,13 @@ def vibracao(deformada: Deformada, esforco, entrada: VigaEntrada, caso: str = "e
     if f_sis is None and not f_vaos:
         raise ValueError("Vibração: nem o Rayleigh da grelha nem os vãos puderam ser calculados.")
     vib = VibracaoViga(caso, els.FREQ_CRITICA[caso][0], f_sis, tuple(f_vaos), tuple(pulados), tuple(avisos))
-    if vib.f <= vib.f_min:
-        avisos.append(f"Frequência natural de {_br(vib.f)} Hz ({vib.governa}) abaixo de 1,2·fcrit = "
+    if not vib.passa:
+        rotulo = "1,2·fcrit" if vib.f_min > F_PISO_MIN else "3 Hz (Emenda 1:2026)"
+        avisos.append(f"Frequência natural de {_br(vib.f)} Hz ({vib.governa}) abaixo de {rotulo} = "
                       f"{_br(vib.f_min)} Hz (23.3, Tabela 23.1, {els.FREQ_CRITICA[caso][1]}): aumente a rigidez.")
         vib = dataclasses.replace(vib, avisos=tuple(avisos))
     return vib
 
 
 __all__ = ["Deformada", "FlechaVao", "deformada_da_viga", "flechas", "armadura_no_trecho", "armaduras_da_grelha",
-           "VibracaoViga", "vibracao"]
+           "VibracaoViga", "vibracao", "AVISO_MODAL", "F_PISO_MIN"]

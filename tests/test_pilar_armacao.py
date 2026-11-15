@@ -232,11 +232,11 @@ def test_engarrafamento_na_secao_que_diminui():
                    ("longitudinal", 341, 4, ["L1"]), ("longitudinal", 380, 4, ["L2"])]
     (e,) = arm.emendas
     assert (e.nivel, e.comprimento_cm, e.estribos, e.no_lance_de_baixo) == ("L2", 40, 8, False)
-    assert arm.engarrafamentos == (ar.Engarrafamento("L2", 6.07, 37, 0),)
+    assert arm.engarrafamentos == (ar.Engarrafamento("L2", 6.07, 37, 0, 4),)   # ⌊37/12⌋ + 1 = 4 camadas na rampa
     arm = arma(0.25, 0.55, 16.0)
     assert [(p.tipo, p.comprimento_cm, p.quantidade) for p in arm.posicoes if p.lances == ["L1"]] == [
         ("estribo", ar._comprimento_estribo_cm(0.25, 0.55, 5.0, "60A"), 27), ("longitudinal", 366, 4)]
-    assert arm.engarrafamentos == (ar.Engarrafamento("L2", 5.47, 33, 2),)
+    assert arm.engarrafamentos == (ar.Engarrafamento("L2", 5.47, 33, 2, 5),)   # ⌊33/12⌋ + 1 + 2 = 5
     for arm in (arma(0.25, 0.50, 10.0), arma(0.25, 0.55, 10.0, altura1=1.20, inclinacao=0.05), arma(0.25, 0.55, 10.0, inclinacao=0.0)):
         assert arm.engarrafamentos == () and arm.emendas[0].no_lance_de_baixo
     with pytest.raises(ValueError, match="1:6"):
@@ -267,8 +267,9 @@ def test_pilar_circular():
     - traspasse φ12,5: 50 cm (40φ, U.13a); L1 300 + 50 = 350; L2 300 + 80 = 380;
     - estribos: L1 ⌈300/15⌉ = 20; L2 emenda no pé, ramos ⌈12,5² × 434,8 / (5² × 435)⌉ = ⌈6,25⌉ = 7, 4 estribos por
       terço, s = mín(15; 50/3/4 = 4,17) → ⌈50/4,17⌉ + 2 = 14, mais ⌈330/15⌉ = 22 → 36; mesma posição: 56;
-    - seção que diminui de D = 40 para 30: distância √2 × 10 = 14,1 cm > 4φ → traspasse 50 + 14,1 → 65; forma que
-      muda entre lances e forma desconhecida são recusadas."""
+    - seção que diminui de D = 40 para 30: distância no pior caso (círculos tangentes num ponto) ΔD = 10 cm > 4φ →
+      traspasse 50 + 10 = 60; forma que muda entre lances e forma desconhecida são recusadas. (A primeira versão usava
+      √2·ΔD = 14,1 → 65, o pior caso do retangular, que no círculo não acontece: a regra mudou, não a conta.)"""
     def lance(nome, z0, d, forma="circular"):
         return ar.LanceArmacao(nome, z0, z0 + 3.00, d, d, 6, 12.5, 5.0, 0.15, forma=forma)
 
@@ -280,12 +281,35 @@ def test_pilar_circular():
     assert arm.pendencias == ()
     arm = ar.armar_pilar([lance("L1", 0.0, 0.40), lance("L2", 3.0, 0.30)], fck=25.0, cobrimento=0.025,
                          prolongamento_topo=0.80)
-    assert arm.emendas[0].comprimento_cm == 65 and arm.emendas[0].no_lance_de_baixo
+    assert arm.emendas[0].comprimento_cm == 60 and arm.emendas[0].no_lance_de_baixo
     with pytest.raises(ar.ArmacaoNaoCoberta, match="forma muda"):
         ar.armar_pilar([lance("L1", 0.0, 0.40), lance("L2", 3.0, 0.40, "retangular")], fck=25.0, cobrimento=0.025,
                        prolongamento_topo=0.80)
     with pytest.raises(ar.ArmacaoNaoCoberta, match="forma em L"):
         ar.armar_pilar([lance("L1", 0.0, 0.40, "em L")], fck=25.0, cobrimento=0.025, prolongamento_topo=0.80)
+
+
+def test_engarrafamento_no_pilar_circular():
+    """Engarrafamento num pilar circular (D-312, D-314; revisão do U.13e3c1): D = 40 → 35 cm, 6 φ12,5, estribo φ5
+    CA-60 c/15, c = 2,5 cm, C25, 80 cm de prolongamento, inclinação 1:6.
+    - recuo ΔD = 5 cm < 7,5: dobra. Pior caso, círculos tangentes: a barra anda ΔD = 5 cm; encostada na de cima, desvio
+      5 − 1,25 = 3,75 cm; Lv = 6 × 3,75 = 22,5 → 23 cm; inclinado √(23² + 3,75²) = 23,30, 0,30 a mais;
+    - traspasse 50 cm sem a distância; L1: ⌈300,30⌉ + 50 = 351; L2: 300 + 80 = 380;
+    - dobra: 1,227 cm² × 43,48 = 53,35 kN por barra; 6 barras × 3,75/23,30 × 1,5 = 77,3 kN; estribo de 2 ramos
+      17,08 kN → ⌈4,52⌉ = 5, na faixa de ±15 cm há ⌊30/15⌋ = 2 → 3 a mais: L1 com ⌈300/15⌉ + 3 = 23; camadas na rampa
+      ⌊23/15⌋ + 1 + 3 = 5;
+    - estribo de L2: diâmetro externo 30, π × 29,5 = 92,68 + 17,24 + 15 = 124,92 → 125; quantidade como no
+      test_pilar_circular (emenda no pé): 36."""
+    def lance(nome, z0, d):
+        return ar.LanceArmacao(nome, z0, z0 + 3.00, d, d, 6, 12.5, 5.0, 0.15, forma="circular")
+
+    arm = ar.armar_pilar([lance("L1", 0.0, 0.40), lance("L2", 3.0, 0.35)], fck=25.0, cobrimento=0.025,
+                         prolongamento_topo=0.80, engarrafamento_inclinacao=1 / 6)
+    assert [(p.tipo, p.comprimento_cm, p.quantidade, p.lances) for p in arm.posicoes] == [
+        ("estribo", 141, 23, ["L1"]), ("estribo", 125, 36, ["L2"]),
+        ("longitudinal", 351, 6, ["L1"]), ("longitudinal", 380, 6, ["L2"])]
+    assert arm.engarrafamentos == (ar.Engarrafamento("L2", 3.75, 23, 3, 5),)
+    assert arm.emendas[0].comprimento_cm == 50 and not arm.emendas[0].no_lance_de_baixo
 
 
 def test_comprimento_do_grampo_a_mao():

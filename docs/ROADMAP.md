@@ -1150,6 +1150,10 @@ Dúvidas D-200 a D-219.
 - [x] Q.5d2b Treliça com momento não absorvido em bloco de vários pilares: vai às vigas de travamento, rateado pela
   contribuição de cada pilar (hipótese da D-210 e D-246, critério `blocos_momento_nao_absorvido`: travamento ou recusar)
 - [ ] Q.5d2 Estaca de seção poligonal (contrato) e treliça com estacas de cabeça engastada (Q.3b2)
+  - [x] Q.5d2a Estaca de seção poligonal convexa no contrato (`estaca_poligonal`, área, alcance, largura, lado) e nas
+    verificações (nó e ancoragem da treliça, CEB-70 S2 e 6.4, faixa sobre a estaca, borda, Nokkentved), D-251
+  - [ ] Q.5d2b Treliça com estacas de cabeça engastada (Q.3b2); a vista 3D desenha a estaca poligonal como cilindro
+    de mesma área até o Q.8b
 - [x] Q.5k Robustez da treliça B3 (D-247, recomendações a e b do estudo, padrões provisórios até a rodada de testes):
   estaca sob o pilar com carga direta de todos os nós do pilar; altura automática pela maior entre a D-211 e a do
   ângulo das bielas (critério `blocos_tg_altura`); seção sem direção principal dividida pelos eixos do bloco

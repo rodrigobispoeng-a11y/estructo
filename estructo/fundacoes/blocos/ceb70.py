@@ -252,7 +252,7 @@ def calcular(bloco: Bloco, carga: Carregamento, reacoes: ResultadoReacoes | None
         # S2 (itens 6.1 a 6.2.3)
         if len(bloco.estacas) == 2:
             continue
-        perto = any(s + e.diametro / 2 > face + 1e-9 and s - e.diametro / 2 < face + d / 2 - 1e-9
+        perto = any(s + e.extensao(u) > face + 1e-9 and s - e.extensao((-u[0], -u[1])) < face + d / 2 - 1e-9
                     for e, _r, s in sp)
         largura_face = _corda(cont, u, face)
         alongado = c > ALONGADO * largura_face
@@ -284,10 +284,13 @@ def calcular(bloco: Bloco, carga: Carregamento, reacoes: ResultadoReacoes | None
     as_y_calc = max(s.as_calc for s in s1s if s.lado in ("+y", "−y"))
     as_x = max(as_x_calc, TRANSVERSAL * as_y_calc)
     as_y = max(as_y_calc, TRANSVERSAL * as_x_calc)
+    if len(bloco.estacas) > 2 and any(e.secao is not None for e in bloco.estacas):
+        avisos.append("estaca poligonal: no cortante local (6.4) entra a menor largura da seção no lugar de φ "
+                      "(hipótese conservadora da D-251)")
     local = []
     if len(bloco.estacas) > 2:
         for e, r in est:
-            meia = (d + e.diametro) / 2
+            meia = (d + e.largura_minima) / 2                # Q.5d2: φ, ou o lado da estaca poligonal (D-251)
             b2l = meia + min(meia, _distancia_borda(cont, e.x, e.y))
             cl = CortanteLocal(e.id, r, b2l, d, limite_rm(b2l, d, bloco.fck))
             local.append(cl)

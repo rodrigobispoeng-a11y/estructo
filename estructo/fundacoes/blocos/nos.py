@@ -150,7 +150,7 @@ def verificar(res: ResultadoBT, bloco: Bloco, phi_tirante: float = 20.0, phi_arr
                 if not math.isfinite(d):                      # estaca fora do contorno: sem comprimento disponível
                     avisos.append(f"{nome}: a direção do tirante em {no.id} não encontra a face do bloco")
                     d = 0.0
-                disp = est.diametro / 2 + d - bloco.cobrimento
+                disp = est.alcance(-u) + d - bloco.cobrimento           # Q.5d2: da borda interna da seção (lado de −u)
                 ancs.append(VerificacaoAncoragem(nome, no.id, r.forca, phi_tirante, lb(phi_tirante), disp))
         elif r.barra.tipo == "arranque":
             disp = bloco.altura - m.d_linha

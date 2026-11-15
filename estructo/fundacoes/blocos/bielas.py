@@ -344,7 +344,7 @@ def montar(bloco: Bloco, carga: Carregamento, reacoes: ResultadoReacoes, beta: f
     if any(any(r.momento) for r in reacoes.estacas):     # Q.3b2: a treliça apoia as estacas só por força
         raise ForaDoDominio("estacas com a cabeça engastada recebem momento do bloco; a treliça B3 apoia as estacas "
                             "só por força (nó articulado) e não fecha o equilíbrio: modelo de bielas com engaste "
-                            "fica para o Q.5d2")
+                            "fica para o Q.5d2b")
     pilares = {p.id: p for p in bloco.pilares}
     m_nao = np.array(reacoes.nao_absorvido_momento, dtype=float)
     if np.any(m_nao):

@@ -681,6 +681,9 @@ dos apps da família como referência de aceite. Só DXF até o ADR da bibliotec
     editor de detalhe típico (níveis, desenho e edição, ferros, conferência ao lado), num módulo só
     (`estructo_ui/folha/edicao_documento.py`); OK grava objetos e níveis num comando que passa o detalhe a «editado»;
     Cancelar com mudança pergunta. Pendente: escala local das vistas ampliadas na conferência (D-390)
+  - [x] P.3i Ferro em vista ampliada e croqui esquemático (D-390): `Ferro.ampliacao` (desenho / real; a conferência e
+    as verificações da barra medem o eixo dividido por ela) e `Ferro.esquematico` (forma só de desenho, o C é o da
+    aplicação e não se mede); o estribo rebatido e o grampo do pilar (1:25 em 1:50, modelo da 011) usam os dois
 - [ ] P.4 [validação] Ferros em 3D e interferências (G03A): barra 3D com diâmetro envolvente e raio de dobra, seleção
   2D e 3D ligada, colisão C1 a C5 (PLANEJAMENTO 12), nó viga–pilar, engarrafamento proposto em pilares e vigas,
   resolução assistida; CT-20 a CT-23 com colisões plantadas e versão limpa

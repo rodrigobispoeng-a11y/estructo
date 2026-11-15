@@ -100,3 +100,53 @@ def test_ok_grava_objetos_e_niveis_e_marca_editado(janela, qtbot, monkeypatch):
     assert s1.verificacao == vf.estado_apos_edicao(vf.GERADA) != vf.GERADA
     janela.pilha_desfazer.undo()                                        # um comando só desfaz tudo
     assert len(s1.objetos) == antes and not any(n.nome == "Ferros extra" for n in s1.niveis)
+
+
+# --- P.3i (D-390): ampliação da vista na conferência ------------------------------------------------------------
+def test_esquematico_nao_mede_o_c():
+    from estructo.desenho.relacao_ferros import conferir
+    d = dc.DocumentoDesenho(tipo="armadura_pilar", nome="P")
+    d.objetos.append(dc.ObjetoDesenho(ferro=Ferro(pontos=[(0.0, 0.0), (2.0, 0.0)], bitola=10.0, marca=1,
+                                                  comprimento_cm=100, esquematico=True)))
+    assert [a for a in conferir(d) if a.codigo == "COMPRIMENTO-DECLARADO"] == []
+
+
+def test_conferencia_divide_pela_ampliacao_da_vista():
+    """Cálculo manual: ferro reto desenhado de (0; 0) a (2,00; 0) m = 200 cm de eixo. Numa vista ampliada 2× (1:25
+    dentro de 1:50) o real é 200 / 2 = 100 cm, que confere com C = 100; sem a ampliação, 200 ≠ 100 é acusado."""
+    from estructo.desenho.relacao_ferros import conferir
+
+    def doc(ampliacao):
+        d = dc.DocumentoDesenho(tipo="armadura_pilar", nome="P")
+        d.objetos.append(dc.ObjetoDesenho(ferro=Ferro(pontos=[(0.0, 0.0), (2.0, 0.0)], bitola=10.0, marca=1,
+                                                      comprimento_cm=100, ampliacao=ampliacao)))
+        return d
+    assert [a.codigo for a in conferir(doc(1.0)) if a.codigo == "COMPRIMENTO-DECLARADO"] == ["COMPRIMENTO-DECLARADO"]
+    assert [a for a in conferir(doc(2.0)) if a.codigo == "COMPRIMENTO-DECLARADO"] == []
+
+
+def test_ampliacao_invalida_e_lida_do_arquivo():
+    from estructo.desenho import ferro_desenho as fdz
+    assert any("ampliação" in e for e in fdz.validar_ferro(Ferro(pontos=[(0, 0), (1, 0)], ampliacao=0)))
+    f = fdz.de_dict({"pontos": [[0, 0], [1, 0]], "ampliacao": 2.0})
+    assert f.ampliacao == 2.0 and fdz.de_dict({"pontos": [[0, 0], [1, 0]]}).ampliacao == 1.0
+
+
+def test_pilar_sem_aviso_de_comprimento_no_croqui():
+    """O estribo do pilar (1:25 em 1:50) não acusa mais o C declarado (o caso da captura da P.3h): o rebatido e o grampo
+    (forma do modelo da prancha 011, só desenho) não são medidos; a ampliação 2 fica gravada para a edição."""
+    from estructo.aplicacoes import pilar_desenho as pdz
+    from estructo.desenho.relacao_ferros import conferir
+    from estructo.pilares import armacao as arp
+    ls = [arp.LanceArmacao("TER", 0.0, 3.35, 0.30, 0.14, 4, 10.0, 5.0, 0.12),
+          arp.LanceArmacao("COB1", 3.35, 6.50, 0.30, 0.14, 4, 10.0, 5.0, 0.12),
+          arp.LanceArmacao("COB2", 6.50, 8.40, 0.30, 0.14, 4, 10.0, 5.0, 0.12),
+          arp.LanceArmacao("COB3", 8.40, 11.40, 0.30, 0.60, 8, 12.5, 5.0, 0.15, arranjo=(2, 4))]
+    arm = arp.armar_pilar(ls, fck=25.0, cobrimento=0.025, prolongamento_topo=0.80, embutimento_arranque=0.35)
+    doc = pdz.documento("P39", ls, arm, nivel_base="SUB", cobrimento=0.025, embutimento_arranque=0.35,
+                        arranjos=[(2, 2), (2, 2), (2, 2), (2, 4)])
+    croquis = [o.ferro for o in doc.objetos if o.ferro is not None and o.ferro.tipo in ("estribo", "grampo")]
+    assert croquis and all(f.ampliacao == pdz.K_SECAO for f in croquis)
+    # o estribo rebatido e o grampo têm a forma do modelo da prancha 011 (só desenho): esquemáticos
+    assert all(f.esquematico for f in croquis)
+    assert [a.mensagem for a in conferir(doc) if a.codigo == "COMPRIMENTO-DECLARADO"] == []

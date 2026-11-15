@@ -50,6 +50,12 @@ class Ferro:
     # horizontal, em duas linhas «q N ø» e «C/s C=» (croqui do estribo do pilar como na prancha P40 do escritório,
     # pedido de 15/11/2026). Anda com o ferro nas transformações
     chamada: list | None = None
+    # P.3i (D-390): desenho / real da vista em que o ferro está (a seção e o estribo do pilar saem em 1:25 dentro do
+    # documento em 1:50: 2). A conferência e a medida pelo eixo dividem por ela; o desenho não muda
+    ampliacao: float = 1.0
+    # P.3i (D-390): croqui só de desenho (o estribo rebatido e o grampo do pilar no modelo da prancha 011): a forma
+    # não é a do corte; o C é o da aplicação e a conferência não o mede pelo eixo
+    esquematico: bool = False
 
 
 CAMPOS_DOS_GANCHOS = ("bitola", "aco", "pino", "uso")
@@ -100,6 +106,11 @@ def validar_ferro(f: Ferro) -> list[str]:
         erros.append("ganchos_no_eixo deve ser sim ou não")
     if not isinstance(f.faixa_desenhada, bool):
         erros.append("faixa_desenhada deve ser sim ou não")
+    if (isinstance(f.ampliacao, bool) or not isinstance(f.ampliacao, (int, float))
+            or not 0.01 <= f.ampliacao <= 100):
+        erros.append("ampliação da vista do ferro deve ser um número de 0,01 a 100")
+    if not isinstance(f.esquematico, bool):
+        erros.append("esquematico deve ser sim ou não")
     if f.chamada is not None and not _ponto_ok(f.chamada):
         erros.append("posição da chamada do ferro inválida")
     pg = f.pontas_gancho

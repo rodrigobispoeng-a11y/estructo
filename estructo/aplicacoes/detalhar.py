@@ -4,8 +4,9 @@ cada tipo (pilares, blocos, sapatas e vigas alavanca, escadas lisas), num comand
 Regra (PLANEJAMENTO 11.3 e D-345, adotada pela regra de não parar; D-391):
 - detalhe novo (o elemento ainda não tem detalhe): entra no projeto «Gerada»;
 - detalhe «Gerada» que o cálculo refaz diferente: é substituído (o desenho é do cálculo);
-- detalhe «Editada», «Necessita verificação» ou «Verificada»: NÃO é sobrescrito; se o cálculo daria outro desenho, fica
-  marcado `desatualizado` (sai a marca quando o cálculo voltar a dar o mesmo);
+- detalhe «Editada», «Necessita verificação» ou «Verificada»: NÃO é sobrescrito; se o cálculo mudou (os dados da
+  aplicação que geraram o detalhe não são os de agora), fica marcado `desatualizado` (sai a marca quando o cálculo
+  voltar a dar o mesmo); a edição do desenho sozinha não marca;
 - detalhe gerado cujo elemento sumiu do modelo: fica, com aviso (apagar é do usuário).
 
 O detalhe é reconhecido por (tipo, aplicação, pavimento, nome): o nome do detalhe é o dos elementos iguais («P1=P4»),
@@ -148,20 +149,30 @@ def chave(doc) -> tuple:
 def _sem_ids(v):
     """O conteúdo sem os IDs (cada geração sorteia IDs novos para os objetos)."""
     if isinstance(v, dict):
-        return {k: _sem_ids(x) for k, x in v.items() if k != "id" and not (k == "objetos" and _lista_de_ids(x))}
+        return {k: _sem_ids(x) for k, x in v.items() if k != "id"}
     if isinstance(v, (list, tuple)):
         return [_sem_ids(x) for x in v]
     return v
 
 
-def _lista_de_ids(x) -> bool:
-    return isinstance(x, list) and all(isinstance(i, str) for i in x)
+def _aplicacao_sem_objetos(doc) -> dict:
+    """Os dados da aplicação sem a lista dos IDs dos objetos que ela gerou (`aplicacao["objetos"]`, P.6a3a)."""
+    a = dd.para_dict(doc)["aplicacao"]
+    return _sem_ids({k: v for k, v in a.items() if k != "objetos"})
 
 
 def mesmo_desenho(a, b) -> bool:
     """Os dois documentos têm o mesmo desenho (escala, níveis, objetos, dados da aplicação e multiplicador)."""
     da, db = dd.para_dict(a), dd.para_dict(b)
-    return all(_sem_ids(da[c]) == _sem_ids(db[c]) for c in CAMPOS_DO_DESENHO)
+    return (all(_sem_ids(da[c]) == _sem_ids(db[c]) for c in CAMPOS_DO_DESENHO if c != "aplicacao")
+            and _aplicacao_sem_objetos(a) == _aplicacao_sem_objetos(b))
+
+
+def mesmo_calculo(atual, novo) -> bool:
+    """O cálculo que gerou o detalhe atual é o mesmo de agora: os dados da aplicação (a edição do desenho não os muda)
+    e o multiplicador. É o que decide a marca ⚠ do editado ou verificado (D-391, item 3)."""
+    return (_aplicacao_sem_objetos(atual) == _aplicacao_sem_objetos(novo)
+            and atual.multiplicador == novo.multiplicador)
 
 
 def detalhar(projeto, edificio, tipos=TIPOS, docs=None, avisos=None) -> Resultado:
@@ -172,7 +183,12 @@ def detalhar(projeto, edificio, tipos=TIPOS, docs=None, avisos=None) -> Resultad
     if docs is None:
         docs, avisos = gerar(projeto, edificio, tipos)
     res = Resultado(cm.Diferenca(), avisos=list(avisos or []))
-    existentes = {chave(d): d for d in edificio.documentos if _da_aplicacao(d)}
+    existentes = {}
+    for d in edificio.documentos:
+        if _da_aplicacao(d):
+            if chave(d) in existentes:
+                res.avisos.append(f"{d.nome}: dois detalhes com o mesmo nome no mesmo lugar; só o último é comparado")
+            existentes[chave(d)] = d
     criados, alterados, vistos = [], [], set()
     n = len(edificio.documentos)
     for novo in docs:
@@ -185,15 +201,14 @@ def detalhar(projeto, edificio, tipos=TIPOS, docs=None, avisos=None) -> Resultad
             criados.append(cm.Entrada(obj.id, "DocumentoDesenho", "", n + len(criados), obj))
             res.novos.append(obj.nome)
             continue
-        igual = mesmo_desenho(atual, novo)
         depois = copy.deepcopy(atual)
-        if atual.verificacao == vf.GERADA and not igual:
+        if atual.verificacao == vf.GERADA and not mesmo_desenho(atual, novo):
             for c in CAMPOS_DO_DESENHO:
                 setattr(depois, c, copy.deepcopy(getattr(novo, c)))
             depois.desatualizado = False
             res.refeitos.append(atual.nome)
         else:
-            depois.desatualizado = atual.verificacao != vf.GERADA and not igual
+            depois.desatualizado = atual.verificacao != vf.GERADA and not mesmo_calculo(atual, novo)
             (res.desatualizados if depois.desatualizado else res.iguais).append(atual.nome)
         if depois != atual:
             alterados.append(cm.Entrada(atual.id, "DocumentoDesenho", "", antes=copy.deepcopy(atual), depois=depois))

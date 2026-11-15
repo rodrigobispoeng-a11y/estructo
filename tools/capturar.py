@@ -237,7 +237,17 @@ def criar(nome: str):
         janela.definir_projeto(p)
         janela.trocar_etapa(6)
         janela.detalhar_elementos(("pilares", "blocos", "sapatas", "escadas"))
-        janela.selecionar_na_arvore(("pasta_edificio", p.edificios[0].id, "pilares"))
+        # B2 editado à mão e depois o bloco fica mais alto no modelo: o Detalhar não sobrescreve e marca ⚠
+        from estructo.desenho import verificacao as vf
+        from estructo.modelo import comandos as cm
+        e = p.edificios[0]
+        b2 = next(d for d in e.documentos if d.nome == "B2")
+        janela._executar_dominio(vf.alterar_detalhe(e, b2.id, objetos=b2.objetos[:-1]))
+        pav = next(x for x in e.pavimentos if getattr(x, "blocos", None))
+        bloco = next(x for x in pav.blocos if x.nome == "B2")
+        janela._executar_dominio(cm.alterar(e, bloco.id, altura=bloco.altura + 0.30))
+        janela.detalhar_elementos(("pilares", "blocos", "sapatas", "escadas"))
+        janela.selecionar_na_arvore(("pasta_edificio", e.id, "fundacoes"))
         return janela
     if nome == "exemplo_3d":                     # edifício de exemplo para testes à mão (exemplos/)
         from estructo.modelo import arquivo

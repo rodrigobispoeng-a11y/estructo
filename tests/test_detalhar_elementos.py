@@ -145,3 +145,32 @@ def test_salvar_biblioteca_com_erro_avisa_sem_quebrar(janela, modelo, tmp_path, 
     monkeypatch.setattr(QMessageBox, "critical", lambda *a, **k: avisos.append(a[2]))
     assert janela.salvar_biblioteca(str(tmp_path / "nao_existe" / "x.estrbib")) is False
     assert avisos
+
+
+def test_editado_ou_verificado_sem_mudanca_no_modelo_nao_marca(modelo):
+    """A edição do desenho sozinha não é «cálculo mudou» (revisão da P.15a): editado, e depois verificado, com o modelo
+    igual, não ganha ⚠."""
+    p, e = modelo
+    cm.aplicar(e, dtl.detalhar(p, e, tipos=("blocos",)).diferenca)
+    b = next(d for d in e.documentos if "=" not in d.nome)
+    cm.aplicar(e, vf.alterar_detalhe(e, b.id, objetos=b.objetos[:-1]))
+    r = dtl.detalhar(p, e, tipos=("blocos",))
+    assert r.diferenca.vazia and b.nome in r.iguais and not r.desatualizados
+    cm.aplicar(e, vf.verificar(e, b.id))
+    r = dtl.detalhar(p, e, tipos=("blocos",))
+    assert r.diferenca.vazia and not r.desatualizados and not b.desatualizado
+
+
+def test_detalhe_gravado_pela_janela_da_aplicacao_nao_e_refeito(janela, modelo):
+    """O detalhe ajustado na janela da sapata entra «Editada»: o Detalhar elementos não o refaz com os dados iniciais."""
+    from estructo.aplicacoes import detalhar as d_
+    p, e = modelo
+    janela.definir_projeto(p)
+    docs, _ = d_.gerar(p, e, ("sapatas",))
+    doc = next(d for d in docs if d.aplicacao["tipo"] == "sapata")
+    janela.pavimento_atual = doc.pavimento_id
+    assert janela.gravar_detalhe_no_projeto(doc)
+    gravado = next(d for d in e.documentos if d.nome == doc.nome)
+    assert gravado.verificacao == vf.EDITADA
+    r = dtl.detalhar(p, e, tipos=("sapatas",))
+    assert doc.nome not in r.refeitos and doc.nome in r.iguais

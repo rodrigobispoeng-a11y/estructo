@@ -5478,6 +5478,10 @@ class JanelaPrincipal(QMainWindow):
             e = self._edificio_de_trabalho() or self.projeto.edificios[0]
             novo = copy.deepcopy(doc)
             novo.pavimento_id = self.pavimento_atual if any(p.id == self.pavimento_atual for p in e.pavimentos) else ""
+            # P.15a (D-391): o detalhe ajustado na janela da aplicação é trabalho do engenheiro: «Editada», para o
+            # Detalhar elementos não o refazer com os dados iniciais
+            from estructo.desenho import verificacao as vf
+            novo.verificacao = vf.EDITADA
             try:
                 ok = self._executar_dominio(fl.documento_no_projeto(e, novo))
             except cm.ComandoRecusado as recusa:

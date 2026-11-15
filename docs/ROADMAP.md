@@ -1313,12 +1313,16 @@ Dúvidas D-200 a D-219.
       - [x] Q.9f3 Cortes do bloco maior: barras das faixas agrupadas sobre as estacas com chamada por grupo e nota de
         espaçamento mínimo quando há duas camadas (a nota fica para quando a armação tiver faixa em duas camadas);
         captura docs/capturas/Q.9f3-faixas-no-corte.png
-      - [x] Q.9f3b Toco curto do pilar no corte do bloco maior (0,72 cm de papel, como todos os cortes das 006/007)
+      - [x] Q.9f3b Toco do pilar no corte como as pranchas 005, 006 e 007 em todos os arranjos (lados de 0,60 cm de
+        papel, interrupção de 0,42 a 0,78 cm e eixo tracejado de 0,72 cm)
       - [x] Q.9f5 Faixa em duas camadas quando não cabe numa (NBR 6118:2023 18.3.2.2), colocação 3D com a 2ª camada
         a ø + av e nota "GARANTIR ESPAÇAMENTO…" no corte, como as 006/007; captura
         docs/capturas/Q.9f5-faixa-em-duas-camadas.png
       - [ ] Q.9f4 Perna das faixas e transpasse da gaiola de dois U (ancoragem e transpasse, NBR 6118:2023 9.4.2.4 e
         9.5.2, com oráculo), depois da resposta da D-253
+      - [ ] Q.9f6 Faixa aprovada pela armação que não cabe nos vãos reais da malha com folgas_3d (D-384 item 5: a conta
+        de `armacao._faixa` supõe a malha na melhor posição; B4 com faixas de 30 cm² nas duas direções dá 2 C1, xfail
+        em `test_faixa_em_duas_camadas_sem_colisao_com_folgas_3d`): conferir a faixa nas posições reais da malha
   - [ ] Q.9c Conferência com o modelo do escritório (fora do repositório), detalhe de blocos não retangulares e dos
     tirantes superior, de suspensão e de arranque
 - [ ] Q.10 Memorial do bloco com o método de cada número

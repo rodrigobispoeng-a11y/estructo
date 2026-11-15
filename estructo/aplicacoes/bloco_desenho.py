@@ -60,7 +60,7 @@ ESCALA = 25
 NOME_MM, TITULO_MM, TEXTO_MM = 4.0, 3.0, 2.0      # modelo: 10, 7,5 e 5 cm de texto em 1:25
 VAO = 4.0                                         # t entre as vistas
 # toco do pilar no corte, mm de papel, medido nas pranchas 005, 006 e 007 (todos os cortes): lados de 6,0, interrupção
-# em zigue-zague de 4,2 a 7,8 e o eixo do pilar até 7,2
+# em zigue-zague de 4,2 a 7,8 (de 35 % a 65 % da largura) e o eixo do pilar até 7,2
 TOCO_MM, QUEBRA_MM, EIXO_PILAR_MM = 6.0, 1.8, 7.2
 
 
@@ -184,8 +184,9 @@ class _Desenho:
         f.prim(N_FORMA, "Linha", [(a, h), (a, topo)])
         f.prim(N_FORMA, "Linha", [(bb, h), (bb, topo)])
         m = bb - a
-        f.prim(N_FORMA, "Polilinha", [(a - 0.15 * m, topo), (a + 0.4 * m, topo), (a + 0.47 * m, topo + q),
-                                      (a + 0.53 * m, topo - q), (a + 0.6 * m, topo), (bb + 0.15 * m, topo)])
+        # interrupção como nas pranchas: termina nos lados, desce ao meio, sobe na vertical e volta (35 % a 65 %)
+        f.prim(N_FORMA, "Polilinha", [(a, topo), (a + 0.35 * m, topo), (a + 0.5 * m, topo - q),
+                                      (a + 0.5 * m, topo + q), (a + 0.65 * m, topo), (bb, topo)])
         f.cota((a, topo), (bb, topo), (0.0, 1.0), 1.0 * t, bb - a)
         f.prim(N_EIXO_PILAR, "Linha", [((a + bb) / 2, h), ((a + bb) / 2, h + EIXO_PILAR_MM * f.mm)])   # eixo do pilar
         # estacas da linha do corte: cabeça embutida e interrupção

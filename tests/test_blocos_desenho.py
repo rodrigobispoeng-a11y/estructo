@@ -238,3 +238,37 @@ def test_toco_do_pilar_no_corte_como_as_pranchas():
         assert sorted(round(abs(p[1][1] - p[0][1]), 6) for p in lados).count(0.15) == 4
         eixos = [o.primitiva.pontos for o in doc.objetos if o.nivel == bd.N_EIXO_PILAR]
         assert [round(abs(p[1][1] - p[0][1]), 6) for p in eixos] == [0.18, 0.18]
+        # interrupção (medida nas pranchas): termina nos lados, desce a 0,42 cm no meio, sobe a 0,78 e volta a 0,60,
+        # com a quebra de 35 % a 65 % da largura: ±1,8 mm de papel = ±0,045 m em volta da altura dos lados
+        quebras = [o.primitiva.pontos for o in doc.objetos if o.nivel == bd.N_FORMA and o.primitiva is not None
+                   and o.primitiva.tipo == "Polilinha" and len(o.primitiva.pontos) == 6]
+        assert len(quebras) == 2
+        for pts in quebras:
+            a, bb = pts[0][0], pts[-1][0]
+            topo = pts[0][1]
+            assert any(abs(p[0][0] - a) < 1e-9 and abs(max(p[0][1], p[1][1]) - topo) < 1e-9 for p in lados)
+            assert [round((x - a) / (bb - a), 6) for x, _ in pts] == [0.0, 0.35, 0.5, 0.5, 0.65, 1.0]
+            assert [round(y - topo, 6) for _, y in pts] == [0.0, 0.0, -0.045, 0.045, 0.0, 0.0]
+    # na folha, o eixo do pilar vai para TEXTARM com linha tracejada (como o ESTILO_TQS_0003 das pranchas)
+    from estructo.desenho import saida_folha as sf
+    nome = dict(bd.NIVEIS)[bd.N_EIXO_PILAR]
+    assert sf.categoria_do_nivel(nome) == "textos" and sf.tipo_de_linha_do_nivel(nome) == "DASHED"
+
+
+def test_bloco_maior_nota_de_espacamento_na_faixa_em_duas_camadas():
+    """Q.9f5 (pranchas 006/007): faixa em duas camadas leva a nota de espaçamento mínimo no corte. Faixa x de 50 cm²
+    no B4 = 16 ø20 em 2 camadas, 8 + 8, uma marca por camada (teste da armação); a = máx(ah = máx(2; 2,0; 2,28),
+    av = máx(2; 2,0; 0,95)) = 2,28 cm, arredondado para cima a 0,5 cm: 2,5 cm. As duas marcas aparecem no corte. Faixa
+    numa camada (3 cm²) não leva a nota."""
+    b = _b4()
+
+    def montar(as_cm2):
+        arm = ar.armar(b, ar.Necessidades(as_dist_x=1.0, as_dist_y=1.0, faixas=(ar.Faixa("x", 0.375, as_cm2),)))
+        doc = bd.documento(b, arm, estacas_bloco_maior=3)
+        return arm, [o.anotacao.texto for o in doc.objetos if o.anotacao is not None and o.anotacao.tipo == "Texto"]
+    arm, t = montar(50.0)
+    assert ["GARANTIR ESPAÇAMENTO", "(HORIZONTAL E VERTICAL)", "DE NO MÍNIMO 2.5cm", "ENTRE AS BARRAS"] == [
+        x for x in t if x.startswith(("GARANTIR", "(HORIZONTAL", "DE NO MÍNIMO", "ENTRE AS"))]
+    marcas = [p.marca for p in arm.pecas if p.familia == "faixa x"]
+    assert len(set(marcas)) == 2 and all(f"N{m}" in t for m in marcas)
+    assert not [x for x in montar(3.0)[1] if x.startswith("GARANTIR")]

@@ -248,7 +248,7 @@ def armar_pilar(lances, *, fck: float, cobrimento: float, prolongamento_topo: fl
 
     def l0(i: int) -> int:
         """Traspasse da emenda no pé do lance i; na seção que muda, mais a distância entre as barras quando ela passa
-        de 4φ (9.5.2.2 por analogia, CONSERVADOR, D-312), de 5 em 5 cm."""
+        de 4φ (9.5.2.2 por analogia, CONSERVADOR, D-312 e D-313), de 5 em 5 cm."""
         phi, trac = de_baixo[i]
         v = t(phi, trac)
         if i in dist and dist[i] > 4.0 * phi / 10.0 + 1e-9:

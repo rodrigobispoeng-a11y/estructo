@@ -55,7 +55,13 @@ Regras (cada uma com a origem):
   direção, contando ⌊30/s⌋ na faixa de ±15 cm) entram a mais no lance de baixo. Só a dobra de baixo é verificada:
   com as barras comprimidas é ela que empurra para fora; a de cima fica no nível, travada pela laje (HIPÓTESE).
 
-Por enquanto só a seção retangular; L, U e circular são os próximos sub-itens do U.13.
+- seção circular (U.13e3c1, `forma="circular"`, b = h = D): estribo circular fechado, com as pontas sobrepostas
+  15 cm e terminadas em ganchos de 135° (a NBR 6118 não trata o fechamento: ACI 318-19 25.7.2.4.1 por analogia;
+  ganchos da 9.4.6.1, D-314), C = π·(D − 2c − φt) + 15 + os dois ganchos; sem grampos (barras no perímetro de um
+  círculo ficam presas pelo estribo circular: ACI 318-19 25.7.2.3 por analogia, D-314). A mudança de seção entre lances
+  usa ΔD nas duas direções (√2·ΔD, CONSERVADOR); a forma não pode mudar entre lances.
+
+Por enquanto L e U ficam recusados (próximo sub-item do U.13).
 Unidades: m nas cotas e medidas de entrada, cm inteiros nos comprimentos de corte, mm nas bitolas.
 """
 from __future__ import annotations
@@ -71,6 +77,8 @@ ARREDONDAMENTO_CM = 5
 ALFA_0T = 2.0                 # Tabela 9.4: mais de 50 % das barras emendadas na mesma seção
 RAMOS_POR_ESTRIBO = 1         # 9.5.2.4.1: ramo ao lado da emenda de canto, paralelo ao plano dela (CONSERVADOR, D-310)
 PHI_MAX_TRASPASSE = 32.0      # mm, 9.5.2.1: acima disso, sem emenda por traspasse
+SOBREPOSICAO_ESTRIBO_CIRCULAR_CM = 15.0   # ACI 318-19 25.7.2.4.1 por analogia (a NBR 6118 não trata; D-314)
+FORMAS = ("retangular", "circular")
 INCLINACAO_ENGARRAFAMENTO_MAX = 1.0 / 6.0   # ACI 318-19, 10.7.4 (a NBR 6118 não trata; D-312)
 RECUO_MAX_ENGARRAFAMENTO_CM = 7.5           # ACI 318-19, 10.7.4: face que recua 75 mm ou mais não engarrafa
 FATOR_FORCA_DOBRA = 1.5                     # ACI 318-19, 10.7.4: estribos na dobra para 1,5 × a componente horizontal
@@ -110,6 +118,7 @@ class LanceArmacao:
     tracionadas: bool = False
     aco_estribo: str | None = None
     arranjo: tuple | None = None   # (nx, ny) barras por face paralela a x e a y, cantos incluídos; None = não informado
+    forma: str = "retangular"      # ou "circular" (b = h = D)
 
     @property
     def altura(self) -> float:
@@ -124,7 +133,7 @@ class PosicaoPilar:
     comprimento_cm: int
     quantidade: int
     lances: list = field(default_factory=list)   # níveis do topo dos lances em que aparece
-    medidas_cm: tuple = ()    # estribo: (largura, altura) externas; grampo: (largura,) externa
+    medidas_cm: tuple = ()    # estribo: (largura, altura) externas, circular: (diâmetro,); grampo: (largura,)
     espacamento_cm: float | None = None
     quantidades: list = field(default_factory=list)   # quantidade em cada um dos `lances`, na mesma ordem
 
@@ -196,6 +205,19 @@ def _comprimento_estribo_cm(largura: float, altura: float, bitola_mm: float, aco
     return math.ceil(br.comprimento(tf.estribo_retangular(largura, altura, bitola_mm, aco_ferro)) * 100.0 - 1e-6)
 
 
+def _comprimento_estribo_circular_cm(diametro_externo: float, bitola_mm: float, aco_ferro: str) -> int:
+    """Estribo circular de diâmetro externo `diametro_externo` (m): círculo no eixo π·(D − φt), pontas sobrepostas
+    `SOBREPOSICAO_ESTRIBO_CIRCULAR_CM` e um gancho de 135° em cada ponta, com o mesmo comprimento que os ganchos do
+    grampo (9.4.6.1; o que o grampo tem a mais que o trecho reto no eixo, inclusive os 2,41 cm da convenção de
+    medidas externas do grampo: cerca de 2,4 cm a mais no estribo medido no eixo, a favor da segurança)."""
+    from estructo.desenho import barra as br
+    from estructo.desenho import tipos_ferro as tf
+    ref = 0.20
+    ganchos = br.comprimento(tf.grampo(ref, bitola_mm, aco_ferro, 135)) - (ref - bitola_mm / 1000.0)
+    eixo = math.pi * (diametro_externo - bitola_mm / 1000.0)
+    return math.ceil((eixo + ganchos) * 100.0 + SOBREPOSICAO_ESTRIBO_CIRCULAR_CM - 1e-6)
+
+
 def _comprimento_grampo_cm(largura: float, bitola_mm: float, aco_ferro: str) -> int:
     from estructo.desenho import barra as br
     from estructo.desenho import tipos_ferro as tf
@@ -238,7 +260,14 @@ def armar_pilar(lances, *, fck: float, cobrimento: float, prolongamento_topo: fl
         raise ValueError("prolongamento no topo negativo")
     if not 0.0 <= engarrafamento_inclinacao <= INCLINACAO_ENGARRAFAMENTO_MAX + 1e-12:
         raise ValueError("inclinação do engarrafamento fora de 0 a 1:6 (ACI 318-19, 10.7.4)")
+    for la in lances:
+        if la.forma not in FORMAS:
+            raise ArmacaoNaoCoberta(f"lance {la.nivel}: forma {la.forma} (U.13e3)")
+        if la.forma == "circular" and abs(la.b - la.h) > 1e-9:
+            raise ValueError(f"lance circular {la.nivel} com b ≠ h")
     for a, b in pairwise(lances):
+        if a.forma != b.forma:
+            raise ArmacaoNaoCoberta(f"forma muda entre os lances {a.nivel} e {b.nivel}")
         if abs(a.cota_topo - b.cota_base) > 1e-6:
             raise ValueError(f"lances {a.nivel} e {b.nivel} não se encontram")
         db, dh = b.b - a.b, b.h - a.h
@@ -335,7 +364,12 @@ def armar_pilar(lances, *, fck: float, cobrimento: float, prolongamento_topo: fl
         altura_cm = la.altura * 100.0 + (prolongamento_topo * 100.0 if ultimo else 0.0)
         larg, alt = la.b - 2.0 * cobrimento, la.h - 2.0 * cobrimento
         aco_t = la.aco_estribo or aco_estribo
-        ce = _comprimento_estribo_cm(larg, alt, la.estribo_mm, aco_ferro[aco_t])
+        if la.forma == "circular":
+            ce = _comprimento_estribo_circular_cm(larg, la.estribo_mm, aco_ferro[aco_t])
+            medidas = (round(larg * 100.0, 1),)
+        else:
+            ce = _comprimento_estribo_cm(larg, alt, la.estribo_mm, aco_ferro[aco_t])
+            medidas = (round(larg * 100.0, 1), round(alt * 100.0, 1))
         s_cm = la.s_estribo * 100.0
         # emendas neste lance: a do pé (seção igual) e a do topo (esperas do lance de cima, seção que diminui)
         aqui = [j for j in (i, i + 1) if j in de_baixo and ((j == i) != (j in reduz))]
@@ -368,9 +402,10 @@ def armar_pilar(lances, *, fck: float, cobrimento: float, prolongamento_topo: fl
             extra = max(0, n_nec - math.floor(2.0 * FAIXA_DOBRA_CM / s_cm + 1e-9))
             n_est += extra
             engarrafamentos.append(Engarrafamento(lances[i + 1].nivel, round(e, 2), lv, extra))
-        brutas.append(("estribo", la.estribo_mm, ce, n_est, la.nivel, (round(larg * 100.0, 1), round(alt * 100.0, 1)),
-                       round(s_cm, 1)))
-        if la.arranjo is None and la.n_barras > 4:
+        brutas.append(("estribo", la.estribo_mm, ce, n_est, la.nivel, medidas, round(s_cm, 1)))
+        if la.forma == "circular":
+            pass                                  # sem grampos no estribo circular (D-314)
+        elif la.arranjo is None and la.n_barras > 4:
             pendencias.append(f"grampos do lance {la.nivel} não verificados (18.2.4): arranjo das barras não informado")
         elif la.arranjo is not None:
             camada = grampos_por_camada(la, cobrimento)

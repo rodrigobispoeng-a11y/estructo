@@ -779,6 +779,9 @@ def criar(nome: str):
             ls = [arp.LanceArmacao("TER", 0.0, 3.0, 0.25, 0.50, 4, 12.5, 5.0, 0.15),
                   arp.LanceArmacao("COB", 3.0, 6.0, 0.30, 0.60, 4, 12.5, 5.0, 0.15)]
         inclinacao = 0.0
+        if os.environ.get("ESTRUCTO_CENA_PILAR") == "circular":     # U.13e3c1: pilar circular
+            ls = [arp.LanceArmacao("TER", 0.0, 3.0, 0.40, 0.40, 6, 12.5, 5.0, 0.15, forma="circular"),
+                  arp.LanceArmacao("COB", 3.0, 6.0, 0.40, 0.40, 6, 12.5, 5.0, 0.15, forma="circular")]
         if os.environ.get("ESTRUCTO_CENA_PILAR") == "engarrafamento":   # U.13e3b: dobra em vez de esperas
             ls = [arp.LanceArmacao("TER", 0.0, 3.0, 0.30, 0.60, 4, 16.0, 5.0, 0.12),
                   arp.LanceArmacao("COB", 3.0, 6.0, 0.25, 0.55, 4, 16.0, 5.0, 0.12)]

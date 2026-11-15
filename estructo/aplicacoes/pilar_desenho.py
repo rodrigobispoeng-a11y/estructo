@@ -63,6 +63,8 @@ class _Pilar:
     def secao(self, la, posicao, x0: float, y0: float, cobrimento: float, nx: int, ny: int,
               grampos: bool = False) -> tuple:
         """Seção com o canto de baixo à esquerda em (x0, y0); devolve a caixa."""
+        if la.forma == "circular":
+            return self._secao_circular(la, posicao, x0, y0, cobrimento)
         f, k = self.f, K_SECAO
         b, h = la.b * k, la.h * k
         f.prim(N_FORMA, "Polilinha", [(x0, y0), (x0 + b, y0), (x0 + b, y0 + h), (x0, y0 + h)], fechada=True)
@@ -97,18 +99,45 @@ class _Pilar:
                 (x0, y0 - self.x(3.0)), alinhar="esquerda")
         return f.caixa(f.objetos[-(len(pontos) + n_grampos + 5):])
 
+    def _secao_circular(self, la, posicao, x0: float, y0: float, cobrimento: float) -> tuple:
+        """Seção circular (U.13e3c1) na caixa com o canto de baixo à esquerda em (x0, y0): contorno, cobrimento e as
+        barras igualmente espaçadas no círculo de raio D/2 − (c + φt + φℓ/2), a primeira em +x (como o
+        `ArranjoCircular`); a cota do diâmetro em cima."""
+        f, k = self.f, K_SECAO
+        r_ext = la.b / 2.0 * k
+        centro = (x0 + r_ext, y0 + r_ext)
+        f.prim(N_FORMA, "Círculo", [centro], raio=r_ext)
+        f.prim(N_FORMA, "Círculo", [centro], raio=r_ext - cobrimento * k)
+        r = (la.b / 2.0 - cobrimento - la.estribo_mm / 1000.0 - la.bitola_mm / 2000.0) * k
+        rb = max(la.bitola_mm / 2000.0 * k, self.x(RAIO_BARRA_MM))
+        for i in range(la.n_barras):
+            a = 2.0 * math.pi * i / la.n_barras
+            f.prim(N_BARRA_CORTE, "Círculo", [(centro[0] + r * math.cos(a), centro[1] + r * math.sin(a))], raio=rb)
+        f.cota((x0, y0 + 2 * r_ext), (x0 + 2 * r_ext, y0 + 2 * r_ext), (0.0, 1.0), self.x(2.0), la.b)
+        f.texto(N_COTA, f"{la.n_barras} N{posicao.numero} ø {texto_bitola(la.bitola_mm)}",
+                (x0, y0 - self.x(3.0)), alinhar="esquerda")
+        return f.caixa(f.objetos[-(la.n_barras + 4):])
+
     def estribo(self, la, posicao, x0: float, y0: float, cobrimento: float, faixa, quantidade: int,
                 aco: str, cotas: bool = True) -> None:
         """Estribo rebatido (ou dentro da seção, `cotas=False`) com o canto de baixo à esquerda em (x0, y0)."""
         f, k = self.f, K_SECAO
         larg, alt = la.b - 2 * cobrimento, la.h - 2 * cobrimento
-        barra = tf.estribo_retangular(larg, alt, la.estribo_mm, ACO_FERRO[aco], 135)
+        if la.forma == "circular":     # U.13e3c1: polígono de 36 lados no eixo, fechando em cima com os ganchos
+            re = (larg - la.estribo_mm / 1000.0) / 2.0
+            eixo = [(larg / 2 + re * math.cos(math.pi / 2 - 2 * math.pi * i / 36),
+                     alt / 2 + re * math.sin(math.pi / 2 - 2 * math.pi * i / 36)) for i in range(36)]
+            barra = tf.estribo_generico(eixo, la.estribo_mm, ACO_FERRO[aco], 135)
+        else:
+            barra = tf.estribo_retangular(larg, alt, la.estribo_mm, ACO_FERRO[aco], 135)
         pontos = [(x0 + k * px, y0 + k * py) for px, py in barra.pontos]
         f.objetos.append(dd.ObjetoDesenho(nivel=N_FERRO, ferro=Ferro(
             pontos=pontos, bitola=la.estribo_mm, aco=ACO_FERRO[aco], uso="estribo", fechada=barra.fechada,
             pino=barra.pino, marca=posicao.numero, quantidade=quantidade, tipo="estribo", ganchos_no_eixo=True,
             pontas_gancho=[1, 1], comprimento_cm=posicao.comprimento_cm, faixa=faixa)))
-        if cotas:
+        if cotas and la.forma == "circular":
+            f.texto(N_COTA, f"ø{larg * 100:g}", (x0 + k * larg / 2, y0 + k * alt + self.x(1.8)))
+        elif cotas:
             f.texto(N_COTA, f"{larg * 100:g}", (x0 + k * larg / 2, y0 + k * alt + self.x(1.8)))
             f.texto(N_COTA, f"{alt * 100:g}", (x0 - self.x(1.8), y0 + k * alt / 2), angulo=math.pi / 2)
 
@@ -216,13 +245,15 @@ def documento(nome: str, lances, arm, *, nivel_base: str, cobrimento: float, aco
     armação `arm` (`armacao.armar_pilar`). `arranjos`: [(nx, ny)] de cada lance (barras por face em x e em y, cantos
     incluídos); None = 2 × 2 (só aceita 4 barras)."""
     lances = list(lances)
-    if arranjos is None and all(la.arranjo is not None for la in lances):
-        arranjos = [la.arranjo for la in lances]
+    if arranjos is None and all(la.arranjo is not None or la.forma == "circular" for la in lances):
+        arranjos = [la.arranjo or (0, 0) for la in lances]   # circular: barras no círculo, sem arranjo por face
     if arranjos is None:
         if any(la.n_barras != 4 for la in lances):
             raise ValueError("informe o arranjo (nx, ny) dos lances com mais de 4 barras")
         arranjos = [(2, 2)] * len(lances)
     for la, (nx, ny) in zip(lances, arranjos, strict=True):
+        if la.forma == "circular":
+            continue
         if nx < 2 or ny < 2 or 2 * nx + 2 * (ny - 2) != la.n_barras:
             raise ValueError(f"o arranjo ({nx}, {ny}) não dá as {la.n_barras} barras do lance {la.nivel}")
     d = _Pilar(escala)

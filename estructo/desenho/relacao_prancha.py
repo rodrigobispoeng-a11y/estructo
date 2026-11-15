@@ -11,7 +11,7 @@ título de cada elemento sobre as posições dele.
 """
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 
 from estructo.desenho import ferro_desenho as fdz
 from estructo.desenho import ferros as fe
@@ -46,10 +46,22 @@ def relacao(edificio, folha_id: str, criterios=None) -> list[BlocoRelacao]:
         return []
     saida = []
     for doc in documentos_da_folha(edificio, folha_id):
+        m = _multiplicador(doc)
         linhas = rf.tabela(doc, doc.nome)
+        if m > 1:
+            # P.7n, prancha 005: «B40=B41   (X2)», a quantidade dos dois elementos e o total por ela
+            linhas = [replace(x, quantidade=x.quantidade * m, comprimento_total_cm=x.comprimento_total_cm * m)
+                      for x in linhas]
         if linhas:
-            saida.append(BlocoRelacao(doc.nome.upper(), doc.id, linhas))
+            titulo = doc.nome.upper() + (f"   (X{m})" if m > 1 else "")
+            saida.append(BlocoRelacao(titulo, doc.id, linhas))
     return saida
+
+
+def _multiplicador(doc) -> int:
+    """P.7n: quantos elementos iguais o detalhe vale (1 no documento sem o campo)."""
+    m = getattr(doc, "multiplicador", 1)
+    return m if isinstance(m, int) and m >= 1 else 1
 
 
 def resumo(edificio, folha_id: str, criterios=None) -> fe.Resumo | None:
@@ -58,9 +70,10 @@ def resumo(edificio, folha_id: str, criterios=None) -> fe.Resumo | None:
     c = criterios or CriteriosPranchas()
     posicoes = []
     for doc in documentos_da_folha(edificio, folha_id):
+        m = _multiplicador(doc)
         for k, (_, f) in enumerate(rf._ferros(doc)):
             posicoes.append(fe.Posicao(elemento=f"{doc.id}#{k}", marca=1, aco=f.aco, bitola_mm=float(f.bitola),
-                                       quantidade=fdz.quantidade_total(f), comprimento_cm=rf._comprimento_cm(f)))
+                                       quantidade=fdz.quantidade_total(f) * m, comprimento_cm=rf._comprimento_cm(f)))
     if not posicoes:
         return None
     return fe.resumo_aco(posicoes, c.acrescimo_peso / 100.0)

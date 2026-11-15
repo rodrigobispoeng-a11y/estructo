@@ -59,8 +59,16 @@ def test_exemplo_completo_traz_as_pranchas_de_fundacoes(tmp_path):
     destino = tmp_path / ("exemplo" + arquivo.EXTENSAO)
     assert main(["", str(destino)]) == 0
     e = arquivo.abrir(destino).edificios[0]
-    assert sorted(d.nome for d in e.documentos) == ["S3", "S4", "S5", "S6", "S7", "S8", "VA1"]
+    # P.7n: a prancha de blocos entrou no edifício-modelo (B1 e B3 iguais num detalhe só)
+    assert sorted(d.nome for d in e.documentos) == ["B1=B3", "B2", "S3", "S4", "S5", "S6", "S7", "S8", "VA1"]
     folhas = [f for f in e.folhas if f.conteudo == "Armação de fundações"]
     assert folhas and all(f.status == em.AGUARDANDO for f in folhas)
     nas_folhas = {v.documento_id for v in e.vistas_folha}
     assert {d.id for d in e.documentos} <= nas_folhas
+    # P.7n3: uma planta de fôrmas por pavimento com laje ou viga, aguardando emissão
+    pavs = {p.id: p.nome for p in e.pavimentos}
+    formas = [f for f in e.folhas if f.conteudo == "Formas"]
+    assert sorted(pavs[f.pavimento_id] for f in formas) == sorted(["Térreo", "Tipo", "Cobertura", "Reservatório"])
+    assert all(f.status == em.AGUARDANDO and f.titulo == "Planta de fôrmas" for f in formas)
+    titulos = {d.texto for p in e.pavimentos for d in p.desenhos if d.tipo == "Título"}
+    assert {"PLANTA DE FÔRMAS DO TÉRREO", "PLANTA DE FÔRMAS DO RESERVATÓRIO"} <= titulos

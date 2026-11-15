@@ -120,6 +120,7 @@ def documentos(edificio, pavimento) -> tuple[list, list[str]]:
     prancha de escada do escritório escreve «(X14)» no pavimento tipo de 14 andares); as que estão fora do arranjo
     vão para os avisos."""
     from estructo.aplicacoes import escada_desenho as ed
+    from estructo.aplicacoes.indicacoes import marcar_multiplicador
     c = cobrimento_da_escada(edificio)
     docs, avisos = [], []
     for e in getattr(pavimento, "escadas", []):
@@ -129,5 +130,6 @@ def documentos(edificio, pavimento) -> tuple[list, list[str]]:
             avisos.append(str(erro))
             continue
         doc.multiplicador = max(1, int(getattr(pavimento, "repeticoes", 1) or 1))
+        marcar_multiplicador(doc)              # «6X» ao lado do nome, como o «14X» da referência (P.7q)
         docs.append(doc)
     return docs, avisos

@@ -62,3 +62,17 @@ def test_prancha_de_escadas_e_de_armacao():
     carimbo, tabela no canto, só marcada pelos detalhes)."""
     from estructo.desenho.folha import e_armadura
     assert e_armadura("Escadas e reservatórios") and e_armadura("Armação de vigas") and not e_armadura("Formas")
+
+
+def test_dobras_inclinadas_como_a_referencia(doc):
+    """D-352, item 7 (fidelidade à prancha de escada do escritório): as dobras da N1 e das N2 são paralelas ao lance,
+    tg α = espelho / piso = 18/28; a N3 continua reta na horizontal."""
+    tg = 0.18 / 0.28
+    for o in doc.objetos:
+        if o.ferro is None:
+            continue
+        (xa, ya), (xb, yb) = o.ferro.pontos[1:3] if len(o.ferro.pontos) == 4 else o.ferro.pontos
+        if o.ferro.marca in (1, 2):
+            assert (yb - ya) / (xb - xa) == pytest.approx(tg, rel=1e-9)
+        else:
+            assert yb == pytest.approx(ya)

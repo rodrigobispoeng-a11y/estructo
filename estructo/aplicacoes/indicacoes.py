@@ -1,0 +1,37 @@
+"""P.7q: o multiplicador dos detalhes iguais ao lado do nome, como nas pranchas do escritório. Sem Qt.
+
+Nas referências 005 (blocos: «B11=B16» e «2X») e na prancha de escada («14X» no pavimento tipo), o número de vezes
+que o detalhe se repete vem logo à direita do nome, na mesma altura de texto, na camada INDICACAO. Aqui ele vai para o
+nível «Indicações» (categoria «indicacao» de `saida_folha.categoria_do_nivel`), criado no documento se faltar.
+"""
+from __future__ import annotations
+
+from estructo.desenho import documento as dd
+from estructo.modelo.elementos import DesenhoPlanta
+
+N_INDICACAO = 240
+NOME_NIVEL = "Indicações"
+LARGURA_LETRA = 0.8               # como `sapata_desenho.LARGURA_LETRA`: largura média / altura
+FOLGA_LETRAS = 2.0                # espaço entre o nome e o multiplicador, em alturas de letra
+
+
+def marcar_multiplicador(doc: dd.DocumentoDesenho, vezes: int | None = None) -> bool:
+    """Põe «<n>X» à direita do texto do nome do detalhe (nível «Título», texto igual a `doc.nome`). Sem repetição
+    (n ≤ 1) ou sem o nome no desenho, não faz nada. Devolve se marcou."""
+    n = int(vezes if vezes is not None else getattr(doc, "multiplicador", 1) or 1)
+    if n <= 1:
+        return False
+    titulo = {nv.numero for nv in doc.niveis if nv.nome.strip().lower() in ("título", "titulo")}
+    nome = next((o for o in doc.objetos if o.nivel in titulo and o.anotacao is not None
+                 and o.anotacao.tipo == "Texto" and o.anotacao.texto == doc.nome), None)
+    if nome is None:
+        return False
+    a = nome.anotacao
+    if doc.nivel(N_INDICACAO) is None:
+        doc.niveis.append(dd.NivelDesenho(N_INDICACAO, NOME_NIVEL))
+    mm = doc.escala / 1000.0
+    x = a.pontos[0][0] + (len(a.texto) + FOLGA_LETRAS) * LARGURA_LETRA * a.altura_texto * mm
+    doc.objetos.append(dd.ObjetoDesenho(nivel=N_INDICACAO, anotacao=DesenhoPlanta(
+        tipo="Texto", pontos=[(x, a.pontos[0][1])], texto=f"{n}X", altura_texto=a.altura_texto, angulo=a.angulo,
+        fonte=a.fonte)))
+    return True

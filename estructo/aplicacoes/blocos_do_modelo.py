@@ -14,6 +14,7 @@ from __future__ import annotations
 
 from dataclasses import replace
 
+from estructo.aplicacoes.indicacoes import marcar_multiplicador
 from estructo.desenho.montagem import chave_natural
 from estructo.fundacoes.blocos.reacoes import ForaDoDominio
 
@@ -70,6 +71,7 @@ def documentos(edificio, pavimento) -> tuple[list, list[str]]:
         _n, contrato, arm, desenhar = membros[0]
         doc = desenhar(replace(contrato, id=nome), arm)
         doc.nome, doc.pavimento_id, doc.multiplicador = nome, pavimento.id, len(membros)
+        marcar_multiplicador(doc)              # «2X» ao lado de «B1=B3», como a referência 005 (P.7q)
         docs.append(doc)
     docs.sort(key=lambda d: chave_natural(d.nome))
     return docs, avisos

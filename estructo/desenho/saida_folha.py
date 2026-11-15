@@ -55,7 +55,9 @@ def categoria_do_nivel(nome: str) -> str:
         return "arranques"
     if _e_nivel_de_ferro(nome):
         return "ferro"
-    if any(k in n for k in ("lastro", "magro", "terreno", "aterro", "eixos")):      # eixos: referência 005 (Q.9e1)
+    # eixos: referência 005 (Q.9e1); «indicação»: o que a referência põe em INDICACAO por elemento (a forma e os títulos
+    # dos cortes da escada, o «2X» dos detalhes iguais; P.7q)
+    if any(k in n for k in ("lastro", "magro", "terreno", "aterro", "eixos", "indica")):
         return "indicacao"
     if _e_nivel_de_pilar(nome):
         return "pilar"
@@ -137,7 +139,37 @@ def _cores_da_folha(origem, doc, criterios, tabelas=None) -> None:
                 e.dxf.discard("true_color")
     if c.camadas_do_escritorio:
         _no_padrao_do_escritorio(origem, doc, c, tabelas)
+    _tipos_de_linha(origem, doc, tabelas)
     _hachuras_por_baixo(origem)
+
+
+def tipo_de_linha_do_nivel(nome: str) -> str | None:
+    """P.7q: tipo de linha DXF pelo nome do nível, sem campo novo no documento: «(tracejada)» → DASHED, «(traço-ponto)»
+    → DASHDOT (na referência 005, a estaca abaixo do bloco e a cabeça embutida são tracejadas e o eixo, traço-ponto).
+    Sem a marca, a linha fica contínua (a da camada)."""
+    n = nome.strip().lower()
+    if "(tracejad" in n:
+        return "DASHED"
+    if "(traço-ponto)" in n or "(traco-ponto)" in n:
+        return "DASHDOT"
+    return None
+
+
+def _tipos_de_linha(origem, doc, tabelas=None) -> None:
+    """Aplica `tipo_de_linha_do_nivel` às entidades do documento (pelo XDATA do objeto; sem ele, pela camada de
+    origem, antes do padrão do escritório trocar a camada)."""
+    from estructo.desenho import dxf_documento as dx
+    por_numero = {n.numero: tipo_de_linha_do_nivel(n.nome) for n in doc.niveis}
+    if not any(por_numero.values()):
+        return
+    nivel_do_objeto = {o.id: o.nivel for o in doc.objetos}
+    for e in origem.modelspace():
+        if e.dxftype() in ("TEXT", "MTEXT", "DIMENSION", "HATCH", "SOLID"):
+            continue
+        x = dx._ler_xdata(e)
+        t = por_numero.get(nivel_do_objeto.get(x[-1])) if x else None
+        if t is not None and t in origem.linetypes:
+            e.dxf.linetype = t
 
 
 def _hachuras_por_baixo(origem) -> None:

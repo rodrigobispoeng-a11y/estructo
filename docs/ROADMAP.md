@@ -1450,7 +1450,8 @@ Começa com esforços digitados. Dúvidas D-220 a D-239 e D-300 a D-319. Exemplo
     barras comprimidas, 9.5.2.2 com α0t = 2,0 para tracionadas, e 40φ), estribos adensados na emenda (9.5.2.4),
     último lance com prolongamento obrigatório (pendência se < ℓb,nec), arranque com o embutimento da fundação,
     estribos por lance e numeração (`pilares/armacao.py`; D-309, D-310; 12 testes à mão)
-  - [ ] U.13b Armação a partir do pilar dimensionado no modelo (lances, níveis e o arranjo e o estribo de cada lance)
+  - [x] U.13b Armação a partir do pilar dimensionado no modelo (lances, níveis e o arranjo e o estribo de cada lance;
+    barras tracionadas pelo equilíbrio das seções verificadas; `pilares/armacao_modelo.py`; 6 testes)
   - [ ] U.13c Desenho do pilar no modelo da prancha (título "Pn Lances i - j", seções 1:25 com cotas e chamadas,
     elevação 1:50 com níveis, pé-direito, barras e chamadas), com os ferros da Fase P; captura
   - [ ] U.13d Folha de pilares com vários pilares e a tabela geral do Emitir; DXF nas camadas do modelo

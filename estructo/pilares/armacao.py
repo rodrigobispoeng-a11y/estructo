@@ -57,7 +57,8 @@ class ArmacaoNaoCoberta(ValueError):
 @dataclass(frozen=True)
 class LanceArmacao:
     """Um lance do pilar, de baixo para cima: nível do topo, cotas (m), seção b × h (m), barras e estribo.
-    `tracionadas`: as barras do lance têm tração em alguma combinação (traspasse da 9.5.2.2)."""
+    `tracionadas`: as barras do lance têm tração em alguma combinação (traspasse da 9.5.2.2). `aco_estribo`: o do
+    estribo deste lance (None = o de `armar_pilar`)."""
     nivel: str
     cota_base: float
     cota_topo: float
@@ -68,6 +69,7 @@ class LanceArmacao:
     estribo_mm: float
     s_estribo: float          # m
     tracionadas: bool = False
+    aco_estribo: str | None = None
 
     @property
     def altura(self) -> float:
@@ -192,14 +194,15 @@ def armar_pilar(lances, *, fck: float, cobrimento: float, prolongamento_topo: fl
         ultimo = i == len(lances) - 1
         altura_cm = la.altura * 100.0 + (prolongamento_topo * 100.0 if ultimo else 0.0)
         larg, alt = la.b - 2.0 * cobrimento, la.h - 2.0 * cobrimento
-        ce = _comprimento_estribo_cm(larg, alt, la.estribo_mm, aco_ferro[aco_estribo])
+        aco_t = la.aco_estribo or aco_estribo
+        ce = _comprimento_estribo_cm(larg, alt, la.estribo_mm, aco_ferro[aco_t])
         s_cm = la.s_estribo * 100.0
         if i in de_baixo:
             phi_e, trac_e = de_baixo[i]
             l0 = t(phi_e, trac_e)
             if l0 >= altura_cm:
                 raise ArmacaoNaoCoberta(f"traspasse de {l0} cm maior que o lance {la.nivel}")
-            ramos = ramos_na_emenda(phi_e, la.estribo_mm, aco, aco_estribo)
+            ramos = ramos_na_emenda(phi_e, la.estribo_mm, aco, aco_t)
             por_terco = math.ceil(ramos / (2 * RAMOS_POR_ESTRIBO) - 1e-9)    # estribos em cada terço extremo
             s_e = min(s_cm, l0 / 3.0 / por_terco)
             n_emenda = math.ceil(l0 / s_e - 1e-9) + 2                         # + 2 a 4φ além das extremidades

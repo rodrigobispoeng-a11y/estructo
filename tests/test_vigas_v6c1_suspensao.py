@@ -44,3 +44,38 @@ def test_zona_limitada_pela_face_do_apoio_e_carga_sobre_apoio():
     assert est.s0 == pytest.approx(0.1) and est.s1 == pytest.approx(0.3 + 0.4)
     assert am.suspender(arm, res, [am.CargaIndireta("V9", 0.0, 50.0, 0.20, 0.60)]) == []
     assert any("V9 chega sobre um apoio" in a for a in arm.avisos)
+
+
+def test_reacao_nao_positiva_e_carga_fora_da_viga():
+    res, arm = _armada()
+    n0 = [p.quantidade for p in arm.posicoes()]
+    assert am.suspender(arm, res, [am.CargaIndireta("Vn", 2.0, -100.0, 0.15, 0.40),
+                                   am.CargaIndireta("V0", 2.0, 0.0, 0.15, 0.40),
+                                   am.CargaIndireta("Vf", 9.0, 50.0, 0.15, 0.40)]) == []
+    assert [p.quantidade for p in arm.posicoes()] == n0
+    assert sum("não puxa" in a for a in arm.avisos) == 2 and any("Vf chega fora" in a for a in arm.avisos)
+
+
+def test_espacamento_apertado_vira_aviso():
+    """Rd = 800 kN junto à face: n = ⌈(800/43,48)/0,3927⌉ = 47 estribos em 0,275 m, com os da cortante, abaixo de
+    7 cm."""
+    res, arm = _armada()
+    [est] = am.suspender(arm, res, [am.CargaIndireta("Vg", 0.10, 800.0, 0.15, 0.40)])
+    assert est.qtd == math.ceil((800 / (50 / 1.15)) / (2 * math.pi * 0.5 ** 2 / 4)) == 47
+    assert any("Suspensão de Vg" in a and "vibrador" in a for a in arm.avisos)
+
+
+def test_balanco_e_estribos_de_quatro_ramos():
+    """Balanço de 1,5 m à direita: a zona para no cobrimento da ponta (6,5 − 0,025); com estribos de 4 ramos no vão,
+    a suspensão usa estribos fechados de 2 ramos (2·A1 cada)."""
+    viga = _viga([0.0, 5.0], balanco_dir=1.5)
+    xs = [i / 64 for i in range(int(6.5 * 64) + 1)]
+    ms = [(-12.0 * (6.5 - x) ** 2 / 2 if x > 5.0 else 12.0 * x * (5.0 - x) / 2 - 13.5 * x / 5) for x in xs]
+    from estructo.vigas.esforcos import ELU, DiagramaViga
+    vs = [(ms[i + 1] - ms[i]) * 64 for i in range(len(xs) - 1)] + [0.0]
+    res = dm.dimensionar_viga(viga, EsforcoViga("V1", DIGITADO, (DiagramaViga("E", ELU, tuple(xs), tuple(ms),
+                                                                                 tuple(vs)),)), _par(ramos=4))
+    arm = am.armar_viga(res)
+    [est] = am.suspender(arm, res, [am.CargaIndireta("Vb", 6.4, 60.0, 0.15, 0.40)])
+    assert est.s1 == pytest.approx(6.5 - 0.025) and est.ramos == 2
+    assert est.qtd == math.ceil((60 / (50 / 1.15)) / (2 * math.pi * 0.5 ** 2 / 4))

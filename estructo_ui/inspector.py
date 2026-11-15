@@ -167,6 +167,17 @@ class Inspector(QWidget):
         self.limpar()
 
     # --- API ---------------------------------------------------------------------------
+    def focar_grupos(self, grupos) -> None:
+        """Abre só os grupos dados (os outros recolhidos) e rola até o primeiro (comandos do modelador que levam a um
+        grupo de propriedades, como Pilares › Vínculos e molas)."""
+        primeiro = None
+        for nome, grupo in self.grupos.items():
+            grupo.botao.setChecked(nome in grupos)
+            if nome in grupos and primeiro is None:
+                primeiro = grupo
+        if primeiro is not None:
+            self.rolagem.ensureWidgetVisible(primeiro)
+
     def mostrar_painel(self, titulo: str, painel: QWidget, rodape: QWidget | None = None) -> None:
         """Um painel pronto de outra tela (as propriedades da folha, pedido de 14/11/2026), sem Aplicar/Cancelar;
         `rodape` fica fixo embaixo, fora da rolagem (a marcação vermelha de atualizar). Painel e rodapé continuam do

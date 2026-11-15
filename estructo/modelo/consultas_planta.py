@@ -66,3 +66,68 @@ def linhas_inercia(p: pp.PropriedadesPlanas) -> list[tuple[str, str]]:
             ("I1 (principal maior)", f"{_n(i1, 6)} m⁴"),
             ("I2 (principal menor)", f"{_n(i2, 6)} m⁴"),
             ("α (de x ao eixo de I1, anti-horário)", f"{_n(alfa, 2)}°")]
+
+
+# --- interferências (Pilares › Interferências e Modelo › Instalações › Interferências) ----------------------------------
+AREA_MINIMA_INTERFERENCIA = 1e-6          # m² (1 cm × 1 mm): abaixo disso é encosto, não interferência
+
+
+def area_comum(p1, p2) -> float:
+    """Área (m²) da interseção de dois polígonos simples, pelo Clipper (`geometria.encontros`); encostar dá zero."""
+    import pyclipper
+    from estructo.geometria.encontros import ESCALA, _int
+    pc = pyclipper.Pyclipper()
+    pc.AddPath(_int(p1), pyclipper.PT_SUBJECT, True)
+    pc.AddPath(_int(p2), pyclipper.PT_CLIP, True)
+    partes = pc.Execute(pyclipper.CT_INTERSECTION, pyclipper.PFT_NONZERO, pyclipper.PFT_NONZERO)
+    return sum(abs(pyclipper.Area(p)) for p in partes) / ESCALA ** 2
+
+
+@dataclass(frozen=True)
+class Interferencia:
+    pavimento: str
+    a_id: str
+    a_nome: str
+    b_id: str
+    b_nome: str
+    area: float                # m²
+
+
+def _interferencias(edificio, tipos_a, tipos_b, filtro_a=None) -> list[Interferencia]:
+    from estructo import planta as pl
+    achadas = []
+    for pav in sorted(edificio.pavimentos, key=lambda p: p.cota):
+        figs = [f for f in pl.figuras_da_planta(edificio, pav.id, "Nenhum") if f.camada == "ativo" and f.contornos]
+        lado_a = [f for f in figs if f.tipo in tipos_a and (filtro_a is None or filtro_a(f))]
+        lado_b = [f for f in figs if f.tipo in tipos_b]
+        vistos = set()
+        for fa in lado_a:
+            for fb in lado_b:
+                par = frozenset((fa.elemento_id, fb.elemento_id))
+                if fa.elemento_id == fb.elemento_id or par in vistos:
+                    continue
+                vistos.add(par)
+                area = sum(area_comum(ca, cb) for ca in fa.contornos if len(ca) >= 3
+                           for cb in fb.contornos if len(cb) >= 3)
+                if area > AREA_MINIMA_INTERFERENCIA:
+                    achadas.append(Interferencia(pav.nome, fa.elemento_id, fa.titulo or fa.nome, fb.elemento_id,
+                                                 fb.titulo or fb.nome, area))
+    return achadas
+
+
+def interferencias_de_pilares(edificio) -> list[Interferencia]:
+    """Pilares › Interferências: em cada planta, pilar sobre pilar e pilar dentro de abertura (shaft, furo), com área
+    comum maior que 1 cm × 1 mm. Só os pilares com «Verificar interferências» ligado (campo do pilar)."""
+    marcados = {p.id for p in edificio.pilares if getattr(p, "verificar_interferencias", True)}
+    return _interferencias(edificio, ("Pilar",), ("Pilar", "Abertura"), lambda f: f.elemento_id in marcados)
+
+
+def interferencias_de_instalacoes(edificio) -> list[Interferencia]:
+    """Modelo › Instalações › Interferências: aberturas (shafts e furos de laje) sobre pilares e vigas."""
+    return _interferencias(edificio, ("Abertura",), ("Pilar", "Viga"))
+
+
+def linhas_interferencias(achadas: list[Interferencia]) -> list[tuple[str, str]]:
+    if not achadas:
+        return [("Resultado", "Nenhuma interferência")]
+    return [(f"{i.pavimento}: {i.a_nome} × {i.b_nome}", f"área comum {_n(i.area * 1e4, 1)} cm²") for i in achadas]

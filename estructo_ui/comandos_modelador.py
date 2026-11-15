@@ -15,6 +15,8 @@ COMANDOS_PONTO_MODELADOR = {
     "mover_face": ("MoverFace", "", 2),                   # Vigas › Mover face: a face e o destino
     "articular": ("ArticularExtremo", "", 1),             # Vigas › Articular extremos: perto da ponta
     "ligacao_pilar": ("LigacaoPilar", "", 2),             # Vigas › Ligação forçada: a ponta da viga e o pilar
+    "pilares_janela": ("PilaresJanela", "", 2),           # Colocar pilar › Vários em janela: dois cantos
+    "estaca": ("InserirEstaca", "", 1),                   # Fundações › Inserir estacas: o ponto dentro do bloco
 }
 # os de polígono: o Enter fecha (dois cliques e Enter: retângulo)
 COMANDOS_POLIGONO_MODELADOR = ("inercia",)
@@ -30,9 +32,13 @@ DICAS = {
                   "viga de apoio"),
     "ligacao_pilar": ("Ligação forçada com pilar", "clique perto da ponta da viga e depois no pilar: a ponta vai até "
                       "o pilar na direção do trecho"),
+    "pilares_janela": ("Vários pilares em janela", "clique dois cantos opostos: um pilar em cada cruzamento de eixos "
+                       "dentro da janela que ainda não tem pilar"),
+    "estaca": ("Inserir estacas", "clique dentro do bloco onde vai a estaca (o diâmetro é o das estacas dele)"),
 }
 COMANDO_DO_PONTO = {"inercia": "ver.inercia", "chamada_detalhe": "ver.chamada", "mover_face": "vigas.mover_face",
-                    "articular": "vigas.articular", "ligacao_pilar": "vigas.ligacao_pilar"}
+                    "articular": "vigas.articular", "ligacao_pilar": "vigas.ligacao_pilar",
+                    "pilares_janela": "colocar.pilar.janela", "estaca": "fundacoes.estacas"}
 
 
 class ComandosModelador:
@@ -55,6 +61,16 @@ class ComandosModelador:
         r.definir_acao("vigas.articular", lambda: self.iniciar_ponto("articular"))
         r.definir_acao("vigas.ligacao_pilar", lambda: self.iniciar_ponto("ligacao_pilar"))
         r.definir_acao("vigas.cruzamentos", j.iniciar_apoios)       # o mesmo motor de Vigas › Apoios (J.2c)
+        # lote 3: Pilares e fundações
+        r.definir_acao("pilares.inserir_em_eixos", lambda: self.pilares_nos_cruzamentos())
+        r.definir_acao("colocar.pilar.janela", lambda: self.iniciar_ponto("pilares_janela"))
+        r.definir_acao("pilares.secoes_por_planta", self.secoes_por_planta)
+        r.definir_acao("pilares.vinculos", lambda: self.propriedades_no_grupo(("Pilar",), ("Grelha", "Pórtico"),
+                                                                             "Vínculos e molas"))
+        r.definir_acao("pilares.interferencias", self.interferencias_de_pilares)
+        r.definir_acao("fundacoes.estacas", lambda: self.iniciar_ponto("estaca"))
+        r.definir_acao("fundacoes.cota", self.cota_fundacao)
+        r.definir_acao("fundacoes.importar", self.importar_fundacao)
 
     # --- utilitários -----------------------------------------------------------------------------------------------
     def avisar(self, texto: str, ms: int = 6000) -> None:
@@ -81,6 +97,11 @@ class ComandosModelador:
             return self.inercia_dos_pontos(pontos)
         if tipo == "ChamadaDetalhe":
             return self.criar_chamada_detalhe(planta, pontos)
+        if tipo == "PilaresJanela":
+            (x0, y0), (x1, y1) = (tuple(p) for p in pontos[:2])
+            return self.pilares_nos_cruzamentos((x0, y0, x1, y1))
+        if tipo == "InserirEstaca":
+            return self.inserir_estaca(planta, tuple(pontos[0]))
         if tipo in ("MoverFace", "ArticularExtremo", "LigacaoPilar"):
             return self.comando_de_viga(planta, tipo, [tuple(p) for p in pontos])
         return False
@@ -138,6 +159,157 @@ class ComandosModelador:
             self.avisar(f"{rotulo}: o segundo clique precisa ser num pilar")
             return False
         return self.executar(rotulo, lambda: cmd.ligacao_forcada_com_pilar(e, viga.id, pilar.elemento_id, pontos[0]))
+
+    # --- Pilares e fundações -----------------------------------------------------------------------------------------
+    def _pavimento_de_trabalho(self):
+        e = self.j._edificio_de_trabalho()
+        planta = self.planta()
+        pav_id = planta.pavimento_ativo if planta is not None else self.j.pavimento_atual
+        pav = next((p for p in e.pavimentos if p.id == pav_id), None) if e is not None else None
+        return e, pav
+
+    def pilares_nos_cruzamentos(self, janela=None) -> bool:
+        """Um pilar em cada cruzamento de eixos (na janela, se dada) que ainda não tem pilar nesta planta, com a seção
+        da barra de opções quando o comando Pilar está ativo (senão a padrão); um Ctrl+Z desfaz todos."""
+        from estructo.modelo import comandos_modelador as cmd
+        e, pav = self._pavimento_de_trabalho()
+        if e is None or pav is None:
+            self.avisar("Escolha o pavimento de trabalho", 4000)
+            return False
+        cruzamentos = cmd.cruzamentos_de_eixos(e, janela)
+        if not cruzamentos:
+            self.avisar("Nenhum cruzamento de eixos" + (" na janela" if janela else ": lance os eixos antes"), 6000)
+            return False
+        livres = cmd.pontos_sem_pilar(e, pav.id, cruzamentos)
+        if not livres:
+            self.avisar("Todos os cruzamentos já têm pilar", 5000)
+            return False
+        op = self.j._opcoes_do_lancamento() if self.j.barra_opcoes.comando == "modelagem.pilar" else {}
+        pilha = self.j.pilha_desfazer
+        pilha.beginMacro(f"Pilares nos cruzamentos de eixos ({len(livres)})")
+        criados = []
+        try:
+            for x, y in livres:
+                def ajustar(pilar, x=x, y=y):
+                    pilar.x, pilar.y = float(x), float(y)
+                    if op.get("tem_secao"):
+                        for lance in pilar.lances:
+                            lance.b, lance.h = op["b"], op["h"]
+                    if op:
+                        pilar.angulo, pilar.insercao = op["angulo"], op["insercao"]
+                pilar = self.j.inserir_pilar(ajustar, selecionar=False)
+                if pilar is not None:
+                    criados.append(pilar.nome)
+        finally:
+            pilha.endMacro()
+        self.avisar(f"{len(criados)} pilar(es) nos cruzamentos: {', '.join(criados)}", 6000)
+        return bool(criados)
+
+    def pedir_secoes(self, nome: str, linhas):
+        """Gancho dos testes: {id da planta: (b, h)} ou None."""
+        from estructo_ui.janelas.modelador_dialogos import JanelaSecoesPorPlanta
+        janela = JanelaSecoesPorPlanta(nome, linhas, self.j)
+        return janela.secoes() if janela.exec() == JanelaSecoesPorPlanta.DialogCode.Accepted else None
+
+    def secoes_por_planta(self) -> bool:
+        from estructo.modelo import comandos_modelador as cmd
+        e = self.j._edificio_de_trabalho()
+        pilar = next((p for p in (e.pilares if e is not None else ()) if p.id in self.j._selecao_3d), None)
+        if pilar is None:
+            self.avisar("Seções por planta: escolha um pilar", 5000)
+            return False
+        nomes = {p.id: p.nome for p in e.pavimentos}
+        cotas = {p.id: p.cota for p in e.pavimentos}
+        linhas = [(l.pavimento_id, nomes.get(l.pavimento_id, "?"), l.b, l.h)
+                  for l in sorted(pilar.lances, key=lambda l: cotas.get(l.pavimento_id, 0.0))]
+        secoes = self.pedir_secoes(pilar.nome, linhas)
+        if secoes is None:
+            return False
+        return self.executar("Seções por planta", lambda: cmd.secoes_por_planta(e, pilar.id, secoes))
+
+    def propriedades_no_grupo(self, tipos, grupos, rotulo: str) -> bool:
+        """O painel Propriedades do elemento escolhido aberto só nos grupos dados (os outros recolhidos)."""
+        e = self.j._edificio_de_trabalho()
+        if e is None or not any(self.j._tipo_do_id(e, i) in tipos for i in self.j._selecao_3d):
+            self.avisar(f"{rotulo}: escolha o elemento primeiro", 5000)
+            return False
+        self.j._mostrar_propriedades(flutuante=True)
+        self.j.inspector.focar_grupos(grupos)
+        return True
+
+    def interferencias_de_pilares(self) -> bool:
+        from estructo.modelo import consultas_planta as cq
+        e = self.j._edificio_de_trabalho()
+        if e is None:
+            return False
+        achadas = cq.interferencias_de_pilares(e)
+        if achadas:
+            self.j._selecionar_do_3d(frozenset(i.a_id for i in achadas) | frozenset(i.b_id for i in achadas))
+        self.mostrar_consulta("Interferências de pilares", cq.linhas_interferencias(achadas),
+                              "Pilar sobre pilar e pilar dentro de abertura, por planta; os envolvidos ficam "
+                              "escolhidos.")
+        return True
+
+    def inserir_estaca(self, planta, ponto) -> bool:
+        from estructo.geometria import poligonos as pg
+        from estructo.modelo import blocos as bl
+        from estructo.modelo import comandos_modelador as cmd
+        e, pav_id = planta.edificio, planta.pavimento_ativo
+        pav = next((p for p in e.pavimentos if p.id == pav_id), None) if e is not None else None
+        bloco = next((b for b in getattr(pav, "blocos", ()) or ()
+                      if pg.ponto_no_poligono(ponto, bl.contorno_na_planta(b)) != pg.FORA), None)
+        if bloco is None:
+            self.avisar("Inserir estacas: clique dentro de um bloco sobre estacas")
+            return False
+        return self.executar("Inserir estacas", lambda: cmd.inserir_estaca(e, bloco.id, ponto))
+
+    def pedir_cota_fundacao(self):
+        """Gancho dos testes: (referência, cota) ou None."""
+        from estructo_ui.janelas.modelador_dialogos import JanelaCotaFundacao
+        janela = JanelaCotaFundacao(0.0, self.j)
+        return janela.pedido() if janela.exec() == JanelaCotaFundacao.DialogCode.Accepted else None
+
+    def cota_fundacao(self) -> bool:
+        from estructo.modelo import comandos_modelador as cmd
+        e = self.j._edificio_de_trabalho()
+        ids = [i for i in self.j._selecao_3d if e is not None and self.j._tipo_do_id(e, i) in ("BlocoEstacas", "Sapata")]
+        if not ids:
+            self.avisar("Fixar cota: escolha os blocos ou as sapatas", 5000)
+            return False
+        pedido = self.pedir_cota_fundacao()
+        if pedido is None:
+            return False
+        referencia, cota = pedido
+        return self.executar("Fixar cota", lambda: cmd.fixar_cota_fundacao(e, ids, cota, referencia))
+
+    def pedir_arquivo_importacao(self) -> str:
+        """Gancho dos testes: o caminho do arquivo escolhido ("" cancelado)."""
+        from PySide6.QtWidgets import QFileDialog
+        caminho, _f = QFileDialog.getOpenFileName(self.j, "Importar fundação de outro programa", "",
+                                                  "Projeto do SapataCalc (*.json)")
+        return caminho
+
+    def importar_fundacao(self) -> bool:
+        """Fundações › Importar de outros programas: por ora o projeto do SapataCalc (app da família). A sapata vai
+        para a planta em que os pilares de mesmo nome nascem."""
+        import json
+        from estructo.modelo import comandos_modelador as cmd
+        e = self.j._edificio_de_trabalho()
+        if e is None:
+            return False
+        caminho = self.pedir_arquivo_importacao()
+        if not caminho:
+            return False
+        try:
+            with open(caminho, encoding="utf-8") as arquivo:
+                dados = json.load(arquivo)
+        except (OSError, ValueError) as erro:
+            self.avisar(f"Importar: não foi possível ler o arquivo ({erro})")
+            return False
+        nomes = [c.get("id") for c in dados.get("columns", [])] if isinstance(dados, dict) else []
+        pilar = next((p for p in e.pilares if nomes and p.nome == nomes[0]), None)
+        pav_id = pilar.nasce_pavimento_id if pilar is not None else self.j.pavimento_atual
+        return self.executar("Importar", lambda: cmd.sapatas_do_sapatacalc(e, pav_id, dados))
 
     # --- Ver › Consultar --------------------------------------------------------------------------------------------
     def area_e_cg(self) -> bool:

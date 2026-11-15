@@ -251,17 +251,21 @@ class SegundaOrdemFaixa:
     md_tot: float            # kN·m
 
 
-def segunda_ordem_das_faixas(topo, base, verificacao, fcd: float, *, m1d_min_coef=None) -> list[SegundaOrdemFaixa]:
+def segunda_ordem_das_faixas(topo, base, verificacao, fcd: float, comprimento: float, *, le_da_lamina: bool = False,
+                             m1d_min_coef=None) -> list[SegundaOrdemFaixa]:
     """Md,tot de cada faixa como pilar isolado (15.9.3), pelo κ aproximado na forma direta (15.8.3.3.3), o mesmo do
     exemplo 25 do Kimura. `topo` e `base`: as faixas de `esforcos_das_faixas` nas duas seções do lance (mesma divisão);
     o Myid entra no αb com o sinal do diagrama (mesmo sinal = mesma face tracionada, como os momentos de seção do
     núcleo). `verificacao`: o `DispensaLocalizados` do lance (ℓe e λi de cada lâmina, Figura 15.4). `fcd` em kPa.
     - Lâmina com λi < 35 num pilar fixado nas lajes (15.9.2): sem 2ª ordem localizada, Md,tot = M1d,A.
     - Myid abaixo de M1d,mín (11.3.3.4.3): M1d,A = M1d,mín e αb ≤ 0,6 (15.9.3).
-    - λ da faixa = ℓe·√12/h com o ℓe da lâmina (× 0,85 quando a 15.9.2 o permite); dispensa pela 15.8.2 (λ < λ1).
+    - ℓe da faixa: a norma não diz qual (D-308). Padrão CONSERVADOR: ℓe = ℓ (`comprimento`, a faixa como pilar
+      isolado sem as lâminas vizinhas); `le_da_lamina` usa o ℓe da Figura 15.4 da lâmina. O redutor 0,85 da 15.9.2
+      é só da verificação da dispensa e não entra aqui. λ = ℓe·√12/h; dispensa pela 15.8.2 (λ < λ1).
+    - λ ≥ 90 na faixa com 2ª ordem: fora do processo aproximado (15.9.3), `ForaDoDominio`.
     - Faixa tracionada nos dois extremos: fica fora (o efeito de 2ª ordem é de compressão)."""
     from estructo.pilares.esbeltez import M1D_MIN_COEF, analisar_direcao
-    from estructo.pilares.pilar_padrao import kappa_aproximado_direto
+    from estructo.pilares.pilar_padrao import ForaDoDominio, kappa_aproximado_direto
 
     coef = M1D_MIN_COEF if m1d_min_coef is None else m1d_min_coef
     por_lamina = {lam.id: lam for lam in verificacao.laminas}
@@ -274,14 +278,19 @@ def segunda_ordem_das_faixas(topo, base, verificacao, fcd: float, *, m1d_min_coe
             continue
         lv = por_lamina[ft.lamina]
         a, h = ft.largura, ft.espessura
-        le = lv.le * (0.85 if lv.reduzida else 1.0)    # ℓe da Figura 15.4 (com o 0,85 da 15.9.2, se couber)
+        le = lv.le if le_da_lamina else comprimento    # D-308; sem o 0,85 da 15.9.2 (só da dispensa)
         d = analisar_direcao(nd=ni, m_topo=ft.m, m_base=fb.m, h=h, inercia=a * h ** 3 / 12.0, area=a * h, le=le,
                              fcd=fcd, m1d_min_coef=coef)
         ab = d.alfa_b
         if max(abs(ft.m), abs(fb.m)) < d.m1d_min:
             ab = min(ab, ALFA_B_MAXIMO_FAIXA)
         # λ1 com o αb sem o teto de 0,6 (λ1 menor, mais faixas com 2ª ordem: CONSERVADOR)
+        # a dispensa da lâmina vale por lâmina (λi < 35); como λ1 ≥ 35 sempre, a faixa com λ < 35 já sairia pela
+        # 15.8.2 de qualquer jeito, e a leitura por lâmina não libera nada a mais
         sem_2a = (verificacao.fixado_nas_lajes and lv.dispensa) or d.lam < d.lambda_1
+        if not sem_2a and d.lam >= LIMITE_PROCESSO:
+            raise ForaDoDominio(f"faixa {ft.lamina}-{ft.indice}: λ = {d.lam:.1f} ≥ 90, fora do processo aproximado "
+                                "da 15.9.3")
         if sem_2a:
             md = d.m1d_a
         else:

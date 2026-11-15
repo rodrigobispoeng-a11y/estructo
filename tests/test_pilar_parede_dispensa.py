@@ -182,7 +182,7 @@ def test_segunda_ordem_das_faixas_do_exemplo_25_a_mao():
     topo = pp.esforcos_das_faixas(lams, 7840.0, 140.0, 1260.0)
     base = pp.esforcos_das_faixas(lams, 7840.0, 0.0, 1260.0)
     ver = pp.dispensa_efeitos_localizados(lams, 3.0, fixado_nas_lajes=True)
-    so = {f.indice: f for f in pp.segunda_ordem_das_faixas(topo, base, ver, 25000.0)}
+    so = {f.indice: f for f in pp.segunda_ordem_das_faixas(topo, base, ver, 25000.0, 3.0)}
     assert so[4].ni == pytest.approx(2592.8125) and so[4].m1d_a == pytest.approx(53.6712, abs=1e-4)
     assert so[4].alfa_b == pytest.approx(0.6) and not so[4].dispensada
     assert so[4].lam == pytest.approx(54.696, abs=1e-3)
@@ -200,8 +200,25 @@ def test_segunda_ordem_das_faixas_lamina_dispensada_e_tracionada():
     lams = laminas_da_secao("Retangular", 2.0, 0.20)
     fs = pp.esforcos_das_faixas(lams, 500.0, 0.0, 400.0)
     ver = pp.dispensa_efeitos_localizados(lams, 1.5, fixado_nas_lajes=True)
-    so = pp.segunda_ordem_das_faixas(fs, fs, ver, 25000.0)
+    so = pp.segunda_ordem_das_faixas(fs, fs, ver, 25000.0, 1.5)
     assert [f.indice for f in so] == [2, 3, 4]
     assert [f.ni for f in so] == pytest.approx([50.0, 200.0, 350.0])
     assert all(f.dispensada for f in so)
     assert [f.md_tot for f in so] == pytest.approx([1.05, 4.2, 7.35])
+
+
+def test_segunda_ordem_das_faixas_le_padrao_e_da_lamina():
+    """U.11b2a, D-308: lâmina 2,24 × 0,19 com as duas extremidades apoiadas, ℓ = 3,0. Padrão: ℓe = ℓ = 3,0 (λ = 54,70,
+    com 2ª ordem). Com o ℓe da lâmina: β = 3/2,24 = 1,3393 > 1, caso C, ℓe = 3/(2·1,3393) = 1,12 m e
+    λ = 1,12·√12/0,19 = 20,42 < λ1 = 35: sem 2ª ordem (Md,tot = M1d,A = M1d,mín = 53,6712 na faixa de ponta).
+    Pilar não fixado nas lajes, para a 15.9.2 não dispensar a lâmina (com a dispensa, nenhuma faixa teria 2ª ordem)."""
+    lams = laminas_da_secao("Retangular", 2.24, 0.19)
+    topo = pp.esforcos_das_faixas(lams, 7840.0, 140.0, 1260.0)
+    base = pp.esforcos_das_faixas(lams, 7840.0, 0.0, 1260.0)
+    ver = pp.dispensa_efeitos_localizados(lams, 3.0, fixado_nas_lajes=False,
+                                          vinculos={"L1": (pp.APOIADA, pp.APOIADA)})
+    padrao = {f.indice: f for f in pp.segunda_ordem_das_faixas(topo, base, ver, 25000.0, 3.0)}
+    lamina = {f.indice: f for f in pp.segunda_ordem_das_faixas(topo, base, ver, 25000.0, 3.0, le_da_lamina=True)}
+    assert padrao[4].le == pytest.approx(3.0) and padrao[4].md_tot == pytest.approx(61.788, abs=1e-3)
+    assert lamina[4].le == pytest.approx(1.12) and lamina[4].lam == pytest.approx(20.42, abs=0.01)
+    assert lamina[4].dispensada and lamina[4].md_tot == pytest.approx(53.6712, abs=1e-4)

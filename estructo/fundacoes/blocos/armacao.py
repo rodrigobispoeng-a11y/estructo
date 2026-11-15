@@ -124,6 +124,7 @@ class ArmacaoBloco:
     bloco: str
     pecas: tuple[Peca, ...]
     avisos: tuple[str, ...] = field(default_factory=tuple)
+    folgas_3d: bool = False             # D-384: gerada com as folgas do 3D (o editor lê do documento de desenho)
 
     def posicoes(self, aco: str = "50A") -> list[ferros.Posicao]:
         """Uma posição por marca (peças iguais somadas), para a tabela de ferros."""
@@ -329,7 +330,7 @@ def armar(bloco: Bloco, nec: Necessidades, par: Parametros = Parametros()) -> Ar
     if nec.estribos is not None:
         e = nec.estribos
         pecas.append(Peca("estribo", e.bitola, e.quantidade, e.espacamento_cm, (e.comprimento_cm,)))
-    return ArmacaoBloco(bloco.id, tuple(_numerar(pecas)), tuple(nec.avisos) + tuple(avisos))
+    return ArmacaoBloco(bloco.id, tuple(_numerar(pecas)), tuple(nec.avisos) + tuple(avisos), folga)
 
 
 def _numerar(pecas: list[Peca]) -> list[Peca]:

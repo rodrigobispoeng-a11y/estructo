@@ -74,6 +74,7 @@ def test_aplicacao_grava_os_dados_do_bloco():
     b, arm, doc = _doc()
     app = json.loads(json.dumps(doc.aplicacao))
     assert bloco_de_dict(app["dados"]) == b and len(app["pecas"]) == 3
+    assert app["folgas_3d"] is False
 
 
 def test_camadas_e_cores_da_prancha_005():

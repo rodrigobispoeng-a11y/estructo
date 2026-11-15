@@ -18,7 +18,7 @@ from estructo.pilares.laminas import laminas_da_secao
 
 def test_kimura_exemplo_25_lamina_isolada():
     lams = laminas_da_secao("Retangular", 2.24, 0.19)
-    r = pp.dispensa_efeitos_localizados(lams, 3.0)
+    r = pp.dispensa_efeitos_localizados(lams, 3.0, fixado_nas_lajes=True)    # topo e base travados no exemplo
     (lam,) = r.laminas
     assert r.pilar_parede and lam.vinculos == (pp.LIVRE, pp.LIVRE) and lam.caso == "A"
     assert lam.le == pytest.approx(3.0) and lam.lam == pytest.approx(3.46 * 300 / 19)     # 54,63

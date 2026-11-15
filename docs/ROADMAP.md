@@ -1389,8 +1389,9 @@ importados até o G06 (D-282), desenho pelo padrão TQS do app e aceite contra o
 - [x] V.6c3a Armação: barras dobradas de suspensão (preferência do Eng. Rodrigo, D-293), na 1ª camada onde
   couberem, o resto em estribos; geometria e tensão em hipótese conservadora (D-294) (`armacao.DobradaViga`,
   `suspender`; 6 testes)
-- [ ] V.6c3b Armação: espaço de porta-estribos e As′ no arranjo da cobertura e no corte (As′ junto com barras
-  principais, campo próprio em vez da descrição), dobradas de suspensão nos cortes, como ferros inteligentes da Fase P
+- [x] V.6c3b Armação: espaço do As′, dos porta-estribos e das dobradas de suspensão no arranjo da cobertura, da
+  fissuração e no corte (`BarraViga.papel`, `arranjo_misto`, principais nas posições de menor d); As′ até o cobrimento
+  no apoio extremo no lugar do porta-estribos (5 testes)
 - [ ] V.6c3c Armação: barras dobradas da cortante junto aos apoios (D47 do VigaCalc, `cortante.barras_dobradas`),
   opção dos critérios
 - [ ] V.6c4 Armação: furos na viga (13.2.5): dispensa de verificação, avisos e reforço em volta

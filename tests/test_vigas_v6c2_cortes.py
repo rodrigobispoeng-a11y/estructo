@@ -50,14 +50,15 @@ def test_cortes_da_continua_em_ordem_e_com_o_negativo_em_cima():
 
 def test_armadura_dupla_as_linha_no_lugar_do_porta_estribos():
     """q = 80 kN/m na biapoiada 20×50: Md = 250 kN·m pede As′. No meio do vão, o As′ φ12,5 ocupa os cantos de cima
-    (x = 3,625 e 16,375 cm com 2 barras; y = 50 − 3,625) e o porta-estribos φ10 sai: nenhuma barra sobreposta."""
+    (x = 3,625 e 16,375 cm com 2 barras; y = 50 − 3,625). Desde a V.6c3b o As′ vai até o cobrimento nos apoios
+    extremos e faz o papel do porta-estribos, que nem entra na armação: nenhuma barra sobreposta."""
     res = dm.dimensionar_viga(_viga([0.0, 5.0]), EsforcoViga("V1", DIGITADO, (_biapoiada(80.0, 5.0),)), _par())
     arm = am.armar_viga(res)
-    [linha] = [b for b in arm.barras if b.descricao.startswith("armadura comprimida")]
-    [porta] = [b for b in arm.barras if b.descricao.startswith("porta-estribos")]
+    [linha] = [b for b in arm.barras if b.papel == am.COMPRIMIDA]
+    assert not [b for b in arm.barras if b.papel == am.PORTA and b.face == am.SUPERIOR]
     [corte] = am.cortes(arm, res)
     topo = [b for b in corte.barras if b.y > 25]
-    assert {b.marca for b in topo} == {arm.marca(linha)} and arm.marca(porta) not in {b.marca for b in topo}
+    assert {b.marca for b in topo} == {arm.marca(linha)}
     assert len(topo) == linha.qtd and linha.qtd <= 4
     assert [b.x for b in topo] == pytest.approx(_xs(linha.qtd))
     assert all(b.y == pytest.approx(50 - 3.625) for b in topo)

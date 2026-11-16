@@ -173,8 +173,9 @@ def test_anotacoes_com_o_desenho_do_nucleo_e_clique_no_texto(qtbot):
 
 
 def test_pena_do_nivel_na_tela_e_nas_formas(qtbot):
-    # nível 1: na tela, a cor ACI 1 (vermelho, #FF0000) em 1 px cosmético; nas fôrmas (Ctrl+P), a pena impressa do
-    # nível no esquema padrão (0,50 mm) na escala 1:50 → 0,50 × 50 / 1000 = 0,025 m do modelo, fundo branco
+    # nível 1 «Fôrma»: na tela, a cor das referências do escritório (16/11/2026, `cores_tela`: linha do gabarito
+    # branca no fundo preto) em 1 px cosmético; nas fôrmas (Ctrl+P), a pena impressa do nível no esquema padrão
+    # (0,50 mm) na escala 1:50 → 0,50 × 50 / 1000 = 0,025 m do modelo, fundo branco
     doc = dd.DocumentoDesenho(escala=50, niveis=[dd.NivelDesenho(1, "Fôrma")], objetos=[
         dd.ObjetoDesenho(1, Primitiva("Linha", [(0.0, 0.0), (1.0, 0.0)]), id="L")])
     v = dv.VistaDocumento(doc)
@@ -182,7 +183,8 @@ def test_pena_do_nivel_na_tela_e_nas_formas(qtbot):
     v.show()
     qtbot.waitExposed(v)
     caneta = v.itens["L"].pen()
-    assert caneta.color().name().upper() == "#FF0000" and caneta.isCosmetic() and caneta.widthF() == 1.0
+    assert caneta.color().name().upper() == "#FFFFFF" and caneta.isCosmetic() and caneta.widthF() == 1.0
+    assert v.fundo_pintado().name() == "#000000"
     v.selecionar(["L"])
     avisos = []
     v.selecaoMudou.connect(avisos.append)
@@ -364,7 +366,11 @@ def test_ferro_desenhado_com_dobra_faixa_e_textos(qtbot):
     item = v.itens["E"]
     textos = sorted(c.text() for c in item.childItems() if isinstance(c, QGraphicsSimpleTextItem))
     assert textos == ["9 N3 ø 5 C/18", "N3 ø 5 C=142"]
+    from PySide6.QtWidgets import QGraphicsPathItem
     r = item.path().boundingRect()            # do estribo (0..0,2) até a faixa com o marcador (1 + 0,0375)
+    for filho in item.childItems():           # 16/11/2026: na tela a faixa é filha do traço (verde, a barra ciano)
+        if isinstance(filho, QGraphicsPathItem):
+            r = r.united(filho.path().boundingRect())
     assert r.left() == pytest.approx(0.0, abs=1e-9) and r.right() == pytest.approx(1.0375, abs=1e-6)
 
 

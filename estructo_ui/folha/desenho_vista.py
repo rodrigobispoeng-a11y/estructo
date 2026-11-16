@@ -9,10 +9,12 @@ from PySide6.QtGui import QBrush, QColor
 from PySide6.QtWidgets import QGraphicsItemGroup, QGraphicsScene
 
 PRETO = QColor("#000000")
+FUNDO_CAD = "#000000"      # pedido de 16/11/2026: o fundo da tela dos editores de desenho, como no CAD
 _CACHE: dict = {}          # (documento, revisão, critérios) → o DXF da vista (o desenho do Qt se refaz na cena)
 
 
-def _fundo(traco: QColor = PRETO):
+def _fundo(traco: QColor | None = PRETO):
+    """O backend do Qt. `traco` None: as cores do DXF (ACI das camadas), como no CAD (pedido de 16/11/2026)."""
     from ezdxf.addons.drawing.pyqt import PyQtBackend
 
     from estructo.desenho import saida_folha as sf
@@ -28,7 +30,10 @@ def _fundo(traco: QColor = PRETO):
 
         def _get_pen(self, properties):
             caneta = super()._get_pen(properties)
-            if not self._colorida():
+            if traco is None:                    # tela do CAD: traço fino de 1 px em qualquer zoom, como no CAD
+                caneta.setCosmetic(True)
+                caneta.setWidthF(0.0)
+            elif not self._colorida():
                 caneta.setColor(traco)
             return caneta
 
@@ -39,7 +44,7 @@ def _fundo(traco: QColor = PRETO):
             if self.entity_stack and pincel.style() != Qt.BrushStyle.NoBrush and \
                     sf.cor_da_hachura(self.entity_stack[-1][0]) is not None:
                 return QBrush(QColor(self.cor_pilar), pincel.style())       # a hachura do pilar (pedido de 15/11)
-            if not self._colorida() and pincel.style() != Qt.BrushStyle.NoBrush:
+            if traco is not None and not self._colorida() and pincel.style() != Qt.BrushStyle.NoBrush:
                 pincel = QBrush(traco, pincel.style())
             return pincel
     return Fundo
@@ -55,10 +60,11 @@ def dxf_da_vista(doc, criterios=None):
     return _CACHE[chave]
 
 
-def grupo_do_documento(doc, criterios=None, traco: QColor = PRETO) -> QGraphicsItemGroup | None:
-    """Os itens do desenho do documento (mm do modelo) num grupo fora de cena; None se não há o que desenhar."""
+def grupo_do_documento(doc, criterios=None, traco: QColor | None = PRETO) -> QGraphicsItemGroup | None:
+    """Os itens do desenho do documento (mm do modelo) num grupo fora de cena; None se não há o que desenhar.
+    `traco` None: as cores das camadas sobre fundo preto (a cor 7 sai branca), só para a tela dos editores."""
     from ezdxf.addons.drawing import Frontend, RenderContext
-    from ezdxf.addons.drawing.config import ColorPolicy, Configuration
+    from ezdxf.addons.drawing.config import BackgroundPolicy, ColorPolicy, Configuration
 
     from estructo.modelo.pranchas import CriteriosPranchas
     dxf = dxf_da_vista(doc, criterios)
@@ -66,7 +72,9 @@ def grupo_do_documento(doc, criterios=None, traco: QColor = PRETO) -> QGraphicsI
     fundo = _fundo(traco)(temporaria)
     fundo.camada_ferro = (criterios or CriteriosPranchas()).camada_ferro
     fundo.cor_pilar = (criterios or CriteriosPranchas()).cor_hachura_pilar_pdf
-    Frontend(RenderContext(dxf), fundo, config=Configuration(color_policy=ColorPolicy.COLOR)).draw_layout(
+    config = Configuration(color_policy=ColorPolicy.COLOR) if traco is not None else \
+        Configuration(color_policy=ColorPolicy.COLOR, background_policy=BackgroundPolicy.BLACK)
+    Frontend(RenderContext(dxf), fundo, config=config).draw_layout(
         dxf.modelspace(), finalize=True)
     itens = [i for i in temporaria.items() if i.parentItem() is None]
     if not itens:
@@ -79,38 +87,48 @@ def grupo_do_documento(doc, criterios=None, traco: QColor = PRETO) -> QGraphicsI
 
 
 _PREVIAS: dict = {}
+_CENAS: dict = {}       # 16/11/2026: o desenho do detalhe (DXF → cena) feito uma vez; mudar o tamanho só repinta
 
 
 def previa_do_documento(doc, largura: int, altura: int, escuro: bool = False, criterios=None):
     """A prévia do detalhe na vista principal (pedido de 14/11/2026: o detalhe ocupa quase toda a área): o mesmo
-    desenho da folha (textos, cotas, ferros, tabelas), ajustado ao retângulo com margem de 2 %. No fundo escuro o traço
-    sai claro. None se não há o que desenhar."""
+    desenho da folha (textos, cotas, ferros, tabelas), ajustado ao retângulo com margem de 2 %. None se não há o que
+    desenhar. Pedido de 16/11/2026: na tela, o esquema do CAD, fundo preto com as cores das camadas (o PDF continua
+    monocromático); antes o traço saía preto e sumia no tema escuro. `escuro` fica pela assinatura de quem chama."""
     from PySide6.QtCore import QRectF
     from PySide6.QtGui import QPainter, QPixmap
 
-    from estructo_ui.tema import CORES
     largura, altura = max(int(largura), 16), max(int(altura), 16)
-    chave = (doc.id, doc.revisao, len(doc.objetos), getattr(doc, "verificacao", ""), largura, altura, escuro)
+    fundo = QColor(FUNDO_CAD)
+    chave = (doc.id, doc.revisao, len(doc.objetos), getattr(doc, "verificacao", ""), largura, altura)
     if chave in _PREVIAS:
         return _PREVIAS[chave]
-    traco = QColor(CORES.texto_vista_escuro) if escuro else PRETO
-    grupo = grupo_do_documento(doc, criterios, traco)
-    if grupo is None:
-        return None
-    from PySide6.QtGui import QTransform
-    grupo.setTransform(QTransform.fromScale(1.0, -1.0))   # o DXF tem y para cima; a tela, para baixo
-    cena = QGraphicsScene()
-    cena.addItem(grupo)
-    caixa = grupo.sceneBoundingRect()
+    chave_cena = chave[:4] + (id(criterios),)
+    if chave_cena not in _CENAS:
+        # pedido de 16/11/2026: a prévia é a mesma tela do editor (as cores de tela das referências do escritório)
+        from estructo_ui.desenho2d.documento_vista import VistaDocumento
+        vista = VistaDocumento(doc)
+        vista.criterios = criterios
+        caixa = vista.cena.itemsBoundingRect()
+        if caixa.isEmpty():
+            vista.deleteLater()
+            return None
+        if len(_CENAS) > 12:
+            _CENAS.clear()
+        _CENAS[chave_cena] = (vista, caixa)
+    vista, caixa = _CENAS[chave_cena]
+    cena = vista.cena
     imagem = QPixmap(largura * 2, altura * 2)
     imagem.setDevicePixelRatio(2)
-    imagem.fill(QColor(CORES.fundo_vista_escuro if escuro else CORES.fundo_vista))
+    imagem.fill(fundo)
     pintor = QPainter(imagem)
     pintor.setRenderHint(QPainter.RenderHint.Antialiasing)
     margem = 0.02 * min(largura, altura)
     k = min((largura - 2 * margem) / max(caixa.width(), 1e-9), (altura - 2 * margem) / max(caixa.height(), 1e-9))
     w, h = caixa.width() * k, caixa.height() * k
     destino = QRectF((largura - w) / 2, (altura - h) / 2, w, h)        # centrado
+    pintor.translate(0.0, altura)               # a cena do editor tem y para cima, como a vista dele
+    pintor.scale(1.0, -1.0)
     cena.render(pintor, destino, caixa, Qt.AspectRatioMode.KeepAspectRatio)
     pintor.end()
     if len(_PREVIAS) > 40:

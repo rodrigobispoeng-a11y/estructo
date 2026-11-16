@@ -1036,6 +1036,8 @@ dos apps da família como referência de aceite. Só DXF até o ADR da bibliotec
     16/11/2026, ADR-0003 revisão 5)
   - [x] P.17i Duplo clique: no vazio do modelador alterna só planta ↔ planta e 3D; no 3D maximiza ↔ volta à vista
     dividida (pedido de 16/11/2026, substitui o ciclo de 11/11/2026 com a elevação)
+  - [x] P.17j Bug da janela que «anda» e da seleção lenta ao clicar num detalhe; cores de tela dos editores e da prévia
+    pelas capturas de referência do escritório (fundo preto; `estructo/desenho/cores_tela.py`), pedido de 16/11/2026
 - [ ] P.15 Fluxo lançar → processar → detalhar → editar → emitir no edifício-modelo (nova prioridade do Eng. Rodrigo de
   15/11/2026 19h07 UTC: funcionalidade do modelador, editor de armaduras e emissão com um detalhamento padrão de cada
   elemento)

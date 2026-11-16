@@ -319,16 +319,20 @@ def _secao_forma(f: sd._Folha, d: am.MuroDados) -> None:
         _nivel(f, x_n, y, texto)
 
 
-def texto_corrido(p: am.PosicaoMuro) -> str:
-    """«17 N6 ø 6,3 C/12,5 C=CORR»: as linhas da seção, a bitola, o espaçamento e o comprimento corrido."""
+def texto_corrido(p: am.PosicaoMuro, n: int | None = None) -> str:
+    """«17 N6 ø 6,3 C/12,5 C=CORR»: as linhas da seção (ou n, quando a faixa junta camadas), a bitola, o espaçamento e
+    o comprimento corrido."""
     s = sd.texto_cm(p.espacamento).replace(".", ",")
-    return f"{len(p.linhas)} {p.N} ø {am._bitola(p.phi)} C/{s} C=CORR"
+    return f"{len(p.linhas) if n is None else n} {p.N} ø {am._bitola(p.phi)} C/{s} C=CORR"
 
 
-def _faixa_corrida(f: sd._Folha, d: am.MuroDados, p: am.PosicaoMuro) -> None:
-    """A faixa de distribuição dos corridos: a linha de cota pelos pontos, por fora da face, com a descrição."""
+def _faixa_corrida(f: sd._Folha, d: am.MuroDados, p: am.PosicaoMuro, juntas: list | None = None) -> None:
+    """A faixa de distribuição dos corridos: a linha de cota pelos pontos, por fora da face, com a descrição.
+    `juntas`: as camadas do mesmo N na base (de cima e de baixo), numa faixa só, por baixo (pedido do Rodrigo, 16/11)."""
     t = f.t
-    pts = [tuple(q) for q in p.linhas]
+    grupo = juntas or [p]
+    pts = [tuple(q) for g in grupo for q in g.linhas]
+    n_total = len(pts)
     xs, ys = [q[0] for q in pts], [q[1] for q in pts]
     m = d.muro
     B, a, tb = float(m.largura_base), float(m.ponta), float(m.espessura_base)
@@ -345,15 +349,15 @@ def _faixa_corrida(f: sd._Folha, d: am.MuroDados, p: am.PosicaoMuro) -> None:
         afast = abs(borda - x) + 2.5 * t
         p1, p2 = (x, min(ys)), (x, max(ys))
     else:
-        y = sum(ys) / len(ys)
+        y = min(ys) if juntas else sum(ys) / len(ys)
         hb = float(m.altura_base)
-        embaixo = y < hb / 2
+        embaixo = bool(juntas) or y < hb / 2
         lado = (0.0, -1.0) if embaixo else (0.0, 1.0)
         borda = (-float(m.dente_altura) if m.dente else 0.0) if embaixo else hb
         afast = abs(borda - y) + 2.5 * t
         p1, p2 = (min(xs), y), (max(xs), y)
     f.cota(p1, p2, lado, afast, math.dist(p1, p2))
-    f.objetos[-1].anotacao.texto = texto_corrido(p)
+    f.objetos[-1].anotacao.texto = texto_corrido(p, n_total)
 
 
 def _secao_armacao(f: sd._Folha, d: am.MuroDados, det: am.DetalheTrecho) -> list:
@@ -362,14 +366,21 @@ def _secao_armacao(f: sd._Folha, d: am.MuroDados, det: am.DetalheTrecho) -> list
     m, t = d.muro, f.t
     for _nome, poligono in mu.poligonos_secao(m).items():
         f.prim(N_SECAO, "Polilinha", poligono, fechada=True)
+    base: dict = {}                                  # corridos horizontais (base) por N: uma faixa só, por baixo
     for p in det.posicoes:
         if p.corrida:
             r = max(p.phi / 2000, 0.13 * t)
             for x, y in p.linhas:
                 f.prim(N_BARRA_CORTE, "Círculo", [(x, y)], raio=r)
-            _faixa_corrida(f, d, p)
+            xs, ys = zip(*p.linhas)
+            if len(p.linhas) > 1 and (max(xs) - min(xs)) > (max(ys) - min(ys)):
+                base.setdefault(p.N, []).append(p)
+            else:
+                _faixa_corrida(f, d, p)
         else:
             _prim_ferro(f.objetos, _ferro(d, [p], p.perfil), N_BARRA)
+    for grupo in base.values():
+        _faixa_corrida(f, d, grupo[0], juntas=grupo)
     secao = f.caixa(f.objetos[n0:])
     secao = (secao[0], secao[1] - 2.0 * t, secao[2], secao[3])     # a faixa de baixo e o texto dela
     # croquis no alinhamento: os altos (fuste) em colunas à esquerda, na altura da barra; os largos (base) em linhas

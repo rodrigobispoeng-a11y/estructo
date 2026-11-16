@@ -42,7 +42,10 @@ def _e_nivel_de_ferro(nome: str) -> bool:
 
 
 def _e_nivel_de_pilar(nome: str) -> bool:
-    return nome.strip().lower().startswith("pilar")
+    """O pilar dos detalhes de fundação e, com a mesma hachura no PDF, o concreto da seção do muro de arrimo (pedido do
+    Eng. Rodrigo de 16/11/2026: «a mesma hachura da seção dos pilares em sapatas»)."""
+    n = nome.strip().lower()
+    return n.startswith("pilar") or n == "hachura do concreto"
 
 
 def categoria_do_nivel(nome: str) -> str:

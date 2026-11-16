@@ -95,7 +95,7 @@ def texto_da_cota_na_tela(texto: str) -> int:
     """Cor do texto de uma cota na tela: 0 deixa a do estilo (a dimensão é branca); a distribuição na cota
     («2x14 N1 C/15» do muro, «8 N2 C/12» da viga) sai verde como a linha dela."""
     t = (texto or "").upper()
-    return VERDE if "N" in t and "C/" in t and "C=" not in t else 0
+    return VERDE if "N" in t and "C/" in t and ("C=" not in t or "C=CORR" in t) else 0     # «C=CORR»: o corrido do muro
 
 
 def cores_do_ferro(tipo_aplicacao: str, nome_nivel: str) -> tuple[int, int, int]:

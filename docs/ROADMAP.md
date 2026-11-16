@@ -1042,6 +1042,10 @@ dos apps da família como referência de aceite. Só DXF até o ADR da bibliotec
     do editor nem na prévia); muro de arrimo nas cores de tela da referência do escritório.
   - [x] P.17l Romans em todos os textos dos desenhos (tela, DXF e PDF), com a Roman Simplex de Hershey em LFF
     (decisão do Eng. Rodrigo de 16/11/2026).
+  - [x] P.17m Estilo final do detalhe do muro de arrimo (aprovado pelo Eng. Rodrigo em 16/11/2026, versão 7): seção de
+    forma (cotas, aterro com hachura de solo, níveis do edifício) e seção de armação sem linhas de chamada; corridos em
+    faixa «C=CORR» com dois círculos; croquis no alinhamento; espaçamento em todas as chamadas; ferro de amarração na
+    quina da base; contorno e ferros com 0,35 mm.
 - [ ] P.15 Fluxo lançar → processar → detalhar → editar → emitir no edifício-modelo (nova prioridade do Eng. Rodrigo de
   15/11/2026 19h07 UTC: funcionalidade do modelador, editor de armaduras e emissão com um detalhamento padrão de cada
   elemento)

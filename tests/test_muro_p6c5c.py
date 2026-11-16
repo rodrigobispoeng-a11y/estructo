@@ -88,17 +88,22 @@ def test_empilhar_rotulos_desafoga_a_base():
     assert ys([0.02, 0.10, 0.05]) == [0.20, 0.10, 0.0]
 
 
-def test_rotulos_do_t1_sem_aperto_e_acima_do_fundo():
-    """No T1, os rótulos em leque (texto do nível de cotas à esquerda e à direita da seção) ficam 2,5 alturas de
-    texto afastados e o pé do texto não desce abaixo do fundo da base (fica um quarto de altura acima)."""
+def test_croquis_do_t1_fora_da_secao_da_armacao():
+    """Regra do Eng. Rodrigo de 16/11/2026 (substitui os rótulos em leque): nenhum ferro tem linha de chamada; o croqui
+    de cada ferro de perfil fica fora do gabarito da seção da armação (à esquerda do fuste ou embaixo da base) e os
+    croquis não se cruzam entre si."""
     doc = _doc()
-    esc = doc.escala
-    h = md.TEXTO_MM * esc / 1000.0
-    textos = [o.anotacao for o in doc.objetos if o.anotacao is not None and o.anotacao.tipo == "Texto"
-              and o.nivel == md.N_COTA and " N" in (o.anotacao.texto or "") and "C=" in o.anotacao.texto
-              and not o.anotacao.angulo]
-    for lado in (lambda x: x < 0, lambda x: x > 2.0):
-        ys = sorted(a.pontos[0][1] for a in textos if lado(a.pontos[0][0]))
-        assert len(ys) >= 3
-        assert all(b - a >= 2.5 * h - 1e-9 for a, b in zip(ys, ys[1:]))
-        assert min(ys) >= 0.25 * h - 1e-9                # o ponto do texto é o pé: acima do fundo, com folga
+    secoes = [o.primitiva.pontos for o in doc.objetos if o.nivel == md.N_SECAO and o.primitiva is not None
+              and o.primitiva.tipo == "Polilinha"]
+    n = len(secoes) // 2
+    xs = [x for c in secoes[n:] for x, _y in c]
+    ys = [y for c in secoes[n:] for _x, y in c]
+    gabarito = (min(xs), min(ys), max(xs), max(ys))
+    caixas = [(min(x for x, _ in o.ferro.pontos), min(y for _, y in o.ferro.pontos), max(x for x, _ in o.ferro.pontos),
+               max(y for _, y in o.ferro.pontos)) for o in doc.objetos if o.ferro is not None and not o.ferro.so_relacao]
+    assert len(caixas) >= 5
+    for c in caixas:
+        assert c[2] < gabarito[0] or c[3] < gabarito[1]
+    for i, a in enumerate(caixas):
+        for b in caixas[i + 1:]:
+            assert a[2] < b[0] or b[2] < a[0] or a[3] < b[1] or b[3] < a[1]

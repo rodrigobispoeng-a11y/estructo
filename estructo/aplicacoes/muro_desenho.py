@@ -40,6 +40,7 @@ from estructo.modelo import muros as mu
 from estructo.modelo.elementos import DesenhoPlanta
 
 N_HACHURA, N_TERRENO, N_NIVEL = 230, 228, 229
+COR_SOLO = "#808080"                        # a hachura de solo do aterro no DXF: cinza médio (16/11/2026)
 NIVEIS = ((N_FORMA, "Forma"), (N_BARRA, "Barras na seção"), (N_FERRO, "Ferros"), (N_COTA, "Cotas e rótulos"),
           (N_TITULO, "Título"), (N_TABELA, "Tabela de ferros"), (N_NOTAS, "Notas"), (N_SECAO, "Forma no corte"),
           (N_BARRA_CORTE, "Barras cortadas"), (N_HACHURA, "Hachura do concreto"), (N_TERRENO, "Terreno e aterro"),
@@ -114,7 +115,8 @@ def _ferro(d: am.MuroDados, grupo: list, pontos: list, **kw) -> Ferro:
     return Ferro(pontos=[tuple(q) for q in pontos], bitola=p.phi, aco=_aco(d), uso="estribo" if estribo else "longitudinal",
                  pino=_pino_mm(p), marca=int(p.N[1:]), quantidade=sum(q.quantidade for q in grupo),
                  tipo="estribo" if estribo else ("reto" if len(pontos) == 2 else "generico"),
-                 comprimento_cm=p.comprimento_cm, **kw)
+                 comprimento_cm=p.comprimento_cm,
+                 espacamento_chamada=None if kw.get("so_relacao") else float(p.espacamento), **kw)
 
 
 def _grupos(det: am.DetalheTrecho) -> list[list]:
@@ -180,20 +182,25 @@ def _terreno(f: sd._Folha, d: am.MuroDados) -> None:
     f.texto(N_TERRENO, "TERRENO", (-0.4 * ext + _largura(f, "TERRENO") / 2, hb + 1.0 * t))
 
 
-def _cotas(f: sd._Folha, d: am.MuroDados) -> None:
+def _cotas(f: sd._Folha, d: am.MuroDados, cobrimentos: bool = True) -> None:
     """Cotas da seção, em cm: à esquerda a base e a cortina encadeadas (−2,5 t), o cobrimento do solo (−5 t) e a altura
     total (−7,5 t); em cima a espessura do topo e o cobrimento da face livre; embaixo o dente, depois ponta, fuste e
-    talão e, mais fora, a largura da base; à direita a altura do dente."""
+    talão e, mais fora, a largura da base; à direita a altura do dente. `cobrimentos=False` (seção de forma, pedido de
+    16/11/2026): sem as cotas dos cobrimentos e com a altura da base na frente do talão, à direita."""
     m, t = d.muro, f.t
     H, hb, B, a, tb, tt = (float(v) for v in (m.altura, m.altura_base, m.largura_base, m.ponta, m.espessura_base,
                                               m.espessura_topo))
     esq = (-1.0, 0.0)
     f.cota((0.0, 0.0), (0.0, hb), esq, 2.5 * t, hb)
     f.cota((a, hb), (a, H), esq, a + 2.5 * t, H - hb)
-    f.cota((0.0, 0.0), (0.0, d.cobrimento_solo), esq, 5.0 * t, d.cobrimento_solo)
-    f.cota((a, 0.0), (a, H), esq, a + 7.5 * t, H)
+    if cobrimentos:
+        f.cota((0.0, 0.0), (0.0, d.cobrimento_solo), esq, 5.0 * t, d.cobrimento_solo)
+    f.cota((a, 0.0), (a, H), esq, a + (7.5 if cobrimentos else 5.0) * t, H)
     f.cota((a, H), (a + tt, H), (0.0, 1.0), 2.5 * t, tt)
-    f.cota((a, H), (a + d.cobrimento_livre, H), (0.0, 1.0), 5.0 * t, d.cobrimento_livre)
+    if cobrimentos:
+        f.cota((a, H), (a + d.cobrimento_livre, H), (0.0, 1.0), 5.0 * t, d.cobrimento_livre)
+    else:
+        f.cota((B, 0.0), (B, hb), (1.0, 0.0), 2.5 * t, hb)
     fundo = -float(m.dente_altura) if m.dente else 0.0
     baixo = (0.0, -1.0)
     if m.dente:
@@ -261,7 +268,7 @@ def _secao(f: sd._Folha, d: am.MuroDados, det: am.DetalheTrecho) -> None:
     for nome, poligono in mu.poligonos_secao(m).items():
         f.prim(N_SECAO, "Polilinha", poligono, fechada=True)
         f.objetos.append(dd.ObjetoDesenho(nivel=N_HACHURA, anotacao=DesenhoPlanta(
-            tipo="Hachura", pontos=[tuple(p) for p in poligono], padrao_hachura="Pontilhada", cor=COR_CONCRETO,
+            tipo="Hachura", pontos=[tuple(p) for p in poligono], padrao_hachura="Sólida", cor=COR_CONCRETO,
             opacidade=0.55)))
     _terreno(f, d)
     # barras de perfil pelo eixo com o raio de dobra e os pontos das corridas em corte
@@ -298,6 +305,209 @@ def _secao(f: sd._Folha, d: am.MuroDados, det: am.DetalheTrecho) -> None:
     x_n = B + RESERVA_TERRENO * t - 2.0 * t
     for nome, (y, texto) in niveis(d).items():
         _nivel(f, x_n, y, texto)
+
+
+# ---------------------------------------------------------------- duas seções (regra do Eng. Rodrigo de 16/11/2026)
+# À esquerda, a forma: geometria com as cotas, o aterro e o terreno e os níveis. À direita, a mesma seção só com os
+# ferros: os de perfil dentro do gabarito e o croqui de cada um fora dele, no alinhamento de onde ele sai (os do fuste à
+# esquerda, na mesma altura; os da base embaixo, no mesmo x); os corridos ao longo do muro sem linha de chamada, com a
+# faixa de distribuição e a descrição «n N ø C/s C=CORR». Sem linhas de chamada em nenhum ferro.
+
+def _secao_forma(f: sd._Folha, d: am.MuroDados) -> None:
+    for _nome, poligono in mu.poligonos_secao(d.muro).items():
+        f.prim(N_SECAO, "Polilinha", poligono, fechada=True)
+        f.objetos.append(dd.ObjetoDesenho(nivel=N_HACHURA, anotacao=DesenhoPlanta(
+            tipo="Hachura", pontos=[tuple(p) for p in poligono], padrao_hachura="Sólida", cor=COR_CONCRETO,
+            opacidade=0.55)))
+    _terreno(f, d)
+    _cotas(f, d, cobrimentos=False)
+    m, t = d.muro, f.t
+    H, hb, B, a, tb = (float(v) for v in (m.altura, m.altura_base, m.largura_base, m.ponta, m.espessura_base))
+    _hachura_aterro(f, d)
+    # marcas de nível (pedido de 16/11/2026): no aterro, por cima do talão, e no topo da base, no talão
+    # o do topo da base na ponta do talão, com o texto já fora da hachura do aterro
+    for x, y in ((B + 4.0 * t, H), (B - 0.6 * t, hb)):
+        _marca_nivel(f, x, y, texto_nivel(d, y))
+
+
+def _hachura_aterro(f: sd._Folha, d: am.MuroDados) -> None:
+    """Hachura de solo (EARTH a 45°, «Solo») no aterro (pedidos de 16/11/2026): uma faixa em C de largura `w` junto à
+    face do aterro do fuste, sob a linha do aterro e sobre o talão, aberta para o lado do aterro; cinza médio no DXF
+    (`COR_SOLO`), cinza claro no PDF (`saida_folha.COR_SOLO_PDF`)."""
+    m, t = d.muro, f.t
+    H, hb, B, a, tb, tt = (float(v) for v in (m.altura, m.altura_base, m.largura_base, m.ponta, m.espessura_base,
+                                              m.espessura_topo))
+    w = 0.3 * min(B - a - tb, H - hb)
+    xi = a + max(tb, tt) + w
+    contorno = [(a + tb, hb), (B, hb), (B, hb + w), (xi, hb + w), (xi, H - w), (B, H - w), (B, H), (a + tt, H)]
+    f.objetos.append(dd.ObjetoDesenho(nivel=N_TERRENO, anotacao=DesenhoPlanta(
+        tipo="Hachura", pontos=contorno, padrao_hachura="Solo", cor=COR_SOLO)))
+
+
+def texto_nivel(d: am.MuroDados, y: float) -> str:
+    """O texto da marca de nível no y da seção (m, do fundo da base): a cota absoluta do edifício em m, com sinal e duas
+    casas («+2,50»); sem a cota do edifício (muro avulso), a relativa ao topo da base em cm, como o MuroCalc."""
+    if d.cota_topo is None:
+        v = round((y - float(d.muro.altura_base)) * 100)
+        return "0" if v == 0 else (f"+{v}" if v > 0 else str(v))
+    v = float(d.cota_topo) - (float(d.muro.altura) - y)
+    return f"{v:+.2f}".replace(".", ",").replace("-0,00", "+0,00")
+
+
+def _marca_nivel(f: sd._Folha, x: float, y: float, texto: str) -> None:
+    """Triângulo com o vértice na superfície, o traço para a direita e a cota em cima do traço (no PDF também: são
+    linhas e texto, não o ponto da anotação «Nível»)."""
+    t = f.t
+    lado = 1.2 * t
+    f.prim(N_NIVEL, "Polilinha", [(x, y), (x - lado / 2, y + lado * 0.87), (x + lado / 2, y + lado * 0.87)],
+           fechada=True)
+    w = _largura(f, texto)
+    y_tr = y + lado * 0.87
+    f.prim(N_NIVEL, "Linha", [(x - lado / 2, y_tr), (x + lado / 2 + w + 1.0 * t, y_tr)])
+    f.texto(N_NIVEL, texto, (x + lado / 2 + 0.5 * t + w / 2, y_tr + 0.9 * t))
+
+
+def texto_corrido(p: am.PosicaoMuro, n: int | None = None) -> str:
+    """«17 N6 ø 6,3 C/12,5 C=CORR»: as linhas da seção (ou n, quando a faixa junta camadas), a bitola, o espaçamento e
+    o comprimento corrido."""
+    s = sd.texto_cm(p.espacamento).replace(".", ",")
+    return f"{len(p.linhas) if n is None else n} {p.N} ø {am._bitola(p.phi)} C/{s} C=CORR"
+
+
+def _faixa_corrida(f: sd._Folha, d: am.MuroDados, p: am.PosicaoMuro, juntas: list | None = None) -> None:
+    """A faixa de distribuição dos corridos: a linha de cota pelos pontos, por fora da face, com a descrição.
+    `juntas`: as camadas do mesmo N na base (de cima e de baixo), numa faixa só, por baixo (pedido do Rodrigo, 16/11)."""
+    t = f.t
+    grupo = juntas or [p]
+    pts = [tuple(q) for g in grupo for q in g.linhas]
+    n_total = len(pts)
+    xs, ys = [q[0] for q in pts], [q[1] for q in pts]
+    m = d.muro
+    B, a, tb = float(m.largura_base), float(m.ponta), float(m.espessura_base)
+    vertical = (max(ys) - min(ys)) >= (max(xs) - min(xs))
+    if len(pts) == 1:
+        x, y = pts[0]
+        f.texto(N_COTA, texto_corrido(p), (x + 2.0 * t + _largura(f, texto_corrido(p)) / 2, y))
+        return
+    if vertical:
+        x = sum(xs) / len(xs)
+        dentro = x - a < tb / 2                      # face livre (esquerda) ou do aterro (direita)
+        lado = (-1.0, 0.0) if dentro else (1.0, 0.0)
+        borda = a if dentro else a + tb
+        afast = abs(borda - x) + 2.5 * t
+        p1, p2 = (x, min(ys)), (x, max(ys))
+    else:
+        y = min(ys) if juntas else sum(ys) / len(ys)
+        hb = float(m.altura_base)
+        embaixo = bool(juntas) or y < hb / 2
+        lado = (0.0, -1.0) if embaixo else (0.0, 1.0)
+        borda = (-float(m.dente_altura) if m.dente else 0.0) if embaixo else hb
+        afast = abs(borda - y) + 2.5 * t
+        p1, p2 = (min(xs), y), (max(xs), y)
+    _linha_de_faixa(f, p1, p2, lado, afast, texto_corrido(p, n_total))
+
+
+def _linha_de_faixa(f: sd._Folha, p1, p2, lado, afast: float, texto: str) -> None:
+    """A faixa de distribuição como a do pilar (modelo DET-PILARES, `ferro_desenho.FORMATO_TQS`; pedido de 16/11/2026):
+    a linha passando 1,8 mm das pontas, as linhas de chamada das pontas e dois círculos concêntricos (0,25 e 0,12 mm)
+    em cada ponta, no lugar do tick da cota; o texto em cima da linha, legível."""
+    from estructo.desenho.ferro_desenho import FAIXA_TQS_ALEM_MM, FAIXA_TQS_RAIOS_MM
+    t, mm = f.t, f.mm
+    if (p2[0] - p1[0], p2[1] - p1[1]) < (0.0, 0.0) or (abs(p2[0] - p1[0]) < 1e-9 and p2[1] < p1[1]):
+        p1, p2 = p2, p1
+    q1 = (p1[0] + lado[0] * afast, p1[1] + lado[1] * afast)
+    q2 = (p2[0] + lado[0] * afast, p2[1] + lado[1] * afast)
+    d = math.dist(q1, q2)
+    u = ((q2[0] - q1[0]) / d, (q2[1] - q1[1]) / d)
+    a = FAIXA_TQS_ALEM_MM * mm
+    f.prim(N_COTA, "Linha", [(q1[0] - u[0] * a, q1[1] - u[1] * a), (q2[0] + u[0] * a, q2[1] + u[1] * a)])
+    folga = 1.0 * mm
+    for p, q in ((p1, q1), (p2, q2)):
+        f.prim(N_COTA, "Linha", [(p[0] + lado[0] * folga, p[1] + lado[1] * folga),
+                                 (q[0] + lado[0] * a, q[1] + lado[1] * a)])
+        for r in FAIXA_TQS_RAIOS_MM:
+            f.prim(N_COTA, "Círculo", [q], raio=r * mm)
+    ang = math.atan2(u[1], u[0])
+    n = (-u[1], u[0])                                  # «em cima» da linha, no sentido de leitura
+    meio = ((q1[0] + q2[0]) / 2 + n[0] * 0.9 * t, (q1[1] + q2[1]) / 2 + n[1] * 0.9 * t)
+    f.texto(N_COTA, texto, meio, angulo=ang)
+
+
+def _secao_armacao(f: sd._Folha, d: am.MuroDados, det: am.DetalheTrecho) -> list:
+    """A seção dos ferros na origem; devolve os objetos (para o arranjo levá-la à direita da forma)."""
+    n0 = len(f.objetos)
+    m, t = d.muro, f.t
+    for _nome, poligono in mu.poligonos_secao(m).items():
+        f.prim(N_SECAO, "Polilinha", poligono, fechada=True)
+    base: dict = {}                                  # corridos horizontais (base) por N: uma faixa só, por baixo
+    for p in det.posicoes:
+        if p.corrida:
+            r = max(p.phi / 2000, 0.13 * t)
+            for x, y in p.linhas:
+                f.prim(N_BARRA_CORTE, "Círculo", [(x, y)], raio=r)
+            xs, ys = zip(*p.linhas)
+            if len(p.linhas) > 1 and (max(xs) - min(xs)) > (max(ys) - min(ys)):
+                base.setdefault(p.N, []).append(p)
+            else:
+                _faixa_corrida(f, d, p)
+        else:
+            _prim_ferro(f.objetos, _ferro(d, [p], p.perfil), N_BARRA)
+    for grupo in base.values():
+        _faixa_corrida(f, d, grupo[0], juntas=grupo)
+    secao = f.caixa(f.objetos[n0:])
+    secao = (secao[0], secao[1] - 2.0 * t, secao[2], secao[3])     # a faixa de baixo e o texto dela
+    # croquis no alinhamento: os altos (fuste) em colunas à esquerda, na altura da barra; os largos (base) em linhas
+    # embaixo, no x da barra
+    x_col = secao[0] - 3.0 * t
+    y_lin = secao[1] - 3.0 * t
+    # os largos (base) de cima para baixo na mesma ordem da seção: a barra de cima (y médio
+    # do perfil maior) primeiro (pedido de 16/11/2026)
+    def _ordem(ig):
+        i, g = ig
+        xs_, ys_ = zip(*g[0].perfil)
+        alto = (max(ys_) - min(ys_)) >= (max(xs_) - min(xs_))
+        return (0, i) if alto else (1, -sum(ys_) / len(ys_))   # os altos na ordem dos N, como antes
+    grupos = [g for _i, g in sorted(((i, g) for i, g in enumerate(_grupos(det)) if not g[0].corrida), key=_ordem)]
+    for g in grupos:
+        p = g[0]
+        xs, ys = zip(*p.perfil)
+        objs = _ficha(f, d, g)
+        cx = f.caixa(objs)
+        fer = next(o.ferro for o in objs if o.ferro is not None)
+        fx, fy = zip(*fer.pontos)
+        if (max(ys) - min(ys)) >= (max(xs) - min(xs)):
+            sd._mover_croqui(objs, x_col - cx[2], min(ys) - min(fy))
+            x_col = f.caixa(objs)[0] - 4.5 * t           # a chamada do ferro, girada, fica fora da caixa do eixo
+        else:
+            sd._mover_croqui(objs, min(xs) - min(fx), y_lin - cx[3])
+            y_lin = f.caixa(objs)[1] - 4.5 * t
+    return f.objetos[n0:]
+
+
+def _corridos(f: sd._Folha, d: am.MuroDados, det: am.DetalheTrecho, x: float, y: float) -> float:
+    """Os corridos na relação (ferro só da tabela, com o C de corte) e, no desenho, um traço curto com a descrição
+    «N6 ø 6,3 C=CORR», um embaixo do outro a partir de (x, y); devolve o y de baixo."""
+    t = f.t
+    for g in _grupos(det):
+        p = g[0]
+        if not p.corrida:
+            continue
+        s = sd.texto_cm(p.espacamento).replace(".", ",")
+        texto = f"{p.N} ø {am._bitola(p.phi)} C/{s} C=CORR"
+        w = max(_largura(f, texto) + 4.0 * t, 20.0 * t)
+        f.prim(N_FERRO, "Linha", [(x, y), (x + w, y)])
+        f.texto(N_COTA, texto, (x + w / 2, y + 1.0 * t))
+        y -= 4.0 * t
+    return y
+
+
+def _ferros_da_relacao(f: sd._Folha, d: am.MuroDados, det: am.DetalheTrecho, origem) -> None:
+    """Os corridos entram na tabela como ferros só da relação (não se desenham): quantidade e C de corte do MuroCalc."""
+    for g in _grupos(det):
+        p = g[0]
+        if p.corrida:
+            fer = _ferro(d, g, [origem, (origem[0] + p.comprimento, origem[1])], so_relacao=True)
+            f.objetos.append(dd.ObjetoDesenho(nivel=N_FERRO, ferro=fer))
 
 
 # ---------------------------------------------------------------- fichas
@@ -361,27 +571,20 @@ def _montar(d: am.MuroDados, det: am.DetalheTrecho, trecho: int, escala_pedida, 
     f = sd._Folha(escala)
     t, vao = f.t, VAO * f.t
     _aco(d)
-    _secao(f, d, det)
+    _secao_forma(f, d)
+    forma = f.caixa()
+    objs = _secao_armacao(f, d, det)
+    cx = f.caixa(objs)
+    sd._mover_croqui(objs, forma[2] + 2.0 * vao - cx[0], 0.0)
+    armacao = f.caixa(objs)
+    base_y = min(forma[1], armacao[1] - 3.0 * t)                  # a chamada do último croqui da base
+    titulo_secao_y = base_y - 2.5 * t
+    f.texto(N_SECAO, "SEÇÃO TRANSVERSAL", ((forma[0] + forma[2]) / 2, titulo_secao_y), altura_mm=sd.TITULO_CORTE_MM)
+    f.texto(N_SECAO, "SEÇÃO TRANSVERSAL - ARMAÇÃO", ((armacao[0] + armacao[2]) / 2, titulo_secao_y),
+            altura_mm=sd.TITULO_CORTE_MM)
     bloco = f.caixa()
-    titulo_secao_y = bloco[1] - 2.5 * t
-    f.texto(N_SECAO, "SEÇÃO TRANSVERSAL", ((bloco[0] + bloco[2]) / 2, titulo_secao_y), altura_mm=sd.TITULO_CORTE_MM)
-
-    # fichas abaixo da seção, em linhas que quebram na largura do bloco (a corrida, mais larga, fica numa linha só)
-    grupos = _grupos(det)
-    largura_max = bloco[2] - bloco[0]
-    y_linha = titulo_secao_y - vao
-    x, altura_linha, direita = bloco[0], 0.0, bloco[2]
-    for g in grupos:
-        objs = _ficha(f, d, g)
-        cx = f.caixa(objs)
-        w, h = cx[2] - cx[0], cx[3] - cx[1]
-        if x > bloco[0] + 1e-9 and x + w > bloco[0] + max(largura_max, 0.0) + 1e-9:
-            x, y_linha, altura_linha = bloco[0], y_linha - altura_linha - vao, 0.0
-        sd._mover_croqui(objs, x - cx[0], y_linha - cx[3])
-        x += w + vao
-        altura_linha = max(altura_linha, h)
-        direita = max(direita, x - vao)
-    abaixo = y_linha - altura_linha
+    _corridos(f, d, det, armacao[0], titulo_secao_y - vao)
+    direita = bloco[2]
 
     # tabela, resumo e notas à direita, com o topo na altura do topo da seção
     xt = direita + vao
@@ -398,13 +601,17 @@ def _montar(d: am.MuroDados, det: am.DetalheTrecho, trecho: int, escala_pedida, 
     for i, linha in enumerate(["NOTAS:"] + [l for n in notas(d, det) for l in quebrar(n)]):
         f.texto(N_NOTAS, linha, (xt, yn - i * 1.6 * t), alinhar="esquerda")
 
+    _ferros_da_relacao(f, d, det, (bloco[0], bloco[1]))
     # título em cima, à esquerda da seção
     y1 = f.caixa()[3]
     esquerda = bloco[0]
-    f.texto(N_TITULO, f"{det.nome}  L = {sd.texto_cm(det.comprimento)} cm (ESCALA 1:{escala})", (esquerda, y1 + 1.5 * t),
+    y1 += 2.0 * t                                    # acima do texto das cotas de cima (Romans)
+    # a escala embaixo do título do trecho (pedido de 16/11/2026)
+    f.texto(N_TITULO, f"(ESCALA 1:{escala})", (esquerda, y1 + 1.5 * t), alinhar="esquerda")
+    f.texto(N_TITULO, f"{det.nome}  L = {sd.texto_cm(det.comprimento)} cm", (esquerda, y1 + 3.3 * t),
             alinhar="esquerda")
     f.texto(N_TITULO, f"MURO DE ARRIMO EM {d.muro.tipologia} H={sd.texto_cm(float(d.muro.altura))}",
-            (esquerda, y1 + 3.3 * t), altura_mm=TITULO_MM, alinhar="esquerda")
+            (esquerda, y1 + 5.1 * t), altura_mm=TITULO_MM, alinhar="esquerda")
     doc.aplicacao = {"tipo": "muro", "dados": am.para_dict(d), "trecho": trecho, "escala": escala_pedida,
                      "perdas": perdas, "formato": "", "objetos": [o.id for o in doc.objetos]}
     return doc

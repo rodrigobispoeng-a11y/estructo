@@ -76,6 +76,13 @@ def _cotas(doc):
 
 # ---------------------------------------------------------------- seção
 
+def _desloc(doc):
+    """Regra do Eng. Rodrigo de 16/11/2026: a seção da armação é a mesma seção repetida à direita da forma; o
+    deslocamento em x é o do primeiro ponto do contorno repetido (o terceiro polígono do nível da seção)."""
+    contornos = [p.pontos for p in _prim(doc, md.N_SECAO, "Polilinha")]
+    return contornos[2][0][0] - contornos[0][0][0]
+
+
 def test_contorno_hachura_e_cotas_do_lint():
     doc = md.documento(_dados())
     assert (doc.tipo, doc.escala, doc.nome) == ("armadura_fundacao", 25, "M1") and dd.validar(doc) == []
@@ -83,29 +90,45 @@ def test_contorno_hachura_e_cotas_do_lint():
     assert contornos[0] == [(0.0, 0.0), (2.8, 0.0), (2.8, 0.25), (0.95, 0.25), (0.95, 4.45), (0.7, 4.45), (0.7, 0.25),
                             (0.0, 0.25)]
     assert contornos[1] == [(2.55, -0.4), (2.8, -0.4), (2.8, 0.0), (2.55, 0.0)]
+    # duas seções (16/11/2026): a da armação repete a forma à direita, sem hachura nem cotas
+    dx = _desloc(doc)
+    assert dx > 2.8 + 32 * 0.05 - 1e-9                               # à direita do aterro da forma (B + 32 t)
+    assert contornos[2:] == [[(x + dx, y) for x, y in c] for c in contornos[:2]]
     hachuras = [o.anotacao for o in doc.objetos if o.nivel == md.N_HACHURA]
-    assert [h.pontos for h in hachuras] == contornos and all(h.tipo == "Hachura" for h in hachuras)
+    assert [h.pontos for h in hachuras] == contornos[:2] and all(h.padrao_hachura == "Sólida" for h in hachuras)
     cotas = {c.texto: c.pontos for c in _cotas(doc)}
-    assert {"445", "420", "280", "70", "185", "255", "40", "3"} <= set(cotas)
-    assert sorted(c.texto for c in _cotas(doc) if c.texto in ("25", "3")) == ["25"] * 4 + ["3"] * 2    # h, t topo, t pé, dente; 2 cobrimentos
-    # H de (0,70; 0) a (0,70; 4,45), linha em x = −0,375; B de (0; 0) a (2,80; 0), linha em y = −0,775
+    assert {"445", "420", "280", "70", "185", "255", "40"} <= set(cotas)
+    # sem as cotas dos cobrimentos (3 cm); 25: h à esquerda e na frente do talão, t no topo e no pé, largura do dente
+    assert "3" not in cotas
+    assert sorted(c.texto for c in _cotas(doc) if c.texto == "25") == ["25"] * 5
+    assert all(max(x for x, _ in c.pontos) < dx for c in _cotas(doc))      # nenhuma cota na seção da armação
+    # H de (0,70; 0) a (0,70; 4,45), linha a a + 5 t à esquerda da face livre: x = 0,70 − 0,95 = −0,25;
+    # B de (0; 0) a (2,80; 0), linha em y = −0,775; h na frente do talão, linha em x = 2,80 + 2,5 t = 2,925
     (p1, p2, pos) = cotas["445"]
-    assert (p1, p2) == ((0.7, 0.0), (0.7, 4.45)) and pos == pytest.approx((-0.375, 2.225))
+    assert (p1, p2) == ((0.7, 0.0), (0.7, 4.45)) and pos == pytest.approx((-0.25, 2.225))
     (p1, p2, pos) = cotas["280"]
     assert (p1, p2) == ((0.0, 0.0), (2.8, 0.0)) and pos == pytest.approx((1.4, -0.775))
     assert cotas["185"][:2] == [(0.95, 0.0), (2.8, 0.0)]
     assert cotas["420"][:2] == [(0.7, 0.25), (0.7, 4.45)]
     assert cotas["255"][:2] == [(0.0, -0.4), (2.55, -0.4)]
+    talao = [c.pontos for c in _cotas(doc) if c.pontos[:2] == [(2.8, 0.0), (2.8, 0.25)]]
+    assert len(talao) == 1 and talao[0][2] == pytest.approx((2.925, 0.125))
 
 
 def test_niveis_do_topo_e_da_base():
     d = _dados()
     assert md.niveis(d) == {"topo": (4.45, "+420"), "topo_base": (0.25, "0"), "fundo": (-0.4, "-65")}
+    # marcas de nível (16/11/2026): no aterro e no topo da base; sem cota do edifício, a relativa ao topo da base em cm
     doc = md.documento(d)
-    niveis = [(o.anotacao.pontos[0][1], o.anotacao.texto) for o in doc.objetos
-              if o.anotacao is not None and o.anotacao.tipo == "Nível"]
-    assert sorted(niveis) == [(-0.4, "-65"), (0.25, "0"), (4.45, "+420")]
-    assert all(o.anotacao.estilo == "vista" for o in doc.objetos if o.anotacao is not None and o.anotacao.tipo == "Nível")
+    assert [t for t in _textos(doc, md.N_NIVEL)] == ["+420", "0"]
+    triangulos = [p.pontos for p in _prim(doc, md.N_NIVEL, "Polilinha")]
+    assert [t[0][1] for t in triangulos] == pytest.approx([4.45, 0.25])       # o vértice na superfície
+    # com a cota do edifício (topo do fuste em −1,00): o topo da base fica em −1,00 − 4,20 = −5,20
+    d.cota_topo = -1.0
+    assert (md.texto_nivel(d, 4.45), md.texto_nivel(d, 0.25)) == ("-1,00", "-5,20")
+    d.cota_topo = 3.0
+    assert md.texto_nivel(d, 4.45) == "+3,00" and md.texto_nivel(d, 0.25) == "-1,20"
+    assert _textos(md.documento(d), md.N_NIVEL) == ["+3,00", "-1,20"]
     # sem dente o fundo é o fundo da base (−25 em relação ao topo da base)
     assert md.niveis(_dados(dente=False))["fundo"] == (0.0, "-25")
 
@@ -122,11 +145,12 @@ def test_terreno_e_aterro():
 def test_pontos_das_barras_corridas_em_corte():
     doc = md.documento(_dados())
     r = 0.0065                                           # máx(Ø/2; 0,13 t) = máx(0,004; 0,0065)
-    pts = [p.pontos[0] for p in _prim(doc, md.N_BARRA_CORTE, "Círculo")]
+    dx = _desloc(doc)                                    # os pontos estão na seção da armação, à direita
+    pts = [(p.pontos[0][0] - dx, p.pontos[0][1]) for p in _prim(doc, md.N_BARRA_CORTE, "Círculo")]
     assert len(pts) == 98 and all(p.raio == pytest.approx(r) for p in _prim(doc, md.N_BARRA_CORTE, "Círculo"))
-    terra = sorted(p for p in pts if abs(p[0] - 0.900) < 1e-9)
+    terra = sorted(p for p in pts if abs(p[0] - 0.900) < 1e-6)
     assert len(terra) == 28 and terra[-1][1] == pytest.approx(4.392) and terra[0][1] == pytest.approx(4.392 - 27 * 0.15)
-    assert len([p for p in pts if abs(p[0] - 0.742) < 1e-9]) == 28
+    assert len([p for p in pts if abs(p[0] - 0.742) < 1e-6]) == 28
     inf = [p for p in pts if abs(p[1] - 0.05) < 1e-9]
     sup = [p for p in pts if abs(p[1] - 0.2035) < 1e-9]
     assert (len(inf), len(sup)) == (18, 18) and min(p[0] for p in inf) == pytest.approx(0.0625)
@@ -144,6 +168,10 @@ def test_barras_de_perfil_pelo_eixo_com_o_raio_de_dobra():
     doc = md.documento(_dados())
     arcos, retas = _prim(doc, md.N_BARRA, "Arco"), _prim(doc, md.N_BARRA, "Linha")
     assert (len(arcos), len(retas)) == (14, 21)
+    dx = _desloc(doc)                                    # as barras de perfil estão na seção da armação
+    retas = [Primitiva("Linha", [(x - dx, y) for x, y in p.pontos]) for p in retas]
+    arcos = [Primitiva("Arco", [(a.pontos[0][0] - dx, a.pontos[0][1])], raio=a.raio, inicio=a.inicio,
+                       varredura=a.varredura) for a in arcos]
     # N1: reta de cima de x = 0,738 a 0,864 em y = 4,412 e arco de 90° e raio 0,048 centrado em (0,864; 4,364)
     assert any(abs(p.pontos[0][1] - 4.412) < 1e-9 and abs(p.pontos[1][1] - 4.412) < 1e-9
                and sorted((p.pontos[0][0], p.pontos[1][0])) == pytest.approx([0.738, 0.864]) for p in retas)
@@ -151,22 +179,24 @@ def test_barras_de_perfil_pelo_eixo_com_o_raio_de_dobra():
                and a.pontos[0] == pytest.approx((0.864, 4.364)) for a in arcos)
 
 
-def test_rotulos_em_leque():
+def test_corridos_em_faixa_sem_linhas_de_chamada():
+    """Regra do Eng. Rodrigo de 16/11/2026: os corridos não puxam linha de chamada; cada face tem a faixa de
+    distribuição «n N ø Ø C/s C=CORR» (as duas camadas da base numa faixa só, por baixo: 18 + 18 = 36) com dois círculos
+    concêntricos em cada ponta (0,25 e 0,12 mm de papel, como a faixa do pilar), e o N corrido vai à parte num traço
+    curto «N8 ø 8 C/15 C=CORR». As chamadas dos ferros de perfil levam o espaçamento (C/s)."""
     doc = md.documento(_dados())
-    rotulos = sorted(t for t in _textos(doc, md.N_COTA) if " N" in t and "C=" in t)
-    esperado = sorted(["80 N1 Ø16 C/12,5 C=433", "80 N2 Ø16 C/12,5 C=218", "50 N3 Ø8 C/20 C=433",
-                       "50 N4 Ø8 C/20 C=110", "67 N5 Ø16 C/15 C=305", "100 N6 Ø12,5 C/10 C=295",
-                       "66 N7 Ø10 C/15 C=161", "28 N8 Ø8 C/15 C=994", "28 N8 Ø8 C/15 C=994", "18 N8 Ø8 C/15 C=994",
-                       "18 N8 Ø8 C/15 C=994", "6 N8 Ø8 C/15 C=994"])
-    assert rotulos == esperado
-    assert "28x15 N8 C/15" in [c.texto for c in _cotas(doc)]       # cota da distribuição da face livre
-    # o rótulo do aterro fica à direita (x > B), o da face livre à esquerda (x < 0)
-    por_texto = {o.anotacao.texto: o.anotacao.pontos[0][0] for o in doc.objetos
-                 if o.anotacao is not None and o.anotacao.tipo == "Texto"}
-    assert por_texto["80 N1 Ø16 C/12,5 C=433"] > 2.8 and por_texto["50 N3 Ø8 C/20 C=433"] < 0.0
-    # linhas de chamada em leque: a do N1 sai do rótulo e chega a 0,912 (x da barra), no meio da reta de 4,114 m
-    chamadas = [p.pontos for p in _prim(doc, md.N_COTA, "Linha")]
-    assert any(abs(p[1][0] - 0.912) < 0.011 for p in chamadas)
+    faixas = sorted(t for t in _textos(doc, md.N_COTA) if t.endswith("C=CORR") and t[0].isdigit())
+    assert faixas == sorted(["28 N8 ø 8 C/15 C=CORR", "28 N8 ø 8 C/15 C=CORR", "36 N8 ø 8 C/15 C=CORR",
+                             "6 N8 ø 8 C/15 C=CORR"])
+    assert "N8 ø 8 C/15 C=CORR" in _textos(doc, md.N_COTA)
+    mm = 25 / 1000.0
+    raios = sorted({round(c.raio / mm, 6) for c in _prim(doc, md.N_COTA, "Círculo")})
+    assert raios == [0.12, 0.25] and len(_prim(doc, md.N_COTA, "Círculo")) == 4 * 4      # 4 faixas, 2 pontas, 2 círculos
+    assert not [c for c in _cotas(doc) if "N" in (c.texto or "")]       # a faixa não é mais uma cota com tick
+    chamadas = sorted(fdz.texto_chamada(f) for f in _ferros(doc).values() if not f.so_relacao)
+    assert chamadas == sorted(["80 N1 ø 16 C/12.5 C=433", "80 N2 ø 16 C/12.5 C=218", "50 N3 ø 8 C/20 C=433",
+                               "50 N4 ø 8 C/20 C=110", "67 N5 ø 16 C/15 C=305", "100 N6 ø 12.5 C/10 C=295",
+                               "66 N7 ø 10 C/15 C=161"])
 
 
 # ---------------------------------------------------------------- fichas, tabela e resumo
@@ -183,7 +213,7 @@ def test_cotas_das_fichas_somam_o_comprimento_de_corte():
         assert sum(md.dimensoes_ficha(p)) == p.comprimento_cm
     doc = md.documento(_dados())
     textos = set(_textos(doc, md.N_COTA))
-    assert {"416", "157", "415", "89", "271", "994"} <= textos
+    assert {"416", "157", "415", "89", "271"} <= textos           # o corrido (994) não tem croqui (C=CORR)
 
 
 def test_tabela_e_ferros_do_documento():
@@ -229,18 +259,27 @@ def test_resumo_de_aco_por_bitola():
 
 
 def test_arranjo_sem_sobreposicao():
+    """Croquis no alinhamento de onde as barras saem (16/11/2026): os do fuste em colunas à esquerda da seção da
+    armação, com o pé na altura do pé da barra; os da base embaixo dela, no x da barra, a de cima primeiro; a tabela e o
+    resumo à direita de tudo; nenhum croqui cruza outro."""
     doc = md.documento(_dados())
-    secao = max(x for p in _prim(doc, md.N_SECAO, "Polilinha") for x, _ in p.pontos)
-    fs = _ferros(doc)
-    base = min(c.pontos[2][1] for c in _cotas(doc))                 # a linha de cota mais baixa da seção (−0,775)
-    assert base == pytest.approx(-0.775)
-    assert all(y < base for f in fs.values() for _, y in f.pontos)                 # fichas abaixo da seção
-    tabelas = [o.tabela for o in doc.objetos if o.tabela is not None]
-    assert all(t.origem[0] > max(x for f in fs.values() for x, _ in f.pontos) for t in tabelas)   # à direita das fichas
-    assert tabelas[0].origem[0] > secao and tabelas[1].origem[1] < tabelas[0].origem[1]
-    # fichas lado a lado sem se cruzarem: as caixas de duas fichas da mesma linha não se sobrepõem
+    dx = _desloc(doc)
+    fs = {m: f for m, f in _ferros(doc).items() if not f.so_relacao}
     caixas = {m: (min(x for x, _ in f.pontos), min(y for _, y in f.pontos), max(x for x, _ in f.pontos),
                   max(y for _, y in f.pontos)) for m, f in fs.items()}
+    perfis = {p.N: p.perfil for p in am.detalhar_trecho(_dados(), 10.0).posicoes if p.perfil}
+    altos = [m for m in fs if (lambda xs, ys: max(ys) - min(ys) >= max(xs) - min(xs))(*zip(*perfis[f"N{m}"]))]
+    largos = [m for m in fs if m not in altos]
+    assert altos and largos
+    for m in altos:                                     # à esquerda da seção, na altura da barra
+        assert caixas[m][2] < dx and caixas[m][1] == pytest.approx(min(y for _x, y in perfis[f"N{m}"]))
+    for m in largos:                                    # embaixo da seção (abaixo do dente), no x da barra
+        assert caixas[m][3] < -0.4 and caixas[m][0] == pytest.approx(dx + min(x for x, _y in perfis[f"N{m}"]))
+    # os da base de cima para baixo na ordem da seção: N6 (base superior) antes do N5 (base inferior)
+    assert caixas[6][1] > caixas[5][3]
+    tabelas = [o.tabela for o in doc.objetos if o.tabela is not None]
+    assert all(t.origem[0] > max(c[2] for c in caixas.values()) for t in tabelas)
+    assert tabelas[1].origem[1] < tabelas[0].origem[1]
     for a in caixas:
         for b in caixas:
             if a < b:
@@ -260,7 +299,8 @@ def test_notas_e_titulo():
     assert all(a in notas for a in det.pendencias)                  # as pendências do domínio entram nas notas
     doc = md.documento(d)
     textos = _textos(doc, md.N_TITULO) + _textos(doc, md.N_NOTAS)
-    assert "M1  L = 1000 cm (ESCALA 1:25)" in textos and "MURO DE ARRIMO EM L-INT H=445" in textos
+    # 16/11/2026: a escala numa linha própria, embaixo do título do trecho
+    assert textos[:3] == ["(ESCALA 1:25)", "M1  L = 1000 cm", "MURO DE ARRIMO EM L-INT H=445"]
     assert "NOTAS:" in textos
 
 

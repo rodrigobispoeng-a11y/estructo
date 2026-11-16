@@ -1,0 +1,87 @@
+"""P.17m: estilo final do detalhe do muro de arrimo, aprovado pelo Eng. Rodrigo em 16/11/2026 (versão 7).
+
+Oráculos (regras ditas por ele, conferidas à mão):
+- contorno da seção e ferros com 0,35 mm no DXF (lineweight 35, em centésimos de mm), textos na pena da camada;
+- hachura de solo do aterro: EARTH a 45°, cinza médio RGB (128, 128, 128) no DXF e cinza claro no PDF, em faixa em C
+  de largura w = 0,3 · mín(talão, H − h); no exemplo `lint`: talão 1,85, H − h = 4,20 → w = 0,555;
+- na tela, a hachura de solo cinza (ACI 8) e o texto da faixa do corrido verde (ACI 3);
+- chamada com o espaçamento: Ø16 c/12,5 → «C/12.5»;
+- cota do topo vinda do edifício: a do nível do muro na planta (cota da planta − dfs).
+"""
+import pytest
+
+from estructo.aplicacoes import muro_desenho as md
+from estructo.desenho import cores_tela as ct
+from estructo.desenho import dxf_documento as dx
+from estructo.desenho import ferro_desenho as fdz
+from estructo.desenho import saida_folha as sf
+from tests.test_muro_p6c3 import _dados
+
+
+def _doc():
+    return md.documento(_dados())
+
+
+def test_espessura_035_no_contorno_e_nos_ferros_so_no_muro():
+    doc = _doc()
+    assert dx.espessura_do_nivel(doc, "Forma no corte") == 35
+    assert dx.espessura_do_nivel(doc, "Ferros") == 35 and dx.espessura_do_nivel(doc, "Barras na seção") == 35
+    assert dx.espessura_do_nivel(doc, "Barras cortadas") is None          # os pontos das barras corridas: pena normal
+    assert dx.espessura_do_nivel(doc, "Tabela de ferros") is None
+    assert dx.espessura_do_nivel(doc, "Cotas e rótulos") is None
+    outro = md.documento(_dados())
+    outro.aplicacao = {**outro.aplicacao, "tipo": "sapata"}
+    assert dx.espessura_do_nivel(outro, "Ferros") is None
+
+
+def test_dxf_do_muro_com_pena_grossa_textos_finos_e_hachura_de_solo(tmp_path):
+    doc = _doc()
+    dxf, _rel = dx.exportar(doc, tmp_path / "muro.dxf", "cm")
+    nomes = {n.numero: dx.nome_da_camada(doc, n.numero, None) for n in doc.niveis}
+    msp = dxf.modelspace()
+    contorno = [e for e in msp.query("LWPOLYLINE") if e.dxf.layer == nomes[md.N_SECAO]]
+    assert contorno and all(e.dxf.lineweight == 35 for e in contorno)
+    assert all(e.dxf.lineweight != 35 for e in msp.query("TEXT"))
+    solo = [h for h in msp.query("HATCH") if h.dxf.get("pattern_name") == "EARTH"]
+    assert len(solo) == 1 and solo[0].rgb == (128, 128, 128) and solo[0].dxf.pattern_angle == pytest.approx(45.0)
+    assert sf._e_hachura_de_solo(solo[0])
+    # a faixa em C: x interno = a + t + w = 0,70 + 0,25 + 0,555 = 1,505 m (em cm no DXF)
+    xs = sorted({round(v[0], 3) for v in solo[0].paths[0].vertices})
+    assert xs == pytest.approx([95.0, 150.5, 280.0])
+
+
+def test_hachura_de_solo_na_folha_fica_com_a_cor_propria():
+    doc = _doc()
+    vista = sf.dxf_da_vista(doc)
+    solo = [h for h in vista.modelspace().query("HATCH") if h.dxf.get("pattern_name") == "EARTH"]
+    assert len(solo) == 1 and solo[0].rgb == (128, 128, 128)
+    assert sf.COR_SOLO_PDF == "#BFBFBF"
+
+
+def test_cores_de_tela_do_muro():
+    assert ct.aci_na_tela("muro", "Terreno e aterro", "hachura") == ct.CINZA_SOLO == 8
+    assert ct.aci_na_tela("sapata", "Terreno", "hachura") == ct.VERMELHO
+    assert ct.aci_na_tela("muro", "Cotas e rótulos", "texto", "17 N6 ø 6,3 C/12,5 C=CORR") == ct.VERDE
+    assert ct.aci_na_tela("muro", "Cotas e rótulos", "texto", "160 N1 ø 8 C/10 C=261") == ct.AMARELO
+
+
+def test_chamada_com_espacamento_sem_faixa():
+    f = fdz.Ferro(pontos=[(0.0, 0.0), (1.0, 0.0)], bitola=16.0, quantidade=80, comprimento_cm=433,
+                  espacamento_chamada=0.125)
+    assert fdz.texto_chamada(f) == "80 N1 ø 16 C/12.5 C=433"
+    assert fdz.texto_chamada(fdz.Ferro(pontos=[(0.0, 0.0), (1.0, 0.0)], bitola=16.0, quantidade=80,
+                                       comprimento_cm=433)) == "80 N1 ø 16 C=433"
+
+
+def test_cota_do_topo_vem_do_edificio():
+    from estructo.aplicacoes import do_modelo as dmo
+    from estructo.fundacoes.muros import central as mc
+    from estructo.modelo import niveis
+    from tests.test_muro_p6c8a import _caso
+    ed, m = _caso(drenagem_eficaz=True)
+    r = mc.calcular_muro(None, ed, m)
+    assert dmo.dados_do_muro(m, r).cota_topo is None
+    pav = next(p for p in ed.pavimentos if m in (getattr(p, "muros", None) or []))
+    d = dmo.dados_do_muro(m, r, ed, pav.id)
+    assert d.cota_topo == pytest.approx(niveis.cota_da_planta(ed, pav.id) - float(m.dfs))
+    assert md.texto_nivel(d, float(m.altura)) == f"{d.cota_topo:+.2f}".replace(".", ",")

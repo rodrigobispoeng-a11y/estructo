@@ -275,7 +275,7 @@ def montar_muros(projeto) -> list:
         docs, avisos = [], []
         for m in getattr(pav, "muros", None) or []:
             try:
-                docs += md.documentos(dmo.dados_do_muro(m, calcular_muro(projeto, e, m)))
+                docs += md.documentos(dmo.dados_do_muro(m, calcular_muro(projeto, e, m), e, pav.id))
             except ValueError as erro:
                 avisos.append(f"{m.nome}: {erro}")
         if docs:

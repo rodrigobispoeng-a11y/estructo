@@ -72,6 +72,9 @@ class MuroDados:
     # P.4e3c2 (D-386, recomendações adotadas): False aplica as regras de folga do 3D; True reproduz o detalhe do MuroCalc
     # (item 8.77 do app) como ele é, para a comparação com o app
     compativel_murocalc: bool = False
+    # P.17m (pedido de 16/11/2026): cota absoluta do topo do fuste (m), a do edifício (`niveis.cotas_na_ocorrencia`), para
+    # as marcas de nível da seção; None = muro avulso, sem cota (o desenho usa os níveis relativos ao topo da base)
+    cota_topo: float | None = None
 
 
 @dataclass
@@ -855,7 +858,7 @@ def detalhar_muro(d: MuroDados) -> list[DetalheTrecho]:
 
 # ------------------------------------------------------------------------------------------------- gravação (P.6c4)
 
-CAMPOS_DADOS = ("fck", "cobrimento_solo", "cobrimento_livre", "aco", "gama_c", "gama_s")
+CAMPOS_DADOS = ("fck", "cobrimento_solo", "cobrimento_livre", "aco", "gama_c", "gama_s", "cota_topo")
 
 
 def para_dict(d: MuroDados) -> dict:

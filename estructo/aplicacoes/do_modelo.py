@@ -196,11 +196,12 @@ def dados_da_viga_alavanca(edificio, pavimento, va, base: av.AlavancaDados,
     return dados, d2
 
 
-def dados_do_muro(muro, resultado):
+def dados_do_muro(muro, resultado, edificio=None, pavimento_id: str | None = None):
     """P.6c8d2 (D-270): dados do detalhamento do muro (`aplicacoes.muro.MuroDados`) com o arranjo do cálculo
     (`fundacoes.muros.central.ResultadoMuro`, a envoltória das etapas) e os materiais com que ele foi calculado (fck,
     cobrimentos na face do solo e na livre, γc e γs; CA-50), lidos do próprio resultado, nunca do edifício atual.
-    Cópias: o detalhamento não muda o muro nem o resultado. Sem cálculo válido (ausente, com erro ou sem arranjo) é
+    Cópias: o detalhamento não muda o muro nem o resultado. Com o edifício e o pavimento, leva a cota absoluta do topo
+    (P.17m, as marcas de nível da seção com as cotas reais do edifício). Sem cálculo válido (ausente, com erro ou sem arranjo) é
     recusado: o arranjo não é dado do modelador."""
     import copy
 
@@ -209,6 +210,10 @@ def dados_do_muro(muro, resultado):
     if dim is None or dim.arranjo is None or not dim.etapas:
         raise ValueError(f"{muro.nome}: sem cálculo válido do muro; calcule-o antes de detalhar (Calcular muro)")
     mat = dim.etapas[0].trecho["materials"]           # os mesmos em todas as etapas (`dimensionamento._materiais`)
+    cota_topo = None
+    if edificio is not None and pavimento_id is not None:
+        from estructo.modelo import niveis
+        cota_topo = float(niveis.cotas_na_ocorrencia(edificio, muro, pavimento_id)["topo"])
     return am.MuroDados(copy.deepcopy(muro), copy.deepcopy(dim.arranjo), float(mat["fck"]), float(mat["cover_soil"]),
                         float(mat["cover_free"]), aco="CA-50", gama_c=float(mat["gamma_c"]),
-                        gama_s=float(mat["gamma_s"]))
+                        gama_s=float(mat["gamma_s"]), cota_topo=cota_topo)

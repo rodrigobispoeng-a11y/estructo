@@ -4217,16 +4217,16 @@ class JanelaPrincipal(QMainWindow):
         from estructo.aplicacoes import muro_desenho as md
         from estructo.fundacoes.muros.central import calcular_muro
         from estructo_ui.janelas.muro import JanelaMuro
-        e, _pav, muro = self._fundacao_selecionada("muros")
+        e, pav, muro = self._fundacao_selecionada("muros")
         if muro is None:
             self.statusBar().showMessage("Selecione um muro de arrimo na planta para detalhar", 5000)
             return False
-        dados = self.dados_do_detalhamento_do_muro(muro)
+        dados = self.dados_do_detalhamento_do_muro(muro, pav)
         if dados is None:
             r = calcular_muro(self.projeto, e, muro)
             self._guardar_calculo_muro(muro, r)
             try:
-                dados = dmo.dados_do_muro(muro, r)
+                dados = dmo.dados_do_muro(muro, r, e, pav.id)
             except ValueError as erro:
                 self.statusBar().showMessage(f"{muro.nome}: {r.erro or erro}", 8000)
                 return False
@@ -6902,7 +6902,7 @@ class JanelaPrincipal(QMainWindow):
             self._calculos_muro = {}
         self._calculos_muro[muro.id] = (copy.deepcopy(muro), resultado)
 
-    def dados_do_detalhamento_do_muro(self, muro):
+    def dados_do_detalhamento_do_muro(self, muro, pav=None):
         """P.6c8d2: os dados do detalhamento do muro (`aplicacoes.do_modelo.dados_do_muro`) com o arranjo do último
         cálculo, se ele ainda vale; senão None (o P.6c5 abre o editor com eles). Vale quando o muro é o mesmo e o
         cálculo refeito agora, com o edifício e os critérios atuais (fck das fundações, CAA, empuxo, γ…), dá o mesmo
@@ -6915,7 +6915,8 @@ class JanelaPrincipal(QMainWindow):
             return None
         agora = calcular_muro(self.projeto, e, muro)
         try:
-            antes, depois = dados_do_muro(muro, guardado[1]), dados_do_muro(muro, agora)
+            pid = pav.id if pav is not None else None
+            antes, depois = dados_do_muro(muro, guardado[1], e, pid), dados_do_muro(muro, agora, e, pid)
         except ValueError:
             return None
         return antes if antes == depois else None

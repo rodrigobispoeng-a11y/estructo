@@ -180,20 +180,25 @@ def _terreno(f: sd._Folha, d: am.MuroDados) -> None:
     f.texto(N_TERRENO, "TERRENO", (-0.4 * ext + _largura(f, "TERRENO") / 2, hb + 1.0 * t))
 
 
-def _cotas(f: sd._Folha, d: am.MuroDados) -> None:
+def _cotas(f: sd._Folha, d: am.MuroDados, cobrimentos: bool = True) -> None:
     """Cotas da seção, em cm: à esquerda a base e a cortina encadeadas (−2,5 t), o cobrimento do solo (−5 t) e a altura
     total (−7,5 t); em cima a espessura do topo e o cobrimento da face livre; embaixo o dente, depois ponta, fuste e
-    talão e, mais fora, a largura da base; à direita a altura do dente."""
+    talão e, mais fora, a largura da base; à direita a altura do dente. `cobrimentos=False` (seção de forma, pedido de
+    16/11/2026): sem as cotas dos cobrimentos e com a altura da base na frente do talão, à direita."""
     m, t = d.muro, f.t
     H, hb, B, a, tb, tt = (float(v) for v in (m.altura, m.altura_base, m.largura_base, m.ponta, m.espessura_base,
                                               m.espessura_topo))
     esq = (-1.0, 0.0)
     f.cota((0.0, 0.0), (0.0, hb), esq, 2.5 * t, hb)
     f.cota((a, hb), (a, H), esq, a + 2.5 * t, H - hb)
-    f.cota((0.0, 0.0), (0.0, d.cobrimento_solo), esq, 5.0 * t, d.cobrimento_solo)
-    f.cota((a, 0.0), (a, H), esq, a + 7.5 * t, H)
+    if cobrimentos:
+        f.cota((0.0, 0.0), (0.0, d.cobrimento_solo), esq, 5.0 * t, d.cobrimento_solo)
+    f.cota((a, 0.0), (a, H), esq, a + (7.5 if cobrimentos else 5.0) * t, H)
     f.cota((a, H), (a + tt, H), (0.0, 1.0), 2.5 * t, tt)
-    f.cota((a, H), (a + d.cobrimento_livre, H), (0.0, 1.0), 5.0 * t, d.cobrimento_livre)
+    if cobrimentos:
+        f.cota((a, H), (a + d.cobrimento_livre, H), (0.0, 1.0), 5.0 * t, d.cobrimento_livre)
+    else:
+        f.cota((B, 0.0), (B, hb), (1.0, 0.0), 2.5 * t, hb)
     fundo = -float(m.dente_altura) if m.dente else 0.0
     baixo = (0.0, -1.0)
     if m.dente:
@@ -313,10 +318,35 @@ def _secao_forma(f: sd._Folha, d: am.MuroDados) -> None:
             tipo="Hachura", pontos=[tuple(p) for p in poligono], padrao_hachura="Sólida", cor=COR_CONCRETO,
             opacidade=0.55)))
     _terreno(f, d)
-    _cotas(f, d)
-    x_n = float(d.muro.largura_base) + RESERVA_TERRENO * f.t - 2.0 * f.t
-    for _nome, (y, texto) in niveis(d).items():
-        _nivel(f, x_n, y, texto)
+    _cotas(f, d, cobrimentos=False)
+    m, t = d.muro, f.t
+    H, hb, B, a, tb = (float(v) for v in (m.altura, m.altura_base, m.largura_base, m.ponta, m.espessura_base))
+    # marcas de nível (pedido de 16/11/2026): no aterro, por cima do talão, e no topo da base, no talão
+    for x, y in ((B + 4.0 * t, H), (a + tb + 0.6 * (B - a - tb), hb)):
+        _marca_nivel(f, x, y, texto_nivel(d, y))
+
+
+def texto_nivel(d: am.MuroDados, y: float) -> str:
+    """O texto da marca de nível no y da seção (m, do fundo da base): a cota absoluta do edifício em m, com sinal e duas
+    casas («+2,50»); sem a cota do edifício (muro avulso), a relativa ao topo da base em cm, como o MuroCalc."""
+    if d.cota_topo is None:
+        v = round((y - float(d.muro.altura_base)) * 100)
+        return "0" if v == 0 else (f"+{v}" if v > 0 else str(v))
+    v = float(d.cota_topo) - (float(d.muro.altura) - y)
+    return f"{v:+.2f}".replace(".", ",").replace("-0,00", "+0,00")
+
+
+def _marca_nivel(f: sd._Folha, x: float, y: float, texto: str) -> None:
+    """Triângulo com o vértice na superfície, o traço para a direita e a cota em cima do traço (no PDF também: são
+    linhas e texto, não o ponto da anotação «Nível»)."""
+    t = f.t
+    lado = 1.2 * t
+    f.prim(N_NIVEL, "Polilinha", [(x, y), (x - lado / 2, y + lado * 0.87), (x + lado / 2, y + lado * 0.87)],
+           fechada=True)
+    w = _largura(f, texto)
+    y_tr = y + lado * 0.87
+    f.prim(N_NIVEL, "Linha", [(x - lado / 2, y_tr), (x + lado / 2 + w + 1.0 * t, y_tr)])
+    f.texto(N_NIVEL, texto, (x + lado / 2 + 0.5 * t + w / 2, y_tr + 0.9 * t))
 
 
 def texto_corrido(p: am.PosicaoMuro, n: int | None = None) -> str:

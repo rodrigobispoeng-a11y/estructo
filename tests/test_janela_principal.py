@@ -69,9 +69,9 @@ def test_vista_principal_unica_identificada_em_construcao(janela):
 
 def test_comando_ainda_nao_implementado_avisa(janela, qtbot):
     # P.10 (13/11/2026): o botão em construção fica bloqueado; o registro (atalho, linha de comando) ainda avisa
-    assert not janela.ribbon.botoes["modelagem.editar_eixos"].isEnabled()
-    janela.registro.executar("modelagem.editar_eixos")    # Eixos ganhou ação na J.3i
-    assert janela.lista_comandos.item(0).text() == "Editar eixos: comando em construção"
+    assert not janela.ribbon.botoes["geotecnia.sondagem"].isEnabled()
+    janela.registro.executar("geotecnia.sondagem")        # Editar eixos ganhou ação na P.17e; Sondagem é a P.17f
+    assert janela.lista_comandos.item(0).text() == "Sondagem: comando em construção"
     assert "em construção" in janela.statusBar().currentMessage()
 
 

@@ -174,7 +174,7 @@ PREFIXO_DESENHO = {"Texto": "T", "Nível": "N", "Inclinação": "I", "Nota": "NT
 # P.16a: «Dados da fundação» e «Alterar fundação» abrem a janela do lançamento destes, preenchida
 FUNDACOES_EDITAVEIS = ("BlocoEstacas", "Sapata", "VigaAlavanca")
 # PLA-50: comandos que o botão direito ou o Enter repetem (os de lançamento e edição na planta)
-REPETIVEIS = frozenset({*OPCOES_DO_COMANDO, "lajes.bordo", "lajes.escada", "geotecnia.muro_arrimo", "modelagem.abertura", "vigas.apoios", "editar.mover", "editar.copiar",
+REPETIVEIS = frozenset({*OPCOES_DO_COMANDO, "lajes.bordo", "lajes.escada", "geotecnia.muro_arrimo", "modelagem.abertura", "lajes.furo_capa", "vigas.apoios", "editar.mover", "editar.copiar",
                         "editar.espelhar", "editar.rodar", "editar.escalar", "editar.estender", "desenho.linha", *(f"desenho.{c}" for c in FORMAS_DESENHO),
                         *(f"desenho.{c}" for c in ANOTACOES_DESENHO)})
 from estructo_ui.tema import CORES
@@ -1228,6 +1228,7 @@ class JanelaPrincipal(QMainWindow):
         return do_projeto(self.projeto) if self.projeto is not None else Referencial()
 
     def _referencial_na_planta(self, planta) -> None:
+        planta.referencias_visiveis = getattr(self, "referencias_visiveis", True)   # planta aberta depois do botão
         novo = (self.referencial(), hasattr(self, "botao_compartilhada") and self.botao_compartilhada.isChecked())
         if (getattr(planta, "referencial", None), getattr(planta, "coordenadas_compartilhadas", None)) == novo:
             return          # nada mudou: qualquer alteração das configurações chega aqui, até no meio de um rebuild
@@ -2591,15 +2592,17 @@ class JanelaPrincipal(QMainWindow):
                                      f"{escada.piso * 100:.1f} cm; ajuste no painel".replace(".", ","), 6000)
         return True
 
-    def iniciar_abertura(self) -> bool:
+    def iniciar_abertura(self, tipo: str = "Shaft") -> bool:
         """J.3: abertura (shaft, passagem) desenhada por cliques dentro de uma laje (Enter ou botão direito fecha o
-        polígono, U desfaz o vértice, Esc sai); fica hospedada na laje que contém o polígono."""
+        polígono, U desfaz o vértice, Esc sai); fica hospedada na laje que contém o polígono. `tipo`: "Shaft" ou, por
+        Lajes › Furo em capa, "Furo em laje" (não mexe nos enchimentos)."""
+        self._tipo_abertura = tipo
         planta = self._planta_de_trabalho()
         if planta is None:
             self.statusBar().showMessage("Abra o modelador na planta para desenhar a abertura", 4000)
             return False
         planta.iniciar_lancamento("Abertura")
-        self._ultimo_comando = "modelagem.abertura"
+        self._ultimo_comando = "modelagem.abertura" if tipo == "Shaft" else "lajes.furo_capa"
         self.statusBar().showMessage("Abertura: escolha a forma na barra da planta (retangular: dois cantos; circular: centro e "
                                      "raio; poligonal: clique os vértices e Enter fecha)", 6000)
         return True
@@ -2625,7 +2628,7 @@ class JanelaPrincipal(QMainWindow):
             return False
         abertura = el.Abertura(nome=proximo_titulo(padrao_do_tipo(self.projeto.padroes_titulo if self.projeto else [],
                                                                   "Abertura"), [a.nome for a in pav.aberturas]),
-                               laje_id=laje.id, contorno=contorno)
+                               laje_id=laje.id, contorno=contorno, tipo=getattr(self, "_tipo_abertura", "Shaft"))
         if not self._executar_dominio(criar(e, abertura, pav.id)):
             return False
         self.statusBar().showMessage(f"{abertura.nome} em {laje.nome}; desenhe a próxima (Esc encerra)", 4000)
@@ -3995,6 +3998,9 @@ class JanelaPrincipal(QMainWindow):
         from estructo.modelo import DesenhoPlanta
         from estructo.modelo import comandos as cm
         e, pav_id = planta.edificio, planta.pavimento_ativo
+        from estructo_ui import comandos_modelador as cmod
+        if tipo in cmod.TIPOS_PEDIDOS:                           # Ver e modelador (thread «Interface e funções»)
+            return self.comandos_modelador.pedido(planta, tipo, estilo, pontos)
         if tipo == "Detalhe":                                    # J.20: o detalhe típico escolhido na janela
             return self._inserir_detalhe(planta, tuple(pontos[0]))
         if tipo == "NivelLaje" and e is not None:                # marca de nível da laje (10/11/2026)
@@ -7067,7 +7073,7 @@ class JanelaPrincipal(QMainWindow):
         r.definir_acao("lajes.apagar_enchimentos", lambda: ench.apagar_todos(self))
         r.definir_acao("geotecnia.muro_arrimo", self.iniciar_muro)          # P.6c2
         r.definir_acao("geotecnia.verificar", self.calcular_muro_selecionado)   # P.6c8d1
-        r.definir_acao("modelagem.abertura", self.iniciar_abertura)
+        r.definir_acao("modelagem.abertura", lambda: self.iniciar_abertura())
         r.definir_acao("editar.copiar", self.copiar_selecao)
         r.definir_acao("editar.espelhar", self.espelhar_selecao)
         r.definir_acao("editar.rodar", self.rodar_selecao)                        # J.4
@@ -7152,6 +7158,10 @@ class JanelaPrincipal(QMainWindow):
         r.definir_acao("ferramentas.restaurar", lambda: self.restaurar_modelo())
         r.definir_acao("analise.processar", self.processar)
         r.definir_acao("modelo.processar_pavimento", lambda: self.processar(so_pavimento=True))
+        # thread «Interface e funções» (15/11/2026): os comandos do modelador e das vistas que estavam em construção
+        from estructo_ui.comandos_modelador import ComandosModelador
+        self.comandos_modelador = ComandosModelador(self)
+        self.comandos_modelador.registrar(r)
         r.funcionalidade_ligada = self.ribbon.disponivel
         r.funcionalidadeDesligada.connect(self.oferecer_funcionalidade)
         r.emConstrucao.connect(self._comando_em_construcao)
@@ -7707,9 +7717,13 @@ class JanelaPrincipal(QMainWindow):
         botao = self.ribbon.botoes.get("modelo.referencias_visiveis")
         if botao is not None:
             botao.setChecked(visiveis)
+        for planta in self._plantas() if hasattr(self, "abas_centrais") else ():
+            if getattr(planta, "referencias_visiveis", True) != visiveis:
+                planta.referencias_visiveis = visiveis
+                planta.redesenhar()
 
     def alternar_referencias(self) -> None:
-        """Liga ou desliga as referências externas na planta (o desenho delas entra no G02)."""
+        """Liga ou desliga as referências externas (Modelo › Referência externa) em todas as plantas abertas."""
         self._definir_referencias(not self.referencias_visiveis)
         self.statusBar().showMessage(
             "Referências externas " + ("visíveis" if self.referencias_visiveis else "ocultas"), 4000)

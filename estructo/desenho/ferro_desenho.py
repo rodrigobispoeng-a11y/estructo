@@ -41,6 +41,9 @@ class Ferro:
     # esse número não sai das `externas`. None = calculado pelo `barra.comprimento` (todos os outros ferros). A
     # conferência (`relacao_ferros.conferir`) avisa quando o eixo editado se afasta do declarado.
     comprimento_cm: int | None = None
+    # 16/11/2026 (detalhe do muro): espaçamento (m) escrito na chamada «C/s» quando o ferro não tem faixa desenhada (as
+    # barras repetem ao longo do trecho, perpendicular ao desenho); None = sem «C/» na chamada
+    espacamento_chamada: float | None = None
     # Q.9b: grupos de barras da faixa (a pele do bloco tem "2x3": dois U em cada uma das 3 camadas); multiplica a
     # faixa. A `quantidade` continua valendo só sem faixa
     grupos: int = 1
@@ -423,7 +426,8 @@ def texto_chamada(f: Ferro, convencao: str = "externas", formato: str = "") -> s
         s = f" C/{numero_familia(fx.espacamento * 100)}" if fx is not None else ""
         return f"{quantidade_total(f)} N{f.marca} ø {numero_familia(f.bitola)}{s} C={c:d}"
     qtd = f"{f.quantidade} " if f.faixa is None and f.quantidade > 1 else ""
-    return f"{qtd}N{f.marca} ø {texto_bitola(f.bitola)} C={c:d}"
+    s = (f" C/{texto_bitola(f.espacamento_chamada * 100)}" if f.faixa is None and f.espacamento_chamada else "")
+    return f"{qtd}N{f.marca} ø {texto_bitola(f.bitola)}{s} C={c:d}"
 
 
 def contorno_externo(f: Ferro) -> list:

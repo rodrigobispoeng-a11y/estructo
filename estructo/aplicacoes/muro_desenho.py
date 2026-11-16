@@ -115,7 +115,8 @@ def _ferro(d: am.MuroDados, grupo: list, pontos: list, **kw) -> Ferro:
     return Ferro(pontos=[tuple(q) for q in pontos], bitola=p.phi, aco=_aco(d), uso="estribo" if estribo else "longitudinal",
                  pino=_pino_mm(p), marca=int(p.N[1:]), quantidade=sum(q.quantidade for q in grupo),
                  tipo="estribo" if estribo else ("reto" if len(pontos) == 2 else "generico"),
-                 comprimento_cm=p.comprimento_cm, **kw)
+                 comprimento_cm=p.comprimento_cm,
+                 espacamento_chamada=None if kw.get("so_relacao") else float(p.espacamento), **kw)
 
 
 def _grupos(det: am.DetalheTrecho) -> list[list]:
@@ -434,10 +435,16 @@ def _secao_armacao(f: sd._Folha, d: am.MuroDados, det: am.DetalheTrecho) -> list
     # embaixo, no x da barra
     x_col = secao[0] - 3.0 * t
     y_lin = secao[1] - 3.0 * t
-    for g in _grupos(det):
+    # os largos (base) de cima para baixo na mesma ordem da seção: a barra de cima (y médio
+    # do perfil maior) primeiro (pedido de 16/11/2026)
+    def _ordem(ig):
+        i, g = ig
+        xs_, ys_ = zip(*g[0].perfil)
+        alto = (max(ys_) - min(ys_)) >= (max(xs_) - min(xs_))
+        return (0, i) if alto else (1, -sum(ys_) / len(ys_))   # os altos na ordem dos N, como antes
+    grupos = [g for _i, g in sorted(((i, g) for i, g in enumerate(_grupos(det)) if not g[0].corrida), key=_ordem)]
+    for g in grupos:
         p = g[0]
-        if p.corrida:
-            continue
         xs, ys = zip(*p.perfil)
         objs = _ficha(f, d, g)
         cx = f.caixa(objs)
@@ -460,7 +467,8 @@ def _corridos(f: sd._Folha, d: am.MuroDados, det: am.DetalheTrecho, x: float, y:
         p = g[0]
         if not p.corrida:
             continue
-        texto = f"{p.N} ø {am._bitola(p.phi)} C=CORR"
+        s = sd.texto_cm(p.espacamento).replace(".", ",")
+        texto = f"{p.N} ø {am._bitola(p.phi)} C/{s} C=CORR"
         w = max(_largura(f, texto) + 4.0 * t, 20.0 * t)
         f.prim(N_FERRO, "Linha", [(x, y), (x + w, y)])
         f.texto(N_COTA, texto, (x + w / 2, y + 1.0 * t))

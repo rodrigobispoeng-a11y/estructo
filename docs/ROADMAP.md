@@ -1038,6 +1038,8 @@ dos apps da família como referência de aceite. Só DXF até o ADR da bibliotec
     dividida (pedido de 16/11/2026, substitui o ciclo de 11/11/2026 com a elevação)
   - [x] P.17j Bug da janela que «anda» e da seleção lenta ao clicar num detalhe; cores de tela dos editores e da prévia
     pelas capturas de referência do escritório (fundo preto; `estructo/desenho/cores_tela.py`), pedido de 16/11/2026
+  - [x] P.17k Pedidos de 16/11/2026: a tabela de ferros, o resumo e as notas da sapata saem só na prancha (não na tela
+    do editor nem na prévia); muro de arrimo nas cores de tela da referência do escritório.
 - [ ] P.15 Fluxo lançar → processar → detalhar → editar → emitir no edifício-modelo (nova prioridade do Eng. Rodrigo de
   15/11/2026 19h07 UTC: funcionalidade do modelador, editor de armaduras e emissão com um detalhamento padrão de cada
   elemento)

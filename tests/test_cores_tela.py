@@ -34,3 +34,19 @@ def test_fundacoes_e_pilares_pelas_capturas():
     assert ct.aci_na_tela("pilar_lance", "Cotas e textos", "texto", "6 N1 ø 10 C=247") == ct.VERDE
     assert ct.aci_na_tela("pilar_lance", "Cotas e textos", "texto", "1:25") == ct.BRANCO
     assert ct.aci_na_tela("pilar_lance", "Indicação dos níveis e moldura", "texto", "Térreo") == ct.BRANCO
+
+
+def test_muro_de_arrimo_pela_referencia_de_16_11():
+    """Referência do muro (16/11/2026): sem hachura, ferro ciano dentro da forma, níveis amarelos, barras cortadas
+    vermelhas, escala branca e distribuição na cota verde."""
+    from estructo.desenho import cores_tela as ct
+    assert ct.aci_na_tela("muro", "Hachura do concreto", "hachura") == 0
+    assert ct.aci_na_tela("muro", "Barras na seção", "linha") == ct.CIANO
+    assert ct.aci_na_tela("muro", "Níveis", "nivel", "+220") == ct.AMARELO
+    assert ct.aci_na_tela("muro", "Barras cortadas", "linha") == ct.VERMELHO
+    assert ct.aci_na_tela("muro", "Forma", "linha") == ct.BRANCO
+    assert ct.aci_na_tela("muro", "Título", "texto", "MURO DE ARRIMO EM L-INT H=250") == ct.VERMELHO
+    assert ct.aci_na_tela("muro", "Título", "texto", "M1  L = 1600 cm (ESCALA 1:25)") == ct.BRANCO
+    assert ct.texto_da_cota_na_tela("17x12 N6 C/12") == ct.VERDE
+    assert ct.texto_da_cota_na_tela("250") == 0
+    assert ct.aci_na_tela("viga", "Estribos na seção", "linha") == ct.MAGENTA      # a viga não muda

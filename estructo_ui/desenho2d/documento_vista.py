@@ -16,6 +16,7 @@ from PySide6.QtGui import QColor, QPainterPath, QPen
 from PySide6.QtWidgets import QGraphicsPathItem, QGraphicsScene, QVBoxLayout
 
 from estructo.desenho import comandos_documento as cd
+from estructo.desenho.cores_tela import so_na_prancha
 from estructo.desenho import documento as dd
 from estructo.desenho import ferramentas_documento as fd
 from estructo.desenho.indice_espacial import IndiceEspacial
@@ -254,6 +255,16 @@ class VistaDocumento(VistaDesenho2D):
                 import dataclasses
                 anotacao = dataclasses.replace(anotacao, cor="")      # na tela vale a paleta (16/11/2026)
             _dono, partes = self.desenhar_anotacao(anotacao, QColor(caneta.color()))
+            if not self.modo_plotagem and not selecionado and getattr(anotacao, "tipo", "").startswith("Cota"):
+                from estructo.desenho.cores_tela import texto_da_cota_na_tela
+                from estructo.desenho.esquema_plotagem import cor_aci
+                aci_texto = texto_da_cota_na_tela(getattr(anotacao, "texto", "") or "")
+                if aci_texto:                    # a distribuição na cota («2x14 N1 C/15»): o texto verde
+                    verde = QColor(cor_aci(aci_texto, True))
+                    for parte in partes:
+                        if parte.data(7):        # o texto da cota (a cor do estilo fica na chave 7)
+                            parte.setBrush(verde)
+                            parte.setData(7, verde.name())
             item = partes[0]                     # a raiz; textos e símbolos são filhos dela
         item.setPen(caneta)
         item.setZValue((Z_SELECAO if selecionado else Z_OBJETO) + k * 1e-6)   # a ordem do documento
@@ -384,6 +395,13 @@ class VistaDocumento(VistaDesenho2D):
         if self.selecionados != antes:
             self.selecaoMudou.emit(list(self.selecionados))
 
+    def _so_na_prancha(self, o) -> bool:
+        """Tabelas e notas da sapata só saem na prancha (16/11/2026); a plotagem as mostra."""
+        if self.modo_plotagem:
+            return False
+        return so_na_prancha((self.doc.aplicacao or {}).get("tipo", ""), self._nome_do_nivel(o.nivel),
+                             o.tabela is not None)
+
     def redesenhar(self) -> None:
         """Refaz o desenho inteiro (abrir, escala, fôrmas). As edições refazem só os objetos tocados (`_atualizar`)."""
         for ident in list(self.itens):
@@ -393,7 +411,7 @@ class VistaDocumento(VistaDesenho2D):
         antes = list(self.selecionados)
         self.selecionados = [k for k in self.selecionados if self._livre(k, livres)]   # apagado, desfeito, travado
         for o in self.doc.objetos:
-            if o.nivel in visiveis:
+            if o.nivel in visiveis and not self._so_na_prancha(o):
                 self._desenhar_objeto(o, self._ordem[o.id], travados, livres)
         self._depois_de_desenhar(antes)
 
@@ -417,7 +435,7 @@ class VistaDocumento(VistaDesenho2D):
         for ident in ids:
             self._remover_item(ident)
             o = self._objetos.get(ident)
-            if o is not None and o.nivel in visiveis:
+            if o is not None and o.nivel in visiveis and not self._so_na_prancha(o):
                 self._desenhar_objeto(o, self._ordem[ident], travados, livres)
         self._depois_de_desenhar(antes)
 

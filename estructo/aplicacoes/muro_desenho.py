@@ -404,8 +404,33 @@ def _faixa_corrida(f: sd._Folha, d: am.MuroDados, p: am.PosicaoMuro, juntas: lis
         borda = (-float(m.dente_altura) if m.dente else 0.0) if embaixo else hb
         afast = abs(borda - y) + 2.5 * t
         p1, p2 = (min(xs), y), (max(xs), y)
-    f.cota(p1, p2, lado, afast, math.dist(p1, p2))
-    f.objetos[-1].anotacao.texto = texto_corrido(p, n_total)
+    _linha_de_faixa(f, p1, p2, lado, afast, texto_corrido(p, n_total))
+
+
+def _linha_de_faixa(f: sd._Folha, p1, p2, lado, afast: float, texto: str) -> None:
+    """A faixa de distribuição como a do pilar (modelo DET-PILARES, `ferro_desenho.FORMATO_TQS`; pedido de 16/11/2026):
+    a linha passando 1,8 mm das pontas, as linhas de chamada das pontas e dois círculos concêntricos (0,25 e 0,12 mm)
+    em cada ponta, no lugar do tick da cota; o texto em cima da linha, legível."""
+    from estructo.desenho.ferro_desenho import FAIXA_TQS_ALEM_MM, FAIXA_TQS_RAIOS_MM
+    t, mm = f.t, f.mm
+    if (p2[0] - p1[0], p2[1] - p1[1]) < (0.0, 0.0) or (abs(p2[0] - p1[0]) < 1e-9 and p2[1] < p1[1]):
+        p1, p2 = p2, p1
+    q1 = (p1[0] + lado[0] * afast, p1[1] + lado[1] * afast)
+    q2 = (p2[0] + lado[0] * afast, p2[1] + lado[1] * afast)
+    d = math.dist(q1, q2)
+    u = ((q2[0] - q1[0]) / d, (q2[1] - q1[1]) / d)
+    a = FAIXA_TQS_ALEM_MM * mm
+    f.prim(N_COTA, "Linha", [(q1[0] - u[0] * a, q1[1] - u[1] * a), (q2[0] + u[0] * a, q2[1] + u[1] * a)])
+    folga = 1.0 * mm
+    for p, q in ((p1, q1), (p2, q2)):
+        f.prim(N_COTA, "Linha", [(p[0] + lado[0] * folga, p[1] + lado[1] * folga),
+                                 (q[0] + lado[0] * a, q[1] + lado[1] * a)])
+        for r in FAIXA_TQS_RAIOS_MM:
+            f.prim(N_COTA, "Círculo", [q], raio=r * mm)
+    ang = math.atan2(u[1], u[0])
+    n = (-u[1], u[0])                                  # «em cima» da linha, no sentido de leitura
+    meio = ((q1[0] + q2[0]) / 2 + n[0] * 0.9 * t, (q1[1] + q2[1]) / 2 + n[1] * 0.9 * t)
+    f.texto(N_COTA, texto, meio, angulo=ang)
 
 
 def _secao_armacao(f: sd._Folha, d: am.MuroDados, det: am.DetalheTrecho) -> list:
@@ -581,10 +606,12 @@ def _montar(d: am.MuroDados, det: am.DetalheTrecho, trecho: int, escala_pedida, 
     y1 = f.caixa()[3]
     esquerda = bloco[0]
     y1 += 2.0 * t                                    # acima do texto das cotas de cima (Romans)
-    f.texto(N_TITULO, f"{det.nome}  L = {sd.texto_cm(det.comprimento)} cm (ESCALA 1:{escala})", (esquerda, y1 + 1.5 * t),
+    # a escala embaixo do título do trecho (pedido de 16/11/2026)
+    f.texto(N_TITULO, f"(ESCALA 1:{escala})", (esquerda, y1 + 1.5 * t), alinhar="esquerda")
+    f.texto(N_TITULO, f"{det.nome}  L = {sd.texto_cm(det.comprimento)} cm", (esquerda, y1 + 3.3 * t),
             alinhar="esquerda")
     f.texto(N_TITULO, f"MURO DE ARRIMO EM {d.muro.tipologia} H={sd.texto_cm(float(d.muro.altura))}",
-            (esquerda, y1 + 3.3 * t), altura_mm=TITULO_MM, alinhar="esquerda")
+            (esquerda, y1 + 5.1 * t), altura_mm=TITULO_MM, alinhar="esquerda")
     doc.aplicacao = {"tipo": "muro", "dados": am.para_dict(d), "trecho": trecho, "escala": escala_pedida,
                      "perdas": perdas, "formato": "", "objetos": [o.id for o in doc.objetos]}
     return doc

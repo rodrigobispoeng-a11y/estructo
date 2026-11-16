@@ -23,6 +23,7 @@ from __future__ import annotations
 
 VERMELHO, AMARELO, VERDE, CIANO, AZUL, MAGENTA, BRANCO = 1, 2, 3, 4, 5, 6, 7
 CINZA_HACHURA = 251          # #505050: a hachura sólida da seção da viga
+CINZA_SOLO = 8               # #808080: a hachura de solo do aterro do muro, como no DXF
 MARROM_HACHURA = 28          # #260A00: a hachura do pilar (pilar e fundação)
 LARANJA = 30                 # o contorno do pilar na planta da fundação
 FUNDO = "#000000"
@@ -38,6 +39,8 @@ def aci_na_tela(tipo_aplicacao: str, nome_nivel: str, objeto: str, texto: str = 
     n = (nome_nivel or "").strip().lower()
     tipo = (tipo_aplicacao or "").lower()
     if objeto == "hachura":
+        if tipo == "muro" and _tem(n, "terreno", "aterro"):
+            return CINZA_SOLO                           # a hachura de solo do aterro (16/11/2026)
         if _tem(n, "lastro", "magro", "terreno", "aterro"):
             return VERMELHO
         if tipo == "muro":
@@ -58,6 +61,8 @@ def aci_na_tela(tipo_aplicacao: str, nome_nivel: str, objeto: str, texto: str = 
     if _tem(n, "cortad", "círculos das barras", "circulos das barras"):
         return BRANCO if tipo == "viga" else VERMELHO
     if objeto == "texto":
+        if tipo == "muro" and "C/" in texto.upper() and "C=CORR" in texto.upper():
+            return VERDE                                # a faixa do corrido do muro, como a distribuição na cota
         if _tem(n, "textos de armação", "textos de armacao", "rótulos", "rotulos"):
             return AMARELO
         if _tem(n, "indicações", "indicacoes", "notas"):
@@ -68,7 +73,8 @@ def aci_na_tela(tipo_aplicacao: str, nome_nivel: str, objeto: str, texto: str = 
             # texto solto no nível das cotas: os comprimentos e a chamada da barra desenhada à parte (amarelos na
             # sapata S2 e no bloco B10); no pilar, as chamadas na elevação e na seção ficam verdes (P4 Lance 1);
             # texto sem número («PREVER ARRANQUES») é indicação, verde
-            distribuicao = "C/" in texto.upper() and "C=" not in texto.upper()     # «8 N2 C/12» na cota: verde
+            # «8 N2 C/12» na cota e a faixa do corrido do muro («17 N6 ø 6,3 C/12,5 C=CORR»): verdes
+            distribuicao = "C/" in texto.upper() and ("C=" not in texto.upper() or "C=CORR" in texto.upper())
             if tipo not in ("pilar", "pilar_lance") and any(ch.isdigit() for ch in texto) and not distribuicao:
                 return AMARELO
             return VERDE

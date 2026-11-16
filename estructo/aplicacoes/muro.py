@@ -768,6 +768,10 @@ def _distribuicao(ctx: _Ctx, L: float, posicoes: list) -> None:
         x0 = max(x0, ctx.cs + fi / 2 + r_i + FOLGA_CORDA, ctx.cs + fi + fs / 2 + r_s + FOLGA_CORDA)
     nb = int(math.floor((B - 2 * x0) / s + 1e-9)) + 1
     xs = [x0 + k * s for k in range(max(nb, 0))]
+    if not ctx.compat and xs and (B - x0) - xs[-1] > 1e-3:
+        # regra do Eng. Rodrigo (16/11/2026): sempre um ferro de amarração na quina; se o espaçamento não termina na
+        # quina, entra uma linha a mais (nas duas faces: dois ferros extras, a mesma bitola) junto à dobra do U
+        xs.append(B - x0)
     yb, yt = ctx.cs + fi + fd / 2, hb - ctx.cs - fs - fd / 2
     _linhas(ctx, "dist_base_inferior", "Distribuição da base, face inferior", "inferior", [(x, yb) for x in xs], L,
             ctx.cs, boa_aderencia(0.0, yb, hb), posicoes)

@@ -737,6 +737,15 @@ class _CorpoVista(QWidget):
             self.duploClique.emit()
 
 
+class _FiguraVista(QLabel):
+    """Figura (miniatura ou prévia do detalhe) que não impõe o próprio tamanho como mínimo. Bug de 16/11/2026: a prévia
+    nasce do tamanho livre do corpo; como mínimo, ela empurrava a janela alguns pixels, o resizeEvent redesenhava a
+    prévia maior e a janela «andava» para a direita sem parar, com a seleção lenta (um desenho a cada 120 ms)."""
+
+    def minimumSizeHint(self) -> QSize:  # noqa: N802 (nome do Qt)
+        return QSize(16, 16)
+
+
 class VistaPrincipal(QWidget):
     """Vista única da tela inicial: mostra o alvo escolhido; duplo clique ou botão abrem o editor."""
     abrirEditor = Signal(object)    # Alvo
@@ -782,7 +791,7 @@ class VistaPrincipal(QWidget):
         self.corpo.duploClique.connect(self._abrir)
         caixa = QVBoxLayout(self.corpo)
         caixa.addStretch(1)
-        self.figura = QLabel()
+        self.figura = _FiguraVista()
         self.figura.setObjectName("figuraVista")
         self.figura.setAlignment(Qt.AlignmentFlag.AlignCenter)
         caixa.addWidget(self.figura, 0, Qt.AlignmentFlag.AlignCenter)

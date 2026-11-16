@@ -607,6 +607,9 @@ def test_medicao_3d_captura_j21(vista, monkeypatch):
     from PySide6.QtCore import Qt
     from PySide6.QtWidgets import QApplication
     vista.carregar(_edificio())
+    # sem Shift na primeira parte: o estado do teclado do Qt é o do último evento de entrada, e um teste anterior no
+    # mesmo processo que mandou uma tecla com Shift o deixava «apertado» (falha que dependia da ordem dos testes)
+    monkeypatch.setattr(QApplication, "keyboardModifiers", staticmethod(lambda: Qt.KeyboardModifier.NoModifier))
     faces = {}
     monkeypatch.setattr(vista.renderer, "ponto_na_superficie", lambda x, y: faces.get((x, y)))
     monkeypatch.setattr(vista.renderer, "ponto_na_tela", lambda p: (100 * p[0], 100 * p[1]))

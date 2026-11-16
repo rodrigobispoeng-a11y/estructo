@@ -16,6 +16,7 @@ from PySide6.QtGui import QColor, QPainterPath, QPen
 from PySide6.QtWidgets import QGraphicsPathItem, QGraphicsScene, QVBoxLayout
 
 from estructo.desenho import comandos_documento as cd
+from estructo.desenho.cores_tela import so_na_prancha
 from estructo.desenho import documento as dd
 from estructo.desenho import ferramentas_documento as fd
 from estructo.desenho.indice_espacial import IndiceEspacial
@@ -138,6 +139,34 @@ class VistaDocumento(VistaDesenho2D):
     selecaoMudou = Signal(list)
     comandoRecusado = Signal(str)
     pedidoMudou = Signal(str)            # P.2a: a dica da barra de comando ("" = Selecionar)
+    # pedido de 16/11/2026: na tela dos editores de desenho, o esquema do CAD (fundo preto e as cores ACI dos níveis,
+    # sem inverter); as fôrmas (Ctrl+P), o PDF e a folha seguem como estão
+    fundo_escuro = True
+
+    criterios = None                     # CriteriosPranchas do projeto (None: os do programa)
+
+    def fundo_pintado(self) -> QColor:
+        from estructo_ui.folha.desenho_vista import FUNDO_CAD
+        return QColor("#FFFFFF" if self.modo_plotagem else FUNDO_CAD)
+
+    def _nome_do_nivel(self, numero: int) -> str:
+        return next((n.nome for n in self.doc.niveis if n.numero == numero), "")
+
+    def _aci_na_tela(self, o) -> int:
+        """Pedido de 16/11/2026: a cor da tela pelo tipo do detalhe, o nível e o tipo do objeto (`cores_tela`)."""
+        from estructo.desenho.cores_tela import aci_na_tela
+        nome = self._nome_do_nivel(o.nivel)
+        tipo = (self.doc.aplicacao or {}).get("tipo", "")
+        if o.ferro is not None:
+            return aci_na_tela(tipo, nome, "ferro")
+        if o.tabela is not None:
+            return aci_na_tela(tipo, nome, "tabela")
+        if o.anotacao is not None:
+            t = getattr(o.anotacao, "tipo", "")
+            objeto = "hachura" if t == "Hachura" else "cota" if t.startswith("Cota") else \
+                "nivel" if t == "Nível" else "texto"
+            return aci_na_tela(tipo, nome, objeto, getattr(o.anotacao, "texto", "") or "")
+        return aci_na_tela(tipo, nome, "linha")
 
     def __init__(self, doc: dd.DocumentoDesenho | None = None, parent=None) -> None:
         super().__init__(parent)
@@ -203,8 +232,16 @@ class VistaDocumento(VistaDesenho2D):
             caneta = self.caneta_do_nivel(o.nivel, QColor(COR_SELECAO), 2.0)
         elif o.nivel in travados and not self.modo_plotagem:
             caneta = self.caneta_do_nivel(o.nivel, QColor(COR_TRAVADO))
-        else:
+        elif self.modo_plotagem:
             caneta = self.caneta_do_nivel(o.nivel)
+        else:                                    # pedido de 16/11/2026: as cores de tela das referências
+            from estructo.desenho.esquema_plotagem import cor_aci
+            aci = self._aci_na_tela(o)
+            caneta = self.caneta_do_nivel(o.nivel, QColor(cor_aci(aci, True)) if aci else QColor(0, 0, 0, 0))
+            from estructo.desenho.cores_tela import pontilhado_na_tela
+            if o.primitiva is not None and pontilhado_na_tela((self.doc.aplicacao or {}).get("tipo", ""),
+                                                              self._nome_do_nivel(o.nivel), "linha"):
+                caneta.setStyle(Qt.PenStyle.DotLine)
         if o.tabela is not None:
             item = self._item_da_tabela(o.tabela, QColor(caneta.color()))
         elif o.ferro is not None:
@@ -213,7 +250,21 @@ class VistaDocumento(VistaDesenho2D):
             item = QGraphicsPathItem(caminho_da_primitiva(o.primitiva))
             self.cena.addItem(item)
         else:                                    # P.1e1: o mesmo desenho das anotações da planta (núcleo)
-            _dono, partes = self.desenhar_anotacao(o.anotacao, QColor(caneta.color()))
+            anotacao = o.anotacao
+            if not self.modo_plotagem and not selecionado and getattr(anotacao, "cor", ""):
+                import dataclasses
+                anotacao = dataclasses.replace(anotacao, cor="")      # na tela vale a paleta (16/11/2026)
+            _dono, partes = self.desenhar_anotacao(anotacao, QColor(caneta.color()))
+            if not self.modo_plotagem and not selecionado and getattr(anotacao, "tipo", "").startswith("Cota"):
+                from estructo.desenho.cores_tela import texto_da_cota_na_tela
+                from estructo.desenho.esquema_plotagem import cor_aci
+                aci_texto = texto_da_cota_na_tela(getattr(anotacao, "texto", "") or "")
+                if aci_texto:                    # a distribuição na cota («2x14 N1 C/15»): o texto verde
+                    verde = QColor(cor_aci(aci_texto, True))
+                    for parte in partes:
+                        if parte.data(7):        # o texto da cota (a cor do estilo fica na chave 7)
+                            parte.setBrush(verde)
+                            parte.setData(7, verde.name())
             item = partes[0]                     # a raiz; textos e símbolos são filhos dela
         item.setPen(caneta)
         item.setZValue((Z_SELECAO if selecionado else Z_OBJETO) + k * 1e-6)   # a ordem do documento
@@ -266,19 +317,24 @@ class VistaDocumento(VistaDesenho2D):
         caminho = QPainterPath()
         # na impressão (fôrmas), só a barra sai na cor do nível; a faixa e os textos saem na pena das cotas (pedido do
         # Eng. Rodrigo, 12/11/2026: barra azul, linha de distribuição e textos em preto, como na S8 de referência)
-        separar = self.modo_plotagem
-        for p in (*rep.eixo, *(() if separar else rep.faixa)):
+        separar = True
+        for p in rep.eixo:
             caminho_da_primitiva(p, caminho)
         item = QGraphicsPathItem(caminho)
         self.cena.addItem(item)
         if separar:
-            caneta = self.caneta_do_nivel(NIVEL_COTA_FERRO)
+            if self.modo_plotagem:
+                caneta = self.caneta_do_nivel(NIVEL_COTA_FERRO)
+            else:                                # tela (16/11/2026): faixa verde e textos dos ferros amarelos
+                from estructo.desenho.cores_tela import AMARELO, VERDE
+                from estructo.desenho.esquema_plotagem import cor_aci
+                caneta = self.caneta_do_nivel(NIVEL_COTA_FERRO, QColor(cor_aci(VERDE, True)))
             faixa = QPainterPath()
             for p in rep.faixa:
                 caminho_da_primitiva(p, faixa)
             filho = QGraphicsPathItem(faixa, item)
             filho.setPen(caneta)
-            cor = QColor(caneta.color())
+            cor = QColor(caneta.color()) if self.modo_plotagem else QColor(cor_aci(AMARELO, True))
         self._textos_centrados(rep.textos, item, cor)
         return item
 
@@ -339,6 +395,13 @@ class VistaDocumento(VistaDesenho2D):
         if self.selecionados != antes:
             self.selecaoMudou.emit(list(self.selecionados))
 
+    def _so_na_prancha(self, o) -> bool:
+        """Tabelas e notas dos detalhes só saem na prancha (16/11/2026); a plotagem as mostra."""
+        if self.modo_plotagem:
+            return False
+        return so_na_prancha((self.doc.aplicacao or {}).get("tipo", ""), self._nome_do_nivel(o.nivel),
+                             o.tabela is not None)
+
     def redesenhar(self) -> None:
         """Refaz o desenho inteiro (abrir, escala, fôrmas). As edições refazem só os objetos tocados (`_atualizar`)."""
         for ident in list(self.itens):
@@ -348,7 +411,7 @@ class VistaDocumento(VistaDesenho2D):
         antes = list(self.selecionados)
         self.selecionados = [k for k in self.selecionados if self._livre(k, livres)]   # apagado, desfeito, travado
         for o in self.doc.objetos:
-            if o.nivel in visiveis:
+            if o.nivel in visiveis and not self._so_na_prancha(o):
                 self._desenhar_objeto(o, self._ordem[o.id], travados, livres)
         self._depois_de_desenhar(antes)
 
@@ -372,7 +435,7 @@ class VistaDocumento(VistaDesenho2D):
         for ident in ids:
             self._remover_item(ident)
             o = self._objetos.get(ident)
-            if o is not None and o.nivel in visiveis:
+            if o is not None and o.nivel in visiveis and not self._so_na_prancha(o):
                 self._desenhar_objeto(o, self._ordem[ident], travados, livres)
         self._depois_de_desenhar(antes)
 

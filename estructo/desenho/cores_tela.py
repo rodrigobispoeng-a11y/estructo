@@ -1,0 +1,120 @@
+"""Cores da TELA dos editores de desenho e da prévia do detalhe (pedido do Eng. Rodrigo de 16/11/2026, com três
+capturas de referência do escritório: viga V202, sapata S2 e pilar P3). Só a visualização: o DXF e o PDF da folha
+seguem as camadas e as penas dos critérios.
+
+Fundo preto e índices ACI:
+- título do detalhe: vermelho (a linha da escala sob ele, branca); escala, títulos dos cortes, níveis e textos gerais: branco;
+- linhas do gabarito (forma, contornos, estacas, lastro, marcas de corte): branco; eixos: azul;
+- cotas e a faixa de distribuição dos estribos: verde; os comprimentos e a chamada da barra desenhada à parte
+  (texto solto no nível das cotas): amarelo, menos no pilar; indicações e notas («PREVER ARRANQUES»): verde;
+- ferro: ciano; ferro dentro do gabarito (estribos e grampos): magenta; textos dos ferros: amarelo;
+- seção transversal: contorno branco, hachura sólida cinza e ferro em corte branco (viga); no pilar e na fundação,
+  como nas capturas deles (P3 e P4 Lance 1): contorno branco (pontilhado no pilar), hachura marrom-escura e barras em corte vermelhas;
+  no pilar, as chamadas das barras longitudinais e dos estribos na elevação («28 N1 ø 20 C=210») em verde;
+- lastro (linhas e hachura) e hachura do terreno: vermelhos (sapata S2);
+- fundações: o pilar com o contorno laranja; no bloco (B10) sem hachura, na sapata (S2) com a hachura marrom;
+- muro de arrimo (referência de 16/11/2026): forma, cortina, bloco corrido e estacas brancos, sem hachura; barras
+  cortadas vermelhas; ferro ciano, inclusive o de dentro da forma; textos dos ferros amarelos; a distribuição na cota
+  e as chamadas verdes; marcas de nível amarelas.
+
+A regra vai pelo nome do nível do documento (os detalhes do Estructo dão nomes estáveis) e pelo tipo do objeto.
+"""
+from __future__ import annotations
+
+VERMELHO, AMARELO, VERDE, CIANO, AZUL, MAGENTA, BRANCO = 1, 2, 3, 4, 5, 6, 7
+CINZA_HACHURA = 251          # #505050: a hachura sólida da seção da viga
+MARROM_HACHURA = 28          # #260A00: a hachura do pilar (pilar e fundação)
+LARANJA = 30                 # o contorno do pilar na planta da fundação
+FUNDO = "#000000"
+
+def _tem(nome: str, *chaves: str) -> bool:
+    return any(k in nome for k in chaves)
+
+
+def aci_na_tela(tipo_aplicacao: str, nome_nivel: str, objeto: str, texto: str = "") -> int:
+    """Índice ACI do objeto na tela (0: não pinta, a hachura do pilar no bloco). `objeto`: "linha" (primitiva),
+    "texto", "cota", "nivel" (anotação de nível), "hachura", "tabela" ou "ferro" (o traço da barra; a faixa e os
+    textos do ferro: `cores_do_ferro`)."""
+    n = (nome_nivel or "").strip().lower()
+    tipo = (tipo_aplicacao or "").lower()
+    if objeto == "hachura":
+        if _tem(n, "lastro", "magro", "terreno", "aterro"):
+            return VERMELHO
+        if tipo == "muro":
+            return 0                                    # o muro sem hachura no concreto (referência do muro)
+        if _tem(n, "pilar"):
+            return 0 if tipo == "bloco" else MARROM_HACHURA        # 0: sem hachura (bloco)
+        return CINZA_HACHURA
+    if n in ("título", "titulo"):
+        return BRANCO if "ESCALA" in texto.upper() else VERMELHO     # a escala sob o título é branca
+    if objeto == "nivel" and tipo == "muro":
+        return AMARELO                                  # as marcas «+200» e «0» do muro
+    if objeto == "cota" or objeto == "nivel" and _tem(n, "cota"):
+        return VERDE
+    if objeto == "ferro":
+        return MAGENTA if _tem(n, "estribo", "grampo") else CIANO
+    if objeto == "tabela":
+        return BRANCO
+    if _tem(n, "cortad", "círculos das barras", "circulos das barras"):
+        return BRANCO if tipo == "viga" else VERMELHO
+    if objeto == "texto":
+        if _tem(n, "textos de armação", "textos de armacao", "rótulos", "rotulos"):
+            return AMARELO
+        if _tem(n, "indicações", "indicacoes", "notas"):
+            return VERDE
+        if _tem(n, "cota", "distribui"):
+            if texto.strip().startswith("1:"):
+                return BRANCO                           # a escala da vista («1:25»)
+            # texto solto no nível das cotas: os comprimentos e a chamada da barra desenhada à parte (amarelos na
+            # sapata S2 e no bloco B10); no pilar, as chamadas na elevação e na seção ficam verdes (P4 Lance 1);
+            # texto sem número («PREVER ARRANQUES») é indicação, verde
+            distribuicao = "C/" in texto.upper() and "C=" not in texto.upper()     # «8 N2 C/12» na cota: verde
+            if tipo not in ("pilar", "pilar_lance") and any(ch.isdigit() for ch in texto) and not distribuicao:
+                return AMARELO
+            return VERDE
+        return BRANCO
+    # linhas e polilinhas
+    if _tem(n, "lastro", "magro"):
+        return VERMELHO                                 # o lastro sob a sapata (S2)
+    if _tem(n, "cota", "distribui"):
+        return VERDE
+    if _tem(n, "estribo", "grampo") or _tem(n, "na seção", "na secao") and tipo != "muro":
+        return MAGENTA                                  # no muro, a barra dentro da forma fica ciano
+    if _tem(n, "eixo") and not _tem(n, "estaca"):
+        return AZUL
+    if _tem(n, "arranque"):
+        return BRANCO
+    if _tem(n, "armadura", "ferro", "barra"):
+        return CIANO
+    if _tem(n, "pilar") and tipo not in ("pilar", "pilar_lance"):
+        return LARANJA                                  # o pilar na planta da fundação (B10 e S2)
+    return BRANCO
+
+
+def texto_da_cota_na_tela(texto: str) -> int:
+    """Cor do texto de uma cota na tela: 0 deixa a do estilo (a dimensão é branca); a distribuição na cota
+    («2x14 N1 C/15» do muro, «8 N2 C/12» da viga) sai verde como a linha dela."""
+    t = (texto or "").upper()
+    return VERDE if "N" in t and "C/" in t and "C=" not in t else 0
+
+
+def cores_do_ferro(tipo_aplicacao: str, nome_nivel: str) -> tuple[int, int, int]:
+    """(barra, faixa de distribuição, textos) do objeto ferro: ciano ou magenta, verde e amarelo."""
+    return aci_na_tela(tipo_aplicacao, nome_nivel, "ferro"), VERDE, AMARELO
+
+
+def pontilhado_na_tela(tipo_aplicacao: str, nome_nivel: str, objeto: str) -> bool:
+    """O contorno da seção do pilar no detalhe do pilar sai pontilhado (P4 Lance 1, 16/11/2026)."""
+    return (tipo_aplicacao or "").lower() in ("pilar", "pilar_lance") and objeto == "linha" and \
+        "pilar" in (nome_nivel or "").lower()
+
+
+def so_na_prancha(tipo_aplicacao: str, nome_nivel: str, e_tabela: bool) -> bool:
+    """Objetos que a tela dos editores e a prévia não mostram, porque só saem na emissão da prancha: a tabela de
+    ferros, o resumo e as notas ao lado do detalhe (pedido do Eng. Rodrigo de 16/11/2026, captura da S3, estendido
+    no mesmo dia a todos os detalhes). Continuam no documento: a prancha usa as tabelas com «Relação por elemento»
+    e as notas com «Notas de cada detalhe» (`folha.na_folha`). Vale para o detalhe de um elemento (com aplicação);
+    no desenho livre, a tabela que o usuário insere pelo botão do editor continua na tela."""
+    if not (tipo_aplicacao or "").strip():
+        return False
+    return e_tabela or (nome_nivel or "").strip().lower().startswith("nota")

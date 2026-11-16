@@ -40,6 +40,7 @@ from estructo.modelo import muros as mu
 from estructo.modelo.elementos import DesenhoPlanta
 
 N_HACHURA, N_TERRENO, N_NIVEL = 230, 228, 229
+COR_SOLO = "#808080"                        # a hachura de solo do aterro no DXF: cinza médio (16/11/2026)
 NIVEIS = ((N_FORMA, "Forma"), (N_BARRA, "Barras na seção"), (N_FERRO, "Ferros"), (N_COTA, "Cotas e rótulos"),
           (N_TITULO, "Título"), (N_TABELA, "Tabela de ferros"), (N_NOTAS, "Notas"), (N_SECAO, "Forma no corte"),
           (N_BARRA_CORTE, "Barras cortadas"), (N_HACHURA, "Hachura do concreto"), (N_TERRENO, "Terreno e aterro"),
@@ -329,14 +330,17 @@ def _secao_forma(f: sd._Folha, d: am.MuroDados) -> None:
 
 
 def _hachura_aterro(f: sd._Folha, d: am.MuroDados) -> None:
-    """Hachura de solo (EARTH a 45°, «Solo») no aterro (pedido de 16/11/2026): da face do aterro do fuste até a ponta
-    do talão, entre a linha do aterro e o topo da base."""
+    """Hachura de solo (EARTH a 45°, «Solo») no aterro (pedidos de 16/11/2026): uma faixa em C de largura `w` junto à
+    face do aterro do fuste, sob a linha do aterro e sobre o talão, aberta para o lado do aterro; cinza médio no DXF
+    (`COR_SOLO`), cinza claro no PDF (`saida_folha.COR_SOLO_PDF`)."""
     m, t = d.muro, f.t
     H, hb, B, a, tb, tt = (float(v) for v in (m.altura, m.altura_base, m.largura_base, m.ponta, m.espessura_base,
                                               m.espessura_topo))
-    contorno = [(a + tb, hb), (B, hb), (B, H), (a + tt, H)]
+    w = 0.3 * min(B - a - tb, H - hb)
+    xi = a + max(tb, tt) + w
+    contorno = [(a + tb, hb), (B, hb), (B, hb + w), (xi, hb + w), (xi, H - w), (B, H - w), (B, H), (a + tt, H)]
     f.objetos.append(dd.ObjetoDesenho(nivel=N_TERRENO, anotacao=DesenhoPlanta(
-        tipo="Hachura", pontos=contorno, padrao_hachura="Solo")))
+        tipo="Hachura", pontos=contorno, padrao_hachura="Solo", cor=COR_SOLO)))
 
 
 def texto_nivel(d: am.MuroDados, y: float) -> str:

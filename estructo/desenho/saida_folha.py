@@ -41,6 +41,16 @@ def _e_nivel_de_ferro(nome: str) -> bool:
     return ("ferro" in n or "barra" in n or "armadura" in n) and "tabela" not in n
 
 
+# 16/11/2026 (Eng. Rodrigo, aterro do muro): a hachura de solo (EARTH com cor própria RGB, cinza médio no DXF) sai
+# cinza claro no PDF
+COR_SOLO_PDF = "#BFBFBF"
+
+
+def _e_hachura_de_solo(entity) -> bool:
+    return (entity.dxftype() == "HATCH" and entity.dxf.hasattr("true_color") and not entity.dxf.get("solid_fill", 0)
+            and (entity.dxf.get("pattern_name", "") or "").upper() == "EARTH")
+
+
 def _e_nivel_de_pilar(nome: str) -> bool:
     """O pilar dos detalhes de fundação e, com a mesma hachura no PDF, o concreto da seção do muro de arrimo (pedido do
     Eng. Rodrigo de 16/11/2026: «a mesma hachura da seção dos pilares em sapatas»)."""
@@ -113,6 +123,8 @@ def _no_padrao_do_escritorio(origem, doc, c, tabelas=None) -> None:
         elif texto and cat in ("ferro", "arranques", "barras_cortadas"):
             cat = "textos"                              # as chamadas das barras ficam em TEXTARM, como na referência
         e.dxf.layer = mapa[cat][0]
+        if _e_hachura_de_solo(e):
+            continue                                    # a hachura de solo fica cinza médio (16/11/2026)
         e.dxf.color = 256
         if e.dxf.hasattr("true_color"):
             e.dxf.discard("true_color")
@@ -491,6 +503,8 @@ class _FundoReportLab(BackendInterface):
         self._colorida = camada == self.camada_ferro or colorida(entity, self.camada_ferro) or (
             self.cinzas and entity.dxftype() == "HATCH" and _e_cinza(properties.color))
         self._cor_propria = self.cor_pilar if (not self.cinzas and cor_da_hachura(entity) is not None) else None
+        if _e_hachura_de_solo(entity):
+            self._cor_propria = COR_SOLO_PDF
         if entity.dxftype() == "SOLID" and camada == self.camada_faixa.upper():
             self._cor_propria = self.cor_faixa                  # a faixa «PROJETO ESTRUTURAL» (P.7m5)
 

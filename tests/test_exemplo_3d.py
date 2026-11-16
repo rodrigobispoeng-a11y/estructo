@@ -66,7 +66,7 @@ def test_exemplo_completo_traz_as_pranchas_de_fundacoes(tmp_path):
     pil = [f"{p} Lances {t}" for p in ("P10=P11", "P6=P7") for t in ("1 - 6", "7 - 9")] + [
         f"{p} Lances {t}" for p in ("P1=P4=P9", "P2", "P3=P5", "P8", "P12") for t in ("1 - 6", "7 - 8")]
     assert sorted(d.nome for d in e.documentos) == sorted(["B1", "B2", "B3", "E1", "Estacas Ø40", "S3", "S4", "S5", "S6", "S7", "S8",
-                                                           "VA1"] + pil)
+                                                           "VA1", "M1"] + pil)
     folhas = [f for f in e.folhas if f.conteudo == "Armação de fundações"]
     assert folhas and all(f.status == em.AGUARDANDO for f in folhas)
     nas_folhas = {v.documento_id for v in e.vistas_folha}
@@ -90,6 +90,9 @@ def test_exemplo_completo_traz_as_pranchas_de_fundacoes(tmp_path):
     assert [(f.pavimento_id, f.titulo, f.status) for f in pilares] == [
         ("", "Det. armadura pilares", em.AGUARDANDO), ("", "Det. armadura pilares 2", em.AGUARDANDO),
         ("", "Det. armadura pilares 3", em.AGUARDANDO)]
+    # 16/11/2026: o muro M1 pelo MuroCalc (φ' do solo de fundação no exemplo), na folha «Det. armadura dos muros»
+    muros = [f for f in e.folhas if f.titulo == "Det. armadura dos muros"]
+    assert [(pavs[f.pavimento_id], f.status) for f in muros] == [("Fundação", em.AGUARDANDO)]
 
 
 def test_exemplo_completo_processa_sem_bloqueio():

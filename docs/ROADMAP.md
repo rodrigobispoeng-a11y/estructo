@@ -1744,6 +1744,53 @@ Hipóteses herdadas do app na D-285.
 - [ ] W.10 Calculadora de viga protendida (D-289): seção e esforços na seção, sem geometria de apoios, ligada ao
   botão `calculadora.viga_protendida` do menu Calculadora (P.12c)
 
+## Fase T — Importação de edifício detalhado do TQS (PLANEJAMENTO 13.8, gate G11T, D-10, pedido de 16/11/2026)
+Começa só depois da Fase P (editor de armaduras 2D e ferro inteligente), do detalhamento padrão de cada tipo de elemento
+e do fluxo de emissão (G11A). Sem análise nem dimensionamento: as armaduras chegam verificadas do TQS e o Estructo
+remonta as fôrmas, detalha as fôrmas e emite. Fontes só LDF e DXF (CLAUDE.md). Edifícios reais, LDFs e DXFs ficam em
+`privado/` ou no `estructo-baselines`; no repositório só DXF e LDF sintéticos no mesmo formato. Cada leitor ganha teste
+com arquivo sintético montado à mão a partir do formato documentado em `docs/desenho/PADRAO-DESENHO-ARMACAO.md`.
+- [ ] T.0 [validação] O Eng. Rodrigo escolhe 2 a 3 edifícios reais (um pequeno; um com nervurada, pilar de seção
+  variável ou viga inclinada; um com sapatas e blocos), informa a versão do TQS e o `LAYERST.DAT` de cada um e exporta
+  para `privado/IMPORT-TQS/<edifício>/`: LDF das plantas, DXFs das plantas de fôrmas e DXF de armadura de cada elemento
+  (com a tabela de ferros e o resumo de aço). Aprova antes as tolerâncias do aceite (geometria da fôrma, comprimento e
+  peso por bitola)
+- [ ] T.1 Fôrmas pelo LDF (caminho principal): generalizar `estructo/tqs/importar_ldf.py` (K.7a, K.7b, feito para o
+  Mod-Padrão) a qualquer edifício, com assistente de cotas e pés-direitos e relatório do que ficou fora
+- [ ] T.2 Fôrmas pelo DXF (reserva e conferência): leitor da planta de fôrmas pelas camadas do `LAYERST.DAT` de fôrmas
+  e pelas etiquetas (`V12 15×50`, `P5 20×60`, laje e espessura); pilares (contorno e nome, reaproveitando o
+  reconhecimento do CalcPunc `importacao_tqs/`), vigas (faces paralelas e etiqueta), lajes (região fechada e etiqueta),
+  eixos e níveis; entidades em OCS convertidas com `ent.ocs().to_wcs` (Lições aprendidas, 20)
+- [ ] T.3 Janela de conferência por pavimento: DXF do TQS ao fundo, elementos reconhecidos por cima com grau de
+  confiança, lista de pendências; aceitar e corrigir só pelos comandos de domínio (desfazer, MCP); nada entra no modelo
+  sem aceite
+- [ ] T.4 Planta de fôrmas do Estructo gerada do modelo importado e comparada automaticamente com a do TQS (contornos,
+  cotas, etiquetas), com relatório de diferenças
+- [ ] T.5 Leitor de armadura do DXF de elemento: chamadas (TEXTs separados, `quantidade N<marca> ø <bitola> [C/<esp>]
+  C=<comp>`), polilinhas das barras rebatidas e medidas dos trechos, faixas de estribos e seções; chamada ligada à barra
+  por proximidade e pela soma dos trechos igual ao `C=`; saída em lista de posições com grau de confiança. Perfis de
+  leitura por versão do TQS e por `LAYERST.DAT` de armaduras (níveis 200–255 do desenho de elemento ou camadas do
+  escritório). Quebrar por tipo:
+  - [ ] T.5a Vigas (V_7_4, A_9_13)
+  - [ ] T.5b Pilares (P_8_5)
+  - [ ] T.5c Sapatas e blocos (Fun_4_3, Fun_4_4)
+  - [ ] T.5d Lajes positiva, negativa e cisalhamento (L_3_14, L_3_15, L_3_4)
+  - [ ] T.5e Escadas e reservatórios (E_22_2, EE_25_1)
+- [ ] T.6 Conferência das posições lidas contra a tabela de ferros e o resumo de aço do próprio DXF (marca, quantidade,
+  bitola, comprimento, peso por bitola); divergência vai para a Central de avisos e a posição não vira ferro
+- [ ] T.7 Posições conferidas viram barras do editor 2D (ferro inteligente da Fase P) ligadas ao elemento importado, com
+  origem «importado do TQS» e trava de cálculo (o Processar não recalcula nem apaga); tabela geral e resumo só pelo
+  `estructo/desenho/tabela_aco.py`; desenho pelas pranchas do escritório
+- [ ] T.8 Reserva como desenho: DXF de elemento que não passou na conferência entra na folha como bloco convertido para
+  as camadas do Estructo, marcado «desenho importado, sem ferro inteligente»; aço no resumo só pelo declarado na tabela
+  do TQS, marcado; comando para promover a ferros depois de corrigir as pendências
+- [ ] T.9 Emissão dos detalhes importados como os nativos (puxar por pavimento, montagem automática, lista de emissão,
+  revisões); fôrma alterada depois marca o detalhe importado como desatualizado e pede confirmação; origem na prancha e
+  no memorial
+- [ ] T.10 [validação] Aceite do G11T nos edifícios do T.0 (PLANEJAMENTO 13.8): fôrmas, posições contra as tabelas do
+  TQS, fração que caiu na reserva por tipo, pranchas emitidas em DXF e PDF com capturas, tempo e ações medidos num
+  pavimento
+
 ## Fase F — Padrão de desenho de armação (preparação do G10A/G11A)
 Especificação em `docs/desenho/PADRAO-DESENHO-ARMACAO.md` (05/11/2026). Sem código de desenho antes do ADR do motor vetorial 2D; esta fase prepara dados e testes.
 - [ ] F.1 [validação] O Eng. Rodrigo confere a especificação e responde DUVIDAS D-05 a D-08 (D-05, D-06 e D-07 respondidas em 08/11/2026; perdas no peso, `RD=`, escala do pilar pela referência Eberick)

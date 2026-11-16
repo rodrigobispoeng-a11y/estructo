@@ -161,13 +161,13 @@ def exportar(doc: dd.DocumentoDesenho, caminho=None, unidade: str = "cm", tabela
         else:
             a = o.anotacao
             if a.tipo in ("Texto", "Nota"):
-                e = msp.add_text(a.texto.replace("\n", " "), height=a.altura_texto * papel,
-                                 dxfattribs={**atrib, "rotation": math.degrees(a.angulo)})
+                e = msp.add_text(a.texto.replace("\n", " "), height=a.altura_texto * papel,   # Romans (16/11/2026)
+                                 dxfattribs={**atrib, "style": ESTILO_ROMANS, "rotation": math.degrees(a.angulo)})
                 e.set_placement(pt(a.pontos[0]), align=TextEntityAlignment.LEFT)
                 novas.append(e)
             elif a.tipo in ("Cota linear", "Cota alinhada") and len(a.pontos) == 3:
                 p1, p2, pos = (pt(q) for q in a.pontos)
-                sobre = {"dimtxt": a.altura_texto * papel, "dimasz": a.altura_texto * papel,
+                sobre = {"dimtxt": a.altura_texto * papel, "dimasz": a.altura_texto * papel, "dimtxsty": ESTILO_ROMANS,
                          "dimexo": papel, "dimexe": papel}
                 txt = a.texto or "<>"
                 if a.tipo == "Cota alinhada":

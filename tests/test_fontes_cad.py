@@ -24,12 +24,12 @@ def test_shx_mais_usadas_em_desenho_tecnico():
     for a in ("txt.shx", "monotxt.shx", "romand.shx", "romanc.shx", "romant.shx", "isocp.shx", "isoct.shx",
               "complex.shx", "italic.shx"):
         assert a in arquivos
-    assert fonte_na_tela("") == ("OpenGost Type A TT", False)          # sem nome: a padrão GOST
+    assert fonte_na_tela("") == ("Romans", False)                      # sem nome: a padrão (Romans desde 16/11/2026)
 
 
 def test_fonte_na_tela():
     assert fonte_na_tela("TechnicBold") == ("Arial", True)
-    assert fonte_na_tela("Romans") == ("Arial", False)
+    assert fonte_na_tela("Romans") == ("Romans", False)                # traços da Roman Simplex (16/11/2026)
     assert fonte_na_tela("Calibri") == ("Calibri", False)
 
 

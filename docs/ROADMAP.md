@@ -1040,6 +1040,8 @@ dos apps da família como referência de aceite. Só DXF até o ADR da bibliotec
     pelas capturas de referência do escritório (fundo preto; `estructo/desenho/cores_tela.py`), pedido de 16/11/2026
   - [x] P.17k Pedidos de 16/11/2026: a tabela de ferros, o resumo e as notas dos detalhes saem só na prancha (não na tela
     do editor nem na prévia); muro de arrimo nas cores de tela da referência do escritório.
+  - [x] P.17l Romans em todos os textos dos desenhos (tela, DXF e PDF), com a Roman Simplex de Hershey em LFF
+    (decisão do Eng. Rodrigo de 16/11/2026).
 - [ ] P.15 Fluxo lançar → processar → detalhar → editar → emitir no edifício-modelo (nova prioridade do Eng. Rodrigo de
   15/11/2026 19h07 UTC: funcionalidade do modelador, editor de armaduras e emissão com um detalhamento padrão de cada
   elemento)

@@ -41,6 +41,7 @@ from estructo.geometria.solidos import contorno_do_pilar, retangulo_pilar
 from estructo.estilo_planta import EstiloPlanta
 from estructo.modelo.elementos import DESENHOS_COM_GRIP
 from estructo.modelo.elementos import FONTE_PADRAO
+from estructo_ui.desenho2d.texto_romans import TextoCad
 from estructo.geometria.coordenadas import Referencial
 from estructo_ui.tema import CORES, TIPOGRAFIA
 
@@ -1101,7 +1102,7 @@ class VistaPlanta(VistaDesenho2D):
 
         def texto(conteudo: str, centro, altura_mm: float, corte_id: str, tipo_item: str,
                   esquerda: bool = False, angulo: float = 0.0) -> None:
-            t = QGraphicsSimpleTextItem(conteudo)
+            t = TextoCad(conteudo)
             t.setFont(fonte)
             t.setBrush(QColor(cores["marcador"]))
             bw, bh = t.boundingRect().width(), t.boundingRect().height()
@@ -1564,7 +1565,7 @@ class VistaPlanta(VistaDesenho2D):
             marca.setData(1, "marca_nivel")
             ident = pl.id_da_marca_nivel(f.elemento_id, k)
             marca.setData(4 if f.camada == "ativo" else 5, ident)
-            texto = QGraphicsSimpleTextItem(self._nivel(f.nivel), marca)
+            texto = TextoCad(self._nivel(f.nivel), marca)
             texto.setFont(fonte_nivel)
             texto.setBrush(QColor(cores["titulo"]))
             texto.setPos(TEXTO_NIVEL_X, -texto.boundingRect().height() - 1)
@@ -1584,7 +1585,7 @@ class VistaPlanta(VistaDesenho2D):
         grande = QFont(fonte)
         grande.setPointSizeF(fonte.pointSizeF() * pl.ALTURAS_TEXTO_MM["titulo"] / pl.ALTURA_TEXTO_MM)
         dupla = f.tipo in ("Viga", "Pilar", "Laje", "Muro", "Bloco")
-        titulo = QGraphicsSimpleTextItem(f.titulo if dupla else f.rotulo)
+        titulo = TextoCad(f.titulo if dupla else f.rotulo)
         titulo.setFont(grande if dupla else fonte)
         titulo.setBrush(QColor(cores[f"titulo.{f.tipo}"] if dupla else cores["texto"]))
         titulo.setZValue(Z_ROTULO)
@@ -1592,7 +1593,7 @@ class VistaPlanta(VistaDesenho2D):
         largura = lt
         dim = sup = None
         if dupla and f.dimensao:
-            dim = QGraphicsSimpleTextItem(f.dimensao, titulo)
+            dim = TextoCad(f.dimensao, titulo)
             dim.setVisible(self._texto_no_modelo("secoes") and self.parte_visivel(f.tipo, "dimensao"))
             # "Seções junto do título" do modelo (10/11/2026) e a parte "dimensão" do esquema (J.14b)
             dim.setFont(fonte)
@@ -1606,7 +1607,7 @@ class VistaPlanta(VistaDesenho2D):
             else:
                 dim.setPos(0, at - 2)                    # na linha de baixo
                 if f.dimensao_superior:                 # variação de seção: a de cima numa terceira linha
-                    sup = QGraphicsSimpleTextItem(f.dimensao_superior, titulo)   # acompanha a dimensão
+                    sup = TextoCad(f.dimensao_superior, titulo)   # acompanha a dimensão
                     sup.setFont(fonte)
                     sup.setBrush(QColor(cores["dim_pilar"]))
                     sup.setPos(0, at - 2 + ad)
@@ -1622,7 +1623,7 @@ class VistaPlanta(VistaDesenho2D):
             if f.nivel is not None and f.tipo != "Laje":   # laje: marcas de nível próprias (10/11/2026)
                 y += 10
                 cx = lt / 2                             # centrado sob o título (Eng. Rodrigo, 09/11/2026)
-                texto_nivel = QGraphicsSimpleTextItem(self._nivel(f.nivel), titulo)
+                texto_nivel = TextoCad(self._nivel(f.nivel), titulo)
                 fonte_nivel = QFont(fonte)
                 fonte_nivel.setPointSizeF(fonte.pointSizeF() * pl.ALTURAS_TEXTO_MM["nivel"] / pl.ALTURA_TEXTO_MM)
                 texto_nivel.setFont(fonte_nivel)
@@ -2995,7 +2996,7 @@ class VistaPlanta(VistaDesenho2D):
 
     def _circulo_desnivel(self, pai, desnivel: float, fonte: QFont, x: float, y_centro: float) -> float:
         """Círculo com o desnível em cm (positivo: topo acima do nível da planta), à direita de x; devolve a largura."""
-        texto = QGraphicsSimpleTextItem(f"{desnivel * 100:.4g}", pai)
+        texto = TextoCad(f"{desnivel * 100:.4g}", pai)
         texto.setFont(fonte)
         texto.setBrush(QColor(self.cores["titulo"]))
         lt, at = texto.boundingRect().width(), texto.boundingRect().height()
@@ -3872,7 +3873,7 @@ class VistaPlanta(VistaDesenho2D):
             self.pontos_auto_furo[furo.id] = (direita, base)
             dx, dy = furo.deslocamento_texto or (0.0, 0.0)     # grips do texto (pedido de 11/11/2026 18h27)
             for n, linha in enumerate(furo.linhas_titulo() if titulo_visivel else ()):
-                t = QGraphicsSimpleTextItem(linha, raiz)
+                t = TextoCad(linha, raiz)
                 t.setFont(fonte)
                 t.setBrush(QColor(cor_titulo))
                 t.setData(7, cor_titulo)                  # título na cor da parte fora da seleção (PLA-09, J.14b)
@@ -3965,7 +3966,7 @@ class VistaPlanta(VistaDesenho2D):
                 cheia.setCosmetic(True)
                 bolha.setPen(cheia)
                 bolha.setData(1, "bolha_eixo")
-                t = QGraphicsSimpleTextItem(eixo.nome, raiz)
+                t = TextoCad(eixo.nome, raiz)
                 t.setFont(fonte)
                 t.setBrush(cor)
                 bw, bh = t.boundingRect().width(), t.boundingRect().height()

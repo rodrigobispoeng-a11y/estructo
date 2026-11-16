@@ -268,7 +268,7 @@ class VistaDesenho2D(SelecaoNucleo, CapturaNucleo, GripsNucleo, TemporariasNucle
         return pl.altura_no_modelo(pl.ALTURA_TEXTO_MM, self.escala_vista) / QFontMetricsF(self._fonte_base()).capHeight()
 
     def _fonte_base(self) -> QFont:
-        fonte = QFont(FONTE_PADRAO)                    # pedido de 11/11/2026 21h22: GOST é a fonte padrão do desenho
+        fonte = QFont(FONTE_PADRAO)                    # Romans desde 16/11/2026 (antes GOST, pedido de 11/11 21h22)
         fonte.setPointSizeF(7.5)
         return fonte
 

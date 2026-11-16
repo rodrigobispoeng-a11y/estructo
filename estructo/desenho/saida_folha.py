@@ -579,7 +579,9 @@ def _pdf_do_dxf(dxf, folha, caminho, criterios=None, cinzas: bool = False) -> No
     from ezdxf.addons.drawing.config import ColorPolicy, Configuration
     from reportlab.pdfgen.canvas import Canvas
 
+    from estructo.desenho.fonte_romans import registrar_no_ezdxf
     from estructo.modelo.pranchas import CriteriosPranchas
+    registrar_no_ezdxf()                   # os textos romans.shx com os traços da Romans do Estructo (16/11/2026)
     p = fl.papel_da_folha(folha, criterios)
     k = 1.0 / MM_POR_PONTO
     c = Canvas(str(caminho), pagesize=(p.largura * k, p.altura * k))

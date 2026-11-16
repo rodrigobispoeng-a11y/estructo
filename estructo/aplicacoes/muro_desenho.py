@@ -126,7 +126,8 @@ def _grupos(det: am.DetalheTrecho) -> list[list]:
 
 
 def _largura(f: sd._Folha, texto: str, altura_mm: float = TEXTO_MM) -> float:
-    return len(texto) * sd.LARGURA_LETRA * altura_mm * f.mm
+    from estructo.desenho.fonte_romans import largura_do_texto
+    return largura_do_texto(texto, altura_mm * f.mm)            # a Romans de verdade (16/11/2026)
 
 
 def _prim_ferro(objetos: list, ferro: Ferro, nivel: int) -> None:

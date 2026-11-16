@@ -165,3 +165,22 @@ def test_prumada_maior_que_a_folha_se_divide_em_trechos_de_lances():
         assert pdt.sobreposicoes(d) == []
     # o segundo trecho começa no nível do topo do primeiro
     assert any(t[1] == "SUPERIOR" for t in _textos(docs[1]))
+
+
+def test_textos_do_estribo_e_dos_grampos_no_nivel_de_armacao():
+    """16/11/2026 (paleta de tela das referências: textos dos ferros amarelos): as medidas e as chamadas do croqui do
+    estribo e dos grampos ficam em «Textos de armação», fora de «Cotas e textos»; no DXF do escritório continuam na
+    camada TEXTARM, como antes."""
+    from estructo.desenho import saida_folha as sf
+    ls, arm = _p7()
+    doc = pdt.documentos("P7", ls, arm, nivel_base="FUND", cobrimento=0.025, modelo=pdt.MODELO_LANCE,
+                         escala_elevacao=50, aco_estribo="CA-50")[0]
+    assert (pdt.N_TEXTOS_ARMACAO, "Textos de armação") in [(n.numero, n.nome) for n in doc.niveis]
+    armacao = [t[1] for t in _textos(doc) if t[0] == pdt.N_TEXTOS_ARMACAO]
+    assert any(t.startswith("C=") for t in armacao)                    # a chamada do estribo («C/18 C=...»)
+    cotas = [t[1] for t in _textos(doc) if t[0] == pdt.N_TEXTOS]
+    assert "1:50" in cotas                                             # a escala e as cotas ficam onde estavam
+    msp = sf.dxf_da_vista(doc).modelspace()
+    for e in msp.query("TEXT"):
+        if e.dxf.text in armacao:
+            assert e.dxf.layer == "TEXTARM"

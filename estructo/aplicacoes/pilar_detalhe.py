@@ -38,10 +38,14 @@ POSICOES_ESTRIBO = (ESTRIBO_ABAIXO, ESTRIBO_AO_LADO)
 
 N_FERRO, N_TEXTOS, N_TITULO, N_BARRA_CORTE = 220, 221, 222, 224
 N_INDICACAO, N_PILAR, N_NA_SECAO, N_SECAO_ACIMA = 227, 228, 230, 231
+# 16/11/2026: as medidas e as chamadas do estribo e dos grampos desenhados à parte, num nível próprio (na tela saem
+# amarelas, como os textos dos ferros; no DXF do escritório a categoria é a mesma dos textos, camada TEXTARM)
+N_TEXTOS_ARMACAO = 229
 NIVEIS = ((N_FERRO, "Armaduras"), (N_TEXTOS, "Cotas e textos"), (N_TITULO, "Título"),
           (N_BARRA_CORTE, "Barras cortadas"), (N_INDICACAO, "Indicação dos níveis e moldura"),
           (N_PILAR, "Pilar (seção)"), (N_NA_SECAO, "Estribos e grampos na seção"),
-          (N_SECAO_ACIMA, "Indicação da seção do lance de cima (tracejada TQS)"))
+          (N_SECAO_ACIMA, "Indicação da seção do lance de cima (tracejada TQS)"),
+          (N_TEXTOS_ARMACAO, "Textos de armação"))
 ACO_FERRO = {"CA-50": "50A", "CA-60": "60A"}
 
 # ------------------------------------------------------------------------------------------- medidas do modelo (cm)
@@ -468,7 +472,7 @@ def _grupo_secao(E: int, S: int, estilo: Estilo, la, arranjo, barras_lance, espe
     d.ferro(fe)
     # medidas: o lado comprido em cima, o curto ao longo da perna inclinada
     txt = f"{round(W * 100):d}"
-    d.texto(N_TEXTOS, txt, (x_cq + Wp / 2 - largura(txt) / 2, y_cq + Hsp + MEDIDA_DIST))
+    d.texto(N_TEXTOS_ARMACAO, txt, (x_cq + Wp / 2 - largura(txt) / 2, y_cq + Hsp + MEDIDA_DIST))
     (bx, by), th = perna
     th_r = math.radians(th)
     meio = (x_cq + bx + Hsp / 2 * math.cos(th_r), y_cq + by + Hsp / 2 * math.sin(th_r))
@@ -478,7 +482,7 @@ def _grupo_secao(E: int, S: int, estilo: Estilo, la, arranjo, barras_lance, espe
     ang = math.radians(th + 180.0)
     dt, up = (math.cos(ang), math.sin(ang)), (-math.sin(ang), math.cos(ang))
     w = largura(txt)
-    d.texto(N_TEXTOS, txt, (centro[0] - dt[0] * w / 2 - up[0] * T / 2, centro[1] - dt[1] * w / 2 - up[1] * T / 2),
+    d.texto(N_TEXTOS_ARMACAO, txt, (centro[0] - dt[0] * w / 2 - up[0] * T / 2, centro[1] - dt[1] * w / 2 - up[1] * T / 2),
             T, th + 180.0)
     # chamada do estribo: numa linha se cabe no croqui (lance isolado), senão em duas («q N ø» e «C/s C=»)
     s_txt = texto_bitola(p_est.espacamento_cm) if p_est.espacamento_cm else texto_bitola(la.s_estribo * 100)
@@ -487,11 +491,11 @@ def _grupo_secao(E: int, S: int, estilo: Estilo, la, arranjo, barras_lance, espe
     x_ch = x_cq + CROQUI_RECUO
     y_ch = y_cq - CHAMADA_CROQUI
     if modelo == MODELO_LANCE and comprimento_linha(l1 + l2) <= Wp + 0.2:
-        d.palavras(N_TEXTOS, l1 + l2, (x_ch, y_ch))
+        d.palavras(N_TEXTOS_ARMACAO, l1 + l2, (x_ch, y_ch))
         y_fim = y_ch
     else:
-        d.palavras(N_TEXTOS, l1, (x_ch, y_ch))
-        d.palavras(N_TEXTOS, l2, (x_ch, y_ch - CHAMADA_CROQUI))
+        d.palavras(N_TEXTOS_ARMACAO, l1, (x_ch, y_ch))
+        d.palavras(N_TEXTOS_ARMACAO, l2, (x_ch, y_ch - CHAMADA_CROQUI))
         y_fim = y_ch - CHAMADA_CROQUI
     ferros_grampo = []
     # croquis dos grampos: em pé, à direita da seção (ou do estribo ao lado), a chamada em duas linhas em pé ao lado
@@ -507,12 +511,12 @@ def _grupo_secao(E: int, S: int, estilo: Estilo, la, arranjo, barras_lance, espe
             d.ferro(fg)
             ferros_grampo.append((fg, grupos))
             txt = f"{p_g.medidas_cm[0]:g}"
-            d.texto(N_TEXTOS, txt, (x_g - 0.1, yc - largura(txt) / 2), T, 90.0)
+            d.texto(N_TEXTOS_ARMACAO, txt, (x_g - 0.1, yc - largura(txt) / 2), T, 90.0)
             xa = x_g + 2 * r + GRAMPO_CHAMADA
             y0 = yc - Lg / 2 - GRAMPO_CHAMADA_ABAIXO
-            d.palavras(N_TEXTOS, [f"{grupos}x{q_est}", f"N{p_g.numero}", palavras_bitola(p_g.bitola_mm)], (xa, y0),
+            d.palavras(N_TEXTOS_ARMACAO, [f"{grupos}x{q_est}", f"N{p_g.numero}", palavras_bitola(p_g.bitola_mm)], (xa, y0),
                        T, 90.0)
-            d.palavras(N_TEXTOS, [f"C/{s_txt}", f"C={p_g.comprimento_cm}"], (xa + LINHA2, y0), T, 90.0)
+            d.palavras(N_TEXTOS_ARMACAO, [f"C/{s_txt}", f"C={p_g.comprimento_cm}"], (xa + LINHA2, y0), T, 90.0)
             x_g = xa + LINHA2 + GRAMPO_AFAST
     caixa = caixa_de(d.objetos, d.m)
     info = {"chamada": y_fim, "topo": Hp + COTA_AFAST + COTA_TEXTO + T, "fundo": min(y_fim, caixa[1] / d.m + 0.4) - FUNDO_GRUPO,

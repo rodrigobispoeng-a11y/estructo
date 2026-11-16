@@ -321,9 +321,22 @@ def _secao_forma(f: sd._Folha, d: am.MuroDados) -> None:
     _cotas(f, d, cobrimentos=False)
     m, t = d.muro, f.t
     H, hb, B, a, tb = (float(v) for v in (m.altura, m.altura_base, m.largura_base, m.ponta, m.espessura_base))
+    _hachura_aterro(f, d)
     # marcas de nível (pedido de 16/11/2026): no aterro, por cima do talão, e no topo da base, no talão
-    for x, y in ((B + 4.0 * t, H), (a + tb + 0.6 * (B - a - tb), hb)):
+    # o do topo da base na ponta do talão, com o texto já fora da hachura do aterro
+    for x, y in ((B + 4.0 * t, H), (B - 0.6 * t, hb)):
         _marca_nivel(f, x, y, texto_nivel(d, y))
+
+
+def _hachura_aterro(f: sd._Folha, d: am.MuroDados) -> None:
+    """Hachura de solo (EARTH a 45°, «Solo») no aterro (pedido de 16/11/2026): da face do aterro do fuste até a ponta
+    do talão, entre a linha do aterro e o topo da base."""
+    m, t = d.muro, f.t
+    H, hb, B, a, tb, tt = (float(v) for v in (m.altura, m.altura_base, m.largura_base, m.ponta, m.espessura_base,
+                                              m.espessura_topo))
+    contorno = [(a + tb, hb), (B, hb), (B, H), (a + tt, H)]
+    f.objetos.append(dd.ObjetoDesenho(nivel=N_TERRENO, anotacao=DesenhoPlanta(
+        tipo="Hachura", pontos=contorno, padrao_hachura="Solo")))
 
 
 def texto_nivel(d: am.MuroDados, y: float) -> str:

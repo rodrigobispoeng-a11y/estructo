@@ -44,7 +44,7 @@ ESTILOS_HACHURA = {"Sólida": Qt.BrushStyle.SolidPattern, "Diagonal": Qt.BrushSt
                    "Diagonal invertida": Qt.BrushStyle.FDiagPattern, "Cruzada": Qt.BrushStyle.CrossPattern,
                    "Cruzada diagonal": Qt.BrushStyle.DiagCrossPattern, "Horizontal": Qt.BrushStyle.HorPattern,
                    "Vertical": Qt.BrushStyle.VerPattern, "Pontilhada": Qt.BrushStyle.Dense6Pattern,
-                   "Terra": Qt.BrushStyle.BDiagPattern}     # Q.9g2: na tela, o EARTH vira a diagonal
+                   "Terra": Qt.BrushStyle.BDiagPattern, "Solo": Qt.BrushStyle.BDiagPattern}     # Q.9g2: na tela, o EARTH vira a diagonal
 
 
 def caminho_da_cota(g, simbolo: str, tam: float) -> tuple[QPainterPath, QPainterPath]:

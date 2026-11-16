@@ -36,6 +36,23 @@ APLICACAO = "ESTRUCTO"
 DICIONARIO_OBJETOS = "ESTRUCTO_OBJETOS"
 ESTILO_ROMANS = "Romans"
 # padrão da hachura do desenho → (padrão ISO do DXF, ângulo); «Sólida» é o preenchimento cheio e «Terra», o EARTH
+# 16/11/2026 (Eng. Rodrigo, detalhe do muro): o contorno da seção e os ferros saem com 0,35 mm, como no CAD do
+# escritório. Lineweight do DXF em centésimos de mm; vale para os detalhes de `TIPOS_COM_PENA_GROSSA`
+ESPESSURA_GROSSA = 35
+TIPOS_COM_PENA_GROSSA = {"muro"}
+
+
+def espessura_do_nivel(doc, nome_nivel: str) -> int | None:
+    """Lineweight do nível no DXF: 0,35 mm no contorno da seção («Forma no corte») e nos ferros dos detalhes de
+    `TIPOS_COM_PENA_GROSSA`; None = o da camada."""
+    if (doc.aplicacao or {}).get("tipo") not in TIPOS_COM_PENA_GROSSA:
+        return None
+    n = (nome_nivel or "").strip().lower()
+    if n == "forma no corte" or (("ferro" in n or "barra" in n) and "tabela" not in n and "cortad" not in n):
+        return ESPESSURA_GROSSA
+    return None
+
+
 PADROES_DXF = {"Diagonal": ("ANSI31", 0.0), "Diagonal invertida": ("ANSI31", 90.0), "Cruzada": ("NET", 0.0),
                "Cruzada diagonal": ("ANSI37", 0.0), "Horizontal": ("LINE", 0.0), "Vertical": ("LINE", 90.0),
                "Pontilhada": ("DOTS", 0.0)}
@@ -95,6 +112,7 @@ def exportar(doc: dd.DocumentoDesenho, caminho=None, unidade: str = "cm", tabela
     if ESTILO_ROMANS not in dxf.styles:
         dxf.styles.add(ESTILO_ROMANS, font=FONTE_ROMANS)
     camadas = {}
+    nomes_niveis = {n.numero: n.nome for n in doc.niveis}
     for n in doc.niveis:
         nome = nome_da_camada(doc, n.numero, tabelas)
         if nome not in dxf.layers:
@@ -116,6 +134,10 @@ def exportar(doc: dd.DocumentoDesenho, caminho=None, unidade: str = "cm", tabela
 
     for o in doc.objetos:
         atrib = {"layer": camadas[o.nivel]}
+        atrib_texto = dict(atrib)                     # texto na pena da camada: a Romans é traço, engrossaria
+        lw = espessura_do_nivel(doc, nomes_niveis.get(o.nivel, ""))
+        if lw is not None:
+            atrib["lineweight"] = lw
         novas = []
 
         def prim(p):
@@ -132,7 +154,7 @@ def exportar(doc: dd.DocumentoDesenho, caminho=None, unidade: str = "cm", tabela
 
         def texto_centrado(t):
             e = msp.add_text(t.texto, height=t.altura_texto * papel,
-                             dxfattribs={**atrib, "style": ESTILO_ROMANS, "rotation": math.degrees(t.angulo)})
+                             dxfattribs={**atrib_texto, "style": ESTILO_ROMANS, "rotation": math.degrees(t.angulo)})
             e.set_placement(pt(t.pontos[0]), align=TextEntityAlignment.CENTER)
             novas.append(e)
 
@@ -153,6 +175,8 @@ def exportar(doc: dd.DocumentoDesenho, caminho=None, unidade: str = "cm", tabela
                 dxf.layers.add(camada_faixa, color=7)
             for e in novas[n_eixo:]:
                 e.dxf.layer = camada_faixa
+                if lw is not None:
+                    e.dxf.lineweight = -1            # a faixa fica na pena da camada, fina
             for t in rep.textos:
                 texto_centrado(t)
         elif o.tabela is not None:
@@ -166,7 +190,7 @@ def exportar(doc: dd.DocumentoDesenho, caminho=None, unidade: str = "cm", tabela
             a = o.anotacao
             if a.tipo in ("Texto", "Nota"):
                 e = msp.add_text(a.texto.replace("\n", " "), height=a.altura_texto * papel,   # Romans (16/11/2026)
-                                 dxfattribs={**atrib, "style": ESTILO_ROMANS, "rotation": math.degrees(a.angulo)})
+                                 dxfattribs={**atrib_texto, "style": ESTILO_ROMANS, "rotation": math.degrees(a.angulo)})
                 e.set_placement(pt(a.pontos[0]), align=TextEntityAlignment.LEFT)
                 novas.append(e)
             elif a.tipo in ("Cota linear", "Cota alinhada") and len(a.pontos) == 3:
@@ -191,6 +215,8 @@ def exportar(doc: dd.DocumentoDesenho, caminho=None, unidade: str = "cm", tabela
                 h.paths.add_polyline_path([pt(q) for q in a.pontos], is_closed=True)
                 if a.padrao_hachura == "Terra":   # Q.9g2: EARTH a 45°, 0,5 mm de papel × escala (a do FundaCalc)
                     h.set_pattern_fill("EARTH", scale=0.0005 * doc.escala * k, angle=45.0)
+                elif a.padrao_hachura == "Solo":  # 16/11/2026: o aterro do muro, EARTH a 45° três vezes maior
+                    h.set_pattern_fill("EARTH", scale=0.0015 * doc.escala * k, angle=45.0)
                 elif a.padrao_hachura in PADROES_DXF:
                     # 16/11/2026: antes todo padrão saía sólido (a seção do muro, «Pontilhada», ficava cheia no PDF);
                     # os padrões ISO do ezdxf estão em mm, então a escala 1 de papel é escala × unidades por mm

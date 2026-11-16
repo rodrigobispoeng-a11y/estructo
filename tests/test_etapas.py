@@ -82,8 +82,9 @@ def test_criterios_dos_grupos_existem_no_catalogo():
 def test_comando_sabe_etapa_e_caminho(registro):
     viga = registro.obter("modelagem.viga")
     assert (viga.etapa, viga.etapa_nome, viga.caminho) == (2, "Modelo", "Modelo › Vigas › Criar")
-    assert registro.obter("janela.paineis").caminho == "Ver › Interface"
-    assert registro.obter("janela.paineis").etapa == FORA_DAS_ETAPAS
+    # Decisão de 16/11/2026: o grupo Interface saiu da aba Ver e foi para Ferramentas.
+    assert registro.obter("janela.paineis").caminho == "Ferramentas › Ferramentas › Interface"
+    assert registro.obter("ver.lado_a_lado").etapa == FORA_DAS_ETAPAS
     editar = registro.obter("vigas.editar")
     assert editar.contexto == ("viga",) and editar.caminho == "Modificar | Viga › Tipo"
     assert registro.obter("projeto.criterios").criterios   # ⚙ da Central
@@ -162,7 +163,8 @@ def test_todos_os_botoes_existem_em_qualquer_etapa(janela):
 
 def test_menu_arquivo(janela):
     textos = [a.text() for a in janela.menu_arquivo.actions() if not a.isSeparator()]
-    assert textos == ["Novo projeto", "Abrir projeto", "Salvar projeto", "Preferências", "Sobre o Estructo"]
+    assert textos == ["Novo projeto", "Abrir projeto", "Salvar projeto", "Preferências", "Tema claro / escuro",
+                      "Restaurar layout padrão", "Sobre o Estructo"]
     assert janela.barra_topo.arquivo.menu() is janela.menu_arquivo
 
 

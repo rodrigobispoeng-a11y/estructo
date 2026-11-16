@@ -7197,8 +7197,9 @@ class JanelaPrincipal(QMainWindow):
                 botao.setToolTip(f"{botao.text()} ({r.atalho(id_)})")
         self.menu_arquivo = QMenu("Arquivo", self)
         self.menu_arquivo.setObjectName("menuArquivo")
-        for id_ in ("projeto.novo", "projeto.abrir", "projeto.salvar", None, "programa.configuracoes", None,
-                    "programa.sobre"):
+        # 16/11/2026: o grupo Interface saiu da aba Ver; tema e layout ficam também à mão no Arquivo
+        for id_ in ("projeto.novo", "projeto.abrir", "projeto.salvar", None, "programa.configuracoes", "ver.tema",
+                    "janela.restaurar_layout", None, "programa.sobre"):
             if id_ is None:
                 self.menu_arquivo.addSeparator()
             else:

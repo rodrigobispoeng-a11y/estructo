@@ -108,6 +108,13 @@ Pedido do Eng. Rodrigo em 09/11/2026 (FER-03, docs/interface/PEDIDOS-09-11-2026.
 (FER-01, D.2N) vira a etapa **11** da barra, sempre visível, com os grupos Modelo, Editores e Modelos de desenho.
 `LIMITES["etapas"] = 11`. Sem atalho Ctrl+número (Ctrl+1 a Ctrl+0 ficam com as 10 primeiras; editável em Atalhos).
 
+## Revisão 5 (16/11/2026): grupo Interface sai da aba Ver
+Pergunta do Eng. Rodrigo em 16/11/2026 (thread «Interface e funções»): a aba Ver aparece em quase todas as etapas;
+tirá-la ou movê-la? Decisão no cartão: **manter a aba Ver em todas as etapas, sem o grupo Interface**. A aba Ver fica
+com Janelas, Vista e Consultar (o que se usa em qualquer etapa). O grupo Interface (painéis, tema, restaurar layout,
+minimizar ribbon, área máxima) passa a abrir a aba da etapa 11 Ferramentas; tema e restaurar layout também ficam no
+menu Arquivo. Atalhos e ids dos comandos não mudam.
+
 ## Condição de revisão
 Rever se o teste dos 20 comandos (seção 6 do documento) falhar no protótipo, ou se alguma etapa
 precisar de mais de 7 abas.

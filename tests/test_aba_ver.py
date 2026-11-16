@@ -27,10 +27,21 @@ def _modelador(janela):
 
 
 def test_aba_ver_tem_os_grupos_pedidos():
-    assert [g.nome for g in ABA_VER.grupos] == ["Interface", "Janelas", "Vista", "Consultar"]
+    """16/11/2026: o grupo Interface sai da Ver (que segue em todas as etapas) e vai para Ferramentas › Ferramentas."""
+    from estructo_ui.ribbon import ETAPAS
+    assert [g.nome for g in ABA_VER.grupos] == ["Janelas", "Vista", "Consultar"]
     ids = {i.id for g in ABA_VER.grupos for i in g.itens}
-    assert {"janela.paineis", "ver.tema", "ver.lado_a_lado", "ver.parametros", "ver.vista3d_janela",
-            "ver.chamada"} <= ids
+    assert {"ver.lado_a_lado", "ver.parametros", "ver.vista3d_janela", "ver.chamada"} <= ids
+    assert not {"janela.paineis", "ver.tema"} & ids
+    ferramentas = next(a for e in ETAPAS for a in e.abas if a.nome == "Ferramentas")
+    interface = next(g for g in ferramentas.grupos if g.nome == "Interface")
+    assert [i.id for i in interface.itens] == ["janela.paineis", "ver.tema", "janela.restaurar_layout",
+                                               "ver.minimizar_ribbon", "ver.area_maxima"]
+
+
+def test_tema_e_layout_no_menu_arquivo(janela):
+    textos = [a.text() for a in janela.menu_arquivo.actions() if a.text()]
+    assert "Tema claro / escuro" in textos and "Restaurar layout padrão" in textos
 
 
 def test_tema_escuro_troca_os_tokens_e_volta(janela):

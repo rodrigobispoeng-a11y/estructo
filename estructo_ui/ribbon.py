@@ -114,8 +114,9 @@ def _dimensionamento(tipo: str, nome: str, icone_: str, criterios: tuple[str, ..
     ), funcionalidade)
 
 
-ABA_VER = AbaRibbon("Ver", (   # D.2M: no estilo da aba Vista do Revit (VIS-01 a VIS-03, MOD-05, MOD-06)
-    GrupoRibbon("Interface", (_g("janela.paineis", "Interface do usuário", "janela",
+# Decisão do Eng. Rodrigo (16/11/2026, thread «Interface e funções»): a aba Ver continua em todas as etapas só com as
+# ferramentas de vista; o grupo Interface (configuração da janela) passa para Ferramentas › Ferramentas
+GRUPO_INTERFACE = GrupoRibbon("Interface", (_g("janela.paineis", "Interface do usuário", "janela",
                                  palavras=("painéis", "ligar", "desligar", "mostrar")),
                               _p("ver.tema", "Tema claro / escuro", "tema", palavras=("escuro", "claro", "cores")),
                               _p("janela.restaurar_layout", "Restaurar layout padrão", "enquadrar"),
@@ -123,7 +124,9 @@ ABA_VER = AbaRibbon("Ver", (   # D.2M: no estilo da aba Vista do Revit (VIS-01 a
                               _p("ver.minimizar_ribbon", "Minimizar ribbon", "minimizar",
                                  palavras=("recolher", "área de trabalho")),
                               _p("ver.area_maxima", "Área de trabalho máxima", "maximizar",
-                                 palavras=("tela cheia", "esconder painéis", "foco")))),
+                                 palavras=("tela cheia", "esconder painéis", "foco"))))
+
+ABA_VER = AbaRibbon("Ver", (   # D.2M: no estilo da aba Vista do Revit (VIS-01 a VIS-03, MOD-05, MOD-06)
     GrupoRibbon("Janelas", (_g("ver.lado_a_lado", "Vistas lado a lado", "lado_a_lado",
                                palavras=("dividir", "planta e 3D", "elevação", "janelas divididas")),
                             _p("ver.vista3d_janela", "Vista 3D em janela separada", "vista3d"))),
@@ -586,6 +589,7 @@ ETAPAS: tuple[Etapa, ...] = (
 ETAPAS = ETAPAS + (
     Etapa(11, "Ferramentas", "ferramentas", (
         AbaRibbon("Ferramentas", (
+            GRUPO_INTERFACE,
             GrupoRibbon("Modelo", (_g("ferramentas.compactar", "Compactar modelo", "compactar",
                                       palavras=("backup", "zip", "arquivar")),
                                    _g("ferramentas.restaurar", "Restaurar modelo", "restaurar",

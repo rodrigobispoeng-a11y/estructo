@@ -29,8 +29,10 @@ def janela(qtbot):
 def test_ferramentas_e_etapa_da_ribbon_e_sai_da_barra_superior(janela):
     etapa = ETAPAS[-1]
     assert (etapa.numero, etapa.nome) == (11, "Ferramentas")
-    assert [g.nome for g in etapa.abas[0].grupos] == ["Modelo", "Editores", "Medir", "Estilos", "Modelos de desenho"]
-    assert [i.rotulo for g in etapa.abas[0].grupos for i in g.itens] == ROTULOS
+    # Decisão de 16/11/2026: o grupo Interface (tema, layout, ribbon) saiu da aba Ver e abre a aba Ferramentas.
+    assert [g.nome for g in etapa.abas[0].grupos] == ["Interface", "Modelo", "Editores", "Medir", "Estilos",
+                                                       "Modelos de desenho"]
+    assert [i.rotulo for g in etapa.abas[0].grupos[1:] for i in g.itens] == ROTULOS
     assert not hasattr(janela.barra_topo, "ferramentas") and not hasattr(janela, "menu_ferramentas")
     janela.registro.executar("etapa.11")
     assert janela.etapa_atual == 11

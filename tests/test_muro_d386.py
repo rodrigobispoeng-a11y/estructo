@@ -35,7 +35,11 @@ def test_distribuicao_fora_das_dobras():
     # base: depois das dobras dos U, máx(0,0625; 0,03 + 0,008 + 0,048; 0,03 + 0,016 + 0,00625 + 0,0375) + 0,001 =
     # 0,09075; ⌊(2,80 − 0,1815)/0,15⌋ + 1 = 18
     xs = [x for x, _y in p["dist_base_inferior"].linhas]
-    assert xs[0] == pytest.approx(0.09075) and len(xs) == 18
+    assert xs[0] == pytest.approx(0.09075) and xs[17] == pytest.approx(0.09075 + 17 * 0.15)
+    # ferro de amarração na quina (regra do Eng. Rodrigo de 16/11/2026): a 18.ª linha fica em 2,64075, antes da quina
+    # simétrica em B − x0 = 2,80 − 0,09075 = 2,70925; entra mais uma linha ali, nas duas faces (19 por face)
+    assert len(xs) == 19 and xs[-1] == pytest.approx(2.70925)
+    assert [x for x, _y in p["dist_base_superior"].linhas] == pytest.approx(xs)
     # dente: acima das dobras do fundo do estribo, −0,40 + 0,03 + 0,005 + 0,015 + 0,005 + 0,001 = −0,344;
     # ⌊(−0,034 + 0,344)/0,15⌋ + 1 = 3 por face
     yd = sorted({y for _x, y in p["dist_dente"].linhas})

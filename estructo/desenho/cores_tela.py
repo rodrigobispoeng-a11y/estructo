@@ -110,10 +110,11 @@ def pontilhado_na_tela(tipo_aplicacao: str, nome_nivel: str, objeto: str) -> boo
 
 
 def so_na_prancha(tipo_aplicacao: str, nome_nivel: str, e_tabela: bool) -> bool:
-    """Objetos que a tela dos editores e a prévia não mostram, porque só saem na emissão da prancha: na sapata, a
-    tabela de ferros, o resumo e as notas ao lado do detalhe (pedido do Eng. Rodrigo de 16/11/2026, captura da S3).
-    Continuam no documento: a prancha usa as tabelas com «Relação por elemento» e as notas com «Notas de cada
-    detalhe» (`folha.na_folha`)."""
-    if (tipo_aplicacao or "").lower() != "sapata":
+    """Objetos que a tela dos editores e a prévia não mostram, porque só saem na emissão da prancha: a tabela de
+    ferros, o resumo e as notas ao lado do detalhe (pedido do Eng. Rodrigo de 16/11/2026, captura da S3, estendido
+    no mesmo dia a todos os detalhes). Continuam no documento: a prancha usa as tabelas com «Relação por elemento»
+    e as notas com «Notas de cada detalhe» (`folha.na_folha`). Vale para o detalhe de um elemento (com aplicação);
+    no desenho livre, a tabela que o usuário insere pelo botão do editor continua na tela."""
+    if not (tipo_aplicacao or "").strip():
         return False
     return e_tabela or (nome_nivel or "").strip().lower().startswith("nota")

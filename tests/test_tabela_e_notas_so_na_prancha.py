@@ -8,11 +8,13 @@ from estructo.desenho.cores_tela import so_na_prancha
 from tests.test_aplicacao_sapata_desenho import _doc
 
 
-def test_regra_so_na_sapata():
+def test_regra_em_todos_os_detalhes():
     assert so_na_prancha("sapata", "Tabela de ferros", True)
     assert so_na_prancha("sapata", "Notas", False)
     assert not so_na_prancha("sapata", "Ferros", False)
-    assert not so_na_prancha("bloco", "Tabela de ferros", True)
+    assert so_na_prancha("bloco", "Tabela de ferros", True)            # estendido a todos os detalhes
+    assert so_na_prancha("muro", "Notas", False)
+    assert not so_na_prancha("", "Tabela de ferros", True)              # desenho livre: a tabela inserida fica
 
 
 def test_editor_da_sapata_sem_tabelas_e_notas(qtbot):

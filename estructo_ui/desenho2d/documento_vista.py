@@ -396,7 +396,7 @@ class VistaDocumento(VistaDesenho2D):
             self.selecaoMudou.emit(list(self.selecionados))
 
     def _so_na_prancha(self, o) -> bool:
-        """Tabelas e notas da sapata só saem na prancha (16/11/2026); a plotagem as mostra."""
+        """Tabelas e notas dos detalhes só saem na prancha (16/11/2026); a plotagem as mostra."""
         if self.modo_plotagem:
             return False
         return so_na_prancha((self.doc.aplicacao or {}).get("tipo", ""), self._nome_do_nivel(o.nivel),

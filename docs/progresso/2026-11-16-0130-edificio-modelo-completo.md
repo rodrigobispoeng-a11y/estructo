@@ -1,4 +1,4 @@
-# 16/11/2026 01h30 UTC: edifício-modelo completo com os detalhes
+## 16/11/2026 — Edifício-modelo completo com os detalhes (01h30 UTC)
 
 Pedido do Eng. Rodrigo (16/11/2026 00h34 UTC): «gere um modelo completo incluindo os detalhes em DXF padrão que já temos».
 

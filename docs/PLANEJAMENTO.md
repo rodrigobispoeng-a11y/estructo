@@ -796,6 +796,13 @@ Gerada do modelo por pavimento, com template do escritório:
 - Indicação de cortes com vistas de corte geradas.
 - Quadro de pilares e carimbo.
 - Anticolisão de textos: algoritmo de posicionamento com prioridades e posições travadas pelo usuário preservadas na regeneração.
+- [v0.19] **Título automático** da planta de fôrmas (pedido do Eng. Rodrigo em 16/11/2026): gerado do pavimento
+  (nome, nível e escala) e posto no **canto superior esquerdo** da planta, regenerado quando o pavimento muda.
+- [v0.19] **Cotagem automática** das plantas de fôrmas e de locação (pedido de 16/11/2026): cadeia de cotas **entre os
+  eixos dos pilares** e cadeia de **cotas acumuladas dos eixos** a partir do eixo de origem, nas duas direções, sem
+  sobreposição com elementos, textos e outras cotas. Distâncias das linhas de cota, lados, arredondamento e o que cotar
+  ficam nos critérios (Central de critérios, categoria Desenho de fôrmas). O estilo segue as plantas de fôrmas do
+  escritório quando o modelo chegar; até lá, as camadas e fontes do padrão de desenho (LINHACOTA, Romans).
 
 ### 13.5 Pranchas de armação [v0.5]
 - **Vigas**: elevação com barras longitudinais e trechos de estribos, seções transversais, formas das barras rebatidas com marca, quantidade, bitola, comprimento; vigas contínuas quebradas entre folhas com referência.
@@ -1308,6 +1315,6 @@ Fontes consultadas em 04/11/2026; regras e limites normativos dependem dos texto
 | 0.16 | 13/11/2026 | Fluxo de edição de armaduras e emissão pedido por Rodrigo (13.6, DOC-15 a DOC-23, ROADMAP P.7g e P.7i a P.7l) |
 | 0.17 | 13/11/2026 | Regra geral: tudo o que é configurável é critério, em categorias e grupos (7.2, ROADMAP P.8) |
 | 0.18 | 13/11/2026 | Memorial único: resumo por elemento como padrão e detalhado por seleção, juntando os memoriais dos apps (7.4, ROADMAP P.9) |
-| 0.19 | 16/11/2026 | Importação de edifício detalhado do TQS: entrega RT (2), seção 13.8, gate G11T, backlog, riscos R13 a R16, decisão D-10, ROADMAP fase T |
+| 0.19 | 16/11/2026 | Importação de edifício detalhado do TQS: entrega RT (2), seção 13.8, gate G11T, backlog, riscos R13 a R16, decisão D-10, ROADMAP fase T; título automático e cotagem automática (entre eixos de pilares e acumulada) das plantas de fôrmas e de locação (13.4, ROADMAP G.16 e G.17) |
 
 Atualizar este arquivo quando houver decisão de produto, resultado de benchmark, conclusão de gate ou mudança de escopo. Registrar realizado e planejado separadamente; decisões detalhadas vão para o registro D-xx/ADR, não para este texto.

@@ -1818,3 +1818,10 @@ Especificação em `docs/interface/PEDIDOS-07-11-2026.md`. Cada item entra no ga
 - [x] G.15 (G01, feito no H.5) Compactar e restaurar modelo, depois do ADR de persistência (FER-01)
 - [x] G.15a (pedido de 09/11/2026, FER-02) Seletor do conteúdo ao compactar: Backup, Envio para conferência e Completo; listagens e desenhos entram nas categorias quando o G08/G11 definir os arquivos
 - [x] G.15b (pedido de 09/11/2026, FER-03) Ferramentas vira a etapa 11 da ribbon (Modelo, Editores, Modelos de desenho) e sai da barra superior
+- [ ] G.16 (G11A, pedido de 16/11/2026, PLANEJAMENTO 13.4) Título automático da planta de fôrmas no canto superior
+  esquerdo (pavimento, nível e escala), regenerado quando o pavimento muda; hoje o título fica embaixo (P.7n3). Posição,
+  texto e camada nos critérios; estilo pelas plantas do escritório quando o modelo chegar
+- [ ] G.17 (G11A, pedido de 16/11/2026, PLANEJAMENTO 13.4) Cotagem automática das plantas de fôrmas e de locação: cadeia
+  entre os eixos dos pilares e cadeia acumulada dos eixos a partir da origem, nas duas direções, associativa ao modelo e
+  sem sobreposição com elementos, textos e outras cotas; distâncias, lados, arredondamento e o que cotar nos critérios;
+  teste com planta sintética (soma das parciais igual à acumulada) e captura

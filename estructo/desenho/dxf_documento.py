@@ -35,6 +35,10 @@ FAIXA = " - faixa"               # sufixo da camada da linha da faixa de distrib
 APLICACAO = "ESTRUCTO"
 DICIONARIO_OBJETOS = "ESTRUCTO_OBJETOS"
 ESTILO_ROMANS = "Romans"
+# padrão da hachura do desenho → (padrão ISO do DXF, ângulo); «Sólida» é o preenchimento cheio e «Terra», o EARTH
+PADROES_DXF = {"Diagonal": ("ANSI31", 0.0), "Diagonal invertida": ("ANSI31", 90.0), "Cruzada": ("NET", 0.0),
+               "Cruzada diagonal": ("ANSI37", 0.0), "Horizontal": ("LINE", 0.0), "Vertical": ("LINE", 90.0),
+               "Pontilhada": ("DOTS", 0.0)}
 FONTE_ROMANS = "romans.shx"
 METROS_POR_UNIDADE = {"mm": 0.001, "cm": 0.01, "m": 1.0}
 INSUNITS = {"mm": 4, "cm": 5, "m": 6}
@@ -161,13 +165,13 @@ def exportar(doc: dd.DocumentoDesenho, caminho=None, unidade: str = "cm", tabela
         else:
             a = o.anotacao
             if a.tipo in ("Texto", "Nota"):
-                e = msp.add_text(a.texto.replace("\n", " "), height=a.altura_texto * papel,
-                                 dxfattribs={**atrib, "rotation": math.degrees(a.angulo)})
+                e = msp.add_text(a.texto.replace("\n", " "), height=a.altura_texto * papel,   # Romans (16/11/2026)
+                                 dxfattribs={**atrib, "style": ESTILO_ROMANS, "rotation": math.degrees(a.angulo)})
                 e.set_placement(pt(a.pontos[0]), align=TextEntityAlignment.LEFT)
                 novas.append(e)
             elif a.tipo in ("Cota linear", "Cota alinhada") and len(a.pontos) == 3:
                 p1, p2, pos = (pt(q) for q in a.pontos)
-                sobre = {"dimtxt": a.altura_texto * papel, "dimasz": a.altura_texto * papel,
+                sobre = {"dimtxt": a.altura_texto * papel, "dimasz": a.altura_texto * papel, "dimtxsty": ESTILO_ROMANS,
                          "dimexo": papel, "dimexe": papel}
                 txt = a.texto or "<>"
                 if a.tipo == "Cota alinhada":
@@ -187,6 +191,11 @@ def exportar(doc: dd.DocumentoDesenho, caminho=None, unidade: str = "cm", tabela
                 h.paths.add_polyline_path([pt(q) for q in a.pontos], is_closed=True)
                 if a.padrao_hachura == "Terra":   # Q.9g2: EARTH a 45°, 0,5 mm de papel × escala (a do FundaCalc)
                     h.set_pattern_fill("EARTH", scale=0.0005 * doc.escala * k, angle=45.0)
+                elif a.padrao_hachura in PADROES_DXF:
+                    # 16/11/2026: antes todo padrão saía sólido (a seção do muro, «Pontilhada», ficava cheia no PDF);
+                    # os padrões ISO do ezdxf estão em mm, então a escala 1 de papel é escala × unidades por mm
+                    nome, angulo = PADROES_DXF[a.padrao_hachura]
+                    h.set_pattern_fill(nome, scale=doc.escala * k / 1000.0, angle=angulo)
                 novas.append(h)
             else:
                 novas.append(msp.add_point(pt(a.pontos[0]) if a.pontos else (0.0, 0.0), dxfattribs=atrib))

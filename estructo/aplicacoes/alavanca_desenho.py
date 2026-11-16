@@ -61,7 +61,8 @@ def _cota(f, p1, p2, lado, afastamento, texto):
 
 
 def _largura(f, texto, altura_mm=TEXTO_MM) -> float:
-    return len(texto) * LARGURA_LETRA * altura_mm * f.mm
+    from estructo.desenho.fonte_romans import largura_do_texto
+    return largura_do_texto(texto, altura_mm * f.mm)            # a Romans de verdade (16/11/2026)
 
 
 def _chamada(f, ponto, alvo, texto):

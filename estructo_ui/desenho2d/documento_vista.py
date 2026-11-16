@@ -16,6 +16,7 @@ from PySide6.QtGui import QColor, QPainterPath, QPen
 from PySide6.QtWidgets import QGraphicsPathItem, QGraphicsScene, QVBoxLayout
 
 from estructo.desenho import comandos_documento as cd
+from estructo_ui.desenho2d.texto_romans import TextoCad
 from estructo.desenho.cores_tela import so_na_prancha
 from estructo.desenho import documento as dd
 from estructo.desenho import ferramentas_documento as fd
@@ -288,7 +289,7 @@ class VistaDocumento(VistaDesenho2D):
             fonte = QFont(familia)
             fonte.setPointSizeF(10.0)
             fonte.setBold(negrito)
-            txt = QGraphicsSimpleTextItem(t.texto, pai)
+            txt = TextoCad(t.texto, pai)
             txt.setFont(fonte)
             txt.setBrush(cor)
             r = txt.boundingRect()

@@ -552,7 +552,7 @@ PADROES_HACHURA = ("Sólida", "Diagonal", "Diagonal invertida", "Cruzada", "Cruz
 # família TrueType parecida (DUVIDAS D-75, hipótese).
 # Pedido de 11/11/2026 21h23: só as SHX mais usadas em desenho técnico (as do AutoCAD e as ISO 3098, isocp/isoct); a
 # TechnicBold é o arquivo techbold.shx da família Technic.
-FONTES_CAD = {"Romans": ("romans.shx", "Arial", False), "Simplex": ("simplex.shx", "Arial", False),
+FONTES_CAD = {"Romans": ("romans.shx", "Romans", False), "Simplex": ("simplex.shx", "Romans", False),
               "Romand": ("romand.shx", "Arial", True), "Romanc": ("romanc.shx", "Times New Roman", False),
               "Romant": ("romant.shx", "Times New Roman", True), "Txt": ("txt.shx", "Arial", False),
               "Monotxt": ("monotxt.shx", "Courier New", False), "Isocp": ("isocp.shx", "OpenGost Type A TT", False),
@@ -566,7 +566,9 @@ FONTES_CAD = {"Romans": ("romans.shx", "Arial", False), "Simplex": ("simplex.shx
 # A padrão é a Type A: é a única das duas que traz os acentos do português (a Type B, a GOST 2.304 não têm Ç, Ã, Ô...;
 # o Qt trocaria a fonte só nessas letras).
 FONTES_GOST = ("OpenGost Type A TT", "OpenGost Type B TT", "GOST 2.304", "GOST type A")
-FONTE_PADRAO = "OpenGost Type A TT"
+# Pedido de 16/11/2026 (cartão «Tela, DXF e PDF»): todos os textos dos desenhos em Romans, como nos exemplos do
+# escritório; na tela, a família «Romans» é desenhada com os traços da Roman Simplex de Hershey (`fonte_romans`).
+FONTE_PADRAO = "Romans"
 FONTE_PADRAO_COTA = "Romans"         # pedido de 11/11/2026 21h31: as cotas saem em Romans
 FONTES_DESENHO = (*FONTES_GOST, "Arial", "Arial Narrow", "Calibri", "Courier New", "Times New Roman", "Verdana",
                   *FONTES_CAD)

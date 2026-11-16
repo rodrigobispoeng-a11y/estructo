@@ -30,8 +30,8 @@ from estructo.desenho import config_dwg as cd
 
 METROS_POR_UNIDADE = {"mm": 0.001, "cm": 0.01, "m": 1.0}
 INSUNITS = {"mm": 4, "cm": 5, "m": 6}
-ESTILO_TEXTO = "OpenGost"
-FONTE_TEXTO = "OpenGostTypeA-Regular.ttf"
+ESTILO_TEXTO = "Romans"             # pedido de 16/11/2026: todos os textos em Romans
+FONTE_TEXTO = "romans.shx"
 ESTILO_COTA = "Romans"
 FONTE_COTA = "romans.shx"
 TIPOS = ("linha", "hachura", "texto", "cota")

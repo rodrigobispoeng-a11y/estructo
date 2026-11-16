@@ -21,6 +21,7 @@ from estructo import planta as pl
 from estructo import unidades as un
 from estructo.estilo_planta import EstiloPlanta
 from estructo.modelo.elementos import ALTURA_ESCALA_MM, ALTURA_TITULO_MM, FONTE_PADRAO, fonte_na_tela
+from estructo_ui.desenho2d.texto_romans import TextoCad
 from estructo_ui.tema import CORES
 
 # J.3h: medidas dos símbolos em mm de papel (seguem a escala do desenho, como os títulos)
@@ -150,7 +151,7 @@ class AnotacoesNucleo:
         linhas = conteudo.split("\n")
         altura = self._mm_vista(est.cota_texto_mm)
         for k, linha in enumerate(reversed(linhas)):     # de baixo para cima: a última linha encosta na cota
-            t = QGraphicsSimpleTextItem(linha, raiz)
+            t = TextoCad(linha, raiz)
             t.setFont(fonte)
             t.setBrush(cor_texto)
             bw, bh = t.boundingRect().width(), t.boundingRect().height()
@@ -356,7 +357,7 @@ class AnotacoesNucleo:
         itens = [raiz]
 
         def texto_simples(conteudo, ponto, altura, angulo_graus=0.0, ancora="baixo-esquerda"):
-            t = QGraphicsSimpleTextItem(conteudo, raiz)
+            t = TextoCad(conteudo, raiz)
             t.setFont(fonte)
             t.setBrush(cor)
             bw, bh = t.boundingRect().width(), t.boundingRect().height()

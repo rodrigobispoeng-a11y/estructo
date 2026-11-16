@@ -1032,6 +1032,10 @@ dos apps da família como referência de aceite. Só DXF até o ADR da bibliotec
     conectividade
   - [ ] P.17f Geotecnia: sondagem, perfil do solo e cortina de estacas (elementos novos; junto com o P.6h1, D-392 item 13)
   - [ ] P.17g [validação] O Eng. Rodrigo confere as capturas e a D-392
+  - [x] P.17h Aba Ver: o grupo Interface vai para Ferramentas; tema e layout também no menu Arquivo (decisão de
+    16/11/2026, ADR-0003 revisão 5)
+  - [x] P.17i Duplo clique: no vazio do modelador alterna só planta ↔ planta e 3D; no 3D maximiza ↔ volta à vista
+    dividida (pedido de 16/11/2026, substitui o ciclo de 11/11/2026 com a elevação)
 - [ ] P.15 Fluxo lançar → processar → detalhar → editar → emitir no edifício-modelo (nova prioridade do Eng. Rodrigo de
   15/11/2026 19h07 UTC: funcionalidade do modelador, editor de armaduras e emissão com um detalhamento padrão de cada
   elemento)

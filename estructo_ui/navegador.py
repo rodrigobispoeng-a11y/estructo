@@ -114,10 +114,10 @@ SECAO_DOS_DETALHES = {"vigas": "Armação de vigas", "lajes": "Armação de laje
 
 
 def proximo_arranjo(atual: str) -> str:
-    """Pedido de 11/11/2026: dois cliques no vazio do modelador abrem o 3D ao lado; de novo, a janela da elevação
-    (o corte do edifício); de novo, só o modelador. O arranjo "Planta e elevação" volta a só o modelador."""
-    ciclo = {"Só planta": "Planta e 3D", "Planta e 3D": "Planta, 3D e elevação"}
-    return ciclo.get(atual, "Só planta")
+    """Pedido de 16/11/2026 (substitui o ciclo de 11/11/2026): dois cliques no vazio do modelador alternam entre só a
+    planta e a planta com o 3D ao lado. De qualquer arranjo com mais janelas, o primeiro duplo clique deixa só a planta.
+    Os dois cliques no 3D maximizam e devolvem a vista dividida (`EditorEmConstrucao.alternar_maximizada`)."""
+    return "Planta e 3D" if atual == "Só planta" else "Só planta"
 
 
 @dataclass(frozen=True)

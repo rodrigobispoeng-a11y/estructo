@@ -1,0 +1,105 @@
+"""Fatia 1 (17/11/2026): viga biapoiada lançada no modelador, esforços pela grelha do pavimento e dimensionamento.
+
+Caso: pavimento «Térreo» na cota 3,00 sobre a «Fundação» (pé-direito 3,00 m); pilares P1 em (0; 0) e P2 em (5; 0),
+20 × 20, que nascem na fundação; viga V1 20 × 50 de (0; 0) a (5; 0), sem peso próprio, com 10 kN/m permanentes
+lançados (CargaAplicada). Concreto C30, granito.
+
+Oráculo à mão (sem o código):
+- módulo: Eci = 5600·√30 MPa; αi = 0,8 + 0,2·30/80 = 0,875; Ecs = αi·Eci (NBR 6118:2023, 8.2.8);
+- EI = Ecs·b·h³/12, L = 5,00 m entre os centros dos pilares (os nós da grelha, seção 7 do MODELO-ANALITICO);
+- mola G7 no apoio (giro em torno do eixo transversal), pela fórmula do TQS com REDMOL = 4 e LEPMOL = 1 (D-183,
+  conferida em test_mola_g7_s2b2b4): kθ = 4·Ecs·(1,0·bw)·d³/12·(1/Lp)/4, d = 0,20 (largura do pilar na direção da
+  viga), bw = 0,20, Lp = 3,00 (lance de baixo);
+- viga com molas iguais kθ nas duas pontas sob q uniforme (equação dos três momentos, ou deflexão-rotação: giro da
+  ponta θ = qL³/(24EI) − M·L/(2EI) e M = kθ·θ):
+  M_apoio = (qL²/12)·α, α = kθ/(kθ + 2EI/L); M_meio = qL²/8 − M_apoio; V_apoio = qL/2 (simetria e equilíbrio);
+- flecha no meio: w = 5qL⁴/(384EI) − M_apoio·L²/(8EI) + (qL/2)/kz, kz = Ecs·A_pilar/Lp (mola vertical G7).
+
+Com as molas desligadas (kθ → 0) isso volta a M = qL²/8 e w = 5qL⁴/384EI, a biapoiada pura.
+"""
+from __future__ import annotations
+
+import math
+
+import pytest
+
+from estructo.analitico import combinacoes as cm
+from estructo.fundacoes.blocos import cargas as cb
+from estructo.modelo import Edificio, Pavimento, Projeto
+from estructo.modelo import elementos as el
+from estructo.vigas import armacao as am
+from estructo.vigas import processamento as pr
+from estructo.vigas.esforcos import ELU
+
+from test_grelha_pavimento import _pilar
+
+Q, L, B, H = 10.0, 5.0, 0.20, 0.50
+ECS = (0.8 + 0.2 * 30 / 80) * 5600 * math.sqrt(30) * 1000      # kN/m²
+EI = ECS * B * H ** 3 / 12
+LP = 3.0
+K_THETA = 4 * ECS * (1.0 * 0.20) * 0.20 ** 3 / 12 * (1 / LP) / 4
+K_Z = ECS * 0.20 * 0.20 / LP
+ALFA = K_THETA / (K_THETA + 2 * EI / L)
+M_APOIO = Q * L ** 2 / 12 * ALFA
+M_MEIO = Q * L ** 2 / 8 - M_APOIO
+W_MEIO = 5 * Q * L ** 4 / (384 * EI) - M_APOIO * L ** 2 / (8 * EI) + (Q * L / 2) / K_Z
+
+
+def caso(q=Q, peso_proprio=False):
+    ed = Edificio("Fatia viga", "Residencial", pavimentos=[Pavimento("Fundação", 0.0, 3.0, "Fundação"),
+                                                          Pavimento("Térreo", 3.0, 3.0, "Tipo")])
+    proj = Projeto(edificios=[ed])
+    fund, ter = ed.pavimentos
+    for i, x in enumerate((0.0, L), start=1):
+        _pilar(ed, f"P{i}", x, 0.0, fund, fund)
+    v = el.Viga("V1", b=B, h=H, pontos=[(0.0, 0.0), (L, 0.0)], sem_peso_proprio=not peso_proprio)
+    v.cargas.append(el.CargaAplicada(valor=q, descricao="parede"))
+    ter.vigas.append(v)
+    return proj, ed, ter, v
+
+
+def _so_permanente(proc):
+    return cm.CombinacaoAnalise("G", cb.ELU, (("Permanente", 1.0),), "teste")
+
+
+def test_esforcos_da_grelha_contra_a_conta_a_mao():
+    proj, ed, ter, v = caso()
+    proc = pr.resolver_grelha(proj, ed, ter.id)
+    from estructo.vigas import leitura as lt
+    esf = lt.esforco_do_solver(proc.snapshot, proc.resultados, [_so_permanente(proc)], v.id, divisoes=10)
+    d = esf.diagramas[0]
+    assert d.valor("m", 0.0) == pytest.approx(-M_APOIO, rel=1e-6)
+    assert d.valor("m", L / 2) == pytest.approx(M_MEIO, rel=1e-6)
+    assert d.valor("v", 0.0) == pytest.approx(Q * L / 2, rel=1e-9)
+    assert d.valor("v", L) == pytest.approx(-Q * L / 2, rel=1e-9)
+    # flecha no meio, caso Permanente (elástica linear)
+    barra = next(b for b in proc.snapshot.barras if b.tipo == "grelha_viga"
+                 and abs(proc.snapshot.no(b.no_i).x - 2.0) < 1e-9)
+    w = cm.deslocamento_na_estacao(proc.snapshot, proc.resultados["Permanente"], cm.Estacao(barra.id, 0.5, "esq"))[2]
+    assert -w == pytest.approx(W_MEIO, rel=1e-6)
+
+
+def test_combinacoes_do_projeto_escalam_o_caso():
+    """ELU1 = 1,4·G (NBR 8681, combinação normal, permanentes desfavoráveis em grupo), sem variável lançada."""
+    proj, ed, ter, v = caso()
+    proc = pr.processar_pavimento(proj, ed, ter.id, servico=False)
+    vp = proc.vigas[v.id]
+    assert vp.ok, vp.erro
+    elu1 = next(d for d in vp.esforco.diagramas if d.nome == "ELU1")
+    assert elu1.valor("m", L / 2) == pytest.approx(1.4 * M_MEIO, rel=1e-6)
+    env = vp.esforco.envoltoria(ELU)
+    assert max(env.v_max) == pytest.approx(1.4 * Q * L / 2, rel=1e-6)
+
+
+def test_dimensiona_e_arma_pela_grelha():
+    """Md no meio = 1,4·M_MEIO (envoltória); a armação real cobre a decalada (sem trecho descoberto) e tem estribos."""
+    proj, ed, ter, v = caso(q=20.0)
+    proc = pr.processar_pavimento(proj, ed, ter.id)
+    vp = proc.vigas[v.id]
+    assert vp.ok, vp.erro
+    md = max(s.md for s in vp.dimensionamento.flexao)
+    assert md == pytest.approx(1.4 * 2 * M_MEIO, rel=1e-6)
+    inferiores = [b for b in vp.armacao.barras if b.face == am.INFERIOR]
+    assert inferiores and vp.armacao.estribos
+    assert am.cobertura(vp.armacao.barras, vp.dimensionamento) == []
+    assert vp.flechas and vp.flechas[0].ok

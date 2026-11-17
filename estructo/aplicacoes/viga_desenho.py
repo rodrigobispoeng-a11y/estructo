@@ -1,0 +1,303 @@
+"""Fatia 1 (V.7, primeira parte): detalhe de armação da viga de concreto armado no modelo da prancha de vigas do
+escritório (`privado/REF-PRANCHAS/028-SCO-PE-ARM-VIG-TER-R00.DXF`, fora do repositório; V132 e V133 como modelo da
+viga de um vão). Base: o `detalhe_tqs.py` do FNSvigas (elevação, barras rebatidas, distribuição dos estribos, corte e
+forma do estribo), com as medidas, camadas e textos levados aos da 028. Sem Qt.
+
+Medidas do modelo em cm de papel (o DXF da 028 está em cm de papel); elevação em 1:E (50) e o corte e a forma do
+estribo em 1:S (25), dentro do mesmo documento (`Ferro.ampliacao` = E/S). Origem: x = 0 no ponto inicial do eixo da
+viga (s = 0), y = 0 na face de baixo da viga, na elevação.
+
+- título «V1» (0,68, TITULOS) e a seção «20/50» (0,3) 3,4 depois, 0,5 acima da ponta das linhas das faces;
+- elevação (TEXTARM): faces de cima e de baixo entre as faces dos apoios; apoio em pilar descendo 0,8 (40 cm) com a
+  quebra, apoio em viga como a seção dela na altura da viga, o nome do apoio 0,575 abaixo da face de baixo;
+- barras na elevação (FERROLONG), na posição real (cobrimento, estribo e meia barra), com as pernas;
+- linhas das faces internas dos apoios em traço-ponto (TEXTARM), interrompidas onde estão os textos e a elevação;
+- distribuição dos estribos 0,85 acima da viga (o ferro da forma do estribo, com a faixa no formato do modelo de
+  pilares: linha passando 0,18 das pontas e dois círculos), «N3 C/22» em cima e «6 ø 5 (131)» embaixo (0,17);
+- barras rebatidas (FERRO): negativos e porta-estribos 3,95 acima da face de cima, positivos 2,35 abaixo da de baixo,
+  uma linha por barra, as mais longas mais longe da viga, 0,9 entre linhas; trecho reto em cima da barra e as pernas
+  na vertical ao lado; chamada embaixo: em cima «2 N1 ø 10» e «C=225» em duas linhas, embaixo numa só;
+- símbolo do corte (seta e letra) acima e abaixo da elevação, a 60 % do vão;
+- «Corte A» (0,34) 2,4 depois da face do último apoio: seção na escala do corte (TEXTARM), estribo (FERROLONG),
+  barras em círculos cheios de 1 mm (INDICACAO) e as chamadas «2 ø 10» com linha pontilhada (INDICACAO);
+- forma do estribo embaixo do corte, com «46» e «10» e a chamada «6 N3 ø 5 C=127» embaixo.
+
+Sem tabela e sem notas no detalhe: a tabela é a geral da folha (14/11/2026). Textos em Romans, uma palavra por TEXT
+como no modelo (`pilar_detalhe._Det.palavras`). A distância entre os elementos é a medida na 028; o que a 028 não
+decide (várias linhas de barras, vãos múltiplos) fica como hipótese na D-403.
+"""
+from __future__ import annotations
+
+import math
+from dataclasses import asdict
+
+from estructo.aplicacoes import pilar_detalhe as pd
+from estructo.desenho import documento as dd
+from estructo.desenho.ferro_desenho import FORMATO_TQS, Ferro
+from estructo.desenho.ferros import texto_bitola
+from estructo.modelo.elementos import DesenhoPlanta
+from estructo.vigas import armacao as am
+
+N_FERRO, N_TEXTOS, N_TITULO, N_ELEVACAO = 220, 221, 222, 223
+N_NA_SECAO, N_PONTOS, N_CHAMADAS_CORTE, N_FACES, N_TEXTOS_ARMACAO = 230, 232, 233, 234, 229
+# Os nomes decidem a camada do escritório (`saida_folha.categoria_do_nivel`) e o tipo de linha (`tipo_de_linha_do_nivel`)
+NIVEIS = ((N_FERRO, "Armaduras"), (N_TEXTOS, "Contorno, cotas e textos"), (N_TITULO, "Título"),
+          (N_ELEVACAO, "Barras na elevação (na seção longitudinal)"),
+          (N_NA_SECAO, "Estribo na seção"), (N_PONTOS, "Pontos das barras no corte (indicação)"),
+          (N_CHAMADAS_CORTE, "Chamadas do corte - indicação (tracejada TQS)"),
+          (N_FACES, "Faces dos apoios (traço-ponto)"), (N_TEXTOS_ARMACAO, "Textos de armação"))
+E, S = 50, 25                       # escala da elevação e do corte (028)
+T = 0.2                             # textos do detalhe (cm de papel)
+T_TITULO, T_SECAO, T_APOIO, T_CORTE, T_ROT_CORTE, T_ESTRIBO = 0.68, 0.3, 0.25, 0.34, 0.18, 0.17
+Y_ESTRIBOS = 0.85                   # linha dos estribos acima da face de cima
+Y_SUP, Y_INF, PASSO = 3.95, -2.35, 0.9  # 1ª linha de negativos acima do topo, de positivos abaixo do fundo; entre linhas
+CHAMADA_SUP_1, CHAMADA_SUP_2 = 0.35, 0.65   # bases das duas linhas da chamada abaixo da barra de cima
+CHAMADA_INF = 0.35                  # base da chamada abaixo da barra de baixo
+RETO_TEXTO = 0.1                    # base do valor do trecho reto acima da barra
+PERNA_ESQ, PERNA_DIR = 0.1, 0.3     # inserção do valor da perna (vertical) à esquerda / direita da barra
+PILAR_ABAIXO = 0.8                  # 40 cm de pilar abaixo da viga (1:50)
+NOME_APOIO = 0.575                  # base do nome do apoio abaixo da face de baixo
+DX_CORTE = 2.4                      # da face do último apoio à face esquerda do corte
+TITULO_ACIMA = 0.5                  # base do título acima do topo das faces dos apoios
+FACES_ACIMA = 4.95                  # topo das linhas das faces acima da face de cima (V132: 56,22 − 51,27)
+ROT_CORTE_DX, ROT_CORTE_BASE = 0.36, 0.09   # chamada «2 ø 10» depois da face do corte; base abaixo do centro da barra
+R_PONTO = 0.05                      # barra no corte: círculo cheio de 1 mm
+ESTRIBO_Y0 = 0.13                   # base da forma do estribo acima da face de baixo da viga
+ESTRIBO_CHAMADA = 0.75              # base da chamada da forma do estribo abaixo da face de baixo
+SETA = 0.35                         # símbolo do corte (028: seta de 0,35 × 0,24 e rabo de 0,3)
+
+
+def _cm(v: float) -> str:
+    return f"{math.ceil(v - 1e-6):d}" if abs(v - round(v)) > 1e-6 else f"{round(v):d}"
+
+
+class _Viga:
+    def __init__(self, res, arm: am.ArmacaoViga):
+        self.res, self.arm = res, arm
+        self.ent, self.par = res.entrada, res.parametros
+        self.d = pd._Det(E, S, pd.ESTILOS[pd.MODELO_LANCE])
+        self.H = self.ent.h * 100.0 / E
+        self.cortes = am.cortes(arm, res)
+
+    def X(self, s_m: float) -> float:
+        """s (m, ao longo do eixo) em cm de papel na elevação."""
+        return s_m * 100.0 / E
+
+    def sec(self, v_cm_real: float) -> float:
+        """Medida real em cm na escala do corte, em cm de papel."""
+        return v_cm_real / S
+
+    # --------------------------------------------------------------------------------------------- elevação
+    def elevacao(self) -> None:
+        d, ent, H = self.d, self.ent, self.H
+        apoios = sorted(ent.apoios, key=lambda a: a.s0)
+        for v in ent.vaos:
+            a, b = self.X(v.s0), self.X(v.s1)
+            d.linha(N_TEXTOS, (a, 0.0), (b, 0.0))
+            d.linha(N_TEXTOS, (a, H), (b, H))
+        for i, ap in enumerate(apoios):
+            a, b = self.X(ap.s0), self.X(ap.s1)
+            if ap.tipo == "pilar":
+                d.linha(N_TEXTOS, (a, H), (b, H))
+                for x in (a, b):
+                    d.linha(N_TEXTOS, (x, -PILAR_ABAIXO), (x, H if (x == a and i == 0) or
+                                                           (x == b and i == len(apoios) - 1) else 0.0))
+                self._quebra(a, b, -PILAR_ABAIXO)
+                d.texto(N_TEXTOS, ap.nome, (b + 0.1, -PILAR_ABAIXO), T_APOIO)
+            else:
+                d.poli(N_TEXTOS, [(a, 0.0), (b, 0.0), (b, H), (a, H)], fechada=True)
+                d.texto(N_TEXTOS, ap.nome, (a, -NOME_APOIO), T_APOIO)
+
+    def _quebra(self, a: float, b: float, y: float) -> None:
+        """Quebra do pilar (028: «_CORPIL» no pé do trecho desenhado)."""
+        m, w = (a + b) / 2, min(0.19, (b - a) / 4)
+        self.d.poli(N_TEXTOS, [(a, y), (m - w, y), (m - w / 3, y + 0.19), (m + w / 3, y - 0.19), (m + w, y), (b, y)])
+
+    def faces(self, y_baixo: float, y_cima: float) -> None:
+        """Linhas traço-ponto nas faces internas dos apoios extremos (vão livre), interrompidas na elevação e nos textos."""
+        ent, H = self.ent, self.H
+        xs = [self.X(ent.vaos[0].s0), self.X(ent.vaos[-1].s1)]
+        trechos = [(y_baixo - 0.048, -1.2), (H + 1.7, H + Y_SUP - 0.852), (H + Y_SUP - 0.048, H + FACES_ACIMA)]
+        for x in xs:
+            for y0, y1 in trechos:
+                if y1 > y0:
+                    self.d.linha(N_FACES, (x, y0), (x, y1))
+
+    def barras_na_elevacao(self) -> None:
+        """As barras longitudinais na posição real, com as pernas (FERROLONG)."""
+        c = self.par.cobrimento * 100 + self.par.phi_estribo / 10
+        for b in self.arm.barras:
+            if b.face == am.PELE:
+                continue
+            y = (c + b.phi / 20) / E if b.face == am.INFERIOR else self.H - (c + b.phi / 20) / E
+            sinal = 1.0 if b.face == am.INFERIOR else -1.0
+            x0, x1 = self.X(b.s0), self.X(b.s1)
+            pts = [(x0, y + sinal * b.gancho_e / E)] if b.gancho_e else []
+            pts += [(x0, y), (x1, y)]
+            pts += [(x1, y + sinal * b.gancho_d / E)] if b.gancho_d else []
+            self.d.poli(N_ELEVACAO, pts)
+
+    # ---------------------------------------------------------------------------------------------- estribos
+    def estribos(self) -> list:
+        """Linha de distribuição de cada trecho de estribos e os dois textos (028: «N3 C/22» e «6 ø 5 (131)»)."""
+        d, y = self.d, self.H + Y_ESTRIBOS
+        feitos = []
+        for e in sorted(self.arm.estribos, key=lambda e: e.s0):
+            a, b = self.X(e.s0), self.X(e.s1)
+            n = self.arm.marca(e)
+            s_txt = texto_bitola(e.s)
+            topo = [f"N{n}", f"C/{s_txt}"]
+            w = pd.comprimento_linha(topo, T_ESTRIBO)
+            d.palavras(N_TEXTOS_ARMACAO, topo, ((a + b) / 2 - w / 2, y + 0.051), T_ESTRIBO)
+            baixo = [str(e.qtd), f"ø {texto_bitola(e.phi)}", f"({_cm((e.s1 - e.s0) * 100)})"]
+            w = pd.comprimento_linha(baixo, T_ESTRIBO)
+            d.palavras(N_TEXTOS_ARMACAO, baixo, ((a + b) / 2 - w / 2, y - 0.204), T_ESTRIBO)
+            for x in (a, b):
+                d.linha(N_TEXTOS, (x, y - 0.32), (x, y + 0.18))
+            feitos.append((e, a, b, y))
+        return feitos
+
+    # ------------------------------------------------------------------------------------------- rebatidas
+    def rebatidas(self) -> None:
+        for face, y0, passo in ((am.SUPERIOR, self.H + Y_SUP, PASSO), (am.INFERIOR, Y_INF, -PASSO)):
+            barras = sorted((b for b in self.arm.barras if b.face == face), key=lambda b: -(b.s1 - b.s0))
+            linhas: list[list] = []
+            for b in barras:                     # as mais longas mais longe da viga: a linha 0 é a mais longe
+                for ln in linhas:
+                    if all(b.s0 > o.s1 + 0.3 or b.s1 < o.s0 - 0.3 for o in ln):
+                        ln.append(b)
+                        break
+                else:
+                    linhas.append([b])
+            n = len(linhas)
+            for k, ln in enumerate(linhas):
+                y = y0 + (n - 1 - k) * passo
+                for b in ln:
+                    self._rebatida(b, y, face == am.SUPERIOR)
+
+    def _rebatida(self, b: am.BarraViga, y: float, cima: bool) -> None:
+        d, n = self.d, self.arm.marca(b)
+        x0, x1 = self.X(b.s0), self.X(b.s1)
+        perna = -1.0 if cima else 1.0
+        pts = [(x0, y + perna * b.gancho_e / E)] if b.gancho_e else []
+        pts += [(x0, y), (x1, y)]
+        pts += [(x1, y + perna * b.gancho_d / E)] if b.gancho_d else []
+        d.ferro(Ferro(pontos=pts, bitola=b.phi, aco=self.arm.aco, marca=n, quantidade=b.qtd, tipo="reto",
+                      comprimento_cm=b.comprimento, esquematico=True))
+        reto = _cm(b.reto)
+        d.texto(N_TEXTOS_ARMACAO, reto, ((x0 + x1) / 2 - pd.largura(reto) / 2, y + RETO_TEXTO))
+        for g, x, dx in ((b.gancho_e, x0, -PERNA_ESQ), (b.gancho_d, x1, PERNA_DIR)):
+            if g:
+                txt = _cm(g)
+                meio = y + perna * g / E / 2
+                d.texto(N_TEXTOS_ARMACAO, txt, (x + dx, meio - pd.largura(txt) / 2), T, 90.0)
+        q = [str(b.qtd), f"N{n}", f"ø {texto_bitola(b.phi)}"]
+        c = f"C={b.comprimento}"
+        meio = (x0 + x1) / 2
+        if cima:
+            w = pd.comprimento_linha(q)
+            d.palavras(N_TEXTOS_ARMACAO, q, (meio - w / 2, y - CHAMADA_SUP_1))
+            d.texto(N_TEXTOS_ARMACAO, c, (meio - pd.largura(c) / 2, y - CHAMADA_SUP_2))
+        else:
+            w = pd.comprimento_linha(q + [c])
+            d.palavras(N_TEXTOS_ARMACAO, q + [c], (meio - w / 2, y - CHAMADA_INF))
+
+    # ----------------------------------------------------------------------------------------- corte
+    def simbolos_corte(self, corte: am.CorteSecao, letra: str) -> None:
+        x = self.X(corte.s) + 0.3
+        for y, cima in ((self.H + 2.37, True), (-0.85, False)):
+            self._simbolo(x, y, letra, cima)
+
+    def _simbolo(self, x: float, y: float, letra: str, cima: bool) -> None:
+        """Seta do corte (028): rabo vertical de 0,3, braço de 0,3 e a ponta aberta de 0,35 × 0,24; a letra ao lado."""
+        d, s = self.d, (1.0 if cima else -1.0)
+        topo = y + s * 0.3
+        d.poli(N_TEXTOS, [(x, y), (x, topo), (x - 0.3, topo), (x - 0.3, topo - 0.12), (x - 0.3 - SETA, topo),
+                          (x - 0.3, topo + 0.12), (x - 0.3, topo)])
+        d.texto(N_TEXTOS, letra, (x - 0.081, y - 0.054 if cima else y - 0.17), 0.272, 90.0)
+
+    def corte(self, corte: am.CorteSecao, letra: str, x0: float, y_topo: float) -> tuple[float, float, float]:
+        """Seção na escala do corte com o canto de cima à esquerda em (x0, y_topo); devolve (x direita, y baixo,
+        x do estribo)."""
+        d = self.d
+        bw, h = self.sec(corte.bw), self.sec(corte.h)
+        yb = y_topo - h
+        d.texto(N_TEXTOS, f"Corte {letra}", (x0 - 0.91, y_topo + 0.5), T_CORTE)
+        d.poli(N_TEXTOS, [(x0, yb), (x0 + bw, yb), (x0 + bw, y_topo), (x0, y_topo)], fechada=True)
+        c = self.par.cobrimento * 100
+        ce = c + self.par.phi_estribo / 20
+        e0, e1 = x0 + self.sec(ce), x0 + bw - self.sec(ce)
+        d.poli(N_NA_SECAO, [(e0, y_topo - self.sec(ce)), (e0, yb + self.sec(ce)), (e1, yb + self.sec(ce)),
+                            (e1, y_topo - self.sec(ce)), (e0, y_topo - self.sec(ce))])
+        grupos: dict[float, list] = {}
+        for p in corte.barras:
+            px, py = x0 + self.sec(p.x), yb + self.sec(p.y)
+            d.circulo(N_PONTOS, (px, py), R_PONTO)
+            ang = [math.radians(a) for a in range(0, 360, 45)]
+            d._add(N_PONTOS, anotacao=DesenhoPlanta(
+                tipo="Hachura", pontos=[d.pt((px + R_PONTO * math.cos(t), py + R_PONTO * math.sin(t))) for t in ang],
+                padrao_hachura="Sólida"))
+            grupos.setdefault(round(p.y, 1), []).append((px, py, p.phi))
+        xr = x0 + bw + ROT_CORTE_DX
+        for _y, pts in sorted(grupos.items()):
+            px, py, phi = max(pts)
+            d.linha(N_CHAMADAS_CORTE, (px, py), (xr - 0.09, py))
+            d.palavras(N_TEXTOS_ARMACAO, [str(len(pts)), f"ø {texto_bitola(phi)}"], (xr, py - ROT_CORTE_BASE),
+                       T_ROT_CORTE)
+        return x0 + bw, yb, e0
+
+    def forma_estribo(self, e: am.EstriboViga, x0: float) -> None:
+        """Forma do estribo na escala do corte, base a 0,13 da face de baixo da viga (028), gancho em cima à esquerda."""
+        d = self.d
+        w, h = self.sec(e.b), self.sec(e.h)
+        y0, y1, x1 = ESTRIBO_Y0, ESTRIBO_Y0 + h, x0 + w
+        g = min(0.35 * w, 0.14)
+        pts = [(x0 + g, y1), (x0, y1), (x0, y0), (x1, y0), (x1, y1),
+               (x0 + 0.065 * w, y1 + 0.35 * w), (x0 - 0.06 * w, y1 + 0.02)]
+        n = self.arm.marca(e)
+        a, b = self.X(e.s0), self.X(e.s1)
+        y_f = self.H + Y_ESTRIBOS
+        d.ferro(Ferro(pontos=pts, bitola=e.phi, aco=self.arm.aco_estribo, marca=n, tipo="estribo",
+                      faixa=[(a * self.d.m, y_f * self.d.m), (b * self.d.m, y_f * self.d.m), e.s / 100.0, e.qtd],
+                      comprimento_cm=e.comprimento, esquematico=True, ampliacao=E / S))
+        hh, ww = _cm(e.h), _cm(e.b)
+        d.texto(N_TEXTOS_ARMACAO, hh, (x0 - 0.1, (y0 + y1) / 2 - pd.largura(hh) / 2), T, 90.0)
+        d.texto(N_TEXTOS_ARMACAO, ww, (x0 + 0.06, y1 + 0.094), T, -20.5)
+        cham = [str(e.qtd), f"N{n}", f"ø {texto_bitola(e.phi)}", f"C={e.comprimento}"]
+        wl = pd.comprimento_linha(cham)
+        d.palavras(N_TEXTOS_ARMACAO, cham, ((x0 + x1) / 2 - wl / 2, -ESTRIBO_CHAMADA))
+
+
+def documento(res, arm: am.ArmacaoViga, nome: str | None = None) -> dd.DocumentoDesenho:
+    """Documento "armadura_viga" da viga `res` (`dimensionamento.ResultadoViga`) com a armação `arm` (V.6)."""
+    v = _Viga(res, arm)
+    d, ent = v.d, v.ent
+    nome = nome or ent.nome or ent.viga_id
+    v.elevacao()
+    v.barras_na_elevacao()
+    v.rebatidas()
+    v.estribos()
+    y_baixo = Y_INF - PASSO * (max(1, len({id(b) for b in arm.barras if b.face == am.INFERIOR})) - 1)
+    v.faces(y_baixo, v.H + FACES_ACIMA)
+    apoios = sorted(ent.apoios, key=lambda a: a.s0)
+    x_esq = v.X(apoios[0].s0) if apoios else 0.0
+    x_dir = v.X(apoios[-1].s1) if apoios else v.X(ent.comprimento)
+    # corte no meio do vão com mais barras (a seção do maior momento positivo do V.5); a letra «A»
+    vaos = [c for c in v.cortes if c.barras and c.estribo is not None]
+    x_c = x_dir + DX_CORTE
+    if vaos:
+        corte = max(vaos, key=lambda c: len(c.barras))
+        v.simbolos_corte(corte, "A")
+        xr, _yb, xe = v.corte(corte, "A", x_c, v.H + Y_SUP + 0.1)
+        est = next((e for e in arm.estribos if arm.marca(e) == corte.estribo), None)
+        if est is not None:
+            v.forma_estribo(est, xe)
+    d.texto(N_TITULO, nome, (x_esq, v.H + FACES_ACIMA + TITULO_ACIMA), T_TITULO)
+    secao = f"{_cm(ent.b * 100)}/{_cm(ent.h * 100)}"
+    d.texto(N_TEXTOS, secao, (x_esq + pd.largura(nome, T_TITULO) + 0.8, v.H + FACES_ACIMA + TITULO_ACIMA), T_SECAO)
+    doc = dd.DocumentoDesenho(tipo="armadura_viga", nome=nome, escala=E,
+                              niveis=[dd.NivelDesenho(n, t) for n, t in NIVEIS], objetos=d.objetos)
+    doc.aplicacao = {"tipo": "viga", "formato": FORMATO_TQS, "escala": E, "escala_corte": S,
+                     "viga_id": ent.viga_id, "posicoes": [asdict(p) for p in arm.posicoes()],
+                     "objetos": [o.id for o in doc.objetos]}
+    return doc

@@ -4,8 +4,9 @@ Convenções (as do VigaCalc, `docs/inventario/FNSvigas.md` seção 3, em kN e m
 - x em m ao longo do eixo da viga, a partir do primeiro ponto (o mesmo `s` de `entrada.py`);
 - M (kN·m) positivo quando traciona a face inferior; V (kN) = dM/dx; T (kN·m) momento torçor.
 
-Origens (D-282): DIGITADO e IMPORTADO_TQS servem ao dimensionamento; SOLVER (Fase S, casos por barra) entra nos
-diagramas, identificado, mas não dimensiona antes das combinações do G06.
+Origens (D-282, D-401): DIGITADO, IMPORTADO_TQS e SOLVER servem ao dimensionamento. Até 17/11/2026 o SOLVER só
+entrava nos diagramas (D-282, à espera das combinações do G06); com as combinações do S.4a e a ordem do Eng. Rodrigo
+de 17/11/2026 (fatia da viga biapoiada: esforços da grelha, sem valores fictícios), ele passa a dimensionar (D-401).
 
 Fator tf → kN na borda: 9,80665 no núcleo (ADR-0001, D-17); o VigaCalc usa 10 (`kn_por_tf`), que fica como parâmetro
 de quem lê o arquivo.
@@ -91,8 +92,8 @@ class EsforcoViga:
 
     @property
     def dimensiona(self) -> bool:
-        """D-282: só esforços digitados ou importados dimensionam antes do G06."""
-        return self.origem in (DIGITADO, IMPORTADO_TQS)
+        """D-401 (17/11/2026): as três origens dimensionam; a D-282 segurava o SOLVER até as combinações (S.4a)."""
+        return self.origem in (DIGITADO, IMPORTADO_TQS, SOLVER)
 
     def problemas(self, comprimento: float) -> list[str]:
         p = [] if self.origem in ORIGENS else [f"Origem «{self.origem}» desconhecida."]

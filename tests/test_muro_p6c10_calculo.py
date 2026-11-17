@@ -101,3 +101,9 @@ def test_painel_do_muro_liga_e_desliga_as_estacas():
     assert tipo.muros[0].estacas is None
     h.desfazer()
     assert tipo.muros[0].estacas.espacamento == pytest.approx(2.5)
+
+
+def test_integrado_com_estacas_recusado_com_mensagem():
+    ed, m = _caso(estacas=mu.EstacasMuro(compressao=300.0), integrado=True)
+    r = mc.calcular_muro(None, ed, m)
+    assert r.erro is not None and "Integrado ao pórtico" in r.erro

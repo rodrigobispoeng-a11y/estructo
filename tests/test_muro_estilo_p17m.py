@@ -85,3 +85,17 @@ def test_cota_do_topo_vem_do_edificio():
     d = dmo.dados_do_muro(m, r, ed, pav.id)
     assert d.cota_topo == pytest.approx(niveis.cota_da_planta(ed, pav.id) - float(m.dfs))
     assert md.texto_nivel(d, float(m.altura)) == f"{d.cota_topo:+.2f}".replace(".", ",")
+
+
+def test_hachura_de_solo_do_l_ext_em_gama():
+    """L-EXT (sem talão): faixa em Γ pela face do fuste (x = B) e uma aba sob o aterro (formato do Rodrigo, 17/11/2026).
+    Oráculo à mão: B = 1,60, a = 1,40, H = 2,50, hb = 0,30 → w = 0,3·mín(1,40; 2,20) = 0,42; c = máx(1,40; 1,26) = 1,40."""
+    import dataclasses
+    d = _dados()
+    m = dataclasses.replace(d.muro, tipologia="L-EXT", largura_base=1.60, ponta=1.40, espessura_base=0.20,
+                            espessura_topo=0.20, altura=2.50, altura_base=0.30, dente=False)
+    doc = md.documento(dataclasses.replace(d, muro=m))
+    solo = [o.anotacao for o in doc.objetos if o.anotacao is not None and getattr(o.anotacao, "padrao_hachura", "") == "Solo"]
+    assert len(solo) == 1
+    esperado = [(1.60, 0.0), (2.02, 0.0), (2.02, 2.08), (3.00, 2.08), (3.00, 2.50), (1.60, 2.50)]
+    assert [tuple(round(v, 6) for v in p) for p in solo[0].pontos] == [pytest.approx(p) for p in esperado]

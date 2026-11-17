@@ -341,12 +341,11 @@ def _hachura_aterro(f: sd._Folha, d: am.MuroDados) -> None:
     H, hb, B, a, tb, tt = (float(v) for v in (m.altura, m.altura_base, m.largura_base, m.ponta, m.espessura_base,
                                               m.espessura_topo))
     if m.tipologia == "L-EXT":
-        # L-EXT (divisa): o aterro fica além da face do fuste (x = B), da base ao topo; a faixa em C abraça essa face
-        # e tem as abas do comprimento da ponta, espelhando o L-INT
+        # L-EXT (divisa), formato do Rodrigo (17/11/2026): faixa em Γ, descendo pela face do fuste (x = B) até o fundo
+        # da base e com uma aba só, sob a linha do aterro, do comprimento da ponta
         w = 0.3 * min(a, H - hb)
         c = max(a, 3.0 * w)
-        contorno = [(B, 0.0), (B + c, 0.0), (B + c, w), (B + w, w), (B + w, H - w), (B + c, H - w), (B + c, H),
-                    (B, H)]
+        contorno = [(B, 0.0), (B + w, 0.0), (B + w, H - w), (B + c, H - w), (B + c, H), (B, H)]
     else:
         w = 0.3 * min(B - a - tb, H - hb)
         xi = a + max(tb, tt) + w

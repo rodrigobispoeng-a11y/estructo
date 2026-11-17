@@ -28,7 +28,8 @@ FUNDO = QColor(CORES.fundo_vista_escuro)
 
 
 def _fmt(v: float, casas: int = 2) -> str:
-    return un.formatar_numero(v, casas)
+    v = round(v, casas)
+    return un.formatar_numero(v + 0.0 if v != 0 else 0.0, casas)     # sem «-0,00»
 
 
 def _apresentar(valor: float, grandeza: str) -> tuple[float, str]:

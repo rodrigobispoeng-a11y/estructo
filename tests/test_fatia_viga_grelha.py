@@ -147,3 +147,51 @@ def test_janela_principal_dimensiona_e_mostra_grelha_e_resultados(qtbot):
     j.processamentos_vigas.clear()
     j.registro.executar("dimensionamento.vigas.processar")         # pelo comando da faixa de opções
     assert ter.id in j.processamentos_vigas
+
+
+def test_detalhe_editado_verificado_na_folha_e_emitido(tmp_path):
+    """O fluxo inteiro, pelo modelo (o que a tela faz pelos comandos): detalhar as vigas → editar o detalhe (Editada) →
+    Verificar (Verificada, cadeado) → puxar para a folha «Armação de vigas» A1 com carimbo → emitir DXF e PDF; a folha
+    emitida fica com a revisão e os arquivos existem. O DXF tem as camadas do escritório dos ferros e do carimbo."""
+    import ezdxf
+
+    from estructo.aplicacoes import detalhar as dt
+    from estructo.desenho import arvore_detalhes as ad
+    from estructo.desenho import emitir as emt
+    from estructo.desenho import verificacao as vf
+    from estructo.modelo import comandos as cmd
+    from estructo.modelo import emissao as em
+    proj, ed, ter, v = caso(q=20.0, peso_proprio=True)
+    hist = cmd.Historico(proj)
+    res = dt.detalhar(proj, ed, ("vigas",))
+    assert res.novos == ["V1"], res.resumo()
+    hist.executar(res.diferenca)
+    doc = next(d for d in ed.documentos if d.tipo == "armadura_viga")
+    assert doc.pavimento_id == ter.id and doc.verificacao == vf.GERADA
+    hist.executar(vf.alterar_detalhe(ed, doc.id, objetos=list(doc.objetos)[:-1]))     # edição no editor
+    assert doc.verificacao == vf.EDITADA
+    hist.executar(vf.verificar(ed, doc.id))
+    assert vf.travado(doc)
+    folha = em.Folha("Det. arm. vigas", "Armação de vigas", "A1", ter.id)
+    ed.folhas.append(folha)
+    r = ad.puxar_com_continuacao(ed, folha.id, [doc.id], max_folhas=2)
+    assert not r.nao_couberam and not r.novas
+    hist.executar(r.diferenca)
+    em.salvar_folha(folha)
+    saida = emt.emitir(proj, ed, [folha.id], tmp_path, "17/11/2026")
+    assert not [a for a in saida.avisos if "vazia" in a], saida.avisos
+    assert sorted(p[-3:].lower() for p in saida.arquivos) == ["dxf", "pdf"]
+    assert saida.folhas[0].status == em.EMITIDA
+    dxf = next(p for p in saida.arquivos if p.lower().endswith(".dxf"))
+    bloco = next(b for b in ezdxf.readfile(dxf).blocks if b.name.endswith("_V1"))     # o detalhe vai como bloco
+    assert {"FERRO", "FERROLONG", "TEXTARM", "TITULOS"} <= {e.dxf.layer for e in bloco}
+
+
+def test_viga_da_ultima_planta_sobre_pilar_que_chega_nao_e_solta():
+    """C-04: os pilares morrem na planta de baixo (`novo_pilar`: «a de cima é a cobertura que ele sustenta») e o lance
+    chega à cota do Térreo; a V1 apoia neles (a grelha também acha esses apoios). Sem o pilar, continua solta."""
+    from estructo.modelo import consistencia_planta as cp
+    proj, ed, ter, v = caso()
+    assert cp.vigas_soltas(ed, ter) == []
+    ed.pilares.clear()
+    assert cp.vigas_soltas(ed, ter) == [v.id]

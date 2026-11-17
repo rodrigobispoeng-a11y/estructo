@@ -478,6 +478,11 @@ def exportar_dxf(projeto, edificio, folha, caminho, criterios=None, tabelas=None
 from ezdxf.addons.drawing.backend import BackendInterface  # noqa: E402
 
 
+# Pedido do Eng. Rodrigo (17/11/2026, fatia da viga): a linha azul do ferro impressa mais grossa. Medido no PDF da 028
+# (pdfplumber): ferro com 0,381 mm; o nosso saía com 0,35 mm. A cor fica a da ACI 160 (teste P.7f).
+ESPESSURA_FERRO_PDF = 0.38          # mm no papel
+
+
 class _FundoReportLab(BackendInterface):
     """Backend do `ezdxf.addons.drawing` que desenha num canvas do reportlab (unidades do DXF em mm)."""
 
@@ -487,6 +492,7 @@ class _FundoReportLab(BackendInterface):
         self.cor_pilar = cor_pilar                          # a hachura do pilar (pedido de 15/11/2026)
         self.camada_faixa, self.cor_faixa = "22", "#A9A9A9"
         self._cor_propria = None
+        self._e_ferro = False
         self.k = k                                          # pontos por mm
         self.camada_ferro = camada_ferro.upper()
         self.cinzas = cinzas                                # planta: a hachura em tom de cinza (desnível) fica cinza
@@ -499,6 +505,7 @@ class _FundoReportLab(BackendInterface):
     def enter_entity(self, entity, properties) -> None:
         # só as barras (camada do ferro) e a hachura do pilar saem com cor; o resto em preto (pedido de 14/11/2026)
         camada = (properties.layer or "").upper()
+        self._e_ferro = camada == self.camada_ferro
         # (a hachura do pilar é a única com cor ACI própria: as outras ficam pela camada)
         self._colorida = camada == self.camada_ferro or colorida(entity, self.camada_ferro) or (
             self.cinzas and entity.dxftype() == "HATCH" and _e_cinza(properties.color))
@@ -525,7 +532,11 @@ class _FundoReportLab(BackendInterface):
         cor = HexColor(self._cor_propria or (properties.color[:7] if self._colorida else "#000000"))
         self.c.setStrokeColor(cor)
         self.c.setFillColor(cor)
-        self.c.setLineWidth(max(float(properties.lineweight), 0.13) * self.k)
+        lw = float(properties.lineweight)
+        lw = 0.10 if 0.08 < lw < 0.11 else max(lw, 0.13)   # 0,09 do DXF: contorno da barra cortada, 0,1 mm impresso
+        if self._e_ferro and lw >= 0.35:              # a barra (0,35 mm no DXF) sai como na 028 impressa
+            lw = ESPESSURA_FERRO_PDF
+        self.c.setLineWidth(lw * self.k)
 
     def draw_point(self, pos, properties) -> None:
         self._caneta(properties)

@@ -43,7 +43,7 @@ N_NA_SECAO, N_PONTOS, N_CHAMADAS_CORTE, N_FACES, N_TEXTOS_ARMACAO = 230, 232, 23
 # Os nomes decidem a camada do escritório (`saida_folha.categoria_do_nivel`) e o tipo de linha (`tipo_de_linha_do_nivel`)
 NIVEIS = ((N_FERRO, "Armaduras"), (N_TEXTOS, "Contorno, cotas e textos"), (N_TITULO, "Título"),
           (N_ELEVACAO, "Barras na elevação (na seção longitudinal)"),
-          (N_NA_SECAO, "Estribo na seção"), (N_PONTOS, "Pontos das barras no corte (indicação)"),
+          (N_NA_SECAO, "Estribo na seção"), (N_PONTOS, "Barras cortadas no corte"),
           (N_CHAMADAS_CORTE, "Chamadas do corte - indicação (tracejada TQS)"),
           (N_FACES, "Faces dos apoios (traço-ponto)"), (N_TEXTOS_ARMACAO, "Textos de armação"))
 E, S = 50, 25                       # escala da elevação e do corte (028)
@@ -230,8 +230,20 @@ class _Viga:
         d.poli(N_NA_SECAO, [(e0, y_topo - self.sec(ce)), (e0, yb + self.sec(ce)), (e1, yb + self.sec(ce)),
                             (e1, y_topo - self.sec(ce)), (e0, y_topo - self.sec(ce))])
         grupos: dict[float, list] = {}
+        # pedido do Eng. Rodrigo (17/11/2026): as barras da quina tangenciam por dentro a linha do estribo (0,35 mm de
+        # pena): o centro fica a meia pena + o raio do eixo do estribo; as barras do meio da camada ficam onde estão
+        r = 0.035 / 2 + R_PONTO
+        ys = [p.y for p in corte.barras] or [0.0]
+        y_min, y_max = min(ys), max(ys)
+        linhas_x: dict[float, list[float]] = {}
+        for p in corte.barras:                                   # as pontas de cada camada (mesma altura)
+            linhas_x.setdefault(round(p.y, 6), []).append(p.x)
+        y_e0, y_e1 = yb + self.sec(ce), y_topo - self.sec(ce)
         for p in corte.barras:
             px, py = x0 + self.sec(p.x), yb + self.sec(p.y)
+            xs = linhas_x[round(p.y, 6)]
+            px = e0 + r if abs(p.x - min(xs)) < 1e-9 else e1 - r if abs(p.x - max(xs)) < 1e-9 else px
+            py = y_e0 + r if abs(p.y - y_min) < 1e-9 else y_e1 - r if abs(p.y - y_max) < 1e-9 else py
             d.circulo(N_PONTOS, (px, py), R_PONTO)
             ang = [math.radians(a) for a in range(0, 360, 45)]
             d._add(N_PONTOS, anotacao=DesenhoPlanta(
@@ -262,7 +274,15 @@ class _Viga:
                       comprimento_cm=e.comprimento, esquematico=True, ampliacao=E / S))
         hh, ww = _cm(e.h), _cm(e.b)
         d.texto(N_TEXTOS_ARMACAO, hh, (x0 - 0.1, (y0 + y1) / 2 - pd.largura(hh) / 2), T, 90.0)
-        d.texto(N_TEXTOS_ARMACAO, ww, (x0 + 0.06, y1 + 0.094), T, -20.5)
+        # largura do estribo paralela ao gancho inclinado, por cima dele (pedido do Eng. Rodrigo, 17/11/2026: o texto
+        # caía sobre a linha do ferro): centrada no meio do trecho inclinado e afastada 0,06 cm da linha
+        xa, ya, xb, yb = x1, y1, x0 + 0.065 * w, y1 + 0.35 * w
+        ang = math.atan2(ya - yb, xa - xb)                       # ângulo do texto (para baixo à direita)
+        lw = pd.largura(ww)
+        ux, uy = math.cos(ang), math.sin(ang)
+        nx, ny = -uy, ux                                         # normal para cima da linha
+        mx, my = (xa + xb) / 2 + 0.06 * nx, (ya + yb) / 2 + 0.06 * ny
+        d.texto(N_TEXTOS_ARMACAO, ww, (mx - ux * lw / 2, my - uy * lw / 2), T, math.degrees(ang))
         cham = [str(e.qtd), f"N{n}", f"ø {texto_bitola(e.phi)}", f"C={e.comprimento}"]
         wl = pd.comprimento_linha(cham)
         d.palavras(N_TEXTOS_ARMACAO, cham, ((x0 + x1) / 2 - wl / 2, -ESTRIBO_CHAMADA))

@@ -227,8 +227,11 @@ class _Viga:
         c = self.par.cobrimento * 100
         ce = c + self.par.phi_estribo / 20
         e0, e1 = x0 + self.sec(ce), x0 + bw - self.sec(ce)
-        d.poli(N_NA_SECAO, [(e0, y_topo - self.sec(ce)), (e0, yb + self.sec(ce)), (e1, yb + self.sec(ce)),
-                            (e1, y_topo - self.sec(ce)), (e0, y_topo - self.sec(ce))])
+        # estribo na seção com os cantos no raio de dobra real (pedido do Eng. Rodrigo, 17/11/2026): pino da NBR 6118:2023,
+        # 9.4.6.1 / Tabela 9.2 (D = 3·Øt para Øt ≤ 10 mm; 5·Øt de 10 a 20 mm em CA-50); raio no eixo = D/2 + Øt/2
+        pe = self.par.phi_estribo
+        rc = self.sec((3.0 if pe <= 10.0 + 1e-9 else 5.0) * pe / 20.0 + pe / 20.0)
+        d.poli(N_NA_SECAO, _retangulo_arredondado(e0, yb + self.sec(ce), e1, y_topo - self.sec(ce), rc))
         grupos: dict[float, list] = {}
         # pedido do Eng. Rodrigo (17/11/2026): as barras da quina tangenciam por dentro a linha do estribo (0,35 mm de
         # pena): o centro fica a meia pena + o raio do eixo do estribo; as barras do meio da camada ficam onde estão
@@ -286,6 +289,17 @@ class _Viga:
         cham = [str(e.qtd), f"N{n}", f"ø {texto_bitola(e.phi)}", f"C={e.comprimento}"]
         wl = pd.comprimento_linha(cham)
         d.palavras(N_TEXTOS_ARMACAO, cham, ((x0 + x1) / 2 - wl / 2, -ESTRIBO_CHAMADA))
+
+
+def _retangulo_arredondado(xa: float, ya: float, xb: float, yb: float, r: float, n: int = 8) -> list:
+    """Contorno fechado do retângulo (xa, ya)–(xb, yb) com os quatro cantos em arco de raio r (n trechos por canto)."""
+    r = max(0.0, min(r, (xb - xa) / 2, (yb - ya) / 2))
+    pts = []
+    for cx, cy, a0 in ((xb - r, ya + r, -90.0), (xb - r, yb - r, 0.0), (xa + r, yb - r, 90.0), (xa + r, ya + r, 180.0)):
+        for i in range(n + 1):
+            a = math.radians(a0 + 90.0 * i / n)
+            pts.append((cx + r * math.cos(a), cy + r * math.sin(a)))
+    return pts + [pts[0]]
 
 
 def documento(res, arm: am.ArmacaoViga, nome: str | None = None) -> dd.DocumentoDesenho:

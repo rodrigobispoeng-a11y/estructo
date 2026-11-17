@@ -650,9 +650,11 @@ def _base_u(ctx: _Ctx, L: float, posicoes: list) -> None:
         rr = ctx.pino(phi_mm) / 2 + phi / 2
         ts, av = estacoes(L, s, ctx.cs, phi_mm)
         ctx.avisos += [f"base {face}: {x}" for x in av]
-        if feixe and face == "inferior":
-            # MuroCalc item 6.3b (D-57 do app): a malha fica só entre as faixas dos feixes sobre as estacas
-            ts = [t for t in ts if all(abs(t - te) > feixe["faixa"] / 2 for te in feixe["estacas"])]
+        if feixe:
+            # bloco sobre estacas (arranjo do Eng. Rodrigo, 17/11/2026): os U de baixo e de cima só no alinhamento das
+            # estacas, em feixe de `feixe_estaca` barras sobre cada uma (MuroCalc item 6.3b, D-57 do app; NBR
+            # 6118:2023, 22.7.4.1.1); entre um conjunto de estacas e outro, só o estribo fechado (`_estribo_bloco`)
+            ts = list(feixe["ts"])
         boa = boa_aderencia(0.0, y, hb)
         ramo = abs(y_ramo - y) - rr
         if ramo < ponta_reta_gancho(phi_mm, "90") - _TOL:
@@ -674,14 +676,11 @@ def _base_u(ctx: _Ctx, L: float, posicoes: list) -> None:
                                 f"{_br(nec_g * 100)} cm, reto disponível {_br(max(tang, 0) * 100)} cm).")
         desc = f"Base, U {'de baixo' if face == 'inferior' else 'de cima'} (de ponta a talão, ramos até a face oposta)"
         cantos = [(x_l, y_ramo), (x_l, y), (x_r, y), (x_r, y_ramo)]
-        if feixe and face == "inferior":
-            desc += " — entre as faixas dos feixes sobre as estacas"
+        if feixe:
+            desc = (f"Bloco, U {'de baixo' if face == 'inferior' else 'de cima'} em feixe de {feixe['n']} barras sobre "
+                    "cada estaca (faixa de 1,2 Ø da estaca)")
         if ts:
             posicoes.append(ctx.pos(papel, desc, face, phi_mm, s, cantos, [rr, rr], ts, ancoragem=ancs))
-        if feixe and face == "inferior":
-            posicoes.append(ctx.pos("bloco_feixe", f"Bloco, feixe de {feixe['n']} barras em U sobre cada estaca (face "
-                                    "inferior, faixa de 1,2 Ø da estaca)", face, phi_mm, s, cantos, [rr, rr],
-                                    feixe["ts"], ancoragem=ancs))
 
 
 def _dente(ctx: _Ctx, L: float, posicoes: list) -> None:
@@ -845,7 +844,8 @@ def _plano_feixe(ctx: _Ctx, L: float) -> dict | None:
 
 
 def _estribo_bloco(ctx: _Ctx, L: float, posicoes: list) -> None:
-    """Estribo fechado do bloco no cobrimento (MuroCalc item 6.3b e 8.60): de face a face da base, com o fecho de dois
+    """Estribo fechado do bloco no cobrimento (MuroCalc item 6.3b e 8.60), só entre as faixas das estacas: de face a
+    face da base, com o fecho de dois
     ganchos a 90° (ponta reta ≥ máx(10Ø; 7 cm), 9.4.6.1; pino da Tab. 9.2) trespassados de 2Ø no meio do maior console,
     longe do fuste."""
     bar = ctx.arr.estribo_bloco
@@ -867,6 +867,10 @@ def _estribo_bloco(ctx: _Ctx, L: float, posicoes: list) -> None:
     cantos = [(xa, y1 - leg), (xa, y1), (x0, y1), (x0, y0), (x1, y0), (x1, y1), (xb, y1), (xb, y1 - leg)]
     ts, av = estacoes(L, s, ctx.cs, phi_mm)
     ctx.avisos += [f"estribo do bloco: {x}" for x in av]
+    feixe = _plano_feixe(ctx, L)
+    if feixe:
+        # só entre um conjunto de estacas e outro: fora das faixas dos feixes em U (arranjo do Eng. Rodrigo, 17/11/2026)
+        ts = [t for t in ts if all(abs(t - te) > feixe["faixa"] / 2 for te in feixe["estacas"])]
     posicoes.append(ctx.pos("bloco_estribo", "Bloco sobre estacas, estribo fechado (de face a face da base)", "base",
                             phi_mm, s, cantos, [rr] * 6, ts,
                             ancoragem=dict(forma="estribo fechado", ponta_reta=leg, traspasse=ov, D=D,

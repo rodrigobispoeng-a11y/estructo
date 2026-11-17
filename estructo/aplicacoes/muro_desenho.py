@@ -44,7 +44,7 @@ COR_SOLO = "#808080"                        # a hachura de solo do aterro no DXF
 NIVEIS = ((N_FORMA, "Forma"), (N_BARRA, "Barras na seção"), (N_FERRO, "Ferros"), (N_COTA, "Cotas e rótulos"),
           (N_TITULO, "Título"), (N_TABELA, "Tabela de ferros"), (N_NOTAS, "Notas"), (N_SECAO, "Forma no corte"),
           (N_BARRA_CORTE, "Barras cortadas"), (N_HACHURA, "Hachura do concreto"), (N_TERRENO, "Terreno e aterro"),
-          (N_NIVEL, "Níveis"), (N_REF_NIVEL, "Referência dos níveis (tracejada)"))
+          (N_NIVEL, "Níveis"), (N_REF_NIVEL, "Referência dos níveis"))
 ESCALAS_ACEITAS = (None, 20, 25, 30, 50)
 ESTACA_TRAMO_MM = 24.0                      # tramo de estaca desenhado sob a base (mm de papel, MuroCalc ESTACA_SECAO_MM)
 ESCALA_PADRAO = 25
@@ -117,7 +117,8 @@ def _ferro(d: am.MuroDados, grupo: list, pontos: list, **kw) -> Ferro:
                  pino=_pino_mm(p), marca=int(p.N[1:]), quantidade=sum(q.quantidade for q in grupo),
                  tipo="estribo" if estribo else ("reto" if len(pontos) == 2 else "generico"),
                  comprimento_cm=p.comprimento_cm,
-                 espacamento_chamada=None if kw.get("so_relacao") else float(p.espacamento),
+                 # o U em feixe sobre as estacas não tem espaçamento uniforme: a chamada vai sem o C/ (17/11/2026)
+                 espacamento_chamada=None if kw.get("so_relacao") or "feixe" in p.descricao else float(p.espacamento),
                  **kw)
 
 
@@ -394,9 +395,9 @@ def _secao_forma(f: sd._Folha, d: am.MuroDados) -> None:
         x_base = 1.5 * t                                            # no L-EXT, sem talão: na ponta
     else:
         # pedido de 17/11/2026: o nível do topo da base fora da cota da altura da base (em B + 2,5 t), puxado por uma
-        # linha tracejada a partir da quina do talão
+        # linha pontilhada a partir da quina do talão
         x_base = B + 6.0 * t
-        f.prim(N_REF_NIVEL, "Linha", [(B, hb), (x_base + 3.5 * t + _largura(f, texto_nivel(d, hb)), hb)])
+        _pontilhada(f, N_REF_NIVEL, B, x_base + 3.5 * t + _largura(f, texto_nivel(d, hb)), hb)
     tt = float(m.espessura_topo)                                    # e a do aterro depois do rótulo «ATERRO»
     x_aterro = max(B + 4.0 * t, a + tt + 7.0 * t + _largura(f, "ATERRO"))
     for x, y in ((x_aterro, H), (x_base, hb)):
@@ -432,6 +433,19 @@ def texto_nivel(d: am.MuroDados, y: float) -> str:
         return "0" if v == 0 else (f"+{v}" if v > 0 else str(v))
     v = float(d.cota_topo) - (float(d.muro.altura) - y)
     return f"{v:+.2f}".replace(".", ",").replace("-0,00", "+0,00")
+
+
+PONTO_MM, PASSO_PONTO_MM = 0.3, 1.0         # a linha pontilhada desenhada traço a traço (mm de papel)
+
+
+def _pontilhada(f: sd._Folha, nivel: int, x0: float, x1: float, y: float) -> None:
+    """Linha horizontal pontilhada (pedido de 17/11/2026) em traços curtos de 0,3 mm a cada 1 mm de papel, desenhados um
+    a um: o pontilhado sai igual na tela, no DXF e no PDF, sem depender da escala do tipo de linha do bloco da vista."""
+    passo, traco = PASSO_PONTO_MM * f.mm, PONTO_MM * f.mm
+    x = x0
+    while x < x1 - 1e-9:
+        f.prim(nivel, "Linha", [(x, y), (min(x + traco, x1), y)])
+        x += passo
 
 
 def _marca_nivel(f: sd._Folha, x: float, y: float, texto: str) -> None:
@@ -570,7 +584,9 @@ def _secao_armacao(f: sd._Folha, d: am.MuroDados, det: am.DetalheTrecho) -> list
             sd._mover_croqui(objs, x_col - cx[2], min(ys) - min(fy))
             x_col = f.caixa(objs)[0] - 4.5 * t           # a chamada do ferro, girada, fica fora da caixa do eixo
         else:
-            sd._mover_croqui(objs, min(xs) - min(fx), y_lin - cx[3])
+            # o estribo do bloco alinhado com o bloco pelo retângulo (sem a perna inclinada, pedido de 17/11/2026)
+            ref = fer.pontos[2][0] if p.papel == "bloco_estribo" else min(fx)
+            sd._mover_croqui(objs, min(xs) - ref, y_lin - cx[3])
             y_lin = f.caixa(objs)[1] - 4.5 * t
     return f.objetos[n0:]
 
@@ -695,13 +711,19 @@ def _montar(d: am.MuroDados, det: am.DetalheTrecho, trecho: int, escala_pedida, 
     cx = f.caixa(objs)
     sd._mover_croqui(objs, forma[2] + 2.0 * vao - cx[0], 0.0)
     armacao = f.caixa(objs)
-    base_y = min(forma[1], armacao[1] - 3.0 * t)                  # a chamada do último croqui da base
-    titulo_secao_y = base_y - 2.5 * t
+    # a legenda dos corridos à direita do fuste da armação, na altura do meio para cima do fuste (pedido de
+    # 17/11/2026): à direita de tudo o que fica acima da base (o fuste, as faixas dos N6 e os textos delas)
+    hb, H = float(d.muro.altura_base), float(d.muro.altura)
+    acima = [c for c in (f.caixa([o]) for o in objs) if c and c[1] > hb - 1e-6]
+    x_fuste = max(c[2] for c in acima) if acima else armacao[2]
+    _corridos(f, d, det, x_fuste + 3.0 * t, hb + 0.70 * (H - hb))
+    bloco = f.caixa()
+    # os títulos das seções em cima, centrados em cada seção, entre o desenho e o título do trecho (pedido de
+    # 17/11/2026; antes ficavam embaixo)
+    titulo_secao_y = bloco[3] + 2.0 * t
     f.texto(N_SECAO, "SEÇÃO TRANSVERSAL", ((forma[0] + forma[2]) / 2, titulo_secao_y), altura_mm=sd.TITULO_CORTE_MM)
     f.texto(N_SECAO, "SEÇÃO TRANSVERSAL - ARMAÇÃO", ((armacao[0] + armacao[2]) / 2, titulo_secao_y),
             altura_mm=sd.TITULO_CORTE_MM)
-    bloco = f.caixa()
-    _corridos(f, d, det, armacao[0], titulo_secao_y - vao)
     direita = bloco[2]
 
     # tabela, resumo e notas à direita, com o topo na altura do topo da seção

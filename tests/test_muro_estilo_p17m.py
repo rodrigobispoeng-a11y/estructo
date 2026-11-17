@@ -121,17 +121,24 @@ def test_linhas_de_estacas_a_10_cm_das_bordas():
     assert mu.validar_estacas(dataclasses.replace(d.muro, estacas=mu.EstacasMuro(diametro=1.0)), "m")
 
 
-def test_bloco_sobre_estacas_feixes_estribo_e_malha_entre_faixas():
-    """Oráculo à mão, trecho de 10 m, estacas a cada 2,0 m: n = ⌊10/2⌋ = 5 estacas em 1, 3, 5, 7, 9 m; feixe de 4
-    barras por estaca → 20 barras; estribo Ø6,3 c/20 com e = 3 + 0,315 cm: ⌊(10 − 0,0663)/0,20⌋ + 1 = 50."""
+def test_bloco_sobre_estacas_u_nas_estacas_e_estribo_entre_elas():
+    """Arranjo do Eng. Rodrigo (17/11/2026): U de baixo e de cima só no alinhamento das estacas, estribo só entre um
+    conjunto de estacas e outro. Oráculo à mão, trecho de 10 m, estacas a cada 2,0 m: n = ⌊10/2⌋ = 5 estacas em 1, 3, 5,
+    7, 9 m; feixe de 4 barras por estaca → 20 U de baixo e 20 de cima, a ±(Ø + a_h)/2 e ±3(Ø + a_h)/2 do eixo, com
+    a_h = máx(2; 1,6; 1,2·1,9) = 2,28 cm → passo 3,88 cm. Faixa = máx(1,2·30; 3·3,88 + 1,6) = 36 cm. Estribo Ø6,3 c/20
+    com e = 3 + 0,315 cm: ⌊(10 − 0,0663)/0,20⌋ + 1 = 50 estações em 0,0332 + 0,2k; caem a menos de 18 cm de cada
+    estaca as de 0,8332 e 1,0332 (e as homólogas): 2 por estaca → 50 − 10 = 40."""
     from estructo.aplicacoes import muro as am
     det = am.detalhar_trecho(_com_estacas(), 10.0)
     por = {p.papel: p for p in det.posicoes}
     assert det.estacas == pytest.approx([1.0, 3.0, 5.0, 7.0, 9.0])
-    assert por["bloco_feixe"].quantidade == 20 and por["bloco_feixe"].forma == "U"
-    assert por["bloco_estribo"].quantidade == 50 and por["bloco_estribo"].forma == "estribo"
-    faixa = max(1.2 * 0.30, 3 * (0.016 + 0.0228) + 0.016)
-    assert all(all(abs(t - e) > faixa / 2 for e in det.estacas) for t in por["base_inferior"].estacoes)
+    assert "bloco_feixe" not in por
+    esperado = [e + k * 0.0388 for e in (1, 3, 5, 7, 9) for k in (-1.5, -0.5, 0.5, 1.5)]
+    for papel in ("base_inferior", "base_superior"):
+        assert por[papel].forma == "U" and por[papel].quantidade == 20
+        assert por[papel].estacoes == pytest.approx(esperado, abs=1e-6)
+    assert por["bloco_estribo"].quantidade == 40 and por["bloco_estribo"].forma == "estribo"
+    assert all(all(abs(t - e) > 0.18 for e in det.estacas) for t in por["bloco_estribo"].estacoes)
     # a base vai para dentro do estribo: o U de baixo a c + Ø do estribo + Ø/2 do fundo
     ys = [q[1] for q in por["base_inferior"].perfil]
     assert min(ys) == pytest.approx(0.03 + 0.0063 + 0.008, abs=1e-6)

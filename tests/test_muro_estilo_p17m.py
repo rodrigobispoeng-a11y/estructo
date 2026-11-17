@@ -22,16 +22,24 @@ def _doc():
     return md.documento(_dados())
 
 
-def test_espessura_035_no_contorno_e_nos_ferros_so_no_muro():
+def test_espessura_035_no_contorno_e_nos_ferros_de_todos_os_detalhes():
     doc = _doc()
     assert dx.espessura_do_nivel(doc, "Forma no corte") == 35
     assert dx.espessura_do_nivel(doc, "Ferros") == 35 and dx.espessura_do_nivel(doc, "Barras na seção") == 35
     assert dx.espessura_do_nivel(doc, "Barras cortadas") is None          # os pontos das barras corridas: pena normal
     assert dx.espessura_do_nivel(doc, "Tabela de ferros") is None
     assert dx.espessura_do_nivel(doc, "Cotas e rótulos") is None
+    # 17/11/2026 (Eng. Rodrigo): vale para todos os detalhes de armadura, não para a planta de fôrmas
     outro = md.documento(_dados())
     outro.aplicacao = {**outro.aplicacao, "tipo": "sapata"}
-    assert dx.espessura_do_nivel(outro, "Ferros") is None
+    assert dx.espessura_do_nivel(outro, "Ferros") == 35 and dx.espessura_do_nivel(outro, "Forma") == 35
+    outro.tipo = "armadura_pilar"
+    assert dx.espessura_do_nivel(outro, "Estribos e grampos na seção") == 35
+    assert dx.espessura_do_nivel(outro, "Pilar (seção)") == 35
+    assert dx.espessura_do_nivel(outro, "Círculos das barras") is None
+    assert dx.espessura_do_nivel(outro, "Textos de armação") is None
+    outro.tipo = "planta_formas"
+    assert dx.espessura_do_nivel(outro, "Forma") is None
 
 
 def test_dxf_do_muro_com_pena_grossa_textos_finos_e_hachura_de_solo(tmp_path):

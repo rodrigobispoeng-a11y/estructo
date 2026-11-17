@@ -37,18 +37,27 @@ DICIONARIO_OBJETOS = "ESTRUCTO_OBJETOS"
 ESTILO_ROMANS = "Romans"
 # padrão da hachura do desenho → (padrão ISO do DXF, ângulo); «Sólida» é o preenchimento cheio e «Terra», o EARTH
 # 16/11/2026 (Eng. Rodrigo, detalhe do muro): o contorno da seção e os ferros saem com 0,35 mm, como no CAD do
-# escritório. Lineweight do DXF em centésimos de mm; vale para os detalhes de `TIPOS_COM_PENA_GROSSA`
+# escritório; 17/11/2026: vale para TODOS os detalhes de armadura (`armadura_*` e punção). Lineweight do DXF em
+# centésimos de mm
 ESPESSURA_GROSSA = 35
-TIPOS_COM_PENA_GROSSA = {"muro"}
+NIVEIS_CONTORNO = {"forma no corte", "forma", "pilar (seção)"}
+
+
+def _e_detalhe(doc) -> bool:
+    tipo = getattr(doc, "tipo", "") or ""
+    return tipo.startswith("armadura_") or tipo == "puncao"
 
 
 def espessura_do_nivel(doc, nome_nivel: str) -> int | None:
-    """Lineweight do nível no DXF: 0,35 mm no contorno da seção («Forma no corte») e nos ferros dos detalhes de
-    `TIPOS_COM_PENA_GROSSA`; None = o da camada."""
-    if (doc.aplicacao or {}).get("tipo") not in TIPOS_COM_PENA_GROSSA:
+    """Lineweight do nível no DXF: 0,35 mm no contorno da seção e nos ferros (barras, armaduras, estribos) dos
+    detalhes de armadura; None = o da camada (cotas, textos, tabelas, círculos e pontos das barras cortadas)."""
+    if not _e_detalhe(doc):
         return None
     n = (nome_nivel or "").strip().lower()
-    if n == "forma no corte" or (("ferro" in n or "barra" in n) and "tabela" not in n and "cortad" not in n):
+    if n in NIVEIS_CONTORNO:
+        return ESPESSURA_GROSSA
+    if any(k in n for k in ("ferro", "barra", "armadura", "estribo")) and not any(
+            k in n for k in ("tabela", "cortad", "círculo", "texto")):
         return ESPESSURA_GROSSA
     return None
 

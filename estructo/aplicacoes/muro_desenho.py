@@ -39,12 +39,12 @@ from estructo.desenho.ferros import BITOLAS
 from estructo.modelo import muros as mu
 from estructo.modelo.elementos import DesenhoPlanta
 
-N_HACHURA, N_TERRENO, N_NIVEL = 230, 228, 229
+N_HACHURA, N_TERRENO, N_NIVEL, N_REF_NIVEL = 230, 228, 229, 231
 COR_SOLO = "#808080"                        # a hachura de solo do aterro no DXF: cinza médio (16/11/2026)
 NIVEIS = ((N_FORMA, "Forma"), (N_BARRA, "Barras na seção"), (N_FERRO, "Ferros"), (N_COTA, "Cotas e rótulos"),
           (N_TITULO, "Título"), (N_TABELA, "Tabela de ferros"), (N_NOTAS, "Notas"), (N_SECAO, "Forma no corte"),
           (N_BARRA_CORTE, "Barras cortadas"), (N_HACHURA, "Hachura do concreto"), (N_TERRENO, "Terreno e aterro"),
-          (N_NIVEL, "Níveis"))
+          (N_NIVEL, "Níveis"), (N_REF_NIVEL, "Referência dos níveis (tracejada)"))
 ESCALAS_ACEITAS = (None, 20, 25, 30, 50)
 ESTACA_TRAMO_MM = 24.0                      # tramo de estaca desenhado sob a base (mm de papel, MuroCalc ESTACA_SECAO_MM)
 ESCALA_PADRAO = 25
@@ -390,7 +390,13 @@ def _secao_forma(f: sd._Folha, d: am.MuroDados) -> None:
     _hachura_aterro(f, d)
     # marcas de nível (pedido de 16/11/2026): no aterro, por cima do talão, e no topo da base, no talão
     # o do topo da base na ponta do talão, com o texto já fora da hachura do aterro
-    x_base = 1.5 * t if m.tipologia == "L-EXT" else B - 0.6 * t     # no L-EXT, sem talão: na ponta
+    if m.tipologia == "L-EXT":
+        x_base = 1.5 * t                                            # no L-EXT, sem talão: na ponta
+    else:
+        # pedido de 17/11/2026: o nível do topo da base fora da cota da altura da base (em B + 2,5 t), puxado por uma
+        # linha tracejada a partir da quina do talão
+        x_base = B + 6.0 * t
+        f.prim(N_REF_NIVEL, "Linha", [(B, hb), (x_base + 3.5 * t + _largura(f, texto_nivel(d, hb)), hb)])
     tt = float(m.espessura_topo)                                    # e a do aterro depois do rótulo «ATERRO»
     x_aterro = max(B + 4.0 * t, a + tt + 7.0 * t + _largura(f, "ATERRO"))
     for x, y in ((x_aterro, H), (x_base, hb)):
@@ -635,17 +641,26 @@ def _ficha(f: sd._Folha, d: am.MuroDados, grupo: list) -> list:
 
 
 def _ficha_estribo(f: sd._Folha, d: am.MuroDados, grupo: list, W: float, H: float) -> list:
-    """Croqui do estribo fechado do bloco no formato do Eng. Rodrigo (17/11/2026): o retângulo pelo eixo com o fecho no
-    canto de cima à esquerda, uma ponta saindo a 45° para fora e a outra voltando por dentro, junto ao lado de cima;
-    cotas só do lado de baixo (largura) e do lado direito (altura), em cm pelo eixo."""
+    """Croqui do estribo fechado do bloco no formato do Eng. Rodrigo (17/11/2026 03h04 UTC), o mesmo do estribo do pilar
+    (`pilar_detalhe.croqui_estribo`): o lado esquerdo desenhado como perna inclinada saindo do canto de baixo a 120°
+    (menos, se a projeção passar de 4 mm de papel), a ponta voltando do vértice dela, e o lado curto fechando no canto de
+    cima e descendo a ponta reta; cotas da largura em cima e da altura à direita, em cm pelo eixo."""
     t, p = f.t, grupo[0]
     n0 = len(f.objetos)
     g = (p.ancoragem or {}).get("ponta_reta") or am.perna_gancho_estribo(p.phi, "90")
-    q = min(g, 0.25 * W) / math.sqrt(2.0)            # ponta inclinada (representação)
-    dlt = min(1.2 * f.mm, 0.25 * H)                  # a ponta de dentro, logo abaixo do lado de cima
-    pts = [(-q, H + q), (0.0, H), (0.0, 0.0), (W, 0.0), (W, H), (0.0, H), (0.0, H - dlt), (min(g, 0.5 * W), H - dlt)]
-    f.objetos.append(dd.ObjetoDesenho(nivel=N_FERRO, ferro=_ferro(d, grupo, pts, arcos=[])))
-    f.texto(N_COTA, str(int(math.floor(W * 100 + 0.5))), (W / 2, 1.2 * t))         # entre os eixos, como as fichas
+    r = max(p.raios) if p.raios else p.phi / 1000.0
+    reto = H - r
+    th = 120.0
+    proj = 4.0 * f.mm                                 # PROJ_MAX do pilar (0,4 cm de papel)
+    if reto * abs(math.cos(math.radians(th))) > proj:
+        th = math.degrees(math.acos(-proj / reto))
+    a = math.radians(th)
+    V = (H * math.cos(a), H * math.sin(a))
+    tp = a - math.pi / 2
+    ponta = (V[0] + (g + r) * math.cos(tp), V[1] + (g + r) * math.sin(tp))
+    pts = [ponta, V, (0.0, 0.0), (W, 0.0), (W, H), (0.0, H), (0.0, H - g - r)]
+    f.objetos.append(dd.ObjetoDesenho(nivel=N_FERRO, ferro=_ferro(d, grupo, pts, arcos=[[1, r], [5, r]])))
+    f.texto(N_COTA, str(int(math.floor(W * 100 + 0.5))), (W / 2, H + 1.2 * t))         # entre os eixos, como as fichas
     f.texto(N_COTA, str(int(math.floor(H * 100 + 0.5))), (W + 1.2 * t, H / 2), angulo=math.pi / 2)
     return f.objetos[n0:]
 

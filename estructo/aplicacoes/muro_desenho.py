@@ -199,7 +199,7 @@ def _cotas(f: sd._Folha, d: am.MuroDados, cobrimentos: bool = True) -> None:
     f.cota((a, H), (a + tt, H), (0.0, 1.0), 2.5 * t, tt)
     if cobrimentos:
         f.cota((a, H), (a + d.cobrimento_livre, H), (0.0, 1.0), 5.0 * t, d.cobrimento_livre)
-    else:
+    elif m.tipologia != "L-EXT":                    # sem talão (L-EXT), a altura da base fica só à esquerda
         f.cota((B, 0.0), (B, hb), (1.0, 0.0), 2.5 * t, hb)
     fundo = -float(m.dente_altura) if m.dente else 0.0
     baixo = (0.0, -1.0)
@@ -326,7 +326,10 @@ def _secao_forma(f: sd._Folha, d: am.MuroDados) -> None:
     _hachura_aterro(f, d)
     # marcas de nível (pedido de 16/11/2026): no aterro, por cima do talão, e no topo da base, no talão
     # o do topo da base na ponta do talão, com o texto já fora da hachura do aterro
-    for x, y in ((B + 4.0 * t, H), (B - 0.6 * t, hb)):
+    x_base = 1.5 * t if m.tipologia == "L-EXT" else B - 0.6 * t     # no L-EXT, sem talão: na ponta
+    tt = float(m.espessura_topo)                                    # e a do aterro depois do rótulo «ATERRO»
+    x_aterro = max(B + 4.0 * t, a + tt + 7.0 * t + _largura(f, "ATERRO"))
+    for x, y in ((x_aterro, H), (x_base, hb)):
         _marca_nivel(f, x, y, texto_nivel(d, y))
 
 
@@ -337,9 +340,17 @@ def _hachura_aterro(f: sd._Folha, d: am.MuroDados) -> None:
     m, t = d.muro, f.t
     H, hb, B, a, tb, tt = (float(v) for v in (m.altura, m.altura_base, m.largura_base, m.ponta, m.espessura_base,
                                               m.espessura_topo))
-    w = 0.3 * min(B - a - tb, H - hb)
-    xi = a + max(tb, tt) + w
-    contorno = [(a + tb, hb), (B, hb), (B, hb + w), (xi, hb + w), (xi, H - w), (B, H - w), (B, H), (a + tt, H)]
+    if m.tipologia == "L-EXT":
+        # L-EXT (divisa): o aterro fica além da face do fuste (x = B), da base ao topo; a faixa em C abraça essa face
+        # e tem as abas do comprimento da ponta, espelhando o L-INT
+        w = 0.3 * min(a, H - hb)
+        c = max(a, 3.0 * w)
+        contorno = [(B, 0.0), (B + c, 0.0), (B + c, w), (B + w, w), (B + w, H - w), (B + c, H - w), (B + c, H),
+                    (B, H)]
+    else:
+        w = 0.3 * min(B - a - tb, H - hb)
+        xi = a + max(tb, tt) + w
+        contorno = [(a + tb, hb), (B, hb), (B, hb + w), (xi, hb + w), (xi, H - w), (B, H - w), (B, H), (a + tt, H)]
     f.objetos.append(dd.ObjetoDesenho(nivel=N_TERRENO, anotacao=DesenhoPlanta(
         tipo="Hachura", pontos=contorno, padrao_hachura="Solo", cor=COR_SOLO)))
 

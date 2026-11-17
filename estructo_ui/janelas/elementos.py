@@ -709,6 +709,14 @@ AJUDA_ATERRO_MURO = ("Para a estabilidade e o dimensionamento do muro (P.6c8, mo
                      "<b>drenagem eficaz</b> (padrão Sim, D-279): sem ela o aterro é calculado saturado; "
                      "<b>camadas</b> do aterro, de cima para baixo (vazio = homogêneo).")
 METODO_DO_EDIFICIO = ""      # o "Do edifício" da escolha do método (None no domínio)
+FUNDACAO_DIRETA, FUNDACAO_ESTACAS = "Direta", "Estacas"
+AJUDA_ESTACAS_MURO = ("Muro sobre duas linhas de estacas (binário), a 10 cm + Ø/2 das bordas da base, calculado como no "
+                      "MuroCalc: reações das estacas, bloco (biela e tirante ou flexão, punção e viga longitudinal) e "
+                      "o arranjo do escritório (U sobre as estacas, estribo entre elas). As <b>capacidades "
+                      "admissíveis</b> vêm do projeto geotécnico (NBR 6122:2022); vazio = estaca não verificada. A "
+                      "tração admissível é 70 % da compressão. σadm e φ' da base não entram.")
+CAMPOS_ESTACA = dict(estaca_tipo="tipo", estaca_diametro="diametro", estaca_espacamento="espacamento",
+                     estaca_comprimento="comprimento", estaca_compressao="compressao", estaca_horizontal="horizontal")
 # P.6c7b: etapas construtivas (D-193 item 5); a tabela abre no botão "Etapas…" (estructo_ui/janelas/etapas_muro.py)
 AJUDA_ETAPAS_MURO = ("Etapas da obra deste muro. Por padrão a laje trava o topo; marque a etapa em que ela ainda não "
                      "trava (cortina em balanço antes da laje): a Análise calcula essa etapa com o muro em balanço e "
@@ -772,6 +780,21 @@ DESCRICAO_MURO = DescricaoObjeto("Muro", "muro_arrimo", (
                   grupo="Solo de fundação", ajuda=AJUDA_FUNDACAO_MURO),
     _sobreposicao("atrito_base", "φ' do solo de fundação (atrito na base)", "angulo", casas=1, maximo=_ANGULO_MAXIMO,
                   grupo="Solo de fundação", ajuda=AJUDA_FUNDACAO_MURO),
+    # P.6c10 (17/11/2026): fundação em estacas em binário, calculada pelo motor do MuroCalc (estacas e bloco)
+    Propriedade("fundacao", "Fundação", "Fundação", ESCOLHA, opcoes=(("Direta (sapata corrida)", FUNDACAO_DIRETA),
+                                                                     ("Estacas em binário", FUNDACAO_ESTACAS)),
+                ajuda=AJUDA_ESTACAS_MURO),
+    Propriedade("estaca_tipo", "Tipo de estaca", "Fundação", ESCOLHA,
+                opcoes=tuple((t, t) for t in muros_mod.TIPOS_ESTACA_MURO), ajuda=AJUDA_ESTACAS_MURO),
+    _medida("estaca_diametro", "Ø da estaca", "Fundação", ajuda=AJUDA_ESTACAS_MURO),
+    Propriedade("estaca_espacamento", "Espaçamento das estacas", "Fundação", NUMERO, grandeza="comprimento",
+                minimo=0.0, minimo_inclusivo=False, casas=2, ajuda=AJUDA_ESTACAS_MURO),
+    Propriedade("estaca_comprimento", "Comprimento da estaca", "Fundação", NUMERO, grandeza="comprimento",
+                minimo=0.0, minimo_inclusivo=False, casas=2, ajuda=AJUDA_ESTACAS_MURO),
+    Propriedade("estaca_compressao", "Compressão admissível por estaca", "Fundação", NUMERO, grandeza="forca",
+                minimo=0.0, minimo_inclusivo=False, casas=1, obrigatorio=False, ajuda=AJUDA_ESTACAS_MURO),
+    Propriedade("estaca_horizontal", "Horizontal admissível por estaca", "Fundação", NUMERO, grandeza="forca",
+                minimo=0.0, casas=1, obrigatorio=False, ajuda=AJUDA_ESTACAS_MURO),
     Propriedade("inclinacao_aterro", "β (inclinação do aterro)", "Aterro, frente e drenagem", NUMERO, grandeza="angulo",
                 minimo=0.0, maximo=_ANGULO_MAXIMO, casas=1, ajuda=AJUDA_ATERRO_MURO),
     Propriedade("solo_frente", "Solo à frente (altura do fundo da base)", "Aterro, frente e drenagem", NUMERO,
@@ -847,6 +870,10 @@ class AtributosMuro(_ComNiveis):
             return "Homogêneo" if not n else f"{n} camada{'s' if n > 1 else ''}"
         if chave == "metodo" and m.metodo is None:
             return METODO_DO_EDIFICIO                                   # P.6c7: a opção "Do edifício"
+        if chave == "fundacao":                                         # P.6c10
+            return FUNDACAO_DIRETA if m.estacas is None else FUNDACAO_ESTACAS
+        if chave in CAMPOS_ESTACA:
+            return getattr(m.estacas or muros_mod.EstacasMuro(), CAMPOS_ESTACA[chave])
         return getattr(m, chave, padrao)
 
     def __getitem__(self, chave: str) -> Any:
@@ -856,6 +883,15 @@ class AtributosMuro(_ComNiveis):
         campos = self._niveis_para_o_dominio({k: v for k, v in alteracoes.items() if k not in CALCULADOS_MURO})
         if campos.get("metodo") == METODO_DO_EDIFICIO:
             campos["metodo"] = None                                      # P.6c7: volta a herdar do edifício
+        # P.6c10: os campos da estaca viram o `EstacasMuro` do muro; «Direta» tira as estacas
+        estaca = {CAMPOS_ESTACA[k]: campos.pop(k) for k in list(campos) if k in CAMPOS_ESTACA}
+        fundacao = campos.pop("fundacao", None)
+        atual = self.obj.estacas
+        if fundacao == FUNDACAO_DIRETA:
+            campos["estacas"] = None
+        elif fundacao == FUNDACAO_ESTACAS or (estaca and atual is not None):
+            import dataclasses
+            campos["estacas"] = dataclasses.replace(atual or muros_mod.EstacasMuro(), **estaca)
         return campos
 
 

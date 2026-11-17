@@ -276,8 +276,35 @@ def validar_trecho(s):
     w = f"Trecho {s.get('name', '')}: "
     if s.get('typology') not in ('L-INT', 'L-EXT'):
         raise ValueError(f'{w}tipologia L-INT ou L-EXT (o motor do Estructo só tem o muro em L).')
-    if s['foundation']['type'] != 'direct':
-        raise ValueError(f'{w}só fundação direta no motor do Estructo.')
+    f = s['foundation']
+    if f['type'] not in ('direct', 'piles'):
+        raise ValueError(f'{w}fundação: tipo deve ser direct (sapata corrida) ou piles (estacas).')
+    if f['type'] == 'piles':
+        # P.6c10 (17/11/2026): as regras do `project.validate` do app para as estacas, numa só implementação
+        # (`estacas.geometria_estacas` e `capacidades_estacas`, item 6.3a do app)
+        from estructo.fundacoes.muros.motor import estacas as _EST
+        if not isinstance(f.get('piles'), dict):
+            raise ValueError(f'{w}fundação: com estacas, informe os dados das estacas.')
+        try:
+            g = _EST.geometria_estacas(f['piles'], s['section']['B'])
+            _EST.capacidades_estacas(s)
+        except ValueError as exc:
+            raise ValueError(f'{w}estacas: {exc}') from None
+        # as duas normalizações do `project.validate` do app que o motor das estacas pressupõe (exceção à regra
+        # «não normaliza»): eixos derivados pela folga de 0,10 m (item 8.34a, D-148) e o estribo do bloco padrão
+        # (item 8.60, D-193: o da distribuição, 2 ramos)
+        f['piles']['x_front'], f['piles']['x_back'] = g['x_front'], g['x_back']
+        f['piles'].pop('capacity_basis', None)       # campo antigo do app (6.2a): a capacidade é sempre admissível (D-54)
+        r = s['reinforcement']
+        if r.get('bloco_estribo') is None:
+            d_ = r['distribution']
+            r['bloco_estribo'] = dict(diameter=d_['diameter'], spacing=d_['spacing'], ramos=2)
+        else:
+            r['bloco_estribo'].setdefault('ramos', 2)
+            n = r['bloco_estribo']['ramos']
+            if isinstance(n, bool) or not isinstance(n, (int, float)) or n != int(n) or not 2 <= n <= 16 or int(n) % 2:
+                raise ValueError(f'{w}armadura bloco_estribo: ramos: número par de 2 a 16.')
+            r['bloco_estribo']['ramos'] = int(n)
     sec, so = s['section'], s['soil']
     ws = w + 'seção: '
     for k in ('wall_height', 't_top', 't_base', 'base_height', 'B'):
@@ -326,7 +353,7 @@ def validar_trecho(s):
     _validar_camadas(so, wso)
     _validar_materiais(s, w, tt, hb)
     r = s['reinforcement']
-    for k in REINFORCEMENT_POSITIONS + tuple(x for x in ('key',) if r.get(x) is not None):
+    for k in REINFORCEMENT_POSITIONS + tuple(x for x in ('key', 'bloco_estribo') if r.get(x) is not None):
         wr = f'{w}armadura {k}: '
         bar = r[k]
         if not (bar['diameter'] > 0 and bar['spacing'] > 0):

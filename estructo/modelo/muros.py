@@ -74,11 +74,16 @@ ALTURA_BLOCO_ESTACAS = 0.40    # m, altura inicial da base com estacas (MuroCalc
 class EstacasMuro:
     """Estacas em binário sob a base do muro (`foundation.piles` do MuroCalc). Medidas em m. As duas linhas ficam a
     `FOLGA_ESTACA_BORDA` das bordas da base (`linhas_de_estacas`), como o app deriva x_front e x_back de Ø e B.
-    `comprimento`: 12 m, o padrão do escritório para a hélice contínua (D-255, 15/11/2026); só vai ao desenho."""
+    `comprimento`: 12 m, o padrão do escritório para a hélice contínua (D-255, 15/11/2026); só vai ao desenho.
+    `compressao` e `horizontal`: capacidades ADMISSÍVEIS por estaca (kN, do projeto geotécnico, NBR 6122:2022; D-54 do
+    app); None = não informada (a verificação da estaca fica «Não verificado»). A tração admissível é 70 % da
+    compressão (D-219 do app, padrão a confirmar com o projeto geotécnico)."""
     tipo: str = TIPOS_ESTACA_MURO[0]
     diametro: float = 0.30
     espacamento: float = 2.0
     comprimento: float = 12.0
+    compressao: float | None = None
+    horizontal: float | None = None
 
 
 def _novo_id() -> str:
@@ -596,6 +601,11 @@ def validar_estacas(m: Muro, base: str) -> list:
     for campo in ("diametro", "espacamento", "comprimento"):
         if not _positivo(getattr(e, campo)):
             p.append(Problema(ERRO, f"{base}.estacas.{campo}", f"{nome}: {campo} da estaca deve ser positivo."))
+    for campo in ("compressao", "horizontal"):
+        v = getattr(e, campo)
+        if v is not None and not (_positivo(v) or (campo == "horizontal" and v == 0)):
+            p.append(Problema(ERRO, f"{base}.estacas.{campo}", f"{nome}: a capacidade admissível ({campo}) da estaca "
+                                                                 "deve ser positiva ou não informada."))
     if p:
         return p
     if e.espacamento <= e.diametro + TOL_SECAO:

@@ -141,7 +141,8 @@ def trecho_do_muro(edificio, muro, etapa, projeto=None, drenagem_eficaz: bool | 
     trecho e o motor satura o aterro; None = o `drenagem_eficaz` do muro (P.6c8c; padrão True, D-279)."""
     from estructo.modelo import muros as mu
     nome = muro.nome or "Muro"
-    if muro.tensao_admissivel is None or muro.atrito_base is None:
+    estacas = getattr(muro, "estacas", None)
+    if estacas is None and (muro.tensao_admissivel is None or muro.atrito_base is None):
         raise ValueError(f"{nome}: informe a tensão admissível e o φ' do solo de fundação (painel do muro)")
     pav = _pavimento(edificio, muro)
     ef = mu.empuxo_efetivo(edificio, muro, projeto)
@@ -162,13 +163,20 @@ def trecho_do_muro(edificio, muro, etapa, projeto=None, drenagem_eficaz: bool | 
                      c=float(ef.coesao), delta=math.degrees(ef.delta), beta=math.degrees(float(muro.inclinacao_aterro)),
                      q=max(0.0, float(etapa.sobrecarga or 0.0)), water_level=na, passive=bool(muro.passivo),
                      h_front=float(muro.solo_frente),
-                     sigma_adm=float(muro.tensao_admissivel),
+                     sigma_adm=None if muro.tensao_admissivel is None else float(muro.tensao_admissivel),
                      layers=camadas_da_etapa(edificio, muro, h_solo - hb, projeto))
     if drenagem_eficaz is None:
         drenagem_eficaz = bool(muro.drenagem_eficaz)
     if not drenagem_eficaz:
         for parte in ("back_drain", "weep_holes", "bottom_drain"):
             s["drainage"][parte]["enabled"] = False
+    if estacas is not None:
+        # P.6c10: fundação em estacas em binário (`foundation.piles` do app; item 6.2a): as duas linhas a 0,10 m + Ø/2
+        # das bordas (D-148 do app, `validar_trecho` deriva os eixos), capacidades admissíveis do muro (D-54)
+        pl = mt.new_piles()
+        pl.update(kind=estacas.tipo, diameter=float(estacas.diametro), spacing=float(estacas.espacamento),
+                  length=float(estacas.comprimento), compression=estacas.compressao, horizontal=estacas.horizontal)
+        s["foundation"] = dict(type="piles", piles=pl)
     s["materials"]["concrete_weight"] = _criterio(projeto, edificio, muro, "peso_especifico_concreto_armado")
     s["criteria"].update(method=ef.metodo, fs_overturning=_criterio(projeto, edificio, muro, "muros_fs_tombamento"),
                          fs_sliding=_criterio(projeto, edificio, muro, "muros_fs_deslizamento"),
@@ -196,7 +204,9 @@ def verificar_muro(edificio, muro, projeto=None, drenagem_eficaz: bool | None = 
         for i, etapa in enumerate(etapas):
             s = trecho_do_muro(edificio, muro, etapa, projeto, drenagem_eficaz,
                                cargas_topo if i == len(etapas) - 1 else None)
-            phi_base = math.degrees(float(muro.atrito_base))
+            # em estacas o φ' da base não entra (os checks da base direta são «Não aplicável»): vale o do aterro
+            phi_base = (math.degrees(float(muro.atrito_base)) if muro.atrito_base is not None
+                        else float(s["soil"]["phi"]))
             # passivo: o menor φ' entre o aterro e o solo de fundação (hipótese conservadora, P.6c8c; o app usa o do
             # aterro só no modo σadm, em que não conhece o solo de fundação)
             phi_passivo = min(float(s["soil"]["phi"]), phi_base)

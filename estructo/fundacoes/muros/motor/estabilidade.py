@@ -1219,8 +1219,8 @@ def verificar_trecho(segment, subpressao='linear', sigma_comparacao='total', **k
     _P.exigir_muro(segment)        # trecho CORTINA: cálculo próprio (Fase 8, item 8.19)
     externas = [estabilidade_global(segment)]
     if segment['foundation']['type'] != 'direct':
-        # Estructo (P.6c8a): o muro em estacas não veio do MuroCalc (o modelo de muro tem só fundação direta)
-        raise ValueError('fundação em estacas: fora do motor do Estructo (o modelo de muro tem só fundação direta)')
+        # Estructo (P.6c10, 17/11/2026): o muro em estacas veio do MuroCalc (`motor.estacas` e `motor.bloco_estacas`)
+        from estructo.fundacoes.muros.motor import estacas as _EST       # import tardio: estacas → esforcos → este
         fs, ten = verificar_tombamento_deslizamento(segment), tensoes_base(segment)
         cap = verificar_capacidade_carga(segment)
         ve = _EST.verificar_estacas(segment, subpressao=subpressao)

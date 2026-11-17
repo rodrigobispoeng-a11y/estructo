@@ -152,10 +152,7 @@ def test_bloco_sobre_estacas_u_nas_estacas_e_estribo_entre_elas():
     assert min(ys) == pytest.approx(0.03 + 0.0063 + 0.008, abs=1e-6)
 
 
-def test_muro_sobre_estacas_desenha_as_estacas_e_recusa_o_calculo():
-    from estructo.fundacoes.muros import central as mc
+def test_muro_sobre_estacas_desenha_as_estacas():
     doc = md.documento(_com_estacas())
     textos = [o.anotacao.texto for o in doc.objetos if o.anotacao is not None and o.anotacao.tipo == "Texto"]
     assert "ESTACA HÉLICE CONTÍNUA Ø30" in textos and "L=12m" in textos
-    r = mc.calcular_muro(None, None, _com_estacas().muro)
-    assert r.erro and "estacas" in r.erro

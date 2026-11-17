@@ -299,7 +299,7 @@ def _grupos_estribo(project: dict, idx: list[int]) -> tuple[list[dict], dict, di
         seg = project['segments'][i]
         if not estados_estribo(seg):
             continue
-        # Estructo: só fundação direta (o bloco sobre estacas do app ficou fora da cópia); com estacas, o import falha
+        # Estructo P.6c10 (17/11/2026): o bloco sobre estacas veio do app
         from estructo.fundacoes.muros.motor import bloco_estacas as BE
         vigas = _vigas(seg)
         Lt = _comprimento_trecho(project, i)

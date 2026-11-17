@@ -12,6 +12,12 @@ também só com os imports trocados, salvo: o `predimensionamento` ganhou `bitol
 restringem as candidatas) e usa `trecho.validar_trecho`; o `armadura_auto_muro` só importa o bloco sobre estacas com
 estacas.
 
+P.6c10 (17/11/2026) trouxe `estacas` (binário das estacas, item 6.2a do app) e `bloco_estacas` (bloco corrido sobre
+as duas linhas, itens 6.2b e 8.67), do mesmo commit, só com os imports trocados; `trecho.validar_trecho` passou a
+aceitar a fundação em estacas com as duas normalizações que o motor pressupõe (eixos derivados, D-148, e o estribo do
+bloco padrão, D-193). Os testes de estacas e do bloco vieram junto (`tests/test_muro_motor_estacas*.py`,
+`..._bloco_estacas.py`, `..._cortante_bloco_d218.py`), sem os do detalhamento, da memória e do DXF do app.
+
 Diferenças conhecidas em relação ao app (revisão do P.6c8a):
 - os ramos de CORTINA em `secao` (troca de tipologia e camadas da cortina, D-64, D-109, D-111 e D-162 do MuroCalc)
   ficam mortos: o Estructo não lança cortina por este caminho (a cortina de estacas é outro elemento);

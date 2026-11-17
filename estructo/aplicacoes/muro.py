@@ -47,10 +47,11 @@ _TOL = 1e-9
 
 ORDEM_PAPEIS = ("fuste_terra_longa", "fuste_terra_curta", "fuste_terra_arranque", "fuste_livre",
                 "fuste_livre_arranque", "base_inferior", "base_superior", "dente", "dist_fuste_terra",
-                "dist_fuste_livre", "dist_base_inferior", "dist_base_superior", "dist_dente")
+                "dist_fuste_livre", "dist_base_inferior", "dist_base_superior", "dist_dente", "bloco_feixe",
+                "bloco_estribo")
 ELEMENTO = {"fuste_terra_longa": "fuste", "fuste_terra_curta": "fuste", "fuste_terra_arranque": "fuste",
             "fuste_livre": "fuste", "fuste_livre_arranque": "fuste", "base_inferior": "base", "base_superior": "base",
-            "dente": "dente"}
+            "dente": "dente", "bloco_feixe": "base", "bloco_estribo": "base"}
 # faces com tração presumida sem o dimensionamento (D-41 do app)
 TRACIONADAS_PADRAO = {("ponta", "inferior"), ("talão", "superior")}
 
@@ -135,6 +136,7 @@ class DetalheTrecho:
     posicoes: list
     avisos: list
     pendencias: list
+    estacas: list = field(default_factory=list)   # P.6c10: eixos das estacas ao longo do trecho (m), as duas linhas
 
     @property
     def massa(self) -> float:
@@ -306,6 +308,12 @@ class _Ctx:
         self.fd = self.arr.distribuicao.diametro / 1000.0
         self.lint = m.tipologia == "L-INT"
         self.compat = bool(d.compativel_murocalc)
+        # P.6c10 (MuroCalc item 6.3b): com estacas, a base é o bloco e o estribo fechado dele fica no cobrimento; as
+        # barras da base (os dois U, a distribuição e o pé das verticais) vão para dentro dele: cobrimento + Ø do estribo
+        self.estacas = m.estacas
+        est = self.arr.estribo_bloco if m.estacas is not None else None
+        self.fe = est.diametro / 1000.0 if est is not None else 0.0
+        self.cb = self.cs + self.fe
         # D-386 item 5: o cobrimento é a distância da face à barra (NBR 6118:2023 7.4.7.2), na normal da face inclinada
         # do fuste; o recuo horizontal é d/cos θ = d·√(1 + i²) (no app, d)
         inc = (self.tb - self.tt) / (self.H - self.hb)
@@ -382,7 +390,7 @@ def ancoragem_fuste_base(ctx: _Ctx) -> dict:
         return dict(ok=None, geometria=None, motivo=f"Ø{_bitola(phi_mm)} sem pino na Tab. 9.1")
     r = D / 2 + phi / 2
     x_barra = ctx.x_aterro(ctx.hb, ctx.cs + phi / 2)
-    y_pe = ctx.cs + ctx.fd + fbb + phi / 2
+    y_pe = ctx.cb + ctx.fd + fbb + phi / 2
     lv = ctx.hb - y_pe - r
     if ctx.lint:
         sentido, lado = 1.0, "talão"
@@ -478,7 +486,7 @@ def _fuste(ctx: _Ctx, L: float, posicoes: list) -> None:
     bb = ctx.arr.base_inferior.diametro / 1000.0
     a_anc = ancoragem_fuste_base(ctx)
     xb = ctx.x_aterro(hb, ctx.cs + phi / 2)
-    y_pe = ctx.cs + ctx.fd + bb + phi / 2
+    y_pe = ctx.cb + ctx.fd + bb + phi / 2
     # item 8.77 do app: a barra que chega ao topo dobra a 90° e segue até o cobrimento da face livre
     y_tt, x_tt = H - ctx.cl - phi / 2, ctx.a + ctx.cl + phi / 2
     rr_t = ctx.pino(phi_mm) / 2 + phi / 2
@@ -627,8 +635,9 @@ def _base_u(ctx: _Ctx, L: float, posicoes: list) -> None:
     de cima com os ramos por dentro dos do de baixo, descendo até a dobra dele. Ancoragem de cada extremo tracionado
     (ponta embaixo, talão em cima, sem o dimensionamento): gancho a 90° com ℓb,nec (α = 0,7) da face do fuste até o
     início da curva."""
-    hb, B, a, tb, c = ctx.hb, ctx.B, ctx.a, ctx.tb, ctx.cs
+    hb, B, a, tb, c = ctx.hb, ctx.B, ctx.a, ctx.tb, ctx.cb
     fi, fs = ctx.arr.base_inferior.diametro / 1000.0, ctx.arr.base_superior.diametro / 1000.0
+    feixe = _plano_feixe(ctx, L)
     for papel, bar, face in (("base_inferior", ctx.arr.base_inferior, "inferior"),
                              ("base_superior", ctx.arr.base_superior, "superior")):
         phi, phi_mm, s = bar.diametro / 1000.0, bar.diametro, bar.espacamento
@@ -639,8 +648,13 @@ def _base_u(ctx: _Ctx, L: float, posicoes: list) -> None:
             y, x_l, y_ramo = hb - c - fs / 2, c + fi + fs / 2, c + fi / 2 + r_i
         x_r = B - x_l
         rr = ctx.pino(phi_mm) / 2 + phi / 2
-        ts, av = estacoes(L, s, c, phi_mm)
+        ts, av = estacoes(L, s, ctx.cs, phi_mm)
         ctx.avisos += [f"base {face}: {x}" for x in av]
+        if feixe:
+            # bloco sobre estacas (arranjo do Eng. Rodrigo, 17/11/2026): os U de baixo e de cima só no alinhamento das
+            # estacas, em feixe de `feixe_estaca` barras sobre cada uma (MuroCalc item 6.3b, D-57 do app; NBR
+            # 6118:2023, 22.7.4.1.1); entre um conjunto de estacas e outro, só o estribo fechado (`_estribo_bloco`)
+            ts = list(feixe["ts"])
         boa = boa_aderencia(0.0, y, hb)
         ramo = abs(y_ramo - y) - rr
         if ramo < ponta_reta_gancho(phi_mm, "90") - _TOL:
@@ -661,8 +675,12 @@ def _base_u(ctx: _Ctx, L: float, posicoes: list) -> None:
                 ctx.pend.append(f"Base {face}, extremo da {console}: ancoragem não cabe (ℓb,nec = "
                                 f"{_br(nec_g * 100)} cm, reto disponível {_br(max(tang, 0) * 100)} cm).")
         desc = f"Base, U {'de baixo' if face == 'inferior' else 'de cima'} (de ponta a talão, ramos até a face oposta)"
-        posicoes.append(ctx.pos(papel, desc, face, phi_mm, s, [(x_l, y_ramo), (x_l, y), (x_r, y), (x_r, y_ramo)],
-                                [rr, rr], ts, ancoragem=ancs))
+        cantos = [(x_l, y_ramo), (x_l, y), (x_r, y), (x_r, y_ramo)]
+        if feixe:
+            desc = (f"Bloco, U {'de baixo' if face == 'inferior' else 'de cima'} em feixe de {feixe['n']} barras sobre "
+                    "cada estaca (faixa de 1,2 Ø da estaca)")
+        if ts:
+            posicoes.append(ctx.pos(papel, desc, face, phi_mm, s, cantos, [rr, rr], ts, ancoragem=ancs))
 
 
 def _dente(ctx: _Ctx, L: float, posicoes: list) -> None:
@@ -760,19 +778,20 @@ def _distribuicao(ctx: _Ctx, L: float, posicoes: list) -> None:
     _linhas(ctx, "dist_fuste_livre", "Distribuição do fuste, face livre", "livre",
             [(ctx.a + ctx.cl + fL + fd / 2, y) for y in ys], L, ctx.cl, False, posicoes)
     fi, fs = ctx.arr.base_inferior.diametro / 1000.0, ctx.arr.base_superior.diametro / 1000.0
-    x0 = ctx.cs + fi + fs + fd / 2
+    cb = ctx.cb
+    x0 = cb + fi + fs + fd / 2
     if not ctx.compat:
         # D-386 item 1: a primeira e a última linha da base depois das dobras dos dois U (fora do arco)
         r_i = ctx.pino(ctx.arr.base_inferior.diametro) / 2 + fi / 2
         r_s = ctx.pino(ctx.arr.base_superior.diametro) / 2 + fs / 2
-        x0 = max(x0, ctx.cs + fi / 2 + r_i + FOLGA_CORDA, ctx.cs + fi + fs / 2 + r_s + FOLGA_CORDA)
+        x0 = max(x0, cb + fi / 2 + r_i + FOLGA_CORDA, cb + fi + fs / 2 + r_s + FOLGA_CORDA)
     nb = int(math.floor((B - 2 * x0) / s + 1e-9)) + 1
     xs = [x0 + k * s for k in range(max(nb, 0))]
     if not ctx.compat and xs and (B - x0) - xs[-1] > 1e-3:
         # regra do Eng. Rodrigo (16/11/2026): sempre um ferro de amarração na quina; se o espaçamento não termina na
         # quina, entra uma linha a mais (nas duas faces: dois ferros extras, a mesma bitola) junto à dobra do U
         xs.append(B - x0)
-    yb, yt = ctx.cs + fi + fd / 2, hb - ctx.cs - fs - fd / 2
+    yb, yt = cb + fi + fd / 2, hb - cb - fs - fd / 2
     _linhas(ctx, "dist_base_inferior", "Distribuição da base, face inferior", "inferior", [(x, yb) for x in xs], L,
             ctx.cs, boa_aderencia(0.0, yb, hb), posicoes)
     _linhas(ctx, "dist_base_superior", "Distribuição da base, face superior", "superior", [(x, yt) for x in xs], L,
@@ -793,11 +812,77 @@ def _distribuicao(ctx: _Ctx, L: float, posicoes: list) -> None:
         _linhas(ctx, "dist_dente", "Distribuição do dente (duas faces)", "dente", pts, L, ctx.cs, True, posicoes)
 
 
+# ------------------------------------------------------------------------------------------------- bloco sobre estacas
+
+FAIXA_FEIXE = 1.2          # NBR 6118:2023, 22.7.4.1.1: armadura do tirante concentrada em faixa ≈ 1,2 Ø da estaca
+DMAX_FEIXE = DMAX_AGREGADO
+
+
+def eixos_estacas(L: float, s: float) -> list[float]:
+    """Eixos das estacas de uma linha ao longo de um trecho de pontas livres de comprimento L (m): n = máx(1, ⌊L/s⌋),
+    centradas no trecho, com as das pontas a s/2 da borda quando L é múltiplo de s (o arranjo uniforme do binário do
+    MuroCalc, `estacas_isolado`). Hipótese do primeiro corte (P.6c10): as duas linhas nas mesmas estações."""
+    n = max(1, int(math.floor(L / s + 1e-9)))
+    return [L / 2.0 + (k - (n - 1) / 2.0) * s for k in range(n)]
+
+
+def _plano_feixe(ctx: _Ctx, L: float) -> dict | None:
+    """Feixe em U sobre cada estaca, na face inferior do bloco (MuroCalc item 6.3b, D-57 do app; NBR 6118:2023,
+    22.7.4.1.1): `feixe_estaca` barras do Ø da base inferior, centradas no eixo da estaca, com o passo Ø + a_h
+    (18.3.2.2). As duas linhas nas mesmas estações dão um feixe só por estação (as famílias do app se fundem). O número de
+    barras vem do arranjo (sem o cálculo do bloco, que fica para o porte do `bloco_estacas`)."""
+    e = ctx.estacas
+    n = ctx.arr.feixe_estaca
+    if e is None or not n:
+        return None
+    phi = ctx.arr.base_inferior.diametro / 1000.0
+    passo = phi + max(0.02, phi, 1.2 * DMAX_FEIXE)
+    faixa = max(FAIXA_FEIXE * float(e.diametro), (n - 1) * passo + phi)
+    est = eixos_estacas(L, float(e.espacamento))
+    ts = [t + (k - (n - 1) / 2.0) * passo for t in est for k in range(n)]
+    return dict(n=n, faixa=faixa, estacas=est, ts=ts)
+
+
+def _estribo_bloco(ctx: _Ctx, L: float, posicoes: list) -> None:
+    """Estribo fechado do bloco no cobrimento (MuroCalc item 6.3b e 8.60), só entre as faixas das estacas: de face a
+    face da base, com o fecho de dois
+    ganchos a 90° (ponta reta ≥ máx(10Ø; 7 cm), 9.4.6.1; pino da Tab. 9.2) trespassados de 2Ø no meio do maior console,
+    longe do fuste."""
+    bar = ctx.arr.estribo_bloco
+    if ctx.estacas is None:
+        return
+    if bar is None:
+        ctx.pend.append("Bloco sobre estacas sem o estribo fechado no arranjo (MuroCalc item 6.3b).")
+        return
+    phi, phi_mm, s = bar.diametro / 1000.0, bar.diametro, bar.espacamento
+    D = pino_estribo(phi_mm, ctx.aco) or ctx.pino(phi_mm)
+    rr = D / 2 + phi / 2
+    leg = perna_gancho_estribo(phi_mm, "90")
+    x0, x1 = ctx.cs + phi / 2, ctx.B - ctx.cs - phi / 2
+    y0, y1 = ctx.cs + phi / 2, ctx.hb - ctx.cs - phi / 2
+    talao = ctx.B - ctx.a - ctx.tb
+    xc = (ctx.a + ctx.tb + ctx.B) / 2 if talao >= ctx.a else ctx.a / 2
+    ov = 2 * phi
+    xa, xb = xc + ov / 2, xc - ov / 2
+    cantos = [(xa, y1 - leg), (xa, y1), (x0, y1), (x0, y0), (x1, y0), (x1, y1), (xb, y1), (xb, y1 - leg)]
+    ts, av = estacoes(L, s, ctx.cs, phi_mm)
+    ctx.avisos += [f"estribo do bloco: {x}" for x in av]
+    feixe = _plano_feixe(ctx, L)
+    if feixe:
+        # só entre um conjunto de estacas e outro: fora das faixas dos feixes em U (arranjo do Eng. Rodrigo, 17/11/2026)
+        ts = [t for t in ts if all(abs(t - te) > feixe["faixa"] / 2 for te in feixe["estacas"])]
+    posicoes.append(ctx.pos("bloco_estribo", "Bloco sobre estacas, estribo fechado (de face a face da base)", "base",
+                            phi_mm, s, cantos, [rr] * 6, ts,
+                            ancoragem=dict(forma="estribo fechado", ponta_reta=leg, traspasse=ov, D=D,
+                                           norma="NBR 6118:2023, 9.4.6.1 e Tab. 9.2; MuroCalc item 6.3b")))
+
+
 # ------------------------------------------------------------------------------------------------- trecho e muro
 
 def chave_barra(p: PosicaoMuro) -> tuple:
     """O que define a barra para o armador (item 8.69 do app, D-201): aço, Ø, forma, cotas, C; a face na base."""
-    face = p.face if p.papel.startswith("base_") else None
+    # o feixe sobre as estacas é a mesma barra do U de baixo: o mesmo N (a conferência acusa MESMA-FORMA, P.6c10)
+    face = p.face if p.papel.startswith("base_") or p.papel == "bloco_feixe" else None
     return (face, p.aco, p.phi, p.forma, tuple(p.dimensoes_cm), p.comprimento_cm)
 
 
@@ -832,6 +917,7 @@ def detalhar_trecho(d: MuroDados, L: float, nome: str = "T1") -> DetalheTrecho:
     _base_u(ctx, L, posicoes)
     _dente(ctx, L, posicoes)
     _distribuicao(ctx, L, posicoes)
+    _estribo_bloco(ctx, L, posicoes)
     posicoes.sort(key=lambda p: ORDEM_PAPEIS.index(p.papel))
     vistos: dict = {}
     for p in posicoes:
@@ -843,7 +929,8 @@ def detalhar_trecho(d: MuroDados, L: float, nome: str = "T1") -> DetalheTrecho:
             p.avisos.append(f"{p.N}: C = {p.comprimento_cm} cm passa da barra comercial de {BARRA_COMERCIAL:g} m; "
                             "emenda não detalhada")
     avisos = ctx.avisos + [a for p in posicoes for a in p.avisos]
-    return DetalheTrecho(nome=nome, comprimento=L, posicoes=posicoes, avisos=avisos, pendencias=ctx.pend)
+    est = eixos_estacas(L, float(d.muro.estacas.espacamento)) if d.muro.estacas is not None else []
+    return DetalheTrecho(nome=nome, comprimento=L, posicoes=posicoes, avisos=avisos, pendencias=ctx.pend, estacas=est)
 
 
 def detalhar_muro(d: MuroDados) -> list[DetalheTrecho]:

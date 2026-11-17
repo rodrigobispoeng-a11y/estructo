@@ -149,3 +149,46 @@ def arranjo_antes_877(monkeypatch):
     monkeypatch.setattr(AR, 'ARRANJO_877', False)
     yield
     AM._MEMO.clear()
+
+
+@pytest.fixture(scope='module')
+def bloco_antes_867():
+    """Item 8.67 do MuroCalc (P.6c10): o modelo do bloco anterior ao bloco de coroamento, para os oráculos de então."""
+    from estructo.fundacoes.muros.motor import bloco_estacas as BE
+    with pytest.MonkeyPatch.context() as mp:
+        mp.setattr(BE, 'MODELO_COROAMENTO', False)
+        yield
+
+
+@pytest.fixture
+def estacas_antes_872(monkeypatch):
+    """Item 8.72 do MuroCalc (P.6c10): a envoltória das estacas sem a variante da cunha do talão."""
+    from estructo.fundacoes.muros.motor import estacas as EST
+    monkeypatch.setattr(EST, 'ENVOLTORIA_CUNHA', False)
+    yield
+
+
+@pytest.fixture
+def cortante_eixo_antes_218():
+    """D-218 do MuroCalc (P.6c10): o cortante da viga longitudinal do bloco no eixo da estaca, para os oráculos de então."""
+    from estructo.fundacoes.muros.motor import bloco_estacas as BE
+    with pytest.MonkeyPatch.context() as mp:
+        mp.setattr(BE, 'CORTANTE_D2', False)
+        yield
+
+
+@pytest.fixture(scope='module')
+def cortante_eixo_antes_218_modulo():
+    from estructo.fundacoes.muros.motor import bloco_estacas as BE
+    with pytest.MonkeyPatch.context() as mp:
+        mp.setattr(BE, 'CORTANTE_D2', False)
+        yield
+
+
+@pytest.fixture
+def tracao_sem_padrao_219():
+    """D-219 do MuroCalc (P.6c10): tração não informada sem o padrão de 70 % da compressão (regra de antes)."""
+    from estructo.fundacoes.muros.motor import estacas as EST
+    with pytest.MonkeyPatch.context() as mp:
+        mp.setattr(EST, 'FRACAO_TRACAO_PADRAO', None)
+        yield

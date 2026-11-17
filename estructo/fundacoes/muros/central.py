@@ -19,6 +19,8 @@ Códigos (estáveis):
 - MUR-08 aviso: cálculo não disponível (dado do muro faltando ou fora das regras).
 - MUR-09 aviso: muro sem resultado de cálculo.
 - MUR-10 aviso: calculado sem drenagem eficaz, desmarcada no muro (aterro saturado), contra o padrão do escritório (D-279).
+- MUR-11 erro: estaca do muro sobre estacas com a solicitação acima da capacidade admissível (compressão, tração ou
+  horizontal; NBR 6122:2022) ou eixos das duas linhas a menos de 2,5·Ø (P.6c10, motor do MuroCalc).
 """
 from __future__ import annotations
 
@@ -61,6 +63,12 @@ def calcular_muro(projeto, edificio, muro, drenagem_eficaz: bool | None = None) 
     (`integrado`): o dimensionamento com os esforços deles e a estabilidade pelas reações do solo (S.7f). A drenagem
     é a do muro (o modelo global segue o campo); `drenagem_eficaz` diferente dela vira erro do cálculo, sem trocar o
     modelo em silêncio. Modelo que não se monta ou não resolve: erro do cálculo (MUR-08), sem cair no isolado."""
+    # P.6c10: o muro sobre estacas é calculado isolado (binário das estacas e bloco do MuroCalc); o modelo global tem a
+    # base em molas, sem as estacas, e as peças apoiadas no topo do integrado estão nele: integrado com estacas é recusado
+    if getattr(muro, "integrado", False) and getattr(muro, "estacas", None) is not None:
+        msg = (f"{muro.nome}: muro sobre estacas integrado ao pórtico ainda sem cálculo (o modelo global não tem as "
+               "estacas); marque «Integrado ao pórtico» como Não para calcular isolado")
+        return ResultadoMuro(es.ResultadoEstabilidade(erro=msg), dm.ResultadoDimensionamento(erro=msg), GLOBAL)
     if getattr(muro, "integrado", False):
         from estructo.fundacoes.muros import integrado as ig
         if drenagem_eficaz is not None and bool(drenagem_eficaz) != bool(muro.drenagem_eficaz):
@@ -139,6 +147,15 @@ def avisos_de_muro(nome: str, ident: str, pavimento_id, ponto, r: ResultadoMuro 
             texto = (f"{rotulo} {_n(c['valor'], casas)}{unidade} {sinal} {_n(c['limite'], casas)}{unidade} na etapa "
                      f"{etapa}{mais}")
         saida.append(aviso(codigo, av.ERRO, f"{texto} ({fonte})."))
+    ruins_est = [(et.etapa, c) for et in r.estabilidade.etapas for c in et.checks
+                 if str(c["verificacao"]).startswith(("Estacas", "Distância entre")) and c["estado"] == es.NAO_ATENDE]
+    nao_verificadas += [(et.etapa, c) for et in r.estabilidade.etapas for c in et.checks
+                        if str(c["verificacao"]).startswith("Estacas") and c["estado"] == es.NAO_VERIFICADO]
+    if ruins_est:
+        etapa, c = ruins_est[0]
+        saida.append(aviso("MUR-11", av.ERRO, f"{c['verificacao']} não atende na etapa {etapa}: {c['detalhe']}"
+                                              f"{_mais(len(ruins_est) - 1, 'verificação', 'verificações')} "
+                                              "(NBR 6122:2022)."))
     estruturais, sem_dado = [], []
     for et in r.dimensionamento.etapas:
         for c in et.checks:

@@ -99,3 +99,48 @@ def test_hachura_de_solo_do_l_ext_em_gama():
     assert len(solo) == 1
     esperado = [(1.60, 0.0), (2.02, 0.0), (2.02, 2.08), (3.00, 2.08), (3.00, 2.50), (1.60, 2.50)]
     assert [tuple(round(v, 6) for v in p) for p in solo[0].pontos] == [pytest.approx(p) for p in esperado]
+
+
+def _com_estacas():
+    import dataclasses
+    from estructo.modelo import muros as mu
+    d = _dados()
+    m = dataclasses.replace(d.muro, estacas=mu.EstacasMuro(), altura_base=0.40, dente=False)
+    arr = dataclasses.replace(d.arranjo, estribo_bloco=mu.BarrasMuro(6.3, 0.20), feixe_estaca=4)
+    return dataclasses.replace(d, muro=m, arranjo=arr)
+
+
+def test_linhas_de_estacas_a_10_cm_das_bordas():
+    """MuroCalc item 8.34a: x_front = 0,10 + Ø/2; x_back = B − 0,10 − Ø/2. B = 2,80, Ø 0,30 → 0,25 e 2,55."""
+    from estructo.modelo import muros as mu
+    d = _com_estacas()
+    assert mu.linhas_de_estacas(d.muro) == pytest.approx((0.25, 2.55))
+    assert mu.validar_estacas(d.muro, "m") == []
+    import dataclasses
+    # Ø 1,0: eixos a 2,80 − 0,2 − 1,0 = 1,60 m < 2 Ø = 2,0 m → recusa
+    assert mu.validar_estacas(dataclasses.replace(d.muro, estacas=mu.EstacasMuro(diametro=1.0)), "m")
+
+
+def test_bloco_sobre_estacas_feixes_estribo_e_malha_entre_faixas():
+    """Oráculo à mão, trecho de 10 m, estacas a cada 2,0 m: n = ⌊10/2⌋ = 5 estacas em 1, 3, 5, 7, 9 m; feixe de 4
+    barras por estaca → 20 barras; estribo Ø6,3 c/20 com e = 3 + 0,315 cm: ⌊(10 − 0,0663)/0,20⌋ + 1 = 50."""
+    from estructo.aplicacoes import muro as am
+    det = am.detalhar_trecho(_com_estacas(), 10.0)
+    por = {p.papel: p for p in det.posicoes}
+    assert det.estacas == pytest.approx([1.0, 3.0, 5.0, 7.0, 9.0])
+    assert por["bloco_feixe"].quantidade == 20 and por["bloco_feixe"].forma == "U"
+    assert por["bloco_estribo"].quantidade == 50 and por["bloco_estribo"].forma == "estribo"
+    faixa = max(1.2 * 0.30, 3 * (0.016 + 0.0228) + 0.016)
+    assert all(all(abs(t - e) > faixa / 2 for e in det.estacas) for t in por["base_inferior"].estacoes)
+    # a base vai para dentro do estribo: o U de baixo a c + Ø do estribo + Ø/2 do fundo
+    ys = [q[1] for q in por["base_inferior"].perfil]
+    assert min(ys) == pytest.approx(0.03 + 0.0063 + 0.008, abs=1e-6)
+
+
+def test_muro_sobre_estacas_desenha_as_estacas_e_recusa_o_calculo():
+    from estructo.fundacoes.muros import central as mc
+    doc = md.documento(_com_estacas())
+    textos = [o.anotacao.texto for o in doc.objetos if o.anotacao is not None and o.anotacao.tipo == "Texto"]
+    assert "ESTACA HÉLICE CONTÍNUA Ø30" in textos and "L=12m" in textos
+    r = mc.calcular_muro(None, None, _com_estacas().muro)
+    assert r.erro and "estacas" in r.erro

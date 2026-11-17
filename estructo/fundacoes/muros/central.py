@@ -61,6 +61,12 @@ def calcular_muro(projeto, edificio, muro, drenagem_eficaz: bool | None = None) 
     (`integrado`): o dimensionamento com os esforços deles e a estabilidade pelas reações do solo (S.7f). A drenagem
     é a do muro (o modelo global segue o campo); `drenagem_eficaz` diferente dela vira erro do cálculo, sem trocar o
     modelo em silêncio. Modelo que não se monta ou não resolve: erro do cálculo (MUR-08), sem cair no isolado."""
+    if getattr(muro, "estacas", None) is not None:
+        # P.6c10: o modelo já tem a fundação em estacas (desenho com armadura fictícia), mas o cálculo do bloco sobre
+        # estacas do MuroCalc (bloco_estacas, item 6.3b) ainda não foi portado: recusa em vez de calcular como direta
+        msg = (f"{muro.nome}: muro sobre estacas ainda sem cálculo no Estructo (o bloco sobre estacas do MuroCalc "
+               "será portado); o detalhe sai com a armadura fictícia")
+        return ResultadoMuro(es.ResultadoEstabilidade(erro=msg), dm.ResultadoDimensionamento(erro=msg))
     if getattr(muro, "integrado", False):
         from estructo.fundacoes.muros import integrado as ig
         if drenagem_eficaz is not None and bool(drenagem_eficaz) != bool(muro.drenagem_eficaz):

@@ -63,6 +63,24 @@ TOL_SECAO = 1e-6           # m: a + t_base = B na divisa, como o `project.valida
 BITOLAS_MURO = (6.3, 8.0, 10.0, 12.5, 16.0, 20.0, 22.0, 25.0, 32.0, 40.0)
 
 
+# Fundação em estacas (P.6c10, pedido do Eng. Rodrigo de 17/11/2026: «muro com estacas», portado do MuroCalc, item 6.3 e
+# 8.34a): estacas em binário, uma linha na frente e outra no tardoz, sob a base (que vira o bloco de coroamento corrido)
+TIPOS_ESTACA_MURO = ("Hélice contínua", "Escavada", "Raiz", "Pré-moldada")
+FOLGA_ESTACA_BORDA = 0.10      # m, da face da estaca à borda da base (MuroCalc item 8.34a, D-148 do app)
+ALTURA_BLOCO_ESTACAS = 0.40    # m, altura inicial da base com estacas (MuroCalc `PILE_CAP_HEIGHT_DEFAULT`, D-148 do app)
+
+
+@dataclass
+class EstacasMuro:
+    """Estacas em binário sob a base do muro (`foundation.piles` do MuroCalc). Medidas em m. As duas linhas ficam a
+    `FOLGA_ESTACA_BORDA` das bordas da base (`linhas_de_estacas`), como o app deriva x_front e x_back de Ø e B.
+    `comprimento`: 12 m, o padrão do escritório para a hélice contínua (D-255, 15/11/2026); só vai ao desenho."""
+    tipo: str = TIPOS_ESTACA_MURO[0]
+    diametro: float = 0.30
+    espacamento: float = 2.0
+    comprimento: float = 12.0
+
+
 def _novo_id() -> str:
     from estructo.modelo.elementos import _novo_id as novo
     return novo()
@@ -89,6 +107,10 @@ class ArranjoMuro:
     dente: BarrasMuro | None = None
     altura_corte: float | None = None
     emenda: str = EMENDAS_MURO[0]
+    # P.6c10 (bloco sobre estacas, MuroCalc item 6.3b): estribo fechado do bloco e o número de barras do feixe sobre cada
+    # estaca na face inferior (mesmo Ø da base inferior); None = muro em fundação direta
+    estribo_bloco: BarrasMuro | None = None
+    feixe_estaca: int | None = None
 
 
 SITUACOES_ETAPA = ("Permanente", "Transitória")
@@ -129,7 +151,9 @@ class EtapaMuro:
 CAMPOS_HERDADOS_ETAPA = ("altura_aterro", "sobrecarga", "nivel_agua", "situacao")
 
 
-FAMILIAS_ARRANJO = ("fuste_aterro", "fuste_livre", "base_superior", "base_inferior", "distribuicao", "dente")
+FAMILIAS_ARRANJO = ("fuste_aterro", "fuste_livre", "base_superior", "base_inferior", "distribuicao", "dente",
+                    "estribo_bloco")
+FAMILIAS_OPCIONAIS = ("dente", "estribo_bloco")
 
 
 @dataclass
@@ -179,6 +203,7 @@ class Muro:
     # `altura` (base) passam a ser derivados e acompanham o pavimento. None = `dfs` e `altura` dados, como antes
     nivel_topo: NivelVinculado | None = None
     nivel_base: NivelVinculado | None = None
+    estacas: EstacasMuro | None = None  # P.6c10: None = fundação direta (sapata corrida)
     revisao: int = 0
     excecoes: dict[str, dict[str, Any]] = field(default_factory=dict)   # H.3
 
@@ -410,6 +435,8 @@ def construir_muro(dados: dict[str, Any], construir) -> Muro:
         for campo in ("nivel_topo", "nivel_base"):
             if isinstance(bruto.get(campo), dict):
                 bruto[campo] = nivel_do_dicionario(bruto[campo], construir, campo)
+        if isinstance(bruto.get("estacas"), dict):                  # P.6c10: arquivo antigo sem o campo = direta
+            bruto["estacas"] = construir(EstacasMuro, bruto["estacas"], "estacas")
         if isinstance(bruto.get("excecoes"), dict):
             for k, exc in list(bruto["excecoes"].items()):
                 if isinstance(exc, dict):
@@ -539,6 +566,46 @@ def validar_muro(m: Muro, base: str) -> list:
             p.append(Problema(ERRO, f"{base}.{campo}", f"{nome}: {campo} deve ser sim ou não."))
     p.extend(validar_camadas(m, base))
     p.extend(validar_etapas(m, base))
+    p.extend(validar_estacas(m, base))
+    return p
+
+
+def linhas_de_estacas(m: Muro) -> tuple[float, float] | None:
+    """x (m, na seção) dos eixos da linha da frente e da do tardoz: a `FOLGA_ESTACA_BORDA` das bordas da base (MuroCalc
+    item 8.34a: x_front = 0,10 + Ø/2 e x_back = B − 0,10 − Ø/2). None sem estacas."""
+    e = m.estacas
+    if e is None:
+        return None
+    r = float(e.diametro) / 2.0
+    return FOLGA_ESTACA_BORDA + r, float(m.largura_base) - FOLGA_ESTACA_BORDA - r
+
+
+def validar_estacas(m: Muro, base: str) -> list:
+    """Tipo conhecido; Ø, espaçamento e comprimento positivos; espaçamento maior que Ø; as duas linhas na base com
+    pelo menos um Ø livre entre as estacas (MuroCalc `project.validate`, bloco piles)."""
+    from estructo.modelo import ERRO, Problema
+    e = m.estacas
+    if e is None:
+        return []
+    nome = m.nome or "Muro"
+    if not isinstance(e, EstacasMuro):
+        return [Problema(ERRO, f"{base}.estacas", f"{nome}: estacas inválidas.")]
+    p: list = []
+    if e.tipo not in TIPOS_ESTACA_MURO:
+        p.append(Problema(ERRO, f"{base}.estacas.tipo", f"{nome}: tipo de estaca desconhecido."))
+    for campo in ("diametro", "espacamento", "comprimento"):
+        if not _positivo(getattr(e, campo)):
+            p.append(Problema(ERRO, f"{base}.estacas.{campo}", f"{nome}: {campo} da estaca deve ser positivo."))
+    if p:
+        return p
+    if e.espacamento <= e.diametro + TOL_SECAO:
+        p.append(Problema(ERRO, f"{base}.estacas.espacamento", f"{nome}: o espaçamento das estacas deve ser maior que "
+                                                                "o diâmetro."))
+    if _positivo(m.largura_base):
+        xf, xt = linhas_de_estacas(m)
+        if xt - xf < 2.0 * e.diametro - TOL_SECAO:
+            p.append(Problema(ERRO, f"{base}.estacas.diametro", f"{nome}: a base é estreita para duas linhas de estacas "
+                                                                  f"Ø{e.diametro * 100:.0f} (eixos a {xt - xf:.2f} m)."))
     return p
 
 
@@ -722,7 +789,7 @@ def validar_arranjo(arr: ArranjoMuro, m: Muro | None = None, base: str = "arranj
         return [Problema(ERRO, base, f"{nome}: arranjo das armaduras inválido.")]
     for f in FAMILIAS_ARRANJO:
         b = getattr(arr, f)
-        if b is None and f == "dente":
+        if b is None and f in FAMILIAS_OPCIONAIS:
             continue
         if isinstance(b, BarrasMuro) and b.diametro == 5.0:
             p.append(Problema(ERRO, f"{base}.{f}", f"{nome}: {f.replace('_', ' ')} com a bitola Ø5, que o muro "
@@ -730,6 +797,8 @@ def validar_arranjo(arr: ArranjoMuro, m: Muro | None = None, base: str = "arranj
         elif not isinstance(b, BarrasMuro) or b.diametro not in BITOLAS_MURO or not _positivo(b.espacamento):
             p.append(Problema(ERRO, f"{base}.{f}", f"{nome}: {f.replace('_', ' ')} com Ø da NBR 7480 e "
                                                             "espaçamento positivo."))
+    if arr.feixe_estaca is not None and not (isinstance(arr.feixe_estaca, int) and arr.feixe_estaca >= 1):
+        p.append(Problema(ERRO, f"{base}.feixe_estaca", f"{nome}: o feixe sobre a estaca tem uma barra ou mais."))
     if arr.emenda not in EMENDAS_MURO:
         p.append(Problema(ERRO, f"{base}.emenda", f"{nome}: emenda deve ser Contínua ou Arranque."))
     if arr.altura_corte is not None:

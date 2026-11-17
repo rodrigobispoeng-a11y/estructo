@@ -103,3 +103,47 @@ def test_dimensiona_e_arma_pela_grelha():
     assert inferiores and vp.armacao.estribos
     assert am.cobertura(vp.armacao.barras, vp.dimensionamento) == []
     assert vp.flechas and vp.flechas[0].ok
+
+
+def test_visualizador_da_grelha_por_pavimento():
+    """Visualizador (modo Piso): diagrama de M com o máximo no meio = M_MEIO e o mínimo nos apoios = −M_APOIO; reação
+    de cada apoio = qL/2 para cima; deslocamento máximo = W_MEIO; consulta da viga inteira de 0 a L."""
+    from estructo.analitico import visualizador_grelha as vg
+    proj, ed, ter, v = caso()
+    proc = pr.resolver_grelha(proj, ed, ter.id)
+    c = vg.combinacao_do_caso("Permanente")
+    m = vg.cena(proc.snapshot, proc.resultados, c, "M", ter.id, {v.id: "V1"})
+    assert {b.nome for b in m.barras} == {"V1"} and len(m.diagramas) == 5
+    assert m.maximo == pytest.approx(M_MEIO, rel=1e-6) and m.minimo == pytest.approx(-M_APOIO, rel=1e-6)
+    assert [a.fz for a in m.apoios] == pytest.approx([Q * L / 2] * 2, rel=1e-9)
+    w = vg.cena(proc.snapshot, proc.resultados, c, "w", ter.id)
+    assert w.maximo == pytest.approx(W_MEIO, rel=1e-6)
+    linhas = vg.consulta(proc.snapshot, proc.resultados, c, vg.barras_do_elemento(proc.snapshot, v.id))
+    assert linhas[0].s == pytest.approx(0.0) and linhas[-1].s == pytest.approx(L)
+    assert linhas[0].v == pytest.approx(Q * L / 2, rel=1e-9)
+
+
+def test_janela_principal_dimensiona_e_mostra_grelha_e_resultados(qtbot):
+    """Na janela principal: Dimensionamento › Vigas › Processar resolve a grelha do pavimento atual, registra a origem
+    «vigas» na Central e abre os resultados; Análise › Diagramas abre o visualizador do pavimento com o M."""
+    from estructo.modelo import Obra
+    from estructo_ui.janela_principal import JanelaPrincipal
+    from estructo_ui.janelas import resultados_vigas as rv
+    proj, ed, ter, v = caso(q=20.0, peso_proprio=True)
+    proj.obra = Obra("Fatia", autores=["A"])
+    j = JanelaPrincipal()
+    qtbot.addWidget(j)
+    j.definir_projeto(proj)
+    j._edificio_de_trabalho = lambda: ed
+    j.pavimento_atual = ter.id
+    proc = j.dimensionar_vigas(mostrar=True)
+    assert proc is not None and proc.vigas[v.id].ok
+    assert j.processamentos_vigas[ter.id] is proc
+    linhas = rv.linhas(proc)
+    assert linhas and all(ln[0] == "V1" for ln in linhas)
+    assert j.janela_resultados_vigas.tabela.rowCount() == len(linhas)
+    vis = j.abrir_visualizador_grelha("M")
+    assert vis is not None
+    j.processamentos_vigas.clear()
+    j.registro.executar("dimensionamento.vigas.processar")         # pelo comando da faixa de opções
+    assert ter.id in j.processamentos_vigas

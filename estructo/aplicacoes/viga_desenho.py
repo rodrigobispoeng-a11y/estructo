@@ -44,7 +44,7 @@ N_NA_SECAO, N_PONTOS, N_CHAMADAS_CORTE, N_FACES, N_TEXTOS_ARMACAO = 230, 232, 23
 NIVEIS = ((N_FERRO, "Armaduras"), (N_TEXTOS, "Contorno, cotas e textos"), (N_TITULO, "Título"),
           (N_ELEVACAO, "Barras na elevação (na seção longitudinal)"),
           (N_NA_SECAO, "Estribo na seção"), (N_PONTOS, "Barras cortadas no corte"),
-          (N_CHAMADAS_CORTE, "Chamadas do corte - indicação (tracejada TQS)"),
+          (N_CHAMADAS_CORTE, "Chamadas do corte - indicação"),
           (N_FACES, "Faces dos apoios (traço-ponto)"), (N_TEXTOS_ARMACAO, "Textos de armação"))
 E, S = 50, 25                       # escala da elevação e do corte (028)
 T = 0.2                             # textos do detalhe (cm de papel)
@@ -61,6 +61,7 @@ DX_CORTE = 2.4                      # da face do último apoio à face esquerda 
 TITULO_ACIMA = 0.5                  # base do título acima do topo das faces dos apoios
 FACES_ACIMA = 4.95                  # topo das linhas das faces acima da face de cima (V132: 56,22 − 51,27)
 ROT_CORTE_DX, ROT_CORTE_BASE = 0.36, 0.09   # chamada «2 ø 10» depois da face do corte; base abaixo do centro da barra
+PONTILHADO_TRACO, PONTILHADO_VAO = 0.03, 0.06   # linha de chamada pontilhada: traço e vão (cm de papel)
 R_PONTO = 0.05                      # barra no corte: círculo cheio de 1 mm
 ESTRIBO_Y0 = 0.13                   # base da forma do estribo acima da face de baixo da viga
 ESTRIBO_CHAMADA = 0.75              # base da chamada da forma do estribo abaixo da face de baixo
@@ -256,7 +257,12 @@ class _Viga:
         xr = x0 + bw + ROT_CORTE_DX
         for _y, pts in sorted(grupos.items()):
             px, py, phi = max(pts)
-            d.linha(N_CHAMADAS_CORTE, (px, py), (xr - 0.09, py))
+            # linha de chamada pontilhada (pedido do Eng. Rodrigo, 18/11/2026), desenhada em traços curtos como no
+            # muro: começa na borda da barra e para antes do texto
+            x, x_fim = px + R_PONTO + PONTILHADO_VAO, xr - 0.09
+            while x < x_fim - 1e-9:
+                d.linha(N_CHAMADAS_CORTE, (x, py), (min(x + PONTILHADO_TRACO, x_fim), py))
+                x += PONTILHADO_TRACO + PONTILHADO_VAO
             d.palavras(N_TEXTOS_ARMACAO, [str(len(pts)), f"ø {texto_bitola(phi)}"], (xr, py - ROT_CORTE_BASE),
                        T_ROT_CORTE)
         return x0 + bw, yb, e0

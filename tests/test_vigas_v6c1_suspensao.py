@@ -2,7 +2,8 @@
 
 Oráculo à mão: Rd = 100 kN, CA-50 nos estribos, fywd = 500/1,15 = 434,8 MPa = 43,48 kN/cm²;
 As,susp = 100/43,48 = 2,30 cm²; estribo fechado φ5 de 2 ramos suspende 2·π·0,5²/4 = 0,3927 cm²;
-n = ⌈2,30/0,3927⌉ = ⌈5,86⌉ = 6, na zona bw + h = 0,15 + 0,40 = 0,55 m centrada no eixo da viga apoiada.
+n = ⌈2,30/0,3927⌉ = ⌈5,86⌉ = 6, na zona h da viga que recebe (0,50 m), h/2 = 0,25 m de cada lado do eixo da viga
+apoiada (Figura 18.4 da emenda de 2026; troca da zona bw + h aprovada pelo Eng. Rodrigo em 18/11/2026, D-293).
 """
 from __future__ import annotations
 
@@ -29,7 +30,7 @@ def test_estribos_de_suspensao_pelo_oraculo():
     fywd = 50 / 1.15
     n = math.ceil((100 / fywd) / (2 * math.pi * 0.5 ** 2 / 4))
     assert n == 6 and est.qtd == n and est.suspensao == "V7"
-    assert (est.s0, est.s1) == pytest.approx((2.0 - 0.275, 2.0 + 0.275))
+    assert (est.s0, est.s1) == pytest.approx((2.0 - 0.25, 2.0 + 0.25))
     assert est.phi == base[0].phi and est.ramos == 2
     # mesma forma dos estribos da cortante: mesma marca, quantidade somada na tabela de ferros
     assert arm.marca(est) == arm.marca(base[0])
@@ -41,7 +42,7 @@ def test_estribos_de_suspensao_pelo_oraculo():
 def test_zona_limitada_pela_face_do_apoio_e_carga_sobre_apoio():
     res, arm = _armada()
     [est] = am.suspender(arm, res, [am.CargaIndireta("V8", 0.3, 50.0, 0.20, 0.60)])
-    assert est.s0 == pytest.approx(0.1) and est.s1 == pytest.approx(0.3 + 0.4)
+    assert est.s0 == pytest.approx(0.1) and est.s1 == pytest.approx(0.3 + 0.25)
     assert am.suspender(arm, res, [am.CargaIndireta("V9", 0.0, 50.0, 0.20, 0.60)]) == []
     assert any("V9 chega sobre um apoio" in a for a in arm.avisos)
 
@@ -57,7 +58,7 @@ def test_reacao_nao_positiva_e_carga_fora_da_viga():
 
 
 def test_espacamento_apertado_vira_aviso():
-    """Rd = 800 kN junto à face: n = ⌈(800/43,48)/0,3927⌉ = 47 estribos em 0,275 m, com os da cortante, abaixo de
+    """Rd = 800 kN junto à face: n = ⌈(800/43,48)/0,3927⌉ = 47 estribos de 0,10 a 0,35 m (h/2 = 0,25 m além do eixo), com os da cortante, abaixo de
     7 cm."""
     res, arm = _armada()
     [est] = am.suspender(arm, res, [am.CargaIndireta("Vg", 0.10, 800.0, 0.15, 0.40)])

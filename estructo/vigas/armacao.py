@@ -974,8 +974,8 @@ def suspender(arm: ArmacaoViga, res: ResultadoViga, cargas: list[CargaIndireta],
     estribos.
 
     Estribos: As,susp = Rd/fywd (fywd ≤ 435 MPa, 17.4.2.2), fechados de 2 ramos com a bitola dos estribos do vão
-    (cada um suspende 2·A1), somados aos da cortante, na zona de largura bw + h da viga apoiada centrada no eixo dela
-    (h/2 de cada lado da face), limitada às faces dos apoios. Acrescenta as peças a `arm` (mesma marca das de mesma
+    (cada um suspende 2·A1), somados aos da cortante, na zona de largura h da viga que recebe, h/2 de cada lado do
+    eixo da viga apoiada (Figura 18.4; D-293, 18/11/2026), limitada às faces dos apoios. Acrescenta as peças a `arm` (mesma marca das de mesma
     forma) e renumera."""
     from estructo.vigas import cortante as ct
     ent, pv = res.entrada, res.parametros
@@ -1004,7 +1004,9 @@ def suspender(arm: ArmacaoViga, res: ResultadoViga, cargas: list[CargaIndireta],
                 continue
         as_susp = resto / fyd                                           # cm²
         n = math.ceil(as_susp / (2.0 * pm.area_barra(base.phi)) - 1e-9)
-        meia = (cg.bw + cg.h) / 2.0
+        # zona: h da viga que recebe, h/2 de cada lado do eixo da apoiada (Figura 18.4 da emenda de 2026; decisão do
+        # Eng. Rodrigo de 18/11/2026 na D-293, substitui a zona bw + h da apoiada), cortada nas faces e nas pontas
+        meia = ent.h / 2.0
         s0, s1 = max(cg.s - meia, vao.s0, ini), min(cg.s + meia, vao.s1, fim)
         zona = (s1 - s0) * CM                                           # cm
         est = dataclasses.replace(base, qtd=n, ramos=2, s=round(zona / n, 1), s0=s0, s1=s1, suspensao=cg.nome)

@@ -9,7 +9,7 @@ Oráculos independentes:
 - Posição: a V2 vai de (4,5; −3) a (4,5; 3) e a V1 corre em y = 0, então o cruzamento fica a s = 3,0 m da V2.
 - Dobrada (D-294, cálculo à mão): fywd = mín(0,7·500/1,15; 435) = 304,3 MPa = 30,43 kN/cm²; A1(φ16) = π·1,6²/4 =
   2,0106 cm²; uma barra suspende pelos dois trechos 2·2,0106·sen 45°·30,43 = 86,53 kN.
-- Estribos (D-293, à mão): fywd = 435 MPa = 43,48 kN/cm² (CA-50, 17.4.2.2); As,susp = Rd/fywd; n = ⌈As,susp /
+- Estribos (D-293, à mão; zona h da viga que recebe, h/2 = 0,40 m de cada lado, decisão de 18/11/2026): fywd = 435 MPa = 43,48 kN/cm² (CA-50, 17.4.2.2); As,susp = Rd/fywd; n = ⌈As,susp /
   (2·A1(φ5))⌉, A1(φ5) = π·0,5²/4 = 0,19635 cm².
 """
 import math
@@ -63,7 +63,7 @@ def test_suspensao_em_estribos_quando_sem_dobradas():
     base = next(e for e in arm.estribos if not e.suspensao)
     a1 = math.pi * (base.phi / 10) ** 2 / 4
     assert est.qtd == math.ceil(cg.rd / (500 / 1.15 / 10) / (2 * a1))
-    meia = (0.20 + 0.50) / 2                                       # zona bw + h da V1 (D-293)
+    meia = 0.80 / 2                                                # zona h da V2, que recebe (D-293, 18/11/2026)
     assert (est.s0, est.s1) == (pytest.approx(3.0 - meia), pytest.approx(3.0 + meia))
 
 

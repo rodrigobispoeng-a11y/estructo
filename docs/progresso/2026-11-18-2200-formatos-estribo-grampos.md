@@ -19,3 +19,4 @@ Pendências: D-413 (largura do interno 46 × 47, gancho do aberto, quando usar o
   largura em cima e embaixo; comparação lado a lado em variacoes/estribo-C-lado-a-lado.png); grampos sempre com a
   isométrica para a direita e para cima, valor da largura do lado de fora; «3x1» = 3 grampos; mudança de seção na
   face do pilar do lado do trecho alterado (entrada da viga).
+- (19h22 UTC) Chamada do grampo quebrada depois da bitola (C= embaixo, centrado); grampos dos positivos um pouco mais acima.

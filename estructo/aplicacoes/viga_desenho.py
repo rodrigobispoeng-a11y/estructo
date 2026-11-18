@@ -482,7 +482,7 @@ class _Viga:
             self._grampos_iso(sup, self.H + Y_SUP - 1.0)
         if gs:
             # entre a elevação e a 1ª fila de positivos, abaixo do nome do pilar (pedido do Eng. Rodrigo, 18/11/2026)
-            self._grampos_iso(gs, -PILAR_ABAIXO - RETO_TEXTO - T - 0.25)
+            self._grampos_iso(gs, -PILAR_ABAIXO - RETO_TEXTO - T - 0.1)
 
     def _grampos_iso(self, gs: list, y_cima: float) -> float:
         """Grampos em perspectiva isométrica com a perna de trás em `y_cima`; devolve a maior largura a 45°."""
@@ -515,14 +515,18 @@ class _Viga:
             k = 0.06 if g.sentido > 0 else -(0.06 + T)
             d.texto(N_TEXTOS_ARMACAO, lg, (mx - ux * lw / 2 + vx * k, my - uy * lw / 2 + vy * k), T, math.degrees(ang))
             # «3x1 N8»: 3 grampos (exemplo V213 do escritório; resposta do Eng. Rodrigo, 18/11/2026)
-            q = [f"{g.qtd}x1" if g.qtd > 1 else "1", f"N{n}", f"ø {texto_bitola(g.phi)}", f"C={g.comprimento}"]
+            q = [f"{g.qtd}x1" if g.qtd > 1 else "1", f"N{n}", f"ø {texto_bitola(g.phi)}"]
             w = pd.comprimento_linha(q)
-            # a chamada começa depois da linha a 45° (e do valor dela), do lado do vão
+            # a chamada começa depois da linha a 45° (e do valor dela), do lado do vão; quebrada depois da bitola, com o
+            # C= embaixo, centrado (pedido do Eng. Rodrigo, 18/11/2026; V219 do escritório)
             borda = xc + g.sentido * (max(0.0, -sx * g.sentido) * dd + 0.12 + T)
             xm = borda + g.sentido * w / 2
             yq = y_baixo - 0.1 - T                                  # a chamada logo abaixo da perna de perto
             d.palavras(N_TEXTOS_ARMACAO, q, (xm - w / 2, yq))
-            self.ocupado.append((xm - w / 2 - 0.05, xm + w / 2 + 0.05, yq - 0.03, y_baixo - 0.08, "cham"))
+            tc = f"C={g.comprimento}"
+            yc = yq - T - 0.07
+            d.texto(N_TEXTOS_ARMACAO, tc, (xm - pd.largura(tc) / 2, yc))
+            self.ocupado.append((xm - w / 2 - 0.05, xm + w / 2 + 0.05, yc - 0.03, y_baixo - 0.08, "cham"))
             self.ocupado.append((min(xc, xp, xc + sx * dd) - 0.1 - T, max(xc, xp, xc + sx * dd) + 0.1 + T,
                                  y_baixo - 0.1 - T, y_cima + RETO_TEXTO + T, "grampo"))
         return dd_max

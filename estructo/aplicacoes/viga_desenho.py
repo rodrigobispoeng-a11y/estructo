@@ -699,6 +699,7 @@ class _Viga:
     # ----------------------------------------------------------------------------------------- corte
     def simbolos_corte(self, corte: am.CorteSecao, letra: str) -> None:
         x = self.X(corte.s) + 0.3
+        self.x_simbolos = getattr(self, "x_simbolos", []) + [x]
         for y, cima in ((self.H + 2.37, True), (-0.85, False)):
             self._simbolo(x, y, letra, cima)
 
@@ -708,8 +709,14 @@ class _Viga:
         for v in self.ent.vaos:
             for a, b, bs, hs in self.ent.subtrechos(v):
                 t = f"{_cm(bs * 100)}/{_cm(hs * 100)}"
-                xm = 0.5 * (self.X(a) + self.X(b))
-                self.d.texto(N_TEXTOS, t, (xm - pd.largura(t, T_SECAO) / 2, self.H + Y_SECAO_TRECHO), T_SECAO)
+                w = pd.largura(t, T_SECAO)
+                xi = 0.5 * (self.X(a) + self.X(b)) - w / 2
+                # o símbolo do corte acima da viga (seta de x − 0,65 a x, na mesma altura) não fica sob o texto: o texto
+                # passa para a direita dele
+                for xs in getattr(self, "x_simbolos", []):
+                    if xi < xs + 0.1 and xs - 0.75 < xi + w:
+                        xi = xs + 0.2
+                self.d.texto(N_TEXTOS, t, (xi, self.H + Y_SECAO_TRECHO), T_SECAO)
 
     def _simbolo(self, x: float, y: float, letra: str, cima: bool) -> None:
         """Seta do corte (028): rabo vertical de 0,3, braço de 0,3 e a ponta aberta de 0,35 × 0,24; a letra ao lado."""

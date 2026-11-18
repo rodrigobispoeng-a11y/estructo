@@ -79,6 +79,10 @@ class ParametrosArmacao:
     aco_estribo: str | None = None    # «50A» ou «60A» na tabela; None: 60A se a bitola não é de CA-50
     suspensao_dobrada: bool = True    # V.6c3a: suspensão em barras dobradas onde couberem (preferência, D-293)
     alpha_dobra: float = 45.0         # graus, inclinação das barras dobradas de suspensão (D-294)
+    # suspensão em grampos em U verticais na viga que recebe, como no TQS e nos exemplos do escritório (decisão do Eng.
+    # Rodrigo, 18/11/2026, D-405): tem precedência sobre as dobradas; φ dos grampos (exemplos: φ 10)
+    suspensao_grampo: bool = True
+    phi_grampo: float = 10.0
 
 
 # ---------------------------------------------------------------- ancoragem (armacao.py do VigaCalc)
@@ -252,6 +256,36 @@ class DobradaViga:
                 round(self.reto_sup))
 
 
+GRAMPO = "grampo"
+
+
+@dataclass(frozen=True)
+class GrampoViga:
+    """Grampo de suspensão (D-405): U vertical aberto em cima, com o fundo abraçando a 1ª camada de baixo por dentro
+    do estribo e as duas pernas subindo até a face de cima do estribo. `qtd` grampos igualmente espaçados de s0 a s1
+    (zona da D-293). Medidas externas em cm, como nos estribos e nos exemplos do escritório (80 + 25 + 80 = 185)."""
+    qtd: int
+    phi: float                        # mm
+    s0: float                         # m, zona dos grampos
+    s1: float
+    largura: int                      # cm, fundo do U
+    perna: int                        # cm, cada perna
+    suspensao: str                    # nome da viga suspensa
+    gancho: int = 0                   # cm, dobra a 90° na ponta de cada perna (0 = sem)
+
+    @property
+    def s(self) -> float:
+        """cm, espaçamento dos grampos na zona."""
+        return (self.s1 - self.s0) * CM / self.qtd
+
+    @property
+    def comprimento(self) -> int:
+        return 2 * (self.perna + self.gancho) + self.largura
+
+    def forma(self) -> tuple:
+        return (GRAMPO, self.phi, self.comprimento, self.largura, self.perna, self.gancho)
+
+
 @dataclass(frozen=True)
 class DobradaCortante:
     """V.6c3c: um plano de barras dobradas da cortante (D47 do VigaCalc, `armacao.Dobrada`): trecho reto de cima
@@ -315,6 +349,8 @@ class ArmacaoViga:
     marcas: dict[int, int] = field(default_factory=dict)          # id(peça) → N
     dobradas: list[DobradaViga] = field(default_factory=list)     # V.6c3a: barras dobradas de suspensão
     dobradas_cortante: list[DobradaCortante] = field(default_factory=list)     # V.6c3c
+    apoiadas: list = field(default_factory=list)                  # CargaIndireta suspensas (projeção no desenho)
+    grampos: list[GrampoViga] = field(default_factory=list)       # D-405: grampos de suspensão
 
     def numerar(self) -> None:
         """N1, N2, ...: em cima, embaixo (da esquerda para a direita), barras dobradas, estribos e pele; peças da
@@ -327,6 +363,8 @@ class ArmacaoViga:
                 self.marcas[id(b)] = numeros.setdefault(b.forma(), len(numeros) + 1)
         for d in sorted([*self.dobradas_cortante, *self.dobradas], key=lambda d: d.s0):
             self.marcas[id(d)] = numeros.setdefault(d.forma(), len(numeros) + 1)
+        for g in sorted(self.grampos, key=lambda g: g.s0):
+            self.marcas[id(g)] = numeros.setdefault(g.forma(), len(numeros) + 1)
         for e in sorted(self.estribos, key=lambda e: e.s0):
             self.marcas[id(e)] = numeros.setdefault(e.forma(), len(numeros) + 1)
         for b in self.barras:
@@ -343,7 +381,7 @@ class ArmacaoViga:
         for b in self.barras:
             linha = por.setdefault(self.marca(b), [self.aco, b.phi, 0, b.comprimento, face[b.face]])
             linha[2] += b.qtd
-        for d in [*self.dobradas_cortante, *self.dobradas]:
+        for d in [*self.dobradas_cortante, *self.dobradas, *self.grampos]:
             linha = por.setdefault(self.marca(d), [self.aco, d.phi, 0, d.comprimento, ""])
             linha[2] += d.qtd
         for e in self.estribos:
@@ -960,10 +998,14 @@ def _dobradas_que_cabem(arm: ArmacaoViga, pontos: dict[str, list[float]], phi: f
 
 
 def suspender(arm: ArmacaoViga, res: ResultadoViga, cargas: list[CargaIndireta],
-              par: ParametrosArmacao = ParametrosArmacao()) -> list[EstriboViga | DobradaViga]:
+              par: ParametrosArmacao = ParametrosArmacao()) -> list[EstriboViga | DobradaViga | GrampoViga]:
     """Armadura de suspensão (18.3.6) para cada viga apoiada nesta.
 
     Hipótese conservadora (D-293): a reação inteira é suspensa, sem a redução pela posição relativa das vigas.
+
+    Grampos em U (padrão, `suspensao_grampo`; D-405, como no TQS e nos exemplos do escritório): As,susp = Rd/fywd
+    (fywd = mín(fyd; 435 MPa), 17.4.2.2), cada grampo suspende pelas duas pernas 2·A1; n = ⌈As,susp/(2·A1)⌉ grampos
+    de φ `phi_grampo` na mesma zona dos estribos (abaixo), somados aos estribos da cortante.
 
     Barras dobradas (V.6c3a, preferência do Eng. Rodrigo na D-293; geometria e tensão na D-294, hipóteses
     conservadoras): cavaletes de φ `phi_long` na 1ª camada das duas faces com o trecho de baixo sob a viga apoiada (largura bw dela), inclinados
@@ -974,8 +1016,8 @@ def suspender(arm: ArmacaoViga, res: ResultadoViga, cargas: list[CargaIndireta],
     estribos.
 
     Estribos: As,susp = Rd/fywd (fywd ≤ 435 MPa, 17.4.2.2), fechados de 2 ramos com a bitola dos estribos do vão
-    (cada um suspende 2·A1), somados aos da cortante, na zona de largura bw + h da viga apoiada centrada no eixo dela
-    (h/2 de cada lado da face), limitada às faces dos apoios. Acrescenta as peças a `arm` (mesma marca das de mesma
+    (cada um suspende 2·A1), somados aos da cortante, na zona de largura h da viga que recebe, h/2 de cada lado do
+    eixo da viga apoiada (Figura 18.4; D-293, 18/11/2026), limitada às faces dos apoios. Acrescenta as peças a `arm` (mesma marca das de mesma
     forma) e renumera."""
     from estructo.vigas import cortante as ct
     ent, pv = res.entrada, res.parametros
@@ -998,15 +1040,26 @@ def suspender(arm: ArmacaoViga, res: ResultadoViga, cargas: list[CargaIndireta],
             continue
         base = next(e for e in arm.estribos if e.vao == vao.indice and not e.suspensao)
         resto = cg.rd                                                   # kN que ficam para os estribos
+        # zona: h da viga que recebe, h/2 de cada lado do eixo da apoiada (Figura 18.4 da emenda de 2026; decisão do
+        # Eng. Rodrigo de 18/11/2026 na D-293, substitui a zona bw + h da apoiada), cortada nas faces e nas pontas
+        meia = ent.h / 2.0
+        s0, s1 = max(cg.s - meia, vao.s0, ini), min(cg.s + meia, vao.s1, fim)
+        zona = (s1 - s0) * CM                                           # cm
+        arm.apoiadas.append(cg)                                         # projeção da apoiada no desenho
+        if par.suspensao_grampo:
+            g = _grampos(arm, base, cg, par, fyd, s0, s1, res.parametros.fyk)
+            novos.append(g)
+            if 1.0 / (1.0 / base.s + g.qtd / zona) < S_MIN_PRATICO:
+                arm.avisos.append(f"Suspensão de {cg.nome}: com os estribos da cortante, os grampos ficam a menos de "
+                                  f"{_n(S_MIN_PRATICO, 0)} cm das peças vizinhas, pouco para a passagem do vibrador: "
+                                  "aumente a bitola dos grampos ou a seção da viga.")
+            continue
         if par.suspensao_dobrada:
             resto = _suspender_dobradas(arm, res, cg, par, ini, fim, bw, h, c_cm, novos)
             if resto <= 1e-9:
                 continue
         as_susp = resto / fyd                                           # cm²
         n = math.ceil(as_susp / (2.0 * pm.area_barra(base.phi)) - 1e-9)
-        meia = (cg.bw + cg.h) / 2.0
-        s0, s1 = max(cg.s - meia, vao.s0, ini), min(cg.s + meia, vao.s1, fim)
-        zona = (s1 - s0) * CM                                           # cm
         est = dataclasses.replace(base, qtd=n, ramos=2, s=round(zona / n, 1), s0=s0, s1=s1, suspensao=cg.nome)
         arm.estribos.append(est)
         novos.append(est)
@@ -1022,6 +1075,25 @@ def suspender(arm: ArmacaoViga, res: ResultadoViga, cargas: list[CargaIndireta],
                                  "aumente a bitola dos estribos ou use barras dobradas de suspensão."))
     arm.numerar()
     return novos
+
+
+def _grampos(arm: ArmacaoViga, base: EstriboViga, cg: CargaIndireta, par: ParametrosArmacao, fyd: float,
+             s0: float, s1: float, fyk: float = 500.0) -> GrampoViga:
+    """Grampos em U de suspensão de `cg` (D-405): As,susp = Rd/fywd (17.4.2.2), 2 pernas por grampo. Fundo por dentro
+    do estribo (largura externa do estribo − 2φt) e pernas até a face de cima do estribo (altura externa − φt), em cm
+    inteiros para baixo, para caber. Dobra a 90° na ponta de cada perna (pedido do Eng. Rodrigo, 18/11/2026) com a
+    perna mínima do gancho, 8φ + D/2 + φ (9.4.2.3, `perna_minima`)."""
+    phi = par.phi_grampo
+    as_susp = cg.rd / fyd                                               # cm²
+    n = math.ceil(as_susp / (2.0 * pm.area_barra(phi)) - 1e-9)
+    phi_t = base.phi / 10.0                                             # cm
+    g = GrampoViga(n, phi, s0, s1, math.floor(base.b - 2.0 * phi_t + 1e-6), math.floor(base.h - phi_t + 1e-6),
+                   cg.nome, perna_minima(phi, fyk))
+    arm.grampos.append(g)
+    arm.comprimentos.append((f"{n} Ø{_b(phi)} grampos de suspensão de {cg.nome}", f"s = {_n(s0, 3)} a {_n(s1, 3)} m",
+                             f"As,susp = Rd/fywd = {_n(cg.rd, 1)}/{_n(fyd)} = {_n(as_susp)} cm²; "
+                             f"n = ⌈As,susp/(2·{_n(pm.area_barra(phi), 3)})⌉ = {n} (D-293, D-405)"))
+    return g
 
 
 def _suspender_dobradas(arm: ArmacaoViga, res: ResultadoViga, cg: CargaIndireta, par: ParametrosArmacao,

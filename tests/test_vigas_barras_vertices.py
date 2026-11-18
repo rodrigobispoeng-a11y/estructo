@@ -66,3 +66,15 @@ def test_no_corte_as_barras_ficam_nos_ramos():
     ramos = [x0 + (x1 - x0) * i / 3 for i in range(4)]
     for xr in ramos:
         assert min(abs(x - xr) for x in baixo) == pytest.approx(0.0, abs=1e-3)
+
+
+def test_arranjo_simetrico():
+    """Pedido do Eng. Rodrigo (18/11/2026): o arranjo sempre que possível simétrico. 5 barras em 4 ramos: a 5ª no meio
+    do vão central, x = (x0 + x1)/2."""
+    res, arm = _caso()
+    corte = next(c for c in am.cortes(arm, res) if c.secao == "Vão 1")
+    baixo = sorted(p.x for p in corte.barras if p.y < 20.0)
+    meio = (baixo[0] + baixo[-1]) / 2
+    assert [pytest.approx(meio - (x - meio), abs=1e-6) for x in baixo] == baixo[::-1]
+    assert min(abs(x - meio) for x in baixo) == pytest.approx(0.0, abs=1e-6)
+    assert am._extras_simetricos(2, 3) == [1, 0, 1] and am._extras_simetricos(1, 5) == [0, 0, 1, 0, 0]

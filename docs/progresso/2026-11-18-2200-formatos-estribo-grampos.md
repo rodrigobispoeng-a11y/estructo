@@ -11,3 +11,4 @@
 - Testes: tests/test_vigas_*.py e tests/test_fatia_viga_*.py passando.
 
 Pendências: D-413 (largura do interno 46 × 47, gancho do aberto, quando usar o C), D-414.
+- (19h10 UTC) Arranjo das barras extras simétrico entre os ramos (`_extras_simetricos`); perna sobreposta do estribo fechado atravessando toda a largura.

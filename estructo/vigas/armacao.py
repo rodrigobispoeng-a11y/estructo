@@ -1450,10 +1450,35 @@ def _ordem_cantos(arr: dt.Arranjo) -> list[int]:
     return cantos + [i for i in range(len(arr.barras)) if i not in cantos]
 
 
+def _extras_simetricos(n: int, vaos: int) -> list[int]:
+    """Barras a mais em cada vão entre ramos, com o arranjo simétrico sempre que possível (pedido do Eng. Rodrigo,
+    18/11/2026): a mesma quantidade em todos os vãos, a sobra ímpar no vão do meio e os pares nos vãos simétricos,
+    do meio para fora. Só quando não há arranjo simétrico (sobra ímpar com número par de vãos) uma fica à esquerda
+    do meio."""
+    cont = [n // vaos] * vaos
+    r = n % vaos
+    meio = vaos // 2
+    if r % 2 == 1:
+        cont[meio if vaos % 2 == 1 else meio - 1] += 1
+        r -= 1
+    d = 1 if vaos % 2 == 1 else 0
+    while r > 0:
+        a, b = meio - d - (0 if vaos % 2 == 1 else 1), meio + d
+        if a < 0 or b >= vaos:
+            break
+        if a != b:
+            cont[a] += 1
+            cont[b] += 1
+            r -= 2
+        d += 1
+    return cont
+
+
 def _posicoes_no_corte(arr: dt.Arranjo, ramos: int = 2) -> list[tuple[float, float]]:
     """(x, profundidade) das barras na ordem de ocupação: os cantos da 1ª camada, depois o resto. Com estribo de 4 ou
     6 ramos e barras bastantes na 1ª camada (D-412), as barras da 1ª camada ficam nos ramos (ramos igualmente
-    espaçados, como no desenho) e as que sobram no meio dos maiores vãos entre ramos; os ramos vêm primeiro."""
+    espaçados, como no desenho) e as que sobram nos vãos entre ramos, em arranjo simétrico sempre que possível
+    (`_extras_simetricos`); os ramos vêm primeiro."""
     pos = [(b.x, b.prof) for b in arr.barras]
     ordem = _ordem_cantos(arr)
     k = arr.por_camada[0] if arr.por_camada else 0
@@ -1463,10 +1488,7 @@ def _posicoes_no_corte(arr: dt.Arranjo, ramos: int = 2) -> list[tuple[float, flo
     prof = pos[0][1]
     x0, x1 = xs[0], xs[-1]
     ramos_x = [x0 + (x1 - x0) * i / (ramos - 1) for i in range(ramos)]
-    cont = [0] * (ramos - 1)
-    for _ in range(k - ramos):                       # cada barra a mais no vão entre ramos com mais espaço por barra
-        j = max(range(ramos - 1), key=lambda g: (ramos_x[g + 1] - ramos_x[g]) / (cont[g] + 1))
-        cont[j] += 1
+    cont = _extras_simetricos(k - ramos, ramos - 1)
     extras = [ramos_x[g] + (ramos_x[g + 1] - ramos_x[g]) * (i + 1) / (cont[g] + 1)
               for g in range(ramos - 1) for i in range(cont[g])]
     primeira = [ramos_x[0], ramos_x[-1]] + ramos_x[1:-1] + extras

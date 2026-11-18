@@ -805,8 +805,10 @@ class _Viga:
             return [(x0 + GANCHO_U, y1 - GANCHO_U), (x0 + GANCHO_U, y1), (x0, y1), (x0, y0), (x1, y0), (x1, y1),
                     (x1 - GANCHO_U, y1), (x1 - GANCHO_U, y1 - GANCHO_U)]
         if e.fechado:                        # exemplo «9 N10 ø 8 C=155» do escritório (18/11/2026)
+            # a perna sobreposta atravessa toda a largura, inclinada como a do estribo normal (pedido do Eng.
+            # Rodrigo, 18/11/2026: «o comprimento da perna deve ser maior»)
             return [(x1 - g, y1 - 0.03), (x1 - g, y1), (x0, y1), (x0, y0), (x1, y0), (x1, y1),
-                    (x1 - 0.75 * wg, y1 + 0.3 * wg), (x1 - 0.75 * wg + 0.05, y1 + 0.3 * wg - 0.06)]
+                    (x0 + 0.065 * wg, y1 + 0.35 * wg), (x0 - 0.06 * wg, y1 + 0.02)]
         return [(x0 + g, y1), (x0, y1), (x0, y0), (x1, y0), (x1, y1),
                 (x0 + 0.065 * wg, y1 + 0.35 * wg), (x0 - 0.06 * wg, y1 + 0.02)]
 

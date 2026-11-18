@@ -325,3 +325,36 @@ def test_v2_fechada_nas_extremidades_e_pele_entre_a_viga_e_os_positivos():
     pele = [y[id(b)] for b in vp.armacao.barras if b.face == am.PELE]
     pos = [y[id(b)] for b in vp.armacao.barras if b.face == am.INFERIOR]
     assert pele and pos and min(pele) > max(pos)
+
+
+def test_linhas_auxiliares_passam_da_ultima_fila_de_ferros():
+    """Pedido de 18/11/2026 (23h18 em Cuiabá): as linhas auxiliares passam do limite do último ferro negativo (em cima,
+    acima do valor do trecho reto) e do último positivo (embaixo, abaixo da chamada)."""
+    from estructo.aplicacoes import viga_desenho as vd
+    proj, ed, ter, v1, v2 = caso(peso_proprio=True)
+    for viga in (v1, v2):
+        vp = pr.processar_pavimento(proj, ed, ter.id).vigas[viga.id]
+        v = vd._Viga(vp.dimensionamento, vp.armacao)
+        v.rebatidas()
+        v.faces(-1.5, v.H + vd.FACES_ACIMA)
+        m = v.d.m
+        ys = [p[1] / m for o in v.d.objetos if o.nivel == vd.N_FACES for p in o.primitiva.pontos]
+        filas = [y for _b, y, _c in v._pontas]
+        assert max(ys) >= max(filas) + 0.1 + vd.T          # acima do valor do trecho reto da fila mais alta
+        assert min(ys) <= min(filas) - vd.CHAMADA_INF - 0.05   # abaixo da chamada da fila mais baixa
+
+
+def test_linha_auxiliar_traco_longo_traco_curto_e_ordem_das_filas():
+    """Pedidos de 18/11/2026: a linha auxiliar é a do exemplo do escritório (ESTILO_TQS_0003: 5, vão 4, 1, vão 5 mm de
+    papel; medida no DXF da V256), não o traço-ponto; nas filas, as barras de extremidade ficam por fora e as internas
+    junto da viga (V2: N2 abaixo dos N1)."""
+    from estructo.aplicacoes import viga_desenho as vd
+    from estructo.desenho import saida_folha as sf
+    assert sf.tipo_de_linha_do_nivel(dict(vd.NIVEIS)[vd.N_FACES]) == "ESTILO_TQS_0003"
+    assert sf.LINHA_TQS_EIXO_PADRAO_MM == (15.0, 5.0, -4.0, 1.0, -5.0)
+    proj, ed, ter, v1, v2 = caso(peso_proprio=True)
+    vp = pr.processar_pavimento(proj, ed, ter.id).vigas[v2.id]
+    v = vd._Viga(vp.dimensionamento, vp.armacao)
+    v.rebatidas()
+    y = {vp.armacao.marca(b): yb for b, yb, _c in v._pontas}
+    assert y[2] < y[1]                                  # o N2 (interno, mais longo) abaixo dos N1 (de extremidade)

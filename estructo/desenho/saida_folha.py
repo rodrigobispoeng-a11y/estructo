@@ -221,6 +221,8 @@ def tipo_de_linha_do_nivel(nome: str) -> str | None:
     → DASHDOT (na referência 005, a estaca em planta e a cabeça embutida são tracejadas, os eixos em traço-ponto e a
     estaca abaixo do bloco, contínua). Sem a marca, a linha fica contínua (a da camada)."""
     n = nome.strip().lower()
+    if "(traço longo-traço curto tqs)" in n:
+        return LINHA_TQS_EIXO
     if "(tracejada longa tqs)" in n:
         return LINHA_TQS_LONGA
     if "(tracejada tqs)" in n:
@@ -236,7 +238,11 @@ LINHA_TQS = "ESTILO_TQS_0002"
 # a «costela» (pele) do exemplo V256 do escritório (18/11/2026): ESTILO_TQS_0001, 7 mm de traço e 3 mm de espaço
 LINHA_TQS_LONGA = "ESTILO_TQS_0001"
 LINHA_TQS_LONGA_PADRAO_MM = (10.0, 7.0, -3.0)
-LINHA_TQS_PADRAO_MM = (4.0, 1.0, -3.0)    # o tracejado do modelo de pilares: 1 mm de traço e 3 mm de espaço no papel
+LINHA_TQS_PADRAO_MM = (4.0, 1.0, -3.0)
+# as linhas auxiliares das faces dos apoios nas vigas (exemplo V255/V256, pedido do Eng. Rodrigo de 18/11/2026: traço
+# longo-traço curto, na escala pequena do escritório): ESTILO_TQS_0003, 5 mm, vão 4, 1 mm, vão 5 (mm de papel)
+LINHA_TQS_EIXO = "ESTILO_TQS_0003"
+LINHA_TQS_EIXO_PADRAO_MM = (15.0, 5.0, -4.0, 1.0, -5.0)    # o tracejado do modelo de pilares: 1 mm de traço e 3 mm de espaço no papel
 
 
 def _linha_tqs(origem) -> None:
@@ -258,6 +264,9 @@ def _tipos_de_linha(origem, doc, tabelas=None) -> None:
         origem.linetypes.add(LINHA_TQS_LONGA, pattern=[total, *padrao], description="__ __ __")
     if LINHA_TQS in por_numero.values():
         _linha_tqs(origem)
+    if LINHA_TQS_EIXO in por_numero.values() and LINHA_TQS_EIXO not in origem.linetypes:
+        total, *padrao = LINHA_TQS_EIXO_PADRAO_MM
+        origem.linetypes.add(LINHA_TQS_EIXO, pattern=[total, *padrao], description="____ _ ____ _")
     for e in origem.modelspace():
         if e.dxftype() in ("TEXT", "MTEXT", "DIMENSION", "HATCH", "SOLID"):
             continue
@@ -265,7 +274,7 @@ def _tipos_de_linha(origem, doc, tabelas=None) -> None:
         t = por_numero.get(nivel_do_objeto.get(x[-1])) if x else None
         if t is not None and t in origem.linetypes:
             e.dxf.linetype = t
-            if t in (LINHA_TQS, LINHA_TQS_LONGA):   # o padrão é de papel: o bloco da vista entra em 1:N
+            if t in (LINHA_TQS, LINHA_TQS_LONGA, LINHA_TQS_EIXO):   # o padrão é de papel: o bloco da vista entra em 1:N
                 e.dxf.ltscale = float(doc.escala)
 
 

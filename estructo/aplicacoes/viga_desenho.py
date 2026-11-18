@@ -11,7 +11,7 @@ viga (s = 0), y = 0 na face de baixo da viga, na elevação.
 - elevação (TEXTARM): faces de cima e de baixo entre as faces dos apoios; apoio em pilar descendo 0,8 (40 cm) com a
   quebra, apoio em viga como a seção dela na altura da viga, o nome do apoio 0,575 abaixo da face de baixo;
 - barras na elevação (FERROLONG), na posição real (cobrimento, estribo e meia barra), com as pernas;
-- linhas das faces internas dos apoios em traço-ponto (TEXTARM), interrompidas onde estão os textos e a elevação;
+- linhas auxiliares das faces dos apoios em traço longo-traço curto (ESTILO_TQS_0003, TEXTARM), interrompidas onde estão os textos e a elevação;
 - distribuição dos estribos 0,85 acima da viga (o ferro da forma do estribo, com a faixa no formato do modelo de
   pilares: linha passando 0,18 das pontas e dois círculos), «N3 C/22» em cima e «6 ø 5 (131)» embaixo (0,17);
 - barras rebatidas (FERRO): negativos e porta-estribos 3,95 acima da face de cima, positivos 2,35 abaixo da de baixo,
@@ -47,7 +47,7 @@ NIVEIS = ((N_FERRO, "Armaduras"), (N_TEXTOS, "Contorno, cotas e textos"), (N_TIT
           (N_ELEVACAO, "Barras na elevação (na seção longitudinal)"),
           (N_NA_SECAO, "Estribo na seção"), (N_PONTOS, "Barras cortadas no corte"),
           (N_CHAMADAS_CORTE, "Chamadas do corte - indicação"),
-          (N_FACES, "Faces dos apoios (traço-ponto)"), (N_TEXTOS_ARMACAO, "Textos de armação"),
+          (N_FACES, "Faces dos apoios (traço longo-traço curto TQS)"), (N_TEXTOS_ARMACAO, "Textos de armação"),
           (N_ESTRIBOS_GABARITO, "Estribos no gabarito"),
           # exemplo V255/V256 do escritório (18/11/2026): a linha da cota da ponta solta em INDICACAO, tracejada
           # (ESTILO_TQS_0002: 1 mm de traço e 3 mm de espaço); a seção do corte com a hachura do concreto
@@ -66,6 +66,7 @@ PILAR_ABAIXO = 0.8                  # 40 cm de pilar abaixo da viga (1:50)
 NOME_APOIO = 0.575                  # base do nome do apoio abaixo da face de baixo
 DX_CORTE = 2.4                      # da face do último apoio à face esquerda do corte
 TITULO_ACIMA = 0.5                  # base do título acima do topo das faces dos apoios
+ALEM_DOS_FERROS = 0.6               # as linhas auxiliares passam da última fila de ferros (acima do valor/da chamada)
 FACES_ACIMA = 4.95                  # topo das linhas das faces acima da face de cima (V132: 56,22 − 51,27)
 ROT_CORTE_DX, ROT_CORTE_BASE = 0.36, 0.09   # chamada «2 ø 10» depois da face do corte; base abaixo do centro da barra
 PONTILHADO_TRACO, PONTILHADO_VAO = 0.03, 0.06   # linha de chamada pontilhada: traço e vão (cm de papel)
@@ -137,7 +138,7 @@ class _Viga:
         self.d.poli(N_TEXTOS, [(a, y), (m - w, y), (m - w / 3, y + 0.19), (m + w / 3, y - 0.19), (m + w, y), (b, y)])
 
     def faces(self, y_baixo: float, y_cima: float) -> None:
-        """Linhas auxiliares traço-ponto: faces internas dos apoios extremos (vão livre) e uma por apoio interno."""
+        """Linhas auxiliares (traço longo-traço curto, ESTILO_TQS_0003): faces internas dos apoios extremos (vão livre) e uma por apoio interno."""
         ent, H = self.ent, self.H
         xs = [self.X(ent.vaos[0].s0), self.X(ent.vaos[-1].s1)]
         ext = list(xs)
@@ -149,7 +150,13 @@ class _Viga:
                 n1 = sum(abs(c[1] - a.s1) < 1e-6 for c in self.cotas_pontas)
                 xs.append(self.X(a.s0 if n0 > n1 else a.s1))
         # contínua de baixo até o alto, interrompida só na viga (com a linha dos estribos) e nos textos
-        trechos = [(y_baixo - 0.048, -1.2), (H + 1.7, H + FACES_ACIMA)]
+        # as linhas passam além da última fila de ferros, em cima (com o valor do trecho reto) e embaixo (com a
+        # chamada) (pedido do Eng. Rodrigo, 18/11/2026)
+        ys = [y for _b, y, _c in self._pontas]
+        topo = max([H + FACES_ACIMA] + [y + ALEM_DOS_FERROS for y in ys if y > H])
+        fundo = min([y_baixo - 0.048] + [y - CHAMADA_INF - ALEM_DOS_FERROS for y in ys if y < 0])
+        self.topo_faces = topo
+        trechos = [(fundo, -1.2), (H + 1.7, topo)]
         for x in xs:
             for y0, y1 in trechos:
                 for a, b in self._sem_textos(x, y0, y1):
@@ -242,7 +249,11 @@ class _Viga:
     # ------------------------------------------------------------------------------------------- rebatidas
     def rebatidas(self) -> None:
         for face, y0, passo in ((am.SUPERIOR, self.H + Y_SUP, PASSO), (am.INFERIOR, Y_INF, -PASSO)):
-            barras = sorted((b for b in self.arm.barras if b.face == face), key=lambda b: -(b.s1 - b.s0))
+            # as barras de extremidade (amarradas na ponta da viga) por fora e as internas junto da viga; na mesma
+            # classe, a mais longa por fora (pedido do Eng. Rodrigo, 18/11/2026: V2 com o N2 abaixo dos N1, V117)
+            L = self.ent.comprimento
+            barras = sorted((b for b in self.arm.barras if b.face == face),
+                            key=lambda b: (not (b.s0 < PONTA_AMARRADA or b.s1 > L - PONTA_AMARRADA), -(b.s1 - b.s0)))
             linhas: list[list] = []
             for b in barras:                     # as mais longas mais longe da viga: a linha 0 é a mais longe
                 for ln in linhas:
@@ -574,7 +585,7 @@ def documento(res, arm: am.ArmacaoViga, nome: str | None = None,
             v.forma_estribo(est, xe, _yb)
         v.faixas_sem_forma(est)
     # o título sobe acima das cotas das pontas soltas da linha de cima (18/11/2026)
-    y_tit = max([v.H + FACES_ACIMA + TITULO_ACIMA] + [c[3] + 0.35 for c in v.cotas_pontas])
+    y_tit = max([v.topo_faces + TITULO_ACIMA] + [c[3] + 0.35 for c in v.cotas_pontas])
     d.texto(N_TITULO, nome, (x_esq, y_tit), T_TITULO)
     secao = f"{_cm(ent.b * 100)}/{_cm(ent.h * 100)}"
     d.texto(N_TEXTOS, secao, (x_esq + pd.largura(nome, T_TITULO) + 0.8, y_tit), T_SECAO)

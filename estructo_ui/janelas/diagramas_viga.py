@@ -32,6 +32,7 @@ PALETA = ("#1F3FBF", "#C0392B", "#1E7F78", "#8E44AD", "#D98E04", "#2C3E50", "#16
 COR_W = QColor("#1E7F78")
 SINAL_PARA_BAIXO = {"M": True, "V": False, "N": False, "T": False, "w": True}   # M positivo traciona embaixo; w para baixo
 MARGEM_ESQ, MARGEM_DIR, ALTURA_VIGA = 124, 70, 92
+PX_POR_M, ALTURA_DIAGRAMA = 170.0, 150.0     # desenho sem enquadramento: escala do vão e altura de cada diagrama
 ROTULO = {"M": "Mk", "V": "Vk", "N": "Nk", "T": "Tk", "w": "w"}
 
 
@@ -70,7 +71,14 @@ class PainelDiagramas(QWidget):
         self.intermediarios = False                     # valores nos décimos do vão, além dos extremos
         self.opacidade = 0.30
         self.escala_fixa: dict[str, float | None] = {k: None for k in dg.ORDEM}
-        self.mouse: QPointF | None = None
+        self.mouse: QPointF | None = None             # posição do mouse no desenho (coordenadas lógicas)
+        # vista móvel (pedido de 18/11/2026): o desenho não se reenquadra sozinho; roda do mouse = zoom no ponteiro,
+        # arrastar = mover, duplo clique (ou «Enquadrar») = enquadrar de novo
+        self.zoom = 1.0
+        self.desloc = QPointF(0.0, 0.0)
+        self.base: tuple[float, float] | None = None  # tamanho lógico do desenho, fixado no enquadramento
+        self._arrasto: QPointF | None = None
+        self.enquadrar_sempre = False                 # opção: acompanhar o tamanho da janela (sem zoom nem movimento)
         self.setMouseTracking(True)
         self.setMinimumHeight(520)
 
@@ -80,11 +88,11 @@ class PainelDiagramas(QWidget):
         return QColor(PALETA[nomes.index(combinacao) % len(PALETA)] if combinacao in nomes else "#333333")
 
     def _x(self, s: float) -> float:
-        largura = max(self.width() - MARGEM_ESQ - MARGEM_DIR, 10)
+        largura = max(self._lw() - MARGEM_ESQ - MARGEM_DIR, 10)
         return MARGEM_ESQ + largura * s / max(self.d.comprimento, 1e-9)
 
     def _s(self, x: float) -> float:
-        largura = max(self.width() - MARGEM_ESQ - MARGEM_DIR, 10)
+        largura = max(self._lw() - MARGEM_ESQ - MARGEM_DIR, 10)
         return min(max((x - MARGEM_ESQ) / largura * self.d.comprimento, 0.0), self.d.comprimento)
 
     def paineis(self) -> list[tuple[str, QRectF]]:
@@ -92,8 +100,8 @@ class PainelDiagramas(QWidget):
         ks = [k for k in dg.ORDEM if k in self.visiveis]
         if not ks:
             return []
-        h = (self.height() - ALTURA_VIGA - 10) / len(ks)
-        return [(k, QRectF(0, ALTURA_VIGA + i * h, self.width(), h)) for i, k in enumerate(ks)]
+        h = (self._lh() - ALTURA_VIGA - 10) / len(ks)
+        return [(k, QRectF(0, ALTURA_VIGA + i * h, self._lw(), h)) for i, k in enumerate(ks)]
 
     def curvas(self, chave: str) -> list[dg.Curva]:
         g = self.d.grandezas[chave]
@@ -123,10 +131,53 @@ class PainelDiagramas(QWidget):
         return meio + sinal * valor_tela / self.limite(chave) * meia
 
     # --- desenho ------------------------------------------------------------------------------------------------
+    # --- vista: tamanho lógico, zoom e deslocamento ------------------------------------------------------------
+    def _lw(self) -> float:
+        return self.base[0] if self.base else float(QWidget.width(self))
+
+    def _lh(self) -> float:
+        return self.base[1] if self.base else float(QWidget.height(self))
+
+    def tamanho_natural(self) -> tuple[float, float]:
+        """Desenho sem enquadramento (como o TQS): x em escala própria do vão (PX_POR_M) e altura fixa por diagrama,
+        sem esticar para a largura da janela."""
+        n = max(len([k for k in dg.ORDEM if k in self.visiveis]), 1)
+        return (MARGEM_ESQ + MARGEM_DIR + PX_POR_M * self.d.comprimento, ALTURA_VIGA + 10 + ALTURA_DIAGRAMA * n)
+
+    def enquadrar(self) -> None:
+        """Desenho inteiro na janela. Com «Enquadrar na janela» ligado, ele estica para o tamanho da janela; desligado,
+        mantém as proporções naturais e só ajusta o zoom (uniforme) e o centro."""
+        larg, alt = float(QWidget.width(self)), float(QWidget.height(self))
+        if self.enquadrar_sempre:
+            self.base = (larg, alt)
+            self.zoom, self.desloc = 1.0, QPointF(0.0, 0.0)
+        else:
+            self.base = self.tamanho_natural()
+            self.zoom = max(min(larg / self.base[0], alt / self.base[1]), 0.05)
+            self.desloc = QPointF((larg - self.base[0] * self.zoom) / 2, (alt - self.base[1] * self.zoom) / 2)
+        self.update()
+
+    def para_logico(self, ponto: QPointF) -> QPointF:
+        return QPointF((ponto.x() - self.desloc.x()) / self.zoom, (ponto.y() - self.desloc.y()) / self.zoom)
+
+    def para_tela(self, ponto: QPointF) -> QPointF:
+        return QPointF(ponto.x() * self.zoom + self.desloc.x(), ponto.y() * self.zoom + self.desloc.y())
+
+    def ampliar(self, fator: float, centro: QPointF) -> None:
+        """Zoom mantendo parado o ponto da tela `centro`."""
+        antes = self.para_logico(centro)
+        self.zoom = min(max(self.zoom * fator, 0.2), 20.0)
+        self.desloc = QPointF(centro.x() - antes.x() * self.zoom, centro.y() - antes.y() * self.zoom)
+        self.update()
+
     def paintEvent(self, _evento) -> None:  # noqa: N802 (nome do Qt)
+        if self.base is None or self.enquadrar_sempre:
+            self.enquadrar()
         p = QPainter(self)
         p.setRenderHint(QPainter.RenderHint.Antialiasing)
         p.fillRect(self.rect(), QColor(CORES.fundo_vista))
+        p.translate(self.desloc)
+        p.scale(self.zoom, self.zoom)
         self._viga(p)
         for chave, r in self.paineis():
             self._diagrama(p, chave, r)
@@ -176,7 +227,7 @@ class PainelDiagramas(QWidget):
             p.drawPolygon(QPolygonF([QPointF(xc, y + 1), QPointF(xc - 7, y + 13), QPointF(xc + 7, y + 13)]))
             p.drawText(QRectF(xc - 30, y - 24, 60, 18), Qt.AlignmentFlag.AlignCenter, a.nome)
         p.setPen(QPen(QColor(CORES.borda_forte), 1, Qt.PenStyle.DashLine))
-        p.drawLine(QPointF(0, ALTURA_VIGA - 2), QPointF(self.width(), ALTURA_VIGA - 2))
+        p.drawLine(QPointF(0, ALTURA_VIGA - 2), QPointF(self._lw(), ALTURA_VIGA - 2))
 
     def _diagrama(self, p: QPainter, chave: str, r: QRectF) -> None:
         g = self.d.grandezas[chave]
@@ -293,7 +344,7 @@ class PainelDiagramas(QWidget):
         fm = p.fontMetrics()
         w = fm.horizontalAdvance(texto) + 4
         acima = q.y() <= r.center().y()
-        x = min(max(q.x() - w / 2, MARGEM_ESQ - 2), self.width() - MARGEM_DIR - w)
+        x = min(max(q.x() - w / 2, MARGEM_ESQ - 2), self._lw() - MARGEM_DIR - w)
         caixa = QRectF(x, q.y() - 17 if acima else q.y() + 3, w, 14)
         p.drawText(caixa, Qt.AlignmentFlag.AlignCenter, texto)
 
@@ -314,12 +365,12 @@ class PainelDiagramas(QWidget):
 
     def _ponteiro(self, p: QPainter) -> None:
         """Linha vertical em todos os diagramas e, no diagrama sob o mouse, o valor de cada combinação em x."""
-        if self.mouse is None or not (MARGEM_ESQ <= self.mouse.x() <= self.width() - MARGEM_DIR):
+        if self.mouse is None or not (MARGEM_ESQ <= self.mouse.x() <= self._lw() - MARGEM_DIR):
             return
         s = self._s(self.mouse.x())
         x = self._x(s)
         p.setPen(QPen(QColor(CORES.petroleo), 1, Qt.PenStyle.DashLine))
-        p.drawLine(QPointF(x, 22), QPointF(x, self.height()))
+        p.drawLine(QPointF(x, 22), QPointF(x, self._lh()))
         alvo = next(((k, r) for k, r in self.paineis() if r.contains(self.mouse)), None)
         linhas = self.linhas_ponteiro()
         if alvo is not None:
@@ -328,12 +379,14 @@ class PainelDiagramas(QWidget):
                 p.setBrush(COR_W if k == "w" else self.cor(c.combinacao))
                 p.setPen(Qt.PenStyle.NoPen)
                 p.drawEllipse(QPointF(x, self._y(k, r, na_tela(k, c.valor(s)))), 3, 3)
+        p.resetTransform()                          # a caixa do valor fica no tamanho da tela, com qualquer zoom
+        m = self.para_tela(self.mouse)
         p.setFont(QFont(self.font().family(), 9))
         fm = p.fontMetrics()
         w = max(fm.horizontalAdvance(t) for t in linhas) + 14
         h = 16 * len(linhas) + 8
-        bx = self.mouse.x() + 14 if self.mouse.x() + 14 + w < self.width() else self.mouse.x() - 14 - w
-        by = min(self.mouse.y() + 12, self.height() - h - 2)
+        bx = m.x() + 14 if m.x() + 14 + w < QWidget.width(self) else m.x() - 14 - w
+        by = min(m.y() + 12, QWidget.height(self) - h - 2)
         caixa = QRectF(bx, by, w, h)
         p.setBrush(QColor(255, 255, 255, 240))
         p.setPen(QPen(QColor(CORES.petroleo), 1))
@@ -355,8 +408,28 @@ class PainelDiagramas(QWidget):
         return linhas
 
     def mouseMoveEvent(self, evento) -> None:  # noqa: N802
-        self.mouse = evento.position()
+        if self._arrasto is not None:
+            self.desloc += evento.position() - self._arrasto
+            self._arrasto = evento.position()
+            self.setCursor(Qt.CursorShape.ClosedHandCursor)
+        self.mouse = self.para_logico(evento.position())
         self.update()
+
+    def mousePressEvent(self, evento) -> None:  # noqa: N802
+        if not self.enquadrar_sempre and evento.button() in (Qt.MouseButton.LeftButton, Qt.MouseButton.MiddleButton):
+            self._arrasto = evento.position()
+
+    def mouseReleaseEvent(self, _evento) -> None:  # noqa: N802
+        self._arrasto = None
+        self.unsetCursor()
+
+    def mouseDoubleClickEvent(self, _evento) -> None:  # noqa: N802
+        self.enquadrar()
+
+    def wheelEvent(self, evento) -> None:  # noqa: N802
+        passos = evento.angleDelta().y() / 120.0
+        if passos and not self.enquadrar_sempre:
+            self.ampliar(1.15 ** passos, evento.position())
 
     def leaveEvent(self, _evento) -> None:  # noqa: N802
         self.mouse = None
@@ -591,15 +664,30 @@ class JanelaDiagramasViga(QDialog):
         c3.addWidget(self.valor_fixo, 2, 0, 1, 2)
         c3.addWidget(self.unidade_fixa, 2, 2)
         lado.addWidget(g3)
+        g5 = QGroupBox("Vista")
+        c5 = QVBoxLayout(g5)
+        self.enquadrar_sempre = QCheckBox("Enquadrar na janela (sempre)")
+        self.enquadrar_sempre.setObjectName("enquadrarSempre")
+        self.enquadrar_sempre.setToolTip("Ligado: o desenho acompanha o tamanho da janela. Desligado: roda do mouse dá "
+                                         "zoom, arrastar move e duplo clique enquadra.")
+        self.enquadrar_sempre.toggled.connect(self._enquadrar_sempre)
+        bt_enq = QPushButton("Enquadrar agora")
+        bt_enq.clicked.connect(self.painel.enquadrar)
+        c5.addWidget(self.enquadrar_sempre)
+        c5.addWidget(bt_enq)
+        lado.addWidget(g5)
         g4 = QGroupBox("Ações")
         c4 = QVBoxLayout(g4)
         copiar = QPushButton("Copiar valores")
         copiar.clicked.connect(self.copiar_valores)
         exportar = QPushButton("Exportar imagem…")
         exportar.clicked.connect(lambda: self.exportar_imagem())
+        dxf = QPushButton("Exportar DXF…")
+        dxf.setObjectName("exportarDxf")
+        dxf.clicked.connect(lambda: self.exportar_dxf())
         fechar = QPushButton("Fechar")
         fechar.clicked.connect(self.reject)
-        for b in (copiar, exportar, fechar):
+        for b in (copiar, exportar, dxf, fechar):
             c4.addWidget(b)
         lado.addWidget(g4)
         lado.addStretch(1)
@@ -658,6 +746,11 @@ class JanelaDiagramasViga(QDialog):
         k = self.escala_de.currentData()
         self.painel.escala_fixa[k] = None if self.auto.isChecked() else self.valor_fixo.value()
         self.painel.update()
+
+    def _enquadrar_sempre(self, ligado: bool) -> None:
+        self.painel.enquadrar_sempre = ligado
+        if ligado:
+            self.painel.enquadrar()
 
     def definir_escala_fixa(self, chave: str, valor: float | None) -> None:
         """Escala fixa (meia altura do diagrama, na unidade de apresentação) ou automática com None."""
@@ -760,6 +853,17 @@ class JanelaDiagramasViga(QDialog):
         texto = "\n".join(linhas)
         QGuiApplication.clipboard().setText(texto)
         return texto
+
+    def exportar_dxf(self, caminho: str | None = None) -> str | None:
+        """Os diagramas ligados, com as combinações, a escala e os valores intermediários da tela, em DXF."""
+        from estructo.vigas import diagramas_dxf as ddx
+        if caminho is None:
+            caminho, _ = QFileDialog.getSaveFileName(self, "Exportar DXF", f"Diagramas {self.d.nome}.dxf", "DXF (*.dxf)")
+            if not caminho:
+                return None
+        p = self.painel
+        return ddx.exportar_dxf(self.d, caminho, chaves=p.visiveis, combinacoes=p.selecionadas, comb_w=p.comb_w,
+                                intermediarios=p.intermediarios, escala_fixa=dict(p.escala_fixa))
 
     def exportar_imagem(self, caminho: str | None = None) -> str | None:
         if caminho is None:

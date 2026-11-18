@@ -264,6 +264,22 @@ def test_tela_diagramas_da_viga(qtbot):
     jd.valores_intermediarios.setChecked(True)
     assert p.intermediarios
     p.grab()                                                         # desenha sem erro com os valores ligados
+    # vista móvel: o zoom na roda mantém parado o ponto do ponteiro; redimensionar não reenquadra; a opção enquadra
+    p.enquadrar()
+    base, zoom0 = p.base, p.zoom
+    alvo_tela = QPointF(400, 300)
+    antes = p.para_logico(alvo_tela)
+    p.ampliar(2.0, alvo_tela)
+    assert p.zoom == pytest.approx(2.0 * zoom0)
+    assert p.para_logico(alvo_tela).x() == pytest.approx(antes.x()) and p.para_logico(alvo_tela).y() == pytest.approx(antes.y())
+    assert base == p.tamanho_natural()                 # sem enquadramento: proporções próprias, não as da janela
+    p.resize(900, 600)
+    p.grab()
+    assert p.base == base and p.zoom == pytest.approx(2.0 * zoom0)
+    jd.enquadrar_sempre.setChecked(True)
+    p.grab()
+    assert p.zoom == 1.0 and p.base == (900.0, 600.0)
+    jd.enquadrar_sempre.setChecked(False)
     # escala fixa e volta à automática
     auto = p.limite("M")
     jd.definir_escala_fixa("M", 10.0)
@@ -277,3 +293,29 @@ def test_tela_diagramas_da_viga(qtbot):
                          else Qt.CheckState.Unchecked)
     assert {n.split(" (")[0] for n in p.selecionadas} == {"ELU1", "ELU2"}
     assert "ELU1" in jd.copiar_valores() and "ELU2" in jd.copiar_valores()
+
+
+def test_diagramas_da_viga_em_dxf(tmp_path):
+    """Exportação DXF dos diagramas (pedido de 18/11/2026). Oráculo: a polilinha do M da ELU1 tem o vértice do meio do vão
+    na meia altura do diagrama (é o máximo, 1,4·M_MEIO, que define a escala automática) e o texto do máximo é só o valor
+    em tf·m; Nk entra mesmo zerado; textos em Romans."""
+    import ezdxf
+    from estructo import unidades as un
+    from estructo.vigas import diagramas as dg
+    from estructo.vigas import diagramas_dxf as ddx
+    proj, ed, ter, v = caso()
+    proc = pr.processar_pavimento(proj, ed, ter.id, servico=False)
+    d = dg.montar(proc, v.id)
+    arq = ddx.exportar_dxf(d, str(tmp_path / "diag.dxf"), combinacoes=["ELU1"], intermediarios=True)
+    doc = ezdxf.readfile(arq)
+    msp = doc.modelspace()
+    textos = [t.dxf.text for t in msp.query("TEXT")]
+    for r in ("Mk", "Vk", "Nk", "Tk", "w", "V1", "P1", "P2"):
+        assert r in textos
+    assert all(t.dxf.style == "Romans" for t in msp.query("TEXT"))
+    mmax = un.de_interna(1.4 * M_MEIO, "momento", un.unidade_de_apresentacao("momento"))
+    assert ddx._fmt(mmax) in textos and not any("máx" in t for t in textos)
+    y0_m = -0.9 - ddx.PASSO * 0.5
+    polis = [pl for pl in msp.query("LWPOLYLINE") if pl.dxf.layer == "DIAG-CURVA"]
+    meio = [(x, y) for pl in polis for x, y, *_ in pl.get_points() if abs(x - L / 2) < 1e-6]
+    assert any(y == pytest.approx(y0_m - ddx.MEIA_ALTURA) for _x, y in meio)

@@ -221,6 +221,8 @@ def tipo_de_linha_do_nivel(nome: str) -> str | None:
     → DASHDOT (na referência 005, a estaca em planta e a cabeça embutida são tracejadas, os eixos em traço-ponto e a
     estaca abaixo do bloco, contínua). Sem a marca, a linha fica contínua (a da camada)."""
     n = nome.strip().lower()
+    if "(tracejada longa tqs)" in n:
+        return LINHA_TQS_LONGA
     if "(tracejada tqs)" in n:
         return LINHA_TQS
     if "(tracejad" in n:
@@ -231,6 +233,9 @@ def tipo_de_linha_do_nivel(nome: str) -> str | None:
 
 
 LINHA_TQS = "ESTILO_TQS_0002"
+# a «costela» (pele) do exemplo V256 do escritório (18/11/2026): ESTILO_TQS_0001, 7 mm de traço e 3 mm de espaço
+LINHA_TQS_LONGA = "ESTILO_TQS_0001"
+LINHA_TQS_LONGA_PADRAO_MM = (10.0, 7.0, -3.0)
 LINHA_TQS_PADRAO_MM = (4.0, 1.0, -3.0)    # o tracejado do modelo de pilares: 1 mm de traço e 3 mm de espaço no papel
 
 
@@ -248,6 +253,9 @@ def _tipos_de_linha(origem, doc, tabelas=None) -> None:
     if not any(por_numero.values()):
         return
     nivel_do_objeto = {o.id: o.nivel for o in doc.objetos}
+    if LINHA_TQS_LONGA in por_numero.values() and LINHA_TQS_LONGA not in origem.linetypes:
+        total, *padrao = LINHA_TQS_LONGA_PADRAO_MM
+        origem.linetypes.add(LINHA_TQS_LONGA, pattern=[total, *padrao], description="__ __ __")
     if LINHA_TQS in por_numero.values():
         _linha_tqs(origem)
     for e in origem.modelspace():
@@ -257,7 +265,7 @@ def _tipos_de_linha(origem, doc, tabelas=None) -> None:
         t = por_numero.get(nivel_do_objeto.get(x[-1])) if x else None
         if t is not None and t in origem.linetypes:
             e.dxf.linetype = t
-            if t == LINHA_TQS:              # o padrão é de papel: o bloco da vista entra em 1:N
+            if t in (LINHA_TQS, LINHA_TQS_LONGA):   # o padrão é de papel: o bloco da vista entra em 1:N
                 e.dxf.ltscale = float(doc.escala)
 
 
@@ -502,6 +510,10 @@ from ezdxf.addons.drawing.backend import BackendInterface  # noqa: E402
 # Pedido do Eng. Rodrigo (17/11/2026, fatia da viga): a linha azul do ferro impressa mais grossa. Medido no PDF da 028
 # (pdfplumber): ferro com 0,381 mm; o nosso saía com 0,35 mm. A cor fica a da ACI 160 (teste P.7f).
 ESPESSURA_FERRO_PDF = 0.38          # mm no papel
+# comparação lado a lado com a 028 e o exemplo V255 do escritório (pedido de 18/11/2026), medida no PDF (pdfplumber):
+# título 1,68 pt (0,59 mm), barras na elevação e estribo na seção (FERROLONG) 0,84 pt (0,30 mm), o resto (textos,
+# cotas, contornos sem pena própria) 0,60 pt (0,21 mm)
+ESPESSURA_TITULO_PDF, ESPESSURA_FERROLONG_PDF, ESPESSURA_PADRAO_PDF = 0.59, 0.30, 0.21
 
 
 class _FundoReportLab(BackendInterface):
@@ -513,6 +525,7 @@ class _FundoReportLab(BackendInterface):
         self.cor_pilar = cor_pilar                          # a hachura do pilar (pedido de 15/11/2026)
         self.camada_faixa, self.cor_faixa = "22", "#A9A9A9"
         self.camada_estribos_gabarito, self.cor_estribos_gabarito = "ESTRIBOGAB", "#C0C0C0"
+        self.camada_titulos, self.camada_arranques, self._camada = "TITULOS", "FERROLONG", ""
         self._cor_propria = None
         self._e_ferro = False
         self.k = k                                          # pontos por mm
@@ -528,6 +541,7 @@ class _FundoReportLab(BackendInterface):
         # só as barras (camada do ferro) e a hachura do pilar saem com cor; o resto em preto (pedido de 14/11/2026)
         camada = (properties.layer or "").upper()
         self._e_ferro = camada == self.camada_ferro
+        self._camada = camada
         # (a hachura do pilar é a única com cor ACI própria: as outras ficam pela camada)
         self._colorida = camada == self.camada_ferro or colorida(entity, self.camada_ferro) or (
             self.cinzas and entity.dxftype() == "HATCH" and _e_cinza(properties.color))
@@ -560,6 +574,12 @@ class _FundoReportLab(BackendInterface):
         lw = 0.10 if 0.08 < lw < 0.11 else max(lw, 0.13)   # 0,09 do DXF: contorno da barra cortada, 0,1 mm impresso
         if self._e_ferro and lw >= 0.35:              # a barra (0,35 mm no DXF) sai como na 028 impressa
             lw = ESPESSURA_FERRO_PDF
+        elif self._camada == self.camada_titulos:
+            lw = ESPESSURA_TITULO_PDF
+        elif self._camada == self.camada_arranques and lw < 0.35:
+            lw = ESPESSURA_FERROLONG_PDF
+        elif abs(lw - 0.25) < 0.005:                  # pena padrão do DXF (sem lineweight próprio)
+            lw = ESPESSURA_PADRAO_PDF
         self.c.setLineWidth(lw * self.k)
 
     def draw_point(self, pos, properties) -> None:
@@ -645,9 +665,21 @@ def _pdf_do_dxf(dxf, folha, caminho, criterios=None, cinzas: bool = False) -> No
     fundo = _FundoReportLab(c, k, cr.camada_ferro, cinzas, cr.cor_hachura_pilar_pdf)
     fundo.camada_faixa, fundo.cor_faixa = cr.camada_faixa, cr.cor_faixa_pdf
     fundo.camada_estribos_gabarito = cr.camada_estribos_gabarito
+    fundo.camada_titulos, fundo.camada_arranques = cr.camada_titulos.upper(), cr.camada_arranques.upper()
     fundo.cor_estribos_gabarito = cr.cor_estribos_gabarito_pdf
     config = Configuration(color_policy=ColorPolicy.COLOR)
+    # o padrão das linhas do escritório (ESTILO_TQS_*) é de papel e no DXF vai com ltscale = escala da vista, para o CAD
+    # (que aplica o ltscale nas coordenadas do bloco); o desenho do ezdxf aplica o padrão já no papel: durante o PDF o
+    # ltscale volta a 1 (o traço de 1 mm saía como linha cheia, 18/11/2026)
+    trocados = []
+    for bloco in dxf.blocks:
+        for e in bloco:
+            if e.dxf.get("linetype", "").upper().startswith("ESTILO_TQS") and e.dxf.get("ltscale", 1.0) != 1.0:
+                trocados.append((e, e.dxf.ltscale))
+                e.dxf.ltscale = 1.0
     Frontend(RenderContext(dxf), fundo, config=config).draw_layout(dxf.modelspace(), finalize=True)
+    for e, v in trocados:
+        e.dxf.ltscale = v
     c.showPage()
     c.save()
 

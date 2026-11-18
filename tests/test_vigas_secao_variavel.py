@@ -93,6 +93,7 @@ def test_desenho_com_as_duas_secoes_e_dois_cortes(processada):
     textos = {e.dxf.text for e in dxf.modelspace().query("TEXT")}
     assert "20/50 - 15/40" in textos
     assert {"Corte A", "Corte B"} <= textos
+    assert {"20/50", "15/40"} <= textos                 # a seção sobre o símbolo de cada corte (18/11/2026)
 
 
 def test_mudanca_no_meio_do_vao_usa_a_menor_secao():

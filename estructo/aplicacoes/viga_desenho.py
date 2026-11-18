@@ -617,6 +617,10 @@ class _Viga:
         x = self.X(corte.s) + 0.3
         for y, cima in ((self.H + 2.37, True), (-0.85, False)):
             self._simbolo(x, y, letra, cima)
+        if self.ent.variavel:              # D-411: a seção do corte sobre o símbolo de cima (pedido de 18/11/2026)
+            t = f"{_cm(corte.bw)}/{_cm(corte.h)}"
+            xm = x - 0.15 - SETA / 2                       # meio do símbolo (rabo em x, ponta em x − 0,3 − SETA)
+            self.d.texto(N_TEXTOS, t, (xm - pd.largura(t, T_APOIO) / 2, self.H + 2.37 + 0.3 + 0.25), T_APOIO)
 
     def _simbolo(self, x: float, y: float, letra: str, cima: bool) -> None:
         """Seta do corte (028): rabo vertical de 0,3, braço de 0,3 e a ponta aberta de 0,35 × 0,24; a letra ao lado."""

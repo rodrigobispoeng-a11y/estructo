@@ -10,7 +10,7 @@ Abas:
 - Diagramas: viga, M, V, T e w alinhados, e a tabela do caso governante;
 - Valores: estações por combinação;
 - Resumo: governantes de cada grandeza e a flecha verificada;
-- Deslocamentos: deformada ampliada, consulta em x e verificação de serviço.
+(A aba Deslocamentos saiu em 18/11/2026: o w está na aba Diagramas, a tabela em Valores e a flecha no Resumo.)
 
 O dado vem de `estructo.vigas.diagramas` (sem Qt); esta tela só desenha. Valores na unidade de apresentação do projeto
 (tf, tf·m e cm no perfil TQS).
@@ -18,7 +18,7 @@ O dado vem de `estructo.vigas.diagramas` (sem Qt); esta tela só desenha. Valore
 from __future__ import annotations
 
 from PySide6.QtCore import QPointF, QRectF, Qt
-from PySide6.QtGui import QBrush, QColor, QFont, QGuiApplication, QPainter, QPainterPath, QPen, QPolygonF
+from PySide6.QtGui import QColor, QFont, QGuiApplication, QPainter, QPainterPath, QPen, QPolygonF
 from PySide6.QtWidgets import (
     QButtonGroup, QCheckBox, QComboBox, QDialog, QDoubleSpinBox, QFileDialog, QFrame, QGridLayout, QGroupBox,
     QHBoxLayout, QHeaderView, QLabel, QListWidget, QListWidgetItem, QPushButton, QRadioButton, QSlider, QTableWidget,
@@ -474,74 +474,6 @@ class PainelDiagramas(QWidget):
         self.update()
 
 
-class PainelDeformada(QWidget):
-    """A deformada ampliada (só para ver) sobre o eixo original, com os apoios e a consulta em x."""
-
-    def __init__(self, dados: dg.DiagramasViga, parent=None) -> None:
-        super().__init__(parent)
-        self.setObjectName("painelDeformada")
-        self.d = dados
-        self.comb = ""
-        self.x_consulta = dados.comprimento / 2
-        self.amplificacao = 1.0               # multiplica a escala automática
-        self.setMinimumHeight(220)
-
-    def curva(self) -> dg.Curva | None:
-        return self.d.grandezas["w"].curva(self.comb)
-
-    def paintEvent(self, _evento) -> None:  # noqa: N802
-        p = QPainter(self)
-        p.setRenderHint(QPainter.RenderHint.Antialiasing)
-        p.fillRect(self.rect(), QColor(CORES.fundo_vista))
-        x0, x1 = 70.0, self.width() - 70.0
-        y = 60.0
-
-        def X(s):  # noqa: N802
-            return x0 + (x1 - x0) * s / self.d.comprimento
-        p.setPen(QPen(QColor("#9AA3AF"), 1.2, Qt.PenStyle.DashLine))
-        p.drawLine(QPointF(x0, y), QPointF(x1, y))
-        p.setFont(QFont(self.font().family(), 9))
-        for a in self.d.apoios:
-            xc = X(a.centro)
-            p.setPen(QPen(QColor(CORES.texto), 1.2))
-            p.setBrush(QColor(CORES.fundo_vista))
-            p.drawPolygon(QPolygonF([QPointF(xc, y), QPointF(xc - 9, y + 16), QPointF(xc + 9, y + 16)]))
-            p.drawText(QRectF(xc - 30, y + 18, 60, 16), Qt.AlignmentFlag.AlignCenter, a.nome)
-        c = self.curva()
-        if c is not None and c.valores:
-            wmax = max(abs(v) for v in c.valores) or 1.0
-            k = 70.0 / wmax * self.amplificacao
-            pts = [QPointF(X(s), y + v * k) for s, v in zip(c.s, c.valores)]
-            cam = QPainterPath(pts[0])
-            for q in pts[1:]:
-                cam.lineTo(q)
-            p.setPen(QPen(COR_W, 2.4))
-            p.setBrush(Qt.BrushStyle.NoBrush)
-            p.drawPath(cam)
-            xq, wq = X(self.x_consulta), c.valor(self.x_consulta)
-            p.setPen(QPen(COR_W, 1, Qt.PenStyle.DashLine))
-            p.drawLine(QPointF(xq, y - 22), QPointF(xq, y + wq * k))
-            p.setBrush(COR_W)
-            p.drawEllipse(QPointF(xq, y + wq * k), 4.5, 4.5)
-            p.setPen(QPen(QColor(CORES.texto), 1))
-            p.setFont(QFont(self.font().family(), 9, QFont.Weight.DemiBold))
-            p.drawText(QRectF(xq - 140, y - 44, 280, 18), Qt.AlignmentFlag.AlignCenter,
-                       f"x = {_fmt(self.x_consulta)} m   |w| = {_fmt(abs(wq) * 100, 3)} cm   ({self.comb})")
-            p.setFont(QFont(self.font().family(), 8))
-            p.setPen(QPen(QColor(CORES.texto_secundario), 1))
-            p.drawText(QRectF(8, 8, self.width() - 16, 16), Qt.AlignmentFlag.AlignLeft,
-                       "Deformada ampliada só para visualização; o valor físico é o da consulta e da tabela.")
-        yc = self.height() - 26.0
-        p.setPen(QPen(QColor(CORES.texto), 1))
-        p.drawLine(QPointF(x0, yc), QPointF(x1, yc))
-        for xx in (x0, x1):
-            p.drawLine(QPointF(xx, yc - 6), QPointF(xx, yc + 6))
-        p.setFont(QFont(self.font().family(), 9, QFont.Weight.DemiBold))
-        p.drawText(QRectF((x0 + x1) / 2 - 60, yc + 2, 120, 18), Qt.AlignmentFlag.AlignCenter,
-                   f"{_fmt(self.d.comprimento)} m")
-        p.end()
-
-
 class JanelaDiagramasViga(QDialog):
     def __init__(self, dados: dg.DiagramasViga, nome_pavimento: str = "", parent=None) -> None:
         super().__init__(parent)
@@ -601,43 +533,6 @@ class JanelaDiagramasViga(QDialog):
         cr.addWidget(self.texto_flechas)
         cr.addStretch(1)
         self.abas.addTab(aba_r, "Resumo")
-        # --- aba Deslocamentos
-        aba_d = QWidget()
-        cd = QGridLayout(aba_d)
-        self.comb_desloc = QComboBox()
-        self.comb_desloc.setObjectName("combinacaoDeslocamentos")
-        for n, t in dados.combinacoes:
-            self.comb_desloc.addItem(f"{n} ({t})", n)
-        cd.addWidget(QLabel("Combinação:"), 0, 0)
-        cd.addWidget(self.comb_desloc, 0, 1)
-        self.consulta_x = QDoubleSpinBox()
-        self.consulta_x.setObjectName("consultaX")
-        self.consulta_x.setRange(0.0, dados.comprimento)
-        self.consulta_x.setDecimals(2)
-        self.consulta_x.setSingleStep(0.25)
-        self.consulta_x.setSuffix(" m")
-        self.consulta_x.setValue(dados.comprimento / 2)
-        cd.addWidget(QLabel("Consulta em x:"), 0, 2)
-        cd.addWidget(self.consulta_x, 0, 3)
-        self.amplia = QSlider(Qt.Orientation.Horizontal)
-        self.amplia.setRange(20, 300)
-        self.amplia.setValue(100)
-        cd.addWidget(QLabel("Amplificação visual:"), 0, 4)
-        cd.addWidget(self.amplia, 0, 5)
-        self.deformada = PainelDeformada(dados)
-        cd.addWidget(self.deformada, 1, 0, 1, 6)
-        self.tabela_w = QTableWidget(0, 2)
-        self.tabela_w.setObjectName("deslocamentosPorEstacao")
-        self.tabela_w.setHorizontalHeaderLabels(("x (m)", "|w| (cm)"))
-        self.tabela_w.verticalHeader().setVisible(False)
-        self.tabela_w.horizontalHeader().setSectionResizeMode(QHeaderView.ResizeMode.Stretch)
-        cd.addWidget(self.tabela_w, 2, 0, 1, 3)
-        self.verificacao = QLabel()
-        self.verificacao.setObjectName("verificacaoServico")
-        self.verificacao.setWordWrap(True)
-        self.verificacao.setAlignment(Qt.AlignmentFlag.AlignTop)
-        cd.addWidget(self.verificacao, 2, 3, 1, 3)
-        self.abas.addTab(aba_d, "Deslocamentos")
         # --- painel da direita
         lado = QVBoxLayout()
         g1 = QGroupBox("Combinações")
@@ -751,13 +646,8 @@ class JanelaDiagramasViga(QDialog):
         self.auto.toggled.connect(self._escala)
         self.escala_de.currentIndexChanged.connect(self._escala_escolhida)
         self.valor_fixo.valueChanged.connect(self._escala)
-        self.comb_desloc.currentIndexChanged.connect(self._deslocamentos)
-        self.consulta_x.valueChanged.connect(self._deslocamentos)
-        self.amplia.valueChanged.connect(self._deslocamentos)
-        self.comb_desloc.setCurrentIndex(max(self.comb_desloc.findData(self.painel.comb_w), 0))
         self._escala_escolhida()
         self._combinacoes()
-        self._deslocamentos()
         self.resize(1500, 950)
 
     # --- reações aos controles --------------------------------------------------------------------------------------
@@ -881,22 +771,6 @@ class JanelaDiagramasViga(QDialog):
         return ("<b>Flecha verificada</b> (grelha não linear com as armaduras, D-287; difere do w elástico dos "
                 "diagramas):<br>" + "<br>".join(partes))
 
-    def _deslocamentos(self, *_):
-        dfm = self.deformada
-        dfm.comb = self.comb_desloc.currentData() or ""
-        dfm.x_consulta = self.consulta_x.value()
-        dfm.amplificacao = self.amplia.value() / 100.0
-        dfm.update()
-        c = dfm.curva()
-        xs = self.d.pontos_divisao(DIVISOES, internos=False) + [self.consulta_x.value()]   # 1/12 de cada trecho
-        xs = sorted(set(round(x, 6) for x in xs))
-        self.tabela_w.setRowCount(len(xs))
-        for i, x in enumerate(xs):
-            self.tabela_w.setItem(i, 0, QTableWidgetItem(_fmt(x)))
-            self.tabela_w.setItem(i, 1, QTableWidgetItem(_fmt(abs(c.valor(x)) * 100, 3) if c else "–"))
-        self.verificacao.setText("<b>Verificação de serviço</b><br>" + self._texto_flechas())
-
-    # --- ações --------------------------------------------------------------------------------------------------
     def copiar_valores(self) -> str:
         t = self.valores
         linhas = ["\t".join(t.horizontalHeaderItem(j).text() for j in range(t.columnCount()))]

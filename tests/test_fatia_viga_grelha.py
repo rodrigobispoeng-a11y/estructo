@@ -309,8 +309,8 @@ def test_tela_diagramas_da_viga(qtbot):
     assert jd.valores.rowCount() == 13
     cab = [jd.valores.horizontalHeaderItem(j).text() for j in range(jd.valores.columnCount())]
     assert not any(c.startswith("w ") for c in cab)
-    # aba Deslocamentos: |w| nos mesmos pontos (a consulta em L/2 coincide com o 6/12)
-    assert jd.tabela_w.rowCount() == 13
+    # abas: Diagramas, Valores e Resumo (a de Deslocamentos repetia as outras e saiu, 18/11/2026)
+    assert [jd.abas.tabText(i) for i in range(jd.abas.count())] == ["Diagramas", "Valores", "Resumo"]
 
 
 def test_diagramas_da_viga_em_dxf(tmp_path):

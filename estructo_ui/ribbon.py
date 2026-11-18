@@ -444,7 +444,9 @@ ETAPAS: tuple[Etapa, ...] = (
         AbaRibbon("Resultados", (
             GrupoRibbon("Resultados", (_g("analise.diagramas", "Diagramas", "diagramas", palavras=("esforços",)),
                                        _p("analise.deformada", "Deformada", "deformada"),
-                                       _p("analise.reacoes", "Reações", "reacoes"))),
+                                       _p("analise.reacoes", "Reações", "reacoes"),
+                                       _p("analise.diagramas_viga", "Diagramas da viga", "diagramas",
+                                          palavras=("viga isolada", "esforços da viga", "combinação")))),
         )),
         AbaRibbon("Estabilidade", (
             GrupoRibbon("Estabilidade", (_g("analise.estabilidade", "Estabilidade global", "estabilidade",

@@ -1,0 +1,715 @@
+"""Diagramas da viga (18/11/2026): esforços e deslocamentos de uma viga, no esquema visual da proposta 06 aprovada
+pelo Eng. Rodrigo, com os ajustes que ele pediu:
+- a barra da viga e os apoios ficam no alto, alinhados em x com os diagramas;
+- escala vertical automática, com opção de escala fixa por diagrama;
+- o valor aparece no ponteiro do mouse;
+- M, V, T e w podem ser ligados e desligados;
+- cada curva mostra a combinação que a originou.
+
+Abas:
+- Diagramas: viga, M, V, T e w alinhados, e a tabela do caso governante;
+- Valores: estações por combinação;
+- Resumo: governantes de cada grandeza e a flecha verificada;
+- Deslocamentos: deformada ampliada, consulta em x e verificação de serviço.
+
+O dado vem de `estructo.vigas.diagramas` (sem Qt); esta tela só desenha. Valores na unidade de apresentação do projeto
+(tf, tf·m e cm no perfil TQS).
+"""
+from __future__ import annotations
+
+from PySide6.QtCore import QPointF, QRectF, Qt
+from PySide6.QtGui import QBrush, QColor, QFont, QGuiApplication, QPainter, QPainterPath, QPen, QPolygonF
+from PySide6.QtWidgets import (
+    QButtonGroup, QCheckBox, QComboBox, QDialog, QDoubleSpinBox, QFileDialog, QFrame, QGridLayout, QGroupBox,
+    QHBoxLayout, QHeaderView, QLabel, QListWidget, QListWidgetItem, QPushButton, QRadioButton, QSlider, QTableWidget,
+    QTableWidgetItem, QTabWidget, QVBoxLayout, QWidget)
+
+from estructo import unidades as un
+from estructo.vigas import diagramas as dg
+from estructo_ui.tema import CORES
+
+PALETA = ("#1F3FBF", "#C0392B", "#1E7F78", "#8E44AD", "#D98E04", "#2C3E50", "#16A085", "#7F8C8D")
+COR_W = QColor("#1E7F78")
+SINAL_PARA_BAIXO = {"M": True, "V": False, "T": False, "w": True}   # M positivo traciona embaixo; w para baixo
+MARGEM_ESQ, MARGEM_DIR, ALTURA_VIGA = 96, 70, 92
+
+
+def _fmt(v: float, casas: int = 2) -> str:
+    v = round(v, casas)
+    return un.formatar_numero(v if v != 0 else 0.0, casas)
+
+
+def unidade(chave: str) -> str:
+    tipo = dg.GRANDEZAS[chave][1]
+    return "cm" if tipo == "comprimento" else un.unidade_de_apresentacao(tipo)
+
+
+def na_tela(chave: str, valor: float) -> float:
+    """Valor interno (kN, kN·m, m) na unidade de apresentação (w em cm, como o TQS)."""
+    tipo = dg.GRANDEZAS[chave][1]
+    return valor * 100.0 if tipo == "comprimento" else un.de_interna(valor, tipo, un.unidade_de_apresentacao(tipo))
+
+
+def _tracejada(tipo: str) -> bool:
+    return tipo != "ELU"
+
+
+class PainelDiagramas(QWidget):
+    """A viga com os apoios e, embaixo, os diagramas ligados, todos na mesma escala horizontal."""
+
+    def __init__(self, dados: dg.DiagramasViga, parent=None) -> None:
+        super().__init__(parent)
+        self.setObjectName("painelDiagramasViga")
+        self.d = dados
+        self.visiveis = list(dg.ORDEM)
+        self.selecionadas: list[str] = [dados.combinacoes[0][0]] if dados.combinacoes else []
+        self.comb_w = next((n for n, t in dados.combinacoes if t == "ELS-QP"), self.selecionadas[0] if
+                           self.selecionadas else "")
+        self.envoltoria = False
+        self.opacidade = 0.30
+        self.escala_fixa: dict[str, float | None] = {k: None for k in dg.ORDEM}
+        self.mouse: QPointF | None = None
+        self.setMouseTracking(True)
+        self.setMinimumHeight(520)
+
+    # --- geometria ----------------------------------------------------------------------------------------------
+    def cor(self, combinacao: str) -> QColor:
+        nomes = [n for n, _ in self.d.combinacoes]
+        return QColor(PALETA[nomes.index(combinacao) % len(PALETA)] if combinacao in nomes else "#333333")
+
+    def _x(self, s: float) -> float:
+        largura = max(self.width() - MARGEM_ESQ - MARGEM_DIR, 10)
+        return MARGEM_ESQ + largura * s / max(self.d.comprimento, 1e-9)
+
+    def _s(self, x: float) -> float:
+        largura = max(self.width() - MARGEM_ESQ - MARGEM_DIR, 10)
+        return min(max((x - MARGEM_ESQ) / largura * self.d.comprimento, 0.0), self.d.comprimento)
+
+    def paineis(self) -> list[tuple[str, QRectF]]:
+        """(grandeza, retângulo do diagrama) dos diagramas ligados, de cima para baixo, abaixo da viga."""
+        ks = [k for k in dg.ORDEM if k in self.visiveis]
+        if not ks:
+            return []
+        h = (self.height() - ALTURA_VIGA - 10) / len(ks)
+        return [(k, QRectF(0, ALTURA_VIGA + i * h, self.width(), h)) for i, k in enumerate(ks)]
+
+    def curvas(self, chave: str) -> list[dg.Curva]:
+        g = self.d.grandezas[chave]
+        nomes = [self.comb_w] if chave == "w" else self.selecionadas
+        return [c for c in g.curvas if c.combinacao in nomes]
+
+    def limite(self, chave: str) -> float:
+        """Meia altura da escala, na unidade de apresentação: a fixa ou o maior |valor| das curvas (automática)."""
+        fixa = self.escala_fixa.get(chave)
+        if fixa:
+            return abs(fixa)
+        vals = [abs(na_tela(chave, v)) for c in self.curvas(chave) for v in c.valores]
+        if self.envoltoria and chave != "w":
+            vals += [abs(na_tela(chave, v)) for c in self.d.grandezas[chave].curvas for v in c.valores]
+        m = max(vals, default=0.0)
+        return m if m > 1e-9 else 1.0
+
+    def _y(self, chave: str, r: QRectF, valor_tela: float) -> float:
+        """y do valor (na unidade de apresentação) no retângulo do diagrama."""
+        topo, base = r.top() + 30, r.bottom() - 26
+        if chave == "w":
+            meio, meia = topo + 4, base - topo - 8
+        else:
+            meia = (base - topo) / 2 - 4
+            meio = (topo + base) / 2
+        sinal = 1.0 if SINAL_PARA_BAIXO[chave] else -1.0
+        return meio + sinal * valor_tela / self.limite(chave) * meia
+
+    # --- desenho ------------------------------------------------------------------------------------------------
+    def paintEvent(self, _evento) -> None:  # noqa: N802 (nome do Qt)
+        p = QPainter(self)
+        p.setRenderHint(QPainter.RenderHint.Antialiasing)
+        p.fillRect(self.rect(), QColor(CORES.fundo_vista))
+        self._viga(p)
+        for chave, r in self.paineis():
+            self._diagrama(p, chave, r)
+        self._ponteiro(p)
+        p.end()
+
+    def _viga(self, p: QPainter) -> None:
+        """A barra da viga (elevação) e os apoios, no mesmo x dos diagramas."""
+        x0, x1 = self._x(0.0), self._x(self.d.comprimento)
+        y = 34.0
+        p.setPen(QPen(QColor(CORES.texto), 1))
+        p.setFont(QFont(self.font().family(), 9, QFont.Weight.DemiBold))
+        p.drawText(QPointF(8, 16), f"{self.d.nome} ({_fmt(self.d.b * 100, 0)}×{_fmt(self.d.h * 100, 0)})")
+        p.setBrush(QColor("#DDE3EA"))
+        p.setPen(QPen(QColor(CORES.texto), 1.4))
+        p.drawRect(QRectF(x0, y - 7, x1 - x0, 14))
+        p.setFont(QFont(self.font().family(), 9))
+        for a in self.d.apoios:
+            xa, xb, xc = self._x(a.s0), self._x(a.s1), self._x(a.centro)
+            if a.tipo.upper() == "PILAR":                       # a seção do pilar sob a viga
+                p.setBrush(QBrush(QColor("#A9B0BA"), Qt.BrushStyle.BDiagPattern))
+                p.drawRect(QRectF(xa, y + 7, max(xb - xa, 3), 14))
+            tri = QPolygonF([QPointF(xc, y + 21), QPointF(xc - 8, y + 35), QPointF(xc + 8, y + 35)])
+            p.setBrush(QColor(CORES.fundo_vista))
+            p.drawPolygon(tri)
+            p.drawLine(QPointF(xc - 11, y + 38), QPointF(xc + 11, y + 38))
+            p.drawText(QRectF(xc - 30, y + 40, 60, 16), Qt.AlignmentFlag.AlignCenter, a.nome)
+        p.setPen(QPen(QColor(CORES.borda_forte), 1, Qt.PenStyle.DashLine))
+        p.drawLine(QPointF(0, ALTURA_VIGA - 2), QPointF(self.width(), ALTURA_VIGA - 2))
+
+    def _diagrama(self, p: QPainter, chave: str, r: QRectF) -> None:
+        g = self.d.grandezas[chave]
+        u = unidade(chave)
+        curvas = self.curvas(chave)
+        nomes = ", ".join(c.combinacao for c in curvas) or "nenhuma combinação"
+        p.setPen(QPen(QColor(CORES.texto), 1))
+        p.setFont(QFont(self.font().family(), 10, QFont.Weight.DemiBold))
+        titulo = f"{g.nome} ({chave}), {u}"
+        p.drawText(QPointF(8, r.top() + 18), titulo)
+        larg = p.fontMetrics().horizontalAdvance(titulo)
+        p.setFont(QFont(self.font().family(), 9))
+        origem = "envoltória das combinações" if self.envoltoria and chave != "w" else nomes
+        p.drawText(QPointF(14 + larg, r.top() + 18), f"— {origem}")
+        x0, x1 = self._x(0.0), self._x(self.d.comprimento)
+        y0 = self._y(chave, r, 0.0)
+        lim = self.limite(chave)
+        # grade e eixo
+        p.setPen(QPen(QColor("#E3E7ED"), 1))
+        for a in self.d.apoios:
+            p.drawLine(QPointF(self._x(a.centro), r.top() + 26), QPointF(self._x(a.centro), r.bottom() - 22))
+        p.setPen(QPen(QColor(CORES.texto_secundario), 1))
+        p.drawLine(QPointF(x0, y0), QPointF(x1, y0))
+        p.setFont(QFont(self.font().family(), 8))
+        for frac in ((0.0, 1.0) if chave == "w" else (-1.0, 0.0, 1.0)):
+            v = frac * lim
+            yy = self._y(chave, r, v)
+            p.drawText(QRectF(4, yy - 8, MARGEM_ESQ - 10, 16), Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter,
+                       _fmt(v))
+        escala = "fixa" if self.escala_fixa.get(chave) else "automática"
+        p.drawText(QRectF(r.right() - MARGEM_DIR - 200, r.top() + 6, 200 + MARGEM_DIR - 8, 14),
+                   Qt.AlignmentFlag.AlignRight, f"escala {escala}: ±{_fmt(lim)} {u}")
+        # envoltória (preenchida)
+        if self.envoltoria and chave != "w":
+            s, vmax, vmin = g.envoltoria()
+            if s:
+                pol = QPolygonF([QPointF(self._x(a), self._y(chave, r, na_tela(chave, b))) for a, b in zip(s, vmax)]
+                                + [QPointF(self._x(a), self._y(chave, r, na_tela(chave, b)))
+                                   for a, b in zip(reversed(s), reversed(vmin))])
+                cor = QColor("#4A78F0")
+                cor.setAlphaF(self.opacidade)
+                p.setPen(Qt.PenStyle.NoPen)
+                p.setBrush(cor)
+                p.drawPolygon(pol)
+        # curvas
+        for c in curvas:
+            cor = COR_W if chave == "w" else self.cor(c.combinacao)
+            caminho = QPainterPath()
+            pts = [QPointF(self._x(s), self._y(chave, r, na_tela(chave, v))) for s, v in zip(c.s, c.valores)]
+            if not pts:
+                continue
+            preench = QPainterPath(QPointF(pts[0].x(), y0))
+            for q in pts:
+                preench.lineTo(q)
+            preench.lineTo(QPointF(pts[-1].x(), y0))
+            fundo = QColor(cor)
+            fundo.setAlphaF(0.10)
+            p.fillPath(preench, fundo)
+            caminho.moveTo(pts[0])
+            for q in pts[1:]:
+                caminho.lineTo(q)
+            p.setPen(QPen(cor, 2, Qt.PenStyle.DashLine if _tracejada(c.tipo) else Qt.PenStyle.SolidLine))
+            p.setBrush(Qt.BrushStyle.NoBrush)
+            p.drawPath(caminho)
+        # extremos com a combinação que os origina
+        nomes_sel = [c.combinacao for c in curvas]
+        mx, mn = g.extremos(nomes_sel) if nomes_sel else (None, None)
+        feitos = set()
+        for e, rot in ((mx, "máx."), (mn, "mín.")):
+            if e is None or abs(na_tela(chave, e.valor)) < 0.005 or (round(e.s, 3), round(e.valor, 6)) in feitos:
+                continue
+            feitos.add((round(e.s, 3), round(e.valor, 6)))
+            self._rotulo(p, chave, r, e, rot, u)
+        # legenda das combinações
+        p.setFont(QFont(self.font().family(), 8))
+        xl = r.right() - MARGEM_DIR + 6
+        for i, c in enumerate(curvas[:6]):
+            cor = COR_W if chave == "w" else self.cor(c.combinacao)
+            yy = r.top() + 30 + 14 * i
+            p.setPen(QPen(cor, 2, Qt.PenStyle.DashLine if _tracejada(c.tipo) else Qt.PenStyle.SolidLine))
+            p.drawLine(QPointF(xl, yy), QPointF(xl + 14, yy))
+            p.setPen(QPen(QColor(CORES.texto), 1))
+            p.drawText(QPointF(xl + 17, yy + 4), c.combinacao.split(" (")[0])
+        # eixo x
+        p.setPen(QPen(QColor(CORES.texto_secundario), 1))
+        for i in range(11):
+            s = self.d.comprimento * i / 10
+            p.drawText(QRectF(self._x(s) - 22, r.bottom() - 20, 44, 14), Qt.AlignmentFlag.AlignCenter, _fmt(s))
+        p.drawText(QRectF(x1 + 24, r.bottom() - 20, 50, 14), Qt.AlignmentFlag.AlignLeft, "x (m)")
+
+    def _rotulo(self, p: QPainter, chave: str, r: QRectF, e: dg.Extremo, rot: str, u: str) -> None:
+        v = na_tela(chave, e.valor)
+        q = QPointF(self._x(e.s), self._y(chave, r, v))
+        p.setBrush(QColor(CORES.texto))
+        p.setPen(Qt.PenStyle.NoPen)
+        p.drawEllipse(q, 3.5, 3.5)
+        texto = f"{chave} {rot} = {_fmt(v)} {u} ({e.combinacao.split(' (')[0]}, x = {_fmt(e.s)} m)"
+        p.setFont(QFont(self.font().family(), 8, QFont.Weight.DemiBold))
+        w = p.fontMetrics().horizontalAdvance(texto) + 12
+        acima = q.y() > r.center().y()
+        caixa = QRectF(min(max(q.x() - w / 2, MARGEM_ESQ), self.width() - MARGEM_DIR - w),
+                       q.y() - 26 if acima else q.y() + 8, w, 18)
+        p.setBrush(QColor(255, 255, 255, 235))
+        p.setPen(QPen(QColor(CORES.texto), 1))
+        p.drawRect(caixa)
+        p.drawText(caixa, Qt.AlignmentFlag.AlignCenter, texto)
+
+    def _ponteiro(self, p: QPainter) -> None:
+        """Linha vertical em todos os diagramas e, no diagrama sob o mouse, o valor de cada combinação em x."""
+        if self.mouse is None or not (MARGEM_ESQ <= self.mouse.x() <= self.width() - MARGEM_DIR):
+            return
+        s = self._s(self.mouse.x())
+        x = self._x(s)
+        p.setPen(QPen(QColor(CORES.petroleo), 1, Qt.PenStyle.DashLine))
+        p.drawLine(QPointF(x, 22), QPointF(x, self.height()))
+        alvo = next(((k, r) for k, r in self.paineis() if r.contains(self.mouse)), None)
+        linhas = self.linhas_ponteiro()
+        if alvo is not None:
+            k, r = alvo
+            for c in self.curvas(k):
+                p.setBrush(COR_W if k == "w" else self.cor(c.combinacao))
+                p.setPen(Qt.PenStyle.NoPen)
+                p.drawEllipse(QPointF(x, self._y(k, r, na_tela(k, c.valor(s)))), 3, 3)
+        p.setFont(QFont(self.font().family(), 9))
+        fm = p.fontMetrics()
+        w = max(fm.horizontalAdvance(t) for t in linhas) + 14
+        h = 16 * len(linhas) + 8
+        bx = self.mouse.x() + 14 if self.mouse.x() + 14 + w < self.width() else self.mouse.x() - 14 - w
+        by = min(self.mouse.y() + 12, self.height() - h - 2)
+        caixa = QRectF(bx, by, w, h)
+        p.setBrush(QColor(255, 255, 255, 240))
+        p.setPen(QPen(QColor(CORES.petroleo), 1))
+        p.drawRoundedRect(caixa, 4, 4)
+        p.setPen(QPen(QColor(CORES.texto), 1))
+        for i, t in enumerate(linhas):
+            p.drawText(QPointF(bx + 7, by + 18 + 16 * i), t)
+
+    def linhas_ponteiro(self) -> list[str]:
+        """O texto mostrado no ponteiro: a estação e o valor de cada combinação do diagrama sob o mouse."""
+        if self.mouse is None:
+            return []
+        s = self._s(self.mouse.x())
+        linhas = [f"x = {_fmt(s)} m"]
+        alvo = next((k for k, r in self.paineis() if r.contains(self.mouse)), None)
+        if alvo is not None:
+            linhas += [f"{c.combinacao.split(' (')[0]}: {alvo} = {_fmt(na_tela(alvo, c.valor(s)))} {unidade(alvo)}"
+                       for c in self.curvas(alvo)]
+        return linhas
+
+    def mouseMoveEvent(self, evento) -> None:  # noqa: N802
+        self.mouse = evento.position()
+        self.update()
+
+    def leaveEvent(self, _evento) -> None:  # noqa: N802
+        self.mouse = None
+        self.update()
+
+
+class PainelDeformada(QWidget):
+    """A deformada ampliada (só para ver) sobre o eixo original, com os apoios e a consulta em x."""
+
+    def __init__(self, dados: dg.DiagramasViga, parent=None) -> None:
+        super().__init__(parent)
+        self.setObjectName("painelDeformada")
+        self.d = dados
+        self.comb = ""
+        self.x_consulta = dados.comprimento / 2
+        self.amplificacao = 1.0               # multiplica a escala automática
+        self.setMinimumHeight(220)
+
+    def curva(self) -> dg.Curva | None:
+        return self.d.grandezas["w"].curva(self.comb)
+
+    def paintEvent(self, _evento) -> None:  # noqa: N802
+        p = QPainter(self)
+        p.setRenderHint(QPainter.RenderHint.Antialiasing)
+        p.fillRect(self.rect(), QColor(CORES.fundo_vista))
+        x0, x1 = 70.0, self.width() - 70.0
+        y = 60.0
+
+        def X(s):  # noqa: N802
+            return x0 + (x1 - x0) * s / self.d.comprimento
+        p.setPen(QPen(QColor("#9AA3AF"), 1.2, Qt.PenStyle.DashLine))
+        p.drawLine(QPointF(x0, y), QPointF(x1, y))
+        p.setFont(QFont(self.font().family(), 9))
+        for a in self.d.apoios:
+            xc = X(a.centro)
+            p.setPen(QPen(QColor(CORES.texto), 1.2))
+            p.setBrush(QColor(CORES.fundo_vista))
+            p.drawPolygon(QPolygonF([QPointF(xc, y), QPointF(xc - 9, y + 16), QPointF(xc + 9, y + 16)]))
+            p.drawText(QRectF(xc - 30, y + 18, 60, 16), Qt.AlignmentFlag.AlignCenter, a.nome)
+        c = self.curva()
+        if c is not None and c.valores:
+            wmax = max(abs(v) for v in c.valores) or 1.0
+            k = 70.0 / wmax * self.amplificacao
+            pts = [QPointF(X(s), y + v * k) for s, v in zip(c.s, c.valores)]
+            cam = QPainterPath(pts[0])
+            for q in pts[1:]:
+                cam.lineTo(q)
+            p.setPen(QPen(COR_W, 2.4))
+            p.setBrush(Qt.BrushStyle.NoBrush)
+            p.drawPath(cam)
+            xq, wq = X(self.x_consulta), c.valor(self.x_consulta)
+            p.setPen(QPen(COR_W, 1, Qt.PenStyle.DashLine))
+            p.drawLine(QPointF(xq, y - 22), QPointF(xq, y + wq * k))
+            p.setBrush(COR_W)
+            p.drawEllipse(QPointF(xq, y + wq * k), 4.5, 4.5)
+            p.setPen(QPen(QColor(CORES.texto), 1))
+            p.setFont(QFont(self.font().family(), 9, QFont.Weight.DemiBold))
+            p.drawText(QRectF(xq - 140, y - 44, 280, 18), Qt.AlignmentFlag.AlignCenter,
+                       f"x = {_fmt(self.x_consulta)} m   |w| = {_fmt(abs(wq) * 100, 3)} cm   ({self.comb})")
+            p.setFont(QFont(self.font().family(), 8))
+            p.setPen(QPen(QColor(CORES.texto_secundario), 1))
+            p.drawText(QRectF(8, 8, self.width() - 16, 16), Qt.AlignmentFlag.AlignLeft,
+                       "Deformada ampliada só para visualização; o valor físico é o da consulta e da tabela.")
+        yc = self.height() - 26.0
+        p.setPen(QPen(QColor(CORES.texto), 1))
+        p.drawLine(QPointF(x0, yc), QPointF(x1, yc))
+        for xx in (x0, x1):
+            p.drawLine(QPointF(xx, yc - 6), QPointF(xx, yc + 6))
+        p.setFont(QFont(self.font().family(), 9, QFont.Weight.DemiBold))
+        p.drawText(QRectF((x0 + x1) / 2 - 60, yc + 2, 120, 18), Qt.AlignmentFlag.AlignCenter,
+                   f"{_fmt(self.d.comprimento)} m")
+        p.end()
+
+
+class JanelaDiagramasViga(QDialog):
+    def __init__(self, dados: dg.DiagramasViga, nome_pavimento: str = "", parent=None) -> None:
+        super().__init__(parent)
+        self.setAttribute(Qt.WidgetAttribute.WA_DeleteOnClose)
+        self.setObjectName("diagramasViga")
+        self.d = dados
+        self.setWindowTitle(f"Diagramas da viga • {dados.nome}" + (f" • {nome_pavimento}" if nome_pavimento else ""))
+        principal = QHBoxLayout(self)
+        esquerda = QVBoxLayout()
+        cab = QLabel(f"<b style='font-size:15px'>{dados.nome}</b> &nbsp; Seção: {_fmt(dados.b * 100, 0)} × "
+                     f"{_fmt(dados.h * 100, 0)} cm &nbsp;&nbsp; Comprimento: {_fmt(dados.comprimento)} m &nbsp;&nbsp; "
+                     f"Apoios: {' – '.join(a.nome for a in dados.apoios)}"
+                     + (f" &nbsp;&nbsp; Pavimento: {nome_pavimento}" if nome_pavimento else ""))
+        esquerda.addWidget(cab)
+        aviso = QLabel("Esforços e deslocamentos da grelha do pavimento (solver do Estructo), ainda não comparados "
+                       "com o TQS (K.7, CT-D4). Sem 2ª ordem e sem estabilidade global.")
+        aviso.setStyleSheet(f"color:{CORES.ambar}")
+        aviso.setWordWrap(True)
+        esquerda.addWidget(aviso)
+        self.abas = QTabWidget()
+        self.abas.setObjectName("abasDiagramasViga")
+        esquerda.addWidget(self.abas, 1)
+        principal.addLayout(esquerda, 1)
+        # --- aba Diagramas
+        aba = QWidget()
+        col = QVBoxLayout(aba)
+        self.painel = PainelDiagramas(dados)
+        col.addWidget(self.painel, 1)
+        self.governante = QTableWidget(0, 6)
+        self.governante.setObjectName("casoGovernante")
+        self.governante.setHorizontalHeaderLabels(("Grandeza", "Máximo", "x (m)", "Combinação", "Mínimo",
+                                                   "x (m) / Combinação"))
+        self.governante.verticalHeader().setVisible(False)
+        self.governante.horizontalHeader().setSectionResizeMode(QHeaderView.ResizeMode.Stretch)
+        self.governante.setMaximumHeight(150)
+        col.addWidget(QLabel("<b>Caso governante</b> (entre as combinações escolhidas)"))
+        col.addWidget(self.governante)
+        self.abas.addTab(aba, "Diagramas")
+        # --- aba Valores
+        self.valores = QTableWidget()
+        self.valores.setObjectName("valoresDiagramasViga")
+        self.valores.verticalHeader().setVisible(False)
+        self.abas.addTab(self.valores, "Valores")
+        # --- aba Resumo
+        self.resumo = QTableWidget(0, 7)
+        self.resumo.setObjectName("resumoDiagramasViga")
+        self.resumo.setHorizontalHeaderLabels(("Grandeza", "Máximo", "x (m)", "Combinação", "Mínimo", "x (m)",
+                                               "Combinação"))
+        self.resumo.verticalHeader().setVisible(False)
+        self.resumo.horizontalHeader().setSectionResizeMode(QHeaderView.ResizeMode.Stretch)
+        aba_r = QWidget()
+        cr = QVBoxLayout(aba_r)
+        cr.addWidget(QLabel("<b>Extremos de cada grandeza entre TODAS as combinações (w só nas de serviço)</b>"))
+        cr.addWidget(self.resumo)
+        self.texto_flechas = QLabel()
+        self.texto_flechas.setWordWrap(True)
+        cr.addWidget(self.texto_flechas)
+        cr.addStretch(1)
+        self.abas.addTab(aba_r, "Resumo")
+        # --- aba Deslocamentos
+        aba_d = QWidget()
+        cd = QGridLayout(aba_d)
+        self.comb_desloc = QComboBox()
+        self.comb_desloc.setObjectName("combinacaoDeslocamentos")
+        for n, t in dados.combinacoes:
+            self.comb_desloc.addItem(f"{n} ({t})", n)
+        cd.addWidget(QLabel("Combinação:"), 0, 0)
+        cd.addWidget(self.comb_desloc, 0, 1)
+        self.consulta_x = QDoubleSpinBox()
+        self.consulta_x.setObjectName("consultaX")
+        self.consulta_x.setRange(0.0, dados.comprimento)
+        self.consulta_x.setDecimals(2)
+        self.consulta_x.setSingleStep(0.25)
+        self.consulta_x.setSuffix(" m")
+        self.consulta_x.setValue(dados.comprimento / 2)
+        cd.addWidget(QLabel("Consulta em x:"), 0, 2)
+        cd.addWidget(self.consulta_x, 0, 3)
+        self.amplia = QSlider(Qt.Orientation.Horizontal)
+        self.amplia.setRange(20, 300)
+        self.amplia.setValue(100)
+        cd.addWidget(QLabel("Amplificação visual:"), 0, 4)
+        cd.addWidget(self.amplia, 0, 5)
+        self.deformada = PainelDeformada(dados)
+        cd.addWidget(self.deformada, 1, 0, 1, 6)
+        self.tabela_w = QTableWidget(0, 2)
+        self.tabela_w.setObjectName("deslocamentosPorEstacao")
+        self.tabela_w.setHorizontalHeaderLabels(("x (m)", "|w| (cm)"))
+        self.tabela_w.verticalHeader().setVisible(False)
+        self.tabela_w.horizontalHeader().setSectionResizeMode(QHeaderView.ResizeMode.Stretch)
+        cd.addWidget(self.tabela_w, 2, 0, 1, 3)
+        self.verificacao = QLabel()
+        self.verificacao.setObjectName("verificacaoServico")
+        self.verificacao.setWordWrap(True)
+        self.verificacao.setAlignment(Qt.AlignmentFlag.AlignTop)
+        cd.addWidget(self.verificacao, 2, 3, 1, 3)
+        self.abas.addTab(aba_d, "Deslocamentos")
+        # --- painel da direita
+        lado = QVBoxLayout()
+        g1 = QGroupBox("Combinações")
+        c1 = QVBoxLayout(g1)
+        self.lista = QListWidget()
+        self.lista.setObjectName("listaCombinacoes")
+        for n, t in dados.combinacoes:
+            it = QListWidgetItem(f"{n}  [{t}]")
+            it.setData(Qt.ItemDataRole.UserRole, n)
+            it.setFlags(it.flags() | Qt.ItemFlag.ItemIsUserCheckable)
+            it.setCheckState(Qt.CheckState.Checked if n in self.painel.selecionadas else Qt.CheckState.Unchecked)
+            it.setForeground(self.painel.cor(n))
+            self.lista.addItem(it)
+        c1.addWidget(self.lista)
+        self.envoltoria = QCheckBox("Envoltória (todas as combinações)")
+        self.envoltoria.setObjectName("envoltoria")
+        c1.addWidget(self.envoltoria)
+        c1.addWidget(QLabel("Opacidade da envoltória"))
+        self.opacidade = QSlider(Qt.Orientation.Horizontal)
+        self.opacidade.setRange(5, 90)
+        self.opacidade.setValue(30)
+        c1.addWidget(self.opacidade)
+        c1.addWidget(QLabel("Deslocamento (w) da combinação:"))
+        self.comb_w = QComboBox()
+        self.comb_w.setObjectName("combinacaoW")
+        for n, t in dados.combinacoes:
+            self.comb_w.addItem(f"{n} ({t})", n)
+        self.comb_w.setCurrentIndex(max(self.comb_w.findData(self.painel.comb_w), 0))
+        c1.addWidget(self.comb_w)
+        lado.addWidget(g1)
+        g2 = QGroupBox("Diagramas")
+        c2 = QVBoxLayout(g2)
+        self.marcas = {}
+        for k in dg.ORDEM:
+            self.marcas[k] = QCheckBox(f"{dg.GRANDEZAS[k][0]} ({k})")
+            self.marcas[k].setChecked(True)
+            self.marcas[k].toggled.connect(self._diagramas)
+            c2.addWidget(self.marcas[k])
+        lado.addWidget(g2)
+        g3 = QGroupBox("Escala vertical")
+        c3 = QGridLayout(g3)
+        self.auto = QRadioButton("Automática")
+        self.fixa = QRadioButton("Fixa:")
+        self.auto.setChecked(True)
+        grupo = QButtonGroup(self)
+        grupo.addButton(self.auto)
+        grupo.addButton(self.fixa)
+        self.escala_de = QComboBox()
+        for k in dg.ORDEM:
+            self.escala_de.addItem(k, k)
+        self.valor_fixo = QDoubleSpinBox()
+        self.valor_fixo.setObjectName("escalaFixa")
+        self.valor_fixo.setRange(0.001, 1e6)
+        self.valor_fixo.setDecimals(3)
+        self.unidade_fixa = QLabel()
+        c3.addWidget(self.auto, 0, 0, 1, 3)
+        c3.addWidget(self.fixa, 1, 0)
+        c3.addWidget(self.escala_de, 1, 1)
+        c3.addWidget(self.valor_fixo, 2, 0, 1, 2)
+        c3.addWidget(self.unidade_fixa, 2, 2)
+        lado.addWidget(g3)
+        g4 = QGroupBox("Ações")
+        c4 = QVBoxLayout(g4)
+        copiar = QPushButton("Copiar valores")
+        copiar.clicked.connect(self.copiar_valores)
+        exportar = QPushButton("Exportar imagem…")
+        exportar.clicked.connect(lambda: self.exportar_imagem())
+        fechar = QPushButton("Fechar")
+        fechar.clicked.connect(self.reject)
+        for b in (copiar, exportar, fechar):
+            c4.addWidget(b)
+        lado.addWidget(g4)
+        lado.addStretch(1)
+        moldura = QFrame()
+        moldura.setLayout(lado)
+        moldura.setFixedWidth(290)
+        principal.addWidget(moldura)
+        # ligações
+        self.lista.itemChanged.connect(self._combinacoes)
+        self.envoltoria.toggled.connect(self._combinacoes)
+        self.opacidade.valueChanged.connect(self._combinacoes)
+        self.comb_w.currentIndexChanged.connect(self._combinacoes)
+        self.auto.toggled.connect(self._escala)
+        self.escala_de.currentIndexChanged.connect(self._escala_escolhida)
+        self.valor_fixo.valueChanged.connect(self._escala)
+        self.comb_desloc.currentIndexChanged.connect(self._deslocamentos)
+        self.consulta_x.valueChanged.connect(self._deslocamentos)
+        self.amplia.valueChanged.connect(self._deslocamentos)
+        self.comb_desloc.setCurrentIndex(max(self.comb_desloc.findData(self.painel.comb_w), 0))
+        self._escala_escolhida()
+        self._combinacoes()
+        self._deslocamentos()
+        self.resize(1500, 950)
+
+    # --- reações aos controles --------------------------------------------------------------------------------------
+    def selecionadas(self) -> list[str]:
+        return [self.lista.item(i).data(Qt.ItemDataRole.UserRole) for i in range(self.lista.count())
+                if self.lista.item(i).checkState() == Qt.CheckState.Checked]
+
+    def _combinacoes(self, *_):
+        self.painel.selecionadas = self.selecionadas()
+        self.painel.envoltoria = self.envoltoria.isChecked()
+        self.painel.opacidade = self.opacidade.value() / 100.0
+        self.painel.comb_w = self.comb_w.currentData() or ""
+        self.painel.update()
+        self._governante()
+        self._valores()
+        self._resumo()
+
+    def _diagramas(self, *_):
+        self.painel.visiveis = [k for k in dg.ORDEM if self.marcas[k].isChecked()]
+        self.painel.update()
+
+    def _escala_escolhida(self, *_):
+        k = self.escala_de.currentData()
+        self.unidade_fixa.setText(unidade(k))
+        self.valor_fixo.blockSignals(True)
+        self.valor_fixo.setValue(self.painel.escala_fixa.get(k) or round(self.painel.limite(k), 3))
+        self.valor_fixo.blockSignals(False)
+        self.fixa.setChecked(bool(self.painel.escala_fixa.get(k)))
+        self.auto.setChecked(not self.painel.escala_fixa.get(k))
+
+    def _escala(self, *_):
+        k = self.escala_de.currentData()
+        self.painel.escala_fixa[k] = None if self.auto.isChecked() else self.valor_fixo.value()
+        self.painel.update()
+
+    def definir_escala_fixa(self, chave: str, valor: float | None) -> None:
+        """Escala fixa (meia altura do diagrama, na unidade de apresentação) ou automática com None."""
+        self.escala_de.setCurrentIndex(self.escala_de.findData(chave))
+        if valor is None:
+            self.auto.setChecked(True)
+        else:
+            self.fixa.setChecked(True)
+            self.valor_fixo.setValue(valor)
+        self._escala()
+
+    def _governante(self):
+        linhas = self.d.governantes(self.painel.selecionadas)
+        self.governante.setRowCount(0)
+        for k, mx, mn in linhas:
+            if k == "w":
+                mx, mn = self.d.grandezas["w"].extremos([self.painel.comb_w])
+            u = unidade(k)
+            r = self.governante.rowCount()
+            self.governante.insertRow(r)
+            vals = (f"{dg.GRANDEZAS[k][0]} ({k})",
+                    f"{_fmt(na_tela(k, mx.valor))} {u}" if mx else "–", _fmt(mx.s) if mx else "–",
+                    mx.combinacao if mx else "–",
+                    f"{_fmt(na_tela(k, mn.valor))} {u}" if mn else "–",
+                    f"{_fmt(mn.s)} / {mn.combinacao}" if mn else "–")
+            for j, t in enumerate(vals):
+                self.governante.setItem(r, j, QTableWidgetItem(t))
+
+    def _valores(self):
+        nomes = self.painel.selecionadas
+        cab = ["x (m)"]
+        for n in nomes:
+            cab += [f"{k} ({unidade(k)}) {n.split(' (')[0]}" for k in ("M", "V", "T", "w")]
+        g = self.d.grandezas
+        xs = sorted({s for c in g["M"].curvas if c.combinacao in nomes for s in c.s})
+        self.valores.clear()
+        self.valores.setColumnCount(len(cab))
+        self.valores.setHorizontalHeaderLabels(cab)
+        self.valores.setRowCount(len(xs))
+        for i, s in enumerate(xs):
+            self.valores.setItem(i, 0, QTableWidgetItem(_fmt(s)))
+            j = 1
+            for n in nomes:
+                for k in ("M", "V", "T", "w"):
+                    c = g[k].curva(n)
+                    casas = 3 if k == "w" else 2
+                    self.valores.setItem(i, j, QTableWidgetItem(_fmt(na_tela(k, c.valor(s)), casas) if c else "–"))
+                    j += 1
+
+    def _resumo(self):
+        self.resumo.setRowCount(0)
+        els = [n for n, t in self.d.combinacoes if t.startswith("ELS")]
+        for k, mx, mn in self.d.governantes():
+            if k == "w" and els:                     # deslocamento só faz sentido em serviço
+                mx, mn = self.d.grandezas["w"].extremos(els)
+            u = unidade(k)
+            r = self.resumo.rowCount()
+            self.resumo.insertRow(r)
+            vals = (f"{dg.GRANDEZAS[k][0]} ({k})", f"{_fmt(na_tela(k, mx.valor))} {u}" if mx else "–",
+                    _fmt(mx.s) if mx else "–", mx.combinacao if mx else "–",
+                    f"{_fmt(na_tela(k, mn.valor))} {u}" if mn else "–", _fmt(mn.s) if mn else "–",
+                    mn.combinacao if mn else "–")
+            for j, t in enumerate(vals):
+                self.resumo.setItem(r, j, QTableWidgetItem(t))
+        self.texto_flechas.setText(self._texto_flechas())
+
+    def _texto_flechas(self) -> str:
+        if not self.d.flechas:
+            return "Flecha verificada: sem verificação de serviço (rode Dimensionamento › Vigas)."
+        partes = []
+        for f in self.d.flechas:
+            sit = "OK" if f.ok else "excede o limite"
+            partes.append(f"Vão {f.indice}: flecha verificada {_fmt(f.a_verif * 100)} cm, limite {_fmt(f.lim * 100)} cm "
+                          f"(NBR 6118, 13.3, Tabela 13.3): <b>{sit}</b>")
+        return ("<b>Flecha verificada</b> (grelha não linear com as armaduras, D-287; difere do w elástico dos "
+                "diagramas):<br>" + "<br>".join(partes))
+
+    def _deslocamentos(self, *_):
+        dfm = self.deformada
+        dfm.comb = self.comb_desloc.currentData() or ""
+        dfm.x_consulta = self.consulta_x.value()
+        dfm.amplificacao = self.amplia.value() / 100.0
+        dfm.update()
+        c = dfm.curva()
+        L = self.d.comprimento
+        xs = [L * i / 4 for i in range(5)] + [self.consulta_x.value()]
+        xs = sorted(set(round(x, 6) for x in xs))
+        self.tabela_w.setRowCount(len(xs))
+        for i, x in enumerate(xs):
+            self.tabela_w.setItem(i, 0, QTableWidgetItem(_fmt(x)))
+            self.tabela_w.setItem(i, 1, QTableWidgetItem(_fmt(abs(c.valor(x)) * 100, 3) if c else "–"))
+        self.verificacao.setText("<b>Verificação de serviço</b><br>" + self._texto_flechas())
+
+    # --- ações --------------------------------------------------------------------------------------------------
+    def copiar_valores(self) -> str:
+        t = self.valores
+        linhas = ["\t".join(t.horizontalHeaderItem(j).text() for j in range(t.columnCount()))]
+        for i in range(t.rowCount()):
+            linhas.append("\t".join((t.item(i, j).text() if t.item(i, j) else "") for j in range(t.columnCount())))
+        texto = "\n".join(linhas)
+        QGuiApplication.clipboard().setText(texto)
+        return texto
+
+    def exportar_imagem(self, caminho: str | None = None) -> str | None:
+        if caminho is None:
+            caminho, _ = QFileDialog.getSaveFileName(self, "Exportar imagem", f"Diagramas {self.d.nome}.png",
+                                                     "PNG (*.png)")
+            if not caminho:
+                return None
+        self.painel.grab().save(caminho)
+        return caminho

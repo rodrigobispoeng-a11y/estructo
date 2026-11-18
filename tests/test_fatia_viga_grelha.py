@@ -199,3 +199,77 @@ def test_viga_da_ultima_planta_sobre_pilar_que_chega_nao_e_solta():
     assert cp.vigas_soltas(ed, ter) == []
     ed.pilares.clear()
     assert cp.vigas_soltas(ed, ter) == [v.id]
+
+
+def test_diagramas_da_viga_por_combinacao():
+    """Diagramas da viga (18/11/2026): M, V, T e w por combinação, com a combinação governante e os apoios. Oráculos
+    do cabeçalho: ELU1 = 1,4·G → M máx = 1,4·M_MEIO no meio, V nas pontas = ±1,4·qL/2, T = 0 (viga reta sem
+    excentricidade); w na combinação quase permanente (só G, ψ não entra) = W_MEIO no meio."""
+    from estructo.vigas import diagramas as dg
+    proj, ed, ter, v = caso()
+    proc = pr.processar_pavimento(proj, ed, ter.id, servico=False)
+    d = dg.montar(proc, v.id)
+    assert [a.nome for a in d.apoios] == ["P1", "P2"] and d.comprimento == pytest.approx(L)
+    assert d.apoios[0].centro == pytest.approx(0.0, abs=1e-9) and d.apoios[1].centro == pytest.approx(L)
+    mx, mn = d.grandezas["M"].extremos(["ELU1"])
+    assert mx.combinacao == "ELU1" and mx.valor == pytest.approx(1.4 * M_MEIO, rel=1e-6)
+    assert mx.s == pytest.approx(L / 2) and mn.valor == pytest.approx(-1.4 * M_APOIO, rel=1e-6)
+    vmax, vmin = d.grandezas["V"].extremos(["ELU1"])
+    assert vmax.valor == pytest.approx(1.4 * Q * L / 2, rel=1e-6) and vmin.valor == pytest.approx(-1.4 * Q * L / 2,
+                                                                                                  rel=1e-6)
+    tmax, tmin = d.grandezas["T"].extremos()
+    assert abs(tmax.valor) < 1e-6 and abs(tmin.valor) < 1e-6
+    qp = next(n for n, t in d.combinacoes if t == "ELS-QP")
+    w = d.grandezas["w"].curva(qp)
+    assert w.valor(L / 2) == pytest.approx(W_MEIO, rel=1e-6)
+    s, vmaxs, vmins = d.grandezas["M"].envoltoria()
+    todos_max, todos_min = d.grandezas["M"].extremos()
+    assert len(s) == len(vmaxs) == len(vmins)
+    assert max(vmaxs) == pytest.approx(todos_max.valor) and min(vmins) == pytest.approx(todos_min.valor)
+
+
+def test_tela_diagramas_da_viga(qtbot):
+    """Tela «Diagramas da viga» (pedido de 18/11/2026): a barra e os apoios no mesmo x dos diagramas, M/V/T/w ligáveis,
+    a combinação no título, escala automática ou fixa e o valor no ponteiro do mouse. Aberta pela faixa de opções."""
+    from PySide6.QtCore import QPointF, Qt
+    from estructo.modelo import Obra
+    from estructo_ui.janela_principal import JanelaPrincipal
+    from estructo_ui.janelas import diagramas_viga as dvu
+    proj, ed, ter, v = caso(q=Q, peso_proprio=False)
+    proj.obra = Obra("Fatia", autores=["A"])
+    j = JanelaPrincipal()
+    qtbot.addWidget(j)
+    j.definir_projeto(proj)
+    j._edificio_de_trabalho = lambda: ed
+    j.pavimento_atual = ter.id
+    j.registro.executar("analise.diagramas_viga")
+    jd = next(w for w in j.janelas_grelha if isinstance(w, dvu.JanelaDiagramasViga))
+    jd.resize(1400, 900)
+    p = jd.painel
+    p.resize(1100, 700)
+    # alinhamento: o apoio P2 (centro em L) e o fim do diagrama no mesmo x
+    assert p._x(jd.d.apoios[1].centro) == pytest.approx(p._x(L))
+    # liga e desliga (torção incluída)
+    assert [k for k, _r in p.paineis()] == ["M", "V", "T", "w"]
+    jd.marcas["T"].setChecked(False)
+    assert [k for k, _r in p.paineis()] == ["M", "V", "w"]
+    jd.marcas["T"].setChecked(True)
+    # valor no ponteiro: ELU1 no meio do vão = 1,4·M_MEIO (tf·m na tela)
+    r_m = dict(p.paineis())["M"]
+    p.mouse = QPointF(p._x(L / 2), r_m.center().y())
+    linhas = p.linhas_ponteiro()
+    esperado = dvu._fmt(dvu.na_tela("M", 1.4 * M_MEIO))
+    assert linhas[0] == f"x = {dvu._fmt(L / 2)} m" and f"ELU1: M = {esperado}" in linhas[1]
+    # escala fixa e volta à automática
+    auto = p.limite("M")
+    jd.definir_escala_fixa("M", 10.0)
+    assert p.limite("M") == pytest.approx(10.0)
+    jd.definir_escala_fixa("M", None)
+    assert p.limite("M") == pytest.approx(auto)
+    # a combinação escolhida vai para o painel (e para o título do diagrama)
+    for i in range(jd.lista.count()):
+        it = jd.lista.item(i)
+        it.setCheckState(Qt.CheckState.Checked if it.data(Qt.ItemDataRole.UserRole).split(" (")[0] in ("ELU1", "ELU2")
+                         else Qt.CheckState.Unchecked)
+    assert {n.split(" (")[0] for n in p.selecionadas} == {"ELU1", "ELU2"}
+    assert "ELU1" in jd.copiar_valores() and "ELU2" in jd.copiar_valores()

@@ -6225,6 +6225,41 @@ class JanelaPrincipal(QMainWindow):
         janela.show()
         return janela
 
+    def abrir_diagramas_viga(self, viga_id: str | None = None):
+        """Diagramas da viga (18/11/2026, proposta 06 com os ajustes do Eng. Rodrigo): M, V, T e w por combinação da
+        viga escolhida (na planta ou na árvore; sem escolha, a primeira do pavimento atual), com a barra e os apoios
+        alinhados. Usa o processamento da grelha do pavimento; processa se ainda não houver."""
+        from estructo.vigas import diagramas as dg
+        from estructo_ui.janelas.diagramas_viga import JanelaDiagramasViga
+        e = self._edificio_de_trabalho()
+        if e is None:
+            self.statusBar().showMessage("Crie ou abra um projeto primeiro (Ctrl+N / Ctrl+O)", 5000)
+            return None
+        pav = next((p for p in e.pavimentos if p.id == self.pavimento_atual), None)
+        if pav is None or not pav.vigas:
+            self.statusBar().showMessage("O pavimento atual não tem vigas", 5000)
+            return None
+        ids = {v.id for v in pav.vigas}
+        if viga_id is None:
+            planta = self._planta_de_trabalho()
+            escolhidas = [i for i in (planta.selecao if planta is not None else ()) if i in ids]
+            escolhidas += [t[3] for t in self._selecionados("viga") if t[3] in ids]
+            viga_id = escolhidas[0] if escolhidas else pav.vigas[0].id
+        proc = self.processamentos_vigas.get(pav.id) or self.dimensionar_vigas(mostrar=False)
+        if proc is None or viga_id not in proc.vigas:
+            return None
+        try:
+            dados = dg.montar(proc, viga_id)
+        except ValueError as erro:
+            self.statusBar().showMessage(str(erro), 8000)
+            return None
+        janela = JanelaDiagramasViga(dados, pav.nome)
+        self.janelas_grelha.append(janela)
+        janela.destroyed.connect(lambda *_: self.janelas_grelha.remove(janela) if janela in self.janelas_grelha
+                                 else None)
+        janela.show()
+        return janela
+
     def dimensionar_vigas(self, mostrar: bool = True):
         """Fatia 1 (17/11/2026): Dimensionamento › Vigas › Dimensionar: processa as vigas do pavimento atual pela grelha
         dele (esforços → V.5 → V.6 → flecha), põe os avisos na Central (VIG-) e mostra os resultados."""
@@ -7092,6 +7127,7 @@ class JanelaPrincipal(QMainWindow):
         r.definir_acao("analise.reacoes", lambda: self.abrir_visualizador_grelha("R"))
         r.definir_acao("dimensionamento.vigas.processar", self.dimensionar_vigas)
         r.definir_acao("dimensionamento.vigas.resultados", self.mostrar_resultados_vigas)
+        r.definir_acao("analise.diagramas_viga", self.abrir_diagramas_viga)
         r.definir_acao("projeto.biblioteca_salvar", self.salvar_biblioteca)
         r.definir_acao("projeto.biblioteca_aplicar", self.aplicar_biblioteca)
         r.definir_acao("projeto.durabilidade", self.editar_durabilidade)

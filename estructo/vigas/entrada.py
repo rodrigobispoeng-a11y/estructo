@@ -325,6 +325,18 @@ def montar_entrada(viga_id: str, nome: str, b: float, h: float, eixo: Sequence[P
             avisos.append(f"{f.nome}: fora do eixo da viga.")
     if any(bb <= 0 or hh <= 0 for _s, bb, hh in secoes):
         raise ErroEntradaViga(f"{nome}: trecho com dimensão nula.")
+    # a mudança de seção num apoio fica na face do pilar do lado do trecho alterado (pedido do Eng. Rodrigo,
+    # 18/11/2026), não no eixo: o apoio fica com a seção da viga; se os dois lados são alterados, a face direita
+    if secoes:
+        lista = [tuple(secoes[0])]
+        for k, (s0, bb, hh) in enumerate(list(secoes)[1:], start=1):
+            a = next((a for a in apoios if a.s0 - 1e-3 <= s0 <= a.s1 + 1e-3), None)
+            if a is not None:
+                _s, b_esq, h_esq = secoes[k - 1]
+                volta = abs(bb - b) < 1e-9 and abs(hh - h) < 1e-9 and not (abs(b_esq - b) < 1e-9 and abs(h_esq - h) < 1e-9)
+                s0 = a.s0 if volta else a.s1                # volta à seção da viga: o alterado é o da esquerda
+            lista.append((s0, bb, hh))
+        secoes = lista
     for s0, _b, _h in list(secoes)[1:]:
         if not any(a.s0 - 1e-3 <= s0 <= a.s1 + 1e-3 for a in apoios):
             avisos.append(f"mudança de seção em s = {s0:.2f} m fora de apoio: o vão é calculado e detalhado com a "

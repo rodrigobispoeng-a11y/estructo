@@ -55,7 +55,7 @@ NIVEIS = ((N_FERRO, "Armaduras"), (N_TEXTOS, "Contorno, cotas e textos"), (N_TIT
           (N_COTA_PONTA, "Indicação da cota da ponta (tracejada TQS)"), (N_HACHURA_SECAO, "Hachura do concreto"),
           (N_COSTELA, "Pele na seção: costela (tracejada longa TQS)"),
           # estribo em C (D-413, exemplo do escritório «2x9 N10», 18/11/2026): a peça oposta tracejada na forma
-          (N_ESTRIBO_C, "Armaduras: a outra peça do estribo em C (tracejada)"))
+          (N_ESTRIBO_C, "Armaduras: a outra peça do estribo em C (tracejada longa TQS)"))
 E, S = 50, 25                       # escala da elevação e do corte (028)
 T = 0.2                             # textos do detalhe (cm de papel)
 T_TITULO, T_SECAO, T_APOIO, T_CORTE, T_ROT_CORTE, T_ESTRIBO = 0.68, 0.3, 0.25, 0.34, 0.18, 0.17
@@ -496,7 +496,8 @@ class _Viga:
             xp = self.X(g.s1 if g.sentido > 0 else g.s0)            # as pontas das pernas, no vão
             # a perna de trás desloca para o lado da ponta (positivos, V219) ou para o vão (negativo, V213; pedido do
             # Eng. Rodrigo, 18/11/2026: «a inclinação fica para o outro lado»)
-            sx = g.sentido if g.face == am.SUPERIOR else -g.sentido
+            sx = 1                                                  # sempre para a direita e para cima (isométrica
+            #                                                         única; pedido do Eng. Rodrigo, 18/11/2026)
             pts = [(xp, y_baixo), (xc, y_baixo), (xc + sx * dd, y_cima), (xp + sx * dd, y_cima)]
             n = self.arm.marca(g)
             d.ferro(Ferro(pontos=pts, bitola=g.phi, aco=self.arm.aco, marca=n, quantidade=g.qtd, tipo="reto",
@@ -509,9 +510,12 @@ class _Viga:
             vx, vy = -uy, ux                                        # o «para cima» do texto girado
             mx, my = xc + sx * dd / 2, (y_baixo + y_cima) / 2
             lw = pd.largura(lg)
-            d.texto(N_TEXTOS_ARMACAO, lg, (mx - ux * lw / 2 - vx * (0.06 + T), my - uy * lw / 2 - vy * (0.06 + T)),
-                    T, math.degrees(ang))
-            q = [str(g.qtd), f"N{n}", f"ø {texto_bitola(g.phi)}", f"C={g.comprimento}"]
+            # o valor do lado de fora do grampo, sem tocar as pernas (pedido do Eng. Rodrigo, 18/11/2026): acima e à
+            # esquerda da linha a 45° com a curva à esquerda, abaixo e à direita com a curva à direita
+            k = 0.06 if g.sentido > 0 else -(0.06 + T)
+            d.texto(N_TEXTOS_ARMACAO, lg, (mx - ux * lw / 2 + vx * k, my - uy * lw / 2 + vy * k), T, math.degrees(ang))
+            # «3x1 N8»: 3 grampos (exemplo V213 do escritório; resposta do Eng. Rodrigo, 18/11/2026)
+            q = [f"{g.qtd}x1" if g.qtd > 1 else "1", f"N{n}", f"ø {texto_bitola(g.phi)}", f"C={g.comprimento}"]
             w = pd.comprimento_linha(q)
             # a chamada começa depois da linha a 45° (e do valor dela), do lado do vão
             borda = xc + g.sentido * (max(0.0, -sx * g.sentido) * dd + 0.12 + T)
@@ -797,8 +801,9 @@ class _Viga:
         y1, x1 = y0 + h, x0 + w
         wg = min(w, 0.4)                     # o gancho e a inclinação de cima com o tamanho do estribo estreito (4R, 6R)
         g = min(0.35 * wg, 0.14)
-        if e.em_c:                           # C aberto à direita (D-413); a peça oposta sai tracejada à parte
-            return [(x1, y1), (x0, y1), (x0, y0), (x1, y0)]
+        if e.em_c:                           # C aberto à direita (D-413, exemplo «2x9 N10»): as abas em 0,8 da largura,
+            #                                  a peça oposta (tracejada, à parte) fecha o lado direito
+            return [(x0 + 0.8 * w, y1), (x0, y1), (x0, y0), (x0 + 0.8 * w, y0)]
         if e.aberto:                         # U aberto em cima, cada ponta dobrada para dentro e para baixo (exemplo
             #                                  do escritório «14 N10 ø 6.3 C=125», 18/11/2026; D-407)
             # dobra mais larga (pedido do Eng. Rodrigo, 18/11/2026): um quarto da largura, no mínimo 0,12
@@ -852,8 +857,11 @@ class _Viga:
                                                  peca.s / 100.0, peca.qtd],
                           comprimento_cm=peca.comprimento, esquematico=True, ampliacao=E / S))
         if e.em_c:                                             # a outra peça, oposta, tracejada (D-413)
-            g = 0.03                                           # por dentro, para a linha tracejada aparecer
-            d.poli(N_ESTRIBO_C, [(x0 + g, y1 - g), (x1 - g, y1 - g), (x1 - g, y0 + g), (x0 + g, y0 + g)])
+            # a peça oposta como no exemplo do escritório: espelhada, abas a partir do lado direito, um pouco acima
+            g = 0.04
+            d.poli(N_ESTRIBO_C, [(x0 + 0.2 * w, y1 + g), (x1, y1 + g), (x1, y0 + g), (x0 + 0.2 * w, y0 + g)])
+            lw_c = pd.largura(_cm(e.b))
+            d.texto(N_TEXTOS_ARMACAO, _cm(e.b), ((x0 + x1) / 2 - lw_c / 2, y1 + g + 0.06))   # a largura em cima também
         self.formas_desenhadas = [p for p, _w, _dx in formas]
         hh, ww = _cm(e.h), _cm(e.b)
         d.texto(N_TEXTOS_ARMACAO, hh, (x0 - 0.1, (y0 + y1) / 2 - pd.largura(hh) / 2), T, 90.0)

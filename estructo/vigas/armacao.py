@@ -100,6 +100,8 @@ class ParametrosArmacao:
     # D-413: estribo de 2 ramos feito de 2 peças em C (exemplo do escritório, 18/11/2026); desligado por padrão e
     # nunca com torção (17.5.1.6 pede estribo fechado), nem aberto, nem com 4 ou 6 ramos (hipótese conservadora)
     estribo_em_c: bool = False
+    # escolha do editor de armaduras (D-413, `Viga.tipo_estribo`): «Automático», «Normal», «Fechado», «Aberto», «Em C»
+    tipo_estribo: str = "Automático"
     phi_min_vertices: float = 10.0
 
 
@@ -1145,11 +1147,15 @@ def armar_viga(res: ResultadoViga, par: ParametrosArmacao = ParametrosArmacao())
             s0, s1 = v.s0, v.s1
         trecho = (s1 - s0) * CM
         por_pos = max(1, est.ramos // 2)
-        aberto = par.estribo_aberto and _pode_abrir(res, cortantes[v.indice], s0, s1, v.indice, avisos)
+        escolha = par.tipo_estribo
+        quer_aberto = par.estribo_aberto if escolha == "Automático" else escolha == "Aberto"
+        aberto = quer_aberto and _pode_abrir(res, cortantes[v.indice], s0, s1, v.indice, avisos)
         bwv, hv = (x * CM for x in ent.secao_vao(v))                    # D-411: a seção do vão
         n_pos = math.ceil(trecho / est.s - 1e-9)
         tr = cortantes[v.indice]
-        fechado = par.estribo_fechado_torcao and tr.torcao is not None and tr.tsd >= par.tsd_ruido and not aberto
+        com_torcao = tr.torcao is not None and tr.tsd >= par.tsd_ruido
+        fechado = not aberto and (escolha == "Fechado" or (escolha != "Normal" and par.estribo_fechado_torcao
+                                                            and com_torcao))
         if est.ramos == 6:                # D-406: 1 externo (toda a largura) + 2 internos iguais entrelaçados
             estribos.append(EstriboViga(v.indice, n_pos, est.phi, 6, est.s, bwv - 2 * c, hv - 2 * c,
                                         gancho_estribo(est.phi), s0, s1, aberto=aberto, papel="externo",
@@ -1158,8 +1164,11 @@ def armar_viga(res: ResultadoViga, par: ParametrosArmacao = ParametrosArmacao())
                                         largura_estribo_interno(bwv - 2 * c, 6, est.phi), hv - 2 * c,
                                         gancho_estribo(est.phi), s0, s1, aberto=aberto, papel="interno"))
             continue
-        em_c = par.estribo_em_c and est.ramos == 2 and not aberto and not fechado and (
-            tr.torcao is None or tr.tsd < par.tsd_ruido)
+        quer_c = par.estribo_em_c if escolha == "Automático" else escolha == "Em C"
+        em_c = quer_c and est.ramos == 2 and not aberto and not fechado and not com_torcao
+        if quer_c and not em_c:
+            avisos.append(f"Vão {v.indice}: estribo em C só com 2 ramos e sem torção (D-413); ficou o "
+                          f"{'fechado' if fechado else 'normal'}.")
         estribos.append(EstriboViga(v.indice, n_pos * por_pos * (2 if em_c else 1), est.phi, est.ramos, est.s,
                                     largura_estribo(bwv - 2 * c, est.ramos, est.phi), hv - 2 * c,
                                     0.0 if em_c else gancho_estribo(est.phi), s0, s1, aberto=aberto,

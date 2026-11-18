@@ -452,6 +452,7 @@ class PainelItens(QWidget):
     itemAberto = Signal(object)       # duplo clique: Alvo a abrir no editor
     verificarPedido = Signal(object)  # P.7j: menu do detalhe, Verificar (Alvo)
     refazerPedido = Signal(object)    # P.15b: menu do detalhe, Refazer pelo cálculo (Alvo)
+    tipoEstriboPedido = Signal(object)  # D-413: menu do detalhe de viga, Tipo de estribo (Alvo)
     memorialPedido = Signal(list)     # P.9d: menu do detalhe, memorial detalhado dos escolhidos (lista de Alvo)
     pastaEscolhida = Signal(object)   # clique no caminho: dado do nó da árvore
 
@@ -528,6 +529,9 @@ class PainelItens(QWidget):
             else:
                 acoes.append(("Verificar", lambda: self.verificarPedido.emit(produto.alvo)))
             acoes.append(("Memorial detalhado…", lambda: self.memorialPedido.emit(self.alvos_escolhidos(item))))
+            if "viga" in produto.descricao.lower():
+                # D-413 (pedido do Eng. Rodrigo, 18/11/2026): o tipo do estribo (normal, fechado, aberto, em C)
+                acoes.append(("Tipo de estribo…", lambda: self.tipoEstriboPedido.emit(produto.alvo)))
             if produto.estado in ("detalhe_desatualizado", "editado", "necessita_verificacao", "verificado"):
                 # P.15b (D-391): volta o detalhe ao cálculo de agora, descartando a edição (a janela confirma)
                 acoes.append(("Refazer pelo cálculo", lambda: self.refazerPedido.emit(produto.alvo)))

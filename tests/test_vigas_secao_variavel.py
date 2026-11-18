@@ -5,7 +5,9 @@ nascendo na fundação; 20 kN/m permanentes, sem peso próprio. Trecho 1 (0 → 
 (5 → 9) alterado para 15/40 (como o «Alterar trecho» do TQS, docs.tqs.com.br id 3778). O topo fica alinhado.
 
 Oráculo à mão:
-- seções ao longo do eixo: (s = 0; 20/50) e (s = 5,00; 15/40), a mudança no centro do P2;
+- seções ao longo do eixo: (s = 0; 20/50) e (s = 5,00; 15/40), a mudança no centro do P2 (modelo);
+- na entrada da viga e no desenho, a mudança vai para a face do P2 do lado do trecho alterado (pedido do Eng. Rodrigo,
+  18/11/2026): trecho 2 alterado → face direita, s = 5,00 + 0,10 = 5,10 m; trecho 1 alterado → face esquerda, 4,90 m;
 - grelha: as barras de 0 a 5 com 0,20 × 0,50 e as de 5 a 9 com 0,15 × 0,40;
 - d = h − d′, d′ = c + φt + φ/2 = 3,0 + 0,5 + 0,8 = 4,3 cm (c = 3 cm, φt 5 mm, φ 16 mm, padrões do V.5):
   vão 1 d = 50 − 4,3 = 45,7 cm; vão 2 d = 40 − 4,3 = 35,7 cm;
@@ -103,3 +105,14 @@ def test_mudanca_no_meio_do_vao_usa_a_menor_secao():
                             secoes=[(0.0, 0.20, 0.50), (2.5, 0.15, 0.40)])
     assert ent.secao_vao(ent.vaos[0]) == (0.15, 0.40)
     assert any("fora de apoio" in a for a in ent.avisos)
+
+
+def test_mudanca_na_face_direita_do_pilar(processada):
+    _proc, vp = processada
+    assert [s for s, _b, _h in vp.entrada.secoes] == [pytest.approx(0.0), pytest.approx(5.10)]
+
+
+def test_trecho_da_esquerda_alterado_muda_na_face_esquerda():
+    proj, ed, ter, v = _caso(secoes=({"trecho": 0, "b": 0.15, "h": 0.40},))
+    ent = pr.en.entrada_da_viga(ed, ter.id, v.id)
+    assert [s for s, _b, _h in ent.secoes] == [pytest.approx(0.0), pytest.approx(4.90)]

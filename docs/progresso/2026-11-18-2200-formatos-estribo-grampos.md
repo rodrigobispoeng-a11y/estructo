@@ -14,3 +14,8 @@ Pendências: D-413 (largura do interno 46 × 47, gancho do aberto, quando usar o
 - (19h10 UTC) Arranjo das barras extras simétrico entre os ramos (`_extras_simetricos`); perna sobreposta do estribo fechado atravessando toda a largura.
 - (19h12 UTC) Estribo aberto: dobra das pontas mais larga (1/4 da largura, mínimo 0,12 cm de papel).
 - (19h15 UTC) Grampos dos positivos entre a elevação e a 1ª fila de positivos; grampo do negativo com a inclinação para o vão; chamada ao lado da linha a 45°.
+- (19h20 UTC) Tipo de estribo no editor de armaduras: `Viga.tipo_estribo` + menu «Tipo de estribo…» do detalhe
+  (refaz pelo cálculo); estribo em C como o exemplo «2x9 N10» (abas a 0,8 da largura, peça oposta tracejada longa,
+  largura em cima e embaixo; comparação lado a lado em variacoes/estribo-C-lado-a-lado.png); grampos sempre com a
+  isométrica para a direita e para cima, valor da largura do lado de fora; «3x1» = 3 grampos; mudança de seção na
+  face do pilar do lado do trecho alterado (entrada da viga).

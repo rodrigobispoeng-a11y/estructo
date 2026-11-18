@@ -48,6 +48,9 @@ MESA_COLABORANTE = ("Padrão da norma", "Máxima", "Fixa")
 TRABALHO_VIGA = ("Viga", "Tirante", "Escora")
 TRANSICAO_VIGA = ("Pela geometria", "Sempre", "Nunca")
 DETALHAR_VIGA = ("Sim", "Não", "Como viga de compatibilização")
+# tipo do estribo escolhido no editor de armaduras (pedido do Eng. Rodrigo, 18/11/2026; D-413): «Automático» segue os
+# critérios (fechado com torção, aberto onde pode se o critério estiver ligado)
+TIPOS_ESTRIBO_VIGA = ("Automático", "Normal", "Fechado", "Aberto", "Em C")
 
 TIPOS_LAJE = ("Maciça", "Nervurada", "Treliçada")
 # K.9b5 (D-116): modelo estrutural da escada. Lisa: laje inclinada com os degraus por cima; plissada: laje dobrada de
@@ -221,6 +224,7 @@ class Viga:
     # docs.tqs.com.br id 3778; D-411): {"trecho": i, "b": m, "h": m} vale no trecho i (pontos[i] → pontos[i+1]);
     # trecho sem entrada fica com b × h da viga (a seção predominante). O topo fica alinhado (dfs da viga).
     secoes_trecho: list[dict[str, float]] = field(default_factory=list)
+    tipo_estribo: str = TIPOS_ESTRIBO_VIGA[0]
     # m, deslocamento do título na planta em relação à posição automática (grip, pedido de 09/11/2026); None = automática
     deslocamento_titulo: tuple[float, float] | None = None
     # m, deslocamento da dimensão (seção) em relação ao lugar automático junto do título; o título leva a dimensão
@@ -1266,7 +1270,8 @@ def validar_viga(viga: Viga, base: str) -> list:
     if not viga.nome.strip():
         p.append(Problema(ERRO, f"{base}.nome", "Viga sem nome."))
     for campo, lista in (("alinhamento", ALINHAMENTOS_VIGA), ("mesa", MESA_COLABORANTE), ("trabalho", TRABALHO_VIGA),
-                         ("transicao", TRANSICAO_VIGA), ("ambiente", AMBIENTES), ("detalhar", DETALHAR_VIGA)):
+                         ("transicao", TRANSICAO_VIGA), ("ambiente", AMBIENTES), ("detalhar", DETALHAR_VIGA),
+                         ("tipo_estribo", TIPOS_ESTRIBO_VIGA)):
         if _fora_da_lista(getattr(viga, campo), lista):
             p.append(Problema(ERRO, f"{base}.{campo}", f"{nome}: opção desconhecida ({getattr(viga, campo)})."))
     if not (_positivo(viga.b) and _positivo(viga.h)):

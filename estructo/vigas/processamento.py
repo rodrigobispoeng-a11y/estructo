@@ -111,7 +111,8 @@ def processar_pavimento(projeto, edificio, pavimento_id: str, ocorrencia: int = 
                                               ocorrencia=ocorrencia, eixo=vp.entrada.eixo)
             par = parametros_da_viga(projeto, edificio, pav, v)
             vp.dimensionamento = dm.dimensionar_viga(vp.entrada, vp.esforco, par)
-            vp.armacao = am.armar_viga(vp.dimensionamento)
+            vp.armacao = am.armar_viga(vp.dimensionamento,
+                                       am.ParametrosArmacao(tipo_estribo=getattr(v, "tipo_estribo", "Automático")))
         except (en.ErroEntradaViga, lt.ErroLeitura, dm.ErroDimensionamento, ValueError) as erro:
             vp.erro = str(erro)
             continue

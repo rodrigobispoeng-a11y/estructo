@@ -43,3 +43,19 @@ def test_desenho_do_estribo_aberto():
     doc = vd.documento(res, arm, "V1")
     textos = [o.anotacao.texto for o in doc.objetos if o.anotacao is not None and o.anotacao.tipo == "Texto"]
     assert "C=118" in textos
+
+
+def test_estribo_em_c():
+    """D-413, exemplo do escritório «2x9 N10 ø 8 C=76» (15 + 46 + 15, 18/11/2026): 2 peças em C por posição, sem gancho.
+    À mão, 20/50: b = 15, h = 45 → C = 2·15 + 45 = 75."""
+    from estructo.aplicacoes import viga_desenho as vd
+    res = dm.dimensionar_viga(_viga([0.0, 5.0]), EsforcoViga("V1", DIGITADO, (_biapoiada(24.0, 5.0),)), _par())
+    padrao = am.armar_viga(res)
+    arm = am.armar_viga(res, am.ParametrosArmacao(estribo_em_c=True))
+    (e,), (p,) = arm.estribos, padrao.estribos
+    assert e.em_c and e.comprimento == 75 and e.por_posicao == 2
+    assert e.posicoes == p.posicoes and e.qtd == 2 * p.qtd
+    doc = vd.documento(res, arm, "V1")
+    textos = [o.anotacao.texto for o in doc.objetos if o.anotacao is not None and o.anotacao.tipo == "Texto"]
+    assert "C=75" in textos and f"2x{e.posicoes}" in textos
+    assert any(o.nivel == vd.N_ESTRIBO_C for o in doc.objetos)

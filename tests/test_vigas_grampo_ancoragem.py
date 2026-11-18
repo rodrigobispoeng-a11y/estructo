@@ -48,3 +48,33 @@ def test_desenho_do_grampo():
     doc = vd.documento(res, arm, "V1")
     textos = [o.anotacao.texto for o in doc.objetos if o.anotacao is not None and o.anotacao.tipo == "Texto"]
     assert "C=110" in textos and "48" in textos and "14" in textos
+
+
+def _engastada(q: float, L: float):
+    """Engastada em x = 0 e apoiada em x = L: M(0) = −qL²/8, RA = 5qL/8."""
+    from tests.test_vigas_v6_armacao import PASSO
+    from estructo.vigas.esforcos import ELU, DiagramaViga
+    xs = [i * PASSO for i in range(int(round(L / PASSO)) + 1)]
+    ra, m0 = 5 * q * L / 8, q * L * L / 8
+    return DiagramaViga("ELU1", ELU, tuple(xs), tuple(-m0 + ra * x - q * x * x / 2 for x in xs),
+                        tuple(ra - q * x for x in xs))
+
+
+def test_grampo_no_negativo_do_apoio_extremo():
+    """D-414 (exemplo V213 do escritório, 18/11/2026): o negativo de P1 (−75 kN·m) não ancora no apoio de 12 cm:
+    t − c = 9,5 cm < r + 5,5φ = 10 cm (φ12,5) → mantém o gancho e ganha grampo horizontal em cima. φ10 em cima de
+    viga com h = 50 < 60 cm, acima da metade da altura: má aderência (9.3.1), η1 = 0,7 → ℓb = 37,66/0,7 = 53,80 cm →
+    perna ⌈9,5 + 53,80⌉ = 64, largura 14, C = 2·64 + 14 = 142."""
+    from estructo.aplicacoes import viga_desenho as vd
+    res = dm.dimensionar_viga(_viga([0.0, 5.0], t=0.12), EsforcoViga("V1", DIGITADO, (_engastada(24.0, 5.0),)),
+                              _par())
+    arm = am.armar_viga(res)
+    (g,) = [g for g in arm.grampos_ancoragem if g.face == am.SUPERIOR]
+    assert (g.apoio, g.sentido, g.phi, g.perna, g.largura, g.comprimento) == ("P1", 1, 10.0, 64, 14, 142)
+    a = next(x for x in arm.ancoragens if "superior" in x.rotulo and "P1" in x.rotulo)
+    assert not a.ok
+    neg = [b for b in arm.barras if b.face == am.SUPERIOR and "negativo de P1" in b.descricao]
+    assert neg and all(b.gancho_e > 0 for b in neg if b.s0 < 0.01)              # o gancho continua
+    doc = vd.documento(res, arm, "V1")
+    assert any(o.anotacao is not None and o.anotacao.texto == "C=142" for o in doc.objetos)
+    assert not any("Ancoragem de" in x and "superior" in x and "P1" in x for x in arm.avisos)

@@ -201,7 +201,13 @@ def pilares_nascendo(edificio, pavimento_id: str, entrada) -> list[am.PilarNasce
         if math.dist(ponto_do_eixo(entrada.eixo, s), c) > entrada.b / 2 + 1e-3:
             continue
         ss = [en.posicao_no_eixo(entrada.eixo, q)[0] for q in poli]
-        saida.append(am.PilarNascendo(pilar.nome, min(ss), max(ss)))
+        # largura transversal: afastamento de cada vértice ao eixo, com sinal, pela normal do eixo em s
+        p0, p1 = ponto_do_eixo(entrada.eixo, s), ponto_do_eixo(entrada.eixo, min(s + 0.01, entrada.comprimento))
+        if math.dist(p0, p1) < 1e-9:
+            p0, p1 = ponto_do_eixo(entrada.eixo, s - 0.01), p0
+        tx, ty = (p1[0] - p0[0]) / math.dist(p0, p1), (p1[1] - p0[1]) / math.dist(p0, p1)
+        off = [(q[0] - p0[0]) * -ty + (q[1] - p0[1]) * tx for q in poli]
+        saida.append(am.PilarNascendo(pilar.nome, min(ss), max(ss), max(off) - min(off)))
     return sorted(saida, key=lambda p: p.s0)
 
 

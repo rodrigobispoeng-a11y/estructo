@@ -71,15 +71,32 @@ def test_desenho_tem_o_pilar_acima_da_viga():
 
 def test_arranque_do_pilar_em_dois_ferros_em_L():
     """Exemplo P109 do escritório (18/11/2026): dois L por dentro das faces do P3 (1,90 e 2,10), afastados
-    c + φt + φ/2 = 3,0 + 0,5 + 0,8 = 4,3 cm, da quebra (15 cm acima do topo, 0,50 + 0,15 = 0,65 m) até 2 × 4,3 = 8,6 cm
-    acima da face de baixo, com o pé de 20 cm (a largura do pilar) para fora. Medidas reais em m."""
+    c + φt + φ/2 = 3,0 + 0,5 + 0,8 = 4,3 cm, de pouco antes da quebra (revisão do Eng. Rodrigo, 18/11/2026: o ferro
+    «morre» 0,1 cm de papel antes, 0,1 × 50 = 5 cm; quebra 15 cm acima do topo → 0,50 + 0,15 − 0,05 = 0,60 m) até
+    2 × 4,3 = 8,6 cm acima da face de baixo, com o pé de 20 cm (a largura do pilar) para fora. Medidas reais em m."""
     from estructo.aplicacoes import viga_desenho as vd
     proj, ed, ter, v = _com_pilar()
     vp = pr.processar_pavimento(proj, ed, ter.id, servico=False).vigas[v.id]
     doc = vd.documento(vp.dimensionamento, vp.armacao)
     ls = sorted((o.primitiva.pontos for o in doc.objetos if o.nivel == vd.N_FERRO and o.primitiva is not None),
                 key=lambda p: p[0][0])
-    esperado = [[(1.943, 0.65), (1.943, 0.086), (1.743, 0.086)], [(2.057, 0.65), (2.057, 0.086), (2.257, 0.086)]]
+    esperado = [[(1.943, 0.60), (1.943, 0.086), (1.743, 0.086)], [(2.057, 0.60), (2.057, 0.086), (2.257, 0.086)]]
     assert len(ls) == 2
     for pts, ok in zip(ls, esperado):
         assert [tuple(p) for p in pts] == [pytest.approx(q, abs=1e-6) for q in ok]
+
+
+def test_pilar_da_largura_da_viga_interrompe_a_face_de_cima():
+    """P3 20 × 30 sem rotação: largura transversal h = 0,30 > bw = 0,20 → a face de cima continua; girado de 90°, a
+    largura transversal é b = 0,20 = bw → a face de cima (y = 0,50 m) não passa entre as faces 1,85 e 2,15."""
+    from estructo.aplicacoes import viga_desenho as vd
+    for angulo, interrompe in ((0.0, False), (math.pi / 2, True)):
+        proj, ed, ter, v = _com_pilar(angulo=angulo)
+        vp = pr.processar_pavimento(proj, ed, ter.id, servico=False).vigas[v.id]
+        (p3,) = vp.armacao.pilares_nascendo
+        assert p3.largura == pytest.approx(0.30 if angulo == 0.0 else 0.20, abs=1e-9)
+        doc = vd.documento(vp.dimensionamento, vp.armacao)
+        topo = [o.primitiva.pontos for o in doc.objetos if o.nivel == vd.N_TEXTOS and o.primitiva is not None
+                and len(o.primitiva.pontos) == 2 and all(abs(p[1] - 0.50) < 1e-6 for p in o.primitiva.pontos)]
+        passa = any(min(p[0] for p in pts) < 2.0 < max(p[0] for p in pts) for pts in topo)
+        assert passa is not interrompe

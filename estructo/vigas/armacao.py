@@ -95,6 +95,11 @@ class ParametrosArmacao:
     # n ≥ ramos nas faces de cima e de baixo, trocando a bitola por outra menor de área equivalente quando o consumo
     # fica menor (ex.: 5 ø 12.5 no lugar de 3 ø 16); bitola mínima dessa troca
     barra_nos_vertices: bool = True
+    # estribo fechado (lado de cima sobreposto) nos vãos com torção (exemplo do escritório, 18/11/2026)
+    estribo_fechado_torcao: bool = True
+    # D-413: estribo de 2 ramos feito de 2 peças em C (exemplo do escritório, 18/11/2026); desligado por padrão e
+    # nunca com torção (17.5.1.6 pede estribo fechado), nem aberto, nem com 4 ou 6 ramos (hipótese conservadora)
+    estribo_em_c: bool = False
     phi_min_vertices: float = 10.0
 
 
@@ -120,7 +125,8 @@ def perna_minima(phi: float, fyk: float = 500.0) -> int:
 
 
 def _grampo_ancoragem(apoio: ApoioViga, direita: bool, as_rst: float, ini: float, fim: float, bw: float, h: float,
-                      c: float, phit: float, pv, par: ParametrosArmacao, comprimentos: list) -> GrampoAncoragem:
+                      c: float, phit: float, pv, par: ParametrosArmacao, comprimentos: list,
+                      face: str = "inferior", motivo: str = "") -> GrampoAncoragem:
     """Grampo horizontal de ancoragem (D-409, hipóteses conservadoras): as duas pernas levam a força a ancorar
     Rst = (aℓ/d)·Vd (18.3.2.4.1), n = ⌈As,rst/(2·A1)⌉ (no mínimo 1); a curva fica no cobrimento da face de fora do
     apoio e cada perna atravessa o apoio (t − c) e entra no vão o ℓb básico do grampo (9.4.2.4) além da face; largura
@@ -128,7 +134,7 @@ def _grampo_ancoragem(apoio: ApoioViga, direita: bool, as_rst: float, ini: float
     phi = par.phi_grampo_ancoragem
     a1 = pm.area_barra(phi)
     n = max(1, math.ceil(as_rst / (2.0 * a1) - 1e-9))
-    lbg = lb_cm(pv.fck, phi, pv.fyk, True, pv.crit)
+    lbg = lb_cm(pv.fck, phi, pv.fyk, face != SUPERIOR, pv.crit)   # 9.3.1: em cima, má aderência (conservador)
     perna = math.ceil(apoio.largura * CM - c + lbg - 1e-6)
     largura = math.floor(bw - 2 * c - 2 * phit / 10.0 + 1e-6)
     if direita:
@@ -139,10 +145,12 @@ def _grampo_ancoragem(apoio: ApoioViga, direita: bool, as_rst: float, ini: float
         s0 = ini
         s1 = s0 + perna / CM
         sentido = 1
-    comprimentos.append((f"{n} Ø{_b(phi)} grampo de ancoragem em {apoio.nome}", f"s = {_n(s0, 3)} a {_n(s1, 3)} m",
-                         f"o gancho não cabe no apoio (r + 5,5φ, 18.3.2.4.1): n = ⌈{_n(as_rst, 2)}/(2·{_n(a1, 3)})⌉ = "
-                         f"{n}; perna = t − c + ℓb = {_n(apoio.largura * CM - c, 1)} + {_n(lbg, 1)} cm (D-409)"))
-    return GrampoAncoragem(apoio.nome, n, phi, s0, s1, sentido, perna, largura)
+    comprimentos.append((f"{n} Ø{_b(phi)} grampo de ancoragem {'do negativo ' if face == SUPERIOR else ''}em "
+                         f"{apoio.nome}", f"s = {_n(s0, 3)} a {_n(s1, 3)} m",
+                         f"{motivo or 'o gancho não cabe no apoio (r + 5,5φ, 18.3.2.4.1)'}: n = ⌈{_n(as_rst, 2)}/"
+                         f"(2·{_n(a1, 3)})⌉ = {n}; perna = t − c + ℓb = {_n(apoio.largura * CM - c, 1)} + "
+                         f"{_n(lbg, 1)} cm ({'D-414' if face == SUPERIOR else 'D-409'})"))
+    return GrampoAncoragem(apoio.nome, n, phi, s0, s1, sentido, perna, largura, face)
 
 
 def _juntar_iguais(barras: list[BarraViga]) -> list[BarraViga]:
@@ -187,6 +195,14 @@ def largura_estribo(b_ext: float, ramos: int, phi: float) -> float:
         return b_ext
     t = phi / 10.0
     return math.ceil((b_ext - t) * (ramos // 2) / (ramos - 1) + t - 1e-6)
+
+
+def largura_estribo_interno(b_ext: float, ramos: int, phi: float) -> float:
+    """Largura externa (cm) de cada estribo interno do conjunto de 6 ramos (D-406, revisão de 18/11/2026): ramos
+    igualmente espaçados na largura; o interno vai de um ramo ao de 2 casas adiante, 2/(n − 1) da distância entre os
+    eixos dos ramos extremos, mais φt. Em cm inteiros para cima."""
+    t = phi / 10.0
+    return math.ceil((b_ext - t) * 2 / (ramos - 1) + t - 1e-6)
 
 
 def gancho_estribo(phi: float) -> float:
@@ -279,16 +295,33 @@ class EstriboViga:
     s1: float
     suspensao: str = ""               # V.6c1: nome da viga suspensa (vazio: estribos da cortante)
     aberto: bool = False              # D-407: U aberto em cima (fundo envolvendo a face tracionada de baixo)
+    # D-406 (revisão de 18/11/2026, exemplo do escritório «69 N5 / 2x69 N6»): com 6 ramos, um estribo externo (a largura
+    # toda, ramos 1 e 6) e dois internos iguais entrelaçados (ramos 2–4 e 3–5); «» nos demais (estribos iguais)
+    papel: str = ""
+    # estribo fechado (exemplo do escritório «9 N10 ø 8 C=155», 18/11/2026): o lado de cima sobreposto, as duas pontas
+    # a 135° junto do canto de cima à direita; usado com torção (17.5.1.6: estribos fechados ancorados). C = normal + b
+    fechado: bool = False
+    # estribo em C (exemplo do escritório «2x9 N10 ø 8 C=76», 18/11/2026; D-413): cada posição com 2 peças em C
+    # opostas (lado de cima, perna e lado de baixo), sem gancho, uma sobreposta à outra. C = 2b + h
+    em_c: bool = False
 
     @property
     def comprimento(self) -> int:
+        if self.em_c:
+            return math.ceil(2 * self.b + self.h - 1e-6)
         if self.aberto:                                   # duas pernas, o fundo e um gancho em cada ponta de cima
             return math.ceil(2 * self.h + self.b + 2 * self.gancho - 1e-6)
-        return math.ceil(2 * (self.b + self.h) + 2 * self.gancho - 1e-6)
+        return math.ceil(2 * (self.b + self.h) + 2 * self.gancho + (self.b if self.fechado else 0.0) - 1e-6)
 
     @property
     def por_posicao(self) -> int:
-        """Estribos fechados em cada posição: 1 com 2 ramos, 2 com 4 ramos, 3 com 6 ramos."""
+        """Estribos fechados desta peça em cada posição: 1 com 2 ramos, 2 com 4 ramos; com 6 ramos, 1 externo e 2 internos."""
+        if self.em_c:                                     # D-413: 2 peças em C por estribo fechado
+            return 2 * max(1, self.ramos // 2)
+        if self.papel == "externo":
+            return 1
+        if self.papel == "interno":
+            return max(1, (self.ramos - 2) // 2)
         return max(1, self.ramos // 2)
 
     @property
@@ -296,7 +329,9 @@ class EstriboViga:
         return self.qtd // self.por_posicao
 
     def forma(self) -> tuple:
-        return ("estribo aberto" if self.aberto else "estribo", self.phi, self.comprimento, self.b, self.h)
+        tipo = ("estribo em C" if self.em_c else "estribo aberto" if self.aberto else
+                "estribo fechado" if self.fechado else "estribo")
+        return (tipo, self.phi, self.comprimento, self.b, self.h)
 
 
 DOBRADA = "dobrada"
@@ -395,6 +430,7 @@ class GrampoAncoragem:
     sentido: int
     perna: int                        # cm
     largura: int                      # cm, entre as pernas (medida externa)
+    face: str = "inferior"            # D-414: «superior» no negativo do apoio extremo (exemplo V213 do escritório)
 
     @property
     def comprimento(self) -> int:
@@ -460,6 +496,7 @@ class PilarNascendo:
     nome: str
     s0: float
     s1: float
+    largura: float = 0.0              # m, dimensão da seção na direção transversal à viga (0 = desconhecida)
 
 
 @dataclass
@@ -913,7 +950,17 @@ def armar_viga(res: ResultadoViga, par: ParametrosArmacao = ParametrosArmacao())
                                   r.as_adotada, arr.area, apoio.largura * CM - c, hv - 2 * c, crit)
                     if cap == 0.0:
                         ancoragens.append(a)
-                        if not a.ok:
+                        if not a.ok and par.grampo_ancoragem:
+                            # D-414 (exemplo V213 do escritório, 18/11/2026): o negativo mantém o gancho e ganha grampos
+                            # horizontais para a parte de As que o gancho não ancora (hipótese conservadora: a fração
+                            # (ℓb,nec − t + c − perna)/ℓb,nec de As, no mínimo 1 grampo)
+                            pg = min(a.perna, hv - 2 * c)
+                            falta = max(0.0, a.lb_nec - a.disponivel - pg) / a.lb_nec if a.lb_nec > 0 else 0.0
+                            grampos_anc.append(_grampo_ancoragem(
+                                apoio, lado == 1, r.as_adotada * falta, ini, fim, bwv, hv, c, phit, pv, par,
+                                comprimentos, SUPERIOR, f"ancoragem do negativo insuficiente (ℓb,nec = "
+                                f"{_n(a.lb_nec, 1)} cm; t − c = {_n(a.disponivel, 1)} cm)"))
+                        elif not a.ok:
                             avisos.append(f"Ancoragem de {a.rotulo} insuficiente: ℓb,nec = {_n(a.lb_nec, 1)} cm.")
                     ganchos[lado] = min(a.perna, hv - 2 * c)
                     if lado == 0:
@@ -1099,9 +1146,23 @@ def armar_viga(res: ResultadoViga, par: ParametrosArmacao = ParametrosArmacao())
         por_pos = max(1, est.ramos // 2)
         aberto = par.estribo_aberto and _pode_abrir(res, cortantes[v.indice], s0, s1, v.indice, avisos)
         bwv, hv = (x * CM for x in ent.secao_vao(v))                    # D-411: a seção do vão
-        estribos.append(EstriboViga(v.indice, math.ceil(trecho / est.s - 1e-9) * por_pos, est.phi, est.ramos, est.s,
+        n_pos = math.ceil(trecho / est.s - 1e-9)
+        tr = cortantes[v.indice]
+        fechado = par.estribo_fechado_torcao and tr.torcao is not None and tr.tsd >= par.tsd_ruido and not aberto
+        if est.ramos == 6:                # D-406: 1 externo (toda a largura) + 2 internos iguais entrelaçados
+            estribos.append(EstriboViga(v.indice, n_pos, est.phi, 6, est.s, bwv - 2 * c, hv - 2 * c,
+                                        gancho_estribo(est.phi), s0, s1, aberto=aberto, papel="externo",
+                                        fechado=fechado))
+            estribos.append(EstriboViga(v.indice, 2 * n_pos, est.phi, 6, est.s,
+                                        largura_estribo_interno(bwv - 2 * c, 6, est.phi), hv - 2 * c,
+                                        gancho_estribo(est.phi), s0, s1, aberto=aberto, papel="interno"))
+            continue
+        em_c = par.estribo_em_c and est.ramos == 2 and not aberto and not fechado and (
+            tr.torcao is None or tr.tsd < par.tsd_ruido)
+        estribos.append(EstriboViga(v.indice, n_pos * por_pos * (2 if em_c else 1), est.phi, est.ramos, est.s,
                                     largura_estribo(bwv - 2 * c, est.ramos, est.phi), hv - 2 * c,
-                                    gancho_estribo(est.phi), s0, s1, aberto=aberto))
+                                    0.0 if em_c else gancho_estribo(est.phi), s0, s1, aberto=aberto,
+                                    fechado=fechado, em_c=em_c))
 
     dob_cortante = _planos_no_desenho(res, ini, fim, avisos, comprimentos)
 

@@ -1,0 +1,13 @@
+## 18/11/2026 — Formatos de estribo, grampos em isométrica e pilar nascendo (pedidos do Eng. Rodrigo)
+
+- 6 ramos: 1 externo + 2 internos («N4/N5» na linha de estribos; formas em escada; corte com o padrão do escritório).
+  Oráculo do teste de 6 ramos atualizado pela mudança de critério do Eng. Rodrigo (D-413).
+- Estribo fechado (lado de cima sobreposto, C = normal + b) nos vãos com torção; estribo aberto com as pontas para
+  dentro e para baixo e a largura embaixo; estribo em C (opção, 2 peças por posição, C = 2b + h, oposta tracejada).
+- Grampos de ancoragem desenhados em perspectiva isométrica; grampo também no negativo do apoio extremo (D-414).
+- Pilar nascendo: a face de cima da viga não passa sob o pilar de mesma largura; o arranque termina 0,1 cm de papel
+  antes da quebra (oráculo do arranque atualizado: 0,65 → 0,60 m).
+- PDF e DXF com as 11 variações em /mnt/project-files/estructo/fatia-viga-continua/variacoes/ (fora do repositório).
+- Testes: tests/test_vigas_*.py e tests/test_fatia_viga_*.py passando.
+
+Pendências: D-413 (largura do interno 46 × 47, gancho do aberto, quando usar o C), D-414.

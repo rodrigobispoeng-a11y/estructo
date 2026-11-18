@@ -50,3 +50,19 @@ def test_torcao_fecha_o_estribo_mesmo_com_o_criterio_de_aberto():
     _res, arm = _caso(estribo_aberto=True)
     assert all(not e.aberto for e in arm.estribos)
     assert any("torção, 18.3.4" in a for a in arm.avisos)
+
+
+def test_com_torcao_o_estribo_e_fechado_com_o_lado_de_cima_sobreposto():
+    """Exemplo do escritório «9 N10 ø 8 C=155» (18/11/2026): C = o do estribo normal + b. À mão, 20/50, c = 2,5,
+    φt 5 mm: b = 15, h = 45, gancho 6,25 → normal 2·(15 + 45) + 2·6,25 = 132,5; fechado 132,5 + 15 = 147,5 → 148."""
+    _res, arm = _caso()
+    (e,) = arm.estribos
+    assert e.fechado and e.comprimento == 148
+    _res, arm = _caso(estribo_fechado_torcao=False)
+    (e,) = arm.estribos
+    assert not e.fechado and e.comprimento == 133
+
+
+def test_com_torcao_nao_ha_estribo_em_c():
+    _res, arm = _caso(estribo_em_c=True)
+    assert all(not e.em_c for e in arm.estribos)

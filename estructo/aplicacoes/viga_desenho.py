@@ -138,7 +138,7 @@ class _Viga:
             a, b = self.X(cg.s - cg.bw / 2), self.X(cg.s + cg.bw / 2)
             yb = max(H - cg.h * 100 / E, 0.0)
             d.poli(N_TEXTOS, [(a, H), (a, yb), (b, yb), (b, H)])
-            d.texto(N_TEXTOS, cg.nome, (b + 0.06, yb + 0.06), T_APOIO)
+            d.texto(N_TEXTOS, cg.nome, (b + 0.04, yb - T_APOIO - 0.04), T_APOIO)   # junto do vértice, embaixo à direita
 
     def _quebra(self, a: float, b: float, y: float) -> None:
         """Quebra do pilar (028: «_CORPIL» no pé do trecho desenhado)."""

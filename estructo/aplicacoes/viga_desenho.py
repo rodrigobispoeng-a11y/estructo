@@ -215,6 +215,9 @@ class _Viga:
                         break
                 else:
                     linhas.append([b])
+            pele = [b for b in self.arm.barras if b.face == am.PELE]
+            if face == am.INFERIOR and pele:     # armadura de pele (17.3.5.2.3): uma linha a mais, embaixo dos positivos
+                linhas.insert(0, pele)
             n = len(linhas)
             for k, ln in enumerate(linhas):
                 y = y0 + (n - 1 - k) * passo
@@ -222,38 +225,61 @@ class _Viga:
                     self._rebatida(b, y, face == am.SUPERIOR)
                     cima = face == am.SUPERIOR
                     baixo = y - (CHAMADA_SUP_2 if cima else CHAMADA_INF) - 0.05
-                    self.ocupado.append((self.X(b.s0) - 0.3, self.X(b.s1) + 0.3, baixo, y + 0.32))
+                    self.ocupado.append((self.X(b.s0) - 0.3, self.X(b.s1) + 0.3, baixo, y + 0.32, id(b)))
                     self._pontas.append((b, y, cima))
         for b, y, cima in self._pontas:
             self._cotas_das_pontas(b, y, cima)
 
     def _cotas_das_pontas(self, b: am.BarraViga, y: float, cima: bool) -> None:
-        """Ponta da barra sem amarração na extremidade da viga: cota até a face do apoio mais próximo (pedido do Eng.
-        Rodrigo, 18/11/2026, negativos e positivos). A cota fica onde não toca outra barra, texto ou cota: acima do
-        valor do trecho reto ou abaixo da chamada, afastando-se até achar lugar."""
+        """Cota da ponta solta (pedido do Eng. Rodrigo, 18/11/2026, negativos e positivos): só nas barras internas, que
+        não chegam aos apoios extremos (a que vai até a ponta do balanço é cotada pela ponta de dentro), sempre até a face de PILAR mais próxima, sem atravessar outro
+        apoio (a viga V2 no meio do vão), e uma cota só por barra: a da ponta mais perto da face. A cota fica onde não
+        toca outra barra, texto ou cota: acima do valor do trecho reto ou abaixo da chamada, afastando-se até achar
+        lugar."""
         L = self.ent.comprimento
-        faces = [f for ap in self.ent.apoios for f in (ap.s0, ap.s1) if -1e-6 <= f <= L + 1e-6]
-        if not faces:
+        pilares = [ap for ap in self.ent.apoios if ap.tipo == "pilar"]
+        apoios = sorted(self.ent.apoios, key=lambda ap: ap.s0)
+        # a barra que chega a um apoio extremo (o pilar na extremidade da viga, onde ela se ancora) já está posicionada:
+        # sem cota (V2, 18/11/2026). O pilar antes do balanço não é extremo: a barra do balanço é cotada
+        extremos = [ap for ap in apoios[:1] + apoios[-1:] if ap.s0 <= PONTA_AMARRADA or ap.s1 >= L - PONTA_AMARRADA]
+        if any(ap.s0 - 1e-6 <= p <= ap.s1 + 1e-6 for ap in extremos for p in (b.s0, b.s1)):
             return
+        opcoes = []
         for s in (b.s0, b.s1):
             if s < PONTA_AMARRADA or s > L - PONTA_AMARRADA:
                 continue                                  # amarrada na extremidade da viga
-            face = min(faces, key=lambda f: abs(f - s))
-            valor = round(abs(face - s) * 100.0)
-            if valor < 1:
-                continue
+            for ap in pilares:
+                for f in (ap.s0, ap.s1):
+                    if not -1e-6 <= f <= L + 1e-6:
+                        continue
+                    lo, hi = sorted((s, f))
+                    # não atravessa outro apoio (a ponta pode estar dentro do próprio pilar da face)
+                    if any(o is not ap and o.s0 < hi - 1e-6 and o.s1 > lo + 1e-6 for o in self.ent.apoios):
+                        continue
+                    opcoes.append((abs(f - s), s, f))
+        if not opcoes:
+            return
+        _dist, s, face = min(opcoes, key=lambda o: (round(o[0], 6), o[1]))   # empate: a ponta da esquerda
+        valor = round(abs(face - s) * 100.0)
+        if valor >= 1:
             xa, xb = sorted((self.X(s), self.X(face)))
             if cima:
-                cand = [y + 0.6, y - CHAMADA_SUP_2 - 0.2, y + 0.95, y - CHAMADA_SUP_2 - 0.55]
+                cand = [y + 0.6, y - CHAMADA_SUP_2 - 0.2, y + 0.95, y - CHAMADA_SUP_2 - 0.55, y + 1.3]
                 piso = self.H + 2.7
                 cand = [c for c in cand if c > piso]
             else:
-                cand = [y + 0.6, y - CHAMADA_INF - 0.2, y - CHAMADA_INF - 0.55, y + 0.95]
+                cand = [y + 0.6, y - CHAMADA_INF - 0.2, y - CHAMADA_INF - 0.55, y + 0.95, y - CHAMADA_INF - 0.9]
                 cand = [c for c in cand if c < -1.3]
+            def livre(yc):
+                caixas = [(xa - 0.25, xb + 0.25 + (0.5 if xb - xa < 0.5 else 0.0), yc - 0.32, yc + 0.12)]
+                lo, hi = sorted((yc, y))
+                caixas += [(x - 0.03, x + 0.03, lo + 0.13, hi - 0.06) for x in (xa, xb)]   # as linhas de chamada
+                return not any(c[0] < o[1] and o[0] < c[1] and c[2] < o[3] and o[2] < c[3]
+                               for c in caixas for o in self.ocupado if not (len(o) > 4 and o[4] == id(b)))
+
             for yc in cand:
                 caixa = (xa - 0.25, xb + 0.25 + (0.5 if xb - xa < 0.5 else 0.0), yc - 0.32, yc + 0.12)
-                if not any(caixa[0] < o[1] and o[0] < caixa[1] and caixa[2] < o[3] and o[2] < caixa[3]
-                           for o in self.ocupado):
+                if livre(yc):
                     break
             else:
                 yc = cand[-1] if cand else y + 0.45
@@ -297,7 +323,8 @@ class _Viga:
                 txt = _cm(g)
                 meio = y + perna * g / E / 2
                 d.texto(N_TEXTOS_ARMACAO, txt, (x + dx, meio - pd.largura(txt) / 2), T, 90.0)
-        q = [str(b.qtd), f"N{n}", f"ø {texto_bitola(b.phi)}"]
+        # pele: «2x4 N6 ø 8» (faces × barras por face), como na 028
+        q = [f"2x{b.qtd // 2}" if b.face == am.PELE else str(b.qtd), f"N{n}", f"ø {texto_bitola(b.phi)}"]
         c = f"C={b.comprimento}"
         meio = (x0 + x1) / 2
         if cima:
@@ -360,6 +387,25 @@ class _Viga:
                 padrao_hachura="Sólida"))
             grupos.setdefault(round(p.y, 1), []).append((px, py, p.phi))
         xr = x0 + bw + ROT_CORTE_DX
+        pele = next((b for b in self.arm.barras if b.face == am.PELE and b.s0 <= corte.s <= b.s1), None)
+        if pele is not None:                     # pele nas duas faces, igualmente espaçada entre as camadas extremas
+            n = pele.qtd // 2
+            ya, yb_ = y_e0 + r, y_e1 - r
+            for i in range(n):
+                py = ya + (yb_ - ya) * (i + 1) / (n + 1)
+                for px in (e0 + r, e1 - r):
+                    d.circulo(N_PONTOS, (px, py), R_PONTO)
+                    ang = [math.radians(a) for a in range(0, 360, 45)]
+                    d._add(N_PONTOS, anotacao=DesenhoPlanta(
+                        tipo="Hachura", pontos=[d.pt((px + R_PONTO * math.cos(t), py + R_PONTO * math.sin(t)))
+                                                for t in ang], padrao_hachura="Sólida"))
+            ym = (ya + yb_) / 2
+            x, x_fim = e1 - r + R_PONTO + PONTILHADO_VAO, xr - 0.09
+            while x < x_fim - 1e-9:
+                d.linha(N_CHAMADAS_CORTE, (x, ym), (min(x + PONTILHADO_TRACO, x_fim), ym))
+                x += PONTILHADO_TRACO + PONTILHADO_VAO
+            d.palavras(N_TEXTOS_ARMACAO, [f"{n}x2", f"ø {texto_bitola(pele.phi)}"], (xr, ym - ROT_CORTE_BASE),
+                       T_ROT_CORTE)
         for _y, pts in sorted(grupos.items()):
             px, py, phi = max(pts)
             # linha de chamada pontilhada (pedido do Eng. Rodrigo, 18/11/2026), desenhada em traços curtos como no
@@ -433,7 +479,8 @@ def documento(res, arm: am.ArmacaoViga, nome: str | None = None,
     v.barras_na_elevacao()
     v.rebatidas()
     v.estribos()
-    y_baixo = Y_INF - PASSO * (max(1, len({id(b) for b in arm.barras if b.face == am.INFERIOR})) - 1)
+    y_baixo = Y_INF - PASSO * (max(1, len({id(b) for b in arm.barras if b.face == am.INFERIOR})) - 1
+                               + (1 if any(b.face == am.PELE for b in arm.barras) else 0))
     v.faces(y_baixo, v.H + FACES_ACIMA)
     apoios = sorted(ent.apoios, key=lambda a: a.s0)
     x_esq = v.X(apoios[0].s0) if apoios else 0.0

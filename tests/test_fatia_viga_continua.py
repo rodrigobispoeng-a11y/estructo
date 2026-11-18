@@ -178,20 +178,40 @@ def test_todos_os_trechos_de_estribo_tem_faixa_e_contam_na_tabela():
 
 
 def test_pontas_soltas_cotadas_ate_a_face_do_apoio():
-    """Pedido de 18/11/2026: ponta de barra (negativa ou positiva) sem amarração na extremidade da viga ganha cota até a
-    face do apoio mais próximo. Oráculo: para cada ponta interna da armação, o valor é |ponta − face mais próxima| em cm;
-    pontas nas extremidades não têm cota."""
+    """Pedidos de 18/11/2026: cota só nas barras internas (que não chegam aos apoios extremos P1 e P3), uma por barra,
+    da ponta mais perto até a face de PILAR mais próxima, sem atravessar outro apoio (a V2). Oráculo calculado aqui a
+    partir das barras e dos apoios da armação."""
     from estructo.aplicacoes import viga_desenho as vd
     proj, ed, ter, v1, v2 = caso(peso_proprio=True)
     vp = pr.processar_pavimento(proj, ed, ter.id).vigas[v1.id]
     v = vd._Viga(vp.dimensionamento, vp.armacao)
     v.rebatidas()
     ent = vp.dimensionamento.entrada
-    faces = [f for a in ent.apoios for f in (a.s0, a.s1) if 0.0 <= f <= ent.comprimento]
-    esperado = sorted(round(min(abs(f - s) for f in faces) * 100) for b in vp.armacao.barras for s in (b.s0, b.s1)
-                      if 0.05 <= s <= ent.comprimento - 0.05 and round(min(abs(f - s) for f in faces) * 100) >= 1)
-    assert esperado and sorted(c[2] for c in v.cotas_pontas) == esperado
-    # nenhuma cota cai sobre outra cota
+    ap = sorted(ent.apoios, key=lambda a: a.s0)
+    esperado = []
+    extremos = [a for a in (ap[0], ap[-1]) if a.s0 <= 0.05 or a.s1 >= ent.comprimento - 0.05]   # P1 (P3 tem balanço)
+    assert [a.nome for a in extremos] == ["P1"]
+    for b in vp.armacao.barras:
+        if any(a.s0 - 1e-6 <= p <= a.s1 + 1e-6 for a in extremos for p in (b.s0, b.s1)):
+            continue
+        ops = []
+        for s in (b.s0, b.s1):
+            if s < 0.05 or s > ent.comprimento - 0.05:
+                continue
+            for a in ap:
+                if a.tipo != "pilar":
+                    continue
+                for f in (a.s0, a.s1):
+                    lo, hi = sorted((s, f))
+                    if not any(o is not a and o.s0 < hi - 1e-6 and o.s1 > lo + 1e-6 for o in ap):
+                        ops.append(abs(f - s))
+        if ops and round(min(ops) * 100) >= 1:
+            esperado.append(round(min(ops) * 100))
+    assert sorted(c[2] for c in v.cotas_pontas) == sorted(esperado)
+    assert len(v.cotas_pontas) <= len(vp.armacao.barras)
+    # a V2 (viga) nunca é referência: toda cota termina numa face de pilar
+    faces_pilar = {round(f, 6) for a in ap if a.tipo == "pilar" for f in (a.s0, a.s1)}
+    assert all(round(c[1], 6) in faces_pilar for c in v.cotas_pontas)
     cx = [(min(v.X(s), v.X(f)), max(v.X(s), v.X(f)), y) for s, f, _v, y in v.cotas_pontas]
     for i, a in enumerate(cx):
         for b in cx[i + 1:]:
@@ -238,3 +258,19 @@ def test_estribos_no_gabarito_pelo_criterio():
     assert sf.camadas_do_escritorio(c)["estribos_gabarito"] == ("ESTRIBOGAB", 9)
     assert c.linha_estribos_gabarito == "Contínua" and c.cor_estribos_gabarito_pdf == "#C0C0C0"
     del ed_norma
+
+
+def test_pele_da_v2_desenhada_e_na_tabela():
+    """Pergunta de 18/11/2026: a V2 (h = 80 cm > 60 cm) tem pele obrigatória (17.3.5.2.3). Oráculo: 0,10 % de
+    bw·h = 0,001·25·80 = 2,0 cm² por face; com ø 8 (0,503 cm²) são ⌈2,0/0,503⌉ = 4 barras por face. O detalhe tem o
+    ferro com 8 barras (entra na tabela), a chamada «2x4» e as 8 barras no corte com «4x2»."""
+    import math
+    from estructo.aplicacoes import viga_desenho as vd
+    proj, ed, ter, v1, v2 = caso(peso_proprio=True)
+    vp = pr.processar_pavimento(proj, ed, ter.id).vigas[v2.id]
+    assert math.ceil(0.001 * 25 * 80 / (math.pi * 0.8 ** 2 / 4)) == 4
+    doc = vd.documento(vp.dimensionamento, vp.armacao, "V2")
+    pele = [o.ferro for o in doc.objetos if o.ferro is not None and o.ferro.bitola == 8.0 and o.ferro.tipo == "reto"]
+    assert len(pele) == 1 and pele[0].quantidade == 8
+    textos = [o.anotacao.texto for o in doc.objetos if o.anotacao is not None and o.anotacao.tipo == "Texto"]
+    assert "2x4" in textos and "4x2" in textos

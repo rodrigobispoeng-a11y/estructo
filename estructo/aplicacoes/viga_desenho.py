@@ -61,7 +61,6 @@ Y_SUP, Y_INF, PASSO = 3.95, -2.35, 0.9  # 1ª linha de negativos acima do topo, 
 CHAMADA_SUP_1, CHAMADA_SUP_2 = 0.35, 0.65   # bases das duas linhas da chamada abaixo da barra de cima
 CHAMADA_INF = 0.35                  # base da chamada abaixo da barra de baixo
 RETO_TEXTO = 0.1                    # base do valor do trecho reto acima da barra
-PELE_ABAIXO = 0.6                   # folga a mais da linha da pele: a costela (barra + 0,6) passa abaixo da chamada de cima
 PERNA_ESQ, PERNA_DIR = 0.1, 0.3     # inserção do valor da perna (vertical) à esquerda / direita da barra
 PILAR_ABAIXO = 0.8                  # 40 cm de pilar abaixo da viga (1:50)
 NOME_APOIO = 0.575                  # base do nome do apoio abaixo da face de baixo
@@ -110,7 +109,9 @@ class _Viga:
             a, b = self.X(v.s0), self.X(v.s1)
             d.linha(N_TEXTOS, (a, 0.0), (b, 0.0))
             d.linha(N_TEXTOS, (a, H), (b, H))
-        ini, fim = self.X(min(v.s0 for v in ent.vaos)), self.X(max(v.s1 for v in ent.vaos))
+        # as extremidades da viga: a face de fora do pilar extremo (o vão é livre, de face a face) ou a ponta do balanço
+        ini = self.X(min([v.s0 for v in ent.vaos] + [a.s0 for a in apoios]))
+        fim = self.X(max([v.s1 for v in ent.vaos] + [a.s1 for a in apoios]))
         for i, ap in enumerate(apoios):
             a, b = self.X(ap.s0), self.X(ap.s1)
             if ap.tipo == "pilar":
@@ -136,14 +137,39 @@ class _Viga:
         self.d.poli(N_TEXTOS, [(a, y), (m - w, y), (m - w / 3, y + 0.19), (m + w / 3, y - 0.19), (m + w, y), (b, y)])
 
     def faces(self, y_baixo: float, y_cima: float) -> None:
-        """Linhas traço-ponto nas faces internas dos apoios extremos (vão livre), interrompidas na elevação e nos textos."""
+        """Linhas auxiliares traço-ponto: faces internas dos apoios extremos (vão livre) e uma por apoio interno."""
         ent, H = self.ent, self.H
         xs = [self.X(ent.vaos[0].s0), self.X(ent.vaos[-1].s1)]
-        trechos = [(y_baixo - 0.048, -1.2), (H + 1.7, H + Y_SUP - 0.852), (H + Y_SUP - 0.048, H + FACES_ACIMA)]
+        ext = list(xs)
+        # todo apoio interno (pilar ou viga; o pilar antes do balanço também) tem a linha auxiliar (pedido do Eng.
+        # Rodrigo, 18/11/2026; exemplo V255/V256): uma só, na face a que mais cotas se referem (empate: a da direita)
+        for a in ent.apoios:
+            if all(abs(self.X(f) - o) > 0.05 for f in (a.s0, a.s1) for o in ext):
+                n0 = sum(abs(c[1] - a.s0) < 1e-6 for c in self.cotas_pontas)
+                n1 = sum(abs(c[1] - a.s1) < 1e-6 for c in self.cotas_pontas)
+                xs.append(self.X(a.s0 if n0 > n1 else a.s1))
+        # contínua de baixo até o alto, interrompida só na viga (com a linha dos estribos) e nos textos
+        trechos = [(y_baixo - 0.048, -1.2), (H + 1.7, H + FACES_ACIMA)]
         for x in xs:
             for y0, y1 in trechos:
-                if y1 > y0:
-                    self.d.linha(N_FACES, (x, y0), (x, y1))
+                for a, b in self._sem_textos(x, y0, y1):
+                    self.d.linha(N_FACES, (x, a), (x, b))
+
+    def _sem_textos(self, x: float, y0: float, y1: float) -> list[tuple[float, float]]:
+        """Partes de [y0, y1] na abscissa x fora das caixas de texto (chamadas, valor do trecho reto, cotas)."""
+        if y1 <= y0:
+            return []
+        cortes = sorted((max(y0, o[2] - 0.08), min(y1, o[3] + 0.08)) for o in self.ocupado
+                        if (len(o) == 4 or o[4] in ("cham", "reto")) and o[0] - 0.05 < x < o[1] + 0.05
+                        and o[2] < y1 and o[3] > y0)
+        partes, y = [], y0
+        for a, b in cortes:
+            if a > y:
+                partes.append((y, a))
+            y = max(y, b)
+        if y < y1:
+            partes.append((y, y1))
+        return [(a, b) for a, b in partes if b - a > 0.1]
 
     def barras_na_elevacao(self) -> None:
         """As barras longitudinais na posição real, com as pernas (FERROLONG)."""
@@ -226,13 +252,11 @@ class _Viga:
                 else:
                     linhas.append([b])
             pele = [b for b in self.arm.barras if b.face == am.PELE]
-            if face == am.INFERIOR and pele:     # armadura de pele (17.3.5.2.3): uma linha a mais, embaixo dos positivos
-                linhas.insert(0, pele)
+            if face == am.INFERIOR and pele:     # armadura de pele (17.3.5.2.3): sempre entre a viga e os positivos
+                linhas.append(pele)              # (pedido do Eng. Rodrigo, 18/11/2026); a última linha é a mais perto
             n = len(linhas)
             for k, ln in enumerate(linhas):
                 y = y0 + (n - 1 - k) * passo
-                if face == am.INFERIOR and pele and k == 0:
-                    y -= PELE_ABAIXO
                 for b in ln:
                     self._rebatida(b, y, face == am.SUPERIOR)
                     cima = face == am.SUPERIOR
@@ -531,8 +555,7 @@ def documento(res, arm: am.ArmacaoViga, nome: str | None = None,
     v.rebatidas()
     v.estribos()
     y_baixo = Y_INF - PASSO * (max(1, len({id(b) for b in arm.barras if b.face == am.INFERIOR})) - 1
-                               + (1 if any(b.face == am.PELE for b in arm.barras) else 0)) \
-        - (PELE_ABAIXO if any(b.face == am.PELE for b in arm.barras) else 0.0)
+                               + (1 if any(b.face == am.PELE for b in arm.barras) else 0))
     v.faces(y_baixo, v.H + FACES_ACIMA)
     apoios = sorted(ent.apoios, key=lambda a: a.s0)
     x_esq = v.X(apoios[0].s0) if apoios else 0.0

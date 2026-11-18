@@ -274,3 +274,54 @@ def test_pele_da_v2_desenhada_e_na_tabela():
     assert len(pele) == 1 and pele[0].quantidade == 8
     textos = [o.anotacao.texto for o in doc.objetos if o.anotacao is not None and o.anotacao.tipo == "Texto"]
     assert "2x4" in textos and "4x2" in textos
+
+
+def test_faces_dos_pilares_intermediarios_atravessam_as_rebatidas():
+    """Pedido de 18/11/2026 (exemplo V255/V256 do escritório): traço-ponto na face do pilar intermediário atravessando as
+    rebatidas, na face a que mais cotas das pontas se referem (empate, a da direita), interrompido nos textos; todo
+    apoio interno tem a linha, inclusive a viga V2 (pedido de 18/11/2026, 22h46 em Cuiabá)."""
+    from estructo.aplicacoes import viga_desenho as vd
+    proj, ed, ter, v1, v2 = caso(peso_proprio=True)
+    vp = pr.processar_pavimento(proj, ed, ter.id).vigas[v1.id]
+    v = vd._Viga(vp.dimensionamento, vp.armacao)
+    v.rebatidas()
+    v.faces(-4.0, v.H + vd.FACES_ACIMA)
+    m = v.d.m
+    faces = [[(p[0] / m, p[1] / m) for p in o.primitiva.pontos] for o in v.d.objetos
+             if o.nivel == vd.N_FACES and o.primitiva is not None]
+    xs = {round(a[0], 6) for a, b in faces}
+    ap = {a.nome: a for a in vp.dimensionamento.entrada.apoios}
+    n0 = sum(abs(c[1] - ap["P3"].s0) < 1e-6 for c in v.cotas_pontas)
+    n1 = sum(abs(c[1] - ap["P3"].s1) < 1e-6 for c in v.cotas_pontas)
+    assert n0 + n1 > 0
+    f3 = ap["P3"].s0 if n0 > n1 else ap["P3"].s1
+    assert round(v.X(f3), 6) in xs                       # uma linha só no P3, na face das cotas
+    assert round(v.X(ap["P3"].s1 if f3 == ap["P3"].s0 else ap["P3"].s0), 6) not in xs
+    assert {round(v.X(ap["V2"].s0), 6), round(v.X(ap["V2"].s1), 6)} & xs   # apoio interno em viga também
+    textos = [o for o in v.ocupado if len(o) > 4 and o[4] in ("cham", "reto")]
+    for (x, ya), (_x, yb) in faces:                    # nenhuma linha passa por cima de chamada ou valor
+        lo, hi = sorted((ya, yb))
+        assert not any(t[0] < x < t[1] and t[2] < hi and t[3] > lo for t in textos)
+
+
+def test_v2_fechada_nas_extremidades_e_pele_entre_a_viga_e_os_positivos():
+    """Pedidos de 18/11/2026: a V2 fecha nas faces de fora dos pilares extremos (linha da face de baixo à de cima) e a
+    pele fica sempre entre a viga e a armadura positiva (linha mais perto da viga)."""
+    from estructo.aplicacoes import viga_desenho as vd
+    from estructo.vigas import armacao as am
+    proj, ed, ter, v1, v2 = caso(peso_proprio=True)
+    vp = pr.processar_pavimento(proj, ed, ter.id).vigas[v2.id]
+    v = vd._Viga(vp.dimensionamento, vp.armacao)
+    v.elevacao()
+    v.rebatidas()
+    m = v.d.m
+    ap = sorted(vp.dimensionamento.entrada.apoios, key=lambda a: a.s0)
+    linhas = [[(p[0] / m, p[1] / m) for p in o.primitiva.pontos] for o in v.d.objetos
+              if o.nivel == vd.N_TEXTOS and o.primitiva is not None and o.primitiva.tipo == "Linha"]
+    for x in (v.X(ap[0].s0), v.X(ap[-1].s1)):
+        assert any(abs(a[0] - x) < 1e-6 and abs(b[0] - x) < 1e-6 and min(a[1], b[1]) <= 1e-9
+                   and max(a[1], b[1]) >= v.H - 1e-9 for a, b in linhas)
+    y = {id(b): yb for b, yb, _c in v._pontas}
+    pele = [y[id(b)] for b in vp.armacao.barras if b.face == am.PELE]
+    pos = [y[id(b)] for b in vp.armacao.barras if b.face == am.INFERIOR]
+    assert pele and pos and min(pele) > max(pos)

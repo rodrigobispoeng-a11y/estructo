@@ -26,7 +26,9 @@ def test_espessura_035_no_contorno_e_nos_ferros_de_todos_os_detalhes():
     doc = _doc()
     assert dx.espessura_do_nivel(doc, "Forma no corte") == 35
     assert dx.espessura_do_nivel(doc, "Ferros") == 35 and dx.espessura_do_nivel(doc, "Barras na seção") == 35
-    assert dx.espessura_do_nivel(doc, "Barras cortadas") is None          # os pontos das barras corridas: pena normal
+    # os pontos das barras corridas: contorno de 0,1 mm (pena 0,09 no DXF), regra do Eng. Rodrigo de 17/11/2026 para
+    # toda barra em corte; troca do oráculo aprovada por ele em 18/11/2026
+    assert dx.espessura_do_nivel(doc, "Barras cortadas") == 9
     assert dx.espessura_do_nivel(doc, "Tabela de ferros") is None
     assert dx.espessura_do_nivel(doc, "Cotas e rótulos") is None
     # 17/11/2026 (Eng. Rodrigo): vale para todos os detalhes de armadura, não para a planta de fôrmas

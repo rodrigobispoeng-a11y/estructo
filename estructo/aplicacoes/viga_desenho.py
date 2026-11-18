@@ -57,6 +57,7 @@ E, S = 50, 25                       # escala da elevação e do corte (028)
 T = 0.2                             # textos do detalhe (cm de papel)
 T_TITULO, T_SECAO, T_APOIO, T_CORTE, T_ROT_CORTE, T_ESTRIBO = 0.68, 0.3, 0.25, 0.34, 0.18, 0.17
 Y_ESTRIBOS = 0.85                   # linha dos estribos acima da face de cima
+DY_SUSPENSAO = 0.55                 # linha dos estribos de suspensão, acima da dos estribos da cortante
 Y_SUP, Y_INF, PASSO = 3.95, -2.35, 0.9  # 1ª linha de negativos acima do topo, de positivos abaixo do fundo; entre linhas
 CHAMADA_SUP_1, CHAMADA_SUP_2 = 0.35, 0.65   # bases das duas linhas da chamada abaixo da barra de cima
 CHAMADA_INF = 0.35                  # base da chamada abaixo da barra de baixo
@@ -154,7 +155,8 @@ class _Viga:
         # chamada) (pedido do Eng. Rodrigo, 18/11/2026)
         ys = [y for _b, y, _c in self._pontas]
         topo = max([H + FACES_ACIMA] + [y + ALEM_DOS_FERROS for y in ys if y > H])
-        fundo = min([y_baixo - 0.048] + [y - CHAMADA_INF - ALEM_DOS_FERROS for y in ys if y < 0])
+        fundo = min([y_baixo - 0.048] + [y - CHAMADA_INF - ALEM_DOS_FERROS for y in ys if y < 0]
+                    + [y - ALEM_DOS_FERROS for y in getattr(self, "y_dobradas", [])])
         self.topo_faces = topo
         trechos = [(fundo, -1.2), (H + 1.7, topo)]
         for x in xs:
@@ -195,17 +197,23 @@ class _Viga:
             pts += [(x0, y), (x1, y)]
             pts += [(x1, y + sinal * b.gancho_d / E)] if b.gancho_d else []
             self.d.poli(N_ELEVACAO, pts)
+        for dob in self._dobradas():                 # barras dobradas (suspensão, cortante) na posição real
+            self.d.poli(N_ELEVACAO, [(self.X(sx), yc / E) for sx, yc in dob.pontos()])
+
+    def _dobradas(self) -> list:
+        return sorted([*getattr(self.arm, "dobradas_cortante", []), *self.arm.dobradas], key=lambda d: d.s0)
 
     # ---------------------------------------------------------------------------------------------- estribos
     def estribos(self) -> list:
         """Linha de distribuição de cada trecho de estribos e os dois textos (028: «N3 C/22» e «6 ø 5 (131)»)."""
-        d, y = self.d, self.H + Y_ESTRIBOS
+        d = self.d
         feitos = []
         for e in sorted(self.arm.estribos, key=lambda e: e.s0):
+            y = self._y_faixa(e)
             a, b = self.X(e.s0), self.X(e.s1)
             n = self.arm.marca(e)
             s_txt = texto_bitola(e.s)
-            topo = [f"N{n}", f"C/{s_txt}"]
+            topo = [f"N{n}", f"C/{s_txt}"] + ([f"(suspensão {e.suspensao})"] if e.suspensao else [])
             w = pd.comprimento_linha(topo, T_ESTRIBO)
             d.palavras(N_TEXTOS_ARMACAO, topo, ((a + b) / 2 - w / 2, y + 0.051), T_ESTRIBO)
             baixo = [str(e.qtd), f"ø {texto_bitola(e.phi)}", f"({_cm((e.s1 - e.s0) * 100)})"]
@@ -215,6 +223,11 @@ class _Viga:
                 d.linha(N_TEXTOS, (x, y - 0.32), (x, y + 0.18))
             feitos.append((e, a, b, y))
         return feitos
+
+    def _y_faixa(self, e: am.EstriboViga) -> float:
+        """Linha da faixa: a dos estribos da cortante, ou uma acima para os de suspensão (18.3.6), que se somam aos da
+        cortante no mesmo trecho e não podem cair sobre a mesma linha."""
+        return self.H + Y_ESTRIBOS + (DY_SUSPENSAO if e.suspensao else 0.0)
 
     def posicoes_estribos(self) -> list[float]:
         """s (m) de cada estribo: os `qtd` de cada trecho igualmente espaçados de s0 a s1."""
@@ -235,10 +248,11 @@ class _Viga:
     def faixas_sem_forma(self, desenhado: am.EstriboViga | None) -> None:
         """A faixa de cada trecho de estribos que não é o da forma embaixo do corte: o mesmo ferro (mesma marca, conta na
         tabela) só com a linha da faixa, sem a forma (pedido do Eng. Rodrigo, 18/11/2026)."""
-        d, y_f = self.d, self.H + Y_ESTRIBOS
+        d = self.d
         for e in self.arm.estribos:
             if e is desenhado:
                 continue
+            y_f = self._y_faixa(e)
             w, h = self.sec(e.b), self.sec(e.h)
             a, b = self.X(e.s0), self.X(e.s1)
             pts = [(a + u, y_f + v) for u, v in ((0.0, 0.0), (w, 0.0), (w, h), (0.0, h), (0.0, 0.0))]   # não se desenha
@@ -274,10 +288,56 @@ class _Viga:
                     # a linha da barra (com as pernas) é da própria barra; os textos dela entram em `_rebatida`
                     self.ocupado.append((self.X(b.s0) - 0.1, self.X(b.s1) + 0.1, y - 0.05, y + 0.05, id(b)))
                     self._pontas.append((b, y, cima))
+        self._rebatidas_dobradas()
         # as cotas mais curtas primeiro, mais perto das barras; as mais longas por fora (como cotas encadeadas)
         planos = [p for p in (self._cotas_das_pontas(b, y, cima) for b, y, cima in self._pontas) if p]
         for p in sorted(planos, key=lambda p: p[3]):
             self._colocar_cota(*p)
+
+    def _rebatidas_dobradas(self) -> None:
+        """Barras dobradas (suspensão, 18.3.6; D-294) rebatidas abaixo da última fila de positivos, na escala da
+        elevação: a forma inteira, o valor de cada trecho (os retos em cima, o de baixo dentro do «V», os inclinados ao
+        lado) e a chamada embaixo com a viga suspensa («(suspensão V1)»)."""
+        d = self.d
+        self.y_dobradas = []
+        y_lim = min([y for _b, y, _c in self._pontas if y < 0] + [Y_INF + PASSO])
+        for dob in self._dobradas():
+            altura = (dob.y_sup - dob.y_inf) / E
+            y_cima = y_lim - CHAMADA_INF - 0.75                 # trechos retos de cima
+            y_baixo = y_cima - altura                           # trecho reto de baixo
+            pts = [(self.X(sx), y_cima + (yc - dob.y_sup) / E) for sx, yc in dob.pontos()]
+            n = self.arm.marca(dob)
+            d.ferro(Ferro(pontos=pts, bitola=dob.phi, aco=self.arm.aco, marca=n, quantidade=dob.qtd, tipo="reto",
+                          comprimento_cm=dob.comprimento, esquematico=True))
+            (xa, _), (xb, _), (xc, _), (xd, _), (xe, _), (xf, _) = pts
+            for txt, xm in ((_cm(dob.reto_sup), (xa + xb) / 2), (_cm(dob.reto_sup), (xe + xf) / 2)):
+                d.texto(N_TEXTOS_ARMACAO, txt, (xm - pd.largura(txt) / 2, y_cima + RETO_TEXTO))
+            txt = _cm(dob.reto_inf)
+            d.texto(N_TEXTOS_ARMACAO, txt, ((xc + xd) / 2 - pd.largura(txt) / 2, y_baixo + RETO_TEXTO))
+            inc = _cm(dob.inclinado)
+            w = pd.largura(inc)
+            # o valor de cada trecho inclinado paralelo a ele, do lado de fora do «V», centrado no meio do trecho
+            for (x0, y0), (x1, y1) in (((xb, y_cima), (xc, y_baixo)), ((xd, y_baixo), (xe, y_cima))):
+                dx, dy = x1 - x0, y1 - y0
+                L = math.hypot(dx, dy)
+                rot = math.degrees(math.atan2(dy, dx))
+                nx, ny = (dy / L, -dx / L) if dy < 0 else (dy / L, -dx / L)   # para fora (embaixo do trecho)
+                cx, cy = (x0 + x1) / 2 + nx * (0.1 + T / 2), (y0 + y1) / 2 + ny * (0.1 + T / 2)
+                c, sn = math.cos(math.radians(rot)), math.sin(math.radians(rot))
+                d.texto(N_TEXTOS_ARMACAO, inc, (cx - c * w / 2 + sn * T / 2, cy - sn * w / 2 - c * T / 2), T, rot)
+            q = [str(dob.qtd), f"N{n}", f"ø {texto_bitola(dob.phi)}", f"C={dob.comprimento}"]
+            w = pd.comprimento_linha(q)
+            xm = (xc + xd) / 2
+            d.palavras(N_TEXTOS_ARMACAO, q, (xm - w / 2, y_baixo - CHAMADA_INF))
+            sub = f"(suspensão {dob.suspensao})" if dob.suspensao else ""
+            if sub:
+                d.texto(N_TEXTOS_ARMACAO, sub, (xm - pd.largura(sub) / 2, y_baixo - CHAMADA_INF - 0.3))
+            w = max(w, pd.largura(sub))
+            self.ocupado.append((xm - w / 2 - 0.05, xm + w / 2 + 0.05, y_baixo - CHAMADA_INF - 0.33, y_baixo - 0.08,
+                                 "cham"))
+            self.ocupado.append((xa - 0.1, xf + 0.1, y_baixo - 0.05, y_cima + RETO_TEXTO + T + 0.03, "dobrada"))
+            self.y_dobradas.append(y_baixo - CHAMADA_INF - 0.3)
+            y_lim = y_baixo - CHAMADA_INF - 0.3 - 0.4
 
     def _cotas_das_pontas(self, b: am.BarraViga, y: float, cima: bool) -> None:
         """Cota da ponta solta (pedido do Eng. Rodrigo, 18/11/2026, negativos e positivos): só nas barras internas, que

@@ -10,6 +10,7 @@ Cadeia (cada passo é um módulo que já existe, com os testes de oráculo dele;
 3. `vigas.leitura.esforco_do_solver`: o `EsforcoViga` de cada viga, um diagrama por combinação (D-289);
 4. `vigas.entrada.entrada_da_viga` + `vigas.dimensionamento.dimensionar_viga` (V.5): flexão, cortante, torção;
 5. `vigas.armacao.armar_viga` (V.6): barras, estribos e ancoragens; `cortes` para o desenho;
+   5b. `vigas.armacao.suspender` (V.6c1/V.6c3a): suspensão na viga que recebe outra, com a reação de cálculo da apoiada;
 6. ELS pela grelha (D-287): flecha na grelha não linear com a armadura real (`servico`), fissuração (`fissuracao`).
 
 D-401: os esforços do solver passam a dimensionar (a D-282 os segurava até as combinações do G06, que entraram no
@@ -112,12 +113,68 @@ def processar_pavimento(projeto, edificio, pavimento_id: str, ocorrencia: int = 
             vp.erro = str(erro)
             continue
         vp.avisos += list(vp.dimensionamento.avisos) + list(am.cobertura(vp.armacao.barras, vp.dimensionamento))
-        if servico:
+    _suspensoes(proc)
+    for vp in proc.vigas.values():
+        if servico and vp.ok and vp.armacao is not None:
             try:
                 vp.flechas = tuple(_flechas(proc, projeto, edificio, vp, ocorrencia))
             except (ValueError, KeyError, RuntimeError) as erro:   # ELS que não fecha não desfaz o ELU: fica como aviso
                 vp.avisos.append(f"flecha não calculada ({erro})")
     return proc
+
+
+def reacao_de_calculo(esforco: EsforcoViga, s: float, eps: float = 1e-6) -> tuple[float, str]:
+    """(Rd em kN, combinação) no apoio em s: a maior reação para cima entre as combinações ELU, pelo equilíbrio do
+    trecho infinitesimal sobre o apoio, R = V(s⁺) − V(s⁻) (o mesmo de `vigas.diagramas.DiagramasViga.reacoes`)."""
+    from estructo.vigas.esforcos import ELU
+    melhor = (0.0, "")
+    for d in esforco.do_tipo(ELU):
+        if not d.v:
+            continue
+        r = d.valor("v", s + eps, "dir") - d.valor("v", s - eps, "esq")
+        if r > melhor[0]:
+            melhor = (r, d.nome)
+    return melhor
+
+
+def ponto_do_eixo(eixo, s: float) -> tuple[float, float]:
+    """O ponto em planta (m) a s metros do começo do eixo (polilinha)."""
+    import math
+    acumulado = 0.0
+    for a, b in zip(eixo, eixo[1:]):
+        comp = math.dist(a, b)
+        if comp > 1e-12 and s <= acumulado + comp + 1e-9:
+            t = (s - acumulado) / comp
+            return (a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t)
+        acumulado += comp
+    return tuple(eixo[-1])
+
+
+def cargas_indiretas(proc: ProcessamentoGrelha) -> dict[str, list[am.CargaIndireta]]:
+    """Para cada viga processada que recebe outra (apoio do tipo viga na viga apoiada), a reação de cálculo da viga
+    apoiada como carga indireta, na posição do cruzamento ao longo da viga que recebe (NBR 6118, 18.3.6; D-293)."""
+    por_nome = {vp.nome: vp for vp in proc.vigas.values() if vp.ok}
+    saida: dict[str, list[am.CargaIndireta]] = {}
+    for vp in proc.vigas.values():
+        if not vp.ok:
+            continue
+        for ap in vp.entrada.apoios:
+            recebe = por_nome.get(ap.nome) if ap.tipo == en.VIGA else None
+            if recebe is None or recebe is vp:
+                continue
+            rd, _comb = reacao_de_calculo(vp.esforco, ap.centro)
+            s, _ang = en.posicao_no_eixo(recebe.entrada.eixo, ponto_do_eixo(vp.entrada.eixo, ap.centro))
+            saida.setdefault(recebe.viga_id, []).append(am.CargaIndireta(vp.nome, s, rd, vp.entrada.b, vp.entrada.h))
+    return saida
+
+
+def _suspensoes(proc: ProcessamentoGrelha) -> None:
+    """Passo 5b: armadura de suspensão (`armacao.suspender`) na viga que recebe outra."""
+    for vid, cargas_ in cargas_indiretas(proc).items():
+        vp = proc.vigas[vid]
+        antes = len(vp.armacao.avisos)
+        am.suspender(vp.armacao, vp.dimensionamento, cargas_)
+        vp.avisos += list(vp.armacao.avisos[antes:])
 
 
 def _flechas(proc: ProcessamentoGrelha, projeto, edificio, vp: VigaProcessada, ocorrencia: int):

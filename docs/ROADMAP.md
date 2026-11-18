@@ -1725,6 +1725,11 @@ importados até o G06 (D-282), desenho pelo padrão TQS do app e aceite contra o
 - [ ] V.7 Documento da viga: elevação, barras rebatidas, estribos, cortes, forma do estribo, tabela e resumo; captura
 - [ ] V.8 Aplicação «Viga» no editor, aberta pelo duplo clique na viga não protendida; edição com reverificação,
   reconciliação, Verificar e cadeado (DOC-17, DOC-22), miniatura na árvore (DOC-15)
+  - [ ] V.8a Botão «Diagramas» na janela de edição de armaduras da viga (Eng. Rodrigo, 18/11/2026): mostra os diagramas
+    (Mk, Vk, Nk, Tk, w) junto com o detalhe de armação, alinhados ao mesmo x da viga, no padrão aprovado da tela
+    «Diagramas da viga» (12 divisões por trecho com ordenadas e valores, só o valor nos extremos, sem números no eixo x,
+    vista não enquadrada com zoom, opções de envoltória, reações, linhas auxiliares 1/24, escala fixa, tema claro e
+    escuro). Reusar `estructo.vigas.diagramas` e o `PainelDiagramas`; registro em docs/progresso/2026-11-18-0125.
 - [ ] V.9 Critérios de vigas na Central (P.8a)
 - [ ] V.10 3D das barras e interferências (Fase P, G03A)
 - [ ] V.11 [validação] Caso comparativo com o DXF do VigaCalc nas tolerâncias aceitas

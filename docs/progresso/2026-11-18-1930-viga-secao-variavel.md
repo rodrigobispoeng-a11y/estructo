@@ -13,3 +13,4 @@
 Pendências: D-411 aguarda o Eng. Rodrigo; a tela de dados da viga ainda não edita as seções por trecho (só o
 modelo e o cálculo); variação não linear (mísula) fica para depois.
 - Seção do corte («20/50», «15/40») sobre o símbolo de corte de cima, só na viga com variação (pedido de 18/11/2026). Captura `secao-variavel/V1-20x50-15x40-2.png`.
+- Linha contínua na mudança de seção, do topo até a face de baixo da seção mais baixa (pedido de 18/11/2026). Captura `secao-variavel/V1-20x50-15x40-3.png`.

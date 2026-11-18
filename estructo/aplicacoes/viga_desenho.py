@@ -144,6 +144,11 @@ class _Viga:
         for x in (ini, fim):
             if not any(self.X(ap.s0) - 1e-6 <= x <= self.X(ap.s1) + 1e-6 for ap in apoios):
                 d.linha(N_TEXTOS, (x, self.yb(ent.s_inicio if abs(x - ini) < 1e-6 else ent.s_fim - 1e-6)), (x, H))
+        # D-411: linha contínua onde a seção muda, do topo até a face de baixo da seção mais baixa das duas (o resto
+        # fica dentro do apoio) (pedido do Eng. Rodrigo, 18/11/2026)
+        for s_m, _b, _h in ent.secoes[1:]:
+            x = self.X(s_m)
+            d.linha(N_TEXTOS, (x, max(self.yb(s_m - 1e-4), self.yb(s_m + 1e-4))), (x, H))
         # projeção de cada viga que se apoia nesta (linha contínua, topos alinhados) com o nome no canto inferior
         # direito (pedido do Eng. Rodrigo, 18/11/2026; exemplo VP2008 do escritório)
         for cg in getattr(self.arm, "apoiadas", []):

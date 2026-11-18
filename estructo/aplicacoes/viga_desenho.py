@@ -655,6 +655,20 @@ class _Viga:
                              (self.X(min(b.s1, max(hi, b.s0))), self.X(b.s1))), key=lambda r: r[1] - r[0])
                 if resto[1] - resto[0] >= pd.largura(reto) + 0.2:
                     xm = (resto[0] + resto[1]) / 2
+            # o valor não cai sobre a chamada da barra da fila de fora (2 linhas, «C=» a 0,65 da barra dela): anda ao
+            # longo da barra até achar lugar (VR3/N6-N7, 18/11/2026)
+            lw = pd.largura(reto)
+
+            def bate(xc):
+                return any(o[4] == "cham" and xc - lw / 2 - 0.05 < o[1] and o[0] < xc + lw / 2 + 0.05
+                           and y + RETO_TEXTO - 0.02 < o[3] and o[2] < y + RETO_TEXTO + T + 0.02
+                           for o in self.ocupado if len(o) > 4)
+            if bate(xm):
+                passo_x = 0.1
+                cands = [xm + sx * i * passo_x for i in range(1, 80) for sx in (1, -1)]
+                livres = [xc for xc in cands if x0 + lw / 2 + 0.05 <= xc <= x1 - lw / 2 - 0.05 and not bate(xc)]
+                if livres:
+                    xm = livres[0]
             d.texto(N_TEXTOS_ARMACAO, reto, (xm - pd.largura(reto) / 2, y + RETO_TEXTO))
             self.ocupado.append((xm - pd.largura(reto) / 2 - 0.05, xm + pd.largura(reto) / 2
                                  + 0.05, y + 0.05, y + RETO_TEXTO + T + 0.03, "reto"))

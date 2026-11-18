@@ -829,12 +829,16 @@ class JanelaDiagramasViga(QDialog):
                 self.governante.setItem(r, j, QTableWidgetItem(t))
 
     def _valores(self):
+        """Valores nos pontos que dividem cada trecho em 12 partes (os do diagrama, pontas incluídas); w só nas
+        combinações de serviço (18/11/2026)."""
         nomes = self.painel.selecionadas
+        def chaves(n):
+            return [k for k in dg.ORDEM if k != "w" or self.d.tipo_da(n).startswith("ELS")]
         cab = ["x (m)"]
         for n in nomes:
-            cab += [f"{k} ({unidade(k)}) {n.split(' (')[0]}" for k in dg.ORDEM]
+            cab += [f"{ROTULO[k]} ({unidade(k)}) {n.split(' (')[0]}" for k in chaves(n)]
         g = self.d.grandezas
-        xs = sorted({s for c in g["M"].curvas if c.combinacao in nomes for s in c.s})
+        xs = self.d.pontos_divisao(DIVISOES, internos=False)
         self.valores.clear()
         self.valores.setColumnCount(len(cab))
         self.valores.setHorizontalHeaderLabels(cab)
@@ -843,7 +847,7 @@ class JanelaDiagramasViga(QDialog):
             self.valores.setItem(i, 0, QTableWidgetItem(_fmt(s)))
             j = 1
             for n in nomes:
-                for k in dg.ORDEM:
+                for k in chaves(n):
                     c = g[k].curva(n)
                     casas = 3 if k == "w" else 2
                     self.valores.setItem(i, j, QTableWidgetItem(_fmt(na_tela(k, c.valor(s)), casas) if c else "–"))
@@ -884,8 +888,7 @@ class JanelaDiagramasViga(QDialog):
         dfm.amplificacao = self.amplia.value() / 100.0
         dfm.update()
         c = dfm.curva()
-        L = self.d.comprimento
-        xs = [L * i / 4 for i in range(5)] + [self.consulta_x.value()]
+        xs = self.d.pontos_divisao(DIVISOES, internos=False) + [self.consulta_x.value()]   # 1/12 de cada trecho
         xs = sorted(set(round(x, 6) for x in xs))
         self.tabela_w.setRowCount(len(xs))
         for i, x in enumerate(xs):

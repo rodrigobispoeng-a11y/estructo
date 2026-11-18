@@ -305,6 +305,12 @@ def test_tela_diagramas_da_viga(qtbot):
                          else Qt.CheckState.Unchecked)
     assert {n.split(" (")[0] for n in p.selecionadas} == {"ELU1", "ELU2"}
     assert "ELU1" in jd.copiar_valores() and "ELU2" in jd.copiar_valores()
+    # aba Valores: os 13 pontos de 1/12 do vão (pontas incluídas), sem w nas combinações de ELU
+    assert jd.valores.rowCount() == 13
+    cab = [jd.valores.horizontalHeaderItem(j).text() for j in range(jd.valores.columnCount())]
+    assert not any(c.startswith("w ") for c in cab)
+    # aba Deslocamentos: |w| nos mesmos pontos (a consulta em L/2 coincide com o 6/12)
+    assert jd.tabela_w.rowCount() == 13
 
 
 def test_diagramas_da_viga_em_dxf(tmp_path):

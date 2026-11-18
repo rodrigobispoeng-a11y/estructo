@@ -1,4 +1,4 @@
-# 18/11/2026 21h45 UTC — Vigas: largura variável (V40), reforço de furos (V5) e rampa (VR3)
+## 18/11/2026 — Vigas: largura variável (V40), reforço de furos (V5) e rampa (VR3)
 
 Pedido do Eng. Rodrigo (18/11/2026): «faltaram dois casos de vigas: vigas inclinadas (rampas) e vigas com reforço de
 furos», com três exemplos do escritório (em `privado/REF-PRANCHAS/`, fora do repositório) e comparação lado a lado.
@@ -21,4 +21,4 @@ furos», com três exemplos do escritório (em `privado/REF-PRANCHAS/`, fora do 
 
 **Saídas:** `/mnt/project-files/estructo/fatia-viga-continua/variacoes-2/` (PDF, DXF e capturas lado a lado).
 
-**Pendências:** D-415, D-416, D-417 abertas; aguarda o ok visual do Eng. Rodrigo antes de mesclar.
+**Pendências:** D-415, D-416, D-417 abertas; validado pelo Eng. Rodrigo em 18/11 («agora sim, fechamos vigas»).

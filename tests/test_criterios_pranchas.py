@@ -32,6 +32,7 @@ PEDIDOS = {"formato", "largura_selo", "altura_selo", "margem_esquerda", "margem_
            "cor_ferro", "cor_hachura_pilar",
            # pedido de 15/11/2026: distribuição em linhas e notas só num trecho acima do carimbo nas armaduras
            "altura_notas_armaduras", "distribuir_em_linhas",
+           "camada_estribos_gabarito", "cor_estribos_gabarito", "cor_estribos_gabarito_pdf", "linha_estribos_gabarito",
            # pedido de 15/11/2026 01h36: hachura do pilar mais clara (PDF e tela), por baixo do contorno
            "cor_hachura_pilar_pdf",
            # pedido de 15/11/2026 01h38: camadas e cores do DXF no padrão do escritório (referência 004)

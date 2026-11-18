@@ -195,3 +195,23 @@ def montar(proc, viga_id: str, divisoes: int = 10) -> DiagramasViga:
     apoios = [Apoio(a.nome, a.tipo, a.s0, a.s1) for a in ent.apoios]
     return DiagramasViga(viga_id, vp.nome, ent.comprimento, ent.b, ent.h, apoios, combs, g, list(vp.flechas or []),
                          list(vp.esforco.avisos))
+
+
+def trechos_do_esquema(d: DiagramasViga) -> list[tuple[float, float, float]]:
+    """(face inicial, face final, vão eixo a eixo) de cada trecho do esquema, com os balanços: do bordo livre à face do
+    primeiro apoio e da face do último apoio ao bordo livre (vão do balanço medido até o eixo do apoio)."""
+    apoios = sorted(d.apoios, key=lambda a: a.centro)
+    L, tol = d.comprimento, 0.01                          # m: menos que isso não é balanço
+    if not apoios:
+        return [(0.0, L, L)]
+    out = []
+    if apoios[0].s0 > tol:
+        out.append((0.0, apoios[0].s0, apoios[0].centro))
+    if len(apoios) == 1 and apoios[0].s0 <= tol and apoios[0].s1 >= L - tol:
+        return [(0.0, L, L)]
+    for a, b in zip(apoios, apoios[1:]):
+        out.append((max(a.s1, 0.0), min(b.s0, L), b.centro - a.centro))
+    if apoios[-1].s1 < L - tol:
+        out.append((apoios[-1].s1, L, L - apoios[-1].centro))
+    return out
+

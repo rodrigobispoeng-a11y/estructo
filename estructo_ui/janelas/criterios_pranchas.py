@@ -19,7 +19,7 @@ from PySide6.QtWidgets import (
 from estructo.modelo import Projeto
 from estructo.modelo.emissao import FORMATOS_FOLHA
 from estructo.modelo.pranchas import (
-    APRESENTACOES_RESUMO, FAIXAS, MODELOS_CARIMBO, ORDENACOES, TIPOS_RELACAO, CriteriosPranchas, validar_criterios_pranchas,
+    APRESENTACOES_RESUMO, FAIXAS, LINHAS_ESTRIBOS_GABARITO, MODELOS_CARIMBO, ORDENACOES, TIPOS_RELACAO, CriteriosPranchas, validar_criterios_pranchas,
 )
 from estructo_ui.entrada import BarraAplicarCancelar
 from estructo_ui.tema import CORES
@@ -66,9 +66,14 @@ ROTULOS = {
     "altura_detalhes_tipicos_armaduras": "Armaduras: altura dos detalhes típicos",
     "altura_notas_armaduras": "Armaduras: altura das notas acima do carimbo (0 = até o topo)",
     "distribuir_em_linhas": "Detalhes em linhas alinhadas pelo topo",
+    "camada_estribos_gabarito": "Camada dos estribos dentro da viga",
+    "cor_estribos_gabarito": "Cor dos estribos dentro da viga (DXF, ACI)",
+    "cor_estribos_gabarito_pdf": "Cor dos estribos dentro da viga (PDF e tela)",
+    "linha_estribos_gabarito": "Estilo de linha dos estribos dentro da viga",
 }
 OPCOES = {"modelo_carimbo": MODELOS_CARIMBO, "formato": FORMATOS_FOLHA, "formato_caderno": FORMATOS_FOLHA, "ordenacao": ORDENACOES,
-          "tipo_relacao": TIPOS_RELACAO, "apresentacao_resumo": APRESENTACOES_RESUMO}
+          "tipo_relacao": TIPOS_RELACAO, "apresentacao_resumo": APRESENTACOES_RESUMO,
+          "linha_estribos_gabarito": LINHAS_ESTRIBOS_GABARITO}
 GRUPOS = (
     ("Folha e selo", ("formato", "largura_selo", "altura_selo", "largura_campo_pecas", "margem_esquerda", "margem_demais")),
     ("Espaçamento entre detalhes", ("espacamento_horizontal", "espacamento_vertical", "afastamento_moldura", "ordenacao",
@@ -92,6 +97,8 @@ GRUPOS = (
                                                "camada_arranques", "cor_arranques", "camada_barras_cortadas",
                                                "cor_barras_cortadas", "camada_indicacao", "cor_indicacao",
                                                "camada_hachura_pilar", "camada_titulos", "cor_titulos")),
+    ("Vigas: estribos dentro da viga", ("camada_estribos_gabarito", "cor_estribos_gabarito",
+                                        "cor_estribos_gabarito_pdf", "linha_estribos_gabarito")),
 )
 
 

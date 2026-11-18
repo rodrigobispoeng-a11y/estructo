@@ -216,12 +216,8 @@ class PainelDiagramas(QWidget):
         p.drawText(QPointF(x_ini + 4, 18), self.d.nome)
         secao = f"{_fmt(self.d.b * 100, 0)}/{_fmt(self.d.h * 100, 0)}"
         # trechos entre apoios consecutivos (sem apoios: a viga toda)
-        trechos = ([(apoios[k], apoios[k + 1]) for k in range(len(apoios) - 1)] if len(apoios) > 1 else [(None, None)])
-        for a, b in trechos:
-            s0 = a.s1 if a else 0.0
-            s1 = b.s0 if b else self.d.comprimento
-            xa, xb = self._x(max(s0, 0.0)), self._x(min(s1, self.d.comprimento))
-            vao = (b.centro - a.centro) if a and b else self.d.comprimento
+        for s0, s1, vao in dg.trechos_do_esquema(self.d):           # vãos e balanços (balanço explícito, 18/11/2026)
+            xa, xb = self._x(s0), self._x(s1)
             p.setPen(QPen(QColor(CORES.texto), 1.2))
             p.drawLine(QPointF(xa, y), QPointF(xb, y))
             p.setFont(QFont(self.font().family(), 11))

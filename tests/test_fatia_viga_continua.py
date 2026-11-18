@@ -134,3 +134,107 @@ def test_els_nao_linear_com_ciclo_converge_pela_fissuracao_irreversivel():
     r = eg.resolver(proc.snapshot, qp, proj, ed, {})
     assert any(a.startswith("S4C-CICLO") for a in r.avisos)
     assert all(0.0 < f <= 1.0 for f in r.fatores.values())
+
+
+def test_esquema_dos_diagramas_mostra_o_balanco():
+    """Pedido de 18/11/2026: o trecho em balanço aparece explícito no esquema (barra, seção e vão de 1,50 m)."""
+    proj, ed, ter, v1, v2 = caso()
+    d = dg.montar(pr.processar_pavimento(proj, ed, ter.id, servico=False), v1.id)
+    tr = dg.trechos_do_esquema(d)
+    assert len(tr) == 3
+    s0, s1, vao = tr[-1]
+    assert s1 == pytest.approx(L) and vao == pytest.approx(A) and s0 < L
+
+
+@pytest.mark.parametrize("nome", ["V1", "V2"])
+def test_corte_e_estribo_nao_sobrepoem_o_detalhe(nome):
+    """Pedido de 18/11/2026: o corte fica depois da ponta do balanço e a forma do estribo fica abaixo do corte, mesmo
+    na viga alta (V2 25×80), sem tocar a elevação nem a seção."""
+    from estructo.aplicacoes import viga_desenho as vd
+    proj, ed, ter, v1, v2 = caso(peso_proprio=True)
+    vp = pr.processar_pavimento(proj, ed, ter.id).vigas[(v1 if nome == "V1" else v2).id]
+    v = vd._Viga(vp.dimensionamento, vp.armacao)
+    corte = max([c for c in v.cortes if c.barras and c.estribo is not None], key=lambda c: len(c.barras))
+    x0 = v.X(vp.dimensionamento.entrada.comprimento) + vd.DX_CORTE
+    _xr, yb, xe = v.corte(corte, "A", x0, v.H + vd.Y_SUP + 0.1)
+    assert x0 - 0.91 > v.X(vp.dimensionamento.entrada.comprimento)     # «Corte A» depois da ponta da viga
+    est = next(e for e in vp.armacao.estribos if vp.armacao.marca(e) == corte.estribo)
+    _y_cham, y_topo_estribo = v.forma_estribo(est, xe, yb)
+    assert y_topo_estribo <= yb - vd.FOLGA_CORTE + 1e-9
+
+
+def test_todos_os_trechos_de_estribo_tem_faixa_e_contam_na_tabela():
+    """Pedido de 18/11/2026: a V1 tinha só a faixa do primeiro trecho de estribos (e a tabela só contava esse trecho).
+    Oráculo: cada trecho da armação tem uma faixa no documento e a quantidade da marca é a soma dos trechos."""
+    from estructo.aplicacoes import viga_desenho as vd
+    from estructo.desenho import ferro_desenho as fd
+    proj, ed, ter, v1, v2 = caso(peso_proprio=True)
+    vp = pr.processar_pavimento(proj, ed, ter.id).vigas[v1.id]
+    doc = vd.documento(vp.dimensionamento, vp.armacao, "V1")
+    ferros = [o.ferro for o in doc.objetos if getattr(o, "ferro", None) is not None and o.ferro.tipo == "estribo"]
+    assert len(vp.armacao.estribos) == 3
+    assert sorted(fd.faixa_de(f).quantidade for f in ferros) == sorted(e.qtd for e in vp.armacao.estribos)
+    assert sum(not f.forma_desenhada for f in ferros) == len(vp.armacao.estribos) - 1
+
+
+def test_pontas_soltas_cotadas_ate_a_face_do_apoio():
+    """Pedido de 18/11/2026: ponta de barra (negativa ou positiva) sem amarração na extremidade da viga ganha cota até a
+    face do apoio mais próximo. Oráculo: para cada ponta interna da armação, o valor é |ponta − face mais próxima| em cm;
+    pontas nas extremidades não têm cota."""
+    from estructo.aplicacoes import viga_desenho as vd
+    proj, ed, ter, v1, v2 = caso(peso_proprio=True)
+    vp = pr.processar_pavimento(proj, ed, ter.id).vigas[v1.id]
+    v = vd._Viga(vp.dimensionamento, vp.armacao)
+    v.rebatidas()
+    ent = vp.dimensionamento.entrada
+    faces = [f for a in ent.apoios for f in (a.s0, a.s1) if 0.0 <= f <= ent.comprimento]
+    esperado = sorted(round(min(abs(f - s) for f in faces) * 100) for b in vp.armacao.barras for s in (b.s0, b.s1)
+                      if 0.05 <= s <= ent.comprimento - 0.05 and round(min(abs(f - s) for f in faces) * 100) >= 1)
+    assert esperado and sorted(c[2] for c in v.cotas_pontas) == esperado
+    # nenhuma cota cai sobre outra cota
+    cx = [(min(v.X(s), v.X(f)), max(v.X(s), v.X(f)), y) for s, f, _v, y in v.cotas_pontas]
+    for i, a in enumerate(cx):
+        for b in cx[i + 1:]:
+            assert not (abs(a[2] - b[2]) < 0.35 and a[0] < b[1] and b[0] < a[1])
+
+
+def test_elevacao_sem_face_do_pilar_no_meio_e_com_fechamento_do_balanco():
+    """Pedido de 18/11/2026: viga de largura constante não tem linha vertical na face do pilar P3 (antes do balanço) e
+    a ponta livre do balanço fecha com uma linha vertical da face de baixo à de cima."""
+    from estructo.aplicacoes import viga_desenho as vd
+    proj, ed, ter, v1, v2 = caso(peso_proprio=True)
+    vp = pr.processar_pavimento(proj, ed, ter.id).vigas[v1.id]
+    v = vd._Viga(vp.dimensionamento, vp.armacao)
+    v.elevacao()
+    m = v.d.m
+    verticais = [[(p[0] / m, p[1] / m) for p in o.primitiva.pontos] for o in v.d.objetos
+                 if o.primitiva is not None and o.primitiva.tipo == "Linha"
+                 and abs(o.primitiva.pontos[0][0] - o.primitiva.pontos[1][0]) < 1e-9]
+    p3 = next(a for a in vp.dimensionamento.entrada.apoios if a.nome == "P3")
+    for x in (v.X(p3.s0), v.X(p3.s1)):                   # as faces do P3 só descem (não passam de y = 0)
+        assert all(max(a[1], b[1]) <= 1e-9 for a, b in verticais if abs(a[0] - x) < 1e-6)
+    xL = v.X(L)
+    assert any(abs(a[0] - xL) < 1e-6 and {round(a[1], 6), round(b[1], 6)} == {0.0, round(v.H, 6)}
+               for a, b in verticais)
+
+
+def test_estribos_no_gabarito_pelo_criterio():
+    """Pedido de 18/11/2026: opção dos critérios de detalhamento; uma linha por estribo dentro da viga, num nível próprio
+    que sai na camada e na cor dos critérios de pranchas (cinza claro, ACI 9)."""
+    from estructo import criterios as crt
+    from estructo.aplicacoes import viga_desenho as vd
+    from estructo.desenho import saida_folha as sf
+    from estructo.modelo.pranchas import CriteriosPranchas
+    assert crt.valor_efetivo("vigas_estribos_no_gabarito", (), ed_norma := caso()[1].norma).valor is False
+    proj, ed, ter, v1, v2 = caso(peso_proprio=True)
+    vp = pr.processar_pavimento(proj, ed, ter.id).vigas[v1.id]
+    sem = vd.documento(vp.dimensionamento, vp.armacao, "V1")
+    com = vd.documento(vp.dimensionamento, vp.armacao, "V1", estribos_no_gabarito=True)
+    assert not [o for o in sem.objetos if o.nivel == vd.N_ESTRIBOS_GABARITO]
+    n = sum(e.qtd for e in vp.armacao.estribos)
+    assert len([o for o in com.objetos if o.nivel == vd.N_ESTRIBOS_GABARITO]) == n
+    assert sf.categoria_do_nivel("Estribos no gabarito") == "estribos_gabarito"
+    c = CriteriosPranchas()
+    assert sf.camadas_do_escritorio(c)["estribos_gabarito"] == ("ESTRIBOGAB", 9)
+    assert c.linha_estribos_gabarito == "Contínua" and c.cor_estribos_gabarito_pdf == "#C0C0C0"
+    del ed_norma

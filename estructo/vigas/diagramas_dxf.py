@@ -74,10 +74,9 @@ def exportar_dxf(d: dg.DiagramasViga, caminho: str, chaves=dg.ORDEM, combinacoes
     msp.add_line((min(xs[0], 0.0), 0), (max(xs[-1], d.comprimento), 0), dxfattribs={"layer": "DIAG-VIGA"})
     texto(d.nome, xs[0], 0.62, ALT_ROTULO, "DIAG-ROTULO", "BOTTOM_LEFT")
     secao = f"{_fmt(d.b * 100, 0)}/{_fmt(d.h * 100, 0)}"
-    for a, b in zip(apoios, apoios[1:]) if len(apoios) > 1 else [(None, None)]:
-        x0, x1 = (a.centro, b.centro) if a else (0.0, d.comprimento)
+    for x0, x1, vao in dg.trechos_do_esquema(d):         # vãos e balanços
         texto(secao, (x0 + x1) / 2, 0.42, ALT_ROTULO, "DIAG-ROTULO")
-        texto(f"{_fmt(x1 - x0)}m", (x0 + x1) / 2, 0.06, ALT_TEXTO, "DIAG-ROTULO")
+        texto(f"{_fmt(vao)}m", (x0 + x1) / 2, 0.06, ALT_TEXTO, "DIAG-ROTULO")
     for a in apoios:
         c = a.centro
         msp.add_lwpolyline([(c, 0), (c - 0.06, -0.11), (c + 0.06, -0.11)], close=True,

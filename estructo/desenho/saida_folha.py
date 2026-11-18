@@ -38,7 +38,7 @@ _SEM_COR_DE_FERRO = {"TEXT", "MTEXT", "DIMENSION", "INSERT", "POINT"}
 def _e_nivel_de_ferro(nome: str) -> bool:
     """Nível das barras (Ferros, Barras na planta e no corte, Barras cortadas...), não o da tabela de ferros."""
     n = nome.strip().lower()
-    return ("ferro" in n or "barra" in n or "armadura" in n) and "tabela" not in n
+    return ("ferro" in n or "barra" in n or "armadura" in n) and "tabela" not in n and "gabarito" not in n
 
 
 # 16/11/2026 (Eng. Rodrigo, aterro do muro): a hachura de solo (EARTH com cor própria RGB, cinza médio no DXF) sai
@@ -62,6 +62,8 @@ def categoria_do_nivel(nome: str) -> str:
     """Categoria do nível do detalhe no padrão do escritório (referência 004, D-348): «ferro», «arranques»,
     «barras_cortadas», «indicacao», «pilar», «titulos» ou «textos» (o resto: contornos, cotas, textos, tabelas)."""
     n = nome.strip().lower()
+    if "gabarito" in n:
+        return "estribos_gabarito"                      # os estribos dentro da viga (18/11/2026)
     if "cortad" in n or "círculos das barras" in n:
         return "barras_cortadas"
     if "arranque" in n or "na seção" in n:
@@ -87,7 +89,8 @@ def camadas_do_escritorio(c) -> dict[str, tuple[str, int]]:
             "barras_cortadas": (c.camada_barras_cortadas, c.cor_barras_cortadas),
             "indicacao": (c.camada_indicacao, c.cor_indicacao), "hachura_pilar": (c.camada_hachura_pilar,
                                                                                   c.cor_hachura_pilar),
-            "titulos": (c.camada_titulos, c.cor_titulos), "textos": (c.camada_textos, c.cor_textos)}
+            "titulos": (c.camada_titulos, c.cor_titulos), "textos": (c.camada_textos, c.cor_textos),
+            "estribos_gabarito": (c.camada_estribos_gabarito, c.cor_estribos_gabarito)}
 
 
 def _adicionar_camadas(dxf, c) -> None:
@@ -123,11 +126,29 @@ def _no_padrao_do_escritorio(origem, doc, c, tabelas=None) -> None:
         elif texto and cat in ("ferro", "arranques", "barras_cortadas"):
             cat = "textos"                              # as chamadas das barras ficam em TEXTARM, como na referência
         e.dxf.layer = mapa[cat][0]
+        if cat == "estribos_gabarito":
+            _linha_dos_estribos_gabarito(origem, e, c, doc)
         if _e_hachura_de_solo(e):
             continue                                    # a hachura de solo fica cinza médio (16/11/2026)
         e.dxf.color = 256
         if e.dxf.hasattr("true_color"):
             e.dxf.discard("true_color")
+
+
+LINHAS_DXF = {"Contínua": "CONTINUOUS", "Tracejada": "DASHED", "Traço-ponto": "DASHDOT"}
+PADROES_LINHA_MM = {"DASHED": (4.0, 2.5, -1.5), "DASHDOT": (6.0, 3.0, -1.0, 0.0, -1.0)}   # traço e vão, mm de papel
+
+
+def _linha_dos_estribos_gabarito(origem, e, c, doc) -> None:
+    """Estilo de linha dos estribos dentro da viga pelos critérios (`linha_estribos_gabarito`, 18/11/2026)."""
+    t = LINHAS_DXF.get(c.linha_estribos_gabarito, "CONTINUOUS")
+    if t == "CONTINUOUS" or e.dxftype() in ("TEXT", "MTEXT", "HATCH", "SOLID"):
+        return
+    if t not in origem.linetypes:
+        total, *padrao = PADROES_LINHA_MM[t]
+        origem.linetypes.add(t, pattern=[total, *padrao])
+    e.dxf.linetype = t
+    e.dxf.ltscale = float(doc.escala)                    # o padrão é de papel: o bloco da vista entra em 1:N
 
 
 def _cores_da_folha(origem, doc, criterios, tabelas=None) -> None:
@@ -491,6 +512,7 @@ class _FundoReportLab(BackendInterface):
         self.c = canvas
         self.cor_pilar = cor_pilar                          # a hachura do pilar (pedido de 15/11/2026)
         self.camada_faixa, self.cor_faixa = "22", "#A9A9A9"
+        self.camada_estribos_gabarito, self.cor_estribos_gabarito = "ESTRIBOGAB", "#C0C0C0"
         self._cor_propria = None
         self._e_ferro = False
         self.k = k                                          # pontos por mm
@@ -514,6 +536,8 @@ class _FundoReportLab(BackendInterface):
             self._cor_propria = COR_SOLO_PDF
         if entity.dxftype() == "SOLID" and camada == self.camada_faixa.upper():
             self._cor_propria = self.cor_faixa                  # a faixa «PROJETO ESTRUTURAL» (P.7m5)
+        if camada == self.camada_estribos_gabarito.upper():
+            self._cor_propria = self.cor_estribos_gabarito      # os estribos dentro da viga (18/11/2026)
 
     def exit_entity(self, entity) -> None:
         pass
@@ -620,6 +644,8 @@ def _pdf_do_dxf(dxf, folha, caminho, criterios=None, cinzas: bool = False) -> No
     cr = criterios or CriteriosPranchas()
     fundo = _FundoReportLab(c, k, cr.camada_ferro, cinzas, cr.cor_hachura_pilar_pdf)
     fundo.camada_faixa, fundo.cor_faixa = cr.camada_faixa, cr.cor_faixa_pdf
+    fundo.camada_estribos_gabarito = cr.camada_estribos_gabarito
+    fundo.cor_estribos_gabarito = cr.cor_estribos_gabarito_pdf
     config = Configuration(color_policy=ColorPolicy.COLOR)
     Frontend(RenderContext(dxf), fundo, config=config).draw_layout(dxf.modelspace(), finalize=True)
     c.showPage()

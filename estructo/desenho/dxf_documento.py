@@ -57,6 +57,8 @@ def espessura_do_nivel(doc, nome_nivel: str) -> int | None:
     if not _e_detalhe(doc):
         return None
     n = (nome_nivel or "").strip().lower()
+    if "gabarito" in n:
+        return None                                      # os estribos dentro da viga: linha fina (18/11/2026)
     if n in NIVEIS_CONTORNO:
         return ESPESSURA_GROSSA
     if "cortad" in n:

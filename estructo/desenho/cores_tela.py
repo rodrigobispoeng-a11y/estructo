@@ -84,6 +84,8 @@ def aci_na_tela(tipo_aplicacao: str, nome_nivel: str, objeto: str, texto: str = 
         return VERMELHO                                 # o lastro sob a sapata (S2)
     if _tem(n, "cota", "distribui"):
         return VERDE
+    if _tem(n, "gabarito"):
+        return CINZA_SOLO                               # os estribos dentro da viga, cinza (18/11/2026)
     if _tem(n, "estribo", "grampo") or _tem(n, "na seção", "na secao") and tipo != "muro":
         return MAGENTA                                  # no muro, a barra dentro da forma fica ciano
     if _tem(n, "eixo") and not _tem(n, "estaca"):

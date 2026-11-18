@@ -36,11 +36,16 @@ def test_barras_de_torcao_pelo_calculo_a_mao():
     tor = res.cortante[0].torcao
     assert tor.asl_adotada == pytest.approx(1000 / (2 * 12.75 * 42.75 * 50 / 1.15), rel=1e-3)
     assert tor.asl_adotada == pytest.approx(0.02110, abs=1e-5)
-    tors = {b.face: b for b in arm.barras if "torção" in b.descricao and b.face != am.PELE}
-    assert sorted(tors) == [am.INFERIOR, am.SUPERIOR] and all(b.phi == 10.0 for b in tors.values())
-    assert tors[am.INFERIOR].qtd == 2
-    # em cima as 2 de torção coincidem com os 2 porta-estribos φ10 (mesmo trecho e ganchos): uma peça só com 4
-    assert tors[am.SUPERIOR].qtd == 4 and "porta-estribos" in tors[am.SUPERIOR].descricao
+    # D-408 respondida (Eng. Rodrigo, 18/11/2026: «sim», como no TQS): o ΔAsl de cima e de baixo soma à flexão; não há
+    # mais peça de torção separada (o oráculo anterior, 2 φ10 a mais em cada face, saiu por esse critério dele)
+    assert not [b for b in arm.barras if "torção" in b.descricao and b.face != am.PELE]
+    # à mão: ΔAsl = (Asl/ue)·Δu = 0,02110 · 12,75 = 0,269 cm² por face (Δu = lado b da parede, 12,75 cm)
+    d_asl = 0.02110 * 12.75
+    assert tor.asl_face(True) == pytest.approx(d_asl, rel=1e-3)
+    sf = next(f for f in res.flexao if f.rotulo.startswith("Vão"))
+    as_pos = sum(b.qtd * math.pi * (b.phi / 10) ** 2 / 4 for b in arm.barras
+                 if b.face == am.INFERIOR and b.papel == am.PRINCIPAL and b.s0 <= sf.s <= b.s1)
+    assert as_pos >= sf.resultado.as_adotada + d_asl - 1e-6
     (pele,) = [b for b in arm.barras if b.face == am.PELE]
     assert pele.qtd == 4 and pele.phi == 8.0 and "torção" in pele.descricao
     assert math.ceil(0.02110 * 42.75 / (math.pi * 0.8 ** 2 / 4)) == 2

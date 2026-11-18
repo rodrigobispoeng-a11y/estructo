@@ -129,6 +129,17 @@ class VigaEntrada:
         (b0, h0), (b1, h1) = self.secao(ap.s0 - 1e-6), self.secao(ap.s1 + 1e-6)
         return min(b0, b1), min(h0, h1)
 
+    def subtrechos(self, v) -> list[tuple[float, float, float, float]]:
+        """(s0, s1, b, h) dos trechos do vão `v` entre as mudanças de seção que caem dentro dele (fora de apoio); sem
+        mudança, um trecho só com a seção do vão (exemplo V40 do escritório, 18/11/2026: a largura muda no meio do vão
+        e os estribos trocam ali)."""
+        cortes = [s0 for s0, _b, _h in self.secoes if v.s0 + 1e-6 < s0 < v.s1 - 1e-6]
+        if not cortes:
+            b, h = self.secao_vao(v)
+            return [(v.s0, v.s1, b, h)]
+        xs = [v.s0] + cortes + [v.s1]
+        return [(a, b, *self.secao(0.5 * (a + b))) for a, b in zip(xs, xs[1:])]
+
     @property
     def variavel(self) -> bool:
         return len({(b, h) for _s, b, h in self.secoes}) > 1
@@ -347,8 +358,8 @@ def montar_entrada(viga_id: str, nome: str, b: float, h: float, eixo: Sequence[P
         secoes = lista
     for s0, _b, _h in list(secoes)[1:]:
         if not any(a.s0 - 1e-3 <= s0 <= a.s1 + 1e-3 for a in apoios):
-            avisos.append(f"mudança de seção em s = {s0:.2f} m fora de apoio: o vão é calculado e detalhado com a "
-                          "menor seção dele (hipótese conservadora, D-411).")
+            avisos.append(f"mudança de seção em s = {s0:.2f} m fora de apoio: a flexão do vão é calculada com a "
+                          "menor seção dele (hipótese conservadora, D-411); os estribos, por trecho.")
     return VigaEntrada(viga_id, nome, b, h, comprimento, tuple(apoios), tuple(vaos), tuple(furos), protendida,
                        tuple(avisos), tuple(tuple(p) for p in eixo),
                        tuple(tuple(x) for x in secoes) if len(secoes) > 1 else ())

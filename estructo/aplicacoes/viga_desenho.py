@@ -43,6 +43,7 @@ N_NA_SECAO, N_PONTOS, N_CHAMADAS_CORTE, N_FACES, N_TEXTOS_ARMACAO = 230, 232, 23
 N_ESTRIBOS_GABARITO = 235
 N_COTA_PONTA, N_HACHURA_SECAO, N_COSTELA = 236, 237, 238
 N_ESTRIBO_C = 239
+N_NOTAS = 240
 # Os nomes decidem a camada do escritório (`saida_folha.categoria_do_nivel`) e o tipo de linha (`tipo_de_linha_do_nivel`)
 NIVEIS = ((N_FERRO, "Armaduras"), (N_TEXTOS, "Contorno, cotas e textos"), (N_TITULO, "Título"),
           (N_ELEVACAO, "Barras na elevação (na seção longitudinal)"),
@@ -55,7 +56,10 @@ NIVEIS = ((N_FERRO, "Armaduras"), (N_TEXTOS, "Contorno, cotas e textos"), (N_TIT
           (N_COTA_PONTA, "Indicação da cota da ponta (tracejada TQS)"), (N_HACHURA_SECAO, "Hachura do concreto"),
           (N_COSTELA, "Pele na seção: costela (tracejada longa TQS)"),
           # estribo em C (D-413, exemplo do escritório «2x9 N10», 18/11/2026): a peça oposta tracejada na forma
-          (N_ESTRIBO_C, "Armaduras: a outra peça do estribo em C (tracejada longa TQS)"))
+          (N_ESTRIBO_C, "Armaduras: a outra peça do estribo em C (tracejada longa TQS)"),
+          # D-410 (resposta do Eng. Rodrigo, 18/11/2026): nota abaixo do detalhe da viga que recebe pilar nascendo; o nome
+          # não começa por «Nota» para a folha não tirá-la com as notas gerais dos detalhes (pedido de 14/11/2026)
+          (N_NOTAS, "Aviso de arranque de pilar nascendo (nota do detalhe)"))
 E, S = 50, 25                       # escala da elevação e do corte (028)
 T = 0.2                             # textos do detalhe (cm de papel)
 T_TITULO, T_SECAO, T_APOIO, T_CORTE, T_ROT_CORTE, T_ESTRIBO = 0.68, 0.3, 0.25, 0.34, 0.18, 0.17
@@ -70,6 +74,7 @@ PILAR_ABAIXO = 0.8                  # 40 cm de pilar abaixo da viga (1:50)
 PILAR_ACIMA = 0.3                   # pilar que nasce na viga: 15 cm acima, abaixo da linha dos estribos (D-410)
 NOME_APOIO = 0.575                  # base do nome do apoio abaixo da face de baixo
 DX_CORTE = 2.4                      # da face do último apoio à face esquerda do corte
+Y_SECAO_TRECHO = 2.8                # base da seção de cada trecho acima da face de cima (V40 do escritório)
 TITULO_ACIMA = 0.5                  # base do título acima do topo das faces dos apoios
 ALEM_DOS_FERROS = 0.6               # as linhas auxiliares passam da última fila de ferros (acima do valor/da chamada)
 FACES_ACIMA = 4.95                  # topo das linhas das faces acima da face de cima (V132: 56,22 − 51,27)
@@ -219,6 +224,7 @@ class _Viga:
         fundo = min([y_baixo - 0.048] + [y - CHAMADA_INF - ALEM_DOS_FERROS for y in ys if y < 0]
                     + [y - ALEM_DOS_FERROS for y in getattr(self, "y_dobradas", [])])
         self.topo_faces = topo
+        self.fundo_faces = fundo
         trechos = [(fundo, -1.2), (H + 1.7, topo)]
         for x in xs:
             for y0, y1 in trechos:
@@ -678,10 +684,15 @@ class _Viga:
         x = self.X(corte.s) + 0.3
         for y, cima in ((self.H + 2.37, True), (-0.85, False)):
             self._simbolo(x, y, letra, cima)
-        if self.ent.variavel:              # D-411: a seção do corte sobre o símbolo de cima (pedido de 18/11/2026)
-            t = f"{_cm(corte.bw)}/{_cm(corte.h)}"
-            xm = x - 0.15 - SETA / 2                       # meio do símbolo (rabo em x, ponta em x − 0,3 − SETA)
-            self.d.texto(N_TEXTOS, t, (xm - pd.largura(t, T_APOIO) / 2, self.H + 2.37 + 0.3 + 0.25), T_APOIO)
+
+    def secoes_dos_trechos(self) -> None:
+        """Viga de seção variável (exemplo V40 do escritório, 18/11/2026): a seção «b/h» sobre cada trecho (cada vão,
+        e cada parte do vão onde a seção muda no meio dele), centrada, entre a linha dos estribos e os negativos."""
+        for v in self.ent.vaos:
+            for a, b, bs, hs in self.ent.subtrechos(v):
+                t = f"{_cm(bs * 100)}/{_cm(hs * 100)}"
+                xm = 0.5 * (self.X(a) + self.X(b))
+                self.d.texto(N_TEXTOS, t, (xm - pd.largura(t, T_SECAO) / 2, self.H + Y_SECAO_TRECHO), T_SECAO)
 
     def _simbolo(self, x: float, y: float, letra: str, cima: bool) -> None:
         """Seta do corte (028): rabo vertical de 0,3, braço de 0,3 e a ponta aberta de 0,35 × 0,24; a letra ao lado."""
@@ -950,11 +961,11 @@ def documento(res, arm: am.ArmacaoViga, nome: str | None = None,
     x_c = x_dir + DX_CORTE
     if vaos:
         escolhidos = [max(vaos, key=lambda c: len(c.barras))]
-        if ent.variavel:                   # D-411: um corte por seção diferente (o de mais barras de cada uma)
+        if ent.variavel:                   # D-411: um corte por seção diferente, no primeiro trecho de cada uma (V40)
             por_secao: dict = {}
-            for c in vaos:
+            for c in sorted(vaos, key=lambda c: c.s):
                 k = (round(c.bw, 1), round(c.h, 1))
-                if k not in por_secao or len(c.barras) > len(por_secao[k].barras):
+                if k not in por_secao:
                     por_secao[k] = c
             escolhidos = sorted(por_secao.values(), key=lambda c: c.s)
         desenhados = []
@@ -974,16 +985,15 @@ def documento(res, arm: am.ArmacaoViga, nome: str | None = None,
     # o título sobe acima das cotas das pontas soltas da linha de cima (18/11/2026)
     y_tit = max([v.topo_faces + TITULO_ACIMA] + [c[3] + 0.35 for c in v.cotas_pontas])
     d.texto(N_TITULO, nome, (x_esq, y_tit), T_TITULO)
-    secao = f"{_cm(ent.b * 100)}/{_cm(ent.h * 100)}"
-    if ent.variavel:                       # D-411: as seções dos vãos, da esquerda para a direita, sem repetir vizinhas
-        lista = []
-        for vv in sorted(ent.vaos, key=lambda x: x.s0):
-            bb, hh = ent.secao_vao(vv)
-            t = f"{_cm(bb * 100)}/{_cm(hh * 100)}"
-            if not lista or lista[-1] != t:
-                lista.append(t)
-        secao = " - ".join(lista)
-    d.texto(N_TEXTOS, secao, (x_esq + pd.largura(nome, T_TITULO) + 0.8, y_tit), T_SECAO)
+    if ent.variavel:                       # V40 do escritório: só o nome no título, a seção sobre cada trecho
+        v.secoes_dos_trechos()
+    else:
+        secao = f"{_cm(ent.b * 100)}/{_cm(ent.h * 100)}"
+        d.texto(N_TEXTOS, secao, (x_esq + pd.largura(nome, T_TITULO) + 0.8, y_tit), T_SECAO)
+    if getattr(arm, "pilares_nascendo", None):
+        # D-410 (resposta do Eng. Rodrigo, 18/11/2026): sem estribos extras; a nota abaixo do detalhe
+        d.texto(N_NOTAS, "Nota: prever arranques de pilares que nascem nesta viga.",
+                (x_esq, v.fundo_faces - 0.6), T_APOIO)
     doc = dd.DocumentoDesenho(tipo="armadura_viga", nome=nome, escala=E,
                               niveis=[dd.NivelDesenho(n, t) for n, t in NIVEIS], objetos=d.objetos)
     doc.aplicacao = {"tipo": "viga", "formato": FORMATO_TQS, "escala": E, "escala_corte": S,

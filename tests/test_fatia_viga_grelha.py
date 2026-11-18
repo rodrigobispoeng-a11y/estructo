@@ -250,9 +250,9 @@ def test_tela_diagramas_da_viga(qtbot):
     # alinhamento: o apoio P2 (centro em L) e o fim do diagrama no mesmo x
     assert p._x(jd.d.apoios[1].centro) == pytest.approx(p._x(L))
     # liga e desliga (torção incluída)
-    assert [k for k, _r in p.paineis()] == ["M", "V", "T", "w"]
+    assert [k for k, _r in p.paineis()] == ["M", "V", "N", "T", "w"]    # N zerado (grelha) desenhado mesmo assim
     jd.marcas["T"].setChecked(False)
-    assert [k for k, _r in p.paineis()] == ["M", "V", "w"]
+    assert [k for k, _r in p.paineis()] == ["M", "V", "N", "w"]
     jd.marcas["T"].setChecked(True)
     # valor no ponteiro: ELU1 no meio do vão = 1,4·M_MEIO (tf·m na tela)
     r_m = dict(p.paineis())["M"]

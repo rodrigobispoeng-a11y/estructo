@@ -30,9 +30,9 @@ from estructo_ui.tema import CORES
 
 PALETA = ("#1F3FBF", "#C0392B", "#1E7F78", "#8E44AD", "#D98E04", "#2C3E50", "#16A085", "#7F8C8D")
 COR_W = QColor("#1E7F78")
-SINAL_PARA_BAIXO = {"M": True, "V": False, "T": False, "w": True}   # M positivo traciona embaixo; w para baixo
+SINAL_PARA_BAIXO = {"M": True, "V": False, "N": False, "T": False, "w": True}   # M positivo traciona embaixo; w para baixo
 MARGEM_ESQ, MARGEM_DIR, ALTURA_VIGA = 124, 70, 92
-ROTULO = {"M": "Mk", "V": "Vk", "T": "Tk", "w": "w"}
+ROTULO = {"M": "Mk", "V": "Vk", "N": "Nk", "T": "Tk", "w": "w"}
 
 
 def _fmt(v: float, casas: int = 2) -> str:
@@ -160,6 +160,13 @@ class PainelDiagramas(QWidget):
             p.setPen(QPen(cinza, 1))                             # linhas das faces dos apoios
             for xf in (xa, xb):
                 p.drawLine(QPointF(xf, y), QPointF(xf, y + 22))
+        # a barra vai até o eixo do apoio; o trecho dentro do pilar fica esmaecido (pedido de 18/11/2026)
+        p.setPen(QPen(QColor("#C4C9D0"), 1.2))
+        for a in apoios:
+            for lado in (a.s0, a.s1):
+                xa_, xb_ = sorted((max(min(a.centro, self.d.comprimento), 0.0), max(min(lado, self.d.comprimento), 0.0)))
+                if xb_ - xa_ > 1e-6:
+                    p.drawLine(QPointF(self._x(xa_), y), QPointF(self._x(xb_), y))
         p.setFont(QFont(self.font().family(), 11))
         for a in apoios:
             xc = self._x(a.centro)
@@ -656,7 +663,7 @@ class JanelaDiagramasViga(QDialog):
         nomes = self.painel.selecionadas
         cab = ["x (m)"]
         for n in nomes:
-            cab += [f"{k} ({unidade(k)}) {n.split(' (')[0]}" for k in ("M", "V", "T", "w")]
+            cab += [f"{k} ({unidade(k)}) {n.split(' (')[0]}" for k in dg.ORDEM]
         g = self.d.grandezas
         xs = sorted({s for c in g["M"].curvas if c.combinacao in nomes for s in c.s})
         self.valores.clear()
@@ -667,7 +674,7 @@ class JanelaDiagramasViga(QDialog):
             self.valores.setItem(i, 0, QTableWidgetItem(_fmt(s)))
             j = 1
             for n in nomes:
-                for k in ("M", "V", "T", "w"):
+                for k in dg.ORDEM:
                     c = g[k].curva(n)
                     casas = 3 if k == "w" else 2
                     self.valores.setItem(i, j, QTableWidgetItem(_fmt(na_tela(k, c.valor(s)), casas) if c else "–"))

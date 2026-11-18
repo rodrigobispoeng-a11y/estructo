@@ -10,6 +10,7 @@ Pedido do Eng. Rodrigo (18/11/2026), sobre a proposta visual 06:
 Este módulo monta os dados; a tela só desenha.
 
 Fontes:
+- N é zero: a grelha não tem esforço normal; virá do pórtico espacial.
 - M, V e T são os diagramas por combinação do `EsforcoViga` da grelha do pavimento (`vigas.leitura.esforco_do_solver`,
   convenção das vigas: M positivo traciona embaixo).
 - w é o deslocamento vertical elástico da mesma grelha, na mesma estação, pela superposição dos casos
@@ -26,9 +27,9 @@ from dataclasses import dataclass, field
 
 from estructo.analitico import combinacoes as cm
 
-GRANDEZAS = {"M": ("Momento fletor", "momento"), "V": ("Esforço cortante", "forca"),
+GRANDEZAS = {"M": ("Momento fletor", "momento"), "V": ("Esforço cortante", "forca"), "N": ("Esforço normal", "forca"),
              "T": ("Momento torçor", "momento"), "w": ("Deslocamento vertical", "comprimento")}
-ORDEM = ("M", "V", "T", "w")
+ORDEM = ("M", "V", "N", "T", "w")
 TOL = 1e-9
 
 
@@ -144,6 +145,8 @@ def montar(proc, viga_id: str, divisoes: int = 10) -> DiagramasViga:
     for d in vp.esforco.diagramas:
         for k, serie in (("M", d.m), ("V", d.v), ("T", d.t)):
             g[k].curvas.append(Curva(d.nome, d.tipo, tuple(d.x), tuple(serie) if serie else (0.0,) * len(d.x)))
+        # N: a grelha do pavimento não tem esforço normal (barras só com flexão e torção); zero até a viga vir do pórtico
+        g["N"].curvas.append(Curva(d.nome, d.tipo, tuple(d.x), (0.0,) * len(d.x)))
     # w: o deslocamento elástico da grelha nas mesmas estações (para baixo positivo)
     barras = lt.barras_da_viga(proc.snapshot, viga_id)
     exemplo = next(iter(proc.resultados.values()))

@@ -26,10 +26,24 @@ from PySide6.QtWidgets import (
 
 from estructo import unidades as un
 from estructo.vigas import diagramas as dg
-from estructo_ui.tema import CORES
+from estructo_ui.tema import CORES, tema_atual
 
-PALETA = ("#1F3FBF", "#C0392B", "#1E7F78", "#8E44AD", "#D98E04", "#2C3E50", "#16A085", "#7F8C8D")
-COR_W = QColor("#1E7F78")
+PALETA_CLARO = ("#1F3FBF", "#C0392B", "#1E7F78", "#8E44AD", "#D98E04", "#2C3E50", "#16A085", "#7F8C8D")
+PALETA_ESCURO = ("#6E9BFF", "#FF7A6B", "#2CC0AE", "#C99BF2", "#F5B041", "#C9D2DC", "#4FD8B0", "#A9B4BF")
+# tons do desenho por tema (pedido de 18/11/2026: conferir o modo escuro); o resto vem dos tokens de CORES
+TONS = {"claro": {"grade": "#E6E9EE", "auxiliar": "#A7ADB6", "esmaecido": "#C4C9D0", "face": "#B9BEC6",
+                  "reacao": "#1E8E3E", "envoltoria": "#4A78F0", "caixa": (255, 255, 255, 240), "w": "#1E7F78"},
+        "escuro": {"grade": "#253041", "auxiliar": "#5E6B7C", "esmaecido": "#4A5666", "face": "#5E6B7C",
+                   "reacao": "#4CD07D", "envoltoria": "#6E9BFF", "caixa": (34, 45, 58, 240), "w": "#2CC0AE"}}
+
+
+def _tom(nome: str):
+    t = TONS.get(tema_atual(), TONS["claro"])[nome]
+    return QColor(*t) if isinstance(t, tuple) else QColor(t)
+
+
+def _paleta() -> tuple[str, ...]:
+    return PALETA_ESCURO if tema_atual() == "escuro" else PALETA_CLARO
 SINAL_PARA_BAIXO = {"M": True, "V": False, "N": False, "T": False, "w": True}   # M positivo traciona embaixo; w para baixo
 MARGEM_ESQ, MARGEM_DIR, ALTURA_VIGA = 124, 70, 108
 DIVISOES, DIVISOES_AUX = 12, 24              # por trecho: valores intermediários e linhas auxiliares (18/11/2026)
@@ -88,7 +102,7 @@ class PainelDiagramas(QWidget):
     # --- geometria ----------------------------------------------------------------------------------------------
     def cor(self, combinacao: str) -> QColor:
         nomes = [n for n, _ in self.d.combinacoes]
-        return QColor(PALETA[nomes.index(combinacao) % len(PALETA)] if combinacao in nomes else "#333333")
+        return QColor(_paleta()[nomes.index(combinacao) % len(_paleta())] if combinacao in nomes else "#333333")
 
     def _x(self, s: float) -> float:
         largura = max(self._lw() - MARGEM_ESQ - MARGEM_DIR, 10)
@@ -194,7 +208,7 @@ class PainelDiagramas(QWidget):
         seção b/h (cm) e vão (m, eixo a eixo dos apoios) sobre cada trecho, triângulo e nome de cada apoio e as linhas das
         faces; tudo no mesmo x dos diagramas."""
         y = 60.0                                                 # cota da linha da viga
-        cinza = QColor("#B9BEC6")
+        cinza = _tom("face")
         apoios = sorted(self.d.apoios, key=lambda a: a.centro)
         p.setFont(QFont(self.font().family(), 11))
         p.setPen(QPen(QColor(CORES.texto), 1))
@@ -218,7 +232,7 @@ class PainelDiagramas(QWidget):
             for xf in (xa, xb):
                 p.drawLine(QPointF(xf, y), QPointF(xf, y + 22))
         # a barra vai até o eixo do apoio; o trecho dentro do pilar fica esmaecido (pedido de 18/11/2026)
-        p.setPen(QPen(QColor("#C4C9D0"), 1.2))
+        p.setPen(QPen(_tom("esmaecido"), 1.2))
         for a in apoios:
             for lado in (a.s0, a.s1):
                 xa_, xb_ = sorted((max(min(a.centro, self.d.comprimento), 0.0), max(min(lado, self.d.comprimento), 0.0)))
@@ -238,7 +252,7 @@ class PainelDiagramas(QWidget):
 
     def _auxiliares(self, p: QPainter) -> None:
         """Linhas verticais tracejadas, cinza e finas, a cada 1/24 de cada trecho, da viga até o último diagrama."""
-        caneta = QPen(QColor("#A7ADB6"), 0.6, Qt.PenStyle.DashLine)
+        caneta = QPen(_tom("auxiliar"), 0.6, Qt.PenStyle.DashLine)
         caneta.setCosmetic(True)
         p.setPen(caneta)
         for sg in self.d.pontos_divisao(DIVISOES_AUX, internos=False):
@@ -256,7 +270,7 @@ class PainelDiagramas(QWidget):
 
     def _reacoes(self, p: QPainter, y: float) -> None:
         """Seta para cima sob o apoio e a reação (máx / mín) à esquerda, como no TQS (pedido de 18/11/2026)."""
-        verde = QColor("#1E8E3E")
+        verde = _tom("reacao")
         p.setFont(QFont(self.font().family(), 10))
         for a in self.d.apoios:
             xc = self._x(a.centro)
@@ -287,7 +301,7 @@ class PainelDiagramas(QWidget):
         y0 = self._y(chave, r, 0.0)
         lim = self.limite(chave)
         # quadriculado cinza claro (pedido de 18/11/2026): verticais nas divisões de x, horizontais a cada quarto da escala
-        p.setPen(QPen(QColor("#E6E9EE"), 1))
+        p.setPen(QPen(_tom("grade"), 1))
         topo_g, base_g = self._y(chave, r, -lim if chave != "w" else 0.0), self._y(chave, r, lim)
         topo_g, base_g = min(topo_g, base_g), max(topo_g, base_g)
         for sg in self.d.pontos_divisao(DIVISOES, internos=False):
@@ -314,14 +328,14 @@ class PainelDiagramas(QWidget):
                 pol = QPolygonF([QPointF(self._x(a), self._y(chave, r, na_tela(chave, b))) for a, b in zip(s, vmax)]
                                 + [QPointF(self._x(a), self._y(chave, r, na_tela(chave, b)))
                                    for a, b in zip(reversed(s), reversed(vmin))])
-                cor = QColor("#4A78F0")
+                cor = _tom("envoltoria")
                 cor.setAlphaF(self.opacidade)
                 p.setPen(Qt.PenStyle.NoPen)
                 p.setBrush(cor)
                 p.drawPolygon(pol)
         # curvas
         for c in curvas:
-            cor = COR_W if chave == "w" else self.cor(c.combinacao)
+            cor = _tom("w") if chave == "w" else self.cor(c.combinacao)
             caminho = QPainterPath()
             pts = [QPointF(self._x(s), self._y(chave, r, na_tela(chave, v))) for s, v in zip(c.s, c.valores)]
             if not pts:
@@ -354,7 +368,7 @@ class PainelDiagramas(QWidget):
         p.setFont(QFont(self.font().family(), 8))
         xl = r.right() - MARGEM_DIR + 6
         for i, c in enumerate(curvas[:6]):
-            cor = COR_W if chave == "w" else self.cor(c.combinacao)
+            cor = _tom("w") if chave == "w" else self.cor(c.combinacao)
             yy = r.top() + 30 + 14 * i
             p.setPen(QPen(cor, 2, Qt.PenStyle.DashLine if _tracejada(c.tipo) else Qt.PenStyle.SolidLine))
             p.drawLine(QPointF(xl, yy), QPointF(xl + 14, yy))
@@ -391,7 +405,7 @@ class PainelDiagramas(QWidget):
         nos_extremos = {round(e.s, 6) for e in (mx, mn) if e is not None}   # lá já vai o valor em destaque
         p.setFont(QFont(self.font().family(), 7))
         for c in curvas:
-            cor = QColor(COR_W if chave == "w" else self.cor(c.combinacao))
+            cor = QColor(_tom("w") if chave == "w" else self.cor(c.combinacao))
             cor.setAlphaF(0.75)
             for s in self.d.pontos_divisao(DIVISOES):
                 v = na_tela(chave, c.valor(s))
@@ -414,7 +428,7 @@ class PainelDiagramas(QWidget):
         if alvo is not None:
             k, r = alvo
             for c in self.curvas(k):
-                p.setBrush(COR_W if k == "w" else self.cor(c.combinacao))
+                p.setBrush(_tom("w") if k == "w" else self.cor(c.combinacao))
                 p.setPen(Qt.PenStyle.NoPen)
                 p.drawEllipse(QPointF(x, self._y(k, r, na_tela(k, c.valor(s)))), 3, 3)
         p.resetTransform()                          # a caixa do valor fica no tamanho da tela, com qualquer zoom
@@ -426,7 +440,7 @@ class PainelDiagramas(QWidget):
         bx = m.x() + 14 if m.x() + 14 + w < QWidget.width(self) else m.x() - 14 - w
         by = min(m.y() + 12, QWidget.height(self) - h - 2)
         caixa = QRectF(bx, by, w, h)
-        p.setBrush(QColor(255, 255, 255, 240))
+        p.setBrush(_tom("caixa"))
         p.setPen(QPen(QColor(CORES.petroleo), 1))
         p.drawRoundedRect(caixa, 4, 4)
         p.setPen(QPen(QColor(CORES.texto), 1))

@@ -115,7 +115,7 @@ def processar_pavimento(projeto, edificio, pavimento_id: str, ocorrencia: int = 
         if servico:
             try:
                 vp.flechas = tuple(_flechas(proc, projeto, edificio, vp, ocorrencia))
-            except (ValueError, KeyError) as erro:      # ELS que não fecha não desfaz o ELU: fica como aviso
+            except (ValueError, KeyError, RuntimeError) as erro:   # ELS que não fecha não desfaz o ELU: fica como aviso
                 vp.avisos.append(f"flecha não calculada ({erro})")
     return proc
 

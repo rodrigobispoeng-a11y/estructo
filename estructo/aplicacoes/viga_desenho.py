@@ -468,7 +468,7 @@ class _Viga:
             y_lim = y_baixo - CHAMADA_INF - 0.4
 
     def _rebatidas_grampos_ancoragem(self) -> None:
-        """Grampos horizontais de ancoragem (D-409) rebatidos abaixo da última fila, junto do apoio, em perspectiva
+        """Grampos horizontais de ancoragem (D-409) entre a elevação e a 1ª fila de positivos, junto do apoio, em perspectiva
         isométrica como no exemplo do escritório (V218/V219, «1 N9 ø 6.3 C=100», 18/11/2026): a perna de perto embaixo,
         a largura a 45° saindo da curva (na ponta da viga) para trás, a perna de trás em cima; o valor da perna em cima,
         o da largura ao longo da linha a 45° e a chamada embaixo."""
@@ -480,14 +480,9 @@ class _Viga:
             # D-414: os do negativo abaixo da 1ª fila de negativos (e da chamada dela), junto da ponta, com a chamada
             # embaixo, como no exemplo V213 do escritório
             self._grampos_iso(sup, self.H + Y_SUP - 1.0)
-        if not gs:
-            return
-        y_lim = min([y for _b, y, _c in self._pontas if y < 0] + [Y_INF + PASSO]
-                    + [y - 0.4 for y in getattr(self, "y_dobradas", [])])
-        if not hasattr(self, "y_dobradas"):
-            self.y_dobradas = []
-        dd_max = self._grampos_iso(gs, y_lim - CHAMADA_INF - 0.55)
-        self.y_dobradas.append(y_lim - CHAMADA_INF - 0.55 - dd_max - CHAMADA_INF - 0.1)
+        if gs:
+            # entre a elevação e a 1ª fila de positivos, abaixo do nome do pilar (pedido do Eng. Rodrigo, 18/11/2026)
+            self._grampos_iso(gs, -PILAR_ABAIXO - RETO_TEXTO - T - 0.25)
 
     def _grampos_iso(self, gs: list, y_cima: float) -> float:
         """Grampos em perspectiva isométrica com a perna de trás em `y_cima`; devolve a maior largura a 45°."""
@@ -499,7 +494,9 @@ class _Viga:
             y_baixo = y_cima - dd
             xc = self.X(g.s0 if g.sentido > 0 else g.s1)            # a curva, na ponta da viga
             xp = self.X(g.s1 if g.sentido > 0 else g.s0)            # as pontas das pernas, no vão
-            sx = -g.sentido                                         # a perna de trás desloca para o lado da ponta
+            # a perna de trás desloca para o lado da ponta (positivos, V219) ou para o vão (negativo, V213; pedido do
+            # Eng. Rodrigo, 18/11/2026: «a inclinação fica para o outro lado»)
+            sx = g.sentido if g.face == am.SUPERIOR else -g.sentido
             pts = [(xp, y_baixo), (xc, y_baixo), (xc + sx * dd, y_cima), (xp + sx * dd, y_cima)]
             n = self.arm.marca(g)
             d.ferro(Ferro(pontos=pts, bitola=g.phi, aco=self.arm.aco, marca=n, quantidade=g.qtd, tipo="reto",
@@ -516,8 +513,10 @@ class _Viga:
                     T, math.degrees(ang))
             q = [str(g.qtd), f"N{n}", f"ø {texto_bitola(g.phi)}", f"C={g.comprimento}"]
             w = pd.comprimento_linha(q)
-            xm = (xc + xp + sx * dd) / 2
-            yq = y_baixo - CHAMADA_INF - 0.1
+            # a chamada começa depois da linha a 45° (e do valor dela), do lado do vão
+            borda = xc + g.sentido * (max(0.0, -sx * g.sentido) * dd + 0.12 + T)
+            xm = borda + g.sentido * w / 2
+            yq = y_baixo - 0.1 - T                                  # a chamada logo abaixo da perna de perto
             d.palavras(N_TEXTOS_ARMACAO, q, (xm - w / 2, yq))
             self.ocupado.append((xm - w / 2 - 0.05, xm + w / 2 + 0.05, yq - 0.03, y_baixo - 0.08, "cham"))
             self.ocupado.append((min(xc, xp, xc + sx * dd) - 0.1 - T, max(xc, xp, xc + sx * dd) + 0.1 + T,

@@ -802,8 +802,10 @@ class _Viga:
             return [(x1, y1), (x0, y1), (x0, y0), (x1, y0)]
         if e.aberto:                         # U aberto em cima, cada ponta dobrada para dentro e para baixo (exemplo
             #                                  do escritório «14 N10 ø 6.3 C=125», 18/11/2026; D-407)
-            return [(x0 + GANCHO_U, y1 - GANCHO_U), (x0 + GANCHO_U, y1), (x0, y1), (x0, y0), (x1, y0), (x1, y1),
-                    (x1 - GANCHO_U, y1), (x1 - GANCHO_U, y1 - GANCHO_U)]
+            # dobra mais larga (pedido do Eng. Rodrigo, 18/11/2026): um quarto da largura, no mínimo 0,12
+            gu = min(max(0.12, 0.25 * w), 0.4 * w)
+            return [(x0 + gu, y1 - GANCHO_U), (x0 + gu, y1), (x0, y1), (x0, y0), (x1, y0), (x1, y1),
+                    (x1 - gu, y1), (x1 - gu, y1 - GANCHO_U)]
         if e.fechado:                        # exemplo «9 N10 ø 8 C=155» do escritório (18/11/2026)
             # a perna sobreposta atravessa toda a largura, inclinada como a do estribo normal (pedido do Eng.
             # Rodrigo, 18/11/2026: «o comprimento da perna deve ser maior»)

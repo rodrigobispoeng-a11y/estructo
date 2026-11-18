@@ -12,3 +12,4 @@
 
 Pendências: D-413 (largura do interno 46 × 47, gancho do aberto, quando usar o C), D-414.
 - (19h10 UTC) Arranjo das barras extras simétrico entre os ramos (`_extras_simetricos`); perna sobreposta do estribo fechado atravessando toda a largura.
+- (19h12 UTC) Estribo aberto: dobra das pontas mais larga (1/4 da largura, mínimo 0,12 cm de papel).

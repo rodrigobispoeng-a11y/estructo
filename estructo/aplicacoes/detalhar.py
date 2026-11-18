@@ -26,16 +26,20 @@ from estructo.desenho import documento as dd
 from estructo.desenho import verificacao as vf
 from estructo.modelo import comandos as cm
 
-TIPOS = ("pilares", "blocos", "sapatas", "escadas")
+TIPOS = ("pilares", "blocos", "sapatas", "escadas", "vigas")
+# o padrão das chamadas sem `tipos` não processa as grelhas (fatia 1, 17/11/2026): as vigas pedem o cálculo do
+# pavimento e entram quando escolhidas (a janela «Detalhar elementos» mostra todas marcadas)
+PADRAO = ("pilares", "blocos", "sapatas", "escadas")
 ROTULOS = {"pilares": "Pilares", "blocos": "Blocos de coroamento", "sapatas": "Sapatas e vigas alavanca",
-           "escadas": "Escadas lisas"}
+           "escadas": "Escadas lisas", "vigas": "Vigas (esforços da grelha do pavimento)"}
 CAMPOS_DO_DESENHO = ("escala", "niveis", "objetos", "aplicacao", "multiplicador")
 # os detalhes que cada tipo gera: (tipo do documento, tipo da aplicação)
 # o pilar no modelo DET-PILARES gera também «pilar_lance»: os lances isolados e os trechos de prumada depois do 1º
 DETALHES_DO_TIPO = {"pilares": {("armadura_pilar", "pilar"), ("armadura_pilar", "pilar_lance")},
                     "blocos": {("armadura_fundacao", "bloco"), ("armadura_fundacao", "estaca")},
                     "sapatas": {("armadura_fundacao", "sapata"), ("armadura_fundacao", "alavanca")},
-                    "escadas": {("armadura_escada", "escada")}}
+                    "escadas": {("armadura_escada", "escada")},
+                    "vigas": {("armadura_viga", "viga")}}
 
 
 @dataclass
@@ -67,7 +71,7 @@ class Resultado:
 
 
 # --- geração ---------------------------------------------------------------------------------------------------------
-def gerar(projeto, edificio, tipos=TIPOS) -> tuple[list, list[str]]:
+def gerar(projeto, edificio, tipos=PADRAO) -> tuple[list, list[str]]:
     """Os documentos que as aplicações fazem hoje para o edifício (cada um com o `pavimento_id`), e os avisos."""
     docs, avisos = [], []
     for tipo in tipos:
@@ -154,7 +158,13 @@ def _escadas(projeto, edificio):
     return docs, avisos
 
 
-_GERADORES = {"pilares": _pilares, "blocos": _blocos, "sapatas": _sapatas, "escadas": _escadas}
+def _vigas(projeto, edificio):
+    """Fatia 1 (17/11/2026): as vigas de cada planta pelo processamento do pavimento (grelha → V.5 → V.6 → desenho)."""
+    from estructo.aplicacoes import vigas_do_modelo as vm
+    return vm.documentos(projeto, edificio)
+
+
+_GERADORES = {"pilares": _pilares, "blocos": _blocos, "sapatas": _sapatas, "escadas": _escadas, "vigas": _vigas}
 
 
 # --- comparação e comando ----------------------------------------------------------------------------------------------
@@ -192,7 +202,7 @@ def mesmo_calculo(atual, novo) -> bool:
             and atual.multiplicador == novo.multiplicador)
 
 
-def detalhar(projeto, edificio, tipos=TIPOS, docs=None, avisos=None) -> Resultado:
+def detalhar(projeto, edificio, tipos=PADRAO, docs=None, avisos=None) -> Resultado:
     """A diferença que põe no edifício os detalhes de `tipos` (ou os `docs` já gerados, para os testes), pela regra do
     cabeçalho. Diferença vazia quando nada muda."""
     if any(t not in TIPOS for t in tipos):

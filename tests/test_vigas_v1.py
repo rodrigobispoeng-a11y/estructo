@@ -106,7 +106,7 @@ def test_contrato_de_esforcos():
     """Diagrama da biapoiada (q = 10, ℓ = 6): M(3) = 45; entre pontos, linear: M(0,5) = (0 + 25)/2 = 12,5 (o valor
     exato é 13,75; o contrato não inventa curva). Salto de V numa carga concentrada P = 20 em x = 2: dois pontos em
     x = 2, V = 10 à esquerda e −10 à direita. Envoltória de ELU1 (q = 10) e ELU2 (q = 14): M máx em 3 = 63, mínimo 45.
-    Origem solver não dimensiona (D-282). tf → kN: 1 tf·m = 9,80665 kN·m (ADR-0001) e 10 com o fator do VigaCalc."""
+    Origem solver dimensiona desde a D-401 (17/11/2026; antes, D-282). tf → kN: 1 tf·m = 9,80665 kN·m (ADR-0001) e 10 com o fator do VigaCalc."""
     d1 = _biapoiada()
     assert d1.valor("m", 3.0) == pytest.approx(45.0) and d1.valor("v", 0.0) == pytest.approx(30.0)
     assert d1.valor("m", 0.5) == pytest.approx(12.5) and d1.valor("t", 2.0) == 0.0
@@ -119,7 +119,7 @@ def test_contrato_de_esforcos():
     assert env.m_max[i] == pytest.approx(63.0) and env.m_min[i] == pytest.approx(45.0)
     assert env.v_max[0] == pytest.approx(42.0) and env.v_min[-1] == pytest.approx(-42.0)
     assert len(env.x) == 7                                   # sem salto, um ponto por x
-    assert not ef.EsforcoViga("v", ef.SOLVER, (d1,)).dimensiona
+    assert ef.EsforcoViga("v", ef.SOLVER, (d1,)).dimensiona          # D-401
     ruim = ef.EsforcoViga("v", "planilha", (ef.DiagramaViga("A", "ELX", (0, 7), (0, 0), (1,)), d1, d1))
     p = ruim.problemas(6.0)
     assert any("Origem" in x for x in p) and any("mesmo nome" in x for x in p) and any("tipo" in x for x in p)

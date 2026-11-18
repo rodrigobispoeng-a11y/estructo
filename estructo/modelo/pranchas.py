@@ -27,6 +27,7 @@ OBSERVACOES_ARMACAO = (
     "4. DEMAIS CONSIDERAÇÕES VIDE PRANCHA DE FÔRMAS.")
 TIPOS_RELACAO = ("Completa (posição, bitola, quantidade, comprimentos)", "Resumida (posição, bitola, quantidade)")
 APRESENTACOES_RESUMO = ("Por bitola", "Por bitola e tipo de aço")
+LINHAS_ESTRIBOS_GABARITO = ("Contínua", "Tracejada", "Traço-ponto")
 
 # campo: (mínimo, máximo) dos valores numéricos, em mm ou %
 FAIXAS = {
@@ -40,7 +41,7 @@ FAIXAS = {
     "altura_notas_armaduras": (0.0, 600.0),
     "cor_ferro": (1, 255), "cor_hachura_pilar": (1, 255),
     "cor_textos": (1, 255), "cor_arranques": (1, 255), "cor_barras_cortadas": (1, 255), "cor_indicacao": (1, 255),
-    "cor_titulos": (1, 255), "cor_faixa": (1, 255), "cor_nuvem": (1, 255),
+    "cor_titulos": (1, 255), "cor_faixa": (1, 255), "cor_nuvem": (1, 255), "cor_estribos_gabarito": (1, 255),
 }
 # P.7b: campos que o modelo do código da folha pode usar (`modelo_codigo`, formatação do Python)
 CAMPOS_CODIGO = {"disciplina": "EST", "pavimento": "TER", "numero": 1, "total": 1, "formato": "A1"}
@@ -156,6 +157,12 @@ class CriteriosPranchas:
     camada_hachura_pilar: str = "HACHURA"
     camada_titulos: str = "TITULOS"       # título de cada detalhe
     cor_titulos: int = 124
+    # pedido do Eng. Rodrigo (18/11/2026): as linhas dos estribos dentro da viga (opção «Vigas: estribos no gabarito»
+    # dos critérios de detalhamento) em cinza claro, com a cor e o estilo de linha configuráveis
+    camada_estribos_gabarito: str = "ESTRIBOGAB"
+    cor_estribos_gabarito: int = 9        # ACI, cinza claro
+    cor_estribos_gabarito_pdf: str = "#C0C0C0"
+    linha_estribos_gabarito: str = "Contínua"
 
 
 def _numero(v) -> bool:
@@ -172,7 +179,8 @@ def validar_criterios_pranchas(c: CriteriosPranchas) -> list[tuple[str, str]]:
     for campo, lista in (("formato", FORMATOS_FOLHA), ("formato_caderno", FORMATOS_FOLHA),
                          ("modelo_carimbo", MODELOS_CARIMBO),
                          ("ordenacao", ORDENACOES), ("tipo_relacao", TIPOS_RELACAO),
-                         ("apresentacao_resumo", APRESENTACOES_RESUMO)):
+                         ("apresentacao_resumo", APRESENTACOES_RESUMO),
+                         ("linha_estribos_gabarito", LINHAS_ESTRIBOS_GABARITO)):
         if getattr(c, campo) not in lista:
             erros.append((campo, f"{campo.replace('_', ' ')} desconhecido ({getattr(c, campo)})."))
     if not isinstance(c.numero_inicial, int) or isinstance(c.numero_inicial, bool) or c.numero_inicial < 1:
@@ -180,11 +188,12 @@ def validar_criterios_pranchas(c: CriteriosPranchas) -> list[tuple[str, str]]:
     for f in fields(c):
         if f.type in ("bool", bool) and not isinstance(getattr(c, f.name), bool):
             erros.append((f.name, f"{f.name.replace('_', ' ')} deve ser sim ou não."))
-    for campo in ("cor_hachura_pilar_pdf", "cor_faixa_pdf"):
+    for campo in ("cor_hachura_pilar_pdf", "cor_faixa_pdf", "cor_estribos_gabarito_pdf"):
         if not (isinstance(getattr(c, campo), str) and re.fullmatch(r"#[0-9A-Fa-f]{6}", getattr(c, campo))):
             erros.append((campo, f"{campo.replace('_', ' ')} deve ser #RRGGBB."))
     for campo in ("camada_ferro", "camada_textos", "camada_arranques", "camada_barras_cortadas", "camada_indicacao",
-                  "camada_hachura_pilar", "camada_titulos", "camada_faixa", "camada_nuvem"):
+                  "camada_hachura_pilar", "camada_titulos", "camada_faixa", "camada_nuvem",
+                  "camada_estribos_gabarito"):
         if not (isinstance(getattr(c, campo), str) and re.fullmatch(r"[A-Za-z0-9_$\-]{1,255}", getattr(c, campo))):
             erros.append((campo, f"{campo.replace('_', ' ')}: nome de camada inválido."))
     for campo in ("disciplina_codigo", "modelo_codigo"):

@@ -11,7 +11,9 @@ decisão do Eng. Rodrigo de 13/11/2026: o ELS das vigas é verificado na grelha 
   para cima: My < 0 traciona embaixo). A fórmula é aplicada por barra, como a grelha não linear faz por elemento
   (hipótese, D-189).
 - Iteração secante: resolve, recalcula o fator de Iy de cada barra (EIeq/EIc), repete até a maior mudança de fator
-  ficar abaixo de `TOL_FATOR`.
+  ficar abaixo de `TOL_FATOR`. Se a iteração entra num ciclo de período 2 (barras alternando entre fissurada e íntegra),
+  a fissuração passa a ser irreversível: o fator só diminui dali em diante (D-404, hipótese conservadora; a fissura não
+  fecha quando a redistribuição alivia a barra). Sem ciclo, o resultado é o da secante pura.
 - Armadura: a informada por barra; sem ela, a taxa mínima do critério (`grelha_nl_taxa_minima` nas vigas,
   `grelha_nl_taxa_minima_lajes` nas lajes, 0,67·0,15 % de 19.3.3.2) só na face tracionada, sem As′, com o CG a
   `grelha_nl_distancia_armadura` da face (hipótese conservadora: menos aço, menos rigidez, mais flecha; D-189).
@@ -151,6 +153,7 @@ def resolver(snap: ct.AnalysisSnapshot, c: cm.CombinacaoAnalise, projeto, edific
         avisos.append(f"S4C-ARMADURA-MINIMA: {len(sem_armadura)} barra(s) sem armadura informada, com a taxa mínima "
                       f"{taxa:g} (vigas) e {taxa_laje:g} (lajes) na face tracionada, sem As′ (hipótese conservadora, D-189)")
     fatores = {bid: 1.0 for bid in alvo}
+    anterior, irreversivel = None, False
     for it in range(1, MAX_ITERACOES + 1):
         sk = _com_fatores(s0, base, conjunto, fatores)
         res = ss.resolver_snapshot(sk, c.nome)
@@ -170,6 +173,17 @@ def resolver(snap: ct.AnalysisSnapshot, c: cm.CombinacaoAnalise, projeto, edific
                                                armaduras.get(b.id), taxa_laje if laje else taxa, dist)
             if aviso:
                 sem_tracao.add(b.id)
+        # ciclo de período 2 (D-404): a redistribuição na grelha faz barras alternarem entre fissurada e íntegra a cada
+        # iteração (viga contínua apoiada em viga) e a secante não converge. Detectado o ciclo, a fissuração passa a ser
+        # irreversível (hipótese conservadora): o fator de cada barra só diminui daí em diante
+        if not irreversivel and anterior is not None and max(
+                (abs(novos[k] - anterior[k]) for k in novos), default=1.0) < TOL_FATOR:
+            irreversivel = True
+            avisos.append("S4C-CICLO: a rigidez alternava entre fissurada e íntegra; adotada a fissuração irreversível "
+                          "(hipótese conservadora, D-404)")
+        if irreversivel:
+            novos = {k: min(v, fatores[k]) for k, v in novos.items()}
+        anterior = fatores
         mudanca = max((abs(novos[k] - fatores[k]) for k in novos), default=0.0)
         fatores = novos
         if mudanca < TOL_FATOR:

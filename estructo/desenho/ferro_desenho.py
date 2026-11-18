@@ -67,6 +67,9 @@ class Ferro:
     # Q.9g2 (D-254): só na relação de ferros: o ferro conta na tabela geral da folha e no resumo, mas não se desenha
     # (o desenho é o do app da família, importado como está: a estaca sai exatamente como no FundaCalc)
     so_relacao: bool = False
+    # a forma não se desenha, só a faixa (que conta as barras): os outros trechos de estribo da viga com a mesma marca,
+    # cuja forma já está embaixo do corte (pedido do Eng. Rodrigo, 18/11/2026: faltava a faixa dos trechos à direita)
+    forma_desenhada: bool = True
 
 
 CAMPOS_DOS_GANCHOS = ("bitola", "aco", "pino", "uso")
@@ -124,6 +127,8 @@ def validar_ferro(f: Ferro) -> list[str]:
         erros.append("esquematico deve ser sim ou não")
     if not isinstance(f.so_relacao, bool):
         erros.append("so_relacao deve ser sim ou não")
+    if not isinstance(f.forma_desenhada, bool):
+        erros.append("forma_desenhada deve ser sim ou não")
     if f.chamada is not None and not _ponto_ok(f.chamada):
         erros.append("posição da chamada do ferro inválida")
     if f.arcos is not None and not (isinstance(f.arcos, (list, tuple)) and all(
@@ -479,6 +484,8 @@ def representacao(f: Ferro, escala: float, formato: str = "") -> Representacao:
         eixo = [Primitiva("Linha", [a, b]) for a, b in zip(cantos, cantos[1:])]
     else:
         eixo = eixo_desenhado(f)
+    if not f.forma_desenhada:
+        eixo = []
     faixa, textos = [], []
     fx = faixa_de(f)
     if formato == FORMATO_TQS:

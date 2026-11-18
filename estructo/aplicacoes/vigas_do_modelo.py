@@ -1,0 +1,41 @@
+"""Fatia 1 (17/11/2026): detalhes das vigas do modelo pelo processamento de cada pavimento. Sem Qt.
+
+Cada planta com vigas é processada pela grelha dela (`vigas.processamento.processar_pavimento`: grelha → esforços →
+V.5 → V.6) e cada viga dimensionada vira um documento «armadura_viga» (`viga_desenho.documento`), no pavimento dela.
+A viga que não fecha (sem apoio, esforço recusado, arranjo que não cabe) não tem detalhe e vira aviso com o nome dela.
+Sem armadura fictícia: o detalhe só existe com a armação calculada (ordem do Eng. Rodrigo, 17/11/2026).
+"""
+from __future__ import annotations
+
+from estructo.aplicacoes import viga_desenho as vd
+from estructo.desenho.montagem import chave_natural
+
+
+def estribos_no_gabarito(projeto, edificio) -> bool:
+    """Critério «Vigas: mostrar as linhas dos estribos dentro da viga» (18/11/2026)."""
+    from estructo import criterios as cr
+    crit = getattr(projeto, "criterios", ()) or ()
+    return bool(cr.valor_efetivo("vigas_estribos_no_gabarito", crit, edificio.norma, edificio=edificio.id).valor)
+
+
+def documentos(projeto, edificio) -> tuple[list, list[str]]:
+    from estructo.vigas import processamento as pr
+    docs, avisos = [], []
+    gabarito = estribos_no_gabarito(projeto, edificio)
+    for pav in sorted(edificio.pavimentos, key=lambda p: p.cota):
+        if not [v for v in pav.vigas if not getattr(v, "protendida", False)]:
+            continue
+        try:
+            proc = pr.processar_pavimento(projeto, edificio, pav.id)
+        except Exception as erro:                 # grelha que não monta ou mecanismo: o pavimento inteiro fica de fora
+            avisos.append(f"{pav.nome}: grelha não resolvida ({str(erro)[:160]})")
+            continue
+        for vp in sorted(proc.vigas.values(), key=lambda x: chave_natural(x.nome)):
+            if not vp.ok:
+                avisos.append(f"{pav.nome} {vp.nome}: não dimensionada ({vp.erro})")
+                continue
+            doc = vd.documento(vp.dimensionamento, vp.armacao, vp.nome, estribos_no_gabarito=gabarito)
+            doc.pavimento_id = pav.id
+            docs.append(doc)
+            avisos += [f"{pav.nome} {vp.nome}: {a}" for a in vp.avisos]
+    return docs, avisos

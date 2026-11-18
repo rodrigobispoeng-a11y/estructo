@@ -205,11 +205,13 @@ def test_torcao_entra_no_estribo():
     assert tr.estribos.por_ramo == pytest.approx(tr.cortante.asw / 2 + tr.torcao.a90, rel=1e-12)
 
 
-def test_recusa_solver_antes_do_g06_e_delta_fora_da_faixa():
+def test_solver_dimensiona_d401_e_delta_fora_da_faixa():
+    """D-401 (17/11/2026): o solver dimensiona como o digitado (a D-282 o recusava até as combinações do S.4a)."""
     viga = _viga([0.0, 5.0])
-    esf = EsforcoViga("V1", SOLVER, (_biapoiada(10.0, 5.0),))
-    with pytest.raises(dm.ErroDimensionamento, match="D-282"):
-        dm.dimensionar_viga(viga, esf, dm.ParametrosViga(fck=25))
+    solver = dm.dimensionar_viga(viga, EsforcoViga("V1", SOLVER, (_biapoiada(10.0, 5.0),)), dm.ParametrosViga(fck=25))
+    digitado = dm.dimensionar_viga(viga, EsforcoViga("V1", DIGITADO, (_biapoiada(10.0, 5.0),)),
+                                   dm.ParametrosViga(fck=25))
+    assert solver.flexao[0].md == pytest.approx(digitado.flexao[0].md, rel=1e-12)
     esf = EsforcoViga("V1", DIGITADO, (_biapoiada(10.0, 5.0),))
     with pytest.raises(dm.ErroDimensionamento, match="14.6.4.3"):
         dm.dimensionar_viga(viga, esf, dm.ParametrosViga(fck=25, delta=0.70))

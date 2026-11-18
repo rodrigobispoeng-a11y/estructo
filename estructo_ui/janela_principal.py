@@ -390,6 +390,8 @@ class JanelaPrincipal(QMainWindow):
         self.vista_principal.pedirEstilos.connect(self.editar_estilos_3d)
         self.vista_principal.comandoModelo.connect(self.comando_da_barra_3d)
         self.janelas_3d: list = []           # I.6: vistas 3D em janela própria (VIS-05)
+        self.janelas_grelha: list = []       # fatia da viga: visualizadores de grelha abertos
+        self.processamentos_vigas: dict = {}  # fatia da viga: processamento da grelha por pavimento
         self.vista_principal.definir_fundo_escuro(self.preferencias.vista_escura)
         self.abas_centrais = QTabWidget()
         self.abas_centrais.setObjectName("vistas")
@@ -6199,6 +6201,108 @@ class JanelaPrincipal(QMainWindow):
         janela.show()
         return janela
 
+    def abrir_visualizador_grelha(self, resultado: str = "M"):
+        """Fatia 1 (17/11/2026): visualizador de grelha do pavimento atual (modo Piso, como o do TQS): diagramas,
+        deslocamentos, reações, cargas e a consulta do elemento. A grelha é vista e analisada por pavimento."""
+        from estructo_ui.janelas.visualizador_grelha import VisualizadorGrelha
+        e = self._edificio_de_trabalho()
+        if e is None:
+            self.statusBar().showMessage("Crie ou abra um projeto primeiro (Ctrl+N / Ctrl+O)", 5000)
+            return None
+        if not any(p.vigas or p.lajes for p in e.pavimentos):
+            self.statusBar().showMessage("Nenhum pavimento com vigas ou lajes: não há grelha para mostrar", 5000)
+            return None
+        pav = self.pavimento_atual if any(p.id == self.pavimento_atual for p in e.pavimentos) else None
+        try:
+            janela = VisualizadorGrelha(self.projeto, e, pav, resultado)
+        except Exception as erro:          # grelha que não monta (mecanismo): a mensagem do solver vai para a barra
+            self.lista_processamento.addItem(f"Grelha do pavimento não resolvida: {erro}")
+            self.statusBar().showMessage(f"Grelha do pavimento não resolvida: {str(erro)[:140]}", 8000)
+            return None
+        self.janelas_grelha.append(janela)
+        janela.destroyed.connect(lambda *_: self.janelas_grelha.remove(janela) if janela in self.janelas_grelha
+                                 else None)
+        janela.show()
+        return janela
+
+    def abrir_diagramas_viga(self, viga_id: str | None = None):
+        """Diagramas da viga (18/11/2026, proposta 06 com os ajustes do Eng. Rodrigo): M, V, T e w por combinação da
+        viga escolhida (na planta ou na árvore; sem escolha, a primeira do pavimento atual), com a barra e os apoios
+        alinhados. Usa o processamento da grelha do pavimento; processa se ainda não houver."""
+        from estructo.vigas import diagramas as dg
+        from estructo_ui.janelas.diagramas_viga import JanelaDiagramasViga
+        e = self._edificio_de_trabalho()
+        if e is None:
+            self.statusBar().showMessage("Crie ou abra um projeto primeiro (Ctrl+N / Ctrl+O)", 5000)
+            return None
+        pav = next((p for p in e.pavimentos if p.id == self.pavimento_atual), None)
+        if pav is None or not pav.vigas:
+            self.statusBar().showMessage("O pavimento atual não tem vigas", 5000)
+            return None
+        ids = {v.id for v in pav.vigas}
+        if viga_id is None:
+            planta = self._planta_de_trabalho()
+            escolhidas = [i for i in (planta.selecao if planta is not None else ()) if i in ids]
+            escolhidas += [t[3] for t in self._selecionados("viga") if t[3] in ids]
+            viga_id = escolhidas[0] if escolhidas else pav.vigas[0].id
+        proc = self.processamentos_vigas.get(pav.id) or self.dimensionar_vigas(mostrar=False)
+        if proc is None or viga_id not in proc.vigas:
+            return None
+        try:
+            dados = dg.montar(proc, viga_id)
+        except ValueError as erro:
+            self.statusBar().showMessage(str(erro), 8000)
+            return None
+        janela = JanelaDiagramasViga(dados, pav.nome)
+        self.janelas_grelha.append(janela)
+        janela.destroyed.connect(lambda *_: self.janelas_grelha.remove(janela) if janela in self.janelas_grelha
+                                 else None)
+        janela.show()
+        return janela
+
+    def dimensionar_vigas(self, mostrar: bool = True):
+        """Fatia 1 (17/11/2026): Dimensionamento › Vigas › Dimensionar: processa as vigas do pavimento atual pela grelha
+        dele (esforços → V.5 → V.6 → flecha), põe os avisos na Central (VIG-) e mostra os resultados."""
+        from estructo.vigas import central as vc
+        from estructo.vigas import processamento as pr
+        e = self._edificio_de_trabalho()
+        if e is None:
+            self.statusBar().showMessage("Crie ou abra um projeto primeiro (Ctrl+N / Ctrl+O)", 5000)
+            return None
+        pav = next((p for p in e.pavimentos if p.id == self.pavimento_atual), None)
+        if pav is None or not pav.vigas:
+            self.statusBar().showMessage("O pavimento atual não tem vigas para dimensionar", 5000)
+            return None
+        try:
+            proc = pr.processar_pavimento(self.projeto, e, pav.id)
+        except Exception as erro:
+            self.lista_processamento.addItem(f"{pav.nome}: grelha não resolvida ({erro})")
+            self._estado("erro", f"{pav.nome}: grelha não resolvida")
+            return None
+        self.processamentos_vigas[pav.id] = proc
+        self.atualizar_central(mostrar=False)
+        vc.registrar(self.central, self.projeto, e, [vp.resultado_central(pid) for pid, pp in self.processamentos_vigas.items()
+                                                     for vp in pp.vigas.values()])
+        self.central_avisos.mostrar(self.central, {p.id: p.nome for p in e.pavimentos})
+        n_ok = sum(1 for vp in proc.vigas.values() if vp.ok)
+        mensagem = f"{pav.nome}: {n_ok} de {len(proc.vigas)} viga(s) dimensionada(s) pela grelha do pavimento"
+        self.lista_processamento.addItem(mensagem)
+        self._estado("ok" if n_ok == len(proc.vigas) else "aviso", mensagem)
+        if mostrar:
+            self.mostrar_resultados_vigas()
+        return proc
+
+    def mostrar_resultados_vigas(self):
+        from estructo_ui.janelas.resultados_vigas import JanelaResultadosVigas
+        e = self._edificio_de_trabalho()
+        proc = self.processamentos_vigas.get(self.pavimento_atual)
+        if e is None or proc is None:
+            return self.dimensionar_vigas(mostrar=True) if e is not None else None
+        pav = next(p for p in e.pavimentos if p.id == proc.pavimento_id)
+        self.janela_resultados_vigas = janela = JanelaResultadosVigas(proc, pav.nome, self)
+        janela.show()
+        return janela
+
     def mostrar_somatorio_cargas(self) -> None:
         from estructo_ui.janelas.somatorio_cargas import JanelaSomatorioCargas
         e = self._edificio_de_trabalho()
@@ -7017,6 +7121,13 @@ class JanelaPrincipal(QMainWindow):
         r.definir_acao("modelagem.carga_distribuida", self.editar_cargas_do_elemento)
         r.definir_acao("cargas.ler", self.mostrar_somatorio_cargas)
         r.definir_acao("analise.modelo_analitico", self.abrir_modelo_analitico)
+        # fatia 1 (17/11/2026): visualizador de grelha do pavimento e dimensionamento das vigas pela grelha
+        r.definir_acao("analise.diagramas", lambda: self.abrir_visualizador_grelha("M"))
+        r.definir_acao("analise.deformada", lambda: self.abrir_visualizador_grelha("w"))
+        r.definir_acao("analise.reacoes", lambda: self.abrir_visualizador_grelha("R"))
+        r.definir_acao("dimensionamento.vigas.processar", self.dimensionar_vigas)
+        r.definir_acao("dimensionamento.vigas.resultados", self.mostrar_resultados_vigas)
+        r.definir_acao("analise.diagramas_viga", self.abrir_diagramas_viga)
         r.definir_acao("projeto.biblioteca_salvar", self.salvar_biblioteca)
         r.definir_acao("projeto.biblioteca_aplicar", self.aplicar_biblioteca)
         r.definir_acao("projeto.durabilidade", self.editar_durabilidade)

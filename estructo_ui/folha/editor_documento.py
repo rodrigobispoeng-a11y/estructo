@@ -12,7 +12,7 @@ from __future__ import annotations
 
 import copy
 
-from PySide6.QtCore import Qt
+from PySide6.QtCore import Qt, QTimer
 from PySide6.QtWidgets import (
     QDialog,
     QDialogButtonBox,
@@ -68,6 +68,13 @@ class JanelaDocumentoProjeto(EdicaoDocumento, QDialog):
         coluna.addWidget(botoes)
         self._listar_niveis()
         self._conferir()
+
+    def showEvent(self, evento) -> None:  # noqa: N802 (nome do Qt)
+        """O detalhe abre enquadrado (fatia da viga, 17/11/2026: antes abria pequeno no meio da área)."""
+        super().showEvent(evento)
+        if not getattr(self, "_enquadrado", False):
+            self._enquadrado = True
+            QTimer.singleShot(0, self.vista.enquadrar)
 
     def documento(self):
         return self.vista.doc

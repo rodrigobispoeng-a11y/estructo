@@ -193,13 +193,38 @@ def _secoes_no_nivel(edificio, pav, nivel: int) -> dict[str, tuple]:
     return {}
 
 
+def _secoes_que_chegam(edificio, pav) -> dict[str, tuple]:
+    """Seções dos pilares que morrem na planta logo abaixo e cujo último lance chega à cota de `pav` (o pilar sustenta
+    a planta de cima: `janelas.elementos.novo_pilar` faz o pilar morrer na penúltima planta, «a de cima é a cobertura
+    que ele sustenta»). Fatia da viga (17/11/2026): a viga da última planta apoiada só nesses pilares não é solta,
+    como na grelha, que acha o pilar pelo lance logo abaixo da cota (`analitico.grelha._Gerador.lances`)."""
+    from estructo.geometria.solidos import contorno_do_pilar
+    from estructo.modelo.elementos import plantas_do_pilar
+    abaixo = [p for p in edificio.pavimentos if p.cota < pav.cota - TOL_CONTATO
+              and abs(p.cota + p.altura * max(1, int(getattr(p, "repeticoes", 1) or 1)) - pav.cota) <= TOL_CONTATO]
+    saida = {}
+    for de_baixo in abaixo:
+        for p in edificio.pilares:
+            plantas = plantas_do_pilar(edificio, p)
+            lance = p.lance(de_baixo.id)
+            if not plantas or plantas[-1].id != de_baixo.id or lance is None:
+                continue
+            try:
+                sec = contorno_do_pilar(p, lance)
+            except (TypeError, ValueError):
+                continue
+            if _secao_valida(tuple(tuple(q) for q in sec)):
+                saida[p.id] = sec
+    return saida
+
+
 def vigas_soltas(edificio, pav) -> list[str]:
     """C-04. Apoio: (1) uma ponta a até b/2 do eixo de outra viga (viga secundária); (2) o eixo, em qualquer
     trecho, passa por um pilar (vale o pilar no meio, com balanço nas duas pontas, revisão M1 de 10/11/2026);
     (3) o eixo cruza ou toca o eixo de outra viga (grelha). Limitação (D-48): o apoio não é seguido até um pilar;
     duas vigas que só se apoiam uma na outra passam. K.9a3: a viga de um nível auxiliar só se apoia em viga do mesmo
     nível e nos pilares que passam pela cota do nível (`_secoes_no_nivel`)."""
-    secoes_do_nivel = {0: list(_secoes(edificio, pav).values())}
+    secoes_do_nivel = {0: list({**_secoes_que_chegam(edificio, pav), **_secoes(edificio, pav)}.values())}
     trechos_de = {v.id: _trechos(v) for v in pav.vigas}
     soltas = []
     for v in pav.vigas:

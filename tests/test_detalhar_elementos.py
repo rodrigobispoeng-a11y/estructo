@@ -28,7 +28,7 @@ def test_primeira_vez_cria_todos_e_segunda_nao_muda_nada(modelo):
     nomes = {d.nome for d in e.documentos}
     assert {"P2 Lances 1 - 6", "B2", "E1", "VA1"} <= nomes     # um de cada aplicação (o pilar em trechos, DET-PILARES)
     assert all(d.verificacao == vf.GERADA and not d.desatualizado for d in e.documentos)
-    assert {dtl.chave(d)[:2] for d in e.documentos} == set().union(*dtl.DETALHES_DO_TIPO.values())
+    assert {dtl.chave(d)[:2] for d in e.documentos} == set().union(*(dtl.DETALHES_DO_TIPO[t] for t in dtl.PADRAO))   # «vigas» pede-se à parte
     r2 = dtl.detalhar(p, e)
     assert r2.diferenca.vazia and len(r2.iguais) == len(r.novos)
     cm.reverter(e, r.diferenca)                                # um desfazer tira tudo

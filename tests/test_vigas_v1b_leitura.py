@@ -31,7 +31,7 @@ def test_biapoiada_da_grelha_na_convencao_da_viga():
     s, r, vid = _viga()
     assert len(lt.barras_da_viga(s, vid)) == 4
     e = lt.esforco_do_solver(s, r, [ELU1, QP1], vid, divisoes=4)
-    assert e.origem == SOLVER and not e.dimensiona and e.problemas(L) == []
+    assert e.origem == SOLVER and e.dimensiona and e.problemas(L) == []
     elu, qp = e.do_tipo(ELU)[0], e.do_tipo(ELS_QP)[0]
     assert elu.x[0] == pytest.approx(0.0) and elu.x[-1] == pytest.approx(L)
     for x, m, v, t in zip(elu.x, elu.m, elu.v, elu.t):

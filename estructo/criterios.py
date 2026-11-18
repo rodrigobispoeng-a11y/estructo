@@ -442,6 +442,12 @@ CATALOGO: tuple[DefinicaoCriterio, ...] = (
                       "Pilares: modelo do detalhamento", "Pilares: detalhamento", "Prumada inteira", 0.0, 0.0,
                       "adimensional", "modelo do escritório (DET-PILARES, 15/11/2026)", _TODOS,
                       ("detalhamento de armaduras",), tipo="escolha", opcoes=("Prumada inteira", "Lance isolado")),
+    # pedido do Eng. Rodrigo (18/11/2026): as linhas dos estribos também dentro da viga (gabarito), em cinza claro; cor
+    # e estilo de linha nos critérios de pranchas (saída da folha)
+    DefinicaoCriterio("vigas_estribos_no_gabarito",
+                      "Vigas: mostrar as linhas dos estribos dentro da viga (gabarito)", "Vigas: detalhamento", False,
+                      0.0, 0.0, "adimensional", "critério de desenho (Eng. Rodrigo, 18/11/2026)", _TODOS,
+                      ("detalhamento de armaduras",), tipo="sim/não"),
     DefinicaoCriterio("pilares_posicao_estribo",
                       "Pilares: estribo rebatido em relação à seção", "Pilares: detalhamento", "Abaixo da seção",
                       0.0, 0.0, "adimensional", "modelo do escritório (DET-PILARES, 15/11/2026)", _TODOS,
@@ -909,6 +915,7 @@ _ELEMENTOS = {
     "pilares_juntar_arranque_pe_direito_max": ("Pilares",),
     **{c: ("Pilares",) for c in ("pilares_modelo_detalhamento", "pilares_posicao_estribo", "pilares_escala_secao",
                                  "pilares_escala_elevacao")},
+    "vigas_estribos_no_gabarito": ("Vigas",),
     "pilares_bitolas_estribos": ("Pilares",),
     "pilares_passo_espacamento_estribos": ("Pilares",),
     **{k: ("Fundações",) for k in ("blocos_espacamento_min_d", "blocos_folga_borda", "blocos_eficiencia_grupo",

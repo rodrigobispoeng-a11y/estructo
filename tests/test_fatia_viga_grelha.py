@@ -222,6 +222,10 @@ def test_diagramas_da_viga_por_combinacao():
     qp = next(n for n, t in d.combinacoes if t == "ELS-QP")
     w = d.grandezas["w"].curva(qp)
     assert w.valor(L / 2) == pytest.approx(W_MEIO, rel=1e-6)
+    # divisão em 12 partes iguais por trecho e 24 nas auxiliares (18/11/2026): um trecho de L entre os eixos
+    assert d.trechos() == [(0.0, pytest.approx(L))]
+    assert d.pontos_divisao(12) == pytest.approx([L * i / 12 for i in range(1, 12)])
+    assert len(d.pontos_divisao(24, internos=False)) == 25
     # reações (18/11/2026): R = V(c⁺) − V(c⁻); ELU1 biapoiada simétrica → 1,4·qL/2 em cada apoio
     for _a, rmx, rmn in d.reacoes(["ELU1"]):
         assert rmx.valor == pytest.approx(1.4 * Q * L / 2, rel=1e-6) and rmn.valor == pytest.approx(rmx.valor)
@@ -263,9 +267,10 @@ def test_tela_diagramas_da_viga(qtbot):
     linhas = p.linhas_ponteiro()
     esperado = dvu._fmt(dvu.na_tela("M", 1.4 * M_MEIO))
     assert linhas[0] == f"x = {dvu._fmt(L / 2)} m" and f"ELU1: Mk = {esperado}" in linhas[1]
-    # opção dos valores intermediários (décimos do vão), além dos extremos
-    jd.valores_intermediarios.setChecked(True)
-    assert p.intermediarios
+    # valores intermediários (1/12 de cada trecho) ligados por padrão; linhas auxiliares (1/24) como opção
+    assert jd.valores_intermediarios.isChecked() and p.intermediarios
+    jd.auxiliares.setChecked(True)
+    assert p.linhas_auxiliares
     p.grab()                                                         # desenha sem erro com os valores ligados
     # vista móvel: o zoom na roda mantém parado o ponto do ponteiro; redimensionar não reenquadra; a opção enquadra
     p.enquadrar()
@@ -313,7 +318,7 @@ def test_diagramas_da_viga_em_dxf(tmp_path):
     proj, ed, ter, v = caso()
     proc = pr.processar_pavimento(proj, ed, ter.id, servico=False)
     d = dg.montar(proc, v.id)
-    arq = ddx.exportar_dxf(d, str(tmp_path / "diag.dxf"), combinacoes=["ELU1"], intermediarios=True, reacoes=True)
+    arq = ddx.exportar_dxf(d, str(tmp_path / "diag.dxf"), combinacoes=["ELU1"], intermediarios=True, reacoes=True, auxiliares=True)
     doc = ezdxf.readfile(arq)
     msp = doc.modelspace()
     textos = [t.dxf.text for t in msp.query("TEXT")]

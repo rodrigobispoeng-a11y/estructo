@@ -21,8 +21,9 @@ ROTULO = {"M": "Mk", "V": "Vk", "N": "Nk", "T": "Tk", "w": "w"}
 SINAL_PARA_BAIXO = {"M": True, "V": False, "N": False, "T": False, "w": True}
 CORES_ACI = (5, 1, 3, 6, 30, 4, 140, 8)         # azul, vermelho, verde, magenta, laranja, ciano, ...
 ALT_TEXTO, ALT_ROTULO = 0.08, 0.14
+DIVISOES, DIVISOES_AUX = 12, 24                  # por trecho: valores intermediários e linhas auxiliares
 MEIA_ALTURA, PASSO = 0.45, 1.40                  # m no desenho
-CAMADAS = {"DIAG-VIGA": 7, "DIAG-EIXO": 8, "DIAG-CURVA": 5, "DIAG-TEXTO": 2, "DIAG-ROTULO": 7}
+CAMADAS = {"DIAG-ORDENADA": 8, "DIAG-AUXILIAR": 8, "DIAG-VIGA": 7, "DIAG-EIXO": 8, "DIAG-CURVA": 5, "DIAG-TEXTO": 2, "DIAG-ROTULO": 7}
 
 
 def unidade(chave: str) -> str:
@@ -42,7 +43,8 @@ def _fmt(v: float, casas: int = 2) -> str:
 
 
 def exportar_dxf(d: dg.DiagramasViga, caminho: str, chaves=dg.ORDEM, combinacoes=None, comb_w: str | None = None,
-                 intermediarios: bool = False, escala_fixa: dict | None = None, reacoes: bool = False) -> str:
+                 intermediarios: bool = True, escala_fixa: dict | None = None, reacoes: bool = False,
+                 auxiliares: bool = False) -> str:
     """Grava o DXF dos diagramas e devolve o caminho. `combinacoes`: as escolhidas (todas sem filtro); `comb_w`: a
     combinação do w (a quase permanente se omitida); `escala_fixa`: {chave: meia altura na unidade de apresentação}."""
     doc = ezdxf.new("R2018", setup=False)
@@ -117,10 +119,10 @@ def exportar_dxf(d: dg.DiagramasViga, caminho: str, chaves=dg.ORDEM, combinacoes
             pts = [(s, y(na_unidade(k, v))) for s, v in zip(c.s, c.valores)]
             msp.add_lwpolyline(pts, dxfattribs={"layer": "DIAG-CURVA", "color": cor})
             if intermediarios:
-                for j in range(1, 10):
-                    s = d.comprimento * j / 10
+                for s in d.pontos_divisao(DIVISOES):          # 1/12 de cada trecho, com a ordenada (como o TQS)
                     v = na_unidade(k, c.valor(s))
                     yy = y(v)
+                    msp.add_line((s, y0), (s, yy), dxfattribs={"layer": "DIAG-ORDENADA", "color": cor})
                     texto(_fmt(v), s, yy + 0.03 if yy >= y0 else yy - 0.03, ALT_TEXTO * 0.8, "DIAG-TEXTO",
                           "BOTTOM_CENTER" if yy >= y0 else "TOP_CENTER", cor)
         mx, mn = d.grandezas[k].extremos([c.combinacao for c in curvas]) if curvas else (None, None)
@@ -133,5 +135,12 @@ def exportar_dxf(d: dg.DiagramasViga, caminho: str, chaves=dg.ORDEM, combinacoes
             yy = y(v)
             texto(_fmt(v), e.s, yy + 0.04 if yy >= y0 else yy - 0.04, ALT_TEXTO,
                   alinhar="BOTTOM_CENTER" if yy >= y0 else "TOP_CENTER")
+    if auxiliares and ks:                        # tracejadas a cada 1/24 de cada trecho, da viga ao último diagrama
+        if "DASHED" not in doc.linetypes:
+            doc.linetypes.add("DASHED", pattern=[0.06, 0.04, -0.02])
+        y_fim = -0.9 - PASSO * len(ks)
+        for s in d.pontos_divisao(DIVISOES_AUX, internos=False):
+            msp.add_line((s, -0.15), (s, y_fim), dxfattribs={"layer": "DIAG-AUXILIAR", "linetype": "DASHED",
+                                                             "lineweight": 9})
     doc.saveas(caminho)
     return caminho

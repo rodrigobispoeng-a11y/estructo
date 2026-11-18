@@ -32,6 +32,7 @@ PALETA = ("#1F3FBF", "#C0392B", "#1E7F78", "#8E44AD", "#D98E04", "#2C3E50", "#16
 COR_W = QColor("#1E7F78")
 SINAL_PARA_BAIXO = {"M": True, "V": False, "N": False, "T": False, "w": True}   # M positivo traciona embaixo; w para baixo
 MARGEM_ESQ, MARGEM_DIR, ALTURA_VIGA = 124, 70, 108
+DIVISOES, DIVISOES_AUX = 12, 24              # por trecho: valores intermediários e linhas auxiliares (18/11/2026)
 PX_POR_M, ALTURA_DIAGRAMA = 170.0, 150.0     # desenho sem enquadramento: escala do vão e altura de cada diagrama
 ROTULO = {"M": "Mk", "V": "Vk", "N": "Nk", "T": "Tk", "w": "w"}
 
@@ -68,7 +69,8 @@ class PainelDiagramas(QWidget):
         self.comb_w = next((n for n, t in dados.combinacoes if t == "ELS-QP"), self.selecionadas[0] if
                            self.selecionadas else "")
         self.envoltoria = False
-        self.intermediarios = False                     # valores nos décimos do vão, além dos extremos
+        self.intermediarios = True                      # valores em 1/12 de cada trecho, além dos extremos (padrão)
+        self.linhas_auxiliares = False                  # tracejadas cinza a cada 1/24 de cada trecho
         self.mostrar_reacoes = False                    # reação de cada apoio (máx / mín das combinações escolhidas)
         self.opacidade = 0.30
         self.escala_fixa: dict[str, float | None] = {k: None for k in dg.ORDEM}
@@ -180,6 +182,8 @@ class PainelDiagramas(QWidget):
         p.translate(self.desloc)
         p.scale(self.zoom, self.zoom)
         self._viga(p)
+        if self.linhas_auxiliares:
+            self._auxiliares(p)
         for chave, r in self.paineis():
             self._diagrama(p, chave, r)
         self._ponteiro(p)
@@ -232,6 +236,15 @@ class PainelDiagramas(QWidget):
         p.setPen(QPen(QColor(CORES.borda_forte), 1, Qt.PenStyle.DashLine))
         p.drawLine(QPointF(0, ALTURA_VIGA - 2), QPointF(self._lw(), ALTURA_VIGA - 2))
 
+    def _auxiliares(self, p: QPainter) -> None:
+        """Linhas verticais tracejadas, cinza e finas, a cada 1/24 de cada trecho, da viga até o último diagrama."""
+        caneta = QPen(QColor("#A7ADB6"), 0.6, Qt.PenStyle.DashLine)
+        caneta.setCosmetic(True)
+        p.setPen(caneta)
+        for sg in self.d.pontos_divisao(DIVISOES_AUX, internos=False):
+            xg = self._x(sg)
+            p.drawLine(QPointF(xg, 40), QPointF(xg, self._lh() - 4))
+
     def texto_reacao(self, apoio_nome: str) -> str:
         """«máx / mín» da reação do apoio entre as combinações escolhidas (um valor só quando coincidem), em tf."""
         u = un.unidade_de_apresentacao("forca")
@@ -277,8 +290,8 @@ class PainelDiagramas(QWidget):
         p.setPen(QPen(QColor("#E6E9EE"), 1))
         topo_g, base_g = self._y(chave, r, -lim if chave != "w" else 0.0), self._y(chave, r, lim)
         topo_g, base_g = min(topo_g, base_g), max(topo_g, base_g)
-        for i in range(11):
-            xg = self._x(self.d.comprimento * i / 10)
+        for sg in self.d.pontos_divisao(DIVISOES, internos=False):
+            xg = self._x(sg)
             p.drawLine(QPointF(xg, topo_g), QPointF(xg, base_g))
         for i in range(0 if chave == "w" else -4, 5):
             yg = self._y(chave, r, lim * i / 4)
@@ -371,19 +384,22 @@ class PainelDiagramas(QWidget):
         p.drawText(caixa, Qt.AlignmentFlag.AlignCenter, texto)
 
     def _intermediarios(self, p: QPainter, chave: str, r: QRectF, curvas) -> None:
-        """Valores nos pontos das divisões do vão (décimos), na cor da combinação, além dos extremos (opção da tela)."""
+        """Ordenadas e valores nos pontos que dividem cada trecho em DIVISOES partes iguais (padrão ligado, 18/11/2026),
+        em letra menor e cor mais clara que os extremos, na cor da combinação."""
+        y0 = self._y(chave, r, 0.0)
+        mx, mn = self.d.grandezas[chave].extremos([c.combinacao for c in curvas]) if curvas else (None, None)
+        nos_extremos = {round(e.s, 6) for e in (mx, mn) if e is not None}   # lá já vai o valor em destaque
         p.setFont(QFont(self.font().family(), 7))
         for c in curvas:
-            cor = COR_W if chave == "w" else self.cor(c.combinacao)
-            for i in range(1, 10):
-                s = self.d.comprimento * i / 10
+            cor = QColor(COR_W if chave == "w" else self.cor(c.combinacao))
+            cor.setAlphaF(0.75)
+            for s in self.d.pontos_divisao(DIVISOES):
                 v = na_tela(chave, c.valor(s))
                 q = QPointF(self._x(s), self._y(chave, r, v))
-                p.setPen(Qt.PenStyle.NoPen)
-                p.setBrush(cor)
-                p.drawEllipse(q, 2, 2)
                 p.setPen(QPen(cor, 1))
-                self._texto_no_ponto(p, r, q, _fmt(v))
+                p.drawLine(QPointF(q.x(), y0), q)                     # ordenada, como no TQS
+                if round(s, 6) not in nos_extremos:
+                    self._texto_no_ponto(p, r, q, _fmt(v))
 
     def _ponteiro(self, p: QPainter) -> None:
         """Linha vertical em todos os diagramas e, no diagrama sob o mouse, o valor de cada combinação em x."""
@@ -639,9 +655,13 @@ class JanelaDiagramasViga(QDialog):
         self.envoltoria = QCheckBox("Envoltória (todas as combinações)")
         self.envoltoria.setObjectName("envoltoria")
         c1.addWidget(self.envoltoria)
-        self.valores_intermediarios = QCheckBox("Valores intermediários (décimos do vão)")
+        self.valores_intermediarios = QCheckBox("Valores intermediários (1/12)")
         self.valores_intermediarios.setObjectName("valoresIntermediarios")
+        self.valores_intermediarios.setChecked(True)
         c1.addWidget(self.valores_intermediarios)
+        self.auxiliares = QCheckBox("Linhas auxiliares (1/24)")
+        self.auxiliares.setObjectName("linhasAuxiliares")
+        c1.addWidget(self.auxiliares)
         self.reacoes = QCheckBox("Reações de apoio (máx / mín)")
         self.reacoes.setObjectName("reacoesApoio")
         c1.addWidget(self.reacoes)
@@ -725,6 +745,7 @@ class JanelaDiagramasViga(QDialog):
         self.envoltoria.toggled.connect(self._combinacoes)
         self.valores_intermediarios.toggled.connect(self._combinacoes)
         self.reacoes.toggled.connect(self._combinacoes)
+        self.auxiliares.toggled.connect(self._combinacoes)
         self.opacidade.valueChanged.connect(self._combinacoes)
         self.comb_w.currentIndexChanged.connect(self._combinacoes)
         self.auto.toggled.connect(self._escala)
@@ -749,6 +770,7 @@ class JanelaDiagramasViga(QDialog):
         self.painel.envoltoria = self.envoltoria.isChecked()
         self.painel.intermediarios = self.valores_intermediarios.isChecked()
         self.painel.mostrar_reacoes = self.reacoes.isChecked()
+        self.painel.linhas_auxiliares = self.auxiliares.isChecked()
         self.painel.opacidade = self.opacidade.value() / 100.0
         self.painel.comb_w = self.comb_w.currentData() or ""
         self.painel.update()
@@ -891,7 +913,7 @@ class JanelaDiagramasViga(QDialog):
         p = self.painel
         return ddx.exportar_dxf(self.d, caminho, chaves=p.visiveis, combinacoes=p.selecionadas, comb_w=p.comb_w,
                                 intermediarios=p.intermediarios, escala_fixa=dict(p.escala_fixa),
-                                reacoes=p.mostrar_reacoes)
+                                reacoes=p.mostrar_reacoes, auxiliares=p.linhas_auxiliares)
 
     def exportar_imagem(self, caminho: str | None = None) -> str | None:
         if caminho is None:

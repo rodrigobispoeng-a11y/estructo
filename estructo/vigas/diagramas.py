@@ -127,6 +127,22 @@ class DiagramasViga:
     def tipo_da(self, combinacao: str) -> str:
         return next((t for n, t in self.combinacoes if n == combinacao), "")
 
+    def trechos(self) -> list[tuple[float, float]]:
+        """Trechos da viga (s0, s1): entre eixos de apoios consecutivos e os balanços antes do primeiro e depois do
+        último apoio, quando existem."""
+        cs = sorted(min(max(a.centro, 0.0), self.comprimento) for a in self.apoios)
+        marcos = sorted({0.0, self.comprimento, *cs})
+        return [(a, b) for a, b in zip(marcos, marcos[1:]) if b - a > 1e-6]
+
+    def pontos_divisao(self, n: int = 12, internos: bool = True) -> list[float]:
+        """Os pontos que dividem cada trecho em n partes iguais (pedido de 18/11/2026: 12 por trecho; 24 nas linhas
+        auxiliares). `internos`: sem as pontas dos trechos."""
+        pts = []
+        for a, b in self.trechos():
+            ini, fim = (1, n) if internos else (0, n + 1)
+            pts += [a + (b - a) * i / n for i in range(ini, fim)]
+        return sorted(set(round(p, 9) for p in pts))
+
     def reacoes(self, combinacoes=None, eps: float = 1e-6) -> list[tuple[Apoio, Extremo | None, Extremo | None]]:
         """Reação vertical de cada apoio (para cima positiva), máxima e mínima entre as combinações pedidas.
         Equilíbrio de um trecho infinitesimal da viga sobre o apoio: R = V(c⁺) − V(c⁻), com V = 0 fora da viga."""

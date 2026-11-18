@@ -200,9 +200,10 @@ def largura_estribo(b_ext: float, ramos: int, phi: float) -> float:
 def largura_estribo_interno(b_ext: float, ramos: int, phi: float) -> float:
     """Largura externa (cm) de cada estribo interno do conjunto de 6 ramos (D-406, revisão de 18/11/2026): ramos
     igualmente espaçados na largura; o interno vai de um ramo ao de 2 casas adiante, 2/(n − 1) da distância entre os
-    eixos dos ramos extremos, mais φt. Em cm inteiros para cima."""
+    eixos dos ramos extremos, mais φt. Em cm inteiros PARA BAIXO (decisão do Eng. Rodrigo, 18/11/2026, D-413: o
+    exemplo do escritório dá 46,9 e usa 46)."""
     t = phi / 10.0
-    return math.ceil((b_ext - t) * 2 / (ramos - 1) + t - 1e-6)
+    return math.floor((b_ext - t) * 2 / (ramos - 1) + t + 1e-6)
 
 
 def gancho_estribo(phi: float) -> float:

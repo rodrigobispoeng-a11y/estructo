@@ -15,7 +15,8 @@ Oráculo (cálculo à mão):
   51 do V131 80/40 da 028).
 - 6 ramos (revisão de 18/11/2026, exemplo do escritório «69 N5 C=302 / 2x69 N6 C=162»): 1 externo com a largura
   toda, bw − 2c = 75, e 2 internos iguais (ramos 2–4 e 3–5), cada um com 2 casas entre ramos:
-  ⌈74,5·2/5 + 0,5⌉ = ⌈30,3⌉ = 31; por posição 1 externo + 2 internos.
+  ⌊74,5·2/5 + 0,5⌋ = ⌊30,3⌋ = 30 (para baixo, decisão do Eng. Rodrigo em 18/11/2026: o exemplo dá
+  ⌊115,2·2/5 + 0,8⌋ = ⌊46,9⌋ = 46); por posição 1 externo + 2 internos.
 """
 import pytest
 
@@ -60,7 +61,7 @@ def test_estribos_entrelacados_e_tabela():
     _res, arm = _caso(120.0)
     ext, inn = arm.estribos
     assert (ext.papel, ext.ramos, ext.por_posicao, ext.b) == ("externo", 6, 1, 75) and ext.qtd == ext.posicoes
-    assert (inn.papel, inn.ramos, inn.por_posicao, inn.b) == ("interno", 6, 2, 31) and inn.qtd == 2 * ext.posicoes
+    assert (inn.papel, inn.ramos, inn.por_posicao, inn.b) == ("interno", 6, 2, 30) and inn.qtd == 2 * ext.posicoes
     assert arm.marca(ext) != arm.marca(inn)
 
 

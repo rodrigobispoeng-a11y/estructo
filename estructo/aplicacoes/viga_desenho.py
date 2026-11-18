@@ -132,6 +132,13 @@ class _Viga:
         for x in (ini, fim):
             if not any(self.X(ap.s0) - 1e-6 <= x <= self.X(ap.s1) + 1e-6 for ap in apoios):
                 d.linha(N_TEXTOS, (x, 0.0), (x, H))
+        # projeção de cada viga que se apoia nesta (linha contínua, topos alinhados) com o nome no canto inferior
+        # direito (pedido do Eng. Rodrigo, 18/11/2026; exemplo VP2008 do escritório)
+        for cg in getattr(self.arm, "apoiadas", []):
+            a, b = self.X(cg.s - cg.bw / 2), self.X(cg.s + cg.bw / 2)
+            yb = max(H - cg.h * 100 / E, 0.0)
+            d.poli(N_TEXTOS, [(a, H), (a, yb), (b, yb), (b, H)])
+            d.texto(N_TEXTOS, cg.nome, (b + 0.06, yb + 0.06), T_APOIO)
 
     def _quebra(self, a: float, b: float, y: float) -> None:
         """Quebra do pilar (028: «_CORPIL» no pé do trecho desenhado)."""
@@ -353,10 +360,12 @@ class _Viga:
         for g in sorted(getattr(self.arm, "grampos", []), key=lambda g: g.s0):
             xm = self.X((g.s0 + g.s1) / 2)
             w2, alt = g.largura / E / 2, g.perna / E
-            y_cima = y_lim - CHAMADA_INF - 0.45                 # pontas das pernas
+            y_cima = y_lim - CHAMADA_INF - 0.45 - (0.3 if g.gancho else 0.0)   # pontas das pernas (e o valor da dobra)
             y_baixo = y_cima - alt                              # fundo do U
             xa, xb = xm - w2, xm + w2
-            pts = [(xa, y_cima), (xa, y_baixo), (xb, y_baixo), (xb, y_cima)]
+            gc = g.gancho / E                                   # dobra a 90° na ponta de cada perna, para fora
+            pts = ([(xa - gc, y_cima)] if gc else []) + [(xa, y_cima), (xa, y_baixo), (xb, y_baixo), (xb, y_cima)] \
+                + ([(xb + gc, y_cima)] if gc else [])
             n = self.arm.marca(g)
             d.ferro(Ferro(pontos=pts, bitola=g.phi, aco=self.arm.aco, marca=n, quantidade=g.qtd, tipo="reto",
                           comprimento_cm=g.comprimento, esquematico=True))
@@ -367,12 +376,17 @@ class _Viga:
                 d.texto(N_TEXTOS_ARMACAO, perna, (xt, ym - wp / 2), T, 90.0)
             fundo = _cm(g.largura)
             d.texto(N_TEXTOS_ARMACAO, fundo, (xm - pd.largura(fundo) / 2, y_baixo + RETO_TEXTO))
+            if gc:                                              # valor da dobra acima dela
+                gt = _cm(g.gancho)
+                for xg in (xa - gc / 2, xb + gc / 2):
+                    d.texto(N_TEXTOS_ARMACAO, gt, (xg - pd.largura(gt) / 2, y_cima + RETO_TEXTO))
             q = [str(g.qtd), f"N{n}", f"ø {texto_bitola(g.phi)}", f"C={g.comprimento}"]
             w = pd.comprimento_linha(q)
             d.palavras(N_TEXTOS_ARMACAO, q, (xm - w / 2, y_baixo - CHAMADA_INF))
             self.ocupado.append((xm - w / 2 - 0.05, xm + w / 2 + 0.05, y_baixo - CHAMADA_INF - 0.03, y_baixo - 0.08,
                                  "cham"))
-            self.ocupado.append((xa - 0.1 - T, xb + 0.1 + T, y_baixo - 0.05, y_cima + 0.05, "grampo"))
+            self.ocupado.append((xa - gc - 0.1 - T, xb + gc + 0.1 + T, y_baixo - 0.05, y_cima + RETO_TEXTO + T,
+                                 "grampo"))
             self.y_dobradas.append(y_baixo - CHAMADA_INF)
             y_lim = y_baixo - CHAMADA_INF - 0.4
 

@@ -8,4 +8,5 @@
 - Testes: grampos pelo cálculo à mão (Rd/68,30 kN por grampo, geometria); os testes antigos das dobradas e dos estribos
   de suspensão passam a pedir essas opções explicitamente (oráculos inalterados).
 - V2 do caso: 2 N5 ø 10 C=164 (73 + 18 + 73). Captura em estructo/fatia-viga-continua/suspensao-grampo/.
-- Pendências: D-405 (ancoragem das pernas, largura do fundo, faixa na elevação).
+- Depois (15h UTC): projeção da viga apoiada na elevação com o nome, dobra de 90° nas pontas do U (C = 188); K66 = 1 do TQS anotado na D-405.
+- Pendências: D-405 (sentido da dobra, largura do fundo, faixa na elevação).

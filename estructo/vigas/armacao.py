@@ -271,6 +271,7 @@ class GrampoViga:
     largura: int                      # cm, fundo do U
     perna: int                        # cm, cada perna
     suspensao: str                    # nome da viga suspensa
+    gancho: int = 0                   # cm, dobra a 90° na ponta de cada perna (0 = sem)
 
     @property
     def s(self) -> float:
@@ -279,10 +280,10 @@ class GrampoViga:
 
     @property
     def comprimento(self) -> int:
-        return 2 * self.perna + self.largura
+        return 2 * (self.perna + self.gancho) + self.largura
 
     def forma(self) -> tuple:
-        return (GRAMPO, self.phi, self.comprimento, self.largura, self.perna)
+        return (GRAMPO, self.phi, self.comprimento, self.largura, self.perna, self.gancho)
 
 
 @dataclass(frozen=True)
@@ -348,6 +349,7 @@ class ArmacaoViga:
     marcas: dict[int, int] = field(default_factory=dict)          # id(peça) → N
     dobradas: list[DobradaViga] = field(default_factory=list)     # V.6c3a: barras dobradas de suspensão
     dobradas_cortante: list[DobradaCortante] = field(default_factory=list)     # V.6c3c
+    apoiadas: list = field(default_factory=list)                  # CargaIndireta suspensas (projeção no desenho)
     grampos: list[GrampoViga] = field(default_factory=list)       # D-405: grampos de suspensão
 
     def numerar(self) -> None:
@@ -1043,8 +1045,9 @@ def suspender(arm: ArmacaoViga, res: ResultadoViga, cargas: list[CargaIndireta],
         meia = ent.h / 2.0
         s0, s1 = max(cg.s - meia, vao.s0, ini), min(cg.s + meia, vao.s1, fim)
         zona = (s1 - s0) * CM                                           # cm
+        arm.apoiadas.append(cg)                                         # projeção da apoiada no desenho
         if par.suspensao_grampo:
-            g = _grampos(arm, base, cg, par, fyd, s0, s1)
+            g = _grampos(arm, base, cg, par, fyd, s0, s1, res.parametros.fyk)
             novos.append(g)
             if 1.0 / (1.0 / base.s + g.qtd / zona) < S_MIN_PRATICO:
                 arm.avisos.append(f"Suspensão de {cg.nome}: com os estribos da cortante, os grampos ficam a menos de "
@@ -1075,16 +1078,17 @@ def suspender(arm: ArmacaoViga, res: ResultadoViga, cargas: list[CargaIndireta],
 
 
 def _grampos(arm: ArmacaoViga, base: EstriboViga, cg: CargaIndireta, par: ParametrosArmacao, fyd: float,
-             s0: float, s1: float) -> GrampoViga:
+             s0: float, s1: float, fyk: float = 500.0) -> GrampoViga:
     """Grampos em U de suspensão de `cg` (D-405): As,susp = Rd/fywd (17.4.2.2), 2 pernas por grampo. Fundo por dentro
     do estribo (largura externa do estribo − 2φt) e pernas até a face de cima do estribo (altura externa − φt), em cm
-    inteiros para baixo, para caber."""
+    inteiros para baixo, para caber. Dobra a 90° na ponta de cada perna (pedido do Eng. Rodrigo, 18/11/2026) com a
+    perna mínima do gancho, 8φ + D/2 + φ (9.4.2.3, `perna_minima`)."""
     phi = par.phi_grampo
     as_susp = cg.rd / fyd                                               # cm²
     n = math.ceil(as_susp / (2.0 * pm.area_barra(phi)) - 1e-9)
     phi_t = base.phi / 10.0                                             # cm
     g = GrampoViga(n, phi, s0, s1, math.floor(base.b - 2.0 * phi_t + 1e-6), math.floor(base.h - phi_t + 1e-6),
-                   cg.nome)
+                   cg.nome, perna_minima(phi, fyk))
     arm.grampos.append(g)
     arm.comprimentos.append((f"{n} Ø{_b(phi)} grampos de suspensão de {cg.nome}", f"s = {_n(s0, 3)} a {_n(s1, 3)} m",
                              f"As,susp = Rd/fywd = {_n(cg.rd, 1)}/{_n(fyd)} = {_n(as_susp)} cm²; "

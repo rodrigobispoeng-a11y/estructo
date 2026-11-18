@@ -11,7 +11,8 @@ Oráculos independentes:
   2,0106 cm²; uma barra suspende pelos dois trechos 2·2,0106·sen 45°·30,43 = 86,53 kN.
 - Grampos em U (padrão, D-405, cálculo à mão): fywd = 500/1,15 = 434,8 MPa = 43,48 kN/cm²; A1(φ10) = π·1,0²/4 =
   0,7854 cm²; um grampo suspende pelas duas pernas 2·0,7854·43,48 = 68,30 kN; n = ⌈Rd/68,30⌉. Fundo = bw − 2c − 2φt
-  e perna = h − 2c − φt (por dentro do estribo), em cm inteiros para baixo; C = 2·perna + fundo.
+  e perna = h − 2c − φt (por dentro do estribo), em cm inteiros para baixo; dobra de 90° em cada ponta com 8φ + D/2 + φ
+  (9.4.2.3); C = 2·(perna + dobra) + fundo.
 - Estribos (D-293, à mão; zona h da viga que recebe, h/2 = 0,40 m de cada lado, decisão de 18/11/2026): fywd = 435 MPa = 43,48 kN/cm² (CA-50, 17.4.2.2); As,susp = Rd/fywd; n = ⌈As,susp /
   (2·A1(φ5))⌉, A1(φ5) = π·0,5²/4 = 0,19635 cm².
 """
@@ -56,7 +57,9 @@ def test_suspensao_em_grampos_pelo_calculo_a_mao():
     c, phi_t = vp.dimensionamento.parametros.cobrimento * 100, vp.dimensionamento.parametros.phi_estribo / 10
     assert g.largura == math.floor(25 - 2 * c - 2 * phi_t + 1e-6)
     assert g.perna == math.floor(80 - 2 * c - phi_t + 1e-6)
-    assert g.comprimento == 2 * g.perna + g.largura
+    # dobra a 90° na ponta de cada perna: 8φ + D/2 + φ = (8 + 2,5 + 1)·1,0 = 11,5 → 12 cm (9.4.2.3, CA-50, D = 5φ)
+    assert g.gancho == 12
+    assert g.comprimento == 2 * (g.perna + g.gancho) + g.largura
     assert arm.dobradas == [] and not [e for e in arm.estribos if e.suspensao]   # os grampos levam tudo
     assert any(p.marca == arm.marca(g) and p.quantidade == g.qtd and p.comprimento_cm == g.comprimento
                for p in arm.posicoes())                            # vai à tabela
@@ -101,6 +104,8 @@ def test_detalhe_da_v2_com_a_suspensao():
     textos = [o.anotacao.texto for o in doc.objetos if o.anotacao is not None and o.anotacao.tipo == "Texto"]
     (g,) = vp.armacao.grampos
     assert f"C={g.comprimento}" in textos and textos.count(str(g.perna)) >= 2 and str(g.largura) in textos
+    assert textos.count(str(g.gancho)) >= 2
+    assert "V1" in textos                                          # nome da projeção da viga apoiada
     # estribos de suspensão: faixa em H + Y_ESTRIBOS + DY_SUSPENSAO
     arm = am.armar_viga(vp.dimensionamento)
     (cg,) = pr.cargas_indiretas(proc)[v2.id]

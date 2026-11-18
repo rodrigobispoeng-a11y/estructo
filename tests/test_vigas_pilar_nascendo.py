@@ -100,3 +100,15 @@ def test_pilar_da_largura_da_viga_interrompe_a_face_de_cima():
                 and len(o.primitiva.pontos) == 2 and all(abs(p[1] - 0.50) < 1e-6 for p in o.primitiva.pontos)]
         passa = any(min(p[0] for p in pts) < 2.0 < max(p[0] for p in pts) for pts in topo)
         assert passa is not interrompe
+
+
+def test_nota_dos_arranques_abaixo_do_detalhe():
+    """D-410 (resposta do Eng. Rodrigo, 18/11/2026): a nota de prever os arranques, abaixo de todo o detalhe."""
+    from estructo.aplicacoes import viga_desenho as vd
+    from estructo.desenho import saida_folha as sf
+    proj, ed, ter, v = _com_pilar()
+    vp = pr.processar_pavimento(proj, ed, ter.id, servico=False).vigas[v.id]
+    msp = sf.dxf_da_vista(vd.documento(vp.dimensionamento, vp.armacao)).modelspace()
+    (nota,) = [e for e in msp.query("TEXT") if e.dxf.text.startswith("Nota:")]
+    assert "arranques" in nota.dxf.text
+    assert all(nota.dxf.insert.y < e.dxf.insert.y for e in msp.query("TEXT") if e is not nota)

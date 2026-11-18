@@ -314,6 +314,9 @@ class TrechoCortante:
     estribos: tc.Estribos
     dobradas: ct.BarrasDobradas | None = None          # V.6c3c: planos de barras dobradas (com estribos reduzidos)
     planos: tuple["PlanosDobradas", ...] = ()
+    # mudança de seção no meio do vão (exemplo V40 do escritório, 18/11/2026): ((s0, s1, bw, h, estribos), ...) de
+    # cada trecho, dimensionado com a seção dele e a cortante do vão; vazio = os estribos do vão valem no vão todo
+    subtrechos: tuple = ()
 
 
 @dataclass(frozen=True)
@@ -535,7 +538,20 @@ def dimensionar_viga(entrada: VigaEntrada, esforco: EsforcoViga, par: Parametros
             avisos += [f"Vão {v.indice}: {a}" for a in av]
         est = _estribos(cort_est, tor, par, v.indice, avisos)
         a_l[v.indice] = cort.a_l / CM
-        cortes.append(TrechoCortante(v.indice, vsd, tsd, cort.a_l / CM, cort, tor, est, dob, planos))
+        subs = []
+        trechos = entrada.subtrechos(v)
+        if len(trechos) > 1 and not par.dobradas:
+            # cada trecho com a seção dele e a cortante do vão (a favor da segurança); o VRd2 e a flexão do vão
+            # continuam pela menor seção (D-411)
+            for s0, s1, bs, hs in trechos:
+                cs = ct.dimensionar(bs * CM, (hs - dl) * CM, conc, vsd, par.modelo, par.theta, par.alpha, par.fywk,
+                                    crit)
+                ts = None
+                if tsd > TOL:
+                    ts = tc.dimensionar(bs * CM, hs * CM, conc, tsd * CM, cs.theta, par.c1 * CM, cortante=cs,
+                                        fywk=par.fywk, crit=crit)
+                subs.append((s0, s1, bs, hs, _estribos(cs, ts, par, v.indice, avisos)))
+        cortes.append(TrechoCortante(v.indice, vsd, tsd, cort.a_l / CM, cort, tor, est, dob, planos, tuple(subs)))
         avisos += [f"Vão {v.indice}: {a}" for a in cort.avisos]
 
     dec = envoltoria_decalada(env, entrada, a_l)

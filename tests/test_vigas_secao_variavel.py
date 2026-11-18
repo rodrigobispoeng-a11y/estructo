@@ -17,10 +17,13 @@ Oráculo à mão:
 """
 from __future__ import annotations
 
+import math
+
 import pytest
 
 from estructo.modelo import Edificio, Pavimento, Projeto
 from estructo.modelo import elementos as el
+from estructo.vigas import armacao as am
 from estructo.vigas import entrada as en
 from estructo.vigas import processamento as pr
 
@@ -93,9 +96,12 @@ def test_desenho_com_as_duas_secoes_e_dois_cortes(processada):
     _proc, vp = processada
     dxf = sf.dxf_da_vista(vd.documento(vp.dimensionamento, vp.armacao))
     textos = {e.dxf.text for e in dxf.modelspace().query("TEXT")}
-    assert "20/50 - 15/40" in textos
+    # exemplo V40 do escritório (18/11/2026): só o nome no título e a seção sobre cada trecho (a lista ao lado do título
+    # e a seção sobre o símbolo do corte, da rodada anterior, saíram por esse critério do Eng. Rodrigo)
+    assert "20/50 - 15/40" not in textos
     assert {"Corte A", "Corte B"} <= textos
-    assert {"20/50", "15/40"} <= textos                 # a seção sobre o símbolo de cada corte (18/11/2026)
+    secoes = sorted(e.dxf.text for e in dxf.modelspace().query("TEXT") if e.dxf.text in ("20/50", "15/40"))
+    assert secoes == ["15/40", "20/50"]                 # uma por trecho (os dois vãos)
 
 
 def test_mudanca_no_meio_do_vao_usa_a_menor_secao():
@@ -116,3 +122,76 @@ def test_trecho_da_esquerda_alterado_muda_na_face_esquerda():
     proj, ed, ter, v = _caso(secoes=({"trecho": 0, "b": 0.15, "h": 0.40},))
     ent = pr.en.entrada_da_viga(ed, ter.id, v.id)
     assert [s for s, _b, _h in ent.secoes] == [pytest.approx(0.0), pytest.approx(4.90)]
+
+
+# ------------------------------------------------------------------ largura variável no meio do vão (exemplo V40)
+def _v40():
+    """V1 20/50 de (0; 0) a (9; 0) sobre P1, P2 (x = 5) e P3 (x = 9), vértices em 5 e 7; o trecho 2 (5 → 7) alargado
+    para 30/50 (exemplo V40 do escritório, 18/11/2026: a largura muda no meio do vão 2, em x = 7)."""
+    ed = Edificio("V40", "Residencial", pavimentos=[Pavimento("Fundação", 0.0, 3.0, "Fundação"),
+                                                     Pavimento("Térreo", 3.0, 3.0, "Tipo")])
+    proj = Projeto(edificios=[ed])
+    fund, ter = ed.pavimentos
+    for i, x in enumerate((0.0, 5.0, 9.0), start=1):
+        _pilar(ed, f"P{i}", x, 0.0, fund, fund)
+    v = el.Viga("V1", b=0.20, h=0.50, pontos=[(0.0, 0.0), (5.0, 0.0), (7.0, 0.0), (9.0, 0.0)],
+                sem_peso_proprio=True, secoes_trecho=[{"trecho": 1, "b": 0.30, "h": 0.50}])
+    v.cargas.append(el.CargaAplicada(valor=20.0, descricao="parede"))
+    ter.vigas.append(v)
+    vp = pr.processar_pavimento(proj, ed, ter.id, servico=False).vigas[v.id]
+    assert vp.ok, vp.erro
+    return vp
+
+
+@pytest.fixture(scope="module")
+def v40():
+    return _v40()
+
+
+def test_estribos_por_trecho_com_a_largura_de_cada_um(v40):
+    """À mão (c = 3 cm): trecho largo 5,10 → 7,00 com estribo (30 − 6) × (50 − 6) = 24 × 44; o resto do vão 2,
+    7,00 → 8,90, com 14 × 44; a mudança na face direita do P2 (5,10) e no meio do vão (7,00)."""
+    assert [s for s, _b, _h in v40.entrada.secoes] == [pytest.approx(0.0), pytest.approx(5.10), pytest.approx(7.0)]
+    do_vao2 = sorted((e for e in v40.armacao.estribos if e.vao == 2 and not e.suspensao), key=lambda e: e.s0)
+    assert [(e.b, e.h) for e in do_vao2] == [(24.0, 44.0), (14.0, 44.0)]
+    assert do_vao2[0].s0 == pytest.approx(5.10) and do_vao2[0].s1 == pytest.approx(7.0)
+    assert do_vao2[1].s0 == pytest.approx(7.0)
+
+
+def test_estribo_do_trecho_largo_respeita_a_taxa_minima_dele(v40):
+    """17.4.1.1.1: Asw/s ≥ ρw,mín·bw com o bw do trecho (30 cm), não o do vão (20 cm)."""
+    from estructo.vigas import cortante as ct
+    from estructo.vigas import flexao as fx
+    largo = next(e for e in v40.armacao.estribos if e.vao == 2 and e.b == 24.0)
+    par = v40.dimensionamento.parametros
+    rho = ct.taxa_minima(fx.concreto(par.fck, par.crit), par.fywk)
+    asw_s = largo.ramos * math.pi * (largo.phi / 10) ** 2 / 4 / largo.s          # cm²/cm
+    assert asw_s >= rho * 30.0 - 1e-9
+
+
+def test_barra_do_canto_sem_continuidade_so_no_trecho_largo(v40):
+    """Pedido do Eng. Rodrigo (18/11/2026, N3 do V40): uma barra em cima e uma embaixo no canto da face sem continuidade,
+    de face a face do trecho largo (5,10 + c a 7,00 − c), com gancho nas duas pontas."""
+    canto = [b for b in v40.armacao.barras if b.papel == am.CANTO]
+    assert sorted(b.face for b in canto) == [am.INFERIOR, am.SUPERIOR]
+    for b in canto:
+        assert b.qtd == 1
+        assert b.s0 == pytest.approx(5.10 + 0.03) and b.s1 == pytest.approx(7.0 - 0.03)
+        assert b.gancho_e > 0 and b.gancho_e == b.gancho_d <= 50 - 2 * 3
+
+
+def test_um_corte_por_secao_e_a_secao_sobre_cada_trecho(v40):
+    from estructo.aplicacoes import viga_desenho as vd
+    from estructo.desenho import saida_folha as sf
+    cortes = am.cortes(v40.armacao, v40.dimensionamento)
+    largo = [c for c in cortes if abs(c.bw - 30.0) < 1e-6]
+    assert largo and all(5.10 <= c.s <= 7.0 for c in largo)
+    # no corte do trecho largo a barra do canto está num canto da 1ª camada de cima
+    c = largo[0]
+    marca = next(v40.armacao.marca(b) for b in v40.armacao.barras if b.papel == am.CANTO and b.face == am.SUPERIOR)
+    topo = [p for p in c.barras if p.marca == marca]
+    assert topo and max(p.x for p in c.barras if p.y > c.h / 2) == pytest.approx(topo[0].x)
+    dxf = sf.dxf_da_vista(vd.documento(v40.dimensionamento, v40.armacao))
+    textos = [e.dxf.text for e in dxf.modelspace().query("TEXT")]
+    assert sorted(t for t in textos if t in ("20/50", "30/50")) == ["20/50", "20/50", "30/50"]
+    assert {"Corte A", "Corte B"} <= set(textos)

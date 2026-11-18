@@ -222,6 +222,9 @@ def test_diagramas_da_viga_por_combinacao():
     qp = next(n for n, t in d.combinacoes if t == "ELS-QP")
     w = d.grandezas["w"].curva(qp)
     assert w.valor(L / 2) == pytest.approx(W_MEIO, rel=1e-6)
+    # reações (18/11/2026): R = V(c⁺) − V(c⁻); ELU1 biapoiada simétrica → 1,4·qL/2 em cada apoio
+    for _a, rmx, rmn in d.reacoes(["ELU1"]):
+        assert rmx.valor == pytest.approx(1.4 * Q * L / 2, rel=1e-6) and rmn.valor == pytest.approx(rmx.valor)
     s, vmaxs, vmins = d.grandezas["M"].envoltoria()
     todos_max, todos_min = d.grandezas["M"].extremos()
     assert len(s) == len(vmaxs) == len(vmins)
@@ -280,6 +283,10 @@ def test_tela_diagramas_da_viga(qtbot):
     p.grab()
     assert p.zoom == 1.0 and p.base == (900.0, 600.0)
     jd.enquadrar_sempre.setChecked(False)
+    # reação de apoio na tela (opção): «máx / mín» entre as combinações escolhidas
+    jd.reacoes.setChecked(True)
+    assert p.mostrar_reacoes and p.texto_reacao("P1")
+    p.grab()
     # escala fixa e volta à automática
     auto = p.limite("M")
     jd.definir_escala_fixa("M", 10.0)
@@ -306,7 +313,7 @@ def test_diagramas_da_viga_em_dxf(tmp_path):
     proj, ed, ter, v = caso()
     proc = pr.processar_pavimento(proj, ed, ter.id, servico=False)
     d = dg.montar(proc, v.id)
-    arq = ddx.exportar_dxf(d, str(tmp_path / "diag.dxf"), combinacoes=["ELU1"], intermediarios=True)
+    arq = ddx.exportar_dxf(d, str(tmp_path / "diag.dxf"), combinacoes=["ELU1"], intermediarios=True, reacoes=True)
     doc = ezdxf.readfile(arq)
     msp = doc.modelspace()
     textos = [t.dxf.text for t in msp.query("TEXT")]
@@ -315,6 +322,8 @@ def test_diagramas_da_viga_em_dxf(tmp_path):
     assert all(t.dxf.style == "Romans" for t in msp.query("TEXT"))
     mmax = un.de_interna(1.4 * M_MEIO, "momento", un.unidade_de_apresentacao("momento"))
     assert ddx._fmt(mmax) in textos and not any("máx" in t for t in textos)
+    rf = un.de_interna(1.4 * Q * L / 2, "forca", un.unidade_de_apresentacao("forca"))
+    assert textos.count(f"{ddx._fmt(rf)}{un.unidade_de_apresentacao('forca')}") == 2      # reação nos dois apoios
     y0_m = -0.9 - ddx.PASSO * 0.5
     polis = [pl for pl in msp.query("LWPOLYLINE") if pl.dxf.layer == "DIAG-CURVA"]
     meio = [(x, y) for pl in polis for x, y, *_ in pl.get_points() if abs(x - L / 2) < 1e-6]

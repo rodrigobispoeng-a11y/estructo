@@ -31,7 +31,7 @@ from estructo_ui.tema import CORES
 PALETA = ("#1F3FBF", "#C0392B", "#1E7F78", "#8E44AD", "#D98E04", "#2C3E50", "#16A085", "#7F8C8D")
 COR_W = QColor("#1E7F78")
 SINAL_PARA_BAIXO = {"M": True, "V": False, "N": False, "T": False, "w": True}   # M positivo traciona embaixo; w para baixo
-MARGEM_ESQ, MARGEM_DIR, ALTURA_VIGA = 124, 70, 92
+MARGEM_ESQ, MARGEM_DIR, ALTURA_VIGA = 124, 70, 108
 PX_POR_M, ALTURA_DIAGRAMA = 170.0, 150.0     # desenho sem enquadramento: escala do vão e altura de cada diagrama
 ROTULO = {"M": "Mk", "V": "Vk", "N": "Nk", "T": "Tk", "w": "w"}
 
@@ -69,6 +69,7 @@ class PainelDiagramas(QWidget):
                            self.selecionadas else "")
         self.envoltoria = False
         self.intermediarios = False                     # valores nos décimos do vão, além dos extremos
+        self.mostrar_reacoes = False                    # reação de cada apoio (máx / mín das combinações escolhidas)
         self.opacidade = 0.30
         self.escala_fixa: dict[str, float | None] = {k: None for k in dg.ORDEM}
         self.mouse: QPointF | None = None             # posição do mouse no desenho (coordenadas lógicas)
@@ -226,8 +227,34 @@ class PainelDiagramas(QWidget):
             p.setBrush(Qt.BrushStyle.NoBrush)
             p.drawPolygon(QPolygonF([QPointF(xc, y + 1), QPointF(xc - 7, y + 13), QPointF(xc + 7, y + 13)]))
             p.drawText(QRectF(xc - 30, y - 24, 60, 18), Qt.AlignmentFlag.AlignCenter, a.nome)
+        if self.mostrar_reacoes:
+            self._reacoes(p, y)
         p.setPen(QPen(QColor(CORES.borda_forte), 1, Qt.PenStyle.DashLine))
         p.drawLine(QPointF(0, ALTURA_VIGA - 2), QPointF(self._lw(), ALTURA_VIGA - 2))
+
+    def texto_reacao(self, apoio_nome: str) -> str:
+        """«máx / mín» da reação do apoio entre as combinações escolhidas (um valor só quando coincidem), em tf."""
+        u = un.unidade_de_apresentacao("forca")
+        for a, mx, mn in self.d.reacoes(self.selecionadas):
+            if a.nome == apoio_nome and mx is not None:
+                vmx, vmn = (un.de_interna(e.valor, "forca", u) for e in (mx, mn))
+                return f"{_fmt(vmx)}{u}" if abs(vmx - vmn) < 0.005 else f"{_fmt(vmx)}{u} / {_fmt(vmn)}{u}"
+        return ""
+
+    def _reacoes(self, p: QPainter, y: float) -> None:
+        """Seta para cima sob o apoio e a reação (máx / mín) à esquerda, como no TQS (pedido de 18/11/2026)."""
+        verde = QColor("#1E8E3E")
+        p.setFont(QFont(self.font().family(), 10))
+        for a in self.d.apoios:
+            xc = self._x(a.centro)
+            p.setPen(QPen(verde, 1.2))
+            p.drawLine(QPointF(xc, y + 34), QPointF(xc, y + 16))
+            p.drawLine(QPointF(xc, y + 16), QPointF(xc - 3, y + 22))
+            p.drawLine(QPointF(xc, y + 16), QPointF(xc + 3, y + 22))
+            t = self.texto_reacao(a.nome)
+            larg = p.fontMetrics().horizontalAdvance(t)
+            xt = xc - 6 - larg if xc - 6 - larg > 2 else xc + 6
+            p.drawText(QPointF(xt, y + 33), t)
 
     def _diagrama(self, p: QPainter, chave: str, r: QRectF) -> None:
         g = self.d.grandezas[chave]
@@ -320,12 +347,7 @@ class PainelDiagramas(QWidget):
             p.drawLine(QPointF(xl, yy), QPointF(xl + 14, yy))
             p.setPen(QPen(QColor(CORES.texto), 1))
             p.drawText(QPointF(xl + 17, yy + 4), c.combinacao.split(" (")[0])
-        # eixo x
-        p.setPen(QPen(QColor(CORES.texto_secundario), 1))
-        for i in range(11):
-            s = self.d.comprimento * i / 10
-            p.drawText(QRectF(self._x(s) - 22, r.bottom() - 20, 44, 14), Qt.AlignmentFlag.AlignCenter, _fmt(s))
-        p.drawText(QRectF(x1 + 24, r.bottom() - 20, 50, 14), Qt.AlignmentFlag.AlignLeft, "x (m)")
+        # sem os números do eixo x (pedido de 18/11/2026: confundiam com os valores); x aparece no ponteiro do mouse
 
     def _rotulo(self, p: QPainter, chave: str, r: QRectF, e: dg.Extremo, rot: str, u: str) -> None:
         """Máximo ou mínimo: o ponto e só o valor (pedido de 18/11/2026); a combinação e o x ficam no caso governante
@@ -620,6 +642,9 @@ class JanelaDiagramasViga(QDialog):
         self.valores_intermediarios = QCheckBox("Valores intermediários (décimos do vão)")
         self.valores_intermediarios.setObjectName("valoresIntermediarios")
         c1.addWidget(self.valores_intermediarios)
+        self.reacoes = QCheckBox("Reações de apoio (máx / mín)")
+        self.reacoes.setObjectName("reacoesApoio")
+        c1.addWidget(self.reacoes)
         c1.addWidget(QLabel("Opacidade da envoltória"))
         self.opacidade = QSlider(Qt.Orientation.Horizontal)
         self.opacidade.setRange(5, 90)
@@ -699,6 +724,7 @@ class JanelaDiagramasViga(QDialog):
         self.lista.itemChanged.connect(self._combinacoes)
         self.envoltoria.toggled.connect(self._combinacoes)
         self.valores_intermediarios.toggled.connect(self._combinacoes)
+        self.reacoes.toggled.connect(self._combinacoes)
         self.opacidade.valueChanged.connect(self._combinacoes)
         self.comb_w.currentIndexChanged.connect(self._combinacoes)
         self.auto.toggled.connect(self._escala)
@@ -722,6 +748,7 @@ class JanelaDiagramasViga(QDialog):
         self.painel.selecionadas = self.selecionadas()
         self.painel.envoltoria = self.envoltoria.isChecked()
         self.painel.intermediarios = self.valores_intermediarios.isChecked()
+        self.painel.mostrar_reacoes = self.reacoes.isChecked()
         self.painel.opacidade = self.opacidade.value() / 100.0
         self.painel.comb_w = self.comb_w.currentData() or ""
         self.painel.update()
@@ -863,7 +890,8 @@ class JanelaDiagramasViga(QDialog):
                 return None
         p = self.painel
         return ddx.exportar_dxf(self.d, caminho, chaves=p.visiveis, combinacoes=p.selecionadas, comb_w=p.comb_w,
-                                intermediarios=p.intermediarios, escala_fixa=dict(p.escala_fixa))
+                                intermediarios=p.intermediarios, escala_fixa=dict(p.escala_fixa),
+                                reacoes=p.mostrar_reacoes)
 
     def exportar_imagem(self, caminho: str | None = None) -> str | None:
         if caminho is None:

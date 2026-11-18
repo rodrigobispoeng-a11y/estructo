@@ -42,7 +42,7 @@ def _fmt(v: float, casas: int = 2) -> str:
 
 
 def exportar_dxf(d: dg.DiagramasViga, caminho: str, chaves=dg.ORDEM, combinacoes=None, comb_w: str | None = None,
-                 intermediarios: bool = False, escala_fixa: dict | None = None) -> str:
+                 intermediarios: bool = False, escala_fixa: dict | None = None, reacoes: bool = False) -> str:
     """Grava o DXF dos diagramas e devolve o caminho. `combinacoes`: as escolhidas (todas sem filtro); `comb_w`: a
     combinação do w (a quase permanente se omitida); `escala_fixa`: {chave: meia altura na unidade de apresentação}."""
     doc = ezdxf.new("R2018", setup=False)
@@ -81,6 +81,18 @@ def exportar_dxf(d: dg.DiagramasViga, caminho: str, chaves=dg.ORDEM, combinacoes
         msp.add_lwpolyline([(c, 0), (c - 0.06, -0.11), (c + 0.06, -0.11)], close=True,
                            dxfattribs={"layer": "DIAG-VIGA"})
         texto(a.nome, c, 0.20, ALT_ROTULO, "DIAG-ROTULO")
+    if reacoes:                                  # seta para cima sob o apoio e «máx / mín» à esquerda (como o TQS)
+        doc.layers.add("DIAG-REACAO", color=3)
+        uf = un.unidade_de_apresentacao("forca")
+        for a, mx, mn in d.reacoes(sel):
+            if mx is None:
+                continue
+            c = a.centro
+            msp.add_line((c, -0.45), (c, -0.14), dxfattribs={"layer": "DIAG-REACAO"})
+            msp.add_lwpolyline([(c - 0.03, -0.20), (c, -0.14), (c + 0.03, -0.20)], dxfattribs={"layer": "DIAG-REACAO"})
+            vmx, vmn = (un.de_interna(e.valor, "forca", uf) for e in (mx, mn))
+            t = f"{_fmt(vmx)}{uf}" if abs(vmx - vmn) < 0.005 else f"{_fmt(vmx)}{uf} / {_fmt(vmn)}{uf}"
+            texto(t, c - 0.05, -0.40, ALT_TEXTO, "DIAG-REACAO", "BOTTOM_RIGHT")
     # diagramas
     ks = [k for k in dg.ORDEM if k in chaves and k in d.grandezas]
     for i, k in enumerate(ks):

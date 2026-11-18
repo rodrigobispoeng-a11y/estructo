@@ -127,6 +127,23 @@ class DiagramasViga:
     def tipo_da(self, combinacao: str) -> str:
         return next((t for n, t in self.combinacoes if n == combinacao), "")
 
+    def reacoes(self, combinacoes=None, eps: float = 1e-6) -> list[tuple[Apoio, Extremo | None, Extremo | None]]:
+        """Reação vertical de cada apoio (para cima positiva), máxima e mínima entre as combinações pedidas.
+        Equilíbrio de um trecho infinitesimal da viga sobre o apoio: R = V(c⁺) − V(c⁻), com V = 0 fora da viga."""
+        g = self.grandezas.get("V")
+        saida = []
+        for a in self.apoios:
+            vals = []
+            for c in (g.curvas if g else []):
+                if combinacoes is not None and c.combinacao not in combinacoes:
+                    continue
+                dir_ = c.valor(a.centro + eps) if a.centro + eps <= self.comprimento else 0.0
+                esq = c.valor(a.centro - eps) if a.centro - eps >= 0.0 else 0.0
+                vals.append(Extremo(dir_ - esq, a.centro, c.combinacao))
+            saida.append((a, max(vals, key=lambda e: e.valor) if vals else None,
+                          min(vals, key=lambda e: e.valor) if vals else None))
+        return saida
+
     def governantes(self, combinacoes=None) -> list[tuple[str, Extremo | None, Extremo | None]]:
         """Por grandeza: (chave, máximo, mínimo) com a combinação que os origina."""
         return [(k, *self.grandezas[k].extremos(combinacoes)) for k in ORDEM if k in self.grandezas]

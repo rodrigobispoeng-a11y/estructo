@@ -1185,6 +1185,59 @@ def _retangulo_arredondado(xa: float, ya: float, xb: float, yb: float, r: float,
     return pts + [pts[0]]
 
 
+def _inclinar(d, alfa: float, verticais: set, x_lim: float) -> None:
+    """Viga inclinada (rampa) no formato da VR3 do escritório (18/11/2026): a elevação desenhada em verdadeira grandeza
+    na horizontal é levada à inclinação α. Na VR3 as abscissas são as da projeção (x·cos α) e a altura da viga fica na
+    vertical (as faces dos pilares e as linhas auxiliares verticais, a mesma altura em toda a viga): o
+    cisalhamento S(x, y) = (x·cos α, y + x·sen α). Os pilares, as linhas das faces, os símbolos dos cortes e o título
+    (índices em `verticais`) vão por S com os textos na horizontal. O resto (barras rebatidas com as pernas
+    perpendiculares, estribos, textos, cotas) gira rígido de α em volta do ponto que S leva: as barras ficam sobre a
+    mesma projeção e os textos a 360° + α (VR3: 353,71° com α = −6,29°). Os cortes, as formas dos estribos e os
+    detalhes dos furos (x ≥ `x_lim`, cm de papel) não giram: só acompanham na horizontal o fim da viga."""
+    c, sn, m = math.cos(alfa), math.sin(alfa), d.m
+
+    def S(p):
+        return (p[0] * c, p[1] + p[0] * sn)
+
+    def rigido(p, a):
+        (sx, sy), ux, uy = S(a), p[0] - a[0], p[1] - a[1]
+        return (sx + ux * c - uy * sn, sy + ux * sn + uy * c)
+
+    dx = x_lim * m * (c - 1.0)
+
+    def ancora(pts):
+        """Início do trecho mais longo (na barra rebatida, o trecho reto, não a perna)."""
+        if len(pts) < 2:
+            return pts[0]
+        k = max(range(len(pts) - 1), key=lambda i: math.dist(pts[i], pts[i + 1]))
+        return pts[k]
+
+    for i, o in enumerate(d.objetos):
+        alvo = o.primitiva or o.anotacao or o.ferro
+        pts = [tuple(q) for q in getattr(alvo, "pontos", None) or []]
+        if o.ferro is not None and o.ferro.faixa:          # a faixa do estribo fica sempre na elevação
+            f0, f1 = tuple(o.ferro.faixa[0]), tuple(o.ferro.faixa[1])
+            o.ferro.faixa = [rigido(f0, f0), rigido(f1, f0)] + list(o.ferro.faixa[2:])
+        if not pts:
+            continue
+        if min(x for x, _y in pts) >= x_lim * m - 1e-9:      # corte, forma, detalhe do furo: só desloca
+            alvo.pontos = [(x + dx, y) for x, y in pts]
+            if o.ferro is not None and o.ferro.chamada:
+                o.ferro.chamada = [o.ferro.chamada[0] + dx, o.ferro.chamada[1]]
+            continue
+        if i in verticais:
+            alvo.pontos = [S(q) for q in pts]
+            continue
+        a = ancora(pts)
+        alvo.pontos = [rigido(q, a) for q in pts]
+        if o.primitiva is not None and o.primitiva.tipo == "Arco":
+            o.primitiva.inicio += alfa
+        if o.anotacao is not None and o.anotacao.tipo == "Texto":
+            o.anotacao.angulo += alfa
+        if o.ferro is not None and o.ferro.chamada:
+            o.ferro.chamada = list(rigido(tuple(o.ferro.chamada), a))
+
+
 def documento(res, arm: am.ArmacaoViga, nome: str | None = None,
               estribos_no_gabarito: bool = False) -> dd.DocumentoDesenho:
     """Documento "armadura_viga" da viga `res` (`dimensionamento.ResultadoViga`) com a armação `arm` (V.6).
@@ -1193,6 +1246,9 @@ def documento(res, arm: am.ArmacaoViga, nome: str | None = None,
     d, ent = v.d, v.ent
     nome = nome or ent.nome or ent.viga_id
     v.elevacao()
+    # rampa (exemplo VR3 do escritório): a elevação, os pilares, as linhas das faces, os símbolos dos cortes e o título
+    # ficam na vertical (`_inclinar`)
+    verticais = set(range(len(d.objetos)))
     if estribos_no_gabarito:
         v.estribos_no_gabarito()
     v.barras_na_elevacao()
@@ -1222,7 +1278,9 @@ def documento(res, arm: am.ArmacaoViga, nome: str | None = None,
         desenhados = []
         for i, corte in enumerate(escolhidos):
             letra = chr(ord("A") + i)
+            n0 = len(d.objetos)
             v.simbolos_corte(corte, letra)
+            verticais.update(range(n0, len(d.objetos)))
             xr, _yb, xe = v.corte(corte, letra, x_c, v.H + Y_SUP + 0.1)
             est = next((e for e in arm.estribos if arm.marca(e) == corte.estribo), None)
             proximo = xr + DX_CORTE
@@ -1241,16 +1299,21 @@ def documento(res, arm: am.ArmacaoViga, nome: str | None = None,
         x_c = max(xr_det, xr_cor) + 1.5
     # o título sobe acima das cotas das pontas soltas da linha de cima (18/11/2026)
     y_tit = max([v.topo_faces + TITULO_ACIMA] + [c[3] + 0.35 for c in v.cotas_pontas])
+    n0 = len(d.objetos)
     d.texto(N_TITULO, nome, (x_esq, y_tit), T_TITULO)
     if ent.variavel:                       # V40 do escritório: só o nome no título, a seção sobre cada trecho
         v.secoes_dos_trechos()
     else:
         secao = f"{_cm(ent.b * 100)}/{_cm(ent.h * 100)}"
         d.texto(N_TEXTOS, secao, (x_esq + pd.largura(nome, T_TITULO) + 0.8, y_tit), T_SECAO)
+    verticais.update(range(n0, len(d.objetos)))
     if getattr(arm, "pilares_nascendo", None):
         # D-410 (resposta do Eng. Rodrigo, 18/11/2026): sem estribos extras; a nota abaixo do detalhe
         d.texto(N_NOTAS, "Nota: prever arranques de pilares que nascem nesta viga.",
                 (x_esq, v.fundo_faces - 0.6), T_APOIO)
+    if abs(getattr(ent, "inclinacao", 0.0)) > 1e-9:
+        verticais.update(i for i, o in enumerate(d.objetos) if o.nivel == N_FACES)
+        _inclinar(d, ent.inclinacao, verticais, x_dir + 1.2)
     doc = dd.DocumentoDesenho(tipo="armadura_viga", nome=nome, escala=E,
                               niveis=[dd.NivelDesenho(n, t) for n, t in NIVEIS], objetos=d.objetos)
     doc.aplicacao = {"tipo": "viga", "formato": FORMATO_TQS, "escala": E, "escala_corte": S,

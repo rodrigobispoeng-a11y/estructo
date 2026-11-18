@@ -192,6 +192,9 @@ class Viga:
     # m, desnível do topo em relação ao nível do pavimento: positivo para baixo (a planta indica
     # −XX cm), negativo para cima (+XX cm), convenção do Eng. Rodrigo (07/11/2026)
     dfs: float = 0.0
+    # viga inclinada (rampa, prefixo VR no TQS; pedido do Eng. Rodrigo, 18/11/2026, exemplo VR3): desnível do topo no
+    # ponto FINAL, mesma convenção do `dfs` (positivo para baixo); None = viga horizontal (o `dfs` vale nas duas pontas)
+    dfs_fim: float | None = None
     nivel_auxiliar: int = 0            # K.9a (D-112): número do nível auxiliar da planta (PAX do TQS); 0 = a planta
     excentricidade: float = 0.0        # m
     mesa: str = MESA_COLABORANTE[0]

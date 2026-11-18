@@ -12,6 +12,7 @@ modelo. Sem Qt. Medidas em m, ao longo do eixo da viga a partir do primeiro pont
 """
 from __future__ import annotations
 
+import dataclasses
 import math
 from dataclasses import dataclass, field
 from typing import Sequence
@@ -106,6 +107,9 @@ class VigaEntrada:
     eixo: tuple = ()          # pontos do eixo em planta (m), para o leitor do solver (V.1c)
     # D-411: ((s de início, b, h), ...) ao longo do eixo; vazio = b × h na viga toda (b e h são a seção predominante)
     secoes: tuple = ()
+    # viga inclinada (rampa, exemplo VR3 do escritório, 18/11/2026): ângulo do eixo com a horizontal (rad, positivo
+    # subindo do primeiro para o último ponto); as abscissas s já estão em verdadeira grandeza (`em_verdadeira_grandeza`)
+    inclinacao: float = 0.0
 
     def secao(self, s: float) -> tuple[float, float]:
         """(b, h) em m na abscissa s (na mudança, a seção que começa ali)."""
@@ -398,9 +402,38 @@ def entrada_da_viga(edificio, pavimento_id: str, viga_id: str) -> VigaEntrada:
             furos.append(FuroNaViga(f.nome, f.posicao, f.largura, f.altura_efetiva(), f.profundidade_topo(viga.h),
                                     f.formato == "Circular"))
     from estructo.modelo.elementos import secoes_ao_longo
-    return montar_entrada(viga.id, viga.nome, viga.b, viga.h, [tuple(p) for p in viga.pontos], pilares, vigas,
-                          furos, viga.protendida, secoes_ao_longo(viga),
-                          _pilares_que_continuam(edificio, pavimento_id, figuras))
+    ent = montar_entrada(viga.id, viga.nome, viga.b, viga.h, [tuple(p) for p in viga.pontos], pilares, vigas,
+                         furos, viga.protendida, secoes_ao_longo(viga),
+                         _pilares_que_continuam(edificio, pavimento_id, figuras))
+    return em_verdadeira_grandeza(ent, inclinacao_da_viga(viga, ent.comprimento))
+
+
+def inclinacao_da_viga(viga, comprimento_planta: float) -> float:
+    """Ângulo do eixo (rad, positivo subindo para o último ponto) pelo desnível das pontas: dfs e dfs_fim são
+    positivos para baixo, então o eixo sobe quando dfs_fim < dfs."""
+    fim = getattr(viga, "dfs_fim", None)
+    if fim is None or comprimento_planta <= 0.0:
+        return 0.0
+    return math.atan2(float(viga.dfs) - float(fim), comprimento_planta)
+
+
+def em_verdadeira_grandeza(ent: VigaEntrada, alfa: float) -> VigaEntrada:
+    """Viga inclinada (rampa, exemplo VR3 do escritório): as abscissas da planta multiplicadas por 1/cos α, para o
+    detalhamento em verdadeira grandeza (a face do pilar vertical cortada pelo eixo inclinado também cresce, t/cos α).
+    HIPÓTESE da D-417: os esforços vêm da grelha na projeção horizontal (o momento num ponto não muda; a cortante
+    vertical ≥ a perpendicular ao eixo, a favor da segurança) e a força normal do trecho inclinado não é considerada
+    (o TQS analisa a rampa no pórtico, com flexão composta, docs.tqs.com.br)."""
+    if abs(alfa) < 1e-9:
+        return ent
+    k = 1.0 / math.cos(alfa)
+    apoios = tuple(dataclasses.replace(a, s0=a.s0 * k, s1=a.s1 * k) for a in ent.apoios)
+    comprimento = ent.comprimento * k
+    aviso = (f"{ent.nome}: viga inclinada ({math.degrees(alfa):+.2f}°), detalhada em verdadeira grandeza; esforços da "
+             "grelha na projeção horizontal, sem a força normal da rampa (hipótese da D-417).")
+    return dataclasses.replace(
+        ent, comprimento=comprimento, apoios=apoios, vaos=tuple(vaos_da_viga(comprimento, list(apoios))),
+        furos=tuple(dataclasses.replace(f, s=f.s * k) for f in ent.furos),
+        secoes=tuple((s0 * k, b, h) for s0, b, h in ent.secoes), inclinacao=alfa, avisos=ent.avisos + (aviso,))
 
 
 def _pilares_que_continuam(edificio, pavimento_id: str, figuras) -> list[str]:

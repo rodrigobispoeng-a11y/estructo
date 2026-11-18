@@ -31,6 +31,7 @@ from estructo.vigas import dimensionamento as dm
 from estructo.vigas import entrada as en
 from estructo.vigas import leitura as lt
 from estructo.vigas.central import ResultadoVigaEdificio
+from estructo.vigas import esforcos as esf
 from estructo.vigas.esforcos import EsforcoViga
 
 
@@ -109,6 +110,8 @@ def processar_pavimento(projeto, edificio, pavimento_id: str, ocorrencia: int = 
             vp.entrada = en.entrada_da_viga(edificio, pavimento_id, v.id)
             vp.esforco = lt.esforco_do_solver(proc.snapshot, proc.resultados, proc.combinacoes, v.id,
                                               ocorrencia=ocorrencia, eixo=vp.entrada.eixo)
+            if vp.entrada.inclinacao:                 # rampa: abscissas da grelha em verdadeira grandeza (D-417)
+                vp.esforco = esf.em_verdadeira_grandeza(vp.esforco, 1.0 / math.cos(vp.entrada.inclinacao))
             par = parametros_da_viga(projeto, edificio, pav, v)
             vp.dimensionamento = dm.dimensionar_viga(vp.entrada, vp.esforco, par)
             vp.armacao = am.armar_viga(vp.dimensionamento,

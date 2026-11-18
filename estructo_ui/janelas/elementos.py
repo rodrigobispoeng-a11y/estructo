@@ -123,6 +123,11 @@ DESCRICAO_VIGA = DescricaoObjeto("Viga", "viga", (
                 casas=1),
     Propriedade("dfs", "DFS (desnível do topo)", "Seção", NUMERO, grandeza="dimensao_secao", casas=1,
                 ajuda=AJUDA_DESNIVEL, figura="desnivel"),
+    # viga inclinada (rampa, exemplo VR3 do escritório, 18/11/2026): o DFS acima vale no início; em branco = horizontal
+    Propriedade("dfs_fim", "DFS no fim (rampa)", "Seção", NUMERO, grandeza="dimensao_secao", casas=1,
+                obrigatorio=False, ajuda="Desnível do topo no ponto final da viga, mesma convenção do DFS. Em branco, "
+                "a viga é horizontal; preenchido, a viga é inclinada (rampa) e o detalhe sai inclinado, em verdadeira "
+                "grandeza. A força normal da rampa não é considerada (D-417)."),
     Propriedade("nivel_auxiliar", "Nível", "Seção", ESCOLHA, opcoes=NIVEIS_AUXILIARES, ajuda=AJUDA_NIVEL_AUXILIAR),
     Propriedade("excentricidade", "Excentricidade", "Seção", NUMERO, grandeza="dimensao_secao", casas=1),
     Propriedade("mesa", "Mesa colaborante", "Modelo", ESCOLHA, opcoes=_opcoes(el.MESA_COLABORANTE)),

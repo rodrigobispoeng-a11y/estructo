@@ -138,3 +138,11 @@ def de_tf(diagrama: DiagramaViga, kn_por_tf: float = KN_POR_TF) -> DiagramaViga:
     f = kn_por_tf
     return DiagramaViga(diagrama.nome, diagrama.tipo, diagrama.x, tuple(f * m for m in diagrama.m),
                         tuple(f * v for v in diagrama.v), tuple(f * t for t in diagrama.t))
+
+
+def em_verdadeira_grandeza(esforco: EsforcoViga, k: float) -> EsforcoViga:
+    """Viga inclinada (D-417): as abscissas dos diagramas da projeção horizontal multiplicadas por k = 1/cos α; os
+    valores ficam (o momento num ponto é o mesmo; a cortante vertical ≥ a perpendicular ao eixo, a favor da
+    segurança)."""
+    from dataclasses import replace
+    return replace(esforco, diagramas=tuple(replace(d, x=tuple(x * k for x in d.x)) for d in esforco.diagramas))

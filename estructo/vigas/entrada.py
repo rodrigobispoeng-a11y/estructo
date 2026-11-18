@@ -35,6 +35,9 @@ class ApoioViga:
     tipo: str                 # PILAR ou VIGA
     s0: float                 # m, face de entrada (ao longo do eixo)
     s1: float                 # m, face de saída
+    # pilar que continua no pavimento de cima com a mesma seção (condição do K144 do TQS para grampos no negativo do
+    # apoio extremo, docs.tqs.com.br id 2037714091; D-414)
+    continua: bool = False
 
     @property
     def largura(self) -> float:
@@ -310,7 +313,8 @@ def montar_entrada(viga_id: str, nome: str, b: float, h: float, eixo: Sequence[P
                    pilares: Sequence[tuple[str, Sequence[Ponto]]] = (),
                    vigas: Sequence[tuple[str, Ponto, float, float]] = (),
                    furos: Sequence[FuroNaViga] = (), protendida: bool = False,
-                   secoes: Sequence[tuple[float, float, float]] = ()) -> VigaEntrada:
+                   secoes: Sequence[tuple[float, float, float]] = (),
+                   continuam: Sequence[str] = ()) -> VigaEntrada:
     """Entrada da viga pela geometria (sem o edifício): usada pelo adaptador do modelo e pelos testes."""
     if len(eixo) < 2 or sum(_comprimentos(eixo)) <= TOL:
         raise ErroEntradaViga(f"{nome}: eixo sem comprimento.")
@@ -318,6 +322,10 @@ def montar_entrada(viga_id: str, nome: str, b: float, h: float, eixo: Sequence[P
         raise ErroEntradaViga(f"{nome}: seção com dimensão nula.")
     comprimento = sum(_comprimentos(eixo))
     apoios = apoios_no_eixo(eixo, pilares, vigas)
+    if continuam:
+        import dataclasses
+        apoios = [dataclasses.replace(a, continua=True) if a.tipo == PILAR and a.nome in continuam else a
+                  for a in apoios]
     vaos = vaos_da_viga(comprimento, apoios)
     avisos = []
     for f in furos:
@@ -380,7 +388,26 @@ def entrada_da_viga(edificio, pavimento_id: str, viga_id: str) -> VigaEntrada:
                                     f.formato == "Circular"))
     from estructo.modelo.elementos import secoes_ao_longo
     return montar_entrada(viga.id, viga.nome, viga.b, viga.h, [tuple(p) for p in viga.pontos], pilares, vigas,
-                          furos, viga.protendida, secoes_ao_longo(viga))
+                          furos, viga.protendida, secoes_ao_longo(viga),
+                          _pilares_que_continuam(edificio, pavimento_id, figuras))
+
+
+def _pilares_que_continuam(edificio, pavimento_id: str, figuras) -> list[str]:
+    """Nomes dos pilares que passam pela planta com a mesma seção em cima e embaixo (K144, D-414)."""
+    from estructo import planta as pl
+    saida = []
+    por_id = {p.id: p for p in edificio.pilares}
+    for f in figuras:
+        if f.tipo != "Pilar" or f.situacao != "passa" or f.elemento_id not in por_id:
+            continue
+        pilar = por_id[f.elemento_id]
+        cima = next((lc for lc in pilar.lances if lc.pavimento_id == pavimento_id), None)
+        baixo = pl._lance_que_chega(edificio, pilar, pavimento_id)
+        baixo = baixo[1] if baixo else None
+        chave = lambda lc: (round(lc.b, 4), round(lc.h, 4), lc.poligono, lc.abas)
+        if cima is not None and baixo is not None and chave(cima) == chave(baixo):
+            saida.append(f.nome)
+    return saida
 
 
 def _encosta(eixo: Sequence[Ponto], p: Ponto, tol: float = 1e-3) -> bool:

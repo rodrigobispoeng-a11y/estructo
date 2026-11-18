@@ -58,7 +58,7 @@ from estructo.vigas import detalhamento as dt
 from estructo.vigas import flexao as fx
 from estructo.vigas import parametros as pm
 from estructo.vigas.dimensionamento import ResultadoViga, SecaoFlexao, extremo
-from estructo.vigas.entrada import ApoioViga, VaoViga
+from estructo.vigas.entrada import PILAR, ApoioViga, VaoViga
 
 CM = 100.0
 TOL = 1e-9
@@ -90,6 +90,10 @@ class ParametrosArmacao:
     tsd_ruido: float = 0.1            # kN·m: abaixo disso a torção da grelha é ruído numérico, sem barras (D-408)
     # D-409: grampos horizontais de ancoragem dos positivos no apoio extremo quando o gancho não cabe (K4 = 1 do TQS)
     grampo_ancoragem: bool = True
+    # K144 do TQS (docs.tqs.com.br id 2037714091, indicado pelo Eng. Rodrigo em 18/11/2026; D-414): grampos no negativo
+    # do apoio extremo quando o gancho não ancora, só em pilar que continua em cima com a mesma seção (fora de balanço,
+    # de apoio de alavanca e da redução por compressão no pilar, K135)
+    grampo_negativo: bool = True
     phi_grampo_ancoragem: float = 10.0
     # estribos de 4 ou 6 ramos: uma barra em cada vértice (construtivo; pedido do Eng. Rodrigo, 18/11/2026, D-412):
     # n ≥ ramos nas faces de cima e de baixo, trocando a bitola por outra menor de área equivalente quando o consumo
@@ -953,7 +957,8 @@ def armar_viga(res: ResultadoViga, par: ParametrosArmacao = ParametrosArmacao())
                                   r.as_adotada, arr.area, apoio.largura * CM - c, hv - 2 * c, crit)
                     if cap == 0.0:
                         ancoragens.append(a)
-                        if not a.ok and par.grampo_ancoragem:
+                        if not a.ok and par.grampo_ancoragem and par.grampo_negativo and apoio.tipo == PILAR \
+                                and apoio.continua:
                             # D-414 (exemplo V213 do escritório, 18/11/2026): o negativo mantém o gancho e ganha grampos
                             # horizontais para a parte de As que o gancho não ancora (hipótese conservadora: a fração
                             # (ℓb,nec − t + c − perna)/ℓb,nec de As, no mínimo 1 grampo)

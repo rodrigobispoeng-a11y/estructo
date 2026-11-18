@@ -260,6 +260,10 @@ def test_tela_diagramas_da_viga(qtbot):
     linhas = p.linhas_ponteiro()
     esperado = dvu._fmt(dvu.na_tela("M", 1.4 * M_MEIO))
     assert linhas[0] == f"x = {dvu._fmt(L / 2)} m" and f"ELU1: Mk = {esperado}" in linhas[1]
+    # opção dos valores intermediários (décimos do vão), além dos extremos
+    jd.valores_intermediarios.setChecked(True)
+    assert p.intermediarios
+    p.grab()                                                         # desenha sem erro com os valores ligados
     # escala fixa e volta à automática
     auto = p.limite("M")
     jd.definir_escala_fixa("M", 10.0)

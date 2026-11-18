@@ -67,6 +67,7 @@ class PainelDiagramas(QWidget):
         self.comb_w = next((n for n, t in dados.combinacoes if t == "ELS-QP"), self.selecionadas[0] if
                            self.selecionadas else "")
         self.envoltoria = False
+        self.intermediarios = False                     # valores nos décimos do vão, além dos extremos
         self.opacidade = 0.30
         self.escala_fixa: dict[str, float | None] = {k: None for k in dg.ORDEM}
         self.mouse: QPointF | None = None
@@ -256,6 +257,8 @@ class PainelDiagramas(QWidget):
                 continue
             feitos.add((round(e.s, 3), round(e.valor, 6)))
             self._rotulo(p, chave, r, e, rot, u)
+        if self.intermediarios:
+            self._intermediarios(p, chave, r, curvas)
         # legenda das combinações
         p.setFont(QFont(self.font().family(), 8))
         xl = r.right() - MARGEM_DIR + 6
@@ -274,21 +277,40 @@ class PainelDiagramas(QWidget):
         p.drawText(QRectF(x1 + 24, r.bottom() - 20, 50, 14), Qt.AlignmentFlag.AlignLeft, "x (m)")
 
     def _rotulo(self, p: QPainter, chave: str, r: QRectF, e: dg.Extremo, rot: str, u: str) -> None:
+        """Máximo ou mínimo: o ponto e só o valor (pedido de 18/11/2026); a combinação e o x ficam no caso governante
+        e no ponteiro do mouse."""
         v = na_tela(chave, e.valor)
         q = QPointF(self._x(e.s), self._y(chave, r, v))
         p.setBrush(QColor(CORES.texto))
         p.setPen(Qt.PenStyle.NoPen)
         p.drawEllipse(q, 3.5, 3.5)
-        texto = f"{chave} {rot} = {_fmt(v)} {u} ({e.combinacao.split(' (')[0]}, x = {_fmt(e.s)} m)"
-        p.setFont(QFont(self.font().family(), 8, QFont.Weight.DemiBold))
-        w = p.fontMetrics().horizontalAdvance(texto) + 12
-        acima = q.y() > r.center().y()
-        caixa = QRectF(min(max(q.x() - w / 2, MARGEM_ESQ), self.width() - MARGEM_DIR - w),
-                       q.y() - 26 if acima else q.y() + 8, w, 18)
-        p.setBrush(QColor(255, 255, 255, 235))
+        p.setFont(QFont(self.font().family(), 9, QFont.Weight.Bold))
         p.setPen(QPen(QColor(CORES.texto), 1))
-        p.drawRect(caixa)
+        self._texto_no_ponto(p, r, q, _fmt(v))
+
+    def _texto_no_ponto(self, p: QPainter, r: QRectF, q: QPointF, texto: str) -> None:
+        """Texto centrado em x no ponto, do lado de fora do diagrama (acima se o ponto está na metade de cima)."""
+        fm = p.fontMetrics()
+        w = fm.horizontalAdvance(texto) + 4
+        acima = q.y() <= r.center().y()
+        x = min(max(q.x() - w / 2, MARGEM_ESQ - 2), self.width() - MARGEM_DIR - w)
+        caixa = QRectF(x, q.y() - 17 if acima else q.y() + 3, w, 14)
         p.drawText(caixa, Qt.AlignmentFlag.AlignCenter, texto)
+
+    def _intermediarios(self, p: QPainter, chave: str, r: QRectF, curvas) -> None:
+        """Valores nos pontos das divisões do vão (décimos), na cor da combinação, além dos extremos (opção da tela)."""
+        p.setFont(QFont(self.font().family(), 7))
+        for c in curvas:
+            cor = COR_W if chave == "w" else self.cor(c.combinacao)
+            for i in range(1, 10):
+                s = self.d.comprimento * i / 10
+                v = na_tela(chave, c.valor(s))
+                q = QPointF(self._x(s), self._y(chave, r, v))
+                p.setPen(Qt.PenStyle.NoPen)
+                p.setBrush(cor)
+                p.drawEllipse(q, 2, 2)
+                p.setPen(QPen(cor, 1))
+                self._texto_no_ponto(p, r, q, _fmt(v))
 
     def _ponteiro(self, p: QPainter) -> None:
         """Linha vertical em todos os diagramas e, no diagrama sob o mouse, o valor de cada combinação em x."""
@@ -522,6 +544,9 @@ class JanelaDiagramasViga(QDialog):
         self.envoltoria = QCheckBox("Envoltória (todas as combinações)")
         self.envoltoria.setObjectName("envoltoria")
         c1.addWidget(self.envoltoria)
+        self.valores_intermediarios = QCheckBox("Valores intermediários (décimos do vão)")
+        self.valores_intermediarios.setObjectName("valoresIntermediarios")
+        c1.addWidget(self.valores_intermediarios)
         c1.addWidget(QLabel("Opacidade da envoltória"))
         self.opacidade = QSlider(Qt.Orientation.Horizontal)
         self.opacidade.setRange(5, 90)
@@ -585,6 +610,7 @@ class JanelaDiagramasViga(QDialog):
         # ligações
         self.lista.itemChanged.connect(self._combinacoes)
         self.envoltoria.toggled.connect(self._combinacoes)
+        self.valores_intermediarios.toggled.connect(self._combinacoes)
         self.opacidade.valueChanged.connect(self._combinacoes)
         self.comb_w.currentIndexChanged.connect(self._combinacoes)
         self.auto.toggled.connect(self._escala)
@@ -607,6 +633,7 @@ class JanelaDiagramasViga(QDialog):
     def _combinacoes(self, *_):
         self.painel.selecionadas = self.selecionadas()
         self.painel.envoltoria = self.envoltoria.isChecked()
+        self.painel.intermediarios = self.valores_intermediarios.isChecked()
         self.painel.opacidade = self.opacidade.value() / 100.0
         self.painel.comb_w = self.comb_w.currentData() or ""
         self.painel.update()

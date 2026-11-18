@@ -7,3 +7,4 @@ isométrica (positivos e negativo), pilar nascendo com arranque, variação de s
 
 Abertas (não bloqueiam): D-406 a D-412; D-413 (gancho do estribo aberto do escritório: 8,5 × 6,6 cm); D-414 (regra
 do grampo do negativo). Próximo pela ordem do Eng. Rodrigo: fatia de pilares.
+- (20h30 UTC) D-414: grampo do negativo pelo K144 do TQS (só com pilar que continua em cima com a mesma seção; `ApoioViga.continua`, critério `grampo_negativo`); D-413: gancho do aberto pela norma.

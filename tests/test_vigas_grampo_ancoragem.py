@@ -60,14 +60,30 @@ def _engastada(q: float, L: float):
                         tuple(ra - q * x for x in xs))
 
 
+def _viga_continua(continua: bool = True):
+    """A viga de _viga([0, 5], t = 0,12) com os pilares continuando em cima com a mesma seção (condição do K144)."""
+    from estructo.vigas.entrada import PILAR, ApoioViga, VaoViga, VigaEntrada
+    a = (ApoioViga("P1", PILAR, -0.06, 0.06, continua), ApoioViga("P2", PILAR, 4.94, 5.06, continua))
+    return VigaEntrada("V1", "V1", 0.20, 0.50, 5.0, a, (VaoViga(1, 0.06, 4.94, a[0], a[1]),))
+
+
+def test_k144_so_com_o_pilar_continuando_em_cima():
+    """K144 do TQS (docs.tqs.com.br id 2037714091): só com o pilar que continua em cima com a mesma seção; pilar que
+    morre na viga (ou critério desligado) fica com o aviso de ancoragem insuficiente."""
+    for viga, k in ((_viga_continua(False), {}), (_viga_continua(), {"grampo_negativo": False})):
+        res = dm.dimensionar_viga(viga, EsforcoViga("V1", DIGITADO, (_engastada(24.0, 5.0),)), _par())
+        arm = am.armar_viga(res, am.ParametrosArmacao(**k))
+        assert not [g for g in arm.grampos_ancoragem if g.face == am.SUPERIOR]
+        assert any("Ancoragem de" in x and "superior" in x for x in arm.avisos)
+
+
 def test_grampo_no_negativo_do_apoio_extremo():
     """D-414 (exemplo V213 do escritório, 18/11/2026): o negativo de P1 (−75 kN·m) não ancora no apoio de 12 cm:
     t − c = 9,5 cm < r + 5,5φ = 10 cm (φ12,5) → mantém o gancho e ganha grampo horizontal em cima. φ10 em cima de
     viga com h = 50 < 60 cm, acima da metade da altura: má aderência (9.3.1), η1 = 0,7 → ℓb = 37,66/0,7 = 53,80 cm →
     perna ⌈9,5 + 53,80⌉ = 64, largura 14, C = 2·64 + 14 = 142."""
     from estructo.aplicacoes import viga_desenho as vd
-    res = dm.dimensionar_viga(_viga([0.0, 5.0], t=0.12), EsforcoViga("V1", DIGITADO, (_engastada(24.0, 5.0),)),
-                              _par())
+    res = dm.dimensionar_viga(_viga_continua(), EsforcoViga("V1", DIGITADO, (_engastada(24.0, 5.0),)), _par())
     arm = am.armar_viga(res)
     (g,) = [g for g in arm.grampos_ancoragem if g.face == am.SUPERIOR]
     assert (g.apoio, g.sentido, g.phi, g.perna, g.largura, g.comprimento) == ("P1", 1, 10.0, 64, 14, 142)
@@ -78,3 +94,23 @@ def test_grampo_no_negativo_do_apoio_extremo():
     doc = vd.documento(res, arm, "V1")
     assert any(o.anotacao is not None and o.anotacao.texto == "C=142" for o in doc.objetos)
     assert not any("Ancoragem de" in x and "superior" in x and "P1" in x for x in arm.avisos)
+
+
+def test_pilar_que_continua_com_a_mesma_secao_no_modelo():
+    """K144: P1 (Fundação → Térreo, 20 × 20 nos dois lances) passa pela planta do Térreo com a mesma seção; P2 morre
+    ali (Fundação → Fundação)."""
+    from estructo.modelo import Edificio, Pavimento, Projeto
+    from estructo.modelo import elementos as el
+    from estructo.vigas import entrada as en
+    from test_grelha_pavimento import _pilar
+    ed = Edificio("K144", "Residencial", pavimentos=[Pavimento("Fundação", 0.0, 3.0, "Fundação"),
+                                                     Pavimento("Térreo", 3.0, 3.0, "Tipo"),
+                                                     Pavimento("Cobertura", 6.0, 3.0, "Cobertura")])
+    Projeto(edificios=[ed])
+    fund, ter, _cob = ed.pavimentos
+    _pilar(ed, "P1", 0.0, 0.0, fund, ter)
+    _pilar(ed, "P2", 5.0, 0.0, fund, fund)
+    v = el.Viga("V1", b=0.20, h=0.50, pontos=[(0.0, 0.0), (5.0, 0.0)])
+    ter.vigas.append(v)
+    ent = en.entrada_da_viga(ed, ter.id, v.id)
+    assert {a.nome: a.continua for a in ent.apoios} == {"P1": True, "P2": False}

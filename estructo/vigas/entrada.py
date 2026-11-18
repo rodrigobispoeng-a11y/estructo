@@ -101,6 +101,34 @@ class VigaEntrada:
     protendida: bool = False
     avisos: tuple[str, ...] = field(default_factory=tuple)
     eixo: tuple = ()          # pontos do eixo em planta (m), para o leitor do solver (V.1c)
+    # D-411: ((s de início, b, h), ...) ao longo do eixo; vazio = b × h na viga toda (b e h são a seção predominante)
+    secoes: tuple = ()
+
+    def secao(self, s: float) -> tuple[float, float]:
+        """(b, h) em m na abscissa s (na mudança, a seção que começa ali)."""
+        if not self.secoes:
+            return self.b, self.h
+        b, h = self.secoes[0][1], self.secoes[0][2]
+        for s0, bb, hh in self.secoes:
+            if s >= s0 - 1e-9:
+                b, h = bb, hh
+        return b, h
+
+    def secao_vao(self, v) -> tuple[float, float]:
+        """(b, h) do vão: a seção do vão livre; se a mudança cai dentro do vão (fora de apoio), a menor largura e a
+        menor altura do vão (hipótese conservadora da D-411)."""
+        dentro = [self.secao(v.s0 + 1e-6)] + [(b, h) for s0, b, h in self.secoes if v.s0 < s0 < v.s1]
+        return min(b for b, _h in dentro), min(h for _b, h in dentro)
+
+    def secao_apoio(self, ap) -> tuple[float, float]:
+        """(b, h) para a seção de flexão sobre o apoio: a menor largura e a menor altura dos dois lados (hipótese
+        conservadora da D-411; o TQS dimensiona a seção de cada ponto, docs id 712461834)."""
+        (b0, h0), (b1, h1) = self.secao(ap.s0 - 1e-6), self.secao(ap.s1 + 1e-6)
+        return min(b0, b1), min(h0, h1)
+
+    @property
+    def variavel(self) -> bool:
+        return len({(b, h) for _s, b, h in self.secoes}) > 1
 
     @property
     def s_inicio(self) -> float:
@@ -281,7 +309,8 @@ def situacao_do_tramo(vao: VaoViga, continuo_esq: bool, continuo_dir: bool) -> s
 def montar_entrada(viga_id: str, nome: str, b: float, h: float, eixo: Sequence[Ponto],
                    pilares: Sequence[tuple[str, Sequence[Ponto]]] = (),
                    vigas: Sequence[tuple[str, Ponto, float, float]] = (),
-                   furos: Sequence[FuroNaViga] = (), protendida: bool = False) -> VigaEntrada:
+                   furos: Sequence[FuroNaViga] = (), protendida: bool = False,
+                   secoes: Sequence[tuple[float, float, float]] = ()) -> VigaEntrada:
     """Entrada da viga pela geometria (sem o edifício): usada pelo adaptador do modelo e pelos testes."""
     if len(eixo) < 2 or sum(_comprimentos(eixo)) <= TOL:
         raise ErroEntradaViga(f"{nome}: eixo sem comprimento.")
@@ -294,8 +323,15 @@ def montar_entrada(viga_id: str, nome: str, b: float, h: float, eixo: Sequence[P
     for f in furos:
         if not 0.0 <= f.s <= comprimento:
             avisos.append(f"{f.nome}: fora do eixo da viga.")
+    if any(bb <= 0 or hh <= 0 for _s, bb, hh in secoes):
+        raise ErroEntradaViga(f"{nome}: trecho com dimensão nula.")
+    for s0, _b, _h in list(secoes)[1:]:
+        if not any(a.s0 - 1e-3 <= s0 <= a.s1 + 1e-3 for a in apoios):
+            avisos.append(f"mudança de seção em s = {s0:.2f} m fora de apoio: o vão é calculado e detalhado com a "
+                          "menor seção dele (hipótese conservadora, D-411).")
     return VigaEntrada(viga_id, nome, b, h, comprimento, tuple(apoios), tuple(vaos), tuple(furos), protendida,
-                       tuple(avisos), tuple(tuple(p) for p in eixo))
+                       tuple(avisos), tuple(tuple(p) for p in eixo),
+                       tuple(tuple(x) for x in secoes) if len(secoes) > 1 else ())
 
 
 # ---------------------------------------------------------------- adaptador do modelo
@@ -330,8 +366,9 @@ def entrada_da_viga(edificio, pavimento_id: str, viga_id: str) -> VigaEntrada:
         if f.viga_id == viga_id:
             furos.append(FuroNaViga(f.nome, f.posicao, f.largura, f.altura_efetiva(), f.profundidade_topo(viga.h),
                                     f.formato == "Circular"))
+    from estructo.modelo.elementos import secoes_ao_longo
     return montar_entrada(viga.id, viga.nome, viga.b, viga.h, [tuple(p) for p in viga.pontos], pilares, vigas,
-                          furos, viga.protendida)
+                          furos, viga.protendida, secoes_ao_longo(viga))
 
 
 def _encosta(eixo: Sequence[Ponto], p: Ponto, tol: float = 1e-3) -> bool:

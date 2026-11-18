@@ -483,6 +483,16 @@ def _interp(xs, ys, x: float) -> float:
     return ys[-1]
 
 
+def secao_flexao(entrada: VigaEntrada, s: float, apoio) -> tuple[float, float]:
+    """(bw, h) da seção de flexão em s (D-411): sobre o apoio, a menor dos dois lados; no vão, a do vão que contém s."""
+    if apoio is not None:
+        return entrada.secao_apoio(apoio)
+    for v in entrada.vaos:
+        if v.s0 - 1e-9 <= s <= v.s1 + 1e-9:
+            return entrada.secao_vao(v)
+    return entrada.secao(s)
+
+
 def dimensionar_viga(entrada: VigaEntrada, esforco: EsforcoViga, par: ParametrosViga) -> ResultadoViga:
     """Seções de cálculo, cortante, torção, estribos e envoltória decalada da viga (V.5)."""
     _validar(entrada, esforco, par)
@@ -490,8 +500,7 @@ def dimensionar_viga(entrada: VigaEntrada, esforco: EsforcoViga, par: Parametros
     env = esf.envoltoria(ELU)
     crit = par.crit
     conc = fx.concreto(par.fck, crit)
-    bw, h, dl = entrada.b, entrada.h, par.d_linha
-    d_cm = (h - dl) * CM
+    dl = par.d_linha
     avisos: list[str] = list(entrada.avisos)
     dupla = aviso_dupla_reducao(esforco, par.delta)
     if dupla:
@@ -501,6 +510,7 @@ def dimensionar_viga(entrada: VigaEntrada, esforco: EsforcoViga, par: Parametros
     flexao = []
     for rotulo, s, md, apoio in secoes_flexao(entrada, env):
         lim = xd_lim if apoio is not None and xd_lim is not None and redistribuivel(entrada, apoio) else None
+        bw, h = secao_flexao(entrada, s, apoio)                          # D-411: seção do trecho
         r = fx.dimensionar_md(bw, h, dl, par.fck, md, par.fyk, crit=crit, xd_lim=lim)
         flexao.append(SecaoFlexao(rotulo, s, md, lim, r))
         avisos += [f"{rotulo}: {a}" for a in r.avisos]
@@ -511,6 +521,8 @@ def dimensionar_viga(entrada: VigaEntrada, esforco: EsforcoViga, par: Parametros
         _, vmin = extremo(env.x, env.v_min, v.s0, v.s1, maior=False)
         _, tsd = extremo(env.x, env.t_abs, v.s0, v.s1, maior=True)
         vsd = max(abs(vmax), abs(vmin))
+        bw, h = entrada.secao_vao(v)                                     # D-411: seção do vão
+        d_cm = (h - dl) * CM
         cort = ct.dimensionar(bw * CM, d_cm, conc, vsd, par.modelo, par.theta, par.alpha, par.fywk, crit)
         tor = None
         if tsd > TOL:

@@ -84,7 +84,8 @@ def test_dobradas_de_suspensao_no_corte():
     principais nos cantos e as 2 dobradas no meio; em cima, só os porta-estribos (os trechos de cima das dobradas
     estão a 0,5 m do meio)."""
     res, arm = _armada(10.0)
-    [dob] = am.suspender(arm, res, [am.CargaIndireta("V7", 2.5, 100.0, 0.15, 0.40)])
+    [dob] = am.suspender(arm, res, [am.CargaIndireta("V7", 2.5, 100.0, 0.15, 0.40)],
+                         am.ParametrosArmacao(suspensao_grampo=False))   # dobradas (o padrão é grampo, D-405)
     [corte] = am.cortes(arm, res)
     baixo = sorted((b for b in corte.barras if b.y < 25), key=lambda b: b.x)
     assert len(baixo) == 4 and [b.marca for b in baixo][1:3] == [arm.marca(dob)] * 2

@@ -9,6 +9,9 @@ Oráculos independentes:
 - Posição: a V2 vai de (4,5; −3) a (4,5; 3) e a V1 corre em y = 0, então o cruzamento fica a s = 3,0 m da V2.
 - Dobrada (D-294, cálculo à mão): fywd = mín(0,7·500/1,15; 435) = 304,3 MPa = 30,43 kN/cm²; A1(φ16) = π·1,6²/4 =
   2,0106 cm²; uma barra suspende pelos dois trechos 2·2,0106·sen 45°·30,43 = 86,53 kN.
+- Grampos em U (padrão, D-405, cálculo à mão): fywd = 500/1,15 = 434,8 MPa = 43,48 kN/cm²; A1(φ10) = π·1,0²/4 =
+  0,7854 cm²; um grampo suspende pelas duas pernas 2·0,7854·43,48 = 68,30 kN; n = ⌈Rd/68,30⌉. Fundo = bw − 2c − 2φt
+  e perna = h − 2c − φt (por dentro do estribo), em cm inteiros para baixo; C = 2·perna + fundo.
 - Estribos (D-293, à mão; zona h da viga que recebe, h/2 = 0,40 m de cada lado, decisão de 18/11/2026): fywd = 435 MPa = 43,48 kN/cm² (CA-50, 17.4.2.2); As,susp = Rd/fywd; n = ⌈As,susp /
   (2·A1(φ5))⌉, A1(φ5) = π·0,5²/4 = 0,19635 cm².
 """
@@ -40,10 +43,31 @@ def test_reacao_da_v1_sobre_a_v2_pelo_equilibrio_da_v2():
     assert cg.rd == pytest.approx(rd) and rd == pytest.approx(soma_pilares, rel=1e-6)
 
 
+def test_suspensao_em_grampos_pelo_calculo_a_mao():
+    proc, v1, v2 = _proc(peso_proprio=True)
+    vp = proc.vigas[v2.id]
+    arm = vp.armacao
+    (cg,) = pr.cargas_indiretas(proc)[v2.id]
+    f1 = 2 * (math.pi * 1.0 ** 2 / 4) * (500 / 1.15 / 10)
+    assert f1 == pytest.approx(68.30, abs=0.01)
+    (g,) = arm.grampos
+    assert g.qtd == math.ceil(cg.rd / f1) and g.phi == 10.0 and g.suspensao == "V1"
+    assert (g.s0, g.s1) == (pytest.approx(3.0 - 0.40), pytest.approx(3.0 + 0.40))   # zona h da V2 (D-293)
+    c, phi_t = vp.dimensionamento.parametros.cobrimento * 100, vp.dimensionamento.parametros.phi_estribo / 10
+    assert g.largura == math.floor(25 - 2 * c - 2 * phi_t + 1e-6)
+    assert g.perna == math.floor(80 - 2 * c - phi_t + 1e-6)
+    assert g.comprimento == 2 * g.perna + g.largura
+    assert arm.dobradas == [] and not [e for e in arm.estribos if e.suspensao]   # os grampos levam tudo
+    assert any(p.marca == arm.marca(g) and p.quantidade == g.qtd and p.comprimento_cm == g.comprimento
+               for p in arm.posicoes())                            # vai à tabela
+
+
 def test_suspensao_em_barra_dobrada_pelo_calculo_a_mao():
     proc, v1, v2 = _proc(peso_proprio=True)
-    arm = proc.vigas[v2.id].armacao
+    vp = proc.vigas[v2.id]
+    arm = am.armar_viga(vp.dimensionamento)
     (cg,) = pr.cargas_indiretas(proc)[v2.id]
+    am.suspender(arm, vp.dimensionamento, [cg], am.ParametrosArmacao(suspensao_grampo=False))
     f1 = 2 * (math.pi * 1.6 ** 2 / 4) * math.sin(math.radians(45)) * min(0.7 * 500 / 1.15, 435) / 10
     assert f1 == pytest.approx(86.53, abs=0.01)
     n = math.ceil(cg.rd / f1)
@@ -58,7 +82,7 @@ def test_suspensao_em_estribos_quando_sem_dobradas():
     vp = proc.vigas[v2.id]
     arm = am.armar_viga(vp.dimensionamento)
     (cg,) = pr.cargas_indiretas(proc)[v2.id]
-    am.suspender(arm, vp.dimensionamento, [cg], am.ParametrosArmacao(suspensao_dobrada=False))
+    am.suspender(arm, vp.dimensionamento, [cg], am.ParametrosArmacao(suspensao_grampo=False, suspensao_dobrada=False))
     (est,) = [e for e in arm.estribos if e.suspensao]
     base = next(e for e in arm.estribos if not e.suspensao)
     a1 = math.pi * (base.phi / 10) ** 2 / 4
@@ -68,20 +92,19 @@ def test_suspensao_em_estribos_quando_sem_dobradas():
 
 
 def test_detalhe_da_v2_com_a_suspensao():
-    """A dobrada aparece na elevação e rebatida abaixo dos positivos com a chamada «(suspensão V1)»; os estribos de
-    suspensão (quando há) ficam numa linha de faixa própria, acima da dos estribos da cortante."""
+    """O grampo aparece rebatido abaixo dos positivos como no TQS (perna, fundo, perna e a chamada «n Nk ø 10 C=...»);
+    os estribos de suspensão (quando há) ficam numa linha de faixa própria, acima da dos estribos da cortante."""
     from estructo.aplicacoes import viga_desenho as vd
     proc, v1, v2 = _proc(peso_proprio=True)
     vp = proc.vigas[v2.id]
     doc = vd.documento(vp.dimensionamento, vp.armacao, "V2")
     textos = [o.anotacao.texto for o in doc.objetos if o.anotacao is not None and o.anotacao.tipo == "Texto"]
-    assert "(suspensão V1)" in textos
-    (dob,) = vp.armacao.dobradas
-    assert str(dob.comprimento) in " ".join(textos) or f"C={dob.comprimento}" in textos
+    (g,) = vp.armacao.grampos
+    assert f"C={g.comprimento}" in textos and textos.count(str(g.perna)) >= 2 and str(g.largura) in textos
     # estribos de suspensão: faixa em H + Y_ESTRIBOS + DY_SUSPENSAO
     arm = am.armar_viga(vp.dimensionamento)
     (cg,) = pr.cargas_indiretas(proc)[v2.id]
-    am.suspender(arm, vp.dimensionamento, [cg], am.ParametrosArmacao(suspensao_dobrada=False))
+    am.suspender(arm, vp.dimensionamento, [cg], am.ParametrosArmacao(suspensao_grampo=False, suspensao_dobrada=False))
     v = vd._Viga(vp.dimensionamento, arm)
     (est,) = [e for e in arm.estribos if e.suspensao]
     base = next(e for e in arm.estribos if not e.suspensao)

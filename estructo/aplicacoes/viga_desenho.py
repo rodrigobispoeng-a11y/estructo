@@ -289,6 +289,7 @@ class _Viga:
                     self.ocupado.append((self.X(b.s0) - 0.1, self.X(b.s1) + 0.1, y - 0.05, y + 0.05, id(b)))
                     self._pontas.append((b, y, cima))
         self._rebatidas_dobradas()
+        self._rebatidas_grampos()
         # as cotas mais curtas primeiro, mais perto das barras; as mais longas por fora (como cotas encadeadas)
         planos = [p for p in (self._cotas_das_pontas(b, y, cima) for b, y, cima in self._pontas) if p]
         for p in sorted(planos, key=lambda p: p[3]):
@@ -338,6 +339,42 @@ class _Viga:
             self.ocupado.append((xa - 0.1, xf + 0.1, y_baixo - 0.05, y_cima + RETO_TEXTO + T + 0.03, "dobrada"))
             self.y_dobradas.append(y_baixo - CHAMADA_INF - 0.3)
             y_lim = y_baixo - CHAMADA_INF - 0.3 - 0.4
+
+    def _rebatidas_grampos(self) -> None:
+        """Grampos de suspensão (18.3.6; D-405) rebatidos abaixo da última fila (positivos, pele ou dobradas), na
+        escala da elevação e no eixo da zona, como no TQS e nos exemplos do escritório (VP2008): o U aberto em cima, o
+        valor de cada perna na vertical do lado de fora, o do fundo dentro do U e a chamada embaixo
+        («10 N4 ø 10 C=185»)."""
+        d = self.d
+        y_lim = min([y for _b, y, _c in self._pontas if y < 0] + [Y_INF + PASSO]
+                    + [y - 0.4 for y in getattr(self, "y_dobradas", [])])
+        if not hasattr(self, "y_dobradas"):
+            self.y_dobradas = []
+        for g in sorted(getattr(self.arm, "grampos", []), key=lambda g: g.s0):
+            xm = self.X((g.s0 + g.s1) / 2)
+            w2, alt = g.largura / E / 2, g.perna / E
+            y_cima = y_lim - CHAMADA_INF - 0.45                 # pontas das pernas
+            y_baixo = y_cima - alt                              # fundo do U
+            xa, xb = xm - w2, xm + w2
+            pts = [(xa, y_cima), (xa, y_baixo), (xb, y_baixo), (xb, y_cima)]
+            n = self.arm.marca(g)
+            d.ferro(Ferro(pontos=pts, bitola=g.phi, aco=self.arm.aco, marca=n, quantidade=g.qtd, tipo="reto",
+                          comprimento_cm=g.comprimento, esquematico=True))
+            perna = _cm(g.perna)
+            wp = pd.largura(perna)
+            ym = (y_cima + y_baixo) / 2
+            for xt in (xa - 0.08, xb + 0.08 + T):           # rotação de 90°: a base do texto fica do lado de xt
+                d.texto(N_TEXTOS_ARMACAO, perna, (xt, ym - wp / 2), T, 90.0)
+            fundo = _cm(g.largura)
+            d.texto(N_TEXTOS_ARMACAO, fundo, (xm - pd.largura(fundo) / 2, y_baixo + RETO_TEXTO))
+            q = [str(g.qtd), f"N{n}", f"ø {texto_bitola(g.phi)}", f"C={g.comprimento}"]
+            w = pd.comprimento_linha(q)
+            d.palavras(N_TEXTOS_ARMACAO, q, (xm - w / 2, y_baixo - CHAMADA_INF))
+            self.ocupado.append((xm - w / 2 - 0.05, xm + w / 2 + 0.05, y_baixo - CHAMADA_INF - 0.03, y_baixo - 0.08,
+                                 "cham"))
+            self.ocupado.append((xa - 0.1 - T, xb + 0.1 + T, y_baixo - 0.05, y_cima + 0.05, "grampo"))
+            self.y_dobradas.append(y_baixo - CHAMADA_INF)
+            y_lim = y_baixo - CHAMADA_INF - 0.4
 
     def _cotas_das_pontas(self, b: am.BarraViga, y: float, cima: bool) -> None:
         """Cota da ponta solta (pedido do Eng. Rodrigo, 18/11/2026, negativos e positivos): só nas barras internas, que

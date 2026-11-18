@@ -23,6 +23,9 @@ from estructo.vigas.esforcos import DIGITADO, EsforcoViga
 
 from tests.test_vigas_v6_armacao import _biapoiada, _par, _viga
 
+# estes testes são das dobradas e dos estribos de suspensão; o padrão passou a grampos em U (D-405)
+SEM_GRAMPO = am.ParametrosArmacao(suspensao_grampo=False)
+
 A1 = math.pi * 1.25 ** 2 / 4
 Z = 50 - 2 * (2.5 + 0.5 + 0.625)
 FYWD_DOB = 0.7 * 50 / 1.15
@@ -44,7 +47,7 @@ def test_dobradas_levam_a_reacao_inteira():
     """Rd = 100 kN no meio: ⌈100/52,82⌉ = 2 dobradas, que cabem; nenhum estribo de suspensão."""
     res, arm = _armada(10.0)
     n_est = len(arm.estribos)
-    [dob] = am.suspender(arm, res, [am.CargaIndireta("V7", 2.5, 100.0, 0.15, 0.40)])
+    [dob] = am.suspender(arm, res, [am.CargaIndireta("V7", 2.5, 100.0, 0.15, 0.40)], SEM_GRAMPO)
     assert isinstance(dob, am.DobradaViga) and dob.qtd == 2 == math.ceil(100 / F1)
     assert len(arm.estribos) == n_est and arm.dobradas == [dob]
     assert dob.y_sup - dob.y_inf == pytest.approx(Z) and dob.projecao == pytest.approx(Z)
@@ -66,7 +69,7 @@ def test_o_que_nao_cabe_vai_para_estribos():
     """Rd = 200 kN: seriam ⌈200/52,82⌉ = 4, só cabem 2 (105,64 kN); o resto, 94,36 kN, em estribos φ5 de 2 ramos:
     94,36/43,48 = 2,170 cm², ⌈2,170/0,3927⌉ = 6."""
     res, arm = _armada(10.0)
-    dob, est = am.suspender(arm, res, [am.CargaIndireta("V7", 2.5, 200.0, 0.15, 0.40)])
+    dob, est = am.suspender(arm, res, [am.CargaIndireta("V7", 2.5, 200.0, 0.15, 0.40)], SEM_GRAMPO)
     assert dob.qtd == 2 and est.suspensao == "V7"
     resto = 200 - 2 * F1
     assert est.qtd == math.ceil(resto / (50 / 1.15) / (2 * math.pi * 0.5 ** 2 / 4)) == 6
@@ -77,11 +80,11 @@ def test_sem_espaco_ou_fora_da_viga_so_estribos():
     """q = 24 kN/m: 4 φ12,5 embaixo enchem a camada, nenhuma dobrada cabe (6 estribos, como na V.6c1). Junto ao apoio
     (s = 0,3 m) a peça sairia da viga: só estribos."""
     res, arm = _armada(24.0)
-    [est] = am.suspender(arm, res, [am.CargaIndireta("V7", 2.5, 100.0, 0.15, 0.40)])
+    [est] = am.suspender(arm, res, [am.CargaIndireta("V7", 2.5, 100.0, 0.15, 0.40)], SEM_GRAMPO)
     assert isinstance(est, am.EstriboViga) and est.qtd == 6 and arm.dobradas == []
     assert any("não cabem na 1ª camada" in c[2] for c in arm.comprimentos)
     res, arm = _armada(10.0)
-    [est] = am.suspender(arm, res, [am.CargaIndireta("V8", 0.3, 50.0, 0.15, 0.40)])
+    [est] = am.suspender(arm, res, [am.CargaIndireta("V8", 0.3, 50.0, 0.15, 0.40)], SEM_GRAMPO)
     assert isinstance(est, am.EstriboViga) and any("sai da viga" in c[2] for c in arm.comprimentos)
 
 
@@ -90,11 +93,11 @@ def test_duas_cargas_disputam_o_espaco_e_opcao_desligada():
     Com `suspensao_dobrada=False`, tudo em estribos (o comportamento da V.6c1)."""
     res, arm = _armada(10.0)
     novos = am.suspender(arm, res, [am.CargaIndireta("V7", 2.4, 100.0, 0.15, 0.40),
-                                    am.CargaIndireta("V8", 2.7, 100.0, 0.15, 0.40)])
+                                    am.CargaIndireta("V8", 2.7, 100.0, 0.15, 0.40)], SEM_GRAMPO)
     assert [type(p).__name__ for p in novos] == ["DobradaViga", "EstriboViga"]
     res, arm = _armada(10.0)
     [est] = am.suspender(arm, res, [am.CargaIndireta("V7", 2.5, 100.0, 0.15, 0.40)],
-                         am.ParametrosArmacao(suspensao_dobrada=False))
+                         am.ParametrosArmacao(suspensao_grampo=False, suspensao_dobrada=False))
     assert est.qtd == math.ceil(100 / (50 / 1.15) / (2 * math.pi * 0.5 ** 2 / 4)) and arm.dobradas == []
 
 
@@ -103,6 +106,6 @@ def test_face_com_duas_camadas_so_estribos():
     do y da 1ª camada da peça, então só estribos: ⌈(150/43,48)/0,3927⌉ = 9."""
     res, arm = _armada(40.0)
     assert am._n_barras(arm.barras, am.INFERIOR, 2.5) == 6
-    [est] = am.suspender(arm, res, [am.CargaIndireta("V7", 2.5, 150.0, 0.15, 0.40)])
+    [est] = am.suspender(arm, res, [am.CargaIndireta("V7", 2.5, 150.0, 0.15, 0.40)], SEM_GRAMPO)
     assert isinstance(est, am.EstriboViga) and arm.dobradas == []
     assert est.qtd == math.ceil(150 / (50 / 1.15) / (2 * math.pi * 0.5 ** 2 / 4)) == 9

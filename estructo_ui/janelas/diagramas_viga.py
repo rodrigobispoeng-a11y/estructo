@@ -137,21 +137,19 @@ class PainelDiagramas(QWidget):
         y = 34.0
         p.setPen(QPen(QColor(CORES.texto), 1))
         p.setFont(QFont(self.font().family(), 9, QFont.Weight.DemiBold))
-        p.drawText(QPointF(8, 16), f"{self.d.nome} ({_fmt(self.d.b * 100, 0)}×{_fmt(self.d.h * 100, 0)})")
+        p.drawText(QRectF(x0, 6, x1 - x0, 18), Qt.AlignmentFlag.AlignCenter,      # nome e seção centrados sobre a viga
+                   f"{self.d.nome} ({_fmt(self.d.b * 100, 0)}×{_fmt(self.d.h * 100, 0)})")
         p.setBrush(QColor("#DDE3EA"))
         p.setPen(QPen(QColor(CORES.texto), 1.4))
         p.drawRect(QRectF(x0, y - 7, x1 - x0, 14))
         p.setFont(QFont(self.font().family(), 9))
         for a in self.d.apoios:
-            xa, xb, xc = self._x(a.s0), self._x(a.s1), self._x(a.centro)
-            if a.tipo.upper() == "PILAR":                       # a seção do pilar sob a viga
-                p.setBrush(QBrush(QColor("#A9B0BA"), Qt.BrushStyle.BDiagPattern))
-                p.drawRect(QRectF(xa, y + 7, max(xb - xa, 3), 14))
-            tri = QPolygonF([QPointF(xc, y + 21), QPointF(xc - 8, y + 35), QPointF(xc + 8, y + 35)])
+            xc = self._x(a.centro)                              # só o símbolo do apoio (sem a seção do pilar, 18/11)
+            tri = QPolygonF([QPointF(xc, y + 7), QPointF(xc - 8, y + 21), QPointF(xc + 8, y + 21)])
             p.setBrush(QColor(CORES.fundo_vista))
             p.drawPolygon(tri)
-            p.drawLine(QPointF(xc - 11, y + 38), QPointF(xc + 11, y + 38))
-            p.drawText(QRectF(xc - 30, y + 40, 60, 16), Qt.AlignmentFlag.AlignCenter, a.nome)
+            p.drawLine(QPointF(xc - 11, y + 24), QPointF(xc + 11, y + 24))
+            p.drawText(QRectF(xc - 30, y + 27, 60, 16), Qt.AlignmentFlag.AlignCenter, a.nome)
         p.setPen(QPen(QColor(CORES.borda_forte), 1, Qt.PenStyle.DashLine))
         p.drawLine(QPointF(0, ALTURA_VIGA - 2), QPointF(self.width(), ALTURA_VIGA - 2))
 
@@ -171,10 +169,16 @@ class PainelDiagramas(QWidget):
         x0, x1 = self._x(0.0), self._x(self.d.comprimento)
         y0 = self._y(chave, r, 0.0)
         lim = self.limite(chave)
-        # grade e eixo
-        p.setPen(QPen(QColor("#E3E7ED"), 1))
-        for a in self.d.apoios:
-            p.drawLine(QPointF(self._x(a.centro), r.top() + 26), QPointF(self._x(a.centro), r.bottom() - 22))
+        # quadriculado cinza claro (pedido de 18/11/2026): verticais nas divisões de x, horizontais a cada quarto da escala
+        p.setPen(QPen(QColor("#E6E9EE"), 1))
+        topo_g, base_g = self._y(chave, r, -lim if chave != "w" else 0.0), self._y(chave, r, lim)
+        topo_g, base_g = min(topo_g, base_g), max(topo_g, base_g)
+        for i in range(11):
+            xg = self._x(self.d.comprimento * i / 10)
+            p.drawLine(QPointF(xg, topo_g), QPointF(xg, base_g))
+        for i in range(0 if chave == "w" else -4, 5):
+            yg = self._y(chave, r, lim * i / 4)
+            p.drawLine(QPointF(x0, yg), QPointF(x1, yg))
         p.setPen(QPen(QColor(CORES.texto_secundario), 1))
         p.drawLine(QPointF(x0, y0), QPointF(x1, y0))
         p.setFont(QFont(self.font().family(), 8))

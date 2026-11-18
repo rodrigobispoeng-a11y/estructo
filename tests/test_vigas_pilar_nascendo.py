@@ -67,3 +67,19 @@ def test_desenho_tem_o_pilar_acima_da_viga():
     textos = [e for e in dxf.modelspace().query("TEXT") if e.dxf.text == "P3"]
     assert len(textos) == 1
     assert textos[0].dxf.insert.y > 0          # acima da viga (a face de baixo da viga é y = 0 na elevação)
+
+
+def test_arranque_do_pilar_em_dois_ferros_em_L():
+    """Exemplo P109 do escritório (18/11/2026): dois L por dentro das faces do P3 (1,90 e 2,10), afastados
+    c + φt + φ/2 = 3,0 + 0,5 + 0,8 = 4,3 cm, da quebra (15 cm acima do topo, 0,50 + 0,15 = 0,65 m) até 2 × 4,3 = 8,6 cm
+    acima da face de baixo, com o pé de 20 cm (a largura do pilar) para fora. Medidas reais em m."""
+    from estructo.aplicacoes import viga_desenho as vd
+    proj, ed, ter, v = _com_pilar()
+    vp = pr.processar_pavimento(proj, ed, ter.id, servico=False).vigas[v.id]
+    doc = vd.documento(vp.dimensionamento, vp.armacao)
+    ls = sorted((o.primitiva.pontos for o in doc.objetos if o.nivel == vd.N_FERRO and o.primitiva is not None),
+                key=lambda p: p[0][0])
+    esperado = [[(1.943, 0.65), (1.943, 0.086), (1.743, 0.086)], [(2.057, 0.65), (2.057, 0.086), (2.257, 0.086)]]
+    assert len(ls) == 2
+    for pts, ok in zip(ls, esperado):
+        assert [tuple(p) for p in pts] == [pytest.approx(q, abs=1e-6) for q in ok]

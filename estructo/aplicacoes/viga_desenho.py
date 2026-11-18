@@ -159,6 +159,14 @@ class _Viga:
                 d.linha(N_TEXTOS, (x, H), (x, H + PILAR_ACIMA))
             self._quebra(a, b, H + PILAR_ACIMA)
             d.texto(N_TEXTOS, pn.nome, (b + 0.1, H + 0.05), T_APOIO)
+            # arranque do pilar (pedido do Eng. Rodrigo, 18/11/2026, exemplo P109 do escritório): dois ferros em L,
+            # só representativos (as barras são do detalhe do pilar), por dentro das faces com c + φt + φ/2, da
+            # quebra até pouco acima dos positivos, com o pé para fora do pilar do tamanho da largura dele
+            dc = (self.par.cobrimento * 100 + self.par.phi_estribo / 10 + self.par.phi_long / 20) / E
+            y_pe = self.yb((pn.s0 + pn.s1) / 2) + 2 * dc               # acima dos positivos, sem encostar neles
+            pe = b - a
+            for x, sentido in ((a + dc, -1.0), (b - dc, 1.0)):
+                d.poli(N_FERRO, [(x, H + PILAR_ACIMA), (x, y_pe), (x + sentido * pe, y_pe)])
 
     def _fundo_lado(self, s_m: float) -> float:
         """Face de baixo do vão que contém s (a do vão inteiro, como nas linhas da viga); fora dos vãos, a de s."""
@@ -662,7 +670,15 @@ class _Viga:
         for p in corte.barras:
             px, py = x0 + self.sec(p.x), yb + self.sec(p.y)
             xs = linhas_x[round(p.y, 6)]
+            na_quina = abs(p.x - min(xs)) < 1e-9 or abs(p.x - max(xs)) < 1e-9
             px = e0 + r if abs(p.x - min(xs)) < 1e-9 else e1 - r if abs(p.x - max(xs)) < 1e-9 else px
+            # estribos entrelaçados (D-412): a barra de um ramo interno encosta por dentro do canto do estribo daquele
+            # ramo, como nas quinas, e não sobre a linha do ramo (pedido do Eng. Rodrigo, 18/11/2026)
+            if k > 1 and not na_quina and (abs(p.y - y_min) < 1e-9 or abs(p.y - y_max) < 1e-9):
+                passo_r = (e1 - e0) / (2 * k - 1)
+                i = round((px - e0) / passo_r)
+                if 0 < i < 2 * k - 1 and abs(px - (e0 + i * passo_r)) < passo_r / 4:
+                    px = e0 + i * passo_r + (r if i < k else -r)     # ramo da esquerda do estribo i ou da direita
             py = y_e0 + r if abs(p.y - y_min) < 1e-9 else y_e1 - r if abs(p.y - y_max) < 1e-9 else py
             d.circulo(N_PONTOS, (px, py), R_PONTO)
             ang = [math.radians(a) for a in range(0, 360, 45)]

@@ -102,6 +102,15 @@ class ParametrosArmacao:
     # n ≥ ramos nas faces de cima e de baixo, trocando a bitola por outra menor de área equivalente quando o consumo
     # fica menor (ex.: 5 ø 12.5 no lugar de 3 ø 16); bitola mínima dessa troca
     barra_nos_vertices: bool = True
+    # furos (V.6c4b2, exemplo V5 do escritório, 18/11/2026: «2 N7 ø 8», banzos «3 N9 ø 5», suspensão do φ dos estribos)
+    phi_furo: float = 8.0             # barras horizontais acima e abaixo do furo
+    phi_banzo_furo: float = 5.0       # estribos dos banzos
+    s_banzo_furo: float = 15.0        # cm, espaçamento máximo dos estribos dos banzos (HIPÓTESE, D-416)
+    banzo_furo_min: float = 15.0      # cm: furo mais estreito que isso não leva estribos nos banzos (V5: F11, D-416)
+    # D-416 (exemplo V5 do escritório, 18/11/2026: o F11 de ø10 dispensa a verificação da 13.2.5.1 e mesmo assim tem o
+    # Det. F11): o furo que dispensa leva o reforço construtivo (2 barras em cima e 2 embaixo, 1 estribo de suspensão
+    # de cada lado); False = só o contorno do furo
+    reforcar_furo_dispensado: bool = True
     # estribo fechado (lado de cima sobreposto) nos vãos com torção (exemplo do escritório, 18/11/2026)
     estribo_fechado_torcao: bool = True
     # D-413: estribo de 2 ramos feito de 2 peças em C (exemplo do escritório, 18/11/2026); desligado por padrão e
@@ -509,6 +518,56 @@ class PilarNascendo:
     largura: float = 0.0              # m, dimensão da seção na direção transversal à viga (0 = desconhecida)
 
 
+@dataclass(frozen=True)
+class PecaFuro:
+    """Uma peça do reforço de um furo (V.6c4b2, exemplo V5 do escritório): barra reta («barra») ou estribo fechado
+    («estribo», b × h externos, ganchos de `gancho` cm). `papel`: «sup»/«inf» (barras acima e abaixo do furo, estribos
+    dos banzos) ou «suspensao» (estribos dos dois lados, toda a altura). Medidas em cm."""
+    furo: str
+    papel: str
+    tipo: str
+    qtd: int
+    phi: float
+    reto: float = 0.0
+    b: float = 0.0
+    h: float = 0.0
+    gancho: float = 0.0
+    ancoragem: float = 0.0            # barra: trecho além de cada borda do furo
+
+    @property
+    def comprimento(self) -> int:
+        if self.tipo == "barra":
+            return math.ceil(self.reto - 1e-6)
+        return math.ceil(2 * (self.b + self.h) + 2 * self.gancho - 1e-6)
+
+    def forma(self) -> tuple:
+        return ("furo", self.furo, self.papel, self.tipo, self.phi, self.comprimento)
+
+
+@dataclass(frozen=True)
+class FuroArmado:
+    """Furo com o reforço detalhado (V.6c4b2): centro em s (m), dimensões em cm, `faixa` de cada lado com os estribos
+    de suspensão (cm) e as peças. Os estribos da viga ficam interrompidos em [s − a/2 − faixa, s + a/2 + faixa]."""
+    nome: str
+    s: float
+    largura: float
+    altura: float
+    topo: float                       # cm, do topo da viga ao topo do furo
+    circular: bool
+    hs: float
+    hi: float
+    faixa: float
+    pecas: tuple[PecaFuro, ...]
+
+    @property
+    def regiao(self) -> tuple[float, float]:
+        r = (self.largura / 2.0 + self.faixa) / CM
+        return self.s - r, self.s + r
+
+    def peca(self, papel: str, tipo: str) -> PecaFuro | None:
+        return next((p for p in self.pecas if p.papel == papel and p.tipo == tipo), None)
+
+
 @dataclass
 class ArmacaoViga:
     viga: str
@@ -526,6 +585,7 @@ class ArmacaoViga:
     grampos: list[GrampoViga] = field(default_factory=list)       # D-405: grampos de suspensão
     grampos_ancoragem: list[GrampoAncoragem] = field(default_factory=list)   # D-409
     pilares_nascendo: list[PilarNascendo] = field(default_factory=list)      # D-410: só no desenho
+    furos: list[FuroArmado] = field(default_factory=list)                    # V.6c4b2: reforço dos furos
 
     def numerar(self) -> None:
         """N1, N2, ...: em cima, embaixo (da esquerda para a direita), barras dobradas, estribos e pele; peças da
@@ -545,6 +605,10 @@ class ArmacaoViga:
         for b in self.barras:
             if b.face == PELE:
                 self.marcas[id(b)] = numeros.setdefault(b.forma(), len(numeros) + 1)
+        # os furos por último, cada peça com o seu número (V5 do escritório: F8 → N7 a N11, F10 → N12 a N16)
+        for f in sorted(self.furos, key=lambda f: f.s):
+            for p in f.pecas:
+                self.marcas[id(p)] = numeros.setdefault(p.forma(), len(numeros) + 1)
 
     def marca(self, peca) -> int:
         return self.marcas[id(peca)]
@@ -562,6 +626,11 @@ class ArmacaoViga:
         for e in self.estribos:
             linha = por.setdefault(self.marca(e), [self.aco_estribo, e.phi, 0, e.comprimento, ""])
             linha[2] += e.qtd
+        for f in self.furos:
+            for p in f.pecas:
+                aco = self.aco if p.tipo == "barra" else ("50A" if p.phi in ferros.BITOLAS["50A"] else "60A")
+                linha = por.setdefault(self.marca(p), [aco, p.phi, 0, p.comprimento, ""])
+                linha[2] += p.qtd
         return [ferros.Posicao(self.viga, n, aco, phi, qtd, comp, face=f)
                 for n, (aco, phi, qtd, comp, f) in sorted(por.items())]
 
@@ -1230,8 +1299,110 @@ def armar_viga(res: ResultadoViga, par: ParametrosArmacao = ParametrosArmacao())
     arm = ArmacaoViga(ent.nome or ent.viga_id, barras, estribos, ancoragens, comprimentos, avisos,
                       ACO_TABELA[pv.fyk], aco_est, dobradas_cortante=dob_cortante)
     arm.grampos_ancoragem = grampos_anc
+    arm.furos = _furos_armados(res, par, estribos, avisos)
+    arm.estribos = _interromper_estribos(arm.estribos, arm.furos)
     arm.numerar()
     return arm
+
+
+@dataclass(frozen=True)
+class _Construtivo:
+    """Banzos do furo que dispensa a verificação (D-416): o reforço construtivo, sem esforço."""
+    hs: float
+    hi: float
+    trecho_suspensao: float
+    as_long: float = 0.0
+    asw_sup: float = 0.0
+    asw_inf: float = 0.0
+    asw_suspensao: float = 0.0
+    tracionado_embaixo: bool = True
+    construtivo: bool = True
+
+
+def _furos_armados(res: ResultadoViga, par: ParametrosArmacao, estribos: list, avisos: list) -> list[FuroArmado]:
+    """V.6c4b2: as peças do reforço de cada furo que não dispensa a verificação (13.2.5.1), pelo modelo de dois banzos
+    da V.6c4b1 (`furos.ArmaduraFuro`), no formato do exemplo V5 do escritório (18/11/2026). HIPÓTESES da D-416:
+    - barras horizontais acima e abaixo do furo, φ `phi_furo`: no banzo tracionado n ≥ As,long/A1 (a camada junto à
+      abertura), no comprimido 2 (construtivas); cada uma passa ℓb,nec (9.4.2.5, As,calc/As,ef, α = 1) além das bordas;
+    - estribos dos banzos, φ `phi_banzo_furo`, b × (h do banzo − 2c), n = máx(⌊a/s⌋ + 1; Asw·a/(2·A1)) com s ≤
+      `s_banzo_furo`; furo com a < `banzo_furo_min` não leva (como o F11 do V5);
+    - estribos de suspensão iguais aos da viga, n por lado = máx(1; Asw,susp/(2·A1)), numa faixa = `trecho_suspensao`
+      de cada lado do furo; os estribos da viga ficam interrompidos no furo e nas faixas."""
+    ent, pv = res.entrada, res.parametros
+    c = pv.cobrimento * CM
+    saida = []
+    for vf in getattr(res, "furos", ()):
+        f = vf.furo
+        a, hf = f.largura * CM, f.altura * CM
+        bw, h = (x * CM for x in ent.secao(f.s))
+        arm_f = vf.armadura
+        if arm_f is None:
+            if not par.reforcar_furo_dispensado:
+                continue
+            # reforço construtivo (D-416): sem esforço no banzo, As,long = 0, sem estribos de banzo calculados
+            hs0 = f.topo * CM
+            arm_f = _Construtivo(hs=hs0, hi=h - hs0 - hf, trecho_suspensao=max(min(hs0, h - hs0 - hf), 10.0))
+        hs, hi = arm_f.hs, arm_f.hi
+        est_viga = next((e for e in estribos if not e.suspensao and e.s0 - 1e-6 <= f.s <= e.s1 + 1e-6), None)
+        phit = est_viga.phi if est_viga else pv.phi_estribo
+        pecas = []
+        a1 = pm.area_barra(par.phi_furo)
+        for papel, y_barra, tracionado in (("sup", h - hs, not arm_f.tracionado_embaixo),
+                                           ("inf", hi, arm_f.tracionado_embaixo)):
+            n = max(2, math.ceil(arm_f.as_long / a1 - 1e-9)) if tracionado else 2
+            as_calc = arm_f.as_long if tracionado and not getattr(arm_f, "construtivo", False) else n * a1
+            boa = boa_aderencia(y_barra, h)
+            lbn = anc.lb_nec(pv.fck, par.phi_furo, min(1.0, as_calc / (n * a1)), 1.0, ACO_ANCORAGEM[pv.fyk], boa,
+                             pv.crit.gama_c, pv.crit.gama_s) / 10.0
+            lbn = math.ceil(lbn - 1e-6)
+            pecas.append(PecaFuro(f.nome, papel, "barra", n, par.phi_furo, reto=a + 2 * lbn, ancoragem=lbn))
+        if a >= par.banzo_furo_min - 1e-9:
+            a1b = pm.area_barra(par.phi_banzo_furo)
+            for papel, hb, asw in (("sup", hs, arm_f.asw_sup), ("inf", hi, arm_f.asw_inf)):
+                n = max(math.floor(a / par.s_banzo_furo + 1e-9) + 1, math.ceil(asw * a / 100.0 / (2 * a1b) - 1e-9))
+                pecas.append(PecaFuro(f.nome, papel, "estribo", n, par.phi_banzo_furo, b=bw - 2 * c,
+                                      h=math.floor(hb - 2 * c + 1e-6), gancho=gancho_estribo(par.phi_banzo_furo)))
+        n_s = max(1, math.ceil(arm_f.asw_suspensao / (2 * pm.area_barra(phit)) - 1e-9))
+        b_e = est_viga.b if est_viga else bw - 2 * c
+        h_e = est_viga.h if est_viga else h - 2 * c
+        pecas.append(PecaFuro(f.nome, "suspensao", "estribo", 2 * n_s, phit, b=b_e, h=h_e, gancho=gancho_estribo(phit)))
+        saida.append(FuroArmado(f.nome, f.s, a, hf, f.topo * CM, f.circular, hs, hi, arm_f.trecho_suspensao,
+                                tuple(pecas)))
+    return saida
+
+
+def _interromper_estribos(estribos: list, furos: list) -> list:
+    """Os estribos da viga param no furo e nas faixas de suspensão (exemplo V5 do escritório: a faixa «N5 C/22» se
+    divide em volta de cada furo); cada pedaço recontado pelo espaçamento dele."""
+    if not furos:
+        return estribos
+    saida = []
+    for e in estribos:
+        pedacos = [(e.s0, e.s1)]
+        if not e.suspensao:
+            for f in furos:
+                r0, r1 = f.regiao
+                novos = []
+                for a, b in pedacos:
+                    if r1 <= a or r0 >= b:
+                        novos.append((a, b))
+                        continue
+                    if r0 > a:
+                        novos.append((a, r0))
+                    if r1 < b:
+                        novos.append((r1, b))
+                pedacos = novos
+        if pedacos == [(e.s0, e.s1)]:
+            saida.append(e)
+            continue
+        n_velho = max(1, math.ceil((e.s1 - e.s0) * CM / e.s - 1e-9))
+        por_pos = max(1, e.qtd // n_velho)
+        for a, b in pedacos:
+            if (b - a) * CM < 1.0:
+                continue
+            n = max(1, math.ceil((b - a) * CM / e.s - 1e-9))
+            saida.append(dataclasses.replace(e, qtd=n * por_pos, s0=a, s1=b))
+    return saida
 
 
 def _planos_no_desenho(res: ResultadoViga, ini: float, fim: float, avisos: list, comprimentos: list

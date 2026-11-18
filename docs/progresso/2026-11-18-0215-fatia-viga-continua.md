@@ -1,4 +1,4 @@
-# 18/11/2026 02h15 UTC — Fatia 2 de vigas: contínua com balanço e apoio em viga
+## 18/11/2026 02h15 UTC — Fatia 2 de vigas: contínua com balanço e apoio em viga
 
 Escolha do Eng. Rodrigo (cartão de decisão): «Contínua com balanço e apoio em viga».
 

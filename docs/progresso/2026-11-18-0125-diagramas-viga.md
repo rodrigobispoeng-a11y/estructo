@@ -1,4 +1,4 @@
-# 18/11/2026 01h25 UTC — Tela «Diagramas da viga» (fatia 1)
+## 18/11/2026 01h25 UTC — Tela «Diagramas da viga» (fatia 1)
 
 Item: visualização dos esforços da viga isolada (proposta visual 06 com os ajustes do Eng. Rodrigo).
 

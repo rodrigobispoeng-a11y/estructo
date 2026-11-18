@@ -1,4 +1,4 @@
-# 18/11/2026 03h45 UTC — Fatia 2 de vigas: detalhe VALIDADO pelo Eng. Rodrigo
+## 18/11/2026 03h45 UTC — Fatia 2 de vigas: detalhe VALIDADO pelo Eng. Rodrigo
 
 Item: fatia vertical de vigas (contínua com balanço e apoio em viga; V1 e V2 do caso de teste). PR #535.
 

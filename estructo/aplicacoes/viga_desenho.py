@@ -64,6 +64,7 @@ CHAMADA_INF = 0.35                  # base da chamada abaixo da barra de baixo
 RETO_TEXTO = 0.1                    # base do valor do trecho reto acima da barra
 PERNA_ESQ, PERNA_DIR = 0.1, 0.3     # inserção do valor da perna (vertical) à esquerda / direita da barra
 PILAR_ABAIXO = 0.8                  # 40 cm de pilar abaixo da viga (1:50)
+PILAR_ACIMA = 0.3                   # pilar que nasce na viga: 15 cm acima, abaixo da linha dos estribos (D-410)
 NOME_APOIO = 0.575                  # base do nome do apoio abaixo da face de baixo
 DX_CORTE = 2.4                      # da face do último apoio à face esquerda do corte
 TITULO_ACIMA = 0.5                  # base do título acima do topo das faces dos apoios
@@ -140,6 +141,14 @@ class _Viga:
             yb = max(H - cg.h * 100 / E, 0.0)
             d.poli(N_TEXTOS, [(a, H), (a, yb), (b, yb), (b, H)])
             d.texto(N_TEXTOS, cg.nome, (b + 0.04, yb - T_APOIO - 0.04), T_APOIO)   # junto do vértice, embaixo à direita
+        # pilar que nasce na viga (D-410): o trecho de pilar acima da face de cima, espelho do pilar de apoio
+        # (quebra no alto e nome à direita, no topo)
+        for pn in getattr(self.arm, "pilares_nascendo", []):
+            a, b = self.X(pn.s0), self.X(pn.s1)
+            for x in (a, b):
+                d.linha(N_TEXTOS, (x, H), (x, H + PILAR_ACIMA))
+            self._quebra(a, b, H + PILAR_ACIMA)
+            d.texto(N_TEXTOS, pn.nome, (b + 0.1, H + 0.05), T_APOIO)
 
     def _quebra(self, a: float, b: float, y: float) -> None:
         """Quebra do pilar (028: «_CORPIL» no pé do trecho desenhado)."""

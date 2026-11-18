@@ -449,6 +449,14 @@ class DobradaCortante:
                 round(self.reto_inf), round(self.gancho_sup))
 
 
+@dataclass(frozen=True)
+class PilarNascendo:
+    """Pilar que nasce sobre a viga (D-410): nome e faces em s (m, ao longo do eixo da viga), para o desenho."""
+    nome: str
+    s0: float
+    s1: float
+
+
 @dataclass
 class ArmacaoViga:
     viga: str
@@ -465,6 +473,7 @@ class ArmacaoViga:
     apoiadas: list = field(default_factory=list)                  # CargaIndireta suspensas (projeção no desenho)
     grampos: list[GrampoViga] = field(default_factory=list)       # D-405: grampos de suspensão
     grampos_ancoragem: list[GrampoAncoragem] = field(default_factory=list)   # D-409
+    pilares_nascendo: list[PilarNascendo] = field(default_factory=list)      # D-410: só no desenho
 
     def numerar(self) -> None:
         """N1, N2, ...: em cima, embaixo (da esquerda para a direita), barras dobradas, estribos e pele; peças da

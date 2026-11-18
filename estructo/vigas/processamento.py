@@ -11,12 +11,15 @@ Cadeia (cada passo é um módulo que já existe, com os testes de oráculo dele;
 4. `vigas.entrada.entrada_da_viga` + `vigas.dimensionamento.dimensionar_viga` (V.5): flexão, cortante, torção;
 5. `vigas.armacao.armar_viga` (V.6): barras, estribos e ancoragens; `cortes` para o desenho;
    5b. `vigas.armacao.suspender` (V.6c1/V.6c3a): suspensão na viga que recebe outra, com a reação de cálculo da apoiada;
+   5c. `pilares_nascendo` (D-410): pilar que nasce na viga, só para o desenho (a carga já está na grelha);
 6. ELS pela grelha (D-287): flecha na grelha não linear com a armadura real (`servico`), fissuração (`fissuracao`).
 
 D-401: os esforços do solver passam a dimensionar (a D-282 os segurava até as combinações do G06, que entraram no
 S.4a). O formato de dados entre tela e cálculo está em `docs/fatias/FORMATO-DADOS-ELEMENTO.md`.
 """
 from __future__ import annotations
+
+import math
 
 from dataclasses import dataclass, field
 
@@ -108,12 +111,14 @@ def processar_pavimento(projeto, edificio, pavimento_id: str, ocorrencia: int = 
                                               ocorrencia=ocorrencia, eixo=vp.entrada.eixo)
             par = parametros_da_viga(projeto, edificio, pav, v)
             vp.dimensionamento = dm.dimensionar_viga(vp.entrada, vp.esforco, par)
-            vp.armacao = am.armar_viga(vp.dimensionamento)
+            vp.armacao = am.armar_viga(vp.dimensionamento,
+                                       am.ParametrosArmacao(tipo_estribo=getattr(v, "tipo_estribo", "Automático")))
         except (en.ErroEntradaViga, lt.ErroLeitura, dm.ErroDimensionamento, ValueError) as erro:
             vp.erro = str(erro)
             continue
         vp.avisos += list(vp.dimensionamento.avisos) + list(am.cobertura(vp.armacao.barras, vp.dimensionamento))
     _suspensoes(proc)
+    _pilares_nascendo(proc, edificio, pavimento_id)
     for vp in proc.vigas.values():
         if servico and vp.ok and vp.armacao is not None:
             try:
@@ -175,6 +180,43 @@ def _suspensoes(proc: ProcessamentoGrelha) -> None:
         antes = len(vp.armacao.avisos)
         am.suspender(vp.armacao, vp.dimensionamento, cargas_)
         vp.avisos += list(vp.armacao.avisos[antes:])
+
+
+def pilares_nascendo(edificio, pavimento_id: str, entrada) -> list[am.PilarNascendo]:
+    """Pilares que nascem em viga nesta planta (`nasce_em` «Viga», primeira planta = esta) com o centro da seção
+    dentro da largura da viga: nome e faces em s, pela projeção do contorno da seção no eixo (D-410)."""
+    from estructo.geometria import poligonos as pg
+    from estructo.geometria.solidos import contorno_do_pilar
+    from estructo.modelo.elementos import plantas_do_pilar
+    saida = []
+    for pilar in edificio.pilares:
+        if pilar.nasce_em != "Viga" or not pilar.lances:
+            continue
+        plantas = plantas_do_pilar(edificio, pilar)
+        if not plantas or plantas[0].id != pavimento_id:
+            continue
+        lance = next((lc for lc in pilar.lances if lc.pavimento_id == pavimento_id), pilar.lances[0])
+        poli = contorno_do_pilar(pilar, lance)
+        c = pg.centroide(list(poli))
+        s, _ang = en.posicao_no_eixo(entrada.eixo, c)
+        if math.dist(ponto_do_eixo(entrada.eixo, s), c) > entrada.b / 2 + 1e-3:
+            continue
+        ss = [en.posicao_no_eixo(entrada.eixo, q)[0] for q in poli]
+        # largura transversal: afastamento de cada vértice ao eixo, com sinal, pela normal do eixo em s
+        p0, p1 = ponto_do_eixo(entrada.eixo, s), ponto_do_eixo(entrada.eixo, min(s + 0.01, entrada.comprimento))
+        if math.dist(p0, p1) < 1e-9:
+            p0, p1 = ponto_do_eixo(entrada.eixo, s - 0.01), p0
+        tx, ty = (p1[0] - p0[0]) / math.dist(p0, p1), (p1[1] - p0[1]) / math.dist(p0, p1)
+        off = [(q[0] - p0[0]) * -ty + (q[1] - p0[1]) * tx for q in poli]
+        saida.append(am.PilarNascendo(pilar.nome, min(ss), max(ss), max(off) - min(off)))
+    return sorted(saida, key=lambda p: p.s0)
+
+
+def _pilares_nascendo(proc: ProcessamentoGrelha, edificio, pavimento_id: str) -> None:
+    """Passo 5c: pilar que nasce na viga, para o desenho (a carga dele já entra na grelha, K3-CARGA-PILAR)."""
+    for vp in proc.vigas.values():
+        if vp.ok and vp.armacao is not None:
+            vp.armacao.pilares_nascendo = pilares_nascendo(edificio, pavimento_id, vp.entrada)
 
 
 def _flechas(proc: ProcessamentoGrelha, projeto, edificio, vp: VigaProcessada, ocorrencia: int):

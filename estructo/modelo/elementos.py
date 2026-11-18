@@ -48,6 +48,9 @@ MESA_COLABORANTE = ("Padrão da norma", "Máxima", "Fixa")
 TRABALHO_VIGA = ("Viga", "Tirante", "Escora")
 TRANSICAO_VIGA = ("Pela geometria", "Sempre", "Nunca")
 DETALHAR_VIGA = ("Sim", "Não", "Como viga de compatibilização")
+# tipo do estribo escolhido no editor de armaduras (pedido do Eng. Rodrigo, 18/11/2026; D-413): «Automático» segue os
+# critérios (fechado com torção, aberto onde pode se o critério estiver ligado)
+TIPOS_ESTRIBO_VIGA = ("Automático", "Normal", "Fechado", "Aberto", "Em C")
 
 TIPOS_LAJE = ("Maciça", "Nervurada", "Treliçada")
 # K.9b5 (D-116): modelo estrutural da escada. Lisa: laje inclinada com os degraus por cima; plissada: laje dobrada de
@@ -217,6 +220,11 @@ class Viga:
     # H.1: eixo em planta (m, polilinha) e apoios por ID (pilares ou vigas da mesma planta)
     pontos: list[tuple[float, float]] = field(default_factory=list)
     apoios: list[str] = field(default_factory=list)
+    # variação de seção por trecho do eixo (pedido do Eng. Rodrigo, 18/11/2026; como o «Alterar trecho» do TQS,
+    # docs.tqs.com.br id 3778; D-411): {"trecho": i, "b": m, "h": m} vale no trecho i (pontos[i] → pontos[i+1]);
+    # trecho sem entrada fica com b × h da viga (a seção predominante). O topo fica alinhado (dfs da viga).
+    secoes_trecho: list[dict[str, float]] = field(default_factory=list)
+    tipo_estribo: str = TIPOS_ESTRIBO_VIGA[0]
     # m, deslocamento do título na planta em relação à posição automática (grip, pedido de 09/11/2026); None = automática
     deslocamento_titulo: tuple[float, float] | None = None
     # m, deslocamento da dimensão (seção) em relação ao lugar automático junto do título; o título leva a dimensão
@@ -1262,12 +1270,14 @@ def validar_viga(viga: Viga, base: str) -> list:
     if not viga.nome.strip():
         p.append(Problema(ERRO, f"{base}.nome", "Viga sem nome."))
     for campo, lista in (("alinhamento", ALINHAMENTOS_VIGA), ("mesa", MESA_COLABORANTE), ("trabalho", TRABALHO_VIGA),
-                         ("transicao", TRANSICAO_VIGA), ("ambiente", AMBIENTES), ("detalhar", DETALHAR_VIGA)):
+                         ("transicao", TRANSICAO_VIGA), ("ambiente", AMBIENTES), ("detalhar", DETALHAR_VIGA),
+                         ("tipo_estribo", TIPOS_ESTRIBO_VIGA)):
         if _fora_da_lista(getattr(viga, campo), lista):
             p.append(Problema(ERRO, f"{base}.{campo}", f"{nome}: opção desconhecida ({getattr(viga, campo)})."))
     if not (_positivo(viga.b) and _positivo(viga.h)):
         p.append(Problema(ERRO, f"{base}.secao", f"{nome}: largura e altura devem ser maiores que zero."))
     p.extend(problemas_das_cargas(viga, base, nome))
+    p.extend(problemas_das_secoes_trecho(viga, base, nome))
     for campo in ("dfs", "excentricidade"):
         if not _finito(getattr(viga, campo)):
             p.append(Problema(ERRO, f"{base}.{campo}", f"{nome}: valor numérico inválido."))
@@ -1283,6 +1293,55 @@ def validar_viga(viga: Viga, base: str) -> list:
     if viga.trabalho != "Viga" and viga.protendida:
         p.append(Problema(AVISO, f"{base}.protendida", f"{nome}: protendida e trabalhando como {viga.trabalho.lower()}."))
     return p
+
+
+def problemas_das_secoes_trecho(viga: Viga, base: str, nome: str) -> list:
+    """D-411: cada entrada com trecho existente (inteiro, 0..pontos−2), sem repetir, e b, h maiores que zero."""
+    from estructo.modelo import ERRO, Problema
+    p: list = []
+    vistos: set[int] = set()
+    n = max(len(viga.pontos) - 1, 0)
+    for i, t in enumerate(getattr(viga, "secoes_trecho", []) or []):
+        cam = f"{base}.secoes_trecho[{i}]"
+        if not isinstance(t, dict) or not isinstance(t.get("trecho"), int) or isinstance(t.get("trecho"), bool):
+            p.append(Problema(ERRO, cam, f"{nome}: seção de trecho inválida."))
+            continue
+        k = t["trecho"]
+        if not (0 <= k < n) and viga.pontos:
+            p.append(Problema(ERRO, cam, f"{nome}: trecho {k + 1} não existe no eixo."))
+        if k in vistos:
+            p.append(Problema(ERRO, cam, f"{nome}: trecho {k + 1} com duas seções."))
+        vistos.add(k)
+        if not (_positivo(t.get("b")) and _positivo(t.get("h"))):
+            p.append(Problema(ERRO, cam, f"{nome}: trecho {k + 1} com largura ou altura inválida."))
+    return p
+
+
+def secoes_ao_longo(viga) -> list[tuple[float, float, float]]:
+    """D-411: [(s de início, b, h), ...] ao longo do eixo da viga (m), em ordem, um por mudança de seção; o primeiro
+    começa em s = 0. Sem `secoes_trecho`, [(0, b, h)]."""
+    import math
+    por_trecho = {t["trecho"]: (float(t["b"]), float(t["h"])) for t in getattr(viga, "secoes_trecho", []) or []
+                  if isinstance(t, dict) and "trecho" in t}
+    saida: list[tuple[float, float, float]] = []
+    s = 0.0
+    pontos = list(getattr(viga, "pontos", []) or [])
+    for i in range(max(len(pontos) - 1, 1)):
+        b, h = por_trecho.get(i, (float(viga.b), float(viga.h)))
+        if not saida or (abs(saida[-1][1] - b) > 1e-9 or abs(saida[-1][2] - h) > 1e-9):
+            saida.append((s, b, h))
+        if i + 1 < len(pontos):
+            s += math.dist(pontos[i], pontos[i + 1])
+    return saida
+
+
+def secao_em(secoes: list[tuple[float, float, float]], s: float) -> tuple[float, float]:
+    """(b, h) na abscissa s pela lista de `secoes_ao_longo` (na mudança vale a seção que começa ali)."""
+    b, h = secoes[0][1], secoes[0][2]
+    for s0, bb, hh in secoes:
+        if s >= s0 - 1e-9:
+            b, h = bb, hh
+    return b, h
 
 
 # --- H.1: geometria de viga, laje e abertura -----------------------------------------------------

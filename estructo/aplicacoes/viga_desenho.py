@@ -42,6 +42,7 @@ N_FERRO, N_TEXTOS, N_TITULO, N_ELEVACAO = 220, 221, 222, 223
 N_NA_SECAO, N_PONTOS, N_CHAMADAS_CORTE, N_FACES, N_TEXTOS_ARMACAO = 230, 232, 233, 234, 229
 N_ESTRIBOS_GABARITO = 235
 N_COTA_PONTA, N_HACHURA_SECAO, N_COSTELA = 236, 237, 238
+N_ESTRIBO_C = 239
 # Os nomes decidem a camada do escritório (`saida_folha.categoria_do_nivel`) e o tipo de linha (`tipo_de_linha_do_nivel`)
 NIVEIS = ((N_FERRO, "Armaduras"), (N_TEXTOS, "Contorno, cotas e textos"), (N_TITULO, "Título"),
           (N_ELEVACAO, "Barras na elevação (na seção longitudinal)"),
@@ -52,7 +53,9 @@ NIVEIS = ((N_FERRO, "Armaduras"), (N_TEXTOS, "Contorno, cotas e textos"), (N_TIT
           # exemplo V255/V256 do escritório (18/11/2026): a linha da cota da ponta solta em INDICACAO, tracejada
           # (ESTILO_TQS_0002: 1 mm de traço e 3 mm de espaço); a seção do corte com a hachura do concreto
           (N_COTA_PONTA, "Indicação da cota da ponta (tracejada TQS)"), (N_HACHURA_SECAO, "Hachura do concreto"),
-          (N_COSTELA, "Pele na seção: costela (tracejada longa TQS)"))
+          (N_COSTELA, "Pele na seção: costela (tracejada longa TQS)"),
+          # estribo em C (D-413, exemplo do escritório «2x9 N10», 18/11/2026): a peça oposta tracejada na forma
+          (N_ESTRIBO_C, "Armaduras: a outra peça do estribo em C (tracejada longa TQS)"))
 E, S = 50, 25                       # escala da elevação e do corte (028)
 T = 0.2                             # textos do detalhe (cm de papel)
 T_TITULO, T_SECAO, T_APOIO, T_CORTE, T_ROT_CORTE, T_ESTRIBO = 0.68, 0.3, 0.25, 0.34, 0.18, 0.17
@@ -64,6 +67,7 @@ CHAMADA_INF = 0.35                  # base da chamada abaixo da barra de baixo
 RETO_TEXTO = 0.1                    # base do valor do trecho reto acima da barra
 PERNA_ESQ, PERNA_DIR = 0.1, 0.3     # inserção do valor da perna (vertical) à esquerda / direita da barra
 PILAR_ABAIXO = 0.8                  # 40 cm de pilar abaixo da viga (1:50)
+PILAR_ACIMA = 0.3                   # pilar que nasce na viga: 15 cm acima, abaixo da linha dos estribos (D-410)
 NOME_APOIO = 0.575                  # base do nome do apoio abaixo da face de baixo
 DX_CORTE = 2.4                      # da face do último apoio à face esquerda do corte
 TITULO_ACIMA = 0.5                  # base do título acima do topo das faces dos apoios
@@ -72,6 +76,8 @@ FACES_ACIMA = 4.95                  # topo das linhas das faces acima da face de
 ROT_CORTE_DX, ROT_CORTE_BASE = 0.36, 0.09   # chamada «2 ø 10» depois da face do corte; base abaixo do centro da barra
 PONTILHADO_TRACO, PONTILHADO_VAO = 0.03, 0.06   # linha de chamada pontilhada: traço e vão (cm de papel)
 R_PONTO = 0.05                      # barra no corte: círculo cheio de 1 mm
+ARRANQUE_ANTES = 0.1                # o arranque termina antes da quebra do pilar (cm de papel)
+GANCHO_U = 0.06                     # gancho a 135° do estribo aberto (cm de papel), em cada perna
 ESTRIBO_Y0 = 0.13                   # base da forma do estribo acima da face de baixo da viga
 ESTRIBO_CHAMADA = 0.75              # base da chamada da forma do estribo abaixo da face de baixo
 FOLGA_CORTE = 0.5                   # folga mínima entre o gancho do estribo e a face de baixo do corte
@@ -89,11 +95,20 @@ class _Viga:
         self.res, self.arm = res, arm
         self.ent, self.par = res.entrada, res.parametros
         self.d = pd._Det(E, S, pd.ESTILOS[pd.MODELO_LANCE])
-        self.H = self.ent.h * 100.0 / E
+        # D-411: com variação de seção o topo fica alinhado e H é a maior altura; a face de baixo de cada trecho fica
+        # em `yb(s)` (0 na seção mais alta)
+        self.H = max([self.ent.h] + [h for _s, _b, h in self.ent.secoes]) * 100.0 / E
         self.cortes = am.cortes(arm, res)
         self.ocupado: list[tuple] = []           # caixas (x0, x1, y0, y1) já ocupadas por barras rebatidas e cotas
         self._pontas: list = []
         self.cotas_pontas: list = []              # (s da ponta, s da face, valor cm, y da cota)
+
+    def yb(self, s_m: float) -> float:
+        """Face de baixo da viga em s (cm de papel): 0 na seção mais alta (D-411)."""
+        return self.H - self.ent.secao(s_m)[1] * 100.0 / E
+
+    def yb_vao(self, v) -> float:
+        return self.H - self.ent.secao_vao(v)[1] * 100.0 / E
 
     def X(self, s_m: float) -> float:
         """s (m, ao longo do eixo) em cm de papel na elevação."""
@@ -107,10 +122,21 @@ class _Viga:
     def elevacao(self) -> None:
         d, ent, H = self.d, self.ent, self.H
         apoios = sorted(ent.apoios, key=lambda a: a.s0)
+        # pilar que nasce com a largura da viga: a face de cima não passa sob ele (pedido do Eng. Rodrigo, 18/11/2026)
+        vazios = sorted((self.X(pn.s0), self.X(pn.s1)) for pn in getattr(self.arm, "pilares_nascendo", [])
+                        if abs(pn.largura - self.ent.b) < 1e-3)
         for v in ent.vaos:
             a, b = self.X(v.s0), self.X(v.s1)
-            d.linha(N_TEXTOS, (a, 0.0), (b, 0.0))
-            d.linha(N_TEXTOS, (a, H), (b, H))
+            d.linha(N_TEXTOS, (a, self.yb_vao(v)), (b, self.yb_vao(v)))
+            x = a
+            for va, vb in vazios:
+                if vb <= x or va >= b:
+                    continue
+                if va > x:
+                    d.linha(N_TEXTOS, (x, H), (va, H))
+                x = max(x, vb)
+            if x < b:
+                d.linha(N_TEXTOS, (x, H), (b, H))
         # as extremidades da viga: a face de fora do pilar extremo (o vão é livre, de face a face) ou a ponta do balanço
         ini = self.X(min([v.s0 for v in ent.vaos] + [a.s0 for a in apoios]))
         fim = self.X(max([v.s1 for v in ent.vaos] + [a.s1 for a in apoios]))
@@ -120,9 +146,10 @@ class _Viga:
                 d.linha(N_TEXTOS, (a, H), (b, H))
                 # a face do pilar sobe até o topo só na extremidade da viga; no meio (ou antes do balanço) a viga de
                 # largura constante passa sem linha (pedido do Eng. Rodrigo, 18/11/2026)
-                for x in (a, b):
+                for x, s_lado in ((a, ap.s0 - 1e-4), (b, ap.s1 + 1e-4)):
                     na_ponta = abs(x - ini) < 1e-6 or abs(x - fim) < 1e-6
-                    d.linha(N_TEXTOS, (x, -PILAR_ABAIXO), (x, H if na_ponta else 0.0))
+                    # D-411: a face do pilar sobe até a face de baixo da viga daquele lado
+                    d.linha(N_TEXTOS, (x, -PILAR_ABAIXO), (x, H if na_ponta else self._fundo_lado(s_lado)))
                 self._quebra(a, b, -PILAR_ABAIXO)
                 d.texto(N_TEXTOS, ap.nome, (b + 0.1, -PILAR_ABAIXO), T_APOIO)
             else:
@@ -131,14 +158,41 @@ class _Viga:
         # ponta livre (balanço): a linha de fechamento da extremidade (pedido do Eng. Rodrigo, 18/11/2026)
         for x in (ini, fim):
             if not any(self.X(ap.s0) - 1e-6 <= x <= self.X(ap.s1) + 1e-6 for ap in apoios):
-                d.linha(N_TEXTOS, (x, 0.0), (x, H))
+                d.linha(N_TEXTOS, (x, self.yb(ent.s_inicio if abs(x - ini) < 1e-6 else ent.s_fim - 1e-6)), (x, H))
+        # D-411: linha contínua onde a seção muda, do topo até a face de baixo da seção mais baixa das duas (o resto
+        # fica dentro do apoio) (pedido do Eng. Rodrigo, 18/11/2026)
+        for s_m, _b, _h in ent.secoes[1:]:
+            x = self.X(s_m)
+            d.linha(N_TEXTOS, (x, max(self.yb(s_m - 1e-4), self.yb(s_m + 1e-4))), (x, H))
         # projeção de cada viga que se apoia nesta (linha contínua, topos alinhados) com o nome no canto inferior
         # direito (pedido do Eng. Rodrigo, 18/11/2026; exemplo VP2008 do escritório)
         for cg in getattr(self.arm, "apoiadas", []):
             a, b = self.X(cg.s - cg.bw / 2), self.X(cg.s + cg.bw / 2)
-            yb = max(H - cg.h * 100 / E, 0.0)
+            yb = max(H - cg.h * 100 / E, self.yb(cg.s))
             d.poli(N_TEXTOS, [(a, H), (a, yb), (b, yb), (b, H)])
             d.texto(N_TEXTOS, cg.nome, (b + 0.04, yb - T_APOIO - 0.04), T_APOIO)   # junto do vértice, embaixo à direita
+        # pilar que nasce na viga (D-410): o trecho de pilar acima da face de cima, espelho do pilar de apoio
+        # (quebra no alto e nome à direita, no topo)
+        for pn in getattr(self.arm, "pilares_nascendo", []):
+            a, b = self.X(pn.s0), self.X(pn.s1)
+            for x in (a, b):
+                d.linha(N_TEXTOS, (x, H), (x, H + PILAR_ACIMA))
+            self._quebra(a, b, H + PILAR_ACIMA)
+            d.texto(N_TEXTOS, pn.nome, (b + 0.1, H + 0.05), T_APOIO)
+            # arranque do pilar (pedido do Eng. Rodrigo, 18/11/2026, exemplo P109 do escritório): dois ferros em L,
+            # só representativos (as barras são do detalhe do pilar), por dentro das faces com c + φt + φ/2, da
+            # quebra até pouco acima dos positivos, com o pé para fora do pilar do tamanho da largura dele
+            dc = (self.par.cobrimento * 100 + self.par.phi_estribo / 10 + self.par.phi_long / 20) / E
+            y_pe = self.yb((pn.s0 + pn.s1) / 2) + 2 * dc               # acima dos positivos, sem encostar neles
+            pe = b - a
+            # o ferro «morre» um pouco antes da linha de interrupção (pedido do Eng. Rodrigo, 18/11/2026)
+            for x, sentido in ((a + dc, -1.0), (b - dc, 1.0)):
+                d.poli(N_FERRO, [(x, H + PILAR_ACIMA - ARRANQUE_ANTES), (x, y_pe), (x + sentido * pe, y_pe)])
+
+    def _fundo_lado(self, s_m: float) -> float:
+        """Face de baixo do vão que contém s (a do vão inteiro, como nas linhas da viga); fora dos vãos, a de s."""
+        v = next((v for v in self.ent.vaos if v.s0 - 1e-3 <= s_m <= v.s1 + 1e-3), None)
+        return self.yb_vao(v) if v is not None else self.yb(s_m)
 
     def _quebra(self, a: float, b: float, y: float) -> None:
         """Quebra do pilar (028: «_CORPIL» no pé do trecho desenhado)."""
@@ -193,11 +247,14 @@ class _Viga:
         for b in self.arm.barras:
             if b.face == am.PELE:                # as linhas da pele na elevação, como no exemplo V256
                 n = b.qtd // 2
+                hb = self.ent.secao(0.5 * (b.s0 + b.s1))[1] * 100           # D-411: a altura do trecho da pele
+                y0 = self.yb(0.5 * (b.s0 + b.s1))
                 for i in range(n):
-                    yp = (c + (self.ent.h * 100 - 2 * c) * (i + 1) / (n + 1)) / E
+                    yp = y0 + (c + (hb - 2 * c) * (i + 1) / (n + 1)) / E
                     self.d.linha(N_ELEVACAO, (self.X(b.s0), yp), (self.X(b.s1), yp))
                 continue
-            y = (c + b.phi / 20) / E if b.face == am.INFERIOR else self.H - (c + b.phi / 20) / E
+            y = (self.yb(0.5 * (b.s0 + b.s1)) + (c + b.phi / 20) / E if b.face == am.INFERIOR
+                 else self.H - (c + b.phi / 20) / E)
             sinal = 1.0 if b.face == am.INFERIOR else -1.0
             x0, x1 = self.X(b.s0), self.X(b.s1)
             pts = [(x0, y + sinal * b.gancho_e / E)] if b.gancho_e else []
@@ -216,20 +273,36 @@ class _Viga:
         d = self.d
         feitos = []
         for e in sorted(self.arm.estribos, key=lambda e: e.s0):
+            if e.papel == "interno":             # D-406: a faixa do conjunto de 6 ramos sai com o externo
+                continue
             y = self._y_faixa(e)
             a, b = self.X(e.s0), self.X(e.s1)
             n = self.arm.marca(e)
             s_txt = texto_bitola(e.s)
-            topo = [f"N{n}", f"C/{s_txt}"] + ([f"(suspensão {e.suspensao})"] if e.suspensao else [])
+            interno = self.interno_de(e)
+            marcas = f"N{n}" if interno is None else f"N{n}/N{self.arm.marca(interno)}"
+            topo = [marcas, f"C/{s_txt}"] + ([f"(suspensão {e.suspensao})"] if e.suspensao else [])
             w = pd.comprimento_linha(topo, T_ESTRIBO)
             d.palavras(N_TEXTOS_ARMACAO, topo, ((a + b) / 2 - w / 2, y + 0.051), T_ESTRIBO)
-            baixo = [str(e.qtd), f"ø {texto_bitola(e.phi)}", f"({_cm((e.s1 - e.s0) * 100)})"]
+            if e.ramos > 2:                      # «(4R)» acima do «N5 C/18», como no V131 da 028 do escritório
+                r = f"({e.ramos}R)"
+                d.texto(N_TEXTOS_ARMACAO, r, ((a + b) / 2 - pd.largura(r, T_ESTRIBO) / 2, y + 0.051 + 0.25),
+                        T_ESTRIBO)
+            # embaixo, o número de posições (V131: «4 ø 8 (62)» com 2x4 estribos na chamada da forma)
+            baixo = [str(e.posicoes), f"ø {texto_bitola(e.phi)}", f"({_cm((e.s1 - e.s0) * 100)})"]
             w = pd.comprimento_linha(baixo, T_ESTRIBO)
             d.palavras(N_TEXTOS_ARMACAO, baixo, ((a + b) / 2 - w / 2, y - 0.204), T_ESTRIBO)
             for x in (a, b):
                 d.linha(N_TEXTOS, (x, y - 0.32), (x, y + 0.18))
             feitos.append((e, a, b, y))
         return feitos
+
+    def interno_de(self, e: am.EstriboViga) -> am.EstriboViga | None:
+        """D-406: o estribo interno do conjunto de 6 ramos do externo `e` (mesmo trecho), ou None."""
+        if e.papel != "externo":
+            return None
+        return next((x for x in self.arm.estribos if x.papel == "interno" and x.vao == e.vao
+                     and abs(x.s0 - e.s0) < 1e-9 and x.suspensao == e.suspensao), None)
 
     def _y_faixa(self, e: am.EstriboViga) -> float:
         """Linha da faixa: a dos estribos da cortante, ou uma acima para os de suspensão (18.3.6), que se somam aos da
@@ -240,6 +313,8 @@ class _Viga:
         """s (m) de cada estribo: os `qtd` de cada trecho igualmente espaçados de s0 a s1."""
         saida = []
         for e in sorted(self.arm.estribos, key=lambda e: e.s0):
+            if e.papel == "interno":             # mesmas posições do externo
+                continue
             n = max(int(e.qtd), 1)
             saida += [e.s0 + (e.s1 - e.s0) * i / (n - 1) if n > 1 else (e.s0 + e.s1) / 2 for i in range(n)]
         return saida
@@ -250,14 +325,15 @@ class _Viga:
         c = self.par.cobrimento * 100 / E
         for s in self.posicoes_estribos():
             x = self.X(s)
-            self.d.linha(N_ESTRIBOS_GABARITO, (x, c), (x, self.H - c))
+            self.d.linha(N_ESTRIBOS_GABARITO, (x, self.yb(s) + c), (x, self.H - c))
 
-    def faixas_sem_forma(self, desenhado: am.EstriboViga | None) -> None:
+    def faixas_sem_forma(self, desenhado: am.EstriboViga | list | None) -> None:
         """A faixa de cada trecho de estribos que não é o da forma embaixo do corte: o mesmo ferro (mesma marca, conta na
         tabela) só com a linha da faixa, sem a forma (pedido do Eng. Rodrigo, 18/11/2026)."""
         d = self.d
+        desenhados = desenhado if isinstance(desenhado, list) else [desenhado]     # D-411: um por corte
         for e in self.arm.estribos:
-            if e is desenhado:
+            if any(e is x for x in desenhados):
                 continue
             y_f = self._y_faixa(e)
             w, h = self.sec(e.b), self.sec(e.h)
@@ -297,6 +373,7 @@ class _Viga:
                     self._pontas.append((b, y, cima))
         self._rebatidas_dobradas()
         self._rebatidas_grampos()
+        self._rebatidas_grampos_ancoragem()
         # as cotas mais curtas primeiro, mais perto das barras; as mais longas por fora (como cotas encadeadas)
         planos = [p for p in (self._cotas_das_pontas(b, y, cima) for b, y, cima in self._pontas) if p]
         for p in sorted(planos, key=lambda p: p[3]):
@@ -389,6 +466,70 @@ class _Viga:
                                  "grampo"))
             self.y_dobradas.append(y_baixo - CHAMADA_INF)
             y_lim = y_baixo - CHAMADA_INF - 0.4
+
+    def _rebatidas_grampos_ancoragem(self) -> None:
+        """Grampos horizontais de ancoragem (D-409) entre a elevação e a 1ª fila de positivos, junto do apoio, em perspectiva
+        isométrica como no exemplo do escritório (V218/V219, «1 N9 ø 6.3 C=100», 18/11/2026): a perna de perto embaixo,
+        a largura a 45° saindo da curva (na ponta da viga) para trás, a perna de trás em cima; o valor da perna em cima,
+        o da largura ao longo da linha a 45° e a chamada embaixo."""
+        d = self.d
+        todos = getattr(self.arm, "grampos_ancoragem", [])
+        gs = [g for g in todos if g.face != am.SUPERIOR]
+        sup = [g for g in todos if g.face == am.SUPERIOR]
+        if sup:
+            # D-414: os do negativo abaixo da 1ª fila de negativos (e da chamada dela), junto da ponta, com a chamada
+            # embaixo, como no exemplo V213 do escritório
+            self._grampos_iso(sup, self.H + Y_SUP - 1.0)
+        if gs:
+            # entre a elevação e a 1ª fila de positivos, abaixo do nome do pilar (pedido do Eng. Rodrigo, 18/11/2026)
+            self._grampos_iso(gs, -PILAR_ABAIXO - RETO_TEXTO - T - 0.1)
+
+    def _grampos_iso(self, gs: list, y_cima: float) -> float:
+        """Grampos em perspectiva isométrica com a perna de trás em `y_cima`; devolve a maior largura a 45°."""
+        d = self.d
+        dd_max = 0.0
+        for g in gs:
+            dd = g.largura / E / math.sqrt(2.0)                     # a largura a 45°, na escala da elevação
+            dd_max = max(dd_max, dd)
+            y_baixo = y_cima - dd
+            xc = self.X(g.s0 if g.sentido > 0 else g.s1)            # a curva, na ponta da viga
+            xp = self.X(g.s1 if g.sentido > 0 else g.s0)            # as pontas das pernas, no vão
+            # a perna de trás desloca para o lado da ponta (positivos, V219) ou para o vão (negativo, V213; pedido do
+            # Eng. Rodrigo, 18/11/2026: «a inclinação fica para o outro lado»)
+            sx = 1                                                  # sempre para a direita e para cima (isométrica
+            #                                                         única; pedido do Eng. Rodrigo, 18/11/2026)
+            pts = [(xp, y_baixo), (xc, y_baixo), (xc + sx * dd, y_cima), (xp + sx * dd, y_cima)]
+            n = self.arm.marca(g)
+            d.ferro(Ferro(pontos=pts, bitola=g.phi, aco=self.arm.aco, marca=n, quantidade=g.qtd, tipo="reto",
+                          comprimento_cm=g.comprimento, esquematico=True))
+            perna = _cm(g.perna)
+            d.texto(N_TEXTOS_ARMACAO, perna, ((xc + xp) / 2 + sx * dd - pd.largura(perna) / 2, y_cima + RETO_TEXTO))
+            lg = _cm(g.largura)
+            ang = math.radians(45.0 if sx > 0 else -45.0)
+            ux, uy = math.cos(ang), math.sin(ang)
+            vx, vy = -uy, ux                                        # o «para cima» do texto girado
+            mx, my = xc + sx * dd / 2, (y_baixo + y_cima) / 2
+            lw = pd.largura(lg)
+            # o valor do lado de fora do grampo, sem tocar as pernas (pedido do Eng. Rodrigo, 18/11/2026): acima e à
+            # esquerda da linha a 45° com a curva à esquerda, abaixo e à direita com a curva à direita
+            k = 0.06 if g.sentido > 0 else -(0.06 + T)
+            d.texto(N_TEXTOS_ARMACAO, lg, (mx - ux * lw / 2 + vx * k, my - uy * lw / 2 + vy * k), T, math.degrees(ang))
+            # «3x1 N8»: 3 grampos (exemplo V213 do escritório; resposta do Eng. Rodrigo, 18/11/2026)
+            q = [f"{g.qtd}x1" if g.qtd > 1 else "1", f"N{n}", f"ø {texto_bitola(g.phi)}"]
+            w = pd.comprimento_linha(q)
+            # a chamada começa depois da linha a 45° (e do valor dela), do lado do vão; quebrada depois da bitola, com o
+            # C= embaixo, centrado (pedido do Eng. Rodrigo, 18/11/2026; V219 do escritório)
+            borda = xc + g.sentido * (max(0.0, -sx * g.sentido) * dd + 0.12 + T)
+            xm = borda + g.sentido * w / 2
+            yq = y_baixo - 0.1 - T                                  # a chamada logo abaixo da perna de perto
+            d.palavras(N_TEXTOS_ARMACAO, q, (xm - w / 2, yq))
+            tc = f"C={g.comprimento}"
+            yc = yq - T - 0.07
+            d.texto(N_TEXTOS_ARMACAO, tc, (xm - pd.largura(tc) / 2, yc))
+            self.ocupado.append((xm - w / 2 - 0.05, xm + w / 2 + 0.05, yc - 0.03, y_baixo - 0.08, "cham"))
+            self.ocupado.append((min(xc, xp, xc + sx * dd) - 0.1 - T, max(xc, xp, xc + sx * dd) + 0.1 + T,
+                                 y_baixo - 0.1 - T, y_cima + RETO_TEXTO + T, "grampo"))
+        return dd_max
 
     def _cotas_das_pontas(self, b: am.BarraViga, y: float, cima: bool) -> None:
         """Cota da ponta solta (pedido do Eng. Rodrigo, 18/11/2026, negativos e positivos): só nas barras internas, que
@@ -537,6 +678,10 @@ class _Viga:
         x = self.X(corte.s) + 0.3
         for y, cima in ((self.H + 2.37, True), (-0.85, False)):
             self._simbolo(x, y, letra, cima)
+        if self.ent.variavel:              # D-411: a seção do corte sobre o símbolo de cima (pedido de 18/11/2026)
+            t = f"{_cm(corte.bw)}/{_cm(corte.h)}"
+            xm = x - 0.15 - SETA / 2                       # meio do símbolo (rabo em x, ponta em x − 0,3 − SETA)
+            self.d.texto(N_TEXTOS, t, (xm - pd.largura(t, T_APOIO) / 2, self.H + 2.37 + 0.3 + 0.25), T_APOIO)
 
     def _simbolo(self, x: float, y: float, letra: str, cima: bool) -> None:
         """Seta do corte (028): rabo vertical de 0,3, braço de 0,3 e a ponta aberta de 0,35 × 0,24; a letra ao lado."""
@@ -565,7 +710,28 @@ class _Viga:
         # 9.4.6.1 / Tabela 9.2 (D = 3·Øt para Øt ≤ 10 mm; 5·Øt de 10 a 20 mm em CA-50); raio no eixo = D/2 + Øt/2
         pe = self.par.phi_estribo
         rc = self.sec((3.0 if pe <= 10.0 + 1e-9 else 5.0) * pe / 20.0 + pe / 20.0)
-        d.poli(N_NA_SECAO, _retangulo_arredondado(e0, yb + self.sec(ce), e1, y_topo - self.sec(ce), rc))
+        est = next((e for e in self.arm.estribos if not e.suspensao and e.s0 - 1e-6 <= corte.s <= e.s1 + 1e-6), None)
+        k = (1 if est.em_c else est.por_posicao) if est is not None else 1        # D-413: as 2 peças em C fazem 1
+        if est is not None and est.papel == "externo":   # 6 ramos: externo (1–6) + internos (2–4, 3–5) (D-406)
+            k = 3
+            passo = (e1 - e0) / 5
+            if est.aberto:
+                d.poli(N_NA_SECAO, _u_arredondado(e0, yb + self.sec(ce), e1, y_topo - self.sec(ce), rc, GANCHO_U))
+            else:
+                d.poli(N_NA_SECAO, _retangulo_arredondado(e0, yb + self.sec(ce), e1, y_topo - self.sec(ce), rc))
+            for i in (1, 2):
+                d.poli(N_NA_SECAO, _retangulo_arredondado(e0 + i * passo, yb + self.sec(ce), e0 + (i + 2) * passo,
+                                                         y_topo - self.sec(ce), rc))
+        elif est is not None and est.aberto:       # U aberto em cima com os ganchos para dentro (D-407)
+            d.poli(N_NA_SECAO, _u_arredondado(e0, yb + self.sec(ce), e1, y_topo - self.sec(ce), rc, GANCHO_U))
+        elif k == 1:
+            d.poli(N_NA_SECAO, _retangulo_arredondado(e0, yb + self.sec(ce), e1, y_topo - self.sec(ce), rc))
+        else:                                    # k estribos entrelaçados, ramos igualmente espaçados (D-406, V131)
+            n = 2 * k
+            passo = (e1 - e0) / (n - 1)
+            for i in range(k):
+                d.poli(N_NA_SECAO, _retangulo_arredondado(e0 + i * passo, yb + self.sec(ce), e0 + (i + k) * passo,
+                                                         y_topo - self.sec(ce), rc))
         grupos: dict[float, list] = {}
         # pedido do Eng. Rodrigo (17/11/2026): as barras da quina tangenciam por dentro a linha do estribo (0,35 mm de
         # pena): o centro fica a meia pena + o raio do eixo do estribo; as barras do meio da camada ficam onde estão
@@ -579,14 +745,25 @@ class _Viga:
         for p in corte.barras:
             px, py = x0 + self.sec(p.x), yb + self.sec(p.y)
             xs = linhas_x[round(p.y, 6)]
+            na_quina = abs(p.x - min(xs)) < 1e-9 or abs(p.x - max(xs)) < 1e-9
             px = e0 + r if abs(p.x - min(xs)) < 1e-9 else e1 - r if abs(p.x - max(xs)) < 1e-9 else px
+            # estribos entrelaçados (D-412): a barra de um ramo interno encosta por dentro do canto do estribo daquele
+            # ramo, como nas quinas, e não sobre a linha do ramo (pedido do Eng. Rodrigo, 18/11/2026)
+            if k > 1 and not na_quina and (abs(p.y - y_min) < 1e-9 or abs(p.y - y_max) < 1e-9):
+                passo_r = (e1 - e0) / (2 * k - 1)
+                i = round((px - e0) / passo_r)
+                if 0 < i < 2 * k - 1 and abs(px - (e0 + i * passo_r)) < passo_r / 4:
+                    px = e0 + i * passo_r + (r if i < k else -r)     # ramo da esquerda do estribo i ou da direita
             py = y_e0 + r if abs(p.y - y_min) < 1e-9 else y_e1 - r if abs(p.y - y_max) < 1e-9 else py
             d.circulo(N_PONTOS, (px, py), R_PONTO)
             ang = [math.radians(a) for a in range(0, 360, 45)]
             d._add(N_PONTOS, anotacao=DesenhoPlanta(
                 tipo="Hachura", pontos=[d.pt((px + R_PONTO * math.cos(t), py + R_PONTO * math.sin(t))) for t in ang],
                 padrao_hachura="Sólida"))
-            grupos.setdefault(round(p.y, 1), []).append((px, py, p.phi))
+            # a mesma camada com bitolas diferentes tem centros em alturas um pouco diferentes: agrupa por camada
+            # (D-408: os φ10 de torção junto dos φ12,5 davam duas chamadas sobrepostas)
+            chave = next((k for k in grupos if abs(k - py) < 0.04), py)       # na altura desenhada (1 cm real)
+            grupos.setdefault(chave, []).append((px, py, p.phi))
         xr = x0 + bw + ROT_CORTE_DX
         pele = next((b for b in self.arm.barras if b.face == am.PELE and b.s0 <= corte.s <= b.s1), None)
         if pele is not None:                     # pele nas duas faces, igualmente espaçada entre as camadas extremas
@@ -606,50 +783,134 @@ class _Viga:
                 d.linha(N_COTA_PONTA, (e1 - r, py), (xr - 0.11, ym))
             d.palavras(N_TEXTOS_ARMACAO, [f"{n}x2", f"ø {texto_bitola(pele.phi)}"], (xr, ym - ROT_CORTE_BASE),
                        T_ROT_CORTE)
+        y_ant = -math.inf
         for _y, pts in sorted(grupos.items()):
-            px, py, phi = max(pts)
+            px, py0, phi = max(pts)
+            # camadas muito juntas (2ª camada a ~1 mm de papel): a chamada de cima sobe o bastante para não encostar
+            py = max(py0, y_ant + T_ROT_CORTE + 0.06)
+            y_ant = py
             # linha de chamada tracejada (ESTILO_TQS_0002, INDICACAO) do centro da barra até 0,09 antes do texto, como
             # no exemplo V256 do escritório (18/11/2026)
-            d.linha(N_COTA_PONTA, (px, py), (xr - 0.09, py - ROT_CORTE_BASE + 0.09))
-            d.palavras(N_TEXTOS_ARMACAO, [str(len(pts)), f"ø {texto_bitola(phi)}"], (xr, py - ROT_CORTE_BASE),
-                       T_ROT_CORTE)
+            d.linha(N_COTA_PONTA, (px, py0), (xr - 0.09, py - ROT_CORTE_BASE + 0.09))
+            palavras = []
+            for f in sorted({q[2] for q in pts}, reverse=True):     # «4 ø 12.5 + 2 ø 10»
+                palavras += (["+"] if palavras else []) + [str(sum(q[2] == f for q in pts)), f"ø {texto_bitola(f)}"]
+            d.palavras(N_TEXTOS_ARMACAO, palavras, (xr, py - ROT_CORTE_BASE), T_ROT_CORTE)
         return x0 + bw, yb, e0
+
+    def _pontos_forma(self, e: am.EstriboViga, x0: float, y0: float, w: float, h: float) -> list:
+        """Contorno esquemático do estribo com o canto de baixo à esquerda em (x0, y0): normal (gancho em cima à
+        esquerda, lado de cima inclinado), fechado (lado de cima sobreposto, as pontas junto do canto de cima à
+        direita) ou aberto (U, D-407)."""
+        y1, x1 = y0 + h, x0 + w
+        wg = min(w, 0.4)                     # o gancho e a inclinação de cima com o tamanho do estribo estreito (4R, 6R)
+        g = min(0.35 * wg, 0.14)
+        if e.em_c:                           # C aberto à direita (D-413, exemplo «2x9 N10»): as abas em 0,8 da largura,
+            #                                  a peça oposta (tracejada, à parte) fecha o lado direito
+            return [(x0 + 0.8 * w, y1), (x0, y1), (x0, y0), (x0 + 0.8 * w, y0)]
+        if e.aberto:                         # U aberto em cima, cada ponta dobrada para dentro e para baixo (exemplo
+            #                                  do escritório «14 N10 ø 6.3 C=125», 18/11/2026; D-407)
+            # dobra mais larga (pedido do Eng. Rodrigo, 18/11/2026): um quarto da largura, no mínimo 0,12
+            gu = min(max(0.12, 0.25 * w), 0.4 * w)
+            return [(x0 + gu, y1 - GANCHO_U), (x0 + gu, y1), (x0, y1), (x0, y0), (x1, y0), (x1, y1),
+                    (x1 - gu, y1), (x1 - gu, y1 - GANCHO_U)]
+        if e.fechado:                        # exemplo «9 N10 ø 8 C=155» do escritório (18/11/2026)
+            # a perna sobreposta atravessa toda a largura, inclinada como a do estribo normal (pedido do Eng.
+            # Rodrigo, 18/11/2026: «o comprimento da perna deve ser maior»)
+            return [(x1 - g, y1 - 0.03), (x1 - g, y1), (x0, y1), (x0, y0), (x1, y0), (x1, y1),
+                    (x0 + 0.065 * wg, y1 + 0.35 * wg), (x0 - 0.06 * wg, y1 + 0.02)]
+        return [(x0 + g, y1), (x0, y1), (x0, y0), (x1, y0), (x1, y1),
+                (x0 + 0.065 * wg, y1 + 0.35 * wg), (x0 - 0.06 * wg, y1 + 0.02)]
 
     def forma_estribo(self, e: am.EstriboViga, x0: float, y_corte: float | None = None) -> tuple[float, float]:
         """Forma do estribo na escala do corte, base a 0,13 da face de baixo da viga (028), gancho em cima à esquerda.
         Em viga alta o estribo desce até ficar FOLGA_CORTE abaixo do corte `y_corte` (pedido do Eng. Rodrigo,
-        18/11/2026: o detalhe do estribo caía sobre o corte). Devolve (y de baixo da chamada, y de cima do gancho)."""
+        18/11/2026: o detalhe do estribo caía sobre o corte). Devolve (y de baixo da chamada, y de cima do gancho).
+
+        Vários ramos (pedido do Eng. Rodrigo, 18/11/2026, exemplos do escritório): 4 ramos, as 2 formas iguais
+        («2x69 N5»), a segunda meia largura à direita; 6 ramos, o externo em cima com as medidas e os 2 internos
+        («2x69 N6») descendo uma casa de ramo para a direita cada um, a largura do interno embaixo do último; cada
+        forma pouco mais de meia altura abaixo da anterior; a chamada (uma linha por peça) embaixo do conjunto."""
         d = self.d
         w, h = self.sec(e.b), self.sec(e.h)
-        y0 = ESTRIBO_Y0
+        interno = self.interno_de(e)
+        if interno is not None:
+            formas = [(e, w, 0.0)] + [(interno, self.sec(interno.b), (i + 1) * w / 5) for i in range(2)]
+        else:
+            k = 1 if e.aberto or e.em_c else max(1, e.por_posicao)
+            formas = [(e, w, i * 0.5 * w) for i in range(k)]
+        dy = 0.55 * h
+        nf = len(formas)
+        y_base = ESTRIBO_Y0
         if y_corte is not None:
-            y0 = min(y0, y_corte - FOLGA_CORTE - 0.35 * w - h)
+            y_base = min(y_base, y_corte - FOLGA_CORTE - 0.35 * min(w, 0.4) - h - (nf - 1) * dy)
+        y0 = y_base + (nf - 1) * dy                            # a primeira forma (a de cima, com as medidas)
         y1, x1 = y0 + h, x0 + w
-        g = min(0.35 * w, 0.14)
-        pts = [(x0 + g, y1), (x0, y1), (x0, y0), (x1, y0), (x1, y1),
-               (x0 + 0.065 * w, y1 + 0.35 * w), (x0 - 0.06 * w, y1 + 0.02)]
-        n = self.arm.marca(e)
+        wg = min(w, 0.4)
         a, b = self.X(e.s0), self.X(e.s1)
         y_f = self.H + Y_ESTRIBOS
-        d.ferro(Ferro(pontos=pts, bitola=e.phi, aco=self.arm.aco_estribo, marca=n, tipo="estribo",
-                      faixa=[(a * self.d.m, y_f * self.d.m), (b * self.d.m, y_f * self.d.m), e.s / 100.0, e.qtd],
-                      comprimento_cm=e.comprimento, esquematico=True, ampliacao=E / S))
+        desenhadas = set()
+        for i, (peca, wi, dx) in enumerate(formas):
+            pts = self._pontos_forma(peca, x0 + dx, y0 - i * dy, wi, h)
+            if id(peca) in desenhadas:                         # a mesma peça outra vez: só o contorno
+                d.poli(N_FERRO, pts)
+                continue
+            desenhadas.add(id(peca))
+            d.ferro(Ferro(pontos=pts, bitola=peca.phi, aco=self.arm.aco_estribo, marca=self.arm.marca(peca),
+                          tipo="estribo", faixa=[(a * self.d.m, y_f * self.d.m), (b * self.d.m, y_f * self.d.m),
+                                                 peca.s / 100.0, peca.qtd],
+                          comprimento_cm=peca.comprimento, esquematico=True, ampliacao=E / S))
+        if e.em_c:                                             # a outra peça, oposta, tracejada (D-413)
+            # a peça oposta como no exemplo do escritório: espelhada, abas a partir do lado direito, um pouco acima
+            g = 0.04
+            d.poli(N_ESTRIBO_C, [(x0 + 0.2 * w, y1 + g), (x1, y1 + g), (x1, y0 + g), (x0 + 0.2 * w, y0 + g)])
+            lw_c = pd.largura(_cm(e.b))
+            d.texto(N_TEXTOS_ARMACAO, _cm(e.b), ((x0 + x1) / 2 - lw_c / 2, y1 + g + 0.06))   # a largura em cima também
+        self.formas_desenhadas = [p for p, _w, _dx in formas]
         hh, ww = _cm(e.h), _cm(e.b)
         d.texto(N_TEXTOS_ARMACAO, hh, (x0 - 0.1, (y0 + y1) / 2 - pd.largura(hh) / 2), T, 90.0)
-        # largura do estribo paralela ao gancho inclinado, por cima dele (pedido do Eng. Rodrigo, 17/11/2026: o texto
-        # caía sobre a linha do ferro): centrada no meio do trecho inclinado e afastada 0,06 cm da linha
-        xa, ya, xb, yb = x1, y1, x0 + 0.065 * w, y1 + 0.35 * w
-        ang = math.atan2(ya - yb, xa - xb)                       # ângulo do texto (para baixo à direita)
         lw = pd.largura(ww)
-        ux, uy = math.cos(ang), math.sin(ang)
-        nx, ny = -uy, ux                                         # normal para cima da linha
-        mx, my = (xa + xb) / 2 + 0.06 * nx, (ya + yb) / 2 + 0.06 * ny
-        d.texto(N_TEXTOS_ARMACAO, ww, (mx - ux * lw / 2, my - uy * lw / 2), T, math.degrees(ang))
-        cham = [str(e.qtd), f"N{n}", f"ø {texto_bitola(e.phi)}", f"C={e.comprimento}"]
-        wl = pd.comprimento_linha(cham)
-        y_cham = y0 - ESTRIBO_Y0 - ESTRIBO_CHAMADA
-        d.palavras(N_TEXTOS_ARMACAO, cham, ((x0 + x1) / 2 - wl / 2, y_cham))
-        return y_cham, y1 + 0.35 * w
+        if e.aberto or e.fechado or e.em_c:                    # a largura embaixo (o lado de cima tem as pontas)
+            yt = y0 - 0.06 - T
+            d.texto(N_TEXTOS_ARMACAO, ww, ((x0 + x1) / 2 - lw / 2, yt))
+        else:
+            # largura paralela ao gancho inclinado, por cima dele (pedido do Eng. Rodrigo, 17/11/2026)
+            xa, ya, xb, yb = x1, y1, x0 + 0.065 * wg, y1 + 0.35 * wg
+            ang = math.atan2(ya - yb, xa - xb)
+            ux, uy = math.cos(ang), math.sin(ang)
+            nx, ny = -uy, ux
+            mx, my = (xa + xb) / 2 + 0.06 * nx, (ya + yb) / 2 + 0.06 * ny
+            d.texto(N_TEXTOS_ARMACAO, ww, (mx - ux * lw / 2, my - uy * lw / 2), T, math.degrees(ang))
+        if interno is not None:                                # a largura do interno embaixo do último
+            _p, wi, dx = formas[-1]
+            ti = _cm(interno.b)
+            d.texto(N_TEXTOS_ARMACAO, ti, (x0 + dx + wi / 2 - pd.largura(ti) / 2, y_base - 0.06 - T))
+        linhas = []
+        for peca in [e] + ([interno] if interno is not None else []):
+            qtd = f"{peca.por_posicao}x{peca.posicoes}" if peca.por_posicao > 1 else str(peca.qtd)   # «2x4 N5»
+            linhas.append([qtd, f"N{self.arm.marca(peca)}", f"ø {texto_bitola(peca.phi)}", f"C={peca.comprimento}"])
+        wl = max(pd.comprimento_linha(c) for c in linhas)
+        direita = max(x0 + dx + wi for _p, wi, dx in formas)
+        xc = (x0 + direita) / 2
+        y_cham = y_base - ESTRIBO_Y0 - ESTRIBO_CHAMADA - (0.2 if (interno is not None or e.fechado) else 0.0)
+        for j, cham in enumerate(linhas):
+            d.palavras(N_TEXTOS_ARMACAO, cham, (xc - wl / 2, y_cham - j * 0.3))
+        y_cham -= (len(linhas) - 1) * 0.3
+        self.chamada_estribo = (xc, wl)
+        self.forma_direita = direita
+        return y_cham, y1 + 0.35 * wg
+
+
+def _u_arredondado(xa: float, ya: float, xb: float, yb: float, r: float, gancho: float, n: int = 8) -> list:
+    """U aberto em cima (D-407): pernas em xa e xb de yb até ya, fundo em ya com os dois cantos em arco de raio r e um
+    gancho a 135° para dentro na ponta de cada perna."""
+    r = max(0.0, min(r, (xb - xa) / 2, (yb - ya) / 2))
+    pts = [(xa + gancho, yb - gancho), (xa, yb)]
+    for cx, cy, a0 in ((xa + r, ya + r, 180.0), (xb - r, ya + r, 270.0)):
+        for i in range(n + 1):
+            a = math.radians(a0 + 90.0 * i / n)
+            pts.append((cx + r * math.cos(a), cy + r * math.sin(a)))
+    return pts + [(xb, yb), (xb - gancho, yb - gancho)]
 
 
 def _retangulo_arredondado(xa: float, ya: float, xb: float, yb: float, r: float, n: int = 8) -> list:
@@ -688,17 +949,40 @@ def documento(res, arm: am.ArmacaoViga, nome: str | None = None,
     vaos = [c for c in v.cortes if c.barras and c.estribo is not None]
     x_c = x_dir + DX_CORTE
     if vaos:
-        corte = max(vaos, key=lambda c: len(c.barras))
-        v.simbolos_corte(corte, "A")
-        xr, _yb, xe = v.corte(corte, "A", x_c, v.H + Y_SUP + 0.1)
-        est = next((e for e in arm.estribos if arm.marca(e) == corte.estribo), None)
-        if est is not None:
-            v.forma_estribo(est, xe, _yb)
-        v.faixas_sem_forma(est)
+        escolhidos = [max(vaos, key=lambda c: len(c.barras))]
+        if ent.variavel:                   # D-411: um corte por seção diferente (o de mais barras de cada uma)
+            por_secao: dict = {}
+            for c in vaos:
+                k = (round(c.bw, 1), round(c.h, 1))
+                if k not in por_secao or len(c.barras) > len(por_secao[k].barras):
+                    por_secao[k] = c
+            escolhidos = sorted(por_secao.values(), key=lambda c: c.s)
+        desenhados = []
+        for i, corte in enumerate(escolhidos):
+            letra = chr(ord("A") + i)
+            v.simbolos_corte(corte, letra)
+            xr, _yb, xe = v.corte(corte, letra, x_c, v.H + Y_SUP + 0.1)
+            est = next((e for e in arm.estribos if arm.marca(e) == corte.estribo), None)
+            proximo = xr + DX_CORTE
+            if est is not None:
+                v.forma_estribo(est, xe, _yb)
+                centro, wl = v.chamada_estribo        # a chamada do estribo seguinte (mesma largura) não encosta nesta
+                proximo = max(proximo, centro + wl + 0.8 - (centro - x_c), v.forma_direita + DX_CORTE)
+            desenhados += getattr(v, "formas_desenhadas", [est]) if est is not None else [est]
+            x_c = proximo
+        v.faixas_sem_forma(desenhados)
     # o título sobe acima das cotas das pontas soltas da linha de cima (18/11/2026)
     y_tit = max([v.topo_faces + TITULO_ACIMA] + [c[3] + 0.35 for c in v.cotas_pontas])
     d.texto(N_TITULO, nome, (x_esq, y_tit), T_TITULO)
     secao = f"{_cm(ent.b * 100)}/{_cm(ent.h * 100)}"
+    if ent.variavel:                       # D-411: as seções dos vãos, da esquerda para a direita, sem repetir vizinhas
+        lista = []
+        for vv in sorted(ent.vaos, key=lambda x: x.s0):
+            bb, hh = ent.secao_vao(vv)
+            t = f"{_cm(bb * 100)}/{_cm(hh * 100)}"
+            if not lista or lista[-1] != t:
+                lista.append(t)
+        secao = " - ".join(lista)
     d.texto(N_TEXTOS, secao, (x_esq + pd.largura(nome, T_TITULO) + 0.8, y_tit), T_SECAO)
     doc = dd.DocumentoDesenho(tipo="armadura_viga", nome=nome, escala=E,
                               niveis=[dd.NivelDesenho(n, t) for n, t in NIVEIS], objetos=d.objetos)

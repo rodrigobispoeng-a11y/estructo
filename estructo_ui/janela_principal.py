@@ -607,6 +607,7 @@ class JanelaPrincipal(QMainWindow):
         self.itens.itemAberto.connect(self.abrir_editor)
         self.itens.verificarPedido.connect(lambda alvo: self.verificar_detalhe(alvo.ref))
         self.itens.refazerPedido.connect(lambda alvo: self.refazer_detalhe_pelo_calculo(alvo.ref))   # P.15b
+        self.itens.tipoEstriboPedido.connect(lambda alvo: self.escolher_tipo_estribo(alvo.ref))      # D-413
         self.itens.memorialPedido.connect(lambda alvos: self.memorial_detalhado([a.ref for a in alvos]))
         self.itens.pastaEscolhida.connect(self.selecionar_na_arvore)
         return self.itens
@@ -5610,6 +5611,34 @@ class JanelaPrincipal(QMainWindow):
         self.atualizar_pasta()
         self.redesenhar_folhas()
         return True
+
+    def perguntar_tipo_estribo(self, nome: str, atual: str) -> str | None:
+        from PySide6.QtWidgets import QInputDialog
+        from estructo.modelo.elementos import TIPOS_ESTRIBO_VIGA
+        t, ok = QInputDialog.getItem(self, "Tipo de estribo", f"Estribos de {nome}:", list(TIPOS_ESTRIBO_VIGA),
+                                     TIPOS_ESTRIBO_VIGA.index(atual) if atual in TIPOS_ESTRIBO_VIGA else 0, False)
+        return t if ok else None
+
+    def escolher_tipo_estribo(self, documento_id: str) -> bool:
+        """D-413 (pedido do Eng. Rodrigo, 18/11/2026): no detalhe da viga, o tipo do estribo (Automático, Normal,
+        Fechado, Aberto, Em C) fica na viga (`Viga.tipo_estribo`, comando `alterar`) e o detalhe é refeito pelo cálculo."""
+        from estructo.modelo import comandos as cm
+        e = next((x for x in (self.projeto.edificios if self.projeto else [])
+                  if any(d.id == documento_id for d in x.documentos)), None)
+        if e is None:
+            return False
+        doc = next(d for d in e.documentos if d.id == documento_id)
+        viga_id = (doc.aplicacao or {}).get("viga_id") if isinstance(doc.aplicacao, dict) else None
+        viga = next((v for p in e.pavimentos for v in p.vigas if v.id == viga_id), None)
+        if viga is None:
+            self.statusBar().showMessage("Tipo de estribo: o detalhe não é de uma viga do modelo", 8000)
+            return False
+        t = self.perguntar_tipo_estribo(viga.nome, viga.tipo_estribo)
+        if t is None or t == viga.tipo_estribo:
+            return False
+        if not self._executar_dominio(cm.alterar(e, viga.id, tipo_estribo=t)):
+            return False
+        return self.refazer_detalhe_pelo_calculo(documento_id)
 
     def abrir_documento_do_projeto(self, edificio, documento_id: str):
         """P.7c: duplo clique numa vista da folha abre o documento numa janela do editor gráfico; OK grava a edição

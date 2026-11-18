@@ -161,7 +161,7 @@ def flechas(deformada: Deformada, entrada: VigaEntrada, t0: float | None = None,
         ai_abs, ai_rel = abs(ab[1]), abs(rl[1] - corda(rl[0]))
         rc = rho_c.get(v.indice, 0.0)
         alpha_f = (2.0 - x0) / (1.0 + 50.0 * rc)
-        vao = v.efetivo(entrada.h)
+        vao = v.efetivo(entrada.secao_vao(v)[1])                       # D-411: a altura do vão
         lim = els.limite_flecha((2.0 if v.balanco else 1.0) * vao * 100.0, lim_den) / 100.0   # a função é em cm
         a0 = max(contraflecha.get(v.indice, 0.0), 0.0)
         avisos = []
@@ -212,7 +212,8 @@ def armadura_no_trecho(arm: am.ArmacaoViga, res, sa: float, sb: float,
         if n == 1:                                     # uma barra não forma arranjo: no canto, na 1ª camada
             saida[face] = (pm.area_barra(pv.phi_long) / 1e4, c + (pv.phi_estribo + pv.phi_long / 2.0) / 1000.0)
             continue
-        arr = dt.arranjar(n, pv.phi_long, ent.b * 100.0, c * 100.0, pv.phi_estribo, par.brita)
+        arr = dt.arranjar(n, pv.phi_long, ent.secao((lo + hi) / 2.0)[0] * 100.0, c * 100.0, pv.phi_estribo,
+                          par.brita)                                   # D-411: a largura do trecho
         saida[face] = (arr.area / 1e4, arr.prof_cg / 100.0)
     (ai, ci), (as_, cs) = saida[am.INFERIOR], saida[am.SUPERIOR]
     return eg.ArmaduraBarra(ai, as_, ci, cs)

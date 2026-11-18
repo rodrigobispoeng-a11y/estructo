@@ -34,7 +34,7 @@ from estructo.geometria import poligonos as pg
 from estructo.geometria import secoes as sec
 from estructo.geometria.solidos import contorno_do_pilar
 from estructo.modelo import pavimento_tipo as pt
-from estructo.modelo.elementos import plantas_do_pilar
+from estructo.modelo.elementos import plantas_do_pilar, secao_em, secoes_ao_longo
 
 GERADOR = "estructo.portico 1 (K.2)"
 CORPO = "1"
@@ -581,8 +581,9 @@ class _Gerador:
             if sb - sa <= pg.TOL:
                 continue
             ini, fim = sa, sb
-            secao, zc, com_laje = self.secao_da_barra(pav, v, r, eixo, sa, sb, fundidas, k)
-            z_barra = self._cota - r.dfs - zc
+            rk = self.viga_no_trecho(v, r, sa, sb)                    # D-411: a seção do trecho
+            secao, zc, com_laje = self.secao_da_barra(pav, v, rk, eixo, sa, sb, fundidas, k)
+            z_barra = self._cota - rk.dfs - zc
             fator = self.p("portico_diafragma_fator_iz")              # P16, Q3 (b); 1 desliga
             mestre = self.p("portico_diafragma_mestre_escravo") >= 0.5   # Q3 (a) no lugar do P16 (D-61)
             fiz = fator if com_laje and fator > 1.0 and not mestre else None
@@ -590,17 +591,17 @@ class _Gerador:
                          for c, fy in (("ELS", 1.0), ("ELU_horizontal", f), ("ELU_vertical", f)))
             off_i = off_j = None
             if ea.tipo == "pilar":
-                ini, off_i = self.ligacao(ea, eixo, r, z_barra, sa, +1, sb)
+                ini, off_i = self.ligacao(ea, eixo, rk, z_barra, sa, +1, sb)
             elif abs(z_barra - z) > pg.TOL:
                 off_i = self.offset(nos[k], (0.0, 0.0, z_barra - z), "altura_viga",
                                     (*_ponto_em(eixo, sa), z_barra), "centroide_secao_t")
             if eb.tipo == "pilar":
-                fim, off_j = self.ligacao(eb, eixo, r, z_barra, sb, -1, sa)
+                fim, off_j = self.ligacao(eb, eixo, rk, z_barra, sb, -1, sa)
             elif abs(z_barra - z) > pg.TOL:
                 off_j = self.offset(nos[k + 1], (0.0, 0.0, z_barra - z), "altura_viga",
                                     (*_ponto_em(eixo, sb), z_barra), "centroide_secao_t")
-            mola_i = self.mola_p1(ea, eixo, r, sa) if flex and ea.tipo == "pilar" and not self.transicao(ea) else None
-            mola_j = self.mola_p1(eb, eixo, r, sb) if flex and eb.tipo == "pilar" and not self.transicao(eb) else None
+            mola_i = self.mola_p1(ea, eixo, rk, sa) if flex and ea.tipo == "pilar" and not self.transicao(ea) else None
+            mola_j = self.mola_p1(eb, eixo, rk, sb) if flex and eb.tipo == "pilar" and not self.transicao(eb) else None
             if fim - ini <= pg.TOL:
                 self.erro("K2-BARRA-CURTA", f"{v.nome}: trecho deformável sem comprimento entre os apoios", v.id)
                 continue
@@ -610,7 +611,7 @@ class _Gerador:
                        [ct.OrigemAnalitica(v.id, v.revisao, "barra", (ct.arred(sa), ct.arred(sb)), inst.indice, 1,
                                            "trecho_viga")],
                        lib_i=lib_i, lib_j=lib_j, mola_i=mola_i, mola_j=mola_j, off_i=off_i, off_j=off_j, modificadores=mods,
-                       trabalho=r.trabalho)
+                       trabalho=rk.trabalho)
         if r.trabalho != "Viga":
             self.aviso("K2-TRABALHO", f"{v.nome}: \"{r.trabalho}\" entra como barra comum no solver linear (G09)", v.id)
 
@@ -630,6 +631,18 @@ class _Gerador:
             vazios = [[tuple(map(float, q)) for q in f] for f in r.furos if len(f) >= 3] + aberturas[laje.id]
             saida.append((laje, r, [tuple(map(float, q)) for q in r.contorno], vazios))
         return saida
+
+    def viga_no_trecho(self, v, r, sa, sb):
+        """D-411: a viga lida com a seção (b, h) do meio da barra entre sa e sb; a mudança de seção dentro da barra
+        (fora de um apoio) fica com a seção do meio e avisa (hipótese: o degrau no meio do vão sem nó no pórtico)."""
+        secoes = secoes_ao_longo(r)
+        if len(secoes) == 1:
+            return r
+        if any(sa + pg.TOL < m < sb - pg.TOL for m, _b, _h in secoes[1:]):
+            self.aviso("K2-SECAO-TRECHO", f"{v.nome}: mudança de seção fora de apoio; o pórtico usa a seção do meio "
+                       "da barra (D-411)", v.id)
+        b, h = secao_em(secoes, (sa + sb) / 2)
+        return replace(r, b=b, h=h)
 
     def secao_da_barra(self, pav, v, r, eixo, sa, sb, fundidas, k):
         """Seção da barra de viga entre as abscissas sa e sb: retangular, ou com a mesa colaborante das lajes de cada

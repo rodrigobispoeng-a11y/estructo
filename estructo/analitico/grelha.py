@@ -42,7 +42,7 @@ from estructo.geometria import secoes as sec
 from estructo.geometria import solidos
 from estructo.geometria.solidos import contorno_do_pilar
 from estructo.modelo import pavimento_tipo as pt
-from estructo.modelo.elementos import plantas_do_pilar
+from estructo.modelo.elementos import plantas_do_pilar, secao_em, secoes_ao_longo
 
 # S.2b2b-4: viga a menos de ~0,006° de X ou Y (|cos·sen| ≤ 1e-4; arredondamento do desenho, como no LDF do Mod-Padrão,
 # que o TQS grava a 0° ou 90°) usa a fórmula do G7; acima disso fica sem fórmula (D-183)
@@ -1096,7 +1096,10 @@ class _Gerador:
                     avisadas.add(v.id)
                     self.aviso("K3-SECAO-T", f"{v.nome}: o pórtico não gerou barra para a viga; seção retangular na "
                                "grelha (sem a mesa colaborante)", v.id)
-                cortes = _divididos([sa, sb], self.p("grelha_barra_maxima"))         # K.3d6a: partes iguais
+                # K.3d6a: partes iguais; D-411: nó em cada mudança de seção dentro do trecho (a barra não atravessa
+                # o degrau)
+                mudas = [m for m, _b, _h in secoes_ao_longo(r)[1:] if sa + pg.TOL < m < sb - pg.TOL]
+                cortes = _divididos([sa, *mudas, sb], self.p("grelha_barra_maxima"))
                 nos_c = [na, *(self.no(*_ponto_em(eixo, s), origem_no) for s in cortes[1:-1]), nb]
                 for i, (s0, s1) in enumerate(zip(cortes, cortes[1:])):
                     secao = self.secao_da_viga(r, mesas.get(v.id, ()), (s0 + s1) / 2)
@@ -1129,14 +1132,15 @@ class _Gerador:
         """Seção da barra de viga com o meio na abscissa s: a T do trecho do pórtico que contém s (o mais próximo,
         dentro do pilar), com a inércia à torção da alma retangular, como a barra de viga da grelha do TQS; sem mesa,
         a retangular."""
+        b, h = secao_em(secoes_ao_longo(r), s)                      # D-411: seção do trecho
         if not mesas:
-            return self.secao(r.b, r.h)
+            return self.secao(b, h)
         s0, s1, t = min(mesas, key=lambda m: 0.0 if m[0] <= s <= m[1] else min(abs(s - m[0]), abs(s - m[1])))
         if t.forma != "T":
-            return self.secao(r.b, r.h)
+            return self.secao(b, h)
         ident = ct.id_curto("S", "T_grelha", *(x for _n, x in t.dimensoes))
         if ident not in self.secoes:
-            alma = sec.propriedades("retangular", {"b": r.b, "h": r.h})
+            alma = sec.propriedades("retangular", {"b": b, "h": h})
             self.secoes[ident] = replace(t, id=ident, j=alma.j, j_aproximado=alma.j_aproximado)
         return ident
 

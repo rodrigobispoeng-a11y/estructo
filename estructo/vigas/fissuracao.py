@@ -124,7 +124,7 @@ def verificar_fissuracao(res: ResultadoViga, arm: am.ArmacaoViga, esforco: Esfor
     if not diags:
         return FissuracaoViga(nome, [], ["Sem combinação frequente (ELS-FREQ): a abertura de fissuras não foi "
                                          "verificada."])
-    bw, h = ent.b * CM, ent.h * CM
+    bw, h = am.secao_minima(ent)                                  # D-411: com variação, a menor (conservadora)
     sec, conc = fx.secao(bw, h), fx.concreto(pv.fck, pv.crit)
     es = pv.crit.es / 10.0                                         # kN/cm²
     ae = es / (els.modulo(pv.fck, ps.agregado).ecs / 10.0)         # αe = Es/Ecs (8.2.8, 8.3.5)

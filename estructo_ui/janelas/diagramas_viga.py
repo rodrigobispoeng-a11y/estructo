@@ -31,7 +31,8 @@ from estructo_ui.tema import CORES
 PALETA = ("#1F3FBF", "#C0392B", "#1E7F78", "#8E44AD", "#D98E04", "#2C3E50", "#16A085", "#7F8C8D")
 COR_W = QColor("#1E7F78")
 SINAL_PARA_BAIXO = {"M": True, "V": False, "T": False, "w": True}   # M positivo traciona embaixo; w para baixo
-MARGEM_ESQ, MARGEM_DIR, ALTURA_VIGA = 96, 70, 92
+MARGEM_ESQ, MARGEM_DIR, ALTURA_VIGA = 124, 70, 92
+ROTULO = {"M": "Mk", "V": "Vk", "T": "Tk", "w": "w"}
 
 
 def _fmt(v: float, casas: int = 2) -> str:
@@ -132,24 +133,40 @@ class PainelDiagramas(QWidget):
         p.end()
 
     def _viga(self, p: QPainter) -> None:
-        """A barra da viga (elevação) e os apoios, no mesmo x dos diagramas."""
-        x0, x1 = self._x(0.0), self._x(self.d.comprimento)
-        y = 34.0
+        """Esquema da viga no modelo do escritório (18/11/2026): linha da viga entre as faces dos apoios, nome à esquerda,
+        seção b/h (cm) e vão (m, eixo a eixo dos apoios) sobre cada trecho, triângulo e nome de cada apoio e as linhas das
+        faces; tudo no mesmo x dos diagramas."""
+        y = 60.0                                                 # cota da linha da viga
+        cinza = QColor("#B9BEC6")
+        apoios = sorted(self.d.apoios, key=lambda a: a.centro)
+        p.setFont(QFont(self.font().family(), 11))
         p.setPen(QPen(QColor(CORES.texto), 1))
-        p.setFont(QFont(self.font().family(), 9, QFont.Weight.DemiBold))
-        p.drawText(QRectF(x0, 6, x1 - x0, 18), Qt.AlignmentFlag.AlignCenter,      # nome e seção centrados sobre a viga
-                   f"{self.d.nome} ({_fmt(self.d.b * 100, 0)}×{_fmt(self.d.h * 100, 0)})")
-        p.setBrush(QColor("#DDE3EA"))
-        p.setPen(QPen(QColor(CORES.texto), 1.4))
-        p.drawRect(QRectF(x0, y - 7, x1 - x0, 14))
-        p.setFont(QFont(self.font().family(), 9))
-        for a in self.d.apoios:
-            xc = self._x(a.centro)                              # só o símbolo do apoio (sem a seção do pilar, 18/11)
-            tri = QPolygonF([QPointF(xc, y + 7), QPointF(xc - 8, y + 21), QPointF(xc + 8, y + 21)])
-            p.setBrush(QColor(CORES.fundo_vista))
-            p.drawPolygon(tri)
-            p.drawLine(QPointF(xc - 11, y + 24), QPointF(xc + 11, y + 24))
-            p.drawText(QRectF(xc - 30, y + 27, 60, 16), Qt.AlignmentFlag.AlignCenter, a.nome)
+        x_ini = self._x(apoios[0].centro if apoios else 0.0)
+        p.drawText(QPointF(x_ini + 4, 18), self.d.nome)
+        secao = f"{_fmt(self.d.b * 100, 0)}/{_fmt(self.d.h * 100, 0)}"
+        # trechos entre apoios consecutivos (sem apoios: a viga toda)
+        trechos = ([(apoios[k], apoios[k + 1]) for k in range(len(apoios) - 1)] if len(apoios) > 1 else [(None, None)])
+        for a, b in trechos:
+            s0 = a.s1 if a else 0.0
+            s1 = b.s0 if b else self.d.comprimento
+            xa, xb = self._x(max(s0, 0.0)), self._x(min(s1, self.d.comprimento))
+            vao = (b.centro - a.centro) if a and b else self.d.comprimento
+            p.setPen(QPen(QColor(CORES.texto), 1.2))
+            p.drawLine(QPointF(xa, y), QPointF(xb, y))
+            p.setFont(QFont(self.font().family(), 11))
+            p.drawText(QRectF(xa, 20, xb - xa, 18), Qt.AlignmentFlag.AlignCenter, secao)
+            p.setFont(QFont(self.font().family(), 9))
+            p.drawText(QRectF(xa, y - 18, xb - xa, 16), Qt.AlignmentFlag.AlignCenter, f"{_fmt(vao)}m")
+            p.setPen(QPen(cinza, 1))                             # linhas das faces dos apoios
+            for xf in (xa, xb):
+                p.drawLine(QPointF(xf, y), QPointF(xf, y + 22))
+        p.setFont(QFont(self.font().family(), 11))
+        for a in apoios:
+            xc = self._x(a.centro)
+            p.setPen(QPen(QColor(CORES.texto), 1))
+            p.setBrush(Qt.BrushStyle.NoBrush)
+            p.drawPolygon(QPolygonF([QPointF(xc, y + 1), QPointF(xc - 7, y + 13), QPointF(xc + 7, y + 13)]))
+            p.drawText(QRectF(xc - 30, y - 24, 60, 18), Qt.AlignmentFlag.AlignCenter, a.nome)
         p.setPen(QPen(QColor(CORES.borda_forte), 1, Qt.PenStyle.DashLine))
         p.drawLine(QPointF(0, ALTURA_VIGA - 2), QPointF(self.width(), ALTURA_VIGA - 2))
 
@@ -159,13 +176,14 @@ class PainelDiagramas(QWidget):
         curvas = self.curvas(chave)
         nomes = ", ".join(c.combinacao for c in curvas) or "nenhuma combinação"
         p.setPen(QPen(QColor(CORES.texto), 1))
-        p.setFont(QFont(self.font().family(), 10, QFont.Weight.DemiBold))
-        titulo = f"{g.nome} ({chave}), {u}"
-        p.drawText(QPointF(8, r.top() + 18), titulo)
-        larg = p.fontMetrics().horizontalAdvance(titulo)
+        # rótulo curto à esquerda, como no TQS (pedido de 18/11/2026): «Mk» e a unidade embaixo
+        p.setFont(QFont(self.font().family(), 12))
+        p.drawText(QRectF(6, r.center().y() - 20, 50, 20), Qt.AlignmentFlag.AlignLeft, ROTULO[chave])
+        p.drawText(QRectF(6, r.center().y(), 60, 20), Qt.AlignmentFlag.AlignLeft, f"({u})")
+        # a combinação que originou o diagrama, sobre ele
         p.setFont(QFont(self.font().family(), 9))
         origem = "envoltória das combinações" if self.envoltoria and chave != "w" else nomes
-        p.drawText(QPointF(14 + larg, r.top() + 18), f"— {origem}")
+        p.drawText(QPointF(self._x(0.0), r.top() + 18), origem)
         x0, x1 = self._x(0.0), self._x(self.d.comprimento)
         y0 = self._y(chave, r, 0.0)
         lim = self.limite(chave)
@@ -185,7 +203,7 @@ class PainelDiagramas(QWidget):
         for frac in ((0.0, 1.0) if chave == "w" else (-1.0, 0.0, 1.0)):
             v = frac * lim
             yy = self._y(chave, r, v)
-            p.drawText(QRectF(4, yy - 8, MARGEM_ESQ - 10, 16), Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter,
+            p.drawText(QRectF(60, yy - 8, MARGEM_ESQ - 66, 16), Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter,
                        _fmt(v))
         escala = "fixa" if self.escala_fixa.get(chave) else "automática"
         p.drawText(QRectF(r.right() - MARGEM_DIR - 200, r.top() + 6, 200 + MARGEM_DIR - 8, 14),
@@ -303,7 +321,7 @@ class PainelDiagramas(QWidget):
         linhas = [f"x = {_fmt(s)} m"]
         alvo = next((k for k, r in self.paineis() if r.contains(self.mouse)), None)
         if alvo is not None:
-            linhas += [f"{c.combinacao.split(' (')[0]}: {alvo} = {_fmt(na_tela(alvo, c.valor(s)))} {unidade(alvo)}"
+            linhas += [f"{c.combinacao.split(' (')[0]}: {ROTULO[alvo]} = {_fmt(na_tela(alvo, c.valor(s)))} {unidade(alvo)}"
                        for c in self.curvas(alvo)]
         return linhas
 

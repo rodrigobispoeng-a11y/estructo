@@ -259,7 +259,7 @@ def test_tela_diagramas_da_viga(qtbot):
     p.mouse = QPointF(p._x(L / 2), r_m.center().y())
     linhas = p.linhas_ponteiro()
     esperado = dvu._fmt(dvu.na_tela("M", 1.4 * M_MEIO))
-    assert linhas[0] == f"x = {dvu._fmt(L / 2)} m" and f"ELU1: M = {esperado}" in linhas[1]
+    assert linhas[0] == f"x = {dvu._fmt(L / 2)} m" and f"ELU1: Mk = {esperado}" in linhas[1]
     # escala fixa e volta à automática
     auto = p.limite("M")
     jd.definir_escala_fixa("M", 10.0)

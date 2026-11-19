@@ -708,8 +708,7 @@ def documentos(nome: str, lances, arm, *, nivel_base: str, cobrimento: float, ac
     estilo = ESTILOS[modelo]
     dados = pdz.dados_da_aplicacao(nome, lances, arm, arranjos, nivel_base=nivel_base, cobrimento=cobrimento, aco=aco,
                                    aco_estribo=aco_estribo, embutimento_arranque=embutimento_arranque)
-    partes = []
-    for i, la in enumerate(lances):
+    def parte(arm, i, la):
         estribos = pdz._das_posicoes(arm, "estribo", la.nivel)
         if not estribos:
             raise ValueError(f"sem posição estribo no lance {la.nivel}")
@@ -723,7 +722,12 @@ def documentos(nome: str, lances, arm, *, nivel_base: str, cobrimento: float, ac
         barras, esperas = _barras_do_lance(arm, lances, i, E, embutimento_arranque or 0.0)
         if not barras:
             raise ValueError(f"sem posição longitudinal no lance {la.nivel}")
-        partes.append((la, p_est, q_est, grampos, barras, esperas if modelo == MODELO_LANCE else []))
+        return la, p_est, q_est, grampos, barras, esperas if modelo == MODELO_LANCE else []
+    if modelo == MODELO_LANCE:
+        # D-418 (Eng. Rodrigo, 19/11/2026): detalhado por lance, cada lance tem a sua numeração (N1 em cada folha)
+        partes = [parte(numeracao_do_lance(arm, la.nivel), i, la) for i, la in enumerate(lances)]
+    else:
+        partes = [parte(arm, i, la) for i, la in enumerate(lances)]
     if modelo == MODELO_LANCE:
         docs = []
         for i, (la, p_est, q_est, grampos, barras, esperas) in enumerate(partes):
@@ -772,15 +776,19 @@ def documentos(nome: str, lances, arm, *, nivel_base: str, cobrimento: float, ac
 _ORDEM_DO_LANCE = {"arranque": 0, "longitudinal": 1, "estribo": 2, "grampo": 3}
 
 
-def numeracao_do_lance(arm):
+def numeracao_do_lance(arm, nivel: str | None = None):
     """Numeração do detalhe de um lance, como no modelo DET-PILARES do escritório (P7 Lance 4: N1 as longitudinais,
     N2 o estribo, N3 o grampo; P13 Lance 4: N1 a N3 as longitudinais, N4 o estribo, N5 o grampo): primeiro o ferro
     longitudinal (o arranque, quando há, e as barras), depois os estribos e por fim os grampos, na ordem em que a
-    armação os criou dentro de cada tipo. Na prumada de vários lances fica a numeração da armação (P26: N1 o arranque,
-    depois os estribos e as longitudinais de baixo para cima; D-311). D-418: pilar de vários lances no modelo do lance
-    isolado (numeração por lance) fica para a validação."""
+    armação os criou dentro de cada tipo. Na prumada de vários lances fica a numeração da armação, por pilar (P26: N1
+    o arranque, depois os estribos e as longitudinais de baixo para cima; D-311). `nivel`: só as posições desse lance
+    entram na numeração (D-418, Eng. Rodrigo 19/11/2026: detalhado por lance, cada lance tem a sua numeração); as
+    outras ficam depois delas, só para as esperas desenhadas sem posição."""
     from dataclasses import replace
-    ordem = sorted(arm.posicoes, key=lambda p: (_ORDEM_DO_LANCE.get(p.tipo, 9), p.numero))
+
+    def fora(p):
+        return nivel is not None and nivel not in p.lances
+    ordem = sorted(arm.posicoes, key=lambda p: (fora(p), _ORDEM_DO_LANCE.get(p.tipo, 9), p.numero))
     if [p.numero for p in ordem] == list(range(1, len(ordem) + 1)):
         return arm
     return replace(arm, posicoes=tuple(replace(p, numero=i + 1) for i, p in enumerate(ordem)))

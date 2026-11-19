@@ -1,0 +1,174 @@
+"""Fatia de sapatas (19/11/2026): processamento das sapatas do edifício, do pórtico ao detalhe. Sem Qt; kN, m, kPa.
+
+Ordem do Eng. Rodrigo (17/11/2026, a mesma das fatias de vigas e pilares): sapata lançada no modelador → ações do
+pórtico na fundação → dimensionamento → armação → detalhe (editável) → verificado → prancha → emissão. A sapata usa o
+motor do SapataCalc (ordem de 15/11/2026; a isolada também, Q.9g4b), não um cálculo novo.
+
+Cadeia (cada passo já existe, com os testes de oráculo dele; aqui só se ligam as pontas e se guarda o resultado):
+1. `pilares_do_modelo.portico_resolvido`: pórtico com as cargas, casos resolvidos e combinações dos critérios;
+2. `analitico.combinacoes.acoes_na_fundacao`: a reação de cada apoio de base de pilar, por combinação (N > 0 de
+   compressão, eixos globais, D-215);
+3. `sapatas.cargas.combinacoes_da_analise`: as combinações de cada sapata (só os pilares que nascem nela);
+4. `sapatas.calculo.calcular_sapata(..., pelo_motor=True)`: solo, flexão, cortante, punção e a envoltória das armaduras
+   no formato do detalhe (`motor["envoltoria"]`).
+
+O formato de dados segue `docs/fatias/FORMATO-DADOS-ELEMENTO.md` (seção «Sapatas»).
+"""
+from __future__ import annotations
+
+from dataclasses import dataclass, field
+
+from estructo.desenho.montagem import chave_natural
+
+
+@dataclass
+class SapataProcessada:
+    """Uma sapata: o id e o nome, o pavimento, as combinações que entraram e o `calculo.ResultadoSapata`."""
+    sapata_id: str
+    nome: str
+    pavimento_id: str
+    combinacoes: list = field(default_factory=list)
+    resultado: object = None
+
+    @property
+    def erro(self) -> str | None:
+        r = self.resultado
+        if r is None:
+            return "sem ações do pórtico"
+        if getattr(r, "erro", None):
+            return r.erro
+        env = (r.motor or {}).get("envoltoria") or {}
+        if env.get("falhas"):
+            return "; ".join(env["falhas"])
+        return None
+
+    @property
+    def armadura(self) -> dict | None:
+        """A envoltória do motor (`motor.envoltoria`) para `do_modelo.dados_da_sapata(..., armadura=)`."""
+        r = self.resultado
+        if r is None or getattr(r, "erro", None) or r.motor is None:
+            return None
+        return r.motor["envoltoria"]
+
+    @property
+    def ok(self) -> bool:
+        r = self.resultado
+        return (self.erro is None and r.solo_atende is not False and r.flexao_atende is not False
+                and r.cortante_atende is not False and r.puncao_atende is not False)
+
+
+@dataclass
+class ProcessamentoSapatas:
+    sapatas: dict[str, SapataProcessada]
+    avisos: list[str] = field(default_factory=list)
+
+    def ordenadas(self) -> list[SapataProcessada]:
+        return sorted(self.sapatas.values(), key=lambda s: chave_natural(s.nome))
+
+    def armadura(self, sapata_id: str) -> dict | None:
+        s = self.sapatas.get(sapata_id)
+        return s.armadura if s is not None else None
+
+
+def gamas(projeto, edificio, sapata=None) -> tuple[float, float]:
+    """(γ do concreto armado, γ do reaterro) dos critérios, kN/m³ (os mesmos da janela «Calcular sapata»)."""
+    from estructo.criterios import valor_efetivo
+    crit = getattr(projeto, "criterios", ()) or ()
+    el = getattr(sapata, "id", None)
+
+    def v(chave):
+        return float(valor_efetivo(chave, crit, edificio.norma, edificio=edificio.id, elemento=el).valor)
+    return v("peso_especifico_concreto_armado"), v("sapatas_gama_reaterro")
+
+
+def combinacoes_das_sapatas(edificio, snap, resultados, combs) -> dict[str, list]:
+    """{id da sapata: [CombinacaoSapata]} com as reações das bases dos pilares que nascem em cada sapata, nas
+    combinações ELU e característica (as que o motor verifica)."""
+    from estructo.analitico import combinacoes as cm
+    from estructo.fundacoes.sapatas import cargas as sc
+    uteis = [c for c in combs if c.finalidade in sc.NATUREZA]
+    acoes = cm.acoes_na_fundacao(snap, resultados, uteis)
+    tipos = {**cm.TIPO_DO_CASO, **{c.id: getattr(c, "tipo", None) for c in snap.casos if getattr(c, "tipo", None)}}
+    saida = {}
+    for pav in edificio.pavimentos:
+        for s in getattr(pav, "sapatas", []) or []:
+            ids = set(s.pilares)
+            por_comb = {nome: {p: e for p, e in d.items() if p in ids} for nome, d in acoes.items()}
+            if not any(por_comb.values()):
+                continue
+            saida[s.id] = sc.combinacoes_da_analise(uteis, por_comb, tipos)
+    return saida
+
+
+def processar(projeto, edificio) -> ProcessamentoSapatas:
+    """Dimensionamento › Sapatas › Dimensionar: o pórtico do edifício e o cálculo de todas as sapatas lançadas (as da
+    viga alavanca ficam com a alavanca e não entram aqui)."""
+    from estructo.aplicacoes import pilares_do_modelo as pm
+    from estructo.fundacoes.sapatas import calculo as sk
+    snap, resultados, combs, avisos = pm.portico_resolvido(projeto, edificio, "sapatas")
+    por_sapata = combinacoes_das_sapatas(edificio, snap, resultados, combs)
+    sapatas = {}
+    for pav in edificio.pavimentos:
+        alavancas = list(getattr(pav, "vigas_alavanca", []) or [])
+        em_alavanca = {i for va in alavancas for i in (va.sapata_divisa, va.equilibrio)}
+        for s in getattr(pav, "sapatas", []) or []:
+            if s.id in em_alavanca:
+                continue
+            item = SapataProcessada(s.id, s.nome, pav.id, por_sapata.get(s.id, []))
+            if item.combinacoes:
+                gc, gr = gamas(projeto, edificio, s)
+                item.resultado = sk.calcular_sapata(edificio, pav.id, s, item.combinacoes, gc, gr, pelo_motor=True)
+            else:
+                avisos.append(f"{s.nome}: nenhum pilar com base nesta sapata no pórtico")
+            sapatas[s.id] = item
+    return ProcessamentoSapatas(sapatas, list(avisos))
+
+
+# --- tabela de resultados (tela «Resultados de sapatas») -------------------------------------------------------------
+COLUNAS = ("Sapata", "Pilares", "B × L × h (cm)", "Nk máx", "σ máx / σadm", "Malha inferior x", "Malha inferior y",
+           "Solo", "Flexão", "Cortante", "Punção", "Situação")
+
+
+def _estado(v) -> str:
+    return "OK" if v is True else "Não atende" if v is False else "Não verificado"
+
+
+def _malha(env, chave) -> str:
+    m = (env or {}).get("malhas", {}).get(chave)
+    if m is None:
+        return ""
+    return f"{m.n} ø{m.phi:g} c/{m.s * 100:.1f}".replace(".0", "").replace(".", ",")
+
+
+def linha(edificio, s: SapataProcessada) -> tuple:
+    """Uma linha da tabela: Nk em kN (número; a tela converte), o resto em texto."""
+    pav = next(p for p in edificio.pavimentos if p.id == s.pavimento_id)
+    sap = next(x for x in pav.sapatas if x.id == s.sapata_id)
+    nomes = {p.id: p.nome for p in edificio.pilares}
+    pilares = ", ".join(nomes.get(i, i) for i in sap.pilares)
+    xs = [x for x, _y in sap.contorno]
+    ys = [y for _x, y in sap.contorno]
+    dim = f"{(max(xs) - min(xs)) * 100:g} × {(max(ys) - min(ys)) * 100:g} × {float(sap.altura) * 100:g}"
+    car = [c for c in s.combinacoes if c.finalidade == "característica"]
+    nk = max((sum(e.N for e in c.esforcos.values()) for c in car), default=None)
+    if s.erro is not None and (s.resultado is None or getattr(s.resultado, "erro", None)):
+        return (s.nome, pilares, dim, nk, "", "", "", "", "", "", "", f"Erro: {s.erro}")
+    r = s.resultado
+    pressoes = [v for x in r.solo if x.natureza == "característica" for v in x.verificacoes[1:2] if v.valor is not None]
+    tensao = ""
+    if pressoes:
+        v = max(pressoes, key=lambda v: v.valor)
+        tensao = f"{v.valor:.0f} / {v.limite:.0f}" if v.limite else f"{v.valor:.0f} / —"
+    env = s.armadura
+    situacao = "OK" if s.ok else ("Não atende: " + s.erro if s.erro else "Não atende")
+    return (s.nome, pilares, dim, nk, tensao, _malha(env, "inferior_x"), _malha(env, "inferior_y"),
+            _estado(r.solo_atende), _estado(r.flexao_atende), _estado(r.cortante_atende), _estado(r.puncao_atende),
+            situacao)
+
+
+def linhas(edificio, proc: ProcessamentoSapatas) -> list[tuple]:
+    return [linha(edificio, s) for s in proc.ordenadas()]
+
+
+__all__ = ["COLUNAS", "ProcessamentoSapatas", "SapataProcessada", "combinacoes_das_sapatas", "gamas", "linha",
+           "linhas", "processar"]

@@ -88,10 +88,12 @@ def materiais(edificio, sapata) -> tuple[fx.Materiais, float]:
 
 
 def calcular_sapata(edificio, pavimento_id: str, sapata, combinacoes, gama_c: float, gama_reaterro: float,
-                    phi_mm: float = PHI_PADRAO) -> ResultadoSapata:
+                    phi_mm: float = PHI_PADRAO, pelo_motor: bool = False) -> ResultadoSapata:
     """`combinacoes`: `cargas.CombinacaoSapata` (esforços globais por pilar). `gama_c` e `gama_reaterro` (kN/m³) dos
-    critérios. Erro de geometria: `ResultadoSapata.erro`, sem exceção. Associada: pelo motor do SapataCalc (Q.9g4)."""
-    if len(sapata.pilares) > 1:
+    critérios. Erro de geometria: `ResultadoSapata.erro`, sem exceção. Associada: pelo motor do SapataCalc (Q.9g4).
+    `pelo_motor`: a isolada também pelo motor do SapataCalc (Q.9g4b, fatia de sapatas de 19/11/2026: ordem do Eng.
+    Rodrigo de 15/11/2026, a sapata usa o motor do SapataCalc); sem ele, a cadeia P.6i3d (calculadora)."""
+    if len(sapata.pilares) > 1 or pelo_motor:
         return _calcular_associada(edificio, pavimento_id, sapata, combinacoes, gama_c, gama_reaterro, phi_mm)
     try:
         forma, caixa = fx.forma_e_pilar(edificio, pavimento_id, sapata)

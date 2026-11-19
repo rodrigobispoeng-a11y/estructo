@@ -406,6 +406,9 @@ def _grupo_secao(E: int, S: int, estilo: Estilo, la, arranjo, barras_lance, espe
     d.linha(N_NA_SECAO, (xl, yt - r), (xl, yt - r - g))
     # barras cortadas com o símbolo da posição
     cantos, meios, xs, ys = _pontos_barras(B, H, nx, ny, c, la.estribo_mm, la.bitola_mm, phi_c)
+    if any(b.pos.tipo != "arranque" for b in barras_lance):
+        # arranque separado: na seção do lance ficam só as barras dele (o arranque é a barra curta da fundação)
+        barras_lance = [b for b in barras_lance if b.pos.tipo != "arranque"]
     sb0 = barras_lance[0].simbolo
     sb1 = barras_lance[1].simbolo if len(barras_lance) > 1 and getattr(la, "mista", False) else sb0
     for q in cantos:
@@ -571,7 +574,12 @@ def _barra_em_pe(d: _Det, b: _Barra, x: float, y_base: float, y_topo: float, aco
         topo = pe + reto
         d.texto(N_TEXTOS, f"{b.gancho_cm}", (x, pe - 0.3))
         txt = f"{b.pos.comprimento_cm - b.gancho_cm}"
-        d.texto(N_TEXTOS, txt, (x - 0.1, (pe + topo) / 2 - largura(txt) / 2), T, 90.0)
+        w = largura(txt)
+        y_txt = (pe + topo) / 2 - w / 2
+        if b.nivel_cota is not None and y_txt - 0.1 < b.nivel_cota < y_txt + w + 0.1:
+            # arranque curto (separado): o texto não cruza a linha do nível; acima dele, se cabe na barra
+            y_txt = b.nivel_cota + 0.1 if b.nivel_cota + 0.1 + w <= topo else b.nivel_cota - 0.1 - w
+        d.texto(N_TEXTOS, txt, (x - 0.1, y_txt), T, 90.0)
     else:
         topo = pe + b.pos.comprimento_cm / d.E
         pts = [(x, pe), (x, topo)]
@@ -631,9 +639,14 @@ def _barras_do_lance(arm, lances, i: int, E: int, embutimento) -> tuple[list, li
     base = la.cota_base * 100.0 / E
     saida = []
     if i == 0 and arr:
+        # arranque separado (U.13e3f, padrão desde 19/11/2026): a barra curta da fundação, aberta (continua no
+        # traspasse), e as barras do lance, que nascem no nível da base
+        proprias = _das_posicoes(arm, "longitudinal", la.nivel)
         for p, q in arr:
-            saida.append(_Barra(p, q, simb, base - embutimento * 100.0 / E, cota_esq=embutimento,
-                                gancho_cm=arm.gancho_arranque_cm, nivel_cota=base))
+            saida.append(_Barra(p, q, "aberta" if proprias else simb, base - embutimento * 100.0 / E,
+                                cota_esq=embutimento, gancho_cm=arm.gancho_arranque_cm, nivel_cota=base))
+        for p, q in proprias:
+            saida.append(_Barra(p, q, simb, base))
     else:
         e_pe = emendas.get(la.nivel)
         desce = e_pe.descida_cm / 100.0 if e_pe is not None and e_pe.no_lance_de_baixo else 0.0

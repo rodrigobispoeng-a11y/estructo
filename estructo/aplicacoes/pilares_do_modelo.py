@@ -36,7 +36,7 @@ import math
 
 from estructo.aplicacoes.indicacoes import marcar_multiplicador
 from estructo.desenho.montagem import chave_natural
-from estructo.pilares.armacao import (ARRANQUE_SEMPRE_JUNTO, TRASPASSE_CONSTANTE, ArmacaoNaoCoberta, LanceArmacao,
+from estructo.pilares.armacao import (TRASPASSE_CONSTANTE, ArmacaoNaoCoberta, LanceArmacao,
                                       armar_pilar, juntar_arranque)
 
 BITOLAS_LONGITUDINAIS = (10.0, 12.5, 16.0, 20.0, 25.0)      # mm (NBR 7480; φℓ ≥ 10 mm, 17.3.5.3.1)
@@ -156,10 +156,15 @@ def _fck(edificio, pilar) -> float:
 def arranque_junto(lances, arranque: dict | None) -> bool:
     """U.13e3f (D-317): o arranque sai junto com as barras do primeiro lance? `arranque`: os critérios
     `pilares_juntar_arranque` (`criterio`), `pilares_juntar_arranque_bitola_min` (`bitola_min_mm`) e
-    `pilares_juntar_arranque_pe_direito_max` (`pe_direito_max`); None = sempre junto (escritório, D-311)."""
-    a = dict(arranque or {})
+    `pilares_juntar_arranque_pe_direito_max` (`pe_direito_max`); o que faltar = o padrão dos critérios (Eng. Rodrigo,
+    19/11/2026: separado, barra curta saindo da fundação, e junto só até o pé-direito limite; D-421)."""
+    from estructo import criterios as cr
+    padrao = {"criterio": cr.POR_CHAVE["pilares_juntar_arranque"].padrao,
+              "bitola_min_mm": float(cr.POR_CHAVE["pilares_juntar_arranque_bitola_min"].padrao),
+              "pe_direito_max": float(cr.POR_CHAVE["pilares_juntar_arranque_pe_direito_max"].padrao)}
+    a = {**padrao, **(arranque or {})}
     la = lances[0]
-    return juntar_arranque(a.pop("criterio", ARRANQUE_SEMPRE_JUNTO), la.bitola_max_mm, la.altura, **a)
+    return juntar_arranque(a.pop("criterio"), la.bitola_max_mm, la.altura, **a)
 
 
 def armar(edificio, pilar, estribos_traspasse: str = TRASPASSE_CONSTANTE, arranque: dict | None = None):

@@ -37,9 +37,12 @@ def test_padroes_iguais_aos_dos_motores():
     from estructo.pilares import armacao
     padrao = inspect.signature(armacao.armar_pilar).parameters["engarrafamento_inclinacao"].default
     assert cr.POR_CHAVE["pilares_engarrafamento_inclinacao"].padrao == padrao == 0.0
-    # U.13e3f (D-317): arranque junto por padrão, como no motor e no escritório
+    # U.13e3f (D-317): o motor sozinho junta por padrão (prancha 011); o critério decide no fluxo do modelo (D-421)
     assert inspect.signature(armacao.armar_pilar).parameters["arranque_junto"].default is True
-    assert cr.POR_CHAVE["pilares_juntar_arranque"].padrao == armacao.ARRANQUE_SEMPRE_JUNTO
+    # padrão (Eng. Rodrigo, 19/11/2026, D-421): separado, junto só até o pé-direito limite (2,00 m), qualquer bitola
+    assert cr.POR_CHAVE["pilares_juntar_arranque"].padrao == armacao.ARRANQUE_PELOS_LIMITES
+    assert cr.POR_CHAVE["pilares_juntar_arranque_pe_direito_max"].padrao == 2.0
+    assert cr.POR_CHAVE["pilares_juntar_arranque_bitola_min"].padrao == 5.0
     assert cr.POR_CHAVE["pilares_juntar_arranque"].opcoes == armacao.JUNTAR_ARRANQUE_OPCOES
     assert cr.POR_CHAVE["pilares_juntar_arranque_bitola_min"].padrao == armacao.JUNTAR_ARRANQUE_BITOLA_MIN_MM
     assert cr.POR_CHAVE["pilares_juntar_arranque_pe_direito_max"].padrao == armacao.JUNTAR_ARRANQUE_PE_DIREITO_MAX

@@ -414,23 +414,26 @@ CATALOGO: tuple[DefinicaoCriterio, ...] = (
                       "(0 = sem engarrafamento, esperas)", "Pilares: armadura longitudinal", 0.0, 0.0, 1.0 / 6.0,
                       "adimensional", "ACI 318-19 10.7.4 por analogia (D-312)", _TODOS,
                       ("dimensionamento de pilares",)),
+    # padrão (Eng. Rodrigo, 19/11/2026 17h48-17h49 Cuiabá): arranque separado (barra curta saindo da fundação, traspasse
+    # a partir do nível dela) e junto só a partir de um limite configurável: pé-direito do primeiro lance até 2,00 m
+    # (P26 do modelo, 1,10 m, junto; fatia 2, 3,00 m, separado) e qualquer bitola (D-421)
     # U.13e3f (D-317): arranque junto com as barras do primeiro lance (escritório, prancha-modelo D-311) ou separado,
     # como o critério "Juntar armadura do arranque e primeiro lance" do TQS-Pilar (bitola mínima e pé-direito máximo)
     DefinicaoCriterio("pilares_juntar_arranque",
                       "Pilares: arranque junto com as barras do primeiro lance",
-                      "Pilares: armadura longitudinal", "Sempre junto ao primeiro lance", 0.0, 0.0, "adimensional",
-                      "critério de detalhamento (D-311, D-317)", _TODOS,
+                      "Pilares: armadura longitudinal", "Pela bitola e pelo pé-direito", 0.0, 0.0, "adimensional",
+                      "critério de detalhamento (D-311, D-317; padrão separado: Eng. Rodrigo, 19/11/2026)", _TODOS,
                       ("dimensionamento de pilares", "detalhamento de armaduras"), tipo="escolha",
                       opcoes=("Sempre junto ao primeiro lance", "Sempre separado", "Pela bitola e pelo pé-direito")),
     DefinicaoCriterio("pilares_juntar_arranque_bitola_min",
                       "Pilares: bitola mínima para juntar o arranque ao primeiro lance (mm)",
-                      "Pilares: armadura longitudinal", 16.0, 5.0, 40.0, "adimensional",
-                      "critério de detalhamento (D-317)", _TODOS,
+                      "Pilares: armadura longitudinal", 5.0, 5.0, 40.0, "adimensional",
+                      "critério de detalhamento (D-317, D-421)", _TODOS,
                       ("dimensionamento de pilares", "detalhamento de armaduras")),
     DefinicaoCriterio("pilares_juntar_arranque_pe_direito_max",
-                      "Pilares: pé-direito máximo do primeiro lance para juntar o arranque",
-                      "Pilares: armadura longitudinal", 6.0, 1.0, 12.0, "comprimento",
-                      "critério de detalhamento (D-317)", _TODOS,
+                      "Pilares: arranque junto ao primeiro lance até este pé-direito",
+                      "Pilares: armadura longitudinal", 2.0, 0.5, 12.0, "comprimento",
+                      "critério de detalhamento (D-317, D-421)", _TODOS,
                       ("dimensionamento de pilares", "detalhamento de armaduras")),
     # pedido do Eng. Rodrigo de 15/11/2026 13h10 Cuiabá (D-356): faixa de estribos constante no lance, sem trecho
     # adensado no traspasse; o espaçamento do lance já sai o menor entre o do lance e o da emenda (9.5.2.4)

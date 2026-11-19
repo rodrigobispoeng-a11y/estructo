@@ -9,7 +9,7 @@ Oráculos à mão (sem o código):
 - N na ELU1 = 1,4·G (NBR 8681): cada viga entrega 1,4·qL/2 = 105 kN a cada pilar (simetria); peso próprio de um
   lance 1,4·25·0,50·0,20·3,00 = 10,5 kN. Lance de cima: 105 no topo e 115,5 na base; lance de baixo: 220,5 no topo e
   231 na base;
-- arranque (D-311, prancha-modelo): as barras do primeiro lance entram na sapata até a altura dela menos o cobrimento
+- arranque (D-311, prancha-modelo; separado por padrão, Eng. Rodrigo 19/11/2026): barra curta que entra na sapata até a altura dela menos o cobrimento
   (tabela 7.2 da NBR 6118, CAA II, elemento em contato com o solo: 30 mm → 0,60 − 0,03 = 0,57 m) e terminam com o
   gancho de 20 cm do escritório;
 - traspasse no pé do lance de cima (9.5.2.2.1): no topo da Cobertura e = M/N = 91/105 ≈ 0,87 m, muito além do núcleo
@@ -126,57 +126,58 @@ def _armacao(proc, ed, arranque=None):
                                  arranque)
 
 
-def test_arranque_junto_na_sapata_contra_a_conta_a_mao(processado):
+def test_arranque_separado_na_sapata_contra_a_conta_a_mao(processado):
+    """Padrão (Eng. Rodrigo, 19/11/2026 17h48 Cuiabá): o arranque é uma barra curta que sai da fundação e o traspasse
+    com as barras do primeiro lance começa no nível da fundação, para a barra do lance não ficar longa (447 cm juntos)."""
     _proj, ed, proc = processado
     lances, _arr, _base, cob, arm = _armacao(proc, ed)
     assert lances[0].bitola_mm == PHI and lances[1].bitola_mm == PHI
+    assert lances[0].tracionadas            # o 1º lance também tem barra tracionada (M/N no topo fora do núcleo)
     assert arm.embutimento_arranque == pytest.approx(H_SAPATA - C_SOLO)
     (arranque,) = _posicoes(arm, "arranque")
-    (longit,) = _posicoes(arm, "longitudinal")
+    longit = {tuple(p.lances): p for p in _posicoes(arm, "longitudinal")}
     assert arranque.numero == 1 and arranque.quantidade == lances[0].n_barras
-    # junto (padrão): gancho + embutimento + o primeiro lance inteiro + traspasse no pé do de cima (tracionado)
-    assert arranque.comprimento_cm == GANCHO + EMBUTIMENTO + 300 + L0T == 447
+    # arranque: gancho + embutimento + traspasse acima do nível da fundação
+    assert arranque.comprimento_cm == GANCHO + EMBUTIMENTO + L0T == 147
+    # primeiro lance: do nível da fundação, pé-direito + traspasse no pé do de cima
+    assert longit[("Térreo",)].comprimento_cm == 300 + L0T == 370
+    # lance de cima: pé-direito + prolongamento
+    assert longit[("Cobertura",)].comprimento_cm == 300 + PROLONGAMENTO == 335
     # estribos (D-420, modelo P26): ⌈300/12⌉ = 25 no lance de baixo mais ⌊57/12⌋ = 4 ao longo do arranque, na
     # fundação; ⌈(300 + 35)/12⌉ = 28 no de cima (faixa constante até o fim das barras, D-356)
     (est,) = _posicoes(arm, "estribo")
     assert arm.estribos_fundacao == math.floor(EMBUTIMENTO / 12) == 4
     assert est.quantidades == [math.ceil(300 / 12) + 4, math.ceil((300 + PROLONGAMENTO) / 12)] == [29, 28]
-    # lance de cima: pé-direito + prolongamento
-    assert longit.lances == ["Cobertura"] and longit.comprimento_cm == 300 + PROLONGAMENTO == 335
 
 
-def test_arranque_separado_pelo_criterio(processado):
-    from estructo.pilares.armacao import ARRANQUE_SEPARADO
+def test_arranque_junto_pelo_criterio(processado):
+    from estructo.pilares.armacao import ARRANQUE_SEMPRE_JUNTO
     _proj, ed, proc = processado
-    lances, _arr, _base, _cob, arm = _armacao(proc, ed, {"criterio": ARRANQUE_SEPARADO})
+    lances, _arr, _base, _cob, arm = _armacao(proc, ed, {"criterio": ARRANQUE_SEMPRE_JUNTO})
     (arranque,) = _posicoes(arm, "arranque")
-    longit = {tuple(p.lances): p for p in _posicoes(arm, "longitudinal")}
-    l0_pe = L0T if lances[0].tracionadas else L0C          # emenda no pé do 1º lance, com as barras dele
-    assert arranque.comprimento_cm == GANCHO + EMBUTIMENTO + l0_pe
-    assert longit[("Térreo",)].comprimento_cm == 300 + L0T
-    assert longit[("Cobertura",)].comprimento_cm == 300 + PROLONGAMENTO
+    (longit,) = _posicoes(arm, "longitudinal")
+    # junto: gancho + embutimento + o primeiro lance inteiro + traspasse no pé do de cima
+    assert arranque.comprimento_cm == GANCHO + EMBUTIMENTO + 300 + L0T == 447
+    assert longit.lances == ["Cobertura"] and longit.comprimento_cm == 300 + PROLONGAMENTO
 
 
 def test_criterio_de_juntar_o_arranque_chega_ao_detalhe():
-    """O critério `pilares_juntar_arranque` (U.13e3f, D-317) chega ao detalhar; pela bitola (φ10 < φ16 mínimo) sai
-    separado. Sem o processamento (armação de partida), basta o modelo."""
+    """O critério `pilares_juntar_arranque` (U.13e3f, D-317) chega ao detalhar e ao armar (armação de partida, sem o
+    processamento); o padrão junta só até o pé-direito de 2,00 m (D-421), e aqui o lance tem 3,00 m."""
     from estructo.aplicacoes import detalhar as dt
     from estructo.aplicacoes import pilares_do_modelo as pm
-    proj, ed = caso([("pilares_juntar_arranque", "Pela bitola e pelo pé-direito")])
-    assert pm.opcoes_de_arranque(proj, ed)["criterio"] == "Pela bitola e pelo pé-direito"
-    docs, _avisos = dt._pilares(proj, ed)
+    proj, ed = caso([("pilares_juntar_arranque", "Sempre junto ao primeiro lance")])
+    assert pm.opcoes_de_arranque(proj, ed)["criterio"] == "Sempre junto ao primeiro lance"
     proj0, ed0 = caso()
+    assert pm.opcoes_de_arranque(proj0, ed0) == {"criterio": "Pela bitola e pelo pé-direito", "bitola_min_mm": 5.0,
+                                                 "pe_direito_max": 2.0}        # D-421: 3,00 m > 2,00 m, separado
+    _l, _a, _b, _c, jun = pm.armar(ed, ed.pilares[0], "Faixa constante no lance", pm.opcoes_de_arranque(proj, ed))
+    _l, _a, _b, _c, sep = pm.armar(ed0, ed0.pilares[0], "Faixa constante no lance", pm.opcoes_de_arranque(proj0, ed0))
+    assert _posicoes(sep, "arranque")[0].comprimento_cm < _posicoes(jun, "arranque")[0].comprimento_cm
+    assert len(_posicoes(sep, "longitudinal")) == len(_posicoes(jun, "longitudinal")) + 1
+    docs, _ = dt._pilares(proj, ed)
     docs0, _ = dt._pilares(proj0, ed0)
-
-    def n_long(ds):
-        return sum(1 for d in ds if d.nome.startswith("P1") for f in d.ferros
-                   if getattr(f, "posicao", None) is not None) if ds else 0
-    _l, _a, _b, _c, sep = pm.armar(ed, ed.pilares[0], "Faixa constante no lance", pm.opcoes_de_arranque(proj, ed))
-    _l, _a, _b, _c, jun = pm.armar(ed0, ed0.pilares[0], "Faixa constante no lance", pm.opcoes_de_arranque(proj0, ed0))
-    c_sep = _posicoes(sep, "arranque")[0].comprimento_cm
-    c_jun = _posicoes(jun, "arranque")[0].comprimento_cm
-    assert c_sep < c_jun and len(_posicoes(sep, "longitudinal")) == len(_posicoes(jun, "longitudinal")) + 1
-    assert [d.nome for d in docs] == [d.nome for d in docs0]
+    assert [d.nome for d in docs] == [d.nome for d in docs0] == ["P1", "P2"]
 
 
 def test_prumada_numera_o_pilar_e_lance_isolado_numera_cada_lance(processado):

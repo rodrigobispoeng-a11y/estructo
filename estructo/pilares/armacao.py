@@ -106,8 +106,10 @@ ARRANQUE_SEMPRE_JUNTO = "Sempre junto ao primeiro lance"
 ARRANQUE_SEPARADO = "Sempre separado"
 ARRANQUE_PELOS_LIMITES = "Pela bitola e pelo pé-direito"
 JUNTAR_ARRANQUE_OPCOES = (ARRANQUE_SEMPRE_JUNTO, ARRANQUE_SEPARADO, ARRANQUE_PELOS_LIMITES)
-JUNTAR_ARRANQUE_BITOLA_MIN_MM = 16.0     # a doc do TQS diz que a junção é adequada a partir de φ16 (D-317)
-JUNTAR_ARRANQUE_PE_DIREITO_MAX = 6.0     # m, valor adotado (a doc do TQS não dá o padrão; D-317)
+# padrões do escritório (Eng. Rodrigo, 19/11/2026, D-421): qualquer bitola e pé-direito do primeiro lance até 2,00 m;
+# antes, φ16 (a doc do TQS diz que a junção é adequada a partir de φ16) e 6,00 m (D-317)
+JUNTAR_ARRANQUE_BITOLA_MIN_MM = 5.0
+JUNTAR_ARRANQUE_PE_DIREITO_MAX = 2.0     # m
 
 
 def juntar_arranque(criterio: str, bitola_mm: float, pe_direito: float, *,

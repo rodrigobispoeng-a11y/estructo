@@ -110,14 +110,16 @@ def test_arranque_separado_do_primeiro_lance():
 
 
 def test_criterio_de_juntar_o_arranque():
-    """D-317: sempre junto (o escritório, padrão), sempre separado, ou pelos limites do TQS-Pilar: junta com φ ≥ 16 mm
-    e pé-direito ≤ 6,00 m (valores adotados; a doc do TQS dá só que a junção é adequada a partir de φ16)."""
+    """D-317 e D-421: sempre junto, sempre separado, ou pelos limites: junta com φ ≥ a bitola mínima e pé-direito do
+    primeiro lance ≤ o máximo; padrões do escritório (Eng. Rodrigo, 19/11/2026): qualquer bitola e até 2,00 m."""
     assert ar.juntar_arranque(ar.ARRANQUE_SEMPRE_JUNTO, 10.0, 9.0)
     assert not ar.juntar_arranque(ar.ARRANQUE_SEPARADO, 25.0, 3.0)
-    assert ar.juntar_arranque(ar.ARRANQUE_PELOS_LIMITES, 16.0, 6.0)
-    assert not ar.juntar_arranque(ar.ARRANQUE_PELOS_LIMITES, 12.5, 3.0)
-    assert not ar.juntar_arranque(ar.ARRANQUE_PELOS_LIMITES, 20.0, 6.01)
-    assert ar.juntar_arranque(ar.ARRANQUE_PELOS_LIMITES, 12.5, 3.0, bitola_min_mm=12.5)
+    assert ar.juntar_arranque(ar.ARRANQUE_PELOS_LIMITES, 10.0, 1.10)        # P26 do modelo: junto
+    assert ar.juntar_arranque(ar.ARRANQUE_PELOS_LIMITES, 10.0, 2.0)
+    assert not ar.juntar_arranque(ar.ARRANQUE_PELOS_LIMITES, 10.0, 3.0)     # fatia 2: separado (D-421)
+    assert not ar.juntar_arranque(ar.ARRANQUE_PELOS_LIMITES, 20.0, 2.01)
+    assert not ar.juntar_arranque(ar.ARRANQUE_PELOS_LIMITES, 12.5, 1.5, bitola_min_mm=16.0)
+    assert ar.juntar_arranque(ar.ARRANQUE_PELOS_LIMITES, 16.0, 6.0, bitola_min_mm=16.0, pe_direito_max=6.0)
     with pytest.raises(ValueError):
         ar.juntar_arranque("talvez", 16.0, 3.0)
 

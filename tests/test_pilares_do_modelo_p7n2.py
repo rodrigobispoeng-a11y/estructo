@@ -60,14 +60,14 @@ def test_com_o_dimensionamento_usa_o_arranjo_do_modelo():
     """Modelo de dois lances do U.13b (30 × 14, 4 φ10 c/12, C25, sem fundação lançada → sem arranque).
     Prolongamento da partida, ℓb,nec do φ10 em C25: fctd = 0,21 × 25^(2/3) / 1,4 = 1,282 MPa; fbd = 2,886 MPa;
     ℓb = 10/4 × 434,8 / 2,886 = 376,6 mm → 40 cm. Longitudinais: Térreo 300 + 40 (traspasse, 40φ) = 340; Cobertura
-    300 + 40 (prolongamento) = 340: uma posição só, 8 barras."""
+    sem lance acima, morre no nível menos o cobrimento (D-309, Eng. Rodrigo, 19/11/2026): ⌊300 − 2,5⌋ = 297."""
     from tests.test_pilar_armacao_modelo import _modelo, _resultado
     ed, p, fund, ter, es = _modelo()
     res = {(p.id, fund.id): _resultado([(600.0, 0.0, 0.0)]), (p.id, ter.id): _resultado([(600.0, 0.0, 0.0)])}
     lances, arranjos, nivel_base, cob, arm = pm.armar_dimensionado(ed, p, res, es)
     assert arranjos == [(2, 2), (2, 2)] and nivel_base == "Fundação" and cob == pytest.approx(0.025)
     longs = [(x.comprimento_cm, x.quantidade) for x in arm.posicoes if x.tipo == "longitudinal"]
-    assert longs == [(340, 8)] and arm.embutimento_arranque is None
+    assert longs == [(340, 4), (297, 4)] and arm.embutimento_arranque is None
     (doc,), avisos = pm.documentos(ed, res, es)
     # sem bloco ou sapata embaixo: sem arranque, com o aviso da D-418
     assert doc.nome == "P1" and avisos == ["P1: sem bloco ou sapata lançados embaixo; sai sem arranque (D-418)"]

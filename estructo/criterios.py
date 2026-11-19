@@ -437,6 +437,18 @@ CATALOGO: tuple[DefinicaoCriterio, ...] = (
                       ("dimensionamento de pilares", "detalhamento de armaduras")),
     # pedido do Eng. Rodrigo de 15/11/2026 13h10 Cuiabá (D-356): faixa de estribos constante no lance, sem trecho
     # adensado no traspasse; o espaçamento do lance já sai o menor entre o do lance e o da emenda (9.5.2.4)
+    # tabela «Transpasse (para fck ≥ 30 MPa)» do escritório (Eng. Rodrigo, 19/11/2026, D-422): 40φ em todo traspasse
+    DefinicaoCriterio("pilares_traspasse_escritorio",
+                      "Pilares: traspasse pela tabela do escritório (40φ com fck ≥ 30 MPa) em vez do da norma",
+                      "Pilares: armadura longitudinal", True, 0.0, 0.0, "adimensional",
+                      "critério do escritório (D-422); a norma: 9.5.2.2 e 9.5.2.3", _TODOS,
+                      ("dimensionamento de pilares", "detalhamento de armaduras"), tipo="sim/não"),
+    # D-309 (Eng. Rodrigo, 19/11/2026): sem lance acima, a barra morre no nível de cima menos o cobrimento
+    DefinicaoCriterio("pilares_fim_no_topo",
+                      "Pilares: barras do último lance terminam no nível de cima menos o cobrimento",
+                      "Pilares: armadura longitudinal", True, 0.0, 0.0, "adimensional",
+                      "critério do escritório (D-309); 7.4.7", _TODOS,
+                      ("dimensionamento de pilares", "detalhamento de armaduras"), tipo="sim/não"),
     DefinicaoCriterio("pilares_estribos_traspasse",
                       "Pilares: estribos na região do traspasse",
                       "Pilares: armadura transversal", "Faixa constante no lance", 0.0, 0.0, "adimensional",
@@ -926,6 +938,8 @@ _ELEMENTOS = {
     "pilares_porcentagem_admissivel_lances": ("Pilares",),
     "pilares_engarrafamento_inclinacao": ("Pilares",),
     "pilares_estribos_traspasse": ("Pilares",),
+    "pilares_traspasse_escritorio": ("Pilares",),
+    "pilares_fim_no_topo": ("Pilares",),
     "pilares_juntar_arranque": ("Pilares",),
     "pilares_juntar_arranque_bitola_min": ("Pilares",),
     "pilares_juntar_arranque_pe_direito_max": ("Pilares",),

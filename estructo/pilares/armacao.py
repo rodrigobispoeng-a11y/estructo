@@ -249,6 +249,15 @@ def _para_cima(v_cm: float, passo: int = ARREDONDAMENTO_CM) -> int:
     return int(math.ceil(v_cm / passo - 1e-9) * passo)
 
 
+FCK_TRASPASSE_ESCRITORIO = 30.0   # MPa: a tabela «Transpasse» do escritório vale «para fck ≥ 30 MPa» (D-422)
+
+
+def traspasse_do_escritorio_cm(bitola_mm: float, n_phi: int = TRASPASSE_N_PHI) -> int:
+    """cm: tabela «Transpasse (para fck ≥ 30 MPa)» do escritório (Eng. Rodrigo, 19/11/2026; D-422): n·φ de 5 em 5 cm
+    para cima (40φ: φ12,5 ≥ 50, φ16 ≥ 65, φ20 ≥ 80, φ25 ≥ 100)."""
+    return _para_cima(n_phi * bitola_mm / 10.0)
+
+
 def traspasse_compressao_cm(fck: float, bitola_mm: float, aco: str = "CA-50", *, n_phi: int = TRASPASSE_N_PHI,
                             gama_c: float = anc.GAMA_C, gama_s: float = anc.GAMA_S) -> int:
     """cm: máx(ℓ0c da 9.5.2.3 com ℓb,nec da 9.4.2.5 (As,calc/As,ef = 1, α = 1); n·φ), de 5 em 5 cm para cima. Boa
@@ -380,7 +389,8 @@ def armar_pilar(lances, *, fck: float, cobrimento: float, prolongamento_topo: fl
                 aco_estribo: str = "CA-60", embutimento_arranque: float | None = None,
                 gancho_arranque_cm: int = GANCHO_ARRANQUE_CM, n_phi: int = TRASPASSE_N_PHI,
                 engarrafamento_inclinacao: float = 0.0, estribos_traspasse: str = TRASPASSE_MAIS_ESTRIBOS,
-                arranque_junto: bool = True, estribos_fundacao: bool = False) -> ArmacaoPilar:
+                arranque_junto: bool = True, estribos_fundacao: bool = False,
+                traspasse_escritorio: bool = False, fim_no_topo: bool = False) -> ArmacaoPilar:
     """Posições do pilar a partir dos `lances` (de baixo para cima, `LanceArmacao`). `prolongamento_topo` (m,
     obrigatório): armadura e estribos passam do nível do último lance. `embutimento_arranque` (m): as barras do
     primeiro lance entram na fundação com o gancho `gancho_arranque_cm` no pé (o arranque, N1); None = sem arranque.
@@ -392,7 +402,12 @@ def armar_pilar(lances, *, fck: float, cobrimento: float, prolongamento_topo: fl
     `juntar_arranque`): False = arranque curto (gancho + embutimento + traspasse no pé do primeiro lance), com as
     barras do primeiro lance começando no nível de baixo e a emenda no pé dele, como a dos outros lances.
     `estribos_fundacao` (D-420, modelo DET-PILARES): estribos do primeiro lance também ao longo do arranque, dentro da
-    fundação (`estribos_na_fundacao`), somados na quantidade do estribo do primeiro lance."""
+    fundação (`estribos_na_fundacao`), somados na quantidade do estribo do primeiro lance. `traspasse_escritorio`
+    (D-422, tabela «Transpasse» do escritório): com fck ≥ 30 MPa, todo traspasse = n·φ (40φ: φ12,5 50, φ16 65, φ20 80,
+    φ25 100 cm), tracionada ou não, em vez do ℓ0t/ℓ0c da 9.5.2.2/9.5.2.3; com fck < 30 fica o da norma.
+    `fim_no_topo` (D-309, Eng. Rodrigo, 19/11/2026): sem lance acima, as barras do último lance morrem no nível de cima
+    menos o cobrimento (7.4.7), de cm inteiros para baixo; `prolongamento_topo` não entra e a ancoragem no topo não
+    vira pendência (a barra termina dentro da viga ou laje de cima)."""
     if estribos_traspasse not in (TRASPASSE_MAIS_ESTRIBOS, TRASPASSE_CONSTANTE):
         raise ValueError(f"estribos no traspasse: {estribos_traspasse!r}")
     lances = list(lances)
@@ -470,8 +485,11 @@ def armar_pilar(lances, *, fck: float, cobrimento: float, prolongamento_topo: fl
 
     def t(phi, tracionadas):
         if (phi, tracionadas) not in trasp:
-            f = traspasse_tracao_cm if tracionadas else traspasse_compressao_cm
-            trasp[phi, tracionadas] = f(fck, phi, aco, n_phi=n_phi)
+            if traspasse_escritorio and fck >= FCK_TRASPASSE_ESCRITORIO - 1e-9:
+                trasp[phi, tracionadas] = traspasse_do_escritorio_cm(phi, n_phi)          # D-422
+            else:
+                f = traspasse_tracao_cm if tracionadas else traspasse_compressao_cm
+                trasp[phi, tracionadas] = f(fck, phi, aco, n_phi=n_phi)
         return trasp[phi, tracionadas]
 
     # emenda no pé de cada lance de cima: entre a barra do lance de baixo e a do lance; bitola = a maior das duas e
@@ -503,7 +521,10 @@ def armar_pilar(lances, *, fck: float, cobrimento: float, prolongamento_topo: fl
     def comprimento_longitudinal(i: int) -> int:
         la = lances[i]
         ultimo = i == len(lances) - 1
-        altura_cm = la.altura * 100.0 + (prolongamento_topo * 100.0 if ultimo else 0.0)
+        altura_cm = la.altura * 100.0 + (prolongamento_topo * 100.0 if ultimo and not fim_no_topo else 0.0)
+        if ultimo and fim_no_topo:
+            # D-309: morre no nível de cima menos o cobrimento, de cm inteiros para baixo
+            return math.floor(altura_cm - cobrimento * 100.0 + 1e-6) + (descida(i) if i in reduz else 0)
         if i + 1 in engarrafa:            # o trecho inclinado é mais comprido que a altura que ele vence
             e, lv, _ = engarrafa[i + 1]
             altura_cm += math.hypot(lv, e) - lv
@@ -542,7 +563,7 @@ def armar_pilar(lances, *, fck: float, cobrimento: float, prolongamento_topo: fl
             brutas.append(("arranque", phi, c, q, p0.nivel, (), None))
     for i, la in enumerate(lances):
         ultimo = i == len(lances) - 1
-        altura_cm = la.altura * 100.0 + (prolongamento_topo * 100.0 if ultimo else 0.0)
+        altura_cm = la.altura * 100.0 + (prolongamento_topo * 100.0 if ultimo and not fim_no_topo else 0.0)
         larg, alt = la.b - 2.0 * cobrimento, la.h - 2.0 * cobrimento
         aco_t = la.aco_estribo or aco_estribo
         if la.forma == "circular":
@@ -627,7 +648,7 @@ def armar_pilar(lances, *, fck: float, cobrimento: float, prolongamento_topo: fl
             brutas.append(("longitudinal", phi, comprimento_longitudinal(i), q, la.nivel, (), None))
     topo = lances[-1]
     lb_nec_cm = anc.lb_nec(fck, topo.bitola_max_mm, 1.0, 1.0, aco, True) / 10.0
-    if prolongamento_topo * 100.0 < lb_nec_cm - 1e-6:
+    if not fim_no_topo and prolongamento_topo * 100.0 < lb_nec_cm - 1e-6:
         pendencias.append(f"ancoragem do último lance ({topo.nivel}) no topo não verificada: prolongamento de "
                           f"{prolongamento_topo * 100.0:.0f} cm < ℓb,nec = {lb_nec_cm:.0f} cm (9.4.2.5; D-309)")
     posicoes: list[PosicaoPilar] = []

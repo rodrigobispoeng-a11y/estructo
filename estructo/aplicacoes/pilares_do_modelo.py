@@ -162,9 +162,23 @@ def arranque_junto(lances, arranque: dict | None) -> bool:
     padrao = {"criterio": cr.POR_CHAVE["pilares_juntar_arranque"].padrao,
               "bitola_min_mm": float(cr.POR_CHAVE["pilares_juntar_arranque_bitola_min"].padrao),
               "pe_direito_max": float(cr.POR_CHAVE["pilares_juntar_arranque_pe_direito_max"].padrao)}
-    a = {**padrao, **(arranque or {})}
+    a = {**padrao, **{k: v for k, v in (arranque or {}).items() if k not in ("traspasse_escritorio", "fim_no_topo")}}
     la = lances[0]
     return juntar_arranque(a.pop("criterio"), la.bitola_max_mm, la.altura, **a)
+
+
+def traspasse_do_escritorio(arranque: dict | None) -> bool:
+    """D-422: critério `pilares_traspasse_escritorio` (vem com as `opcoes_de_arranque`); o padrão dele sem elas."""
+    from estructo import criterios as cr
+    a = arranque or {}
+    return bool(a.get("traspasse_escritorio", cr.POR_CHAVE["pilares_traspasse_escritorio"].padrao))
+
+
+def fim_no_topo(arranque: dict | None) -> bool:
+    """D-309: critério `pilares_fim_no_topo` (vem com as `opcoes_de_arranque`); o padrão dele sem elas."""
+    from estructo import criterios as cr
+    a = arranque or {}
+    return bool(a.get("fim_no_topo", cr.POR_CHAVE["pilares_fim_no_topo"].padrao))
 
 
 def armar(edificio, pilar, estribos_traspasse: str = TRASPASSE_CONSTANTE, arranque: dict | None = None):
@@ -175,7 +189,9 @@ def armar(edificio, pilar, estribos_traspasse: str = TRASPASSE_CONSTANTE, arranq
     emb = embutimento_de_partida(edificio, pilar)
     arm = armar_pilar(lances, fck=fck, cobrimento=cob, prolongamento_topo=prolongamento_de_partida(
         fck, lances[-1].bitola_mm), embutimento_arranque=emb, estribos_traspasse=estribos_traspasse,
-        arranque_junto=arranque_junto(lances, arranque), estribos_fundacao=True)        # D-420
+        arranque_junto=arranque_junto(lances, arranque), estribos_fundacao=True,        # D-420
+        traspasse_escritorio=traspasse_do_escritorio(arranque),                       # D-422
+        fim_no_topo=fim_no_topo(arranque))                                             # D-309
     return lances, arranjos, nivel_base, cob, arm
 
 
@@ -193,7 +209,9 @@ def armar_dimensionado(edificio, pilar, resultados: dict, esforcos, estribos_tra
                                    embutimento_arranque=embutimento_de_partida(edificio, pilar),
                                    estribos_traspasse=estribos_traspasse,
                                    arranque_junto=arranque_junto(lances, arranque),
-                                   estribos_fundacao=True)                              # D-420
+                                   estribos_fundacao=True,                              # D-420
+                                   traspasse_escritorio=traspasse_do_escritorio(arranque),  # D-422
+                                   fim_no_topo=fim_no_topo(arranque))                       # D-309
     base = _instancia_na_cota(edificio, lances[0].cota_base)
     return lances, arranjos, base.nome if base is not None else "", cob, arm
 
@@ -253,14 +271,17 @@ def opcoes_de_detalhamento(projeto, edificio) -> dict:
 
 
 def opcoes_de_arranque(projeto, edificio) -> dict:
-    """Os critérios da junção do arranque com o primeiro lance (U.13e3f, D-317) em parâmetros de `arranque_junto`."""
+    """Os critérios da armadura longitudinal do detalhamento: junção do arranque com o primeiro lance (U.13e3f, D-317,
+    D-421, `arranque_junto`), traspasse do escritório (D-422) e fim das barras no topo (D-309)."""
     from estructo import criterios as cr
     crit = getattr(projeto, "criterios", ()) or ()
 
     def v(nome):
         return cr.valor_efetivo(nome, crit, edificio.norma, edificio=edificio.id).valor
     return {"criterio": v("pilares_juntar_arranque"), "bitola_min_mm": float(v("pilares_juntar_arranque_bitola_min")),
-            "pe_direito_max": float(v("pilares_juntar_arranque_pe_direito_max"))}
+            "pe_direito_max": float(v("pilares_juntar_arranque_pe_direito_max")),
+            "traspasse_escritorio": bool(v("pilares_traspasse_escritorio")),          # D-422
+            "fim_no_topo": bool(v("pilares_fim_no_topo"))}                            # D-309
 
 
 def _altura_util_cm() -> float:

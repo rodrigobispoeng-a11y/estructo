@@ -48,7 +48,10 @@ def _cinco(mm: float) -> int:
 
 L0T = _cinco(max(2 * LB, 0.3 * 2 * LB, 15 * PHI, 200.0, 40 * PHI))
 L0C = _cinco(max(LB, 0.6 * LB, 15 * PHI, 200.0, 40 * PHI))
-PROLONGAMENTO = _cinco(LB)
+L0_ESCRITORIO = _cinco(40 * PHI)        # tabela «Transpasse (fck ≥ 30 MPa)» do escritório: 40φ (D-422) → 40 cm
+PROLONGAMENTO = _cinco(LB)              # só com o critério do fim no topo desligado
+C_PILAR = 3                              # cm, tabela 7.2, CAA II, pilar
+TOPO = math.floor(300 - C_PILAR)         # D-309 (Eng. Rodrigo, 19/11/2026): sem lance acima, morre no nível − c
 EMBUTIMENTO = round((H_SAPATA - C_SOLO) * 100)
 
 
@@ -138,16 +141,17 @@ def test_arranque_separado_na_sapata_contra_a_conta_a_mao(processado):
     longit = {tuple(p.lances): p for p in _posicoes(arm, "longitudinal")}
     assert arranque.numero == 1 and arranque.quantidade == lances[0].n_barras
     # arranque: gancho + embutimento + traspasse acima do nível da fundação
-    assert arranque.comprimento_cm == GANCHO + EMBUTIMENTO + L0T == 147
+    # traspasse pela tabela do escritório (D-422, padrão): 40φ = 40 cm, tracionada ou não
+    assert arranque.comprimento_cm == GANCHO + EMBUTIMENTO + L0_ESCRITORIO == 117
     # primeiro lance: do nível da fundação, pé-direito + traspasse no pé do de cima
-    assert longit[("Térreo",)].comprimento_cm == 300 + L0T == 370
-    # lance de cima: pé-direito + prolongamento
-    assert longit[("Cobertura",)].comprimento_cm == 300 + PROLONGAMENTO == 335
+    assert longit[("Térreo",)].comprimento_cm == 300 + L0_ESCRITORIO == 340
+    # lance de cima, o último: morre no nível da Cobertura menos o cobrimento (D-309)
+    assert longit[("Cobertura",)].comprimento_cm == TOPO == 297
     # estribos (D-420, modelo P26): ⌈300/12⌉ = 25 no lance de baixo mais ⌊57/12⌋ = 4 ao longo do arranque, na
-    # fundação; ⌈(300 + 35)/12⌉ = 28 no de cima (faixa constante até o fim das barras, D-356)
+    # fundação; ⌈300/12⌉ = 25 no de cima (faixa constante no lance, D-356)
     (est,) = _posicoes(arm, "estribo")
     assert arm.estribos_fundacao == math.floor(EMBUTIMENTO / 12) == 4
-    assert est.quantidades == [math.ceil(300 / 12) + 4, math.ceil((300 + PROLONGAMENTO) / 12)] == [29, 28]
+    assert est.quantidades == [math.ceil(300 / 12) + 4, math.ceil(300 / 12)] == [29, 25]
 
 
 def test_arranque_junto_pelo_criterio(processado):
@@ -157,8 +161,28 @@ def test_arranque_junto_pelo_criterio(processado):
     (arranque,) = _posicoes(arm, "arranque")
     (longit,) = _posicoes(arm, "longitudinal")
     # junto: gancho + embutimento + o primeiro lance inteiro + traspasse no pé do de cima
-    assert arranque.comprimento_cm == GANCHO + EMBUTIMENTO + 300 + L0T == 447
-    assert longit.lances == ["Cobertura"] and longit.comprimento_cm == 300 + PROLONGAMENTO
+    assert arranque.comprimento_cm == GANCHO + EMBUTIMENTO + 300 + L0_ESCRITORIO == 417
+    assert longit.lances == ["Cobertura"] and longit.comprimento_cm == TOPO
+
+
+def test_traspasse_da_norma_sem_o_criterio_do_escritorio(processado):
+    """Com `pilares_traspasse_escritorio` desligado vale a norma: barras tracionadas, ℓ0t = 70 cm (9.5.2.2.1)."""
+    from estructo.pilares.armacao import ARRANQUE_SEPARADO
+    _proj, ed, proc = processado
+    lances, _arr, _base, _cob, arm = _armacao(proc, ed, {"criterio": ARRANQUE_SEPARADO,
+                                                         "traspasse_escritorio": False})
+    (arranque,) = _posicoes(arm, "arranque")
+    longit = {tuple(p.lances): p for p in _posicoes(arm, "longitudinal")}
+    assert lances[0].tracionadas
+    assert arranque.comprimento_cm == GANCHO + EMBUTIMENTO + L0T == 147
+    assert longit[("Térreo",)].comprimento_cm == 300 + L0T == 370
+
+
+def test_tabela_de_traspasse_do_escritorio():
+    """A tabela da «Convenção armadura longitudinal» do escritório (fck ≥ 30 MPa): φ12,5 ≥ 50, φ16 ≥ 65, φ20 ≥ 80,
+    φ25 ≥ 100 cm."""
+    from estructo.pilares.armacao import traspasse_do_escritorio_cm
+    assert [traspasse_do_escritorio_cm(p) for p in (12.5, 16.0, 20.0, 25.0)] == [50, 65, 80, 100]
 
 
 def test_criterio_de_juntar_o_arranque_chega_ao_detalhe():
@@ -170,7 +194,8 @@ def test_criterio_de_juntar_o_arranque_chega_ao_detalhe():
     assert pm.opcoes_de_arranque(proj, ed)["criterio"] == "Sempre junto ao primeiro lance"
     proj0, ed0 = caso()
     assert pm.opcoes_de_arranque(proj0, ed0) == {"criterio": "Pela bitola e pelo pé-direito", "bitola_min_mm": 5.0,
-                                                 "pe_direito_max": 2.0}        # D-421: 3,00 m > 2,00 m, separado
+                                                 "pe_direito_max": 2.0, "traspasse_escritorio": True,
+                                                 "fim_no_topo": True}   # D-421, D-422, D-309: 3,00 m > 2,00 m, separado
     _l, _a, _b, _c, jun = pm.armar(ed, ed.pilares[0], "Faixa constante no lance", pm.opcoes_de_arranque(proj, ed))
     _l, _a, _b, _c, sep = pm.armar(ed0, ed0.pilares[0], "Faixa constante no lance", pm.opcoes_de_arranque(proj0, ed0))
     assert _posicoes(sep, "arranque")[0].comprimento_cm < _posicoes(jun, "arranque")[0].comprimento_cm

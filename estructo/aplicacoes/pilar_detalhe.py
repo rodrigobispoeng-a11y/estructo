@@ -220,8 +220,15 @@ class _Det:
         self.texto(N_TEXTOS, valor, ins, T, graus)
 
     def simbolo(self, c, tipo: str):
-        """Símbolo da barra (LINHACOTA): ○ continua acima, ● termina no lance (círculo cheio de 9 cordas a 45°), ⊖ nasce
-        no lance (traço horizontal de 0,141)."""
+        """Símbolo da barra (LINHACOTA), na convenção do escritório («Convenção armadura longitudinal», Eng. Rodrigo,
+        19/11/2026): ○ continua, ● morre (termina no lance; círculo cheio de 9 cordas a 45°), ⌀ com seta nasce (o
+        círculo cortado por uma diagonal a 45° que sai dele para cima à direita, com a ponta de seta) e ◇ engarrafa."""
+        if tipo == "engarrafa":
+            r = R_BARRA * 1.3
+            pts = [(c[0], c[1] + r), (c[0] + r, c[1]), (c[0], c[1] - r), (c[0] - r, c[1]), (c[0], c[1] + r)]
+            for a, b in zip(pts, pts[1:]):
+                self.linha(N_BARRA_CORTE, a, b)
+            return
         self.circulo(N_BARRA_CORTE, c, R_BARRA)
         if tipo == "cheia":
             for i in range(9):
@@ -231,7 +238,14 @@ class _Det:
                 k = meia * math.sqrt(0.5)
                 self.linha(N_BARRA_CORTE, (fx - k, fy - k), (fx + k, fy + k))
         elif tipo == "nasce":
-            self.linha(N_BARRA_CORTE, (c[0] - 0.0705, c[1]), (c[0] + 0.0705, c[1]))
+            u = math.sqrt(0.5)
+            a = (c[0] - R_BARRA * 1.2 * u, c[1] - R_BARRA * 1.2 * u)
+            b = (c[0] + R_BARRA * 2.0 * u, c[1] + R_BARRA * 2.0 * u)
+            self.linha(N_BARRA_CORTE, a, b)
+            # ponta de seta: dois traços de 0,6 R a ±25° para trás da direção da diagonal (45°)
+            for ang in (45.0 + 180.0 - 25.0, 45.0 + 180.0 + 25.0):
+                t = math.radians(ang)
+                self.linha(N_BARRA_CORTE, b, (b[0] + 0.6 * R_BARRA * math.cos(t), b[1] + 0.6 * R_BARRA * math.sin(t)))
 
 
 # ----------------------------------------------------------------------------------------------------- geometria
@@ -301,12 +315,16 @@ def _secao_deitada(la, arranjo):
     return la.b, la.h, nx, ny, False
 
 
-def _pontos_barras(B, H, nx, ny, c, phi_t_mm, phi_mm, phi_c_mm):
+def _pontos_barras(B, H, nx, ny, c, phi_t_mm, phi_mm, phi_c_mm, tangente: float | None = None):
     """Eixos das barras (m, canto de baixo à esquerda da seção na origem): os cantos com a bitola de canto, as do meio
     igualmente espaçadas entre os eixos dos cantos, encostadas no estribo (como o `ArranjoRetangular.barras`). Devolve
-    (cantos, meios)."""
+    (cantos, meios). `tangente` (m): no desenho, o símbolo da barra (círculo de raio fixo no papel) fica tangente por
+    dentro à linha do estribo, desenhada no cobrimento: eixo a c + raio do símbolo da face (pedido do Eng. Rodrigo,
+    19/11/2026, como nas vigas)."""
     d = c + phi_t_mm / 1000.0 + phi_c_mm / 2000.0
     di = c + phi_t_mm / 1000.0 + phi_mm / 2000.0
+    if tangente is not None:
+        d = di = c + tangente
     xs = [d + i * (B - 2 * d) / (nx - 1) for i in range(nx)]
     ys = [d + j * (H - 2 * d) / (ny - 1) for j in range(ny)]
     cantos = [(x, y) for y in (ys[0], ys[-1]) for x in (xs[0], xs[-1])]
@@ -405,7 +423,8 @@ def _grupo_secao(E: int, S: int, estilo: Estilo, la, arranjo, barras_lance, espe
     d.arco(N_NA_SECAO, (xl + r, yt - r), r, 90.0, 180.0)
     d.linha(N_NA_SECAO, (xl, yt - r), (xl, yt - r - g))
     # barras cortadas com o símbolo da posição
-    cantos, meios, xs, ys = _pontos_barras(B, H, nx, ny, c, la.estribo_mm, la.bitola_mm, phi_c)
+    tg = R_BARRA * S / 100.0                     # raio do símbolo (papel) em m da seção: tangente ao estribo
+    cantos, meios, xs, ys = _pontos_barras(B, H, nx, ny, c, la.estribo_mm, la.bitola_mm, phi_c, tg)
     if any(b.pos.tipo != "arranque" for b in barras_lance):
         # arranque separado: na seção do lance ficam só as barras dele (o arranque é a barra curta da fundação)
         barras_lance = [b for b in barras_lance if b.pos.tipo != "arranque"]
@@ -419,7 +438,7 @@ def _grupo_secao(E: int, S: int, estilo: Estilo, la, arranjo, barras_lance, espe
         Bc_m, Hc_m = (la_cima.h, la_cima.b) if girada else (la_cima.b, la_cima.h)
         acx, acy = (la_cima.arranjo[1], la_cima.arranjo[0]) if girada else la_cima.arranjo
         phi_cc = la_cima.bitola_canto_mm if getattr(la_cima, "mista", False) else la_cima.bitola_mm
-        c2, m2, _x, _y = _pontos_barras(Bc_m, Hc_m, acx, acy, c, la_cima.estribo_mm, la_cima.bitola_mm, phi_cc)
+        c2, m2, _x, _y = _pontos_barras(Bc_m, Hc_m, acx, acy, c, la_cima.estribo_mm, la_cima.bitola_mm, phi_cc, tg)
         for q in c2 + m2:
             d.simbolo((d.sec(q[0]), d.sec(q[1])), "nasce")
     # grampos na seção (FERROLONG): as barras sem a proteção do estribo (18.2.4)
@@ -654,11 +673,12 @@ def _barras_do_lance(arm, lances, i: int, E: int, embutimento) -> tuple[list, li
     base = la.cota_base * 100.0 / E
     saida = []
     if i == 0 and arr:
-        # arranque separado (U.13e3f, padrão desde 19/11/2026): a barra curta da fundação, aberta (continua no
-        # traspasse), e as barras do lance, que nascem no nível da base
+        # arranque separado (U.13e3f, padrão desde 19/11/2026): a barra curta da fundação e as barras do lance, que
+        # começam no nível da base
         proprias = _das_posicoes(arm, "longitudinal", la.nivel)
         for p, q in arr:
-            saida.append(_Barra(p, q, "aberta" if proprias else simb, base - embutimento * 100.0 / E,
+            # separado, a barra curta morre no lance (●, convenção do escritório); junto, segue a regra do lance
+            saida.append(_Barra(p, q, "cheia" if proprias else simb, base - embutimento * 100.0 / E,
                                 cota_esq=embutimento, gancho_cm=arm.gancho_arranque_cm, nivel_cota=base))
         for p, q in proprias:
             saida.append(_Barra(p, q, simb, base))

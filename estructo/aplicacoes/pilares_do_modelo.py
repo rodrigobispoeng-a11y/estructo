@@ -188,11 +188,12 @@ def assinatura(lances, arranjos, nivel_base, arm) -> tuple:
     return ls, tuple(arranjos), nivel_base, ps, arm.embutimento_arranque
 
 
-def dimensionar(projeto, edificio) -> tuple[dict, list, list[str]]:
+def dimensionar(projeto, edificio, processos: int = 1) -> tuple[dict, list, list[str]]:
     """(resultados, esforços de ELU, avisos) do processamento dos pilares do edifício: pórtico com as cargas
     (`analitico.portico` e `cargas`, com a transferência das grelhas quando ela monta), casos resolvidos, combinações
     dos critérios, 2ª ordem global (γz, 15.5.3) e `pilares.dimensionamento.processar_pilares`. Pode levar dezenas de
-    minutos no edifício-modelo (integração da seção em Python): quem chama decide quando."""
+    minutos no edifício-modelo (integração da seção em Python): quem chama decide quando. `processos` > 1: lances em
+    paralelo (#523), mesmo resultado do serial."""
     from estructo.analitico import cargas, portico, transferencia
     from estructo.analitico import combinacoes as cm
     from estructo.analitico import desaprumo as dp
@@ -211,7 +212,7 @@ def dimensionar(projeto, edificio) -> tuple[dict, list, list[str]]:
     combs, av = cm.combinacoes([c.id for c in snap.casos], coef, psi)
     avisos += list(av)
     _gamas, mapa = dp.segunda_ordem_global(snap, resultados, combs, dp.limite_do_projeto(projeto, edificio))
-    res = processar_pilares(projeto, edificio, snap, resultados, combs, mapa)
+    res = processar_pilares(projeto, edificio, snap, resultados, combs, mapa, processos=processos)
     esforcos = cm.esforcos_de_pilares(snap, resultados, [c for c in combs if c.finalidade == ELU], mapa)
     return res, esforcos, avisos
 

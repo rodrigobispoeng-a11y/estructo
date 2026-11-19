@@ -392,6 +392,7 @@ class JanelaPrincipal(QMainWindow):
         self.janelas_3d: list = []           # I.6: vistas 3D em janela própria (VIS-05)
         self.janelas_grelha: list = []       # fatia da viga: visualizadores de grelha abertos
         self.processamentos_vigas: dict = {}  # fatia da viga: processamento da grelha por pavimento
+        self.processamentos_pilares: dict = {}  # fatia de pilares: processamento do pórtico por edifício
         self.vista_principal.definir_fundo_escuro(self.preferencias.vista_escura)
         self.abas_centrais = QTabWidget()
         self.abas_centrais.setObjectName("vistas")
@@ -5566,7 +5567,7 @@ class JanelaPrincipal(QMainWindow):
                 return None
         e = self._edificio_de_trabalho() or self.projeto.edificios[0]
         try:
-            res = dtl.detalhar(self.projeto, e, tipos)
+            res = dtl.detalhar(self.projeto, e, tipos, pilares=self.processamentos_pilares.get(e.id))
         except ValueError as erro:
             self.statusBar().showMessage(f"Detalhar elementos: {erro}", 8000)
             return None
@@ -6320,6 +6321,49 @@ class JanelaPrincipal(QMainWindow):
         if mostrar:
             self.mostrar_resultados_vigas()
         return proc
+
+    def dimensionar_pilares(self, mostrar: bool = True):
+        """Fatia de pilares (19/11/2026): Dimensionamento › Pilares › Dimensionar: pórtico do edifício de trabalho,
+        dimensionamento de todos os lances (`pilares.processamento`), avisos PIL- na Central e a tabela de resultados.
+        O processamento fica guardado para o «Detalhar elementos» sair com a armação dimensionada."""
+        from estructo import avisos as av
+        from estructo.pilares import processamento as pp
+        e = self._edificio_de_trabalho()
+        if e is None:
+            self.statusBar().showMessage("Crie ou abra um projeto primeiro (Ctrl+N / Ctrl+O)", 5000)
+            return None
+        if not e.pilares:
+            self.statusBar().showMessage("O edifício não tem pilares para dimensionar", 5000)
+            return None
+        import os
+        try:
+            proc = pp.processar(self.projeto, e, processos=max(1, min(4, (os.cpu_count() or 1) - 1)))
+        except Exception as erro:
+            self.lista_processamento.addItem(f"Pilares: pórtico não resolvido ({erro})")
+            self._estado("erro", "Pilares: pórtico não resolvido")
+            return None
+        self.processamentos_pilares[e.id] = proc
+        self.atualizar_central(mostrar=False)
+        av.montar_central(self.projeto, e, {av.PILARES: proc.resultados}, self.central)
+        self.central_avisos.mostrar(self.central, {p.id: p.nome for p in e.pavimentos})
+        lances = [la for p in proc.pilares.values() for la in p.lances]
+        n_ok = sum(1 for la in lances if la.ok)
+        mensagem = f"Pilares: {n_ok} de {len(lances)} lance(s) dimensionado(s) pelo pórtico"
+        self.lista_processamento.addItem(mensagem)
+        self._estado("ok" if n_ok == len(lances) else "aviso", mensagem)
+        if mostrar:
+            self.mostrar_resultados_pilares()
+        return proc
+
+    def mostrar_resultados_pilares(self):
+        from estructo_ui.janelas.resultados_pilares import JanelaResultadosPilares
+        e = self._edificio_de_trabalho()
+        proc = self.processamentos_pilares.get(e.id) if e is not None else None
+        if e is None or proc is None:
+            return self.dimensionar_pilares(mostrar=True) if e is not None else None
+        self.janela_resultados_pilares = janela = JanelaResultadosPilares(proc, e.nome, self)
+        janela.show()
+        return janela
 
     def mostrar_resultados_vigas(self):
         from estructo_ui.janelas.resultados_vigas import JanelaResultadosVigas
@@ -7156,6 +7200,8 @@ class JanelaPrincipal(QMainWindow):
         r.definir_acao("analise.reacoes", lambda: self.abrir_visualizador_grelha("R"))
         r.definir_acao("dimensionamento.vigas.processar", self.dimensionar_vigas)
         r.definir_acao("dimensionamento.vigas.resultados", self.mostrar_resultados_vigas)
+        r.definir_acao("dimensionamento.pilares.processar", self.dimensionar_pilares)      # fatia de pilares
+        r.definir_acao("dimensionamento.pilares.resultados", self.mostrar_resultados_pilares)
         r.definir_acao("analise.diagramas_viga", self.abrir_diagramas_viga)
         r.definir_acao("projeto.biblioteca_salvar", self.salvar_biblioteca)
         r.definir_acao("projeto.biblioteca_aplicar", self.aplicar_biblioteca)

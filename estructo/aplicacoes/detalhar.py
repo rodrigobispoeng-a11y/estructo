@@ -71,24 +71,30 @@ class Resultado:
 
 
 # --- geração ---------------------------------------------------------------------------------------------------------
-def gerar(projeto, edificio, tipos=PADRAO) -> tuple[list, list[str]]:
-    """Os documentos que as aplicações fazem hoje para o edifício (cada um com o `pavimento_id`), e os avisos."""
+def gerar(projeto, edificio, tipos=PADRAO, pilares=None) -> tuple[list, list[str]]:
+    """Os documentos que as aplicações fazem hoje para o edifício (cada um com o `pavimento_id`), e os avisos.
+    `pilares`: o `pilares.processamento.ProcessamentoPilares` do Dimensionar (fatia de pilares); com ele os pilares
+    saem com a armação dimensionada, sem ele com a de partida (D-353)."""
     docs, avisos = [], []
     for tipo in tipos:
         if tipo not in TIPOS:
             raise ValueError(f"tipo de detalhamento desconhecido: {tipo}")
-        feitos, av = _GERADORES[tipo](projeto, edificio)
+        feitos, av = (_pilares(projeto, edificio, pilares) if tipo == "pilares"
+                      else _GERADORES[tipo](projeto, edificio))
         docs += feitos
         avisos += [f"{ROTULOS[tipo]}: {a}" for a in av]
     return docs, avisos
 
 
-def _pilares(projeto, edificio):
+def _pilares(projeto, edificio, proc=None):
     from estructo import criterios as cr
     from estructo.aplicacoes import pilares_do_modelo as pm
     traspasse = cr.valor_efetivo("pilares_estribos_traspasse", getattr(projeto, "criterios", ()) or (), edificio.norma,
                                  edificio=edificio.id).valor                     # D-356
-    docs, avisos = pm.documentos(edificio, None, None, traspasse)   # armação de partida sem o processamento (D-353)
+    # com o processamento (fatia de pilares): a armação dimensionada e os critérios do detalhamento (modelo, posição
+    # do estribo, escalas); sem ele, a armação de partida (D-353)
+    res, esf = (proc.resultados, proc.esforcos) if proc is not None else (None, None)
+    docs, avisos = pm.documentos(edificio, res, esf, traspasse, detalhe=pm.opcoes_de_detalhamento(projeto, edificio))
     for d in docs:
         d.pavimento_id = ""                                          # folha do edifício
     return docs, avisos
@@ -202,13 +208,13 @@ def mesmo_calculo(atual, novo) -> bool:
             and atual.multiplicador == novo.multiplicador)
 
 
-def detalhar(projeto, edificio, tipos=PADRAO, docs=None, avisos=None) -> Resultado:
+def detalhar(projeto, edificio, tipos=PADRAO, docs=None, avisos=None, pilares=None) -> Resultado:
     """A diferença que põe no edifício os detalhes de `tipos` (ou os `docs` já gerados, para os testes), pela regra do
     cabeçalho. Diferença vazia quando nada muda."""
     if any(t not in TIPOS for t in tipos):
         raise ValueError(f"tipo de detalhamento desconhecido: {[t for t in tipos if t not in TIPOS]}")
     if docs is None:
-        docs, avisos = gerar(projeto, edificio, tipos)
+        docs, avisos = gerar(projeto, edificio, tipos, pilares)
     res = Resultado(cm.Diferenca(), avisos=list(avisos or []))
     existentes = {}
     for d in edificio.documentos:

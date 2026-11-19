@@ -35,7 +35,23 @@ transformar em `ResultadoVigaEdificio` para a Central (`resultado_central`).
 7. **Ciclo do detalhe**: Gerada → Editada (editor) → Verificada (cadeado) → folha (puxar, `arvore_detalhes`) →
    emissão (`desenho.emitir`, DXF e PDF, revisão na lista).
 
+## Pilares (fatia de 19/11/2026)
+
+| Etapa | Entrada | Saída | Onde |
+|---|---|---|---|
+| 1. Modelo | `Pilar` com os lances (`sincronizar_lances`), vigas e cargas | — | modelador, comandos `criar` / `alterar` |
+| 2. Análise | `Projeto`, `Edificio` | pórtico espacial carregado, casos e combinações do projeto | `analitico.portico`, `cargas`, `transferencia`, `combinacoes` |
+| 3. Esforços do elemento | snapshot, resultados, combinações de ELU | `EsforcoPilar` por lance, estação (base, topo) e combinação; N > 0 compressão, kN | `combinacoes.esforcos_de_pilares` |
+| 4. Dimensionamento | `EsforcoPilar` + critérios (`opcoes_dos_criterios`) | `{(pilar, lance): ResultadoPilar ou exceção}`, uniformizado entre lances (D-228) | `pilares.processamento.processar` (→ `pilares_do_modelo.dimensionar`) |
+| 5. Detalhe | resultados, esforços, critérios do detalhamento | `DocumentoDesenho` «armadura_pilar» no modelo DET-PILARES | `aplicacoes.detalhar(..., pilares=proc)` → `pilares_do_modelo.documentos` |
+
+O pacote é `ProcessamentoPilares` (resultados, esforços, avisos e `PilarProcessado` com um `LanceProcessado` por lance);
+a tela guarda um por edifício (`JanelaPrincipal.processamentos_pilares`) e o «Detalhar elementos» usa o dele. Sem o
+processamento, o pilar sai com a armação de partida (D-353). Avisos PIL- na Central (`pilares.avisos`).
+
 ## Testes da fatia
 
 `tests/test_fatia_viga_grelha.py`: esforços contra a conta à mão (viga com molas G7 nas pontas), combinações, armação,
 visualizador, janela principal e o fluxo inteiro até a emissão.
+`tests/test_fatia_pilar.py`: equilíbrio do pórtico, 2ª ordem local e seção (diagrama retangular) à mão, tabela de
+resultados, janela principal e o fluxo do pilar até a emissão.

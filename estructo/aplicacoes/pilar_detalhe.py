@@ -468,7 +468,8 @@ def _grupo_secao(E: int, S: int, estilo: Estilo, la, arranjo, barras_lance, espe
         y_cq = y_leg - CROQUI_GAP - T - MEDIDA_DIST - Hsp
     pts = [(x_cq + q[0], y_cq + q[1]) for q in pts]
     fe = Ferro(pontos=pts, bitola=la.estribo_mm, aco=ACO_FERRO[aco_t], uso="estribo", marca=p_est.numero,
-               quantidade=q_est, tipo="estribo", comprimento_cm=p_est.comprimento_cm, arcos=arcos)
+               quantidade=q_est, tipo="estribo", comprimento_cm=p_est.comprimento_cm, arcos=arcos,
+               esquematico=True, ampliacao=E / S)     # croqui na escala da seção: o C é o da armação, não o do eixo
     d.ferro(fe)
     # medidas: o lado comprido em cima, o curto ao longo da perna inclinada
     txt = f"{round(W * 100):d}"
@@ -507,7 +508,7 @@ def _grupo_secao(E: int, S: int, estilo: Estilo, la, arranjo, barras_lance, espe
             gp, ga = grampo_em_pe(x_g, yc - Lg / 2, Lg, r, perna_g)
             fg = Ferro(pontos=gp, bitola=p_g.bitola_mm, aco=ACO_FERRO[aco_t], uso="estribo", marca=p_g.numero,
                        quantidade=grupos, grupos=grupos, tipo="grampo", comprimento_cm=p_g.comprimento_cm, arcos=ga,
-                       faixa_desenhada=False)
+                       faixa_desenhada=False, esquematico=True, ampliacao=E / S)
             d.ferro(fg)
             ferros_grampo.append((fg, grupos))
             txt = f"{p_g.medidas_cm[0]:g}"
@@ -697,6 +698,8 @@ def documentos(nome: str, lances, arm, *, nivel_base: str, cobrimento: float, ac
     for la, (nx, ny) in zip(lances, arranjos, strict=True):
         if nx < 2 or ny < 2 or 2 * nx + 2 * (ny - 2) != la.n_barras:
             raise ValueError(f"o arranjo ({nx}, {ny}) não dá as {la.n_barras} barras do lance {la.nivel}")
+    if len(lances) == 1:
+        arm = numeracao_do_lance(arm)
     if embutimento_arranque is None:
         embutimento_arranque = arm.embutimento_arranque
     elif arm.embutimento_arranque is None or abs(embutimento_arranque - arm.embutimento_arranque) > 1e-9:
@@ -705,8 +708,7 @@ def documentos(nome: str, lances, arm, *, nivel_base: str, cobrimento: float, ac
     estilo = ESTILOS[modelo]
     dados = pdz.dados_da_aplicacao(nome, lances, arm, arranjos, nivel_base=nivel_base, cobrimento=cobrimento, aco=aco,
                                    aco_estribo=aco_estribo, embutimento_arranque=embutimento_arranque)
-    partes = []
-    for i, la in enumerate(lances):
+    def parte(arm, i, la):
         estribos = pdz._das_posicoes(arm, "estribo", la.nivel)
         if not estribos:
             raise ValueError(f"sem posição estribo no lance {la.nivel}")
@@ -720,7 +722,12 @@ def documentos(nome: str, lances, arm, *, nivel_base: str, cobrimento: float, ac
         barras, esperas = _barras_do_lance(arm, lances, i, E, embutimento_arranque or 0.0)
         if not barras:
             raise ValueError(f"sem posição longitudinal no lance {la.nivel}")
-        partes.append((la, p_est, q_est, grampos, barras, esperas if modelo == MODELO_LANCE else []))
+        return la, p_est, q_est, grampos, barras, esperas if modelo == MODELO_LANCE else []
+    if modelo == MODELO_LANCE:
+        # D-418 (Eng. Rodrigo, 19/11/2026): detalhado por lance, cada lance tem a sua numeração (N1 em cada folha)
+        partes = [parte(numeracao_do_lance(arm, la.nivel), i, la) for i, la in enumerate(lances)]
+    else:
+        partes = [parte(arm, i, la) for i, la in enumerate(lances)]
     if modelo == MODELO_LANCE:
         docs = []
         for i, (la, p_est, q_est, grampos, barras, esperas) in enumerate(partes):
@@ -755,13 +762,36 @@ def documentos(nome: str, lances, arm, *, nivel_base: str, cobrimento: float, ac
         trechos.append((a, b, d))
         a = b
     if len(trechos) == 1:
-        return [_documento(nome, f"{nome} Lances 1 - {len(lances)}", trechos[0][2], E, S, modelo, {"dados": dados})]
+        # um lance só: «P1 Lance 1», como o título do modelo do lance isolado («P7 Lance 4»), não «Lances 1 - 1»
+        t = f"{nome} Lance 1" if len(lances) == 1 else f"{nome} Lances 1 - {len(lances)}"
+        return [_documento(nome, t, trechos[0][2], E, S, modelo, {"dados": dados})]
     docs = []
     for a, b, d in trechos:
         t = f"{nome} Lances {a + 1} - {b}"
         ap = {"dados": dados} if a == 0 else {"tipo": "pilar_lance", "pilar": nome}
         docs.append(_documento(t, t, d, E, S, modelo, ap))
     return docs
+
+
+_ORDEM_DO_LANCE = {"arranque": 0, "longitudinal": 1, "estribo": 2, "grampo": 3}
+
+
+def numeracao_do_lance(arm, nivel: str | None = None):
+    """Numeração do detalhe de um lance, como no modelo DET-PILARES do escritório (P7 Lance 4: N1 as longitudinais,
+    N2 o estribo, N3 o grampo; P13 Lance 4: N1 a N3 as longitudinais, N4 o estribo, N5 o grampo): primeiro o ferro
+    longitudinal (o arranque, quando há, e as barras), depois os estribos e por fim os grampos, na ordem em que a
+    armação os criou dentro de cada tipo. Na prumada de vários lances fica a numeração da armação, por pilar (P26: N1
+    o arranque, depois os estribos e as longitudinais de baixo para cima; D-311). `nivel`: só as posições desse lance
+    entram na numeração (D-418, Eng. Rodrigo 19/11/2026: detalhado por lance, cada lance tem a sua numeração); as
+    outras ficam depois delas, só para as esperas desenhadas sem posição."""
+    from dataclasses import replace
+
+    def fora(p):
+        return nivel is not None and nivel not in p.lances
+    ordem = sorted(arm.posicoes, key=lambda p: (fora(p), _ORDEM_DO_LANCE.get(p.tipo, 9), p.numero))
+    if [p.numero for p in ordem] == list(range(1, len(ordem) + 1)):
+        return arm
+    return replace(arm, posicoes=tuple(replace(p, numero=i + 1) for i, p in enumerate(ordem)))
 
 
 def _anexar(d: _Det, g: _Det, dx: float, dy: float) -> None:
@@ -888,7 +918,8 @@ def _prumada(E, S, estilo, lances, arranjos, partes, cobrimento, aco, aco_estrib
     y_tit = yt_ult + estilo.nome_dy + 0.41
     d.texto(N_TEXTOS, f"1:{S}", (1.57, fundo + 0.21), estilo.escala_texto)
     d.texto(N_TEXTOS, f"1:{E}", (x_r - 0.06, cx[1]), estilo.escala_texto, 90.0)
-    titulo = f"{nome} Lances {ini + 1} - {ini + len(lances)}"
+    titulo = (f"{nome} Lance {ini + 1}" if len(lances) == 1 and ini == 0 and cima_do_ultimo is None
+              else f"{nome} Lances {ini + 1} - {ini + len(lances)}")
     x_t, esq = _x_titulo((esq + x_r) / 2 + 0.1, largura_titulo(titulo, vezes), esq, x_r)
     y_tit = _titulo(d, titulo, vezes, x_t, y_tit)
     _moldura(d, esq, x_r, fundo, max(y_tit + 0.55, cx[3] + 0.12))

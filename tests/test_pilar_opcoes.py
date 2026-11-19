@@ -30,7 +30,7 @@ def test_padroes_iguais_aos_dos_motores():
     with pytest.raises(ValueError):
         momento_minimo(1000.0, 0.30, (0.010, 0.03))               # o motor também recusa abaixo da norma
     pilares = [d for d in cr.CATALOGO if d.chave.startswith("pilares_")]
-    assert len(pilares) == 26 and all("Pilares" in d.elementos for d in pilares)   # + 3 da junção do arranque (U.13e3f), + 4 do modelo de detalhamento (DET-PILARES, 15/11/2026: modelo, posição do estribo, escalas da seção e da vertical) + bitolas mistas (U.10b2b), mapa 3D (U.12g), opacidade 3D (14/11), 3 da uniformização entre lances (U.10b2n), engarrafamento (U.13e3b), estribos no traspasse (D-356)
+    assert len(pilares) == 27 and all("Pilares" in d.elementos for d in pilares)   # + igualar pilares iguais (19/11/2026), + 3 da junção do arranque (U.13e3f), + 4 do modelo de detalhamento (DET-PILARES, 15/11/2026: modelo, posição do estribo, escalas da seção e da vertical) + bitolas mistas (U.10b2b), mapa 3D (U.12g), opacidade 3D (14/11), 3 da uniformização entre lances (U.10b2n), engarrafamento (U.13e3b), estribos no traspasse (D-356)
     # U.13e3b: engarrafamento desligado por padrão, como no motor (`armar_pilar`)
     import inspect
 

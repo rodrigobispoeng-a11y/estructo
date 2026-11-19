@@ -184,3 +184,26 @@ def test_textos_do_estribo_e_dos_grampos_no_nivel_de_armacao():
     for e in msp.query("TEXT"):
         if e.dxf.text in armacao:
             assert e.dxf.layer == "TEXTARM"
+
+
+def _marcas(doc):
+    return sorted({o.ferro.marca for o in doc.objetos if o.ferro is not None})
+
+
+def test_lance_isolado_numera_cada_lance_e_a_prumada_numera_o_pilar():
+    """D-418 (Eng. Rodrigo, 19/11/2026): detalhado por lance, cada lance tem a sua numeração, como no modelo (P7 Lance 4:
+    N1 as 12 φ16, N2 o estribo, N3 o grampo); em prumada única, os ferros são numerados por pilar (P26: N1 o arranque)."""
+    ls, arm = _p7()
+    docs = pdt.documentos("P7", ls, arm, nivel_base="FUND", cobrimento=0.025, modelo=pdt.MODELO_LANCE,
+                          escala_elevacao=50, aco_estribo="CA-50")
+    for d in docs:
+        ferros = {o.ferro.marca: o.ferro for o in d.objetos if o.ferro is not None}
+        assert _marcas(d)[0] == 1
+        assert ferros[1].uso != "estribo"                    # N1 é a longitudinal (ou o arranque, no lance 1)
+        estribo = min(m for m, f in ferros.items() if f.tipo == "estribo")
+        assert all(f.uso != "estribo" for m, f in ferros.items() if m < estribo)
+    assert _marcas(docs[1]) == _marcas(docs[2])                   # lances iguais, numeração igual em cada folha
+    ls, arm = _p26()
+    (doc,) = pdt.documentos("P26", ls, arm, nivel_base="TOPO_FUN", cobrimento=0.025, aco_estribo="CA-60")
+    assert _marcas(doc) == sorted(p.numero for p in arm.posicoes)          # a numeração do pilar inteiro
+    assert arm.posicoes[0].tipo == "arranque" and arm.posicoes[0].numero == 1

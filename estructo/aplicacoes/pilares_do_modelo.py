@@ -188,11 +188,12 @@ def assinatura(lances, arranjos, nivel_base, arm) -> tuple:
     return ls, tuple(arranjos), nivel_base, ps, arm.embutimento_arranque
 
 
-def dimensionar(projeto, edificio) -> tuple[dict, list, list[str]]:
+def dimensionar(projeto, edificio, processos: int = 1) -> tuple[dict, list, list[str]]:
     """(resultados, esforços de ELU, avisos) do processamento dos pilares do edifício: pórtico com as cargas
     (`analitico.portico` e `cargas`, com a transferência das grelhas quando ela monta), casos resolvidos, combinações
     dos critérios, 2ª ordem global (γz, 15.5.3) e `pilares.dimensionamento.processar_pilares`. Pode levar dezenas de
-    minutos no edifício-modelo (integração da seção em Python): quem chama decide quando."""
+    minutos no edifício-modelo (integração da seção em Python): quem chama decide quando. `processos` > 1: lances em
+    paralelo (#523), mesmo resultado do serial."""
     from estructo.analitico import cargas, portico, transferencia
     from estructo.analitico import combinacoes as cm
     from estructo.analitico import desaprumo as dp
@@ -211,7 +212,7 @@ def dimensionar(projeto, edificio) -> tuple[dict, list, list[str]]:
     combs, av = cm.combinacoes([c.id for c in snap.casos], coef, psi)
     avisos += list(av)
     _gamas, mapa = dp.segunda_ordem_global(snap, resultados, combs, dp.limite_do_projeto(projeto, edificio))
-    res = processar_pilares(projeto, edificio, snap, resultados, combs, mapa)
+    res = processar_pilares(projeto, edificio, snap, resultados, combs, mapa, processos=processos)
     esforcos = cm.esforcos_de_pilares(snap, resultados, [c for c in combs if c.finalidade == ELU], mapa)
     return res, esforcos, avisos
 
@@ -227,7 +228,8 @@ def opcoes_de_detalhamento(projeto, edificio) -> dict:
 
     def n(txt):
         return int(str(txt).split(":")[-1])
-    return {"modelo": v("pilares_modelo_detalhamento"), "posicao_estribo": v("pilares_posicao_estribo"),
+    return {"igualar": bool(v("pilares_igualar_iguais")),
+            "modelo": v("pilares_modelo_detalhamento"), "posicao_estribo": v("pilares_posicao_estribo"),
             "escala_secao": n(v("pilares_escala_secao")), "escala_elevacao": n(v("pilares_escala_elevacao"))}
 
 
@@ -246,8 +248,12 @@ def documentos(edificio, resultados: dict | None = None, esforcos=None,
     aviso; sem eles, todos com a de partida. O pilar que nem a partida detalha vira aviso com o nome dele.
     `estribos_traspasse`: critério `pilares_estribos_traspasse` (D-356). `detalhe`: `opcoes_de_detalhamento` (sem ele,
     os padrões dos critérios: prumada inteira, estribo embaixo, 1:25 e 1:35); no lance isolado, um documento por lance.
+    `detalhe["igualar"]` (critério `pilares_igualar_iguais`, padrão desligado, 19/11/2026): os pilares iguais (mesma
+    seção, pé-direito e armadura) saem num detalhe só («P1=P2»); desligado, um detalhe por pilar.
     """
     from estructo.aplicacoes import pilar_detalhe as pdt
+    detalhe = dict(detalhe or {})
+    igualar = detalhe.pop("igualar", False)         # padrão do critério: um detalhe por pilar
     pilares = [p for pav in edificio.pavimentos for p in getattr(pav, "pilares", [])] or list(
         getattr(edificio, "pilares", []))
     grupos: dict[tuple, list] = {}
@@ -266,14 +272,15 @@ def documentos(edificio, resultados: dict | None = None, esforcos=None,
                 avisos.append(f"{p.nome}: {erro}")
                 continue
         lances, arranjos, nivel_base, cob, arm = feito
-        grupos.setdefault(assinatura(lances, arranjos, nivel_base, arm), []).append(
+        chave = assinatura(lances, arranjos, nivel_base, arm) if igualar else ("pilar", p.id)
+        grupos.setdefault(chave, []).append(
             (p.nome, lances, arranjos, nivel_base, cob, arm))
     docs = []
     for membros in grupos.values():
         nome = "=".join(m[0] for m in membros)
         _n, lances, arranjos, nivel_base, cob, arm = membros[0]
         for doc in pdt.documentos(nome, lances, arm, nivel_base=nivel_base, cobrimento=cob, arranjos=arranjos,
-                                  vezes=len(membros), altura_max_cm=_altura_util_cm(), **(detalhe or {})):
+                                  vezes=len(membros), altura_max_cm=_altura_util_cm(), **detalhe):
             doc.multiplicador = len(membros)
             if (doc.aplicacao or {}).get("formato") != pdt.FORMATO_TQS:   # o modelo TQS já põe o «nX» no título
                 marcar_multiplicador(doc)

@@ -94,7 +94,8 @@ def _pilares(projeto, edificio, proc=None):
     # com o processamento (fatia de pilares): a armação dimensionada e os critérios do detalhamento (modelo, posição
     # do estribo, escalas); sem ele, a armação de partida (D-353)
     res, esf = (proc.resultados, proc.esforcos) if proc is not None else (None, None)
-    docs, avisos = pm.documentos(edificio, res, esf, traspasse, detalhe=pm.opcoes_de_detalhamento(projeto, edificio))
+    docs, avisos = pm.documentos(edificio, res, esf, traspasse, detalhe=pm.opcoes_de_detalhamento(projeto, edificio),
+                                 arranque=pm.opcoes_de_arranque(projeto, edificio))     # U.13e3f (D-317)
     for d in docs:
         d.pavimento_id = ""                                          # folha do edifício
     return docs, avisos

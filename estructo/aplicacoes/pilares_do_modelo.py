@@ -36,7 +36,8 @@ import math
 
 from estructo.aplicacoes.indicacoes import marcar_multiplicador
 from estructo.desenho.montagem import chave_natural
-from estructo.pilares.armacao import TRASPASSE_CONSTANTE, ArmacaoNaoCoberta, LanceArmacao, armar_pilar
+from estructo.pilares.armacao import (TRASPASSE_CONSTANTE, ArmacaoNaoCoberta, LanceArmacao,
+                                      armar_pilar, juntar_arranque)
 
 BITOLAS_LONGITUDINAIS = (10.0, 12.5, 16.0, 20.0, 25.0)      # mm (NBR 7480; φℓ ≥ 10 mm, 17.3.5.3.1)
 BITOLAS_ESTRIBO = (5.0, 6.3, 8.0, 10.0)                     # mm (NBR 7480)
@@ -152,18 +153,50 @@ def _fck(edificio, pilar) -> float:
     return float(min(fcks))
 
 
-def armar(edificio, pilar, estribos_traspasse: str = TRASPASSE_CONSTANTE):
+def arranque_junto(lances, arranque: dict | None) -> bool:
+    """U.13e3f (D-317): o arranque sai junto com as barras do primeiro lance? `arranque`: os critérios
+    `pilares_juntar_arranque` (`criterio`), `pilares_juntar_arranque_bitola_min` (`bitola_min_mm`) e
+    `pilares_juntar_arranque_pe_direito_max` (`pe_direito_max`); o que faltar = o padrão dos critérios (Eng. Rodrigo,
+    19/11/2026: separado, barra curta saindo da fundação, e junto só até o pé-direito limite; D-421)."""
+    from estructo import criterios as cr
+    padrao = {"criterio": cr.POR_CHAVE["pilares_juntar_arranque"].padrao,
+              "bitola_min_mm": float(cr.POR_CHAVE["pilares_juntar_arranque_bitola_min"].padrao),
+              "pe_direito_max": float(cr.POR_CHAVE["pilares_juntar_arranque_pe_direito_max"].padrao)}
+    a = {**padrao, **{k: v for k, v in (arranque or {}).items() if k not in ("traspasse_escritorio", "fim_no_topo")}}
+    la = lances[0]
+    return juntar_arranque(a.pop("criterio"), la.bitola_max_mm, la.altura, **a)
+
+
+def traspasse_do_escritorio(arranque: dict | None) -> bool:
+    """D-422: critério `pilares_traspasse_escritorio` (vem com as `opcoes_de_arranque`); o padrão dele sem elas."""
+    from estructo import criterios as cr
+    a = arranque or {}
+    return bool(a.get("traspasse_escritorio", cr.POR_CHAVE["pilares_traspasse_escritorio"].padrao))
+
+
+def fim_no_topo(arranque: dict | None) -> bool:
+    """D-309: critério `pilares_fim_no_topo` (vem com as `opcoes_de_arranque`); o padrão dele sem elas."""
+    from estructo import criterios as cr
+    a = arranque or {}
+    return bool(a.get("fim_no_topo", cr.POR_CHAVE["pilares_fim_no_topo"].padrao))
+
+
+def armar(edificio, pilar, estribos_traspasse: str = TRASPASSE_CONSTANTE, arranque: dict | None = None):
     """(lances, arranjos, nível da base, cobrimento, armação) da PARTIDA do pilar (cabeçalho). `estribos_traspasse`:
-    critério `pilares_estribos_traspasse` (padrão: faixa constante no lance, D-356)."""
+    critério `pilares_estribos_traspasse` (padrão: faixa constante no lance, D-356); `arranque`: ver `arranque_junto`."""
     lances, arranjos, nivel_base, cob = lances_do_pilar(edificio, pilar)
     fck = _fck(edificio, pilar)
     emb = embutimento_de_partida(edificio, pilar)
     arm = armar_pilar(lances, fck=fck, cobrimento=cob, prolongamento_topo=prolongamento_de_partida(
-        fck, lances[-1].bitola_mm), embutimento_arranque=emb, estribos_traspasse=estribos_traspasse)
+        fck, lances[-1].bitola_mm), embutimento_arranque=emb, estribos_traspasse=estribos_traspasse,
+        arranque_junto=arranque_junto(lances, arranque), estribos_fundacao=True,        # D-420
+        traspasse_escritorio=traspasse_do_escritorio(arranque),                       # D-422
+        fim_no_topo=fim_no_topo(arranque))                                             # D-309
     return lances, arranjos, nivel_base, cob, arm
 
 
-def armar_dimensionado(edificio, pilar, resultados: dict, esforcos, estribos_traspasse: str = TRASPASSE_CONSTANTE):
+def armar_dimensionado(edificio, pilar, resultados: dict, esforcos, estribos_traspasse: str = TRASPASSE_CONSTANTE,
+                       arranque: dict | None = None):
     """(lances, arranjos, nível da base, cobrimento, armação) pelo dimensionamento do modelo: lances, arranjos e
     estribos do U.13b (`armacao_modelo`), com o embutimento do arranque e o prolongamento do topo da partida (D-353,
     até a D-309)."""
@@ -174,7 +207,11 @@ def armar_dimensionado(edificio, pilar, resultados: dict, esforcos, estribos_tra
     arm = am.armar_pilar_do_modelo(edificio, pilar, resultados, esforcos,
                                    prolongamento_topo=prolongamento_de_partida(fck, lances[-1].bitola_mm),
                                    embutimento_arranque=embutimento_de_partida(edificio, pilar),
-                                   estribos_traspasse=estribos_traspasse)
+                                   estribos_traspasse=estribos_traspasse,
+                                   arranque_junto=arranque_junto(lances, arranque),
+                                   estribos_fundacao=True,                              # D-420
+                                   traspasse_escritorio=traspasse_do_escritorio(arranque),  # D-422
+                                   fim_no_topo=fim_no_topo(arranque))                       # D-309
     base = _instancia_na_cota(edificio, lances[0].cota_base)
     return lances, arranjos, base.nome if base is not None else "", cob, arm
 
@@ -233,6 +270,20 @@ def opcoes_de_detalhamento(projeto, edificio) -> dict:
             "escala_secao": n(v("pilares_escala_secao")), "escala_elevacao": n(v("pilares_escala_elevacao"))}
 
 
+def opcoes_de_arranque(projeto, edificio) -> dict:
+    """Os critérios da armadura longitudinal do detalhamento: junção do arranque com o primeiro lance (U.13e3f, D-317,
+    D-421, `arranque_junto`), traspasse do escritório (D-422) e fim das barras no topo (D-309)."""
+    from estructo import criterios as cr
+    crit = getattr(projeto, "criterios", ()) or ()
+
+    def v(nome):
+        return cr.valor_efetivo(nome, crit, edificio.norma, edificio=edificio.id).valor
+    return {"criterio": v("pilares_juntar_arranque"), "bitola_min_mm": float(v("pilares_juntar_arranque_bitola_min")),
+            "pe_direito_max": float(v("pilares_juntar_arranque_pe_direito_max")),
+            "traspasse_escritorio": bool(v("pilares_traspasse_escritorio")),          # D-422
+            "fim_no_topo": bool(v("pilares_fim_no_topo"))}                            # D-309
+
+
 def _altura_util_cm() -> float:
     """Altura útil (cm de papel) da folha A1 de armação de pilares, menos 1 cm de folga: a prumada maior se divide."""
     from estructo.desenho import folha as fl
@@ -241,7 +292,8 @@ def _altura_util_cm() -> float:
 
 
 def documentos(edificio, resultados: dict | None = None, esforcos=None,
-               estribos_traspasse: str = TRASPASSE_CONSTANTE, detalhe: dict | None = None) -> tuple[list, list[str]]:
+               estribos_traspasse: str = TRASPASSE_CONSTANTE, detalhe: dict | None = None,
+               arranque: dict | None = None) -> tuple[list, list[str]]:
     """(documentos "armadura_pilar" em ordem crescente, avisos). Folha do edifício (sem pavimento); `multiplicador`
     dos pilares iguais. Com `resultados` e `esforcos` (`pilares.dimensionamento.processar_pilares` e os `EsforcoPilar`
     de ELU que o geraram), a armação é a dimensionada (U.13b); o pilar que ela não cobre sai com a de PARTIDA e um
@@ -249,7 +301,8 @@ def documentos(edificio, resultados: dict | None = None, esforcos=None,
     `estribos_traspasse`: critério `pilares_estribos_traspasse` (D-356). `detalhe`: `opcoes_de_detalhamento` (sem ele,
     os padrões dos critérios: prumada inteira, estribo embaixo, 1:25 e 1:35); no lance isolado, um documento por lance.
     `detalhe["igualar"]` (critério `pilares_igualar_iguais`, padrão desligado, 19/11/2026): os pilares iguais (mesma
-    seção, pé-direito e armadura) saem num detalhe só («P1=P2»); desligado, um detalhe por pilar.
+    seção, pé-direito e armadura) saem num detalhe só («P1=P2»); desligado, um detalhe por pilar. `arranque`: a
+    junção do arranque com o primeiro lance (`arranque_junto`, `opcoes_de_arranque`).
     """
     from estructo.aplicacoes import pilar_detalhe as pdt
     detalhe = dict(detalhe or {})
@@ -262,16 +315,19 @@ def documentos(edificio, resultados: dict | None = None, esforcos=None,
         feito = None
         if resultados is not None:
             try:
-                feito = armar_dimensionado(edificio, p, resultados, esforcos, estribos_traspasse)
+                feito = armar_dimensionado(edificio, p, resultados, esforcos, estribos_traspasse, arranque)
             except (ArmacaoNaoCoberta, ValueError, KeyError) as erro:
                 avisos.append(f"{p.nome}: sem a armação dimensionada ({erro}); vai a de partida (D-353)")
         if feito is None:
             try:
-                feito = armar(edificio, p, estribos_traspasse)
+                feito = armar(edificio, p, estribos_traspasse, arranque)
             except (ArmacaoNaoCoberta, ValueError) as erro:
                 avisos.append(f"{p.nome}: {erro}")
                 continue
         lances, arranjos, nivel_base, cob, arm = feito
+        if arm.embutimento_arranque is None:
+            # D-418 (aberta): sem bloco ou sapata lançados que listem o pilar, não há onde ancorar o arranque
+            avisos.append(f"{p.nome}: sem bloco ou sapata lançados embaixo; sai sem arranque (D-418)")
         chave = assinatura(lances, arranjos, nivel_base, arm) if igualar else ("pilar", p.id)
         grupos.setdefault(chave, []).append(
             (p.nome, lances, arranjos, nivel_base, cob, arm))

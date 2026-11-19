@@ -220,3 +220,53 @@ def test_paralelo_igual_ao_serial():
     serial = dm.dimensionar_pilares(ed, es, opcoes=opcoes)
     paralelo = dm.dimensionar_pilares(ed, es, opcoes=opcoes, processos=2)
     assert isinstance(paralelo[(p2.id, fund.id)], ValueError) and repr(serial) == repr(paralelo)
+
+
+@dataclass(frozen=True)
+class ArrRet:
+    nx: int
+    ny: int
+    bitola_mm: float
+    bitola_canto_mm: float | None = None
+
+    @property
+    def n_barras(self):
+        return 2 * self.nx + 2 * (self.ny - 2)
+
+    bitola_max_mm = property(lambda self: self.bitola_mm)
+    bitola_min_mm = property(lambda self: self.bitola_mm)
+    area = property(lambda self: self.n_barras * math.pi * self.bitola_mm ** 2 / 4.0 * 1e-6)
+
+    def descricao(self):
+        return f"{self.n_barras} φ {self.bitola_mm:g} ({self.nx} × {self.ny})"
+
+
+def _ret(aceitos: dict):
+    """Lance falso com distribuição: `aceitos[chave]` = arranjos que o lance aceita, do preferido ao último."""
+    def redim(chave, aceita=None):
+        for a in aceitos[chave]:
+            if aceita is None or aceita(a) is None:
+                return Res(Esc(a))
+        return ValueError("nenhum arranjo")
+    return redim
+
+
+@pytest.mark.parametrize("aceitos_baixo, aceitos_cima, esperado", [
+    # o de baixo aceita a distribuição do de cima: fica com ela (5 × 2 → 4 × 3)
+    ([ArrRet(5, 2, 10.0), ArrRet(4, 3, 10.0)], [ArrRet(4, 3, 10.0)], ((4, 3), (4, 3))),
+    # o de baixo não aceita: o de cima passa à do de baixo
+    ([ArrRet(5, 2, 10.0)], [ArrRet(4, 3, 10.0), ArrRet(5, 2, 10.0)], ((5, 2), (5, 2))),
+    # nenhum aceita: ficam como estão
+    ([ArrRet(5, 2, 10.0)], [ArrRet(4, 3, 10.0)], ((5, 2), (4, 3))),
+])
+def test_mesma_distribuicao_entre_lances_d419(aceitos_baixo, aceitos_cima, esperado):
+    """D-419: 10 φ10 nos dois lances, mas 5 × 2 embaixo e 4 × 3 em cima (n = 2·nx + 2·(ny − 2) = 10 nos dois)."""
+    aceitos = {"cima": aceitos_cima, "baixo": aceitos_baixo}
+    redim = _ret(aceitos)
+    lances = [("cima", redim("cima")), ("baixo", redim("baixo"))]
+    final = un.uniformizar(lances, lambda _c: un.CriterioLances(), redim)
+    baixo, cima = (final[k].escolha.arranjo for k in ("baixo", "cima"))
+    assert ((baixo.nx, baixo.ny), (cima.nx, cima.ny)) == esperado
+    # desligado: nada muda
+    final = un.uniformizar(lances, lambda _c: un.CriterioLances(mesma_distribuicao=False), redim)
+    assert (final["baixo"].escolha.arranjo.nx, final["cima"].escolha.arranjo.nx) == (5, 4)

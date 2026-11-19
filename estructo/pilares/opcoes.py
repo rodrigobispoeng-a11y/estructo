@@ -34,11 +34,13 @@ class OpcoesPilar:
     lance_superior_nao_excede: bool = True
     selecao_bitolas_lances: str = "Por lance"
     porcentagem_lances: float = 10.0     # %
+    mesma_distribuicao_lances: bool = True   # D-419
 
     def criterio_lances(self):
         """`uniformizacao.CriterioLances` destas opções."""
         from estructo.pilares.uniformizacao import CriterioLances
-        return CriterioLances(self.selecao_bitolas_lances, self.porcentagem_lances, self.lance_superior_nao_excede)
+        return CriterioLances(self.selecao_bitolas_lances, self.porcentagem_lances, self.lance_superior_nao_excede,
+                              self.mesma_distribuicao_lances)
 
     def kw_lance(self) -> dict:
         """Argumentos de `secoes_lance.analisar_lance_pilar_padrao`."""
@@ -85,4 +87,5 @@ def opcoes_dos_criterios(sobrescritas=(), norma: str = NORMA_PADRAO, **escopo) -
         saltos_canto=int(round(v("pilares_bitolas_mistas_saltos"))),
         lance_superior_nao_excede=v("pilares_lance_superior_nao_excede"),
         selecao_bitolas_lances=v("pilares_selecao_bitolas_lances"),
-        porcentagem_lances=v("pilares_porcentagem_admissivel_lances"))
+        porcentagem_lances=v("pilares_porcentagem_admissivel_lances"),
+        mesma_distribuicao_lances=v("pilares_mesma_distribuicao_lances"))

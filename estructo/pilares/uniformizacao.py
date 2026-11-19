@@ -13,7 +13,11 @@ Critérios (Central de critérios, categoria Pilares; `OpcoesPilar`):
     do lance de cima quando a área fica até (1 + p) × a da pré-seleção;
   - "Intervalo único" (K39 = 2): como o anterior, com um só intervalo no pilar e também a área não diminuindo para
     baixo (as descontinuidades aumentam a armadura onde preciso);
-- p = `pilares_porcentagem_admissivel_lances` (%).
+- p = `pilares_porcentagem_admissivel_lances` (%);
+- mesma distribuição (fatia 2 de pilares, 19/11/2026, D-419), `pilares_mesma_distribuicao_lances`, ligada por padrão:
+  lances seguidos com a mesma bitola e o mesmo número de barras, mas distribuídas de outro jeito nas faces (5 × 2 e
+  4 × 3, por exemplo), ficam com a distribuição do lance de cima, para as barras de baixo encontrarem as de cima no
+  traspasse; o lance de baixo é refeito com ela e, se não atende, o de cima com a do de baixo; senão ficam como estão.
 
 Pré-seleção = o arranjo de menor peso de cada lance (`calculadora.dimensionar_lance`). Cada troca refaz o lance com o
 filtro de arranjos (`DadosPilar.restricao`), de modo que toda a verificação do lance (2ª ordem, detalhamento, torção,
@@ -39,6 +43,7 @@ class CriterioLances:
     modo: str = POR_LANCE
     porcentagem: float = 10.0          # %, entre as áreas (D-228)
     superior_nao_excede: bool = True   # regra do Eng. Rodrigo (15/11/2026)
+    mesma_distribuicao: bool = True    # D-419 (19/11/2026)
 
     def __post_init__(self):
         if self.modo not in MODOS:
@@ -135,4 +140,34 @@ def uniformizar(lances, criterio_de, redimensionar) -> dict:
         final[i] = r if _ok(r) else UniformizacaoImpossivel(
             f"nenhum arranjo do lance atende ao lance de cima ({s.descricao()}): bitola e número de barras do lance "
             f"de cima não maiores que os de baixo (critério pilares_lance_superior_nao_excede; {r})")
+    # --- mesma distribuição das barras nas faces (D-419): de cima para baixo, por último -----------------------------
+    for i in range(1, len(chaves)):
+        if not criterio_de(chaves[i]).mesma_distribuicao:
+            continue
+        cima, atual = final[i - 1], final[i]
+        if not (_ok(cima) and _ok(atual)):
+            continue
+        s, a = _arr(cima), _arr(atual)
+        if not (_distribuicao(s) and _distribuicao(a)) or _distribuicao(s) == _distribuicao(a):
+            continue
+        if (s.n_barras, s.bitola_min_mm, s.bitola_max_mm) != (a.n_barras, a.bitola_min_mm, a.bitola_max_mm):
+            continue
+
+        def igual_a(x, alvo):
+            return None if _distribuicao(x) == _distribuicao(alvo) else \
+                f"uniformização entre lances: distribuição diferente de {alvo.descricao()} (D-419)"
+        r = redimensionar(chaves[i], lambda x, s=s: igual_a(x, s))
+        if _ok(r):
+            final[i] = r
+            continue
+        r = redimensionar(chaves[i - 1], lambda x, a=a: igual_a(x, a))
+        if _ok(r):
+            final[i - 1] = r
     return dict(zip(chaves, final))
+
+
+def _distribuicao(arr):
+    """(nx, ny, bitola, bitola de canto) do arranjo retangular; None nas outras formas (circular, L, U)."""
+    if not (hasattr(arr, "nx") and hasattr(arr, "ny")):
+        return None
+    return arr.nx, arr.ny, arr.bitola_mm, getattr(arr, "bitola_canto_mm", None)

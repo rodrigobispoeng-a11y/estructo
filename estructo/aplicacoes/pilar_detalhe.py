@@ -88,7 +88,7 @@ class Estilo:
     nome_dy: float           # base do nome acima do nível
     nivel_a_seta: float      # começo da linha do nível à esquerda da seta do pé-direito
     faixa_a_borda: float     # fim da linha do nível (e da moldura) à direita da faixa
-    escala_texto: float
+    escala_texto: float      # texto da escala: 0,2 = 2 mm impresso (Eng. Rodrigo, 19/11/2026)
     moldura_esq: float       # moldura à esquerda da seção
 
 
@@ -96,7 +96,7 @@ ESTILOS = {
     MODELO_LANCE: Estilo(pe_direito=0.2, seta=1.0, nivel=1.0, nome_nivel=0.2, nome_dy=0.26, nivel_a_seta=0.4,
                          faixa_a_borda=0.9, escala_texto=0.2, moldura_esq=0.68),
     MODELO_PRUMADA: Estilo(pe_direito=0.25, seta=1.25, nivel=1.5, nome_nivel=0.3, nome_dy=0.39, nivel_a_seta=0.7,
-                           faixa_a_borda=1.0, escala_texto=0.3, moldura_esq=0.71),
+                           faixa_a_borda=1.0, escala_texto=0.2, moldura_esq=0.71),
 }
 PRUMADA_BARRA = 2.42         # barras à direita da seta do pé-direito (prumada)
 PRUMADA_ALTERNA = 0.4        # barras de lances vizinhos (prumada)

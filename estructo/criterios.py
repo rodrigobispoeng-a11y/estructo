@@ -438,6 +438,13 @@ CATALOGO: tuple[DefinicaoCriterio, ...] = (
     # modelo de detalhamento de pilares do escritório (DXF «DET-PILARES», pedidos do Eng. Rodrigo de 15/11/2026 14h41
     # a 14h56 Cuiabá): lance isolado ou prumada inteira; estribo rebatido embaixo ou ao lado da seção; escalas da seção
     # (1:25) e da vertical, entre níveis (1:35)
+    # pedido do Eng. Rodrigo (19/11/2026, fatia de pilares): igualar no mesmo detalhe («P1=P2») os pilares com a mesma
+    # seção, o mesmo pé-direito e a mesma armadura é uma opção, desligada por padrão (um detalhe por pilar)
+    DefinicaoCriterio("pilares_igualar_iguais",
+                      "Pilares: igualar no mesmo detalhe os pilares de mesma seção, pé-direito e armadura",
+                      "Pilares: detalhamento", False, 0.0, 0.0, "adimensional",
+                      "critério de detalhamento (Eng. Rodrigo, 19/11/2026)", _TODOS, ("detalhamento de armaduras",),
+                      tipo="sim/não"),
     DefinicaoCriterio("pilares_modelo_detalhamento",
                       "Pilares: modelo do detalhamento", "Pilares: detalhamento", "Prumada inteira", 0.0, 0.0,
                       "adimensional", "modelo do escritório (DET-PILARES, 15/11/2026)", _TODOS,
@@ -913,7 +920,7 @@ _ELEMENTOS = {
     "pilares_juntar_arranque": ("Pilares",),
     "pilares_juntar_arranque_bitola_min": ("Pilares",),
     "pilares_juntar_arranque_pe_direito_max": ("Pilares",),
-    **{c: ("Pilares",) for c in ("pilares_modelo_detalhamento", "pilares_posicao_estribo", "pilares_escala_secao",
+    **{c: ("Pilares",) for c in ("pilares_igualar_iguais", "pilares_modelo_detalhamento", "pilares_posicao_estribo", "pilares_escala_secao",
                                  "pilares_escala_elevacao")},
     "vigas_estribos_no_gabarito": ("Vigas",),
     "pilares_bitolas_estribos": ("Pilares",),

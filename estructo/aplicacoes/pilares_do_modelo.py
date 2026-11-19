@@ -228,7 +228,8 @@ def opcoes_de_detalhamento(projeto, edificio) -> dict:
 
     def n(txt):
         return int(str(txt).split(":")[-1])
-    return {"modelo": v("pilares_modelo_detalhamento"), "posicao_estribo": v("pilares_posicao_estribo"),
+    return {"igualar": bool(v("pilares_igualar_iguais")),
+            "modelo": v("pilares_modelo_detalhamento"), "posicao_estribo": v("pilares_posicao_estribo"),
             "escala_secao": n(v("pilares_escala_secao")), "escala_elevacao": n(v("pilares_escala_elevacao"))}
 
 
@@ -247,8 +248,12 @@ def documentos(edificio, resultados: dict | None = None, esforcos=None,
     aviso; sem eles, todos com a de partida. O pilar que nem a partida detalha vira aviso com o nome dele.
     `estribos_traspasse`: critério `pilares_estribos_traspasse` (D-356). `detalhe`: `opcoes_de_detalhamento` (sem ele,
     os padrões dos critérios: prumada inteira, estribo embaixo, 1:25 e 1:35); no lance isolado, um documento por lance.
+    `detalhe["igualar"]` (critério `pilares_igualar_iguais`, padrão desligado, 19/11/2026): os pilares iguais (mesma
+    seção, pé-direito e armadura) saem num detalhe só («P1=P2»); desligado, um detalhe por pilar.
     """
     from estructo.aplicacoes import pilar_detalhe as pdt
+    detalhe = dict(detalhe or {})
+    igualar = detalhe.pop("igualar", False)         # padrão do critério: um detalhe por pilar
     pilares = [p for pav in edificio.pavimentos for p in getattr(pav, "pilares", [])] or list(
         getattr(edificio, "pilares", []))
     grupos: dict[tuple, list] = {}
@@ -267,14 +272,15 @@ def documentos(edificio, resultados: dict | None = None, esforcos=None,
                 avisos.append(f"{p.nome}: {erro}")
                 continue
         lances, arranjos, nivel_base, cob, arm = feito
-        grupos.setdefault(assinatura(lances, arranjos, nivel_base, arm), []).append(
+        chave = assinatura(lances, arranjos, nivel_base, arm) if igualar else ("pilar", p.id)
+        grupos.setdefault(chave, []).append(
             (p.nome, lances, arranjos, nivel_base, cob, arm))
     docs = []
     for membros in grupos.values():
         nome = "=".join(m[0] for m in membros)
         _n, lances, arranjos, nivel_base, cob, arm = membros[0]
         for doc in pdt.documentos(nome, lances, arm, nivel_base=nivel_base, cobrimento=cob, arranjos=arranjos,
-                                  vezes=len(membros), altura_max_cm=_altura_util_cm(), **(detalhe or {})):
+                                  vezes=len(membros), altura_max_cm=_altura_util_cm(), **detalhe):
             doc.multiplicador = len(membros)
             if (doc.aplicacao or {}).get("formato") != pdt.FORMATO_TQS:   # o modelo TQS já põe o «nX» no título
                 marcar_multiplicador(doc)

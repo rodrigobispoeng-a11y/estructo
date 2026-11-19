@@ -41,7 +41,7 @@ def test_prancha_de_partida_do_edificio_modelo():
     desde o detalhamento padrão dos blocos (15/11/2026: B2 de seis estacas e B3 de uma, alturas diferentes)."""
     from tools.exemplo_3d import projeto_exemplo
     e = projeto_exemplo().edificios[0]
-    docs, avisos = pm.documentos(e)
+    docs, avisos = pm.documentos(e, detalhe={"igualar": True})       # critério «igualar pilares iguais» ligado
     # modelo DET-PILARES (15/11/2026): a prumada a 1:35 passa da altura útil da A1 e se divide em trechos de lances
     esperado = [(f"{n} Lances {t}", k) for n, k, u in (("P1=P4=P9", 3, 8), ("P2", 1, 8), ("P3=P5", 2, 8),
                                                         ("P6=P7", 2, 9), ("P8", 1, 8), ("P10=P11", 2, 9), ("P12", 1, 8))
@@ -50,6 +50,10 @@ def test_prancha_de_partida_do_edificio_modelo():
     assert avisos == []
     textos = [o.anotacao.texto for o in docs[0].objetos if o.anotacao is not None]
     assert "3X" in textos
+    # padrão do critério (desligado, Eng. Rodrigo 19/11/2026): um detalhe por pilar, sem multiplicador
+    sep, _ = pm.documentos(e)
+    assert sorted({d.nome.split(" ")[0] for d in sep}) == sorted(f"P{i}" for i in range(1, 13))
+    assert all(d.multiplicador == 1 for d in sep)
 
 
 def test_com_o_dimensionamento_usa_o_arranjo_do_modelo():

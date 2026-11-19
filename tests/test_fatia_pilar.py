@@ -154,6 +154,10 @@ def test_detalhe_dimensionado_editado_verificado_na_folha_e_emitido(processado, 
     from estructo.modelo import emissao as em
     proj, ed, proc = processado
     hist = cmd.Historico(proj)
+    from estructo.modelo import Criterio
+    # critério «igualar pilares iguais» (Eng. Rodrigo, 19/11/2026): desligado por padrão, um detalhe por pilar
+    assert sorted(d.nome for d in dt.gerar(proj, ed, ("pilares",), proc)[0]) == ["P1", "P2"]
+    proj.criterios.append(Criterio("pilares_igualar_iguais", True, "edifício", ed.id))
     res = dt.detalhar(proj, ed, ("pilares",), pilares=proc)
     assert res.novos == ["P1=P2"], res.resumo()
     hist.executar(res.diferenca)

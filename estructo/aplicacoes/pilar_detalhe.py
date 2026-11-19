@@ -467,9 +467,9 @@ def _grupo_secao(E: int, S: int, estilo: Estilo, la, arranjo, barras_lance, espe
             d.linha(N_NA_SECAO, (x1, y - r), (x2, y - r))
             d.arco(N_NA_SECAO, (x2, y), r, 270.0, 90.0)
             d.linha(N_NA_SECAO, (x2, y + r), (x2 - perna_g, y + r))
-    # legenda das longitudinais embaixo da seção, com o símbolo quando o lance tem mais de uma posição ou é arranque
+    # legenda das longitudinais embaixo da seção, sempre com o símbolo (Eng. Rodrigo, 19/11/2026: em todos os locais)
     legendas = list(barras_lance) + list(esperas)
-    com_simbolo = len(legendas) > 1 or any(b.pos.tipo == "arranque" for b in legendas)
+    com_simbolo = True   # símbolo em todos os locais (Eng. Rodrigo, 19/11/2026)
     y_leg = -LEGENDA_1
     for j, b in enumerate(legendas):
         y_leg = -LEGENDA_1 - LEGENDA_PASSO * j
@@ -677,8 +677,9 @@ def _barras_do_lance(arm, lances, i: int, E: int, embutimento) -> tuple[list, li
         # começam no nível da base
         proprias = _das_posicoes(arm, "longitudinal", la.nivel)
         for p, q in arr:
-            # separado, a barra curta morre no lance (●, convenção do escritório); junto, segue a regra do lance
-            saida.append(_Barra(p, q, "cheia" if proprias else simb, base - embutimento * 100.0 / E,
+            # separado, a barra curta faz traspasse com as barras do lance: continua (○, regra do Eng. Rodrigo de
+            # 19/11/2026: morre só a barra sem outra no mesmo alinhamento acima); junto, segue a regra do lance
+            saida.append(_Barra(p, q, "aberta" if proprias else simb, base - embutimento * 100.0 / E,
                                 cota_esq=embutimento, gancho_cm=arm.gancho_arranque_cm, nivel_cota=base))
         for p, q in proprias:
             saida.append(_Barra(p, q, simb, base))
@@ -900,7 +901,7 @@ def _lance_isolado(E, S, estilo, lances, i, arranjo, la, p_est, q_est, grampos, 
     dy = _dy_livre(d, g, meio - (info["topo"] + info["fundo"]) / 2)   # centrado; fora dos nomes dos níveis
     _anexar(d, g, 0.0, dy)
     _pe_direito(d, yb, yt, x_a, round(la.altura * 100))
-    com_simbolo = len(todas) > 1 or any(b.pos.tipo == "arranque" for b in todas)
+    com_simbolo = True   # símbolo em todos os locais (Eng. Rodrigo, 19/11/2026)
     for b, x in zip(todas, xs):
         if b.simbolo == "nasce":       # a espera do lance de cima: só o desenho (o ferro é do lance de cima)
             _espera(d, b, x, yb, yt, com_simbolo)
@@ -977,7 +978,7 @@ def _prumada(E, S, estilo, lances, arranjos, partes, cobrimento, aco, aco_estrib
         yb, yt = la.cota_base * 100.0 / E, la.cota_topo * 100.0 / E
         _pe_direito(d, yb, yt, x_a, round(la.altura * 100))
         xb = X_B - (PRUMADA_ALTERNA if (ini + i) % 2 else 0.0)
-        com_simbolo = len(barras) > 1 or any(b.pos.tipo == "arranque" for b in barras)
+        com_simbolo = True   # símbolo em todos os locais (Eng. Rodrigo, 19/11/2026)
         for j, b in enumerate(barras):
             _barra_em_pe(d, b, xb - 0.8 * j, yb, yt, aco, com_simbolo)
         s_m = (p_est.espacamento_cm or la.s_estribo * 100) / 100.0

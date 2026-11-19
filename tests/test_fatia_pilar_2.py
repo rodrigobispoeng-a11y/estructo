@@ -251,3 +251,17 @@ def test_fluxo_detalhar_verificar_emitir(processado, tmp_path):
     dxf = next(p for p in saida.arquivos if p.lower().endswith(".dxf"))
     camadas = {e.dxf.layer for b in ezdxf.readfile(dxf).blocks if "P1" in b.name for e in b}
     assert {"FERRO", "TEXTARM", "TITULOS"} <= camadas
+
+
+def test_simbolos_continua_e_morre(processado):
+    """Regra do Eng. Rodrigo (19/11/2026 18h35 Cuiabá): barra com continuidade na de cima (traspasse no mesmo
+    alinhamento) continua (○); barra que termina sem outra acima morre (●). O arranque separado faz traspasse com a N
+    do primeiro lance, logo continua; a do primeiro lance continua na do segundo; a do último lance morre."""
+    from estructo.aplicacoes import pilar_detalhe as pdt
+    _proj, ed, proc = processado
+    lances, _arr, _base, _cob, arm = _armacao(proc, ed)
+    emb = arm.embutimento_arranque
+    b0, _e0 = pdt._barras_do_lance(arm, lances, 0, 35, emb)
+    b1, _e1 = pdt._barras_do_lance(arm, lances, 1, 35, emb)
+    assert [(b.pos.tipo, b.simbolo) for b in b0] == [("arranque", "aberta"), ("longitudinal", "aberta")]
+    assert [b.simbolo for b in b1] == ["cheia"]

@@ -229,9 +229,18 @@ class ArmacaoPilar:
     embutimento_arranque: float | None = None   # m, None = sem arranque
     gancho_arranque_cm: int = 0
     engarrafamentos: tuple = ()
+    # estribos do primeiro lance ao longo do arranque, dentro da fundação (já somados na quantidade do estribo do
+    # primeiro lance): ⌊embutimento / s⌋, como o P26 do modelo DET-PILARES (66 cm a c/12 → 5; D-420)
+    estribos_fundacao: int = 0
 
     def da_posicao(self, numero: int) -> PosicaoPilar:
         return next(p for p in self.posicoes if p.numero == numero)
+
+
+def estribos_na_fundacao(embutimento: float, s_cm: float) -> int:
+    """D-420: estribos ao longo do arranque dentro da fundação, ⌊embutimento / s⌋ (cm), como o P26 do modelo
+    DET-PILARES do escritório (embutimento 66 cm, c/12 → 5 estribos)."""
+    return math.floor(math.ceil(embutimento * 100.0 - 1e-6) / s_cm + 1e-9)
 
 
 def _para_cima(v_cm: float, passo: int = ARREDONDAMENTO_CM) -> int:
@@ -369,7 +378,7 @@ def armar_pilar(lances, *, fck: float, cobrimento: float, prolongamento_topo: fl
                 aco_estribo: str = "CA-60", embutimento_arranque: float | None = None,
                 gancho_arranque_cm: int = GANCHO_ARRANQUE_CM, n_phi: int = TRASPASSE_N_PHI,
                 engarrafamento_inclinacao: float = 0.0, estribos_traspasse: str = TRASPASSE_MAIS_ESTRIBOS,
-                arranque_junto: bool = True) -> ArmacaoPilar:
+                arranque_junto: bool = True, estribos_fundacao: bool = False) -> ArmacaoPilar:
     """Posições do pilar a partir dos `lances` (de baixo para cima, `LanceArmacao`). `prolongamento_topo` (m,
     obrigatório): armadura e estribos passam do nível do último lance. `embutimento_arranque` (m): as barras do
     primeiro lance entram na fundação com o gancho `gancho_arranque_cm` no pé (o arranque, N1); None = sem arranque.
@@ -379,7 +388,9 @@ def armar_pilar(lances, *, fck: float, cobrimento: float, prolongamento_topo: fl
     mais (9.5.2.4); `TRASPASSE_CONSTANTE` mantém o espaçamento do lance numa faixa só, sem adensamento nem os 2 a
     mais (decisão do Eng. Rodrigo, D-356: a 9.5.2.4 não é conferida neste modo). `arranque_junto` (U.13e3f, D-317,
     `juntar_arranque`): False = arranque curto (gancho + embutimento + traspasse no pé do primeiro lance), com as
-    barras do primeiro lance começando no nível de baixo e a emenda no pé dele, como a dos outros lances."""
+    barras do primeiro lance começando no nível de baixo e a emenda no pé dele, como a dos outros lances.
+    `estribos_fundacao` (D-420, modelo DET-PILARES): estribos do primeiro lance também ao longo do arranque, dentro da
+    fundação (`estribos_na_fundacao`), somados na quantidade do estribo do primeiro lance."""
     if estribos_traspasse not in (TRASPASSE_MAIS_ESTRIBOS, TRASPASSE_CONSTANTE):
         raise ValueError(f"estribos no traspasse: {estribos_traspasse!r}")
     lances = list(lances)
@@ -586,8 +597,12 @@ def armar_pilar(lances, *, fck: float, cobrimento: float, prolongamento_topo: fl
             # ⌊Lv/s⌋ + 1 + extra, sem contar com o afastamento da camada de cima até o topo
             na_rampa = math.floor(lv / s_cm + 1e-9) + 1 + extra
             engarrafamentos.append(Engarrafamento(lances[i + 1].nivel, round(e, 2), lv, extra, na_rampa))
+        n_fund = 0
+        if i == 0 and embutimento_arranque is not None and estribos_fundacao:
+            # D-420: estribos do lance ao longo do arranque dentro da fundação, no espaçamento do lance (modelo P26)
+            n_fund = estribos_na_fundacao(embutimento_arranque, s_cm)
         for ce, medidas in estribos:
-            brutas.append(("estribo", la.estribo_mm, ce, n_est, la.nivel, medidas, round(s_cm, 1)))
+            brutas.append(("estribo", la.estribo_mm, ce, n_est + n_fund, la.nivel, medidas, round(s_cm, 1)))
         if la.forma == "circular":
             pass                                  # sem grampos no estribo circular (D-314)
         elif la.forma in ("L", "U"):
@@ -626,5 +641,9 @@ def armar_pilar(lances, *, fck: float, cobrimento: float, prolongamento_topo: fl
                 igual.quantidades.append(q)
             continue
         posicoes.append(PosicaoPilar(len(posicoes) + 1, tipo, phi, c, q, [nivel], med, s, [q]))
+    n_fund = 0
+    if embutimento_arranque is not None and estribos_fundacao:
+        n_fund = estribos_na_fundacao(embutimento_arranque, lances[0].s_estribo * 100.0)
     return ArmacaoPilar(tuple(posicoes), dict(trasp), tuple(emendas), tuple(pendencias), embutimento_arranque,
-                        gancho_arranque_cm if embutimento_arranque is not None else 0, tuple(engarrafamentos))
+                        gancho_arranque_cm if embutimento_arranque is not None else 0, tuple(engarrafamentos),
+                        n_fund)

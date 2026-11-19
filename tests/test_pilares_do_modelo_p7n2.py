@@ -69,11 +69,13 @@ def test_com_o_dimensionamento_usa_o_arranjo_do_modelo():
     longs = [(x.comprimento_cm, x.quantidade) for x in arm.posicoes if x.tipo == "longitudinal"]
     assert longs == [(340, 8)] and arm.embutimento_arranque is None
     (doc,), avisos = pm.documentos(ed, res, es)
-    assert doc.nome == "P1" and avisos == []
+    # sem bloco ou sapata embaixo: sem arranque, com o aviso da D-418
+    assert doc.nome == "P1" and avisos == ["P1: sem bloco ou sapata lançados embaixo; sai sem arranque (D-418)"]
 
 
 def test_sem_dimensionamento_do_pilar_vai_a_partida_com_aviso():
     from tests.test_pilar_armacao_modelo import _modelo
     ed, _p, _f, _t, es = _modelo()
     (doc,), avisos = pm.documentos(ed, {}, es)
-    assert doc.nome == "P1" and len(avisos) == 1 and "vai a de partida (D-353)" in avisos[0]
+    assert doc.nome == "P1" and len(avisos) == 2 and "vai a de partida (D-353)" in avisos[0]
+    assert "sem arranque (D-418)" in avisos[1]

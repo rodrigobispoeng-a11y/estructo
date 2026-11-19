@@ -28,7 +28,7 @@ def test_criterio_aparece_em_cada_elemento_que_afeta():
                                           "pilares_tolerancia_vertice", "pilares_bitolas_longitudinais",   # U.10e
                                           "pilares_bitolas_mistas_saltos",            # U.10b2b
                                           "pilares_lance_superior_nao_excede",        # U.10b2n (D-228)
-                                          "pilares_selecao_bitolas_lances",
+                                          "pilares_mesma_distribuicao_lances", "pilares_selecao_bitolas_lances",
                                           "pilares_porcentagem_admissivel_lances", "pilares_engarrafamento_inclinacao",
                                           "pilares_juntar_arranque", "pilares_juntar_arranque_bitola_min",
                                           "pilares_juntar_arranque_pe_direito_max",   # U.13e3f (D-317)
@@ -106,7 +106,7 @@ def _projeto_dois_edificios():
 def test_arvore_separa_por_elemento(qtbot):
     j = _janela(qtbot, _projeto_dois_edificios())
     textos = [j.itens_categoria[c].text(0) for c in cr.CATEGORIAS]
-    assert textos[2] == "Vigas (20)" and textos[3] == "Pilares (42)"   # P.17b (retificar pelos eixos), U.13e3f (3: junção do arranque, D-317), 4 do modelo de detalhamento (DET-PILARES, 15/11/2026), D-356 (estribos no traspasse), U.13e3b (engarrafamento), U.10b2n (3: uniformização entre lances), opacidade da superfície 3D (14/11), U.12g (mapa da superfície 3D), U.10b2b (bitolas mistas), U.10e (8 opções do pilar), U.10c2 (2: estribos), mapa de cores do pilar; K.2, K.2b, K.3, J.15o (viga × viga), K.3d7a e K.3d6a; S.3g (P1 em vigas e pilares, molas da base, J, G11); estribos no gabarito (18/11)
+    assert textos[2] == "Vigas (20)" and textos[3] == "Pilares (43)"   # mesma distribuição entre lances (D-419, 19/11), P.17b (retificar pelos eixos), U.13e3f (3: junção do arranque, D-317), 4 do modelo de detalhamento (DET-PILARES, 15/11/2026), D-356 (estribos no traspasse), U.13e3b (engarrafamento), U.10b2n (3: uniformização entre lances), opacidade da superfície 3D (14/11), U.12g (mapa da superfície 3D), U.10b2b (bitolas mistas), U.10e (8 opções do pilar), U.10c2 (2: estribos), mapa de cores do pilar; K.2, K.2b, K.3, J.15o (viga × viga), K.3d7a e K.3d6a; S.3g (P1 em vigas e pilares, molas da base, J, G11); estribos no gabarito (18/11)
     assert "Plotagem (vazio)" in textos
     j.mostrar_categoria("Pilares")
     assert j.visiveis() == cr.da_categoria("Pilares")                  # a árvore mostra a lista da categoria

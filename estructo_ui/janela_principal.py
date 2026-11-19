@@ -393,6 +393,7 @@ class JanelaPrincipal(QMainWindow):
         self.janelas_grelha: list = []       # fatia da viga: visualizadores de grelha abertos
         self.processamentos_vigas: dict = {}  # fatia da viga: processamento da grelha por pavimento
         self.processamentos_pilares: dict = {}  # fatia de pilares: processamento do pórtico por edifício
+        self.processamentos_sapatas: dict = {}  # fatia de sapatas: processamento do pórtico por edifício
         self.vista_principal.definir_fundo_escuro(self.preferencias.vista_escura)
         self.abas_centrais = QTabWidget()
         self.abas_centrais.setObjectName("vistas")
@@ -5567,7 +5568,8 @@ class JanelaPrincipal(QMainWindow):
                 return None
         e = self._edificio_de_trabalho() or self.projeto.edificios[0]
         try:
-            res = dtl.detalhar(self.projeto, e, tipos, pilares=self.processamentos_pilares.get(e.id))
+            res = dtl.detalhar(self.projeto, e, tipos, pilares=self.processamentos_pilares.get(e.id),
+                               sapatas=self.processamentos_sapatas.get(e.id))
         except ValueError as erro:
             self.statusBar().showMessage(f"Detalhar elementos: {erro}", 8000)
             return None
@@ -6354,6 +6356,43 @@ class JanelaPrincipal(QMainWindow):
         if mostrar:
             self.mostrar_resultados_pilares()
         return proc
+
+    def dimensionar_sapatas(self, mostrar: bool = True):
+        """Fatia de sapatas (19/11/2026): Dimensionamento › Fundações › Dimensionar: pórtico do edifício de trabalho,
+        ações na fundação e o cálculo de todas as sapatas pelo motor do SapataCalc (`fundacoes.sapatas.processamento`).
+        O processamento fica guardado para o «Detalhar elementos» sair com a armadura dimensionada."""
+        from estructo.fundacoes.sapatas import processamento as ps
+        e = self._edificio_de_trabalho()
+        if e is None:
+            self.statusBar().showMessage("Crie ou abra um projeto primeiro (Ctrl+N / Ctrl+O)", 5000)
+            return None
+        if not any(getattr(p, "sapatas", None) for p in e.pavimentos):
+            self.statusBar().showMessage("O edifício não tem sapatas para dimensionar", 5000)
+            return None
+        try:
+            proc = ps.processar(self.projeto, e)
+        except Exception as erro:
+            self.lista_processamento.addItem(f"Sapatas: pórtico não resolvido ({erro})")
+            self._estado("erro", "Sapatas: pórtico não resolvido")
+            return None
+        self.processamentos_sapatas[e.id] = proc
+        n_ok = sum(1 for s in proc.sapatas.values() if s.ok)
+        mensagem = f"Sapatas: {n_ok} de {len(proc.sapatas)} sapata(s) dimensionada(s) pelo pórtico"
+        self.lista_processamento.addItem(mensagem)
+        self._estado("ok" if n_ok == len(proc.sapatas) else "aviso", mensagem)
+        if mostrar:
+            self.mostrar_resultados_sapatas()
+        return proc
+
+    def mostrar_resultados_sapatas(self):
+        from estructo_ui.janelas.resultados_sapatas import JanelaResultadosSapatas
+        e = self._edificio_de_trabalho()
+        proc = self.processamentos_sapatas.get(e.id) if e is not None else None
+        if e is None or proc is None:
+            return self.dimensionar_sapatas(mostrar=True) if e is not None else None
+        self.janela_resultados_sapatas = janela = JanelaResultadosSapatas(proc, e, self)
+        janela.show()
+        return janela
 
     def mostrar_resultados_pilares(self):
         from estructo_ui.janelas.resultados_pilares import JanelaResultadosPilares
@@ -7202,6 +7241,8 @@ class JanelaPrincipal(QMainWindow):
         r.definir_acao("dimensionamento.vigas.resultados", self.mostrar_resultados_vigas)
         r.definir_acao("dimensionamento.pilares.processar", self.dimensionar_pilares)      # fatia de pilares
         r.definir_acao("dimensionamento.pilares.resultados", self.mostrar_resultados_pilares)
+        r.definir_acao("dimensionamento.fundacoes.processar", self.dimensionar_sapatas)     # fatia de sapatas
+        r.definir_acao("dimensionamento.fundacoes.resultados", self.mostrar_resultados_sapatas)
         r.definir_acao("analise.diagramas_viga", self.abrir_diagramas_viga)
         r.definir_acao("projeto.biblioteca_salvar", self.salvar_biblioteca)
         r.definir_acao("projeto.biblioteca_aplicar", self.aplicar_biblioteca)

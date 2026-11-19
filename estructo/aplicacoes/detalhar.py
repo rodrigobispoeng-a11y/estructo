@@ -71,15 +71,18 @@ class Resultado:
 
 
 # --- geração ---------------------------------------------------------------------------------------------------------
-def gerar(projeto, edificio, tipos=PADRAO, pilares=None) -> tuple[list, list[str]]:
+def gerar(projeto, edificio, tipos=PADRAO, pilares=None, sapatas=None) -> tuple[list, list[str]]:
     """Os documentos que as aplicações fazem hoje para o edifício (cada um com o `pavimento_id`), e os avisos.
     `pilares`: o `pilares.processamento.ProcessamentoPilares` do Dimensionar (fatia de pilares); com ele os pilares
-    saem com a armação dimensionada, sem ele com a de partida (D-353)."""
+    saem com a armação dimensionada, sem ele com a de partida (D-353). `sapatas`: o
+    `fundacoes.sapatas.processamento.ProcessamentoSapatas` (fatia de sapatas); com ele as sapatas saem com a armadura
+    do motor do SapataCalc, sem ele com a de partida."""
     docs, avisos = [], []
     for tipo in tipos:
         if tipo not in TIPOS:
             raise ValueError(f"tipo de detalhamento desconhecido: {tipo}")
         feitos, av = (_pilares(projeto, edificio, pilares) if tipo == "pilares"
+                      else _sapatas(projeto, edificio, sapatas) if tipo == "sapatas"
                       else _GERADORES[tipo](projeto, edificio))
         docs += feitos
         avisos += [f"{ROTULOS[tipo]}: {a}" for a in av]
@@ -118,7 +121,7 @@ def _blocos(projeto, edificio):
     return docs, avisos
 
 
-def _sapatas(projeto, edificio):
+def _sapatas(projeto, edificio, proc=None):
     """Sapatas isoladas e vigas alavanca (a sapata de divisa e a do equilíbrio saem no detalhe da alavanca, P.6a4),
     com os dados iniciais das aplicações completados pelo modelo (`do_modelo`), como a prancha da P.7h."""
     from estructo.aplicacoes import alavanca as av
@@ -143,7 +146,14 @@ def _sapatas(projeto, edificio):
             if s.id in em_alavanca:
                 continue
             try:
-                doc = sd.novo(dm.dados_da_sapata(edificio, pav.id, s, sp.dados_iniciais()))
+                # fatia de sapatas: com o processamento, a envoltória do motor do SapataCalc (malhas, faixas e
+                # estribos); sapata que o processamento não armou sai com a de partida, avisada
+                armadura = proc.armadura(s.id) if proc is not None else None
+                if proc is not None and armadura is None:
+                    item = proc.sapatas.get(s.id)
+                    avisos.append(f"{s.nome}: sem a armadura dimensionada ({item.erro if item else 'não processada'}); "
+                                  "sai com a de partida")
+                doc = sd.novo(dm.dados_da_sapata(edificio, pav.id, s, sp.dados_iniciais(), armadura=armadura))
             except (ValueError, KeyError, IndexError, ZeroDivisionError) as erro:
                 avisos.append(f"{s.nome}: {erro}")
                 continue
@@ -209,13 +219,13 @@ def mesmo_calculo(atual, novo) -> bool:
             and atual.multiplicador == novo.multiplicador)
 
 
-def detalhar(projeto, edificio, tipos=PADRAO, docs=None, avisos=None, pilares=None) -> Resultado:
+def detalhar(projeto, edificio, tipos=PADRAO, docs=None, avisos=None, pilares=None, sapatas=None) -> Resultado:
     """A diferença que põe no edifício os detalhes de `tipos` (ou os `docs` já gerados, para os testes), pela regra do
     cabeçalho. Diferença vazia quando nada muda."""
     if any(t not in TIPOS for t in tipos):
         raise ValueError(f"tipo de detalhamento desconhecido: {[t for t in tipos if t not in TIPOS]}")
     if docs is None:
-        docs, avisos = gerar(projeto, edificio, tipos, pilares)
+        docs, avisos = gerar(projeto, edificio, tipos, pilares, sapatas)
     res = Resultado(cm.Diferenca(), avisos=list(avisos or []))
     existentes = {}
     for d in edificio.documentos:

@@ -590,6 +590,21 @@ def _barra_em_pe(d: _Det, b: _Barra, x: float, y_base: float, y_topo: float, aco
         _cota_vertical(d, x, lo, hi, f"{round(b.cota_esq * 100):d}")
     palavras = [str(b.q), f"N{b.pos.numero}", palavras_bitola(b.pos.bitola_mm), f"C={b.pos.comprimento_cm}"]
     L = comprimento_linha(palavras)
+    if b.gancho_cm and topo < y_topo - 1e-9:
+        # arranque separado (barra curta, D-421): chamada centralizada na barra; se não cabe, «C=» na segunda linha,
+        # também centralizada (pedido do Eng. Rodrigo, 19/11/2026 18h10 Cuiabá)
+        meio = (pe + topo) / 2
+        if L <= topo - pe - 0.2:
+            inicio = meio - L / 2
+            d.palavras(N_TEXTOS, palavras, (x + CHAMADA_BARRA, inicio), T, 90.0)
+        else:
+            l1, l2 = comprimento_linha(palavras[:3]), comprimento_linha(palavras[3:])
+            inicio = meio - l1 / 2
+            d.palavras(N_TEXTOS, palavras[:3], (x + CHAMADA_BARRA, inicio), T, 90.0)
+            d.palavras(N_TEXTOS, palavras[3:], (x + CHAMADA_BARRA + LINHA2, meio - l2 / 2), T, 90.0)
+        if simbolo:
+            d.simbolo((x + SIMBOLO, inicio - SIMBOLO), b.simbolo)
+        return topo
     inicio = y_base + INICIO_CHAMADA_BARRA
     if inicio + L > y_topo - 0.1:                 # lance baixo: desce até 0,3 acima do nível
         inicio = max(y_base + 0.3, y_topo - 0.1 - L)

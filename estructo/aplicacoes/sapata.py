@@ -9,7 +9,8 @@ Regras, em cm (as medidas da peça):
 - barra em U, medidas externas: reta = vão − 2c; perna = h_borda − 2c (h0 na trapezoidal), cada trecho arredondado
   para cima em cm inteiros; C = soma dos trechos, sem correção de dobra (convenção "simples" da D-139);
 - a 2ª camada (inferior em y sobre a inferior em x; superior em y sob a superior em x) tem a perna menor de um ø da
-  1ª, para as pontas chegarem à mesma cota;
+  1ª, para as pontas chegarem à mesma cota (modo SapataCalc e malha superior); na malha inferior, fora do modo
+  SapataCalc, 2ø a menos, arredondada para cima, como as pranchas do escritório (D-423, `perna_segunda_camada`);
 - coordenadas no eixo de distribuição, origem no centro: a 1ª barra com o eixo a c + ø/2 + folga da borda; folga =
   ø + D/2 das barras da outra direção na mesma face (as pernas delas ocupam a borda); com folga, o espaçamento é
   redistribuído para as n barras caberem (nunca maior que s);
@@ -477,6 +478,14 @@ def para_baixo(x: float) -> int:
     return int(math.floor(x + 1e-6))
 
 
+def perna_segunda_camada(perna_externa_cm: float, phi_1a_cm: float) -> int:
+    """Perna da 2ª camada da malha inferior (a que apoia sobre a 1ª): a perna da 1ª menos 2ø da 1ª, arredondada para
+    cima ao cm. Padrão das pranchas do escritório (004 e 006, D-423): as 26 sapatas têm a 1ª camada com h_borda − 2c e
+    a 2ª com 2 cm a menos (24/22 com ø10 e h0 = 30; 34/32 com ø12,5 e h0 = 40). A barra apoia um ø acima e a ponta fica
+    um ø abaixo da ponta da 1ª, por isso o arredondamento para cima não come o cobrimento (D-382)."""
+    return arred(perna_externa_cm - 2 * phi_1a_cm)
+
+
 def detalhar(d: SapataDados, compativel_sapatacalc: bool | None = None) -> ArmacaoSapata:
     """Posições e estribos da sapata. D-382 (recomendações adotadas em 15/11/2026, aguardam o Eng. Rodrigo):
     - a perna que vai até o cobrimento é arredondada para baixo (o SapataCalc arredonda para cima e a ponta come até
@@ -548,11 +557,15 @@ def detalhar(d: SapataDados, compativel_sapatacalc: bool | None = None) -> Armac
         # para baixo para o arredondamento não pôr a ponta de volta sobre a dobra de baixo
         # (só no vão inteiro: a superior só da plataforma, `vao`, tem as pernas longe das dobras de baixo)
         recuo = 2 * recuo_superior(d, eixo, compativel_sapatacalc) if (face == "superior" and m.vao is None) else 0.0
+        if chave == "inferior_y" and not compativel_sapatacalc:
+            perna = perna_segunda_camada(altura - 2 * cob - est, phi_cm.get("inferior_x", 0.0))
+        else:
+            perna = perna_de(altura - 2 * cob - est - desconto.get(chave, 0.0)
+                             - (est + apoio if face == "superior" else 0.0))
         pos = Posicao(nome=f"N{len(posicoes) + 1}", chave=chave, face=face, direcao=eixo, phi=float(m.phi),
                       quantidade=m.n, espacamento=m.s * 100,
                       reta=(para_baixo if recuo else arred)(vao - 2 * cob - recuo),
-                      perna=perna_de(altura - 2 * cob - est - desconto.get(chave, 0.0)
-                                     - (est + apoio if face == "superior" else 0.0)), coordenadas=coords,
+                      perna=perna, coordenadas=coords,
                       origem=origem, centro=centro)
         posicoes.append(pos)
         if pos.comprimento > BARRA_COMERCIAL + 1e-6:
@@ -609,7 +622,8 @@ def _faixas(d: SapataDados, posicoes: list, avisos: list, cob: float, hb: float,
         vao = (d.B if fx.eixo == "x" else d.L) * 100
         pos = Posicao(nome=f"N{len(posicoes) + 1}", chave=f"faixa_{pid}", face="inferior", direcao=fx.eixo,
                       phi=float(fx.phi), quantidade=fx.n, espacamento=s, reta=arred(vao - 2 * cob),
-                      perna=perna_de(hb - 2 * cob - est - phi_x), coordenadas=coords,
+                      perna=(arred(hb - 2 * cob - est - phi_x) if perna_de is arred
+                             else perna_segunda_camada(hb - 2 * cob - est, phi_x)), coordenadas=coords,
                       origem=f"Faixa transversal sob {pid}, barras paralelas a {fx.eixo}", pilar=pid)
         posicoes.append(pos)
         _aviso_12m(pos, avisos)

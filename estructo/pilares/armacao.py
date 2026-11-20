@@ -204,6 +204,9 @@ class PosicaoPilar:
     medidas_cm: tuple = ()    # estribo: (largura, altura) externas, circular: (diâmetro,); grampo: (largura,)
     espacamento_cm: float | None = None
     quantidades: list = field(default_factory=list)   # quantidade em cada um dos `lances`, na mesma ordem
+    # barras do lance que não têm barra no mesmo alinhamento no lance de cima (o de cima tem menos barras): morrem no
+    # nível de cima menos o cobrimento, numa posição própria (modelo do TQS enviado pelo Eng. Rodrigo, 19/11/2026)
+    morre: bool = False
 
 
 @dataclass(frozen=True)
@@ -237,6 +240,18 @@ class ArmacaoPilar:
 
     def da_posicao(self, numero: int) -> PosicaoPilar:
         return next(p for p in self.posicoes if p.numero == numero)
+
+
+def barras_que_morrem(lances, i: int) -> int:
+    """Quantas barras do lance i morrem no topo dele: as que sobram quando o lance de cima tem menos barras (o
+    traspasse se faz barra a barra no mesmo alinhamento; regra do Eng. Rodrigo de 19/11/2026: barra sem barra acima no
+    mesmo alinhamento morre). Só no lance de bitola única e seção retangular; 0 no último lance."""
+    if i + 1 >= len(lances):
+        return 0
+    la, cima = lances[i], lances[i + 1]
+    if la.forma != "retangular" or cima.forma != "retangular" or getattr(la, "mista", False):
+        return 0
+    return max(0, la.n_barras - cima.n_barras)
 
 
 def estribos_na_fundacao(embutimento: float, s_cm: float) -> int:
@@ -644,8 +659,17 @@ def armar_pilar(lances, *, fck: float, cobrimento: float, prolongamento_topo: fl
     for i, la in enumerate(lances):
         if i == 0 and embutimento_arranque is not None and not separado:
             continue                                  # as barras do primeiro lance são o arranque
+        n_morre = barras_que_morrem(lances, i) if not (i + 1 in reduz or i + 1 in engarrafa) else 0
         for phi, q in la.barras_por_bitola:
-            brutas.append(("longitudinal", phi, comprimento_longitudinal(i), q, la.nivel, (), None))
+            if n_morre and phi == la.bitola_mm:
+                # o lance de cima tem menos barras: só as que têm par em cima continuam (com o traspasse); as demais
+                # morrem no nível de cima menos o cobrimento (modelo do TQS, Eng. Rodrigo 19/11/2026; 7.4.7)
+                c_morre = math.floor(la.altura * 100.0 - cobrimento * 100.0 + 1e-6)
+                q -= n_morre
+            if q > 0:
+                brutas.append(("longitudinal", phi, comprimento_longitudinal(i), q, la.nivel, (), None))
+            if n_morre and phi == la.bitola_mm:   # logo depois das que continuam (N seguinte, como no modelo)
+                brutas.append(("longitudinal", phi, c_morre, n_morre, la.nivel, (), "morre"))
     topo = lances[-1]
     lb_nec_cm = anc.lb_nec(fck, topo.bitola_max_mm, 1.0, 1.0, aco, True) / 10.0
     if not fim_no_topo and prolongamento_topo * 100.0 < lb_nec_cm - 1e-6:
@@ -653,8 +677,11 @@ def armar_pilar(lances, *, fck: float, cobrimento: float, prolongamento_topo: fl
                           f"{prolongamento_topo * 100.0:.0f} cm < ℓb,nec = {lb_nec_cm:.0f} cm (9.4.2.5; D-309)")
     posicoes: list[PosicaoPilar] = []
     for tipo, phi, c, q, nivel, med, s in brutas:
-        igual = next((p for p in posicoes if (p.tipo, p.bitola_mm, p.comprimento_cm, p.medidas_cm, p.espacamento_cm)
-                      == (tipo, phi, c, med, s)), None)
+        morre = s == "morre"
+        if morre:
+            s = None
+        igual = next((p for p in posicoes if (p.tipo, p.bitola_mm, p.comprimento_cm, p.medidas_cm, p.espacamento_cm,
+                                              p.morre) == (tipo, phi, c, med, s, morre)), None)
         if igual is not None:
             igual.quantidade += q
             if nivel in igual.lances:          # dois retângulos iguais no mesmo lance (abas da U, U.13e3e2)
@@ -663,7 +690,7 @@ def armar_pilar(lances, *, fck: float, cobrimento: float, prolongamento_topo: fl
                 igual.lances.append(nivel)
                 igual.quantidades.append(q)
             continue
-        posicoes.append(PosicaoPilar(len(posicoes) + 1, tipo, phi, c, q, [nivel], med, s, [q]))
+        posicoes.append(PosicaoPilar(len(posicoes) + 1, tipo, phi, c, q, [nivel], med, s, [q], morre))
     n_fund = 0
     if embutimento_arranque is not None and estribos_fundacao:
         n_fund = estribos_na_fundacao(embutimento_arranque, lances[0].s_estribo * 100.0)

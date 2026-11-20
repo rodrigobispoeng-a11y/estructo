@@ -307,6 +307,18 @@ class _Barra:
     nivel_cota: float | None = None    # a outra ponta da cota à esquerda (m)
 
 
+def _sem_par(baixo, cima, n: int) -> list[int]:
+    """Índices das `n` barras de `baixo` sem par em `cima`: cada barra de cima fica com a de baixo mais próxima ainda
+    livre (cantos primeiro, na ordem dada); sobram as que morrem. Simétrico quando os arranjos são simétricos."""
+    livres = list(range(len(baixo)))
+    for x, y in cima:
+        if len(livres) <= n:
+            break
+        k = min(livres, key=lambda j: ((baixo[j][0] - x) ** 2 + (baixo[j][1] - y) ** 2, j))
+        livres.remove(k)
+    return livres[:n]
+
+
 def _secao_deitada(la, arranjo):
     """(B, H, nx, ny, girada) da seção retangular com a maior dimensão na horizontal (pedido de 15/11/2026)."""
     nx, ny = arranjo
@@ -428,12 +440,22 @@ def _grupo_secao(E: int, S: int, estilo: Estilo, la, arranjo, barras_lance, espe
     if any(b.pos.tipo != "arranque" for b in barras_lance):
         # arranque separado: na seção do lance ficam só as barras dele (o arranque é a barra curta da fundação)
         barras_lance = [b for b in barras_lance if b.pos.tipo != "arranque"]
-    sb0 = barras_lance[0].simbolo
-    sb1 = barras_lance[1].simbolo if len(barras_lance) > 1 and getattr(la, "mista", False) else sb0
-    for q in cantos:
-        d.simbolo((d.sec(q[0]), d.sec(q[1])), sb0)
-    for q in meios:
-        d.simbolo((d.sec(q[0]), d.sec(q[1])), sb1)
+    seguem = [b for b in barras_lance if not getattr(b.pos, "morre", False)] or barras_lance
+    sb0 = seguem[0].simbolo
+    sb1 = seguem[1].simbolo if len(seguem) > 1 and getattr(la, "mista", False) else sb0
+    # barras que morrem (o lance de cima tem menos): as que ficam sem par no arranjo de cima (●)
+    n_morre = sum(b.q for b in barras_lance if getattr(b.pos, "morre", False))
+    mortos = set()
+    if n_morre and la_cima is not None and la_cima.arranjo is not None:
+        Bm, Hm = (la_cima.h, la_cima.b) if girada else (la_cima.b, la_cima.h)
+        ax, ay = (la_cima.arranjo[1], la_cima.arranjo[0]) if girada else la_cima.arranjo
+        c3, m3, _x3, _y3 = _pontos_barras(Bm, Hm, ax, ay, c, la_cima.estribo_mm, la_cima.bitola_mm,
+                                           la_cima.bitola_mm, tg)
+        mortos = set(_sem_par(cantos + meios, c3 + m3, n_morre))
+    for k, q in enumerate(cantos):
+        d.simbolo((d.sec(q[0]), d.sec(q[1])), "cheia" if k in mortos else sb0)
+    for k, q in enumerate(meios, start=len(cantos)):
+        d.simbolo((d.sec(q[0]), d.sec(q[1])), "cheia" if k in mortos else sb1)
     if esperas and la_cima is not None and la_cima.arranjo is not None:
         Bc_m, Hc_m = (la_cima.h, la_cima.b) if girada else (la_cima.b, la_cima.h)
         acx, acy = (la_cima.arranjo[1], la_cima.arranjo[0]) if girada else la_cima.arranjo
@@ -582,6 +604,23 @@ def _pe_direito(d: _Det, y0: float, y1: float, x_a: float, valor_cm: int) -> Non
     d.texto(N_TEXTOS, txt, (x_a + h / 2, meio - largura(txt, h) / 2), h, 90.0)
 
 
+def _fora_do_nivel(palavras, inicio: float, nivel: float | None, folga: float = 0.05) -> float:
+    """O início da chamada em pé deslocado o mínimo para a linha do nível cair num espaço entre palavras (ou fora da
+    chamada), nunca sobre uma palavra (fatia 3 de pilares, 20/11/2026: «8 N1 ø 16 C=142» cruzava a Fundação)."""
+    if nivel is None:
+        return inicio
+    trechos, y = [], 0.0
+    for p in palavras:
+        trechos.append((y, y + avanco(p) - T))
+        y += avanco(p)
+    if not any(a - folga < nivel - inicio < b + folga for a, b in trechos):
+        return inicio
+    # posições relativas aceitáveis do nível: centro de cada espaço entre palavras, e logo antes/depois da chamada
+    alvos = [(b + a2) / 2 for (_a, b), (a2, _b) in zip(trechos, trechos[1:])]
+    alvos += [trechos[0][0] - folga - 0.05, trechos[-1][1] + folga + 0.05]
+    return min((nivel - r for r in alvos), key=lambda i: abs(i - inicio))
+
+
 def _barra_em_pe(d: _Det, b: _Barra, x: float, y_base: float, y_topo: float, aco: str, simbolo: bool) -> float:
     """A barra em pé (FERRO) no x, do pé ao pé + C (o arranque com o gancho para a direita no pé), a chamada em pé à
     direita, o símbolo antes dela e as cotas à esquerda (embutimento ou descida). Devolve o topo da barra (cm)."""
@@ -614,13 +653,14 @@ def _barra_em_pe(d: _Det, b: _Barra, x: float, y_base: float, y_topo: float, aco
         # também centralizada (pedido do Eng. Rodrigo, 19/11/2026 18h10 Cuiabá)
         meio = (pe + topo) / 2
         if L <= topo - pe - 0.2:
-            inicio = meio - L / 2
+            inicio = _fora_do_nivel(palavras, meio - L / 2, b.nivel_cota)
             d.palavras(N_TEXTOS, palavras, (x + CHAMADA_BARRA, inicio), T, 90.0)
         else:
             l1, l2 = comprimento_linha(palavras[:3]), comprimento_linha(palavras[3:])
-            inicio = meio - l1 / 2
+            inicio = _fora_do_nivel(palavras[:3], meio - l1 / 2, b.nivel_cota)
             d.palavras(N_TEXTOS, palavras[:3], (x + CHAMADA_BARRA, inicio), T, 90.0)
-            d.palavras(N_TEXTOS, palavras[3:], (x + CHAMADA_BARRA + LINHA2, meio - l2 / 2), T, 90.0)
+            d.palavras(N_TEXTOS, palavras[3:], (x + CHAMADA_BARRA + LINHA2,
+                                               _fora_do_nivel(palavras[3:], meio - l2 / 2, b.nivel_cota)), T, 90.0)
         if simbolo:
             d.simbolo((x + SIMBOLO, inicio - SIMBOLO), b.simbolo)
         return topo
@@ -682,13 +722,14 @@ def _barras_do_lance(arm, lances, i: int, E: int, embutimento) -> tuple[list, li
             saida.append(_Barra(p, q, "aberta" if proprias else simb, base - embutimento * 100.0 / E,
                                 cota_esq=embutimento, gancho_cm=arm.gancho_arranque_cm, nivel_cota=base))
         for p, q in proprias:
-            saida.append(_Barra(p, q, simb, base))
+            saida.append(_Barra(p, q, "cheia" if getattr(p, "morre", False) else simb, base))
     else:
         e_pe = emendas.get(la.nivel)
         desce = e_pe.descida_cm / 100.0 if e_pe is not None and e_pe.no_lance_de_baixo else 0.0
         for p, q in _das_posicoes(arm, "longitudinal", la.nivel):
-            saida.append(_Barra(p, q, simb, base - desce * 100.0 / E, cota_esq=desce or None,
-                                nivel_cota=base if desce else None))
+            # a que não tem barra acima no mesmo alinhamento morre (●), regra do Eng. Rodrigo de 19/11/2026
+            saida.append(_Barra(p, q, "cheia" if getattr(p, "morre", False) else simb, base - desce * 100.0 / E,
+                                cota_esq=desce or None, nivel_cota=base if desce else None))
     esperas = []
     if cima is not None and cima.no_lance_de_baixo:
         topo = la.cota_topo * 100.0 / E

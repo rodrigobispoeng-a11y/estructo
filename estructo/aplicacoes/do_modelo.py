@@ -90,7 +90,7 @@ def dados_da_sapata(edificio, pavimento_id: str, sapata, base: sp_ap.SapataDados
             malhas[chave] = _malha(m, L, cob)
         elif chave.endswith("_y"):
             malhas[chave] = _malha(m, B, cob)
-    faixas, estribos = {}, None
+    faixas, estribos, externa = {}, None, "x"
     if armadura and "malhas" in armadura and not alinhar_com_viga:
         # Q.9g4: a envoltória do motor do SapataCalc (`fundacoes.sapatas.motor.envoltoria`, a associada) substitui
         # as malhas de partida, com as faixas sob os pilares e a malha de estribos do dimensionamento
@@ -99,6 +99,7 @@ def dados_da_sapata(edificio, pavimento_id: str, sapata, base: sp_ap.SapataDados
         malhas = dict(armadura["malhas"])
         faixas = dict(armadura.get("faixas") or {})
         estribos = armadura.get("estribos")
+        externa = armadura.get("camada_externa") or "x"          # D-423: a de maior momento por baixo
     elif armadura and not alinhar_com_viga:
         for eixo in ("x", "y"):
             arr = armadura.get(eixo)
@@ -109,7 +110,7 @@ def dados_da_sapata(edificio, pavimento_id: str, sapata, base: sp_ap.SapataDados
         cobrimento=cob, aco=aco_do_fyk(sapata.fyk),
         fck=float(sapata.fck) if sapata.fck is not None else float(edificio.fck_fundacoes), malhas=malhas,
         pilares=[(p.nome, s) for p, s in zip(pilares, secoes)],
-        folga=float(sapata.folga) if chanfrada else None, faixas=faixas, estribos=estribos)
+        folga=float(sapata.folga) if chanfrada else None, faixas=faixas, estribos=estribos, camada_externa=externa)
 
 
 def _extensao(pontos, direcao) -> tuple[float, float]:

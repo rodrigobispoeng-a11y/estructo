@@ -40,11 +40,15 @@ from estructo.modelo.elementos import DesenhoPlanta
 N_FORMA, N_PILAR, N_BARRA, N_BARRA_SUP = 253, 254, 239, 211
 N_FERRO, N_COTA, N_TITULO, N_TABELA, N_NOTAS = 220, 221, 222, 219, 1
 N_SECAO, N_BARRA_CORTE, N_CORTE, N_MAGRO = 225, 224, 226, 227
+N_ARRANQUE = 212
 NIVEIS = ((N_FORMA, "Forma"), (N_PILAR, "Pilares"), (N_BARRA, "Barras na planta e no corte"),
           (N_BARRA_SUP, "Barras superiores e arranques (ocultas)"), (N_FERRO, "Ferros"),
           (N_COTA, "Distribuição e cotas"), (N_TITULO, "Título"), (N_TABELA, "Tabela de ferros"), (N_NOTAS, "Notas"),
-          (N_SECAO, "Forma no corte"), (N_BARRA_CORTE, "Barras cortadas"), (N_CORTE, "Marcas e títulos de corte"),
-          (N_MAGRO, "Lastro de concreto magro"))
+          (N_SECAO, "Forma no corte"), (N_BARRA_CORTE, "Barras cortadas da sapata"), (N_CORTE, "Marcas e títulos de corte"),
+          (N_MAGRO, "Lastro de concreto magro"),
+          # pedido do Eng. Rodrigo (20/11/2026): arranques tracejados como na prancha 006 do escritório (traço de
+          # 7 mm e vão de 3 mm no papel, o ESTILO_TQS_0001; camada FERROLONG pela palavra «arranque»)
+          (N_ARRANQUE, "Arranques dos pilares (tracejada longa TQS)"))
 COR_PILAR = "#808080"           # cinza do pilar em planta (ACI 8 no DXF do SapataCalc)
 PASSO_MAGRO_MM = 1.2             # linhas do magro a cada 1,2 mm de papel (6 cm em 1:50 no DXF do SapataCalc)
 MAGRO_PADRAO = 0.05               # m, lastro sob a sapata, só no desenho (SapataCalc)
@@ -212,8 +216,9 @@ def _planta(f: _Folha, arm: sp.ArmacaoSapata) -> dict:
         for a, b in (((-bx, -ly), (x0, y0)), ((bx, -ly), (x1, y0)), ((bx, ly), (x1, y1)), ((-bx, ly), (x0, y1))):
             f.prim(N_FORMA, "Linha", [a, b])
     for nome, contorno in d.pilares:
-        f.prim(N_PILAR, "Polilinha", contorno, fechada=True)
+        # a hachura antes do contorno: fica por baixo da linha (pedido do Eng. Rodrigo, 20/11/2026)
         hachura_pilar(f, [tuple(p) for p in contorno])
+        f.prim(N_PILAR, "Polilinha", contorno, fechada=True)
         if len(d.pilares) > 1:
             xs, ys = zip(*contorno)
             f.texto(N_PILAR, nome, ((min(xs) + max(xs)) / 2, min(ys) - 1.0 * t))
@@ -284,7 +289,10 @@ def _croqui(f: _Folha, pos: sp.Posicao, aco: str, faixa: list, origem: tuple, gi
         faixa=faixa, tipo="generico")))
     R, P = pos.reta / 100, pos.perna / 100
     f.texto(N_COTA, str(pos.reta), g(R / 2, s * 1.2 * t), angulo=ang)
-    for u in (-0.9 * t, R + 0.9 * t):
+    # pedido do Eng. Rodrigo (20/11/2026): o texto da perna não encosta na linha do ferro (afastamento = meia largura
+    # do texto em Romans + 0,6 da altura)
+    afasta = len(str(pos.perna)) * LARGURA_LETRA * TEXTO_MM * f.mm / 2 + 0.6 * t
+    for u in (-afasta, R + afasta):
         f.texto(N_COTA, str(pos.perna), g(u, s * P / 2), angulo=ang)
 
 
@@ -428,7 +436,26 @@ def _corte(f: _Folha, arm: sp.ArmacaoSapata, eixo: str, magro: float) -> list:
     hb = d.h0 if d.h0 is not None else d.h
     perfil = [(-S / 2, 0.0), (S / 2, 0.0), (S / 2, hb)] + ([(p1, h), (p0, h)] if d.h0 is not None else []) \
         + [(-S / 2, hb)]
-    f.prim(N_SECAO, "Polilinha", perfil, fechada=True)
+    if getattr(arm, "compativel_sapatacalc", True):
+        f.prim(N_SECAO, "Polilinha", perfil, fechada=True)
+    else:
+        # pedido do Eng. Rodrigo (20/11/2026): o corte passa pelo pilar, então o topo da sapata não tem linha no trecho
+        # em que o pilar nasce (pilar e sapata são um bloco só no corte, como na prancha 006)
+        a, b = (p0, p1) if d.h0 is not None else (-S / 2, S / 2)
+        aberto = [(-S / 2, hb), (-S / 2, 0.0), (S / 2, 0.0), (S / 2, hb)]
+        if d.h0 is not None:
+            aberto = [(p0, h)] + aberto + [(p1, h)]
+        f.prim(N_SECAO, "Polilinha", aberto)
+        livres, ini = [], a
+        for u0, u1 in sorted(tr for tr in (intervalo_corte(cn, eixo, v) for _, cn in d.pilares) if tr):
+            u0, u1 = max(u0, a), min(u1, b)
+            if u0 - ini > 1e-9:
+                livres.append((ini, u0))
+            ini = max(ini, u1)
+        if b - ini > 1e-9:
+            livres.append((ini, b))
+        for u0, u1 in livres:
+            f.prim(N_SECAO, "Linha", [(u0, h), (u1, h)])
     if magro > 1e-9:
         caixa_magro = [(-S / 2, -magro), (S / 2, -magro), (S / 2, 0.0), (-S / 2, 0.0)]
         f.prim(N_MAGRO, "Polilinha", caixa_magro, fechada=True)
@@ -438,8 +465,9 @@ def _corte(f: _Folha, arm: sp.ArmacaoSapata, eixo: str, magro: float) -> list:
     # D-382 (regras adotadas): com estribos, as malhas ficam por dentro deles (um ø do estribo acima de c)
     novo = not getattr(arm, "compativel_sapatacalc", True)
     ce = c + (d.estribos.phi / 1000 if (novo and d.estribos is not None) else 0.0)
-    nivel_z = {("inferior", "x"): ce, ("inferior", "y"): ce + phi.get("inferior_x", 0.0),
-               ("superior", "x"): h - ce, ("superior", "y"): h - ce - phi.get("superior_x", 0.0)}
+    ext, inter = sp.primeira_e_segunda(d)          # D-423: a camada de maior momento por baixo
+    nivel_z = {("inferior", ext): ce, ("inferior", inter): ce + phi.get(f"inferior_{ext}", 0.0),
+               ("superior", ext): h - ce, ("superior", inter): h - ce - phi.get(f"superior_{ext}", 0.0)}
     z_malha = ce + phi.get("inferior_x", 0.0) + phi.get("inferior_y", 0.0) + max(
         [p.phi / 1000 for p in arm.posicoes if p.pilar is not None] or [0.0])
 
@@ -453,10 +481,13 @@ def _corte(f: _Folha, arm: sp.ArmacaoSapata, eixo: str, magro: float) -> list:
         f.prim(N_PILAR, "Polilinha", [(u0 - 0.15 * m, topo), (u0 + 0.4 * m, topo), (u0 + 0.47 * m, topo + 0.6 * t),
                                       (u0 + 0.53 * m, topo - 0.6 * t), (u0 + 0.6 * m, topo), (u1 + 0.15 * m, topo)])
         o = min(0.04, 0.25 * m)                 # arranques ocultos: do toco até sobre a malha, gancho para fora
-        zb = z_malha + 0.01
+        # o gancho do arranque passa acima do círculo das barras cortadas (maior que o ø fora do modo SapataCalc),
+        # com ~0,6 mm de vão no papel para as linhas não se tocarem
+        folga_circ = 0.0 if not novo else max([0.225 * t - p.phi / 2000 for p in arm.posicoes] + [0.0]) + 0.3 * t
+        zb = z_malha + 0.01 + folga_circ
         gancho = min(0.4 * m, 0.30)
         for ub, sg in ((u0 + o, -1.0), (u1 - o, 1.0)):
-            f.prim(N_BARRA_SUP, "Polilinha", [(ub, topo - 0.9 * t), (ub, zb), (ub + sg * gancho, zb)])
+            f.prim(N_ARRANQUE, "Polilinha", [(ub, topo - 0.9 * t), (ub, zb), (ub + sg * gancho, zb)])
         if k == len(trechos) - 1:
             zt, xt = topo - 1.6 * t, u1 + 1.2 * t
             texto = "PREVER ARRANQUES"
@@ -487,7 +518,9 @@ def _corte(f: _Folha, arm: sp.ArmacaoSapata, eixo: str, magro: float) -> list:
             f.prim(N_BARRA if pos.face == "inferior" else N_BARRA_SUP, "Polilinha",
                    [(a, ponta), (a, z), (b, z), (b, ponta)])
         else:
-            r = max(pos.phi / 2000, 0.13 * t)
+            # pedido do Eng. Rodrigo (20/11/2026): círculo maior, ~0,9 mm de diâmetro no papel, como na prancha 006
+            # (no modo SapataCalc fica o 0,13·t do app, D-149)
+            r = max(pos.phi / 2000, (0.13 if getattr(arm, "compativel_sapatacalc", True) else 0.225) * t)
             zc = z + pos.phi / 2000 if pos.face == "inferior" else z - pos.phi / 2000
             for u in pos.coordenadas:
                 if -S / 2 < u / 100 < S / 2:

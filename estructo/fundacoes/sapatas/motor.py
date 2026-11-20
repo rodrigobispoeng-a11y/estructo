@@ -115,11 +115,44 @@ def projeto(edificio, pavimento_id: str, sapata, combinacoes, gama_c: float, gam
     return p, nomes
 
 
+def momentos_por_metro(projeto_: dict, analise: dict) -> dict:
+    """{"x": kN·m/m, "y": kN·m/m}: o maior momento das seções de flexão (S1 do CEB-70 na isolada) das combinações de
+    cálculo, por metro da largura em que as barras se distribuem (barras em x na largura L, em y na largura B). Vazio
+    quando o motor não dá as seções (associada, placa)."""
+    B, L = projeto_["footing"]["B"], projeto_["footing"]["L"]
+    saida = {}
+    for r in analise.get("results") or []:
+        if r.get("nature") != "De cálculo":
+            continue
+        for sec in ((r.get("design") or {}).get("secoes") or []):
+            eixo = sec.get("eixo")
+            if eixo not in ("x", "y") or sec.get("M") is None:
+                continue
+            m = float(sec["M"]) / (L if eixo == "x" else B)
+            saida[eixo] = max(saida.get(eixo, m), m)
+    return saida
+
+
+def camada_externa(projeto_: dict, analise: dict) -> str:
+    """D-423 (Eng. Rodrigo, 20/11/2026): por baixo (camada externa, d maior) vai a direção de maior momento por metro,
+    como nas pranchas 004 e 006 do escritório; no empate, ou sem as seções do motor, x (o SapataCalc)."""
+    m = momentos_por_metro(projeto_, analise)
+    if "x" in m and "y" in m and m["y"] > m["x"] * (1 + 1e-9) + 1e-9:
+        return "y"
+    return "x"
+
+
 def calcular(edificio, pavimento_id: str, sapata, combinacoes, gama_c: float, gama_reaterro: float,
              phi_mm: float) -> tuple[dict, dict, dict]:
-    """(projeto, análise do SapataCalc, nomes) da sapata lançada."""
+    """(projeto, análise do SapataCalc, nomes) da sapata lançada. D-423: com o maior momento por metro em y, a análise
+    é refeita com as barras em y na camada externa (`materials.outer_layer`)."""
     p, nomes = projeto(edificio, pavimento_id, sapata, combinacoes, gama_c, gama_reaterro, phi_mm)
-    return p, an.analyze(p), nomes
+    a = an.analyze(p)
+    if camada_externa(p, a) == "y":
+        p["materials"]["outer_layer"] = "y"
+        pj.validate(p)
+        a = an.analyze(p)
+    return p, a, nomes
 
 
 def verificacoes_estruturais(analise: dict) -> list[tuple[str, str, str, bool | None, str, str]]:
@@ -142,7 +175,7 @@ def verificacoes_estruturais(analise: dict) -> list[tuple[str, str, str, bool | 
 
 def envoltoria(projeto_: dict, analise: dict, nomes: dict) -> dict:
     """{"malhas": {chave: Malha}, "faixas": {nome do pilar: FaixaPilar}, "estribos": Estribos | None, "combinacoes":
-    {chave: combinação que governa}, "falhas": [texto], "avisos": [texto]} pela regra do `armacao.envoltoria` do
+    {chave: combinação que governa}, "falhas": [texto], "avisos": [texto], "camada_externa": "x" | "y"} pela regra do `armacao.envoltoria` do
     SapataCalc. Com alguma falha (malha ou faixa sem arranjo numa combinação, malha de estribos que não atende) o
     detalhe é recusado, como no `armacao.motivo_sem_detalhamento` (`do_modelo.dados_da_sapata`)."""
     from estructo.aplicacoes import sapata as sp_ap
@@ -203,4 +236,4 @@ def envoltoria(projeto_: dict, analise: dict, nomes: dict) -> dict:
         elif m and not m.get("pares"):
             falhas.append(f"malha de estribos não detalhada: {m.get('motivo') or 'sem ramos'}")
     return dict(malhas=saida_m, faixas=saida_f, estribos=estribos, combinacoes=governa, falhas=falhas,
-                avisos=avisos)
+                avisos=avisos, camada_externa=(projeto_.get("materials") or {}).get("outer_layer", "x"))

@@ -43,6 +43,8 @@ ESPESSURA_GROSSA = 35
 # 17/11/2026 (Eng. Rodrigo, corte da viga): a barra longitudinal cortada é um círculo com hachura sólida preta e contorno
 # de 0,1 mm impresso (camada das barras cortadas, preta no PDF)
 ESPESSURA_BARRA_CORTADA = 9          # 0,09 mm: a pena válida do DXF mais perto de 0,1 (o PDF imprime 0,10)
+# pedido do Eng. Rodrigo (20/11/2026): na sapata (círculos vazados das barras cortadas) a linha é de 0,2 mm
+ESPESSURA_BARRA_CORTADA_SAPATA = 20
 NIVEIS_CONTORNO = {"forma no corte", "forma", "pilar (seção)"}
 
 
@@ -62,7 +64,7 @@ def espessura_do_nivel(doc, nome_nivel: str) -> int | None:
     if n in NIVEIS_CONTORNO:
         return ESPESSURA_GROSSA
     if "cortad" in n:
-        return ESPESSURA_BARRA_CORTADA
+        return ESPESSURA_BARRA_CORTADA_SAPATA if "sapata" in n else ESPESSURA_BARRA_CORTADA
     if any(k in n for k in ("ferro", "barra", "armadura", "estribo")) and not any(
             k in n for k in ("tabela", "cortad", "círculo", "texto")):
         return ESPESSURA_GROSSA

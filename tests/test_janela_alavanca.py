@@ -17,12 +17,12 @@ def test_abre_com_o_caso_inicial_e_a_sapata_do_p2(qtbot):
     qtbot.addWidget(j)
     ps = _ps(j)
     # sem grampos (2 ramos nos dois trechos): N1 topo, N2 fundo, N3 pele, N4 costura, N5 estribos, N6/N7 da sapata
-    # de divisa, N8/N9 da sapata do P2 (C 190 e 188, test_aplicacao_alavanca_desenho). D-383 (regras adotadas):
+    # de divisa, N8/N9 da sapata do P2 (C 190 e 186, test_aplicacao_alavanca_desenho; D-423). D-383 (regras adotadas):
     # apoio na malha = max(1,25 + 0,8; 1 + 1) = 2,05 cm; topo com perna ⌊80 − 10 − 2 × 0,8 − 2,05⌋ = 66 → C = 420 +
     # 132 = 552; fundo por dentro das pernas do topo, de 5 + 1,6 + 2 = 8,6 cm: reta ⌊430 − 17,2⌋ = 412, ganchos 19 →
     # C = 450
     assert (ps[1], ps[2], ps[6], ps[7]) == ((4, 552), (2, 450), (9, 280), (17, 130))
-    assert (ps[8], ps[9]) == ((8, 190), (8, 188)) and len(ps) == 9
+    assert (ps[8], ps[9]) == ((8, 190), (8, 186)) and len(ps) == 9
     assert j.geo["B1"].value() == pytest.approx(140.0) and j.usar_s2.isChecked()
 
 

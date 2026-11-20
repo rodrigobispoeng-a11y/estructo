@@ -2,8 +2,8 @@
 test_aplicacao_alavanca (oráculos à mão lá): N1 topo 4 × [70, 420, 70] C = 560; N2 fundo 2 × [19, 420, 19] C = 458;
 N3 pele 4 × 420; N4 costura 4 × 189; N5 30 estribos 20 × 70; N6 30 grampos; N7 principal 9 × [15, 250, 15] C = 280
 a 15; N8 distribuição 17 × 130 a 15. Sapata do P2: 1,20 × 1,20 × 0,50, c = 5 cm, ø10 8 barras por direção:
-reta 120 − 10 = 110; perna 50 − 10 = 40 nas paralelas a x (C = 190) e 40 − 1,0 = 39 nas paralelas a y, que ficam
-sobre as primeiras (C = 188, sapata.detalhar); numeradas depois da viga (D-156): N9, N10.
+reta 120 − 10 = 110; perna 50 − 10 = 40 nas paralelas a x (C = 190) e 40 − 2 × 1,0 = 38 nas paralelas a y, que ficam
+sobre as primeiras (C = 186, sapata.detalhar, D-423); numeradas depois da viga (D-156): N9, N10.
 """
 import math
 
@@ -53,8 +53,10 @@ def test_um_ferro_por_posicao_e_tabela_consolidada():
     ps = {p.marca: p for p in rf.posicoes(doc, "VA1")}
     assert sorted(ps) == list(range(1, 11))
     longas = {m: (ps[m].quantidade, ps[m].comprimento_cm) for m in (1, 2, 3, 4, 7, 8, 9, 10)}
+    # S2 (120 × 120 × 50, c = 5, ø10): reta 120 − 10 = 110; 1ª camada perna 50 − 10 = 40 → C = 190; 2ª camada
+    # perna 40 − 2 × 1,0 = 38 (D-423, padrão das pranchas 004/006) → C = 186
     assert longas == {1: (4, 560), 2: (2, 458), 3: (4, 420), 4: (4, 189), 7: (9, 280), 8: (17, 130), 9: (8, 190),
-                      10: (8, 188)}
+                      10: (8, 186)}
     assert (ps[7].espacamento_cm, ps[8].espacamento_cm) == (15, 15)
     # estribo e grampo: quantidade do domínio, C na convenção do editor (D-155), o mesmo da chamada
     fs = _ferros(doc)

@@ -9,7 +9,8 @@ Regras, em cm (as medidas da peça):
 - barra em U, medidas externas: reta = vão − 2c; perna = h_borda − 2c (h0 na trapezoidal), cada trecho arredondado
   para cima em cm inteiros; C = soma dos trechos, sem correção de dobra (convenção "simples" da D-139);
 - a 2ª camada (inferior em y sobre a inferior em x; superior em y sob a superior em x) tem a perna menor de um ø da
-  1ª, para as pontas chegarem à mesma cota;
+  1ª, para as pontas chegarem à mesma cota (modo SapataCalc e malha superior); na malha inferior, fora do modo
+  SapataCalc, 2ø a menos, arredondada para cima, como as pranchas do escritório (D-423, `perna_segunda_camada`);
 - coordenadas no eixo de distribuição, origem no centro: a 1ª barra com o eixo a c + ø/2 + folga da borda; folga =
   ø + D/2 das barras da outra direção na mesma face (as pernas delas ocupam a borda); com folga, o espaçamento é
   redistribuído para as n barras caberem (nunca maior que s);
@@ -143,6 +144,9 @@ class SapataDados:
     estribos: Estribos | None = None               # P.6a4d1
     # D-382: True volta às regras do SapataCalc (perna para cima, superior no eixo da inferior, malhas sem os estribos)
     compativel_sapatacalc: bool = False
+    # D-423 (Eng. Rodrigo, 20/11/2026): barras da camada de baixo (externa), a direção de maior momento por metro do
+    # motor (`motor.camada_externa`); x por padrão. A numeração não muda: N1 = paralelas a x, como nas pranchas
+    camada_externa: str = "x"
 
 
 def validar(d: SapataDados) -> list[str]:
@@ -158,6 +162,8 @@ def validar(d: SapataDados) -> list[str]:
             erros.append(f"{nome} deve ser positivo")
     if erros:
         return erros
+    if d.camada_externa not in ("x", "y"):
+        erros.append("camada externa da malha deve ser x ou y")
     if d.h0 is not None and not (0 < d.h0 < d.h):
         erros.append("h0 deve estar entre 0 e h")
     hb = d.h0 if d.h0 is not None else d.h
@@ -477,6 +483,20 @@ def para_baixo(x: float) -> int:
     return int(math.floor(x + 1e-6))
 
 
+def primeira_e_segunda(d: SapataDados) -> tuple[str, str]:
+    """(eixo das barras da camada externa, da 2ª camada), D-423."""
+    ext = d.camada_externa if d.camada_externa in ("x", "y") else "x"
+    return ext, ("y" if ext == "x" else "x")
+
+
+def perna_segunda_camada(perna_externa_cm: float, phi_1a_cm: float) -> int:
+    """Perna da 2ª camada da malha inferior (a que apoia sobre a 1ª): a perna da 1ª menos 2ø da 1ª, arredondada para
+    cima ao cm. Padrão das pranchas do escritório (004 e 006, D-423): as 26 sapatas têm a 1ª camada com h_borda − 2c e
+    a 2ª com 2 cm a menos (24/22 com ø10 e h0 = 30; 34/32 com ø12,5 e h0 = 40). A barra apoia um ø acima e a ponta fica
+    um ø abaixo da ponta da 1ª, por isso o arredondamento para cima não come o cobrimento (D-382)."""
+    return arred(perna_externa_cm - 2 * phi_1a_cm)
+
+
 def detalhar(d: SapataDados, compativel_sapatacalc: bool | None = None) -> ArmacaoSapata:
     """Posições e estribos da sapata. D-382 (recomendações adotadas em 15/11/2026, aguardam o Eng. Rodrigo):
     - a perna que vai até o cobrimento é arredondada para baixo (o SapataCalc arredonda para cima e a ponta come até
@@ -506,19 +526,21 @@ def detalhar(d: SapataDados, compativel_sapatacalc: bool | None = None) -> Armac
                           f"(8ø + D/2 + ø = {br_num(pmin, 1)} cm; NBR 6118 9.4.2.3): reduza ø ou aumente "
                           + ("h0." if trap else "h."))
     phi_cm = {ch: m.phi / 10.0 for ch, m in d.malhas.items()}
-    desconto = {"inferior_y": phi_cm.get("inferior_x", 0.0), "superior_y": phi_cm.get("superior_x", 0.0)}
+    ext, inter = primeira_e_segunda(d)
+    desconto = {f"inferior_{inter}": phi_cm.get(f"inferior_{ext}", 0.0),
+                f"superior_{inter}": phi_cm.get(f"superior_{ext}", 0.0)}
     perna_de = arred if compativel_sapatacalc else para_baixo
     # D-382: com estribos, as malhas ficam por dentro deles (um ø do estribo em cima e embaixo)
     est = 0.0 if (compativel_sapatacalc or d.estribos is None) else d.estribos.phi / 10.0
     # D-382: as pernas da superior descem por dentro das de baixo e se apoiam na malha inferior (espessura das duas
     # camadas de baixo; a 2ª camada é a maior bitola entre a malha em y e as faixas)
     apoio = 0.0 if compativel_sapatacalc else (
-        phi_cm.get("inferior_x", 0.0)
-        + max([phi_cm.get("inferior_y", 0.0)] + [f.phi / 10.0 for f in d.faixas.values()]))
+        phi_cm.get(f"inferior_{ext}", 0.0)
+        + max([phi_cm.get(f"inferior_{inter}", 0.0)] + [f.phi / 10.0 for f in d.faixas.values()]))
     posicoes = []
     for chave in ORDEM_MALHAS:
         if chave == "superior_x":
-            _faixas(d, posicoes, avisos, cob, hb, phi_cm.get("inferior_x", 0.0), perna_de, est)
+            _faixas(d, posicoes, avisos, cob, hb, phi_cm.get(f"inferior_{ext}", 0.0), perna_de, est)
         m = d.malhas.get(chave)
         if m is None:
             continue
@@ -548,11 +570,15 @@ def detalhar(d: SapataDados, compativel_sapatacalc: bool | None = None) -> Armac
         # para baixo para o arredondamento não pôr a ponta de volta sobre a dobra de baixo
         # (só no vão inteiro: a superior só da plataforma, `vao`, tem as pernas longe das dobras de baixo)
         recuo = 2 * recuo_superior(d, eixo, compativel_sapatacalc) if (face == "superior" and m.vao is None) else 0.0
+        if chave == f"inferior_{inter}" and not compativel_sapatacalc:
+            perna = perna_segunda_camada(altura - 2 * cob - est, phi_cm.get(f"inferior_{ext}", 0.0))
+        else:
+            perna = perna_de(altura - 2 * cob - est - desconto.get(chave, 0.0)
+                             - (est + apoio if face == "superior" else 0.0))
         pos = Posicao(nome=f"N{len(posicoes) + 1}", chave=chave, face=face, direcao=eixo, phi=float(m.phi),
                       quantidade=m.n, espacamento=m.s * 100,
                       reta=(para_baixo if recuo else arred)(vao - 2 * cob - recuo),
-                      perna=perna_de(altura - 2 * cob - est - desconto.get(chave, 0.0)
-                                     - (est + apoio if face == "superior" else 0.0)), coordenadas=coords,
+                      perna=perna, coordenadas=coords,
                       origem=origem, centro=centro)
         posicoes.append(pos)
         if pos.comprimento > BARRA_COMERCIAL + 1e-6:
@@ -609,7 +635,8 @@ def _faixas(d: SapataDados, posicoes: list, avisos: list, cob: float, hb: float,
         vao = (d.B if fx.eixo == "x" else d.L) * 100
         pos = Posicao(nome=f"N{len(posicoes) + 1}", chave=f"faixa_{pid}", face="inferior", direcao=fx.eixo,
                       phi=float(fx.phi), quantidade=fx.n, espacamento=s, reta=arred(vao - 2 * cob),
-                      perna=perna_de(hb - 2 * cob - est - phi_x), coordenadas=coords,
+                      perna=(arred(hb - 2 * cob - est - phi_x) if perna_de is arred
+                             else perna_segunda_camada(hb - 2 * cob - est, phi_x)), coordenadas=coords,
                       origem=f"Faixa transversal sob {pid}, barras paralelas a {fx.eixo}", pilar=pid)
         posicoes.append(pos)
         _aviso_12m(pos, avisos)
@@ -629,7 +656,8 @@ def para_dict(d: SapataDados) -> dict:
             "faixas": {pid: [f.eixo, f.phi, f.n, f.s] for pid, f in d.faixas.items()},
             **({"estribos": [d.estribos.phi, d.estribos.s, [list(p) for p in d.estribos.pares]]}
                if d.estribos is not None else {}),
-            **({"compativel_sapatacalc": True} if d.compativel_sapatacalc else {})}
+            **({"compativel_sapatacalc": True} if d.compativel_sapatacalc else {}),
+            **({"camada_externa": d.camada_externa} if d.camada_externa != "x" else {})}
 
 
 def _extras_malha(m: Malha) -> list:
@@ -654,7 +682,8 @@ def de_dict(dados: dict) -> SapataDados:
     if not isinstance(dados, dict):
         raise ValueError("dados da sapata: esperado objeto")
     desconhecidos = (set(dados) - set(CAMPOS_DADOS)
-                     - {"malhas", "pilares", "faixas", "estribos", "compativel_sapatacalc"})
+                     - {"malhas", "pilares", "faixas", "estribos", "compativel_sapatacalc",
+                                              "camada_externa"})
     if desconhecidos:
         raise ValueError(f"dados da sapata: campos desconhecidos {sorted(desconhecidos)}")
     for campo, tipo in (("malhas", dict), ("faixas", dict), ("pilares", list), ("estribos", list)):
@@ -675,7 +704,8 @@ def de_dict(dados: dict) -> SapataDados:
         raise ValueError(f"dados da sapata: estribos inválidos ({erro})") from erro
     d = SapataDados(**{c: dados[c] for c in CAMPOS_DADOS if c in dados}, malhas=malhas, pilares=pilares,
                     faixas=faixas, estribos=estribos,
-                    compativel_sapatacalc=dados.get("compativel_sapatacalc", False) is True)
+                    compativel_sapatacalc=dados.get("compativel_sapatacalc", False) is True,
+                    camada_externa=dados.get("camada_externa", "x"))
     erros = validar(d)
     if erros:
         raise ValueError("; ".join(erros))

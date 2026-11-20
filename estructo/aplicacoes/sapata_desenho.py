@@ -306,23 +306,39 @@ def _croqui(f: _Folha, pos: sp.Posicao, aco: str, faixa: list, origem: tuple, gi
         f.texto(N_COTA, str(pos.perna), g(u, s * P / 2), angulo=ang)
 
 
-def _croqui_estribo(f: _Folha, est: sp.PosicaoEstribo, aco: str) -> None:
-    """O estribo fechado b × h (medidas externas, a maior altura) com os ganchos a 135° (`tipos_ferro`, como a
-    ferramenta Estribo do editor), b em cima, h à direita (faixa de alturas na trapezoidal) e os ganchos embaixo."""
+def _croqui_estribo(f: _Folha, est: sp.PosicaoEstribo, aco: str, compativel: bool = False) -> None:
+    """O estribo fechado b × h (medidas externas, a maior altura). Fora do modo SapataCalc, exatamente a forma do
+    estribo de viga (pedido do Eng. Rodrigo, 20/11/2026; `viga_desenho._pontos_forma`, exemplo 028 do escritório):
+    gancho em cima à esquerda com o lado de cima inclinado, a altura em pé à esquerda, a largura paralela ao lado
+    inclinado e a chamada embaixo, sem a linha dos ganchos (também pedido dele). O ferro guarda a geometria real (os
+    ganchos a 135° de `tipos_ferro`) para o comprimento e a tabela; só a forma esquemática se desenha."""
     from estructo.desenho import tipos_ferro as tf
     t = f.t
     B, H = est.b / 100, est.h / 100
     barra = tf.estribo_retangular(B, H, est.phi, aco, 135)
-    # pedido do Eng. Rodrigo (20/11/2026, regras de desenho técnico: texto nunca sobre texto nem sobre linha): chamada
-    # na horizontal, em duas linhas embaixo do estribo (como o croqui do estribo do pilar), e os ganchos abaixo dela
+    alturas = f"{min(est.alturas)} a {est.h}" if est.variavel else str(est.h)
+    if compativel:
+        f.objetos.append(dd.ObjetoDesenho(nivel=N_FERRO, ferro=Ferro(
+            pontos=list(barra.pontos), bitola=est.phi, aco=aco, uso="estribo", fechada=barra.fechada,
+            pino=barra.pino, marca=int(est.nome[1:]), quantidade=est.quantidade, tipo="estribo",
+            ganchos_no_eixo=True, pontas_gancho=[1, 1], chamada=[B / 2, -0.8 * t])))
+        f.texto(N_COTA, alturas, (-1.0 * t - len(alturas) * LARGURA_LETRA * TEXTO_MM * f.mm / 2, H / 2))
+        f.texto(N_COTA, str(est.b), (B / 2, H + 1.2 * t))
+        f.texto(N_COTA, f"ganchos 135° de {est.gancho} cm", (B / 2, -4.6 * t))
+        return
     f.objetos.append(dd.ObjetoDesenho(nivel=N_FERRO, ferro=Ferro(
         pontos=list(barra.pontos), bitola=est.phi, aco=aco, uso="estribo", fechada=barra.fechada, pino=barra.pino,
         marca=int(est.nome[1:]), quantidade=est.quantidade, tipo="estribo", ganchos_no_eixo=True,
-        pontas_gancho=[1, 1], chamada=[B / 2, -0.8 * t])))
-    alturas = f"{min(est.alturas)} a {est.h}" if est.variavel else str(est.h)
-    f.texto(N_COTA, alturas, (-1.0 * t - len(alturas) * LARGURA_LETRA * TEXTO_MM * f.mm / 2, H / 2))
-    f.texto(N_COTA, str(est.b), (B / 2, H + 1.2 * t))
-    f.texto(N_COTA, f"ganchos 135° de {est.gancho} cm", (B / 2, -4.6 * t))
+        pontas_gancho=[1, 1], chamada=[B / 2, -0.8 * t], forma_desenhada=False)))
+    wg = min(B, 0.4)
+    g = min(0.35 * wg, 0.14)
+    forma = [(g, H), (0.0, H), (0.0, 0.0), (B, 0.0), (B, H), (0.065 * wg, H + 0.35 * wg), (-0.06 * wg, H + 0.02)]
+    f.prim(N_FERRO, "Polilinha", forma)
+    f.texto(N_COTA, alturas, (-0.9 * t, H / 2), angulo=math.pi / 2)
+    xa, ya, xb, yb = B, H, 0.065 * wg, H + 0.35 * wg      # a largura paralela ao lado inclinado, por cima dele
+    ang = math.atan2(ya - yb, xa - xb)
+    nx, ny = -math.sin(ang), math.cos(ang)
+    f.texto(N_COTA, str(est.b), ((xa + xb) / 2 + 1.1 * t * nx, (ya + yb) / 2 + 1.1 * t * ny), angulo=ang)
 
 
 def _por_direcao(arm: sp.ArmacaoSapata, direcao: str) -> list:
@@ -623,7 +639,7 @@ def documento(arm: sp.ArmacaoSapata, escala: int | None = None, magro: float = M
     xe = f.caixa(f.objetos[n_baixo:])[0]
     for est in arm.estribos:
         n0 = len(f.objetos)
-        _croqui_estribo(f, est, d.aco)
+        _croqui_estribo(f, est, d.aco, arm.compativel_sapatacalc)
         novos = f.objetos[n0:]
         cx = f.caixa(novos)
         _mover_croqui(novos, xe - cx[0], baixo - vao - cx[3])

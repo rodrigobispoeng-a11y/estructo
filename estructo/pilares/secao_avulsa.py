@@ -125,11 +125,20 @@ def montar_secao(d: DadosSecaoAvulsa):
     elif d.forma == "circular":
         barras = _barras_circulares(d, aco)
     elif poli is not None:
-        from estructo.pilares.arranjo_poligonal import ArranjoPoligonal, intermediarias_para, menor_espessura
+        from estructo.pilares.arranjo_poligonal import (
+            ArranjoPoligonal,
+            com_encontros,
+            intermediarias_para,
+            menor_espessura,
+            n_encontros,
+        )
         s_alvo = d.espacamento_mm or min(2.0 * menor_espessura(poli) * 1000.0, 400.0)      # 18.4.2.2
-        inter = intermediarias_para(poli, d.bitola_mm, s_alvo, cobrimento=d.cobrimento, estribo_mm=d.estribo_mm)
-        barras = ArranjoPoligonal(d.bitola_mm, inter, s_alvo).barras(poli, cobrimento=d.cobrimento,
-                                                                    estribo_mm=d.estribo_mm, aco=aco)
+        enc = com_encontros(poli)       # L, U: barra nos encontros dos estribos (Eng. Rodrigo, 20/11/2026)
+        inter = intermediarias_para(poli, d.bitola_mm, s_alvo, cobrimento=d.cobrimento, estribo_mm=d.estribo_mm,
+                                    encontros=enc)
+        n_enc = n_encontros(poli, d.bitola_mm, cobrimento=d.cobrimento, estribo_mm=d.estribo_mm)
+        barras = ArranjoPoligonal(d.bitola_mm, inter, s_alvo, n_enc).barras(poli, cobrimento=d.cobrimento,
+                                                                           estribo_mm=d.estribo_mm, aco=aco)
     else:
         barras = ArranjoRetangular(d.nx, d.ny, d.bitola_mm).barras(d.b, d.h, cobrimento=d.cobrimento,
                                                                     estribo_mm=d.estribo_mm, aco=aco)

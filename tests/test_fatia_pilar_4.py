@@ -99,11 +99,12 @@ D = CL + 0.005 + 0.00625          # eixo das barras: c + φt + φ/2
 
 def _composta(forma):
     if forma == "L":
-        # Eng. Rodrigo (20/11/2026): uma barra em cada vértice da L e as intermediárias equidistantes em cada face
+        # Eng. Rodrigo (20/11/2026): uma barra em cada vértice da L e em cada encontro dos estribos; nos trechos de
+        # 40 cm, as intermediárias centradas (equidistantes)
         caixas, b, h = ((0.0, 0.0, 0.60, 0.20), (0.0, 0.0, 0.20, 0.60)), 0.60, 0.60
         e, f = 0.20 - D, 0.60 - D
-        barras = [(D, D), (0.30, D), (f, D), (f, e), ((e + f) / 2, e), (e, e), (e, (e + f) / 2), (e, f), (D, f),
-                  (D, 0.30)]
+        m = (e + f) / 2
+        barras = [(D, D), (e, D), (m, D), (f, D), (f, e), (m, e), (e, e), (e, m), (e, f), (D, f), (D, m), (D, e)]
         return [ar.LanceArmacao(n, a, z, b, h, len(barras), 12.5, 5.0, 0.15, forma=forma, caixas=caixas,
                                 barras_xy=tuple(barras)) for n, a, z in (("Térreo", 0.0, 3.0), ("Primeiro", 3.0, 6.0))]
     else:
@@ -130,34 +131,40 @@ def _textos(doc):
     return [o.anotacao.texto for o in doc.objetos if o.anotacao is not None and o.anotacao.tipo == "Texto"]
 
 
-def test_pilar_em_l_barra_em_cada_vertice_e_equidistantes():
-    """Regra do Eng. Rodrigo (20/11/2026): na L, uma barra em cada um dos 6 vértices e as intermediárias equidistantes
-    em cada face. L 60 × 60, abas de 20, c = 3, ø5, ø12,5: eixo a d = 3 + 0,5 + 0,625 = 4,125 cm das faces; 10 barras
-    (6 vértices e uma no meio de cada face comprida, a 30 cm nas externas e a (15,875 + 55,875)/2 = 35,875 cm nas
-    internas). O arranjo do dimensionamento (`ArranjoPoligonal`, intermediárias (1, 0, 1, 1, 0, 1) por aresta) dá as
-    mesmas barras."""
+def test_pilar_em_l_barra_nos_vertices_nos_encontros_e_centradas():
+    """Regra do Eng. Rodrigo (20/11/2026): na L, uma barra em cada vértice e em cada encontro dos estribos (o canto do
+    estribo de uma perna que cai na face da outra), e as intermediárias equidistantes em cada trecho entre esses nós.
+    L 60 × 60, abas de 20, c = 3, ø5, ø12,5: eixo a d = 3 + 0,5 + 0,625 = 4,125 cm das faces; e = 20 − d = 15,875;
+    f = 60 − d = 55,875. Nós: 6 vértices + 2 encontros, (d; e) e (e; d). Trechos de f − e = 40 cm nas 4 faces das
+    pernas; com a distância-alvo de 250 mm cada um pede ⌈400/250⌉ − 1 = 1 intermediária, no meio: (e + f)/2 =
+    35,875 cm. Trechos de e − d = 11,75 cm: nenhuma. Total 6 + 2 + 4 = 12 barras, e o `ArranjoPoligonal` do
+    dimensionamento dá as mesmas."""
     from estructo.concreto.secao import Concreto, SecaoConcreto
-    from estructo.pilares.arranjo_poligonal import ArranjoPoligonal
+    from estructo.pilares import arranjo_poligonal as ap
     from estructo.pilares.secao_avulsa import DadosSecaoAvulsa, contorno_poligonal
     (la, _l2) = _composta("L")
     cont, furos = contorno_poligonal(DadosSecaoAvulsa(forma="L", b=0.6, h=0.6, esp_x=0.2, esp_y=0.2))
-    arr = ArranjoPoligonal(12.5, ((1, 0, 1, 1, 0, 1),))
     sec = SecaoConcreto(Concreto(fck=30.0), cont, furos)
+    assert ap.n_encontros(sec, 12.5, cobrimento=CL, estribo_mm=5.0) == 2
+    inter = ap.intermediarias_para(sec, 12.5, 250.0, cobrimento=CL, estribo_mm=5.0, encontros=True)
+    arr = ap.ArranjoPoligonal(12.5, inter, 250.0, 2)
+    assert arr.n_barras == 12
     x0, y0 = min(q[0] for q in cont[0]), min(q[1] for q in cont[0])      # o contorno vem no centroide
     pol = sorted((round(b.x - x0, 6), round(b.y - y0, 6)) for b in arr.barras(sec, cobrimento=CL, estribo_mm=5.0))
     assert pol == sorted((round(x, 6), round(y, 6)) for x, y in la.barras_xy)
-    # equidistantes em cada face: na de baixo (y = d) e na da esquerda (x = d)
-    for k in (0, 1):
-        v = sorted(p[1 - k] for p in la.barras_xy if abs(p[k] - D) < 1e-9)
-        assert len({round(b - a, 9) for a, b in zip(v, v[1:])}) == 1
+    # o canto de cada estribo tem barra
+    for x0_, y0_, x1_, y1_ in la.caixas:
+        for p in ((x0_ + D, y0_ + D), (x1_ - D, y0_ + D), (x0_ + D, y1_ - D), (x1_ - D, y1_ - D)):
+            assert any(math.dist(p, q) < 1e-9 for q in la.barras_xy)
 
 
 def test_pilar_em_l_no_formato_do_escritorio():
     """L 60 × 60, abas de 20, c = 3: cotas em cadeia 20 | 40 em cima e 20 | 40 à esquerda; estribos 60 − 6 = 54 por
     20 − 6 = 14 (um deitado, um em pé); 34 no Térreo (31 + 3 na fundação, D-420) e 31 no Primeiro. As barras do meio
-    das faces compridas ficam a 30 − 4,125 = 25,9 cm do vértice > 20φt = 10 cm: sem proteção (18.2.4); as das faces
-    internas, a 20 cm do reentrante, também → 4 grampos por camada, dois em pé e dois deitados («2x31» nos dois
-    lances); a faixa «N· 4XN· N·», como «N2 8XN3 N4» do P5."""
+    dos trechos de 40 cm ficam a 20 cm dos nós > 20φt = 10 cm: sem proteção (18.2.4); as duas do meio de cada perna
+    estão na mesma abscissa (ou ordenada) e um grampo só atravessa a perna e pega as duas → 2 grampos por camada, um
+    em pé (na perna deitada) e um deitado (na perna em pé), «1x31» nos dois lances; a faixa «N· 2XN· N·», como
+    «N2 8XN3 N4» do P5."""
     arm, (doc,) = _docs_comp(_composta("L"))
     assert doc.aplicacao["formato"] == pdt.FORMATO_TQS
     t = _textos(doc)
@@ -165,14 +172,14 @@ def test_pilar_em_l_no_formato_do_escritorio():
     est = [p for p in arm.posicoes if p.tipo == "estribo"]
     assert sorted(p.medidas_cm for p in est) == [(14.0, 54.0), (54.0, 14.0)]
     gr = next(p for p in arm.posicoes if p.tipo == "grampo")
-    assert t.count("34") == 2 and t.count("2x31") == 4
+    assert t.count("34") == 2 and t.count("1x31") == 4
     n = [p.numero for p in est]
-    assert f"4XN{gr.numero}" in t and f"N{n[0]}" in t and f"N{n[1]}" in t
+    assert f"2XN{gr.numero}" in t and f"N{n[0]}" in t and f"N{n[1]}" in t
     assert not pdt.sobreposicoes(doc)
     from estructo.desenho import relacao_ferros as rf
     q = {p.marca: p.quantidade for p in rf.posicoes(doc)}
     assert [q[p.numero] for p in est] == [p.quantidade for p in est] == [34 + 31, 34 + 31]
-    assert q[gr.numero] == gr.quantidade == 4 * 31 * 2
+    assert q[gr.numero] == gr.quantidade == 2 * 31 * 2
 
 
 def test_pilar_em_u_dois_estribos_iguais_nas_abas():

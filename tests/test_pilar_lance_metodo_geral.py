@@ -77,12 +77,14 @@ def test_recusas_carga_no_lance_e_fluencia():
 def test_busca_na_l_pelo_as_minimo_a_mao():
     """L 60 × 60 com pernas de 20 (Ac = 0,20 m²), ℓe = 3 m, N = 1500 kN e momentos pequenos, φ 10 e 12,5.
     As,mín = máx(0,15·1500/434,78 = 5,18 cm²; 0,4 %·2000 = 8,00 cm²) = 8,00 cm² (17.3.5.3.1).
-    Com φ 10 (d = 0,04 m) as arestas deslocadas medem 0,52; 0,12; 0,40; 0,40; 0,12; 0,52 m, e o catálogo desce de
-    s = 400 mm (2·bmín = 400) em passos de 25 mm:
+    Com φ 10 (d = 0,04 m) as arestas deslocadas medem 0,52; 0,12; 0,40; 0,40; 0,12; 0,52 m. Desde 20/11/2026 (Eng.
+    Rodrigo) há barra também nos 2 encontros dos estribos, que partem as arestas de 0,52 em 0,12 + 0,40; os nós são
+    6 vértices + 2 encontros = 8 barras e as intermediárias vão nos trechos de 0,40 (as quatro faces das pernas).
+    O catálogo desce de s = 400 mm (2·bmín = 400) em passos de 25 mm:
     - s = 400: 8 φ 10 = 6,28 cm² < 8 (As,mín);
-    - s = 375 a 275: 10 φ 10 = 7,85 cm² < 8 (As,mín);
-    - s = 250: intermediárias (2, 0, 1, 1, 0, 2) → 12 φ 10 = 9,42 cm², mais leve que 8 φ 12,5 = 9,82 cm².
-    Logo 12 φ 10, se passar no ELU com a 2ª ordem (N = 1500 kN é ~40 % do Nmáx ≈ 3 700 kN)."""
+    - s = 375 a 225: uma no meio de cada trecho de 0,40 → 12 φ 10 = 9,42 cm², mais leve que 8 φ 12,5 = 9,82 cm².
+    Logo 12 φ 10, se passar no ELU com a 2ª ordem (N = 1500 kN é ~40 % do Nmáx ≈ 3 700 kN). (Antes dos encontros
+    havia ainda o 10 φ 10 = 7,85 cm², recusado pelo As,mín; o resultado é o mesmo.)"""
     from estructo.pilares.arranjo_poligonal import menor_arranjo_poligonal
     from estructo.pilares.secao_avulsa import DadosSecaoAvulsa, contorno_poligonal
     cont, furos = contorno_poligonal(DadosSecaoAvulsa(forma="L", b=0.60, h=0.60, esp_x=0.20, esp_y=0.20))
@@ -91,8 +93,9 @@ def test_busca_na_l_pelo_as_minimo_a_mao():
                                 n_elementos=8, n_pontos_envoltoria=8)
     assert (r.arranjo.bitola_mm, r.arranjo.n_barras) == (10.0, 12)
     assert r.secao.area_aco == pytest.approx(12 * math.pi * 0.01 ** 2 / 4)
-    assert len(r.recusados) >= 2 and all(razao.startswith("17.3.5.3.1") for _, razao in r.recusados)
-    assert {a.n_barras for a, _ in r.recusados} == {8, 10}
+    assert len(r.recusados) >= 1 and all(razao.startswith("17.3.5.3.1") for _, razao in r.recusados)
+    assert {a.n_barras for a, _ in r.recusados} == {8}
+    assert r.arranjo.encontros == 2 and r.arranjo.intermediarias == ((1, 0, 1, 1, 0, 1),)
     assert r.resultado.ok
 
 

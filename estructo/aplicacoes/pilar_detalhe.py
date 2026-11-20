@@ -547,9 +547,9 @@ def _grupo_secao(E: int, S: int, estilo: Estilo, la, arranjo, barras_lance, espe
     from estructo.pilares.transversal import barras_sem_protecao
     pontos = cantos + meios
     sem = barras_sem_protecao([_B(x=px, y=py) for px, py in pontos], phi_t_mm=la.estribo_mm)
+    if any(getattr(p_g, "em_toda_barra", False) for p_g, _g in grampos):
+        sem = range(len(pontos))      # grampo sem envolver o estribo: em toda barra que não é de canto (D-425)
     if aberto:
-        # pilar-parede (fatia 6, exemplo «12x8 N4»): grampo em toda barra que não é de canto (D-425)
-        sem = range(len(pontos))
         # os ganchos dos estribos em U em volta das barras dos cantos, as pontas voltando para dentro (como os grampos)
         for qx, qy in cantos:
             x, y = d.sec(qx), d.sec(qy)

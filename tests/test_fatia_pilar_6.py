@@ -16,10 +16,10 @@ def _lances(b=1.70, h=0.30, n=28, arranjo=(14, 2)):
             ar.LanceArmacao("LZR", 3.42, 6.5, b, h, n, 25.0, 8.0, 0.20, arranjo=arranjo)]
 
 
-def _armar(lances, estribo):
+def _armar(lances, estribo, grampos=ar.GRAMPO_TODAS):
     return ar.armar_pilar(lances, fck=35.0, cobrimento=COB, prolongamento_topo=0.35, embutimento_arranque=0.5,
                           arranque_junto=False, estribos_fundacao=True, traspasse_escritorio=True, fim_no_topo=True,
-                          estribo_parede=estribo)
+                          estribo_parede=estribo, grampos=grampos)
 
 
 def _do_tipo(arm, tipo):
@@ -59,6 +59,21 @@ def test_grampo_em_toda_barra_que_nao_e_de_canto():
     camadas = [q // 2 for q in u.quantidades]
     camadas[0] -= arm.estribos_fundacao          # os da fundação não levam grampo
     assert g.quantidades == [12 * c for c in camadas]
+
+
+def test_criterio_dos_grampos():
+    d = cr.POR_CHAVE["pilares_grampos"]
+    assert tuple(d.opcoes) == ar.GRAMPOS and d.padrao == ar.GRAMPO_ENVOLVE
+
+
+def test_grampo_que_envolve_o_estribo_segue_os_20_phi_t():
+    # envolvendo o estribo (padrão, 18.2.4): a mesma contagem do estribo fechado, que conta com os 20φt (16 cm com φt 8)
+    todas = _armar(_lances(), ar.ESTRIBO_PAREDE_ABERTO)
+    envolve = _armar(_lances(), ar.ESTRIBO_PAREDE_ABERTO, ar.GRAMPO_ENVOLVE)
+    fechado = _armar(_lances(), ar.ESTRIBO_PAREDE_FECHADO, ar.GRAMPO_ENVOLVE)
+    (ge,), (gf,), (gt,) = _do_tipo(envolve, "grampo"), _do_tipo(fechado, "grampo"), _do_tipo(todas, "grampo")
+    assert ge.quantidades == gf.quantidades and sum(ge.quantidades) < sum(gt.quantidades)
+    assert gt.em_toda_barra and not ge.em_toda_barra
 
 
 def test_fora_do_pilar_parede_fica_o_fechado():

@@ -468,6 +468,14 @@ CATALOGO: tuple[DefinicaoCriterio, ...] = (
                       "adimensional", "critério do escritório (exemplo de 20/11/2026; D-425)", _TODOS,
                       ("dimensionamento de pilares", "detalhamento de armaduras"), tipo="escolha",
                       opcoes=("Aberto: 2 estribos em U", "Fechado")),
+    # grampos (Eng. Rodrigo, 20/11/2026, D-425): o que envolve o estribo segue a 18.2.4 (contenção até 20φt de uma
+    # barra travada); o que não envolve vai em toda barra que não é de canto
+    DefinicaoCriterio("pilares_grampos",
+                      "Pilares: grampos das barras longitudinais",
+                      "Pilares: armadura transversal", "Envolvendo o estribo: pela 18.2.4 (20φt)", 0.0, 0.0,
+                      "adimensional", "NBR 6118, 18.2.4; critério do escritório (D-425)", _TODOS,
+                      ("dimensionamento de pilares", "detalhamento de armaduras"), tipo="escolha",
+                      opcoes=("Envolvendo o estribo: pela 18.2.4 (20φt)", "Sem envolver o estribo: em toda barra")),
     DefinicaoCriterio("pilares_estribos_traspasse",
                       "Pilares: estribos na região do traspasse",
                       "Pilares: armadura transversal", "Faixa constante no lance", 0.0, 0.0, "adimensional",
@@ -961,6 +969,7 @@ _ELEMENTOS = {
     "pilares_fim_no_topo": ("Pilares",),
     "pilares_variacao_secao": ("Pilares",),
     "pilares_estribo_parede": ("Pilares",),
+    "pilares_grampos": ("Pilares",),
     "pilares_juntar_arranque": ("Pilares",),
     "pilares_juntar_arranque_bitola_min": ("Pilares",),
     "pilares_juntar_arranque_pe_direito_max": ("Pilares",),

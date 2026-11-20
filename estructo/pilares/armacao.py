@@ -104,6 +104,11 @@ VARIACOES = (VARIACAO_ESPERAS, VARIACAO_SEGUEM, VARIACAO_CHUMBADORES)
 ESTRIBO_PAREDE_ABERTO = "Aberto: 2 estribos em U"
 ESTRIBO_PAREDE_FECHADO = "Fechado"
 ESTRIBOS_PAREDE = (ESTRIBO_PAREDE_ABERTO, ESTRIBO_PAREDE_FECHADO)
+# grampos (Eng. Rodrigo, 20/11/2026, D-425): envolvendo o estribo, a 18.2.4 (barras até 20φt de uma travada ficam
+# sem grampo); sem envolver o estribo, um grampo em toda barra que não é de canto
+GRAMPO_ENVOLVE = "Envolvendo o estribo: pela 18.2.4 (20φt)"
+GRAMPO_TODAS = "Sem envolver o estribo: em toda barra"
+GRAMPOS = (GRAMPO_ENVOLVE, GRAMPO_TODAS)
 RECUO_ENGARRAFAMENTO_ESCRITORIO_CM = 5.0    # Eng. Rodrigo, 20/11/2026: engarrafa até 5 cm de redução
 INCLINACAO_ENGARRAFAMENTO_MAX = 1.0 / 6.0   # ACI 318-19, 10.7.4 (a NBR 6118 não trata; D-312)
 INCLINACAO_ENGARRAFAMENTO_ESCRITORIO = 1.0 / 5.0   # P1 Lance 5 do escritório: 5 cm em 25 cm (Eng. Rodrigo, 20/11/2026)
@@ -229,6 +234,8 @@ class PosicaoPilar:
     # fatia 6 (pilar-parede, exemplo do escritório «2x8 N3»): 2 estribos abertos em U por camada; medidas_cm = (costas,
     # perna); a quantidade conta as peças (2 por camada)
     aberto: bool = False
+    # grampo sem envolver o estribo, em toda barra que não é de canto (critério `pilares_grampos`, D-425)
+    em_toda_barra: bool = False
 
 
 @dataclass(frozen=True)
@@ -399,10 +406,10 @@ def _comprimento_estribo_aberto_cm(costas: float, perna: float, bitola_mm: float
     return math.ceil((br.comprimento(tf.grampo(perna, bitola_mm, aco_ferro, 135)) + costas + perna) * 100.0 - 1e-6)
 
 
-def grampos_parede(la: LanceArmacao, cobrimento: float) -> list[float]:
-    """Pilar-parede com estribos abertos (fatia 6, exemplo do escritório «12x8 N4» com 14 × 2 barras): um grampo em cada
-    barra que não é de canto, atravessando a seção (as de canto ficam nos ganchos dos estribos em U). HIPÓTESE do
-    modelo do escritório (D-425)."""
+def grampos_em_toda_barra(la: LanceArmacao, cobrimento: float) -> list[float]:
+    """Grampo sem envolver o estribo (critério `pilares_grampos`, Eng. Rodrigo 20/11/2026, D-425; exemplo «12x8 N4» com
+    14 × 2 barras): um grampo em cada barra que não é de canto, atravessando a seção, sem contar com a contenção dos
+    20φt da 18.2.4 (que vale só para o grampo que envolve o estribo)."""
     nx, ny = la.arranjo
     return [la.h - 2.0 * cobrimento] * max(0, nx - 2) + [la.b - 2.0 * cobrimento] * max(0, ny - 2)
 
@@ -489,7 +496,7 @@ def armar_pilar(lances, *, fck: float, cobrimento: float, prolongamento_topo: fl
                 arranque_junto: bool = True, estribos_fundacao: bool = False,
                 traspasse_escritorio: bool = False, fim_no_topo: bool = False,
                 variacao_secao: str = VARIACAO_ESPERAS,
-                estribo_parede: str = ESTRIBO_PAREDE_FECHADO) -> ArmacaoPilar:
+                estribo_parede: str = ESTRIBO_PAREDE_FECHADO, grampos: str = GRAMPO_ENVOLVE) -> ArmacaoPilar:
     """Posições do pilar a partir dos `lances` (de baixo para cima, `LanceArmacao`). `prolongamento_topo` (m,
     obrigatório): armadura e estribos passam do nível do último lance. `embutimento_arranque` (m): as barras do
     primeiro lance entram na fundação com o gancho `gancho_arranque_cm` no pé (o arranque, N1); None = sem arranque.
@@ -522,9 +529,12 @@ def armar_pilar(lances, *, fck: float, cobrimento: float, prolongamento_topo: fl
     de baixo morrem e entram os chumbadores. Lance de bitola de canto diferente fica na regra das esperas.
     `estribo_parede` (fatia 6, critério `pilares_estribo_parede`): no pilar-parede retangular (`eh_parede_retangular`)
     com arranjo, `ESTRIBO_PAREDE_ABERTO` troca o estribo fechado por 2 estribos abertos em U por camada (as costas na
-    face comprida, as pernas na curta com o gancho em volta da barra do canto oposto) e põe grampo em toda barra que
-    não é de canto (`grampos_parede`, D-425).
+    face comprida, as pernas na curta com o gancho em volta da barra do canto oposto; D-425).
+    `grampos` (critério `pilares_grampos`, D-425): `GRAMPO_ENVOLVE` pela 18.2.4 (20φt); `GRAMPO_TODAS` em toda barra
+    que não é de canto (`grampos_em_toda_barra`).
     """
+    if grampos not in GRAMPOS:
+        raise ValueError(f"grampos: {grampos!r}")
     if estribo_parede not in ESTRIBOS_PAREDE:
         raise ValueError(f"estribo do pilar-parede: {estribo_parede!r}")
     abertos: set = set()      # níveis dos lances com os 2 estribos em U
@@ -857,7 +867,8 @@ def armar_pilar(lances, *, fck: float, cobrimento: float, prolongamento_topo: fl
         elif la.arranjo is None and la.n_barras > 4:
             pendencias.append(f"grampos do lance {la.nivel} não verificados (18.2.4): arranjo das barras não informado")
         elif la.arranjo is not None:
-            camada = grampos_parede(la, cobrimento) if la.nivel in abertos else grampos_por_camada(la, cobrimento)
+            camada = (grampos_em_toda_barra(la, cobrimento) if grampos == GRAMPO_TODAS
+                      else grampos_por_camada(la, cobrimento))
             for m in sorted(set(camada)):
                 n_g = camada.count(m)
                 brutas.append(("grampo", la.estribo_mm, _comprimento_grampo_cm(m, la.estribo_mm, aco_ferro[aco_t]),
@@ -919,9 +930,10 @@ def armar_pilar(lances, *, fck: float, cobrimento: float, prolongamento_topo: fl
         if morre or dobra:
             s = None
         aberto = tipo == "estribo" and nivel in abertos
+        todas = tipo == "grampo" and grampos == GRAMPO_TODAS
         igual = next((p for p in posicoes if (p.tipo, p.bitola_mm, p.comprimento_cm, p.medidas_cm, p.espacamento_cm,
-                                              p.morre, p.engarrafa, p.aberto)
-                      == (tipo, phi, c, med, s, morre, dobra, aberto)), None)
+                                              p.morre, p.engarrafa, p.aberto, p.em_toda_barra)
+                      == (tipo, phi, c, med, s, morre, dobra, aberto, todas)), None)
         if igual is not None:
             igual.quantidade += q
             if nivel in igual.lances:          # dois retângulos iguais no mesmo lance (abas da U, U.13e3e2)
@@ -930,7 +942,8 @@ def armar_pilar(lances, *, fck: float, cobrimento: float, prolongamento_topo: fl
                 igual.lances.append(nivel)
                 igual.quantidades.append(q)
             continue
-        posicoes.append(PosicaoPilar(len(posicoes) + 1, tipo, phi, c, q, [nivel], med, s, [q], morre, dobra, aberto))
+        posicoes.append(PosicaoPilar(len(posicoes) + 1, tipo, phi, c, q, [nivel], med, s, [q], morre, dobra, aberto,
+                                     todas))
     n_fund = 0
     if embutimento_arranque is not None and estribos_fundacao:
         n_fund = estribos_na_fundacao(embutimento_arranque, lances[0].s_estribo * 100.0)

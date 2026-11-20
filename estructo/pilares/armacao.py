@@ -93,7 +93,7 @@ ALFA_0T = 2.0                 # Tabela 9.4: mais de 50 % das barras emendadas na
 RAMOS_POR_ESTRIBO = 1         # 9.5.2.4.1: ramo ao lado da emenda de canto, paralelo ao plano dela (CONSERVADOR, D-310)
 PHI_MAX_TRASPASSE = 32.0      # mm, 9.5.2.1: acima disso, sem emenda por traspasse
 SOBREPOSICAO_ESTRIBO_CIRCULAR_CM = 15.0   # ACI 318-19 25.7.2.4.1 por analogia (a NBR 6118 não trata; D-314)
-FORMAS = ("retangular", "circular", "L", "U")
+FORMAS = ("retangular", "circular", "L", "U", "T")
 INCLINACAO_ENGARRAFAMENTO_MAX = 1.0 / 6.0   # ACI 318-19, 10.7.4 (a NBR 6118 não trata; D-312)
 RECUO_MAX_ENGARRAFAMENTO_CM = 7.5           # ACI 318-19, 10.7.4: face que recua 75 mm ou mais não engarrafa
 FATOR_FORCA_DOBRA = 1.5                     # ACI 318-19, 10.7.4: estribos na dobra para 1,5 × a componente horizontal
@@ -442,13 +442,13 @@ def armar_pilar(lances, *, fck: float, cobrimento: float, prolongamento_topo: fl
             raise ValueError(f"lance {la.nivel}: bitola de canto só no retangular com barras intermediárias")
         if la.mista and la.bitola_canto_mm < la.bitola_mm:
             raise ValueError(f"lance {la.nivel}: bitola de canto menor que a das intermediárias (D-315)")
-        if la.forma in ("L", "U") and (la.mista or not la.caixas or len(la.barras_xy) != la.n_barras):
+        if la.forma in ("L", "U", "T") and (la.mista or not la.caixas or len(la.barras_xy) != la.n_barras):
             raise ValueError(f"lance {la.nivel} em {la.forma}: informe os retângulos e as {la.n_barras} barras, "
                              "com bitola única")
     for a, b in pairwise(lances):
         if a.forma != b.forma:
             raise ArmacaoNaoCoberta(f"forma muda entre os lances {a.nivel} e {b.nivel}")
-        if a.forma in ("L", "U") and (abs(a.b - b.b) > 1e-6 or abs(a.h - b.h) > 1e-6 or a.caixas != b.caixas):
+        if a.forma in ("L", "U", "T") and (abs(a.b - b.b) > 1e-6 or abs(a.h - b.h) > 1e-6 or a.caixas != b.caixas):
             raise ArmacaoNaoCoberta(f"seção em {a.forma} que muda entre os lances {a.nivel} e {b.nivel} (U.13e3e)")
         if abs(a.cota_topo - b.cota_base) > 1e-6:
             raise ValueError(f"lances {a.nivel} e {b.nivel} não se encontram")
@@ -585,7 +585,7 @@ def armar_pilar(lances, *, fck: float, cobrimento: float, prolongamento_topo: fl
         if la.forma == "circular":
             estribos = [(_comprimento_estribo_circular_cm(larg, la.estribo_mm, aco_ferro[aco_t]),
                          (round(larg * 100.0, 1),))]
-        elif la.forma in ("L", "U"):           # um estribo fechado por retângulo da seção composta (U.13e3e1, D-316)
+        elif la.forma in ("L", "U", "T"):           # um estribo fechado por retângulo da seção composta (U.13e3e1, D-316)
             estribos = []
             for x0, y0, x1, y1 in la.caixas:
                 w, z = x1 - x0 - 2.0 * cobrimento, y1 - y0 - 2.0 * cobrimento
@@ -644,7 +644,7 @@ def armar_pilar(lances, *, fck: float, cobrimento: float, prolongamento_topo: fl
             brutas.append(("estribo", la.estribo_mm, ce, n_est + n_fund, la.nivel, medidas, round(s_cm, 1)))
         if la.forma == "circular":
             pass                                  # sem grampos no estribo circular (D-314)
-        elif la.forma in ("L", "U"):
+        elif la.forma in ("L", "U", "T"):
             camada = grampos_por_caixa(la, cobrimento)
             for m in sorted(set(camada)):
                 brutas.append(("grampo", la.estribo_mm, _comprimento_grampo_cm(m, la.estribo_mm, aco_ferro[aco_t]),

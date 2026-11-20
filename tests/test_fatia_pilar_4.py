@@ -201,3 +201,88 @@ def test_lance_isolado_composto_sem_sobreposicao(forma):
     assert len(docs) == 2
     for d in docs:
         assert not pdt.sobreposicoes(d), d.nome
+
+
+# --- pilar em T (Eng. Rodrigo, 20/11/2026: «siga as mesmas regras estabelecidas até aqui») -----------------------
+def _composta_t(b=1.0, h=0.8, s=250.0):
+    from estructo.concreto.secao import Concreto, SecaoConcreto
+    from estructo.pilares import arranjo_poligonal as ap
+    from estructo.pilares.secao_avulsa import DadosSecaoAvulsa, contorno_poligonal
+    cont, furos = contorno_poligonal(DadosSecaoAvulsa(forma="T", b=b, h=h, esp_x=0.2, esp_y=0.2))
+    sec = SecaoConcreto(Concreto(fck=30.0), cont, furos)
+    inter = ap.intermediarias_para(sec, 12.5, s, cobrimento=CL, estribo_mm=5.0, encontros=True)
+    arr = ap.ArranjoPoligonal(12.5, inter, s, ap.n_encontros(sec, 12.5, cobrimento=CL, estribo_mm=5.0))
+    x0, y0 = min(q[0] for q in cont[0]), min(q[1] for q in cont[0])
+    barras = tuple((p.x - x0, p.y - y0) for p in arr.barras(sec, cobrimento=CL, estribo_mm=5.0))
+    caixas = ((0.0, h - 0.2, b, h), ((b - 0.2) / 2, 0.0, (b + 0.2) / 2, h))
+    return arr, [ar.LanceArmacao(n, a, z, b, h, len(barras), 12.5, 5.0, 0.15, forma="T", caixas=caixas,
+                                 barras_xy=barras) for n, a, z in (("Térreo", 0.0, 3.0), ("Primeiro", 3.0, 6.0))]
+
+
+def test_pilar_em_t_contorno_e_centroide():
+    """T 100 × 80, mesa de 20 em cima, alma de 20 centrada. Áreas: mesa 100 × 20 = 2000 cm² (centro a y = 70),
+    alma 20 × 60 = 1200 cm² (centro a y = 30); ȳ = (2000·70 + 1200·30)/3200 = 55 cm; x̄ = 50 (simetria).
+    O contorno vem com o centroide na origem: o pé da alma fica em y = −55 e o topo da mesa em +25."""
+    from estructo.pilares.secao_avulsa import DadosSecaoAvulsa, contorno_poligonal
+    (cont,), furos = contorno_poligonal(DadosSecaoAvulsa(forma="T", b=1.0, h=0.8, esp_x=0.2, esp_y=0.2))
+    assert furos == []
+    xs, ys = [p[0] for p in cont], [p[1] for p in cont]
+    assert min(xs) == pytest.approx(-0.50) and max(xs) == pytest.approx(0.50)
+    assert min(ys) == pytest.approx(-0.55) and max(ys) == pytest.approx(0.25)
+    assert len(cont) == 8
+
+
+def test_pilar_em_t_barras_nos_vertices_encontros_e_centradas():
+    """Mesmas regras da L e da U (Eng. Rodrigo, 20/11/2026). T 100 × 80, c = 3, ø5, ø12,5: d = 4,125 cm.
+    Mesa: x de d a 100 − d, y de 60 + d = 64,125 a 80 − d = 75,875. Alma: x de 40 + d = 44,125 a 60 − d = 55,875,
+    y de d a 75,875 (o estribo da alma vai até o topo da mesa). Nós: 8 vértices do anel + 2 encontros no topo da
+    mesa (44,125; 75,875) e (55,875; 75,875). Trechos com s = 250 mm:
+      face de baixo da mesa, 4,125 → 44,125 = 40 cm: ⌈400/250⌉ − 1 = 1 no meio (24,125); idem à direita (75,875);
+      topo da mesa: 4,125 → 44,125 (1), 44,125 → 55,875 (0), 55,875 → 95,875 (1);
+      lados da alma, 4,125 → 64,125 = 60 cm: ⌈600/250⌉ − 1 = 2, a cada 20 cm (24,125 e 44,125); pé da alma: 0.
+    Total 8 + 2 + 2 + 2 + 4 = 18 barras."""
+    arr, (la, _l2) = _composta_t()
+    d = D * 100
+    esperado = {(d, 64.125), (d, 75.875), (24.125, 64.125), (24.125, 75.875), (75.875, 64.125), (75.875, 75.875),
+                (100 - d, 64.125), (100 - d, 75.875), (44.125, 75.875), (55.875, 75.875), (44.125, 64.125),
+                (55.875, 64.125), (44.125, d), (55.875, d), (44.125, 24.125), (55.875, 24.125), (44.125, 44.125),
+                (55.875, 44.125)}
+    assert arr.n_barras == 18 and arr.encontros == 2
+    obtido = {(round(x * 100, 3), round(y * 100, 3)) for x, y in la.barras_xy}
+    assert obtido == {(round(x, 3), round(y, 3)) for x, y in esperado}
+    for x0_, y0_, x1_, y1_ in la.caixas:            # cada canto de estribo tem barra
+        for p in ((x0_ + D, y0_ + D), (x1_ - D, y0_ + D), (x0_ + D, y1_ - D), (x1_ - D, y1_ - D)):
+            assert any(math.dist(p, q) < 1e-9 for q in la.barras_xy)
+
+
+def test_pilar_em_t_no_formato_do_escritorio():
+    """Estribos: mesa 100 − 6 = 94 × 14, alma 14 × (80 − 6) = 74. Grampos (18.2.4, 20φt = 10 cm): as intermediárias
+    ficam a 20 cm dos nós → todas sem proteção; na mesa, as de x = 24,125 e 75,875 (em cima e embaixo, mesma
+    abscissa) → 2 grampos em pé; na alma, as de y = 24,125 e 44,125 → 2 deitados; um croqui só «4x31» (Primeiro: 31
+    estribos; o Térreo também 31 grampos, os 3 da fundação são só estribos) e a faixa «4XN·»."""
+    _arr, ls = _composta_t()
+    arm, (doc,) = _docs_comp(ls)
+    t = _textos(doc)
+    est = [p for p in arm.posicoes if p.tipo == "estribo"]
+    assert sorted(p.medidas_cm for p in est) == [(14.0, 74.0), (94.0, 14.0)]
+    gr = next(p for p in arm.posicoes if p.tipo == "grampo")
+    assert t.count("4x31") == 2 and f"4XN{gr.numero}" in t
+    assert "40" in t and "20" in t and "60" in t
+    assert not pdt.sobreposicoes(doc)
+    from estructo.desenho import relacao_ferros as rf
+    assert {p.marca: p.quantidade for p in rf.posicoes(doc)}[gr.numero] == gr.quantidade == 4 * 31 * 2
+
+
+def test_pilar_em_t_lance_isolado_sem_sobreposicao():
+    _arr, ls = _composta_t()
+    _arm, docs = _docs_comp(ls, pdt.MODELO_LANCE)
+    assert len(docs) == 2 and not any(pdt.sobreposicoes(d) for d in docs)
+
+
+def test_pilar_em_t_cortante_almas():
+    """17.4 por direção, só com as almas paralelas à cortante: Vx → mesa (bw = esp_y = 20); Vy → alma (bw = esp_x =
+    20). Torção 17.5.1.4.2: retângulos mesa 100 × 20 e alma 20 × (80 − 20) = 60."""
+    from estructo.pilares.transversal_poligonal import geometria_transversal
+    g = geometria_transversal("T", 1.0, 0.8, 0.2, 0.2)
+    assert (g.bw_x, g.bw_y) == (0.2, 0.2)
+    assert g.retangulos == ((1.0, 0.2), (0.2, pytest.approx(0.6)))

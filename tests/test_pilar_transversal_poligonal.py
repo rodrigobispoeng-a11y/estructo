@@ -90,7 +90,7 @@ def test_u_almas_e_estribo_do_lance():
 
 def test_forma_desconhecida():
     with pytest.raises(ValueError):
-        geometria_transversal("T", 0.6, 0.6, 0.2, 0.2)
+        geometria_transversal("Z", 0.6, 0.6, 0.2, 0.2)
 
 
 def test_desconto_da_asl_de_torcao_por_parte_na_l():

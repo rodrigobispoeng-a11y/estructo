@@ -403,7 +403,7 @@ def _grupo_secao(E: int, S: int, estilo: Estilo, la, arranjo, barras_lance, espe
     if la.forma == "circular":
         return _grupo_secao_circular(E, S, estilo, la, barras_lance, esperas, p_est, q_est, cobrimento, aco_t, la_cima,
                                      q_fund)
-    if la.forma in ("L", "U"):
+    if la.forma in ("L", "U", "T"):
         return _grupo_secao_composta(E, S, estilo, la, barras_lance, _estribos(p_est, q_est)[1], q_est, grampos,
                                      cobrimento, aco_t, modelo, q_fund)
     d = _Det(E, S, estilo)
@@ -1154,7 +1154,7 @@ def documentos(nome: str, lances, arm, *, nivel_base: str, cobrimento: float, ac
     if posicao_estribo not in POSICOES_ESTRIBO:
         raise ValueError(f"posição do estribo desconhecida: {posicao_estribo}")
     formas = {la.forma for la in lances}
-    especial = len(formas) == 1 and formas <= {"circular", "L", "U"}    # fatia 4 de pilares (20/11/2026)
+    especial = len(formas) == 1 and formas <= {"circular", "L", "U", "T"}    # fatia 4 de pilares (20/11/2026)
     if (formas != {"retangular"} and not especial) or arm.engarrafamentos:
         return [pdz.documento(nome, lances, arm, nivel_base=nivel_base, cobrimento=cobrimento, aco=aco,
                               aco_estribo=aco_estribo, embutimento_arranque=embutimento_arranque, arranjos=arranjos)]
@@ -1182,7 +1182,7 @@ def documentos(nome: str, lances, arm, *, nivel_base: str, cobrimento: float, ac
         p_est, q_est = estribos[0]
         if i == 0:
             q_est -= arm.estribos_fundacao      # D-420: os da fundação têm a faixa deles, abaixo do nível da base
-        if la.forma in ("L", "U"):              # um estribo por retângulo (D-316): todos vão para a seção
+        if la.forma in ("L", "U", "T"):              # um estribo por retângulo (D-316): todos vão para a seção
             p_est = list(estribos)              # com as quantidades da armação (os da fundação incluídos)
         grampos = []
         for p_g in (p for p in arm.posicoes if p.tipo == "grampo" and la.nivel in p.lances):

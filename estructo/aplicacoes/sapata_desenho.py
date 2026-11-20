@@ -436,7 +436,26 @@ def _corte(f: _Folha, arm: sp.ArmacaoSapata, eixo: str, magro: float) -> list:
     hb = d.h0 if d.h0 is not None else d.h
     perfil = [(-S / 2, 0.0), (S / 2, 0.0), (S / 2, hb)] + ([(p1, h), (p0, h)] if d.h0 is not None else []) \
         + [(-S / 2, hb)]
-    f.prim(N_SECAO, "Polilinha", perfil, fechada=True)
+    if getattr(arm, "compativel_sapatacalc", True):
+        f.prim(N_SECAO, "Polilinha", perfil, fechada=True)
+    else:
+        # pedido do Eng. Rodrigo (20/11/2026): o corte passa pelo pilar, então o topo da sapata não tem linha no trecho
+        # em que o pilar nasce (pilar e sapata são um bloco só no corte, como na prancha 006)
+        a, b = (p0, p1) if d.h0 is not None else (-S / 2, S / 2)
+        aberto = [(-S / 2, hb), (-S / 2, 0.0), (S / 2, 0.0), (S / 2, hb)]
+        if d.h0 is not None:
+            aberto = [(p0, h)] + aberto + [(p1, h)]
+        f.prim(N_SECAO, "Polilinha", aberto)
+        livres, ini = [], a
+        for u0, u1 in sorted(tr for tr in (intervalo_corte(cn, eixo, v) for _, cn in d.pilares) if tr):
+            u0, u1 = max(u0, a), min(u1, b)
+            if u0 - ini > 1e-9:
+                livres.append((ini, u0))
+            ini = max(ini, u1)
+        if b - ini > 1e-9:
+            livres.append((ini, b))
+        for u0, u1 in livres:
+            f.prim(N_SECAO, "Linha", [(u0, h), (u1, h)])
     if magro > 1e-9:
         caixa_magro = [(-S / 2, -magro), (S / 2, -magro), (S / 2, 0.0), (-S / 2, 0.0)]
         f.prim(N_MAGRO, "Polilinha", caixa_magro, fechada=True)

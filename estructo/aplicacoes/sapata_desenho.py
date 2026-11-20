@@ -598,6 +598,8 @@ def _corte(f: _Folha, arm: sp.ArmacaoSapata, eixo: str, magro: float) -> list:
         zb = z_malha + 0.01 + folga_circ
         gancho = min(0.4 * m, 0.30)
         for ub, sg in ((u0 + o, -1.0), (u1 - o, 1.0)):
+            if novo and abs(ub + sg * gancho) > S / 2 - c:
+                sg = -sg                        # pilar rente à borda (divisa): o gancho vira para dentro da sapata
             f.prim(N_ARRANQUE, "Polilinha", [(ub, topo - 0.9 * t), (ub, zb), (ub + sg * gancho, zb)])
         if k == len(trechos) - 1:
             zt, xt = topo - 1.6 * t, u1 + 1.2 * t

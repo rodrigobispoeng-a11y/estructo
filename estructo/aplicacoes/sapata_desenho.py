@@ -44,7 +44,7 @@ N_ARRANQUE = 212
 NIVEIS = ((N_FORMA, "Forma"), (N_PILAR, "Pilares"), (N_BARRA, "Barras na planta e no corte"),
           (N_BARRA_SUP, "Barras superiores e arranques (ocultas)"), (N_FERRO, "Ferros"),
           (N_COTA, "Distribuição e cotas"), (N_TITULO, "Título"), (N_TABELA, "Tabela de ferros"), (N_NOTAS, "Notas"),
-          (N_SECAO, "Forma no corte"), (N_BARRA_CORTE, "Barras cortadas"), (N_CORTE, "Marcas e títulos de corte"),
+          (N_SECAO, "Forma no corte"), (N_BARRA_CORTE, "Barras cortadas da sapata"), (N_CORTE, "Marcas e títulos de corte"),
           (N_MAGRO, "Lastro de concreto magro"),
           # pedido do Eng. Rodrigo (20/11/2026): arranques tracejados como na prancha 006 do escritório (traço de
           # 7 mm e vão de 3 mm no papel, o ESTILO_TQS_0001; camada FERROLONG pela palavra «arranque»)
@@ -481,7 +481,10 @@ def _corte(f: _Folha, arm: sp.ArmacaoSapata, eixo: str, magro: float) -> list:
         f.prim(N_PILAR, "Polilinha", [(u0 - 0.15 * m, topo), (u0 + 0.4 * m, topo), (u0 + 0.47 * m, topo + 0.6 * t),
                                       (u0 + 0.53 * m, topo - 0.6 * t), (u0 + 0.6 * m, topo), (u1 + 0.15 * m, topo)])
         o = min(0.04, 0.25 * m)                 # arranques ocultos: do toco até sobre a malha, gancho para fora
-        zb = z_malha + 0.01
+        # o gancho do arranque passa acima do círculo das barras cortadas (maior que o ø fora do modo SapataCalc),
+        # com ~0,6 mm de vão no papel para as linhas não se tocarem
+        folga_circ = 0.0 if not novo else max([0.225 * t - p.phi / 2000 for p in arm.posicoes] + [0.0]) + 0.3 * t
+        zb = z_malha + 0.01 + folga_circ
         gancho = min(0.4 * m, 0.30)
         for ub, sg in ((u0 + o, -1.0), (u1 - o, 1.0)):
             f.prim(N_ARRANQUE, "Polilinha", [(ub, topo - 0.9 * t), (ub, zb), (ub + sg * gancho, zb)])
@@ -515,7 +518,9 @@ def _corte(f: _Folha, arm: sp.ArmacaoSapata, eixo: str, magro: float) -> list:
             f.prim(N_BARRA if pos.face == "inferior" else N_BARRA_SUP, "Polilinha",
                    [(a, ponta), (a, z), (b, z), (b, ponta)])
         else:
-            r = max(pos.phi / 2000, 0.13 * t)
+            # pedido do Eng. Rodrigo (20/11/2026): círculo maior, ~0,9 mm de diâmetro no papel, como na prancha 006
+            # (no modo SapataCalc fica o 0,13·t do app, D-149)
+            r = max(pos.phi / 2000, (0.13 if getattr(arm, "compativel_sapatacalc", True) else 0.225) * t)
             zc = z + pos.phi / 2000 if pos.face == "inferior" else z - pos.phi / 2000
             for u in pos.coordenadas:
                 if -S / 2 < u / 100 < S / 2:

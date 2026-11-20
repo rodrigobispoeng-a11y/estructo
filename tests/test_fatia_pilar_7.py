@@ -240,3 +240,14 @@ def test_criterios_do_tirante_chegam_a_armacao_do_modelo():
     tir, _ = pm.tirante_do_pilar(ed, p3, lances, 30.0, alfa_0t=pm.tirante_alfa_0t({"tirante_alfa_0t": 3.0}))
     assert tir.alfa_0t == 3.0 and pm.tirante_alfa_0t(None) == 2.0 and pm.tirante_gama_f(None) == 1.4
 
+
+
+@pytest.mark.parametrize("modelo", (pdt.MODELO_LANCE, pdt.MODELO_PRUMADA))
+def test_traspasse_do_tirante_cotado(modelo):
+    """Pedido do Eng. Rodrigo (20/11/2026): o traspasse do tirante cotado, para ficar explícito que é maior (110)."""
+    ls = [_lance("Térreo", 0.0, 3.0), _lance("Cobertura", 3.0, 6.0)]
+    arm = ar.armar_pilar(ls, fck=FCK, cobrimento=COB, prolongamento_topo=0.0, tirante=_tirante())
+    docs = pdt.documentos("P3", ls, arm, nivel_base="Térreo", cobrimento=COB, embutimento_arranque=0.60 - COB,
+                          modelo=modelo)
+    assert "110" in [t for d in docs for t in _textos(d)]
+    assert all(pdt.sobreposicoes(d) == [] for d in docs)

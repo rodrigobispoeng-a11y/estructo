@@ -313,6 +313,7 @@ class _Barra:
     nivel_cota: float | None = None    # a outra ponta da cota à esquerda (m)
     gancho_topo_cm: int = 0            # tirante (fatia 7): a dobra no topo da viga de cima
     tirante: bool = False              # tirante (fatia 7): as dobras longas afastam a faixa dos estribos
+    traspasse_cm: int = 0              # tirante (fatia 7): o traspasse acima do nível de cima, cotado
 
 
 def _folga_das_dobras(barras, E: int) -> float:
@@ -1186,11 +1187,14 @@ def _barra_em_pe(d: _Det, b: _Barra, x: float, y_base: float, y_topo: float, aco
         reto = (b.pos.comprimento_cm - b.gancho_cm - b.gancho_topo_cm) / d.E
         topo = pe + reto
         pts = ([(x + g, pe)] if b.gancho_cm else []) + [(x, pe), (x, topo)] + ([(x + gt, topo)] if gt else [])
+        # o texto de cada dobra centralizado nela (Eng. Rodrigo, 20/11/2026)
         if b.gancho_cm:
-            d.texto(N_TEXTOS, f"{b.gancho_cm}", (x, pe - 0.3))
+            t_g = f"{b.gancho_cm}"
+            d.texto(N_TEXTOS, t_g, (x + max(g / 2 - largura(t_g) / 2, 0.0), pe - 0.3))
         if b.gancho_topo_cm:
             # abaixo da perna, dentro da viga (acima dela passa a linha do nível)
-            d.texto(N_TEXTOS, f"{b.gancho_topo_cm}", (x + 0.15, topo - 0.15 - T))
+            t_t = f"{b.gancho_topo_cm}"
+            d.texto(N_TEXTOS, t_t, (x + max(gt / 2 - largura(t_t) / 2, 0.15), topo - 0.15 - T))
         txt = f"{b.pos.comprimento_cm - b.gancho_cm - b.gancho_topo_cm}"
         w = largura(txt)
         y_txt = (pe + topo) / 2 - w / 2
@@ -1232,6 +1236,11 @@ def _barra_em_pe(d: _Det, b: _Barra, x: float, y_base: float, y_topo: float, aco
     if b.cota_esq is not None:
         lo, hi = sorted((pe, b.nivel_cota))
         _cota_vertical(d, x, lo, hi, f"{round(b.cota_esq * 100):d}")
+    if b.tirante and b.traspasse_cm:
+        # tirante (Eng. Rodrigo, 20/11/2026): o traspasse cotado à direita da barra, do nível de cima ao fim dele, para
+        # deixar explícito que ele é maior que o dos pilares (α0t do critério, D-426); à direita porque, na prumada, a
+        # barra do lance de cima fica à esquerda
+        _cota_vertical(d, x, y_topo, y_topo + b.traspasse_cm / d.E, f"{b.traspasse_cm:d}", lado=1.0)
     palavras = [str(b.q), f"N{b.pos.numero}", palavras_bitola(b.pos.bitola_mm), f"C={b.pos.comprimento_cm}"]
     L = comprimento_linha(palavras)
     if b.pos.tipo == "chumbador":
@@ -1272,12 +1281,13 @@ def _barra_em_pe(d: _Det, b: _Barra, x: float, y_base: float, y_topo: float, aco
     return topo
 
 
-def _cota_vertical(d: _Det, x: float, y0: float, y1: float, valor: str) -> None:
-    """Cota à esquerda da barra (embutimento, descida da espera): a linha a 0,45, as chamadas de 0,2 a 0,63."""
-    xl = x - COTA_BARRA
+def _cota_vertical(d: _Det, x: float, y0: float, y1: float, valor: str, lado: float = -1.0) -> None:
+    """Cota à esquerda da barra (embutimento, descida da espera; `lado` = 1: à direita, o traspasse do tirante): a
+    linha a 0,45, as chamadas de 0,2 a 0,63."""
+    xl = x + lado * COTA_BARRA
     d.linha(N_TEXTOS, (xl, y0 - COTA_ALEM), (xl, y1 + COTA_ALEM))
     for y in (y0, y1):
-        d.linha(N_TEXTOS, (x - COTA_GAP, y), (x - COTA_BARRA - COTA_ALEM, y))
+        d.linha(N_TEXTOS, (x + lado * COTA_GAP, y), (x + lado * (COTA_BARRA + COTA_ALEM), y))
         t = math.sqrt(0.5) * TIQUE / 2
         d.linha(N_TEXTOS, (xl + t, y - t), (xl - t, y + t))
     d.texto(N_TEXTOS, valor, (xl - COTA_TEXTO, (y0 + y1) / 2 - largura(valor) / 2), T, 90.0)
@@ -1345,6 +1355,9 @@ def _barras_do_lance(arm, lances, i: int, E: int, embutimento) -> tuple[list, li
     if getattr(arm, "tirante", False):
         for b in saida:
             b.tirante = True
+            if cima is not None and not cima.no_lance_de_baixo and not getattr(b.pos, "morre", False) \
+                    and b.pos.tipo in ("arranque", "longitudinal"):
+                b.traspasse_cm = cima.comprimento_cm
     if i == len(lances) - 1 and getattr(arm, "gancho_topo_cm", 0):
         # tirante (fatia 7): as barras que chegam ao topo dobram dentro da viga de cima
         for b in saida:

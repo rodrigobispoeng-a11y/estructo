@@ -46,12 +46,13 @@ def descricao_pilar(edificio: Edificio) -> DescricaoObjeto:
         Propriedade("h", "Dimensão h", "Seção", NUMERO, grandeza="dimensao_secao", minimo=0.0,
                     minimo_inclusivo=False, casas=1),
         Propriedade("forma", "Forma", "Seção", ESCOLHA, opcoes=_opcoes(el.FORMAS_PILAR)),
-        # K.2e3 (D-83): abas do Em L e do Em U, cada uma com comprimento e espessura; em branco nas outras formas
-        Propriedade("aba1_c", "Aba 1 (L: em x; U: alma): comprimento", "Seção", NUMERO, grandeza="dimensao_secao",
-                    minimo=0.0, minimo_inclusivo=False, casas=1),
+        # K.2e3 (D-83): abas do Em L, do Em U e do Em T (20/11/2026), cada uma com comprimento e espessura; em branco
+        # nas outras formas
+        Propriedade("aba1_c", "Aba 1 (L: x; U: alma; T: mesa): comprimento", "Seção", NUMERO,
+                    grandeza="dimensao_secao", minimo=0.0, minimo_inclusivo=False, casas=1),
         Propriedade("aba1_e", "Aba 1: espessura", "Seção", NUMERO, grandeza="dimensao_secao", minimo=0.0,
                     minimo_inclusivo=False, casas=1),
-        Propriedade("aba2_c", "Aba 2 (L: em y; U: esquerda): comprimento", "Seção", NUMERO,
+        Propriedade("aba2_c", "Aba 2 (L: y; U: esquerda; T: alma): comprimento", "Seção", NUMERO,
                     grandeza="dimensao_secao", minimo=0.0, minimo_inclusivo=False, casas=1),
         Propriedade("aba2_e", "Aba 2: espessura", "Seção", NUMERO, grandeza="dimensao_secao", minimo=0.0,
                     minimo_inclusivo=False, casas=1),
@@ -302,7 +303,7 @@ class AtributosPilar(_NaOcorrencia):
                     novas[k][i] = float(valor)
                     el.definir_abas(self.pilar, lc, [tuple(a) for a in novas])
         elif chave == "forma" and valor in el.FORMAS_COM_ABAS:
-            # K.2e3: Em L / Em U a partir da caixa b × h atual (sai do poligonal)
+            # K.2e3: Em L / Em U / Em T a partir da caixa b × h atual (sai do poligonal)
             self.pilar.forma = valor
             for lc in self.pilar.lances:
                 if not lc.abas or len(lc.abas) != el.FORMAS_COM_ABAS[valor]:

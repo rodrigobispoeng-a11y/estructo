@@ -1241,6 +1241,10 @@ def _espelhar_objeto(obj: Any, a, b) -> None:
         if obj.forma == "Em L" and any(lc.abas for lc in obj.lances):
             # K.2e3: o L espelhado em v (u, v) → (u, −v) tem as abas no canto refletido do mesmo jeito que a inserção
             obj.canto_abas = _CANTO_ESPELHADO.get(obj.canto_abas, obj.canto_abas)
+        elif obj.forma == "Em T" and any(lc.abas for lc in obj.lances):
+            # pilar em T: espelhado em v a mesa iria para baixo; girado de π é o mesmo T (simétrico em u), mesa em cima
+            obj.angulo = (obj.angulo + math.pi) % (2 * math.pi)
+            obj.insercao = _CANTO_U_GIRADO.get(obj.insercao, obj.insercao)
         elif obj.forma == "Em U" and any(lc.abas for lc in obj.lances):
             # K.2e3: a alma do U fica no v local mínimo; espelhado em v ela iria para cima. Com o eixo local girado de π
             # (q → −q) o mesmo contorno é o U espelhado em u: alma embaixo e as abas da esquerda e da direita trocadas.

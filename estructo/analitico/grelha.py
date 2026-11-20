@@ -364,7 +364,7 @@ class _Gerador:
                 self.aviso("K3-SEM-ORIGEM", f"{pilar.nome}: sem lance na planta de referência, fora da grelha", pilar.id)
                 continue
             if p.forma not in ("Retangular", "Circular") and not lance.poligono \
-                    and not (lance.abas and p.forma in ("Em L", "Em U")):          # K.2e1/K.2e3: têm contorno
+                    and not (lance.abas and p.forma in ("Em L", "Em U", "Em T")):          # K.2e1/K.2e3: têm contorno
                 self.erro("K3-SECAO", f"{pilar.nome}: seção {p.forma} ainda sem contorno no gerador (MODELO-ANALITICO "
                           "11)", pilar.id)
                 continue

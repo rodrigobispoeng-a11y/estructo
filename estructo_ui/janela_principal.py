@@ -2169,7 +2169,8 @@ class JanelaPrincipal(QMainWindow):
         if self.barra_opcoes.comando == "modelagem.pilar":
             padrao = el.LancePilar("")
             return {"b": b or padrao.b, "h": h or padrao.h, "angulo": valores.get("angulo") or 0.0,
-                    "insercao": valores.get("insercao") or "Centro", "tem_secao": bool(b and h)}
+                    "insercao": valores.get("insercao") or "Centro", "tem_secao": bool(b and h),
+                    "forma": valores.get("forma") or "Retangular", "trabalho": valores.get("trabalho") or "Compressão"}
         padrao = el.Viga()
         return {"b": b or padrao.b, "h": h or padrao.h, "dfs": valores.get("dfs") or 0.0, "carga": carga,
                 "alinhamento": self._ALINHAMENTO.get(valores.get("referencia"), padrao.alinhamento),
@@ -2387,6 +2388,8 @@ class JanelaPrincipal(QMainWindow):
                     for lance in pilar.lances:
                         lance.b, lance.h = op["b"], op["h"]
                 pilar.angulo, pilar.insercao = op["angulo"], op["insercao"]
+                el.definir_forma(pilar, op["forma"])            # 20/11/2026: L, U, T e circular já no lançamento
+                pilar.trabalho = op["trabalho"]
             criado = self.inserir_pilar(ajustar_pilar, selecionar=False)
         else:
             ligada = None
@@ -7738,6 +7741,8 @@ class JanelaPrincipal(QMainWindow):
                         lance.b, lance.h = b, h
                 pilar.angulo = valores.get("angulo", 0.0) or 0.0
                 pilar.insercao = valores.get("insercao") or pilar.insercao
+                el.definir_forma(pilar, valores.get("forma") or "Retangular")
+                pilar.trabalho = valores.get("trabalho") or pilar.trabalho
             pilar = self.inserir_pilar(ajustar_pilar)
             if pilar and b and h:
                 self._secao_no_catalogo(b, h, prefixo)

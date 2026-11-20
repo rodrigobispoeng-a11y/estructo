@@ -146,6 +146,13 @@ def poligono_abas(forma: str, abas, canto: str = "Canto 1") -> tuple[tuple[Ponto
         espelho_x, espelho_y = canto in ("Canto 2", "Canto 3"), canto in ("Canto 3", "Canto 4")
         pts = [(lx - u if espelho_x else u, ly - v if espelho_y else v) for u, v in pts]
         return _anti_horario(pts), lx, ly
+    if forma == "Em T":
+        # pilar em T (20/11/2026): mesa lx × em em cima (y local máximo), alma de espessura ea centrada, altura total ly
+        (lx, em), (ly, ea) = abas[0], abas[1]
+        xa = (lx - ea) / 2.0
+        pts = [(xa, 0.0), (xa + ea, 0.0), (xa + ea, ly - em), (lx, ly - em), (lx, ly), (0.0, ly), (0.0, ly - em),
+               (xa, ly - em)]
+        return _anti_horario(pts), lx, ly
     (lx, ea), (l1, e1), (l2, e2) = abas[0], abas[1], abas[2]
     pts = [(0.0, 0.0), (lx, 0.0), (lx, l2), (lx - e2, l2), (lx - e2, ea), (e1, ea), (e1, l1), (0.0, l1)]
     return _anti_horario(pts), lx, max(l1, l2)
@@ -157,7 +164,7 @@ def contorno_do_pilar(pilar, lance) -> tuple[Ponto, ...]:
     ângulo e pela inserção."""
     if lance.poligono:
         return tuple((pilar.x + u, pilar.y + v) for u, v in lance.poligono)
-    if getattr(lance, "abas", None) and getattr(pilar, "forma", "") in ("Em L", "Em U"):
+    if getattr(lance, "abas", None) and getattr(pilar, "forma", "") in ("Em L", "Em U", "Em T"):
         locais, bx, hy = poligono_abas(pilar.forma, lance.abas, getattr(pilar, "canto_abas", "Canto 1"))
         fx, fy = _CANTOS[pilar.insercao]
         x0, y0 = -fx * bx - bx / 2, -fy * hy - hy / 2           # canto 1 da caixa em relação ao ponto de inserção

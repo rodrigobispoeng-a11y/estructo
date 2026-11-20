@@ -59,12 +59,16 @@ def _retangulos(forma: str, b: float, h: float, abas, canto: str):
     if forma == "Em U":
         (lx, ea), (l1, e1), (l2, e2) = abas
         return [("L1", 0.0, 0.0, lx, ea, "u"), ("L2", 0.0, ea, e1, l1, "v"), ("L3", lx - e2, ea, lx, l2, "v")]
-    raise ValueError(f"pilar {forma!r} sem lâminas (só retangular, em L e em U)")
+    if forma == "Em T":
+        (lx, em), (ly, ea) = abas                        # mesa em cima, alma centrada (`solidos.poligono_abas`)
+        xa = (lx - ea) / 2.0
+        return [("L1", 0.0, ly - em, lx, ly, "u"), ("L2", xa, 0.0, xa + ea, ly - em, "v")]
+    raise ValueError(f"pilar {forma!r} sem lâminas (só retangular, em L, em U e em T)")
 
 
 def laminas_da_secao(forma: str, b: float, h: float, abas=None, canto: str = "Canto 1") -> list[LaminaPilar]:
     """Lâminas da seção (`forma` como em `modelo.elementos.FORMAS_PILAR`), origem no centroide."""
-    if forma in ("Em L", "Em U") and not abas:
+    if forma in ("Em L", "Em U", "Em T") and not abas:
         from estructo.modelo.elementos import abas_padrao
         abas = abas_padrao(forma, b, h)
     rs = _retangulos(forma, b, h, abas, canto)

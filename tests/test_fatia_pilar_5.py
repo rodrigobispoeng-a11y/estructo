@@ -71,6 +71,16 @@ def test_p5_opcao2_sem_chumbadores_fica_pendencia():
     assert any("D-424" in p for p in arm.pendencias)
 
 
+def test_p45_opcao2_traspasse_sem_a_distancia_entre_barras():
+    # P45 da prancha 011: 40 × 19 embaixo (6 φ12,5), 30 × 19 em cima (4), lance de 335; a que segue sai com
+    # 335 + 40φ = 335 + 50 = 385, sem somar a distância entre as barras emendadas (Eng. Rodrigo, 20/11/2026, D-424)
+    ls = [ar.LanceArmacao("SUB", 0.0, 3.35, 0.40, 0.19, 6, 12.5, 5.0, 0.12, arranjo=(3, 2)),
+          ar.LanceArmacao("TER", 3.35, 6.5, 0.30, 0.19, 4, 12.5, 5.0, 0.15, arranjo=(2, 2))]
+    arm = _armar(ls, 35.0, ar.VARIACAO_SEGUEM)
+    seguem = [p for p in _longs(arm, "SUB") if not p.morre and not p.engarrafa]
+    assert [p.comprimento_cm for p in seguem] == [335 + 50]
+
+
 def test_p5_opcao1_esperas_como_antes():
     arm = _armar(_p5(), 25.0, ar.VARIACAO_ESPERAS)
     assert not [p for p in arm.posicoes if p.tipo == "chumbador"]

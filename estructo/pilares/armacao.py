@@ -574,7 +574,9 @@ def armar_pilar(lances, *, fck: float, cobrimento: float, prolongamento_topo: fl
         pares = pares_na_variacao(a, b, cobrimento)
         if pares:
             variacao[i] = pares
-            dist[i] = max(d for _k, _j, d in pares) * 100.0
+            # traspasse só 40φ, sem somar a distância entre as barras emendadas (P45: 335 + 50 = 385; Eng. Rodrigo,
+            # 20/11/2026, D-424 item 2)
+            dist.pop(i, None)
             reduz.pop(i, None)
         if (variacao_secao == VARIACAO_CHUMBADORES and max(_recuos(a, b)) > RECUO_ENGARRAFAMENTO_ESCRITORIO_CM + 1e-6
                 and b.n_barras > len(pares)):

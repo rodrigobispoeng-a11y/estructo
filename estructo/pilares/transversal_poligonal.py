@@ -1,12 +1,14 @@
-"""Cortante e torção do pilar em L, em U e vazado (U.10b2f; NBR 6118:2023 com a Emenda 1:2026, 17.4, 17.5 e 17.7.2;
-D-303). Geometria como em `secao_avulsa.contorno_poligonal`: caixa b × h, espessuras esp_x (pernas, abas e paredes
-laterais, medidas em x) e esp_y (perna de baixo, alma e paredes de cima e de baixo, medidas em y).
+"""Cortante e torção do pilar em L, em U, em T e vazado (U.10b2f; NBR 6118:2023 com a Emenda 1:2026, 17.4, 17.5 e
+17.7.2; D-303). Geometria como em `secao_avulsa.contorno_poligonal`: caixa b × h, espessuras esp_x (pernas, abas,
+alma da T e paredes laterais, medidas em x) e esp_y (perna de baixo, alma da U, mesa da T e paredes de cima e de
+baixo, medidas em y).
 
 Cortante (17.4, modelo I) por direção, só com as almas paralelas à cortante:
-  Vx (plano x-z, altura b, momento My): bw = esp_y na L e na U (a perna de baixo ou a alma); 2·esp_y na vazada;
-  Vy (plano y-z, altura h, momento Mx): bw = esp_x na L (a perna da esquerda); 2·esp_x na U (as abas) e na vazada
-  (soma das almas mais externas, como diz a 17.5.1.2 para a vazada). No Vc, M0 = N·W/Ac com o menor W/Ac da seção
-  real nas bordas da direção (17.4.2.2), e não o h/6 do retângulo bw × h (que seria contra a segurança na L e na U).
+  Vx (plano x-z, altura b, momento My): bw = esp_y na L, na U e na T (a perna de baixo, a alma ou a mesa); 2·esp_y
+  na vazada;
+  Vy (plano y-z, altura h, momento Mx): bw = esp_x na L e na T (a perna da esquerda ou a alma); 2·esp_x na U (as
+  abas) e na vazada (soma das almas mais externas, como diz a 17.5.1.2 para a vazada). No Vc, M0 = N·W/Ac com o
+  menor W/Ac da seção real nas bordas da direção (17.4.2.2), e não o h/6 do retângulo bw × h (que seria contra a segurança na L e na U).
 Torção (17.5):
   L e U, seção composta de retângulos (17.5.1.4.2): TSd,i = TSd·ai³·bi/Σ(a³·b) (`vigas.torcao.repartir`) e cada
   retângulo pela seção vazada equivalente (17.5.1.4.1). Retângulos: a perna (ou alma) de baixo b × esp_y inteira e as
@@ -37,7 +39,7 @@ from estructo.pilares.transversal import (
     torcao_modelo_i,
 )
 
-FORMAS_POLIGONAIS = ("L", "U", "vazada")
+FORMAS_POLIGONAIS = ("L", "U", "T", "vazada")
 
 
 @dataclass(frozen=True)
@@ -73,6 +75,8 @@ def geometria_transversal(forma: str, b: float, h: float, esp_x: float, esp_y: f
     e2, a2 = (esp_x2 or esp_x, h2 or h) if forma == "U" else (0.0, 0.0)
     if forma == "L":
         geo = GeometriaTransversal(forma, b, h, esp_x, esp_y, esp_y, esp_x, ((b, esp_y), (esp_x, h - esp_y)))
+    elif forma == "T":          # fatia 4 de pilares (20/11/2026): mesa b × esp_y em cima, alma esp_x centrada
+        geo = GeometriaTransversal(forma, b, h, esp_x, esp_y, esp_y, esp_x, ((b, esp_y), (esp_x, h - esp_y)))
     elif forma == "U":
         geo = GeometriaTransversal(forma, b, max(h, a2), esp_x, esp_y, esp_y, esp_x + e2,
                                    ((b, esp_y), (esp_x, h - esp_y), (e2, a2 - esp_y)), esp_x2=e2,
@@ -90,6 +94,9 @@ def _caixas(forma, b, h, esp_x, esp_y, esp_x2=0.0, h2=0.0) -> tuple:
     Vazada: a seção toda."""
     if forma == "L":
         return ((0.0, 0.0, b, esp_y), (0.0, 0.0, esp_x, h))
+    if forma == "T":
+        xa = (b - esp_x) / 2.0
+        return ((0.0, h - esp_y, b, h), (xa, 0.0, xa + esp_x, h))
     if forma == "U":
         e2, a2 = esp_x2 or esp_x, h2 or h
         return ((0.0, 0.0, b, esp_y), (0.0, 0.0, esp_x, h), (b - e2, 0.0, b, a2))

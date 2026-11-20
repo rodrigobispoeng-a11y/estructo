@@ -18,8 +18,8 @@ from dataclasses import dataclass
 
 import numpy as np
 
-FORMAS = ("retangular", "circular", "L", "U", "vazada")
-POLIGONAIS = ("L", "U", "vazada")
+FORMAS = ("retangular", "circular", "L", "U", "T", "vazada")
+POLIGONAIS = ("L", "U", "T", "vazada")
 
 
 @dataclass(frozen=True)
@@ -70,6 +70,8 @@ def contorno_poligonal(d: DadosSecaoAvulsa) -> tuple[list, list]:
     L: perna ao longo de x embaixo (espessura esp_y) e perna ao longo de y à esquerda (espessura esp_x);
     U: alma embaixo (esp_y) e abas à esquerda (esp_x, altura h) e à direita (esp_x2, altura h2; 0 = as da esquerda),
     aberta para cima; a caixa tem a altura da aba maior;
+    T (fatia 4 de pilares, 20/11/2026): mesa em cima ao longo de x (largura b, espessura esp_y) e alma centrada
+    embaixo (espessura esp_x), altura total h;
     vazada: paredes de cima e de baixo com esp_y e dos lados com esp_x."""
     b, h, tx, ty = d.b, d.h, d.esp_x, d.esp_y
     if min(b, h, tx, ty) <= 0.0:
@@ -83,6 +85,12 @@ def contorno_poligonal(d: DadosSecaoAvulsa) -> tuple[list, list]:
         if tx + tx2 >= b or ty >= min(h, h2) or min(tx2, h2) <= 0.0:
             raise ValueError("espessura das abas ou da alma maior que a caixa")
         ext, furos = [(0, 0), (b, 0), (b, h2), (b - tx2, h2), (b - tx2, ty), (tx, ty), (tx, h), (0, h)], []
+    elif d.forma == "T":
+        if tx >= b or ty >= h:
+            raise ValueError("espessura da alma ou da mesa maior que a caixa")
+        xa = (b - tx) / 2.0
+        ext, furos = [(xa, 0), (xa + tx, 0), (xa + tx, h - ty), (b, h - ty), (b, h), (0, h), (0, h - ty),
+                      (xa, h - ty)], []
     else:
         if 2 * tx >= b or 2 * ty >= h:
             raise ValueError("paredes mais grossas que a caixa")
@@ -125,11 +133,20 @@ def montar_secao(d: DadosSecaoAvulsa):
     elif d.forma == "circular":
         barras = _barras_circulares(d, aco)
     elif poli is not None:
-        from estructo.pilares.arranjo_poligonal import ArranjoPoligonal, intermediarias_para, menor_espessura
+        from estructo.pilares.arranjo_poligonal import (
+            ArranjoPoligonal,
+            com_encontros,
+            intermediarias_para,
+            menor_espessura,
+            n_encontros,
+        )
         s_alvo = d.espacamento_mm or min(2.0 * menor_espessura(poli) * 1000.0, 400.0)      # 18.4.2.2
-        inter = intermediarias_para(poli, d.bitola_mm, s_alvo, cobrimento=d.cobrimento, estribo_mm=d.estribo_mm)
-        barras = ArranjoPoligonal(d.bitola_mm, inter, s_alvo).barras(poli, cobrimento=d.cobrimento,
-                                                                    estribo_mm=d.estribo_mm, aco=aco)
+        enc = com_encontros(poli)       # L, U: barra nos encontros dos estribos (Eng. Rodrigo, 20/11/2026)
+        inter = intermediarias_para(poli, d.bitola_mm, s_alvo, cobrimento=d.cobrimento, estribo_mm=d.estribo_mm,
+                                    encontros=enc)
+        n_enc = n_encontros(poli, d.bitola_mm, cobrimento=d.cobrimento, estribo_mm=d.estribo_mm)
+        barras = ArranjoPoligonal(d.bitola_mm, inter, s_alvo, n_enc).barras(poli, cobrimento=d.cobrimento,
+                                                                           estribo_mm=d.estribo_mm, aco=aco)
     else:
         barras = ArranjoRetangular(d.nx, d.ny, d.bitola_mm).barras(d.b, d.h, cobrimento=d.cobrimento,
                                                                     estribo_mm=d.estribo_mm, aco=aco)

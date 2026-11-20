@@ -105,7 +105,7 @@ class _Pilar:
         barras do lance, uma chamada cada (bitola de canto, U.13e3d: a dos cantos primeiro)."""
         if la.forma == "circular":
             return self._secao_circular(la, posicoes[0][0], x0, y0, cobrimento)
-        if la.forma in ("L", "U"):
+        if la.forma in ("L", "U", "T"):
             return self._secao_composta(la, posicoes, x0, y0, cobrimento)
         f, k = self.f, K_SECAO
         b, h = la.b * k, la.h * k
@@ -228,7 +228,7 @@ class _Pilar:
         camada e `faixa_desenhada=False` nos que contam pela faixa do primeiro."""
         f, k = self.f, K_SECAO
         larg, alt = la.b - 2 * cobrimento, la.h - 2 * cobrimento
-        if la.forma in ("L", "U"):
+        if la.forma in ("L", "U", "T"):
             larg, alt = posicao.medidas_cm[0] / 100.0, posicao.medidas_cm[1] / 100.0
         if la.forma == "circular":     # U.13e3c1: polígono de 36 lados no eixo, fechando em cima com os ganchos
             re = (larg - la.estribo_mm / 1000.0) / 2.0
@@ -433,14 +433,14 @@ def documento(nome: str, lances, arm, *, nivel_base: str, cobrimento: float, aco
     armação `arm` (`armacao.armar_pilar`). `arranjos`: [(nx, ny)] de cada lance (barras por face em x e em y, cantos
     incluídos); None = 2 × 2 (só aceita 4 barras)."""
     lances = list(lances)
-    if arranjos is None and all(la.arranjo is not None or la.forma in ("circular", "L", "U") for la in lances):
+    if arranjos is None and all(la.arranjo is not None or la.forma in ("circular", "L", "U", "T") for la in lances):
         arranjos = [la.arranjo or (0, 0) for la in lances]   # circular, L e U: sem arranjo por face
     if arranjos is None:
         if any(la.n_barras != 4 for la in lances):
             raise ValueError("informe o arranjo (nx, ny) dos lances com mais de 4 barras")
         arranjos = [(2, 2)] * len(lances)
     for la, (nx, ny) in zip(lances, arranjos, strict=True):
-        if la.forma in ("circular", "L", "U"):
+        if la.forma in ("circular", "L", "U", "T"):
             continue
         if nx < 2 or ny < 2 or 2 * nx + 2 * (ny - 2) != la.n_barras:
             raise ValueError(f"o arranjo ({nx}, {ny}) não dá as {la.n_barras} barras do lance {la.nivel}")

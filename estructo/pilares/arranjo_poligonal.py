@@ -96,17 +96,81 @@ def menor_espessura(secao) -> float:
     return menor
 
 
+def encontros_do_anel(q: np.ndarray) -> dict[int, list[np.ndarray]]:
+    """Encontros dos estribos (Eng. Rodrigo, 20/11/2026: «uma barra em cada vértice do encontro dos estribos»): na L e
+    na U cada retângulo tem o seu estribo (D-316), e o canto do estribo de uma perna cai na face da outra. No anel
+    deslocado `q` (eixo das barras), cada vértice reentrante prolonga as duas arestas que chegam nele até a face
+    oposta: o ponto onde o prolongamento corta o anel é o canto do estribo. Devolve {aresta: [pontos]} em ordem ao
+    longo da aresta."""
+    m = len(q)
+    out: dict[int, list[np.ndarray]] = {}
+    for i in range(m):
+        a, o, b = q[i - 1], q[i], q[(i + 1) % m]
+        u_in, u_out = (o - a) / math.hypot(*(o - a)), (b - o) / math.hypot(*(b - o))
+        if u_in[0] * u_out[1] - u_in[1] * u_out[0] >= -1e-12:        # convexo (o concreto à esquerda)
+            continue
+        for r in (u_in, -u_out):
+            achado = None
+            for j in range(m):
+                if j in (i - 1 if i else m - 1, i):
+                    continue
+                t = _cruzamento(o, r, q[j], q[(j + 1) % m])
+                if t is not None and (achado is None or t < achado[0]):
+                    achado = (t, j)
+            if achado is not None:
+                out.setdefault(achado[1], []).append(o + achado[0] * r)
+    for j, pts in out.items():
+        a = q[j]
+        pts.sort(key=lambda p: math.hypot(*(p - a)))
+    return out
+
+
+def _nos_da_aresta(a, b, juncoes) -> list:
+    """Os nós da aresta ab: a, os encontros sobre ela (sem repetir os extremos) e b."""
+    nos = [a]
+    for p in juncoes:
+        if math.hypot(*(p - nos[-1])) > 1e-9 and math.hypot(*(p - b)) > 1e-9:
+            nos.append(p)
+    return nos + [b]
+
+
+def _repartir(comprimentos, k: int) -> list[int]:
+    """k intermediárias pelos trechos: cada uma vai ao trecho de maior vão atual (os vãos ficam iguais dentro de cada
+    trecho e o maior vão é o menor possível; a barra fica centrada no trecho de uma só)."""
+    n = [0] * len(comprimentos)
+    for _ in range(k):
+        i = max(range(len(n)), key=lambda t: (comprimentos[t] / (n[t] + 1), -t))
+        n[i] += 1
+    return n
+
+
+def com_encontros(secao) -> bool:
+    """Seção não convexa sem furo (L, U, T...): os estribos por retângulo pedem barra nos encontros."""
+    if list(secao.furos):
+        return False
+    for c in secao.contornos:
+        q = np.asarray(c, dtype=float)
+        for i in range(len(q)):
+            u, v = q[i] - q[i - 1], q[(i + 1) % len(q)] - q[i]
+            if u[0] * v[1] - u[1] * v[0] < -1e-12:
+                return True
+    return False
+
+
 @dataclass(frozen=True)
 class ArranjoPoligonal:
     """Uma bitola; uma barra em cada vértice de cada anel deslocado e `intermediarias[anel][aresta]` barras
-    igualmente espaçadas em cada aresta. `espacamento_mm`: a distância-alvo que gerou o arranjo (só informativa)."""
+    igualmente espaçadas em cada aresta. `espacamento_mm`: a distância-alvo que gerou o arranjo (só informativa).
+    `encontros` (L, U; Eng. Rodrigo, 20/11/2026): quantas barras nos encontros dos estribos (`encontros_do_anel`);
+    com elas, as intermediárias de cada aresta se repartem pelos trechos entre os nós, equidistantes em cada um."""
     bitola_mm: float
     intermediarias: tuple[tuple[int, ...], ...]
     espacamento_mm: float = 0.0
+    encontros: int = 0
 
     @property
     def n_barras(self) -> int:
-        return sum(len(r) + sum(r) for r in self.intermediarias)
+        return sum(len(r) + sum(r) for r in self.intermediarias) + self.encontros
 
     @property
     def bitola_max_mm(self) -> float:
@@ -136,12 +200,19 @@ class ArranjoPoligonal:
             q = deslocar_anel(anel, d)
             if len(inter) != len(q):
                 raise ValueError("arranjo de outra seção (número de arestas diferente)")
+            juncoes = encontros_do_anel(q) if self.encontros else {}
             for i, k in enumerate(inter):
                 a, b = q[i], q[(i + 1) % len(q)]
-                out.append(Barra(float(a[0]), float(a[1]), self.bitola_mm, **kw))
-                for j in range(1, k + 1):
-                    p = a + (b - a) * j / (k + 1)
-                    out.append(Barra(float(p[0]), float(p[1]), self.bitola_mm, **kw))
+                nos = _nos_da_aresta(a, b, juncoes.get(i, []))
+                trechos = list(zip(nos, nos[1:]))
+                ns = _repartir([math.hypot(*(y - x)) for x, y in trechos], k)
+                for t, ((x, y), n) in enumerate(zip(trechos, ns)):
+                    out.append(Barra(float(x[0]), float(x[1]), self.bitola_mm, **kw))    # vértice ou encontro
+                    for j in range(1, n + 1):
+                        p = x + (y - x) * j / (n + 1)
+                        out.append(Barra(float(p[0]), float(p[1]), self.bitola_mm, **kw))
+        if self.encontros and len(out) != self.n_barras:
+            raise ValueError("arranjo de outra seção (número de encontros diferente)")
         return out
 
 
@@ -205,16 +276,34 @@ def catalogo_circular(diametro: float, *, bitolas, cobrimento: float = 0.03, est
 
 
 def intermediarias_para(secao, bitola_mm: float, espacamento_mm: float, *, cobrimento: float,
-                        estribo_mm: float) -> tuple[tuple[int, ...], ...]:
-    """Menor número de intermediárias por aresta com distância entre eixos ≤ `espacamento_mm`."""
+                        estribo_mm: float, encontros: bool = False) -> tuple[tuple[int, ...], ...]:
+    """Menor número de intermediárias por aresta com distância entre eixos ≤ `espacamento_mm`; com `encontros`, por
+    trecho entre os nós (vértices e encontros dos estribos) da aresta."""
     d = cobrimento + mm_para_m(estribo_mm) + mm_para_m(bitola_mm) / 2.0
     s = mm_para_m(espacamento_mm)
     out = []
     for anel in _aneis(secao):
         q = deslocar_anel(anel, d)
-        L = np.hypot(*(np.roll(q, -1, axis=0) - q).T)
-        out.append(tuple(max(0, math.ceil(li / s - 1e-9) - 1) for li in L))
+        juncoes = encontros_do_anel(q) if encontros else {}
+        ks = []
+        for i in range(len(q)):
+            nos = _nos_da_aresta(q[i], q[(i + 1) % len(q)], juncoes.get(i, []))
+            ks.append(sum(max(0, math.ceil(math.hypot(*(y - x)) / s - 1e-9) - 1) for x, y in zip(nos, nos[1:])))
+        out.append(tuple(ks))
     return tuple(out)
+
+
+def n_encontros(secao, bitola_mm: float, *, cobrimento: float, estribo_mm: float) -> int:
+    """Quantas barras nos encontros dos estribos (0 na seção convexa ou vazada)."""
+    if not com_encontros(secao):
+        return 0
+    d = cobrimento + mm_para_m(estribo_mm) + mm_para_m(bitola_mm) / 2.0
+    tot = 0
+    for anel in _aneis(secao):
+        q = deslocar_anel(anel, d)
+        for i, pts in encontros_do_anel(q).items():
+            tot += len(_nos_da_aresta(q[i], q[(i + 1) % len(q)], pts)) - 2
+    return tot
 
 
 def catalogo_poligonal(secao, *, bitolas, cobrimento: float = 0.03, estribo_mm: float = 5.0,
@@ -232,15 +321,23 @@ def catalogo_poligonal(secao, *, bitolas, cobrimento: float = 0.03, estribo_mm: 
         except ValueError:
             continue
         livre = max(20.0, phi, 1.2 * dmax_agregado_mm)
+        enc = com_encontros(secao)          # L, U: barra nos encontros dos estribos (Eng. Rodrigo, 20/11/2026)
+        n_enc = n_encontros(secao, phi, cobrimento=cobrimento, estribo_mm=estribo_mm) if enc else 0
         s = s_max
         while s >= livre + phi - 1e-9:
-            inter = intermediarias_para(secao, phi, s, cobrimento=cobrimento, estribo_mm=estribo_mm)
-            cabe = all(
-                math.hypot(*(q[(i + 1) % len(q)] - q[i])) * 1000.0 / (k + 1) - phi >= livre - 1e-9
-                for q, ks in zip(aneis_q, inter) for i, k in enumerate(ks))
+            inter = intermediarias_para(secao, phi, s, cobrimento=cobrimento, estribo_mm=estribo_mm, encontros=enc)
+            if enc:
+                arr = ArranjoPoligonal(phi, inter, s, n_enc)
+                pts = [(b.x, b.y) for b in arr.barras(secao, cobrimento=cobrimento, estribo_mm=estribo_mm)]
+                cabe = all(math.dist(p, r) * 1000.0 - phi >= livre - 1e-9
+                           for k, p in enumerate(pts) for r in pts[k + 1:])
+            else:
+                cabe = all(
+                    math.hypot(*(q[(i + 1) % len(q)] - q[i])) * 1000.0 / (k + 1) - phi >= livre - 1e-9
+                    for q, ks in zip(aneis_q, inter) for i, k in enumerate(ks))
             if cabe and (phi, inter) not in vistos:
                 vistos.add((phi, inter))
-                out.append(ArranjoPoligonal(phi, inter, s))
+                out.append(ArranjoPoligonal(phi, inter, s, n_enc))
             s -= PASSO_CATALOGO_MM
     return sorted(out, key=lambda a: (round(a.area, 12), a.n_barras, -a.bitola_mm))
 

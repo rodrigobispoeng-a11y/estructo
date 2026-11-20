@@ -245,11 +245,12 @@ class ArmacaoPilar:
 def barras_que_morrem(lances, i: int) -> int:
     """Quantas barras do lance i morrem no topo dele: as que sobram quando o lance de cima tem menos barras (o
     traspasse se faz barra a barra no mesmo alinhamento; regra do Eng. Rodrigo de 19/11/2026: barra sem barra acima no
-    mesmo alinhamento morre). Só no lance de bitola única e seção retangular; 0 no último lance."""
+    mesmo alinhamento morre). Só no lance de bitola única, com a mesma forma (retangular ou circular, fatia 4 de
+    pilares) em cima e embaixo; 0 no último lance."""
     if i + 1 >= len(lances):
         return 0
     la, cima = lances[i], lances[i + 1]
-    if la.forma != "retangular" or cima.forma != "retangular" or getattr(la, "mista", False):
+    if la.forma not in ("retangular", "circular") or cima.forma != la.forma or getattr(la, "mista", False):
         return 0
     return max(0, la.n_barras - cima.n_barras)
 

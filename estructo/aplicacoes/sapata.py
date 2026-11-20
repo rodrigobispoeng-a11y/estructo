@@ -23,7 +23,7 @@ só fora das faixas, estribos e viga alavanca ficam para os itens seguintes do P
 from __future__ import annotations
 
 import math
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 
 from estructo.desenho import barra as br
 from estructo.desenho.ferros import BITOLAS, massa_linear
@@ -497,6 +497,24 @@ def perna_segunda_camada(perna_externa_cm: float, phi_1a_cm: float) -> int:
     return arred(perna_externa_cm - 2 * phi_1a_cm)
 
 
+PHI_PORTA_ESTRIBO_MIN = 8.0       # mm, D-427 (hipótese): porta-estribo no mínimo ø 8 e nunca menor que o estribo
+
+
+def porta_estribos(d: SapataDados) -> Malha | None:
+    """D-427 (recomendação, aguarda o Eng. Rodrigo): sem malha superior de cálculo, os estribos da malha única ganham
+    barras construtivas no topo, uma em cada linha de ramos (os cantos de cima do estribo fechado precisam de barra
+    longitudinal para o gancho a 135° envolver, NBR 6118:2023 9.4.6). Os ramos de cada estribo estão ao longo de x
+    (SapataCalc design.malha_transversal), então as barras são paralelas a y, nas abscissas dos ramos. None sem
+    estribos ou com armadura superior de cálculo."""
+    e = d.estribos
+    if e is None or any(k.startswith("superior") for k in d.malhas):
+        return None
+    xs = sorted({round(v, 4) for x0, _y0, x1, _y1 in e.pares for v in (x0, x1)})
+    if not xs:
+        return None
+    return Malha(phi=max(PHI_PORTA_ESTRIBO_MIN, float(e.phi)), n=len(xs), s=float(e.s), coordenadas=tuple(xs))
+
+
 def detalhar(d: SapataDados, compativel_sapatacalc: bool | None = None) -> ArmacaoSapata:
     """Posições e estribos da sapata. D-382 (recomendações adotadas em 15/11/2026, aguardam o Eng. Rodrigo):
     - a perna que vai até o cobrimento é arredondada para baixo (o SapataCalc arredonda para cima e a ponta come até
@@ -513,6 +531,9 @@ def detalhar(d: SapataDados, compativel_sapatacalc: bool | None = None) -> Armac
     erros = validar(d)
     if erros:
         raise ValueError("; ".join(erros))
+    porta = None if compativel_sapatacalc or d.h0 is not None else porta_estribos(d)
+    if porta is not None:
+        d = replace(d, malhas={**d.malhas, "superior_y": porta})
     B, L, cob = d.B * 100, d.L * 100, d.cobrimento * 100
     trap = d.h0 is not None
     hb = (d.h0 if trap else d.h) * 100
@@ -580,6 +601,10 @@ def detalhar(d: SapataDados, compativel_sapatacalc: bool | None = None) -> Armac
                       reta=(para_baixo if recuo else arred)(vao - 2 * cob - recuo),
                       perna=perna, coordenadas=coords,
                       origem=origem, centro=centro)
+        if porta is not None and chave == "superior_y":
+            pos.origem = "Porta-estribos (construtiva, D-427): uma barra no topo em cada linha de ramos dos estribos"
+            avisos.append(f"{pos.nome}: porta-estribos construtivos no topo, nos cantos de cima dos estribos (D-427, "
+                          "hipótese aguardando o Eng. Rodrigo).")
         posicoes.append(pos)
         if pos.comprimento > BARRA_COMERCIAL + 1e-6:
             avisos.append(f"{pos.nome}: C = {pos.comprimento} cm passa da barra comercial de 12 m; emendas por "

@@ -460,6 +460,14 @@ CATALOGO: tuple[DefinicaoCriterio, ...] = (
                       ("dimensionamento de pilares", "detalhamento de armaduras"), tipo="escolha",
                       opcoes=("Todas morrem; as de cima descem como esperas", "Seguem as que cabem; as demais morrem",
                               "Chumbadores")),
+    # fatia 6 de pilares (Eng. Rodrigo, 20/11/2026, exemplo «2x8 N3 ø 8 C/20 C=231» e «12x8 N4»): no pilar-parede
+    # retangular (14.4.2.4), 2 estribos abertos em U por camada e grampo em toda barra que não é de canto (D-425)
+    DefinicaoCriterio("pilares_estribo_parede",
+                      "Pilares: estribo do pilar-parede (alongado)",
+                      "Pilares: armadura transversal", "Aberto: 2 estribos em U", 0.0, 0.0,
+                      "adimensional", "critério do escritório (exemplo de 20/11/2026; D-425)", _TODOS,
+                      ("dimensionamento de pilares", "detalhamento de armaduras"), tipo="escolha",
+                      opcoes=("Aberto: 2 estribos em U", "Fechado")),
     DefinicaoCriterio("pilares_estribos_traspasse",
                       "Pilares: estribos na região do traspasse",
                       "Pilares: armadura transversal", "Faixa constante no lance", 0.0, 0.0, "adimensional",
@@ -952,6 +960,7 @@ _ELEMENTOS = {
     "pilares_traspasse_escritorio": ("Pilares",),
     "pilares_fim_no_topo": ("Pilares",),
     "pilares_variacao_secao": ("Pilares",),
+    "pilares_estribo_parede": ("Pilares",),
     "pilares_juntar_arranque": ("Pilares",),
     "pilares_juntar_arranque_bitola_min": ("Pilares",),
     "pilares_juntar_arranque_pe_direito_max": ("Pilares",),

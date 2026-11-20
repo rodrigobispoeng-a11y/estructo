@@ -1191,6 +1191,9 @@ def _barra_em_pe(d: _Det, b: _Barra, x: float, y_base: float, y_topo: float, aco
         txt = f"{b.pos.comprimento_cm - b.gancho_cm - b.gancho_topo_cm}"
         w = largura(txt)
         y_txt = (pe + topo) / 2 - w / 2
+        if not b.gancho_cm:
+            # tirante só com a dobra do topo: o reto perto da dobra, longe do pé-direito, que fica no meio do lance
+            y_txt = topo - 0.6 - w
         if b.nivel_cota is not None and y_txt - 0.1 < b.nivel_cota < y_txt + w + 0.1:
             # arranque curto (separado): o texto não cruza a linha do nível; acima dele, se cabe na barra
             y_txt = b.nivel_cota + 0.1 if b.nivel_cota + 0.1 + w <= topo else b.nivel_cota - 0.1 - w

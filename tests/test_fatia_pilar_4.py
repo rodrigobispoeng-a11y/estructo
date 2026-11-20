@@ -163,7 +163,8 @@ def test_pilar_em_l_no_formato_do_escritorio():
     20 − 6 = 14 (um deitado, um em pé); 34 no Térreo (31 + 3 na fundação, D-420) e 31 no Primeiro. As barras do meio
     dos trechos de 40 cm ficam a 20 cm dos nós > 20φt = 10 cm: sem proteção (18.2.4); as duas do meio de cada perna
     estão na mesma abscissa (ou ordenada) e um grampo só atravessa a perna e pega as duas → 2 grampos por camada, um
-    em pé (na perna deitada) e um deitado (na perna em pé), «1x31» nos dois lances; a faixa «N· 2XN· N·», como
+    em pé (na perna deitada) e um deitado (na perna em pé). Um croqui só do grampo com os dois da seção: «2x31» nos
+    dois lances (Rodrigo, 20/11/2026: 2 grampos na seção × 31 ao longo do lance); a faixa «N· 2XN· N·», como
     «N2 8XN3 N4» do P5."""
     arm, (doc,) = _docs_comp(_composta("L"))
     assert doc.aplicacao["formato"] == pdt.FORMATO_TQS
@@ -172,7 +173,7 @@ def test_pilar_em_l_no_formato_do_escritorio():
     est = [p for p in arm.posicoes if p.tipo == "estribo"]
     assert sorted(p.medidas_cm for p in est) == [(14.0, 54.0), (54.0, 14.0)]
     gr = next(p for p in arm.posicoes if p.tipo == "grampo")
-    assert t.count("34") == 2 and t.count("1x31") == 4
+    assert t.count("34") == 2 and t.count("2x31") == 2 and "1x31" not in t
     n = [p.numero for p in est]
     assert f"2XN{gr.numero}" in t and f"N{n[0]}" in t and f"N{n[1]}" in t
     assert not pdt.sobreposicoes(doc)

@@ -872,16 +872,19 @@ def _grupo_secao_composta(E: int, S: int, estilo: Estilo, la, barras_lance, estr
             d.palavras(N_TEXTOS_ARMACAO, l1, (x_cq + CROQUI_RECUO, y_ch))
             d.palavras(N_TEXTOS_ARMACAO, l2, (x_cq + CROQUI_RECUO, y_ch - CHAMADA_CROQUI))
             y_baixo = y_ch - CHAMADA_CROQUI
-    # croquis dos grampos, um por orientação (P5: o N3 em pé à direita e deitado embaixo, «4x21» cada)
+    # croquis dos grampos: um só por posição, com todos os grampos da seção na chamada (Rodrigo, 20/11/2026: na L
+    # são 2 grampos na seção e 31 ao longo do lance → «2x31»); deitado embaixo se houver grampo em perna em pé,
+    # senão em pé à direita
     ferros_grampo = []
     for p_g, _grupos in grampos:
         s_txt = texto_bitola(p_g.espacamento_cm) if getattr(p_g, "espacamento_cm", None) else \
             texto_bitola(la.s_estribo * 100)
         Lg = d.sec(p_g.medidas_cm[0] / 100.0)
-        for o in ("h", "v"):
-            n = sum(1 for _k, oo, _u, m in lista if oo == o and abs(m * 100 - p_g.medidas_cm[0]) < 0.6)
-            if not n:
-                continue
+        da_pos = [oo for _k, oo, _u, m in lista if abs(m * 100 - p_g.medidas_cm[0]) < 0.6]
+        n = len(da_pos)
+        if not n:
+            continue
+        for o in ("v",) if "v" in da_pos else ("h",):
             l1 = [f"{n}x{q_est}", f"N{p_g.numero}", palavras_bitola(p_g.bitola_mm)]
             l2 = [f"C/{s_txt}", f"C={p_g.comprimento_cm}"]
             txt = f"{p_g.medidas_cm[0]:g}"

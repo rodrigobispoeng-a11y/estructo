@@ -40,11 +40,15 @@ from estructo.modelo.elementos import DesenhoPlanta
 N_FORMA, N_PILAR, N_BARRA, N_BARRA_SUP = 253, 254, 239, 211
 N_FERRO, N_COTA, N_TITULO, N_TABELA, N_NOTAS = 220, 221, 222, 219, 1
 N_SECAO, N_BARRA_CORTE, N_CORTE, N_MAGRO = 225, 224, 226, 227
+N_ARRANQUE = 212
 NIVEIS = ((N_FORMA, "Forma"), (N_PILAR, "Pilares"), (N_BARRA, "Barras na planta e no corte"),
           (N_BARRA_SUP, "Barras superiores e arranques (ocultas)"), (N_FERRO, "Ferros"),
           (N_COTA, "Distribuição e cotas"), (N_TITULO, "Título"), (N_TABELA, "Tabela de ferros"), (N_NOTAS, "Notas"),
           (N_SECAO, "Forma no corte"), (N_BARRA_CORTE, "Barras cortadas"), (N_CORTE, "Marcas e títulos de corte"),
-          (N_MAGRO, "Lastro de concreto magro"))
+          (N_MAGRO, "Lastro de concreto magro"),
+          # pedido do Eng. Rodrigo (20/11/2026): arranques tracejados como na prancha 006 do escritório (traço de
+          # 7 mm e vão de 3 mm no papel, o ESTILO_TQS_0001; camada FERROLONG pela palavra «arranque»)
+          (N_ARRANQUE, "Arranques dos pilares (tracejada longa TQS)"))
 COR_PILAR = "#808080"           # cinza do pilar em planta (ACI 8 no DXF do SapataCalc)
 PASSO_MAGRO_MM = 1.2             # linhas do magro a cada 1,2 mm de papel (6 cm em 1:50 no DXF do SapataCalc)
 MAGRO_PADRAO = 0.05               # m, lastro sob a sapata, só no desenho (SapataCalc)
@@ -212,8 +216,9 @@ def _planta(f: _Folha, arm: sp.ArmacaoSapata) -> dict:
         for a, b in (((-bx, -ly), (x0, y0)), ((bx, -ly), (x1, y0)), ((bx, ly), (x1, y1)), ((-bx, ly), (x0, y1))):
             f.prim(N_FORMA, "Linha", [a, b])
     for nome, contorno in d.pilares:
-        f.prim(N_PILAR, "Polilinha", contorno, fechada=True)
+        # a hachura antes do contorno: fica por baixo da linha (pedido do Eng. Rodrigo, 20/11/2026)
         hachura_pilar(f, [tuple(p) for p in contorno])
+        f.prim(N_PILAR, "Polilinha", contorno, fechada=True)
         if len(d.pilares) > 1:
             xs, ys = zip(*contorno)
             f.texto(N_PILAR, nome, ((min(xs) + max(xs)) / 2, min(ys) - 1.0 * t))
@@ -284,7 +289,10 @@ def _croqui(f: _Folha, pos: sp.Posicao, aco: str, faixa: list, origem: tuple, gi
         faixa=faixa, tipo="generico")))
     R, P = pos.reta / 100, pos.perna / 100
     f.texto(N_COTA, str(pos.reta), g(R / 2, s * 1.2 * t), angulo=ang)
-    for u in (-0.9 * t, R + 0.9 * t):
+    # pedido do Eng. Rodrigo (20/11/2026): o texto da perna não encosta na linha do ferro (afastamento = meia largura
+    # do texto em Romans + 0,6 da altura)
+    afasta = len(str(pos.perna)) * LARGURA_LETRA * TEXTO_MM * f.mm / 2 + 0.6 * t
+    for u in (-afasta, R + afasta):
         f.texto(N_COTA, str(pos.perna), g(u, s * P / 2), angulo=ang)
 
 
@@ -438,8 +446,9 @@ def _corte(f: _Folha, arm: sp.ArmacaoSapata, eixo: str, magro: float) -> list:
     # D-382 (regras adotadas): com estribos, as malhas ficam por dentro deles (um ø do estribo acima de c)
     novo = not getattr(arm, "compativel_sapatacalc", True)
     ce = c + (d.estribos.phi / 1000 if (novo and d.estribos is not None) else 0.0)
-    nivel_z = {("inferior", "x"): ce, ("inferior", "y"): ce + phi.get("inferior_x", 0.0),
-               ("superior", "x"): h - ce, ("superior", "y"): h - ce - phi.get("superior_x", 0.0)}
+    ext, inter = sp.primeira_e_segunda(d)          # D-423: a camada de maior momento por baixo
+    nivel_z = {("inferior", ext): ce, ("inferior", inter): ce + phi.get(f"inferior_{ext}", 0.0),
+               ("superior", ext): h - ce, ("superior", inter): h - ce - phi.get(f"superior_{ext}", 0.0)}
     z_malha = ce + phi.get("inferior_x", 0.0) + phi.get("inferior_y", 0.0) + max(
         [p.phi / 1000 for p in arm.posicoes if p.pilar is not None] or [0.0])
 
@@ -456,7 +465,7 @@ def _corte(f: _Folha, arm: sp.ArmacaoSapata, eixo: str, magro: float) -> list:
         zb = z_malha + 0.01
         gancho = min(0.4 * m, 0.30)
         for ub, sg in ((u0 + o, -1.0), (u1 - o, 1.0)):
-            f.prim(N_BARRA_SUP, "Polilinha", [(ub, topo - 0.9 * t), (ub, zb), (ub + sg * gancho, zb)])
+            f.prim(N_ARRANQUE, "Polilinha", [(ub, topo - 0.9 * t), (ub, zb), (ub + sg * gancho, zb)])
         if k == len(trechos) - 1:
             zt, xt = topo - 1.6 * t, u1 + 1.2 * t
             texto = "PREVER ARRANQUES"

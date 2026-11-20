@@ -54,6 +54,13 @@ class Materiais:
     gamma_s: float
     phi: float          # mm
     alpha_e: float
+    # Estructo, D-423 (Eng. Rodrigo, 20/11/2026): eixo das barras da camada externa (0: x, o padrão do SapataCalc; 1:
+    # y). O detalhe põe por baixo a direção de maior momento por metro, como as pranchas do escritório
+    externa: int = 0
+
+    def ofs(self, eixo):
+        """m, do cobrimento ao eixo da barra paralela a `eixo`: Ø/2 na camada externa, 1,5·Ø na interna (E8)."""
+        return self.phi/1000*(.5 if eixo == self.externa else 1.5)
 
     @property
     def fcd(self):      # kPa
@@ -65,7 +72,8 @@ class Materiais:
 
     @classmethod
     def de(cls, m):
-        return cls(m['fck'], m['fyk'], m['gamma_c'], m['gamma_s'], m['bar_diameter'], m['alpha_e'])
+        return cls(m['fck'], m['fyk'], m['gamma_c'], m['gamma_s'], m['bar_diameter'], m['alpha_e'],
+                   1 if m.get('outer_layer', 'x') == 'y' else 0)
 
 
 @dataclass(frozen=True)
@@ -192,11 +200,11 @@ def altura_util(h, cover, phi_mm):
     return h-cover-phi_mm/1000
 
 
-def altura_util_camada(h, cover, phi_mm, eixo):
+def altura_util_camada(h, cover, phi_mm, eixo, externa=0):
     """d da camada das barras paralelas ao eixo (0: x; 1: y). Ordem do detalhamento: barras em x
     na camada externa (d_x = h − c − Ø/2) e barras em y sobre elas (d_y = d_x − Ø); na malha
     superior, a mesma ordem a partir do topo."""
-    return h-cover-phi_mm/1000*(.5 if eixo == 0 else 1.5)
+    return h-cover-phi_mm/1000*(.5 if eixo == externa else 1.5)
 
 
 # ---------------------------------------------------------------- campos de pressão

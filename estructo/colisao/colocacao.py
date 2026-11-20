@@ -64,8 +64,10 @@ def _camada(pos, d, est: float = 0.0) -> tuple[float, float]:
     """(z do eixo da barra, sinal da perna) da posição da sapata, m. `est`: ø do estribo que envolve as malhas
     (D-382, recomendação adotada), m; as camadas ficam por dentro dele."""
     c, phi = d.cobrimento + est, pos.phi / 1000.0
-    phi_x = {f: (d.malhas[f"{f}_x"].phi / 1000.0 if f"{f}_x" in d.malhas else 0.0) for f in ("inferior", "superior")}
-    primeira = pos.chave in ("inferior_x", "superior_x")
+    ext = getattr(d, "camada_externa", "x") or "x"          # D-423: a camada de maior momento por baixo
+    phi_x = {f: (d.malhas[f"{f}_{ext}"].phi / 1000.0 if f"{f}_{ext}" in d.malhas else 0.0)
+             for f in ("inferior", "superior")}
+    primeira = pos.chave in (f"inferior_{ext}", f"superior_{ext}")
     desce = 0.0 if primeira else phi_x[pos.face]
     if pos.face == "inferior":
         return c + desce + phi / 2.0, 1.0

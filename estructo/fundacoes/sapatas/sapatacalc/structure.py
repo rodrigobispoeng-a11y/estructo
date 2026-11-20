@@ -298,7 +298,7 @@ def dimensionar(project, case_id, campo, modelo, resumo=None):
                             + '. Esforços transportados ao centroide; punção pelo contorno real.',
                             rules.FONTES['pilar_equivalente']))
     rigida = None
-    dl = (dz.altura_util_camada(h, cover, mat.phi, 0), dz.altura_util_camada(h, cover, mat.phi, 1))
+    dl = (dz.altura_util_camada(h, cover, mat.phi, 0, mat.externa), dz.altura_util_camada(h, cover, mat.phi, 1, mat.externa))
     det['d_camadas'] = dict(x=dl[0], y=dl[1])
     if isolada:
         p = pilares[0]
@@ -338,7 +338,7 @@ def dimensionar(project, case_id, campo, modelo, resumo=None):
                 if face == 'superior' and float(m[fora].max()) <= M_TOL:
                     sup_txt.append(f"em {'xy'[eixo]}: Wood–Armer superior ≤ {M_TOL:g} kN·m/m fora dos pilares (sem tração no topo)")
                     continue
-                ofs = mat.phi/1000*(.5 if eixo == 0 else 1.5)      # d da camada (E8)
+                ofs = mat.ofs(eixo)      # d da camada (E8)
                 if inclinada and face == 'superior':
                     # topo plano só na plataforma: momento de cada corte integrado na largura toda e
                     # dimensionado na seção real, com as barras no topo da plataforma
@@ -414,7 +414,7 @@ def dimensionar(project, case_id, campo, modelo, resumo=None):
                 extra = ''
             det['secoes'].append(dict(eixo='xy'[eixo], s=s, M=M, c=cbal, d=d_ef, ref='S1 (CEB-70)'))
             _registrar(det, arm, 'inferior', eixo, a, larg[eixo], h0, cover, mat, B, L,
-                       f'S1 em {"xy"[eixo]} = {s:.3f} m; M = {M:.2f} kN·m; d = {d_ef:.4f} m (camada {"externa" if eixo == 0 else "interna"})'+extra,
+                       f'S1 em {"xy"[eixo]} = {s:.3f} m; M = {M:.2f} kN·m; d = {d_ef:.4f} m (camada {"externa" if eixo == mat.externa else "interna"})'+extra,
                        phi=phi_de('inferior', eixo), fixo=fixo_de('inferior', eixo))
         # CEB-70: menor armadura ≥ 1/5 da maior
         a0, a1 = arm[('inferior', 0)], arm[('inferior', 1)]
@@ -580,8 +580,9 @@ def dimensionar(project, case_id, campo, modelo, resumo=None):
     det['armaduras'] = {f'{face}_{"xy"[eixo]}': _publico(a) for (face, eixo), a in arm.items()}
     fonte_flex = rules.FONTES['flexao']+'; '+rules.FONTES['rho_min']+'; '+(
         rules.FONTES['wood_armer'] if modelo == 'placa' else rules.FONTES['ceb70'] if isolada else rules.FONTES['faixa'])
-    nota_d = (f" d por camada (E8): barras em x na camada externa, d_x = {dl[0]:.4f} m; barras em y sobre elas, "
-              f"d_y = d_x − Ø = {dl[1]:.4f} m (punção com o d médio {d:.4f} m).")
+    ex, ix = 'xy'[mat.externa], 'yx'[mat.externa]
+    nota_d = (f" d por camada (E8): barras em {ex} na camada externa, d_{ex} = {dl[mat.externa]:.4f} m; barras em {ix} "
+              f"sobre elas, d_{ix} = d_{ex} − Ø = {dl[1-mat.externa]:.4f} m (punção com o d médio {d:.4f} m).")
     rho_txt = (' ρmín: Tabela 17.3.' if rules.tabela_17_3_aplicavel(mat.fyk, mat.gamma_c, mat.gamma_s) else
                f' ρmín = {rules.rho_min_material(mat.fck, mat.fyk, mat.gamma_c, mat.gamma_s)*100:.3f} % pelo Md,mín = '
                '0,8·W0·fctk,sup (17.3.5.2.1): fyk, γc ou γs fora do domínio da Tabela 17.3.')
@@ -630,7 +631,7 @@ def dimensionar(project, case_id, campo, modelo, resumo=None):
                     face = 'inferior' if M >= 0 else 'superior'
                     a = arm.get((face, eixo))
                     if trap:
-                        ds = forma.altura_util_secao(eixo, s, cover, mat.phi)+mat.phi/1000*(.5 if eixo == 0 else -.5)
+                        ds = forma.altura_util_secao(eixo, s, cover, mat.phi)+mat.phi/1000*(.5 if eixo == mat.externa else -.5)
                     else:
                         ds = dl[eixo]
                     rho1 = a['As']/(bw*ds) if a else 0.
@@ -1042,7 +1043,7 @@ def _estribos_cortante(campo, cargas, pilares, p, eixo, lado, VSd, bw, ds, rho1,
             break
         V, _ = dz.esforcos_corte(campo, cargas, eixo, x, lado, B, L)
         if trap:
-            dx_ = forma.altura_util_secao(eixo, x, cover, mat.phi)+mat.phi/1000*(.5 if eixo == 0 else -.5)
+            dx_ = forma.altura_util_secao(eixo, x, cover, mat.phi)+mat.phi/1000*(.5 if eixo == mat.externa else -.5)
         else:
             dx_ = ds
         if abs(V) > dz.cortante_laje(abs(V), bw, dx_, rho1, mat):
@@ -1124,7 +1125,7 @@ def _corte_trapezoidal(forma, longo, face, Ms, cover, mat, d_pleno, plat_t):
     armadura; simples = pior corte fora da plataforma (dict) ou None."""
     sinal = 1 if face == 'inferior' else -1
     b_t = (forma.L, forma.B)[longo]
-    ofs = mat.phi/1000*(.5 if longo == 0 else 1.5)
+    ofs = mat.ofs(longo)
     melhor, simples = None, None
     lim = .85*rules.fctd(mat.fck, rules.GAMMA_C_SIMPLES*mat.gamma_c)*1000      # kPa
     for M, s in Ms:
@@ -1429,7 +1430,7 @@ def _ancoragens(det, project, pilares, arm, d, B, L, h, cover, mat, isolada, h0=
         faces = [((p.caixa[0], p.caixa[1]) if eixo == 0 else (p.caixa[2], p.caixa[3])) for p in pilares]
         c = min(min(f0+lim for f0, _ in faces), min(lim-f1 for _, f1 in faces))
         phi_a = a.get('phi') or mat.phi
-        ofs = mat.phi/1000*(.5 if eixo == 0 else 1.5)
+        ofs = mat.ofs(eixo)
         z = cover+ofs if face == 'inferior' else h-cover-ofs
         r = dt.ancoragem_flexao(c, h, cover, phi_a, mat, a['req']/a['As'], z, h if h0 is None else h0)
         r.update(face=face, eixo='xy'[eixo])

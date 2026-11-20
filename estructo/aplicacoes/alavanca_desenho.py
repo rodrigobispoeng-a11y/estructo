@@ -47,9 +47,9 @@ MAGRO_MAX = sd.MAGRO_MAX
 
 def _ret(f, nivel, x0, y0, x1, y1, hachura=False):
     pts = [(x0, y0), (x1, y0), (x1, y1), (x0, y1)]
-    f.prim(nivel, "Polilinha", pts, fechada=True)
-    if hachura:
+    if hachura:                          # por baixo do contorno (pedido de 20/11/2026)
         sd.hachura_pilar(f, pts)
+    f.prim(nivel, "Polilinha", pts, fechada=True)
 
 
 def _cota(f, p1, p2, lado, afastamento, texto):

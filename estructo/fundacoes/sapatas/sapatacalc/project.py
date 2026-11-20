@@ -407,6 +407,8 @@ def validate_materials(m):
                 raise ValueError(f'materials.arranjos: malha desconhecida «{k}».')
             if v is not None and (isinstance(v, bool) or v not in BITOLAS):
                 raise ValueError(f'materials.arranjos.{k}: Ø comercial em mm ({", ".join(f"{b:g}" for b in BITOLAS)}).')
+    if m.get('outer_layer', 'x') not in ('x', 'y'):        # Estructo, D-423: barras da camada externa
+        raise ValueError("materials.outer_layer: 'x' ou 'y'.")
     if not isinstance(m.get('transverse_reinforcement', False), bool):
         raise ValueError('transverse_reinforcement: verdadeiro ou falso.')
     if m.get('transverse_reinforcement'):

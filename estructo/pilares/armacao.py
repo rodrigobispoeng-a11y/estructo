@@ -246,6 +246,7 @@ class TiranteArmacao:
     embutimento_pe: float | None
     gancho_pe_cm: int
     gancho_topo_cm: int
+    alfa_0t: float = ALFA_0T     # critério `pilares_tirante_alfa_0t` (D-426): o traspasse «majorado»
 
 
 @dataclass(frozen=True)
@@ -721,8 +722,11 @@ def armar_pilar(lances, *, fck: float, cobrimento: float, prolongamento_topo: fl
             if traspasse_escritorio and fck >= FCK_TRASPASSE_ESCRITORIO - 1e-9:
                 trasp[phi, tracionadas] = traspasse_do_escritorio_cm(phi, n_phi)          # D-422
             else:
-                f = traspasse_tracao_cm if tracionadas else traspasse_compressao_cm
-                trasp[phi, tracionadas] = f(fck, phi, aco, n_phi=n_phi)
+                if tracionadas and tirante is not None:          # fatia 7: α0t do critério (D-426)
+                    trasp[phi, tracionadas] = traspasse_tracao_cm(fck, phi, aco, n_phi=n_phi, alfa_0t=tirante.alfa_0t)
+                else:
+                    f = traspasse_tracao_cm if tracionadas else traspasse_compressao_cm
+                    trasp[phi, tracionadas] = f(fck, phi, aco, n_phi=n_phi)
         return trasp[phi, tracionadas]
 
     # emenda no pé de cada lance de cima: entre a barra do lance de baixo e a do lance; bitola = a maior das duas e

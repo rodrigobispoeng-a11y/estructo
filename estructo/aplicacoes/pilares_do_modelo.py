@@ -166,7 +166,8 @@ def arranque_junto(lances, arranque: dict | None) -> bool:
               "bitola_min_mm": float(cr.POR_CHAVE["pilares_juntar_arranque_bitola_min"].padrao),
               "pe_direito_max": float(cr.POR_CHAVE["pilares_juntar_arranque_pe_direito_max"].padrao)}
     a = {**padrao, **{k: v for k, v in (arranque or {}).items() if k not in ("traspasse_escritorio", "fim_no_topo",
-                                                                          "variacao_secao", "estribo_parede", "grampos")}}
+                                                                          "variacao_secao", "estribo_parede", "grampos",
+                                                                          "tirante_gama_f", "tirante_alfa_0t")}}
     la = lances[0]
     return juntar_arranque(a.pop("criterio"), la.bitola_max_mm, la.altura, **a)
 
@@ -229,7 +230,7 @@ def _centro_do_pilar(edificio, pilar):
     return (float(pilar.x), float(pilar.y))
 
 
-def tirante_do_pilar(edificio, pilar, lances, fck: float, esforcos=None):
+def tirante_do_pilar(edificio, pilar, lances, fck: float, esforcos=None, alfa_0t: float | None = None):
     """Fatia 7 (`pilares.tirante`, D-426): `TiranteArmacao` do pilar tracionado, None se não é tirante, e as pendências
     da ancoragem. Viga sustentada: a da planta da base do primeiro lance com a faixa sobre o centro do pilar; o
     embutimento vai do nível até o fundo dela menos o cobrimento dela (com o desnível do topo, `dfs`). Viga de cima: a
@@ -257,15 +258,17 @@ def tirante_do_pilar(edificio, pilar, lances, fck: float, esforcos=None):
         pend.append(f"tirante: a viga de cima ({acima[0].nome}) tem desnível no topo; as barras param no nível menos "
                     "o cobrimento (conferir a dobra; D-426)")
     return TiranteArmacao(emb, tr.ancoragem_cm(fck, phi_pe, boa_aderencia=True),
-                          tr.ancoragem_cm(fck, phi_topo, boa_aderencia=False)), pend
+                          tr.ancoragem_cm(fck, phi_topo, boa_aderencia=False),
+                          tirante_alfa_0t(None) if alfa_0t is None else alfa_0t), pend
 
 
-def fissuracao_do_tirante(pilar, lances, cobrimento: float, esforcos) -> list[str]:
+def fissuracao_do_tirante(pilar, lances, cobrimento: float, esforcos, gama_f: float | None = None) -> list[str]:
     """Pendências da fissuração do tirante (17.3.3.3, Tabela 17.2, e 15φ; `pilares.tirante`), lance a lance."""
     from estructo.pilares import tirante as tr
     pend = []
     for la in lances:
-        nk = tr.tracao_de_servico(esforcos or (), pilar.id, la.cota_base, la.cota_topo)
+        nk = tr.tracao_de_servico(esforcos or (), pilar.id, la.cota_base, la.cota_topo,
+                                  tirante_gama_f(None) if gama_f is None else gama_f)
         if nk is None:
             continue
         if la.arranjo is None:
@@ -276,13 +279,25 @@ def fissuracao_do_tirante(pilar, lances, cobrimento: float, esforcos) -> list[st
     return pend
 
 
+def tirante_gama_f(arranque: dict | None) -> float:
+    """D-426: critério `pilares_tirante_gama_f` (vem com as `opcoes_de_arranque`); o padrão dele sem elas."""
+    from estructo import criterios as cr
+    return float((arranque or {}).get("tirante_gama_f", cr.POR_CHAVE["pilares_tirante_gama_f"].padrao))
+
+
+def tirante_alfa_0t(arranque: dict | None) -> float:
+    """D-426: critério `pilares_tirante_alfa_0t` (vem com as `opcoes_de_arranque`); o padrão dele sem elas."""
+    from estructo import criterios as cr
+    return float((arranque or {}).get("tirante_alfa_0t", cr.POR_CHAVE["pilares_tirante_alfa_0t"].padrao))
+
+
 def armar(edificio, pilar, estribos_traspasse: str = TRASPASSE_CONSTANTE, arranque: dict | None = None):
     """(lances, arranjos, nível da base, cobrimento, armação) da PARTIDA do pilar (cabeçalho). `estribos_traspasse`:
     critério `pilares_estribos_traspasse` (padrão: faixa constante no lance, D-356); `arranque`: ver `arranque_junto`."""
     lances, arranjos, nivel_base, cob = lances_do_pilar(edificio, pilar)
     fck = _fck(edificio, pilar)
     emb = embutimento_de_partida(edificio, pilar)
-    tir, pend = tirante_do_pilar(edificio, pilar, lances, fck)                  # fatia 7
+    tir, pend = tirante_do_pilar(edificio, pilar, lances, fck, alfa_0t=tirante_alfa_0t(arranque))   # fatia 7
     arm = armar_pilar(lances, fck=fck, cobrimento=cob, prolongamento_topo=prolongamento_de_partida(
         fck, lances[-1].bitola_mm), embutimento_arranque=emb, estribos_traspasse=estribos_traspasse,
         arranque_junto=arranque_junto(lances, arranque), estribos_fundacao=True,        # D-420
@@ -307,7 +322,7 @@ def armar_dimensionado(edificio, pilar, resultados: dict, esforcos, estribos_tra
     lances, cob = am.lances_de_armacao(edificio, pilar, resultados, esforcos)
     arranjos = am.arranjos_do_modelo(edificio, pilar, resultados, esforcos)
     fck = _fck(edificio, pilar)
-    tir, pend = tirante_do_pilar(edificio, pilar, lances, fck, esforcos)       # fatia 7
+    tir, pend = tirante_do_pilar(edificio, pilar, lances, fck, esforcos, tirante_alfa_0t(arranque))  # fatia 7
     arm = am.armar_pilar_do_modelo(edificio, pilar, resultados, esforcos,
                                    prolongamento_topo=prolongamento_de_partida(fck, lances[-1].bitola_mm),
                                    embutimento_arranque=embutimento_de_partida(edificio, pilar),
@@ -321,7 +336,7 @@ def armar_dimensionado(edificio, pilar, resultados: dict, esforcos, estribos_tra
                                    grampos=grampos(arranque),                     # D-425
                                    tirante=tir)                                   # fatia 7
     if tir is not None:
-        pend += fissuracao_do_tirante(pilar, lances, cob, esforcos)
+        pend += fissuracao_do_tirante(pilar, lances, cob, esforcos, tirante_gama_f(arranque))
         arm = replace(arm, pendencias=arm.pendencias + tuple(pend))
     base = _instancia_na_cota(edificio, lances[0].cota_base)
     return lances, arranjos, base.nome if base is not None else "", cob, arm
@@ -395,7 +410,9 @@ def opcoes_de_arranque(projeto, edificio) -> dict:
             "fim_no_topo": bool(v("pilares_fim_no_topo")),                            # D-309
             "variacao_secao": str(v("pilares_variacao_secao")),            # fatia 5
             "estribo_parede": str(v("pilares_estribo_parede")),            # fatia 6
-            "grampos": str(v("pilares_grampos"))}                          # D-425
+            "grampos": str(v("pilares_grampos")),                          # D-425
+            "tirante_gama_f": float(v("pilares_tirante_gama_f")),           # D-426
+            "tirante_alfa_0t": float(v("pilares_tirante_alfa_0t"))}         # D-426
 
 
 def _altura_util_cm() -> float:

@@ -213,3 +213,45 @@ def test_tirante_pelos_esforcos_e_fissuracao_por_lance():
     forte = [EsforcoPilar(p3.id, "L", "topo", 6.0, "ELU1", N=-180.0)]       # σs = 409 MPa: fora da tabela
     (txt,) = pm.fissuracao_do_tirante(p3, lances, 0.03, forte)
     assert "fora da Tabela 17.2" in txt
+
+
+def test_criterios_do_tirante():
+    """D-426 (Eng. Rodrigo, 20/11/2026: «pode manter, mas deixe como critério de pilar»): γf da tração de serviço sem
+    a combinação frequente (padrão 1,4) e o α0t do traspasse do tirante (padrão 2,0, Tabela 9.4)."""
+    from estructo import criterios as cr
+    from estructo.pilares.contrato import EsforcoPilar
+    g, a = cr.POR_CHAVE["pilares_tirante_gama_f"], cr.POR_CHAVE["pilares_tirante_alfa_0t"]
+    assert (g.padrao, a.padrao) == (1.4, 2.0) and "Pilares" in g.elementos and "Pilares" in a.elementos
+    assert not a.valido(1.5)                                   # abaixo da Tabela 9.4 não vale
+    # α0t = 2,5: ℓ0t = 2,5·533,7 = 1334 mm → 135 cm
+    ls = [_lance("Térreo", 0.0, 3.0), _lance("Cobertura", 3.0, 6.0)]
+    t = ar.TiranteArmacao(0.60 - COB, 55, 80, alfa_0t=2.5)
+    arm = ar.armar_pilar(ls, fck=FCK, cobrimento=COB, prolongamento_topo=0.0, tirante=t)
+    assert arm.emendas[0].comprimento_cm == _cinco(2.5 * LB_BOA) == 135
+    # γf = 1,0: Nk = Nd
+    elu = [EsforcoPilar("P3", "L", "topo", 6.0, "ELU1", N=-154.0)]
+    assert tr.tracao_de_servico(elu, "P3", 3.0, 6.0, gama_f=1.0) == (154.0, "ELU / 1")
+
+
+def test_criterios_do_tirante_chegam_a_armacao_do_modelo():
+    from estructo.aplicacoes import pilares_do_modelo as pm
+    ed, p3 = _caso()
+    lances = pm.lances_do_pilar(ed, p3)[0]
+    tir, _ = pm.tirante_do_pilar(ed, p3, lances, 30.0, alfa_0t=pm.tirante_alfa_0t({"tirante_alfa_0t": 3.0}))
+    assert tir.alfa_0t == 3.0 and pm.tirante_alfa_0t(None) == 2.0 and pm.tirante_gama_f(None) == 1.4
+
+
+def test_barra_espelhada_tracejada():
+    """Pedido do Eng. Rodrigo (20/11/2026): uma segunda barra com as dobras para o outro lado, preta e tracejada
+    (nível da indicação tracejada), à direita da barra, sem chamada."""
+    ls = [_lance()]
+    arm = ar.armar_pilar(ls, fck=FCK, cobrimento=COB, prolongamento_topo=0.0, tirante=_tirante())
+    (doc,) = pdt.documentos("P3", ls, arm, nivel_base="Térreo", cobrimento=COB, embutimento_arranque=0.60 - COB)
+    ferro = next(o.ferro for o in doc.objetos if o.ferro is not None and o.ferro.comprimento_cm == 490)
+    xb = ferro.pontos[1][0]
+    esp = [o.primitiva for o in doc.objetos if o.nivel == pdt.N_SECAO_ACIMA and o.primitiva is not None
+           and o.primitiva.tipo == "Polilinha" and len(o.primitiva.pontos) == 4]
+    assert len(esp) == 1
+    (a, b, c, d_) = esp[0].pontos
+    assert b[0] == c[0] > xb                       # à direita da barra
+    assert a[0] < b[0] and d_[0] < c[0]            # as duas pernas para a esquerda (o outro lado)

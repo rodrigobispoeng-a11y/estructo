@@ -130,14 +130,15 @@ def fissuracao_tirante(n_k: float, n_barras: int, bitola_mm: float, espacamento_
                              N_PHI_ESPACAMENTO * bitola_mm / 10.0)
 
 
-def tracao_de_servico(esforcos, pilar_id: str, cota_base: float, cota_topo: float) -> tuple[float, str] | None:
+def tracao_de_servico(esforcos, pilar_id: str, cota_base: float, cota_topo: float,
+                      gama_f: float = GAMA_F) -> tuple[float, str] | None:
     """(Nk em kN, origem) do lance entre as cotas (m): a maior tração das combinações ELS-FREQ; sem elas, a maior
-    tração de ELU / 1,4 (cabeçalho). None sem tração."""
+    tração de ELU / γf (cabeçalho; critério `pilares_tirante_gama_f`, padrão 1,4). None sem tração."""
     do_lance = [e for e in esforcos if e.pilar == pilar_id and cota_base - 1e-6 <= e.cota <= cota_topo + 1e-6]
     freq = [-e.N for e in do_lance if e.estado_limite == "ELS-FREQ" and e.N < 0.0]
     if freq:
         return max(freq), "ELS-FREQ"
     elu = [-e.N for e in do_lance if e.estado_limite == "ELU" and e.N < 0.0]
     if elu:
-        return max(elu) / GAMA_F, "ELU / 1,4"
+        return max(elu) / gama_f, f"ELU / {gama_f:g}".replace(".", ",")
     return None

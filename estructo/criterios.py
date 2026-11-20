@@ -449,6 +449,17 @@ CATALOGO: tuple[DefinicaoCriterio, ...] = (
                       "Pilares: armadura longitudinal", True, 0.0, 0.0, "adimensional",
                       "critério do escritório (D-309); 7.4.7", _TODOS,
                       ("dimensionamento de pilares", "detalhamento de armaduras"), tipo="sim/não"),
+    # fatia 5 de pilares (20/11/2026), seção que muda entre lances (redução, rotação, deslocamento), três opções do
+    # Eng. Rodrigo: (1) todas morrem e as de cima descem como esperas (D-312); (2) as de baixo dentro do estribo de
+    # cima seguem e emendam, as outras morrem, engarrafamento até 5 cm (P45, prancha 011; padrão); (3) chumbadores se
+    # a redução passa de 5 cm. Com rotação da seção, todas morrem e entram chumbadores em qualquer opção (PE44).
+    DefinicaoCriterio("pilares_variacao_secao",
+                      "Pilares: seção que muda entre lances (redução, rotação, deslocamento)",
+                      "Pilares: armadura longitudinal", "Seguem as que cabem; as demais morrem", 0.0, 0.0,
+                      "adimensional", "critério do escritório (P45 da prancha 011, PE44; D-312, D-424)", _TODOS,
+                      ("dimensionamento de pilares", "detalhamento de armaduras"), tipo="escolha",
+                      opcoes=("Todas morrem; as de cima descem como esperas", "Seguem as que cabem; as demais morrem",
+                              "Chumbadores")),
     DefinicaoCriterio("pilares_estribos_traspasse",
                       "Pilares: estribos na região do traspasse",
                       "Pilares: armadura transversal", "Faixa constante no lance", 0.0, 0.0, "adimensional",
@@ -940,6 +951,7 @@ _ELEMENTOS = {
     "pilares_estribos_traspasse": ("Pilares",),
     "pilares_traspasse_escritorio": ("Pilares",),
     "pilares_fim_no_topo": ("Pilares",),
+    "pilares_variacao_secao": ("Pilares",),
     "pilares_juntar_arranque": ("Pilares",),
     "pilares_juntar_arranque_bitola_min": ("Pilares",),
     "pilares_juntar_arranque_pe_direito_max": ("Pilares",),

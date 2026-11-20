@@ -91,6 +91,7 @@ def _instancia_na_cota(edificio, cota: float):
 def lances_do_pilar(edificio, pilar) -> tuple[list[LanceArmacao], list[tuple[int, int]], str, float]:
     """(lances de armação de baixo para cima, arranjos (nx, ny), nível da base, cobrimento) do pilar do modelo."""
     from estructo.modelo import pavimento_tipo as pt
+    from estructo.pilares import armacao_modelo as am
     from estructo.pilares.dimensionamento import cobrimento_do_pilar
     if pilar.forma != "Retangular":
         raise ArmacaoNaoCoberta(f"pilar {pilar.forma.lower()} (U.13e)")
@@ -109,7 +110,8 @@ def lances_do_pilar(edificio, pilar) -> tuple[list[LanceArmacao], list[tuple[int
         cobs.add(round(cob, 6))
         phi, nx, ny, phi_t, s = arranjo_de_partida(sec.b, sec.h, cob)
         lances.append(LanceArmacao(topo.nome, inst.cota, topo.cota, sec.b, sec.h, 2 * nx + 2 * (ny - 2), phi, phi_t,
-                                   s, tracionadas=True, aco_estribo=_aco_do_estribo(phi_t), arranjo=(nx, ny)))
+                                   s, tracionadas=True, aco_estribo=_aco_do_estribo(phi_t), arranjo=(nx, ny),
+                                   origem=am.origem_do_lance(pilar, sec.b, sec.h)))   # fatia 5
         arranjos.append((nx, ny))
     if not lances:
         raise ArmacaoNaoCoberta("sem lances")
@@ -162,7 +164,8 @@ def arranque_junto(lances, arranque: dict | None) -> bool:
     padrao = {"criterio": cr.POR_CHAVE["pilares_juntar_arranque"].padrao,
               "bitola_min_mm": float(cr.POR_CHAVE["pilares_juntar_arranque_bitola_min"].padrao),
               "pe_direito_max": float(cr.POR_CHAVE["pilares_juntar_arranque_pe_direito_max"].padrao)}
-    a = {**padrao, **{k: v for k, v in (arranque or {}).items() if k not in ("traspasse_escritorio", "fim_no_topo")}}
+    a = {**padrao, **{k: v for k, v in (arranque or {}).items() if k not in ("traspasse_escritorio", "fim_no_topo",
+                                                                          "variacao_secao")}}
     la = lances[0]
     return juntar_arranque(a.pop("criterio"), la.bitola_max_mm, la.altura, **a)
 
@@ -181,6 +184,13 @@ def fim_no_topo(arranque: dict | None) -> bool:
     return bool(a.get("fim_no_topo", cr.POR_CHAVE["pilares_fim_no_topo"].padrao))
 
 
+def variacao_secao(arranque: dict | None) -> str:
+    """Fatia 5: critério `pilares_variacao_secao` (vem com as `opcoes_de_arranque`); o padrão dele sem elas."""
+    from estructo import criterios as cr
+    a = arranque or {}
+    return str(a.get("variacao_secao", cr.POR_CHAVE["pilares_variacao_secao"].padrao))
+
+
 def armar(edificio, pilar, estribos_traspasse: str = TRASPASSE_CONSTANTE, arranque: dict | None = None):
     """(lances, arranjos, nível da base, cobrimento, armação) da PARTIDA do pilar (cabeçalho). `estribos_traspasse`:
     critério `pilares_estribos_traspasse` (padrão: faixa constante no lance, D-356); `arranque`: ver `arranque_junto`."""
@@ -191,7 +201,8 @@ def armar(edificio, pilar, estribos_traspasse: str = TRASPASSE_CONSTANTE, arranq
         fck, lances[-1].bitola_mm), embutimento_arranque=emb, estribos_traspasse=estribos_traspasse,
         arranque_junto=arranque_junto(lances, arranque), estribos_fundacao=True,        # D-420
         traspasse_escritorio=traspasse_do_escritorio(arranque),                       # D-422
-        fim_no_topo=fim_no_topo(arranque))                                             # D-309
+        fim_no_topo=fim_no_topo(arranque),                                             # D-309
+        variacao_secao=variacao_secao(arranque))                             # fatia 5
     return lances, arranjos, nivel_base, cob, arm
 
 
@@ -211,7 +222,8 @@ def armar_dimensionado(edificio, pilar, resultados: dict, esforcos, estribos_tra
                                    arranque_junto=arranque_junto(lances, arranque),
                                    estribos_fundacao=True,                              # D-420
                                    traspasse_escritorio=traspasse_do_escritorio(arranque),  # D-422
-                                   fim_no_topo=fim_no_topo(arranque))                       # D-309
+                                   fim_no_topo=fim_no_topo(arranque),                       # D-309
+                                   variacao_secao=variacao_secao(arranque))       # fatia 5
     base = _instancia_na_cota(edificio, lances[0].cota_base)
     return lances, arranjos, base.nome if base is not None else "", cob, arm
 
@@ -281,7 +293,8 @@ def opcoes_de_arranque(projeto, edificio) -> dict:
     return {"criterio": v("pilares_juntar_arranque"), "bitola_min_mm": float(v("pilares_juntar_arranque_bitola_min")),
             "pe_direito_max": float(v("pilares_juntar_arranque_pe_direito_max")),
             "traspasse_escritorio": bool(v("pilares_traspasse_escritorio")),          # D-422
-            "fim_no_topo": bool(v("pilares_fim_no_topo"))}                            # D-309
+            "fim_no_topo": bool(v("pilares_fim_no_topo")),                            # D-309
+            "variacao_secao": str(v("pilares_variacao_secao"))}            # fatia 5
 
 
 def _altura_util_cm() -> float:

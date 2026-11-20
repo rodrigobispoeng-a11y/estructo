@@ -628,7 +628,8 @@ def de_dados(dados: dict) -> dict:
     lances = [ar.LanceArmacao(**{**la, "arranjo": tuple(la["arranjo"]) if la["arranjo"] is not None else None,
                                  **({"caixas": tuple(tuple(c) for c in la["caixas"])} if "caixas" in la else {}),
                                  **({"barras_xy": tuple(tuple(p) for p in la["barras_xy"])} if "barras_xy" in la
-                                    else {})})
+                                    else {}),
+                                 **({"origem": tuple(la["origem"])} if "origem" in la else {})})
               for la in dados["lances"]]
     a = dados["armacao"]
     arm = ar.ArmacaoPilar(

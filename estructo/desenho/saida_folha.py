@@ -44,6 +44,7 @@ def _e_nivel_de_ferro(nome: str) -> bool:
 # 16/11/2026 (Eng. Rodrigo, aterro do muro): a hachura de solo (EARTH com cor própria RGB, cinza médio no DXF) sai
 # cinza claro no PDF
 COR_SOLO_PDF = "#BFBFBF"
+ESPESSURA_BARRA_CORTADA_PDF = 0.20   # mm: contorno dos círculos das barras cortadas (20/11/2026)
 
 
 def _e_hachura_de_solo(entity) -> bool:
@@ -580,7 +581,9 @@ class _FundoReportLab(BackendInterface):
         self.c.setStrokeColor(cor)
         self.c.setFillColor(cor)
         lw = float(properties.lineweight)
-        lw = 0.10 if 0.08 < lw < 0.11 else max(lw, 0.13)   # 0,09 do DXF: contorno da barra cortada, 0,1 mm impresso
+        # 0,09 do DXF: contorno da barra cortada; impresso com 0,2 mm (antes 0,1: o Eng. Rodrigo pediu o contorno dos
+        # círculos da seção do pilar mais grosso, 20/11/2026, fatia 5)
+        lw = ESPESSURA_BARRA_CORTADA_PDF if 0.08 < lw < 0.11 else max(lw, 0.13)
         if self._e_ferro and lw >= 0.35:              # a barra (0,35 mm no DXF) sai como na 028 impressa
             lw = ESPESSURA_FERRO_PDF
         elif self._camada == self.camada_titulos:

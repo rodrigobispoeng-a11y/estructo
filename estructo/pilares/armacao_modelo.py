@@ -105,6 +105,15 @@ def arranjos_do_modelo(edificio, pilar, resultados: dict, esforcos) -> list[tupl
             for k in _chaves(pilar, resultados, cotas)]
 
 
+def origem_do_lance(pilar, b: float, h: float) -> tuple[float, float]:
+    """Canto de baixo à esquerda da seção b × h (m, eixos locais) em relação ao ponto de inserção do pilar, pela
+    `insercao` (Centro, Canto 1 a 4; `geometria.solidos`): a referência comum dos lances na variação de seção
+    (fatia 5 de pilares). Mesma inserção em todos os lances: a seção que muda cresce/encolhe a partir dela."""
+    from estructo.geometria.solidos import _CANTOS
+    fx, fy = _CANTOS.get(pilar.insercao, (0.0, 0.0))
+    return (-(fx + 0.5) * b, -(fy + 0.5) * h)
+
+
 def lances_de_armacao(edificio, pilar, resultados: dict, esforcos) -> tuple[list[LanceArmacao], float]:
     """(`LanceArmacao` de cada lance dimensionado do pilar, de baixo para cima; cobrimento, m)."""
     cotas = _cotas(esforcos, pilar.id)
@@ -146,7 +155,8 @@ def lances_de_armacao(edificio, pilar, resultados: dict, esforcos) -> tuple[list
                                  arr.bitola_mm, t.phi_t, t.s / 1000.0, tracionadas=barras_tracionadas(r),
                                  aco_estribo=aco_do_estribo(t.phi_t),
                                  arranjo=None if circular else (arr.nx, arr.ny),
-                                 forma="circular" if circular else "retangular", bitola_canto_mm=canto),
+                                 forma="circular" if circular else "retangular", bitola_canto_mm=canto,
+                                 origem=(0.0, 0.0) if circular else origem_do_lance(pilar, lance.b, h)),
                     cobrimento_do_pilar(edificio, ocorrencia)))
     cobs = {round(c, 6) for _, c in out}
     if len(cobs) > 1:

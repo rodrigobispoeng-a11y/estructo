@@ -195,7 +195,10 @@ def test_criterio_de_juntar_o_arranque_chega_ao_detalhe():
     proj0, ed0 = caso()
     assert pm.opcoes_de_arranque(proj0, ed0) == {"criterio": "Pela bitola e pelo pé-direito", "bitola_min_mm": 5.0,
                                                  "pe_direito_max": 2.0, "traspasse_escritorio": True,
-                                                 "fim_no_topo": True}   # D-421, D-422, D-309: 3,00 m > 2,00 m, separado
+                                                 "fim_no_topo": True,
+                                                 "variacao_secao": "Seguem as que cabem; as demais morrem",
+                                                 "estribo_parede": "Aberto: 2 estribos em U",
+                                                 "grampos": "Envolvendo o estribo: pela 18.2.4 (20φt)"}   # D-421, D-422, D-309: 3,00 m > 2,00 m, separado; fatia 5
     _l, _a, _b, _c, jun = pm.armar(ed, ed.pilares[0], "Faixa constante no lance", pm.opcoes_de_arranque(proj, ed))
     _l, _a, _b, _c, sep = pm.armar(ed0, ed0.pilares[0], "Faixa constante no lance", pm.opcoes_de_arranque(proj0, ed0))
     assert _posicoes(sep, "arranque")[0].comprimento_cm < _posicoes(jun, "arranque")[0].comprimento_cm

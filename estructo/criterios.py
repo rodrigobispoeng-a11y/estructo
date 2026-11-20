@@ -449,6 +449,33 @@ CATALOGO: tuple[DefinicaoCriterio, ...] = (
                       "Pilares: armadura longitudinal", True, 0.0, 0.0, "adimensional",
                       "critério do escritório (D-309); 7.4.7", _TODOS,
                       ("dimensionamento de pilares", "detalhamento de armaduras"), tipo="sim/não"),
+    # fatia 5 de pilares (20/11/2026), seção que muda entre lances (redução, rotação, deslocamento), três opções do
+    # Eng. Rodrigo: (1) todas morrem e as de cima descem como esperas (D-312); (2) as de baixo dentro do estribo de
+    # cima seguem e emendam, as outras morrem, engarrafamento até 5 cm (P45, prancha 011; padrão); (3) chumbadores se
+    # a redução passa de 5 cm. Com rotação da seção, todas morrem e entram chumbadores em qualquer opção (PE44).
+    DefinicaoCriterio("pilares_variacao_secao",
+                      "Pilares: seção que muda entre lances (redução, rotação, deslocamento)",
+                      "Pilares: armadura longitudinal", "Seguem as que cabem; as demais morrem", 0.0, 0.0,
+                      "adimensional", "critério do escritório (P45 da prancha 011, PE44; D-312, D-424)", _TODOS,
+                      ("dimensionamento de pilares", "detalhamento de armaduras"), tipo="escolha",
+                      opcoes=("Todas morrem; as de cima descem como esperas", "Seguem as que cabem; as demais morrem",
+                              "Chumbadores")),
+    # fatia 6 de pilares (Eng. Rodrigo, 20/11/2026, exemplo «2x8 N3 ø 8 C/20 C=231» e «12x8 N4»): no pilar-parede
+    # retangular (14.4.2.4), 2 estribos abertos em U por camada e grampo em toda barra que não é de canto (D-425)
+    DefinicaoCriterio("pilares_estribo_parede",
+                      "Pilares: estribo do pilar-parede (alongado)",
+                      "Pilares: armadura transversal", "Aberto: 2 estribos em U", 0.0, 0.0,
+                      "adimensional", "critério do escritório (exemplo de 20/11/2026; D-425)", _TODOS,
+                      ("dimensionamento de pilares", "detalhamento de armaduras"), tipo="escolha",
+                      opcoes=("Aberto: 2 estribos em U", "Fechado")),
+    # grampos (Eng. Rodrigo, 20/11/2026, D-425): o que envolve o estribo segue a 18.2.4 (contenção até 20φt de uma
+    # barra travada); o que não envolve vai em toda barra que não é de canto
+    DefinicaoCriterio("pilares_grampos",
+                      "Pilares: grampos das barras longitudinais",
+                      "Pilares: armadura transversal", "Envolvendo o estribo: pela 18.2.4 (20φt)", 0.0, 0.0,
+                      "adimensional", "NBR 6118, 18.2.4; critério do escritório (D-425)", _TODOS,
+                      ("dimensionamento de pilares", "detalhamento de armaduras"), tipo="escolha",
+                      opcoes=("Envolvendo o estribo: pela 18.2.4 (20φt)", "Sem envolver o estribo: em toda barra")),
     DefinicaoCriterio("pilares_estribos_traspasse",
                       "Pilares: estribos na região do traspasse",
                       "Pilares: armadura transversal", "Faixa constante no lance", 0.0, 0.0, "adimensional",
@@ -940,6 +967,9 @@ _ELEMENTOS = {
     "pilares_estribos_traspasse": ("Pilares",),
     "pilares_traspasse_escritorio": ("Pilares",),
     "pilares_fim_no_topo": ("Pilares",),
+    "pilares_variacao_secao": ("Pilares",),
+    "pilares_estribo_parede": ("Pilares",),
+    "pilares_grampos": ("Pilares",),
     "pilares_juntar_arranque": ("Pilares",),
     "pilares_juntar_arranque_bitola_min": ("Pilares",),
     "pilares_juntar_arranque_pe_direito_max": ("Pilares",),

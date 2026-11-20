@@ -280,10 +280,17 @@ def _estribos_planta(f: _Folha, arm: sp.ArmacaoSapata) -> None:
         # uma linha de chamada até o estribo, para não ficar sobre o contorno nem sobre a linha de distribuição
         ytopo = arm.dados.L / 2
         xm, ym = (x0 + x1) / 2, max(y0, y1)
-        f.prim(N_COTA, "Linha", [(xm, ym + r), (xm, ytopo + 0.5 * t)])
         rot = f"{est.quantidade} {est.nome}"
-        w = len(rot) * LARGURA_LETRA * TEXTO_MM * f.mm
-        f.texto(N_COTA, rot, (min(xm, arm.dados.B / 2 - 1.5 * t - w / 2), ytopo + 1.1 * t))
+        w = 1.3 * len(rot) * LARGURA_LETRA * TEXTO_MM * f.mm      # a estimativa da letra média, com folga
+        # o texto não cruza as linhas de chamada das cotas de cima (bordas da base e faces dos pilares): anda para a
+        # esquerda até caber entre elas
+        linhas = sorted({-arm.dados.B / 2, arm.dados.B / 2,
+                         *[v for _n, c in arm.dados.pilares for v in _caixa(c)[0:2]]})
+        xc = min(xm, arm.dados.B / 2 - 0.5 * t - w / 2)
+        while xc - w / 2 > -arm.dados.B / 2 and any(xc - w / 2 - 0.3 * t < v < xc + w / 2 + 0.3 * t for v in linhas):
+            xc -= 0.25 * t
+        f.prim(N_COTA, "Linha", [(xm, ym + r), (xc, ytopo + 0.5 * t)])
+        f.texto(N_COTA, rot, (xc, ytopo + 1.1 * t))
 
 
 def _u_local(pos: sp.Posicao) -> list:
@@ -619,7 +626,9 @@ def _corte(f: _Folha, arm: sp.ArmacaoSapata, eixo: str, magro: float) -> list:
                 ponta = z + pos.perna / 100 if pos.face == "inferior" else z - pos.perna / 100
             else:
                 ponta = topo - c if pos.face == "inferior" else h - c - pos.perna / 100
-            f.prim(N_BARRA if pos.face == "inferior" else N_BARRA_SUP, "Polilinha",
+            # no corte a barra superior está no plano e é vista: linha cheia de ferro, como a inferior (regras de
+            # desenho técnico, Eng. Rodrigo, 20/11/2026); no modo SapataCalc fica a camada das ocultas do app
+            f.prim(N_BARRA if (pos.face == "inferior" or novo) else N_BARRA_SUP, "Polilinha",
                    [(a, ponta), (a, z), (b, z), (b, ponta)])
         else:
             # pedido do Eng. Rodrigo (20/11/2026): círculo maior, ~0,9 mm de diâmetro no papel, como na prancha 006

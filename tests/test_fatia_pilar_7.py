@@ -240,18 +240,3 @@ def test_criterios_do_tirante_chegam_a_armacao_do_modelo():
     tir, _ = pm.tirante_do_pilar(ed, p3, lances, 30.0, alfa_0t=pm.tirante_alfa_0t({"tirante_alfa_0t": 3.0}))
     assert tir.alfa_0t == 3.0 and pm.tirante_alfa_0t(None) == 2.0 and pm.tirante_gama_f(None) == 1.4
 
-
-def test_barra_espelhada_tracejada():
-    """Pedido do Eng. Rodrigo (20/11/2026): uma segunda barra com as dobras para o outro lado, preta e tracejada
-    (nível da indicação tracejada), à direita da barra, sem chamada."""
-    ls = [_lance()]
-    arm = ar.armar_pilar(ls, fck=FCK, cobrimento=COB, prolongamento_topo=0.0, tirante=_tirante())
-    (doc,) = pdt.documentos("P3", ls, arm, nivel_base="Térreo", cobrimento=COB, embutimento_arranque=0.60 - COB)
-    ferro = next(o.ferro for o in doc.objetos if o.ferro is not None and o.ferro.comprimento_cm == 490)
-    xb = ferro.pontos[1][0]
-    esp = [o.primitiva for o in doc.objetos if o.nivel == pdt.N_SECAO_ACIMA and o.primitiva is not None
-           and o.primitiva.tipo == "Polilinha" and len(o.primitiva.pontos) == 4]
-    assert len(esp) == 1
-    (a, b, c, d_) = esp[0].pontos
-    assert b[0] == c[0] > xb                       # à direita da barra
-    assert a[0] < b[0] and d_[0] < c[0]            # as duas pernas para a esquerda (o outro lado)

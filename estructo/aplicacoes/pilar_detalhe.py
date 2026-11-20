@@ -74,9 +74,6 @@ INICIO_CHAMADA_BARRA = 0.9   # a chamada da barra começa acima do nível de bai
 SIMBOLO = 0.2                # símbolo da barra: antes da chamada (elevação) ou da legenda (seção)
 PASSO_BARRAS = 0.7           # barras de posições diferentes no mesmo lance
 FAIXA_DEPOIS_BARRA = 1.0     # linha da faixa à direita da última barra
-# tirante (fatia 7; Eng. Rodrigo, 20/11/2026): a segunda barra, com as dobras para o outro lado, tracejada em preto à
-# direita da barra (depois da chamada), com as pernas um pouco para dentro do trecho reto
-TIRANTE_ESPELHO = 1.0        # cm de papel entre a barra e a espelhada
 FAIXA_A, FAIXA_B = -0.06, 0.24   # bases das duas linhas do texto da faixa (uma de cada lado da linha)
 FAIXA_CENTRO = -0.08         # centro do texto da faixa abaixo do meio do lance
 COTA_BARRA = 0.45            # linha de cota do embutimento (e da espera) à esquerda da barra
@@ -325,7 +322,7 @@ def _folga_das_dobras(barras, E: int) -> float:
     if not tir:
         return 0.0
     g = max(max(b.gancho_cm, b.gancho_topo_cm) for b in tir)
-    return max(0.0, max(g / E, TIRANTE_ESPELHO) + 0.4 - FAIXA_DEPOIS_BARRA)
+    return max(0.0, g / E + 0.4 - FAIXA_DEPOIS_BARRA)
 
 
 def _sem_par(baixo, cima, n: int) -> list[int]:
@@ -1194,14 +1191,6 @@ def _barra_em_pe(d: _Det, b: _Barra, x: float, y_base: float, y_topo: float, aco
         if b.gancho_topo_cm:
             # abaixo da perna, dentro da viga (acima dela passa a linha do nível)
             d.texto(N_TEXTOS, f"{b.gancho_topo_cm}", (x + 0.15, topo - 0.15 - T))
-        if b.tirante:
-            # a barra com as dobras para o outro lado (pedido do Eng. Rodrigo, 20/11/2026): tracejada, preta, só a
-            # indicação (sem chamada); a perna de cima abaixo do texto da perna da barra, a de baixo logo acima da dela
-            xe = x + TIRANTE_ESPELHO
-            y_p = pe + 0.12 if b.gancho_cm else pe
-            y_t = topo - 0.15 - T - 0.15 if b.gancho_topo_cm else topo
-            d.poli(N_SECAO_ACIMA, ([(xe - g, y_p)] if b.gancho_cm else []) + [(xe, y_p), (xe, y_t)]
-                   + ([(xe - gt, y_t)] if b.gancho_topo_cm else []))
         txt = f"{b.pos.comprimento_cm - b.gancho_cm - b.gancho_topo_cm}"
         w = largura(txt)
         y_txt = (pe + topo) / 2 - w / 2

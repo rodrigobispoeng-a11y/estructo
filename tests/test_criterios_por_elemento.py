@@ -34,6 +34,7 @@ def test_criterio_aparece_em_cada_elemento_que_afeta():
                                           "pilares_juntar_arranque_pe_direito_max",   # U.13e3f (D-317)
                                           "pilares_traspasse_escritorio", "pilares_fim_no_topo", "pilares_variacao_secao",   # D-422, D-309, fatia 5
                                           "pilares_estribo_parede", "pilares_grampos",   # fatia 6, D-425
+                                          "pilares_tirante_gama_f", "pilares_tirante_alfa_0t",   # fatia 7, D-426
                                           "pilares_estribos_traspasse",   # D-356
                                           "pilares_igualar_iguais", "pilares_modelo_detalhamento",
                                           "pilares_posicao_estribo",
@@ -108,7 +109,7 @@ def _projeto_dois_edificios():
 def test_arvore_separa_por_elemento(qtbot):
     j = _janela(qtbot, _projeto_dois_edificios())
     textos = [j.itens_categoria[c].text(0) for c in cr.CATEGORIAS]
-    assert textos[2] == "Vigas (20)" and textos[3] == "Pilares (48)"   # estribo do pilar-parede (fatia 6), variação de seção (fatia 5, 20/11), fim no topo (D-309), traspasse do escritório (D-422), mesma distribuição entre lances (D-419, 19/11), P.17b (retificar pelos eixos), U.13e3f (3: junção do arranque, D-317), 4 do modelo de detalhamento (DET-PILARES, 15/11/2026), D-356 (estribos no traspasse), U.13e3b (engarrafamento), U.10b2n (3: uniformização entre lances), opacidade da superfície 3D (14/11), U.12g (mapa da superfície 3D), U.10b2b (bitolas mistas), U.10e (8 opções do pilar), U.10c2 (2: estribos), mapa de cores do pilar; K.2, K.2b, K.3, J.15o (viga × viga), K.3d7a e K.3d6a; S.3g (P1 em vigas e pilares, molas da base, J, G11); estribos no gabarito (18/11)
+    assert textos[2] == "Vigas (20)" and textos[3] == "Pilares (50)"   # tirante: γf e α0t (fatia 7, D-426), estribo do pilar-parede (fatia 6), variação de seção (fatia 5, 20/11), fim no topo (D-309), traspasse do escritório (D-422), mesma distribuição entre lances (D-419, 19/11), P.17b (retificar pelos eixos), U.13e3f (3: junção do arranque, D-317), 4 do modelo de detalhamento (DET-PILARES, 15/11/2026), D-356 (estribos no traspasse), U.13e3b (engarrafamento), U.10b2n (3: uniformização entre lances), opacidade da superfície 3D (14/11), U.12g (mapa da superfície 3D), U.10b2b (bitolas mistas), U.10e (8 opções do pilar), U.10c2 (2: estribos), mapa de cores do pilar; K.2, K.2b, K.3, J.15o (viga × viga), K.3d7a e K.3d6a; S.3g (P1 em vigas e pilares, molas da base, J, G11); estribos no gabarito (18/11)
     assert "Plotagem (vazio)" in textos
     j.mostrar_categoria("Pilares")
     assert j.visiveis() == cr.da_categoria("Pilares")                  # a árvore mostra a lista da categoria

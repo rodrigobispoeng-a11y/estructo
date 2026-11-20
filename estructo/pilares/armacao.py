@@ -239,6 +239,17 @@ class PosicaoPilar:
 
 
 @dataclass(frozen=True)
+class TiranteArmacao:
+    """Fatia 7 (tirante, `pilares.tirante`): embutimento na viga sustentada (m, altura dela menos o cobrimento; None
+    = sem viga embaixo) e as pernas horizontais das dobras no pé (boa aderência) e no topo da viga de cima (má
+    aderência), em cm."""
+    embutimento_pe: float | None
+    gancho_pe_cm: int
+    gancho_topo_cm: int
+    alfa_0t: float = ALFA_0T     # critério `pilares_tirante_alfa_0t` (D-426): o traspasse «majorado»
+
+
+@dataclass(frozen=True)
 class EmendaPilar:
     """Traspasse das barras do lance `nivel` com as do lance de baixo: comprimento, bitola emendada e os estribos dele
     (9.5.2.4). No pé do lance; na seção que diminui (`no_lance_de_baixo`), no topo do lance de baixo, com as esperas
@@ -266,6 +277,9 @@ class ArmacaoPilar:
     # estribos do primeiro lance ao longo do arranque, dentro da fundação (já somados na quantidade do estribo do
     # primeiro lance): ⌊embutimento / s⌋, como o P26 do modelo DET-PILARES (66 cm a c/12 → 5; D-420)
     estribos_fundacao: int = 0
+    # fatia 7 (tirante): perna horizontal da dobra no topo da viga de cima (cm; 0 = sem dobra) e se é tirante
+    gancho_topo_cm: int = 0
+    tirante: bool = False
 
     def da_posicao(self, numero: int) -> PosicaoPilar:
         return next(p for p in self.posicoes if p.numero == numero)
@@ -496,7 +510,8 @@ def armar_pilar(lances, *, fck: float, cobrimento: float, prolongamento_topo: fl
                 arranque_junto: bool = True, estribos_fundacao: bool = False,
                 traspasse_escritorio: bool = False, fim_no_topo: bool = False,
                 variacao_secao: str = VARIACAO_ESPERAS,
-                estribo_parede: str = ESTRIBO_PAREDE_FECHADO, grampos: str = GRAMPO_ENVOLVE) -> ArmacaoPilar:
+                estribo_parede: str = ESTRIBO_PAREDE_FECHADO, grampos: str = GRAMPO_ENVOLVE,
+                tirante: TiranteArmacao | None = None) -> ArmacaoPilar:
     """Posições do pilar a partir dos `lances` (de baixo para cima, `LanceArmacao`). `prolongamento_topo` (m,
     obrigatório): armadura e estribos passam do nível do último lance. `embutimento_arranque` (m): as barras do
     primeiro lance entram na fundação com o gancho `gancho_arranque_cm` no pé (o arranque, N1); None = sem arranque.
@@ -532,7 +547,19 @@ def armar_pilar(lances, *, fck: float, cobrimento: float, prolongamento_topo: fl
     face comprida, as pernas na curta com o gancho em volta da barra do canto oposto; D-425).
     `grampos` (critério `pilares_grampos`, D-425): `GRAMPO_ENVOLVE` pela 18.2.4 (20φt); `GRAMPO_TODAS` em toda barra
     que não é de canto (`grampos_em_toda_barra`).
+    `tirante` (fatia 7, `pilares.tirante`; D-426): as barras descem até o fundo da viga sustentada (o arranque, com
+    o embutimento e a dobra do pé do tirante, subindo junto com o primeiro lance: sem emenda no pé), sobem até o topo
+    da viga de cima menos o cobrimento e dobram nele com a perna `gancho_topo_cm`; todos os lances tracionados, com o
+    traspasse da 9.5.2.2 (nunca os 40φ do escritório) e os estribos de costura da 9.5.2.4; sem estribos do pilar
+    dentro das vigas.
     """
+    if tirante is not None:
+        lances = [replace(la, tracionadas=True) for la in lances]
+        embutimento_arranque = tirante.embutimento_pe
+        gancho_arranque_cm = tirante.gancho_pe_cm if tirante.embutimento_pe is not None else 0
+        arranque_junto, estribos_fundacao, fim_no_topo = True, False, True
+        traspasse_escritorio, estribos_traspasse = False, TRASPASSE_MAIS_ESTRIBOS
+    gancho_topo = tirante.gancho_topo_cm if tirante is not None else 0
     if grampos not in GRAMPOS:
         raise ValueError(f"grampos: {grampos!r}")
     if estribo_parede not in ESTRIBOS_PAREDE:
@@ -695,8 +722,11 @@ def armar_pilar(lances, *, fck: float, cobrimento: float, prolongamento_topo: fl
             if traspasse_escritorio and fck >= FCK_TRASPASSE_ESCRITORIO - 1e-9:
                 trasp[phi, tracionadas] = traspasse_do_escritorio_cm(phi, n_phi)          # D-422
             else:
-                f = traspasse_tracao_cm if tracionadas else traspasse_compressao_cm
-                trasp[phi, tracionadas] = f(fck, phi, aco, n_phi=n_phi)
+                if tracionadas and tirante is not None:          # fatia 7: α0t do critério (D-426)
+                    trasp[phi, tracionadas] = traspasse_tracao_cm(fck, phi, aco, n_phi=n_phi, alfa_0t=tirante.alfa_0t)
+                else:
+                    f = traspasse_tracao_cm if tracionadas else traspasse_compressao_cm
+                    trasp[phi, tracionadas] = f(fck, phi, aco, n_phi=n_phi)
         return trasp[phi, tracionadas]
 
     # emenda no pé de cada lance de cima: entre a barra do lance de baixo e a do lance; bitola = a maior das duas e
@@ -737,8 +767,8 @@ def armar_pilar(lances, *, fck: float, cobrimento: float, prolongamento_topo: fl
         ultimo = i == len(lances) - 1
         altura_cm = la.altura * 100.0 + (prolongamento_topo * 100.0 if ultimo and not fim_no_topo else 0.0)
         if ultimo and fim_no_topo:
-            # D-309: morre no nível de cima menos o cobrimento, de cm inteiros para baixo
-            return math.floor(altura_cm - cobrimento * 100.0 + 1e-6) + (descida(i) if i in reduz else 0)
+            # D-309: morre no nível de cima menos o cobrimento, de cm inteiros para baixo; no tirante, mais a dobra
+            return math.floor(altura_cm - cobrimento * 100.0 + 1e-6) + (descida(i) if i in reduz else 0) + gancho_topo
         if i + 1 in engarrafa and dobra:  # o trecho inclinado é mais comprido que a altura que ele vence
             e, lv, _ = engarrafa[i + 1]
             altura_cm += math.hypot(lv, e) - lv
@@ -947,6 +977,9 @@ def armar_pilar(lances, *, fck: float, cobrimento: float, prolongamento_topo: fl
     n_fund = 0
     if embutimento_arranque is not None and estribos_fundacao:
         n_fund = estribos_na_fundacao(embutimento_arranque, lances[0].s_estribo * 100.0)
+    if tirante is not None and tirante.embutimento_pe is None:
+        pendencias.append("tirante sem viga sustentada embaixo: as barras começam no nível da base, sem a dobra no "
+                          "fundo da viga (ancoragem do pé não verificada; D-426)")
     return ArmacaoPilar(tuple(posicoes), dict(trasp), tuple(emendas), tuple(pendencias), embutimento_arranque,
                         gancho_arranque_cm if embutimento_arranque is not None else 0, tuple(engarrafamentos),
-                        n_fund)
+                        n_fund, gancho_topo, tirante is not None)

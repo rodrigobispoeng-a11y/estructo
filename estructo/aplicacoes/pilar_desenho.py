@@ -342,23 +342,31 @@ class _Pilar:
             f.prim(N_COTA, "Polilinha", [(xn - s, b - d * 3 * s), (xn, b), (xn + s, b - d * 3 * s)])
         f.texto(N_COTA, str(valor_cm), (xn + self.x(1.3), meio), altura_mm=PE_DIREITO_MM, angulo=math.pi / 2)
 
-    def barra(self, x: float, y0: float, posicao, quantidade: int, aco: str, dobra=None) -> None:
+    def barra(self, x: float, y0: float, posicao, quantidade: int, aco: str, dobra=None, gancho_topo_cm: int = 0) -> None:
         """Barra em pé de `y0`; `dobra` = (cota do fim da dobra, altura e desvio do trecho inclinado, m): engarrafamento
-        (U.13e3b), o resto da barra segue deslocada do desvio."""
-        pontos = _com_dobra([(x, y0), (x, y0 + posicao.comprimento_cm / 100.0)], dobra)
+        (U.13e3b), o resto da barra segue deslocada do desvio. `gancho_topo_cm`: a dobra do tirante no topo (fatia 7)."""
+        gt = gancho_topo_cm / 100.0
+        y1 = y0 + (posicao.comprimento_cm - gancho_topo_cm) / 100.0
+        pontos = _com_dobra([(x, y0), (x, y1)], dobra) + ([(x + gt, y1)] if gt else [])
         self.f.objetos.append(dd.ObjetoDesenho(nivel=N_FERRO, ferro=Ferro(
             pontos=pontos, bitola=posicao.bitola_mm, aco=ACO_FERRO[aco], marca=posicao.numero, quantidade=quantidade,
-            tipo="reto" if dobra is None else "generico", comprimento_cm=posicao.comprimento_cm)))
+            tipo="reto" if len(pontos) == 2 else "generico", comprimento_cm=posicao.comprimento_cm)))
+        if gt:
+            self.f.texto(N_COTA, f"{gancho_topo_cm}", (x + gt / 2, y1 + self.x(1.5)))
 
     def arranque(self, x: float, cota_base: float, embutimento: float, posicao, quantidade: int, aco: str,
-                 gancho_cm: int, dobra=None, cotas: bool = True) -> None:
+                 gancho_cm: int, dobra=None, cotas: bool = True, gancho_topo_cm: int = 0) -> None:
         """Arranque em pé: do fundo do embutimento (gancho de `gancho_cm` para a direita no pé) até o fim do traspasse
-        com o 2º lance; as medidas do gancho e do embutimento escritas ao lado, como na prancha."""
-        y0, g = cota_base - embutimento, gancho_cm / 100.0
-        y1 = y0 + (posicao.comprimento_cm - gancho_cm) / 100.0
+        com o 2º lance; as medidas do gancho e do embutimento escritas ao lado, como na prancha. `gancho_topo_cm`: a
+        dobra do tirante no topo da viga de cima, para o mesmo lado (fatia 7)."""
+        y0, g, gt = cota_base - embutimento, gancho_cm / 100.0, gancho_topo_cm / 100.0
+        y1 = y0 + (posicao.comprimento_cm - gancho_cm - gancho_topo_cm) / 100.0
         self.f.objetos.append(dd.ObjetoDesenho(nivel=N_FERRO, ferro=Ferro(
-            pontos=[(x + g, y0)] + _com_dobra([(x, y0), (x, y1)], dobra), bitola=posicao.bitola_mm, aco=ACO_FERRO[aco],
+            pontos=[(x + g, y0)] + _com_dobra([(x, y0), (x, y1)], dobra) + ([(x + gt, y1)] if gt else []),
+            bitola=posicao.bitola_mm, aco=ACO_FERRO[aco],
             marca=posicao.numero, quantidade=quantidade, comprimento_cm=posicao.comprimento_cm)))
+        if gt and cotas:
+            self.f.texto(N_COTA, f"{gancho_topo_cm}", (x + gt / 2, y1 + self.x(1.5)))
         if cotas:
             self.f.texto(N_COTA, f"{gancho_cm}", (x + g / 2, y0 - self.x(2.5)))
             self.f.texto(N_COTA, f"{round(embutimento * 100)}", (x - self.x(1.5), y0 + embutimento / 2),
@@ -481,10 +489,11 @@ def documento(nome: str, lances, arm, *, nivel_base: str, cobrimento: float, aco
                            arm.gancho_arranque_cm, None, cotas=j == 0)
         if i == 0 and p_arr is not None and not separado:
             longs = p_arrs
+            gt = getattr(arm, "gancho_topo_cm", 0) if i == len(lances) - 1 else 0     # tirante (fatia 7)
             for j, (p_a, q_a) in enumerate(longs):
                 d.arranque(xb - x(3.0) * j, la.cota_base, embutimento_arranque, p_a, q_a, aco, arm.gancho_arranque_cm,
-                           dobra, cotas=j == 0)
-            fim = la.cota_base - embutimento_arranque + (p_arr.comprimento_cm - arm.gancho_arranque_cm) / 100.0
+                           dobra, cotas=j == 0, gancho_topo_cm=gt)
+            fim = la.cota_base - embutimento_arranque + (p_arr.comprimento_cm - arm.gancho_arranque_cm - gt) / 100.0
         else:
             longs = _das_posicoes(arm, "longitudinal", la.nivel)
             if not longs:
@@ -492,9 +501,11 @@ def documento(nome: str, lances, arm, *, nivel_base: str, cobrimento: float, aco
             # seção que diminui (U.13e2a, D-312): as barras do lance descem como esperas no lance de baixo
             e_pe = emendas.get(la.nivel)
             pe = la.cota_base - (e_pe.descida_cm / 100.0 if e_pe is not None and e_pe.no_lance_de_baixo else 0.0)
+            gt = getattr(arm, "gancho_topo_cm", 0) if i == len(lances) - 1 else 0     # tirante (fatia 7)
             for j, (p_l, q_l) in enumerate(longs):
-                d.barra(xb - x(3.0) * j, pe, p_l, q_l, aco, dobra)
-            fim = pe + longs[0][0].comprimento_cm / 100.0
+                d.barra(xb - x(3.0) * j, pe, p_l, q_l, aco, dobra,
+                        gancho_topo_cm=0 if getattr(p_l, "morre", False) else gt)
+            fim = pe + (longs[0][0].comprimento_cm - gt) / 100.0
         estribos = _das_posicoes(arm, "estribo", la.nivel)
         if not estribos:
             raise ValueError(f"sem posição estribo no lance {la.nivel}")
@@ -617,6 +628,9 @@ def dados_da_aplicacao(nome: str, lances, arm, arranjos, *, nivel_base: str, cob
                         "emendas": [asdict(e) for e in arm.emendas], "pendencias": list(arm.pendencias),
                         "embutimento_arranque": arm.embutimento_arranque,
                         "gancho_arranque_cm": arm.gancho_arranque_cm,
+                        # fatia 7 (tirante): a dobra no topo da viga de cima
+                        "gancho_topo_cm": getattr(arm, "gancho_topo_cm", 0),
+                        "tirante": bool(getattr(arm, "tirante", False)),
                         # U.13e3b (frente Pilares): engarrafamento na seção que diminui, quando a armação o tiver
                         "engarrafamentos": [asdict(e) for e in getattr(arm, "engarrafamentos", ())]}}
 
@@ -638,6 +652,7 @@ def de_dados(dados: dict) -> dict:
         {(phi, trac): v for phi, trac, v in a["traspasses_cm"]},
         tuple(ar.EmendaPilar(**e) for e in a["emendas"]), tuple(a["pendencias"]), a["embutimento_arranque"],
         a["gancho_arranque_cm"],
+        gancho_topo_cm=int(a.get("gancho_topo_cm", 0)), tirante=bool(a.get("tirante", False)),
         **({"engarrafamentos": tuple(ar.Engarrafamento(**e) for e in a["engarrafamentos"])}
            if a.get("engarrafamentos") else {}))
     return {**dados, "lances": lances, "armacao": arm, "arranjos": [tuple(x) for x in dados["arranjos"]]}

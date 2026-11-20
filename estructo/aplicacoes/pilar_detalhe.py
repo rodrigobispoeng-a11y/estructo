@@ -311,6 +311,19 @@ class _Barra:
     cota_esq: float | None = None
     gancho_cm: int = 0
     nivel_cota: float | None = None    # a outra ponta da cota à esquerda (m)
+    gancho_topo_cm: int = 0            # tirante (fatia 7): a dobra no topo da viga de cima
+    tirante: bool = False              # tirante (fatia 7): as dobras longas afastam a faixa dos estribos
+    traspasse_cm: int = 0              # tirante (fatia 7): o traspasse acima do nível de cima, cotado
+
+
+def _folga_das_dobras(barras, E: int) -> float:
+    """cm de papel a mais entre a última barra e a linha da faixa dos estribos para as dobras do tirante (fatia 7) não
+    cruzarem a faixa nem chegarem à escala: só no tirante."""
+    tir = [b for b in barras if b.tirante]
+    if not tir:
+        return 0.0
+    g = max(max(b.gancho_cm, b.gancho_topo_cm) for b in tir)
+    return max(0.0, g / E + 0.4 - FAIXA_DEPOIS_BARRA)
 
 
 def _sem_par(baixo, cima, n: int) -> list[int]:
@@ -1167,15 +1180,27 @@ def _barra_em_pe(d: _Det, b: _Barra, x: float, y_base: float, y_topo: float, aco
     """A barra em pé (FERRO) no x, do pé ao pé + C (o arranque com o gancho para a direita no pé), a chamada em pé à
     direita, o símbolo antes dela e as cotas à esquerda (embutimento ou descida). Devolve o topo da barra (cm)."""
     pe = b.pe
-    if b.gancho_cm:
-        g = b.gancho_cm / d.E
-        reto = (b.pos.comprimento_cm - b.gancho_cm) / d.E
-        pts = [(x + g, pe), (x, pe), (x, pe + reto)]
+    if b.gancho_cm or b.gancho_topo_cm:
+        # arranque com a dobra no pé; no tirante (fatia 7, D-426), também a dobra no topo da viga de cima, para o
+        # mesmo lado (figura de Sussekind)
+        g, gt = b.gancho_cm / d.E, b.gancho_topo_cm / d.E
+        reto = (b.pos.comprimento_cm - b.gancho_cm - b.gancho_topo_cm) / d.E
         topo = pe + reto
-        d.texto(N_TEXTOS, f"{b.gancho_cm}", (x, pe - 0.3))
-        txt = f"{b.pos.comprimento_cm - b.gancho_cm}"
+        pts = ([(x + g, pe)] if b.gancho_cm else []) + [(x, pe), (x, topo)] + ([(x + gt, topo)] if gt else [])
+        # o texto de cada dobra centralizado nela (Eng. Rodrigo, 20/11/2026)
+        if b.gancho_cm:
+            t_g = f"{b.gancho_cm}"
+            d.texto(N_TEXTOS, t_g, (x + max(g / 2 - largura(t_g) / 2, 0.0), pe - 0.3))
+        if b.gancho_topo_cm:
+            # abaixo da perna, dentro da viga (acima dela passa a linha do nível)
+            t_t = f"{b.gancho_topo_cm}"
+            d.texto(N_TEXTOS, t_t, (x + max(gt / 2 - largura(t_t) / 2, 0.15), topo - 0.15 - T))
+        txt = f"{b.pos.comprimento_cm - b.gancho_cm - b.gancho_topo_cm}"
         w = largura(txt)
         y_txt = (pe + topo) / 2 - w / 2
+        if not b.gancho_cm:
+            # tirante só com a dobra do topo: o reto perto da dobra, longe do pé-direito, que fica no meio do lance
+            y_txt = topo - 0.8 - w
         if b.nivel_cota is not None and y_txt - 0.1 < b.nivel_cota < y_txt + w + 0.1:
             # arranque curto (separado): o texto não cruza a linha do nível; acima dele, se cabe na barra
             y_txt = b.nivel_cota + 0.1 if b.nivel_cota + 0.1 + w <= topo else b.nivel_cota - 0.1 - w
@@ -1211,6 +1236,11 @@ def _barra_em_pe(d: _Det, b: _Barra, x: float, y_base: float, y_topo: float, aco
     if b.cota_esq is not None:
         lo, hi = sorted((pe, b.nivel_cota))
         _cota_vertical(d, x, lo, hi, f"{round(b.cota_esq * 100):d}")
+    if b.tirante and b.traspasse_cm:
+        # tirante (Eng. Rodrigo, 20/11/2026): o traspasse cotado à direita da barra, do nível de cima ao fim dele, para
+        # deixar explícito que ele é maior que o dos pilares (α0t do critério, D-426); à direita porque, na prumada, a
+        # barra do lance de cima fica à esquerda
+        _cota_vertical(d, x, y_topo, y_topo + b.traspasse_cm / d.E, f"{b.traspasse_cm:d}", lado=1.0)
     palavras = [str(b.q), f"N{b.pos.numero}", palavras_bitola(b.pos.bitola_mm), f"C={b.pos.comprimento_cm}"]
     L = comprimento_linha(palavras)
     if b.pos.tipo == "chumbador":
@@ -1251,12 +1281,13 @@ def _barra_em_pe(d: _Det, b: _Barra, x: float, y_base: float, y_topo: float, aco
     return topo
 
 
-def _cota_vertical(d: _Det, x: float, y0: float, y1: float, valor: str) -> None:
-    """Cota à esquerda da barra (embutimento, descida da espera): a linha a 0,45, as chamadas de 0,2 a 0,63."""
-    xl = x - COTA_BARRA
+def _cota_vertical(d: _Det, x: float, y0: float, y1: float, valor: str, lado: float = -1.0) -> None:
+    """Cota à esquerda da barra (embutimento, descida da espera; `lado` = 1: à direita, o traspasse do tirante): a
+    linha a 0,45, as chamadas de 0,2 a 0,63."""
+    xl = x + lado * COTA_BARRA
     d.linha(N_TEXTOS, (xl, y0 - COTA_ALEM), (xl, y1 + COTA_ALEM))
     for y in (y0, y1):
-        d.linha(N_TEXTOS, (x - COTA_GAP, y), (x - COTA_BARRA - COTA_ALEM, y))
+        d.linha(N_TEXTOS, (x + lado * COTA_GAP, y), (x + lado * (COTA_BARRA + COTA_ALEM), y))
         t = math.sqrt(0.5) * TIQUE / 2
         d.linha(N_TEXTOS, (xl + t, y - t), (xl - t, y + t))
     d.texto(N_TEXTOS, valor, (xl - COTA_TEXTO, (y0 + y1) / 2 - largura(valor) / 2), T, 90.0)
@@ -1321,6 +1352,18 @@ def _barras_do_lance(arm, lances, i: int, E: int, embutimento) -> tuple[list, li
     for p, q in _das_posicoes(arm, "chumbador", la.nivel):
         abaixo = p.medidas_cm[0]
         saida.append(_Barra(p, q, "nasce", topo_l - abaixo / E, cota_esq=abaixo / 100.0, nivel_cota=topo_l))
+    if getattr(arm, "tirante", False):
+        for b in saida:
+            b.tirante = True
+            if cima is not None and not cima.no_lance_de_baixo and not getattr(b.pos, "morre", False) \
+                    and b.pos.tipo in ("arranque", "longitudinal"):
+                b.traspasse_cm = cima.comprimento_cm
+    if i == len(lances) - 1 and getattr(arm, "gancho_topo_cm", 0):
+        # tirante (fatia 7): as barras que chegam ao topo dobram dentro da viga de cima
+        for b in saida:
+            if b.pos.tipo in ("arranque", "longitudinal") and not getattr(b.pos, "morre", False) \
+                    and not (b.pos.tipo == "arranque" and _das_posicoes(arm, "longitudinal", la.nivel)):
+                b.gancho_topo_cm = arm.gancho_topo_cm
     esperas = []
     if cima is not None and cima.no_lance_de_baixo:
         topo = la.cota_topo * 100.0 / E
@@ -1547,7 +1590,8 @@ def _lance_isolado(E, S, estilo, lances, i, arranjo, la, p_est, q_est, grampos, 
     x_n = x_a - estilo.nivel_a_seta
     todas = list(barras) + list(esperas)
     xs = _x_barras(todas, x_a + 0.6)
-    x_f = xs[-1] + FAIXA_DEPOIS_BARRA + (0.6 if any(getattr(b.pos, "engarrafa", False) for b in todas) else 0.0)
+    x_f = xs[-1] + FAIXA_DEPOIS_BARRA + (0.6 if any(getattr(b.pos, "engarrafa", False) for b in todas) else 0.0) \
+        + _folga_das_dobras(todas, E)
     x_r = x_f + estilo.faixa_a_borda
     _nivel(d, nome_base, yb, x_n, x_r)
     _nivel(d, la.nivel, yt, x_n, x_r)
@@ -1623,7 +1667,7 @@ def _prumada(E, S, estilo, lances, arranjos, partes, cobrimento, aco, aco_estrib
     n_max = max(len(p[4]) for p in partes)
     X_B = x_a + PRUMADA_BARRA + 0.8 * max(0, n_max - 3) + max(
         (GAP_COTA_LONGA if any(_cota_longa(b) for b in p[4]) else 0.0) for p in partes)
-    x_f = X_B + FAIXA_DEPOIS_BARRA
+    x_f = X_B + FAIXA_DEPOIS_BARRA + max(_folga_das_dobras(p[4], E) for p in partes)
     x_r = x_f + estilo.faixa_a_borda
     y0 = lances[0].cota_base * 100.0 / E
     _nivel(d, nivel_base, y0, x_n, x_r)

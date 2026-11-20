@@ -826,6 +826,10 @@ def barras_pilar(dados: dict) -> tuple[list, list, set]:
         # arranque separado do primeiro lance (U.13e3f, D-317): a colocação ainda monta o arranque como as barras
         # do primeiro lance; recusa em vez de verificar colisão com barras falsas
         raise ValueError("arranque separado do primeiro lance: colocação 3D ainda não feita (U.13e3f)")
+    if getattr(arm, "gancho_topo_cm", 0):
+        # tirante (fatia 7): a dobra no topo da viga de cima ainda não entra na colocação; recusa em vez de verificar
+        # colisão com a barra reta mais comprida
+        raise ValueError("tirante com dobra no topo: colocação 3D ainda não feita (fatia 7)")
     nome, c, aco = dados["nome"], float(dados["cobrimento"]), dados["aco"]
     emendas = {e.nivel: e for e in arm.emendas}
     p_arr = next((p for p in arm.posicoes if p.tipo == "arranque"), None)

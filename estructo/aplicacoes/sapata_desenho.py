@@ -108,12 +108,13 @@ class _Folha:
         self.objetos.append(dd.ObjetoDesenho(nivel=nivel, anotacao=DesenhoPlanta(
             tipo="Texto", pontos=[(x, y)], texto=texto, altura_texto=altura_mm, angulo=angulo, fonte=FONTE_FERRO)))
 
-    def cota(self, p1, p2, lado, afastamento, valor_m):
-        """Cota alinhada de p1 a p2, com a linha afastada para o `lado` (vetor unitário), valor escrito em cm."""
+    def cota(self, p1, p2, lado, afastamento, valor_m, texto=None):
+        """Cota alinhada de p1 a p2, com a linha afastada para o `lado` (vetor unitário), valor escrito em cm (ou o
+        `texto` dado, como «ø50» no pilar circular)."""
         meio = ((p1[0] + p2[0]) / 2 + lado[0] * afastamento, (p1[1] + p2[1]) / 2 + lado[1] * afastamento)
         self.objetos.append(dd.ObjetoDesenho(nivel=N_COTA, anotacao=DesenhoPlanta(
-            tipo="Cota alinhada", pontos=_cota_legivel([tuple(p1), tuple(p2), meio]), texto=texto_cm(valor_m),
-            altura_texto=TEXTO_MM)))
+            tipo="Cota alinhada", pontos=_cota_legivel([tuple(p1), tuple(p2), meio]),
+            texto=texto if texto is not None else texto_cm(valor_m), altura_texto=TEXTO_MM)))
 
     def caixa(self, objetos=None) -> tuple:
         cxs = []
@@ -183,16 +184,20 @@ def _faixas_pilares(d: sp.SapataDados, eixo_distribuicao: str) -> list:
     return [(min(q[k] for q in c) * 100, max(q[k] for q in c) * 100) for _, c in d.pilares]
 
 
-def representativa(pos: sp.Posicao, d: sp.SapataDados) -> int:
+def representativa(pos: sp.Posicao, d: sp.SapataDados, folga_cota: float = 0.0) -> int:
     """Índice da barra desenhada na planta: a mais perto de meio balanço do lado negativo (positivo na malha superior),
-    fora dos pilares com 1 cm de folga (SapataCalc)."""
+    fora dos pilares com 1 cm de folga (SapataCalc). `folga_cota` (cm): fora também da faixa da cota do pilar (à
+    esquerda dele nas barras paralelas a y, acima nas paralelas a x), para a barra não cair sobre a linha de cota
+    (regras de desenho técnico, Eng. Rodrigo, 20/11/2026)."""
     meia = (d.L if pos.direcao == "x" else d.B) * 50
     alvo = (-0.5 if pos.face == "inferior" else 0.5) * meia
     if pos.pilar is not None:                      # faixa sob pilar: a última barra (SapataCalc)
         alvo = max(pos.coordenadas)
     faixas = _faixas_pilares(d, "y" if pos.direcao == "x" else "x")
     ordem = sorted(range(len(pos.coordenadas)), key=lambda i: abs(pos.coordenadas[i] - alvo))
-    return next((i for i in ordem if not any(a - 1.0 < pos.coordenadas[i] < b + 1.0 for a, b in faixas)), ordem[0])
+    antes, depois = (folga_cota, 0.0) if pos.direcao == "y" else (0.0, folga_cota)
+    return next((i for i in ordem if not any(a - 1.0 - antes < pos.coordenadas[i] < b + 1.0 + depois
+                                             for a, b in faixas)), ordem[0])
 
 
 def plataforma(d: sp.SapataDados) -> tuple:
@@ -217,14 +222,19 @@ def _planta(f: _Folha, arm: sp.ArmacaoSapata) -> dict:
             f.prim(N_FORMA, "Linha", [a, b])
     for nome, contorno in d.pilares:
         # a hachura antes do contorno: fica por baixo da linha (pedido do Eng. Rodrigo, 20/11/2026)
-        hachura_pilar(f, [tuple(p) for p in contorno])
-        f.prim(N_PILAR, "Polilinha", contorno, fechada=True)
+        circ = None if arm.compativel_sapatacalc else circulo_de(contorno)
+        if circ is not None:                       # pilar circular: o círculo de verdade, com o diâmetro do modelo
+            hachura_pilar(f, contorno_desenhado(contorno))
+            f.prim(N_PILAR, "Círculo", [circ[:2]], raio=circ[2] / 2)
+        else:
+            hachura_pilar(f, [tuple(p) for p in contorno])
+            f.prim(N_PILAR, "Polilinha", contorno, fechada=True)
         if len(d.pilares) > 1:
             xs, ys = zip(*contorno)
             f.texto(N_PILAR, nome, ((min(xs) + max(xs)) / 2, min(ys) - 1.0 * t))
     faixas, pilha = {}, {"x": 0, "y": 0}
     for pos in arm.posicoes:
-        i = representativa(pos, d)
+        i = representativa(pos, d, 0.0 if arm.compativel_sapatacalc else 1.8 * t * 100)
         dd_ = pos.coordenadas[i] / 100
         meia_reta, cb = pos.reta / 200, pos.centro / 100
         nivel = N_BARRA_SUP if pos.face == "superior" else N_BARRA
@@ -351,6 +361,43 @@ def _caixa(contorno) -> tuple:
     return (min(xs), max(xs), min(ys), max(ys))
 
 
+def circulo_de(contorno) -> tuple | None:
+    """(cx, cy, diâmetro) m do pilar circular: o contorno é o polígono regular de mesma área do círculo
+    (`geometria.solidos.circulo_pilar`, D-81), raio r·√(π / (n/2·sen(2π/n))); None se o contorno não é esse polígono."""
+    n = len(contorno)
+    if n < 16:
+        return None
+    cx, cy = sum(p[0] for p in contorno) / n, sum(p[1] for p in contorno) / n
+    rs = [math.hypot(p[0] - cx, p[1] - cy) for p in contorno]
+    lados = [math.dist(a, b) for a, b in zip(contorno, list(contorno[1:]) + [contorno[0]])]
+    if max(rs) - min(rs) > 1e-6 or max(lados) - min(lados) > 1e-6:
+        return None
+    raio = sum(rs) / n / math.sqrt(math.pi / (n / 2 * math.sin(2 * math.pi / n)))
+    return (cx, cy, round(2 * raio, 4))
+
+
+def retangulo_girado(contorno) -> bool:
+    """Retângulo com os lados fora dos eixos (pilar girado): as cotas vão nos lados, não na caixa."""
+    if len(contorno) != 4:
+        return False
+    pts = [tuple(p) for p in contorno]
+    lados = [(b[0] - a[0], b[1] - a[1]) for a, b in zip(pts, pts[1:] + pts[:1])]
+    retos = all(abs(u[0] * v[0] + u[1] * v[1]) < 1e-9 for u, v in zip(lados, lados[1:] + lados[:1]))
+    alinhado = all(abs(u[0]) < 1e-9 or abs(u[1]) < 1e-9 for u in lados)
+    return retos and not alinhado
+
+
+def contorno_desenhado(contorno) -> list:
+    """O contorno do pilar na planta: o círculo de verdade (64 lados, raio do diâmetro) no pilar circular, para a
+    hachura acompanhar o círculo desenhado; os outros, como estão."""
+    c = circulo_de(contorno)
+    if c is None:
+        return [tuple(p) for p in contorno]
+    cx, cy, dm = c
+    return [(cx + dm / 2 * math.cos(2 * math.pi * k / 64), cy + dm / 2 * math.sin(2 * math.pi * k / 64))
+            for k in range(64)]
+
+
 def hachura_pilar(f: _Folha, contorno) -> None:
     """Pilar em planta cheio de cinza (pedido do Eng. Rodrigo, 12/11/2026; no DXF do SapataCalc, hachura sólida na
     cor 8)."""
@@ -399,13 +446,46 @@ def intervalo_corte(contorno, eixo: str, v: float) -> tuple | None:
     return (min(us), max(us)) if len(us) >= 2 and max(us) - min(us) > 1e-6 else None
 
 
-def _cotas_planta(f: _Folha, d: sp.SapataDados) -> None:
+def _cotas_pilar(f: _Folha, contorno) -> bool:
+    """Cotas do pilar circular (o diâmetro, «ø50», em cima) e do retângulo girado (os dois lados, alinhadas a eles e
+    para fora). True se cotou; False deixa a caixa (pilares retangular, L, U, T nos eixos)."""
+    t = f.t
+    circ = circulo_de(contorno)
+    if circ is not None:
+        cx, cy, dm = circ
+        f.cota((cx - dm / 2, cy), (cx + dm / 2, cy), (0.0, 1.0), dm / 2 + 1.0 * t, dm,
+               texto=f"ø{texto_cm(dm)}")
+        return True
+    if retangulo_girado(contorno):
+        pts = [tuple(p) for p in contorno]
+        cx, cy = sum(p[0] for p in pts) / 4, sum(p[1] for p in pts) / 4
+        arestas = list(zip(pts, pts[1:] + pts[:1]))
+        for k in (0, 1):
+            # dos dois lados paralelos, o que tem o texto da cota (à esquerda do sentido legível, `_cota_legivel`)
+            # para fora do pilar: o texto não cai sobre o contorno
+            for a, b in (arestas[k], arestas[k + 2]):
+                (a, b), = [_cota_legivel([a, b, (0.0, 0.0)])[:2]]
+                ux, uy = b[0] - a[0], b[1] - a[1]
+                comp = math.hypot(ux, uy)
+                nx, ny = -uy / comp, ux / comp
+                if (a[0] + b[0]) / 2 * nx + (a[1] + b[1]) / 2 * ny > cx * nx + cy * ny:
+                    f.cota(a, b, (nx, ny), 1.0 * t, comp)
+                    break
+        return True
+    return False
+
+
+def _cotas_planta(f: _Folha, d: sp.SapataDados, compativel: bool = True) -> None:
     """Totais em cima (B) e à esquerda (L); por dentro, a plataforma (trapezoidal) ou cada pilar; a cadeia da posição
     dos pilares quando não há um pilar só e centrado."""
     t = f.t
     bx, ly = d.B / 2, d.L / 2
     caixas = ([plataforma(d)] if d.h0 is not None else [_caixa(c) for _, c in d.pilares])
-    for x0, x1, y0, y1 in caixas:
+    for k, (x0, x1, y0, y1) in enumerate(caixas):
+        # pilar circular e retângulo girado: as cotas de verdade, não a caixa (regras de desenho técnico, Eng. Rodrigo,
+        # 20/11/2026: sapata sob pilares especiais na posição real)
+        if not compativel and d.h0 is None and _cotas_pilar(f, d.pilares[k][1]):
+            continue
         f.cota((x0, y1), (x1, y1), (0.0, 1.0), 1.0 * t, x1 - x0)
         f.cota((x0, y0), (x0, y1), (-1.0, 0.0), 1.0 * t, y1 - y0)
     for eixo, meia, lado in (("x", bx, (0.0, 1.0)), ("y", ly, (-1.0, 0.0))):
@@ -600,7 +680,7 @@ def documento(arm: sp.ArmacaoSapata, escala: int | None = None, magro: float = M
     t = f.t
     vao = VAO * t
     faixas = _planta(f, arm)
-    _cotas_planta(f, d)
+    _cotas_planta(f, d, arm.compativel_sapatacalc)
     _marcas_corte(f, d, f.caixa(), letras)
     planta = f.caixa()
 

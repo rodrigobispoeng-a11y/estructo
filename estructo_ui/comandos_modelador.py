@@ -393,6 +393,8 @@ class ComandosModelador:
                             lance.b, lance.h = op["b"], op["h"]
                     if op:
                         pilar.angulo, pilar.insercao = op["angulo"], op["insercao"]
+                        el.definir_forma(pilar, op["forma"])
+                        pilar.trabalho = op["trabalho"]
                 pilar = self.j.inserir_pilar(ajustar, selecionar=False)
                 if pilar is not None:
                     criados.append(pilar.nome)

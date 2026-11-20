@@ -4428,6 +4428,17 @@ class VistaPlanta(VistaDesenho2D):
         if self.comando == "pilar" and self.ponto_cursor is not None and op.get("b") and op.get("h"):
             cantos = retangulo_pilar(self.ponto_cursor[0], self.ponto_cursor[1], op["b"], op["h"],
                                      op.get("angulo") or 0.0, op.get("insercao") or "Centro")
+            forma = op.get("forma") or "Retangular"
+            if forma != "Retangular":                   # 20/11/2026: a prévia já com o L, o U, o T ou o círculo
+                from types import SimpleNamespace
+
+                from estructo.geometria.solidos import contorno_do_pilar
+                from estructo.modelo import elementos as el
+                abas = el.abas_padrao(forma, op["b"], op["h"]) if forma in el.FORMAS_COM_ABAS else None
+                cantos = contorno_do_pilar(
+                    SimpleNamespace(x=self.ponto_cursor[0], y=self.ponto_cursor[1], angulo=op.get("angulo") or 0.0,
+                                    insercao=op.get("insercao") or "Centro", forma=forma, canto_abas="Canto 1"),
+                    SimpleNamespace(b=op["b"], h=op["h"], poligono=None, abas=abas))
             caminho.addPolygon(QPolygonF([QPointF(*c) for c in cantos]))
             caminho.closeSubpath()
         elif (self.comando in ("bordo", "abertura") and self.forma_lancamento() != "Poligonal"

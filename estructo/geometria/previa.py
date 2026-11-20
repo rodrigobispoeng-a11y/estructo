@@ -53,6 +53,7 @@ def solidos_da_previa(edificio, pavimento_id: str, tipo: str, pontos, opcoes: di
         pilar.insercao = opcoes.get("insercao") or "Centro"
         for lance in pilar.lances:
             lance.b, lance.h = b, h
+        el.definir_forma(pilar, opcoes.get("forma") or "Retangular")      # 20/11/2026: L, U, T e circular
         return _marcar(so.solidos_do_pilar(edificio, pilar))
     if tipo == "Viga":
         if len(pontos) < 2 or not opcoes.get("b") or not opcoes.get("h"):

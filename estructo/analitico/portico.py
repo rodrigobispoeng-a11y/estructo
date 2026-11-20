@@ -228,7 +228,7 @@ class _Gerador:
         ordem = {(i.pavimento_id, i.indice): k for k, i in enumerate(self.instancias)}
         auxiliares = sorted(self.niveis_auxiliares(), key=lambda a: a[:4])
         for pilar in sorted(self.ed.pilares, key=lambda x: x.id):
-            com_abas = pilar.forma in ("Em L", "Em U") and all(lc.abas for lc in pilar.lances)      # K.2e3
+            com_abas = pilar.forma in ("Em L", "Em U", "Em T") and all(lc.abas for lc in pilar.lances)      # K.2e3
             if pilar.forma not in ("Retangular", "Circular") and not com_abas \
                     and not all(lc.poligono for lc in pilar.lances):
                 self.erro("K2-SECAO", f"{pilar.nome}: seção {pilar.forma} sem contorno no lance; desenhe o pilar como "
@@ -263,7 +263,7 @@ class _Gerador:
                     z1 -= p.desnivel_topo
                 origem_no = ct.OrigemAnalitica(pilar.id, pilar.revisao, "no", None, inst.indice, 1, "pilar")
                 no_nivel = self.no(cx, cy, z0, pav.id, inst.indice, origem_no)
-                if lance.poligono or (lance.abas and pilar.forma in ("Em L", "Em U")):
+                if lance.poligono or (lance.abas and pilar.forma in ("Em L", "Em U", "Em T")):
                     secao = self.secao_poligonal(poligono, p.angulo)        # K.2e3: o L e o U pelo contorno
                 elif pilar.forma == "Circular":
                     secao = self.secao_circular(lance.b)          # K.2e1: diâmetro = b; seção exata, não o polígono
@@ -370,7 +370,7 @@ class _Gerador:
         if getattr(pilar, "pilar_parede", "Não") != "Discretizado":
             return []
         from estructo.pilares.laminas import laminas_do_pilar
-        if lance.poligono or p.forma not in ("Retangular", "Em L", "Em U"):
+        if lance.poligono or p.forma not in ("Retangular", "Em L", "Em U", "Em T"):
             self.aviso("U11D-SEM-LAMINAS", f"{pilar.nome}: pilar {p.forma} sem lâminas; discretizado como barra única",
                        pilar.id)
             return []

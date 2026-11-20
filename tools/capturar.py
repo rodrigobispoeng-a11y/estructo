@@ -801,6 +801,34 @@ def criar(nome: str):
             planta.mover_cursor(QPointF(alvo_px.x() + 4, alvo_px.y() + 3))
         janela.statusBar().clearMessage()
         return janela
+    if nome in ("pilar_em_t_lancando", "pilar_em_t_propriedades"):   # 20/11/2026: pilar Em T tirante pela barra
+        from PySide6.QtWidgets import QApplication
+        janela = criar("planta")
+        planta = janela.abas_centrais.currentWidget().plantas["Planta"]
+        planta.botao_medir.setChecked(False)
+        e = planta.edificio
+        janela.resize(1600, 900)
+        janela.show()
+        janela.iniciar_comando("modelagem.pilar")
+        campos = janela.barra_opcoes.campos
+        campos["b"].definir_valor(0.60)
+        campos["h"].definir_valor(0.50)
+        campos["forma"].definir_valor("Em T")
+        campos["trabalho"].definir_valor("Só tração (tirante)")
+        x, y = 4.2, 2.6
+        if nome == "pilar_em_t_propriedades":
+            planta.ponto_escolhido((x, y))
+            planta.cancelar()
+            janela._selecionar_do_3d({e.pilares[-1].id})
+        planta.enquadrar()
+        for _ in range(5):
+            planta.zoom_em(planta.canvas.mapFromScene(x, y), 1.25)
+        planta.canvas.centerOn(x, y)
+        if nome == "pilar_em_t_lancando":
+            planta.mover_cursor(planta.canvas.mapFromScene(x, y).toPointF())
+        QApplication.instance().processEvents()
+        janela.statusBar().clearMessage()
+        return janela
     if nome == "desenho_pilar":                  # U.13c: armação do pilar no modelo da prancha (3 lances e arranque)
         from estructo.aplicacoes import pilar_desenho as pdz
         from estructo.pilares import armacao as arp

@@ -177,7 +177,7 @@ def _dimensao_pilar(pilar, lance) -> str:
         return f"A={abs(pg.area_assinada(lance.poligono)) * 1e4:.0f} cm²"
     if getattr(pilar, "forma", "") == "Circular":
         return f"Ø{_cm(lance.b)}"
-    if getattr(lance, "abas", None) and getattr(pilar, "forma", "") in ("Em L", "Em U"):     # K.2e3: L60/40, U80/50
+    if getattr(lance, "abas", None) and getattr(pilar, "forma", "") in ("Em L", "Em U", "Em T"):     # K.2e3: L60/40, U80/50, T60/50
         return f"{pilar.forma[-1]}{_cm(lance.b)}/{_cm(lance.h)}"
     return f"{_cm(lance.b)}/{_cm(lance.h)}"
 

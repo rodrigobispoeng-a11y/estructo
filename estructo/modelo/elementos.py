@@ -28,7 +28,7 @@ def _novo_id() -> str:
     return str(uuid.uuid4())
 
 
-FORMAS_PILAR = ("Retangular", "Em L", "Em U", "Circular", "Poligonal", "Perfil")
+FORMAS_PILAR = ("Retangular", "Em L", "Em U", "Em T", "Circular", "Poligonal", "Perfil")
 INSERCOES_PILAR = ("Centro", "Canto 1", "Canto 2", "Canto 3", "Canto 4")
 # D-276 (decisão do Eng. Rodrigo, 14/11/2026): "Vinculado no solo" é o padrão e não exige fundação lançada; na última
 # opção o apoio embaixo é reconhecido sozinho (sapata ou bloco que lista o pilar, pilar abaixo, muro ou cortina)
@@ -834,11 +834,14 @@ def sincronizar_lances(edificio, pilar: Pilar) -> None:
 
 
 CANTOS_ABAS = ("Canto 1", "Canto 2", "Canto 3", "Canto 4")
-FORMAS_COM_ABAS = {"Em L": 2, "Em U": 3}
+FORMAS_COM_ABAS = {"Em L": 2, "Em U": 3, "Em T": 2}     # T: (mesa em x, alma em y; 20/11/2026)
 
 
 def abas_padrao(forma: str, b: float, h: float) -> list[tuple[float, float]]:
-    """Abas iniciais ao escolher Em L ou Em U a partir de b × h (espessura de 20 cm, menor que a outra aba)."""
+    """Abas iniciais ao escolher Em L, Em U ou Em T a partir de b × h (espessura de 20 cm, menor que a outra aba). T:
+    a mesa (b, espessura) em cima e a alma (h = altura total, espessura) centrada embaixo."""
+    if forma == "Em T":
+        return [(b, min(0.20, h / 2)), (h, min(0.20, b / 3))]
     if forma == "Em L":
         return [(b, min(0.20, h / 2)), (h, min(0.20, b / 2))]
     return [(b, min(0.20, h / 2)), (h, min(0.20, b / 3)), (h, min(0.20, b / 3))]
@@ -852,8 +855,25 @@ def definir_abas(pilar: Pilar, lance: LancePilar, abas) -> None:
     lance.abas = [(float(c), float(e)) for c, e in abas]
     lance.poligono = None
     lance.b = lance.abas[0][0]
-    lance.h = lance.abas[1][0] if pilar.forma == "Em L" or len(lance.abas) < 3 else max(lance.abas[1][0],
+    lance.h = lance.abas[1][0] if pilar.forma in ("Em L", "Em T") or len(lance.abas) < 3 else max(lance.abas[1][0],
                                                                                          lance.abas[2][0])
+
+
+FORMAS_DO_LANCAMENTO = ("Retangular", "Em L", "Em U", "Em T", "Circular")   # escolhidas já ao lançar (20/11/2026)
+
+
+def definir_forma(pilar: Pilar, forma: str) -> None:
+    """Forma do pilar a partir da caixa b × h de cada lance (lançamento, 20/11/2026): Em L, Em U e Em T recebem as abas
+    de `abas_padrao` (mesa/alma com 20 cm, editáveis nas Propriedades); as outras formas ficam sem abas."""
+    if forma not in FORMAS_PILAR:
+        raise ValueError(f"forma de pilar desconhecida: {forma}")
+    pilar.forma = forma
+    for lc in pilar.lances:
+        if forma in FORMAS_COM_ABAS:
+            if not lc.abas or len(lc.abas) != FORMAS_COM_ABAS[forma]:
+                definir_abas(pilar, lc, abas_padrao(forma, lc.b, lc.h))
+        else:
+            definir_abas(pilar, lc, None)
 
 
 def problemas_abas(forma: str, abas) -> list[str]:
@@ -866,7 +886,7 @@ def problemas_abas(forma: str, abas) -> list[str]:
     if not all(_finito(v) and v > 0 for par in abas for v in par):
         return ["comprimento e espessura das abas devem ser maiores que zero"]
     (c0, e0), (c1, e1) = abas[0], abas[1]
-    if forma == "Em L":
+    if forma in ("Em L", "Em T"):      # T: a mesa mais fina que a altura e a alma mais fina que a mesa
         if e0 >= c1 or e1 >= c0:
             return ["a espessura de uma aba deve ser menor que o comprimento da outra"]
         return []

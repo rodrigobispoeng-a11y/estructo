@@ -56,6 +56,9 @@ def geometria_do_lance(pilar, lance) -> tuple[str, float, float, float, float, f
     if pilar.forma == "Em U" and lance.abas:
         (lx, ea), (l1, e1) = lance.abas[0], lance.abas[1]
         return "U", lx, l1, e1, ea, 0.0                           # a aba da direita: `aba_da_direita`
+    if pilar.forma == "Em T" and lance.abas:
+        (lx, em), (ly, ea) = lance.abas[0], lance.abas[1]
+        return "T", lx, ly, ea, em, 0.0                           # mesa em cima e alma centrada nos dois (`secao_avulsa`)
     if pilar.forma == "Circular" and not lance.poligono:
         return "circular", lance.b, lance.b, 0.0, 0.0, 0.0        # U.10b2l: diâmetro = b (`solidos.contorno_do_pilar`)
     raise FormaNaoDimensionada(f"pilar {pilar.forma.lower()} ainda não é dimensionado no modelo (U.10b2)")
@@ -192,7 +195,7 @@ def efeitos_localizados(pilar, lance, comprimento: float):
     (HIPÓTESE, D-306 item 4)."""
     from estructo.pilares.laminas import laminas_do_pilar
     from estructo.pilares.pilar_parede import dispensa_efeitos_localizados
-    if pilar.forma not in ("Retangular", "Em L", "Em U") or getattr(lance, "poligono", None):
+    if pilar.forma not in ("Retangular", "Em L", "Em U", "Em T") or getattr(lance, "poligono", None):
         return None
     vinculos = {k: tuple(v) for k, v in (getattr(pilar, "vinculos_laminas", None) or {}).items()}
     return dispensa_efeitos_localizados(laminas_do_pilar(pilar, lance), comprimento, fixado_nas_lajes=True,

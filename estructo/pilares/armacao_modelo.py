@@ -99,7 +99,7 @@ def arranjos_do_modelo(edificio, pilar, resultados: dict, esforcos) -> list[tupl
     `aplicacoes.pilar_desenho.documento` pede. Valida os lances como `lances_de_armacao`."""
     lances_de_armacao(edificio, pilar, resultados, esforcos)
     cotas = _cotas(esforcos, pilar.id)
-    if pilar.forma in ("Circular", "Em L", "Em U"):   # sem arranjo por face (U.13e3c1, U.13e3e2)
+    if pilar.forma in ("Circular", "Em L", "Em U", "Em T"):   # sem arranjo por face (U.13e3c1, U.13e3e2)
         return [(0, 0)] * len(_chaves(pilar, resultados, cotas))
     return [(resultados[k].escolha.arranjo.nx, resultados[k].escolha.arranjo.ny)
             for k in _chaves(pilar, resultados, cotas)]
@@ -120,10 +120,10 @@ def lances_de_armacao(edificio, pilar, resultados: dict, esforcos) -> tuple[list
     chaves = _chaves(pilar, resultados, cotas)
     if not chaves:
         raise ArmacaoNaoCoberta(f"{pilar.nome}: nenhum lance dimensionado")
-    if pilar.forma not in ("Retangular", "Circular", "Em L", "Em U"):
+    if pilar.forma not in ("Retangular", "Circular", "Em L", "Em U", "Em T"):
         raise ArmacaoNaoCoberta(f"{pilar.nome}: pilar {pilar.forma.lower()} (armação no U.13e3)")
     circular = pilar.forma == "Circular"
-    poligonal = pilar.forma in ("Em L", "Em U")
+    poligonal = pilar.forma in ("Em L", "Em U", "Em T")
     from estructo.modelo import pavimento_tipo as pt
     from estructo.pilares.dimensionamento import cobrimento_do_pilar
     out = []

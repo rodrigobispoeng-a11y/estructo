@@ -501,7 +501,7 @@ PHI_PORTA_ESTRIBO_MIN = 8.0       # mm, D-427 (hipótese): porta-estribo no mín
 
 
 def porta_estribos(d: SapataDados) -> Malha | None:
-    """D-427 (recomendação, aguarda o Eng. Rodrigo): sem malha superior de cálculo, os estribos da malha única ganham
+    """D-427 (decidida pelo Eng. Rodrigo em 20/11/2026): sem malha superior de cálculo, os estribos da malha única ganham
     barras construtivas no topo, uma em cada linha de ramos (os cantos de cima do estribo fechado precisam de barra
     longitudinal para o gancho a 135° envolver, NBR 6118:2023 9.4.6). Os ramos de cada estribo estão ao longo de x
     (SapataCalc design.malha_transversal), então as barras são paralelas a y, nas abscissas dos ramos. None sem
@@ -512,7 +512,13 @@ def porta_estribos(d: SapataDados) -> Malha | None:
     xs = sorted({round(v, 4) for x0, _y0, x1, _y1 in e.pares for v in (x0, x1)})
     if not xs:
         return None
-    return Malha(phi=max(PHI_PORTA_ESTRIBO_MIN, float(e.phi)), n=len(xs), s=float(e.s), coordenadas=tuple(xs))
+    # Eng. Rodrigo (20/11/2026, cartão da D-427): só na região armada; a barra vai de meia grade antes do primeiro
+    # estribo a meia grade depois do último (mais o cobrimento, que a reta desconta), sem passar da base
+    ys = [v for _x0, y0, _x1, y1 in e.pares for v in (y0, y1)]
+    v0 = max(-d.L / 2, min(ys) - e.s / 2 - d.cobrimento)
+    v1 = min(d.L / 2, max(ys) + e.s / 2 + d.cobrimento)
+    return Malha(phi=max(PHI_PORTA_ESTRIBO_MIN, float(e.phi)), n=len(xs), s=float(e.s), coordenadas=tuple(xs),
+                 vao=(v0, v1))
 
 
 def detalhar(d: SapataDados, compativel_sapatacalc: bool | None = None) -> ArmacaoSapata:
@@ -604,7 +610,7 @@ def detalhar(d: SapataDados, compativel_sapatacalc: bool | None = None) -> Armac
         if porta is not None and chave == "superior_y":
             pos.origem = "Porta-estribos (construtiva, D-427): uma barra no topo em cada linha de ramos dos estribos"
             avisos.append(f"{pos.nome}: porta-estribos construtivos no topo, nos cantos de cima dos estribos (D-427, "
-                          "hipótese aguardando o Eng. Rodrigo).")
+                          "decidida pelo Eng. Rodrigo em 20/11/2026).")
         posicoes.append(pos)
         if pos.comprimento > BARRA_COMERCIAL + 1e-6:
             avisos.append(f"{pos.nome}: C = {pos.comprimento} cm passa da barra comercial de 12 m; emendas por "

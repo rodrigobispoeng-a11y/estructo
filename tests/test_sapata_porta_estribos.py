@@ -4,6 +4,8 @@ Oráculo à mão: estribos fechados de dois ramos ao longo de x (SapataCalc desi
 dois estribos por fila nas filas y = ±0,26 m, com ramos em x = −0,39/−0,13 e 0,13/0,39. Os cantos de cima ficam
 nessas quatro abscissas: 4 barras paralelas a y, em −39, −13, 13 e 39 cm, ø 8 (o do estribo, mínimo de 8 mm). O
 gancho a 135° do estribo envolve barra longitudinal no canto (NBR 6118:2023, 9.4.6).
+Só na região armada (Eng. Rodrigo, 20/11/2026): de meia grade antes da primeira fila a meia grade depois da última,
+mais o cobrimento que a reta desconta: vão de −0,26 − 0,13 − 0,03 = −0,42 a 0,42 m; reta = 84 − 2·3 = 78 cm.
 """
 from __future__ import annotations
 
@@ -26,6 +28,7 @@ def test_porta_estribos_nos_cantos_de_cima():
     assert (pe.direcao, pe.phi, pe.quantidade) == ("y", 8.0, 4)
     assert [round(c) for c in pe.coordenadas] == [-39, -13, 13, 39]
     assert "D-427" in pe.origem
+    assert pe.reta == 78
     assert arm.estribos and arm.estribos[0].nome == "N4"          # numerados depois das barras
 
 

@@ -102,6 +102,9 @@ TESTES_LENTOS = {
 # passo separado sem -n. Não deixam de rodar. Um item é um teste ou um arquivo inteiro.
 TESTES_SERIAIS = {
     "tests/test_mcp_m2b.py",
+    # 20/11/2026 (PR #545): com -n 3 no Windows, o selectRow da tabela de pilares não chegou à seleção da janela em
+    # duas rodadas seguidas (passa num processo só e no Linux); o PR não mexe na tela
+    "tests/test_tabelas_painel.py::test_selecao_cruzada_com_a_arvore_e_o_painel",
 }
 
 

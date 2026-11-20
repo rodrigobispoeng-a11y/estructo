@@ -262,8 +262,18 @@ def _estribos_planta(f: _Folha, arm: sp.ArmacaoSapata) -> None:
             f.prim(N_BARRA_CORTE, "Círculo", [(x0, y0)], raio=r)
             f.prim(N_BARRA_CORTE, "Círculo", [(x1, y1)], raio=r)
         x0, y0, x1, y1 = max(tracos, key=lambda q: sum(q))
-        f.texto(N_COTA, f"{est.quantidade} {est.nome}", (max(x0, x1) + 0.4 * t, max(y0, y1) + 0.3 * t),
-                alinhar="esquerda")
+        if arm.compativel_sapatacalc:
+            f.texto(N_COTA, f"{est.quantidade} {est.nome}", (max(x0, x1) + 0.4 * t, max(y0, y1) + 0.3 * t),
+                    alinhar="esquerda")
+            continue
+        # pedido do Eng. Rodrigo (20/11/2026, regras de desenho técnico): a chamada sai da planta, acima da borda, com
+        # uma linha de chamada até o estribo, para não ficar sobre o contorno nem sobre a linha de distribuição
+        ytopo = arm.dados.L / 2
+        xm, ym = (x0 + x1) / 2, max(y0, y1)
+        f.prim(N_COTA, "Linha", [(xm, ym + r), (xm, ytopo + 0.5 * t)])
+        rot = f"{est.quantidade} {est.nome}"
+        w = len(rot) * LARGURA_LETRA * TEXTO_MM * f.mm
+        f.texto(N_COTA, rot, (min(xm, arm.dados.B / 2 - 1.5 * t - w / 2), ytopo + 1.1 * t))
 
 
 def _u_local(pos: sp.Posicao) -> list:
@@ -303,18 +313,16 @@ def _croqui_estribo(f: _Folha, est: sp.PosicaoEstribo, aco: str) -> None:
     t = f.t
     B, H = est.b / 100, est.h / 100
     barra = tf.estribo_retangular(B, H, est.phi, aco, 135)
+    # pedido do Eng. Rodrigo (20/11/2026, regras de desenho técnico: texto nunca sobre texto nem sobre linha): chamada
+    # na horizontal, em duas linhas embaixo do estribo (como o croqui do estribo do pilar), e os ganchos abaixo dela
     f.objetos.append(dd.ObjetoDesenho(nivel=N_FERRO, ferro=Ferro(
         pontos=list(barra.pontos), bitola=est.phi, aco=aco, uso="estribo", fechada=barra.fechada, pino=barra.pino,
         marca=int(est.nome[1:]), quantidade=est.quantidade, tipo="estribo", ganchos_no_eixo=True,
-        pontas_gancho=[1, 1])))
-    # a chamada do editor fica em pé, do lado de fora do lado maior (à direita): as medidas vão à esquerda e acima
-    # e abaixo do comprimento dela, para não se cruzarem
-    ferro = f.objetos[-1].ferro
-    meia = len(fdz.texto_chamada(ferro, formato=FORMATO)) * LARGURA_LETRA * TEXTO_MM * f.mm / 2
+        pontas_gancho=[1, 1], chamada=[B / 2, -0.8 * t])))
     alturas = f"{min(est.alturas)} a {est.h}" if est.variavel else str(est.h)
     f.texto(N_COTA, alturas, (-1.0 * t - len(alturas) * LARGURA_LETRA * TEXTO_MM * f.mm / 2, H / 2))
-    f.texto(N_COTA, str(est.b), (B / 2, max(H + 1.2 * t, H / 2 + meia + 1.0 * t)))
-    f.texto(N_COTA, f"ganchos 135° de {est.gancho} cm", (B / 2, min(-2.6 * t, H / 2 - meia - 1.2 * t)))
+    f.texto(N_COTA, str(est.b), (B / 2, H + 1.2 * t))
+    f.texto(N_COTA, f"ganchos 135° de {est.gancho} cm", (B / 2, -4.6 * t))
 
 
 def _por_direcao(arm: sp.ArmacaoSapata, direcao: str) -> list:
@@ -703,4 +711,6 @@ def _mover_croqui(objetos: list, dx: float, dy: float) -> None:
     for o in objetos:
         if o.ferro is not None:
             o.ferro.pontos = [(x + dx, y + dy) for x, y in o.ferro.pontos]
+            if o.ferro.chamada is not None:
+                o.ferro.chamada = [o.ferro.chamada[0] + dx, o.ferro.chamada[1] + dy]
     _transladar(objetos, dx, dy)

@@ -512,9 +512,10 @@ def porta_estribos(d: SapataDados) -> Malha | None:
     xs = sorted({round(v, 4) for x0, _y0, x1, _y1 in e.pares for v in (x0, x1)})
     if not xs:
         return None
-    # Eng. Rodrigo (21/11/2026, substitui o «só na região armada» de 20/11): a barra vai até o cobrimento, como
-    # qualquer malha superior (sem vão próprio): por dentro das pernas da inferior paralela (D-382, `recuo_superior`)
-    return Malha(phi=max(PHI_PORTA_ESTRIBO_MIN, float(e.phi)), n=len(xs), s=float(e.s), coordenadas=tuple(xs))
+    # Eng. Rodrigo (21/11/2026, substitui o «só na região armada» de 20/11): a barra vai de cobrimento a cobrimento,
+    # com a mesma reta da inferior paralela (sem o recuo D-382 da malha superior; confirmado por ele às 20h58 UTC)
+    return Malha(phi=max(PHI_PORTA_ESTRIBO_MIN, float(e.phi)), n=len(xs), s=float(e.s), coordenadas=tuple(xs),
+                 vao=(-d.L / 2, d.L / 2))
 
 
 def detalhar(d: SapataDados, compativel_sapatacalc: bool | None = None) -> ArmacaoSapata:

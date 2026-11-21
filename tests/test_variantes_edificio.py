@@ -67,3 +67,13 @@ def test_tornar_principal_troca_os_papeis_e_leva_a_lista_de_emissao():
     assert ed.variante["descricao"] == "Principal anterior"
     assert v1.folhas == folhas and ed.folhas == []
     assert not [p for p in validar(projeto) if p.caminho.endswith("variante_de")]
+
+
+def test_copia_com_muro_nao_repete_id():
+    """Achado ao gerar o edifício-modelo (21/11/2026): Duplicar copiava o muro com o mesmo id («ID repetido»)."""
+    from estructo.modelo import ERRO
+    projeto = projeto_exemplo()
+    ed = projeto.edificios[0]
+    assert any(p.muros for p in ed.pavimentos)
+    va.criar_variante(projeto, ed)
+    assert not [p.mensagem for p in validar(projeto) if p.severidade == ERRO]

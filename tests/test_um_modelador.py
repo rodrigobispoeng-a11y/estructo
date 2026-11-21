@@ -17,7 +17,7 @@ def test_abrir_outro_pavimento_usa_o_mesmo_modelador(qtbot):
     planta = editor.plantas["Planta"]
     assert planta.pavimento_ativo == outro.id
     assert "›" not in janela.abas_centrais.tabText(janela.abas_centrais.currentIndex())
-    combo = editor.findChild(QComboBox, "pavimentoModelador")
+    combo = janela.linha_contexto.findChild(QComboBox, "pavimentoModelador")   # 21/11: linha de contexto
     assert combo is not None and combo.currentData() == outro.id
     combo.setCurrentIndex(combo.findData(tipo.id))
     combo.activated.emit(combo.currentIndex())                       # escolha do usuário na barra

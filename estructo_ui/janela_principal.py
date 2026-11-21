@@ -334,7 +334,24 @@ class JanelaPrincipal(QMainWindow):
         self._coluna_topo = coluna_topo   # a barra de etapas entra logo abaixo da barra superior
         coluna_topo.addWidget(self.ribbon)
         self.barra_opcoes = BarraOpcoes()
-        coluna_topo.addWidget(self.barra_opcoes)
+        # 21/11/2026 (pedido do Eng. Rodrigo, como o Revit): uma só linha de contexto logo abaixo da ribbon, na
+        # largura toda, e as guias abaixo dela. Leva a barra da planta do editor atual (modelo de vista, pavimento,
+        # Selecionar/Medir/Corte, coordenadas) e, com um comando ativo, as opções dele (barra de opções)
+        self.linha_contexto = QFrame()
+        self.linha_contexto.setObjectName("linhaContexto")
+        linha = QHBoxLayout(self.linha_contexto)
+        linha.setContentsMargins(4, 0, 4, 0)
+        linha.setSpacing(0)
+        self.rotulo_contexto = QLabel()
+        self.rotulo_contexto.setObjectName("rotuloContexto")
+        linha.addWidget(self.rotulo_contexto)
+        self._linha_barras = QHBoxLayout()
+        self._linha_barras.setSpacing(0)
+        linha.addLayout(self._linha_barras)
+        linha.addWidget(self.barra_opcoes)
+        linha.addStretch(1)
+        self._barras_contexto: list = []        # (barra, janela do editor de onde ela veio)
+        coluna_topo.addWidget(self.linha_contexto)
         self.setMenuWidget(topo)
         self.ribbon.currentChanged.connect(self._ao_trocar_aba)
         self.registro = RegistroComandos(self.configuracoes, self)
@@ -468,6 +485,7 @@ class JanelaPrincipal(QMainWindow):
 
         self._montar_barra_de_estado()
         self.abas_centrais.currentChanged.connect(lambda *_: self._aplicar_perfil_de_area())
+        self.abas_centrais.currentChanged.connect(lambda *_: self._atualizar_linha_contexto())
 
         self.menu_paineis = QMenu("Painéis", self)
         for dock in self.paineis():
@@ -8120,6 +8138,30 @@ class JanelaPrincipal(QMainWindow):
             barra.addWidget(combo)
         self._seletores_planta = [*self._seletores_planta, (combo, planta)]
         self._sincronizar_seletores_planta()
+        self._levar_para_linha_contexto(barra, janela)
+
+    def _levar_para_linha_contexto(self, barra, origem) -> None:
+        """A barra da janela da planta sai do editor e entra na linha de contexto (21/11/2026); some com a janela."""
+        self._linha_barras.addWidget(barra)
+        self._barras_contexto.append((barra, origem))
+        origem.destroyed.connect(barra.deleteLater)
+        self._atualizar_linha_contexto()
+
+    def _atualizar_linha_contexto(self) -> None:
+        """Mostra só a barra do editor da guia atual; sem nenhuma, o nome da guia (a linha não muda de altura)."""
+        atual = self.abas_centrais.currentWidget()
+        vivas, alguma = [], False
+        for barra, origem in self._barras_contexto:
+            if not (shiboken6.isValid(barra) and shiboken6.isValid(origem)):
+                continue
+            vivas.append((barra, origem))
+            mostrar = atual is not None and atual.isAncestorOf(origem)
+            barra.setVisible(mostrar)
+            alguma = alguma or mostrar
+        self._barras_contexto = vivas
+        indice = self.abas_centrais.currentIndex()
+        self.rotulo_contexto.setText("" if alguma else f"  {self.abas_centrais.tabText(indice)}" if indice >= 0 else "")
+        self.rotulo_contexto.setVisible(not alguma)
 
     _seletores_planta: list = []
 

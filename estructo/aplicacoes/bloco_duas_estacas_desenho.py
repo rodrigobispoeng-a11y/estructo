@@ -20,7 +20,7 @@ Arranjo medido no DXF do BE25 (cm de papel em 1:25):
 
 Regras das outras frentes que valem aqui (e prevalecem sobre a prancha): sem linha do topo do bloco no trecho do pilar
 cortado, pilar além do plano em vista, arranques tracejados com «PREVER ARRANQUES», círculos das barras cortadas no
-A-A vazados de ~0,9 mm com linha de 0,20 mm e tangentes às linhas dos ferros, faixas com o tique inclinado do formato
+A-A vazados de ~0,9 mm com linha de 0,20 mm e tangentes às linhas dos ferros, faixas com seta aberta nas pontas (21/11/2026) no formato
 do escritório, contorno e ferros 0,35 mm, textos em Romans, tabela só na folha. Coordenadas em m, origem no centro do
 bloco em planta.
 """
@@ -31,7 +31,7 @@ from dataclasses import asdict
 
 from estructo.aplicacoes import bloco_desenho as bd
 from estructo.desenho import documento as dd
-from estructo.desenho.ferro_desenho import AFASTAMENTO_TEXTO_MM, FORMATO_ESCRITORIO, Ferro, tique
+from estructo.desenho.ferro_desenho import AFASTAMENTO_TEXTO_MM, FORMATO_ESCRITORIO, Ferro, seta_aberta
 from estructo.desenho.ferros import texto_bitola
 from estructo.fundacoes.blocos import armacao as ar
 from estructo.fundacoes.blocos.contrato import Bloco, bloco_para_dict
@@ -116,15 +116,16 @@ class _Duas(bd._Desenho):
         self._marcas2(x0, y0, x1, y1)
 
     def _faixa_texto(self, a, b, texto: str) -> None:
-        """Faixa desenhada à parte (sem o ferro): linha, tiques do formato do escritório e o texto do lado de fora
+        """Faixa desenhada à parte (sem o ferro): linha, setas abertas nas pontas e o texto do lado de fora
         (à esquerda da linha vertical, em cima da horizontal), como `ferro_desenho.representacao`."""
         f = self.f
         f.prim(bd.N_COTA, "Linha", [a, b])
         u = ((b[0] - a[0]), (b[1] - a[1]))
         n = math.hypot(*u)
         u = (u[0] / n, u[1] / n)
-        for p in (a, b):
-            f.prim(bd.N_COTA, "Linha", list(tique(p, u, f.mm)))
+        for p, sg in ((a, -1.0), (b, 1.0)):          # seta aberta nas pontas (pedido de 21/11/2026)
+            for r in seta_aberta(p, (u[0] * sg, u[1] * sg), f.mm):
+                f.prim(bd.N_COTA, "Linha", list(r))
         vertical = abs(u[0]) < 1e-9
         d = (AFASTAMENTO_TEXTO_MM + bd.TEXTO_MM / 2) * f.mm
         meio = ((a[0] + b[0]) / 2 - (d if vertical else 0.0), (a[1] + b[1]) / 2 + (0.0 if vertical else d))
@@ -288,7 +289,7 @@ class _Duas(bd._Desenho):
         perna, reto = peca.trechos[0] / 100.0, peca.trechos[1] / 100.0
         pts = bd._u(reto, perna, para_cima)
         base = 0.0 if para_cima else -perna            # a linha mais baixa do croqui
-        f.objetos.append(dd.ObjetoDesenho(nivel=bd.N_FERRO, ferro=Ferro(
+        f.objetos.append(dd.ObjetoDesenho(nivel=bd.N_FERRO, ferro=Ferro(ponta_faixa="seta", 
             pontos=pts, bitola=peca.bitola, aco="50A", marca=peca.marca, faixa=faixa,
             quantidade=1 if faixa else peca.quantidade, comprimento_cm=peca.comprimento_cm,
             arcos=None if arredondado else [], chamada=[reto / 2.0, -CHAMADA_U_MM * f.mm],    # medida do reto (BE25)
@@ -312,7 +313,7 @@ class _Duas(bd._Desenho):
         a, d = bd.ABERTURA_MM * f.mm, bd.DESCIDA_MM * f.mm
         pts = [(-a + PONTA_HORIZONTAL_MM * f.mm, h - d), (-a, h - d), (0.0, 0.0), (b, 0.0), (b, h), (0.0, h),
                (0.0, h - PONTA_VERTICAL_MM * f.mm)]
-        f.objetos.append(dd.ObjetoDesenho(nivel=bd.N_FERRO, ferro=Ferro(
+        f.objetos.append(dd.ObjetoDesenho(nivel=bd.N_FERRO, ferro=Ferro(ponta_faixa="seta", 
             pontos=pts, bitola=peca.bitola, aco="50A", uso="estribo", fechada=False, arcos=[], marca=peca.marca,
             quantidade=1 if faixa else peca.quantidade, tipo="estribo", comprimento_cm=peca.comprimento_cm,
             faixa=faixa, esquematico=True, chamada=[b / 2.0, -CHAMADA_FECHADO_MM * f.mm], chamada_uma_linha=True)))

@@ -414,7 +414,7 @@ class _Desenho:
         n0 = len(f.objetos)
         perna, reto = peca.trechos[0] / 100, peca.trechos[1] / 100
         pts = _u(reto, perna, para_cima)
-        f.objetos.append(dd.ObjetoDesenho(nivel=N_FERRO, ferro=Ferro(
+        f.objetos.append(dd.ObjetoDesenho(nivel=N_FERRO, ferro=Ferro(ponta_faixa="seta", 
             pontos=pts, bitola=peca.bitola, aco="50A", marca=peca.marca, faixa=faixa, quantidade=quantidade,
             grupos=grupos, comprimento_cm=peca.comprimento_cm)))
         s = 1.0 if para_cima else -1.0
@@ -445,7 +445,7 @@ class _Desenho:
         f = self.f
         n0 = len(f.objetos)
         L = peca.comprimento_cm / 100
-        f.objetos.append(dd.ObjetoDesenho(nivel=N_FERRO, ferro=Ferro(
+        f.objetos.append(dd.ObjetoDesenho(nivel=N_FERRO, ferro=Ferro(ponta_faixa="seta", 
             pontos=[(0.0, 0.0), (0.0, L)], bitola=peca.bitola, aco="50A", marca=peca.marca,
             quantidade=peca.quantidade, tipo="reto", comprimento_cm=peca.comprimento_cm)))
         return f.objetos[n0:]
@@ -466,7 +466,7 @@ class _Desenho:
         perna = (tf._raio(peca.bitola, aco, "estribo", None) * math.tan(math.radians(67.5))
                  + tf.ponta_minima(peca.bitola, 135, "estribo"))
         pts = _estribo_escritorio(b_cm / 100, h_cm / 100, f.mm, inclinar, perna)
-        f.objetos.append(dd.ObjetoDesenho(nivel=N_FERRO, ferro=Ferro(
+        f.objetos.append(dd.ObjetoDesenho(nivel=N_FERRO, ferro=Ferro(ponta_faixa="seta", 
             pontos=pts, bitola=peca.bitola, aco=aco, uso="estribo", fechada=False,
             pino=pino, marca=peca.marca, quantidade=1 if faixa else peca.quantidade, tipo="estribo",
             ganchos_no_eixo=True, pontas_gancho=[1, 1], comprimento_cm=peca.comprimento_cm, faixa=faixa)))

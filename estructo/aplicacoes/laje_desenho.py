@@ -4,12 +4,13 @@ Arranjo do exemplo do TQS (`REF-TQS/DXF EXEMPLOS/L_3_14_Armacao_positiva_de_laje
 resumo em `docs/desenho/LAJES-REFERENCIA.md` 2 e 3), com as regras já firmadas no projeto:
 
 - uma planta por face (positiva e negativa), com a forma do pavimento ao fundo (vigas, pilares e o nome da laje com a
-  espessura «L1 h=10»);
+  espessura «L1 h=10»); vigas em linha fina de 0,15 mm e pilares em 0,2 mm (pedido de 21/11/2026);
 - uma barra representativa POR FAIXA (D-140), na posição real em planta, com as dobras rebatidas na planta;
 - a faixa de distribuição atravessando a barra, de face a face das vigas, com a SETA ABERTA nas pontas (escolha do
   Eng. Rodrigo, 21/11/2026) e a largura entre parênteses «(680)»;
-- a chamada completa ao lado do trecho reto: «35 N1 ø 8 C/19 C=324» (ponto decimal, como o TQS e o formato do
-  escritório), girada 90° nas barras em y;
+- a chamada paralela ao trecho reto e centrada nele, do lado oposto às dobras, numa linha «35 N1 ø 8 C/19 C=324»
+  quando cabe no trecho reto e em duas («15 N1 ø 5» / «C/19 C=72») quando o ferro é curto (ponto decimal), com o comprimento do trecho reto do outro lado e o de cada dobra junto da ponta
+  (L_3_14/L_3_15; pedido do Eng. Rodrigo, 21/11/2026: o texto alinhado com o ferro);
 - título «<pavimento> - Armadura positiva» em cima e «(ESCALA 1:50)» em linha própria logo abaixo;
 - sem tabela, resumo ou notas no detalhe: só na prancha (regra de 16/11/2026);
 - textos dos ferros em Romans no nível «Textos de armação»; ferros no nível «Armaduras» (camada FERRO, cor 160).
@@ -27,14 +28,13 @@ from estructo.lajes import dimensionamento as dm
 from estructo.modelo.elementos import DesenhoPlanta
 
 N_FORMA, N_PILAR, N_FERRO, N_NOME, N_TITULO, N_ESCALA = 253, 254, 220, 221, 222, 223
-NIVEIS = ((N_FORMA, "Forma"), (N_PILAR, "Pilares"), (N_FERRO, "Armaduras"), (N_NOME, "Nome das lajes"),
+NIVEIS = ((N_FORMA, "Vigas (forma de fundo)"), (N_PILAR, "Pilares"), (N_FERRO, "Armaduras"), (N_NOME, "Nome das lajes"),
           (N_TITULO, "Título"), (N_ESCALA, "Escala do título"))
 E = 50
 TITULO_MM, ESCALA_MM, NOME_MM, DIM_MM = 4.0, 2.0, 3.0, 2.0
 TITULO_ACIMA_MM = 12.0           # base do título acima do topo da planta (fora das faixas e chamadas)
 ROTULOS = {dm.INFERIOR: "Armadura positiva", dm.SUPERIOR: "Armadura negativa"}
 TIPO = "laje"
-CHAMADA_AFASTA, CHAMADA_ACIMA, CHAMADA_LADO = 0.45, 0.10, 0.35     # m (1:50): chamada do negativo junto da ponta
 
 
 def _texto(nivel, texto, ponto, altura_mm, angulo=0.0, fonte=FONTE_FERRO):
@@ -84,18 +84,8 @@ def _ferro(faixa, pos, painel, h_dobra, marca) -> Ferro:
         ini, fim = (u[0], f0), (u[0], f1)
     else:
         ini, fim = (f0, u[1]), (f1, u[1])
-    chamada = None
-    if pos.face == dm.SUPERIOR:
-        # negativo curto: a chamada em duas linhas «15 N3 ø 5» / «C/19 C=72» ao lado da ponta dentro da laje (a
-        # chamada corrida ficava maior que a barra e passava por cima da viga)
-        dentro = (xb, yb) if math.dist((xb, yb), (cx, cy)) < math.dist((xa, ya), (cx, cy)) else (xa, ya)
-        if d == "x":
-            sx = 1.0 if cx >= dentro[0] else -1.0
-            chamada = [dentro[0] + sx * CHAMADA_AFASTA, dentro[1] + CHAMADA_ACIMA]
-        else:
-            sy = 1.0 if cy >= dentro[1] else -1.0
-            chamada = [dentro[0] + CHAMADA_LADO, dentro[1] + sy * CHAMADA_AFASTA + CHAMADA_ACIMA]
-    return Ferro(pontos=pts, bitola=pos.bitola, chamada=chamada, aco="50A" if pos.bitola > 5.0 else "60A", marca=marca,
+    # chamada: ao longo do trecho reto (uma ou duas linhas), centrada nele (ferro_desenho._textos_laje, como o TQS)
+    return Ferro(pontos=pts, bitola=pos.bitola, aco="50A" if pos.bitola > 5.0 else "60A", marca=marca,
                  faixa=[ini, fim, pos.espacamento, faixa.quantidade], tipo="generico",
                  comprimento_cm=pos.comprimento_cm)
 

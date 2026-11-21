@@ -90,7 +90,17 @@ def _faixa_reta(painel, direcao: str, s: float, coord: float, a: float, b: float
     return Faixa([pt(a, coord), pt(b, coord)], pt(0.5 * (a + b), c0), pt(0.5 * (a + b), c1), n, lado, direcao)
 
 
-def armar(dim: dm.DimensionamentoLaje, dobra_extremo: bool = True) -> ArmacaoLaje:
+def submultiplo_usina(c_cm: int, minimo_cm: int = 100, barra_cm: int = 1200) -> int:
+    """O menor submúltiplo exato da barra de usina (1200/n cm inteiro: 100, 120, 150, 200, 240, 300, 400, 600, 1200)
+    que não é menor que `c_cm` nem que `minimo_cm` (critério do escritório, Eng. Rodrigo, 21/11/2026; D-441): a barra
+    sai do corte sem sobra. Acima da barra de usina fica o comprimento calculado (emenda: L.7e)."""
+    alvo = max(int(c_cm), int(minimo_cm))
+    candidatos = sorted(barra_cm // n for n in range(1, barra_cm + 1) if barra_cm % n == 0 and barra_cm // n >= minimo_cm)
+    return next((c for c in candidatos if c >= alvo), int(c_cm))
+
+
+def armar(dim: dm.DimensionamentoLaje, dobra_extremo: bool = True, negativo_submultiplo: bool = True,
+          negativo_minimo_cm: int = 100) -> ArmacaoLaje:
     painel, par = dim.painel, dim.parametros
     h, c = painel.h, par.cobrimento
     arm = ArmacaoLaje(painel, dim)
@@ -126,6 +136,8 @@ def armar(dim: dm.DimensionamentoLaje, dobra_extremo: bool = True) -> ArmacaoLaj
                 a = e1 - ap.b / 2 - 0.15 * menor
                 b = e1 + (ap.b / 2 - ap.cobrimento)
             reta = _cm(b - a)
+            if negativo_submultiplo:           # a reta cresce para dentro da laje até o C submúltiplo de 1200 cm
+                reta += submultiplo_usina(2 * dobra + reta, negativo_minimo_cm) - (2 * dobra + reta)
             if lado in ("x0", "y0"):
                 b = a + reta / 100
             else:

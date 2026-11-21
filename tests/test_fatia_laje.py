@@ -142,7 +142,8 @@ def test_fatia_do_pavimento_ate_as_barras():
     # negativos de borda: y0/y1 (barras em y) e x0/x1 (barras em x) com 0,15·3,00 = 45 cm além da face
     negs = [p for p in arm.posicoes if p.papel == dm.NEGATIVA_BORDA]
     # as quatro bordas dão a mesma barra (7 + 10 + 45 = 62): uma posição, quatro faixas
-    assert len(negs) == 1 and negs[0].trechos[1] == 62
+    # e o C = 5 + 62 + 5 = 72 sobe ao menor submúltiplo de 1200 cm não menor que 100 (critério, D-441): reta 90
+    assert len(negs) == 1 and negs[0].trechos[1] == 90 and negs[0].comprimento_cm == 100
     assert sorted(f.lado for f in negs[0].faixas) == ["x0", "x1", "y0", "y1"]
     assert all(p.trechos[0] == p.trechos[2] == 5 for p in negs)
     # a envoltória de ELU dá o positivo maior que o da borda
@@ -203,3 +204,15 @@ def test_detalhar_verificar_e_emitir(tmp_path):
     dxf = next(p for p in saida.arquivos if p.lower().endswith(".dxf"))
     camadas = {e.dxf.layer for b in ezdxf.readfile(dxf).blocks if "Armadura" in b.name for e in b}
     assert "FERRO" in camadas
+
+
+def test_submultiplo_da_barra_de_usina():
+    # 1200/n exato e ≥ mínimo (D-441), conta à mão: 1200/12 = 100, 1200/10 = 120, 1200/8 = 150, 1200/6 = 200
+    from estructo.lajes.armacao import submultiplo_usina
+    assert submultiplo_usina(72) == 100
+    assert submultiplo_usina(101) == 120
+    assert submultiplo_usina(121) == 150
+    assert submultiplo_usina(151) == 200
+    assert submultiplo_usina(601) == 1200
+    assert submultiplo_usina(1250) == 1250           # acima da barra de usina: o calculado
+    assert submultiplo_usina(72, minimo_cm=150) == 150

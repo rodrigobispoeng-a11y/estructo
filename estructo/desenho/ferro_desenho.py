@@ -475,6 +475,57 @@ def contorno_externo(f: Ferro) -> list:
     return saida
 
 
+def _textos_laje(f: Ferro, mm: float) -> list:
+    """Planta de lajes (L_3_14/L_3_15 do TQS; pedido do Eng. Rodrigo, 21/11/2026: «sobre a laje, o texto fica alinhado
+    com o ferro»): chamada paralela ao trecho reto e centrada nele, do lado oposto às dobras, em uma linha quando cabe
+    no trecho reto e em duas («15 N1 ø 5» / «C/19 C=72») quando o ferro é curto; o comprimento do trecho reto do outro lado e o de cada dobra junto da ponta."""
+    from estructo.desenho.fonte_romans import largura_do_texto
+    pts = [tuple(p) for p in f.pontos]
+    comp = [math.dist(a, b) for a, b in zip(pts, pts[1:])]
+    i = max(range(len(comp)), key=lambda k: (comp[k], -abs(k - (len(comp) - 1) / 2)))
+    a, b = pts[i], pts[i + 1]
+    ang = _angulo_legivel(_unit(a, b))
+    u = (math.cos(ang), math.sin(ang))
+    nrm = (-u[1], u[0])
+    meio = ((a[0] + b[0]) / 2, (a[1] + b[1]) / 2)
+    cx = sum(p[0] for p in pts) / len(pts)
+    cy = sum(p[1] for p in pts) / len(pts)
+    fora = 1.0 if (meio[0] - cx) * nrm[0] + (meio[1] - cy) * nrm[1] >= -1e-9 else -1.0
+    alt = _altura("texto.corrente")
+    af, ent = AFASTAMENTO_TEXTO_MM, 1.6 * alt          # entrelinha
+
+    def em(base_mm, ponto=meio, ao_longo=0.0):
+        return (ponto[0] + nrm[0] * base_mm * mm + u[0] * ao_longo,
+                ponto[1] + nrm[1] * base_mm * mm + u[1] * ao_longo)
+
+    cham = texto_chamada(f, formato=FORMATO_LAJE)
+    k = cham.find(" C/") if " C/" in cham else cham.find(" C=")
+    # uma linha se a chamada cabe no trecho reto; quebrada em duas se o ferro é curto (pedido de 21/11/2026)
+    if largura_do_texto(cham, alt) * mm <= comp[i] or k <= 0:
+        l1, l2 = cham, ""
+    else:
+        l1, l2 = cham[:k], cham[k + 1:]
+    saida = []
+    if fora > 0:            # acima do ferro (no sentido de leitura): a última linha junto da barra
+        bases = ((l1, af + ent), (l2, af)) if l2 else ((l1, af),)
+        base_reta = -(af + alt)
+    else:
+        bases = ((l1, -(af + alt)), (l2, -(af + alt + ent)))
+        base_reta = af
+    saida += [_texto(t, em(y), ang, alt) for t, y in bases if t]
+    saida.append(_texto(f"{round(comp[i] * 100):d}", em(base_reta), ang, alt))
+    for j in (0, len(comp) - 1):            # dobras: o comprimento além da ponta, no meio da dobra
+        if j == i or comp[j] < 1e-9:
+            continue
+        p0, p1 = pts[j], pts[j + 1]
+        md = ((p0[0] + p1[0]) / 2, (p0[1] + p1[1]) / 2)
+        t = f"{round(comp[j] * 100):d}"
+        lado = 1.0 if (md[0] - meio[0]) * u[0] + (md[1] - meio[1]) * u[1] > 0 else -1.0
+        dx = lado * (af + largura_do_texto(t, alt) / 2) * mm
+        saida.append(_texto(t, em(-alt / 2, md, dx), ang, alt))
+    return saida
+
+
 def representacao(f: Ferro, escala: float, formato: str = "") -> Representacao:
     """O que se desenha do ferro na escala 1:`escala`: eixo com as dobras, a faixa (linha, marcadores e o texto
     "n N ø C/s" ao longo dela) e a chamada no meio do trecho reto mais longo, acima dele. Textos em mm de papel."""
@@ -548,6 +599,9 @@ def representacao(f: Ferro, escala: float, formato: str = "") -> Representacao:
             texto = texto_faixa_escritorio(f) if formato == FORMATO_ESCRITORIO else ds.texto_faixa(fx, f.marca, f.bitola)
             textos.append(_texto(texto, meio, ang, _altura("texto.faixa")))
     retas = [p for p in eixo if p.tipo == "Linha"]
+    if formato == FORMATO_LAJE and f.chamada is None and len(f.pontos) >= 2:
+        textos += _textos_laje(f, mm)
+        return Representacao(eixo, faixa, textos)
     if f.chamada is not None:
         altura = _altura("texto.corrente")
         cham = texto_chamada(f, formato=formato)

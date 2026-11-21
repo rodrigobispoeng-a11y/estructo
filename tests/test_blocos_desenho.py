@@ -116,8 +116,8 @@ def test_tipos_de_linha_da_005():
     embutida tracejadas; eixos (cruz em planta e eixo no corte) em traço-ponto; estaca abaixo do bloco contínua."""
     from estructo.desenho import saida_folha as sf
     nomes = dict(bd.NIVEIS)
-    assert sf.tipo_de_linha_do_nivel(nomes[bd.N_ESTACA]) == "DASHED"
-    assert sf.tipo_de_linha_do_nivel(nomes[bd.N_CABECA]) == "DASHED"
+    assert sf.tipo_de_linha_do_nivel(nomes[bd.N_ESTACA]) == sf.LINHA_TRACEJADA
+    assert sf.tipo_de_linha_do_nivel(nomes[bd.N_CABECA]) == sf.LINHA_TRACEJADA
     assert sf.tipo_de_linha_do_nivel(nomes[bd.N_EIXO_CORTE]) == "DASHDOT"
     assert sf.tipo_de_linha_do_nivel(nomes[bd.N_EIXO]) == "DASHDOT"
     assert sf.tipo_de_linha_do_nivel(nomes[bd.N_ESTACA_CORTE]) is None
@@ -125,7 +125,7 @@ def test_tipos_de_linha_da_005():
     _b, doc = _doc()
     ms = list(sf.dxf_da_vista(doc).modelspace())
     tipos = {e.dxf.get("linetype", "BYLAYER") for e in ms if e.dxf.layer == "INDICACAO" and e.dxftype() == "LWPOLYLINE"}
-    assert "DASHED" in tipos
+    assert sf.LINHA_TRACEJADA in tipos
     eixos = [e for e in ms if e.dxf.layer == "INDICACAO" and e.dxftype() == "LINE" and e.dxf.get("linetype") == "DASHDOT"]
     assert len(eixos) == 2 * 4 + 2 * 2                                      # cruz em planta e eixo no corte
 
@@ -252,7 +252,7 @@ def test_toco_do_pilar_no_corte_como_as_pranchas():
     # na folha, o eixo do pilar vai para TEXTARM com linha tracejada (como o ESTILO_TQS_0003 das pranchas)
     from estructo.desenho import saida_folha as sf
     nome = dict(bd.NIVEIS)[bd.N_EIXO_PILAR]
-    assert sf.categoria_do_nivel(nome) == "textos" and sf.tipo_de_linha_do_nivel(nome) == "DASHED"
+    assert sf.categoria_do_nivel(nome) == "textos" and sf.tipo_de_linha_do_nivel(nome) == sf.LINHA_TRACEJADA
 
 
 def test_bloco_maior_nota_de_espacamento_na_faixa_em_duas_camadas():

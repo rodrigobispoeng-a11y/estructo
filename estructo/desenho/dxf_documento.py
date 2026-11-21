@@ -68,7 +68,8 @@ def espessura_do_nivel(doc, nome_nivel: str) -> int | None:
     if n in NIVEIS_CONTORNO:
         return ESPESSURA_GROSSA
     if "cortad" in n:
-        return ESPESSURA_BARRA_CORTADA_SAPATA if "sapata" in n else ESPESSURA_BARRA_CORTADA
+        # nos blocos também (Eng. Rodrigo, 21/11/2026: o pilar sobre o bloco com as definições das sapatas)
+        return ESPESSURA_BARRA_CORTADA_SAPATA if ("sapata" in n or "bloco" in n) else ESPESSURA_BARRA_CORTADA
     if any(k in n for k in ("ferro", "barra", "armadura", "estribo")) and not any(
             k in n for k in ("tabela", "cortad", "círculo", "texto")):
         return ESPESSURA_GROSSA

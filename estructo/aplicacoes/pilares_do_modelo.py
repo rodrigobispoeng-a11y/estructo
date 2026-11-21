@@ -444,12 +444,54 @@ def documentos(edificio, resultados: dict | None = None, esforcos=None,
     junção do arranque com o primeiro lance (`arranque_junto`, `opcoes_de_arranque`).
     """
     from estructo.aplicacoes import pilar_detalhe as pdt
+    from estructo.desenho.tarja_igualado import tarjar
     detalhe = dict(detalhe or {})
     igualar = detalhe.pop("igualar", False)         # padrão do critério: um detalhe por pilar
+    feitos, avisos = _armados(edificio, resultados, esforcos, estribos_traspasse, arranque)
+    chaves = {p.id: assinatura(lances, arranjos, nivel_base, arm) for p, lances, arranjos, nivel_base, _c, arm in feitos}
+    grupos: dict[tuple, list] = {}
+    for p, lances, arranjos, nivel_base, cob, arm in feitos:
+        if igualar:
+            chave = chaves[p.id]
+        else:
+            # «Igualar elementos similares» (Eng. Rodrigo, 21/11/2026): o grupo do primeiro, se ainda for igual a ele
+            cabeca = getattr(p, "igualado", "") or p.id
+            if cabeca != p.id and chaves.get(cabeca) != chaves[p.id]:
+                avisos.append(f"{p.nome}: igualado, mas não tem mais a mesma seção e armação do primeiro do grupo; "
+                              "sai no detalhe próprio")
+                cabeca = p.id
+            chave = ("pilar", cabeca)
+        grupos.setdefault(chave, []).append((p.nome, lances, arranjos, nivel_base, cob, arm))
+    docs = []
+
+    def detalhar(nome, membros_n, lances, arranjos, nivel_base, cob, arm):
+        return pdt.documentos(nome, lances, arm, nivel_base=nivel_base, cobrimento=cob, arranjos=arranjos,
+                              vezes=membros_n, altura_max_cm=_altura_util_cm(), **detalhe)
+
+    for chave, membros in grupos.items():
+        nome = "=".join(m[0] for m in membros)
+        _n, lances, arranjos, nivel_base, cob, arm = membros[0]
+        for doc in detalhar(nome, len(membros), lances, arranjos, nivel_base, cob, arm):
+            doc.multiplicador = len(membros)
+            if (doc.aplicacao or {}).get("formato") != pdt.FORMATO_TQS:   # o modelo TQS já põe o «nX» no título
+                marcar_multiplicador(doc)
+            docs.append(doc)
+        avisos += [f"{nome}: {x}" for x in arm.pendencias]
+        if chave[0] == "pilar":                      # os igualados ao primeiro: o detalhe próprio com a tarja
+            for n, la, ar_, nb, cb, am in membros[1:]:
+                for doc in detalhar(n, 1, la, ar_, nb, cb, am):
+                    tarjar(doc, nome)
+                    docs.append(doc)
+    docs.sort(key=lambda d: chave_natural(d.nome))
+    return docs, avisos
+
+
+def _armados(edificio, resultados=None, esforcos=None, estribos_traspasse: str = TRASPASSE_CONSTANTE,
+             arranque: dict | None = None) -> tuple[list, list[str]]:
+    """[(pilar, lances, arranjos, nível da base, cobrimento, armação)] em ordem natural e os avisos (ver `documentos`)."""
     pilares = [p for pav in edificio.pavimentos for p in getattr(pav, "pilares", [])] or list(
         getattr(edificio, "pilares", []))
-    grupos: dict[tuple, list] = {}
-    avisos = []
+    feitos, avisos = [], []
     for p in sorted(pilares, key=lambda p: chave_natural(p.nome)):
         feito = None
         if resultados is not None:
@@ -467,19 +509,12 @@ def documentos(edificio, resultados: dict | None = None, esforcos=None,
         if arm.embutimento_arranque is None and not arm.tirante:
             # D-418 (aberta): sem bloco ou sapata lançados que listem o pilar, não há onde ancorar o arranque
             avisos.append(f"{p.nome}: sem bloco ou sapata lançados embaixo; sai sem arranque (D-418)")
-        chave = assinatura(lances, arranjos, nivel_base, arm) if igualar else ("pilar", p.id)
-        grupos.setdefault(chave, []).append(
-            (p.nome, lances, arranjos, nivel_base, cob, arm))
-    docs = []
-    for membros in grupos.values():
-        nome = "=".join(m[0] for m in membros)
-        _n, lances, arranjos, nivel_base, cob, arm = membros[0]
-        for doc in pdt.documentos(nome, lances, arm, nivel_base=nivel_base, cobrimento=cob, arranjos=arranjos,
-                                  vezes=len(membros), altura_max_cm=_altura_util_cm(), **detalhe):
-            doc.multiplicador = len(membros)
-            if (doc.aplicacao or {}).get("formato") != pdt.FORMATO_TQS:   # o modelo TQS já põe o «nX» no título
-                marcar_multiplicador(doc)
-            docs.append(doc)
-        avisos += [f"{nome}: {x}" for x in arm.pendencias]
-    docs.sort(key=lambda d: chave_natural(d.nome))
-    return docs, avisos
+        feitos.append((p, lances, arranjos, nivel_base, cob, arm))
+    return feitos, avisos
+
+
+def chaves_de_igualacao(edificio, resultados=None, esforcos=None, estribos_traspasse: str = TRASPASSE_CONSTANTE,
+                        arranque: dict | None = None) -> dict[str, tuple]:
+    """«Igualar elementos similares» (21/11/2026): id do pilar → `assinatura` (seção, pé-direito e armação)."""
+    feitos, _ = _armados(edificio, resultados, esforcos, estribos_traspasse, arranque)
+    return {p.id: assinatura(la, ar_, nb, arm) for p, la, ar_, nb, _c, arm in feitos}

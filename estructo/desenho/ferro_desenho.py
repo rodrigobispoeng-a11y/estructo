@@ -54,6 +54,11 @@ class Ferro:
     # horizontal, em duas linhas «q N ø» e «C/s C=» (croqui do estribo do pilar como na prancha P40 do escritório,
     # pedido de 15/11/2026). Anda com o ferro nas transformações
     chamada: list | None = None
+    # D-429 (bloco de 2 estacas, prancha 007): a chamada da posição `chamada` numa linha só, «4 N3 ø 6.3 C/20 C=177»
+    chamada_uma_linha: bool = False
+    # símbolo das pontas da faixa no formato do escritório: "" = tique inclinado (padrão); "seta" = seta aberta
+    # (pedido do Eng. Rodrigo, 21/11/2026, detalhe de blocos: «seta aberta ao invés de tick»)
+    ponta_faixa: str = ""
     # dobras desenhadas (modelo de pilares do escritório, 15/11/2026): [[índice do vértice, raio m]]; com a lista, só
     # esses vértices ganham arco (no raio dado) e os outros cantos ficam vivos, como no croqui do estribo do modelo
     # (arco só nas dobras do gancho). None = todos os vértices no raio do pino (`barra.raio_eixo`)
@@ -273,6 +278,19 @@ def tique(p, u, mm: float) -> tuple:
     c = math.sqrt(0.5) * TIQUE_MM / 2.0 * mm
     dx, dy = c * (u[0] - u[1]), c * (u[1] + u[0])
     return ((p[0] - dx, p[1] - dy), (p[0] + dx, p[1] + dy))
+SETA_FAIXA_MM, SETA_FAIXA_GRAUS = 1.5, 20.0   # seta aberta da faixa (21/11/2026): ramos de 1,5 mm a ±20°
+
+
+def seta_aberta(p, u, mm: float) -> list:
+    """Os dois ramos da seta aberta com a ponta em `p`, apontando no sentido unitário `u` (para fora da faixa)."""
+    saida = []
+    for g in (SETA_FAIXA_GRAUS, -SETA_FAIXA_GRAUS):
+        a = math.radians(180.0 + g)
+        vx, vy = u[0] * math.cos(a) - u[1] * math.sin(a), u[0] * math.sin(a) + u[1] * math.cos(a)
+        saida.append((p, (p[0] + SETA_FAIXA_MM * mm * vx, p[1] + SETA_FAIXA_MM * mm * vy)))
+    return saida
+
+
 AFASTAMENTO_TEXTO_MM = 1.0       # do traço até a base do texto, mm de papel
 SETA_FAMILIA_MM = 1.2            # seta aberta da faixa no formato da família (0,6 t, SapataCalc cad.seta)
 FONTE_FERRO = "Romans"           # textos de ferro em Romans (pedido de 12/11/2026, ROADMAP P.3)
@@ -589,8 +607,10 @@ def representacao(f: Ferro, escala: float, formato: str = "") -> Representacao:
             meio = ((fx.inicio[0] + fx.fim[0]) / 2 + nrm[0] * d, (fx.inicio[1] + fx.fim[1]) / 2 + nrm[1] * d)
             textos.append(_texto(texto_faixa_familia(f), meio, ang, altura))
         else:
-            for p in (fx.inicio, fx.fim):
-                if formato == FORMATO_ESCRITORIO:   # tique inclinado, como as cotas (pedido de 15/11/2026 13h10)
+            for p, sg in ((fx.inicio, -1.0), (fx.fim, 1.0)):
+                if formato == FORMATO_ESCRITORIO and f.ponta_faixa == "seta":
+                    faixa += [Primitiva("Linha", list(r)) for r in seta_aberta(p, (u[0] * sg, u[1] * sg), mm)]
+                elif formato == FORMATO_ESCRITORIO:   # tique inclinado, como as cotas (pedido de 15/11/2026 13h10)
                     faixa.append(Primitiva("Linha", list(tique(p, u, mm))))
                 else:
                     faixa.append(Primitiva("Círculo", [p], raio=RAIO_MARCADOR_MM * mm))
@@ -606,7 +626,7 @@ def representacao(f: Ferro, escala: float, formato: str = "") -> Representacao:
         altura = _altura("texto.corrente")
         cham = texto_chamada(f, formato=formato)
         k = cham.find(" C/") if " C/" in cham else cham.find(" C=")
-        linhas = [cham[:k], cham[k + 1:]] if k > 0 else [cham]
+        linhas = [cham[:k], cham[k + 1:]] if k > 0 and not f.chamada_uma_linha else [cham]
         x, y = f.chamada
         for i, t in enumerate(linhas):
             textos.append(_texto(t, (x, y - (i + 1) * altura * mm - i * 0.6 * altura * mm), 0.0, altura))

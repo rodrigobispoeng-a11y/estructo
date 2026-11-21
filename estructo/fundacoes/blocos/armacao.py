@@ -50,7 +50,7 @@ automático dessas formas é outro item).
 from __future__ import annotations
 
 import math
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 
 from estructo.desenho import barra as br
 from estructo.desenho import ferros
@@ -125,10 +125,13 @@ class Peca:
     posicao: float | None = None        # m, faixas: coordenada transversal do tirante
     camadas: int = 1                    # faixas: 1 ou 2 camadas (Q.9f5, pranchas 006/007)
     camada: int = 1                     # faixas em 2 camadas: 1 (de baixo, U de fora) ou 2 (de cima, U de dentro)
+    # D-429 (bloco de 2 estacas, prancha 007): peças fechadas (anel da pele, estribo) têm as medidas em `trechos`
+    # (a × b) e o comprimento de corte, com os ganchos, aqui
+    comprimento: int | None = None
 
     @property
     def comprimento_cm(self) -> int:
-        return sum(self.trechos)
+        return self.comprimento if self.comprimento is not None else sum(self.trechos)
 
 
 @dataclass(frozen=True)
@@ -435,6 +438,93 @@ def _numerar(pecas: list[Peca]) -> list[Peca]:
         chave = (p.bitola, p.trechos)
         if chave not in marcas:
             marcas[chave] = len(marcas) + 1
-        saida.append(Peca(p.familia, p.bitola, p.quantidade, p.espacamento_cm, p.trechos, p.grupos, marcas[chave],
-                          p.posicao, p.camadas, p.camada))
+        saida.append(replace(p, marca=marcas[chave]))
     return saida
+
+
+# --- bloco de 2 estacas: arranjo das pranchas 006/007 do escritório (D-429) ------------------------------------------
+ESTACAS_EM_LINHA = 2
+S_PELE_DUAS, S_ESTRIBO_DUAS, S_SUPERIOR_DUAS = 15, 20, 20     # cm: C/15, C/20 e C/20 do BE25 e do BE29 (prancha 007)
+FOLGA_TIRANTE = 2.5     # cm entre a ponta da perna do tirante e a face de cima menos o cobrimento (BE25 e BE29)
+
+
+def _meio_para_cima(v: float) -> int:
+    return int(math.floor(v + 0.5 + 1e-9))
+
+
+def em_linha_x(bloco: Bloco) -> bool:
+    """Bloco de 2 estacas com a linha das estacas ao longo de x (o lançamento gira o bloco para isso)."""
+    return len(bloco.estacas) == ESTACAS_EM_LINHA and abs(bloco.estacas[0].y - bloco.estacas[1].y) < 1e-6
+
+
+def armar_duas_estacas(bloco: Bloco, nec: Necessidades, par: Parametros = Parametros()) -> ArmacaoBloco:
+    """D-429 (Eng. Rodrigo, 21/11/2026: «Prancha 007 (BE25)»): bloco de 2 estacas armado como o BE25 e o BE29 da
+    prancha 007 do escritório. Peças, na ordem das marcas:
+    - N1 pele: anéis horizontais fechados (a × b) = (lx − 2c) × (ly − 2c), C/15 na altura h − emb − c;
+    - N2 tirante sobre as estacas: U de ⌈As/A⌉ barras (a área inteira do tirante da treliça, 22.7.4.1.1, e nunca
+      menos que 2, uma em cada canto do estribo), reto ⌈lx − 2c − 2ø_pele⌉, pernas h − emb − c − ø − 2,5 cm;
+    - N3 superior: U de barras C/20 com a armadura das faces (22.7.4.1.2), reto ⌈lx − 2c − 2ø_pele − ø⌉, pernas pelo
+      gancho a 90° (8ø + D/2 + ø, NBR 6118:2023 9.4.2.3);
+    - N4 estribos verticais fechados C/20 ao longo do bloco, b = ly − 2c − 2ø_pele − 2ø (ao cm, meio para cima) e
+      h = h_bloco − emb − 2c, com a armadura das faces.
+    Os comprimentos dos fechados levam os dois ganchos a 135° (`aplicacoes.sapata.gancho_estribo_cm`: ponta 5ø ≥ 5 cm
+    e o arco no pino da Tabela 9.2). Medidas conferidas com o BE25 e o BE29 no teste; onde a prancha não segue uma regra
+    só (estribo ø10 do BE29, 261 contra 257), fica a regra da norma (D-429)."""
+    from estructo.aplicacoes.sapata import gancho_estribo_cm, perna_minima_gancho
+    if not em_linha_x(bloco):
+        raise ForaDoDominio("arranjo de 2 estacas (D-429) só com as estacas em linha ao longo de x")
+    for f in nec.faixas:
+        if f.direcao != "x":
+            raise ForaDoDominio("bloco de 2 estacas com tirante fora da linha das estacas: detalhe automático não "
+                                "disponível (D-429)")
+    x0, x1, y0, y1 = _retangulo(bloco)
+    lx, ly, h = 100 * (x1 - x0), 100 * (y1 - y0), 100 * bloco.altura
+    c, emb = 100 * bloco.cobrimento, 100 * bloco.embutimento
+    a_pele, b_pele = _mais_proximo(lx - 2 * c), _mais_proximo(ly - 2 * c)
+    altura_pele = h - emb - c
+    phi_p, s_p, n_p = _malha(nec.as_face * altura_pele / 100.0, altura_pele, par, par.bitola_min_pele, S_PELE_DUAS)
+
+    def fechado(a: float, b: float, phi: float) -> int:
+        g = gancho_estribo_cm(phi, par.aco)
+        if g is None:
+            raise ForaDoDominio(f"sem pino de dobramento para o estribo ø{phi:g} (Tabela 9.2)")
+        return _meio_para_cima(2 * (a + b) + 2 * g)
+
+    # estribos verticais: armadura das faces (cm²/m) em cada ramo, ao longo de lx − 2c
+    phi_e, s_e, n_e = _malha(nec.as_face * (lx - 2 * c) / 100.0, lx - 2 * c, par, par.bitola_min_superior,
+                             S_ESTRIBO_DUAS)
+    b_e = _meio_para_cima(ly - 2 * c - 2 * phi_p / 10.0 - 2 * phi_e / 10.0)
+    h_e = _meio_para_cima(h - emb - 2 * c)
+    # tirante: a maior área da linha das estacas, na largura livre dentro do estribo
+    as_t = max([f.as_cm2 for f in nec.faixas] + [nec.as_dist_x, 0.0])
+    phi_t, n_t, camadas = _faixa(max(as_t, MIN_AS), b_e - 2 * phi_e / 10.0, par.bitola_min_inferior, par)
+    if camadas != 1:
+        raise ForaDoDominio("tirante do bloco de 2 estacas em duas camadas: detalhe automático não disponível (D-429)")
+    n_t = max(n_t, 2)
+    reto_t = int(math.ceil(lx - 2 * c - 2 * phi_p / 10.0 - 1e-6))
+    perna_t = _meio_para_cima(h - emb - c - FOLGA_TIRANTE - phi_t / 10.0)
+    # superior: armadura das faces na largura do estribo
+    largura_s = ly - 2 * c
+    phi_s, s_s, n_s = _malha(nec.as_face * largura_s / 100.0, largura_s, par, par.bitola_min_superior, S_SUPERIOR_DUAS)
+    reto_s = int(math.ceil(lx - 2 * c - 2 * phi_p / 10.0 - phi_s / 10.0 - 1e-6))
+    perna_s = _meio_para_cima(perna_minima_gancho(phi_s, par.aco))
+    pecas = [
+        Peca("anel pele", phi_p, n_p, s_p, (a_pele, b_pele), comprimento=fechado(a_pele, b_pele, phi_p)),
+        Peca("faixa x", phi_t, n_t, None, (perna_t, reto_t, perna_t), posicao=bloco.estacas[0].y),
+        Peca("superior x", phi_s, n_s, s_s, (perna_s, reto_s, perna_s)),
+        Peca("estribo transversal", phi_e, n_e, s_e, (b_e, h_e), comprimento=fechado(b_e, h_e, phi_e)),
+    ]
+    if nec.arranque is not None:
+        a = nec.arranque
+        pecas.append(Peca("arranque", a.bitola, a.quantidade, None, (a.comprimento_cm,)))
+    if nec.estribos is not None:
+        e = nec.estribos
+        pecas.append(Peca("estribo", e.bitola, e.quantidade, e.espacamento_cm, (e.comprimento_cm,)))
+    return ArmacaoBloco(bloco.id, tuple(_numerar(pecas)), tuple(nec.avisos), False)
+
+
+def armar_bloco(bloco: Bloco, nec: Necessidades, par: Parametros = Parametros()) -> ArmacaoBloco:
+    """O arranjo do bloco: 2 estacas em linha pela D-429 (prancha 007); os demais pelo modelo de 14/11/2026."""
+    if em_linha_x(bloco) and all(f.direcao == "x" for f in nec.faixas):
+        return armar_duas_estacas(bloco, nec, par)
+    return armar(bloco, nec, par)

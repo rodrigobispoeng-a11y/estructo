@@ -229,7 +229,7 @@ def tipo_de_linha_do_nivel(nome: str) -> str | None:
     if "(tracejada tqs)" in n:
         return LINHA_TQS
     if "(tracejad" in n:
-        return "DASHED"
+        return LINHA_TRACEJADA
     if "(traço-ponto)" in n or "(traco-ponto)" in n:
         return "DASHDOT"
     return None
@@ -268,6 +268,8 @@ def _tipos_de_linha(origem, doc, tabelas=None) -> None:
     if LINHA_TQS_EIXO in por_numero.values() and LINHA_TQS_EIXO not in origem.linetypes:
         total, *padrao = LINHA_TQS_EIXO_PADRAO_MM
         origem.linetypes.add(LINHA_TQS_EIXO, pattern=[total, *padrao], description="____ _ ____ _")
+    if LINHA_TRACEJADA in por_numero.values():
+        _tracejada_de_papel(origem)
     for e in origem.modelspace():
         if e.dxftype() in ("TEXT", "MTEXT", "DIMENSION", "HATCH", "SOLID"):
             continue
@@ -275,8 +277,22 @@ def _tipos_de_linha(origem, doc, tabelas=None) -> None:
         t = por_numero.get(nivel_do_objeto.get(x[-1])) if x else None
         if t is not None and t in origem.linetypes:
             e.dxf.linetype = t
-            if t in (LINHA_TQS, LINHA_TQS_LONGA, LINHA_TQS_EIXO):   # o padrão é de papel: o bloco da vista entra em 1:N
+            if t in (LINHA_TQS, LINHA_TQS_LONGA, LINHA_TQS_EIXO, LINHA_TRACEJADA):   # padrão de papel: a vista em 1:N
                 e.dxf.ltscale = float(doc.escala)
+
+
+# «(tracejada)» (estaca em planta e cabeça embutida, P.7q): padrão de papel próprio, no DXF com ltscale = escala da vista
+# como os ESTILO_TQS. D-429 (21/11/2026, lado a lado com o BE25: «aumente a escala do pontilhado do círculo da estaca
+# em planta»): ~12 traços na volta da estaca ø40 em 1:25, traço ~2,3 vezes o vão. O DASHED do ezdxf (1,27/0,25) saía
+# como linha cheia no PDF e, com o nome DASHED, a folha final voltava ao padrão da tabela dela.
+LINHA_TRACEJADA = "TRACEJADA"
+TRACEJADA_PAPEL_MM = (8.0, 5.6, -2.4)
+
+
+def _tracejada_de_papel(origem) -> None:
+    if LINHA_TRACEJADA not in origem.linetypes:
+        total, *padrao = TRACEJADA_PAPEL_MM
+        origem.linetypes.add(LINHA_TRACEJADA, pattern=[total, *padrao], description="__ __ __")
 
 
 def _hachuras_por_baixo(origem) -> None:
@@ -686,7 +702,8 @@ def _pdf_do_dxf(dxf, folha, caminho, criterios=None, cinzas: bool = False) -> No
     trocados = []
     for bloco in dxf.blocks:
         for e in bloco:
-            if e.dxf.get("linetype", "").upper().startswith("ESTILO_TQS") and e.dxf.get("ltscale", 1.0) != 1.0:
+            if (e.dxf.get("linetype", "").upper().startswith("ESTILO_TQS") or e.dxf.get("linetype", "") == LINHA_TRACEJADA) \
+                    and e.dxf.get("ltscale", 1.0) != 1.0:
                 trocados.append((e, e.dxf.ltscale))
                 e.dxf.ltscale = 1.0
     Frontend(RenderContext(dxf), fundo, config=config).draw_layout(dxf.modelspace(), finalize=True)

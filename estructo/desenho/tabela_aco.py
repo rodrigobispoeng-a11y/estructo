@@ -15,9 +15,11 @@ convertidas para mm de papel:
 - Resumo, 10 mm abaixo da tabela: título «RESUMO DE AÇO» (4,38 mm), cabeçalho de 8,75 mm (AÇO, BIT, COMPR, PESO e
   as unidades mm, m, kgf), colunas 0 / 27,2 / 43,3 / 76,65 / 110 mm, uma linha de 3,5 mm por aço e bitola e uma
   faixa de 4,38 mm por aço com «Peso Total <aço> = <peso> kgf».
-- Textos em Romans: cabeçalho, títulos e totais com 2,5 mm; valores e unidades com 2,0 mm. Os valores saem com os
-  campos de largura fixa do modelo (AÇO 8, POS 3, BIT 7, QUANT 5, comprimentos 7; no resumo AÇO 8, BIT 7, COMPR 7,
-  PESO 8), alinhados pela direita do campo, com a bitola em ponto decimal (12.5) como no modelo.
+- Textos em Romans: cabeçalho, títulos e totais com 2,5 mm; valores e unidades com 2,0 mm, com a bitola em ponto
+  decimal (12.5) como no modelo.
+- Alinhamento (pedido do Eng. Rodrigo, 21/11/2026, vale para todas as tabelas de ferro): todo texto de cabeçalho,
+  unidade e valor centralizado na horizontal na sua coluna; o nome do elemento e «RESUMO DE AÇO» centralizados na
+  largura da tabela (o nome alinhado à esquerda saía da borda). Só as linhas «Peso Total» seguem o modelo.
 """
 from __future__ import annotations
 
@@ -40,20 +42,16 @@ BASE_VALOR_MM = 2.75          # do topo da linha até a base do valor
 BASE_BITOLA_MM = 2.69         # a bitola sai 0,06 mm acima dos outros valores no modelo
 LARGURA_CARACTERE = 0.78      # Romans: avanço do caractere / altura (o mesmo de cotas.py), campos de largura fixa
 
-# (texto, x da inserção à esquerda, base a partir do topo do cabeçalho, altura), em mm de papel
-TEXTOS_CABECALHO = (("AÇO", 14.5, 3.44, 2.5), ("POS", 33.3, 3.44, 2.5), ("BIT", 49.4, 3.44, 2.5),
-                    ("QUANT", 62.36, 3.44, 2.5), ("COMPRIMENTO", 78.89, 3.44, 2.5), ("UNIT", 79.87, 7.81, 2.5),
-                    ("TOTAL", 94.59, 7.81, 2.5), ("mm", 49.4, 12.19, 2.0), ("cm", 79.87, 12.19, 2.0),
-                    ("cm", 95.97, 12.19, 2.0))
-TITULO_RESUMO = ("RESUMO DE AÇO", 32.8, 3.44, 2.5)
-TEXTOS_CABECALHO_RESUMO = (("AÇO", 12.2, 3.44, 2.5), ("BIT", 33.3, 3.44, 2.5), ("COMPR", 53.09, 3.40, 2.5),
-                           ("PESO", 89.38, 3.40, 2.5), ("mm", 36.51, 8.18, 2.0), ("m", 60.23, 7.71, 2.0),
-                           ("kgf", 94.01, 7.71, 2.0))
-# (x da inserção, formato) dos valores
-CAMPOS_TABELA = ((12.9, "{:>8}"), (35.3, "{:>3}"), (45.37, "{:>7}"), (63.2, "{:>5}"), (75.3, "{:>7}"),
-                 (93.64, "{:>7}"))
-CAMPOS_RESUMO = ((6.6, "{:>8}"), (28.27, "{:>7}"), (50.68, "{:>7}"), (89.15, "{:>8}"))
-X_TITULO_ELEMENTO = 0.96
+# (texto, início e fim da coluna, base a partir do topo do cabeçalho, altura), em mm de papel; texto no meio da coluna
+TEXTOS_CABECALHO = (("AÇO", 0.0, 29.5, 3.44, 2.5), ("POS", 29.5, 43.3, 3.44, 2.5), ("BIT", 43.3, 61.4, 3.44, 2.5),
+                    ("QUANT", 61.4, 75.2, 3.44, 2.5), ("COMPRIMENTO", 75.2, 110.0, 3.44, 2.5),
+                    ("UNIT", 75.2, 91.3, 7.81, 2.5), ("TOTAL", 91.3, 110.0, 7.81, 2.5), ("mm", 43.3, 61.4, 12.19, 2.0),
+                    ("cm", 75.2, 91.3, 12.19, 2.0), ("cm", 91.3, 110.0, 12.19, 2.0))
+TITULO_RESUMO = ("RESUMO DE AÇO", 0.0, 110.0, 3.44, 2.5)
+TEXTOS_CABECALHO_RESUMO = (("AÇO", 0.0, 27.2, 3.44, 2.5), ("BIT", 27.2, 43.3, 3.44, 2.5),
+                           ("COMPR", 43.3, 76.65, 3.40, 2.5), ("PESO", 76.65, 110.0, 3.40, 2.5),
+                           ("mm", 27.2, 43.3, 8.18, 2.0), ("m", 43.3, 76.65, 7.71, 2.0),
+                           ("kgf", 76.65, 110.0, 7.71, 2.0))
 X_PESO_TOTAL, X_PESO_TOTAL_VALOR = 2.93, 76.57
 
 
@@ -66,6 +64,12 @@ def _texto_esquerda(textos, texto, x, y_base, altura, k=1.0):
     """Texto com a inserção à esquerda em x (o desenho guarda o meio da base); `k` leva mm de papel ao desenho."""
     from estructo.desenho.ferro_desenho import _texto
     textos.append(_texto(texto, (x + len(texto) * LARGURA_CARACTERE * altura / 2.0 * k, y_base), 0.0, altura))
+
+
+def _centro(textos, texto, x_ini, x_fim, y_base, altura):
+    """Texto centralizado entre x_ini e x_fim (o desenho guarda o meio da base, então a inserção é o meio)."""
+    from estructo.desenho.ferro_desenho import _texto
+    textos.append(_texto(str(texto), ((x_ini + x_fim) / 2.0, y_base), 0.0, altura))
 
 
 def _campo(textos, valor, x, formato, y_base, altura, k=1.0):
@@ -113,24 +117,24 @@ def desenho_tabela(blocos, origem, escala: float) -> DesenhoTabela:
         linhas.append(_linha([(X(x), Y(0)), (X(x), Y(CABECALHO_MM))]))
     linhas.append(_linha([(X(75.2), Y(SUBLINHA_COMPRIMENTO_MM)), (X(LARGURA_MM), Y(SUBLINHA_COMPRIMENTO_MM))]))
     linhas.append(_linha([(X(91.3), Y(SUBLINHA_COMPRIMENTO_MM)), (X(91.3), Y(CABECALHO_MM))]))
-    for texto, x, base, h in TEXTOS_CABECALHO:
-        _texto_esquerda(textos, texto, X(x), Y(base), h, k)
+    for texto, a, b, base, h in TEXTOS_CABECALHO:
+        _centro(textos, texto, X(a), X(b), Y(base), h)
     y = CABECALHO_MM
     for titulo, posicoes in blocos:
         linhas.append(_linha([(X(0), Y(y)), (X(LARGURA_MM), Y(y))]))
         if titulo:
             for x in (0.0, LARGURA_MM):
                 linhas.append(_linha([(X(x), Y(y)), (X(x), Y(y + TITULO_MM))]))
-            _texto_esquerda(textos, str(titulo), X(X_TITULO_ELEMENTO), Y(y + BASE_TITULO_MM), TEXTO_GRANDE_MM, k)
+            _centro(textos, titulo, X(0), X(LARGURA_MM), Y(y + BASE_TITULO_MM), TEXTO_GRANDE_MM)
             y += TITULO_MM
             linhas.append(_linha([(X(xs[1]), Y(y)), (X(LARGURA_MM), Y(y))]))
         for l in posicoes:
             for x in xs:
                 linhas.append(_linha([(X(x), Y(y)), (X(x), Y(y + LINHA_MM))]))
             valores = (l.aco, l.pos, l.bitola, l.quantidade, l.comprimento_unit_cm, l.comprimento_total_cm)
-            for j, (v, (x, formato)) in enumerate(zip(valores, CAMPOS_TABELA)):
+            for j, v in enumerate(valores):
                 base = BASE_BITOLA_MM if j == 2 else BASE_VALOR_MM
-                _campo(textos, v, X(x), formato, Y(y + base), TEXTO_MM, k)
+                _centro(textos, v, X(xs[j + 1]), X(xs[j + 2]), Y(y + base), TEXTO_MM)
             y += LINHA_MM
     linhas.append(_linha([(X(0), Y(y)), (X(LARGURA_MM), Y(y))]))
     return DesenhoTabela(linhas, textos)
@@ -157,15 +161,15 @@ def desenho_resumo(r: fe.Resumo, origem, escala: float) -> DesenhoTabela:
         linhas.append(_linha([(X(x), Y(0)), (X(x), Y(fundo))]))
     for x in xs[1:-1]:
         linhas.append(_linha([(X(x), Y(y_cab)), (X(x), Y(y_fim))]))
-    texto, x, base, h = TITULO_RESUMO
-    _texto_esquerda(textos, texto, X(x), Y(base), h, k)
-    for texto, x, base, h in TEXTOS_CABECALHO_RESUMO:
-        _texto_esquerda(textos, texto, X(x), Y(y_cab + base), h, k)
+    texto, a, b, base, h = TITULO_RESUMO
+    _centro(textos, texto, X(a), X(b), Y(base), h)
+    for texto, a, b, base, h in TEXTOS_CABECALHO_RESUMO:
+        _centro(textos, texto, X(a), X(b), Y(y_cab + base), h)
     for i, l in enumerate(corpo):
         y = y_corpo + LINHA_MM * i
         valores = (l.aco, l.bitola, round(l.comprimento_m), round(l.peso_kgf))
-        for j, (v, (x, formato)) in enumerate(zip(valores, CAMPOS_RESUMO)):
-            _campo(textos, v, X(x), formato, Y(y + (BASE_BITOLA_MM if j == 1 else BASE_VALOR_MM)), TEXTO_MM, k)
+        for j, v in enumerate(valores):
+            _centro(textos, v, X(xs[j]), X(xs[j + 1]), Y(y + (BASE_BITOLA_MM if j == 1 else BASE_VALOR_MM)), TEXTO_MM)
     for i, aco in enumerate(acos):
         y = y_fim + TITULO_MM * i + BASE_TITULO_MM
         _texto_esquerda(textos, f"Peso Total{aco:>11} =", X(X_PESO_TOTAL), Y(y), TEXTO_GRANDE_MM, k)

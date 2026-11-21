@@ -353,6 +353,7 @@ def _mover(objetos: list, dx: float, dy: float) -> None:
     bd._mover(objetos, dx, dy)
 
 
+AFASTA_BB_T = 3.5            # a mais entre o corte A-A e o B-B, em t (pedido de 21/11/2026)
 CHAMADA_T = 3.0              # altura da chamada embaixo do croqui (fora da caixa do ferro), em t (BE25: 6 mm)
 
 
@@ -379,7 +380,7 @@ def documento(bloco: Bloco, arm: ar.ArmacaoBloco, escala: int = bd.ESCALA) -> dd
     n_bb = len(f.objetos)
     bb = d.corte_b()
     cx = f.caixa(bb)
-    dx_bb = caixa_aa[2] + vao - cx[0]
+    dx_bb = caixa_aa[2] + vao + AFASTA_BB_T * t - cx[0]     # «desloque o corte B um pouco para a direita»
     bd._mover_corte(bb, dx_bb, dy)
     caixa_bb = f.caixa(f.objetos[n_bb:])
     f.texto(bd.N_VISTAS, "CORTE  B - B", (caixa_bb[0], caixa_bb[3] + 2.5 * t), altura_mm=bd.TITULO_MM,

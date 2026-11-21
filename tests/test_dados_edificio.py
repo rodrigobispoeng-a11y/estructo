@@ -500,3 +500,37 @@ def test_usos_especiais_tip01():
     assert set(USOS_ESPECIAIS) <= set(USOS_EDIFICIO)
     assert uso_da_lista("muro de arrimo") == "Muro de arrimo / contenções"
     assert uso_da_lista("somente protensão") == "Somente protensão de vigas isoladas"
+
+
+def test_subsolo_abaixo_do_terreno_e_sobressolo():
+    """Pedidos de 21/11/2026: o subsolo fica abaixo da linha do terreno (a hachura de solo desce ao lado dele até a base,
+    encostada na face do subsolo); nenhum pavimento acima do terreno fica abaixo do subsolo; tipo novo Sobressolo,
+    acima do térreo, largo como ele, siglas 1SB, 2SB de baixo para cima (hipótese D-431)."""
+    from estructo.modelo import problemas_ordem_pavimentos, siglas_das_ocorrencias
+    e = Edificio("Torre", "Residencial", pavimentos=[
+        Pavimento("Fundação", -7.0, 1.0, "Fundação"), Pavimento("Subsolo 2", -6.0, 3.0, "Subsolo"),
+        Pavimento("Subsolo 1", -3.0, 3.0, "Subsolo"), Pavimento("Térreo", 0.0, 3.0, "Térreo"),
+        Pavimento("Sobressolo 1", 3.0, 3.0, "Sobressolo"), Pavimento("Sobressolo 2", 6.0, 3.0, "Sobressolo"),
+        Pavimento("Tipo", 9.0, 2.88, "Tipo", repeticoes=2), Pavimento("Cobertura", 14.76, 3.0, "Cobertura")])
+    assert problemas_ordem_pavimentos(e) == []
+    assert siglas_das_ocorrencias([p.tipo for p in e.pavimentos for _ in range(p.repeticoes)]) == [
+        "FUN", "2SS", "1SS", "TER", "1SB", "2SB", "01P", "02P", "COB"]
+    g = geometria(e, 520, 900, None)
+    assert [a.forma for a in g.andares][1:6] == ["largo"] * 5
+    sub2, terreo = g.andares[1].retangulo, g.andares[3].retangulo
+    assert g.y_terreno == pytest.approx(terreo.bottom())
+    assert g.terreno.bottom() == pytest.approx(sub2.bottom()) and g.terreno.right() == pytest.approx(sub2.left())
+    # sem térreo, o terreno fica no topo do subsolo mais alto
+    sem_terreo = Edificio("T", "Residencial", pavimentos=[
+        Pavimento("Subsolo", -3.0, 3.0, "Subsolo"), Pavimento("Tipo", 0.0, 3.0, "Tipo")])
+    g2 = geometria(sem_terreo, 520, 900, None)
+    assert g2.y_terreno == pytest.approx(g2.andares[1].retangulo.bottom())
+    # térreo (ou qualquer pavimento acima do terreno) abaixo do subsolo e sobressolo abaixo do térreo: erro
+    invertido = Edificio("T", "Residencial", pavimentos=[
+        Pavimento("Térreo", -3.0, 3.0, "Térreo"), Pavimento("Subsolo", 0.0, 3.0, "Subsolo"),
+        Pavimento("Sobressolo", -6.0, 3.0, "Sobressolo")])
+    mensagens = " ".join(m for _k, m in problemas_ordem_pavimentos(invertido))
+    assert "abaixo do térreo" in mensagens and "sobressolo fica sempre acima do térreo" in mensagens
+    so_tipo = Edificio("T", "Residencial", pavimentos=[
+        Pavimento("Tipo", -3.0, 3.0, "Tipo"), Pavimento("Subsolo", 0.0, 3.0, "Subsolo")])
+    assert "abaixo do terreno" in problemas_ordem_pavimentos(so_tipo)[0][1]

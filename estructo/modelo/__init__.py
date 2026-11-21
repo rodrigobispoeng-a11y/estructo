@@ -35,7 +35,7 @@ from estructo.funcionalidades import POR_CHAVE as POR_CHAVE_FUNCIONALIDADE
 ERRO, AVISO = "erro", "aviso"
 
 # De baixo para cima. Tipos novos pedidos pelo Eng. Rodrigo em 08/11/2026.
-TIPOS_PAVIMENTO = ("Fundação", "Subsolo", "Garagem", "Térreo", "Primeiro", "Mezanino", "Tipo", "Penthouse", "Ático",
+TIPOS_PAVIMENTO = ("Fundação", "Subsolo", "Garagem", "Térreo", "Sobressolo", "Primeiro", "Mezanino", "Tipo", "Penthouse", "Ático",
                    "Barrilete", "Casa de Máquinas", "Reservatório", "Cobertura", "Outro")
 FUNDACAO_PADRAO = (-1.0, 1.0)   # m: cota e altura do pavimento Fundação criado com o edifício
 # Uso do edifício: lista fechada (pedido do Eng. Rodrigo, 07/11/2026). Alimenta a auditoria
@@ -290,7 +290,8 @@ class Edificio:
 
 # --- nomes e ordem dos pavimentos (pedido do Eng. Rodrigo, 09/11/2026) -------------------------
 # Corte esquemático (pedido de 09/11/2026): mais largos que o tipo e os únicos reduzidos ao vão central.
-TIPOS_LARGOS = ("Subsolo", "Garagem", "Térreo")
+# Sobressolo (pedido de 21/11/2026): o pavimento acima do terreno e do térreo, como as garagens elevadas; largo como o térreo
+TIPOS_LARGOS = ("Subsolo", "Garagem", "Térreo", "Sobressolo")
 TIPOS_REDUZIDOS = ("Ático", "Barrilete", "Reservatório")
 # O ático é o último pavimento; acima dele só as peças técnicas do topo (hipótese: barrilete, casa de
 # máquinas e reservatório ficam sobre o ático, e a cobertura fecha o edifício).
@@ -361,10 +362,13 @@ def siglas_das_ocorrencias(tipos: list[str]) -> list[str]:
     if terreo is None:
         terreo = next((k - 1 for k, t in enumerate(tipos) if t not in ("Fundação", "Subsolo")), -1)
     subsolos = [k for k, t in enumerate(tipos) if t == "Subsolo"]
+    sobressolos = [k for k, t in enumerate(tipos) if t == "Sobressolo"]
     siglas, andar = [], 0
     for k, t in enumerate(tipos):
         if t == "Subsolo":
             siglas.append(f"{len(subsolos) - subsolos.index(k)}SS")
+        elif t == "Sobressolo":              # hipótese D-431: 1SB logo acima do térreo, 2SB o seguinte para cima
+            siglas.append(f"{sobressolos.index(k) + 1}SB")
         elif t in SIGLAS_PAVIMENTO:
             siglas.append(SIGLAS_PAVIMENTO[t])
         else:                                   # o mezanino e os de código próprio não contam como andar
@@ -378,6 +382,9 @@ def problemas_ordem_pavimentos(edificio: "Edificio") -> list[tuple[int, str]]:
     fundação e o térreo; o mezanino, sempre acima do térreo. Devolve (índice do pavimento, mensagem)."""
     terreos = [p.cota for p in edificio.pavimentos if p.tipo == "Térreo" and _finito(p.cota)]
     fundacoes = [p.cota for p in edificio.pavimentos if p.tipo == "Fundação" and _finito(p.cota)]
+    # pedido de 21/11/2026: o subsolo fica abaixo do terreno, então nenhum pavimento acima do terreno (térreo,
+    # sobressolo, tipo…) pode ficar abaixo dele, mesmo sem térreo no edifício
+    acima_do_solo = [q.cota for q in edificio.pavimentos if q.tipo not in ("Fundação", "Subsolo") and _finito(q.cota)]
     problemas = []
     for k, p in enumerate(edificio.pavimentos):
         if not _finito(p.cota):
@@ -385,10 +392,15 @@ def problemas_ordem_pavimentos(edificio: "Edificio") -> list[tuple[int, str]]:
         if p.tipo == "Subsolo":
             if terreos and p.cota >= min(terreos) - 1e-9:
                 problemas.append((k, f"{p.nome}: o subsolo fica entre a fundação e o térreo (abaixo do térreo)."))
+            elif acima_do_solo and p.cota >= min(acima_do_solo) - 1e-9:
+                problemas.append((k, f"{p.nome}: o subsolo fica abaixo do terreno, sob todos os pavimentos acima "
+                                     "dele."))
             elif fundacoes and p.cota <= min(fundacoes) + 1e-9:
                 problemas.append((k, f"{p.nome}: o subsolo fica entre a fundação e o térreo (acima da fundação)."))
         elif p.tipo == "Mezanino" and terreos and p.cota <= min(terreos) + 1e-9:
             problemas.append((k, f"{p.nome}: o mezanino fica sempre acima do térreo."))
+        elif p.tipo == "Sobressolo" and terreos and p.cota <= min(terreos) + 1e-9:
+            problemas.append((k, f"{p.nome}: o sobressolo fica sempre acima do térreo."))
         elif p.tipo == "Ático":
             acima = [q.nome for q in edificio.pavimentos if _finito(q.cota) and q.cota > p.cota + 1e-9
                      and q.tipo not in ACIMA_DO_ATICO]

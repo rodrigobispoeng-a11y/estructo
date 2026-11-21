@@ -40,6 +40,7 @@ class BlocoProcessado:
     armacao: object = None                  # `armacao.ArmacaoBloco` dimensionada
     erro_armacao: str | None = None
     avisos: list = field(default_factory=list)
+    altura_ajustada: float | None = None    # m; D-428: altura automática aumentada para a treliça fechar
 
     @property
     def erro(self) -> str | None:
@@ -223,9 +224,49 @@ def processar(projeto, edificio) -> ProcessamentoBlocos:
             crit = parametros(crit_proj, getattr(edificio, "norma", "NBR 6118:2023"), edificio=edificio.id,
                               elemento=b.id)
             item.resultado = ck.calcular_bloco(contrato, item.combinacoes, crit)
+            if getattr(b, "altura_automatica", False):
+                contrato = _subir_altura(item, contrato, crit, ck)
             if item.resultado.erro_reacoes is None and not any(c.erro for c in item.resultado.combinacoes):
                 _armar(item, contrato, crit)
     return ProcessamentoBlocos(blocos, list(avisos))
+
+
+PASSO_ALTURA = 0.05          # m; D-428 (Eng. Rodrigo, 21/11/2026): a altura automática sobe de 5 em 5 cm
+
+
+def _subir_altura(item: BlocoProcessado, contrato, crit, ck):
+    """D-428 (aprovada pelo Eng. Rodrigo em 21/11/2026): a altura automática (D-247) usa só a carga centrada; com o
+    momento do pórtico a treliça pode não fechar (BLO-04, tg θ < mínima). No bloco com a altura automática ligada, a
+    altura sobe de 5 em 5 cm até a treliça fechar, no máximo até o dobro da inicial; sem fechar, fica a recusa."""
+    from dataclasses import replace
+    h0 = contrato.altura
+    atual, res = contrato, item.resultado
+    while "BLO-04" in item._codigos(ERRO) and atual.altura + PASSO_ALTURA <= 2 * h0 + 1e-9:
+        atual = replace(atual, altura=round(atual.altura + PASSO_ALTURA, 4))
+        item.resultado = ck.calcular_bloco(atual, item.combinacoes, crit)
+    if "BLO-04" in item._codigos(ERRO):
+        item.resultado = res                    # não fechou nem no dobro: fica a recusa com a altura do modelo
+        return contrato
+    if atual.altura > h0 + 1e-9:
+        item.altura_ajustada = atual.altura
+        item.avisos.append(f"altura aumentada de {h0 * 100:.0f} para {atual.altura * 100:.0f} cm para a treliça "
+                           "fechar com o momento (D-428)")
+    return atual
+
+
+def diferencas_das_alturas(edificio, proc: ProcessamentoBlocos) -> list:
+    """Os comandos de domínio (`comandos.alterar`) que levam ao modelo as alturas aumentadas pela D-428; a tela
+    executa-os no histórico (desfazer), nunca altera o modelo direto (PLANEJAMENTO 10.1)."""
+    from estructo.modelo import comandos as cmd
+    saida = []
+    for item in proc.ordenados():
+        if item.altura_ajustada is None:
+            continue
+        pav = next(p for p in edificio.pavimentos if p.id == item.pavimento_id)
+        b = next(x for x in pav.blocos if x.id == item.bloco_id)
+        if abs(float(b.altura) - item.altura_ajustada) > 1e-9:
+            saida.append(cmd.alterar(edificio, b.id, altura=item.altura_ajustada))
+    return saida
 
 
 # --- tabela de resultados (tela «Resultados de blocos») --------------------------------------------------------------
@@ -260,7 +301,8 @@ def linha(edificio, item: BlocoProcessado) -> tuple:
     pilares = ", ".join(nomes.get(i, i) for i in b.pilares)
     xs = [x for x, _y in b.contorno]
     ys = [y for _x, y in b.contorno]
-    dim = f"{(max(xs) - min(xs)) * 100:.0f} × {(max(ys) - min(ys)) * 100:.0f} × {float(b.altura) * 100:.0f}"
+    h = item.altura_ajustada if item.altura_ajustada is not None else float(b.altura)
+    dim = f"{(max(xs) - min(xs)) * 100:.0f} × {(max(ys) - min(ys)) * 100:.0f} × {h * 100:.0f}"
     est = f"{len(b.estacas)} ø{b.estacas[0].diametro * 100:.0f}" if b.estacas else "—"
     car = [c for c in item.combinacoes if c.finalidade == "característica"]
     nk = max((sum(e.N for e in c.carregamento.esforcos.values()) for c in car), default=None)

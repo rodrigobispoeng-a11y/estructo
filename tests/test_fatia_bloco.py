@@ -175,3 +175,57 @@ def test_sem_processamento_sai_a_armacao_de_partida():
     proj, ed = _caso()
     docs, avisos = dt.gerar(proj, ed, ("blocos",))
     assert any(d.nome.startswith("B1") for d in docs) and not avisos
+
+
+def _caso_altura_automatica():
+    from estructo.fundacoes.blocos import arranjos as ar
+    from estructo.modelo import blocos as mb
+    proj, ed = caso()
+    fund = ed.pavimentos[0]
+    fund.sapatas.clear()
+    for i, p in enumerate(ed.pilares, start=1):
+        b = mb.bloco_sob_pilares(ed, fund.id, [p.id], ar.CATALOGO[2][0], D_EST, nome=f"B{i}", embutimento=EMB)
+        b.estacas = [replace(e, adm_compressao=ADM) for e in b.estacas]
+        fund.blocos.append(b)
+    return proj, ed
+
+
+def test_altura_automatica_sobe_5_cm_ate_a_trelica_fechar():
+    """D-428 (aprovada pelo Eng. Rodrigo, 21/11/2026): a altura automática do lançamento (D-247, carga centrada) dá
+    0,55 m; com o momento do pórtico a biela até a estaca do lado tracionado fica com tg θ = 0,566 < 0,57 (conta da
+    D-428) e a treliça não fecha; com a altura automática ligada o Dimensionar sobe 5 cm (0,60 m, que fecha: o caso
+    dos testes acima) e leva a altura ao modelo pelo comando de domínio, com desfazer."""
+    from estructo.aplicacoes import detalhar as dt
+    from estructo.fundacoes.blocos import processamento as pb
+    from estructo.modelo import comandos as cmd
+    proj, ed = _caso_altura_automatica()
+    fund = ed.pavimentos[0]
+    assert [b.altura for b in fund.blocos] == pytest.approx([0.55, 0.55])
+    assert all(b.altura_automatica for b in fund.blocos)
+    # com a altura fixa de 0,55 a treliça não fecha (recusa da D-247)
+    for b in fund.blocos:
+        b.altura_automatica = False
+    fixa = pb.processar(proj, ed)
+    assert all("BLO-04" in b._codigos("erro") and not b.ok for b in fixa.ordenados())
+    for b in fund.blocos:
+        b.altura_automatica = True
+    proc = pb.processar(proj, ed)
+    for item in proc.ordenados():
+        assert item.altura_ajustada == pytest.approx(0.60)
+        assert item.ok, item.erro
+        assert any("55 para 60 cm" in a for a in item.avisos)
+    assert pb.linhas(ed, proc)[0][3] == "190 × 70 × 60"
+    # o detalhe com o modelo ainda em 0,55 não usa a armação de 0,60
+    _docs, avisos = dt.gerar(proj, ed, ("blocos",), blocos=proc)
+    assert any("dimensionado com h = 60 cm" in a for a in avisos)
+    hist = cmd.Historico(proj)
+    difs = pb.diferencas_das_alturas(ed, proc)
+    assert len(difs) == 2
+    for d in difs:
+        hist.executar(d)
+    assert [b.altura for b in fund.blocos] == pytest.approx([0.60, 0.60])
+    _docs, avisos = dt.gerar(proj, ed, ("blocos",), blocos=proc)
+    assert not [a for a in avisos if "partida" in a or "dimensionado com" in a], avisos
+    assert pb.diferencas_das_alturas(ed, proc) == []
+    hist.desfazer()
+    assert sorted(b.altura for b in fund.blocos) == pytest.approx([0.55, 0.60])

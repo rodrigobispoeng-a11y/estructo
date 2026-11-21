@@ -70,7 +70,14 @@ def documentos(edificio, pavimento, criterios=(), proc=None) -> tuple[list, list
             limite = parametros(criterios, getattr(edificio, "norma", "NBR 6118:2023"), edificio=edificio.id,
                                 elemento=b.id).estacas_bloco_maior
             dimensionada = proc.armacao(b.id) if proc is not None else None
-            if proc is not None and dimensionada is None:
+            item = proc.blocos.get(b.id) if proc is not None else None
+            if (dimensionada is not None and item.altura_ajustada is not None
+                    and abs(float(b.altura) - item.altura_ajustada) > 1e-9):
+                # D-428: a armação é da altura aumentada; com o modelo noutra altura ela não serve
+                avisos.append(f"{b.nome}: dimensionado com h = {item.altura_ajustada * 100:.0f} cm e o modelo está com "
+                              f"{float(b.altura) * 100:.0f} cm; sai com a armação de partida")
+                dimensionada = None
+            elif proc is not None and dimensionada is None:
                 item = proc.blocos.get(b.id)
                 avisos.append(f"{b.nome}: sem a armação dimensionada ({item.erro if item else 'não processado'}); "
                               "sai com a de partida")

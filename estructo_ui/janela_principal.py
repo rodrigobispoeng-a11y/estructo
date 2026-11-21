@@ -6415,6 +6415,9 @@ class JanelaPrincipal(QMainWindow):
             self.lista_processamento.addItem(f"Blocos: pórtico não resolvido ({erro})")
             self._estado("erro", "Blocos: pórtico não resolvido")
             return None
+        # D-428: a altura automática aumentada para a treliça fechar vai ao modelo pelos comandos (desfazer)
+        for dif in pb.diferencas_das_alturas(e, proc):
+            self._executar_dominio(dif)
         self.processamentos_blocos[e.id] = proc
         n_ok = sum(1 for b in proc.blocos.values() if b.ok)
         mensagem = f"Blocos: {n_ok} de {len(proc.blocos)} bloco(s) dimensionado(s) pelo pórtico"

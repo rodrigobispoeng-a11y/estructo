@@ -383,6 +383,11 @@ FORMATO_ESCRITORIO = "escritorio"
 # de `Ferro.arcos`) e a faixa (a linha passando 1,8 mm das pontas e dois círculos concêntricos de 0,25 e 0,12 mm em cada
 # ponta); as chamadas e o texto da faixa, palavra por palavra, são da aplicação (`aplicacoes.pilar_detalhe`).
 FORMATO_TQS = "tqs"
+# Fatia 1 de lajes (21/11/2026): planta de armação de laje no arranjo do exemplo L_3_14/L_3_15 do TQS (uma barra por
+# faixa, chamada completa "19 N1 ø 6.3 C/20 C=220" ao lado da barra, a largura da faixa entre parênteses) com a SETA
+# ABERTA nas pontas da faixa, como blocos, sapatas e muros (escolha do Eng. Rodrigo, 21/11/2026)
+FORMATO_LAJE = "laje"
+SETA_LAJE_MM = 1.5               # comprimento dos traços da seta aberta da faixa de laje, mm de papel
 FAIXA_TQS_ALEM_MM, FAIXA_TQS_RAIOS_MM = 1.8, (0.25, 0.12)
 
 
@@ -422,7 +427,7 @@ def texto_chamada(f: Ferro, convencao: str = "externas", formato: str = "") -> s
     chamada completa "qtd N<marca> ø <bitola> [C/<s>] C=<cm>", com vírgula."""
     from estructo.desenho.ferros import texto_bitola
     c = comprimento_cm(f, convencao)
-    if formato == FORMATO_ESCRITORIO:
+    if formato in (FORMATO_ESCRITORIO, FORMATO_LAJE):
         fx = faixa_de(f)
         s = f" C/{texto_bitola(fx.espacamento * 100)}" if fx is not None else ""
         return f"{_quantidade_escritorio(f)} N{f.marca} ø {texto_bitola(f.bitola)}{s} C={c:d}"
@@ -498,7 +503,21 @@ def representacao(f: Ferro, escala: float, formato: str = "") -> Representacao:
                 for r in FAIXA_TQS_RAIOS_MM:
                     faixa.append(Primitiva("Círculo", [p], raio=r * mm))
         return Representacao(eixo, faixa, textos)
-    if fx is not None and f.faixa_desenhada:
+    if formato == FORMATO_LAJE and fx is not None and f.faixa_desenhada:
+        faixa.append(Primitiva("Linha", [fx.inicio, fx.fim]))
+        u = _unit(fx.inicio, fx.fim) if fx.comprimento > 1e-9 else (1.0, 0.0)
+        for p, sg in ((fx.fim, 1.0), (fx.inicio, -1.0)):       # seta aberta (±155°) apontando para fora
+            ux, uy = u[0] * sg, u[1] * sg
+            for a in (math.radians(155.0), math.radians(-155.0)):
+                vx, vy = ux * math.cos(a) - uy * math.sin(a), ux * math.sin(a) + uy * math.cos(a)
+                faixa.append(Primitiva("Linha", [p, (p[0] + SETA_LAJE_MM * mm * vx, p[1] + SETA_LAJE_MM * mm * vy)]))
+        ang = _angulo_legivel(u)
+        nrm = (-math.sin(ang), math.cos(ang))
+        # a largura a 0,55 da faixa, fora do cruzamento com a barra representativa e com a outra faixa
+        meio = (fx.inicio[0] + 0.55 * (fx.fim[0] - fx.inicio[0]) + nrm[0] * AFASTAMENTO_TEXTO_MM * mm,
+                fx.inicio[1] + 0.55 * (fx.fim[1] - fx.inicio[1]) + nrm[1] * AFASTAMENTO_TEXTO_MM * mm)
+        textos.append(_texto(f"({round(fx.comprimento * 100):d})", meio, ang, _altura("texto.faixa")))
+    elif fx is not None and f.faixa_desenhada:
         faixa.append(Primitiva("Linha", [fx.inicio, fx.fim]))
         u = _unit(fx.inicio, fx.fim) if fx.comprimento > 1e-9 else (1.0, 0.0)
         ang = _angulo_legivel(u)

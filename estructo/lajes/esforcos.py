@@ -50,14 +50,18 @@ def momentos(proc, painel, malha: float) -> MomentosLaje:
         raise ValueError("sem combinação de ELU no projeto")
     res = MomentosLaje(positivo={"x": 0.0, "y": 0.0}, negativo={lado: 0.0 for lado in painel.apoios},
                        barras=len(barras))
+    for c in elu:
+        cm.combinar(proc.resultados, c)                # as mesmas recusas da superposição
+    casos = sorted({caso for c in elu for caso, _f in c.parcelas})
     for b in barras:
         d = _direcao(b)
         largura = float(b.largura_tributaria)
-        ests = cm.estacoes(snap, b.id)
-        pontos = [cm.ponto_da_estacao(snap, e) for e in ests]
-        for c in elu:
-            for e, p in zip(ests, pontos):
-                m = -float(cm.esforcos_combinados(snap, proc.resultados, c, e)[4]) / largura
+        for e in cm.estacoes(snap, b.id):
+            p = cm.ponto_da_estacao(snap, e)
+            # My de cada caso uma vez; as combinações são lineares (superposição)
+            my = {caso: float(cm.esforcos_na_estacao(snap, proc.resultados[caso], e)[4]) for caso in casos}
+            for c in elu:
+                m = -sum(f * my[caso] for caso, f in c.parcelas) / largura
                 if m > res.positivo[d]:
                     res.positivo[d] = m
                     res.origem[d] = c.nome

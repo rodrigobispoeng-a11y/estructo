@@ -34,6 +34,7 @@ class Faixa:
     fim: tuple
     quantidade: int
     lado: str = ""
+    direcao: str = ""          # das barras (posições iguais em direções diferentes dividem a marca)
 
 
 @dataclass
@@ -86,7 +87,7 @@ def _faixa_reta(painel, direcao: str, s: float, coord: float, a: float, b: float
     def pt(u, v):        # u na direção da barra, v na outra
         return (u, v) if direcao == "x" else (v, u)
 
-    return Faixa([pt(a, coord), pt(b, coord)], pt(0.5 * (a + b), c0), pt(0.5 * (a + b), c1), n, lado)
+    return Faixa([pt(a, coord), pt(b, coord)], pt(0.5 * (a + b), c0), pt(0.5 * (a + b), c1), n, lado, direcao)
 
 
 def armar(dim: dm.DimensionamentoLaje, dobra_extremo: bool = True) -> ArmacaoLaje:
@@ -129,7 +130,9 @@ def armar(dim: dm.DimensionamentoLaje, dobra_extremo: bool = True) -> ArmacaoLaj
                 b = a + reta / 100
             else:
                 a = b - reta / 100
-            faixa = _faixa_reta(painel, d, cam.espacamento, 0.5 * (o0 + o1), a, b, lado)
+            # barras em y a 2/3 do lado e em x a 1/3: as chamadas das bordas vizinhas não se encontram no canto
+            frac = 2 / 3 if d == "y" else 1 / 3
+            faixa = _faixa_reta(painel, d, cam.espacamento, o0 + frac * (o1 - o0), a, b, lado)
             trechos = [dobra, reta, dobra]
         soltas.append(PosicaoLaje(0, cam.papel, cam.face, d, cam.bitola, cam.espacamento, trechos, [faixa]))
     # marcas: iguais (face, bitola, espaçamento, trechos) dividem a marca

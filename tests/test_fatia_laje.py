@@ -147,3 +147,59 @@ def test_fatia_do_pavimento_ate_as_barras():
     assert all(p.trechos[0] == p.trechos[2] == 5 for p in negs)
     # a envoltória de ELU dá o positivo maior que o da borda
     assert lpj.momentos.positivo["y"] > lpj.momentos.positivo["x"]
+
+
+def test_plantas_positiva_e_negativa_com_seta_aberta():
+    """Uma planta por face; uma barra por faixa com a quantidade da faixa; a soma das faixas dá a quantidade da posição;
+    faixa com a seta aberta (dois traços em cada ponta) e a largura entre parênteses (escolha de 21/11/2026)."""
+    from estructo.aplicacoes import laje_desenho as ld
+    from estructo.desenho import ferro_desenho as fd
+    proj, ed, ter, laje = caso(carga=2.0)
+    docs, avisos = ld.documentos(proj, ed)
+    assert [d.nome for d in docs] == ["Térreo - Armadura positiva", "Térreo - Armadura negativa"]
+    arm = lp.processar_pavimento(proj, ed, ter.id).lajes[laje.id].armacao
+    for doc, face in zip(docs, (dm.INFERIOR, dm.SUPERIOR)):
+        ferros = [o.ferro for o in doc.objetos if o.ferro is not None]
+        esperado = {i + 1: p.quantidade for i, p in enumerate(arm.da_face(face))}
+        assert {m: sum(f.faixa[3] for f in ferros if f.marca == m) for m in esperado} == esperado
+        for f in ferros:
+            rep = fd.representacao(f, 50, fd.FORMATO_LAJE)
+            assert len([p for p in rep.faixa if p.tipo == "Linha"]) == 5        # linha + 2 traços em cada ponta
+            larg = round(math.dist(f.faixa[0], f.faixa[1]) * 100)
+            assert f"({larg})" in [t.texto for t in rep.textos]
+    n1 = next(o.ferro for o in docs[0].objetos if o.ferro is not None and o.ferro.marca == 1)
+    assert fd.texto_chamada(n1, formato=fd.FORMATO_LAJE).endswith(f"C={arm.posicoes[0].comprimento_cm}")
+
+
+def test_detalhar_verificar_e_emitir(tmp_path):
+    """O fluxo pelo modelo: Detalhar (lajes) → Verificar → folha «Armação de lajes» A1 com carimbo → emitir DXF e PDF;
+    o detalhe vai como bloco com os ferros na camada FERRO."""
+    import ezdxf
+
+    from estructo.aplicacoes import detalhar as dt
+    from estructo.desenho import arvore_detalhes as ad
+    from estructo.desenho import emitir as emt
+    from estructo.desenho import verificacao as vf
+    from estructo.modelo import comandos as cmd
+    from estructo.modelo import emissao as em
+    proj, ed, ter, laje = caso(carga=2.0)
+    hist = cmd.Historico(proj)
+    res = dt.detalhar(proj, ed, ("lajes",))
+    assert sorted(res.novos) == ["Térreo - Armadura negativa", "Térreo - Armadura positiva"], res.resumo()
+    hist.executar(res.diferenca)
+    docs = [d for d in ed.documentos if d.tipo == "armadura_laje"]
+    for d in docs:
+        assert d.pavimento_id == ter.id and d.verificacao == vf.GERADA
+        hist.executar(vf.verificar(ed, d.id))
+    folha = em.Folha("Det. arm. lajes", "Armação de lajes", "A1", ter.id)
+    ed.folhas.append(folha)
+    r = ad.puxar_com_continuacao(ed, folha.id, [d.id for d in docs], max_folhas=2)
+    assert not r.nao_couberam and not r.novas
+    hist.executar(r.diferenca)
+    em.salvar_folha(folha)
+    saida = emt.emitir(proj, ed, [folha.id], tmp_path, "21/11/2026")
+    assert sorted(p[-3:].lower() for p in saida.arquivos) == ["dxf", "pdf"]
+    assert saida.folhas[0].status == em.EMITIDA
+    dxf = next(p for p in saida.arquivos if p.lower().endswith(".dxf"))
+    camadas = {e.dxf.layer for b in ezdxf.readfile(dxf).blocks if "Armadura" in b.name for e in b}
+    assert "FERRO" in camadas

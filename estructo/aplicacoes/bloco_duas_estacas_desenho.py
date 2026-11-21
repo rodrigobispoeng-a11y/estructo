@@ -325,7 +325,10 @@ COTA_PILAR_MM = 4.4                                # BE25: a cota do pilar 4,4 m
 ESTACA_ABAIXO_MM = 5.0                             # BE25: estaca 5 mm de papel abaixo do lastro nos cortes
 # BE25 (mm de papel): a medida do trecho com o centro 2,2 mm da linha; a chamada com o centro 5 mm abaixo do reto do U
 # e ~12,8 mm abaixo do lado de baixo do anel e do estribo (o topo do texto de 2 mm fica 1 mm acima do centro)
-MEDIDA_MM, CHAMADA_U_MM, CHAMADA_FECHADO_MM = 2.2, 4.0, 11.8
+MEDIDA_MM, CHAMADA_U_MM = 2.2, 4.0
+# a chamada do anel e do estribo na distância da do N3 (Eng. Rodrigo, 21/11/2026: «considere a distância que o texto
+# do ferro N3 está como padrão»; o BE25 deixava ~12,8 mm)
+CHAMADA_FECHADO_MM = CHAMADA_U_MM
 # o símbolo de corte do BE25 (mm de papel): traço, lado do triângulo, centro da letra ao longo do traço e afastado dele
 SIMB_TRACO_MM, SIMB_TRI_MM, SIMB_LETRA_U_MM, SIMB_LETRA_N_MM = 9.0, 3.0, 3.1, 2.3
 PONTA_HORIZONTAL_MM, PONTA_VERTICAL_MM = 1.6, 1.5     # as pontas do fecho do N1 e do N4 do BE25 (mm de papel)

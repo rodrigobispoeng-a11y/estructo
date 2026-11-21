@@ -394,6 +394,7 @@ class JanelaPrincipal(QMainWindow):
         self.processamentos_vigas: dict = {}  # fatia da viga: processamento da grelha por pavimento
         self.processamentos_pilares: dict = {}  # fatia de pilares: processamento do pórtico por edifício
         self.processamentos_sapatas: dict = {}  # fatia de sapatas: processamento do pórtico por edifício
+        self.processamentos_blocos: dict = {}   # fatia de blocos: processamento do pórtico por edifício
         self.vista_principal.definir_fundo_escuro(self.preferencias.vista_escura)
         self.abas_centrais = QTabWidget()
         self.abas_centrais.setObjectName("vistas")
@@ -5572,7 +5573,8 @@ class JanelaPrincipal(QMainWindow):
         e = self._edificio_de_trabalho() or self.projeto.edificios[0]
         try:
             res = dtl.detalhar(self.projeto, e, tipos, pilares=self.processamentos_pilares.get(e.id),
-                               sapatas=self.processamentos_sapatas.get(e.id))
+                               sapatas=self.processamentos_sapatas.get(e.id),
+                               blocos=self.processamentos_blocos.get(e.id))
         except ValueError as erro:
             self.statusBar().showMessage(f"Detalhar elementos: {erro}", 8000)
             return None
@@ -5667,7 +5669,34 @@ class JanelaPrincipal(QMainWindow):
         if campos:
             self._executar_dominio(vf.alterar_detalhe(edificio, doc.id, **campos))
             self.redesenhar_folhas()
+        if getattr(janela, "igualar_pedido", False):
+            from estructo_ui.folha.editor_documento import tipo_igualavel
+            tipo = tipo_igualavel(doc)
+            if tipo is not None:
+                self.igualar_elementos_similares(edificio, tipo)
         return janela
+
+    def igualar_elementos_similares(self, edificio, tipo: str):
+        """Pedido do Eng. Rodrigo (21/11/2026): o botão «Igualar elementos similares» do editor de armaduras. Iguala os
+        elementos de `tipo` («blocos», «sapatas», «pilares») com a mesma geometria e armação, até 5 por grupo (comando
+        de domínio, com desfazer), e refaz os detalhes desse tipo (os igualados com a tarja). Devolve o
+        `detalhar.Resultado` (None se nada mudou ou não deu)."""
+        from estructo.aplicacoes import detalhar as dtl
+        from estructo.aplicacoes import igualar as ig
+        procs = {"pilares": self.processamentos_pilares.get(edificio.id),
+                 "sapatas": self.processamentos_sapatas.get(edificio.id),
+                 "blocos": self.processamentos_blocos.get(edificio.id)}
+        try:
+            dif = ig.diferenca(self.projeto, edificio, tipo, procs[tipo])
+        except ValueError as erro:
+            self.statusBar().showMessage(f"Igualar elementos similares: {erro}", 8000)
+            return None
+        if dif.vazia:
+            self.statusBar().showMessage("Igualar elementos similares: nenhum elemento similar a igualar", 8000)
+            return None
+        if not self._executar_dominio(dif):
+            return None
+        return self.detalhar_elementos((tipo,))
 
     def memorial_detalhado(self, documento_ids, caminho: str | None = None) -> list | None:
         """P.9d: o memorial detalhado dos detalhes escolhidos, em PDF (sem `caminho`, pergunta onde gravar). Não entra
@@ -6359,6 +6388,81 @@ class JanelaPrincipal(QMainWindow):
         if mostrar:
             self.mostrar_resultados_pilares()
         return proc
+
+    def dimensionar_fundacoes(self, mostrar: bool = True):
+        """Dimensionamento › Fundações › Dimensionar: as sapatas (fatia de sapatas) e os blocos sobre estacas (fatia
+        de blocos, 21/11/2026) do edifício de trabalho, pelo pórtico. Cada processamento fica guardado para o
+        «Detalhar elementos» sair com a armadura dimensionada."""
+        e = self._edificio_de_trabalho()
+        if e is None:
+            self.statusBar().showMessage("Crie ou abra um projeto primeiro (Ctrl+N / Ctrl+O)", 5000)
+            return None
+        tem_sapatas = any(getattr(p, "sapatas", None) for p in e.pavimentos)
+        tem_blocos = any(getattr(p, "blocos", None) for p in e.pavimentos)
+        if not (tem_sapatas or tem_blocos):
+            self.statusBar().showMessage("O edifício não tem sapatas nem blocos para dimensionar", 5000)
+            return None
+        feitos = []
+        if tem_sapatas:
+            feitos.append(self.dimensionar_sapatas(mostrar=False))
+        if tem_blocos:
+            feitos.append(self.dimensionar_blocos(mostrar=False))
+        if mostrar:
+            self.mostrar_resultados_fundacoes()
+        return feitos
+
+    def mostrar_resultados_fundacoes(self):
+        """Dimensionamento › Fundações › Resultados: a janela das sapatas e a dos blocos (as que houver)."""
+        e = self._edificio_de_trabalho()
+        if e is None:
+            return None
+        if e.id not in self.processamentos_sapatas and e.id not in self.processamentos_blocos:
+            return self.dimensionar_fundacoes(mostrar=True)
+        janelas = []
+        if e.id in self.processamentos_sapatas:
+            janelas.append(self.mostrar_resultados_sapatas())
+        if e.id in self.processamentos_blocos:
+            janelas.append(self.mostrar_resultados_blocos())
+        return janelas
+
+    def dimensionar_blocos(self, mostrar: bool = True):
+        """Fatia de blocos (21/11/2026): pórtico do edifício de trabalho, ações na fundação e o cálculo de todos os
+        blocos sobre estacas (`fundacoes.blocos.processamento`)."""
+        from estructo.fundacoes.blocos import processamento as pb
+        e = self._edificio_de_trabalho()
+        if e is None:
+            self.statusBar().showMessage("Crie ou abra um projeto primeiro (Ctrl+N / Ctrl+O)", 5000)
+            return None
+        if not any(getattr(p, "blocos", None) for p in e.pavimentos):
+            self.statusBar().showMessage("O edifício não tem blocos para dimensionar", 5000)
+            return None
+        try:
+            proc = pb.processar(self.projeto, e)
+        except Exception as erro:
+            self.lista_processamento.addItem(f"Blocos: pórtico não resolvido ({erro})")
+            self._estado("erro", "Blocos: pórtico não resolvido")
+            return None
+        # D-428: a altura automática aumentada para a treliça fechar vai ao modelo pelos comandos (desfazer)
+        for dif in pb.diferencas_das_alturas(e, proc):
+            self._executar_dominio(dif)
+        self.processamentos_blocos[e.id] = proc
+        n_ok = sum(1 for b in proc.blocos.values() if b.ok)
+        mensagem = f"Blocos: {n_ok} de {len(proc.blocos)} bloco(s) dimensionado(s) pelo pórtico"
+        self.lista_processamento.addItem(mensagem)
+        self._estado("ok" if n_ok == len(proc.blocos) else "aviso", mensagem)
+        if mostrar:
+            self.mostrar_resultados_blocos()
+        return proc
+
+    def mostrar_resultados_blocos(self):
+        from estructo_ui.janelas.resultados_blocos import JanelaResultadosBlocos
+        e = self._edificio_de_trabalho()
+        proc = self.processamentos_blocos.get(e.id) if e is not None else None
+        if e is None or proc is None:
+            return self.dimensionar_blocos(mostrar=True) if e is not None else None
+        self.janela_resultados_blocos = janela = JanelaResultadosBlocos(proc, e, self)
+        janela.show()
+        return janela
 
     def dimensionar_sapatas(self, mostrar: bool = True):
         """Fatia de sapatas (19/11/2026): Dimensionamento › Fundações › Dimensionar: pórtico do edifício de trabalho,
@@ -7244,8 +7348,8 @@ class JanelaPrincipal(QMainWindow):
         r.definir_acao("dimensionamento.vigas.resultados", self.mostrar_resultados_vigas)
         r.definir_acao("dimensionamento.pilares.processar", self.dimensionar_pilares)      # fatia de pilares
         r.definir_acao("dimensionamento.pilares.resultados", self.mostrar_resultados_pilares)
-        r.definir_acao("dimensionamento.fundacoes.processar", self.dimensionar_sapatas)     # fatia de sapatas
-        r.definir_acao("dimensionamento.fundacoes.resultados", self.mostrar_resultados_sapatas)
+        r.definir_acao("dimensionamento.fundacoes.processar", self.dimensionar_fundacoes)   # sapatas e blocos
+        r.definir_acao("dimensionamento.fundacoes.resultados", self.mostrar_resultados_fundacoes)
         r.definir_acao("analise.diagramas_viga", self.abrir_diagramas_viga)
         r.definir_acao("projeto.biblioteca_salvar", self.salvar_biblioteca)
         r.definir_acao("projeto.biblioteca_aplicar", self.aplicar_biblioteca)

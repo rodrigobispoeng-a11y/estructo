@@ -211,7 +211,7 @@ def _preparar_niveis_e_apoios(edificio, obj: Any, pavimento_id: str, apoios_ante
 # J.1k (PLA-38): copiar e aplicar propriedades entre elementos do mesmo tipo. Ficam de fora a identidade, a posição
 # e a geometria em planta, as ligações e o desenho; do pilar vai a seção (b × h) das plantas em comum.
 FORA_DA_COPIA = {
-    "*": {"id", "nome", "revisao", "excecoes", "deslocamento_titulo", "deslocamento_dimensao", "deslocamento_texto",
+    "*": {"id", "nome", "revisao", "excecoes", "igualado", "deslocamento_titulo", "deslocamento_dimensao", "deslocamento_texto",
           "angulo_texto"},
     # ângulo e inserção (ponto fixo) também são posição em planta: copiá-los moveria ou giraria o destino (revisão M1)
     "Pilar": {"x", "y", "angulo", "insercao", "nasce_pavimento_id", "morre_pavimento_id", "lances"},

@@ -415,7 +415,9 @@ def barras_bloco(bloco, pecas, folgas_3d: bool = False, pecas_das_barras: dict |
         return b
 
     contatos: set = set()
-    if "estribo horizontal" in por:                        # bloco sobre uma estaca
+    if "estribo transversal" in por:                       # bloco de 2 estacas, prancha 007 (D-429)
+        _barras_duas_estacas(bloco, por, nova, grupos_id, contatos, (x0, x1, y0, y1))
+    elif "estribo horizontal" in por:                      # bloco sobre uma estaca
         par = ue.ParametrosUmaEstaca()
         n1 = por["estribo horizontal"]
         r = n1.bitola / 2000.0
@@ -572,6 +574,43 @@ def barras_bloco(bloco, pecas, folgas_3d: bool = False, pecas_das_barras: dict |
             contatos |= {frozenset((i, j)) for i in grupos_id.get("pele", []) for j in sup_ + inf_}
     hosp = [hp.Prisma(bloco.id, tuple(bloco.contorno), h, cobrimento=c, papel="fundacao")]
     return barras, hosp, contatos
+
+
+def _barras_duas_estacas(bloco, por: dict, nova, grupos_id: dict, contatos: set, caixa: tuple) -> None:
+    """Bloco de 2 estacas no arranjo do BE25 da prancha 007 (D-429; `aplicacoes.bloco_duas_estacas_desenho`, mesma
+    geometria): estribos verticais fechados no plano yz, de emb a emb + h_e, por igual entre as pernas do tirante; o
+    tirante em U sobre o ramo de baixo deles, pernas junto da pele; o superior sob o ramo de cima, pernas por dentro das
+    do tirante; anéis da pele horizontais por fora de tudo, do topo (h − c) para baixo, C/s. Amarrados: tirante e
+    superior nos estribos, pernas do superior nas do tirante, pele nos estribos e nas pernas do tirante."""
+    x0, x1, y0, y1 = caixa
+    h, c, emb = bloco.altura, bloco.cobrimento, bloco.embutimento
+    cx, cy = (x0 + x1) / 2.0, (y0 + y1) / 2.0
+    pele, tir, sup, est = por["anel pele"], por["faixa x"], por["superior x"], por["estribo transversal"]
+    fp, ft, fs, fe = (q.bitola / 1000.0 for q in (pele, tir, sup, est))
+    b_e, h_e = est.trechos[0] / 100.0, est.trechos[1] / 100.0
+    xt = (x1 - x0) / 2.0 - c - fp - ft / 2.0
+    xs_ = xt - (ft + fs) / 2.0
+    zt, zs = emb + fe + ft / 2.0, emb + h_e - fe - fs / 2.0
+    a = xt - ft / 2.0 - fe / 2.0
+    for x in _distribuir(cx - a, cx + a, est.quantidade):
+        nova(est, _ret3("y", x, cy - b_e / 2.0 + fe / 2.0, cy + b_e / 2.0 - fe / 2.0, emb + fe / 2.0,
+                        emb + h_e - fe / 2.0), "estribo transversal", uso="estribo", fechada=True, papel="estribo")
+    meia_e = b_e / 2.0 - fe
+    for peca, z, x, ponta, familia in ((tir, zt, xt, zt - ft / 2.0 + tir.trechos[0] / 100.0, "faixa x"),
+                                       (sup, zs, xs_, zs + fs / 2.0 - sup.trechos[0] / 100.0, "superior x")):
+        f = peca.bitola / 1000.0
+        for y in _distribuir(cy - meia_e + f / 2.0, cy + meia_e - f / 2.0, peca.quantidade):
+            nova(peca, _u3("x", y, cx, x, z, ponta), familia)
+    for k in range(pele.quantidade):
+        z = h - c - fp / 2.0 - k * (pele.espacamento_cm or 15) / 100.0
+        o = c + fp / 2.0
+        nova(pele, ((x0 + o, y0 + o, z), (x1 - o, y0 + o, z), (x1 - o, y1 - o, z), (x0 + o, y1 - o, z)),
+             "anel pele", uso="estribo", fechada=True, papel="estribo")
+    ids = {k: grupos_id.get(k, []) for k in ("estribo transversal", "faixa x", "superior x", "anel pele")}
+    for p_, q_ in (("faixa x", "estribo transversal"), ("superior x", "estribo transversal"),
+                   ("superior x", "faixa x"), ("anel pele", "estribo transversal"), ("anel pele", "faixa x"),
+                   ("anel pele", "superior x")):
+        contatos |= {frozenset((i, j)) for i in ids[p_] for j in ids[q_]}
 
 
 def _bloco(doc) -> Colocacao:

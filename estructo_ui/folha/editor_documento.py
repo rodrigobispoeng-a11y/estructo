@@ -26,6 +26,14 @@ from estructo_ui.desenho2d.documento_vista import VistaDocumento
 from estructo_ui.folha.edicao_documento import EdicaoDocumento
 
 
+def tipo_igualavel(doc) -> str | None:
+    """O tipo do «Detalhar elementos» («blocos», «sapatas», «pilares») do detalhe que tem o botão «Igualar elementos
+    similares»; None nos demais (pedido de 21/11/2026: sapatas, blocos e pilares)."""
+    from estructo.aplicacoes.igualar import TIPO_DO_DETALHE
+    a = doc.aplicacao if isinstance(doc.aplicacao, dict) else {}
+    return TIPO_DO_DETALHE.get(a.get("tipo"))
+
+
 class JanelaDocumentoProjeto(EdicaoDocumento, QDialog):
     TITULO_CONFIRMAR = "Detalhe do elemento"
 
@@ -59,6 +67,16 @@ class JanelaDocumentoProjeto(EdicaoDocumento, QDialog):
         self.botao_3d.setToolTip("Mostra os ferros do desenho em 3D, com os avisos de colisão e a seleção ligada")
         self.botao_3d.clicked.connect(self.abrir_3d)
         botoes.addButton(self.botao_3d, QDialogButtonBox.ButtonRole.ActionRole)
+        # Eng. Rodrigo, 21/11/2026: por padrão nada é igualado; o botão junta os blocos, sapatas ou pilares com a mesma
+        # geometria e armação (até 5 por grupo) e os igualados ganham a tarja «Elemento IGUALADO»
+        self.igualar_pedido = False
+        self.botao_igualar = QPushButton("Igualar elementos similares")
+        self.botao_igualar.setObjectName("igualarSimilares")
+        self.botao_igualar.setToolTip("Iguala os elementos deste tipo com a mesma geometria e a mesma armação (até 5 "
+                                      "por detalhe); os igualados ficam com a tarja «Elemento IGUALADO»")
+        self.botao_igualar.setVisible(tipo_igualavel(doc) is not None)
+        self.botao_igualar.clicked.connect(self.igualar_similares)
+        botoes.addButton(self.botao_igualar, QDialogButtonBox.ButtonRole.ActionRole)
         self.janela_3d = None
         self.vista.selecaoMudou.connect(self._selecao_para_3d)        # uma ligação só, viva com a janela 3D ou não
         self.vista.documentoMudou.connect(self._documento_mudou_3d)
@@ -95,6 +113,11 @@ class JanelaDocumentoProjeto(EdicaoDocumento, QDialog):
 
     def salvar_e_verificar(self) -> None:
         self.verificar_pedido = True
+        self.accept()
+
+    def igualar_similares(self) -> None:
+        """Grava o que foi editado e pede à janela principal a igualação (comando de domínio, com desfazer)."""
+        self.igualar_pedido = True
         self.accept()
 
     # --- P.4e2: ferros em 3D ----------------------------------------------------------------------------------------

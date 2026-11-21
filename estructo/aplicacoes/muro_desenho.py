@@ -40,11 +40,14 @@ from estructo.modelo import muros as mu
 from estructo.modelo.elementos import DesenhoPlanta
 
 N_HACHURA, N_TERRENO, N_NIVEL, N_REF_NIVEL = 230, 228, 229, 231
+N_CHAMADA_SECAO = 232                       # chamada tracejada como no corte de vigas (o tipo de linha vem do nome)
+ROT_DX_MM, ROT_BASE_MM, T_ROT_MM = 3.6, 0.9, 1.8    # viga_desenho ROT_CORTE_DX, ROT_CORTE_BASE e T_ROT_CORTE (mm)
 COR_SOLO = "#808080"                        # a hachura de solo do aterro no DXF: cinza médio (16/11/2026)
 NIVEIS = ((N_FORMA, "Forma"), (N_BARRA, "Barras na seção"), (N_FERRO, "Ferros"), (N_COTA, "Cotas e rótulos"),
           (N_TITULO, "Título"), (N_TABELA, "Tabela de ferros"), (N_NOTAS, "Notas"), (N_SECAO, "Forma no corte"),
           (N_BARRA_CORTE, "Barras cortadas"), (N_HACHURA, "Hachura do concreto"), (N_TERRENO, "Terreno e aterro"),
-          (N_NIVEL, "Níveis"), (N_REF_NIVEL, "Referência dos níveis"))
+          (N_NIVEL, "Níveis"), (N_REF_NIVEL, "Referência dos níveis"),
+          (N_CHAMADA_SECAO, "Indicação da cota da ponta (tracejada TQS)"))
 ESCALAS_ACEITAS = (None, 20, 25, 30, 50)
 ESTACA_TRAMO_MM = 24.0                      # tramo de estaca desenhado sob a base (mm de papel, MuroCalc ESTACA_SECAO_MM)
 ESCALA_PADRAO = 25
@@ -480,6 +483,9 @@ def _faixa_corrida(f: sd._Folha, d: am.MuroDados, p: am.PosicaoMuro, juntas: lis
     m = d.muro
     B, a, tb = float(m.largura_base), float(m.ponta), float(m.espessura_base)
     vertical = (max(ys) - min(ys)) >= (max(xs) - min(xs))
+    if p.papel == "dist_dente" and m.dente and len(pts) > 1:
+        _chamada_viga(f, d, pts, p)
+        return
     if len(pts) == 1:
         x, y = pts[0]
         f.texto(N_COTA, texto_corrido(p), (x + 2.0 * t + _largura(f, texto_corrido(p)) / 2, y))
@@ -511,11 +517,35 @@ def _faixa_corrida(f: sd._Folha, d: am.MuroDados, p: am.PosicaoMuro, juntas: lis
     _linha_de_faixa(f, p1, p2, lado, afast, texto)
 
 
+def _chamada_viga(f: sd._Folha, d: am.MuroDados, pts: list, p: am.PosicaoMuro) -> None:
+    """Corridos do dente como a pele no corte de vigas (pedido do Eng. Rodrigo de 21/11/2026: «não represente como
+    faixa, mas sim como viga»; viga_desenho.corte): as linhas tracejadas das barras da face direita convergindo num
+    ponto 1,1 mm antes do texto, à direita do dente, e «3x2 ø 8» (uma palavra por texto), base 0,9 mm abaixo."""
+    mm = f.mm
+    m = d.muro
+    xd = float(m.dente_posicao) + float(m.dente_largura)
+    xr = xd + ROT_DX_MM * mm
+    xm = sum(q[0] for q in pts) / len(pts)
+    direita = sorted((q for q in pts if q[0] > xm), key=lambda q: q[1]) or sorted(pts, key=lambda q: q[1])
+    ym = (direita[0][1] + direita[-1][1]) / 2.0
+    for u, z in direita:
+        f.prim(N_CHAMADA_SECAO, "Linha", [(u, z), (xr - 1.1 * mm, ym)])
+    faces = 2 if len(direita) < len(pts) else 1
+    n = len(pts) // faces
+    palavras = ([f"{n}x2"] if faces == 2 and n * 2 == len(pts) else [str(len(pts))]) + [f"ø {am._bitola(p.phi)}"]
+    x = xr
+    for w in palavras:
+        f.objetos.append(dd.ObjetoDesenho(nivel=N_COTA, anotacao=DesenhoPlanta(
+            tipo="Texto", pontos=[(x, ym - ROT_BASE_MM * mm)], texto=w, altura_texto=T_ROT_MM, angulo=0.0,
+            fonte="Romans")))
+        x += T_ROT_MM * mm * (len(w) + 1)
+
+
 def _linha_de_faixa(f: sd._Folha, p1, p2, lado, afast: float, texto: str) -> None:
-    """A faixa de distribuição como a do pilar (modelo DET-PILARES, `ferro_desenho.FORMATO_TQS`; pedido de 16/11/2026):
-    a linha passando 1,8 mm das pontas, as linhas de chamada das pontas e dois círculos concêntricos (0,25 e 0,12 mm)
-    em cada ponta, no lugar do tick da cota; o texto em cima da linha, legível."""
-    from estructo.desenho.ferro_desenho import FAIXA_TQS_ALEM_MM, FAIXA_TQS_RAIOS_MM
+    """A faixa de distribuição (pedido de 16/11/2026): a linha entre as pontas, as linhas de chamada das pontas e a seta
+    aberta em cada ponta (`ferro_desenho.seta_aberta`, pedido do Eng. Rodrigo de 21/11/2026, no lugar dos dois círculos
+    concêntricos do modelo DET-PILARES); o texto em cima da linha, legível."""
+    from estructo.desenho.ferro_desenho import FAIXA_TQS_ALEM_MM, seta_aberta
     t, mm = f.t, f.mm
     if (p2[0] - p1[0], p2[1] - p1[1]) < (0.0, 0.0) or (abs(p2[0] - p1[0]) < 1e-9 and p2[1] < p1[1]):
         p1, p2 = p2, p1
@@ -524,13 +554,13 @@ def _linha_de_faixa(f: sd._Folha, p1, p2, lado, afast: float, texto: str) -> Non
     d = math.dist(q1, q2)
     u = ((q2[0] - q1[0]) / d, (q2[1] - q1[1]) / d)
     a = FAIXA_TQS_ALEM_MM * mm
-    f.prim(N_COTA, "Linha", [(q1[0] - u[0] * a, q1[1] - u[1] * a), (q2[0] + u[0] * a, q2[1] + u[1] * a)])
+    f.prim(N_COTA, "Linha", [q1, q2])
     folga = 1.0 * mm
-    for p, q in ((p1, q1), (p2, q2)):
+    for p, q, sg in ((p1, q1, -1.0), (p2, q2, 1.0)):
         f.prim(N_COTA, "Linha", [(p[0] + lado[0] * folga, p[1] + lado[1] * folga),
                                  (q[0] + lado[0] * a, q[1] + lado[1] * a)])
-        for r in FAIXA_TQS_RAIOS_MM:
-            f.prim(N_COTA, "Círculo", [q], raio=r * mm)
+        for r in seta_aberta(q, (u[0] * sg, u[1] * sg), mm):
+            f.prim(N_COTA, "Linha", list(r))
     ang = math.atan2(u[1], u[0])
     n = (-u[1], u[0])                                  # «em cima» da linha, no sentido de leitura
     meio = ((q1[0] + q2[0]) / 2 + n[0] * 0.9 * t, (q1[1] + q2[1]) / 2 + n[1] * 0.9 * t)

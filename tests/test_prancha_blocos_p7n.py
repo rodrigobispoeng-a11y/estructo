@@ -17,7 +17,10 @@ import pytest
 from estructo.desenho import documento as dd
 from estructo.desenho import ferro_desenho as fdz
 from estructo.desenho import relacao_prancha as rp
+from estructo.desenho import tarja_igualado as tarja
+from estructo.modelo import comandos as cmd
 from estructo.modelo import emissao as em
+from estructo.modelo import igualacao as ig
 
 
 def _doc_com_ferro(nome, quantidade=3, comprimento=2.74, bitola=8.0):
@@ -98,8 +101,15 @@ def test_blocos_iguais_num_detalhe_so():
     from tools.prancha_fundacoes import montar_blocos
     projeto = projeto_com_blocos_iguais()
     e = projeto.edificios[0]
-    docs, avisos = bm.documentos(e, next(p for p in e.pavimentos if p.blocos))
-    assert avisos == [] and [(d.nome, d.multiplicador) for d in docs] == [("B1=B3", 2), ("B2", 1)]
+    pav = next(p for p in e.pavimentos if p.blocos)
+    # Eng. Rodrigo, 21/11/2026: por padrão os blocos NÃO são igualados; o botão «Igualar elementos similares» iguala
+    docs, avisos = bm.documentos(e, pav)
+    assert avisos == [] and [(d.nome, d.multiplicador) for d in docs] == [("B1", 1), ("B2", 1), ("B3", 1)]
+    cmd.Historico(projeto).executar(ig.igualar(e, bm.chaves_de_igualacao(e, pav)))
+    docs, avisos = bm.documentos(e, pav)
+    assert avisos == [] and [(d.nome, d.multiplicador) for d in docs] == [("B1=B3", 2), ("B2", 1), ("B3", 1)]
+    # o B3, igualado ao B1, fica com o detalhe próprio e a tarja «Elemento IGUALADO»
+    assert [tarja.tem_tarja(d) for d in docs] == [False, False, True] and docs[2].aplicacao["igualado_em"] == "B1=B3"
     e, folhas, nomes, avisos = montar_blocos(projeto)
     # Q.9g2 (D-254): o detalhe das estacas (FundaCalc) entra na prancha dos blocos
     assert nomes[:2] == ["B1=B3", "B2"] and nomes[2:] == ["Estacas Ø40"] and avisos == [] and len(folhas) == 1
@@ -135,7 +145,9 @@ def test_criterio_do_bloco_maior_chega_ao_desenho():
     def com_barras(criterios):
         docs, _ = bm.documentos(e, pav, criterios)
         return {d.nome for d in docs if any(o.nivel == bd.N_BARRA_PLANTA for o in d.objetos)}
-    assert com_barras(()) == {"B2"}
     docs, _ = bm.documentos(e, pav)
+    # D-429 (21/11/2026): o bloco de 2 estacas sai no arranjo do BE25, com o anel da pele em planta
+    duas = {d.nome for d in docs if d.aplicacao.get("arranjo") == "duas estacas"}
+    assert com_barras(()) == {"B2"} | duas
     varias = {d.nome for d in docs if len(d.aplicacao["dados"]["estacas"]) > 1}
     assert varias and com_barras([Criterio("blocos_estacas_bloco_maior", 1.0, "escritório")]) == varias

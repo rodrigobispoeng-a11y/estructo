@@ -156,6 +156,9 @@ class Pilar:
     mola_base_torcao: float | None = None       # kN·m/rad, giro em torno de Z
     puncao_obrigatoria: bool = False
     detalhar: bool = True
+    # «Igualar elementos similares» (Eng. Rodrigo, 21/11/2026): id do primeiro elemento do grupo igualado; "" = detalhe
+    # próprio (padrão). Só o comando `modelo.igualacao` mexe
+    igualado: str = ""
     cobrimento: float | None = None        # m; None = o do edifício
     ambiente: str = AMBIENTES[0]
     fck: float | None = None               # MPa; None = o da planta ou do edifício
@@ -415,6 +418,9 @@ class BlocoEstacas:
     fck: float | None = None                           # MPa; None = fck das fundações do edifício
     fyk: float | None = None                           # MPa; None = 500 (CA-50)
     cobrimento: float | None = None                    # m; None = o do edifício (em contato com o solo)
+    # «Igualar elementos similares» (Eng. Rodrigo, 21/11/2026): id do primeiro elemento do grupo igualado; "" = detalhe
+    # próprio (padrão). Só o comando `modelo.igualacao` mexe
+    igualado: str = ""
     revisao: int = 0
     excecoes: dict[str, dict[str, Any]] = field(default_factory=dict)   # H.3
 
@@ -452,6 +458,9 @@ class Sapata:
     # reaterro desconhecido (a pressão no solo fica sem verificar, nunca vira zero)
     tensao_admissivel: float | None = None
     profundidade: float | None = None
+    # «Igualar elementos similares» (Eng. Rodrigo, 21/11/2026): id do primeiro elemento do grupo igualado; "" = detalhe
+    # próprio (padrão). Só o comando `modelo.igualacao` mexe
+    igualado: str = ""
     revisao: int = 0
     excecoes: dict[str, dict[str, Any]] = field(default_factory=dict)   # H.3
 

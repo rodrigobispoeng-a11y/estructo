@@ -386,7 +386,7 @@ def test_janela_monta_o_edificio_com_todos_os_parametros(qtbot):
     novo = j.edificio()
     assert (novo.uso, novo.norma, novo.fundacao, novo.modelo_estrutural, novo.fck_pilares, novo.caa) == \
         ("Escritórios", "NBR 6118:2014 (só validação)", "Sapatas", "VI", 40.0, "III")
-    assert j.rotulos_norma["laje"].text() == "35 mm"            # tabela 7.2, laje, CAA III
+    assert j.rotulos_norma["laje"].text() == "35"            # tabela 7.2, laje, CAA III
     assert j.barra.botao_aplicar.isEnabled()
     # cobrimento do usuário sem justificativa segura o OK
     j.campos_cobrimento["laje"].editor.setText("40")
@@ -493,7 +493,7 @@ def test_controle_rigoroso_liberado_e_notas_da_tabela_6_1_na_janela(qtbot):
     assert j.controle.isEnabled() and j.motivo_controle.isHidden()
     j.caa.setCurrentIndex(j.caa.findData("II"))
     j.nota_a.setChecked(True)
-    assert j.caa_projeto.text().startswith("I ") and j.rotulos_norma["viga/pilar"].text() == "25 mm"
+    assert j.caa_projeto.text().startswith("I ") and j.rotulos_norma["viga/pilar"].text() == "25"
     e = j.edificio()
     assert (e.caa, e.caa_nota_a, e.caa_projeto) == ("II", True, "I")
     j.caa.setCurrentIndex(j.caa.findData("IV"))

@@ -758,32 +758,43 @@ class JanelaEdificio(QDialog):
         form_caa.addRow("", self.nota_b)
         form_caa.addRow("CAA de projeto", self.caa_projeto)
         caixa_cob.addLayout(form_caa)
-        grade = QGridLayout()
-        for k, titulo in enumerate(("Elemento", "Norma", "Substituir por (opcional)", "Origem")):
-            grade.addWidget(QLabel(f"<b>{titulo}</b>"), 0, k)
+        # pedido de 21/11/2026: tabela Elemento × Mínimo × Adotado, sem a coluna Origem (a origem fica na dica do
+        # mínimo); «Adotado» em branco = adota o mínimo
+        elementos = dur.ELEMENTOS_EDIFICIO
+        self.tabela_cobrimentos = QTableWidget(len(elementos), 3)
+        self.tabela_cobrimentos.setObjectName("tabelaCobrimentos")
+        self.tabela_cobrimentos.setHorizontalHeaderLabels(["Elemento", "Mínimo (mm)", "Adotado (mm)"])
+        self.tabela_cobrimentos.verticalHeader().setVisible(False)
+        self.tabela_cobrimentos.setEditTriggers(QTableWidget.EditTrigger.NoEditTriggers)
+        self.tabela_cobrimentos.setSelectionMode(QTableWidget.SelectionMode.NoSelection)
+        self.tabela_cobrimentos.horizontalHeader().setStretchLastSection(False)
+        self.tabela_cobrimentos.setColumnWidth(0, 260)
+        self.tabela_cobrimentos.setColumnWidth(1, 110)
+        self.tabela_cobrimentos.setColumnWidth(2, 130)
         self.rotulos_norma: dict[str, QLabel] = {}
         self.campos_cobrimento: dict[str, CampoNumerico] = {}
-        self.rotulos_origem: dict[str, QLabel] = {}
-        for r, elemento in enumerate(dur.ELEMENTOS_EDIFICIO, start=1):
-            grade.addWidget(QLabel(elemento.capitalize()), r, 0)
-            self.rotulos_norma[elemento] = QLabel("—")
-            grade.addWidget(self.rotulos_norma[elemento], r, 1)
+        for r, elemento in enumerate(elementos):
+            self.tabela_cobrimentos.setItem(r, 0, QTableWidgetItem(elemento.capitalize()))
+            minimo = QLabel("—")
+            minimo.setAlignment(Qt.AlignmentFlag.AlignCenter)
+            self.rotulos_norma[elemento] = minimo
+            self.tabela_cobrimentos.setCellWidget(r, 1, minimo)
             campo = CampoNumerico("comprimento_armadura", edificio.cobrimentos_usuario.get(elemento), minimo=0.0,
                                   minimo_inclusivo=False, casas=0, obrigatorio=False)
             campo.setObjectName(f"cobrimento_{elemento}")
+            campo.rotulo_unidade.hide()                                   # o mm está no título da coluna
             self.campos_cobrimento[elemento] = campo
-            grade.addWidget(campo, r, 2)
-            origem = QLabel()
-            origem.setWordWrap(True)
-            origem.setStyleSheet(f"color:{CORES.texto_secundario};")
-            self.rotulos_origem[elemento] = origem
-            grade.addWidget(origem, r, 3)
+            self.tabela_cobrimentos.setCellWidget(r, 2, campo)
             campo.editor.textEdited.connect(lambda *_: self._atualizar())
-        grade.setColumnStretch(3, 1)
-        caixa_cob.addLayout(grade)
+        self.tabela_cobrimentos.resizeRowsToContents()
+        altura = (self.tabela_cobrimentos.horizontalHeader().height() + 4
+                  + sum(self.tabela_cobrimentos.rowHeight(r) for r in range(len(elementos))))
+        self.tabela_cobrimentos.setFixedHeight(altura)
+        self.tabela_cobrimentos.setFixedWidth(260 + 110 + 130 + 4)
+        caixa_cob.addWidget(self.tabela_cobrimentos)
         form_just = QFormLayout()
         self.justificativa = QLineEdit(edificio.justificativa_cobrimento)
-        self.justificativa.setPlaceholderText("obrigatória se algum cobrimento for substituído")
+        self.justificativa.setPlaceholderText("obrigatória se algum adotado for diferente do mínimo")
         form_just.addRow("Justificativa", self.justificativa)
         caixa_cob.addLayout(form_just)
         caixa_cob.addStretch(1)
@@ -1541,10 +1552,9 @@ class JanelaEdificio(QDialog):
             except ValueError:
                 self.rotulos_norma[elemento].setText("—")
                 continue
-            self.rotulos_norma[elemento].setText(f"{c.valor:g} mm")
-            usuario = e.cobrimentos_usuario.get(elemento)
-            self.rotulos_origem[elemento].setText(f"usuário: {e.justificativa_cobrimento or '(justifique)'}"
-                                                   if usuario is not None else c.origem)
+            self.rotulos_norma[elemento].setText(f"{c.valor:g}")
+            self.rotulos_norma[elemento].setToolTip(c.origem)              # a origem fica na dica (21/11/2026)
+            self.campos_cobrimento[elemento].editor.setPlaceholderText(f"{c.valor:g}")   # em branco: o mínimo
 
     def _mostrar_instancias(self) -> None:
         self._texto_instancias()

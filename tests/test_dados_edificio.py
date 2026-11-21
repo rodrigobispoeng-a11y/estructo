@@ -543,6 +543,6 @@ def test_motivo_do_controle_rigoroso_desabilitado_fica_visivel(qtbot):
     qtbot.addWidget(j)
     j.show()
     j.norma.setCurrentText("NBR 6118:2023 + Emenda 2026")
-    assert not j.controle.isEnabled() and j.motivo_controle.isVisible()
+    assert not j.controle.isEnabled() and not j.motivo_controle.isHidden()
     j.norma.setCurrentText("NBR 6118:2014 (só validação)")
-    assert j.controle.isEnabled() and not j.motivo_controle.isVisible()
+    assert j.controle.isEnabled() and j.motivo_controle.isHidden()

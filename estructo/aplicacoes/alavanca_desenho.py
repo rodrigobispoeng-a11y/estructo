@@ -122,8 +122,12 @@ def _magro(f, u0, u1, e):
         sd.hachura_magro(f, u0, -e, u1, 0.0)
 
 
-def _marca_corte(f, x, y0, y1, letra):
+def _marca_corte(f, x, y0, y1, letra, compativel=True):
     t, L = f.t, 1.6 * f.t
+    if not compativel:                   # símbolo do BE25, como nos blocos e nas sapatas (21/11/2026); olha para −x
+        sd.simbolo_corte(f, (x, y1), (0.0, 1.0), (-1.0, 0.0), letra)
+        sd.simbolo_corte(f, (x, y0), (0.0, -1.0), (-1.0, 0.0), letra)
+        return
     for ya, yb in ((y1, y1 + L), (y0 - L, y0)):
         f.prim(N_CORTE, "Linha", [(x, ya), (x, yb)])
         ye = yb if yb > y1 else ya
@@ -242,32 +246,32 @@ def niveis(d: av.AlavancaDados, por_tipo: dict, geo: av.Geometria | None = None)
         n = por_tipo["pele"].quantidade // 2
         pele = [base + (k + 1) * altura / (n + 1) for k in range(n)]
     cost = []
-    fi_c = d.phi_costura
     if "costura" in por_tipo:
         nf = por_tipo["costura"].quantidade // 2
+        fi_c = por_tipo["costura"].phi
         meios = sorted((base + (k + 0.5) * altura / (len(pele) + 1) for k in range(len(pele) + 1)), reverse=True)
         if pele and nf <= len(meios) and not d.compativel_sapatacalc:
-            # distribuída por igual na altura, simétrica (pedido do Eng. Rodrigo, 21/11/2026: no SapataCalc ela se
-            # concentrava nos vãos de cima e o B-B ficava com a lateral irregular)
-            # só nos vãos acima da ponta da perna do fundo (gancho na sapata de divisa), com a folga vertical da NBR
-            # 6118:2023 18.3.2.2 (`espacamento_minimo`): abaixo dela a costura encostaria na perna (C1 no detector)
-            from estructo.colisao.ocorrencias import espacamento_minimo
+            # distribuída por igual na altura e simétrica (Eng. Rodrigo, 21/11/2026: no SapataCalc ela se concentrava
+            # nos vãos de cima); acima da ponta da perna do fundo, com a folga vertical (`av.zmin_costura`). O
+            # `av.detalhar` já troca por menos barras de bitola maior quando a simétrica cai no gancho; se ainda não
+            # couber, vai por igual só nos vãos livres
             pf = por_tipo.get("fundo")
             perna = max(pf.segmentos[0], pf.segmentos[-1]) / 100 if pf is not None and len(pf.segmentos) >= 3 else 0.0
-            zmin = (base - pl / 2 + perna + (pl + fi_c / 1000) / 2
-                    + espacamento_minimo(max(d.phi_l, fi_c), True)) if perna else -math.inf
-            livres = [m for m in meios if m >= zmin] or meios
-            g = len(livres)
-            if nf <= g:
-                cost = sorted({livres[min(g - 1, round((i + 0.5) * g / nf - 0.5))] for i in range(nf)})
-            else:
-                cost = sorted(meios[int(i * len(meios) / nf)] for i in range(nf))
+            zmin = av.zmin_costura(base, d.phi_l, perna, fi_c) if perna else -math.inf
+            cost = av.costura_nos_vaos(base, altura, len(pele), nf, zmin) or []
+            if not cost:
+                livres = [m for m in meios if m >= zmin] or meios
+                g = len(livres)
+                if nf <= g:
+                    cost = sorted({livres[min(g - 1, round((i + 0.5) * g / nf - 0.5))] for i in range(nf)})
+                else:
+                    cost = sorted(meios[int(i * len(meios) / nf)] for i in range(nf))
         elif pele and nf <= len(meios):
             passo = len(meios) / nf
             cost = sorted(meios[int(i * passo)] for i in range(nf))
         else:
             cost = [base + (k + 1) * altura / (nf + 1) for k in range(nf)]
-    fi = d.phi_costura if "costura" in por_tipo else (por_tipo["pele"].phi if "pele" in por_tipo else 0.0)
+    fi = por_tipo["costura"].phi if "costura" in por_tipo else (por_tipo["pele"].phi if "pele" in por_tipo else 0.0)
     return dict(topo=camada(d.n_topo, hv - c - pt - pl / 2), fundo=camada(d.n_fundo, c + ap + pt + pl / 2), pele=pele,
                 costura=cost, u_face=bw / 2 - c - pt - fi / 2000, apoio=ap, ponta=geo.ponta / 100,
                 dentro=geo.dentro / 100)
@@ -572,8 +576,8 @@ def _corte_longitudinal(f, d, d2, por_tipo, nv, magro) -> dict:
     if pc and nv["costura"]:
         f.texto(N_COTA, pc.nome, ((d.f + d.p1.bx + d.B1) / 2, nv["costura"][0] + 0.9 * t))
     xa = meios[max(k - 1, 0)] if len(meios) > 1 else meios[0]
-    _marca_corte(f, xa, -magro, hv, "A")
-    _marca_corte(f, d.x_p1, -magro, hv + toco + 0.8 * t, "B")
+    _marca_corte(f, xa, -magro, hv, "A", d.compativel_sapatacalc)
+    _marca_corte(f, d.x_p1, -magro, hv + toco + 0.8 * t, "B", d.compativel_sapatacalc)
     # cotas: z em cima; embaixo as zonas de estribos, depois B1/vão e o total; alturas à direita
     _cota(f, (d.x_p1, hv + toco), (d.x_p2, hv + toco), (0.0, 1.0), 4.5 * t, f"z = {sd.texto_cm(d.z)}")
     af = magro + 4.0 * t

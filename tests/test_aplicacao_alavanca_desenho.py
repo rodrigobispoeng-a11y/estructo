@@ -239,17 +239,34 @@ def test_secao_da_viga_como_no_detalhe_de_vigas():
     assert dict(((n.numero, n.nome) for n in doc.niveis))[ad.N_CHAMADA_SECAO].endswith("(tracejada TQS)")
 
 
-def test_costura_distribuida_acima_da_perna_do_fundo():
-    """Eng. Rodrigo (21/11/2026, cartão): no B-B a pele fica nas alturas do A-A e a costura nos vãos dela, distribuída
-    por igual — mas só nos vãos acima da ponta da perna do fundo (gancho de 19 cm na sapata de divisa), senão as barras
-    se tocam. Oráculo à mão (c 5, øt 8, øl 16, øc 10 mm, hv 80): base = 5 + 0,8 + 1,6 = 7,4 cm; altura útil
-    80 − 5 − 0,8 − 1,6 − 7,4 = 65,2; pele 4 por face a 65,2/5 = 13,04: 20,44 / 33,48 / 46,52 / 59,56; meios dos 5 vãos
-    13,92 / 26,96 / 40,0 / 53,04 / 66,08. Ponta da perna: 7,4 − 0,8 + 19 = 25,6; mais (1,6 + 1,0)/2 = 1,3 e a folga
-    vertical de 2 cm (NBR 6118:2023 18.3.2.2): 28,9. Vãos livres 66,08 / 53,04 / 40,0; 2 costuras por igual neles:
-    o 1º e o 3º → 40,0 e 66,08."""
+def test_costura_simetrica_com_bitola_maior_quando_bate_no_gancho():
+    """Regra do Eng. Rodrigo (21/11/2026): a costura vai simétrica nos vãos da pele; se a simétrica cai no gancho do
+    fundo, menos barras por face com bitola maior, área ≥ a de cálculo. Oráculo à mão (c 5, øt 8, øl 16 mm, hv 80,
+    pele 4 por face): base = 5 + 0,8 + 1,6 = 7,4 cm; altura útil 65,2; meios dos 5 vãos 13,92 / 26,96 / 40,0 / 53,04 /
+    66,08. Costura 2,0 cm²: 1,0 cm² por face → 2 ø10 por face, nos vãos 2 e 4
+    de cima → 26,96 e 53,04; a ponta da perna do fundo (gancho de 19) é 7,4 − 0,8 + 19 = 25,6, mais (1,6 + 1,0)/2 = 1,3
+    e a folga vertical de 2 cm (NBR 6118:2023 18.3.2.2) = 28,9 > 26,96: não cabe. Com 1 por face: ø12,5 (1,23 ≥ 1,0)
+    no vão do meio, 40,0 ≥ 7,4 − 0,8 + 19 + (1,6 + 1,25)/2 + 2 = 29,0."""
     from dataclasses import replace
     d = replace(_dados(), compativel_sapatacalc=False, pele=av.ArranjoBarras(10.0, 4))
     pos, _ = av.detalhar(d)
-    nv = ad.niveis(d, {p.tipo: p for p in pos})
+    pt = {p.tipo: p for p in pos}
+    assert (pt["costura"].phi, pt["costura"].quantidade) == (12.5, 2)
+    nv = ad.niveis(d, pt)
     assert nv["pele"] == pytest.approx([0.2044, 0.3348, 0.4652, 0.5956], abs=1e-4)
-    assert nv["costura"] == pytest.approx([0.400, 0.6608], abs=1e-4)
+    assert nv["costura"] == pytest.approx([0.400], abs=1e-4)
+    # no modo SapataCalc, nada muda: 2 ø10 por face
+    pc = {p.tipo: p for p in av.detalhar(_dados())[0]}
+    assert (pc["costura"].phi, pc["costura"].quantidade) == (10.0, 4)
+
+
+def test_simbolo_de_corte_do_be25():
+    """Símbolo de corte igual ao dos blocos (BE25, 21/11/2026): traço de 9 mm de papel e triângulo vazado de 3 mm na
+    ponta; em 1:25, 9 mm = 0,225 m e 3 mm = 0,075 m."""
+    from dataclasses import replace
+    doc = ad.documento(replace(_dados(), compativel_sapatacalc=False), _s2())
+    tri = [p for p in _nivel(doc, ad.N_CORTE, "Polilinha") if p.fechada and len(p.pontos) == 3]
+    assert tri
+    xs, ys = zip(*tri[0].pontos)
+    assert sorted([round(max(xs) - min(xs), 6), round(max(ys) - min(ys), 6)]) == [0.075, 0.075]
+    assert any(abs(math.dist(*p.pontos) - 0.225) < 1e-9 for p in _nivel(doc, ad.N_CORTE, "Linha"))

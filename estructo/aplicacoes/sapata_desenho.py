@@ -68,6 +68,9 @@ NOTA_MAX = 60                     # caracteres por linha das notas
 
 
 def escala_padrao(d: sp.SapataDados) -> int:
+    """1:25 de preferência (Eng. Rodrigo, 21/11/2026); no modo SapataCalc, a regra do app (1:25 até 2,00 m)."""
+    if not d.compativel_sapatacalc:
+        return 25
     return 25 if max(d.B, d.L) <= ESCALA_25_ATE + 1e-9 else 50
 
 
@@ -597,13 +600,41 @@ def _cotas_planta(f: _Folha, d: sp.SapataDados, compativel: bool = True) -> None
         f.cota(ponto(-meia), ponto(meia), lado, 2.5 * t + extra, 2 * meia)
 
 
+# símbolo de corte do BE25 da prancha 007 (mm de papel), o mesmo dos blocos (pedido do Eng. Rodrigo, 21/11/2026):
+# traço, lado do triângulo, centro da letra ao longo do traço e afastado dele
+SIMB_TRACO_MM, SIMB_TRI_MM, SIMB_LETRA_U_MM, SIMB_LETRA_N_MM = 9.0, 3.0, 3.1, 2.3
+
+
+def simbolo_corte(f, p, u, n, letra: str, nivel: int = N_CORTE) -> None:
+    """Símbolo de corte do BE25: traço de 9 mm de papel saindo de `p` para fora (`u`), triângulo vazado de 3 × 3 mm na
+    ponta de fora voltado para o lado visto (`n`) e a letra do mesmo lado, na parte de dentro do traço (vertical no
+    traço vertical)."""
+    mm = f.mm
+    q = (p[0] + u[0] * SIMB_TRACO_MM * mm, p[1] + u[1] * SIMB_TRACO_MM * mm)
+    f.prim(nivel, "Linha", [p, q])
+    b0 = (q[0] - u[0] * SIMB_TRI_MM * mm, q[1] - u[1] * SIMB_TRI_MM * mm)
+    topo = (q[0] - u[0] * SIMB_TRI_MM / 2 * mm + n[0] * SIMB_TRI_MM * mm,
+            q[1] - u[1] * SIMB_TRI_MM / 2 * mm + n[1] * SIMB_TRI_MM * mm)
+    f.prim(nivel, "Polilinha", [b0, topo, q], fechada=True)
+    c = (p[0] + u[0] * SIMB_LETRA_U_MM * mm + n[0] * SIMB_LETRA_N_MM * mm,
+         p[1] + u[1] * SIMB_LETRA_U_MM * mm + n[1] * SIMB_LETRA_N_MM * mm)
+    f.texto(nivel, letra, c, altura_mm=TITULO_MM, angulo=0.0 if abs(u[1]) < 1e-9 else math.pi / 2)
+
+
 def _marcas_corte(f: _Folha, d: sp.SapataDados, caixa: tuple, letras: tuple = ("A", "B")) -> None:
-    """Fora da planta: A-A ao longo de x (visto de baixo) e B-B ao longo de y (visto da direita), com o traço, o
-    traço do sentido de vista e a letra."""
+    """Fora da planta: A-A ao longo de x (visto de baixo) e B-B ao longo de y (visto da direita). Fora do modo
+    SapataCalc, o símbolo do BE25 (`simbolo_corte`); no modo SapataCalc, o traço, o traço do sentido de vista e a
+    letra."""
     t = f.t
     yc, xc = corte_xy(d)
     m = 1.5 * t                              # o texto da cota passa da linha dela
     x0, y0, x1, y1 = caixa[0] - m, caixa[1] - m, caixa[2] + m, caixa[3] + m
+    if not d.compativel_sapatacalc:
+        for p, u in (((x0, yc), (-1.0, 0.0)), ((x1, yc), (1.0, 0.0))):
+            simbolo_corte(f, p, u, (0.0, 1.0), letras[0])           # A-A: olha para +y
+        for p, u in (((xc, y0), (0.0, -1.0)), ((xc, y1), (0.0, 1.0))):
+            simbolo_corte(f, p, u, (-1.0, 0.0), letras[1])          # B-B: olha para −x
+        return
     L, k = 1.6 * t, 0.8 * t
     for xa, xb, xe in ((x0 - L, x0, x0 - L), (x1, x1 + L, x1 + L)):
         f.prim(N_CORTE, "Linha", [(xa, yc), (xb, yc)])

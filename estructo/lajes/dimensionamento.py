@@ -1,0 +1,162 @@
+"""Flexão da laje maciça por metro de largura, armaduras mínimas e escolha de bitola e espaçamento (fatia 1 de lajes).
+Sem Qt; kN·m/m, m, cm²/m.
+
+- Flexão: motor de vigas (`vigas.flexao.dimensionar_md`, NBR 6118:2023 17.2, com os testes de oráculo dele) numa
+  seção retangular bw = 1,00 m × h; Md da envoltória de ELU (`esforcos.momentos`).
+- Altura útil por camada: positivo principal embaixo, d = h − c − φ/2; secundário por cima dele,
+  d = h − c − φp − φs/2; negativos, d = h − c − φ/2 (c = cobrimento nominal da laje, Tabela 7.2).
+- Mínimas, NBR 6118:2023 19.3.3.2 e Tabela 19.1 (ρs = As/(bw·h), ρmín da Tabela 17.3):
+  principal de laje em uma direção ρs ≥ ρmín; secundária As/s ≥ 20 % da principal, ≥ 0,9 cm²/m e ρs ≥ 0,5·ρmín;
+  positivas de laje em duas direções ρs ≥ 0,67·ρmín; negativa de borda sem continuidade ρs ≥ 0,67·ρmín.
+- Detalhamento, NBR 6118:2023 20.1 (com a Emenda 1:2026): φ ≤ h/8; principal e negativos com s ≤ mín(2h; 20 cm);
+  secundária com s ≤ 33 cm.
+- Escolha: a menor bitola da lista dos critérios que dá s ≥ s mínimo (critério), com s = área da barra/As em cm
+  inteiros para baixo, limitado ao máximo; nenhuma dá: a maior bitola permitida no s mínimo, com aviso.
+"""
+from __future__ import annotations
+
+import math
+from dataclasses import dataclass, field
+
+from estructo.vigas import flexao as fx
+from estructo.vigas.parametros import rho_min_tabela
+
+PRINCIPAL, SECUNDARIA, POSITIVA_2D, NEGATIVA_BORDA = ("positivo principal", "positivo secundário", "positivo",
+                                                      "negativo de borda")
+INFERIOR, SUPERIOR = "inferior", "superior"
+
+
+@dataclass(frozen=True)
+class ParametrosLaje:
+    fck: float                       # MPa
+    cobrimento: float                # m, da laje
+    fyk: float = 500.0
+    bitolas: tuple = (5.0, 6.3, 8.0, 10.0, 12.5)     # mm
+    espacamento_minimo: float = 0.10                  # m
+    negativo_de_borda: bool = True
+
+
+@dataclass
+class Camada:
+    papel: str
+    direcao: str                 # direção das barras
+    face: str
+    lado: str = ""               # negativo de borda: o lado
+    md: float = 0.0              # kN·m/m
+    d: float = 0.0               # m
+    as_calc: float = 0.0         # cm²/m
+    as_min: float = 0.0          # cm²/m
+    regra_min: str = ""
+    bitola: float = 0.0          # mm
+    espacamento: float = 0.0     # m
+    s_max: float = 0.0           # m
+    avisos: list = field(default_factory=list)
+
+    @property
+    def as_necessaria(self) -> float:
+        return max(self.as_calc, self.as_min)
+
+    @property
+    def as_efetiva(self) -> float:
+        """cm²/m da bitola e do espaçamento adotados."""
+        return area_barra(self.bitola) / self.espacamento if self.espacamento > 0 else 0.0
+
+    @property
+    def ok(self) -> bool:
+        return self.as_efetiva >= self.as_necessaria - 1e-9
+
+
+@dataclass
+class DimensionamentoLaje:
+    painel: object
+    momentos: object
+    parametros: ParametrosLaje
+    camadas: list = field(default_factory=list)
+    avisos: list = field(default_factory=list)
+
+    def camada(self, papel: str, lado: str = "") -> Camada | None:
+        return next((c for c in self.camadas if c.papel == papel and c.lado == lado), None)
+
+    @property
+    def ok(self) -> bool:
+        return all(c.ok for c in self.camadas)
+
+
+def area_barra(bitola_mm: float) -> float:
+    """cm²: π·φ²/4 (φ nominal)."""
+    return math.pi * (bitola_mm / 10.0) ** 2 / 4.0
+
+
+def as_flexao(md: float, h: float, d: float, fck: float, fyk: float) -> float:
+    """cm²/m para Md (kN·m/m) numa faixa de 1 m: motor de vigas (17.2). Md nulo: zero."""
+    if md <= 1e-9:
+        return 0.0
+    r = fx.dimensionar_md(1.0, h, h - d, fck, md, fyk)
+    if r.armadura_dupla or not math.isfinite(r.as_calc):
+        raise ValueError(f"Md = {md:.2f} kN·m/m não cabe na laje de h = {h * 100:g} cm com armadura simples")
+    return float(r.as_calc)
+
+
+def escolher(as_nec: float, s_max: float, phi_max: float, par: ParametrosLaje) -> tuple[float, float, list]:
+    """(bitola mm, espaçamento m, avisos)."""
+    permitidas = [b for b in sorted(par.bitolas) if b <= phi_max + 1e-9] or [min(par.bitolas)]
+    s_min_cm = round(par.espacamento_minimo * 100)
+    for b in permitidas:
+        s_cm = min(math.floor(area_barra(b) / as_nec * 100 + 1e-9), math.floor(s_max * 100 + 1e-9))
+        if s_cm >= s_min_cm:
+            return b, s_cm / 100.0, []
+    b = permitidas[-1]
+    return b, s_min_cm / 100.0, [f"As = {as_nec:.2f} cm²/m não cabe com φ ≤ {phi_max:g} mm e s ≥ {s_min_cm} cm"]
+
+
+def _camada(papel, direcao, face, md, h, d, as_min, regra, s_max, phi_max, par, lado="") -> Camada:
+    c = Camada(papel, direcao, face, lado, md, d, as_flexao(md, h, d, par.fck, par.fyk), as_min, regra, s_max=s_max)
+    c.bitola, c.espacamento, c.avisos = escolher(c.as_necessaria, s_max, phi_max, par)
+    return c
+
+
+def dimensionar(painel, mom, par: ParametrosLaje) -> DimensionamentoLaje:
+    """As camadas da laje: positivo principal e secundário (uma direção) ou os dois positivos (duas direções) e os
+    negativos de borda dos quatro lados (todos sem continuidade nesta fatia)."""
+    h, c = painel.h, par.cobrimento
+    ac = h * 1.0 * 1e4                         # cm² por metro de largura
+    rho = rho_min_tabela(par.fck)
+    phi_max = h * 1000 / 8                     # mm (20.1)
+    s_principal = min(2 * h, 0.20)
+    res = DimensionamentoLaje(painel, mom, par)
+    dp, ds = painel.direcao_principal, painel.direcao_secundaria
+    # 1ª estimativa da altura útil com a menor bitola; refaz com a adotada (uma volta basta: d só cresce/diminui mm)
+    phi_p = phi_s = min(par.bitolas)
+    for _ in range(2):
+        d1 = h - c - phi_p / 2000
+        d2 = h - c - phi_p / 1000 - phi_s / 2000
+        if painel.uma_direcao:
+            p = _camada(PRINCIPAL, dp, INFERIOR, mom.positivo[dp], h, d1, rho * ac,
+                        "Tabela 19.1: ρs ≥ ρmín", s_principal, phi_max, par)
+            as_sec_min = max(0.2 * p.as_efetiva, 0.9, 0.5 * rho * ac)
+            s = _camada(SECUNDARIA, ds, INFERIOR, mom.positivo[ds], h, d2, as_sec_min,
+                        "Tabela 19.1: ≥ 20 % da principal, ≥ 0,9 cm²/m e ρs ≥ 0,5·ρmín", 0.33, phi_max, par)
+        else:
+            p = _camada(POSITIVA_2D, dp, INFERIOR, mom.positivo[dp], h, d1, 0.67 * rho * ac,
+                        "Tabela 19.1: ρs ≥ 0,67·ρmín", s_principal, phi_max, par)
+            s = _camada(POSITIVA_2D, ds, INFERIOR, mom.positivo[ds], h, d2, 0.67 * rho * ac,
+                        "Tabela 19.1: ρs ≥ 0,67·ρmín", s_principal, phi_max, par)
+        if (p.bitola, s.bitola) == (phi_p, phi_s):
+            break
+        phi_p, phi_s = p.bitola, s.bitola
+    res.camadas = [p, s]
+    if par.negativo_de_borda:
+        for lado in ("y0", "y1", "x0", "x1"):
+            direcao = "y" if lado.startswith("y") else "x"      # barras perpendiculares à borda
+            phi_n = min(par.bitolas)
+            for _ in range(2):
+                n = _camada(NEGATIVA_BORDA, direcao, SUPERIOR, mom.negativo.get(lado, 0.0), h, h - c - phi_n / 2000,
+                            0.67 * rho * ac, "Tabela 19.1: borda sem continuidade, ρs ≥ 0,67·ρmín", s_principal,
+                            phi_max, par, lado=lado)
+                if n.bitola == phi_n:
+                    break
+                phi_n = n.bitola
+            res.camadas.append(n)
+    for cam in res.camadas:
+        res.avisos += [f"{cam.papel} {cam.lado}".strip() + f": {a}" for a in cam.avisos]
+    return res

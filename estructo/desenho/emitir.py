@@ -77,6 +77,10 @@ def emitir(projeto, edificio, folha_ids, pasta, data: str, formatos=FORMATOS, se
     if not formatos:
         resultado.avisos.append("Escolha ao menos um formato (DXF ou PDF).")
         return resultado
+    if getattr(edificio, "variante_de", ""):              # pedido de 21/11/2026: só o principal emite
+        from estructo.modelo.variantes import AVISO_EMISSAO
+        resultado.avisos.append(f"{edificio.nome}: {AVISO_EMISSAO}")
+        return resultado
     pasta = pasta_da_emissao(pasta, data) if subpasta else Path(pasta)
     pasta.mkdir(parents=True, exist_ok=True)
     resultado.pasta = str(pasta)

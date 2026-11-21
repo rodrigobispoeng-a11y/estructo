@@ -5213,7 +5213,7 @@ class JanelaPrincipal(QMainWindow):
         self._vigiar_referencias()                     # P.17g: DXF ligados (projeto aberto, referência nova)
         chave = self._chave_arvore()
         if chave is not None and chave == getattr(self, "_ultima_chave_arvore", None) \
-                and no.rowCount() == len(self.projeto.edificios):
+                and no.rowCount() == sum(1 for e in self.projeto.edificios if not self._e_variante(e)):
             return        # J.7: nada do que a árvore mostra mudou (editar a seção de um pilar): não remonta
         self._ultima_chave_arvore = chave
         selecionados = [self.modelo_arvore.itemFromIndex(i).data()
@@ -5223,9 +5223,11 @@ class JanelaPrincipal(QMainWindow):
         self._rotulos = {"": self.nome_do_projeto()}
         if self.projeto is None:
             return
+        itens_edificio: dict[str, QStandardItem] = {}
         for e in self.projeto.edificios:
-            item_e = QStandardItem(icone("edificio"), e.nome or "(sem nome)")
+            item_e = QStandardItem(icone("edificio"), self._rotulo_edificio(e))
             item_e.setData(("edificio", e.id))
+            itens_edificio[e.id] = item_e
             self._rotulos[e.id] = e.nome or "(sem nome)"
             for chave, nome, nome_icone in PASTAS_DO_EDIFICIO:
                 item = QStandardItem(icone(nome_icone), nome)
@@ -5283,7 +5285,21 @@ class JanelaPrincipal(QMainWindow):
                 item = QStandardItem(icone(nome_icone), f"{nome} ({n})" if n else nome)
                 item.setData(("pasta_edificio", e.id, chave))
                 item_e.appendRow(item)
-            no.appendRow(item_e)
+        # variantes (pedido de 21/11/2026): dentro do principal, na pasta «Variantes»; o principal fica na raiz
+        pastas_variantes: dict[str, QStandardItem] = {}
+        for e in self.projeto.edificios:
+            if not self._e_variante(e):
+                no.appendRow(itens_edificio[e.id])
+        for e in self.projeto.edificios:
+            if self._e_variante(e):
+                pasta = pastas_variantes.get(e.variante_de)
+                if pasta is None:
+                    pasta = pastas_variantes[e.variante_de] = QStandardItem(icone("copiar"), "Variantes")
+                    pasta.setData(("variantes", e.variante_de))
+                    itens_edificio[e.variante_de].appendRow(pasta)
+                pasta.appendRow(itens_edificio[e.id])
+        for pasta in pastas_variantes.values():
+            pasta.setText(f"Variantes ({pasta.rowCount()})")
         self.arvore.expand(no.index())
         for linha in range(no.rowCount()):
             edificio = no.child(linha)
@@ -5301,7 +5317,8 @@ class JanelaPrincipal(QMainWindow):
         from estructo_ui.referencias_externas import rotulo_na_arvore as _rotulo_ref
         chave = [self.nome_do_projeto()]
         for e in self.projeto.edificios:
-            chave.append((e.id, e.nome, tuple((p.id, p.nome) for p in e.pilares),
+            chave.append((e.id, e.nome, e.variante_de, e.variante.get("descricao", ""),
+                          tuple((p.id, p.nome) for p in e.pilares),
                           tuple((pav.id, pav.nome, pav.repeticoes, pav.cota,
                                  tuple((v.id, v.nome) for v in pav.vigas),
                                  tuple((o.id, o.nome, o.tipo) for o in pav.volumetria),   # N.2
@@ -5312,6 +5329,16 @@ class JanelaPrincipal(QMainWindow):
                           tuple((a.aberta, bool(a.disciplina)) for a in e.anotacoes),
                           tuple(f.status for f in e.folhas)))
         return tuple(chave)
+
+    def _e_variante(self, e) -> bool:
+        """Variante com o principal no projeto (ligação quebrada: fica na raiz, e a validação acusa)."""
+        return bool(e.variante_de) and any(x.id == e.variante_de for x in self.projeto.edificios)
+
+    @staticmethod
+    def _rotulo_edificio(e) -> str:
+        nome = e.nome or "(sem nome)"
+        descricao = e.variante.get("descricao", "") if e.variante_de else ""
+        return f"{nome} — {descricao}" if descricao else nome
 
     @staticmethod
     def _dentro_de(item, no) -> bool:
@@ -5984,6 +6011,12 @@ class JanelaPrincipal(QMainWindow):
 
     # --- botão direito no edifício da árvore (pedido do Eng. Rodrigo, 21/11/2026) --------------------------------
     ACOES_EDIFICIO = ("Duplicar edifício", "Editar edifício", "Renomear edifício", "Apagar edifício")
+    # variantes (pedido de 21/11/2026): o menu da variante troca «Duplicar» pelas ações dela
+    ACOES_VARIANTE = ("Comparar com o principal", "Tornar principal", "Editar edifício", "Renomear edifício",
+                      "Apagar edifício")
+    ICONES_ACOES = {"Duplicar edifício": "copiar", "Editar edifício": "editar_edificio", "Renomear edifício": "texto",
+                    "Apagar edifício": "apagar", "Comparar com o principal": "colisoes",
+                    "Tornar principal": "edificio"}
 
     def _menu_da_arvore(self, posicao) -> None:
         from PySide6.QtWidgets import QMenu
@@ -5992,8 +6025,10 @@ class JanelaPrincipal(QMainWindow):
         if not (isinstance(dado, tuple) and dado[0] == "edificio"):
             return
         menu = QMenu(self.arvore)
-        for rotulo, nome_icone in zip(self.ACOES_EDIFICIO, ("copiar", "editar_edificio", "texto", "apagar")):
-            acao = menu.addAction(icone(nome_icone), rotulo)
+        e = next((x for x in self.projeto.edificios if x.id == dado[1]), None)
+        acoes = self.ACOES_VARIANTE if e is not None and e.variante_de else self.ACOES_EDIFICIO
+        for rotulo in acoes:
+            acao = menu.addAction(icone(self.ICONES_ACOES[rotulo]), rotulo)
             acao.triggered.connect(lambda *_, r=rotulo, i=dado[1]: self.acao_no_edificio(r, i))
         menu.exec(self.arvore.viewport().mapToGlobal(posicao))
 
@@ -6002,6 +6037,19 @@ class JanelaPrincipal(QMainWindow):
         from estructo_ui.janelas.edificio import DialogoRenomearEdificio
         dialogo = DialogoRenomearEdificio(self.projeto, edificio, self)
         return dialogo.nome_escolhido() if dialogo.exec() else None
+
+    def pedir_modo_duplicar(self, edificio) -> tuple[str, str] | None:
+        """Gancho dos testes: ("variante", descrição), ("novo", "") ou None (cancelado)."""
+        from estructo_ui.janelas.edificio import DialogoDuplicarEdificio
+        dialogo = DialogoDuplicarEdificio(edificio, self)
+        return dialogo.escolha() if dialogo.exec() else None
+
+    def mostrar_comparacao(self, variante) -> list[str]:
+        """Abre a comparação com o principal e devolve as diferenças (os testes trocam por um gancho sem janela)."""
+        from estructo_ui.janelas.edificio import DialogoCompararVariante
+        dialogo = DialogoCompararVariante(self.projeto, variante, self)
+        dialogo.exec()
+        return dialogo.diferencas
 
     def confirmar_apagar_edificio(self, edificio) -> bool:
         """Gancho dos testes: confirmação antes de apagar."""
@@ -6019,8 +6067,23 @@ class JanelaPrincipal(QMainWindow):
             self.editar_edificio(e.id)
             return True
         if acao == "Duplicar edifício":
-            self._configurar(jed.duplicar(self.projeto, e))
+            modo = self.pedir_modo_duplicar(e)
+            if modo is None:
+                return False
+            if modo[0] == "variante":
+                autor = self.projeto.obra.autores[0].split("|")[0].strip() if self.projeto.obra.autores else ""
+                self._configurar(jed.criar_variante(self.projeto, e, modo[1], date.today().strftime("%d/%m/%Y"),
+                                                    autor))
+            else:
+                self._configurar(jed.duplicar(self.projeto, e))
             self.statusBar().showMessage(f"{self.projeto.edificios[-1].nome} criado", 4000)
+            return True
+        if acao == "Comparar com o principal" and e.variante_de:
+            self.mostrar_comparacao(e)
+            return True
+        if acao == "Tornar principal" and e.variante_de:
+            self._configurar(jed.tornar_principal(self.projeto, e))
+            self.statusBar().showMessage(f"{e.nome} é o principal", 4000)
             return True
         if acao == "Renomear edifício":
             nome = self.pedir_nome_edificio(e)

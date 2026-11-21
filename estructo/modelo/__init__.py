@@ -259,6 +259,10 @@ class Edificio:
     # pedido de 11/11/2026 09h20: estilos de anotação (tag, chamada, nota, título da planta), só o que difere dos
     # "Padrão" do programa (estructo.desenho.estilos_anotacao); vão junto no template de edifício
     estilos_anotacao: dict = field(default_factory=dict)
+    # variantes (pedido de 21/11/2026): cópia para teste ou alteração pontual, ligada ao principal pelo id; só o
+    # principal emite. Vazio = edifício principal (estructo.modelo.variantes)
+    variante_de: str = ""
+    variante: dict = field(default_factory=dict)      # {"descricao", "data", "autor"}
 
     def fck_do_pavimento(self, pavimento: "Pavimento", pilares: bool = False) -> float:
         proprio = pavimento.fck_pilares if pilares else pavimento.fck
@@ -676,6 +680,10 @@ def _validar(projeto: Projeto) -> list[Problema]:
             p.append(Problema(ERRO, f"{base}.nome", f"Nome de edifício repetido: {e.nome}."))
         if e.uso and e.uso not in USOS_EDIFICIO:
             p.append(Problema(ERRO, f"{base}.uso", f"{e.nome}: uso fora da lista ({e.uso})."))
+        if e.variante_de:
+            from estructo.modelo.variantes import problema_variante
+            if (m := problema_variante(projeto, e)):
+                p.append(Problema(ERRO, f"{base}.variante_de", f"{e.nome}: {m}"))
         if e.fundacao not in TIPOS_FUNDACAO:
             p.append(Problema(ERRO, f"{base}.fundacao", f"{e.nome}: tipo de fundação desconhecido ({e.fundacao})."))
         if e.modelo_estrutural not in MODELOS_ESTRUTURAIS:

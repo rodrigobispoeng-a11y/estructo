@@ -190,19 +190,33 @@ class OperacaoEdificios(QUndoCommand):
     def __init__(self, projeto: Projeto, texto: str, acao) -> None:
         super().__init__(texto)
         self.projeto, self.acao = projeto, acao
-        self.antes = (list(projeto.edificios), list(projeto.criterios))
+        self.antes = self._foto()
         self.depois = None
+
+    def _foto(self):
+        """As listas do projeto e, de cada edifício, o que as variantes trocam (ligação e lista de emissão)."""
+        p = self.projeto
+        return (list(p.edificios), list(p.criterios),
+                [(e, e.variante_de, dict(e.variante), list(e.folhas), list(e.documentos), list(e.vistas_folha))
+                 for e in p.edificios])
+
+    def _voltar(self, foto) -> None:
+        edificios, criterios, campos = foto
+        self.projeto.edificios, self.projeto.criterios = list(edificios), list(criterios)
+        for e, variante_de, variante, folhas, documentos, vistas in campos:
+            e.variante_de, e.variante = variante_de, dict(variante)
+            e.folhas, e.documentos, e.vistas_folha = list(folhas), list(documentos), list(vistas)
 
     def redo(self) -> None:
         if self.depois is None:
             self.acao(self.projeto)
-            self.depois = (list(self.projeto.edificios), list(self.projeto.criterios))
+            self.depois = self._foto()
         else:
-            self.projeto.edificios, self.projeto.criterios = list(self.depois[0]), list(self.depois[1])
+            self._voltar(self.depois)
         self.projeto.registrar_alteracao()
 
     def undo(self) -> None:
-        self.projeto.edificios, self.projeto.criterios = list(self.antes[0]), list(self.antes[1])
+        self._voltar(self.antes)
         self.projeto.registrar_alteracao()
 
 
@@ -216,13 +230,107 @@ def duplicar(projeto: Projeto, edificio: Edificio) -> OperacaoEdificios:
     return OperacaoEdificios(projeto, f"Duplicar {edificio.nome}", lambda p: duplicar_edificio(p, edificio, nome))
 
 
+def criar_variante(projeto: Projeto, edificio: Edificio, descricao: str, data: str, autor: str) -> OperacaoEdificios:
+    """Pedido de 21/11/2026: cópia para teste ou alteração pontual, ligada ao principal (nome -V1, -V2…)."""
+    from estructo.modelo import variantes as va
+    return OperacaoEdificios(projeto, f"Criar variante de {edificio.nome}",
+                             lambda p: va.criar_variante(p, edificio, descricao, data, autor))
+
+
+def tornar_principal(projeto: Projeto, variante: Edificio) -> OperacaoEdificios:
+    from estructo.modelo import variantes as va
+    return OperacaoEdificios(projeto, f"Tornar {variante.nome} principal", lambda p: va.tornar_principal(p, variante))
+
+
 def apagar(projeto: Projeto, edificio: Edificio) -> OperacaoEdificios:
-    """Tira o edifício (com plantas, folhas e anotações) e os critérios dele e dos pavimentos dele."""
+    """Tira o edifício (com plantas, folhas e anotações) e os critérios dele e dos pavimentos dele. O principal com
+    variantes passa o lugar à primeira delas antes de sair (as variantes não ficam sem principal)."""
     def acao(p: Projeto) -> None:
+        from estructo.modelo import variantes as va
+        if not edificio.variante_de and (filhas := va.variantes_de(p, edificio)):
+            va.tornar_principal(p, filhas[0])
         ids = {edificio.id, *(pav.id for pav in edificio.pavimentos)}
         p.edificios = [e for e in p.edificios if e.id != edificio.id]
         p.criterios = [c for c in p.criterios if not (c.escopo in ("edifício", "pavimento") and c.alvo in ids)]
     return OperacaoEdificios(projeto, f"Apagar {edificio.nome}", acao)
+
+
+class DialogoDuplicarEdificio(QDialog):
+    """Duplicar pergunta o motivo (pedido de 21/11/2026): edifício novo ou variante para teste ou alteração pontual
+    (com descrição curta). A variante fica dentro do principal na árvore e não emite pranchas."""
+
+    def __init__(self, edificio: Edificio, pai=None) -> None:
+        super().__init__(pai)
+        self.setWindowTitle(f"Duplicar {edificio.nome}")
+        caixa = QVBoxLayout(self)
+        self.opcao_variante = QRadioButton("Variante para teste ou alteração pontual")
+        self.opcao_variante.setObjectName("opcaoVariante")
+        self.opcao_novo = QRadioButton("Edifício novo (independente)")
+        self.opcao_variante.setChecked(True)
+        grupo = QButtonGroup(self)
+        grupo.addButton(self.opcao_variante)
+        grupo.addButton(self.opcao_novo)
+        caixa.addWidget(self.opcao_variante)
+        self.descricao = QLineEdit()
+        self.descricao.setObjectName("descricaoVariante")
+        self.descricao.setPlaceholderText("Descrição curta (ex.: teste sem o pilar P12)")
+        caixa.addWidget(self.descricao)
+        nota = QLabel("A variante fica dentro do edifício na árvore, com nome -V1, -V2…, e não emite pranchas. "
+                      "«Tornar principal» troca os papéis quando o teste vencer.")
+        nota.setWordWrap(True)
+        nota.setStyleSheet(f"color:{CORES.texto_secundario};")
+        caixa.addWidget(nota)
+        caixa.addWidget(self.opcao_novo)
+        self.opcao_variante.toggled.connect(self.descricao.setEnabled)
+        botoes = QHBoxLayout()
+        botoes.addStretch(1)
+        ok, cancelar = QPushButton("OK"), QPushButton("Cancelar")
+        ok.setDefault(True)
+        ok.clicked.connect(self.accept)
+        cancelar.clicked.connect(self.reject)
+        botoes.addWidget(ok)
+        botoes.addWidget(cancelar)
+        caixa.addLayout(botoes)
+        self.setMinimumWidth(460)
+        self.adjustSize()
+
+    def escolha(self) -> tuple[str, str]:
+        """("variante", descrição) ou ("novo", "")."""
+        if self.opcao_variante.isChecked():
+            return "variante", self.descricao.text().strip()
+        return "novo", ""
+
+
+class DialogoCompararVariante(QDialog):
+    """«Comparar com o principal»: o que a variante tem de diferente (estructo.modelo.variantes.comparar)."""
+
+    def __init__(self, projeto: Projeto, variante: Edificio, pai=None) -> None:
+        super().__init__(pai)
+        from PySide6.QtWidgets import QListWidget
+        from estructo.modelo import variantes as va
+        principal = va.principal_de(projeto, variante)
+        self.diferencas = va.comparar(projeto, principal, variante)
+        self.setWindowTitle(f"Comparar {variante.nome} com {principal.nome}")
+        caixa = QVBoxLayout(self)
+        info = variante.variante
+        cabecalho = QLabel(f"<b>{variante.nome}</b> × principal <b>{principal.nome}</b><br>"
+                           + " • ".join(x for x in (info.get("descricao", ""), info.get("data", ""),
+                                                     info.get("autor", "")) if x))
+        cabecalho.setWordWrap(True)
+        caixa.addWidget(cabecalho)
+        self.lista = QListWidget()
+        self.lista.setObjectName("listaDiferencas")
+        self.lista.addItems(self.diferencas or ["Nenhuma diferença: a variante é igual ao principal."])
+        caixa.addWidget(self.lista)
+        nota = QLabel("Os elementos são casados pelo nome. A diferença de resultados aparece quando houver cálculo "
+                      "processado nos dois.")
+        nota.setWordWrap(True)
+        nota.setStyleSheet(f"color:{CORES.texto_secundario};")
+        caixa.addWidget(nota)
+        fechar = QPushButton("Fechar")
+        fechar.clicked.connect(self.accept)
+        caixa.addWidget(fechar, 0, Qt.AlignmentFlag.AlignRight)
+        self.resize(620, 420)
 
 
 class RenomearEdificio(QUndoCommand):

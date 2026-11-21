@@ -40,23 +40,26 @@ def assinatura(contrato, armacao) -> tuple:
                                                          contrato.fyk, contrato.cobrimento)), estacas, pilares, pecas)
 
 
-def _armar(contrato, estacas_bloco_maior: int = 4):
+def _armar(contrato, estacas_bloco_maior: int = 4, dimensionada=None):
     """(armação, função de desenho) do bloco; sobre uma estaca, o arranjo da D-250 com Nd = 0 (partida). Acima de
     `estacas_bloco_maior` estacas (critério blocos_estacas_bloco_maior, D-253), o desenho de bloco maior (Q.9f)."""
     if len(contrato.estacas) == 1:
         from estructo.aplicacoes import bloco_uma_estaca_desenho as bu
         from estructo.fundacoes.blocos import uma_estaca as ue
-        arm, _f = ue.armar(contrato, 0.0)
+        arm = dimensionada if dimensionada is not None else ue.armar(contrato, 0.0)[0]
         return arm, bu.documento
     from estructo.aplicacoes import bloco_desenho as bd
     from estructo.fundacoes.blocos import armacao as ar
-    return ar.armar(contrato, ar.Necessidades()), partial(bd.documento, estacas_bloco_maior=estacas_bloco_maior)
+    arm = dimensionada if dimensionada is not None else ar.armar(contrato, ar.Necessidades())
+    return arm, partial(bd.documento, estacas_bloco_maior=estacas_bloco_maior)
 
 
-def documentos(edificio, pavimento, criterios=()) -> tuple[list, list[str]]:
+def documentos(edificio, pavimento, criterios=(), proc=None) -> tuple[list, list[str]]:
     """(documentos em ordem crescente, avisos). Cada documento tem o `pavimento_id` do bloco e o `multiplicador` dos
     blocos iguais; o bloco que não detalha vira aviso com o nome dele. `criterios`: as sobrescritas do projeto
-    (`Projeto.criterios`), para os valores efetivos dos critérios de blocos de cada bloco."""
+    (`Projeto.criterios`), para os valores efetivos dos critérios de blocos de cada bloco. `proc`: o
+    `fundacoes.blocos.processamento.ProcessamentoBlocos` (fatia de blocos); com ele o bloco sai com a armação
+    dimensionada pelo pórtico, sem ele (ou se o bloco não fechou) com a de partida, avisada."""
     from estructo.fundacoes.blocos.criterios import parametros
     from estructo.modelo.blocos import para_contrato
     grupos: dict[tuple, list] = {}
@@ -66,7 +69,12 @@ def documentos(edificio, pavimento, criterios=()) -> tuple[list, list[str]]:
             contrato = para_contrato(edificio, pavimento.id, b)
             limite = parametros(criterios, getattr(edificio, "norma", "NBR 6118:2023"), edificio=edificio.id,
                                 elemento=b.id).estacas_bloco_maior
-            arm, desenhar = _armar(contrato, int(limite))
+            dimensionada = proc.armacao(b.id) if proc is not None else None
+            if proc is not None and dimensionada is None:
+                item = proc.blocos.get(b.id)
+                avisos.append(f"{b.nome}: sem a armação dimensionada ({item.erro if item else 'não processado'}); "
+                              "sai com a de partida")
+            arm, desenhar = _armar(contrato, int(limite), dimensionada)
         except (ForaDoDominio, ValueError, KeyError, IndexError, ZeroDivisionError) as erro:
             avisos.append(f"{b.nome}: {erro}")
             continue

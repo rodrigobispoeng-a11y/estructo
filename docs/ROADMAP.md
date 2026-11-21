@@ -1400,6 +1400,9 @@ Dúvidas D-200 a D-219.
         SapataCalc, com teste de equivalência contra o cálculo atual do P.6i3d5 antes de trocar
       - [ ] Q.9g5 Detalhes do modelo com os esforços da análise (hoje armação de partida, sem esforços: o B2 sai sem
         faixas sobre as estacas), quando a análise do modelo estiver validada (CT-D4)
+      - [ ] Q.9h Fatia de blocos (ordem do Eng. Rodrigo de 17/11/2026): bloco de 2 estacas do pórtico à emissão
+        (`blocos.processamento`, Dimensionar e Resultados, detalhe com a armação dimensionada) e o pilar sobre o bloco
+        com as definições das sapatas (21/11/2026); aguarda o ok visual. D-428 e D-429 abertas
 - [ ] Q.10 Memorial do bloco com o método de cada número
 - [ ] Q.11 [validação] Aceite do G10B: livros e edifícios de teste com blocos do TQS V22, tolerâncias aprovadas antes
 

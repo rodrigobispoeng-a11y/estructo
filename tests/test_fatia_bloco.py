@@ -1,0 +1,177 @@
+"""Fatia de blocos (21/11/2026): bloco sobre 2 estacas sob o pilar, do pórtico ao detalhe e à emissão.
+
+Caso: o da fatia 2 de pilares (`test_fatia_pilar_2.caso`): P1 e P2 50 × 20, dois lances de 3,00 m, V1 no Térreo e na
+Cobertura com 30 kN/m permanentes, sem peso próprio. As sapatas saem e cada pilar ganha um bloco de 2 estacas ø40 em
+linha (arranjo «2 em linha», espaçamento 3·D = 1,20 m, folga de borda 0,15 m: 1,90 × 0,70), h = 0,60 m (fixa),
+embutimento 0,05 m, carga admissível 400 kN por estaca. C30, CA-50, CAA II (cobrimento 3 cm).
+
+Oráculos à mão (sem o código):
+- carga característica no pé do pilar (CAR1 = G): 165 kN (o mesmo da fatia de sapatas: qL/2 por nível, duas vigas e o
+  peso próprio dos lances);
+- peso próprio do bloco (NBR 6120:2019, tabela 1, 25 kN/m³): 25·1,90·0,70·0,60 = 19,95 kN;
+- reações do bloco rígido sobre estacas verticais (D-211; estática do corpo rígido): o momento no plano das cabeças é
+  My + Vx·(h − embutimento) (a força horizontal sobe do topo do bloco às cabeças) e
+  R = (N + PP)/2 ± M/e, e = 1,20 m; a estaca do lado comprimido pelo momento leva o sinal +;
+- carga admissível (NBR 6122:2022): R,k máx / 400;
+- tirante inferior: As,ef da faixa sobre as estacas (4 ø10 = 3,14 cm²) ≥ T/fyd do tirante da treliça;
+- ancoragem do tirante na estaca (NBR 6118:2023, 9.4.2.4 e 9.4.2.5), ø10, boa aderência, α = 1:
+  fctd = 0,7·0,3·30^(2/3)/1,4 = 1,448 MPa; fbd = 2,25·1,448 = 3,258 MPa; ℓb = (10/4)·(434,8/3,258) = 333,6 mm;
+  ℓb,nec = ℓb·As,calc/As,ef; disponível = raio da estaca (0,20) + distância do eixo à face (0,35) − c (0,03) = 0,52 m.
+"""
+from __future__ import annotations
+
+import math
+from dataclasses import replace
+
+import pytest
+
+from test_fatia_pilar_2 import caso
+
+H_BLOCO, D_EST, EMB, ADM = 0.60, 0.40, 0.05, 400.0
+LX, LY = 1.90, 0.70
+E = 3 * D_EST                                               # 1,20 m entre eixos
+NK = 2 * 30.0 * 5.0 / 2 + 25.0 * 0.50 * 0.20 * 3.0 * 2      # 165 kN
+PP_BLOCO = 25.0 * LX * LY * H_BLOCO                         # 19,95 kN
+FYD = 500 / 1.15 / 10                                       # kN/cm²
+FCTD = 0.7 * 0.3 * 30.0 ** (2 / 3) / 1.4
+LB_10 = 10.0 / 4 * (500 / 1.15) / (2.25 * FCTD) / 1000      # m
+A_10 = math.pi * 1.0 ** 2 / 4
+
+
+def _caso():
+    from estructo.fundacoes.blocos import arranjos as ar
+    from estructo.modelo import blocos as mb
+    proj, ed = caso()
+    fund = ed.pavimentos[0]
+    fund.sapatas.clear()
+    for i, p in enumerate(ed.pilares, start=1):
+        b = mb.bloco_sob_pilares(ed, fund.id, [p.id], ar.CATALOGO[2][0], D_EST, nome=f"B{i}", altura=H_BLOCO,
+                                 embutimento=EMB)
+        b.estacas = [replace(e, adm_compressao=ADM) for e in b.estacas]
+        fund.blocos.append(b)
+    return proj, ed
+
+
+@pytest.fixture(scope="module")
+def processado():
+    from estructo.fundacoes.blocos import processamento as pb
+    proj, ed = _caso()
+    return proj, ed, pb.processar(proj, ed)
+
+
+def test_geometria_do_lancamento():
+    _proj, ed = _caso()
+    b = ed.pavimentos[0].blocos[0]
+    xs = [x for x, _ in b.contorno]
+    ys = [y for _, y in b.contorno]
+    assert (max(xs) - min(xs), max(ys) - min(ys)) == pytest.approx((LX, LY))
+    assert sorted(e.x for e in b.estacas) == pytest.approx([-E / 2, E / 2])
+
+
+def test_cargas_do_portico_no_bloco(processado):
+    _proj, _ed, proc = processado
+    assert [b.nome for b in proc.ordenados()] == ["B1", "B2"]
+    b1 = proc.ordenados()[0]
+    car = next(c for c in b1.combinacoes if c.nome == "CAR1")
+    elu = next(c for c in b1.combinacoes if c.nome == "ELU1")
+    (e,) = car.carregamento.esforcos.values()
+    assert list(car.carregamento.esforcos) == ["P1"]          # o pilar pelo nome, como na planta
+    assert e.N == pytest.approx(NK, abs=1e-6)
+    assert next(iter(elu.carregamento.esforcos.values())).N == pytest.approx(1.4 * NK, abs=1e-6)
+    assert elu.carregamento.fator_peso_proprio == pytest.approx(1.4)
+    assert car.carregamento.fator_peso_proprio == pytest.approx(1.0)
+
+
+def test_reacoes_e_carga_admissivel_contra_a_conta_a_mao(processado):
+    from estructo.fundacoes.blocos import processamento as pb
+    _proj, _ed, proc = processado
+    for b in proc.ordenados():
+        car = next(c for c in b.combinacoes if c.nome == "CAR1")
+        (e,) = car.carregamento.esforcos.values()
+        m = e.My + e.Vx * (H_BLOCO - EMB)
+        reac = b.resultado.envoltoria.por_combinacao["CAR1"]
+        r1, r2 = (reac.reacao(i).normal for i in ("E1", "E2"))
+        x1 = next(s.x for s in b.resultado.bloco.estacas if s.id == "E1")
+        sinal = 1.0 if x1 > 0 else -1.0                       # My > 0 comprime o lado +x
+        assert r1 == pytest.approx((NK + PP_BLOCO) / 2 + sinal * m / E, rel=1e-6)
+        assert r2 == pytest.approx((NK + PP_BLOCO) / 2 - sinal * m / E, rel=1e-6)
+        rk, adm = pb.reacao_caracteristica_maxima(b)
+        assert rk == pytest.approx(max(r1, r2), rel=1e-9) and adm == ADM
+        assert b.estacas_atendem is True
+
+
+def test_tirante_e_ancoragem_contra_a_conta_a_mao(processado):
+    _proj, _ed, proc = processado
+    for b in proc.ordenados():
+        assert b.ok, b.erro
+        faixa = next(p for p in b.armacao.pecas if p.familia == "faixa x")
+        as_ef = faixa.quantidade * A_10
+        assert faixa.bitola == 10.0
+        tracoes = [r.forca for c in b.resultado.combinacoes for r in c.trelica.barras
+                   if r.barra.tipo == "tirante" and r.forca > 0]
+        t_max = max(tracoes)
+        assert as_ef >= t_max / FYD
+        razao = (t_max / FYD) / as_ef
+        ancs = [a for c in b.resultado.combinacoes for a in c.nos.ancoragens]
+        pior = max(ancs, key=lambda a: a.lb_nec)
+        assert pior.phi_mm == 10.0
+        assert pior.lb_nec == pytest.approx(LB_10 * razao, rel=1e-3)
+        assert pior.lb_disp == pytest.approx(D_EST / 2 + LY / 2 - 0.03, abs=1e-9)
+        assert b.nos_atendem is True
+
+
+def test_tabela_de_resultados(processado):
+    from estructo.fundacoes.blocos import processamento as pb
+    _proj, ed, proc = processado
+    (l1, l2) = pb.linhas(ed, proc)
+    assert l1[:4] == ("B1", "P1", "2 ø40", "190 × 70 × 60")
+    assert l1[4] == pytest.approx(NK, abs=1e-6)
+    assert l1[5].endswith("/ 400")
+    assert "ø10" in l1[6] and l1[-1] == "OK"
+
+
+def test_janela_de_resultados(processado, qtbot):
+    from estructo_ui.janelas.resultados_blocos import JanelaResultadosBlocos
+    _proj, ed, proc = processado
+    j = JanelaResultadosBlocos(proc, ed)
+    qtbot.addWidget(j)
+    assert j.tabela.rowCount() == 2
+    assert j.lista.count() > 0
+
+
+def test_fluxo_detalhar_verificar_emitir(processado, tmp_path):
+    import ezdxf
+
+    from estructo.aplicacoes import detalhar as dt
+    from estructo.desenho import arvore_detalhes as ad
+    from estructo.desenho import emitir as emt
+    from estructo.desenho import verificacao as vf
+    from estructo.modelo import comandos as cmd
+    from estructo.modelo import emissao as em
+    proj, ed, proc = processado
+    hist = cmd.Historico(proj)
+    res = dt.detalhar(proj, ed, ("blocos",), blocos=proc)
+    assert not [a for a in res.avisos if "partida" in a], res.avisos
+    hist.executar(res.diferenca)
+    docs = [d for d in ed.documentos if d.tipo == "armadura_fundacao" and "B" in d.nome]
+    assert docs, [d.nome for d in ed.documentos]
+    for d in docs:
+        hist.executar(vf.verificar(ed, d.id))
+    folha = em.Folha("Det. arm. blocos", "Armação de blocos", "A1", "")
+    ed.folhas.append(folha)
+    r = ad.puxar_com_continuacao(ed, folha.id, [d.id for d in docs], max_folhas=2)
+    assert not r.nao_couberam
+    hist.executar(r.diferenca)
+    em.salvar_folha(folha)
+    saida = emt.emitir(proj, ed, [folha.id], tmp_path, "21/11/2026")
+    assert saida.folhas[0].status == em.EMITIDA
+    dxf = next(p for p in saida.arquivos if p.lower().endswith(".dxf"))
+    textos = [e.dxf.text for b in ezdxf.readfile(dxf).blocks for e in b.query("TEXT")]
+    assert any("B1" in t for t in textos)
+
+
+def test_sem_processamento_sai_a_armacao_de_partida():
+    from estructo.aplicacoes import detalhar as dt
+    proj, ed = _caso()
+    docs, avisos = dt.gerar(proj, ed, ("blocos",))
+    assert any(d.nome.startswith("B1") for d in docs) and not avisos

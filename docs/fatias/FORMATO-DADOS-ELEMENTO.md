@@ -49,9 +49,26 @@ O pacote é `ProcessamentoPilares` (resultados, esforços, avisos e `PilarProces
 a tela guarda um por edifício (`JanelaPrincipal.processamentos_pilares`) e o «Detalhar elementos» usa o dele. Sem o
 processamento, o pilar sai com a armação de partida (D-353). Avisos PIL- na Central (`pilares.avisos`).
 
+## Blocos sobre estacas (fatia de 21/11/2026)
+
+| Etapa | Entrada | Saída | Onde |
+|---|---|---|---|
+| 1. Modelo | `BlocoEstacas` sob os pilares (`modelo.blocos.bloco_sob_pilares`), estacas `contrato.Estaca` | — | modelador, Fundações › Bloco |
+| 2. Análise | `Projeto`, `Edificio` | pórtico espacial, casos e combinações (`pilares_do_modelo.portico_resolvido`) | `analitico` |
+| 3. Esforços do elemento | snapshot, resultados, combinações ELU e característica | `blocos.cargas.Combinacao` por bloco, esforços girados ao sistema do bloco, pilar pelo nome; N > 0 compressão, kN | `acoes_na_fundacao` → `blocos.processamento.combinacoes_do_bloco` |
+| 4. Dimensionamento | `contrato.Bloco` + combinações + critérios efetivos do bloco | `calculo.ResultadoBloco` (reações, G1/G3, treliça B3, nós, ancoragens com a bitola detalhada) e `ArmacaoBloco` | `blocos.processamento.processar` |
+| 5. Detalhe | a armação dimensionada | `DocumentoDesenho` «armadura_fundacao» (bloco) no modelo do escritório | `aplicacoes.detalhar(..., blocos=proc)` → `blocos_do_modelo.documentos(proc=)` |
+
+O pacote é `ProcessamentoBlocos` (`BlocoProcessado` por bloco); a tela guarda um por edifício
+(`JanelaPrincipal.processamentos_blocos`; Dimensionamento › Fundações › Dimensionar processa sapatas e blocos). Bloco
+que não fecha sai com a armação de partida e o aviso diz por quê. Situação pelos avisos BLO- da Central
+(`blocos.central.avisos_de_bloco`).
+
 ## Testes da fatia
 
 `tests/test_fatia_viga_grelha.py`: esforços contra a conta à mão (viga com molas G7 nas pontas), combinações, armação,
 visualizador, janela principal e o fluxo inteiro até a emissão.
 `tests/test_fatia_pilar.py`: equilíbrio do pórtico, 2ª ordem local e seção (diagrama retangular) à mão, tabela de
 resultados, janela principal e o fluxo do pilar até a emissão.
+`tests/test_fatia_bloco.py`: cargas do pórtico no bloco, reações do bloco rígido e ancoragem do tirante à mão, tabela,
+janela de resultados e o fluxo do bloco até a emissão.

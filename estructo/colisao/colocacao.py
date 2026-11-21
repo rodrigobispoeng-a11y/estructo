@@ -417,6 +417,8 @@ def barras_bloco(bloco, pecas, folgas_3d: bool = False, pecas_das_barras: dict |
     contatos: set = set()
     if "estribo transversal" in por:                       # bloco de 2 estacas, prancha 007 (D-429)
         _barras_duas_estacas(bloco, por, nova, grupos_id, contatos, (x0, x1, y0, y1))
+    elif "gaiola x" in por:                                # bloco maior, arranjo do B10 da prancha 006 (D-433)
+        _barras_maior(bloco, pecas, nova, grupos_id, contatos)
     elif "estribo horizontal" in por:                      # bloco sobre uma estaca
         par = ue.ParametrosUmaEstaca()
         n1 = por["estribo horizontal"]
@@ -574,6 +576,63 @@ def barras_bloco(bloco, pecas, folgas_3d: bool = False, pecas_das_barras: dict |
             contatos |= {frozenset((i, j)) for i in grupos_id.get("pele", []) for j in sup_ + inf_}
     hosp = [hp.Prisma(bloco.id, tuple(bloco.contorno), h, cobrimento=c, papel="fundacao")]
     return barras, hosp, contatos
+
+
+def _barras_maior(bloco, pecas, nova, grupos_id: dict, contatos: set) -> None:
+    """Bloco de 4 ou mais estacas no arranjo do B10 da prancha 006 (D-433), com a geometria do desenho
+    (`aplicacoes.bloco_maior_desenho.GeometriaB10`): em cada posição da gaiola um ∩ de cima (pernas por fora) e um U
+    de baixo um ø para dentro, no mesmo plano vertical, as pernas sobrepostas no meio da altura (traspasse, contato);
+    os tirantes em U sobre as estacas, na camada da direção; a pele em pares de U horizontais (como o bloco comum),
+    entre a camada de baixo e a de cima. Amarrados: as barras em x nas em y (camadas que se cruzam), ∩ com U da mesma
+    posição, os dois U de cada camada da pele."""
+    from estructo.aplicacoes.bloco_maior_desenho import GeometriaB10
+    g = GeometriaB10(bloco, pecas)
+    x0, y0, x1, y1 = g.caixa
+    h, c = bloco.altura, bloco.cobrimento
+    cx, cy = (x0 + x1) / 2.0, (y0 + y1) / 2.0
+    for d in ("x", "y"):
+        peca = g.gx if d == "x" else g.gy
+        f = peca.bitola / 1000.0
+        o = g.o_gx if d == "x" else g.o_gy
+        centro, lo = (cx, x0) if d == "x" else (cy, y0)
+        meia = centro - lo - o
+        perna = peca.trechos[0] / 100.0
+        zb, zt = (g.z_bx, g.z_tx) if d == "x" else (g.z_by, g.z_ty)
+        pares = []
+        for t in g.posicoes_gaiola(d):
+            cima = nova(peca, _u3(d, t, centro, meia, zt, zt + f / 2.0 - perna), f"gaiola {d}")
+            baixo = nova(peca, _u3(d, t, centro, meia - f, zb, zb - f / 2.0 + perna), f"gaiola {d}")
+            contatos.add(frozenset((cima.id, baixo.id)))            # traspasse das pernas
+            pares.append((cima.id, baixo.id))
+        ids_tir = {}
+        for p in g.tirantes[d]:
+            f_ = p.bitola / 1000.0
+            z = g.z_tirante(p)
+            for j, t in enumerate(g.posicoes_tirante(p)):
+                b_ = nova(p, _u3(d, t, centro, g.meia_tirante(p), z, z - f_ / 2.0 + p.trechos[0] / 100.0), f"faixa {d}")
+                ids_tir[(id(p), j)] = b_.id
+        for i, p, j in g.encostos(d):                                # feixe de 2 (D-433 hipótese 5)
+            for k in pares[i]:
+                contatos.add(frozenset((k, ids_tir[(id(p), j)])))
+    xs = grupos_id.get("gaiola x", []) + grupos_id.get("faixa x", [])
+    ys = grupos_id.get("gaiola y", []) + grupos_id.get("faixa y", [])
+    contatos |= {frozenset((i, j)) for i in xs for j in ys}
+    pele = g.pele
+    f = pele.bitola / 1000.0
+    reto, perna = pele.trechos[1] / 100.0, pele.trechos[0] / 100.0
+    folga = (x1 - x0 - reto) / 2.0
+    ex, ey0, ey1 = x0 + folga + f / 2.0, y0 + folga + f / 2.0, y1 - folga - f / 2.0
+    za = g.z_by + g.fgy / 2.0 + 0.02 + f / 2.0
+    zz = g.z_ty - g.fgy / 2.0 - 0.02 - 1.5 * f
+    for z in _distribuir(za, zz, pele.quantidade):
+        ya, yb = ey0, ey0 + perna - f / 2.0
+        u1 = nova(pele, ((ex, yb, z), (ex, ya, z), (x1 - (ex - x0), ya, z), (x1 - (ex - x0), yb, z)), "pele")
+        ya, yb = ey1, ey1 - perna + f / 2.0
+        z2 = z + f
+        u2 = nova(pele, ((ex, yb, z2), (ex, ya, z2), (x1 - (ex - x0), ya, z2), (x1 - (ex - x0), yb, z2)), "pele")
+        contatos.add(frozenset((u1.id, u2.id)))
+    # a pele encostada por fora das pernas das gaiolas (amarração de projeto, como a D-384 (1))
+    contatos |= {frozenset((i, j)) for i in grupos_id.get("pele", []) for j in xs + ys}
 
 
 def _barras_duas_estacas(bloco, por: dict, nova, grupos_id: dict, contatos: set, caixa: tuple) -> None:

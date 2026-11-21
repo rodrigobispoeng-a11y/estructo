@@ -547,30 +547,42 @@ def armar_maior(bloco: Bloco, nec: Necessidades, par: Parametros = Parametros())
     for f in nec.faixas:
         if f.direcao not in ("x", "y"):
             raise ForaDoDominio("tirante fora das direções x e y: detalhe automático não disponível (D-249)")
-    # pele (como `armar`, modelo de partida sem as folgas do 3D)
+    # pele: pares de U como `armar`, mas com a face de fora no cobrimento, sem a folga do modelo Fun_4_4 (o N1 do B10:
+    # reto 390 − 2·3 = 384, pernas (240 − 2·3 + 40·1,25)/2 = 142)
     altura_pele = h - emb - c
     phi_p, s_p, camadas_p = _malha(nec.as_face * altura_pele / 100.0, altura_pele, par, par.bitola_min_pele,
                                    par.s_max_pele)
-    perna_p = _mais_proximo((ly - 2 * c + par.folga_pele + par.traspasse_pele * phi_p / 10.0) / 2.0)
-    pele = Peca("pele", phi_p, camadas_p, s_p, (perna_p, _cm(lx - 2 * c + par.folga_pele), perna_p), grupos=2)
+    perna_p = _mais_proximo((ly - 2 * c + par.traspasse_pele * phi_p / 10.0) / 2.0)
+    pele = Peca("pele", phi_p, camadas_p, s_p, (perna_p, int(math.floor(lx - 2 * c + 1e-6)), perna_p),
+                grupos=2)          # reto para baixo: a face de fora nunca menos que o cobrimento
     altura = h - emb - c
     pecas_dir: dict[str, list[Peca]] = {}
     phi_dir: dict[str, float] = {}
     for d in ("x", "y"):
         em_x = d == "x"
         comp, larg_total = (lx, ly) if em_x else (ly, lx)
+        # retos como o B10: a gaiola arredondada para baixo (N3 381 e N5 231 de 381,5 e 231,5), o tirante para cima
+        # (N2 382 e N4 232)
         reto = int(math.ceil(comp - 2 * c - 2 * phi_p / 10.0 - 1e-6))
+        reto_g = int(math.floor(comp - 2 * c - 2 * phi_p / 10.0 + 1e-6))
         largura = larg_total - 2 * c - 2 * phi_p / 10.0
         as_d = max(nec.as_dist_x if em_x else nec.as_dist_y, nec.as_face * largura / 100.0, MIN_AS)
         phi_g, s_g, n_g = _malha(as_d, largura, par, par.bitola_min_inferior, par.s_max_inferior)
         abaixo = 0.0 if em_x else 2 * phi_dir["x"] / 10.0           # a gaiola y por dentro da x
         perna_g = int(math.ceil((altura - abaixo + par.traspasse_pele * phi_g / 10.0) / 2.0 - 1e-6))
         tirantes: list[Peca] = []
-        for f in (f for f in nec.faixas if f.direcao == d):
+        linhas = [f for f in nec.faixas if f.direcao == d]
+
+        def _larg(f):
             sob = [e.largura((0.0, 1.0) if em_x else (1.0, 0.0)) for e in bloco.estacas
                    if abs((e.y if em_x else e.x) - f.posicao) < 1e-6]
-            larg = FAIXA_SOBRE_DIAMETRO * 100 * min(sob, default=0.0)
-            phi, n, k = _faixa(f.as_cm2, larg, phi_g, par)
+            return FAIXA_SOBRE_DIAMETRO * 100 * min(sob, default=0.0)
+        # faixas iguais na direção, como o B10 («2x9 N2», «3x6 N4»): todas pela linha de maior As na menor largura
+        # (hipótese conservadora, D-433 item 4)
+        if linhas:
+            igual = _faixa(max(f.as_cm2 for f in linhas), min(_larg(f) for f in linhas), phi_g, par)
+        for f in linhas:
+            phi, n, k = igual
             sobe = 0.0 if em_x else phi_dir.get("tx", 0.0) / 10.0       # o tirante y assenta no x
             perna = _meio_para_cima(h - emb - c - FOLGA_TIRANTE - phi / 10.0 - sobe)
             if k == 1:
@@ -587,7 +599,7 @@ def armar_maior(bloco: Bloco, nec: Necessidades, par: Parametros = Parametros())
             if em_x:
                 phi_dir["tx"] = max(phi_dir.get("tx", 0.0), phi)
         phi_dir[d] = phi_g
-        pecas_dir[d] = tirantes + [Peca(f"gaiola {d}", phi_g, n_g, s_g, (perna_g, reto, perna_g), grupos=2)]
+        pecas_dir[d] = tirantes + [Peca(f"gaiola {d}", phi_g, n_g, s_g, (perna_g, reto_g, perna_g), grupos=2)]
     pecas = [pele] + pecas_dir["x"] + pecas_dir["y"]
     if nec.arranque is not None:
         a = nec.arranque

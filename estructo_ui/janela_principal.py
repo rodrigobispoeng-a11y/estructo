@@ -8106,12 +8106,18 @@ class JanelaPrincipal(QMainWindow):
         barra = janela.findChild(QToolBar, "barraJanela") if janela is not None else None
         if barra is None or barra.findChild(QComboBox, "pavimentoModelador") is not None:
             return
-        barra.addSeparator()
-        barra.addWidget(QLabel(" Pavimento "))
         combo = QComboBox()
         combo.setObjectName("pavimentoModelador")
         combo.activated.connect(lambda _i, c=combo: self._escolher_na_barra(c))
-        barra.addWidget(combo)
+        antes = getattr(barra, "acao_ferramentas", None)    # 21/11/2026: na linha única, antes das ferramentas
+        if antes is not None:
+            barra.insertWidget(antes, QLabel(" Pavimento "))
+            barra.insertWidget(antes, combo)
+            barra.insertSeparator(antes)
+        else:
+            barra.addSeparator()
+            barra.addWidget(QLabel(" Pavimento "))
+            barra.addWidget(combo)
         self._seletores_planta = [*self._seletores_planta, (combo, planta)]
         self._sincronizar_seletores_planta()
 

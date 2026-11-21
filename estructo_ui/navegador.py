@@ -1086,6 +1086,11 @@ class EditorEmConstrucao(QWidget):
                     planta.hachuras_ligadas = modelo.hachuras
                     planta.botao_hachuras.setChecked(modelo.hachuras)
                 planta.carregar(edificio, pavimento)
+                if barra is not None:
+                    # 21/11/2026 (pedido do Eng. Rodrigo, mais área útil, como o Revit): as ferramentas da planta
+                    # (Selecionar, Medir, Corte, entrada de coordenadas) sobem para a barra da janela, numa linha só
+                    barra.addSeparator()
+                    barra.acao_ferramentas = barra.addWidget(planta.barra)
                 painel.setVisible(False)
                 coluna.addWidget(planta, 1)
                 janela.corpo = planta

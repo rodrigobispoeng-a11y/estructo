@@ -474,7 +474,7 @@ class JanelaEdificio(QDialog):
         self.uf_obra: QComboBox | None = None
         self.clientes_obra = self.autores_obra = None
         if projeto is not None:
-            grupo_obra = QGroupBox("Obra (dados do projeto, valem para todos os edifícios)")
+            grupo_obra = QGroupBox("Dados da obra (iguais em todos os edifícios do projeto)")
             grupo_obra.setObjectName("grupoObra")
             form_obra = QFormLayout(grupo_obra)
             obra = projeto.obra

@@ -50,20 +50,19 @@ def _armar(contrato, estacas_bloco_maior: int = 4, dimensionada=None):
         return arm, bu.documento
     from estructo.aplicacoes import bloco_desenho as bd
     from estructo.fundacoes.blocos import armacao as ar
-    arm = dimensionada if dimensionada is not None else ar.armar(contrato, ar.Necessidades())
+    arm = dimensionada if dimensionada is not None else ar.armar_bloco(contrato, ar.Necessidades())
+    if any(p.familia == "estribo transversal" for p in arm.pecas):
+        # D-429 (Eng. Rodrigo, 21/11/2026): bloco de 2 estacas no arranjo do BE25 da prancha 007
+        from estructo.aplicacoes import bloco_duas_estacas_desenho as b2
+        return arm, b2.documento
     return arm, partial(bd.documento, estacas_bloco_maior=estacas_bloco_maior)
 
 
-def documentos(edificio, pavimento, criterios=(), proc=None) -> tuple[list, list[str]]:
-    """(documentos em ordem crescente, avisos). Cada documento tem o `pavimento_id` do bloco e o `multiplicador` dos
-    blocos iguais; o bloco que não detalha vira aviso com o nome dele. `criterios`: as sobrescritas do projeto
-    (`Projeto.criterios`), para os valores efetivos dos critérios de blocos de cada bloco. `proc`: o
-    `fundacoes.blocos.processamento.ProcessamentoBlocos` (fatia de blocos); com ele o bloco sai com a armação
-    dimensionada pelo pórtico, sem ele (ou se o bloco não fechou) com a de partida, avisada."""
+def _armados(edificio, pavimento, criterios=(), proc=None) -> tuple[list, list[str]]:
+    """[(bloco, contrato, armação, função de desenho)] em ordem natural e os avisos (ver `documentos`)."""
     from estructo.fundacoes.blocos.criterios import parametros
     from estructo.modelo.blocos import para_contrato
-    grupos: dict[tuple, list] = {}
-    avisos = []
+    feitos, avisos = [], []
     for b in sorted(getattr(pavimento, "blocos", []), key=lambda b: chave_natural(b.nome)):
         try:
             contrato = para_contrato(edificio, pavimento.id, b)
@@ -85,7 +84,40 @@ def documentos(edificio, pavimento, criterios=(), proc=None) -> tuple[list, list
         except (ForaDoDominio, ValueError, KeyError, IndexError, ZeroDivisionError) as erro:
             avisos.append(f"{b.nome}: {erro}")
             continue
-        grupos.setdefault(assinatura(contrato, arm), []).append((b.nome, contrato, arm, desenhar))
+        feitos.append((b, contrato, arm, desenhar))
+    return feitos, avisos
+
+
+def chaves_de_igualacao(edificio, pavimento, criterios=(), proc=None) -> dict[str, tuple]:
+    """«Igualar elementos similares» (21/11/2026): id do bloco → `assinatura` (geometria e armação), para
+    `modelo.igualacao.igualar`."""
+    feitos, _ = _armados(edificio, pavimento, criterios, proc)
+    return {b.id: assinatura(contrato, arm) for b, contrato, arm, _d in feitos}
+
+
+def documentos(edificio, pavimento, criterios=(), proc=None) -> tuple[list, list[str]]:
+    """(documentos em ordem crescente, avisos). Cada documento tem o `pavimento_id` do bloco; o bloco que não detalha
+    vira aviso com o nome dele. `criterios`: as sobrescritas do projeto (`Projeto.criterios`), para os valores efetivos
+    dos critérios de blocos de cada bloco. `proc`: o `fundacoes.blocos.processamento.ProcessamentoBlocos` (fatia de
+    blocos); com ele o bloco sai com a armação dimensionada pelo pórtico, sem ele (ou se o bloco não fechou) com a de
+    partida, avisada.
+
+    Igualação (Eng. Rodrigo, 21/11/2026): por padrão cada bloco sai no seu detalhe. Os blocos igualados pelo botão
+    «Igualar elementos similares» (`modelo.igualacao`, campo `igualado`) saem no detalhe do primeiro («B1=B2», com o
+    `multiplicador`) e cada um dos outros no seu, com a tarja «Elemento IGUALADO»; o que deixou de ter a mesma
+    geometria e armação do primeiro sai no detalhe próprio, sem tarja, avisado."""
+    from estructo.desenho.tarja_igualado import tarjar
+    feitos, avisos = _armados(edificio, pavimento, criterios, proc)
+    por_id = {b.id: (b, contrato, arm, desenhar) for b, contrato, arm, desenhar in feitos}
+    grupos: dict[str, list] = {}
+    for b, contrato, arm, desenhar in feitos:
+        cabeca = getattr(b, "igualado", "") or b.id
+        if cabeca != b.id and (cabeca not in por_id
+                               or assinatura(contrato, arm) != assinatura(por_id[cabeca][1], por_id[cabeca][2])):
+            avisos.append(f"{b.nome}: igualado, mas não tem mais a mesma geometria e armação do primeiro do grupo; "
+                          "sai no detalhe próprio")
+            cabeca = b.id
+        grupos.setdefault(cabeca, []).append((b.nome, contrato, arm, desenhar))
     docs = []
     for membros in grupos.values():
         nome = "=".join(m[0] for m in membros)
@@ -94,5 +126,10 @@ def documentos(edificio, pavimento, criterios=(), proc=None) -> tuple[list, list
         doc.nome, doc.pavimento_id, doc.multiplicador = nome, pavimento.id, len(membros)
         marcar_multiplicador(doc)              # «2X» ao lado de «B1=B3», como a referência 005 (P.7q)
         docs.append(doc)
+        for n, c, a, d in membros[1:]:
+            proprio = d(replace(c, id=n), a)
+            proprio.nome, proprio.pavimento_id = n, pavimento.id
+            tarjar(proprio, nome)
+            docs.append(proprio)
     docs.sort(key=lambda d: chave_natural(d.nome))
     return docs, avisos

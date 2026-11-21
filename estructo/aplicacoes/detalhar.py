@@ -20,7 +20,7 @@ então elementos que passam a ser iguais ou deixam de ser viram detalhes novos e
 from __future__ import annotations
 
 import copy
-from dataclasses import dataclass, field
+from dataclasses import asdict, dataclass, field, replace
 
 from estructo.desenho import documento as dd
 from estructo.desenho import verificacao as vf
@@ -129,8 +129,9 @@ def _sapatas(projeto, edificio, proc=None):
     from estructo.aplicacoes import alavanca as av
     from estructo.aplicacoes import alavanca_desenho as avd
     from estructo.aplicacoes import do_modelo as dm
-    from estructo.aplicacoes import sapata as sp
     from estructo.aplicacoes import sapata_desenho as sd
+    from estructo.aplicacoes.indicacoes import marcar_multiplicador
+    from estructo.desenho.tarja_igualado import tarjar
     docs, avisos = [], []
     for pav in edificio.pavimentos:
         alavancas = list(getattr(pav, "vigas_alavanca", []) or [])
@@ -144,24 +145,87 @@ def _sapatas(projeto, edificio, proc=None):
                 continue
             doc.pavimento_id = pav.id
             docs.append(doc)
-        for s in getattr(pav, "sapatas", []) or []:
-            if s.id in em_alavanca:
-                continue
+        feitos, av = dados_das_sapatas(edificio, pav, em_alavanca, proc)
+        avisos += av
+        chaves = {s.id: assinatura_sapata(d) for s, d in feitos}
+        grupos: dict[str, list] = {}
+        for s, d in feitos:
+            # «Igualar elementos similares» (Eng. Rodrigo, 21/11/2026): por padrão cada sapata no seu detalhe
+            cabeca = getattr(s, "igualado", "") or s.id
+            if cabeca != s.id and chaves.get(cabeca) != chaves[s.id]:
+                avisos.append(f"{s.nome}: igualada, mas não tem mais a mesma geometria e armação da primeira do "
+                              "grupo; sai no detalhe próprio")
+                cabeca = s.id
+            grupos.setdefault(cabeca, []).append(d)
+        for membros in grupos.values():
+            nome = "=".join(d.nome for d in membros)
             try:
-                # fatia de sapatas: com o processamento, a envoltória do motor do SapataCalc (malhas, faixas e
-                # estribos); sapata que o processamento não armou sai com a de partida, avisada
-                armadura = proc.armadura(s.id) if proc is not None else None
-                if proc is not None and armadura is None:
-                    item = proc.sapatas.get(s.id)
-                    avisos.append(f"{s.nome}: sem a armadura dimensionada ({item.erro if item else 'não processada'}); "
-                                  "sai com a de partida")
-                doc = sd.novo(dm.dados_da_sapata(edificio, pav.id, s, sp.dados_iniciais(), armadura=armadura))
+                doc = sd.novo(replace(membros[0], nome=nome))
+                doc.pavimento_id, doc.multiplicador = pav.id, len(membros)
+                marcar_multiplicador(doc)
+                docs.append(doc)
+                for d in membros[1:]:
+                    proprio = sd.novo(d)
+                    proprio.pavimento_id = pav.id
+                    tarjar(proprio, nome)
+                    docs.append(proprio)
             except (ValueError, KeyError, IndexError, ZeroDivisionError) as erro:
-                avisos.append(f"{s.nome}: {erro}")
-                continue
-            doc.pavimento_id = pav.id
-            docs.append(doc)
+                avisos.append(f"{nome}: {erro}")
     return docs, avisos
+
+
+def dados_das_sapatas(edificio, pav, em_alavanca=(), proc=None) -> tuple[list, list[str]]:
+    """[(sapata, SapataDados)] do pavimento (as das alavancas ficam de fora) e os avisos. Com o processamento (fatia
+    de sapatas), a envoltória do motor do SapataCalc (malhas, faixas e estribos); a sapata que o processamento não
+    armou sai com a de partida, avisada."""
+    from estructo.aplicacoes import do_modelo as dm
+    from estructo.aplicacoes import sapata as sp
+    feitos, avisos = [], []
+    for s in getattr(pav, "sapatas", []) or []:
+        if s.id in em_alavanca:
+            continue
+        try:
+            armadura = proc.armadura(s.id) if proc is not None else None
+            if proc is not None and armadura is None:
+                item = proc.sapatas.get(s.id)
+                avisos.append(f"{s.nome}: sem a armadura dimensionada ({item.erro if item else 'não processada'}); "
+                              "sai com a de partida")
+            feitos.append((s, dm.dados_da_sapata(edificio, pav.id, s, sp.dados_iniciais(), armadura=armadura)))
+        except (ValueError, KeyError, IndexError, ZeroDivisionError) as erro:
+            avisos.append(f"{s.nome}: {erro}")
+    return feitos, avisos
+
+
+def _arredondado(v):
+    if isinstance(v, float):
+        return round(v, 6) + 0.0
+    if isinstance(v, dict):
+        return tuple(sorted((str(k), _arredondado(x)) for k, x in v.items()))
+    if isinstance(v, (list, tuple)):
+        return tuple(_arredondado(x) for x in v)
+    if hasattr(v, "__dataclass_fields__"):
+        return _arredondado(asdict(v))
+    return v
+
+
+def assinatura_sapata(d) -> tuple:
+    """O que precisa coincidir para duas sapatas saírem no mesmo detalhe: os dados da aplicação sem o nome, com os
+    pilares pela ordem (sem os ids) e as faixas na ordem dos pilares."""
+    ids = [p[0] for p in d.pilares]
+    pilares = tuple(_arredondado(p[1:]) for p in d.pilares)
+    faixas = tuple(_arredondado(d.faixas.get(i)) for i in ids)
+    resto = {k: v for k, v in asdict(d).items() if k not in ("nome", "pilares", "faixas")}
+    return _arredondado(resto), pilares, faixas
+
+
+def chaves_sapatas(edificio, proc=None) -> dict[str, tuple]:
+    """«Igualar elementos similares» (21/11/2026): id da sapata → (pavimento, `assinatura_sapata`)."""
+    chaves = {}
+    for pav in edificio.pavimentos:
+        em_alavanca = {i for va in getattr(pav, "vigas_alavanca", []) or [] for i in (va.sapata_divisa, va.equilibrio)}
+        feitos, _ = dados_das_sapatas(edificio, pav, em_alavanca, proc)
+        chaves.update({s.id: (pav.id, assinatura_sapata(d)) for s, d in feitos})
+    return chaves
 
 
 def _escadas(projeto, edificio):

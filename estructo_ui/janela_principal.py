@@ -5669,7 +5669,34 @@ class JanelaPrincipal(QMainWindow):
         if campos:
             self._executar_dominio(vf.alterar_detalhe(edificio, doc.id, **campos))
             self.redesenhar_folhas()
+        if getattr(janela, "igualar_pedido", False):
+            from estructo_ui.folha.editor_documento import tipo_igualavel
+            tipo = tipo_igualavel(doc)
+            if tipo is not None:
+                self.igualar_elementos_similares(edificio, tipo)
         return janela
+
+    def igualar_elementos_similares(self, edificio, tipo: str):
+        """Pedido do Eng. Rodrigo (21/11/2026): o botão «Igualar elementos similares» do editor de armaduras. Iguala os
+        elementos de `tipo` («blocos», «sapatas», «pilares») com a mesma geometria e armação, até 5 por grupo (comando
+        de domínio, com desfazer), e refaz os detalhes desse tipo (os igualados com a tarja). Devolve o
+        `detalhar.Resultado` (None se nada mudou ou não deu)."""
+        from estructo.aplicacoes import detalhar as dtl
+        from estructo.aplicacoes import igualar as ig
+        procs = {"pilares": self.processamentos_pilares.get(edificio.id),
+                 "sapatas": self.processamentos_sapatas.get(edificio.id),
+                 "blocos": self.processamentos_blocos.get(edificio.id)}
+        try:
+            dif = ig.diferenca(self.projeto, edificio, tipo, procs[tipo])
+        except ValueError as erro:
+            self.statusBar().showMessage(f"Igualar elementos similares: {erro}", 8000)
+            return None
+        if dif.vazia:
+            self.statusBar().showMessage("Igualar elementos similares: nenhum elemento similar a igualar", 8000)
+            return None
+        if not self._executar_dominio(dif):
+            return None
+        return self.detalhar_elementos((tipo,))
 
     def memorial_detalhado(self, documento_ids, caminho: str | None = None) -> list | None:
         """P.9d: o memorial detalhado dos detalhes escolhidos, em PDF (sem `caminho`, pergunta onde gravar). Não entra

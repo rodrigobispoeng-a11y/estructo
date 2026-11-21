@@ -30,7 +30,7 @@ from dataclasses import asdict
 from estructo.aplicacoes import sapata_desenho as sd
 from estructo.desenho import documento as dd
 from estructo.desenho import tipos_ferro as tf
-from estructo.desenho.ferro_desenho import FORMATO_ESCRITORIO, Ferro
+from estructo.desenho.ferro_desenho import AFASTAMENTO_TEXTO_MM, FORMATO_ESCRITORIO, Ferro
 from estructo.fundacoes.blocos import armacao as ar
 from estructo.fundacoes.blocos.contrato import Bloco, bloco_para_dict
 
@@ -42,6 +42,8 @@ N_EIXO_CORTE, N_CABECA, N_ESTACA_CORTE = 236, 237, 238
 N_BARRA_PLANTA, N_ANEL_PELE = 223, 227
 N_EIXO_PILAR = 228
 N_ARRANQUE = 212                  # o mesmo nível dos arranques da sapata (pedido do Eng. Rodrigo de 21/11/2026)
+COTA_PILAR_MM = 4.4               # BE25: a cota do pilar 4,4 mm acima da quebra (21/11/2026, todos os blocos)
+ESTACA_ABAIXO_MM = 5.0            # BE25: estaca 5 mm de papel abaixo do lastro nos cortes (todos os blocos)
 LASTRO = 0.05                     # m, lastro de concreto magro sob o bloco (cota "5" do modelo e da prancha 005)
 # Q.9e1: os nomes dão a categoria das camadas do escritório na folha (`saida_folha.categoria_do_nivel`, referência
 # 005): Armaduras → FERRO, Barras cortadas e Círculos → LINHACOTA, Eixos e Lastro → INDICACAO, Pilar → contorno em
@@ -63,6 +65,7 @@ NIVEIS = ((N_FORMA, "Forma"), (N_FERRO, "Armaduras"), (N_COTA, "Cotas"), (N_TITU
 # cabeça embutida tracejadas, eixos (cruz em planta e eixo no corte) em traço-ponto, estaca abaixo do bloco contínua.
 ESCALA = 25
 NOME_MM, TITULO_MM, TEXTO_MM = 4.0, 3.0, 2.0      # modelo: 10, 7,5 e 5 cm de texto em 1:25
+AFASTA_BB_T = 3.5                                  # a mais entre o corte A-A e o B-B, em t (BE25, 21/11/2026)
 VAO = 4.0                                         # t entre as vistas
 # toco do pilar no corte, mm de papel, medido nas pranchas 005, 006 e 007 (todos os cortes): lados de 6,0, interrupção
 # em zigue-zague de 4,2 a 7,8 (de 35 % a 65 % da largura) e o eixo do pilar até 7,2
@@ -152,17 +155,14 @@ class _Desenho:
             self.faixa[familia] = self._faixa(self.pecas[familia], eixo, (1.2 + 2.6 * k) * t, x0, y0, x1, y1)
 
     def _marcas(self, x0, y0, x1, y1) -> None:
-        """Marcas dos cortes fora das cotas e das faixas: A-A na linha de estacas em y, B-B na linha em x."""
-        f, t = self.f, self.t
+        """Marcas dos cortes fora das cotas e das faixas, com o símbolo de corte do BE25 (`simbolo_corte`, pedido de
+        21/11/2026): A-A na linha de estacas em y (olha para +y), B-B na linha em x (olha para −x)."""
+        t = self.t
         yc, xc = self._corte_em("x"), self._corte_em("y")
-        for xa, xb in ((x0 - 7.0 * t, x0 - 5.4 * t), (x1 + 4.0 * t, x1 + 5.6 * t)):
-            f.prim(N_CORTE, "Linha", [(xa, yc), (xb, yc)])
-            f.prim(N_CORTE, "Linha", [(xa, yc), (xa, yc - 0.8 * t)])
-            f.texto(N_CORTE, "A", ((xa + xb) / 2, yc + 0.9 * t), altura_mm=TITULO_MM)
-        for ya, yb in ((y0 - 5.6 * t, y0 - 4.0 * t), (y1 + 5.4 * t, y1 + 7.0 * t)):
-            f.prim(N_CORTE, "Linha", [(xc, ya), (xc, yb)])
-            f.prim(N_CORTE, "Linha", [(xc, ya), (xc + 0.8 * t, ya)])
-            f.texto(N_CORTE, "B", (xc - 0.9 * t, (ya + yb) / 2), altura_mm=TITULO_MM, angulo=math.pi / 2)
+        for p, u in (((x0 - 5.4 * t, yc), (-1.0, 0.0)), ((x1 + 4.0 * t, yc), (1.0, 0.0))):
+            simbolo_corte(self.f, p, u, (0.0, 1.0), "A")
+        for p, u in (((xc, y0 - 4.0 * t), (0.0, -1.0)), ((xc, y1 + 5.4 * t), (0.0, 1.0))):
+            simbolo_corte(self.f, p, u, (-1.0, 0.0), "B")
 
     def _forma_e_pilar(self, eixo: str, v: float, u0: float, u1: float) -> tuple:
         """Forma do bloco no corte pelo plano v e o pilar (cortado em toco, ou em vista além do plano); devolve
@@ -216,8 +216,7 @@ class _Desenho:
         cotado = trechos or vistos
         if cotado:
             ca, cb = min(x for x, _ in cotado), max(x for _, x in cotado)
-            afasta = getattr(self, "cota_pilar_mm", None)      # bloco de 2 estacas: a do BE25 (21/11/2026)
-            f.cota((ca, topo), (cb, topo), (0.0, 1.0), 1.0 * t if afasta is None else afasta * f.mm, cb - ca)
+            f.cota((ca, topo), (cb, topo), (0.0, 1.0), COTA_PILAR_MM * f.mm, cb - ca)   # a do BE25 (21/11/2026)
         if cotado:
             f.prim(N_EIXO_PILAR, "Linha", [((a + bb) / 2, h), ((a + bb) / 2, h + EIXO_PILAR_MM * f.mm)])   # eixo do pilar
         return trechos, topo
@@ -227,7 +226,8 @@ class _Desenho:
         """Estacas da linha do corte (cabeça embutida e interrupção), o lastro e a cota entre elas. `vista`: sem
         estaca no plano, as de além dele aparecem em vista (B-B do bloco de 2 estacas, como o BE25 da prancha 007).
         `abaixo_mm`: o trecho da estaca abaixo do lastro até o meio da interrupção, em mm de papel (BE25: 5 mm); None =
-        o da prancha 005 (1,2·t abaixo do fundo do bloco)."""
+        o do BE25 em todos os blocos (`ESTACA_ABAIXO_MM`, 21/11/2026)."""
+        abaixo_mm = ESTACA_ABAIXO_MM if abaixo_mm is None else abaixo_mm
         f, t, b = self.f, self.t, self.b
         emb = b.embutimento
         if vista and not any(abs((e.y if eixo == "x" else e.x) - v) <= 1e-6 for e in b.estacas):
@@ -321,8 +321,9 @@ class _Desenho:
 
     def _faixas_cortadas(self, outra: str) -> None:
         """Bloco maior (pranchas 006/007, Q.9f3): as barras das faixas perpendiculares ao corte aparecem cortadas,
-        agrupadas sobre as estacas, nas posições da colocação 3D; cada grupo leva a marca "Nk" acima dele, ligada a
-        cada barra por uma linha de chamada, como as 006/007 (texto e linhas no nível das cotas)."""
+        agrupadas sobre as estacas, nas posições da colocação 3D. Só a faixa em duas camadas (B8 da 006) leva a marca
+        "Nk" acima do grupo, ligada a cada barra por uma linha de chamada (texto e linhas no nível das cotas); a de uma
+        camada sai sem marca, como o B10 da 006 (21/11/2026)."""
         from estructo.colisao.colocacao import barras_bloco
         f, t = self.f, self.t
         faixas = [p for p in self.arm.pecas if p.familia == f"faixa {outra}"]
@@ -346,6 +347,8 @@ class _Desenho:
             ztopo = max(z for j, q in enumerate(faixas) if q.posicao == peca.posicao for _u, z in grupos[j])
             for u, z in pts:
                 self._ponto(u, z, peca.bitola)
+            if peca.camadas != 2:      # faixa numa camada só, sem marca nem leque (B10 da 006; pedido de 21/11/2026)
+                continue
             zr = ztopo + RAIO_GRUPO_T * t
             ur = peca.posicao + ((peca.camada - 1.5) * 2.4 * t if peca.camadas == 2 else 0.0)
             for u, z in pts:
@@ -373,7 +376,7 @@ class _Desenho:
         f.prim(N_COTA, "Linha", [alvo, (alvo[0] - 0.25 * t, alvo[1] + 0.6 * t)])
         f.prim(N_COTA, "Linha", [alvo, (alvo[0] + 0.25 * t, alvo[1] + 0.6 * t)])
 
-    def _arranques(self, trechos: list, topo: float, z_circulos: float, indicacao: bool = True) -> None:
+    def _arranques(self, trechos: list, topo: float, z_circulos: float, indicacao: bool = False) -> None:
         """Arranques dos pilares no corte, como na sapata (Eng. Rodrigo, 20/11/2026; nos blocos, 21/11/2026): só no
         pilar cortado pelo plano, tracejados (nível 212), do toco até sobre a malha inferior, com o gancho para fora e
         um vão visível acima dos círculos das barras cortadas; «PREVER ARRANQUES» com a seta no arranque da direita
@@ -483,6 +486,25 @@ R_CIRCULO_T = 0.225                                      # raio do círculo da b
 RAIO_GRUPO_T = 3.0                                       # altura (em t) da marca do grupo da faixa no corte
 
 
+SIMB_TRACO_MM, SIMB_TRI_MM, SIMB_LETRA_U_MM, SIMB_LETRA_N_MM = 9.0, 3.0, 3.1, 2.3   # símbolo de corte do BE25
+
+
+def simbolo_corte(f, p, u, n, letra: str) -> None:
+    """Símbolo de corte do BE25 (medidas de papel): traço de 9 mm na direção do corte saindo de `p` para fora
+    (`u`), triângulo vazado de 3 × 3 mm na ponta de fora, voltado para o lado visto (`n`), e a letra do mesmo lado,
+    na parte de dentro do traço (vertical no corte vertical, lida de baixo para cima)."""
+    mm = f.mm
+    q = (p[0] + u[0] * SIMB_TRACO_MM * mm, p[1] + u[1] * SIMB_TRACO_MM * mm)
+    f.prim(N_CORTE, "Linha", [p, q])
+    b0 = (q[0] - u[0] * SIMB_TRI_MM * mm, q[1] - u[1] * SIMB_TRI_MM * mm)
+    topo = (q[0] - u[0] * SIMB_TRI_MM / 2 * mm + n[0] * SIMB_TRI_MM * mm,
+            q[1] - u[1] * SIMB_TRI_MM / 2 * mm + n[1] * SIMB_TRI_MM * mm)
+    f.prim(N_CORTE, "Polilinha", [b0, topo, q], fechada=True)
+    d = SIMB_LETRA_U_MM * mm
+    c = (p[0] + u[0] * d + n[0] * SIMB_LETRA_N_MM * mm, p[1] + u[1] * d + n[1] * SIMB_LETRA_N_MM * mm)
+    f.texto(N_CORTE, letra, c, altura_mm=TITULO_MM, angulo=0.0 if abs(u[1]) < 1e-9 else math.pi / 2)
+
+
 def _gancho_135(canto, vindo_de, centro, comprimento):
     """Ponta do gancho a 135° no `canto` da barra que chega de `vindo_de`: a perna faz 45° com o trecho anterior
     (dobra de 135°), do lado de dentro (o mais perto do `centro`)."""
@@ -550,8 +572,8 @@ def documento(bloco: Bloco, arm: ar.ArmacaoBloco, escala: int = ESCALA,
     faixa_pele_aa = d.faixa_pele
     cx = f.caixa(aa)
     dy_cortes = planta[1] - 2.5 * vao - cx[3]
-    _mover_corte(aa, planta[0] - cx[0], dy_cortes)
-    dx_aa = planta[0] - cx[0]
+    dx_aa = 0.0              # alinhado com a planta, como o de 2 estacas (pedido de 21/11/2026, BE25 em todos os blocos)
+    _mover_corte(aa, dx_aa, dy_cortes)
     faixa_pele = [(faixa_pele_aa[0][0] + dx_aa, faixa_pele_aa[0][1] + dy_cortes),
                   (faixa_pele_aa[1][0] + dx_aa, faixa_pele_aa[1][1] + dy_cortes)] + faixa_pele_aa[2:]
     caixa_aa = f.caixa(f.objetos[n_aa:])
@@ -560,7 +582,8 @@ def documento(bloco: Bloco, arm: ar.ArmacaoBloco, escala: int = ESCALA,
     n_bb = len(f.objetos)
     bb = d.corte("y")
     cx = f.caixa(bb)
-    _mover_corte(bb, caixa_aa[2] + vao - cx[0], dy_cortes)
+    dx_bb = caixa_aa[2] + vao + AFASTA_BB_T * t - cx[0]
+    _mover_corte(bb, dx_bb, dy_cortes)
     caixa_bb = f.caixa(f.objetos[n_bb:])
     f.texto(N_VISTAS, "CORTE  B - B", (caixa_bb[0], caixa_bb[3] + 2.5 * t), altura_mm=TITULO_MM, alinhar="esquerda")
     xb = d.faixa_pele[0][0] + caixa_bb[0] - cx[0]
@@ -572,20 +595,30 @@ def documento(bloco: Bloco, arm: ar.ArmacaoBloco, escala: int = ESCALA,
     if d.maior:
         novos += d.segundo_u_da_pele(pele)
     cx = f.caixa(novos)
-    _mover(novos, max(caixa_bb[0], planta[2] + vao) - cx[0], planta[3] - cx[3])
+    yf = _caixa_bloco(bloco)[3]                     # o topo do croqui na face de cima da forma em planta (BE25)
+    _mover(novos, max(caixa_bb[0], planta[2] + vao) - cx[0], yf - cx[3])
 
     # dobras embaixo dos cortes
     # (fatia de blocos, 21/11/2026) as faixas das barras a mais sobre as estacas embaixo do corte da direção delas,
     # depois da malha inferior, como o tirante N2 do BE25 da prancha 007; sem faixa própria, a quantidade no ferro
-    for familias, caixa, eixo in ((("superior x", "inferior x"), caixa_aa, "x"),
-                                  (("superior y", "inferior y"), caixa_bb, "y")):
+    x0, y0, x1, y1 = _caixa_bloco(bloco)
+    for familias, caixa, eixo, meio in ((("superior x", "inferior x"), caixa_aa, "x", (x0 + x1) / 2 + dx_aa),
+                                        (("superior y", "inferior y"), caixa_bb, "y", (y0 + y1) / 2 + dx_bb)):
         baixo = caixa[1] - vao
         itens = [(d.pecas[fam], d.faixa[fam], fam.startswith("inferior"), 1) for fam in familias]
-        itens += [(p, None, True, p.quantidade) for p in arm.pecas if p.familia == f"faixa {eixo}"]
-        for peca, faixa, para_cima, quantidade in itens:
-            novos = d.ferro_u(peca, faixa, para_cima=para_cima, quantidade=quantidade)
+        # as faixas da mesma marca num croqui só, «kxn» quando iguais (B10 da 006: «2x9 N2», 21/11/2026)
+        por_marca: dict[int, list] = {}
+        for p in arm.pecas:
+            if p.familia == f"faixa {eixo}":
+                por_marca.setdefault(p.marca, []).append(p)
+        for ps in por_marca.values():
+            iguais = len({p.quantidade for p in ps}) == 1
+            itens.append((ps[0], None, True, sum(p.quantidade for p in ps), len(ps) if iguais else 1))
+        for peca, faixa, para_cima, quantidade, *k in itens:
+            novos = d.ferro_u(peca, faixa, para_cima=para_cima, quantidade=quantidade, grupos=k[0] if k else 1)
             cx = f.caixa(novos)
-            _mover(novos, (caixa[0] + caixa[2]) / 2 - (cx[0] + cx[2]) / 2, baixo - cx[3])
+            # as pernas do U embaixo das da forma no corte (o croqui começa em x = 0 e tem o reto de largura)
+            _mover(novos, meio - peca.trechos[1] / 200.0, baixo - cx[3])
             baixo = f.caixa(novos)[1] - vao
     xd = f.caixa()[2] + vao
     # arranque e estribo à direita
@@ -607,11 +640,13 @@ def documento(bloco: Bloco, arm: ar.ArmacaoBloco, escala: int = ESCALA,
         cx = f.caixa(novos)
         _mover(novos, xd - cx[0], topo - 3 * vao - cx[3])
 
-    # título, escala e "PLANTA" em cima
-    y1 = f.caixa()[3]
-    f.texto(N_VISTAS, "PLANTA", (planta[0], y1 + 1.5 * t), altura_mm=TITULO_MM, alinhar="esquerda")
-    f.texto(N_VISTAS, f"(ESCALA 1:{escala})", (planta[0], y1 + 4.5 * t), altura_mm=TITULO_MM, alinhar="esquerda")
-    f.texto(N_TITULO, bloco.id, (planta[0], y1 + 7.0 * t), altura_mm=NOME_MM, alinhar="esquerda")
+    # «PLANTA» na mesma posição relativa dos títulos dos cortes, como o de 2 estacas (21/11/2026): na face esquerda da
+    # forma, 2,5·t acima do texto da faixa de cima; o título e a escala acima de tudo
+    topo_planta = max(fx[0][1] for fx in d.faixa.values()) + (AFASTAMENTO_TEXTO_MM + TEXTO_MM) * f.mm
+    f.texto(N_VISTAS, "PLANTA", (x0, topo_planta + 2.5 * t), altura_mm=TITULO_MM, alinhar="esquerda")
+    ytopo = f.caixa()[3]
+    f.texto(N_VISTAS, f"(ESCALA 1:{escala})", (planta[0], ytopo + 1.5 * t), altura_mm=TITULO_MM, alinhar="esquerda")
+    f.texto(N_TITULO, bloco.id, (planta[0], ytopo + 4.0 * t), altura_mm=NOME_MM, alinhar="esquerda")
     doc = dd.DocumentoDesenho(tipo="armadura_fundacao", nome=bloco.id, escala=escala,
                               niveis=[dd.NivelDesenho(n, nome) for n, nome in NIVEIS], objetos=f.objetos)
     doc.aplicacao = {"tipo": "bloco", "formato": FORMATO_ESCRITORIO, "escala": escala,

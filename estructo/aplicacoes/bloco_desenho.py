@@ -131,7 +131,10 @@ class _Desenho:
         para a planta e o 3D mostrarem as mesmas barras."""
         from estructo.colisao.colocacao import barras_bloco
         barras, _h, _c = barras_bloco(self.b, list(self.arm.pecas), self.arm.folgas_3d)
-        inferiores = {p.marca for p in self.arm.pecas if p.familia.split()[0] in ("inferior", "faixa")}
+        # com tirantes concentrados sobre as estacas, só eles em planta: a malha não se desenha (Eng. Rodrigo,
+        # 21/11/2026); sem tirantes, a malha inferior
+        tirantes = {p.marca for p in self.arm.pecas if p.familia.startswith("faixa")}
+        inferiores = tirantes or {p.marca for p in self.arm.pecas if p.familia.startswith("inferior")}
         for barra in barras:
             if barra.marca in inferiores:
                 a, b = barra.pontos[1], barra.pontos[2]

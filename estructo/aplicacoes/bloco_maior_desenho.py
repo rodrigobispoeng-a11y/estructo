@@ -169,13 +169,11 @@ class _Maior(bd._Desenho):
                       "gaiola x": self._faixa(self.gx, "x", FAIXA_PLANTA_T * t, x0, y0, x1, y1)}
 
     def _barras_planta(self) -> None:
-        """As barras de baixo em planta, uma linha por barra no trecho reto: as gaiolas e os tirantes (B10)."""
+        """As barras de baixo em planta, uma linha por barra no trecho reto: os tirantes; a gaiola só sem tirantes."""
         x0, y0, x1, y1 = self.caixa
         f = self.f
-        for y in self.posicoes_gaiola("x"):
-            f.prim(bd.N_BARRA_PLANTA, "Linha", [(x0 + self.o_gx, y), (x1 - self.o_gx, y)])
-        for x in self.posicoes_gaiola("y"):
-            f.prim(bd.N_BARRA_PLANTA, "Linha", [(x, y0 + self.o_gy), (x, y1 - self.o_gy)])
+        if not (self.tirantes["x"] or self.tirantes["y"]):     # com tirantes, a gaiola fora da planta (21/11/2026)
+            self._gaiola_planta()
         for d in ("x", "y"):
             for peca in self.tirantes[d]:
                 for v in self.posicoes_tirante(peca):
@@ -183,6 +181,14 @@ class _Maior(bd._Desenho):
                         f.prim(bd.N_BARRA_PLANTA, "Linha", [(x0 + self.o_gx, v), (x1 - self.o_gx, v)])
                     else:
                         f.prim(bd.N_BARRA_PLANTA, "Linha", [(v, y0 + self.o_gy), (v, y1 - self.o_gy)])
+
+    def _gaiola_planta(self) -> None:
+        x0, y0, x1, y1 = self.caixa
+        f = self.f
+        for y in self.posicoes_gaiola("x"):
+            f.prim(bd.N_BARRA_PLANTA, "Linha", [(x0 + self.o_gx, y), (x1 - self.o_gx, y)])
+        for x in self.posicoes_gaiola("y"):
+            f.prim(bd.N_BARRA_PLANTA, "Linha", [(x, y0 + self.o_gy), (x, y1 - self.o_gy)])
 
     # ------------------------------------------------------------------ cortes
     def corte(self, eixo: str) -> list:

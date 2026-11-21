@@ -16,8 +16,11 @@ def test_todo_comando_tem_dica_curta(qtbot):
         texto = dica(c, extras)
         assert texto and len(texto) <= 330, c.id                  # cabe em três linhas na largura da barra
     assert set(DICAS) <= {c.id for c in comandos}                 # nenhuma dica de comando que não existe
-    assert janela.dica_comando.wordWrap()
-    assert janela.dica_comando.height() >= LINHAS_DICA * janela.dica_comando.fontMetrics().lineSpacing()
+    # 21/11/2026: a dica vem numa linha só, cortada; o texto inteiro fica na dica do mouse
+    assert LINHAS_DICA == 1 and not janela.dica_comando.wordWrap()
+    janela.mostrar_dica("ver.lado_a_lado")
+    assert janela.dica_comando.toolTip() == janela.dica_comando.text()
+    assert janela.barra_comando.parentWidget() is not None and janela.statusBar().isAncestorOf(janela.barra_comando)
 
 
 def test_comando_chamado_mostra_nome_atalho_e_dica(qtbot, monkeypatch):

@@ -81,7 +81,7 @@ CAPTURAS_NA_BARRA = ("Extremidade", "Ponto médio", "Interseção", "Perpendicul
                      "Ortogonal")
 CAPTURAS_PADRAO = ("Extremidade", "Inserção", "Centro", "Centro geométrico", "Quadrante", "Nó", "Interseção",
                    "No eixo")
-LINHAS_DICA = 3                     # altura da dica na barra de comando (pedido de 11/11/2026)
+LINHAS_DICA = 1                     # dica da barra de comando numa linha (21/11/2026; antes 3, pedido de 11/11)
 # J.3g: formas temporárias da aba Desenho (comando da planta → nome na barra de estado)
 FORMAS_DESENHO = {"polilinha": ("Polilinha", "clique os vértices; clicar no primeiro fecha (Esc encerra)"),
                   "retangulo": ("Retângulo", "clique dois cantos opostos (ou digite @dx;dy)"),
@@ -308,6 +308,34 @@ def _carga_da_barra(valor: float) -> list:
     """K.4c (D-60): a carga digitada na barra de opções ao lançar a viga ou a laje entra como permanente (hipótese
     conservadora: a permanente não é reduzida por ψ nas combinações); a variável se lança na janela de cargas."""
     return [el.CargaAplicada("Permanente", float(valor), "carga da barra de opções")] if valor and valor > 0 else []
+
+
+
+class _RotuloUmaLinha(QLabel):
+    """Texto numa linha só, cortado com reticências na largura disponível; o texto inteiro fica na dica do mouse."""
+
+    def __init__(self, texto: str = "") -> None:
+        super().__init__()
+        self._texto = ""
+        self.setMinimumWidth(40)
+        self.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Preferred)
+        self.setText(texto)
+
+    def setText(self, texto: str) -> None:  # noqa: N802 (nome do Qt)
+        self._texto = texto or ""
+        self.setToolTip(self._texto)
+        self._cortar()
+
+    def text(self) -> str:
+        return self._texto
+
+    def resizeEvent(self, evento) -> None:  # noqa: N802 (nome do Qt)
+        super().resizeEvent(evento)
+        self._cortar()
+
+    def _cortar(self) -> None:
+        linha = " ".join(self._texto.split())
+        super().setText(self.fontMetrics().elidedText(linha, Qt.TextElideMode.ElideRight, max(self.width(), 40)))
 
 
 class JanelaPrincipal(QMainWindow):
@@ -663,23 +691,19 @@ class JanelaPrincipal(QMainWindow):
         self._navegacao_visivel = True
         barra.messageChanged.connect(self._mostrar_estado_navegacao)
         # barra de comando (pedido de 11/11/2026): a linha de comando e, ao lado, o nome do comando chamado (botão,
-        # atalho ou digitado) com a dica de como ele funciona, em até três linhas
-        self.barra_comando = QToolBar("Barra de comando", self)
+        # atalho ou digitado) com a dica de como ele funciona. 21/11/2026 (pedido do Eng. Rodrigo): numa linha só, dentro
+        # da barra de estado, à esquerda das coordenadas, unidades e capturas (embaixo, no máximo duas linhas: a do
+        # rodapé da vista e esta). A dica vem numa linha; o texto inteiro fica na dica do mouse
+        self.barra_comando = QWidget()
         self.barra_comando.setObjectName("barraComando")
-        self.barra_comando.setMovable(False)
-        self.barra_comando.setFloatable(False)
-        painel = QWidget()
-        linha_cmd = QHBoxLayout(painel)
-        linha_cmd.setContentsMargins(6, 2, 6, 2)
-        coluna_cmd = QVBoxLayout()
-        coluna_cmd.setSpacing(1)
-        rotulo_comando = QLabel("Comando:")
-        coluna_cmd.addWidget(rotulo_comando)
+        linha_cmd = QHBoxLayout(self.barra_comando)
+        linha_cmd.setContentsMargins(2, 0, 6, 0)
+        linha_cmd.setSpacing(8)
         self.linha_comando = QLineEdit()
         self.linha_comando.setObjectName("linhaComando")
-        self.linha_comando.setPlaceholderText("digite um comando")
+        self.linha_comando.setPlaceholderText("Comando: digite (M, CO, P, V, LA…)")
         self.linha_comando.setMinimumWidth(200)
-        self.linha_comando.setMaximumWidth(280)
+        self.linha_comando.setMaximumWidth(240)
         self.linha_comando.returnPressed.connect(self.executar_linha)        # J.2d: M+Enter, CO, P, V…
         # Pedido de 11/11/2026: lista suspensa com os comandos que começam pelo digitado; o acelerador vem primeiro
         self.modelo_sugestoes = QStandardItemModel(self)
@@ -691,26 +715,16 @@ class JanelaPrincipal(QMainWindow):
         self.completador_comando.popup().setMinimumWidth(460)
         self.completador_comando.activated[QModelIndex].connect(self._executar_sugestao)
         self.linha_comando.textChanged.connect(self._atualizar_sugestoes)
-        coluna_cmd.addWidget(self.linha_comando)
-        linha_cmd.addLayout(coluna_cmd)
-        coluna_dica = QVBoxLayout()
-        coluna_dica.setSpacing(1)
+        linha_cmd.addWidget(self.linha_comando)
         self.nome_comando = QLabel("")
         self.nome_comando.setObjectName("nomeComando")
         self.nome_comando.setStyleSheet("font-weight:600;")
-        coluna_dica.addWidget(self.nome_comando)
-        self.dica_comando = QLabel("Digite um comando (M, CO, P, V, LA…) ou use um botão: a dica de como ele funciona "
-                                   "aparece aqui.")
+        linha_cmd.addWidget(self.nome_comando)
+        self.dica_comando = _RotuloUmaLinha("Digite um comando ou use um botão: a dica de como ele funciona aparece aqui.")
         self.dica_comando.setObjectName("dicaComando")
-        self.dica_comando.setWordWrap(True)
         self.dica_comando.setStyleSheet(f"color:{CORES.texto_secundario};")
-        altura = self.dica_comando.fontMetrics().lineSpacing()
-        self.dica_comando.setFixedHeight(altura * LINHAS_DICA + 2)           # até três linhas, altura fixa
-        self.dica_comando.setAlignment(Qt.AlignmentFlag.AlignTop | Qt.AlignmentFlag.AlignLeft)
-        coluna_dica.addWidget(self.dica_comando)
-        linha_cmd.addLayout(coluna_dica, 1)
-        self.barra_comando.addWidget(painel)
-        self.addToolBar(Qt.ToolBarArea.BottomToolBarArea, self.barra_comando)
+        linha_cmd.addWidget(self.dica_comando, 1)
+        barra.addPermanentWidget(self.barra_comando, 1)
         self.coordenadas = QLabel("X = —   Y = —   Z = —")
         self.coordenadas.setObjectName("coordenadas")
         barra.addPermanentWidget(self.coordenadas)

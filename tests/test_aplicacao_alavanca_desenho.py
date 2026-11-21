@@ -220,8 +220,9 @@ def test_secao_da_viga_como_no_detalhe_de_vigas():
     raio 0,5 mm × 25 = 12,5 mm. Chamadas «4» «ø 16» do topo e «2» «ø 16» do fundo, em palavras separadas."""
     from dataclasses import replace
     doc = ad.documento(replace(_dados(), compativel_sapatacalc=False), _s2())
-    est = _nivel(doc, ad.N_EST_SECAO, "Polilinha")
-    assert len(est) == 3 and all(p.fechada and len(p.pontos) == 37 for p in est)
+    # o estribo no layer FERRO, como os outros cortes da fundação (Eng. Rodrigo, 21/11/2026)
+    est = [p for p in _nivel(doc, ad.N_BARRA, "Polilinha") if p.fechada and len(p.pontos) == 37]
+    assert len(est) == 3
     for p in est:                                       # canto de baixo à direita: arco de raio 16 mm
         xb = max(x for x, _ in p.pontos)
         yb = min(y for _, y in p.pontos)
@@ -236,3 +237,19 @@ def test_secao_da_viga_como_no_detalhe_de_vigas():
     assert textos[-4:] == ["4", "ø 16", "2", "ø 16"]
     assert _nivel(doc, ad.N_CHAMADA_SECAO, "Linha")
     assert dict(((n.numero, n.nome) for n in doc.niveis))[ad.N_CHAMADA_SECAO].endswith("(tracejada TQS)")
+
+
+def test_costura_distribuida_acima_da_perna_do_fundo():
+    """Eng. Rodrigo (21/11/2026, cartão): no B-B a pele fica nas alturas do A-A e a costura nos vãos dela, distribuída
+    por igual — mas só nos vãos acima da ponta da perna do fundo (gancho de 19 cm na sapata de divisa), senão as barras
+    se tocam. Oráculo à mão (c 5, øt 8, øl 16, øc 10 mm, hv 80): base = 5 + 0,8 + 1,6 = 7,4 cm; altura útil
+    80 − 5 − 0,8 − 1,6 − 7,4 = 65,2; pele 4 por face a 65,2/5 = 13,04: 20,44 / 33,48 / 46,52 / 59,56; meios dos 5 vãos
+    13,92 / 26,96 / 40,0 / 53,04 / 66,08. Ponta da perna: 7,4 − 0,8 + 19 = 25,6; mais (1,6 + 1,0)/2 = 1,3 e a folga
+    vertical de 2 cm (NBR 6118:2023 18.3.2.2): 28,9. Vãos livres 66,08 / 53,04 / 40,0; 2 costuras por igual neles:
+    o 1º e o 3º → 40,0 e 66,08."""
+    from dataclasses import replace
+    d = replace(_dados(), compativel_sapatacalc=False, pele=av.ArranjoBarras(10.0, 4))
+    pos, _ = av.detalhar(d)
+    nv = ad.niveis(d, {p.tipo: p for p in pos})
+    assert nv["pele"] == pytest.approx([0.2044, 0.3348, 0.4652, 0.5956], abs=1e-4)
+    assert nv["costura"] == pytest.approx([0.400, 0.6608], abs=1e-4)

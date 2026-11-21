@@ -43,8 +43,8 @@ MAGRO_PADRAO = sd.MAGRO_PADRAO
 MAGRO_MAX = sd.MAGRO_MAX
 # seção da viga como no detalhe de vigas (pedido do Eng. Rodrigo, 21/11/2026: «idêntica à de vigas, incluindo o
 # estilo das linhas de chamada»): os mesmos níveis e nomes de `viga_desenho` (camada, cor e tipo de linha vêm do nome)
-N_EST_SECAO, N_PONTOS, N_CHAMADA_SECAO, N_HACHURA_SECAO, N_TEXTOS_ARMACAO = 230, 232, 236, 237, 229
-NIVEIS_VIGA = ((N_EST_SECAO, "Estribo na seção"), (N_PONTOS, "Barras cortadas no corte"),
+N_PONTOS, N_CHAMADA_SECAO, N_HACHURA_SECAO, N_TEXTOS_ARMACAO = 232, 236, 237, 229
+NIVEIS_VIGA = ((N_PONTOS, "Barras cortadas no corte"),
                (N_CHAMADA_SECAO, "Indicação da cota da ponta (tracejada TQS)"),
                (N_HACHURA_SECAO, "Hachura do concreto"), (N_TEXTOS_ARMACAO, "Textos de armação"))
 R_PONTO_MM, PENA_MM = 0.5, 0.35          # viga_desenho: barra cheia de 1 mm, tangente por dentro da pena do estribo
@@ -242,10 +242,27 @@ def niveis(d: av.AlavancaDados, por_tipo: dict, geo: av.Geometria | None = None)
         n = por_tipo["pele"].quantidade // 2
         pele = [base + (k + 1) * altura / (n + 1) for k in range(n)]
     cost = []
+    fi_c = d.phi_costura
     if "costura" in por_tipo:
         nf = por_tipo["costura"].quantidade // 2
         meios = sorted((base + (k + 0.5) * altura / (len(pele) + 1) for k in range(len(pele) + 1)), reverse=True)
-        if pele and nf <= len(meios):
+        if pele and nf <= len(meios) and not d.compativel_sapatacalc:
+            # distribuída por igual na altura, simétrica (pedido do Eng. Rodrigo, 21/11/2026: no SapataCalc ela se
+            # concentrava nos vãos de cima e o B-B ficava com a lateral irregular)
+            # só nos vãos acima da ponta da perna do fundo (gancho na sapata de divisa), com a folga vertical da NBR
+            # 6118:2023 18.3.2.2 (`espacamento_minimo`): abaixo dela a costura encostaria na perna (C1 no detector)
+            from estructo.colisao.ocorrencias import espacamento_minimo
+            pf = por_tipo.get("fundo")
+            perna = max(pf.segmentos[0], pf.segmentos[-1]) / 100 if pf is not None and len(pf.segmentos) >= 3 else 0.0
+            zmin = (base - pl / 2 + perna + (pl + fi_c / 1000) / 2
+                    + espacamento_minimo(max(d.phi_l, fi_c), True)) if perna else -math.inf
+            livres = [m for m in meios if m >= zmin] or meios
+            g = len(livres)
+            if nf <= g:
+                cost = sorted({livres[min(g - 1, round((i + 0.5) * g / nf - 0.5))] for i in range(nf)})
+            else:
+                cost = sorted(meios[int(i * len(meios) / nf)] for i in range(nf))
+        elif pele and nf <= len(meios):
             passo = len(meios) / nf
             cost = sorted(meios[int(i * passo)] for i in range(nf))
         else:
@@ -315,7 +332,8 @@ def _secao_viga(f, d, por_tipo, nv, ramos, costura):
         passo = (e1 - e0) / (2 * k - 1)
         for i in range(k):                     # k estribos entrelaçados, ramos igualmente espaçados (D-406)
             xa, xb = (e0, e1) if k == 1 else (e0 + i * passo, e0 + (i + k) * passo)
-            f.prim(N_EST_SECAO, "Polilinha", _retangulo_arredondado(xa, ze0, xb, ze1, rc), fechada=True)
+            # no layer FERRO (cor 160) como os ferros dos outros cortes da fundação (pedido do Eng. Rodrigo, 21/11/2026)
+            f.prim(N_BARRA, "Polilinha", _retangulo_arredondado(xa, ze0, xb, ze1, rc), fechada=True)
     rr = (PENA_MM / 2 + R_PONTO_MM) * f.mm     # centro da barra da quina: meia pena + o raio do ponto
     for chave, zq in (("topo", ze1 - rr), ("fundo", ze0 + rr)):
         if por_tipo.get(chave):

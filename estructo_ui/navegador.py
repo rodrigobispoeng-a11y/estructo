@@ -606,6 +606,7 @@ class PainelItens(QWidget):
         while self._linha_caminho.count():
             w = self._linha_caminho.takeAt(0).widget()
             if w is not None and w not in (self.botao_reticencias, self.separador_reticencias):
+                w.hide()                 # 21/11/2026: sem isso, o botão antigo aparecia sob o novo até ser apagado
                 w.deleteLater()
         self._linha_caminho.addWidget(self.botao_reticencias)
         self._linha_caminho.addWidget(self.separador_reticencias)

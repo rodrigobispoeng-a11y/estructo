@@ -767,6 +767,20 @@ def _corte(f: _Folha, arm: sp.ArmacaoSapata, eixo: str, magro: float) -> list:
             elif min(pa, pb) - 1e-6 <= v <= max(pa, pb) + 1e-6 and abs(ub - ua) <= 0.01:
                 ramos_est.append((ua, c, c + hh / 100))
 
+    # pernas das barras no plano do corte (verticais nas pontas da reta): o círculo da outra direção fica por dentro do
+    # canto, tangente a elas (no modo novo)
+    if novo:
+        for q in arm.posicoes:
+            if q.direcao != eixo:
+                continue
+            if q.pilar is not None and not (min(q.coordenadas) / 100 - 1e-9 <= (xc if eixo == "y" else yc)
+                                            <= max(q.coordenadas) / 100 + 1e-9):
+                continue
+            ze = nivel_z[(q.face, q.direcao)]
+            z0, z1 = (ze, ze + q.perna / 100) if q.face == "inferior" else (ze - q.perna / 100, ze)
+            for ue in ((q.centro - q.reta / 2) / 100, (q.centro + q.reta / 2) / 100):
+                ramos_est.append((ue, z0, z1))
+
     def _u_livre(uc, zc, r):
         folga = r + 0.12 * t
         lim = S / 2 - c - r

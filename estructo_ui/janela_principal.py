@@ -669,7 +669,8 @@ class JanelaPrincipal(QMainWindow):
 
     def _mostrar_estado_navegacao(self, mensagem: str = "") -> None:
         self.estado_navegacao.setVisible(self._navegacao_visivel and not mensagem)
-        self.estado_modelo.setVisible(not mensagem)
+        # 21/11/2026 (Eng. Rodrigo): no editor sai o «Dados do projeto…» (o ⚠ da direita já avisa); sobra espaço à dica
+        self.estado_modelo.setVisible(self._navegacao_visivel and not mensagem)
 
     def _montar_barra_de_estado(self) -> None:
         barra = self.statusBar()
@@ -8141,15 +8142,31 @@ class JanelaPrincipal(QMainWindow):
         combo = QComboBox()
         combo.setObjectName("pavimentoModelador")
         combo.activated.connect(lambda _i, c=combo: self._escolher_na_barra(c))
+        # 21/11/2026 (Eng. Rodrigo): Pavimento acima e abaixo sempre à vista no modelador, ao lado do seletor
+        botoes = []
+        for id_cmd, nome_icone, dica in (("modelo.pavimento_acima", "pavimento_acima", "Pavimento acima"),
+                                         ("modelo.pavimento_abaixo", "pavimento_abaixo", "Pavimento abaixo")):
+            botao = QToolButton()
+            botao.setObjectName(f"botao_{nome_icone}")
+            botao.setIcon(icone(nome_icone))
+            botao.setAutoRaise(True)
+            atalho = self.registro.atalho(id_cmd)
+            botao.setToolTip(dica + (f" ({atalho})" if atalho else ""))
+            botao.clicked.connect(lambda _=False, c=id_cmd: self.registro.executar(c))
+            botoes.append(botao)
         antes = getattr(barra, "acao_ferramentas", None)    # 21/11/2026: na linha única, antes das ferramentas
         if antes is not None:
             barra.insertWidget(antes, QLabel(" Pavimento "))
             barra.insertWidget(antes, combo)
+            for botao in botoes:
+                barra.insertWidget(antes, botao)
             barra.insertSeparator(antes)
         else:
             barra.addSeparator()
             barra.addWidget(QLabel(" Pavimento "))
             barra.addWidget(combo)
+            for botao in botoes:
+                barra.addWidget(botao)
         self._seletores_planta = [*self._seletores_planta, (combo, planta)]
         self._sincronizar_seletores_planta()
         self._levar_para_linha_contexto(barra, janela)

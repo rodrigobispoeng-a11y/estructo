@@ -31,3 +31,19 @@ def test_abrir_outro_pavimento_usa_o_mesmo_modelador(qtbot):
     assert combo.count() == len(ed.pavimentos)                       # só os pavimentos deste edifício
     if janela.vista_principal.vista3d is not None:
         janela.vista_principal.vista3d.fechar()
+
+
+def test_pavimento_acima_e_abaixo_sempre_a_vista(qtbot):
+    """21/11/2026: os botões Pavimento acima/abaixo ficam na linha de contexto do modelador, ao lado do seletor."""
+    from PySide6.QtWidgets import QToolButton
+    janela, planta, ed, tipo = _janela(qtbot)
+    linha = janela.linha_contexto
+    acima = linha.findChild(QToolButton, "botao_pavimento_acima")
+    abaixo = linha.findChild(QToolButton, "botao_pavimento_abaixo")
+    assert acima is not None and abaixo is not None
+    antes = janela.barra_topo.pavimento.currentIndex()
+    abaixo.click()
+    depois = janela.barra_topo.pavimento.currentIndex()
+    acima.click()
+    assert janela.barra_topo.pavimento.currentIndex() == antes and (depois != antes
+                                                                   or antes == janela.barra_topo.pavimento.count() - 1)

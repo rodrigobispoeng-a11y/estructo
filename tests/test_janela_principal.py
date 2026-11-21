@@ -96,3 +96,4 @@ def test_barra_de_estado(janela):
     assert janela.linha_comando.isVisible() and janela.coordenadas.isVisible()
     assert all(c.isVisible() for c in janela.botoes_captura.values())
     assert not janela.estado_navegacao.isVisible()
+    assert not janela.estado_modelo.isVisible()          # 21/11/2026: no editor, só o ⚠ da direita

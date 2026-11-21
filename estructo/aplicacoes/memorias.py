@@ -205,9 +205,12 @@ def secoes_gerais(projeto, edificio) -> list:
             linhas.append([elemento, _br(float(edificio.cobrimentos_usuario[elemento]), 0),
                            f"informado pelo usuário: {edificio.justificativa_cobrimento or me.NAO_INFORMADO}"])
             continue
-        c = du.cobrimento_nominal(edificio.caa, elemento, edificio.norma, controle_rigoroso=edificio.controle_rigoroso)
+        c = du.cobrimento_nominal(edificio.caa_projeto, elemento, edificio.norma, controle_rigoroso=edificio.controle_rigoroso)
         linhas.append([elemento, _br(c.valor, 0), me.limpar(c.origem)])
-    durabilidade = [me.ChaveValor([("Classe de agressividade ambiental", edificio.caa),
+    caa_texto = edificio.caa if edificio.caa_projeto == edificio.caa else (
+        f"{edificio.caa}; de projeto {edificio.caa_projeto} (tabela 6.1, nota "
+        f"{'a' if edificio.caa_nota_a else 'b'}, uma classe mais branda)")
+    durabilidade = [me.ChaveValor([("Classe de agressividade ambiental", caa_texto),
                                    ("Controle rigoroso de execução", "sim" if edificio.controle_rigoroso else "não")]),
                     me.Tabela(["Elemento", "Cobrimento nominal (mm)", "Origem"], linhas)]
     coef, psi = coeficientes_do_projeto(projeto, edificio)

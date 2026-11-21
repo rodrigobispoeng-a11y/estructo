@@ -234,6 +234,9 @@ class Edificio:
     # Durabilidade do edifício (NBR 6118 seções 6 e 7): copiada da região do projeto ao criar
     caa: str = "II"
     controle_rigoroso: bool = False
+    # Tabela 6.1, notas a e b (D-432, 21/11/2026): uma classe mais branda no projeto (`caa_projeto`)
+    caa_nota_a: bool = False
+    caa_nota_b: bool = False
     cobrimentos_usuario: dict[str, float] = field(default_factory=dict)   # elemento → mm
     justificativa_cobrimento: str = ""
     pilares: list[Pilar] = field(default_factory=list)   # pilares do edifício, com seção por planta (D.2K)
@@ -263,6 +266,14 @@ class Edificio:
     # principal emite. Vazio = edifício principal (estructo.modelo.variantes)
     variante_de: str = ""
     variante: dict = field(default_factory=dict)      # {"descricao", "data", "autor"}
+
+    @property
+    def caa_projeto(self) -> str:
+        """A CAA usada no cálculo: a do edifício com as notas a e b da tabela 6.1 (estructo.normas.durabilidade_6118)."""
+        from estructo.normas.durabilidade_6118 import CLASSES_AGRESSIVIDADE, caa_de_projeto
+        if self.caa not in CLASSES_AGRESSIVIDADE:
+            return self.caa
+        return caa_de_projeto(self.caa, self.caa_nota_a, self.caa_nota_b)
 
     def fck_do_pavimento(self, pavimento: "Pavimento", pilares: bool = False) -> float:
         proprio = pavimento.fck_pilares if pilares else pavimento.fck
@@ -705,7 +716,7 @@ def _validar(projeto: Projeto) -> list[Problema]:
             if not _finito(valor) or not 20.0 <= valor <= 90.0 or _faixa(valor, e.norma):
                 # NBR 6118 8.2.1 (C20 a C90) e DUVIDAS D-03 (perfil 2014: sem expressão entre C50 e C55)
                 p.append(Problema(ERRO, f"{base}.{campo}", f"{e.nome}: fck de {onde} fora das classes C20 a C90."))
-            elif e.caa in _CAAS and valor < _cmin(e.caa):
+            elif e.caa in _CAAS and valor < _cmin(e.caa_projeto):
                 p.append(Problema(AVISO, f"{base}.{campo}",
                                   f"{e.nome}: fck de {onde} abaixo de C{_cmin(e.caa):g}, mínimo da CAA {e.caa} "
                                   "(NBR 6118 tabela 7.1)."))

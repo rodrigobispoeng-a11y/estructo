@@ -742,6 +742,21 @@ class JanelaEdificio(QDialog):
         self.motivo_controle.setWordWrap(True)
         self.motivo_controle.setStyleSheet(f"color:{CORES.texto_secundario};")
         form_caa.addRow("", self.motivo_controle)
+        # pedido de 21/11/2026 (D-432): notas a e b da tabela 6.1, uma classe mais branda no projeto
+        self.nota_a = QCheckBox("Ambiente interno seco ou concreto revestido com argamassa e pintura "
+                                "(Tabela 6.1, nota a)")
+        self.nota_a.setObjectName("caaNotaA")
+        self.nota_a.setChecked(edificio.caa_nota_a)
+        self.nota_b = QCheckBox("Clima seco (UR média ≤ 65 %) ou parte protegida de chuva em ambiente seco "
+                                "(Tabela 6.1, nota b)")
+        self.nota_b.setObjectName("caaNotaB")
+        self.nota_b.setChecked(edificio.caa_nota_b)
+        self.caa_projeto = QLabel()
+        self.caa_projeto.setObjectName("caaProjeto")
+        self.caa_projeto.setWordWrap(True)
+        form_caa.addRow("", self.nota_a)
+        form_caa.addRow("", self.nota_b)
+        form_caa.addRow("CAA de projeto", self.caa_projeto)
         caixa_cob.addLayout(form_caa)
         grade = QGridLayout()
         for k, titulo in enumerate(("Elemento", "Norma", "Substituir por (opcional)", "Origem")):
@@ -820,6 +835,8 @@ class JanelaEdificio(QDialog):
         for caixa_ in (self.uso, self.norma, self.fundacao, self.caa, *self.fcks.values()):
             caixa_.currentIndexChanged.connect(lambda *_: self._atualizar())
         self.controle.toggled.connect(lambda *_: self._atualizar())
+        self.nota_a.toggled.connect(lambda *_: self._atualizar())
+        self.nota_b.toggled.connect(lambda *_: self._atualizar())
         self.modelo.buttonToggled.connect(lambda *_: self._atualizar())
         self.tabela.dadosAlterados.connect(self._atualizar)
         self.tabela_corpos.dadosAlterados.connect(self._ao_mudar_corpos)
@@ -894,6 +911,8 @@ class JanelaEdificio(QDialog):
                 caixa.setCurrentIndex(indice)
         self.caa.setCurrentIndex(max(self.caa.findData(e.caa), 0))
         self.controle.setChecked(e.controle_rigoroso)
+        self.nota_a.setChecked(e.caa_nota_a)
+        self.nota_b.setChecked(e.caa_nota_b)
         for elemento, campo in self.campos_cobrimento.items():
             campo.definir_valor(e.cobrimentos_usuario.get(elemento))
         self.justificativa.setText(e.justificativa_cobrimento)
@@ -920,7 +939,7 @@ class JanelaEdificio(QDialog):
     @staticmethod
     def _resumo(e: Edificio) -> tuple:
         return (e.nome, e.uso, e.norma, e.fundacao, e.modelo_estrutural, e.fck, e.fck_pilares, e.fck_fundacoes,
-                e.caa, e.controle_rigoroso, tuple(sorted(e.cobrimentos_usuario.items())), e.justificativa_cobrimento,
+                e.caa, e.controle_rigoroso, e.caa_nota_a, e.caa_nota_b, tuple(sorted(e.cobrimentos_usuario.items())), e.justificativa_cobrimento,
                 astuple(e.vento), astuple(e.empuxo))
 
     # --- Vento (D.2Q) --------------------------------------------------------------------
@@ -1274,6 +1293,7 @@ class JanelaEdificio(QDialog):
             setattr(e, campo, float(caixa.currentData()))
         e.caa = self.caa.currentData()
         e.controle_rigoroso = self.controle.isChecked()
+        e.caa_nota_a, e.caa_nota_b = self.nota_a.isChecked(), self.nota_b.isChecked()
         e.cobrimentos_usuario = {el: c.valor() for el, c in self.campos_cobrimento.items()
                                  if c.editor.text().strip() and isinstance(c.valor(), float)}
         e.justificativa_cobrimento = self.justificativa.text().strip()
@@ -1466,6 +1486,12 @@ class JanelaEdificio(QDialog):
         self.controle.setEnabled(aplicavel)   # no perfil 2023 a caixa fica cinza, com o motivo na dica
         self.controle.setToolTip("" if aplicavel else dur.AVISO_CONTROLE_2023)
         self.motivo_controle.setVisible(not aplicavel)
+        classe = self.caa.currentData() or "II"
+        self.nota_b.setEnabled(classe in ("II", "III"))        # na tabela 6.1 a nota b só vale para II e III
+        de_projeto = dur.caa_de_projeto(classe, self.nota_a.isChecked(), self.nota_b.isChecked() and
+                                        self.nota_b.isEnabled())
+        self.caa_projeto.setText(classe if de_projeto == classe else
+                                 f"{de_projeto} (uma classe mais branda que a {classe}; as notas não somam)")
         validas = (self.tabela.valido() and self.tabela_corpos.valido() and self.tabela_juntas.valido()
                    and self.tabela_vento.valido() and all(c.valido() for c in self.campos_cobrimento.values())
                    and all(c.valido() for c in self.campos_empuxo.values()))
@@ -1492,9 +1518,9 @@ class JanelaEdificio(QDialog):
             texto += "  Avisos: " + " • ".join(avisos)
         self.pendencias.setText(texto)
         self._atualizar_cobrimentos(e)
-        minimo = dur.classe_minima(e.caa) if e.caa in dur.CLASSES_AGRESSIVIDADE else None
+        minimo = dur.classe_minima(e.caa_projeto) if e.caa in dur.CLASSES_AGRESSIVIDADE else None
         self.nota_fck.setText(
-            (f"Classe mínima para a CAA {e.caa}: C{minimo:g} (NBR 6118 tabela 7.1). " if minimo else "")
+            (f"Classe mínima para a CAA {e.caa_projeto}: C{minimo:g} (NBR 6118 tabela 7.1). " if minimo else "")
             + "Para usar outro fck numa planta, preencha as colunas de fck na aba Pavimentos.")
         self._mostrar_instancias()
         self._atualizar_remover()
@@ -1511,7 +1537,7 @@ class JanelaEdificio(QDialog):
     def _atualizar_cobrimentos(self, e: Edificio) -> None:
         for elemento in dur.ELEMENTOS_EDIFICIO:
             try:
-                c = dur.cobrimento_nominal(e.caa, elemento, e.norma, controle_rigoroso=e.controle_rigoroso)
+                c = dur.cobrimento_nominal(e.caa_projeto, elemento, e.norma, controle_rigoroso=e.controle_rigoroso)
             except ValueError:
                 self.rotulos_norma[elemento].setText("—")
                 continue

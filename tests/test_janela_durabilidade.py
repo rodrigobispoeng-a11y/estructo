@@ -56,15 +56,15 @@ def test_janela_mostra_cobrimento_da_norma_com_origem(qtbot):
 
 
 def test_controle_rigoroso_reduz_na_janela(qtbot):
-    # perfil 2014: 30 − 5 = 25 mm (7.4.7.4); perfil 2023: continua 30 mm (7.4.7.4 só NBR 9062)
+    # perfil 2014: 30 − 5 = 25 mm (7.4.7.4); perfil 2023: também 25 mm (liberado por decisão de 21/11/2026, D-432)
     j = _janela(qtbot, Projeto(obra=Obra("X"), norma="NBR 6118:2014 (só validação)"))
     m = j.tabela.modelo
     m.setData(m.index(0, 2), "sim")
     assert j.rotulos_norma["viga/pilar"].text() == "25 mm"
     j23 = _janela(qtbot, Projeto(obra=Obra("X")))
     j23.tabela.modelo.setData(j23.tabela.modelo.index(0, 2), "sim")
-    assert j23.rotulos_norma["viga/pilar"].text() == "30 mm"
-    assert "NBR 9062" in j23.rotulos_origem["viga/pilar"].text()
+    assert j23.rotulos_norma["viga/pilar"].text() == "25 mm"
+    assert "D-432" in j23.rotulos_origem["viga/pilar"].text()
     assert j.barra.botao_aplicar.isEnabled()
 
 

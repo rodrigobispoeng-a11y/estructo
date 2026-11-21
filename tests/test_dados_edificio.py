@@ -482,16 +482,22 @@ def test_corte_esquematico_estrutura_em_cinza_sem_linhas_de_encontro(qtbot):
     assert imagem.pixelColor(vao, int(andar.retangulo.center().y())).name() == QColor(CORES.fundo_vista).name()
 
 
-def test_controle_rigoroso_desabilitado_no_perfil_2023(qtbot):
-    # NBR 6118:2023 7.4.7.4: Δc = 5 mm só para estruturas da NBR 9062 (DUVIDAS D-02)
+def test_controle_rigoroso_liberado_e_notas_da_tabela_6_1_na_janela(qtbot):
+    """D-432 (21/11/2026): a caixa do Δc fica liberada no perfil 2023; notas a e b da tabela 6.1 mudam a CAA de
+    projeto (II com nota a → I: viga/pilar 25 mm, C20 mínimo) e a nota b só vale para II e III."""
     from estructo_ui.janelas.edificio import JanelaEdificio
     projeto = Projeto(obra=Obra("X"))
     adicionar_edificio(projeto, Edificio("Torre"))
     j = JanelaEdificio(projeto.edificios[0], projeto=projeto)
     qtbot.addWidget(j)
-    assert not j.controle.isEnabled() and "NBR 9062" in j.controle.toolTip()
-    j.norma.setCurrentText("NBR 6118:2014 (só validação)")
-    assert j.controle.isEnabled() and j.controle.toolTip() == ""
+    assert j.controle.isEnabled() and j.motivo_controle.isHidden()
+    j.caa.setCurrentIndex(j.caa.findData("II"))
+    j.nota_a.setChecked(True)
+    assert j.caa_projeto.text().startswith("I ") and j.rotulos_norma["viga/pilar"].text() == "25 mm"
+    e = j.edificio()
+    assert (e.caa, e.caa_nota_a, e.caa_projeto) == ("II", True, "I")
+    j.caa.setCurrentIndex(j.caa.findData("IV"))
+    assert not j.nota_b.isEnabled()
 
 
 def test_usos_especiais_tip01():
@@ -535,14 +541,3 @@ def test_subsolo_abaixo_do_terreno_e_sobressolo():
     so_tipo = Edificio("T", "Residencial", pavimentos=[
         Pavimento("Tipo", -3.0, 3.0, "Tipo"), Pavimento("Subsolo", 0.0, 3.0, "Subsolo")])
     assert "abaixo do terreno" in problemas_ordem_pavimentos(so_tipo)[0][1]
-
-
-def test_motivo_do_controle_rigoroso_desabilitado_fica_visivel(qtbot):
-    """21/11/2026: no perfil 2023 a caixa fica cinza (7.4.7.4, D-02) e o motivo aparece embaixo, não só na dica."""
-    j = JanelaEdificio(_torre(), projeto=_projeto())
-    qtbot.addWidget(j)
-    j.show()
-    j.norma.setCurrentText("NBR 6118:2023 + Emenda 2026")
-    assert not j.controle.isEnabled() and not j.motivo_controle.isHidden()
-    j.norma.setCurrentText("NBR 6118:2014 (só validação)")
-    assert j.controle.isEnabled() and j.motivo_controle.isHidden()

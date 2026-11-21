@@ -763,9 +763,12 @@ def documento(d: av.AlavancaDados, d2: sp.SapataDados | None = None, escala: int
         f.texto(N_NOTAS, linha, (xt, yn - i * 1.6 * t), alinhar="esquerda")
 
     y1 = f.caixa()[3]
-    f.texto(N_TITULO, f"{d.p1.id}/{d.p2.id} (ESCALA 1:{escala})", (planta[0], y1 + 1.5 * t),
-            alinhar="esquerda")
-    f.texto(N_TITULO, f"VIGA ALAVANCA {d.nome.upper()} + SAPATA DE DIVISA", (planta[0], y1 + 3.3 * t),
+    # pedido do Eng. Rodrigo (21/11/2026): título afastado da cota de cima, «(ESCALA 1:25)» numa linha própria e sem
+    # negrito (TEXTARM, como o da sapata); os pilares seguem no título
+    y1 += 1.2 * t
+    f.texto(N_CORTE, f"(ESCALA 1:{escala})", (planta[0], y1 + 1.5 * t), alinhar="esquerda")
+    f.texto(N_TITULO, f"{d.p1.id}/{d.p2.id}", (planta[0], y1 + 3.3 * t), alinhar="esquerda")
+    f.texto(N_TITULO, f"VIGA ALAVANCA {d.nome.upper()} + SAPATA DE DIVISA", (planta[0], y1 + 5.1 * t),
             altura_mm=TITULO_MM, alinhar="esquerda")
     doc.aplicacao = {"tipo": "alavanca", "dados": av.para_dict(d), "sapata2": sp.para_dict(d2) if d2 else None,
                      "magro": magro, "escala": escala_pedida, "formato": sd.FORMATO, "objetos": [o.id for o in doc.objetos]}

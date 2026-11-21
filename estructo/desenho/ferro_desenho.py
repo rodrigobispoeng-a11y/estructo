@@ -59,6 +59,9 @@ class Ferro:
     # símbolo das pontas da faixa no formato do escritório: "" = tique inclinado (padrão); "seta" = seta aberta
     # (pedido do Eng. Rodrigo, 21/11/2026, detalhe de blocos: «seta aberta ao invés de tick»)
     ponta_faixa: str = ""
+    # planta de lajes (21/11/2026): recuo extra (mm de papel) da largura da faixa «(680)» escrita junto da ponta
+    # direita, para ela sair de cima da faixa de outra barra que cruza ali
+    recuo_texto_faixa_mm: float = 0.0
     # dobras desenhadas (modelo de pilares do escritório, 15/11/2026): [[índice do vértice, raio m]]; com a lista, só
     # esses vértices ganham arco (no raio dado) e os outros cantos ficam vivos, como no croqui do estribo do modelo
     # (arco só nas dobras do gancho). None = todos os vértices no raio do pino (`barra.raio_eixo`)
@@ -405,7 +408,7 @@ FORMATO_TQS = "tqs"
 # faixa, chamada completa "19 N1 ø 6.3 C/20 C=220" ao lado da barra, a largura da faixa entre parênteses) com a SETA
 # ABERTA nas pontas da faixa, como blocos, sapatas e muros (escolha do Eng. Rodrigo, 21/11/2026)
 FORMATO_LAJE = "laje"
-SETA_LAJE_MM = 1.5               # comprimento dos traços da seta aberta da faixa de laje, mm de papel
+RECUO_TEXTO_FAIXA_LAJE_MM = 3.5  # a largura da faixa fica fora do título da viga escrito junto da face
 FAIXA_TQS_ALEM_MM, FAIXA_TQS_RAIOS_MM = 1.8, (0.25, 0.12)
 
 
@@ -493,6 +496,11 @@ def contorno_externo(f: Ferro) -> list:
     return saida
 
 
+def recuo_texto_faixa_laje_mm(f: Ferro) -> float:
+    """Da ponta direita (no sentido de leitura) da faixa de laje até o fim do texto «(L)», mm de papel."""
+    return SETA_FAIXA_MM + AFASTAMENTO_TEXTO_MM + RECUO_TEXTO_FAIXA_LAJE_MM + float(f.recuo_texto_faixa_mm or 0.0)
+
+
 def _textos_laje(f: Ferro, mm: float) -> list:
     """Planta de lajes (L_3_14/L_3_15 do TQS; pedido do Eng. Rodrigo, 21/11/2026: «sobre a laje, o texto fica alinhado
     com o ferro»): chamada paralela ao trecho reto e centrada nele, do lado oposto às dobras, em uma linha quando cabe
@@ -575,17 +583,21 @@ def representacao(f: Ferro, escala: float, formato: str = "") -> Representacao:
     if formato == FORMATO_LAJE and fx is not None and f.faixa_desenhada:
         faixa.append(Primitiva("Linha", [fx.inicio, fx.fim]))
         u = _unit(fx.inicio, fx.fim) if fx.comprimento > 1e-9 else (1.0, 0.0)
-        for p, sg in ((fx.fim, 1.0), (fx.inicio, -1.0)):       # seta aberta (±155°) apontando para fora
-            ux, uy = u[0] * sg, u[1] * sg
-            for a in (math.radians(155.0), math.radians(-155.0)):
-                vx, vy = ux * math.cos(a) - uy * math.sin(a), ux * math.sin(a) + uy * math.cos(a)
-                faixa.append(Primitiva("Linha", [p, (p[0] + SETA_LAJE_MM * mm * vx, p[1] + SETA_LAJE_MM * mm * vy)]))
+        for p, sg in ((fx.fim, 1.0), (fx.inicio, -1.0)):       # a seta aberta alongada de blocos/sapatas/muros
+            faixa += [Primitiva("Linha", list(r)) for r in seta_aberta(p, (u[0] * sg, u[1] * sg), mm)]
         ang = _angulo_legivel(u)
         nrm = (-math.sin(ang), math.cos(ang))
-        # a largura a 0,55 da faixa, fora do cruzamento com a barra representativa e com a outra faixa
-        meio = (fx.inicio[0] + 0.55 * (fx.fim[0] - fx.inicio[0]) + nrm[0] * AFASTAMENTO_TEXTO_MM * mm,
-                fx.inicio[1] + 0.55 * (fx.fim[1] - fx.inicio[1]) + nrm[1] * AFASTAMENTO_TEXTO_MM * mm)
-        textos.append(_texto(f"({round(fx.comprimento * 100):d})", meio, ang, _altura("texto.faixa")))
+        # a largura junto da ponta direita da faixa no sentido de leitura, acima da linha (pedido de 21/11/2026)
+        from estructo.desenho.fonte_romans import largura_do_texto
+        texto = f"({round(fx.comprimento * 100):d})"
+        alt = _altura("texto.faixa")
+        lx = (math.cos(ang), math.sin(ang))
+        ponta = max((fx.inicio, fx.fim), key=lambda p: p[0] * lx[0] + p[1] * lx[1])
+        # recuo além da seta: a faixa do título da viga ao lado da face (2 mm de texto + folga)
+        recuo = (recuo_texto_faixa_laje_mm(f) + largura_do_texto(texto, alt) / 2) * mm
+        meio = (ponta[0] - lx[0] * recuo + nrm[0] * AFASTAMENTO_TEXTO_MM * mm,
+                ponta[1] - lx[1] * recuo + nrm[1] * AFASTAMENTO_TEXTO_MM * mm)
+        textos.append(_texto(texto, meio, ang, alt))
     elif fx is not None and f.faixa_desenhada:
         faixa.append(Primitiva("Linha", [fx.inicio, fx.fim]))
         u = _unit(fx.inicio, fx.fim) if fx.comprimento > 1e-9 else (1.0, 0.0)

@@ -142,8 +142,8 @@ def armar(dim: dm.DimensionamentoLaje, dobra_extremo: bool = True, negativo_subm
                 b = a + reta / 100
             else:
                 a = b - reta / 100
-            # barras em y a 2/3 do lado e em x a 1/3: as chamadas das bordas vizinhas não se encontram no canto
-            frac = 2 / 3 if d == "y" else 1 / 3
+            # no meio do lado: a chamada fica longe das faixas das bordas vizinhas, que cruzam perto dos cantos
+            frac = 0.5
             faixa = _faixa_reta(painel, d, cam.espacamento, o0 + frac * (o1 - o0), a, b, lado)
             trechos = [dobra, reta, dobra]
         soltas.append(PosicaoLaje(0, cam.papel, cam.face, d, cam.bitola, cam.espacamento, trechos, [faixa]))

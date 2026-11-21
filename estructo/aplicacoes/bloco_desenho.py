@@ -164,26 +164,15 @@ class _Desenho:
             f.prim(N_CORTE, "Linha", [(xc, ya), (xc + 0.8 * t, ya)])
             f.texto(N_CORTE, "B", (xc - 0.9 * t, (ya + yb) / 2), altura_mm=TITULO_MM, angulo=math.pi / 2)
 
-    def _corte_em(self, eixo: str) -> float:
-        """Coordenada do corte: a linha de estacas mais perto do pilar (o corte mostra as estacas, como o modelo)."""
-        p = self.b.pilares[0]
-        ref = p.y if eixo == "x" else p.x
-        linhas = sorted({round(e.y if eixo == "x" else e.x, 6) for e in self.b.estacas}, key=lambda v: (abs(v - ref), v if eixo == "x" else -v))
-        return linhas[0]                       # empate como no modelo: o A na linha de baixo, o B na coluna da direita
-
-    # ------------------------------------------------------------------ cortes
-    def corte(self, eixo: str) -> list:
-        """Corte em coordenadas locais (u ao longo do corte, z para cima, base do bloco em z = 0)."""
+    def _forma_e_pilar(self, eixo: str, v: float, u0: float, u1: float) -> tuple:
+        """Forma do bloco no corte pelo plano v e o pilar (cortado em toco, ou em vista além do plano); devolve
+        (trechos do pilar cortado, cota do topo do toco)."""
         f, t, b = self.f, self.t, self.b
-        n0 = len(f.objetos)
-        x0, y0, x1, y1 = _caixa_bloco(b)
-        u0, u1 = (x0, x1) if eixo == "x" else (y0, y1)
-        h, c, emb = b.altura, b.cobrimento, b.embutimento
+        h = b.altura
         # pilar: toco com a linha de interrupção
         pil = b.pilares[0].contorno()
         k = 0 if eixo == "x" else 1
         a, bb = min(q[k] for q in pil), max(q[k] for q in pil)
-        v = self._corte_em(eixo)
         # regra de desenho técnico (NBR 10067; Eng. Rodrigo, 20/11/2026 nas sapatas e 21/11/2026 nos blocos): o corte
         # que passa pelo pilar não tem linha entre o topo do bloco e o pilar (peça monolítica); com o pilar fora do
         # plano do corte (em vista, atrás dele), a aresta do topo do bloco fica inteira
@@ -230,6 +219,17 @@ class _Desenho:
             f.cota((ca, topo), (cb, topo), (0.0, 1.0), 1.0 * t, cb - ca)
         if cotado:
             f.prim(N_EIXO_PILAR, "Linha", [((a + bb) / 2, h), ((a + bb) / 2, h + EIXO_PILAR_MM * f.mm)])   # eixo do pilar
+        return trechos, topo
+
+    def _estacas_no_corte(self, eixo: str, v: float, u0: float, u1: float, vista: bool = False) -> None:
+        """Estacas da linha do corte (cabeça embutida e interrupção), o lastro e a cota entre elas. `vista`: sem
+        estaca no plano, as de além dele aparecem em vista (B-B do bloco de 2 estacas, como o BE25 da prancha 007)."""
+        f, t, b = self.f, self.t, self.b
+        emb = b.embutimento
+        if vista and not any(abs((e.y if eixo == "x" else e.x) - v) <= 1e-6 for e in b.estacas):
+            alem = [e for e in b.estacas if ((e.y - v) if eixo == "x" else (v - e.x)) > 1e-6]
+            if alem:
+                v = alem[0].y if eixo == "x" else alem[0].x
         # estacas da linha do corte: cabeça embutida e interrupção
         us = []
         for e in b.estacas:
@@ -252,6 +252,25 @@ class _Desenho:
             lastro(f, la, lb)
         for ua, ub in zip(us, us[1:]):
             f.cota((ua, -1.2 * t), (ub, -1.2 * t), (0.0, -1.0), 1.4 * t, ub - ua)
+
+    def _corte_em(self, eixo: str) -> float:
+        """Coordenada do corte: a linha de estacas mais perto do pilar (o corte mostra as estacas, como o modelo)."""
+        p = self.b.pilares[0]
+        ref = p.y if eixo == "x" else p.x
+        linhas = sorted({round(e.y if eixo == "x" else e.x, 6) for e in self.b.estacas}, key=lambda v: (abs(v - ref), v if eixo == "x" else -v))
+        return linhas[0]                       # empate como no modelo: o A na linha de baixo, o B na coluna da direita
+
+    # ------------------------------------------------------------------ cortes
+    def corte(self, eixo: str) -> list:
+        """Corte em coordenadas locais (u ao longo do corte, z para cima, base do bloco em z = 0)."""
+        f, t, b = self.f, self.t, self.b
+        n0 = len(f.objetos)
+        x0, y0, x1, y1 = _caixa_bloco(b)
+        u0, u1 = (x0, x1) if eixo == "x" else (y0, y1)
+        h, c, emb = b.altura, b.cobrimento, b.embutimento
+        v = self._corte_em(eixo)
+        trechos, topo = self._forma_e_pilar(eixo, v, u0, u1)
+        self._estacas_no_corte(eixo, v, u0, u1)
         # malhas: as paralelas ao corte em vista (U), as outras cortadas
         para = "x" if eixo == "x" else "y"
         outra = "y" if eixo == "x" else "x"

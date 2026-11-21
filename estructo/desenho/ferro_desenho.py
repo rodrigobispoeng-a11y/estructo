@@ -54,6 +54,8 @@ class Ferro:
     # horizontal, em duas linhas «q N ø» e «C/s C=» (croqui do estribo do pilar como na prancha P40 do escritório,
     # pedido de 15/11/2026). Anda com o ferro nas transformações
     chamada: list | None = None
+    # D-429 (bloco de 2 estacas, prancha 007): a chamada da posição `chamada` numa linha só, «4 N3 ø 6.3 C/20 C=177»
+    chamada_uma_linha: bool = False
     # dobras desenhadas (modelo de pilares do escritório, 15/11/2026): [[índice do vértice, raio m]]; com a lista, só
     # esses vértices ganham arco (no raio dado) e os outros cantos ficam vivos, como no croqui do estribo do modelo
     # (arco só nas dobras do gancho). None = todos os vértices no raio do pino (`barra.raio_eixo`)
@@ -533,7 +535,7 @@ def representacao(f: Ferro, escala: float, formato: str = "") -> Representacao:
         altura = _altura("texto.corrente")
         cham = texto_chamada(f, formato=formato)
         k = cham.find(" C/") if " C/" in cham else cham.find(" C=")
-        linhas = [cham[:k], cham[k + 1:]] if k > 0 else [cham]
+        linhas = [cham[:k], cham[k + 1:]] if k > 0 and not f.chamada_uma_linha else [cham]
         x, y = f.chamada
         for i, t in enumerate(linhas):
             textos.append(_texto(t, (x, y - (i + 1) * altura * mm - i * 0.6 * altura * mm), 0.0, altura))

@@ -28,6 +28,7 @@ from estructo.fundacoes.blocos import armacao as ar
 from estructo.fundacoes.blocos.contrato import Bloco, bloco_para_dict
 
 SOBREPOSICAO_MM = 0.7        # o ∩ da gaiola no croqui, mais largo que o U de cada lado (N3 do B10)
+AFASTA_BB_T = bd.AFASTA_BB_T + 8.0   # o B-B mais à direita que no de 2 estacas (Eng. Rodrigo, 21/11/2026)
 FAIXA_PLANTA_T = 1.2         # faixa da gaiola a 1,2·t da forma (como as faixas do bloco comum)
 
 
@@ -77,16 +78,31 @@ class GeometriaB10:
         livre = lado - 2 * (self.cp + self.fp)
         return (min(peca.trechos[1] / 100.0, livre) - peca.bitola / 1000.0) / 2.0
 
-    def posicoes_tirante(self, peca: ar.Peca) -> list:
-        """Coordenadas transversais (m) das barras do tirante: n barras por igual na largura 1,2·φ da estaca,
-        centradas na linha (NBR 6118:2023 22.7.4.1.1)."""
+    def _faixa_eixos(self, peca: ar.Peca) -> tuple:
+        """(a, b): eixos extremos (m) da faixa do tirante, na largura 1,2·φ da estaca centrada na linha (NBR 6118:2023
+        22.7.4.1.1)."""
         em_x = peca.familia == "faixa x"
         sob = [e.largura((0.0, 1.0) if em_x else (1.0, 0.0)) for e in self.b.estacas
                if abs((e.y if em_x else e.x) - peca.posicao) < 1e-6]
         larg = ar.FAIXA_SOBRE_DIAMETRO * min(sob, default=0.0) - peca.bitola / 1000.0
+        a, b = peca.posicao - larg / 2.0, peca.posicao + larg / 2.0
+        if not em_x:
+            # o tirante y assenta na camada x: a faixa da estaca de canto não entra na dobra dos U dela (`_borda`)
+            x0, _y0, x1, _y1 = self.caixa
+            borda = self._borda("y") - self.fgy / 2.0 + peca.bitola / 2000.0
+            a, b = max(a, x0 + borda), min(b, x1 - borda)
+        return a, b
+
+    def posicoes_tirante(self, peca: ar.Peca) -> list:
+        """Coordenadas transversais (m) das barras do tirante. Na camada de baixo, as barras da gaiola que caem na faixa
+        entram nela: tirante e gaiola por igual na largura, as da gaiola intercaladas (`_arranjo`); na 2ª camada
+        (Q.9f5), n barras por igual na largura."""
+        if peca.camada != 2:
+            d = peca.familia.split()[1]
+            return self._arranjo(d)[1][id(peca)]
+        a, b = self._faixa_eixos(peca)
         n = peca.quantidade
-        a = peca.posicao - larg / 2.0
-        return [a + larg * i / (n - 1) if n > 1 else peca.posicao for i in range(n)]
+        return [a + (b - a) * i / (n - 1) if n > 1 else peca.posicao for i in range(n)]
 
     def _dobra(self, phi_m: float) -> float:
         """ø + D/2 (m) da barra de ø_m (D: pino da NBR 6118:2023 Tabela 9.1), como a regra das camadas do bloco comum
@@ -108,7 +124,15 @@ class GeometriaB10:
                     + [de_fora + self._dobra(p.bitola / 1000.0) for p in self.tirantes["x"]])
         return recuo + self.fgy / 2.0
 
-    def _gaiola(self, d: str) -> tuple:
+    def _arranjo(self, d: str) -> tuple:
+        """(posições da gaiola `d`, {id da peça do tirante: posições}) na camada de baixo. A gaiola por igual entre as
+        bordas (`_borda`); as barras dela a menos de a_h + ømáx da faixa de um tirante (a_h = máx(2 cm; ømáx;
+        1,2·dmáx), NBR 6118:2023 18.3.2.2) entram na faixa: as k barras do tirante e as m da gaiola por igual na largura
+        dela, as da gaiola intercaladas, nunca nas pontas. A bitola do tirante já foi escolhida para caber assim
+        (`armacao._faixa_com_gaiola`; Eng. Rodrigo, 21/11/2026: espaçamento pequeno pede bitola maior)."""
+        cache = self.__dict__.setdefault("_cache_arranjo", {})
+        if d in cache:
+            return cache[d]
         x0, y0, x1, y1 = self.caixa
         peca = self.gx if d == "x" else self.gy
         fg = peca.bitola / 1000.0
@@ -117,35 +141,31 @@ class GeometriaB10:
         n = peca.quantidade
         a, b = lo + borda, hi - borda
         us = [a + (b - a) * i / (n - 1) if n > 1 else (a + b) / 2.0 for i in range(n)]
-        # encostadas pelas nervuras: eixos à soma dos raios envolventes (D-150), sem choque físico no 3D
-        from estructo.colisao.barra3d import diametro_envolvente
-        rg = diametro_envolvente(peca.bitola) / 2000.0
-        tir = [(ut, diametro_envolvente(p.bitola) / 2000.0, p, j) for p in self.tirantes[d]
-               for j, ut in enumerate(self.posicoes_tirante(p))]
-        a_h = max(0.02, peca.bitola / 1000.0, 1.2 * ar.DMAX_AGREGADO / 100.0)
-        saida, encostos = [], []
-        for i, u in enumerate(us):
-            for _ in range(len(tir) + 1):
-                # perto demais: menos que a folga a_h = máx(2 cm; ø; 1,2·dmáx) (NBR 6118:2023 18.3.2.2) entre as
-                # faces; encosta (feixe de 2) em vez de deixar um vão que o concreto não atravessa
-                perto = [q for q in tir if 1e-6 < abs(u - q[0]) - (rg + q[1]) + 1e-6 < a_h - 1e-6
-                         or abs(u - q[0]) < rg + q[1] - 1e-9]
-                if not perto:
-                    break
-                ut, rt = perto[0][:2]
-                u = ut + (1.0 if u >= ut else -1.0) * (rg + rt)
-            encostos += [(i, q[2], q[3]) for q in tir if abs(u - q[0]) <= rg + q[1] + 1e-6]
-            saida.append(u)
-        return saida, encostos
+        tir: dict = {}
+        for p in self.tirantes[d]:
+            if p.camada == 2:
+                continue
+            ta, tb = self._faixa_eixos(p)
+            fmax = max(fg, p.bitola / 1000.0)
+            a_h = max(0.02, fmax, 1.2 * ar.DMAX_AGREGADO / 100.0)
+            dentro = [i for i, u in enumerate(us) if ta - a_h - fmax < u < tb + a_h + fmax]
+            k, m = p.quantidade, len(dentro)
+            tot = k + m
+            slots = [ta + (tb - ta) * i / (tot - 1) if tot > 1 else p.posicao for i in range(tot)]
+            idx_g = sorted({int(round((i + 1) * (tot - 1) / (m + 1))) for i in range(m)})
+            for i, sg in zip(dentro, idx_g):
+                us[i] = slots[sg]
+            tir[id(p)] = [u for q, u in enumerate(slots) if q not in idx_g][:k]
+        cache[d] = (us, tir)
+        return cache[d]
 
     def posicoes_gaiola(self, d: str) -> list:
-        """Coordenadas transversais (m) das barras da gaiola `d`, por igual entre as bordas (`_borda`); a que cairia
-        sobre um tirante paralelo vai para o lado, encostada nele (feixe de 2, D-433 hipótese 5)."""
-        return self._gaiola(d)[0]
+        """Coordenadas transversais (m) das barras da gaiola `d` (`_arranjo`)."""
+        return self._arranjo(d)[0]
 
     def encostos(self, d: str) -> list:
-        """(índice da barra da gaiola `d`, peça do tirante, índice da barra dele) encostadas (feixe de 2)."""
-        return self._gaiola(d)[1]
+        """Barras da gaiola encostadas em tirantes: nenhuma, elas vão para os vãos da faixa (`_arranjo`)."""
+        return []
 
 
 class _Maior(bd._Desenho):
@@ -229,25 +249,40 @@ class _Maior(bd._Desenho):
         go = self.gy if eixo == "x" else self.gx
         ro = self._r(go.bitola)
         s = 1.0 if eixo == "x" else -1.0
-        # tirantes da outra direção cortados sobre as estacas, sem marca nem leque (B10); o círculo da gaiola que no
-        # papel encostaria num deles vai para o lado, tangente (o círculo é maior que a barra, `bd._r`)
-        tir = []
+        # fila de baixo da outra direção: os tirantes (sem marca nem leque, B10) e a gaiola, nas posições reais
+        # (`GeometriaB10`, que já não se sobrepõem). O círculo cresce com a bitola (`bd._r`) e, onde a fila é densa,
+        # diminui até encostar no vizinho, na proporção dos dois: no papel os círculos nunca se sobrepõem
+        fila = [(u, peca.bitola) for peca in self.tirantes[outra] if peca.camada != 2
+                for u in self.posicoes_tirante(peca)]
+        fila += [(u, go.bitola) for u in self.posicoes_gaiola(outra) if ua + fg < u < ub - fg]
+        fila.sort()
+        raios = [self._r(b_) for _u, b_ in fila]
+        livre = 0.95                                       # um fio de papel entre os círculos vizinhos
+        # grupos de círculos que se tocariam (a faixa do tirante): um fator só por grupo, para o grupo manter a
+        # proporção entre as bitolas
+        cap, k = list(raios), 0
+        while k < len(fila):
+            m = k
+            while m + 1 < len(fila) and raios[m] + raios[m + 1] > (fila[m + 1][0] - fila[m][0]) * livre:
+                m += 1
+            if m > k:
+                f_ = min((fila[q + 1][0] - fila[q][0]) * livre / (raios[q] + raios[q + 1]) for q in range(k, m))
+                for q in range(k, m + 1):
+                    cap[q] = raios[q] * f_
+            k = m + 1
+        for (u, b_), r in zip(fila, cap):
+            self.f.prim(bd.N_CIRCULO, "Círculo", [(u, zb + s * (fg / 2 + r))], raio=r)
+        # a 2ª camada do tirante (Q.9f5) logo acima da 1ª
         for peca in self.tirantes[outra]:
-            rt = self._r(peca.bitola)
-            z = zb + s * (fg / 2 + rt) + (2 * rt + 0.2 * t if peca.camada == 2 else 0.0)
-            for u in self.posicoes_tirante(peca):
-                self._ponto(u, z, peca.bitola)
-                tir.append((u, z, rt))
-        zg = zb + s * (fg / 2 + ro)
-        for u in self.posicoes_gaiola(outra):
-            if ua + fg < u < ub - fg:
-                for _ in range(len(tir) + 1):
-                    perto = [(ut, rt) for ut, z, rt in tir if abs(z - zg) < ro + rt and abs(u - ut) < ro + rt - 1e-9]
-                    if not perto:
-                        break
-                    ut, rt = perto[0]
-                    u = ut + (1.0 if u >= ut else -1.0) * (ro + rt)
-                self._ponto(u, zg, go.bitola)
+            if peca.camada != 2:
+                continue
+            us = self.posicoes_tirante(peca)
+            r = self._r(peca.bitola)
+            if len(us) > 1:
+                r = min(r, (us[1] - us[0]) * livre / 2.0)
+            r1 = max([c_ for (u_, b_), c_ in zip(fila, cap) if b_ == peca.bitola], default=r)
+            for u in us:
+                self.f.prim(bd.N_CIRCULO, "Círculo", [(u, zb + s * (fg / 2 + 2 * r1 + 0.2 * t + r))], raio=r)
         for u in self.posicoes_gaiola(outra):
             if ua + fg < u < ub - fg:
                 self._ponto(u, zt - s * (fg / 2 + ro), go.bitola)
@@ -315,7 +350,7 @@ def documento(bloco: Bloco, arm: ar.ArmacaoBloco, escala: int = bd.ESCALA) -> dd
     n_bb = len(f.objetos)
     bb = d.corte("y")
     cx = f.caixa(bb)
-    dx_bb = caixa_aa[2] + vao + bd.AFASTA_BB_T * t - cx[0]
+    dx_bb = caixa_aa[2] + vao + AFASTA_BB_T * t - cx[0]
     bd._mover_corte(bb, dx_bb, dy)
     caixa_bb = f.caixa(f.objetos[n_bb:])
     f.texto(bd.N_VISTAS, "CORTE  B - B", (caixa_bb[0], caixa_bb[3] + 2.5 * t), altura_mm=bd.TITULO_MM,

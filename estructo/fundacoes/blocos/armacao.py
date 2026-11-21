@@ -527,6 +527,34 @@ def armar_duas_estacas(bloco: Bloco, nec: Necessidades, par: Parametros = Parame
 ESTACAS_BLOCO_MAIOR_B10 = 4
 
 
+def barras_da_gaiola_na_faixa(largura: float, phi_t: float, phi_g: float, s_g: float) -> int:
+    """Quantas barras da gaiola (espaçamento s_g, cm) podem cair na faixa do tirante de largura `largura` (cm) ou a
+    menos de a_h + ø das pontas dela (essas entram na faixa, `GeometriaB10`): ⌊(largura + 2·(a_h + ø))/s⌋ + 1."""
+    phi_max = max(phi_t, phi_g) / 10.0
+    ah = max(2.0, phi_max, 1.2 * DMAX_AGREGADO)
+    return int(math.floor((largura + 2 * (ah + phi_max)) / s_g + 1e-9)) + 1
+
+
+def _faixa_com_gaiola(as_nec: float, largura: float, phi_g: float, s_g: int, par: Parametros) -> tuple:
+    """Tirante do arranjo do B10 (D-433 hipótese 6; Eng. Rodrigo, 21/11/2026: «deve ser verificado o espaçamento entre
+    os ferros; se estiver pequeno deve ser aumentada a bitola»): as barras da gaiola que caem na faixa ficam entre as
+    do tirante, na mesma camada, então a faixa tem de comportar as duas: (k + m)·ømáx + (k + m − 1)·a_h ≤ largura, com
+    k as barras do tirante na camada de baixo, m = `barras_da_gaiola_na_faixa` e a_h = máx(2 cm; ømáx; 1,2·dmáx)
+    (NBR 6118:2023, 18.3.2.2). A menor bitola, a partir da da gaiola, que cabe numa camada; senão em duas (Q.9f5).
+    Devolve (φ, n, camadas)."""
+    for camadas in (1, 2):
+        for phi in (b for b in par.bitolas if b >= phi_g - 1e-9):
+            n = max(int(math.ceil(as_nec / _area(phi) - 1e-9)), 1)
+            k = int(math.ceil(n / camadas))
+            m = barras_da_gaiola_na_faixa(largura, phi, phi_g, s_g)
+            phi_max = max(phi, phi_g) / 10.0
+            ah = max(2.0, phi_max, 1.2 * DMAX_AGREGADO)
+            if (k + m) * phi_max + (k + m - 1) * ah <= largura + 1e-9:
+                return phi, n, camadas
+    raise ForaDoDominio(f"faixa de {largura:.0f} cm não comporta {as_nec:.2f} cm² e as barras da gaiola em duas "
+                        "camadas com as bitolas dos critérios")
+
+
 def armar_maior(bloco: Bloco, nec: Necessidades, par: Parametros = Parametros()) -> ArmacaoBloco:
     """D-433 (Eng. Rodrigo, 21/11/2026: «Sim, igual ao B10»): bloco de 4 ou mais estacas armado como o B10 da prancha
     006. Peças, na ordem das marcas (N1 a N5 do B10):
@@ -580,7 +608,7 @@ def armar_maior(bloco: Bloco, nec: Necessidades, par: Parametros = Parametros())
         # faixas iguais na direção, como o B10 («2x9 N2», «3x6 N4»): todas pela linha de maior As na menor largura
         # (hipótese conservadora, D-433 item 4)
         if linhas:
-            igual = _faixa(max(f.as_cm2 for f in linhas), min(_larg(f) for f in linhas), phi_g, par)
+            igual = _faixa_com_gaiola(max(f.as_cm2 for f in linhas), min(_larg(f) for f in linhas), phi_g, s_g, par)
         for f in linhas:
             phi, n, k = igual
             sobe = 0.0 if em_x else phi_dir.get("tx", 0.0) / 10.0       # o tirante y assenta no x

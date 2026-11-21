@@ -406,7 +406,9 @@ class _Desenho:
                     f.prim(N_COTA, "Linha", [(u1 - o, zl), (u1 - o - 0.6 * t * math.cos(a), zl - 0.6 * t * math.sin(a))])
 
     def _r(self, bitola: float) -> float:
-        return max(bitola / 2000, R_CIRCULO_T * self.t)
+        # o círculo cresce com a bitola acima de ø10, como nas pranchas 006/007 (o de ø25 com o dobro do de ø12,5;
+        # Eng. Rodrigo, 21/11/2026: ø20 e ø10 não podem sair do mesmo tamanho); nunca menor que a barra
+        return max(bitola / 2000, R_CIRCULO_T * self.t * max(1.0, bitola / 10.0))
 
     def _ponto(self, u: float, z: float, bitola: float) -> None:
         """Barra cortada: círculo vazado de ~0,9 mm de diâmetro no papel com linha de 0,20 mm, como a sapata

@@ -181,8 +181,8 @@ def test_barras_de_perfil_pelo_eixo_com_o_raio_de_dobra():
 
 def test_corridos_em_faixa_sem_linhas_de_chamada():
     """Regra do Eng. Rodrigo de 16/11/2026: os corridos não puxam linha de chamada; cada face tem a faixa de
-    distribuição «n N ø Ø C/s C=CORR» (as duas camadas da base numa faixa só, por baixo: 18 + 18 = 36) com dois círculos
-    concêntricos em cada ponta (0,25 e 0,12 mm de papel, como a faixa do pilar), e o N corrido vai à parte num traço
+    distribuição «n N ø Ø C/s C=CORR» (as duas camadas da base numa faixa só, por baixo: 18 + 18 = 36) com seta aberta
+    em cada ponta (21/11/2026, no lugar dos dois círculos concêntricos), e o N corrido vai à parte num traço
     curto «N8 ø 8 C/15 C=CORR». As chamadas dos ferros de perfil levam o espaçamento (C/s)."""
     doc = md.documento(_dados())
     faixas = sorted(t for t in _textos(doc, md.N_COTA) if t.endswith("C=CORR") and t[0].isdigit())
@@ -190,8 +190,10 @@ def test_corridos_em_faixa_sem_linhas_de_chamada():
                              "6 N8 ø 8 C/15 C=CORR"])
     assert "N8 ø 8 C/15 C=CORR" in _textos(doc, md.N_COTA)
     mm = 25 / 1000.0
-    raios = sorted({round(c.raio / mm, 6) for c in _prim(doc, md.N_COTA, "Círculo")})
-    assert raios == [0.12, 0.25] and len(_prim(doc, md.N_COTA, "Círculo")) == 4 * 4      # 4 faixas, 2 pontas, 2 círculos
+    assert not _prim(doc, md.N_COTA, "Círculo")                         # sem os círculos nas pontas (21/11/2026)
+    ramos = [p for p in _prim(doc, md.N_COTA, "Linha")
+             if math.dist(*p.pontos) == pytest.approx(fdz.SETA_FAIXA_MM * mm, rel=1e-6)]
+    assert len(ramos) >= 4 * 2 * 2                                      # 4 faixas, 2 pontas, 2 ramos da seta
     assert not [c for c in _cotas(doc) if "N" in (c.texto or "")]       # a faixa não é mais uma cota com tick
     chamadas = sorted(fdz.texto_chamada(f) for f in _ferros(doc).values() if not f.so_relacao)
     assert chamadas == sorted(["80 N1 ø 16 C/12.5 C=433", "80 N2 ø 16 C/12.5 C=218", "50 N3 ø 8 C/20 C=433",

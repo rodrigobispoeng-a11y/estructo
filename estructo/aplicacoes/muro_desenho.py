@@ -512,10 +512,10 @@ def _faixa_corrida(f: sd._Folha, d: am.MuroDados, p: am.PosicaoMuro, juntas: lis
 
 
 def _linha_de_faixa(f: sd._Folha, p1, p2, lado, afast: float, texto: str) -> None:
-    """A faixa de distribuição como a do pilar (modelo DET-PILARES, `ferro_desenho.FORMATO_TQS`; pedido de 16/11/2026):
-    a linha passando 1,8 mm das pontas, as linhas de chamada das pontas e dois círculos concêntricos (0,25 e 0,12 mm)
-    em cada ponta, no lugar do tick da cota; o texto em cima da linha, legível."""
-    from estructo.desenho.ferro_desenho import FAIXA_TQS_ALEM_MM, FAIXA_TQS_RAIOS_MM
+    """A faixa de distribuição (pedido de 16/11/2026): a linha entre as pontas, as linhas de chamada das pontas e a seta
+    aberta em cada ponta (`ferro_desenho.seta_aberta`, pedido do Eng. Rodrigo de 21/11/2026, no lugar dos dois círculos
+    concêntricos do modelo DET-PILARES); o texto em cima da linha, legível."""
+    from estructo.desenho.ferro_desenho import FAIXA_TQS_ALEM_MM, seta_aberta
     t, mm = f.t, f.mm
     if (p2[0] - p1[0], p2[1] - p1[1]) < (0.0, 0.0) or (abs(p2[0] - p1[0]) < 1e-9 and p2[1] < p1[1]):
         p1, p2 = p2, p1
@@ -524,13 +524,13 @@ def _linha_de_faixa(f: sd._Folha, p1, p2, lado, afast: float, texto: str) -> Non
     d = math.dist(q1, q2)
     u = ((q2[0] - q1[0]) / d, (q2[1] - q1[1]) / d)
     a = FAIXA_TQS_ALEM_MM * mm
-    f.prim(N_COTA, "Linha", [(q1[0] - u[0] * a, q1[1] - u[1] * a), (q2[0] + u[0] * a, q2[1] + u[1] * a)])
+    f.prim(N_COTA, "Linha", [q1, q2])
     folga = 1.0 * mm
-    for p, q in ((p1, q1), (p2, q2)):
+    for p, q, sg in ((p1, q1, -1.0), (p2, q2, 1.0)):
         f.prim(N_COTA, "Linha", [(p[0] + lado[0] * folga, p[1] + lado[1] * folga),
                                  (q[0] + lado[0] * a, q[1] + lado[1] * a)])
-        for r in FAIXA_TQS_RAIOS_MM:
-            f.prim(N_COTA, "Círculo", [q], raio=r * mm)
+        for r in seta_aberta(q, (u[0] * sg, u[1] * sg), mm):
+            f.prim(N_COTA, "Linha", list(r))
     ang = math.atan2(u[1], u[0])
     n = (-u[1], u[0])                                  # «em cima» da linha, no sentido de leitura
     meio = ((q1[0] + q2[0]) / 2 + n[0] * 0.9 * t, (q1[1] + q2[1]) / 2 + n[1] * 0.9 * t)

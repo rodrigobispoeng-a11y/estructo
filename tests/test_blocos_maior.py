@@ -11,13 +11,15 @@ Oráculo à mão: bloco de 6 estacas na geometria do B10 (390 × 240 cm, estacas
   que caem na faixa (Eng. Rodrigo, 21/11/2026: espaçamento pequeno pede bitola maior), m = ⌊(72 + 2·(a_h + ømáx))/25⌋ +
   1: ø20 → ⌈45/3,14⌉ = 15 barras, a_h = 2,28, m = ⌊(72 + 2·4,28)/25⌋ + 1 = 4, 19·2,0 + 18·2,28 = 79,0 > 72 (sem as da
   gaiola caberia: 15·2,0 + 14·2,28 = 61,9); ø25 → ⌈45/4,91⌉ = 10 barras, a_h = 2,5, m = ⌊82/25⌋ + 1 = 4, 14·2,5 +
-  13·2,5 = 67,5 ≤ 72; reto ⌈390 − 6 − 1,26⌉ = 383 (para cima, como o N2 do B10: 382 de 381,5); pernas
-  180 − 5 − 3 − 2,5 − 2,5 = 167; «2x10»;
+  13·2,5 = 67,5 ≤ 72; reto ⌈390 − 6 − 1,26⌉ = 383 (para cima, como o N2 do B10: 382 de 381,5); por cima da malha
+  (gaiolas ø10 x e y no fundo, Eng. Rodrigo 21/11/2026: «os tirantes ficam acima da malha»): pernas
+  180 − 5 − 3 − 1,0 − 1,0 − 2,5 − 2,5 = 165; «2x10»;
 - gaiola x (N3): largura 240 − 6 − 1,26 = 232,74; As = máx(5; 1,5 × 2,3274 = 3,49) = 5; ø10 C/25: ⌊232,74/25⌋ + 1 = 10,
   7,85 ≥ 5; reto ⌊382,74⌋ = 382 (para baixo, como o N3 do B10: 381 de 381,5); pernas ⌈(172 + 40·1,0)/2⌉ = 106;
 - tirante y (N4): 15 cm² nas três linhas; ø10 → 20 barras, m = ⌊(72 + 2·3,28)/25⌋ + 1 = 4, 24·1,0 + 23·2,28 = 76,4 >
   72; ø12,5 → ⌈15/1,227⌉ = 13 barras, m = ⌊(72 + 2·3,53)/25⌋ + 1 = 4, 17·1,25 + 16·2,28 = 57,7 ≤ 72; reto
-  ⌈240 − 6 − 1,26⌉ = 233; pernas 180 − 5 − 3 − 2,5 − 1,25 − 2,5 (sobre o tirante x ø25) = 165,75 → 166; «3x13»;
+  ⌈240 − 6 − 1,26⌉ = 233; pernas 180 − 5 − 3 − 2,0 (malha) − 2,5 (sobre o tirante x ø25) − 2,5 − 1,25 = 163,75 →
+  164; «3x13»;
 - gaiola y (N5): largura 390 − 7,26 = 382,74; As = máx(5; 1,5 × 3,8274 = 5,74) = 5,74; ø10 C/25: ⌊382,74/25⌋ + 1 = 16,
   12,57 ≥ 5,74; reto ⌊232,74⌋ = 232; pernas ⌈(172 − 2·1,0 + 40)/2⌉ = 105.
 """
@@ -45,12 +47,12 @@ def test_armacao_no_arranjo_do_b10():
     pecas = [(p.familia, p.marca, p.bitola, p.quantidade, p.espacamento_cm, p.trechos) for p in arm.pecas]
     assert pecas == [
         ("pele", 1, 6.3, 9, 20, (130, 384, 130)),
-        ("faixa x", 2, 25.0, 10, None, (167, 383, 167)),
-        ("faixa x", 2, 25.0, 10, None, (167, 383, 167)),
+        ("faixa x", 2, 25.0, 10, None, (165, 383, 165)),
+        ("faixa x", 2, 25.0, 10, None, (165, 383, 165)),
         ("gaiola x", 3, 10.0, 10, 25, (106, 382, 106)),
-        ("faixa y", 4, 12.5, 13, None, (166, 233, 166)),
-        ("faixa y", 4, 12.5, 13, None, (166, 233, 166)),
-        ("faixa y", 4, 12.5, 13, None, (166, 233, 166)),
+        ("faixa y", 4, 12.5, 13, None, (164, 233, 164)),
+        ("faixa y", 4, 12.5, 13, None, (164, 233, 164)),
+        ("faixa y", 4, 12.5, 13, None, (164, 233, 164)),
         ("gaiola y", 5, 10.0, 16, 25, (105, 232, 105)),
     ]
 
@@ -82,7 +84,7 @@ def test_desenho_do_b10():
     assert {"B10", "(ESCALA 1:25)", "PLANTA", "CORTE  A - A", "CORTE  B - B"} <= textos
     cotas = [o.anotacao.texto for o in doc.objetos if o.anotacao is not None and o.anotacao.tipo == "Cota alinhada"]
     assert {"90", "60"} <= set(cotas)      # B-B: vão livre entre as faces das estacas e o diâmetro, como o B10
-    assert {"384", "130", "383", "167", "382", "106", "233", "166", "232", "105"} <= textos    # medidas dos croquis
+    assert {"384", "130", "383", "165", "382", "106", "233", "164", "232", "105"} <= textos    # medidas dos croquis
     ferros_ = [o.ferro for o in doc.objetos if o.ferro is not None]
     assert any(f.marca == 2 and f.grupos == 2 and f.quantidade == 20 for f in ferros_)
     assert any(f.marca == 4 and f.grupos == 3 and f.quantidade == 39 for f in ferros_)
@@ -90,3 +92,37 @@ def test_desenho_do_b10():
     assert any(c.startswith("2x10") and "N2" in c for c in chamadas)
     assert any(c.startswith("3x13") and "N4" in c for c in chamadas)
     assert isinstance(doc, dd.DocumentoDesenho)
+
+
+def test_bloco_quadrado_com_a_maior_armadura_nas_duas_direcoes():
+    """Manual de boas práticas (Nakajima, Martins e Martins, 2025, cap. 4): bloco quadrado em planta leva a mesma
+    armadura nas duas direções, a maior. Bloco 4 estacas ø60 a 150 nos dois sentidos, 240 × 240, h = 120: com tirante
+    em x de 20 cm² e em y de 10 cm², e distribuição 5 e 3 cm², as duas direções saem com a bitola e a quantidade da
+    x (as gaiolas, com a largura igual, também iguais)."""
+    est = tuple(Estaca(f"E{i}", x, y, 0.60) for i, (x, y) in enumerate(
+        [(x, y) for y in (-0.75, 0.75) for x in (-0.75, 0.75)], 1))
+    cont = ((-1.20, -1.20), (1.20, -1.20), (1.20, 1.20), (-1.20, 1.20))
+    b = Bloco("BQ", cont, 1.20, est, (PilarNoBloco("P1", 0.0, 0.0, retangulo(0.40, 0.40)),),
+              embutimento=0.05, cobrimento=0.03)
+    nec = ar.Necessidades(as_dist_x=5.0, as_dist_y=3.0, as_face=1.0,
+                          faixas=(ar.Faixa("x", -0.75, 20.0), ar.Faixa("x", 0.75, 20.0), ar.Faixa("y", -0.75, 10.0),
+                                  ar.Faixa("y", 0.75, 10.0)))
+    arm = ar.armar_bloco(b, nec)
+    por = {}
+    for p in arm.pecas:
+        por.setdefault(p.familia, p)
+    assert (por["faixa x"].bitola, por["faixa x"].quantidade) == (por["faixa y"].bitola, por["faixa y"].quantidade)
+    assert (por["gaiola x"].bitola, por["gaiola x"].quantidade) == (por["gaiola y"].bitola, por["gaiola y"].quantidade)
+
+
+def test_avisos_de_corte_e_dobra():
+    """Limites de corte, dobra e transporte (Manual de boas práticas, cap. 2): 12 m de barra, peça dobrada que caiba
+    em 2,5 m numa direção, estribo até 2 m. Casos à mão: U 300 + 1000 + 300 = 1600 cm > 1200 e min(1000, 300) = 300 >
+    250 (dois avisos); U 100 + 900 + 100 = 1100, dentro dos dois limites (nenhum); estribo de 220 × 50 (um aviso)."""
+    longo = ar.Peca("faixa x", 25.0, 2, None, (300, 1000, 300), marca=2)
+    certo = ar.Peca("faixa y", 16.0, 2, None, (100, 900, 100), marca=4)
+    estribo = ar.Peca("estribo", 8.0, 4, 15, (220, 50, 10), marca=7)
+    avisos = ar.avisos_corte_dobra((longo, certo, estribo))
+    assert len([a for a in avisos if a.startswith("N2")]) == 2
+    assert not any(a.startswith("N4") for a in avisos)
+    assert [a for a in avisos if a.startswith("N7")] and len(avisos) == 3

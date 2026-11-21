@@ -37,10 +37,10 @@ class GeometriaB10:
     (`colisao.colocacao.barras_bloco`). Coordenadas da planta do bloco, z = 0 no fundo.
     - gaiola x por fora (eixo das pernas a c + ø_pele + ø/2 das faces x), o ∩ de cima com as pernas por fora e o U de
       baixo um ø para dentro; a gaiola y por dentro da x (as barras dela começam depois da perna do U da x);
-    - camadas de baixo: as barras em x (gaiola e tirantes) sobre a cabeça das estacas; as em y assentadas na mais grossa
-      delas; em cima, a gaiola x por fora e a y logo abaixo dela;
-    - barra da gaiola que cairia sobre um tirante paralelo da mesma camada vai para o lado, tangente a ele (no desenho
-      os círculos nunca se sobrepõem, regra das sapatas; no 3D as barras não se cruzam)."""
+    - no fundo a malha (o U da gaiola x sobre a cabeça das estacas e o da y sobre ele); os tirantes por cima da malha,
+      o y sobre o x (Eng. Rodrigo, 21/11/2026); em cima, a gaiola x por fora e a y logo abaixo dela;
+    - em planta, as barras da gaiola que caem na faixa de um tirante ficam nos vãos dele (`_arranjo`), para as pernas
+      de um e de outro, junto das faces, não se cruzarem."""
 
     def __init__(self, bloco: Bloco, pecas):
         self.b = bloco
@@ -57,14 +57,23 @@ class GeometriaB10:
         self.o_gx = cp + self.fp + self.fgx / 2.0                 # das faces x0/x1 ao eixo das pernas do ∩ da gaiola x
         self.o_gy = cp + self.fp + self.fgy / 2.0                  # das faces y0/y1 ao eixo das pernas do ∩ da gaiola y
         emb, h = bloco.embutimento, bloco.altura
-        self.camada_x = max([self.fgx] + [p.bitola / 1000.0 for p in self.tirantes["x"]])
+        # malha no fundo (gaiola x e, sobre ela, a y); os tirantes por cima da malha, o y sobre o x (Eng. Rodrigo,
+        # 21/11/2026: «os tirantes ficam acima da malha»)
+        self.malha = self.fgx + self.fgy
+        self.camada_x = max([0.0] + [self._topo_tirante(p) for p in self.tirantes["x"]])
         self.z_bx, self.z_tx = emb + self.fgx / 2.0, h - c - self.fgx / 2.0               # gaiola x: fundo e topo
-        self.z_by, self.z_ty = emb + self.camada_x + self.fgy / 2.0, h - c - self.fgx - self.fgy / 2.0
+        self.z_by, self.z_ty = emb + self.fgx + self.fgy / 2.0, h - c - self.fgx - self.fgy / 2.0
+
+    @staticmethod
+    def _topo_tirante(peca: ar.Peca) -> float:
+        """Do fundo do tirante ao topo da camada dele (m): ø, ou ø + av + ø na 2ª camada (Q.9f5)."""
+        f_ = peca.bitola / 1000.0
+        return f_ if peca.camada != 2 else 2 * f_ + max(0.02, f_, 0.5 * ar.DMAX_AGREGADO / 100.0)
 
     def z_tirante(self, peca: ar.Peca) -> float:
         """Eixo (m) do tirante: na camada da direção dele; o da 2ª camada (Q.9f5) a ø + av acima."""
         f_ = peca.bitola / 1000.0
-        base = self.b.embutimento + (0.0 if peca.familia == "faixa x" else self.camada_x)
+        base = self.b.embutimento + self.malha + (0.0 if peca.familia == "faixa x" else self.camada_x)
         z = base + f_ / 2.0
         if peca.camada == 2:
             z += f_ + max(0.02, f_, 0.5 * ar.DMAX_AGREGADO / 100.0)
@@ -226,68 +235,94 @@ class _Maior(bd._Desenho):
         fg = g.bitola / 1000.0
         o = self.o_gx if eixo == "x" else self.o_gy
         zb, zt = (self.z_bx, self.z_tx) if eixo == "x" else (self.z_by, self.z_ty)
+        if eixo == "y":     # no papel, a gaiola x cortada (círculo maior que a barra) cabe sobre a cabeça das estacas
+            zb = max(zb, b.embutimento + 2 * self._r(self.gx.bitola) + fg / 2)
         perna = g.trechos[0] / 100.0
         # gaiola em vista: o ∩ de cima (pernas por fora) e o U de baixo (pernas um ø para dentro), sobrepostas
         ua, ub = u0 + o, u1 - o
         f.prim(bd.N_FERRO, "Polilinha", [(ua, zt + fg / 2 - perna), (ua, zt), (ub, zt), (ub, zt + fg / 2 - perna)])
         f.prim(bd.N_FERRO, "Polilinha", [(ua + fg, zb - fg / 2 + perna), (ua + fg, zb), (ub - fg, zb),
                                          (ub - fg, zb - fg / 2 + perna)])
-        # tirante em vista (o da linha do corte), cantos no raio de dobra, pernas pela medida da peça
-        meio_u = (u0 + u1) / 2.0
-        for peca in self.tirantes[eixo]:
-            if abs(peca.posicao - v) > 1e-6:
-                continue
-            ft = peca.bitola / 1000.0
-            r = (ar._pino(peca.bitola, "50A") / 2.0 + peca.bitola / 20.0) / 100.0
-            m = self.meia_tirante(peca)
-            z = self.z_tirante(peca)
-            f.prim(bd.N_FERRO, "Polilinha", b2._u_arredondado(meio_u - m, z, meio_u + m,
-                                                              z - ft / 2 + peca.trechos[0] / 100.0, r))
-        # barras da outra direção cortadas, tangentes às linhas em vista sem sobrepor (regra das sapatas); a gaiola fora dos tirantes (`GeometriaB10`): no A-A as
-        # y ficam acima do fundo da gaiola x e abaixo do topo dela; no B-B as x ficam abaixo do fundo da gaiola y e
-        # acima do topo dela
+        # malha no fundo e tirantes por cima dela (Eng. Rodrigo, 21/11/2026). Barras da outra direção cortadas,
+        # tangentes às linhas em vista sem sobrepor (regra das sapatas): no A-A a gaiola y sobre o U da gaiola x e o
+        # tirante y sobre o tirante x; no B-B a gaiola x sob o U da gaiola y e o tirante x entre a malha e o tirante y
         go = self.gy if eixo == "x" else self.gx
         ro = self._r(go.bitola)
         s = 1.0 if eixo == "x" else -1.0
-        # fila de baixo da outra direção: os tirantes (sem marca nem leque, B10) e a gaiola, nas posições reais
-        # (`GeometriaB10`, que já não se sobrepõem). O círculo cresce com a bitola (`bd._r`) e, onde a fila é densa,
-        # diminui até encostar no vizinho, na proporção dos dois: no papel os círculos nunca se sobrepõem
-        fila = [(u, peca.bitola) for peca in self.tirantes[outra] if peca.camada != 2
-                for u in self.posicoes_tirante(peca)]
-        fila += [(u, go.bitola) for u in self.posicoes_gaiola(outra) if ua + fg < u < ub - fg]
-        fila.sort()
-        raios = [self._r(b_) for _u, b_ in fila]
         livre = 0.95                                       # um fio de papel entre os círculos vizinhos
-        # grupos de círculos que se tocariam (a faixa do tirante): um fator só por grupo, para o grupo manter a
-        # proporção entre as bitolas
-        cap, k = list(raios), 0
-        while k < len(fila):
-            m = k
-            while m + 1 < len(fila) and raios[m] + raios[m + 1] > (fila[m + 1][0] - fila[m][0]) * livre:
-                m += 1
-            if m > k:
-                f_ = min((fila[q + 1][0] - fila[q][0]) * livre / (raios[q] + raios[q + 1]) for q in range(k, m))
-                for q in range(k, m + 1):
-                    cap[q] = raios[q] * f_
-            k = m + 1
-        for (u, b_), r in zip(fila, cap):
-            self.f.prim(bd.N_CIRCULO, "Círculo", [(u, zb + s * (fg / 2 + r))], raio=r)
-        # a 2ª camada do tirante (Q.9f5) logo acima da 1ª
-        for peca in self.tirantes[outra]:
-            if peca.camada != 2:
-                continue
-            us = self.posicoes_tirante(peca)
-            r = self._r(peca.bitola)
-            if len(us) > 1:
-                r = min(r, (us[1] - us[0]) * livre / 2.0)
-            r1 = max([c_ for (u_, b_), c_ in zip(fila, cap) if b_ == peca.bitola], default=r)
-            for u in us:
-                self.f.prim(bd.N_CIRCULO, "Círculo", [(u, zb + s * (fg / 2 + 2 * r1 + 0.2 * t + r))], raio=r)
+
+        def _caber(fila):
+            """Raios no papel: o círculo cresce com a bitola (`bd._r`) e, onde a fila é densa, diminui até encostar
+            no vizinho, um fator só por grupo de círculos que se tocariam (mantém a proporção entre as bitolas)."""
+            raios = [self._r(b_) for _u, b_ in fila]
+            cap, k = list(raios), 0
+            while k < len(fila):
+                m = k
+                while m + 1 < len(fila) and raios[m] + raios[m + 1] > (fila[m + 1][0] - fila[m][0]) * livre:
+                    m += 1
+                if m > k:
+                    f_ = min((fila[q + 1][0] - fila[q][0]) * livre / (raios[q] + raios[q + 1]) for q in range(k, m))
+                    for q in range(k, m + 1):
+                        cap[q] = raios[q] * f_
+                k = m + 1
+            return cap
+
+        fila_g = sorted((u, go.bitola) for u in self.posicoes_gaiola(outra) if ua + fg < u < ub - fg)
+        cap_g = _caber(fila_g)
+        if eixo == "x":
+            topo_malha = zb + fg / 2 + 2 * max(cap_g, default=0.0)
+        else:
+            topo_malha = zb + fg / 2
+            for (u, b_), r in zip(fila_g, cap_g):
+                self.f.prim(bd.N_CIRCULO, "Círculo", [(u, zb - fg / 2 - r)], raio=r)
+        if eixo == "x":
+            for (u, b_), r in zip(fila_g, cap_g):
+                self.f.prim(bd.N_CIRCULO, "Círculo", [(u, zb + fg / 2 + r)], raio=r)
+        fila_t = sorted((u, peca.bitola) for peca in self.tirantes[outra] if peca.camada != 2
+                        for u in self.posicoes_tirante(peca))
+        cap_t = _caber(fila_t)
+        r1 = max(cap_t, default=0.0)
+        meio_u = (u0 + u1) / 2.0
+
+        def _tirante_em_vista(z_min):
+            """O tirante da linha do corte em vista, cantos no raio de dobra, pernas pela medida da peça; devolve o
+            topo da camada dele (no papel)."""
+            topo = z_min
+            for peca in self.tirantes[eixo]:
+                if abs(peca.posicao - v) > 1e-6:
+                    continue
+                ft = peca.bitola / 1000.0
+                r = (ar._pino(peca.bitola, "50A") / 2.0 + peca.bitola / 20.0) / 100.0
+                m = self.meia_tirante(peca)
+                z = max(self.z_tirante(peca), z_min + ft / 2)
+                f.prim(bd.N_FERRO, "Polilinha", b2._u_arredondado(meio_u - m, z, meio_u + m,
+                                                                  z - ft / 2 + peca.trechos[0] / 100.0, r))
+                topo = max(topo, z + ft / 2)
+            return topo
+
+        def _tirantes_cortados(z_base):
+            zc = z_base + r1
+            for (u, b_), r in zip(fila_t, cap_t):
+                self.f.prim(bd.N_CIRCULO, "Círculo", [(u, zc)], raio=r)
+            for peca in self.tirantes[outra]:      # a 2ª camada do tirante (Q.9f5) logo acima da 1ª
+                if peca.camada != 2:
+                    continue
+                us = self.posicoes_tirante(peca)
+                r = self._r(peca.bitola)
+                if len(us) > 1:
+                    r = min(r, (us[1] - us[0]) * livre / 2.0)
+                for u in us:
+                    self.f.prim(bd.N_CIRCULO, "Círculo", [(u, zc + r1 + 0.2 * t + r)], raio=r)
+
+        if eixo == "x":     # A-A: tirante x em vista sobre a malha, tirante y cortado sobre ele
+            _tirantes_cortados(_tirante_em_vista(topo_malha))
+        else:               # B-B: tirante x cortado sobre a malha, tirante y em vista sobre ele
+            _tirantes_cortados(topo_malha)
+            _tirante_em_vista(topo_malha + 2 * r1)
         for u in self.posicoes_gaiola(outra):
             if ua + fg < u < ub - fg:
                 self._ponto(u, zt - s * (fg / 2 + ro), go.bitola)
-        if "arranque" not in self.pecas:
-            self._arranques(trechos, topo, max(zb, self.z_by) + fg / 2 + 2 * ro)
+        # sem o arranque do pilar no corte (Eng. Rodrigo, 21/11/2026: «elimine a representação do arranque»)
         # pele cortada nas faces, por fora das pernas da gaiola e tangente a elas
         pele = self.pele
         n = pele.quantidade

@@ -560,8 +560,9 @@ def armar_maior(bloco: Bloco, nec: Necessidades, par: Parametros = Parametros())
     006. Peças, na ordem das marcas (N1 a N5 do B10):
     - pele: pares de U horizontais, como em `armar` (o N1 do B10, «2x12 N1 C/15»);
     - faixa x: tirante sobre cada linha de estacas em x, n = ⌈As/A⌉ barras na largura 1,2·φ da estaca (22.7.4.1.1),
-      U de reto ⌈lx − 2c − 2ø_pele⌉ e pernas h − emb − c − 2,5 − ø (a regra do BE25, D-429; hipótese conservadora da
-      D-433, a prancha não mostra a regra das pernas); faixas iguais têm a mesma marca («2x9 N2»);
+      U de reto ⌈lx − 2c − 2ø_pele⌉ assentado por cima da malha (as gaiolas x e y do fundo; Eng. Rodrigo,
+      21/11/2026: «os tirantes ficam acima da malha»), pernas h − emb − c − ø_gx − ø_gy − 2,5 − ø (a regra do BE25,
+      D-429, contada do topo da malha; hipótese conservadora da D-433); faixas iguais têm a mesma marca («2x9 N2»);
     - gaiola x: em cada posição um ∩ de cima e um U de baixo (a mesma peça, `grupos` = 2), barras paralelas a x
       distribuídas em y com As = máx(As de distribuição inferior, As das faces na largura); reto ⌈lx − 2c − 2ø_pele⌉,
       pernas ⌈(H + ℓ0)/2⌉, H = h − emb − c a altura da gaiola, ℓ0 = 40·ø (o traspasse da pele, D-249);
@@ -575,6 +576,12 @@ def armar_maior(bloco: Bloco, nec: Necessidades, par: Parametros = Parametros())
     for f in nec.faixas:
         if f.direcao not in ("x", "y"):
             raise ForaDoDominio("tirante fora das direções x e y: detalhe automático não disponível (D-249)")
+    quadrado = abs(lx - ly) < 0.5
+    if quadrado:
+        # bloco quadrado em planta: a mesma armadura nas duas direções, a maior delas, para a obra não trocar as
+        # direções (Nakajima, Martins e Martins, Manual de boas práticas: montagem das armaduras, 2025, cap. 4)
+        dist = max(nec.as_dist_x, nec.as_dist_y)
+        nec = replace(nec, as_dist_x=dist, as_dist_y=dist)
     # pele: pares de U como `armar`, mas com a face de fora no cobrimento, sem a folga do modelo Fun_4_4 (o N1 do B10:
     # reto 390 − 2·3 = 384, pernas (240 − 2·3 + 40·1,25)/2 = 142)
     altura_pele = h - emb - c
@@ -586,6 +593,12 @@ def armar_maior(bloco: Bloco, nec: Necessidades, par: Parametros = Parametros())
     altura = h - emb - c
     pecas_dir: dict[str, list[Peca]] = {}
     phi_dir: dict[str, float] = {}
+    malha = 0.0     # espessura da malha (gaiolas x e y) no fundo: os tirantes vão por cima dela (Eng. Rodrigo, 21/11/2026)
+    for d in ("x", "y"):
+        comp_, larg_ = (ly, lx) if d == "x" else (lx, ly)
+        larg_g = comp_ - 2 * c - 2 * phi_p / 10.0
+        as_g = max(nec.as_dist_x if d == "x" else nec.as_dist_y, nec.as_face * larg_g / 100.0, MIN_AS)
+        malha += _malha(as_g, larg_g, par, par.bitola_min_inferior, par.s_max_inferior)[0] / 10.0
     for d in ("x", "y"):
         em_x = d == "x"
         comp, larg_total = (lx, ly) if em_x else (ly, lx)
@@ -608,10 +621,12 @@ def armar_maior(bloco: Bloco, nec: Necessidades, par: Parametros = Parametros())
         # faixas iguais na direção, como o B10 («2x9 N2», «3x6 N4»): todas pela linha de maior As na menor largura
         # (hipótese conservadora, D-433 item 4)
         if linhas:
-            igual = _faixa_com_gaiola(max(f.as_cm2 for f in linhas), min(_larg(f) for f in linhas), phi_g, s_g, par)
+            as_t = max(f.as_cm2 for f in (nec.faixas if quadrado else linhas))
+            igual = _faixa_com_gaiola(as_t, min(_larg(f) for f in linhas), phi_g, s_g, par)
         for f in linhas:
             phi, n, k = igual
-            sobe = 0.0 if em_x else phi_dir.get("tx", 0.0) / 10.0       # o tirante y assenta no x
+            # o tirante x assenta na malha; o y, no x
+            sobe = malha + (0.0 if em_x else phi_dir.get("tx", 0.0) / 10.0)
             perna = _meio_para_cima(h - emb - c - FOLGA_TIRANTE - phi / 10.0 - sobe)
             if k == 1:
                 tirantes.append(Peca(f"faixa {d}", phi, n, None, (perna, reto, perna), posicao=f.posicao))
@@ -624,8 +639,9 @@ def armar_maior(bloco: Bloco, nec: Necessidades, par: Parametros = Parametros())
                 tirantes.append(Peca(f"faixa {d}", phi, n - n1, None,
                                      (perna_2, reto - int(round(2 * recuo_segunda_camada(phi))), perna_2),
                                      posicao=f.posicao, camadas=2, camada=2))
-            if em_x:
-                phi_dir["tx"] = max(phi_dir.get("tx", 0.0), phi)
+            if em_x:    # espessura da camada do tirante x (com a 2ª camada, ø + av acima), onde o y assenta
+                esp = phi if k == 1 else 2 * phi + 10 * max(2.0, phi / 10.0, 0.5 * DMAX_AGREGADO)
+                phi_dir["tx"] = max(phi_dir.get("tx", 0.0), esp)
         phi_dir[d] = phi_g
         pecas_dir[d] = tirantes + [Peca(f"gaiola {d}", phi_g, n_g, s_g, (perna_g, reto_g, perna_g), grupos=2)]
     pecas = [pele] + pecas_dir["x"] + pecas_dir["y"]
@@ -635,7 +651,33 @@ def armar_maior(bloco: Bloco, nec: Necessidades, par: Parametros = Parametros())
     if nec.estribos is not None:
         e = nec.estribos
         pecas.append(Peca("estribo", e.bitola, e.quantidade, e.espacamento_cm, (e.comprimento_cm,)))
-    return ArmacaoBloco(bloco.id, tuple(_numerar(pecas)), tuple(nec.avisos), False)
+    numeradas = tuple(_numerar(pecas))
+    return ArmacaoBloco(bloco.id, numeradas, tuple(nec.avisos) + avisos_corte_dobra(numeradas), False)
+
+
+# limites usuais das centrais de corte e dobra e do transporte (Nakajima, Martins e Martins, Manual de boas práticas:
+# montagem das armaduras, 2025, cap. 2): barra até 12 m; peça dobrada que caiba em 2,5 m numa direção (largura da
+# carreta); estribo até 2 m de lado. Acima disso a peça é segmentada com emenda, decisão do engenheiro: só aviso.
+LIMITE_BARRA_CM = 1200
+LIMITE_DOBRADA_CM = 250
+LIMITE_ESTRIBO_CM = 200
+
+
+def avisos_corte_dobra(pecas) -> tuple[str, ...]:
+    """Avisos das peças fora dos limites de corte, dobra e transporte (`LIMITE_*`)."""
+    avisos = []
+    for p in pecas:
+        rotulo = f"N{p.marca}" if p.marca else p.familia
+        if p.comprimento_cm > LIMITE_BARRA_CM:
+            avisos.append(f"{rotulo}: barra de {p.comprimento_cm} cm, acima de {LIMITE_BARRA_CM} cm (corte e transporte);"
+                          " segmentar com emenda")
+        if len(p.trechos) == 3:                      # U: reto e pernas
+            if min(p.trechos[1], max(p.trechos[0], p.trechos[2])) > LIMITE_DOBRADA_CM:
+                avisos.append(f"{rotulo}: peça dobrada de {p.trechos[1]} × {max(p.trechos[0], p.trechos[2])} cm "
+                              f"não cabe em {LIMITE_DOBRADA_CM} cm (largura da carreta)")
+        if p.familia.startswith("estribo") and len(p.trechos) >= 2 and max(p.trechos[:2]) > LIMITE_ESTRIBO_CM:
+            avisos.append(f"{rotulo}: estribo com lado acima de {LIMITE_ESTRIBO_CM} cm (dobradeira)")
+    return tuple(dict.fromkeys(avisos))           # a mesma marca em várias linhas: um aviso só
 
 
 def armar_bloco(bloco: Bloco, nec: Necessidades, par: Parametros = Parametros()) -> ArmacaoBloco:

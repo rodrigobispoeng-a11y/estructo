@@ -5993,6 +5993,7 @@ class JanelaPrincipal(QMainWindow):
         janela = JanelaEdificio(alvo, self, self.projeto)
         if janela.exec():
             self._configurar(SubstituirEdificio(self.projeto, alvo, janela.edificio()))
+            self._aplicar_obra(janela)
 
     def abrir_calculadora_viga(self) -> None:
         """V.13b (D-289): calculadora de viga isolada (seção e esforços na seção), sem projeto aberto também; janela não
@@ -6076,6 +6077,16 @@ class JanelaPrincipal(QMainWindow):
         if janela.exec():
             self._configurar(AdicionarEdificio(self.projeto, janela.edificio(), janela.criterios_template,
                                                        date.today().strftime("%d/%m/%Y")))
+            self._aplicar_obra(janela)
+
+    def _aplicar_obra(self, janela) -> None:
+        """Pedido de 21/11/2026: obra, cliente, autores e local editados nos Dados do edifício (configuração do
+        projeto, fora do Ctrl+Z do modelo, como no painel do projeto)."""
+        from estructo_ui.janelas.edificio import AlterarObra
+        nova = janela.obra()
+        if nova is not None:
+            self._configurar(AlterarObra(self.projeto, nova))
+
     def editar_materiais(self) -> None:
         if self.projeto is None:
             self.statusBar().showMessage("Crie ou abra um projeto primeiro (Ctrl+N / Ctrl+O)", 5000)

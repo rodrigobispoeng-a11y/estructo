@@ -182,6 +182,22 @@ class SubstituirEdificio(QUndoCommand):
         invalidar_edificio(self.projeto, self.alvo, self.depois)    # desfazer também marca (D-21)
 
 
+class AlterarObra(QUndoCommand):
+    """Obra, cliente, autores e local do projeto alterados nos Dados do edifício (pedido de 21/11/2026)."""
+
+    def __init__(self, projeto: Projeto, nova) -> None:
+        super().__init__("Alterar dados da obra")
+        self.projeto, self.antes, self.depois = projeto, copy.deepcopy(projeto.obra), copy.deepcopy(nova)
+
+    def redo(self) -> None:
+        self.projeto.obra = copy.deepcopy(self.depois)
+        self.projeto.registrar_alteracao()
+
+    def undo(self) -> None:
+        self.projeto.obra = copy.deepcopy(self.antes)
+        self.projeto.registrar_alteracao()
+
+
 class AdicionarEdificio(QUndoCommand):
     """Novo edifício com o seu conjunto de critérios (cópia do padrão, ou do template)."""
 
@@ -255,6 +271,27 @@ class JanelaEdificio(QDialog):
         nota.setWordWrap(True)
         nota.setStyleSheet(f"color:{CORES.texto_secundario};")
         formulario.addRow(nota)
+        # pedido do Eng. Rodrigo (21/11/2026): os dados do «Novo projeto» (obra, cliente, autores e local) também aqui,
+        # para alterar em qualquer fase; são do projeto (todos os edifícios) e voltam pelo `obra()` no OK
+        self.campos_obra: dict[str, QLineEdit] = {}
+        if projeto is not None:
+            grupo_obra = QGroupBox("Obra (dados do projeto, valem para todos os edifícios)")
+            grupo_obra.setObjectName("grupoObra")
+            form_obra = QFormLayout(grupo_obra)
+            obra = projeto.obra
+            for chave, rotulo, valor in (("nome", "Obra", obra.nome), ("cliente", "Cliente", obra.cliente),
+                                         ("autores", "Autores", "; ".join(obra.autores)),
+                                         ("cidade", "Cidade", obra.cidade), ("uf", "UF", obra.uf),
+                                         ("endereco", "Endereço", obra.endereco)):
+                campo = QLineEdit(valor)
+                campo.setObjectName(f"obra_{chave}")
+                if chave == "autores":
+                    campo.setPlaceholderText("Separe com ; (ex.: Eng. Rodrigo; Eng. Fulano)")
+                if chave == "uf":
+                    campo.setMaxLength(2)
+                form_obra.addRow(rotulo, campo)
+                self.campos_obra[chave] = campo
+            formulario.addRow(grupo_obra)
         self.abas.addTab(gerais, "Gerais")
 
         # --- Modelo ---
@@ -332,8 +369,9 @@ class JanelaEdificio(QDialog):
         caixa_pav.addWidget(self.tabela, 1)
         botoes = QHBoxLayout()
         self.botao_adicionar = QPushButton("Adicionar acima")
+        self.botao_adicionar_abaixo = QPushButton("Adicionar abaixo")      # pedido de 21/11/2026
         self.botao_remover = QPushButton("Remover")
-        for b in (self.botao_adicionar, self.botao_remover):
+        for b in (self.botao_adicionar, self.botao_adicionar_abaixo, self.botao_remover):
             botoes.addWidget(b)
         botoes.addStretch(1)
         caixa_pav.addLayout(botoes)
@@ -463,7 +501,8 @@ class JanelaEdificio(QDialog):
         self.tabela_juntas.dadosAlterados.connect(self._atualizar)
         self.tabela.selectionModel().currentRowChanged.connect(lambda *_: self._mostrar_instancias())
         self.tabela.selectionModel().currentRowChanged.connect(lambda *_: self._atualizar_remover())
-        self.botao_adicionar.clicked.connect(self.adicionar_pavimento)
+        self.botao_adicionar.clicked.connect(lambda: self.adicionar_pavimento())
+        self.botao_adicionar_abaixo.clicked.connect(self.adicionar_pavimento_abaixo)
         self.botao_remover.clicked.connect(lambda: self._remover_selecionada(self.tabela))
         # cotas pelo pé-direito (08/11/2026): pé-direito e repetições encadeiam a partir do mais baixo;
         # editar uma cota desloca o edifício inteiro, sem mudar pé-direito
@@ -858,6 +897,16 @@ class JanelaEdificio(QDialog):
                 "fck_pilares": _fck_para_texto(p.fck_pilares),
                 "niveis_auxiliares": niveis_para_texto(p.niveis_auxiliares), "id": p.id}
 
+    def obra(self):
+        """A obra do projeto com o que está nos campos, ou None se nada mudou (ou janela sem projeto)."""
+        if not self.campos_obra or self.projeto is None:
+            return None
+        from estructo.modelo import Obra
+        texto = {k: c.text().strip() for k, c in self.campos_obra.items()}
+        nova = Obra(nome=texto["nome"], cliente=texto["cliente"], cidade=texto["cidade"], uf=texto["uf"].upper(),
+                    endereco=texto["endereco"], autores=[a.strip() for a in texto["autores"].split(";") if a.strip()])
+        return None if nova == self.projeto.obra else nova
+
     def edificio(self) -> Edificio:
         """Edifício montado com o conteúdo atual da janela (mesmos IDs do original)."""
         pavimentos = []
@@ -940,26 +989,42 @@ class JanelaEdificio(QDialog):
         return e
 
     # --- ações -------------------------------------------------------------------------
-    def adicionar_pavimento(self) -> None:
+    def adicionar_pavimento(self, abaixo: bool = False) -> None:
+        """«Adicionar acima» e «Adicionar abaixo» (pedido do Eng. Rodrigo, 21/11/2026): o pavimento novo (pé-direito
+        3,00 m) entra logo acima ou logo abaixo da linha escolhida, que fica na cota dela; os pavimentos do outro lado
+        se deslocam (acima sobem, abaixo descem). Sem linha escolhida: acima vai ao topo e abaixo, ao pé do edifício."""
         linhas = self.tabela.modelo.linhas
-        cotas = [l["cota"] for l in linhas if isinstance(l.get("cota"), float)]
-        topo = 0.0
-        if linhas:
-            de_cima = max((l for l in linhas if isinstance(l.get("cota"), float)), key=lambda l: l["cota"], default=None)
-            if de_cima is not None and isinstance(de_cima.get("altura"), float):
-                rep = de_cima.get("repeticoes") if isinstance(de_cima.get("repeticoes"), float) else 1.0
-                topo = de_cima["cota"] + de_cima["altura"] * rep
-            elif cotas:
-                topo = max(cotas) + 3.0
+        escolhidas = sorted({i.row() for i in self.tabela.selectionModel().selectedRows()}) \
+            if self.tabela.selectionModel() is not None else []
+        if escolhidas and 0 <= escolhidas[0] < len(linhas):
+            ref = escolhidas[-1] if abaixo else escolhidas[0]
+        else:
+            ref = len(linhas) - 1 if abaixo else 0
+        cota = 0.0
+        if linhas and 0 <= ref < len(linhas) and isinstance(linhas[ref].get("cota"), float):
+            atual = linhas[ref]
+            if abaixo:
+                cota = atual["cota"] - 3.0
+            elif isinstance(atual.get("altura"), float):
+                rep = atual.get("repeticoes") if isinstance(atual.get("repeticoes"), float) else 1.0
+                cota = atual["cota"] + atual["altura"] * rep
+            else:
+                cota = atual["cota"] + 3.0
+        posicao = (ref + 1 if abaixo else ref) if linhas else 0
+        modelo = self.tabela.modelo
         nome = ""                                   # automático: recebe o número na sequência
-        self.tabela.modelo.beginInsertRows(self.tabela.modelo.index(0, 0).parent(), 0, 0)
-        linhas.insert(0, {"nome": nome, "tipo": "Tipo", "cota": topo, "altura": 3.0, "repeticoes": 1.0,
-                             "fck": FCK_DO_EDIFICIO, "fck_pilares": FCK_DO_EDIFICIO})
-        self.tabela.modelo.erros = {(r + 1, k): e for (r, k), e in self.tabela.modelo.erros.items()}
-        self.tabela.modelo.endInsertRows()
-        self.tabela.modelo.dadosAlterados.emit()
-        self.encadear_cotas()
-        self.tabela.selectRow(0)
+        modelo.beginInsertRows(modelo.index(0, 0).parent(), posicao, posicao)
+        linhas.insert(posicao, {"nome": nome, "tipo": "Tipo", "cota": cota, "altura": 3.0, "repeticoes": 1.0,
+                                "fck": FCK_DO_EDIFICIO, "fck_pilares": FCK_DO_EDIFICIO})
+        modelo.erros = {(r + 1 if r >= posicao else r, k): e for (r, k), e in modelo.erros.items()}
+        modelo.endInsertRows()
+        modelo.dadosAlterados.emit()
+        ancora = (ref if abaixo else ref + 1) if len(linhas) > 1 else None
+        self.encadear_cotas(ancora)
+        self.tabela.selectRow(posicao)
+
+    def adicionar_pavimento_abaixo(self) -> None:
+        self.adicionar_pavimento(abaixo=True)
 
     def encadear_cotas(self, linha_ancora: int | None = None) -> None:
         """Recalcula a coluna Cota na ordem da tabela (de cima para baixo na tela).

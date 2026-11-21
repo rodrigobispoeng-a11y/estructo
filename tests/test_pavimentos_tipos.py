@@ -70,9 +70,35 @@ def test_janela_renomeia_pelo_tipo_e_mantem_a_sequencia(qtbot):
     assert [l["nome"] for l in modelo.linhas] == ["Ático", "Pavimento 2", "Pavimento 1", "Fundação"]
     modelo.setData(modelo.index(2, k_tipo), "Térreo")
     assert [l["nome"] for l in modelo.linhas] == ["Ático", "Pavimento 2", "Térreo", "Fundação"]
-    j.tabela.selectRow(1)
-    j.adicionar_pavimento()                                         # nova linha no topo, na sequência
+    j.tabela.clearSelection()
+    j.adicionar_pavimento()                                         # sem linha escolhida: no topo, na sequência
     assert [l["nome"] for l in modelo.linhas][0] == "Pavimento 4"
+
+
+def test_adicionar_acima_e_abaixo_da_linha_escolhida(qtbot):
+    """Pedido do Eng. Rodrigo (21/11/2026): o pavimento novo (pé-direito 3,00) entra logo acima ou logo abaixo da
+    linha escolhida, que fica na cota dela. Tabela de cima para baixo: P4 6,2 (3,0), P3 3,2 (3,0), P2 0,0 (3,2),
+    Fundação −1,0 (1,0). Escolhido o P2 (linha 2):
+    - acima: novo na linha 2 com cota 0,0 + 3,2 = 3,2; P3 sobe para 3,2 + 3,0 = 6,2 e P4 para 9,2; P2 e Fundação ficam;
+    - abaixo: novo na linha 3 com cota 0,0 − 3,0 = −3,0; a Fundação desce para −3,0 − 1,0 = −4,0; P2, P3, P4 ficam."""
+    def janela():
+        e = _edificio(("Fundação", -1.0, 1.0, "Fundação"), ("P2", 0.0, 3.2, "Tipo"),
+                      ("P3", 3.2, 3.0, "Tipo"), ("P4", 6.2, 3.0, "Tipo"))
+        j = JanelaEdificio(e, projeto=Projeto(obra=Obra("O", autores=["A"])))
+        qtbot.addWidget(j)
+        return j
+    j = janela()
+    j.tabela.selectRow(2)
+    j.botao_adicionar.click()
+    assert [l["cota"] for l in j.tabela.modelo.linhas] == pytest.approx([9.2, 6.2, 3.2, 0.0, -1.0])
+    assert j.tabela.modelo.linhas[2]["altura"] == pytest.approx(3.0)
+    assert j.tabela.currentIndex().row() == 2
+    j = janela()
+    j.tabela.selectRow(2)
+    j.botao_adicionar_abaixo.click()
+    assert [l["cota"] for l in j.tabela.modelo.linhas] == pytest.approx([6.2, 3.2, 0.0, -3.0, -4.0])
+    assert j.tabela.modelo.linhas[3]["altura"] == pytest.approx(3.0)
+    assert j.tabela.modelo.linhas[4]["tipo"] == "Fundação"
 
 
 def test_aba_modelo_explica_os_modelos_e_caixas_menores(qtbot):
@@ -128,3 +154,26 @@ def test_fundacao_nao_definida_e_o_padrao():
     from estructo.modelo import FUNDACAO_NAO_DEFINIDA, TIPOS_FUNDACAO
     assert Edificio("E").fundacao == FUNDACAO_NAO_DEFINIDA == "Não definido"
     assert set(TIPOS_FUNDACAO) == {"Não definido", "Blocos sobre estacas", "Sapatas", "Radier"}
+
+
+def test_dados_da_obra_na_janela_do_edificio(qtbot):
+    """Pedido do Eng. Rodrigo (21/11/2026): obra, cliente, autores e local do «Novo projeto» também nos Dados do
+    edifício. Sem mudança, nada a aplicar; mudando, a obra nova (autores separados por ;, UF em maiúsculas) entra pela
+    configuração do projeto e volta no desfazer."""
+    from estructo_ui.janelas.edificio import AlterarObra
+    projeto = Projeto(obra=Obra("Residencial A", cliente="C", autores=["Eng. Rodrigo"], cidade="Cuiabá", uf="MT"))
+    j = JanelaEdificio(_edificio(("Fundação", -1.0, 1.0, "Fundação")), projeto=projeto)
+    qtbot.addWidget(j)
+    assert j.campos_obra["nome"].text() == "Residencial A" and j.campos_obra["autores"].text() == "Eng. Rodrigo"
+    assert j.obra() is None
+    j.campos_obra["nome"].setText("Residencial B")
+    j.campos_obra["autores"].setText("Eng. Rodrigo; Eng. Fulano")
+    j.campos_obra["uf"].setText("mt")
+    nova = j.obra()
+    assert (nova.nome, nova.autores, nova.uf, nova.cidade) == ("Residencial B", ["Eng. Rodrigo", "Eng. Fulano"], "MT",
+                                                               "Cuiabá")
+    comando = AlterarObra(projeto, nova)
+    comando.redo()
+    assert projeto.obra.nome == "Residencial B"
+    comando.undo()
+    assert projeto.obra.nome == "Residencial A" and projeto.obra.autores == ["Eng. Rodrigo"]

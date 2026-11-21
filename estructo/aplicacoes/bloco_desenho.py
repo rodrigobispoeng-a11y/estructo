@@ -216,14 +216,18 @@ class _Desenho:
         cotado = trechos or vistos
         if cotado:
             ca, cb = min(x for x, _ in cotado), max(x for _, x in cotado)
-            f.cota((ca, topo), (cb, topo), (0.0, 1.0), 1.0 * t, cb - ca)
+            afasta = getattr(self, "cota_pilar_mm", None)      # bloco de 2 estacas: a do BE25 (21/11/2026)
+            f.cota((ca, topo), (cb, topo), (0.0, 1.0), 1.0 * t if afasta is None else afasta * f.mm, cb - ca)
         if cotado:
             f.prim(N_EIXO_PILAR, "Linha", [((a + bb) / 2, h), ((a + bb) / 2, h + EIXO_PILAR_MM * f.mm)])   # eixo do pilar
         return trechos, topo
 
-    def _estacas_no_corte(self, eixo: str, v: float, u0: float, u1: float, vista: bool = False) -> None:
+    def _estacas_no_corte(self, eixo: str, v: float, u0: float, u1: float, vista: bool = False,
+                          abaixo_mm: float | None = None) -> None:
         """Estacas da linha do corte (cabeça embutida e interrupção), o lastro e a cota entre elas. `vista`: sem
-        estaca no plano, as de além dele aparecem em vista (B-B do bloco de 2 estacas, como o BE25 da prancha 007)."""
+        estaca no plano, as de além dele aparecem em vista (B-B do bloco de 2 estacas, como o BE25 da prancha 007).
+        `abaixo_mm`: o trecho da estaca abaixo do lastro até o meio da interrupção, em mm de papel (BE25: 5 mm); None =
+        o da prancha 005 (1,2·t abaixo do fundo do bloco)."""
         f, t, b = self.f, self.t, self.b
         emb = b.embutimento
         if vista and not any(abs((e.y if eixo == "x" else e.x) - v) <= 1e-6 for e in b.estacas):
@@ -237,7 +241,7 @@ class _Desenho:
                 continue
             u, r = (e.x if eixo == "x" else e.y), e.diametro / 2
             us.append(u)
-            fundo = -1.2 * t
+            fundo = -1.2 * t if abaixo_mm is None else -(LASTRO + abaixo_mm * f.mm)
             f.prim(N_CABECA, "Polilinha", [(u - r, 0.0), (u - r, emb), (u + r, emb), (u + r, 0.0)])
             f.prim(N_ESTACA_CORTE, "Polilinha", [(u - r, 0.0), (u - r, fundo), (u - 0.2 * r, fundo),
                                            (u, fundo + 0.5 * t), (u + 0.2 * r, fundo - 0.5 * t), (u + r, fundo),
@@ -250,8 +254,9 @@ class _Desenho:
         bordas = [u0] + [q for u, r in rs for q in (u - r, u + r)] + [u1]
         for la, lb in zip(bordas[::2], bordas[1::2]):
             lastro(f, la, lb)
+        fundo = -1.2 * t if abaixo_mm is None else -(LASTRO + abaixo_mm * f.mm)
         for ua, ub in zip(us, us[1:]):
-            f.cota((ua, -1.2 * t), (ub, -1.2 * t), (0.0, -1.0), 1.4 * t, ub - ua)
+            f.cota((ua, fundo), (ub, fundo), (0.0, -1.0), 1.4 * t, ub - ua)
 
     def _corte_em(self, eixo: str) -> float:
         """Coordenada do corte: a linha de estacas mais perto do pilar (o corte mostra as estacas, como o modelo)."""
@@ -368,11 +373,12 @@ class _Desenho:
         f.prim(N_COTA, "Linha", [alvo, (alvo[0] - 0.25 * t, alvo[1] + 0.6 * t)])
         f.prim(N_COTA, "Linha", [alvo, (alvo[0] + 0.25 * t, alvo[1] + 0.6 * t)])
 
-    def _arranques(self, trechos: list, topo: float, z_circulos: float) -> None:
+    def _arranques(self, trechos: list, topo: float, z_circulos: float, indicacao: bool = True) -> None:
         """Arranques dos pilares no corte, como na sapata (Eng. Rodrigo, 20/11/2026; nos blocos, 21/11/2026): só no
         pilar cortado pelo plano, tracejados (nível 212), do toco até sobre a malha inferior, com o gancho para fora e
         um vão visível acima dos círculos das barras cortadas; «PREVER ARRANQUES» com a seta no arranque da direita
-        do último pilar. A barra é a do pilar (prancha de pilares): aqui só a indicação."""
+        do último pilar. A barra é a do pilar (prancha de pilares): aqui só a indicação. `indicacao` False: sem o
+        texto (bloco de 2 estacas, pedido de 21/11/2026: «elimine a indicação "prever arranques"»)."""
         f, t = self.f, self.t
         zb = z_circulos + 0.3 * t            # ~0,6 mm de vão no papel acima dos círculos (como a sapata)
         for k, (u0, u1) in enumerate(trechos):
@@ -382,7 +388,7 @@ class _Desenho:
             for ub, sg in ((u0 + o, -1.0), (u1 - o, 1.0)):
                 f.prim(N_ARRANQUE, "Polilinha", [(ub, topo - QUEBRA_MM * f.mm - 0.3 * t), (ub, zb),
                                                  (ub + sg * gancho, zb)])
-            if k == len(trechos) - 1:
+            if indicacao and k == len(trechos) - 1:
                 zt, xt = topo - 1.6 * t, u1 + 1.2 * t
                 texto = "PREVER ARRANQUES"
                 f.texto(N_COTA, texto, (xt, zt + TEXTO_MM * f.mm / 2), alinhar="esquerda")

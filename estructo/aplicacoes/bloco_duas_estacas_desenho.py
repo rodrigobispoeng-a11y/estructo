@@ -40,7 +40,8 @@ from estructo.modelo.elementos import DesenhoPlanta
 # seção transversal como a do detalhe de vigas (viga_desenho.corte): nomes dos níveis iguais aos de lá (a camada, a
 # cor e o tipo de linha vêm do nome, `saida_folha`), números livres na faixa dos blocos
 N_EST_SECAO, N_PONTOS, N_CHAMADA_SECAO, N_TEXTOS_ARMACAO = 230, 239, 241, 229   # 240: «2X» (indicacoes)
-NIVEIS = bd.NIVEIS + ((N_EST_SECAO, "Estribo na seção"), (N_PONTOS, "Barras cortadas no corte"),
+# o estribo do corte B-B na camada FERRO, cor 160, como o tirante do corte A-A (pedido de 21/11/2026)
+NIVEIS = bd.NIVEIS + ((N_EST_SECAO, "Ferro do estribo no corte"), (N_PONTOS, "Barras cortadas no corte"),
                       (N_CHAMADA_SECAO, "Indicação da cota da ponta (tracejada TQS)"),
                       (N_TEXTOS_ARMACAO, "Textos de armação"))
 R_PONTO_MM, PENA_MM = 0.5, 0.35          # viga_desenho R_PONTO e a pena do estribo: barra cheia de 1 mm, tangente
@@ -59,6 +60,7 @@ class _Duas(bd._Desenho):
 
     def __init__(self, bloco: Bloco, arm: ar.ArmacaoBloco, escala: int):
         super().__init__(bloco, arm, escala, 4)
+        self.cota_pilar_mm = COTA_PILAR_MM
         p = self.pecas
         self.pele, self.tir, self.sup, self.est = (p["anel pele"], p["faixa x"], p["superior x"],
                                                     p["estribo transversal"])
@@ -129,19 +131,31 @@ class _Duas(bd._Desenho):
         f.texto(bd.N_COTA, texto, meio, angulo=math.pi / 2 if vertical else 0.0)
 
     def _marcas2(self, x0, y0, x1, y1) -> None:
-        """A-A na linha das estacas (vista de baixo), B-B pelo eixo do pilar (vista da direita), como o BE25; o traço e
-        a letra no estilo dos outros blocos (`bloco_desenho._marcas`)."""
+        """A-A na linha das estacas (vista de baixo: olha para +y), B-B pelo eixo do pilar (vista da direita: olha para
+        −x), com o símbolo de corte do BE25 (`_simbolo_corte`, pedido de 21/11/2026: «idêntico à referência»)."""
         f, t = self.f, self.t
         yc, xc = self.b.estacas[0].y, self.b.pilares[0].x
         self.v_a, self.v_b = yc, xc
-        for xa, xb in ((x0 - 7.0 * t, x0 - 5.4 * t), (x1 + 4.0 * t, x1 + 5.6 * t)):
-            f.prim(bd.N_CORTE, "Linha", [(xa, yc), (xb, yc)])
-            f.prim(bd.N_CORTE, "Linha", [(xa, yc), (xa, yc - 0.8 * t)])
-            f.texto(bd.N_CORTE, "A", ((xa + xb) / 2, yc + 0.9 * t), altura_mm=bd.TITULO_MM)
-        for ya, yb in ((y0 - 5.6 * t, y0 - 4.0 * t), (y1 + 5.4 * t, y1 + 7.0 * t)):
-            f.prim(bd.N_CORTE, "Linha", [(xc, ya), (xc, yb)])
-            f.prim(bd.N_CORTE, "Linha", [(xc, ya), (xc + 0.8 * t, ya)])
-            f.texto(bd.N_CORTE, "B", (xc - 0.9 * t, (ya + yb) / 2), altura_mm=bd.TITULO_MM, angulo=math.pi / 2)
+        for p, u in (((x0 - 5.4 * t, yc), (-1.0, 0.0)), ((x1 + 4.0 * t, yc), (1.0, 0.0))):
+            self._simbolo_corte(p, u, (0.0, 1.0), "A")
+        for p, u in (((xc, y0 - 4.0 * t), (0.0, -1.0)), ((xc, y1 + 5.4 * t), (0.0, 1.0))):
+            self._simbolo_corte(p, u, (-1.0, 0.0), "B")
+
+    def _simbolo_corte(self, p, u, n, letra: str) -> None:
+        """Símbolo de corte do BE25 (medidas de papel): traço de 9 mm na direção do corte saindo de `p` para fora
+        (`u`), triângulo vazado de 3 × 3 mm na ponta de fora, voltado para o lado visto (`n`), e a letra do mesmo lado,
+        na parte de dentro do traço (vertical no corte vertical, lida de baixo para cima)."""
+        f = self.f
+        mm = f.mm
+        q = (p[0] + u[0] * SIMB_TRACO_MM * mm, p[1] + u[1] * SIMB_TRACO_MM * mm)
+        f.prim(bd.N_CORTE, "Linha", [p, q])
+        b0 = (q[0] - u[0] * SIMB_TRI_MM * mm, q[1] - u[1] * SIMB_TRI_MM * mm)
+        topo = (q[0] - u[0] * SIMB_TRI_MM / 2 * mm + n[0] * SIMB_TRI_MM * mm,
+                q[1] - u[1] * SIMB_TRI_MM / 2 * mm + n[1] * SIMB_TRI_MM * mm)
+        f.prim(bd.N_CORTE, "Polilinha", [b0, topo, q], fechada=True)
+        d = SIMB_LETRA_U_MM * mm
+        c = (p[0] + u[0] * d + n[0] * SIMB_LETRA_N_MM * mm, p[1] + u[1] * d + n[1] * SIMB_LETRA_N_MM * mm)
+        f.texto(bd.N_CORTE, letra, c, altura_mm=bd.TITULO_MM, angulo=0.0 if abs(u[1]) < 1e-9 else math.pi / 2)
 
     # ------------------------------------------------------------------ cortes
     def corte_a(self) -> list:
@@ -151,7 +165,7 @@ class _Duas(bd._Desenho):
         x0, _y0, x1, _y1 = self.caixa
         h = b.altura
         trechos, topo = self._forma_e_pilar("x", self.v_a, x0, x1)
-        self._estacas_no_corte("x", self.v_a, x0, x1)
+        self._estacas_no_corte("x", self.v_a, x0, x1, abaixo_mm=ESTACA_ABAIXO_MM)
         cx = self.cx
         # tirante (N2): U com os cantos no raio de dobra (eixo: D/2 + ø/2, Tabela 9.1), pernas até a medida da peça
         perna_t = self.tir.trechos[0] / 100.0
@@ -183,7 +197,7 @@ class _Duas(bd._Desenho):
         self.faixa_pele = [(x0 - FAIXA_CORTE_T * t, 0.0), (x0 - FAIXA_CORTE_T * t, h),
                            (self.pele.espacamento_cm or 15) / 100.0, self.pele.quantidade]
         if "arranque" not in self.pecas:
-            self._arranques(trechos, topo, self.z_t + self.ft / 2.0)
+            self._arranques(trechos, topo, self.z_t + self.ft / 2.0, indicacao=False)
         # cotas à direita: a altura e o lastro (BE25: «70» e «5»)
         f.cota((x1, -bd.LASTRO), (x1, 0.0), (1.0, 0.0), 1.6 * t, bd.LASTRO)
         f.cota((x1, 0.0), (x1, h), (1.0, 0.0), 1.6 * t, h)
@@ -196,7 +210,7 @@ class _Duas(bd._Desenho):
         _x0, y0, _x1, y1 = self.caixa
         h, emb = b.altura, b.embutimento
         trechos, topo = self._forma_e_pilar("y", self.v_b, y0, y1)
-        self._estacas_no_corte("y", self.v_b, y0, y1, vista=True)
+        self._estacas_no_corte("y", self.v_b, y0, y1, vista=True, abaixo_mm=ESTACA_ABAIXO_MM)
         mm = f.mm
         cy = self.cy
         # estribo: cantos no raio de dobra real (pino da NBR 6118:2023 Tabela 9.2: D = 3·Øt até 10 mm, 5·Øt acima;
@@ -220,8 +234,8 @@ class _Duas(bd._Desenho):
                 self._ponto_cheio((u, z))
                 pontos["pele"].append((u, z))
         if "arranque" not in self.pecas:
-            self._arranques(trechos, topo, ze0 + rr + R_PONTO_MM * mm)
-        self._chamadas_secao(pontos, y1)
+            self._arranques(trechos, topo, ze0 + rr + R_PONTO_MM * mm, indicacao=False)
+        # sem as chamadas das barras no corte B-B, como o BE25 (pedido de 21/11/2026)
         # faixa da pele à esquerda (BE25: «5 N1 C/15» também no B-B) e as cotas à direita, depois das chamadas
         self._faixa_texto((y0 - FAIXA_CORTE_T * t, 0.0), (y0 - FAIXA_CORTE_T * t, h),
                           f"{self.pele.quantidade} N{self.pele.marca} C/{self.pele.espacamento_cm}")
@@ -277,22 +291,44 @@ class _Duas(bd._Desenho):
         f.objetos.append(dd.ObjetoDesenho(nivel=bd.N_FERRO, ferro=Ferro(
             pontos=pts, bitola=peca.bitola, aco="50A", marca=peca.marca, faixa=faixa,
             quantidade=1 if faixa else peca.quantidade, comprimento_cm=peca.comprimento_cm,
-            arcos=None if arredondado else [], chamada=[reto / 2.0, base - 0.4 * t], chamada_uma_linha=True)))
-        f.texto(bd.N_COTA, str(peca.trechos[1]), (reto / 2.0, 0.6 * t))
-        for u in (-0.6 * t, reto + 0.6 * t):
+            arcos=None if arredondado else [], chamada=[reto / 2.0, -CHAMADA_U_MM * f.mm],    # medida do reto (BE25)
+           
+            chamada_uma_linha=True)))
+        # distâncias do BE25 (pedido de 21/11/2026, «verifique o espaçamento entre o texto dos ferros e a linha»)
+        f.texto(bd.N_COTA, str(peca.trechos[1]), (reto / 2.0, MEDIDA_MM * f.mm))
+        for u in (-MEDIDA_MM * f.mm, reto + MEDIDA_MM * f.mm):
             f.texto(bd.N_COTA, str(peca.trechos[0]), (u, (1 if para_cima else -1) * perna / 2.0), angulo=math.pi / 2)
         return f.objetos[n0:]
 
     def croqui_fechado(self, peca: ar.Peca, faixa) -> list:
-        """Estribo e anel da pele como o BE25: retângulo de medidas a × b com o lado esquerdo do fecho inclinado
-        (`bloco_desenho._Desenho.estribo`, «esquerda»), chamada numa linha embaixo."""
-        novos = self.estribo(peca, peca.trechos[0], peca.trechos[1], faixa=faixa, inclinar="esquerda")
-        fe = next(o.ferro for o in novos if o.ferro is not None)
-        fe.chamada = [peca.trechos[0] / 200.0, -0.4 * self.t]
-        fe.chamada_uma_linha = True
-        # o croqui do BE25 não desenha os ganchos a 135°, mas o C da peça os soma: a conferência não mede pelo eixo
-        fe.esquematico = True
-        return novos
+        """Estribo e anel da pele como o BE25 (pedido de 21/11/2026, «verifique o formato da dobra dos estribos»):
+        retângulo a × b, cantos vivos, o lado esquerdo aberto 2,8 mm para fora no topo terminando numa ponta curta
+        horizontal para dentro, e o lado de cima terminando no canto esquerdo numa ponta curta para baixo (as duas
+        dobras do fecho como a prancha 007). Chamada numa linha embaixo. O C da peça soma os ganchos a 135°
+        (`armar_duas_estacas`); a figura é representativa e a conferência não mede pelo eixo (`esquematico`)."""
+        f, t = self.f, self.t
+        n0 = len(f.objetos)
+        b, h = peca.trechos[0] / 100.0, peca.trechos[1] / 100.0
+        a, d = bd.ABERTURA_MM * f.mm, bd.DESCIDA_MM * f.mm
+        pts = [(-a + PONTA_HORIZONTAL_MM * f.mm, h - d), (-a, h - d), (0.0, 0.0), (b, 0.0), (b, h), (0.0, h),
+               (0.0, h - PONTA_VERTICAL_MM * f.mm)]
+        f.objetos.append(dd.ObjetoDesenho(nivel=bd.N_FERRO, ferro=Ferro(
+            pontos=pts, bitola=peca.bitola, aco="50A", uso="estribo", fechada=False, arcos=[], marca=peca.marca,
+            quantidade=1 if faixa else peca.quantidade, tipo="estribo", comprimento_cm=peca.comprimento_cm,
+            faixa=faixa, esquematico=True, chamada=[b / 2.0, -CHAMADA_FECHADO_MM * f.mm], chamada_uma_linha=True)))
+        f.texto(bd.N_COTA, f"{peca.trechos[0]:g}", (b / 2, h + MEDIDA_MM * f.mm))
+        f.texto(bd.N_COTA, f"{peca.trechos[1]:g}", (-0.9 * t - a / 2, h / 2), angulo=math.pi / 2)
+        return f.objetos[n0:]
+
+
+COTA_PILAR_MM = 4.4                                # BE25: a cota do pilar 4,4 mm acima da quebra
+ESTACA_ABAIXO_MM = 5.0                             # BE25: estaca 5 mm de papel abaixo do lastro nos cortes
+# BE25 (mm de papel): a medida do trecho com o centro 2,2 mm da linha; a chamada com o centro 5 mm abaixo do reto do U
+# e ~12,8 mm abaixo do lado de baixo do anel e do estribo (o topo do texto de 2 mm fica 1 mm acima do centro)
+MEDIDA_MM, CHAMADA_U_MM, CHAMADA_FECHADO_MM = 2.2, 4.0, 11.8
+# o símbolo de corte do BE25 (mm de papel): traço, lado do triângulo, centro da letra ao longo do traço e afastado dele
+SIMB_TRACO_MM, SIMB_TRI_MM, SIMB_LETRA_U_MM, SIMB_LETRA_N_MM = 9.0, 3.0, 3.1, 2.3
+PONTA_HORIZONTAL_MM, PONTA_VERTICAL_MM = 1.6, 1.5     # as pontas do fecho do N1 e do N4 do BE25 (mm de papel)
 
 
 def _u_arredondado(xa: float, za: float, xb: float, zb: float, r: float, n: int = 8) -> list:
@@ -314,7 +350,7 @@ def _mover(objetos: list, dx: float, dy: float) -> None:
     bd._mover(objetos, dx, dy)
 
 
-CHAMADA_T = 1.6              # altura da chamada embaixo do croqui (fora da caixa do ferro), em t
+CHAMADA_T = 3.0              # altura da chamada embaixo do croqui (fora da caixa do ferro), em t (BE25: 6 mm)
 
 
 def documento(bloco: Bloco, arm: ar.ArmacaoBloco, escala: int = bd.ESCALA) -> dd.DocumentoDesenho:
@@ -329,7 +365,7 @@ def documento(bloco: Bloco, arm: ar.ArmacaoBloco, escala: int = bd.ESCALA) -> dd
     aa = d.corte_a()
     cx = f.caixa(aa)
     dy = planta[1] - 2.5 * vao - cx[3]
-    dx_aa = planta[0] - cx[0] + 2.0 * t
+    dx_aa = 0.0                     # alinhado com a planta (pedido de 21/11/2026: «alinhe os cortes e ferros com a planta»)
     bd._mover_corte(aa, dx_aa, dy)
     faixa_pele = [(d.faixa_pele[0][0] + dx_aa, d.faixa_pele[0][1] + dy),
                   (d.faixa_pele[1][0] + dx_aa, d.faixa_pele[1][1] + dy)] + d.faixa_pele[2:]
@@ -340,26 +376,31 @@ def documento(bloco: Bloco, arm: ar.ArmacaoBloco, escala: int = bd.ESCALA) -> dd
     n_bb = len(f.objetos)
     bb = d.corte_b()
     cx = f.caixa(bb)
-    bd._mover_corte(bb, caixa_aa[2] + vao - cx[0], dy)
+    dx_bb = caixa_aa[2] + vao - cx[0]
+    bd._mover_corte(bb, dx_bb, dy)
     caixa_bb = f.caixa(f.objetos[n_bb:])
     f.texto(bd.N_VISTAS, "CORTE  B - B", (caixa_bb[0], caixa_bb[3] + 2.5 * t), altura_mm=bd.TITULO_MM,
             alinhar="esquerda")
 
     # croqui do anel da pele à direita da planta (a faixa dele é a do CORTE A-A)
+    # o lado de cima do anel na altura da face de cima da forma em planta (como o BE25)
+    x0, y0, x1, y1 = d.caixa
     novos = d.croqui_fechado(d.pele, faixa_pele)
     c = f.caixa(novos)
-    _mover(novos, max(caixa_bb[0], planta[2] + vao) - c[0], planta[3] - c[3])
+    _mover(novos, max(caixa_bb[0], planta[2] + vao) - c[0], y1 - d.pele.trechos[1] / 100.0)
 
     # embaixo do A-A: o superior (com a faixa da planta) e o tirante; embaixo do B-B: o estribo (faixa da planta)
     baixo = caixa_aa[1] - vao
     for peca, cima, faixa, arred in ((d.sup, False, d.faixa_sup, False), (d.tir, True, None, True)):
         novos = d.croqui_u(peca, cima, faixa=faixa, arredondado=arred)
         c = f.caixa(novos)
-        _mover(novos, (caixa_aa[0] + caixa_aa[2]) / 2 - (c[0] + c[2]) / 2, baixo - c[3])
+        # as pernas do U embaixo das do corte A-A (o croqui começa em x = 0 e tem o reto de largura)
+        _mover(novos, (x0 + x1) / 2 + dx_aa - peca.trechos[1] / 200.0, baixo - c[3])
         baixo = f.caixa(novos)[1] - CHAMADA_T * t - vao
     novos = d.croqui_fechado(d.est, d.faixa_est)
     c = f.caixa(novos)
-    _mover(novos, caixa_bb[0] - c[0] + 2.0 * t, caixa_bb[1] - vao - c[3])
+    # o estribo centrado embaixo do corte B-B (u = y no corte)
+    _mover(novos, (y0 + y1) / 2 + dx_bb - d.est.trechos[0] / 200.0, caixa_bb[1] - vao - c[3])
 
     y1 = f.caixa()[3]
     f.texto(bd.N_VISTAS, "PLANTA", (planta[0], y1 + 1.5 * t), altura_mm=bd.TITULO_MM, alinhar="esquerda")

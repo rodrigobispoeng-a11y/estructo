@@ -402,11 +402,15 @@ def documento(bloco: Bloco, arm: ar.ArmacaoBloco, escala: int = bd.ESCALA) -> dd
     # o estribo centrado embaixo do corte B-B (u = y no corte)
     _mover(novos, (y0 + y1) / 2 + dx_bb - d.est.trechos[0] / 200.0, caixa_bb[1] - vao - c[3])
 
-    y1 = f.caixa()[3]
-    f.texto(bd.N_VISTAS, "PLANTA", (planta[0], y1 + 1.5 * t), altura_mm=bd.TITULO_MM, alinhar="esquerda")
-    f.texto(bd.N_VISTAS, f"(ESCALA 1:{escala})", (planta[0], y1 + 4.5 * t), altura_mm=bd.TITULO_MM,
+    # «PLANTA» na mesma posição relativa dos títulos dos cortes (pedido de 21/11/2026): na face esquerda da forma,
+    # 2,5·t acima do que está em cima do desenho (o texto da faixa dos estribos; a marca B fica de fora, como nos cortes
+    # as marcas não existem)
+    topo_planta = d.faixa_est[0][1] + (AFASTAMENTO_TEXTO_MM + bd.TEXTO_MM) * f.mm
+    f.texto(bd.N_VISTAS, "PLANTA", (x0, topo_planta + 2.5 * t), altura_mm=bd.TITULO_MM, alinhar="esquerda")
+    ytopo = f.caixa()[3]
+    f.texto(bd.N_VISTAS, f"(ESCALA 1:{escala})", (planta[0], ytopo + 1.5 * t), altura_mm=bd.TITULO_MM,
             alinhar="esquerda")
-    f.texto(bd.N_TITULO, bloco.id, (planta[0], y1 + 7.0 * t), altura_mm=bd.NOME_MM, alinhar="esquerda")
+    f.texto(bd.N_TITULO, bloco.id, (planta[0], ytopo + 4.0 * t), altura_mm=bd.NOME_MM, alinhar="esquerda")
     doc = dd.DocumentoDesenho(tipo="armadura_fundacao", nome=bloco.id, escala=escala,
                               niveis=[dd.NivelDesenho(n, nome) for n, nome in NIVEIS], objetos=f.objetos)
     doc.aplicacao = {"tipo": "bloco", "formato": FORMATO_ESCRITORIO, "escala": escala, "arranjo": "duas estacas",

@@ -210,3 +210,29 @@ def test_cotas_nunca_de_cabeca_para_baixo():
         if o.anotacao is not None and o.anotacao.tipo == "Cota alinhada":
             (x1, y1), (x2, y2), _ = o.anotacao.pontos
             assert x2 > x1 - 1e-12 and (abs(x2 - x1) > 1e-12 or y2 > y1)
+
+
+def test_secao_da_viga_como_no_detalhe_de_vigas():
+    """Pedido do Eng. Rodrigo (21/11/2026): fora do modo SapataCalc, a seção da viga alavanca é idêntica à do detalhe
+    de vigas, com o estilo das chamadas. Oráculo à mão: estribo ø8 com o raio de dobra real no eixo (pino 3ø = 24 mm,
+    NBR 6118:2023 Tabela 9.2): 12 + 4 = 16 mm; 4 ramos no vão = 2 estribos entrelaçados (A-A), 2 ramos na sapata = 1
+    (B-B): 3 contornos fechados de 4 cantos em arco; sem os traços do gancho. Barras em círculo cheio de 1 mm de papel:
+    raio 0,5 mm × 25 = 12,5 mm. Chamadas «4» «ø 16» do topo e «2» «ø 16» do fundo, em palavras separadas."""
+    from dataclasses import replace
+    doc = ad.documento(replace(_dados(), compativel_sapatacalc=False), _s2())
+    est = _nivel(doc, ad.N_EST_SECAO, "Polilinha")
+    assert len(est) == 3 and all(p.fechada and len(p.pontos) == 37 for p in est)
+    for p in est:                                       # canto de baixo à direita: arco de raio 16 mm
+        xb = max(x for x, _ in p.pontos)
+        yb = min(y for _, y in p.pontos)
+        cx, cy = xb - 0.016, yb + 0.016
+        assert all(abs(math.hypot(x - cx, y - cy) - 0.016) < 1e-9 for x, y in p.pontos[:9])
+    pontos = _nivel(doc, ad.N_PONTOS, "Círculo")
+    assert pontos and all(abs(c.raio - 0.0125) < 1e-12 for c in pontos)
+    cheios = [o for o in doc.objetos if o.nivel == ad.N_PONTOS and o.anotacao is not None
+              and o.anotacao.padrao_hachura == "Sólida"]
+    assert len(cheios) == len(pontos)
+    textos = [o.anotacao.texto for o in doc.objetos if o.nivel == ad.N_TEXTOS_ARMACAO and o.anotacao is not None]
+    assert textos[-4:] == ["4", "ø 16", "2", "ø 16"]
+    assert _nivel(doc, ad.N_CHAMADA_SECAO, "Linha")
+    assert dict(((n.numero, n.nome) for n in doc.niveis))[ad.N_CHAMADA_SECAO].endswith("(tracejada TQS)")

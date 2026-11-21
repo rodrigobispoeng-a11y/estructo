@@ -158,7 +158,7 @@ def _por_em(f, n0, x, y_topo, alinhar="esquerda"):
 def _ferro(f, p: av.PosicaoAlavanca, aco, pontos, faixa=None, **kw):
     f.objetos.append(dd.ObjetoDesenho(nivel=N_FERRO, ferro=Ferro(
         pontos=pontos, bitola=p.phi, aco=aco, marca=int(p.nome[1:]), faixa=faixa,
-        quantidade=1 if faixa is not None else p.quantidade, **kw)))
+        quantidade=1 if faixa is not None else p.quantidade, ponta_faixa="seta", **kw)))  # 21/11/2026: seta aberta
 
 
 def _croqui_barra(f, p: av.PosicaoAlavanca, aco, faixa=None):

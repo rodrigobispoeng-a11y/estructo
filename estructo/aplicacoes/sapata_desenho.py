@@ -327,7 +327,8 @@ def _croqui(f: _Folha, pos: sp.Posicao, aco: str, faixa: list, origem: tuple, gi
     ang = math.pi / 2 if girado else 0.0
     f.objetos.append(dd.ObjetoDesenho(nivel=N_FERRO, ferro=Ferro(
         pontos=[g(u, v) for u, v in _u_local(pos)], bitola=pos.phi, aco=aco, marca=int(pos.nome[1:]),
-        faixa=faixa, tipo="generico", faixa_desenhada=not e_porta_estribos(pos))))
+        faixa=faixa, tipo="generico", faixa_desenhada=not e_porta_estribos(pos),
+        ponta_faixa="seta")))   # seta aberta nas pontas da faixa (Eng. Rodrigo, 21/11/2026: blocos e sapatas)
     R, P = pos.reta / 100, pos.perna / 100
     f.texto(N_COTA, str(pos.reta), g(R / 2, s * 1.2 * t), angulo=ang)
     # pedido do Eng. Rodrigo (20/11/2026): o texto da perna não encosta na linha do ferro (afastamento = meia largura

@@ -220,7 +220,7 @@ class _Maior(bd._Desenho):
         h, c = b.altura, b.cobrimento
         v = self._corte_em(eixo)
         trechos, topo = self._forma_e_pilar(eixo, v, u0, u1)
-        self._estacas_no_corte(eixo, v, u0, u1)
+        self._estacas_no_corte(eixo, v, u0, u1, cota_livre=eixo == "y")
         outra = "y" if eixo == "x" else "x"
         g = self.gx if eixo == "x" else self.gy
         fg = g.bitola / 1000.0

@@ -225,11 +225,13 @@ class _Desenho:
         return trechos, topo
 
     def _estacas_no_corte(self, eixo: str, v: float, u0: float, u1: float, vista: bool = False,
-                          abaixo_mm: float | None = None) -> None:
+                          abaixo_mm: float | None = None, cota_livre: bool = False) -> None:
         """Estacas da linha do corte (cabeça embutida e interrupção), o lastro e a cota entre elas. `vista`: sem
         estaca no plano, as de além dele aparecem em vista (B-B do bloco de 2 estacas, como o BE25 da prancha 007).
         `abaixo_mm`: o trecho da estaca abaixo do lastro até o meio da interrupção, em mm de papel (BE25: 5 mm); None =
-        o do BE25 em todos os blocos (`ESTACA_ABAIXO_MM`, 21/11/2026)."""
+        o do BE25 em todos os blocos (`ESTACA_ABAIXO_MM`, 21/11/2026). `cota_livre`: em vez de eixo a eixo, a cota em
+        cadeia do vão livre entre as faces das estacas e o diâmetro da última (o B-B do B10 da prancha 006: «90» e «60»,
+        Eng. Rodrigo, 21/11/2026)."""
         abaixo_mm = ESTACA_ABAIXO_MM if abaixo_mm is None else abaixo_mm
         f, t, b = self.f, self.t, self.b
         emb = b.embutimento
@@ -258,6 +260,12 @@ class _Desenho:
         for la, lb in zip(bordas[::2], bordas[1::2]):
             lastro(f, la, lb)
         fundo = -1.2 * t if abaixo_mm is None else -(LASTRO + abaixo_mm * f.mm)
+        if cota_livre and len(rs) > 1:
+            pts = [q for (ua, ra), (ub, rb) in zip(rs, rs[1:]) for q in (ua + ra, ub - rb)] + [rs[-1][0] + rs[-1][1]]
+            pts = sorted(set(round(q, 9) for q in pts))
+            for qa, qb in zip(pts, pts[1:]):
+                f.cota((qa, fundo), (qb, fundo), (0.0, -1.0), 1.4 * t, qb - qa)
+            return
         for ua, ub in zip(us, us[1:]):
             f.cota((ua, fundo), (ub, fundo), (0.0, -1.0), 1.4 * t, ub - ua)
 

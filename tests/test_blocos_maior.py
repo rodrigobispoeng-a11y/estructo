@@ -2,7 +2,7 @@
 (`fundacoes.blocos.armacao.armar_maior`), desenho (`aplicacoes.bloco_maior_desenho`) e colocação 3D
 (`colisao.colocacao.barras_bloco`).
 
-Oráculo à mão: bloco de 6 estacas na geometria do B10 (390 × 240 cm, estacas ø60 a 150 em x e 90 em y, Eng. Rodrigo
+Oráculo à mão: bloco de 6 estacas na geometria do B10 (390 × 240 cm, estacas ø60 a 150 em x e em y, 90 livres entre faces em y, Eng. Rodrigo
 21/11/2026), h = 180, c = 3, embutimento 5; As de distribuição 5 cm² em cada direção, faces 1,5 cm²/m; tirantes em x
 45 e 30 cm², em y 15, 12 e 15 cm². Regras do cabeçalho de `armar_maior`:
 - pele (N1): altura 180 − 5 − 3 = 172; As = 1,5 × 1,72 = 2,58 cm²; ø6,3 C/20: ⌊172/20⌋ + 1 = 9 camadas, 9 × 0,312 =
@@ -29,14 +29,14 @@ from estructo.fundacoes.blocos.contrato import Bloco, Estaca, PilarNoBloco, reta
 
 def _b10():
     est = tuple(Estaca(f"E{i}", x, y, 0.60) for i, (x, y) in enumerate(
-        [(x, y) for y in (-0.45, 0.45) for x in (-1.5, 0.0, 1.5)], 1))
+        [(x, y) for y in (-0.75, 0.75) for x in (-1.5, 0.0, 1.5)], 1))
     cont = ((-1.95, -1.20), (1.95, -1.20), (1.95, 1.20), (-1.95, 1.20))
     return Bloco("B10", cont, 1.80, est, (PilarNoBloco("P1", 0.0, 0.0, retangulo(0.50, 0.20)),),
                  embutimento=0.05, cobrimento=0.03)
 
 
 NEC = ar.Necessidades(as_dist_x=5.0, as_dist_y=5.0, as_face=1.5,
-                      faixas=(ar.Faixa("x", -0.45, 45.0), ar.Faixa("x", 0.45, 30.0), ar.Faixa("y", -1.5, 15.0),
+                      faixas=(ar.Faixa("x", -0.75, 45.0), ar.Faixa("x", 0.75, 30.0), ar.Faixa("y", -1.5, 15.0),
                               ar.Faixa("y", 0.0, 12.0), ar.Faixa("y", 1.5, 15.0)))
 
 
@@ -80,6 +80,8 @@ def test_desenho_do_b10():
     assert doc.aplicacao["arranjo"] == "bloco maior B10"
     textos = {o.anotacao.texto for o in doc.objetos if o.anotacao is not None and o.anotacao.tipo == "Texto"}
     assert {"B10", "(ESCALA 1:25)", "PLANTA", "CORTE  A - A", "CORTE  B - B"} <= textos
+    cotas = [o.anotacao.texto for o in doc.objetos if o.anotacao is not None and o.anotacao.tipo == "Cota alinhada"]
+    assert {"90", "60"} <= set(cotas)      # B-B: vão livre entre as faces das estacas e o diâmetro, como o B10
     assert {"384", "130", "383", "167", "382", "106", "233", "166", "232", "105"} <= textos    # medidas dos croquis
     ferros_ = [o.ferro for o in doc.objetos if o.ferro is not None]
     assert any(f.marca == 2 and f.grupos == 2 and f.quantidade == 20 for f in ferros_)

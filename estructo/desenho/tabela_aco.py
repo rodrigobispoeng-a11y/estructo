@@ -18,8 +18,9 @@ convertidas para mm de papel:
 - Textos em Romans: cabeçalho, títulos e totais com 2,5 mm; valores e unidades com 2,0 mm, com a bitola em ponto
   decimal (12.5) como no modelo.
 - Alinhamento (pedido do Eng. Rodrigo, 21/11/2026, vale para todas as tabelas de ferro): todo texto de cabeçalho,
-  unidade e valor centralizado na horizontal na sua coluna; o nome do elemento e «RESUMO DE AÇO» centralizados na
-  largura da tabela (o nome alinhado à esquerda saía da borda). Só as linhas «Peso Total» seguem o modelo.
+  unidade e valor centralizado na horizontal na sua coluna; «RESUMO DE AÇO» centralizado na largura da tabela; o nome
+  do elemento começa junto da borda esquerda (0,96 mm), medido com a largura real da Romans (a estimativa por
+  caractere era curta para maiúsculas e o nome saía da borda). Só as linhas «Peso Total» seguem o modelo.
 """
 from __future__ import annotations
 
@@ -52,6 +53,7 @@ TEXTOS_CABECALHO_RESUMO = (("AÇO", 0.0, 27.2, 3.44, 2.5), ("BIT", 27.2, 43.3, 3
                            ("COMPR", 43.3, 76.65, 3.40, 2.5), ("PESO", 76.65, 110.0, 3.40, 2.5),
                            ("mm", 27.2, 43.3, 8.18, 2.0), ("m", 43.3, 76.65, 7.71, 2.0),
                            ("kgf", 76.65, 110.0, 7.71, 2.0))
+X_TITULO_ELEMENTO = 0.96          # mm: início do nome do elemento, junto da borda esquerda
 X_PESO_TOTAL, X_PESO_TOTAL_VALOR = 2.93, 76.57
 
 
@@ -70,6 +72,14 @@ def _centro(textos, texto, x_ini, x_fim, y_base, altura):
     """Texto centralizado entre x_ini e x_fim (o desenho guarda o meio da base, então a inserção é o meio)."""
     from estructo.desenho.ferro_desenho import _texto
     textos.append(_texto(str(texto), ((x_ini + x_fim) / 2.0, y_base), 0.0, altura))
+
+
+def _texto_a_partir(textos, texto, x, y_base, altura, k=1.0):
+    """Texto que começa em x, com a largura real da Romans (o desenho guarda o meio da base)."""
+    from estructo.desenho.ferro_desenho import _texto
+    from estructo.desenho.fonte_romans import largura_do_texto
+    texto = str(texto)
+    textos.append(_texto(texto, (x + largura_do_texto(texto, altura) / 2.0 * k, y_base), 0.0, altura))
 
 
 def _campo(textos, valor, x, formato, y_base, altura, k=1.0):
@@ -125,7 +135,7 @@ def desenho_tabela(blocos, origem, escala: float) -> DesenhoTabela:
         if titulo:
             for x in (0.0, LARGURA_MM):
                 linhas.append(_linha([(X(x), Y(y)), (X(x), Y(y + TITULO_MM))]))
-            _centro(textos, titulo, X(0), X(LARGURA_MM), Y(y + BASE_TITULO_MM), TEXTO_GRANDE_MM)
+            _texto_a_partir(textos, titulo, X(X_TITULO_ELEMENTO), Y(y + BASE_TITULO_MM), TEXTO_GRANDE_MM, k)
             y += TITULO_MM
             linhas.append(_linha([(X(xs[1]), Y(y)), (X(LARGURA_MM), Y(y))]))
         for l in posicoes:

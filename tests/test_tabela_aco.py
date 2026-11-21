@@ -45,7 +45,10 @@ def test_textos_centralizados_na_coluna():
     assert quant.pontos[0][0] == pytest.approx((61.4 + 75.2) / 2)
     assert t.altura_texto == 2.0 and t.fonte == "Romans"
     titulo = [x for x in d.textos if x.texto == "P1"][0]
-    assert titulo.altura_texto == 2.5 and titulo.pontos[0] == pytest.approx((55.0, -(13.12 + 3.44)))
+    assert titulo.altura_texto == 2.5 and titulo.pontos[0][1] == pytest.approx(-(13.12 + 3.44))
+    # o nome do elemento começa a 0,96 mm da borda esquerda (21/11/2026): meio = 0,96 + largura real / 2
+    from estructo.desenho.fonte_romans import largura_do_texto
+    assert titulo.pontos[0][0] == pytest.approx(0.96 + largura_do_texto("P1", 2.5) / 2)
 
 
 def test_escala_e_origem():

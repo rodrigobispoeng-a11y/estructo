@@ -535,3 +535,14 @@ def test_subsolo_abaixo_do_terreno_e_sobressolo():
     so_tipo = Edificio("T", "Residencial", pavimentos=[
         Pavimento("Tipo", -3.0, 3.0, "Tipo"), Pavimento("Subsolo", 0.0, 3.0, "Subsolo")])
     assert "abaixo do terreno" in problemas_ordem_pavimentos(so_tipo)[0][1]
+
+
+def test_motivo_do_controle_rigoroso_desabilitado_fica_visivel(qtbot):
+    """21/11/2026: no perfil 2023 a caixa fica cinza (7.4.7.4, D-02) e o motivo aparece embaixo, não só na dica."""
+    j = JanelaEdificio(_torre(), projeto=_projeto())
+    qtbot.addWidget(j)
+    j.show()
+    j.norma.setCurrentText("NBR 6118:2023 + Emenda 2026")
+    assert not j.controle.isEnabled() and j.motivo_controle.isVisible()
+    j.norma.setCurrentText("NBR 6118:2014 (só validação)")
+    assert j.controle.isEnabled() and not j.motivo_controle.isVisible()

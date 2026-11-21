@@ -736,6 +736,12 @@ class JanelaEdificio(QDialog):
         self.controle.setChecked(edificio.controle_rigoroso)
         form_caa.addRow("Classe de agressividade ambiental", self.caa)
         form_caa.addRow("", self.controle)
+        # 21/11/2026: a caixa cinza no perfil 2023 não dizia por quê (o motivo só estava na dica)
+        self.motivo_controle = QLabel(dur.AVISO_CONTROLE_2023)
+        self.motivo_controle.setObjectName("motivoControle")
+        self.motivo_controle.setWordWrap(True)
+        self.motivo_controle.setStyleSheet(f"color:{CORES.texto_secundario};")
+        form_caa.addRow("", self.motivo_controle)
         caixa_cob.addLayout(form_caa)
         grade = QGridLayout()
         for k, titulo in enumerate(("Elemento", "Norma", "Substituir por (opcional)", "Origem")):
@@ -1459,6 +1465,7 @@ class JanelaEdificio(QDialog):
         aplicavel = dur.reducao_controle_aplicavel(self.norma.currentText())
         self.controle.setEnabled(aplicavel)   # no perfil 2023 a caixa fica cinza, com o motivo na dica
         self.controle.setToolTip("" if aplicavel else dur.AVISO_CONTROLE_2023)
+        self.motivo_controle.setVisible(not aplicavel)
         validas = (self.tabela.valido() and self.tabela_corpos.valido() and self.tabela_juntas.valido()
                    and self.tabela_vento.valido() and all(c.valido() for c in self.campos_cobrimento.values())
                    and all(c.valido() for c in self.campos_empuxo.values()))

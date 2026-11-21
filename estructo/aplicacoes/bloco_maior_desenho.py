@@ -1,0 +1,255 @@
+"""D-433 (Eng. Rodrigo, 21/11/2026: «Sim, igual ao B10»): documento de desenho da armação dos blocos de 4 ou mais
+estacas no arranjo do B10 da prancha 006 do escritório (DXF só na pasta privada do projeto, nunca no repositório).
+Sem Qt. Peças de `fundacoes.blocos.armacao.armar_maior`: pele, faixas (tirantes) e gaiolas x e y.
+
+Arranjo do B10 (com as regras do de 2 estacas, BE25, que valem para todos os blocos desde 21/11/2026):
+- título, «(ESCALA 1:25)» e «PLANTA» como o de 2 estacas; símbolo de corte do BE25, faixas com seta aberta;
+- planta: forma, pilar, estacas, as barras de baixo desenhadas (gaiolas e tirantes), a faixa da gaiola y em cima
+  («2x26 N5 C/15») e a da gaiola x à esquerda («2x36 N3 C/6.7»); cotas totais;
+- à direita da planta, o croqui da pele com o 2º U da camada por cima (as emendas lado a lado);
+- CORTE A-A pela linha de estacas em x e CORTE B-B pela linha em y: a gaiola paralela ao corte em vista (o ∩ de cima e
+  o U de baixo, pernas sobrepostas no meio da altura), o tirante paralelo com os cantos no raio de dobra, as barras da
+  outra direção cortadas (gaiola em cima e embaixo, tirantes agrupados sobre as estacas, sem marca nem leque), a pele
+  cortada nas faces, faixa da pele à esquerda, cotas à direita;
+- croquis: embaixo do A-A a gaiola x (∩ com a sobreposição indicada) e o tirante x («2x9 N2», cantos arredondados);
+  embaixo do B-B a gaiola y e o tirante y; chamadas numa linha embaixo, como o BE25.
+Coordenadas em m, origem no centro do bloco em planta.
+"""
+from __future__ import annotations
+
+import math
+from dataclasses import asdict
+
+from estructo.aplicacoes import bloco_desenho as bd
+from estructo.aplicacoes import bloco_duas_estacas_desenho as b2
+from estructo.desenho import documento as dd
+from estructo.desenho.ferro_desenho import AFASTAMENTO_TEXTO_MM, FORMATO_ESCRITORIO, Ferro
+from estructo.fundacoes.blocos import armacao as ar
+from estructo.fundacoes.blocos.contrato import Bloco, bloco_para_dict
+
+SOBREPOSICAO_MM = 0.7        # o ∩ da gaiola no croqui, mais largo que o U de cada lado (N3 do B10)
+FAIXA_PLANTA_T = 1.2         # faixa da gaiola a 1,2·t da forma (como as faixas do bloco comum)
+
+
+class _Maior(bd._Desenho):
+    """Bloco maior no arranjo do B10 (D-433)."""
+
+    def __init__(self, bloco: Bloco, arm: ar.ArmacaoBloco, escala: int):
+        super().__init__(bloco, arm, escala, 0)
+        self.maior = True
+        self.gx, self.gy = self.pecas["gaiola x"], self.pecas["gaiola y"]
+        self.pele = self.pecas["pele"]
+        self.tirantes = {d: [p for p in arm.pecas if p.familia == f"faixa {d}"] for d in ("x", "y")}
+        b = bloco
+        self.caixa = bd._caixa_bloco(b)
+        c = b.cobrimento
+        self.fp, self.fgx, self.fgy = (q.bitola / 1000.0 for q in (self.pele, self.gx, self.gy))
+        # eixos (m): a gaiola x por fora (logo por dentro da pele), a y por dentro da x
+        self.o_gx = c + self.fp + self.fgx / 2.0                  # das faces x0/x1 ao eixo das pernas da gaiola x
+        self.o_gy = c + self.fp + self.fgy / 2.0                  # das faces y0/y1 ao eixo das pernas da gaiola y
+        emb, h = b.embutimento, b.altura
+        self.z_bx, self.z_tx = emb + self.fgx / 2.0, h - c - self.fgx / 2.0               # gaiola x: fundo e topo
+        self.z_by, self.z_ty = emb + self.fgx + self.fgy / 2.0, h - c - self.fgx - self.fgy / 2.0   # y por dentro
+
+    # ------------------------------------------------------------------ planta
+    def _faixas_planta(self, x0, y0, x1, y1) -> None:
+        """A faixa da gaiola y em cima (barras paralelas a y distribuídas em x) e a da x à esquerda, como o B10."""
+        t = self.t
+        self.faixa = {"gaiola y": self._faixa(self.gy, "y", FAIXA_PLANTA_T * t, x0, y0, x1, y1),
+                      "gaiola x": self._faixa(self.gx, "x", FAIXA_PLANTA_T * t, x0, y0, x1, y1)}
+
+    def posicoes_gaiola(self, d: str) -> list:
+        """Coordenadas transversais (m) das barras da gaiola `d`, por igual entre as pernas da outra gaiola."""
+        x0, y0, x1, y1 = self.caixa
+        peca = self.gx if d == "x" else self.gy
+        lo, hi = (y0, y1) if d == "x" else (x0, x1)
+        borda = (self.o_gy if d == "x" else self.o_gx) + (self.fgy if d == "x" else self.fgx) / 2.0 \
+            + peca.bitola / 2000.0
+        n = peca.quantidade
+        a, b = lo + borda, hi - borda
+        return [a + (b - a) * i / (n - 1) if n > 1 else (a + b) / 2.0 for i in range(n)]
+
+    def posicoes_tirante(self, peca: ar.Peca) -> list:
+        """Coordenadas transversais (m) das barras do tirante: n barras por igual na largura 1,2·φ da estaca,
+        centradas na linha (NBR 6118:2023 22.7.4.1.1)."""
+        em_x = peca.familia == "faixa x"
+        sob = [e.largura((0.0, 1.0) if em_x else (1.0, 0.0)) for e in self.b.estacas
+               if abs((e.y if em_x else e.x) - peca.posicao) < 1e-6]
+        larg = ar.FAIXA_SOBRE_DIAMETRO * min(sob, default=0.0) - peca.bitola / 1000.0
+        n = peca.quantidade
+        a = peca.posicao - larg / 2.0
+        return [a + larg * i / (n - 1) if n > 1 else peca.posicao for i in range(n)]
+
+    def _barras_planta(self) -> None:
+        """As barras de baixo em planta, uma linha por barra no trecho reto: as gaiolas e os tirantes (B10)."""
+        x0, y0, x1, y1 = self.caixa
+        f = self.f
+        for y in self.posicoes_gaiola("x"):
+            f.prim(bd.N_BARRA_PLANTA, "Linha", [(x0 + self.o_gx, y), (x1 - self.o_gx, y)])
+        for x in self.posicoes_gaiola("y"):
+            f.prim(bd.N_BARRA_PLANTA, "Linha", [(x, y0 + self.o_gy), (x, y1 - self.o_gy)])
+        for d in ("x", "y"):
+            for peca in self.tirantes[d]:
+                for v in self.posicoes_tirante(peca):
+                    if d == "x":
+                        f.prim(bd.N_BARRA_PLANTA, "Linha", [(x0 + self.o_gx, v), (x1 - self.o_gx, v)])
+                    else:
+                        f.prim(bd.N_BARRA_PLANTA, "Linha", [(v, y0 + self.o_gy), (v, y1 - self.o_gy)])
+
+    # ------------------------------------------------------------------ cortes
+    def corte(self, eixo: str) -> list:
+        """Corte em coordenadas locais (u ao longo do corte, z para cima, base do bloco em z = 0)."""
+        f, t, b = self.f, self.t, self.b
+        n0 = len(f.objetos)
+        x0, y0, x1, y1 = self.caixa
+        u0, u1 = (x0, x1) if eixo == "x" else (y0, y1)
+        h, c = b.altura, b.cobrimento
+        v = self._corte_em(eixo)
+        trechos, topo = self._forma_e_pilar(eixo, v, u0, u1)
+        self._estacas_no_corte(eixo, v, u0, u1)
+        outra = "y" if eixo == "x" else "x"
+        g = self.gx if eixo == "x" else self.gy
+        fg = g.bitola / 1000.0
+        o = self.o_gx if eixo == "x" else self.o_gy
+        zb, zt = (self.z_bx, self.z_tx) if eixo == "x" else (self.z_by, self.z_ty)
+        perna = g.trechos[0] / 100.0
+        # gaiola em vista: o ∩ de cima (pernas por fora) e o U de baixo (pernas um ø para dentro), sobrepostas
+        ua, ub = u0 + o, u1 - o
+        f.prim(bd.N_FERRO, "Polilinha", [(ua, zt + fg / 2 - perna), (ua, zt), (ub, zt), (ub, zt + fg / 2 - perna)])
+        f.prim(bd.N_FERRO, "Polilinha", [(ua + fg, zb - fg / 2 + perna), (ua + fg, zb), (ub - fg, zb),
+                                         (ub - fg, zb - fg / 2 + perna)])
+        # tirante em vista (o da linha do corte), cantos no raio de dobra, por dentro das pernas da gaiola
+        for peca in self.tirantes[eixo]:
+            if abs(peca.posicao - v) > 1e-6 or peca.camada != 1:
+                continue
+            ft = peca.bitola / 1000.0
+            r = (ar._pino(peca.bitola, "50A") / 2.0 + peca.bitola / 20.0) / 100.0
+            za = zb + (fg + ft) / 2.0 if eixo == "x" else zb + (fg + ft) / 2.0
+            f.prim(bd.N_FERRO, "Polilinha", b2._u_arredondado(ua + 2 * fg + ft / 2, za, ub - 2 * fg - ft / 2,
+                                                              za - ft / 2 + peca.trechos[0] / 100.0, r))
+            break
+        # barras da outra direção cortadas: gaiola em cima e embaixo, por dentro das linhas (sem sobrepor)
+        go = self.gy if eixo == "x" else self.gx
+        zbo, zto = (self.z_by, self.z_ty) if eixo == "x" else (self.z_bx, self.z_tx)
+        ro = self._r(go.bitola)
+        for u in self.posicoes_gaiola(outra):
+            if ua + fg < u < ub - fg:
+                self._ponto(u, zb + fg / 2 + ro, go.bitola)
+                self._ponto(u, zt - fg / 2 - ro, go.bitola)
+        # tirantes da outra direção cortados sobre as estacas, sem marca nem leque (B10)
+        for peca in self.tirantes[outra]:
+            rt = self._r(peca.bitola)
+            z = zb + fg / 2 + rt + (2 * rt + 0.02 if peca.camada == 2 else 0.0)
+            for u in self.posicoes_tirante(peca):
+                self._ponto(u, z, peca.bitola)
+        if "arranque" not in self.pecas:
+            self._arranques(trechos, topo, zb + fg / 2 + 2 * ro)
+        # pele cortada nas faces, por fora das pernas da gaiola e tangente a elas
+        pele = self.pele
+        n = pele.quantidade
+        rp = self._r(pele.bitola)
+        za, zz = zb + 4 * ro, zt - 4 * ro
+        passo = (zz - za) / (n - 1) if n > 1 else 0.0
+        for i in range(n):
+            for u in (ua - fg / 2 - rp, ub + fg / 2 + rp):
+                self._ponto(u, za + i * passo, pele.bitola)
+        self.faixa_pele = [(u0 - 1.4 * t, za), (u0 - 1.4 * t, zz), (pele.espacamento_cm or 1) / 100.0, n]
+        f.cota((u1, -bd.LASTRO), (u1, 0.0), (1.0, 0.0), 1.6 * t, bd.LASTRO)
+        f.cota((u1, 0.0), (u1, h), (1.0, 0.0), 1.6 * t, h)
+        return f.objetos[n0:]
+
+    # ------------------------------------------------------------------ croquis
+    def croqui(self, peca: ar.Peca, faixa=None, quantidade: int = 1, grupos: int = 1, arredondado: bool = False,
+               altura_gaiola: float | None = None) -> list:
+        """U com as pernas para cima como o B10 e o BE25: medida do reto por dentro, junto da linha, pernas ao lado,
+        chamada numa linha embaixo. Na gaiola (`altura_gaiola`, m), o ∩ de cima desenhado por cima do U, um pouco
+        mais largo, com as pernas descendo até a metade de baixo (a sobreposição das duas peças, como o N3 do B10);
+        o ∩ é só desenho: a quantidade e o comprimento ficam no U (`grupos` = 2)."""
+        f = self.f
+        mm = f.mm
+        n0 = len(f.objetos)
+        perna, reto = peca.trechos[0] / 100.0, peca.trechos[1] / 100.0
+        f.objetos.append(dd.ObjetoDesenho(nivel=bd.N_FERRO, ferro=Ferro(
+            ponta_faixa="seta", pontos=bd._u(reto, perna, True), bitola=peca.bitola, aco="50A", marca=peca.marca,
+            faixa=faixa, quantidade=1 if faixa else quantidade, grupos=grupos, comprimento_cm=peca.comprimento_cm,
+            arcos=None if arredondado else [], chamada=[reto / 2.0, -b2.CHAMADA_U_MM * mm], chamada_uma_linha=True)))
+        f.texto(bd.N_COTA, str(peca.trechos[1]), (reto / 2.0, b2.MEDIDA_MM * mm))
+        for u in (-b2.MEDIDA_MM * mm, reto + b2.MEDIDA_MM * mm):
+            f.texto(bd.N_COTA, str(peca.trechos[0]), (u, perna / 2.0), angulo=math.pi / 2)
+        if altura_gaiola is not None:
+            k = SOBREPOSICAO_MM * mm
+            topo = altura_gaiola
+            f.prim(bd.N_ANEL_PELE, "Polilinha", [(-k, topo - perna), (-k, topo), (reto + k, topo),
+                                                 (reto + k, topo - perna)])
+        return f.objetos[n0:]
+
+def documento(bloco: Bloco, arm: ar.ArmacaoBloco, escala: int = bd.ESCALA) -> dd.DocumentoDesenho:
+    """Documento "armadura_fundacao" do bloco maior no arranjo do B10 da prancha 006 (D-433)."""
+    d = _Maior(bloco, arm, escala)
+    f, t = d.f, d.t
+    vao = bd.VAO * t
+    d.planta()
+    planta = f.caixa()
+    x0, y0, x1, y1 = d.caixa
+
+    n_aa = len(f.objetos)
+    aa = d.corte("x")
+    cx = f.caixa(aa)
+    dy = planta[1] - 2.5 * vao - cx[3]
+    bd._mover_corte(aa, 0.0, dy)                      # alinhado com a planta
+    faixa_pele = [(d.faixa_pele[0][0], d.faixa_pele[0][1] + dy),
+                  (d.faixa_pele[1][0], d.faixa_pele[1][1] + dy)] + d.faixa_pele[2:]
+    caixa_aa = f.caixa(f.objetos[n_aa:])
+    f.texto(bd.N_VISTAS, "CORTE  A - A", (caixa_aa[0], caixa_aa[3] + 2.5 * t), altura_mm=bd.TITULO_MM,
+            alinhar="esquerda")
+
+    n_bb = len(f.objetos)
+    bb = d.corte("y")
+    cx = f.caixa(bb)
+    dx_bb = caixa_aa[2] + vao + bd.AFASTA_BB_T * t - cx[0]
+    bd._mover_corte(bb, dx_bb, dy)
+    caixa_bb = f.caixa(f.objetos[n_bb:])
+    f.texto(bd.N_VISTAS, "CORTE  B - B", (caixa_bb[0], caixa_bb[3] + 2.5 * t), altura_mm=bd.TITULO_MM,
+            alinhar="esquerda")
+    xb = d.faixa_pele[0][0] + dx_bb
+    f.texto(bd.N_COTA, bd._texto_faixa_pele(d.pele), (xb - 0.6 * t, (caixa_bb[1] + caixa_bb[3]) / 2),
+            angulo=math.pi / 2)
+
+    # pele à direita da planta, o topo na face de cima da forma (com o 2º U da camada)
+    novos = d.ferro_u(d.pele, faixa_pele, para_cima=True, grupos=d.pele.grupos)
+    novos += d.segundo_u_da_pele(d.pele)
+    c = f.caixa(novos)
+    b2._mover(novos, max(caixa_bb[0], planta[2] + vao) - c[0], y1 - c[3])
+
+    # croquis: a gaiola (com a faixa da planta) e os tirantes da direção, embaixo do corte dela
+    for caixa, eixo, meio in ((caixa_aa, "x", (x0 + x1) / 2), (caixa_bb, "y", (y0 + y1) / 2 + dx_bb)):
+        g = d.gx if eixo == "x" else d.gy
+        altura = (d.z_tx - d.z_bx) if eixo == "x" else (d.z_ty - d.z_by)
+        itens = [(g, d.faixa[f"gaiola {eixo}"], 1, 2, False, altura)]
+        por_marca: dict[int, list] = {}
+        for p in d.tirantes[eixo]:
+            por_marca.setdefault(p.marca, []).append(p)
+        for ps in por_marca.values():          # faixas iguais num croqui só, «kxn» (B10: «2x9 N2»)
+            iguais = len({p.quantidade for p in ps}) == 1
+            itens.append((ps[0], None, sum(p.quantidade for p in ps), len(ps) if iguais else 1, True, None))
+        baixo = caixa[1] - vao
+        for peca, faixa, q, k, arred, altura_g in itens:
+            novos = d.croqui(peca, faixa=faixa, quantidade=q, grupos=k, arredondado=arred, altura_gaiola=altura_g)
+            c = f.caixa(novos)
+            b2._mover(novos, meio - peca.trechos[1] / 200.0, baixo - c[3])
+            baixo = f.caixa(novos)[1] - b2.CHAMADA_T * t - vao
+
+    # «PLANTA», escala e título como o de 2 estacas
+    topo_planta = max(fx[0][1] for fx in d.faixa.values() if abs(fx[0][1] - fx[1][1]) < 1e-9) \
+        + (AFASTAMENTO_TEXTO_MM + bd.TEXTO_MM) * f.mm
+    f.texto(bd.N_VISTAS, "PLANTA", (x0, topo_planta + 2.5 * t), altura_mm=bd.TITULO_MM, alinhar="esquerda")
+    ytopo = f.caixa()[3]
+    f.texto(bd.N_VISTAS, f"(ESCALA 1:{escala})", (planta[0], ytopo + 1.5 * t), altura_mm=bd.TITULO_MM,
+            alinhar="esquerda")
+    f.texto(bd.N_TITULO, bloco.id, (planta[0], ytopo + 4.0 * t), altura_mm=bd.NOME_MM, alinhar="esquerda")
+    doc = dd.DocumentoDesenho(tipo="armadura_fundacao", nome=bloco.id, escala=escala,
+                              niveis=[dd.NivelDesenho(n, nome) for n, nome in bd.NIVEIS], objetos=f.objetos)
+    doc.aplicacao = {"tipo": "bloco", "formato": FORMATO_ESCRITORIO, "escala": escala, "arranjo": "bloco maior B10",
+                     "dados": bloco_para_dict(bloco), "pecas": [asdict(p) for p in arm.pecas],
+                     "folgas_3d": arm.folgas_3d, "objetos": [o.id for o in doc.objetos]}
+    return doc

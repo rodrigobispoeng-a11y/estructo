@@ -523,8 +523,97 @@ def armar_duas_estacas(bloco: Bloco, nec: Necessidades, par: Parametros = Parame
     return ArmacaoBloco(bloco.id, tuple(_numerar(pecas)), tuple(nec.avisos), False)
 
 
+# --- blocos maiores (4 ou mais estacas): arranjo do B10 da prancha 006 do escritório (D-433) ---------------------------
+ESTACAS_BLOCO_MAIOR_B10 = 4
+
+
+def armar_maior(bloco: Bloco, nec: Necessidades, par: Parametros = Parametros()) -> ArmacaoBloco:
+    """D-433 (Eng. Rodrigo, 21/11/2026: «Sim, igual ao B10»): bloco de 4 ou mais estacas armado como o B10 da prancha
+    006. Peças, na ordem das marcas (N1 a N5 do B10):
+    - pele: pares de U horizontais, como em `armar` (o N1 do B10, «2x12 N1 C/15»);
+    - faixa x: tirante sobre cada linha de estacas em x, n = ⌈As/A⌉ barras na largura 1,2·φ da estaca (22.7.4.1.1),
+      U de reto ⌈lx − 2c − 2ø_pele⌉ e pernas h − emb − c − 2,5 − ø (a regra do BE25, D-429; hipótese conservadora da
+      D-433, a prancha não mostra a regra das pernas); faixas iguais têm a mesma marca («2x9 N2»);
+    - gaiola x: em cada posição um ∩ de cima e um U de baixo (a mesma peça, `grupos` = 2), barras paralelas a x
+      distribuídas em y com As = máx(As de distribuição inferior, As das faces na largura); reto ⌈lx − 2c − 2ø_pele⌉,
+      pernas ⌈(H + ℓ0)/2⌉, H = h − emb − c a altura da gaiola, ℓ0 = 40·ø (o traspasse da pele, D-249);
+    - faixa y e gaiola y: idem em y, a gaiola y por dentro da x (H menor de 2·ø_x) e o tirante y sobre o x (pernas ø_x
+      mais curtas).
+    Sem malha inferior nem superior separadas (a gaiola faz as duas). Faixa que não cabe numa camada vai em duas, como
+    em `armar` (Q.9f5, uma marca por camada)."""
+    x0, x1, y0, y1 = _retangulo(bloco)
+    lx, ly, h = 100 * (x1 - x0), 100 * (y1 - y0), 100 * bloco.altura
+    c, emb = 100 * bloco.cobrimento, 100 * bloco.embutimento
+    for f in nec.faixas:
+        if f.direcao not in ("x", "y"):
+            raise ForaDoDominio("tirante fora das direções x e y: detalhe automático não disponível (D-249)")
+    # pele (como `armar`, modelo de partida sem as folgas do 3D)
+    altura_pele = h - emb - c
+    phi_p, s_p, camadas_p = _malha(nec.as_face * altura_pele / 100.0, altura_pele, par, par.bitola_min_pele,
+                                   par.s_max_pele)
+    perna_p = _mais_proximo((ly - 2 * c + par.folga_pele + par.traspasse_pele * phi_p / 10.0) / 2.0)
+    pele = Peca("pele", phi_p, camadas_p, s_p, (perna_p, _cm(lx - 2 * c + par.folga_pele), perna_p), grupos=2)
+    altura = h - emb - c
+    pecas_dir: dict[str, list[Peca]] = {}
+    phi_dir: dict[str, float] = {}
+    for d in ("x", "y"):
+        em_x = d == "x"
+        comp, larg_total = (lx, ly) if em_x else (ly, lx)
+        reto = int(math.ceil(comp - 2 * c - 2 * phi_p / 10.0 - 1e-6))
+        largura = larg_total - 2 * c - 2 * phi_p / 10.0
+        as_d = max(nec.as_dist_x if em_x else nec.as_dist_y, nec.as_face * largura / 100.0, MIN_AS)
+        phi_g, s_g, n_g = _malha(as_d, largura, par, par.bitola_min_inferior, par.s_max_inferior)
+        abaixo = 0.0 if em_x else 2 * phi_dir["x"] / 10.0           # a gaiola y por dentro da x
+        perna_g = int(math.ceil((altura - abaixo + par.traspasse_pele * phi_g / 10.0) / 2.0 - 1e-6))
+        tirantes: list[Peca] = []
+        for f in (f for f in nec.faixas if f.direcao == d):
+            sob = [e.largura((0.0, 1.0) if em_x else (1.0, 0.0)) for e in bloco.estacas
+                   if abs((e.y if em_x else e.x) - f.posicao) < 1e-6]
+            larg = FAIXA_SOBRE_DIAMETRO * 100 * min(sob, default=0.0)
+            phi, n, k = _faixa(f.as_cm2, larg, phi_g, par)
+            sobe = 0.0 if em_x else phi_dir.get("tx", 0.0) / 10.0       # o tirante y assenta no x
+            perna = _meio_para_cima(h - emb - c - FOLGA_TIRANTE - phi / 10.0 - sobe)
+            if k == 1:
+                tirantes.append(Peca(f"faixa {d}", phi, n, None, (perna, reto, perna), posicao=f.posicao))
+            else:   # Q.9f5: ⌈n/2⌉ em baixo; o resto a ø + av acima, num U por dentro (como `armar`)
+                n1 = (n + 1) // 2
+                av = max(2.0, phi / 10.0, 0.5 * DMAX_AGREGADO)
+                tirantes.append(Peca(f"faixa {d}", phi, n1, None, (perna, reto, perna), posicao=f.posicao,
+                                     camadas=2, camada=1))
+                perna_2 = perna - int(math.ceil(phi / 10.0 + av - 1e-9))
+                tirantes.append(Peca(f"faixa {d}", phi, n - n1, None,
+                                     (perna_2, reto - int(round(2 * recuo_segunda_camada(phi))), perna_2),
+                                     posicao=f.posicao, camadas=2, camada=2))
+            if em_x:
+                phi_dir["tx"] = max(phi_dir.get("tx", 0.0), phi)
+        phi_dir[d] = phi_g
+        pecas_dir[d] = tirantes + [Peca(f"gaiola {d}", phi_g, n_g, s_g, (perna_g, reto, perna_g), grupos=2)]
+    pecas = [pele] + pecas_dir["x"] + pecas_dir["y"]
+    if nec.arranque is not None:
+        a = nec.arranque
+        pecas.append(Peca("arranque", a.bitola, a.quantidade, None, (a.comprimento_cm,)))
+    if nec.estribos is not None:
+        e = nec.estribos
+        pecas.append(Peca("estribo", e.bitola, e.quantidade, e.espacamento_cm, (e.comprimento_cm,)))
+    return ArmacaoBloco(bloco.id, tuple(_numerar(pecas)), tuple(nec.avisos), False)
+
+
 def armar_bloco(bloco: Bloco, nec: Necessidades, par: Parametros = Parametros()) -> ArmacaoBloco:
-    """O arranjo do bloco: 2 estacas em linha pela D-429 (prancha 007); os demais pelo modelo de 14/11/2026."""
+    """O arranjo do bloco: 2 estacas em linha pela D-429 (prancha 007); 4 ou mais estacas em bloco retangular de lados
+    paralelos a x e y pela D-433 (B10 da prancha 006); os demais pelo modelo de 14/11/2026."""
     if em_linha_x(bloco) and all(f.direcao == "x" for f in nec.faixas):
         return armar_duas_estacas(bloco, nec, par)
+    if len(bloco.estacas) >= ESTACAS_BLOCO_MAIOR_B10 and _e_retangulo(bloco) \
+            and all(f.direcao in ("x", "y") for f in nec.faixas):
+        return armar_maior(bloco, nec, par)
     return armar(bloco, nec, par)
+
+
+def _e_retangulo(bloco: Bloco) -> bool:
+    """Contorno retangular de lados paralelos a x e y (o domínio do detalhe automático, D-249)."""
+    try:
+        x0, x1, y0, y1 = _retangulo(bloco)
+    except ForaDoDominio:
+        return False
+    pts = {(round(p[0], 6), round(p[1], 6)) for p in bloco.contorno}
+    return len(bloco.contorno) == 4 and pts == {(round(x, 6), round(y, 6)) for x in (x0, x1) for y in (y0, y1)}

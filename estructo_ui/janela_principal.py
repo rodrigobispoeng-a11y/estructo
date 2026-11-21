@@ -597,6 +597,8 @@ class JanelaPrincipal(QMainWindow):
         self.arvore.setSelectionMode(QTreeView.SelectionMode.ExtendedSelection)
         self.arvore.doubleClicked.connect(self._ao_clicar_duas_vezes)
         self.arvore.clicked.connect(self._ao_clicar_na_arvore)
+        self.arvore.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)    # pedido de 21/11/2026
+        self.arvore.customContextMenuRequested.connect(self._menu_da_arvore)
         coluna.addWidget(self.arvore, 1)
         caixa.setMinimumWidth(236)   # "Elementos especiais" inteiro no 3º nível (pedido de 08/11/2026)
         return caixa
@@ -5979,6 +5981,58 @@ class JanelaPrincipal(QMainWindow):
             self.editar_criterios()
         elif isinstance(dado, tuple) and dado[0] in ("grupo", "pasta_edificio"):
             self.abrir_editor(alvo_do_item(dado, self._rotulos))
+
+    # --- botão direito no edifício da árvore (pedido do Eng. Rodrigo, 21/11/2026) --------------------------------
+    ACOES_EDIFICIO = ("Duplicar edifício", "Editar edifício", "Renomear edifício", "Apagar edifício")
+
+    def _menu_da_arvore(self, posicao) -> None:
+        from PySide6.QtWidgets import QMenu
+        item = self.modelo_arvore.itemFromIndex(self.arvore.indexAt(posicao))
+        dado = item.data() if item is not None else None
+        if not (isinstance(dado, tuple) and dado[0] == "edificio"):
+            return
+        menu = QMenu(self.arvore)
+        for rotulo, nome_icone in zip(self.ACOES_EDIFICIO, ("copiar", "editar_edificio", "texto", "apagar")):
+            acao = menu.addAction(icone(nome_icone), rotulo)
+            acao.triggered.connect(lambda *_, r=rotulo, i=dado[1]: self.acao_no_edificio(r, i))
+        menu.exec(self.arvore.viewport().mapToGlobal(posicao))
+
+    def pedir_nome_edificio(self, edificio) -> str | None:
+        """Gancho dos testes: o nome novo (janela com «Sugerir nome padrão») ou None."""
+        from estructo_ui.janelas.edificio import DialogoRenomearEdificio
+        dialogo = DialogoRenomearEdificio(self.projeto, edificio, self)
+        return dialogo.nome_escolhido() if dialogo.exec() else None
+
+    def confirmar_apagar_edificio(self, edificio) -> bool:
+        """Gancho dos testes: confirmação antes de apagar."""
+        resposta = QMessageBox.question(
+            self, "Apagar edifício", f"Apagar {edificio.nome} com as plantas, as folhas e os critérios dele?\n"
+            "Ctrl+Z na aba Projeto (configurações) desfaz.")
+        return resposta == QMessageBox.StandardButton.Yes
+
+    def acao_no_edificio(self, acao: str, edificio_id: str) -> bool:
+        from estructo_ui.janelas import edificio as jed
+        e = next((x for x in self.projeto.edificios if x.id == edificio_id), None) if self.projeto else None
+        if e is None:
+            return False
+        if acao == "Editar edifício":
+            self.editar_edificio(e.id)
+            return True
+        if acao == "Duplicar edifício":
+            self._configurar(jed.duplicar(self.projeto, e))
+            self.statusBar().showMessage(f"{self.projeto.edificios[-1].nome} criado", 4000)
+            return True
+        if acao == "Renomear edifício":
+            nome = self.pedir_nome_edificio(e)
+            if nome and nome != e.nome:
+                self._configurar(jed.RenomearEdificio(self.projeto, e, nome))
+                return True
+            return False
+        if acao == "Apagar edifício" and self.confirmar_apagar_edificio(e):
+            self._configurar(jed.apagar(self.projeto, e))
+            self.statusBar().showMessage(f"{e.nome} apagado", 4000)
+            return True
+        return False
 
     def editar_edificio(self, edificio_id: str | None = None) -> None:
         """Abre Edifício e pavimentos (C.3). Sem edifício no projeto, cria o primeiro."""

@@ -77,3 +77,43 @@ def proximo_titulo(padrao: PadraoTitulo, usados: list[str], ignorar: str | None 
     while n in ocupados:
         n += 1
     return padrao.titulo(n)
+
+
+# --- nome padrão do edifício (Eng. Rodrigo, 21/11/2026: «Sugerir nome padrão» no Renomear edifício) ------------------
+# Modelo do escritório: E2026XXX-RES-FULANO-R0 = E (estrutura) + ano + sequência do projeto (3 dígitos), o uso, o
+# cliente ou empreendimento e a revisão. Siglas do uso e palavras ignoradas no cliente: hipótese (D-430).
+SIGLAS_USO = {"Residencial": "RES", "Comercial (lojas)": "COM", "Escritórios": "ESC", "Garagem e estacionamento": "GAR",
+              "Hoteleiro": "HOT", "Hospitalar": "HOS", "Escolar": "EDU", "Industrial": "IND", "Auditório ou templo": "AUD",
+              "Misto (residencial e comercial)": "MIS", "Muro de arrimo / contenções": "CON",
+              "Somente protensão de vigas isoladas": "PRO"}
+SIGLA_USO_INDEFINIDO = "EDF"
+_PALAVRAS_IGNORADAS = {"CONSTRUTORA", "INCORPORADORA", "INCORPORACOES", "EMPREENDIMENTOS", "ENGENHARIA", "LTDA",
+                       "SA", "S/A", "ME", "EIRELI", "DE", "DA", "DO", "DAS", "DOS", "E"}
+TAMANHO_MAX_CLIENTE = 12
+
+
+def sigla_do_cliente(texto: str) -> str:
+    """Cliente ou empreendimento em maiúsculas, sem acento nem espaço, sem as palavras de razão social
+    («Construtora Alfa Ltda» → ALFA); até 12 caracteres."""
+    import re
+    import unicodedata
+    sem_acento = unicodedata.normalize("NFKD", texto or "").encode("ascii", "ignore").decode().upper()
+    palavras = [p for p in re.split(r"[^A-Z0-9/]+", sem_acento) if p and p not in _PALAVRAS_IGNORADAS]
+    return re.sub(r"[^A-Z0-9]", "", "".join(palavras))[:TAMANHO_MAX_CLIENTE]
+
+
+def sugerir_nome_edificio(uso: str, cliente: str, ano: int, sequencia: int, revisao: int = 0,
+                          nomes_usados=()) -> str:
+    """E<ano><sequência 3 dígitos>-<uso>-<cliente>-R<revisão>, ex.: E2026012-RES-ALFA-R0. Sem cliente, a parte sai.
+    Nome já usado por outro edifício: acrescenta -2, -3…"""
+    if not (1 <= int(sequencia) <= 999) or int(revisao) < 0:
+        raise ValueError("sequência de 1 a 999 e revisão a partir de 0")
+    partes = [f"E{int(ano)}{int(sequencia):03d}", SIGLAS_USO.get(uso, SIGLA_USO_INDEFINIDO)]
+    if sigla_do_cliente(cliente):
+        partes.append(sigla_do_cliente(cliente))
+    partes.append(f"R{int(revisao)}")
+    nome, k, usados = "-".join(partes), 2, set(nomes_usados)
+    base = nome
+    while nome in usados:
+        nome, k = f"{base}-{k}", k + 1
+    return nome

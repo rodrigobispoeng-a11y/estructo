@@ -182,6 +182,134 @@ class SubstituirEdificio(QUndoCommand):
         invalidar_edificio(self.projeto, self.alvo, self.depois)    # desfazer também marca (D-21)
 
 
+class OperacaoEdificios(QUndoCommand):
+    """Duplicar ou apagar edifício (botão direito no edifício da árvore, pedido de 21/11/2026): a ação mexe só nas
+    listas de edifícios e de critérios do projeto; o desfazer volta as listas de antes (os objetos são os mesmos)."""
+
+    def __init__(self, projeto: Projeto, texto: str, acao) -> None:
+        super().__init__(texto)
+        self.projeto, self.acao = projeto, acao
+        self.antes = (list(projeto.edificios), list(projeto.criterios))
+        self.depois = None
+
+    def redo(self) -> None:
+        if self.depois is None:
+            self.acao(self.projeto)
+            self.depois = (list(self.projeto.edificios), list(self.projeto.criterios))
+        else:
+            self.projeto.edificios, self.projeto.criterios = list(self.depois[0]), list(self.depois[1])
+        self.projeto.registrar_alteracao()
+
+    def undo(self) -> None:
+        self.projeto.edificios, self.projeto.criterios = list(self.antes[0]), list(self.antes[1])
+        self.projeto.registrar_alteracao()
+
+
+def duplicar(projeto: Projeto, edificio: Edificio) -> OperacaoEdificios:
+    """Cópia com ids novos e critérios próprios (`duplicar_edificio`); nome «<nome> (cópia)», sem repetir."""
+    from estructo.modelo import duplicar_edificio
+    nomes = {e.nome for e in projeto.edificios}
+    nome, n = f"{edificio.nome} (cópia)", 2
+    while nome in nomes:
+        nome, n = f"{edificio.nome} (cópia {n})", n + 1
+    return OperacaoEdificios(projeto, f"Duplicar {edificio.nome}", lambda p: duplicar_edificio(p, edificio, nome))
+
+
+def apagar(projeto: Projeto, edificio: Edificio) -> OperacaoEdificios:
+    """Tira o edifício (com plantas, folhas e anotações) e os critérios dele e dos pavimentos dele."""
+    def acao(p: Projeto) -> None:
+        ids = {edificio.id, *(pav.id for pav in edificio.pavimentos)}
+        p.edificios = [e for e in p.edificios if e.id != edificio.id]
+        p.criterios = [c for c in p.criterios if not (c.escopo in ("edifício", "pavimento") and c.alvo in ids)]
+    return OperacaoEdificios(projeto, f"Apagar {edificio.nome}", acao)
+
+
+class RenomearEdificio(QUndoCommand):
+    """Renomear edifício (botão direito na árvore, pedido de 21/11/2026)."""
+
+    def __init__(self, projeto: Projeto, edificio: Edificio, nome: str) -> None:
+        super().__init__(f"Renomear {edificio.nome}")
+        self.projeto, self.edificio, self.antes, self.depois = projeto, edificio, edificio.nome, nome
+
+    def redo(self) -> None:
+        self.edificio.nome = self.depois
+        self.projeto.registrar_alteracao()
+
+    def undo(self) -> None:
+        self.edificio.nome = self.antes
+        self.projeto.registrar_alteracao()
+
+
+class DialogoRenomearEdificio(QDialog):
+    """Nome do edifício com «Sugerir nome padrão» no modelo do escritório (E2026XXX-RES-FULANO-R0): ano e sequência
+    do projeto, uso do edifício, cliente da obra (ou o nome da obra) e revisão."""
+
+    def __init__(self, projeto: Projeto, edificio: Edificio, pai: QWidget | None = None) -> None:
+        from datetime import date
+        from PySide6.QtWidgets import QDialogButtonBox, QSpinBox
+        super().__init__(pai)
+        self.setWindowTitle(f"Renomear edifício — {edificio.nome}")
+        self.projeto, self.edificio = projeto, edificio
+        caixa = QVBoxLayout(self)
+        formulario = QFormLayout()
+        self.nome = QLineEdit(edificio.nome)
+        self.nome.setObjectName("nomeEdificio")
+        self.nome.selectAll()
+        formulario.addRow("Nome", self.nome)
+        self.ano = QSpinBox()
+        self.ano.setRange(2000, 2100)
+        self.ano.setValue(date.today().year)
+        self.sequencia = QSpinBox()
+        self.sequencia.setRange(1, 999)
+        self.sequencia.setToolTip("Número do projeto no ano (XXX)")
+        self.revisao = QSpinBox()
+        self.revisao.setRange(0, 99)
+        self.cliente = QLineEdit(projeto.obra.cliente or projeto.obra.nome)
+        self.cliente.setToolTip("Cliente, construtora ou empreendimento (vem dos dados da obra)")
+        linha = QHBoxLayout()
+        for rotulo, campo in (("Ano", self.ano), ("Nº", self.sequencia), ("Revisão", self.revisao)):
+            linha.addWidget(QLabel(rotulo))
+            linha.addWidget(campo)
+        linha.addStretch(1)
+        formulario.addRow("Código", linha)
+        formulario.addRow("Cliente", self.cliente)
+        self.botao_sugerir = QPushButton("Sugerir nome padrão")
+        self.botao_sugerir.setObjectName("sugerirNome")
+        self.botao_sugerir.clicked.connect(self.sugerir)
+        formulario.addRow("", self.botao_sugerir)
+        caixa.addLayout(formulario)
+        nota = QLabel("Nome padrão: E + ano + nº do projeto, uso do edifício, cliente e revisão "
+                      "(ex.: E2026012-RES-ALFA-R0).")
+        nota.setWordWrap(True)
+        nota.setStyleSheet(f"color:{CORES.texto_secundario};")
+        caixa.addWidget(nota)
+        self.botoes = QDialogButtonBox(QDialogButtonBox.StandardButton.Ok | QDialogButtonBox.StandardButton.Cancel)
+        self.botoes.button(QDialogButtonBox.StandardButton.Cancel).setText("Cancelar")
+        self.botoes.accepted.connect(self._aceitar)
+        self.botoes.rejected.connect(self.reject)
+        caixa.addWidget(self.botoes)
+        self.resize(520, 220)
+
+    def sugerir(self) -> str:
+        from estructo.modelo.titulos import sugerir_nome_edificio
+        outros = [e.nome for e in self.projeto.edificios if e is not self.edificio]
+        nome = sugerir_nome_edificio(self.edificio.uso, self.cliente.text(), self.ano.value(),
+                                     self.sequencia.value(), self.revisao.value(), outros)
+        self.nome.setText(nome)
+        return nome
+
+    def nome_escolhido(self) -> str:
+        return self.nome.text().strip()
+
+    def _aceitar(self) -> None:
+        nome = self.nome_escolhido()
+        if not nome or nome in {e.nome for e in self.projeto.edificios if e is not self.edificio}:
+            self.nome.setFocus()
+            self.nome.setToolTip("Nome vazio ou já usado por outro edifício")
+            return
+        self.accept()
+
+
 class AlterarObra(QUndoCommand):
     """Obra, cliente, autores e local do projeto alterados nos Dados do edifício (pedido de 21/11/2026)."""
 
@@ -267,7 +395,7 @@ class JanelaEdificio(QDialog):
         formulario.addRow("Fundação", self.fundacao)
         nota = QLabel("O uso alimenta a auditoria do projeto (ex.: cargas de garagem num edifício residencial, "
                       "vários pavimentos sem vento). A norma vale para este edifício; o perfil 2014 serve para "
-                      "comparar com o TQS.")
+                      "validar contra programas de referência que usam a edição 2014.")
         nota.setWordWrap(True)
         nota.setStyleSheet(f"color:{CORES.texto_secundario};")
         formulario.addRow(nota)
@@ -1011,10 +1139,12 @@ class JanelaEdificio(QDialog):
             else:
                 cota = atual["cota"] + 3.0
         posicao = (ref + 1 if abaixo else ref) if linhas else 0
+        # abaixo do térreo ou de um subsolo, o novo é subsolo (o nome segue a sequência 1SS, 2SS…)
+        tipo = "Subsolo" if abaixo and linhas and linhas[ref].get("tipo") in ("Térreo", "Subsolo") else "Tipo"
         modelo = self.tabela.modelo
         nome = ""                                   # automático: recebe o número na sequência
         modelo.beginInsertRows(modelo.index(0, 0).parent(), posicao, posicao)
-        linhas.insert(posicao, {"nome": nome, "tipo": "Tipo", "cota": cota, "altura": 3.0, "repeticoes": 1.0,
+        linhas.insert(posicao, {"nome": nome, "tipo": tipo, "cota": cota, "altura": 3.0, "repeticoes": 1.0,
                                 "fck": FCK_DO_EDIFICIO, "fck_pilares": FCK_DO_EDIFICIO})
         modelo.erros = {(r + 1 if r >= posicao else r, k): e for (r, k), e in modelo.erros.items()}
         modelo.endInsertRows()

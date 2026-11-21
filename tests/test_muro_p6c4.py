@@ -186,14 +186,16 @@ def test_corridos_em_faixa_sem_linhas_de_chamada():
     curto «N8 ø 8 C/15 C=CORR». As chamadas dos ferros de perfil levam o espaçamento (C/s)."""
     doc = md.documento(_dados())
     faixas = sorted(t for t in _textos(doc, md.N_COTA) if t.endswith("C=CORR") and t[0].isdigit())
-    assert faixas == sorted(["28 N8 ø 8 C/15 C=CORR", "28 N8 ø 8 C/15 C=CORR", "36 N8 ø 8 C/15 C=CORR",
-                             "6 N8 ø 8 C/15 C=CORR"])
+    assert faixas == sorted(["28 N8 ø 8 C/15 C=CORR", "28 N8 ø 8 C/15 C=CORR", "36 N8 ø 8 C/15 C=CORR"])
+    # os 6 do dente (3 por face) como a pele no corte de vigas, com as linhas tracejadas (pedido de 21/11/2026)
+    assert {"3x2", "ø 8"} <= set(_textos(doc, md.N_COTA))
+    assert len(_prim(doc, md.N_CHAMADA_SECAO, "Linha")) == 3
     assert "N8 ø 8 C/15 C=CORR" in _textos(doc, md.N_COTA)
     mm = 25 / 1000.0
     assert not _prim(doc, md.N_COTA, "Círculo")                         # sem os círculos nas pontas (21/11/2026)
     ramos = [p for p in _prim(doc, md.N_COTA, "Linha")
              if math.dist(*p.pontos) == pytest.approx(fdz.SETA_FAIXA_MM * mm, rel=1e-6)]
-    assert len(ramos) >= 4 * 2 * 2                                      # 4 faixas, 2 pontas, 2 ramos da seta
+    assert len(ramos) >= 3 * 2 * 2                                      # 3 faixas, 2 pontas, 2 ramos da seta
     assert not [c for c in _cotas(doc) if "N" in (c.texto or "")]       # a faixa não é mais uma cota com tick
     chamadas = sorted(fdz.texto_chamada(f) for f in _ferros(doc).values() if not f.so_relacao)
     assert chamadas == sorted(["80 N1 ø 16 C/12.5 C=433", "80 N2 ø 16 C/12.5 C=218", "50 N3 ø 8 C/20 C=433",

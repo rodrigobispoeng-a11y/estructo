@@ -58,9 +58,27 @@ class SapataProcessada:
 
 
 @dataclass
+class AlavancaProcessada:
+    """Q.9g4b: uma viga alavanca pelo motor do SapataCalc (`motor_alavanca.calcular`); `erro` com o motivo de não
+    haver detalhe calculado (o detalhe sai com a armação de partida, avisado)."""
+    alavanca_id: str
+    nome: str
+    pavimento_id: str
+    calculo: dict | None = None
+    erro: str | None = None
+    dados: object = None           # AlavancaDados com o arranjo do dimensionamento
+    dados_s2: object = None        # SapataDados da sapata do equilíbrio com a envoltória do motor
+
+    @property
+    def ok(self) -> bool:
+        return self.erro is None and self.dados is not None
+
+
+@dataclass
 class ProcessamentoSapatas:
     sapatas: dict[str, SapataProcessada]
     avisos: list[str] = field(default_factory=list)
+    alavancas: dict[str, AlavancaProcessada] = field(default_factory=dict)
 
     def ordenadas(self) -> list[SapataProcessada]:
         return sorted(self.sapatas.values(), key=lambda s: chave_natural(s.nome))
@@ -107,7 +125,8 @@ def processar(projeto, edificio) -> ProcessamentoSapatas:
     from estructo.fundacoes.sapatas import calculo as sk
     snap, resultados, combs, avisos = pm.portico_resolvido(projeto, edificio, "sapatas")
     por_sapata = combinacoes_das_sapatas(edificio, snap, resultados, combs)
-    sapatas = {}
+    from estructo.fundacoes.sapatas import motor_alavanca as ma
+    sapatas, alavancas_proc = {}, {}
     for pav in edificio.pavimentos:
         alavancas = list(getattr(pav, "vigas_alavanca", []) or [])
         em_alavanca = {i for va in alavancas for i in (va.sapata_divisa, va.equilibrio)}
@@ -121,7 +140,23 @@ def processar(projeto, edificio) -> ProcessamentoSapatas:
             else:
                 avisos.append(f"{s.nome}: nenhum pilar com base nesta sapata no pórtico")
             sapatas[s.id] = item
-    return ProcessamentoSapatas(sapatas, list(avisos))
+        for va in alavancas:
+            item = AlavancaProcessada(va.id, va.nome, pav.id)
+            alavancas_proc[va.id] = item
+            try:
+                s1 = next(s for s in pav.sapatas if s.id == va.sapata_divisa)
+                gc, gr = gamas(projeto, edificio, s1)
+                item.calculo = ma.calcular(edificio, pav, va, por_sapata.get(va.sapata_divisa, []),
+                                           por_sapata.get(va.equilibrio, []), gc, gr, sk.PHI_PADRAO)
+                res = item.calculo["resultado"]
+                ruins = ma.falhas(res)
+                if ruins:
+                    raise ValueError("; ".join(ruins))
+                item.dados = ma.dados_calculados(item.calculo["dados"], res)
+                item.dados_s2 = ma.armadura_sapata2(res, item.calculo["dados_s2"])
+            except (ValueError, KeyError, StopIteration, ZeroDivisionError) as erro:
+                item.erro, item.dados, item.dados_s2 = str(erro), None, None
+    return ProcessamentoSapatas(sapatas, list(avisos), alavancas_proc)
 
 
 # --- tabela de resultados (tela «Resultados de sapatas») -------------------------------------------------------------
@@ -170,5 +205,5 @@ def linhas(edificio, proc: ProcessamentoSapatas) -> list[tuple]:
     return [linha(edificio, s) for s in proc.ordenadas()]
 
 
-__all__ = ["COLUNAS", "ProcessamentoSapatas", "SapataProcessada", "combinacoes_das_sapatas", "gamas", "linha",
+__all__ = ["COLUNAS", "AlavancaProcessada", "ProcessamentoSapatas", "SapataProcessada", "combinacoes_das_sapatas", "gamas", "linha",
            "linhas", "processar"]

@@ -145,6 +145,11 @@ def dimensionar(painel, mom, par: ParametrosLaje) -> DimensionamentoLaje:
             break
         phi_p, phi_s = p.bitola, s.bitola
     res.camadas = [p, s]
+    if s.bitola > p.bitola:
+        # Manual de boas práticas (Nakajima, Martins e Martins, 2025), montagem das lajes: a bitola maior vai na camada
+        # de baixo, montada primeiro; aqui a de baixo é a principal (d1)
+        res.avisos.append(f"{s.papel} ø{s.bitola:g} maior que a {p.papel} ø{p.bitola:g}, que fica embaixo: conferir a "
+                          "ordem das camadas (boas práticas: bitola maior montada primeiro)")
     if par.negativo_de_borda:
         for lado in ("y0", "y1", "x0", "x1"):
             direcao = "y" if lado.startswith("y") else "x"      # barras perpendiculares à borda

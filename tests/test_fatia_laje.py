@@ -216,3 +216,17 @@ def test_submultiplo_da_barra_de_usina():
     assert submultiplo_usina(601) == 1200
     assert submultiplo_usina(1250) == 1250           # acima da barra de usina: o calculado
     assert submultiplo_usina(72, minimo_cm=150) == 150
+
+
+def test_aviso_bitola_maior_em_cima():
+    # boas práticas (montagem das lajes): bitola maior embaixo. Momento grande na direção secundária (y) e pequeno na
+    # principal (x, menor vão): a secundária sai com bitola maior que a principal, que fica embaixo → aviso
+    from estructo.lajes import dimensionamento as dmm
+    apoios = {l: pn.Apoio(l, "v", "V", 0.20, 0.025) for l in ("x0", "x1", "y0", "y1")}
+    painel = pn.Painel("l", "L1", 0.0, 0.0, 3.0, 7.0, 0.12, apoios, 2.0)
+    mom = es.MomentosLaje(positivo={"x": 0.5, "y": 14.0}, negativo={}, barras=1)
+    par = dmm.ParametrosLaje(fck=30.0, cobrimento=0.025, negativo_de_borda=False)
+    res = dmm.dimensionar(painel, mom, par)
+    p, s = res.camadas[0], res.camadas[1]
+    assert p.direcao == "x" and s.bitola > p.bitola
+    assert any("ordem das camadas" in a for a in res.avisos)

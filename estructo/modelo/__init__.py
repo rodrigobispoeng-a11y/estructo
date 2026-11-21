@@ -97,7 +97,34 @@ class Obra:
     cidade: str = ""
     uf: str = ""
     endereco: str = ""
-    autores: list[str] = field(default_factory=list)
+    autores: list[str] = field(default_factory=list)      # «Nome | CREA …» (o registro sai embaixo do nome no carimbo)
+    # pedido de 21/11/2026: mais de um cliente, cada um «Nome | CPF/CNPJ»; `cliente` continua sendo o nome do primeiro
+    # (documento antigo, só com `cliente`, abre com a lista de um nome)
+    clientes: list[str] = field(default_factory=list)
+
+    def __post_init__(self) -> None:
+        if not self.clientes and self.cliente.strip():
+            self.clientes = [self.cliente.strip()]
+
+    def __setattr__(self, nome: str, valor) -> None:
+        """`cliente` e `clientes` andam juntos: a lista manda no nome do primeiro; trocar o `cliente` troca o nome do
+        primeiro da lista e mantém o CPF/CNPJ dele."""
+        from estructo.modelo.obra import juntar, separar
+        if nome == "clientes":
+            valor = list(valor or [])
+            if valor or "clientes" in self.__dict__:      # no __init__, lista vazia deixa o `cliente` do documento antigo
+                object.__setattr__(self, "cliente", separar(valor[0])[0] if valor else "")
+        elif nome == "cliente" and "clientes" in self.__dict__:
+            lista = list(self.__dict__["clientes"])
+            if lista:
+                lista[0] = juntar(str(valor), separar(lista[0])[1])
+            elif str(valor).strip():
+                lista = [str(valor).strip()]
+            if not str(valor).strip() and lista:
+                lista = lista[1:]
+            object.__setattr__(self, "clientes", lista)
+            valor = separar(lista[0])[0] if lista else ""
+        object.__setattr__(self, nome, valor)
 
 
 @dataclass
@@ -590,6 +617,13 @@ def _validar(projeto: Projeto) -> list[Problema]:
         p.append(Problema(ERRO, "obra.nome", "Nome da obra não informado."))
     if not projeto.obra.autores:
         p.append(Problema(AVISO, "obra.autores", "Nenhum autor informado."))
+    from estructo.modelo.obra import SIGLAS_UF, problema_documento, separar
+    if projeto.obra.uf and projeto.obra.uf not in SIGLAS_UF:
+        p.append(Problema(AVISO, "obra.uf", f"Estado «{projeto.obra.uf}» não é uma UF do Brasil."))
+    for k, cli in enumerate(projeto.obra.clientes):
+        nome, doc = separar(cli)
+        if (m := problema_documento(doc)):
+            p.append(Problema(AVISO, f"obra.clientes[{k}]", f"Cliente {nome or k + 1}: {m}."))
     p.extend(Problema(ERRO, f"criterios_pranchas.{campo}", f"Critérios de pranchas: {m}")
              for campo, m in validar_criterios_pranchas(projeto.criterios_pranchas))
     if not isinstance(projeto.estilo_3d, EstiloVisualizacao):

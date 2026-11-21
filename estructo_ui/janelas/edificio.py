@@ -41,6 +41,7 @@ from estructo_ui.mapa_isopletas import MapaIsopletasWidget
 from estructo.unidades import de_interna, formatar_numero
 from estructo_ui.entrada import BarraAplicarCancelar, CampoNumerico, Coluna, TabelaEditavel
 from estructo_ui.tema import CORES
+from estructo.modelo.obra import UFS, formatar_documento, juntar, problema_documento, registro_crea, separar
 
 FCK_DO_EDIFICIO = "Do edifício"
 OPCOES_FCK_PLANTA = (FCK_DO_EDIFICIO, *(f"C{f:g}" for f in CLASSES_FCK))
@@ -351,6 +352,74 @@ class AdicionarEdificio(QUndoCommand):
         self.projeto.registrar_alteracao()
 
 
+
+class ListaPessoas(QWidget):
+    """Tabela Nome × registro com «Adicionar …» e «Remover» (clientes com CPF/CNPJ, autores com o CREA). Grava cada linha
+    como «Nome | registro» (`estructo.modelo.obra`); linha sem nome é ignorada."""
+
+    def __init__(self, rotulo: str, coluna: str, itens: list[str], documento: bool = False, pai=None) -> None:
+        super().__init__(pai)
+        self.rotulo, self.documento = rotulo, documento
+        caixa = QVBoxLayout(self)
+        caixa.setContentsMargins(0, 0, 0, 0)
+        self.tabela = QTableWidget(0, 2)
+        self.tabela.setObjectName(f"tabela_{rotulo}s")
+        self.tabela.setHorizontalHeaderLabels(["Nome", coluna])
+        self.tabela.horizontalHeader().setStretchLastSection(True)
+        self.tabela.setColumnWidth(0, 260)
+        self.tabela.verticalHeader().setVisible(False)
+        self.tabela.setMaximumHeight(110)
+        caixa.addWidget(self.tabela)
+        linha = QHBoxLayout()
+        self.botao_adicionar = QPushButton(f"Adicionar {rotulo}")
+        self.botao_adicionar.setObjectName(f"adicionar_{rotulo}")
+        self.botao_remover = QPushButton("Remover")
+        self.botao_adicionar.clicked.connect(lambda: self.adicionar())
+        self.botao_remover.clicked.connect(self.remover)
+        linha.addWidget(self.botao_adicionar)
+        linha.addWidget(self.botao_remover)
+        self.aviso = QLabel("")
+        self.aviso.setStyleSheet(f"color:{CORES.vermelho};")
+        linha.addWidget(self.aviso, 1)
+        caixa.addLayout(linha)
+        for item in itens:
+            self.adicionar(*separar(item))
+        self.tabela.itemChanged.connect(lambda _i: self._conferir())
+        self._conferir()
+
+    def adicionar(self, nome: str = "", registro: str = "") -> None:
+        k = self.tabela.rowCount()
+        self.tabela.insertRow(k)
+        self.tabela.setItem(k, 0, QTableWidgetItem(nome))
+        self.tabela.setItem(k, 1, QTableWidgetItem(registro))
+        if not nome:
+            self.tabela.setCurrentCell(k, 0)
+
+    def remover(self) -> None:
+        k = self.tabela.currentRow()
+        if k >= 0:
+            self.tabela.removeRow(k)
+
+    def _texto(self, k: int, c: int) -> str:
+        item = self.tabela.item(k, c)
+        return item.text().strip() if item is not None else ""
+
+    def _conferir(self) -> None:
+        if not self.documento:
+            return
+        erros = [f"{self._texto(k, 0) or k + 1}: {m}" for k in range(self.tabela.rowCount())
+                 if (m := problema_documento(self._texto(k, 1)))]
+        self.aviso.setText("; ".join(erros))
+
+    def valores(self) -> list[str]:
+        saida = []
+        for k in range(self.tabela.rowCount()):
+            nome, reg = self._texto(k, 0), self._texto(k, 1)
+            if nome:
+                reg = formatar_documento(reg) if self.documento else registro_crea(reg)
+                saida.append(juntar(nome, reg))
+        return saida
+
 class JanelaEdificio(QDialog):
     def __init__(self, edificio: Edificio, pai: QWidget | None = None, projeto: Projeto | None = None) -> None:
         super().__init__(pai)
@@ -402,23 +471,37 @@ class JanelaEdificio(QDialog):
         # pedido do Eng. Rodrigo (21/11/2026): os dados do «Novo projeto» (obra, cliente, autores e local) também aqui,
         # para alterar em qualquer fase; são do projeto (todos os edifícios) e voltam pelo `obra()` no OK
         self.campos_obra: dict[str, QLineEdit] = {}
+        self.uf_obra: QComboBox | None = None
+        self.clientes_obra = self.autores_obra = None
         if projeto is not None:
             grupo_obra = QGroupBox("Obra (dados do projeto, valem para todos os edifícios)")
             grupo_obra.setObjectName("grupoObra")
             form_obra = QFormLayout(grupo_obra)
             obra = projeto.obra
-            for chave, rotulo, valor in (("nome", "Obra", obra.nome), ("cliente", "Cliente", obra.cliente),
-                                         ("autores", "Autores", "; ".join(obra.autores)),
-                                         ("cidade", "Cidade", obra.cidade), ("uf", "UF", obra.uf),
+            for chave, rotulo, valor in (("nome", "Obra", obra.nome), ("cidade", "Cidade", obra.cidade),
                                          ("endereco", "Endereço", obra.endereco)):
                 campo = QLineEdit(valor)
                 campo.setObjectName(f"obra_{chave}")
-                if chave == "autores":
-                    campo.setPlaceholderText("Separe com ; (ex.: Eng. Rodrigo; Eng. Fulano)")
-                if chave == "uf":
-                    campo.setMaxLength(2)
-                form_obra.addRow(rotulo, campo)
                 self.campos_obra[chave] = campo
+                form_obra.addRow(rotulo, campo)
+                if chave == "cidade":
+                    # pedido de 21/11/2026: o estado numa lista suspensa (as 27 UFs)
+                    self.uf_obra = QComboBox()
+                    self.uf_obra.setObjectName("obra_uf")
+                    self.uf_obra.addItem("—", "")
+                    for sigla, nome_uf in UFS:
+                        self.uf_obra.addItem(f"{sigla} — {nome_uf}", sigla)
+                    k = self.uf_obra.findData(obra.uf.strip().upper())
+                    if k < 0 and obra.uf.strip():                     # documento antigo com UF fora da lista
+                        self.uf_obra.addItem(obra.uf.strip(), obra.uf.strip())
+                        k = self.uf_obra.count() - 1
+                    self.uf_obra.setCurrentIndex(max(k, 0))
+                    form_obra.addRow("Estado", self.uf_obra)
+            # pedido de 21/11/2026: mais de um cliente (com CPF/CNPJ) e mais de um autor (com o CREA), que vão ao carimbo
+            self.clientes_obra = ListaPessoas("cliente", "CPF/CNPJ", obra.clientes, documento=True)
+            self.autores_obra = ListaPessoas("autor", "CREA", obra.autores)
+            form_obra.addRow("Clientes", self.clientes_obra)
+            form_obra.addRow("Autores", self.autores_obra)
             formulario.addRow(grupo_obra)
         self.abas.addTab(gerais, "Gerais")
 
@@ -1031,8 +1114,10 @@ class JanelaEdificio(QDialog):
             return None
         from estructo.modelo import Obra
         texto = {k: c.text().strip() for k, c in self.campos_obra.items()}
-        nova = Obra(nome=texto["nome"], cliente=texto["cliente"], cidade=texto["cidade"], uf=texto["uf"].upper(),
-                    endereco=texto["endereco"], autores=[a.strip() for a in texto["autores"].split(";") if a.strip()])
+        clientes = self.clientes_obra.valores()
+        nova = Obra(nome=texto["nome"], cliente=separar(clientes[0])[0] if clientes else "", clientes=clientes,
+                    cidade=texto["cidade"], uf=self.uf_obra.currentData() or "", endereco=texto["endereco"],
+                    autores=self.autores_obra.valores())
         return None if nova == self.projeto.obra else nova
 
     def edificio(self) -> Edificio:

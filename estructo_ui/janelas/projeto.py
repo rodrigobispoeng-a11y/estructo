@@ -8,6 +8,7 @@ from PySide6.QtWidgets import (
     QWizardPage,
 )
 
+from estructo.modelo.obra import UFS
 from estructo.modelo import ERRO, PERFIS_NORMA, Edificio, Obra, Projeto, adicionar_edificio, edificio_padrao, validar
 from estructo.propriedades import ESCOLHA, NUMERO, TEXTO, DescricaoObjeto, Propriedade
 from estructo.unidades import PERFIS, unidade_de_apresentacao
@@ -22,10 +23,10 @@ OPCOES_PERFIL = tuple((f"{NOME_PERFIL.get(nome, nome)} (força em {unidade_de_ap
 
 DESCRICAO_PROJETO = DescricaoObjeto("Projeto", "edificio", (
     Propriedade("obra", "Obra", "Identificação", TEXTO),
-    Propriedade("cliente", "Cliente", "Identificação", TEXTO, obrigatorio=False),
+    Propriedade("cliente", "Clientes (separar com ;)", "Identificação", TEXTO, obrigatorio=False),
     Propriedade("autores", "Autores (separar com ;)", "Identificação", TEXTO, obrigatorio=False),
     Propriedade("cidade", "Cidade", "Local", TEXTO, obrigatorio=False),
-    Propriedade("uf", "UF", "Local", TEXTO, obrigatorio=False),
+    Propriedade("uf", "Estado", "Local", ESCOLHA, opcoes=(("—", ""),) + tuple((f"{s} — {n}", s) for s, n in UFS)),
     Propriedade("endereco", "Endereço", "Local", TEXTO, obrigatorio=False),
     Propriedade("perfil_unidades", "Unidades de apresentação", "Unidades e norma", ESCOLHA, opcoes=OPCOES_PERFIL),
     Propriedade("norma", "Norma de concreto", "Unidades e norma", ESCOLHA,
@@ -41,7 +42,7 @@ DESCRICAO_PROJETO = DescricaoObjeto("Projeto", "edificio", (
 ))
 
 MAPA_PROJETO = {
-    "obra": "obra.nome", "cliente": "obra.cliente", "autores": "obra.autores", "cidade": "obra.cidade",
+    "obra": "obra.nome", "cliente": "obra.clientes", "autores": "obra.autores", "cidade": "obra.cidade",
     "uf": "obra.uf", "endereco": "obra.endereco", "perfil_unidades": "perfil_unidades", "norma": "norma",
     "norte": "norte", "origem_x": "origem_x", "origem_y": "origem_y", "rotacao_origem": "rotacao_origem", "cota_referencia": "cota_referencia",
     "referencial_altimetrico": "referencial_altimetrico",
@@ -49,7 +50,7 @@ MAPA_PROJETO = {
 
 
 def atributos_do_projeto(projeto: Projeto) -> Atributos:
-    return Atributos(projeto, MAPA_PROJETO, {"autores": (lista_para_texto, texto_para_lista)})
+    return Atributos(projeto, MAPA_PROJETO, {"autores": (lista_para_texto, texto_para_lista), "cliente": (lista_para_texto, texto_para_lista)})
 
 
 class AssistenteNovoProjeto(QWizard):
@@ -88,11 +89,13 @@ class AssistenteNovoProjeto(QWizard):
         p2.setTitle("Local")
         f2 = QFormLayout(p2)
         self.cidade = QLineEdit()
-        self.uf = QLineEdit()
-        self.uf.setMaxLength(2)
+        self.uf = QComboBox()                       # pedido de 21/11/2026: o estado numa lista suspensa
+        self.uf.addItem("—", "")
+        for sigla, nome_uf in UFS:
+            self.uf.addItem(f"{sigla} — {nome_uf}", sigla)
         self.endereco = QLineEdit()
         f2.addRow("Cidade", self.cidade)
-        f2.addRow("UF", self.uf)
+        f2.addRow("Estado", self.uf)
         f2.addRow("Endereço", self.endereco)
         self.addPage(p2)
 
@@ -141,7 +144,7 @@ class AssistenteNovoProjeto(QWizard):
     def projeto(self) -> Projeto:
         projeto = Projeto(
             obra=Obra(nome=self.obra.text().strip(), cliente=self.cliente.text().strip(),
-                      cidade=self.cidade.text().strip(), uf=self.uf.text().strip().upper(),
+                      cidade=self.cidade.text().strip(), uf=self.uf.currentData() or "",
                       endereco=self.endereco.text().strip(), autores=texto_para_lista(self.autores.text())),
             perfil_unidades=self.perfil.currentData(), norma=self.norma.currentText(),
             norte=self._numero(self.norte), origem_x=self._numero(self.origem_x),

@@ -142,12 +142,16 @@ def dados_do_carimbo(projeto, edificio, folha, criterios=None) -> dict:
         revisoes.append((folha.rotulo_revisao, folha.data_emissao, "Emissão inicial da prancha" if folha.revisao == 0 else "Revisão"))
     local = "/".join(x for x in (obra.cidade, obra.uf) if x)
     from estructo.desenho.folha import e_armadura
+    from estructo.modelo.obra import formatar_documento, separar
+    clientes = [separar(c) for c in getattr(obra, "clientes", [])] or [(obra.cliente, "")]
     return {
         "numero": f"{numero:03d}", "endereco": ", ".join(x for x in (obra.endereco, local) if x),
         "autores_lista": list(obra.autores), "observacoes": c.observacoes_armacao if e_armadura(folha.conteudo) else "",
         "escritorio": [x for x in (c.escritorio_nome, c.escritorio_endereco, c.escritorio_contato)],
         "desenhista": c.desenhista, "armadura": e_armadura(folha.conteudo),
-        "obra": obra.nome, "cliente": obra.cliente, "local": local, "autores": ", ".join(obra.autores),
+        "obra": obra.nome, "cliente": " / ".join(n for n, _ in clientes if n), "local": local,
+        "documento_cliente": " / ".join(formatar_documento(d) for _, d in clientes if d),
+        "autores": ", ".join(separar(a)[0] for a in obra.autores),
         "titulo": linhas, "escala": _escala(edificio, folha), "data": folha.data_emissao,
         "fck": f"fck = {_fck(edificio, folha, pavimento):g} MPa", "formato": folha.formato,
         "folha": f"{numero}/{total}", "codigo": c.modelo_codigo.format(**campos_codigo),

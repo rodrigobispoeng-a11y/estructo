@@ -15,7 +15,10 @@ from estructo_ui.adaptador import Atributos, lista_para_texto, texto_para_lista
 from estructo_ui.entrada import CampoNumerico
 from estructo_ui.tema.qt import icone
 
-OPCOES_PERFIL = tuple((f"{nome} (força em {unidade_de_apresentacao('forca', nome)})", nome) for nome in PERFIS)
+# o perfil interno "TQS" (tf) aparece como «Técnico» (pedido de 21/11/2026: nenhuma referência ao TQS na tela)
+NOME_PERFIL = {"TQS": "Técnico"}
+OPCOES_PERFIL = tuple((f"{NOME_PERFIL.get(nome, nome)} (força em {unidade_de_apresentacao('forca', nome)})", nome)
+                      for nome in PERFIS)
 
 DESCRICAO_PROJETO = DescricaoObjeto("Projeto", "edificio", (
     Propriedade("obra", "Obra", "Identificação", TEXTO),

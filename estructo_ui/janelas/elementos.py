@@ -111,7 +111,7 @@ def descricao_pilar(edificio: Edificio) -> DescricaoObjeto:
 
 
 # K.9a (D-112): nível auxiliar da planta (PAX do TQS); os desníveis dos níveis ficam nos Dados do edifício
-AJUDA_NIVEL_AUXILIAR = ("Nível auxiliar da planta onde o elemento fica, como o PAX do TQS (patamar de escada e a viga "
+AJUDA_NIVEL_AUXILIAR = ("Nível auxiliar da planta onde o elemento fica (patamar de escada e a viga "
                         "que o apoia). O desnível de cada nível é dado na aba Pavimentos dos Dados do edifício.")
 NIVEIS_AUXILIARES = (("No nível da planta", 0),) + tuple((f"Nível auxiliar {n}", n) for n in range(1, 10))
 

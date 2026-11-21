@@ -25,7 +25,7 @@ from estructo_ui.tema import CORES
 COLUNAS = ("Natureza", "Valor", "Unidade", "Descrição")
 COLUNAS_LINEARES = ("Natureza", "Valor", "Unidade", "Pontos (m): x; y | x; y", "Descrição")
 GRANDEZA = {"Laje": "pressao", "Viga": "forca_por_comprimento"}
-AVISO_TQS = "Não comparado com o TQS: os somatórios se conferem no K.7."
+AVISO_TQS = "Ainda não validado: os somatórios se conferem no K.7."
 
 
 class JanelaCargasElemento(QDialog):

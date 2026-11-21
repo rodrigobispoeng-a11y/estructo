@@ -498,8 +498,8 @@ class JanelaDiagramasViga(QDialog):
                      f"Apoios: {' – '.join(a.nome for a in dados.apoios)}"
                      + (f" &nbsp;&nbsp; Pavimento: {nome_pavimento}" if nome_pavimento else ""))
         esquerda.addWidget(cab)
-        aviso = QLabel("Esforços e deslocamentos da grelha do pavimento (solver do Estructo), ainda não comparados "
-                       "com o TQS (K.7, CT-D4). Sem 2ª ordem e sem estabilidade global.")
+        aviso = QLabel("Esforços e deslocamentos da grelha do pavimento (solver do Estructo), ainda não validados "
+                       "(K.7, CT-D4). Sem 2ª ordem e sem estabilidade global.")
         aviso.setStyleSheet(f"color:{CORES.ambar}")
         aviso.setWordWrap(True)
         esquerda.addWidget(aviso)

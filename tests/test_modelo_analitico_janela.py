@@ -41,7 +41,7 @@ def test_camadas_tamanho_texto_e_caso(qtbot):
     assert j.vista.opcoes.escala == 2.0
     j.texto.setValue(18)
     assert j.vista._rotulo.GetTextProperty().GetFontSize() == 18
-    assert "não comparada com o TQS" in j.vista._rotulo.GetInput()
+    assert "ainda não validada" in j.vista._rotulo.GetInput()
     j.caso.setCurrentIndex(j.caso.findData(None))
     assert not j.vista.cena_analitica.setas and "cargas" not in j.vista._atores_analiticos
 

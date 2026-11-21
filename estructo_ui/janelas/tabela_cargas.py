@@ -132,7 +132,7 @@ class JanelaTabelaCargas(QDialog):
         self.botao_remover.setEnabled(b is not None)
         if b is None:
             self.resumo.setText("Nenhuma tabela de cargas importada. Use \"Importar tabela de cargas\" com o "
-                                "arquivo do escritório (formato da tabela de cargas do TQS). O arquivo da "
+                                "arquivo do escritório. O arquivo da "
                                 "NBR 6120 não vem com o Estructo (DUVIDAS D-09).")
             self.avisos.setText("")
         else:

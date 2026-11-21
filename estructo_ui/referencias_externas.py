@@ -7,6 +7,7 @@ arquivo recarregam o DXF ou ligam outro arquivo (`recarregar_referencia`).
 """
 from __future__ import annotations
 
+from pathlib import PurePosixPath, PureWindowsPath
 from typing import Any
 
 from estructo.desenho import referencia_externa as rx
@@ -20,6 +21,7 @@ DESCRICAO_REFERENCIA = DescricaoObjeto("Referência externa", "planta", (
     Propriedade("nome", "Nome", "Identificação", CALCULADO, calcular=lambda o: o.get("nome")),
     Propriedade("arquivo", "Arquivo DXF ligado", "Arquivo", CALCULADO, calcular=lambda o: o.get("arquivo"),
                 botoes=((ACAO_RECARREGAR, "", "Recarregar"), (ACAO_TROCAR, "", "Trocar arquivo…"))),
+    Propriedade("pasta", "Pasta", "Arquivo", CALCULADO, calcular=lambda o: o.get("pasta")),
     Propriedade("estado", "Estado", "Arquivo", CALCULADO, calcular=lambda o: o.get("estado")),
     Propriedade("visivel", "Visível", "Exibição", ESCOLHA, opcoes=_SIM_NAO),
     Propriedade("cores_originais", "Mostrar cores originais", "Exibição", ESCOLHA, opcoes=_SIM_NAO,
@@ -55,8 +57,11 @@ class AtributosReferencia:
         if chave == "estado":
             return rx.estado(self.obj, self.pasta_projeto)
         cfg = rx.config(self.obj)
-        if chave == "arquivo":
-            return cfg["arquivo"] or "(cópia sem arquivo ligado)"
+        if chave in ("arquivo", "pasta"):                  # o nome curto ao lado dos botões; a pasta embaixo
+            if not cfg["arquivo"]:
+                return "(cópia sem arquivo ligado)" if chave == "arquivo" else "—"
+            caminho = PureWindowsPath(cfg["arquivo"]) if "\\" in cfg["arquivo"] else PurePosixPath(cfg["arquivo"])
+            return caminho.name if chave == "arquivo" else str(caminho.parent)
         return cfg.get(chave, padrao)
 
     def __getitem__(self, chave: str) -> Any:

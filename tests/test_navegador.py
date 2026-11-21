@@ -57,7 +57,8 @@ def test_arvore_no_modelo_do_tqs(janela):
     assert [p.text() for p in janela.pavimentos_do_edificio(torre)] == ["Tipo (×8)", "Térreo"]
     # a planta de formas é o próprio pavimento; demais pastas pedidas em 07/11/2026, como no TQS
     assert _filhos(_tipo(janela)) == ["Vigas", "Lajes", "Escadas", "Elementos especiais", "Reservatórios", "Volumetria",
-                                      "Plantas", "Listagens", "Desenhos", "Dados", "Critérios"]
+                                      "Plantas", "Referências externas", "Listagens", "Desenhos", "Dados",
+                                      "Critérios"]
 
 
 def test_pastas_novas_do_pavimento_trocam_etapa_e_abrem_janelas(janela, monkeypatch):

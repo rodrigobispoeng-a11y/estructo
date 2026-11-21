@@ -262,7 +262,7 @@ def test_corte_esquematico_segue_o_modelo_dxf():
     g = geometria(e, 520, 900, None)
     formas = [a.forma for a in g.andares]
     # 09/11/2026: o térreo é mais largo que o tipo; o ático fica reduzido
-    assert formas == ["fundacao", "largo", "normal"] + ["normal"] * 16 + ["reduzido", "reduzido", "cobertura"]
+    assert formas == ["fundacao", "largo", "normal"] + ["normal"] * 16 + ["reduzido", "reduzido", "normal"]
     assert [a.numero for a in g.andares] == list(range(22))
     base, terreo = g.andares[0].retangulo, g.andares[1].retangulo
     tipo, atico, cobertura = g.andares[5].retangulo, g.andares[19].retangulo, g.andares[21].retangulo
@@ -270,9 +270,9 @@ def test_corte_esquematico_segue_o_modelo_dxf():
     assert terreo.width() > tipo.width() and terreo.center().x() == pytest.approx(tipo.center().x())
     # topo reduzido ao vão central: metade da largura do edifício (900 a 1800 de 450 a 2250 no DXF)
     assert atico.width() == pytest.approx(tipo.width() / 2) and atico.center().x() == pytest.approx(tipo.center().x())
-    assert cobertura.width() == pytest.approx(atico.width())
+    assert cobertura.width() == pytest.approx(tipo.width())        # 21/11/2026: andar normal, não só a laje
     assert g.y_terreno == pytest.approx(terreo.bottom()) and g.terreno.right() <= base.left() + 1e-6
-    assert len(g.niveis) == 22 and g.niveis[-1].cota == pytest.approx(61.85)       # a cobertura fecha no seu nível
+    assert len(g.niveis) == 23 and g.niveis[-1].cota == pytest.approx(64.85)       # o topo da cobertura (+3,00)
     assert len(g.andares[5].pilares) == 4 and len(g.andares[19].pilares) == 2 and len(g.andares[0].pilares) == 6
     assert len(g.andares[1].pilares) == 6                                          # térreo largo: um pilar a mais de cada lado
     # nome da planta só na primeira ocorrência
@@ -280,8 +280,8 @@ def test_corte_esquematico_segue_o_modelo_dxf():
     # sem pavimento Fundação: a base continua desenhada, mais larga, sob o piso mais baixo
     g2 = geometria(_torre(), 320, 600, None)
     assert g2.base is not None and g2.base.width() > g2.andares[0].retangulo.width()
-    # 09/11/2026: a cobertura não reduz; a laje final tem a largura do andar de baixo
-    assert g2.andares[-1].forma == "cobertura"
+    # 21/11/2026: a cobertura é um andar normal, com a largura do andar de baixo
+    assert g2.andares[-1].forma == "normal"
     assert g2.andares[-1].retangulo.width() == pytest.approx(g2.andares[-2].retangulo.width())
 
 
@@ -345,7 +345,8 @@ def test_corte_esquematico_tipos_novos_no_topo_ficam_reduzidos():
     formas = [a.forma for a in geometria(e, 330, 700, None).andares]
     # 09/11/2026: só ático, barrilete e reservatório reduzem; térreo, garagem e subsolo alargam
     assert formas == (["fundacao", "largo", "normal"] + ["normal"] * 3
-                      + ["normal", "reduzido", "normal", "reduzido", "cobertura"])
+                      + ["normal", "reduzido", "normal", "reduzido", "normal"])
+    # 21/11/2026: a cobertura do topo é um andar como os outros (a regra da «só laje final» foi eliminada)
 
 
 def test_janela_cria_fundacao_e_nao_deixa_remover(qtbot):

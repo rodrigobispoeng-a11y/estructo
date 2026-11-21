@@ -101,15 +101,14 @@ class Geometria:
 def _formas(instancias, tipos: dict[str, str]) -> list[str]:
     """Forma de cada ocorrência, de baixo para cima (pedido de 09/11/2026): a fundação é a base; o
     térreo, a garagem e o subsolo são mais largos que o tipo; só o ático, o barrilete e o reservatório
-    ficam reduzidos ao vão central; a cobertura do topo é só a laje final."""
+    ficam reduzidos ao vão central. Pedido de 21/11/2026: a cobertura do topo deixou de ser só a laje final (o nome
+    acima dela era hachurado quando a cobertura estava em edição); é um andar como os outros, com o seu pé-direito."""
     n = len(instancias)
     formas = []
     for k, i in enumerate(instancias):
         t = tipos.get(i.pavimento_id, "Tipo")
         if k == 0 and t == "Fundação":
             formas.append("fundacao")
-        elif k == n - 1 and t == "Cobertura" and n > 1:
-            formas.append("cobertura")
         elif t in TIPOS_REDUZIDOS:
             formas.append("reduzido")
         elif t in TIPOS_LARGOS:

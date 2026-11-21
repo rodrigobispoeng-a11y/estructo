@@ -788,6 +788,25 @@ def validar_empuxo_do_muro(edificio, m: Muro, base: str, projeto=None) -> list:
             for caminho, msg in validar_empuxo(empuxo_efetivo(edificio, m, projeto), base)]
 
 
+def aviso_sobrecarga_do_muro(edificio, m: Muro, base: str, projeto=None) -> list:
+    """D-450: AVISO quando o q efetivo do muro (o do edifício ou o sobreposto) fica abaixo do critério
+    `muros_sobrecarga_minima` (20 kPa). Só aviso: o engenheiro pode justificar um valor menor."""
+    from estructo.modelo import AVISO, Problema
+    from estructo.modelo.empuxo import Empuxo, sobrecarga_minima
+    from estructo.unidades import KN_POR_TF
+    q = m.sobrecarga if getattr(m, "sobrecarga", None) is not None else getattr(
+        getattr(edificio, "empuxo", None), "sobrecarga", None)
+    if not isinstance(q, (int, float)) or isinstance(q, bool) or not math.isfinite(q) or q < 0:
+        return []                       # o erro de faixa já sai na validação
+    minimo = sobrecarga_minima(projeto, edificio, getattr(m, "id", None))
+    if q >= minimo - 1e-9:
+        return []
+    caminho = f"{base}.sobrecarga" if getattr(m, "sobrecarga", None) is not None else f"{base.split('.pavimentos')[0]}.empuxo.sobrecarga"
+    return [Problema(AVISO, caminho, f"{m.nome or 'Muro'}: sobrecarga no aterro q = {f'{q / KN_POR_TF:.2f}'.replace('.', ',')} tf/m² "
+                                     f"({q:.0f} kPa), abaixo do mínimo de {f'{minimo / KN_POR_TF:.2f}'.replace('.', ',')} tf/m² "
+                                     f"({minimo:.0f} kPa) dos critérios (D-450).")]
+
+
 def validar_arranjo(arr: ArranjoMuro, m: Muro | None = None, base: str = "arranjo", nome: str | None = None) -> list:
     """Arranjo do dimensionamento (D-270) usado no detalhamento: Ø da NBR 7480 e espaçamento positivo em cada família
     (o dente pode ficar sem armadura); emenda conhecida; corte das verticais curtas acima do topo da base e abaixo do

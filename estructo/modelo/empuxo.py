@@ -41,7 +41,7 @@ METODOS_EMPUXO = ("Rankine", "Coulomb")
 GAMA_PADRAO = 1.90 * KN_POR_TF          # kN/m³: 1,90 tf/m³, `murocalc.project.GAMMA_SOLO_PADRAO`
 PHI_PADRAO = math.radians(30.0)         # `murocalc.project.new_segment`: φ' = 30°
 DELTA_PADRAO = math.radians(20.0)       # `murocalc.project.new_segment`: δ = 20° (≈ 2/3 φ')
-SOBRECARGA_PADRAO = 10.0                # kPa: `murocalc.project.new_segment`: q = 10 kPa
+SOBRECARGA_PADRAO = 20.0                # kPa: D-450 (Eng. Rodrigo, 21/11/2026); o MuroCalc usa 10 kPa
 PHI_MAXIMO = math.radians(50.0)         # exclusive: a faixa do `project.validate` do MuroCalc (0 ≤ φ' < 50°)
 TOL_ANGULO = 1e-9                       # rad: δ = φ' digitados iguais em graus
 
@@ -102,6 +102,17 @@ def erros_faixas(valores: dict, base: str = "empuxo") -> list[tuple[str, str]]:
 
 
 CRITERIO_GAMA_SAT = "muros_gama_sat"
+CRITERIO_SOBRECARGA_MINIMA = "muros_sobrecarga_minima"
+
+
+def sobrecarga_minima(projeto=None, edificio=None, elemento: str | None = None) -> float:
+    """q mínimo (kPa) do critério `muros_sobrecarga_minima` (D-450); sem projeto, o padrão do catálogo (20 kPa)."""
+    from estructo import criterios as cr
+    if projeto is None:
+        return float(cr.POR_CHAVE[CRITERIO_SOBRECARGA_MINIMA].padrao)
+    norma = getattr(edificio, "norma", None) or getattr(projeto, "norma", "")
+    return float(cr.valor_efetivo(CRITERIO_SOBRECARGA_MINIMA, getattr(projeto, "criterios", []), norma,
+                                  edificio=getattr(edificio, "id", None), elemento=elemento).valor)
 
 
 def gama_sat_do_criterio(projeto=None, edificio=None, elemento: str | None = None) -> float:

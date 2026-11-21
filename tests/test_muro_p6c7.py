@@ -36,7 +36,7 @@ def test_padroes_do_murocalc():
     assert e.gama_sat is None                                           # P.6c7c: None = critério (D-271)
     assert mu.empuxo_efetivo(Edificio("T"), mu.Muro()).gama_sat == 20.0   # resolvido: o mesmo 20,0 do P.6c7
     assert e.phi == pytest.approx(0.5235988, abs=1e-7) and e.delta == pytest.approx(0.3490659, abs=1e-7)
-    assert (e.coesao, e.sobrecarga, e.nivel_agua) == (0.0, 10.0, None)
+    assert (e.coesao, e.sobrecarga, e.nivel_agua) == (0.0, 20.0, None)   # D-450: 20 kPa (MuroCalc: 10)
     assert validar_empuxo(e) == []
     assert Edificio("T").empuxo == Empuxo()
     m = mu.Muro()

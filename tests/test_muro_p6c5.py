@@ -85,7 +85,8 @@ def _muro_no_modelo(janela, ed, tipo):
     from estructo.modelo import comandos as cmd
     from estructo.modelo import muros as mu
     m1 = mu.Muro(nome="M1", pontos=[(30.0, 40.0), (40.0, 40.0)], tensao_admissivel=200.0,
-                 atrito_base=math.radians(30.0), integrado=False)       # o isolado (o integrado: P.6c9b)
+                 atrito_base=math.radians(30.0), integrado=False,
+                 sobrecarga=10.0)       # o isolado; q = 10 kPa do caso original (o padrão passou a 20, D-450) (o integrado: P.6c9b)
     assert janela._executar_dominio(cmd.criar(ed, m1, tipo.id))
     m = tipo.muros[0]
     janela._ao_clicar_no_3d(m.id, False)

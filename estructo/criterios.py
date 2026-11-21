@@ -658,6 +658,10 @@ CATALOGO: tuple[DefinicaoCriterio, ...] = (
                       "peso_especifico", "SapataCalc (γ do reaterro); D-278", _B_ESC, ("dimensionamento de sapatas",)),
     DefinicaoCriterio("muros_gama_sat", "Muros: γsat padrão do aterro", "Muros de arrimo", 20.0, 10.0, 30.0,
                       "peso_especifico", "Godoy (1972), areia medianamente compacta; D-271", _B_ESC, _MUROS),
+    # D-450 (decisão do Eng. Rodrigo, 21/11/2026): sobrecarga mínima no aterro; abaixo dela, aviso na Central
+    DefinicaoCriterio("muros_sobrecarga_minima", "Muros: sobrecarga mínima no aterro (abaixo dela, aviso)",
+                      "Muros de arrimo", 20.0, 0.0, 100.0, "pressao", "Prática usual para aterro com tráfego; D-450",
+                      _B_ESC, _MUROS),
     # P.6c8a: estabilidade do muro isolado (motor do MuroCalc), os padrões do `new_criteria` do app
     DefinicaoCriterio("muros_fs_tombamento", "Muros: FS mínimo ao tombamento", "Muros de arrimo", 2.0, 1.0, 5.0,
                       "adimensional", "NBR 11682:2009 (MuroCalc, D-07)", _B_ESC, _MUROS),
@@ -1001,6 +1005,7 @@ _ELEMENTOS = {
                                    "estacas_comprimento")},
     "bitolas_disponiveis": ("Armações", "Preferências do usuário"),   # P.8a
     "muros_gama_sat": ("Muros",),                                      # P.6c7c
+    "muros_sobrecarga_minima": ("Muros",),                             # D-450
     **{c: ("Muros",) for c in ("muros_fs_tombamento", "muros_fs_deslizamento", "muros_e_max")},   # P.6c8a
     "sapatas_gama_reaterro": ("Fundações",),                           # P.6i3d2
     **{c: ("Emissão",) for c in ("memorial_nivel", "memorial_agrupamento", "memorial_secoes",

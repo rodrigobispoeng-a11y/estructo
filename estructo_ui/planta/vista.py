@@ -987,6 +987,7 @@ class VistaPlanta(VistaDesenho2D):
             if self.visivel_no_modelo(f.tipo):
                 self._desenhar_figura(f, fonte)
         self._desenhar_vazios()
+        self._desenhar_capiteis(fonte)
         self._desenhar_cortes(fonte)
         self._desenhar_desenhos()
         self._desenhar_furos_viga()
@@ -1306,6 +1307,38 @@ class VistaPlanta(VistaDesenho2D):
             item.setZValue(Z["Laje"] + 0.5)
             item.setData(1, "vazio")
             self.cena.addItem(item)
+
+    def _desenhar_capiteis(self, fonte: QFont) -> None:
+        """P.17g (pedido de 21/11/2026, D-392 item 11): o capitel da nervurada com o contorno e a altura ("CAPITEL
+        h=32", no centro). Liga e desliga com as lajes; não pega clique (edita-se pela laje)."""
+        self.itens_capitel: list = []
+        if not self.visivel_no_modelo("Laje") or self.edificio is None or not self.pavimento_ativo:
+            return
+        caneta = QPen(QColor(self.cores["Laje"][0]), 1.2)
+        caneta.setCosmetic(True)
+        caneta.setStyle(Qt.PenStyle.DashLine)
+        for ident, contorno, centro, rotulo in pl.capiteis_do_pavimento(self.edificio, self.pavimento_ativo):
+            caminho = QPainterPath()
+            caminho.addPolygon(QPolygonF([QPointF(*p) for p in contorno]))
+            caminho.closeSubpath()
+            item = QGraphicsPathItem(caminho)
+            item.setPen(caneta)
+            item.setZValue(Z["Cubeta"] + 0.25)
+            item.setData(1, "capitel")
+            item.setData(2, ident)
+            self.cena.addItem(item)
+            texto = TextoCad(rotulo)
+            texto.setFont(fonte)
+            texto.setBrush(QColor(self.cores["texto"]))
+            bw, bh = texto.boundingRect().width(), texto.boundingRect().height()
+            texto.setTransform(QTransform().translate(-bw / 2, -bh / 2))
+            self._anotacao(texto, pl.ALTURA_TEXTO_MM, texto.font())
+            texto.setPos(*centro)
+            texto.setZValue(Z_ROTULO)
+            texto.setData(1, "capitel")
+            texto.setData(2, ident)
+            self.cena.addItem(texto)
+            self.itens_capitel += [item, texto]
 
     def _desenhar_figura(self, f: pl.Figura, fonte: QFont) -> None:
         cores = self.cores
@@ -1780,7 +1813,8 @@ class VistaPlanta(VistaDesenho2D):
                     item.setDefaultTextColor(cor if ident in self.selecao else QColor(TEXTO_NOTA))
                 elif isinstance(item, (QGraphicsPathItem, QGraphicsRectItem)):
                     caneta = QPen(item.pen())
-                    caneta.setColor(cor)
+                    # P.17g: cada cor da referência externa volta à dela (dado 6 por item)
+                    caneta.setColor(cor if ident in self.selecao or not item.data(6) else QColor(item.data(6)))
                     item.setPen(caneta)
                     if item.data(5) == "cheio":
                         item.setBrush(cor)
@@ -3760,6 +3794,7 @@ class VistaPlanta(VistaDesenho2D):
 
     def _desenhar_desenhos(self) -> None:
         self.itens_desenho: dict[str, list] = {}
+        self.itens_referencia_bloqueada: dict[str, list] = {}       # P.17g: referência externa sem seleção
         self.pontos_auto_furo: dict[str, tuple[float, float]] = {}   # ponto automático do texto de cada furo (m)
         cor_layer = QColor(self.cores["titulo"])
         desenhos = self._expandir_detalhes(self._desenhos_do_pavimento(), cor_layer)
@@ -3776,45 +3811,32 @@ class VistaPlanta(VistaDesenho2D):
         A geometria cresce com a escala da vista (estructo.desenho.detalhes_tipicos); textos e cotas ficam em mm de
         papel, e a cota mostra a medida do objeto detalhado."""
         from estructo.desenho import detalhes_tipicos as dt
+        from estructo.desenho import referencia_externa as rx
         saida = []
         for d in desenhos:
             if d.tipo != "Detalhe" or not d.pontos:
                 saida.append(d)
                 continue
-            if not getattr(self, "referencias_visiveis", True) and isinstance(d.conteudo, dict) \
-                    and d.conteudo.get("tamanho_real"):
-                continue                                      # Modelo › Ligar/desligar referências externas
+            referencia = isinstance(d.conteudo, dict) and bool(d.conteudo.get("tamanho_real"))
+            cfg = rx.config(d) if referencia else None
+            if referencia and (not getattr(self, "referencias_visiveis", True) or not cfg["visivel"]):
+                continue                                      # Ligar/desligar referências; P.17g: a própria oculta
             try:
                 prims, anots = dt.expandir(d, self.escala_vista)
             except (dt.ArquivoInvalido, TypeError, ValueError):
                 continue                                      # a validação do projeto acusa o conteúdo ruim
             cor = QColor(d.cor) if d.cor else cor_layer
-            caminho = QPainterPath()
-            for p in prims:
-                if p.tipo in ("Linha", "Polilinha"):
-                    caminho.moveTo(*p.pontos[0])
-                    for q in p.pontos[1:]:
-                        caminho.lineTo(*q)
-                    if p.fechada:
-                        caminho.closeSubpath()
-                elif p.tipo == "Círculo":
-                    caminho.addEllipse(QPointF(*p.pontos[0]), p.raio, p.raio)
-                else:                                         # Arco: no Qt o y da cena cresce para cima (vista)
-                    cx, cy = p.pontos[0]
-                    caminho.moveTo(cx + p.raio * math.cos(p.inicio), cy + p.raio * math.sin(p.inicio))
-                    caminho.arcTo(QRectF(cx - p.raio, cy - p.raio, 2 * p.raio, 2 * p.raio),
-                                  -math.degrees(p.inicio), -math.degrees(p.varredura))
-            raiz = QGraphicsPathItem(caminho)
-            raiz.setData(4, d.id)
-            raiz.setData(1, "desenho")
-            if d.cor:
-                raiz.setData(6, d.cor)
-            caneta = QPen(cor, 1.0)
-            caneta.setCosmetic(True)
-            raiz.setPen(caneta)
-            raiz.setZValue(Z_ROTULO)
-            self.cena.addItem(raiz)
-            self.itens_desenho.setdefault(d.id, []).append(raiz)
+            if referencia and cfg["cores_originais"] and len(cfg["cores"]) == len(d.conteudo.get("primitivas", [])):
+                # P.17g: as cores do DXF, um caminho por cor; branco/preto (ACI 7) na cor do texto do fundo atual
+                grupos: dict[str, list] = {}
+                for p, c in zip(prims, cfg["cores"]):
+                    grupos.setdefault(self.cores["texto"] if c in ("#FFFFFF", "#000000") else c, []).append(p)
+                grupos_de_cor = list(grupos.items())
+            else:
+                grupos_de_cor = [("", prims)]
+            for cor_grupo, prims_grupo in grupos_de_cor:
+                self._desenhar_primitivas_do_detalhe(d, prims_grupo, QColor(cor_grupo) if cor_grupo else cor,
+                                                     bloqueada=bool(referencia and cfg["bloqueada"]))
             for parte, original in anots:
                 if parte.tipo.startswith("Cota "):           # a medida do objeto, não a do modelo aumentado
                     g = self.geometria_da_cota(original.tipo, original.pontos, original.orientacao, "")
@@ -3825,6 +3847,40 @@ class VistaPlanta(VistaDesenho2D):
                 parte._dono = d.id
                 saida.append(parte)
         return saida
+
+    def _desenhar_primitivas_do_detalhe(self, d, prims: list, cor: QColor, bloqueada: bool = False) -> None:
+        """Geometria do detalhe (ou de uma cor da referência externa) num caminho; P.17g: a referência com a seleção
+        bloqueada não leva o ID (o clique e a janela não a pegam) e fica em `itens_referencia_bloqueada`."""
+        caminho = QPainterPath()
+        for p in prims:
+            if p.tipo in ("Linha", "Polilinha"):
+                caminho.moveTo(*p.pontos[0])
+                for q in p.pontos[1:]:
+                    caminho.lineTo(*q)
+                if p.fechada:
+                    caminho.closeSubpath()
+            elif p.tipo == "Círculo":
+                caminho.addEllipse(QPointF(*p.pontos[0]), p.raio, p.raio)
+            else:                                         # Arco: no Qt o y da cena cresce para cima (vista)
+                cx, cy = p.pontos[0]
+                caminho.moveTo(cx + p.raio * math.cos(p.inicio), cy + p.raio * math.sin(p.inicio))
+                caminho.arcTo(QRectF(cx - p.raio, cy - p.raio, 2 * p.raio, 2 * p.raio),
+                              -math.degrees(p.inicio), -math.degrees(p.varredura))
+        raiz = QGraphicsPathItem(caminho)
+        caneta = QPen(cor, 1.0)
+        caneta.setCosmetic(True)
+        raiz.setPen(caneta)
+        raiz.setZValue(Z_ROTULO)
+        self.cena.addItem(raiz)
+        if bloqueada:
+            raiz.setData(1, "referencia_bloqueada")
+            self.itens_referencia_bloqueada.setdefault(d.id, []).append(raiz)
+            return
+        raiz.setData(4, d.id)
+        raiz.setData(1, "desenho")
+        if d.cor:
+            raiz.setData(6, cor.name().upper())
+        self.itens_desenho.setdefault(d.id, []).append(raiz)
 
     def _desenhar_furos_viga(self) -> None:
         """J.3b (PLA-09): o quadro do furo com o X na faixa da viga e o título vermelho embaixo, em três linhas

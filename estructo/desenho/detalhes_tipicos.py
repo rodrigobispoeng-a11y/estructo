@@ -72,6 +72,9 @@ class DetalheTipico:
     # thread «Interface e funções» (15/11/2026): referência externa (DXF da arquitetura) inserida como detalhe; a
     # geometria está em m do modelo e não cresce com a escala da planta (fator 1)
     tamanho_real: bool = False
+    # P.17g (Eng. Rodrigo, 21/11/2026, D-392 item 10): a referência externa fica ligada ao arquivo DXF e guarda a
+    # configuração dela (estructo.desenho.referencia_externa.CONFIG_PADRAO); vazio nos outros detalhes
+    referencia: dict = field(default_factory=dict)
 
 
 @dataclass
@@ -132,6 +135,11 @@ def validar_detalhe(d: DetalheTipico) -> list[str]:
     for p in d.primitivas:
         erros.extend(f"{d.nome}: {m}" for m in validar_primitiva(p))
     erros.extend(f"{d.nome}: {m}" for m in _erros_dos_niveis(d))
+    if not isinstance(d.referencia, dict):
+        erros.append(f"{d.nome}: referência deve ser um objeto")
+    elif d.referencia:
+        from estructo.desenho.referencia_externa import validar_config
+        erros.extend(f"{d.nome}: {m}" for m in validar_config(d.referencia, len(d.primitivas)))
     for a in d.anotacoes:
         if not isinstance(a, DesenhoPlanta) or a.tipo == "Detalhe":
             erros.append(f"{d.nome}: anotação inválida (detalhe dentro de detalhe não entra)")
@@ -417,6 +425,8 @@ def expandir(desenho, escala_planta: float) -> tuple[list[Primitiva], list[tuple
     girada fora de múltiplo de 90° vira cota alinhada, para medir na direção certa."""
     detalhe = de_dict(desenho.conteudo) if isinstance(desenho.conteudo, dict) else desenho.conteudo
     f = 1.0 if detalhe.tamanho_real else fator(escala_planta, detalhe.escala)
+    if detalhe.tamanho_real and detalhe.referencia:        # P.17g: escala da referência externa (1 = a do DXF)
+        f = float(detalhe.referencia.get("escala", 1.0))
     ang = desenho.angulo
     t = _transformar(desenho.pontos[0], ang, f)
     prims = []

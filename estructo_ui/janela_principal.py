@@ -1120,6 +1120,8 @@ class JanelaPrincipal(QMainWindow):
                 self.inspector.mostrar(vol_ui.descricao_para(objetos),
                                        [vol_ui.AtributosVolumetria(o, self._pavimento_do_objeto(o)) for o in objetos],
                                        objetos[0].nome)
+        elif self._tipo_da_selecao(itens) == "referencia_externa":        # P.17g
+            self._mostrar_referencias([i.data() for i in itens])
         elif len(itens) == 1 and isinstance(itens[0].data(), tuple) and itens[0].data()[0] == "grupo":
             self.inspector.limpar(itens[0].text(), "Os elementos e suas propriedades entram com o "
                                   "editor (G05A).")
@@ -1884,6 +1886,118 @@ class JanelaPrincipal(QMainWindow):
         return next((p for p in e.pavimentos if p.id == dado[2]), None) if e else None
 
     # --- títulos dos elementos (07/11/2026) ---------------------------------------------------
+    # --- P.17g: referências externas ligadas ao DXF (D-392 item 10) ---------------------------------------------
+    def _pasta_do_projeto(self):
+        from pathlib import Path
+        return Path(self.caminho_projeto).parent if getattr(self, "caminho_projeto", None) else None
+
+    def _mostrar_referencias(self, dados: list) -> None:
+        from estructo_ui.referencias_externas import DESCRICAO_REFERENCIA, AtributosReferencia
+        objetos = []
+        for d in dados:
+            e = next((x for x in self.projeto.edificios if x.id == d[1]), None) if self.projeto else None
+            pav = next((p for p in e.pavimentos if p.id == d[2]), None) if e is not None else None
+            ref = next((x for x in pav.desenhos if x.id == d[3]), None) if pav is not None else None
+            if ref is not None:
+                objetos.append(AtributosReferencia(ref, e, self._pasta_do_projeto()))
+        if objetos:
+            self.inspector.mostrar(DESCRICAO_REFERENCIA, objetos, objetos[0].obj.nome)
+
+    def _configurar_referencias(self, objetos, alteracoes: dict) -> None:
+        """Visível, cores originais, bloqueio e escala pelo `configurar_referencia`, uma ação só no Ctrl+Z."""
+        from estructo.desenho.referencia_externa import configurar_referencia
+        difs = []
+        for o in objetos:
+            try:
+                campos = o.campos_do_dominio(alteracoes)
+                if campos:
+                    difs.append(configurar_referencia(o.edificio, o.obj.id, **campos))
+            except (ValueError, ComandoRecusado) as recusa:
+                self.statusBar().showMessage(f"Não foi possível: {recusa}", 6000)
+                return
+        if not difs:
+            return
+        self.pilha_desfazer.beginMacro(difs[0].descricao if len(difs) == 1 else "Configurar referências externas")
+        for dif in difs:
+            self._executar_dominio(dif)
+        self.pilha_desfazer.endMacro()
+
+    def pedir_arquivo_referencia(self):
+        """Gancho dos testes: o DXF novo da referência (Trocar arquivo…) ou None."""
+        from PySide6.QtWidgets import QFileDialog
+        caminho, _ = QFileDialog.getOpenFileName(self, "Trocar arquivo da referência externa", "",
+                                                 "Desenho DXF (*.dxf)")
+        return caminho or None
+
+    def recarregar_referencia(self, objeto, trocar: bool = False) -> bool:
+        """Botões do painel: relê o DXF ligado, ou liga a referência a outro DXF (mesma configuração e inserção)."""
+        from estructo.desenho.referencia_externa import recarregar_referencia
+        caminho = None
+        if trocar:
+            caminho = self.pedir_arquivo_referencia()
+            if not caminho:
+                return False
+        try:
+            dif = recarregar_referencia(objeto.edificio, objeto.obj.id, caminho, self._pasta_do_projeto())
+        except (ValueError, ComandoRecusado) as recusa:
+            self.statusBar().showMessage(f"Não foi possível: {recusa}", 6000)
+            return False
+        feito = bool(self._executar_dominio(dif))
+        if feito:
+            self.statusBar().showMessage(f"{dif.descricao}: em dia com o arquivo", 4000)
+        return feito
+
+    def _vigiar_referencias(self) -> None:
+        """Vigia os DXF ligados (QFileSystemWatcher). Quando a lista de arquivos muda (projeto aberto, referência
+        inserida ou trocada), confere todos e recarrega os que mudaram desde a última leitura."""
+        from estructo.desenho import referencia_externa as rx
+        arquivos = sorted({rx.config(d)["arquivo"] for e in (self.projeto.edificios if self.projeto else [])
+                           for pav in e.pavimentos for d in rx.referencias_do_pavimento(pav)} - {""})
+        if arquivos == getattr(self, "_arquivos_vigiados", None):
+            return
+        self._arquivos_vigiados = arquivos
+        vigia = getattr(self, "_vigia_referencias", None)
+        if vigia is None:
+            from PySide6.QtCore import QFileSystemWatcher
+            vigia = self._vigia_referencias = QFileSystemWatcher(self)
+            vigia.fileChanged.connect(self._arquivo_de_referencia_mudou)
+        if vigia.files():
+            vigia.removePaths(vigia.files())
+        from pathlib import Path
+        existentes = [a for a in arquivos if Path(a).is_file()]
+        if existentes:
+            vigia.addPaths(existentes)
+        self.recarregar_referencias_alteradas()
+
+    def _arquivo_de_referencia_mudou(self, caminho: str) -> None:
+        """O DXF mudou no disco: espera o programa que grava terminar (meio segundo) e recarrega."""
+        from PySide6.QtCore import QTimer
+
+        def depois() -> None:
+            from pathlib import Path
+            vigia = getattr(self, "_vigia_referencias", None)
+            if vigia is not None and Path(caminho).is_file() and caminho not in vigia.files():
+                vigia.addPath(caminho)                 # o CAD que grava trocando o arquivo tira o caminho do vigia
+            self.recarregar_referencias_alteradas()
+        QTimer.singleShot(500, depois)
+
+    def recarregar_referencias_alteradas(self) -> int:
+        """Recarrega as referências cujo DXF mudou; devolve quantas."""
+        from estructo.desenho import referencia_externa as rx
+        if self.projeto is None:
+            return 0
+        n = 0
+        for e in self.projeto.edificios:
+            for ident in rx.referencias_alteradas(e, self._pasta_do_projeto()):
+                try:
+                    dif = rx.recarregar_referencia(e, ident, pasta_projeto=self._pasta_do_projeto())
+                except ComandoRecusado:
+                    continue
+                n += bool(self._executar_dominio(dif))
+        if n:
+            self.statusBar().showMessage(f"{n} referência(s) externa(s) recarregada(s): o DXF mudou", 5000)
+        return n
+
     def _acao_campo(self, chave: str, acao: str) -> None:
         objetos = self.inspector.objetos
         if not objetos or self.projeto is None:
@@ -1905,6 +2019,8 @@ class JanelaPrincipal(QMainWindow):
             self.editar_camadas_muro(objeto)
         elif acao == jel.ACAO_APOIOS_ESCADA:
             self.editar_apoios_escada(objeto)
+        elif acao in ("recarregar_referencia", "trocar_referencia"):       # P.17g
+            self.recarregar_referencia(objeto, trocar=acao == "trocar_referencia")
 
     def editar_apoios_escada(self, objeto, apoios: list | None = None,
                              escolhido: tuple[int, str] | None = None) -> None:
@@ -4900,6 +5016,9 @@ class JanelaPrincipal(QMainWindow):
         validação e desfazer do H.2; o caminho do MCP, PLANEJAMENTO 10.1), uma ação só no Ctrl+Z."""
         from estructo.modelo.comandos import alterar
         from estructo.modelo.volumetria import ObjetoVolumetria, alterar_volumetria
+        if all(getattr(o, "referencia_externa", False) for o in objetos):     # P.17g: configuração da referência
+            self._configurar_referencias(objetos, alteracoes)
+            return
         if all(hasattr(o, "comando") for o in objetos):          # P.14b: cubetas, uma diferença para todas
             e = next((x for x in self.projeto.edificios if any(objetos[0].laje in p.lajes for p in x.pavimentos)), None)
             try:
@@ -5089,6 +5208,7 @@ class JanelaPrincipal(QMainWindow):
         Fundações, Pavimentos › pavimento (de cima para baixo; a planta de formas é o próprio
         pavimento) › Vigas, Lajes, Escadas."""
         no = self.nos["Edifícios"]
+        self._vigiar_referencias()                     # P.17g: DXF ligados (projeto aberto, referência nova)
         chave = self._chave_arvore()
         if chave is not None and chave == getattr(self, "_ultima_chave_arvore", None) \
                 and no.rowCount() == len(self.projeto.edificios):
@@ -5138,6 +5258,13 @@ class JanelaPrincipal(QMainWindow):
                                                   obj.nome or "(sem nome)")
                             filho.setData(("objeto_volumetria", e.id, pav.id, obj.id))
                             item_g.appendRow(filho)
+                    if chave == "referencias":     # P.17g: DXF ligados ao pavimento
+                        from estructo.desenho.referencia_externa import referencias_do_pavimento
+                        from estructo_ui.referencias_externas import rotulo_na_arvore
+                        for ref in referencias_do_pavimento(pav):
+                            filho = QStandardItem(icone("planta"), rotulo_na_arvore(ref))
+                            filho.setData(("referencia_externa", e.id, pav.id, ref.id))
+                            item_g.appendRow(filho)
                     if chave == "vigas":           # vigas da planta (D.2K)
                         for viga in pav.vigas:
                             filho = QStandardItem(icone("viga"), viga.nome or "(sem nome)")
@@ -5168,12 +5295,16 @@ class JanelaPrincipal(QMainWindow):
         projeto. Igual à da última montagem = árvore em dia."""
         if self.projeto is None:
             return None
+        from estructo.desenho.referencia_externa import e_referencia as _e_ref
+        from estructo_ui.referencias_externas import rotulo_na_arvore as _rotulo_ref
         chave = [self.nome_do_projeto()]
         for e in self.projeto.edificios:
             chave.append((e.id, e.nome, tuple((p.id, p.nome) for p in e.pilares),
                           tuple((pav.id, pav.nome, pav.repeticoes, pav.cota,
                                  tuple((v.id, v.nome) for v in pav.vigas),
                                  tuple((o.id, o.nome, o.tipo) for o in pav.volumetria),   # N.2
+                                 tuple((d.id, d.nome, _rotulo_ref(d)) for d in pav.desenhos        # P.17g
+                                       if _e_ref(d)),
                                  tuple((f.id, f.titulo, f.formato, f.status, f.rotulo_revisao)
                                        for f in da_planta(e.folhas, pav.id))) for pav in e.pavimentos),
                           tuple((a.aberta, bool(a.disciplina)) for a in e.anotacoes),
@@ -5945,7 +6076,6 @@ class JanelaPrincipal(QMainWindow):
         if janela.exec():
             self._configurar(AdicionarEdificio(self.projeto, janela.edificio(), janela.criterios_template,
                                                        date.today().strftime("%d/%m/%Y")))
-
     def editar_materiais(self) -> None:
         if self.projeto is None:
             self.statusBar().showMessage("Crie ou abra um projeto primeiro (Ctrl+N / Ctrl+O)", 5000)

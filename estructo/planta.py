@@ -855,6 +855,24 @@ def figuras_das_cubetas(edificio, pavimento_id: str) -> list[Figura]:
     return saida
 
 
+def capiteis_do_pavimento(edificio, pavimento_id: str) -> list[tuple[str, tuple[Ponto, ...], Ponto, str]]:
+    """P.17g (pedido do Eng. Rodrigo, 21/11/2026, D-392 item 11): o capitel da laje nervurada aparece na planta com o
+    contorno e a altura. Cada um: (ID `<laje>#capitel:<k>`, contorno anti-horário, centroide, texto "CAPITEL h=32").
+    A altura é a da região maciça, a espessura da laje (capa + altura da fôrma, D-99): o capitel não tem altura própria
+    no modelo (K.3d8c; hipótese conservadora da D-392)."""
+    pavimento = next((p for p in edificio.pavimentos if p.id == pavimento_id), None) if edificio is not None else None
+    saida = []
+    for laje in getattr(pavimento, "lajes", ()):
+        nervura = getattr(laje, "nervura", None)
+        for k, capitel in enumerate(getattr(nervura, "capiteis", None) or ()):
+            contorno = tuple((float(x), float(y)) for x, y in capitel)
+            if len(contorno) < 3 or pg.area(_anti_horario(contorno)) <= pg.TOL_AREA:
+                continue
+            saida.append((f"{laje.id}#capitel:{k}", _anti_horario(contorno), pg.centroide(contorno),
+                          f"CAPITEL h={_cm(laje.espessura)}"))
+    return saida
+
+
 LADOS_ESTACA = 32          # Q.2b2: lados do polígono que desenha a estaca em planta
 
 

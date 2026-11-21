@@ -1,5 +1,11 @@
 """Referência externa (Modelo › Planta › Referência externa, thread «Interface e funções», 15/11/2026). Sem Qt.
 
+P.17g (Eng. Rodrigo, 21/11/2026, D-392 item 10): a referência fica LIGADA ao arquivo. O projeto guarda o caminho do
+DXF, a assinatura do conteúdo (SHA-1) e a última geometria lida; quando o DXF muda, `recarregar_referencia` relê o
+arquivo (a tela vigia o arquivo e recarrega sozinha). Sem o arquivo, a última cópia continua na planta e a árvore
+avisa. Configuração por referência (`CONFIG_PADRAO`): cores originais do DXF, seleção bloqueada, escala e
+visibilidade; na árvore, a pasta «Referências externas» de cada pavimento lista as referências dele.
+
 O DXF da arquitetura (ou de outro projeto) entra na planta como um `DesenhoPlanta` "Detalhe" com o conteúdo marcado
 `tamanho_real` (`e_referencia`): uma cópia da geometria (linhas, polilinhas, círculos e arcos, também os de dentro de blocos) em m do modelo, sem fator
 de escala (`DetalheTipico.tamanho_real`). A cópia fica no projeto, como o detalhe típico, para abrir igual em outra
@@ -12,11 +18,18 @@ Unidade: a do cabeçalho do DXF ($INSUNITS: 4 mm, 5 cm, 6 m, 1 polegada, 2 pé);
 from __future__ import annotations
 
 import math
+from dataclasses import replace
 from pathlib import Path
 
 UNIDADES_DXF = {1: 0.0254, 2: 0.3048, 4: 0.001, 5: 0.01, 6: 1.0}       # $INSUNITS → m
 NOMES_UNIDADE = {"mm": 0.001, "cm": 0.01, "m": 1.0}
 COR_REFERENCIA = "#9E9E9E"
+# P.17g: configuração de fábrica de cada referência. Seleção livre (como antes; o fundo bloqueia-se pela árvore) e
+# cinza único (as cores do DXF só com «Mostrar cores originais», para não confundir com os elementos do modelo)
+CONFIG_PADRAO = {"arquivo": "", "assinatura": "", "unidade": "m", "cores": [], "cores_originais": False,
+                 "bloqueada": False, "escala": 1.0, "visivel": True}
+CAMPOS_CONFIGURAVEIS = ("cores_originais", "bloqueada", "escala", "visivel")
+ESTADOS = ("Em dia", "Arquivo alterado", "Arquivo não encontrado", "Sem arquivo ligado")
 
 
 def e_referencia(desenho) -> bool:
@@ -37,7 +50,40 @@ def _no_mundo(ent, x: float, y: float, z: float = 0.0) -> tuple[float, float]:
     return (p[0], p[1])
 
 
-def _primitivas_da_entidade(ent, f: float, profundidade: int = 0) -> list:
+def _hex(rgb) -> str:
+    return "#{:02X}{:02X}{:02X}".format(*(int(c) for c in rgb))
+
+
+def _cor_da_entidade(ent, cor_do_bloco: str) -> str:
+    """Cor do DXF em #RRGGBB: cor verdadeira, senão a ACI; BYLAYER (256) é a da camada e BYBLOCK (0), a do bloco que
+    a insere. A ACI 7 (branco/preto) volta como #FFFFFF: a tela troca pela cor do texto no fundo claro."""
+    from ezdxf import colors
+    if ent.dxf.hasattr("true_color"):
+        return _hex(colors.int2rgb(ent.dxf.true_color))
+    aci = ent.dxf.get("color", 256)
+    if aci == 0:
+        return cor_do_bloco
+    if aci == 256:
+        doc = ent.doc
+        camada = doc.layers.get(ent.dxf.get("layer", "0")) if doc is not None else None
+        if camada is None:
+            return "#FFFFFF"
+        if camada.dxf.hasattr("true_color"):
+            return _hex(colors.int2rgb(camada.dxf.true_color))
+        aci = abs(camada.dxf.get("color", 7)) or 7
+    return _hex(colors.aci2rgb(min(max(int(aci), 1), 255)))
+
+
+def _primitivas_da_entidade(ent, f: float, profundidade: int = 0, cores: list | None = None,
+                            cor_do_bloco: str = "#FFFFFF") -> list:
+    """Primitivas em m; com `cores`, acrescenta a cor do DXF de cada primitiva, na mesma ordem."""
+    saida = _primitivas_da_entidade_sem_cor(ent, f, profundidade, cores, cor_do_bloco)
+    if cores is not None and ent.dxftype() != "INSERT":
+        cores.extend([_cor_da_entidade(ent, cor_do_bloco)] * len(saida))
+    return saida
+
+
+def _primitivas_da_entidade_sem_cor(ent, f: float, profundidade: int, cores, cor_do_bloco: str) -> list:
     from estructo.desenho.detalhes_tipicos import Primitiva
     tipo = ent.dxftype()
     if tipo == "LINE":                                    # LINE já é global
@@ -66,39 +112,120 @@ def _primitivas_da_entidade(ent, f: float, profundidade: int = 0) -> list:
         return [Primitiva("Arco", [(cx * f, cy * f)], raio=r * f, inicio=inicio, varredura=varredura)]
     if tipo == "INSERT" and profundidade < 8:
         saida = []
+        cor_insert = _cor_da_entidade(ent, cor_do_bloco) if cores is not None else cor_do_bloco
         for sub in ent.virtual_entities():
-            saida.extend(_primitivas_da_entidade(sub, f, profundidade + 1))
+            saida.extend(_primitivas_da_entidade(sub, f, profundidade + 1, cores, cor_insert))
         return saida
     return []
 
 
-def primitivas_do_dxf(caminho: str | Path, unidade: str = "m") -> tuple[list, float]:
-    """(primitivas em m, fator usado). `unidade` vale só quando o DXF não diz a dele."""
+def primitivas_do_dxf(caminho: str | Path, unidade: str = "m", cores: list | None = None) -> tuple[list, float]:
+    """(primitivas em m, fator usado). `unidade` vale só quando o DXF não diz a dele. Com `cores` (lista vazia),
+    recebe a cor do DXF de cada primitiva."""
     import ezdxf
     documento = ezdxf.readfile(str(caminho))
     f = unidade_do_arquivo(documento) or NOMES_UNIDADE[unidade]
     prims = []
     for ent in documento.modelspace():
-        prims.extend(_primitivas_da_entidade(ent, f))
+        prims.extend(_primitivas_da_entidade(ent, f, 0, cores))
     return prims, f
 
 
-def desenho_da_referencia(caminho: str | Path, unidade: str = "m", insercao=(0.0, 0.0)):
-    """O `DesenhoPlanta` da referência, com o ponto de inserção (m) somado às coordenadas do DXF."""
-    from estructo.desenho.detalhes_tipicos import ESCALA_PADRAO, DetalheTipico, para_dict
+def assinatura_do_arquivo(caminho: str | Path) -> str:
+    """SHA-1 do conteúdo: a data do arquivo muda sem o conteúdo mudar (sincronização do OneDrive)."""
+    import hashlib
+    return hashlib.sha1(Path(caminho).read_bytes()).hexdigest()
+
+
+def _ler(caminho: str | Path, unidade: str) -> tuple[list, list]:
     from estructo.modelo.comandos import ComandoRecusado
-    from estructo.modelo.elementos import DesenhoPlanta
+    cores: list = []
     try:
-        prims, _f = primitivas_do_dxf(caminho, unidade)
+        prims, _f = primitivas_do_dxf(caminho, unidade, cores)
     except (OSError, ValueError) as erro:
         raise ComandoRecusado(f"não foi possível ler o DXF: {erro}") from erro
     except Exception as erro:                     # ezdxf.DXFStructureError e afins: arquivo que não é DXF
         raise ComandoRecusado(f"não foi possível ler o DXF ({type(erro).__name__})") from erro
     if not prims:
         raise ComandoRecusado("o DXF não tem linhas, polilinhas, círculos nem arcos no espaço do modelo")
+    return prims, cores
+
+
+def config(desenho) -> dict:
+    """A configuração da referência com os padrões no que falta (referência gravada antes do P.17g: sem arquivo)."""
+    dados = desenho.conteudo.get("referencia") if isinstance(getattr(desenho, "conteudo", None), dict) else None
+    return {**CONFIG_PADRAO, **(dados or {})}
+
+
+def validar_config(cfg: dict, n_primitivas: int) -> list[str]:
+    erros = []
+    desconhecidos = set(cfg) - set(CONFIG_PADRAO)
+    if desconhecidos:
+        erros.append(f"referência com campos desconhecidos {sorted(desconhecidos)}")
+    for chave in ("arquivo", "assinatura", "unidade"):
+        if chave in cfg and not isinstance(cfg[chave], str):
+            erros.append(f"referência: {chave} deve ser texto")
+    if cfg.get("unidade", "m") not in NOMES_UNIDADE:
+        erros.append("referência: unidade m, cm ou mm")
+    for chave in ("cores_originais", "bloqueada", "visivel"):
+        if chave in cfg and not isinstance(cfg[chave], bool):
+            erros.append(f"referência: {chave} deve ser sim ou não")
+    escala = cfg.get("escala", 1.0)
+    if isinstance(escala, bool) or not isinstance(escala, (int, float)) or not math.isfinite(escala) or escala <= 0:
+        erros.append("referência: escala deve ser um número positivo")
+    cores = cfg.get("cores", [])
+    if not isinstance(cores, list) or (cores and len(cores) != n_primitivas) or not all(
+            isinstance(c, str) and len(c) == 7 and c.startswith("#") for c in cores):
+        erros.append("referência: uma cor #RRGGBB por primitiva")
+    return erros
+
+
+def localizar_arquivo(desenho, pasta_projeto: str | Path | None = None) -> Path | None:
+    """O DXF ligado: o caminho gravado; se não existe, o mesmo nome na pasta do projeto (projeto copiado para outra
+    máquina com a referência junto). None se nenhum existe."""
+    arquivo = config(desenho)["arquivo"]
+    if not arquivo:
+        return None
+    candidatos = [Path(arquivo)]
+    if pasta_projeto:
+        candidatos.append(Path(pasta_projeto) / Path(arquivo.replace("\\", "/")).name)
+    return next((c for c in candidatos if c.is_file()), None)
+
+
+def estado(desenho, pasta_projeto: str | Path | None = None) -> str:
+    """Um dos `ESTADOS`: em dia, alterado (assinatura diferente), não encontrado ou sem arquivo (gravada antes)."""
+    cfg = config(desenho)
+    if not cfg["arquivo"]:
+        return ESTADOS[3]
+    caminho = localizar_arquivo(desenho, pasta_projeto)
+    if caminho is None:
+        return ESTADOS[2]
+    try:
+        return ESTADOS[0] if assinatura_do_arquivo(caminho) == cfg["assinatura"] else ESTADOS[1]
+    except OSError:
+        return ESTADOS[2]
+
+
+def referencias_do_pavimento(pavimento) -> list:
+    return [d for d in getattr(pavimento, "desenhos", ()) if e_referencia(d)]
+
+
+def referencias_alteradas(edificio, pasta_projeto: str | Path | None = None) -> list[str]:
+    """IDs das referências do edifício cujo DXF mudou desde a última leitura."""
+    return [d.id for pav in edificio.pavimentos for d in referencias_do_pavimento(pav)
+            if estado(d, pasta_projeto) == ESTADOS[1]]
+
+
+def desenho_da_referencia(caminho: str | Path, unidade: str = "m", insercao=(0.0, 0.0)):
+    """O `DesenhoPlanta` da referência, com o ponto de inserção (m) somado às coordenadas do DXF."""
+    from estructo.desenho.detalhes_tipicos import ESCALA_PADRAO, DetalheTipico, para_dict
+    from estructo.modelo.elementos import DesenhoPlanta
+    prims, cores = _ler(caminho, unidade)
     nome = Path(caminho).stem
+    cfg = {**CONFIG_PADRAO, "arquivo": str(Path(caminho).resolve()), "assinatura": assinatura_do_arquivo(caminho),
+           "unidade": unidade, "cores": cores}
     detalhe = DetalheTipico(nome=f"REF {nome}", categoria="Referências", escala=ESCALA_PADRAO, primitivas=prims,
-                            descricao=str(Path(caminho).name), tamanho_real=True)
+                            descricao=str(Path(caminho).name), tamanho_real=True, referencia=cfg)
     return DesenhoPlanta(tipo="Detalhe", nome=detalhe.nome, texto=detalhe.nome,
                          pontos=[(float(insercao[0]), float(insercao[1]))], cor=COR_REFERENCIA,
                          conteudo=para_dict(detalhe))
@@ -108,3 +235,54 @@ def inserir_referencia(edificio, pavimento_id: str, caminho: str | Path, unidade
     """Comando de domínio: a referência na planta (Ctrl+Z tira)."""
     from estructo.modelo.comandos import criar
     return criar(edificio, desenho_da_referencia(caminho, unidade, insercao), pavimento_id)
+
+
+def _referencia(edificio, ident: str):
+    from estructo.modelo.comandos import ComandoRecusado, localizar
+    tipo, _pav, _i, desenho = localizar(edificio, ident)
+    if tipo != "DesenhoPlanta" or not e_referencia(desenho):
+        raise ComandoRecusado(f"{getattr(desenho, 'nome', ident)} não é referência externa")
+    return desenho
+
+
+def configurar_referencia(edificio, ident: str, **campos):
+    """Comando de domínio (nome estável, parâmetros serializáveis; um Ctrl+Z): muda `cores_originais`, `bloqueada`,
+    `escala` (> 0, em torno do ponto de inserção) e `visivel` da referência."""
+    from estructo.modelo.comandos import ComandoRecusado, alterar
+    desenho = _referencia(edificio, ident)
+    estranhos = set(campos) - set(CAMPOS_CONFIGURAVEIS)
+    if estranhos:
+        raise ComandoRecusado(f"campos que não se configuram: {sorted(estranhos)}")
+    cfg = {**config(desenho), **campos}
+    erros = validar_config(cfg, len(desenho.conteudo.get("primitivas", [])))
+    if erros:
+        raise ComandoRecusado("; ".join(erros))
+    conteudo = {**desenho.conteudo, "referencia": cfg}
+    return replace(alterar(edificio, ident, conteudo=conteudo), descricao=f"Configurar {desenho.nome}")
+
+
+def recarregar_referencia(edificio, ident: str, caminho: str | Path | None = None,
+                          pasta_projeto: str | Path | None = None):
+    """Comando de domínio: relê o DXF ligado (ou liga a referência a `caminho`, «Trocar arquivo»), com a mesma
+    configuração e o mesmo ponto de inserção. Recusa se o arquivo não existe (a última cópia fica)."""
+    from estructo.modelo.comandos import ComandoRecusado, alterar
+    desenho = _referencia(edificio, ident)
+    cfg = config(desenho)
+    origem = Path(caminho) if caminho else localizar_arquivo(desenho, pasta_projeto)
+    if origem is None or not origem.is_file():
+        raise ComandoRecusado(f"{desenho.nome}: arquivo {cfg['arquivo'] or '(nenhum)'} não encontrado; "
+                              "a planta mantém a última cópia")
+    prims, cores = _ler(origem, cfg["unidade"])
+    novo = {**cfg, "arquivo": str(origem.resolve()), "assinatura": assinatura_do_arquivo(origem), "cores": cores}
+    conteudo = {**desenho.conteudo, "primitivas": [para_dict_primitiva(p) for p in prims], "referencia": novo,
+                "descricao": origem.name}
+    campos = {"conteudo": conteudo}
+    if caminho:
+        campos["nome"] = campos["texto"] = f"REF {origem.stem}"
+        conteudo["nome"] = campos["nome"]
+    return replace(alterar(edificio, ident, **campos), descricao=f"Recarregar {desenho.nome}")
+
+
+def para_dict_primitiva(p) -> dict:
+    from dataclasses import asdict
+    return asdict(p)

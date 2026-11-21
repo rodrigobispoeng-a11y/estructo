@@ -512,13 +512,9 @@ def porta_estribos(d: SapataDados) -> Malha | None:
     xs = sorted({round(v, 4) for x0, _y0, x1, _y1 in e.pares for v in (x0, x1)})
     if not xs:
         return None
-    # Eng. Rodrigo (20/11/2026, cartão da D-427): só na região armada; a barra vai de meia grade antes do primeiro
-    # estribo a meia grade depois do último (mais o cobrimento, que a reta desconta), sem passar da base
-    ys = [v for _x0, y0, _x1, y1 in e.pares for v in (y0, y1)]
-    v0 = max(-d.L / 2, min(ys) - e.s / 2 - d.cobrimento)
-    v1 = min(d.L / 2, max(ys) + e.s / 2 + d.cobrimento)
-    return Malha(phi=max(PHI_PORTA_ESTRIBO_MIN, float(e.phi)), n=len(xs), s=float(e.s), coordenadas=tuple(xs),
-                 vao=(v0, v1))
+    # Eng. Rodrigo (21/11/2026, substitui o «só na região armada» de 20/11): a barra vai até o cobrimento, como
+    # qualquer malha superior (sem vão próprio): por dentro das pernas da inferior paralela (D-382, `recuo_superior`)
+    return Malha(phi=max(PHI_PORTA_ESTRIBO_MIN, float(e.phi)), n=len(xs), s=float(e.s), coordenadas=tuple(xs))
 
 
 def detalhar(d: SapataDados, compativel_sapatacalc: bool | None = None) -> ArmacaoSapata:

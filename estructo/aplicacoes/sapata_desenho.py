@@ -778,6 +778,25 @@ def _corte(f: _Folha, arm: sp.ArmacaoSapata, eixo: str, magro: float) -> list:
                 uc = un
         return uc
 
+    def _zc_final(q, zc, r):
+        """pedido do Eng. Rodrigo (21/11/2026): o círculo (maior que o ø) não sobrepõe a linha da barra da outra
+        direção — fica tangente a ela, do lado da camada dele, com a meia espessura das linhas de vão"""
+        zl = z_linha.get(q.face, nivel_z.get((q.face, eixo)))
+        if zl is None or not any(o.face == q.face and o.direcao == eixo for o in arm.posicoes):
+            return zc
+        folga = r + 0.12 * t
+        return max(zc, zl + folga) if zc > zl else min(zc, zl - folga)
+
+    # círculos da camada de baixo (u, topo): a perna da superior que desce sobre um deles para tangente por cima
+    # (a ponta se apoia na barra de baixo; no papel o círculo é maior que o ø)
+    topos_inf = []
+    if novo:
+        for q in arm.posicoes:
+            if q.face == "inferior" and q.direcao != eixo:
+                rq = _r_corte(q)
+                zq = _zc_final(q, _zc_corte(q), rq)
+                topos_inf += [(u / 100, zq + rq + 0.12 * t, rq) for u in q.coordenadas]
+
     for pos in arm.posicoes:
         z = z_eixo = nivel_z[(pos.face, pos.direcao)]
         if pos.direcao == eixo and pos.face in z_linha:
@@ -796,8 +815,15 @@ def _corte(f: _Folha, arm: sp.ArmacaoSapata, eixo: str, magro: float) -> list:
                 ponta = topo - c if pos.face == "inferior" else h - c - pos.perna / 100
             # no corte a barra superior está no plano e é vista: linha cheia de ferro, como a inferior (regras de
             # desenho técnico, Eng. Rodrigo, 20/11/2026); no modo SapataCalc fica a camada das ocultas do app
+            pa = pb = ponta
+            if novo and pos.face == "superior":
+                for uq, zt, rq in topos_inf:
+                    if abs(uq - a) < rq + 0.12 * t:
+                        pa = max(pa, zt)
+                    if abs(uq - b) < rq + 0.12 * t:
+                        pb = max(pb, zt)
             f.prim(N_BARRA if (pos.face == "inferior" or novo) else N_BARRA_SUP, "Polilinha",
-                   [(a, ponta), (a, z), (b, z), (b, ponta)])
+                   [(a, pa), (a, z), (b, z), (b, pb)])
         else:
             # pedido do Eng. Rodrigo (20/11/2026): círculo maior, ~0,9 mm de diâmetro no papel, como na prancha 006
             # (no modo SapataCalc fica o 0,13·t do app, D-149)
@@ -817,11 +843,8 @@ def _corte(f: _Folha, arm: sp.ArmacaoSapata, eixo: str, magro: float) -> list:
                     else:
                         f.prim(N_BARRA_CORTE, "Círculo", [(_u_livre(uc, zc, r), zc)], raio=r)
                 continue
-            if novo and zl is not None and any(q.face == pos.face and q.direcao == eixo for q in arm.posicoes):
-                # pedido do Eng. Rodrigo (21/11/2026): o círculo (maior que o ø) não sobrepõe a linha da barra da
-                # outra direção — fica tangente a ela, do lado da camada dele, com a meia espessura das linhas de vão
-                folga = r + 0.12 * t
-                zc = max(zc, zl + folga) if zc > zl else min(zc, zl - folga)
+            if novo:
+                zc = _zc_final(pos, zc, r)
             for u in pos.coordenadas:
                 if -S / 2 < u / 100 < S / 2:
                     f.prim(N_BARRA_CORTE, "Círculo", [(_u_livre(u / 100, zc, r) if novo else u / 100, zc)], raio=r)

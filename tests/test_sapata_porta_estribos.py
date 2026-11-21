@@ -9,7 +9,10 @@ mais o cobrimento que a reta desconta: vão de −0,26 − 0,13 − 0,03 = −0,
 """
 from __future__ import annotations
 
+import math
+
 from estructo.aplicacoes import sapata as sp
+from estructo.aplicacoes import sapata_desenho as sd
 
 PARES = tuple((x0, y, x1, y) for y in (-0.26, 0.26) for x0, x1 in ((-0.39, -0.13), (0.13, 0.39)))
 
@@ -41,3 +44,32 @@ def test_sem_porta_estribos_com_superior_de_calculo_ou_no_modo_sapatacalc():
 
 def test_sem_estribos_sem_porta_estribos():
     assert sp.porta_estribos(_dados(estribos=None)) is None
+
+
+def _dist(p, a, b):
+    (px, py), (ax, ay), (bx, by) = p, a, b
+    dx, dy = bx - ax, by - ay
+    k = max(0.0, min(1.0, ((px - ax) * dx + (py - ay) * dy) / ((dx * dx + dy * dy) or 1.0)))
+    return math.hypot(ax + k * dx - px, ay + k * dy - py)
+
+
+def test_circulos_dos_cortes_nao_sobrepoem_linhas_de_ferro():
+    """Pedido do Eng. Rodrigo (21/11/2026): no corte, o círculo da barra cortada (maior que o ø no papel) não sobrepõe
+    a linha da barra da outra direção nem o ramo do estribo. Conferência geométrica: a distância do centro de cada
+    círculo a cada segmento de ferro (barras e estribos, no nível N_BARRA) é de pelo menos o raio."""
+    doc = sd.documento(sp.detalhar(_dados()))
+    circulos = [o.primitiva for o in doc.objetos if o.nivel == sd.N_BARRA_CORTE and o.primitiva is not None
+                and o.primitiva.tipo == "Círculo"]
+    segs = []
+    for o in doc.objetos:
+        p = o.primitiva
+        if o.nivel != sd.N_BARRA or p is None or p.tipo not in ("Linha", "Polilinha"):
+            continue
+        pts = list(p.pontos) + ([p.pontos[0]] if getattr(p, "fechada", False) else [])
+        segs += list(zip(pts, pts[1:]))
+    # na planta, o ponto na ponta do traço do estribo marca o ramo (não é barra cortada)
+    pontas = {(round(x, 9), round(y, 9)) for a, b in segs for x, y in (a, b)}
+    circulos = [c for c in circulos if (round(c.pontos[0][0], 9), round(c.pontos[0][1], 9)) not in pontas]
+    assert circulos and segs
+    for c in circulos:
+        assert min(_dist(c.pontos[0], a, b) for a, b in segs) >= c.raio - 1e-9

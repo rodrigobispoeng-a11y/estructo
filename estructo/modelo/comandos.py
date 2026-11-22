@@ -419,11 +419,47 @@ def mover_vertice(edificio, ident: str, indice: int, ponto, pavimento_id: str = 
         depois.pontos[indice] = (px, py)
         if math.dist(depois.pontos[0], depois.pontos[-1]) <= pg.TOL:
             raise ComandoRecusado("o desenho ou o eixo ficaria sem comprimento")
+        if tipo == "Eixo" and obj.grupo:
+            extras = _pontas_do_grupo_de_eixos(edificio, obj, indice, (px, py))
+            if extras:
+                return Diferenca(f"Mover a ponta dos eixos de {obj.nome}", edificio.id,
+                                 alterados=(Entrada(ident, tipo, pav_id, antes=copy.deepcopy(obj), depois=depois),
+                                            *extras))
     else:
         raise ComandoRecusado("só pilar, viga, eixo, cota, texto, texto do furo, nível, seta, nuvem, chamada e tag têm "
                               "vértices para arrastar")
     return Diferenca(f"Mover vértice de {obj.nome or obj.tipo}", edificio.id,
                      alterados=(Entrada(ident, tipo, pav_id, antes=copy.deepcopy(obj), depois=depois),))
+
+
+def _pontas_do_grupo_de_eixos(edificio, eixo, indice: int, novo) -> list:
+    """Pedido do Eng. Rodrigo (21/11/2026): os eixos da mesma malha (mesmo grupo) estão vinculados; arrastar a ponta
+    de um desloca a ponta do mesmo lado dos demais pelo mesmo vetor. Eixo inserido sozinho (sem grupo) anda sozinho.
+    "Mesmo lado" = a ponta cuja projeção na direção do eixo arrastado tem o mesmo sinal, a partir do meio do eixo."""
+    (ax, ay), (bx, by) = eixo.pontos
+    ux, uy = bx - ax, by - ay
+    mx, my = (ax + bx) / 2, (ay + by) / 2
+    ox, oy = eixo.pontos[indice]
+    dx, dy = novo[0] - ox, novo[1] - oy
+    lado = (ox - mx) * ux + (oy - my) * uy
+    extras = []
+    for outro in edificio.eixos:
+        if outro.id == eixo.id or outro.grupo != eixo.grupo or len(outro.pontos) != 2:
+            continue
+        (cx, cy), (ex, ey) = outro.pontos
+        meio = ((cx + ex) / 2, (cy + ey) / 2)
+        k = max((0, 1), key=lambda i: ((outro.pontos[i][0] - meio[0]) * ux + (outro.pontos[i][1] - meio[1]) * uy)
+                * (1 if lado >= 0 else -1))
+        qx, qy = outro.pontos[k]
+        alvo = ponto_do_grip_do_eixo(outro, k, (qx + dx, qy + dy))
+        if math.dist(alvo, (qx, qy)) <= pg.TOL:
+            continue
+        depois = copy.deepcopy(outro)
+        depois.pontos[k] = alvo
+        if math.dist(depois.pontos[0], depois.pontos[1]) <= pg.TOL:
+            raise ComandoRecusado(f"o eixo {outro.nome} ficaria sem comprimento")
+        extras.append(Entrada(outro.id, "Eixo", "", antes=copy.deepcopy(outro), depois=depois))
+    return extras
 
 
 def ponto_do_grip_do_eixo(eixo, indice: int, ponto) -> tuple[float, float]:

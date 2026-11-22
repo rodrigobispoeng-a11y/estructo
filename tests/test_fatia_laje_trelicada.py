@@ -142,7 +142,7 @@ def test_vigotas_da_grelha_contra_viga_biapoiada():
     t = res.tipos[0]
     assert t.nome == "VT1A" and (t.lap_e, t.liv, t.lap_d) == (10, 380, 10) and t.ltot == 400
     if t.adicional[0]:
-        assert t.prolongamento == math.ceil(t.adicional[1]) and t.adicional_unit == 400 + 2 * t.prolongamento
+        assert t.prolongamento == math.floor(t.adicional[1] + 0.5) and t.adicional_unit == math.floor(400 + 2 * t.adicional[1] + 0.5)
     assert {c.lado for c in res.negativos} == {"x0", "x1"}
 
 
@@ -213,3 +213,95 @@ def test_tipos_pelo_agrupamento_do_tqs():
     mds = sorted({round(v.md, 6) for v in res.vigotas})
     assert set(mds) <= {round(g.md_zona_max * 0.42, 6), round(g.md_demais * 0.42, 6)}
     assert len(res.tipos) <= 2
+
+
+def test_adicional_dobra_e_aco_pela_prancha_016_do_escritorio():
+    """Oráculo: tabela de vigotas da prancha 016 do escritório (fora do repositório): VT102A Ltot 287, 2 ø6.3, DE = DD =
+    6, Unit 300, aço 50A; VT101A Ltot 259, 1 ø5, DE = DD = 5, Unit 269, aço 60B; VT103A Ltot 416, 2 ø8, Unit 432;
+    VT104A Ltot 313, 1 ø10, Unit 333; VT101D sem adicional."""
+    casos = [((10, 267, 10), (2, 6.3), 6, 300, "50A"), ((20, 229, 10), (1, 5.0), 5, 269, "60B"),
+             ((15, 381, 20), (2, 8.0), 8, 432, "50A"), ((10, 288, 15), (1, 10.0), 10, 333, "50A")]
+    for (le, liv, ld), adic, de, unit, aco in casos:
+        t = tl.TipoVigota("VT", [0.0], le, liv, ld, "TR12645", adic)
+        assert (t.prolongamento, t.adicional_unit, t.aco_adicional) == (de, unit, aco)
+    t = tl.TipoVigota("VT101D", [0.0] * 8, 20, 229, 10, "TR12645", (0, 0.0))
+    assert (t.prolongamento, t.adicional_unit, t.aco_adicional) == (0, 0, "")
+
+
+def test_massa_da_trelica_confere_com_o_resumo_da_prancha_016():
+    """Oráculo: resumo de aço da prancha 016: TR12645, soma da coluna TOTAL da tabela de aço das vigotas = 37696 cm →
+    335 kgf (sem perdas)."""
+    assert round(376.96 * tl.massa_trelica("TR12645")) == 335
+    # pelos fios, à mão (ρ = 7850 kg/m³): superior ø6 0,2220; inferiores 2 × ø5 0,3083; diagonais ø4,2 0,10875 kg/m
+    # com meio passo 0,10 m e subida √(0,12² + 0,04²) = 0,12649 m: fator √(0,10² + 0,12649²)/0,10 = 1,6125;
+    # 2 × 1,6125 × 0,10875 = 0,3507; total 0,8810 kg/m, 0,8 % abaixo do valor da prancha
+    t = tl.trelica_do_nome("TR12645")
+    assert tl.massa_pelos_fios(t) == pytest.approx(0.8810, abs=0.001)
+
+
+def test_vigotas_justapostas_lado_a_lado():
+    """Pedido de 22/11/2026: onde há alinhamento de alvenaria o modelador gera vigotas justapostas (P.14e) e os blocos
+    encostam no grupo; o intervalo de 3 bases entre duas fileiras vira 3 vigotas lado a lado. Cálculo à mão, base 0,12:
+    fileiras [0,10; 0,40] e [0,76; 1,06]: intervalo 0,36 = 3 bases → eixos 0,46, 0,58 e 0,70; nas pontas, uma vigota
+    encostada por fora (0,04 e 1,12)."""
+    from estructo.modelo.enchimentos import CubetaNaPlanta
+
+    def bloco(a, b):
+        return CubetaNaPlanta("c", "L", ((0.0, a), (1.0, a), (1.0, b), (0.0, b)))
+    cs = tl.vigotas_dos_enchimentos([bloco(0.10, 0.40), bloco(0.76, 1.06)], "x", (0.0, 1.2), 0.12)
+    assert cs == pytest.approx([0.04, 0.46, 0.58, 0.70, 1.12])
+
+
+def test_letras_dos_blocos_como_a_prancha_015():
+    """Oráculo: relação de blocos da prancha 015: A … Z, depois BA, BB, … BJ (36 medidas)."""
+    from estructo.aplicacoes import trelicada_desenho as td
+    assert [td.letra_do_bloco(i) for i in (0, 25, 26, 27, 35)] == ["A", "Z", "BA", "BB", "BJ"]
+
+
+def test_tabela_de_aco_das_vigotas_como_a_prancha_016():
+    """Oráculo: prancha 016, VT102A (X13): TR12645 POS 1, QUANT 13, UNIT 287, TOTAL 3731; 50A POS 2 ø6.3, QUANT 26,
+    UNIT 300, TOTAL 7800; VT101D (X8) só a treliça. Resumo sem perdas: 50A ø6.3 78 m → 78 × 0,2447 = 19 kgf (à mão,
+    ρ = 7850 kg/m³)."""
+    from types import SimpleNamespace
+    from estructo.aplicacoes import trelicada_desenho as td
+    t1 = tl.TipoVigota("VT102A", [0.0] * 13, 10, 267, 10, "TR12645", (2, 6.3))
+    t2 = tl.TipoVigota("VT101D", [0.0] * 8, 20, 229, 10, "TR12645", (0, 0.0))
+    lps = [SimpleNamespace(nome="L102", trelicada=SimpleNamespace(tipos=[t1])),
+           SimpleNamespace(nome="L101", trelicada=SimpleNamespace(tipos=[t2]))]
+    blocos, r = td.tabela_aco_vigotas(lps)
+    assert blocos[0][0] == "VT102A   (X13)" and blocos[1][0] == "VT101D   (X8)"
+    a, b = blocos[0][1]
+    assert (a.aco, a.pos, a.bitola, a.quantidade, a.comprimento_unit_cm, a.comprimento_total_cm) == \
+        ("TR12645", 1, "", 13, 287, 3731)
+    assert (b.aco, b.pos, b.bitola, b.quantidade, b.comprimento_unit_cm, b.comprimento_total_cm) == \
+        ("50A", 2, "6.3", 26, 300, 7800)
+    assert len(blocos[1][1]) == 1
+    assert [l.aco for l in r.linhas] == ["TR12645", "50A"] and r.perdas == 0.0
+    assert round(r.linhas[1].comprimento_m) == 78 and round(r.linhas[1].peso_kgf) == 19
+    linha = td.linhas_vigotas(lps)[0]
+    assert linha == ("L102", "VT102A", "13", "10", "267", "10", "287", "TR12645", "287", "3731", "2", "6.3", "6",
+                     "6", "300", "7800")
+
+
+def test_documentos_da_trelicada_na_ordem_das_pranchas():
+    """As duas treliçadas com blocos: positiva, fabricação e blocos (015); depois a negativa, a tabela de vigotas e a
+    tela (016). Cada tipo tem uma célula de fabricação e a relação de blocos soma todos os blocos distribuídos."""
+    from estructo.modelo import enchimentos as en, comandos as cmd
+    from estructo.aplicacoes import laje_desenho as ld, trelicada_desenho as td
+    proj, ed, tipo = _duas()
+    hist = cmd.Historico(proj)
+    item = en.item_proprio("H12/30/100", "EPS", "Treliçada", 0.12, 1.00, 1.00, 0.30, 0.30, 0.0, 0.42)
+    hist.executar(en.distribuir_nas_lajes(ed, [l.id for l in tipo.lajes], item, 0.04, 0.0,
+                                          en.CriteriosDistribuicao(alinhamento=en.ALINHAMENTOS[1])))
+    docs, _avisos = ld.documentos(proj, ed)
+    nomes = [d.nome for d in docs]
+    assert nomes == ["Tipo - Armadura positiva", "Tipo - Projeto de fabricação de vigotas treliçadas",
+                     "Tipo - Relação de blocos de enchimento", "Tipo - Armadura negativa",
+                     "Tipo - Tabela de vigotas treliçadas", "Tipo - Tela soldada das lajes treliçadas"]
+    n_blocos = sum(len(l.nervura.vazios) for l in tipo.lajes)
+    from estructo.lajes import processamento as lpr
+    res = lpr.processar_pavimento(proj, ed, tipo.id)
+    trel = [lp for lp in res.lajes.values() if lp.trelicada is not None]
+    rel = td.relacao_blocos(tipo, trel)
+    assert sum(q for _l, q, _a, _c in rel[0][1]) == n_blocos == rel[0][2] + rel[0][3]
+    assert rel[0][1][0][2:] == (30, 100)              # A = o bloco inteiro do catálogo

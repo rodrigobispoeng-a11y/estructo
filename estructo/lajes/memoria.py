@@ -187,7 +187,7 @@ def memoria_trelicada(lp) -> list[ItemMemoria]:
             f"d = {_n((s.h - par.cobrimento - t.phi_inferior / 2000) * 100, 2)} cm",
             f"As,calc = {_n(pior.as_calc, 3)} cm² (17.2, seção T), As,mín = {_n(pior.as_min, 3)} cm² (17.3.5.2.1)",
             f"treliça: {_n(pior.as_trelica, 3)} cm²; adicional: "
-            + (f"{n} ø{phi:g} = {_n(pior.as_adicional, 3)} cm², prolongada {tipo.prolongamento} cm (10φ) além de "
+            + (f"{n} ø{phi:g} = {_n(pior.as_adicional, 3)} cm², com dobra de {tipo.prolongamento} cm (10φ) em "
                "cada ponta da vigota" if n else "não precisa"),
             f"vigota: apoio {tipo.lap_e} + vão livre {tipo.liv} + apoio {tipo.lap_d} = {tipo.ltot} cm",
             f"cortante (13.2.4.2 e 19.4.1): VSd = {_n(vmax.v)} kN ≤ VRd1 = {_n(vmax.vrd1)} kN "

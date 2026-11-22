@@ -17,9 +17,10 @@ Seção da vigota (D-446), NBR 6118:2023:
 - Md por vigota = m·intereixo (m = pico por metro do alinhamento da vigota na grelha, envoltória de ELU);
 - d = h − c − φ/2 (c = cobrimento da laje, Tabela 7.2; φ do banzo inferior);
 - flexão e mínima pelo motor de vigas (`vigas.flexao`, 17.2 e 17.3.5.2.1 na seção T); o banzo inferior da treliça
-  (CA-60) entra com a resistência do CA-50 (conservador); adicional (CA-50) = As − As,treliça, 1 ou 2 barras;
-- adicional prolongada 10φ além de cada ponta da vigota (DE e DD do exemplo L_3_10 do TQS: φ5 → 5, φ12,5 → 13,
-  φ20 → 20 cm);
+  (CA-60) entra com a resistência do CA-50 (conservador); adicional = As − As,treliça, 1 ou 2 barras, calculada com o
+  CA-50 (a de φ5 é CA-60 na tabela, como na prancha 016 do escritório: conservador);
+- adicional reta do comprimento da vigota (Ltot) com uma dobra de 10φ arredondada ao cm em cada ponta (DE e DD da
+  prancha 016 do escritório: φ5 → 5, φ6,3 → 6, φ8 → 8, φ10 → 10 cm; C = Ltot + DE + DD);
 - cortante, 13.2.4.2 (intereixo ≤ 65 cm: nervura verificada como laje) e 19.4.1: VRd1 = τRd·k·(1,2 + 40·ρ1)·bw·d,
   τRd = 0,25·fctd, fctd = 0,7·0,3·fck^(2/3)/γc, k = |1,6 − d| ≥ 1, ρ1 = As/(bw·d) ≤ 0,02; V por vigota = v·intereixo.
 
@@ -49,6 +50,35 @@ GAMA_C = 1.4
 
 class ErroTrelicada(ValueError):
     pass
+
+
+# kg/m das treliças: TR12645 pelo resumo da prancha 016 do escritório (376,96 m de treliça → 335 kgf, sem perdas:
+# 0,8874 a 0,8900 kg/m); as demais pelos fios (banzo superior, dois inferiores e duas diagonais com passo de 20 cm),
+# marcadas como estimativa até o catálogo do fabricante entrar nos critérios (D-449).
+MASSA_TRELICA = {"TR12645": 0.888}
+PASSO_DIAGONAL = 0.20
+LARGURA_BANZOS = 0.08
+
+
+def massa_trelica(nome: str) -> float:
+    """kg/m da treliça `nome` (catálogo; fora dele, pelos fios: ρ·π·φ²/4 de cada fio, diagonal com o comprimento real
+    no passo de 20 cm e banzos inferiores a 8 cm)."""
+    t = trelica_do_nome(nome)
+    return MASSA_TRELICA[t.nome] if t.nome in MASSA_TRELICA else massa_pelos_fios(t)
+
+
+def massa_pelos_fios(t: Trelica) -> float:
+    from estructo.desenho.ferros import massa_linear
+    meio = PASSO_DIAGONAL / 2
+    subida = math.hypot(t.altura, LARGURA_BANZOS / 2)
+    fator = math.hypot(meio, subida) / meio
+    return (massa_linear(t.phi_superior) + 2 * massa_linear(t.phi_inferior)
+            + 2 * fator * massa_linear(t.phi_diagonal))
+
+
+def aco_adicional(phi: float) -> str:
+    """O aço da adicional como na prancha 016 do escritório: φ5 em CA-60 («60B»), as demais em CA-50 («50A»)."""
+    return "60B" if phi <= 5.0 + 1e-9 else "50A"
 
 
 @dataclass(frozen=True)
@@ -172,13 +202,20 @@ class TipoVigota:
 
     @property
     def prolongamento(self) -> int:
-        """cm, DE = DD = 10φ da adicional (exemplo L_3_10 do TQS)."""
+        """cm, DE = DD = dobra de 10φ da adicional, arredondada ao cm mais próximo (prancha 016 do escritório:
+        φ5 → 5, φ6,3 → 6, φ8 → 8, φ10 → 10 cm)."""
         n, phi = self.adicional
-        return int(math.ceil(phi - 1e-9)) if n else 0          # 10φ em cm = φ em mm
+        return int(math.floor(phi + 0.5)) if n else 0          # 10φ em cm = φ em mm
+
+    @property
+    def aco_adicional(self) -> str:
+        return aco_adicional(self.adicional[1]) if self.adicional[0] else ""
 
     @property
     def adicional_unit(self) -> int:
-        return self.ltot + 2 * self.prolongamento if self.adicional[0] else 0
+        """cm: C = Ltot + 2·10φ, arredondado só no total (prancha 016: φ6,3 em Ltot 287 → 300, com DE = DD = 6)."""
+        n, phi = self.adicional
+        return int(math.floor(self.ltot + 2 * phi + 0.5)) if n else 0
 
 
 @dataclass
@@ -313,7 +350,7 @@ def dimensionar(painel, mom, nervura, par: dm.ParametrosLaje, proc=None, trelica
 
 def vigotas_dos_enchimentos(cubetas, direcao: str, faces: tuple, base: float) -> list:
     """Coordenadas transversais das vigotas entre as fileiras de enchimentos (D-447): uma no meio de cada intervalo
-    entre duas fileiras vizinhas e uma encostada por fora em cada fileira das pontas, quando o centro dela cai entre as
+    entre duas fileiras vizinhas (n lado a lado onde o intervalo é de n bases: vigotas justapostas) e uma encostada por fora em cada fileira das pontas, quando o centro dela cai entre as
     faces das vigas laterais. `faces`: (início, fim) do vão livre na transversal; `base`: largura da vigota (m)."""
     k = 1 if direcao == "x" else 0
     faixas = []
@@ -328,7 +365,14 @@ def vigotas_dos_enchimentos(cubetas, direcao: str, faces: tuple, base: float) ->
             fileiras[-1] = (min(fileiras[-1][0], a), max(fileiras[-1][1], b))
         else:
             fileiras.append((a, b))
-    saida = [(b0 + a1) / 2 for (_a0, b0), (a1, _b1) in zip(fileiras, fileiras[1:]) if a1 - b0 > 0.25 * base]
+    # entre duas fileiras: uma vigota por base que cabe no intervalo (vigotas justapostas sob alvenaria, P.14e: o grupo de
+    # 2 ou 3 ocupa quantidade · base e os blocos encostam nele; pedido de 22/11/2026), lado a lado e centradas
+    saida = []
+    for (_a0, b0), (a1, _b1) in zip(fileiras, fileiras[1:]):
+        vao = a1 - b0
+        if vao > 0.25 * base:
+            n = max(1, int(round(vao / base))) if base > 0 else 1
+            saida += [b0 + (i + 0.5) * vao / n for i in range(n)]
     f0, f1 = faces
     primeira, ultima = fileiras[0][0] - base / 2, fileiras[-1][1] + base / 2
     if primeira >= f0 - 1e-6:

@@ -234,8 +234,6 @@ class JanelaAndamento(QDialog):
             if self._estado[p] in ("espera", "rodando"):
                 item.setText(0, SIMBOLO["pulado"])
                 item.setText(2, "cancelado" if r.cancelado else "não rodou")
-        for erro in r.erros_vigas.values():
-            self.registro.addItem(f"Grelha não resolvida ({erro})")
         if r.cancelado:
             resumo = "Processamento cancelado; o que já estava pronto foi mantido."
         elif r.ok:

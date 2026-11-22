@@ -182,9 +182,10 @@ def test_esforco_na_estacao_nao_soma_a_grelha_inteira(monkeypatch):
     o oráculo à mão da viga biapoiada (q = 5 kN/m, L = 4 m): M(0,5) = 5·0,5·3,5/2 = 4,375 kN·m, e as recusas seguem."""
     from dataclasses import replace
 
+    from test_solver_snapshot import _grelha_v1
+
     from estructo.analitico import combinacoes as cm
     from estructo.fundacoes.blocos import cargas as cb
-    from test_solver_snapshot import _grelha_v1
     s = _grelha_v1()
     r = cm.resolver_casos(s)
 
@@ -205,10 +206,12 @@ def test_esforco_na_estacao_nao_soma_a_grelha_inteira(monkeypatch):
 def test_indice_do_snapshot_nao_muda_hash_nem_igualdade():
     """O índice por id (nós, barras, cargas) fica guardado na instância, fora dos campos: o hash canônico e a
     igualdade do snapshot não mudam, e a busca dá o mesmo nó da busca linear."""
+    from dataclasses import replace
+
+    from test_solver_snapshot import _grelha_v1
+
     from estructo.analitico import combinacoes as cm
     from estructo.analitico import contrato as ct
-    from test_solver_snapshot import _grelha_v1
-    from dataclasses import replace
     s = _grelha_v1()
     t = replace(s)                                     # cópia sem o índice
     antes = ct.texto_canonico(s)
@@ -218,3 +221,19 @@ def test_indice_do_snapshot_nao_muda_hash_nem_igualdade():
     assert ct.texto_canonico(s) == antes and s == t
     with pytest.raises(StopIteration):
         s.no("não existe")
+
+
+def test_grelha_que_nao_fecha_aparece_no_andamento(monkeypatch):
+    """Planta cuja grelha não resolve: o passo termina com ✗ e o texto diz qual planta e por quê (na captura do
+    edifício-modelo o passo saía vermelho com «concluído»)."""
+    from estructo.vigas import processamento as pv
+    proj, ed = _caso()
+
+    def falha(*_a, **_k):
+        raise ValueError("mecanismo (teste)")
+    monkeypatch.setattr(pv, "processar_pavimento", falha)
+    vistos = []
+    r = eg.executar(proj, ed, eg.DIMENSIONAR["vigas"], aviso=vistos.append)
+    fim = next(a for a in vistos if a.passo == eg.VIGAS and a.estado == "erro")
+    esperado = "; ".join(f"{p.nome} (mecanismo (teste))" for p in ed.pavimentos if p.vigas)
+    assert fim.texto == f"grelha não resolvida em {esperado}" and not r.ok

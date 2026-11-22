@@ -119,11 +119,12 @@ def executar(projeto, edificio, grupos, aviso: Callable[[Andamento], None] | Non
                     r.erros[passo] = str(erro)
             elif passo == VIGAS:
                 pavs = [p for p in edificio.pavimentos if p.vigas]
+                n_pavs = len(pavs)
                 for k, pav in enumerate(pavs):
                     checar()
                     avisar(passo, k, len(pavs), f"Grelha e vigas do pavimento {pav.nome}")
 
-                    def por_viga(feitos, total, texto, k=k, pav=pav, n=len(pavs)):
+                    def por_viga(feitos, total, texto, k=k, pav=pav, n=n_pavs):
                         checar()
                         avisar(VIGAS, k, n, f"Pavimento {pav.nome} ({k + 1} de {n}): {texto}",
                                fracao=(k + feitos / max(total, 1)) / n)
@@ -162,7 +163,12 @@ def executar(projeto, edificio, grupos, aviso: Callable[[Andamento], None] | Non
                     r.erros[passo] = str(erro)
             r.duracao[passo] = time.monotonic() - inicio
             falhou = passo in r.erros or (passo == VIGAS and r.erros_vigas)
-            avisar(passo, 1, 1, r.erros.get(passo, "concluído"), "erro" if falhou else "ok")
+            texto = r.erros.get(passo, "concluído")
+            if passo == VIGAS and r.erros_vigas:
+                nomes = {p.id: p.nome for p in edificio.pavimentos}
+                texto = "grelha não resolvida em " + "; ".join(f"{nomes.get(k, k)} ({e})"
+                                                             for k, e in r.erros_vigas.items())
+            avisar(passo, 1, 1, texto, "erro" if falhou else "ok")
     except Cancelado:
         r.cancelado = True
     return r

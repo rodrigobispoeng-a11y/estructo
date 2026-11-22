@@ -461,34 +461,18 @@ def test_negativa_da_trelicada_mostra_os_blocos():
     res = lpr.processar_pavimento(proj, ed, tipo.id)
     doc = ld.documento(ed, tipo, [x for x in res.lajes.values() if x.armacao is not None], dm.SUPERIOR)
     blocos = [o for o in doc.objetos if o.nivel == ld.N_ENCHIMENTO]
-    # os blocos sob textos ficam interrompidos (abertos); os demais, fechados: 56 no total
-    fechados = [o for o in blocos if o.primitiva.fechada]
-    assert 0 < len(fechados) <= 56 and len(blocos) >= 56
+    assert len(blocos) == 56
     assert categoria_do_nivel(next(n.nome for n in doc.niveis if n.numero == ld.N_ENCHIMENTO)) == "enchimentos"
 
 
-def _cruza_texto(doc, escala=50):
-    """Algum trecho das linhas dos blocos passa dentro da caixa de um texto (sem a folga)?"""
-    from estructo.aplicacoes import laje_desenho as ld
-    mm = escala / 1000.0
-    caixas = ld.caixas_dos_textos(doc.objetos, escala, mm)
-    for o in doc.objetos:
-        if o.nivel != ld.N_ENCHIMENTO:
-            continue
-        pts = list(o.primitiva.pontos) + ([o.primitiva.pontos[0]] if o.primitiva.fechada else [])
-        for p, q in zip(pts, pts[1:]):
-            for c in caixas:
-                i = ld._intervalo_na_caixa(p, q, c, -1e-4)
-                if i is not None and i[1] - i[0] > 1e-6:
-                    return True
-    return False
 
-
-def test_textos_acima_das_linhas_dos_blocos():
-    """Pedido do Eng. Rodrigo (22/11/2026): os textos ficam acima das linhas de EPS. Na negativa e na positiva, nenhuma
-    linha de bloco passa dentro da caixa de um texto (anotação ou texto de ferro): o contorno é interrompido ali."""
+def test_blocos_de_eps_por_baixo_dos_demais_elementos():
+    """Pedido do Eng. Rodrigo (22/11/2026 13h01 Cuiabá): as linhas dos blocos ficam inteiras (fechadas) e por baixo
+    de todos os demais elementos: primeiras no documento e, no DXF da folha, logo depois das hachuras."""
     from estructo.aplicacoes import laje_desenho as ld, trelicada_desenho as td
+    from estructo.desenho import saida_folha as sf
     from estructo.lajes import processamento as lpr
+    from estructo.modelo.pranchas import CriteriosPranchas
     proj, ed, tipo = _duas()
     _com_blocos(proj, ed, tipo)
     res = lpr.processar_pavimento(proj, ed, tipo.id)
@@ -496,26 +480,11 @@ def test_textos_acima_das_linhas_dos_blocos():
     neg = ld.documento(ed, tipo, lajes, dm.SUPERIOR)
     pos = td.documento_montagem(ed, tipo, [x for x in lajes if x.trelicada is not None])
     for doc in (neg, pos):
-        assert any(o.nivel == ld.N_ENCHIMENTO and not o.primitiva.fechada for o in doc.objetos)   # houve corte
-        assert not _cruza_texto(doc)
-
-
-def test_interromper_contorno_sob_texto_calculo_manual():
-    """Quadrado 1×1 m com um texto «AB» de 2 mm em 1:50 sobre o lado de baixo: o lado é interrompido na largura da
-    caixa + 0,8 mm de folga de cada lado (em 1:50, 0,8 mm = 0,04 m) e o resto continua numa polilinha aberta só."""
-    from estructo.aplicacoes import laje_desenho as ld
-    from estructo.desenho import documento as dd
-    from estructo.desenho.detalhes_tipicos import Primitiva
-    from estructo.desenho.fonte_romans import largura_do_texto
-    mm = 0.05
-    obj = [dd.ObjetoDesenho(nivel=ld.N_ENCHIMENTO, primitiva=Primitiva(
-        "Polilinha", [(0, 0), (1, 0), (1, 1), (0, 1)], fechada=True)),
-        ld._texto(ld.N_NOME, "AB", (0.4, -0.02), 2.0)]
-    ld.abrir_enchimentos_nos_textos(obj, 50, mm)
-    linhas = [o for o in obj if o.nivel == ld.N_ENCHIMENTO]
-    assert len(linhas) == 1 and not linhas[0].primitiva.fechada
-    w = largura_do_texto("AB", 2.0) * mm
-    pts = linhas[0].primitiva.pontos
-    assert pts[0] == pytest.approx((0.4 + w + 0.04, 0.0))
-    assert pts[-1] == pytest.approx((0.4 - 0.04, 0.0))
-    assert len(pts) == 6          # (x1,0) (1,0) (1,1) (0,1) (0,0) (x0,0)
+        niveis = [o.nivel == ld.N_ENCHIMENTO for o in doc.objetos]
+        assert niveis == sorted(niveis, reverse=True) and sum(niveis) == 56
+        assert all(o.primitiva.fechada for o in doc.objetos if o.nivel == ld.N_ENCHIMENTO)
+        c = CriteriosPranchas()
+        dxf = sf.dxf_da_vista(doc, c)
+        ordem = [0 if e.dxftype() in ("HATCH", "SOLID") else 1 if e.dxf.layer == c.camada_enchimentos else 2
+                 for e in dxf.modelspace()]
+        assert 1 in ordem and ordem == sorted(ordem)

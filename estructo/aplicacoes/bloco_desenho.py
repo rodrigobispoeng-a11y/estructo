@@ -41,6 +41,7 @@ N_LASTRO = 232
 N_EIXO_CORTE, N_CABECA, N_ESTACA_CORTE = 236, 237, 238
 N_BARRA_PLANTA, N_ANEL_PELE = 223, 227
 N_EIXO_PILAR = 228
+N_LEQUE = 243                     # leques das marcas das camadas do tirante (ponto TQS, ESTILO_TQS_0002, 21/11/2026)
 N_ARRANQUE = 212                  # o mesmo nível dos arranques da sapata (pedido do Eng. Rodrigo de 21/11/2026)
 COTA_PILAR_MM = 4.4               # BE25: a cota do pilar 4,4 mm acima da quebra (21/11/2026, todos os blocos)
 ESTACA_ABAIXO_MM = 5.0            # BE25: estaca 5 mm de papel abaixo do lastro nos cortes (todos os blocos)
@@ -60,7 +61,8 @@ NIVEIS = ((N_FORMA, "Forma"), (N_FERRO, "Armaduras"), (N_COTA, "Cotas"), (N_TITU
           (N_EIXO_PILAR, "Eixo do pilar no corte (tracejada)"),
           # Eng. Rodrigo (21/11/2026): o pilar sobre o bloco com as definições das sapatas (PR #544): arranques
           # tracejados (traço longo da prancha 006, ESTILO_TQS_0001, camada FERROLONG pela palavra «arranque»)
-          (N_ARRANQUE, "Arranques dos pilares (tracejada longa TQS)"))
+          (N_ARRANQUE, "Arranques dos pilares (tracejada longa TQS)"),
+          (N_LEQUE, "Leques das marcas das camadas (tracejada TQS)"))
 # Tipos de linha da prancha 005 pelo nome do nível (saida_folha.tipo_de_linha_do_nivel, P.7q): estaca em planta e
 # cabeça embutida tracejadas, eixos (cruz em planta e eixo no corte) em traço-ponto, estaca abaixo do bloco contínua.
 ESCALA = 25
@@ -96,6 +98,8 @@ def _caixa_bloco(bloco: Bloco) -> tuple:
 
 
 class _Desenho:
+    # afastamento das cotas dos cortes à face (m no papel × escala); None = o do BE25 (1,4 t embaixo, 1,6 t ao lado)
+    afast_cota_corte: float | None = None
     def __init__(self, bloco: Bloco, arm: ar.ArmacaoBloco, escala: int, estacas_bloco_maior: int = 4):
         self.b, self.arm = bloco, arm
         self.maior = len(bloco.estacas) > estacas_bloco_maior        # D-253: arranjo das pranchas 006/007
@@ -260,14 +264,15 @@ class _Desenho:
         for la, lb in zip(bordas[::2], bordas[1::2]):
             lastro(f, la, lb)
         fundo = -1.2 * t if abaixo_mm is None else -(LASTRO + abaixo_mm * f.mm)
+        afast = self.afast_cota_corte or 1.4 * t
         if cota_livre and len(rs) > 1:
             pts = [q for (ua, ra), (ub, rb) in zip(rs, rs[1:]) for q in (ua + ra, ub - rb)] + [rs[-1][0] + rs[-1][1]]
             pts = sorted(set(round(q, 9) for q in pts))
             for qa, qb in zip(pts, pts[1:]):
-                f.cota((qa, fundo), (qb, fundo), (0.0, -1.0), 1.4 * t, qb - qa)
+                f.cota((qa, fundo), (qb, fundo), (0.0, -1.0), afast, qb - qa)
             return
         for ua, ub in zip(us, us[1:]):
-            f.cota((ua, fundo), (ub, fundo), (0.0, -1.0), 1.4 * t, ub - ua)
+            f.cota((ua, fundo), (ub, fundo), (0.0, -1.0), afast, ub - ua)
 
     def _corte_em(self, eixo: str) -> float:
         """Coordenada do corte: a linha de estacas mais perto do pilar (o corte mostra as estacas, como o modelo)."""

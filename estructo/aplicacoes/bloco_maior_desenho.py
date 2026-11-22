@@ -163,6 +163,8 @@ class GeometriaB10:
         a, b = lo + borda, hi - borda
         us = [a + (b - a) * i / (n - 1) if n > 1 else (a + b) / 2.0 for i in range(n)]
         tir: dict = {}
+        tomadas: set = set()
+        zonas: list = []
         for p in self.tirantes[d]:
             if p.camada == 2:
                 continue
@@ -186,6 +188,37 @@ class GeometriaB10:
                 r = no_vao.index(j)
                 us[i] = ts[q] + (ts[q + 1] - ts[q]) * (r + 1) / (len(no_vao) + 1)
             tir[id(p)] = ts
+            tomadas.update(dentro)
+            d_t = (p.bitola / 1000.0 + fg) / 2.0 + a_h       # livre a_h até a barra da ponta do tirante
+            zonas.append((ts[0] - d_t, ts[-1] + d_t))
+        # as demais por igual (mesmo passo) no que sobra da largura fora das faixas: sem buraco entre as faixas e a
+        # malha de cima completa no corte (Eng. Rodrigo, 21/11/2026: «faltou a representação de alguns ferros no
+        # corte B na malha superior»)
+        resto = [i for i in range(n) if i not in tomadas]
+        if zonas and resto:
+            trechos, ini = [], a
+            for za, zb in sorted(zonas):
+                if za > ini:
+                    trechos.append((ini, za))
+                ini = max(ini, zb)
+            if b > ini:
+                trechos.append((ini, b))
+            # cada barra no trecho em que estava (ou no mais perto), e por igual dentro dele: meio passo junto das
+            # faixas, a barra na borda do bloco quando o trecho chega nela
+            def _trecho(u):
+                return min(range(len(trechos)), key=lambda q: 0.0 if trechos[q][0] <= u <= trechos[q][1]
+                           else min(abs(u - trechos[q][0]), abs(u - trechos[q][1])))
+            por_trecho: dict = {}
+            for i in resto:
+                por_trecho.setdefault(_trecho(us[i]), []).append(i)
+            for q, idx in por_trecho.items():
+                q0, q1 = trechos[q]
+                o0 = 0.0 if abs(q0 - a) < 1e-9 else 0.5
+                o1 = 0.0 if abs(q1 - b) < 1e-9 else 0.5
+                vaos_t = len(idx) - 1 + o0 + o1
+                passo = (q1 - q0) / vaos_t if vaos_t > 0 else 0.0
+                for j, i in enumerate(sorted(idx, key=lambda i: us[i])):
+                    us[i] = q0 + (j + o0) * passo if vaos_t > 0 else (q0 + q1) / 2.0
         cache[d] = (us, tir)
         return cache[d]
 
@@ -198,11 +231,19 @@ class GeometriaB10:
         return []
 
 
+# o espaço entre a ponta do leque e a marca «Nk» (t; Eng. Rodrigo, 21/11/2026: «aumente o espaço entre o leque e a
+# posição do ferro»), medido ao centro do texto
+FOLGA_MARCA_T = 1.3
+AFAST_COTA_CORTE_MM = 6.0         # papel: da face do bloco (ou do fim da estaca) à linha de cota nos cortes
+
+
 class _Maior(bd._Desenho):
     """Bloco maior no arranjo do B10 (D-433)."""
 
     def __init__(self, bloco: Bloco, arm: ar.ArmacaoBloco, escala: int):
         super().__init__(bloco, arm, escala, 0)
+        # cotas dos cortes mais afastadas da face (Eng. Rodrigo, 22/11/2026: «estão muito próximas da face do bloco»)
+        self.afast_cota_corte = AFAST_COTA_CORTE_MM * self.f.mm
         self.maior = True
         self.g = GeometriaB10(bloco, arm.pecas)
         for k in ("gx", "gy", "pele", "tirantes", "caixa", "fp", "fgx", "fgy", "o_gx", "o_gy", "camada_x", "z_bx",
@@ -345,16 +386,16 @@ class _Maior(bd._Desenho):
                 z2 = zc + r1 + 0.2 * t + r
                 zr = z2 + r + 4.0 * t
                 for u in us:
-                    f.prim(bd.N_COTA, "Linha", [(peca.posicao, zr), (u, z2 + r)])
-                f.texto(bd.N_COTA, f"N{peca.marca}", (peca.posicao, zr + 0.4 * t))
+                    f.prim(bd.N_LEQUE, "Linha", [(peca.posicao, zr), (u, z2 + r)])
+                f.texto(bd.N_COTA, f"N{peca.marca}", (peca.posicao, zr + FOLGA_MARCA_T * t))
                 if baixo is not None:
                     zl = -1.2 * t                  # logo abaixo do fundo do bloco, na estaca (prancha 006)
                     for u in self.posicoes_tirante(baixo):
-                        f.prim(bd.N_COTA, "Linha", [(baixo.posicao, zl), (u, zc - r1)])
-                    f.texto(bd.N_COTA, f"N{baixo.marca}", (baixo.posicao + 0.8 * t, zl - 1.0 * t))
+                        f.prim(bd.N_LEQUE, "Linha", [(baixo.posicao, zl), (u, zc - r1)])
+                    f.texto(bd.N_COTA, f"N{baixo.marca}", (baixo.posicao + (FOLGA_MARCA_T + 0.3) * t, zl - 0.2 * t))   # ao lado: abaixo fica a quebra da estaca
                 if not notas:
                     notas.append(1)
-                    self._nota_2_camadas(peca, zr + 1.6 * t)
+                    self._nota_2_camadas(peca, zr + (FOLGA_MARCA_T + 1.2) * t)
             return topo
 
         if eixo == "x":     # A-A: tirante x em vista sobre a malha, tirante y cortado sobre ele
@@ -375,8 +416,8 @@ class _Maior(bd._Desenho):
             for u in (ua - fg / 2 - rp, ub + fg / 2 + rp):
                 self._ponto(u, za + i * passo, pele.bitola)
         self.faixa_pele = [(u0 - 1.4 * t, za), (u0 - 1.4 * t, zz), (pele.espacamento_cm or 1) / 100.0, n]
-        f.cota((u1, -bd.LASTRO), (u1, 0.0), (1.0, 0.0), 1.6 * t, bd.LASTRO)
-        f.cota((u1, 0.0), (u1, h), (1.0, 0.0), 1.6 * t, h)
+        f.cota((u1, -bd.LASTRO), (u1, 0.0), (1.0, 0.0), self.afast_cota_corte, bd.LASTRO)
+        f.cota((u1, 0.0), (u1, h), (1.0, 0.0), self.afast_cota_corte, h)
         return f.objetos[n0:]
 
     def _nota_2_camadas(self, peca: ar.Peca, z_alvo: float) -> None:
@@ -389,7 +430,7 @@ class _Maior(bd._Desenho):
         x0, y0 = peca.posicao + 3.0 * t, z_alvo + 6.0 * t
         linhas = ("GARANTIR ESPAÇAMENTO", "(HORIZONTAL E VERTICAL)", f"DE NO MÍNIMO {a:.1f}cm", "ENTRE AS BARRAS")
         for k, texto in enumerate(linhas):
-            f.texto(bd.N_COTA, texto, (x0, y0 - k * 1.5 * t), alinhar="esquerda")
+            f.texto(bd.N_COTA, texto, (x0, y0 - k * 1.5 * t), altura_mm=2.0, alinhar="esquerda")   # 2 mm impresso
         f.prim(bd.N_COTA, "Linha", [(x0 - 0.3 * t, y0 + 0.4 * t), (alvo[0], y0 + 0.4 * t)])
         f.prim(bd.N_COTA, "Linha", [(alvo[0], y0 + 0.4 * t), alvo])
         f.prim(bd.N_COTA, "Linha", [alvo, (alvo[0] - 0.25 * t, alvo[1] + 0.6 * t)])
@@ -451,6 +492,13 @@ def documento(bloco: Bloco, arm: ar.ArmacaoBloco, escala: int = bd.ESCALA) -> dd
     xb = d.faixa_pele[0][0] + dx_bb
     f.texto(bd.N_COTA, bd._texto_faixa_pele(d.pele), (xb - 0.6 * t, (caixa_bb[1] + caixa_bb[3]) / 2),
             angulo=math.pi / 2)
+    # a linha da faixa da pele também no B-B, com a seta aberta nas pontas (Eng. Rodrigo, 21/11/2026)
+    from estructo.desenho.ferro_desenho import seta_aberta
+    pa, pb = (xb, d.faixa_pele[0][1] + dy), (xb, d.faixa_pele[1][1] + dy)
+    f.prim(bd.N_COTA, "Linha", [pa, pb])
+    for p_, u_ in ((pa, (0.0, -1.0)), (pb, (0.0, 1.0))):
+        for ramo in seta_aberta(p_, u_, f.mm):
+            f.prim(bd.N_COTA, "Linha", list(ramo))
 
     # pele à direita da planta, o topo na face de cima da forma (com o 2º U da camada)
     novos = d.ferro_u(d.pele, faixa_pele, para_cima=True, grupos=d.pele.grupos)

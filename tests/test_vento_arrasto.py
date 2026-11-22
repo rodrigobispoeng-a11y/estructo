@@ -59,6 +59,17 @@ def test_curvas_digitalizadas_batem_com_a_leitura_do_grafico(turb, pontos):
         assert not avisos
 
 
+# Segundo oráculo, independente da digitalização: o TQS («Cálculo dos coeficientes de arrasto», turbulência baixa), tela
+# enviada pelo Eng. Rodrigo em 22/11/2026; mesma tolerância ±0,015 (D-472).
+PONTOS_TQS_FIGURA_4 = [((0.88, 2.77), 1.26), ((1.13, 2.44), 1.31)]                            # (ℓ1/ℓ2, h/ℓ1) → Ca
+
+
+def test_ca_igual_ao_do_tqs():
+    g = ar.graficos()["baixa"]
+    for (x, y), esperado in PONTOS_TQS_FIGURA_4:
+        assert ar.ca_do_grafico(g, y, x)[0] == pytest.approx(esperado, abs=0.015), (x, y)
+
+
 def test_interpolacao_bilinear_em_log_e_fora_da_faixa():
     """Grade fictícia (só a conta): log x = (0; 1), log y = (0; 1), Ca = ((1,0; 1,2), (1,4; 2,0)) com ca[i][j] em
     (x_i, y_j). Em x = y = √10 (meio em log): (1,0 + 1,2 + 1,4 + 2,0)/4 = 1,4. Fora: a ponta, com aviso."""

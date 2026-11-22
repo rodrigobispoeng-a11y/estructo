@@ -6130,7 +6130,7 @@ class JanelaPrincipal(QMainWindow):
             return True
         return False
 
-    def editar_edificio(self, edificio_id: str | None = None) -> None:
+    def editar_edificio(self, edificio_id: str | None = None, aba: str | None = None) -> None:
         """Abre Edifício e pavimentos (C.3). Sem edifício no projeto, cria o primeiro."""
         if self.projeto is None:
             self.statusBar().showMessage("Crie ou abra um projeto primeiro (Ctrl+N / Ctrl+O)", 5000)
@@ -6141,6 +6141,10 @@ class JanelaPrincipal(QMainWindow):
             self.pilha_configuracoes.resetClean()
         alvo = next((e for e in self.projeto.edificios if e.id == edificio_id), self.projeto.edificios[0])
         janela = JanelaEdificio(alvo, self, self.projeto)
+        if aba:
+            indice = next((k for k in range(janela.abas.count()) if janela.abas.tabText(k) == aba), -1)
+            if indice >= 0:
+                janela.abas.setCurrentIndex(indice)
         if janela.exec():
             self._configurar(SubstituirEdificio(self.projeto, alvo, janela.edificio()))
             self._aplicar_obra(janela)
@@ -7540,7 +7544,10 @@ class JanelaPrincipal(QMainWindow):
         r.definir_acao("analise.diagramas_viga", self.abrir_diagramas_viga)
         r.definir_acao("projeto.biblioteca_salvar", self.salvar_biblioteca)
         r.definir_acao("projeto.biblioteca_aplicar", self.aplicar_biblioteca)
-        r.definir_acao("projeto.durabilidade", self.editar_durabilidade)
+        # 22/11/2026 (Eng. Rodrigo): a durabilidade (CAA, controle, cobrimentos) é do edifício; o botão abre a aba
+        # Cobrimentos dos Dados do edifício de trabalho, sem repetir a tabela numa janela do projeto
+        r.definir_acao("projeto.durabilidade", lambda: self.editar_edificio(
+            getattr(self._edificio_de_trabalho(), "id", None), aba="Cobrimentos"))
         r.definir_acao("projeto.incendio", self.editar_durabilidade)
         r.definir_acao("janela.paineis", self._mostrar_menu_paineis)
         r.definir_acao("editar.desfazer", self.desfazer_modelo)

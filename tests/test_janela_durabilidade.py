@@ -112,3 +112,26 @@ def test_trrf_e_metodo_fora_da_lista_sao_mantidos(qtbot):
 def test_trrf_booleano_e_erro():
     projeto = Projeto(obra=Obra("X"), incendio=Incendio(True, "x"))
     assert "incendio.trrf" in {p.caminho for p in validar(projeto) if p.severidade == ERRO}
+
+
+def test_durabilidade_abre_cobrimentos_do_edificio_sem_repetir_a_tabela(qtbot, monkeypatch):
+    """22/11/2026 (Eng. Rodrigo): a tabela de cobrimentos repetia a dos Dados do edifício. O botão Durabilidade abre a
+    aba Cobrimentos do edifício; a janela do projeto fica só com a situação de incêndio."""
+    from estructo_ui.janela_principal import JanelaPrincipal
+    from estructo_ui.janelas.edificio import JanelaEdificio
+    jp = JanelaPrincipal()
+    qtbot.addWidget(jp)
+    jp.definir_projeto(Projeto(obra=Obra("X")))
+    vistas = []
+
+    def abrir(self):
+        vistas.append(self.abas.tabText(self.abas.currentIndex()))
+        return 0
+
+    monkeypatch.setattr(JanelaEdificio, "exec", abrir)
+    jp.registro.executar("projeto.durabilidade")
+    assert vistas == ["Cobrimentos"]
+    j = JanelaDurabilidade(Projeto(obra=Obra("X"), funcionalidades=["incendio"]))
+    qtbot.addWidget(j)
+    j.show()
+    assert not j.tabela.isVisible() and not j.grupo_cob.isVisible() and j.grupo_incendio.isVisible()

@@ -562,3 +562,11 @@ def test_shaft_nervuras_armadas_e_reforcos_no_desenho():
     neg = ld.documento(ed, tipo, lajes, dm.SUPERIOR)
     novos = [o.ferro for o in neg.objetos if o.ferro is not None and o.ferro.chamada is not None]
     assert sorted((f.bitola, f.comprimento_cm, f.quantidade) for f in novos) == [(12.5, 180, 2)] * 2 + [(12.5, 220, 2)] * 2
+    # pedido de 22/11/2026 13h29 Cuiabá: na planta só a barra e a posição; o detalhe ampliado do shaft (1:25) abaixo da
+    # planta, com as informações completas de cada ferro e o nome do shaft
+    from estructo.desenho import ferro_desenho as fd
+    assert all(f.chamada_so_marca and fd.texto_chamada(f, formato=fd.FORMATO_LAJE) == f"N{f.marca}" for f in novos)
+    textos = [o.anotacao.texto for o in neg.objetos if o.anotacao is not None]
+    assert "REFORÇO DO SHAFT A1" in textos and "(ESCALA 1:25)" in textos and "A1" in textos
+    n3, n4 = (min(f.marca for f in novos if f.comprimento_cm == c) for c in (220, 180))
+    assert textos.count(f"2 N{n4} ø 12.5 C=180") == 2 and textos.count(f"2 N{n3} ø 12.5 C=220") == 2

@@ -85,6 +85,9 @@ class Ferro:
     # a forma não se desenha, só a faixa (que conta as barras): os outros trechos de estribo da viga com a mesma marca,
     # cuja forma já está embaixo do corte (pedido do Eng. Rodrigo, 18/11/2026: faltava a faixa dos trechos à direita)
     forma_desenhada: bool = True
+    # a chamada mostra só a posição «N4» (pedido do Eng. Rodrigo, 22/11/2026 13h29 Cuiabá: o reforço do shaft na planta
+    # da laje fica com o ferro e a posição; as informações completas vão no detalhe ampliado abaixo da planta)
+    chamada_so_marca: bool = False
 
 
 CAMPOS_DOS_GANCHOS = ("bitola", "aco", "pino", "uso")
@@ -458,6 +461,8 @@ def texto_chamada(f: Ferro, convencao: str = "externas", formato: str = "") -> s
     faixa ela está no texto da faixa). Comprimento na convenção da D-139, em cm inteiros. No formato da família, a
     chamada completa "qtd N<marca> ø <bitola> [C/<s>] C=<cm>", com vírgula."""
     from estructo.desenho.ferros import texto_bitola
+    if f.chamada_so_marca:
+        return f"N{f.marca}"
     c = comprimento_cm(f, convencao)
     if formato in (FORMATO_ESCRITORIO, FORMATO_LAJE):
         fx = faixa_de(f)

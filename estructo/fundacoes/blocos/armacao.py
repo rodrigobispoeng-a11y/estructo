@@ -582,6 +582,7 @@ def _numerar(pecas: list[Peca]) -> list[Peca]:
 
 # --- bloco de 2 estacas: arranjo das pranchas 006/007 do escritório (D-429) ------------------------------------------
 ESTACAS_EM_LINHA = 2
+ESTACAS_EM_LINHA_MAX = 3          # 3 em linha: SB1 do escritório (22/11/2026), no arranjo do BE25
 S_PELE_DUAS, S_ESTRIBO_DUAS, S_SUPERIOR_DUAS = 15, 20, 20     # cm: C/15, C/20 e C/20 do BE25 e do BE29 (prancha 007)
 FOLGA_TIRANTE = 2.5     # cm entre a ponta da perna do tirante e a face de cima menos o cobrimento (BE25 e BE29)
 
@@ -591,8 +592,10 @@ def _meio_para_cima(v: float) -> int:
 
 
 def em_linha_x(bloco: Bloco) -> bool:
-    """Bloco de 2 estacas com a linha das estacas ao longo de x (o lançamento gira o bloco para isso)."""
-    return len(bloco.estacas) == ESTACAS_EM_LINHA and abs(bloco.estacas[0].y - bloco.estacas[1].y) < 1e-6
+    """Bloco de 2 estacas, ou de 3 em linha (SB1 do escritório, mesmo estilo do BE25), com a linha das estacas ao
+    longo de x (o lançamento gira o bloco para isso)."""
+    return ESTACAS_EM_LINHA <= len(bloco.estacas) <= ESTACAS_EM_LINHA_MAX \
+        and all(abs(e.y - bloco.estacas[0].y) < 1e-6 for e in bloco.estacas)
 
 
 def armar_duas_estacas(bloco: Bloco, nec: Necessidades, par: Parametros = Parametros()) -> ArmacaoBloco:

@@ -128,6 +128,12 @@ class GeometriaB10:
             borda += max([ar.recuo_segunda_camada(p.bitola, ar.LIVRE_MIN) / 100.0 for p in self.tirantes["x"]
                           if p.camada == 2], default=0.0)
             a, b = max(a, x0 + borda), min(b, x1 - borda)
+        else:
+            # nem o tirante x entra na dobra dos U de baixo da gaiola y (um ø por dentro do ∩), que sobem junto das
+            # faces y: a faixa larga (1,2·φ) da estaca de canto chegava nela (catálogo até 24, 22/11/2026)
+            _x0, y0, _x1, y1 = self.caixa
+            borda = self.cp + self.fp + self.fgy + self._dobra(self.fgy) + peca.bitola / 2000.0
+            a, b = max(a, y0 + borda), min(b, y1 - borda)
         # a faixa sempre centrada na estaca (Eng. Rodrigo, 21/11/2026): cortada de um lado, encolhe dos dois
         return min(peca.posicao - a, b - peca.posicao)
 

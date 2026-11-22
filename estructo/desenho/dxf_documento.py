@@ -45,6 +45,8 @@ ESPESSURA_GROSSA = 35
 ESPESSURA_BARRA_CORTADA = 9          # 0,09 mm: a pena válida do DXF mais perto de 0,1 (o PDF imprime 0,10)
 # pedido do Eng. Rodrigo (20/11/2026): na sapata (círculos vazados das barras cortadas) a linha é de 0,2 mm
 ESPESSURA_BARRA_CORTADA_SAPATA = 20
+ESPESSURA_FORMA_DE_FUNDO = 15         # 0,15 mm: vigas da forma ao fundo das plantas de lajes (Eng. Rodrigo, 21/11/2026)
+NIVEIS_FORMA_DE_FUNDO = {"vigas (forma de fundo)"}
 NIVEIS_CONTORNO = {"forma no corte", "forma", "pilar (seção)"}
 
 
@@ -61,6 +63,8 @@ def espessura_do_nivel(doc, nome_nivel: str) -> int | None:
     n = (nome_nivel or "").strip().lower()
     if "gabarito" in n:
         return None                                      # os estribos dentro da viga: linha fina (18/11/2026)
+    if n in NIVEIS_FORMA_DE_FUNDO:
+        return ESPESSURA_FORMA_DE_FUNDO
     if n in NIVEIS_CONTORNO:
         return ESPESSURA_GROSSA
     if "cortad" in n:

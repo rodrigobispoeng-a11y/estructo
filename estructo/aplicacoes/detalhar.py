@@ -26,12 +26,13 @@ from estructo.desenho import documento as dd
 from estructo.desenho import verificacao as vf
 from estructo.modelo import comandos as cm
 
-TIPOS = ("pilares", "blocos", "sapatas", "escadas", "vigas")
+TIPOS = ("pilares", "blocos", "sapatas", "escadas", "vigas", "lajes")
 # o padrão das chamadas sem `tipos` não processa as grelhas (fatia 1, 17/11/2026): as vigas pedem o cálculo do
 # pavimento e entram quando escolhidas (a janela «Detalhar elementos» mostra todas marcadas)
 PADRAO = ("pilares", "blocos", "sapatas", "escadas")
 ROTULOS = {"pilares": "Pilares", "blocos": "Blocos de coroamento", "sapatas": "Sapatas e vigas alavanca",
-           "escadas": "Escadas lisas", "vigas": "Vigas (esforços da grelha do pavimento)"}
+           "escadas": "Escadas lisas", "vigas": "Vigas (esforços da grelha do pavimento)",
+           "lajes": "Lajes maciças (esforços da grelha do pavimento)"}
 CAMPOS_DO_DESENHO = ("escala", "niveis", "objetos", "aplicacao", "multiplicador")
 # os detalhes que cada tipo gera: (tipo do documento, tipo da aplicação)
 # o pilar no modelo DET-PILARES gera também «pilar_lance»: os lances isolados e os trechos de prumada depois do 1º
@@ -39,7 +40,8 @@ DETALHES_DO_TIPO = {"pilares": {("armadura_pilar", "pilar"), ("armadura_pilar", 
                     "blocos": {("armadura_fundacao", "bloco"), ("armadura_fundacao", "estaca")},
                     "sapatas": {("armadura_fundacao", "sapata"), ("armadura_fundacao", "alavanca")},
                     "escadas": {("armadura_escada", "escada")},
-                    "vigas": {("armadura_viga", "viga")}}
+                    "vigas": {("armadura_viga", "viga")},
+                    "lajes": {("armadura_laje", "laje")}}
 
 
 @dataclass
@@ -139,7 +141,15 @@ def _sapatas(projeto, edificio, proc=None):
         for va in alavancas:
             d0 = av.dados_iniciais()
             try:
-                doc = avd.novo(*dm.dados_da_viga_alavanca(edificio, pav, va, d0, av.sapata2_inicial(d0)))
+                # Q.9g4b: com o processamento, o arranjo da viga, da sapata de divisa e da sapata do equilíbrio pelo
+                # motor do SapataCalc; sem ele (ou com falha), a armação de partida, avisada
+                calc = (proc.alavancas.get(va.id) if proc is not None else None)
+                if calc is not None and calc.ok:
+                    doc = avd.novo(calc.dados, calc.dados_s2)
+                else:
+                    if calc is not None:
+                        avisos.append(f"{va.nome}: sem o dimensionamento ({calc.erro}); sai com a armação de partida")
+                    doc = avd.novo(*dm.dados_da_viga_alavanca(edificio, pav, va, d0, av.sapata2_inicial(d0)))
             except (ValueError, KeyError, IndexError, ZeroDivisionError) as erro:
                 avisos.append(f"{va.nome}: {erro}")
                 continue
@@ -247,7 +257,14 @@ def _vigas(projeto, edificio):
     return vm.documentos(projeto, edificio)
 
 
-_GERADORES = {"pilares": _pilares, "blocos": _blocos, "sapatas": _sapatas, "escadas": _escadas, "vigas": _vigas}
+def _lajes(projeto, edificio):
+    """Fatia 1 de lajes (21/11/2026): plantas positiva e negativa das lajes maciças de cada pavimento pela grelha dele."""
+    from estructo.aplicacoes import laje_desenho as ld
+    return ld.documentos(projeto, edificio)
+
+
+_GERADORES = {"pilares": _pilares, "blocos": _blocos, "sapatas": _sapatas, "escadas": _escadas, "vigas": _vigas,
+              "lajes": _lajes}
 
 
 # --- comparação e comando ----------------------------------------------------------------------------------------------

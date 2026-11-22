@@ -265,6 +265,28 @@ def geometria(d: AlavancaDados, d2=None, compativel_sapatacalc: bool | None = No
     return Geometria(max(t1, t2), c + pl + max(2.0, pl, 1.2 * DMAX_CM), pl, True)
 
 
+def costura_nos_vaos(base: float, altura: float, n_pele: int, nf: int, zmin: float) -> list | None:
+    """Alturas da costura (unidade de `base`) nos vãos da pele, distribuída por igual e simétrica na altura (Eng.
+    Rodrigo, 21/11/2026): os meios dos n_pele + 1 vãos, de cima para baixo, e o vão i = round((i + ½)·G/nf − ½).
+    None se duas caem no mesmo vão ou alguma fica abaixo de `zmin` (a ponta da perna do fundo mais a folga)."""
+    g = n_pele + 1
+    meios = sorted((base + (k + 0.5) * altura / g for k in range(g)), reverse=True)
+    if nf < 1 or nf > g:
+        return None
+    zs = {meios[min(g - 1, round((i + 0.5) * g / nf - 0.5))] for i in range(nf)}
+    if len(zs) < nf or min(zs) < zmin - 1e-9:
+        return None
+    return sorted(zs)
+
+
+def zmin_costura(base: float, phi_l: float, perna_fundo: float, phi_c: float) -> float:
+    """m: menor altura da costura acima da ponta da perna do fundo (gancho na sapata de divisa): a ponta (base − øl/2 +
+    perna), os raios das duas barras e a folga vertical da NBR 6118:2023 18.3.2.2 (`espacamento_minimo`)."""
+    from estructo.colisao.ocorrencias import espacamento_minimo
+    return (base - phi_l / 2000 + perna_fundo + (phi_l + phi_c) / 2000
+            + espacamento_minimo(max(phi_l, phi_c), True))
+
+
 def detalhar(d: AlavancaDados, d2=None, compativel_sapatacalc: bool | None = None) -> tuple[list, list]:
     """(posições, avisos). `d2`: a sapata do P2 (a malha dela entra no apoio da viga, D-383)."""
     erros = validar(d)
@@ -297,17 +319,34 @@ def detalhar(d: AlavancaDados, d2=None, compativel_sapatacalc: bool | None = Non
             perna = arred(min(max(pm, d.phi_l), hv - 2 * c))          # max(8ø + D/2 + ø; 10ø), ø em cm × 10 = phi mm
         novo(elemento="Viga alavanca", tipo="fundo", phi=d.phi_l, quantidade=d.n_fundo,
              segmentos=[perna, reta_dentro, perna], descricao="Barras do fundo, ganchos a 90° subindo")
+        perna_fundo = perna / 100
     if d.pele is not None:
         novo(elemento="Viga alavanca", tipo="pele", phi=d.pele.phi, quantidade=2 * d.pele.n, segmentos=[reta_dentro],
              descricao=f"Armadura de pele, {d.pele.n} por face (17.3.5.2.3)")
     if d.costura > 0:
-        ab = math.pi * (d.phi_costura / 1000) ** 2 / 4
-        nf = max(1, int(math.ceil(d.costura / 2 / ab - 1e-9)))
+        def por_face(phi):
+            return max(1, int(math.ceil(d.costura / 2 / (math.pi * (phi / 1000) ** 2 / 4) - 1e-9)))
+        phi_c = d.phi_costura
+        nf = por_face(phi_c)
+        if g.novo and d.pele is not None and d.n_fundo:
+            # Eng. Rodrigo (21/11/2026): costura simétrica nos vãos da pele; se a simétrica cai no gancho do fundo,
+            # menos barras por face com bitola maior (área ≥ a de cálculo) até caber acima dele
+            cm_, pt_, pl_ = d.cobrimento, d.phi_t / 1000, d.phi_l / 1000
+            base = cm_ + g.apoio / 100 + pt_ + pl_
+            altura = d.hv - cm_ - pt_ - pl_ - base
+            if costura_nos_vaos(base, altura, d.pele.n, nf,
+                                zmin_costura(base, d.phi_l, perna_fundo, phi_c)) is None:
+                for k in range(nf - 1, 0, -1):
+                    cand = [b for b in sorted(BITOLAS[d.aco]) if b >= phi_c - 1e-9 and por_face(b) <= k]
+                    if cand and costura_nos_vaos(base, altura, d.pele.n, k,
+                                                 zmin_costura(base, d.phi_l, perna_fundo, cand[0])) is not None:
+                        phi_c, nf = cand[0], k
+                        break
         if g.novo:
-            comp = para_baixo(min(B1 + lb_costura_cm(d, d.phi_costura), xend - g.ponta) - g.ponta)
+            comp = para_baixo(min(B1 + lb_costura_cm(d, phi_c), xend - g.ponta) - g.ponta)
         else:
-            comp = arred(min(B1 + lb_costura_cm(d, d.phi_costura), xend - c) - c)
-        novo(elemento="Viga alavanca", tipo="costura", phi=d.phi_costura, quantidade=2 * nf, segmentos=[comp],
+            comp = arred(min(B1 + lb_costura_cm(d, phi_c), xend - c) - c)
+        novo(elemento="Viga alavanca", tipo="costura", phi=phi_c, quantidade=2 * nf, segmentos=[comp],
              descricao=(f"Costura 0,4·As = {br_num(d.costura * 1e4, 2)} cm² no trecho da sapata de divisa (Bastos, "
                         f"Fig. 1.129), {nf} por face, de c até B1 + ℓb"))
     e1, e2 = d.estribos_sapata, d.estribos_vao

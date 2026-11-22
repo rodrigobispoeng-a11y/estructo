@@ -170,9 +170,13 @@ class DiafragmaRigido:
 @dataclass(frozen=True)
 class CasoAnalise:
     """Caso de carga do snapshot (seção 4.1): os casos do somatório (K.4a), cada um num conjunto de rigidez."""
-    id: str                                      # "PP" | "Permanente" | "Variável"
+    id: str                                      # "PP" | "Permanente" | "Variável" | o nome do caso do usuário
     conjunto_id: str
     descricao: str = ""
+    # D-469: tipo da ação nas combinações (`fundacoes.blocos.cargas`: permanente, variável…) e (ψ0, ψ1, ψ2) do caso do
+    # usuário; vazios nos casos fixos (o tipo vem de `combinacoes.TIPO_DO_CASO`), fora do hash quando vazios
+    tipo: str = ""
+    psi: tuple[float, float, float] | None = None
 
 
 @dataclass(frozen=True)
@@ -315,6 +319,11 @@ def texto_canonico(snapshot: AnalysisSnapshot) -> str:
     dados.pop("revisao_origem", None)
     if not dados.get("cargas_nodais"):           # S.7d: sem carga nodal, o mesmo texto (e hash) de antes
         dados.pop("cargas_nodais", None)
+    for c in dados.get("casos", ()):              # D-469: caso sem tipo nem ψ próprios, o mesmo texto (e hash) de antes
+        if not c.get("tipo"):
+            c.pop("tipo", None)
+        if c.get("psi") is None:
+            c.pop("psi", None)
     return json.dumps(_canonico(dados), sort_keys=True, ensure_ascii=False, separators=(",", ":"), allow_nan=False)
 
 

@@ -71,6 +71,11 @@ COMANDOS_ANOTACAO = {**COMANDOS_PONTO_MODELADOR,"texto": ("Texto", "planta", 1),
                      "carga_pontual": ("CargaPontual", "", 1),  # D-461: clique no ponto da carga
                      "cobertura": ("CargaCobertura", "", 2),   # D-464: dois cantos opostos do retângulo
                      "impacto_pilar": ("ImpactoPilar", "", 1),  # D-465: clique no pilar
+                     "parede_laje": ("ParedeLaje", "", 10 ** 6),  # D-467: vértices até o Enter
+                     "carga_viga": ("CargaViga", "", 2),        # D-467: início e fim do trecho
+                     "carga_regiao": ("CargaRegiao", "", 10 ** 6),   # D-468: vértices da região até o Enter
+                     "adicional_laje": ("AdicionalLaje", "", 1),        # D-468: um clique dentro da laje
+                     "reservatorio": ("CargaReservatorio", "", 1),      # D-470: o centro da caixa d'água
                      "dividir_viga": ("DividirViga", "", 1),   # J.15i: clique na viga, no ponto do corte
                      "ajustar_face": ("AjustarFace", "", 2),   # J.15k: clique na face da viga e na face do outro
                      "viga_viga": ("VigaViga", "", 2),         # J.15o: perto da ponta da viga 1 e da viga 2
@@ -111,9 +116,9 @@ COR_PREVIA_IA, COR_PREVIA_IA_APAGADO = "#2F8FD8", "#D64545"
 # cargas na planta (pedidos de 22/11/2026, modelo do TQS): laje carregada verde, faixa da parede salmão, retângulo
 # interno da viga carregada verde-oliva, textos claros no fundo escuro (claro: tons mais leves, texto escuro)
 CORES_CARGAS = {True: {"laje": "#0B4E4C", "faixa": "#A8685A", "viga": "#3A5418", "texto": "#F2F2F2",
-                      "cobertura": "#F2B33D", "impacto": "#FF5C5C"},
+                      "cobertura": "#F2B33D", "impacto": "#FF5C5C", "regiao": "#5B3F86", "reservatorio": "#4FC3F7"},
                 False: {"laje": "#CFE8DF", "faixa": "#E2B7AC", "viga": "#B7CF95", "texto": "#1F2925",
-                        "cobertura": "#B26B00", "impacto": "#C62828"}}   # M.2b2: proposta da IA (nova e o que some)
+                        "cobertura": "#B26B00", "impacto": "#C62828", "regiao": "#DCCCF0", "reservatorio": "#0277BD"}}   # M.2b2: proposta da IA (nova e o que some)
 
 # Cores da planta (claro, escuro): contorno e preenchimento por tipo; vizinhos só com contorno claro.
 _CORES = {
@@ -3917,7 +3922,8 @@ class VistaPlanta(VistaDesenho2D):
         if not self._cargas_visiveis():
             return set()
         pav = self._pavimento_ativo_obj()
-        return {lj.id for lj in (pav.lajes if pav is not None else ()) if lj.cargas}
+        return {lj.id for lj in (pav.lajes if pav is not None else ())
+                if any(not getattr(c, "regiao", None) for c in lj.cargas)}     # D-468: só a região não pinta a laje
 
     def _texto_carga(self, texto: str, ponto, angulo: float, cor: str, pai, alinhar: str = "centro") -> TextoCad:
         """Texto Romans de `ALTURA_TEXTO_MM` com o meio da altura em `ponto`: centrado, começando ou terminando nele."""
@@ -3952,7 +3958,26 @@ class VistaPlanta(VistaDesenho2D):
         cores = CORES_CARGAS[self.fundo_e_escuro()]
         mm = lambda v: pl.altura_no_modelo(v, self.escala_vista)       # noqa: E731
         for laje in pav.lajes:
-            if laje.cargas and len(laje.contorno) >= 3:
+            inteiras = [c for c in laje.cargas if not getattr(c, "regiao", None)]
+            for c in laje.cargas:                       # D-468: região com contorno tracejado, véu e «CD» no centroide
+                if getattr(c, "regiao", None) and len(c.regiao) >= 3:
+                    pts = [tuple(map(float, q)) for q in c.regiao]
+                    item = QGraphicsPolygonItem(QPolygonF([QPointF(*q) for q in pts]))
+                    caneta = QPen(QColor(cores["texto"]), 0)
+                    caneta.setStyle(Qt.PenStyle.DashLine)
+                    item.setPen(caneta)
+                    veu = QColor(cores["regiao"])      # cor própria: a laje inteira carregada também fica verde
+                    veu.setAlpha(170)
+                    item.setBrush(QBrush(veu))
+                    item.setZValue(Z["Laje"] + 0.5)
+                    item.setData(1, "carga_regiao")
+                    self.cena.addItem(item)
+                    # junto do vértice de cima mais à esquerda, por dentro (longe do título da laje, no centro)
+                    folga = mm(cp.ALTURA_TEXTO_MM)
+                    topo = min(pts, key=lambda q: (-round(q[1], 6), q[0]))
+                    self._texto_carga(cp.rotulo_area([c]), (topo[0] + 0.5 * folga, topo[1] - 1.2 * folga), 0.0,
+                                      cores["texto"], item, alinhar="esquerda")
+            if inteiras and len(laje.contorno) >= 3:
                 # como no TQS: junto da borda de baixo, encostado à direita (longe do título da viga de baixo)
                 xs, ys = [q[0] for q in laje.contorno], [q[1] for q in laje.contorno]
                 folga = mm(cp.ALTURA_TEXTO_MM)
@@ -3962,7 +3987,7 @@ class VistaPlanta(VistaDesenho2D):
                     raiz.setData(1, "carga_area")
                     raiz.setZValue(Z_ROTULO - 0.6)
                     self.cena.addItem(raiz)
-                    self._texto_carga(cp.rotulo_area(laje.cargas), base, 0.0, cores["texto"], raiz, alinhar="direita")
+                    self._texto_carga(cp.rotulo_area(inteiras), base, 0.0, cores["texto"], raiz, alinhar="direita")
             for c in getattr(laje, "cargas_lineares", ()) or ():
                 pts = [tuple(map(float, q)) for q in c.pontos]
                 if len(pts) < 2:
@@ -3986,26 +4011,31 @@ class VistaPlanta(VistaDesenho2D):
         eixos = {f.elemento_id: (f.eixo_centroide or f.eixo) for f in self.figuras
                  if f.camada == "ativo" and f.tipo == "Viga"}
         for viga in pav.vigas:
-            pts = [tuple(map(float, q)) for q in eixos.get(viga.id, ())]
-            if not viga.cargas or len(pts) < 2:
-                continue
+            inteiras = [c for c in viga.cargas if getattr(c, "trecho", None) is None]
+            # D-467: a carga do trecho tem o retângulo e o «CL» só no trecho (pelo eixo do lançamento)
+            grupos = [([tuple(map(float, q)) for q in eixos.get(viga.id, ())], inteiras)] if inteiras else []
+            grupos += [(cp.subpolilinha(viga.pontos, *c.trecho), [c]) for c in viga.cargas
+                       if getattr(c, "trecho", None) is not None]
             meia = float(viga.b) * (0.5 - cp.RECUO_VIGA)
-            caminho = QPainterPath()
-            caminho.setFillRule(Qt.FillRule.WindingFill)
-            for a, b in zip(pts, pts[1:]):
-                quad = cp.faixa(a, b, meia)
-                if quad:
-                    caminho.addPolygon(QPolygonF([QPointF(*q) for q in quad]))
-                    caminho.closeSubpath()
-            item = QGraphicsPathItem(caminho)
-            item.setPen(QPen(Qt.PenStyle.NoPen))
-            item.setBrush(QBrush(QColor(cores["viga"])))
-            item.setZValue(Z["Viga"] + 0.3)
-            item.setData(1, "carga_viga")
-            self.cena.addItem(item)
-            a, b = cp.trecho_mais_longo(pts)
-            meio = ((a[0] + b[0]) / 2, (a[1] + b[1]) / 2)
-            self._texto_carga(cp.rotulo_linear(viga.cargas), meio, cp.angulo_legivel(a, b), cores["texto"], item)
+            for pts, cargas in grupos:
+                if len(pts) < 2:
+                    continue
+                caminho = QPainterPath()
+                caminho.setFillRule(Qt.FillRule.WindingFill)
+                for a, b in zip(pts, pts[1:]):
+                    quad = cp.faixa(a, b, meia)
+                    if quad:
+                        caminho.addPolygon(QPolygonF([QPointF(*q) for q in quad]))
+                        caminho.closeSubpath()
+                item = QGraphicsPathItem(caminho)
+                item.setPen(QPen(Qt.PenStyle.NoPen))
+                item.setBrush(QBrush(QColor(cores["viga"])))
+                item.setZValue(Z["Viga"] + 0.3)
+                item.setData(1, "carga_viga")
+                self.cena.addItem(item)
+                a, b = cp.trecho_mais_longo(pts)
+                meio = ((a[0] + b[0]) / 2, (a[1] + b[1]) / 2)
+                self._texto_carga(cp.rotulo_linear(cargas), meio, cp.angulo_legivel(a, b), cores["texto"], item)
         for c in getattr(pav, "cargas_pontuais", ()):
             if not c.pontos:
                 continue
@@ -4061,6 +4091,38 @@ class VistaPlanta(VistaDesenho2D):
             texto = (a1[0] + u[0] * mm(1.0), a1[1] + u[1] * mm(1.0) - mm(cp.ALTURA_TEXTO_MM) / 2)
             alinhar = "esquerda" if u[0] >= -1e-9 else "direita"
             itens = [raiz, self._texto_carga(cp.rotulo_impacto(c), texto, 0.0, cores["impacto"], raiz, alinhar=alinhar)]
+            self.cena.addItem(raiz)
+            self.itens_desenho[c.id] = itens
+        for c in getattr(pav, "cargas_reservatorio", ()):  # D-470: base cheia, tampa tracejada, «RS1 1.000 L» e o peso
+            if not c.pontos or not c.diametro > 0:
+                continue
+            cx, cy = c.ponto
+            rb = float(c.diametro) / 2
+            raiz = QGraphicsEllipseItem(cx - rb, cy - rb, 2 * rb, 2 * rb)
+            raiz.setData(4, c.id)
+            raiz.setData(1, "carga_reservatorio")
+            raiz.setData(6, cores["reservatorio"])
+            caneta = QPen(QColor(cores["reservatorio"]), 1.4)
+            caneta.setCosmetic(True)
+            raiz.setPen(caneta)
+            veu = QColor(cores["reservatorio"])
+            veu.setAlpha(40)
+            raiz.setBrush(QBrush(veu))
+            raiz.setZValue(Z_ROTULO - 0.8)
+            itens = [raiz]
+            from estructo.cargas.reservatorios import POR_CODIGO
+            modelo = POR_CODIGO.get(c.modelo)
+            if modelo is not None and modelo.diametro_tampa > c.diametro:
+                rt = modelo.diametro_tampa / 2
+                tampa = QGraphicsEllipseItem(cx - rt, cy - rt, 2 * rt, 2 * rt, raiz)
+                tracejada = QPen(QColor(cores["reservatorio"]), 1.0, Qt.PenStyle.DashLine)
+                tracejada.setCosmetic(True)
+                tampa.setPen(tracejada)
+                tampa.setBrush(QBrush(Qt.BrushStyle.NoBrush))
+            passo = mm(cp.ALTURA_TEXTO_MM) * 1.6
+            l1, l2 = cp.rotulo_reservatorio(c)
+            itens += [self._texto_carga(l1, (cx, cy + passo / 2), 0.0, cores["reservatorio"], raiz),
+                      self._texto_carga(l2, (cx, cy - passo / 2), 0.0, cores["reservatorio"], raiz)]
             self.cena.addItem(raiz)
             self.itens_desenho[c.id] = itens
         for c in getattr(pav, "cargas_cobertura", ()):     # D-464: contorno tracejado, véu leve e «CB g/q tf/m2»

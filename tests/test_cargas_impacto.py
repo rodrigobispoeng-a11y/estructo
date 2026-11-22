@@ -68,9 +68,10 @@ def test_no_portico_a_um_metro_do_piso():
     a, d, comp = cg._Geometria(snap).trecho(barra.id)
     z_aplicado = a[2] + (d[2] - a[2]) * cargas[0].posicao / comp
     assert z_aplicado == pytest.approx(1.0, abs=1e-9)
-    # fora das combinações até a fatia 4: o pórtico carregado não traz o impacto
+    # D-471 (fatia 4b): o pórtico carregado traz o impacto nos casos excepcionais (combinações EXC)
     p = cg.carregar_portico(proj, ed, snap)
-    assert not [c for c in p.cargas_concentradas if c.origem[0].motivo == "impacto_pilar"]
+    assert sorted(c.caso for c in p.cargas_concentradas if c.origem[0].motivo == "impacto_pilar") == ["Impacto X",
+                                                                                                    "Impacto Y"]
 
 
 # --- tela ----------------------------------------------------------------------------------------------------------

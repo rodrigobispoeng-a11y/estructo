@@ -90,6 +90,12 @@ class CargaAplicada:
     # fatia 1 da frente de cargas (22/11/2026, D-460): caso de carga do edifício (`CasoCarga.id`); vazio = o caso
     # padrão da natureza (Permanente ou Variável), como os arquivos anteriores
     caso: str = ""
+    # fatia 2 (D-467): só na viga, o trecho carregado (início, fim) em metros ao longo do eixo a partir do primeiro
+    # ponto; None = a viga inteira
+    trecho: tuple[float, float] | None = None
+    # fatia 3 (D-468): só na laje, o polígono carregado (m, coordenadas da planta, como o contorno); a carga por área
+    # vale só dentro dele. None = a laje inteira
+    regiao: list[tuple[float, float]] | None = None
 
 
 @dataclass
@@ -175,6 +181,73 @@ class CargaCobertura:
         p = list(self.pontos)
         return abs(sum(p[i][0] * p[(i + 1) % len(p)][1] - p[(i + 1) % len(p)][0] * p[i][1]
                        for i in range(len(p)))) / 2.0 if len(p) >= 3 else 0.0
+
+
+@dataclass
+class CargaReservatorio:
+    """Frente de cargas (22/11/2026, pedido do Eng. Rodrigo; D-470): reservatório circular (caixa d'água) lançado pelo
+    centro em planta. A carga é o peso da água (`estructo.cargas.reservatorios`: γw × capacidade), uniforme no círculo
+    da base (`diametro`, m), na natureza e no caso escolhidos (padrão Permanente, hipótese conservadora da D-470).
+    `modelo` = código do catálogo (vazio = dimensões digitadas). `pontos` = [centro] (m), para andar com
+    Mover/Copiar/Girar/Espelhar. Quem recebe: como a cobertura (D-464): a laje, a viga ou o pilar sob cada parte do
+    círculo; a parte fora deles vai ao apoio mais próximo. O centro tem de cair na projeção da estrutura (D-466)."""
+    nome: str = "RS1"
+    id: str = field(default_factory=_novo_id)
+    pontos: list[tuple[float, float]] = field(default_factory=list)
+    modelo: str = ""
+    capacidade: float = 1000.0         # L
+    diametro: float = 1.16             # m, da base (apoio)
+    altura: float = 0.0                # m, com tampa (só informação)
+    natureza: str = NATUREZAS_CARGA[0]
+    caso_id: str = ""                  # D-460: caso do edifício (vazio = padrão da natureza)
+    descricao: str = ""
+    revisao: int = 0
+
+    @property
+    def ponto(self) -> tuple[float, float]:
+        return tuple(self.pontos[0]) if self.pontos else (0.0, 0.0)
+
+    @property
+    def peso(self) -> float:
+        """kN, só a água (γw × V; D-470)."""
+        from estructo.cargas.reservatorios import peso_agua
+        return peso_agua(self.capacidade)
+
+    def parcela(self, natureza: str) -> float:
+        """kN da natureza (o total na natureza do reservatório, zero na outra)."""
+        return self.peso if natureza == self.natureza else 0.0
+
+    def caso(self, natureza: str) -> str:
+        return self.caso_id if natureza == self.natureza else ""
+
+
+def construir_carga_reservatorio(dados: dict[str, Any], construir) -> "CargaReservatorio":
+    """D-470: os pontos do JSON viram tuplas."""
+    bruto = dict(dados) if isinstance(dados, dict) else dados
+    if isinstance(bruto, dict) and "pontos" in bruto:
+        bruto["pontos"] = _pontos_do_arquivo(bruto["pontos"])
+    return construir(CargaReservatorio, bruto, "carga_reservatorio")
+
+
+def validar_carga_reservatorio(c: Any, base: str) -> list:
+    """D-470: centro válido; capacidade e diâmetro positivos; natureza conhecida; modelo do catálogo (ou vazio)."""
+    from estructo.cargas.reservatorios import POR_CODIGO
+    from estructo.modelo import ERRO, Problema
+    if not isinstance(c, CargaReservatorio):
+        return [Problema(ERRO, base, "Reservatório inválido.")]
+    nome = c.nome or "reservatório"
+    p: list = []
+    if not (isinstance(c.pontos, list) and len(c.pontos) == 1 and _pontos_validos(c.pontos)):
+        p.append(Problema(ERRO, f"{base}.pontos", f"{nome}: o reservatório precisa do centro (um ponto)."))
+    if not (_finito(c.capacidade) and c.capacidade > 0):
+        p.append(Problema(ERRO, f"{base}.capacidade", f"{nome}: capacidade inválida."))
+    if not (_finito(c.diametro) and c.diametro > 0):
+        p.append(Problema(ERRO, f"{base}.diametro", f"{nome}: diâmetro da base inválido."))
+    if c.natureza not in NATUREZAS_CARGA:
+        p.append(Problema(ERRO, f"{base}.natureza", f"{nome}: natureza de carga desconhecida ({c.natureza})."))
+    if c.modelo and c.modelo not in POR_CODIGO:
+        p.append(Problema(ERRO, f"{base}.modelo", f"{nome}: modelo de reservatório desconhecido ({c.modelo})."))
+    return p
 
 
 PROTECOES_IMPACTO = ("Sem proteção", "Guia h ≤ 15 cm", "Guia 15 cm < h ≤ 50 cm", "Barreira h > 50 cm")
@@ -1134,9 +1207,19 @@ def _geometria_do_arquivo(bruto: dict[str, Any]) -> dict[str, Any]:
 
 def _cargas_do_arquivo(bruto: Any, construir) -> Any:
     if isinstance(bruto, dict) and isinstance(bruto.get("cargas"), list):
-        bruto["cargas"] = [construir(CargaAplicada, c, f"cargas[{i}]") if isinstance(c, dict) else c
-                           for i, c in enumerate(bruto["cargas"])]
+        bruto["cargas"] = [construir(CargaAplicada, _carga_do_arquivo(c), f"cargas[{i}]") if isinstance(c, dict)
+                           else c for i, c in enumerate(bruto["cargas"])]
     return bruto
+
+
+def _carga_do_arquivo(c: dict) -> dict:
+    """JSON → campos da `CargaAplicada`: o trecho (D-467) em tupla e a região (D-468) em lista de tuplas."""
+    c = dict(c)
+    if isinstance(c.get("trecho"), list):
+        c["trecho"] = tuple(c["trecho"])
+    if isinstance(c.get("regiao"), list):
+        c["regiao"] = [tuple(q) if isinstance(q, list) else q for q in c["regiao"]]
+    return c
 
 
 def _cargas_lineares_do_arquivo(bruto: Any, construir) -> Any:
@@ -1621,7 +1704,40 @@ def problemas_das_cargas(obj: Any, base: str, nome: str) -> list:
             p.append(Problema(AVISO, f"{base}.cargas[{i}].valor", f"{nome}: carga negativa (para cima)."))
         if c.origem is not None and not isinstance(c.origem, dict):
             p.append(Problema(ERRO, f"{base}.cargas[{i}].origem", f"{nome}: origem da carga inválida."))
+        t = getattr(c, "trecho", None)
+        if t is not None:                        # D-467: trecho só na viga, dentro do eixo, com comprimento
+            comp = None
+            if isinstance(getattr(obj, "pontos", None), list) and len(obj.pontos) >= 2 and _pontos_validos(obj.pontos):
+                comp = sum(math.dist(a, b) for a, b in zip(obj.pontos, obj.pontos[1:]))
+            if not (comp is not None and isinstance(t, (tuple, list)) and len(t) == 2 and all(_finito(x) for x in t)
+                    and -1e-9 <= t[0] < t[1] <= comp + 1e-9):
+                p.append(Problema(ERRO, f"{base}.cargas[{i}].trecho", f"{nome}: trecho da carga inválido (só na viga, "
+                                                                     "início < fim, dentro do eixo)."))
+        reg = getattr(c, "regiao", None)
+        if reg is not None:                      # D-468: região só na laje, polígono simples dentro dela, sem furo
+            motivo = _problema_da_regiao(obj, reg)
+            if motivo:
+                p.append(Problema(ERRO, f"{base}.cargas[{i}].regiao", f"{nome}: região da carga {motivo}."))
     return p
+
+
+def _problema_da_regiao(obj: Any, reg: Any) -> str:
+    """D-468: '' se a região da carga por área é válida na laje; senão, o motivo. Conservador (como D-111): a região
+    fica dentro do contorno (ou na borda) e não entra em furo, porque a parte de fora não teria onde apoiar."""
+    contorno = getattr(obj, "contorno", None)
+    if not isinstance(obj, Laje):
+        return "só vale na laje"
+    if not isinstance(reg, list) or len(reg) < 3 or not _pontos_validos(reg):
+        return "com coordenadas inválidas (3 pontos ou mais)"
+    if pg.problemas_poligono(reg) or abs(pg.area_assinada(reg)) <= pg.TOL:
+        return "com lados cruzados ou sem área"
+    if not (_pontos_validos(contorno) and len(contorno) >= 3):
+        return ""                         # laje sem contorno: a validação do contorno já acusa
+    furos = [f for f in obj.furos if _pontos_validos(f) and len(f) >= 3]
+    if not _linha_sobre_a_laje([*reg, reg[0]], contorno, furos) or \
+            any(pg.ponto_no_poligono(q, reg) == pg.DENTRO for f in furos for q in f):
+        return "sai da laje ou passa por um furo"
+    return ""
 
 
 def problemas_das_cargas_lineares(laje: Any, base: str, nome: str) -> list:

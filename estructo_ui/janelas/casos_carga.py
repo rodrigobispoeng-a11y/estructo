@@ -1,8 +1,9 @@
 """Fatia 1 da frente de cargas (22/11/2026): janela «Casos de carga» do edifício (D-460).
 
 Os dois casos padrão (Permanente e Variável) aparecem travados no topo; abaixo, os casos do usuário com nome, natureza
-e descrição. Caso em uso por alguma carga não se remove (a carga ficaria sem caso) nem muda de natureza. Até a fatia
-4 o caso do usuário soma no padrão da natureza dele (aviso na própria janela).
+e descrição. Caso em uso por alguma carga não se remove (a carga ficaria sem caso) nem muda de natureza. Fatia 4
+(D-469): o caso do usuário é um caso próprio da análise e o variável escolhe o ψ0/ψ1/ψ2 (linha da NBR 6118:2023,
+tabela 11.2, ou os critérios do projeto).
 """
 from __future__ import annotations
 
@@ -12,14 +13,25 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+from estructo.cargas.psi import CATEGORIAS_PSI
 from estructo.modelo.casos_carga import CODIGOS_PADRAO, CasoCarga, em_uso
 from estructo.modelo.elementos import NATUREZAS_CARGA
 from estructo_ui.entrada import BarraAplicarCancelar
 from estructo_ui.tema import CORES
 
-COLUNAS = ("Nome", "Natureza", "Descrição", "Cargas")
-NOTA = ("Até as combinações por caso (fatia 4), cada caso do usuário soma no caso padrão da sua natureza no "
-        "somatório e na análise (D-460).")
+COLUNAS = ("Nome", "Natureza", "Descrição", "Cargas", "ψ0 / ψ1 / ψ2")
+NOTA = ("Cada caso do usuário é um caso próprio na análise e nas combinações (D-469). O caso variável usa o ψ da linha "
+        "escolhida da NBR 6118:2023, tabela 11.2, ou o dos critérios do projeto.")
+CRITERIOS = "Critérios do projeto"
+CURTOS = {"RES": "residencial", "COM": "comercial, escritórios, público", "BIB": "bibliotecas, arquivos, garagens"}
+
+
+def _chave(p) -> str:
+    return ";".join(repr(float(v)) for v in p)
+
+
+def _texto_psi(p) -> str:
+    return " / ".join(f"{v:.1f}".replace(".", ",") for v in p)
 
 
 class JanelaCasosCarga(QDialog):
@@ -27,7 +39,7 @@ class JanelaCasosCarga(QDialog):
         super().__init__(pai)
         self.setObjectName("janelaCasosCarga")
         self.setWindowTitle("Casos de carga")
-        self.resize(640, 380)
+        self.resize(900, 380)
         self.edificio = edificio
         self._ids: list[str] = []
         coluna = QVBoxLayout(self)
@@ -37,6 +49,7 @@ class JanelaCasosCarga(QDialog):
         self.tabela.verticalHeader().hide()
         self.tabela.setSelectionBehavior(QTableWidget.SelectionBehavior.SelectRows)
         self.tabela.horizontalHeader().setSectionResizeMode(2, QHeaderView.ResizeMode.Stretch)
+        self.tabela.setColumnWidth(4, 300)
         coluna.addWidget(self.tabela, 1)
         botoes = QHBoxLayout()
         self.botao_adicionar = QPushButton("Adicionar")
@@ -86,8 +99,29 @@ class JanelaCasosCarga(QDialog):
         t.setCellWidget(r, 1, natureza)
         t.setItem(r, 2, descricao)
         t.setItem(r, 3, usos)
+        psi = QComboBox()                                # D-469: ψ do caso variável
+        psi.addItem(CRITERIOS, "")                         # dado = (ψ0, ψ1, ψ2) em texto (o Qt não guarda tupla)
+        for cat in CATEGORIAS_PSI:
+            psi.addItem(f"{_texto_psi(cat.psi)}  {CURTOS.get(cat.codigo, cat.rotulo)}", _chave(cat.psi))
+        if caso.psi is not None and psi.findData(_chave(caso.psi)) < 0:
+            psi.addItem(_texto_psi(caso.psi), _chave(caso.psi))
+        psi.setCurrentIndex(max(psi.findData(_chave(caso.psi)) if caso.psi is not None else 0, 0))
+        psi.setToolTip("NBR 6118:2023, tabela 11.2")
+        psi.setPlaceholderText("—")
+        t.setCellWidget(r, 4, psi)
         self._ids.append(caso.id)
+        natureza.currentIndexChanged.connect(lambda *_a, n=natureza, c=psi, tr=travada: self._psi_ativo(n, c, tr))
+        self._psi_ativo(natureza, psi, travada)
         t.blockSignals(False)
+
+    @staticmethod
+    def _psi_ativo(natureza: QComboBox, psi: QComboBox, travada: bool) -> None:
+        variavel = NATUREZAS_CARGA[natureza.currentIndex()] == NATUREZAS_CARGA[1]
+        psi.setEnabled(variavel and not travada)
+        if not variavel:
+            psi.setCurrentIndex(-1)                      # o permanente não tem ψ: mostra «—»
+        elif psi.currentIndex() < 0:
+            psi.setCurrentIndex(0)
 
     def adicionar(self, nome: str = "", natureza: str = "Permanente", descricao: str = "") -> None:
         n = len(self._ids) - len(NATUREZAS_CARGA) + 1
@@ -118,12 +152,16 @@ class JanelaCasosCarga(QDialog):
             if combo is None or self.tabela.item(r, 0) is None:      # linha ainda sendo montada
                 continue
             natureza = NATUREZAS_CARGA[combo.currentIndex()]
+            psi = self.tabela.cellWidget(r, 4)
+            p = (psi.currentData() or "") if psi is not None and natureza == NATUREZAS_CARGA[1] else ""
             saida.append(CasoCarga(self.tabela.item(r, 0).text().strip(), natureza,
-                                   self.tabela.item(r, 2).text().strip(), self._ids[r]))
+                                   self.tabela.item(r, 2).text().strip(), self._ids[r],
+                                   tuple(float(v) for v in p.split(";")) if p else None))
         return saida
 
     def _problema(self) -> str:
-        nomes = [n.casefold() for n in NATUREZAS_CARGA]
+        from estructo.modelo.casos_carga import RESERVADOS
+        nomes = [n.casefold() for n in RESERVADOS]
         for c in self.casos():
             if not c.nome:
                 return "Caso sem nome"

@@ -51,6 +51,7 @@ class JanelaCargasElemento(QDialog):
         self.biblioteca = biblioteca
         self.pasta = pasta
         self._origens: list[dict | None] = []
+        self._trechos: list = []                          # D-467: trecho da carga na viga (None = inteira)
         self._exibidos: list[tuple[str, float]] = []      # (texto mostrado, valor interno): sem edição, vale o exato
         coluna = QVBoxLayout(self)
         onde = ("Carga por área na laje (contorno até o eixo das vigas, menos furos e aberturas)" if tipo == "Laje"
@@ -310,6 +311,11 @@ class JanelaCargasElemento(QDialog):
         for k, item in ((1, valor), (2, unidade), (3, descricao)):
             self.tabela.setItem(r, k, item)
         self.tabela.setCellWidget(r, 4, self._combo_caso(natureza, carga.caso, travada))
+        t = getattr(carga, "trecho", None)
+        if t is not None:
+            descricao.setToolTip(f"Só no trecho de {formatar_numero(t[0], 2)} a {formatar_numero(t[1], 2)} m do eixo "
+                                 "(lançado na planta)")
+        self._trechos.append(t)
         self._origens.append(carga.origem)
         self._exibidos.append((valor.text(), carga.valor))
         self.tabela.blockSignals(False)
@@ -348,6 +354,7 @@ class JanelaCargasElemento(QDialog):
             self.tabela.removeRow(r)
             del self._origens[r]
             del self._exibidos[r]
+            del self._trechos[r]
         self._conferir()
 
     # --- leitura -----------------------------------------------------------------------------------
@@ -368,7 +375,7 @@ class JanelaCargasElemento(QDialog):
             if origem is not None:
                 descricao = origem.get("descricao", descricao)
             saida.append(el.CargaAplicada(natureza, valor, descricao, origem,
-                                          self.tabela.cellWidget(r, 4).currentData() or ""))
+                                          self.tabela.cellWidget(r, 4).currentData() or "", self._trechos[r]))
         return saida
 
     def _conferir(self) -> None:

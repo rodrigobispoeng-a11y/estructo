@@ -39,6 +39,7 @@ CATEGORIAS = {
     "CargaPontual": ("cargas pontuais", "carga pontual", "a"),
     "CargaCobertura": ("cargas de cobertura", "carga de cobertura", "a"),
     "ImpactoPilar": ("impactos em pilar", "impacto em pilar", "o"),
+    "CargaReservatorio": ("reservatórios", "reservatório", "o"),
     "armadura_viga": ("vigas", "viga", "a"), "armadura_pilar": ("pilares", "pilar", "o"),
     "armadura_laje": ("lajes", "laje", "a"), "armadura_fundacao": ("fundações", "fundação", "a"),
     "armadura_muro": ("muros", "muro", "o"), "puncao": ("armaduras de punção", "armadura de punção", "a"),

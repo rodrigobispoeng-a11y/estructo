@@ -2292,6 +2292,9 @@ class _Folha:
     def __init__(self, t: float):
         self.t = t
         self.quebrar_espacamento = False            # Estructo: chamada em 2 linhas após o C/
+        self.cotar_larguras = True                  # Estructo: sem a cota da largura do estribo em planta
+        self.evitar_textos = False                  # Estructo: linha de chamada não atravessa texto
+        self.croqui_alinhado = False                # Estructo: croqui no eixo da faixa, girado como ela
         self.itens: list = []
         self.ocupadas: list[tuple[float, float, float, float]] = []
         self.camadas_ocupadas: list[str] = []       # camada de cada região ocupada
@@ -2343,13 +2346,13 @@ class _Folha:
         itens = self.itens if itens is None else itens
         return _uniao(extensao(i, self.t) for i in itens) or (0.0, 0.0, 0.0, 0.0)
 
-    def bloco(self, itens: list, candidatos) -> tuple[float, float]:
+    def bloco(self, itens: list, candidatos, folga: float | None = None) -> tuple[float, float]:
         """Põe o bloco no primeiro deslocamento livre (ou no último candidato)."""
         caixa = self.caixa(itens)
         escolha = (0.0, 0.0)
         for dx, dy in candidatos:
             escolha = (dx, dy)
-            if self.livre((caixa[0] + dx, caixa[1] + dy, caixa[2] + dx, caixa[3] + dy)):
+            if self.livre((caixa[0] + dx, caixa[1] + dy, caixa[2] + dx, caixa[3] + dy), folga):
                 break
         self.por([_transladar(i, *escolha) for i in itens])
         return escolha
@@ -2831,6 +2834,73 @@ def _croqui_fechado(pos: Posicao, vertical: bool, t: float) -> list:
             Texto(TEXTOS, -0.35 * t, w0 / 2, _br(largura), t, "centro", "base", 90.0)]
 
 
+def _girar_item(item, ang: float):
+    """Estructo: a primitiva girada de `ang` graus em torno da origem (Linha, Polilinha e Texto)."""
+    def g(x, y):
+        return _girar(x, y, ang)
+    if isinstance(item, Linha):
+        (x1, y1), (x2, y2) = g(item.x1, item.y1), g(item.x2, item.y2)
+        return replace(item, x1=x1, y1=y1, x2=x2, y2=y2)
+    if isinstance(item, Polilinha):
+        return replace(item, pontos=[g(x, y) for x, y in item.pontos])
+    if isinstance(item, Texto):
+        x, y = g(item.x, item.y)
+        return replace(item, x=x, y=y, angulo=item.angulo + ang)
+    raise TypeError(f"primitiva sem giro: {type(item).__name__}")
+
+
+def _croqui_alinhado(f: _Folha, det: Detalhamento, p: calc.Pilar, pos: Posicao, pecas: list[Peca],
+                     vertical: bool | None, rotulo: str, planta) -> None:
+    """Estructo (Eng. Rodrigo, 22/11/2026: «deixe o croqui do estribo alinhado com o desenho da planta»): o croqui
+    fica no eixo da faixa que ele detalha, além da ponta dela, com a largura na direção dos estribos da planta (girado
+    a 45° nas faixas dos cantos); a chamada vai embaixo do croqui, na horizontal. Sem lugar, afasta-se ao longo do
+    eixo da faixa."""
+    t = f.t
+    if vertical is None:
+        fc = _canto_preferido(det, {q.canto for q in pecas}, (1.0, 1.0))
+        ux, uy = fc.ux, fc.uy
+        ang = math.degrees(math.atan2(ux, -uy))              # a largura na direção dos estribos (⟂ ao eixo)
+        while ang > 90.0 + 1e-9:
+            ang -= 180.0
+        while ang <= -90.0 + 1e-9:
+            ang += 180.0
+        geo = [_girar_item(i, ang) for i in _croqui_fechado(pos, False, t)]
+        alcance = det.distancias[-1] + (det.prolongamento or 0.0)
+        ponta = (fc.x + alcance * ux, fc.y + alcance * uy)
+    else:
+        geo = _croqui_fechado(pos, bool(vertical), t)
+        if vertical:
+            direita = any(_lado(q.face) == pm.DIREITA for q in pecas)
+            sel = [q for q in pecas if (_lado(q.face) == pm.DIREITA) == direita]
+            ys = [y for q in sel for _, y in q.pontos]
+            ux, uy = (1.0, 0.0) if direita else (-1.0, 0.0)
+            ponta = ((planta[2] if direita else planta[0]), (min(ys) + max(ys)) / 2.0)
+        else:
+            embaixo = any(_lado(q.face) == pm.INFERIOR for q in pecas)
+            sel = [q for q in pecas if (_lado(q.face) == pm.INFERIOR) == embaixo]
+            xs = [x for q in sel for x, _ in q.pontos]
+            ux, uy = (0.0, -1.0) if embaixo else (0.0, 1.0)
+            ponta = ((min(xs) + max(xs)) / 2.0, (planta[1] if embaixo else planta[3]))
+    # o meio do retângulo do estribo (sem o gancho e as medidas) vai no eixo
+    cantos = geo[0].pontos[2:6]
+    meio = (sum(x for x, _ in cantos) / 4.0, sum(y for _, y in cantos) / 4.0)
+    bloco = _com_chamada(geo, rotulo, t, f)
+    cb = f.caixa(bloco)
+    # meia extensão do bloco na direção do eixo, a partir do meio do croqui
+    alcance_b = max(abs((x - meio[0]) * ux + (y - meio[1]) * uy)
+                    for x in (cb[0], cb[2]) for y in (cb[1], cb[3]))
+    if vertical is None:
+        alvo = (ponta[0] + (2.0 * t + alcance_b) * ux, ponta[1] + (2.0 * t + alcance_b) * uy)
+    elif vertical:
+        alvo = (ponta[0] + (3.0 * t + alcance_b) * ux, ponta[1])
+    else:
+        alvo = (ponta[0], ponta[1] + (3.0 * t + alcance_b) * uy)
+    base = (alvo[0] - meio[0], alvo[1] - meio[1])
+    # um texto de folga em volta (rótulos encostados leem como um só); sem lugar no eixo, de lado
+    candidatos = list(_passos(t, [(ux, uy)])) + list(_passos(t, [(ux, uy), (-uy, ux), (uy, -ux)]))
+    f.bloco(bloco, [(base[0] + dx, base[1] + dy) for dx, dy in candidatos], folga=1.1 * t)
+
+
 def _com_chamada(itens: list, rotulo: str, t: float, f: _Folha) -> list:
     """O croqui com a chamada embaixo, alinhada à esquerda."""
     x0, y0, _, _ = f.caixa(itens)
@@ -2953,7 +3023,8 @@ def _desenho_fechado(f: _Folha, res: calc.Resultado, det: Detalhamento,
     else:
         _cadeias_fechado(f, det, p, sobra)
     canto_cotas = _cotas_canto(f, det)
-    _cotas_larguras(f, det, sobra, canto_cotas)
+    if f.cotar_larguras:
+        _cotas_larguras(f, det, sobra, canto_cotas)
     rotulos = _contornos(f, res) if contornos else []
     _bordas(f, p, f.caixa())
     planta = f.caixa()
@@ -3016,6 +3087,19 @@ def _desenho_fechado(f: _Folha, res: calc.Resultado, det: Detalhamento,
         grupos.setdefault((peca.posicao, None if peca.canto is not None
                            else _lado(peca.face) in (pm.ESQUERDA, pm.DIREITA)), []).append(peca)
     por_nome = {pos.nome: pos for pos in det.posicoes}
+    if f.croqui_alinhado:
+        # Estructo (Eng. Rodrigo, 22/11/2026: «agrupe as posições que se repetem em cada detalhe»): um croqui por
+        # posição, com a quantidade de todas as orientações, alinhado à faixa da orientação com mais estribos
+        por_pos: dict[str, list] = {}
+        for (nome_pos, vertical), pecas in grupos.items():
+            por_pos.setdefault(nome_pos, []).append((vertical, pecas))
+        for nome_pos, lista in por_pos.items():
+            pos = por_nome[nome_pos]
+            todas = [q for _, pecas in lista for q in pecas]
+            vertical, pecas = max(lista, key=lambda vp: len(vp[1]))
+            rotulo = _rotulo_grupo(pos, todas, det) if len(lista) > 1 else _rotulo_grupo(pos, pecas, det)
+            _croqui_alinhado(f, det, p, pos, pecas, vertical, rotulo, planta)
+        grupos = {}
     for (nome_pos, vertical), pecas in grupos.items():
         pos = por_nome[nome_pos]
         rotulo = _rotulo_grupo(pos, pecas, det)
@@ -3081,6 +3165,65 @@ def _canto_preferido(det: Detalhamento, indices, quadrante: tuple[float, float])
                + (math.copysign(1.0, fc.uy) != quadrante[1]))
 
 
+def _caixa_texto_cota(c: Cota, t: float) -> tuple[float, float, float, float]:
+    _, _, centro, ang = pontos_cota(c, t)
+    return caixa_texto(Texto("", centro[0], centro[1], c.texto, t, "centro", "meio", ang))
+
+
+def _textos_sobre_barras(f: _Folha, cotas: list[Cota]) -> bool:
+    """Estructo: algum texto das cotas (retângulo girado, altura das maiúsculas) cruza uma linha de armadura,
+    porta-estribo ou borda já posta?"""
+    t = f.t
+    linhas = [i for i in f.itens if isinstance(i, Linha) and i.camada in (ARMADURA, PORTA, BORDA)]
+    for c in cotas:
+        if not c.texto:
+            continue
+        _, _, (cx, cy), ang = pontos_cota(c, t)
+        w, h = largura_texto(c.texto, t) / 2.0 + 0.1 * t, 0.6 * t
+        ca, sa = math.cos(math.radians(ang)), math.sin(math.radians(ang))
+        for ln in linhas:
+            pts = []
+            for x, y in ((ln.x1, ln.y1), (ln.x2, ln.y2)):
+                dx, dy = x - cx, y - cy
+                pts.append((dx * ca + dy * sa, -dx * sa + dy * ca))
+            (x0, y0), (x1, y1) = pts
+            t0, t1 = 0.0, 1.0
+            ok = True
+            for pp, q in ((-(x1 - x0), x0 + w), (x1 - x0, w - x0), (-(y1 - y0), y0 + h), (y1 - y0, h - y0)):
+                if abs(pp) < 1e-12:
+                    if q < 0:
+                        ok = False
+                        break
+                    continue
+                k = q / pp
+                if pp < 0:
+                    t0 = max(t0, k)
+                else:
+                    t1 = min(t1, k)
+                if t0 > t1:
+                    ok = False
+                    break
+            if ok:
+                return True
+    return False
+
+
+def _linhas_sobre_textos(f: _Folha, cotas: list[Cota]) -> bool:
+    """Estructo: alguma linha das cotas (de cota e de chamada) passa sobre um texto já posto?"""
+    t = f.t
+    caixas = [caixa_texto(i) for i in f.itens if isinstance(i, Texto)]
+    caixas += [_caixa_texto_cota(i, t) for i in f.itens if isinstance(i, Cota) and i.texto]
+    folga = 0.15 * t
+    for c in cotas:
+        a, b, _, _ = pontos_cota(c, t)
+        for p0, p1 in ((a, b), ((c.x1, c.y1), a), ((c.x2, c.y2), b)):
+            for x0, y0, x1, y1 in _pedacos(p0, p1, 0.5 * t):
+                if any(x0 < k[2] - folga and k[0] + folga < x1 and y0 < k[3] - folga and k[1] + folga < y1
+                       for k in caixas):
+                    return True
+    return False
+
+
 def _cotas_canto(f: _Folha, det: Detalhamento) -> int | None:
     """Cadeia que situa uma faixa de canto (D28): do canto do pilar a cada estribo, ao longo do
     eixo da faixa (a diagonal), de preferência na de baixo à esquerda. Quando os textos não
@@ -3104,6 +3247,19 @@ def _cotas_canto(f: _Folha, det: Detalhamento) -> int | None:
 
         for n in ((len(textos), 1) if all(cabe(k) for k in range(len(textos))) else
                   (1,) if cabe(0) else ()):
+            if f.evitar_textos:
+                # Estructo: no eixo da faixa se os textos não cobrem barra; senão por fora dela, para um lado
+                # e para o outro, cada vez mais longe
+                for afast in [0.0] + [sg * k * 0.5 * t for k in range(2, 9) for sg in (1.0, -1.0)]:
+                    cotas = _cadeia(pontos[:n + 1], (-fc.uy, fc.ux), 0.0, textos[:n], t)
+                    cotas = [replace(c, distancia=c.distancia + math.copysign(afast, c.distancia or 1.0)
+                                     if c.distancia else afast) for c in cotas]
+                    if not _textos_sobre_barras(f, cotas) and not _linhas_sobre_textos(f, cotas) and all(
+                            f.livre(_caixa_texto_cota(c, t), folga=0.1 * t,
+                                    ignorar=frozenset({ARMADURA, PORTA, BORDA})) for c in cotas):
+                        f.por(cotas)
+                        return i
+                continue
             cotas = _cadeia(pontos[:n + 1], (-fc.uy, fc.ux), 0.0, textos[:n], t)
             caixas = []
             for c in cotas:
@@ -3223,7 +3379,7 @@ def _chamada_canto(f: _Folha, det: Detalhamento, pos: Posicao, pecas: list[Peca]
         for j in range(0, 31):
             comp = 2.0 * t + j * 0.5 * t
             xa, ya = perto[0] + comp * wx, perto[1] + comp * wy
-            rot = _rotulo_dois_andares(xa, ya, xa + sentido * larg, linha1, linha2, t)
+            rot = _rotulo_dois_andares(xa, ya, xa + sentido * larg, linha1, linha2, t, _recuo(f))
             trecho = _pedacos((perto[0] + 0.8 * t * wx, perto[1] + 0.8 * t * wy), (xa, ya), t)
             if f.livre(f.caixa(rot)) and all(f.livre(c, folga=0.1 * t) for c in trecho):
                 f.por([Linha(TEXTOS, longe[0], longe[1], xa, ya)]
@@ -3251,14 +3407,14 @@ def _chamada_canto(f: _Folha, det: Detalhamento, pos: Posicao, pecas: list[Peca]
     for ignorar in (frozenset(), frozenset({FUROS, CONTORNOS}), None):
         for dx, dy in _passos(t, [(sx, 0.0), (0.0, sy), (0.7 * sx, 0.7 * sy)]):
             xa, ya = base[0] + dx, base[1] + dy
-            rot = _rotulo_dois_andares(xa, ya, xa + sx * larg, linha1, linha2, t)
+            rot = _rotulo_dois_andares(xa, ya, xa + sx * larg, linha1, linha2, t, _recuo(f))
             if f.livre(f.caixa(rot)) and (ignorar is None or linhas_livres(xa, ya, ignorar)):
                 escolha = (xa, ya, rot)
                 break
         if escolha is not None:
             break
     xa, ya, rot = escolha or (base[0], base[1], _rotulo_dois_andares(
-        base[0], base[1], base[0] + sx * larg, linha1, linha2, t))
+        base[0], base[1], base[0] + sx * larg, linha1, linha2, t, _recuo(f)))
     itens: list = []
     for x, y in cruz:
         itens.append(Linha(TEXTOS, xa, ya, x, y))
@@ -3305,6 +3461,10 @@ def _cadeias_fechado(f: _Folha, det: Detalhamento, p: calc.Pilar, sobra: float) 
         afastamento = 1.5 * t
         if com_canto(*canto_h):
             x, afastamento = meio([a.x0 for a in als], lado[0]), 0.0
+        if f.evitar_textos:
+            x, afastamento = _cadeia_livre(
+                f, x, [a.x0 for a in als], lado,
+                lambda c: [(c, sinal * hy)] + [(c, sinal * (hy + r)) for r in det.distancias], textos, afastamento)
         pontos = [(x, sinal * hy)] + [(x, sinal * (hy + r)) for r in det.distancias]
         f.por(_cadeia(pontos, lado, afastamento, textos, t))
     opcoes = []
@@ -3328,8 +3488,40 @@ def _cadeias_fechado(f: _Folha, det: Detalhamento, p: calc.Pilar, sobra: float) 
         afastamento = max(1.5 * t, det.cobrimento + 2.0 * t if custo % 2 else 1.5 * t)
         if com_canto(sinal, sy):
             y, afastamento = meio([a.y0 for a in als], sy), 0.0
+        if f.evitar_textos:
+            y, afastamento = _cadeia_livre(
+                f, y, [a.y0 for a in als], lado,
+                lambda c: [(sinal * bx, c)] + [(sinal * (bx + r), c) for r in det.distancias], textos, afastamento)
+        if com_canto(sinal, sy) or f.evitar_textos:
             pontos = [(sinal * bx, y)] + [(sinal * (bx + r), y) for r in det.distancias]
         f.por(_cadeia(pontos, lado, afastamento, textos, t))
+
+
+def _cadeia_livre(f: _Folha, preferida: float, coords: list[float], lado, pontos_em,
+                  textos: list[str], afast_preferido: float = 0.0) -> tuple[float, float]:
+    """Estructo (Eng. Rodrigo, 22/11/2026: sem sobreposições): (posição, afastamento) da cadeia junto à faixa de
+    canto. No eixo da faixa quando os textos cabem entre os porta-estribos; senão no vão entre duas faixas; senão por
+    fora da última barra do lado `lado`, até 4 alturas de texto, com as linhas de chamada até ela. A primeira opção
+    em que nenhum texto da cadeia cai sobre uma barra; sem nenhuma, a posição do CalcPunc."""
+    t = f.t
+    cs = sorted(coords)
+    sinal = lado[0] + lado[1]
+    ponta = cs[-1] if sinal > 0 else cs[0]
+    meios = sorted(((a + b) / 2.0 for a, b in zip(cs, cs[1:])), key=lambda c: abs(c - preferida))
+    cands = ([(preferida, afast_preferido)] + [(c, 0.0) for c in meios]
+             + [(ponta, k * 0.5 * t) for k in range(3, 9)])       # até 4 textos: mais longe, a cota se perde
+    barras = [r for r, camada in zip(f.ocupadas, f.camadas_ocupadas) if camada in (ARMADURA, PORTA, BORDA)]
+    folga = 0.1 * t
+    for c, afast in cands:
+        caixas = []
+        for cota in _cadeia(pontos_em(c), lado, afast, textos, t):
+            if cota.texto:
+                _a, _b, centro, ang = pontos_cota(cota, t)
+                caixas.append(caixa_texto(Texto("", centro[0], centro[1], cota.texto, t, "centro", "meio", ang)))
+        if not any(x0 + folga < b[2] and b[0] < x1 - folga and y0 + folga < b[3] and b[1] < y1 - folga
+                   for x0, y0, x1, y1 in caixas for b in barras):
+            return c, afast
+    return preferida, afast_preferido
 
 
 def _seta(x: float, y: float, ux: float, uy: float, t: float) -> list:
@@ -3367,21 +3559,32 @@ def _chamada_porta(f: _Folha, det: Detalhamento, p: calc.Pilar, pos: Posicao,
     # outra
     lados.sort(key=lambda lado: usados.get((("h" if horizontal else "v"), int(lado)), 0))
     escolha = None
+    reserva = None
     for lado in lados:
         n_uso = usados.get((("h" if horizontal else "v"), int(lado)), 0)
         estacao, cruz = _estacao(det, p, pecas, lado, n_uso, t)
-        if cruz:
-            escolha = (lado, estacao, cruz, n_uso)
-            usados[(("h" if horizontal else "v"), int(lado))] = n_uso + 1
+        if not cruz:
+            continue
+        # segunda chamada na mesma estação: o rótulo vai para o outro lado da planta, para a
+        # linha de chamada não passar sob o rótulo da primeira
+        s0 = (not sobe) if n_uso % 2 else sobe
+        opcoes = [s0, not s0] if f.evitar_textos else [s0]
+        for s_op in opcoes:
+            if f.evitar_textos and _linha_cruza_texto(f, estacao, cruz, planta, horizontal, s_op):
+                # Estructo (Eng. Rodrigo, 22/11/2026): a linha de chamada passaria sobre um texto já posto; tenta o
+                # outro sentido e o outro lado e, sem saída, fica com o primeiro
+                reserva = reserva or (lado, estacao, cruz, n_uso, s0)
+                continue
+            escolha = (lado, estacao, cruz, n_uso, s_op)
             break
+        if escolha is not None:
+            break
+    escolha = escolha or reserva
     if escolha is None:
         _chamada_solta(f, pos, pecas, planta, linha1, linha2, larg)
         return
-    lado, estacao, cruz, n_uso = escolha
-    if n_uso % 2:
-        # segunda chamada na mesma estação: o rótulo vai para o outro lado da planta, para a
-        # linha de chamada não passar sob o rótulo da primeira
-        sobe = not sobe
+    lado, estacao, cruz, n_uso, sobe = escolha
+    usados[(("h" if horizontal else "v"), int(lado))] = n_uso + 1
     itens: list = []
     if horizontal:
         ys = sorted(y for _, y in cruz)
@@ -3389,7 +3592,7 @@ def _chamada_porta(f: _Folha, det: Detalhamento, p: calc.Pilar, pos: Posicao,
         for i in range(0, 41):
             y_a = (planta[3] + 2.0 * t if sobe else planta[1] - 2.0 * t) + sentido * i * t
             x_fim = estacao + lado * larg
-            rot = _rotulo_dois_andares(estacao, y_a, x_fim, linha1, linha2, t)
+            rot = _rotulo_dois_andares(estacao, y_a, x_fim, linha1, linha2, t, _recuo(f))
             if f.livre(f.caixa(rot)) or i == 40:
                 break
         longe = ys[0] if sobe else ys[-1]
@@ -3403,7 +3606,7 @@ def _chamada_porta(f: _Folha, det: Detalhamento, p: calc.Pilar, pos: Posicao,
         for i in range(0, 41):
             x_a = (planta[2] + 2.0 * t if sobe else planta[0] - 2.0 * t) + sentido * i * t
             x_fim = x_a + sentido * larg
-            rot = _rotulo_dois_andares(x_a, estacao, x_fim, linha1, linha2, t)
+            rot = _rotulo_dois_andares(x_a, estacao, x_fim, linha1, linha2, t, _recuo(f))
             if f.livre(f.caixa(rot)) or i == 40:
                 break
         longe = xs[0] if sobe else xs[-1]
@@ -3412,6 +3615,28 @@ def _chamada_porta(f: _Folha, det: Detalhamento, p: calc.Pilar, pos: Posicao,
             itens += _seta(x, estacao, -sentido, 0.0, t)
         itens += rot
     f.por(itens)
+
+
+def _linha_cruza_texto(f: _Folha, estacao: float, cruz, planta, horizontal: bool, sobe: bool) -> bool:
+    """Estructo: a linha de chamada na estação, da barra mais afastada até além da borda da planta (onde fica o
+    rótulo, em cima/à direita com `sobe`), passa sobre algum texto já posto (textos soltos e das cotas)?"""
+    t = f.t
+    caixas = [caixa_texto(i) for i in f.itens if isinstance(i, Texto)]
+    for i in f.itens:
+        if isinstance(i, Cota) and i.texto:
+            _a, _b, centro, ang = pontos_cota(i, t)
+            caixas.append(caixa_texto(Texto("", centro[0], centro[1], i.texto, t, "centro", "meio", ang)))
+    if horizontal:
+        ys = sorted(y for _, y in cruz)
+        y0, y1 = (ys[0], planta[3] + 2.0 * t) if sobe else (planta[1] - 2.0 * t, ys[-1])
+        x0 = x1 = estacao
+    else:
+        xs = sorted(x for x, _ in cruz)
+        x0, x1 = (xs[0], planta[2] + 2.0 * t) if sobe else (planta[0] - 2.0 * t, xs[-1])
+        y0 = y1 = estacao
+    folga = 0.2 * t
+    return any(c[0] - folga < x1 and x0 < c[2] + folga and c[1] - folga < y1 and y0 < c[3] + folga
+               for c in caixas)
 
 
 def _horizontal(peca: Peca) -> bool:
@@ -3449,11 +3674,24 @@ def _estacao(det: Detalhamento, p: calc.Pilar, pecas: list[Peca], lado: float, n
                      <= max(q.pontos[0][1], q.pontos[1][1]) + 1e-6]
 
 
+# Estructo (Eng. Rodrigo, 22/11/2026): o texto da chamada de dois andares começa mais longe da ponta da linha, onde
+# chega a linha de chamada, para «(porta-estribo)» não encostar nela
+_RECUO_ESTRUCTO = 1.0
+
+
+def _recuo(f: "_Folha") -> float:
+    return _RECUO_ESTRUCTO if f.evitar_textos else 0.3
+
+
 def _rotulo_dois_andares(x_a: float, y_a: float, x_fim: float, linha1: str, linha2: str,
-                         t: float) -> list:
+                         t: float, recuo: float = 0.3) -> list:
     """Linha horizontal de x_a a x_fim na altura y_a, com a chamada em cima e
     «(porta-estribo)» embaixo, as duas alinhadas à esquerda, como as demais chamadas."""
     x_txt = min(x_a, x_fim) + 0.3 * t
+    if recuo > 0.3:
+        # Estructo: a linha cresce e o texto se afasta da ponta x_a, onde chega a linha de chamada
+        x_fim += math.copysign((recuo - 0.3) * t, x_fim - x_a)
+        x_txt = x_a + recuo * t if x_fim > x_a else x_fim + 0.3 * t
     return [Linha(TEXTOS, x_a, y_a, x_fim, y_a),
             Texto(TEXTOS, x_txt, y_a + 0.4 * t, linha1, t, "esquerda", "base"),
             Texto(TEXTOS, x_txt, y_a - 0.4 * t, linha2, t, "esquerda", "topo")]
@@ -3470,7 +3708,7 @@ def _chamada_solta(f: _Folha, pos: Posicao, pecas: list[Peca],
     y_a = max(y for _, y in meios)
     for i in range(0, 41):
         x_a = planta[2] + 2.0 * t + i * t
-        rot = _rotulo_dois_andares(x_a, y_a, x_a + larg, linha1, linha2, t)
+        rot = _rotulo_dois_andares(x_a, y_a, x_a + larg, linha1, linha2, t, _recuo(f))
         if f.livre(f.caixa(rot)) or i == 40:
             break
     itens: list = []
@@ -3601,7 +3839,7 @@ def _chamada_porta_l(f: _Folha, det: Detalhamento, pos: Posicao, pecas: list[Pec
                 for j in range(0, 41):
                     comp = 2.0 * t + j * 0.5 * t
                     xa, ya = perto[0] + comp * wx, perto[1] + comp * wy
-                    rot = _rotulo_dois_andares(xa, ya, xa + lado_txt * larg, linha1, linha2, t)
+                    rot = _rotulo_dois_andares(xa, ya, xa + lado_txt * larg, linha1, linha2, t, _recuo(f))
                     trecho = _pedacos((perto[0] + 0.8 * t * wx, perto[1] + 0.8 * t * wy),
                                       (xa, ya), t)
                     if f.livre(f.caixa(rot)) and all(f.livre(c, folga=0.1 * t, ignorar=ignorar)
@@ -3616,7 +3854,9 @@ def _chamada_porta_l(f: _Folha, det: Detalhamento, pos: Posicao, pecas: list[Pec
 
 
 def desenho(res: calc.Resultado, det: Detalhamento | None, escala: int = 25,
-            contornos: bool = False, tabela: bool = True, quebrar_espacamento: bool = False) -> Desenho:
+            contornos: bool = False, tabela: bool = True, quebrar_espacamento: bool = False,
+            cotar_larguras: bool = True, evitar_textos: bool = False,
+            croqui_alinhado: bool = False) -> Desenho:
     """Modelo do desenho do detalhamento (cm, origem no centro do pilar, y para cima), comum ao
     SVG, ao DXF e ao memorial. Pente e studs como o DET-ARMADURA; estribos fechados como
     o DET-ARMADURA-ESTRIBO (P201). Sem detalhamento (det None): pilar, nome, cotas, bordas livres
@@ -3626,6 +3866,9 @@ def desenho(res: calc.Resultado, det: Detalhamento | None, escala: int = 25,
     t = 0.2 * escala
     f = _Folha(t)
     f.quebrar_espacamento = quebrar_espacamento     # Estructo: «C=» das chamadas dos estribos na 2ª linha
+    f.cotar_larguras = cotar_larguras               # Estructo: False, a largura fica só no croqui
+    f.evitar_textos = evitar_textos                 # Estructo: a chamada troca de lado se a linha cruzar texto
+    f.croqui_alinhado = croqui_alinhado             # Estructo: croqui do estribo alinhado com a faixa da planta
     p = res.entrada.pilar
     nome = _nome(p.nome)
     if det is None:

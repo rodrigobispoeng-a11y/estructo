@@ -31,7 +31,7 @@ def p5():
 
 @pytest.fixture(scope="module")
 def doc(p5):
-    return pd.documento(p5, 25)
+    return pd.documento(p5, 15)
 
 
 def test_relacao_de_ferros_e_a_tabela_do_calcpunc(p5, doc):
@@ -55,7 +55,7 @@ def test_titulo_sem_traco_que_a_romans_nao_tem(doc):
     textos = [o.anotacao.texto for o in doc.objetos if o.anotacao is not None and o.nivel == 6]
     assert textos == ["ARMADURA DE PUNÇÃO - P5"]
     # a escala sem negrito: fora do nível Título, na camada de textos (Eng. Rodrigo, 22/11/2026)
-    escala = [o for o in doc.objetos if o.anotacao is not None and o.anotacao.texto == "ESCALA 1:25"]
+    escala = [o for o in doc.objetos if o.anotacao is not None and o.anotacao.texto == "ESCALA 1:15"]
     assert len(escala) == 1 and sf.categoria_do_nivel(doc.nivel(escala[0].nivel).nome) == "textos"
 
 
@@ -81,7 +81,7 @@ def test_chamada_dos_estribos_quebra_depois_do_espacamento(doc):
 
 
 def test_estribos_tracejados_no_ritmo_do_calcpunc(p5, doc):
-    des = cdt.desenho(p5.resultado, p5.detalhamento, 25, tabela=False, quebrar_espacamento=True)
+    des = pd.desenho_do_app(p5.resultado, p5.detalhamento, 15)
     t = des.altura_texto
     tracejadas = [i for i in des.itens if isinstance(i, cdt.Linha) and i.tracejada]
     assert tracejadas
@@ -99,6 +99,68 @@ def test_estribos_tracejados_no_ritmo_do_calcpunc(p5, doc):
             (x0, y0), (x1, y1) = o.primitiva.pontos
             obtido += math.hypot(x1 - x0, y1 - y0) * 100.0
     assert obtido == pytest.approx(esperado + continuas, rel=1e-6)
+
+
+def test_sem_sobreposicoes_na_escala_padrao():
+    """Pedido do Eng. Rodrigo (22/11/2026): armaduras, textos e linhas de chamada sem sobreposição. Os 9 pilares da
+    laje lisa (cantos, bordas e interno), com carga moderada e com carga alta (estribos estreitos, 8 cm), na escala
+    padrão 1:15: nenhum texto sobre linha e nenhum texto encostado em outro (puncao_colisoes)."""
+    for carga in (3.0, 8.0):
+        proj, ed, tipo = caso(carga=carga)
+        res, _ = dm.processar_pavimento(proj, ed, tipo.id)
+        detalhados = [r for r in res if r.detalhamento is not None]
+        assert len(detalhados) == 9
+        for r in detalhados:
+            assert pd.colisoes(r, 15) == [], (carga, r.nome)
+
+
+def test_conferencia_de_colisoes_acha_sobreposicao():
+    """A conferência não é cega: um texto sobre uma barra e dois textos encostados aparecem."""
+    from estructo.aplicacoes import puncao_colisoes as pc
+    des = cdt.Desenho("P", [cdt.Linha(cdt.ARMADURA, 0.0, 1.0, 20.0, 1.0),
+                            cdt.Texto(cdt.TEXTOS, 0.0, 0.0, "N1", 3.0),
+                            cdt.Texto(cdt.TEXTOS, 30.0, 0.0, "N2", 3.0),
+                            cdt.Texto(cdt.TEXTOS, 30.0 + 6.0, 0.0, "N3", 3.0)], (0, 0, 40, 5), 15, 3.0, None)
+    c = pc.colisoes(des)
+    assert any("«N1» sobre Linha" in x for x in c) and any("«N2» sobre o texto «N3»" in x for x in c)
+
+
+def test_um_croqui_por_posicao_e_marca_nas_faixas(p5, doc):
+    """Pedidos do Eng. Rodrigo (22/11/2026): as posições repetidas no detalhe num croqui só; a marca do estribo sobre
+    as faixas; sem a cota da largura do estribo na planta (só no croqui)."""
+    des = pd.desenho_do_app(p5.resultado, p5.detalhamento, 15)
+    rotulos = [i.texto for i in des.itens if isinstance(i, cdt.Texto) and " C/" in i.texto]
+    nomes = [r.split()[1] for r in rotulos]
+    assert sorted(nomes) == sorted(set(nomes)) == sorted(
+        p.nome for p in p5.detalhamento.posicoes if p.forma == cdt.F_FECHADO)
+    marcas = [i for i in des.itens if getattr(i, "camada", "") == pd.CAMADA_MARCAS]
+    assert {m.texto for m in marcas} == set(nomes)
+    larguras = {cdt._br(p.segmentos[0]) for p in p5.detalhamento.posicoes if p.forma == cdt.F_FECHADO}
+    sem = cdt.desenho(p5.resultado, p5.detalhamento, 15, tabela=False)
+    cotas = [i.texto for i in des.itens if isinstance(i, cdt.Cota)]
+    cotas_app = [i.texto for i in sem.itens if isinstance(i, cdt.Cota)]
+    assert any(x in larguras for x in cotas_app) and len(cotas) < len(cotas_app)
+
+
+def test_croqui_alinhado_com_a_faixa(p5):
+    """Pedido do Eng. Rodrigo (22/11/2026): o croqui do estribo fica no eixo da faixa que detalha; nas faixas a 45°,
+    girado como elas."""
+    des = pd.desenho_do_app(p5.resultado, p5.detalhamento, 15)
+    croquis = [i for i in des.itens if isinstance(i, cdt.Polilinha) and i.camada == cdt.ARMADURA]
+    assert len(croquis) == 3
+    girados = 0
+    for c in croquis:
+        cantos = c.pontos[2:6]                                           # o retângulo, sem o gancho
+        cx, cy = sum(x for x, _ in cantos) / 4.0, sum(y for _, y in cantos) / 4.0
+        lados = [math.degrees(math.atan2(q[1] - p[1], q[0] - p[0])) % 90.0
+                 for p, q in zip(cantos, cantos[1:])]
+        if all(abs(a - 45.0) < 1.0 for a in lados):
+            girados += 1
+            b, h = p5.entrada.pilar.b, p5.entrada.pilar.h               # na diagonal a partir do canto do pilar
+            assert abs((abs(cx) - b / 2.0) - (abs(cy) - h / 2.0)) < 0.5 * des.altura_texto
+        else:
+            assert min(abs(cx), abs(cy)) < 0.5 * des.altura_texto        # no eixo de uma face (pilar centrado)
+    assert girados == 1
 
 
 def test_texto_centrado_continua_centrado(p5):

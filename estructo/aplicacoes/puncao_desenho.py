@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import io
 import math
+from contextlib import contextmanager
 from dataclasses import replace
 
 from estructo.puncao.calcpunc import detalhamento as cdt
@@ -23,6 +24,7 @@ TIPO = "puncao"
 CAMADA_TITULO = "PUNC-TITULO"
 CAMADA_NOTAS = "PUNC-NOTAS"
 CAMADA_ESCALA = "PUNC-ESCALA"
+CAMADA_MARCAS = "PUNC-MARCAS"
 # camada do CalcPunc → (número do nível, nome do nível, visível)
 NIVEL_DA_CAMADA = {
     cdt.PILAR: (1, "Pilar", True),
@@ -37,6 +39,8 @@ NIVEL_DA_CAMADA = {
     CAMADA_NOTAS: (10, "Notas do PunçãoCalc", False),
     # a escala fora do nível Título: na camada de textos, sem o negrito do título (Eng. Rodrigo, 22/11/2026)
     CAMADA_ESCALA: (12, "Escala", True),
+    # a marca do estribo sobre cada faixa (Eng. Rodrigo, 22/11/2026), com os textos de armação
+    CAMADA_MARCAS: (5, "Textos de armação", True),
 }
 N_RELACAO = 11
 NOME_RELACAO = "Posições do PunçãoCalc (só na relação)"
@@ -112,6 +116,95 @@ def _separar_titulo_e_notas(des: cdt.Desenho, res, det) -> cdt.Desenho:
     return replace(des, itens=itens)
 
 
+@contextmanager
+def _larguras_romans():
+    """A diagramação do CalcPunc (rótulos livres, cotas que cabem) mede os textos na Arial; no Estructo eles saem na
+    Romans, mais larga (uma chamada «8x2 N6 Ø8 C=75» passa de 52 para 66 cm em 1:25): sem trocar a medida, o fim do
+    texto avança sobre as faixas e as linhas de chamada. Troca só durante o desenho."""
+    from estructo.desenho.fonte_romans import largura_do_texto
+    antiga = cdt.largura_texto
+    cdt.largura_texto = lambda texto, altura: largura_do_texto(_romans(texto), altura)
+    try:
+        yield
+    finally:
+        cdt.largura_texto = antiga
+
+
+def desenho_do_app(res, det, escala: int) -> cdt.Desenho:
+    """O desenho do CalcPunc com as regras do escritório (Eng. Rodrigo, 22/11/2026): sem a tabela de aço, «C=» das
+    chamadas dos estribos na 2ª linha, sem a cota da largura do estribo em planta (fica no croqui) e diagramado com a
+    largura da Romans."""
+    with _larguras_romans():
+        des = cdt.desenho(res, det, escala, tabela=False, quebrar_espacamento=True, cotar_larguras=False,
+                          evitar_textos=True, croqui_alinhado=True)
+    if det is not None:
+        des = replace(des, itens=des.itens + marcas_nas_faixas(des, det))
+    return des
+
+
+def marcas_nas_faixas(des: cdt.Desenho, det) -> list:
+    """A marca do estribo («N3») sobre cada faixa de estribos fechados (pedido do Eng. Rodrigo, 22/11/2026), ao longo
+    do eixo da faixa e lida da esquerda para a direita ou de baixo para cima, no vão entre dois estribos vizinhos mais
+    perto do meio da faixa em que o texto cabe sem cobrir outro texto ou cota."""
+    from estructo.aplicacoes import puncao_colisoes as pc
+    from estructo.desenho.fonte_romans import largura_do_texto
+    t = des.altura_texto
+    faixas: dict[tuple, list] = {}
+    for q in det.pecas:
+        if q.forma != cdt.F_FECHADO:
+            continue
+        (xa, ya), (xb, yb) = q.pontos
+        if q.canto is not None:
+            chave = ("canto", q.canto)
+        elif abs(xb - xa) >= abs(yb - ya):              # estribo horizontal: faixa vertical, chave pelo x
+            chave = (q.face, round(min(xa, xb), 3), round(max(xa, xb), 3))
+        else:
+            chave = (q.face, round(min(ya, yb), 3), round(max(ya, yb), 3))
+        faixas.setdefault(chave, []).append(q)
+    outros = [r for r in pc.retangulos(des)]
+    linhas_cota = [s for i in des.itens if isinstance(i, cdt.Cota) for s in pc._segmentos(i, t)]
+    saida = []
+    for pecas in faixas.values():
+        if len(pecas) < 2:
+            continue
+        nome = pecas[0].posicao
+        (xa, ya), (xb, yb) = pecas[0].pontos
+        cx, cy = xb - xa, yb - ya
+        comp = math.hypot(cx, cy) or 1.0
+        ux, uy = -cy / comp, cx / comp                     # eixo da faixa, perpendicular ao estribo
+        meios = sorted((((a[0] + b[0]) / 2.0, (a[1] + b[1]) / 2.0) for a, b in (q.pontos for q in pecas)),
+                       key=lambda m: m[0] * ux + m[1] * uy)
+        ang = math.degrees(math.atan2(uy, ux))
+        while ang > 90.0 + 1e-9:
+            ang -= 180.0
+        while ang <= -90.0 + 1e-9:
+            ang += 180.0
+        w = largura_do_texto(nome, t)
+        vaos = [((m0[0] + m1[0]) / 2.0, (m0[1] + m1[1]) / 2.0, math.hypot(m1[0] - m0[0], m1[1] - m0[1]))
+                for m0, m1 in zip(meios, meios[1:])]
+        centro = (len(vaos) - 1) / 2.0
+        for x, y, vao in sorted(vaos, key=lambda v: abs(vaos.index(v) - centro)):
+            if vao < w + 0.6 * t:
+                continue
+            txt = cdt.Texto(CAMADA_MARCAS, x, y, nome, t, "centro", "meio", ang)
+            r = pc._retangulo(nome, t, x, y, "centro", "meio", ang, -1)
+            if any(pc._sobrepoe(r, o) for o in outros) or any(pc._corta(r, s) for s in linhas_cota):
+                continue
+            saida.append(txt)
+            outros.append(r)
+            break
+    return saida
+
+
+def colisoes(pp, escala: int = 15) -> list[str]:
+    """As sobreposições do detalhe como ele sai no documento (sem as notas, que ficam num nível desligado)."""
+    from estructo.aplicacoes import puncao_colisoes as pc
+    res, det = pp.resultado, pp.detalhamento
+    des = _separar_titulo_e_notas(desenho_do_app(res, det, escala), res, det)
+    des = replace(des, itens=[i for i in des.itens if getattr(i, "camada", "") != CAMADA_NOTAS])
+    return pc.colisoes(des)
+
+
 def posicoes(det) -> list[tuple[int, float, int, int]]:
     """(marca, bitola mm, quantidade, comprimento cm) das posições do CalcPunc, como a tabela de aço dele
     (`detalhamento.tabela_aco`): nos studs, os conectores e a altura de um conector."""
@@ -135,7 +228,7 @@ def documento(pp, escala: int = 25, nome: str | None = None):
     from estructo.desenho import importar_dxf_detalhe as imp
     from estructo.desenho.ferro_desenho import Ferro
     res, det = pp.resultado, pp.detalhamento
-    des = _separar_titulo_e_notas(cdt.desenho(res, det, escala, tabela=False, quebrar_espacamento=True), res, det)
+    des = _separar_titulo_e_notas(desenho_do_app(res, det, escala), res, det)
     fonte = ezdxf.read(io.StringIO(cdx.dxf_bytes([des]).decode("utf-8")))
     nome = nome or pp.nome
     por_camada: dict[str, list] = {}
@@ -180,6 +273,9 @@ def documentos(projeto, edificio) -> tuple[list, list[str]]:
     docs, avisos = [], []
     crit = getattr(projeto, "criterios", ()) or ()
     obrigatorios = {p.id for p in edificio.pilares if p.puncao_obrigatoria}
+    # uma escala para todos os detalhes do edifício: a prancha não mistura escalas (Eng. Rodrigo, 22/11/2026)
+    escala = int(str(cr.valor_efetivo("puncao_escala", crit, edificio.norma,
+                                      edificio=edificio.id).valor).split(":")[1])
     for pav in sorted(edificio.pavimentos, key=lambda p: p.cota):
         if not pav.lajes:
             continue
@@ -189,8 +285,6 @@ def documentos(projeto, edificio) -> tuple[list, list[str]]:
             avisos.append(f"{pav.nome}: punção não verificada, grelha não resolvida ({str(erro)[:160]})")
             continue
         avisos += av
-        escala = int(str(cr.valor_efetivo("puncao_escala", crit, edificio.norma, edificio=edificio.id,
-                                          pavimento=pav.id).valor).split(":")[1])
         for pp in res:
             avisos += [f"{pav.nome} {pp.nome}: {a}" for a in pp.avisos]
             if not pp.ok:

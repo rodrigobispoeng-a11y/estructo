@@ -32,6 +32,9 @@ class LajeProcessada:
     trelicada: tl.DimensionamentoTrelicada | None = None  # fatia 5: vigotas da treliçada
     cubetas: list = field(default_factory=list)           # fatia 5: enchimentos da laje (planta de montagem)
     nervuras_aberturas: list = field(default_factory=list)   # S.5: nervuras transversais dos shafts (planta)
+    nervuras_armadas: list = field(default_factory=list)     # S.5: `aberturas.ArmaduraNervura` de cada nervura
+    reforcos_aberturas: list = field(default_factory=list)   # S.5: `aberturas.ReforcoAbertura` (capa, 4 faces)
+    vazios_laje: list = field(default_factory=list)          # S.5: contornos dos shafts e furos dentro da laje
 
     @property
     def ok(self) -> bool:
@@ -94,6 +97,7 @@ def processar_pavimento(projeto, edificio, pavimento_id: str, ocorrencia: int = 
     dobra_viga = round(float(_crit(projeto, edificio, "lajes_negativo_dobra_viga", pav.id)) * 100)
     trelicas = tuple(str(t) for t in _crit(projeto, edificio, "lajes_trelicas", pav.id))
     adicionais = tuple(float(b) for b in _crit(projeto, edificio, "lajes_trelicada_bitolas_adicional", pav.id))
+    tela = str(_crit(projeto, edificio, "lajes_trelicada_tela", pav.id))
 
     def cob_viga(v):
         return float(v.cobrimento) if getattr(v, "cobrimento", None) is not None else \
@@ -106,7 +110,7 @@ def processar_pavimento(projeto, edificio, pavimento_id: str, ocorrencia: int = 
         res.lajes[laje.id] = lp
         if laje.tipo == "Treliçada":
             _trelicada(lp, laje, edificio, pav, ocorrencia, proc, par, malha, cob_viga, lam, trelicas, adicionais,
-                       dobra, submultiplo, minimo, dobra_viga, (pm1, pm2, demais))
+                       dobra, submultiplo, minimo, dobra_viga, (pm1, pm2, demais), tela)
             continue
         if laje.tipo != "Maciça" or laje.nervura is not None:
             lp.erro = f"laje {laje.tipo.lower()} fica para a L.10"
@@ -128,7 +132,7 @@ def processar_pavimento(projeto, edificio, pavimento_id: str, ocorrencia: int = 
 
 
 def _trelicada(lp, laje, edificio, pav, ocorrencia, proc, par, malha, cob_viga, lam, trelicas, adicionais, dobra,
-               submultiplo, minimo, dobra_viga, agrupamento) -> None:
+               submultiplo, minimo, dobra_viga, agrupamento, tela: str = "Q61") -> None:
     """Fatia 5 (22/11/2026): vigotas (`lajes.trelicada`) e os negativos da capa pelo motor da maciça."""
     from estructo.modelo import enchimentos as en
     from estructo.modelo import pavimento_tipo as pt
@@ -151,16 +155,38 @@ def _trelicada(lp, laje, edificio, pav, ocorrencia, proc, par, malha, cob_viga, 
                                                              [*[f for f in lida.furos if len(f) >= 3], *aberturas],
                                                              nervuras)
             lp.nervuras_aberturas = nervuras
+            vazios = [list(v) for v in (*[f for f in lida.furos if len(f) >= 3], *aberturas)
+                      if _no_painel(v, lp.painel)]
+            lp.vazios_laje = vazios
         lp.trelicada = tl.dimensionar(lp.painel, lp.momentos, lida.nervura, par, proc, trelicas, adicionais, continuas,
                                       posicoes, trechos)
         lp.trelicada.avisos += avisos_trechos
         lp.dimensionamento = dm.DimensionamentoLaje(lp.painel, lp.momentos, par, list(lp.trelicada.negativos))
         lp.armacao = am.armar(lp.dimensionamento, dobra_extremo=dobra, negativo_submultiplo=submultiplo,
                               negativo_minimo_cm=minimo, negativo_dobra_viga_cm=dobra_viga)
+        if posicoes:
+            # S.5 (pedido de 22/11/2026): armadura das nervuras transversais e reforço das aberturas na capa (D-447)
+            from estructo.aplicacoes.trelicada_desenho import TELAS
+            from estructo.lajes import aberturas as ab
+            lp.nervuras_armadas = ab.armar_nervuras(lp, proc, par, en.base_da_vigota(lida.nervura.forma))
+            phi_t, s_t, _kg = TELAS.get(tela, TELAS["Q61"])
+            for v in vazios:
+                lp.reforcos_aberturas += ab.reforcar_abertura(v, lp.painel, ab.area_tela(phi_t, s_t), par.fck,
+                                                              par.cobrimento, par.fyk)
+            lp.reforcos_aberturas = ab.juntar_reforcos_nas_nervuras(lp.nervuras_armadas, lp.reforcos_aberturas)
+            for a in lp.nervuras_armadas:
+                lp.trelicada.avisos += a.avisos
     except (pn.ErroPainel, ValueError) as erro:
         lp.erro = str(erro)
         return
     lp.avisos += lp.trelicada.avisos + lp.armacao.avisos
+
+
+def _no_painel(contorno, painel) -> bool:
+    """A abertura (contorno, m) fica dentro do retângulo do painel (centro dentro)?"""
+    cx = (min(q[0] for q in contorno) + max(q[0] for q in contorno)) / 2
+    cy = (min(q[1] for q in contorno) + max(q[1] for q in contorno)) / 2
+    return painel.x0 < cx < painel.x1 and painel.y0 < cy < painel.y1
 
 
 def _continuidades(res, par, submultiplo: bool, minimo: int, fracao: float) -> None:

@@ -583,6 +583,14 @@ def _textos_laje(f: Ferro, mm: float) -> list:
     return saida
 
 
+def formato_dos_ferros(doc) -> str:
+    """O formato de desenho dos ferros do documento: `aplicacao["formato_ferros"]` quando o documento tem um formato
+    próprio que não é o dos ferros (a planta de montagem da treliçada desenha as barras das nervuras como a planta de
+    lajes, S.5), senão `aplicacao["formato"]`."""
+    ap = doc.aplicacao or {}
+    return ap.get("formato_ferros", ap.get("formato", ""))
+
+
 def representacao(f: Ferro, escala: float, formato: str = "") -> Representacao:
     """O que se desenha do ferro na escala 1:`escala`: eixo com as dobras, a faixa (linha, marcadores e o texto
     "n N ø C/s" ao longo dela) e a chamada no meio do trecho reto mais longo, acima dele. Textos em mm de papel."""

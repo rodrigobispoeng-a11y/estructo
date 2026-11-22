@@ -488,3 +488,67 @@ def test_blocos_de_eps_por_baixo_dos_demais_elementos():
         ordem = [0 if e.dxftype() in ("HATCH", "SOLID") else 1 if e.dxf.layer == c.camada_enchimentos else 2
                  for e in dxf.modelspace()]
         assert 1 in ordem and ordem == sorted(ordem)
+
+
+def test_armadura_da_nervura_do_shaft_calculo_manual():
+    """S.5 (pedido de 22/11/2026): nervura transversal 10 × 16, fck 30, c = 2,5 cm, comprimento 1,98 m, apoio de 9,5 cm
+    em cada vigota (base 12 − c). Oráculo manual (NBR 6118 17.2.2, retângulo com λ = 0,8 e αc = 0,85):
+    d' = 2,5 + 0,5 + 0,5 = 3,5 cm, d = 12,5 cm; fcd = 30/1,4 = 21,43 MPa; Md = 2,284 kN·m:
+    K = Md/(0,85·fcd·b·d²) = 2,284/(0,85·21 428,6·0,10·0,125²) = 0,08025; x = 1,25·d·(1 − √(1 − 2K)) = 0,013088 m;
+    As = Md/(fyd·(d − 0,4x)) = 2,284/(434 783·0,119765) = 0,4386 cm² → 2 φ8 (1,005 cm²).
+    Cortante (17.4.2.2 e 18.3.3.2): VSd = 5,53 kN ≤ 0,67·VRd2 → s,máx = 0,6·d = 7,5 cm; Asw,mín = 0,2·fctm/fywk·bw =
+    0,2·2,896/500·10 = 0,01158 cm²/cm → s = 2·0,196/0,01158 = 33,9 cm > 7,5: s = 7 cm; 27 estribos em 198 − 2·5 cm;
+    estribo 5 × 11 (interno), C = 2·(5 + 11) + 2·(5 + 2,5·0,5) = 44,5 → 45 cm. Barras: 198 + 2·9,5 = 217 → 220 cm."""
+    from estructo.lajes import aberturas as ab
+    a = ab.armar_nervura(0.10, 0.16, 1.98, 2.284, 0.0, 5.53, 30.0, 0.025, apoio=0.095)
+    K = 2.284 / (0.85 * 30e3 / 1.4 * 0.10 * 0.125 ** 2)
+    x = 1.25 * 0.125 * (1 - math.sqrt(1 - 2 * K))
+    as_manual = 2.284 / (500e3 / 1.15 * (0.125 - 0.4 * x)) * 1e4
+    assert as_manual == pytest.approx(0.4386, abs=5e-4)
+    assert a.as_inf == pytest.approx(as_manual, rel=0.01)
+    assert (a.n_inf, a.phi_inf, a.n_sup, a.phi_sup) == (2, 8.0, 2, 6.3)
+    assert (a.s_estribo_cm, a.n_estribos, a.c_estribo_cm, a.c_barra_cm) == (7, 27, 45, 220)
+    assert not a.avisos
+
+
+def test_reforco_da_abertura_calculo_manual():
+    """Shaft 0,80 × 0,80 com tela Q61 (φ3,4 c/15): as = (π·0,34²/4)/0,15 = 0,6053 cm²/m; por face
+    0,6053·0,80/2 = 0,2421 cm² → 2 φ6,3 (mínimo). ℓb (9.4.2.4, boa aderência, fck 30): fctd = 0,7·0,3·30^(2/3)/1,4 =
+    1,448 MPa, fbd = 2,25·1,448 = 3,258 MPa, ℓb = 6,3/4·434,8/3,258 = 210 mm (> 25φ): C = 80 + 2·21,0 = 122 → 125 cm."""
+    from estructo.lajes import aberturas as ab
+
+    class P:
+        x0, x1, y0, y1 = 0.0, 4.0, 0.0, 3.0
+    as_t = ab.area_tela(3.4, 15)
+    assert as_t == pytest.approx(math.pi * 0.34 ** 2 / 4 / 0.15, rel=1e-9)
+    rs = ab.reforcar_abertura([(1.6, 1.1), (2.4, 1.1), (2.4, 1.9), (1.6, 1.9)], P, as_t, 30.0, 0.025)
+    assert [r.face for r in rs] == ["y0", "y1", "x0", "x1"]
+    for r in rs:
+        assert r.as_nec == pytest.approx(0.6053 * 0.8 / 2, abs=1e-3)
+        assert (r.n, r.phi, r.c_cm) == (2, 6.3, 125)
+    assert [c for p in rs[0].eixo for c in p] == pytest.approx([1.375, 1.06, 2.625, 1.06])
+
+
+def test_shaft_nervuras_armadas_e_reforcos_no_desenho():
+    """No shaft da L1: as duas nervuras (x 1,5–1,6 e 2,4–2,5) armadas pela grelha; o reforço das faces x0/x1 vai para
+    as barras de cima das nervuras encostadas (as_sup = mínima + 0,2421), e ficam só as barras das faces y0/y1. Na
+    positiva, as barras de baixo e os estribos (com faixa); na negativa, as de cima e os reforços."""
+    from estructo.aplicacoes import laje_desenho as ld, trelicada_desenho as td
+    from estructo.lajes import processamento as lpr
+    proj, ed, tipo = _com_shaft()
+    res = lpr.processar_pavimento(proj, ed, tipo.id)
+    l1 = next(x for x in res.lajes.values() if x.nome == "L1")
+    assert len(l1.nervuras_armadas) == 2
+    assert [r.face for r in l1.reforcos_aberturas] == ["y0", "y1"]
+    for a in l1.nervuras_armadas:
+        assert a.md_pos > 0 and a.vd > 0 and a.c_barra_cm == 220
+        assert a.as_sup >= 0.2421
+    lajes = [x for x in res.lajes.values() if x.armacao is not None]
+    pos = td.documento_montagem(ed, tipo, [x for x in lajes if x.trelicada is not None])
+    ferros = [o.ferro for o in pos.objetos if o.ferro is not None]
+    assert sorted({(f.bitola, f.comprimento_cm, f.faixa is not None) for f in ferros}) == [(5.0, 45, True),
+                                                                                          (8.0, 220, False)]
+    assert pos.aplicacao["formato_ferros"] == ld.FORMATO_LAJE
+    neg = ld.documento(ed, tipo, lajes, dm.SUPERIOR)
+    novos = [o.ferro for o in neg.objetos if o.ferro is not None and o.ferro.chamada is not None]
+    assert sorted((f.bitola, f.comprimento_cm, f.quantidade) for f in novos) == [(6.3, 125, 2)] * 2 + [(6.3, 220, 2)] * 2

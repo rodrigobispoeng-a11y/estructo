@@ -165,10 +165,18 @@ def _caixa(a, mm):
     return min(xs), min(ys), max(xs), max(ys)
 
 
-def _afastar_tipos_dos_rotulos(objetos, mm, folga_mm: float = 1.0, passo_mm: float = 1.0) -> None:
+def _afastar_tipos_dos_rotulos(objetos, mm, folga_mm: float = 1.0, passo_mm: float = 1.0, base: float = 0.12) -> None:
     """O tipo da vigota que cai sobre o título de um pilar anda ao longo da vigota (passos de 1 mm) até ficar livre."""
     rot = [_caixa(o.anotacao, mm) for o in objetos
            if o.anotacao is not None and o.anotacao.tipo == "Texto" and o.nivel in (ld.N_ROTULO, ld.N_NOME)]
+    # S.5: nem sobre os textos dos ferros das nervuras dos shafts
+    from estructo.desenho import ferro_desenho as fd
+    for o in objetos:
+        if o.ferro is not None:
+            for t in fd.representacao(o.ferro, mm * 1000.0, formato=fd.FORMATO_LAJE).textos:
+                pts = ld._caixa_texto(t, mm, True)
+                rot.append((min(q[0] for q in pts), min(q[1] for q in pts), max(q[0] for q in pts),
+                            max(q[1] for q in pts)))
     f = folga_mm * mm
 
     def cruza(c):
@@ -179,6 +187,14 @@ def _afastar_tipos_dos_rotulos(objetos, mm, folga_mm: float = 1.0, passo_mm: flo
             continue
         vertical = abs(math.sin(a.angulo)) > 0.5
         x, y = a.pontos[0]
+        if cruza(_caixa(a, mm)):
+            # S.5: antes de andar, o outro lado da vigota (a chamada de um ferro ocupa o vão daquele lado)
+            pulo = base + (2 * AFASTA_TIPO_MM + TIPO_VIGOTA_MM) * mm
+            a.pontos = [(x + pulo, y)] if vertical else [(x, y - pulo)]
+            if cruza(_caixa(a, mm)):
+                a.pontos = [(x, y)]
+            else:
+                continue
         for _ in range(60):
             if not cruza(_caixa(a, mm)):
                 break
@@ -282,8 +298,13 @@ def documento_montagem(edificio, pavimento, processadas: list, escala: int = ld.
             objetos.append(ld._texto(ld.N_NOME, lp.nome, (x_h - ENTRE_NOME_H_MM * mm, y0), NOME_LAJE_MM,
                                      math.pi / 2))
             objetos.append(ld._texto(ld.N_NOME, texto, (x_h, y0), H_LAJE_MM, math.pi / 2))
-    _afastar_tipos_dos_rotulos(objetos, mm)
-    ld._deslocar_titulos_das_vigas(objetos, rotulos_viga, [], escala, mm, (N_TIPO_VIGOTA,))
+    proxima = 0                               # S.5: barras de baixo e estribos das nervuras dos shafts
+    for lp in processadas:
+        novos, proxima = ld.ferros_das_nervuras(lp, ld.dm.INFERIOR, proxima, escala)
+        objetos += novos
+    _afastar_tipos_dos_rotulos(objetos, mm, base=_base_vigota(pavimento, processadas[0]) if processadas else 0.12)
+    ld._deslocar_titulos_das_vigas(objetos, rotulos_viga, [o.ferro for o in objetos if o.ferro is not None], escala,
+                                   mm, (N_TIPO_VIGOTA,))
     objetos.sort(key=lambda o: o.nivel != N_ENCHIMENTO)     # blocos de EPS por baixo de tudo (22/11/2026)
     nome = nome or nome_positiva(pavimento)
     if xs:
@@ -298,7 +319,7 @@ def documento_montagem(edificio, pavimento, processadas: list, escala: int = ld.
         objetos.append(ld._texto(ld.N_TITULO, nome, (min(xs), base_escala + 2.2 * ld.ESCALA_MM * mm), ld.TITULO_MM))
     doc = dd.DocumentoDesenho(tipo=TIPO_MONTAGEM, nome=nome, escala=escala,
                               niveis=[dd.NivelDesenho(n, t) for n, t in NIVEIS_MONTAGEM], objetos=objetos)
-    doc.aplicacao = {"tipo": ld.TIPO, "formato": "montagem", "escala": escala,
+    doc.aplicacao = {"tipo": ld.TIPO, "formato": "montagem", "formato_ferros": ld.FORMATO_LAJE, "escala": escala,
                      "lajes": [lp.laje_id for lp in processadas], "objetos": [o.id for o in doc.objetos]}
     return doc
 

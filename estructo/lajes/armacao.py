@@ -120,7 +120,10 @@ def armar(dim: dm.DimensionamentoLaje, dobra_extremo: bool = True, negativo_subm
                     arm.avisos.append(f"{cam.papel}: a barra passa menos de 4 cm do eixo da viga {ap.viga} "
                                       "(20.1)")
             # principal a 1/3 do vão livre da outra direção, secundário a 2/3: as chamadas não se cruzam
-            frac = 1 / 3 if cam.papel != dm.SECUNDARIA else 2 / 3
+            # (duas direções: a da direção secundária, o vão maior, a 2/3, como a secundária da fatia 1)
+            frac = 2 / 3 if d == painel.direcao_secundaria else 1 / 3
+            if not painel.uma_direcao:                 # duas direções: a 1/5 e a 4/5, as chamadas cabem entre os
+                frac = 0.8 if d == painel.direcao_secundaria else 0.2        # cruzamentos (22/11/2026)
             f0, f1 = painel.faces(outra)
             faixa = _faixa_reta(painel, d, cam.espacamento, f0 + frac * (f1 - f0), a, b)
             pernas = (dobra if dobra_extremo else 0, dobra if dobra_extremo else 0)

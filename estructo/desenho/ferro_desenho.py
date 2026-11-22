@@ -62,6 +62,9 @@ class Ferro:
     # planta de lajes (21/11/2026): recuo extra (mm de papel) da largura da faixa «(680)» escrita junto da ponta
     # direita, para ela sair de cima da faixa de outra barra que cruza ali
     recuo_texto_faixa_mm: float = 0.0
+    # planta de lajes (22/11/2026): ponto do trecho reto em que a chamada se centra (None = no meio do trecho), para
+    # ela sair do cruzamento com a barra da outra direção
+    meio_chamada: list | None = None
     # dobras desenhadas (modelo de pilares do escritório, 15/11/2026): [[índice do vértice, raio m]]; com a lista, só
     # esses vértices ganham arco (no raio dado) e os outros cantos ficam vivos, como no croqui do estribo do modelo
     # (arco só nas dobras do gancho). None = todos os vértices no raio do pino (`barra.raio_eixo`)
@@ -530,6 +533,8 @@ def _textos_laje(f: Ferro, mm: float) -> list:
     u = (math.cos(ang), math.sin(ang))
     nrm = (-u[1], u[0])
     meio = ((a[0] + b[0]) / 2, (a[1] + b[1]) / 2)
+    if f.meio_chamada is not None:
+        meio = tuple(f.meio_chamada)
     cx = sum(p[0] for p in pts) / len(pts)
     cy = sum(p[1] for p in pts) / len(pts)
     fora = 1.0 if (meio[0] - cx) * nrm[0] + (meio[1] - cy) * nrm[1] >= -1e-9 else -1.0

@@ -128,7 +128,9 @@ def _ferro(faixa, pos, painel, h_dobra, marca) -> Ferro:
         dentro_b = math.dist((xb, yb), (cx, cy)) < math.dist((xa, ya), (cx, cy))
         frac = 0.85 if dentro_b else 0.15
     else:
-        frac = 0.75 if pos.papel == dm.SECUNDARIA else 0.25
+        frac = 0.75 if pos.direcao == painel.direcao_secundaria else 0.25      # também em duas direções
+        if not painel.uma_direcao:
+            frac = 0.8 if pos.direcao == painel.direcao_secundaria else 0.2
     u = (xa + frac * (xb - xa), ya + frac * (yb - ya))
     if d == "x":
         ini, fim = (u[0], f0), (u[0], f1)
@@ -168,6 +170,48 @@ def _afastar_textos_das_faixas(ferros, mm) -> None:
                 f.recuo_texto_faixa_mm += dc + FOLGA_TEXTO_FAIXA_MM - r0
 
 
+def _reta(f):
+    """O trecho reto (o mais longo) da barra representativa."""
+    pts = [tuple(p) for p in f.pontos]
+    return max(zip(pts, pts[1:]), key=lambda s: math.dist(*s))
+
+
+def _afastar_chamadas_das_barras(ferros, mm) -> None:
+    """A chamada fica centrada no trecho reto; se a barra da outra direção ou uma linha de faixa cruza no meio dela,
+    a chamada vai para o meio do maior pedaço livre do trecho (22/11/2026: duas direções, as barras se cruzam perto do centro)."""
+    from estructo.desenho import ferro_desenho as fd
+    from estructo.desenho.fonte_romans import largura_do_texto
+    alt = fd._altura("texto.corrente")
+    for f in ferros:
+        (a, b) = _reta(f)
+        horizontal = abs(a[1] - b[1]) < 1e-9
+        k = 0 if horizontal else 1
+        lo, hi = sorted((a[k], b[k]))
+        cruz = []
+        # obstáculos: o trecho reto das outras barras e as linhas de faixa (a da própria barra também)
+        segs = [_reta(g) for g in ferros if g is not f] + [(tuple(g.faixa[0]), tuple(g.faixa[1])) for g in ferros
+                                                            if g.faixa]
+        for (c, d) in segs:
+            if (abs(c[1] - d[1]) < 1e-9) == horizontal:
+                continue
+            c_lo, c_hi = sorted((c[1 - k], d[1 - k]))
+            if c_lo - 1e-9 <= a[1 - k] <= c_hi + 1e-9 and lo < c[k] < hi:
+                cruz.append(c[k])
+        if not cruz:
+            continue
+        cham = fd.texto_chamada(f, formato=fd.FORMATO_LAJE)
+        meia = largura_do_texto(cham, alt) / 2 * mm + 3.0 * mm
+        meio = (lo + hi) / 2
+        if all(abs(x - meio) > meia for x in cruz):
+            continue
+        cortes = [lo] + sorted(cruz) + [hi]
+        i, j = max(zip(cortes, cortes[1:]), key=lambda s: s[1] - s[0])
+        if j - i < 2 * meia:                   # nenhum pedaço livre cabe a chamada: fica no meio
+            continue
+        novo = (i + j) / 2
+        f.meio_chamada = [novo, a[1]] if horizontal else [a[0], novo]
+
+
 def documento(edificio, pavimento, processadas: list, face: str, escala: int = E,
               titulos_forma: bool = True) -> dd.DocumentoDesenho:
     """Documento «armadura_laje» da planta `face` (inferior = positiva, superior = negativa) do `pavimento`, com as
@@ -192,6 +236,7 @@ def documento(edificio, pavimento, processadas: list, face: str, escala: int = E
             for faixa in pos.faixas:
                 objetos.append(dd.ObjetoDesenho(nivel=N_FERRO, ferro=_ferro(faixa, pos, p, h_dobra, proxima)))
     _afastar_textos_das_faixas([o.ferro for o in objetos if o.ferro is not None], mm)
+    _afastar_chamadas_das_barras([o.ferro for o in objetos if o.ferro is not None], mm)
     nome = f"{pavimento.nome} - {ROTULOS[face]}"
     if xs:
         x0, y1 = min(xs), max(ys)

@@ -1062,9 +1062,12 @@ class VistaPlanta(VistaDesenho2D):
         instancias = self.edificio.instancias_de(pav.id)
         cota = instancias[0].cota if instancias else pav.cota
         cores = self.cores
-        grossa = QPen(QColor(cores["Pilar"][0]), 1.8)
+        # 22/11/2026 (Eng. Rodrigo): o corte rebatido com contorno cinza (ACI 8), não na cor do pilar
+        from estructo.desenho.esquema_plotagem import cor_aci
+        cinza = cor_aci(8, self.fundo_e_escuro())
+        grossa = QPen(QColor(cinza), 1.8)
         grossa.setCosmetic(True)
-        fina = QPen(QColor(cores["Pilar"][0]), 1.0)
+        fina = QPen(QColor(cinza), 1.0)
         fina.setCosmetic(True)
         linha = QPen(QColor(cores["marcador"]), 1.4, Qt.PenStyle.DashDotLine)
         linha.setCosmetic(True)

@@ -530,6 +530,133 @@ class DesenhoSecao(QWidget):
         p.drawText(QRectF(4, self.height() - 26, self.width() - 8, 22), Qt.AlignmentFlag.AlignLeft, rot)
 
 
+class PlantaCampo(QWidget):
+    """Planta do bloco com o mapa colorido em faixas, as isolinhas nas divisas das faixas, as estacas com o valor
+    (como «E1 · 1,65») e os pilares; eixos em cm e legenda à direita."""
+
+    def __init__(self, parent: QWidget | None = None) -> None:
+        super().__init__(parent)
+        self.mapa: cp.MapaPlanta | None = None
+        self.bloco: Bloco | None = None
+        self.setMinimumSize(320, 240)
+
+    def mostrar(self, mapa: cp.MapaPlanta | None, bloco: Bloco | None) -> None:
+        self.mapa, self.bloco = mapa, bloco
+        self.update()
+
+    def _escala(self):
+        mp = self.mapa
+        if mp.grandeza == "w":
+            return "deslocamento"
+        return _escala(mp.grandeza)
+
+    def _cor_val(self, v, lo, hi):
+        t = (v - lo) / (hi - lo) if hi > lo else 0.5
+        k = min(FAIXAS - 1, max(0, int(t * FAIXAS)))
+        esc = self._escala()
+        if esc == "deslocamento":                    # azul (menor) → verde → amarelo → vermelho (maior)
+            pal = ((0.13, 0.33, 0.75), (0.20, 0.65, 0.85), (0.35, 0.78, 0.62), (0.93, 0.85, 0.30),
+                   (0.92, 0.50, 0.18), (0.80, 0.15, 0.15))
+            x = (k + 0.5) / FAIXAS * (len(pal) - 1)
+            i = min(int(x), len(pal) - 2)
+            f = x - i
+            return tuple(pal[i][c] + (pal[i + 1][c] - pal[i][c]) * f for c in range(3))
+        return _cor((k + 0.5) / FAIXAS, esc)
+
+    def paintEvent(self, _ev) -> None:  # noqa: N802
+        p = QPainter(self)
+        p.setRenderHint(QPainter.RenderHint.Antialiasing)
+        p.fillRect(self.rect(), QColor(250, 250, 248))
+        mp, b = self.mapa, self.bloco
+        if mp is None or b is None:
+            p.drawText(self.rect(), Qt.AlignmentFlag.AlignCenter, "Calcule para ver a planta")
+            return
+        V = mp.valores
+        ok = ~np.isnan(V)
+        lo, hi = float(np.nanmin(V)), float(np.nanmax(V))
+        if hi - lo < 1e-12:
+            hi = lo + 1e-12
+        x0, x1, y0, y1 = mp.xs[0], mp.xs[-1], mp.ys[0], mp.ys[-1]
+        me, md, mt, mb = 70, 120, 34, 40
+        esc = min((self.width() - me - md) / (x1 - x0), (self.height() - mt - mb) / (y1 - y0))
+        ox, oy = me, mt + esc * (y1 - y0)
+        X = lambda x: ox + (x - x0) * esc
+        Y = lambda y: oy - (y - y0) * esc
+        # faixas: cada célula da grade com a cor da faixa do valor
+        ny, nx = V.shape
+        rgb = np.zeros((ny, nx, 4), np.uint8)
+        t = np.clip((np.nan_to_num(V, nan=lo) - lo) / (hi - lo), 0, 0.99999)
+        k = (t * FAIXAS).astype(int)
+        tabela = np.array([[int(255 * c) for c in self._cor_val(lo + (i + 0.5) / FAIXAS * (hi - lo), lo, hi)]
+                           for i in range(FAIXAS)], np.uint8)
+        rgb[..., :3] = tabela[k]
+        rgb[..., 3] = np.where(ok, 255, 0)
+        rgb = np.ascontiguousarray(rgb[::-1])
+        img = QImage(rgb.data, nx, ny, 4 * nx, QImage.Format.Format_RGBA8888)
+        p.drawImage(QRectF(X(x0), Y(y1), (x1 - x0) * esc, (y1 - y0) * esc), img)
+        # isolinhas nas divisas das faixas
+        niveis = [lo + (hi - lo) * i / FAIXAS for i in range(1, FAIXAS)]
+        p.setPen(QPen(QColor(40, 40, 40, 170), 0.8))
+        for _c, segs in cp.isolinhas(mp, niveis).items():
+            for a, c2 in segs:
+                p.drawLine(QPointF(X(a[0]), Y(a[1])), QPointF(X(c2[0]), Y(c2[1])))
+        # contorno, pilares e estacas
+        p.setPen(QPen(QColor(20, 20, 20), 1.6))
+        cont = list(b.contorno)
+        for i in range(len(cont)):
+            a, c2 = cont[i], cont[(i + 1) % len(cont)]
+            p.drawLine(QPointF(X(a[0]), Y(a[1])), QPointF(X(c2[0]), Y(c2[1])))
+        p.setPen(QPen(QColor(90, 90, 90), 1.4, Qt.PenStyle.DashLine))
+        for pl in b.pilares:
+            c = pl.contorno()
+            for i in range(len(c)):
+                a, c2 = c[i], c[(i + 1) % len(c)]
+                p.drawLine(QPointF(X(a[0]), Y(a[1])), QPointF(X(c2[0]), Y(c2[1])))
+        f = p.font()
+        f.setPointSizeF(8)
+        p.setFont(f)
+        un = "" if mp.grandeza == "w" else ""
+        for e in b.estacas:
+            r = e.diametro / 2 * esc
+            p.setPen(QPen(QColor(30, 30, 30), 1.2))
+            p.setBrush(Qt.BrushStyle.NoBrush)
+            p.drawEllipse(QPointF(X(e.x), Y(e.y)), r, r)
+            i = int(np.clip(np.searchsorted(mp.xs, e.x), 0, nx - 1))
+            j = int(np.clip(np.searchsorted(mp.ys, e.y), 0, ny - 1))
+            v = V[j, i]
+            texto = f"{e.id} · {_fmt(v, 2)}{un}" if not np.isnan(v) else e.id
+            w = p.fontMetrics().horizontalAdvance(texto) + 8
+            caixa = QRectF(X(e.x) - w / 2, Y(e.y) - r - 15, w, 13)
+            p.fillRect(caixa, QColor(255, 255, 255, 235))
+            p.drawText(caixa, Qt.AlignmentFlag.AlignCenter, texto)
+        # eixos (cm)
+        p.setPen(QColor(60, 60, 60))
+        p.drawText(QRectF(X(x0) - 30, Y(y0) + 4, 60, 14), Qt.AlignmentFlag.AlignCenter, _fmt(x0 * 100, 2))
+        p.drawText(QRectF(X(x1) - 30, Y(y0) + 4, 60, 14), Qt.AlignmentFlag.AlignCenter, _fmt(x1 * 100, 2))
+        p.drawText(QRectF(X(x0) - 66, Y(y1) - 7, 60, 14), Qt.AlignmentFlag.AlignRight, _fmt(y1 * 100, 2))
+        p.drawText(QRectF(X(x0) - 66, Y(y0) - 7, 60, 14), Qt.AlignmentFlag.AlignRight, _fmt(y0 * 100, 2))
+        p.drawText(QRectF(X(x0), Y(y0) + 18, (x1 - x0) * esc, 14), Qt.AlignmentFlag.AlignCenter, "X (cm)")
+        f.setPointSizeF(9)
+        f.setBold(True)
+        p.setFont(f)
+        nivel = {0.0: "fundo"}.get(round(mp.nivel, 6), f"z = {_fmt(mp.nivel, 2)} m")
+        p.drawText(QRectF(me, 6, self.width() - me, 18), Qt.AlignmentFlag.AlignLeft,
+                   f"{cp.NOMES_PLANTA[mp.grandeza]} — plano {nivel}; faixas e curvas a cada {_fmt((hi - lo) / FAIXAS, 3)}")
+        f.setBold(False)
+        f.setPointSizeF(8)
+        p.setFont(f)
+        # legenda
+        lx, ly, lw, lh = self.width() - md + 30, mt + 10, 16, (self.height() - mt - mb - 20)
+        for i in range(FAIXAS):
+            c = self._cor_val(lo + (i + 0.5) / FAIXAS * (hi - lo), lo, hi)
+            p.fillRect(QRectF(lx, ly + lh * (1 - (i + 1) / FAIXAS), lw, lh / FAIXAS), QColor.fromRgbF(*c))
+        p.setPen(QColor(50, 50, 50))
+        for i in range(0, FAIXAS + 1, 2):
+            v = lo + (hi - lo) * i / FAIXAS
+            p.drawText(QRectF(lx + lw + 4, ly + lh * (1 - i / FAIXAS) - 7, 60, 14), Qt.AlignmentFlag.AlignLeft,
+                       _fmt(v, 2))
+
+
 class JanelaBlocoFlexivel(QWidget):
     """Bloco flexível: campo de tensões 3D, cortes, reações e dimensionamento de uma combinação."""
 
@@ -573,6 +700,29 @@ class JanelaBlocoFlexivel(QWidget):
         barra.addWidget(self.botao)
 
         self.vista = Vista3DCampo()
+        self.planta = PlantaCampo()
+        self.grandeza_planta = QComboBox()
+        for k in cp.GRANDEZAS_PLANTA:
+            self.grandeza_planta.addItem(cp.NOMES_PLANTA[k], k)
+        self.nivel_planta = QComboBox()
+        for rot, k in (("Plano do fundo", "fundo"), ("Plano do meio", "meio"), ("Plano do topo", "topo")):
+            self.nivel_planta.addItem(rot, k)
+        aba_planta = QWidget()
+        lp = QVBoxLayout(aba_planta)
+        lp.setContentsMargins(0, 0, 0, 0)
+        bp = QHBoxLayout()
+        bp.addWidget(self.grandeza_planta)
+        bp.addWidget(self.nivel_planta)
+        bp.addStretch(1)
+        lp.addLayout(bp)
+        lp.addWidget(self.planta, 1)
+        self.vistas = QTabWidget()
+        self.vistas.addTab(self.vista, "3D")
+        self.vistas.addTab(aba_planta, "Planta")
+        self.tab_dist = QTableWidget(0, 5)
+        self.tab_dist.setHorizontalHeaderLabels(["Pilares", "L (m)", "Δw (mm)", "β = Δw/L", "Situação"])
+        self.tab_dist.setToolTip("Distorção angular entre pilares do bloco; limite usual 1/500 (Skempton e "
+                                 "MacDonald, 1956; Bjerrum, 1963)")
         self.secao = DesenhoSecao()
         self.resumo = QLabel()
         self.resumo.setWordWrap(True)
@@ -581,7 +731,7 @@ class JanelaBlocoFlexivel(QWidget):
         self.tab_reacoes.setHorizontalHeaderLabels(["Estaca", "Rx (kN)", "Ry (kN)", "Rz (kN)"])
         self.tab_dim = QTableWidget(0, 5)
         self.tab_dim.setHorizontalHeaderLabels(["Verificação", "Onde", "Solicitação", "Limite", "Situação"])
-        for t in (self.tab_reacoes, self.tab_dim):
+        for t in (self.tab_reacoes, self.tab_dim, self.tab_dist):
             t.verticalHeader().setVisible(False)
             t.setEditTriggers(QTableWidget.EditTrigger.NoEditTriggers)
             t.setAlternatingRowColors(True)
@@ -594,13 +744,15 @@ class JanelaBlocoFlexivel(QWidget):
         cl.addWidget(self.resumo)
         cl.addWidget(QLabel("<b>Reações (kN)</b>"))
         cl.addWidget(self.tab_reacoes, 1)
+        cl.addWidget(QLabel("<b>Distorção entre pilares</b> (limite 1/500)"))
+        cl.addWidget(self.tab_dist, 1)
         abas = QTabWidget()
         abas.addTab(self.secao, "Seção do corte")
         abas.addTab(self.tab_dim, "Dimensionamento")
         abas.addTab(self.avisos, "Avisos")
         self.abas = abas
         topo = QSplitter(Qt.Orientation.Horizontal)
-        topo.addWidget(self.vista)
+        topo.addWidget(self.vistas)
         topo.addWidget(lado)
         topo.setSizes([900, 300])
         centro = QSplitter(Qt.Orientation.Vertical)
@@ -612,6 +764,8 @@ class JanelaBlocoFlexivel(QWidget):
         coluna.addWidget(centro, 1)
 
         self.botao.clicked.connect(self.calcular)
+        self.grandeza_planta.currentIndexChanged.connect(self._planta)
+        self.nivel_planta.currentIndexChanged.connect(self._planta)
         for w in (self.campo, self.principais, self.corte, self.apagar):
             w.currentIndexChanged.connect(self._opcoes)
         self.posicao.valueChanged.connect(self._opcoes)
@@ -636,10 +790,21 @@ class JanelaBlocoFlexivel(QWidget):
             soma += v
         self._linha(self.tab_reacoes, ["Soma", _fmt(soma[0]), _fmt(soma[1]), _fmt(soma[2])])
         self._preencher_dim()
+        self.tab_dist.setRowCount(0)
+        for d in cp.distorcoes(r):
+            self._linha(self.tab_dist, [f"{d.pilar_a}–{d.pilar_b}", _fmt(d.distancia, 2), _fmt(d.dw, 3), d.razao,
+                                        "ok" if d.atende else "acima de 1/500"])
+        self._planta()
         self.avisos.clear()
         self.avisos.addItems(self.resultado.avisos)
         self._limites_corte()
         self._opcoes()
+
+    def _planta(self) -> None:
+        if self.resultado is None:
+            return
+        self.planta.mostrar(cp.mapa_planta(self.resultado.solido, self.grandeza_planta.currentData(),
+                                           self.nivel_planta.currentData()), self.bloco)
 
     def _limites_corte(self) -> None:
         eixo = self.corte.currentData() or "x"

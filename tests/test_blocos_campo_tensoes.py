@@ -70,3 +70,40 @@ def test_deformada_sem_corpo_rigido():
     f = np.zeros_like(p)
     f[:, 2] = p[:, 0] ** 2
     assert np.abs(_sem_corpo_rigido(p, f)).max() > 0.1
+
+
+def test_isolinhas_de_um_plano():
+    """V = x numa grade 0..1: a curva V = 0,25 é a reta x = 0,25 (todos os segmentos com x = 0,25)."""
+    xs = np.linspace(0, 1, 11)
+    ys = np.linspace(0, 1, 6)
+    V = np.tile(xs, (len(ys), 1))
+    mp = cp.MapaPlanta("w", 0.0, xs, ys, V)
+    segs = cp.isolinhas(mp, [0.25])[0.25]
+    assert len(segs) == len(ys) - 1
+    assert all(abs(a[0] - 0.25) < 1e-12 and abs(b[0] - 0.25) < 1e-12 for a, b in segs)
+
+
+def test_mapa_e_distorcao_entre_pilares():
+    """Bloco de 2 pilares do VF-04 com cargas diferentes (1500 e 1000 kN): β = |w1 − w2|/L, L = 3,60 m, e o mapa
+    de w no fundo tem o maior recalque perto do pilar mais carregado."""
+    import tests.test_blocos_flexivel as tf
+    r = so.calcular(tf._b6(), Carregamento("c", {"P1": Esforcos(N=1500.0), "P2": Esforcos(N=1000.0)}))
+    w = cp.recalque_pilares(r)
+    assert w["P1"] > w["P2"] > 0
+    d = cp.distorcoes(r)[0]
+    assert d.distancia == pytest.approx(3.6)
+    assert d.beta == pytest.approx((w["P1"] - w["P2"]) / 1000 / 3.6)
+    mp = cp.mapa_planta(r, "w", "fundo")
+    j, i = np.unravel_index(np.nanargmax(mp.valores), mp.valores.shape)
+    assert mp.xs[i] < 0
+
+
+def test_planta_desenha(qtbot):
+    from estructo_ui.blocos.campo_tensoes import JanelaBlocoFlexivel
+    j = JanelaBlocoFlexivel(_bloco4(), Carregamento("c", {"P1": Esforcos(N=2000.0)}), passo=0.15)
+    qtbot.addWidget(j)
+    j.calcular()
+    j.vistas.setCurrentIndex(1)
+    j.resize(1200, 800)
+    img = j.planta.grab().toImage()
+    assert len({img.pixel(x, y) for x in range(0, img.width(), 15) for y in range(0, img.height(), 15)}) > 8

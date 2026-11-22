@@ -91,3 +91,121 @@ def montar(r: so.ResultadoSolido) -> Campo:
         gl = (3 * m.elementos[e][:, None] + np.arange(3)).ravel()
         sc[e] = D @ (B @ r.u[gl])
     return Campo(m.nos[usados], hexa, u[usados], r.tensoes[usados], centros, sc)
+
+
+# ------------------------------------------------------------------------------------------------ planta
+GRANDEZAS_PLANTA = ("w", "σ3", "σ1", "σx", "σy", "σz")
+NOMES_PLANTA = {"w": "Deslocamento vertical w (mm, para baixo +)", **{k: NOMES[k] for k in CAMPOS}}
+LIMITE_DISTORCAO = 1 / 500      # distorção angular usual entre pilares (Skempton e MacDonald, 1956; Bjerrum, 1963)
+
+
+@dataclass
+class MapaPlanta:
+    grandeza: str
+    nivel: float                # z do plano (m)
+    xs: np.ndarray              # (nx,)
+    ys: np.ndarray              # (ny,)
+    valores: np.ndarray         # (ny, nx), NaN fora do bloco
+
+
+def mapa_planta(r: so.ResultadoSolido, grandeza: str = "w", nivel: str | float = "fundo", n: int = 140) -> MapaPlanta:
+    """Valores no plano horizontal z = nível ("fundo", "meio", "topo" ou z em m), interpolados linearmente dos nós
+    desse plano numa grade regular de n pontos na maior direção; fora do contorno do bloco fica NaN."""
+    from scipy.interpolate import griddata
+
+    from estructo.geometria.poligonos import FORA, ponto_no_poligono
+    m = r.malha
+    h = float(m.zs[-1])
+    z = {"fundo": 0.0, "meio": h / 2, "topo": h}.get(nivel, nivel) if isinstance(nivel, str) else float(nivel)
+    z = float(m.zs[int(np.argmin(np.abs(m.zs - z)))])          # o plano de nós mais próximo
+    sel = np.where(np.abs(m.nos[:, 2] - z) < 1e-9)[0]
+    if grandeza == "w":
+        v = -r.u[3 * sel + 2] * 1000.0
+    else:
+        v = valores(r.tensoes[sel], grandeza)
+    x0, x1, y0, y1 = m.xs[0], m.xs[-1], m.ys[0], m.ys[-1]
+    passo = max(x1 - x0, y1 - y0) / n
+    xs = np.arange(x0, x1 + passo / 2, passo)
+    ys = np.arange(y0, y1 + passo / 2, passo)
+    gx, gy = np.meshgrid(xs, ys)
+    V = griddata(m.nos[sel, :2], v, (gx, gy), method="linear")
+    cont = list(r.bloco.contorno)
+    fora = np.array([[ponto_no_poligono((x, y), cont) == FORA for x in xs] for y in ys])
+    V[fora] = np.nan
+    return MapaPlanta(grandeza, z, xs, ys, V)
+
+
+def isolinhas(mp: MapaPlanta, niveis) -> dict:
+    """Marching squares: nível → lista de segmentos ((x0, y0), (x1, y1)) da curva V = nível."""
+    xs, ys, V = mp.xs, mp.ys, mp.valores
+    out = {}
+    for c in niveis:
+        segs = []
+        for j in range(len(ys) - 1):
+            for i in range(len(xs) - 1):
+                q = (V[j, i], V[j, i + 1], V[j + 1, i + 1], V[j + 1, i])
+                if any(np.isnan(a) for a in q):
+                    continue
+                p = ((xs[i], ys[j]), (xs[i + 1], ys[j]), (xs[i + 1], ys[j + 1]), (xs[i], ys[j + 1]))
+                pts = []
+                for k in range(4):
+                    a, b = q[k], q[(k + 1) % 4]
+                    if (a - c) * (b - c) < 0:
+                        t = (c - a) / (b - a)
+                        pa, pb = p[k], p[(k + 1) % 4]
+                        pts.append((pa[0] + t * (pb[0] - pa[0]), pa[1] + t * (pb[1] - pa[1])))
+                if len(pts) == 2:
+                    segs.append((pts[0], pts[1]))
+                elif len(pts) == 4:                          # sela: liga pela média do quadrado
+                    meio = sum(q) / 4
+                    if (meio - c) * (q[0] - c) > 0:
+                        segs += [(pts[0], pts[3]), (pts[1], pts[2])]
+                    else:
+                        segs += [(pts[0], pts[1]), (pts[2], pts[3])]
+        out[float(c)] = segs
+    return out
+
+
+@dataclass(frozen=True)
+class Distorcao:
+    pilar_a: str
+    pilar_b: str
+    distancia: float            # m
+    dw: float                   # mm
+    beta: float                 # Δw/L
+
+    @property
+    def razao(self) -> str:
+        return "—" if self.beta <= 1e-12 else f"1/{1 / self.beta:,.0f}".replace(",", ".")
+
+    @property
+    def atende(self) -> bool:
+        return self.beta <= LIMITE_DISTORCAO + 1e-15
+
+
+def recalque_pilares(r: so.ResultadoSolido) -> dict:
+    """w (mm, para baixo +) no centro de cada pilar: média dos nós do topo dentro da seção (placa rígida)."""
+    from estructo.geometria.poligonos import FORA, ponto_no_poligono
+    m = r.malha
+    h = float(m.zs[-1])
+    topo = np.where(np.abs(m.nos[:, 2] - h) < 1e-9)[0]
+    out = {}
+    for p in r.bloco.pilares:
+        c = p.contorno()
+        ns = [n for n in topo if ponto_no_poligono((m.nos[n, 0], m.nos[n, 1]), c) != FORA]
+        out[p.id] = float(-np.mean(r.u[3 * np.array(ns) + 2]) * 1000.0)
+    return out
+
+
+def distorcoes(r: so.ResultadoSolido) -> list[Distorcao]:
+    """β = |Δw|/L entre cada par de pilares do bloco, da maior para a menor."""
+    w = recalque_pilares(r)
+    ps = list(r.bloco.pilares)
+    out = []
+    for i in range(len(ps)):
+        for j in range(i + 1, len(ps)):
+            a, b = ps[i], ps[j]
+            L = float(np.hypot(a.x - b.x, a.y - b.y))
+            dw = abs(w[a.id] - w[b.id])
+            out.append(Distorcao(a.id, b.id, L, dw, dw / 1000.0 / L if L > 0 else 0.0))
+    return sorted(out, key=lambda d: -d.beta)

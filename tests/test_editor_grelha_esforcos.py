@@ -123,3 +123,45 @@ def test_faixas_sobre_a_planta_e_propriedades(qtbot, grelha):
     j2 = JanelaDocumentoProjeto(sap, projeto=proj, edificio=ed)
     qtbot.addWidget(j2)
     assert j2.botao_faixas.isHidden()
+
+
+def test_ferramentas_de_edicao_na_janela_e_arquivo(qtbot, tmp_path):
+    """Explodir, juntar, cortar e grip pela janela (histórico próprio sem a janela principal; Ctrl+Z desfaz) e as
+    faixas editadas gravadas no arquivo do projeto."""
+    from estructo.lajes import planta_faixas as pf
+    from estructo.modelo import arquivo
+    from estructo_ui.janelas.faixas_lajes import JanelaFaixas
+    from test_fatia_laje_continuidade import caso_duas
+    proj, ed, ter = caso_duas(hv=0.60, peso_vigas=True, carga=2.0)
+    f = JanelaFaixas(proj, ed, ter.id)
+    qtbot.addWidget(f)
+    laje = ter.lajes[0]
+    r = next(x for x in f.area.cena.faixas if x.laje_id == laje.id)
+    f.area.selecionadas = [r]
+    f._botoes()
+    assert f.botoes_edicao["explodirFaixa"].isEnabled() and not f.botoes_edicao["juntarFaixas"].isEnabled()
+    assert f.explodir()
+    partes = [x for x in f.area.cena.faixas if x.laje_id == laje.id]
+    assert len(partes) == len(r.alinhamentos) and laje.faixas_editadas
+    f.area.selecionadas = partes[:3]
+    assert f.juntar()
+    assert len([x for x in f.area.cena.faixas if x.laje_id == laje.id]) == len(partes) - 2
+    um = next(x for x in f.area.cena.faixas if x.laje_id == laje.id)
+    (a0, a1), _t = um.intervalos
+    assert f.esticar(um, "a0", a0 + 0.30)
+    assert any(x.intervalos[0][0] == pytest.approx(a0 + 0.30) for x in f.area.cena.faixas if x.laje_id == laje.id)
+    caminho = arquivo.salvar(proj, tmp_path / "faixas.estructo")
+    lido = arquivo.abrir(caminho)
+    laje_lida = next(la for p in lido.edificios[0].pavimentos for la in p.lajes if la.id == laje.id)
+    assert laje_lida.faixas_editadas == laje.faixas_editadas
+    f.desfazer()
+    f.desfazer()
+    f.desfazer()
+    assert laje.faixas_editadas == []
+    f.escolher(pf.NEGATIVOS, "x")
+    neg = next(x for x in f.area.cena.faixas if len(x.lajes) == 2)
+    (n0, n1), _t = neg.intervalos
+    assert f.esticar(neg, "a1", n1 + 0.40)                            # grip: negativo mais comprido
+    neg2 = next(x for x in f.area.cena.faixas if len(x.lajes) == 2)
+    assert neg2.intervalos[0] == pytest.approx((n0, n1 + 0.40)) and neg2.cotas[-1][1] > neg.cotas[-1][1]
+    f.close()

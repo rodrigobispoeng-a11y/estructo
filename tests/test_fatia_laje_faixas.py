@@ -151,3 +151,53 @@ def test_rotulo_como_o_tqs(duas):
     # na L2 aparece a mesma faixa de continuidade (feita pela L1)
     l2 = res.lajes[ter.lajes[1].id]
     assert any(r.negativo and r.lajes == ("L1", "L2") for r in fx.desenho_da_laje(l2, 0.25, res.lajes))
+
+
+def test_edicao_das_faixas_explodir_juntar_cortar_esticar():
+    """Pedido de 22/11: explodir, juntar, cortar e grips, pelo comando de domínio (com desfazer). Oráculos:
+    explodir dá uma faixa por alinhamento, cobrindo a largura original sem sobrepor; juntar devolve a largura toda e
+    o Md = o maior pico entre os alinhamentos de dentro; cortar em t divide a largura em [t0, t] e [t, t1]; o grip
+    a1 muda só o comprimento, e o Md não muda (os alinhamentos de dentro são os mesmos)."""
+    from estructo.lajes import edicao_faixas as ef
+    from estructo.lajes import planta_faixas as pf
+    from estructo.modelo.comandos import Historico
+    proj, ed, ter = caso_duas(hv=0.60, peso_vigas=True, carga=2.0)
+    res = lp.processar_pavimento(proj, ed, ter.id)
+    hist = Historico(proj)
+    laje = ter.lajes[0]
+
+    def regs():
+        return pf.cena(ed, ter, res, pf.POSITIVOS, "x", 0.25).faixas
+
+    r = next(x for x in regs() if x.laje_id == laje.id)
+    (a0, a1), (t0, t1) = r.intervalos
+    hist.executar(ef.comando(ed, laje, r.chave, ef.explodir(regs(), r), "explodir"))
+    partes = sorted((x for x in regs() if x.laje_id == laje.id), key=lambda x: x.intervalos[1][0])
+    assert len(partes) == len(r.alinhamentos) and all(x.editada for x in partes)
+    assert partes[0].intervalos[1][0] == pytest.approx(t0) and partes[-1].intervalos[1][1] == pytest.approx(t1)
+    for p, q in zip(partes, partes[1:]):
+        assert p.intervalos[1][1] == pytest.approx(q.intervalos[1][0])
+    g = res.lajes[laje.id].momentos.agrupamentos["x"]
+    pk = max(partes, key=lambda x: x.md)
+    assert pk.md == pytest.approx(g.m_max)
+    hist.executar(ef.comando(ed, laje, r.chave, ef.juntar(regs(), partes), "juntar"))
+    (j,) = [x for x in regs() if x.laje_id == laje.id]
+    assert j.intervalos[1] == pytest.approx((t0, t1)) and j.md == pytest.approx(g.m_max)
+    tc = round((t0 + t1) / 2, 2)
+    hist.executar(ef.comando(ed, laje, r.chave, ef.cortar(regs(), j, tc), "cortar"))
+    dois = sorted((x for x in regs() if x.laje_id == laje.id), key=lambda x: x.intervalos[1][0])
+    assert [x.intervalos[1] for x in dois] == [pytest.approx((t0, tc)), pytest.approx((tc, t1))]
+    md_antes = dois[0].md
+    hist.executar(ef.comando(ed, laje, r.chave, ef.esticar(regs(), dois[0], "a1", a1 - 0.50), "grip"))
+    e = next(x for x in regs() if x.laje_id == laje.id and x.intervalos[1][0] == pytest.approx(t0))
+    assert e.intervalos[0] == pytest.approx((a0, a1 - 0.50)) and e.md == pytest.approx(md_antes)
+    with pytest.raises(ef.EdicaoRecusada):
+        ef.cortar(regs(), e, t0 + 0.01)
+    # desfazer tudo volta às automáticas; o modelo guarda as edições (arquivo) e restaurar as apaga
+    for _ in range(4):
+        hist.desfazer()
+    assert laje.faixas_editadas == [] and not any(x.editada for x in regs())
+    hist.refazer()
+    assert laje.faixas_editadas and all(f["chave"] == "x" for f in laje.faixas_editadas)
+    hist.executar(ef.comando(ed, laje, "x", None, "restaurar"))
+    assert laje.faixas_editadas == []

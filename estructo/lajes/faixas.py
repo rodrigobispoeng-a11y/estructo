@@ -119,6 +119,14 @@ class FaixaDesenho:
     pico: object = None         # Faixa do pico
     cotas: tuple = ()           # ((a, b), cm) ao longo das barras: alcance do negativo de cada lado do eixo
     s_max: float = 0.20
+    laje_id: str = ""           # a laje que guarda a faixa (a dona do negativo de continuidade)
+    editada: bool = False       # veio de Laje.faixas_editadas
+
+    @property
+    def intervalos(self) -> tuple[tuple, tuple]:
+        """((a0, a1) ao longo das barras, (t0, t1) transversal), m."""
+        x0, y0, x1, y1 = self.retangulo
+        return ((x0, x1), (y0, y1)) if self.direcao == "x" else ((y0, y1), (x0, x1))
 
     @property
     def as_efetiva(self) -> float:
@@ -211,6 +219,64 @@ def _ret(d: str, ao_longo: tuple, transversal: tuple) -> tuple:
 
 
 def desenho_da_laje(lp, malha: float = 0.0, vizinhas: dict | None = None) -> list[FaixaDesenho]:
+    """As faixas da laje (`_automaticas`), com as chaves editadas pelo usuário (`Laje.faixas_editadas`) no lugar."""
+    import dataclasses
+    regs = [dataclasses.replace(r, laje_id=r.laje_id or lp.laje_id) for r in _automaticas(lp, malha, vizinhas)]
+    edicoes = getattr(lp, "faixas_editadas", None) or []
+    if not edicoes or lp.dimensionamento is None:
+        return regs
+    chaves = {e["chave"] for e in edicoes}
+    saida = [r for r in regs if not (r.chave in chaves and r.laje_id == lp.laje_id)]
+    for e in edicoes:
+        r = _editada(lp, e, vizinhas, regs)
+        if r is not None:
+            saida.append(r)
+    return saida
+
+
+def _editada(lp, e: dict, vizinhas, automaticas) -> FaixaDesenho | None:
+    """A faixa editada `e`: Md = o maior momento entre os alinhamentos da grelha dentro da largura dela (os dois
+    lados da viga no negativo de continuidade); As, bitola e espaçamento refeitos com os parâmetros da camada."""
+    from estructo.lajes import dimensionamento as dm
+    from estructo.lajes.painel import oposto
+    pa, mom, dim = lp.painel, lp.momentos, lp.dimensionamento
+    par = dim.parametros
+    chave = e["chave"]
+    negativo = chave not in ("x", "y")
+    if negativo:
+        cam = next((c for c in dim.camadas if c.face == dm.SUPERIOR and c.lado == chave), None)
+    else:
+        cam = next((c for c in dim.camadas if c.face == dm.INFERIOR and c.direcao == chave), None)
+    if cam is None:
+        return None
+    t0, t1 = sorted((float(e["t0"]), float(e["t1"])))
+    a0, a1 = sorted((float(e["a0"]), float(e["a1"])))
+    fonte = list(mom.faixas.get(chave, [])) if negativo else list(mom.agrupamentos[chave].faixas)
+    if negativo and cam.papel == dm.NEGATIVA_CONTINUIDADE:
+        outra = (vizinhas or {}).get(pa.apoios[chave].vizinha_id)
+        if outra is not None and outra.momentos is not None:
+            fonte += outra.momentos.faixas.get(oposto(chave), [])
+    dentro = [f for f in fonte if t0 - 1e-6 <= f.coord <= t1 + 1e-6]
+    pk = max(dentro, key=lambda f: f.m, default=None)
+    md = pk.m if pk is not None else 0.0
+    as_c = dm.as_flexao(md, pa.h, cam.d, par.fck, par.fyk)
+    as_n = max(cam.as_min, as_c)
+    bit, s, _av = dm.escolher(as_n, cam.s_max, pa.h * 1000 / 8, par)
+    d = cam.direcao
+    base = next((r for r in automaticas if r.chave == chave), None)
+    lajes = base.lajes if base is not None else (pa.nome,)
+    cotas = ()
+    if negativo:
+        eixo = {"x0": pa.x0, "x1": pa.x1, "y0": pa.y0, "y1": pa.y1}[chave]
+        cotas = tuple(((lo, hi), round((hi - lo) * 100, 1)) for lo, hi in ((a0, eixo), (eixo, a1)) if hi > lo)
+    return FaixaDesenho(chave, "negativo" if negativo else "editada", _ret(d, (a0, a1), (t0, t1)), d, md, as_n,
+                        t1 - t0, cam.d, tuple(sorted({f.coord for f in dentro})), lajes, h=pa.h,
+                        cobrimento=par.cobrimento, as_calc=as_c, as_min=cam.as_min, regra_min=cam.regra_min,
+                        bitola=bit, espacamento=s, combinacao=pk.combinacao if pk else "", pico=pk, cotas=cotas,
+                        s_max=cam.s_max, laje_id=lp.laje_id, editada=True)
+
+
+def _automaticas(lp, malha: float = 0.0, vizinhas: dict | None = None) -> list[FaixaDesenho]:
     """As faixas da laje processada (`lajes.processamento.LajeProcessada`): zona do máximo e demais faixas dos
     positivos de cada direção e a faixa dos negativos sobre cada viga. `vizinhas`: laje_id → LajeProcessada, para o
     negativo de continuidade entrar também na laje do outro lado (o TQS desenha a faixa sobre as duas)."""
@@ -285,5 +351,5 @@ def desenho_da_laje(lp, malha: float = 0.0, vizinhas: dict | None = None) -> lis
         if not ap.vizinha_id or outra is None or any(r.chave == lado and r.negativo for r in saida):
             continue
         saida += [r for r in desenho_da_laje(outra, malha, {lp.laje_id: lp})
-                  if r.negativo and r.chave == oposto(lado)]
+                  if r.negativo and r.chave == oposto(lado) and r.laje_id == outra.laje_id]
     return saida

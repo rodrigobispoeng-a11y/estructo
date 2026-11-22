@@ -26,6 +26,7 @@ class LajeProcessada:
     armacao: am.ArmacaoLaje | None = None
     erro: str | None = None
     avisos: list = field(default_factory=list)
+    faixas_editadas: list = field(default_factory=list)   # as do modelo (Laje.faixas_editadas)
 
     @property
     def ok(self) -> bool:
@@ -94,7 +95,7 @@ def processar_pavimento(projeto, edificio, pavimento_id: str, ocorrencia: int = 
     for laje in sorted(pav.lajes, key=lambda x: x.nome):
         if lajes is not None and laje.id not in lajes:
             continue
-        lp = LajeProcessada(laje.id, laje.nome)
+        lp = LajeProcessada(laje.id, laje.nome, faixas_editadas=[dict(f) for f in laje.faixas_editadas])
         res.lajes[laje.id] = lp
         if laje.tipo != "Maciça" or laje.nervura is not None:
             lp.erro = f"laje {laje.tipo.lower()} fica para a L.10"

@@ -64,6 +64,10 @@ def cena(edificio, pavimento, processamento, tipo: str = POSITIVOS, direcao: str
     """A planta com as faixas das lajes de `processamento` (`lajes.processamento.ProcessamentoLajes`): positivos da
     `direcao` (barras em x ou em y) ou negativos com barras na `direcao`. Negativo de continuidade uma vez só."""
     c = forma(edificio, pavimento)
+    modelo = {la.id: la for la in pavimento.lajes}
+    for lp in processamento.lajes.values():         # as edições do modelo valem sem reprocessar a grelha
+        if lp.laje_id in modelo:
+            lp.faixas_editadas = [dict(e) for e in modelo[lp.laje_id].faixas_editadas]
     vistos = set()
     for lp in sorted(processamento.lajes.values(), key=lambda x: x.nome):
         for r in fx.desenho_da_laje(lp, malha, processamento.lajes):

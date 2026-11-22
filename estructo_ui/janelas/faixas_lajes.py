@@ -5,13 +5,16 @@ correspondente» e a janela de propriedades da faixa com os esforços resistente
 Planta com vigas (contorno branco) e pilares (contorno vermelho), faixas em magenta com o rótulo do TQS em verde
 («M A B100 d ø c/s»), cota da largura da faixa nos positivos e do alcance do negativo de cada lado da viga.
 Momentos positivos ou negativos (M+ / M−) e direção das barras (→ / ↑), como os botões do TQS. Clique com o botão
-direito numa faixa: propriedades. O dado vem de `estructo.lajes.planta_faixas` (sem Qt); esta tela só pinta.
+direito numa faixa: propriedades. Edição (pedido de 22/11): clique escolhe a faixa (Shift soma), «Explodir»,
+«Juntar», «Cortar» (clique onde cortar) e grips nas quatro bordas da faixa escolhida para aumentar ou diminuir o
+comprimento e a largura; tudo pelo comando de domínio (`lajes.edicao_faixas`), com desfazer. O dado vem de `estructo.lajes.planta_faixas` (sem Qt); esta tela só pinta.
 """
 from __future__ import annotations
 
 import math
 
 from PySide6.QtCore import QPointF, QRectF, Qt, Signal
+from PySide6.QtGui import QKeySequence, QShortcut
 from PySide6.QtGui import QColor, QFont, QPainter, QPen, QPolygonF
 from PySide6.QtWidgets import (
     QButtonGroup, QComboBox, QDialog, QDialogButtonBox, QFormLayout, QGroupBox, QHBoxLayout, QHeaderView, QLabel,
@@ -22,6 +25,8 @@ from estructo.lajes import faixas as fx
 from estructo.lajes import planta_faixas as pf
 
 FUNDO, BRANCO, VERMELHO = QColor("#000000"), QColor("#FFFFFF"), QColor("#FF3030")
+CIANO = QColor("#00E5FF")
+GRIP_PX = 5.0
 MAGENTA, VERDE, AMARELO = QColor("#FF00FF"), QColor("#00FF3C"), QColor("#F2D95A")
 
 
@@ -44,12 +49,19 @@ def texto_da_faixa(r: fx.FaixaDesenho) -> str:
 class PlantaFaixas(QWidget):
     """A planta com as faixas; botão direito numa faixa pede as propriedades dela."""
     faixaPedida = Signal(object)
+    selecaoMudou = Signal()
+    cortePedido = Signal(object, float)            # faixa, coordenada transversal
+    gripSolto = Signal(object, str, float)         # faixa, borda, valor
 
     def __init__(self, parent=None):
         super().__init__(parent)
         self.setObjectName("plantaFaixas")
         self.setMinimumSize(300, 300)
+        self.setMouseTracking(True)
         self.cena: pf.CenaFaixas | None = None
+        self.selecionadas: list = []
+        self.modo = ""                              # "" ou "cortar"
+        self._arrasto = None                        # (faixa, borda, valor)
         self._t = None
 
     def _transformacao(self):
@@ -86,6 +98,24 @@ class PlantaFaixas(QWidget):
         for nome, c, _id in self.cena.lajes:
             pt.drawText(self._p(*c) + QPointF(-10, -6), nome)
         ordem = {n: k for k, n in enumerate(sorted(n for n, _c, _i in self.cena.lajes))}
+        for r in self.selecionadas:
+            x0, y0, x1, y1 = r.retangulo
+            pt.setPen(QPen(CIANO, 3.0))
+            pt.setBrush(Qt.BrushStyle.NoBrush)
+            pt.drawRect(QRectF(self._p(x0, y1), self._p(x1, y0)).normalized())
+        if len(self.selecionadas) == 1:
+            pt.setPen(QPen(CIANO, 1.0))
+            pt.setBrush(CIANO)
+            for _b, q in self.grips(self.selecionadas[0]).items():
+                pt.drawRect(QRectF(q.x() - GRIP_PX, q.y() - GRIP_PX, 2 * GRIP_PX, 2 * GRIP_PX))
+            pt.setBrush(Qt.BrushStyle.NoBrush)
+        if self._arrasto is not None:
+            r, borda, valor = self._arrasto
+            (a0, a1), (t0, t1) = r.intervalos
+            v = {"a0": a0, "a1": a1, "t0": t0, "t1": t1, borda: valor}
+            ret = fx._ret(r.direcao, (v["a0"], v["a1"]), (v["t0"], v["t1"]))
+            pt.setPen(QPen(CIANO, 1.2, Qt.PenStyle.DashLine))
+            pt.drawRect(QRectF(self._p(ret[0], ret[3]), self._p(ret[2], ret[1])).normalized())
         for i, r in enumerate(self.cena.faixas):
             if r.negativo:          # faixas estreitas lado a lado: o rótulo alterna ao longo delas
                 self._faixa(pt, r, (0.5, 0.35, 0.65)[i % 3])
@@ -146,12 +176,63 @@ class PlantaFaixas(QWidget):
         pt.drawText(QRectF(-260, -9, 520, 18), Qt.AlignmentFlag.AlignCenter, texto_da_faixa(r))
         pt.restore()
 
+    def grips(self, r) -> dict:
+        """Os quatro grips da faixa, no meio de cada borda (tela)."""
+        (a0, a1), (t0, t1) = r.intervalos
+        am, tm = (a0 + a1) / 2, (t0 + t1) / 2
+        pts = {"a0": (a0, tm), "a1": (a1, tm), "t0": (am, t0), "t1": (am, t1)}
+        return {b: self._p(*(p if r.direcao == "x" else (p[1], p[0]))) for b, p in pts.items()}
+
+    def _coord(self, r, borda: str, pos: QPointF) -> float:
+        x, y = self._planta(pos)
+        ao_longo = borda.startswith("a")
+        return (x if ao_longo else y) if r.direcao == "x" else (y if ao_longo else x)
+
     def mousePressEvent(self, e) -> None:  # noqa: N802
-        if self.cena is None or self._t is None or e.button() != Qt.MouseButton.RightButton:
+        if self.cena is None or self._t is None:
             return
-        r = pf.faixa_no_ponto(self.cena, *self._planta(e.position()))
-        if r is not None:
-            self.faixaPedida.emit(r)
+        pos = e.position()
+        if e.button() == Qt.MouseButton.RightButton:
+            r = pf.faixa_no_ponto(self.cena, *self._planta(pos))
+            if r is not None:
+                self.faixaPedida.emit(r)
+            return
+        if e.button() != Qt.MouseButton.LeftButton:
+            return
+        if self.modo == "cortar" and len(self.selecionadas) == 1:
+            r = self.selecionadas[0]
+            self.cortePedido.emit(r, self._coord(r, "t0", pos))
+            return
+        if len(self.selecionadas) == 1:
+            for borda, q in self.grips(self.selecionadas[0]).items():
+                if abs(q.x() - pos.x()) <= GRIP_PX + 2 and abs(q.y() - pos.y()) <= GRIP_PX + 2:
+                    r = self.selecionadas[0]
+                    self._arrasto = (r, borda, self._coord(r, borda, pos))
+                    return
+        r = pf.faixa_no_ponto(self.cena, *self._planta(pos))
+        if e.modifiers() & Qt.KeyboardModifier.ShiftModifier:
+            if r is not None:
+                if any(x is r for x in self.selecionadas):
+                    self.selecionadas = [x for x in self.selecionadas if x is not r]
+                else:
+                    self.selecionadas.append(r)
+        else:
+            self.selecionadas = [r] if r is not None else []
+        self.selecaoMudou.emit()
+        self.update()
+
+    def mouseMoveEvent(self, e) -> None:  # noqa: N802
+        if self._arrasto is not None:
+            r, borda, _v = self._arrasto
+            self._arrasto = (r, borda, self._coord(r, borda, e.position()))
+            self.update()
+
+    def mouseReleaseEvent(self, e) -> None:  # noqa: N802
+        if self._arrasto is not None and e.button() == Qt.MouseButton.LeftButton:
+            r, borda, valor = self._arrasto
+            self._arrasto = None
+            self.gripSolto.emit(r, borda, round(valor, 2))      # grip em centímetros inteiros
+            self.update()
 
 
 class DialogoPropriedadesFaixa(QDialog):
@@ -252,8 +333,9 @@ class DialogoPropriedadesFaixa(QDialog):
 class JanelaFaixas(QWidget):
     """Faixas de esforços das lajes do pavimento, sobre a planta."""
 
-    def __init__(self, projeto, edificio, pavimento_id: str | None = None, proc=None, parent=None):
+    def __init__(self, projeto, edificio, pavimento_id: str | None = None, proc=None, parent=None, executar=None):
         super().__init__(parent, Qt.WindowType.Window)
+        self._executar = executar
         self.setObjectName("janelaFaixas")
         self.setAttribute(Qt.WidgetAttribute.WA_DeleteOnClose)
         self.setWindowTitle(f"Estructo • Faixas de esforços das lajes • {edificio.nome}")
@@ -284,10 +366,20 @@ class JanelaFaixas(QWidget):
                 grupo.addButton(b)
                 topo.addWidget(b)
             topo.addSpacing(12)
+        self.botoes_edicao = {}
+        for rotulo, nome, acao in (("Explodir", "explodirFaixa", self.explodir), ("Juntar", "juntarFaixas", self.juntar),
+                                   ("Cortar", "cortarFaixa", self.iniciar_corte),
+                                   ("Restaurar automáticas", "restaurarFaixas", self.restaurar)):
+            b = QPushButton(rotulo)
+            b.setObjectName(nome)
+            b.clicked.connect(acao)
+            topo.addWidget(b)
+            self.botoes_edicao[nome] = b
         topo.addStretch(1)
         self.area = PlantaFaixas()
-        self.rodape = QLabel("Botão direito numa faixa: propriedades. M em "
-                             f"{_um()}/m, As em cm²/m, B100 = por metro de largura, d em cm, cotas em cm.")
+        self.rodape = QLabel("Clique escolhe a faixa (Shift soma); grips nas bordas mudam comprimento e largura; botão "
+                             f"direito: propriedades. M em {_um()}/m, As em cm²/m, B100 = por metro de largura, d e "
+                             "cotas em cm.")
         col = QVBoxLayout(self)
         col.addLayout(topo)
         col.addWidget(self.area, 1)
@@ -296,6 +388,13 @@ class JanelaFaixas(QWidget):
         self.tipo.buttonClicked.connect(lambda _b: self.redesenhar())
         self.direcao.buttonClicked.connect(lambda _b: self.redesenhar())
         self.area.faixaPedida.connect(self.propriedades)
+        self.area.cortePedido.connect(self.cortar)
+        self.area.gripSolto.connect(self.esticar)
+        self.area.selecaoMudou.connect(self._botoes)
+        self._historico = None
+        for tecla, acao in ((QKeySequence.StandardKey.Undo, self.desfazer), (QKeySequence.StandardKey.Redo, self.refazer),
+                            (QKeySequence(Qt.Key.Key_Escape), self.cancelar)):
+            QShortcut(tecla, self, activated=acao)
         self.dialogo = None
         self.resize(1500, 950)
         self.redesenhar()
@@ -329,7 +428,108 @@ class JanelaFaixas(QWidget):
         malha = float(lp._crit(self.projeto, self.edificio, "grelha_espacamento_macica", pav.id))
         self.area.cena = pf.cena(self.edificio, pav, res, self.tipo.checkedButton().property("chave"),
                                  self.direcao.checkedButton().property("chave"), malha)
+        self.area.selecionadas, self.area.modo = [], ""
+        self._botoes()
         self.area.update()
+
+    # --- edição (comandos de domínio)
+    def _botoes(self) -> None:
+        n = len(self.area.selecionadas)
+        self.botoes_edicao["explodirFaixa"].setEnabled(n == 1)
+        self.botoes_edicao["cortarFaixa"].setEnabled(n == 1)
+        self.botoes_edicao["juntarFaixas"].setEnabled(n >= 2)
+        self.botoes_edicao["restaurarFaixas"].setEnabled(n >= 1 and any(r.editada for r in self.area.selecionadas))
+
+    def _executar_dif(self, dif) -> bool:
+        """Pela janela principal (pilha de desfazer do projeto) quando há; senão por um histórico desta janela."""
+        from estructo.modelo.comandos import ComandoRecusado, Historico
+        if self._executar is None:
+            w = self.parent()
+            while w is not None and not hasattr(w, "_executar_dominio"):
+                w = w.parent()
+            if w is not None:
+                self._executar = w._executar_dominio
+        try:
+            if self._executar is not None:
+                ok = self._executar(dif)
+            else:
+                if self._historico is None:
+                    self._historico = Historico(self.projeto)
+                self._historico.executar(dif)
+                ok = True
+        except ComandoRecusado as recusa:
+            self.rodape.setText(f"Não foi possível: {recusa}")
+            return False
+        if ok is not False:
+            self.rodape.setText(dif.descricao)
+        self.redesenhar()
+        return ok is not False
+
+    def _laje(self, r):
+        return next(la for la in self._pav().lajes if la.id == r.laje_id)
+
+    def _aplicar(self, r, operacao, descricao: str) -> bool:
+        from estructo.lajes import edicao_faixas as ef
+        try:
+            edicoes = operacao()
+        except ef.EdicaoRecusada as recusa:
+            self.rodape.setText(f"Não foi possível: {recusa}")
+            return False
+        return self._executar_dif(ef.comando(self.edificio, self._laje(r), r.chave, edicoes, descricao))
+
+    def explodir(self) -> bool:
+        from estructo.lajes import edicao_faixas as ef
+        if len(self.area.selecionadas) != 1:
+            return False
+        r = self.area.selecionadas[0]
+        return self._aplicar(r, lambda: ef.explodir(self.area.cena.faixas, r), f"Explodir faixa de {r.lajes[0]}")
+
+    def juntar(self) -> bool:
+        from estructo.lajes import edicao_faixas as ef
+        sel = list(self.area.selecionadas)
+        if len(sel) < 2:
+            return False
+        return self._aplicar(sel[0], lambda: ef.juntar(self.area.cena.faixas, sel), f"Juntar {len(sel)} faixas")
+
+    def iniciar_corte(self) -> None:
+        if len(self.area.selecionadas) == 1:
+            self.area.modo = "cortar"
+            self.rodape.setText("Cortar: clique na faixa onde cortar (Esc cancela)")
+
+    def cortar(self, r, t: float) -> bool:
+        from estructo.lajes import edicao_faixas as ef
+        self.area.modo = ""
+        return self._aplicar(r, lambda: ef.cortar(self.area.cena.faixas, r, round(t, 2)),
+                             f"Cortar faixa de {r.lajes[0]}")
+
+    def esticar(self, r, borda: str, valor: float) -> bool:
+        from estructo.lajes import edicao_faixas as ef
+        return self._aplicar(r, lambda: ef.esticar(self.area.cena.faixas, r, borda, valor),
+                             f"Grip da faixa de {r.lajes[0]}")
+
+    def restaurar(self) -> bool:
+        from estructo.lajes import edicao_faixas as ef
+        sel = [r for r in self.area.selecionadas if r.editada]
+        if not sel:
+            return False
+        r = sel[0]
+        return self._executar_dif(ef.comando(self.edificio, self._laje(r), r.chave, None,
+                                             f"Restaurar as faixas automáticas de {r.lajes[0]}"))
+
+    def cancelar(self) -> None:
+        self.area.modo = ""
+        self.area._arrasto = None
+        self.area.update()
+
+    def desfazer(self) -> None:
+        if self._historico is not None and self._historico.pode_desfazer:
+            self._historico.desfazer()
+            self.redesenhar()
+
+    def refazer(self) -> None:
+        if self._historico is not None and self._historico.pode_refazer:
+            self._historico.refazer()
+            self.redesenhar()
 
     def propriedades(self, r) -> DialogoPropriedadesFaixa:
         from estructo.lajes import processamento as lp

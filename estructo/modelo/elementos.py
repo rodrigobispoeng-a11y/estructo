@@ -486,6 +486,10 @@ class Laje:
     # marcas de nível do topo (pedido de 10/11/2026): independentes do título; m, deslocamentos em relação ao
     # centroide, como o título. None = uma marca automática logo abaixo do título; [] = nenhuma marca
     marcas_nivel: list[tuple[float, float]] | None = None
+    # fatia 4 de lajes (22/11/2026, pedido do Eng. Rodrigo): faixas de esforços editadas (explodir, juntar, cortar,
+    # grips). Cada uma {"chave": "x"/"y" (positivos) ou lado (negativos), "t0", "t1" (transversal às barras),
+    # "a0", "a1" (ao longo delas)}, m. Uma chave com faixas aqui substitui as automáticas dela.
+    faixas_editadas: list[dict] = field(default_factory=list)
     revisao: int = 0
     excecoes: dict[str, dict[str, Any]] = field(default_factory=dict)   # H.3
 

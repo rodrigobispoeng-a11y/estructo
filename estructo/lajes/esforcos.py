@@ -5,7 +5,10 @@ A grelha (K.3) põe barras de laje nas linhas da malha, com a largura tributári
 O momento por metro numa estação é m = M/b (M da barra, b a largura tributária), M > 0 tracionando embaixo
 (na grelha, eixo local z = global z: M = −My, como em `vigas.leitura`).
 
-Regra da região (hipótese conservadora da D-440, até a L.3 completa com faixas e suavização):
+Faixas (fatia 4, 22/11/2026, `lajes.faixas`): cada alinhamento da malha é uma faixa com o pico dela e a origem; os
+positivos de cada direção são agrupados pelos critérios %M1 e %M2 do TQS (D-444). O Md da camada continua o pico.
+
+Regra da região (hipótese conservadora da D-440):
 - positivo de cada direção: o MAIOR m positivo entre as barras da malha nessa direção, em todas as combinações de ELU;
 - negativo de cada borda: o MAIOR |m| negativo entre as estações das barras perpendiculares à borda que ficam a até
   meia largura da viga + uma malha do eixo dela (o trecho sobre a viga é plastificado pelo G11/G12 e fica quase nulo
@@ -17,6 +20,7 @@ from dataclasses import dataclass, field
 
 from estructo.analitico import combinacoes as cm
 from estructo.fundacoes.blocos import cargas as cb
+from estructo.lajes import faixas as fx
 
 
 @dataclass
@@ -26,6 +30,9 @@ class MomentosLaje:
     negativo: dict = field(default_factory=dict)      # lado → m (≥ 0)
     origem: dict = field(default_factory=dict)        # "x", "y", "y0"... → nome da combinação
     barras: int = 0
+    faixas: dict = field(default_factory=dict)        # "x"/"y" (positivos) e lado (negativos) → [fx.Faixa]
+    agrupamentos: dict = field(default_factory=dict)  # direção → fx.Agrupamento dos positivos
+    alcance_negativo: dict = field(default_factory=dict)  # lado → m do eixo até a última estação com m < 0
 
 
 def _direcao(b) -> str | None:
@@ -37,7 +44,8 @@ def _direcao(b) -> str | None:
     return None
 
 
-def momentos(proc, painel, malha: float) -> MomentosLaje:
+def momentos(proc, painel, malha: float, pm1: float = 0.90, pm2: float = 0.05,
+             regra_demais: str = fx.DEMAIS_MEDIA) -> MomentosLaje:
     """Envoltória de ELU dos momentos por metro do `painel` na grelha resolvida `proc`
     (`vigas.processamento.ProcessamentoGrelha`). `malha`: espaçamento da malha (critério da grelha), m."""
     snap = proc.snapshot
@@ -53,24 +61,58 @@ def momentos(proc, painel, malha: float) -> MomentosLaje:
     for c in elu:
         cm.combinar(proc.resultados, c)                # as mesmas recusas da superposição
     casos = sorted({caso for c in elu for caso, _f in c.parcelas})
+    picos: dict = {}                                   # (chave, alinhamento) → Faixa
     for b in barras:
         d = _direcao(b)
         largura = float(b.largura_tributaria)
+        transversal = _alinhamento(snap, b, d, painel)
         for e in cm.estacoes(snap, b.id):
             p = cm.ponto_da_estacao(snap, e)
             # My de cada caso uma vez; as combinações são lineares (superposição)
             my = {caso: float(cm.esforcos_na_estacao(snap, proc.resultados[caso], e)[4]) for caso in casos}
             for c in elu:
-                m = -sum(f * my[caso] for caso, f in c.parcelas) / largura
+                mb = -sum(f * my[caso] for caso, f in c.parcelas)
+                m = mb / largura
+                _pico(picos, d, d, transversal, largura, m, c.nome, b.id, p, mb)
                 if m > res.positivo[d]:
                     res.positivo[d] = m
                     res.origem[d] = c.nome
                 if m < 0:
+                    # alcance do negativo (o TQS cota a faixa negativa até onde o momento troca de sinal)
+                    l0, l1 = painel.lados_da_direcao(d)
+                    e0, e1 = painel.eixos(d)
+                    coord_d = p[0] if d == "x" else p[1]
+                    perto, dist = (l0, coord_d - e0) if coord_d - e0 <= e1 - coord_d else (l1, e1 - coord_d)
+                    if dist > res.alcance_negativo.get(perto, 0.0):
+                        res.alcance_negativo[perto] = dist
                     for lado in painel.lados_da_direcao(d):
                         ap = painel.apoios[lado]
                         eixo = {"x0": painel.x0, "x1": painel.x1, "y0": painel.y0, "y1": painel.y1}[lado]
                         coord = p[0] if d == "x" else p[1]
-                        if abs(coord - eixo) <= ap.b / 2 + malha + 1e-6 and -m > res.negativo[lado]:
-                            res.negativo[lado] = -m
-                            res.origem[lado] = c.nome
+                        if abs(coord - eixo) <= ap.b / 2 + malha + 1e-6:
+                            _pico(picos, lado, d, transversal, largura, -m, c.nome, b.id, p, mb)
+                            if -m > res.negativo[lado]:
+                                res.negativo[lado] = -m
+                                res.origem[lado] = c.nome
+    for (chave, _t), f in sorted(picos.items(), key=lambda kv: (kv[0][0], kv[0][1])):
+        res.faixas.setdefault(chave, []).append(f)
+    for d in ("x", "y"):
+        res.agrupamentos[d] = fx.agrupar([f for f in res.faixas.get(d, []) if f.m > 0], pm1, pm2, regra_demais)
     return res
+
+
+def _alinhamento(snap, b, d: str, painel) -> float:
+    """A coordenada transversal do alinhamento da barra (y das barras em x). A barra inclinada do canto (a malha liga
+    o canto do eixo das vigas ao primeiro nó interno) entra no alinhamento do nó interno."""
+    k = 1 if d == "x" else 0
+    lim = (painel.y0, painel.y1) if d == "x" else (painel.x0, painel.x1)
+    cs = [(n.x, n.y)[k] for n in (snap.no(b.no_i), snap.no(b.no_j))]
+    dentro = [c for c in cs if lim[0] + 1e-3 < c < lim[1] - 1e-3]
+    return round((dentro or cs)[0], 4)
+
+
+def _pico(picos, chave, d, transversal, largura, m, comb, barra_id, p, mb) -> None:
+    """Guarda o maior `m` do alinhamento `transversal` da `chave` (direção dos positivos ou lado dos negativos)."""
+    atual = picos.get((chave, transversal))
+    if atual is None or m > atual.m:
+        picos[(chave, transversal)] = fx.Faixa(d, transversal, largura, m, comb, barra_id, (p[0], p[1]), mb)

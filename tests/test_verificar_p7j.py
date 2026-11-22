@@ -133,7 +133,7 @@ def test_menu_verificar_na_pasta_e_reedicao_pede_confirmacao(janela, monkeypatch
     class Falsa:
         verificar_pedido = False
 
-        def __init__(self, doc, parent=None):
+        def __init__(self, doc, parent=None, **_kw):     # projeto e edificio (botões de grelha e faixas)
             self.doc = doc
 
         def exec(self):

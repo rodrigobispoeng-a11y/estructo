@@ -469,6 +469,21 @@ def _largura_viga_comum(painel, pos, faixa) -> float:
 FOLGA_TEXTO_FAIXA_MM = 1.0
 
 
+def _centrar_chamadas_longas(ferros, mm) -> None:
+    """Pedido do Eng. Rodrigo (22/11/2026 18h59 Cuiabá, negativo de continuidade da nervurada): ferro comprido leva a
+    descrição em UMA linha, centrada no trecho reto. O negativo de continuidade só fica com a chamada numa das metades
+    (fora da viga comum, em duas linhas) quando a chamada não cabe numa linha no trecho reto inteiro."""
+    from estructo.desenho import ferro_desenho as fd
+    from estructo.desenho.fonte_romans import largura_do_texto
+    alt = fd._altura("texto.corrente")
+    for f in ferros:
+        if f.meio_chamada is None or f.vao_chamada is None:
+            continue
+        reta = max(math.dist(a, b) for a, b in zip(f.pontos, f.pontos[1:]))
+        if largura_do_texto(fd.texto_chamada(f, formato=fd.FORMATO_LAJE), alt) * mm <= reta:
+            f.meio_chamada = f.meio_reta = f.vao_chamada = None
+
+
 def _afastar_textos_das_faixas(ferros, mm) -> None:
     """A largura «(L)» de cada faixa fica junto da ponta direita dela (no sentido de leitura); se a faixa de outra
     barra cruza ali, o texto recua até depois do cruzamento (pedido de 21/11/2026: texto da faixa à direita)."""
@@ -612,6 +627,7 @@ def documento(edificio, pavimento, processadas: list, face: str, escala: int = E
             objetos.append(_texto(N_NOME, a.nome, ((ax0 + ax1) / 2 - w / 2, ay1 - (DIM_MM + 1.5) * mm), DIM_MM))
     if face == dm.SUPERIOR and xs and any(getattr(lp, "vazios_laje", None) for lp in processadas):
         detalhes_dos_shafts(objetos, pavimento, processadas, escala, min(ys) - 2 * AFASTA_DETALHE_MM * mm, min(xs))
+    _centrar_chamadas_longas([o.ferro for o in objetos if o.ferro is not None], mm)
     _afastar_textos_das_faixas([o.ferro for o in objetos if o.ferro is not None], mm)
     _afastar_chamadas_das_barras([o.ferro for o in objetos if o.ferro is not None], mm)
     _deslocar_titulos_das_vigas(objetos, rotulos_viga, [o.ferro for o in objetos if o.ferro is not None], escala, mm)

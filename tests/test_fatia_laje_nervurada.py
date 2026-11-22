@@ -235,6 +235,11 @@ def test_continuidade_entre_nervuradas():
     cont = [p for p in l1.armacao.posicoes if p.papel == dm.NEGATIVA_CONTINUIDADE]
     assert len(cont) == 1 and cont[0].direcao == "x"
     assert not any(p.papel == dm.NEGATIVA_CONTINUIDADE for p in l2.armacao.posicoes)
+    # as barras representativas das duas lajes não ficam no mesmo alinhamento (pedido de 22/11/2026 19h00)
+    def ys(lp):
+        return [f.eixo[0][1] for p in lp.armacao.posicoes if p.face == dm.INFERIOR and p.direcao == "x"
+                for f in p.faixas]
+    assert all(abs(a - b) > 0.05 for a in ys(l1) for b in ys(l2))
     # o positivo em x acaba reto na viga comum
     px = next(p for p in l1.armacao.posicoes if p.face == dm.INFERIOR and p.direcao == "x")
     assert px.trechos[2] == 0 and px.trechos[0] > 0

@@ -19,6 +19,19 @@ prancha emitida.
 nervuras contra a placa ortótropa de Huber (Timoshenko, 10 %), processamento e posições, memória, capitel, continuidade,
 «C/NERV» e cubetas na planta, detalhar e emitir. `test_janela_criterios` (+2 critérios).
 
+## Ajustes pedidos na validação (22/11/2026 19h00–19h22 Cuiabá)
+- Chamada de ferro comprido em uma linha, centrada no ferro, e o comprimento do trecho reto também centrado
+  (`laje_desenho._centrar_chamadas_longas`; vale para todas as lajes); a chamada só sai do centro se uma linha cruzar o
+  próprio texto (folga de 1 mm).
+- Positivos por nervura de lajes vizinhas no mesmo alinhamento: a barra vai para a nervura ao lado; na faixa de uma
+  nervura só, fica dentro da nervura deslocada 0,3·bw.
+- Cubeta acima de 60 cm: armadura de mesa em tela soldada, a mesa dimensionada à flexão (placa apoiada de lado =
+  intereixo, Timoshenko §30) e a tela sugerida = a menor quadrada que atende (critérios
+  `lajes_nervurada_mesa_intereixo` e `lajes_nervurada_tela` «Automática»); detalhe da tela na prancha; D-500 item 11.
+
+## Aprovação
+Positiva aprovada às 19h23 e negativa e tela às 19h25 (22/11/2026, Cuiabá).
+
 ## Pendências
-- Validação visual do Eng. Rodrigo (sem prancha de nervurada do escritório: D-500).
-- Estribos nas nervuras (V > VRd1), capitel/região maciça, intereixo > 65 cm, tela na capa (D-500 itens 5, 8, 11).
+- Estribos nas nervuras (V > VRd1), capitel/região maciça, intereixo > 65 cm (D-500 itens 5 e 8).
+- Textos centrados podem cruzar as linhas da viga comum (oferecido interromper as linhas sob o texto; sem resposta).

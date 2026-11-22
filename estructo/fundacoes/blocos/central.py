@@ -131,7 +131,9 @@ def avisos_de_bloco(nome: str, ident: str, pavimento_id: str | None, ponto, r) -
         if c.complementares is not None:
             cont_ruins += [(k.taxa, k.pilar, c.combinacao) for k in c.complementares.contato if k.taxa > 1.0 + TOL]
         for b in c.trelica.barras:
-            if b.barra.tipo == "biela" and b.theta is not None and b.forca < -TOL \
+            m_ = c.trelica.modelo
+            escora = m_.nos[b.barra.i].tipo == m_.nos[b.barra.j].tipo == "estaca"   # D-480: escora horizontal
+            if b.barra.tipo == "biela" and b.theta is not None and b.forca < -TOL and not escora \
                     and math.tan(math.radians(b.theta)) < tg_min - 1e-6:
                 m = c.trelica.modelo
                 fora.append((b.theta, f"{m.nos[b.barra.i].id}–{m.nos[b.barra.j].id}", c.combinacao))

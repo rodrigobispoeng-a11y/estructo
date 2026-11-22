@@ -77,6 +77,7 @@ class Traco:
     altura: float = 0.0
     angulo: float = 0.0
     padrao: str = "SOLID"
+    cor: int | None = None                 # hachura: nível ACI próprio (bolha do eixo, 251); None = da layer
     espessura_mm: float | None = None      # texto: traço impresso próprio (títulos 0,3 / dimensões 0,2, 21/11/2026)
     elemento_id: str = ""
     orientacao: str = ""
@@ -232,9 +233,9 @@ def gravar(tracos, config: cd.ConfigDwg | None = None, caminho=None, unidade: st
                 else:
                     novas.append(msp.add_lwpolyline([pt(q) for q in anel], close=t.fechada, dxfattribs=atrib))
         elif t.tipo == "hachura":
-            h = msp.add_hatch(color=256, dxfattribs=atrib)
+            h = msp.add_hatch(color=t.cor or 256, dxfattribs=atrib)
             if t.padrao == "SOLID":
-                h.set_solid_fill(color=256)
+                h.set_solid_fill(color=t.cor or 256)
             else:
                 h.set_pattern_fill(t.padrao, color=256, angle=t.angulo,
                                    scale=ESPACAMENTO_HACHURA_MM * papel / ESPACAMENTO_ANSI31)

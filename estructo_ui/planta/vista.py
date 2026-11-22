@@ -4128,6 +4128,8 @@ class VistaPlanta(VistaDesenho2D):
                 cheia = QPen(cor, 1.0)
                 cheia.setCosmetic(True)
                 bolha.setPen(cheia)
+                # 21/11/2026 23h07: hachura cinza-escuro (nível 251) no círculo, pelo esquema (Eixo, bolha)
+                bolha.setBrush(QColor(self.fundo_parte("Eixo", "bolha")))
                 bolha.setData(1, "bolha_eixo")
                 t = TextoCad(eixo.nome, raiz)
                 t.setFont(fonte)

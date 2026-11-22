@@ -1240,7 +1240,7 @@
     "modelador": {
      "visivel": true,
      "nivel": 8,
-     "hachura_nivel": 0,
+     "hachura_nivel": 251,
      "hachura_transparencia": 0,
      "estilo_linha": "Contínua",
      "espessura_px": 1
@@ -1248,7 +1248,7 @@
     "verificacao": {
      "visivel": true,
      "nivel": 8,
-     "hachura_nivel": 0,
+     "hachura_nivel": 251,
      "hachura_transparencia": 0,
      "estilo_linha": "Contínua",
      "espessura_px": 1
@@ -1256,7 +1256,7 @@
     "formas": {
      "visivel": true,
      "nivel": 5,
-     "hachura_nivel": 0,
+     "hachura_nivel": 251,
      "hachura_transparencia": 0,
      "estilo_linha": "Contínua",
      "espessura_px": 1

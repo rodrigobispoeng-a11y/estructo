@@ -245,8 +245,11 @@ class _Leitor:
                     _quase_branco(pincel.color()) or (fundo is not None and pincel.color().rgb() == fundo.rgb()))):
                 regiao = [a for a in aneis if len(a) >= 3]
                 if regiao and parte_hachura:
+                    cor = None
+                    if _papel(item) == "bolha_eixo":           # 21/11/2026: a hachura 251 da bolha, no nível dela
+                        cor = int(self.vista.parte("Eixo", "bolha").hachura_nivel) or None
                     saida.append(pd.Traco(objeto, parte_hachura, "hachura", tuple(regiao), padrao=padrao[0],
-                                          angulo=padrao[1], elemento_id=ident))
+                                          angulo=padrao[1], elemento_id=ident, cor=cor))
             caneta = item.pen() if hasattr(item, "pen") else None
             if caneta is not None and caneta.style() != Qt.PenStyle.NoPen and caneta.color().alpha() > 0:
                 abertos = tuple(a for a in aneis if not _fechado(a))

@@ -48,7 +48,7 @@ def test_janela_muda_letra_bolha_linha_e_cor_dos_eixos(qtbot):
         return itens[0], bolha, texto
 
     raiz, bolha, texto = partes()
-    assert bolha.rect().width() == pytest.approx(2 * 4.0 * 50 / 1000)      # raio de 4 mm a 1:50 = 0,20 m
+    assert bolha.rect().width() == pytest.approx(2 * 8.0 * 50 / 1000)      # raio de 8 mm a 1:50: círculo de 0,80 m
     altura_antes = texto.sceneBoundingRect().height()
     dialogo = JanelaEstilosPlanta(janela.projeto.estilo_planta, janela)
     assert not dialogo.barra.botao_aplicar.isEnabled()                    # nada alterado

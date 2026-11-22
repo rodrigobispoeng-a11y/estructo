@@ -160,3 +160,47 @@ def test_ler_laudo_poe_o_furo_nas_tabelas(qtbot, tmp_path, monkeypatch):
     assert c["nspt"] == [(1.0, 2.0), (2.0, 6.0)] and c["nivel_agua"] == 2.0
     assert c["camadas"] == [sg.CamadaSolo(0.0, 2.5, "ARGILA ARENOSA", "Argila arenosa")]
     assert "furo SP 7" in c["fonte"] and j.barra.botao_aplicar.isEnabled() and j.alterado()
+
+
+def test_grafico_do_furo_interativo(qtbot):
+    """Entrada gráfica (pedido de 22/11/2026 9h40): o gráfico mostra fuste, camadas, curva e NA de SP-01; arrastar o
+    ponto de z = 3 até x de N = 10 muda a tabela; clicar na faixa da curva a 5,5 m cria a leitura z = 6 (arredonda ao
+    metro); arrastar a fronteira 1 (2,00 m) para 2,47 m dá 2,45 (passo 0,05) nas duas camadas; o NA vai a 3,00 m.
+    Cotas: boca 100,00 → linha do metro 6 com 94,00."""
+    from estructo_ui.janelas.sondagem import JanelaDadosSondagem
+    from PySide6.QtCore import QPointF
+    j = JanelaDadosSondagem(_sp01())
+    qtbot.addWidget(j)
+    g = j.grafico
+    marcas = [i.data(0) for i in g.cena.items()]
+    assert marcas.count("camada") == 2 and marcas.count("ponto_nspt") == 5 and marcas.count("fuste") == 6
+    assert "na" in marcas and "contorno_fuste" in marcas
+    cotas = {i.text() for i in g.cena.items() if i.data(0) == "cota"}
+    assert {"+100,00", "+94,00"} <= cotas
+    total = next(i.text() for i in g.cena.items() if i.data(0) == "profundidade_total")
+    assert total == "L = 6,00 m"
+    # escala da curva: maior N = 25 → 0 a 30
+    assert g._n_max == 30
+    p = QPointF(g.x_de_n(12.0), g.y_de(3.0))
+    assert g.alvo_em(p) == ("ponto", 3.0)
+    g.pressionar(p)
+    g.mover(QPointF(g.x_de_n(10.0), g.y_de(3.0)))
+    g.soltar()
+    assert (3.0, 10.0) in j.campos()["nspt"]
+    g.pressionar(QPointF(g.x_de_n(8.0), g.y_de(5.6)))
+    g.soltar()
+    assert j.campos()["nspt"][-1] == (6.0, 8.0)
+    y = g.y_de(2.0)
+    assert g.alvo_em(QPointF(180.0, y)) == ("fronteira", 1)
+    g.pressionar(QPointF(180.0, y))
+    g.mover(QPointF(180.0, g.y_de(2.47)))
+    g.soltar()
+    c = j.campos()["camadas"]
+    assert (c[0].base, c[1].topo) == (pytest.approx(2.45), pytest.approx(2.45))
+    g.pressionar(QPointF(180.0, g.y_de(1.5)))
+    g.mover(QPointF(180.0, g.y_de(3.0)))
+    g.soltar()
+    assert j.campos()["nivel_agua"] == pytest.approx(3.0)
+    g.pressionar(QPointF(g.x_de_n(10.0), g.y_de(3.0)), direito=True)
+    assert all(z != 3.0 for z, _n in j.campos()["nspt"])
+    assert j.alterado() and j.barra.botao_aplicar.isEnabled()

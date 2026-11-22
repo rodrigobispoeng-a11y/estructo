@@ -2153,7 +2153,11 @@ class JanelaPrincipal(QMainWindow):
         Ctrl+Z."""
         from estructo_ui.janelas.sondagem import JanelaDadosSondagem
         s = objeto.obj
-        self.janela_dados_sondagem = janela = JanelaDadosSondagem(s, self)
+        planta = self._planta_de_trabalho()
+        e = getattr(planta, "edificio", None)
+        pav = next((p for p in e.pavimentos if any(x is s for x in p.sondagens)), None) if e is not None else None
+        self.janela_dados_sondagem = janela = JanelaDadosSondagem(
+            s, self, cota_planta=float(pav.cota) if pav is not None else 0.0)   # boca vazia = cota da planta
         if self.executar_janela_esquema(janela) and janela.alterado():
             self._aplicar_pelo_dominio([objeto], janela.campos())
             self._ao_clicar_no_3d(s.id, False)

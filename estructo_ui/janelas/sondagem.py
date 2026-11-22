@@ -21,6 +21,7 @@ from PySide6.QtWidgets import (
 
 from estructo.modelo import sondagens as sg
 from estructo_ui.entrada import BarraAplicarCancelar
+from estructo_ui.janelas.grafico_furo import GraficoFuro
 from estructo_ui.tema import CORES
 
 SEM_TIPO = "(não classificado)"
@@ -40,31 +41,45 @@ def _txt(v) -> str:
 class JanelaDadosSondagem(QDialog):
     """`campos()` devolve {nspt, camadas, nivel_agua, seco, fonte} (cópias; a sondagem não muda aqui)."""
 
-    def __init__(self, sondagem: sg.Sondagem, pai: QWidget | None = None, ler_arquivo=None) -> None:
+    def __init__(self, sondagem: sg.Sondagem, pai: QWidget | None = None, ler_arquivo=None,
+                 cota_planta: float = 0.0) -> None:
         super().__init__(pai)
         self.setObjectName("janelaDadosSondagem")
         self.setWindowTitle(f"Dados do furo — {sondagem.nome}")
-        self.resize(900, 560)
+        self.resize(1280, 860)
         self.sondagem = sondagem
+        self.cota_planta = float(cota_planta)
         self._ler_arquivo = ler_arquivo                # os testes trocam o diálogo de arquivo
         self._inicial = self._dos(sondagem)
         coluna = QVBoxLayout(self)
         meio = QHBoxLayout()
-        esq = QVBoxLayout()
-        esq.addWidget(QLabel("NSPT por metro (profundidade z em m, N nos 30 cm finais; vazio = sem leitura)"))
+        graf = QVBoxLayout()
+        dica = QLabel("Arraste os pontos da curva para mudar o NSPT; clique na faixa da curva para criar a leitura do "
+                      "metro e use o botão direito para apagar. Arraste as fronteiras das camadas e o NA na coluna do "
+                      "solo.")
+        dica.setWordWrap(True)
+        dica.setStyleSheet(f"color:{CORES.texto_secundario};")
+        graf.addWidget(dica)
+        self.grafico = GraficoFuro(self)
+        self.grafico.nsptDefinido.connect(self.definir_nspt)
+        self.grafico.nsptRemovido.connect(self.remover_nspt)
+        self.grafico.fronteiraMovida.connect(self.mover_fronteira)
+        self.grafico.naMovido.connect(self.mover_na)
+        graf.addWidget(self.grafico, 1)
+        meio.addLayout(graf, 4)
+        dir_ = QVBoxLayout()
+        dir_.addWidget(QLabel("NSPT por metro (profundidade z em m, N nos 30 cm finais; vazio = sem leitura)"))
         self.tabela_nspt = QTableWidget(0, 2)
         self.tabela_nspt.setObjectName("tabelaNspt")
         self.tabela_nspt.setHorizontalHeaderLabels(("z (m)", "NSPT"))
         self.tabela_nspt.horizontalHeader().setSectionResizeMode(QHeaderView.ResizeMode.Stretch)
-        esq.addWidget(self.tabela_nspt, 1)
+        dir_.addWidget(self.tabela_nspt, 1)
         b1 = QHBoxLayout()
         for texto, func in (("Adicionar metro", self.adicionar_leitura), ("Remover", self._remover_leitura)):
             b = QPushButton(texto)
             b.clicked.connect(lambda *_, f=func: f())
             b1.addWidget(b)
-        esq.addLayout(b1)
-        meio.addLayout(esq, 2)
-        dir_ = QVBoxLayout()
+        dir_.addLayout(b1)
         dir_.addWidget(QLabel("Camadas (topo e base em m de profundidade, contíguas, de cima para baixo)"))
         self.tabela_camadas = QTableWidget(0, 4)
         self.tabela_camadas.setObjectName("tabelaCamadasSolo")
@@ -77,7 +92,7 @@ class JanelaDadosSondagem(QDialog):
             b.clicked.connect(lambda *_, f=func: f())
             b2.addWidget(b)
         dir_.addLayout(b2)
-        meio.addLayout(dir_, 3)
+        meio.addLayout(dir_, 5)
         coluna.addLayout(meio, 1)
         linha_na = QHBoxLayout()
         linha_na.addWidget(QLabel("NA (profundidade, m):"))
@@ -172,6 +187,65 @@ class JanelaDadosSondagem(QDialog):
         if not antes and hasattr(self, "barra"):
             self._atualizar()
 
+    # --- entrada gráfica (o gráfico pede; as tabelas guardam) ----------------------------------------------------
+    def _linhas_nspt(self) -> list[tuple[float | None, str]]:
+        return [(_numero(self._texto(self.tabela_nspt, i, 0)), self._texto(self.tabela_nspt, i, 1))
+                for i in range(self.tabela_nspt.rowCount())]
+
+    def definir_nspt(self, z: float, n: float | None) -> None:
+        """N do metro z (cria a leitura na ordem das profundidades se ainda não existe)."""
+        t = self.tabela_nspt
+        try:
+            linhas = self._linhas_nspt()
+        except ValueError:
+            return
+        i = next((k for k, (zz, _n) in enumerate(linhas) if zz is not None and abs(zz - z) < 1e-6), None)
+        antes = t.blockSignals(True)
+        if i is None:
+            i = next((k for k, (zz, _n) in enumerate(linhas) if zz is not None and zz > z), len(linhas))
+            t.insertRow(i)
+            t.setItem(i, 0, QTableWidgetItem(_txt(z)))
+            t.setItem(i, 1, QTableWidgetItem(""))
+        t.item(i, 1).setText(_txt(n))
+        t.blockSignals(antes)
+        t.setCurrentCell(i, 1)
+        self._atualizar()
+
+    def remover_nspt(self, z: float) -> None:
+        try:
+            linhas = self._linhas_nspt()
+        except ValueError:
+            return
+        i = next((k for k, (zz, _n) in enumerate(linhas) if zz is not None and abs(zz - z) < 1e-6), None)
+        if i is not None:
+            self.tabela_nspt.removeRow(i)
+            self._atualizar()
+
+    def mover_fronteira(self, k: int, prof: float) -> None:
+        """Fronteira k (1 = base da 1ª camada e topo da 2ª…; a última é a base da última camada), entre os vizinhos
+        com 0,05 m de folga."""
+        t = self.tabela_camadas
+        try:
+            topos = [_numero(self._texto(t, i, 0)) for i in range(t.rowCount())]
+            bases = [_numero(self._texto(t, i, 1)) for i in range(t.rowCount())]
+        except ValueError:
+            return
+        if not 1 <= k <= t.rowCount() or topos[k - 1] is None:
+            return
+        minimo = topos[k - 1] + 0.05
+        maximo = bases[k] - 0.05 if k < t.rowCount() and bases[k] is not None else 1e9
+        prof = round(min(max(prof, minimo), maximo), 2)
+        antes = t.blockSignals(True)
+        t.item(k - 1, 1).setText(_txt(prof))
+        if k < t.rowCount():
+            t.item(k, 0).setText(_txt(prof))
+        t.blockSignals(antes)
+        self._atualizar()
+
+    def mover_na(self, prof: float) -> None:
+        self.seco.setChecked(False)
+        self.na.setText(_txt(round(max(prof, 0.0), 2)))
+
     def ler_laudo(self, caminho: str | None = None) -> bool:
         """O primeiro furo lido do PDF vai para as tabelas (a conferir antes do OK)."""
         from estructo.fundacoes.sapatas.sapatacalc import sondagem as leitor
@@ -244,6 +318,12 @@ class JanelaDadosSondagem(QDialog):
         erros = self._erros()
         self.erros.setText("\n".join(erros))
         self.barra.botao_aplicar.setEnabled(not erros)
+        self.barra.motivo.setText("" if erros or self.alterado() else "Nada alterado")
+        try:
+            campos = self.campos()
+        except ValueError:
+            campos = None
+        self.grafico.desenhar(campos, sg.cota_da_boca(self.sondagem, self.cota_planta))
 
     def _ok(self) -> None:
         if not self._erros():

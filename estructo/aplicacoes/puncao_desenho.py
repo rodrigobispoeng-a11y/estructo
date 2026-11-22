@@ -82,7 +82,8 @@ def _tracos(i: cdt.Linha, t: float) -> list[cdt.Linha]:
 
 def _separar_titulo_e_notas(des: cdt.Desenho, res, det) -> cdt.Desenho:
     """O título («ARMADURA DE PUNÇÃO – P1» e a escala) e as notas vão para camadas próprias (níveis Título e Notas);
-    todos os textos na base à esquerda e sem os caracteres que a Romans não tem."""
+    todos os textos na base à esquerda e sem os caracteres que a Romans não tem. O nome e as dimensões do pilar que o
+    app escreve na planta saem: o pilar fica identificado só no título (pedido do Eng. Rodrigo, 22/11/2026)."""
     titulo = (f"ARMADURA DE PUNÇÃO – {des.pilar}", f"ESCALA 1:{des.escala}")
     notas = {"NOTAS"}
     if det is not None:
@@ -90,6 +91,8 @@ def _separar_titulo_e_notas(des: cdt.Desenho, res, det) -> cdt.Desenho:
             notas.update(cdt._quebrar(nota, 56))
     itens = []
     for i in des.itens:
+        if isinstance(i, cdt.Texto) and i.camada == cdt.PILAR:
+            continue                  # nome e b/h do pilar só no título (Eng. Rodrigo, 22/11/2026)
         if isinstance(i, cdt.Texto) and i.camada == cdt.TEXTOS:
             if i.texto in titulo:
                 i = replace(i, camada=CAMADA_TITULO)

@@ -56,6 +56,14 @@ def test_titulo_sem_traco_que_a_romans_nao_tem(doc):
     assert sorted(textos) == ["ARMADURA DE PUNÇÃO - P5", "ESCALA 1:25"]
 
 
+def test_nome_e_dimensoes_do_pilar_so_no_titulo(doc):
+    """Pedido do Eng. Rodrigo (22/11/2026): a planta não repete «P5» nem «40/30»; o pilar fica só no título."""
+    textos = [o.anotacao.texto for o in doc.objetos if o.anotacao is not None]
+    assert "P5" not in textos and not any("40/30" in x for x in textos)
+    assert "ARMADURA DE PUNÇÃO - P5" in textos
+    assert not [o for o in doc.objetos if o.anotacao is not None and o.nivel == 1 and o.anotacao.texto]
+
+
 def test_estribos_tracejados_no_ritmo_do_calcpunc(p5, doc):
     des = cdt.desenho(p5.resultado, p5.detalhamento, 25, tabela=False)
     t = des.altura_texto

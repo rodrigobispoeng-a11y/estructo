@@ -1048,6 +1048,9 @@ dos apps da família como referência de aceite. Só DXF até o ADR da bibliotec
     forma (cotas, aterro com hachura de solo, níveis do edifício) e seção de armação sem linhas de chamada; corridos em
     faixa «C=CORR» com dois círculos; croquis no alinhamento; espaçamento em todas as chamadas; ferro de amarração na
     quina da base; contorno e ferros com 0,35 mm.
+  - [x] P.17n Limpar edifício (pedido do Eng. Rodrigo de 22/11/2026): botão em Ferramentas › Modelo que apaga os
+    resultados do processamento, os desenhos de armação (gerados; editados e à mão só se marcados) e os arquivos da
+    pasta de resultados, sem tocar no modelo, nas folhas nem no desenho de folha emitida (`estructo/limpeza.py`, D-459)
 - [ ] P.15 Fluxo lançar → processar → detalhar → editar → emitir no edifício-modelo (nova prioridade do Eng. Rodrigo de
   15/11/2026 19h07 UTC: funcionalidade do modelador, editor de armaduras e emissão com um detalhamento padrão de cada
   elemento)

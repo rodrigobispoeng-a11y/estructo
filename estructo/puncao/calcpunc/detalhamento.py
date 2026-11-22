@@ -2570,6 +2570,25 @@ def _cotas_pilar(f: _Folha, p: calc.Pilar, alcance: tuple[float, float, float, f
     px0, px1, py0, py1 = p.caixa                 # no L, o retângulo envolvente
     y_cota = acima(max(y1, py1) + 1.5 * t, px0, px1)
     x_cota = esquerda(min(x0, px0) - 1.5 * t, py0, py1)
+    if f.evitar_textos and not _em_l(p) and p.livres:
+        # Estructo (Rodrigo, 22/11): nos pilares de borda e de canto, a cota paralela à borda livre
+        # vai para o lado dela, onde não há armadura; a outra fica onde estava
+        livres = p.livres
+        d = 1.5 * t
+        if pm.INFERIOR in livres:
+            cota_b = Cota(COTAS, px0, py0, px1, py0, -d, _br(p.b))
+        elif pm.SUPERIOR in livres:
+            cota_b = Cota(COTAS, px0, py1, px1, py1, d, _br(p.b))
+        else:
+            cota_b = Cota(COTAS, px0, py1, px1, py1, y_cota - py1, _br(p.b))
+        if pm.ESQUERDA in livres:
+            cota_h = Cota(COTAS, px0, py0, px0, py1, d, _br(p.h))
+        elif pm.DIREITA in livres:
+            cota_h = Cota(COTAS, px1, py0, px1, py1, -d, _br(p.h))
+        else:
+            cota_h = Cota(COTAS, px0, py0, px0, py1, px0 - x_cota, _br(p.h))
+        f.por([cota_b, cota_h])
+        return y_cota
     if _em_l(p):
         # L: abas na primeira fileira (tx | bx − tx e ty | hy − ty) e as dimensões totais na
         # segunda, 1,8 altura de texto além

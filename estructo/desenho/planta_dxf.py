@@ -77,6 +77,7 @@ class Traco:
     altura: float = 0.0
     angulo: float = 0.0
     padrao: str = "SOLID"
+    espessura_mm: float | None = None      # texto: traço impresso próprio (títulos 0,3 / dimensões 0,2, 21/11/2026)
     elemento_id: str = ""
     orientacao: str = ""
 
@@ -270,6 +271,8 @@ def gravar(tracos, config: cd.ConfigDwg | None = None, caminho=None, unidade: st
             e = msp.add_text(t.texto.replace("\n", " "), height=t.altura * k,
                              dxfattribs={**atrib, "style": estilo, "rotation": float(t.angulo)})
             e.set_placement(pt(t.pontos[0][0]), align=TextEntityAlignment.LEFT)
+            if t.espessura_mm:
+                e.dxf.lineweight = round(cd.lineweight(t.espessura_mm) * 100)
             novas.append(e)
         for e in novas:
             rel.entidades[e.dxftype()] += 1

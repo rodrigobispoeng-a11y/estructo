@@ -374,6 +374,10 @@ def _simbolo_de_nivel(cx: float, cy: float, largura_texto: float) -> QPainterPat
     return simbolo
 
 
+ESPESSURA_TITULO_MM = 0.30      # 21/11/2026 23h (Eng. Rodrigo): traço dos títulos na plotagem
+ESPESSURA_DIMENSAO_MM = 0.20    # e o das dimensões
+
+
 def _caneta_1px(cor) -> QPen:
     """Caneta de 1 px na tela (cosmética: não engrossa com o zoom nem com a escala da anotação)."""
     caneta = QPen(QColor(cor), 1.0)
@@ -1747,7 +1751,7 @@ class VistaPlanta(VistaDesenho2D):
                 if f.dimensao_superior:                 # variação de seção: a de cima numa terceira linha
                     sup = TextoCad(f.dimensao_superior, titulo)   # acompanha a dimensão
                     sup.setFont(fonte)
-                    sup.setBrush(QColor(cores["dim_pilar"]))
+                    sup.setBrush(QColor(cores["dim_pilar"] if f.tipo == "Pilar" else cores[f"dimensao.{f.tipo}"]))
                     sup.setPos(0, at - 2 + ad)
                     sup.setData(1, "rotulo")
                     sup.setVisible(dim.isVisible())
@@ -1790,6 +1794,11 @@ class VistaPlanta(VistaDesenho2D):
             if isinstance(filho, QGraphicsSimpleTextItem):
                 alvo = pl.ALTURAS_TEXTO_MM["nivel"] if filho.data(1) == "nivel" else pl.ALTURA_TEXTO_MM
                 filho.setScale(pl.altura_no_modelo(alvo, self.escala_vista) / (QFontMetricsF(filho.font()).capHeight() * k))
+        if self.modo_plotagem:     # 21/11/2026 23h: títulos 0,3 mm e dimensões 0,2 mm no papel
+            titulo.espessura_papel = (ESPESSURA_TITULO_MM, pl.ALTURAS_TEXTO_MM["titulo"] if dupla else pl.ALTURA_TEXTO_MM)
+            for filho in (dim, sup):
+                if filho is not None:
+                    filho.espessura_papel = (ESPESSURA_DIMENSAO_MM, pl.ALTURA_TEXTO_MM)
         titulo.setPos(*f.posicao_rotulo)
         titulo.setData(1, "rotulo")
         titulo.setData(3, f.angulo_rotulo)

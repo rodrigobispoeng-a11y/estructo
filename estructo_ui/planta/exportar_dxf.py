@@ -11,7 +11,7 @@ from __future__ import annotations
 import math
 
 from PySide6.QtCore import QPointF
-from PySide6.QtGui import QFontMetricsF, QPainterPath, Qt
+from PySide6.QtGui import QFontMetricsF, QPainterPath, QTransform, Qt
 from PySide6.QtWidgets import (QGraphicsEllipseItem, QGraphicsLineItem, QGraphicsPathItem,
                                QGraphicsPolygonItem, QGraphicsRectItem, QGraphicsSimpleTextItem, QGraphicsTextItem)
 
@@ -37,6 +37,9 @@ PAPEIS_DE_CORTE = {"linha_corte", "seta_corte", "vista_corte", "corte", "nivel_c
 _OBJETO_DO_DESENHO = {"Texto": "Texto", "Nota": "Nota", "Nível": "Nível", "Inclinação": "Inclinação",
                       "Título": "Título", "Nuvem": "Nuvem", "Chamada": "Chamada", "Tag": "Tag"}
 LIMIAR_BRANCO = 245            # fundo claro: preenchimento quase branco é o "apagar" do que está atrás, não hachura
+
+
+FATOR_CURVAS = 1000.0       # aproximação das curvas em mm de modelo (ver `_aneis`)
 
 
 def _papel(item) -> str:
@@ -73,8 +76,11 @@ def _caminho(item) -> QPainterPath | None:
 def _aneis(item, caminho: QPainterPath) -> list[tuple[tuple[float, float], ...]]:
     """Os subcaminhos em coordenadas da cena (m do modelo), curvas aproximadas por segmentos."""
     saida = []
-    for poligono in caminho.toSubpathPolygons(item.sceneTransform()):
-        pts = tuple((p.x(), p.y()) for p in poligono)
+    # 22/11/2026 (cantos arredondados das cubetas): o Qt aproxima as curvas com tolerância fixa nas unidades do
+    # caminho; em metros um raio de 5 cm vira um chanfro. Aproxima em mm (×1000) e volta para m.
+    escala = item.sceneTransform() * QTransform.fromScale(FATOR_CURVAS, FATOR_CURVAS)
+    for poligono in caminho.toSubpathPolygons(escala):
+        pts = tuple((p.x() / FATOR_CURVAS, p.y() / FATOR_CURVAS) for p in poligono)
         limpos = [pts[0]] if pts else []
         for p in pts[1:]:
             if math.dist(p, limpos[-1]) > 1e-9:
@@ -222,9 +228,7 @@ class _Leitor:
                     cotas_vistas.append(ident)
                 continue
             if isinstance(item, QGraphicsSimpleTextItem):
-                t = self._texto(item, objeto, parte_texto, ident)
-                if t is not None:
-                    saida.append(t)
+                saida += self._texto(item, objeto, parte_texto, ident)
                 continue
             if isinstance(item, QGraphicsTextItem):          # nota (texto rico): uma linha de texto por linha
                 saida += self._texto_rico(item, objeto, ident)
@@ -254,21 +258,30 @@ class _Leitor:
         return saida + self.tracos_das_cotas(cotas_vistas)
 
     @staticmethod
-    def _texto(item: QGraphicsSimpleTextItem, objeto: str, parte: str, ident: str) -> pd.Traco | None:
-        conteudo = item.text().strip()
-        if not conteudo or item.brush().color().alpha() == 0:
-            return None
+    def _texto(item: QGraphicsSimpleTextItem, objeto: str, parte: str, ident: str) -> list[pd.Traco]:
+        """Uma linha de texto por linha do item (o rótulo do bloco tem «HF=» e «NE= Ø=» em linhas próprias), com o
+        traço impresso do item quando ele tem um (`espessura_papel`, plotagem)."""
+        if not item.text().strip() or item.brush().color().alpha() == 0:
+            return []
         m = QFontMetricsF(item.font())
         tr = item.sceneTransform()
-        base = tr.map(QPointF(0.0, m.ascent()))                  # canto esquerdo da linha de base
-        x = tr.map(QPointF(1.0, m.ascent()))
-        y = tr.map(QPointF(0.0, m.ascent() - 1.0))                 # para cima no texto
-        altura = m.capHeight() * math.hypot(y.x() - base.x(), y.y() - base.y())
-        angulo = pd.angulo_do_vetor(x.x() - base.x(), x.y() - base.y())
-        if altura <= 0:
-            return None
-        return pd.Traco(objeto, parte, "texto", (((base.x(), base.y()),),), texto=conteudo, altura=altura,
-                        angulo=angulo, elemento_id=ident)
+        esp = getattr(item, "espessura_papel", None)
+        saida = []
+        for n, linha in enumerate(item.text().split("\n")):
+            conteudo = linha.strip()
+            if not conteudo:
+                continue
+            yb = m.ascent() + n * m.height()
+            base = tr.map(QPointF(0.0, yb))                      # canto esquerdo da linha de base
+            x = tr.map(QPointF(1.0, yb))
+            y = tr.map(QPointF(0.0, yb - 1.0))                   # para cima no texto
+            altura = m.capHeight() * math.hypot(y.x() - base.x(), y.y() - base.y())
+            if altura <= 0:
+                continue
+            saida.append(pd.Traco(objeto, parte, "texto", (((base.x(), base.y()),),), texto=conteudo, altura=altura,
+                                  angulo=pd.angulo_do_vetor(x.x() - base.x(), x.y() - base.y()), elemento_id=ident,
+                                  espessura_mm=esp[0] if esp else None))
+        return saida
 
     @staticmethod
     def _texto_rico(item: QGraphicsTextItem, objeto: str, ident: str) -> list[pd.Traco]:

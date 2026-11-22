@@ -268,3 +268,21 @@ def test_caixa_de_escopo_nao_rouba_o_clique_de_dentro(qtbot):
     traco = planta.canvas.mapFromScene(QPointF(3.0, 5.0))       # o lado de trás da caixa
     perto = planta.canvas.items(traco.x() - 2, traco.y() - 2, 5, 5)
     assert any(i.data(1) in ITENS_DO_CORTE for i in perto)
+
+
+def test_na_plotagem_so_o_simbolo_e_a_letra_do_corte(qtbot):
+    """22/11/2026 (Eng. Rodrigo): no modo de plotagem o corte mostra só o símbolo e a letra; a linha tracejada que
+    cruza a planta e a caixa de escopo ficam só na edição."""
+    janela, planta, ed, tipo = _janela(qtbot)
+    planta.acoes_corte["edificio"].trigger()
+    for p in ((5.0, -2.0), (5.0, 12.0), (3.0, 4.0)):
+        planta.ponto_escolhido(p)
+    planta.cancelar()
+    planta.cancelar()
+    tipos = lambda: {i.data(1) for i in planta.cena.items()}      # noqa: E731
+    assert {"linha_corte", "escopo_corte", "seta_corte", "titulo_corte"} <= tipos()
+    planta.definir_estado_plotagem("formas")
+    assert "linha_corte" not in tipos() and "escopo_corte" not in tipos()
+    assert {"seta_corte", "titulo_corte"} <= tipos()
+    planta.definir_estado_plotagem("modelador")
+    assert {"linha_corte", "escopo_corte"} <= tipos()

@@ -341,6 +341,13 @@ def _simbolo_de_nivel(cx: float, cy: float, largura_texto: float) -> QPainterPat
     return simbolo
 
 
+def _caneta_1px(cor) -> QPen:
+    """Caneta de 1 px na tela (cosmética: não engrossa com o zoom nem com a escala da anotação)."""
+    caneta = QPen(QColor(cor), 1.0)
+    caneta.setCosmetic(True)
+    return caneta
+
+
 class _ItemTraco(QGraphicsPathItem):
     """Linha do corte (escopo, vista, nível...): o clique pega só o traço. O padrão do Qt fecha o caminho e pega a área
     de dentro, e a caixa de escopo roubava o clique dos elementos dentro dela (Eng. Rodrigo, 22/11/2026)."""
@@ -1225,20 +1232,22 @@ class VistaPlanta(VistaDesenho2D):
             comp = math.dist(a, b)
             d = ((b[0] - a[0]) / comp, (b[1] - a[1]) / comp)
             n = (-d[1], d[0])
-            if corte.tipo != "local" and corte.profundidade > 0:     # caixa de escopo: profundidade da vista
+            # 22/11/2026 (Eng. Rodrigo): na plotagem só o símbolo e a letra; sem a linha tracejada nem a caixa de escopo
+            if corte.tipo != "local" and corte.profundidade > 0 and not self.modo_plotagem:   # caixa de escopo
                 h = corte.profundidade
                 fundo = [(b[0] + n[0] * h, b[1] + n[1] * h), (a[0] + n[0] * h, a[1] + n[1] * h)]
                 poligono([a, b] + fundo + [a], escopo, False, "escopo_corte", corte.id)
-            caminho = QPainterPath()
-            caminho.moveTo(*a)
-            caminho.lineTo(*b)
-            item = QGraphicsPathItem(caminho)
-            item.setPen(linha)
-            item.setZValue(Z["Pilar"] + 0.3)
-            item.setData(1, "linha_corte")
-            item.setData(2, corte.id)
-            self.cena.addItem(item)
-            self.itens_corte.append((item, QPen(linha), item.brush()))
+            if not self.modo_plotagem:
+                caminho = QPainterPath()
+                caminho.moveTo(*a)
+                caminho.lineTo(*b)
+                item = _ItemTraco(caminho)
+                item.setPen(linha)
+                item.setZValue(Z["Pilar"] + 0.3)
+                item.setData(1, "linha_corte")
+                item.setData(2, corte.id)
+                self.cena.addItem(item)
+                self.itens_corte.append((item, QPen(linha), item.brush()))
             # símbolo de corte do Eng. Rodrigo (bloco DXF _CORTEA de 09/11/2026, 1:75, em mm de papel): em cada ponta,
             # um trecho cheio da linha, o triângulo cheio na ponta de fora apontando para o lado da vista e a letra
             # entre a linha e o triângulo, acima da linha (SIMBOLO_CORTE_MM; as medidas do bloco contam do lado de
@@ -1606,7 +1615,7 @@ class VistaPlanta(VistaDesenho2D):
         fonte_nivel.setPointSizeF(fonte.pointSizeF() * pl.ALTURAS_TEXTO_MM["nivel"] / pl.ALTURA_TEXTO_MM)
         for k, pos in enumerate(self.posicoes_marcas_nivel(f)):
             marca = QGraphicsPathItem()
-            marca.setPen(QPen(QColor(cores["nivel"]), 1.0))
+            marca.setPen(_caneta_1px(cores["nivel"]))   # 22/11/2026: 1 px na tela (Eng. Rodrigo)
             marca.setBrush(Qt.BrushStyle.NoBrush)
             marca.setZValue(Z_ROTULO)
             marca.setData(1, "marca_nivel")
@@ -1677,7 +1686,7 @@ class VistaPlanta(VistaDesenho2D):
                 texto_nivel.setBrush(QColor(cores["titulo"]))
                 texto_nivel.setPos(cx + TEXTO_NIVEL_X, y - texto_nivel.boundingRect().height() - 1)
                 marca = QGraphicsPathItem(_simbolo_de_nivel(cx, y, texto_nivel.boundingRect().width()), titulo)
-                marca.setPen(QPen(QColor(cores["nivel"]), 1.0))
+                marca.setPen(_caneta_1px(cores["nivel"]))   # 22/11/2026: 1 px na tela (Eng. Rodrigo)
                 marca.setData(1, "simbolo_nivel")
                 texto_nivel.setData(1, "nivel")
         if f.tipo in ("Viga", "Muro"):
@@ -1801,6 +1810,7 @@ class VistaPlanta(VistaDesenho2D):
         for ident, marca in getattr(self, "marcas_nivel_itens", {}).items():   # marcas de nível da laje
             escolhida = ident in self.selecao
             caneta = QPen(cor_selecao if escolhida else QColor(cores["nivel"]), 2.0 if escolhida else 1.0)
+            caneta.setCosmetic(True)                         # 22/11/2026: 1 px na tela, sem crescer com o zoom
             marca.setPen(caneta)
             for filho in marca.childItems():
                 filho.setBrush(cor_selecao if escolhida else QColor(cores["titulo"]))

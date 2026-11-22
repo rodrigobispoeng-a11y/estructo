@@ -33,9 +33,9 @@ NIVEIS = ((N_FORMA, "Vigas (forma de fundo)"), (N_PILAR, "Pilares"), (N_FERRO, "
           (N_TITULO, "Título"), (N_ESCALA, "Escala do título"), (N_ROTULO, "Títulos de vigas e pilares"))
 E = 50
 TITULO_MM, ESCALA_MM, NOME_MM, DIM_MM = 4.0, 2.0, 3.0, 2.0
-DIMENSAO_MM = 1.6                # dimensão de viga e pilar, menor que o nome (pedido de 22/11/2026)
+DIMENSAO_MM = DIM_MM              # dimensão de viga e pilar, igual à da laje (2 mm; pedido de 22/11/2026)
 AFASTA_TITULO_VIGA_MM = 1.0      # do título da viga até a linha da face
-ROTULO_MM = 2.0                  # título de vigas e pilares da forma ao fundo («V1 20/60», «P1 20/20»)
+ROTULO_MM = NOME_MM                # título de vigas e pilares, igual ao da laje (3 mm; pedido de 22/11/2026)
 TITULO_ACIMA_MM = 12.0           # base do título acima do topo da planta (fora das faixas e chamadas)
 ROTULOS = {dm.INFERIOR: "Armadura positiva", dm.SUPERIOR: "Armadura negativa"}
 TIPO = "laje"

@@ -165,3 +165,18 @@ def test_c_pelas_medidas_externas_com_pino_grande_nao_e_aviso():
     doc = desenhar(b, arm)
     assert any(o.ferro.bitola >= 20 and o.ferro.comprimento_cm for o in doc.objetos if o.ferro is not None)
     assert [a for a in rf.conferir(doc) if a.codigo == "COMPRIMENTO-DECLARADO"] == []
+
+
+@pytest.mark.parametrize("n, qn", [(4, 600.0), (9, 600.0), (16, 600.0), (19, 600.0), (9, 2000.0)])
+def test_tirantes_e_gaiolas_iguais_nas_duas_direcoes(n, qn):
+    """Eng. Rodrigo (22/11/2026): «mantenha o comprimento dos tirantes iguais nas duas direções». No bloco quadrado
+    as peças x e y de cada família (faixa, malha, gaiola) saem com os mesmos trechos e o mesmo C."""
+    _b, arm = _dimensionado(n, 0, qn)
+    por = {}
+    for p in arm.pecas:
+        fam = p.familia.split()
+        if len(fam) == 2 and fam[1] in ("x", "y"):
+            por.setdefault((fam[0], p.camada, fam[1]), set()).add((p.bitola, tuple(p.trechos), p.comprimento_cm))
+    for (fam, cam, d), v in por.items():
+        if d == "x":
+            assert v == por[(fam, cam, "y")], (fam, cam)

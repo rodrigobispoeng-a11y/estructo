@@ -753,8 +753,8 @@ def armar_maior(bloco: Bloco, nec: Necessidades, par: Parametros = Parametros(),
     - gaiola x: em cada posição um ∩ de cima e um U de baixo (a mesma peça, `grupos` = 2), barras paralelas a x
       distribuídas em y com As = máx(As de distribuição inferior, As das faces na largura); reto ⌈lx − 2c − 2ø_pele⌉,
       pernas ⌈(H + ℓ0)/2⌉, H = h − emb − c a altura da gaiola, ℓ0 = 40·ø (o traspasse da pele, D-249);
-    - faixa y e gaiola y: idem em y, a gaiola y por dentro da x (H menor de 2·ø_x) e o tirante y sobre o x (pernas ø_x
-      mais curtas).
+    - faixa y e gaiola y: idem em y, a gaiola y por dentro da x e o tirante y sobre o x; pernas iguais às do x
+      (Eng. Rodrigo, 22/11/2026, `_pernas_iguais`).
     Sem malha inferior nem superior separadas (a gaiola faz as duas). Faixa que não cabe numa camada vai em duas, como
     em `armar` (Q.9f5, uma marca por camada).
     `uniforme` (D-437, blocos fora de grade como o B1 de 5, o B2 de 8 e o B13 de 11 estacas do escritório): no lugar
@@ -807,8 +807,10 @@ def armar_maior(bloco: Bloco, nec: Necessidades, par: Parametros = Parametros(),
         reto_g = int(math.floor(comp - 2 * c - 2 * phi_p / 10.0 + 1e-6))
         largura = larg_total - 2 * c - 2 * phi_p / 10.0
         phi_g, s_g, n_g = _gaiola(d, largura)
-        abaixo = 0.0 if em_x else 2 * phi_dir["x"] / 10.0           # a gaiola y por dentro da x
-        perna_g = int(math.ceil((altura - abaixo + par.traspasse_pele * phi_g / 10.0) / 2.0 - 1e-6))
+        # pernas iguais nas duas direções (Eng. Rodrigo, 22/11/2026: «mantenha o comprimento dos tirantes iguais nas
+        # duas direções»): a da gaiola x também na y, que fica por dentro dela; antes a y saía com H − 2·ø_x e 1 cm a
+        # menos de perna, e no bloco quadrado as duas gaiolas tinham C diferentes
+        perna_g = int(math.ceil((altura + par.traspasse_pele * phi_g / 10.0) / 2.0 - 1e-6))
         tirantes: list[Peca] = []
         linhas = [] if uniforme else [f for f in nec.faixas if f.direcao == d]
 
@@ -879,6 +881,7 @@ def armar_maior(bloco: Bloco, nec: Necessidades, par: Parametros = Parametros(),
                 phi_dir["tx"] = max(phi_dir.get("tx", 0.0), esp)
         phi_dir[d] = phi_g
         pecas_dir[d] = tirantes + [Peca(f"gaiola {d}", phi_g, n_g, s_g, (perna_g, reto_g, perna_g), grupos=2)]
+    pecas_dir["x"], pecas_dir["y"] = _pernas_iguais(pecas_dir["x"], pecas_dir["y"])
     pecas = [pele] + pecas_dir["x"] + pecas_dir["y"]
     if nec.arranque is not None:
         a = nec.arranque
@@ -888,6 +891,35 @@ def armar_maior(bloco: Bloco, nec: Necessidades, par: Parametros = Parametros(),
         pecas.append(Peca("estribo", e.bitola, e.quantidade, e.espacamento_cm, (e.comprimento_cm,)))
     numeradas = tuple(_numerar(pecas))
     return ArmacaoBloco(bloco.id, numeradas, tuple(nec.avisos) + avisos_corte_dobra(numeradas), False)
+
+
+def _pernas_iguais(xs: list, ys: list) -> tuple[list, list]:
+    """Eng. Rodrigo, 22/11/2026: «mantenha o comprimento dos tirantes iguais nas duas direções». Os U de baixo da
+    mesma família, camada e bitola nas duas direções (faixa x e faixa y, malha x e malha y) ficam com a menor das
+    pernas: a do y, que assenta sobre o x, pode sair até ø_x mais curta pelo limite da altura, e a do x não sobe além
+    dela (a menor não passa do topo em nenhuma das duas). Com o mesmo reto (bloco quadrado), o mesmo C."""
+    from dataclasses import replace
+
+    def chave(p):
+        return (p.familia.split()[0], p.camada, p.bitola)
+
+    menor: dict = {}
+    for p in xs + ys:
+        if p.familia.split()[0] in ("faixa", "malha"):
+            menor[chave(p)] = min(menor.get(chave(p), p.trechos[0]), p.trechos[0])
+
+    def ajustar(lista, outra):
+        com_par = {chave(q) for q in outra}
+        saida = []
+        for p in lista:
+            k = chave(p)
+            if k in menor and k in com_par and p.trechos[0] != menor[k]:
+                m = menor[k]
+                p = replace(p, trechos=(m,) + tuple(p.trechos[1:-1]) + (m,), comprimento=None)
+            saida.append(p)
+        return saida
+
+    return ajustar(xs, ys), ajustar(ys, xs)
 
 
 # limites usuais das centrais de corte e dobra e do transporte (Nakajima, Martins e Martins, Manual de boas práticas:

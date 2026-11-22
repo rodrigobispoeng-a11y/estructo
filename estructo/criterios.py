@@ -590,9 +590,8 @@ CATALOGO: tuple[DefinicaoCriterio, ...] = (
     # S.5 (Eng. Rodrigo, 22/11/2026 13h13 Cuiabá): reforço das aberturas da treliçada, no negativo
     DefinicaoCriterio("lajes_trelicada_reforco_bitola_minima",
                       "Lajes treliçadas: bitola mínima do reforço das aberturas (mm)", "Lajes: detalhamento",
-                      12.5, 0.0, 0.0, "adimensional", "critério do escritório (Eng. Rodrigo, 22/11/2026; D-447)",
-                      ("escritório", "edifício"), ("detalhamento de armaduras",), tipo="escolha",
-                      opcoes=(6.3, 8.0, 10.0, 12.5, 16.0)),
+                      12.5, 5.0, 16.0, "adimensional", "critério do escritório (Eng. Rodrigo, 22/11/2026; D-447)",
+                      ("escritório", "edifício"), ("detalhamento de armaduras",)),
     DefinicaoCriterio("lajes_trelicada_reforco_alem_da_face",
                       "Lajes treliçadas: comprimento mínimo do reforço além da face da abertura",
                       "Lajes: detalhamento", 0.50, 0.0, 2.00, "comprimento",

@@ -413,7 +413,10 @@ ETAPAS: tuple[Etapa, ...] = (
                                      palavras=("alvenaria", "linear", "parede")),
                                   _p("cargas.linear_viga", "Carga em trecho de viga", "carga_distribuida",   # D-467
                                      palavras=("linear", "parcial", "trecho")),
-                                  _p("cargas.adicional_laje", "Adicional em laje", "carga_adicional_laje"),
+                                  _p("cargas.adicional_laje", "Adicional em laje", "carga_adicional_laje",
+                                     palavras=("área", "clique")),                                       # D-468
+                                  _p("cargas.area_regiao", "Carga em região da laje", "carga_adicional_laje",  # D-468
+                                     palavras=("área", "polígono", "região")),
                                   _p("cargas.area_viga_faixa", "Por área sobre viga-faixa", "carga_area_viga_faixa"))),
             # D.2L, pedidos MOD-14 a MOD-16 de 07/11/2026
             GrupoRibbon("Elementos", (_g("cargas.ler", "Ler cargas", "ler_cargas", palavras=("cargas do modelo", "listar")),

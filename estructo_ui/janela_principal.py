@@ -114,6 +114,10 @@ ANOTACOES_DESENHO = {"texto": ("Texto", "clique o ponto de inserção (canto de 
                                      "o tipo e a altura (ou o valor)"),
                      "carga_viga": ("Carga em trecho de viga", "clique no início e no fim do trecho, sobre a viga; a "
                                     "janela pede a parede ou o valor"),
+                     "carga_regiao": ("Carga em região da laje", "clique os vértices da região dentro da laje e Enter; "
+                                      "a janela pede o valor por área (D-468)"),
+                     "adicional_laje": ("Adicional em laje", "clique dentro da laje; a janela pede o valor por área, "
+                                        "que vale na laje inteira (D-468)"),
                      "cobertura": ("Carga de cobertura", "clique em dois cantos opostos do retângulo da cobertura; a "
                                    "janela pede o tipo de telhado (D-464)"),
                      "dividir_viga": ("Dividir viga", "clique na viga, no ponto do corte"),
@@ -3925,6 +3929,73 @@ class JanelaPrincipal(QMainWindow):
         nova = CargaAplicada(natureza, valor, texto, origem, caso, (s0, s1))
         return self._executar_dominio(cm.alterar(e, viga.id, cargas=[*viga.cargas, nova]))
 
+    def perguntar_carga_area(self, titulo: str, onde: str = ""):
+        """Gancho para os testes: a janela da carga por área (D-468); (natureza, valor, descrição, caso) ou None."""
+        from estructo_ui.janelas.carga_area import JanelaCargaArea
+        janela = JanelaCargaArea(self._edificio_de_trabalho(), self.projeto.perfil_unidades, self, titulo, onde,
+                                 getattr(self, "_ultima_area", None))
+        return janela.carga() if janela.exec() == JanelaCargaArea.DialogCode.Accepted else None
+
+    def _laje_no_ponto(self, planta, ponto):
+        e, pav_id = planta.edificio, planta.pavimento_ativo
+        pav = next((p for p in e.pavimentos if p.id == pav_id), None) if e is not None else None
+        if pav is None:
+            return None, None
+        from estructo.geometria import poligonos as pg
+        laje = next((lj for lj in pav.lajes if len(lj.contorno) >= 3 and
+                     pg.ponto_no_poligono(ponto, [tuple(q) for q in lj.contorno]) == pg.DENTRO), None)
+        return pav, laje
+
+    def criar_carga_regiao(self, planta, pontos) -> bool:
+        """D-468: o polígono clicado vira uma carga por área só nele, na laje que contém o centroide; recusado fora da
+        laje, sobre furo ou sobre abertura (D-466)."""
+        import math as _m
+        from estructo.geometria import poligonos as pg
+        from estructo.modelo import comandos as cm
+        from estructo.modelo.elementos import CargaAplicada, _problema_da_regiao
+        pts = [(round(float(x), 4), round(float(y), 4)) for x, y in pontos]
+        pts = [q for i, q in enumerate(pts) if i == 0 or _m.dist(q, pts[i - 1]) > 1e-6]
+        if len(pts) > 3 and _m.dist(pts[0], pts[-1]) <= 1e-6:
+            pts.pop()
+        if len(pts) < 3 or pg.problemas_poligono(pts) or abs(pg.area_assinada(pts)) <= pg.TOL:
+            self.statusBar().showMessage("Carga em região: clique 3 vértices ou mais, sem lados cruzados", 6000)
+            return False
+        pav, laje = self._laje_no_ponto(planta, pg.centroide(pts))
+        motivo = "a região não está dentro de uma laje" if laje is None else _problema_da_regiao(laje, pts)
+        if not motivo and any(a.laje_id == laje.id and len(a.contorno) >= 3 and
+                              pg.se_sobrepoem(pts, [tuple(q) for q in a.contorno]) for a in pav.aberturas):
+            motivo = "a região passa sobre uma abertura"
+        if motivo:
+            self.statusBar().showMessage(f"Carga em região: {motivo}", 6000)
+            return False
+        area = abs(pg.area_assinada(pts))
+        onde = f"{laje.nome}: região de {area:.2f} m²".replace(".", ",")
+        dados = self.perguntar_carga_area(f"Carga em região da laje {laje.nome}", onde)
+        if dados is None:
+            return False
+        natureza, valor, texto, caso = dados
+        self._ultima_area = CargaAplicada(natureza, valor, texto, None, caso)
+        nova = CargaAplicada(natureza, valor, texto, None, caso, regiao=pts)
+        return self._executar_dominio(cm.alterar(planta.edificio, laje.id, cargas=[*laje.cargas, nova]))
+
+    def criar_adicional_laje(self, planta, ponto) -> bool:
+        """D-468: clique dentro da laje; a carga por área vale na laje inteira (como na janela de cargas da laje)."""
+        from estructo.cargas.posicao import onde_cai
+        from estructo.modelo import comandos as cm
+        from estructo.modelo.elementos import CargaAplicada
+        pav, laje = self._laje_no_ponto(planta, tuple(map(float, ponto)))
+        if laje is None:
+            motivo = onde_cai(planta.edificio, pav, ponto)[2] if pav is not None else "sem planta"
+            self.statusBar().showMessage(f"Adicional em laje: o clique não caiu numa laje ({motivo})", 6000)
+            return False
+        dados = self.perguntar_carga_area(f"Adicional na laje {laje.nome}", f"{laje.nome}: a laje inteira")
+        if dados is None:
+            return False
+        natureza, valor, texto, caso = dados
+        self._ultima_area = CargaAplicada(natureza, valor, texto, None, caso)
+        nova = CargaAplicada(natureza, valor, texto, None, caso)
+        return self._executar_dominio(cm.alterar(planta.edificio, laje.id, cargas=[*laje.cargas, nova]))
+
     def perguntar_impacto(self, impacto, nome_pilar: str = ""):
         """Gancho para os testes: a janela do impacto em pilar (D-465); o impacto lido ou None."""
         from estructo_ui.janelas.impacto import JanelaImpacto
@@ -4169,7 +4240,8 @@ class JanelaPrincipal(QMainWindow):
         self._ultimo_comando = {"nivel_laje": "lajes.nivel", "furo_viga": "vigas.furos", "dividir_viga": "vigas.dividir",
                                 "carga_pontual": "modelagem.carga_pontual", "cobertura": "cargas.plano_cobertura",
                                 "impacto_pilar": "cargas.impacto", "parede_laje": "cargas.parede_laje",
-                                "carga_viga": "cargas.linear_viga",
+                                "carga_viga": "cargas.linear_viga", "carga_regiao": "cargas.area_regiao",
+                                "adicional_laje": "cargas.adicional_laje",
                  "ajustar_face": "vigas.ajustar_face", "viga_viga": "vigas.viga_viga", **vol_ui.COMANDOS}.get(anotacao,
                                                                                          f"desenho.{anotacao}")
         nome, dica = ANOTACOES_DESENHO[anotacao]
@@ -4263,6 +4335,10 @@ class JanelaPrincipal(QMainWindow):
             return self.criar_parede_laje(planta, [tuple(q) for q in pontos])
         if tipo == "CargaViga" and e is not None:                # D-467
             return self.criar_carga_viga(planta, tuple(pontos[0]), tuple(pontos[1]))
+        if tipo == "CargaRegiao" and e is not None:              # D-468
+            return self.criar_carga_regiao(planta, [tuple(q) for q in pontos])
+        if tipo == "AdicionalLaje" and e is not None:            # D-468
+            return self.criar_adicional_laje(planta, tuple(pontos[0]))
         if tipo == "ImpactoPilar" and e is not None:             # D-465
             return self.criar_impacto(planta, tuple(pontos[0]))
         if tipo == "CargaCobertura" and e is not None:           # D-464
@@ -4807,7 +4883,8 @@ class JanelaPrincipal(QMainWindow):
         ids = {"nivel_laje": "lajes.nivel", "furo_viga": "vigas.furos", "dividir_viga": "vigas.dividir",
                "carga_pontual": "modelagem.carga_pontual", "cobertura": "cargas.plano_cobertura",
                "impacto_pilar": "cargas.impacto", "parede_laje": "cargas.parede_laje",
-               "carga_viga": "cargas.linear_viga",
+               "carga_viga": "cargas.linear_viga", "carga_regiao": "cargas.area_regiao",
+               "adicional_laje": "cargas.adicional_laje",
                  "ajustar_face": "vigas.ajustar_face", "viga_viga": "vigas.viga_viga", **vol_ui.COMANDOS}
         extras.update({ids.get(k, f"desenho.{k}"): d for k, (_n, d) in ANOTACOES_DESENHO.items()})
         return {k: d[0].upper() + d[1:] + ("" if d.endswith((".", ")")) else ".") for k, d in extras.items()}
@@ -7714,7 +7791,7 @@ class JanelaPrincipal(QMainWindow):
             r.definir_acao(f"desenho.{forma}", lambda f=forma: self.iniciar_forma(f))
         for anotacao in ANOTACOES_DESENHO:
             if anotacao not in ("nivel_laje", "furo_viga", "dividir_viga", "ajustar_face", "viga_viga", "carga_pontual", "cobertura", "impacto_pilar",
-                                "parede_laje", "carga_viga",
+                                "parede_laje", "carga_viga", "carga_regiao", "adicional_laje",
                                 "detalhes_tipicos",         # J.20: o detalhe abre a biblioteca antes do clique
                                 *vol_ui.COMANDOS):                       # esses são das abas Lajes e Vigas
                 r.definir_acao(f"desenho.{anotacao}", lambda a=anotacao: self.iniciar_anotacao(a))
@@ -7744,6 +7821,8 @@ class JanelaPrincipal(QMainWindow):
         r.definir_acao("cargas.impacto", lambda: self.iniciar_anotacao("impacto_pilar"))           # D-465
         r.definir_acao("cargas.parede_laje", lambda: self.iniciar_anotacao("parede_laje"))         # D-467
         r.definir_acao("cargas.linear_viga", lambda: self.iniciar_anotacao("carga_viga"))          # D-467
+        r.definir_acao("cargas.area_regiao", lambda: self.iniciar_anotacao("carga_regiao"))       # D-468
+        r.definir_acao("cargas.adicional_laje", lambda: self.iniciar_anotacao("adicional_laje"))   # D-468
         r.definir_acao("cargas.casos", self.editar_casos_carga)                    # D-460
         r.definir_acao("vigas.dividir", lambda: self.iniciar_anotacao("dividir_viga"))   # J.15i
         r.definir_acao("vigas.ajustar_face", lambda: self.iniciar_anotacao("ajustar_face"))   # J.15k

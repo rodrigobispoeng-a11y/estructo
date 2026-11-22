@@ -51,7 +51,8 @@ def test_normalizar_tira_acento_e_caixa():
 
 def test_pesquisa_sem_acento_e_prefixo_primeiro(registro):
     nomes = [c.rotulo for c in registro.pesquisar("carga")]
-    assert nomes[:4] == ["Carga distribuída", "Carga em trecho de viga", "Carga móvel", "Carga pontual"]   # prefixo primeiro, em ordem
+    assert nomes[:5] == ["Carga distribuída", "Carga em região da laje", "Carga em trecho de viga", "Carga móvel",
+                         "Carga pontual"]   # prefixo primeiro, em ordem
     assert "Cargas" in nomes
     assert [c.id for c in registro.pesquisar("consistencia")][0] == "modelagem.consistencia"   # o grupo também casa
     assert registro.pesquisar("   ") == []

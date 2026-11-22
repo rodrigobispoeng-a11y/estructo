@@ -73,6 +73,8 @@ COMANDOS_ANOTACAO = {**COMANDOS_PONTO_MODELADOR,"texto": ("Texto", "planta", 1),
                      "impacto_pilar": ("ImpactoPilar", "", 1),  # D-465: clique no pilar
                      "parede_laje": ("ParedeLaje", "", 10 ** 6),  # D-467: vértices até o Enter
                      "carga_viga": ("CargaViga", "", 2),        # D-467: início e fim do trecho
+                     "carga_regiao": ("CargaRegiao", "", 10 ** 6),   # D-468: vértices da região até o Enter
+                     "adicional_laje": ("AdicionalLaje", "", 1),        # D-468: um clique dentro da laje
                      "dividir_viga": ("DividirViga", "", 1),   # J.15i: clique na viga, no ponto do corte
                      "ajustar_face": ("AjustarFace", "", 2),   # J.15k: clique na face da viga e na face do outro
                      "viga_viga": ("VigaViga", "", 2),         # J.15o: perto da ponta da viga 1 e da viga 2
@@ -113,9 +115,9 @@ COR_PREVIA_IA, COR_PREVIA_IA_APAGADO = "#2F8FD8", "#D64545"
 # cargas na planta (pedidos de 22/11/2026, modelo do TQS): laje carregada verde, faixa da parede salmão, retângulo
 # interno da viga carregada verde-oliva, textos claros no fundo escuro (claro: tons mais leves, texto escuro)
 CORES_CARGAS = {True: {"laje": "#0B4E4C", "faixa": "#A8685A", "viga": "#3A5418", "texto": "#F2F2F2",
-                      "cobertura": "#F2B33D", "impacto": "#FF5C5C"},
+                      "cobertura": "#F2B33D", "impacto": "#FF5C5C", "regiao": "#5B3F86"},
                 False: {"laje": "#CFE8DF", "faixa": "#E2B7AC", "viga": "#B7CF95", "texto": "#1F2925",
-                        "cobertura": "#B26B00", "impacto": "#C62828"}}   # M.2b2: proposta da IA (nova e o que some)
+                        "cobertura": "#B26B00", "impacto": "#C62828", "regiao": "#DCCCF0"}}   # M.2b2: proposta da IA (nova e o que some)
 
 # Cores da planta (claro, escuro): contorno e preenchimento por tipo; vizinhos só com contorno claro.
 _CORES = {
@@ -3919,7 +3921,8 @@ class VistaPlanta(VistaDesenho2D):
         if not self._cargas_visiveis():
             return set()
         pav = self._pavimento_ativo_obj()
-        return {lj.id for lj in (pav.lajes if pav is not None else ()) if lj.cargas}
+        return {lj.id for lj in (pav.lajes if pav is not None else ())
+                if any(not getattr(c, "regiao", None) for c in lj.cargas)}     # D-468: só a região não pinta a laje
 
     def _texto_carga(self, texto: str, ponto, angulo: float, cor: str, pai, alinhar: str = "centro") -> TextoCad:
         """Texto Romans de `ALTURA_TEXTO_MM` com o meio da altura em `ponto`: centrado, começando ou terminando nele."""
@@ -3954,7 +3957,26 @@ class VistaPlanta(VistaDesenho2D):
         cores = CORES_CARGAS[self.fundo_e_escuro()]
         mm = lambda v: pl.altura_no_modelo(v, self.escala_vista)       # noqa: E731
         for laje in pav.lajes:
-            if laje.cargas and len(laje.contorno) >= 3:
+            inteiras = [c for c in laje.cargas if not getattr(c, "regiao", None)]
+            for c in laje.cargas:                       # D-468: região com contorno tracejado, véu e «CD» no centroide
+                if getattr(c, "regiao", None) and len(c.regiao) >= 3:
+                    pts = [tuple(map(float, q)) for q in c.regiao]
+                    item = QGraphicsPolygonItem(QPolygonF([QPointF(*q) for q in pts]))
+                    caneta = QPen(QColor(cores["texto"]), 0)
+                    caneta.setStyle(Qt.PenStyle.DashLine)
+                    item.setPen(caneta)
+                    veu = QColor(cores["regiao"])      # cor própria: a laje inteira carregada também fica verde
+                    veu.setAlpha(170)
+                    item.setBrush(QBrush(veu))
+                    item.setZValue(Z["Laje"] + 0.5)
+                    item.setData(1, "carga_regiao")
+                    self.cena.addItem(item)
+                    # junto do vértice de cima mais à esquerda, por dentro (longe do título da laje, no centro)
+                    folga = mm(cp.ALTURA_TEXTO_MM)
+                    topo = min(pts, key=lambda q: (-round(q[1], 6), q[0]))
+                    self._texto_carga(cp.rotulo_area([c]), (topo[0] + 0.5 * folga, topo[1] - 1.2 * folga), 0.0,
+                                      cores["texto"], item, alinhar="esquerda")
+            if inteiras and len(laje.contorno) >= 3:
                 # como no TQS: junto da borda de baixo, encostado à direita (longe do título da viga de baixo)
                 xs, ys = [q[0] for q in laje.contorno], [q[1] for q in laje.contorno]
                 folga = mm(cp.ALTURA_TEXTO_MM)
@@ -3964,7 +3986,7 @@ class VistaPlanta(VistaDesenho2D):
                     raiz.setData(1, "carga_area")
                     raiz.setZValue(Z_ROTULO - 0.6)
                     self.cena.addItem(raiz)
-                    self._texto_carga(cp.rotulo_area(laje.cargas), base, 0.0, cores["texto"], raiz, alinhar="direita")
+                    self._texto_carga(cp.rotulo_area(inteiras), base, 0.0, cores["texto"], raiz, alinhar="direita")
             for c in getattr(laje, "cargas_lineares", ()) or ():
                 pts = [tuple(map(float, q)) for q in c.pontos]
                 if len(pts) < 2:

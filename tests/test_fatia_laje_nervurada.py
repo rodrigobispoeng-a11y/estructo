@@ -239,7 +239,11 @@ def test_continuidade_entre_nervuradas():
     def ys(lp):
         return [f.eixo[0][1] for p in lp.armacao.posicoes if p.face == dm.INFERIOR and p.direcao == "x"
                 for f in p.faixas]
-    assert all(abs(a - b) > 0.05 for a in ys(l1) for b in ys(l2))
+    # (19h13) a de uma nervura só fica DENTRO da nervura, levemente deslocada: distância > 1 cm e < bw/2
+    bw = l2.nervurada.secoes["x"].bw
+    assert all(abs(a - b) > 0.01 for a in ys(l1) for b in ys(l2))
+    perto = [abs(a - b) for a in ys(l1) for b in ys(l2) if abs(a - b) < 0.10]
+    assert all(d < bw / 2 for d in perto)
     # o positivo em x acaba reto na viga comum
     px = next(p for p in l1.armacao.posicoes if p.face == dm.INFERIOR and p.direcao == "x")
     assert px.trechos[2] == 0 and px.trechos[0] > 0

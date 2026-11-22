@@ -42,7 +42,8 @@ from estructo.vigas import flexao as fx
 
 BITOLAS_PADRAO = (6.3, 8.0, 10.0, 12.5, 16.0, 20.0)
 INTEREIXO_LAJE = 0.65            # m, 13.2.4.2 a)
-DESLOCAMENTO_VIZINHA = 0.08     # m, desenho da barra de uma nervura só junto da laje vizinha (para dentro da laje)
+DESLOCAMENTO_VIZINHA = 0.3      # × bw: desenho da barra de uma nervura só junto da laje vizinha, deslocada DENTRO da
+                                # nervura (pedido do Eng. Rodrigo, 22/11/2026 19h13 Cuiabá)
 DMAX_BRITA = 0.019               # m, brita 1 (hipótese da D-500 item 3)
 
 
@@ -294,8 +295,9 @@ def armar_positivos(dim: DimensionamentoNervurada, cobrimento: float, dobra_extr
                 if len(grupo) > 1:
                     rep = grupo[k + 1 if k + 1 < len(grupo) else k - 1].coord
                 else:
-                    rep += DESLOCAMENTO_VIZINHA if rep < 0.5 * sum(painel.eixos("y" if d == "x" else "x")) \
-                        else -DESLOCAMENTO_VIZINHA
+                    # 19h13: fica dentro da nervura, só levemente deslocada para não «emendar» com a vizinha
+                    desl = DESLOCAMENTO_VIZINHA * dim.secoes[d].bw
+                    rep += desl if rep < 0.5 * sum(painel.eixos("y" if d == "x" else "x")) else -desl
 
             def pt(u, v):
                 return (u, v) if d == "x" else (v, u)

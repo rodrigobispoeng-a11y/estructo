@@ -481,7 +481,8 @@ def _centrar_chamadas_longas(ferros, mm) -> None:
             continue
         reta = max(math.dist(a, b) for a, b in zip(f.pontos, f.pontos[1:]))
         if largura_do_texto(fd.texto_chamada(f, formato=fd.FORMATO_LAJE), alt) * mm <= reta:
-            f.meio_chamada = f.meio_reta = f.vao_chamada = None
+            # o comprimento «358» fica onde estava (meio da metade da laje), fora das linhas da viga comum
+            f.meio_chamada = f.vao_chamada = None
 
 
 def _afastar_textos_das_faixas(ferros, mm) -> None:
@@ -515,14 +516,19 @@ def _reta(f):
     return max(zip(pts, pts[1:]), key=lambda s: math.dist(*s))
 
 
+FOLGA_CHAMADA_CRUZAMENTO_MM = 1.0   # papel livre entre a ponta da chamada e a linha que cruza a barra
+
+
 def _afastar_chamadas_das_barras(ferros, mm) -> None:
     """A chamada fica centrada no trecho reto; se a barra da outra direção ou uma linha de faixa cruza no meio dela,
-    a chamada vai para o meio do maior pedaço livre do trecho (22/11/2026: duas direções, as barras se cruzam perto do centro)."""
+    a chamada vai para o meio do maior pedaço livre do trecho (22/11/2026: duas direções, as barras se cruzam perto do centro).
+    Só sai do centro se a linha cruzar o próprio texto (folga FOLGA_CHAMADA_CRUZAMENTO_MM): pedido de 22/11/2026 19h13
+    Cuiabá, «mantenha o texto centralizado em relação ao ferro» (negativo de continuidade da nervurada)."""
     from estructo.desenho import ferro_desenho as fd
     from estructo.desenho.fonte_romans import largura_do_texto
     alt = fd._altura("texto.corrente")
     for f in ferros:
-        if f.meio_reta is not None:          # negativo de continuidade: posição própria
+        if f.meio_chamada is not None:       # negativo de continuidade em duas linhas: posição própria
             continue
         (a, b) = _reta(f)
         horizontal = abs(a[1] - b[1]) < 1e-9
@@ -541,7 +547,7 @@ def _afastar_chamadas_das_barras(ferros, mm) -> None:
         if not cruz:
             continue
         cham = fd.texto_chamada(f, formato=fd.FORMATO_LAJE)
-        meia = largura_do_texto(cham, alt) / 2 * mm + 3.0 * mm
+        meia = largura_do_texto(cham, alt) / 2 * mm + FOLGA_CHAMADA_CRUZAMENTO_MM * mm
         meio = (lo + hi) / 2
         if all(abs(x - meio) > meia for x in cruz):
             continue

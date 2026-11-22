@@ -148,6 +148,7 @@ def somar(projeto, edificio, pavimento_id: str, ocorrencia: int = 1) -> Somatori
                 s.parcelas.append(Parcela(CASO_DA_NATUREZA[natureza], c.id, c.nome,
                                           f"carga pontual: {descricao_da_carga(c)}", float(v[2]), 1.0, float(v[2]),
                                           "pontual"))
+    _coberturas(edificio, pav, s)
     _marcar_casos(edificio, s)
     return s
 
@@ -165,6 +166,8 @@ def _marcar_casos(edificio, s: Somatorio) -> None:
     por_descricao = {}
     for _onde, dono, c in cargas_do_edificio(edificio):
         if id(c) in nomes:
+            if dono is not c and isinstance(dono, el.CargaCobertura):      # D-464: já marcada em _coberturas
+                continue
             if dono is not c and isinstance(dono, el.CargaPontual):        # parcela da pontual (D-462)
                 chave = (dono.id, c.natureza, descricao_da_carga(dono), float(dono.parcela(c.natureza)[2]))
             else:
@@ -181,6 +184,24 @@ def _marcar_casos(edificio, s: Somatorio) -> None:
 
 
 
+
+
+def _coberturas(edificio, pav, s: Somatorio) -> None:
+    """D-464: carga de cobertura = valor (kN/m², projeção horizontal, NBR 6120:2019 Tabela 6) × área do retângulo."""
+    from estructo.modelo.casos_carga import _ParcelaPontual, caso_da_carga
+    for c in sorted(getattr(pav, "cargas_cobertura", ()), key=lambda x: x.id):
+        area = c.area
+        for natureza in el.NATUREZAS_CARGA:
+            v = c.parcela(natureza)
+            if not math.isfinite(v):
+                raise ValueError(f"{c.nome}: carga de cobertura inválida; corrija antes do somatório")
+            if v == 0.0 or area <= 0.0:
+                continue
+            texto = f"cobertura: {c.descricao or 'telhado'}"
+            if c.caso(natureza):
+                texto = f"[{caso_da_carga(edificio, _ParcelaPontual(c, natureza)).nome}] {texto}"
+            s.parcelas.append(Parcela(CASO_DA_NATUREZA[natureza], c.id, c.nome, texto, v, area, v * area,
+                                      "cobertura"))
 
 
 def _escadas(pav, pavimento_id: str, ocorrencia: int, gama: float, s: Somatorio) -> None:

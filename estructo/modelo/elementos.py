@@ -142,6 +142,49 @@ class CargaPontual:
 
 
 @dataclass
+class CargaCobertura:
+    """Frente de cargas (22/11/2026, pedido do Eng. Rodrigo; D-464): carga de cobertura (telhado) lançada como um
+    retângulo em planta sobre a região que a cobertura ocupa (PLANEJAMENTO 4.4, MOD-15). O peso vem da composição do
+    telhado (NBR 6120:2019, Tabela 6, peso na superfície HORIZONTAL, já com a estrutura de suporte), guardado em kN/m²
+    na parcela permanente no lançamento (`composicao` = código em `estructo.cargas.cobertura.TELHADOS`; vazio =
+    valor digitado); a parcela variável (sobrecarga da cobertura) é digitada. Unidades internas (ADR-0001).
+    Quem recebe (D-464): sob o retângulo, a laje, a viga ou o pilar do ponto (regra da D-461); fora deles, a viga ou
+    o pilar mais próximo, pela área de influência (charneiras a 45°). `pontos` = os 4 vértices do retângulo (m),
+    para andar com Mover/Copiar/Girar/Espelhar como os outros elementos de pontos."""
+    nome: str = "CB1"
+    id: str = field(default_factory=_novo_id)
+    pontos: list[tuple[float, float]] = field(default_factory=list)
+    composicao: str = ""
+    permanente: float = 0.0          # kN/m² na projeção horizontal
+    variavel: float = 0.0            # kN/m²
+    caso_permanente: str = ""
+    caso_variavel: str = ""
+    descricao: str = ""
+    origem: dict[str, Any] | None = None
+    revisao: int = 0
+
+    def parcela(self, natureza: str) -> float:
+        return float(self.permanente if natureza == NATUREZAS_CARGA[0] else self.variavel)
+
+    def caso(self, natureza: str) -> str:
+        return self.caso_permanente if natureza == NATUREZAS_CARGA[0] else self.caso_variavel
+
+    @property
+    def area(self) -> float:
+        """Área em planta (m², fórmula do laço de Gauss)."""
+        p = list(self.pontos)
+        return abs(sum(p[i][0] * p[(i + 1) % len(p)][1] - p[(i + 1) % len(p)][0] * p[i][1]
+                       for i in range(len(p)))) / 2.0 if len(p) >= 3 else 0.0
+
+
+def retangulo_cobertura(a, b) -> list[tuple[float, float]]:
+    """Os 4 vértices do retângulo de cantos opostos a e b, alinhado aos eixos da planta, no sentido anti-horário."""
+    x0, x1 = sorted((float(a[0]), float(b[0])))
+    y0, y1 = sorted((float(a[1]), float(b[1])))
+    return [(x0, y0), (x1, y0), (x1, y1), (x0, y1)]
+
+
+@dataclass
 class LancePilar:
     """Seção do pilar numa planta (lance entre esta planta e a de cima)."""
     pavimento_id: str
@@ -1124,6 +1167,38 @@ def validar_carga_pontual(c: Any, base: str) -> list:
             p.append(Problema(AVISO, f"{base}.permanente", f"{nome}: carga pontual nula."))
         elif c.permanente[2] < 0 or c.variavel[2] < 0:
             p.append(Problema(AVISO, f"{base}.permanente", f"{nome}: FZ negativa (para cima)."))
+    if c.origem is not None and not isinstance(c.origem, dict):
+        p.append(Problema(ERRO, f"{base}.origem", f"{nome}: origem da carga inválida."))
+    return p
+
+
+def construir_carga_cobertura(dados: dict[str, Any], construir) -> CargaCobertura:
+    """D-464: os pontos do JSON viram tuplas."""
+    bruto = dict(dados) if isinstance(dados, dict) else dados
+    if isinstance(bruto, dict) and "pontos" in bruto:
+        bruto["pontos"] = _pontos_do_arquivo(bruto["pontos"])
+    return construir(CargaCobertura, bruto, "carga_cobertura")
+
+
+def validar_carga_cobertura(c: Any, base: str) -> list:
+    """D-464: 4 vértices válidos com área; parcelas finitas; composição conhecida (ou vazia). Carga nula ou negativa
+    é aviso."""
+    from estructo.cargas.cobertura import TELHADOS_POR_CODIGO
+    from estructo.modelo import AVISO, ERRO, Problema
+    if not isinstance(c, CargaCobertura):
+        return [Problema(ERRO, base, "Carga de cobertura inválida.")]
+    nome = c.nome or "cobertura"
+    p: list = []
+    if not (isinstance(c.pontos, list) and len(c.pontos) == 4 and _pontos_validos(c.pontos) and c.area > 1e-9):
+        p.append(Problema(ERRO, f"{base}.pontos", f"{nome}: a cobertura precisa de um retângulo com área (4 vértices)."))
+    if not (_finito(c.permanente) and _finito(c.variavel)):
+        p.append(Problema(ERRO, f"{base}.permanente", f"{nome}: valor da carga de cobertura inválido."))
+    elif c.permanente == 0 and c.variavel == 0:
+        p.append(Problema(AVISO, f"{base}.permanente", f"{nome}: carga de cobertura nula."))
+    elif c.permanente < 0 or c.variavel < 0:
+        p.append(Problema(AVISO, f"{base}.permanente", f"{nome}: carga de cobertura negativa (para cima)."))
+    if c.composicao and c.composicao not in TELHADOS_POR_CODIGO:
+        p.append(Problema(ERRO, f"{base}.composicao", f"{nome}: composição de telhado desconhecida ({c.composicao})."))
     if c.origem is not None and not isinstance(c.origem, dict):
         p.append(Problema(ERRO, f"{base}.origem", f"{nome}: origem da carga inválida."))
     return p

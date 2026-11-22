@@ -46,3 +46,32 @@ class TipoCobertura:
         if self.carga_informada is not None and self.carga_biblioteca:
             erros.append(f"{self.nome}: escolha a carga da biblioteca ou a informada, não as duas.")
         return erros
+
+
+# --- carga de cobertura lançada em planta (22/11/2026, D-464) ---------------------------------------------------------
+# Composições de telhado da NBR 6120:2019, Tabela 6: peso por m² na superfície HORIZONTAL, já com a estrutura de
+# suporte (tesouras, terças, caibros e ripas). Citadas pelo número; a descrição é nossa.
+FONTE_TELHADOS = "NBR 6120:2019, Tabela 6 (telhados, peso na projeção horizontal)"
+
+
+@dataclass(frozen=True)
+class Telhado:
+    codigo: str
+    descricao: str
+    peso: float                       # kN/m² na projeção horizontal
+
+
+TELHADOS = (
+    Telhado("CER", "Telha cerâmica em geral, estrutura de madeira, inclinação ≤ 40 %", 0.7),
+    Telhado("CERGC", "Telha cerâmica germânica ou colonial, estrutura de madeira, inclinação ≤ 40 %", 0.85),
+    Telhado("FIBOND", "Telha de fibrocimento ondulada (até 5 mm), estrutura de madeira", 0.4),
+    Telhado("ALUACO", "Telha de alumínio (até 0,8 mm), estrutura metálica de aço", 0.3),
+    Telhado("ALUALU", "Telha de alumínio (até 0,8 mm), estrutura metálica de alumínio", 0.2),
+    Telhado("FIBCAN", "Telha de fibrocimento canalete (8 mm), estrutura de madeira", 0.35),
+)
+TELHADOS_POR_CODIGO = {t.codigo: t for t in TELHADOS}
+
+
+def origem_telhado(codigo: str) -> dict:
+    t = TELHADOS_POR_CODIGO[codigo]
+    return {"telhado": t.codigo, "peso": t.peso, "fonte": FONTE_TELHADOS}

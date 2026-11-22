@@ -60,6 +60,11 @@ from estructo.fundacoes.blocos.reacoes import ForaDoDominio
 
 FAIXA_SOBRE_DIAMETRO = 1.2          # NBR 6118:2023, 22.7.4.1.1
 DMAX_AGREGADO = 1.9                 # cm, brita 1 (hipótese até vir dos critérios)
+# espaço livre mínimo entre as faces das barras, horizontal e vertical, cm: 2,5 em vez dos 2 da NBR 6118:2023 18.3.2.2
+# (Eng. Rodrigo, 21/11/2026: «sempre mantenha no mínimo 2,5 cm entre as faces das barras»)
+LIVRE_MIN = 2.5
+# o arranjo do modelo de 14/11 (`armar`, blocos fora da D-429 e da D-433) segue com 2 cm até ser refeito (D-434)
+LIVRE_MIN_MODELO_14_11 = 2.0
 MIN_AS = 1e-3                       # cm²: tirante com área menor é resíduo numérico
 
 
@@ -258,10 +263,10 @@ def _malha(as_nec: float, trecho: float, par: Parametros, phi_min: float, s_max:
                         "mínimo dos critérios")
 
 
-def recuo_segunda_camada(phi: float) -> float:
+def recuo_segunda_camada(phi: float, livre_min: float = None) -> float:
     """cm, de cada lado: quanto o U da 2ª camada da faixa (Q.9f5) fica por dentro do da 1ª, eixo a eixo: φ + ah, com
     ah = máx(2 cm; φ; 1,2·dmáx) (NBR 6118:2023 18.3.2.2), o reto ao cm inteiro para cima."""
-    ah = max(2.0, phi / 10.0, 1.2 * DMAX_AGREGADO)
+    ah = max(LIVRE_MIN_MODELO_14_11 if livre_min is None else livre_min, phi / 10.0, 1.2 * DMAX_AGREGADO)
     return math.ceil(2.0 * (phi / 10.0 + ah) - 1e-9) / 2.0
 
 
@@ -282,8 +287,9 @@ def _faixa(as_nec: float, largura: float, phi_min: float, par: Parametros,
             m, phi_max = 0, phi
             if malha is not None:
                 m, phi_max = int(math.floor(largura / malha[1] + 1e-9)) + 1, max(phi, malha[0])
-            ah = max(2.0, phi_max / 10.0, 1.2 * DMAX_AGREGADO)
-            if (k + m) * phi_max / 10.0 + (k + m - 1) * ah <= largura + 1e-9:
+            ah = max(LIVRE_MIN_MODELO_14_11, phi_max / 10.0, 1.2 * DMAX_AGREGADO)
+            cabe = (k + m) * phi_max / 10.0 + (k + m - 1) * ah <= largura + 1e-9
+            if cabe:
                 return phi, n, camadas
     raise ForaDoDominio(f"faixa de {largura:.0f} cm não comporta {as_nec:.2f} cm² em duas camadas com as bitolas "
                         "dos critérios")
@@ -365,7 +371,7 @@ def armar(bloco: Bloco, nec: Necessidades, par: Parametros = Parametros()) -> Ar
                 phi_o = phi_dir[outra]
                 borda = c_ef + phi_o / 10.0 + _pino(phi_o, par.aco) / 2.0
                 if d == "x":    # D-384 (1b): folga ah entre as pernas da superior x e as da inferior y no canto
-                    borda += max(2.0, phi_o / 10.0, phi_min / 10.0, 1.2 * DMAX_AGREGADO)
+                    borda += max(LIVRE_MIN_MODELO_14_11, phi_o / 10.0, phi_min / 10.0, 1.2 * DMAX_AGREGADO)
                 largura_n = (lx if d == "y" else ly) - 2 * borda
                 if d == "x":    # D-384 (2b): depois da dobra da superior y, que está recuada pela regra 3
                     py = sup["y"][0]
@@ -379,7 +385,7 @@ def armar(bloco: Bloco, nec: Necessidades, par: Parametros = Parametros()) -> Ar
             phi_min = sup[d][0]          # a bitola subiu: refaz a folga ah com ela
     if folga:                                                      # D-384 (3)
         # a 2ª camada inferior assenta sobre a 1ª inteira: faixa em duas camadas ocupa 2φ + av (Q.9f5)
-        esp = {d: max([phi_dir[d] / 10.0] + [2 * phi / 10.0 + max(2.0, phi / 10.0, 0.5 * DMAX_AGREGADO)
+        esp = {d: max([phi_dir[d] / 10.0] + [2 * phi / 10.0 + max(LIVRE_MIN_MODELO_14_11, phi / 10.0, 0.5 * DMAX_AGREGADO)
                                              for f, phi, _n, k in faixas if f.direcao == d and k == 2])
                for d in ("x", "y")}
         perna_ext = _baixo(h - c - emb - esp["x"] - esp["y"])
@@ -413,7 +419,7 @@ def armar(bloco: Bloco, nec: Necessidades, par: Parametros = Parametros()) -> Ar
         # malha; o resto na de cima, a φ + av acima, num U por dentro do de baixo: reto 2·(φ + ah) mais curto (pernas a
         # ah livres das de baixo) e perna φ + av mais curta (as pontas na mesma altura), NBR 6118:2023 18.3.2.2
         n1 = (n + 1) // 2
-        av = max(2.0, phi / 10.0, 0.5 * DMAX_AGREGADO)
+        av = max(LIVRE_MIN_MODELO_14_11, phi / 10.0, 0.5 * DMAX_AGREGADO)
         pecas.append(Peca(f"faixa {f.direcao}", phi, n1, None, (perna_inf, reto_cm(reto), perna_inf),
                           posicao=f.posicao, camadas=2, camada=1))
         perna_2 = perna_inf - int(math.ceil(phi / 10.0 + av - 1e-9))
@@ -531,7 +537,7 @@ def barras_da_gaiola_na_faixa(largura: float, phi_t: float, phi_g: float, s_g: f
     """Quantas barras da gaiola (espaçamento s_g, cm) podem cair na faixa do tirante de largura `largura` (cm) ou a
     menos de a_h + ø das pontas dela (essas entram na faixa, `GeometriaB10`): ⌊(largura + 2·(a_h + ø))/s⌋ + 1."""
     phi_max = max(phi_t, phi_g) / 10.0
-    ah = max(2.0, phi_max, 1.2 * DMAX_AGREGADO)
+    ah = max(LIVRE_MIN, phi_max, 1.2 * DMAX_AGREGADO)
     return int(math.floor((largura + 2 * (ah + phi_max)) / s_g + 1e-9)) + 1
 
 
@@ -548,7 +554,7 @@ def _faixa_com_gaiola(as_nec: float, largura: float, phi_g: float, s_g: int, par
             k = int(math.ceil(n / camadas))
             m = barras_da_gaiola_na_faixa(largura, phi, phi_g, s_g)
             phi_max = max(phi, phi_g) / 10.0
-            ah = max(2.0, phi_max, 1.2 * DMAX_AGREGADO)
+            ah = max(LIVRE_MIN, phi_max, 1.2 * DMAX_AGREGADO)
             if (k + m) * phi_max + (k + m - 1) * ah <= largura + 1e-9:
                 return phi, n, camadas
     raise ForaDoDominio(f"faixa de {largura:.0f} cm não comporta {as_nec:.2f} cm² e as barras da gaiola em duas "
@@ -632,15 +638,15 @@ def armar_maior(bloco: Bloco, nec: Necessidades, par: Parametros = Parametros())
                 tirantes.append(Peca(f"faixa {d}", phi, n, None, (perna, reto, perna), posicao=f.posicao))
             else:   # Q.9f5: ⌈n/2⌉ em baixo; o resto a ø + av acima, num U por dentro (como `armar`)
                 n1 = (n + 1) // 2
-                av = max(2.0, phi / 10.0, 0.5 * DMAX_AGREGADO)
+                av = max(LIVRE_MIN, phi / 10.0, 0.5 * DMAX_AGREGADO)
                 tirantes.append(Peca(f"faixa {d}", phi, n1, None, (perna, reto, perna), posicao=f.posicao,
                                      camadas=2, camada=1))
                 perna_2 = perna - int(math.ceil(phi / 10.0 + av - 1e-9))
                 tirantes.append(Peca(f"faixa {d}", phi, n - n1, None,
-                                     (perna_2, reto - int(round(2 * recuo_segunda_camada(phi))), perna_2),
+                                     (perna_2, reto - int(round(2 * recuo_segunda_camada(phi, LIVRE_MIN))), perna_2),
                                      posicao=f.posicao, camadas=2, camada=2))
             if em_x:    # espessura da camada do tirante x (com a 2ª camada, ø + av acima), onde o y assenta
-                esp = phi if k == 1 else 2 * phi + 10 * max(2.0, phi / 10.0, 0.5 * DMAX_AGREGADO)
+                esp = phi if k == 1 else 2 * phi + 10 * max(LIVRE_MIN, phi / 10.0, 0.5 * DMAX_AGREGADO)
                 phi_dir["tx"] = max(phi_dir.get("tx", 0.0), esp)
         phi_dir[d] = phi_g
         pecas_dir[d] = tirantes + [Peca(f"gaiola {d}", phi_g, n_g, s_g, (perna_g, reto_g, perna_g), grupos=2)]

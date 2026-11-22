@@ -126,3 +126,26 @@ def test_avisos_de_corte_e_dobra():
     assert len([a for a in avisos if a.startswith("N2")]) == 2
     assert not any(a.startswith("N4") for a in avisos)
     assert [a for a in avisos if a.startswith("N7")] and len(avisos) == 3
+
+
+def test_tirante_em_duas_camadas_com_livre_de_2_5_cm():
+    """Eng. Rodrigo, 21/11/2026: no mínimo 2,5 cm livres entre as faces das barras; se não cabe na faixa 1,2·φ, 2ª
+    camada, um U por dentro do da 1ª. Geometria do B10 com tirante x de 60 cm² (as duas linhas iguais pela maior).
+    Faixa 72 cm, a_h = máx(2,5; ø; 2,28), m = ⌊(72 + 2·(a_h + ømáx))/25⌋ + 1 barras da gaiola na faixa:
+    - uma camada: ø20 (20 barras) 24·2,0 + 23·2,5 = 105,5 > 72; ø25 (13) 17·2,5 + 16·2,5 = 82,5 > 72; ø32 (8)
+      12·3,2 + 11·3,2 = 73,6 > 72;
+    - duas camadas: ø16 (30, 15 por camada) 19·1,6 + 18·2,5 = 75,4 > 72; ø20 (20, 10 por camada) 14·2,0 + 13·2,5 =
+      60,5 ≤ 72.
+    1ª camada: reto 383, pernas 180 − 5 − 3 − 2,0 (malha) − 2,5 − 2,0 = 165,5 → 166. 2ª: reto 383 − 2·(2,0 + 2,5) = 374,
+    pernas 166 − ⌈2,0 + 2,5⌉ = 161. O 3D sem ocorrência grave."""
+    from estructo.colisao import ocorrencias as oc
+    from estructo.colisao.colocacao import barras_bloco
+    nec = ar.Necessidades(as_dist_x=5.0, as_dist_y=5.0, as_face=1.5,
+                          faixas=(ar.Faixa("x", -0.75, 60.0), ar.Faixa("x", 0.75, 42.0), ar.Faixa("y", -1.5, 15.0),
+                                  ar.Faixa("y", 0.0, 12.0), ar.Faixa("y", 1.5, 15.0)))
+    b = _b10()
+    arm = ar.armar_bloco(b, nec)
+    fx = [(p.bitola, p.quantidade, p.camada, p.trechos) for p in arm.pecas if p.familia == "faixa x"]
+    assert fx == [(20.0, 10, 1, (166, 383, 166)), (20.0, 10, 2, (161, 374, 161))] * 2
+    barras, hosp, cont = barras_bloco(b, list(arm.pecas))
+    assert [o for o in oc.verificar(barras, hosp, cont) if o.severidade == "grave"] == []

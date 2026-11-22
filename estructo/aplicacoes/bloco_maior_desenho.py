@@ -68,7 +68,7 @@ class GeometriaB10:
     def _topo_tirante(peca: ar.Peca) -> float:
         """Do fundo do tirante ao topo da camada dele (m): ø, ou ø + av + ø na 2ª camada (Q.9f5)."""
         f_ = peca.bitola / 1000.0
-        return f_ if peca.camada != 2 else 2 * f_ + max(0.02, f_, 0.5 * ar.DMAX_AGREGADO / 100.0)
+        return f_ if peca.camada != 2 else 2 * f_ + max(ar.LIVRE_MIN / 100.0, f_, 0.5 * ar.DMAX_AGREGADO / 100.0)
 
     def z_tirante(self, peca: ar.Peca) -> float:
         """Eixo (m) do tirante: na camada da direção dele; o da 2ª camada (Q.9f5) a ø + av acima."""
@@ -76,7 +76,7 @@ class GeometriaB10:
         base = self.b.embutimento + self.malha + (0.0 if peca.familia == "faixa x" else self.camada_x)
         z = base + f_ / 2.0
         if peca.camada == 2:
-            z += f_ + max(0.02, f_, 0.5 * ar.DMAX_AGREGADO / 100.0)
+            z += f_ + max(ar.LIVRE_MIN / 100.0, f_, 0.5 * ar.DMAX_AGREGADO / 100.0)
         return z
 
     def meia_tirante(self, peca: ar.Peca) -> float:
@@ -107,6 +107,9 @@ class GeometriaB10:
             # o tirante y assenta na camada x: a faixa da estaca de canto não entra na dobra dos U dela (`_borda`)
             x0, _y0, x1, _y1 = self.caixa
             borda = self._borda("y") - self.fgy / 2.0 + peca.bitola / 2000.0
+            # nem nas pernas da 2ª camada do tirante x, um U por dentro do da 1ª (Q.9f5)
+            borda += max([ar.recuo_segunda_camada(p.bitola, ar.LIVRE_MIN) / 100.0 for p in self.tirantes["x"]
+                          if p.camada == 2], default=0.0)
             a, b = max(a, x0 + borda), min(b, x1 - borda)
         # a faixa sempre centrada na estaca (Eng. Rodrigo, 21/11/2026): cortada de um lado, encolhe dos dois
         return min(peca.posicao - a, b - peca.posicao)
@@ -165,7 +168,7 @@ class GeometriaB10:
                 continue
             ta, tb = self._faixa_eixos(p)
             fmax = max(fg, p.bitola / 1000.0)
-            a_h = max(0.02, fmax, 1.2 * ar.DMAX_AGREGADO / 100.0)
+            a_h = max(ar.LIVRE_MIN / 100.0, fmax, 1.2 * ar.DMAX_AGREGADO / 100.0)
             dentro = [i for i, u in enumerate(us) if ta - a_h - fmax < u < tb + a_h + fmax]
             k, m = p.quantidade, len(dentro)
             # o tirante por igual na faixa, espaçamento igual (Eng. Rodrigo, 21/11/2026); a gaiola, que fica por baixo
@@ -319,7 +322,9 @@ class _Maior(bd._Desenho):
             return topo
 
         def _tirantes_cortados(z_base):
+            """Os tirantes da outra direção cortados, sobre `z_base`; devolve o topo deles (no papel)."""
             zc = z_base + r1
+            topo = z_base + 2 * r1
             for (u, b_), r in zip(fila_t, cap_t):
                 self.f.prim(bd.N_CIRCULO, "Círculo", [(u, zc)], raio=r)
             for peca in self.tirantes[outra]:      # a 2ª camada do tirante (Q.9f5) logo acima da 1ª
@@ -331,12 +336,13 @@ class _Maior(bd._Desenho):
                     r = min(r, (us[1] - us[0]) * livre / 2.0)
                 for u in us:
                     self.f.prim(bd.N_CIRCULO, "Círculo", [(u, zc + r1 + 0.2 * t + r)], raio=r)
+                topo = max(topo, zc + r1 + 0.2 * t + 2 * r)
+            return topo
 
         if eixo == "x":     # A-A: tirante x em vista sobre a malha, tirante y cortado sobre ele
             _tirantes_cortados(_tirante_em_vista(topo_malha))
         else:               # B-B: tirante x cortado sobre a malha, tirante y em vista sobre ele
-            _tirantes_cortados(topo_malha)
-            _tirante_em_vista(topo_malha + 2 * r1)
+            _tirante_em_vista(_tirantes_cortados(topo_malha))
         for u in self.posicoes_gaiola(outra):
             if ua + fg < u < ub - fg:
                 self._ponto(u, zt - s * (fg / 2 + ro), go.bitola)

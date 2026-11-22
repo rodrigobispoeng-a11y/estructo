@@ -44,8 +44,8 @@ def test_altura_com_repeticoes_e_cota_inicial():
 
 
 # Oráculo independente da digitalização: pontos em que uma curva passa exatamente sobre um cruzamento das linhas de grade,
-# lidos a olho no PDF da NBR 6123:2023 (ampliação de 4×, 22/11/2026). Tolerância ±0,03: a espessura do traço das curvas
-# no gráfico (≈ 0,02 em Ca) mais a leitura (D-472).
+# lidos a olho no PDF da NBR 6123:2023 (ampliação de 4×, 22/11/2026). Tolerância ±0,015, aprovada pelo Eng. Rodrigo em
+# 22/11/2026 (D-472): 1 pixel da figura original vale ~0,005 a 0,01 em Ca, mais a leitura.
 PONTOS_FIGURA_4 = [((1.5, 3.0), 1.4), ((1.0, 1.5), 1.2), ((0.7, 1.0), 1.0)]                 # (ℓ1/ℓ2, h/ℓ1) → Ca
 PONTOS_FIGURA_5 = [((0.8, 1.5), 0.9), ((0.4, 3.0), 0.8), ((2.0, 2.5), 1.1), ((0.3, 0.7), 0.7), ((0.6, 1.0), 0.8)]
 
@@ -55,7 +55,7 @@ def test_curvas_digitalizadas_batem_com_a_leitura_do_grafico(turb, pontos):
     g = ar.graficos()[turb]
     for (x, y), esperado in pontos:
         ca, avisos = ar.ca_do_grafico(g, y, x)
-        assert ca == pytest.approx(esperado, abs=0.03), (turb, x, y)
+        assert ca == pytest.approx(esperado, abs=0.015), (turb, x, y)
         assert not avisos
 
 

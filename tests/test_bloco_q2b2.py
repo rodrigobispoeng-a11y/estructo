@@ -126,7 +126,8 @@ def test_figura_do_bloco_na_planta():
     b = bl.bloco_sob_pilares(ed, fund.id, ["P1"], ar.CATALOGO[3][0], 0.4, nome="B1")
     fund.blocos.append(b)
     (f,) = [x for x in pl.figuras_da_planta(ed, fund.id) if x.tipo == "Bloco"]
-    assert f.titulo == "B1" and f.dimensao == f"h={round(b.altura * 100)}"
+    # rótulo de 21/11/2026 23h (Eng. Rodrigo): B/L, HF e NE/Ø (substitui o "h=" do Q.2b2)
+    assert f.titulo == "B1" and f.dimensao_superior.startswith(f"HF={round(b.altura * 100)}\nNE=3 Ø=40")
     assert len(f.arestas) == 3 * pl.LADOS_ESTACA                 # 3 estacas, cada uma um polígono de 32 lados
     raio = {round(math.dist(a, q), 9) for a, _ in f.arestas for _, q in bl.estacas_na_planta(b)
             if math.dist(a, q) < 0.3}

@@ -881,8 +881,9 @@ LADOS_ESTACA = 32          # Q.2b2: lados do polígono que desenha a estaca em p
 
 def _figuras_blocos(pavimento, camada: str) -> list[Figura]:
     """Q.2b2: bloco sobre estacas em planta: o contorno do bloco e as estacas (círculos tracejados, abaixo do bloco) como
-    arestas; título no canto superior esquerdo da caixa e dimensão "h=80" (altura em cm). Bloco com geometria inválida
-    não desenha (a validação acusa)."""
+    arestas. Rótulo (pedido de 21/11/2026 23h) por fora, na face lateral direita: título, dimensão em planta "B/L" (cm, no
+    sistema do bloco) e, embaixo, "HF=80" (altura) e "NE=4 Ø=40" (número e diâmetro das estacas, cm). Bloco com
+    geometria inválida não desenha (a validação acusa)."""
     from estructo.modelo import blocos as bl
     saida = []
     for bloco in getattr(pavimento, "blocos", []):
@@ -902,10 +903,16 @@ def _figuras_blocos(pavimento, camada: str) -> list[Figura]:
             continue
         xs, ys = [p[0] for p in contorno], [p[1] for p in contorno]
         desnivel = float(bloco.desnivel_topo)
+        local = [(float(x), float(y)) for x, y in bloco.contorno] or list(contorno)
+        bx = max(q[0] for q in local) - min(q[0] for q in local)
+        by = max(q[1] for q in local) - min(q[1] for q in local)
+        diametros = sorted({_cm(float(e.diametro)) for e in bloco.estacas}, key=float)
+        estacas = f"NE={len(bloco.estacas)} Ø={'/'.join(diametros)}" if diametros else f"NE={len(bloco.estacas)}"
         saida.append(Figura(bloco.id, "Bloco", bloco.nome, (contorno,), camada=camada, eixo=(tuple(bloco.origem),),
-                            titulo=bloco.nome, dimensao=f"h={_cm(bloco.altura)}",
+                            titulo=bloco.nome, dimensao=f"{_cm(bx)}/{_cm(by)}",
+                            dimensao_superior=f"HF={_cm(bloco.altura)}\n{estacas}",
                             desnivel=-desnivel if abs(desnivel) > pg.TOL else None,
-                            posicao_rotulo=(min(xs), max(ys)), ancora_rotulo="inicio", arestas=tuple(arestas)))
+                            posicao_rotulo=(max(xs), max(ys)), ancora_rotulo="inicio", arestas=tuple(arestas)))
     return saida
 
 
@@ -924,8 +931,8 @@ def _face_da_sapata(face) -> tuple[tuple[Ponto, ...], str]:
 
 
 def _figuras_sapatas(edificio, pavimento, camada: str) -> list[Figura]:
-    """P.6i2: sapata em planta como o bloco (figura "Bloco", camada Fundações): o contorno da base, título no canto
-    superior esquerdo e "h=60/25" (h1/h0 em cm); a viga alavanca como o retângulo de largura b no eixo do pilar da
+    """P.6i2: sapata em planta como o bloco (figura "Bloco", camada Fundações): o contorno da base; rótulo por fora, na
+    face lateral direita (21/11/2026): título, "B/L" (cm) e "HF=60/H0=25" (H0 só na chanfrada); a viga alavanca como o retângulo de largura b no eixo do pilar da
     divisa ao equilíbrio (`sapatas.eixo_da_viga_alavanca`), com "25x60". Geometria inválida não desenha (a validação
     acusa). Cotas, hachura e o chanfro ficam para o P.6i3."""
     from estructo.modelo import sapatas as sp
@@ -958,10 +965,14 @@ def _figuras_sapatas(edificio, pavimento, camada: str) -> list[Figura]:
                           for k in range(4)) + ((tuple(topo), "clara"),)
         else:
             faces = ((contorno, "clara"),)
+        # pedido de 21/11/2026 22h58: título; dimensão em planta "B/L"; "HF=altura/H0=borda" (H0 só na trapezoidal)
+        lx = max(q[0] for q in s.contorno) - min(q[0] for q in s.contorno)
+        ly = max(q[1] for q in s.contorno) - min(q[1] for q in s.contorno)
+        alturas = f"HF={_cm(s.altura)}" + (f"/H0={_cm(s.altura_borda)}" if plat is not None else "")
         saida.append(Figura(s.id, "Bloco", s.nome, (contorno,), camada=camada, eixo=(tuple(s.origem),), titulo=s.nome,
-                            dimensao=f"h={_cm(s.altura)}/{_cm(s.altura_borda)}",
+                            dimensao=f"{_cm(lx)}/{_cm(ly)}", dimensao_superior=alturas,
                             desnivel=-desnivel if abs(desnivel) > pg.TOL else None,
-                            posicao_rotulo=(min(xs), max(ys)), ancora_rotulo="inicio", arestas=tuple(arestas),
+                            posicao_rotulo=(max(xs), max(ys)), ancora_rotulo="inicio", arestas=tuple(arestas),
                             arestas_continuas=True, faces=faces))
     for va in getattr(pavimento, "vigas_alavanca", []):
         try:

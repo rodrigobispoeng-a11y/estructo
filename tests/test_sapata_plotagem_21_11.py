@@ -72,3 +72,22 @@ def test_vista_em_plotagem_pinta_as_faces(qtbot):
     v.definir_estado_plotagem("modelador")
     assert faces() == []
     assert any(f.data(1) == "detalhe" for f in v.itens["P1"][0].childItems())
+
+
+def test_titulo_da_fundacao_na_face_direita():
+    """Pedido de 21/11/2026 22h56: título e dimensões da sapata e do bloco por fora, na face lateral direita: o ponto
+    do rótulo é o canto superior direito do contorno (base de (4; 1) a (6; 3) → (6; 3)); o texto sai à direita dele."""
+    ed, fund, s = _caso()
+    (fig,) = [f for f in pl.figuras_da_planta(ed, fund.id) if f.elemento_id == s.id]
+    assert fig.posicao_rotulo == pytest.approx((6.0, 3.0)) and fig.ancora_rotulo == "inicio"
+
+
+def test_rotulo_da_sapata():
+    """Pedido de 21/11/2026 22h58: título, dimensão em planta e alturas. S1 2,00 × 2,00, h = 60, h0 = 25 (chanfrada):
+    "200/200" e "HF=60/H0=25"; reta (h0 = 60): só "HF=60"."""
+    ed, fund, s = _caso()
+    (fig,) = [f for f in pl.figuras_da_planta(ed, fund.id) if f.elemento_id == s.id]
+    assert (fig.titulo, fig.dimensao, fig.dimensao_superior) == ("S1", "200/200", "HF=60/H0=25")
+    ed, fund, s = _caso(h0=0.60)
+    (fig,) = [f for f in pl.figuras_da_planta(ed, fund.id) if f.elemento_id == s.id]
+    assert fig.dimensao_superior == "HF=60"

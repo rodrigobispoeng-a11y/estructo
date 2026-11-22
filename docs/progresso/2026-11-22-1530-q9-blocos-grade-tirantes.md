@@ -13,4 +13,5 @@ O que mudou:
   inalterado, fora de grade inalterado). Testes de blocos: 440 passaram.
 - Capturas `docs/capturas/q9-grade-*.png`.
 
-Pendências: D-480 (perguntas a e b).
+(22/11 16h UTC) D-480 respondida («sim»); mínimo de 3 barras por faixa de tirante, bitola descendo até 8 mm
+(`Parametros.barras_min_tirante`, `bitola_min_tirante`), teste `test_minimo_de_tres_barras_no_tirante`; capturas refeitas.

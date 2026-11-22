@@ -86,3 +86,23 @@ def test_fora_de_grade_segue_o_contorno():
               (PilarNoBloco("P1", 0.0, 0.0, retangulo(0.4, 0.4)),), embutimento=0.05, cobrimento=0.03)
     r = _calc(b, N=3000.0)
     assert len(_entre_estacas(r, "tirante")) == 8 and _entre_estacas(r, "biela") == []
+
+
+@pytest.mark.parametrize("as_t, esperado", [
+    # ø10 (bitola da gaiola) daria ⌈1,2/0,785⌉ = 2 barras; ø8: ⌈1,2/0,503⌉ = 3 ≥ 3 → 3 ø8
+    (1.2, (8.0, 3)),
+    # ø10 daria 1 barra; nem ø8 chega a 3 (⌈0,5/0,503⌉ = 1): 3 ø8, o mínimo na bitola mínima
+    (0.5, (8.0, 3)),
+    # ø10 já dá ⌈4,0/0,785⌉ = 6 ≥ 3: fica como estava
+    (4.0, (10.0, 6)),
+])
+def test_minimo_de_tres_barras_no_tirante(as_t, esperado):
+    """D-480 (Eng. Rodrigo, 22/11/2026): pelo menos 3 barras por faixa, a bitola descendo até 8 mm. Geometria do B10
+    (`tests.test_blocos_maior`, faixa 1,2 × 60 = 72 cm, gaiola ø10 C/25), oráculo pelas áreas das barras."""
+    import tests.test_blocos_maior as tm
+    nec = ar.Necessidades(as_dist_x=5.0, as_dist_y=5.0, as_face=1.5,
+                          faixas=(ar.Faixa("x", -0.75, as_t), ar.Faixa("x", 0.75, as_t), ar.Faixa("y", -1.5, as_t),
+                                  ar.Faixa("y", 0.0, as_t), ar.Faixa("y", 1.5, as_t)))
+    arm = ar.armar_bloco(tm._b10(), nec)
+    faixas = {(p.bitola, p.quantidade) for p in arm.pecas if p.familia.startswith("faixa")}
+    assert faixas == {esperado}

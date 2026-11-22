@@ -560,7 +560,7 @@ def test_shaft_nervuras_armadas_e_reforcos_no_desenho():
         [(8.0, 220, 2, True)] * 2
     assert pos.aplicacao["formato_ferros"] == ld.FORMATO_LAJE
     neg = ld.documento(ed, tipo, lajes, dm.SUPERIOR)
-    novos = [o.ferro for o in neg.objetos if o.ferro is not None and o.ferro.chamada is not None]
+    novos = [o.ferro for o in neg.objetos if o.ferro is not None and o.ferro.chamada_so_marca]
     assert sorted((f.bitola, f.comprimento_cm, f.quantidade) for f in novos) == [(12.5, 180, 2)] * 2 + [(12.5, 220, 2)] * 2
     # pedido de 22/11/2026 13h29 Cuiabá: na planta só a barra e a posição; o detalhe ampliado do shaft (1:25) abaixo da
     # planta, com as informações completas de cada ferro e o nome do shaft
@@ -569,4 +569,9 @@ def test_shaft_nervuras_armadas_e_reforcos_no_desenho():
     textos = [o.anotacao.texto for o in neg.objetos if o.anotacao is not None]
     assert "REFORÇO DO SHAFT A1" in textos and "(ESCALA 1:25)" in textos and "A1" in textos
     n3, n4 = (min(f.marca for f in novos if f.comprimento_cm == c) for c in (220, 180))
+    for f in novos:                    # 13h39: o N3 paralelo à barra vertical (texto girado), só a posição
+        (t,) = fd.representacao(f, 50, formato=fd.FORMATO_LAJE).textos
+        assert t.texto == f"N{f.marca}"
+        if f.comprimento_cm == 220:
+            assert t.angulo == pytest.approx(math.pi / 2)
     assert textos.count(f"2 N{n4} ø 12.5 C=180") == 2 and textos.count(f"2 N{n3} ø 12.5 C=220") == 2

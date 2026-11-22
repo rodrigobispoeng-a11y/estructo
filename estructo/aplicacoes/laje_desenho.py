@@ -305,7 +305,10 @@ def ferros_das_nervuras(lp, face: str, proxima: int, escala: int) -> tuple[list,
                       largura_do_texto(f"C={a.c_barra_cm}", alt))) * mm
         fora = c + sg * a.b / 2                    # a chamada fica do lado de fora (oposto ao shaft)
         ub = no_vao(z_barra)
-        if a.direcao == "y":
+        if barra.chamada_so_marca:
+            # na negativa, a posição «N3» paralela à barra, junto dela (pedido de 22/11/2026 13h39 Cuiabá)
+            barra.meio_chamada = list(pt(ub, c))
+        elif a.direcao == "y":
             barra.chamada = [fora + sg * (1.5 * mm + larg_b / 2), ub + alto / 2]
         else:
             barra.chamada = [ub, fora + (1.5 * mm + alto if sg > 0 else -1.5 * mm)]

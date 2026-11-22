@@ -323,6 +323,10 @@ def montar(bloco: Bloco, passo: float | None = None, extras: tuple = ((), ())) -
     xs = [p[0] for p in bloco.contorno] + list(extras[0])
     ys = [p[1] for p in bloco.contorno] + list(extras[1])
     for e in bloco.estacas:
+        if e.secao is not None:                      # poligonal: linhas nos vértices da seção
+            xs += [e.x] + [e.x + q[0] for q in e.secao]
+            ys += [e.y] + [e.y + q[1] for q in e.secao]
+            continue
         r = e.diametro / 2
         xs += [e.x - r, e.x, e.x + r]
         ys += [e.y - r, e.y, e.y + r]
@@ -365,6 +369,15 @@ class ResultadoSolido:
 
 def _dentro_circulo(m: Malha, nos, cx, cy, r) -> list[int]:
     return [n for n in nos if math.hypot(m.nos[n, 0] - cx, m.nos[n, 1] - cy) <= r + 1e-6]
+
+
+def _nos_estaca(m: Malha, nos, e) -> list[int]:
+    """Nós do fundo dentro da seção da estaca (circular de `diametro` ou poligonal `secao`)."""
+    if e.secao is None:
+        return _dentro_circulo(m, nos, e.x, e.y, e.diametro / 2)
+    from estructo.geometria.poligonos import FORA, ponto_no_poligono
+    pol = [(e.x + q[0], e.y + q[1]) for q in e.secao]
+    return [n for n in nos if ponto_no_poligono((m.nos[n, 0], m.nos[n, 1]), pol) != FORA]
 
 
 def calcular(bloco: Bloco, carga: Carregamento, passo: float | None = None, modulo: float | None = None,
@@ -415,7 +428,7 @@ def calcular(bloco: Bloco, carga: Carregamento, passo: float | None = None, modu
     if not rigido and any(e.k_axial() is None for e in bloco.estacas):
         raise ValueError(f"{bloco.id}: informe a rigidez axial de todas as estacas ou de nenhuma (apoio rígido)")
     for e in bloco.estacas:
-        nos_e = _dentro_circulo(m, fundo, e.x, e.y, e.diametro / 2)
+        nos_e = _nos_estaca(m, fundo, e)
         if len(nos_e) < 3:
             raise ValueError(f"{bloco.id}: estaca {e.id} sem nós suficientes na malha")
         g0 = nred
@@ -471,7 +484,7 @@ def calcular(bloco: Bloco, carga: Carregamento, passo: float | None = None, modu
         g0 = mest[mestres_estaca[e.id]]
         kv = PENALIDADE * E if rigido else e.k_axial()
         Rz = -kv * ur[g0]
-        nos_e = _dentro_circulo(m, fundo, e.x, e.y, e.diametro / 2)
+        nos_e = _nos_estaca(m, fundo, e)
         centro = min(nos_e, key=lambda n: math.hypot(m.nos[n, 0] - e.x, m.nos[n, 1] - e.y))
         kt = e.rigidez_transversal or KT_FRACA * E * e.diametro
         Rx, Ry = -kt * u[3 * centro], -kt * u[3 * centro + 1]

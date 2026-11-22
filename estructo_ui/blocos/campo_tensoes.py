@@ -1,0 +1,699 @@
+"""Q.7: visualizador do bloco flexível pelo modelo sólido (R5): campo de tensões colorido em 3D, tensões principais,
+reações nas estacas, deformada, cortes definidos pelo usuário com a seção colorida e as resultantes, e o
+dimensionamento do bloco flexível (`blocos.flexivel`). Pedido do Eng. Rodrigo em 22/11/2026, com as telas do All-Block
+da pasta privada REF-BLOCOS/visual-allblock como referência de conteúdo (as cores e a tipografia são as do Estructo).
+
+Sem cálculo próprio: chama `flexivel.calcular` (que roda o `solido.calcular`) e desenha `campo.montar`. Na tela usa o
+interator do VTK (órbita com o botão esquerdo, zoom na roda); sem OpenGL desenha fora da tela (testes e capturas).
+"""
+from __future__ import annotations
+
+import math
+
+import numpy as np
+import vtkmodules.vtkRenderingOpenGL2  # noqa: F401
+from PySide6.QtCore import QPointF, QRectF, Qt
+from PySide6.QtGui import QColor, QImage, QPainter, QPen
+from PySide6.QtWidgets import (
+    QCheckBox, QComboBox, QDoubleSpinBox, QHBoxLayout, QHeaderView, QLabel, QListWidget, QPushButton, QSlider,
+    QSplitter, QTableWidget, QTableWidgetItem, QTabWidget, QVBoxLayout, QWidget)
+
+from estructo.fundacoes.blocos import campo as cp
+from estructo.fundacoes.blocos import flexivel as fl
+from estructo.fundacoes.blocos import solido as so
+from estructo.fundacoes.blocos.contrato import Bloco, Carregamento
+from estructo_ui.blocos.vista3d_bloco import COR_ESTACA, COR_PILAR, COR_REACAO, _tela_tem_opengl
+
+FAIXAS = 10
+# escalas: compressão do amarelo ao vermelho, tração do azul claro ao azul escuro (como as referências); componentes
+# com sinal, azul (−) → branco → vermelho (+)
+ESCALAS = {"compressao": ((1.00, 0.93, 0.35), (0.98, 0.62, 0.15), (0.80, 0.16, 0.10)),
+           "tracao": ((0.80, 0.93, 1.00), (0.35, 0.62, 0.92), (0.10, 0.18, 0.60)),
+           "sinal": ((0.16, 0.32, 0.75), (0.97, 0.97, 0.97), (0.80, 0.16, 0.10))}
+# títulos da legenda do VTK sem letras gregas (a fonte embutida do VTK não as tem)
+TITULOS_VTK = {"σ3": "Compressão\n(MPa)", "σ1": "Tração\n(MPa)", "σx": "Normal x\n(MPa)", "σy": "Normal y\n(MPa)",
+               "σz": "Normal z\n(MPa)", "τxz": "Cisalhamento\nxz (MPa)", "τyz": "Cisalhamento\nyz (MPa)",
+               "von Mises": "von Mises\n(MPa)"}
+PRINCIPAIS = (("não", None), ("compressão (σ3)", "σ3"), ("tração (σ1)", "σ1"))
+
+
+def _escala(campo: str) -> str:
+    return "compressao" if campo == "σ3" else ("tracao" if campo == "σ1" else
+                                               ("compressao" if campo == "von Mises" else "sinal"))
+
+
+def _cor(t: float, escala: str) -> tuple[float, float, float]:
+    a, b, c = ESCALAS[escala]
+    t = min(max(t, 0.0), 1.0)
+    if t < 0.5:
+        k = t / 0.5
+        return tuple(a[i] + (b[i] - a[i]) * k for i in range(3))
+    k = (t - 0.5) / 0.5
+    return tuple(b[i] + (c[i] - b[i]) * k for i in range(3))
+
+
+def _fmt(v: float, casas: int = 1) -> str:
+    return f"{v:,.{casas}f}".replace(",", " ").replace(".", ",")
+
+
+class Vista3DCampo(QWidget):
+    """O sólido colorido pelo campo escolhido, com corte, deformada, faixas apagadas, traços das tensões principais,
+    reações e o marcador do valor máximo."""
+
+    def __init__(self, parent: QWidget | None = None) -> None:
+        super().__init__(parent)
+        from vtkmodules.vtkRenderingCore import vtkRenderer
+        coluna = QVBoxLayout(self)
+        coluna.setContentsMargins(0, 0, 0, 0)
+        self.na_tela = _tela_tem_opengl()
+        if self.na_tela:
+            import vtkmodules.qt
+            vtkmodules.qt.PyQtImpl = "PySide6"
+            from vtkmodules.qt.QVTKRenderWindowInteractor import QVTKRenderWindowInteractor
+            from vtkmodules.vtkInteractionStyle import vtkInteractorStyleTrackballCamera
+            self.interator = QVTKRenderWindowInteractor(self)
+            self.janela = self.interator.GetRenderWindow()
+            self.janela.SetMultiSamples(8)
+            self.interator.SetInteractorStyle(vtkInteractorStyleTrackballCamera())
+            coluna.addWidget(self.interator, 1)
+        else:
+            from vtkmodules.vtkRenderingCore import vtkRenderWindow
+            self.interator = None
+            self.janela = vtkRenderWindow()
+            self.janela.SetOffScreenRendering(1)
+            self.janela.SetSize(900, 640)
+            aviso = QLabel("Vista 3D sem OpenGL nesta tela (desenho fora da tela)")
+            aviso.setAlignment(Qt.AlignmentFlag.AlignCenter)
+            coluna.addWidget(aviso, 1)
+        self.ren = vtkRenderer()
+        self.ren.SetBackground(0.17, 0.19, 0.22)
+        self.ren.SetBackground2(0.30, 0.33, 0.37)
+        self.ren.GradientBackgroundOn()
+        self.janela.AddRenderer(self.ren)
+        self.campo: cp.Campo | None = None
+        self.bloco: Bloco | None = None
+        self.reacoes: dict = {}
+        self.opcoes = {"campo": "σ3", "principais": None, "corte": None, "malha": False, "deformada": 0.0,
+                       "apagar_abaixo": 0, "reacoes": True}
+        self._primeira = True
+
+    def mostrar(self, dados: cp.Campo | None, bloco: Bloco | None, valores_reacoes: dict | None = None,
+                **opcoes) -> None:
+        self.campo, self.bloco, self.reacoes = dados, bloco, dict(valores_reacoes or {})
+        self.opcoes.update(opcoes)
+        self.redesenhar()
+
+    def ajustar(self, **opcoes) -> None:
+        self.opcoes.update(opcoes)
+        self.redesenhar()
+
+    # ------------------------------------------------------------------ atores
+    def _faixa_valores(self) -> tuple[float, float]:
+        v = self.campo.valores(self.opcoes["campo"])
+        if _escala(self.opcoes["campo"]) == "sinal":
+            a = float(np.max(np.abs(v))) or 1.0
+            return -a, a
+        lo = 0.0
+        hi = float(np.percentile(v, 99.5)) if len(v) > 50 else float(v.max())
+        return lo, max(hi, 1e-6)
+
+    def _lut(self, lo: float, hi: float):
+        from vtkmodules.vtkCommonCore import vtkLookupTable
+        lut = vtkLookupTable()
+        lut.SetNumberOfTableValues(FAIXAS)
+        lut.SetTableRange(lo, hi)
+        esc = _escala(self.opcoes["campo"])
+        apagar = int(self.opcoes["apagar_abaixo"])
+        for k in range(FAIXAS):
+            r, g, b = _cor((k + 0.5) / FAIXAS, esc)
+            lut.SetTableValue(k, r, g, b, 0.0 if k < apagar else 1.0)
+        lut.SetAboveRangeColor(*_cor(1.0, esc), 1.0)
+        lut.UseAboveRangeColorOn()
+        lut.Build()
+        return lut
+
+    def redesenhar(self) -> None:
+        self.ren.RemoveAllViewProps()
+        if self.campo is not None:
+            for a in self._atores():
+                self.ren.AddViewProp(a)
+            if self._primeira:
+                self.vista_iso()
+                self._primeira = False
+        self.janela.Render()
+
+    def _atores(self) -> list:
+        from vtkmodules.util.numpy_support import numpy_to_vtk
+        from vtkmodules.vtkCommonCore import vtkPoints
+        from vtkmodules.vtkCommonDataModel import VTK_HEXAHEDRON, vtkCellArray, vtkPlane, vtkUnstructuredGrid
+        from vtkmodules.vtkFiltersCore import vtkThreshold
+        from vtkmodules.vtkFiltersGeneral import vtkTableBasedClipDataSet
+        from vtkmodules.vtkFiltersGeometry import vtkDataSetSurfaceFilter
+        from vtkmodules.vtkRenderingAnnotation import vtkScalarBarActor
+        from vtkmodules.vtkRenderingCore import vtkActor, vtkDataSetMapper, vtkPolyDataMapper
+
+        c, op = self.campo, self.opcoes
+        nome = op["campo"]
+        valores = c.valores(nome)
+        h = float(c.pontos[:, 2].max())
+        L = float(np.ptp(c.pontos[:, 0]) + np.ptp(c.pontos[:, 1])) / 2
+        umax = float(np.abs(c.deslocamentos).max()) or 1.0
+        fator = op["deformada"] * 0.05 * L / umax           # «×1» = maior deslocamento com 5 % do tamanho
+        xyz = c.pontos + fator * c.deslocamentos
+        pts = vtkPoints()
+        pts.SetData(numpy_to_vtk(np.ascontiguousarray(xyz), deep=True))
+        celulas = vtkCellArray()
+        for hx in c.hexaedros:
+            celulas.InsertNextCell(8, [int(i) for i in hx])
+        ug = vtkUnstructuredGrid()
+        ug.SetPoints(pts)
+        ug.SetCells(VTK_HEXAHEDRON, celulas)
+        arr = numpy_to_vtk(np.ascontiguousarray(valores), deep=True)
+        arr.SetName("campo")
+        ug.GetPointData().SetScalars(arr)
+        lo, hi = self._faixa_valores()
+        lut = self._lut(lo, hi)
+        fonte = ug
+        if op["corte"] is not None:
+            eixo, pos = op["corte"]
+            plano = vtkPlane()
+            plano.SetOrigin(pos if eixo == "x" else 0.0, pos if eixo == "y" else 0.0, 0.0)
+            plano.SetNormal(1.0 if eixo == "x" else 0.0, 1.0 if eixo == "y" else 0.0, 0.0)
+            clip = vtkTableBasedClipDataSet()
+            clip.SetInputData(ug)
+            clip.SetClipFunction(plano)
+            clip.InsideOutOn()                                # fica a parte com coordenada ≤ posição
+            clip.Update()
+            fonte = clip.GetOutput()
+        atores = []
+        apagar = int(op["apagar_abaixo"])
+        if apagar > 0:
+            # faixas apagadas: só os elementos com algum ponto acima do limite ficam cheios; o resto vira contorno
+            limite = lo + (hi - lo) * apagar / FAIXAS
+            th = vtkThreshold()
+            th.SetInputData(fonte)
+            th.SetInputArrayToProcess(0, 0, 0, 0, "campo")
+            th.SetThresholdFunction(vtkThreshold.THRESHOLD_UPPER)
+            th.SetUpperThreshold(limite) if hasattr(th, "SetUpperThreshold") else None
+            th.SetLowerThreshold(limite)
+            th.SetAllScalars(False)
+            th.Update()
+            sombra = vtkDataSetMapper()
+            sombra.SetInputData(fonte)
+            sombra.ScalarVisibilityOff()
+            a0 = vtkActor()
+            a0.SetMapper(sombra)
+            a0.GetProperty().SetColor(0.75, 0.77, 0.80)
+            a0.GetProperty().SetOpacity(0.12)
+            atores.append(a0)
+            fonte_cor = th.GetOutput()
+        else:
+            fonte_cor = fonte
+        sup = vtkDataSetSurfaceFilter()
+        sup.SetInputData(fonte_cor)
+        sup.Update()
+        mp = vtkPolyDataMapper()
+        mp.SetInputData(sup.GetOutput())
+        mp.SetLookupTable(lut)
+        mp.SetScalarRange(lo, hi)
+        mp.InterpolateScalarsBeforeMappingOn()
+        mp.SetColorModeToMapScalars()
+        a = vtkActor()
+        a.SetMapper(mp)
+        a.GetProperty().SetAmbient(0.35)
+        a.GetProperty().SetDiffuse(0.75)
+        if op["malha"]:
+            a.GetProperty().EdgeVisibilityOn()
+            a.GetProperty().SetEdgeColor(0.15, 0.15, 0.15)
+            a.GetProperty().SetLineWidth(0.5)
+        atores.append(a)
+        atores += self._contorno(xyz, h)
+        atores += self._pilares_estacas(h)
+        if op["principais"]:
+            atores += self._tracos(op["principais"], fator)
+        if op["reacoes"]:
+            atores += self._reacoes(h)
+        atores += self._maximo(nome, xyz)
+        barra = vtkScalarBarActor()
+        barra.SetLookupTable(lut)
+        barra.SetTitle(TITULOS_VTK[nome])
+        barra.SetNumberOfLabels(6)
+        barra.SetLabelFormat("%.1f")
+        barra.SetMaximumWidthInPixels(110)
+        barra.UnconstrainedFontSizeOn()
+        barra.SetPosition(0.88, 0.12)
+        barra.SetHeight(0.75)
+        for tp in (barra.GetTitleTextProperty(), barra.GetLabelTextProperty()):
+            tp.SetColor(0.92, 0.92, 0.92)
+            tp.SetFontSize(12)
+            tp.ItalicOff()
+            tp.BoldOff()
+            tp.ShadowOff()
+        atores.append(barra)
+        return atores
+
+    def _contorno(self, xyz, h) -> list:
+        from vtkmodules.vtkCommonCore import vtkPoints
+        from vtkmodules.vtkCommonDataModel import vtkCellArray, vtkPolyData
+        from vtkmodules.vtkRenderingCore import vtkActor, vtkPolyDataMapper
+        cont = list(self.bloco.contorno)
+        pts, lin = vtkPoints(), vtkCellArray()
+        for z in (0.0, h):
+            ids = [pts.InsertNextPoint(x, y, z) for x, y in cont]
+            for k in range(len(ids)):
+                lin.InsertNextCell(2, [ids[k], ids[(k + 1) % len(ids)]])
+        for x, y in cont:
+            lin.InsertNextCell(2, [pts.InsertNextPoint(x, y, 0.0), pts.InsertNextPoint(x, y, h)])
+        p = vtkPolyData()
+        p.SetPoints(pts)
+        p.SetLines(lin)
+        m = vtkPolyDataMapper()
+        m.SetInputData(p)
+        a = vtkActor()
+        a.SetMapper(m)
+        a.GetProperty().SetColor(0.05, 0.05, 0.05)
+        a.GetProperty().SetLineWidth(1.2)
+        return [a]
+
+    def _prisma(self, contorno, z0, z1, cor, opac=1.0):
+        from vtkmodules.vtkCommonCore import vtkPoints
+        from vtkmodules.vtkCommonDataModel import vtkCellArray, vtkPolyData
+        from vtkmodules.vtkFiltersModeling import vtkLinearExtrusionFilter
+        from vtkmodules.vtkRenderingCore import vtkActor, vtkPolyDataMapper
+        pts, pol = vtkPoints(), vtkCellArray()
+        pol.InsertNextCell(len(contorno))
+        for x, y in contorno:
+            pol.InsertCellPoint(pts.InsertNextPoint(x, y, z0))
+        p = vtkPolyData()
+        p.SetPoints(pts)
+        p.SetPolys(pol)
+        ext = vtkLinearExtrusionFilter()
+        ext.SetInputData(p)
+        ext.SetExtrusionTypeToNormalExtrusion()
+        ext.SetVector(0, 0, 1)
+        ext.SetScaleFactor(z1 - z0)
+        ext.CappingOn()
+        m = vtkPolyDataMapper()
+        m.SetInputConnection(ext.GetOutputPort())
+        a = vtkActor()
+        a.SetMapper(m)
+        a.GetProperty().SetColor(*cor)
+        a.GetProperty().SetOpacity(opac)
+        return a
+
+    def _pilares_estacas(self, h) -> list:
+        out = []
+        for p in self.bloco.pilares:
+            out.append(self._prisma(p.contorno(), h, h + 0.5 * h, COR_PILAR, 0.55))
+        for e in self.bloco.estacas:
+            if e.secao is not None:
+                cont = [(e.x + q[0], e.y + q[1]) for q in e.secao]
+            else:
+                r = e.diametro / 2
+                cont = [(e.x + r * math.cos(2 * math.pi * k / 24), e.y + r * math.sin(2 * math.pi * k / 24))
+                        for k in range(24)]
+            out.append(self._prisma(cont, -0.6 * h, 0.0, COR_ESTACA, 0.55))
+        return out
+
+    def _tracos(self, qual: str, fator: float) -> list:
+        """Traços das tensões principais nos centros dos elementos: direção de σ3 (compressão) ou σ1 (tração),
+        comprimento e cor pelo valor; abaixo de 15 % do máximo ficam de fora."""
+        from vtkmodules.util.numpy_support import numpy_to_vtk
+        from vtkmodules.vtkCommonCore import vtkPoints
+        from vtkmodules.vtkCommonDataModel import vtkCellArray, vtkPolyData
+        from vtkmodules.vtkRenderingCore import vtkActor, vtkPolyDataMapper
+        c = self.campo
+        ev, vec = c.principais_centro()
+        if qual == "σ3":
+            val, dirs = -np.minimum(ev[:, 0], 0.0), vec[:, :, 0]
+        else:
+            val, dirs = np.maximum(ev[:, 2], 0.0), vec[:, :, 2]
+        vmax = float(val.max()) or 1.0
+        passo = float(np.min(np.ptp(c.pontos, axis=0)[:2])) / 12
+        pts, lin = vtkPoints(), vtkCellArray()
+        cores = []
+        for k in np.where(val > 0.15 * vmax)[0]:
+            meio = c.centros[k]
+            dv = dirs[k] * passo * (0.35 + 0.65 * val[k] / vmax)
+            lin.InsertNextCell(2, [pts.InsertNextPoint(*(meio - dv)), pts.InsertNextPoint(*(meio + dv))])
+            cores.append(val[k])
+        p = vtkPolyData()
+        p.SetPoints(pts)
+        p.SetLines(lin)
+        arr = numpy_to_vtk(np.array(cores, float), deep=True)
+        p.GetCellData().SetScalars(arr)
+        esc = "compressao" if qual == "σ3" else "tracao"
+        from vtkmodules.vtkCommonCore import vtkLookupTable
+        lut = vtkLookupTable()
+        lut.SetNumberOfTableValues(64)
+        lut.SetTableRange(0, vmax)
+        for i in range(64):
+            lut.SetTableValue(i, *_cor(i / 63, esc), 1.0)
+        lut.Build()
+        m = vtkPolyDataMapper()
+        m.SetInputData(p)
+        m.SetLookupTable(lut)
+        m.SetScalarRange(0, vmax)
+        a = vtkActor()
+        a.SetMapper(m)
+        a.GetProperty().SetLineWidth(2.0)
+        return [a]
+
+    def _reacoes(self, h) -> list:
+        from vtkmodules.vtkFiltersSources import vtkArrowSource
+        from vtkmodules.vtkRenderingCore import vtkActor, vtkBillboardTextActor3D, vtkPolyDataMapper
+        out = []
+        rmax = max((abs(v[2]) for v in self.reacoes.values()), default=1.0) or 1.0
+        for e in self.bloco.estacas:
+            rz = self.reacoes.get(e.id, (0, 0, 0))[2]
+            comp = 0.45 * h * (0.3 + 0.7 * abs(rz) / rmax)
+            seta = vtkArrowSource()
+            seta.SetTipLength(0.3)
+            seta.SetShaftRadius(0.04)
+            m = vtkPolyDataMapper()
+            m.SetInputConnection(seta.GetOutputPort())
+            a = vtkActor()
+            a.SetMapper(m)
+            z0 = -0.6 * h - comp
+            a.SetPosition(e.x, e.y, z0 if rz >= 0 else -0.6 * h)
+            a.RotateY(-90 if rz >= 0 else 90)
+            a.SetScale(comp)
+            a.GetProperty().SetColor(*COR_REACAO)
+            out.append(a)
+            t = vtkBillboardTextActor3D()
+            t.SetInput(f"{e.id}  {_fmt(rz)} kN")
+            t.SetPosition(e.x, e.y, -0.6 * h - comp - 0.05 * h)
+            tp = t.GetTextProperty()
+            tp.SetFontSize(13)
+            tp.SetColor(0.95, 0.95, 0.95)
+            tp.SetBackgroundColor(0.10, 0.12, 0.14)
+            tp.SetBackgroundOpacity(0.7)
+            tp.SetJustificationToCentered()
+            out.append(t)
+        return out
+
+    def _maximo(self, nome: str, xyz) -> list:
+        from vtkmodules.vtkFiltersSources import vtkSphereSource
+        from vtkmodules.vtkRenderingCore import vtkActor, vtkBillboardTextActor3D, vtkPolyDataMapper
+        i, v = self.campo.extremo(nome)
+        if self.opcoes["corte"] is not None:
+            eixo, pos = self.opcoes["corte"]
+            k = 0 if eixo == "x" else 1
+            dentro = np.where(self.campo.pontos[:, k] <= pos + 1e-9)[0]
+            vals = self.campo.valores(nome)[dentro]
+            j = int(np.argmax(np.abs(vals) if nome.startswith("τ") else vals))
+            i, v = int(dentro[j]), float(vals[j])
+        p = xyz[i]
+        h = float(self.campo.pontos[:, 2].max())
+        esf = vtkSphereSource()
+        esf.SetRadius(0.025 * h + 0.01)
+        esf.SetCenter(*p)
+        m = vtkPolyDataMapper()
+        m.SetInputConnection(esf.GetOutputPort())
+        a = vtkActor()
+        a.SetMapper(m)
+        a.GetProperty().SetColor(1, 1, 1)
+        rot = {"σ3": "compressão máx.", "σ1": "tração máx."}.get(nome, "máx.")
+        t = vtkBillboardTextActor3D()
+        t.SetInput(f"{rot} {_fmt(v, 2)} MPa")
+        t.SetPosition(*p)
+        t.SetDisplayOffset(12, 10)
+        tp = t.GetTextProperty()
+        tp.SetFontSize(13)
+        tp.SetColor(0.05, 0.05, 0.05)
+        tp.SetBackgroundColor(1, 1, 1)
+        tp.SetBackgroundOpacity(0.95)
+        return [a, t]
+
+    # ------------------------------------------------------------------ câmera e quadro
+    def vista_iso(self) -> None:
+        cam = self.ren.GetActiveCamera()
+        self.ren.ResetCamera()
+        foco = cam.GetFocalPoint()
+        d = cam.GetDistance()
+        cam.SetViewUp(0, 0, 1)
+        cam.SetPosition(foco[0] + 0.75 * d, foco[1] - 0.85 * d, foco[2] + 0.55 * d)
+        self.ren.ResetCamera()
+        cam.Zoom(1.2)
+
+    def imagem(self, largura: int, altura: int) -> QImage:
+        from vtkmodules.util.numpy_support import vtk_to_numpy
+        from vtkmodules.vtkRenderingCore import vtkWindowToImageFilter
+        self.janela.SetSize(largura, altura)
+        self.janela.Render()
+        f = vtkWindowToImageFilter()
+        f.SetInput(self.janela)
+        f.ReadFrontBufferOff()
+        f.Update()
+        img = f.GetOutput()
+        w, h, _ = img.GetDimensions()
+        arr = vtk_to_numpy(img.GetPointData().GetScalars()).reshape(h, w, -1)[::-1].copy()
+        fmt = QImage.Format.Format_RGB888 if arr.shape[2] == 3 else QImage.Format.Format_RGBA8888
+        return QImage(arr.data, w, h, arr.strides[0], fmt).copy()
+
+
+class DesenhoSecao(QWidget):
+    """A seção transversal colorida pela tensão normal σn (tração vermelha, compressão azul), com as resultantes."""
+
+    def __init__(self, parent: QWidget | None = None) -> None:
+        super().__init__(parent)
+        self.secao: so.Secao | None = None
+        self.setMinimumHeight(160)
+
+    def mostrar(self, secao: so.Secao | None) -> None:
+        self.secao = secao
+        self.update()
+
+    def paintEvent(self, _ev) -> None:  # noqa: N802
+        p = QPainter(self)
+        p.setRenderHint(QPainter.RenderHint.Antialiasing)
+        p.fillRect(self.rect(), QColor(250, 250, 248))
+        s = self.secao
+        if s is None or len(s.pontos) == 0:
+            p.drawText(self.rect(), Qt.AlignmentFlag.AlignCenter, "Escolha um corte (x = ou y =) para ver a seção")
+            return
+        t, z, sn = s.pontos[:, 0], s.pontos[:, 1], s.pontos[:, 2] / 1000.0
+        t0, t1, z0, z1 = float(t.min()), float(t.max()), 0.0, float(z.max()) + float(z.min())
+        larg = max(t1 - t0, 1e-6)
+        alt = max(z1 - z0, 1e-6)
+        mx, my = 46, 36
+        esc = min((self.width() - 2 * mx) / larg, (self.height() - 2 * my - 30) / alt)
+        ox = (self.width() - esc * larg) / 2
+        oy = my + esc * alt
+        a = float(np.max(np.abs(sn))) or 1.0
+        # imagem da seção: cada pixel com a cor do ponto de Gauss mais próximo (sem buracos entre elementos)
+        from scipy.spatial import cKDTree
+        wpx, hpx = max(2, int(larg * esc)), max(2, int(alt * esc))
+        arvore = cKDTree(np.column_stack([(t - t0) / larg, z / alt]))
+        gx, gz = np.meshgrid((np.arange(wpx) + 0.5) / wpx, 1 - (np.arange(hpx) + 0.5) / hpx)
+        _d, idx = arvore.query(np.column_stack([gx.ravel(), gz.ravel()]))
+        tt = np.clip(0.5 + 0.5 * sn[idx] / a, 0, 1)
+        lo_, me_, hi_ = (np.array(c_) for c_ in ESCALAS["sinal"])
+        k1 = np.clip(tt / 0.5, 0, 1)[:, None]
+        k2 = np.clip((tt - 0.5) / 0.5, 0, 1)[:, None]
+        rgb = np.where((tt < 0.5)[:, None], lo_ + (me_ - lo_) * k1, me_ + (hi_ - me_) * k2)
+        buf = np.ascontiguousarray((rgb.reshape(hpx, wpx, 3) * 255).astype(np.uint8))
+        img = QImage(buf.data, wpx, hpx, 3 * wpx, QImage.Format.Format_RGB888)
+        p.drawImage(QRectF(ox, oy - alt * esc, larg * esc, alt * esc), img)
+        p.setPen(QPen(QColor(30, 30, 30), 1.2))
+        p.drawRect(QRectF(ox, oy - alt * esc, larg * esc, alt * esc))
+        if s.tracao > 0 and not math.isnan(s.z_tracao):
+            y = oy - s.z_tracao * esc
+            p.setPen(QPen(QColor(180, 30, 20), 1.5, Qt.PenStyle.DashLine))
+            p.drawLine(QPointF(ox - 8, y), QPointF(ox + larg * esc + 8, y))
+        if s.compressao < 0 and not math.isnan(s.z_compressao):
+            y = oy - s.z_compressao * esc
+            p.setPen(QPen(QColor(30, 60, 170), 1.5, Qt.PenStyle.DashLine))
+            p.drawLine(QPointF(ox - 8, y), QPointF(ox + larg * esc + 8, y))
+        p.setPen(QColor(40, 40, 40))
+        rot = (f"Corte {s.eixo} = {_fmt(s.posicao, 2)} m   N = {_fmt(s.normal)} kN   V = {_fmt(s.cortante)} kN   "
+               f"M = {_fmt(s.momento)} kN·m   T = {_fmt(s.tracao)} kN   C = {_fmt(-s.compressao)} kN   "
+               f"σn: {_fmt(sn.min(), 2)} a {_fmt(sn.max(), 2)} MPa")
+        p.drawText(QRectF(4, self.height() - 26, self.width() - 8, 22), Qt.AlignmentFlag.AlignLeft, rot)
+
+
+class JanelaBlocoFlexivel(QWidget):
+    """Bloco flexível: campo de tensões 3D, cortes, reações e dimensionamento de uma combinação."""
+
+    def __init__(self, bloco: Bloco, carga: Carregamento, parent: QWidget | None = None,
+                 passo: float | None = None) -> None:
+        super().__init__(parent)
+        self.setWindowTitle(f"Bloco {bloco.id} — bloco flexível (sólido 3D)")
+        self.bloco, self.carga, self.passo = bloco, carga, passo
+        self.resultado: fl.ResultadoFlexivel | None = None
+        self.campo_dados: cp.Campo | None = None
+
+        self.campo = QComboBox()
+        for k in cp.CAMPOS:
+            self.campo.addItem(cp.NOMES[k], k)
+        self.principais = QComboBox()
+        for rot, k in PRINCIPAIS:
+            self.principais.addItem(f"Tensões principais: {rot}", k)
+        self.corte = QComboBox()
+        for rot, k in (("Corte: não", None), ("Corte: x =", "x"), ("Corte: y =", "y")):
+            self.corte.addItem(rot, k)
+        self.posicao = QDoubleSpinBox()
+        self.posicao.setDecimals(2)
+        self.posicao.setSingleStep(0.05)
+        self.posicao.setSuffix(" m")
+        self.malha = QCheckBox("Malha")
+        self.reacoes = QCheckBox("Reações")
+        self.reacoes.setChecked(True)
+        self.deformada = QSlider(Qt.Orientation.Horizontal)
+        self.deformada.setRange(0, 20)
+        self.deformada.setFixedWidth(110)
+        self.rot_deformada = QLabel("deformada ×0")
+        self.apagar = QComboBox()
+        for k in range(FAIXAS):
+            self.apagar.addItem("Todas as faixas" if k == 0 else f"Apagar {k} de {FAIXAS} faixas", k)
+        self.botao = QPushButton("Calcular")
+        barra = QHBoxLayout()
+        for w in (self.campo, self.principais, self.corte, self.posicao, self.malha, self.reacoes, self.apagar,
+                  self.rot_deformada, self.deformada):
+            barra.addWidget(w)
+        barra.addStretch(1)
+        barra.addWidget(self.botao)
+
+        self.vista = Vista3DCampo()
+        self.secao = DesenhoSecao()
+        self.resumo = QLabel()
+        self.resumo.setWordWrap(True)
+        self.resumo.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
+        self.tab_reacoes = QTableWidget(0, 4)
+        self.tab_reacoes.setHorizontalHeaderLabels(["Estaca", "Rx (kN)", "Ry (kN)", "Rz (kN)"])
+        self.tab_dim = QTableWidget(0, 5)
+        self.tab_dim.setHorizontalHeaderLabels(["Verificação", "Onde", "Solicitação", "Limite", "Situação"])
+        for t in (self.tab_reacoes, self.tab_dim):
+            t.verticalHeader().setVisible(False)
+            t.setEditTriggers(QTableWidget.EditTrigger.NoEditTriggers)
+            t.setAlternatingRowColors(True)
+            t.horizontalHeader().setSectionResizeMode(QHeaderView.ResizeMode.ResizeToContents)
+            t.horizontalHeader().setStretchLastSection(True)
+        self.avisos = QListWidget()
+        lado = QWidget()
+        cl = QVBoxLayout(lado)
+        cl.setContentsMargins(0, 0, 0, 0)
+        cl.addWidget(self.resumo)
+        cl.addWidget(QLabel("<b>Reações (kN)</b>"))
+        cl.addWidget(self.tab_reacoes, 1)
+        abas = QTabWidget()
+        abas.addTab(self.secao, "Seção do corte")
+        abas.addTab(self.tab_dim, "Dimensionamento")
+        abas.addTab(self.avisos, "Avisos")
+        self.abas = abas
+        topo = QSplitter(Qt.Orientation.Horizontal)
+        topo.addWidget(self.vista)
+        topo.addWidget(lado)
+        topo.setSizes([900, 300])
+        centro = QSplitter(Qt.Orientation.Vertical)
+        centro.addWidget(topo)
+        centro.addWidget(abas)
+        centro.setSizes([560, 240])
+        coluna = QVBoxLayout(self)
+        coluna.addLayout(barra)
+        coluna.addWidget(centro, 1)
+
+        self.botao.clicked.connect(self.calcular)
+        for w in (self.campo, self.principais, self.corte, self.apagar):
+            w.currentIndexChanged.connect(self._opcoes)
+        self.posicao.valueChanged.connect(self._opcoes)
+        self.malha.toggled.connect(self._opcoes)
+        self.reacoes.toggled.connect(self._opcoes)
+        self.deformada.valueChanged.connect(self._opcoes)
+
+    # ------------------------------------------------------------------ cálculo e tela
+    def calcular(self) -> None:
+        self.resultado = fl.calcular(self.bloco, self.carga, passo=self.passo)
+        r = self.resultado.solido
+        self.campo_dados = cp.montar(r)
+        m = r.malha
+        self.resumo.setText(
+            f"<b>Análise linear (sólido 3D)</b><br>{len(m.elementos)} elementos de 20 nós, {len(m.nos)} nós; "
+            f"deslocamento máximo {_fmt(float(np.abs(r.u).max()) * 1000, 3)} mm; equilíbrio (cargas + reações): "
+            f"resíduo {r.residuo:.1e}; estacas: {r.apoio}.")
+        self.tab_reacoes.setRowCount(0)
+        soma = np.zeros(3)
+        for k, v in r.reacoes.items():
+            self._linha(self.tab_reacoes, [k, _fmt(v[0]), _fmt(v[1]), _fmt(v[2])])
+            soma += v
+        self._linha(self.tab_reacoes, ["Soma", _fmt(soma[0]), _fmt(soma[1]), _fmt(soma[2])])
+        self._preencher_dim()
+        self.avisos.clear()
+        self.avisos.addItems(self.resultado.avisos)
+        self._limites_corte()
+        self._opcoes()
+
+    def _limites_corte(self) -> None:
+        eixo = self.corte.currentData() or "x"
+        v = [q[0 if eixo == "x" else 1] for q in self.bloco.contorno]
+        self.posicao.blockSignals(True)
+        self.posicao.setRange(min(v), max(v))
+        self.posicao.blockSignals(False)
+
+    def _opcoes(self) -> None:
+        self.rot_deformada.setText(f"deformada ×{self.deformada.value()}")
+        if self.campo_dados is None:
+            return
+        self._limites_corte()
+        eixo = self.corte.currentData()
+        corte = None if eixo is None else (eixo, float(self.posicao.value()))
+        self.vista.mostrar(self.campo_dados, self.bloco, self.resultado.solido.reacoes,
+                           campo=self.campo.currentData(), principais=self.principais.currentData(), corte=corte,
+                           malha=self.malha.isChecked(), deformada=float(self.deformada.value()),
+                           apagar_abaixo=int(self.apagar.currentData()), reacoes=self.reacoes.isChecked())
+        self.secao.mostrar(None if corte is None else so.secao(self.resultado.solido, *corte))
+
+    def escolher(self, campo: str = "σ3", principais: str | None = None, corte=None, malha=False, deformada=0,
+                 apagar=0) -> None:
+        """Ajusta os seletores (testes e capturas)."""
+        for w in (self.campo, self.principais, self.corte, self.apagar):
+            w.blockSignals(True)
+        self.campo.setCurrentIndex(self.campo.findData(campo))
+        self.principais.setCurrentIndex(self.principais.findData(principais))
+        self.corte.setCurrentIndex(self.corte.findData(None if corte is None else corte[0]))
+        self.apagar.setCurrentIndex(apagar)
+        for w in (self.campo, self.principais, self.corte, self.apagar):
+            w.blockSignals(False)
+        self._limites_corte()
+        self.posicao.blockSignals(True)
+        if corte is not None:
+            self.posicao.setValue(corte[1])
+        self.posicao.blockSignals(False)
+        self.malha.blockSignals(True)
+        self.malha.setChecked(malha)
+        self.malha.blockSignals(False)
+        self.deformada.blockSignals(True)
+        self.deformada.setValue(deformada)
+        self.deformada.blockSignals(False)
+        self._opcoes()
+
+    def _preencher_dim(self) -> None:
+        t = self.tab_dim
+        t.setRowCount(0)
+        r = self.resultado
+        for eixo, d in r.direcoes.items():
+            self._linha(t, [f"As inferior ({eixo})", f"{d.inferior.origem}, {eixo} = {_fmt(d.inferior.posicao, 2)}",
+                            f"M = {_fmt(d.inferior.M)} kN·m", f"{_fmt(d.as_inf * 1e4, 2)} cm²",
+                            "ok" if d.inferior.armadura.ok else "x/d acima do limite"])
+            if d.superior is not None:
+                self._linha(t, [f"As superior ({eixo})", f"{eixo} = {_fmt(d.superior.posicao, 2)}",
+                                f"M = {_fmt(d.superior.M)} kN·m", f"{_fmt(d.as_sup * 1e4, 2)} cm²",
+                                "ok" if d.superior.armadura.ok else "x/d acima do limite"])
+        for c in r.cortantes:
+            self._linha(t, [f"Cortante {c.pilar} {c.lado}", f"{c.motivo}, b2 = {_fmt(c.b2, 2)} m",
+                            f"V = {_fmt(c.V)} kN", f"Tm {_fmt(c.Tm)} / VRd1 {_fmt(c.VRd1)} kN",
+                            "atende" if c.atende else "NÃO ATENDE"])
+        for p in r.puncao:
+            self._linha(t, [f"Punção {p.elemento}", f"{p.contorno}, u = {_fmt(p.u, 2)} m" + (f" ({p.nota})" if p.nota else ""),
+                            f"τ = {_fmt(p.tau / 1000, 3)} MPa", f"{_fmt(p.limite / 1000, 3)} MPa",
+                            "atende" if p.atende else "NÃO ATENDE"])
+        for c in r.local:
+            self._linha(t, [f"Cortante local {c.estaca}", "CEB-70 6.4", f"R = {_fmt(c.reacao)} kN",
+                            f"Rm = {_fmt(c.limite)} kN", "atende" if c.atende else "NÃO ATENDE"])
+
+    @staticmethod
+    def _linha(t: QTableWidget, valores) -> None:
+        i = t.rowCount()
+        t.insertRow(i)
+        for j, v in enumerate(valores):
+            t.setItem(i, j, QTableWidgetItem(str(v)))

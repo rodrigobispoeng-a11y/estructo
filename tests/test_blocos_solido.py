@@ -143,3 +143,33 @@ def test_secao_entre_linhas_e_na_face_oposta():
     s = so.secao(r, "x", 0.33)
     assert s.cortante == pytest.approx(2 * R - W, rel=0.03)
     assert s.momento == pytest.approx(2 * R * 0.27 - W * 0.31, rel=0.03)
+
+
+@pytest.mark.parametrize("caso,pontos,esperado", [
+    ("B05P01", [(-1.6, 1.6), (1.6, 1.6), (0.0, 0.0), (-1.6, -1.6), (1.6, -1.6)],
+     {"E1": 2043.8, "E2": 2043.8, "E3": 3122.4, "E4": 2043.8, "E5": 2043.8}),
+    ("B09P01", [(x, y) for y in (1.6, 0.0, -1.6) for x in (-1.6, 0.0, 1.6)],
+     {"E1": 1031.2, "E2": 1341.8, "E3": 1031.2, "E4": 1341.8, "E5": 1856.0, "E6": 1341.8, "E7": 1031.2,
+      "E8": 1341.8, "E9": 1031.2}),
+])
+def test_bavaresco_2016_reacoes_do_mef_solido(caso, pontos, esperado):
+    """Oráculo de literatura: Bavaresco, *Blocos sobre estacas com pilares de geometria complexa* (2016), §3.1-3.4 e
+    tab. 4.1-4.3: bloco 4,20 × 4,20 × 2,00 m (modelado com 2,00), estacas 60 × 60 a 1,60 m entre eixos, 1,0 m de
+    comprimento com a base engastada, pilar P01 100 × 100 centrado, E = 28 GPa, ν = 0,2, Nd = 10 000 kN numa casca
+    rígida com a forma do pilar, peso próprio × 1,4 (bloco 1234,8 kN; estacas 63,0 kN, 12,6 kN por estaca no B05 e
+    7,0 kN no B09, que somamos às reações do topo). SAP2000, sólidos de 10 cm. Reações publicadas (kN) acima.
+    Aqui a estaca é mola axial EA/L, rotação 4EI/L e transversal 12EI/L³ (engaste na base, L = 1 m), cabeça como
+    disco rígido 60 × 60; malha de 20 cm. Tolerância de 3 %: modelos de estaca diferentes (sólido deformável × disco
+    rígido sobre molas) e malhas diferentes; a soma confere exata."""
+    from estructo.fundacoes.blocos.contrato import estaca_poligonal
+    Ec, I = 28e6, 0.6 ** 4 / 12
+    sq = ((-0.3, -0.3), (0.3, -0.3), (0.3, 0.3), (-0.3, 0.3))
+    est = tuple(estaca_poligonal(f"E{i}", x, y, sq, rigidez_axial=Ec * 0.36, rigidez_rotacao=4 * Ec * I,
+                                 rigidez_transversal=12 * Ec * I) for i, (x, y) in enumerate(pontos, 1))
+    b = Bloco(caso, ((-2.1, -2.1), (2.1, -2.1), (2.1, 2.1), (-2.1, 2.1)), 2.0, est,
+              (PilarNoBloco("P01", 0.0, 0.0, retangulo(1.0, 1.0)),), fck=25.0)
+    r = so.calcular(b, Carregamento("c", {"P01": Esforcos(N=10000.0)}, fator_peso_proprio=1.4), passo=0.2, modulo=Ec)
+    peso_estaca = 25.0 * 0.36 * 1.0 * 1.4
+    for i, R in esperado.items():
+        assert r.reacoes[i][2] + peso_estaca == pytest.approx(R, rel=0.03), i
+    assert sum(v[2] for v in r.reacoes.values()) == pytest.approx(10000 + 1234.8, rel=1e-6)

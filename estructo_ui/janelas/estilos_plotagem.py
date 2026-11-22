@@ -3,7 +3,7 @@
 À esquerda, os estilos: os do programa (planta de fôrmas, locação de pilares, locação de estacas, corte), que não se
 alteram, e os salvos pelo usuário. À direita, o que o estilo escolhido muda em cada parte, sobre o estado fôrmas do
 esquema de plotagem: se aparece e o estilo da linha («Do esquema» = sem mudança). Embaixo, o estilo de cada categoria
-de pavimento (dados do edifício): a planta recebe sozinha o estilo da categoria. «Salvar como…» grava o estilo da
+de pavimento (dados do edifício). 22/11/2026 00h28: também o padrão e a cor da hachura de preenchimento: a planta recebe sozinha o estilo da categoria. «Salvar como…» grava o estilo da
 tabela com um nome novo; «Aplicar nesta planta» troca o estilo só da planta aberta."""
 from __future__ import annotations
 
@@ -12,15 +12,15 @@ import copy
 from PySide6.QtCore import Qt
 from PySide6.QtGui import QUndoCommand
 from PySide6.QtWidgets import (QComboBox, QDialog, QDialogButtonBox, QHBoxLayout, QInputDialog, QLabel, QListWidget,
-                               QListWidgetItem, QMessageBox, QPushButton, QTableWidget, QTableWidgetItem, QVBoxLayout,
-                               QWidget)
+                               QListWidgetItem, QMessageBox, QPushButton, QSpinBox, QTableWidget, QTableWidgetItem,
+                               QVBoxLayout, QWidget)
 
 from estructo.desenho import esquema_plotagem as ep
 from estructo.desenho import estilos_plotagem as es
 from estructo.modelo import TIPOS_PAVIMENTO
 
 DO_ESQUEMA = "Do esquema"
-COLUNAS = ("Objeto", "Parte", "Visível", "Linha")
+COLUNAS = ("Objeto", "Parte", "Visível", "Linha", "Hachura", "Cor da hachura")
 
 
 class SubstituirEstilosPlotagem(QUndoCommand):
@@ -45,8 +45,9 @@ class SubstituirEstilosPlotagem(QUndoCommand):
 
 class JanelaEstilosPlotagem(QDialog):
     def __init__(self, dados: dict | None, estilo_da_planta: str = es.FORMAS, pai: QWidget | None = None,
-                 perguntar_nome=None) -> None:
+                 perguntar_nome=None, esquema: ep.Esquema | None = None) -> None:
         super().__init__(pai)
+        self._esquema = esquema or ep.padrao()          # o «Visível» parte do que o esquema mostra nas fôrmas
         self.setObjectName("janelaEstilosPlotagem")
         self.setWindowTitle("Estilos de plotagem")
         self.resize(860, 640)
@@ -57,8 +58,8 @@ class JanelaEstilosPlotagem(QDialog):
         # gancho dos testes: (título, rótulo, texto) → (nome, ok)
         self._perguntar_nome = perguntar_nome or (lambda t, r, x: QInputDialog.getText(self, t, r, text=x))
         coluna = QVBoxLayout(self)
-        aviso = QLabel("O estilo muda, sobre o esquema de plotagem (Ctrl+P), o que aparece e o estilo da linha de cada "
-                       "parte. Os estilos do programa não se alteram: use «Salvar como…» para criar o seu.")
+        aviso = QLabel("O estilo muda, sobre o esquema de plotagem (Ctrl+P), o que aparece, o estilo da linha e a "
+                       "hachura de preenchimento de cada parte (cor 0 = sem hachura). Os estilos do programa não se alteram: use «Salvar como…» para criar o seu.")
         aviso.setWordWrap(True)
         coluna.addWidget(aviso)
         meio = QHBoxLayout()
@@ -138,14 +139,29 @@ class JanelaEstilosPlotagem(QDialog):
             visivel = QTableWidgetItem()
             visivel.setFlags(Qt.ItemFlag.ItemIsUserCheckable | (Qt.ItemFlag.NoItemFlags if do_programa
                                                                  else Qt.ItemFlag.ItemIsEnabled))
-            visivel.setCheckState(Qt.CheckState.Unchecked if mud.get("visivel") is False else Qt.CheckState.Checked)
+            ve = mud.get("visivel", self._visivel_no_esquema(objeto, parte))
+            visivel.setCheckState(Qt.CheckState.Checked if ve else Qt.CheckState.Unchecked)
             t.setItem(i, 2, visivel)
             linha = QComboBox()
             linha.addItems([DO_ESQUEMA, *ep.TIPOS_LINHA])
             linha.setCurrentText(mud.get("estilo_linha", DO_ESQUEMA))
             linha.setEnabled(not do_programa)
             t.setCellWidget(i, 3, linha)
+            hachura = QComboBox()                          # 22/11/2026 00h28: padrão da hachura de preenchimento
+            hachura.addItems([DO_ESQUEMA, *ep.PADROES_HACHURA])
+            hachura.setCurrentText(mud.get("hachura_padrao", DO_ESQUEMA))
+            hachura.setEnabled(not do_programa)
+            t.setCellWidget(i, 4, hachura)
+            cor = QSpinBox()                               # nível da cor: −1 = do esquema, 0 = sem hachura
+            cor.setRange(-1, 255)
+            cor.setSpecialValueText(DO_ESQUEMA)
+            cor.setValue(int(mud.get("hachura_nivel", -1)))
+            cor.setEnabled(not do_programa)
+            t.setCellWidget(i, 5, cor)
         t.resizeColumnsToContents()
+
+    def _visivel_no_esquema(self, objeto: str, parte: str) -> bool:
+        return self._esquema.propriedades(objeto, parte, "formas").visivel
 
     def estilo_da_tabela(self) -> dict:
         """O estilo como está na tabela (só as partes que mudam)."""
@@ -153,16 +169,24 @@ class JanelaEstilosPlotagem(QDialog):
         linhas = [(o, p) for o, partes in ep.PARTES.items() for p in partes]
         for i, (objeto, parte) in enumerate(linhas):
             mud = {}
-            if self.tabela.item(i, 2).checkState() == Qt.CheckState.Unchecked:
-                mud["visivel"] = False
+            ve = self.tabela.item(i, 2).checkState() == Qt.CheckState.Checked
+            if ve != self._visivel_no_esquema(objeto, parte):     # liga ou desliga a parte
+                mud["visivel"] = ve
             linha = self.tabela.cellWidget(i, 3).currentText()
             if linha != DO_ESQUEMA:
                 mud["estilo_linha"] = linha
+            hachura = self.tabela.cellWidget(i, 4).currentText()
+            if hachura != DO_ESQUEMA:
+                mud["hachura_padrao"] = hachura
+            nivel = self.tabela.cellWidget(i, 5).value()
+            if nivel >= 0:
+                mud["hachura_nivel"] = int(nivel)
             if mud:
                 saida[es.chave(objeto, parte)] = mud
         return saida
 
-    def definir_parte(self, objeto: str, parte: str, visivel: bool | None = None, linha: str | None = None) -> None:
+    def definir_parte(self, objeto: str, parte: str, visivel: bool | None = None, linha: str | None = None,
+                      hachura: str | None = None, cor_hachura: int | None = None) -> None:
         """Muda uma parte na tabela (também para os testes)."""
         linhas = [(o, p) for o, partes in ep.PARTES.items() for p in partes]
         i = linhas.index((objeto, parte))
@@ -170,6 +194,10 @@ class JanelaEstilosPlotagem(QDialog):
             self.tabela.item(i, 2).setCheckState(Qt.CheckState.Checked if visivel else Qt.CheckState.Unchecked)
         if linha is not None:
             self.tabela.cellWidget(i, 3).setCurrentText(linha)
+        if hachura is not None:
+            self.tabela.cellWidget(i, 4).setCurrentText(hachura)
+        if cor_hachura is not None:
+            self.tabela.cellWidget(i, 5).setValue(cor_hachura)
 
     # --- ações ---------------------------------------------------------------------------------------------------
     def _guardar_edicao(self) -> None:

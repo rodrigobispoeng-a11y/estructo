@@ -115,3 +115,30 @@ def test_janela_principal_aplica_e_grava(qtbot, tmp_path):
     caminho = tmp_path / "p.estr"
     salvar(janela.projeto, caminho)
     assert abrir(caminho).edificios[0].estilos_plotagem == ed.estilos_plotagem
+
+
+def test_hachura_de_preenchimento_no_estilo(qtbot):
+    """22/11/2026 00h28: «inclua inclusive a opção de alterar o estilo de hachura de preenchimento dos elementos»."""
+    from PySide6.QtCore import Qt
+    from estructo_ui.janelas.estilos_plotagem import JanelaEstilosPlotagem
+    from estructo_ui.planta.vista import VistaPlanta
+    assert es.validar({"estilos": {"H": {"Bloco.preenchimento": {"hachura_padrao": "Diagonal",
+                                                                  "hachura_nivel": 8}}}}) == []
+    assert es.validar({"estilos": {"H": {"Bloco.preenchimento": {"hachura_padrao": "Xadrez"}}}}) != []
+    assert es.validar({"estilos": {"H": {"Bloco.preenchimento": {"hachura_nivel": 300}}}}) != []
+    j = JanelaEstilosPlotagem({}, "Planta de fôrmas", perguntar_nome=lambda t, r, x: ("Hachurado", True))
+    qtbot.addWidget(j)
+    assert j.salvar_como()
+    j.definir_parte("Bloco", "preenchimento", visivel=True, hachura="Diagonal", cor_hachura=8)
+    assert j.dados()["estilos"]["Hachurado"]["Bloco.preenchimento"] == {      # liga o que o esquema esconde
+        "visivel": True, "hachura_padrao": "Diagonal", "hachura_nivel": 8}
+    _proj, ed, fund, b = _bloco()
+    ed.estilos_plotagem = j.dados()
+    v = VistaPlanta()
+    qtbot.addWidget(v)
+    v.carregar(ed, fund.id)
+    v.definir_estilo_plotagem("Hachurado")
+    v.definir_estado_plotagem("formas")
+    p = v.parte("Bloco", "preenchimento")
+    assert p.hachura_padrao == "Diagonal" and p.hachura_nivel == 8
+    assert v.itens[b.id][0].brush().style() != Qt.BrushStyle.SolidPattern

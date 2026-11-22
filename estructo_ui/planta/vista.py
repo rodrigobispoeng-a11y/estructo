@@ -2086,7 +2086,10 @@ class VistaPlanta(VistaDesenho2D):
                 if selecionado:
                     fundo = QColor(CORES.selecao_vista)
                     fundo.setAlpha(70)
-                item.setBrush(QBrush(fundo))
+                # 22/11/2026 00h28: o padrão da hachura de preenchimento (esquema ou estilo de plotagem)
+                parte_cheia = PARTES_DA_FIGURA[f.tipo][1]
+                padrao = self.parte(f.tipo, parte_cheia).hachura_padrao if parte_cheia and not selecionado else ""
+                item.setBrush(QBrush(fundo, ESTILOS_HACHURA.get(padrao, Qt.BrushStyle.SolidPattern)))
         self._penas_nos_itens()
 
     # --- hachuras ------------------------------------------------------------------------------------

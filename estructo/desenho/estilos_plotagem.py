@@ -2,11 +2,13 @@
 
 No modo de plotagem (Ctrl+P) a planta sai num estilo com nome: planta de fôrmas, locação de pilares, locação de
 estacas, corte, ou um estilo salvo pelo usuário. O estilo muda só o estado «fôrmas» do esquema de plotagem
-(`esquema_plotagem`), parte a parte: se a parte aparece e o estilo da linha. O estilo de cada planta vem da categoria
+(`esquema_plotagem`), parte a parte: se a parte aparece, o estilo da linha e a hachura de preenchimento (padrão e
+cor, 0 = sem hachura; pedido de 22/11/2026 00h28). O estilo de cada planta vem da categoria
 do pavimento (`Pavimento.tipo`) pela tabela do edifício; a planta pode trocar de estilo na hora.
 
 Formato (no edifício, `Edificio.estilos_plotagem`, só o que difere do padrão do programa):
-    {"estilos": {nome: {"Objeto.parte": {"visivel": bool, "estilo_linha": str}}},
+    {"estilos": {nome: {"Objeto.parte": {"visivel": bool, "estilo_linha": str, "hachura_padrao": str,
+                                         "hachura_nivel": int}}},
      "por_categoria": {categoria do pavimento: nome do estilo}}
 
 Hipóteses (D-455): o que cada estilo padrão mostra além do que o Eng. Rodrigo descreveu (locação de estacas: blocos e
@@ -19,7 +21,7 @@ import copy
 from estructo.desenho import esquema_plotagem as ep
 
 FORMAS = "Planta de fôrmas"
-CAMPOS = ("visivel", "estilo_linha")
+CAMPOS = ("visivel", "estilo_linha", "hachura_padrao", "hachura_nivel")   # 22/11/2026 00h28: e a hachura
 
 # estilos do programa (não se apagam nem se alteram; o usuário salva uma cópia com outro nome)
 PADROES: dict[str, dict[str, dict]] = {
@@ -73,6 +75,11 @@ def _validar_estilo(nome: str, estilo, erros: list) -> None:
             erros.append(f"estilo {nome!r}, {k}: visivel deve ser verdadeiro ou falso")
         if "estilo_linha" in valores and valores["estilo_linha"] not in ep.TIPOS_LINHA:
             erros.append(f"estilo {nome!r}, {k}: estilo de linha desconhecido {valores['estilo_linha']!r}")
+        if "hachura_padrao" in valores and valores["hachura_padrao"] not in ep.PADROES_HACHURA:
+            erros.append(f"estilo {nome!r}, {k}: hachura desconhecida {valores['hachura_padrao']!r}")
+        n = valores.get("hachura_nivel", 0)
+        if "hachura_nivel" in valores and not (isinstance(n, int) and not isinstance(n, bool) and 0 <= n <= 255):
+            erros.append(f"estilo {nome!r}, {k}: cor da hachura de 0 (sem) a 255 ({n!r})")
 
 
 def validar(dados) -> list[str]:

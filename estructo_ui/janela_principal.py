@@ -3277,7 +3277,8 @@ class JanelaPrincipal(QMainWindow):
             self.statusBar().showMessage("Abra a planta de um edifício para escolher o estilo de plotagem", 5000)
             return False
         atual = planta.estilo_plotagem() if planta is not None and hasattr(planta, "estilo_plotagem") else None
-        janela = JanelaEstilosPlotagem(e.estilos_plotagem, atual or "Planta de fôrmas", self)
+        esquema = planta.esquema() if planta is not None and hasattr(planta, "esquema") else None
+        janela = JanelaEstilosPlotagem(e.estilos_plotagem, atual or "Planta de fôrmas", self, esquema=esquema)
         if not self.executar_janela_esquema(janela):
             return False
         if janela.alterado():

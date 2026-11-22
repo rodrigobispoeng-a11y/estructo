@@ -106,30 +106,35 @@ def _angulo(a, b, c):
     return math.degrees(math.acos(max(-1.0, min(1.0, cos))))
 
 
-def test_dobras_dos_estribos_a_135():
-    """Rodrigo (15/11/2026): "quero dobras a 135º" nos blocos com armadura estilo estribo. Conferência à mão, no
-    modelo das pranchas 005/006: 7 pontos (gancho, 4 cantos, ponta do fecho, gancho); a dobra de cada gancho desvia
-    135° do trecho anterior (NBR 6118:2023 item 9.4.6.1); perna em verdadeira grandeza = r·tan(67,5°) + ponta, com
-    pino de estribo CA-50 ø ≤ 10 = 3ø (Tabela 9.2) e ponta 5ø ≥ 5 cm: ø6.3 (N1): r = (18,9 + 6,3)/2 = 12,6 mm →
-    0,0126 × 2,41421 + 0,05 = 0,080419 m; ø10 (N2, N3): r = (30 + 10)/2 = 20 mm → 0,048284 + 0,05 = 0,098284 m; as
-    pontas ficam dentro do retângulo; o N1 tem o lado de cima levantado 2,8 mm × 25 = 0,07 m no canto do fecho e o N2/N3 o lado
-    esquerdo aberto 0,07 m para fora."""
-    import math
+def test_croquis_dos_estribos_como_o_be25_e_o_be4():
+    """Eng. Rodrigo (22/11/2026, «verifique a dobra do estribo»): os croquis do N1, N2 e N3 no formato do BE25 (bloco
+    de 2 estacas) e do BE4 (modelo do escritório): cantos vivos, as duas pontas curtas do fecho no canto de cima à
+    esquerda. Medidas de papel do BE25 em 1:25 (× 0,025 m/mm): abertura 2,8 mm = 0,07 m; descida 0,23 mm =
+    0,00575 m; ponta horizontal 1,6 mm = 0,04 m; ponta vertical 1,5 mm = 0,0375 m. N2/N3: o lado esquerdo abre 0,07 m
+    para fora no topo; N1: o lado de cima sobe 0,07 m no canto esquerdo e o lado esquerdo fica a prumo."""
     _b, _arm, doc = _doc()
     estribos = {o.ferro.marca: o.ferro for o in doc.objetos if o.ferro is not None}
     for marca, ferro in estribos.items():
         p = ferro.pontos
-        assert len(p) == 7
-        assert _angulo(p[0], p[1], p[2]) == pytest.approx(135.0, abs=1e-6)     # primeiro gancho (lido ao contrário)
-        assert _angulo(p[4], p[5], p[6]) == pytest.approx(135.0, abs=1e-6)
-        perna = {1: 0.080419, 2: 0.098284, 3: 0.098284}[marca]
-        assert math.dist(p[0], p[1]) == pytest.approx(perna, abs=1e-6)
-        assert math.dist(p[5], p[6]) == pytest.approx(perna, abs=1e-6)
-        xs, ys = [q[0] for q in p[1:6]], [q[1] for q in p[1:6]]
-        for q in (p[0], p[6]):
-            assert min(xs) < q[0] < max(xs) and min(ys) < q[1] < max(ys)
-    n1 = estribos[1].pontos
-    assert n1[5][1] - n1[1][1] == pytest.approx(0.07) and n1[5][0] - n1[1][0] == pytest.approx(0.15 * 0.025)
-    for marca in (2, 3):
-        q = estribos[marca].pontos
-        assert q[2][0] - q[1][0] == pytest.approx(0.07)              # canto de baixo menos a ponta aberta
+        assert len(p) == 7 and ferro.esquematico
+        assert p[0][0] - p[1][0] == pytest.approx(0.04) and p[0][1] == pytest.approx(p[1][1])     # ponta horizontal
+        assert p[5][1] - p[6][1] == pytest.approx(0.0375) and p[5][0] == pytest.approx(p[6][0])   # ponta vertical
+        if marca == 1:
+            assert p[1][0] == pytest.approx(p[2][0])                                  # lado esquerdo a prumo
+            assert p[5][1] - p[4][1] == pytest.approx(0.07)                           # lado de cima sobe no fecho
+            assert p[5][1] - p[1][1] == pytest.approx(0.07 + 0.00575)
+        else:
+            assert p[2][0] - p[1][0] == pytest.approx(0.07)                           # lado esquerdo aberto
+            assert p[5][1] == pytest.approx(p[4][1])                                  # lado de cima reto
+            assert p[5][1] - p[1][1] == pytest.approx(0.00575)
+
+
+def test_be4_cotas_dos_cortes():
+    """BE4 do escritório (22/11/2026): no A-A as cotas 70 e 5 (lastro) e a do diâmetro da estaca (40); no B-B 65 e 5
+    (embutimento), sem a cota da estaca; medidas das dobras 64, 61, 57 e 59."""
+    b = _bloco(h=0.70, pilar=(0.50, 0.25))
+    arm, _f = ue.armar(b, 2000.0)
+    doc = bu.documento(b, arm)
+    cotas = [o.anotacao.texto for o in doc.objetos if o.anotacao is not None and o.anotacao.tipo == "Cota alinhada"]
+    assert sorted(cotas) == sorted(["70", "70", "50", "40", "5", "70", "25", "5", "65"])   # planta 70 × 70
+    assert {"64", "61", "57", "59"} <= set(_textos(doc))

@@ -406,7 +406,8 @@ def barras_bloco(bloco, pecas, folgas_3d: bool = False, pecas_das_barras: dict |
 
     def nova(peca, pts, familia, **kw):
         contador[peca.marca] = contador.get(peca.marca, 0) + 1
-        b = b3.Barra3D(f"N{peca.marca}#{contador[peca.marca]}", tuple(pts), bitola=peca.bitola, aco="50A",
+        aco = "60A" if peca.bitola < 6.3 else "50A"      # ø5 só existe em CA-60 (NBR 7480; N1 mínimo do bloco)
+        b = b3.Barra3D(f"N{peca.marca}#{contador[peca.marca]}", tuple(pts), bitola=peca.bitola, aco=aco,
                        marca=peca.marca, elemento=bloco.id, **kw)
         barras.append(b)
         grupos_id.setdefault(familia, []).append(b.id)

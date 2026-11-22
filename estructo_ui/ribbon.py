@@ -414,6 +414,8 @@ ETAPAS: tuple[Etapa, ...] = (
             # D.2L, pedidos MOD-14 a MOD-16 de 07/11/2026
             GrupoRibbon("Elementos", (_g("cargas.ler", "Ler cargas", "ler_cargas", palavras=("cargas do modelo", "listar")),
                                       _p("cargas.pilares", "Cargas em pilares", "cargas_pilares"),
+                                      _p("cargas.impacto", "Impacto em pilares", "cargas_pilares",       # D-465
+                                         palavras=("estacionamento", "veículo", "garagem", "choque")),
                                       _p("cargas.peitoris", "Peitoris", "peitoril", palavras=("parapeito", "platibanda")),
                                       _p("cargas.empuxo", "Empuxo", "empuxo", palavras=("solo", "água")),
                                       _p("cargas.movel", "Carga móvel", "carga_movel", palavras=("trem-tipo",)),
@@ -425,8 +427,10 @@ ETAPAS: tuple[Etapa, ...] = (
                    palavras=("caixa d'água", "boiler", "catálogo")))),
         )),
         AbaRibbon("Casos e combinações", (
-            GrupoRibbon("Combinações", (_g("modelagem.combinacoes", "Combinações", "combinacoes",
-                                           palavras=("casos", "ELU", "ELS")),), ("gama_f",)),
+            GrupoRibbon("Combinações", (_g("cargas.casos", "Casos de carga", "combinacoes",      # D-460
+                                           palavras=("caso", "permanente", "acidental", "variável")),
+                                        _g("modelagem.combinacoes", "Combinações", "combinacoes",
+                                           palavras=("casos", "ELU", "ELS"))), ("gama_f",)),
         )),
         AbaRibbon("Ações horizontais", (
             GrupoRibbon("Ações", (_g("analise.acoes", "Ações", "acoes_horizontais"),

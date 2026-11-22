@@ -68,3 +68,16 @@ fechados N1, N2 e N3 e planta com faixa. Os de 6 estacas ou mais (blocos com vá
 6. **Croquis das dobras** abaixo dos cortes, um por posição, com as pernas cotadas e as dobras arredondadas.
 
 Critério para usar este arranjo: a D-253 (por enquanto, mais de 4 estacas).
+
+## Regras fixas de arranjo em TODOS os blocos (Eng. Rodrigo, 21 e 22/11/2026)
+
+Valem para 1, 2 e 4+ estacas e para os tipos que vierem (3 estacas, associados, pilares especiais). Guardadas pelo
+teste `tests/test_blocos_titulo_planta.py`, que roda nos quatro arranjos.
+
+1. **«PLANTA»** começa na face esquerda da forma e fica logo acima da planta: 2,5·t acima do texto mais alto que está
+   sobre a forma (faixas, chamadas como «3 N3»). Nunca no canto da caixa da planta nem flutuando longe dela.
+2. **Nome do bloco e «(ESCALA 1:25)»** acima de tudo, no canto esquerdo da planta (cotas e faixas da esquerda incluídas).
+3. **Marca B de cima** não encosta no «PLANTA»: em bloco estreito (1 estaca) ela sobe (`_marcas(..., acima_t=7.4)`).
+4. **Alinhamentos**: corte A-A no mesmo x da planta, B-B à direita; croquis centrados sob cada corte, topos na mesma
+   linha; no 1 estaca o N1 centrado sobre o B-B, topo na altura do topo da planta.
+5. **Cortes**: linha entre o pilar e o bloco nos dois cortes (nas sapatas continua sem a linha).

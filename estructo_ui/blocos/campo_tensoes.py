@@ -52,6 +52,21 @@ def _cor(t: float, escala: str) -> tuple[float, float, float]:
     return tuple(b[i] + (c[i] - b[i]) * k for i in range(3))
 
 
+def _sem_corpo_rigido(p: np.ndarray, u: np.ndarray) -> np.ndarray:
+    """Tira de u a translação e a rotação (pequenas) que melhor o aproximam por mínimos quadrados: fica só a
+    deformação do bloco, presa às estacas e aos pilares no desenho."""
+    c = p.mean(axis=0)
+    r = p - c
+    A = np.zeros((3 * len(p), 6))
+    A[0::3, 0] = A[1::3, 1] = A[2::3, 2] = 1.0
+    # u_rot = θ × r
+    A[1::3, 3], A[2::3, 3] = -r[:, 2], r[:, 1]
+    A[0::3, 4], A[2::3, 4] = r[:, 2], -r[:, 0]
+    A[0::3, 5], A[1::3, 5] = -r[:, 1], r[:, 0]
+    x, *_ = np.linalg.lstsq(A, u.ravel(), rcond=None)
+    return u - (A @ x).reshape(-1, 3)
+
+
 def _fmt(v: float, casas: int = 1) -> str:
     return f"{v:,.{casas}f}".replace(",", " ").replace(".", ",")
 
@@ -157,9 +172,12 @@ class Vista3DCampo(QWidget):
         valores = c.valores(nome)
         h = float(c.pontos[:, 2].max())
         L = float(np.ptp(c.pontos[:, 0]) + np.ptp(c.pontos[:, 1])) / 2
-        umax = float(np.abs(c.deslocamentos).max()) or 1.0
-        fator = op["deformada"] * 0.05 * L / umax           # «×1» = maior deslocamento com 5 % do tamanho
-        xyz = c.pontos + fator * c.deslocamentos
+        # deformada sem o movimento de corpo rígido (recalque e giro médios das molas): sem isso o sólido «afunda»
+        # e fica deslocado das estacas, dos pilares e do contorno, que não se deformam (Rodrigo, 22/11)
+        uel = _sem_corpo_rigido(c.pontos, c.deslocamentos)
+        umax = float(np.abs(uel).max()) or 1.0
+        fator = op["deformada"] * 0.005 * L / umax          # «×1» = maior deslocamento com 0,5 % do tamanho
+        xyz = c.pontos + fator * uel
         pts = vtkPoints()
         pts.SetData(numpy_to_vtk(np.ascontiguousarray(xyz), deep=True))
         celulas = vtkCellArray()

@@ -57,3 +57,16 @@ def test_janela_bloco_flexivel_desenha(qtbot):
     cores = {img.pixel(x, y) for x in range(0, 640, 20) for y in range(0, 480, 20)}
     assert len(cores) > 20                               # desenhou o sólido colorido, não só o fundo
     assert j.tab_dim.rowCount() > 0
+
+
+def test_deformada_sem_corpo_rigido():
+    """Translação + giro pequeno puros somem; a flexão (u = x² em z) fica e não é zerada."""
+    from estructo_ui.blocos.campo_tensoes import _sem_corpo_rigido
+    rng = np.random.default_rng(1)
+    p = rng.uniform(-1, 1, (200, 3))
+    th = np.array([1e-3, -2e-3, 5e-4])
+    u = np.array([0.01, -0.02, -0.003]) + np.cross(th, p)
+    assert np.abs(_sem_corpo_rigido(p, u)).max() < 1e-12
+    f = np.zeros_like(p)
+    f[:, 2] = p[:, 0] ** 2
+    assert np.abs(_sem_corpo_rigido(p, f)).max() > 0.1

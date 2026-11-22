@@ -96,14 +96,25 @@ def resolver_grelha(projeto, edificio, pavimento_id: str, ocorrencia: int = 1) -
 
 
 def processar_pavimento(projeto, edificio, pavimento_id: str, ocorrencia: int = 1,
-                        vigas: list[str] | None = None, servico: bool = True) -> ProcessamentoGrelha:
+                        vigas: list[str] | None = None, servico: bool = True, andamento=None) -> ProcessamentoGrelha:
     """Passos 1 a 6 para as vigas (não protendidas) da planta, ou só as de `vigas` (ids). Uma viga que não fecha
-    fica com `erro` e não derruba as outras (VIG-01 na Central)."""
-    proc = resolver_grelha(projeto, edificio, pavimento_id, ocorrencia)
+    fica com `erro` e não derruba as outras (VIG-01 na Central). `andamento(feitos, total, texto)`: chamado antes de
+    cada viga no ELU e na flecha (janela de andamento do processamento global, 22/11/2026); a exceção que ele levantar
+    (cancelamento) interrompe o processamento."""
     pav = next(p for p in edificio.pavimentos if p.id == pavimento_id)
-    for v in pav.vigas:
-        if getattr(v, "protendida", False) or (vigas is not None and v.id not in vigas):
-            continue
+    escolhidas = [v for v in pav.vigas if not getattr(v, "protendida", False) and (vigas is None or v.id in vigas)]
+    total = 1 + len(escolhidas) * (2 if servico else 1)
+    feitos = 0
+
+    def avisar(texto):
+        if andamento is not None:
+            andamento(feitos, total, texto)
+    avisar("resolvendo a grelha")
+    proc = resolver_grelha(projeto, edificio, pavimento_id, ocorrencia)
+    feitos += 1
+    for v in escolhidas:
+        avisar(f"{v.nome}: esforços e dimensionamento")
+        feitos += 1
         vp = VigaProcessada(v.id, v.nome)
         proc.vigas[v.id] = vp
         try:
@@ -123,6 +134,9 @@ def processar_pavimento(projeto, edificio, pavimento_id: str, ocorrencia: int = 
     _suspensoes(proc)
     _pilares_nascendo(proc, edificio, pavimento_id)
     for vp in proc.vigas.values():
+        if servico:
+            avisar(f"{vp.nome}: flecha")
+            feitos += 1
         if servico and vp.ok and vp.armacao is not None:
             try:
                 vp.flechas = tuple(_flechas(proc, projeto, edificio, vp, ocorrencia))

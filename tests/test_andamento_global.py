@@ -1,0 +1,220 @@
+"""Travamento ao calcular (Eng. Rodrigo, 22/11/2026): «ao clicar em calcular ou nos botões verificar, o programa trava»
+e «o dimensionamento do edifício sempre deve passar pelo processamento global; quero uma janela de progresso e
+andamento».
+
+Causa: cada Dimensionar (vigas, pilares, fundações) rodava o cálculo na linha da interface e refazia o pórtico; no
+edifício-modelo a tela ficava parada minutos. Regressão coberta aqui:
+- o global (`estructo.execucao_global`) resolve o pórtico UMA vez para pilares, sapatas e blocos, e o resultado é o
+  mesmo de cada processamento chamado sozinho (oráculo: os próprios processamentos já validados de cada frente, com
+  os oráculos à mão nos testes da fatia de pilares e de sapatas);
+- a janela de andamento roda o cálculo numa linha própria: o laço de eventos da interface segue vivo enquanto o
+  cálculo trabalha (um relógio da tela continua batendo) e o Cancelar para no próximo ponto de checagem;
+- os botões Dimensionar da janela principal passam pela janela de andamento.
+"""
+from __future__ import annotations
+
+import time
+
+import pytest
+from test_fatia_pilar_2 import caso as caso_com_sapatas
+
+from estructo import execucao_global as eg
+
+
+def _caso():
+    proj, ed = caso_com_sapatas()
+    for s in ed.pavimentos[0].sapatas:
+        s.profundidade = 0.60
+        s.tensao_admissivel = 200.0
+    return proj, ed
+
+
+def test_passos_do_plano_so_o_que_o_edificio_tem():
+    _proj, ed = _caso()
+    assert eg.passos_do_plano(ed, eg.DIMENSIONAR["vigas"]) == (eg.PORTICO, eg.VIGAS)
+    assert eg.passos_do_plano(ed, eg.DIMENSIONAR["pilares"]) == (eg.PORTICO, eg.VIGAS, eg.PILARES)
+    # o edifício não tem blocos: o passo não entra
+    assert eg.passos_do_plano(ed, eg.DIMENSIONAR["fundacoes"]) == (eg.PORTICO, eg.VIGAS, eg.SAPATAS)
+
+
+def test_global_resolve_o_portico_uma_vez_e_da_o_mesmo_resultado(monkeypatch):
+    from estructo.aplicacoes import pilares_do_modelo as pm
+    from estructo.fundacoes.sapatas import processamento as ps
+    from estructo.pilares import processamento as pp
+    proj, ed = _caso()
+    sozinho_pil = pp.processar(proj, ed)
+    sozinho_sap = ps.processar(proj, ed)
+    chamadas = []
+    original = pm.portico_resolvido
+    monkeypatch.setattr(pm, "portico_resolvido", lambda *a, **k: chamadas.append(1) or original(*a, **k))
+    andamentos = []
+    r = eg.executar(proj, ed, ("formas", "grelhas", "portico", "vigas", "pilares", "fundacoes"),
+                    aviso=andamentos.append)
+    assert r.ok, (r.erros, r.erros_vigas)
+    assert len(chamadas) == 1                                   # antes: uma por pilares, sapatas e blocos
+    assert set(r.vigas) == {p.id for p in ed.pavimentos if p.vigas}
+    for pid, p in sozinho_pil.pilares.items():               # a tabela «Resultados de pilares», linha a linha
+        for a, b in zip(p.lances, r.pilares.pilares[pid].lances, strict=True):
+            assert pp.linha(p, a) == pp.linha(r.pilares.pilares[pid], b)
+    for sid, s in sozinho_sap.sapatas.items():
+        assert r.sapatas.sapatas[sid].ok == s.ok and s.ok
+        assert repr(r.sapatas.sapatas[sid].resultado) == repr(s.resultado)
+    # andamento: cada passo começa rodando e termina ok; os lances de pilar contam de 0 ao total
+    assert [a.passo for a in andamentos if a.estado == "ok"] == list(r.passos)
+    lances = [(a.feitos, a.total) for a in andamentos if a.passo == eg.PILARES and a.total and a.estado == "rodando"]
+    assert lances[0][0] == 0 and lances[-1][0] == lances[-1][1] == len(lances) - 1
+
+
+def test_cancelar_para_no_proximo_ponto():
+    proj, ed = _caso()
+    vistos = []
+    r = eg.executar(proj, ed, eg.DIMENSIONAR["pilares"], aviso=vistos.append,
+                    cancelar=lambda: any(a.passo == eg.VIGAS and a.estado == "ok" for a in vistos))
+    assert r.cancelado and not r.ok
+    assert r.vigas and r.pilares is None                        # o que ficou pronto volta; pilares não rodaram
+
+
+def test_portico_que_nao_monta_vira_erro_do_passo(monkeypatch):
+    from estructo.aplicacoes import pilares_do_modelo as pm
+    proj, ed = _caso()
+
+    def falha(*_a, **_k):
+        raise ValueError("o pórtico não monta (teste)")
+    monkeypatch.setattr(pm, "portico_resolvido", falha)
+    r = eg.executar(proj, ed, eg.DIMENSIONAR["pilares"])
+    assert "não monta" in r.erros[eg.PORTICO] and "pórtico não resolvido" in r.erros[eg.PILARES]
+    assert r.vigas                                              # as grelhas não dependem do pórtico
+
+
+def test_janela_de_andamento_nao_trava_a_tela(qtbot, monkeypatch, tmp_path):
+    """O cálculo roda fora da linha da interface: durante ele, um QTimer da tela continua batendo e a janela recebe
+    o andamento; ao terminar sem erro, fecha sozinha com o resultado."""
+    from PySide6.QtCore import QSettings, QTimer
+
+    from estructo_ui.janelas import andamento as ja
+    # o exec real (a fixture `andamento_sem_bloquear` troca): começa o cálculo e entra no laço de eventos do diálogo
+    monkeypatch.setattr(ja.JanelaAndamento, "exec", lambda self: (QTimer.singleShot(0, self.iniciar),
+                                                                  ja.QDialog.exec(self))[1])
+    proj, ed = _caso()
+
+    def lento(projeto, edificio, grupos, aviso=None, cancelar=None, processos=1):
+        passos = eg.passos_do_plano(edificio, grupos)
+        for p in passos:
+            for k in range(5):
+                aviso(eg.Andamento(p, k, 5, f"{p} {k}"))
+                time.sleep(0.05)            # cálculo «pesado» fora da linha da interface
+            aviso(eg.Andamento(p, 1, 1, "concluído", "ok"))
+        return eg.ResultadoGlobal(passos)
+    monkeypatch.setattr(eg, "executar", lento)
+    batidas = []
+    relogio = QTimer()
+    relogio.timeout.connect(lambda: batidas.append(1))
+    relogio.start(10)
+    cfg = QSettings(str(tmp_path / "a.ini"), QSettings.Format.IniFormat)
+    janela = ja.JanelaAndamento(proj, ed, eg.DIMENSIONAR["pilares"], configuracoes=cfg)
+    qtbot.addWidget(janela)
+    inicio = time.monotonic()
+    janela.exec()
+    relogio.stop()
+    duracao = time.monotonic() - inicio
+    assert janela.resultado is not None and janela.resultado.ok
+    assert duracao >= 0.7
+    assert len(batidas) >= 20                       # a interface continuou respondendo durante o cálculo
+    assert janela.barra_total.value() == janela.barra_total.maximum()
+    assert all(janela._itens[p].text(0) == "✓" for p in janela.passos)
+
+
+def test_cancelar_na_janela(qtbot, monkeypatch, tmp_path):
+    from PySide6.QtCore import QSettings, QTimer
+
+    from estructo_ui.janelas import andamento as ja
+    proj, ed = _caso()
+
+    def lento(projeto, edificio, grupos, aviso=None, cancelar=None, processos=1):
+        r = eg.ResultadoGlobal(eg.passos_do_plano(edificio, grupos))
+        for k in range(200):
+            if cancelar():
+                r.cancelado = True
+                return r
+            aviso(eg.Andamento(eg.PORTICO, k, 200, "rodando"))
+            time.sleep(0.01)
+        return r
+    monkeypatch.setattr(eg, "executar", lento)
+    janela = ja.JanelaAndamento(proj, ed, eg.DIMENSIONAR["pilares"],
+                                configuracoes=QSettings(str(tmp_path / "a.ini"), QSettings.Format.IniFormat))
+    qtbot.addWidget(janela)
+    QTimer.singleShot(0, janela.iniciar)
+    QTimer.singleShot(150, janela.botao_cancelar.click)
+    qtbot.waitUntil(lambda: janela.resultado is not None, timeout=5000)
+    assert janela.resultado.cancelado
+    assert janela.botao_fechar.isEnabled()                      # cancelado não fecha sozinho: fica o resumo
+    assert "cancelado" in janela.texto.text()
+
+
+def test_dimensionar_da_janela_principal_passa_pelo_global(qtbot, monkeypatch):
+    from estructo_ui.janela_principal import JanelaPrincipal
+    from estructo_ui.janelas import andamento as ja
+    abertas = []
+    original = ja.JanelaAndamento.executar_aqui
+    monkeypatch.setattr(ja.JanelaAndamento, "exec", lambda self: abertas.append(self.passos) or original(self))
+    proj, ed = _caso()
+    j = JanelaPrincipal()
+    qtbot.addWidget(j)
+    j.definir_projeto(proj)
+    j._edificio_de_trabalho = lambda: ed
+    j.registro.executar("dimensionamento.fundacoes.processar")
+    assert abertas == [(eg.PORTICO, eg.VIGAS, eg.SAPATAS)]
+    assert ed.id in j.processamentos_sapatas and j.processamentos_vigas
+    assert j.janela_andamento is None
+    linhas = [j.lista_processamento.item(k).text() for k in range(j.lista_processamento.count())]
+    assert any(t.startswith("Sapatas:") for t in linhas)
+
+
+@pytest.mark.parametrize("seg,texto", [(5, "0:05"), (65, "1:05"), (3725, "1:02:05")])
+def test_tempo(seg, texto):
+    from estructo_ui.janelas.andamento import _tempo
+    assert _tempo(seg) == texto
+
+
+def test_esforco_na_estacao_nao_soma_a_grelha_inteira(monkeypatch):
+    """Lentidão achada no travamento: `esforcos_combinados` chamava `combinar` (soma de deslocamentos, reações e
+    esforços de TODA a grelha) em cada estação só para conferir a superposição. Agora confere sem somar; o valor segue
+    o oráculo à mão da viga biapoiada (q = 5 kN/m, L = 4 m): M(0,5) = 5·0,5·3,5/2 = 4,375 kN·m, e as recusas seguem."""
+    from dataclasses import replace
+
+    from estructo.analitico import combinacoes as cm
+    from estructo.fundacoes.blocos import cargas as cb
+    from test_solver_snapshot import _grelha_v1
+    s = _grelha_v1()
+    r = cm.resolver_casos(s)
+
+    def proibido(*_a, **_k):
+        raise AssertionError("esforço numa estação não pode somar a grelha inteira")
+    monkeypatch.setattr(cm, "_soma", proibido)
+    primeira = min((b for b in s.barras if b.tipo == "grelha_viga"), key=lambda b: s.no(b.no_i).x)
+    c = cm.CombinacaoAnalise("G", cb.ELU, (("Permanente", 1.0),))
+    m = cm.esforcos_combinados(s, r, c, cm.Estacao(primeira.id, 0.5, "esq"))
+    assert m[cm.COMPONENTES.index("My")] == pytest.approx(-4.375, rel=1e-9)
+    outro = replace(r["Permanente"], caso="X", conjunto="ELU_vertical")
+    with pytest.raises(ValueError, match="conjuntos de rigidez"):
+        cm.esforcos_combinados(s, {**r, "X": outro},
+                               cm.CombinacaoAnalise("C", cb.ELU, (("Permanente", 1.0), ("X", 1.0))),
+                               cm.Estacao(primeira.id, 0.5, "esq"))
+
+
+def test_indice_do_snapshot_nao_muda_hash_nem_igualdade():
+    """O índice por id (nós, barras, cargas) fica guardado na instância, fora dos campos: o hash canônico e a
+    igualdade do snapshot não mudam, e a busca dá o mesmo nó da busca linear."""
+    from estructo.analitico import combinacoes as cm
+    from estructo.analitico import contrato as ct
+    from test_solver_snapshot import _grelha_v1
+    from dataclasses import replace
+    s = _grelha_v1()
+    t = replace(s)                                     # cópia sem o índice
+    antes = ct.texto_canonico(s)
+    for n in s.nos:
+        assert s.no(n.id) is next(x for x in s.nos if x.id == n.id)
+    cm._indice(s)
+    assert ct.texto_canonico(s) == antes and s == t
+    with pytest.raises(StopIteration):
+        s.no("não existe")

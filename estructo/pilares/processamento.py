@@ -105,10 +105,12 @@ def montar(edificio, resultados: dict, esforcos: list, avisos=()) -> Processamen
     return ProcessamentoPilares(resultados, list(esforcos), list(avisos), pilares)
 
 
-def processar(projeto, edificio, processos: int = 1) -> ProcessamentoPilares:
-    """Dimensionamento › Pilares › Dimensionar: o pórtico do edifício e o dimensionamento de todos os lances."""
+def processar(projeto, edificio, processos: int = 1, portico=None, andamento=None) -> ProcessamentoPilares:
+    """Dimensionamento › Pilares › Dimensionar: o pórtico do edifício e o dimensionamento de todos os lances.
+    `portico` e `andamento`: os de `aplicacoes.pilares_do_modelo.dimensionar` (processamento global)."""
     from estructo.aplicacoes import pilares_do_modelo as pm
-    resultados, esforcos, avisos = pm.dimensionar(projeto, edificio, processos=processos)
+    resultados, esforcos, avisos = pm.dimensionar(projeto, edificio, processos=processos, portico=portico,
+                                                  andamento=andamento)
     return montar(edificio, resultados, esforcos, avisos)
 
 

@@ -359,6 +359,7 @@ class JanelaPrincipal(QMainWindow):
     def __init__(self, configuracoes: QSettings | None = None) -> None:
         super().__init__()
         self.configuracoes = configuracoes or configuracoes_do_usuario()
+        self.janela_andamento = None       # janela de andamento do processamento global (22/11/2026)
         self.setObjectName("janelaPrincipal")
         self.setWindowTitle(f"{TITULO} {estructo.__version__}")
         self.resize(1366, 768)
@@ -7332,11 +7333,108 @@ class JanelaPrincipal(QMainWindow):
         janela.show()
         return janela
 
-    def dimensionar_vigas(self, mostrar: bool = True):
-        """Fatia 1 (17/11/2026): Dimensionamento › Vigas › Dimensionar: processa as vigas do pavimento atual pela grelha
-        dele (esforços → V.5 → V.6 → flecha), põe os avisos na Central (VIG-) e mostra os resultados."""
+    # --- processamento global com janela de andamento (pedido do Eng. Rodrigo, 22/11/2026) ---------------------------
+    # «Ao clicar em calcular ou nos botões verificar, o programa trava» e «o dimensionamento do edifício sempre deve
+    # passar pelo processamento global; quero uma janela de progresso e andamento». Todo Dimensionar passa pelo
+    # `processar_global`: o cálculo roda fora da linha da interface (`janelas.andamento`), o pórtico se resolve uma
+    # vez para pilares, sapatas e blocos, e os resultados voltam aqui (Central, comandos de domínio, tabelas).
+    def processar_global(self, grupos, titulo: str = "Processamento global", edificio=None):
+        """Roda o global de `grupos` (chaves de `estructo.processamento`) do edifício de trabalho na janela de
+        andamento e aplica o resultado. Devolve o `execucao_global.ResultadoGlobal` (None sem edifício)."""
+        import os
+
+        from estructo_ui.janelas.andamento import JanelaAndamento
+        e = edificio or self._edificio_de_trabalho()
+        if e is None or self.projeto is None:
+            self.statusBar().showMessage("Crie ou abra um projeto primeiro (Ctrl+N / Ctrl+O)", 5000)
+            return None
+        processos = max(1, min(4, (os.cpu_count() or 1) - 1))
+        self.janela_andamento = janela = JanelaAndamento(self.projeto, e, grupos, self, processos=processos,
+                                                         titulo=titulo, configuracoes=self.configuracoes)
+        janela.exec()
+        self.janela_andamento = None
+        r = janela.resultado
+        if r is None:
+            return None
+        self._aplicar_global(e, r)
+        return r
+
+    def _aplicar_global(self, e, r) -> None:
+        """Os resultados do global no estado da janela (na linha da interface): processamentos guardados para o
+        «Detalhar elementos», listas da Central, alturas de bloco pelos comandos (D-428) e o painel Processamento."""
+        from estructo import avisos as av
+        from estructo import execucao_global as eg
+        from estructo.fundacoes.blocos import processamento as pb
         from estructo.vigas import central as vc
-        from estructo.vigas import processamento as pr
+        nomes = {p.id: p.nome for p in e.pavimentos}
+        for aviso in r.avisos_portico:
+            self.lista_processamento.addItem(f"Pórtico: {aviso}")
+        if eg.PORTICO in r.erros:
+            self.lista_processamento.addItem(f"Pórtico não resolvido ({r.erros[eg.PORTICO]})")
+        self.atualizar_central(mostrar=False)
+        estado, mensagens = "ok", []
+        for pav_id, erro in r.erros_vigas.items():
+            self.lista_processamento.addItem(f"{nomes.get(pav_id, pav_id)}: grelha não resolvida ({erro})")
+            estado = "erro"
+        for pav_id, proc in r.vigas.items():
+            self.processamentos_vigas[pav_id] = proc
+            n_ok = sum(1 for vp in proc.vigas.values() if vp.ok)
+            mensagem = (f"{nomes.get(pav_id, pav_id)}: {n_ok} de {len(proc.vigas)} viga(s) dimensionada(s) pela "
+                        "grelha do pavimento")
+            self.lista_processamento.addItem(mensagem)
+            mensagens.append(mensagem)
+            if n_ok < len(proc.vigas) and estado == "ok":
+                estado = "aviso"
+        if r.vigas:
+            vc.registrar(self.central, self.projeto, e, [vp.resultado_central(pid)
+                                                         for pid, pp in self.processamentos_vigas.items()
+                                                         for vp in pp.vigas.values()])
+        if r.pilares is not None:
+            self.processamentos_pilares[e.id] = r.pilares
+            av.montar_central(self.projeto, e, {av.PILARES: r.pilares.resultados}, self.central)
+            lances = [la for p in r.pilares.pilares.values() for la in p.lances]
+            n_ok = sum(1 for la in lances if la.ok)
+            mensagem = f"Pilares: {n_ok} de {len(lances)} lance(s) dimensionado(s) pelo pórtico"
+            self.lista_processamento.addItem(mensagem)
+            mensagens.append(mensagem)
+            if n_ok < len(lances) and estado == "ok":
+                estado = "aviso"
+        if r.sapatas is not None:
+            self.processamentos_sapatas[e.id] = r.sapatas
+            n_ok = sum(1 for s in r.sapatas.sapatas.values() if s.ok)
+            mensagem = f"Sapatas: {n_ok} de {len(r.sapatas.sapatas)} sapata(s) dimensionada(s) pelo pórtico"
+            self.lista_processamento.addItem(mensagem)
+            mensagens.append(mensagem)
+            if n_ok < len(r.sapatas.sapatas) and estado == "ok":
+                estado = "aviso"
+        if r.blocos is not None:
+            # D-428: a altura automática aumentada para a treliça fechar vai ao modelo pelos comandos (desfazer)
+            for dif in pb.diferencas_das_alturas(e, r.blocos):
+                self._executar_dominio(dif)
+            self.processamentos_blocos[e.id] = r.blocos
+            n_ok = sum(1 for b in r.blocos.blocos.values() if b.ok)
+            mensagem = f"Blocos: {n_ok} de {len(r.blocos.blocos)} bloco(s) dimensionado(s) pelo pórtico"
+            self.lista_processamento.addItem(mensagem)
+            mensagens.append(mensagem)
+            if n_ok < len(r.blocos.blocos) and estado == "ok":
+                estado = "aviso"
+        for passo, erro in r.erros.items():
+            if passo != eg.PORTICO:
+                self.lista_processamento.addItem(f"{eg.TITULOS.get(passo, 'Processamento')}: {erro}")
+            estado = "erro"
+        self.central_avisos.mostrar(self.central, nomes)
+        if r.cancelado:
+            self._estado("aviso", "Processamento cancelado pelo usuário")
+        elif estado == "erro":
+            self._estado("erro", f"Processamento com {len(r.erros) + len(r.erros_vigas)} erro(s)")
+        else:
+            self._estado(estado, mensagens[-1] if len(mensagens) == 1 else "Processamento global concluído")
+
+    def dimensionar_vigas(self, mostrar: bool = True):
+        """Fatia 1 (17/11/2026): Dimensionamento › Vigas › Dimensionar: vigas pela grelha de cada pavimento
+        (esforços → V.5 → V.6 → flecha), avisos na Central (VIG-) e os resultados. Desde 22/11/2026 pelo processamento
+        global, na janela de andamento. Devolve o processamento do pavimento atual."""
+        from estructo import execucao_global as eg
         e = self._edificio_de_trabalho()
         if e is None:
             self.statusBar().showMessage("Crie ou abra um projeto primeiro (Ctrl+N / Ctrl+O)", 5000)
@@ -7345,31 +7443,19 @@ class JanelaPrincipal(QMainWindow):
         if pav is None or not pav.vigas:
             self.statusBar().showMessage("O pavimento atual não tem vigas para dimensionar", 5000)
             return None
-        try:
-            proc = pr.processar_pavimento(self.projeto, e, pav.id)
-        except Exception as erro:
-            self.lista_processamento.addItem(f"{pav.nome}: grelha não resolvida ({erro})")
-            self._estado("erro", f"{pav.nome}: grelha não resolvida")
+        if self.processar_global(eg.DIMENSIONAR["vigas"], "Dimensionar vigas", e) is None:
             return None
-        self.processamentos_vigas[pav.id] = proc
-        self.atualizar_central(mostrar=False)
-        vc.registrar(self.central, self.projeto, e, [vp.resultado_central(pid) for pid, pp in self.processamentos_vigas.items()
-                                                     for vp in pp.vigas.values()])
-        self.central_avisos.mostrar(self.central, {p.id: p.nome for p in e.pavimentos})
-        n_ok = sum(1 for vp in proc.vigas.values() if vp.ok)
-        mensagem = f"{pav.nome}: {n_ok} de {len(proc.vigas)} viga(s) dimensionada(s) pela grelha do pavimento"
-        self.lista_processamento.addItem(mensagem)
-        self._estado("ok" if n_ok == len(proc.vigas) else "aviso", mensagem)
-        if mostrar:
+        proc = self.processamentos_vigas.get(pav.id)
+        if proc is not None and mostrar:
             self.mostrar_resultados_vigas()
         return proc
 
     def dimensionar_pilares(self, mostrar: bool = True):
         """Fatia de pilares (19/11/2026): Dimensionamento › Pilares › Dimensionar: pórtico do edifício de trabalho,
         dimensionamento de todos os lances (`pilares.processamento`), avisos PIL- na Central e a tabela de resultados.
-        O processamento fica guardado para o «Detalhar elementos» sair com a armação dimensionada."""
-        from estructo import avisos as av
-        from estructo.pilares import processamento as pp
+        O processamento fica guardado para o «Detalhar elementos» sair com a armação dimensionada. Desde 22/11/2026
+        pelo processamento global, na janela de andamento (lance a lance)."""
+        from estructo import execucao_global as eg
         e = self._edificio_de_trabalho()
         if e is None:
             self.statusBar().showMessage("Crie ou abra um projeto primeiro (Ctrl+N / Ctrl+O)", 5000)
@@ -7377,30 +7463,19 @@ class JanelaPrincipal(QMainWindow):
         if not e.pilares:
             self.statusBar().showMessage("O edifício não tem pilares para dimensionar", 5000)
             return None
-        import os
-        try:
-            proc = pp.processar(self.projeto, e, processos=max(1, min(4, (os.cpu_count() or 1) - 1)))
-        except Exception as erro:
-            self.lista_processamento.addItem(f"Pilares: pórtico não resolvido ({erro})")
-            self._estado("erro", "Pilares: pórtico não resolvido")
+        r = self.processar_global(eg.DIMENSIONAR["pilares"], "Dimensionar pilares", e)
+        if r is None or r.pilares is None:
             return None
-        self.processamentos_pilares[e.id] = proc
-        self.atualizar_central(mostrar=False)
-        av.montar_central(self.projeto, e, {av.PILARES: proc.resultados}, self.central)
-        self.central_avisos.mostrar(self.central, {p.id: p.nome for p in e.pavimentos})
-        lances = [la for p in proc.pilares.values() for la in p.lances]
-        n_ok = sum(1 for la in lances if la.ok)
-        mensagem = f"Pilares: {n_ok} de {len(lances)} lance(s) dimensionado(s) pelo pórtico"
-        self.lista_processamento.addItem(mensagem)
-        self._estado("ok" if n_ok == len(lances) else "aviso", mensagem)
         if mostrar:
             self.mostrar_resultados_pilares()
-        return proc
+        return r.pilares
 
     def dimensionar_fundacoes(self, mostrar: bool = True):
         """Dimensionamento › Fundações › Dimensionar: as sapatas (fatia de sapatas) e os blocos sobre estacas (fatia
         de blocos, 21/11/2026) do edifício de trabalho, pelo pórtico. Cada processamento fica guardado para o
-        «Detalhar elementos» sair com a armadura dimensionada."""
+        «Detalhar elementos» sair com a armadura dimensionada. Desde 22/11/2026 pelo processamento global (um pórtico
+        só para as duas), na janela de andamento."""
+        from estructo import execucao_global as eg
         e = self._edificio_de_trabalho()
         if e is None:
             self.statusBar().showMessage("Crie ou abra um projeto primeiro (Ctrl+N / Ctrl+O)", 5000)
@@ -7410,11 +7485,10 @@ class JanelaPrincipal(QMainWindow):
         if not (tem_sapatas or tem_blocos):
             self.statusBar().showMessage("O edifício não tem sapatas nem blocos para dimensionar", 5000)
             return None
-        feitos = []
-        if tem_sapatas:
-            feitos.append(self.dimensionar_sapatas(mostrar=False))
-        if tem_blocos:
-            feitos.append(self.dimensionar_blocos(mostrar=False))
+        r = self.processar_global(eg.DIMENSIONAR["fundacoes"], "Dimensionar fundações", e)
+        if r is None:
+            return None
+        feitos = [x for x, tem in ((r.sapatas, tem_sapatas), (r.blocos, tem_blocos)) if tem]
         if mostrar:
             self.mostrar_resultados_fundacoes()
         return feitos
@@ -7433,35 +7507,6 @@ class JanelaPrincipal(QMainWindow):
             janelas.append(self.mostrar_resultados_blocos())
         return janelas
 
-    def dimensionar_blocos(self, mostrar: bool = True):
-        """Fatia de blocos (21/11/2026): pórtico do edifício de trabalho, ações na fundação e o cálculo de todos os
-        blocos sobre estacas (`fundacoes.blocos.processamento`)."""
-        from estructo.fundacoes.blocos import processamento as pb
-        e = self._edificio_de_trabalho()
-        if e is None:
-            self.statusBar().showMessage("Crie ou abra um projeto primeiro (Ctrl+N / Ctrl+O)", 5000)
-            return None
-        if not any(getattr(p, "blocos", None) for p in e.pavimentos):
-            self.statusBar().showMessage("O edifício não tem blocos para dimensionar", 5000)
-            return None
-        try:
-            proc = pb.processar(self.projeto, e)
-        except Exception as erro:
-            self.lista_processamento.addItem(f"Blocos: pórtico não resolvido ({erro})")
-            self._estado("erro", "Blocos: pórtico não resolvido")
-            return None
-        # D-428: a altura automática aumentada para a treliça fechar vai ao modelo pelos comandos (desfazer)
-        for dif in pb.diferencas_das_alturas(e, proc):
-            self._executar_dominio(dif)
-        self.processamentos_blocos[e.id] = proc
-        n_ok = sum(1 for b in proc.blocos.values() if b.ok)
-        mensagem = f"Blocos: {n_ok} de {len(proc.blocos)} bloco(s) dimensionado(s) pelo pórtico"
-        self.lista_processamento.addItem(mensagem)
-        self._estado("ok" if n_ok == len(proc.blocos) else "aviso", mensagem)
-        if mostrar:
-            self.mostrar_resultados_blocos()
-        return proc
-
     def mostrar_resultados_blocos(self):
         from estructo_ui.janelas.resultados_blocos import JanelaResultadosBlocos
         e = self._edificio_de_trabalho()
@@ -7472,11 +7517,29 @@ class JanelaPrincipal(QMainWindow):
         janela.show()
         return janela
 
+    def dimensionar_blocos(self, mostrar: bool = True):
+        """Fatia de blocos (21/11/2026): pórtico do edifício de trabalho, ações na fundação e o cálculo de todos os
+        blocos sobre estacas (`fundacoes.blocos.processamento`). Desde 22/11/2026 pelo processamento global."""
+        from estructo import execucao_global as eg
+        e = self._edificio_de_trabalho()
+        if e is None:
+            self.statusBar().showMessage("Crie ou abra um projeto primeiro (Ctrl+N / Ctrl+O)", 5000)
+            return None
+        if not any(getattr(p, "blocos", None) for p in e.pavimentos):
+            self.statusBar().showMessage("O edifício não tem blocos para dimensionar", 5000)
+            return None
+        r = self.processar_global(eg.DIMENSIONAR["blocos"], "Dimensionar blocos", e)
+        if r is None or r.blocos is None:
+            return None
+        if mostrar:
+            self.mostrar_resultados_blocos()
+        return r.blocos
+
     def dimensionar_sapatas(self, mostrar: bool = True):
-        """Fatia de sapatas (19/11/2026): Dimensionamento › Fundações › Dimensionar: pórtico do edifício de trabalho,
-        ações na fundação e o cálculo de todas as sapatas pelo motor do SapataCalc (`fundacoes.sapatas.processamento`).
-        O processamento fica guardado para o «Detalhar elementos» sair com a armadura dimensionada."""
-        from estructo.fundacoes.sapatas import processamento as ps
+        """Fatia de sapatas (19/11/2026): pórtico do edifício de trabalho, ações na fundação e o cálculo de todas as
+        sapatas pelo motor do SapataCalc (`fundacoes.sapatas.processamento`). O processamento fica guardado para o
+        «Detalhar elementos» sair com a armadura dimensionada. Desde 22/11/2026 pelo processamento global."""
+        from estructo import execucao_global as eg
         e = self._edificio_de_trabalho()
         if e is None:
             self.statusBar().showMessage("Crie ou abra um projeto primeiro (Ctrl+N / Ctrl+O)", 5000)
@@ -7484,20 +7547,12 @@ class JanelaPrincipal(QMainWindow):
         if not any(getattr(p, "sapatas", None) for p in e.pavimentos):
             self.statusBar().showMessage("O edifício não tem sapatas para dimensionar", 5000)
             return None
-        try:
-            proc = ps.processar(self.projeto, e)
-        except Exception as erro:
-            self.lista_processamento.addItem(f"Sapatas: pórtico não resolvido ({erro})")
-            self._estado("erro", "Sapatas: pórtico não resolvido")
+        r = self.processar_global(eg.DIMENSIONAR["sapatas"], "Dimensionar sapatas", e)
+        if r is None or r.sapatas is None:
             return None
-        self.processamentos_sapatas[e.id] = proc
-        n_ok = sum(1 for s in proc.sapatas.values() if s.ok)
-        mensagem = f"Sapatas: {n_ok} de {len(proc.sapatas)} sapata(s) dimensionada(s) pelo pórtico"
-        self.lista_processamento.addItem(mensagem)
-        self._estado("ok" if n_ok == len(proc.sapatas) else "aviso", mensagem)
         if mostrar:
             self.mostrar_resultados_sapatas()
-        return proc
+        return r.sapatas
 
     def mostrar_resultados_sapatas(self):
         from estructo_ui.janelas.resultados_sapatas import JanelaResultadosSapatas
@@ -9364,9 +9419,20 @@ class JanelaPrincipal(QMainWindow):
         self.janela_processamento = None
         if not aceito:
             return False
+        escopo, grupos, pav_escolhido = janela.escopo(), janela.grupos(), janela.planta.currentData() or ""
         self.lista_processamento.addItem(janela.descricao())
         self.painel_processamento.show()
         self.painel_processamento.raise_()
+        # 22/11/2026 (pedido do Eng. Rodrigo): o plano aceito roda na janela de andamento (pórtico, grelhas e vigas,
+        # pilares e fundações; os demais grupos ainda não têm execução e ficam anotados na descrição do plano). O
+        # pavimento isolado roda as vigas dele com o global (o pórtico dos pilares é sempre o do edifício inteiro).
+        from estructo import execucao_global as eg
+        if escopo == GLOBAL:
+            self.processar_global(grupos, "Processamento global", e)
+        elif "vigas" in grupos:
+            r = self.processar_global(eg.DIMENSIONAR["vigas"], "Processamento do pavimento", e)
+            if r is not None and pav_escolhido not in r.vigas and pav_escolhido not in r.erros_vigas:
+                self.lista_processamento.addItem("O pavimento escolhido não tem vigas para processar")
         # P.13c: a Central do processamento; a execução (G05) passa o resultado das frentes de cálculo a
         # `avisos.montar_central` e a grava no registro com `avisos.gravar_no_registro`
         self.painel_central.show()

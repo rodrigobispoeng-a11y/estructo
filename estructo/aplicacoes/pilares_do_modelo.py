@@ -371,19 +371,22 @@ def portico_resolvido(projeto, edificio, quem: str = "pilares") -> tuple:
     return snap, resultados, combs, avisos + list(av)
 
 
-def dimensionar(projeto, edificio, processos: int = 1) -> tuple[dict, list, list[str]]:
+def dimensionar(projeto, edificio, processos: int = 1, portico=None, andamento=None) -> tuple[dict, list, list[str]]:
     """(resultados, esforços de ELU, avisos) do processamento dos pilares do edifício: pórtico com as cargas
     (`analitico.portico` e `cargas`, com a transferência das grelhas quando ela monta), casos resolvidos, combinações
     dos critérios, 2ª ordem global (γz, 15.5.3) e `pilares.dimensionamento.processar_pilares`. Pode levar dezenas de
     minutos no edifício-modelo (integração da seção em Python): quem chama decide quando. `processos` > 1: lances em
-    paralelo (#523), mesmo resultado do serial."""
+    paralelo (#523), mesmo resultado do serial. `portico`: a saída de `portico_resolvido` já pronta (processamento
+    global, 22/11/2026: o pórtico se resolve uma vez para pilares, sapatas e blocos); `andamento(feitos, total)` por
+    lance (`pilares.dimensionamento.dimensionar_pilares`)."""
     from estructo.analitico import combinacoes as cm
     from estructo.analitico import desaprumo as dp
     from estructo.fundacoes.blocos.cargas import ELU
     from estructo.pilares.dimensionamento import processar_pilares
-    snap, resultados, combs, avisos = portico_resolvido(projeto, edificio, "pilares")
+    snap, resultados, combs, avisos = portico if portico is not None else portico_resolvido(projeto, edificio, "pilares")
+    avisos = list(avisos)
     _gamas, mapa = dp.segunda_ordem_global(snap, resultados, combs, dp.limite_do_projeto(projeto, edificio))
-    res = processar_pilares(projeto, edificio, snap, resultados, combs, mapa, processos=processos)
+    res = processar_pilares(projeto, edificio, snap, resultados, combs, mapa, processos=processos, andamento=andamento)
     esforcos = cm.esforcos_de_pilares(snap, resultados, [c for c in combs if c.finalidade == ELU], mapa)
     return res, esforcos, avisos
 

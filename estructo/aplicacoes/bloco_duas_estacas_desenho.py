@@ -343,10 +343,8 @@ def _u_arredondado(xa: float, za: float, xb: float, zb: float, r: float, n: int 
 
 
 def _mover(objetos: list, dx: float, dy: float) -> None:
-    """Translada o croqui com a posição da chamada dele (a faixa fica onde está, na planta ou no corte)."""
-    for o in objetos:
-        if o.ferro is not None and o.ferro.chamada is not None:
-            o.ferro.chamada = [o.ferro.chamada[0] + dx, o.ferro.chamada[1] + dy]
+    """Translada o croqui com a posição da chamada dele (a faixa fica onde está, na planta ou no corte). A chamada já
+    anda junto em `sapata_desenho._mover_croqui` desde o #548: movê-la aqui de novo a jogava para longe do croqui."""
     bd._mover(objetos, dx, dy)
 
 

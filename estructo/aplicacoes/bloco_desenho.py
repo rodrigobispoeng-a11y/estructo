@@ -220,13 +220,14 @@ class _Desenho:
         return trechos, topo
 
     def _estacas_no_corte(self, eixo: str, v: float, u0: float, u1: float, vista: bool = False,
-                          abaixo_mm: float | None = None, cota_livre: bool = False) -> None:
+                          abaixo_mm: float | None = None, cota_livre: bool = False, alem: bool = False) -> None:
         """Estacas da linha do corte (cabeça embutida e interrupção), o lastro e a cota entre elas. `vista`: sem
         estaca no plano, as de além dele aparecem em vista (B-B do bloco de 2 estacas, como o BE25 da prancha 007).
         `abaixo_mm`: o trecho da estaca abaixo do lastro até o meio da interrupção, em mm de papel (BE25: 5 mm); None =
         o do BE25 em todos os blocos (`ESTACA_ABAIXO_MM`, 21/11/2026). `cota_livre`: em vez de eixo a eixo, a cota em
         cadeia do vão livre entre as faces das estacas e o diâmetro da última (o B-B do B10 da prancha 006: «90» e «60»,
-        Eng. Rodrigo, 21/11/2026)."""
+        Eng. Rodrigo, 21/11/2026). `alem`: as estacas além do plano do corte também, em vista, só abaixo do lastro
+        (o resto fica atrás dele), como o A-A do B1 de 5 estacas das referências de 22/11/2026."""
         abaixo_mm = ESTACA_ABAIXO_MM if abaixo_mm is None else abaixo_mm
         f, t, b = self.f, self.t, self.b
         emb = b.embutimento
@@ -247,6 +248,17 @@ class _Desenho:
                                            (u, fundo + 0.5 * t), (u + 0.2 * r, fundo - 0.5 * t), (u + r, fundo),
                                            (u + r, 0.0)])
             f.prim(N_EIXO_CORTE, "Linha", [(u, fundo), (u, emb)])
+        if alem:        # A-A olha para +y, B-B para −x (`_marcas`)
+            fundo = -1.2 * t if abaixo_mm is None else -(LASTRO + abaixo_mm * f.mm)
+            na_linha = {round(u_, 6) for u_ in us}
+            for e in b.estacas:
+                atras = (e.y - v) if eixo == "x" else (v - e.x)
+                u, r = (e.x if eixo == "x" else e.y), e.diametro / 2
+                if atras <= 1e-6 or round(u, 6) in na_linha:
+                    continue
+                f.prim(N_ESTACA_CORTE, "Polilinha", [(u - r, -LASTRO), (u - r, fundo), (u - 0.2 * r, fundo),
+                                                    (u, fundo + 0.5 * t), (u + 0.2 * r, fundo - 0.5 * t),
+                                                    (u + r, fundo), (u + r, -LASTRO)])
         us.sort()
         # lastro sob o bloco, da face do bloco à da estaca e entre as estacas (modelo do escritório; hachura da 005)
         rs = sorted((e.x if eixo == "x" else e.y, e.diametro / 2) for e in b.estacas
@@ -266,10 +278,16 @@ class _Desenho:
             f.cota((ua, fundo), (ub, fundo), (0.0, -1.0), afast, ub - ua)
 
     def _corte_em(self, eixo: str) -> float:
-        """Coordenada do corte: a linha de estacas mais perto do pilar (o corte mostra as estacas, como o modelo)."""
+        """Coordenada do corte: a linha com mais estacas e, entre elas, a mais perto do pilar (o corte mostra as
+        estacas, como o modelo; o B1 de 5 estacas em 2-1-2 das referências de 22/11/2026 corta pela linha de baixo e
+        pela coluna da direita, com 2 estacas cada, e não pelo meio, com 1)."""
         p = self.b.pilares[0]
         ref = p.y if eixo == "x" else p.x
-        linhas = sorted({round(e.y if eixo == "x" else e.x, 6) for e in self.b.estacas}, key=lambda v: (abs(v - ref), v if eixo == "x" else -v))
+        conta: dict = {}
+        for e in self.b.estacas:
+            k = round(e.y if eixo == "x" else e.x, 6)
+            conta[k] = conta.get(k, 0) + 1
+        linhas = sorted(conta, key=lambda v: (-conta[v], abs(v - ref), v if eixo == "x" else -v))
         return linhas[0]                       # empate como no modelo: o A na linha de baixo, o B na coluna da direita
 
     # ------------------------------------------------------------------ cortes

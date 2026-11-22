@@ -63,6 +63,7 @@ DMAX_AGREGADO = 1.9                 # cm, brita 1 (hipótese até vir dos crité
 # espaço livre mínimo entre as faces das barras, horizontal e vertical, cm: 2,5 em vez dos 2 da NBR 6118:2023 18.3.2.2
 # (Eng. Rodrigo, 21/11/2026: «sempre mantenha no mínimo 2,5 cm entre as faces das barras»)
 LIVRE_MIN = 2.5
+FYK = {"50A": 500.0, "60B": 600.0, "60A": 600.0}   # MPa
 # o arranjo do modelo de 14/11 (`armar`, blocos fora da D-429 e da D-433) segue com 2 cm até ser refeito (D-434)
 LIVRE_MIN_MODELO_14_11 = 2.0
 MIN_AS = 1e-3                       # cm²: tirante com área menor é resíduo numérico
@@ -83,6 +84,9 @@ class Parametros:
     traspasse_pele: float = 40.0        # ℓ0 = 40·φ entre os dois U da pele (D-249)
     aco: str = "50A"
     folgas_3d: bool = False             # D-384: recomendações do editor para o 3D sem choque (aguarda o Eng. Rodrigo)
+    # perna do tirante do bloco maior «como no TQS» (Eng. Rodrigo, 21/11/2026; D-435): fator·ℓb, contado da face de fora
+    # da estaca da ponta; 1,4 reproduz as pernas do B10 da prancha 006 (121 com ø25, 73 com ø16, fck 25)
+    fator_ancoragem_tirante: float = 1.4
 
 
 @dataclass(frozen=True)
@@ -626,6 +630,24 @@ def armar_maior(bloco: Bloco, nec: Necessidades, par: Parametros = Parametros())
             return FAIXA_SOBRE_DIAMETRO * 100 * min(sob, default=0.0)
         # faixas iguais na direção, como o B10 («2x9 N2», «3x6 N4»): todas pela linha de maior As na menor largura
         # (hipótese conservadora, D-433 item 4)
+        def perna_tqs(phi, reto, linhas_, em_x_):
+            """Perna «como no TQS» (D-435, hipótese): fator·ℓb (NBR 6118:2023 9.4.2.4, boa aderência, η1 = 2,25,
+            fbd = η1·fctd 9.3.2.1) menos o trecho reto além da face de fora da estaca da ponta, até o eixo da perna
+            (reto/2 − ø/2 do centro); a maior das linhas da direção (faixas iguais), nunca menos que o gancho de 90°
+            (9.4.2.3)."""
+            from estructo.aplicacoes.sapata import perna_minima_gancho
+            fctd = 0.7 * 0.3 * bloco.fck ** (2.0 / 3.0) / 1.4
+            lb = phi / 10.0 / 4.0 * (FYK[par.aco] / 1.15) / (2.25 * fctd)
+            cx, cy = (x0 + x1) / 2.0, (y0 + y1) / 2.0
+            eixo_perna = reto / 2.0 - phi / 20.0
+            pernas = []
+            for f in linhas_:
+                sob = [e for e in bloco.estacas if abs((e.y if em_x_ else e.x) - f.posicao) < 1e-6]
+                face = max([100 * abs((e.x - cx) if em_x_ else (e.y - cy)) + 100 * e.largura(
+                    (1.0, 0.0) if em_x_ else (0.0, 1.0)) / 2.0 for e in sob], default=0.0)
+                pernas.append(par.fator_ancoragem_tirante * lb - (eixo_perna - face))
+            return _mais_proximo(max(pernas + [perna_minima_gancho(phi, par.aco) or 0.0]))
+
         if linhas:
             as_t = max(f.as_cm2 for f in (nec.faixas if quadrado else linhas))
             igual = _faixa_com_gaiola(as_t, min(_larg(f) for f in linhas), phi_g, s_g, par)
@@ -633,7 +655,8 @@ def armar_maior(bloco: Bloco, nec: Necessidades, par: Parametros = Parametros())
             phi, n, k = igual
             # o tirante x assenta na malha; o y, no x
             sobe = malha + (0.0 if em_x else phi_dir.get("tx", 0.0) / 10.0)
-            perna = _meio_para_cima(h - emb - c - FOLGA_TIRANTE - phi / 10.0 - sobe)
+            perna_max = _meio_para_cima(h - emb - c - FOLGA_TIRANTE - phi / 10.0 - sobe)
+            perna = min(perna_max, perna_tqs(phi, reto, linhas, em_x))
             if k == 1:
                 tirantes.append(Peca(f"faixa {d}", phi, n, None, (perna, reto, perna), posicao=f.posicao))
             else:   # Q.9f5: ⌈n/2⌉ em baixo; o resto a ø + av acima, num U por dentro (como `armar`)

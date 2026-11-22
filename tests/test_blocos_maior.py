@@ -12,14 +12,19 @@ Oráculo à mão: bloco de 6 estacas na geometria do B10 (390 × 240 cm, estacas
   1: ø20 → ⌈45/3,14⌉ = 15 barras, a_h = 2,28, m = ⌊(72 + 2·4,28)/25⌋ + 1 = 4, 19·2,0 + 18·2,28 = 79,0 > 72 (sem as da
   gaiola caberia: 15·2,0 + 14·2,28 = 61,9); ø25 → ⌈45/4,91⌉ = 10 barras, a_h = 2,5, m = ⌊82/25⌋ + 1 = 4, 14·2,5 +
   13·2,5 = 67,5 ≤ 72; reto ⌈390 − 6 − 1,26⌉ = 383 (para cima, como o N2 do B10: 382 de 381,5); por cima da malha
-  (gaiolas ø10 x e y no fundo, Eng. Rodrigo 21/11/2026: «os tirantes ficam acima da malha»): pernas
-  180 − 5 − 3 − 1,0 − 1,0 − 2,5 − 2,5 = 165; «2x10»;
+  (gaiolas ø10 x e y no fundo, Eng. Rodrigo 21/11/2026: «os tirantes ficam acima da malha»); pernas «como no TQS»
+  (D-435): 1,4·ℓb menos o reto além da face de fora da estaca da ponta, com ℓb = (ø/4)·fyd/fbd, fyd = 500/1,15 =
+  434,78, fctd = 0,21·25^(2/3)/1,4 = 1,2825, fbd = 2,25·1,2825 = 2,8856 MPa, ℓb = 37,668ø (NBR 6118:2023 9.3.2.1 e
+  9.4.2.4): 1,4·37,668·2,5 = 131,84; eixo da perna a 383/2 − 1,25 = 190,25 do centro, face da estaca a 150 + 30 = 180:
+  131,84 − 10,25 = 121,6 → 122 (≤ 180 − 5 − 3 − 2,0 − 2,5 − 2,5 = 165 da altura). Conferência no B10 real (reto 382
+  e 232 entre eixos das pernas, ø25 e ø16): 131,84 − (191 − 180) = 120,8 → 121 e 84,38 − (116 − 105) = 73,4 → 73, as
+  pernas da prancha 006; «2x10»;
 - gaiola x (N3): largura 240 − 6 − 1,26 = 232,74; As = máx(5; 1,5 × 2,3274 = 3,49) = 5; ø10 C/25: ⌊232,74/25⌋ + 1 = 10,
   7,85 ≥ 5; reto ⌊382,74⌋ = 382 (para baixo, como o N3 do B10: 381 de 381,5); pernas ⌈(172 + 40·1,0)/2⌉ = 106;
 - tirante y (N4): 15 cm² nas três linhas; ø10 → 20 barras, m = ⌊(72 + 2·3,28)/25⌋ + 1 = 4, 24·1,0 + 23·2,28 = 76,4 >
   72; ø12,5 → ⌈15/1,227⌉ = 13 barras, m = ⌊(72 + 2·3,53)/25⌋ + 1 = 4, 17·1,25 + 16·2,28 = 57,7 ≤ 72; reto
-  ⌈240 − 6 − 1,26⌉ = 233; pernas 180 − 5 − 3 − 2,0 (malha) − 2,5 (sobre o tirante x ø25) − 2,5 − 1,25 = 163,75 →
-  164; «3x13»;
+  ⌈240 − 6 − 1,26⌉ = 233; pernas 1,4·37,668·1,25 = 65,92 menos (233/2 − 0,625 − (75 + 30) = 10,875) = 55,04 → 55
+  (≤ 164 da altura); «3x13»;
 - gaiola y (N5): largura 390 − 7,26 = 382,74; As = máx(5; 1,5 × 3,8274 = 5,74) = 5,74; ø10 C/25: ⌊382,74/25⌋ + 1 = 16,
   12,57 ≥ 5,74; reto ⌊232,74⌋ = 232; pernas ⌈(172 − 2·1,0 + 40)/2⌉ = 105.
 """
@@ -47,12 +52,12 @@ def test_armacao_no_arranjo_do_b10():
     pecas = [(p.familia, p.marca, p.bitola, p.quantidade, p.espacamento_cm, p.trechos) for p in arm.pecas]
     assert pecas == [
         ("pele", 1, 6.3, 9, 20, (130, 384, 130)),
-        ("faixa x", 2, 25.0, 10, None, (165, 383, 165)),
-        ("faixa x", 2, 25.0, 10, None, (165, 383, 165)),
+        ("faixa x", 2, 25.0, 10, None, (122, 383, 122)),
+        ("faixa x", 2, 25.0, 10, None, (122, 383, 122)),
         ("gaiola x", 3, 10.0, 10, 25, (106, 382, 106)),
-        ("faixa y", 4, 12.5, 13, None, (164, 233, 164)),
-        ("faixa y", 4, 12.5, 13, None, (164, 233, 164)),
-        ("faixa y", 4, 12.5, 13, None, (164, 233, 164)),
+        ("faixa y", 4, 12.5, 13, None, (55, 233, 55)),
+        ("faixa y", 4, 12.5, 13, None, (55, 233, 55)),
+        ("faixa y", 4, 12.5, 13, None, (55, 233, 55)),
         ("gaiola y", 5, 10.0, 16, 25, (105, 232, 105)),
     ]
 
@@ -84,7 +89,7 @@ def test_desenho_do_b10():
     assert {"B10", "(ESCALA 1:25)", "PLANTA", "CORTE  A - A", "CORTE  B - B"} <= textos
     cotas = [o.anotacao.texto for o in doc.objetos if o.anotacao is not None and o.anotacao.tipo == "Cota alinhada"]
     assert {"90", "60"} <= set(cotas)      # B-B: vão livre entre as faces das estacas e o diâmetro, como o B10
-    assert {"384", "130", "383", "165", "382", "106", "233", "164", "232", "105"} <= textos    # medidas dos croquis
+    assert {"384", "130", "383", "122", "382", "106", "233", "55", "232", "105"} <= textos    # medidas dos croquis
     ferros_ = [o.ferro for o in doc.objetos if o.ferro is not None]
     assert any(f.marca == 2 and f.grupos == 2 and f.quantidade == 20 for f in ferros_)
     assert any(f.marca == 4 and f.grupos == 3 and f.quantidade == 39 for f in ferros_)
@@ -132,12 +137,12 @@ def test_tirante_em_duas_camadas_com_livre_de_2_5_cm():
     """Eng. Rodrigo, 21/11/2026: no mínimo 2,5 cm livres entre as faces das barras; se não cabe na faixa 1,2·φ, 2ª
     camada, um U por dentro do da 1ª. Geometria do B10 com tirante x de 60 cm² (as duas linhas iguais pela maior).
     Faixa 72 cm, a_h = máx(2,5; ø; 2,28), m = ⌊(72 + 2·(a_h + ømáx))/25⌋ + 1 barras da gaiola na faixa:
-    - uma camada: ø20 (20 barras) 24·2,0 + 23·2,5 = 105,5 > 72; ø25 (13) 17·2,5 + 16·2,5 = 82,5 > 72; ø32 (8)
-      12·3,2 + 11·3,2 = 73,6 > 72;
+    - uma camada (bitolas até ø25): ø20 (20 barras) 24·2,0 + 23·2,5 = 105,5 > 72; ø25 (13) 17·2,5 + 16·2,5 = 82,5 >
+      72;
     - duas camadas: ø16 (30, 15 por camada) 19·1,6 + 18·2,5 = 75,4 > 72; ø20 (20, 10 por camada) 14·2,0 + 13·2,5 =
       60,5 ≤ 72.
-    1ª camada: reto 383, pernas 180 − 5 − 3 − 2,0 (malha) − 2,5 − 2,0 = 165,5 → 166. 2ª: reto 383 − 2·(2,0 + 2,5) = 374,
-    pernas 166 − ⌈2,0 + 2,5⌉ = 161. O 3D sem ocorrência grave."""
+    1ª camada: reto 383, pernas (D-435) 1,4·37,668·2,0 = 105,47 − (383/2 − 1,0 − 180 = 10,5) = 94,97 → 95. 2ª: reto
+    383 − 2·(2,0 + 2,5) = 374, pernas 95 − ⌈2,0 + 2,5⌉ = 90 (pontas na mesma altura). O 3D sem ocorrência grave."""
     from estructo.colisao import ocorrencias as oc
     from estructo.colisao.colocacao import barras_bloco
     nec = ar.Necessidades(as_dist_x=5.0, as_dist_y=5.0, as_face=1.5,
@@ -146,6 +151,6 @@ def test_tirante_em_duas_camadas_com_livre_de_2_5_cm():
     b = _b10()
     arm = ar.armar_bloco(b, nec)
     fx = [(p.bitola, p.quantidade, p.camada, p.trechos) for p in arm.pecas if p.familia == "faixa x"]
-    assert fx == [(20.0, 10, 1, (166, 383, 166)), (20.0, 10, 2, (161, 374, 161))] * 2
+    assert fx == [(20.0, 10, 1, (95, 383, 95)), (20.0, 10, 2, (90, 374, 90))] * 2
     barras, hosp, cont = barras_bloco(b, list(arm.pecas))
     assert [o for o in oc.verificar(barras, hosp, cont) if o.severidade == "grave"] == []

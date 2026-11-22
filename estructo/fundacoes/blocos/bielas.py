@@ -858,7 +858,7 @@ def _elastica(B, f, L, barras, area_b, ec, fyd, iteracoes) -> tuple[np.ndarray, 
             res = minimize(lambda y: 0.5 * y @ H @ y + g @ y, y, jac=lambda y: H @ y + g, method="SLSQP",
                            constraints=[{"type": "ineq", "fun": lambda y: lim - A @ y, "jac": lambda y: -A}],
                            options={"ftol": 1e-14, "maxiter": 1000})
-            y = res.x
+            y = _voltar_ao_viavel(res.x, A, lim)
             convergiu = bool(res.success)
         else:
             y = np.linalg.solve(H, -g)
@@ -869,6 +869,20 @@ def _elastica(B, f, L, barras, area_b, ec, fyd, iteracoes) -> tuple[np.ndarray, 
             break
         As = novo
     return t0 + Z @ y, convergiu
+
+
+def _voltar_ao_viavel(y, A, lim) -> np.ndarray:
+    """O SLSQP deixa a restrição das bielas violada na ordem da tolerância dele (biela com +1e-6 kN de tração numa
+    escora quase nula, D-481). Correção de norma mínima só nas linhas violadas (acima do ruído numérico), levando-as
+    ao limite: o passo fica no espaço nulo (equilíbrio exato) e tem a ordem da violação."""
+    ativas = np.zeros(len(lim), dtype=bool)
+    for _ in range(20):
+        ativas |= A @ y > lim + 1e-9
+        v = np.nonzero(ativas)[0]
+        if not v.size or (A @ y <= lim + 1e-9).all():
+            break
+        y = y + np.linalg.pinv(A[v]) @ (lim[v] - A[v] @ y)
+    return y
 
 
 def _tensoes_biela(modelo, barras, t, U, k) -> tuple[float | None, float | None]:

@@ -288,24 +288,8 @@ class _Duas(bd._Desenho):
         return f.objetos[n0:]
 
     def croqui_fechado(self, peca: ar.Peca, faixa) -> list:
-        """Estribo e anel da pele como o BE25 (pedido de 21/11/2026, «verifique o formato da dobra dos estribos»):
-        retângulo a × b, cantos vivos, o lado esquerdo aberto 2,8 mm para fora no topo terminando numa ponta curta
-        horizontal para dentro, e o lado de cima terminando no canto esquerdo numa ponta curta para baixo (as duas
-        dobras do fecho como a prancha 007). Chamada numa linha embaixo. O C da peça soma os ganchos a 135°
-        (`armar_duas_estacas`); a figura é representativa e a conferência não mede pelo eixo (`esquematico`)."""
-        f, t = self.f, self.t
-        n0 = len(f.objetos)
-        b, h = peca.trechos[0] / 100.0, peca.trechos[1] / 100.0
-        a, d = bd.ABERTURA_MM * f.mm, bd.DESCIDA_MM * f.mm
-        pts = [(-a + PONTA_HORIZONTAL_MM * f.mm, h - d), (-a, h - d), (0.0, 0.0), (b, 0.0), (b, h), (0.0, h),
-               (0.0, h - PONTA_VERTICAL_MM * f.mm)]
-        f.objetos.append(dd.ObjetoDesenho(nivel=bd.N_FERRO, ferro=Ferro(ponta_faixa="seta", 
-            pontos=pts, bitola=peca.bitola, aco="50A", uso="estribo", fechada=False, arcos=[], marca=peca.marca,
-            quantidade=1 if faixa else peca.quantidade, tipo="estribo", comprimento_cm=peca.comprimento_cm,
-            faixa=faixa, esquematico=True, chamada=[b / 2.0, -CHAMADA_FECHADO_MM * f.mm], chamada_uma_linha=True)))
-        f.texto(bd.N_COTA, f"{peca.trechos[0]:g}", (b / 2, h + MEDIDA_MM * f.mm))
-        f.texto(bd.N_COTA, f"{peca.trechos[1]:g}", (-0.9 * t - a / 2, h / 2), angulo=math.pi / 2)
-        return f.objetos[n0:]
+        """Estribo e anel da pele como o BE25 (`croqui_fechado`)."""
+        return croqui_fechado(self.f, peca, faixa)
 
 
 # BE25 (mm de papel): a medida do trecho com o centro 2,2 mm da linha; a chamada com o centro 5 mm abaixo do reto do U
@@ -316,6 +300,35 @@ MEDIDA_MM, CHAMADA_U_MM = 2.2, 4.0
 CHAMADA_FECHADO_MM = CHAMADA_U_MM
 # o símbolo de corte do BE25 (mm de papel): traço, lado do triângulo, centro da letra ao longo do traço e afastado dele
 PONTA_HORIZONTAL_MM, PONTA_VERTICAL_MM = 1.6, 1.5     # as pontas do fecho do N1 e do N4 do BE25 (mm de papel)
+
+
+def croqui_fechado(f, peca: ar.Peca, faixa, inclinar: str = "esquerda") -> list:
+    """Estribo e anel da pele como o BE25 (pedido de 21/11/2026, «verifique o formato da dobra dos estribos»):
+    retângulo a × b, cantos vivos, o lado esquerdo aberto 2,8 mm para fora no topo terminando numa ponta curta
+    horizontal para dentro, e o lado de cima terminando no canto esquerdo numa ponta curta para baixo (as duas
+    dobras do fecho como a prancha 007). `inclinar` "topo" (o N1 do bloco de uma estaca, BE4 de 22/11/2026): o lado
+    esquerdo reto e o de cima subindo 2,8 mm no canto esquerdo, com as mesmas duas pontas. Chamada numa linha embaixo.
+    O C da peça soma os ganchos a 135° (`armar_duas_estacas`); a figura é representativa e a conferência não mede
+    pelo eixo (`esquematico`)."""
+    t = f.t
+    n0 = len(f.objetos)
+    b, h = peca.trechos[0] / 100.0, peca.trechos[1] / 100.0
+    a, d = bd.ABERTURA_MM * f.mm, bd.DESCIDA_MM * f.mm
+    ph, pv = PONTA_HORIZONTAL_MM * f.mm, PONTA_VERTICAL_MM * f.mm
+    if inclinar == "topo":
+        pts = [(ph, h - d), (0.0, h - d), (0.0, 0.0), (b, 0.0), (b, h), (0.0, h + a), (0.0, h + a - pv)]
+    else:
+        pts = [(-a + ph, h - d), (-a, h - d), (0.0, 0.0), (b, 0.0), (b, h), (0.0, h), (0.0, h - pv)]
+    f.objetos.append(dd.ObjetoDesenho(nivel=bd.N_FERRO, ferro=Ferro(ponta_faixa="seta",
+        pontos=pts, bitola=peca.bitola, aco="50A" if peca.bitola >= 6.3 else "60A", uso="estribo", fechada=False,
+        arcos=[], marca=peca.marca, quantidade=1 if faixa else peca.quantidade, tipo="estribo",
+        comprimento_cm=peca.comprimento_cm, faixa=faixa, esquematico=True,
+        chamada=[b / 2.0, -CHAMADA_FECHADO_MM * f.mm], chamada_uma_linha=True)))
+    topo = h + (a / 2 if inclinar == "topo" else 0.0)
+    f.texto(bd.N_COTA, f"{peca.trechos[0]:g}", (b / 2, topo + MEDIDA_MM * f.mm))
+    f.texto(bd.N_COTA, f"{peca.trechos[1]:g}", (-0.9 * t - (a / 2 if inclinar != "topo" else 0.0), h / 2),
+            angulo=math.pi / 2)
+    return f.objetos[n0:]
 
 
 def _u_arredondado(xa: float, za: float, xb: float, zb: float, r: float, n: int = 8) -> list:

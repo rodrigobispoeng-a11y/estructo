@@ -161,14 +161,14 @@ class _Desenho:
                                  ("superior x", "x", 0), ("inferior x", "x", 1)):
             self.faixa[familia] = self._faixa(self.pecas[familia], eixo, (1.2 + 2.6 * k) * t, x0, y0, x1, y1)
 
-    def _marcas(self, x0, y0, x1, y1) -> None:
+    def _marcas(self, x0, y0, x1, y1, acima_t: float = 5.4) -> None:
         """Marcas dos cortes fora das cotas e das faixas, com o símbolo de corte do BE25 (`simbolo_corte`, pedido de
         21/11/2026): A-A na linha de estacas em y (olha para +y), B-B na linha em x (olha para −x)."""
         t = self.t
         yc, xc = self._corte_em("x"), self._corte_em("y")
         for p, u in (((x0 - 5.4 * t, yc), (-1.0, 0.0)), ((x1 + 4.0 * t, yc), (1.0, 0.0))):
             simbolo_corte(self.f, p, u, (0.0, 1.0), "A")
-        for p, u in (((xc, y0 - 4.0 * t), (0.0, -1.0)), ((xc, y1 + 5.4 * t), (0.0, 1.0))):
+        for p, u in (((xc, y0 - 4.0 * t), (0.0, -1.0)), ((xc, y1 + acima_t * t), (0.0, 1.0))):
             simbolo_corte(self.f, p, u, (-1.0, 0.0), "B")
 
     def _forma_e_pilar(self, eixo: str, v: float, u0: float, u1: float) -> tuple:
@@ -180,19 +180,10 @@ class _Desenho:
         pil = b.pilares[0].contorno()
         k = 0 if eixo == "x" else 1
         a, bb = min(q[k] for q in pil), max(q[k] for q in pil)
-        # regra de desenho técnico (NBR 10067; Eng. Rodrigo, 20/11/2026 nas sapatas e 21/11/2026 nos blocos): o corte
-        # que passa pelo pilar não tem linha entre o topo do bloco e o pilar (peça monolítica); com o pilar fora do
-        # plano do corte (em vista, atrás dele), a aresta do topo do bloco fica inteira
+        # trechos do pilar cortados pelo plano do corte
         trechos = sorted(tr for tr in (sd.intervalo_corte(p.contorno(), eixo, v) for p in b.pilares) if tr)
-        f.prim(N_FORMA, "Polilinha", [(u0, h), (u0, 0.0), (u1, 0.0), (u1, h)])
-        livre = u0
-        for ta, tb in trechos:
-            ta, tb = max(ta, u0), min(tb, u1)
-            if ta - livre > 1e-9:
-                f.prim(N_FORMA, "Linha", [(livre, h), (ta, h)])
-            livre = max(livre, tb)
-        if u1 - livre > 1e-9:
-            f.prim(N_FORMA, "Linha", [(livre, h), (u1, h)])
+        # Eng. Rodrigo, 22/11/2026: nos blocos o corte leva a linha entre o pilar e o bloco (muda a regra de 21/11)
+        f.prim(N_FORMA, "Polilinha", [(u0, h), (u0, 0.0), (u1, 0.0), (u1, h), (u0, h)])
         topo = h + TOCO_MM * f.mm
         q = QUEBRA_MM * f.mm
         # pilar cortado pelo plano: toco com a interrupção como nas pranchas (termina nos lados, desce ao meio, sobe na

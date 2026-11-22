@@ -1,0 +1,148 @@
+--------------------------------------------------------------------------------------
+
+Relatório - Punção em Lajes - 07/10/2026 19:53:16
+
+--------------------------------------------------------------------------------------
+
+Dados Iniciais
+
+Pilar b (cm): 50
+Pilar h (cm): 20
+Laje h (cm): 18
+Altura Útil d (cm): 15
+Fd (tf): 11.2
+Mxd (tf.m): 9.8
+Myd (tf.m): 7
+Fck (MPa): 30
+Arm. Pos. Hor. Ø10 C/18
+Arm. Pos. Ver. Ø10 C/18
+Punção Ø8
+
+Taxas Geométricas de Armadura Passiva
+
+ρ x (%): 0.3
+ρ y (%): 0.3
+ρ (%): 0.3
+
+Tensões Resistentes
+
+Adotado coeficiente de escala (ke) máximo igual a 2.
+
+TRd1 (MPa): 0.54
+
+TRd2 (MPa): 5.09
+
+--------------------------------------------------------------------------------------
+Pilar Interno
+--------------------------------------------------------------------------------------
+
+Superfície C
+
+u (cm): 140
+d (cm): 15
+
+TSd (MPa): 0.53
+TRd2 (MPa): 5.09
+Ok!
+
+Superfície C'
+
+u (cm): 328.5
+d (cm): 15
+K1: 0.75
+Wp1 (cm²): 11762.39
+K2: 0.45
+Wp2 (cm²): 9684.96
+
+TSd (MPa): 0.83
+TRd1 (MPa): 0.54
+Ruptura!
+
+Armadura de Punção (Pilar Interno)
+
+Dados
+Distância so (cm): 7
+Distância sr (cm): 11
+Distância se (cm): 30
+fywd (MPa): 277.75
+
+Superfície C'
+
+Punção - 1 Ø8
+
+Asw (cm²): 0.5
+TSd (MPa): 0.83
+TRd3 (MPa): 0.47
+
+Punção - 2 Ø8
+
+Asw (cm²): 1.01
+TSd (MPa): 0.83
+TRd3 (MPa): 0.53
+
+Punção - 3 Ø8
+
+Asw (cm²): 1.51
+TSd (MPa): 0.83
+TRd3 (MPa): 0.59
+
+Punção - 4 Ø8
+
+Asw (cm²): 2.01
+TSd (MPa): 0.83
+TRd3 (MPa): 0.65
+
+Punção - 5 Ø8
+
+Asw (cm²): 2.51
+TSd (MPa): 0.83
+TRd3 (MPa): 0.71
+
+Punção - 6 Ø8
+
+Asw (cm²): 3.02
+TSd (MPa): 0.83
+TRd3 (MPa): 0.76
+
+Punção - 7 Ø8
+
+Asw (cm²): 3.52
+TSd (MPa): 0.83
+TRd3 (MPa): 0.82
+
+Punção - 8 Ø8
+
+Asw (cm²): 4.02
+TSd (MPa): 0.83
+TRd3 (MPa): 0.88
+
+Ok!
+
+Superfície C''
+
+Punção - Linha 1 - 37 cm
+
+u (cm): 372.48
+d (cm): 15
+K1: 0.75
+Wp1 (cm²): 15017.95
+K2: 0.45
+Wp2 (cm²): 12700.78
+
+TSd (MPa): 0.66
+TRd1 (MPa): 0.54
+
+Punção - Linha 2 - 48 cm
+
+u (cm): 441.59
+d (cm): 15
+K1: 0.75
+Wp1 (cm²): 20925.82
+K2: 0.45
+Wp2 (cm²): 18231.93
+
+TSd (MPa): 0.5
+TRd1 (MPa): 0.54
+
+Ok!
+

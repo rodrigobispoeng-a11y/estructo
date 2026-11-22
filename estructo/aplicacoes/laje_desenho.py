@@ -429,6 +429,10 @@ def _ferro(faixa, pos, painel, h_dobra, marca) -> Ferro:
         if not painel.uma_direcao:
             frac = 0.8 if pos.direcao == painel.direcao_secundaria else 0.2
     u = (xa + frac * (xb - xa), ya + frac * (yb - ya))
+    nerv = getattr(pos, "por_nervura", 0)
+    if nerv:          # nervurada (fatia 6, D-500): a faixa vai da primeira à última nervura do grupo
+        k = 1 if d == "x" else 0
+        f0, f1 = faixa.inicio[k], faixa.fim[k]
     if d == "x":
         ini, fim = (u[0], f0), (u[0], f1)
     else:
@@ -436,7 +440,8 @@ def _ferro(faixa, pos, painel, h_dobra, marca) -> Ferro:
     # chamada: ao longo do trecho reto (uma ou duas linhas), centrada nele (ferro_desenho._textos_laje, como o TQS)
     f = Ferro(pontos=pts, bitola=pos.bitola, aco="50A" if pos.bitola > 5.0 else "60A", marca=marca,
               faixa=[ini, fim, pos.espacamento, faixa.quantidade], tipo="generico",
-              comprimento_cm=pos.comprimento_cm, arcos=None if pos.bitola >= BITOLA_COM_ARCO else [])
+              comprimento_cm=pos.comprimento_cm, arcos=None if pos.bitola >= BITOLA_COM_ARCO else [],
+              grupos=max(nerv, 1), por_nervura=bool(nerv), faixa_desenhada=not nerv or faixa.quantidade > 1)
     if pos.papel == dm.NEGATIVA_CONTINUIDADE:
         # o texto não passa sobre as linhas da viga comum (regra de desenho técnico): a chamada e o comprimento do
         # trecho reto no meio da metade de coordenada menor, entre a ponta e a face da viga; a faixa cruza na outra
@@ -573,7 +578,8 @@ def documento(edificio, pavimento, processadas: list, face: str, escala: int = E
                     break
         objetos.append(_texto(N_NOME, lp.nome, base, NOME_MM))
         objetos.append(_texto(N_NOME, f"h={round(p.h * 100):d}", (base[0], base[1] - 1.6 * NOME_MM * mm), DIM_MM))
-        if face == dm.SUPERIOR:
+        if face == dm.SUPERIOR or getattr(lp, "nervurada", None) is not None:
+            # nervurada (fatia 6, D-500): as cubetas nas duas plantas, as barras positivas correm entre elas
             # pedido do Eng. Rodrigo (22/11/2026 12h47 Cuiabá): a negativa da treliçada mostra os blocos de EPS em
             # cinza claro, como a positiva (nível «Enchimentos», camada BLOCOEPS cor 9 / #C0C0C0)
             for c in getattr(lp, "cubetas", ()) or ():

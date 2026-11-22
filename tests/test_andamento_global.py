@@ -97,7 +97,7 @@ def test_janela_de_andamento_nao_trava_a_tela(qtbot, monkeypatch, tmp_path):
                                                                   ja.QDialog.exec(self))[1])
     proj, ed = _caso()
 
-    def lento(projeto, edificio, grupos, aviso=None, cancelar=None, processos=1):
+    def lento(projeto, edificio, grupos, aviso=None, cancelar=None, processos=1, detalhar=False):
         passos = eg.passos_do_plano(edificio, grupos)
         for p in passos:
             for k in range(5):
@@ -130,7 +130,7 @@ def test_cancelar_na_janela(qtbot, monkeypatch, tmp_path):
     from estructo_ui.janelas import andamento as ja
     proj, ed = _caso()
 
-    def lento(projeto, edificio, grupos, aviso=None, cancelar=None, processos=1):
+    def lento(projeto, edificio, grupos, aviso=None, cancelar=None, processos=1, detalhar=False):
         r = eg.ResultadoGlobal(eg.passos_do_plano(edificio, grupos))
         for k in range(200):
             if cancelar():

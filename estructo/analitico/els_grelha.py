@@ -110,7 +110,7 @@ def _caso_da_combinacao(snap: ct.AnalysisSnapshot, c: cm.CombinacaoAnalise) -> c
     return ct.com_hash(replace(snap, casos=(caso,), cargas=cargas, cargas_concentradas=conc))
 
 
-def _com_fatores(snap, base: dict, conjunto: str, fatores: dict[str, float]) -> ct.AnalysisSnapshot:
+def _com_fatores(snap, base: dict, conjunto: str, fatores: dict[str, float], hash_: bool = True) -> ct.AnalysisSnapshot:
     barras = []
     for b in snap.barras:
         if b.id in fatores:
@@ -118,7 +118,9 @@ def _com_fatores(snap, base: dict, conjunto: str, fatores: dict[str, float]) -> 
                          for k, v in b.modificadores)
             b = replace(b, modificadores=mods)
         barras.append(b)
-    return ct.com_hash(replace(snap, barras=tuple(barras)))
+    # a iteração não precisa do hash (o texto canônico da grelha inteira custava ~1/4 do tempo da flecha, desempenho
+    # do processamento global, 22/11/2026): só o snapshot final, que volta no resultado, leva o hash
+    return ct.com_hash(replace(snap, barras=tuple(barras))) if hash_ else replace(snap, barras=tuple(barras), hash="")
 
 
 def resolver(snap: ct.AnalysisSnapshot, c: cm.CombinacaoAnalise, projeto, edificio,
@@ -155,7 +157,7 @@ def resolver(snap: ct.AnalysisSnapshot, c: cm.CombinacaoAnalise, projeto, edific
     fatores = {bid: 1.0 for bid in alvo}
     anterior, irreversivel = None, False
     for it in range(1, MAX_ITERACOES + 1):
-        sk = _com_fatores(s0, base, conjunto, fatores)
+        sk = _com_fatores(s0, base, conjunto, fatores, hash_=False)
         res = ss.resolver_snapshot(sk, c.nome)
         novos = {}
         sem_tracao.clear()                                           # o aviso vale para a iteração final

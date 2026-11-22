@@ -26,12 +26,12 @@ from estructo.desenho import documento as dd
 from estructo.desenho import verificacao as vf
 from estructo.modelo import comandos as cm
 
-TIPOS = ("pilares", "blocos", "sapatas", "escadas", "vigas", "lajes", "puncao")
+TIPOS = ("pilares", "blocos", "sapatas", "muros", "escadas", "vigas", "lajes", "puncao")
 # o padrão das chamadas sem `tipos` não processa as grelhas (fatia 1, 17/11/2026): as vigas pedem o cálculo do
 # pavimento e entram quando escolhidas (a janela «Detalhar elementos» mostra todas marcadas)
 PADRAO = ("pilares", "blocos", "sapatas", "escadas")
 ROTULOS = {"pilares": "Pilares", "blocos": "Blocos de coroamento", "sapatas": "Sapatas e vigas alavanca",
-           "escadas": "Escadas lisas", "vigas": "Vigas (esforços da grelha do pavimento)",
+           "muros": "Muros de arrimo (MuroCalc)", "escadas": "Escadas lisas", "vigas": "Vigas (esforços da grelha do pavimento)",
            "lajes": "Lajes maciças e treliçadas (esforços da grelha do pavimento)",
            "puncao": "Punção em lajes lisas (PunçãoCalc, esforços da grelha do pavimento)"}
 CAMPOS_DO_DESENHO = ("escala", "niveis", "objetos", "aplicacao", "multiplicador")
@@ -40,6 +40,7 @@ CAMPOS_DO_DESENHO = ("escala", "niveis", "objetos", "aplicacao", "multiplicador"
 DETALHES_DO_TIPO = {"pilares": {("armadura_pilar", "pilar"), ("armadura_pilar", "pilar_lance")},
                     "blocos": {("armadura_fundacao", "bloco"), ("armadura_fundacao", "estaca")},
                     "sapatas": {("armadura_fundacao", "sapata"), ("armadura_fundacao", "alavanca")},
+                    "muros": {("armadura_fundacao", "muro")},
                     "escadas": {("armadura_escada", "escada")},
                     "vigas": {("armadura_viga", "viga")},
                     "lajes": {("armadura_laje", "laje")},
@@ -75,20 +76,32 @@ class Resultado:
 
 
 # --- geração ---------------------------------------------------------------------------------------------------------
-def gerar(projeto, edificio, tipos=PADRAO, pilares=None, sapatas=None, blocos=None) -> tuple[list, list[str]]:
+def gerar(projeto, edificio, tipos=PADRAO, pilares=None, sapatas=None, blocos=None, grelhas=None, muros=None,
+          andamento=None) -> tuple[list, list[str]]:
     """Os documentos que as aplicações fazem hoje para o edifício (cada um com o `pavimento_id`), e os avisos.
     `pilares`: o `pilares.processamento.ProcessamentoPilares` do Dimensionar (fatia de pilares); com ele os pilares
     saem com a armação dimensionada, sem ele com a de partida (D-353). `sapatas`: o
     `fundacoes.sapatas.processamento.ProcessamentoSapatas` (fatia de sapatas); com ele as sapatas saem com a armadura
     do motor do SapataCalc, sem ele com a de partida. `blocos`: o `fundacoes.blocos.processamento.ProcessamentoBlocos`
-    (fatia de blocos); com ele os blocos saem com a armação dimensionada pelo pórtico."""
+    (fatia de blocos); com ele os blocos saem com a armação dimensionada pelo pórtico.
+
+    Processamento global (22/11/2026, «integrar o detalhamento e dimensionamento ao processamento global»): `grelhas`
+    ({id do pavimento: `vigas.processamento.ProcessamentoGrelha`}) são as grelhas já resolvidas no global, com as
+    vigas dimensionadas: vigas, lajes e punção saem delas sem resolver de novo; o pavimento que falta é resolvido uma
+    vez e guardado no mesmo dicionário (lajes e punção da mesma planta usam a mesma grelha). `muros`: {id do muro:
+    `ResultadoMuro`} já calculados (os que faltam são calculados aqui e guardados). `andamento(tipo, k, n)` é chamado
+    antes de cada tipo (janela de andamento; a exceção dele, o cancelamento, interrompe)."""
     docs, avisos = [], []
-    for tipo in tipos:
+    for k, tipo in enumerate(tipos):
         if tipo not in TIPOS:
             raise ValueError(f"tipo de detalhamento desconhecido: {tipo}")
+        if andamento is not None:
+            andamento(tipo, k, len(tipos))
         feitos, av = (_pilares(projeto, edificio, pilares) if tipo == "pilares"
                       else _sapatas(projeto, edificio, sapatas) if tipo == "sapatas"
                       else _blocos(projeto, edificio, blocos) if tipo == "blocos"
+                      else _muros(projeto, edificio, muros) if tipo == "muros"
+                      else _GERADORES[tipo](projeto, edificio, grelhas) if tipo in ("vigas", "lajes", "puncao")
                       else _GERADORES[tipo](projeto, edificio))
         docs += feitos
         avisos += [f"{ROTULOS[tipo]}: {a}" for a in av]
@@ -253,25 +266,52 @@ def _escadas(projeto, edificio):
     return docs, avisos
 
 
-def _vigas(projeto, edificio):
+def _vigas(projeto, edificio, grelhas=None):
     """Fatia 1 (17/11/2026): as vigas de cada planta pelo processamento do pavimento (grelha → V.5 → V.6 → desenho)."""
     from estructo.aplicacoes import vigas_do_modelo as vm
-    return vm.documentos(projeto, edificio)
+    return vm.documentos(projeto, edificio, grelhas)
 
 
-def _lajes(projeto, edificio):
+def _lajes(projeto, edificio, grelhas=None):
     """Fatia 1 de lajes (21/11/2026): plantas positiva e negativa das lajes maciças de cada pavimento pela grelha dele."""
     from estructo.aplicacoes import laje_desenho as ld
-    return ld.documentos(projeto, edificio)
+    return ld.documentos(projeto, edificio, grelhas)
 
 
-def _puncao(projeto, edificio):
+def _puncao(projeto, edificio, grelhas=None):
     """Fatia 1 de punção (22/11/2026): pilares sob laje lisa pelo motor e pelo desenho do PunçãoCalc (D-490)."""
     from estructo.aplicacoes import puncao_desenho as pd
-    return pd.documentos(projeto, edificio)
+    return pd.documentos(projeto, edificio, grelhas)
 
 
-_GERADORES = {"pilares": _pilares, "blocos": _blocos, "sapatas": _sapatas, "escadas": _escadas, "vigas": _vigas,
+def _muros(projeto, edificio, calculados=None):
+    """Muros de arrimo (22/11/2026, processamento global): o cálculo do motor do MuroCalc
+    (`fundacoes.muros.central.calcular_muro`, o mesmo do Calcular muro) e o detalhe aprovado (`muro_desenho`, versão 7
+    de 16/11), um documento por trecho. O muro cujo cálculo dá erro não tem detalhe e vira aviso com o nome dele."""
+    from estructo.aplicacoes import do_modelo as dmo
+    from estructo.aplicacoes import muro_desenho as md
+    from estructo.fundacoes.muros.central import calcular_muro
+    docs, avisos = [], []
+    calculados = {} if calculados is None else calculados
+    for pav in edificio.pavimentos:
+        for m in getattr(pav, "muros", None) or []:
+            res = calculados.get(m.id)
+            if res is None:
+                res = calculados[m.id] = calcular_muro(projeto, edificio, m)
+            try:
+                dados = dmo.dados_do_muro(m, res, edificio, pav.id)
+                feitos = md.documentos(dados)
+            except (ValueError, KeyError, IndexError, ZeroDivisionError) as erro:
+                avisos.append(f"{m.nome}: não detalhado ({getattr(res, 'erro', '') or erro})")
+                continue
+            for d in feitos:
+                d.pavimento_id = pav.id
+            docs += feitos
+    return docs, avisos
+
+
+_GERADORES = {"pilares": _pilares, "blocos": _blocos, "sapatas": _sapatas, "muros": _muros, "escadas": _escadas,
+              "vigas": _vigas,
               "lajes": _lajes, "puncao": _puncao}
 
 
@@ -311,13 +351,13 @@ def mesmo_calculo(atual, novo) -> bool:
 
 
 def detalhar(projeto, edificio, tipos=PADRAO, docs=None, avisos=None, pilares=None, sapatas=None,
-             blocos=None) -> Resultado:
+             blocos=None, grelhas=None, muros=None) -> Resultado:
     """A diferença que põe no edifício os detalhes de `tipos` (ou os `docs` já gerados, para os testes), pela regra do
     cabeçalho. Diferença vazia quando nada muda."""
     if any(t not in TIPOS for t in tipos):
         raise ValueError(f"tipo de detalhamento desconhecido: {[t for t in tipos if t not in TIPOS]}")
     if docs is None:
-        docs, avisos = gerar(projeto, edificio, tipos, pilares, sapatas, blocos)
+        docs, avisos = gerar(projeto, edificio, tipos, pilares, sapatas, blocos, grelhas, muros)
     res = Resultado(cm.Diferenca(), avisos=list(avisos or []))
     existentes = {}
     for d in edificio.documentos:

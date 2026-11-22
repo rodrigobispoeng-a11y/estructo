@@ -7338,19 +7338,22 @@ class JanelaPrincipal(QMainWindow):
     # passar pelo processamento global; quero uma janela de progresso e andamento». Todo Dimensionar passa pelo
     # `processar_global`: o cálculo roda fora da linha da interface (`janelas.andamento`), o pórtico se resolve uma
     # vez para pilares, sapatas e blocos, e os resultados voltam aqui (Central, comandos de domínio, tabelas).
-    def processar_global(self, grupos, titulo: str = "Processamento global", edificio=None):
+    def processar_global(self, grupos, titulo: str = "Processamento global", edificio=None, detalhar: bool = False):
         """Roda o global de `grupos` (chaves de `estructo.processamento`) do edifício de trabalho na janela de
-        andamento e aplica o resultado. Devolve o `execucao_global.ResultadoGlobal` (None sem edifício)."""
-        import os
-
+        andamento e aplica o resultado. Devolve o `execucao_global.ResultadoGlobal` (None sem edifício). `detalhar`:
+        o Processar do plano também gera os detalhes dos grupos escolhidos (22/11/2026). Usa todos os processadores
+        da máquina (pedido do Eng. Rodrigo, 22/11/2026): o cálculo roda em processos de trabalho, a tela não disputa
+        com eles."""
+        from estructo import execucao_global as eg
         from estructo_ui.janelas.andamento import JanelaAndamento
         e = edificio or self._edificio_de_trabalho()
         if e is None or self.projeto is None:
             self.statusBar().showMessage("Crie ou abra um projeto primeiro (Ctrl+N / Ctrl+O)", 5000)
             return None
-        processos = max(1, min(4, (os.cpu_count() or 1) - 1))
+        processos = eg.processos_disponiveis()
         self.janela_andamento = janela = JanelaAndamento(self.projeto, e, grupos, self, processos=processos,
-                                                         titulo=titulo, configuracoes=self.configuracoes)
+                                                         titulo=titulo, configuracoes=self.configuracoes,
+                                                         detalhar=detalhar)
         janela.exec()
         self.janela_andamento = None
         r = janela.resultado
@@ -7418,6 +7421,11 @@ class JanelaPrincipal(QMainWindow):
             mensagens.append(mensagem)
             if n_ok < len(r.blocos.blocos) and estado == "ok":
                 estado = "aviso"
+        if r.detalhes is not None:
+            mensagem = self._aplicar_detalhes_do_global(e, r)
+            if mensagem:
+                self.lista_processamento.addItem(mensagem)
+                mensagens.append(mensagem)
         for passo, erro in r.erros.items():
             if passo != eg.PORTICO:
                 self.lista_processamento.addItem(f"{eg.TITULOS.get(passo, 'Processamento')}: {erro}")
@@ -7429,6 +7437,30 @@ class JanelaPrincipal(QMainWindow):
             self._estado("erro", f"Processamento com {len(r.erros) + len(r.erros_vigas)} erro(s)")
         else:
             self._estado(estado, mensagens[-1] if len(mensagens) == 1 else "Processamento global concluído")
+
+    def _aplicar_detalhes_do_global(self, e, r) -> str:
+        """O passo de detalhamento do global no projeto: a mesma regra e o mesmo comando do «Detalhar elementos» (um
+        desfazer; editado e verificado não se sobrescrevem; folha emitida pede confirmação, D-391). Os muros
+        calculados ficam guardados para o editor do muro. Devolve a mensagem do painel Processamento."""
+        from estructo.aplicacoes import detalhar as dtl
+        for muro_id, res in r.muros.items():
+            muro = next((m for p in e.pavimentos for m in getattr(p, "muros", None) or [] if m.id == muro_id), None)
+            if muro is not None:
+                self._guardar_calculo_muro(muro, res)
+        res = dtl.detalhar(self.projeto, e, r.tipos_detalhados, docs=r.detalhes, avisos=r.avisos_detalhes)
+        if res.refeitos_emitidos:
+            nomes = ", ".join(res.refeitos_emitidos.values())
+            if not self.confirmar_detalhar(f"O cálculo mudou {nomes}, que já está(ão) em folha emitida. Refazer? A "
+                                           "folha passa a «Atualizar detalhamento». Não: o detalhe fica como está, "
+                                           "marcado ⚠."):
+                res = dtl.sem_refazer(res, list(res.refeitos_emitidos))
+        if not res.diferenca.vazia and not self._executar_dominio(res.diferenca):
+            return "Detalhamento: não aplicado ao projeto"
+        for aviso in res.avisos:
+            self.lista_processamento.addItem(f"Detalhamento: {aviso}")
+        self.atualizar_pasta()
+        self.redesenhar_folhas()
+        return f"Detalhamento: {res.resumo()}"
 
     def dimensionar_vigas(self, mostrar: bool = True):
         """Fatia 1 (17/11/2026): Dimensionamento › Vigas › Dimensionar: vigas pela grelha de cada pavimento
@@ -9428,7 +9460,7 @@ class JanelaPrincipal(QMainWindow):
         # pavimento isolado roda as vigas dele com o global (o pórtico dos pilares é sempre o do edifício inteiro).
         from estructo import execucao_global as eg
         if escopo == GLOBAL:
-            self.processar_global(grupos, "Processamento global", e)
+            self.processar_global(grupos, "Processamento global", e, detalhar=True)
         elif "vigas" in grupos:
             r = self.processar_global(eg.DIMENSIONAR["vigas"], "Processamento do pavimento", e)
             if r is not None and pav_escolhido not in r.vigas and pav_escolhido not in r.erros_vigas:

@@ -333,8 +333,10 @@ def _triangulo_do_canto(contorno, canto) -> QPainterPath:
 # (cm × 10 / 75), que a planta converte pela escala da vista. Corte (bloco _CORTEA): trecho cheio de 60,8 cm, triângulo
 # de 40,2 a 60,6 cm do lado de dentro do trecho com 20,5 cm de altura, letra começando a 30 cm dele (centro a ~3,1 mm)
 # e 5 cm acima da linha; o triângulo fica na ponta de fora (correção do Eng. Rodrigo, 09/11/2026 20h54).
-SIMBOLO_CORTE_MM = {"trecho": 8.11, "tri_ini": 5.36, "tri_fim": 8.08, "tri_altura": 2.73, "letra": 3.1,
-                    "texto": 2.67, "folga_letra": 0.67}
+# 21/11/2026 23h12 (figura do Eng. Rodrigo): o triângulo vai da ponta (8,11 − 8,11 = 0) a 2,86 mm dela, com contorno e
+# hachura de linhas paralelas à linha de corte a cada 0,27 mm (era cheio, de 0,03 a 2,75)
+SIMBOLO_CORTE_MM = {"trecho": 8.11, "tri_ini": 5.25, "tri_fim": 8.11, "tri_altura": 2.73, "letra": 3.1,
+                    "texto": 2.67, "folga_letra": 0.67, "passo_hachura": 0.27}
 
 ITENS_DO_CORTE = ("corte", "interrupcao", "escopo_corte", "linha_corte", "titulo_corte", "vista_corte", "nivel_corte",
                   "seta_corte")
@@ -1310,18 +1312,29 @@ class VistaPlanta(VistaDesenho2D):
                 self.itens_corte.append((peca, QPen(cheia), peca.brush()))
                 ponta = QPainterPath()
                 fora = lambda t: sc["trecho"] - t        # noqa: E731  medidas do bloco, de dentro para a ponta
-                ponta.addPolygon(QPolygonF([QPointF(*em(fora(sc["tri_ini"]), 0.0)),
-                                            QPointF(*em(fora(sc["tri_fim"]), 0.0)),
-                                            QPointF(*em(fora((sc["tri_ini"] + sc["tri_fim"]) / 2), sc["tri_altura"]))]))
+                t0, t1 = fora(sc["tri_fim"]), fora(sc["tri_ini"])           # ao longo da linha, a partir da ponta
+                ponta.addPolygon(QPolygonF([QPointF(*em(t0, 0.0)), QPointF(*em(t1, 0.0)),
+                                            QPointF(*em((t0 + t1) / 2, sc["tri_altura"]))]))
                 ponta.closeSubpath()
+                # hachura: paralelas à linha de corte, entre os dois lados do triângulo na altura de cada uma
+                k, alt, meio = 1, sc["tri_altura"], (t1 - t0) / 2
+                while k * sc["passo_hachura"] < alt - 1e-9:
+                    hh = k * sc["passo_hachura"]
+                    recuo = meio * hh / alt
+                    ponta.moveTo(*em(t0 + recuo, hh))
+                    ponta.lineTo(*em(t1 - recuo, hh))
+                    k += 1
                 tri = QGraphicsPathItem(ponta)
-                tri.setPen(QPen(Qt.PenStyle.NoPen))
-                tri.setBrush(QColor(cores["marcador"]))
+                fina_tri = QPen(QColor(cores["marcador"]), 1.0)
+                fina_tri.setCosmetic(True)
+                tri.setPen(fina_tri)
+                tri.setBrush(Qt.BrushStyle.NoBrush)
                 tri.setZValue(Z["Pilar"] + 0.3)
                 tri.setData(1, "seta_corte")
                 tri.setData(2, corte.id)
+                tri.setData(7, "triangulo")
                 self.cena.addItem(tri)
-                self.itens_corte.append((tri, None, tri.brush()))
+                self.itens_corte.append((tri, QPen(fina_tri), tri.brush()))
                 texto(corte.titulo, em(fora(sc["letra"]), sc["folga_letra"] + sc["texto"] / 2), sc["texto"], corte.id,
                       "titulo_corte", angulo=angulo)
 

@@ -416,6 +416,8 @@ def _quantidade_escritorio(f: Ferro) -> str:
     fx = faixa_de(f)
     if fx is not None and f.grupos > 1:
         return f"{f.grupos}x{fx.quantidade}"
+    if fx is None and f.grupos > 1 and f.quantidade % f.grupos == 0:   # k faixas iguais sem a faixa desenhada:
+        return f"{f.grupos}x{f.quantidade // f.grupos}"                 # «2x9 N2» do B10 da 006 (21/11/2026)
     return str(quantidade_total(f))
 
 

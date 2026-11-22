@@ -26,3 +26,5 @@ Pendências: D-481 (perguntas a–e), caso do hexágono com Vx em h = 0,75 e o B
 desviada das pernas da malha x nos cantos. 3D sem choque grave no triângulo, no 3-2, no pentágono e no hexágono.
 Testes novos: `test_cinta_em_duas_barras`, `test_cinta_curta_no_lado_maior_de_baixo`, `test_pentagono_de_faces_regulares`,
 `test_tres_d_sem_ocorrencia_grave_nos_outros`. Capturas refeitas.
+
+(22/11 18h30 UTC) Croquis da cinta na posição da planta (a curta embaixo da longa quando o lado maior é o de baixo), pedido com croquis do triângulo, pentágono e hexágono; teste `test_croquis_da_cinta_na_posicao_da_planta`.

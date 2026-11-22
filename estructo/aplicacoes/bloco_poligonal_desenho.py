@@ -244,6 +244,16 @@ class _Poligonal(bd._Desenho):
             f.texto(bd.N_COTA, str(medida), (mx_ + nx * 0.9 * t, my_ + ny * 0.9 * t), angulo=ang)
         return f.objetos[n0:]
 
+    def cintas_na_ordem_da_planta(self) -> list:
+        """As barras da cinta de cima para baixo, pela altura do meio de cada uma na planta."""
+        def meio_y(p):
+            if not p.lados:
+                return 0.0
+            ys = [q[1] for q in pg.polilinha_cinta(self.contorno, p.lados, self.b.cobrimento, p.bitola / 1000.0,
+                                                   p.lados == pg.lados_cinta(self.contorno)[0], pg.perna_cinta(p))]
+            return (min(ys) + max(ys)) / 2.0
+        return sorted(self.cintas, key=meio_y, reverse=True)
+
     def _lados_cinta(self, pts) -> list[int]:
         return [ar._mais_proximo(100 * math.hypot(b_[0] - a[0], b_[1] - a[1]))
                 for a, b_ in zip(pts, pts[1:] + pts[:1])]
@@ -317,10 +327,11 @@ def documento(bloco: Bloco, arm: ar.ArmacaoBloco, escala: int = bd.ESCALA) -> dd
         for ramo in seta_aberta(p_, u_, f.mm):
             f.prim(bd.N_COTA, "Linha", list(ramo))
 
-    # cinta à direita da planta, o topo na face de cima da forma; em duas barras, uma embaixo da outra (a da faixa do
-    # A-A leva a quantidade nela, a outra na chamada)
+    # cinta à direita da planta, o topo na face de cima da forma; em duas barras, uma embaixo da outra na posição da
+    # planta (a curta embaixo quando o lado maior é o de baixo, croqui do Eng. Rodrigo de 22/11/2026); a da faixa do
+    # A-A leva a quantidade nela, a outra na chamada
     topo_c = y1
-    for p in d.cintas:
+    for p in d.cintas_na_ordem_da_planta():
         com_faixa = p.marca == d.marca_pele.get("x", d.cinta.marca)
         novos = d.croqui_cinta(faixa_pele if com_faixa else None, p)
         c = f.caixa(novos)

@@ -297,3 +297,14 @@ def test_tres_d_sem_ocorrencia_grave_nos_outros(n, idx):
     assert len(_por(arm, "cinta")) == 2
     barras, hosp, cont = barras_bloco(b, list(arm.pecas))
     assert [o for o in oc.verificar(barras, hosp, cont) if o.severidade == "grave"] == []
+
+
+@pytest.mark.parametrize("n, idx, curta_embaixo", [(3, 0, True), (5, 1, False)], ids=["triângulo", "3-2"])
+def test_croquis_da_cinta_na_posicao_da_planta(n, idx, curta_embaixo):
+    """Croqui do Eng. Rodrigo (22/11/2026): no triângulo a barra curta (base) vai embaixo da longa; no 3-2 a curta
+    (face de 270, em cima) vai em cima."""
+    from estructo.aplicacoes import bloco_poligonal_desenho as bp
+    b = an.bloco_padrao(an.CATALOGO[n][idx], 0.4, 0.7, 0.2, 0.5, fator=2.5, folga=0.15)
+    arm = ar.armar_bloco(b, ar.Necessidades())
+    ordem = bp._Poligonal(b, arm, 25).cintas_na_ordem_da_planta()
+    assert (len(ordem[-1].lados) == 3) is curta_embaixo

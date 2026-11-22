@@ -1,4 +1,4 @@
-# 22/11/2026 — Lajes, fatia 4: grelha no editor de armaduras e faixas como o TQS
+## 22/11/2026 — Lajes, fatia 4: grelha no editor de armaduras e faixas como o TQS
 
 Pedidos do Eng. Rodrigo (22/11): ver a grelha e os esforços em planta a partir do editor de armaduras, por barra ou
 por metro de seção, com envoltórias de máximos e mínimos; dimensionamento transparente, com faixas como o TQS.

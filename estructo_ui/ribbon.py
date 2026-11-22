@@ -154,9 +154,9 @@ ETAPAS: tuple[Etapa, ...] = (
                                   _p("projeto.unidades", "Unidades", "unidades",
                                      palavras=("unidades", "tf", "kN", "SI", "casas decimais")),
                                   _p("projeto.pavimentos", "Pavimentos", "pavimentos", palavras=("níveis", "pé-direito")))),
-            GrupoRibbon("Materiais e seções", (_g("projeto.materiais", "Materiais", "materiais",
-                                                  palavras=("concreto", "aço", "fck")),
-                                               _p("projeto.secoes", "Seções", "secoes"))),
+            # 22/11/2026 (Eng. Rodrigo): sem o botão Seções; a seção é do elemento, a lista da barra vem do modelo
+            GrupoRibbon("Materiais", (_g("projeto.materiais", "Materiais", "materiais",
+                                         palavras=("concreto", "aço", "fck")),)),
             GrupoRibbon("Durabilidade e incêndio", (_p("projeto.durabilidade", "Durabilidade", "durabilidade",
                                                        palavras=("cobrimento", "agressividade")),
                                                     _p("projeto.incendio", "Incêndio", "incendio",

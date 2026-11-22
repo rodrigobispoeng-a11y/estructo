@@ -2493,15 +2493,19 @@ class JanelaPrincipal(QMainWindow):
         if not barra.ativo or "secao" not in barra.campos or self.projeto is None:
             return
         campo = barra.campos["secao"]
-        barra._dimensoes = self._dimensoes_das_secoes()
-        for s in self.projeto.secoes:
-            if campo.findData(s.id) < 0:
-                campo.addItem(s.nome, s.id)
+        lista = self._secoes_da_barra({"modelagem.pilar": "P", "modelagem.viga": "V"}.get(barra.comando, ""))
+        barra._dimensoes = {i: (b, h) for _n, i, b, h in lista}
+        for n, i, _b, _h in lista:
+            if campo.findData(i) < 0:
+                campo.addItem(n, i)
         barra._dimensao_digitada()
 
-    def _dimensoes_das_secoes(self) -> dict:
-        return {s.id: (s.parametros["b"], s.parametros["h"]) for s in (self.projeto.secoes if self.projeto else [])
-                if s.forma == "retangular" and "b" in s.parametros and "h" in s.parametros}
+    def _secoes_da_barra(self, prefixo: str) -> list:
+        """(nome, id, b, h) das seções do tipo já usadas no edifício de trabalho (22/11/2026, sem o botão Seções)."""
+        from estructo.modelo.catalogo_secoes import lista_da_barra
+        if self.projeto is None or not prefixo:
+            return []
+        return lista_da_barra(self.projeto.secoes, self._edificio_de_trabalho(), prefixo)
 
     def _previa_no_3d(self, planta, previa) -> None:
         """J.2g: prévia fantasma no 3D do elemento que o próximo clique cria (a mesma geometria do modelo)."""
@@ -7506,7 +7510,7 @@ class JanelaPrincipal(QMainWindow):
         r.definir_acao("ver.parametros", self.editar_parametros_visualizacao)
         r.definir_acao("modelo.parametros_visualizacao", lambda: self.editar_parametros_planta())
         r.definir_acao("projeto.materiais", self.editar_materiais)
-        r.definir_acao("projeto.secoes", self.editar_secoes)
+        # projeto.secoes saiu (22/11/2026): a seção é do elemento; `editar_secoes` fica para o catálogo antigo
         r.definir_acao("projeto.criterios", self.editar_criterios)
         r.definir_acao("fundacoes.calcular_bloco", self.calcular_bloco_selecionado)       # Q.8b1
         r.definir_acao("fundacoes.calcular_sapata", self.calcular_sapata_selecionada)    # P.6i3d5b
@@ -7934,13 +7938,12 @@ class JanelaPrincipal(QMainWindow):
                 self._contexto_antes_do_comando = (self.ribbon.contexto_atual,)
             self.ribbon.mostrar_contexto(None)
             self.ribbon.mostrar_contexto(contexto)
-        # sem valores lembrados: a primeira seção retangular do catálogo (como antes do MOD-17); sem catálogo, as
-        # dimensões padrão do modelo
-        dimensoes = self._dimensoes_das_secoes()
+        # sem valores lembrados: a primeira seção da lista; sem nenhuma, as dimensões padrão do modelo. 22/11/2026
+        # (decisão do Eng. Rodrigo): a lista vem das b × h já usadas no edifício pelo tipo (sem o botão Seções)
         prefixo = {"modelagem.pilar": "P", "modelagem.viga": "V"}.get(id_comando, "")
-        # seção do tipo: "P01 20x40" ou "P 30x30" (template); "Parede…" não conta (revisor m1)
-        do_tipo = [s.id for s in self.projeto.secoes
-                   if prefixo and re.match(rf"{prefixo}(\d|\s)", s.nome) and s.id in dimensoes]
+        lista = self._secoes_da_barra(prefixo)
+        dimensoes = {i: (b, h) for _n, i, b, h in lista}
+        do_tipo = [i for _n, i, _b, _h in lista]
         padroes = {}
         if id_comando in ("modelagem.pilar", "modelagem.viga"):
             if dimensoes:
@@ -7951,7 +7954,7 @@ class JanelaPrincipal(QMainWindow):
             else:
                 padroes = {"b": el.Viga().b, "h": el.Viga().h}
         self.barra_opcoes.iniciar(id_comando, rotulo, perfil=self.projeto.perfil_unidades,
-                                  secoes=[(s.nome, s.id) for s in self.projeto.secoes],
+                                  secoes=[(n, i) for n, i, _b, _h in lista],
                                   dimensoes=dimensoes, padroes=padroes)
         # MOD-17: janela de inserção com a geometria e as configurações básicas (lembradas por tipo); resposta à D-38:
         # abre quando o tipo ainda não tem seção definida (pilar e viga: nenhuma seção "P…"/"V…" no catálogo; laje:

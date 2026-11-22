@@ -62,7 +62,8 @@ def test_secao_digitada_entra_no_catalogo_uma_vez(janela_planta):  # noqa: F811
     pilares_em(ed, (30.0, 40.0), (30.0, 44.0))                   # apoio das vigas (C-04, 10/11/2026)
     janela.iniciar_comando("modelagem.viga")
     barra = janela.barra_opcoes
-    assert barra.campos["secao"].valor() == ""                     # projeto sem seções: "Pelas dimensões"
+    # 22/11/2026: a barra começa na primeira seção de viga usada no edifício (a lista vem do modelo)
+    assert barra.campos["secao"].valor() != ""
     barra.campos["b"].definir_valor(0.19)
     barra.campos["h"].definir_valor(0.55)
     planta.ponto_escolhido((30.0, 40.0))
@@ -70,6 +71,7 @@ def test_secao_digitada_entra_no_catalogo_uma_vez(janela_planta):  # noqa: F811
     planta.concluir_viga()
     assert [(s.nome, s.parametros) for s in janela.projeto.secoes] == [("V01 19x55", {"b": 0.19, "h": 0.55})]
     assert barra.campos["secao"].valor() == janela.projeto.secoes[0].id       # a barra já mostra a seção nova
+    assert barra.campos["secao"].findData(janela.projeto.secoes[0].id) >= 0   # e ela entra na lista (do modelo)
     planta.ponto_escolhido((30.0, 44.0))
     planta.ponto_escolhido((34.0, 44.0))
     planta.concluir_viga()
@@ -94,6 +96,7 @@ def test_janela_de_insercao_e_botoes_f2_f4(janela_planta, monkeypatch):  # noqa:
         self.campos["insercao"].definir_valor("Canto 2")
         return 1
     monkeypatch.setattr(JanelaInsercao, "exec", ok)
+    monkeypatch.setattr(janela, "_secoes_da_barra", lambda _p: [])   # 22/11: edifício ainda sem seção de pilar
     janela.iniciar_comando("modelagem.pilar")
     assert vistas and vistas[0].windowTitle() == "Inserir pilar"
     barra = janela.barra_opcoes
@@ -157,16 +160,20 @@ def test_janela_de_insercao_recusa_campo_vazio(janela_planta, monkeypatch):  # n
         resultados.append((self.result(), ""))
         return self.result()
     monkeypatch.setattr(JanelaInsercao, "exec", tentar)
+    monkeypatch.setattr(janela, "_secoes_da_barra", lambda _p: [])   # 22/11: edifício ainda sem seção de viga
     janela.iniciar_comando("modelagem.viga")
     assert resultados[0][0] == 0 and "b" in resultados[0][1].split(":")[1]
     assert resultados[1][0] == 1 and janela.barra_opcoes.ativo
 
 
 def test_janela_so_abre_sem_secao_do_tipo(janela_planta, monkeypatch):  # noqa: F811
-    """Resposta à D-38: a janela abre quando o tipo ainda não tem seção no catálogo; depois da primeira viga (que cria
-    a "V01 …"), o comando Viga segue direto pela barra, já com essa seção; o Pilar ainda abre (nenhuma "P…")."""
+    """Resposta à D-38, com a lista vinda do modelo (22/11/2026): a janela abre quando o edifício ainda não tem
+    elemento do tipo; depois da primeira viga, o comando Viga segue direto pela barra, já com a seção dela; o Pilar
+    não abre (o exemplo tem pilares)."""
     from estructo_ui.janelas.insercao import JanelaInsercao
     janela, planta, ed, tipo = janela_planta
+    for pav in ed.pavimentos:                                      # edifício sem nenhuma viga
+        pav.vigas.clear()
     pilares_em(ed, (30.0, 40.0), (30.0, 44.0))                   # apoio das vigas (C-04, 10/11/2026)
     abertas = []
     monkeypatch.setattr(JanelaInsercao, "exec", lambda self: (abertas.append(self.barra.comando), 1)[1])
@@ -181,7 +188,7 @@ def test_janela_so_abre_sem_secao_do_tipo(janela_planta, monkeypatch):  # noqa: 
     assert janela.projeto.secoes[0].nome.startswith("V01 ")
     janela.barra_opcoes.cancelar()
     janela.iniciar_comando("modelagem.pilar")
-    assert abertas == ["modelagem.viga", "modelagem.pilar"]
+    assert abertas == ["modelagem.viga"]
 
 
 def test_botao_direito_ou_enter_repete_o_ultimo_comando(janela_planta, qtbot):  # noqa: F811

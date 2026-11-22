@@ -729,7 +729,7 @@ class JanelaEdificio(QDialog):
         apagar.setObjectName("apagarCasoVento")
         self.botao_calcular_ca = QPushButton("Calcular Ca")
         self.botao_calcular_ca.setObjectName("calcularCa")
-        self.botao_calcular_ca.setToolTip("Ca pelas dimensões do edifício (NBR 6123): entra no G05.")
+        self.botao_calcular_ca.setToolTip("Ca de cada caso pelas dimensões do edifício (NBR 6123:2023, 6.1.2; D-472).")
         for b in (inserir, apagar, self.botao_calcular_ca):
             botoes.addWidget(b)
         botoes.addStretch(1)
@@ -743,14 +743,22 @@ class JanelaEdificio(QDialog):
         self.excentricidade_vento.setLocale(QLocale(QLocale.Language.Portuguese, QLocale.Country.Brazil))
         self.excentricidade_vento.setValue(vento.excentricidade)
         form.addRow("Excentricidade em todos os casos", self.excentricidade_vento)
+        self.turbulencia = QComboBox()
+        self.turbulencia.setObjectName("turbulenciaVento")
+        self.turbulencia.addItem("Baixa (Figura 4)", "baixa")
+        self.turbulencia.addItem("Alta (Figura 5, requisitos do item 6.1.3.1)", "alta")
+        self.turbulencia.setCurrentIndex(max(self.turbulencia.findData(vento.turbulencia), 0))
+        self.turbulencia.setToolTip("Alta turbulência só para edificação de até 80 m em cidade grande, com "
+                                    "profundidade/largura > 1/3 e vizinhança alta a barlavento (NBR 6123, 6.1.3.1).")
+        form.addRow("Turbulência do vento (Ca)", self.turbulencia)
         caixa.addLayout(form)
         self.casos_nas_plantas = QCheckBox("Casos de vento nas plantas de formas")
         self.casos_nas_plantas.setObjectName("casosNasPlantas")
         self.casos_nas_plantas.setChecked(vento.casos_nas_plantas)
         caixa.addWidget(self.casos_nas_plantas)
-        self.nota_ca = QLabel("Ângulo a partir do eixo X do edifício, anti-horário. Ca digitado pelo usuário "
-                              "(gráficos da NBR 6123); vazio = não informado. Cota inicial vazia = o vento atua "
-                              "no edifício todo. O cálculo do Ca e das forças entra no G05.")
+        self.nota_ca = QLabel("Ângulo a partir do eixo X do edifício, anti-horário. Ca digitado ou por «Calcular Ca» "
+                              "(dimensões do edifício); vazio = não informado. Cota inicial vazia = o vento atua "
+                              "no edifício todo. As forças de vento entram no G05.")
         self.nota_ca.setObjectName("notaCa")
         self.nota_ca.setWordWrap(True)
         self.nota_ca.setStyleSheet(f"color:{CORES.texto_secundario};")
@@ -761,6 +769,7 @@ class JanelaEdificio(QDialog):
         self.tabela_vento.dadosAlterados.connect(self._atualizar)
         self.excentricidade_vento.valueChanged.connect(lambda *_: self._atualizar())
         self.casos_nas_plantas.toggled.connect(lambda *_: self._atualizar())
+        self.turbulencia.currentIndexChanged.connect(lambda *_: self._atualizar())
         return grupo
 
     def inserir_caso_vento(self) -> None:
@@ -773,8 +782,27 @@ class JanelaEdificio(QDialog):
                                                  "cota_inicial": None})
 
     def calcular_ca(self) -> None:
-        self.nota_ca.setText("Calcular Ca pelas dimensões do edifício: em construção (G05). Por enquanto, "
-                             "digite o Ca de cada caso pelos gráficos da NBR 6123.")
+        """D-472: Ca de cada caso pelas dimensões do edifício; o caso que não fecha fica como estava, com o motivo."""
+        from estructo.cargas import arrasto as ar
+        modelo = self.tabela_vento.modelo
+        k_ca = next(k for k, c in enumerate(modelo.colunas) if c.chave == "ca")
+        turbulencia = self.turbulencia.currentData()
+        linhas = []
+        for r, l in enumerate(modelo.linhas):
+            angulo, cota = l.get("angulo"), l.get("cota_inicial")
+            if not isinstance(angulo, (int, float)):
+                continue
+            res = ar.calcular(self.original, angulo, cota if isinstance(cota, (int, float)) else None, turbulencia)
+            graus = f"{math.degrees(angulo):.0f}°"
+            if res.ca is None:
+                linhas.append(f"{graus}: {res.motivo}")
+                continue
+            modelo.setData(modelo.index(r, k_ca), f"{res.ca:.2f}".replace(".", ","))
+            d = res.dimensoes
+            texto = (f"{graus}: Ca = {res.ca:.2f}; ℓ1 = {d.l1:.2f} m, ℓ2 = {d.l2:.2f} m, h = {d.h:.2f} m"
+                     .replace(".", ",") + f" ({res.motivo})")
+            linhas += [texto] + [f"   aviso: {a}" for a in d.avisos]
+        self.nota_ca.setText("\n".join(linhas) or "Nenhum caso de vento na tabela.")
 
     def _casos_vento(self) -> list[CasoVento]:
         casos = []
@@ -830,7 +858,8 @@ class JanelaEdificio(QDialog):
         return Vento(round(self.v0.value(), 1), self._origem_v0_texto if self.v0.value() > 0 else "",
                      round(self.s1.value(), 2), self.categoria.currentData(), self.classe.currentData(),
                      round(self.s3.value(), 2), self.observacao_vento.text().strip(), self._casos_vento(),
-                     round(self.excentricidade_vento.value(), 1), self.casos_nas_plantas.isChecked())
+                     round(self.excentricidade_vento.value(), 1), self.casos_nas_plantas.isChecked(),
+                     self.turbulencia.currentData())
 
     def _preencher_criterios(self) -> None:
         if self.projeto is None:

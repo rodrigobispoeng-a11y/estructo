@@ -114,7 +114,7 @@ def test_tabela_na_aba_vento(qtbot):
     j.excentricidade_vento.setValue(7.5)
     j.casos_nas_plantas.setChecked(False)
     j.calcular_ca()
-    assert "em construção (G05)" in j.nota_ca.text()
+    assert "90°:" in j.nota_ca.text()        # D-472: sem elementos, cada caso diz o motivo e o Ca digitado fica
     novo = j.edificio()
     assert (novo.vento.casos[0].ca, novo.vento.excentricidade, novo.vento.casos_nas_plantas) == (1.35, 7.5, False)
 

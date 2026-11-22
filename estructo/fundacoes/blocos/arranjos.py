@@ -73,24 +73,17 @@ CATALOGO: dict[int, tuple[Arranjo, ...]] = {
     10: (Arranjo("3-4-3", DEFASADAS, (3, 4, 3)),),
     11: (Arranjo("4-3-4", DEFASADAS, (4, 3, 4)),),
     12: (Arranjo("3 × 4", FILAS, (4, 4, 4)),),
-    # 13 a 24 (Eng. Rodrigo, 22/11/2026: catálogo do TQS até 24 estacas). Com modelo do escritório: 20 (B8+B9 da
-    # 006, 5-5-5-5) e 24 (B6, 6-6-6-6). Os demais sem modelo, D-482 (hipótese): o TQS chama os de 7 a 24 de blocos
-    # retangulares; grade quando o número fecha num retângulo de 3 ou 4 filas, senão filas alternadas a e de n e
-    # n ± 1 estacas, como o 3-4-3 e o 4-3-4 (B13 da 007). O 3-4-5-4-3 «não é usual, não é padrão do TQS» (Eng.
-    # Rodrigo, 22/11/2026): 19 = 6-7-6.
-    13: (Arranjo("4-5-4", DEFASADAS, (4, 5, 4)),),
-    14: (Arranjo("5-4-5", DEFASADAS, (5, 4, 5)),),
+    # 13 a 24 (Eng. Rodrigo, 22/11/2026: catálogo do TQS até 24 estacas): os blocos retangulares do TQS acima de 12
+    # são grades (prints do TQS enviados por ele: 12 3 × 4, 15 3 × 5, 16 4 × 4, 18 3 × 6, 20 4 × 5, 24 4 × 6, aqui
+    # com as filas maiores na horizontal); 20 e 24 também na prancha 006 (B8+B9 e B6). Os números sem grade no TQS
+    # (13, 14, 17, 19, 21, 22, 23) ficam para o bloco livre (D-482).
     15: (Arranjo("3 × 5", FILAS, (5, 5, 5)),),
     16: (Arranjo("4 × 4", FILAS, (4, 4, 4, 4)),),
-    17: (Arranjo("3-4-3-4-3", DEFASADAS, (3, 4, 3, 4, 3)),),
     18: (Arranjo("3 × 6", FILAS, (6, 6, 6)),),
-    19: (Arranjo("6-7-6", DEFASADAS, (6, 7, 6)),),
     20: (Arranjo("4 × 5", FILAS, (5, 5, 5, 5)),),
-    21: (Arranjo("3 × 7", FILAS, (7, 7, 7)),),
-    22: (Arranjo("4-5-4-5-4", DEFASADAS, (4, 5, 4, 5, 4)),),
-    23: (Arranjo("5-4-5-4-5", DEFASADAS, (5, 4, 5, 4, 5)),),
     24: (Arranjo("4 × 6", FILAS, (6, 6, 6, 6)),),
 }
+
 
 def contorno(pontos, diametro: float, folga: float = FOLGA_BORDA) -> list[tuple[float, float]]:
     """Contorno do bloco (anti-horário) a D/2 + folga dos eixos (regras no cabeçalho)."""

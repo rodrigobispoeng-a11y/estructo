@@ -1385,7 +1385,7 @@ Dúvidas D-200 a D-219.
     hexágono): malha C=VAR, tirantes por lado em camadas, cinta em duas barras transpassadas, escoras entre estacas
     (D-481); aprovado pelo Eng. Rodrigo em 22/11/2026; capturas docs/capturas/q9h-*.png
   - [ ] Q.9i Catálogo de blocos até 24 estacas (Eng. Rodrigo, 22/11/2026): 3 em linha no arranjo do BE25 (SB1),
-    3-2-3, 4-3-4 (B13) e 13 a 24 pelo padrão dos blocos maiores (D-482); capturas docs/capturas/catalogo-*.png;
+    3-2-3, 4-3-4 (B13) e as grades do TQS 15, 16, 18, 20 e 24 (D-482); capturas docs/capturas/catalogo-*.png;
     aguarda o ok visual
   - [ ] Q.9g Detalhamento padrão de cada elemento de fundação no edifício-modelo (ordem do Eng. Rodrigo de 15/11/2026
     19h07 UTC; esta frente: bloco, estaca, sapata e viga alavanca; a frente Emitir coordena o conjunto)

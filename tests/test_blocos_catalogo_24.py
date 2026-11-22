@@ -23,7 +23,9 @@ from estructo.fundacoes.blocos.contrato import Bloco, Carregamento, Esforcos, Es
 
 # ------------------------------------------------------------------ catálogo
 def test_catalogo_de_1_a_24_estacas():
-    assert sorted(an.CATALOGO) == list(range(1, 25))
+    """Os tipos do TQS (critérios: 1 a 6 nomeados, «7 a 24» retangulares; prints do TQS do Eng. Rodrigo,
+    22/11/2026: 12, 15, 16, 18, 20 e 24 em grade) e os do escritório (7 a 11)."""
+    assert sorted(an.CATALOGO) == list(range(1, 13)) + [15, 16, 18, 20, 24]
     for n, arranjos in an.CATALOGO.items():
         for a in arranjos:
             pts = a.coordenadas(0.5, 3.0)
@@ -43,8 +45,9 @@ def test_4_3_4_como_o_b13_da_prancha_007():
     assert fora == pytest.approx([-225.0, -75.0, 75.0, 225.0])    # defasada de 75 (3,00 de papel)
 
 
-@pytest.mark.parametrize("n, nome, grade", [(8, "3-2-3", False), (11, "4-3-4", False), (13, "4-5-4", False),
-                                            (16, "4 × 4", True), (20, "4 × 5", True), (19, "6-7-6", False), (21, "3 × 7", True),
+@pytest.mark.parametrize("n, nome, grade", [(8, "3-2-3", False), (11, "4-3-4", False), (12, "3 × 4", True),
+                                            (15, "3 × 5", True), (16, "4 × 4", True), (18, "3 × 6", True),
+                                            (20, "4 × 5", True),
                                             (24, "4 × 6", True)])
 def test_grade_ou_malha_uniforme(n, nome, grade):
     a = an.CATALOGO[n][0]
@@ -142,10 +145,9 @@ def _dimensionado(n, idx=0, qn=600.0, d=0.5):
     return b, ar.armar_bloco(b, ar.necessidades(r))
 
 
-@pytest.mark.parametrize("n, idx, qn", [(8, 0, 600.0), (11, 0, 600.0), (13, 0, 600.0), (14, 0, 600.0),
-                                        (15, 0, 600.0), (16, 0, 1000.0), (17, 0, 600.0), (18, 0, 600.0),
-                                        (19, 0, 1000.0), (20, 0, 1000.0), (21, 0, 400.0), (22, 0, 600.0),
-                                        (23, 0, 600.0), (24, 0, 600.0), (9, 0, 2000.0)])
+@pytest.mark.parametrize("n, idx, qn", [(8, 0, 600.0), (11, 0, 600.0), (12, 0, 1000.0), (15, 0, 600.0),
+                                        (16, 0, 1000.0), (18, 0, 600.0), (20, 0, 1000.0), (24, 0, 600.0),
+                                        (9, 0, 2000.0)])
 def test_catalogo_dimensionado_sem_ocorrencia_grave(n, idx, qn):
     """Do cálculo (treliça) ao 3D, pilar central e N = qn por estaca. Pegavam antes: a faixa larga (1,2·φ, duas
     camadas) da estaca de canto dentro da dobra do U de baixo da gaiola y; as pernas do ∩ (passo regular) junto das

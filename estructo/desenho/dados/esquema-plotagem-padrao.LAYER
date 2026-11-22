@@ -1129,7 +1129,7 @@
    "titulo": {
     "modelador": {
      "visivel": true,
-     "nivel": 1,
+     "nivel": 91,
      "hachura_nivel": 0,
      "hachura_transparencia": 0,
      "estilo_linha": "Contínua",
@@ -1137,7 +1137,7 @@
     },
     "verificacao": {
      "visivel": true,
-     "nivel": 1,
+     "nivel": 91,
      "hachura_nivel": 0,
      "hachura_transparencia": 0,
      "estilo_linha": "Contínua",
@@ -1145,7 +1145,7 @@
     },
     "formas": {
      "visivel": true,
-     "nivel": 4,
+     "nivel": 3,
      "hachura_nivel": 0,
      "hachura_transparencia": 0,
      "estilo_linha": "Contínua",

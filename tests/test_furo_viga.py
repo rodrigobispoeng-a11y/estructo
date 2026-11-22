@@ -153,7 +153,7 @@ def test_furo_pela_aba_vigas_com_a_janela(qtbot):
     # quadro é a face direita da viga
     linhas = [i for i in planta.itens_desenho[furo.id] if isinstance(i, QGraphicsSimpleTextItem)]
     assert [t.text() for t in linhas] == ["Furo", "30×15", "H10"]
-    assert all(t.brush().color().name().upper() == "#FF0000" for t in linhas)      # nível 1 do esquema (J.14b)
+    assert all(t.brush().color().name().upper() == "#80FF80" for t in linhas)      # nível 91, o do título da viga (22/11/2026)
     caixas = [t.sceneBoundingRect() for t in linhas]
     from estructo import planta as pl
     direita = max(q[0] for q in pl.contorno_do_furo(v5, furo))

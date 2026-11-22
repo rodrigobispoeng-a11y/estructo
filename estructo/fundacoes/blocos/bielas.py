@@ -568,6 +568,8 @@ def montar(bloco: Bloco, carga: Carregamento, reacoes: ResultadoReacoes, beta: f
             barras.append(Barra(i, j, "nodal" if mesmo else "superior"))
     arestas = _arestas_estacas(nos[n_sup:n_princ], n_sup, tirantes)
     barras += [Barra(i, j, "tirante") for i, j in arestas]
+    if tirantes == "contorno":                                 # D-480: escoras horizontais nos painéis da grade
+        barras += [Barra(i, j, "biela") for i, j in _diagonais_grade(nos[n_sup:n_princ], n_sup)]
     for k in range(n_princ, n_base):                           # binário (D-252): região nodal até a estaca e às vizinhas
         dono = next(j for j in range(n_sup, n_princ) if nos[j].dono == nos[k].dono)
         viz = {j for a_, b_ in arestas for j in (a_, b_) if dono in (a_, b_)} | {dono}
@@ -654,6 +656,10 @@ def _arestas_estacas(nos_est, base: int, modo: str) -> list[tuple[int, int]]:
         return []
     if modo == "todas" or n <= 3:
         return [(base + i, base + j) for i in range(n) for j in range(i + 1, n)]
+    if modo == "contorno":
+        grade = _arestas_grade(pts)
+        if grade is not None:
+            return [(base + a, base + b) for a, b in grade]
     try:
         casco = ConvexHull(pts)
     except Exception:                                          # colineares: liga em sequência ao longo da linha
@@ -670,6 +676,45 @@ def _arestas_estacas(nos_est, base: int, modo: str) -> list[tuple[int, int]]:
                 if modo == "delaunay" or int(a) in internas or int(b) in internas:
                     ares.add(tuple(sorted((int(a), int(b)))))
     return [(base + a, base + b) for a, b in sorted(ares)]
+
+
+def _arestas_grade(pts) -> list[tuple[int, int]] | None:
+    """D-480 (hipótese): estacas numa grade retangular completa (cada x com cada y, 2 × 2 ou mais): um tirante entre
+    cada par de estacas vizinhas na mesma linha em x e na mesma linha em y, sem diagonais. É o arranjo dos blocos em
+    grade do escritório (B10 3-3 da prancha 006, B6 6 × 4: faixas sobre as linhas de estacas) e o da NBR 6118:2023
+    22.7.4.1.1 (armadura dos tirantes nas faixas sobre as estacas); com estacas internas o casco convexo mais Delaunay
+    criava tirantes diagonais que o detalhe não arma. None se as estacas não estão em grade completa."""
+    xs = sorted({round(float(p[0]), 4) for p in pts})
+    ys = sorted({round(float(p[1]), 4) for p in pts})
+    if len(xs) < 2 or len(ys) < 2 or len(xs) * len(ys) != len(pts):
+        return None
+    idx = {(round(float(p[0]), 4), round(float(p[1]), 4)): k for k, p in enumerate(pts)}
+    if len(idx) != len(pts):
+        return None
+    ares = []
+    for y in ys:
+        ares += [tuple(sorted((idx[(a, y)], idx[(b, y)]))) for a, b in zip(xs, xs[1:])]
+    for x in xs:
+        ares += [tuple(sorted((idx[(x, a)], idx[(x, b)]))) for a, b in zip(ys, ys[1:])]
+    return sorted(ares)
+
+
+def _diagonais_grade(nos_est, base: int) -> list[tuple[int, int]]:
+    """D-480 (hipótese): as duas diagonais de cada painel da grade de estacas como escoras horizontais de concreto
+    entre as cabeças das estacas (biela, só compressão; o concreto do fundo do bloco, como o tirante comprimido da
+    D-214). Sem elas a grade de tirantes ortogonais é um mecanismo para as forças horizontais no plano (cortante e
+    momento que pedem cisalhamento entre as linhas de estacas); como só comprimem, não criam armadura diagonal."""
+    pts = np.array([n.xyz[:2] for n in nos_est])
+    if len(pts) <= 4 or _arestas_grade(pts) is None:          # 2 × 2: o casco já fecha (resultados aprovados)
+        return []
+    xs = sorted({round(float(p[0]), 4) for p in pts})
+    ys = sorted({round(float(p[1]), 4) for p in pts})
+    idx = {(round(float(p[0]), 4), round(float(p[1]), 4)): k for k, p in enumerate(pts)}
+    out = []
+    for xa, xb in zip(xs, xs[1:]):
+        for ya, yb in zip(ys, ys[1:]):
+            out += [(base + idx[(xa, ya)], base + idx[(xb, yb)]), (base + idx[(xb, ya)], base + idx[(xa, yb)])]
+    return out
 
 
 def _equilibrio(modelo: ModeloBT, barras) -> tuple[np.ndarray, np.ndarray, list[float], list[np.ndarray]]:

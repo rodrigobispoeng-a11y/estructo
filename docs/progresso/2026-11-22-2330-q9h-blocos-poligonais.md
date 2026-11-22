@@ -18,3 +18,5 @@ O que mudou:
   `q9h-hexagono-6-estacas.png`.
 
 Pendências: D-481 (perguntas a–e), caso do hexágono com Vx em h = 0,75 e o BLO-06 de ancoragem.
+
+(22/11 17h56 UTC) D-481 respondida: camadas, retos, ø6,3 e hexágono retangular confirmados; regra da cinta em aberto.

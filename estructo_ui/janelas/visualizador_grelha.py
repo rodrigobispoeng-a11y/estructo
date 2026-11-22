@@ -2,6 +2,8 @@
 do TQS: área gráfica com as barras, os nós e os apoios; barra de seleção do pavimento, do caso ou combinação e do
 resultado (cargas, momento fletor, cortante, torçor, deslocamento, reações); árvore dos elementos; painel com os dados
 do elemento escolhido (tabela das estações). A grelha é vista e analisada por pavimento (Eng. Rodrigo, 17/11/2026).
+Pedidos de 22/11/2026 (aberto também do editor de armaduras): esforços das lajes por barra da grelha ou por metro de
+seção, e as envoltórias de máximos e de mínimos de cada finalidade na lista de casos e combinações.
 
 O dado vem de `estructo.analitico.visualizador_grelha` (sem Qt); esta tela só pinta. Valores na unidade de
 apresentação do projeto (tf, tf·m e cm no perfil TQS). Fundo escuro, como a área gráfica do TQS.
@@ -55,6 +57,7 @@ class AreaGrelha(QWidget):
         self.mostrar_valores = True
         self.mostrar = {"viga": True, "laje": True}
         self.selecionado = ""
+        self.por_metro = False
         self._t = None
 
     # --- transformação planta → tela
@@ -239,7 +242,8 @@ class AreaGrelha(QWidget):
         if self.resultado in vg.GRANDEZAS:
             mx, u = _apresentar(c.maximo, c.grandeza)
             mn, _ = _apresentar(c.minimo, c.grandeza)
-            linhas.append(f"máx. {_fmt(mx)}  mín. {_fmt(mn)}  ({u})")
+            pm = "/m nas lajes" if getattr(self, "por_metro", False) and c.grandeza != "w" else ""
+            linhas.append(f"máx. {_fmt(mx)}  mín. {_fmt(mn)}  ({u}{pm})")
         for i, t in enumerate(linhas):
             pintor.drawText(QPointF(14, 22 + 16 * i), t)
         pintor.setPen(QColor(CORES.ambar))
@@ -296,6 +300,12 @@ class VisualizadorGrelha(QWidget):
         self.vigas, self.lajes = QCheckBox("Vigas"), QCheckBox("Lajes")
         for c in (self.vigas, self.lajes):
             c.setChecked(True)
+        self.unidade_laje = QComboBox()
+        self.unidade_laje.setObjectName("esforcosLaje")
+        self.unidade_laje.addItem("Por barra da grelha", False)
+        self.unidade_laje.addItem("Por metro de seção", True)
+        self.unidade_laje.setToolTip("Esforços das barras de laje: o da barra da grelha ou dividido pela largura "
+                                     "tributária dela (por metro de seção)")
         self.valores = QCheckBox("Valores")
         self.valores.setChecked(True)
         self.escala = QSlider(Qt.Orientation.Horizontal)
@@ -303,7 +313,7 @@ class VisualizadorGrelha(QWidget):
         self.escala.setValue(100)
         self.escala.setFixedWidth(110)
         for rotulo, w in (("Pavimento", self.pavimento), ("Caso ou combinação", self.combinacao),
-                          ("Resultado", self.resultado)):
+                          ("Resultado", self.resultado), ("Lajes", self.unidade_laje)):
             topo.addWidget(QLabel(rotulo))
             topo.addWidget(w)
         topo.addSpacing(12)
@@ -345,6 +355,7 @@ class VisualizadorGrelha(QWidget):
         self.pavimento.currentIndexChanged.connect(lambda _i: self.carregar())
         self.combinacao.currentIndexChanged.connect(lambda _i: self.redesenhar())
         self.resultado.currentIndexChanged.connect(lambda _i: self.redesenhar())
+        self.unidade_laje.currentIndexChanged.connect(lambda _i: self.redesenhar())
         for c in (self.vigas, self.lajes, self.valores):
             c.toggled.connect(lambda _v: self.redesenhar())
         self.escala.valueChanged.connect(lambda _v: self.redesenhar())
@@ -377,6 +388,9 @@ class VisualizadorGrelha(QWidget):
         self.proc = self._cache[pid]
         self.combinacao.blockSignals(True)
         self.combinacao.clear()
+        self._envoltorias = vg.envoltorias(self.proc.combinacoes)
+        for i, e in enumerate(self._envoltorias):
+            self.combinacao.addItem(e.nome, ("env", i))
         for c in self.proc.combinacoes:
             self.combinacao.addItem(f"{c.nome} ({c.finalidade})", ("comb", c.nome))
         for c in self.proc.snapshot.casos:
@@ -402,7 +416,13 @@ class VisualizadorGrelha(QWidget):
 
     def _combinacao(self):
         tipo, nome = self.combinacao.currentData()
+        if tipo == "env":
+            return self._envoltorias[nome]
         return self.proc.combinacao(nome) if tipo == "comb" else vg.combinacao_do_caso(nome)
+
+    @property
+    def por_metro(self) -> bool:
+        return bool(self.unidade_laje.currentData())
 
     def redesenhar(self) -> None:
         if self.proc is None:
@@ -412,12 +432,13 @@ class VisualizadorGrelha(QWidget):
         grandeza = res if res in vg.GRANDEZAS else "M"
         tipos = tuple(t for t, cb in (("viga", self.vigas), ("laje", self.lajes)) if cb.isChecked())
         self.area.cena = vg.cena(self.proc.snapshot, self.proc.resultados, c, grandeza, self.proc.pavimento_id,
-                                 self._nomes(), tipos=tipos)
+                                 self._nomes(), tipos=tipos, por_metro=self.por_metro)
+        self.area.por_metro = self.por_metro
         self.area.resultado = res
         self.area.mostrar = {"viga": self.vigas.isChecked(), "laje": self.lajes.isChecked()}
         self.area.mostrar_valores = self.valores.isChecked()
         self.area.escala = self.escala.value() / 100.0
-        self.area.cargas = self._cargas(c)
+        self.area.cargas = {} if isinstance(c, vg.Envoltoria) else self._cargas(c)
         self.area.update()
         if self.area.selecionado:
             self.escolher(self.area.selecionado)
@@ -440,9 +461,11 @@ class VisualizadorGrelha(QWidget):
         nome = self._nomes().get(elemento_id, elemento_id)
         c = self._combinacao()
         barras = vg.barras_do_elemento(self.proc.snapshot, elemento_id)
-        linhas = vg.consulta(self.proc.snapshot, self.proc.resultados, c, barras)
-        um = un.unidade_de_apresentacao("momento")
-        uf = un.unidade_de_apresentacao("forca")
+        linhas = vg.consulta(self.proc.snapshot, self.proc.resultados, c, barras, por_metro=self.por_metro)
+        pm = "/m" if self.por_metro and any(e.id == elemento_id for e in (self._pav().lajes if self._pav() else ())) \
+            else ""
+        um = un.unidade_de_apresentacao("momento") + pm
+        uf = un.unidade_de_apresentacao("forca") + pm
         self.titulo_dados.setText(f"{nome} • {c.nome} • {len(barras)} barra(s) da grelha")
         self.tabela.setHorizontalHeaderLabels(["s (m)", f"M ({um})", f"V ({uf})", f"T ({um})", "w (cm)"])
         self.tabela.setRowCount(len(linhas))

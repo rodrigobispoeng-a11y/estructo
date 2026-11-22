@@ -5656,7 +5656,7 @@ class JanelaPrincipal(QMainWindow):
         if doc is None:
             return None
         from estructo.desenho import verificacao as vf
-        janela = JanelaDocumentoProjeto(doc, self)
+        janela = JanelaDocumentoProjeto(doc, self, projeto=self.projeto, edificio=edificio)
         if not janela.exec():
             return janela
         campos = janela.campos_alterados()                         # P.3h: objetos e níveis

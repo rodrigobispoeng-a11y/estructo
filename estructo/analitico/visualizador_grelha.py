@@ -13,6 +13,11 @@ Daqui saem, para uma combinação (ou um caso, como combinação de fator 1):
   «M» momento fletor, «V» cortante, «T» momento torçor, «w» deslocamento vertical (para baixo positivo);
 - a consulta de uma barra ou de um elemento (a viga inteira): a tabela de estações com M, V, T e w.
 
+Pedidos do Eng. Rodrigo (22/11/2026, no editor de armaduras): os esforços das barras de laje por barra da grelha ou
+por metro de seção (M/b, V/b e T/b, b = largura tributária da barra, como em `lajes.esforcos`; w não muda) e as
+envoltórias de máximos e de mínimos sobre as combinações de uma finalidade (estação a estação), para filtrar os
+esforços extremos.
+
 Convenção dos sinais (a das vigas, `vigas/leitura.py`, combinada com a frente Análise): com eixos[2] = z na grelha,
 M = −My (positivo traciona embaixo), V = −Vz, T = Mx; w = −uz (flecha para baixo positiva). Nada aqui é resultado
 comparado com o TQS: a tela mostra o aviso até o caso comparativo (K.7, CT-D4).
@@ -133,41 +138,113 @@ def apoios(snap: ct.AnalysisSnapshot, resultados, c: cm.CombinacaoAnalise | None
     return saida
 
 
+MAXIMOS, MINIMOS = "máximos", "mínimos"
+
+
+@dataclass(frozen=True)
+class Envoltoria:
+    """As combinações de uma finalidade, tomadas estação a estação pelo maior (`modo` = MAXIMOS) ou pelo menor valor."""
+    nome: str
+    combinacoes: tuple
+    modo: str = MAXIMOS
+
+
+def envoltorias(combinacoes) -> list[Envoltoria]:
+    """Máximos e mínimos de cada finalidade presente (ELU, características, frequentes...), na ordem da lista."""
+    saida = []
+    for fin in dict.fromkeys(c.finalidade for c in combinacoes):
+        cs = tuple(c for c in combinacoes if c.finalidade == fin)
+        saida += [Envoltoria(f"Envoltória {fin}: máximos", cs, MAXIMOS),
+                  Envoltoria(f"Envoltória {fin}: mínimos", cs, MINIMOS)]
+    return saida
+
+
+class _Avaliador:
+    """Valores das combinações e envoltórias nas estações, somando os casos (cada caso calculado uma vez por estação).
+    `cm.esforcos_combinados` refaz a superposição inteira (`combinar`) a cada estação: na grelha de um pavimento
+    (milhares de barras) isso levava minutos; aqui `combinar` roda uma vez por combinação, só para as recusas."""
+
+    def __init__(self, snap, resultados):
+        self.snap, self.resultados = snap, resultados
+        self._validas: set[str] = set()
+        self._esf: dict = {}
+        self._desl: dict = {}
+        self._larguras = {b.id: (float(b.largura_tributaria) if b.tipo == "grelha_laje" and
+                                 getattr(b, "largura_tributaria", None) else 1.0) for b in snap.barras}
+
+    def divisor(self, barra_id: str, grandeza: str, por_metro: bool) -> float:
+        """b da barra de laje quando os esforços são por metro de seção (1 nos demais casos e no deslocamento)."""
+        return self._larguras.get(barra_id, 1.0) if por_metro and grandeza != "w" else 1.0
+
+    def _valida(self, c) -> None:
+        if c.nome not in self._validas:
+            cm.combinar(self.resultados, c)              # mesmas recusas da superposição
+            self._validas.add(c.nome)
+
+    def _caso(self, caso: str, est, w: bool):
+        cache = self._desl if w else self._esf
+        chave = (caso, est)
+        if chave not in cache:
+            r = self.resultados[caso]
+            cache[chave] = cm.deslocamento_na_estacao(self.snap, r, est) if w else \
+                cm.esforcos_na_estacao(self.snap, r, est)
+        return cache[chave]
+
+    def valor(self, c, est, grandeza: str) -> float:
+        if isinstance(c, Envoltoria):
+            vals = [self.valor(x, est, grandeza) for x in c.combinacoes]
+            return (max if c.modo == MAXIMOS else min)(vals) if vals else 0.0
+        self._valida(c)
+        if grandeza == "w":
+            return -sum(f * float(self._caso(caso, est, True)[2]) for caso, f in c.parcelas)
+        k = {"M": 4, "V": 2, "T": 3}[grandeza]                # (N, Vy, Vz, T, My, Mz)
+        v = sum(f * float(self._caso(caso, est, False)[k]) for caso, f in c.parcelas)
+        return -v if grandeza in ("M", "V") else v
+
+
+def _divisor(snap, barra_id: str, grandeza: str, por_metro: bool) -> float:
+    return _Avaliador(snap, {}).divisor(barra_id, grandeza, por_metro)
+
+
 def _valores(snap, resultados, c, est, grandeza: str) -> float:
-    if grandeza == "w":
-        return -cm.deslocamento_combinado(snap, resultados, c, est)[2]
-    _n, _vy, vz, tx, my, _mz = cm.esforcos_combinados(snap, resultados, c, est)
-    return {"M": -my, "V": -vz, "T": tx}[grandeza]
+    return _Avaliador(snap, resultados).valor(c, est, grandeza)
 
 
-def cena(snap: ct.AnalysisSnapshot, resultados, c: cm.CombinacaoAnalise, grandeza: str, pavimento_id: str = "",
-         nomes: dict[str, str] | None = None, divisoes: int = 4, tipos=("viga", "laje")) -> CenaGrelha:
-    """A planta com o diagrama de `grandeza` em cada barra dos `tipos` pedidos (o filtro vigas / lajes do TQS)."""
+def cena(snap: ct.AnalysisSnapshot, resultados, c, grandeza: str, pavimento_id: str = "",
+         nomes: dict[str, str] | None = None, divisoes: int = 4, tipos=("viga", "laje"),
+         por_metro: bool = False) -> CenaGrelha:
+    """A planta com o diagrama de `grandeza` em cada barra dos `tipos` pedidos (o filtro vigas / lajes do TQS).
+    `c`: combinação ou `Envoltoria`; `por_metro`: esforços das barras de laje por metro de seção."""
     if grandeza not in GRANDEZAS:
         raise ValueError(f"grandeza desconhecida: {grandeza} (use {', '.join(GRANDEZAS)})")
     barras = barras_em_planta(snap, nomes)
-    sc = CenaGrelha(pavimento_id, c.nome, grandeza, barras, apoios(snap, resultados, c))
+    # reações: na envoltória, as da primeira combinação dela não fazem sentido; ficam só os apoios
+    sc = CenaGrelha(pavimento_id, c.nome, grandeza, barras,
+                    apoios(snap, resultados, None if isinstance(c, Envoltoria) else c))
+    av = _Avaliador(snap, resultados)
     for bp in barras:
         if bp.tipo not in tipos:
             continue
         pts = []
+        div = av.divisor(bp.id, grandeza, por_metro)
         for est in cm.estacoes(snap, bp.id, divisoes):
-            pts.append(Ponto(est.x, _valores(snap, resultados, c, est, grandeza)))
+            pts.append(Ponto(est.x, av.valor(c, est, grandeza) / div))
         sc.diagramas[bp.id] = DiagramaBarra(bp.id, tuple(pts))
     vals = [p.valor for d in sc.diagramas.values() for p in d.pontos]
     sc.maximo, sc.minimo = (max(vals), min(vals)) if vals else (0.0, 0.0)
     return sc
 
 
-def consulta(snap: ct.AnalysisSnapshot, resultados, c: cm.CombinacaoAnalise, barra_ids: list[str],
-             divisoes: int = 4) -> list[LinhaConsulta]:
+def consulta(snap: ct.AnalysisSnapshot, resultados, c, barra_ids: list[str],
+             divisoes: int = 4, por_metro: bool = False) -> list[LinhaConsulta]:
     """Tabela de estações das barras (em ordem, s acumulado de uma barra para a seguinte): M, V, T e w."""
-    saida, s0 = [], 0.0
+    saida, s0, av = [], 0.0, _Avaliador(snap, resultados)
     for bid in barra_ids:
         L = 0.0
+        div = av.divisor(bid, "M", por_metro)
         for est in cm.estacoes(snap, bid, divisoes):
-            m, v, t = (_valores(snap, resultados, c, est, g) for g in ("M", "V", "T"))
-            w = _valores(snap, resultados, c, est, "w")
+            m, v, t = (av.valor(c, est, g) / div for g in ("M", "V", "T"))
+            w = av.valor(c, est, "w")
             saida.append(LinhaConsulta(bid, s0 + est.x, m, v, t, w))
             L = max(L, est.x)
         s0 += L

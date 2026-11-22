@@ -1,4 +1,4 @@
-# 22/11/2026 14h00 Cuiabá: S.5, armadura das nervuras do shaft e reforço das aberturas (treliçada)
+## 22/11/2026 — S.5: armadura das nervuras do shaft e reforço das aberturas (treliçada)
 
 Pedidos do Eng. Rodrigo (22/11/2026): «Adicione a armadura transversal nas nervuras e o reforço das aberturas»; «a ordem
 dos blocos EPS fique abaixo dos demais elementos do desenho» (desfeita a interrupção das linhas sob os textos).

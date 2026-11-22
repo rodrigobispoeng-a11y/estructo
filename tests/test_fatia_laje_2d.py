@@ -78,4 +78,4 @@ def test_duas_direcoes_ate_as_barras():
         assert c.espacamento <= min(2 * 0.10, 0.20) + 1e-9
     n1, n2 = x.armacao.posicoes[0], x.armacao.posicoes[1]
     # ponta: eixo ∓ (10 − 3,0) cm → retas 400 + 14 = 414 (y) e 500 + 14 = 514 (x); dobras h − 2c = 5
-    assert (n1.direcao, n1.trechos) == ("y", [5, 414, 5]) and (n2.direcao, n2.trechos) == ("x", [5, 514, 5])
+    assert (n1.direcao, n1.trechos) == ("y", [5, 414, 5]) and (n2.direcao, n2.trechos) == ("x", [4, 514, 4])   # a de cima: h − 2c − ø (22/11/2026)

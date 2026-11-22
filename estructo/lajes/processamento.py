@@ -80,6 +80,7 @@ def processar_pavimento(projeto, edificio, pavimento_id: str, ocorrencia: int = 
     dobra = bool(_crit(projeto, edificio, "lajes_positivo_dobra_extremo", pav.id))
     submultiplo = bool(_crit(projeto, edificio, "lajes_negativo_submultiplo_usina", pav.id))
     minimo = round(float(_crit(projeto, edificio, "lajes_negativo_comprimento_minimo", pav.id)) * 100)
+    dobra_viga = round(float(_crit(projeto, edificio, "lajes_negativo_dobra_viga", pav.id)) * 100)
 
     def cob_viga(v):
         return float(v.cobrimento) if getattr(v, "cobrimento", None) is not None else \
@@ -98,7 +99,7 @@ def processar_pavimento(projeto, edificio, pavimento_id: str, ocorrencia: int = 
             lp.momentos = es.momentos(proc, lp.painel, malha)
             lp.dimensionamento = dm.dimensionar(lp.painel, lp.momentos, par)
             lp.armacao = am.armar(lp.dimensionamento, dobra_extremo=dobra, negativo_submultiplo=submultiplo,
-                                  negativo_minimo_cm=minimo)
+                                  negativo_minimo_cm=minimo, negativo_dobra_viga_cm=dobra_viga)
         except (pn.ErroPainel, ValueError) as erro:
             lp.erro = str(erro)
             continue

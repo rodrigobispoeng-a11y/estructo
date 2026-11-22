@@ -48,7 +48,7 @@ def _texto(nivel, texto, ponto, altura_mm, angulo=0.0, fonte=FONTE_FERRO):
                                                                 altura_texto=altura_mm, angulo=angulo, fonte=fonte))
 
 
-def _forma(objetos, edificio, pavimento_id, mm, titulos: bool = True) -> None:
+def _forma(objetos, edificio, pavimento_id, mm, titulos: bool = True, rotulos_viga: list | None = None) -> None:
     """Vigas e pilares do pavimento (contornos da planta de fôrmas, sem os vizinhos), com os títulos deles na posição
     da planta de fôrmas («V1 20/60», «P1 20/20»; critério `lajes_titulos_forma`, pedido de 21/11/2026)."""
     from estructo import planta as pl
@@ -93,10 +93,116 @@ def _forma(objetos, edificio, pavimento_id, mm, titulos: bool = True) -> None:
         esp = largura_do_texto(" ", ROTULO_MM)
         total = sum(largura_do_texto(t, h) for t, h in partes) + esp * (len(partes) - 1)
         avanco = -{"inicio": 0.0, "fim": 1.0}.get(fig.ancora_rotulo, 0.5) * total
+        grupo = {"ang": ang, "origem": (x + avanco * mm * math.cos(ang), y + avanco * mm * math.sin(ang)),
+                 "total": total, "partes": [], "eixo": [tuple(p) for p in (fig.eixo or ())]}
+        rel = 0.0                                         # mm de papel a partir da origem do grupo
         for t, h in partes:
-            objetos.append(_texto(N_ROTULO, t, (x + avanco * mm * math.cos(ang), y + avanco * mm * math.sin(ang)), h,
-                                  ang))
-            avanco += largura_do_texto(t, h) + esp
+            grupo["partes"].append((t, h, rel))
+            rel += largura_do_texto(t, h) + esp
+        if rotulos_viga is None:
+            _colocar_rotulo(objetos, grupo, 0.0, mm)
+        else:
+            rotulos_viga.append(grupo)
+
+
+def _colocar_rotulo(objetos, grupo, desloc_mm: float, mm) -> None:
+    """Título da viga (nome e dimensão) deslocado `desloc_mm` ao longo da face."""
+    ang = grupo["ang"]
+    c, s_ = math.cos(ang), math.sin(ang)
+    x0, y0 = grupo["origem"]
+    for t, h, rel in grupo["partes"]:
+        d = (rel + desloc_mm) * mm
+        objetos.append(_texto(N_ROTULO, t, (x0 + d * c, y0 + d * s_), h, ang))
+
+
+def _clipa(p, q, u0, u1, v0, v1) -> bool:
+    """O segmento p-q (coordenadas locais) toca o retângulo [u0,u1]×[v0,v1]? (Liang-Barsky)"""
+    t0, t1 = 0.0, 1.0
+    du, dv = q[0] - p[0], q[1] - p[1]
+    for pp, qq in ((-du, p[0] - u0), (du, u1 - p[0]), (-dv, p[1] - v0), (dv, v1 - p[1])):
+        if abs(pp) < 1e-12:
+            if qq < 0:
+                return False
+            continue
+        r = qq / pp
+        if pp < 0:
+            t0 = max(t0, r)
+        else:
+            t1 = min(t1, r)
+        if t0 > t1:
+            return False
+    return True
+
+
+def _caixa_texto(t, mm, centro_base: bool):
+    """Os 4 cantos (m) da caixa do texto: `centro_base` = ponto no meio da base (textos de ferro), senão à esquerda."""
+    from estructo.desenho.fonte_romans import largura_do_texto
+    w = largura_do_texto(t.texto, t.altura_texto) * mm
+    h = t.altura_texto * mm
+    c, s_ = math.cos(t.angulo), math.sin(t.angulo)
+    x, y = t.pontos[0]
+    a0 = -w / 2 if centro_base else 0.0
+    return [(x + u * c - v * s_, y + u * s_ + v * c) for u, v in ((a0, 0), (a0 + w, 0), (a0 + w, h), (a0, h))]
+
+
+FOLGA_TITULO_VIGA_MM = 1.5         # folga em volta do título da viga contra ferros, faixas e textos
+PASSO_TITULO_VIGA_MM = 0.5
+
+
+def _deslocar_titulos_das_vigas(objetos, grupos, ferros, escala, mm) -> None:
+    """O título da viga (nome e dimensão) anda ao longo da face da viga até sair de cima de ferros, dobras, faixas e
+    textos de armação (pedido do Eng. Rodrigo, 22/11/2026: deslocar ao longo da face resolve todos os casos). Fica
+    dentro do comprimento da viga; sem posição livre, fica onde estava."""
+    from estructo.desenho import ferro_desenho as fd
+    segs, caixas = [], []
+    for f in ferros:
+        r = fd.representacao(f, escala, formato=fd.FORMATO_LAJE)
+        for pr in list(r.eixo) + list(r.faixa):
+            if pr.tipo in ("Linha", "Polilinha"):
+                pts = [tuple(p) for p in pr.pontos]
+                segs += list(zip(pts, pts[1:]))
+            elif pr.tipo in ("Círculo", "Arco"):
+                (cx, cy), rr = pr.pontos[0], pr.raio
+                caixas.append([(cx - rr, cy - rr), (cx + rr, cy - rr), (cx + rr, cy + rr), (cx - rr, cy + rr)])
+        caixas += [_caixa_texto(t, mm, True) for t in r.textos]
+    for o in objetos:                                        # títulos de pilares e da laje já postos
+        a = getattr(o, "anotacao", None)
+        if a is not None and a.tipo == "Texto" and o.nivel in (N_ROTULO, N_NOME):
+            caixas.append(_caixa_texto(a, mm, False))
+    for cx in caixas:
+        segs += list(zip(cx, cx[1:] + cx[:1])) + [(cx[0], cx[2]), (cx[1], cx[3])]
+    for g in grupos:
+        ang = g["ang"]
+        c, s_ = math.cos(ang), math.sin(ang)
+        ox, oy = g["origem"]
+
+        def local(p):
+            dx, dy = p[0] - ox, p[1] - oy
+            return (dx * c + dy * s_) / mm, (-dx * s_ + dy * c) / mm          # mm de papel
+
+        locs = [(local(p), local(q)) for p, q in segs]
+        w = g["total"]
+        h = max(hh for _t, hh, _r in g["partes"])
+        fo = FOLGA_TITULO_VIGA_MM
+        us = [local(p)[0] for p in g["eixo"]] or [0.0, w]
+        umin, umax = min(us), max(us)
+
+        def livre(d):
+            u0, u1 = d - fo, d + w + fo
+            return not any(_clipa(p, q, u0, u1, -fo, h + fo) for p, q in locs)
+
+        escolha = 0.0
+        if not livre(0.0):
+            n = int((umax - umin) / PASSO_TITULO_VIGA_MM) + 1
+            for k in range(1, n + 1):
+                achou = False
+                for d in (k * PASSO_TITULO_VIGA_MM, -k * PASSO_TITULO_VIGA_MM):
+                    if umin <= d and d + w <= umax and livre(d):
+                        escolha, achou = d, True
+                        break
+                if achou:
+                    break
+        _colocar_rotulo(objetos, g, escolha, mm)
 
 
 def _ferro(faixa, pos, painel, h_dobra, marca) -> Ferro:
@@ -218,7 +324,8 @@ def documento(edificio, pavimento, processadas: list, face: str, escala: int = E
     lajes processadas (`lajes.processamento.LajeProcessada` com armação)."""
     mm = escala / 1000.0
     objetos: list = []
-    _forma(objetos, edificio, pavimento.id, mm, titulos_forma)
+    rotulos_viga: list = []
+    _forma(objetos, edificio, pavimento.id, mm, titulos_forma, rotulos_viga)
     xs, ys = [], []
     proxima = 0
     for lp in processadas:
@@ -234,9 +341,13 @@ def documento(edificio, pavimento, processadas: list, face: str, escala: int = E
             proxima += 1
             h_dobra = (pos.trechos[0] / 100, pos.trechos[2] / 100)
             for faixa in pos.faixas:
-                objetos.append(dd.ObjetoDesenho(nivel=N_FERRO, ferro=_ferro(faixa, pos, p, h_dobra, proxima)))
+                hd = h_dobra
+                if pos.face == dm.SUPERIOR and faixa.lado in ("x1", "y1"):   # negativo: [viga, reta, laje] a partir
+                    hd = h_dobra[::-1]                                       # da viga; no lado 1 a viga fica em b
+                objetos.append(dd.ObjetoDesenho(nivel=N_FERRO, ferro=_ferro(faixa, pos, p, hd, proxima)))
     _afastar_textos_das_faixas([o.ferro for o in objetos if o.ferro is not None], mm)
     _afastar_chamadas_das_barras([o.ferro for o in objetos if o.ferro is not None], mm)
+    _deslocar_titulos_das_vigas(objetos, rotulos_viga, [o.ferro for o in objetos if o.ferro is not None], escala, mm)
     nome = f"{pavimento.nome} - {ROTULOS[face]}"
     if xs:
         x0, y1 = min(xs), max(ys)

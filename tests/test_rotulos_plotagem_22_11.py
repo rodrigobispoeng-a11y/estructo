@@ -79,44 +79,49 @@ from tests.test_lancamento import janela_planta  # noqa: E402,F401  (fixture)
 
 
 def test_simbolo_da_estaca():
-    """Pedido de 21/11/2026 23h10 (figura do Eng. Rodrigo). r = 1: círculo de 32 lados, cruz até ±1,35 e, por
-    quadrante, retas y = x + c com c = k·√2/6, k = 1..5 (c < √2). Para k = 3 (c = √2/2): t de −c/1 ... à mão,
-    t0 = max(−c, (−c − √(2 − c²))/2) = max(−0,7071; (−0,7071 − 1,2247)/2 = −0,9659) = −0,7071 e
-    t1 = min(0, (−0,7071 + 1,2247)/2 = 0,2588) = 0 → de (−0,7071; 0) a (0; 0,7071)."""
+    """Figuras do Eng. Rodrigo de 21/11/2026 23h26. r = 1, variante 0 (metade de cima): leque de 180/7,5 + 1 = 25
+    raios do centro ao arco (as duas bordas incluídas), cruz por fora até 1,35 e, no eixo de baixo (fora do setor),
+    traço-ponto de 0,1 a 0,95. Nada passa de 1,35 do centro."""
     import math
-    arestas = pl.simbolo_da_estaca(0.0, 0.0, 1.0)
-    assert len(arestas) == 32 + 2 + 2 * 5
-    assert ((-1.35, 0.0), (1.35, 0.0)) in arestas and ((0.0, -1.35), (0.0, 1.35)) in arestas
-    hach = arestas[34:]
-    (a, b), = [t for t in hach if t[0][0] < 0 and t[1][1] > 0 and abs(t[1][1] - math.sqrt(2) / 2) < 1e-9]
-    assert a == pytest.approx((-math.sqrt(2) / 2, 0.0)) and b == pytest.approx((0.0, math.sqrt(2) / 2))
-    assert all(math.hypot(*p) <= 1.0 + 1e-9 for t in hach for p in t)       # dentro do círculo
-    assert any(p[0] > 0 and p[1] < 0 for t in hach for p in t)              # e no quadrante de baixo à direita
+    arestas = pl.simbolo_da_estaca(0.0, 0.0, 1.0, 0)
+    raios = [t for t in arestas if t[0] == (0.0, 0.0)]
+    assert len(raios) == 25 and all(math.hypot(*t[1]) == pytest.approx(1.0) and t[1][1] >= -1e-9 for t in raios)
+    for d in ((1.35, 0.0), (-1.35, 0.0), (0.0, 1.35), (0.0, -1.35)):
+        assert any(b == pytest.approx(d) for _a, b in arestas)
+    assert any(a == pytest.approx((0.0, -0.10)) and b == pytest.approx((0.0, -0.45)) for a, b in arestas)
+    assert not any(a == pytest.approx((0.0, 0.10)) for a, _b in arestas)        # no setor o eixo é o raio cheio
+    assert max(math.hypot(*p) for t in arestas for p in t) == pytest.approx(1.35)
+    # arco tracejado embaixo: há folgas (nenhum segmento do arco cruza 180° + 10° = 190°, primeira folga)
+    arco = [t for t in arestas if all(abs(math.hypot(*p) - 1.0) < 1e-9 for p in t)]
+    angulo = lambda p: math.degrees(math.atan2(p[1], p[0])) % 360      # noqa: E731
+    assert not any(min(angulo(a), angulo(b)) < 185.0 < max(angulo(a), angulo(b)) for a, b in arco)
 
 
 def test_variantes_por_diametro():
-    """Diâmetros diferentes no edifício: o menor usa a variante 0 (a figura), o seguinte a 1 (os outros quadrantes),
-    depois a 2 (os quatro) e a 3 (sem hachura)."""
+    """Diâmetros diferentes no edifício: do menor ao maior, metade de cima, de baixo, da esquerda, da direita e os
+    quatro quadrantes; depois recomeça."""
+    import math
     assert pl.variante_da_estaca(0.40, (0.30, 0.40, 0.50)) == 1
     assert pl.variante_da_estaca(0.30, (0.30, 0.40)) == 0
-    assert len(pl.simbolo_da_estaca(0, 0, 1.0, 1)) == 44 and len(pl.simbolo_da_estaca(0, 0, 1.0, 2)) == 54
-    assert len(pl.simbolo_da_estaca(0, 0, 1.0, 3)) == 34
-    v1 = pl.simbolo_da_estaca(0, 0, 1.0, 1)[34:]
-    assert all(p[0] * p[1] >= -1e-9 for t in v1 for p in t)                 # cima-dir e baixo-esq (x·y ≥ 0)
+    assert pl.variante_da_estaca(0.90, tuple(0.1 * k for k in range(1, 10))) == 0          # a nona recomeça
+    for v, quadrante in ((4, (1, 1)), (5, (-1, 1)), (6, (-1, -1)), (7, (1, -1))):
+        raios = [t[1] for t in pl.simbolo_da_estaca(0, 0, 1.0, v) if t[0] == (0.0, 0.0)]
+        assert len(raios) == 13
+        assert all(p[0] * quadrante[0] >= -1e-9 and p[1] * quadrante[1] >= -1e-9 for p in raios)
     ed, fund, b = _bloco()
     assert pl.diametros_das_estacas(ed) == (0.5,)
 
 
 def test_variante_na_figura_com_dois_blocos():
-    """Dois blocos com Ø 50 e Ø 40 no edifício: o de Ø 40 (menor) com a variante 0, o de Ø 50 com a 1 (o primeiro
-    traço da hachura do de Ø 50 começa à direita do centro, no quadrante de cima à direita)."""
+    """Dois blocos com Ø 50 e Ø 40 no edifício: o de Ø 40 (menor) com a metade de cima hachurada, o de Ø 50 com a de
+    baixo."""
     import dataclasses
     ed, fund, b = _bloco()
     b2 = bl.bloco_sob_pilares(ed, fund.id, ["P1"], ar.CATALOGO[4][0], 0.5, nome="B2")
     b2.estacas = [dataclasses.replace(e, diametro=0.40) for e in b2.estacas]
     fund.blocos.append(b2)
     figs = {f.titulo: f for f in pl.figuras_da_planta(ed, fund.id) if f.tipo == "Bloco"}
-    for nome, bloco, direita in (("B1", b, True), ("B2", b2, False)):
-        (_e, (cx, _cy)) = bl.estacas_na_planta(bloco)[0]
-        (a, _b) = figs[nome].arestas[34]
-        assert (a[0] > cx) == direita
+    for nome, bloco, sinal in (("B1", b, -1), ("B2", b2, 1)):
+        centros = {(round(cx, 9), round(cy, 9)) for _e, (cx, cy) in bl.estacas_na_planta(bloco)}
+        raios = [(t[0], t[1]) for t in figs[nome].arestas if (round(t[0][0], 9), round(t[0][1], 9)) in centros]
+        assert raios and all((q[1] - c[1]) * sinal >= -1e-9 for c, q in raios)

@@ -876,19 +876,22 @@ def capiteis_do_pavimento(edificio, pavimento_id: str) -> list[tuple[str, tuple[
     return saida
 
 
-LADOS_ESTACA = 32          # Q.2b2: lados do polígono que desenha a estaca em planta
+LADOS_ESTACA = 32          # Q.2b2: lados do polígono que desenha a estaca em planta (círculo inteiro)
 CRUZ_ESTACA = 1.35         # 21/11/2026 23h10: a cruz passa do círculo até 1,35 r do centro
-LINHAS_HACHURA_ESTACA = 6  # passo da hachura: r·√2/6 ao longo do eixo da cruz
+PASSO_LEQUE_ESTACA = 7.5   # graus entre os raios da hachura em leque (figura de 21/11/2026 23h26)
+ARCO_TRACO_ESTACA, ARCO_FOLGA_ESTACA = 50.0, 20.0     # graus: traço e folga do arco fora do setor hachurado
 
-
-# 21/11/2026 23h10: variações do símbolo para diâmetros diferentes (o menor diâmetro do edifício usa a 0, o seguinte a
-# 1...; depois da última, recomeça). Cada variação = os quadrantes hachurados, como espelhos do de cima à esquerda:
-# (sx, sy) leva (x, y) → (sx·x, sy·y); (1, 1) cima-esq «/», (−1, −1) baixo-dir «/», (−1, 1) cima-dir «\»,
-# (1, −1) baixo-esq «\».
-VARIANTES_ESTACA = (((1, 1), (-1, -1)),                     # 0: a figura do Eng. Rodrigo
-                    ((-1, 1), (1, -1)),                     # 1: os outros dois quadrantes
-                    ((1, 1), (-1, -1), (-1, 1), (1, -1)),   # 2: os quatro
-                    ())                                     # 3: só o círculo e a cruz
+# 21/11/2026 23h26 (figura do Eng. Rodrigo com as variações): cada diâmetro do edifício tem um setor hachurado em leque
+# (raios do centro ao arco); o resto do círculo é um arco tracejado e os eixos dentro dele traço-ponto. Setores em
+# graus (anti-horário a partir de +x), do menor diâmetro ao maior; depois do último, recomeça.
+VARIANTES_ESTACA = ((0.0, 180.0),      # metade de cima
+                    (180.0, 360.0),    # metade de baixo
+                    (90.0, 270.0),     # metade da esquerda
+                    (-90.0, 90.0),     # metade da direita
+                    (0.0, 90.0),       # quadrante de cima à direita
+                    (90.0, 180.0),     # de cima à esquerda
+                    (180.0, 270.0),    # de baixo à esquerda
+                    (270.0, 360.0))    # de baixo à direita
 
 
 def diametros_das_estacas(edificio) -> tuple[float, ...]:
@@ -903,27 +906,38 @@ def variante_da_estaca(diametro: float, diametros: tuple[float, ...]) -> int:
 
 
 def simbolo_da_estaca(cx: float, cy: float, r: float, variante: int = 0) -> list[tuple[Ponto, Ponto]]:
-    """Símbolo da estaca em planta (pedido do Eng. Rodrigo de 21/11/2026 23h10, figura dele): círculo de raio r, cruz
-    horizontal e vertical passando do círculo e hachura a 45° nos quadrantes da `variante` (`VARIANTES_ESTACA`).
-    Quadrante de cima à esquerda: retas y = x + c (no sistema do centro), c = k·passo; o trecho vale t ∈ [−c, 0]
-    (x ≤ 0, y ≥ 0) cortado pelo círculo, 2t² + 2ct + c² − r² ≤ 0; os outros quadrantes são espelhos dele."""
-    pts = [(cx + r * math.cos(2 * math.pi * k / LADOS_ESTACA), cy + r * math.sin(2 * math.pi * k / LADOS_ESTACA))
-           for k in range(LADOS_ESTACA)]
-    saida = list(zip(pts, pts[1:] + pts[:1]))
-    d = CRUZ_ESTACA * r
-    saida += [((cx - d, cy), (cx + d, cy)), ((cx, cy - d), (cx, cy + d))]
-    passo = r * math.sqrt(2) / LINHAS_HACHURA_ESTACA
-    tracos = []                                         # no quadrante de cima à esquerda, relativos ao centro
-    k = 1
-    while k * passo < r * math.sqrt(2) - 1e-9:
-        c = k * passo
-        raiz = math.sqrt(2 * r * r - c * c)
-        t0, t1 = max(-c, (-c - raiz) / 2), min(0.0, (-c + raiz) / 2)
-        if t1 - t0 > 1e-9:
-            tracos.append(((t0, t0 + c), (t1, t1 + c)))
-        k += 1
-    for sx, sy in VARIANTES_ESTACA[variante % len(VARIANTES_ESTACA)]:
-        saida += [((cx + sx * a[0], cy + sy * a[1]), (cx + sx * b[0], cy + sy * b[1])) for a, b in tracos]
+    """Símbolo da estaca em planta (figuras do Eng. Rodrigo de 21/11/2026 23h10 e 23h26), em segmentos:
+    - setor da `variante` (`VARIANTES_ESTACA`): arco cheio, os dois raios das bordas e o leque de raios a cada
+      `PASSO_LEQUE_ESTACA` graus;
+    - fora do setor: arco tracejado (traços de `ARCO_TRACO_ESTACA`° com folgas de `ARCO_FOLGA_ESTACA`°) e os eixos
+      que caem nele em traço-ponto (traço de 0,1 r a 0,45 r, ponto de 0,55 r a 0,6 r, traço de 0,7 r a 0,95 r);
+    - a cruz passa do círculo, cheia, de r a `CRUZ_ESTACA`·r nas quatro direções."""
+    a0, a1 = VARIANTES_ESTACA[variante % len(VARIANTES_ESTACA)]
+
+    def no(ang, raio):
+        return (cx + raio * math.cos(math.radians(ang)), cy + raio * math.sin(math.radians(ang)))
+
+    def arco(ini, fim):
+        n = max(2, math.ceil((fim - ini) / (360.0 / LADOS_ESTACA)))
+        pts = [no(ini + (fim - ini) * k / n, r) for k in range(n + 1)]
+        return list(zip(pts, pts[1:]))
+
+    saida = arco(a0, a1)                                         # o setor: arco cheio
+    n = round((a1 - a0) / PASSO_LEQUE_ESTACA)
+    saida += [((cx, cy), no(a0 + (a1 - a0) * k / n, r)) for k in range(n + 1)]   # bordas e leque
+    ang = a1                                                      # o resto: arco tracejado
+    while ang < a0 + 360.0 - 1e-9:
+        fim = min(ang + ARCO_FOLGA_ESTACA / 2 + ARCO_TRACO_ESTACA, a0 + 360.0 - ARCO_FOLGA_ESTACA / 2)
+        if fim - (ang + ARCO_FOLGA_ESTACA / 2) > 1e-9:
+            saida += arco(ang + ARCO_FOLGA_ESTACA / 2, fim)
+        ang = fim + ARCO_FOLGA_ESTACA / 2
+    for direcao in (0.0, 90.0, 180.0, 270.0):
+        saida.append((no(direcao, r), no(direcao, CRUZ_ESTACA * r)))          # a cruz por fora
+        dentro_do_setor = any(abs(((direcao - a + 180.0) % 360.0) - 180.0) < 1e-9 for a in (a0, a1)) or \
+            0.0 < (direcao - a0) % 360.0 < (a1 - a0)
+        if not dentro_do_setor:                                   # eixo no lado sem hachura: traço-ponto
+            saida += [(no(direcao, 0.10 * r), no(direcao, 0.45 * r)), (no(direcao, 0.55 * r), no(direcao, 0.60 * r)),
+                      (no(direcao, 0.70 * r), no(direcao, 0.95 * r))]
     return saida
 
 

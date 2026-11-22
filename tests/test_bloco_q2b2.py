@@ -128,12 +128,11 @@ def test_figura_do_bloco_na_planta():
     (f,) = [x for x in pl.figuras_da_planta(ed, fund.id) if x.tipo == "Bloco"]
     # rótulo de 21/11/2026 23h (Eng. Rodrigo): B/L, HF e NE/Ø (substitui o "h=" do Q.2b2)
     assert f.titulo == "B1" and f.dimensao_superior.startswith(f"HF={round(b.altura * 100)}\nNE=3 Ø=40")
-    # 3 estacas: o símbolo de 21/11/2026 (círculo de 32 lados, cruz e hachura de 2 × 5 traços)
-    assert len(f.arestas) == 3 * (pl.LADOS_ESTACA + 2 + 10)
-    circulos = [a for k in range(3) for a in f.arestas[k * 44:k * 44 + pl.LADOS_ESTACA]]
-    raio = {round(math.dist(a, q), 9) for a, _ in circulos for _, q in bl.estacas_na_planta(b)
-            if math.dist(a, q) < 0.3}
-    assert raio == {0.2}
+    # 3 estacas Ø 40 com o símbolo de 21/11/2026 (r = 0,20): tudo a até 1,35 r do centro de uma delas, com pontos
+    # no círculo (r) e nas pontas da cruz (1,35 r)
+    centros = [q for _, q in bl.estacas_na_planta(b)]
+    dist = {round(min(math.dist(p, q) for q in centros), 9) for a in f.arestas for p in a}
+    assert max(dist) == pytest.approx(0.27) and 0.2 in dist
 
 
 def test_lancar_bloco_pela_tela(janela_planta):

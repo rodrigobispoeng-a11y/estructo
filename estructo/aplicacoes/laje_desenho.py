@@ -481,8 +481,8 @@ def _centrar_chamadas_longas(ferros, mm) -> None:
             continue
         reta = max(math.dist(a, b) for a, b in zip(f.pontos, f.pontos[1:]))
         if largura_do_texto(fd.texto_chamada(f, formato=fd.FORMATO_LAJE), alt) * mm <= reta:
-            # o comprimento «358» fica onde estava (meio da metade da laje), fora das linhas da viga comum
-            f.meio_chamada = f.vao_chamada = None
+            # o comprimento do trecho reto também centrado no ferro (pedido de 22/11/2026 19h22 Cuiabá)
+            f.meio_chamada = f.meio_reta = f.vao_chamada = None
 
 
 def _afastar_textos_das_faixas(ferros, mm) -> None:
@@ -528,7 +528,7 @@ def _afastar_chamadas_das_barras(ferros, mm) -> None:
     from estructo.desenho.fonte_romans import largura_do_texto
     alt = fd._altura("texto.corrente")
     for f in ferros:
-        if f.meio_chamada is not None:       # negativo de continuidade em duas linhas: posição própria
+        if f.meio_chamada is not None or f.meio_reta is not None:   # continuidade em duas linhas: posição própria
             continue
         (a, b) = _reta(f)
         horizontal = abs(a[1] - b[1]) < 1e-9

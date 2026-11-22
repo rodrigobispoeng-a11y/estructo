@@ -328,6 +328,11 @@ def mapa_de_ancoras(edificio, pavimento, figuras=None) -> dict[str, Ponto]:
         for i, faixa in enumerate(faixas):
             for k, q in enumerate(faixa):
                 mapa[f"{viga.id}|n{n}f{i}v{k}"] = (float(q[0]), float(q[1]))
+    # 21/11/2026: pontas dos eixos de locação ("<id>|n2x<k>"): a cotagem dos eixos acompanha o eixo movido
+    for eixo in getattr(edificio, "eixos", None) or ():
+        if len(eixo.pontos) == 2:
+            for k, q in enumerate(eixo.pontos):
+                mapa[f"{eixo.id}|n2x{k}"] = (float(q[0]), float(q[1]))
     return mapa
 
 

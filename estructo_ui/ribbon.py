@@ -394,6 +394,9 @@ ETAPAS: tuple[Etapa, ...] = (
             # J.3i (pedido de 22h42): eixos de locação do edifício
             GrupoRibbon("Eixos", (_p("desenho.malha_eixos", "Malha de eixos", "eixos",
                                      palavras=("ME", "grade", "grid", "locação", "espaçamentos")),
+                                  # pedido de 21/11/2026: malha sobre os pilares existentes, com cotagem
+                                  _p("desenho.eixos_pilares", "Eixos pelos pilares", "pilares_em_eixos",
+                                     palavras=("EP", "eixos automáticos", "locação", "pilares", "cotagem acumulada")),
                                   # pedido de 11/11/2026 09h04: três tipos de eixo
                                   _p("desenho.eixo_horizontal", "Eixo horizontal", "inserir_eixo",
                                      palavras=("EH", "eixo de locação", "horizontal")),

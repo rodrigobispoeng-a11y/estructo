@@ -4137,6 +4137,86 @@ class JanelaPrincipal(QMainWindow):
         janela = JanelaMalhaEixos(origem, self)
         return janela.pedido() if janela.exec() == JanelaMalhaEixos.DialogCode.Accepted else None
 
+    @staticmethod
+    def _centros_dos_pilares(planta, edificio, todo_edificio: bool = False) -> list:
+        """Pedido de 21/11/2026: centros (centroide da seção) dos pilares da planta de trabalho, para os eixos pelos
+        pilares; `todo_edificio` (ou sem planta): todos os lances de todos os pilares."""
+        from estructo.geometria import poligonos as pg
+        from estructo.geometria.solidos import contorno_do_pilar
+        pav_id = getattr(planta, "pavimento_ativo", None) if planta is not None and not todo_edificio else None
+        centros = []
+        for p in edificio.pilares:
+            lances = [p.lance(pav_id)] if pav_id else list(p.lances)
+            for lance in lances:
+                if lance is None:
+                    continue
+                try:
+                    q = pg.centroide(list(contorno_do_pilar(p, lance)))
+                except (ValueError, ZeroDivisionError):
+                    q = (p.x, p.y)
+                if all(abs(q[0] - c[0]) > 1e-6 or abs(q[1] - c[1]) > 1e-6 for c in centros):
+                    centros.append(q)
+        return centros
+
+    def perguntar_eixos_pelos_pilares(self, n_pilares: int) -> dict | None:
+        """Gancho para os testes: a configuração prévia dos eixos pelos pilares; cancelada: None."""
+        from estructo_ui.janelas.eixos_pilares import JanelaEixosPelosPilares
+        janela = JanelaEixosPelosPilares(n_pilares, self)
+        return janela.pedido() if janela.exec() == JanelaEixosPelosPilares.DialogCode.Accepted else None
+
+    def eixos_pelos_pilares(self) -> bool:
+        """Pedido do Eng. Rodrigo (21/11/2026): malha de eixos sobre os pilares existentes, com configuração prévia
+        (distância máxima para criar um eixo novo, rótulos, ângulo) e cotagem entre eixos e acumulada na planta de
+        trabalho. Um Ctrl+Z desfaz tudo (eixos e cotas numa diferença só)."""
+        from estructo.desenho import cotas_eixos as ce
+        from estructo.desenho.cotas import PREFIXO_COTA
+        from estructo.geometria import malha_eixos as me
+        from estructo.modelo import DesenhoPlanta, Eixo
+        from estructo.modelo import comandos as cm
+        from estructo.modelo.elementos import _novo_id as el_novo_id
+        planta = self._planta_de_trabalho()
+        e = planta.edificio if planta is not None else None
+        if e is None:
+            self.statusBar().showMessage("Abra o modelador para criar os eixos pelos pilares", 4000)
+            return False
+        pedido = self.perguntar_eixos_pelos_pilares(len(self._centros_dos_pilares(planta, e)))
+        if pedido is None:
+            return False
+        centros = self._centros_dos_pilares(planta, e, pedido["todo_edificio"])
+        if not centros:
+            self.statusBar().showMessage("Nenhum pilar para gerar os eixos", 4000)
+            return False
+        origem, ex, ey = me.malha_pelos_pontos(centros, pedido["distancia_maxima"], pedido["angulo"])
+        n_x = len(ex) + 1
+        grupo_x, grupo_y = el_novo_id(), el_novo_id()
+        eixos = [Eixo(nome, pontos=[a, b], grupo=grupo_x if k < n_x else grupo_y,
+                      orientacao="" if pedido["angulo"] else ("Vertical" if k < n_x else "Horizontal"))
+                 for k, (nome, a, b) in enumerate(me.malha(origem, ex, ey, pedido["angulo"], pedido["extensao"],
+                                                           pedido["primeiro_x"], pedido["primeiro_y"]))]
+        repetidos = sorted({x.nome for x in eixos} & {x.nome for x in e.eixos})
+        if repetidos:
+            self.statusBar().showMessage(f"Já existem eixos com os nomes {', '.join(repetidos)}: escolha outros "
+                                         "rótulos iniciais", 8000)
+            return False
+        criados = [cm.Entrada(x.id, "Eixo", "", len(e.eixos) + k, x) for k, x in enumerate(eixos)]
+        pav = next((p for p in e.pavimentos if p.id == planta.pavimento_ativo), None)
+        if pav is not None and (pedido["cadeia"] or pedido["acumulada"]):
+            usados = {d.nome for d in pav.desenhos}
+            base = len(pav.desenhos)
+            n, cadeias = 1, {}
+            for c in ce.cotas_dos_eixos(eixos, cadeia=pedido["cadeia"], acumulada=pedido["acumulada"],
+                                        metros_por_mm=planta._mm_vista(1.0)):
+                while f"{PREFIXO_COTA}{n}" in usados:
+                    n += 1
+                usados.add(f"{PREFIXO_COTA}{n}")
+                extra = {} if c.acumulada else {"cadeia": cadeias.setdefault(c.orientacao, el_novo_id())}
+                d = DesenhoPlanta("Cota linear", f"{PREFIXO_COTA}{n}", pontos=list(c.pontos), estilo="planta",
+                                  orientacao=c.orientacao, ancoras=list(c.ancoras), **extra)
+                criados.append(cm.Entrada(d.id, "DesenhoPlanta", pav.id, base, d))
+                base += 1
+        return self._executar_dominio(cm.Diferenca(f"Eixos pelos pilares ({len(eixos)} eixos)", e.id,
+                                                   criados=tuple(criados)))
+
     def malha_de_eixos(self) -> bool:
         """J.3i: eixos de locação do edifício em malha (espaçamentos em X e Y); um Ctrl+Z desfaz a malha toda.
         Nome que já existe no edifício recusa a malha (o Eng. Rodrigo escolhe o primeiro nome)."""
@@ -7648,6 +7728,7 @@ class JanelaPrincipal(QMainWindow):
         r.definir_acao("documentacao.planta_dxf", self.exportar_planta_dxf)       # P.7l1
         r.definir_acao("documentacao.exportar", lambda: self.emitir_folhas())    # P.7l (DOC-19)
         r.definir_acao("desenho.malha_eixos", self.malha_de_eixos)                 # J.3i
+        r.definir_acao("desenho.eixos_pilares", self.eixos_pelos_pilares)          # 21/11/2026
         r.definir_acao("modelagem.eixos", self.malha_de_eixos)
         r.definir_acao("modelagem.inserir_eixo", lambda: self.iniciar_anotacao("eixo"))
         r.definir_acao("lajes.nivel", lambda: self.iniciar_anotacao("nivel_laje"))

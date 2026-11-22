@@ -72,3 +72,44 @@ def malha(origem: Ponto, espacos_x: list[float], espacos_y: list[float], angulo:
     for nome, y in zip(nomes(primeiro_y, len(ys)), ys):
         saida.append((nome, girado(xs[0] - extensao, y), girado(xs[-1] + extensao, y)))
     return saida
+
+
+
+def _alinhamentos(valores: list[float], distancia_maxima: float) -> list[float]:
+    """Pedido do Eng. Rodrigo (21/11/2026): um pilar afastado mais que a distância máxima do alinhamento corrente cria
+    um eixo novo. Valores ordenados; o grupo vai do primeiro valor até primeiro + distância máxima. O eixo passa na
+    coordenada do maior número de pilares do grupo (empate: a menor), para ficar sobre pilares (hipótese D-452)."""
+    grupos: list[list[float]] = []
+    for v in sorted(valores):
+        if grupos and v - grupos[-1][0] <= distancia_maxima + 1e-9:
+            grupos[-1].append(v)
+        else:
+            grupos.append([v])
+    saida = []
+    for g in grupos:
+        contagem: dict[float, int] = {}
+        for v in g:
+            chave = round(v, 3)                         # mm: mesma coordenada
+            contagem[chave] = contagem.get(chave, 0) + 1
+        saida.append(min(contagem, key=lambda c: (-contagem[c], c)))
+    return saida
+
+
+def malha_pelos_pontos(pontos: list[Ponto], distancia_maxima: float = 1.5,
+                       angulo: float = 0.0) -> tuple[Ponto, list[float], list[float]]:
+    """Malha sobre os pilares existentes (21/11/2026): os centros, levados ao sistema girado de `angulo`, dão os
+    alinhamentos em X (eixos verticais) e em Y (horizontais). Devolve (origem, espaçamentos em X, espaçamentos em Y),
+    prontos para `malha(origem, ex, ey, angulo)`: a origem volta ao sistema global, p = R(φ)·(u, v). Sem pontos:
+    ValueError."""
+    if not pontos:
+        raise ValueError("sem pilares")
+    c, s = math.cos(angulo), math.sin(angulo)
+    locais = [(c * x + s * y, -s * x + c * y) for x, y in pontos]       # R(−φ)·p
+    us = _alinhamentos([p[0] for p in locais], distancia_maxima)
+    vs = _alinhamentos([p[1] for p in locais], distancia_maxima)
+
+    def espacos(v: list[float]) -> list[float]:
+        return [round(b - a, 9) for a, b in zip(v, v[1:])]
+    u0, v0 = us[0], vs[0]
+    origem = (round(c * u0 - s * v0, 9) + 0.0, round(s * u0 + c * v0, 9) + 0.0)
+    return origem, espacos(us), espacos(vs)

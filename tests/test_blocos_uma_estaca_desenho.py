@@ -133,3 +133,14 @@ def test_dobras_dos_estribos_a_135():
     for marca in (2, 3):
         q = estribos[marca].pontos
         assert q[2][0] - q[1][0] == pytest.approx(0.07)              # canto de baixo menos a ponta aberta
+
+
+def test_be4_cotas_dos_cortes():
+    """BE4 do escritório (22/11/2026): no A-A as cotas 70 e 5 (lastro) e a do diâmetro da estaca (40); no B-B 65 e 5
+    (embutimento), sem a cota da estaca; medidas das dobras 64, 61, 57 e 59."""
+    b = _bloco(h=0.70, pilar=(0.50, 0.25))
+    arm, _f = ue.armar(b, 2000.0)
+    doc = bu.documento(b, arm)
+    cotas = [o.anotacao.texto for o in doc.objetos if o.anotacao is not None and o.anotacao.tipo == "Cota alinhada"]
+    assert sorted(cotas) == sorted(["70", "70", "50", "40", "5", "70", "25", "5", "65"])   # planta 70 × 70
+    assert {"64", "61", "57", "59"} <= set(_textos(doc))

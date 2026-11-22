@@ -856,7 +856,8 @@ def _figuras_cortinas(pavimento, camada: str) -> list[Figura]:
             if ct.validar_cortina(c, "cortina"):
                 continue
             meia = float(c.largura_viga) / 2
-            esq, dir_ = ct.paralela(c.pontos, meia), ct.paralela(c.pontos, -meia)
+            eixo = ct.pontos_da_viga(c)                      # D-456: até a face da estaca da ponta + 0,10
+            esq, dir_ = ct.paralela(eixo, meia), ct.paralela(eixo, -meia)
             contorno = _anti_horario(tuple(esq) + tuple(dir_[::-1]))
             arestas = []
             n = SEGMENTOS_CIRCULO_ESTACA

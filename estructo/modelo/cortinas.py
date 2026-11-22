@@ -34,6 +34,7 @@ TIPOLOGIAS_CORTINA = ("Espaçada", "Justaposta", "Secante")
 LADOS_CONTIDO = ("Esquerdo", "Direito")
 TIPOS_ESTACA_CORTINA = ("Hélice contínua", "Escavada", "Raiz")
 FOLGA_VIGA = 0.20          # m, b = D + 0,20 (D-78 do MuroCalc; a viga nunca é reduzida)
+FOLGA_PONTA_VIGA = 0.10    # m, a viga passa da face externa da estaca da ponta (Eng. Rodrigo, 22/11/2026, D-456)
 ALTURA_VIGA = 0.75         # m, h da viga de coroamento (`VIGA_H_PADRAO` do MuroCalc, 8.25a, D-129)
 TOL = 1e-9
 # espaçamento inicial de cada tipologia (D-112 do MuroCalc, `cortina/entradas.s_inicial`; valores de partida)
@@ -160,10 +161,27 @@ def paralela(pontos, s: float) -> list[tuple[float, float]]:
     return _paralela(pontos, s)
 
 
+def pontos_da_viga(c: CortinaEstacas) -> list[tuple[float, float]]:
+    """Eixo da viga de coroamento: a linha das estacas prolongada em cada ponta até a face externa da estaca da ponta
+    mais 0,10 m (decisão do Eng. Rodrigo, 22/11/2026 12h32, D-456): Ø da ponta / 2 + `FOLGA_PONTA_VIGA`."""
+    pts = [(float(x), float(y)) for x, y in c.pontos]
+    est = estacas_em_planta(c)
+    if len(pts) < 2 or not est:
+        return pts
+
+    def estendida(p, q, d):                          # p recua d no sentido de q → p
+        L = math.hypot(p[0] - q[0], p[1] - q[1])
+        return (p[0] + (p[0] - q[0]) / L * d, p[1] + (p[1] - q[1]) / L * d) if L > TOL else p
+    pts[0] = estendida(pts[0], pts[1], est[0]["diametro"] / 2 + FOLGA_PONTA_VIGA)
+    pts[-1] = estendida(pts[-1], pts[-2], est[-1]["diametro"] / 2 + FOLGA_PONTA_VIGA)
+    return pts
+
+
 def contorno_da_viga(c: CortinaEstacas) -> list[tuple[float, float]]:
-    """Contorno em planta da viga de coroamento: a faixa de largura b centrada no eixo das estacas."""
+    """Contorno em planta da viga de coroamento: a faixa de largura b centrada no eixo, de `pontos_da_viga`."""
     meia = c.largura_viga / 2
-    esq, dir_ = paralela(c.pontos, meia), paralela(c.pontos, -meia)
+    eixo = pontos_da_viga(c)
+    esq, dir_ = paralela(eixo, meia), paralela(eixo, -meia)
     return [*esq, *reversed(dir_)]
 
 

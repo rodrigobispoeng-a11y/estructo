@@ -1,4 +1,4 @@
-# 22/11/2026 — Q.9i Catálogo de blocos até 24 estacas
+## 22/11/2026 — Q.9i Catálogo de blocos até 24 estacas
 
 Pedido do Eng. Rodrigo («qual o próximo item de blocos?», resposta «faça isso» para os tipos sem modelo).
 
@@ -14,4 +14,5 @@ O que mudou:
   `test_blocos_titulo_planta`.
 - Capturas: `docs/capturas/catalogo-*.png` (também em /mnt/project-files/estructo/blocos-catalogo/).
 
-Pendências: D-482 aberta (disposições sem modelo e diferenças do SB1); aguarda o ok visual. Próxima fila: bloco livre.
+Aprovado pelo Eng. Rodrigo em 22/11/2026, 19h20 Cuiabá («pode seguir; o visual está ok»). Pendências: D-482
+(diferenças do SB1). Próxima fila: bloco livre.

@@ -2904,13 +2904,12 @@ def _croqui_alinhado(f: _Folha, det: Detalhamento, p: calc.Pilar, pos: Posicao, 
 def _com_chamada(itens: list, rotulo: str, t: float, f: _Folha) -> list:
     """O croqui com a chamada embaixo, alinhada à esquerda."""
     x0, y0, _, _ = f.caixa(itens)
-    if f.quebrar_espacamento and " C/" not in rotulo and (" h=" in rotulo or " C=" in rotulo):
-        # Estructo (Eng. Rodrigo, 22/11/2026): studs e pentes também em duas linhas, a altura do conector («h=») ou
-        # o comprimento («C=») na de baixo, com o mesmo passo de linha
-        sep = " h=" if " h=" in rotulo else " C="
-        cabeca, resto = rotulo.rsplit(sep, 1)
+    if f.quebrar_espacamento and " C/" not in rotulo and " Ø" in rotulo:
+        # Estructo (Eng. Rodrigo, 22/11/2026): studs e pentes em duas linhas, quebrando a partir da bitola
+        # («7 T1 – 3 conectores» / «Ø8 h=15»), com o mesmo passo de linha
+        cabeca, resto = rotulo.split(" Ø", 1)
         return itens + [Texto(TEXTOS, x0, y0 - 0.6 * t, cabeca, t, "esquerda", "topo"),
-                        Texto(TEXTOS, x0, y0 - 2.4 * t, sep.strip() + resto, t, "esquerda", "topo")]
+                        Texto(TEXTOS, x0, y0 - 2.4 * t, "Ø" + resto, t, "esquerda", "topo")]
     if f.quebrar_espacamento and " C/" in rotulo and " C=" in rotulo.split(" C/", 1)[1]:
         # Estructo (Eng. Rodrigo, 22/11/2026): quebra depois do espaçamento, «C=» na 2ª linha, com o mesmo passo
         # de linha da chamada dos porta-estribos (0,8·t entre a base da 1ª e o topo da 2ª)
@@ -2963,6 +2962,10 @@ def _desenho_radial(f: _Folha, res: calc.Resultado, det: Detalhamento,
     for pos in det.posicoes:
         croqui = (_croqui_trilho(pos, det.sr, t) if pos.forma == F_TRILHO
                   else _croqui_pente(pos, t))
+        if f.evitar_textos:
+            # Estructo (Eng. Rodrigo, 22/11/2026): o ferro do croqui do pente e do stud na camada da armadura
+            # (azul), como o croqui do estribo; as medidas ficam nos textos
+            croqui = [replace(i, camada=ARMADURA) if isinstance(i, (Linha, Polilinha)) else i for i in croqui]
         bloco = _com_chamada(croqui, pos.rotulo, t, f)
         cx = f.caixa(bloco)
         dx, dy = x - cx[0], topo - cx[3]

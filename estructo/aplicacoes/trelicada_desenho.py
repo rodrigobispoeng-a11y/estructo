@@ -428,22 +428,21 @@ def letra_do_bloco(i: int) -> str:
 
 def relacao_blocos(pavimento, processadas: list) -> list[tuple[str, list, int, int]]:
     """Por enchimento: (nome «EPS Unidirecional H12/40/100», [(letra, quantidade, largura cm, comprimento cm)],
-    inteiros, cortados). Largura transversal às vigotas, a de baixo (a do catálogo; o bloco 30/34 aparece como 30);
-    inteiro = a medida cheia do catálogo."""
+    inteiros, cortados). Largura transversal às vigotas, a total (em cima, a da planta: o bloco 40 × 100 do
+    escritório aparece com 40); inteiro = a medida cheia do catálogo."""
     por_forma: dict = {}
     for lp in processadas:
         laje = next((x for x in pavimento.lajes if x.id == lp.laje_id), None)
         forma = laje.nervura.forma if laje is not None and laje.nervura is not None else None
         nome = f"{forma.fabricante} Unidirecional {forma.nome}".strip() if forma is not None else "Enchimento"
-        cheio = (round(forma.vazio_inferior_x * 100), round(forma.comprimento * 100)) if forma is not None else None
+        cheio = None if forma is None else (round(max(forma.vazio_inferior_x, forma.vazio_superior_x) * 100),
+                                            round(forma.comprimento * 100))
         cont = por_forma.setdefault(nome, [Counter(), cheio])[0]
         for c in lp.cubetas:
             xs = [q[0] for q in c.contorno]
             ys = [q[1] for q in c.contorno]
             dx, dy = max(xs) - min(xs), max(ys) - min(ys)
             larg, comp = (dy, dx) if lp.trelicada.direcao == "x" else (dx, dy)
-            if forma is not None:      # o contorno é a largura de cima; a tabela dá a de baixo, a do catálogo (H12/30)
-                larg -= max(forma.vazio_superior_x - forma.vazio_inferior_x, 0.0)
             cont[(round(larg * 100), round(comp * 100))] += 1
     saida = []
     for nome, (cont, cheio) in por_forma.items():

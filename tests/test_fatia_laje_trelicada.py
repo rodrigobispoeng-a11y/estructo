@@ -585,19 +585,34 @@ def test_shaft_nervuras_armadas_e_reforcos_no_desenho():
     assert textos.count(f"2 N{n4} ø 12.5 C=180") == 2 and textos.count(f"2 N{n3} ø 12.5 C=220") == 2
 
 
+def test_bloco_padrao_do_escritorio_40_x_100():
+    """Eng. Rodrigo (22/11/2026 15h01 e 15h21 Cuiabá): bloco padrão 40 × 100 cm, sapata 13 × 3 cm, nervura 9 cm. À mão:
+    40 é a largura total (em cima); embaixo 40 − (13 − 9) = 36; intereixo 40 + 9 = 49; base = 49 − 36 = 13."""
+    from estructo.modelo import enchimentos as en
+    itens = en.itens_do_escritorio(0.40, 1.00, 0.13, 0.09)
+    assert [i.forma.altura for i in itens] == pytest.approx([0.07, 0.08, 0.10, 0.12, 0.16, 0.20, 0.24, 0.29])
+    h12 = next(i for i in itens if i.nome == "H12/40/100")
+    f = h12.forma
+    assert (f.vazio_superior_x, f.vazio_inferior_x, f.intereixo_x, f.comprimento) == pytest.approx((0.40, 0.36, 0.49,
+                                                                                                    1.00))
+    assert en.base_da_vigota(f) == pytest.approx(0.13) and h12.origem == "escritório" and h12.medidas[1] == 0.40
+    assert en.validar_item(h12) == []
+    with pytest.raises(ValueError):
+        en.itens_do_escritorio(0.40, 1.00, 0.09, 0.13)
+
+
 def test_vigota_na_planta_com_a_nervura_de_9_cm_e_sapata_de_13():
-    """Eng. Rodrigo (22/11/2026 15h01 Cuiabá): a vigota tem sapata de 13 cm (3 cm de altura) e nervura de 9 cm. Bloco
-    H12 de 30 cm embaixo e 34 em cima (encaixe de 2 cm de cada lado sobre a sapata), intereixo 30 + 13 = 43 cm (D-96).
-    À mão: na planta, vista de cima, a vigota é a nervura, 43 − 34 = 9 cm, e entre dois blocos vizinhos sobra 9 cm
-    (o bloco aparece com a largura de cima, 34 cm, a pegada); fileiras a cada 34 + 9 = 43 cm."""
+    """Eng. Rodrigo (22/11/2026 15h01 Cuiabá): a vigota tem sapata de 13 cm (3 cm de altura) e nervura de 9 cm; bloco
+    padrão 40 × 100 (36 embaixo), intereixo 49. À mão: na planta, vista de cima, a vigota é a nervura, 49 − 40 = 9 cm,
+    entre dois blocos vizinhos sobra 9 cm e as fileiras inteiras ficam a cada 40 + 9 = 49 cm; a relação de blocos dá a
+    largura total, 40."""
     from estructo.aplicacoes import trelicada_desenho as td
     from estructo.lajes import processamento as lpr
     from estructo.modelo import comandos as cmd
     from estructo.modelo import enchimentos as en
     proj, ed, tipo = _duas()
     hist = cmd.Historico(proj)
-    item = en.item_proprio("H12/30/100", "EPS", "Treliçada", 0.12, 1.00, 1.00, 0.30, 0.34, 0.0, 0.43)
-    assert en.base_da_vigota(item.forma) == pytest.approx(0.13)
+    item = next(i for i in en.itens_do_escritorio(0.40, 1.00, 0.13, 0.09) if i.nome == "H12/40/100")
     hist.executar(en.distribuir_nas_lajes(ed, [l.id for l in tipo.lajes], item, 0.04, 0.0,
                                           en.CriteriosDistribuicao(alinhamento=en.ALINHAMENTOS[1])))
     res = lpr.processar_pavimento(proj, ed, tipo.id)
@@ -611,11 +626,11 @@ def test_vigota_na_planta_com_a_nervura_de_9_cm_e_sapata_de_13():
     blocos = [o.primitiva.pontos for o in doc.objetos if o.nivel == td.N_ENCHIMENTO]
     faixas = sorted({(round(min(p[1] for p in b), 4), round(max(p[1] for p in b), 4)) for b in blocos})
     internas = [f for f in faixas if f[0] > 0.10 + 1e-6 and f[1] < 2.90 - 1e-6]
-    assert internas and all(round(b - a, 4) == 0.34 for a, b in internas)
+    assert internas and all(round(b - a, 4) == 0.40 for a, b in internas)
     for (a0, b0), (a1, b1) in zip(faixas, faixas[1:]):
         assert round(a1 - b0, 4) == 0.09                  # a nervura entre os blocos
-    rel = td.relacao_blocos(tipo, [l1])                   # a relação dá a largura do catálogo (de baixo): 30
-    assert rel[0][1][0][2:] == (30, 100) and rel[0][2] == rel[0][1][0][1]
+    rel = td.relacao_blocos(tipo, [l1])
+    assert rel[0][1][0][2:] == (40, 100) and rel[0][2] == rel[0][1][0][1]
     for v in vigotas:                                     # cada vigota no vão entre dois blocos (ou bloco e viga)
         y0, y1 = min(p[1] for p in v), max(p[1] for p in v)
         assert not any(a < y1 - 1e-6 and y0 + 1e-6 < b for a, b in faixas)

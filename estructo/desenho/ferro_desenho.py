@@ -496,6 +496,22 @@ def contorno_externo(f: Ferro) -> list:
     return saida
 
 
+def _cruzamento_faixa_barra(f: Ferro, fx):
+    """Ponto em que a linha da faixa cruza um trecho do eixo do ferro (o primeiro que cruza), ou None."""
+    a, b = fx.inicio, fx.fim
+    for p, q in zip(f.pontos, f.pontos[1:]):
+        r = (b[0] - a[0], b[1] - a[1])
+        s_ = (q[0] - p[0], q[1] - p[1])
+        den = r[0] * s_[1] - r[1] * s_[0]
+        if abs(den) < 1e-12:
+            continue
+        t = ((p[0] - a[0]) * s_[1] - (p[1] - a[1]) * s_[0]) / den
+        v = ((p[0] - a[0]) * r[1] - (p[1] - a[1]) * r[0]) / den
+        if -1e-9 <= t <= 1 + 1e-9 and -1e-9 <= v <= 1 + 1e-9:
+            return (a[0] + t * r[0], a[1] + t * r[1])
+    return None
+
+
 def recuo_texto_faixa_laje_mm(f: Ferro) -> float:
     """Da ponta direita (no sentido de leitura) da faixa de laje até o fim do texto «(L)», mm de papel."""
     return SETA_FAIXA_MM + AFASTAMENTO_TEXTO_MM + RECUO_TEXTO_FAIXA_LAJE_MM + float(f.recuo_texto_faixa_mm or 0.0)
@@ -585,6 +601,11 @@ def representacao(f: Ferro, escala: float, formato: str = "") -> Representacao:
         u = _unit(fx.inicio, fx.fim) if fx.comprimento > 1e-9 else (1.0, 0.0)
         for p, sg in ((fx.fim, 1.0), (fx.inicio, -1.0)):       # a seta aberta alongada de blocos/sapatas/muros
             faixa += [Primitiva("Linha", list(r)) for r in seta_aberta(p, (u[0] * sg, u[1] * sg), mm)]
+        # no cruzamento da faixa com o trecho reto da barra, os dois círculos concêntricos das pontas de cota do TQS
+        # (pedido de 22/11/2026)
+        cruz = _cruzamento_faixa_barra(f, fx)
+        if cruz is not None:
+            faixa += [Primitiva("Círculo", [cruz], raio=r * mm) for r in FAIXA_TQS_RAIOS_MM]
         ang = _angulo_legivel(u)
         nrm = (-math.sin(ang), math.cos(ang))
         # a largura junto da ponta direita da faixa no sentido de leitura, acima da linha (pedido de 21/11/2026)

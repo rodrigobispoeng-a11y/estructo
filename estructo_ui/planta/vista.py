@@ -4150,6 +4150,8 @@ class VistaPlanta(VistaDesenho2D):
                 bw, bh = t.boundingRect().width(), t.boundingRect().height()
                 t.setTransform(QTransform().translate(-bw / 2, -bh / 2))
                 self._anotacao(t, estilo.eixo_texto_mm, t.font())
+                if self.modo_plotagem:          # 21/11/2026 23h27: o traço do título dos elementos (0,3 mm)
+                    t.espessura_papel = (ESPESSURA_TITULO_MM, estilo.eixo_texto_mm)
                 t.setPos(*c)
                 itens += [bolha, t]
             self.cena.addItem(raiz)

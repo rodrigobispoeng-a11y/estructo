@@ -8,7 +8,9 @@ from estructo.estilo_planta import EstiloPlanta
 
 
 def test_padroes():
+    from estructo import planta as pl
     assert EstiloPlanta().eixo_raio_bolha_mm == 8.0
+    assert EstiloPlanta().eixo_texto_mm == pl.ALTURAS_TEXTO_MM["titulo"] == 3.2    # 23h27: a letra do título
     for estado in ("modelador", "verificacao"):
         assert ep.padrao().propriedades("Eixo", "bolha", estado).hachura_nivel == 251
     assert ep.padrao().propriedades("Eixo", "bolha", "formas").hachura_nivel == 9
@@ -39,3 +41,6 @@ def test_bolha_hachurada_na_tela_e_no_dxf(qtbot):
     v.definir_estado_plotagem("formas")
     bolha = next(i for i in v.itens_desenho[eixo.id] if isinstance(i, QGraphicsEllipseItem))
     assert bolha.brush().color() == QColor("#C0C0C0") and bolha.pen().color() == QColor("#000000")
+    from PySide6.QtWidgets import QGraphicsSimpleTextItem
+    letra = next(i for i in v.itens_desenho[eixo.id] if isinstance(i, QGraphicsSimpleTextItem))
+    assert letra.espessura_papel == (0.30, 3.2)                  # o traço do título do bloco

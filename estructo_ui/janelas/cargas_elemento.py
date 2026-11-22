@@ -7,6 +7,10 @@ valor, remova e digite.
 
 K.4d: na laje, uma segunda tabela traz as cargas lineares sobre ela (paredes): natureza, valor em kN/m (na unidade do
 perfil), a polilinha em planta em metros ("x; y | x; y | ...", coordenadas da planta) e a descrição.
+
+D-463 (22/11/2026): a carga linear (na viga e nas paredes sobre a laje) pode vir de uma parede pré-definida («Parede…»:
+bloco cerâmico ou de concreto 14/19 cm, parapeito, drywall, caixilhos), informando só a altura; a linha fica travada
+com a origem gravada e dois cliques nela reabrem a escolha.
 """
 from __future__ import annotations
 
@@ -16,6 +20,7 @@ from PySide6.QtWidgets import (
     QVBoxLayout, QWidget,
 )
 
+from estructo.cargas import alvenarias as alv
 from estructo.cargas import somatorios as som
 from estructo.modelo import elementos as el
 from estructo.unidades import de_interna, formatar_numero, ler_numero, para_interna, unidade_de_apresentacao
@@ -25,6 +30,7 @@ from estructo_ui.tema import CORES
 COLUNAS = ("Natureza", "Valor", "Unidade", "Descrição", "Caso")
 COLUNAS_LINEARES = ("Natureza", "Valor", "Unidade", "Pontos (m): x; y | x; y", "Descrição", "Caso")
 GRANDEZA = {"Laje": "pressao", "Viga": "forca_por_comprimento"}
+DICA_PAREDE = "Parede pré-definida (peso × altura): dois cliques para trocar o tipo ou a altura"
 AVISO_TQS = "Não comparado com o TQS: os somatórios se conferem no K.7."
 
 
@@ -63,7 +69,10 @@ class JanelaCargasElemento(QDialog):
         self.botao_adicionar = QPushButton("Adicionar")
         self.botao_biblioteca = QPushButton("Da biblioteca…")
         self.botao_remover = QPushButton("Remover")
-        for b in (self.botao_adicionar, self.botao_biblioteca, self.botao_remover):
+        self.botao_parede = QPushButton("Parede…")
+        self.botao_parede.setToolTip("Parede pré-definida: escolha o tipo e informe só a altura (D-463)")
+        self.botao_parede.setVisible(tipo == "Viga")
+        for b in (self.botao_adicionar, self.botao_parede, self.botao_biblioteca, self.botao_remover):
             botoes.addWidget(b)
         botoes.addStretch(1)
         coluna.addLayout(botoes)
@@ -87,6 +96,8 @@ class JanelaCargasElemento(QDialog):
         coluna.addWidget(self.barra)
         self.botao_adicionar.clicked.connect(lambda: self.adicionar())
         self.botao_biblioteca.clicked.connect(lambda: self.escolher_da_biblioteca())
+        self.botao_parede.clicked.connect(lambda: self.adicionar_parede())
+        self.tabela.cellDoubleClicked.connect(lambda r, _c: self.editar_parede(r))
         self.botao_remover.clicked.connect(self.remover)
         self.tabela.itemChanged.connect(lambda *_: self._conferir())
         self.barra.aplicar.connect(self._aceitar)
@@ -116,12 +127,16 @@ class JanelaCargasElemento(QDialog):
         botoes = QHBoxLayout()
         self.botao_adicionar_linear = QPushButton("Adicionar parede")
         self.botao_remover_linear = QPushButton("Remover parede")
-        for b in (self.botao_adicionar_linear, self.botao_remover_linear):
+        self.botao_parede_linear = QPushButton("Parede pré-definida…")
+        self.botao_parede_linear.setToolTip("Escolha o tipo e informe só a altura; depois digite os pontos (D-463)")
+        for b in (self.botao_adicionar_linear, self.botao_parede_linear, self.botao_remover_linear):
             botoes.addWidget(b)
         botoes.addStretch(1)
         coluna.addLayout(botoes)
         self.botao_adicionar_linear.clicked.connect(lambda: self.adicionar_linear())
         self.botao_remover_linear.clicked.connect(self.remover_linear)
+        self.botao_parede_linear.clicked.connect(lambda: self.adicionar_parede(linear=True))
+        self.tabela_lineares.cellDoubleClicked.connect(lambda r, _c: self.editar_parede(r, linear=True))
         self.tabela_lineares.itemChanged.connect(lambda *_: self._conferir())
         todas = getattr(elemento, "excecoes", None)
         if any(isinstance(c, dict) and "cargas_lineares" in c for c in (todas.values() if isinstance(todas, dict)
@@ -147,6 +162,11 @@ class JanelaCargasElemento(QDialog):
         unidade.setFlags(unidade.flags() & ~Qt.ItemFlag.ItemIsEditable)
         pontos = QTableWidgetItem(texto_dos_pontos(carga.pontos))
         descricao = QTableWidgetItem(carga.descricao)
+        if alv.da_origem(carga.origem):                 # D-463: parede pré-definida, valor = peso × altura
+            natureza.setEnabled(False)
+            for item in (valor, descricao):
+                item.setFlags(item.flags() & ~Qt.ItemFlag.ItemIsEditable)
+                item.setToolTip(DICA_PAREDE)
         for k, item in ((1, valor), (2, unidade), (3, pontos), (4, descricao)):
             t.setItem(r, k, item)
         t.setCellWidget(r, 5, self._combo_caso(natureza, carga.caso))
@@ -190,6 +210,62 @@ class JanelaCargasElemento(QDialog):
                                             t.cellWidget(r, 5).currentData() or ""))
         return saida
 
+    # --- paredes pré-definidas (D-463) -----------------------------------------------------------------
+    def perguntar_parede(self, codigo: str = "", altura: float | None = None) -> tuple[str, float] | None:
+        """(código, altura) escolhidos na janela «Parede»; None se cancelou. Gancho dos testes."""
+        from estructo_ui.janelas.parede import JanelaParede
+        j = JanelaParede(codigo or self._ultima_parede[0], altura, self.perfil, self)
+        if j.exec() != QDialog.DialogCode.Accepted:
+            return None
+        return j.escolha()
+
+    _ultima_parede: tuple[str, float | None] = ("", None)
+
+    def _carga_da_parede(self, codigo: str, altura: float) -> tuple[float, str, dict]:
+        self._ultima_parede = (codigo, None)
+        return alv.carga_linear(codigo, altura), alv.descricao(codigo, altura), alv.origem(codigo, altura)
+
+    def adicionar_parede(self, linear: bool = False) -> bool:
+        """Na viga: uma carga linear a mais. Na laje (`linear`): uma parede sobre a laje, sem pontos (digite-os)."""
+        escolha = self.perguntar_parede()
+        if escolha is None:
+            return False
+        q, texto, origem = self._carga_da_parede(*escolha)
+        if linear:
+            self._linha_linear(el.CargaLinearLaje([], "Permanente", q, texto, origem))
+            self.tabela_lineares.selectRow(self.tabela_lineares.rowCount() - 1)
+        else:
+            self._linha(el.CargaAplicada("Permanente", q, texto, origem))
+            self.tabela.selectRow(self.tabela.rowCount() - 1)
+        self._conferir()
+        return True
+
+    def editar_parede(self, r: int, linear: bool = False) -> bool:
+        """Dois cliques numa linha de parede pré-definida: troca o tipo ou a altura (natureza e caso ficam)."""
+        origens = self._origens_lineares if linear else self._origens
+        atual = alv.da_origem(origens[r]) if 0 <= r < len(origens) else None
+        if atual is None:
+            return False
+        escolha = self.perguntar_parede(*atual)
+        if escolha is None:
+            return False
+        q, texto, origem = self._carga_da_parede(*escolha)
+        t = self.tabela_lineares if linear else self.tabela
+        col_descricao = 4 if linear else 3
+        t.blockSignals(True)
+        t.item(r, 1).setText(formatar_numero(de_interna(q, "forca_por_comprimento", self.unidade_linear if linear
+                                                        else self.unidade), 3))
+        t.item(r, col_descricao).setText(texto)
+        t.blockSignals(False)
+        origens[r] = origem
+        if linear:
+            m, _v, tp, pe = self._exibidos_lineares[r]
+            self._exibidos_lineares[r] = (t.item(r, 1).text(), q, tp, pe)
+        else:
+            self._exibidos[r] = (t.item(r, 1).text(), q)
+        self._conferir()
+        return True
+
     # --- caso de carga (D-460) ------------------------------------------------------------------------
     def _combo_caso(self, natureza: QComboBox, atual: str, travada: bool = False) -> QComboBox:
         """Os casos da natureza escolhida; trocar a natureza volta ao caso padrão dela."""
@@ -227,9 +303,10 @@ class JanelaCargasElemento(QDialog):
         unidade.setFlags(unidade.flags() & ~Qt.ItemFlag.ItemIsEditable)
         descricao = QTableWidgetItem(som.descricao_da_carga(carga) if travada else carga.descricao)
         if travada:
+            dica = DICA_PAREDE if alv.da_origem(carga.origem) else "Da biblioteca: " + som.descricao_da_carga(carga)
             for item in (valor, descricao):
                 item.setFlags(item.flags() & ~Qt.ItemFlag.ItemIsEditable)
-                item.setToolTip("Da biblioteca: " + som.descricao_da_carga(carga))
+                item.setToolTip(dica)
         for k, item in ((1, valor), (2, unidade), (3, descricao)):
             self.tabela.setItem(r, k, item)
         self.tabela.setCellWidget(r, 4, self._combo_caso(natureza, carga.caso, travada))

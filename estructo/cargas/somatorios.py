@@ -303,6 +303,10 @@ def _lineares_validas(laje) -> list:
 def descricao_da_carga(c) -> str:
     if c.origem:
         o = c.origem
+        if "alvenaria" in o:          # D-463: parede pré-definida (peso × altura); a descrição já diz qual
+            from estructo.cargas import alvenarias as alv
+            par = alv.da_origem(o)
+            return c.descricao or (alv.descricao(*par) if par else "parede")
         return f"{o.get('tabela', '')} › {o.get('categoria', '')} › {o.get('descricao', '')}".strip(" ›")
     return c.descricao or "carga digitada"
 

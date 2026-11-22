@@ -3590,7 +3590,10 @@ def _chamada_porta(f: _Folha, det: Detalhamento, p: calc.Pilar, pos: Posicao,
         ys = sorted(y for _, y in cruz)
         sentido = 1.0 if sobe else -1.0
         for i in range(0, 41):
-            y_a = (planta[3] + 2.0 * t if sobe else planta[1] - 2.0 * t) + sentido * i * t
+            # Estructo (Eng. Rodrigo, 22/11/2026): o rótulo junto à última barra, não além da planta toda
+            inicio = ((ys[-1] if sobe else ys[0]) + sentido * 2.0 * t if f.evitar_textos
+                      else (planta[3] + 2.0 * t if sobe else planta[1] - 2.0 * t))
+            y_a = inicio + sentido * i * t
             x_fim = estacao + lado * larg
             rot = _rotulo_dois_andares(estacao, y_a, x_fim, linha1, linha2, t, _recuo(f))
             if f.livre(f.caixa(rot)) or i == 40:
@@ -3604,7 +3607,9 @@ def _chamada_porta(f: _Folha, det: Detalhamento, p: calc.Pilar, pos: Posicao,
         xs = sorted(x for x, _ in cruz)
         sentido = 1.0 if sobe else -1.0
         for i in range(0, 41):
-            x_a = (planta[2] + 2.0 * t if sobe else planta[0] - 2.0 * t) + sentido * i * t
+            inicio = ((xs[-1] if sobe else xs[0]) + sentido * 2.0 * t if f.evitar_textos
+                      else (planta[2] + 2.0 * t if sobe else planta[0] - 2.0 * t))
+            x_a = inicio + sentido * i * t
             x_fim = x_a + sentido * larg
             rot = _rotulo_dois_andares(x_a, estacao, x_fim, linha1, linha2, t, _recuo(f))
             if f.livre(f.caixa(rot)) or i == 40:

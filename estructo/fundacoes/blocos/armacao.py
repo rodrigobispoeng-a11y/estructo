@@ -91,6 +91,10 @@ class Parametros:
     # padrão: a bitola desce até a ancoragem caber na altura) ou "corta dobra" (opção 2: a bitola fica e a dobra é
     # cortada na altura útil)
     altura_dobra_tirante: str = "diminui bitola"
+    # critérios do TQS «Igualar armaduras das direções x e y (blocos "quadrados")» e «Diferença máxima entre dimensões
+    # p/ considerar o bloco quadrado» (Eng. Rodrigo, 21/11/2026: Sim e 9 cm no modelo do escritório)
+    igualar_quadrado: bool = True
+    dif_quadrado_cm: float = 9.0
 
 
 @dataclass(frozen=True)
@@ -593,7 +597,7 @@ def armar_maior(bloco: Bloco, nec: Necessidades, par: Parametros = Parametros())
     for f in nec.faixas:
         if f.direcao not in ("x", "y"):
             raise ForaDoDominio("tirante fora das direções x e y: detalhe automático não disponível (D-249)")
-    quadrado = abs(lx - ly) < 0.5
+    quadrado = par.igualar_quadrado and abs(lx - ly) <= par.dif_quadrado_cm + 1e-9
     if quadrado:
         # bloco quadrado em planta: a mesma armadura nas duas direções, a maior delas, para a obra não trocar as
         # direções (Nakajima, Martins e Martins, Manual de boas práticas: montagem das armaduras, 2025, cap. 4)

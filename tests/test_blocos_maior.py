@@ -177,3 +177,31 @@ def test_ancoragem_que_nao_cabe_na_altura_diminui_a_bitola():
     corta = ar.armar_bloco(b, nec, ar.Parametros(altura_dobra_tirante="corta dobra"))
     assert [(p.bitola, p.quantidade, p.trechos) for p in corta.pecas if p.familia == "faixa x"][0] == \
         (20.0, 10, (86, 383, 86))
+
+
+def test_quadrado_pelo_criterio_de_9_cm():
+    """Critérios do TQS do escritório (Eng. Rodrigo, 21/11/2026): igualar x e y em bloco «quadrado», com diferença
+    máxima de 9 cm entre os lados. 240 × 248 (8 cm) é quadrado: a faixa y de 10 cm² sai com a bitola e a quantidade da x
+    de 20 cm², como no bloco 240 × 240; 240 × 250 (10 cm) não é: a y sai menor. Com o critério desligado, nem o
+    240 × 240 iguala."""
+    def bloco(ly):
+        est = tuple(Estaca(f"E{i}", x, y, 0.60) for i, (x, y) in enumerate(
+            [(x, y) for y in (-0.75, 0.75) for x in (-0.75, 0.75)], 1))
+        cont = ((-1.20, -ly / 2), (1.20, -ly / 2), (1.20, ly / 2), (-1.20, ly / 2))
+        return Bloco("BQ", cont, 1.20, est, (PilarNoBloco("P1", 0.0, 0.0, retangulo(0.40, 0.40)),),
+                     embutimento=0.05, cobrimento=0.03)
+    nec = ar.Necessidades(as_dist_x=5.0, as_dist_y=3.0, as_face=1.0,
+                          faixas=(ar.Faixa("x", -0.75, 20.0), ar.Faixa("x", 0.75, 20.0), ar.Faixa("y", -0.75, 10.0),
+                                  ar.Faixa("y", 0.75, 10.0)))
+
+    def faixas(b, par=ar.Parametros()):
+        por = {}
+        for p in ar.armar_bloco(b, nec, par).pecas:
+            por.setdefault(p.familia, p)
+        return (por["faixa x"].bitola, por["faixa x"].quantidade), (por["faixa y"].bitola, por["faixa y"].quantidade)
+    fx, fy = faixas(bloco(2.48))
+    assert fx == fy
+    fx, fy = faixas(bloco(2.50))
+    assert fx != fy
+    fx, fy = faixas(bloco(2.40), ar.Parametros(igualar_quadrado=False))
+    assert fx != fy

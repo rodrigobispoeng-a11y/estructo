@@ -6,13 +6,14 @@ pelo shaft apoiam. É uma viga de seção b × h:
 - esforços: as barras da grelha da laje que ficam dentro do retângulo da nervura (S.5: linha da grelha no eixo dela),
   envoltória de ELU (M+ tracionando embaixo, M−, |V|), como em `lajes.esforcos`;
 - flexão: `vigas.flexao.dimensionar_md` (17.2.2, retângulo b × h; NBR 6118 17.3.5.2.1 para a mínima);
-- cortante: `vigas.cortante.dimensionar` modelo I (17.4.2.2), estribos φ5 de 2 ramos, s ≤ s_max (18.3.3.2);
-- detalhamento (hipóteses conservadoras da D-447, item 8): 2 barras embaixo e 2 em cima (porta-estribos φ6,3, ou as
-  do M−), estribo fechado; as barras entram na vigota de apoio até a face oposta menos o cobrimento.
+- cortante: SEM estribos (decisão do Eng. Rodrigo, 22/11/2026 13h12 Cuiabá); verificação de VSd ≤ VRd1 (19.4.1,
+  elemento sem armadura transversal), com aviso quando não atende;
+- detalhamento (D-447, item 8): 2 barras embaixo e 2 em cima (φ6,3, ou as do M−); as barras entram na vigota de apoio
+  até a face oposta menos o cobrimento.
 
 Reforço da abertura (capa, junto da tela): a tela interrompida pelo shaft é reposta nas faces dele, metade de cada lado
 (D-447, item 9, hipótese conservadora): As por face = as,tela · dimensão da abertura / 2, no mínimo 2 φ6,3; as barras
-passam ℓb (9.4.2.4, boa aderência) além dos cantos.
+passam máx(ℓb (9.4.2.4, boa aderência); 50 cm) além dos cantos.
 """
 from __future__ import annotations
 
@@ -22,10 +23,12 @@ from dataclasses import dataclass, field
 from estructo.lajes import dimensionamento as dm
 
 BITOLAS_NERVURA = (8.0, 10.0, 12.5, 16.0)      # mm, barras de baixo (2 por nervura)
-BITOLAS_REFORCO = (6.3, 8.0, 10.0)             # mm, reforço das faces da abertura (2 por face)
-PORTA_ESTRIBO = 6.3                            # mm
-ESTRIBO = 5.0                                  # mm
-FOLGA_ESTRIBO_CM = 5.0                         # primeiro e último estribo a 5 cm das faces de apoio
+BITOLAS_REFORCO = (6.3, 8.0, 10.0, 12.5, 16.0)  # mm, reforço das faces da abertura (2 por face)
+# critérios do escritório (Eng. Rodrigo, 22/11/2026 13h13 Cuiabá): `lajes_trelicada_reforco_bitola_minima` e
+# `lajes_trelicada_reforco_alem_da_face`; estes são os padrões
+BITOLA_MIN_REFORCO = 12.5                      # mm
+ALEM_DA_FACE_MIN = 0.50                        # m: o reforço passa no mínimo isto além da face da abertura
+PORTA_ESTRIBO = 6.3                            # mm, barras de cima (mínimo)
 
 
 def _ceil5(cm: float) -> int:
@@ -49,10 +52,7 @@ class ArmaduraNervura:
     phi_inf: float = 8.0
     n_sup: int = 2
     phi_sup: float = PORTA_ESTRIBO
-    phi_estribo: float = ESTRIBO
-    s_estribo_cm: int = 20
-    n_estribos: int = 2
-    c_estribo_cm: int = 0
+    vrd1: float = 0.0                  # kN, 19.4.1 (sem armadura transversal)
     c_barra_cm: int = 0                # comprimento das barras longitudinais
     avisos: list = field(default_factory=list)
 
@@ -72,10 +72,10 @@ def armar_nervura(b: float, h: float, comprimento: float, md_pos: float, md_neg:
                   cobrimento: float, apoio: float = 0.0, fyk: float = 500.0) -> ArmaduraNervura:
     """Armadura da nervura b × h (m) de `comprimento` (m) com os esforços de cálculo; `apoio`: quanto as barras entram
     em cada vigota de apoio (m)."""
-    from estructo.vigas import armacao as va, cortante as vc, flexao as vf
+    from estructo.vigas import flexao as vf
     a = ArmaduraNervura([], "", b, h, comprimento, md_pos, md_neg, vd)
-    # d' = c + φt + φ/2 com φ = 10 mm (hipótese da D-447; a bitola sai depois e só pode reduzir d')
-    d_linha = cobrimento + ESTRIBO / 1000.0 + 0.005
+    # d' = c + φ/2 com φ = 10 mm (hipótese da D-447; a bitola sai depois e só pode reduzir d')
+    d_linha = cobrimento + 0.005
     r_inf = vf.dimensionar_md(b, h, d_linha, fck, max(md_pos, 0.0), fyk)
     a.as_inf = r_inf.as_adotada
     if r_inf.armadura_dupla or not r_inf.ok:
@@ -90,18 +90,15 @@ def armar_nervura(b: float, h: float, comprimento: float, md_pos: float, md_neg:
         a.as_sup = r_sup.as_adotada
     a.phi_sup = next((p for p in (PORTA_ESTRIBO, *BITOLAS_NERVURA) if 2 * dm.area_barra(p) >= a.as_sup - 1e-9),
                      BITOLAS_NERVURA[-1])
-    # estribos: modelo I, φ5 com 2 ramos; s pela Asw necessária (com a mínima), limitado por s_max
+    # cortante sem estribos (19.4.1): τRd = 0,25·fctd, fctd = 0,7·0,3·fck^(2/3)/γc (8.2.5), k = |1,6 − d| ≥ 1 (barras
+    # de baixo de apoio a apoio), ρ1 = As1/(bw·d) ≤ 0,02, VRd1 = τRd·k·(1,2 + 40ρ1)·bw·d
     d = h - d_linha
-    rc = vc.dimensionar(b * 100, d * 100, vf.concreto(fck), max(vd, 0.0))
-    asw = max(rc.asw_calc, rc.asw_min)                    # cm²/cm, os 2 ramos
-    s = 2 * dm.area_barra(ESTRIBO) / asw if asw > 0 else rc.s_max
-    a.s_estribo_cm = int(math.floor(min(s, rc.s_max) + 1e-9))
-    if rc.vsd > rc.vrd2:
-        a.avisos.append(f"nervura: VSd = {vd:.1f} kN > VRd2 = {rc.vrd2:.1f} kN (bielas); aumentar a nervura")
-    util = comprimento * 100 - 2 * FOLGA_ESTRIBO_CM
-    a.n_estribos = max(2, int(math.floor(util / a.s_estribo_cm + 1e-9)) + 1) if util > 0 else 2
-    bi, hi = b * 100 - 2 * cobrimento * 100, h * 100 - 2 * cobrimento * 100
-    a.c_estribo_cm = int(math.ceil(2 * (bi + hi) + 2 * va.gancho_estribo(ESTRIBO) - 1e-9))
+    fctd = 0.7 * 0.3 * min(fck, 50.0) ** (2.0 / 3.0) / 1.4
+    rho1 = min(a.n_inf * dm.area_barra(a.phi_inf) * 1e-4 / (b * d), 0.02)
+    a.vrd1 = 0.25 * fctd * 1000.0 * max(1.0, 1.6 - d) * (1.2 + 40 * rho1) * b * d
+    if vd > a.vrd1 + 1e-9:
+        a.avisos.append(f"nervura {b * 100:.0f}×{h * 100:.0f}: VSd = {vd:.2f} kN > VRd1 = {a.vrd1:.2f} kN (19.4.1, "
+                        "sem estribos); aumentar a nervura")
     a.c_barra_cm = _ceil5((comprimento + 2 * apoio) * 100)
     return a
 
@@ -156,10 +153,12 @@ def area_tela(phi_mm: float, espacamento_cm: float) -> float:
 
 
 def reforcar_abertura(contorno, painel, as_tela: float, fck: float, cobrimento: float, fyk: float = 500.0,
-                      afastamento: float = 0.04) -> list[ReforcoAbertura]:
+                      afastamento: float = 0.04, bitola_min: float = BITOLA_MIN_REFORCO,
+                      alem_da_face: float = ALEM_DA_FACE_MIN) -> list[ReforcoAbertura]:
     """Barras de reforço nas 4 faces da abertura retangular `contorno` (m), na capa: As por face = as_tela (cm²/m) ×
     dimensão da abertura na outra direção / 2, no mínimo 2 φ6,3; a barra passa ℓb além de cada canto (limitada às faces
-    do painel menos o cobrimento) e fica a `afastamento` da face."""
+    do painel menos o cobrimento) e fica a `afastamento` da face. `bitola_min` e `alem_da_face`: os critérios do
+    escritório (no mínimo φ12,5 e 50 cm além da face da abertura)."""
     from estructo.vigas import armacao as va
     from estructo.vigas import parametros as pm
     x0, x1 = min(q[0] for q in contorno), max(q[0] for q in contorno)
@@ -168,10 +167,13 @@ def reforcar_abertura(contorno, painel, as_tela: float, fck: float, cobrimento: 
     for face, direcao, dim_outra, pos in (("y0", "x", y1 - y0, y0 - afastamento), ("y1", "x", y1 - y0, y1 + afastamento),
                                           ("x0", "y", x1 - x0, x0 - afastamento), ("x1", "y", x1 - x0, x1 + afastamento)):
         as_nec = as_tela * dim_outra / 2.0
-        phi = next((p for p in BITOLAS_REFORCO if 2 * dm.area_barra(p) >= as_nec - 1e-9), BITOLAS_REFORCO[-1])
+        phi = next((p for p in BITOLAS_REFORCO if p >= bitola_min - 1e-9 and 2 * dm.area_barra(p) >= as_nec - 1e-9),
+                   BITOLAS_REFORCO[-1])
         lb = va.lb_cm(fck, phi, fyk, True, pm.PADRAO) / 100.0
+        # pedido do Eng. Rodrigo (22/11/2026 13h13 Cuiabá): no negativo, no mínimo 50 cm a partir da face da abertura
+        lb = max(lb, alem_da_face)
         lo, hi, l0, l1 = (x0, x1, painel.x0, painel.x1) if direcao == "x" else (y0, y1, painel.y0, painel.y1)
-        nominal = _ceil5((hi - lo + 2 * lb) * 100)          # face + 2 ℓb, para cima em 5 cm
+        nominal = _ceil5((hi - lo + 2 * lb) * 100)          # face + 2·máx(ℓb; 50 cm), para cima em 5 cm
         meio = (lo + hi) / 2
         a, b = max(meio - nominal / 200.0, l0 + cobrimento), min(meio + nominal / 200.0, l1 - cobrimento)
         # sem espaço no painel: a barra termina no cobrimento da face da viga e o comprimento desce a 5 cm
@@ -202,14 +204,14 @@ def juntar_reforcos_nas_nervuras(nervuras: list[ArmaduraNervura], reforcos: list
             ficam.append(r)
             continue
         alvo.as_sup += r.as_nec
-        alvo.phi_sup = next((p for p in (PORTA_ESTRIBO, *BITOLAS_NERVURA) if 2 * dm.area_barra(p) >= alvo.as_sup - 1e-9),
-                            BITOLAS_NERVURA[-1])
+        alvo.phi_sup = max(r.phi, next((p for p in (PORTA_ESTRIBO, *BITOLAS_NERVURA)
+                                        if 2 * dm.area_barra(p) >= alvo.as_sup - 1e-9), BITOLAS_NERVURA[-1]))
     return ficam
 
 
 def lado_de_fora(a: ArmaduraNervura, vazios) -> float:
     """+1 ou −1: o lado (na coordenada transversal da nervura) oposto ao vazio mais próximo; é onde a faixa dos
-    estribos e as chamadas ficam, fora do shaft."""
+    chamadas ficam, fora do shaft."""
     k = 0 if a.direcao == "y" else 1
     c = (min(q[k] for q in a.retangulo) + max(q[k] for q in a.retangulo)) / 2
     if not vazios:

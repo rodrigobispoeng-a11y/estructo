@@ -98,6 +98,8 @@ def processar_pavimento(projeto, edificio, pavimento_id: str, ocorrencia: int = 
     trelicas = tuple(str(t) for t in _crit(projeto, edificio, "lajes_trelicas", pav.id))
     adicionais = tuple(float(b) for b in _crit(projeto, edificio, "lajes_trelicada_bitolas_adicional", pav.id))
     tela = str(_crit(projeto, edificio, "lajes_trelicada_tela", pav.id))
+    reforco = (float(_crit(projeto, edificio, "lajes_trelicada_reforco_bitola_minima", pav.id)),
+               float(_crit(projeto, edificio, "lajes_trelicada_reforco_alem_da_face", pav.id)))
 
     def cob_viga(v):
         return float(v.cobrimento) if getattr(v, "cobrimento", None) is not None else \
@@ -110,7 +112,7 @@ def processar_pavimento(projeto, edificio, pavimento_id: str, ocorrencia: int = 
         res.lajes[laje.id] = lp
         if laje.tipo == "Treliçada":
             _trelicada(lp, laje, edificio, pav, ocorrencia, proc, par, malha, cob_viga, lam, trelicas, adicionais,
-                       dobra, submultiplo, minimo, dobra_viga, (pm1, pm2, demais), tela)
+                       dobra, submultiplo, minimo, dobra_viga, (pm1, pm2, demais), tela, reforco)
             continue
         if laje.tipo != "Maciça" or laje.nervura is not None:
             lp.erro = f"laje {laje.tipo.lower()} fica para a L.10"
@@ -132,7 +134,8 @@ def processar_pavimento(projeto, edificio, pavimento_id: str, ocorrencia: int = 
 
 
 def _trelicada(lp, laje, edificio, pav, ocorrencia, proc, par, malha, cob_viga, lam, trelicas, adicionais, dobra,
-               submultiplo, minimo, dobra_viga, agrupamento, tela: str = "Q61") -> None:
+               submultiplo, minimo, dobra_viga, agrupamento, tela: str = "Q61",
+               reforco: tuple = (12.5, 0.50)) -> None:
     """Fatia 5 (22/11/2026): vigotas (`lajes.trelicada`) e os negativos da capa pelo motor da maciça."""
     from estructo.modelo import enchimentos as en
     from estructo.modelo import pavimento_tipo as pt
@@ -172,7 +175,8 @@ def _trelicada(lp, laje, edificio, pav, ocorrencia, proc, par, malha, cob_viga, 
             phi_t, s_t, _kg = TELAS.get(tela, TELAS["Q61"])
             for v in vazios:
                 lp.reforcos_aberturas += ab.reforcar_abertura(v, lp.painel, ab.area_tela(phi_t, s_t), par.fck,
-                                                              par.cobrimento, par.fyk)
+                                                              par.cobrimento, par.fyk, bitola_min=reforco[0],
+                                                              alem_da_face=reforco[1])
             lp.reforcos_aberturas = ab.juntar_reforcos_nas_nervuras(lp.nervuras_armadas, lp.reforcos_aberturas)
             for a in lp.nervuras_armadas:
                 lp.trelicada.avisos += a.avisos

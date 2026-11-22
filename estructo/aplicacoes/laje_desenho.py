@@ -157,13 +157,10 @@ def _caixa_texto(t, mm, centro_base: bool):
     return [(x + u * c - v * s_, y + u * s_ + v * c) for u, v in ((a0, 0), (a0 + w, 0), (a0 + w, h), (a0, h))]
 
 
-AFASTA_FAIXA_ESTRIBO = 0.06       # m: a faixa dos estribos da nervura fica fora dela, do lado oposto ao shaft
-
-
 def ferros_das_nervuras(lp, face: str, proxima: int, escala: int) -> tuple[list, int]:
     """S.5 (pedido de 22/11/2026): os ferros das nervuras transversais dos shafts e o reforço das aberturas da laje
-    treliçada processada `lp`. Positiva (INFERIOR): as 2 barras de baixo de cada nervura e os estribos (barra
-    representativa atravessando a nervura e a faixa ao lado, fora do shaft). Negativa (SUPERIOR): as 2 barras de cima
+    treliçada processada `lp`. Positiva (INFERIOR): as 2 barras de baixo de cada nervura (sem estribos, decisão do Eng.
+    Rodrigo de 22/11/2026). Negativa (SUPERIOR): as 2 barras de cima
     de cada nervura e o reforço das faces da abertura na capa. Marcas a partir de `proxima` + 1; devolve os objetos e a
     última marca."""
     from estructo.desenho import ferro_desenho as fd
@@ -192,13 +189,13 @@ def ferros_das_nervuras(lp, face: str, proxima: int, escala: int) -> tuple[list,
         def pt(u, t):
             return (t, u) if a.direcao == "y" else (u, t)
         n, phi = (a.n_inf, a.phi_inf) if face == dm.INFERIOR else (a.n_sup, a.phi_sup)
-        # zonas da nervura além do shaft (fora das barras de reforço das faces dele): numa a chamada das barras, na
-        # outra a dos estribos; o lado de fora (oposto ao shaft) decide qual, para as duas nervuras ficarem espelhadas
+        # zonas da nervura além do shaft (fora das barras de reforço das faces dele): a chamada das barras numa delas,
+        # pelo lado de fora (oposto ao shaft), espelhada entre as duas nervuras
         sg = ab.lado_de_fora(a, getattr(lp, "vazios_laje", ()))
         v_lo, v_hi = ab.extensao_do_vazio(a, getattr(lp, "vazios_laje", ()))
         z_hi = (max(v_hi + 0.10, u0), u1 + e)
         z_lo = (u0 - e, min(v_lo - 0.10, u1))
-        z_barra, z_estribo = (z_hi, z_lo) if sg < 0 else (z_lo, z_hi)
+        z_barra = z_hi if sg < 0 else z_lo
         cs = sorted({v.coord for v in lp.trelicada.vigotas})
 
         def no_vao(zona):
@@ -215,39 +212,13 @@ def ferros_das_nervuras(lp, face: str, proxima: int, escala: int) -> tuple[list,
         # chamada horizontal em duas linhas («2 N1 ø 8» / «C=220»), do lado de fora (oposto ao shaft)
         larg_b = max(largura_do_texto(f"{n} N{barra.marca} ø {phi:g}", alt),
                      largura_do_texto(f"C={a.c_barra_cm}", alt)) * mm
-        alt_fx = fd._altura("texto.faixa")
-        # a faixa dos estribos fica fora (lado oposto ao shaft); o texto «(L)» dela, do lado esquerdo no sentido de
-        # leitura, não pode cair sobre a nervura: com a faixa à direita/acima, ela se afasta mais a altura do texto
-        afasta = AFASTA_FAIXA_ESTRIBO + ((alt_fx + 2 * fd.AFASTAMENTO_TEXTO_MM) * mm if sg > 0 else 0.0)
-        tf = c + sg * (a.b / 2 + afasta)
-        # as chamadas (barras e estribos) também ficam fora, além da linha da faixa, cada uma num vão entre vigotas
-        fora = tf if face == dm.INFERIOR else c + sg * a.b / 2
+        fora = c + sg * a.b / 2                    # a chamada fica do lado de fora (oposto ao shaft)
         ub = no_vao(z_barra)
         if a.direcao == "y":
             barra.chamada = [fora + sg * (1.5 * mm + larg_b / 2), ub + alto / 2]
         else:
             barra.chamada = [ub, fora + (1.5 * mm + alto if sg > 0 else -1.5 * mm)]
         objetos.append(dd.ObjetoDesenho(nivel=N_FERRO, ferro=barra))
-        if face != dm.INFERIOR:
-            continue
-        # estribos: barra representativa atravessando a nervura no meio da outra zona; faixa ao lado, fora do shaft
-        ue = no_vao(z_estribo)
-        f0 = u0 + ab.FOLGA_ESTRIBO_CM / 100.0
-        f1 = f0 + (a.n_estribos - 1) * a.s_estribo_cm / 100.0
-        est = Ferro(pontos=[pt(ue, c - sg * a.b / 2), pt(ue, tf)], bitola=a.phi_estribo, aco=aco(a.phi_estribo),
-                    marca=marca(("estribo", a.phi_estribo, a.s_estribo_cm, a.c_estribo_cm)),
-                    faixa=[pt(f0, tf), pt(f1, tf), a.s_estribo_cm / 100.0, a.n_estribos],
-                    comprimento_cm=a.c_estribo_cm, arcos=[])
-        # o «(L)» da faixa no meio do shaft (as zonas além dele têm as chamadas)
-        w_fx = largura_do_texto(f"({round((f1 - f0) * 100):d})", alt_fx)
-        est.recuo_texto_faixa_mm = max(0.0, (f1 - (v_lo + v_hi) / 2) / mm - fd.recuo_texto_faixa_laje_mm(est) - w_fx / 2)
-        largura = max(largura_do_texto(f"{a.n_estribos} N{est.marca} ø {a.phi_estribo:g}", alt),
-                      largura_do_texto(f"C/{a.s_estribo_cm} C={a.c_estribo_cm}", alt)) * mm
-        if a.direcao == "y":
-            est.chamada = [tf + sg * (1.5 * mm + largura / 2), ue + alto / 2]
-        else:
-            est.chamada = [ue, tf + (1.5 * mm + alto if sg > 0 else -1.5 * mm)]
-        objetos.append(dd.ObjetoDesenho(nivel=N_FERRO, ferro=est))
     if face == dm.SUPERIOR:
         for r in getattr(lp, "reforcos_aberturas", ()) or ():
             (xa, ya), (xb, yb) = r.eixo

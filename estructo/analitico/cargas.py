@@ -100,7 +100,7 @@ def carregar_grelha(projeto, edificio, snap: ct.AnalysisSnapshot, pavimento_id: 
         concentradas += _coberturas_na_grelha(edificio, pav, ocorrencia, snap, geo, vigas_da_grelha, diag)   # D-464
         concentradas += _trechos_na_grelha(edificio, pav, ocorrencia, snap, geo, vigas_da_grelha, diag)      # D-467
         concentradas += _regioes_na_grelha(edificio, pav, ocorrencia, snap, geo, vigas_da_grelha, diag)      # D-468
-    return _com_cargas(snap, cargas, diag, "grelha", concentradas)
+    return _com_cargas(snap, cargas, diag, "grelha", concentradas, usuario=_casos_do_usuario(projeto, edificio))
 
 
 def _sobre_laje(edificio, grelha, ponto) -> bool:
@@ -165,24 +165,24 @@ def _cargas_das_escadas(projeto, edificio, snap, geo, grelha, vigas, diag,
             dx, dy = c[0] - a[0], c[1] - a[1]
             posicao = min(max(((meio[0] - a[0]) * dx + (meio[1] - a[1]) * dy) / comp, 0.0), comp) if comp else 0.0
             textos = []
-            for caso in som.CASOS:
+            for caso in _casos_com_total(somas[chave], p.escada_id):
                 metade = somas[chave].get((p.escada_id, caso), 0.0) / 2
                 if metade == 0.0:
                     continue
                 m = metade * t
                 textos.append(f"{caso} {abs(m):.3f} kN·m")
-                origem = (ct.OrigemAnalitica(p.escada_id, p.revisao, "carga", None, p.ocorrencia, 1, MOTIVO[caso]),)
+                origem = (ct.OrigemAnalitica(p.escada_id, p.revisao, "carga", None, p.ocorrencia, 1, MOTIVO.get(caso, "cargas_lancadas")),)
                 concentradas.append(ct.CargaConcentrada(
                     ct.id_curto("M", caso, barra_id, p.escada_id, p.ponta, p.ocorrencia), caso, barra_id, posicao,
                     (0.0, 0.0, 0.0), (m * ux, m * uy, 0.0), origem))
             diag.append(ct.Diagnostico("aviso", "K9-ESCADA-TORCAO", f"{p.nome}: viga do balanço com torção; momento "
                                        f"no {p.ponta} (metade da carga × braço de {abs(t):.3f} m): "
                                        f"{'; '.join(textos)}, aplicado na barra mais carregada", p.escada_id))
-        for caso in som.CASOS:
+        for caso in _casos_com_total(somas[chave], p.escada_id):
             total = somas[chave].get((p.escada_id, caso), 0.0) / 2
             if total == 0.0:
                 continue
-            origem = (ct.OrigemAnalitica(p.escada_id, p.revisao, "carga", None, p.ocorrencia, 1, MOTIVO[caso]),)
+            origem = (ct.OrigemAnalitica(p.escada_id, p.revisao, "carga", None, p.ocorrencia, 1, MOTIVO.get(caso, "cargas_lancadas")),)
             for barra_id, fracao, trecho in partes:
                 _a, _b, comp = geo.trecho(barra_id)
                 largura = comp if trecho is None else trecho[1] - trecho[0]
@@ -228,7 +228,8 @@ def carregar_portico(projeto, edificio, snap: ct.AnalysisSnapshot) -> ct.Analysi
         diag.append(ct.Diagnostico("aviso", "K4-LAJES-PORTICO", "as cargas das lajes e das escadas chegam ao pórtico "
                                    "pela transferência da grelha (ANA-02, S.3b); ainda não aplicadas neste pórtico (a "
                                    "escada em balanço entre pilares já entra como barra, S.8a)"))
-    return _com_cargas(snap, cargas, diag, "ELU_vertical", concentradas=momentos, superficie=superficie)
+    return _com_cargas(snap, cargas, diag, "ELU_vertical", concentradas=momentos, superficie=superficie,
+                       usuario=_casos_do_usuario(projeto, edificio))
 
 
 # --- carga pontual da planta (D-461, D-462) ---------------------------------------------------------------------------
@@ -352,11 +353,16 @@ def _triangulo(pontas, ponto, vizinhos=10):
     return None if melhor is None else [(c, max(w, 0.0)) for c, w in melhor[1]]
 
 
-def _concentrada(c, natureza, barra_id, posicao, forca, momento, ocorrencia, sufixo="", arredondar=True):
+def _concentrada(c, natureza, barra_id, posicao, forca, momento, ocorrencia, sufixo="", arredondar=True,
+                edificio=None):
     """`arredondar=False` (D-468): forças e momentos sem o arredondamento do contrato, para quem ainda vai somar
-    muitas parcelas no mesmo ponto (`_juntar_cobertura` arredonda depois da soma, uma vez só)."""
+    muitas parcelas no mesmo ponto (`_juntar_cobertura` arredonda depois da soma, uma vez só). Com o `edificio`, a
+    parcela vai ao caso do usuário dela (D-469)."""
+    from estructo.modelo.casos_carga import nome_do_caso
     origem = (ct.OrigemAnalitica(c.id, c.revisao, "carga", None, ocorrencia, 1, "carga_pontual"),)
     caso = _caso_de(natureza)
+    if edificio is not None and getattr(c, "caso", None) is not None:
+        caso = nome_do_caso(edificio, c.caso(natureza), caso)
     ar = ct.arred if arredondar else float
     return ct.CargaConcentrada(ct.id_curto("CP", caso, barra_id, c.id, ocorrencia, sufixo), caso, barra_id,
                                ct.arred(posicao), tuple(ar(v) for v in forca), tuple(ar(v) for v in momento), origem)
@@ -423,7 +429,8 @@ def _pontuais_na_grelha(edificio, pav, ocorrencia, snap, geo, vigas_da_grelha, d
                 m = _transporte(r, f) if len(alvos) == 1 else (0.0, 0.0, 0.0)
                 if i == principal:
                     m = _soma3(m, momento)
-                saida.append(_concentrada(c, natureza, bid, pos, f, (m[0], m[1], 0.0), ocorrencia, i, arredondar))
+                saida.append(_concentrada(c, natureza, bid, pos, f, (m[0], m[1], 0.0), ocorrencia, i, arredondar,
+                                          edificio))
     return saida
 
 
@@ -471,7 +478,7 @@ def _pontuais_no_portico(edificio, snap, geo, vigas, lances, diag, lista_de=None
                     continue
                 r = (q[0] - p3[0], q[1] - p3[1], 0.0)
                 m = _soma3(_transporte(r, forca), momento)
-                saida.append(_concentrada(c, natureza, bid, pos, forca, m, inst.indice))
+                saida.append(_concentrada(c, natureza, bid, pos, forca, m, inst.indice, edificio=edificio))
     return saida
 
 
@@ -562,7 +569,8 @@ def _parcelas_da_cobertura(edificio, pav, ocorrencia, diag) -> list:
                                        "nesta planta para receber a cobertura; a carga fica fora (D-464)", cob.id))
         for (x, y), area in juntas.items():
             saida.append(CargaPontual(cob.nome, cob.id, [(x, y)], [0.0, 0.0, g * area, 0.0, 0.0],
-                                      [0.0, 0.0, q * area, 0.0, 0.0], revisao=cob.revisao))
+                                      [0.0, 0.0, q * area, 0.0, 0.0], cob.caso_permanente, cob.caso_variavel,
+                                      revisao=cob.revisao))
     return saida
 
 
@@ -638,7 +646,8 @@ def _parcelas_dos_trechos(pav, ocorrencia) -> list:
             q = float(c.valor) if c.natureza == NATUREZAS_CARGA[1] else 0.0
             for p, ds in _pontos_do_trecho(r.pontos, float(t[0]), float(t[1])):
                 saida.append(CargaPontual(r.nome, viga.id, [p], [0.0, 0.0, g * ds, 0.0, 0.0],
-                                          [0.0, 0.0, q * ds, 0.0, 0.0], revisao=viga.revisao))
+                                          [0.0, 0.0, q * ds, 0.0, 0.0], c.caso if g else "", c.caso if q else "",
+                                          revisao=viga.revisao))
     return saida
 
 
@@ -732,7 +741,8 @@ def _parcelas_das_regioes(pav, ocorrencia, diag=None) -> list:
             q = float(c.valor) if c.natureza == NATUREZAS_CARGA[1] else 0.0
             for p, a in _celulas_da_regiao(reg):
                 saida.append(CargaPontual(r.nome, laje.id, [p], [0.0, 0.0, g * a, 0.0, 0.0],
-                                          [0.0, 0.0, q * a, 0.0, 0.0], revisao=laje.revisao))
+                                          [0.0, 0.0, q * a, 0.0, 0.0], c.caso if g else "", c.caso if q else "",
+                                          revisao=laje.revisao))
     return saida
 
 
@@ -979,7 +989,7 @@ def balanco(snap: ct.AnalysisSnapshot) -> dict[str, tuple[float, float, float]]:
     """Por caso: (força vertical para baixo, kN; momento dela em torno do eixo x, Σ F·y; em torno do eixo y, Σ F·x),
     com cada carga no meio do trecho deformável da barra."""
     geo = _Geometria(snap)
-    saida = {c: [0.0, 0.0, 0.0] for c in som.CASOS}
+    saida = {c: [0.0, 0.0, 0.0] for c in (*som.CASOS, *(x.id for x in snap.casos))}   # D-469: e os do usuário
     for c in snap.cargas:
         (xa, ya, _za), (xb, yb, _zb), comp = geo.trecho(c.barra_id)
         t0, t1 = (0.0, 1.0) if c.trecho is None or comp <= 0.0 else (c.trecho[0] / comp, c.trecho[1] / comp)
@@ -1139,7 +1149,7 @@ def _distribuir_lineares(geo, laje, ocorrencia, barras, vigas, r, s: som.Somator
                                        f"{k + 1} ({p.caso}) vai inteira às barras de viga mais próximas (D-111)", laje.id))
         partes, avisos = _partes_da_linha(geo, barras, vigas, pontos, f"{r.nome}, carga linear {k + 1}", laje.id)
         diag += avisos
-        origem = (ct.OrigemAnalitica(laje.id, laje.revisao, "carga", None, ocorrencia, 1, MOTIVO[p.caso]),)
+        origem = (ct.OrigemAnalitica(laje.id, laje.revisao, "carga", None, ocorrencia, 1, MOTIVO.get(p.caso, "cargas_lancadas")),)
         for barra_id, fracao, trecho in partes:
             _a, _b, comp = geo.trecho(barra_id)
             largura = comp if trecho is None else trecho[1] - trecho[0]
@@ -1328,9 +1338,14 @@ def _resolver(m, alvo):
     return tuple(x)
 
 
+def _casos_com_total(totais, elemento_id) -> list[str]:
+    """Os casos fixos (na ordem de sempre) e, depois, os do usuário (D-469) que têm total no elemento."""
+    return [*som.CASOS, *sorted({c for e, c in totais if e == elemento_id and c not in som.CASOS})]
+
+
 def _distribuir(geo, elemento, ocorrencia, partes, totais, nome, diag) -> list[ct.CargaBarra]:
     saida = []
-    for caso in som.CASOS:
+    for caso in _casos_com_total(totais, elemento.id):
         total = totais.get((elemento.id, caso), 0.0)
         if total == 0.0:
             continue
@@ -1338,7 +1353,7 @@ def _distribuir(geo, elemento, ocorrencia, partes, totais, nome, diag) -> list[c
             diag.append(ct.Diagnostico("aviso", "K4-SEM-BARRA", f"{nome}: sem barra no modelo; {total:g} kN de "
                                        f"{caso} ficam fora do balanço", elemento.id))
             continue
-        origem = (ct.OrigemAnalitica(elemento.id, elemento.revisao, "carga", None, ocorrencia, 1, MOTIVO[caso]),)
+        origem = (ct.OrigemAnalitica(elemento.id, elemento.revisao, "carga", None, ocorrencia, 1, MOTIVO.get(caso, "cargas_lancadas")),)
         for barra_id, fracao in partes:
             _a, _b, comp = geo.trecho(barra_id)
             q = total * fracao / comp
@@ -1347,9 +1362,26 @@ def _distribuir(geo, elemento, ocorrencia, partes, totais, nome, diag) -> list[c
     return saida
 
 
-def _com_cargas(snap, cargas, diag, conjunto, concentradas=(), superficie=()) -> ct.AnalysisSnapshot:
+def _casos_do_usuario(projeto, edificio) -> dict:
+    """D-469: {nome: (tipo da ação, ψ)} dos casos do usuário, com o ψ padrão dos critérios do projeto."""
+    from estructo.analitico import combinacoes as cm
+    from estructo.fundacoes.blocos import cargas as cb
+    from estructo.modelo.casos_carga import casos_na_analise, cargas_do_edificio, caso_da_carga
+    if not getattr(edificio, "casos_carga", None):
+        return {}
+    # os casos em uso em qualquer planta: a grelha e o pórtico têm de ter os mesmos (a transferência leva cada caso
+    # da grelha ao caso de mesmo id no pórtico, S3-CASO)
+    em_uso = {caso_da_carga(edificio, c).nome for _o, _d, c in cargas_do_edificio(edificio) if getattr(c, "caso", "")}
+    _coef, psi = cm.coeficientes_do_projeto(projeto, edificio)
+    return {nome: (cb.PERMANENTE if natureza == "Permanente" else cb.VARIAVEL, p)
+            for nome, (natureza, p) in casos_na_analise(edificio, psi).items() if nome in em_uso}
+
+
+def _com_cargas(snap, cargas, diag, conjunto, concentradas=(), superficie=(), usuario=None) -> ct.AnalysisSnapshot:
     from estructo.analitico import empuxo_muro as em
     casos = tuple(ct.CasoAnalise(c, conjunto, "do somatório por pavimento (K.4a/K.4b)") for c in som.CASOS)
+    casos += tuple(ct.CasoAnalise(nome, conjunto, "caso do usuário (D-469)", tipo, p)        # D-469, em uso
+                   for nome, (tipo, p) in sorted((usuario or {}).items()))
     do_aterro = {g.caso for g in superficie} & set(em.CASOS)
     casos += tuple(ct.CasoAnalise(c, conjunto, "aterro do muro integrado (S.7c)") for c in em.CASOS if c in do_aterro)
     juntas: dict[str, list] = defaultdict(list)

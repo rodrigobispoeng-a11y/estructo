@@ -56,15 +56,16 @@ def test_casos_padrao_sempre_existem_e_nao_se_gravam(tmp_path):
     assert em_uso(e2, paredes.id) == 1
 
 
-def test_caso_do_usuario_soma_no_padrao_da_natureza_com_o_nome_na_descricao():
-    """D-460: 1,0 kN/m² × 10 m² = 10 kN no caso «Paredes» (permanente) somam no Permanente."""
+def test_caso_do_usuario_fica_no_caso_proprio_com_o_nome_na_descricao():
+    """1,0 kN/m² × 10 m² = 10 kN no caso «Paredes» (permanente). D-469 (fatia 4) substitui a regra provisória da D-460
+    («soma no Permanente até a fatia 4»): os 10 kN ficam no caso «Paredes» e o Permanente fica zero."""
     proj, ed, tipo, laje = _caso()
     paredes = CasoCarga("Paredes", "Permanente")
     ed.casos_carga.append(paredes)
     laje.cargas.append(el.CargaAplicada("Permanente", 1.0, "revestimento", caso=paredes.id))
     s = som.somar(proj, ed, tipo.id)
-    assert s.total("Permanente") == pytest.approx(10.0, rel=1e-12)
-    assert [p.descricao for p in s.parcelas if p.caso == "Permanente"] == ["[Paredes] revestimento"]
+    assert s.total("Paredes") == pytest.approx(10.0, rel=1e-12) and s.total("Permanente") == 0.0
+    assert [p.descricao for p in s.parcelas if p.caso == "Paredes"] == ["[Paredes] revestimento"]
 
 
 @pytest.mark.parametrize("estrago", ["inexistente", "natureza", "nome_repetido", "nome_padrao", "sem_nome"])

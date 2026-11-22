@@ -114,13 +114,24 @@ def divisoes_do_projeto(projeto, edificio) -> int:
 
 def combinacoes(casos, coef: cb.Coeficientes, psi_variavel: tuple[float, float, float],
                 tipos: dict[str, str] | None = None) -> tuple[list[CombinacaoAnalise], list[str]]:
-    """Combinações dos casos (ids do snapshot) pelo gerador dos blocos (com as só de permanentes, Q.4f). `coef` e
-    `psi_variavel` vêm dos critérios (`coeficientes_do_projeto`)."""
-    tipos = {**TIPO_DO_CASO, **{c: cb.DESAPRUMO for c in casos if str(c).startswith("Desaprumo ")}, **(tipos or {})}
+    """Combinações dos casos (ids, ou os `CasoAnalise` do snapshot) pelo gerador dos blocos (com as só de permanentes,
+    Q.4f). `coef` e `psi_variavel` vêm dos critérios (`coeficientes_do_projeto`). D-469: o `CasoAnalise` de um caso do
+    usuário traz o tipo e o ψ dele; o caso variável do usuário é uma ação variável a mais (principal por vez, as
+    outras com ψ0, NBR 8681 5.1.3.1)."""
+    proprios = {c.id: c for c in casos if not isinstance(c, str) and getattr(c, "tipo", "")}
+    casos = [c if isinstance(c, str) else c.id for c in casos]
+    tipos = {**TIPO_DO_CASO, **{c: cb.DESAPRUMO for c in casos if str(c).startswith("Desaprumo ")},
+             **{k: v.tipo for k, v in proprios.items()}, **(tipos or {})}
     faltam = [c for c in casos if c not in tipos]
     if faltam:
         raise ValueError(f"caso sem tipo de ação: {', '.join(faltam)}")
-    entrada = [cb.CasoCarga(c, tipos[c], psi=psi_variavel if tipos[c] == cb.VARIAVEL else None) for c in casos]
+
+    def psi_de(c):
+        if tipos[c] != cb.VARIAVEL:
+            return None
+        p = getattr(proprios.get(c), "psi", None)
+        return tuple(p) if p is not None else psi_variavel
+    entrada = [cb.CasoCarga(c, tipos[c], psi=psi_de(c)) for c in casos]
     geradas, avisos = cb.gerar(entrada, coef, com_peso_proprio=False)
     saida = [CombinacaoAnalise(c.nome, c.finalidade, tuple((p.caso, p.fator) for p in c.parcelas)) for c in geradas]
     return saida, list(avisos)

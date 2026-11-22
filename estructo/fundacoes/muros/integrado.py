@@ -315,7 +315,7 @@ def modelos_do_muro(projeto, edificio, muro) -> list[ModeloDoMuro]:
     for nome, sn, etapa, travadas in brutos:
         try:
             ids = [c.id for c in sn.casos]
-            combs, _avisos = cm.combinacoes(ids, coef, psi)
+            combs, _avisos = cm.combinacoes(sn.casos, coef, psi)       # D-469: tipo e ψ do caso do usuário
             combs += combinacoes_por_grupo(ids, coef, psi)
             res = cm.resolver_casos(sn)
         except Exception as erro:                       # Bloqueado, Mecanismo, caso sem tipo: vira mensagem do cálculo

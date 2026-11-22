@@ -600,8 +600,8 @@ def _barras_maior(bloco, pecas, nova, grupos_id: dict, contatos: set) -> None:
         perna = peca.trechos[0] / 100.0
         zb, zt = (g.z_bx, g.z_tx) if d == "x" else (g.z_by, g.z_ty)
         pares = []
-        for t in g.posicoes_gaiola(d):
-            cima = nova(peca, _u3(d, t, centro, meia, zt, zt + f / 2.0 - perna), f"gaiola {d}")
+        for t, tc in zip(g.posicoes_gaiola(d), g.posicoes_gaiola_cima(d)):
+            cima = nova(peca, _u3(d, tc, centro, meia, zt, zt + f / 2.0 - perna), f"gaiola {d}")
             baixo = nova(peca, _u3(d, t, centro, meia - f, zb, zb - f / 2.0 + perna), f"gaiola {d}")
             contatos.add(frozenset((cima.id, baixo.id)))            # traspasse das pernas
             pares.append((cima.id, baixo.id))

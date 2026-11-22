@@ -60,6 +60,10 @@ from estructo.fundacoes.blocos.contrato import Bloco
 from estructo.fundacoes.blocos.reacoes import ForaDoDominio
 
 FAIXA_SOBRE_DIAMETRO = 1.2          # NBR 6118:2023, 22.7.4.1.1
+# D-480 (Eng. Rodrigo, 22/11/2026: «diminui o espaçamento entre as barras nesse caso para que elas caibam dentro do
+# diâmetro da estaca e fiquem um pouco para dentro; só deixe os ferros fora do diâmetro da estaca quando tiver muitas
+# barras»): largura da faixa no desenho, das faces de fora das barras de ponta, quando as barras cabem nela
+FAIXA_DENTRO_DIAMETRO = 0.8
 DMAX_AGREGADO = 1.9                 # cm, brita 1 (hipótese até vir dos critérios)
 # espaço livre mínimo entre as faces das barras, horizontal e vertical, cm: 2,5 em vez dos 2 da NBR 6118:2023 18.3.2.2
 # (Eng. Rodrigo, 21/11/2026: «sempre mantenha no mínimo 2,5 cm entre as faces das barras»)
@@ -92,6 +96,11 @@ class Parametros:
     # padrão: a bitola desce até a ancoragem caber na altura) ou "corta dobra" (opção 2: a bitola fica e a dobra é
     # cortada na altura útil)
     altura_dobra_tirante: str = "diminui bitola"
+    # D-480 (Eng. Rodrigo, 22/11/2026: «adicione uma quantidade mínima de barras de tirantes sobre as estacas (mínimo 3
+    # barras) mesmo que isso diminua a bitola (mas não inferior a 8 mm)»): no arranjo do B10, cada faixa com pelo menos
+    # `barras_min_tirante` barras; a bitola desce até `bitola_min_tirante` para isso
+    barras_min_tirante: int = 3
+    bitola_min_tirante: float = 8.0
     # critérios do TQS «Igualar armaduras das direções x e y (blocos "quadrados")» e «Diferença máxima entre dimensões
     # p/ considerar o bloco quadrado» (Eng. Rodrigo, 21/11/2026: Sim e 9 cm no modelo do escritório)
     igualar_quadrado: bool = True
@@ -597,6 +606,20 @@ def barras_da_gaiola_na_faixa(largura: float, phi_t: float, phi_g: float, s_g: f
     return int(math.floor((largura + 2 * (ah + phi_max)) / s_g + 1e-9)) + 1
 
 
+def largura_faixa_desenho(phi_estaca: float, k: int, phi_t: float, phi_g: float, s_g: float) -> float:
+    """cm, largura da faixa do tirante no desenho (D-480): 0,8·φ da estaca (as barras dentro do diâmetro, um pouco
+    para dentro) se as k barras do tirante e as m da gaiola que caem nela (`barras_da_gaiola_na_faixa`) cabem com o
+    livre a_h (NBR 6118:2023 18.3.2.2): (k + m)·ømáx + (k + m − 1)·a_h ≤ largura; senão (muitas barras), 1,2·φ
+    (22.7.4.1.1), a largura em que a bitola foi escolhida (`_faixa_com_gaiola`)."""
+    dentro = FAIXA_DENTRO_DIAMETRO * phi_estaca
+    m = barras_da_gaiola_na_faixa(dentro, phi_t, phi_g, s_g)
+    phi_max = max(phi_t, phi_g) / 10.0
+    ah = max(LIVRE_MIN, phi_max, 1.2 * DMAX_AGREGADO)
+    if (k + m) * phi_max + (k + m - 1) * ah <= dentro + 1e-9:
+        return dentro
+    return FAIXA_SOBRE_DIAMETRO * phi_estaca
+
+
 def _faixa_com_gaiola(as_nec: float, largura: float, phi_g: float, s_g: int, par: Parametros,
                       ancora=None) -> tuple:
     """Tirante do arranjo do B10 (D-433 hipótese 6; Eng. Rodrigo, 21/11/2026: «deve ser verificado o espaçamento entre
@@ -606,7 +629,36 @@ def _faixa_com_gaiola(as_nec: float, largura: float, phi_g: float, s_g: int, par
     (NBR 6118:2023, 18.3.2.2). A menor bitola, a partir da da gaiola, que cabe numa camada; senão em duas (Q.9f5).
     `ancora(φ, camadas)`: a perna pedida pela ancoragem cabe na altura (critério do TQS «Altura da dobra da armadura
     principal», opção 1: diminui a bitola; D-435).
+    D-480 (Eng. Rodrigo, 22/11/2026): pelo menos `par.barras_min_tirante` barras (3). Se a escolha acima dá menos,
+    a bitola desce (até `par.bitola_min_tirante`, 8 mm) até ⌈As/A⌉ chegar ao mínimo, a maior bitola que chega e cabe;
+    se nem na menor chega, n = mínimo na menor bitola que cabe.
     Devolve (φ, n, camadas)."""
+    phi, n, camadas = _faixa_gaiola_sem_minimo(as_nec, largura, phi_g, s_g, par, ancora)
+    n_min = par.barras_min_tirante
+    if n >= n_min:
+        return phi, n, camadas
+
+    def _cabe(phi_, n_, cam_):
+        k = int(math.ceil(n_ / cam_))
+        m = barras_da_gaiola_na_faixa(largura, phi_, phi_g, s_g)
+        phi_max = max(phi_, phi_g) / 10.0
+        ah = max(LIVRE_MIN, phi_max, 1.2 * DMAX_AGREGADO)
+        return (k + m) * phi_max + (k + m - 1) * ah <= largura + 1e-9 and (ancora is None or ancora(phi_, cam_))
+    menores = [b for b in par.bitolas if par.bitola_min_tirante - 1e-9 <= b <= phi + 1e-9]
+    for cam in (1, 2):
+        for b in sorted(menores, reverse=True):
+            n_b = max(int(math.ceil(as_nec / _area(b) - 1e-9)), 1)
+            if n_b >= n_min and _cabe(b, n_b, cam):
+                return b, n_b, cam
+        for b in sorted(menores):
+            if _cabe(b, n_min, cam):
+                return b, n_min, cam
+    return phi, n, camadas          # nada com o mínimo cabe: fica a escolha sem o mínimo
+
+
+def _faixa_gaiola_sem_minimo(as_nec: float, largura: float, phi_g: float, s_g: int, par: Parametros,
+                             ancora=None) -> tuple:
+    """A escolha de `_faixa_com_gaiola` sem o mínimo de barras da D-480."""
     for camadas in (1, 2):
         for phi in (b for b in par.bitolas if b >= phi_g - 1e-9):
             n = max(int(math.ceil(as_nec / _area(phi) - 1e-9)), 1)

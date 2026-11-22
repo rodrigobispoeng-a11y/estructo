@@ -37,6 +37,17 @@ def _maior():
     return b, bm.documento(b, ar.armar_bloco(b, tm.NEC))
 
 
+def _grade():
+    """3 × 3 em grade (D-480): faixas pelos tirantes da treliça sobre as linhas de estacas."""
+    import tests.test_blocos_grade_tirantes as tg
+    from dataclasses import replace
+    b = replace(tg._bloco(3, 3), id="B9")          # nome diferente da marca de corte «B»
+    tre = tg._calc(b, N=9000.0)
+    nec = ar.Necessidades(as_dist_x=5.0, as_dist_y=5.0, as_face=1.5,
+                          faixas=tuple(ar.Faixa(d, p, a) for (d, p), a in sorted(ar.linhas_tirantes(tre).items())))
+    return b, bm.documento(b, ar.armar_bloco(b, nec))
+
+
 def _comum():
     import tests.test_blocos_desenho as td
     return td._doc()
@@ -53,7 +64,8 @@ def _caixa(a, mm):
     return x - h, y, x, y + w
 
 
-@pytest.mark.parametrize("fabrica", [_uma, _duas, _maior, _comum], ids=["1 estaca", "2 estacas", "B10", "B4"])
+@pytest.mark.parametrize("fabrica", [_uma, _duas, _maior, _grade, _comum],
+                         ids=["1 estaca", "2 estacas", "B10", "grade 3x3", "B4"])
 def test_planta_na_face_esquerda_logo_acima_da_planta(fabrica):
     b, doc = fabrica()
     mm = doc.aplicacao["escala"] / 1000.0

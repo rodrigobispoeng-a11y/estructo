@@ -33,6 +33,7 @@ NIVEIS = ((N_FORMA, "Vigas (forma de fundo)"), (N_PILAR, "Pilares"), (N_FERRO, "
           (N_TITULO, "Título"), (N_ESCALA, "Escala do título"), (N_ROTULO, "Títulos de vigas e pilares"))
 E = 50
 TITULO_MM, ESCALA_MM, NOME_MM, DIM_MM = 4.0, 2.0, 3.0, 2.0
+DIMENSAO_MM = 1.6                # dimensão de viga e pilar, menor que o nome (pedido de 22/11/2026)
 AFASTA_TITULO_VIGA_MM = 1.0      # do título da viga até a linha da face
 ROTULO_MM = 2.0                  # título de vigas e pilares da forma ao fundo («V1 20/60», «P1 20/20»)
 TITULO_ACIMA_MM = 12.0           # base do título acima do topo da planta (fora das faixas e chamadas)
@@ -71,9 +72,12 @@ def _forma(objetos, edificio, pavimento_id, mm, titulos: bool = True) -> None:
             pts = [p for c in fig.contornos for p in c]
             vx = max(p[0] for p in pts)
             vy = min(p[1] for p in pts)
-            for i, linha in enumerate(t for t in (fig.titulo, fig.dimensao) if t):
-                base = vy - (0.5 + ROTULO_MM + i * 1.6 * ROTULO_MM) * mm       # 0,5 mm abaixo do vértice
-                objetos.append(_texto(N_ROTULO, linha, (vx + 0.5 * mm, base), ROTULO_MM))
+            base = vy - (0.5 + ROTULO_MM) * mm                       # 0,5 mm abaixo do vértice
+            if fig.titulo:
+                objetos.append(_texto(N_ROTULO, fig.titulo, (vx + 0.5 * mm, base), ROTULO_MM))
+            if fig.dimensao:                         # dimensão menor que o nome (22/11/2026)
+                objetos.append(_texto(N_ROTULO, fig.dimensao, (vx + 0.5 * mm, base - (0.6 * ROTULO_MM + DIMENSAO_MM) * mm),
+                                      DIMENSAO_MM))
             continue
         ang = math.radians(fig.angulo_rotulo)
         x, y = fig.posicao_rotulo
@@ -83,9 +87,16 @@ def _forma(objetos, edificio, pavimento_id, mm, titulos: bool = True) -> None:
         lado = 1.0 if (x - e0[0]) * nrm[0] + (y - e0[1]) * nrm[1] >= 0 else -1.0
         x, y = x + lado * nrm[0] * AFASTA_TITULO_VIGA_MM * mm, y + lado * nrm[1] * AFASTA_TITULO_VIGA_MM * mm
         # a anotação «Texto» guarda a inserção à esquerda: centro e fim recuam a largura real da Romans
-        recua = {"inicio": 0.0, "fim": 1.0}.get(fig.ancora_rotulo, 0.5) * largura_do_texto(rotulo, ROTULO_MM) * mm
-        objetos.append(_texto(N_ROTULO, rotulo, (x - recua * math.cos(ang), y - recua * math.sin(ang)),
-                              ROTULO_MM, ang))
+        # o nome com ROTULO_MM e a dimensão menor (DIMENSAO_MM) na mesma linha, depois de um espaço (22/11/2026)
+        partes = [(fig.titulo or rotulo, ROTULO_MM)] + ([(fig.dimensao, DIMENSAO_MM)] if fig.titulo and fig.dimensao
+                                                         else [])
+        esp = largura_do_texto(" ", ROTULO_MM)
+        total = sum(largura_do_texto(t, h) for t, h in partes) + esp * (len(partes) - 1)
+        avanco = -{"inicio": 0.0, "fim": 1.0}.get(fig.ancora_rotulo, 0.5) * total
+        for t, h in partes:
+            objetos.append(_texto(N_ROTULO, t, (x + avanco * mm * math.cos(ang), y + avanco * mm * math.sin(ang)), h,
+                                  ang))
+            avanco += largura_do_texto(t, h) + esp
 
 
 def _ferro(faixa, pos, painel, h_dobra, marca) -> Ferro:

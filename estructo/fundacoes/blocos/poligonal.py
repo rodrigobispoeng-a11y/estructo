@@ -6,8 +6,8 @@ pelo Eng. Rodrigo, guardado só na pasta privada do projeto (nunca no repositór
 - cinta (N3 do modelo, «6 N3 ø6.3 C/12.5 C=649», anel fechado; aqui em duas barras abertas transpassadas nos lados
   vizinhos ao maior, pedido do Eng. Rodrigo de 22/11/2026): acompanha o contorno com a face de fora
   no cobrimento, distribuído na altura h − emb − c com a armadura das faces (como a pele dos outros blocos); a barra
-  curta percorre o lado maior e os dois vizinhos inteiros, a longa o resto do contorno e os mesmos vizinhos inteiros
-  (o traspasse na face toda, D-481 f), pontas retas; comprimento = soma dos trechos pela face de fora;
+  curta percorre o lado maior e entra ℓ0 = 40ø nos dois vizinhos, a longa o resto do contorno e os vizinhos inteiros
+  (o traspasse, D-481 f), pontas retas; comprimento = soma dos trechos pela face de fora;
 - malha x (N1, «2x10 N1 ø6.3 C/20 C=VAR»): em cada posição um ∩ de cima e um U de baixo (a gaiola do B10, pernas
   ⌈(H + 40ø)/2⌉, H = h − emb − c), barras paralelas a x distribuídas em y por dentro da cinta; o trecho reto de cada
   barra é a corda do contorno por dentro da cinta na altura dela (N1A, N1B…, de baixo para cima);
@@ -171,8 +171,8 @@ def polilinha_cinta(poli, lados: tuple[int, ...], d: float, phi_m: float, por_de
 
 
 def perna_cinta(peca) -> float | None:
-    """m: perna da barra curta encurtada; None = a face vizinha inteira (D-481 f: «face toda»)."""
-    return None
+    """m: a perna (traspasse) da barra curta da cinta, pela medida dela (`trechos[0]`); None na longa e no anel."""
+    return peca.trechos[0] / 100.0 if peca.lados and len(peca.lados) == 3 else None
 
 
 def folga_dobra_cinta(contorno, phi_cinta: float, aco: str = "50A") -> float:
@@ -478,9 +478,11 @@ def armar_poligonal(bloco: Bloco, nec: ar.Necessidades, par: ar.Parametros = ar.
     phi_p, s_p, n_p = ar._malha(nec.as_face * altura_p / 100.0, altura_p, par, par.bitola_min_pele, par.s_max_pele)
     # em duas barras abertas transpassadas nos lados vizinhos ao maior (`lados_cinta`), medidas pela face de fora
     cintas = []
-    # traspasse nos lados vizinhos: as duas barras cobrem a face vizinha inteira (D-481 f, Eng. Rodrigo 22/11/2026)
+    # traspasse nos lados vizinhos: a barra longa cobre a face vizinha inteira e a perna da curta só o comprimento de
+    # traspasse ℓ0 = 40ø (o da pele, D-249), ao cm para cima, no máximo a face (D-481 f, Eng. Rodrigo 22/11/2026 14h51)
+    l0 = math.ceil(par.traspasse_pele * phi_p / 10.0 - 1e-9) / 100.0
     for lados_b, dentro in zip(lados_cinta(contorno), (True, False)):
-        pts = polilinha_cinta(contorno, lados_b, c / 100.0, phi_p / 1000.0, dentro)
+        pts = polilinha_cinta(contorno, lados_b, c / 100.0, phi_p / 1000.0, dentro, l0 if dentro else None)
         segs = [math.hypot(q[0] - p[0], q[1] - p[1]) * 100 for p, q in zip(pts, pts[1:])]
         cintas.append(ar.Peca("cinta", phi_p, n_p, s_p, tuple(ar._mais_proximo(v) for v in segs),
                               comprimento=ar._meio_para_cima(sum(segs)), lados=lados_b))

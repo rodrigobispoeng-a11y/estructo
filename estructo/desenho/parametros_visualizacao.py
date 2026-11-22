@@ -47,6 +47,9 @@ ABAS: dict[str, tuple[tuple[str, str, tuple[tuple[str, str], ...]], ...]] = {
                                            ("Muro", "titulo"), ("Muro", "dimensao"))),   # P.6c2
         ("laje.blocos", "Blocos sobre estacas", (("Bloco", "contorno"), ("Bloco", "preenchimento"), ("Bloco", "estacas"),
                                                  ("Bloco", "titulo"), ("Bloco", "dimensao"))),   # Q.2b2
+        ("laje.cortinas", "Cortinas de estacas", (("Cortina", "contorno"), ("Cortina", "preenchimento"),
+                                                  ("Cortina", "estacas"), ("Cortina", "titulo"),
+                                                  ("Cortina", "dimensao"))),   # P.6h1
     ),
     "Outros": (
         ("outros.eixos", "Eixos de locação", (("Eixo", "linha"), ("Eixo", "bolha"), ("Eixo", "texto"))),

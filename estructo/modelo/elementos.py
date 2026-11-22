@@ -960,7 +960,8 @@ def religar_elementos(edificio, mapa_pavimentos: dict[str, str]) -> None:
         for elemento in (*pav.vigas, *pav.lajes, *pav.aberturas, *pav.bordos, *pav.desenhos,
                          *getattr(pav, "furos_viga", ()), *getattr(pav, "volumetria", ()), *getattr(pav, "escadas", ()),
                          *getattr(pav, "blocos", ()), *getattr(pav, "sapatas", ()),
-                         *getattr(pav, "vigas_alavanca", ()), *getattr(pav, "muros", ())):   # muros: 21/11/2026
+                         *getattr(pav, "vigas_alavanca", ()), *getattr(pav, "muros", ()),   # muros: 21/11/2026
+                         *getattr(pav, "cortinas", ())):
             antigo, elemento.id = elemento.id, _novo_id()
             mapa[antigo] = elemento.id
     def _chave(chave: str) -> str:

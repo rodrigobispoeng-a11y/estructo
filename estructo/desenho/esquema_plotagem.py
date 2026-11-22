@@ -62,6 +62,8 @@ PARTES: dict[str, dict[str, str]] = {
              "dimensao": "texto"},                     # P.6c2: muro de arrimo (fuste em planta e a base tracejada)
     "Bloco": {"contorno": "linha", "preenchimento": "hachura", "estacas": "linha", "titulo": "texto",
               "dimensao": "texto"},                    # Q.2b2: bloco sobre estacas (contorno e estacas tracejadas)
+    "Cortina": {"contorno": "linha", "preenchimento": "hachura", "estacas": "linha", "titulo": "texto",
+                "dimensao": "texto"},                  # P.6h1: viga de coroamento e as estacas tracejadas embaixo
     "Furo de viga": {"quadro": "linha", "titulo": "texto"},
     "Volumetria": {"projecao": "linha"},          # N.2: projeção tracejada dos sólidos de volumetria
     "Vizinho": {"linha": "linha"},

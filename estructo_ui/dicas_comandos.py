@@ -73,6 +73,8 @@ DICAS = {
                                "(outra sapata ou um pilar) e tecle Enter ou o botão direito. " + ESC,
     "fundacoes.calcular_bloco": "Selecione um bloco na planta: a janela pede os esforços por pilar e abre o "
                                 "visualizador (reações, bielas e tirantes).",
+    "geotecnia.cortina_estacas": "Clique os pontos do eixo das estacas (solo contido à esquerda do sentido); Enter ou o "
+                                 "botão direito concluem, U desfaz o ponto. Tipologia, Ø e espaçamento no painel. " + ESC,
     "geotecnia.verificar": "Selecione um muro de arrimo na planta: a janela calcula a estabilidade e o "
                            "dimensionamento em cada etapa, com o arranjo adotado e os avisos.",
     "fundacoes.calcular_sapata": "Selecione uma sapata na planta: a janela pede os esforços por pilar e mostra o "

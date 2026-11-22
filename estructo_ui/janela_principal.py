@@ -174,7 +174,7 @@ PREFIXO_DESENHO = {"Texto": "T", "Nível": "N", "Inclinação": "I", "Nota": "NT
 # P.16a: «Dados da fundação» e «Alterar fundação» abrem a janela do lançamento destes, preenchida
 FUNDACOES_EDITAVEIS = ("BlocoEstacas", "Sapata", "VigaAlavanca")
 # PLA-50: comandos que o botão direito ou o Enter repetem (os de lançamento e edição na planta)
-REPETIVEIS = frozenset({*OPCOES_DO_COMANDO, "lajes.bordo", "lajes.escada", "geotecnia.muro_arrimo", "modelagem.abertura", "lajes.furo_capa", "vigas.apoios", "editar.mover", "editar.copiar",
+REPETIVEIS = frozenset({*OPCOES_DO_COMANDO, "lajes.bordo", "lajes.escada", "geotecnia.muro_arrimo", "geotecnia.cortina_estacas", "modelagem.abertura", "lajes.furo_capa", "vigas.apoios", "editar.mover", "editar.copiar",
                         "editar.espelhar", "editar.rodar", "editar.escalar", "editar.estender", "desenho.linha", *(f"desenho.{c}" for c in FORMAS_DESENHO),
                         *(f"desenho.{c}" for c in ANOTACOES_DESENHO)})
 from estructo_ui.tema import CORES
@@ -1725,7 +1725,8 @@ class JanelaPrincipal(QMainWindow):
         for e in self.projeto.edificios if self.projeto else ():
             for pav in e.pavimentos:
                 for lista in (pav.lajes, pav.aberturas, pav.bordos, pav.desenhos, pav.furos_viga, pav.volumetria,
-                              pav.escadas, pav.blocos, pav.muros, pav.sapatas, pav.vigas_alavanca):   # P.6i2
+                              pav.escadas, pav.blocos, pav.muros, pav.sapatas, pav.vigas_alavanca,
+                              pav.cortinas):   # P.6i2, P.6h1
                     obj = next((o for o in lista if o.id == ident), None)
                     if obj is not None:
                         return obj
@@ -1844,6 +1845,14 @@ class JanelaPrincipal(QMainWindow):
                                    [jel.AtributosMuro(o, pav, self._edificio_do_pavimento(pav)) for o, pav in pares],
                                    objetos[0].nome)
             return
+        from estructo.modelo.cortinas import CortinaEstacas
+        if objetos and all(isinstance(o, CortinaEstacas) for o in objetos):      # P.6h1
+            pares = [(o, self._pavimento_do_objeto(o)) for o in objetos]
+            ed = self._edificio_do_pavimento(pares[0][1])
+            self.inspector.mostrar(jel.com_pavimentos(jel.DESCRICAO_CORTINA, ed),
+                                   [jel.AtributosCortina(o, pav, self._edificio_do_pavimento(pav)) for o, pav in pares],
+                                   objetos[0].nome)
+            return
         from estructo.modelo.elementos import Sapata, VigaAlavanca
         for classe, descricao, atributos in ((Sapata, jel.DESCRICAO_SAPATA, jel.AtributosSapata),        # P.6i3b
                                              (VigaAlavanca, jel.DESCRICAO_VIGA_ALAVANCA, jel.AtributosVigaAlavanca)):
@@ -1888,7 +1897,8 @@ class JanelaPrincipal(QMainWindow):
             for pav in e.pavimentos:
                 if any(x is objeto for x in (*pav.vigas, *pav.lajes, *pav.aberturas, *pav.bordos, *pav.desenhos,
                                              *pav.furos_viga, *pav.volumetria, *pav.escadas,
-                                             *pav.blocos, *pav.muros, *pav.sapatas, *pav.vigas_alavanca)):   # P.6i2
+                                             *pav.blocos, *pav.muros, *pav.sapatas, *pav.vigas_alavanca,
+                                             *pav.cortinas)):   # P.6i2, P.6h1
                     return pav
         return None
 
@@ -2557,6 +2567,9 @@ class JanelaPrincipal(QMainWindow):
         if tipo == "Muro":
             self._lancar_muro(pontos)
             return
+        if tipo == "Cortina":
+            self._lancar_cortina(pontos)
+            return
         op = self._opcoes_do_lancamento()
         if not op:
             return
@@ -2641,6 +2654,38 @@ class JanelaPrincipal(QMainWindow):
             return False
         self.statusBar().showMessage(f"{nome} lançado: {mu.comprimento(muro):.2f} m; ajuste a seção no painel "
                                      "(as armaduras saem do dimensionamento)".replace(".", ",", 1), 6000)
+        return True
+
+    def iniciar_cortina(self) -> bool:
+        """P.6h1 e P.17f: cortina de estacas lançada como o muro: cada clique é um vértice do eixo das estacas; Enter ou
+        botão direito concluem, U desfaz o vértice, Esc sai. Tipologia, diâmetro, espaçamento e viga de coroamento
+        vêm do padrão do domínio e se ajustam no painel."""
+        planta = self._planta_de_trabalho()
+        if planta is None:
+            self.statusBar().showMessage("Abra o modelador na planta para lançar a cortina de estacas", 4000)
+            return False
+        planta.iniciar_lancamento("Cortina")
+        self._ultimo_comando = "geotecnia.cortina_estacas"
+        self.statusBar().showMessage("Cortina de estacas: clique os pontos do eixo das estacas (solo contido à "
+                                     "esquerda do sentido); Enter conclui, U desfaz o ponto, Esc sai", 6000)
+        return True
+
+    def _lancar_cortina(self, pontos) -> bool:
+        from estructo.modelo import cortinas as ct
+        from estructo.modelo.titulos import padrao_do_tipo, proximo_titulo
+        planta = self._planta_de_trabalho()
+        e = planta.edificio if planta else None
+        pav = next((p for p in e.pavimentos if p.id == planta.pavimento_ativo), None) if e else None
+        if pav is None or len(pontos) < 2:
+            return False
+        nome = proximo_titulo(padrao_do_tipo(self.projeto.padroes_titulo if self.projeto else [], "CortinaEstacas"),
+                              [x.nome for x in pav.cortinas])
+        cortina = ct.CortinaEstacas(nome=nome, pontos=[(float(x), float(y)) for x, y in pontos])
+        if not self._executar_dominio(criar(e, cortina, pav.id)):
+            return False
+        n = len(ct.estacas_em_planta(cortina))
+        self.statusBar().showMessage(f"{nome} lançada: {ct.comprimento(cortina):.2f} m, {n} estacas; ajuste a "
+                                     "tipologia e o diâmetro no painel".replace(".", ",", 1), 6000)
         return True
 
     def iniciar_escada(self) -> bool:
@@ -3764,7 +3809,7 @@ class JanelaPrincipal(QMainWindow):
                 continue
         alvos.discard(None)
         candidatos = [*e.pilares, *pav.vigas, *pav.lajes, *pav.aberturas, *pav.bordos, *pav.desenhos,
-                      *pav.furos_viga, *pav.escadas, *pav.muros, *e.eixos]
+                      *pav.furos_viga, *pav.escadas, *pav.muros, *pav.cortinas, *e.eixos]
         achados = frozenset(o.id for o in candidatos if chave(o) in alvos)
         self._selecionar_do_3d(achados)
         self.statusBar().showMessage(f"Selecionar semelhantes: {len(achados)} elemento(s)", 5000)
@@ -7761,6 +7806,7 @@ class JanelaPrincipal(QMainWindow):
         r.definir_acao("lajes.vigotas_justapostas", lambda: ench.iniciar_justapostas(self))
         r.definir_acao("lajes.apagar_enchimentos", lambda: ench.apagar_todos(self))
         r.definir_acao("geotecnia.muro_arrimo", self.iniciar_muro)          # P.6c2
+        r.definir_acao("geotecnia.cortina_estacas", self.iniciar_cortina)   # P.6h1
         r.definir_acao("geotecnia.verificar", self.calcular_muro_selecionado)   # P.6c8d1
         r.definir_acao("modelagem.abertura", lambda: self.iniciar_abertura())
         r.definir_acao("editar.copiar", self.copiar_selecao)

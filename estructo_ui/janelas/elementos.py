@@ -14,6 +14,7 @@ from typing import Any
 from estructo.modelo import Edificio, Pavimento
 from estructo.modelo import elementos as el
 from estructo.modelo import muros as muros_mod
+from estructo.modelo import cortinas as cortinas_mod
 from estructo.modelo.titulos import PadraoTitulo, padrao_do_tipo, proximo_titulo
 from estructo.propriedades import CALCULADO, ESCOLHA, NUMERO, TEXTO, DescricaoObjeto, Propriedade
 
@@ -898,6 +899,113 @@ class AtributosMuro(_ComNiveis):
         elif fundacao == FUNDACAO_ESTACAS or (estaca and atual is not None):
             import dataclasses
             campos["estacas"] = dataclasses.replace(atual or muros_mod.EstacasMuro(), **estaca)
+        return campos
+
+
+# P.6h1 e P.17f: cortina de estacas no painel (as convenções do MuroCalc, `murocalc/cortina`, só leitura)
+AJUDA_CORTINA = ("Cortina de estacas moldadas in loco com viga de coroamento (convenção do MuroCalc). <b>Espaçada</b>: "
+                 "s &gt; D; <b>justaposta</b>: s ≥ D; <b>secante</b>: sobreposição (D + Dp)/2 − s &gt; 0 e 2·s ≥ máx(D, "
+                 "Dp), com a secundária (armada, Ø D) e a primária (Ø Dp). Em cada trecho o espaçamento real é o "
+                 "comprimento dividido pelo número de vãos, com estaca nas pontas. <b>H</b>: altura da escavação, do "
+                 "topo do terreno contido ao fundo.")
+AJUDA_TIPOLOGIA_CORTINA = AJUDA_CORTINA + " Trocar a tipologia põe o espaçamento inicial dela (MuroCalc, D-112)."
+DESCRICAO_CORTINA = DescricaoObjeto("Cortina de estacas", "cortina_estacas", (
+    Propriedade("nome", "Nome", "Identificação", TEXTO, botoes=BOTOES_TITULO),
+    Propriedade("tipologia", "Tipologia", "Estacas", ESCOLHA,
+                opcoes=tuple((t, t) for t in cortinas_mod.TIPOLOGIAS_CORTINA), ajuda=AJUDA_TIPOLOGIA_CORTINA),
+    Propriedade("lado_contido", "Lado do solo contido", "Estacas", ESCOLHA,
+                opcoes=(("À esquerda da linha", "Esquerdo"), ("À direita da linha", "Direito")),
+                ajuda="Lado do solo contido em relação ao sentido da linha (do primeiro ao último ponto); o outro "
+                      "lado é a escavação."),
+    Propriedade("tipo_estaca", "Tipo de estaca", "Estacas", ESCOLHA,
+                opcoes=tuple((t, t) for t in cortinas_mod.TIPOS_ESTACA_CORTINA)),
+    _medida("diametro", "Ø da estaca (D)", "Estacas", ajuda=AJUDA_CORTINA),
+    Propriedade("diametro_primaria", "Ø da primária (Dp, só secante)", "Estacas", NUMERO, grandeza="dimensao_secao",
+                minimo=0.0, minimo_inclusivo=False, casas=1, obrigatorio=False, ajuda=AJUDA_CORTINA),
+    Propriedade("espacamento", "Espaçamento máximo (s, eixo a eixo)", "Estacas", NUMERO, grandeza="comprimento",
+                minimo=0.0, minimo_inclusivo=False, casas=2, ajuda=AJUDA_CORTINA),
+    Propriedade("estacas", "Estacas", "Estacas", CALCULADO, calcular=lambda o: o.get("estacas")),
+    _medida("largura_viga", "Largura da viga de coroamento (b)", "Viga de coroamento"),
+    _medida("altura_viga", "Altura da viga de coroamento (h)", "Viga de coroamento"),
+    Propriedade("altura_escavacao", "Altura da escavação (H)", "Níveis", NUMERO, grandeza="comprimento", minimo=0.0,
+                minimo_inclusivo=False, casas=2, ajuda=AJUDA_CORTINA),
+    Propriedade("dfs", "DFS (desnível do topo)", "Níveis", NUMERO, grandeza="dimensao_secao", casas=1,
+                ajuda=AJUDA_DESNIVEL, figura="desnivel"),
+    *_propriedades_nivel("nivel_topo", "Topo"),
+    *_propriedades_nivel("nivel_escavacao", "Fundo da escavação"),
+    Propriedade("integrado", "Integrada ao pórtico", "Análise", ESCOLHA, opcoes=SIM_NAO, ajuda=AJUDA_INTEGRADO_MURO),
+    Propriedade("metodo", "Método do empuxo", "Solo e empuxo", ESCOLHA,
+                opcoes=(("Do edifício", METODO_DO_EDIFICIO), ("Rankine", "Rankine"), ("Coulomb", "Coulomb")),
+                ajuda=AJUDA_EMPUXO_MURO),
+    _sobreposicao("gama", "γ (peso específico natural)", "peso_especifico", minimo_inclusivo=False),
+    _sobreposicao("gama_sat", "γsat (peso específico saturado)", "peso_especifico", minimo_inclusivo=False),
+    _sobreposicao("phi", "φ' (ângulo de atrito efetivo)", "angulo", casas=1, maximo=_ANGULO_MAXIMO),
+    _sobreposicao("coesao", "c' (coesão efetiva)", "pressao"),
+    _sobreposicao("sobrecarga", "q (sobrecarga no terreno contido)", "pressao"),
+    _sobreposicao("nivel_agua", "NA do lado contido (cota)", "comprimento", casas=3, minimo=None),
+    _sobreposicao("nivel_agua_escavado", "NA do lado escavado (cota)", "comprimento", casas=3, minimo=None),
+    Propriedade("comprimento", "Comprimento", "Quantidades", CALCULADO, calcular=lambda o: o.get("comprimento")),
+))
+CALCULADOS_CORTINA = ("estacas", "comprimento")
+
+
+class AtributosCortina(_ComNiveis):
+    """P.6h1: adaptador do painel da cortina; aplica pelo comando de domínio `alterar` (diferença e desfazer). Trocar a
+    tipologia ou o diâmetro põe o espaçamento inicial da tipologia e a viga acompanha a estaca (b = D + 0,20, nunca
+    reduzida), como as regras de coerência do MuroCalc (`cortina/entradas.py`, D-112 e D-78 do app)."""
+    tipo_titulo = "CortinaEstacas"
+    dominio = True
+    lista = "cortinas"
+    NIVEIS = (("nivel_topo", "dfs", "topo"), ("nivel_escavacao", "altura_escavacao", "base"))
+
+    def __init__(self, cortina, pavimento: Pavimento | None = None, edificio: Edificio | None = None) -> None:
+        self.obj, self.pavimento, self.edificio = cortina, pavimento, edificio
+
+    def _equivalente(self, campo: str) -> float:
+        dfs = float(self.obj.dfs)
+        return dfs if campo == "nivel_topo" else round(dfs + float(self.obj.altura_escavacao), 9)
+
+    def titulos_em_uso(self) -> list[str]:
+        return [x.nome for x in self.pavimento.cortinas] if self.pavimento else [self.obj.nome]
+
+    def get(self, chave: str, padrao: Any = None) -> Any:
+        c = self.obj
+        lido = self._ler_nivel(chave)
+        if lido is not _NADA:
+            return lido
+        try:
+            if chave == "comprimento":
+                return f"{cortinas_mod.comprimento(c):.2f} m".replace(".", ",")
+            if chave == "estacas":
+                if cortinas_mod.validar_cortina(c, "cortina"):
+                    return "—"
+                est = cortinas_mod.estacas_em_planta(c)
+                primarias = sum(not e["armada"] for e in est)
+                return f"{len(est)}" + (f" ({len(est) - primarias} secundárias, {primarias} primárias)"
+                                        if primarias else "")
+        except (TypeError, ValueError, ZeroDivisionError, IndexError):
+            return "—"
+        if chave == "metodo" and c.metodo is None:
+            return METODO_DO_EDIFICIO
+        return getattr(c, chave, padrao)
+
+    def __getitem__(self, chave: str) -> Any:
+        return self.get(chave)
+
+    def campos_do_dominio(self, alteracoes: dict[str, Any]) -> dict[str, Any]:
+        campos = self._niveis_para_o_dominio({k: v for k, v in alteracoes.items() if k not in CALCULADOS_CORTINA})
+        if campos.get("metodo") == METODO_DO_EDIFICIO:
+            campos["metodo"] = None
+        c = self.obj
+        tipologia = campos.get("tipologia", c.tipologia)
+        d = campos.get("diametro", c.diametro)
+        dp = campos.get("diametro_primaria", c.diametro_primaria) if tipologia == "Secante" else None
+        if ("tipologia" in campos and campos["tipologia"] != c.tipologia) and "espacamento" not in campos:
+            campos["espacamento"] = cortinas_mod.s_inicial(tipologia, d, dp)
+        if {"diametro", "diametro_primaria"} & set(campos):
+            b = cortinas_mod.largura_viga_inicial(d, dp)
+            if b > campos.get("largura_viga", c.largura_viga) + 1e-9:
+                campos["largura_viga"] = b                              # a viga nunca é reduzida (D-78 do MuroCalc)
         return campos
 
 

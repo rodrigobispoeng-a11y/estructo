@@ -23,6 +23,7 @@ from estructo.modelo.volumetria import ObjetoVolumetria   # noqa: F401 (reexport
 from estructo.modelo.elementos import Sapata, VigaAlavanca   # noqa: F401 (reexportados; P.6i1)
 from estructo.modelo.elementos import Abertura, BlocoEstacas, DesenhoPlanta, Eixo, Escada, FechamentoBordo, FuroViga, Laje, LancePilar, Pilar, Viga   # noqa: F401 (reexportados)
 from estructo.modelo.muros import Muro   # noqa: F401 (reexportado; P.6c1)
+from estructo.modelo.cortinas import CortinaEstacas   # noqa: F401 (reexportado; P.6h1)
 from estructo.modelo.titulos import PadraoTitulo, padroes_iniciais
 from estructo.vistas import ModeloVista, modelos_iniciais, validar_modelos
 from estructo.estilo3d import EstiloVisualizacao
@@ -177,6 +178,7 @@ class Pavimento:
     muros: list[Muro] = field(default_factory=list)   # P.6c1: muros de arrimo em L desta planta (D-158)
     sapatas: list[Sapata] = field(default_factory=list)   # P.6i1: sapatas desta planta
     vigas_alavanca: list[VigaAlavanca] = field(default_factory=list)   # P.6i1: vigas alavanca das sapatas de divisa
+    cortinas: list[CortinaEstacas] = field(default_factory=list)   # P.6h1: cortinas de estacas desta planta
 
 
 def desnivel_do_nivel(pavimento: Pavimento, numero: Any) -> float:
@@ -555,7 +557,7 @@ class Projeto:
             for p in e.pavimentos:   # ID que não é texto é acusado em validar_relacoes
                 ids.extend(x.id for x in (*p.vigas, *p.lajes, *p.aberturas, *p.bordos, *p.desenhos, *p.furos_viga,
                                          *p.volumetria, *p.escadas, *p.blocos, *p.muros, *p.sapatas,
-                                         *p.vigas_alavanca)
+                                         *p.vigas_alavanca, *p.cortinas)
                            if isinstance(x.id, str))
         for lista in (self.materiais, self.secoes, self.criterios, self.regioes):
             ids.extend(x.id for x in lista)
@@ -910,6 +912,15 @@ def _validar(projeto: Projeto) -> list[Problema]:
                 p.extend(validar_niveis(e, muro, pav.id, bm))            # P.6c7d: níveis vinculados
                 if muro.nome and nomes_muros.count(muro.nome) > 1:
                     p.append(Problema(ERRO, f"{bm}.nome", f"{pav.nome}: nome de muro repetido ({muro.nome})."))
+            from estructo.modelo.cortinas import validar_cortina
+            nomes_cortinas = [x.nome for x in pav.cortinas]
+            for j, cortina in enumerate(pav.cortinas):           # P.6h1
+                bc = f"{base}.pavimentos[{k}].cortinas[{j}]"
+                p.extend(validar_cortina(cortina, bc))
+                p.extend(validar_empuxo_do_muro(e, cortina, bc, projeto))   # a mesma regra do muro
+                p.extend(validar_niveis(e, cortina, pav.id, bc))
+                if cortina.nome and nomes_cortinas.count(cortina.nome) > 1:
+                    p.append(Problema(ERRO, f"{bc}.nome", f"{pav.nome}: nome de cortina repetido ({cortina.nome})."))
             from estructo.modelo.elementos import validar_furo_viga
             vigas_da_planta = {v.id: v for v in pav.vigas}
             nomes_furos = [f.nome for f in pav.furos_viga]

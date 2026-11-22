@@ -839,6 +839,51 @@ def _figuras_muros(pavimento, camada: str) -> list[Figura]:
     return saida
 
 
+SEGMENTOS_CIRCULO_ESTACA = 32
+
+
+def _figuras_cortinas(pavimento, camada: str) -> list[Figura]:
+    """P.6h1 (pedido do Eng. Rodrigo de 13/11/2026): a cortina de estacas em planta, como o muro. Contorno: a viga de
+    coroamento (faixa de largura b centrada no eixo das estacas); arestas: os círculos das estacas embaixo dela, com a
+    parte "estacas" (tracejada no esquema padrão). Título e dimensão "Ø60 c/100" (cm) no início de leitura, como na
+    viga. Cortina com geometria inválida não desenha (a validação acusa)."""
+    from estructo.modelo import cortinas as ct
+    from estructo.modelo import pavimento_tipo as pt
+    saida = []
+    for cortina in getattr(pavimento, "cortinas", []):
+        c = pt.ler(cortina, pavimento.id, 1)
+        try:
+            if ct.validar_cortina(c, "cortina"):
+                continue
+            meia = float(c.largura_viga) / 2
+            esq, dir_ = ct.paralela(c.pontos, meia), ct.paralela(c.pontos, -meia)
+            contorno = _anti_horario(tuple(esq) + tuple(dir_[::-1]))
+            arestas = []
+            n = SEGMENTOS_CIRCULO_ESTACA
+            for e in ct.estacas_em_planta(c):
+                r = e["diametro"] / 2
+                circ = [(e["x"] + r * math.cos(2 * math.pi * k / n), e["y"] + r * math.sin(2 * math.pi * k / n))
+                        for k in range(n)]
+                arestas += [(circ[k], circ[(k + 1) % n]) for k in range(n)]
+            pontos = tuple((float(x), float(y)) for x, y in c.pontos)
+        except (TypeError, ValueError, ZeroDivisionError, IndexError):
+            continue
+        if pg.area(contorno) <= pg.TOL_AREA:
+            continue
+        k = ponta_do_titulo(pontos)
+        i, j = (0, 1) if k == 0 else (-1, -2)
+        faixa = (dir_[i], dir_[j], esq[j], esq[i])
+        posicao, angulo, ancora = rotulo_da_viga(pontos, faixa)
+        d, dp = ct.diametros(c)
+        texto_d = _cm(d) if dp == d else f"{_cm(d)}/{_cm(dp)}"
+        dfs = float(c.dfs)
+        saida.append(Figura(cortina.id, "Cortina", cortina.nome, (contorno,), camada=camada, eixo=pontos,
+                            titulo=cortina.nome, dimensao=f"Ø{texto_d} c/{_cm(c.espacamento)}",
+                            desnivel=-dfs if abs(dfs) > pg.TOL else None, posicao_rotulo=posicao,
+                            angulo_rotulo=angulo, ancora_rotulo=ancora, arestas=tuple(arestas)))
+    return saida
+
+
 def figuras_das_cubetas(edificio, pavimento_id: str) -> list[Figura]:
     """P.14: cubetas e blocos de enchimento das lajes do pavimento ativo, cada um como objeto da planta (seleção, brilho,
     arrasto, Delete), com o ID `<laje>#cubeta:<k>`. Contorno: a pegada (a maior das faces); arestas: a outra face.
@@ -1070,6 +1115,7 @@ def figuras_da_planta(edificio, pavimento_id: str, vizinhos: str = VIZINHOS_PADR
     saida += _figuras_lajes(pavimento, "ativo") + _figuras_bordos(pavimento, "ativo") + _figuras_escadas(pavimento,
                                                                                                          "ativo")
     saida += _figuras_muros(pavimento, "ativo")         # P.6c2
+    saida += _figuras_cortinas(pavimento, "ativo")      # P.6h1
     saida += _figuras_blocos(pavimento, "ativo", diametros_das_estacas(edificio))   # Q.2b2
     saida += _figuras_sapatas(edificio, pavimento, "ativo")   # P.6i2
     pilares = _figuras_pilares(edificio, pavimento)

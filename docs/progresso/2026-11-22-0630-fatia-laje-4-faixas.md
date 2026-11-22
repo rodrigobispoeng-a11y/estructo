@@ -19,3 +19,14 @@ por metro de seção, com envoltórias de máximos e mínimos; dimensionamento t
 Testes: tests/test_editor_grelha_esforcos.py, tests/test_fatia_laje_faixas.py, test_janela_criterios (177).
 Capturas: /mnt/project-files/estructo/fatia-laje/12 a 18.
 Pendências: armar as demais faixas com posição própria (após o ok); momento limite para excluir negativos.
+
+## Acréscimos (22/11, tarde)
+
+- Detalhamento arma pelas faixas editadas e pelas demais separadas (`armacao.armar_pelas_faixas`): uma posição por
+  região, positivo encurtado pelo grip vira barra reta, negativo de borda mantém a ponta na viga.
+- Botão «Usar» (e duplo clique) na tabela de esforços resistentes: grava bitola e espaçamento na faixa editada
+  (`edicao_faixas.usar`), recusa As abaixo da necessária, s acima do máximo e ø > h/8 (NBR 6118:2023 20.1); se a faixa
+  muda depois e a escolha deixa de cobrir, volta à automática.
+- Memória da laje lista as faixas editadas de cada camada (limites, alinhamentos, pico, Md, As, armadura escolhida ou
+  automática, OK).
+- Capturas: `fatia-laje/22-detalhe-pelas-faixas.png`, `23-propriedades-usar.png`, `24-planta-armadura-escolhida.png`.

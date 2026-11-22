@@ -148,11 +148,23 @@ def painel(edificio, pavimento, laje, cobrimento_viga, lambda_lim: float = 2.0) 
     return Painel(laje.id, laje.nome, x0, y0, x1, y1, float(laje.espessura), apoios, lambda_lim)
 
 
+def _tipo(laje) -> str:
+    """Maciça (sem nervura), Treliçada ou outro tipo (sem continuidade com nenhuma)."""
+    if laje.tipo == "Treliçada":
+        return "Treliçada"
+    if laje.tipo == "Maciça" and getattr(laje, "nervura", None) is None:
+        return "Maciça"
+    return ""
+
+
 def _vizinha(pavimento, laje, a, b):
-    """A laje maciça (sem nervura) do pavimento, outra que não `laje`, com lados cobrindo o segmento ab inteiro."""
+    """A laje do mesmo tipo (maciça sem nervura com maciça; fatia 5, 22/11/2026: treliçada com treliçada) do
+    pavimento, outra que não `laje`, com lados cobrindo o segmento ab inteiro. Maciça ao lado de treliçada fica como
+    borda nas duas (D-448)."""
     comp = math.dist(a, b)
+    tipo = _tipo(laje)
     for o in pavimento.lajes:
-        if o.id == laje.id or o.tipo != "Maciça" or getattr(o, "nervura", None) is not None:
+        if o.id == laje.id or not tipo or _tipo(o) != tipo:
             continue
         c = [tuple(map(float, p)) for p in o.contorno]
         if sum(_sobre(a, b, p, q) for p, q in zip(c, c[1:] + c[:1])) >= comp - 1e-3:

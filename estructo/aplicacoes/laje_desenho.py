@@ -437,5 +437,14 @@ def documentos(projeto, edificio) -> tuple[list, list[str]]:
                 doc = documento(edificio, pav, boas, face, escala, titulos)
                 doc.pavimento_id = pav.id
                 docs.append(doc)
+        # fatia 5 (22/11/2026): treliçadas, a planta de montagem e as tabelas de vigotas e de enchimentos (L_3_11 e
+        # L_3_10 do TQS)
+        trel = [lp for lp in boas if getattr(lp, "trelicada", None) is not None]
+        if trel:
+            from estructo.aplicacoes import trelicada_desenho as td
+            for doc in (td.documento_montagem(edificio, pav, trel, escala, titulos),
+                        td.documento_tabelas(pav, trel, escala)):
+                doc.pavimento_id = pav.id
+                docs.append(doc)
     return docs, avisos
 

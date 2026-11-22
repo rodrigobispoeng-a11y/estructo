@@ -32,7 +32,7 @@ TIPOS = ("pilares", "blocos", "sapatas", "escadas", "vigas", "lajes")
 PADRAO = ("pilares", "blocos", "sapatas", "escadas")
 ROTULOS = {"pilares": "Pilares", "blocos": "Blocos de coroamento", "sapatas": "Sapatas e vigas alavanca",
            "escadas": "Escadas lisas", "vigas": "Vigas (esforços da grelha do pavimento)",
-           "lajes": "Lajes maciças (esforços da grelha do pavimento)"}
+           "lajes": "Lajes maciças e treliçadas (esforços da grelha do pavimento)"}
 CAMPOS_DO_DESENHO = ("escala", "niveis", "objetos", "aplicacao", "multiplicador")
 # os detalhes que cada tipo gera: (tipo do documento, tipo da aplicação)
 # o pilar no modelo DET-PILARES gera também «pilar_lance»: os lances isolados e os trechos de prumada depois do 1º

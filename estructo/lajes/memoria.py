@@ -69,6 +69,8 @@ def memoria_laje(lp, vizinhas: dict | None = None) -> list[ItemMemoria]:
     LajeProcessada, para o negativo de continuidade (o momento da outra laje)."""
     if lp.dimensionamento is None:
         return [ItemMemoria(lp.nome, [lp.erro or "laje sem dimensionamento"], ok=False)]
+    if getattr(lp, "trelicada", None) is not None:
+        return memoria_trelicada(lp)
     fmt = _Fmt()
     pa, mom, dim = lp.painel, lp.momentos, lp.dimensionamento
     cob = dim.parametros.cobrimento
@@ -151,6 +153,53 @@ def memoria_laje(lp, vizinhas: dict | None = None) -> list[ItemMemoria]:
         if editadas:
             it.linhas += _editadas_txt(editadas, fmt, "y" if cam.direcao == "x" else "x")
             it.ok = it.ok and all(r.as_efetiva >= r.as_ - 1e-6 for r in editadas)
+        saida.append(it)
+    return saida
+
+
+def memoria_trelicada(lp) -> list[ItemMemoria]:
+    """Fatia 5 (22/11/2026): memória da laje treliçada: seção T da vigota, treliça, cada tipo de vigota com o pico
+    da grelha, As calculada e mínima, adicional e cortante; os negativos da capa como na maciça."""
+    fmt = _Fmt()
+    tr, pa, mom = lp.trelicada, lp.painel, lp.momentos
+    par = lp.dimensionamento.parametros
+    s, t = tr.secao, tr.trelica
+    eixo = "y" if tr.direcao == "x" else "x"
+    saida = [ItemMemoria(f"{lp.nome}: dados da treliçada", [
+        f"vigotas em {tr.direcao}, vão entre eixos {_n(pa.vao_x if tr.direcao == 'x' else pa.vao_y)} m; "
+        f"h = {_n(s.h * 100, 0)} cm (capa {_n(s.hf * 100, 0)} cm), intereixo {_n(s.intereixo * 100, 1)} cm, "
+        f"fck = {_n(par.fck, 0)} MPa, c = {_n(par.cobrimento * 100, 1)} cm",
+        f"seção T (NBR 6118:2023 14.6.2.2): bw = {_n(s.bw * 100, 1)} cm (nervura em cima), "
+        f"bf = {_n(s.bf * 100, 1)} cm, hf = {_n(s.hf * 100, 0)} cm",
+        f"treliça {t.nome} (NBR 14862): altura {_n(t.altura * 100, 0)} cm, banzo superior ø{t.phi_superior:g}, "
+        f"diagonal ø{t.phi_diagonal:g}, banzo inferior 2 ø{t.phi_inferior:g} = {_n(t.as_inferior, 3)} cm² "
+        "(contado como CA-50, conservador; D-446)",
+        f"esforços: grelha do pavimento, uma linha por vigota; Md por vigota = m·intereixo; {mom.barras} barras"])]
+    for tipo in tr.tipos:
+        vs = [v for v in tr.vigotas if v.coord in tipo.coords]
+        pior = max(vs, key=lambda v: v.as_necessaria)
+        vmax = max(vs, key=lambda v: v.v)
+        n, phi = tipo.adicional
+        it = ItemMemoria(f"Vigota {tipo.nome}: {tipo.quantidade} vigota(s), {eixo} = "
+                         + ", ".join(_n(c) for c in tipo.coords) + " m", ok=all(v.ok for v in vs), papel="vigota")
+        it.linhas += [
+            f"Md = {fmt.m(pior.md, False)} por vigota (alinhamento {eixo} = {_n(pior.coord)} m, {pior.combinacao})",
+            f"d = {_n((s.h - par.cobrimento - t.phi_inferior / 2000) * 100, 2)} cm",
+            f"As,calc = {_n(pior.as_calc, 3)} cm² (17.2, seção T), As,mín = {_n(pior.as_min, 3)} cm² (17.3.5.2.1)",
+            f"treliça: {_n(pior.as_trelica, 3)} cm²; adicional: "
+            + (f"{n} ø{phi:g} = {_n(pior.as_adicional, 3)} cm², prolongada {tipo.prolongamento} cm (10φ) além de "
+               "cada ponta da vigota" if n else "não precisa"),
+            f"vigota: apoio {tipo.lap_e} + vão livre {tipo.liv} + apoio {tipo.lap_d} = {tipo.ltot} cm",
+            f"cortante (13.2.4.2 e 19.4.1): VSd = {_n(vmax.v)} kN ≤ VRd1 = {_n(vmax.vrd1)} kN "
+            + ("OK" if vmax.v <= vmax.vrd1 + 1e-9 else "NÃO ATENDE")]
+        it.linhas += [f"aviso: {a}" for v in vs for a in v.avisos]
+        saida.append(it)
+    for cam in lp.dimensionamento.camadas:
+        it = ItemMemoria(f"{cam.papel.capitalize()} {cam.lado}: barras em {cam.direcao}, na capa", ok=cam.ok,
+                         papel=cam.papel, direcao=cam.direcao, lado=cam.lado)
+        it.linhas.append(f"seção resistente: nervura com a mesa tracionada, {_n(s.bw_inferior * 100, 1)} × "
+                         f"{_n(s.h * 100, 0)} cm por intereixo (D-448); As por metro = As da nervura / intereixo")
+        it.linhas += _armadura(cam, fmt, s.h, par.cobrimento, "barra na capa")
         saida.append(it)
     return saida
 

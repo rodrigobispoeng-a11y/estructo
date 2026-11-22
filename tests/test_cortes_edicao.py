@@ -250,3 +250,21 @@ def test_simbolo_de_corte_triangulo_na_ponta_e_textos_girados(qtbot):
         [mm(5.01)] * 2, abs=1e-6)
     if janela.vista_principal.vista3d is not None:
         janela.vista_principal.vista3d.fechar()
+
+
+def test_caixa_de_escopo_nao_rouba_o_clique_de_dentro(qtbot):
+    """22/11/2026 (Eng. Rodrigo): dentro da caixa de escopo o clique vai aos elementos; a caixa só pega no traço."""
+    from estructo_ui.planta.vista import ITENS_DO_CORTE
+    janela, planta, ed, tipo = _janela(qtbot)
+    planta.resize(900, 650)
+    planta.enquadrar()
+    planta.acoes_corte["edificio"].trigger()
+    for p in ((5.0, -2.0), (5.0, 12.0), (3.0, 4.0)):     # caixa de x = 3 a 5, y = −2 a 12
+        planta.ponto_escolhido(p)
+    planta.cancelar()
+    planta.cancelar()
+    dentro = planta.canvas.mapFromScene(QPointF(4.0, 5.0))
+    assert not [i for i in planta.canvas.items(dentro.x(), dentro.y()) if i.data(1) == "escopo_corte"]
+    traco = planta.canvas.mapFromScene(QPointF(3.0, 5.0))       # o lado de trás da caixa
+    perto = planta.canvas.items(traco.x() - 2, traco.y() - 2, 5, 5)
+    assert any(i.data(1) in ITENS_DO_CORTE for i in perto)

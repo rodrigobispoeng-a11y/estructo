@@ -20,7 +20,7 @@ from __future__ import annotations
 import math
 
 from PySide6.QtCore import QPointF, QRectF, Qt, Signal
-from PySide6.QtGui import QAction, QActionGroup, QBrush, QColor, QPolygonF, QFont, QFontMetricsF, QPainterPath, QPen, QTransform
+from PySide6.QtGui import QAction, QActionGroup, QBrush, QColor, QPolygonF, QFont, QFontMetricsF, QPainterPath, QPainterPathStroker, QPen, QTransform
 from PySide6.QtWidgets import (QComboBox, QDoubleSpinBox, QGraphicsEllipseItem, QGraphicsItem, QGraphicsLineItem, QGraphicsPathItem, QGraphicsPolygonItem, QGraphicsRectItem, QGraphicsScene, QGraphicsSimpleTextItem, QGraphicsTextItem,
                                QLabel, QLineEdit, QMenu, QToolBar, QToolButton, QVBoxLayout, QWidget)
 
@@ -339,6 +339,16 @@ def _simbolo_de_nivel(cx: float, cy: float, largura_texto: float) -> QPainterPat
     simbolo.moveTo(cx, cy - 9)
     simbolo.lineTo(cx, cy + 9)
     return simbolo
+
+
+class _ItemTraco(QGraphicsPathItem):
+    """Linha do corte (escopo, vista, nível...): o clique pega só o traço. O padrão do Qt fecha o caminho e pega a área
+    de dentro, e a caixa de escopo roubava o clique dos elementos dentro dela (Eng. Rodrigo, 22/11/2026)."""
+
+    def shape(self) -> QPainterPath:  # noqa: D102
+        tracador = QPainterPathStroker()
+        tracador.setWidth(1e-4)
+        return tracador.createStroke(self.path())
 
 
 class _ItemFigura(QGraphicsPathItem):
@@ -1095,7 +1105,7 @@ class VistaPlanta(VistaDesenho2D):
                 caminho.lineTo(*q)
             if cheio:
                 caminho.closeSubpath()
-            item = QGraphicsPathItem(caminho)
+            item = QGraphicsPathItem(caminho) if cheio else _ItemTraco(caminho)
             item.setPen(caneta)
             if cheio:
                 item.setBrush(QColor(cores["morre"]))

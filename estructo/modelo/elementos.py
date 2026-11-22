@@ -90,6 +90,9 @@ class CargaAplicada:
     # fatia 1 da frente de cargas (22/11/2026, D-460): caso de carga do edifício (`CasoCarga.id`); vazio = o caso
     # padrão da natureza (Permanente ou Variável), como os arquivos anteriores
     caso: str = ""
+    # fatia 2 (D-467): só na viga, o trecho carregado (início, fim) em metros ao longo do eixo a partir do primeiro
+    # ponto; None = a viga inteira
+    trecho: tuple[float, float] | None = None
 
 
 @dataclass
@@ -1130,7 +1133,8 @@ def _geometria_do_arquivo(bruto: dict[str, Any]) -> dict[str, Any]:
 
 def _cargas_do_arquivo(bruto: Any, construir) -> Any:
     if isinstance(bruto, dict) and isinstance(bruto.get("cargas"), list):
-        bruto["cargas"] = [construir(CargaAplicada, c, f"cargas[{i}]") if isinstance(c, dict) else c
+        bruto["cargas"] = [construir(CargaAplicada, {**c, "trecho": tuple(c["trecho"])} if isinstance(
+                               c.get("trecho"), list) else c, f"cargas[{i}]") if isinstance(c, dict) else c
                            for i, c in enumerate(bruto["cargas"])]
     return bruto
 
@@ -1617,6 +1621,15 @@ def problemas_das_cargas(obj: Any, base: str, nome: str) -> list:
             p.append(Problema(AVISO, f"{base}.cargas[{i}].valor", f"{nome}: carga negativa (para cima)."))
         if c.origem is not None and not isinstance(c.origem, dict):
             p.append(Problema(ERRO, f"{base}.cargas[{i}].origem", f"{nome}: origem da carga inválida."))
+        t = getattr(c, "trecho", None)
+        if t is not None:                        # D-467: trecho só na viga, dentro do eixo, com comprimento
+            comp = None
+            if isinstance(getattr(obj, "pontos", None), list) and len(obj.pontos) >= 2 and _pontos_validos(obj.pontos):
+                comp = sum(math.dist(a, b) for a, b in zip(obj.pontos, obj.pontos[1:]))
+            if not (comp is not None and isinstance(t, (tuple, list)) and len(t) == 2 and all(_finito(x) for x in t)
+                    and -1e-9 <= t[0] < t[1] <= comp + 1e-9):
+                p.append(Problema(ERRO, f"{base}.cargas[{i}].trecho", f"{nome}: trecho da carga inválido (só na viga, "
+                                                                     "início < fim, dentro do eixo)."))
     return p
 
 

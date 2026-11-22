@@ -134,9 +134,16 @@ def somar(projeto, edificio, pavimento_id: str, ocorrencia: int = 1) -> Somatori
                                       gama * v))
         if comp <= 0.0:
             continue
-        for c in _validas(r):
-            s.parcelas.append(Parcela(CASO_DA_NATUREZA[c.natureza], viga.id, r.nome, descricao_da_carga(c), c.valor,
-                                      comp, c.valor * comp))
+        for k, c in enumerate(_validas(r)):
+            t = getattr(c, "trecho", None)
+            if t is None:
+                s.parcelas.append(Parcela(CASO_DA_NATUREZA[c.natureza], viga.id, r.nome, descricao_da_carga(c),
+                                          c.valor, comp, c.valor * comp))
+            else:                       # D-467: só o trecho; vai às barras pela posição, não pelo total da viga
+                ln = max(0.0, min(float(t[1]), comp) - max(float(t[0]), 0.0))
+                s.parcelas.append(Parcela(CASO_DA_NATUREZA[c.natureza], viga.id, r.nome,
+                                          f"{descricao_da_carga(c)} (trecho {t[0]:.2f}–{t[1]:.2f} m)".replace(".", ","),
+                                          c.valor, ln, c.valor * ln, f"trecho:{k}"))
     _escadas(pav, pavimento_id, ocorrencia, gama, s)
     for c in sorted(getattr(pav, "cargas_pontuais", ()), key=lambda x: x.id):     # D-461/D-462: só o FZ pesa
         for natureza in el.NATUREZAS_CARGA:
@@ -178,6 +185,8 @@ def _marcar_casos(edificio, s: Somatorio) -> None:
             continue
         texto = p.descricao.removeprefix("carga linear: ").removeprefix("carga pontual: ")
         texto = texto.removesuffix(" (em projeção horizontal)")
+        if " (trecho " in texto and texto.endswith(" m)"):          # D-467
+            texto = texto[:texto.rindex(" (trecho ")]
         nome = por_descricao.get((p.elemento_id, p.caso, texto, float(p.intensidade)))
         if nome:
             s.parcelas[k] = replace(p, descricao=f"[{nome}] {p.descricao}")

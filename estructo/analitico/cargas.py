@@ -98,6 +98,7 @@ def carregar_grelha(projeto, edificio, snap: ct.AnalysisSnapshot, pavimento_id: 
     if not nivel:                                   # D-461: a carga pontual é do nível da planta
         concentradas += _pontuais_na_grelha(edificio, pav, ocorrencia, snap, geo, vigas_da_grelha, diag)
         concentradas += _coberturas_na_grelha(edificio, pav, ocorrencia, snap, geo, vigas_da_grelha, diag)   # D-464
+        concentradas += _trechos_na_grelha(edificio, pav, ocorrencia, snap, geo, vigas_da_grelha, diag)      # D-467
     return _com_cargas(snap, cargas, diag, "grelha", concentradas)
 
 
@@ -220,6 +221,7 @@ def carregar_portico(projeto, edificio, snap: ct.AnalysisSnapshot) -> ct.Analysi
     escada, momentos = _cargas_das_vigas_de_escada(edificio, snap, gama, diag)
     momentos = list(momentos) + _pontuais_no_portico(edificio, snap, geo, vigas, lances, diag)    # D-461
     momentos += _coberturas_no_portico(edificio, snap, geo, vigas, lances, diag)                 # D-464
+    momentos += _trechos_no_portico(edificio, snap, geo, vigas, lances, diag)                    # D-467
     cargas += escada
     if any(p.lajes or getattr(p, "escadas", None) for p in edificio.pavimentos):
         diag.append(ct.Diagnostico("aviso", "K4-LAJES-PORTICO", "as cargas das lajes e das escadas chegam ao pórtico "
@@ -560,7 +562,7 @@ def _parcelas_da_cobertura(edificio, pav, ocorrencia, diag) -> list:
     return saida
 
 
-def _juntar_cobertura(cargas) -> list:
+def _juntar_cobertura(cargas, motivo: str = "carga_cobertura", prefixo: str = "CB") -> list:
     """Soma as forças da cobertura que caem no mesmo ponto da mesma barra e no mesmo caso (menos cargas no modelo)."""
     soma: dict = {}
     for c in cargas:
@@ -569,8 +571,8 @@ def _juntar_cobertura(cargas) -> list:
         soma[k] = (_soma3(f, c.forca), _soma3(m, c.momento), o)
     saida = []
     for (eid, oc, caso, bid, pos), (f, m, o) in sorted(soma.items()):
-        origem = (replace(o, motivo="carga_cobertura"),)
-        saida.append(ct.CargaConcentrada(ct.id_curto("CB", caso, bid, eid, oc, str(pos)), caso, bid, pos,
+        origem = (replace(o, motivo=motivo),)
+        saida.append(ct.CargaConcentrada(ct.id_curto(prefixo, caso, bid, eid, oc, str(pos)), caso, bid, pos,
                                          tuple(ct.arred(v) for v in f), tuple(ct.arred(v) for v in m), origem))
     return saida
 
@@ -592,6 +594,65 @@ def _coberturas_no_portico(edificio, snap, geo, vigas, lances, diag) -> list:
     cargas = _pontuais_no_portico(edificio, snap, geo, vigas, lances, avisos,
                                   lambda pav, k: _parcelas_da_cobertura(edificio, pav, k, avisos))
     return _juntar_cobertura(cargas) if cargas else []
+
+
+# --- carga na viga em trecho parcial (D-467) ------------------------------------------------------------------------
+# O trecho [s0, s1] do eixo (m a partir do primeiro ponto) se divide em partes de até PASSO_TRECHO; cada parte vira uma
+# força q·Δs no meio dela, sobre o eixo, entregue pela regra da carga pontual (D-461: na viga, na posição projetada;
+# sobre pilar, ao pilar). Carga uniforme por partes com a força no meio: resultante e momento estático exatos.
+PASSO_TRECHO = 0.10          # m
+
+
+def _pontos_do_trecho(pontos, s0: float, s1: float):
+    """[(ponto no meio da parte, comprimento da parte)] ao longo da polilinha entre as abscissas s0 e s1."""
+    pts = [tuple(map(float, q)) for q in pontos]
+    saida, inicio = [], 0.0
+    for a, b in zip(pts, pts[1:]):
+        lg = math.dist(a, b)
+        fim = inicio + lg
+        u0, u1 = max(s0, inicio), min(s1, fim)
+        if u1 - u0 > 1e-12 and lg > 0.0:
+            n = max(1, math.ceil((u1 - u0) / PASSO_TRECHO - 1e-9))
+            ds = (u1 - u0) / n
+            for i in range(n):
+                t = (u0 + (i + 0.5) * ds - inicio) / lg
+                saida.append(((a[0] + t * (b[0] - a[0]), a[1] + t * (b[1] - a[1])), ds))
+        inicio = fim
+    return saida
+
+
+def _parcelas_dos_trechos(pav, ocorrencia) -> list:
+    from estructo.modelo.elementos import NATUREZAS_CARGA, CargaPontual
+    saida = []
+    for viga in sorted(pav.vigas, key=lambda x: x.id):
+        r = pt.ler(viga, pav.id, ocorrencia)
+        for c in r.cargas:
+            t = getattr(c, "trecho", None)
+            if t is None or c.natureza not in NATUREZAS_CARGA or not c.valor:
+                continue
+            g = float(c.valor) if c.natureza == NATUREZAS_CARGA[0] else 0.0
+            q = float(c.valor) if c.natureza == NATUREZAS_CARGA[1] else 0.0
+            for p, ds in _pontos_do_trecho(r.pontos, float(t[0]), float(t[1])):
+                saida.append(CargaPontual(r.nome, viga.id, [p], [0.0, 0.0, g * ds, 0.0, 0.0],
+                                          [0.0, 0.0, q * ds, 0.0, 0.0], revisao=viga.revisao))
+    return saida
+
+
+def _trechos_na_grelha(edificio, pav, ocorrencia, snap, geo, vigas_da_grelha, diag) -> list:
+    parcelas = _parcelas_dos_trechos(pav, ocorrencia)
+    if not parcelas:
+        return []
+    avisos: list = []
+    cargas = _pontuais_na_grelha(edificio, pav, ocorrencia, snap, geo, vigas_da_grelha, avisos, parcelas)
+    diag += [d for d in avisos if d.codigo == "K4-SEM-BARRA"][:1]
+    return _juntar_cobertura(cargas, "carga_trecho", "CT")
+
+
+def _trechos_no_portico(edificio, snap, geo, vigas, lances, diag) -> list:
+    avisos: list = []
+    cargas = _pontuais_no_portico(edificio, snap, geo, vigas, lances, avisos,
+                                  lambda pav, k: _parcelas_dos_trechos(pav, k))
+    return _juntar_cobertura(cargas, "carga_trecho", "CT") if cargas else []
 
 
 # --- impacto de veículo em pilar de estacionamento (D-465) -------------------------------------------------------------

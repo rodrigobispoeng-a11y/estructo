@@ -362,8 +362,9 @@ def mapa_de_ancoras(edificio, pavimento, figuras=None) -> dict[str, Ponto]:
             for k, q in enumerate(faixa):
                 mapa[f"{viga.id}|n{n}f{i}v{k}"] = (float(q[0]), float(q[1]))
     # 21/11/2026: pontas dos eixos de locação ("<id>|n2x<k>"): a cotagem dos eixos acompanha o eixo movido
+    from estructo.modelo.elementos import eixo_visivel
     for eixo in getattr(edificio, "eixos", None) or ():
-        if len(eixo.pontos) == 2:
+        if len(eixo.pontos) == 2 and eixo_visivel(eixo, pavimento.id):
             for k, q in enumerate(eixo.pontos):
                 mapa[f"{eixo.id}|n2x{k}"] = (float(q[0]), float(q[1]))
     return mapa

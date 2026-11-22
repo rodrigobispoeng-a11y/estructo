@@ -462,6 +462,52 @@ def _pontas_do_grupo_de_eixos(edificio, eixo, indice: int, novo) -> list:
     return extras
 
 
+def ocultar_eixos(edificio, pavimento_id: str, ids: Iterable[str]) -> Diferenca:
+    """Pedido do Eng. Rodrigo (21/11/2026): o eixo vale em todas as plantas; apagado numa planta, some só dela (o
+    pavimento entra em `ocultos`); some de todas: sai do edifício. As cotas dos eixos dessa planta são refeitas com
+    os eixos que ficam (mesmas espécies e mesmas linhas), para a cadeia e a acumulada se ajustarem."""
+    from estructo.desenho import cotas_eixos as ce
+    from estructo.desenho.cotas import PREFIXO_COTA
+    ids = set(ids)
+    pav = next((p for p in edificio.pavimentos if p.id == pavimento_id), None)
+    if pav is None:
+        raise ComandoRecusado("planta inexistente")
+    todos = {p.id for p in edificio.pavimentos}
+    alterados, apagados, criados = [], [], []
+    ficam = []
+    for k, x in enumerate(edificio.eixos):
+        if x.id not in ids:
+            if el.eixo_visivel(x, pavimento_id):
+                ficam.append(x)
+            continue
+        depois = copy.deepcopy(x)
+        depois.ocultos = sorted(set(depois.ocultos) | {pavimento_id})
+        if set(depois.ocultos) >= todos:
+            apagados.append(Entrada(x.id, "Eixo", "", k, x))
+        else:
+            alterados.append(Entrada(x.id, "Eixo", "", antes=copy.deepcopy(x), depois=depois))
+    if not alterados and not apagados:
+        raise ComandoRecusado("nenhum eixo nesta planta")
+    antigas = [d for d in pav.desenhos if ce.e_cota_de_eixo(d)]
+    if antigas:
+        cadeia, acumulada, niveis = ce.configuracao_das_cotas(antigas)
+        apagados += [Entrada(d.id, "DesenhoPlanta", pav.id, pav.desenhos.index(d), d) for d in antigas]
+        usados = {d.nome for d in pav.desenhos if d not in antigas}
+        n, base, cadeias = 1, len(pav.desenhos) - len(antigas), {}
+        for c in ce.cotas_dos_eixos(ficam, cadeia=cadeia, acumulada=acumulada, niveis=niveis):
+            while f"{PREFIXO_COTA}{n}" in usados:
+                n += 1
+            usados.add(f"{PREFIXO_COTA}{n}")
+            extra = {"modo_cota": "acumulada"} if c.acumulada else {"cadeia": cadeias.setdefault(c.orientacao,
+                                                                                                 el._novo_id())}
+            d = el.DesenhoPlanta("Cota linear", f"{PREFIXO_COTA}{n}", pontos=list(c.pontos), estilo="planta",
+                                 orientacao=c.orientacao, ancoras=list(c.ancoras), **extra)
+            criados.append(Entrada(d.id, "DesenhoPlanta", pav.id, base, d))
+            base += 1
+    return Diferenca(f"Apagar {len(ids)} eixo(s) da planta {pav.nome}", edificio.id, criados=tuple(criados),
+                     alterados=tuple(alterados), apagados=tuple(apagados))
+
+
 def ponto_do_grip_do_eixo(eixo, indice: int, ponto) -> tuple[float, float]:
     """Pedido de 11/11/2026 09h04: no eixo horizontal a ponta só anda em x; no vertical, só em y; o inclinado é livre."""
     ori = el.orientacao_do_eixo(eixo)

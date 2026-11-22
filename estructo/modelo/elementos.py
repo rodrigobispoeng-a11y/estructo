@@ -497,6 +497,13 @@ class Eixo:
     # pedido de 11/11/2026 18h25: eixos criados juntos no mesmo alinhamento (uma direção da malha) têm o mesmo grupo;
     # mover um move o grupo inteiro. Vazio = eixo solto (eixo avulso ou arquivo antigo)
     grupo: str = ""
+    # pedido de 21/11/2026: o eixo vale em todas as plantas do edifício; apagado numa planta, só some dela (IDs dos
+    # pavimentos onde não aparece)
+    ocultos: list[str] = field(default_factory=list)
+
+
+def eixo_visivel(eixo, pavimento_id) -> bool:
+    return not pavimento_id or pavimento_id not in (getattr(eixo, "ocultos", None) or ())
 
 
 ORIENTACOES_EIXO = ("Horizontal", "Vertical", "Inclinado")

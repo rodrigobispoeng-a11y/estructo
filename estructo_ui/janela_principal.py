@@ -4182,14 +4182,16 @@ class JanelaPrincipal(QMainWindow):
         pedido = self.perguntar_eixos_pelos_pilares(len(self._centros_dos_pilares(planta, e)))
         if pedido is None:
             return False
-        centros = self._centros_dos_pilares(planta, e, pedido["todo_edificio"])
+        centros = self._centros_dos_pilares(planta, e)
         if not centros:
             self.statusBar().showMessage("Nenhum pilar para gerar os eixos", 4000)
             return False
         origem, ex, ey = me.malha_pelos_pontos(centros, pedido["distancia_maxima"], pedido["angulo"])
         n_x = len(ex) + 1
         grupo_x, grupo_y = el_novo_id(), el_novo_id()
-        eixos = [Eixo(nome, pontos=[a, b], grupo=grupo_x if k < n_x else grupo_y,
+        outras = [] if pedido.get("todas_plantas", True) else \
+            sorted(p.id for p in e.pavimentos if p.id != planta.pavimento_ativo)
+        eixos = [Eixo(nome, pontos=[a, b], grupo=grupo_x if k < n_x else grupo_y, ocultos=list(outras),
                       orientacao="" if pedido["angulo"] else ("Vertical" if k < n_x else "Horizontal"))
                  for k, (nome, a, b) in enumerate(me.malha(origem, ex, ey, pedido["angulo"], pedido["extensao"],
                                                            pedido["primeiro_x"], pedido["primeiro_y"]))]
@@ -4199,8 +4201,8 @@ class JanelaPrincipal(QMainWindow):
                                          "rótulos iniciais", 8000)
             return False
         criados = [cm.Entrada(x.id, "Eixo", "", len(e.eixos) + k, x) for k, x in enumerate(eixos)]
-        pav = next((p for p in e.pavimentos if p.id == planta.pavimento_ativo), None)
-        if pav is not None and (pedido["cadeia"] or pedido["acumulada"]):
+        plantas = [p for p in e.pavimentos if p.id == planta.pavimento_ativo or not outras]
+        for pav in (plantas if (pedido["cadeia"] or pedido["acumulada"]) else []):
             usados = {d.nome for d in pav.desenhos}
             base = len(pav.desenhos)
             n, cadeias = 1, {}
@@ -4995,6 +4997,21 @@ class JanelaPrincipal(QMainWindow):
         if not ids or e is None:
             self.statusBar().showMessage("Selecione um elemento para apagar", 3000)
             return False
+        planta = self._planta_de_trabalho()
+        eixos = [i for i in ids if any(x.id == i for x in e.eixos)]
+        if eixos and planta is not None and planta.edificio is e and planta.pavimento_ativo:
+            # 21/11/2026: o eixo apagado numa planta some só dela; as cotas dos eixos da planta se refazem
+            try:
+                dif = cm.ocultar_eixos(e, planta.pavimento_ativo, eixos)
+            except ComandoRecusado as recusa:
+                self.statusBar().showMessage(f"Não foi possível: {recusa}", 6000)
+                return False
+            if not self._executar_dominio(dif):
+                return False
+            resto = [i for i in ids if i not in eixos]
+            self._selecionar_do_3d(frozenset(resto))
+            self.statusBar().showMessage(f"{len(eixos)} eixo(s) apagado(s) desta planta; Ctrl+Z desfaz", 5000)
+            return self.apagar_selecao() if resto else True
         existentes = []
         for ident in ids:
             if "#cubeta:" in ident or "#justaposta:" in ident:   # P.14: objeto da laje: sai só ele

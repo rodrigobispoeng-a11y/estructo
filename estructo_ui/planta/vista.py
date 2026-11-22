@@ -992,7 +992,7 @@ class VistaPlanta(VistaDesenho2D):
                       | self.ids_dos_cortes()
                       | {d.id for d in self._desenhos_do_pavimento()}
                       | {o.id for o in self._volumetria_do_pavimento()}
-                      | {x.id for x in (self.edificio.eixos if self.edificio is not None else ())})
+                      | {x.id for x in self._eixos_visiveis()})
         self.selecao = frozenset(i for i in self.selecao if i in existentes or not self.figuras)
         self.referencias = self._referencias_com_linhas()
         self._encontros_guardados = None             # J.2c: recalculados só depois de redesenhar
@@ -4035,9 +4035,14 @@ class VistaPlanta(VistaDesenho2D):
             self.itens_desenho[obj.id] = [raiz]
 
     # --- Linha (temporária) e Espelhar (pedidos de 09/11/2026 22h34 a 22h36) ---------------------------
+    def _eixos_visiveis(self) -> list:
+        """Eixos do edifício que aparecem nesta planta (21/11/2026: o apagado numa planta só some dela)."""
+        from estructo.modelo.elementos import eixo_visivel
+        return [x for x in (self.edificio.eixos if self.edificio is not None else ())
+                if eixo_visivel(x, self.pavimento_ativo)]
+
     def _segmentos_dos_eixos(self) -> list:
-        return [tuple(tuple(q) for q in x.pontos) for x in (self.edificio.eixos if self.edificio is not None else ())
-                if len(x.pontos) == 2]
+        return [tuple(tuple(q) for q in x.pontos) for x in self._eixos_visiveis() if len(x.pontos) == 2]
 
     def _desenhar_eixos(self) -> None:
         """J.3i: eixos de locação do edifício (em todas as plantas): traço-ponto com a bolha do nome nas duas pontas."""
@@ -4051,7 +4056,7 @@ class VistaPlanta(VistaDesenho2D):
         fonte.setStyleHint(QFont.StyleHint.SansSerif)
         fonte.setPointSizeF(10.0)
         r = mm(estilo.eixo_raio_bolha_mm)
-        for eixo in self.edificio.eixos:
+        for eixo in self._eixos_visiveis():
             if len(eixo.pontos) != 2 or math.dist(*eixo.pontos) <= 1e-9:
                 continue
             (ax, ay), (bx, by) = eixo.pontos

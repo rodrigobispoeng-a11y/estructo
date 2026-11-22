@@ -46,9 +46,12 @@ class JanelaEixosPelosPilares(QDialog):
         grade.addWidget(cotagem, 1, 0)
         aplicacao = QGroupBox("Aplicação")
         v = QVBoxLayout(aplicacao)
-        self.todo_edificio = QCheckBox("Pilares de todo o edifício")
-        self.todo_edificio.setToolTip("Desmarcado: só os pilares da planta de trabalho")
-        v.addWidget(self.todo_edificio)
+        # pedido de 21/11/2026: os eixos e as cotas se repetem em todas as plantas, com a configuração desta; numa
+        # planta, os eixos fora dos alinhamentos de pilares podem ser apagados (somem só dela)
+        self.todas_plantas = QCheckBox("Todas as plantas do edifício")
+        self.todas_plantas.setChecked(True)
+        self.todas_plantas.setToolTip("Desmarcado: os eixos e as cotas só nesta planta")
+        v.addWidget(self.todas_plantas)
         grade.addWidget(aplicacao, 1, 1)
         corpo = QVBoxLayout(self)
         corpo.addLayout(grade)
@@ -69,7 +72,7 @@ class JanelaEixosPelosPilares(QDialog):
                 "distancia_maxima": self.distancia_maxima.valor() or 0.0,
                 "extensao": self.extensao.valor() or 0.0, "angulo": self.angulo.valor() or 0.0,
                 "cadeia": self.cota_cadeia.isChecked(), "acumulada": self.cota_acumulada.isChecked(),
-                "todo_edificio": self.todo_edificio.isChecked()}
+                "todas_plantas": self.todas_plantas.isChecked()}
 
     def _aceitar(self) -> None:
         if (self.distancia_maxima.valor() or 0.0) <= 0:

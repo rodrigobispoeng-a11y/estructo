@@ -180,19 +180,10 @@ class _Desenho:
         pil = b.pilares[0].contorno()
         k = 0 if eixo == "x" else 1
         a, bb = min(q[k] for q in pil), max(q[k] for q in pil)
-        # regra de desenho técnico (NBR 10067; Eng. Rodrigo, 20/11/2026 nas sapatas e 21/11/2026 nos blocos): o corte
-        # que passa pelo pilar não tem linha entre o topo do bloco e o pilar (peça monolítica); com o pilar fora do
-        # plano do corte (em vista, atrás dele), a aresta do topo do bloco fica inteira
+        # trechos do pilar cortados pelo plano do corte
         trechos = sorted(tr for tr in (sd.intervalo_corte(p.contorno(), eixo, v) for p in b.pilares) if tr)
-        f.prim(N_FORMA, "Polilinha", [(u0, h), (u0, 0.0), (u1, 0.0), (u1, h)])
-        livre = u0
-        for ta, tb in trechos:
-            ta, tb = max(ta, u0), min(tb, u1)
-            if ta - livre > 1e-9:
-                f.prim(N_FORMA, "Linha", [(livre, h), (ta, h)])
-            livre = max(livre, tb)
-        if u1 - livre > 1e-9:
-            f.prim(N_FORMA, "Linha", [(livre, h), (u1, h)])
+        # Eng. Rodrigo, 22/11/2026: nos blocos o corte leva a linha entre o pilar e o bloco (muda a regra de 21/11)
+        f.prim(N_FORMA, "Polilinha", [(u0, h), (u0, 0.0), (u1, 0.0), (u1, h), (u0, h)])
         topo = h + TOCO_MM * f.mm
         q = QUEBRA_MM * f.mm
         # pilar cortado pelo plano: toco com a interrupção como nas pranchas (termina nos lados, desce ao meio, sobe na

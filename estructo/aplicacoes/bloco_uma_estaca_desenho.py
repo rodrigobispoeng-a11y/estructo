@@ -23,6 +23,7 @@ import math
 from dataclasses import asdict
 
 from estructo.aplicacoes import bloco_desenho as bd
+from estructo.aplicacoes import bloco_duas_estacas_desenho as b2
 from estructo.desenho import documento as dd
 from estructo.desenho.ferro_desenho import FORMATO_ESCRITORIO, seta_aberta
 from estructo.fundacoes.blocos import armacao as ar
@@ -165,7 +166,8 @@ def documento(bloco: Bloco, arm: ar.ArmacaoBloco, escala: int = bd.ESCALA,
     n_bb = len(f.objetos)
     bb = d.corte("y")
     cx = f.caixa(bb)
-    dx_bb = caixa_aa[2] + vao - cx[0]
+    # o B-B na coluna do croqui do N1, à direita da planta (BE4, 22/11/2026)
+    dx_bb = max(caixa_aa[2], planta[2]) + vao - cx[0]
     bd._mover_corte(bb, dx_bb, dy_cortes)
     caixa_bb = f.caixa(f.objetos[n_bb:])
     f.texto(bd.N_VISTAS, "CORTE  B - B", (caixa_bb[0], caixa_bb[3] + 2.5 * t), altura_mm=bd.TITULO_MM,
@@ -181,13 +183,18 @@ def documento(bloco: Bloco, arm: ar.ArmacaoBloco, escala: int = bd.ESCALA,
             f.prim(bd.N_COTA, "Linha", list(ramo))
 
     # N1 à direita da planta, alinhado com o B-B; N2 e N3 embaixo dos cortes
-    novos = d.estribo(d.n1, d.n1.trechos[0], d.n1.trechos[1], faixa=faixa_n1)
-    cx = f.caixa(novos)
-    bd._mover(novos, max(caixa_bb[0], planta[2] + vao) - cx[0], planta[3] - cx[3])
-    for peca, caixa in ((d.n2, caixa_aa), (d.n3, caixa_bb)):
-        novos = d.estribo(peca, peca.trechos[0], peca.trechos[1], inclinar="esquerda")
+    # croquis dos estribos como o BE25 e o BE4 (Eng. Rodrigo, 22/11/2026: «verifique a dobra do estribo»)
+    novos = b2.croqui_fechado(f, d.n1, faixa_n1, inclinar="topo")
+    # alinhamentos do BE4: o N1 centrado sobre o B-B, com o topo do fecho na altura do topo da forma em planta; o N2 e
+    # o N3 centrados embaixo da forma de cada corte, com os topos na mesma linha
+    x0, y0, x1, y1 = bd._caixa_bloco(bloco)
+    a_ = bd.ABERTURA_MM * f.mm
+    bd._mover(novos, (y0 + y1) / 2 + dx_bb - d.n1.trechos[0] / 200.0, y1 - d.n1.trechos[1] / 100.0 - a_)
+    topo = min(caixa_aa[1], caixa_bb[1]) - vao
+    for peca, meio in ((d.n2, (x0 + x1) / 2 + dx_aa), (d.n3, (y0 + y1) / 2 + dx_bb)):
+        novos = b2.croqui_fechado(f, peca, None)
         cx = f.caixa(novos)
-        bd._mover(novos, (caixa[0] + caixa[2]) / 2 - (cx[0] + cx[2]) / 2, caixa[1] - vao - cx[3])
+        bd._mover(novos, meio - peca.trechos[0] / 200.0, topo - cx[3])
 
     y1 = f.caixa()[3]
     f.texto(bd.N_VISTAS, "PLANTA", (planta[0], y1 + 1.5 * t), altura_mm=bd.TITULO_MM, alinhar="esquerda")

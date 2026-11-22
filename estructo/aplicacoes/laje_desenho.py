@@ -4,7 +4,7 @@ Arranjo do exemplo do TQS (`REF-TQS/DXF EXEMPLOS/L_3_14_Armacao_positiva_de_laje
 resumo em `docs/desenho/LAJES-REFERENCIA.md` 2 e 3), com as regras já firmadas no projeto:
 
 - uma planta por face (positiva e negativa), com a forma do pavimento ao fundo (vigas, pilares com os títulos deles
-  «V1 20/60» / «P1 20/20», que o critério `lajes_titulos_forma` desliga, e o nome da laje com a espessura «L1 h=10»); vigas em linha fina de 0,15 mm e pilares em 0,2 mm (pedido de 21/11/2026);
+  «V1 20/60» / «P1» e «20/20» em linha própria, que o critério `lajes_titulos_forma` desliga, e o nome da laje com a espessura «L1 h=10»); vigas em linha fina de 0,15 mm e pilares em 0,2 mm (pedido de 21/11/2026);
 - uma barra representativa POR FAIXA (D-140), na posição real em planta, com as dobras rebatidas na planta;
 - a faixa de distribuição atravessando a barra, de face a face das vigas, com a SETA ABERTA nas pontas (escolha do
   Eng. Rodrigo, 21/11/2026) e a largura entre parênteses «(680)»;
@@ -33,6 +33,7 @@ NIVEIS = ((N_FORMA, "Vigas (forma de fundo)"), (N_PILAR, "Pilares"), (N_FERRO, "
           (N_TITULO, "Título"), (N_ESCALA, "Escala do título"), (N_ROTULO, "Títulos de vigas e pilares"))
 E = 50
 TITULO_MM, ESCALA_MM, NOME_MM, DIM_MM = 4.0, 2.0, 3.0, 2.0
+AFASTA_TITULO_VIGA_MM = 1.0      # do título da viga até a linha da face
 ROTULO_MM = 2.0                  # título de vigas e pilares da forma ao fundo («V1 20/60», «P1 20/20»)
 TITULO_ACIMA_MM = 12.0           # base do título acima do topo da planta (fora das faixas e chamadas)
 ROTULOS = {dm.INFERIOR: "Armadura positiva", dm.SUPERIOR: "Armadura negativa"}
@@ -64,11 +65,26 @@ def _forma(objetos, edificio, pavimento_id, mm, titulos: bool = True) -> None:
         rotulo = fig.rotulo
         if not titulos or not rotulo:
             continue
+        if fig.tipo == "Pilar" and fig.contornos:
+            # pilar: o nome e, em linha própria logo abaixo, a dimensão (22/11/2026), a partir do vértice inferior
+            # direito do contorno, para fora do pilar (texto começando à direita do vértice, descendo)
+            pts = [p for c in fig.contornos for p in c]
+            vx = max(p[0] for p in pts)
+            vy = min(p[1] for p in pts)
+            for i, linha in enumerate(t for t in (fig.titulo, fig.dimensao) if t):
+                base = vy - (0.5 + ROTULO_MM + i * 1.6 * ROTULO_MM) * mm       # 0,5 mm abaixo do vértice
+                objetos.append(_texto(N_ROTULO, linha, (vx + 0.5 * mm, base), ROTULO_MM))
+            continue
         ang = math.radians(fig.angulo_rotulo)
-        meia = largura_do_texto(rotulo, ROTULO_MM) / 2 * mm          # o documento guarda o meio da base
-        k = {"inicio": 1.0, "fim": -1.0}.get(fig.ancora_rotulo, 0.0)
         x, y = fig.posicao_rotulo
-        objetos.append(_texto(N_ROTULO, rotulo, (x + k * meia * math.cos(ang), y + k * meia * math.sin(ang)),
+        # viga: o título afastado da linha da face, para o lado em que já está (pedido de 22/11/2026)
+        nrm = (-math.sin(ang), math.cos(ang))
+        e0 = fig.eixo[0] if fig.eixo else (x, y)
+        lado = 1.0 if (x - e0[0]) * nrm[0] + (y - e0[1]) * nrm[1] >= 0 else -1.0
+        x, y = x + lado * nrm[0] * AFASTA_TITULO_VIGA_MM * mm, y + lado * nrm[1] * AFASTA_TITULO_VIGA_MM * mm
+        # a anotação «Texto» guarda a inserção à esquerda: centro e fim recuam a largura real da Romans
+        recua = {"inicio": 0.0, "fim": 1.0}.get(fig.ancora_rotulo, 0.5) * largura_do_texto(rotulo, ROTULO_MM) * mm
+        objetos.append(_texto(N_ROTULO, rotulo, (x - recua * math.cos(ang), y - recua * math.sin(ang)),
                               ROTULO_MM, ang))
 
 

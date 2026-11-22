@@ -118,12 +118,14 @@ def combinacoes_das_sapatas(edificio, snap, resultados, combs) -> dict[str, list
     return saida
 
 
-def processar(projeto, edificio) -> ProcessamentoSapatas:
+def processar(projeto, edificio, portico=None) -> ProcessamentoSapatas:
     """Dimensionamento › Sapatas › Dimensionar: o pórtico do edifício e o cálculo de todas as sapatas lançadas (as da
     viga alavanca ficam com a alavanca e não entram aqui)."""
     from estructo.aplicacoes import pilares_do_modelo as pm
     from estructo.fundacoes.sapatas import calculo as sk
-    snap, resultados, combs, avisos = pm.portico_resolvido(projeto, edificio, "sapatas")
+    # `portico`: a saída de `portico_resolvido` já pronta (processamento global, 22/11/2026)
+    snap, resultados, combs, avisos = portico if portico is not None else pm.portico_resolvido(projeto, edificio, "sapatas")
+    avisos = list(avisos)
     por_sapata = combinacoes_das_sapatas(edificio, snap, resultados, combs)
     from estructo.fundacoes.sapatas import motor_alavanca as ma
     sapatas, alavancas_proc = {}, {}

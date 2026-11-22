@@ -194,14 +194,16 @@ def ancoragem_detalhada(resultado, contrato, arm, nec, crit):
     return replace(resultado, combinacoes=tuple(combs))
 
 
-def processar(projeto, edificio) -> ProcessamentoBlocos:
+def processar(projeto, edificio, portico=None) -> ProcessamentoBlocos:
     """Dimensionamento › Fundações › Dimensionar (blocos): o pórtico do edifício e o cálculo de todos os blocos."""
     from estructo.analitico import combinacoes as cm
     from estructo.aplicacoes import pilares_do_modelo as pm
     from estructo.fundacoes.blocos import calculo as ck
     from estructo.fundacoes.blocos.criterios import parametros
     from estructo.modelo.blocos import para_contrato
-    snap, resultados, combs, avisos = pm.portico_resolvido(projeto, edificio, "blocos")
+    # `portico`: a saída de `portico_resolvido` já pronta (processamento global, 22/11/2026)
+    snap, resultados, combs, avisos = portico if portico is not None else pm.portico_resolvido(projeto, edificio, "blocos")
+    avisos = list(avisos)
     uteis = [c for c in combs if c.finalidade in ("ELU", "característica")]
     acoes = cm.acoes_na_fundacao(snap, resultados, uteis)
     tipos = tipos_dos_casos(snap)

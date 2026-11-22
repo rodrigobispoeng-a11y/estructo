@@ -69,6 +69,14 @@ def escolha_de_novo_edificio_sem_bloquear(monkeypatch):
 
 
 @pytest.fixture(autouse=True)
+def andamento_sem_bloquear(monkeypatch):
+    """Processamento global (22/11/2026): nos testes a janela de andamento roda o cálculo na própria linha, sem laço
+    de eventos (`executar_aqui`). O teste da linha de execução própria (`test_andamento_global`) usa o `exec` real."""
+    from estructo_ui.janelas.andamento import JanelaAndamento
+    monkeypatch.setattr(JanelaAndamento, "exec", JanelaAndamento.executar_aqui)
+
+
+@pytest.fixture(autouse=True)
 def janela_de_insercao_sem_bloquear(monkeypatch):
     """Pilar, viga e laje abrem a janela de inserção (MOD-17); nos testes ela aceita os valores lembrados."""
     from estructo_ui.janelas.insercao import JanelaInsercao

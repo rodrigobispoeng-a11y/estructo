@@ -107,4 +107,6 @@ def test_processar_so_roda_sem_erros(janela, monkeypatch):
     janela.registro.executar("modelo.processar_pavimento")        # abre no pavimento de trabalho
     assert abertas == [("pavimento", janela.pavimento_atual)]
     assert janela.processar() is True                         # global: nunca processado, o plano roda
-    assert "em construção" in janela.lista_processamento.item(janela.lista_processamento.count() - 1).text()
+    # 22/11/2026 (pedido do Eng. Rodrigo): o plano aceito roda na janela de andamento; o painel registra o plano
+    linhas = [janela.lista_processamento.item(k).text() for k in range(janela.lista_processamento.count())]
+    assert any(t.startswith("Plano global:") for t in linhas)

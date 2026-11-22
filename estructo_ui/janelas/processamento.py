@@ -1,8 +1,8 @@
 """Janela de Processamento (D.2P, pedidos PRC-01 e PRC-03 de 07/11/2026). Sem cálculo.
 
 Global por grupos (com atalhos "Somente esforços", "Esforços e armaduras" e "Tudo") ou só um pavimento. A tabela
-mostra o plano: o que rodaria, o que está bloqueado e por quê. A execução entra nos gates de análise (G05 em
-diante); por isso o botão "Processar" registra o plano no painel Processamento e não calcula nada.
+mostra o plano: o que rodaria, o que está bloqueado e por quê. Desde 22/11/2026 o "Processar" registra o plano no
+painel Processamento e a janela principal o executa na janela de andamento (`janelas.andamento`).
 """
 from __future__ import annotations
 
@@ -84,8 +84,8 @@ class JanelaProcessamento(QDialog):
         self.resumo.setObjectName("resumoProcessamento")
         self.resumo.setWordWrap(True)
         coluna.addWidget(self.resumo)
-        aviso = QLabel("O plano mostra o que rodaria; a execução (esforços, dimensionamento e detalhamento) entra "
-                       "nos gates de análise. Processar agora só registra o plano no painel Processamento.")
+        aviso = QLabel("Processar roda o pórtico, as grelhas e vigas, os pilares e as fundações numa janela de "
+                       "andamento, sem travar a tela; os demais grupos ainda não têm execução.")
         aviso.setWordWrap(True)
         aviso.setStyleSheet(f"color:{CORES.texto_secundario};")
         coluna.addWidget(aviso)
@@ -122,8 +122,7 @@ class JanelaProcessamento(QDialog):
         """Linha do painel Processamento ao confirmar."""
         p = self.plano()
         alvo = "global" if p.escopo == GLOBAL else f"do pavimento {self.planta.currentText()}"
-        return (f"Plano {alvo}: {', '.join(TITULO[c] for c in p.roda)}. "
-                "Execução em construção (gates de análise).")
+        return f"Plano {alvo}: {', '.join(TITULO[c] for c in p.roda)}."
 
     # --- tela ----------------------------------------------------------------------------
     def _atualizar(self) -> None:

@@ -220,14 +220,16 @@ def _dimensionar_no_processo(pilar, lance_id, esforcos, opcoes, metodo):
 
 
 def dimensionar_pilares(edificio, esforcos: list[EsforcoPilar], *, opcoes=None,
-                        metodo: str = METODO_CURVATURA, processos: int = 1) -> dict:
+                        metodo: str = METODO_CURVATURA, processos: int = 1, andamento=None) -> dict:
     """{(id do pilar, lance): ResultadoPilar ou a exceção} de todos os lances com esforços de ELU. `opcoes`:
     `OpcoesPilar` para todos, ou uma função (pilar, id da planta) → `OpcoesPilar` (critérios por elemento).
     U.10b2n: depois do lance a lance, a uniformização entre os lances de cada pilar (`uniformizacao.uniformizar`, de
     cima para baixo pela cota da base), com os critérios do lance de baixo de cada par (D-228).
     `processos` > 1: o lance a lance (a primeira passada, cada lance independente) roda em paralelo em tantos
     processos; o resultado é o mesmo do serial (as mesmas chamadas, só em outro processo). A uniformização segue
-    serial. Desempenho do dimensionamento do edifício-modelo."""
+    serial. Desempenho do dimensionamento do edifício-modelo.
+    `andamento(feitos, total)`: chamado a cada lance pronto da primeira passada (janela de andamento do processamento
+    global, 22/11/2026); a exceção que ele levantar (cancelamento) interrompe o dimensionamento."""
     from estructo.pilares.uniformizacao import uniformizar
     pilares = {p.id: p for p in edificio.pilares}
     por: dict = {}
@@ -245,6 +247,10 @@ def dimensionar_pilares(edificio, esforcos: list[EsforcoPilar], *, opcoes=None,
         except ValueError as exc:                                 # SemArranjo, EsbeltezExcessiva, dimensões, forma
             return exc
     chaves = sorted(por)
+
+    def avisar(feitos):
+        if andamento is not None:
+            andamento(feitos, len(chaves))
     if processos > 1 and len(chaves) > 1:
         from concurrent.futures import ProcessPoolExecutor
         saida, ops = {}, {}
@@ -255,14 +261,22 @@ def dimensionar_pilares(edificio, esforcos: list[EsforcoPilar], *, opcoes=None,
                 saida[k] = exc
         ex = ProcessPoolExecutor(min(processos, len(chaves)), initializer=_iniciar_processo, initargs=(edificio,))
         try:
-            fut = {k: ex.submit(_dimensionar_no_processo, pilares[k[0]], k[1], por[k], op, metodo)
+            from concurrent.futures import as_completed
+            fut = {ex.submit(_dimensionar_no_processo, pilares[k[0]], k[1], por[k], op, metodo): k
                    for k, op in ops.items()}
-            saida.update({k: fut[k].result() for k in fut})
+            avisar(len(saida))
+            for f in as_completed(fut):
+                saida[fut[f]] = f.result()
+                avisar(len(saida))
         finally:
             ex.shutdown(wait=True, cancel_futures=True)   # erro fora de ValueError sobe sem esperar a fila
         saida = {k: saida[k] for k in chaves}
     else:
-        saida = {k: dimensionar(*k) for k in chaves}
+        saida = {}
+        avisar(0)
+        for k in chaves:
+            saida[k] = dimensionar(*k)
+            avisar(len(saida))
     cota = {k: min((e.cota for e in es if e.estacao == "base"), default=0.0) for k, es in por.items()}
     for pid in {k[0] for k in por}:
         lances = sorted(((k, saida[k]) for k in por if k[0] == pid), key=lambda kr: -cota[kr[0]])
@@ -273,7 +287,7 @@ def dimensionar_pilares(edificio, esforcos: list[EsforcoPilar], *, opcoes=None,
 
 
 def processar_pilares(projeto, edificio, snap, resultados, combinacoes, segunda_ordem: dict | None = None, *,
-                      metodo: str = METODO_CURVATURA, processos: int = 1) -> dict:
+                      metodo: str = METODO_CURVATURA, processos: int = 1, andamento=None) -> dict:
     """Passo dos pilares no processamento (U.10b2j): os `EsforcoPilar` das combinações de ELU do pórtico
     (`analitico.combinacoes.esforcos_de_pilares`, com a 2ª ordem global de `segunda_ordem`, S.6) e o
     `dimensionar_pilares` com as opções da Central de critérios no ponto de cada pilar (edifício, planta, elemento).
@@ -289,4 +303,5 @@ def processar_pilares(projeto, edificio, snap, resultados, combinacoes, segunda_
     def opcoes(pilar, planta):
         return opcoes_dos_criterios(criterios, edificio.norma, edificio=edificio.id, pavimento=planta,
                                     elemento=pilar.id)
-    return dimensionar_pilares(edificio, esforcos, opcoes=opcoes, metodo=metodo, processos=processos)
+    return dimensionar_pilares(edificio, esforcos, opcoes=opcoes, metodo=metodo, processos=processos,
+                               andamento=andamento)

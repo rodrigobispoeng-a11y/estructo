@@ -54,6 +54,7 @@ def do_projeto(projeto: Projeto | None, edificio: Edificio) -> TemplateEdificio:
         pav.muros = []
         pav.sapatas, pav.vigas_alavanca = [], []         # P.6i1
         pav.cortinas = []                                # P.6h1
+        pav.sondagens = []                               # P.17f
     return TemplateEdificio(copia, criterios)
 
 
@@ -94,7 +95,7 @@ def ler(caminho: str | os.PathLike) -> TemplateEdificio:
     bruto["vento"] = _construir(Vento, bruto.get("vento", {}), "vento")   # D.2Q
     bruto["empuxo"] = _construir(Empuxo, bruto.get("empuxo", {}), "empuxo")   # P.6c7
     bruto.pop("processamento", None)    # D.2P: edifício do template nunca foi processado
-    bruto["pavimentos"] = [_construir(Pavimento, {**p, "vigas": [], "lajes": [], "aberturas": [], "bordos": [], "desenhos": [], "furos_viga": [], "volumetria": [], "escadas": [], "blocos": [], "muros": [], "sapatas": [], "vigas_alavanca": [], "cortinas": []} if isinstance(p, dict) else p, f"pavimentos[{k}]")
+    bruto["pavimentos"] = [_construir(Pavimento, {**p, "vigas": [], "lajes": [], "aberturas": [], "bordos": [], "desenhos": [], "furos_viga": [], "volumetria": [], "escadas": [], "blocos": [], "muros": [], "sapatas": [], "vigas_alavanca": [], "cortinas": [], "sondagens": []} if isinstance(p, dict) else p, f"pavimentos[{k}]")
                            for k, p in enumerate(bruto.get("pavimentos", []))]
     bruto["corpos"] = [_construir(Corpo, c, f"corpos[{k}]") for k, c in enumerate(bruto.get("corpos", []))]
     bruto["juntas"] = [_construir(Junta, j, f"juntas[{k}]") for k, j in enumerate(bruto.get("juntas", []))]

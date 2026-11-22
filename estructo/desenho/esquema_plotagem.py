@@ -64,6 +64,8 @@ PARTES: dict[str, dict[str, str]] = {
               "dimensao": "texto"},                    # Q.2b2: bloco sobre estacas (contorno e estacas tracejadas)
     "Cortina": {"contorno": "linha", "preenchimento": "hachura", "estacas": "linha", "titulo": "texto",
                 "dimensao": "texto"},                  # P.6h1: viga de coroamento e as estacas tracejadas embaixo
+    "Sondagem": {"contorno": "linha", "preenchimento": "hachura", "titulo": "texto",
+                 "dimensao": "texto"},                 # P.17f: furo de sondagem (círculo com a cruz)
     "Furo de viga": {"quadro": "linha", "titulo": "texto"},
     "Volumetria": {"projecao": "linha"},          # N.2: projeção tracejada dos sólidos de volumetria
     "Vizinho": {"linha": "linha"},

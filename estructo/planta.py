@@ -884,6 +884,33 @@ def _figuras_cortinas(pavimento, camada: str) -> list[Figura]:
     return saida
 
 
+RAIO_SONDAGEM = 0.25          # m: o símbolo do furo em planta (círculo com a cruz; 5 mm de papel em 1:100)
+
+
+def _figuras_sondagens(pavimento, camada: str) -> list[Figura]:
+    """P.17f: a sondagem em planta: círculo de `RAIO_SONDAGEM` com a cruz (arestas); título (SP-01) e a profundidade
+    do furo («12,45 m») à direita, como o rótulo do bloco. Sondagem inválida não desenha (a validação acusa)."""
+    from estructo.modelo import sondagens as sg
+    saida = []
+    for s in getattr(pavimento, "sondagens", []):
+        try:
+            if sg.validar_sondagem(s, "sondagem"):
+                continue
+            cx, cy, r = float(s.x), float(s.y), RAIO_SONDAGEM
+        except (TypeError, ValueError):
+            continue
+        n = 32
+        contorno = tuple((cx + r * math.cos(2 * math.pi * k / n), cy + r * math.sin(2 * math.pi * k / n))
+                         for k in range(n))
+        arestas = (((cx - r, cy), (cx + r, cy)), ((cx, cy - r), (cx, cy + r)))
+        prof = sg.profundidade(s)
+        saida.append(Figura(s.id, "Sondagem", s.nome, (contorno,), camada=camada, eixo=((cx, cy),), titulo=s.nome,
+                            dimensao=f"{prof:.2f} m".replace(".", ",") if prof > 0 else "",
+                            posicao_rotulo=(cx + r, cy + r), ancora_rotulo="inicio", arestas=arestas,
+                            arestas_continuas=True))
+    return saida
+
+
 def figuras_das_cubetas(edificio, pavimento_id: str) -> list[Figura]:
     """P.14: cubetas e blocos de enchimento das lajes do pavimento ativo, cada um como objeto da planta (seleção, brilho,
     arrasto, Delete), com o ID `<laje>#cubeta:<k>`. Contorno: a pegada (a maior das faces); arestas: a outra face.
@@ -1116,6 +1143,7 @@ def figuras_da_planta(edificio, pavimento_id: str, vizinhos: str = VIZINHOS_PADR
                                                                                                          "ativo")
     saida += _figuras_muros(pavimento, "ativo")         # P.6c2
     saida += _figuras_cortinas(pavimento, "ativo")      # P.6h1
+    saida += _figuras_sondagens(pavimento, "ativo")     # P.17f
     saida += _figuras_blocos(pavimento, "ativo", diametros_das_estacas(edificio))   # Q.2b2
     saida += _figuras_sapatas(edificio, pavimento, "ativo")   # P.6i2
     pilares = _figuras_pilares(edificio, pavimento)

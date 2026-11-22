@@ -59,7 +59,7 @@ def _sem_revisao(dados: dict) -> dict:
     elementos = list(e.get("pilares", []))
     for pav in e.get("pavimentos", []):
         for nome in ("vigas", "lajes", "aberturas", "bordos", "furos_viga", "escadas", "blocos", "muros", "sapatas",
-                     "vigas_alavanca", "cortinas"):
+                     "vigas_alavanca", "cortinas", "sondagens"):
             elementos += pav.get(nome, [])
     for x in elementos:
         x.pop("revisao", None)
@@ -73,7 +73,7 @@ def _sem_revisao(dados: dict) -> dict:
     e["pilares"] = sorted(e.get("pilares", []), key=lambda d: d["id"])
     for pav in e.get("pavimentos", []):
         for nome in ("vigas", "lajes", "aberturas", "bordos", "furos_viga", "escadas", "blocos", "muros", "sapatas",
-                     "vigas_alavanca", "cortinas"):
+                     "vigas_alavanca", "cortinas", "sondagens"):
             pav[nome] = sorted(pav.get(nome, []), key=lambda d: d["id"])
     return _numeros(dados)
 

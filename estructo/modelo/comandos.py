@@ -27,6 +27,7 @@ from estructo.geometria import poligonos as pg
 from estructo.modelo.volumetria import ObjetoVolumetria
 from estructo.modelo.muros import Muro
 from estructo.modelo.cortinas import CortinaEstacas
+from estructo.modelo.sondagens import Sondagem
 
 # local de um elemento: (lista, pavimento_id); pilares ficam no edifício (pavimento_id = "")
 # Tipo nos comandos = nome da classe ("FechamentoBordo"); no arquivo e na Figura da planta o bordo é "Bordo".
@@ -41,6 +42,7 @@ LISTAS = {"Pilar": "pilares", "Viga": "vigas", "Laje": "lajes", "Abertura": "abe
           "VigaAlavanca": "vigas_alavanca",   # P.6i1: vigas alavanca das sapatas de divisa
           "Muro": "muros",               # P.6c1: muros de arrimo em L
           "CortinaEstacas": "cortinas",  # P.6h1: cortinas de estacas
+          "Sondagem": "sondagens",       # P.17f: sondagens SPT
           "DocumentoDesenho": "documentos",   # P.7a (D-262): documentos do detalhamento no projeto
           "VistaFolha": "vistas_folha"}       # P.7a: vistas dos documentos nas folhas
 DO_EDIFICIO = ("Pilar", "Eixo", "DocumentoDesenho", "VistaFolha")   # tipos guardados no edifício, não no pavimento
@@ -227,6 +229,7 @@ FORA_DA_COPIA = {
     "VigaAlavanca": {"sapata_divisa", "equilibrio"},
     "Muro": {"pontos", "lado_aterro"},                  # P.6c1: o lugar e o lado do aterro são da planta
     "CortinaEstacas": {"pontos", "lado_contido"},       # P.6h1: como o muro
+    "Sondagem": {"x", "y", "nspt", "camadas", "nivel_agua", "seco", "fonte", "cota_boca"},   # P.17f: o furo é do lugar
 }
 
 
@@ -524,7 +527,7 @@ def ponto_do_grip_do_eixo(eixo, indice: int, ponto) -> tuple[float, float]:
 
 
 def _transladar(obj: Any, dx: float, dy: float) -> None:
-    if isinstance(obj, el.Pilar):
+    if isinstance(obj, (el.Pilar, Sondagem)):
         obj.x, obj.y = obj.x + dx, obj.y + dy
     elif isinstance(obj, el.Viga):
         obj.pontos = [(x + dx, y + dy) for x, y in obj.pontos]
@@ -1318,7 +1321,9 @@ def _espelhar_objeto(obj: Any, a, b) -> None:
     Viga: os pontos refletidos em ordem inversa, para o lado esquerdo (alinhamento pela face, excentricidade) seguir
     o espelho. Laje, abertura e bordo: os pontos refletidos. Deslocamento do título: vetor refletido."""
     ponto, vetor, th = _refletor(a, b)
-    if isinstance(obj, el.Pilar):
+    if isinstance(obj, Sondagem):                       # P.17f: só o ponto
+        obj.x, obj.y = ponto((obj.x, obj.y))
+    elif isinstance(obj, el.Pilar):
         obj.x, obj.y = ponto((obj.x, obj.y))
         obj.angulo = (2 * th - obj.angulo) % (2 * math.pi)
         obj.insercao = _CANTO_ESPELHADO.get(obj.insercao, obj.insercao)
@@ -1465,7 +1470,9 @@ def _girar_objeto(obj: Any, centro, angulo: float, girar_secao: bool = True) -> 
     def ponto(p):
         u = vetor((p[0] - cx, p[1] - cy))
         return (cx + u[0], cy + u[1])
-    if isinstance(obj, el.Pilar):
+    if isinstance(obj, Sondagem):                       # P.17f: só o ponto
+        obj.x, obj.y = ponto((obj.x, obj.y))
+    elif isinstance(obj, el.Pilar):
         obj.x, obj.y = ponto((obj.x, obj.y))
         if girar_secao:
             obj.angulo = (obj.angulo + angulo) % (2 * math.pi)
@@ -2084,7 +2091,7 @@ def _containers(edificio) -> list[list]:
     listas = [getattr(edificio, LISTAS[t]) for t in DO_EDIFICIO]      # pilares, eixos, documentos e vistas (P.7a)
     for pav in edificio.pavimentos:
         listas += [pav.vigas, pav.lajes, pav.aberturas, pav.bordos, pav.desenhos, pav.furos_viga, pav.volumetria,
-                   pav.escadas, pav.blocos, pav.muros, pav.sapatas, pav.vigas_alavanca, pav.cortinas]
+                   pav.escadas, pav.blocos, pav.muros, pav.sapatas, pav.vigas_alavanca, pav.cortinas, pav.sondagens]
     return listas
 
 

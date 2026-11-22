@@ -73,6 +73,10 @@ DICAS = {
                                "(outra sapata ou um pilar) e tecle Enter ou o botão direito. " + ESC,
     "fundacoes.calcular_bloco": "Selecione um bloco na planta: a janela pede os esforços por pilar e abre o "
                                 "visualizador (reações, bielas e tirantes).",
+    "geotecnia.sondagem": "Clique onde fica cada furo (SP-01, SP-02…); os dados do boletim entram no painel, em «Dados "
+                          "do furo…», digitados ou lidos do laudo em PDF. Enter volta ao Selecionar. " + ESC,
+    "geotecnia.perfil_solo": "Selecione duas sondagens ou mais na planta (sem seleção, todas): o perfil liga as camadas "
+                             "furo a furo, na ordem do primeiro ao último.",
     "geotecnia.cortina_estacas": "Clique os pontos do eixo das estacas (solo contido à esquerda do sentido); Enter ou o "
                                  "botão direito concluem, U desfaz o ponto. Tipologia, Ø e espaçamento no painel. " + ESC,
     "geotecnia.verificar": "Selecione um muro de arrimo na planta: a janela calcula a estabilidade e o "

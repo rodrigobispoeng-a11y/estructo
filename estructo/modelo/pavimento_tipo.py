@@ -131,7 +131,7 @@ def listar_excecoes(edificio) -> list[Excecao]:
                                   for x in (*pv.vigas, *pv.lajes, *pv.aberturas, *pv.bordos, *getattr(pv, "escadas", ()),
                                                       *getattr(pv, "blocos", ()), *getattr(pv, "muros", ()),
                                                       *getattr(pv, "sapatas", ()), *getattr(pv, "vigas_alavanca", ()),
-                                                      *getattr(pv, "cortinas", ()))))
+                                                      *getattr(pv, "cortinas", ()), *getattr(pv, "sondagens", ()))))
     for x in todos:
         for k, valores in (x.excecoes.items() if isinstance(x.excecoes, dict) else ()):
             lida = ler_chave(k)
@@ -258,7 +258,7 @@ def validar_excecoes(edificio, base: str) -> list:
     grupos += [(f"pavimentos[{k}].{nome}", pv, getattr(pv, nome))
                for k, pv in enumerate(edificio.pavimentos) for nome in ("vigas", "lajes", "aberturas", "bordos", "escadas",
                                                                                     "blocos", "muros", "sapatas",
-                                                                                    "vigas_alavanca", "cortinas")
+                                                                                    "vigas_alavanca", "cortinas", "sondagens")
                if hasattr(pv, nome)]
     for caminho_lista, pav_dono, lista in grupos:
         for j, x in enumerate(lista):
@@ -307,6 +307,9 @@ def validar_excecoes(edificio, base: str) -> list:
                 elif type(r).__name__ == "Muro":               # P.6c1: seção do muro da ocorrência
                     from estructo.modelo.muros import validar_muro
                     erros = validar_muro(r, b)
+                elif type(r).__name__ == "Sondagem":           # P.17f
+                    from estructo.modelo.sondagens import validar_sondagem
+                    erros = validar_sondagem(r, b)
                 elif type(r).__name__ == "CortinaEstacas":     # P.6h1
                     from estructo.modelo.cortinas import validar_cortina
                     erros = validar_cortina(r, b)

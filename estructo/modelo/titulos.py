@@ -13,7 +13,7 @@ from dataclasses import dataclass
 
 TIPOS_TITULO = ("Pilar", "Viga", "Laje", "Fundação")
 PREFIXOS_PADRAO = {"Pilar": "P", "Viga": "V", "Laje": "L", "Fundação": "F", "VigaAlavanca": "VA",
-                   "CortinaEstacas": "CE"}   # P.6i2: VA; P.6h1: CE
+                   "CortinaEstacas": "CE", "Sondagem": "SP-"}   # P.6i2: VA; P.6h1: CE; P.17f
 LOCAIS_NOTA = ("Planta de fôrmas", "Detalhamento", "Planta de fôrmas e detalhamento")
 
 

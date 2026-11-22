@@ -50,6 +50,8 @@ ABAS: dict[str, tuple[tuple[str, str, tuple[tuple[str, str], ...]], ...]] = {
         ("laje.cortinas", "Cortinas de estacas", (("Cortina", "contorno"), ("Cortina", "preenchimento"),
                                                   ("Cortina", "estacas"), ("Cortina", "titulo"),
                                                   ("Cortina", "dimensao"))),   # P.6h1
+        ("laje.sondagens", "Sondagens", (("Sondagem", "contorno"), ("Sondagem", "preenchimento"),
+                                         ("Sondagem", "titulo"), ("Sondagem", "dimensao"))),   # P.17f
     ),
     "Outros": (
         ("outros.eixos", "Eixos de locação", (("Eixo", "linha"), ("Eixo", "bolha"), ("Eixo", "texto"))),

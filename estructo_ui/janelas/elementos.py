@@ -1009,6 +1009,61 @@ class AtributosCortina(_ComNiveis):
         return campos
 
 
+# P.17f: sondagem SPT no painel; o boletim (NSPT, camadas, NA) abre em janelas/sondagem.py pelo botão
+ACAO_DADOS_SONDAGEM = "dados_sondagem"
+BOTOES_DADOS_SONDAGEM = ((ACAO_DADOS_SONDAGEM, "", "Dados do furo…"),)
+AJUDA_SONDAGEM = ("Furo de sondagem SPT (NBR 6484). Os dados do boletim (NSPT por metro, camadas com o tipo de solo e o "
+                  "NA) entram em «Dados do furo…», digitados ou lidos do laudo em PDF, no mesmo formato do FundaCalc e "
+                  "do SapataCalc. Cota da boca vazia = a cota da planta.")
+DESCRICAO_SONDAGEM = DescricaoObjeto("Sondagem", "sondagem", (
+    Propriedade("nome", "Nome", "Identificação", TEXTO),
+    Propriedade("x", "Posição x", "Posição", NUMERO, grandeza="comprimento", casas=3),
+    Propriedade("y", "Posição y", "Posição", NUMERO, grandeza="comprimento", casas=3),
+    Propriedade("cota_boca", "Cota da boca do furo", "Posição", NUMERO, grandeza="comprimento", casas=3,
+                obrigatorio=False, ajuda=AJUDA_SONDAGEM),
+    Propriedade("resumo", "Boletim", "Furo", CALCULADO, calcular=lambda o: o.get("resumo"), ajuda=AJUDA_SONDAGEM,
+                botoes=BOTOES_DADOS_SONDAGEM),
+    Propriedade("profundidade", "Profundidade", "Furo", CALCULADO, calcular=lambda o: o.get("profundidade")),
+    Propriedade("na", "Nível d'água", "Furo", CALCULADO, calcular=lambda o: o.get("na")),
+    Propriedade("fonte", "Fonte (laudo)", "Furo", CALCULADO, calcular=lambda o: o.get("fonte")),
+))
+CALCULADOS_SONDAGEM = ("resumo", "profundidade", "na", "fonte")
+
+
+class AtributosSondagem:
+    """P.17f: adaptador do painel da sondagem; aplica pelo comando de domínio `alterar` (diferença e desfazer)."""
+    tipo_titulo = "Sondagem"
+    dominio = True
+    lista = "sondagens"
+
+    def __init__(self, sondagem, pavimento: Pavimento | None = None, edificio: Edificio | None = None) -> None:
+        self.obj, self.pavimento, self.edificio = sondagem, pavimento, edificio
+
+    def titulos_em_uso(self) -> list[str]:
+        return [x.nome for x in self.pavimento.sondagens] if self.pavimento else [self.obj.nome]
+
+    def get(self, chave: str, padrao: Any = None) -> Any:
+        from estructo.modelo import sondagens as sg
+        s = self.obj
+        if chave == "resumo":
+            n, c = sum(v is not None for _z, v in s.nspt), len(s.camadas)
+            return "Sem dados" if not (n or c) else f"{n} NSPT, {c} camada{'s' if c != 1 else ''}"
+        if chave == "profundidade":
+            return f"{sg.profundidade(s):.2f} m".replace(".", ",")
+        if chave == "na":
+            return ("Seco" if s.seco else "Não informado") if s.nivel_agua is None else \
+                f"{s.nivel_agua:.2f} m de profundidade".replace(".", ",")
+        if chave == "fonte":
+            return s.fonte or "—"
+        return getattr(s, chave, padrao)
+
+    def __getitem__(self, chave: str) -> Any:
+        return self.get(chave)
+
+    def campos_do_dominio(self, alteracoes: dict[str, Any]) -> dict[str, Any]:
+        return {k: v for k, v in alteracoes.items() if k not in CALCULADOS_SONDAGEM}
+
+
 # P.14b: cubeta (ou bloco de enchimento) no painel: o centro na planta e a medida que fica (0 = peça inteira); a fôrma
 # e a laje só para ler. A alteração vai pelo comando de domínio `enchimentos.alterar_cubetas` (diferença e desfazer).
 AJUDA_MEDIDA_CUBETA = ("Largura média que fica da peça, nos eixos da fôrma (x ao longo das vigotas). <b>0</b> é a peça "

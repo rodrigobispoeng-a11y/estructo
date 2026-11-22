@@ -174,7 +174,7 @@ PREFIXO_DESENHO = {"Texto": "T", "Nível": "N", "Inclinação": "I", "Nota": "NT
 # P.16a: «Dados da fundação» e «Alterar fundação» abrem a janela do lançamento destes, preenchida
 FUNDACOES_EDITAVEIS = ("BlocoEstacas", "Sapata", "VigaAlavanca")
 # PLA-50: comandos que o botão direito ou o Enter repetem (os de lançamento e edição na planta)
-REPETIVEIS = frozenset({*OPCOES_DO_COMANDO, "lajes.bordo", "lajes.escada", "geotecnia.muro_arrimo", "geotecnia.cortina_estacas", "modelagem.abertura", "lajes.furo_capa", "vigas.apoios", "editar.mover", "editar.copiar",
+REPETIVEIS = frozenset({*OPCOES_DO_COMANDO, "lajes.bordo", "lajes.escada", "geotecnia.muro_arrimo", "geotecnia.cortina_estacas", "geotecnia.sondagem", "modelagem.abertura", "lajes.furo_capa", "vigas.apoios", "editar.mover", "editar.copiar",
                         "editar.espelhar", "editar.rodar", "editar.escalar", "editar.estender", "desenho.linha", *(f"desenho.{c}" for c in FORMAS_DESENHO),
                         *(f"desenho.{c}" for c in ANOTACOES_DESENHO)})
 from estructo_ui.tema import CORES
@@ -1726,7 +1726,7 @@ class JanelaPrincipal(QMainWindow):
             for pav in e.pavimentos:
                 for lista in (pav.lajes, pav.aberturas, pav.bordos, pav.desenhos, pav.furos_viga, pav.volumetria,
                               pav.escadas, pav.blocos, pav.muros, pav.sapatas, pav.vigas_alavanca,
-                              pav.cortinas):   # P.6i2, P.6h1
+                              pav.cortinas, pav.sondagens):   # P.6i2, P.6h1, P.17f
                     obj = next((o for o in lista if o.id == ident), None)
                     if obj is not None:
                         return obj
@@ -1845,6 +1845,12 @@ class JanelaPrincipal(QMainWindow):
                                    [jel.AtributosMuro(o, pav, self._edificio_do_pavimento(pav)) for o, pav in pares],
                                    objetos[0].nome)
             return
+        from estructo.modelo.sondagens import Sondagem
+        if objetos and all(isinstance(o, Sondagem) for o in objetos):            # P.17f
+            self.inspector.mostrar(jel.DESCRICAO_SONDAGEM,
+                                   [jel.AtributosSondagem(o, pav, self._edificio_do_pavimento(pav)) for o, pav in
+                                    ((o, self._pavimento_do_objeto(o)) for o in objetos)], objetos[0].nome)
+            return
         from estructo.modelo.cortinas import CortinaEstacas
         if objetos and all(isinstance(o, CortinaEstacas) for o in objetos):      # P.6h1
             pares = [(o, self._pavimento_do_objeto(o)) for o in objetos]
@@ -1898,7 +1904,7 @@ class JanelaPrincipal(QMainWindow):
                 if any(x is objeto for x in (*pav.vigas, *pav.lajes, *pav.aberturas, *pav.bordos, *pav.desenhos,
                                              *pav.furos_viga, *pav.volumetria, *pav.escadas,
                                              *pav.blocos, *pav.muros, *pav.sapatas, *pav.vigas_alavanca,
-                                             *pav.cortinas)):   # P.6i2, P.6h1
+                                             *pav.cortinas, *pav.sondagens)):   # P.6i2, P.6h1, P.17f
                     return pav
         return None
 
@@ -2086,6 +2092,8 @@ class JanelaPrincipal(QMainWindow):
             self.editar_etapas_muro(objeto)
         elif acao == "camadas_muro":
             self.editar_camadas_muro(objeto)
+        elif acao == jel.ACAO_DADOS_SONDAGEM:                              # P.17f
+            self.editar_dados_sondagem(objeto)
         elif acao == jel.ACAO_APOIOS_ESCADA:
             self.editar_apoios_escada(objeto)
         elif acao in ("recarregar_referencia", "trocar_referencia"):       # P.17g
@@ -2139,6 +2147,39 @@ class JanelaPrincipal(QMainWindow):
             self._aplicar_pelo_dominio([objeto], {"etapas": janela.etapas()})
             self._ao_clicar_no_3d(muro.id, False)            # o painel volta com o resumo novo
         self.janela_etapas_muro = None
+
+    def editar_dados_sondagem(self, objeto) -> None:
+        """P.17f: o boletim do furo (NSPT, camadas, NA); o OK aplica pelo comando de domínio `alterar`, uma ação só no
+        Ctrl+Z."""
+        from estructo_ui.janelas.sondagem import JanelaDadosSondagem
+        s = objeto.obj
+        self.janela_dados_sondagem = janela = JanelaDadosSondagem(s, self)
+        if self.executar_janela_esquema(janela) and janela.alterado():
+            self._aplicar_pelo_dominio([objeto], janela.campos())
+            self._ao_clicar_no_3d(s.id, False)
+        self.janela_dados_sondagem = None
+
+    def abrir_perfil_solo(self) -> bool:
+        """P.17f: Geotecnia › Perfil do solo: o perfil pelas sondagens selecionadas na planta (duas ou mais), na ordem
+        da reta do primeiro ao último furo escolhido; sem seleção, todas as sondagens da planta."""
+        from estructo.modelo import sondagens as sg
+        from estructo_ui.janelas.sondagem import JanelaPerfilSolo
+        planta = self._planta_de_trabalho()
+        e = getattr(planta, "edificio", None)
+        pav = next((p for p in e.pavimentos if p.id == planta.pavimento_ativo), None) if e is not None else None
+        if pav is None:
+            self.statusBar().showMessage("Abra o modelador na planta das sondagens para ver o perfil do solo", 5000)
+            return False
+        escolhidas = set(getattr(planta, "selecao", ()) or ())
+        furos = [s for s in pav.sondagens if s.id in escolhidas] or list(pav.sondagens)
+        furos = [s for s in furos if not sg.validar_sondagem(s, "s") and s.camadas]
+        if len(furos) < 2:
+            self.statusBar().showMessage("O perfil do solo precisa de duas sondagens com camadas nesta planta "
+                                         "(selecione as do perfil)", 6000)
+            return False
+        self.janela_perfil_solo = janela = JanelaPerfilSolo(sg.perfil(furos, float(pav.cota)), self)
+        self.executar_janela_esquema(janela)
+        return True
 
     def editar_camadas_muro(self, objeto) -> None:
         """P.6c8c2: a tabela das camadas do aterro do muro; o OK aplica pelo comando de domínio `alterar`, uma ação só
@@ -2570,6 +2611,9 @@ class JanelaPrincipal(QMainWindow):
         if tipo == "Cortina":
             self._lancar_cortina(pontos)
             return
+        if tipo == "Sondagem":
+            self._lancar_sondagem(pontos)
+            return
         op = self._opcoes_do_lancamento()
         if not op:
             return
@@ -2686,6 +2730,36 @@ class JanelaPrincipal(QMainWindow):
         n = len(ct.estacas_em_planta(cortina))
         self.statusBar().showMessage(f"{nome} lançada: {ct.comprimento(cortina):.2f} m, {n} estacas; ajuste a "
                                      "tipologia e o diâmetro no painel".replace(".", ",", 1), 6000)
+        return True
+
+    def iniciar_sondagem(self) -> bool:
+        """P.17f: cada clique na planta lança um furo de sondagem (SP-01, SP-02…); os dados do boletim (NSPT, camadas,
+        NA) entram pelo botão «Dados do furo…» do painel, digitados ou lidos do laudo em PDF. Esc sai."""
+        planta = self._planta_de_trabalho()
+        if planta is None:
+            self.statusBar().showMessage("Abra o modelador na planta para lançar a sondagem", 4000)
+            return False
+        planta.iniciar_lancamento("Sondagem")
+        self._ultimo_comando = "geotecnia.sondagem"
+        self.statusBar().showMessage("Sondagem: clique onde fica o furo; os dados do boletim vão no painel (Dados do "
+                                     "furo…); Esc sai", 6000)
+        return True
+
+    def _lancar_sondagem(self, pontos) -> bool:
+        from estructo.modelo import sondagens as sg
+        from estructo.modelo.titulos import PadraoTitulo, proximo_titulo
+        planta = self._planta_de_trabalho()
+        e = planta.edificio if planta else None
+        pav = next((p for p in e.pavimentos if p.id == planta.pavimento_ativo), None) if e else None
+        if pav is None or not pontos:
+            return False
+        usados = [x.nome for p in e.pavimentos for x in p.sondagens]
+        nome = proximo_titulo(PadraoTitulo("Sondagem", "SP-", digitos=2), usados)
+        x, y = pontos[0]
+        s = sg.Sondagem(nome=nome, x=float(x), y=float(y))
+        if not self._executar_dominio(criar(e, s, pav.id)):
+            return False
+        self.statusBar().showMessage(f"{nome} lançada; clique para a próxima (Esc encerra)", 4000)
         return True
 
     def iniciar_escada(self) -> bool:
@@ -7807,6 +7881,8 @@ class JanelaPrincipal(QMainWindow):
         r.definir_acao("lajes.apagar_enchimentos", lambda: ench.apagar_todos(self))
         r.definir_acao("geotecnia.muro_arrimo", self.iniciar_muro)          # P.6c2
         r.definir_acao("geotecnia.cortina_estacas", self.iniciar_cortina)   # P.6h1
+        r.definir_acao("geotecnia.sondagem", self.iniciar_sondagem)         # P.17f
+        r.definir_acao("geotecnia.perfil_solo", self.abrir_perfil_solo)     # P.17f
         r.definir_acao("geotecnia.verificar", self.calcular_muro_selecionado)   # P.6c8d1
         r.definir_acao("modelagem.abertura", lambda: self.iniciar_abertura())
         r.definir_acao("editar.copiar", self.copiar_selecao)

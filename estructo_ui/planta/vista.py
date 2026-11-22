@@ -20,7 +20,7 @@ from __future__ import annotations
 import math
 
 from PySide6.QtCore import QPointF, QRectF, Qt, Signal
-from PySide6.QtGui import QAction, QActionGroup, QBrush, QColor, QPolygonF, QFont, QFontMetricsF, QPainterPath, QPainterPathStroker, QPen, QTransform
+from PySide6.QtGui import QAction, QActionGroup, QBrush, QColor, QCursor, QPolygonF, QFont, QFontMetricsF, QPainterPath, QPainterPathStroker, QPen, QTransform
 from PySide6.QtWidgets import (QComboBox, QDoubleSpinBox, QGraphicsEllipseItem, QGraphicsItem, QGraphicsLineItem, QGraphicsPathItem, QGraphicsPolygonItem, QGraphicsRectItem, QGraphicsScene, QGraphicsSimpleTextItem, QGraphicsTextItem,
                                QLabel, QLineEdit, QMenu, QToolBar, QToolButton, QVBoxLayout, QWidget)
 
@@ -109,8 +109,6 @@ RAIO_CANTO_PX = 8                              # px: o botão direito a até iss
 TIPOS_COM_GRIP = ("Pilar", "Viga", "Laje")     # PLA-37: títulos que se movem pelo grip (fundações quando existirem)
 GRIP_PX = gr.GRIP_PX                           # lado do grip do título da viga (px de tela)
 MARCADOR_CONSISTENCIA_PX = 18                  # J.6: diâmetro do marcador da consistência (px de tela)
-MARCADOR_PONTA_PX = 7                          # 22/11/2026: ponto cheio no lugar exato do erro (px de tela)
-MARCADOR_AFASTAMENTO_PX = (36.0, -36.0)        # 22/11/2026: balão afastado do ponto, ligado por linha de chamada
 MARGEM_CENA = 1.0e5          # m em volta do desenho: no zoom mínimo a cena ainda é maior que qualquer monitor
 Z = {"Laje": 0, "Cubeta": 0.5, "Abertura": 1, "Bordo": 1.5, "Escada": 1.7, "Muro": 1.8, "Cortina": 1.85, "Bloco": 1.9, "Sondagem": 2.5, "Viga": 2, "Pilar": 3}
 Z_VIZINHO, Z_ROTULO, Z_MARCADOR = -10, 5, 10
@@ -608,6 +606,9 @@ class VistaPlanta(VistaDesenho2D):
         self.grips_vertice: list = []                 # alças dos vértices do pilar ou da viga escolhida
         self.marcadores_consistencia: list = []       # J.6: ocorrências da consistência (consistencia_planta.Marcador)
         self.itens_marcadores: list = []
+        # 22/11/2026 (Eng. Rodrigo): linha elástica com origem no erro e a ponta presa ao cursor (ir ao erro)
+        self.ponto_erro: tuple[float, float] | None = None
+        self.linha_erro = None
         self.grip = QGraphicsRectItem(-GRIP_PX / 2, -GRIP_PX / 2, GRIP_PX, GRIP_PX)
         self.grip.setFlag(QGraphicsItem.GraphicsItemFlag.ItemIgnoresTransformations)   # alça de tela, tamanho fixo
         self.grip.setZValue(Z_MARCADOR)
@@ -1027,6 +1028,9 @@ class VistaPlanta(VistaDesenho2D):
                 self.cena.removeItem(item)
         self.cena.clear()
         self.itens = {}
+        if getattr(self, "ponto_erro", None) is not None:   # 22/11/2026: a linha do erro sobrevive ao redesenho
+            self.linha_erro = None
+            self.apontar_erro(self.ponto_erro)
         self.rotulos = {}
         self.rotulos_dim = {}
         self.partes_rotulo = {}
@@ -2786,52 +2790,75 @@ class VistaPlanta(VistaDesenho2D):
             # a laje aberta (C-07) já tem o título vermelho como marcador na planta; o "!" só cobriria o título
             if m.pavimento_id != self.pavimento_ativo or m.codigo in ("C-07", "C-08"):
                 continue
-            # 22/11/2026 (pedido do Eng. Rodrigo): o balão «!» sai do ponto do erro e uma linha de chamada liga o
-            # balão ao ponto exato na planta (ponto cheio na ponta), com o código ao lado do balão; o balão não cobre
-            # mais o elemento. Tudo em pixels de tela (tamanho e afastamento fixos com o zoom).
             raio = MARCADOR_CONSISTENCIA_PX / 2
             cor = QColor(CORES.vermelho if m.severidade == "erro" else CORES.ambar)
-            ponta = MARCADOR_PONTA_PX / 2
-            bola = QGraphicsEllipseItem(-ponta, -ponta, 2 * ponta, 2 * ponta)        # o ponto do erro
+            bola = QGraphicsEllipseItem(-raio, -raio, 2 * raio, 2 * raio)
             bola.setFlag(QGraphicsItem.GraphicsItemFlag.ItemIgnoresTransformations)   # tamanho de tela fixo
             bola.setPos(QPointF(*m.ponto))
             bola.setBrush(QBrush(cor))
-            bola.setPen(QPen(QColor("#FFFFFF"), 1.0))
+            bola.setPen(QPen(QColor("#FFFFFF"), 1.5))
             bola.setZValue(Z_MARCADOR - 1)
             bola.setData(1, "marcador")
             bola.setData(4, m.ids[0] if m.ids else "")
             bola.setData(8, m.chave)
-            bola.setToolTip(f"{m.codigo}: {m.mensagem}" if m.codigo and m.codigo not in m.mensagem else m.mensagem)
-            dx, dy = MARCADOR_AFASTAMENTO_PX
-            linha = QGraphicsLineItem(0.0, 0.0, dx, dy, bola)
-            caneta = QPen(cor, 1.5)
-            caneta.setCosmetic(True)
-            linha.setPen(caneta)
-            linha.setFlag(QGraphicsItem.GraphicsItemFlag.ItemStacksBehindParent)
-            linha.setToolTip(bola.toolTip())
-            balao = QGraphicsEllipseItem(dx - raio, dy - raio, 2 * raio, 2 * raio, bola)
-            balao.setBrush(QBrush(cor))
-            balao.setPen(QPen(QColor("#FFFFFF"), 1.5))
-            balao.setData(1, "balao_marcador")
-            balao.setToolTip(bola.toolTip())
-            sinal = QGraphicsSimpleTextItem("!", balao)
+            bola.setToolTip(m.mensagem)
+            sinal = QGraphicsSimpleTextItem("!", bola)
             sinal.setFont(fonte)
             sinal.setBrush(QBrush(QColor("#FFFFFF")))
             r = sinal.boundingRect()
-            sinal.setPos(dx - r.width() / 2, dy - r.height() / 2)
-            if m.codigo:
-                codigo = QGraphicsSimpleTextItem(m.codigo, bola)
-                codigo.setData(1, "codigo_marcador")
-                fonte_codigo = QFont(self._fonte_base())
-                fonte_codigo.setBold(True)
-                fonte_codigo.setPixelSize(MARCADOR_CONSISTENCIA_PX - 6)
-                codigo.setFont(fonte_codigo)
-                codigo.setBrush(QBrush(cor))
-                rc = codigo.boundingRect()
-                codigo.setPos(dx + raio + 3, dy - rc.height() / 2)
-                codigo.setToolTip(bola.toolTip())
+            sinal.setPos(-r.width() / 2, -r.height() / 2)
             self.cena.addItem(bola)
             self.itens_marcadores.append(bola)
+
+    # --- 22/11/2026: linha do erro até o cursor ------------------------------------------------------------------
+    def ponto_do_erro(self, ids) -> tuple[float, float] | None:
+        """O lugar do erro na planta ativa: o marcador da consistência ou da Central do elemento; sem marcador, o
+        centro do desenho do elemento."""
+        ids = set(ids)
+        m = next((m for m in self.marcadores_consistencia
+                  if m.pavimento_id == self.pavimento_ativo and ids & set(m.ids)), None)
+        if m is not None:
+            return (float(m.ponto[0]), float(m.ponto[1]))
+        caixa = QRectF()
+        for i in ids:
+            for item in self.itens.get(i, ()):
+                if item.scene() is self.cena:
+                    caixa = caixa.united(item.sceneBoundingRect())
+        return None if caixa.isNull() else (caixa.center().x(), caixa.center().y())
+
+    def apontar_erro(self, ponto: tuple[float, float] | None) -> bool:
+        """Liga a linha do erro (pedido do Eng. Rodrigo, 22/11/2026): origem no lugar do erro, ponta presa ao cursor,
+        acompanhando o mouse até o próximo clique ou Esc. Sem ponto, nada acontece."""
+        self.soltar_erro()
+        if ponto is None:
+            return False
+        self.ponto_erro = (float(ponto[0]), float(ponto[1]))
+        linha = QGraphicsLineItem()
+        caneta = QPen(QColor(CORES.vermelho), 1.5, Qt.PenStyle.DashLine)
+        caneta.setCosmetic(True)
+        linha.setPen(caneta)
+        linha.setZValue(Z_MARCADOR + 1)
+        linha.setData(1, "linha_erro")
+        linha.setAcceptedMouseButtons(Qt.MouseButton.NoButton)
+        self.cena.addItem(linha)
+        self.linha_erro = linha
+        cursor = self.canvas.mapFromGlobal(QCursor.pos())
+        if self.canvas.rect().contains(cursor):
+            self._esticar_linha_erro(QPointF(cursor))
+        else:                                           # cursor fora da planta: a linha nasce no centro da vista
+            self._esticar_linha_erro(QPointF(self.canvas.viewport().rect().center()))
+        return True
+
+    def _esticar_linha_erro(self, pos) -> None:
+        if self.linha_erro is None or self.ponto_erro is None:
+            return
+        fim = self.canvas.mapToScene(round(pos.x()), round(pos.y()))
+        self.linha_erro.setLine(self.ponto_erro[0], self.ponto_erro[1], fim.x(), fim.y())
+
+    def soltar_erro(self) -> None:
+        if self.linha_erro is not None and self.linha_erro.scene() is not None:
+            self.cena.removeItem(self.linha_erro)
+        self.linha_erro, self.ponto_erro = None, None
 
     def marcador_em(self, pos):
         """Marcador da consistência no pixel (ou None)."""
@@ -3028,6 +3055,7 @@ class VistaPlanta(VistaDesenho2D):
 
     def mover_cursor(self, pos) -> None:
         self.cursor_na_planta = True
+        self._esticar_linha_erro(pos)                   # 22/11/2026: a ponta da linha do erro segue o cursor
         if self._ponto_digitado is not None and self.comando is not None and self.entrada.text():
             return                                      # 18h36: a prévia fica na coordenada digitada
         self.ponto_cursor, self.ultimo_snap = self.resolver_ponto(pos)
@@ -3423,6 +3451,7 @@ class VistaPlanta(VistaDesenho2D):
         """`aditivo`: Ctrl ou Shift somam à seleção. `ctrl`: só o Ctrl desfaz o deslocamento do título no grip e
         pula cadeado, grips e linhas de construção (revisão J.16: o Shift não tem esses efeitos)."""
         ctrl = aditivo if ctrl is None else ctrl
+        self.soltar_erro()                              # 22/11/2026: o clique solta a linha do erro
         if self.comando is None and self._grip_pendente_vale():   # J.15n: segundo clique do grip
             ponto, _snap = self.resolver_ponto(pos)
             if self.auxiliar == "referencia":           # 19h38: F no grip, o clique é o ponto de referência
@@ -3852,6 +3881,8 @@ class VistaPlanta(VistaDesenho2D):
         havia_pendente = (self._grip_pendente is not None or self.linha_escolhida is not None
                           or self._caixa is not None or self.auxiliar is not None or self.referencia is not None
                           or self.comando is not None or self.lancamento is not None)
+        havia_pendente = havia_pendente or self.linha_erro is not None
+        self.soltar_erro()                              # 22/11/2026: o Esc também solta a linha do erro
         self._ponto_digitado = None                     # revisão J.16: a prévia volta ao cursor
         self._arrastando_selecao = False
         if self._grip_pendente is not None:            # J.15n: Esc larga o grip escolhido

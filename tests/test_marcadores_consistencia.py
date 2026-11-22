@@ -143,32 +143,35 @@ def test_marcadores_na_planta_no_3d_e_nas_ocorrencias(qtbot):
         vista.fechar()
 
 
-def test_marcador_com_linha_de_chamada_ate_o_erro(qtbot):
-    """22/11/2026 (Eng. Rodrigo): «ao mostrar o erro na planta, crie uma linha com a origem apontando o erro na planta».
-    O balão «!» fica afastado do ponto (pixels de tela fixos), uma linha de chamada vai do ponto exato do erro ao balão,
-    o código (C-04) fica ao lado, e o clique no balão escolhe o elemento como o clique no ponto."""
-    from PySide6.QtCore import QPointF
-    from PySide6.QtWidgets import QGraphicsEllipseItem, QGraphicsLineItem, QGraphicsSimpleTextItem
+def test_linha_do_erro_presa_ao_cursor(qtbot):
+    """22/11/2026 (Eng. Rodrigo): «a linha fica com origem na posição do erro e a extremidade presa junto ao cursor».
+    Dois cliques na ocorrência: a planta liga a linha do ponto do erro ao cursor; ela acompanha o mouse, sobrevive ao
+    redesenho e some no clique ou no Esc."""
+    from PySide6.QtCore import QPointF, Qt
 
     from estructo.modelo import comandos as cm
-    from estructo_ui.planta import vista as pv
     from tests.test_cortes_edicao import _janela, _pixel
     janela, planta, ed, tipo = _janela(qtbot)
     qtbot.wait(10)
     viga = el.Viga("V99", pontos=[(1.0, 2.0), (3.0, 2.0)], b=0.15, h=0.5)
     assert janela._executar_dominio(cm.criar(ed, viga, tipo.id))
-    ponto, = planta.itens_marcadores
-    linha = next(f for f in ponto.childItems() if isinstance(f, QGraphicsLineItem))
-    balao = next(f for f in ponto.childItems() if isinstance(f, QGraphicsEllipseItem))
-    codigo = next(f for f in ponto.childItems() if isinstance(f, QGraphicsSimpleTextItem))
-    dx, dy = pv.MARCADOR_AFASTAMENTO_PX
-    assert (linha.line().x1(), linha.line().y1()) == (0.0, 0.0)                 # nasce no ponto do erro
-    assert (linha.line().x2(), linha.line().y2()) == (dx, dy)                   # e chega ao balão
-    assert balao.rect().center() == QPointF(dx, dy) and codigo.text() == "C-04"
-    assert "C-04" in ponto.toolTip()
-    # o balão na tela: o pixel do ponto + o afastamento (a planta é y para cima, a cena y para baixo)
-    base = _pixel(planta, 2.0, 2.0)
-    no_balao = QPointF(base.x() + dx, base.y() + dy)
-    m = planta.marcador_em(no_balao)
-    assert m is not None and m.codigo == "C-04"
-    assert planta.elemento_em(no_balao) == viga.id
+    janela.consistencia_da_planta()
+    itens = [janela.lista_ocorrencias.item(k) for k in range(janela.lista_ocorrencias.count())]
+    item = next(i for i in itens if i.data(Qt.ItemDataRole.UserRole)
+                and viga.id in i.data(Qt.ItemDataRole.UserRole)[1])
+    assert janela.ir_para_ocorrencia(item)
+    assert planta.ponto_erro == pytest.approx((2.0, 2.0))          # o marcador C-04, no meio da viga
+    linha = planta.linha_erro
+    assert linha is not None and linha.scene() is planta.cena
+    destino = _pixel(planta, 5.0, 4.0)
+    planta.mover_cursor(destino)
+    fim = planta.canvas.mapToScene(round(destino.x()), round(destino.y()))
+    assert (linha.line().x1(), linha.line().y1()) == pytest.approx((2.0, 2.0))   # origem no erro
+    assert (linha.line().x2(), linha.line().y2()) == pytest.approx((fim.x(), fim.y()))   # ponta no cursor
+    planta.redesenhar()                                         # o redesenho não apaga a linha
+    assert planta.linha_erro is not None and planta.linha_erro.scene() is planta.cena
+    planta.cancelar()                                           # Esc solta
+    assert planta.linha_erro is None and planta.ponto_erro is None
+    assert planta.apontar_erro((2.0, 2.0))
+    planta.clique(QPointF(_pixel(planta, 9.0, 9.0)))            # o clique também solta
+    assert planta.linha_erro is None

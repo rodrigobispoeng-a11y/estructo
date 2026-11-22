@@ -9345,7 +9345,19 @@ class JanelaPrincipal(QMainWindow):
             if indice >= 0:
                 self.barra_topo.pavimento.setCurrentIndex(indice)
         self._selecionar_do_3d(frozenset({elemento_id}))
+        # 22/11/2026 (Eng. Rodrigo): linha com origem no lugar do erro e a ponta presa ao cursor
+        aviso = next((a for a in self.central.avisos() if a.elemento_id == elemento_id and a.ponto is not None
+                      and (a.pavimento_id or "") == (pav_id or "")), None)
+        self._apontar_erro((elemento_id,), tuple(aviso.ponto) if aviso is not None else None)
         return True
+
+    def _apontar_erro(self, ids, ponto=None) -> bool:
+        """Liga na planta de trabalho a linha do erro (origem no erro, ponta no cursor); sem ponto dado, o marcador
+        do elemento ou o centro do desenho dele."""
+        planta = self._planta_de_trabalho()
+        if planta is None:
+            return False
+        return planta.apontar_erro(ponto if ponto is not None else planta.ponto_do_erro(ids))
 
     def ir_para_ocorrencia(self, item) -> bool:
         """Dois cliques numa ocorrência com elementos (C-01 a C-06): a planta vai para o pavimento dela e os
@@ -9359,6 +9371,7 @@ class JanelaPrincipal(QMainWindow):
             if indice >= 0:
                 self.barra_topo.pavimento.setCurrentIndex(indice)
         self._selecionar_do_3d(frozenset(ids))
+        self._apontar_erro(ids)                         # 22/11/2026: linha do erro até o cursor
         return True
 
     def consistencia_da_planta(self) -> tuple[list, list] | None:

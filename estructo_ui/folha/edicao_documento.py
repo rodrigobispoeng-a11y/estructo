@@ -122,6 +122,7 @@ class EdicaoDocumento:
         coluna.addLayout(barra_ferro)
 
         self.vista.documentoMudou.connect(self._listar_niveis)
+        self.vista.ferroDuploClique.connect(self.editar_forma_ferro)
         self.vista.pedidoMudou.connect(self._mostrar_pedido)
         self.vista.comandoRecusado.connect(lambda m: self.mensagem.setText(m))
         # P.3g3: conferência contínua dos ferros ao lado do desenho, refeita a cada mudança do documento
@@ -306,3 +307,22 @@ class EdicaoDocumento:
             campos["faixa"] = [f.faixa[0], f.faixa[1], novos["espacamento"]]
         return self.vista.comando_documento(cd.editar_ferro, sel[0].id, **campos)
 
+    def perguntar_forma_ferro(self, ferro) -> dict | None:
+        """A janela da forma real do ferro (duplo clique); None = cancelou. Gancho dos testes."""
+        from estructo_ui.janelas.forma_ferro import JanelaFormaFerro
+        j = JanelaFormaFerro(ferro, self)
+        return j.valores() if j.exec() else None
+
+    def editar_forma_ferro(self, ident: str) -> bool:
+        """Duplo clique no ferro (pedido do Eng. Rodrigo, 22/11/2026): desenho real, medidas, dobras e bitola numa
+        janela; o que mudar vai pelo comando `editar_forma_ferro` (um desfazer)."""
+        o = next((x for x in self.vista.doc.objetos if x.id == ident and x.ferro is not None), None)
+        if o is None:
+            return False
+        valores = self.perguntar_forma_ferro(o.ferro)
+        if valores is None:
+            return False
+        feito = self.vista.comando_documento(cd.editar_forma_ferro, ident, **valores)
+        if feito:
+            self.mensagem.setText(f"N{valores['marca']}: ferro alterado")
+        return feito

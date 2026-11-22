@@ -717,3 +717,36 @@ class HistoricoDocumento:
         self._aplicar_validando(dif)
         self.desfazer_pilha.append(self.refazer_pilha.pop())
         return dif
+
+
+def editar_forma_ferro(doc: dd.DocumentoDesenho, ident: str, bitola: float | None = None, aco: str | None = None,
+                       medidas: dict | None = None, **campos) -> DiferencaDocumento:
+    """Janela «Editar ferro» do duplo clique (pedido do Eng. Rodrigo, 22/11/2026): outra bitola ou aço (o gancho no eixo
+    se refaz pela norma e as medidas externas ficam, `forma_ferro.com_barra`), a medida dos trechos ({índice: cm},
+    `forma_ferro.com_medidas`) e os outros campos do `editar_ferro` (marca, quantidade, faixa, pino). Um comando só,
+    com desfazer."""
+    from estructo.desenho import ferro_desenho as fd
+    from estructo.desenho import forma_ferro as ff
+    (_, obj), = _escolhidos(doc, [ident])
+    if obj.ferro is None:
+        raise ComandoRecusado("o objeto não é um ferro")
+    estranhos = set(campos) - {"marca", "quantidade", "faixa", "pino"}
+    if estranhos:
+        raise ComandoRecusado(f"a janela do ferro não troca {', '.join(sorted(estranhos))}")
+    try:
+        novo = ff.com_barra(obj.ferro, bitola, aco, campos.pop("pino") if "pino" in campos else ...)
+        if medidas:
+            novo = ff.com_medidas(novo, {int(k): float(v) for k, v in medidas.items()})
+    except ValueError as erro:
+        raise ComandoRecusado(str(erro)) from erro
+    for k, v in campos.items():
+        setattr(novo, k, copy.deepcopy(v))
+    erros = fd.validar_ferro(novo)
+    if erros:
+        raise ComandoRecusado("; ".join(erros))
+    depois = copy.deepcopy(obj)
+    depois.ferro = novo
+    if depois == obj:
+        return DiferencaDocumento("Editar ferro", doc.id)
+    return DiferencaDocumento(f"Editar ferro N{novo.marca}", doc.id,
+                              alterados=(EntradaDocumento(ident, antes=copy.deepcopy(obj), depois=depois),))

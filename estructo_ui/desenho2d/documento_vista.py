@@ -120,6 +120,13 @@ class _CanvasDocumento(CanvasDesenho2D):
             return
         super().mousePressEvent(evento)
 
+    def mouseDoubleClickEvent(self, evento) -> None:  # noqa: N802
+        # duplo clique no ferro (pedido do Eng. Rodrigo, 22/11/2026): a janela da forma real da barra
+        if evento.button() == Qt.MouseButton.LeftButton and self.dona.duplo_clique(evento.position()):
+            evento.accept()
+            return
+        super().mouseDoubleClickEvent(evento)
+
     def mouseMoveEvent(self, evento) -> None:  # noqa: N802
         self.dona.mover_cursor(evento.position())
         super().mouseMoveEvent(evento)
@@ -140,6 +147,7 @@ class VistaDocumento(VistaDesenho2D):
     selecaoMudou = Signal(list)
     comandoRecusado = Signal(str)
     pedidoMudou = Signal(str)            # P.2a: a dica da barra de comando ("" = Selecionar)
+    ferroDuploClique = Signal(str)       # id do ferro: abre a janela «Editar ferro» com a forma real (22/11/2026)
     # pedido de 16/11/2026: na tela dos editores de desenho, o esquema do CAD (fundo preto e as cores ACI dos níveis,
     # sem inverter); as fôrmas (Ctrl+P), o PDF e a folha seguem como estão
     fundo_escuro = True
@@ -464,6 +472,18 @@ class VistaDocumento(VistaDesenho2D):
         if not set(antes) ^ set(self.selecionados):
             self._mostrar_grips_vertice()
         self.selecaoMudou.emit(list(self.selecionados))
+
+    def duplo_clique(self, pos) -> bool:
+        """Duplo clique no ferro, fora de comando: seleciona-o e avisa (`ferroDuploClique`) quem edita o documento."""
+        if self.modo_plotagem or self.ferramenta is not None:
+            return False
+        ident = self.objeto_no_pixel(pos)
+        o = next((x for x in self.doc.objetos if x.id == ident), None) if ident else None
+        if o is None or o.ferro is None:
+            return False
+        self.selecionar([ident])
+        self.ferroDuploClique.emit(ident)
+        return True
 
     def objeto_no_pixel(self, pos) -> str:
         return self.ident_no_pixel(pos, self._ident)

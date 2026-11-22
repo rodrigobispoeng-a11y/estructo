@@ -2,8 +2,8 @@
 22/11/2026; pedidos do Eng. Rodrigo: «faixas como o TQS», «a edição da faixa deve ser sobre a planta do pavimento
 correspondente» e a janela de propriedades da faixa com os esforços resistentes).
 
-Planta com vigas (contorno branco) e pilares (contorno vermelho), faixas em magenta com o rótulo do TQS em verde
-(«M A B100 d ø c/s»), cota da largura da faixa nos positivos e do alcance do negativo de cada lado da viga.
+Planta com vigas (contorno branco) e pilares (contorno vermelho); faixas geradas no processamento em verde e faixas
+editadas em magenta (pedido do Eng. Rodrigo, 22/11/2026), cada uma com o rótulo do TQS na sua cor («M A B100 d ø c/s»), cota da largura da faixa nos positivos e do alcance do negativo de cada lado da viga.
 Momentos positivos ou negativos (M+ / M−) e direção das barras (→ / ↑), como os botões do TQS. Clique com o botão
 direito numa faixa: propriedades. Edição (pedido de 22/11): clique escolhe a faixa (Shift soma), «Explodir»,
 «Juntar», «Cortar» (clique onde cortar) e grips nas quatro bordas da faixa escolhida para aumentar ou diminuir o
@@ -28,6 +28,11 @@ FUNDO, BRANCO, VERMELHO = QColor("#000000"), QColor("#FFFFFF"), QColor("#FF3030"
 CIANO = QColor("#00E5FF")
 GRIP_PX = 5.0
 MAGENTA, VERDE, AMARELO = QColor("#FF00FF"), QColor("#00FF3C"), QColor("#F2D95A")
+
+
+def cor_da_faixa(r) -> QColor:
+    """Magenta: faixa editada pelo engenheiro; verde: faixa gerada no processamento."""
+    return MAGENTA if r.editada else VERDE
 
 
 def _n(v: float, casas: int = 2) -> str:
@@ -143,9 +148,10 @@ class PlantaFaixas(QWidget):
         mais longos que a laje, não se sobreporem)."""
         x0, y0, x1, y1 = r.retangulo
         ret = QRectF(self._p(x0, y1), self._p(x1, y0)).normalized()
-        pt.setPen(QPen(MAGENTA, 1.6 if r.zona != "demais" else 1.0))
+        cor = cor_da_faixa(r)
+        pt.setPen(QPen(cor, 1.6 if r.zona != "demais" else 1.0))
         pt.drawRect(ret)
-        pt.setPen(QPen(MAGENTA, 0.8))
+        pt.setPen(QPen(cor, 0.8))
         if not r.negativo:          # largura da faixa, transversal às barras, a um terço do comprimento
             if r.direcao == "x":
                 xm = x0 + (x1 - x0) / 3
@@ -169,7 +175,7 @@ class PlantaFaixas(QWidget):
         if r.direcao == "y":        # texto paralelo às barras
             pt.rotate(-90)
         pt.translate(0, desloc)
-        pt.setPen(VERDE)
+        pt.setPen(cor)
         f = QFont("Romans", 8)
         f.setStyleHint(QFont.StyleHint.SansSerif)
         pt.setFont(f)
@@ -411,7 +417,7 @@ class JanelaFaixas(QWidget):
         self.area = PlantaFaixas()
         self.rodape = QLabel("Clique escolhe a faixa (Shift soma); grips nas bordas mudam comprimento e largura; botão "
                              f"direito: propriedades. M em {_um()}/m, As em cm²/m, B100 = por metro de largura, d e "
-                             "cotas em cm.")
+                             "cotas em cm. Verde: faixa do processamento; magenta: faixa editada.")
         col = QVBoxLayout(self)
         col.addLayout(topo)
         col.addWidget(self.area, 1)

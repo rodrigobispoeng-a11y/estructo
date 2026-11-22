@@ -196,3 +196,21 @@ def test_botao_usar_nas_propriedades_da_faixa(qtbot):
     assert laje.faixas_editadas == []
     f.dialogo.close()
     f.close()
+
+
+def test_cor_das_faixas_editada_magenta_e_processamento_verde(qtbot):
+    """Pedido de 22/11/2026: faixas editadas em magenta, faixas geradas no processamento em verde."""
+    from estructo_ui.janelas.faixas_lajes import MAGENTA, VERDE, JanelaFaixas, cor_da_faixa
+    from test_fatia_laje_continuidade import caso_duas
+    proj, ed, ter = caso_duas(hv=0.60, peso_vigas=True, carga=2.0)
+    f = JanelaFaixas(proj, ed, ter.id)
+    qtbot.addWidget(f)
+    assert f.area.cena.faixas and all(cor_da_faixa(r) == VERDE for r in f.area.cena.faixas)
+    laje = ter.lajes[0]
+    r = next(x for x in f.area.cena.faixas if x.laje_id == laje.id)
+    f.area.selecionadas = [r]
+    assert f.explodir()
+    editadas = [x for x in f.area.cena.faixas if x.editada]
+    assert editadas and all(cor_da_faixa(x) == MAGENTA for x in editadas)
+    assert all(cor_da_faixa(x) == VERDE for x in f.area.cena.faixas if not x.editada)
+    f.close()

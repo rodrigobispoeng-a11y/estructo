@@ -122,3 +122,9 @@ def subpolilinha(pontos, s0: float, s1: float) -> list[tuple[float, float]]:
             saida.append(p1)
         inicio = fim
     return saida
+
+
+def rotulo_reservatorio(carga) -> tuple[str, str]:
+    """D-470: («RS1 1.000 L», «1.00 tf»): o nome com a capacidade e o peso da água (2 casas)."""
+    litros = f"{float(carga.capacidade):,.0f}".replace(",", ".")
+    return f"{carga.nome} {litros} L", f"{_numero(carga.peso, 'forca', 2)} {unidade('forca')}"

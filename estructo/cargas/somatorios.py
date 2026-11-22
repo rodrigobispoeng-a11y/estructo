@@ -164,6 +164,7 @@ def somar(projeto, edificio, pavimento_id: str, ocorrencia: int = 1) -> Somatori
                                           f"carga pontual: {descricao_da_carga(c)}", float(v[2]), 1.0, float(v[2]),
                                           "pontual"))
     _coberturas(edificio, pav, s)
+    _reservatorios(edificio, pav, s)
     _marcar_casos(edificio, s)
     return s
 
@@ -188,7 +189,7 @@ def _marcar_casos(edificio, s: Somatorio) -> None:
     por_descricao = {}
     for _onde, dono, c in cargas_do_edificio(edificio):
         if id(c) in nomes:
-            if dono is not c and isinstance(dono, el.CargaCobertura):      # D-464: já marcada em _coberturas
+            if dono is not c and isinstance(dono, (el.CargaCobertura, el.CargaReservatorio)):      # D-464: já marcada em _coberturas
                 continue
             if dono is not c and isinstance(dono, el.CargaPontual):        # parcela da pontual (D-462)
                 chave = (dono.id, nomes[id(c)], descricao_da_carga(dono), float(dono.parcela(c.natureza)[2]))
@@ -210,6 +211,21 @@ def _marcar_casos(edificio, s: Somatorio) -> None:
 
 
 
+
+
+def _reservatorios(edificio, pav, s: Somatorio) -> None:
+    """D-470: peso da água = γw × capacidade (NBR 6120:2019, tabela 1), uniforme na base circular."""
+    import math as _m
+    for c in sorted(getattr(pav, "cargas_reservatorio", ()), key=lambda x: x.id):
+        w = c.peso
+        if not (_m.isfinite(w) and w > 0.0 and _m.isfinite(c.diametro) and c.diametro > 0.0):
+            raise ValueError(f"{c.nome}: reservatório inválido; corrija antes do somatório")
+        area = _m.pi * c.diametro ** 2 / 4.0
+        texto = f"reservatório: {c.descricao or 'água'} ({c.capacidade:,.0f} L)".replace(",", ".")
+        if c.caso_id:
+            texto = f"[{nome_do_caso(edificio, c.caso_id, c.natureza)}] {texto}"
+        s.parcelas.append(Parcela(nome_do_caso(edificio, c.caso_id, CASO_DA_NATUREZA[c.natureza]), c.id, c.nome, texto,
+                                  w / area, area, w, "reservatorio"))
 
 
 def _coberturas(edificio, pav, s: Somatorio) -> None:

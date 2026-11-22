@@ -75,6 +75,7 @@ COMANDOS_ANOTACAO = {**COMANDOS_PONTO_MODELADOR,"texto": ("Texto", "planta", 1),
                      "carga_viga": ("CargaViga", "", 2),        # D-467: início e fim do trecho
                      "carga_regiao": ("CargaRegiao", "", 10 ** 6),   # D-468: vértices da região até o Enter
                      "adicional_laje": ("AdicionalLaje", "", 1),        # D-468: um clique dentro da laje
+                     "reservatorio": ("CargaReservatorio", "", 1),      # D-470: o centro da caixa d'água
                      "dividir_viga": ("DividirViga", "", 1),   # J.15i: clique na viga, no ponto do corte
                      "ajustar_face": ("AjustarFace", "", 2),   # J.15k: clique na face da viga e na face do outro
                      "viga_viga": ("VigaViga", "", 2),         # J.15o: perto da ponta da viga 1 e da viga 2
@@ -115,9 +116,9 @@ COR_PREVIA_IA, COR_PREVIA_IA_APAGADO = "#2F8FD8", "#D64545"
 # cargas na planta (pedidos de 22/11/2026, modelo do TQS): laje carregada verde, faixa da parede salmão, retângulo
 # interno da viga carregada verde-oliva, textos claros no fundo escuro (claro: tons mais leves, texto escuro)
 CORES_CARGAS = {True: {"laje": "#0B4E4C", "faixa": "#A8685A", "viga": "#3A5418", "texto": "#F2F2F2",
-                      "cobertura": "#F2B33D", "impacto": "#FF5C5C", "regiao": "#5B3F86"},
+                      "cobertura": "#F2B33D", "impacto": "#FF5C5C", "regiao": "#5B3F86", "reservatorio": "#4FC3F7"},
                 False: {"laje": "#CFE8DF", "faixa": "#E2B7AC", "viga": "#B7CF95", "texto": "#1F2925",
-                        "cobertura": "#B26B00", "impacto": "#C62828", "regiao": "#DCCCF0"}}   # M.2b2: proposta da IA (nova e o que some)
+                        "cobertura": "#B26B00", "impacto": "#C62828", "regiao": "#DCCCF0", "reservatorio": "#0277BD"}}   # M.2b2: proposta da IA (nova e o que some)
 
 # Cores da planta (claro, escuro): contorno e preenchimento por tipo; vizinhos só com contorno claro.
 _CORES = {
@@ -4090,6 +4091,38 @@ class VistaPlanta(VistaDesenho2D):
             texto = (a1[0] + u[0] * mm(1.0), a1[1] + u[1] * mm(1.0) - mm(cp.ALTURA_TEXTO_MM) / 2)
             alinhar = "esquerda" if u[0] >= -1e-9 else "direita"
             itens = [raiz, self._texto_carga(cp.rotulo_impacto(c), texto, 0.0, cores["impacto"], raiz, alinhar=alinhar)]
+            self.cena.addItem(raiz)
+            self.itens_desenho[c.id] = itens
+        for c in getattr(pav, "cargas_reservatorio", ()):  # D-470: base cheia, tampa tracejada, «RS1 1.000 L» e o peso
+            if not c.pontos or not c.diametro > 0:
+                continue
+            cx, cy = c.ponto
+            rb = float(c.diametro) / 2
+            raiz = QGraphicsEllipseItem(cx - rb, cy - rb, 2 * rb, 2 * rb)
+            raiz.setData(4, c.id)
+            raiz.setData(1, "carga_reservatorio")
+            raiz.setData(6, cores["reservatorio"])
+            caneta = QPen(QColor(cores["reservatorio"]), 1.4)
+            caneta.setCosmetic(True)
+            raiz.setPen(caneta)
+            veu = QColor(cores["reservatorio"])
+            veu.setAlpha(40)
+            raiz.setBrush(QBrush(veu))
+            raiz.setZValue(Z_ROTULO - 0.8)
+            itens = [raiz]
+            from estructo.cargas.reservatorios import POR_CODIGO
+            modelo = POR_CODIGO.get(c.modelo)
+            if modelo is not None and modelo.diametro_tampa > c.diametro:
+                rt = modelo.diametro_tampa / 2
+                tampa = QGraphicsEllipseItem(cx - rt, cy - rt, 2 * rt, 2 * rt, raiz)
+                tracejada = QPen(QColor(cores["reservatorio"]), 1.0, Qt.PenStyle.DashLine)
+                tracejada.setCosmetic(True)
+                tampa.setPen(tracejada)
+                tampa.setBrush(QBrush(Qt.BrushStyle.NoBrush))
+            passo = mm(cp.ALTURA_TEXTO_MM) * 1.6
+            l1, l2 = cp.rotulo_reservatorio(c)
+            itens += [self._texto_carga(l1, (cx, cy + passo / 2), 0.0, cores["reservatorio"], raiz),
+                      self._texto_carga(l2, (cx, cy - passo / 2), 0.0, cores["reservatorio"], raiz)]
             self.cena.addItem(raiz)
             self.itens_desenho[c.id] = itens
         for c in getattr(pav, "cargas_cobertura", ()):     # D-464: contorno tracejado, véu leve e «CB g/q tf/m2»

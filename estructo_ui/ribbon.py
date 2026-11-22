@@ -417,6 +417,8 @@ ETAPAS: tuple[Etapa, ...] = (
                                      palavras=("área", "clique")),                                       # D-468
                                   _p("cargas.area_regiao", "Carga em região da laje", "carga_adicional_laje",  # D-468
                                      palavras=("área", "polígono", "região")),
+                                  _p("cargas.reservatorio", "Reservatório", "carga_pontual",               # D-470
+                                     palavras=("caixa d'água", "água", "tanque", "Fortlev", "circular")),
                                   _p("cargas.area_viga_faixa", "Por área sobre viga-faixa", "carga_area_viga_faixa"))),
             # D.2L, pedidos MOD-14 a MOD-16 de 07/11/2026
             GrupoRibbon("Elementos", (_g("cargas.ler", "Ler cargas", "ler_cargas", palavras=("cargas do modelo", "listar")),

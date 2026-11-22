@@ -68,6 +68,8 @@ def cargas_do_edificio(edificio) -> list[tuple[str, Any, Any]]:
         for c in getattr(pav, "cargas_cobertura", ()):    # D-464: idem, por parcela
             for natureza in NATUREZAS_CARGA:
                 saida.append((f"{pav.nome}, {c.nome}", c, _ParcelaPontual(c, natureza)))
+        for c in getattr(pav, "cargas_reservatorio", ()):  # D-470: a parcela da natureza dele
+            saida.append((f"{pav.nome}, {c.nome}", c, _ParcelaPontual(c, c.natureza)))
     return saida
 
 

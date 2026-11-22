@@ -183,6 +183,73 @@ class CargaCobertura:
                        for i in range(len(p)))) / 2.0 if len(p) >= 3 else 0.0
 
 
+@dataclass
+class CargaReservatorio:
+    """Frente de cargas (22/11/2026, pedido do Eng. Rodrigo; D-470): reservatório circular (caixa d'água) lançado pelo
+    centro em planta. A carga é o peso da água (`estructo.cargas.reservatorios`: γw × capacidade), uniforme no círculo
+    da base (`diametro`, m), na natureza e no caso escolhidos (padrão Permanente, hipótese conservadora da D-470).
+    `modelo` = código do catálogo (vazio = dimensões digitadas). `pontos` = [centro] (m), para andar com
+    Mover/Copiar/Girar/Espelhar. Quem recebe: como a cobertura (D-464): a laje, a viga ou o pilar sob cada parte do
+    círculo; a parte fora deles vai ao apoio mais próximo. O centro tem de cair na projeção da estrutura (D-466)."""
+    nome: str = "RS1"
+    id: str = field(default_factory=_novo_id)
+    pontos: list[tuple[float, float]] = field(default_factory=list)
+    modelo: str = ""
+    capacidade: float = 1000.0         # L
+    diametro: float = 1.16             # m, da base (apoio)
+    altura: float = 0.0                # m, com tampa (só informação)
+    natureza: str = NATUREZAS_CARGA[0]
+    caso_id: str = ""                  # D-460: caso do edifício (vazio = padrão da natureza)
+    descricao: str = ""
+    revisao: int = 0
+
+    @property
+    def ponto(self) -> tuple[float, float]:
+        return tuple(self.pontos[0]) if self.pontos else (0.0, 0.0)
+
+    @property
+    def peso(self) -> float:
+        """kN, só a água (γw × V; D-470)."""
+        from estructo.cargas.reservatorios import peso_agua
+        return peso_agua(self.capacidade)
+
+    def parcela(self, natureza: str) -> float:
+        """kN da natureza (o total na natureza do reservatório, zero na outra)."""
+        return self.peso if natureza == self.natureza else 0.0
+
+    def caso(self, natureza: str) -> str:
+        return self.caso_id if natureza == self.natureza else ""
+
+
+def construir_carga_reservatorio(dados: dict[str, Any], construir) -> "CargaReservatorio":
+    """D-470: os pontos do JSON viram tuplas."""
+    bruto = dict(dados) if isinstance(dados, dict) else dados
+    if isinstance(bruto, dict) and "pontos" in bruto:
+        bruto["pontos"] = _pontos_do_arquivo(bruto["pontos"])
+    return construir(CargaReservatorio, bruto, "carga_reservatorio")
+
+
+def validar_carga_reservatorio(c: Any, base: str) -> list:
+    """D-470: centro válido; capacidade e diâmetro positivos; natureza conhecida; modelo do catálogo (ou vazio)."""
+    from estructo.cargas.reservatorios import POR_CODIGO
+    from estructo.modelo import ERRO, Problema
+    if not isinstance(c, CargaReservatorio):
+        return [Problema(ERRO, base, "Reservatório inválido.")]
+    nome = c.nome or "reservatório"
+    p: list = []
+    if not (isinstance(c.pontos, list) and len(c.pontos) == 1 and _pontos_validos(c.pontos)):
+        p.append(Problema(ERRO, f"{base}.pontos", f"{nome}: o reservatório precisa do centro (um ponto)."))
+    if not (_finito(c.capacidade) and c.capacidade > 0):
+        p.append(Problema(ERRO, f"{base}.capacidade", f"{nome}: capacidade inválida."))
+    if not (_finito(c.diametro) and c.diametro > 0):
+        p.append(Problema(ERRO, f"{base}.diametro", f"{nome}: diâmetro da base inválido."))
+    if c.natureza not in NATUREZAS_CARGA:
+        p.append(Problema(ERRO, f"{base}.natureza", f"{nome}: natureza de carga desconhecida ({c.natureza})."))
+    if c.modelo and c.modelo not in POR_CODIGO:
+        p.append(Problema(ERRO, f"{base}.modelo", f"{nome}: modelo de reservatório desconhecido ({c.modelo})."))
+    return p
+
+
 PROTECOES_IMPACTO = ("Sem proteção", "Guia h ≤ 15 cm", "Guia 15 cm < h ≤ 50 cm", "Barreira h > 50 cm")
 
 

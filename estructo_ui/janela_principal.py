@@ -118,6 +118,8 @@ ANOTACOES_DESENHO = {"texto": ("Texto", "clique o ponto de inserção (canto de 
                                       "a janela pede o valor por área (D-468)"),
                      "adicional_laje": ("Adicional em laje", "clique dentro da laje; a janela pede o valor por área, "
                                         "que vale na laje inteira (D-468)"),
+                     "reservatorio": ("Reservatório", "clique no centro da caixa d'água; a janela pede o modelo "
+                                      "(lista Fortlev) ou as dimensões (D-470)"),
                      "cobertura": ("Carga de cobertura", "clique em dois cantos opostos do retângulo da cobertura; a "
                                    "janela pede o tipo de telhado (D-464)"),
                      "dividir_viga": ("Dividir viga", "clique na viga, no ponto do corte"),
@@ -3996,6 +3998,61 @@ class JanelaPrincipal(QMainWindow):
         nova = CargaAplicada(natureza, valor, texto, None, caso)
         return self._executar_dominio(cm.alterar(planta.edificio, laje.id, cargas=[*laje.cargas, nova]))
 
+    def perguntar_reservatorio(self, carga, edificio, titulo: str = "Reservatório"):
+        """Gancho para os testes: a janela do reservatório (D-470); o reservatório lido ou None."""
+        from estructo_ui.janelas.reservatorio import JanelaReservatorio
+        janela = JanelaReservatorio(carga, edificio, self.projeto.perfil_unidades, self, titulo)
+        return janela.carga() if janela.exec() == JanelaReservatorio.DialogCode.Accepted else None
+
+    def criar_reservatorio(self, planta, ponto) -> bool:
+        """D-470: o clique é o centro; só na projeção de pilar, viga ou laje, fora de furo, abertura e fundação
+        (D-466). A janela vem com o último modelo usado (ou 1.000 L)."""
+        import copy as _copy
+        from estructo.cargas.posicao import onde_cai
+        from estructo.cargas.reservatorios import POR_CODIGO
+        from estructo.modelo import comandos as cm
+        from estructo.modelo.elementos import CargaReservatorio
+        e, pav_id = planta.edificio, planta.pavimento_ativo
+        pav = next((p for p in e.pavimentos if p.id == pav_id), None) if e is not None else None
+        if pav is None:
+            return False
+        q = (round(float(ponto[0]), 4), round(float(ponto[1]), 4))
+        tipo, _i, motivo = onde_cai(e, pav, q)
+        if not tipo:
+            self.statusBar().showMessage(f"Reservatório: o centro {motivo}", 6000)
+            return False
+        n = 1 + len(pav.cargas_reservatorio)
+        while any(x.nome == f"RS{n}" for x in pav.cargas_reservatorio):
+            n += 1
+        base = getattr(self, "_ultimo_reservatorio", None)
+        if base is not None:
+            novo = _copy.deepcopy(base)
+            novo.id = CargaReservatorio().id
+        else:
+            r = POR_CODIGO["FTL1000"]
+            novo = CargaReservatorio(modelo=r.codigo, capacidade=r.capacidade, diametro=r.diametro_base,
+                                     altura=r.altura)
+        novo.nome, novo.pontos, novo.revisao = f"RS{n}", [q], 0
+        dados = self.perguntar_reservatorio(novo, e, f"Reservatório {novo.nome}")
+        if dados is None:
+            return False
+        self._ultimo_reservatorio = dados
+        return self._executar_dominio(cm.criar(e, dados, pav.id))
+
+    def editar_reservatorio(self, ident: str) -> bool:
+        from estructo.modelo import comandos as cm
+        e = self._edificio_de_trabalho()
+        try:
+            _tipo, _pav, _i, atual = cm.localizar(e, ident)
+        except cm.ComandoRecusado:
+            return False
+        dados = self.perguntar_reservatorio(atual, e, f"Reservatório {atual.nome}")
+        if dados is None:
+            return False
+        campos = {k: getattr(dados, k) for k in ("modelo", "capacidade", "diametro", "altura", "natureza", "caso_id",
+                                                 "descricao") if getattr(dados, k) != getattr(atual, k)}
+        return not campos or self._executar_dominio(cm.alterar(e, ident, **campos))
+
     def perguntar_impacto(self, impacto, nome_pilar: str = ""):
         """Gancho para os testes: a janela do impacto em pilar (D-465); o impacto lido ou None."""
         from estructo_ui.janelas.impacto import JanelaImpacto
@@ -4241,7 +4298,7 @@ class JanelaPrincipal(QMainWindow):
                                 "carga_pontual": "modelagem.carga_pontual", "cobertura": "cargas.plano_cobertura",
                                 "impacto_pilar": "cargas.impacto", "parede_laje": "cargas.parede_laje",
                                 "carga_viga": "cargas.linear_viga", "carga_regiao": "cargas.area_regiao",
-                                "adicional_laje": "cargas.adicional_laje",
+                                "adicional_laje": "cargas.adicional_laje", "reservatorio": "cargas.reservatorio",
                  "ajustar_face": "vigas.ajustar_face", "viga_viga": "vigas.viga_viga", **vol_ui.COMANDOS}.get(anotacao,
                                                                                          f"desenho.{anotacao}")
         nome, dica = ANOTACOES_DESENHO[anotacao]
@@ -4339,6 +4396,8 @@ class JanelaPrincipal(QMainWindow):
             return self.criar_carga_regiao(planta, [tuple(q) for q in pontos])
         if tipo == "AdicionalLaje" and e is not None:            # D-468
             return self.criar_adicional_laje(planta, tuple(pontos[0]))
+        if tipo == "CargaReservatorio" and e is not None:        # D-470
+            return self.criar_reservatorio(planta, tuple(pontos[0]))
         if tipo == "ImpactoPilar" and e is not None:             # D-465
             return self.criar_impacto(planta, tuple(pontos[0]))
         if tipo == "CargaCobertura" and e is not None:           # D-464
@@ -4884,7 +4943,7 @@ class JanelaPrincipal(QMainWindow):
                "carga_pontual": "modelagem.carga_pontual", "cobertura": "cargas.plano_cobertura",
                "impacto_pilar": "cargas.impacto", "parede_laje": "cargas.parede_laje",
                "carga_viga": "cargas.linear_viga", "carga_regiao": "cargas.area_regiao",
-               "adicional_laje": "cargas.adicional_laje",
+               "adicional_laje": "cargas.adicional_laje", "reservatorio": "cargas.reservatorio",
                  "ajustar_face": "vigas.ajustar_face", "viga_viga": "vigas.viga_viga", **vol_ui.COMANDOS}
         extras.update({ids.get(k, f"desenho.{k}"): d for k, (_n, d) in ANOTACOES_DESENHO.items()})
         return {k: d[0].upper() + d[1:] + ("" if d.endswith((".", ")")) else ".") for k, d in extras.items()}
@@ -4953,6 +5012,9 @@ class JanelaPrincipal(QMainWindow):
             return
         if type(obj).__name__ == "ImpactoPilar":
             self.editar_impacto(ident)                   # D-465
+            return
+        if type(obj).__name__ == "CargaReservatorio":
+            self.editar_reservatorio(ident)              # D-470
             return
         if getattr(obj, "tipo", None) in TIPOS_COM_TEXTO and hasattr(obj, "texto"):
             self.abrir_caixa_texto(ident)
@@ -7791,7 +7853,7 @@ class JanelaPrincipal(QMainWindow):
             r.definir_acao(f"desenho.{forma}", lambda f=forma: self.iniciar_forma(f))
         for anotacao in ANOTACOES_DESENHO:
             if anotacao not in ("nivel_laje", "furo_viga", "dividir_viga", "ajustar_face", "viga_viga", "carga_pontual", "cobertura", "impacto_pilar",
-                                "parede_laje", "carga_viga", "carga_regiao", "adicional_laje",
+                                "parede_laje", "carga_viga", "carga_regiao", "adicional_laje", "reservatorio",
                                 "detalhes_tipicos",         # J.20: o detalhe abre a biblioteca antes do clique
                                 *vol_ui.COMANDOS):                       # esses são das abas Lajes e Vigas
                 r.definir_acao(f"desenho.{anotacao}", lambda a=anotacao: self.iniciar_anotacao(a))
@@ -7823,6 +7885,7 @@ class JanelaPrincipal(QMainWindow):
         r.definir_acao("cargas.linear_viga", lambda: self.iniciar_anotacao("carga_viga"))          # D-467
         r.definir_acao("cargas.area_regiao", lambda: self.iniciar_anotacao("carga_regiao"))       # D-468
         r.definir_acao("cargas.adicional_laje", lambda: self.iniciar_anotacao("adicional_laje"))   # D-468
+        r.definir_acao("cargas.reservatorio", lambda: self.iniciar_anotacao("reservatorio"))       # D-470
         r.definir_acao("cargas.casos", self.editar_casos_carga)                    # D-460
         r.definir_acao("vigas.dividir", lambda: self.iniciar_anotacao("dividir_viga"))   # J.15i
         r.definir_acao("vigas.ajustar_face", lambda: self.iniciar_anotacao("ajustar_face"))   # J.15k

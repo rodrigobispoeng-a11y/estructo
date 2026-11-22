@@ -100,6 +100,7 @@ def carregar_grelha(projeto, edificio, snap: ct.AnalysisSnapshot, pavimento_id: 
         concentradas += _coberturas_na_grelha(edificio, pav, ocorrencia, snap, geo, vigas_da_grelha, diag)   # D-464
         concentradas += _trechos_na_grelha(edificio, pav, ocorrencia, snap, geo, vigas_da_grelha, diag)      # D-467
         concentradas += _regioes_na_grelha(edificio, pav, ocorrencia, snap, geo, vigas_da_grelha, diag)      # D-468
+        concentradas += _reservatorios_na_grelha(edificio, pav, ocorrencia, snap, geo, vigas_da_grelha, diag)  # D-470
     return _com_cargas(snap, cargas, diag, "grelha", concentradas, usuario=_casos_do_usuario(projeto, edificio))
 
 
@@ -223,6 +224,7 @@ def carregar_portico(projeto, edificio, snap: ct.AnalysisSnapshot) -> ct.Analysi
     momentos = list(momentos) + _pontuais_no_portico(edificio, snap, geo, vigas, lances, diag)    # D-461
     momentos += _coberturas_no_portico(edificio, snap, geo, vigas, lances, diag)                 # D-464
     momentos += _trechos_no_portico(edificio, snap, geo, vigas, lances, diag)                    # D-467
+    momentos += _reservatorios_no_portico(edificio, snap, geo, vigas, lances, diag)              # D-470
     cargas += escada
     if any(p.lajes or getattr(p, "escadas", None) for p in edificio.pavimentos):
         diag.append(ct.Diagnostico("aviso", "K4-LAJES-PORTICO", "as cargas das lajes e das escadas chegam ao pórtico "
@@ -754,6 +756,72 @@ def _regioes_na_grelha(edificio, pav, ocorrencia, snap, geo, vigas_da_grelha, di
     cargas = _pontuais_na_grelha(edificio, pav, ocorrencia, snap, geo, vigas_da_grelha, avisos, parcelas, False)
     diag += [d for d in avisos if d.codigo == "K4-SEM-BARRA"][:1]
     return _juntar_cobertura(cargas, "carga_regiao", "CR")
+
+
+# --- reservatório circular (D-470) ------------------------------------------------------------------------------------
+# A base circular (diâmetro D) vira um polígono regular de LADOS_RESERVATORIO lados, recortado pela malha como a região da
+# laje (D-468); as áreas dos recortes são escaladas para somar π·D²/4 (o polígono regular tem o centroide no centro, a
+# escala uniforme não o tira de lá): resultante = peso da água, no centro. Quem recebe: como a cobertura (D-464).
+LADOS_RESERVATORIO = 96
+
+
+def _celulas_do_reservatorio(c):
+    r = float(c.diametro) / 2.0
+    cx, cy = c.ponto
+    poli = [(cx + r * math.cos(2 * math.pi * k / LADOS_RESERVATORIO), cy + r * math.sin(2 * math.pi * k / LADOS_RESERVATORIO))
+            for k in range(LADOS_RESERVATORIO)]
+    celulas = _celulas_da_regiao(poli)
+    soma = sum(a for _p, a in celulas)
+    return [(p, a / soma) for p, a in celulas] if soma > 0.0 else []      # fração do peso
+
+
+def _parcelas_dos_reservatorios(edificio, pav, ocorrencia, diag) -> list:
+    from estructo.modelo.elementos import NATUREZAS_CARGA, CargaPontual
+    saida = []
+    lista = sorted(getattr(pav, "cargas_reservatorio", ()) or (), key=lambda x: x.id)
+    if not lista:
+        return saida
+    geometria = _geometria_da_planta(edificio, pav, ocorrencia)
+    for c in lista:
+        w = c.peso
+        if w <= 0.0 or c.diametro <= 0.0 or not c.pontos:
+            continue
+        juntas: dict = {}
+        for centro, fr in _celulas_do_reservatorio(c):
+            tipo, _dono = _quem_recebe(edificio, pav, centro, ocorrencia, geometria)
+            alvos = [centro] if tipo is not None else _apoios_mais_proximos(centro, geometria)
+            if not alvos:
+                diag.append(ct.Diagnostico("aviso", "K4-RESERVATORIO-SEM-APOIO", f"{c.nome}: parte do reservatório "
+                                           "sem laje, viga nem pilar para receber; fica fora (D-470)", c.id))
+                break
+            for q in alvos:
+                k = (round(q[0], 9), round(q[1], 9))
+                juntas[k] = juntas.get(k, 0.0) + fr / len(alvos)
+        g = w if c.natureza == NATUREZAS_CARGA[0] else 0.0
+        v = w if c.natureza == NATUREZAS_CARGA[1] else 0.0
+        caso = c.caso_id
+        for (x, y), fr in juntas.items():
+            saida.append(CargaPontual(c.nome, c.id, [(x, y)], [0.0, 0.0, g * fr, 0.0, 0.0], [0.0, 0.0, v * fr, 0.0, 0.0],
+                                      caso if g else "", caso if v else "", revisao=c.revisao))
+    return saida
+
+
+def _reservatorios_na_grelha(edificio, pav, ocorrencia, snap, geo, vigas_da_grelha, diag) -> list:
+    parcelas = _parcelas_dos_reservatorios(edificio, pav, ocorrencia, diag)
+    if not parcelas:
+        return []
+    avisos: list = []
+    cargas = _pontuais_na_grelha(edificio, pav, ocorrencia, snap, geo, vigas_da_grelha, avisos, parcelas, False)
+    diag += [d for d in avisos if d.codigo == "K4-SEM-BARRA"][:1]
+    return _juntar_cobertura(cargas, "carga_reservatorio", "RS")
+
+
+def _reservatorios_no_portico(edificio, snap, geo, vigas, lances, diag) -> list:
+    """No pórtico, as partes que caem em viga ou pilar; as da laje chegam pela transferência da grelha (D-461)."""
+    avisos: list = []
+    cargas = _pontuais_no_portico(edificio, snap, geo, vigas, lances, avisos,
+                                  lambda pav, k: _parcelas_dos_reservatorios(edificio, pav, k, avisos))
+    return _juntar_cobertura(cargas, "carga_reservatorio", "RS") if cargas else []
 
 
 # --- impacto de veículo em pilar de estacionamento (D-465) -------------------------------------------------------------

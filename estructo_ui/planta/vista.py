@@ -3608,40 +3608,27 @@ class VistaPlanta(VistaDesenho2D):
         self._atualizar_marcador()
 
     def cancelar(self, limpar_selecao: bool = True) -> None:
-        """Esc: larga o ponto base; com nada pendente, sai do comando e volta ao Selecionar; já no Selecionar,
-        limpa a seleção (como no Revit). Trocar de pavimento cancela sem limpar a seleção."""
+        """Esc (Eng. Rodrigo, 21/11/2026): um único Esc encerra tudo o que estiver em andamento (ponto base, grip,
+        caixa de seleção, M/A/F, comando ou lançamento) e volta ao Selecionar. Já no Selecionar, sem nada pendente,
+        limpa a seleção (como no Revit)."""
+        havia_pendente = (self._grip_pendente is not None or self.linha_escolhida is not None
+                          or self._caixa is not None or self.auxiliar is not None or self.referencia is not None
+                          or self.comando is not None or self.lancamento is not None)
         self._ponto_digitado = None                     # revisão J.16: a prévia volta ao cursor
         self._arrastando_selecao = False
         if self._grip_pendente is not None:            # J.15n: Esc larga o grip escolhido
             self._grip_pendente = None
             self.previa.setPath(QPainterPath())
-            self._mostrar_grip()
-        elif self.linha_escolhida is not None and self.comando is None:
-            self.linha_escolhida = None
-            self._mostrar_grip()
-        elif self._caixa is not None:
+        self.linha_escolhida = None
+        if self._caixa is not None:
             self._caixa = None
             self.caixa_selecao.setVisible(False)
-        elif self.auxiliar is not None or self.referencia is not None:   # Esc larga M, A ou F primeiro
-            self.auxiliar, self.pontos_auxiliares, self.referencia = None, [], None
-        elif self.comando == "mover" and self.mover_flutuante:
-            self.ativar_selecionar()                    # 11/11/2026: a seleção volta ao lugar e o Mover acaba
-        elif self.comando == "laje" and self.pontos_viga:
-            self.pontos_viga, self.base = [], None      # J.3: larga o contorno desenhado
-        elif self.comando == "laje" and (self.vazio_escolhido is not None or self.fase_laje != "vazio"):
-            if self.fase_laje == "titulo":
-                self.fase_laje = "vazio"                # volta a escolher; o vazio continua marcado
-            else:
-                self.vazio_escolhido = None
-        elif self.base is not None:
-            self.base = self.base2 = None
-            self.pontos_viga = []
-            self.cliques_forma = []
-            if self.comando in ("mover", "estender"):
-                self.base_moveis = None                 # a prévia espera o novo ponto base
-        elif self.comando is not None:
-            self.ativar_selecionar()
-        elif self.selecao and limpar_selecao:
+        self.auxiliar, self.pontos_auxiliares, self.referencia = None, [], None
+        if self.comando is not None or self.lancamento is not None:
+            self.ativar_selecionar()                    # o Mover flutuante devolve a seleção ao lugar
+        else:
+            self._mostrar_grip()
+        if not havia_pendente and self.selecao and limpar_selecao:
             self.elementoClicado.emit("", False)
         if self.comando is None and limpar_selecao:
             self.escNoSelecionar.emit()                 # a janela encerra o que espera seleção (viga entre pilares)

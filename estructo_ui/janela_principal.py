@@ -3500,6 +3500,14 @@ class JanelaPrincipal(QMainWindow):
         atual = self.abas_centrais.currentWidget()
         return next((p for p in plantas if atual is not None and atual.isAncestorOf(p)), plantas[0] if plantas else None)
 
+    def alternar_ortogonal(self) -> bool:
+        """Shift+F10 (e F8/F10 na vista): liga ou desliga o Ortogonal da planta de trabalho; vale no meio de um comando."""
+        planta = self._planta_de_trabalho()
+        if planta is None:
+            return False
+        planta.alternar_ortogonal()
+        return True
+
     def medir_distancia(self) -> bool:
         """Ferramentas > Medir distância (pedido de 10/11/2026 05h01): liga o Medir da planta de trabalho (dois pontos,
         com os snaps); sem planta aberta, a medição de distância da vista 3D."""
@@ -7715,6 +7723,9 @@ class JanelaPrincipal(QMainWindow):
         self.atalho_cancelar = QShortcut(QKeySequence(Qt.Key.Key_Escape), self)
         self.atalho_cancelar.activated.connect(self.barra_opcoes.cancelar)
         self.atalho_cancelar.setEnabled(False)   # só com comando ativo: Esc segue normal nas tabelas
+        # 21/11/2026: Shift+F10 liga e desliga o Ortogonal em qualquer ponto da janela, também com comando em andamento
+        self.atalho_ortogonal = QShortcut(QKeySequence("Shift+F10"), self)
+        self.atalho_ortogonal.activated.connect(self.alternar_ortogonal)
         for comando in r.todos():
             acao = r.qaction(comando.id, self)
             if self._tecla_simples(r.atalho(comando.id)) or comando.id in ATALHOS_DAS_VISTAS:
@@ -8107,8 +8118,8 @@ class JanelaPrincipal(QMainWindow):
     def _comando_cancelado(self, id_comando: str) -> None:
         self.atalho_cancelar.setEnabled(False)
         for planta in self._plantas():
-            if planta.lancamento is not None:
-                planta.ativar_selecionar()
+            if planta.lancamento is not None or planta.comando is not None:
+                planta.ativar_selecionar()          # 21/11/2026: um Esc só volta ao Selecionar
         if self._contexto_antes_do_comando is not None:
             self._contexto_antes_do_comando = None
             self.ribbon.mostrar_contexto(None)     # volta a aba em que o usuário estava

@@ -1,0 +1,12 @@
+# Digitalização das Figuras 4 e 5 da NBR 6123:2023 (D-472)
+
+Scripts usados uma vez para gerar `estructo/normas/dados/ca-nbr6123-2023.json`. As imagens das figuras (páginas do PDF
+da norma rasterizadas a 250 dpi com `pdftoppm`, `fig-040.png` e `fig-041.png`) não vão para o repositório (direito
+autoral); rodar os scripts na pasta onde elas estiverem.
+
+1. `comp.py <png> <prefixo> <grade x> <grade y> <região> [dilatação] [área mínima]`: calibra os eixos logarítmicos pelas
+   linhas de grade e separa os componentes conexos (curvas).
+2. `ends.py`, `f4.py`: Figura 4, curvas encadeadas a partir dos componentes.
+3. `track.py`, `f5.py`: Figura 5, curvas seguidas linha a linha.
+4. `tab_fino.py`: interpolação entre curvas numa grade log10 e preenchimento conservador fora delas.
+5. `overlay.py`: desenha as curvas da grade sobre a figura, para conferência.

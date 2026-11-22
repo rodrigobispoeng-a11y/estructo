@@ -12,20 +12,48 @@ Dimensões (hipóteses da D-472):
   fachada, o retângulo projetado (aviso: a Figura 4 é para vento perpendicular).
 - h: cota do último piso menos a cota de início do vento do caso (vazia = a cota do piso mais baixo).
 
-As curvas das Figuras 4 e 5 entram em `CURVAS` (digitalizadas da norma do Eng. Rodrigo); sem elas o cálculo é
-recusado com o motivo, e o Ca continua digitado.
+Curvas: `estructo/normas/dados/ca-nbr6123-2023.json`, digitalizadas do PDF da norma (D-472; método e erro no
+arquivo; scripts em `tools/digitalizacao_ca/`): Ca numa grade de log10(ℓ1/ℓ2) × log10(h/ℓ1), lido por interpolação
+bilinear em log (os eixos das figuras são logarítmicos).
+
+Fora da faixa dos gráficos (ℓ1/ℓ2 de 0,25 a 4; h/ℓ1 de 0,5 a 40 na Figura 4 e a 6 na Figura 5), a ponta, com aviso:
+ℓ1/ℓ2 < 0,25 e h/ℓ1 < 0,5 ficam a favor da segurança (o Ca cai nesses sentidos); ℓ1/ℓ2 > 4 e h/ℓ1 > 40 não, e o aviso
+diz isso. Alta turbulência com h/ℓ1 > 6 (fora da Figura 5) usa a Figura 4 (conservador).
 """
 from __future__ import annotations
 
+import json
 import math
 from dataclasses import dataclass
+from functools import lru_cache
+from pathlib import Path
 
 TURBULENCIAS = ("baixa", "alta")
 FIGURA = {"baixa": "Figura 4", "alta": "Figura 5"}
 TOL_ANGULO = math.radians(0.5)
+ARQUIVO_CURVAS = Path(__file__).resolve().parents[1] / "normas" / "dados" / "ca-nbr6123-2023.json"
 
-# {turbulência: ((h/ℓ1, ((ℓ1/ℓ2, Ca), ...)), ...)} em ordem crescente de h/ℓ1 e de ℓ1/ℓ2. Vazio até a digitalização.
-CURVAS: dict[str, tuple] = {"baixa": (), "alta": ()}
+
+@dataclass(frozen=True)
+class Grafico:
+    log_x: tuple[float, ...]          # log10(ℓ1/ℓ2), crescente
+    log_y: tuple[float, ...]          # log10(h/ℓ1), crescente
+    ca: tuple[tuple[float, ...], ...]  # ca[i][j] em (log_x[i], log_y[j])
+
+    @property
+    def faixa_x(self) -> tuple[float, float]:
+        return 10 ** self.log_x[0], 10 ** self.log_x[-1]
+
+    @property
+    def faixa_y(self) -> tuple[float, float]:
+        return 10 ** self.log_y[0], 10 ** self.log_y[-1]
+
+
+@lru_cache(maxsize=1)
+def graficos() -> dict[str, Grafico]:
+    dados = json.loads(ARQUIVO_CURVAS.read_text(encoding="utf-8"))
+    return {t: Grafico(tuple(dados[t]["log_l1_l2"]), tuple(dados[t]["log_h_l1"]),
+                       tuple(tuple(linha) for linha in dados[t]["ca"])) for t in TURBULENCIAS}
 
 
 @dataclass(frozen=True)
@@ -85,7 +113,8 @@ def dimensoes(edificio, angulo: float, cota_inicial: float | None = None) -> Dim
     d = (math.cos(angulo), math.sin(angulo))
     ao_longo = [x * d[0] + y * d[1] for x, y in pts]
     transversal = [-x * d[1] + y * d[0] for x, y in pts]
-    l2, l1 = max(ao_longo) - min(ao_longo), max(transversal) - min(transversal)
+    # arredondado a 1e-9 m: 0° e 180° (ou 90° e 270°) dão o mesmo ℓ sem resíduo de ponto flutuante
+    l2, l1 = (round(max(v) - min(v), 9) for v in (ao_longo, transversal))
     avisos = []
     resto = math.fmod(angulo, math.pi / 2)
     if min(abs(resto), abs(math.pi / 2 - abs(resto))) > TOL_ANGULO:
@@ -94,21 +123,37 @@ def dimensoes(edificio, angulo: float, cota_inicial: float | None = None) -> Dim
     return Dimensoes(l1, l2, h, tuple(avisos))
 
 
-def _interpolar(pares, x: float) -> float:
-    """Linear entre os pontos; fora da faixa, o valor da ponta (patamar)."""
-    if x <= pares[0][0]:
-        return pares[0][1]
-    for (x0, y0), (x1, y1) in zip(pares, pares[1:]):
-        if x <= x1:
-            return y0 + (y1 - y0) * (x - x0) / (x1 - x0)
-    return pares[-1][1]
+def _celula(eixo, v: float) -> tuple[int, float]:
+    """Índice i e fração t com eixo[i] <= v <= eixo[i+1] (v já dentro da faixa)."""
+    for i in range(len(eixo) - 1):
+        if v <= eixo[i + 1]:
+            return i, (v - eixo[i]) / (eixo[i + 1] - eixo[i])
+    return len(eixo) - 2, 1.0
 
 
-def ca_do_grafico(curvas, h_l1: float, l1_l2: float) -> float:
-    """Ca das curvas (uma por h/ℓ1) em ℓ1/ℓ2: linear ao longo de cada curva e linear entre as duas curvas de h/ℓ1
-    vizinhas; fora da faixa do gráfico, a curva ou o ponto da ponta."""
-    valores = [(hl, _interpolar(pts, l1_l2)) for hl, pts in curvas]
-    return _interpolar(valores, h_l1)
+def ca_do_grafico(g: Grafico, h_l1: float, l1_l2: float) -> tuple[float, tuple[str, ...]]:
+    """Ca do gráfico em (ℓ1/ℓ2, h/ℓ1): bilinear em log10 dentro da faixa; fora dela, a ponta, com aviso."""
+    avisos = []
+    (x0, x1), (y0, y1) = g.faixa_x, g.faixa_y
+    x, y = l1_l2, h_l1
+    if x < x0:
+        avisos.append(f"ℓ1/ℓ2 = {x:.2f} abaixo de {x0:.2f}: Ca de {x0:.2f} (a favor da segurança)")
+        x = x0
+    elif x > x1:
+        avisos.append(f"ℓ1/ℓ2 = {x:.2f} acima de {x1:.0f}, fora do gráfico: Ca de {x1:.0f} (confira)")
+        x = x1
+    if y < y0:
+        avisos.append(f"h/ℓ1 = {y:.2f} abaixo de {y0:.1f}: Ca de {y0:.1f} (a favor da segurança)")
+        y = y0
+    elif y > y1:
+        avisos.append(f"h/ℓ1 = {y:.1f} acima de {y1:.0f}, fora do gráfico: Ca de {y1:.0f} (confira)")
+        y = y1
+    i, tx = _celula(g.log_x, math.log10(x))
+    j, ty = _celula(g.log_y, math.log10(y))
+    c = g.ca
+    ca = ((1 - tx) * (1 - ty) * c[i][j] + tx * (1 - ty) * c[i + 1][j] + (1 - tx) * ty * c[i][j + 1]
+          + tx * ty * c[i + 1][j + 1])
+    return ca, tuple(avisos)
 
 
 def calcular(edificio, angulo: float, cota_inicial: float | None = None, turbulencia: str = "baixa") -> ResultadoCa:
@@ -118,10 +163,12 @@ def calcular(edificio, angulo: float, cota_inicial: float | None = None, turbule
         dim = dimensoes(edificio, angulo, cota_inicial)
     except ValueError as erro:
         return ResultadoCa(None, None, str(erro))
-    curvas = CURVAS[turbulencia]
-    if not curvas:
-        return ResultadoCa(None, dim, f"curvas da {FIGURA[turbulencia]} da NBR 6123:2023 ainda não digitalizadas "
-                                      f"(D-472): digite o Ca")
-    ca = ca_do_grafico(curvas, dim.h / dim.l1, dim.l1 / dim.l2)
-    return ResultadoCa(ca, dim, (f"NBR 6123:2023, {FIGURA[turbulencia]}: h/ℓ1 = {dim.h / dim.l1:.2f}, "
-                                 f"ℓ1/ℓ2 = {dim.l1 / dim.l2:.2f}").replace(".", ","))
+    usada, avisos = turbulencia, list(dim.avisos)
+    h_l1, l1_l2 = dim.h / dim.l1, dim.l1 / dim.l2
+    if usada == "alta" and h_l1 > graficos()["alta"].faixa_y[1]:
+        avisos.append(f"h/ℓ1 = {h_l1:.1f} acima da Figura 5: usada a Figura 4 (conservador)")
+        usada = "baixa"
+    ca, fora = ca_do_grafico(graficos()[usada], h_l1, l1_l2)
+    dim = Dimensoes(dim.l1, dim.l2, dim.h, tuple(avisos) + fora)
+    return ResultadoCa(round(ca, 2), dim, (f"NBR 6123:2023, {FIGURA[usada]}: h/ℓ1 = {h_l1:.2f}, "
+                                           f"ℓ1/ℓ2 = {l1_l2:.2f}").replace(".", ","))

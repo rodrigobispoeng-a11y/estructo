@@ -7,9 +7,7 @@ as faces externas das vigas e dos pilares vão de x = −0,1 a 4,1 e de y = −0
   6,9/√2 = 4,87904; transversal (−x + y)/√2: de (−4,1 − 0,1)/√2 a (0,1 + 2,6)/√2 → ℓ1 = 6,9/√2;
 - h: Fundação na cota 0 e Tipo na 3,0 → 3,0; Tipo com 3 repetições (3, 6, 9) → 9,0; início do vento em 1,0 → 8,0.
 
-Interpolação (curvas fictícias só para conferir a conta, não são da norma): curvas h/ℓ1 = 1 → (ℓ1/ℓ2, Ca) =
-(0,5; 1,0), (1,0; 1,2); h/ℓ1 = 2 → (0,5; 1,1), (1,0; 1,5). Em h/ℓ1 = 1,5 e ℓ1/ℓ2 = 0,75: na curva 1, 1,1; na curva
-2, 1,3; entre elas, 1,2. Fora da faixa: ℓ1/ℓ2 = 3 → ponta (1,2 e 1,5); h/ℓ1 = 5 → curva 2.
+Ca: pontos das curvas lidos a olho no gráfico da norma (abaixo, junto dos testes).
 """
 import math
 
@@ -45,22 +43,40 @@ def test_altura_com_repeticoes_e_cota_inicial():
         ar.dimensoes(ed, 0.0, 9.0)
 
 
-def test_interpolacao_das_curvas():
-    curvas = ((1.0, ((0.5, 1.0), (1.0, 1.2))), (2.0, ((0.5, 1.1), (1.0, 1.5))))
-    assert ar.ca_do_grafico(curvas, 1.5, 0.75) == pytest.approx(1.2, abs=1e-12)
-    assert ar.ca_do_grafico(curvas, 1.0, 3.0) == pytest.approx(1.2, abs=1e-12)
-    assert ar.ca_do_grafico(curvas, 5.0, 0.75) == pytest.approx(1.3, abs=1e-12)
-    assert ar.ca_do_grafico(curvas, 0.2, 0.2) == pytest.approx(1.0, abs=1e-12)
+# Oráculo independente da digitalização: pontos em que uma curva passa exatamente sobre um cruzamento das linhas de grade,
+# lidos a olho no PDF da NBR 6123:2023 (ampliação de 4×, 22/11/2026). Tolerância ±0,03: a espessura do traço das curvas
+# no gráfico (≈ 0,02 em Ca) mais a leitura (D-472).
+PONTOS_FIGURA_4 = [((1.5, 3.0), 1.4), ((1.0, 1.5), 1.2), ((0.7, 1.0), 1.0)]                 # (ℓ1/ℓ2, h/ℓ1) → Ca
+PONTOS_FIGURA_5 = [((0.8, 1.5), 0.9), ((0.4, 3.0), 0.8), ((2.0, 2.5), 1.1), ((0.3, 0.7), 0.7), ((0.6, 1.0), 0.8)]
 
 
-def test_sem_curvas_recusa_com_motivo(monkeypatch):
+@pytest.mark.parametrize("turb,pontos", [("baixa", PONTOS_FIGURA_4), ("alta", PONTOS_FIGURA_5)])
+def test_curvas_digitalizadas_batem_com_a_leitura_do_grafico(turb, pontos):
+    g = ar.graficos()[turb]
+    for (x, y), esperado in pontos:
+        ca, avisos = ar.ca_do_grafico(g, y, x)
+        assert ca == pytest.approx(esperado, abs=0.03), (turb, x, y)
+        assert not avisos
+
+
+def test_interpolacao_bilinear_em_log_e_fora_da_faixa():
+    """Grade fictícia (só a conta): log x = (0; 1), log y = (0; 1), Ca = ((1,0; 1,2), (1,4; 2,0)) com ca[i][j] em
+    (x_i, y_j). Em x = y = √10 (meio em log): (1,0 + 1,2 + 1,4 + 2,0)/4 = 1,4. Fora: a ponta, com aviso."""
+    g = ar.Grafico((0.0, 1.0), (0.0, 1.0), ((1.0, 1.2), (1.4, 2.0)))
+    ca, avisos = ar.ca_do_grafico(g, math.sqrt(10), math.sqrt(10))
+    assert ca == pytest.approx(1.4, abs=1e-12) and not avisos
+    ca, avisos = ar.ca_do_grafico(g, 0.5, 20.0)                      # y abaixo (a favor), x acima (confira)
+    assert ca == pytest.approx(1.4, abs=1e-12) and len(avisos) == 2 and "confira" in avisos[0]
+
+
+def test_calcular_no_caso_base_e_alta_acima_da_figura_5():
+    """0°: h/ℓ1 = 3/2,7 = 1,11, ℓ1/ℓ2 = 2,7/4,2 = 0,643: entre as curvas 0,9 e 1,0 da Figura 4 (a 1,0 passa em (0,7; 1,0))."""
     ed = _edificio()
-    monkeypatch.setitem(ar.CURVAS, "baixa", ())
     r = ar.calcular(ed, 0.0)
-    assert r.ca is None and "Figura 4" in r.motivo and r.dimensoes.l1 == pytest.approx(2.7)
-    monkeypatch.setitem(ar.CURVAS, "alta", ((1.0, ((0.5, 1.0), (1.0, 1.2))),))
-    r = ar.calcular(ed, 0.0, turbulencia="alta")       # h/ℓ1 = 3/2,7; ℓ1/ℓ2 = 2,7/4,2 = 0,642857 → 1,0571429
-    assert r.ca == pytest.approx(1.0 + 0.2 * (2.7 / 4.2 - 0.5) / 0.5, rel=1e-12) and "Figura 5" in r.motivo
+    assert 0.9 <= r.ca <= 1.0 and "Figura 4" in r.motivo
+    ed15 = _edificio(15)                                               # h = 45 m → h/ℓ1 = 16,7 > 6
+    r = ar.calcular(ed15, 0.0, turbulencia="alta")
+    assert "Figura 4" in r.motivo and any("acima da Figura 5" in a for a in r.dimensoes.avisos)
 
 
 def test_turbulencia_no_arquivo_e_validacao(tmp_path):
@@ -74,18 +90,20 @@ def test_turbulencia_no_arquivo_e_validacao(tmp_path):
     assert any(p.caminho.endswith("vento.turbulencia") for p in validar(proj) if p.severidade == ERRO)
 
 
-def test_botao_calcular_ca_preenche_a_tabela(qtbot, monkeypatch):
+def test_botao_calcular_ca_preenche_a_tabela(qtbot):
     from estructo.modelo import Obra, Projeto
     from estructo_ui.janelas.edificio import JanelaEdificio
     ed = _edificio()
-    monkeypatch.setitem(ar.CURVAS, "baixa", ((1.0, ((0.5, 1.0), (1.0, 1.2))),))   # fictícia, só a conta
     j = JanelaEdificio(ed, projeto=Projeto(obra=Obra("X"), edificios=[ed]))
     qtbot.addWidget(j)
     j.calcular_ca()
     casos = {round(math.degrees(c.angulo)): c.ca for c in j.vento().casos}
-    # 0° e 180°: ℓ1/ℓ2 = 2,7/4,2 → 1,0 + 0,4·0,142857 = 1,057 → 1,06; 90° e 270°: ℓ1/ℓ2 = 4,2/2,7 > 1 → 1,2
-    assert casos == {0: 1.06, 180: 1.06, 90: 1.2, 270: 1.2}
-    assert "0°: Ca = 1,06; ℓ1 = 2,70 m, ℓ2 = 4,20 m, h = 3,00 m (NBR 6123:2023, Figura 4: h/ℓ1 = 1,11, ℓ1/ℓ2 = 0,64)" \
-        in j.nota_ca.text()
+    # cada caso com o Ca do domínio, com 2 casas; 0° e 180° iguais (mesmo retângulo), 90° e 270° também
+    esperado = {g: ar.calcular(ed, math.radians(g)).ca for g in (0, 90, 180, 270)}
+    assert casos == esperado and casos[0] == casos[180] and casos[90] == casos[270] and casos[90] > casos[0]
+    ca0 = f"{esperado[0]:.2f}".replace(".", ",")
+    assert "Ca pela NBR 6123:2023, 6.1.2, Figura 4 (D-472):" in j.nota_ca.text()
+    assert f"0°: Ca = {ca0} (ℓ1 = 2,70 m; ℓ2 = 4,20 m; h = 3,00 m)" in j.nota_ca.text()
+    assert "0°: NBR 6123:2023, Figura 4: h/ℓ1 = 1,11, ℓ1/ℓ2 = 0,64" in j.nota_ca.toolTip()
     j.turbulencia.setCurrentIndex(j.turbulencia.findData("alta"))
     assert j.edificio().vento.turbulencia == "alta"

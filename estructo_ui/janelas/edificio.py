@@ -16,8 +16,9 @@ from dataclasses import fields as _campos
 from pathlib import Path
 
 from PySide6.QtWidgets import (
-    QButtonGroup, QCheckBox, QComboBox, QDialog, QDoubleSpinBox, QFormLayout, QGridLayout, QGroupBox, QHBoxLayout, QLabel,
-    QLineEdit, QPushButton, QRadioButton, QTableWidget, QTableWidgetItem, QTabWidget, QVBoxLayout, QWidget,
+    QButtonGroup, QCheckBox, QComboBox, QDialog, QDoubleSpinBox, QFormLayout, QFrame, QGridLayout, QGroupBox,
+    QHBoxLayout, QLabel, QLineEdit, QPushButton, QRadioButton, QScrollArea, QTableWidget, QTableWidgetItem, QTabWidget,
+    QVBoxLayout, QWidget,
 )
 from PySide6.QtCore import QLocale, Qt
 
@@ -631,7 +632,17 @@ class JanelaEdificio(QDialog):
         lado.addWidget(nota)
         lado.addWidget(self._montar_casos_vento(vento))
         lado.addStretch(1)
-        linha.addLayout(lado, 2)
+        # coluna em rolagem: com a nota do «Calcular Ca» (D-472) a aba não cabe em janelas baixas
+        coluna_lado = QWidget()
+        coluna_lado.setLayout(lado)
+        rolagem = QScrollArea()
+        rolagem.setObjectName("rolagemVento")
+        rolagem.setWidgetResizable(True)
+        rolagem.setFrameShape(QFrame.Shape.NoFrame)
+        rolagem.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        rolagem.setWidget(coluna_lado)
+        rolagem.setMinimumWidth(coluna_lado.sizeHint().width() + rolagem.verticalScrollBar().sizeHint().width())
+        linha.addWidget(rolagem, 2)
         self.botao_usar_v0.clicked.connect(self.usar_sugestao_v0)
         self.v0.valueChanged.connect(self._v0_digitado)
         for campo in (self.s1, self.s3):
@@ -720,6 +731,7 @@ class JanelaEdificio(QDialog):
         self.tabela_vento = TabelaEditavel(COLUNAS_CASOS_VENTO, [
             {"angulo": c.angulo, "ca": c.ca, "cota_inicial": c.cota_inicial} for c in vento.casos])
         self.tabela_vento.setObjectName("casosVento")
+        self.tabela_vento.setMinimumHeight(118)      # quatro casos à vista (0°, 90°, 180°, 270°)
         self.tabela_vento.setMaximumHeight(150)
         caixa.addWidget(self.tabela_vento)
         botoes = QHBoxLayout()
@@ -787,7 +799,7 @@ class JanelaEdificio(QDialog):
         modelo = self.tabela_vento.modelo
         k_ca = next(k for k, c in enumerate(modelo.colunas) if c.chave == "ca")
         turbulencia = self.turbulencia.currentData()
-        linhas = []
+        linhas, detalhes, figura = [], [], ar.FIGURA.get(turbulencia, "")
         for r, l in enumerate(modelo.linhas):
             angulo, cota = l.get("angulo"), l.get("cota_inicial")
             if not isinstance(angulo, (int, float)):
@@ -799,10 +811,14 @@ class JanelaEdificio(QDialog):
                 continue
             modelo.setData(modelo.index(r, k_ca), f"{res.ca:.2f}".replace(".", ","))
             d = res.dimensoes
-            texto = (f"{graus}: Ca = {res.ca:.2f}; ℓ1 = {d.l1:.2f} m, ℓ2 = {d.l2:.2f} m, h = {d.h:.2f} m"
-                     .replace(".", ",") + f" ({res.motivo})")
-            linhas += [texto] + [f"   aviso: {a}" for a in d.avisos]
+            linhas.append(f"{graus}: Ca = {res.ca:.2f} (ℓ1 = {d.l1:.2f} m; ℓ2 = {d.l2:.2f} m; h = {d.h:.2f} m)"
+                          .replace(".", ","))
+            linhas += [f"   aviso: {a}" for a in d.avisos]
+            detalhes.append(f"{graus}: {res.motivo}")
+        if linhas:          # cabeçalho uma vez; h/ℓ1 e ℓ1/ℓ2 de cada caso na dica, para a nota caber na aba
+            linhas.insert(0, f"Ca pela NBR 6123:2023, 6.1.2, {figura} (D-472):")
         self.nota_ca.setText("\n".join(linhas) or "Nenhum caso de vento na tabela.")
+        self.nota_ca.setToolTip("\n".join(detalhes))
 
     def _casos_vento(self) -> list[CasoVento]:
         casos = []

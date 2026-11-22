@@ -305,3 +305,18 @@ def test_documentos_da_trelicada_na_ordem_das_pranchas():
     rel = td.relacao_blocos(tipo, trel)
     assert sum(q for _l, q, _a, _c in rel[0][1]) == n_blocos == rel[0][2] + rel[0][3]
     assert rel[0][1][0][2:] == (30, 100)              # A = o bloco inteiro do catálogo
+
+
+def test_blocos_de_eps_em_cinza_claro():
+    """Pedido do Eng. Rodrigo (22/11/2026 10h44 Cuiabá): os blocos de EPS da positiva em cinza claro, como a camada
+    BLOCOEPS cor 9 da prancha 015 do escritório (DXF) e #C0C0C0 no PDF."""
+    from estructo.aplicacoes import trelicada_desenho as td
+    from estructo.desenho.saida_folha import camadas_do_escritorio, categoria_do_nivel
+    from estructo.modelo.pranchas import CriteriosPranchas, validar_criterios_pranchas
+
+    c = CriteriosPranchas()
+    nome = dict(td.NIVEIS_MONTAGEM)[td.N_ENCHIMENTO]
+    assert categoria_do_nivel(nome) == "enchimentos"
+    assert camadas_do_escritorio(c)["enchimentos"] == ("BLOCOEPS", 9)
+    assert c.cor_enchimentos_pdf == "#C0C0C0"
+    assert validar_criterios_pranchas(c) == []

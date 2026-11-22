@@ -1,0 +1,150 @@
+"""Fatia 1 de punção (P.6d1, 22/11/2026): pilar sob laje lisa maciça, das reações da grelha ao motor do CalcPunc.
+
+O motor (contornos, tensões, armadura, detalhamento) tem os oráculos do próprio app em tests/calcpunc. Aqui só a
+tradução, com oráculos sem o código do Estructo:
+
+1. Equilíbrio: a soma das reações de todos os pilares numa combinação só com o peso próprio (fator 1,0) é o peso da
+   laje, 25 kN/m³ · h · área (NBR 6120:2019, Tabela 1, concreto armado), sem a área sobre os pilares (a grelha não
+   tem barra ali; essa carga vai direto ao pilar), com 0,1 % de tolerância numérica.
+2. Simetria: laje quadrada com os pilares em grade 3 × 3 e a malha simétrica (origem 0, passo 0,5 m): o pilar central
+   não tem momento desbalanceado; os pilares de borda opostos têm a mesma força e momentos de sinais contrários.
+3. Sinal na borda (19.5.2.3): a reação da laje no pilar de borda se concentra do lado da laje (o momento de engaste da
+   laje no pilar puxa a resultante para dentro), então a excentricidade vai para dentro da laje: positiva na
+   convenção do CalcPunc, nos dois lados.
+4. Contorno C′ do pilar interno, à mão pela NBR 6118:2023, 19.5.2.2 (c1 = 40, c2 = 30 cm, contorno a 2d):
+   u = 2·(c1 + c2) + 4·π·d; Wp = c1²/2 + c1·c2 + 4·c2·d + 16·d² + 2·π·d·c1;
+   τSd = FSd/(u·d) + K·MSd/(Wp·d), K da Tabela 19.2 (c1/c2 = 1,33: K = 0,60 + 0,10·0,33 = 0,633).
+   d = (dx + dy)/2 (19.5.2.1), dx = h − c − φt − φ/2 e dy = dx − φ (estribo entre a face e as barras, 7.4.7.5).
+   τRd1 = 0,13·(1 + √(20/d))·(100·ρ·fck)^(1/3) (19.5.3.2, σcp = 0), ρ = ρmín da Tabela 17.3.
+"""
+from __future__ import annotations
+
+import math
+
+import pytest
+
+from estructo.analitico import combinacoes as cm
+from estructo.fundacoes.blocos import cargas as cb
+from estructo.lajes.processamento import cobrimento_da_laje
+from estructo.modelo import Criterio, Edificio, Pavimento, Projeto
+from estructo.modelo import elementos as el
+from estructo.puncao import do_modelo as dm
+from estructo.vigas import processamento as vp
+from estructo.vigas.parametros import rho_min_tabela
+
+from test_grelha_pavimento import _pilar
+
+H = 0.20
+X0, X1, Y0, Y1 = -0.20, 12.20, -0.15, 12.15        # laje faceada com os pilares 40 × 30 das bordas
+
+
+def caso(carga=None, viga_no_centro=False):
+    ed = Edificio("Laje lisa", "Residencial", pavimentos=[Pavimento("Fundação", 0.0, 3.0, "Fundação"),
+                                                         Pavimento("Tipo", 3.0, 3.0, "Tipo")])
+    proj = Projeto(edificios=[ed])
+    proj.criterios.append(Criterio("grelha_espacamento_macica", 0.5, "edifício", ed.id))
+    fund, tipo = ed.pavimentos
+    for i, (x, y) in enumerate([(a, b) for b in (0.0, 6.0, 12.0) for a in (0.0, 6.0, 12.0)], start=1):
+        _pilar(ed, f"P{i}", x, y, fund, fund, b=0.40, h=0.30)
+    laje = el.Laje("L1", contorno=[(X0, Y0), (X1, Y0), (X1, Y1), (X0, Y1)], espessura=H)
+    if carga:
+        laje.cargas.append(el.CargaAplicada(valor=carga, descricao="revestimento e uso"))
+    tipo.lajes.append(laje)
+    if viga_no_centro:
+        tipo.vigas.append(el.Viga("V1", b=0.20, h=0.50, pontos=[(3.0, 6.0), (9.0, 6.0)]))
+    return proj, ed, tipo
+
+
+def so_peso_proprio(proj, ed, tipo):
+    proc = vp.resolver_grelha(proj, ed, tipo.id)
+    proc.combinacoes = [cm.CombinacaoAnalise("PP", cb.ELU, (("PP", 1.0),), "teste")]
+    return proc
+
+
+@pytest.fixture(scope="module")
+def pp():
+    proj, ed, tipo = caso()
+    proc = so_peso_proprio(proj, ed, tipo)
+    res, avisos = dm.processar_pavimento(proj, ed, tipo.id, proc)
+    return proj, ed, tipo, {r.nome: r for r in res}, avisos
+
+
+def test_equilibrio_soma_das_reacoes_e_o_peso_da_laje(pp):
+    _proj, _ed, _tipo, res, avisos = pp
+    assert not avisos and len(res) == 9
+    # a grelha não tem barra sobre os pilares: o peso da laje sobre eles vai direto ao pilar e não puncionaria
+    peso = 25.0 * H * ((X1 - X0) * (Y1 - Y0) - 9 * 0.40 * 0.30)
+    assert sum(r.esforcos[0].f for r in res.values()) == pytest.approx(peso, rel=0.001)
+
+
+def test_posicao_pelo_contorno_da_laje(pp):
+    res = pp[3]
+    assert {n: r.posicao for n, r in res.items()} == {
+        "P1": "canto_inf_esq", "P2": "borda_inferior", "P3": "canto_inf_dir",
+        "P4": "borda_esquerda", "P5": "interno", "P6": "borda_direita",
+        "P7": "canto_sup_esq", "P8": "borda_superior", "P9": "canto_sup_dir"}
+
+
+def test_simetria_pilar_central_sem_momento_e_bordas_opostas(pp):
+    res = pp[3]
+    p5, p4, p6 = res["P5"].esforcos[0], res["P4"].esforcos[0], res["P6"].esforcos[0]
+    assert abs(p5.m_dir_x) < 1e-3 * p5.f and abs(p5.m_dir_y) < 1e-3 * p5.f
+    assert p4.f == pytest.approx(p6.f, rel=1e-6)
+    assert p4.m_dir_x == pytest.approx(-p6.m_dir_x, rel=1e-6)
+
+
+def test_sinal_na_borda_resultante_para_dentro_da_laje(pp):
+    res = pp[3]
+    assert res["P4"].esforcos[0].m_dir_x > 0.0 and res["P6"].esforcos[0].m_dir_x < 0.0   # sistema global
+    for nome, eixo in (("P4", "myk"), ("P6", "myk"), ("P2", "mxk"), ("P8", "mxk")):
+        assert getattr(res[nome].entrada.carregamentos[0], eixo) > 0.0, nome                 # convenção do CalcPunc
+
+
+def test_conversao_kn_tf_e_gama_f_unitario(pp):
+    r = pp[3]["P5"]
+    car, esf = r.entrada.carregamentos[0], r.esforcos[0]
+    assert car.fk * 10.0 == pytest.approx(esf.f) and r.entrada.criterios.gama_f == 1.0
+    assert car.myk * 10.0 == pytest.approx(esf.m_dir_x) and car.mxk * 10.0 == pytest.approx(esf.m_dir_y)
+    assert (r.entrada.pilar.b, r.entrada.pilar.h) == (40.0, 30.0)
+
+
+def test_contorno_c1_do_pilar_interno_a_mao(pp):
+    _proj, ed, _tipo, res, _av = pp
+    r = res["P5"]
+    c = cobrimento_da_laje(ed) * 100.0
+    dx = H * 100.0 - c - 0.8 - 1.0 / 2.0
+    dy = dx - 1.0
+    d = (dx + dy) / 2.0
+    assert r.resultado.d == pytest.approx(d)
+    c1, c2 = 40.0, 30.0
+    u = 2.0 * (c1 + c2) + 4.0 * math.pi * d
+    wp = c1 ** 2 / 2.0 + c1 * c2 + 4.0 * c2 * d + 16.0 * d ** 2 + 2.0 * math.pi * d * c1
+    k = 0.60 + 0.10 * (c1 / c2 - 1.0)
+    esf = r.esforcos[0]
+    f = esf.f
+    # MPa = 10 · kN/cm²; o momento na direção y é ≈ 0 por simetria (oráculo 2) e o da direção x também, mas entra
+    tau = 10.0 * (f / (u * d) + k * abs(esf.m_dir_x) * 100.0 / (wp * d))
+    assert r.resultado.c1.u == pytest.approx(u, rel=1e-6)
+    assert r.resultado.c1.tau_sd == pytest.approx(tau, rel=0.01)
+    fck = float(ed.fck)
+    rho = rho_min_tabela(fck)
+    trd1 = 0.13 * min(2.0, 1.0 + math.sqrt(20.0 / d)) * (100.0 * rho * fck) ** (1.0 / 3.0)
+    assert r.resultado.tau_rd1 == pytest.approx(trd1, rel=1e-6)
+
+
+def test_laje_com_viga_no_pilar_fica_fora():
+    proj, ed, tipo = caso(viga_no_centro=True)
+    pav = tipo
+    nomes = [p.nome for p in dm.pilares_candidatos(ed, pav)]
+    assert "P5" not in nomes and len(nomes) == 8
+
+
+def test_pilar_interno_com_carga_gera_armadura_e_detalhe():
+    proj, ed, tipo = caso(carga=8.0)
+    res, _avisos = dm.processar_pavimento(proj, ed, tipo.id)
+    p5 = next(r for r in res if r.nome == "P5")
+    assert p5.resultado.precisa_armadura and p5.detalhamento is not None
+    assert p5.ok
+    assert any("colapso progressivo" in a for a in p5.avisos)
+    rotulos = [p.rotulo for p in p5.detalhamento.posicoes]
+    assert any("porta-estribo" in r for r in rotulos) and rotulos[0].split()[1] == "N1"

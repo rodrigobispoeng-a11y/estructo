@@ -93,6 +93,9 @@ class CargaAplicada:
     # fatia 2 (D-467): só na viga, o trecho carregado (início, fim) em metros ao longo do eixo a partir do primeiro
     # ponto; None = a viga inteira
     trecho: tuple[float, float] | None = None
+    # fatia 3 (D-468): só na laje, o polígono carregado (m, coordenadas da planta, como o contorno); a carga por área
+    # vale só dentro dele. None = a laje inteira
+    regiao: list[tuple[float, float]] | None = None
 
 
 @dataclass
@@ -1133,10 +1136,19 @@ def _geometria_do_arquivo(bruto: dict[str, Any]) -> dict[str, Any]:
 
 def _cargas_do_arquivo(bruto: Any, construir) -> Any:
     if isinstance(bruto, dict) and isinstance(bruto.get("cargas"), list):
-        bruto["cargas"] = [construir(CargaAplicada, {**c, "trecho": tuple(c["trecho"])} if isinstance(
-                               c.get("trecho"), list) else c, f"cargas[{i}]") if isinstance(c, dict) else c
-                           for i, c in enumerate(bruto["cargas"])]
+        bruto["cargas"] = [construir(CargaAplicada, _carga_do_arquivo(c), f"cargas[{i}]") if isinstance(c, dict)
+                           else c for i, c in enumerate(bruto["cargas"])]
     return bruto
+
+
+def _carga_do_arquivo(c: dict) -> dict:
+    """JSON → campos da `CargaAplicada`: o trecho (D-467) em tupla e a região (D-468) em lista de tuplas."""
+    c = dict(c)
+    if isinstance(c.get("trecho"), list):
+        c["trecho"] = tuple(c["trecho"])
+    if isinstance(c.get("regiao"), list):
+        c["regiao"] = [tuple(q) if isinstance(q, list) else q for q in c["regiao"]]
+    return c
 
 
 def _cargas_lineares_do_arquivo(bruto: Any, construir) -> Any:
@@ -1630,7 +1642,31 @@ def problemas_das_cargas(obj: Any, base: str, nome: str) -> list:
                     and -1e-9 <= t[0] < t[1] <= comp + 1e-9):
                 p.append(Problema(ERRO, f"{base}.cargas[{i}].trecho", f"{nome}: trecho da carga inválido (só na viga, "
                                                                      "início < fim, dentro do eixo)."))
+        reg = getattr(c, "regiao", None)
+        if reg is not None:                      # D-468: região só na laje, polígono simples dentro dela, sem furo
+            motivo = _problema_da_regiao(obj, reg)
+            if motivo:
+                p.append(Problema(ERRO, f"{base}.cargas[{i}].regiao", f"{nome}: região da carga {motivo}."))
     return p
+
+
+def _problema_da_regiao(obj: Any, reg: Any) -> str:
+    """D-468: '' se a região da carga por área é válida na laje; senão, o motivo. Conservador (como D-111): a região
+    fica dentro do contorno (ou na borda) e não entra em furo, porque a parte de fora não teria onde apoiar."""
+    contorno = getattr(obj, "contorno", None)
+    if not isinstance(obj, Laje):
+        return "só vale na laje"
+    if not isinstance(reg, list) or len(reg) < 3 or not _pontos_validos(reg):
+        return "com coordenadas inválidas (3 pontos ou mais)"
+    if pg.problemas_poligono(reg) or abs(pg.area_assinada(reg)) <= pg.TOL:
+        return "com lados cruzados ou sem área"
+    if not (_pontos_validos(contorno) and len(contorno) >= 3):
+        return ""                         # laje sem contorno: a validação do contorno já acusa
+    furos = [f for f in obj.furos if _pontos_validos(f) and len(f) >= 3]
+    if not _linha_sobre_a_laje([*reg, reg[0]], contorno, furos) or \
+            any(pg.ponto_no_poligono(q, reg) == pg.DENTRO for f in furos for q in f):
+        return "sai da laje ou passa por um furo"
+    return ""
 
 
 def problemas_das_cargas_lineares(laje: Any, base: str, nome: str) -> list:

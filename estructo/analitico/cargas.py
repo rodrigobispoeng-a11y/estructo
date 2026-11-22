@@ -99,6 +99,7 @@ def carregar_grelha(projeto, edificio, snap: ct.AnalysisSnapshot, pavimento_id: 
         concentradas += _pontuais_na_grelha(edificio, pav, ocorrencia, snap, geo, vigas_da_grelha, diag)
         concentradas += _coberturas_na_grelha(edificio, pav, ocorrencia, snap, geo, vigas_da_grelha, diag)   # D-464
         concentradas += _trechos_na_grelha(edificio, pav, ocorrencia, snap, geo, vigas_da_grelha, diag)      # D-467
+        concentradas += _regioes_na_grelha(edificio, pav, ocorrencia, snap, geo, vigas_da_grelha, diag)      # D-468
     return _com_cargas(snap, cargas, diag, "grelha", concentradas)
 
 
@@ -351,17 +352,20 @@ def _triangulo(pontas, ponto, vizinhos=10):
     return None if melhor is None else [(c, max(w, 0.0)) for c, w in melhor[1]]
 
 
-def _concentrada(c, natureza, barra_id, posicao, forca, momento, ocorrencia, sufixo=""):
+def _concentrada(c, natureza, barra_id, posicao, forca, momento, ocorrencia, sufixo="", arredondar=True):
+    """`arredondar=False` (D-468): forças e momentos sem o arredondamento do contrato, para quem ainda vai somar
+    muitas parcelas no mesmo ponto (`_juntar_cobertura` arredonda depois da soma, uma vez só)."""
     origem = (ct.OrigemAnalitica(c.id, c.revisao, "carga", None, ocorrencia, 1, "carga_pontual"),)
     caso = _caso_de(natureza)
+    ar = ct.arred if arredondar else float
     return ct.CargaConcentrada(ct.id_curto("CP", caso, barra_id, c.id, ocorrencia, sufixo), caso, barra_id,
-                               ct.arred(posicao), tuple(ct.arred(v) for v in forca),
-                               tuple(ct.arred(v) for v in momento), origem)
+                               ct.arred(posicao), tuple(ar(v) for v in forca), tuple(ar(v) for v in momento), origem)
 
 
-def _pontuais_na_grelha(edificio, pav, ocorrencia, snap, geo, vigas_da_grelha, diag, lista=None) -> list:
+def _pontuais_na_grelha(edificio, pav, ocorrencia, snap, geo, vigas_da_grelha, diag, lista=None,
+                        arredondar=True) -> list:
     """D-461: FZ, MX e MY das cargas pontuais da planta nas barras da grelha (ver o cabeçalho). `lista` troca as cargas
-    da planta por outras (as parcelas da cobertura, D-464)."""
+    da planta por outras (as parcelas da cobertura, D-464); `arredondar=False` deixa o arredondamento para a soma."""
     from estructo.modelo.elementos import NATUREZAS_CARGA
     saida = []
     barras = [b for b in snap.barras if b.tipo in ("grelha_laje", "grelha_viga")]
@@ -419,7 +423,7 @@ def _pontuais_na_grelha(edificio, pav, ocorrencia, snap, geo, vigas_da_grelha, d
                 m = _transporte(r, f) if len(alvos) == 1 else (0.0, 0.0, 0.0)
                 if i == principal:
                     m = _soma3(m, momento)
-                saida.append(_concentrada(c, natureza, bid, pos, f, (m[0], m[1], 0.0), ocorrencia, i))
+                saida.append(_concentrada(c, natureza, bid, pos, f, (m[0], m[1], 0.0), ocorrencia, i, arredondar))
     return saida
 
 
@@ -653,6 +657,93 @@ def _trechos_no_portico(edificio, snap, geo, vigas, lances, diag) -> list:
     cargas = _pontuais_no_portico(edificio, snap, geo, vigas, lances, avisos,
                                   lambda pav, k: _parcelas_dos_trechos(pav, k))
     return _juntar_cobertura(cargas, "carga_trecho", "CT") if cargas else []
+
+
+# --- carga por área numa região da laje (D-468) ---------------------------------------------------------------------
+# A região (polígono dentro da laje) se divide pela malha de quadrados de lado PASSO_REGIAO (maior se passar de
+# CELULAS_REGIAO células); cada quadrado é recortado pelo polígono (Sutherland e Hodgman, «Reentrant polygon clipping»,
+# Comm. ACM 17(1), 1974: recorte por janela convexa, vale para polígono côncavo) e vira uma força q·A no centroide do
+# recorte, entregue pela regra da carga pontual na laje (D-461). Soma das áreas = área da região e soma dos momentos
+# estáticos = os da região: resultante e ponto de aplicação exatos.
+PASSO_REGIAO = 0.10          # m
+CELULAS_REGIAO = 1600
+
+
+def _recortar(poligono, x0: float, y0: float, x1: float, y1: float):
+    """O polígono recortado pelo retângulo [x0, x1] × [y0, y1] (Sutherland e Hodgman, 1974)."""
+    pts = list(poligono)
+    for dentro, corte in ((lambda p: p[0] >= x0, lambda a, b: (x0, a[1] + (x0 - a[0]) * (b[1] - a[1]) / (b[0] - a[0]))),
+                          (lambda p: p[0] <= x1, lambda a, b: (x1, a[1] + (x1 - a[0]) * (b[1] - a[1]) / (b[0] - a[0]))),
+                          (lambda p: p[1] >= y0, lambda a, b: (a[0] + (y0 - a[1]) * (b[0] - a[0]) / (b[1] - a[1]), y0)),
+                          (lambda p: p[1] <= y1, lambda a, b: (a[0] + (y1 - a[1]) * (b[0] - a[0]) / (b[1] - a[1]), y1))):
+        if not pts:
+            break
+        saida = []
+        for i, b in enumerate(pts):
+            a = pts[i - 1]
+            if dentro(b):
+                if not dentro(a):
+                    saida.append(corte(a, b))
+                saida.append(b)
+            elif dentro(a):
+                saida.append(corte(a, b))
+        pts = saida
+    return pts
+
+
+def _celulas_da_regiao(poligono):
+    """[(centroide, área)] dos recortes da malha pela região (os vazios ficam de fora)."""
+    pol = [tuple(map(float, q)) for q in poligono]
+    area = abs(pg.area_assinada(pol))
+    if area <= 1e-12:
+        return []
+    xs, ys = [x for x, _ in pol], [y for _, y in pol]
+    passo = max(PASSO_REGIAO, math.sqrt((max(xs) - min(xs)) * (max(ys) - min(ys)) / CELULAS_REGIAO))
+    nx = max(1, math.ceil((max(xs) - min(xs)) / passo - 1e-9))
+    ny = max(1, math.ceil((max(ys) - min(ys)) / passo - 1e-9))
+    saida = []
+    for i in range(nx):
+        for j in range(ny):
+            x0, y0 = min(xs) + i * passo, min(ys) + j * passo
+            parte = _recortar(pol, x0, y0, min(x0 + passo, max(xs)), min(y0 + passo, max(ys)))
+            if len(parte) >= 3:
+                a = abs(pg.area_assinada(parte))
+                if a > pg.TOL_AREA:
+                    saida.append((pg.centroide(parte), a))
+                elif a > 0.0:               # lasca sem centroide definido: no meio dos vértices (momento desprezível)
+                    saida.append(((sum(x for x, _ in parte) / len(parte), sum(y for _, y in parte) / len(parte)), a))
+    return saida
+
+
+def _parcelas_das_regioes(pav, ocorrencia, diag=None) -> list:
+    from estructo.modelo.elementos import NATUREZAS_CARGA, CargaPontual
+    saida = []
+    for laje in sorted(pav.lajes, key=lambda x: x.id):
+        r = pt.ler(laje, pav.id, ocorrencia)
+        for c in r.cargas:
+            reg = getattr(c, "regiao", None)
+            if not reg or c.natureza not in NATUREZAS_CARGA or not c.valor:
+                continue
+            if getattr(r, "nivel_auxiliar", 0) and diag is not None:
+                diag.append(ct.Diagnostico("aviso", "K4-REGIAO-NIVEL", f"{r.nome}: carga em região de laje de nível "
+                                           "auxiliar ainda não entra na grelha (D-468)", laje.id))
+                continue
+            g = float(c.valor) if c.natureza == NATUREZAS_CARGA[0] else 0.0
+            q = float(c.valor) if c.natureza == NATUREZAS_CARGA[1] else 0.0
+            for p, a in _celulas_da_regiao(reg):
+                saida.append(CargaPontual(r.nome, laje.id, [p], [0.0, 0.0, g * a, 0.0, 0.0],
+                                          [0.0, 0.0, q * a, 0.0, 0.0], revisao=laje.revisao))
+    return saida
+
+
+def _regioes_na_grelha(edificio, pav, ocorrencia, snap, geo, vigas_da_grelha, diag) -> list:
+    parcelas = _parcelas_das_regioes(pav, ocorrencia, diag)
+    if not parcelas:
+        return []
+    avisos: list = []
+    cargas = _pontuais_na_grelha(edificio, pav, ocorrencia, snap, geo, vigas_da_grelha, avisos, parcelas, False)
+    diag += [d for d in avisos if d.codigo == "K4-SEM-BARRA"][:1]
+    return _juntar_cobertura(cargas, "carga_regiao", "CR")
 
 
 # --- impacto de veículo em pilar de estacionamento (D-465) -------------------------------------------------------------

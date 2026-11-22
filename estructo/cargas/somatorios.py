@@ -117,9 +117,16 @@ def somar(projeto, edificio, pavimento_id: str, ocorrencia: int = 1) -> Somatori
                             "(hipótese conservadora: sem a fôrma e os vazios da nervura)")
         if v > 0.0:
             s.parcelas.append(Parcela("PP", laje.id, r.nome, descricao, gama, v, gama * v))
-        for c in _validas(r):
-            s.parcelas.append(Parcela(CASO_DA_NATUREZA[c.natureza], laje.id, r.nome, descricao_da_carga(c), c.valor,
-                                      area, c.valor * area))
+        for k, c in enumerate(_validas(r)):
+            reg = getattr(c, "regiao", None)
+            if not reg:
+                s.parcelas.append(Parcela(CASO_DA_NATUREZA[c.natureza], laje.id, r.nome, descricao_da_carga(c),
+                                          c.valor, area, c.valor * area))
+            else:                       # D-468: só a região; vai à grelha pela posição, não pelo total da laje
+                ar = abs(pg.area_assinada([tuple(map(float, q)) for q in reg]))
+                s.parcelas.append(Parcela(CASO_DA_NATUREZA[c.natureza], laje.id, r.nome,
+                                          f"{descricao_da_carga(c)} (região de {ar:.2f} m²)".replace(".", ","),
+                                          c.valor, ar, c.valor * ar, f"regiao:{k}"))
         for k, c in enumerate(_lineares_validas(r)):
             comp = pg.comprimento([tuple(q) for q in c.pontos])
             s.parcelas.append(Parcela(CASO_DA_NATUREZA[c.natureza], laje.id, r.nome,
@@ -187,6 +194,8 @@ def _marcar_casos(edificio, s: Somatorio) -> None:
         texto = texto.removesuffix(" (em projeção horizontal)")
         if " (trecho " in texto and texto.endswith(" m)"):          # D-467
             texto = texto[:texto.rindex(" (trecho ")]
+        if " (região de " in texto and texto.endswith(" m²)"):      # D-468
+            texto = texto[:texto.rindex(" (região de ")]
         nome = por_descricao.get((p.elemento_id, p.caso, texto, float(p.intensidade)))
         if nome:
             s.parcelas[k] = replace(p, descricao=f"[{nome}] {p.descricao}")

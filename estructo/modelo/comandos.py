@@ -264,6 +264,9 @@ def aplicar_propriedades(edificio, origem_id: str, destinos: Iterable[str]) -> D
         depois = copy.deepcopy(obj)
         for nome in campos:
             setattr(depois, nome, copy.deepcopy(getattr(origem, nome)))
+        if tipo == "Laje" and "cargas" in campos:     # D-468: a carga em região tem lugar na planta, não passa adiante
+            depois.cargas = [c for c in depois.cargas if not getattr(c, "regiao", None)] + \
+                [copy.deepcopy(c) for c in obj.cargas if getattr(c, "regiao", None)]
         if tipo == "Pilar":                    # seção das plantas que os dois têm
             secoes = {lc.pavimento_id: (lc.b, lc.h, lc.poligono, lc.abas) for lc in origem.lances}
             for lc in depois.lances:
@@ -466,6 +469,9 @@ def _transladar(obj: Any, dx: float, dy: float) -> None:
         obj.furos = [[(x + dx, y + dy) for x, y in f] for f in obj.furos]
         for carga in getattr(obj, "cargas_lineares", []):      # K.4d: a parede anda com a laje
             carga.pontos = [(x + dx, y + dy) for x, y in carga.pontos]
+        for carga in getattr(obj, "cargas", []):                # D-468: a região da carga anda com a laje
+            if getattr(carga, "regiao", None):
+                carga.regiao = [(x + dx, y + dy) for x, y in carga.regiao]
         if obj.ponto_titulo is not None:          # J.3c: laje só com o título
             obj.ponto_titulo = (obj.ponto_titulo[0] + dx, obj.ponto_titulo[1] + dy)
         if obj.nervura is not None:               # P.14: cubetas e capitéis andam com a laje
@@ -679,6 +685,9 @@ def estender(edificio, ids: Iterable[str], caixa, dx: float, dy: float, paviment
                     aneis += depois.furos
                     for carga in depois.cargas_lineares:     # K.4d: os pontos da parede dentro da caixa andam junto
                         carga.pontos = esticar(carga.pontos)
+                    for carga in depois.cargas:              # D-468: os vértices da região dentro da caixa também
+                        if getattr(carga, "regiao", None):
+                            carga.regiao = esticar(carga.regiao)
                 if any(pg.problemas_poligono(a) or abs(pg.area_assinada(a)) <= pg.TOL for a in aneis if len(a) >= 3):
                     raise ComandoRecusado(f"{obj.nome}: o contorno ficaria com lados cruzados ou sem área")
                 if isinstance(obj, el.Laje) and len(depois.contorno) >= 3:   # K.4d (D-111): parede fora da laje é erro
@@ -686,6 +695,9 @@ def estender(edificio, ids: Iterable[str], caixa, dx: float, dy: float, paviment
                         if len(carga.pontos) >= 2 and not el._linha_sobre_a_laje(carga.pontos, depois.contorno,
                                                                                   depois.furos):
                             raise ComandoRecusado(f"{obj.nome}: a carga linear {k + 1} ficaria fora da laje")
+                    for k, carga in enumerate(depois.cargas):
+                        if getattr(carga, "regiao", None) and el._problema_da_regiao(depois, carga.regiao):
+                            raise ComandoRecusado(f"{obj.nome}: a região da carga {k + 1} ficaria fora da laje")
         else:
             continue
         if depois != obj:
@@ -1291,6 +1303,9 @@ def _espelhar_objeto(obj: Any, a, b) -> None:
         obj.furos = [[ponto(p) for p in f] for f in obj.furos]
         for carga in getattr(obj, "cargas_lineares", []):      # K.4d
             carga.pontos = [ponto(p) for p in carga.pontos]
+        for carga in getattr(obj, "cargas", []):                # D-468
+            if getattr(carga, "regiao", None):
+                carga.regiao = [ponto(p) for p in carga.regiao]
         if obj.ponto_titulo is not None:
             obj.ponto_titulo = ponto(obj.ponto_titulo)
     elif isinstance(obj, (el.Abertura,)):
@@ -1410,6 +1425,9 @@ def _girar_objeto(obj: Any, centro, angulo: float, girar_secao: bool = True) -> 
         obj.furos = [[ponto(p) for p in f] for f in obj.furos]
         for carga in getattr(obj, "cargas_lineares", []):      # K.4d
             carga.pontos = [ponto(p) for p in carga.pontos]
+        for carga in getattr(obj, "cargas", []):                # D-468
+            if getattr(carga, "regiao", None):
+                carga.regiao = [ponto(p) for p in carga.regiao]
         if obj.ponto_titulo is not None:
             obj.ponto_titulo = ponto(obj.ponto_titulo)
     elif isinstance(obj, el.Abertura):

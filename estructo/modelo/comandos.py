@@ -39,6 +39,9 @@ LISTAS = {"Pilar": "pilares", "Viga": "vigas", "Laje": "lajes", "Abertura": "abe
           "Sapata": "sapatas",           # P.6i1: sapatas
           "VigaAlavanca": "vigas_alavanca",   # P.6i1: vigas alavanca das sapatas de divisa
           "Muro": "muros",               # P.6c1: muros de arrimo em L
+          "CargaPontual": "cargas_pontuais",   # D-461: cargas concentradas da planta
+          "CargaCobertura": "cargas_cobertura",   # D-464: retângulos de carga de cobertura
+          "ImpactoPilar": "impactos_pilar",       # D-465: impacto de veículo no pilar
           "DocumentoDesenho": "documentos",   # P.7a (D-262): documentos do detalhamento no projeto
           "VistaFolha": "vistas_folha"}       # P.7a: vistas dos documentos nas folhas
 DO_EDIFICIO = ("Pilar", "Eixo", "DocumentoDesenho", "VistaFolha")   # tipos guardados no edifício, não no pavimento
@@ -161,6 +164,8 @@ def criar(edificio, objeto: Any, pavimento_id: str = "") -> Diferenca:
     if tipo in ("Muro", "Escada"):                      # P.6c7d e K.10: níveis vinculados e apoios
         _preparar_niveis_e_apoios(edificio, objeto, pavimento_id, [])
     lista = _lista(edificio, tipo, pavimento_id)
+    if tipo == "CargaPontual":                          # D-466: só na projeção de pilar, viga ou laje
+        _conferir_posicao_da_carga(edificio, pavimento_id, objeto)
     return Diferenca(f"Criar {objeto.nome}", edificio.id, criados=(Entrada(objeto.id, tipo, pavimento_id, len(lista), objeto),))
 
 
@@ -178,12 +183,26 @@ def alterar(edificio, ident: str, **campos: Any) -> Diferenca:
         depois.pontos = depois.pontos[:1]               # nível em vista não tem chamada (pedido de 11/11/2026 09h16)
     if tipo == "Pilar" and {"nasce_pavimento_id", "morre_pavimento_id"} & set(campos):
         el.sincronizar_lances(edificio, depois)
+    if tipo == "CargaPontual" and "pontos" in campos:   # D-466
+        _conferir_posicao_da_carga(edificio, pav_id, depois)
     if tipo in ("Muro", "Escada"):                      # P.6c7d e K.10: níveis vinculados e apoios
         _preparar_niveis_e_apoios(edificio, depois, pav_id, getattr(obj, "apoios", []))
     if tipo == "Laje" and campos.get("tipo") == "Maciça" and "nervura" not in campos and depois.nervura is not None:
         depois.nervura = None                           # pedido de 13/11/2026 14h45: maciça perde fôrma e blocos
     return Diferenca(f"Alterar {obj.nome}", edificio.id,
                      alterados=(Entrada(ident, tipo, pav_id, antes=copy.deepcopy(obj), depois=depois),))
+
+
+def _conferir_posicao_da_carga(edificio, pavimento_id: str, carga) -> None:
+    """D-466 (pedido do Eng. Rodrigo, 22/11/2026): a carga pontual só se lança sobre pilar, viga ou laje; nunca sobre
+    furo ou abertura, nem diretamente sobre sapata ou bloco. A cobertura é a exceção (D-464)."""
+    from estructo.cargas.posicao import onde_cai
+    pav = next((p for p in edificio.pavimentos if p.id == pavimento_id), None)
+    if pav is None or not carga.pontos:
+        return
+    tipo, _id, motivo = onde_cai(edificio, pav, carga.pontos[0])
+    if not tipo:
+        raise ComandoRecusado(f"{carga.nome}: carga {motivo}")
 
 
 def _preparar_niveis_e_apoios(edificio, obj: Any, pavimento_id: str, apoios_antes: list) -> None:
@@ -458,7 +477,8 @@ def _transladar(obj: Any, dx: float, dy: float) -> None:
                                        for j in obj.nervura.justapostas]
     elif isinstance(obj, el.Abertura):
         obj.contorno = [(x + dx, y + dy) for x, y in obj.contorno]
-    elif isinstance(obj, (el.FechamentoBordo, el.DesenhoPlanta, el.Eixo, el.Escada, Muro)):
+    elif isinstance(obj, (el.FechamentoBordo, el.DesenhoPlanta, el.Eixo, el.Escada, Muro, el.CargaPontual,
+                          el.CargaCobertura)):
         obj.pontos = [(x + dx, y + dy) for x, y in obj.pontos]
     elif isinstance(obj, (ObjetoVolumetria, el.BlocoEstacas, el.Sapata)):   # N.3, Q.2b, P.6i1: só a origem anda
         obj.origem = (obj.origem[0] + dx, obj.origem[1] + dy)
@@ -642,7 +662,8 @@ def estender(edificio, ids: Iterable[str], caixa, dx: float, dy: float, paviment
             secao = list(contorno_do_pilar(obj, lance)) if lance is not None else [(obj.x, obj.y)]
             if secao in secoes:
                 _transladar(depois, dx, dy)
-        elif isinstance(obj, (el.Viga, el.FechamentoBordo, el.Eixo, el.DesenhoPlanta, el.Escada, Muro)):
+        elif isinstance(obj, (el.Viga, el.FechamentoBordo, el.Eixo, el.DesenhoPlanta, el.Escada, Muro,
+                              el.CargaPontual)):
             depois.pontos = esticar(obj.pontos, isinstance(obj, (el.Viga, el.FechamentoBordo, Muro)))
             if isinstance(obj, (el.Viga, el.FechamentoBordo, Muro)) and any(
                     math.dist(a, b) <= pg.TOL for a, b in zip(depois.pontos, depois.pontos[1:])):
@@ -1274,7 +1295,7 @@ def _espelhar_objeto(obj: Any, a, b) -> None:
             obj.ponto_titulo = ponto(obj.ponto_titulo)
     elif isinstance(obj, (el.Abertura,)):
         obj.contorno = [ponto(p) for p in obj.contorno]
-    elif isinstance(obj, (el.FechamentoBordo, el.Eixo, el.Escada)):     # K.9b1: a escada mantém pé → topo
+    elif isinstance(obj, (el.FechamentoBordo, el.Eixo, el.Escada, el.CargaPontual, el.CargaCobertura)):     # K.9b1
         obj.pontos = [ponto(p) for p in obj.pontos]
         if isinstance(obj, el.Escada) and obj.lado_viga in el.LADOS_VIGA_ESCADA:
             # K.10c: com pé → topo mantido, o espelho troca a esquerda e a direita (a viga do balanço vai junto)
@@ -1393,7 +1414,8 @@ def _girar_objeto(obj: Any, centro, angulo: float, girar_secao: bool = True) -> 
             obj.ponto_titulo = ponto(obj.ponto_titulo)
     elif isinstance(obj, el.Abertura):
         obj.contorno = [ponto(p) for p in obj.contorno]
-    elif isinstance(obj, (el.FechamentoBordo, el.Eixo, el.Escada, Muro)):     # K.9b1, P.6c1
+    elif isinstance(obj, (el.FechamentoBordo, el.Eixo, el.Escada, Muro, el.CargaPontual,
+                          el.CargaCobertura)):     # K.9b1, P.6c1, D-461, D-464
         obj.pontos = [ponto(p) for p in obj.pontos]
     elif isinstance(obj, (ObjetoVolumetria, el.BlocoEstacas, el.Sapata)):   # N.3, Q.2b, P.6i1: a origem gira
         obj.origem = ponto(obj.origem)
@@ -1994,7 +2016,8 @@ def _containers(edificio) -> list[list]:
     listas = [getattr(edificio, LISTAS[t]) for t in DO_EDIFICIO]      # pilares, eixos, documentos e vistas (P.7a)
     for pav in edificio.pavimentos:
         listas += [pav.vigas, pav.lajes, pav.aberturas, pav.bordos, pav.desenhos, pav.furos_viga, pav.volumetria,
-                   pav.escadas, pav.blocos, pav.muros, pav.sapatas, pav.vigas_alavanca]
+                   pav.escadas, pav.blocos, pav.muros, pav.sapatas, pav.vigas_alavanca, pav.cargas_pontuais,
+                   pav.cargas_cobertura, pav.impactos_pilar]
     return listas
 
 
@@ -2023,7 +2046,9 @@ def _restaurar(edificio, instantaneo) -> None:
 GRUPOS_COPIAR_PLANTA = {"Vigas": ("Viga",), "Lajes": ("Laje",),
                         "Aberturas e shafts": ("Abertura",), "Bordos": ("FechamentoBordo",),
                         "Furos em vigas": ("FuroViga",), "Escadas": ("Escada",),      # K.9b3
-                        "Textos, cotas e desenhos": ("DesenhoPlanta",)}
+                        "Textos, cotas e desenhos": ("DesenhoPlanta",),
+                        "Cargas pontuais": ("CargaPontual",),       # D-461
+                        "Cargas de cobertura": ("CargaCobertura",)}   # D-464
 
 
 def pavimento_acima(edificio, pavimento_id: str):
@@ -2053,8 +2078,8 @@ def copiar_planta(edificio, pavimento_id: str, grupos: Iterable[str]) -> Diferen
         raise ComandoRecusado(f"{origem.nome} é a última planta: não há planta acima para receber a cópia")
     tipos = {t for g in grupos for t in GRUPOS_COPIAR_PLANTA[g]}
     criados = []
-    ordem = [t for t in ("Viga", "Laje", "Abertura", "FechamentoBordo", "FuroViga", "Escada", "DesenhoPlanta")
-             if t in tipos]
+    ordem = [t for t in ("Viga", "Laje", "Abertura", "FechamentoBordo", "FuroViga", "Escada", "DesenhoPlanta",
+                         "CargaPontual", "CargaCobertura") if t in tipos]
     objetos = [(t, o) for t in ordem for o in getattr(origem, LISTAS[t])]
     mapa = {o.id: el._novo_id() for _t, o in objetos}
     usados = {t: [x.nome for x in getattr(destino, LISTAS[t])] for t in ordem}

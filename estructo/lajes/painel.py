@@ -11,6 +11,10 @@ lado (largura, para a face e o comprimento das barras), os vãos entre eixos e a
 
 Lados: "y0" (borda de baixo, y = y0), "y1" (de cima), "x0" (esquerda), "x1" (direita). Contorno fora do retângulo
 alinhado aos eixos, com furo ou com lado sem viga: `ErroPainel` (fica para as próximas fatias: L.7c).
+
+Continuidade (fatia 3, 22/11/2026): o lado tem continuidade quando outra laje maciça do pavimento tem um lado sobre o
+mesmo segmento inteiro (o mesmo eixo de viga, de ponta a ponta). Laje vizinha que cobre só parte do lado fica como
+borda, com aviso (D-443).
 """
 from __future__ import annotations
 
@@ -32,6 +36,9 @@ class Apoio:
     viga: str            # nome
     b: float             # m, largura da viga
     cobrimento: float    # m, da viga (para a ponta da barra da laje dentro dela)
+    # fatia 3 de lajes (22/11/2026): a laje maciça do outro lado da viga, quando ela cobre o lado inteiro (continuidade)
+    vizinha_id: str = ""
+    vizinha: str = ""
 
 
 @dataclass(frozen=True)
@@ -135,5 +142,24 @@ def painel(edificio, pavimento, laje, cobrimento_viga, lambda_lim: float = 2.0) 
         if melhor is None or melhor[0] < comp - 1e-3:
             raise ErroPainel(f"{laje.nome}: o lado {lado} não está todo sobre uma viga (borda livre fica para a L.7c)")
         v = melhor[1]
-        apoios[lado] = Apoio(lado, v.id, v.nome, float(v.b), float(cobrimento_viga(v)))
+        viz = _vizinha(pavimento, laje, a, b)
+        apoios[lado] = Apoio(lado, v.id, v.nome, float(v.b), float(cobrimento_viga(v)),
+                             viz.id if viz is not None else "", viz.nome if viz is not None else "")
     return Painel(laje.id, laje.nome, x0, y0, x1, y1, float(laje.espessura), apoios, lambda_lim)
+
+
+def _vizinha(pavimento, laje, a, b):
+    """A laje maciça (sem nervura) do pavimento, outra que não `laje`, com lados cobrindo o segmento ab inteiro."""
+    comp = math.dist(a, b)
+    for o in pavimento.lajes:
+        if o.id == laje.id or o.tipo != "Maciça" or getattr(o, "nervura", None) is not None:
+            continue
+        c = [tuple(map(float, p)) for p in o.contorno]
+        if sum(_sobre(a, b, p, q) for p, q in zip(c, c[1:] + c[:1])) >= comp - 1e-3:
+            return o
+    return None
+
+
+def oposto(lado: str) -> str:
+    """O lado da laje vizinha sobre o mesmo eixo: x1 ↔ x0, y1 ↔ y0."""
+    return lado[0] + ("0" if lado[1] == "1" else "1")

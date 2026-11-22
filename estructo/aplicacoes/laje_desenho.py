@@ -230,7 +230,9 @@ def _ferro(faixa, pos, painel, h_dobra, marca) -> Ferro:
     # da ponta direita da faixa vizinha, não passa por cima desta (21/11/2026)
     outra = "y" if d == "x" else "x"
     f0, f1 = painel.faces(outra)
-    if pos.face == dm.SUPERIOR:
+    if pos.papel == dm.NEGATIVA_CONTINUIDADE:
+        frac = 0.8          # dentro da laje do lado de coordenada maior, fora da viga comum (fatia 3, 22/11/2026)
+    elif pos.face == dm.SUPERIOR:
         dentro_b = math.dist((xb, yb), (cx, cy)) < math.dist((xa, ya), (cx, cy))
         frac = 0.85 if dentro_b else 0.15
     else:
@@ -243,9 +245,31 @@ def _ferro(faixa, pos, painel, h_dobra, marca) -> Ferro:
     else:
         ini, fim = (f0, u[1]), (f1, u[1])
     # chamada: ao longo do trecho reto (uma ou duas linhas), centrada nele (ferro_desenho._textos_laje, como o TQS)
-    return Ferro(pontos=pts, bitola=pos.bitola, aco="50A" if pos.bitola > 5.0 else "60A", marca=marca,
-                 faixa=[ini, fim, pos.espacamento, faixa.quantidade], tipo="generico",
-                 comprimento_cm=pos.comprimento_cm, arcos=None if pos.bitola >= BITOLA_COM_ARCO else [])
+    f = Ferro(pontos=pts, bitola=pos.bitola, aco="50A" if pos.bitola > 5.0 else "60A", marca=marca,
+              faixa=[ini, fim, pos.espacamento, faixa.quantidade], tipo="generico",
+              comprimento_cm=pos.comprimento_cm, arcos=None if pos.bitola >= BITOLA_COM_ARCO else [])
+    if pos.papel == dm.NEGATIVA_CONTINUIDADE:
+        # o texto não passa sobre as linhas da viga comum (regra de desenho técnico): a chamada e o comprimento do
+        # trecho reto no meio da metade de coordenada menor, entre a ponta e a face da viga; a faixa cruza na outra
+        k = 0 if d == "x" else 1
+        e = (xa + xb) / 2 if d == "x" else (ya + yb) / 2
+        b = _largura_viga_comum(painel, pos, faixa)
+        lo = min((xa, ya)[k], (xb, yb)[k])
+        m0 = (lo + e - b / 2) / 2
+
+        def ponto(c):
+            return [c, ya] if d == "x" else [xa, c]
+        f.meio_chamada, f.meio_reta, f.vao_chamada = ponto(m0), ponto(m0), (e - b / 2) - lo
+    return f
+
+
+def _largura_viga_comum(painel, pos, faixa) -> float:
+    """Largura da viga sob o negativo de continuidade (o lado do painel mais perto do meio da barra)."""
+    (xa, ya), (xb, yb) = faixa.eixo
+    c = (xa + xb) / 2 if pos.direcao == "x" else (ya + yb) / 2
+    lados = painel.lados_da_direcao(pos.direcao)
+    eixos = painel.eixos(pos.direcao)
+    return painel.apoios[min(zip(lados, eixos), key=lambda t: abs(t[1] - c))[0]].b
 
 
 FOLGA_TEXTO_FAIXA_MM = 1.0
@@ -289,6 +313,8 @@ def _afastar_chamadas_das_barras(ferros, mm) -> None:
     from estructo.desenho.fonte_romans import largura_do_texto
     alt = fd._altura("texto.corrente")
     for f in ferros:
+        if f.meio_reta is not None:          # negativo de continuidade: posição própria
+            continue
         (a, b) = _reta(f)
         horizontal = abs(a[1] - b[1]) < 1e-9
         k = 0 if horizontal else 1
@@ -328,6 +354,7 @@ def documento(edificio, pavimento, processadas: list, face: str, escala: int = E
     _forma(objetos, edificio, pavimento.id, mm, titulos_forma, rotulos_viga)
     xs, ys = [], []
     proxima = 0
+    marcas: dict = {}
     for lp in processadas:
         p = lp.painel
         xs += [p.x0, p.x1]
@@ -338,13 +365,16 @@ def documento(edificio, pavimento, processadas: list, face: str, escala: int = E
         objetos.append(_texto(N_NOME, f"h={round(p.h * 100):d}", (base[0], base[1] - 1.6 * NOME_MM * mm), DIM_MM))
         for pos in lp.armacao.da_face(face):
             # numeração por planta (como o TQS: N1, N2... na positiva e de novo na negativa), na ordem das lajes
-            proxima += 1
+            chave = (pos.face, pos.bitola, tuple(pos.trechos))      # a mesma barra em outra laje: a mesma marca
+            if chave not in marcas:
+                proxima += 1
+                marcas[chave] = proxima
             h_dobra = (pos.trechos[0] / 100, pos.trechos[2] / 100)
             for faixa in pos.faixas:
                 hd = h_dobra
-                if pos.face == dm.SUPERIOR and faixa.lado in ("x1", "y1"):   # negativo: [viga, reta, laje] a partir
+                if pos.papel == dm.NEGATIVA_BORDA and faixa.lado in ("x1", "y1"):   # negativo: [viga, reta, laje] a partir
                     hd = h_dobra[::-1]                                       # da viga; no lado 1 a viga fica em b
-                objetos.append(dd.ObjetoDesenho(nivel=N_FERRO, ferro=_ferro(faixa, pos, p, hd, proxima)))
+                objetos.append(dd.ObjetoDesenho(nivel=N_FERRO, ferro=_ferro(faixa, pos, p, hd, marcas[chave])))
     _afastar_textos_das_faixas([o.ferro for o in objetos if o.ferro is not None], mm)
     _afastar_chamadas_das_barras([o.ferro for o in objetos if o.ferro is not None], mm)
     _deslocar_titulos_das_vigas(objetos, rotulos_viga, [o.ferro for o in objetos if o.ferro is not None], escala, mm)

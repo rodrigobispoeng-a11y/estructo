@@ -65,6 +65,10 @@ class Ferro:
     # planta de lajes (22/11/2026): ponto do trecho reto em que a chamada se centra (None = no meio do trecho), para
     # ela sair do cruzamento com a barra da outra direção
     meio_chamada: list | None = None
+    # planta de lajes, negativo de continuidade (22/11/2026): a chamada fica numa das metades (fora da viga) e o
+    # comprimento do trecho reto na outra; `vao_chamada` (m) é o comprimento livre para decidir uma ou duas linhas
+    meio_reta: list | None = None
+    vao_chamada: float | None = None
     # dobras desenhadas (modelo de pilares do escritório, 15/11/2026): [[índice do vértice, raio m]]; com a lista, só
     # esses vértices ganham arco (no raio dado) e os outros cantos ficam vivos, como no croqui do estribo do modelo
     # (arco só nas dobras do gancho). None = todos os vértices no raio do pino (`barra.raio_eixo`)
@@ -552,7 +556,8 @@ def _textos_laje(f: Ferro, mm: float) -> list:
     cham = texto_chamada(f, formato=FORMATO_LAJE)
     k = cham.find(" C/") if " C/" in cham else cham.find(" C=")
     # uma linha se a chamada cabe no trecho reto; quebrada em duas se o ferro é curto (pedido de 21/11/2026)
-    if largura_do_texto(cham, alt) * mm <= comp[i] or k <= 0:
+    livre = comp[i] if f.vao_chamada is None else f.vao_chamada
+    if largura_do_texto(cham, alt) * mm <= livre or k <= 0:
         l1, l2 = cham, ""
     else:
         l1, l2 = cham[:k], cham[k + 1:]
@@ -564,7 +569,8 @@ def _textos_laje(f: Ferro, mm: float) -> list:
         bases = ((l1, -(af + alt)), (l2, -(af + alt + ent)))
         base_reta = af
     saida += [_texto(t, em(y), ang, alt) for t, y in bases if t]
-    saida.append(_texto(f"{round(comp[i] * 100):d}", em(base_reta), ang, alt))
+    saida.append(_texto(f"{round(comp[i] * 100):d}",
+                        em(base_reta, tuple(f.meio_reta) if f.meio_reta is not None else meio), ang, alt))
     for j in (0, len(comp) - 1):            # dobras: o comprimento além da ponta, no meio da dobra
         if j == i or comp[j] < 1e-9:
             continue

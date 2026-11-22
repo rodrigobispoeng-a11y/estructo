@@ -22,6 +22,7 @@ from estructo.puncao.calcpunc import exportar_dxf as cdx
 TIPO = "puncao"
 CAMADA_TITULO = "PUNC-TITULO"
 CAMADA_NOTAS = "PUNC-NOTAS"
+CAMADA_ESCALA = "PUNC-ESCALA"
 # camada do CalcPunc → (número do nível, nome do nível, visível)
 NIVEL_DA_CAMADA = {
     cdt.PILAR: (1, "Pilar", True),
@@ -34,6 +35,8 @@ NIVEL_DA_CAMADA = {
     cdt.FUROS: (8, "Aberturas (indicação)", True),
     cdt.CONTORNOS: (9, "Contornos de verificação (indicação)", True),
     CAMADA_NOTAS: (10, "Notas do PunçãoCalc", False),
+    # a escala fora do nível Título: na camada de textos, sem o negrito do título (Eng. Rodrigo, 22/11/2026)
+    CAMADA_ESCALA: (12, "Escala", True),
 }
 N_RELACAO = 11
 NOME_RELACAO = "Posições do PunçãoCalc (só na relação)"
@@ -94,8 +97,10 @@ def _separar_titulo_e_notas(des: cdt.Desenho, res, det) -> cdt.Desenho:
         if isinstance(i, cdt.Texto) and i.camada == cdt.PILAR:
             continue                  # nome e b/h do pilar só no título (Eng. Rodrigo, 22/11/2026)
         if isinstance(i, cdt.Texto) and i.camada == cdt.TEXTOS:
-            if i.texto in titulo:
+            if i.texto == titulo[0]:
                 i = replace(i, camada=CAMADA_TITULO)
+            elif i.texto == titulo[1]:
+                i = replace(i, camada=CAMADA_ESCALA)
             elif i.texto in notas:
                 i = replace(i, camada=CAMADA_NOTAS)
         if isinstance(i, cdt.Texto):
@@ -130,7 +135,7 @@ def documento(pp, escala: int = 25, nome: str | None = None):
     from estructo.desenho import importar_dxf_detalhe as imp
     from estructo.desenho.ferro_desenho import Ferro
     res, det = pp.resultado, pp.detalhamento
-    des = _separar_titulo_e_notas(cdt.desenho(res, det, escala, tabela=False), res, det)
+    des = _separar_titulo_e_notas(cdt.desenho(res, det, escala, tabela=False, quebrar_espacamento=True), res, det)
     fonte = ezdxf.read(io.StringIO(cdx.dxf_bytes([des]).decode("utf-8")))
     nome = nome or pp.nome
     por_camada: dict[str, list] = {}
@@ -138,7 +143,7 @@ def documento(pp, escala: int = 25, nome: str | None = None):
         por_camada.setdefault(ent.dxf.get("layer", "0"), []).append(ent)
     objetos, niveis = [], {}
     for camada, ents in por_camada.items():
-        numero, nome_nivel, visivel = NIVEL_DA_CAMADA.get(camada, (12, camada.title(), True))
+        numero, nome_nivel, visivel = NIVEL_DA_CAMADA.get(camada, (13, camada.title(), True))
         detalhe, _rel = imp.importar(fonte, nome, "Lajes", escala, unidade="cm", entidades=ents, no_canto=False)
         niveis[numero] = (nome_nivel, visivel)
         objetos += [dd.ObjetoDesenho(numero, primitiva=p) for p in detalhe.primitivas]

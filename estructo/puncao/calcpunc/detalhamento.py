@@ -2291,6 +2291,7 @@ class _Folha:
 
     def __init__(self, t: float):
         self.t = t
+        self.quebrar_espacamento = False            # Estructo: chamada em 2 linhas após o C/
         self.itens: list = []
         self.ocupadas: list[tuple[float, float, float, float]] = []
         self.camadas_ocupadas: list[str] = []       # camada de cada região ocupada
@@ -2833,6 +2834,13 @@ def _croqui_fechado(pos: Posicao, vertical: bool, t: float) -> list:
 def _com_chamada(itens: list, rotulo: str, t: float, f: _Folha) -> list:
     """O croqui com a chamada embaixo, alinhada à esquerda."""
     x0, y0, _, _ = f.caixa(itens)
+    if f.quebrar_espacamento and " C/" in rotulo and " C=" in rotulo.split(" C/", 1)[1]:
+        # Estructo (Eng. Rodrigo, 22/11/2026): quebra depois do espaçamento, «C=» na 2ª linha, com o mesmo passo
+        # de linha da chamada dos porta-estribos (0,8·t entre a base da 1ª e o topo da 2ª)
+        cabeca, resto = rotulo.split(" C/", 1)
+        esp, comp = resto.split(" C=", 1)
+        return itens + [Texto(TEXTOS, x0, y0 - 0.6 * t, f"{cabeca} C/{esp}", t, "esquerda", "topo"),
+                        Texto(TEXTOS, x0, y0 - 2.4 * t, f"C={comp}", t, "esquerda", "topo")]
     return itens + [Texto(TEXTOS, x0, y0 - 0.6 * t, rotulo, t, "esquerda", "topo")]
 
 
@@ -3608,7 +3616,7 @@ def _chamada_porta_l(f: _Folha, det: Detalhamento, pos: Posicao, pecas: list[Pec
 
 
 def desenho(res: calc.Resultado, det: Detalhamento | None, escala: int = 25,
-            contornos: bool = False, tabela: bool = True) -> Desenho:
+            contornos: bool = False, tabela: bool = True, quebrar_espacamento: bool = False) -> Desenho:
     """Modelo do desenho do detalhamento (cm, origem no centro do pilar, y para cima), comum ao
     SVG, ao DXF e ao memorial. Pente e studs como o DET-ARMADURA; estribos fechados como
     o DET-ARMADURA-ESTRIBO (P201). Sem detalhamento (det None): pilar, nome, cotas, bordas livres
@@ -3617,6 +3625,7 @@ def desenho(res: calc.Resultado, det: Detalhamento | None, escala: int = 25,
     as tabelas de todos os pilares numa só)."""
     t = 0.2 * escala
     f = _Folha(t)
+    f.quebrar_espacamento = quebrar_espacamento     # Estructo: «C=» das chamadas dos estribos na 2ª linha
     p = res.entrada.pilar
     nome = _nome(p.nome)
     if det is None:

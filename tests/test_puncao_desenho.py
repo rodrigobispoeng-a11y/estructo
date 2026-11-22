@@ -53,7 +53,10 @@ def test_niveis_nas_camadas_do_escritorio(doc):
 
 def test_titulo_sem_traco_que_a_romans_nao_tem(doc):
     textos = [o.anotacao.texto for o in doc.objetos if o.anotacao is not None and o.nivel == 6]
-    assert sorted(textos) == ["ARMADURA DE PUNÇÃO - P5", "ESCALA 1:25"]
+    assert textos == ["ARMADURA DE PUNÇÃO - P5"]
+    # a escala sem negrito: fora do nível Título, na camada de textos (Eng. Rodrigo, 22/11/2026)
+    escala = [o for o in doc.objetos if o.anotacao is not None and o.anotacao.texto == "ESCALA 1:25"]
+    assert len(escala) == 1 and sf.categoria_do_nivel(doc.nivel(escala[0].nivel).nome) == "textos"
 
 
 def test_nome_e_dimensoes_do_pilar_so_no_titulo(doc):
@@ -64,8 +67,21 @@ def test_nome_e_dimensoes_do_pilar_so_no_titulo(doc):
     assert not [o for o in doc.objetos if o.anotacao is not None and o.nivel == 1 and o.anotacao.texto]
 
 
+def test_chamada_dos_estribos_quebra_depois_do_espacamento(doc):
+    """Pedido do Eng. Rodrigo (22/11/2026): «4x8 N1 Ø8 C/11» numa linha e «C=70» na de baixo, à mesma esquerda."""
+    textos = {o.anotacao.texto: o.anotacao for o in doc.objetos if o.anotacao is not None}
+    estribos = [x for x in textos if " C/" in x]
+    assert estribos and all("C=" not in x for x in estribos)
+    for x in estribos:
+        pos = x.split()[1]
+        assert any(t.startswith("C=") for t in textos), pos
+    assert "4x8 N1 Ø8 C/11" in textos and "C=70" in textos
+    a, b = textos["4x8 N1 Ø8 C/11"], textos["C=70"]
+    assert a.pontos[0][0] == pytest.approx(b.pontos[0][0]) and b.pontos[0][1] < a.pontos[0][1]
+
+
 def test_estribos_tracejados_no_ritmo_do_calcpunc(p5, doc):
-    des = cdt.desenho(p5.resultado, p5.detalhamento, 25, tabela=False)
+    des = cdt.desenho(p5.resultado, p5.detalhamento, 25, tabela=False, quebrar_espacamento=True)
     t = des.altura_texto
     tracejadas = [i for i in des.itens if isinstance(i, cdt.Linha) and i.tracejada]
     assert tracejadas

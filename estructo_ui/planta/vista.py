@@ -158,18 +158,24 @@ PARTES_DA_FIGURA = {"Pilar": ("contorno", "preenchimento"), "Viga": ("face", "pr
                     "Escada": ("contorno", ""), "Muro": ("contorno", "preenchimento"),
                     "Cubeta": ("contorno", ""),                  # P.14
                     "Bloco": ("contorno", "preenchimento")}
+# 21/11/2026 (Eng. Rodrigo): sapata no modo de plotagem (faces em dois cinzas e hachura de concreto, mm de papel)
+CINZA_FACE_SAPATA = {"clara": "#C8C8C8", "escura": "#8C8C8C"}   # cinzas neutros: a plotagem
+#                                                                     troca por branco o que tem saturação
+COR_CONCRETO = "#3C3C3C"
+PASSO_CONCRETO_MM, TRIANGULO_CONCRETO_MM, PONTO_CONCRETO_MM = 3.0, 1.0, 0.12
 BRANCO_PILAR_NASCE = "#FFFFFF"   # pedido de 11/11/2026: o pilar que nasce fica branco opaco nos dois fundos
 ESPACAMENTO_HACHURA = 0.07     # m entre as linhas da hachura do pilar que continua (escala com o desenho)
 
 
-def _detalhes(figura: pl.Figura) -> QPainterPath:
-    """Hachura do pilar que continua e traços dos cantos do pilar que nasce (legenda do TQS); não pegam clique."""
+def _detalhes(figura: pl.Figura, sem_cantos: bool = False) -> QPainterPath:
+    """Hachura do pilar que continua e traços dos cantos do pilar que nasce (legenda do TQS); não pegam clique.
+    `sem_cantos` (21/11/2026): pilar que nasce na fundação, no modo de plotagem, sem os traços a 45°."""
     caminho = QPainterPath()
     segmentos = []
     if figura.preenchimento == "hachura":
         for anel in figura.contornos:
             segmentos += pl.linhas_hachura(anel, ESPACAMENTO_HACHURA)
-    if figura.tracos_nos_cantos:
+    if figura.tracos_nos_cantos and not sem_cantos:
         for anel in figura.contornos:
             segmentos += pl.tracos_dos_cantos(anel)
     for a, b in segmentos:
@@ -1001,6 +1007,8 @@ class VistaPlanta(VistaDesenho2D):
                   and self.visivel_no_modelo(f.tipo)]
         self._arestas_laje = {f.elemento_id: pl.arestas_livres_da_laje(f, apoios) for f in self.figuras
                               if f.camada == "ativo" and f.tipo == "Laje"} if apoios else {}
+        # 21/11/2026: no modo de plotagem o pilar que nasce sobre a sapata ou o bloco fica sem os traços a 45°
+        self._pilares_na_fundacao = pl.pilares_sobre_fundacao(self.figuras) if self.modo_plotagem else set()
         for f in self.figuras:
             if self.visivel_no_modelo(f.tipo):
                 self._desenhar_figura(f, fonte)
@@ -1363,6 +1371,42 @@ class VistaPlanta(VistaDesenho2D):
             self.cena.addItem(texto)
             self.itens_capitel += [item, texto]
 
+    def _faces_da_sapata(self, f: pl.Figura, item) -> list:
+        """Pedido do Eng. Rodrigo (21/11/2026), modo de plotagem: as faces da sapata em cinza (duas claras e duas
+        escuras, luz de cima e da esquerda, sensação de volume) com a hachura de concreto por cima; o contorno é
+        traçado de novo por cima delas. Filhos do item: acompanham a seleção e não pegam clique."""
+        from estructo.desenho import hachura_concreto as hc
+        mm = lambda v: pl.altura_no_modelo(v, self.escala_vista)     # noqa: E731 (mm de papel)
+        saida = []
+        marcas = QPainterPath()
+        pontos = QPainterPath()
+        for anel, tom in f.faces:
+            caminho = QPainterPath()
+            caminho.addPolygon(QPolygonF([QPointF(*q) for q in anel]))
+            caminho.closeSubpath()
+            face = QGraphicsPathItem(caminho, item)
+            face.setPen(Qt.PenStyle.NoPen)
+            face.setBrush(QColor(CINZA_FACE_SAPATA[tom]))
+            face.setData(1, "face_sapata")
+            saida.append(face)
+            triangulos, pts = hc.marcas(anel, mm(PASSO_CONCRETO_MM), mm(TRIANGULO_CONCRETO_MM))
+            for tri in triangulos:
+                marcas.addPolygon(QPolygonF([QPointF(*q) for q in tri]))
+                marcas.closeSubpath()
+            for q in pts:
+                pontos.addEllipse(QPointF(*q), mm(PONTO_CONCRETO_MM), mm(PONTO_CONCRETO_MM))
+        concreto = QGraphicsPathItem(marcas, item)
+        concreto.setPen(_caneta_1px(QColor(COR_CONCRETO)))
+        concreto.setData(1, "concreto_sapata")
+        graos = QGraphicsPathItem(pontos, item)
+        graos.setPen(Qt.PenStyle.NoPen)
+        graos.setBrush(QColor(COR_CONCRETO))
+        graos.setData(1, "concreto_sapata")
+        borda = QGraphicsPathItem(_aneis(f), item)
+        borda.setBrush(Qt.BrushStyle.NoBrush)
+        borda.setData(1, "borda_por_cima")
+        return saida + [concreto, graos, borda]
+
     def _desenhar_figura(self, f: pl.Figura, fonte: QFont) -> None:
         cores = self.cores
         item = _ItemFigura(f)
@@ -1423,6 +1467,8 @@ class VistaPlanta(VistaDesenho2D):
             linhas = QGraphicsPathItem(caminho, item)
             linhas.setData(1, "linhas_cubeta")
             itens.append(linhas)
+        if f.tipo == "Bloco" and f.faces and self.modo_plotagem:
+            itens += self._faces_da_sapata(f, item)
         if f.tipo == "Bloco" and f.arestas:            # Q.2b2: estacas sob o bloco (tracejadas no esquema padrão)
             caminho = QPainterPath()
             for a, b in f.arestas:
@@ -1500,7 +1546,7 @@ class VistaPlanta(VistaDesenho2D):
                              QBrush(QColor(cores["hachura_clara"]), Qt.BrushStyle.BDiagPattern))
             hachura.setData(1, "hachura_clara")
             itens.append(hachura)
-        detalhes = _detalhes(f)
+        detalhes = _detalhes(f, f.elemento_id in getattr(self, "_pilares_na_fundacao", ()))
         if not detalhes.isEmpty():
             traco = QGraphicsPathItem(detalhes, item)       # filho: acompanha o item e não tem ID (não pega clique)
             traco.setData(1, "detalhe")
@@ -1859,7 +1905,7 @@ class VistaPlanta(VistaDesenho2D):
                 f.tipo == "Laje" and f.elemento_id in getattr(self, "_arestas_laje", {}))
             item.setPen(caneta if not so_arestas or selecionado else QPen(Qt.PenStyle.NoPen))
             for filho in item.childItems():                  # hachura e traços dos cantos
-                if filho.data(1) == "hachura_clara":        # cor fixa, cinza-claro
+                if filho.data(1) in ("hachura_clara", "face_sapata", "concreto_sapata"):   # cores fixas
                     continue
                 if filho.data(1) == "linhas_laje":          # 11/11/2026 10h01: só as arestas livres da laje
                     filho.setPen(QPen(Qt.PenStyle.NoPen) if selecionado else caneta)

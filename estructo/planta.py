@@ -79,6 +79,9 @@ class Figura:
     #                                                          escada (K.9b3): degraus e seta, além do contorno
     arestas_continuas: bool = False         # P.6i3b: arestas com a caneta do contorno (o chanfro da sapata), não a das
     #                                         estacas do bloco
+    # 21/11/2026 (Eng. Rodrigo): sapata no modo de plotagem: faces com tom ("clara" ou "escura", luz de cima e da
+    # esquerda) e hachura de concreto. Chanfrada: os quatro planos inclinados e a plataforma; reta: o contorno todo
+    faces: tuple[tuple[tuple[Ponto, ...], str], ...] = ()
 
     @property
     def rotulo(self) -> str:
@@ -906,6 +909,20 @@ def _figuras_blocos(pavimento, camada: str) -> list[Figura]:
     return saida
 
 
+LUZ_SAPATA = (-1.0, 1.0)      # 21/11/2026: luz de cima e da esquerda; a face voltada para ela fica clara
+
+
+def _face_da_sapata(face) -> tuple[tuple[Ponto, ...], str]:
+    """Plano inclinado (base0, base1, topo1, topo0): "clara" se a normal para fora (da aresta da base, para longe do
+    centro) aponta para a luz, senão "escura"."""
+    (ax, ay), (bx, by) = face[0], face[1]
+    cx, cy = sum(p[0] for p in face) / 4, sum(p[1] for p in face) / 4
+    mx, my = (ax + bx) / 2, (ay + by) / 2
+    nx, ny = mx - cx, my - cy                      # do meio da face para a aresta da base: para fora
+    tom = "clara" if nx * LUZ_SAPATA[0] + ny * LUZ_SAPATA[1] > 0 else "escura"
+    return _anti_horario(tuple(face)), tom
+
+
 def _figuras_sapatas(edificio, pavimento, camada: str) -> list[Figura]:
     """P.6i2: sapata em planta como o bloco (figura "Bloco", camada Fundações): o contorno da base, título no canto
     superior esquerdo e "h=60/25" (h1/h0 em cm); a viga alavanca como o retângulo de largura b no eixo do pilar da
@@ -925,6 +942,7 @@ def _figuras_sapatas(edificio, pavimento, camada: str) -> list[Figura]:
         xs, ys = [p[0] for p in contorno], [p[1] for p in contorno]
         desnivel = float(s.desnivel_topo)
         arestas = []
+        faces: tuple = ()
         try:                                       # P.6i3a: chanfrada: a plataforma e as quinas dos planos inclinados
             plat = sp.plataforma(edificio, pavimento.id, s)
         except (TypeError, ValueError, ZeroDivisionError, IndexError):
@@ -936,11 +954,15 @@ def _figuras_sapatas(edificio, pavimento, camada: str) -> list[Figura]:
             topo = [sp.para_planta(s, q) for q in ((u0, v0), (u1, v0), (u1, v1), (u0, v1))]
             base = [sp.para_planta(s, q) for q in ((b0, c0), (b1, c0), (b1, c1), (b0, c1))]
             arestas = [(topo[k], topo[(k + 1) % 4]) for k in range(4)] + [(base[k], topo[k]) for k in range(4)]
+            faces = tuple(_face_da_sapata((base[k], base[(k + 1) % 4], topo[(k + 1) % 4], topo[k]))
+                          for k in range(4)) + ((tuple(topo), "clara"),)
+        else:
+            faces = ((contorno, "clara"),)
         saida.append(Figura(s.id, "Bloco", s.nome, (contorno,), camada=camada, eixo=(tuple(s.origem),), titulo=s.nome,
                             dimensao=f"h={_cm(s.altura)}/{_cm(s.altura_borda)}",
                             desnivel=-desnivel if abs(desnivel) > pg.TOL else None,
                             posicao_rotulo=(min(xs), max(ys)), ancora_rotulo="inicio", arestas=tuple(arestas),
-                            arestas_continuas=True))
+                            arestas_continuas=True, faces=faces))
     for va in getattr(pavimento, "vigas_alavanca", []):
         try:
             if any(p.severidade == "erro" for p in sp.validar_viga_alavanca(va, "va", edificio, pavimento)):
@@ -1758,4 +1780,18 @@ def aresta_mais_proxima(contornos: Sequence[Sequence[Ponto]], ponto: Ponto) -> t
             d = pg.distancia_ponto_segmento(ponto, a, b)
             if d < melhor:
                 melhor, saida = d, (a, b)
+    return saida
+
+
+def pilares_sobre_fundacao(figuras) -> set[str]:
+    """Pedido do Eng. Rodrigo (21/11/2026): pilares que nascem sobre uma sapata ou um bloco (figura "Bloco" da camada
+    ativa): o centro da seção dentro do contorno da fundação. No modo de plotagem eles ficam sem os traços a 45°."""
+    fundacoes = [f.contornos[0] for f in figuras if f.tipo == "Bloco" and f.camada == "ativo" and f.contornos]
+    saida = set()
+    for f in figuras:
+        if f.tipo != "Pilar" or f.camada != "ativo" or f.situacao != "nasce" or not f.contornos:
+            continue
+        c = pg.centroide(f.contornos[0])
+        if any(pg.ponto_no_poligono(c, anel) != pg.FORA for anel in fundacoes):
+            saida.add(f.elemento_id)
     return saida

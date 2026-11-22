@@ -36,7 +36,7 @@ TITULO_MM, ESCALA_MM, NOME_MM, DIM_MM = 4.0, 2.0, 3.0, 2.0
 DIMENSAO_MM = DIM_MM              # dimensão de viga e pilar, igual à da laje (2 mm; pedido de 22/11/2026)
 AFASTA_TITULO_VIGA_MM = 1.0      # do título da viga até a linha da face
 ROTULO_MM = NOME_MM                # título de vigas e pilares, igual ao da laje (3 mm; pedido de 22/11/2026)
-TITULO_ACIMA_MM = 12.0           # base do título acima do topo da planta (fora das faixas e chamadas)
+ESPACO_TITULO_MM = 6.0           # livre entre o topo do desenho e a base da escala do título (22/11/2026)
 ROTULOS = {dm.INFERIOR: "Armadura positiva", dm.SUPERIOR: "Armadura negativa"}
 TIPO = "laje"
 BITOLA_COM_ARCO = 12.5           # mm: abaixo dela os cantos das dobras ficam vivos na planta (Eng. Rodrigo, 21/11/2026)
@@ -350,10 +350,23 @@ def documento(edificio, pavimento, processadas: list, face: str, escala: int = E
     _deslocar_titulos_das_vigas(objetos, rotulos_viga, [o.ferro for o in objetos if o.ferro is not None], escala, mm)
     nome = f"{pavimento.nome} - {ROTULOS[face]}"
     if xs:
-        x0, y1 = min(xs), max(ys)
-        objetos.append(_texto(N_TITULO, nome, (x0, y1 + TITULO_ACIMA_MM * mm), TITULO_MM))
-        objetos.append(_texto(N_ESCALA, f"(ESCALA 1:{escala})", (x0, y1 + (TITULO_ACIMA_MM - 2.2 * ESCALA_MM) * mm),
-                              ESCALA_MM))
+        x0 = min(xs)
+        # o título e a escala ficam acima de tudo o que já está desenhado (forma, títulos de vigas, ferros e os textos
+        # deles), com ESPACO_TITULO_MM livres entre a escala e o desenho (pedido de 22/11/2026: mais espaço)
+        y1 = max(ys)
+        for o in objetos:
+            if o.primitiva is not None:
+                y1 = max([y1] + [p[1] + (o.primitiva.raio or 0.0) for p in o.primitiva.pontos])
+            elif o.anotacao is not None:
+                y1 = max(y1, o.anotacao.pontos[0][1] + o.anotacao.altura_texto * mm)
+            elif o.ferro is not None:
+                from estructo.desenho import ferro_desenho as fd
+                r = fd.representacao(o.ferro, escala, formato=fd.FORMATO_LAJE)
+                y1 = max([y1] + [p[1] for pr in list(r.eixo) + list(r.faixa) for p in pr.pontos]
+                         + [t.pontos[0][1] + t.altura_texto * mm for t in r.textos])
+        base_escala = y1 + ESPACO_TITULO_MM * mm
+        objetos.append(_texto(N_ESCALA, f"(ESCALA 1:{escala})", (x0, base_escala), ESCALA_MM))
+        objetos.append(_texto(N_TITULO, nome, (x0, base_escala + 2.2 * ESCALA_MM * mm), TITULO_MM))
     doc = dd.DocumentoDesenho(tipo="armadura_laje", nome=nome, escala=escala,
                               niveis=[dd.NivelDesenho(n, t) for n, t in NIVEIS], objetos=objetos)
     doc.aplicacao = {"tipo": TIPO, "formato": FORMATO_LAJE, "escala": escala, "face": face,

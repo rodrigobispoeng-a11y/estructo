@@ -48,7 +48,8 @@ def test_enter_no_comando_pilar_cria_pelos_dados_e_abre_no_painel(janela):
     janela.barra_opcoes.aceitar()
     e = janela.projeto.edificios[0]
     assert [p.nome for p in e.pilares] == ["P1"]
-    assert (e.pilares[0].lances[0].b, e.pilares[0].lances[0].h) == (0.30, 0.30)   # seção do catálogo
+    # 22/11/2026: sem pilar no edifício, a lista da barra vem vazia e vale a seção padrão do pilar (20 × 40)
+    assert (e.pilares[0].lances[0].b, e.pilares[0].lances[0].h) == (0.20, 0.40)
     assert "P1 inserido pelos dados" in janela.lista_comandos.item(janela.lista_comandos.count() - 1).text()
     pasta = janela.nos["Edifícios"].child(0).child(1)                              # Pilares
     assert pasta.text() == "Pilares" and pasta.child(0).text() == "P1"
@@ -76,18 +77,18 @@ def test_secao_da_planta_de_trabalho_com_escopo(janela, qtbot):
     _escolher(insp.campos["escopo"], "atual")
     _digitar(qtbot, insp.campos["b"], "40")                                         # 40 cm só no tipo
     insp.barra.botao_aplicar.click()
-    assert [(lc.b, lc.h) for lc in pilar.lances] == [(0.30, 0.30), (0.40, 0.30)]
+    assert [(lc.b, lc.h) for lc in pilar.lances] == [(0.20, 0.40), (0.40, 0.40)]   # padrão 20 × 40 (22/11/2026)
     assert insp.titulo.text() == "P1"                                                # seleção mantida
     _digitar(qtbot, insp.campos["h"], "50")                                          # padrão: todas iguais
     insp.barra.botao_aplicar.click()
-    assert [(lc.b, lc.h) for lc in pilar.lances] == [(0.30, 0.30), (0.40, 0.50)]
+    assert [(lc.b, lc.h) for lc in pilar.lances] == [(0.20, 0.40), (0.40, 0.50)]   # 1º lance no padrão 20 × 40 (22/11/2026)
     _escolher(insp.campos["morre_pavimento_id"], e.pavimentos[0].id)                 # morre no térreo
     insp.barra.botao_aplicar.click()
     assert [lc.pavimento_id for lc in pilar.lances] == [e.pavimentos[0].id]
     assert insp.campos["plantas"].text() == "1 planta"
     janela.pilha_desfazer.undo()                                                     # desfaz o morre
     assert pilar.morre_pavimento_id == e.pavimentos[1].id
-    assert [(lc.b, lc.h) for lc in pilar.lances] == [(0.30, 0.30), (0.40, 0.50)]    # seções de volta
+    assert [(lc.b, lc.h) for lc in pilar.lances] == [(0.20, 0.40), (0.40, 0.50)]   # 1º lance no padrão 20 × 40 (22/11/2026)    # seções de volta
 
 
 def test_viga_na_planta_de_trabalho(janela, qtbot):

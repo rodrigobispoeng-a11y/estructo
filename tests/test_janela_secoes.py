@@ -72,7 +72,7 @@ def test_janela_principal_aplica_secoes(qtbot, monkeypatch):
     projeto = Projeto(obra=Obra("X"))
     jp.definir_projeto(projeto)
     monkeypatch.setattr(JanelaSecoes, "exec", lambda self: (self.adicionar(), 1)[1])
-    jp.registro.executar("projeto.secoes")
+    jp.editar_secoes()          # 22/11/2026: sem botão na ribbon; a janela do catálogo antigo segue pela árvore
     assert [s.nome for s in projeto.secoes] == ["S1"]
     assert jp.nos["Seções"].child(0).text() == "S1"
 

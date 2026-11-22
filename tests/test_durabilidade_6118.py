@@ -36,11 +36,30 @@ def test_origem_no_perfil_padrao_cita_a_2023():
     assert (c.valor, c.origem) == (25.0, "NBR 6118:2023 tabela 7.2")
 
 
-def test_controle_rigoroso_nao_reduz_no_perfil_2023():
-    # NBR 6118:2023 7.4.7.4: Δc = 5 mm só para estruturas projetadas pela NBR 9062 (pré-moldados).
-    # CAA II, viga/pilar, concreto armado: 30 mm (tabela 7.2), sem redução.
+def test_controle_rigoroso_reduz_tambem_no_perfil_2023():
+    # Decisão do Eng. Rodrigo, 21/11/2026 (D-432, substitui a hipótese da D-02): o Δc = 5 mm do 7.4.7.4 fica liberado
+    # também no perfil 2023, a critério do projetista. CAA II, viga/pilar, concreto armado: 30 − 5 = 25 mm.
     c = cobrimento_nominal("II", "viga/pilar", "NBR 6118:2023 + Emenda 2026", controle_rigoroso=True)
-    assert c.valor == 30.0 and "NBR 9062" in c.origem
+    assert c.valor == 25.0 and "D-432" in c.origem
+
+
+def test_notas_a_e_b_da_tabela_6_1_e_face_superior_revestida():
+    """D-432 (21/11/2026). Oráculos pela tabela 6.1 (uma classe mais branda = uma classe acima) e tabela 7.2:
+    - II com nota a → I: laje 20 mm, viga/pilar 25 mm (coluna I da tabela 7.2);
+    - III com nota b → II: viga/pilar 30 mm;
+    - III com a e b → II (as notas não somam, hipótese conservadora);
+    - IV com nota b → IV (a IV não tem a nota b); IV com nota a → III; I fica I;
+    - face superior revestida (tabela 7.2 nota b, 7.4.7.5): 15 mm."""
+    from estructo.normas.durabilidade_6118 import ELEMENTO_FACE_SUPERIOR, caa_de_projeto
+    n = "NBR 6118:2023 + Emenda 2026"
+    assert caa_de_projeto("II", nota_a=True) == "I"
+    assert cobrimento_nominal(caa_de_projeto("II", nota_a=True), "laje", n).valor == 20.0
+    assert cobrimento_nominal(caa_de_projeto("II", nota_a=True), "viga/pilar", n).valor == 25.0
+    assert cobrimento_nominal(caa_de_projeto("III", nota_b=True), "viga/pilar", n).valor == 30.0
+    assert caa_de_projeto("III", True, True) == "II"
+    assert caa_de_projeto("IV", nota_b=True) == "IV" and caa_de_projeto("IV", nota_a=True) == "III"
+    assert caa_de_projeto("I", True, True) == "I"
+    assert cobrimento_nominal("IV", ELEMENTO_FACE_SUPERIOR, n).valor == 15.0
 
 
 @pytest.mark.parametrize("caa,ca,cp", [("I", 20, 25), ("II", 25, 30), ("III", 30, 35), ("IV", 40, 40)])

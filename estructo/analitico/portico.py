@@ -53,7 +53,7 @@ def _parametros(projeto, edificio) -> dict[str, ct.Parametro]:
         v = cr.valor_efetivo(chave, projeto.criterios, edificio.norma, edificio=edificio.id)
         saida[chave] = ct.Parametro(chave, float(v.valor), v.escopo)
     saida["P9_els"] = ct.Parametro("P9_els", 1.0, "padrão do perfil (rigidez integral no ELS)")
-    saida["P17_formulacao"] = ct.Parametro("P17_formulacao", "euler_bernoulli", "padrão (como o TQS)")
+    saida["P17_formulacao"] = ct.Parametro("P17_formulacao", "euler_bernoulli", "padrão")
     return saida
 
 
@@ -392,14 +392,14 @@ class _Gerador:
         # (V26, CT-D1); a base vem dos critérios do pórtico (.POR: EERRRE, UX, UY e RZ em mola, o resto preso, 0 = preso)
         if pilar.vinculo != "Conforme critérios":
             self.aviso("K2-VINCULO-GRELHA", f"{pilar.nome}: o vínculo \"{pilar.vinculo}\" vale na grelha; a base do "
-                       "pórtico segue os critérios do pórtico, como no TQS (D-185)", pilar.id)
+                       "pórtico segue os critérios do pórtico (D-185)", pilar.id)
         # D-185: por pilar (aba Pórtico do TQS: "Articular o pilar: Base", "Coeficientes de mola"); vazio = P18
         mh = pilar.mola_base_horizontal if pilar.mola_base_horizontal is not None else self.p("portico_mola_base_horizontal")
         mz = pilar.mola_base_torcao if pilar.mola_base_torcao is not None else self.p("portico_mola_base_torcao")
         giro = not pilar.base_articulada_portico
         restricoes = (mh == 0.0, mh == 0.0, True, giro, giro, mz == 0.0)   # TQS: mola 0 = restrito
         molas = tuple((g, k) for g, k in (("RZ", mz), ("UX", mh), ("UY", mh)) if k != 0.0)
-        unidade, conferir = "kN/m e kN·m/rad (TQS: 50 000 tf/m × 10, D-18)", False
+        unidade, conferir = "kN/m e kN·m/rad (50 000 tf/m × 10, D-18)", False
         ident = ct.id_curto("V", no)
         self.vinculos.append(ct.Vinculo(ident, no, restricoes, tuple(sorted(molas)), unidade, conferir, origem))
 

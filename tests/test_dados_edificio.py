@@ -262,7 +262,7 @@ def test_corte_esquematico_segue_o_modelo_dxf():
     g = geometria(e, 520, 900, None)
     formas = [a.forma for a in g.andares]
     # 09/11/2026: o térreo é mais largo que o tipo; o ático fica reduzido
-    assert formas == ["fundacao", "largo", "normal"] + ["normal"] * 16 + ["reduzido", "reduzido", "cobertura"]
+    assert formas == ["fundacao", "largo", "normal"] + ["normal"] * 16 + ["reduzido", "reduzido", "normal"]
     assert [a.numero for a in g.andares] == list(range(22))
     base, terreo = g.andares[0].retangulo, g.andares[1].retangulo
     tipo, atico, cobertura = g.andares[5].retangulo, g.andares[19].retangulo, g.andares[21].retangulo
@@ -270,9 +270,9 @@ def test_corte_esquematico_segue_o_modelo_dxf():
     assert terreo.width() > tipo.width() and terreo.center().x() == pytest.approx(tipo.center().x())
     # topo reduzido ao vão central: metade da largura do edifício (900 a 1800 de 450 a 2250 no DXF)
     assert atico.width() == pytest.approx(tipo.width() / 2) and atico.center().x() == pytest.approx(tipo.center().x())
-    assert cobertura.width() == pytest.approx(atico.width())
+    assert cobertura.width() == pytest.approx(tipo.width())        # 21/11/2026: andar normal, não só a laje
     assert g.y_terreno == pytest.approx(terreo.bottom()) and g.terreno.right() <= base.left() + 1e-6
-    assert len(g.niveis) == 22 and g.niveis[-1].cota == pytest.approx(61.85)       # a cobertura fecha no seu nível
+    assert len(g.niveis) == 23 and g.niveis[-1].cota == pytest.approx(64.85)       # o topo da cobertura (+3,00)
     assert len(g.andares[5].pilares) == 4 and len(g.andares[19].pilares) == 2 and len(g.andares[0].pilares) == 6
     assert len(g.andares[1].pilares) == 6                                          # térreo largo: um pilar a mais de cada lado
     # nome da planta só na primeira ocorrência
@@ -280,8 +280,8 @@ def test_corte_esquematico_segue_o_modelo_dxf():
     # sem pavimento Fundação: a base continua desenhada, mais larga, sob o piso mais baixo
     g2 = geometria(_torre(), 320, 600, None)
     assert g2.base is not None and g2.base.width() > g2.andares[0].retangulo.width()
-    # 09/11/2026: a cobertura não reduz; a laje final tem a largura do andar de baixo
-    assert g2.andares[-1].forma == "cobertura"
+    # 21/11/2026: a cobertura é um andar normal, com a largura do andar de baixo
+    assert g2.andares[-1].forma == "normal"
     assert g2.andares[-1].retangulo.width() == pytest.approx(g2.andares[-2].retangulo.width())
 
 
@@ -345,7 +345,8 @@ def test_corte_esquematico_tipos_novos_no_topo_ficam_reduzidos():
     formas = [a.forma for a in geometria(e, 330, 700, None).andares]
     # 09/11/2026: só ático, barrilete e reservatório reduzem; térreo, garagem e subsolo alargam
     assert formas == (["fundacao", "largo", "normal"] + ["normal"] * 3
-                      + ["normal", "reduzido", "normal", "reduzido", "cobertura"])
+                      + ["normal", "reduzido", "normal", "reduzido", "normal"])
+    # 21/11/2026: a cobertura do topo é um andar como os outros (a regra da «só laje final» foi eliminada)
 
 
 def test_janela_cria_fundacao_e_nao_deixa_remover(qtbot):
@@ -385,7 +386,7 @@ def test_janela_monta_o_edificio_com_todos_os_parametros(qtbot):
     novo = j.edificio()
     assert (novo.uso, novo.norma, novo.fundacao, novo.modelo_estrutural, novo.fck_pilares, novo.caa) == \
         ("Escritórios", "NBR 6118:2014 (só validação)", "Sapatas", "VI", 40.0, "III")
-    assert j.rotulos_norma["laje"].text() == "35 mm"            # tabela 7.2, laje, CAA III
+    assert j.rotulos_norma["laje"].text() == "35"            # tabela 7.2, laje, CAA III
     assert j.barra.botao_aplicar.isEnabled()
     # cobrimento do usuário sem justificativa segura o OK
     j.campos_cobrimento["laje"].editor.setText("40")
@@ -481,16 +482,22 @@ def test_corte_esquematico_estrutura_em_cinza_sem_linhas_de_encontro(qtbot):
     assert imagem.pixelColor(vao, int(andar.retangulo.center().y())).name() == QColor(CORES.fundo_vista).name()
 
 
-def test_controle_rigoroso_desabilitado_no_perfil_2023(qtbot):
-    # NBR 6118:2023 7.4.7.4: Δc = 5 mm só para estruturas da NBR 9062 (DUVIDAS D-02)
+def test_controle_rigoroso_liberado_e_notas_da_tabela_6_1_na_janela(qtbot):
+    """D-432 (21/11/2026): a caixa do Δc fica liberada no perfil 2023; notas a e b da tabela 6.1 mudam a CAA de
+    projeto (II com nota a → I: viga/pilar 25 mm, C20 mínimo) e a nota b só vale para II e III."""
     from estructo_ui.janelas.edificio import JanelaEdificio
     projeto = Projeto(obra=Obra("X"))
     adicionar_edificio(projeto, Edificio("Torre"))
     j = JanelaEdificio(projeto.edificios[0], projeto=projeto)
     qtbot.addWidget(j)
-    assert not j.controle.isEnabled() and "NBR 9062" in j.controle.toolTip()
-    j.norma.setCurrentText("NBR 6118:2014 (só validação)")
-    assert j.controle.isEnabled() and j.controle.toolTip() == ""
+    assert j.controle.isEnabled() and j.motivo_controle.isHidden()
+    j.caa.setCurrentIndex(j.caa.findData("II"))
+    j.nota_a.setChecked(True)
+    assert j.caa_projeto.text().startswith("I ") and j.rotulos_norma["viga/pilar"].text() == "25"
+    e = j.edificio()
+    assert (e.caa, e.caa_nota_a, e.caa_projeto) == ("II", True, "I")
+    j.caa.setCurrentIndex(j.caa.findData("IV"))
+    assert not j.nota_b.isEnabled()
 
 
 def test_usos_especiais_tip01():
@@ -500,3 +507,37 @@ def test_usos_especiais_tip01():
     assert set(USOS_ESPECIAIS) <= set(USOS_EDIFICIO)
     assert uso_da_lista("muro de arrimo") == "Muro de arrimo / contenções"
     assert uso_da_lista("somente protensão") == "Somente protensão de vigas isoladas"
+
+
+def test_subsolo_abaixo_do_terreno_e_sobressolo():
+    """Pedidos de 21/11/2026: o subsolo fica abaixo da linha do terreno (a hachura de solo desce ao lado dele até a base,
+    encostada na face do subsolo); nenhum pavimento acima do terreno fica abaixo do subsolo; tipo novo Sobressolo,
+    acima do térreo, largo como ele, siglas 1SB, 2SB de baixo para cima (hipótese D-431)."""
+    from estructo.modelo import problemas_ordem_pavimentos, siglas_das_ocorrencias
+    e = Edificio("Torre", "Residencial", pavimentos=[
+        Pavimento("Fundação", -7.0, 1.0, "Fundação"), Pavimento("Subsolo 2", -6.0, 3.0, "Subsolo"),
+        Pavimento("Subsolo 1", -3.0, 3.0, "Subsolo"), Pavimento("Térreo", 0.0, 3.0, "Térreo"),
+        Pavimento("Sobressolo 1", 3.0, 3.0, "Sobressolo"), Pavimento("Sobressolo 2", 6.0, 3.0, "Sobressolo"),
+        Pavimento("Tipo", 9.0, 2.88, "Tipo", repeticoes=2), Pavimento("Cobertura", 14.76, 3.0, "Cobertura")])
+    assert problemas_ordem_pavimentos(e) == []
+    assert siglas_das_ocorrencias([p.tipo for p in e.pavimentos for _ in range(p.repeticoes)]) == [
+        "FUN", "2SS", "1SS", "TER", "1SB", "2SB", "01P", "02P", "COB"]
+    g = geometria(e, 520, 900, None)
+    assert [a.forma for a in g.andares][1:6] == ["largo"] * 5
+    sub2, terreo = g.andares[1].retangulo, g.andares[3].retangulo
+    assert g.y_terreno == pytest.approx(terreo.bottom())
+    assert g.terreno.bottom() == pytest.approx(sub2.bottom()) and g.terreno.right() == pytest.approx(sub2.left())
+    # sem térreo, o terreno fica no topo do subsolo mais alto
+    sem_terreo = Edificio("T", "Residencial", pavimentos=[
+        Pavimento("Subsolo", -3.0, 3.0, "Subsolo"), Pavimento("Tipo", 0.0, 3.0, "Tipo")])
+    g2 = geometria(sem_terreo, 520, 900, None)
+    assert g2.y_terreno == pytest.approx(g2.andares[1].retangulo.bottom())
+    # térreo (ou qualquer pavimento acima do terreno) abaixo do subsolo e sobressolo abaixo do térreo: erro
+    invertido = Edificio("T", "Residencial", pavimentos=[
+        Pavimento("Térreo", -3.0, 3.0, "Térreo"), Pavimento("Subsolo", 0.0, 3.0, "Subsolo"),
+        Pavimento("Sobressolo", -6.0, 3.0, "Sobressolo")])
+    mensagens = " ".join(m for _k, m in problemas_ordem_pavimentos(invertido))
+    assert "abaixo do térreo" in mensagens and "sobressolo fica sempre acima do térreo" in mensagens
+    so_tipo = Edificio("T", "Residencial", pavimentos=[
+        Pavimento("Tipo", -3.0, 3.0, "Tipo"), Pavimento("Subsolo", 0.0, 3.0, "Subsolo")])
+    assert "abaixo do terreno" in problemas_ordem_pavimentos(so_tipo)[0][1]

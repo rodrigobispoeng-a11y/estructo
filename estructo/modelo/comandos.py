@@ -26,6 +26,8 @@ from estructo.modelo import elementos as el
 from estructo.geometria import poligonos as pg
 from estructo.modelo.volumetria import ObjetoVolumetria
 from estructo.modelo.muros import Muro
+from estructo.modelo.cortinas import CortinaEstacas
+from estructo.modelo.sondagens import Sondagem
 
 # local de um elemento: (lista, pavimento_id); pilares ficam no edifício (pavimento_id = "")
 # Tipo nos comandos = nome da classe ("FechamentoBordo"); no arquivo e na Figura da planta o bordo é "Bordo".
@@ -39,6 +41,8 @@ LISTAS = {"Pilar": "pilares", "Viga": "vigas", "Laje": "lajes", "Abertura": "abe
           "Sapata": "sapatas",           # P.6i1: sapatas
           "VigaAlavanca": "vigas_alavanca",   # P.6i1: vigas alavanca das sapatas de divisa
           "Muro": "muros",               # P.6c1: muros de arrimo em L
+          "CortinaEstacas": "cortinas",  # P.6h1: cortinas de estacas
+          "Sondagem": "sondagens",       # P.17f: sondagens SPT
           "CargaPontual": "cargas_pontuais",   # D-461: cargas concentradas da planta
           "CargaCobertura": "cargas_cobertura",   # D-464: retângulos de carga de cobertura
           "ImpactoPilar": "impactos_pilar",       # D-465: impacto de veículo no pilar
@@ -162,7 +166,7 @@ def criar(edificio, objeto: Any, pavimento_id: str = "") -> Diferenca:
         pavimento_id = ""
     if tipo == "Pilar":
         el.sincronizar_lances(edificio, objeto)
-    if tipo in ("Muro", "Escada"):                      # P.6c7d e K.10: níveis vinculados e apoios
+    if tipo in ("Muro", "Escada", "CortinaEstacas"):    # P.6c7d e K.10: níveis vinculados e apoios (P.6h1)
         _preparar_niveis_e_apoios(edificio, objeto, pavimento_id, [])
     lista = _lista(edificio, tipo, pavimento_id)
     if tipo in ("CargaPontual", "CargaReservatorio"):   # D-466: só na projeção de pilar, viga ou laje (D-470)
@@ -186,7 +190,7 @@ def alterar(edificio, ident: str, **campos: Any) -> Diferenca:
         el.sincronizar_lances(edificio, depois)
     if tipo in ("CargaPontual", "CargaReservatorio") and "pontos" in campos:   # D-466, D-470
         _conferir_posicao_da_carga(edificio, pav_id, depois)
-    if tipo in ("Muro", "Escada"):                      # P.6c7d e K.10: níveis vinculados e apoios
+    if tipo in ("Muro", "Escada", "CortinaEstacas"):    # P.6c7d e K.10: níveis vinculados e apoios (P.6h1)
         _preparar_niveis_e_apoios(edificio, depois, pav_id, getattr(obj, "apoios", []))
     if tipo == "Laje" and campos.get("tipo") == "Maciça" and "nervura" not in campos and depois.nervura is not None:
         depois.nervura = None                           # pedido de 13/11/2026 14h45: maciça perde fôrma e blocos
@@ -231,7 +235,8 @@ def _preparar_niveis_e_apoios(edificio, obj: Any, pavimento_id: str, apoios_ante
 # J.1k (PLA-38): copiar e aplicar propriedades entre elementos do mesmo tipo. Ficam de fora a identidade, a posição
 # e a geometria em planta, as ligações e o desenho; do pilar vai a seção (b × h) das plantas em comum.
 FORA_DA_COPIA = {
-    "*": {"id", "nome", "revisao", "excecoes", "igualado", "deslocamento_titulo", "deslocamento_dimensao", "deslocamento_texto",
+    "*": {"id", "nome", "revisao", "excecoes", "igualado", "deslocamento_titulo", "deslocamento_dimensao",
+          "deslocamento_texto", "deslocamento_titulo_nascimento",
           "angulo_texto"},
     # ângulo e inserção (ponto fixo) também são posição em planta: copiá-los moveria ou giraria o destino (revisão M1)
     "Pilar": {"x", "y", "angulo", "insercao", "nasce_pavimento_id", "morre_pavimento_id", "lances"},
@@ -243,6 +248,8 @@ FORA_DA_COPIA = {
     "Sapata": {"origem", "angulo", "pilares"},         # P.6i1: como o bloco
     "VigaAlavanca": {"sapata_divisa", "equilibrio"},
     "Muro": {"pontos", "lado_aterro"},                  # P.6c1: o lugar e o lado do aterro são da planta
+    "CortinaEstacas": {"pontos", "lado_contido"},       # P.6h1: como o muro
+    "Sondagem": {"x", "y", "nspt", "camadas", "nivel_agua", "seco", "fonte", "cota_boca"},   # P.17f: o furo é do lugar
 }
 
 
@@ -442,11 +449,93 @@ def mover_vertice(edificio, ident: str, indice: int, ponto, pavimento_id: str = 
         depois.pontos[indice] = (px, py)
         if math.dist(depois.pontos[0], depois.pontos[-1]) <= pg.TOL:
             raise ComandoRecusado("o desenho ou o eixo ficaria sem comprimento")
+        if tipo == "Eixo" and obj.grupo:
+            extras = _pontas_do_grupo_de_eixos(edificio, obj, indice, (px, py))
+            if extras:
+                return Diferenca(f"Mover a ponta dos eixos de {obj.nome}", edificio.id,
+                                 alterados=(Entrada(ident, tipo, pav_id, antes=copy.deepcopy(obj), depois=depois),
+                                            *extras))
     else:
         raise ComandoRecusado("só pilar, viga, eixo, cota, texto, texto do furo, nível, seta, nuvem, chamada e tag têm "
                               "vértices para arrastar")
     return Diferenca(f"Mover vértice de {obj.nome or obj.tipo}", edificio.id,
                      alterados=(Entrada(ident, tipo, pav_id, antes=copy.deepcopy(obj), depois=depois),))
+
+
+def _pontas_do_grupo_de_eixos(edificio, eixo, indice: int, novo) -> list:
+    """Pedido do Eng. Rodrigo (21/11/2026): os eixos da mesma malha (mesmo grupo) estão vinculados; arrastar a ponta
+    de um desloca a ponta do mesmo lado dos demais pelo mesmo vetor. Eixo inserido sozinho (sem grupo) anda sozinho.
+    "Mesmo lado" = a ponta cuja projeção na direção do eixo arrastado tem o mesmo sinal, a partir do meio do eixo."""
+    (ax, ay), (bx, by) = eixo.pontos
+    ux, uy = bx - ax, by - ay
+    mx, my = (ax + bx) / 2, (ay + by) / 2
+    ox, oy = eixo.pontos[indice]
+    dx, dy = novo[0] - ox, novo[1] - oy
+    lado = (ox - mx) * ux + (oy - my) * uy
+    extras = []
+    for outro in edificio.eixos:
+        if outro.id == eixo.id or outro.grupo != eixo.grupo or len(outro.pontos) != 2:
+            continue
+        (cx, cy), (ex, ey) = outro.pontos
+        meio = ((cx + ex) / 2, (cy + ey) / 2)
+        k = max((0, 1), key=lambda i: ((outro.pontos[i][0] - meio[0]) * ux + (outro.pontos[i][1] - meio[1]) * uy)
+                * (1 if lado >= 0 else -1))
+        qx, qy = outro.pontos[k]
+        alvo = ponto_do_grip_do_eixo(outro, k, (qx + dx, qy + dy))
+        if math.dist(alvo, (qx, qy)) <= pg.TOL:
+            continue
+        depois = copy.deepcopy(outro)
+        depois.pontos[k] = alvo
+        if math.dist(depois.pontos[0], depois.pontos[1]) <= pg.TOL:
+            raise ComandoRecusado(f"o eixo {outro.nome} ficaria sem comprimento")
+        extras.append(Entrada(outro.id, "Eixo", "", antes=copy.deepcopy(outro), depois=depois))
+    return extras
+
+
+def ocultar_eixos(edificio, pavimento_id: str, ids: Iterable[str]) -> Diferenca:
+    """Pedido do Eng. Rodrigo (21/11/2026): o eixo vale em todas as plantas; apagado numa planta, some só dela (o
+    pavimento entra em `ocultos`); some de todas: sai do edifício. As cotas dos eixos dessa planta são refeitas com
+    os eixos que ficam (mesmas espécies e mesmas linhas), para a cadeia e a acumulada se ajustarem."""
+    from estructo.desenho import cotas_eixos as ce
+    from estructo.desenho.cotas import PREFIXO_COTA
+    ids = set(ids)
+    pav = next((p for p in edificio.pavimentos if p.id == pavimento_id), None)
+    if pav is None:
+        raise ComandoRecusado("planta inexistente")
+    todos = {p.id for p in edificio.pavimentos}
+    alterados, apagados, criados = [], [], []
+    ficam = []
+    for k, x in enumerate(edificio.eixos):
+        if x.id not in ids:
+            if el.eixo_visivel(x, pavimento_id):
+                ficam.append(x)
+            continue
+        depois = copy.deepcopy(x)
+        depois.ocultos = sorted(set(depois.ocultos) | {pavimento_id})
+        if set(depois.ocultos) >= todos:
+            apagados.append(Entrada(x.id, "Eixo", "", k, x))
+        else:
+            alterados.append(Entrada(x.id, "Eixo", "", antes=copy.deepcopy(x), depois=depois))
+    if not alterados and not apagados:
+        raise ComandoRecusado("nenhum eixo nesta planta")
+    antigas = [d for d in pav.desenhos if ce.e_cota_de_eixo(d)]
+    if antigas:
+        cadeia, acumulada, niveis = ce.configuracao_das_cotas(antigas)
+        apagados += [Entrada(d.id, "DesenhoPlanta", pav.id, pav.desenhos.index(d), d) for d in antigas]
+        usados = {d.nome for d in pav.desenhos if d not in antigas}
+        n, base, cadeias = 1, len(pav.desenhos) - len(antigas), {}
+        for c in ce.cotas_dos_eixos(ficam, cadeia=cadeia, acumulada=acumulada, niveis=niveis):
+            while f"{PREFIXO_COTA}{n}" in usados:
+                n += 1
+            usados.add(f"{PREFIXO_COTA}{n}")
+            extra = {"modo_cota": "acumulada"} if c.acumulada else {"cadeia": cadeias.setdefault(c.orientacao,
+                                                                                                 el._novo_id())}
+            d = el.DesenhoPlanta("Cota linear", f"{PREFIXO_COTA}{n}", pontos=list(c.pontos), estilo="planta",
+                                 orientacao=c.orientacao, ancoras=list(c.ancoras), **extra)
+            criados.append(Entrada(d.id, "DesenhoPlanta", pav.id, base, d))
+            base += 1
+    return Diferenca(f"Apagar {len(ids)} eixo(s) da planta {pav.nome}", edificio.id, criados=tuple(criados),
+                     alterados=tuple(alterados), apagados=tuple(apagados))
 
 
 def ponto_do_grip_do_eixo(eixo, indice: int, ponto) -> tuple[float, float]:
@@ -461,7 +550,7 @@ def ponto_do_grip_do_eixo(eixo, indice: int, ponto) -> tuple[float, float]:
 
 
 def _transladar(obj: Any, dx: float, dy: float) -> None:
-    if isinstance(obj, el.Pilar):
+    if isinstance(obj, (el.Pilar, Sondagem)):
         obj.x, obj.y = obj.x + dx, obj.y + dy
     elif isinstance(obj, el.Viga):
         obj.pontos = [(x + dx, y + dy) for x, y in obj.pontos]
@@ -484,7 +573,7 @@ def _transladar(obj: Any, dx: float, dy: float) -> None:
                                        for j in obj.nervura.justapostas]
     elif isinstance(obj, el.Abertura):
         obj.contorno = [(x + dx, y + dy) for x, y in obj.contorno]
-    elif isinstance(obj, (el.FechamentoBordo, el.DesenhoPlanta, el.Eixo, el.Escada, Muro, el.CargaPontual,
+    elif isinstance(obj, (el.FechamentoBordo, el.DesenhoPlanta, el.Eixo, el.Escada, Muro, CortinaEstacas, el.CargaPontual,
                           el.CargaCobertura, el.CargaReservatorio)):
         obj.pontos = [(x + dx, y + dy) for x, y in obj.pontos]
     elif isinstance(obj, (ObjetoVolumetria, el.BlocoEstacas, el.Sapata)):   # N.3, Q.2b, P.6i1: só a origem anda
@@ -532,6 +621,7 @@ def elos_da_cadeia_travada(edificio, pav_id: str, cota) -> list:
 TIPOS_ANOTACAO = frozenset({"DesenhoPlanta", "Eixo",          # textos, cotas, linhas, símbolos, legendas; eixos de locação
                             "DocumentoDesenho", "VistaFolha"})  # P.7c: documentos e folhas são documentação
 CAMPOS_ANOTACAO = frozenset({"deslocamento_titulo", "deslocamento_dimensao", "titulo_invertido", "ponto_titulo",
+                             "deslocamento_titulo_nascimento",        # 21/11/2026 23h37
                              "deslocamento_texto", "angulo_texto",    # títulos dos elementos e texto do furo
                              "marcas_nivel"})                         # marcas de nível da laje
 
@@ -669,10 +759,10 @@ def estender(edificio, ids: Iterable[str], caixa, dx: float, dy: float, paviment
             secao = list(contorno_do_pilar(obj, lance)) if lance is not None else [(obj.x, obj.y)]
             if secao in secoes:
                 _transladar(depois, dx, dy)
-        elif isinstance(obj, (el.Viga, el.FechamentoBordo, el.Eixo, el.DesenhoPlanta, el.Escada, Muro,
+        elif isinstance(obj, (el.Viga, el.FechamentoBordo, el.Eixo, el.DesenhoPlanta, el.Escada, Muro, CortinaEstacas,
                               el.CargaPontual)):
-            depois.pontos = esticar(obj.pontos, isinstance(obj, (el.Viga, el.FechamentoBordo, Muro)))
-            if isinstance(obj, (el.Viga, el.FechamentoBordo, Muro)) and any(
+            depois.pontos = esticar(obj.pontos, isinstance(obj, (el.Viga, el.FechamentoBordo, Muro, CortinaEstacas)))
+            if isinstance(obj, (el.Viga, el.FechamentoBordo, Muro, CortinaEstacas)) and any(
                     math.dist(a, b) <= pg.TOL for a, b in zip(depois.pontos, depois.pontos[1:])):
                 raise ComandoRecusado(f"{obj.nome}: um trecho ficaria sem comprimento")
         elif isinstance(obj, (el.Laje, el.Abertura)):
@@ -1265,7 +1355,9 @@ def _espelhar_objeto(obj: Any, a, b) -> None:
     Viga: os pontos refletidos em ordem inversa, para o lado esquerdo (alinhamento pela face, excentricidade) seguir
     o espelho. Laje, abertura e bordo: os pontos refletidos. Deslocamento do título: vetor refletido."""
     ponto, vetor, th = _refletor(a, b)
-    if isinstance(obj, el.Pilar):
+    if isinstance(obj, Sondagem):                       # P.17f: só o ponto
+        obj.x, obj.y = ponto((obj.x, obj.y))
+    elif isinstance(obj, el.Pilar):
         obj.x, obj.y = ponto((obj.x, obj.y))
         obj.angulo = (2 * th - obj.angulo) % (2 * math.pi)
         obj.insercao = _CANTO_ESPELHADO.get(obj.insercao, obj.insercao)
@@ -1320,6 +1412,9 @@ def _espelhar_objeto(obj: Any, a, b) -> None:
     elif isinstance(obj, Muro):        # P.6c1: o espelho troca esquerda e direita; o aterro vai junto com a linha
         obj.pontos = [ponto(p) for p in obj.pontos]
         obj.lado_aterro = "Direito" if obj.lado_aterro == "Esquerdo" else "Esquerdo"
+    elif isinstance(obj, CortinaEstacas):   # P.6h1: como o muro
+        obj.pontos = [ponto(p) for p in obj.pontos]
+        obj.lado_contido = "Direito" if obj.lado_contido == "Esquerdo" else "Esquerdo"
     elif isinstance(obj, el.Sapata):
         # P.6i1: como o bloco, Ref·R(α) = R(2θ − α)·diag(1, −1): contorno local v → −v, em ordem inversa
         obj.origem = ponto(obj.origem)
@@ -1356,7 +1451,7 @@ def _espelhar_objeto(obj: Any, a, b) -> None:
             if math.pi / 2 + 1e-9 < a_ < 3 * math.pi / 2 - 1e-9:
                 a_ = (a_ - math.pi) % (2 * math.pi)
             obj.angulo = 0.0 if min(a_, 2 * math.pi - a_) < 1e-12 else a_
-    for campo in ("deslocamento_titulo", "deslocamento_dimensao"):    # deslocamentos: vetores, refletem sem a âncora
+    for campo in ("deslocamento_titulo", "deslocamento_dimensao", "deslocamento_titulo_nascimento"):    # vetores
         d = getattr(obj, campo, None)
         if d is not None:
             setattr(obj, campo, vetor(d))
@@ -1413,7 +1508,9 @@ def _girar_objeto(obj: Any, centro, angulo: float, girar_secao: bool = True) -> 
     def ponto(p):
         u = vetor((p[0] - cx, p[1] - cy))
         return (cx + u[0], cy + u[1])
-    if isinstance(obj, el.Pilar):
+    if isinstance(obj, Sondagem):                       # P.17f: só o ponto
+        obj.x, obj.y = ponto((obj.x, obj.y))
+    elif isinstance(obj, el.Pilar):
         obj.x, obj.y = ponto((obj.x, obj.y))
         if girar_secao:
             obj.angulo = (obj.angulo + angulo) % (2 * math.pi)
@@ -1434,8 +1531,8 @@ def _girar_objeto(obj: Any, centro, angulo: float, girar_secao: bool = True) -> 
             obj.ponto_titulo = ponto(obj.ponto_titulo)
     elif isinstance(obj, el.Abertura):
         obj.contorno = [ponto(p) for p in obj.contorno]
-    elif isinstance(obj, (el.FechamentoBordo, el.Eixo, el.Escada, Muro, el.CargaPontual,
-                          el.CargaCobertura, el.CargaReservatorio)):     # K.9b1, P.6c1, D-461, D-464, D-470
+    elif isinstance(obj, (el.FechamentoBordo, el.Eixo, el.Escada, Muro, CortinaEstacas, el.CargaPontual,
+                          el.CargaCobertura, el.CargaReservatorio)):     # K.9b1, P.6c1, P.6h1, D-461, D-464, D-470
         obj.pontos = [ponto(p) for p in obj.pontos]
     elif isinstance(obj, (ObjetoVolumetria, el.BlocoEstacas, el.Sapata)):   # N.3, Q.2b, P.6i1: a origem gira
         obj.origem = ponto(obj.origem)
@@ -1447,7 +1544,7 @@ def _girar_objeto(obj: Any, centro, angulo: float, girar_secao: bool = True) -> 
             obj.orientacao = _orientacao_girada(obj.orientacao, math.degrees(angulo))
         if girar_secao and obj.tipo in ("Texto", "Nota", "Detalhe"):     # J.20: o detalhe gira inteiro
             obj.angulo = (obj.angulo + angulo) % (2 * math.pi)
-    for campo in ("deslocamento_titulo", "deslocamento_dimensao"):
+    for campo in ("deslocamento_titulo", "deslocamento_dimensao", "deslocamento_titulo_nascimento"):
         d = getattr(obj, campo, None)
         if d is not None and girar_secao:
             setattr(obj, campo, vetor(d))
@@ -2036,7 +2133,8 @@ def _containers(edificio) -> list[list]:
     listas = [getattr(edificio, LISTAS[t]) for t in DO_EDIFICIO]      # pilares, eixos, documentos e vistas (P.7a)
     for pav in edificio.pavimentos:
         listas += [pav.vigas, pav.lajes, pav.aberturas, pav.bordos, pav.desenhos, pav.furos_viga, pav.volumetria,
-                   pav.escadas, pav.blocos, pav.muros, pav.sapatas, pav.vigas_alavanca, pav.cargas_pontuais,
+                   pav.escadas, pav.blocos, pav.muros, pav.sapatas, pav.vigas_alavanca, pav.cortinas, pav.sondagens,
+                   pav.cargas_pontuais,
                    pav.cargas_cobertura, pav.impactos_pilar, pav.cargas_reservatorio]
     return listas
 

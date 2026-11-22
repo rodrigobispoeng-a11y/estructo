@@ -139,6 +139,9 @@ ABA_VER = AbaRibbon("Ver", (   # D.2M: no estilo da aba Vista do Revit (VIS-01 a
                           # pedido de 11/11/2026: Ctrl+P mostra a planta como sai impressa (penas por elemento)
                           _p("ver.plotagem", "Visualizar plotagem", "pranchas",
                              palavras=("impressão", "imprimir", "penas", "papel", "ctrl+p", "fôrmas")),
+                          # 21/11/2026 23h40: estilos de plotagem (fôrmas, locação de pilares e de estacas, corte)
+                          _p("ver.estilos_plotagem", "Estilos de plotagem", "pranchas",
+                             palavras=("locação de estacas", "locação de pilares", "estilo de corte", "estilo")),
                           _p("ver.verificacao", "Visualizar verificação", "verificar",
                              palavras=("nós", "eixos", "apoios", "conferir", "ctrl+shift+v")))),
     GrupoRibbon("Consultar", (_p("ver.distancia", "Distância", "distancia"), _p("ver.area", "Área e CG", "area_cg"),
@@ -154,9 +157,9 @@ ETAPAS: tuple[Etapa, ...] = (
                                   _p("projeto.unidades", "Unidades", "unidades",
                                      palavras=("unidades", "tf", "kN", "SI", "casas decimais")),
                                   _p("projeto.pavimentos", "Pavimentos", "pavimentos", palavras=("níveis", "pé-direito")))),
-            GrupoRibbon("Materiais e seções", (_g("projeto.materiais", "Materiais", "materiais",
-                                                  palavras=("concreto", "aço", "fck")),
-                                               _p("projeto.secoes", "Seções", "secoes"))),
+            # 22/11/2026 (Eng. Rodrigo): sem o botão Seções; a seção é do elemento, a lista da barra vem do modelo
+            GrupoRibbon("Materiais", (_g("projeto.materiais", "Materiais", "materiais",
+                                         palavras=("concreto", "aço", "fck")),)),
             GrupoRibbon("Durabilidade e incêndio", (_p("projeto.durabilidade", "Durabilidade", "durabilidade",
                                                        palavras=("cobrimento", "agressividade")),
                                                     _p("projeto.incendio", "Incêndio", "incendio",
@@ -394,6 +397,9 @@ ETAPAS: tuple[Etapa, ...] = (
             # J.3i (pedido de 22h42): eixos de locação do edifício
             GrupoRibbon("Eixos", (_p("desenho.malha_eixos", "Malha de eixos", "eixos",
                                      palavras=("ME", "grade", "grid", "locação", "espaçamentos")),
+                                  # pedido de 21/11/2026: malha sobre os pilares existentes, com cotagem
+                                  _p("desenho.eixos_pilares", "Eixos pelos pilares", "pilares_em_eixos",
+                                     palavras=("EP", "eixos automáticos", "locação", "pilares", "cotagem acumulada")),
                                   # pedido de 11/11/2026 09h04: três tipos de eixo
                                   _p("desenho.eixo_horizontal", "Eixo horizontal", "inserir_eixo",
                                      palavras=("EH", "eixo de locação", "horizontal")),

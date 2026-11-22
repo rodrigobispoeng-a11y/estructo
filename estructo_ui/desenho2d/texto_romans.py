@@ -12,6 +12,9 @@ from estructo.desenho.fonte_romans import NOME_NA_TELA, largura_do_texto, tracos
 
 
 class TextoCad(QGraphicsSimpleTextItem):
+    # traço impresso (pedido de 21/11/2026 23h, plotagem): (espessura, altura das letras) em mm de papel; None = 1 px
+    espessura_papel: tuple[float, float] | None = None
+
     def _romans(self) -> bool:
         return self.font().family() == NOME_NA_TELA
 
@@ -40,8 +43,12 @@ class TextoCad(QGraphicsSimpleTextItem):
             super().paint(painter, option, widget)
             return
         cap, base, alt = self._medidas()
-        caneta = QPen(self.brush().color(), 0)
-        caneta.setCosmetic(True)
+        if self.espessura_papel is not None:          # a espessura segue a altura das letras, como no papel
+            esp, alt_mm = self.espessura_papel
+            caneta = QPen(self.brush().color(), cap * esp / alt_mm)
+        else:
+            caneta = QPen(self.brush().color(), 0)
+            caneta.setCosmetic(True)
         caneta.setCapStyle(Qt.PenCapStyle.RoundCap)
         caneta.setJoinStyle(Qt.PenJoinStyle.RoundJoin)
         painter.setPen(caneta)

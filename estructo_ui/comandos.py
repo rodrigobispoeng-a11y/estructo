@@ -62,7 +62,7 @@ ATALHOS_PADRAO = {
 # J.2d: atalhos que só valem nas vistas centrais (não roubam a tecla de campos e tabelas)
 ATALHOS_DAS_VISTAS = ("editar.mover", "editar.copiar", "editar.colar", "editar.estender")
 # Linha de comando (J.2d, PLA-16): abreviaturas digitadas + Enter
-ABREVIATURAS = {"D": "ferramentas.medir", "M": "editar.mover", "MV": "editar.mover", "CO": "editar.copiar",
+ABREVIATURAS = {"D": "ferramentas.medir", "DIST": "ferramentas.medir", "M": "editar.mover", "MV": "editar.mover", "CO": "editar.copiar",
                 "CP": "editar.copiar",
                 "COL": "editar.colar", "P": "modelagem.pilar", "V": "modelagem.viga", "LA": "modelagem.laje",
                 "L": "desenho.linha", "ES": "editar.espelhar", "ESP": "editar.espelhar",

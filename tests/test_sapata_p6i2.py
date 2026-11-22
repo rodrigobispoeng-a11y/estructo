@@ -137,7 +137,9 @@ def test_figuras_na_planta():
     fund.vigas_alavanca.append(sp.viga_alavanca_entre(ed, fund, s1.id, s2.id, 0.25, 0.60, "VA1"))
     figs = {f.nome: f for f in figuras_da_planta(ed, fund.id) if f.tipo == "Bloco"}
     assert set(figs) == {"S1", "S2", "VA1"}
-    assert figs["S1"].dimensao == "h=60/25" and figs["VA1"].dimensao == "25x60"
+    # 21/11/2026 (Eng. Rodrigo): "B/L" e "HF=altura/H0=borda" na linha de baixo (antes "h=60/25")
+    assert figs["S1"].dimensao == "90/180" and figs["S1"].dimensao_superior == "HF=60/H0=25"
+    assert figs["VA1"].dimensao == "25x60"
     xs = sorted({round(q[0], 9) for q in figs["S1"].contornos[0]})
     assert xs == pytest.approx([4.90, 5.80])
     # viga de (5; 2) a (10; 2), b = 0,25: y de 1,875 a 2,125

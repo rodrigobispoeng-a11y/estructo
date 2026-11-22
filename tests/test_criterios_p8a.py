@@ -113,7 +113,7 @@ def test_central_edita_lista_e_mostra_grupos(qtbot):
     j.mostrar_categoria("Muros")
     assert j.visiveis() == ["muros_malha_tamanho", "muros_kv", "muros_kh_relativo", "muros_base_engastada",
                             "muros_empuxo_repouso_travado",
-                            "muros_gama_sat", "muros_fs_tombamento", "muros_fs_deslizamento", "muros_e_max"]   # + P.6c8a
+                            "muros_gama_sat", "muros_sobrecarga_minima", "muros_fs_tombamento", "muros_fs_deslizamento", "muros_e_max"]   # + P.6c8a, D-450
     j.mostrar_grupo("Preferências do usuário")
     j.adicionar()
     t = j.tabelas["bitolas_disponiveis"]

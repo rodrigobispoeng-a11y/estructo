@@ -71,9 +71,9 @@ def _materiais(edificio, muro, projeto) -> dict:
     solo = (float(muro.cobrimento) if muro.cobrimento is not None
             else max(cobrimento_do_bloco(edificio, muro), COBRIMENTO_MINIMO_PILAR_FUNDACAO / 1000.0))
     fck = float(muro.fck) if muro.fck is not None else float(edificio.fck_fundacoes)
-    livre = cobrimento_nominal(edificio.caa, "viga/pilar", edificio.norma,
+    livre = cobrimento_nominal(edificio.caa_projeto, "viga/pilar", edificio.norma,
                                controle_rigoroso=edificio.controle_rigoroso).valor / 1000.0
-    return dict(fck=fck, fyk=FYK_PADRAO, exposure_class=edificio.caa, cover_soil=solo,
+    return dict(fck=fck, fyk=FYK_PADRAO, exposure_class=edificio.caa_projeto, cover_soil=solo,
                 cover_free=livre, gamma_c=es._criterio(projeto, edificio, muro, "gama_c"),
                 gamma_s=es._criterio(projeto, edificio, muro, "gama_s"))
 

@@ -48,8 +48,8 @@ SOLUCOES = (("Elástica (energia mínima)", "elástica"), ("Mínimo aço (caminh
 CAMADAS = (("bielas", "Bielas"), ("tirantes", "Tirantes, arranque e suspensão"), ("nodal", "Região nodal"),
            ("rotulos", "Forças nas barras"), ("setas", "Cargas e reações (3D)"),
            ("aproveitamento", "Aproveitamento das estacas (planta)"))
-AVISO_TQS = "Resultado ainda não comparado com o TQS."
-DETALHE_TQS = "A comparação com o TQS é o item Q.5j do roteiro e faz parte do gate G10B; até lá, nenhuma paridade."
+AVISO_TQS = "Resultado ainda não validado."
+DETALHE_TQS = "A validação é o item Q.5j do roteiro e faz parte do gate G10B; até lá, o resultado não é declarado validado."
 # P.12d1: cabeçalhos curtos, com a explicação na dica
 COLUNAS_REACOES = (("Estaca", "Identificação da estaca"),
                    ("R comb. (kN)", "Reação na combinação escolhida, com o peso próprio do bloco quando a combinação o "

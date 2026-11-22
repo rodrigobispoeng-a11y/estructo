@@ -44,6 +44,8 @@ class EstilosNucleo:
     # pedidos de 11/11/2026 10h02 e 10h16: item → ligado (estructo.desenho.parametros_visualizacao); None = os itens
     # do estado. Trocar o estado volta a None
     parametros_visualizacao: dict | None = None
+    # 21/11/2026 23h40: estilo de plotagem escolhido para esta planta; None = o da categoria do pavimento
+    estilo_plotagem_escolhido: str | None = None
     _cache_esquema: tuple = (None, None)
     _esquema_conferido = False
 
@@ -71,6 +73,8 @@ class EstilosNucleo:
         ela aparece; ligada e oculta no estado, aparece com a aparência da verificação ou do modelador."""
         esquema = self.esquema()
         p = esquema.propriedades(objeto, parte, self.estado_plotagem)
+        if self.estado_plotagem == "formas":           # 21/11/2026 23h40: o estilo de plotagem da planta
+            p = self._estilo_aplicado(p, objeto, parte)
         parametros = self.parametros_visualizacao
         if parametros is None:
             return p
@@ -87,6 +91,27 @@ class EstilosNucleo:
             if outra.visivel:
                 return outra
         return dataclasses.replace(p, visivel=True)
+
+    def estilo_plotagem(self) -> str:
+        """Nome do estilo de plotagem da planta: o escolhido, ou o da categoria do pavimento (dados do edifício)."""
+        from estructo.desenho import estilos_plotagem as es
+        dados = getattr(getattr(self, "edificio", None), "estilos_plotagem", None) or {}
+        if self.estilo_plotagem_escolhido and self.estilo_plotagem_escolhido in es.todos(dados):
+            return self.estilo_plotagem_escolhido
+        ed = getattr(self, "edificio", None)
+        pav = next((q for q in getattr(ed, "pavimentos", []) if q.id == getattr(self, "pavimento_ativo", None)), None)
+        return es.da_categoria(dados, pav.tipo) if pav is not None else es.FORMAS
+
+    def _estilo_aplicado(self, p, objeto: str, parte: str):
+        from estructo.desenho import estilos_plotagem as es
+        dados = getattr(getattr(self, "edificio", None), "estilos_plotagem", None) or {}
+        estilo = es.todos(dados).get(self.estilo_plotagem(), {})
+        return es.aplicar(p, estilo, objeto, parte) if estilo else p
+
+    def definir_estilo_plotagem(self, nome: str | None) -> None:
+        """Troca o estilo desta planta (None: volta ao da categoria do pavimento) e redesenha."""
+        self.estilo_plotagem_escolhido = nome
+        self.redesenhar()
 
     def definir_parametros_visualizacao(self, parametros: dict | None) -> None:
         self.parametros_visualizacao = dict(parametros) if parametros is not None else None

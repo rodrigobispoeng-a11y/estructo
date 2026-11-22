@@ -101,15 +101,14 @@ class Geometria:
 def _formas(instancias, tipos: dict[str, str]) -> list[str]:
     """Forma de cada ocorrência, de baixo para cima (pedido de 09/11/2026): a fundação é a base; o
     térreo, a garagem e o subsolo são mais largos que o tipo; só o ático, o barrilete e o reservatório
-    ficam reduzidos ao vão central; a cobertura do topo é só a laje final."""
+    ficam reduzidos ao vão central. Pedido de 21/11/2026: a cobertura do topo deixou de ser só a laje final (o nome
+    acima dela era hachurado quando a cobertura estava em edição); é um andar como os outros, com o seu pé-direito."""
     n = len(instancias)
     formas = []
     for k, i in enumerate(instancias):
         t = tipos.get(i.pavimento_id, "Tipo")
         if k == 0 and t == "Fundação":
             formas.append("fundacao")
-        elif k == n - 1 and t == "Cobertura" and n > 1:
-            formas.append("cobertura")
         elif t in TIPOS_REDUZIDOS:
             formas.append("reduzido")
         elif t in TIPOS_LARGOS:
@@ -211,11 +210,21 @@ def geometria(edificio: Edificio, largura: float, altura: float, pavimento_em_ed
         base = QRectF(x(0), y(cotas[0]), x(2700) - x(0), y(baixo) - y(cotas[0]))
     else:
         base = andares[0].retangulo
-    # terreno à esquerda, no nível do térreo (ou no topo da base)
+    # terreno à esquerda, no nível do térreo; sem térreo, no topo do subsolo mais alto (o piso do primeiro pavimento
+    # acima dele) ou no topo da base. Pedido de 21/11/2026: o subsolo fica abaixo do terreno, então a hachura de solo
+    # desce ao lado dos subsolos até a base
     terreos = [a for a in andares if tipos.get(a.pavimento_id) == "Térreo"]
-    y_terreno = y(terreos[0].cota) if terreos else base.top()
+    subsolos = [a for a in andares if tipos.get(a.pavimento_id) == "Subsolo"]
+    if terreos:
+        y_terreno = y(terreos[0].cota)
+    elif subsolos:
+        y_terreno = y(subsolos[-1].cota + subsolos[-1].altura)
+    else:
+        y_terreno = base.top()
     x_terreno = x(X_TERRENO[com_nomes])
-    terreno = QRectF(x_terreno, y_terreno, x(0) - x_terreno, max(min(0.8 * escala_y, 24.0), 6.0))
+    faixa = max(min(0.8 * escala_y, 24.0), 6.0)
+    x_face = x(LIMITES["largo"][0]) if subsolos else x(0)          # encostado na face do subsolo
+    terreno = QRectF(x_terreno, y_terreno, x_face - x_terreno, max(faixa, base.top() - y_terreno))
     niveis = [Nivel(y(c), c) for c in cotas]
     if formas[-1] != "cobertura":
         niveis.append(Nivel(y(topo), topo))

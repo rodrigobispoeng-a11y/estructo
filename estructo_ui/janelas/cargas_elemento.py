@@ -31,7 +31,7 @@ COLUNAS = ("Natureza", "Valor", "Unidade", "Descrição", "Caso")
 COLUNAS_LINEARES = ("Natureza", "Valor", "Unidade", "Pontos (m): x; y | x; y", "Descrição", "Caso")
 GRANDEZA = {"Laje": "pressao", "Viga": "forca_por_comprimento"}
 DICA_PAREDE = "Parede pré-definida (peso × altura): dois cliques para trocar o tipo ou a altura"
-AVISO_TQS = "Não comparado com o TQS: os somatórios se conferem no K.7."
+AVISO_TQS = "Ainda não validado: os somatórios se conferem no K.7."
 
 
 class JanelaCargasElemento(QDialog):

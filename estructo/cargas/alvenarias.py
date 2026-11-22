@@ -4,16 +4,18 @@ O usuário escolhe a parede e informa só a altura; a carga linear sai de peso �
 
     q (kN/m) = γ_parede (kN/m²) × h (m)
 
-Pesos por área de parede da NBR 6120:2019 (tabela de pesos de alvenarias, Tabela 2: alvenaria de VEDAÇÃO, coluna de
-2 cm de revestimento por face). Simplificação do escritório (22/11/2026): só paredes de 14 cm e 19 cm, cerâmicas ou de
-concreto, com 2 cm de revestimento em cada lado. Os valores são citados pelo número (não se reproduz o texto da norma):
+Pesos por área de parede da NBR 6120:2019 (tabela de pesos de alvenarias, Tabela 2, coluna de 2 cm de revestimento por
+face). Simplificação do escritório (22/11/2026): só paredes de 14 cm e 19 cm, cerâmicas ou de concreto, com 2 cm de
+revestimento em cada lado, e PIOR CASO: linhas de alvenaria ESTRUTURAL (decisão do Eng. Rodrigo, D-463). Os valores são
+citados pelo número (não se reproduz o texto da norma):
 
-- bloco cerâmico vazado, furo horizontal: 14 cm → 1,9 kN/m²; 19 cm → 2,3 kN/m²;
-- bloco de concreto vazado, classe C:      14 cm → 2,2 kN/m²; 19 cm → 2,6 kN/m².
+- bloco cerâmico 14 cm → 2,7 kN/m² (vazado com paredes maciças, o maior dos cerâmicos de 14 cm);
+- bloco cerâmico 19 cm → 3,1 kN/m² (vazado com paredes vazadas, único cerâmico estrutural de 19 cm);
+- bloco de concreto vazado, classes A e B: 14 cm → 2,7 kN/m²; 19 cm → 3,4 kN/m².
 
 Acrescentados no mesmo dia (pedido do Eng. Rodrigo): NBR 6120:2019, Tabela 3 (divisórias e caixilhos): drywall
 0,5 kN/m²; caixilho de alumínio 0,2, de ferro 0,3 e de piso a piso (h ≤ 4,0 m) 0,5 kN/m²; e o parapeito, em bloco de
-concreto de 19 cm (2,6 kN/m², Tabela 2) com altura padrão de 1,10 m.
+concreto de 19 cm (3,4 kN/m², Tabela 2) com altura padrão de 1,10 m.
 
 A carga lançada guarda a escolha em `origem` ({"alvenaria": código, "altura": m, "peso": kN/m², "fonte": ...}), para
 a janela reabrir com a mesma parede e a mesma altura; mudar esta tabela depois não muda a carga já lançada.
@@ -23,7 +25,7 @@ from __future__ import annotations
 import math
 from dataclasses import dataclass
 
-FONTE = "NBR 6120:2019, Tabela 2 (vedação, 2 cm de revestimento por face)"
+FONTE = "NBR 6120:2019, Tabela 2 (alvenaria estrutural, pior caso; 2 cm de revestimento por face)"
 FONTE_DIVISORIAS = "NBR 6120:2019, Tabela 3 (divisórias e caixilhos)"
 ALTURA_PADRAO = 2.80          # m, sugestão da janela para paredes (o usuário digita a do projeto)
 
@@ -39,11 +41,11 @@ class Alvenaria:
 
 
 ALVENARIAS = (
-    Alvenaria("CER14", "Bloco cerâmico 14 cm", 14.0, 1.9),
-    Alvenaria("CER19", "Bloco cerâmico 19 cm", 19.0, 2.3),
-    Alvenaria("CON14", "Bloco de concreto 14 cm", 14.0, 2.2),
-    Alvenaria("CON19", "Bloco de concreto 19 cm", 19.0, 2.6),
-    Alvenaria("PARAP", "Parapeito, bloco de concreto 19 cm", 19.0, 2.6, 1.10),
+    Alvenaria("CER14", "Bloco cerâmico 14 cm", 14.0, 2.7),
+    Alvenaria("CER19", "Bloco cerâmico 19 cm", 19.0, 3.1),
+    Alvenaria("CON14", "Bloco de concreto 14 cm", 14.0, 2.7),
+    Alvenaria("CON19", "Bloco de concreto 19 cm", 19.0, 3.4),
+    Alvenaria("PARAP", "Parapeito, bloco de concreto 19 cm", 19.0, 3.4, 1.10),
     Alvenaria("DRY", "Drywall", 0.0, 0.5, fonte=FONTE_DIVISORIAS),
     Alvenaria("CXALU", "Caixilho de alumínio", 0.0, 0.2, fonte=FONTE_DIVISORIAS),
     Alvenaria("CXFER", "Caixilho de ferro", 0.0, 0.3, fonte=FONTE_DIVISORIAS),

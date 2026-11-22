@@ -2904,12 +2904,14 @@ def _croqui_alinhado(f: _Folha, det: Detalhamento, p: calc.Pilar, pos: Posicao, 
 def _com_chamada(itens: list, rotulo: str, t: float, f: _Folha) -> list:
     """O croqui com a chamada embaixo, alinhada à esquerda."""
     x0, y0, _, _ = f.caixa(itens)
-    if f.quebrar_espacamento and " C/" not in rotulo and " Ø" in rotulo:
-        # Estructo (Eng. Rodrigo, 22/11/2026): studs e pentes em duas linhas, quebrando a partir da bitola
-        # («7 T1 – 3 conectores» / «Ø8 h=15»), com o mesmo passo de linha
+    if f.quebrar_espacamento and " C/" not in rotulo and " Ø" in rotulo and " h=" in rotulo:
+        # Estructo (Eng. Rodrigo, 22/11/2026): studs em duas linhas, quebrando a partir da bitola
+        # («7 T1 – 3 conectores» / «Ø8 h=15»), com o mesmo passo de linha, centradas sob o croqui; o pente numa
+        # linha só
         cabeca, resto = rotulo.split(" Ø", 1)
-        return itens + [Texto(TEXTOS, x0, y0 - 0.6 * t, cabeca, t, "esquerda", "topo"),
-                        Texto(TEXTOS, x0, y0 - 2.4 * t, "Ø" + resto, t, "esquerda", "topo")]
+        xc = (x0 + f.caixa(itens)[2]) / 2.0
+        return itens + [Texto(TEXTOS, xc, y0 - 0.6 * t, cabeca, t, "centro", "topo"),
+                        Texto(TEXTOS, xc, y0 - 2.4 * t, "Ø" + resto, t, "centro", "topo")]
     if f.quebrar_espacamento and " C/" in rotulo and " C=" in rotulo.split(" C/", 1)[1]:
         # Estructo (Eng. Rodrigo, 22/11/2026): quebra depois do espaçamento, «C=» na 2ª linha, com o mesmo passo
         # de linha da chamada dos porta-estribos (0,8·t entre a base da 1ª e o topo da 2ª)

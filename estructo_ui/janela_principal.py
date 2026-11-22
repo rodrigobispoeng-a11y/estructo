@@ -9498,7 +9498,8 @@ class JanelaPrincipal(QMainWindow):
 
     def limpar_edificio(self, categorias=None, edificio=None) -> dict | None:
         """Ferramentas › Modelo › Limpar edifício (pedido do Eng. Rodrigo, 22/11/2026): apaga do edifício os resultados
-        do processamento, os desenhos de armação e os arquivos da pasta de resultados (`estructo.limpeza`, D-459).
+        do processamento, os desenhos de armação, as folhas emitidas (se marcadas) e os arquivos da pasta de resultados
+        (`estructo.limpeza`, D-459).
         Sem `categorias`, a janela mostra a contagem de cada uma e é a confirmação. Os desenhos saem por um comando de
         domínio (um Ctrl+Z); o registro do processamento e os arquivos não voltam. Devolve o resumo do que saiu."""
         from estructo import limpeza as lp
@@ -9519,10 +9520,18 @@ class JanelaPrincipal(QMainWindow):
                 return None
             categorias = dialogo.categorias()
         categorias = set(categorias)
-        resumo = {"desenhos": 0, "processamento": False, "arquivos": 0, "falhas": []}
+        resumo = {"desenhos": 0, "folhas": 0, "processamento": False, "arquivos": 0, "falhas": []}
+        folhas_fora = lp.folhas_a_apagar(e, categorias)          # antes da diferença (a lista não muda nela)
         dif = lp.diferenca_desenhos(e, categorias)
-        if not dif.vazia and self._executar_dominio(dif):
+        if not dif.vazia:
+            if not self._executar_dominio(dif):
+                return None
             resumo["desenhos"] = sum(1 for x in dif.apagados if x.tipo == "DocumentoDesenho")
+        if folhas_fora:                                          # pedido de 22/11/2026 19h37: folhas já emitidas
+            from estructo_ui.janelas.emissao import SubstituirFolhas
+            self._configurar(SubstituirFolhas(self.projeto, e, lp.folhas_restantes(e, categorias),
+                                              f"Limpar {len(folhas_fora)} folha(s) emitida(s)"))
+            resumo["folhas"] = len(folhas_fora)
         if lp.PROCESSAMENTO in categorias and lev.processamento:
             lp.limpar_registro(e)
             resumo["processamento"] = True
@@ -9545,6 +9554,8 @@ class JanelaPrincipal(QMainWindow):
             partes.append("processamento")
         if resumo["desenhos"]:
             partes.append(f"{resumo['desenhos']} desenho(s)")
+        if resumo["folhas"]:
+            partes.append(f"{resumo['folhas']} folha(s) emitida(s)")
         if resumo["arquivos"]:
             partes.append(f"{resumo['arquivos']} arquivo(s)")
         texto = f"Edifício {e.nome} limpo: " + (", ".join(partes) if partes else "nada a apagar")

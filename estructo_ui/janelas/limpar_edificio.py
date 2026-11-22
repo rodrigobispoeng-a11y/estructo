@@ -22,7 +22,7 @@ class DialogoLimparEdificio(QDialog):
         caixa = QVBoxLayout(self)
         caixa.setSizeConstraint(QVBoxLayout.SizeConstraint.SetMinimumSize)
         caixa.addWidget(QLabel(f"O que apagar do edifício «{nome_edificio}»? O modelo, as cargas, os critérios e as "
-                               "folhas ficam."))
+                               "folhas não emitidas ficam."))
         self.opcoes: dict[str, QCheckBox] = {}
         for chave in lp.CATEGORIAS:
             n = levantamento.quantidade(chave)
@@ -41,12 +41,13 @@ class DialogoLimparEdificio(QDialog):
             caixa.addWidget(texto)
         if levantamento.protegidos:
             nomes = ", ".join(levantamento.protegidos[:8]) + ("…" if len(levantamento.protegidos) > 8 else "")
-            protegido = QLabel(f"Ficam {len(levantamento.protegidos)} desenho(s) em folha já emitida: {nomes}.")
+            protegido = QLabel(f"{len(levantamento.protegidos)} desenho(s) em folha já emitida só saem com as folhas "
+                               f"emitidas marcadas: {nomes}.")
             protegido.setObjectName("limparProtegidos")
             protegido.setWordWrap(True)
             caixa.addWidget(protegido)
-        self.aviso = QLabel("O processamento e os arquivos apagados não voltam com Ctrl+Z (refazem-se pelo Processar "
-                            "e pela emissão); os desenhos apagados voltam.")
+        self.aviso = QLabel("O processamento, as folhas emitidas e os arquivos apagados não voltam com Ctrl+Z (o "
+                            "processamento se refaz pelo Processar); os desenhos apagados voltam.")
         self.aviso.setObjectName("limparAviso")
         self.aviso.setWordWrap(True)
         self.aviso.setStyleSheet(f"color: {CORES.vermelho};")

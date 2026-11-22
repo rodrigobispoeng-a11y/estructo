@@ -6,7 +6,7 @@ um edifício.
 O que mudou:
 - Domínio `estructo/limpeza.py` (sem Qt): levantamento por categoria, diferença de domínio que apaga os documentos e as
   vistas (um Ctrl+Z), registro do processamento zerado e arquivos da pasta de resultados; documento em folha emitida
-  protegido. Hipóteses na D-459.
+  protegido, salvo com a opção «Folhas já emitidas» marcada (pedido das 19h37 Cuiabá). Hipóteses na D-459.
 - Tela: «Limpar edifício» em Ferramentas › Modelo; janela com as categorias, contagens, desenhos protegidos e o aviso do
   que não volta pelo desfazer; a Central e os resultados guardados na sessão também se limpam.
 - Testes: `tests/test_limpar_edificio.py` (caso contado à mão no docstring); `tests/test_menu_ferramentas.py` com o

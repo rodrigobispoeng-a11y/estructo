@@ -8,7 +8,8 @@ Oráculo (contagem à mão do caso montado aqui): o edifício tem 5 documentos
 - D5 gerado e não editado, com vista na folha F2 já emitida (R00) → protegido, nunca sai;
 e o registro de um processamento (revisão 3, 2 avisos), e a pasta de resultados com r.npy (processamento) e
 listagem.txt e vigas.pdf (relatórios). Logo: processamento 1 registro + 1 arquivo; gerados 1 (D1); editados 2 (D2, D3);
-manuais 1 (D4); relatórios 2; protegidos 1 (D5).
+manuais 1 (D4); folhas emitidas 1 (F2); relatórios 2; protegidos 1 (D5).
+Com as folhas emitidas marcadas (pedido de 22/11/2026 19h37), F2 sai com a vista dela e D5 deixa de ser protegido.
 """
 import pytest
 
@@ -51,7 +52,8 @@ def test_levantamento_conta_cada_categoria(tmp_path):
     assert lev.documentos == {lp.DESENHOS_GERADOS: ["D1"], lp.DESENHOS_EDITADOS: ["D2", "D3"],
                               lp.DESENHOS_MANUAIS: ["D4"]}
     assert lev.protegidos == ["D5"]
-    assert [lev.quantidade(c) for c in lp.CATEGORIAS] == [2, 1, 2, 1, 2]
+    assert lev.folhas_emitidas == ["Fundações 2"]
+    assert [lev.quantidade(c) for c in lp.CATEGORIAS] == [2, 1, 2, 1, 1, 2]
     assert [a.name for a in lev.arquivos[lp.RELATORIOS]] == ["listagem.txt", "vigas.pdf"]
     assert lp.pasta_resultados(tmp_path / "p.estr") == pasta
 
@@ -68,11 +70,22 @@ def test_padrao_apaga_so_o_que_se_refaz_e_um_ctrl_z_volta_os_desenhos():
     assert ([d.id for d in e.documentos], [v.id for v in e.vistas_folha]) == antes
 
 
-def test_todas_as_categorias_nunca_tiram_o_desenho_da_folha_emitida():
+def test_sem_as_folhas_emitidas_o_desenho_delas_nunca_sai():
+    # desde o pedido de 22/11/2026 19h37, só com FOLHAS_EMITIDAS marcada o desenho da folha emitida sai
     e, docs, _ = _caso()
-    cm.aplicar(e, lp.diferenca_desenhos(e, lp.CATEGORIAS))
+    cm.aplicar(e, lp.diferenca_desenhos(e, [c for c in lp.CATEGORIAS if c != lp.FOLHAS_EMITIDAS]))
     assert [d.nome for d in e.documentos] == ["D5"]
     assert [v.documento_id for v in e.vistas_folha] == [docs[4].id]
+
+
+def test_folhas_emitidas_saem_e_liberam_os_desenhos_delas():
+    e, docs, _ = _caso()
+    assert [f.titulo for f in lp.folhas_restantes(e, lp.CATEGORIAS)] == ["Fundações 1"]
+    so_folhas = lp.diferenca_desenhos(e, [lp.FOLHAS_EMITIDAS])     # sem desenho marcado: só a vista da F2 sai
+    assert [(x.tipo, x.id) for x in so_folhas.apagados] == [("VistaFolha", e.vistas_folha[1].id)]
+    cm.aplicar(e, lp.diferenca_desenhos(e, [lp.FOLHAS_EMITIDAS, lp.DESENHOS_GERADOS]))
+    assert [d.nome for d in e.documentos] == ["D2", "D3", "D4"]   # D1 e D5 (gerados) saem; F2 não protege mais
+    assert e.vistas_folha == []
 
 
 def test_registro_e_arquivos(tmp_path):
@@ -111,13 +124,16 @@ def test_botao_na_ribbon_e_limpeza_pela_janela(janela, tmp_path):
     janela.definir_projeto(proj, str(tmp_path / "p.estr"))
     janela.processamentos_pilares[e.id] = object()
     resumo = janela.limpar_edificio(categorias=(lp.PROCESSAMENTO, lp.DESENHOS_GERADOS, lp.RELATORIOS), edificio=e)
-    assert resumo == {"desenhos": 1, "processamento": True, "arquivos": 3, "falhas": []}
+    assert resumo == {"desenhos": 1, "folhas": 0, "processamento": True, "arquivos": 3, "falhas": []}
     assert not e.processamento.existe and e.id not in janela.processamentos_pilares
     assert [d.nome for d in e.documentos] == ["D2", "D3", "D4", "D5"]
     assert list(pasta.iterdir()) == []
     assert janela.ha_alteracoes()
     janela.pilha_desfazer.undo()                                # os desenhos voltam; o processamento não
     assert [d.nome for d in e.documentos] == ["D1", "D2", "D3", "D4", "D5"]
+    resumo = janela.limpar_edificio(categorias=(lp.FOLHAS_EMITIDAS,), edificio=e)
+    assert resumo["folhas"] == 1 and [f.titulo for f in e.folhas] == ["Fundações 1"]
+    assert [v.documento_id for v in e.vistas_folha] == [e.documentos[0].id]
 
 
 def test_dialogo_marca_o_padrao_e_bloqueia_categoria_vazia(qtbot, tmp_path):
@@ -127,6 +143,7 @@ def test_dialogo_marca_o_padrao_e_bloqueia_categoria_vazia(qtbot, tmp_path):
     qtbot.addWidget(d)
     assert d.categorias() == (lp.PROCESSAMENTO, lp.DESENHOS_GERADOS, lp.RELATORIOS)
     assert "(2)" in d.opcoes[lp.DESENHOS_EDITADOS].text()
+    assert d.opcoes[lp.FOLHAS_EMITIDAS].isEnabled() and not d.opcoes[lp.FOLHAS_EMITIDAS].isChecked()
     d2 = DialogoLimparEdificio(e.nome, lp.levantar(_modelo(), None), varios_edificios=True)
     qtbot.addWidget(d2)
     assert d2.categorias() == () and not any(c.isEnabled() for c in d2.opcoes.values())

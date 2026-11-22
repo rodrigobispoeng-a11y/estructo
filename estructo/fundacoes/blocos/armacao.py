@@ -115,6 +115,16 @@ class Faixa:
 
 
 @dataclass(frozen=True)
+class Lado:
+    """Tirante inferior tracionado entre duas estacas fora das direções x e y (D-481): a linha (m) e a área (cm²)."""
+    xa: float
+    ya: float
+    xb: float
+    yb: float
+    as_cm2: float
+
+
+@dataclass(frozen=True)
 class Arranque:
     quantidade: int
     bitola: float                       # mm
@@ -142,6 +152,8 @@ class Necessidades:
     arranque: Arranque | None = None
     estribos: EstriboArranque | None = None
     avisos: tuple[str, ...] = ()
+    # D-481: os tirantes por linha de estacas em qualquer direção (blocos de contorno não retangular)
+    lados: tuple[Lado, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -159,9 +171,29 @@ class Peca:
     # D-429 (bloco de 2 estacas, prancha 007): peças fechadas (anel da pele, estribo) têm as medidas em `trechos`
     # (a × b) e o comprimento de corte, com os ganchos, aqui
     comprimento: int | None = None
+    # D-481 (blocos de contorno não retangular): peça de comprimento variável («C=VAR», N1A, N1B… do modelo do
+    # escritório) com o trecho reto de cada barra, na ordem da distribuição; `trechos` leva o maior. `linha`: o eixo do
+    # tirante sobre os lados do polígono das estacas, (xa, ya, xb, yb) em m, e `nivel` a camada dele (1 = sobre a malha)
+    variaveis: tuple[int, ...] = ()
+    linha: tuple[float, float, float, float] | None = None
+    nivel: int = 1
+    # cinta do bloco poligonal em duas barras abertas transpassadas (pedido do Eng. Rodrigo, 22/11/2026): os índices
+    # dos lados do contorno (anti-horário) que a barra percorre, em ordem; vazio = anel fechado
+    lados: tuple[int, ...] = ()
+
+    @property
+    def comprimentos_cm(self) -> tuple[int, ...]:
+        """Comprimento de cada barra: o mesmo para todas, ou o da barra de comprimento variável (D-481)."""
+        if self.variaveis:
+            return tuple(self.trechos[0] + r + self.trechos[-1] for r in self.variaveis)
+        return (self.comprimento_cm,)
 
     @property
     def comprimento_cm(self) -> int:
+        """cm. Peça variável (D-481): a média das barras, para cima, na tabela de ferros (a tabela do escritório só
+        tem uma linha por marca; o comprimento total da marca não fica menor que a soma das barras)."""
+        if self.variaveis:
+            return int(math.ceil(sum(self.comprimentos_cm) / len(self.variaveis) - 1e-9))
         return self.comprimento if self.comprimento is not None else sum(self.trechos)
 
 
@@ -207,6 +239,7 @@ def necessidades(res, arranque: Arranque | None = None, estribos: EstriboArranqu
                             + ("; ".join(falhas) or "nenhuma combinação"))
     dist_x = dist_y = face = uni_x = uni_y = 0.0
     linhas: dict[tuple[str, float], float] = {}
+    lados: dict[tuple, Lado] = {}
     avisos: set[str] = set()
     for c in res.combinacoes:
         if c.complementares.suspensao_exigida:
@@ -222,8 +255,42 @@ def necessidades(res, arranque: Arranque | None = None, estribos: EstriboArranqu
             linhas[chave] = max(linhas.get(chave, 0.0), a)
         ux, uy = secoes_uniformes(c.trelica)
         uni_x, uni_y = max(uni_x, ux), max(uni_y, uy)
+        for chave, lado in lados_tirantes(c.trelica).items():
+            if chave not in lados or lado.as_cm2 > lados[chave].as_cm2:
+                lados[chave] = lado
     faixas = tuple(Faixa(d, p, a) for (d, p), a in sorted(linhas.items()))
-    return Necessidades(dist_x, dist_y, faixas, face, uni_x, uni_y, arranque, estribos, tuple(sorted(avisos)))
+    return Necessidades(dist_x, dist_y, faixas, face, uni_x, uni_y, arranque, estribos, tuple(sorted(avisos)),
+                        tuple(lados[k] for k in sorted(lados)))
+
+
+def lados_tirantes(trelica) -> dict[tuple, Lado]:
+    """D-481: tirantes inferiores tracionados agrupados por reta (as colineares juntas), em qualquer direção: chave
+    (ângulo em graus de 0 a 180, distância da reta à origem, ambos arredondados) → `Lado` das estacas extremas da reta,
+    com a maior área (cm², B3 As = T/fyd) dos trechos dela."""
+    nos = trelica.modelo.nos
+    saida: dict[tuple, Lado] = {}
+    for b in trelica.barras:
+        if b.barra.tipo != "tirante" or b.forca <= 0 or 1e4 * b.as_nec < MIN_AS:
+            continue
+        (xi, yi, _), (xj, yj, _) = nos[b.barra.i].xyz, nos[b.barra.j].xyz
+        comp = math.hypot(xj - xi, yj - yi)
+        if comp < 1e-9:
+            continue
+        ang = math.degrees(math.atan2(yj - yi, xj - xi)) % 180.0
+        if ang > 180.0 - 1e-6:
+            ang = 0.0
+        ux, uy = math.cos(math.radians(ang)), math.sin(math.radians(ang))
+        dist = -uy * xi + ux * yi
+        chave = (round(ang, 3), round(dist, 4))
+        pts = [(xi, yi), (xj, yj)]
+        a = 1e4 * b.as_nec
+        if chave in saida:
+            v = saida[chave]
+            pts += [(v.xa, v.ya), (v.xb, v.yb)]
+            a = max(a, v.as_cm2)
+        pts.sort(key=lambda p: p[0] * ux + p[1] * uy)
+        saida[chave] = Lado(pts[0][0], pts[0][1], pts[-1][0], pts[-1][1], a)
+    return saida
 
 
 def secoes_uniformes(trelica) -> tuple[float, float]:
@@ -506,7 +573,7 @@ def _numerar(pecas: list[Peca]) -> list[Peca]:
     marcas: dict[tuple, int] = {}
     saida = []
     for p in pecas:
-        chave = (p.bitola, p.trechos)
+        chave = (p.bitola, p.trechos, tuple(p.variaveis))
         if chave not in marcas:
             marcas[chave] = len(marcas) + 1
         saida.append(replace(p, marca=marcas[chave]))
@@ -847,7 +914,12 @@ def avisos_corte_dobra(pecas) -> tuple[str, ...]:
 
 def armar_bloco(bloco: Bloco, nec: Necessidades, par: Parametros = Parametros()) -> ArmacaoBloco:
     """O arranjo do bloco: 2 estacas em linha pela D-429 (prancha 007); 4 ou mais estacas em bloco retangular de lados
-    paralelos a x e y pela D-433 (B10 da prancha 006); os demais pelo modelo de 14/11/2026."""
+    paralelos a x e y pela D-433 (B10 da prancha 006); 3 ou mais estacas em bloco de contorno não retangular
+    (triangular, 2-3, pentagonal, hexagonal) pela D-481 (modelo do escritório B2=B3=B22); os demais pelo modelo de
+    14/11/2026."""
+    if len(bloco.estacas) >= 3 and not _e_retangulo(bloco):
+        from estructo.fundacoes.blocos.poligonal import armar_poligonal
+        return armar_poligonal(bloco, nec, par)
     if em_linha_x(bloco) and all(f.direcao == "x" for f in nec.faixas):
         return armar_duas_estacas(bloco, nec, par)
     if len(bloco.estacas) >= ESTACAS_BLOCO_MAIOR_B10 and _e_retangulo(bloco) and not em_grade(bloco):

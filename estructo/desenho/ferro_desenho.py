@@ -85,6 +85,10 @@ class Ferro:
     # a forma não se desenha, só a faixa (que conta as barras): os outros trechos de estribo da viga com a mesma marca,
     # cuja forma já está embaixo do corte (pedido do Eng. Rodrigo, 18/11/2026: faltava a faixa dos trechos à direita)
     forma_desenhada: bool = True
+    # D-481 (blocos de contorno não retangular, modelo B2=B3=B22 do escritório): barras de comprimento variável; a
+    # chamada leva «C=VAR» e os comprimentos de cada barra saem na tabela ao lado do croqui. `comprimento_cm` continua
+    # o da tabela de ferros (a média, para cima)
+    comprimento_variavel: bool = False
     # a chamada mostra só a posição «N4» (pedido do Eng. Rodrigo, 22/11/2026 13h29 Cuiabá: o reforço do shaft na planta
     # da laje fica com o ferro e a posição; as informações completas vão no detalhe ampliado abaixo da planta)
     chamada_so_marca: bool = False
@@ -467,7 +471,8 @@ def texto_chamada(f: Ferro, convencao: str = "externas", formato: str = "") -> s
     if formato in (FORMATO_ESCRITORIO, FORMATO_LAJE):
         fx = faixa_de(f)
         s = f" C/{texto_bitola(fx.espacamento * 100)}" if fx is not None else ""
-        return f"{_quantidade_escritorio(f)} N{f.marca} ø {texto_bitola(f.bitola)}{s} C={c:d}"
+        cc = "VAR" if getattr(f, "comprimento_variavel", False) else f"{c:d}"
+        return f"{_quantidade_escritorio(f)} N{f.marca} ø {texto_bitola(f.bitola)}{s} C={cc}"
     if formato == FORMATO_FAMILIA:
         fx = faixa_de(f)
         s = f" C/{numero_familia(fx.espacamento * 100)}" if fx is not None else ""

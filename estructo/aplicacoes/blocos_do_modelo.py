@@ -51,6 +51,10 @@ def _armar(contrato, estacas_bloco_maior: int = 4, dimensionada=None):
     from estructo.aplicacoes import bloco_desenho as bd
     from estructo.fundacoes.blocos import armacao as ar
     arm = dimensionada if dimensionada is not None else ar.armar_bloco(contrato, ar.Necessidades())
+    if any(p.familia == "cinta" for p in arm.pecas):
+        # D-481: bloco de contorno não retangular no modelo B2=B3=B22 do escritório
+        from estructo.aplicacoes import bloco_poligonal_desenho as bp
+        return arm, bp.documento
     if any(p.familia == "gaiola x" for p in arm.pecas):
         # D-433 (Eng. Rodrigo, 21/11/2026): bloco de 4 ou mais estacas no arranjo do B10 da prancha 006
         from estructo.aplicacoes import bloco_maior_desenho as bm

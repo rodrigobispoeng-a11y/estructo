@@ -570,6 +570,7 @@ def montar(bloco: Bloco, carga: Carregamento, reacoes: ResultadoReacoes, beta: f
     barras += [Barra(i, j, "tirante") for i, j in arestas]
     if tirantes == "contorno":                                 # D-480: escoras horizontais nos painéis da grade
         barras += [Barra(i, j, "biela") for i, j in _diagonais_grade(nos[n_sup:n_princ], n_sup)]
+        barras += [Barra(i, j, "biela") for i, j in _diagonais_poligono(nos[n_sup:n_princ], n_sup)]
     for k in range(n_princ, n_base):                           # binário (D-252): região nodal até a estaca e às vizinhas
         dono = next(j for j in range(n_sup, n_princ) if nos[j].dono == nos[k].dono)
         viz = {j for a_, b_ in arestas for j in (a_, b_) if dono in (a_, b_)} | {dono}
@@ -717,6 +718,24 @@ def _diagonais_grade(nos_est, base: int) -> list[tuple[int, int]]:
     return out
 
 
+def _diagonais_poligono(nos_est, base: int) -> list[tuple[int, int]]:
+    """D-481 (hipótese, como a D-480): 5 ou mais estacas todas no contorno convexo e fora de grade (pentágono,
+    hexágono): o anel de tirantes dos lados é um mecanismo no plano; as diagonais entre as cabeças das estacas entram
+    como escoras horizontais de concreto (biela, só compressão), sem armadura diagonal."""
+    pts = np.array([n.xyz[:2] for n in nos_est])
+    if len(pts) < 5 or _arestas_grade(pts) is not None:
+        return []
+    try:
+        casco = ConvexHull(pts)
+    except Exception:
+        return []
+    vs = [int(v) for v in casco.vertices]
+    if len(vs) != len(pts):                                    # estacas internas: Delaunay já trava
+        return []
+    lados = {tuple(sorted((a, b))) for a, b in zip(vs, vs[1:] + vs[:1])}
+    return [(base + i, base + j) for i in range(len(pts)) for j in range(i + 1, len(pts)) if (i, j) not in lados]
+
+
 def _equilibrio(modelo: ModeloBT, barras) -> tuple[np.ndarray, np.ndarray, list[float], list[np.ndarray]]:
     nn = len(modelo.nos)
     B = np.zeros((3 * nn, len(barras)))
@@ -839,7 +858,7 @@ def _elastica(B, f, L, barras, area_b, ec, fyd, iteracoes) -> tuple[np.ndarray, 
             res = minimize(lambda y: 0.5 * y @ H @ y + g @ y, y, jac=lambda y: H @ y + g, method="SLSQP",
                            constraints=[{"type": "ineq", "fun": lambda y: lim - A @ y, "jac": lambda y: -A}],
                            options={"ftol": 1e-14, "maxiter": 1000})
-            y = res.x
+            y = _voltar_ao_viavel(res.x, A, lim)
             convergiu = bool(res.success)
         else:
             y = np.linalg.solve(H, -g)
@@ -850,6 +869,20 @@ def _elastica(B, f, L, barras, area_b, ec, fyd, iteracoes) -> tuple[np.ndarray, 
             break
         As = novo
     return t0 + Z @ y, convergiu
+
+
+def _voltar_ao_viavel(y, A, lim) -> np.ndarray:
+    """O SLSQP deixa a restrição das bielas violada na ordem da tolerância dele (biela com +1e-6 kN de tração numa
+    escora quase nula, D-481). Correção de norma mínima só nas linhas violadas (acima do ruído numérico), levando-as
+    ao limite: o passo fica no espaço nulo (equilíbrio exato) e tem a ordem da violação."""
+    ativas = np.zeros(len(lim), dtype=bool)
+    for _ in range(20):
+        ativas |= A @ y > lim + 1e-9
+        v = np.nonzero(ativas)[0]
+        if not v.size or (A @ y <= lim + 1e-9).all():
+            break
+        y = y + np.linalg.pinv(A[v]) @ (lim[v] - A[v] @ y)
+    return y
 
 
 def _tensoes_biela(modelo, barras, t, U, k) -> tuple[float | None, float | None]:

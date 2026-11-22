@@ -67,7 +67,8 @@ class _DesenhoUmaEstaca(bd._Desenho):
         # faixas dos estribos verticais no lado útil: N2 (plano xz, distribuído em y) à esquerda, N3 em cima
         self._rotulo((x0 - 1.1 * t, y0 + c), (x0 - 1.1 * t, y1 - c), f"{self.n2.quantidade} N{self.n2.marca}")
         self._rotulo((x0 + c, y1 + 1.1 * t), (x1 - c, y1 + 1.1 * t), f"{self.n3.quantidade} N{self.n3.marca}")
-        self._marcas(x0, y0, x1, y1)
+        # a marca B de cima acima do título «PLANTA», que fica na face esquerda da forma, como no BE25
+        self._marcas(x0, y0, x1, y1, acima_t=7.4)
 
     def _rotulo(self, a, b, texto: str) -> None:
         """Linha de distribuição com setas nas pontas e o texto do lado de fora (como as faixas "3 N2" do modelo)."""
@@ -197,11 +198,14 @@ def documento(bloco: Bloco, arm: ar.ArmacaoBloco, escala: int = bd.ESCALA,
         cx = f.caixa(novos)
         bd._mover(novos, meio - peca.trechos[0] / 200.0, topo - cx[3])
 
-    y1 = f.caixa()[3]
-    f.texto(bd.N_VISTAS, "PLANTA", (planta[0], y1 + 1.5 * t), altura_mm=bd.TITULO_MM, alinhar="esquerda")
-    f.texto(bd.N_VISTAS, f"(ESCALA 1:{escala})", (planta[0], y1 + 4.0 * t), altura_mm=bd.TITULO_MM,
+    # «PLANTA» como no BE25 (pedido de 21/11/2026, lembrado em 22/11/2026): na face esquerda da forma, 2,5·t acima do
+    # que está em cima do desenho (o texto da faixa «3 N3»; a marca B fica de fora, como nos cortes)
+    topo_faixa = y1 + 1.7 * t + bd.TEXTO_MM / 2 * f.mm        # topo do texto «3 N3» (`_rotulo`: centro a 1,7·t)
+    f.texto(bd.N_VISTAS, "PLANTA", (x0, topo_faixa + 2.5 * t), altura_mm=bd.TITULO_MM, alinhar="esquerda")
+    ytopo = f.caixa()[3]
+    f.texto(bd.N_VISTAS, f"(ESCALA 1:{escala})", (planta[0], ytopo + 1.5 * t), altura_mm=bd.TITULO_MM,
             alinhar="esquerda")
-    f.texto(bd.N_TITULO, bloco.id, (planta[0], y1 + 6.5 * t), altura_mm=bd.NOME_MM, alinhar="esquerda")
+    f.texto(bd.N_TITULO, bloco.id, (planta[0], ytopo + 4.0 * t), altura_mm=bd.NOME_MM, alinhar="esquerda")
     doc = dd.DocumentoDesenho(tipo="armadura_fundacao", nome=bloco.id, escala=escala,
                               niveis=[dd.NivelDesenho(n, nome) for n, nome in NIVEIS], objetos=f.objetos)
     doc.aplicacao = {"tipo": "bloco", "formato": FORMATO_ESCRITORIO, "escala": escala,

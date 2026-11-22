@@ -161,14 +161,14 @@ class _Desenho:
                                  ("superior x", "x", 0), ("inferior x", "x", 1)):
             self.faixa[familia] = self._faixa(self.pecas[familia], eixo, (1.2 + 2.6 * k) * t, x0, y0, x1, y1)
 
-    def _marcas(self, x0, y0, x1, y1) -> None:
+    def _marcas(self, x0, y0, x1, y1, acima_t: float = 5.4) -> None:
         """Marcas dos cortes fora das cotas e das faixas, com o símbolo de corte do BE25 (`simbolo_corte`, pedido de
         21/11/2026): A-A na linha de estacas em y (olha para +y), B-B na linha em x (olha para −x)."""
         t = self.t
         yc, xc = self._corte_em("x"), self._corte_em("y")
         for p, u in (((x0 - 5.4 * t, yc), (-1.0, 0.0)), ((x1 + 4.0 * t, yc), (1.0, 0.0))):
             simbolo_corte(self.f, p, u, (0.0, 1.0), "A")
-        for p, u in (((xc, y0 - 4.0 * t), (0.0, -1.0)), ((xc, y1 + 5.4 * t), (0.0, 1.0))):
+        for p, u in (((xc, y0 - 4.0 * t), (0.0, -1.0)), ((xc, y1 + acima_t * t), (0.0, 1.0))):
             simbolo_corte(self.f, p, u, (-1.0, 0.0), "B")
 
     def _forma_e_pilar(self, eixo: str, v: float, u0: float, u1: float) -> tuple:

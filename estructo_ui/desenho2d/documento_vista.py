@@ -313,8 +313,8 @@ class VistaDocumento(VistaDesenho2D):
     def _item_do_ferro(self, ferro, cor: QColor) -> QGraphicsPathItem:
         """P.3d2: o ferro desenhado (`ferro_desenho.representacao`): eixo com as dobras no raio do pino, faixa com os
         marcadores e os textos em Romans, centrados no ponto, como filhos do traço (a seleção pega o conjunto)."""
-        from estructo.desenho.ferro_desenho import representacao
-        rep = representacao(ferro, self.escala_vista, (self.doc.aplicacao or {}).get("formato", ""))
+        from estructo.desenho.ferro_desenho import formato_dos_ferros, representacao
+        rep = representacao(ferro, self.escala_vista, formato_dos_ferros(self.doc))
         caminho = QPainterPath()
         # na impressão (fôrmas), só a barra sai na cor do nível; a faixa e os textos saem na pena das cotas (pedido do
         # Eng. Rodrigo, 12/11/2026: barra azul, linha de distribuição e textos em preto, como na S8 de referência)

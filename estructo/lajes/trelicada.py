@@ -167,6 +167,9 @@ class Vigota:
     vrd1: float = 0.0
     avisos: list = field(default_factory=list)
     linha_grelha: float = 0.0   # m, a linha da grelha de onde veio o esforço
+    # S.5 (22/11/2026): trecho da vigota cortada por abertura, (início, fim) do vão livre ao longo dela (m) e os apoios
+    # (cm) de cada ponta; None = de face a face das vigas, apoios de b/2 nelas
+    trecho: tuple | None = None
 
     @property
     def as_necessaria(self) -> float:
@@ -191,6 +194,7 @@ class TipoVigota:
     lap_d: int
     trelica: str
     adicional: tuple       # (n, φ)
+    inicios: list = field(default_factory=list)   # m, início do vão livre de cada vigota (vazio = face da viga)
 
     @property
     def quantidade(self) -> int:
@@ -302,11 +306,14 @@ def cortantes(proc, painel, direcao: str) -> dict:
 
 
 def dimensionar(painel, mom, nervura, par: dm.ParametrosLaje, proc=None, trelicas=CATALOGO_PADRAO,
-                bitolas_adicional=ADICIONAIS_PADRAO, continuas: int = 0, posicoes=None) -> DimensionamentoTrelicada:
+                bitolas_adicional=ADICIONAIS_PADRAO, continuas: int = 0, posicoes=None,
+                trechos: dict | None = None) -> DimensionamentoTrelicada:
     """Vigotas e negativos da laje treliçada. `mom`: `esforcos.momentos` da laje; `proc`: a grelha resolvida (para o
     cortante; None: sem verificação de cortante, com aviso). `posicoes`: coordenadas transversais das vigotas pelos
     enchimentos da laje (`vigotas_dos_enchimentos`); sem elas, as linhas da grelha (S.5a1). Cada vigota toma o Md da
-    linha da grelha mais próxima, pelo agrupamento %M1/%M2 do TQS (as do pico com Mmáx, as demais com M̄)."""
+    linha da grelha mais próxima, pelo agrupamento %M1/%M2 do TQS (as do pico com Mmáx, as demais com M̄). `trechos`
+    (S.5, `trechos_das_vigotas`): coordenada → trechos da vigota cortada por abertura; cada trecho é uma vigota, com o
+    esforço da mesma linha da grelha."""
     if nervura is None or nervura.forma.tipo != "unidirecional":
         raise ErroTrelicada("só a treliçada unidirecional nesta versão")
     direcao = "y" if round(nervura.angulo / 90.0) % 2 == 1 else "x"
@@ -331,10 +338,12 @@ def dimensionar(painel, mom, nervura, par: dm.ParametrosLaje, proc=None, trelica
         f = min(faixas, key=lambda x: abs(x.coord - c))         # a linha da grelha mais próxima (D-447)
         md = m_da_faixa(f) * sec.intereixo
         v = vs.get(round(f.coord, 4), 0.0) * sec.intereixo
-        vig = dimensionar_vigota(md, v, sec, tr, par.fck, par.cobrimento, bitolas_adicional, c, f.combinacao)
-        vig.linha_grelha = f.coord
-        res.vigotas.append(vig)
-        res.avisos += [f"vigota em {c:.2f} m: {a}" for a in vig.avisos]
+        for trecho in (trechos or {}).get(round(c, 4), [None]):
+            vig = dimensionar_vigota(md, v, sec, tr, par.fck, par.cobrimento, bitolas_adicional, c, f.combinacao)
+            vig.linha_grelha = f.coord
+            vig.trecho = trecho
+            res.vigotas.append(vig)
+            res.avisos += [f"vigota em {c:.2f} m: {a}" for a in vig.avisos]
     if not res.vigotas:
         raise ErroTrelicada(f"{painel.nome}: nenhuma vigota na grelha")
     res.tipos = tipos(painel, direcao, res.vigotas, tr)
@@ -397,6 +406,8 @@ def _letra(i: int) -> str:
 
 
 def tipos(painel, direcao: str, vigotas: list, tr: Trelica) -> list:
+    """Tipos de vigota: mesma armação e mesmos apoio + vão livre + apoio (a vigota cortada por abertura, S.5, é tipo
+    próprio). Coordenadas e inícios na ordem da coordenada e depois do início."""
     la, lb = painel.lados_da_direcao(direcao)
     f0, f1 = painel.faces(direcao)
     lap_e = int(round(painel.apoios[la].b / 2 * 100))
@@ -404,12 +415,73 @@ def tipos(painel, direcao: str, vigotas: list, tr: Trelica) -> list:
     liv = int(round((f1 - f0) * 100))
     grupos: dict = {}
     for v in vigotas:
-        grupos.setdefault(v.adicional, []).append(v.coord)
+        if v.trecho is None:
+            chave, inicio = (lap_e, liv, lap_d), f0
+        else:
+            u0, u1, e, d = v.trecho
+            chave, inicio = (e, int(round((u1 - u0) * 100)), d), u0
+        grupos.setdefault((v.adicional, chave), []).append((v.coord, inicio))
     num = numero_da_laje(painel.nome)
-    # o tipo A é o mais numeroso (como no TQS: VT1A é a vigota corrente), depois pela armação
-    ordem = sorted(grupos.items(), key=lambda kv: (-len(kv[1]), kv[0]))
-    return [TipoVigota(f"VT{num}{_letra(i)}", sorted(cs), lap_e, liv, lap_d, tr.nome, adic)
-            for i, (adic, cs) in enumerate(ordem)]
+    # o tipo A é o mais numeroso (como no TQS: VT1A é a vigota corrente), depois pela armação e pelo comprimento
+    ordem = sorted(grupos.items(), key=lambda kv: (-len(kv[1]), kv[0][0], -kv[0][1][1]))
+    saida = []
+    for i, ((adic, (e, livre, d)), cs) in enumerate(ordem):
+        cs = sorted(cs)
+        saida.append(TipoVigota(f"VT{num}{_letra(i)}", [c for c, _ in cs], e, livre, d, tr.nome, adic,
+                                [u for _, u in cs]))
+    return saida
+
+
+def trechos_das_vigotas(painel, direcao: str, coords, aberturas, nervuras) -> tuple[dict, list]:
+    """S.5 (22/11/2026): trechos das vigotas cortadas por abertura (shaft). Para cada coordenada transversal c, as
+    aberturas cuja largura transversal contém c cortam a vigota ao longo dela; cada pedaço entre a face da viga e a
+    abertura (ou entre duas aberturas) é uma vigota. Na ponta junto da abertura a vigota apoia na nervura transversal
+    da face dela (P.14f): o vão livre vai até a face da nervura do lado da vigota e o apoio é metade da largura dela,
+    como nas vigas (D-447 item 2; hipótese, D-447 item 5). Sem a nervura (opção desligada): a vigota acaba na face da
+    abertura sem apoio, com aviso. Devolve ({c arredondada: [(início, fim, apoio_e, apoio_d)]}, avisos); só as
+    coordenadas cortadas entram."""
+    f0, f1 = painel.faces(direcao)
+    la, lb = painel.lados_da_direcao(direcao)
+    lap_viga = (int(round(painel.apoios[la].b / 2 * 100)), int(round(painel.apoios[lb].b / 2 * 100)))
+    k_ao, k_tr = (0, 1) if direcao == "x" else (1, 0)          # coordenada ao longo e transversal
+    tol = 1e-6
+
+    def faixa(poli, k):
+        return min(q[k] for q in poli), max(q[k] for q in poli)
+
+    saida, avisos = {}, []
+    for c in coords:
+        cortes = sorted(faixa(a, k_ao) for a in aberturas
+                        if faixa(a, k_tr)[0] + tol < c < faixa(a, k_tr)[1] - tol
+                        and faixa(a, k_ao)[1] > f0 + tol and faixa(a, k_ao)[0] < f1 - tol)
+        if not cortes:
+            continue
+        pontas = [(f0, None)]
+        for a0, a1 in cortes:
+            pontas += [(a0, "fim"), (a1, "inicio")]
+        pontas.append((f1, None))
+        trechos = []
+        for (u0, t0), (u1, t1) in zip(pontas[::2], pontas[1::2]):
+            u0, u1 = max(u0, f0), min(u1, f1)
+            if u1 - u0 < 0.05:
+                continue
+            e, d = lap_viga[0] if t0 is None else 0, lap_viga[1] if t1 is None else 0
+            for lado, face in (("inicio", u0), ("fim", u1)):
+                if (lado == "inicio" and t0 is None) or (lado == "fim" and t1 is None):
+                    continue
+                nerv = next((n for n in nervuras if faixa(n, k_tr)[0] - tol <= c <= faixa(n, k_tr)[1] + tol
+                             and abs((faixa(n, k_ao)[1] if lado == "fim" else faixa(n, k_ao)[0]) - face) < 1e-3), None)
+                if nerv is None:
+                    avisos.append(f"vigota em {c:.2f} m: sem nervura transversal na face da abertura (apoio nulo)")
+                    continue
+                b = faixa(nerv, k_ao)[1] - faixa(nerv, k_ao)[0]
+                if lado == "fim":
+                    u1, d = u1 - b, int(round(b / 2 * 100))
+                else:
+                    u0, e = u0 + b, int(round(b / 2 * 100))
+            trechos.append((round(u0, 4), round(u1, 4), e, d))
+        saida[round(c, 4)] = trechos
+    return saida, avisos
 
 
 def negativo(painel, lado: str, direcao: str, m: float, sec: SecaoVigota, par: dm.ParametrosLaje,

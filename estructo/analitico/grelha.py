@@ -604,11 +604,19 @@ class _Gerador:
                           "x": _linhas_de(min(ys), max(ys), self.o[1], self.e)}
                 malha = {"y", "x"}
             else:                    # K.3d8b: linhas nas nervuras, a cada intereixo; S.5a: na treliçada, só as vigotas
-                linhas = {d: _linhas_de(min(v), max(v), self._nerv["origem"][d], self._nerv["intereixo"][d])
+                linhas = {d: list(self._nerv.get("posicoes", {})[d]) if d in self._nerv.get("posicoes", {})
+                          else _linhas_de(min(v), max(v), self._nerv["origem"][d], self._nerv["intereixo"][d])
                           if d in self._nerv["intereixo"]
                           else _linhas_de(min(v), max(v), self.o[k], self._nerv["espacamento"])
                           for d, v, k in (("y", xs, 0), ("x", ys, 1))}
                 malha = {d for d in ("y", "x") if d not in self._nerv["intereixo"]}
+            limites = {}                     # S.5: nervura transversal da abertura, linha só no comprimento dela
+            for rr in (self._nerv or {}).get("nervuras", ()):
+                d_nerv = "y" if (self._nerv["trelicada"] == "x") else "x"
+                k0, k1 = (0, 1) if d_nerv == "y" else (1, 0)
+                c = round((min(q[k0] for q in rr) + max(q[k0] for q in rr)) / 2, 9)
+                linhas[d_nerv] = sorted(set(linhas[d_nerv]) | {c})
+                limites[(d_nerv, c)] = (min(q[k1] for q in rr), max(q[k1] for q in rr))
             self.linhas_dos_pilares(contorno, linhas)
             trechos, cortados = {}, {}
             for direcao in ("y", "x"):
@@ -621,6 +629,10 @@ class _Gerador:
                     trechos[direcao][c], cortados[direcao][c] = _longe_dos_lados(
                         *_reta(direcao, c), _intervalos(*_reta(direcao, c), regiao), lados,
                         self.dmin if direcao in malha else 0.0)
+                    if (direcao, c) in limites:
+                        lo, hi = limites[(direcao, c)]
+                        trechos[direcao][c] = [(max(a, lo), min(b, hi)) for a, b in trechos[direcao][c]
+                                               if min(b, hi) - max(a, lo) > pg.TOL]
                 if not any(trechos[direcao].values()):       # laje menor que a malha: uma linha pelo centroide
                     cx, cy = pg.centroide(contorno)
                     c = round(cx if direcao == "y" else cy, 9)
@@ -761,10 +773,26 @@ class _Gerador:
         dv = "y" if round(n.angulo / 90.0) % 2 == 1 else "x"        # direção das barras de vigota na planta
         e = n.forma.intereixo_x
         perp = [float(q[1] if dv == "x" else q[0]) for q in r.contorno]
-        return {"trelicada": dv, "intereixo": {dv: e}, "origem": {dv: min(perp) + e / 2}, "bases": [],
-                "secoes": {dv: fn.secao_da_nervura(n.forma, "x", n.capa)}, "capa": n.capa,
-                "espacamento": self.p("grelha_espacamento_trelicada"),
-                "capiteis": [[tuple(map(float, q)) for q in c] for c in n.capiteis if len(c) >= 3]}
+        dados = {"trelicada": dv, "intereixo": {dv: e}, "origem": {dv: min(perp) + e / 2}, "bases": [],
+                 "secoes": {dv: fn.secao_da_nervura(n.forma, "x", n.capa)}, "capa": n.capa,
+                 "espacamento": self.p("grelha_espacamento_trelicada"),
+                 "capiteis": [[tuple(map(float, q)) for q in c] for c in n.capiteis if len(c) >= 3],
+                 "posicoes": {}, "nervuras": []}
+        if n.vazios:
+            # S.5 (22/11/2026, D-447 item 1): com os blocos distribuídos, uma linha por vigota, nas posições do
+            # detalhamento (entre as fileiras, as justapostas lado a lado), e as nervuras transversais das aberturas
+            # (P.14f) como barras retangulares (largura da nervura × espessura), onde as vigotas cortadas apoiam
+            from estructo.lajes import trelicada as tl
+            from estructo.modelo import enchimentos as en
+            cubetas = en.cubetas_da_laje(r)
+            posicoes = tl.vigotas_dos_enchimentos(cubetas, dv, (-math.inf, math.inf), en.base_da_vigota(n.forma))
+            if posicoes:
+                dados["posicoes"][dv] = posicoes
+            vigas, pilares, aberturas = en.obstaculos_da_planta(self.ed, self.pav.id)
+            aberturas = [a for a in aberturas if pg.se_sobrepoem([tuple(q) for q in a], [tuple(q) for q in r.contorno])]
+            dados["nervuras"] = [[tuple(map(float, q)) for q in rr]
+                                 for rr in en.nervuras_das_aberturas_da_laje(r, vigas, pilares, aberturas)]
+        return dados
 
     def secao_da_laje(self, r, m, direcao, largura, fj) -> tuple[str, float, float]:
         """Seção, fator de torção e fator de flexão da barra de laje com o meio em m: na nervurada, a T da nervura
@@ -780,6 +808,11 @@ class _Gerador:
                     1.0 / self.p("grelha_capitel_divisor_flexao"))
         dv = nv.get("trelicada")
         if dv is not None:                                # S.5a: vigota (T com a capa) ou capa na transversal
+            for rr in nv.get("nervuras", ()):             # S.5: nervura transversal da abertura (retângulo b × h)
+                if direcao != dv and pg.ponto_no_poligono(m, rr) != pg.FORA:
+                    k = 0 if direcao == "y" else 1
+                    b = max(q[k] for q in rr) - min(q[k] for q in rr)
+                    return self.secao(b, r.espessura), fj, 1.0
             if direcao == dv:
                 return self.secao_nervura(nv["secoes"][dv], largura), 1.0 / self.p("grelha_divisor_torcao_trelicadas"), 1.0
             return self.secao(largura, nv["capa"]), fj, 1.0

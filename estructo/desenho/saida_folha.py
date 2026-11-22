@@ -198,7 +198,9 @@ def _cores_da_folha(origem, doc, criterios, tabelas=None) -> None:
     _tipos_de_linha(origem, doc, tabelas)
     if (doc.aplicacao or {}).get("formato") == "tqs":
         _como_o_modelo_de_pilares(origem, c)
-    _hachuras_por_baixo(origem)
+    enchimentos = {dx.nome_da_camada(doc, n.numero, tabelas) for n in doc.niveis
+                   if categoria_do_nivel(n.nome) == "enchimentos"} | {c.camada_enchimentos}
+    _hachuras_por_baixo(origem, enchimentos)
 
 
 def _como_o_modelo_de_pilares(origem, c) -> None:
@@ -300,13 +302,19 @@ def _tracejada_de_papel(origem) -> None:
         origem.linetypes.add(LINHA_TRACEJADA, pattern=[total, *padrao], description="__ __ __")
 
 
-def _hachuras_por_baixo(origem) -> None:
+def _hachuras_por_baixo(origem, enchimentos=frozenset()) -> None:
     """Pedido de 15/11/2026 02h15 Cuiabá: «a hachura do pilar não é recuada do contorno. É só a ordem da hachura que
     fica abaixo da linha do contorno». As hachuras vão para o começo do espaço do modelo, e o resto (contornos,
     linhas, textos) é desenhado por cima delas no DXF, no PDF e na tela, como na referência 004 (SOLID antes da
-    polilinha)."""
+    polilinha). Pedido de 22/11/2026 13h01 Cuiabá: os blocos de EPS da treliçada (camadas de `enchimentos`) ficam
+    logo acima das hachuras e abaixo de todo o resto (linhas inteiras, sem interrupção: textos e ferros por cima)."""
     lista = origem.modelspace().entity_space.entities
-    lista.sort(key=lambda e: e.dxftype() not in ("HATCH", "SOLID"))     # estável: a ordem de cada grupo fica
+
+    def ordem(e):
+        if e.dxftype() in ("HATCH", "SOLID"):
+            return 0
+        return 1 if e.dxf.get("layer", "0") in enchimentos else 2
+    lista.sort(key=ordem)                                  # estável: a ordem de cada grupo fica
 
 
 def cor_da_hachura(entity, criterios=None) -> str | None:

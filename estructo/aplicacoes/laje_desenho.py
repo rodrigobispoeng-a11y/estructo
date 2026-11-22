@@ -157,6 +157,110 @@ def _caixa_texto(t, mm, centro_base: bool):
     return [(x + u * c - v * s_, y + u * s_ + v * c) for u, v in ((a0, 0), (a0 + w, 0), (a0 + w, h), (a0, h))]
 
 
+FOLGA_TEXTO_ENCHIMENTO_MM = 0.8   # livre em volta dos textos onde as linhas dos blocos de EPS são interrompidas
+
+
+def _intervalo_na_caixa(p, q, caixa, folga):
+    """Trecho [t0, t1] (0..1) do segmento p-q dentro da caixa do texto (4 cantos, retângulo girado) ampliada pela
+    `folga` (m); None se não toca (Liang-Barsky no sistema local da caixa)."""
+    o, a, _, d = caixa
+    ex = (a[0] - o[0], a[1] - o[1])
+    ey = (d[0] - o[0], d[1] - o[1])
+    lx, ly = math.hypot(*ex), math.hypot(*ey)
+    if lx < 1e-12 or ly < 1e-12:
+        return None
+    ux, uy = (ex[0] / lx, ex[1] / lx), (ey[0] / ly, ey[1] / ly)
+
+    def loc(r):
+        return ((r[0] - o[0]) * ux[0] + (r[1] - o[1]) * ux[1], (r[0] - o[0]) * uy[0] + (r[1] - o[1]) * uy[1])
+    pl, ql = loc(p), loc(q)
+    u0, u1, v0, v1 = -folga, lx + folga, -folga, ly + folga
+    t0, t1 = 0.0, 1.0
+    du, dv = ql[0] - pl[0], ql[1] - pl[1]
+    for pp, qq in ((-du, pl[0] - u0), (du, u1 - pl[0]), (-dv, pl[1] - v0), (dv, v1 - pl[1])):
+        if abs(pp) < 1e-12:
+            if qq < 0:
+                return None
+            continue
+        r = qq / pp
+        if pp < 0:
+            t0 = max(t0, r)
+        else:
+            t1 = min(t1, r)
+        if t0 >= t1:
+            return None
+    return t0, t1
+
+
+def caixas_dos_textos(objetos, escala, mm) -> list:
+    """As caixas (4 cantos, m) de todos os textos do documento: anotações (ponto à esquerda da base) e textos dos
+    ferros na representação de laje (ponto no meio da base)."""
+    from estructo.desenho import ferro_desenho as fd
+    caixas = []
+    for o in objetos:
+        an = o.anotacao
+        if an is not None and getattr(an, "texto", None) and an.pontos:
+            caixas.append(_caixa_texto(an, mm, False))
+        elif o.ferro is not None:
+            r = fd.representacao(o.ferro, escala, formato=fd.FORMATO_LAJE)
+            caixas += [_caixa_texto(t, mm, True) for t in r.textos if t.texto]
+    return caixas
+
+
+def abrir_enchimentos_nos_textos(objetos, escala, mm, nivel=None) -> None:
+    """Pedido do Eng. Rodrigo (22/11/2026): os textos ficam ACIMA das linhas dos blocos de EPS. Cada contorno de bloco
+    (nível «Enchimentos») que passa sob um texto é interrompido ali, com FOLGA_TEXTO_ENCHIMENTO_MM em volta; os
+    pedaços que sobram viram polilinhas abertas no mesmo nível. Blocos sem texto em cima ficam fechados como antes."""
+    nivel = N_ENCHIMENTO if nivel is None else nivel
+    caixas = caixas_dos_textos(objetos, escala, mm)
+    if not caixas:
+        return
+    folga = FOLGA_TEXTO_ENCHIMENTO_MM * mm
+    novos = []
+    for o in objetos:
+        pr = o.primitiva
+        if o.nivel != nivel or pr is None or pr.tipo not in ("Polilinha", "Linha") or len(pr.pontos) < 2:
+            novos.append(o)
+            continue
+        pts = [tuple(q) for q in pr.pontos]
+        if getattr(pr, "fechada", False) and pts[0] != pts[-1]:
+            pts.append(pts[0])
+        xs, ys = [q[0] for q in pts], [q[1] for q in pts]
+        perto = [c for c in caixas if min(q[0] for q in c) - folga <= max(xs) and max(q[0] for q in c) + folga >= min(xs)
+                 and min(q[1] for q in c) - folga <= max(ys) and max(q[1] for q in c) + folga >= min(ys)]
+        pedacos, atual, cortou = [], [pts[0]], False
+        for p, q in zip(pts, pts[1:]):
+            tirar = sorted(i for c in perto if (i := _intervalo_na_caixa(p, q, c, folga)) is not None)
+            if not tirar:
+                atual.append(q)
+                continue
+            cortou = True
+            t = 0.0
+            for t0, t1 in tirar:
+                if t0 > t + 1e-9:
+                    atual.append((p[0] + (q[0] - p[0]) * t0, p[1] + (q[1] - p[1]) * t0))
+                if len(atual) >= 2:
+                    pedacos.append(atual)
+                t = max(t, t1)
+                atual = [(p[0] + (q[0] - p[0]) * t, p[1] + (q[1] - p[1]) * t)]
+            if t < 1.0 - 1e-9:
+                atual.append(q)
+            else:
+                atual = [q]
+        if not cortou:
+            novos.append(o)
+            continue
+        if len(atual) >= 2:
+            if pedacos and getattr(pr, "fechada", False) and pedacos[0][0] == pts[0]:
+                pedacos[0] = atual + pedacos[0][1:]          # o fecho junta o último pedaço ao primeiro
+            else:
+                pedacos.append(atual)
+        for pc in pedacos:
+            if math.dist(pc[0], pc[-1]) > 1e-9 or len(pc) > 2:
+                novos.append(dd.ObjetoDesenho(nivel=o.nivel, primitiva=Primitiva("Polilinha", pc, fechada=False)))
+    objetos[:] = novos
+
+
 FOLGA_TITULO_VIGA_MM = 1.5         # folga em volta do título da viga contra ferros, faixas e textos
 PASSO_TITULO_VIGA_MM = 0.5
 
@@ -413,6 +517,7 @@ def documento(edificio, pavimento, processadas: list, face: str, escala: int = E
     _afastar_textos_das_faixas([o.ferro for o in objetos if o.ferro is not None], mm)
     _afastar_chamadas_das_barras([o.ferro for o in objetos if o.ferro is not None], mm)
     _deslocar_titulos_das_vigas(objetos, rotulos_viga, [o.ferro for o in objetos if o.ferro is not None], escala, mm)
+    abrir_enchimentos_nos_textos(objetos, escala, mm)
     nome = f"{pavimento.nome} - {ROTULOS[face]}"
     if xs:
         x0 = min(xs)

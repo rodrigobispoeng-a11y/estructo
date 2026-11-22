@@ -284,6 +284,7 @@ def documento_montagem(edificio, pavimento, processadas: list, escala: int = ld.
             objetos.append(ld._texto(ld.N_NOME, texto, (x_h, y0), H_LAJE_MM, math.pi / 2))
     _afastar_tipos_dos_rotulos(objetos, mm)
     ld._deslocar_titulos_das_vigas(objetos, rotulos_viga, [], escala, mm, (N_TIPO_VIGOTA,))
+    ld.abrir_enchimentos_nos_textos(objetos, escala, mm, N_ENCHIMENTO)
     nome = nome or nome_positiva(pavimento)
     if xs:
         y1 = max(ys)

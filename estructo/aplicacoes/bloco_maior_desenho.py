@@ -100,7 +100,9 @@ class GeometriaB10:
             x0, _y0, x1, _y1 = self.caixa
             borda = self._borda("y") - self.fgy / 2.0 + peca.bitola / 2000.0
             a, b = max(a, x0 + borda), min(b, x1 - borda)
-        return a, b
+        # a faixa sempre centrada na estaca (Eng. Rodrigo, 21/11/2026): cortada de um lado, encolhe dos dois
+        meia = min(peca.posicao - a, b - peca.posicao)
+        return peca.posicao - meia, peca.posicao + meia
 
     def posicoes_tirante(self, peca: ar.Peca) -> list:
         """Coordenadas transversais (m) das barras do tirante. Na camada de baixo, as barras da gaiola que caem na faixa

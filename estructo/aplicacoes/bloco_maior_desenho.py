@@ -109,12 +109,16 @@ class GeometriaB10:
         return peca.posicao - meia, peca.posicao + meia
 
     def _meia_faixa(self, peca: ar.Peca) -> float:
-        """(a, b): eixos extremos (m) da faixa do tirante, na largura 1,2·φ da estaca centrada na linha (NBR 6118:2023
-        22.7.4.1.1)."""
+        """Meia largura (m) entre os eixos extremos da faixa do tirante, centrada na linha: 0,8·φ da estaca se as barras
+        cabem nela, senão 1,2·φ (NBR 6118:2023 22.7.4.1.1), `armacao.largura_faixa_desenho` (D-480)."""
         em_x = peca.familia == "faixa x"
         sob = [e.largura((0.0, 1.0) if em_x else (1.0, 0.0)) for e in self.b.estacas
                if abs((e.y if em_x else e.x) - peca.posicao) < 1e-6]
-        larg = ar.FAIXA_SOBRE_DIAMETRO * min(sob, default=0.0) - peca.bitola / 1000.0
+        g = self.gx if em_x else self.gy
+        k = peca.quantidade if peca.camada != 2 else max(q.quantidade for q in self.tirantes[peca.familia.split()[1]]
+                                                         if q.posicao == peca.posicao)
+        larg = ar.largura_faixa_desenho(100 * min(sob, default=0.0), k, peca.bitola, g.bitola,
+                                        g.espacamento_cm or 1e9) / 100.0 - peca.bitola / 1000.0
         a, b = peca.posicao - larg / 2.0, peca.posicao + larg / 2.0
         if not em_x:
             # o tirante y assenta na camada x: a faixa da estaca de canto não entra na dobra dos U dela (`_borda`)
@@ -252,8 +256,61 @@ class GeometriaB10:
         return cache[d]
 
     def posicoes_gaiola(self, d: str) -> list:
-        """Coordenadas transversais (m) das barras da gaiola `d` (`_arranjo`)."""
+        """Coordenadas transversais (m) das barras da gaiola `d` na camada de baixo, o U (`_arranjo`)."""
         return self._arranjo(d)[0]
+
+    def posicoes_gaiola_cima(self, d: str) -> list:
+        """Coordenadas transversais (m) do ∩ da gaiola `d`, a malha de cima: espaçamento regular entre as bordas
+        (Eng. Rodrigo, 22/11/2026: «a malha superior do bloco deve ter espaçamento regular»). Só o U de baixo divide a
+        largura com os tirantes (`_arranjo`). As pernas do ∩ descem junto das faces, no plano das pernas dos tirantes:
+        o ∩ que cairia a menos do livre a_h (NBR 6118:2023 18.3.2.2) de uma barra de tirante vai para o ponto livre mais perto
+        (passo de 1 mm), sem encostar em outro ∩ (como a gaiola sobre a malha uniforme, D-437); os demais ficam no passo
+        regular."""
+        cache = self.__dict__.setdefault("_cache_cima", {})
+        if d in cache:
+            return cache[d]
+        x0, y0, x1, y1 = self.caixa
+        lo, hi = (y0, y1) if d == "x" else (x0, x1)
+        peca = self.gx if d == "x" else self.gy
+        n, fg = peca.quantidade, peca.bitola / 1000.0
+        borda = self._borda(d)
+        a, b = lo + borda, hi - borda
+        us = [a + (b - a) * i / (n - 1) if n > 1 else (a + b) / 2.0 for i in range(n)]
+        # trechos proibidos: a menos de (øg + øt)/2 + a_h de uma barra de tirante, juntos quando se sobrepõem
+        proib = []
+        for p in self.tirantes[d]:
+            fm = p.bitola / 1000.0
+            dmin = (fg + fm) / 2.0 + max(ar.LIVRE_MIN / 100.0, max(fg, fm), 1.2 * ar.DMAX_AGREGADO / 100.0)
+            proib += [(w - dmin, w + dmin) for w in self.posicoes_tirante(p)]
+        juntos: list = []
+        for p0, p1 in sorted(proib):
+            if juntos and p0 <= juntos[-1][1] + 1e-12:
+                juntos[-1] = (juntos[-1][0], max(juntos[-1][1], p1))
+            else:
+                juntos.append((p0, p1))
+        livre_g = fg + max(ar.LIVRE_MIN / 100.0, fg, 1.2 * ar.DMAX_AGREGADO / 100.0)
+
+        def _proibido(v):
+            return any(p0 + 1e-9 < v < p1 - 1e-9 for p0, p1 in juntos)
+        fixas = [i for i, u in enumerate(us) if not _proibido(u)]
+        postas = [us[i] for i in fixas]
+        for i in sorted(set(range(n)) - set(fixas), key=lambda i: abs(us[i] - (a + b) / 2.0)):
+            # a ponta livre mais perto: a menos do livre de uma barra de tirante não pode (as pernas no mesmo plano);
+            # nem a menos de ø + a_h de outro ∩ já posto
+            u0 = us[i]
+            for k in range(1, 2001):
+                achou = None
+                for v in (u0 - 0.001 * k, u0 + 0.001 * k):
+                    if a - 1e-9 <= v <= b + 1e-9 and not _proibido(v) \
+                            and all(abs(v - w) >= livre_g - 1e-9 for w in postas):
+                        achou = v
+                        break
+                if achou is not None:
+                    us[i] = achou
+                    postas.append(achou)
+                    break
+        cache[d] = us
+        return us
 
     def encostos(self, d: str) -> list:
         """Barras da gaiola encostadas em tirantes: nenhuma, elas vão para os vãos da faixa (`_arranjo`)."""
@@ -280,6 +337,7 @@ class _Maior(bd._Desenho):
             setattr(self, k, getattr(self.g, k))
         self.z_tirante, self.meia_tirante = self.g.z_tirante, self.g.meia_tirante
         self.posicoes_tirante, self.posicoes_gaiola = self.g.posicoes_tirante, self.g.posicoes_gaiola
+        self.posicoes_gaiola_cima = self.g.posicoes_gaiola_cima
 
     # ------------------------------------------------------------------ planta
     def _faixas_planta(self, x0, y0, x1, y1) -> None:
@@ -438,7 +496,7 @@ class _Maior(bd._Desenho):
             _tirantes_cortados(_tirante_em_vista(topo_malha))
         else:               # B-B: tirante x cortado sobre a malha, tirante y em vista sobre ele
             _tirante_em_vista(_tirantes_cortados(topo_malha))
-        for u in self.posicoes_gaiola(outra):
+        for u in self.posicoes_gaiola_cima(outra):
             if ua + fg < u < ub - fg:
                 self._ponto(u, zt - s * (fg / 2 + ro), go.bitola)
         # sem o arranque do pilar no corte (Eng. Rodrigo, 21/11/2026: «elimine a representação do arranque»)

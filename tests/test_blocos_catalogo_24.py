@@ -44,7 +44,7 @@ def test_4_3_4_como_o_b13_da_prancha_007():
 
 
 @pytest.mark.parametrize("n, nome, grade", [(8, "3-2-3", False), (11, "4-3-4", False), (13, "4-5-4", False),
-                                            (16, "4 × 4", True), (20, "4 × 5", True), (21, "4-4-5-4-4", False),
+                                            (16, "4 × 4", True), (20, "4 × 5", True), (19, "6-7-6", False), (21, "3 × 7", True),
                                             (24, "4 × 6", True)])
 def test_grade_ou_malha_uniforme(n, nome, grade):
     a = an.CATALOGO[n][0]
@@ -144,7 +144,7 @@ def _dimensionado(n, idx=0, qn=600.0, d=0.5):
 
 @pytest.mark.parametrize("n, idx, qn", [(8, 0, 600.0), (11, 0, 600.0), (13, 0, 600.0), (14, 0, 600.0),
                                         (15, 0, 600.0), (16, 0, 1000.0), (17, 0, 600.0), (18, 0, 600.0),
-                                        (19, 0, 600.0), (20, 0, 1000.0), (21, 0, 600.0), (22, 0, 600.0),
+                                        (19, 0, 1000.0), (20, 0, 1000.0), (21, 0, 400.0), (22, 0, 600.0),
                                         (23, 0, 600.0), (24, 0, 600.0), (9, 0, 2000.0)])
 def test_catalogo_dimensionado_sem_ocorrencia_grave(n, idx, qn):
     """Do cálculo (treliça) ao 3D, pilar central e N = qn por estaca. Pegavam antes: a faixa larga (1,2·φ, duas
@@ -167,7 +167,7 @@ def test_c_pelas_medidas_externas_com_pino_grande_nao_e_aviso():
     assert [a for a in rf.conferir(doc) if a.codigo == "COMPRIMENTO-DECLARADO"] == []
 
 
-@pytest.mark.parametrize("n, qn", [(4, 600.0), (9, 600.0), (16, 600.0), (19, 600.0), (9, 2000.0)])
+@pytest.mark.parametrize("n, qn", [(4, 600.0), (9, 600.0), (16, 600.0), (16, 1000.0), (9, 2000.0)])
 def test_tirantes_e_gaiolas_iguais_nas_duas_direcoes(n, qn):
     """Eng. Rodrigo (22/11/2026): «mantenha o comprimento dos tirantes iguais nas duas direções». No bloco quadrado
     as peças x e y de cada família (faixa, malha, gaiola) saem com os mesmos trechos e o mesmo C."""

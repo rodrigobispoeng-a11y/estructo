@@ -268,3 +268,79 @@ def _sem_declarado(f):
     h = copy.copy(f)
     h.comprimento_cm = None
     return h
+
+
+# --- dobra nova pela ponta (pedido do Eng. Rodrigo, 22/11/2026) ---------------------------------------------------
+# Na janela do ferro, o mouse perto de uma ponta mostra o trecho novo pontilhado; o clique acrescenta a dobra na direção
+# escolhida e o engenheiro só digita o comprimento. A medida externa do trecho que já existia fica (o canto do eixo
+# recua ø/2·tg(θ/2), a mesma convenção externa da D-139) e o trecho novo tem `medida_cm` pelas faces externas.
+PONTAS = ("inicio", "fim")
+PASSO_ANGULO = 45.0             # direções de 45 em 45 graus
+
+
+def direcao_da_ponta(f, ponta: str) -> tuple[float, float]:
+    """Direção (unitária) em que a barra sai pela ponta: a do último trecho no fim, a do primeiro ao contrário no
+    início."""
+    pts = f.pontos
+    return _unit(pts[-2], pts[-1]) if ponta == "fim" else _unit(pts[1], pts[0])
+
+
+def ponta_livre(f, ponta: str) -> bool:
+    """A ponta aceita dobra nova: barra aberta, sem gancho do eixo nessa ponta."""
+    if f.fechada or len(f.pontos) < 2:
+        return False
+    if f.ganchos_no_eixo and f.pontas_gancho[PONTAS.index(ponta)]:
+        return False
+    return True
+
+
+def angulo_arredondado(graus: float, passo: float = PASSO_ANGULO) -> float:
+    return (round(graus / passo) * passo) % 360.0
+
+
+def com_dobra(f, ponta: str, angulo: float, medida_cm: float):
+    """Cópia do ferro com um trecho novo na `ponta` ("inicio" ou "fim"), saindo na direção `angulo` (graus, de +x,
+    anti-horário) com `medida_cm` pela face externa. ValueError com o motivo."""
+    if ponta not in PONTAS:
+        raise ValueError(f"ponta desconhecida ({ponta})")
+    if not ponta_livre(f, ponta):
+        raise ValueError("essa ponta tem gancho (ou o ferro é fechado): não recebe dobra nova")
+    u = direcao_da_ponta(f, ponta)
+    d = (math.cos(math.radians(angulo)), math.sin(math.radians(angulo)))
+    teta = abs(math.atan2(u[0] * d[1] - u[1] * d[0], u[0] * d[0] + u[1] * d[1]))     # deflexão da dobra nova
+    if teta < math.radians(1.0):
+        raise ValueError("a dobra nova segue a direção da barra: estique a ponta pelo grip")
+    if teta > math.radians(179.0):
+        raise ValueError("a dobra nova volta sobre a barra")
+    k = _k(f)
+    e = f.bitola / 2000.0 * math.tan(teta / 2.0)             # m: ø/2·tg(θ/2) de cada lado da dobra (D-139)
+    pts = [tuple(p) for p in f.pontos]
+    tip = pts[-1] if ponta == "fim" else pts[0]
+    canto = (tip[0] - u[0] * e * k, tip[1] - u[1] * e * k)
+    # o trecho que já existia não pode sumir: o eixo dele tem de ser maior que o recuo
+    vizinho = pts[-2] if ponta == "fim" else pts[1]
+    if math.dist(vizinho, tip) - e * k <= 1e-6:
+        raise ValueError("o trecho da ponta é curto demais para a dobra")
+    eixo = medida_cm / 100.0 - e
+    if eixo <= 1e-4:
+        raise ValueError("medida pequena demais para a dobra")
+    novo = (canto[0] + d[0] * eixo * k, canto[1] + d[1] * eixo * k)
+    if ponta == "fim":
+        pts[-1] = canto
+        pts.append(novo)
+    else:
+        pts[0] = canto
+        pts.insert(0, novo)
+    g = copy.deepcopy(f)
+    g.pontos = pts
+    if g.tipo == "reto":
+        g.tipo = "generico"
+    _ajustar_declarado(f, g)
+    return g
+
+
+def com_dobras(f, dobras):
+    """Aplica em ordem as dobras [(ponta, ângulo, medida_cm), ...] (a janela as guarda e o comando as refaz)."""
+    for ponta, angulo, medida in dobras or ():
+        f = com_dobra(f, ponta, float(angulo), float(medida))
+    return f

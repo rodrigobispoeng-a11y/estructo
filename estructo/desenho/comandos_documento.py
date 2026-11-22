@@ -722,11 +722,12 @@ class HistoricoDocumento:
 
 
 def editar_forma_ferro(doc: dd.DocumentoDesenho, ident: str, bitola: float | None = None, aco: str | None = None,
-                       medidas: dict | None = None, **campos) -> DiferencaDocumento:
+                       medidas: dict | None = None, dobras: list | None = None, **campos) -> DiferencaDocumento:
     """Janela «Editar ferro» do duplo clique (pedido do Eng. Rodrigo, 22/11/2026): outra bitola ou aço (o gancho no eixo
     se refaz pela norma e as medidas externas ficam, `forma_ferro.com_barra`), a medida dos trechos ({índice: cm},
-    `forma_ferro.com_medidas`) e os outros campos do `editar_ferro` (marca, quantidade, faixa, pino). Um comando só,
-    com desfazer."""
+    `forma_ferro.com_medidas`), dobras novas pelas pontas ([(ponta, ângulo, cm)], `forma_ferro.com_dobras`, aplicadas
+    antes da bitola e das medidas, que contam os trechos já com elas) e os outros campos do `editar_ferro` (marca,
+    quantidade, faixa, pino). Um comando só, com desfazer."""
     from estructo.desenho import ferro_desenho as fd
     from estructo.desenho import forma_ferro as ff
     (_, obj), = _escolhidos(doc, [ident])
@@ -736,7 +737,8 @@ def editar_forma_ferro(doc: dd.DocumentoDesenho, ident: str, bitola: float | Non
     if estranhos:
         raise ComandoRecusado(f"a janela do ferro não troca {', '.join(sorted(estranhos))}")
     try:
-        novo = ff.com_barra(obj.ferro, bitola, aco, campos.pop("pino") if "pino" in campos else ...)
+        base = ff.com_dobras(obj.ferro, dobras) if dobras else obj.ferro
+        novo = ff.com_barra(base, bitola, aco, campos.pop("pino") if "pino" in campos else ...)
         if medidas:
             novo = ff.com_medidas(novo, {int(k): float(v) for k, v in medidas.items()})
     except ValueError as erro:

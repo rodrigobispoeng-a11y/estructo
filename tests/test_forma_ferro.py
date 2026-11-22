@@ -155,3 +155,78 @@ def test_grip_alinhado_leva_o_gancho_junto():
     assert pts[2][0] == pytest.approx(1.2) and pts[2][1] == pytest.approx(0.0)
     assert pts[3][0] - pts[2][0] == pytest.approx(r.pontos[3][0] - r.pontos[2][0])
     assert pts[:2] == [tuple(p) for p in r.pontos[:2]]
+
+
+# --- dobra nova pela ponta, edição no desenho (Eng. Rodrigo, 22/11/2026 19h51 Cuiabá) ----------------------------------
+# Oráculo à mão: o U acima (pernas 50,625, reta 191,25; C = 292,5 → 293). Dobra de 90° na ponta do fim, para dentro
+# (180° = −x), com 20 cm por fora: a perna continua 50,625 por fora (o canto do eixo recua ø/2·tg 45° = 0,625 cm, eixo
+# da perna 50 − 0,625 = 49,375 cm, y = 0,49375 m) e o trecho novo tem eixo 20 − 0,625 = 19,375 cm, saindo de
+# x = 1,90 m para x = 1,70625 m. C = 292,5 + 20 = 312,5 → 313.
+def test_dobra_nova_no_fim_mantem_a_perna_e_soma_o_trecho():
+    g = ff.com_dobra(_u(), "fim", 180.0, 20.0)
+    assert g.pontos[-2] == pytest.approx((1.9, 0.49375)) and g.pontos[-1] == pytest.approx((1.70625, 0.49375))
+    assert [round(t.medida_cm, 3) for t in ff.trechos(g)] == [50.625, 191.25, 50.625, 20.0]
+    assert fd.comprimento_cm(g) == 313
+
+
+def test_dobra_nova_no_inicio_entra_como_primeiro_trecho():
+    g = ff.com_dobra(_u(), "inicio", 0.0, 15.0)                  # para dentro do U, +x
+    assert [round(t.medida_cm, 3) for t in ff.trechos(g)] == [15.0, 50.625, 191.25, 50.625]
+    assert fd.comprimento_cm(g) == 308                           # 292,5 + 15 = 307,5 → 308
+
+
+def test_dobra_recusada_na_direcao_da_barra_ou_no_gancho():
+    with pytest.raises(ValueError):
+        ff.com_dobra(_u(), "fim", 90.0, 20.0)                    # a perna já sobe: é o grip que estica
+    with pytest.raises(ValueError):
+        ff.com_dobra(_u(), "fim", 270.0, 20.0)                   # volta sobre a perna
+    b = tf.reto(1.0, 10.0, "50A", 90, 90, 1)
+    f = fd.Ferro(pontos=list(b.pontos), bitola=10.0, ganchos_no_eixo=True, pontas_gancho=[1, 1], marca=1)
+    assert not ff.ponta_livre(f, "fim")
+    with pytest.raises(ValueError):
+        ff.com_dobra(f, "fim", 0.0, 20.0)
+
+
+def test_comando_aplica_as_dobras_antes_das_medidas():
+    o = dd.ObjetoDesenho(ferro=_u())
+    doc = dd.DocumentoDesenho(objetos=[o])
+    dif = cd.editar_forma_ferro(doc, o.id, dobras=[["fim", 180.0, 20.0]], medidas={3: 30.0}, marca=1)
+    g = dif.alterados[0].depois.ferro
+    assert [round(t.medida_cm, 3) for t in ff.trechos(g)][-1] == 30.0 and fd.comprimento_cm(g) == 323
+
+
+def test_janela_cria_a_dobra_pelo_desenho_e_a_cota_edita_com_enter(qtbot):
+    from PySide6.QtCore import QPointF, Qt
+    from estructo_ui.janelas.forma_ferro import JanelaFormaFerro
+    j = JanelaFormaFerro(_u())
+    qtbot.addWidget(j)
+    j.show()
+    d = j.desenho
+    ponta = d.tela((1.9, 0.5))
+    perto = QPointF(ponta.x() - 60, ponta.y())                   # à esquerda da ponta do fim: dobra para −x
+    assert d.dobra_no_cursor(perto)[:2] == ("fim", 180.0)
+    assert j.criar_dobra("fim", 180.0, 10.0)
+    assert len(j.trechos) == 4 and j.campo_cota.isVisible()     # o campo abre sobre a cota nova
+    j.campo_cota.setValue(20.0)
+    qtbot.keyClick(j.campo_cota, Qt.Key.Key_Return)             # Enter redesenha e não fecha a janela
+    assert j.isVisible() and not j.campo_cota.isVisible()
+    assert "C = 313 cm" in j.resumo.text()
+    assert j.valores()["dobras"] == [["fim", 180.0, 10.0]] and j.valores()["medidas"] == {3: 20.0}
+    j.desfazer_dobra()
+    assert len(j.trechos) == 3 and "C = 293 cm" in j.resumo.text()
+
+
+def test_janela_zoom_na_roda_e_enquadrar(qtbot):
+    from estructo_ui.janelas.forma_ferro import JanelaFormaFerro
+    j = JanelaFormaFerro(_u())
+    qtbot.addWidget(j)
+    j.show()
+    d = j.desenho
+    a = d.tela((0.0, 0.0))
+    d.ampliar(2.0)
+    b = d.tela((0.0, 0.0))
+    assert d.zoom == 2.0 and (a.x(), a.y()) != (b.x(), b.y())
+    d.botao_enquadrar.click()
+    c = d.tela((0.0, 0.0))
+    assert d.zoom == 1.0 and (c.x(), c.y()) == pytest.approx((a.x(), a.y()))
+    assert d.botao_enquadrar.x() > d.width() / 2 and d.botao_enquadrar.y() < 20   # canto de cima à direita

@@ -9,10 +9,11 @@ from __future__ import annotations
 
 import math
 
-from PySide6.QtCore import QLocale, QPointF, QRectF, Qt
-from PySide6.QtGui import QColor, QFont, QPainter, QPainterPath, QPen
+from PySide6.QtCore import QLocale, QPointF, QRectF, Qt, Signal
+from PySide6.QtGui import QColor, QFont, QFontMetricsF, QPainter, QPainterPath, QPen
 from PySide6.QtWidgets import (QComboBox, QDialog, QDialogButtonBox, QDoubleSpinBox, QFormLayout, QGridLayout,
-                               QGroupBox, QHBoxLayout, QLabel, QSizePolicy, QSpinBox, QVBoxLayout, QWidget)
+                               QGroupBox, QHBoxLayout, QLabel, QSizePolicy, QSpinBox, QToolButton, QVBoxLayout,
+                               QWidget)
 
 from estructo.desenho import barra as br
 from estructo.desenho import ferro_desenho as fd
@@ -21,6 +22,7 @@ from estructo.desenho.ferros import BITOLAS, texto_bitola
 
 LOCAL_BR = QLocale(QLocale.Language.Portuguese, QLocale.Country.Brazil)
 FUNDO, FERRO, COTA, TEXTO = QColor("#000000"), QColor("#00FFFF"), QColor("#00FF00"), QColor("#FFFF00")
+PREVIA = QColor("#FF00FF")              # a dobra nova em prévia (magenta, a cor de «editado» da tela)
 
 
 def _br(v: float, casas: int = 0) -> str:
@@ -28,20 +30,196 @@ def _br(v: float, casas: int = 0) -> str:
 
 
 class DesenhoFerro(QWidget):
-    """A barra em escala, centrada, com a cota de cada trecho por fora da dobra e o ângulo de cada dobra. Tamanho
-    mínimo fixo: o desenho nunca dita o tamanho do layout (lição 23)."""
+    """A barra em escala, com a cota de cada trecho por fora da dobra e o ângulo de cada dobra. Tamanho mínimo fixo: o
+    desenho nunca dita o tamanho do layout (lição 23).
+
+    Edição direto no desenho (pedido do Eng. Rodrigo, 22/11/2026):
+    - mouse perto de uma ponta livre: o trecho novo aparece pontilhado na direção do cursor (de 45 em 45 graus) e o
+      clique pede a dobra (`dobraPedida`: ponta, ângulo, medida em cm);
+    - clique na cota de um trecho: `medidaClicada` (índice do trecho, caixa da cota) para a janela abrir o campo ali;
+    - roda do mouse: zoom em torno do cursor; arrastar com o botão do meio (ou com o esquerdo fora da barra): desloca;
+      `enquadrar()` volta a mostrar a barra inteira."""
+
+    dobraPedida = Signal(str, float, float)
+    medidaClicada = Signal(int, QRectF)
+    RAIO_PONTA_PX = 45.0
 
     def __init__(self, parent=None) -> None:
         super().__init__(parent)
         self.setObjectName("desenhoFormaFerro")
         self.setMinimumSize(520, 380)
         self.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Expanding)
+        self.setMouseTracking(True)
         self.ferro = None
         self.titulo = ""
+        self.zoom = 1.0
+        self.desloc = QPointF(0.0, 0.0)
+        self.previa_dobra = None          # (ponta, ângulo, medida_cm, ponto inicial e final na tela)
+        self.editavel: set[int] = set()   # trechos cuja cota abre o campo (não os ganchos nem o estribo)
+        self._arrasto = None
+        # «Enquadrar» no canto de cima à direita (pedido do Eng. Rodrigo, 22/11/2026); duplo clique na roda também
+        self.botao_enquadrar = QToolButton(self)
+        self.botao_enquadrar.setObjectName("enquadrarFormaFerro")
+        self.botao_enquadrar.setText("Enquadrar")
+        self.botao_enquadrar.setToolTip("Mostra a barra inteira (ou duplo clique na roda do mouse)")
+        self.botao_enquadrar.setFocusPolicy(Qt.FocusPolicy.NoFocus)
+        self.botao_enquadrar.clicked.connect(self.enquadrar)
+
+    def resizeEvent(self, evento) -> None:  # noqa: N802 (nome do Qt)
+        super().resizeEvent(evento)
+        b = self.botao_enquadrar
+        b.adjustSize()
+        b.move(self.width() - b.width() - 8, 8)
+
+    def mouseDoubleClickEvent(self, evento) -> None:  # noqa: N802 (nome do Qt)
+        if evento.button() == Qt.MouseButton.MiddleButton:
+            self.enquadrar()
 
     def mostrar(self, ferro, titulo: str) -> None:
         self.ferro, self.titulo = ferro, titulo
         self.update()
+
+    def enquadrar(self) -> None:
+        self.zoom, self.desloc = 1.0, QPointF(0.0, 0.0)
+        self.update()
+
+    def ampliar(self, fator: float, em: QPointF | None = None) -> None:
+        """Zoom pelo fator em torno do ponto `em` da tela (o centro, sem ele): o ponto sob o cursor fica parado."""
+        em = QPointF(self.width() / 2, self.height() / 2) if em is None else em
+        novo = min(max(self.zoom * fator, 0.2), 40.0)
+        f = novo / self.zoom
+        centro = QPointF(self.width() / 2, self.height() / 2)
+        self.desloc = (self.desloc + centro - em) * f - (centro - em)
+        self.zoom = novo
+        self.update()
+
+    # --- transformação real (m) ↔ tela ------------------------------------------------------------------------------
+    def _pontos_reais(self):
+        f = self.ferro
+        k = getattr(f, "ampliacao", 1.0) or 1.0
+        return [(x / k, y / k) for x, y in f.pontos]
+
+    def _transformacao(self):
+        pts = self._pontos_reais()
+        xs, ys = [x for x, _ in pts], [y for _, y in pts]
+        larg, alt = max(max(xs) - min(xs), 1e-3), max(max(ys) - min(ys), 1e-3)
+        margem = 70.0
+        area = QRectF(margem, margem + 20, self.width() - 2 * margem, self.height() - 2 * margem - 20)
+        esc = min(area.width() / larg, area.height() / alt) * self.zoom
+        cx, cy = (max(xs) + min(xs)) / 2, (max(ys) + min(ys)) / 2
+        centro = area.center() + self.desloc
+        return esc, cx, cy, centro
+
+    def tela(self, q) -> QPointF:
+        esc, cx, cy, centro = self._transformacao()
+        return QPointF(centro.x() + (q[0] - cx) * esc, centro.y() - (q[1] - cy) * esc)
+
+    def real(self, p: QPointF) -> tuple[float, float]:
+        esc, cx, cy, centro = self._transformacao()
+        return (cx + (p.x() - centro.x()) / esc, cy - (p.y() - centro.y()) / esc)
+
+    def _cotas(self):
+        """(trecho, início e fim na tela, normal para fora, posição do texto, texto, caixa clicável) de cada cota."""
+        f = self.ferro
+        if f is None or len(f.pontos) < 2:
+            return []
+        pts = self._pontos_reais()
+        _esc, _cx, _cy, centro = self._transformacao()
+        fonte = QFont(self.font())
+        fonte.setPointSizeF(10.0)
+        metrica = QFontMetricsF(fonte)
+        saida = []
+        for t in ff.trechos(f):
+            a, b = self.tela(pts[t.indice]), self.tela(pts[(t.indice + 1) % len(pts)])
+            meio = (a + b) / 2
+            dx, dy = b.x() - a.x(), b.y() - a.y()
+            m = math.hypot(dx, dy) or 1.0
+            n = QPointF(-dy / m, dx / m)
+            if QPointF.dotProduct(n, meio - centro) < 0:
+                n = -n
+            pos = meio + n * 22
+            texto = _br(t.medida_cm) + (" (gancho)" if t.gancho else "")
+            largura = metrica.horizontalAdvance(texto) + 12
+            saida.append((t, a, b, n, pos, texto, QRectF(pos.x() - largura / 2, pos.y() - 11, largura, 22)))
+        return saida
+
+    @property
+    def caixas_cotas(self) -> dict[int, QRectF]:
+        return {t.indice: caixa for t, *_r, caixa in self._cotas()}
+
+    # --- dobra nova pela ponta ------------------------------------------------------------------------------------
+    def dobra_no_cursor(self, pos: QPointF):
+        """(ponta, ângulo, medida_cm) da dobra que o clique em `pos` criaria, ou None (longe das pontas livres)."""
+        f = self.ferro
+        if f is None or len(f.pontos) < 2:
+            return None
+        pts = self._pontos_reais()
+        melhor = None
+        for ponta, q in (("inicio", pts[0]), ("fim", pts[-1])):
+            if not ff.ponta_livre(f, ponta):
+                continue
+            t = self.tela(q)
+            dist = math.hypot(pos.x() - t.x(), pos.y() - t.y())
+            if dist <= self.RAIO_PONTA_PX * 4 and (melhor is None or dist < melhor[0]):
+                melhor = (dist, ponta, q, t)
+        if melhor is None or melhor[0] < 6.0:
+            return None
+        _d, ponta, q, t = melhor
+        # o trecho novo só nasce perto da ponta: o cursor dentro do raio, medido a partir do fim do trecho atual
+        r = self.real(pos)
+        ang = ff.angulo_arredondado(math.degrees(math.atan2(r[1] - q[1], r[0] - q[0])))
+        u = ff.direcao_da_ponta(f, ponta)
+        d = (math.cos(math.radians(ang)), math.sin(math.radians(ang)))
+        cos = u[0] * d[0] + u[1] * d[1]
+        if cos > 0.999 or cos < -0.999:                 # na direção da barra (grip) ou voltando sobre ela
+            return None
+        if _d > self.RAIO_PONTA_PX * 4:
+            return None
+        medida = max(5.0, round(((r[0] - q[0]) * d[0] + (r[1] - q[1]) * d[1]) * 100.0))
+        return ponta, ang, float(medida)
+
+    def mouseMoveEvent(self, evento) -> None:  # noqa: N802 (nome do Qt)
+        pos = evento.position()
+        if self._arrasto is not None:
+            self.desloc += pos - self._arrasto
+            self._arrasto = pos
+            self.update()
+            return
+        self.previa_dobra = self.dobra_no_cursor(pos)
+        sobre_cota = any(c.contains(pos) for i, c in self.caixas_cotas.items() if i in self.editavel)
+        self.setCursor(Qt.CursorShape.IBeamCursor if sobre_cota else
+                       Qt.CursorShape.CrossCursor if self.previa_dobra else Qt.CursorShape.ArrowCursor)
+        self.update()
+
+    def leaveEvent(self, _evento) -> None:  # noqa: N802 (nome do Qt)
+        self.previa_dobra = None
+        self.update()
+
+    def mousePressEvent(self, evento) -> None:  # noqa: N802 (nome do Qt)
+        pos = evento.position()
+        if evento.button() == Qt.MouseButton.MiddleButton:
+            self._arrasto = pos
+            return
+        if evento.button() != Qt.MouseButton.LeftButton:
+            return
+        for i, caixa in self.caixas_cotas.items():
+            if i in self.editavel and caixa.contains(pos):
+                self.medidaClicada.emit(i, caixa)
+                return
+        dobra = self.dobra_no_cursor(pos)
+        if dobra is not None:
+            self.previa_dobra = None
+            self.dobraPedida.emit(*dobra)
+            return
+        self._arrasto = pos
+
+    def mouseReleaseEvent(self, _evento) -> None:  # noqa: N802 (nome do Qt)
+        self._arrasto = None
+
+    def wheelEvent(self, evento) -> None:  # noqa: N802 (nome do Qt)
+        passos = evento.angleDelta().y() / 120.0
+        if passos:
+            self.ampliar(1.2 ** passos, evento.position())
 
     def paintEvent(self, _evento) -> None:  # noqa: N802 (nome do Qt)
         p = QPainter(self)
@@ -51,16 +229,9 @@ class DesenhoFerro(QWidget):
         if f is None or len(f.pontos) < 2:
             return
         k = getattr(f, "ampliacao", 1.0) or 1.0
-        pts = [(x / k, y / k) for x, y in f.pontos]
-        xs, ys = [x for x, _ in pts], [y for _, y in pts]
-        larg, alt = max(max(xs) - min(xs), 1e-3), max(max(ys) - min(ys), 1e-3)
-        margem = 70.0
-        area = QRectF(margem, margem + 20, self.width() - 2 * margem, self.height() - 2 * margem - 20)
-        esc = min(area.width() / larg, area.height() / alt)
-        cx, cy = (max(xs) + min(xs)) / 2, (max(ys) + min(ys)) / 2
-
-        def tela(q):
-            return QPointF(area.center().x() + (q[0] - cx) * esc, area.center().y() - (q[1] - cy) * esc)
+        pts = self._pontos_reais()
+        esc, _cx, _cy, centro = self._transformacao()
+        tela = self.tela
         # a barra: eixo com as dobras no raio real (arco tangente aos dois trechos), espessura da bitola na escala
         try:
             r = br.raio_eixo(fd.barra_de(f)) / k
@@ -75,20 +246,9 @@ class DesenhoFerro(QWidget):
         fonte = QFont(self.font())
         fonte.setPointSizeF(10.0)
         p.setFont(fonte)
-        centro = QPointF(area.center())
-        for t in ff.trechos(f):
-            a, b = tela(pts[t.indice]), tela(pts[(t.indice + 1) % len(pts)])
-            meio = (a + b) / 2
-            dx, dy = b.x() - a.x(), b.y() - a.y()
-            m = math.hypot(dx, dy) or 1.0
-            n = QPointF(-dy / m, dx / m)
-            if QPointF.dotProduct(n, meio - centro) < 0:
-                n = -n
-            pos = meio + n * 22
+        for t, a, b, n, pos, texto, caixa in self._cotas():
             p.setPen(COTA if not t.gancho else TEXTO)
-            texto = _br(t.medida_cm) + (" (gancho)" if t.gancho else "")
-            caixa = QRectF(pos.x() - 60, pos.y() - 10, 120, 20)
-            p.drawText(caixa, Qt.AlignmentFlag.AlignCenter, texto)
+            p.drawText(QRectF(pos.x() - 60, pos.y() - 10, 120, 20), Qt.AlignmentFlag.AlignCenter, texto)
             p.setPen(QPen(COTA, 1))
             p.drawLine(a + n * 10, b + n * 10)
         # ângulos das dobras
@@ -102,6 +262,19 @@ class DesenhoFerro(QWidget):
             pos = q - QPointF(v.x() / m, v.y() / m) * 22
             p.drawText(QRectF(pos.x() - 30, pos.y() - 9, 60, 18), Qt.AlignmentFlag.AlignCenter,
                        f"{_br(180 - t.angulo_fim)}°")
+        # a dobra nova em prévia: o trecho pontilhado e a medida que ele teria
+        if self.previa_dobra is not None:
+            ponta, ang, medida = self.previa_dobra
+            q = pts[-1] if ponta == "fim" else pts[0]
+            d = (math.cos(math.radians(ang)), math.sin(math.radians(ang)))
+            a = tela(q)
+            b = tela((q[0] + d[0] * medida / 100.0, q[1] + d[1] * medida / 100.0))
+            caneta = QPen(PREVIA, 2, Qt.PenStyle.DashLine)
+            p.setPen(caneta)
+            p.drawLine(a, b)
+            p.setPen(PREVIA)
+            p.drawText(QRectF(b.x() + 6, b.y() - 20, 140, 18), Qt.AlignmentFlag.AlignLeft,
+                       f"{_br(medida)} · clique cria a dobra")
         fonte.setPointSizeF(12.0)
         fonte.setBold(True)
         p.setFont(fonte)
@@ -188,30 +361,35 @@ class JanelaFormaFerro(QDialog):
             form.addRow("Quantidade", self.quantidade)
         caixa_barra = QGroupBox("Barra")
         caixa_barra.setLayout(form)
-        # trechos
-        grade = QGridLayout()
-        grade.addWidget(QLabel("<b>Trecho</b>"), 0, 0)
-        grade.addWidget(QLabel("<b>Medida externa</b>"), 0, 1)
+        # trechos (a grade se refaz quando entra uma dobra nova)
+        self.dobras: list[tuple[str, float, float]] = []
+        self.grade = grade = QGridLayout()
         self.trechos: dict[int, QDoubleSpinBox] = {}
-        for linha, t in enumerate(ff.trechos(ferro), start=1):
-            s = QDoubleSpinBox()
-            s.setObjectName(f"trechoFormaFerro{t.indice + 1}")
-            s.setLocale(LOCAL_BR)
-            s.setRange(1.0, 2000.0)
-            s.setDecimals(1)
-            s.setSuffix(" cm")
-            s.setKeyboardTracking(False)
-            s.setValue(round(t.medida_cm, 1))
-            if t.gancho or ferro.fechada:
-                s.setEnabled(False)
-                s.setToolTip("Gancho: ponta mínima da norma (NBR 6118:2023, 9.4.2.3 e 9.4.6.1); muda com a bitola"
-                             if t.gancho else "Estribo: os lados seguem o elemento; a bitola mantém as medidas externas")
-            grade.addWidget(QLabel(f"{t.indice + 1}" + (" (gancho)" if t.gancho else "")), linha, 0)
-            grade.addWidget(s, linha, 1)
-            self.trechos[t.indice] = s
-            s.valueChanged.connect(self._previa)
+        self._montar_trechos(ferro, {})
         caixa_trechos = QGroupBox("Trechos e dobras")
         caixa_trechos.setLayout(grade)
+        self.tirar_dobra = QToolButton()
+        self.tirar_dobra.setObjectName("tirarDobraFormaFerro")
+        self.tirar_dobra.setText("Tirar a última dobra nova")
+        self.tirar_dobra.setEnabled(False)
+        self.tirar_dobra.clicked.connect(self.desfazer_dobra)
+        self.dica = QLabel("Aproxime o mouse de uma ponta para criar uma dobra; clique numa cota para mudar a medida "
+                           "(Enter redesenha). Roda do mouse: zoom; botão do meio: arrastar.")
+        self.dica.setObjectName("dicaFormaFerro")
+        self.dica.setWordWrap(True)
+        # o campo que abre sobre a cota clicada (edição direto no desenho)
+        self.campo_cota = QDoubleSpinBox(self.desenho)
+        self.campo_cota.setObjectName("campoCotaFormaFerro")
+        self.campo_cota.setLocale(LOCAL_BR)
+        self.campo_cota.setRange(1.0, 2000.0)
+        self.campo_cota.setDecimals(1)
+        self.campo_cota.setButtonSymbols(QDoubleSpinBox.ButtonSymbols.NoButtons)
+        self.campo_cota.setKeyboardTracking(False)
+        self.campo_cota.hide()
+        self.campo_cota.editingFinished.connect(self._aplicar_campo_cota)
+        self._trecho_no_campo = None
+        self.desenho.medidaClicada.connect(self.editar_cota)
+        self.desenho.dobraPedida.connect(self.criar_dobra)
         self.resumo = QLabel()
         self.resumo.setObjectName("resumoFormaFerro")
         self.resumo.setWordWrap(True)
@@ -222,11 +400,16 @@ class JanelaFormaFerro(QDialog):
         lado = QVBoxLayout()
         lado.addWidget(caixa_barra)
         lado.addWidget(caixa_trechos)
+        lado.addWidget(self.tirar_dobra)
         lado.addWidget(self.resumo)
         lado.addWidget(self.erro)
         lado.addStretch(1)
+        lado.addWidget(self.dica)
         self.botoes = QDialogButtonBox(QDialogButtonBox.StandardButton.Ok | QDialogButtonBox.StandardButton.Cancel)
         self.botoes.button(QDialogButtonBox.StandardButton.Cancel).setText("Cancelar")
+        for b in self.botoes.buttons():          # Enter redesenha; não fecha a janela (pedido de 22/11/2026)
+            b.setAutoDefault(False)
+            b.setDefault(False)
         self.botoes.accepted.connect(self.accept)
         self.botoes.rejected.connect(self.reject)
         lado.addWidget(self.botoes)
@@ -260,8 +443,115 @@ class JanelaFormaFerro(QDialog):
         return {i: s.value() for i, s in self.trechos.items()
                 if s.isEnabled() and abs(s.value() - round(base[i], 1)) > 0.049}
 
+    def base(self):
+        """O ferro original com as dobras novas (antes da bitola e das medidas, na ordem do comando)."""
+        return ff.com_dobras(self.original, self.dobras)
+
     def _com_barra(self):
-        return ff.com_barra(self.original, self.bitola.currentData(), self.aco.currentData())
+        return ff.com_barra(self.base(), self.bitola.currentData(), self.aco.currentData())
+
+    def _montar_trechos(self, ferro, valores: dict[int, float]) -> None:
+        """Uma linha por trecho do `ferro`, com os `valores` já digitados ({índice: cm}) por cima das medidas dele."""
+        grade = self.grade
+        while grade.count():
+            w = grade.takeAt(0).widget()
+            if w is not None:
+                w.deleteLater()
+        grade.addWidget(QLabel("<b>Trecho</b>"), 0, 0)
+        grade.addWidget(QLabel("<b>Medida externa</b>"), 0, 1)
+        self.trechos = {}
+        for linha, t in enumerate(ff.trechos(ferro), start=1):
+            s = QDoubleSpinBox()
+            s.setObjectName(f"trechoFormaFerro{t.indice + 1}")
+            s.setLocale(LOCAL_BR)
+            s.setRange(1.0, 2000.0)
+            s.setDecimals(1)
+            s.setSuffix(" cm")
+            s.setKeyboardTracking(False)
+            s.setValue(round(valores.get(t.indice, t.medida_cm), 1))
+            if t.gancho or ferro.fechada:
+                s.setEnabled(False)
+                s.setToolTip("Gancho: ponta mínima da norma (NBR 6118:2023, 9.4.2.3 e 9.4.6.1); muda com a bitola"
+                             if t.gancho else "Estribo: os lados seguem o elemento; a bitola mantém as medidas externas")
+            grade.addWidget(QLabel(f"{t.indice + 1}" + (" (gancho)" if t.gancho else "")), linha, 0)
+            grade.addWidget(s, linha, 1)
+            self.trechos[t.indice] = s
+            s.valueChanged.connect(self._previa)
+        self.desenho.editavel = {i for i, s in self.trechos.items() if s.isEnabled()}
+
+    # --- edição direto no desenho (pedido do Eng. Rodrigo, 22/11/2026) ----------------------------------------------
+    def criar_dobra(self, ponta: str, angulo: float, medida: float) -> bool:
+        """Dobra nova na ponta (clique perto dela); o campo da medida abre logo sobre a cota do trecho novo."""
+        digitados = self.medidas()
+        try:
+            ff.com_dobra(self._com_barra(), ponta, angulo, medida)       # recusa antes de mexer na janela
+        except ValueError as erro:
+            self.erro.setText(str(erro))
+            return False
+        self.dobras.append((ponta, angulo, medida))
+        self.desenho.previa_dobra = None
+        desloca = 1 if ponta == "inicio" else 0
+        self._montar_trechos(self._com_barra(), {i + desloca: v for i, v in digitados.items()})
+        self.tirar_dobra.setEnabled(True)
+        self._previa()
+        novo = 0 if ponta == "inicio" else max(self.trechos)
+        caixa = self.desenho.caixas_cotas.get(novo)
+        if caixa is not None:
+            self.editar_cota(novo, caixa)
+        return True
+
+    def desfazer_dobra(self) -> None:
+        if not self.dobras:
+            return
+        digitados_antes = self.medidas()
+        ponta = self.dobras.pop()[0]
+        desloca = 1 if ponta == "inicio" else 0
+        ultimo = max(self.trechos)
+        digitados = {i - desloca: v for i, v in digitados_antes.items()
+                     if not (ponta == "inicio" and i == 0) and not (ponta == "fim" and i == ultimo)}
+        self.campo_cota.hide()
+        self._montar_trechos(self._com_barra(), digitados)
+        self.tirar_dobra.setEnabled(bool(self.dobras))
+        self._previa()
+
+    def editar_cota(self, indice: int, caixa: QRectF) -> None:
+        """Abre o campo sobre a cota; Enter aplica e o desenho se refaz, Esc fecha sem mudar."""
+        s = self.trechos.get(indice)
+        if s is None or not s.isEnabled():
+            return
+        self._trecho_no_campo = indice
+        c = self.campo_cota
+        c.blockSignals(True)
+        c.setValue(s.value())
+        c.blockSignals(False)
+        c.setFixedWidth(max(70, int(caixa.width()) + 20))
+        c.move(int(caixa.center().x() - c.width() / 2), int(caixa.center().y() - c.sizeHint().height() / 2))
+        c.show()
+        c.raise_()
+        c.setFocus()
+        c.selectAll()
+
+    def _aplicar_campo_cota(self) -> None:
+        i = self._trecho_no_campo
+        if i is None or not self.campo_cota.isVisible():
+            return
+        self._trecho_no_campo = None
+        self.campo_cota.hide()
+        s = self.trechos.get(i)
+        if s is not None:
+            s.setValue(self.campo_cota.value())
+        self.desenho.setFocus()
+
+    def keyPressEvent(self, evento) -> None:  # noqa: N802 (nome do Qt)
+        if evento.key() in (Qt.Key.Key_Return, Qt.Key.Key_Enter):
+            if self.campo_cota.isVisible():
+                self._aplicar_campo_cota()
+            return                               # Enter só redesenha: OK é pelo botão
+        if evento.key() == Qt.Key.Key_Escape and self.campo_cota.isVisible():
+            self._trecho_no_campo = None
+            self.campo_cota.hide()
+            return
+        super().keyPressEvent(evento)
 
     def _previa(self, *_args) -> None:
         try:
@@ -293,6 +583,8 @@ class JanelaFormaFerro(QDialog):
     def valores(self) -> dict:
         v = {"bitola": self.bitola.currentData(), "aco": self.aco.currentData(), "medidas": self.medidas(),
              "marca": self.marca.value()}
+        if self.dobras:
+            v["dobras"] = [list(d) for d in self.dobras]
         f = self.original
         if f.faixa is not None:
             esp = round(self.espacamento.value() / 100.0, 4)

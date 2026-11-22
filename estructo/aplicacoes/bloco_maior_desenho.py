@@ -88,6 +88,14 @@ class GeometriaB10:
         return (min(peca.trechos[1] / 100.0, livre) - peca.bitola / 1000.0) / 2.0
 
     def _faixa_eixos(self, peca: ar.Peca) -> tuple:
+        """(a, b): eixos extremos (m) da faixa do tirante, centrada na estaca e com a meia largura da mais estreita das
+        faixas da direção (Eng. Rodrigo, 21/11/2026: as faixas com o mesmo espaçamento de barras)."""
+        d = peca.familia.split()[1]
+        meia = min(self._meia_faixa(p) for p in self.tirantes[d] if p.bitola == peca.bitola
+                   and p.quantidade == peca.quantidade and p.camada == peca.camada)
+        return peca.posicao - meia, peca.posicao + meia
+
+    def _meia_faixa(self, peca: ar.Peca) -> float:
         """(a, b): eixos extremos (m) da faixa do tirante, na largura 1,2·φ da estaca centrada na linha (NBR 6118:2023
         22.7.4.1.1)."""
         em_x = peca.familia == "faixa x"
@@ -101,8 +109,7 @@ class GeometriaB10:
             borda = self._borda("y") - self.fgy / 2.0 + peca.bitola / 2000.0
             a, b = max(a, x0 + borda), min(b, x1 - borda)
         # a faixa sempre centrada na estaca (Eng. Rodrigo, 21/11/2026): cortada de um lado, encolhe dos dois
-        meia = min(peca.posicao - a, b - peca.posicao)
-        return peca.posicao - meia, peca.posicao + meia
+        return min(peca.posicao - a, b - peca.posicao)
 
     def posicoes_tirante(self, peca: ar.Peca) -> list:
         """Coordenadas transversais (m) das barras do tirante. Na camada de baixo, as barras da gaiola que caem na faixa

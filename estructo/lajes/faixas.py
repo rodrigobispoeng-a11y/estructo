@@ -222,6 +222,8 @@ def _ret(d: str, ao_longo: tuple, transversal: tuple) -> tuple:
 def desenho_da_laje(lp, malha: float = 0.0, vizinhas: dict | None = None) -> list[FaixaDesenho]:
     """As faixas da laje (`_automaticas`), com as chaves editadas pelo usuário (`Laje.faixas_editadas`) no lugar."""
     import dataclasses
+    if getattr(lp, "trelicada", None) is not None:      # treliçada: vigotas e negativos próprios (fatia 5)
+        return []
     regs = [dataclasses.replace(r, laje_id=r.laje_id or lp.laje_id) for r in _automaticas(lp, malha, vizinhas)]
     edicoes = getattr(lp, "faixas_editadas", None) or []
     if not edicoes or lp.dimensionamento is None:

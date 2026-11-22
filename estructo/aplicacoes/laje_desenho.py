@@ -149,10 +149,11 @@ FOLGA_TITULO_VIGA_MM = 1.5         # folga em volta do título da viga contra fe
 PASSO_TITULO_VIGA_MM = 0.5
 
 
-def _deslocar_titulos_das_vigas(objetos, grupos, ferros, escala, mm) -> None:
+def _deslocar_titulos_das_vigas(objetos, grupos, ferros, escala, mm, niveis_texto=()) -> None:
     """O título da viga (nome e dimensão) anda ao longo da face da viga até sair de cima de ferros, dobras, faixas e
     textos de armação (pedido do Eng. Rodrigo, 22/11/2026: deslocar ao longo da face resolve todos os casos). Fica
-    dentro do comprimento da viga; sem posição livre, fica onde estava."""
+    dentro do comprimento da viga; sem posição livre, fica onde estava. `niveis_texto`: outros níveis de texto a evitar
+    (os tipos das vigotas da treliçada)."""
     from estructo.desenho import ferro_desenho as fd
     segs, caixas = [], []
     for f in ferros:
@@ -167,7 +168,7 @@ def _deslocar_titulos_das_vigas(objetos, grupos, ferros, escala, mm) -> None:
         caixas += [_caixa_texto(t, mm, True) for t in r.textos]
     for o in objetos:                                        # títulos de pilares e da laje já postos
         a = getattr(o, "anotacao", None)
-        if a is not None and a.tipo == "Texto" and o.nivel in (N_ROTULO, N_NOME):
+        if a is not None and a.tipo == "Texto" and (o.nivel in (N_ROTULO, N_NOME) or o.nivel in niveis_texto):
             caixas.append(_caixa_texto(a, mm, False))
     for cx in caixas:
         segs += list(zip(cx, cx[1:] + cx[:1])) + [(cx[0], cx[2]), (cx[1], cx[3])]
@@ -432,10 +433,24 @@ def documentos(projeto, edificio) -> tuple[list, list[str]]:
                                           pavimento=pav.id).valor).split(":")[1])
         titulos = bool(cr.valor_efetivo("lajes_titulos_forma", crit, edificio.norma, edificio=edificio.id,
                                         pavimento=pav.id).valor)
+        trel = [lp for lp in boas if getattr(lp, "trelicada", None) is not None]
+        do_pav: list = []
         for face in (dm.INFERIOR, dm.SUPERIOR):        # positiva primeiro, como no TQS
             if any(p.face == face for lp in boas for p in lp.armacao.posicoes):
-                doc = documento(edificio, pav, boas, face, escala, titulos)
-                doc.pavimento_id = pav.id
-                docs.append(doc)
+                do_pav.append(documento(edificio, pav, boas, face, escala, titulos))
+        # fatia 5 (22/11/2026): treliçadas no padrão das pranchas 015 (positiva: planta, fabricação das vigotas e
+        # blocos) e 016 (negativa: tabela de vigotas, aço das vigotas e tela soldada) do escritório
+        if trel:
+            from estructo.aplicacoes import trelicada_desenho as td
+            tela = str(cr.valor_efetivo("lajes_trelicada_tela", crit, edificio.norma, edificio=edificio.id,
+                                        pavimento=pav.id).valor)
+            tds = td.documentos_trelicadas(edificio, pav, trel, escala, titulos, tela, do_pav)
+            negativas = [d for d in do_pav if d.aplicacao.get("face") == dm.SUPERIOR]
+            positivas = [d for d in do_pav if d not in negativas]
+            n_015 = 3 if len(tds) > 3 and tds[2].aplicacao.get("formato") == "blocos" else 2
+            do_pav = positivas + tds[:n_015] + negativas + tds[n_015:]
+        for doc in do_pav:
+            doc.pavimento_id = pav.id
+            docs.append(doc)
     return docs, avisos
 

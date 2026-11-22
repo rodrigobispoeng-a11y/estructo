@@ -65,6 +65,10 @@ def categoria_do_nivel(nome: str) -> str:
     n = nome.strip().lower()
     if "gabarito" in n:
         return "estribos_gabarito"                      # os estribos dentro da viga (18/11/2026)
+    if "enchimento" in n:
+        # os blocos de EPS da armadura positiva da treliçada em cinza claro, como a camada BLOCOEPS (cor 9) da prancha
+        # 015 do escritório (pedido do Eng. Rodrigo, 22/11/2026 10h44 Cuiabá)
+        return "enchimentos"
     if "cortad" in n or "círculos das barras" in n:
         return "barras_cortadas"
     if "arranque" in n or "na seção" in n:
@@ -91,7 +95,8 @@ def camadas_do_escritorio(c) -> dict[str, tuple[str, int]]:
             "indicacao": (c.camada_indicacao, c.cor_indicacao), "hachura_pilar": (c.camada_hachura_pilar,
                                                                                   c.cor_hachura_pilar),
             "titulos": (c.camada_titulos, c.cor_titulos), "textos": (c.camada_textos, c.cor_textos),
-            "estribos_gabarito": (c.camada_estribos_gabarito, c.cor_estribos_gabarito)}
+            "estribos_gabarito": (c.camada_estribos_gabarito, c.cor_estribos_gabarito),
+            "enchimentos": (c.camada_enchimentos, c.cor_enchimentos)}
 
 
 def _adicionar_camadas(dxf, c) -> None:
@@ -551,6 +556,7 @@ class _FundoReportLab(BackendInterface):
         self.cor_pilar = cor_pilar                          # a hachura do pilar (pedido de 15/11/2026)
         self.camada_faixa, self.cor_faixa = "22", "#A9A9A9"
         self.camada_estribos_gabarito, self.cor_estribos_gabarito = "ESTRIBOGAB", "#C0C0C0"
+        self.camada_enchimentos, self.cor_enchimentos = "BLOCOEPS", "#C0C0C0"
         self.camada_titulos, self.camada_arranques, self._camada = "TITULOS", "FERROLONG", ""
         self._cor_propria = None
         self._e_ferro = False
@@ -578,6 +584,8 @@ class _FundoReportLab(BackendInterface):
             self._cor_propria = self.cor_faixa                  # a faixa «PROJETO ESTRUTURAL» (P.7m5)
         if camada == self.camada_estribos_gabarito.upper():
             self._cor_propria = self.cor_estribos_gabarito      # os estribos dentro da viga (18/11/2026)
+        if camada == self.camada_enchimentos.upper():
+            self._cor_propria = self.cor_enchimentos            # os blocos de EPS da treliçada (22/11/2026)
 
     def exit_entity(self, entity) -> None:
         pass
@@ -695,6 +703,7 @@ def _pdf_do_dxf(dxf, folha, caminho, criterios=None, cinzas: bool = False) -> No
     fundo.camada_estribos_gabarito = cr.camada_estribos_gabarito
     fundo.camada_titulos, fundo.camada_arranques = cr.camada_titulos.upper(), cr.camada_arranques.upper()
     fundo.cor_estribos_gabarito = cr.cor_estribos_gabarito_pdf
+    fundo.camada_enchimentos, fundo.cor_enchimentos = cr.camada_enchimentos, cr.cor_enchimentos_pdf
     config = Configuration(color_policy=ColorPolicy.COLOR)
     # o padrão das linhas do escritório (ESTILO_TQS_*) é de papel e no DXF vai com ltscale = escala da vista, para o CAD
     # (que aplica o ltscale nas coordenadas do bloco); o desenho do ezdxf aplica o padrão já no papel: durante o PDF o

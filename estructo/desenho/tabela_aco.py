@@ -108,8 +108,9 @@ def _ordem_aco(r: fe.Resumo) -> list[str]:
 
 
 def linhas_resumo(r: fe.Resumo) -> list:
-    """As linhas do resumo em bitola crescente e, na mesma bitola, por aço."""
-    return sorted(r.linhas, key=lambda l: (float(l.bitola), l.aco))
+    """As linhas do resumo em bitola crescente e, na mesma bitola, por aço; a treliça (sem bitola, lajes treliçadas)
+    primeiro, como no resumo da prancha 016 do escritório."""
+    return sorted(r.linhas, key=lambda l: (bool(l.bitola), float(l.bitola) if l.bitola else 0.0, l.aco))
 
 
 def desenho_tabela(blocos, origem, escala: float) -> DesenhoTabela:

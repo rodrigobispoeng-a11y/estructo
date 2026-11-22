@@ -2,8 +2,9 @@
 
 Cadeia, como a das vigas (`vigas.processamento`): grelha do pavimento com as cargas e as combinações do projeto →
 `lajes.painel` → `lajes.esforcos.momentos` (envoltória de ELU por metro) → `lajes.dimensionamento.dimensionar` →
-`lajes.armacao.armar`. Laje fora do escopo (não retangular, furo, borda livre, nervurada ou treliçada) fica com
-`erro` e não derruba as outras.
+`lajes.armacao.armar`. Laje fora do escopo (não retangular, furo, borda livre, nervurada) fica com `erro` e não
+derruba as outras. Treliçada unidirecional (fatia 5, 22/11/2026): `lajes.trelicada` (vigotas e negativos na capa); os
+negativos saem pelo mesmo `armacao.armar` da maciça.
 """
 from __future__ import annotations
 
@@ -14,6 +15,7 @@ from estructo.lajes import armacao as am
 from estructo.lajes import dimensionamento as dm
 from estructo.lajes import esforcos as es
 from estructo.lajes import painel as pn
+from estructo.lajes import trelicada as tl
 
 
 @dataclass
@@ -27,6 +29,8 @@ class LajeProcessada:
     erro: str | None = None
     avisos: list = field(default_factory=list)
     faixas_editadas: list = field(default_factory=list)   # as do modelo (Laje.faixas_editadas)
+    trelicada: tl.DimensionamentoTrelicada | None = None  # fatia 5: vigotas da treliçada
+    cubetas: list = field(default_factory=list)           # fatia 5: enchimentos da laje (planta de montagem)
 
     @property
     def ok(self) -> bool:
@@ -87,6 +91,8 @@ def processar_pavimento(projeto, edificio, pavimento_id: str, ocorrencia: int = 
     pm2 = float(_crit(projeto, edificio, "lajes_faixas_pm2", pav.id))
     demais = str(_crit(projeto, edificio, "lajes_faixas_demais", pav.id))
     dobra_viga = round(float(_crit(projeto, edificio, "lajes_negativo_dobra_viga", pav.id)) * 100)
+    trelicas = tuple(str(t) for t in _crit(projeto, edificio, "lajes_trelicas", pav.id))
+    adicionais = tuple(float(b) for b in _crit(projeto, edificio, "lajes_trelicada_bitolas_adicional", pav.id))
 
     def cob_viga(v):
         return float(v.cobrimento) if getattr(v, "cobrimento", None) is not None else \
@@ -97,6 +103,10 @@ def processar_pavimento(projeto, edificio, pavimento_id: str, ocorrencia: int = 
             continue
         lp = LajeProcessada(laje.id, laje.nome, faixas_editadas=[dict(f) for f in laje.faixas_editadas])
         res.lajes[laje.id] = lp
+        if laje.tipo == "Treliçada":
+            _trelicada(lp, laje, edificio, pav, ocorrencia, proc, par, malha, cob_viga, lam, trelicas, adicionais,
+                       dobra, submultiplo, minimo, dobra_viga, (pm1, pm2, demais))
+            continue
         if laje.tipo != "Maciça" or laje.nervura is not None:
             lp.erro = f"laje {laje.tipo.lower()} fica para a L.10"
             continue
@@ -114,6 +124,32 @@ def processar_pavimento(projeto, edificio, pavimento_id: str, ocorrencia: int = 
                    float(_crit(projeto, edificio, "lajes_negativo_continuidade_fracao", pav.id)))
     _pelas_faixas(res, malha)
     return res
+
+
+def _trelicada(lp, laje, edificio, pav, ocorrencia, proc, par, malha, cob_viga, lam, trelicas, adicionais, dobra,
+               submultiplo, minimo, dobra_viga, agrupamento) -> None:
+    """Fatia 5 (22/11/2026): vigotas (`lajes.trelicada`) e os negativos da capa pelo motor da maciça."""
+    from estructo.modelo import enchimentos as en
+    from estructo.modelo import pavimento_tipo as pt
+    lida = pt.ler(laje, pav.id, ocorrencia)
+    try:
+        lp.painel = pn.painel(edificio, pav, lida, cob_viga, lam)
+        lp.momentos = es.momentos(proc, lp.painel, malha, *agrupamento)
+        dv = "y" if lida.nervura is not None and round(lida.nervura.angulo / 90.0) % 2 == 1 else "x"
+        continuas = sum(1 for lado in lp.painel.lados_da_direcao(dv) if lp.painel.apoios[lado].vizinha_id)
+        lp.cubetas = en.cubetas_da_laje(lida)
+        outra = "y" if dv == "x" else "x"
+        posicoes = tl.vigotas_dos_enchimentos(lp.cubetas, dv, lp.painel.faces(outra),
+                                              en.base_da_vigota(lida.nervura.forma)) if lp.cubetas else None
+        lp.trelicada = tl.dimensionar(lp.painel, lp.momentos, lida.nervura, par, proc, trelicas, adicionais, continuas,
+                                      posicoes)
+        lp.dimensionamento = dm.DimensionamentoLaje(lp.painel, lp.momentos, par, list(lp.trelicada.negativos))
+        lp.armacao = am.armar(lp.dimensionamento, dobra_extremo=dobra, negativo_submultiplo=submultiplo,
+                              negativo_minimo_cm=minimo, negativo_dobra_viga_cm=dobra_viga)
+    except (pn.ErroPainel, ValueError) as erro:
+        lp.erro = str(erro)
+        return
+    lp.avisos += lp.trelicada.avisos + lp.armacao.avisos
 
 
 def _continuidades(res, par, submultiplo: bool, minimo: int, fracao: float) -> None:
@@ -135,8 +171,18 @@ def _continuidades(res, par, submultiplo: bool, minimo: int, fracao: float) -> N
                 lp.avisos.append(f"{lado}: continuidade com {ap.vizinha} sem o negativo (a vizinha não foi detalhada)")
                 continue
             lado_b = pn.oposto(lado)
-            cam = dm.dimensionar_continuidade(lp.painel, lado, lp.momentos.negativo.get(lado, 0.0), lb.painel, lado_b,
-                                              lb.momentos.negativo.get(lado_b, 0.0), par)
+            if lp.trelicada is not None:
+                # fatia 5: treliçada com treliçada, só nas vigas onde as vigotas das duas se apoiam (D-448)
+                ta, tb = lp.trelicada, lb.trelicada
+                if lado not in lp.painel.lados_da_direcao(ta.direcao) or ta.direcao != tb.direcao:
+                    continue
+                sec = ta.secao if ta.secao.h <= tb.secao.h else tb.secao
+                m = max(lp.momentos.negativo.get(lado, 0.0), lb.momentos.negativo.get(lado_b, 0.0))
+                cam = tl.negativo(lp.painel, lado, ta.direcao, m, sec, par, borda=False,
+                                  papel=dm.NEGATIVA_CONTINUIDADE)
+            else:
+                cam = dm.dimensionar_continuidade(lp.painel, lado, lp.momentos.negativo.get(lado, 0.0), lb.painel,
+                                                  lado_b, lb.momentos.negativo.get(lado_b, 0.0), par)
             lp.dimensionamento.camadas.append(cam)
             pos = am.armar_continuidade(lp.painel, lado, lb.painel, cam, par.cobrimento, submultiplo, minimo, fracao)
             pos.marca = len(lp.armacao.posicoes) + 1
@@ -150,7 +196,7 @@ def _pelas_faixas(res, malha: float) -> None:
     """Fatia 4 (22/11/2026): as lajes com faixas separadas ou editadas armam pelas faixas de esforços."""
     from estructo.lajes import faixas as fx
     for lp in sorted(res.lajes.values(), key=lambda x: x.nome):
-        if lp.armacao is None:
+        if lp.armacao is None or lp.trelicada is not None:
             continue
         regioes = fx.desenho_da_laje(lp, malha, res.lajes)
         if any(r.laje_id == lp.laje_id and (r.editada or r.zona == "demais") for r in regioes):

@@ -81,3 +81,21 @@ def test_botao_grelha_no_editor_de_armaduras(qtbot, grelha):
     j2 = JanelaDocumentoProjeto(sap, projeto=proj, edificio=ed)
     qtbot.addWidget(j2)
     assert j2.botao_grelha.isHidden()
+
+
+def test_faixas_e_memoria_no_visualizador(qtbot, grelha):
+    from estructo_ui.janelas.visualizador_grelha import VisualizadorGrelha
+    proj, ed, ter, _proc = grelha
+    v = VisualizadorGrelha(proj, ed, ter.id)
+    qtbot.addWidget(v)
+    laje = ter.lajes[0]
+    v.escolher(laje.id)
+    assert v.area.faixas == [] and v.memoria.toPlainText() == ""     # nada processado sem pedir
+    v.faixas.setCurrentIndex(v.faixas.findData("x"))
+    assert {r.zona for r in v.area.faixas} == {"máximo", "demais"} and {r.chave for r in v.area.faixas} == {"x"}
+    v.faixas.setCurrentIndex(v.faixas.findData("neg"))
+    assert {r.zona for r in v.area.faixas} == {"negativo"}
+    assert "Md = " in v.memoria.toPlainText() and "D-444" in v.memoria.toPlainText()
+    v.escolher(next(x for x in ter.vigas).id)                       # viga: sem faixas
+    assert v.area.faixas == []
+    v.close()

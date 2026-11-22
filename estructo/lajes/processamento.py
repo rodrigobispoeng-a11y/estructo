@@ -80,6 +80,8 @@ def processar_pavimento(projeto, edificio, pavimento_id: str, ocorrencia: int = 
     dobra = bool(_crit(projeto, edificio, "lajes_positivo_dobra_extremo", pav.id))
     submultiplo = bool(_crit(projeto, edificio, "lajes_negativo_submultiplo_usina", pav.id))
     minimo = round(float(_crit(projeto, edificio, "lajes_negativo_comprimento_minimo", pav.id)) * 100)
+    pm1 = float(_crit(projeto, edificio, "lajes_faixas_pm1", pav.id))
+    pm2 = float(_crit(projeto, edificio, "lajes_faixas_pm2", pav.id))
     dobra_viga = round(float(_crit(projeto, edificio, "lajes_negativo_dobra_viga", pav.id)) * 100)
 
     def cob_viga(v):
@@ -96,7 +98,7 @@ def processar_pavimento(projeto, edificio, pavimento_id: str, ocorrencia: int = 
             continue
         try:
             lp.painel = pn.painel(edificio, pav, pt.ler(laje, pav.id, ocorrencia), cob_viga, lam)
-            lp.momentos = es.momentos(proc, lp.painel, malha)
+            lp.momentos = es.momentos(proc, lp.painel, malha, pm1, pm2)
             lp.dimensionamento = dm.dimensionar(lp.painel, lp.momentos, par)
             lp.armacao = am.armar(lp.dimensionamento, dobra_extremo=dobra, negativo_submultiplo=submultiplo,
                                   negativo_minimo_cm=minimo, negativo_dobra_viga_cm=dobra_viga)

@@ -3,7 +3,9 @@ do TQS: área gráfica com as barras, os nós e os apoios; barra de seleção do
 resultado (cargas, momento fletor, cortante, torçor, deslocamento, reações); árvore dos elementos; painel com os dados
 do elemento escolhido (tabela das estações). A grelha é vista e analisada por pavimento (Eng. Rodrigo, 17/11/2026).
 Pedidos de 22/11/2026 (aberto também do editor de armaduras): esforços das lajes por barra da grelha ou por metro de
-seção, e as envoltórias de máximos e de mínimos de cada finalidade na lista de casos e combinações.
+seção, e as envoltórias de máximos e de mínimos de cada finalidade na lista de casos e combinações. Fatia 4 de lajes
+(«faixas como o TQS»): com «Faixas» ligado, a laje escolhida mostra as regiões de faixas (zona do máximo, demais
+faixas e negativos) com M, As, b e d, e a aba «Memória» mostra o caminho de cada armadura, do pico da grelha à barra.
 
 O dado vem de `estructo.analitico.visualizador_grelha` (sem Qt); esta tela só pinta. Valores na unidade de
 apresentação do projeto (tf, tf·m e cm no perfil TQS). Fundo escuro, como a área gráfica do TQS.
@@ -15,8 +17,8 @@ import math
 from PySide6.QtCore import QPointF, QRectF, Qt, Signal
 from PySide6.QtGui import QBrush, QColor, QFont, QPainter, QPainterPath, QPen, QPolygonF
 from PySide6.QtWidgets import (
-    QCheckBox, QComboBox, QHBoxLayout, QHeaderView, QLabel, QSlider, QSplitter, QTableWidget, QTableWidgetItem,
-    QTreeWidget, QTreeWidgetItem, QVBoxLayout, QWidget)
+    QCheckBox, QComboBox, QHBoxLayout, QHeaderView, QLabel, QPlainTextEdit, QSlider, QSplitter, QTableWidget,
+    QTableWidgetItem, QTabWidget, QTreeWidget, QTreeWidgetItem, QVBoxLayout, QWidget)
 
 from estructo import unidades as un
 from estructo.analitico import visualizador_grelha as vg
@@ -27,6 +29,7 @@ RESULTADOS = (("Cargas", "P"), ("Momento fletor", "M"), ("Força cortante", "V")
 COR_VIGA, COR_LAJE, COR_NO, COR_APOIO = QColor("#F2D95A"), QColor("#4A78F0"), QColor("#C9D3E0"), QColor("#F08A3C")
 COR_POS, COR_NEG, COR_TEXTO = QColor(232, 92, 80), QColor(80, 160, 232), QColor("#E8EDF3")
 FUNDO = QColor(CORES.fundo_vista_escuro)
+COR_ZONA = {"máximo": QColor(240, 150, 60), "demais": QColor(80, 200, 210), "negativo": QColor(220, 90, 220)}
 
 
 def _fmt(v: float, casas: int = 2) -> str:
@@ -58,6 +61,7 @@ class AreaGrelha(QWidget):
         self.mostrar = {"viga": True, "laje": True}
         self.selecionado = ""
         self.por_metro = False
+        self.faixas: list = []                     # lajes.faixas.FaixaDesenho da laje escolhida
         self._t = None
 
     # --- transformação planta → tela
@@ -94,6 +98,8 @@ class AreaGrelha(QWidget):
         self._apoios(pintor)
         if self.resultado == "P":
             self._cargas(pintor)
+        if self.faixas:
+            self._faixas(pintor)
         self._legenda(pintor)
 
     def _visivel(self, b) -> bool:
@@ -234,6 +240,34 @@ class AreaGrelha(QWidget):
                 v, unid = _apresentar(p.valor, c.grandeza)
                 pintor.drawText(topo + QPointF(-24, 14 if p.valor >= 0 else -6), f"{_fmt(v)}")
 
+    def _faixas(self, pintor: QPainter) -> None:
+        """Regiões de faixas da laje escolhida, com M, As, b e d escritos paralelos às barras (como o TQS)."""
+        um = un.unidade_de_apresentacao("momento")
+        for r in self.faixas:
+            x0, y0, x1, y1 = r.retangulo
+            a, b = self._p(x0, y1), self._p(x1, y0)
+            ret = QRectF(a, b).normalized()
+            cor = QColor(COR_ZONA.get(r.zona, COR_TEXTO))
+            fundo = QColor(cor)
+            fundo.setAlpha(45)
+            pintor.setPen(QPen(cor, 1.2, Qt.PenStyle.DashLine))
+            pintor.setBrush(fundo)
+            pintor.drawRect(ret)
+            m = un.de_interna(r.md, "momento", um)
+            texto = f"M={_fmt(m)}  As={_fmt(r.as_)}  b={_fmt(r.b)}  d={_fmt(r.d * 100, 1)}"
+            pintor.save()
+            pintor.translate(ret.center())
+            # positivos: texto paralelo às barras (como o TQS); negativos: ao longo da faixa, sobre a viga
+            vertical = (r.direcao == "y") if r.zona != "negativo" else ret.height() > ret.width()
+            if vertical:
+                pintor.rotate(-90)
+            pintor.setPen(cor.lighter(140))
+            f = QFont("Segoe UI", 8)
+            f.setBold(r.zona == "máximo")
+            pintor.setFont(f)
+            pintor.drawText(QRectF(-180, -9, 360, 18), Qt.AlignmentFlag.AlignCenter, texto)
+            pintor.restore()
+
     def _legenda(self, pintor: QPainter) -> None:
         pintor.setPen(COR_TEXTO)
         c = self.cena
@@ -244,6 +278,9 @@ class AreaGrelha(QWidget):
             mn, _ = _apresentar(c.minimo, c.grandeza)
             pm = "/m nas lajes" if getattr(self, "por_metro", False) and c.grandeza != "w" else ""
             linhas.append(f"máx. {_fmt(mx)}  mín. {_fmt(mn)}  ({u}{pm})")
+        if self.faixas:
+            linhas.append(f"Faixas: M em {un.unidade_de_apresentacao('momento')}/m, As em cm²/m, b em m, d em cm "
+                          "(laranja: zona do máximo; ciano: demais faixas; magenta: negativos)")
         for i, t in enumerate(linhas):
             pintor.drawText(QPointF(14, 22 + 16 * i), t)
         pintor.setPen(QColor(CORES.ambar))
@@ -283,6 +320,7 @@ class VisualizadorGrelha(QWidget):
         self.setWindowTitle(f"Estructo • Visualizador de grelha • {edificio.nome}")
         self.proc = None
         self._cache: dict[str, object] = {}
+        self._lajes: dict[str, object] = {}       # pavimento → lajes.processamento.ProcessamentoLajes
 
         topo = QHBoxLayout()
         self.pavimento = QComboBox()
@@ -308,6 +346,13 @@ class VisualizadorGrelha(QWidget):
                                      "tributária dela (por metro de seção)")
         self.valores = QCheckBox("Valores")
         self.valores.setChecked(True)
+        self.faixas = QComboBox()
+        self.faixas.setObjectName("faixasLaje")
+        for rotulo, chave in (("Sem faixas", None), ("Positivos em x", "x"), ("Positivos em y", "y"),
+                              ("Negativos", "neg")):
+            self.faixas.addItem(rotulo, chave)
+        self.faixas.setToolTip("Na laje escolhida: as faixas da grelha agrupadas como no TQS (%M1, %M2), com M, As, b "
+                               "e d, e a memória de cada armadura")
         self.escala = QSlider(Qt.Orientation.Horizontal)
         self.escala.setRange(20, 300)
         self.escala.setValue(100)
@@ -320,6 +365,8 @@ class VisualizadorGrelha(QWidget):
         topo.addWidget(self.vigas)
         topo.addWidget(self.lajes)
         topo.addWidget(self.valores)
+        topo.addWidget(QLabel("Faixas"))
+        topo.addWidget(self.faixas)
         topo.addWidget(QLabel("Escala do diagrama"))
         topo.addWidget(self.escala)
         topo.addStretch(1)
@@ -340,7 +387,14 @@ class VisualizadorGrelha(QWidget):
         dl.setContentsMargins(6, 6, 6, 6)
         dl.addWidget(QLabel("Dados do elemento"))
         dl.addWidget(self.titulo_dados)
-        dl.addWidget(self.tabela, 1)
+        self.memoria = QPlainTextEdit()
+        self.memoria.setObjectName("memoriaLaje")
+        self.memoria.setReadOnly(True)
+        self.memoria.setPlaceholderText("Escolha uma laje para ver a memória do dimensionamento")
+        self.abas = QTabWidget()
+        self.abas.addTab(self.tabela, "Estações")
+        self.abas.addTab(self.memoria, "Memória da laje")
+        dl.addWidget(self.abas, 1)
 
         divisao = QSplitter(Qt.Orientation.Horizontal)
         divisao.addWidget(self.arvore)
@@ -358,6 +412,8 @@ class VisualizadorGrelha(QWidget):
         self.unidade_laje.currentIndexChanged.connect(lambda _i: self.redesenhar())
         for c in (self.vigas, self.lajes, self.valores):
             c.toggled.connect(lambda _v: self.redesenhar())
+        self.faixas.currentIndexChanged.connect(lambda _i: self._atualizar_laje())
+        self.abas.currentChanged.connect(lambda _i: self._atualizar_laje())
         self.escala.valueChanged.connect(lambda _v: self.redesenhar())
         self.area.elementoClicado.connect(self.escolher)
         self.arvore.itemClicked.connect(lambda it, _c: self.escolher(it.data(0, Qt.ItemDataRole.UserRole) or ""))
@@ -483,3 +539,41 @@ class VisualizadorGrelha(QWidget):
                 for k in range(grupo.childCount()):
                     it = grupo.child(k)
                     it.setSelected(it.data(0, Qt.ItemDataRole.UserRole) == elemento_id)
+        self._atualizar_laje()
+
+    # --- faixas e memória da laje (fatia 4 de lajes)
+    def processamento_lajes(self):
+        """As lajes do pavimento processadas sobre a grelha já resolvida (uma vez por pavimento)."""
+        from estructo.lajes import processamento as lp
+        pid = self.pavimento.currentData()
+        if pid not in self._lajes:
+            self._lajes[pid] = lp.processar_pavimento(self.projeto, self.edificio, pid, proc=self.proc)
+        return self._lajes[pid]
+
+    def _atualizar_laje(self) -> None:
+        from estructo.lajes import faixas as fx
+        from estructo.lajes import memoria as me
+        sel = self.area.selecionado
+        pav = self._pav()
+        e_laje = bool(sel) and pav is not None and any(x.id == sel for x in pav.lajes)
+        filtro = self.faixas.currentData()
+        quer = filtro is not None or self.abas.currentWidget() is self.memoria
+        if not (e_laje and quer and self.proc is not None):
+            self.area.faixas = []
+            if not e_laje:
+                self.memoria.setPlainText("")
+            self.area.update()
+            return
+        res = self.processamento_lajes()
+        lpj = res.lajes.get(sel)
+        if lpj is None:
+            self.area.faixas, txt = [], "Laje fora do processamento de lajes maciças"
+        else:
+            from estructo.lajes import processamento as lp
+            malha = float(lp._crit(self.projeto, self.edificio, "grelha_espacamento_macica", pav.id))
+            self.area.faixas = [r for r in fx.desenho_da_laje(lpj, malha)
+                                if (r.zona == "negativo") == (filtro == "neg") and (filtro == "neg" or
+                                                                                    r.chave == filtro)]
+            txt = me.texto(me.memoria_laje(lpj, res.lajes))
+        self.memoria.setPlainText(txt)
+        self.area.update()

@@ -1,0 +1,242 @@
+"""Fatia 1 de lajes (21/11/2026): plantas de armação positiva e negativa das lajes maciças do pavimento. Sem Qt.
+
+Arranjo do exemplo do TQS (`REF-TQS/DXF EXEMPLOS/L_3_14_Armacao_positiva_de_lajes.DXF` e `L_3_15`, fora do repositório;
+resumo em `docs/desenho/LAJES-REFERENCIA.md` 2 e 3), com as regras já firmadas no projeto:
+
+- uma planta por face (positiva e negativa), com a forma do pavimento ao fundo (vigas, pilares com os títulos deles
+  «V1 20/60» / «P1» e «20/20» em linha própria, que o critério `lajes_titulos_forma` desliga, e o nome da laje com a espessura «L1 h=10»); vigas em linha fina de 0,15 mm e pilares em 0,2 mm (pedido de 21/11/2026);
+- uma barra representativa POR FAIXA (D-140), na posição real em planta, com as dobras rebatidas na planta;
+- a faixa de distribuição atravessando a barra, de face a face das vigas, com a SETA ABERTA nas pontas (escolha do
+  Eng. Rodrigo, 21/11/2026) e a largura entre parênteses «(680)»;
+- a chamada paralela ao trecho reto e centrada nele, do lado oposto às dobras, numa linha «35 N1 ø 8 C/19 C=324»
+  quando cabe no trecho reto e em duas («15 N1 ø 5» / «C/19 C=72») quando o ferro é curto (ponto decimal), com o comprimento do trecho reto do outro lado e o de cada dobra junto da ponta
+  (L_3_14/L_3_15; pedido do Eng. Rodrigo, 21/11/2026: o texto alinhado com o ferro);
+- título «<pavimento> - Armadura positiva» em cima e «(ESCALA 1:50)» em linha própria logo abaixo;
+- sem tabela, resumo ou notas no detalhe: só na prancha (regra de 16/11/2026);
+- cantos vivos nas dobras das barras de bitola menor que 12.5 mm; arco do pino só a partir de 12.5 (21/11/2026);
+- textos dos ferros em Romans no nível «Textos de armação»; ferros no nível «Armaduras» (camada FERRO, cor 160).
+
+Coordenadas do documento: as do modelo (m), em 1:E.
+"""
+from __future__ import annotations
+
+import math
+
+from estructo.desenho import documento as dd
+from estructo.desenho.detalhes_tipicos import Primitiva
+from estructo.desenho.ferro_desenho import FONTE_FERRO, FORMATO_LAJE, Ferro
+from estructo.lajes import dimensionamento as dm
+from estructo.modelo.elementos import DesenhoPlanta
+
+N_FORMA, N_PILAR, N_FERRO, N_NOME, N_TITULO, N_ESCALA, N_ROTULO = 253, 254, 220, 221, 222, 223, 224
+NIVEIS = ((N_FORMA, "Vigas (forma de fundo)"), (N_PILAR, "Pilares"), (N_FERRO, "Armaduras"), (N_NOME, "Nome das lajes"),
+          (N_TITULO, "Título"), (N_ESCALA, "Escala do título"), (N_ROTULO, "Títulos de vigas e pilares"))
+E = 50
+TITULO_MM, ESCALA_MM, NOME_MM, DIM_MM = 4.0, 2.0, 3.0, 2.0
+DIMENSAO_MM = DIM_MM              # dimensão de viga e pilar, igual à da laje (2 mm; pedido de 22/11/2026)
+AFASTA_TITULO_VIGA_MM = 1.0      # do título da viga até a linha da face
+ROTULO_MM = NOME_MM                # título de vigas e pilares, igual ao da laje (3 mm; pedido de 22/11/2026)
+TITULO_ACIMA_MM = 12.0           # base do título acima do topo da planta (fora das faixas e chamadas)
+ROTULOS = {dm.INFERIOR: "Armadura positiva", dm.SUPERIOR: "Armadura negativa"}
+TIPO = "laje"
+BITOLA_COM_ARCO = 12.5           # mm: abaixo dela os cantos das dobras ficam vivos na planta (Eng. Rodrigo, 21/11/2026)
+
+
+def _texto(nivel, texto, ponto, altura_mm, angulo=0.0, fonte=FONTE_FERRO):
+    """Texto em Romans (todos os textos dos detalhes, regra de 16/11/2026)."""
+    return dd.ObjetoDesenho(nivel=nivel, anotacao=DesenhoPlanta(tipo="Texto", pontos=[tuple(ponto)], texto=texto,
+                                                                altura_texto=altura_mm, angulo=angulo, fonte=fonte))
+
+
+def _forma(objetos, edificio, pavimento_id, mm, titulos: bool = True) -> None:
+    """Vigas e pilares do pavimento (contornos da planta de fôrmas, sem os vizinhos), com os títulos deles na posição
+    da planta de fôrmas («V1 20/60», «P1 20/20»; critério `lajes_titulos_forma`, pedido de 21/11/2026)."""
+    from estructo import planta as pl
+    from estructo.desenho.fonte_romans import largura_do_texto
+    for fig in pl.figuras_da_planta(edificio, pavimento_id, vizinhos="Nenhum"):
+        if fig.tipo == "Viga":
+            for a, b in (fig.arestas or ()):
+                objetos.append(dd.ObjetoDesenho(nivel=N_FORMA, primitiva=Primitiva("Linha", [tuple(a), tuple(b)])))
+        elif fig.tipo == "Pilar":
+            for c in fig.contornos:
+                objetos.append(dd.ObjetoDesenho(nivel=N_PILAR, primitiva=Primitiva(
+                    "Polilinha", [tuple(p) for p in c], fechada=True)))
+        else:
+            continue
+        rotulo = fig.rotulo
+        if not titulos or not rotulo:
+            continue
+        if fig.tipo == "Pilar" and fig.contornos:
+            # pilar: o nome e, em linha própria logo abaixo, a dimensão (22/11/2026), a partir do vértice inferior
+            # direito do contorno, para fora do pilar (texto começando à direita do vértice, descendo)
+            pts = [p for c in fig.contornos for p in c]
+            vx = max(p[0] for p in pts)
+            vy = min(p[1] for p in pts)
+            base = vy - (0.5 + ROTULO_MM) * mm                       # 0,5 mm abaixo do vértice
+            if fig.titulo:
+                objetos.append(_texto(N_ROTULO, fig.titulo, (vx + 0.5 * mm, base), ROTULO_MM))
+            if fig.dimensao:                         # dimensão menor que o nome (22/11/2026)
+                objetos.append(_texto(N_ROTULO, fig.dimensao, (vx + 0.5 * mm, base - (0.6 * ROTULO_MM + DIMENSAO_MM) * mm),
+                                      DIMENSAO_MM))
+            continue
+        ang = math.radians(fig.angulo_rotulo)
+        x, y = fig.posicao_rotulo
+        # viga: o título afastado da linha da face, para o lado em que já está (pedido de 22/11/2026)
+        nrm = (-math.sin(ang), math.cos(ang))
+        e0 = fig.eixo[0] if fig.eixo else (x, y)
+        lado = 1.0 if (x - e0[0]) * nrm[0] + (y - e0[1]) * nrm[1] >= 0 else -1.0
+        x, y = x + lado * nrm[0] * AFASTA_TITULO_VIGA_MM * mm, y + lado * nrm[1] * AFASTA_TITULO_VIGA_MM * mm
+        # a anotação «Texto» guarda a inserção à esquerda: centro e fim recuam a largura real da Romans
+        # o nome com ROTULO_MM e a dimensão menor (DIMENSAO_MM) na mesma linha, depois de um espaço (22/11/2026)
+        partes = [(fig.titulo or rotulo, ROTULO_MM)] + ([(fig.dimensao, DIMENSAO_MM)] if fig.titulo and fig.dimensao
+                                                         else [])
+        esp = largura_do_texto(" ", ROTULO_MM)
+        total = sum(largura_do_texto(t, h) for t, h in partes) + esp * (len(partes) - 1)
+        avanco = -{"inicio": 0.0, "fim": 1.0}.get(fig.ancora_rotulo, 0.5) * total
+        for t, h in partes:
+            objetos.append(_texto(N_ROTULO, t, (x + avanco * mm * math.cos(ang), y + avanco * mm * math.sin(ang)), h,
+                                  ang))
+            avanco += largura_do_texto(t, h) + esp
+
+
+def _ferro(faixa, pos, painel, h_dobra, marca) -> Ferro:
+    """A barra representativa da faixa: trecho reto na planta e as dobras rebatidas (perpendiculares à barra, no
+    sentido fixo do TQS), e a faixa de distribuição de face a face cruzando a barra."""
+    (xa, ya), (xb, yb) = faixa.eixo
+    d = faixa.direcao or pos.direcao
+    # lado das dobras na planta, fixo como no TQS (L_3_14/L_3_15; Eng. Rodrigo, 21/11/2026): positiva com o U para cima
+    # na barra horizontal e para a esquerda na vertical; negativa ao contrário (para baixo e para a direita)
+    cx, cy = (painel.x0 + painel.x1) / 2, (painel.y0 + painel.y1) / 2
+    positiva = pos.face != dm.SUPERIOR
+    if d == "x":
+        sg = 1.0 if positiva else -1.0
+        perna = [(0.0, sg * h_dobra[0]), (0.0, sg * h_dobra[1])]
+    else:
+        sg = -1.0 if positiva else 1.0
+        perna = [(sg * h_dobra[0], 0.0), (sg * h_dobra[1], 0.0)]
+    pts = [(xa, ya), (xb, yb)]
+    if h_dobra[0] > 0:
+        pts.insert(0, (xa + perna[0][0], ya + perna[0][1]))
+    if h_dobra[1] > 0:
+        pts.append((xb + perna[1][0], yb + perna[1][1]))
+    # faixa: na outra direção, de face a face, cruzando a barra a 1/4 (principal) ou 3/4 (secundário) do trecho reto;
+    # no negativo, a 0,85 do trecho reto a partir da viga (perto da ponta de dentro): a largura da faixa, escrita junto
+    # da ponta direita da faixa vizinha, não passa por cima desta (21/11/2026)
+    outra = "y" if d == "x" else "x"
+    f0, f1 = painel.faces(outra)
+    if pos.face == dm.SUPERIOR:
+        dentro_b = math.dist((xb, yb), (cx, cy)) < math.dist((xa, ya), (cx, cy))
+        frac = 0.85 if dentro_b else 0.15
+    else:
+        frac = 0.75 if pos.papel == dm.SECUNDARIA else 0.25
+    u = (xa + frac * (xb - xa), ya + frac * (yb - ya))
+    if d == "x":
+        ini, fim = (u[0], f0), (u[0], f1)
+    else:
+        ini, fim = (f0, u[1]), (f1, u[1])
+    # chamada: ao longo do trecho reto (uma ou duas linhas), centrada nele (ferro_desenho._textos_laje, como o TQS)
+    return Ferro(pontos=pts, bitola=pos.bitola, aco="50A" if pos.bitola > 5.0 else "60A", marca=marca,
+                 faixa=[ini, fim, pos.espacamento, faixa.quantidade], tipo="generico",
+                 comprimento_cm=pos.comprimento_cm, arcos=None if pos.bitola >= BITOLA_COM_ARCO else [])
+
+
+FOLGA_TEXTO_FAIXA_MM = 1.0
+
+
+def _afastar_textos_das_faixas(ferros, mm) -> None:
+    """A largura «(L)» de cada faixa fica junto da ponta direita dela (no sentido de leitura); se a faixa de outra
+    barra cruza ali, o texto recua até depois do cruzamento (pedido de 21/11/2026: texto da faixa à direita)."""
+    from estructo.desenho import ferro_desenho as fd
+    from estructo.desenho.fonte_romans import largura_do_texto
+    alt = fd._altura("texto.faixa")
+    linhas = [(f, tuple(f.faixa[0]), tuple(f.faixa[1])) for f in ferros if f.faixa]
+    for f, a, b in linhas:
+        horizontal = abs(a[1] - b[1]) < 1e-9
+        k = 0 if horizontal else 1                     # a coordenada ao longo da faixa (leitura: +x ou +y)
+        fim = max(a[k], b[k])
+        outro = a[1 - k]
+        largura = largura_do_texto(f"({round(math.dist(a, b) * 100):d})", alt)
+        for _g, c, d in linhas:
+            if _g is f or (abs(c[1] - d[1]) < 1e-9) == horizontal:
+                continue
+            lo, hi = sorted((c[1 - k], d[1 - k]))
+            if not lo - 1e-9 <= outro <= hi + 1e-9:
+                continue
+            dc = (fim - c[k]) / mm                        # mm de papel da ponta até o cruzamento
+            r0 = fd.recuo_texto_faixa_laje_mm(f)
+            if r0 - FOLGA_TEXTO_FAIXA_MM <= dc <= r0 + largura + FOLGA_TEXTO_FAIXA_MM:
+                f.recuo_texto_faixa_mm += dc + FOLGA_TEXTO_FAIXA_MM - r0
+
+
+def documento(edificio, pavimento, processadas: list, face: str, escala: int = E,
+              titulos_forma: bool = True) -> dd.DocumentoDesenho:
+    """Documento «armadura_laje» da planta `face` (inferior = positiva, superior = negativa) do `pavimento`, com as
+    lajes processadas (`lajes.processamento.LajeProcessada` com armação)."""
+    mm = escala / 1000.0
+    objetos: list = []
+    _forma(objetos, edificio, pavimento.id, mm, titulos_forma)
+    xs, ys = [], []
+    proxima = 0
+    for lp in processadas:
+        p = lp.painel
+        xs += [p.x0, p.x1]
+        ys += [p.y0, p.y1]
+        # nome e espessura no centro da laje (TQS: NOMELAJE e DIMLAJE), onde as barras representativas não passam
+        base = ((p.x0 + p.x1) / 2 - 0.3 * NOME_MM * mm * len(lp.nome), (p.y0 + p.y1) / 2)
+        objetos.append(_texto(N_NOME, lp.nome, base, NOME_MM))
+        objetos.append(_texto(N_NOME, f"h={round(p.h * 100):d}", (base[0], base[1] - 1.6 * NOME_MM * mm), DIM_MM))
+        for pos in lp.armacao.da_face(face):
+            # numeração por planta (como o TQS: N1, N2... na positiva e de novo na negativa), na ordem das lajes
+            proxima += 1
+            h_dobra = (pos.trechos[0] / 100, pos.trechos[2] / 100)
+            for faixa in pos.faixas:
+                objetos.append(dd.ObjetoDesenho(nivel=N_FERRO, ferro=_ferro(faixa, pos, p, h_dobra, proxima)))
+    _afastar_textos_das_faixas([o.ferro for o in objetos if o.ferro is not None], mm)
+    nome = f"{pavimento.nome} - {ROTULOS[face]}"
+    if xs:
+        x0, y1 = min(xs), max(ys)
+        objetos.append(_texto(N_TITULO, nome, (x0, y1 + TITULO_ACIMA_MM * mm), TITULO_MM))
+        objetos.append(_texto(N_ESCALA, f"(ESCALA 1:{escala})", (x0, y1 + (TITULO_ACIMA_MM - 2.2 * ESCALA_MM) * mm),
+                              ESCALA_MM))
+    doc = dd.DocumentoDesenho(tipo="armadura_laje", nome=nome, escala=escala,
+                              niveis=[dd.NivelDesenho(n, t) for n, t in NIVEIS], objetos=objetos)
+    doc.aplicacao = {"tipo": TIPO, "formato": FORMATO_LAJE, "escala": escala, "face": face,
+                     "lajes": [lp.laje_id for lp in processadas], "objetos": [o.id for o in doc.objetos]}
+    return doc
+
+
+def documentos(projeto, edificio) -> tuple[list, list[str]]:
+    """As plantas positiva e negativa de cada pavimento com lajes maciças processadas."""
+    from estructo import criterios as cr
+    from estructo.lajes import processamento as lpr
+    from estructo.desenho.montagem import chave_natural
+    docs, avisos = [], []
+    crit = getattr(projeto, "criterios", ()) or ()
+    for pav in sorted(edificio.pavimentos, key=lambda p: p.cota):
+        if not pav.lajes:
+            continue
+        try:
+            res = lpr.processar_pavimento(projeto, edificio, pav.id)
+        except Exception as erro:          # grelha que não monta: o pavimento fica de fora, com aviso
+            avisos.append(f"{pav.nome}: grelha não resolvida ({str(erro)[:160]})")
+            continue
+        boas = []
+        for lp in sorted(res.lajes.values(), key=lambda x: chave_natural(x.nome)):
+            if not lp.ok:
+                avisos.append(f"{pav.nome} {lp.nome}: não detalhada ({lp.erro})")
+                continue
+            boas.append(lp)
+            avisos += [f"{pav.nome} {lp.nome}: {a}" for a in lp.avisos]
+        if not boas:
+            continue
+        escala = int(str(cr.valor_efetivo("lajes_escala_planta", crit, edificio.norma, edificio=edificio.id,
+                                          pavimento=pav.id).valor).split(":")[1])
+        titulos = bool(cr.valor_efetivo("lajes_titulos_forma", crit, edificio.norma, edificio=edificio.id,
+                                        pavimento=pav.id).valor)
+        for face in (dm.INFERIOR, dm.SUPERIOR):        # positiva primeiro, como no TQS
+            if any(p.face == face for lp in boas for p in lp.armacao.posicoes):
+                doc = documento(edificio, pav, boas, face, escala, titulos)
+                doc.pavimento_id = pav.id
+                docs.append(doc)
+    return docs, avisos
+

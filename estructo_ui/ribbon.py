@@ -409,6 +409,10 @@ ETAPAS: tuple[Etapa, ...] = (
                                   _p("modelagem.carga_pontual", "Carga pontual", "carga_pontual", palavras=("concentrada",)),
                                   _p("modelagem.carga_distribuida", "Carga distribuída", "carga_distribuida",
                                      palavras=("linear", "área")),
+                                  _p("cargas.parede_laje", "Parede sobre laje", "carga_distribuida",       # D-467
+                                     palavras=("alvenaria", "linear", "parede")),
+                                  _p("cargas.linear_viga", "Carga em trecho de viga", "carga_distribuida",   # D-467
+                                     palavras=("linear", "parcial", "trecho")),
                                   _p("cargas.adicional_laje", "Adicional em laje", "carga_adicional_laje"),
                                   _p("cargas.area_viga_faixa", "Por área sobre viga-faixa", "carga_area_viga_faixa"))),
             # D.2L, pedidos MOD-14 a MOD-16 de 07/11/2026

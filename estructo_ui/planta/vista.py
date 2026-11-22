@@ -71,6 +71,8 @@ COMANDOS_ANOTACAO = {**COMANDOS_PONTO_MODELADOR,"texto": ("Texto", "planta", 1),
                      "carga_pontual": ("CargaPontual", "", 1),  # D-461: clique no ponto da carga
                      "cobertura": ("CargaCobertura", "", 2),   # D-464: dois cantos opostos do retângulo
                      "impacto_pilar": ("ImpactoPilar", "", 1),  # D-465: clique no pilar
+                     "parede_laje": ("ParedeLaje", "", 10 ** 6),  # D-467: vértices até o Enter
+                     "carga_viga": ("CargaViga", "", 2),        # D-467: início e fim do trecho
                      "dividir_viga": ("DividirViga", "", 1),   # J.15i: clique na viga, no ponto do corte
                      "ajustar_face": ("AjustarFace", "", 2),   # J.15k: clique na face da viga e na face do outro
                      "viga_viga": ("VigaViga", "", 2),         # J.15o: perto da ponta da viga 1 e da viga 2
@@ -3986,26 +3988,31 @@ class VistaPlanta(VistaDesenho2D):
         eixos = {f.elemento_id: (f.eixo_centroide or f.eixo) for f in self.figuras
                  if f.camada == "ativo" and f.tipo == "Viga"}
         for viga in pav.vigas:
-            pts = [tuple(map(float, q)) for q in eixos.get(viga.id, ())]
-            if not viga.cargas or len(pts) < 2:
-                continue
+            inteiras = [c for c in viga.cargas if getattr(c, "trecho", None) is None]
+            # D-467: a carga do trecho tem o retângulo e o «CL» só no trecho (pelo eixo do lançamento)
+            grupos = [([tuple(map(float, q)) for q in eixos.get(viga.id, ())], inteiras)] if inteiras else []
+            grupos += [(cp.subpolilinha(viga.pontos, *c.trecho), [c]) for c in viga.cargas
+                       if getattr(c, "trecho", None) is not None]
             meia = float(viga.b) * (0.5 - cp.RECUO_VIGA)
-            caminho = QPainterPath()
-            caminho.setFillRule(Qt.FillRule.WindingFill)
-            for a, b in zip(pts, pts[1:]):
-                quad = cp.faixa(a, b, meia)
-                if quad:
-                    caminho.addPolygon(QPolygonF([QPointF(*q) for q in quad]))
-                    caminho.closeSubpath()
-            item = QGraphicsPathItem(caminho)
-            item.setPen(QPen(Qt.PenStyle.NoPen))
-            item.setBrush(QBrush(QColor(cores["viga"])))
-            item.setZValue(Z["Viga"] + 0.3)
-            item.setData(1, "carga_viga")
-            self.cena.addItem(item)
-            a, b = cp.trecho_mais_longo(pts)
-            meio = ((a[0] + b[0]) / 2, (a[1] + b[1]) / 2)
-            self._texto_carga(cp.rotulo_linear(viga.cargas), meio, cp.angulo_legivel(a, b), cores["texto"], item)
+            for pts, cargas in grupos:
+                if len(pts) < 2:
+                    continue
+                caminho = QPainterPath()
+                caminho.setFillRule(Qt.FillRule.WindingFill)
+                for a, b in zip(pts, pts[1:]):
+                    quad = cp.faixa(a, b, meia)
+                    if quad:
+                        caminho.addPolygon(QPolygonF([QPointF(*q) for q in quad]))
+                        caminho.closeSubpath()
+                item = QGraphicsPathItem(caminho)
+                item.setPen(QPen(Qt.PenStyle.NoPen))
+                item.setBrush(QBrush(QColor(cores["viga"])))
+                item.setZValue(Z["Viga"] + 0.3)
+                item.setData(1, "carga_viga")
+                self.cena.addItem(item)
+                a, b = cp.trecho_mais_longo(pts)
+                meio = ((a[0] + b[0]) / 2, (a[1] + b[1]) / 2)
+                self._texto_carga(cp.rotulo_linear(cargas), meio, cp.angulo_legivel(a, b), cores["texto"], item)
         for c in getattr(pav, "cargas_pontuais", ()):
             if not c.pontos:
                 continue

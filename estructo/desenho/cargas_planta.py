@@ -104,3 +104,21 @@ def faixa(a, b, meia_largura: float) -> list[tuple[float, float]]:
 def trecho_mais_longo(pontos) -> tuple[tuple[float, float], tuple[float, float]] | None:
     pares = [(tuple(a), tuple(b)) for a, b in zip(pontos, pontos[1:])]
     return max(pares, key=lambda p: math.dist(*p)) if pares else None
+
+
+def subpolilinha(pontos, s0: float, s1: float) -> list[tuple[float, float]]:
+    """D-467: o pedaço da polilinha entre as abscissas s0 e s1 (m a partir do primeiro ponto)."""
+    pts = [tuple(map(float, q)) for q in pontos]
+    saida, inicio = [], 0.0
+    for a, b in zip(pts, pts[1:]):
+        lg = math.dist(a, b)
+        fim = inicio + lg
+        u0, u1 = max(s0, inicio), min(s1, fim)
+        if u1 > u0 and lg > 0.0:
+            p0 = (a[0] + (b[0] - a[0]) * (u0 - inicio) / lg, a[1] + (b[1] - a[1]) * (u0 - inicio) / lg)
+            p1 = (a[0] + (b[0] - a[0]) * (u1 - inicio) / lg, a[1] + (b[1] - a[1]) * (u1 - inicio) / lg)
+            if not saida:
+                saida.append(p0)
+            saida.append(p1)
+        inicio = fim
+    return saida

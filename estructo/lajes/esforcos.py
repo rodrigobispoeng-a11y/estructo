@@ -32,6 +32,7 @@ class MomentosLaje:
     barras: int = 0
     faixas: dict = field(default_factory=dict)        # "x"/"y" (positivos) e lado (negativos) → [fx.Faixa]
     agrupamentos: dict = field(default_factory=dict)  # direção → fx.Agrupamento dos positivos
+    alcance_negativo: dict = field(default_factory=dict)  # lado → m do eixo até a última estação com m < 0
 
 
 def _direcao(b) -> str | None:
@@ -43,7 +44,8 @@ def _direcao(b) -> str | None:
     return None
 
 
-def momentos(proc, painel, malha: float, pm1: float = 0.90, pm2: float = 0.05) -> MomentosLaje:
+def momentos(proc, painel, malha: float, pm1: float = 0.90, pm2: float = 0.05,
+             regra_demais: str = fx.DEMAIS_MEDIA) -> MomentosLaje:
     """Envoltória de ELU dos momentos por metro do `painel` na grelha resolvida `proc`
     (`vigas.processamento.ProcessamentoGrelha`). `malha`: espaçamento da malha (critério da grelha), m."""
     snap = proc.snapshot
@@ -76,6 +78,13 @@ def momentos(proc, painel, malha: float, pm1: float = 0.90, pm2: float = 0.05) -
                     res.positivo[d] = m
                     res.origem[d] = c.nome
                 if m < 0:
+                    # alcance do negativo (o TQS cota a faixa negativa até onde o momento troca de sinal)
+                    l0, l1 = painel.lados_da_direcao(d)
+                    e0, e1 = painel.eixos(d)
+                    coord_d = p[0] if d == "x" else p[1]
+                    perto, dist = (l0, coord_d - e0) if coord_d - e0 <= e1 - coord_d else (l1, e1 - coord_d)
+                    if dist > res.alcance_negativo.get(perto, 0.0):
+                        res.alcance_negativo[perto] = dist
                     for lado in painel.lados_da_direcao(d):
                         ap = painel.apoios[lado]
                         eixo = {"x0": painel.x0, "x1": painel.x1, "y0": painel.y0, "y1": painel.y1}[lado]
@@ -88,7 +97,7 @@ def momentos(proc, painel, malha: float, pm1: float = 0.90, pm2: float = 0.05) -
     for (chave, _t), f in sorted(picos.items(), key=lambda kv: (kv[0][0], kv[0][1])):
         res.faixas.setdefault(chave, []).append(f)
     for d in ("x", "y"):
-        res.agrupamentos[d] = fx.agrupar([f for f in res.faixas.get(d, []) if f.m > 0], pm1, pm2)
+        res.agrupamentos[d] = fx.agrupar([f for f in res.faixas.get(d, []) if f.m > 0], pm1, pm2, regra_demais)
     return res
 
 

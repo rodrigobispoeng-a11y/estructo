@@ -11,6 +11,7 @@ from dataclasses import dataclass, field
 
 from estructo import unidades as un
 from estructo.lajes import dimensionamento as dm
+from estructo.lajes import faixas as fx
 from estructo.lajes.painel import oposto
 
 
@@ -95,8 +96,12 @@ def memoria_laje(lp, vizinhas: dict | None = None) -> list[ItemMemoria]:
                 it.linhas.append(f"zona do máximo: {eixo} = {_n(z0)} a {_n(z1)} m ({len(g.zona_max)} faixa(s)), "
                                  f"Md = Mmáx = {fmt.m(g.md_zona_max)}")
                 if g.demais:
-                    it.linhas.append(f"demais {len(g.demais)} faixa(s): igualadas pelo maior momento entre elas, "
-                                     f"{fmt.m(g.md_demais)} (hipótese conservadora da D-444)")
+                    como = "por M̄, como o TQS" if g.regra_demais == fx.DEMAIS_MEDIA else \
+                        "pelo maior momento entre elas (critério «maior das demais»)"
+                    acima = [f for f in g.demais if f.m > g.md_demais + 1e-9]
+                    it.linhas.append(f"demais {len(g.demais)} faixa(s): igualadas {como}, {fmt.m(g.md_demais)}"
+                                     + (f"; {len(acima)} delas com m até {fmt.m(max(f.m for f in acima))} "
+                                        f"(dentro da tolerância %M2)" if acima else ""))
                 it.linhas.append("nesta versão a laje tem uma armadura só nesta direção, com o Md da zona do máximo")
             else:
                 it.linhas.append("sem momento positivo na grelha nesta direção: só a armadura mínima")

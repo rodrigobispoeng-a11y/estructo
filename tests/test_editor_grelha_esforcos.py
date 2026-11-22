@@ -83,19 +83,43 @@ def test_botao_grelha_no_editor_de_armaduras(qtbot, grelha):
     assert j2.botao_grelha.isHidden()
 
 
-def test_faixas_e_memoria_no_visualizador(qtbot, grelha):
+def test_memoria_no_visualizador(qtbot, grelha):
     from estructo_ui.janelas.visualizador_grelha import VisualizadorGrelha
     proj, ed, ter, _proc = grelha
     v = VisualizadorGrelha(proj, ed, ter.id)
     qtbot.addWidget(v)
-    laje = ter.lajes[0]
-    v.escolher(laje.id)
-    assert v.area.faixas == [] and v.memoria.toPlainText() == ""     # nada processado sem pedir
-    v.faixas.setCurrentIndex(v.faixas.findData("x"))
-    assert {r.zona for r in v.area.faixas} == {"máximo", "demais"} and {r.chave for r in v.area.faixas} == {"x"}
-    v.faixas.setCurrentIndex(v.faixas.findData("neg"))
-    assert {r.zona for r in v.area.faixas} == {"negativo"}
+    v.escolher(ter.lajes[0].id)
+    assert v.memoria.toPlainText() == ""                            # nada processado sem pedir
+    v.abas.setCurrentWidget(v.memoria)
     assert "Md = " in v.memoria.toPlainText() and "D-444" in v.memoria.toPlainText()
-    v.escolher(next(x for x in ter.vigas).id)                       # viga: sem faixas
-    assert v.area.faixas == []
     v.close()
+
+
+def test_faixas_sobre_a_planta_e_propriedades(qtbot, grelha):
+    """Pedido de 22/11: faixas sobre a planta do pavimento, M+/M− e →/↑ como o TQS, propriedades no botão direito."""
+    from estructo.lajes import planta_faixas as pf
+    from estructo_ui.folha.editor_documento import JanelaDocumentoProjeto
+    proj, ed, ter, proc = grelha
+    doc = dc.DocumentoDesenho(tipo="armadura_laje", nome="Térreo - Armadura positiva")
+    doc.aplicacao = {"tipo": "laje", "lajes": [ter.lajes[0].id]}
+    j = JanelaDocumentoProjeto(doc, projeto=proj, edificio=ed)
+    qtbot.addWidget(j)
+    assert not j.botao_faixas.isHidden()
+    f = j.abrir_faixas()
+    assert f is not None and f.parent() is j and f.pavimento.currentData() == ter.id
+    c = f.area.cena
+    assert len(c.vigas) >= 5 and c.pilares and {n for n, _c, _i in c.lajes} == {"L1", "L2"}
+    assert c.faixas and all(not r.negativo and r.direcao == "x" for r in c.faixas)
+    assert {r.lajes[0] for r in c.faixas} == {"L1", "L2"}           # as duas lajes na mesma planta
+    f.escolher(pf.NEGATIVOS, "x")
+    negs = f.area.cena.faixas
+    cont = [r for r in negs if len(r.lajes) == 2]
+    assert len(cont) == 1 and cont[0].lajes == ("L1", "L2") and len(cont[0].cotas) == 2   # uma vez, nas duas lajes
+    d = f.propriedades(cont[0])
+    assert d.tabela.rowCount() == len(d.resistentes) > 0
+    f.close()
+    sap = dc.DocumentoDesenho(tipo="armadura_fundacao", nome="S1")
+    sap.aplicacao = {"tipo": "sapata"}
+    j2 = JanelaDocumentoProjeto(sap, projeto=proj, edificio=ed)
+    qtbot.addWidget(j2)
+    assert j2.botao_faixas.isHidden()

@@ -107,7 +107,16 @@ class JanelaDocumentoProjeto(EdicaoDocumento, QDialog):
         botoes.addButton(self.botao_grelha, QDialogButtonBox.ButtonRole.ActionRole)
         # depois do addButton: a caixa de botões mostra o que recebe
         self.botao_grelha.setVisible(bool(elementos_da_grelha(doc)) and edificio is not None)
+        # fatia 4 de lajes (22/11/2026): faixas de esforços sobre a planta do pavimento, como o editor de lajes do TQS
+        self.botao_faixas = QPushButton("Faixas de esforços")
+        self.botao_faixas.setObjectName("faixasEsforcos")
+        self.botao_faixas.setToolTip("Faixas de esforços das lajes sobre a planta do pavimento (M, As, B100, d e a "
+                                     "armadura), com as propriedades de cada faixa")
+        self.botao_faixas.clicked.connect(self.abrir_faixas)
+        botoes.addButton(self.botao_faixas, QDialogButtonBox.ButtonRole.ActionRole)
+        self.botao_faixas.setVisible(self._e_laje(doc) and edificio is not None)
         self.janela_grelha = None
+        self.janela_faixas = None
         self.janela_3d = None
         self.vista.selecaoMudou.connect(self._selecao_para_3d)        # uma ligação só, viva com a janela 3D ou não
         self.vista.documentoMudou.connect(self._documento_mudou_3d)
@@ -150,6 +159,36 @@ class JanelaDocumentoProjeto(EdicaoDocumento, QDialog):
         """Grava o que foi editado e pede à janela principal a igualação (comando de domínio, com desfazer)."""
         self.igualar_pedido = True
         self.accept()
+
+    @staticmethod
+    def _e_laje(doc) -> bool:
+        a = doc.aplicacao if isinstance(doc.aplicacao, dict) else {}
+        return a.get("tipo") == "laje" and bool(a.get("lajes"))
+
+    def abrir_faixas(self):
+        """As faixas de esforços das lajes do pavimento do detalhe, sobre a planta (janela filha desta)."""
+        from estructo_ui.janelas.faixas_lajes import JanelaFaixas
+        if self.janela_faixas is not None and self.janela_faixas.isVisible():
+            self.janela_faixas.raise_()
+            return self.janela_faixas
+        ids = elementos_da_grelha(self.vista.doc)
+        pav = pavimento_dos_elementos(self.edificio, ids) if self.edificio is not None else None
+        if pav is None:
+            self.vista.comandoRecusado.emit("Faixas de esforços: a laje do detalhe não está mais no modelo")
+            return None
+        proc = None
+        if self.janela_grelha is not None and getattr(self.janela_grelha, "proc", None) is not None \
+                and self.janela_grelha.pavimento.currentData() == pav:
+            proc = self.janela_grelha.proc              # a grelha já resolvida no visualizador
+        try:
+            j = JanelaFaixas(self.projeto, self.edificio, pav, proc=proc, parent=self)
+        except Exception as erro:
+            self.vista.comandoRecusado.emit(f"Faixas de esforços não calculadas: {str(erro)[:140]}")
+            return None
+        j.destroyed.connect(lambda *_a, j=j: setattr(self, "janela_faixas", None) if self.janela_faixas is j else None)
+        self.janela_faixas = j
+        j.show()
+        return j
 
     def abrir_grelha(self):
         """O visualizador de grelha do pavimento do detalhe, janela filha desta (usável com o editor aberto), já no

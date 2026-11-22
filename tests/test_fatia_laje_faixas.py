@@ -7,9 +7,14 @@ Oráculos (sem o código do Estructo):
    m = 1,80; 2,50; 3,20; 3,10; 2,95 (na ordem da coordenada).
    Mmáx = 3,20; média = (1,80 + 2,50 + 3,20 + 3,10 + 2,95)/5 = 13,55/5 = 2,71;
    M̄ = máx(0,90 × 3,20; 2,71) = 2,88; Mlim = 2,88 × 1,05 = 3,024.
-   Acima de Mlim: 3,20 e 3,10 → zona do máximo = essas duas, Md = 3,20; demais 1,80; 2,50; 2,95 → Md = 2,95.
+   Acima de Mlim: 3,20 e 3,10 → zona do máximo = essas duas, Md = 3,20; demais 1,80; 2,50; 2,95 → Md = M̄ = 2,88
+   (padrão, como o TQS) ou 2,95 com o critério «maior das demais».
 2. Média governando: b = 1; 1; 1; 0,1 e m = 1; 1; 1; 0,5 → média = 3,05/3,1 = 0,98387 > 0,90;
    Mlim = 1,03306 > todas → zona = as três de m = 1, demais = a de 0,5.
+4. Momento resistente de 1 m de laje (NBR 6118:2023 17.2.2, diagrama retangular, λ = 0,8, αc = 0,85):
+   h = 10 cm, d = 7,7 cm, C30, CA-50, As = 1,56 cm²/m: fcd = 30/1,4 = 21,43 MPa, fyd = 500/1,15 = 434,8 MPa;
+   As·fyd = 1,56e-4 × 434 783 = 67,83 kN; x = 67,83/(0,85 × 21 428,6 × 0,8 × 1,0) = 0,004655 m;
+   MRd = 67,83 × (0,077 − 0,4 × 0,004655) = 5,097 kN·m/m.
 3. Pico de uma faixa: refeito no teste pela superposição da biblioteca de combinações (`esforcos_combinados`, que
    combina caso a caso, outro caminho), m = −My/b, máximo entre as estações das barras do alinhamento e as ELU.
 """
@@ -37,7 +42,9 @@ def test_agrupamento_exemplo_tqs():
     assert g.m_barra_media == pytest.approx(2.88)
     assert g.m_lim == pytest.approx(3.024)
     assert [f.m for f in g.zona_max] == [3.20, 3.10] and g.md_zona_max == pytest.approx(3.20)
-    assert sorted(f.m for f in g.demais) == [1.80, 2.50, 2.95] and g.md_demais == pytest.approx(2.95)
+    assert sorted(f.m for f in g.demais) == [1.80, 2.50, 2.95] and g.md_demais == pytest.approx(2.88)
+    g2 = fx.agrupar(g.faixas, 0.90, 0.05, fx.DEMAIS_MAIOR)
+    assert g2.md_demais == pytest.approx(2.95)
     assert g.faixa_zona() == pytest.approx((1.75, 3.25))
 
 
@@ -104,3 +111,28 @@ def test_desenho_das_faixas(duas):
     assert sum(len(r.alinhamentos) for r in regs if r.chave == cam.direcao) == len(g.faixas)
     assert {r.chave for r in regs if r.zona == "negativo"} == {c.lado for c in l1.dimensionamento.camadas
                                                                 if c.face == dm.SUPERIOR}
+
+
+def test_esforco_resistente_contra_calculo_manual():
+    linhas = fx.esforcos_resistentes(0.10, 0.077, 30.0, 500.0, (6.3,), espacamentos=(0.20,))
+    (b, s, a, mrd), = linhas
+    assert a == pytest.approx(1.5586, abs=1e-3)
+    fyd, fcd = 500 / 1.15 * 1e3, 30 / 1.4 * 1e3
+    x = a * 1e-4 * fyd / (0.85 * fcd * 0.8)
+    assert mrd == pytest.approx(a * 1e-4 * fyd * (0.077 - 0.4 * x), rel=1e-3)
+    assert mrd == pytest.approx(5.097, abs=0.01)
+
+
+def test_rotulo_como_o_tqs(duas):
+    _proj, _ed, ter, res = duas
+    l1 = res.lajes[ter.lajes[0].id]
+    regs = fx.desenho_da_laje(l1, 0.25, res.lajes)
+    neg = next(r for r in regs if r.negativo)
+    t = fx.rotulo(neg)
+    assert t.startswith("-") and "B100" in t and f"ø{neg.bitola:g}c/" in t and "cm²/m" in t
+    cont = next(r for r in regs if r.negativo and len(r.lajes) == 2)
+    (a1, _c1), (a2, _c2) = cont.cotas
+    assert a1[1] == pytest.approx(3.0) and a2[0] == pytest.approx(3.0)    # as duas cotas partem do eixo da V4
+    # na L2 aparece a mesma faixa de continuidade (feita pela L1)
+    l2 = res.lajes[ter.lajes[1].id]
+    assert any(r.negativo and r.lajes == ("L1", "L2") for r in fx.desenho_da_laje(l2, 0.25, res.lajes))

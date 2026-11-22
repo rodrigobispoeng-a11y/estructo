@@ -1,0 +1,164 @@
+--------------------------------------------------------------------------------------
+
+Relatório - Punção em Lajes - 07/10/2026 19:59:22
+
+--------------------------------------------------------------------------------------
+
+Dados Iniciais
+
+Pilar b (cm): 50
+Pilar h (cm): 20
+Laje h (cm): 18
+Altura Útil d (cm): 15
+Fd (tf): 11.2
+Mxd (tf.m): 9.8
+Myd (tf.m): 7
+Fck (MPa): 30
+Arm. Pos. Hor. Ø10 C/18
+Arm. Pos. Ver. Ø10 C/18
+Punção Ø8
+
+Módulo plástico (Wp) calculado pelo centróide do perímetro crítico.
+
+Taxas Geométricas de Armadura Passiva
+
+ρ x (%): 0.3
+ρ y (%): 0.3
+ρ (%): 0.3
+
+Tensões Resistentes
+
+Adotado coeficiente de escala (ke) máximo igual a 2.
+
+TRd1 (MPa): 0.54
+
+TRd2 (MPa): 5.09
+
+--------------------------------------------------------------------------------------
+Pilar de Borda
+--------------------------------------------------------------------------------------
+
+Superfície C
+
+u (cm): 65
+d (cm): 15
+
+TSd (MPa): 1.15
+TRd2 (MPa): 5.09
+Ok!
+
+Superfície C'
+
+u (cm): 159.25
+d (cm): 15
+Excentricidade (cm): 36.89
+Msd* (tf.m): 4.13
+Msd (tf.m): 2.87
+K1: 0.75
+Wp1 (cm²): 4907.09
+K2: 0.45
+Wp2 (cm²): 6842.48
+
+TSd (MPa): 1.19
+TRd1 (MPa): 0.54
+Ruptura!
+
+Armadura de Punção (Pilar de Borda)
+
+Dados
+Distância so (cm): 7
+Distância sr (cm): 11
+Distância se (cm): 30
+fywd (MPa): 277.75
+
+Punção - 1 Ø8
+
+Asw (cm²): 0.5
+TSd (MPa): 1.19
+TRd3 (MPa): 0.54
+
+Punção - 2 Ø8
+
+Asw (cm²): 1.01
+TSd (MPa): 1.19
+TRd3 (MPa): 0.66
+
+Punção - 3 Ø8
+
+Asw (cm²): 1.51
+TSd (MPa): 1.19
+TRd3 (MPa): 0.77
+
+Punção - 4 Ø8
+
+Asw (cm²): 2.01
+TSd (MPa): 1.19
+TRd3 (MPa): 0.89
+
+Punção - 5 Ø8
+
+Asw (cm²): 2.51
+TSd (MPa): 1.19
+TRd3 (MPa): 1.01
+
+Punção - 6 Ø8
+
+Asw (cm²): 3.02
+TSd (MPa): 1.19
+TRd3 (MPa): 1.13
+
+Punção - 7 Ø8
+
+Asw (cm²): 3.52
+TSd (MPa): 1.19
+TRd3 (MPa): 1.25
+
+Ok!
+
+Punção - Linha 1 - 37 cm
+
+u (cm): 181.24
+d (cm): 15
+Excentricidade (cm): 41.4
+Msd* (tf.m): 4.64
+Msd (tf.m): 2.36
+K1: 0.75
+Wp1 (cm²): 5862.29
+K2: 0.45
+Wp2 (cm²): 8700.39
+
+TSd (MPa): 0.95
+TRd1 (MPa): 0.54
+
+Punção - Linha 2 - 48 cm
+
+u (cm): 215.8
+d (cm): 15
+Excentricidade (cm): 48.46
+Msd* (tf.m): 5.43
+Msd (tf.m): 1.57
+K1: 0.75
+Wp1 (cm²): 7523.84
+K2: 0.45
+Wp2 (cm²): 12015.96
+
+TSd (MPa): 0.7
+TRd1 (MPa): 0.54
+
+Punção - Linha 3 - 59 cm
+
+u (cm): 250.35
+d (cm): 15
+Excentricidade (cm): 55.5
+Msd* (tf.m): 6.22
+Msd (tf.m): 0.78
+K1: 0.75
+Wp1 (cm²): 9383.93
+K2: 0.45
+Wp2 (cm²): 15815.54
+
+TSd (MPa): 0.53
+TRd1 (MPa): 0.54
+
+Ok!
+

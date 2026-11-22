@@ -43,7 +43,7 @@ SEPARADOR_CUBETA = "#cubeta:"            # ID da cubeta na planta: "<id da laje>
 SEPARADOR_JUSTAPOSTA = "#justaposta:"    # P.14e: grupo de vigotas justapostas: "<id da laje>#justaposta:<índice>"
 TIPOS_LAJE_ENCHIMENTO = ("Nervurada", "Treliçada")
 ALINHAMENTOS = ("centralizado", "a partir do canto")
-ORIGENS = ("TQS", "usuário")
+ORIGENS = ("TQS", "usuário", "escritório")
 # D-320 (Eng. Rodrigo, 13/11/2026 16h50): depende do fabricante. Fôrma plástica com meia cubeta (Atex): entram meias
 # peças; sem meia peça (Impacto, PavPlus): só inteiras e o resto é maciço; EPS da treliçada: recorte em qualquer medida
 FRACIONAMENTOS = ("só inteiras", "meia peça", "recorte livre")
@@ -61,7 +61,7 @@ class ItemEnchimento:
     forma: FormaNervura
     capa: float = 0.0                       # m; 0 = a capa dos critérios
     peso_enchimento: float = 0.0            # kN/m³ (0 = cubeta, vazio sem material)
-    origem: str = "usuário"                 # "TQS" (catálogo da instalação) ou "usuário"
+    origem: str = "usuário"                 # "TQS" (catálogo da instalação), "usuário" ou "escritório"
     fracionamento: str = FRACIONAMENTOS[0]  # peças menores que a inteira que o fabricante fornece (D-320)
 
     @property
@@ -97,6 +97,32 @@ def item_de_enchimento_tqs(e, base_vigota: float) -> ItemEnchimento:
     forma = FormaNervura(e.nome, e.fabricante, "unidirecional", e.altura, e.intereixo(base_vigota),
                          e.largura_inferior, e.largura_superior, comprimento=e.comprimento)
     return ItemEnchimento(e.nome, e.fabricante, "Treliçada", forma, 0.0, e.peso_especifico, "TQS", FRACIONAMENTOS[2])
+
+
+# alturas padronizadas dos enchimentos de treliçada (cm): «Manual Técnico de Lajes Treliçadas», Belgo, tabela
+# «Elementos de Enchimento» (enviado pelo Eng. Rodrigo em 22/11/2026)
+ALTURAS_ENCHIMENTO = (7, 8, 10, 12, 16, 20, 24, 29)
+# EPS: 12 a 25 kgf/m³ (mesmo manual, materiais D); adotado o maior (conservador): 25 kgf/m³ = 0,25 kN/m³
+PESO_EPS = 0.25
+
+
+def itens_do_escritorio(largura: float, comprimento: float, base_vigota: float, nervura: float,
+                        alturas=ALTURAS_ENCHIMENTO) -> list[ItemEnchimento]:
+    """Blocos de EPS padrão do escritório (Eng. Rodrigo, 22/11/2026: 40 × 100 cm, sapata de 13 × 3 cm, nervura de
+    9 cm; D-449). `largura` é a largura total do bloco (em cima); embaixo, o encaixe sobre a sapata tira
+    (base − nervura): 40 − (13 − 9) = 36; intereixo = largura + nervura = 49 cm. Um item por altura padronizada."""
+    if not (largura > 0 and comprimento > 0 and base_vigota > nervura > 0):
+        raise ValueError("bloco do escritório: largura, comprimento e base > nervura > 0")
+    inferior = largura - (base_vigota - nervura)
+    if inferior <= 0:
+        raise ValueError("bloco do escritório: o encaixe na sapata é maior que o bloco")
+    itens = []
+    for h in alturas:
+        nome = f"H{h:g}/{largura * 100:g}/{comprimento * 100:g}"
+        forma = FormaNervura(nome, "EPS", "unidirecional", h / 100.0, largura + nervura, inferior, largura,
+                             comprimento=comprimento)
+        itens.append(ItemEnchimento(nome, "EPS", "Treliçada", forma, 0.0, PESO_EPS, "escritório", FRACIONAMENTOS[2]))
+    return itens
 
 
 def catalogo_tqs(ler_arquivo: Callable[[str], bytes | None], base_vigota: float,
@@ -434,7 +460,9 @@ def distribuir(contorno: Sequence[Ponto], forma: FormaNervura, angulo: float = 0
         for j in justapostas:
             (_, ya), (_, yb) = local([tuple(j.inicio), tuple(j.fim)])
             grupos.append(((ya + yb) / 2, int(j.quantidade) * base))
-        ys_ = _fileiras_unidirecionais(caixa[1], caixa[3], ey, py, base, grupos, criterios, inteiras)
+        # entre dois blocos fica a nervura em cima (intereixo − pegada; 9 cm na vigota de sapata 13 × 3 e bloco
+        # 30/34, Eng. Rodrigo, 22/11/2026); a sapata (base) passa por baixo do encaixe dos blocos
+        ys_ = _fileiras_unidirecionais(caixa[1], caixa[3], ey, py, max(py - ey, 0.0), grupos, criterios, inteiras)
         if criterios.nervura_abertura and furos_locais:     # P.14f: nervuras transversais junto das aberturas
             nervuras = nervuras_das_aberturas(furos_locais, caixa, forma, criterios, ys_)
             if _so_nervuras is not None:

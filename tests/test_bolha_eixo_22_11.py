@@ -1,5 +1,6 @@
 """Pedidos do Eng. Rodrigo de 21/11/2026 23h07 (Cuiabá): círculo do eixo com 80 cm em 1:50 (raio de 8 mm de papel:
-8 × 50 / 1000 = 0,40 m) e hachura cinza-escuro, nível 251 do CAD (na tela pelo esquema, no DXF como HATCH cor 251)."""
+8 × 50 / 1000 = 0,40 m) e hachura cinza-escuro, nível 251 do CAD, no modelador; 23h11: na plotagem (e no DXF, que
+segue a plotagem) hachura cinza-clara, nível 9, com a letra e o contorno pretos."""
 import pytest
 
 from estructo.desenho import esquema_plotagem as ep
@@ -8,8 +9,9 @@ from estructo.estilo_planta import EstiloPlanta
 
 def test_padroes():
     assert EstiloPlanta().eixo_raio_bolha_mm == 8.0
-    for estado in ("modelador", "verificacao", "formas"):
+    for estado in ("modelador", "verificacao"):
         assert ep.padrao().propriedades("Eixo", "bolha", estado).hachura_nivel == 251
+    assert ep.padrao().propriedades("Eixo", "bolha", "formas").hachura_nivel == 9
 
 
 def test_bolha_hachurada_na_tela_e_no_dxf(qtbot):
@@ -32,5 +34,8 @@ def test_bolha_hachurada_na_tela_e_no_dxf(qtbot):
     assert bolha.rect().width() == pytest.approx(0.80)
     assert bolha.brush().color() == QColor(ep.cor_aci(251, v.fundo_e_escuro()))
     doc, _rel = exportar_planta_formas(v)
-    hachuras = [h for h in doc.modelspace().query("HATCH") if h.dxf.color == 251]
+    hachuras = [h for h in doc.modelspace().query("HATCH") if h.dxf.color == 9]
     assert len(hachuras) == 2                                    # uma bolha em cada ponta
+    v.definir_estado_plotagem("formas")
+    bolha = next(i for i in v.itens_desenho[eixo.id] if isinstance(i, QGraphicsEllipseItem))
+    assert bolha.brush().color() == QColor("#C0C0C0") and bolha.pen().color() == QColor("#000000")

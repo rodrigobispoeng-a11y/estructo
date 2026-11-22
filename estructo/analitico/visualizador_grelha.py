@@ -33,7 +33,7 @@ from estructo.analitico import contrato as ct
 GRANDEZAS = {"M": ("Momento fletor", "momento"), "V": ("Força cortante", "forca"),
              "T": ("Momento torçor", "momento"), "w": ("Deslocamento vertical", "comprimento")}
 TIPO_DA_BARRA = {"grelha_viga": "viga", "grelha_laje": "laje"}
-AVISO = "Resultados da grelha própria (solver do Estructo): ainda não comparados com o TQS (K.7, CT-D4)."
+AVISO = "Resultados da grelha própria (solver do Estructo): ainda não validados (K.7, CT-D4)."
 
 
 @dataclass(frozen=True)

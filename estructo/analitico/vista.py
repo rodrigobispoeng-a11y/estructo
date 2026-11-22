@@ -14,7 +14,7 @@ from dataclasses import dataclass, field
 
 from estructo.analitico import contrato as ct
 
-AVISO = "Modelo analítico: geometria não comparada com o TQS (K.7)"
+AVISO = "Modelo analítico: geometria ainda não validada (K.7)"
 Vetor = tuple[float, float, float]
 
 

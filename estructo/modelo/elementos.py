@@ -352,6 +352,9 @@ class Pilar:
     # m, deslocamento da dimensão (seção) em relação ao lugar automático junto do título; o título leva a dimensão
     # junto (pedido de 10/11/2026); None = automática
     deslocamento_dimensao: tuple[float, float] | None = None
+    # m, deslocamento do título só na planta em que o pilar nasce (pedido de 21/11/2026 23h37: o Ctrl+P alinha o
+    # título do pilar que nasce na sapata ou no bloco com o rótulo da fundação; o grip ajusta); None = o de cima
+    deslocamento_titulo_nascimento: tuple[float, float] | None = None
     revisao: int = 0                       # revisão do elemento (H.1); avançada pelo histórico no H.4
     # H.3: exceções por ocorrência do pavimento tipo: "pavimento_id#n" → {campo: valor}
     excecoes: dict[str, dict[str, Any]] = field(default_factory=dict)
@@ -685,6 +688,13 @@ class Eixo:
     # pedido de 11/11/2026 18h25: eixos criados juntos no mesmo alinhamento (uma direção da malha) têm o mesmo grupo;
     # mover um move o grupo inteiro. Vazio = eixo solto (eixo avulso ou arquivo antigo)
     grupo: str = ""
+    # pedido de 21/11/2026: o eixo vale em todas as plantas do edifício; apagado numa planta, só some dela (IDs dos
+    # pavimentos onde não aparece)
+    ocultos: list[str] = field(default_factory=list)
+
+
+def eixo_visivel(eixo, pavimento_id) -> bool:
+    return not pavimento_id or pavimento_id not in (getattr(eixo, "ocultos", None) or ())
 
 
 ORIENTACOES_EIXO = ("Horizontal", "Vertical", "Inclinado")
@@ -831,6 +841,7 @@ class DesenhoPlanta:
     orientacao: str = ""
     ancoras: list[str] = field(default_factory=list)   # cota paramétrica: "<id>|<vértice>" por ponto medido; "" = solto
     cadeia: str = ""   # J.15g1 (11/11/2026 00h04): elos da mesma cota contínua; o cadeado troca a cadeia inteira
+    modo_cota: str = ""   # 21/11/2026: "acumulada" = estilo próprio da cota acumulada dos eixos (cotas.MODOS_COTA)
     # pedido de 11/11/2026 09h20: cor própria ("#RRGGBB"; vazia = a da layer) e o estilo de anotação de onde vieram os
     # valores (estructo.desenho.estilos_anotacao; vazio = solto)
     cor: str = ""
@@ -1137,7 +1148,8 @@ def religar_elementos(edificio, mapa_pavimentos: dict[str, str]) -> None:
         for elemento in (*pav.vigas, *pav.lajes, *pav.aberturas, *pav.bordos, *pav.desenhos,
                          *getattr(pav, "furos_viga", ()), *getattr(pav, "volumetria", ()), *getattr(pav, "escadas", ()),
                          *getattr(pav, "blocos", ()), *getattr(pav, "sapatas", ()),
-                         *getattr(pav, "vigas_alavanca", ())):
+                         *getattr(pav, "vigas_alavanca", ()), *getattr(pav, "muros", ()),   # muros: 21/11/2026
+                         *getattr(pav, "cortinas", ()), *getattr(pav, "sondagens", ())):
             antigo, elemento.id = elemento.id, _novo_id()
             mapa[antigo] = elemento.id
     def _chave(chave: str) -> str:
@@ -1173,7 +1185,7 @@ def construir_pilar(dados: dict[str, Any], construir) -> Pilar:
     bruto["lances"] = [construir(LancePilar, lc, f"lances[{k}]") for k, lc in enumerate(bruto.get("lances", []))]
     if bruto.get("nasce_em") in APOIOS_PILAR_ANTIGOS:          # D-276: arquivo de antes dos nomes novos
         bruto["nasce_em"] = APOIOS_PILAR_ANTIGOS[bruto["nasce_em"]]
-    for campo in ("deslocamento_titulo", "deslocamento_dimensao"):
+    for campo in ("deslocamento_titulo", "deslocamento_dimensao", "deslocamento_titulo_nascimento"):
         if isinstance(bruto.get(campo), list) and len(bruto[campo]) == 2:
             bruto[campo] = tuple(bruto[campo])
     return construir(Pilar, bruto, "pilar")
@@ -1665,6 +1677,9 @@ def problemas_do_titulo(elemento, base: str, nome: str) -> list:
     d = getattr(elemento, "deslocamento_dimensao", None)
     if d is not None and not (isinstance(d, (tuple, list)) and len(d) == 2 and all(_finito(c) for c in d)):
         return [Problema(ERRO, f"{base}.deslocamento_dimensao", f"{nome}: deslocamento da dimensão inválido.")]
+    d = getattr(elemento, "deslocamento_titulo_nascimento", None)
+    if d is not None and not (isinstance(d, (tuple, list)) and len(d) == 2 and all(_finito(c) for c in d)):
+        return [Problema(ERRO, f"{base}.deslocamento_titulo_nascimento", f"{nome}: deslocamento do título inválido.")]
     m = getattr(elemento, "marcas_nivel", None)
     if m is not None and not _pontos_validos(m):
         return [Problema(ERRO, f"{base}.marcas_nivel", f"{nome}: marcas de nível inválidas.")]

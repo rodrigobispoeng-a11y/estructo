@@ -535,7 +535,8 @@ def _trecho_unidirecional(a: float, b: float, ey: float, py: float, base: float,
                           vigota_em_cima: bool, corta: bool, recorte_minimo: float, cortado_em_cima: bool
                           ) -> list[tuple[float, float]]:
     """Fileiras (centro, largura da peça) de um trecho em y da fôrma unidirecional (P.14e, pedidos de 13/11/2026 13h01
-    e 13h05). Junto da borda da laje vai sempre uma vigota; junto de um grupo de justapostas o bloco encosta nele.
+    e 13h05). Junto de um grupo de justapostas e (desde 22/11/2026) junto da borda da laje o bloco encosta; os
+    parâmetros `vigota_embaixo`/`vigota_em_cima` ficam para o caso de uma vigota obrigatória num dos lados.
     Máximo de blocos inteiros (n · bloco + (n − 1) · vigota cabem); a sobra vira um só bloco cortado, com a vigota
     entre ele e o último inteiro, se `corta` e a largura cortada for ao menos `recorte_minimo`; senão fica maciça.
     O cortado vai em cima (`cortado_em_cima`) ou embaixo; os inteiros partem do outro lado."""
@@ -576,7 +577,9 @@ def _fileiras_unidirecionais(minimo: float, maximo: float, ey: float, py: float,
         if b - a <= TOL:
             continue
         forcado = grupo_embaixo and grupo_em_cima
-        saida += _trecho_unidirecional(a, b, ey, py, base, not grupo_embaixo, not grupo_em_cima,
+        # pedido de 22/11/2026 (10h33, Cuiabá): sem a vigota obrigatória junto da borda da laje; o bloco (inteiro ou
+        # cortado) encosta na viga, como na prancha 015 do escritório
+        saida += _trecho_unidirecional(a, b, ey, py, base, False, False,
                                        forcado or not inteiras, criterios.recorte_minimo,
                                        cortado_em_cima=not (grupo_em_cima and not grupo_embaixo))
     return saida

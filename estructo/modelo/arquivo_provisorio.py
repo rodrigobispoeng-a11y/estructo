@@ -28,6 +28,8 @@ from estructo.modelo.elementos import construir_abertura, construir_bordo, const
 from estructo.modelo.titulos import PadraoTitulo
 from estructo.modelo.volumetria import construir_volumetria
 from estructo.modelo.muros import construir_muro
+from estructo.modelo.cortinas import construir_cortina
+from estructo.modelo.sondagens import construir_sondagem
 from estructo.vistas import ModeloVista
 from estructo.estilo3d import construir_estilo
 from estructo.estilo_planta import construir_estilo_planta
@@ -83,6 +85,10 @@ def _com_vigas(pavimento: Any, caminho: str) -> Any:
                        for j, x in enumerate(pavimento.get("blocos", []))],
             "muros": [construir_muro(x, construtor(f"muros[{j}]"))
                       for j, x in enumerate(pavimento.get("muros", []))],
+            "cortinas": [construir_cortina(x, construtor(f"cortinas[{j}]"))        # P.6h1
+                         for j, x in enumerate(pavimento.get("cortinas", []))],
+            "sondagens": [construir_sondagem(x, construtor(f"sondagens[{j}]"))     # P.17f
+                          for j, x in enumerate(pavimento.get("sondagens", []))],
             "sapatas": [construir_sapata(x, construtor(f"sapatas[{j}]"))          # P.6i1
                         for j, x in enumerate(pavimento.get("sapatas", []))],
             "vigas_alavanca": [construir_viga_alavanca(x, construtor(f"vigas_alavanca[{j}]"))

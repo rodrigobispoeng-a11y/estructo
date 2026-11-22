@@ -66,6 +66,7 @@ class Figura:
     nivel: float | None = None              # laje: nível do topo em relação ao +0,00 (m), cota da planta − rebaixo
     marcas_nivel: tuple[Ponto, ...] | None = None   # laje: onde ficam as marcas de nível (m); None = abaixo do título
     titulo_movido: bool = False             # título levado pelo grip (PLA-37): pode pedir linha de chamada
+    campo_titulo: str = "deslocamento_titulo"   # campo do modelo que o grip do título grava (21/11/2026 23h37)
     deslocamento_dimensao: Ponto | None = None   # m, dimensão levada pelo grip dela (10/11/2026); None = junto do título
     sem_contorno: bool = False              # J.3c: laje sem contorno fechado: só o título, em vermelho
     titulo_sobre_vazio: bool = False        # J.15p (C-08): título da laje sobre abertura ou furo, em vermelho
@@ -79,6 +80,9 @@ class Figura:
     #                                                          escada (K.9b3): degraus e seta, além do contorno
     arestas_continuas: bool = False         # P.6i3b: arestas com a caneta do contorno (o chanfro da sapata), não a das
     #                                         estacas do bloco
+    # 21/11/2026 (Eng. Rodrigo): sapata no modo de plotagem: faces com tom ("clara" ou "escura", luz de cima e da
+    # esquerda) e hachura de concreto. Chanfrada: os quatro planos inclinados e a plataforma; reta: o contorno todo
+    faces: tuple[tuple[tuple[Ponto, ...], str], ...] = ()
 
     @property
     def rotulo(self) -> str:
@@ -209,11 +213,16 @@ def _figuras_pilares(edificio, pavimento) -> list[Figura]:
         pontos = base + abaixo
         posicao = (max(q[0] for q in pontos), min(q[1] for q in pontos))       # baixo à direita
         desl = pilar.deslocamento_titulo
+        campo = "deslocamento_titulo"
+        if situacao == "nasce" and pilar.deslocamento_titulo_nascimento is not None:   # 21/11/2026 23h37
+            desl, campo = pilar.deslocamento_titulo_nascimento, "deslocamento_titulo_nascimento"
         if desl is not None:                       # título movido pelo grip (PLA-37)
             posicao = (posicao[0] + desl[0], posicao[1] + desl[1])
         saida.append(Figura(pilar.id, "Pilar", pilar.nome, (base,), situacao=situacao, eixo=((p.x, p.y),),
                             titulo=pilar.nome, dimensao=dimensao, contorno_abaixo=abaixo, dimensao_superior=superior,
-                            posicao_rotulo=posicao, titulo_movido=desl is not None,
+                            # alinhado ao rótulo da fundação (23h37): sem linha de chamada
+                            posicao_rotulo=posicao, titulo_movido=desl is not None and campo == "deslocamento_titulo",
+                            campo_titulo=campo,
                             deslocamento_dimensao=_vetor_ou_none(pilar.deslocamento_dimensao),
                             ponto_fixo=(p.x, p.y) if p.insercao != "Centro" else None))
     return saida
@@ -830,6 +839,78 @@ def _figuras_muros(pavimento, camada: str) -> list[Figura]:
     return saida
 
 
+SEGMENTOS_CIRCULO_ESTACA = 32
+
+
+def _figuras_cortinas(pavimento, camada: str) -> list[Figura]:
+    """P.6h1 (pedido do Eng. Rodrigo de 13/11/2026): a cortina de estacas em planta, como o muro. Contorno: a viga de
+    coroamento (faixa de largura b centrada no eixo das estacas); arestas: os círculos das estacas embaixo dela, com a
+    parte "estacas" (tracejada no esquema padrão). Título e dimensão "Ø60 c/100" (cm) no início de leitura, como na
+    viga. Cortina com geometria inválida não desenha (a validação acusa)."""
+    from estructo.modelo import cortinas as ct
+    from estructo.modelo import pavimento_tipo as pt
+    saida = []
+    for cortina in getattr(pavimento, "cortinas", []):
+        c = pt.ler(cortina, pavimento.id, 1)
+        try:
+            if ct.validar_cortina(c, "cortina"):
+                continue
+            meia = float(c.largura_viga) / 2
+            esq, dir_ = ct.paralela(c.pontos, meia), ct.paralela(c.pontos, -meia)
+            contorno = _anti_horario(tuple(esq) + tuple(dir_[::-1]))
+            arestas = []
+            n = SEGMENTOS_CIRCULO_ESTACA
+            for e in ct.estacas_em_planta(c):
+                r = e["diametro"] / 2
+                circ = [(e["x"] + r * math.cos(2 * math.pi * k / n), e["y"] + r * math.sin(2 * math.pi * k / n))
+                        for k in range(n)]
+                arestas += [(circ[k], circ[(k + 1) % n]) for k in range(n)]
+            pontos = tuple((float(x), float(y)) for x, y in c.pontos)
+        except (TypeError, ValueError, ZeroDivisionError, IndexError):
+            continue
+        if pg.area(contorno) <= pg.TOL_AREA:
+            continue
+        k = ponta_do_titulo(pontos)
+        i, j = (0, 1) if k == 0 else (-1, -2)
+        faixa = (dir_[i], dir_[j], esq[j], esq[i])
+        posicao, angulo, ancora = rotulo_da_viga(pontos, faixa)
+        d, dp = ct.diametros(c)
+        texto_d = _cm(d) if dp == d else f"{_cm(d)}/{_cm(dp)}"
+        dfs = float(c.dfs)
+        saida.append(Figura(cortina.id, "Cortina", cortina.nome, (contorno,), camada=camada, eixo=pontos,
+                            titulo=cortina.nome, dimensao=f"Ø{texto_d} c/{_cm(c.espacamento)}",
+                            desnivel=-dfs if abs(dfs) > pg.TOL else None, posicao_rotulo=posicao,
+                            angulo_rotulo=angulo, ancora_rotulo=ancora, arestas=tuple(arestas)))
+    return saida
+
+
+RAIO_SONDAGEM = 0.25          # m: o símbolo do furo em planta (círculo com a cruz; 5 mm de papel em 1:100)
+
+
+def _figuras_sondagens(pavimento, camada: str) -> list[Figura]:
+    """P.17f: a sondagem em planta: círculo de `RAIO_SONDAGEM` com a cruz (arestas); título (SP-01) e a profundidade
+    do furo («12,45 m») à direita, como o rótulo do bloco. Sondagem inválida não desenha (a validação acusa)."""
+    from estructo.modelo import sondagens as sg
+    saida = []
+    for s in getattr(pavimento, "sondagens", []):
+        try:
+            if sg.validar_sondagem(s, "sondagem"):
+                continue
+            cx, cy, r = float(s.x), float(s.y), RAIO_SONDAGEM
+        except (TypeError, ValueError):
+            continue
+        n = 32
+        contorno = tuple((cx + r * math.cos(2 * math.pi * k / n), cy + r * math.sin(2 * math.pi * k / n))
+                         for k in range(n))
+        arestas = (((cx - r, cy), (cx + r, cy)), ((cx, cy - r), (cx, cy + r)))
+        prof = sg.profundidade(s)
+        saida.append(Figura(s.id, "Sondagem", s.nome, (contorno,), camada=camada, eixo=((cx, cy),), titulo=s.nome,
+                            dimensao=f"{prof:.2f} m".replace(".", ",") if prof > 0 else "",
+                            posicao_rotulo=(cx + r, cy + r), ancora_rotulo="inicio", arestas=arestas,
+                            arestas_continuas=True))
+    return saida
+
+
 def figuras_das_cubetas(edificio, pavimento_id: str) -> list[Figura]:
     """P.14: cubetas e blocos de enchimento das lajes do pavimento ativo, cada um como objeto da planta (seleção, brilho,
     arrasto, Delete), com o ID `<laje>#cubeta:<k>`. Contorno: a pegada (a maior das faces); arestas: a outra face.
@@ -855,13 +936,94 @@ def figuras_das_cubetas(edificio, pavimento_id: str) -> list[Figura]:
     return saida
 
 
-LADOS_ESTACA = 32          # Q.2b2: lados do polígono que desenha a estaca em planta
+def capiteis_do_pavimento(edificio, pavimento_id: str) -> list[tuple[str, tuple[Ponto, ...], Ponto, str]]:
+    """P.17g (pedido do Eng. Rodrigo, 21/11/2026, D-392 item 11): o capitel da laje nervurada aparece na planta com o
+    contorno e a altura. Cada um: (ID `<laje>#capitel:<k>`, contorno anti-horário, centroide, texto "CAPITEL h=32").
+    A altura é a da região maciça, a espessura da laje (capa + altura da fôrma, D-99): o capitel não tem altura própria
+    no modelo (K.3d8c; hipótese conservadora da D-392)."""
+    pavimento = next((p for p in edificio.pavimentos if p.id == pavimento_id), None) if edificio is not None else None
+    saida = []
+    for laje in getattr(pavimento, "lajes", ()):
+        nervura = getattr(laje, "nervura", None)
+        for k, capitel in enumerate(getattr(nervura, "capiteis", None) or ()):
+            contorno = tuple((float(x), float(y)) for x, y in capitel)
+            if len(contorno) < 3 or pg.area(_anti_horario(contorno)) <= pg.TOL_AREA:
+                continue
+            saida.append((f"{laje.id}#capitel:{k}", _anti_horario(contorno), pg.centroide(contorno),
+                          f"CAPITEL h={_cm(laje.espessura)}"))
+    return saida
 
 
-def _figuras_blocos(pavimento, camada: str) -> list[Figura]:
+LADOS_ESTACA = 32          # Q.2b2: lados do polígono que desenha a estaca em planta (círculo inteiro)
+CRUZ_ESTACA = 1.35         # 21/11/2026 23h10: a cruz passa do círculo até 1,35 r do centro
+PASSO_LEQUE_ESTACA = 7.5   # graus entre os raios da hachura em leque (figura de 21/11/2026 23h26)
+ARCO_TRACO_ESTACA, ARCO_FOLGA_ESTACA = 50.0, 20.0     # graus: traço e folga do arco fora do setor hachurado
+
+# 21/11/2026 23h26 (figura do Eng. Rodrigo com as variações): cada diâmetro do edifício tem um setor hachurado em leque
+# (raios do centro ao arco); o resto do círculo é um arco tracejado e os eixos dentro dele traço-ponto. Setores em
+# graus (anti-horário a partir de +x), do menor diâmetro ao maior; depois do último, recomeça.
+VARIANTES_ESTACA = ((0.0, 180.0),      # metade de cima
+                    (180.0, 360.0),    # metade de baixo
+                    (90.0, 270.0),     # metade da esquerda
+                    (-90.0, 90.0),     # metade da direita
+                    (0.0, 90.0),       # quadrante de cima à direita
+                    (90.0, 180.0),     # de cima à esquerda
+                    (180.0, 270.0),    # de baixo à esquerda
+                    (270.0, 360.0))    # de baixo à direita
+
+
+def diametros_das_estacas(edificio) -> tuple[float, ...]:
+    """Os diâmetros das estacas de todos os blocos do edifício, do menor ao maior (arredondados ao mm)."""
+    return tuple(sorted({round(float(e.diametro), 3) for p in edificio.pavimentos
+                         for b in getattr(p, "blocos", []) for e in b.estacas}))
+
+
+def variante_da_estaca(diametro: float, diametros: tuple[float, ...]) -> int:
+    d = round(float(diametro), 3)
+    return diametros.index(d) % len(VARIANTES_ESTACA) if d in diametros else 0
+
+
+def simbolo_da_estaca(cx: float, cy: float, r: float, variante: int = 0) -> list[tuple[Ponto, Ponto]]:
+    """Símbolo da estaca em planta (figuras do Eng. Rodrigo de 21/11/2026 23h10 e 23h26), em segmentos:
+    - setor da `variante` (`VARIANTES_ESTACA`): arco cheio, os dois raios das bordas e o leque de raios a cada
+      `PASSO_LEQUE_ESTACA` graus;
+    - fora do setor: arco tracejado (traços de `ARCO_TRACO_ESTACA`° com folgas de `ARCO_FOLGA_ESTACA`°) e os eixos
+      que caem nele em traço-ponto (traço de 0,1 r a 0,45 r, ponto de 0,55 r a 0,6 r, traço de 0,7 r a 0,95 r);
+    - a cruz passa do círculo, cheia, de r a `CRUZ_ESTACA`·r nas quatro direções."""
+    a0, a1 = VARIANTES_ESTACA[variante % len(VARIANTES_ESTACA)]
+
+    def no(ang, raio):
+        return (cx + raio * math.cos(math.radians(ang)), cy + raio * math.sin(math.radians(ang)))
+
+    def arco(ini, fim):
+        n = max(2, math.ceil((fim - ini) / (360.0 / LADOS_ESTACA)))
+        pts = [no(ini + (fim - ini) * k / n, r) for k in range(n + 1)]
+        return list(zip(pts, pts[1:]))
+
+    saida = arco(a0, a1)                                         # o setor: arco cheio
+    n = round((a1 - a0) / PASSO_LEQUE_ESTACA)
+    saida += [((cx, cy), no(a0 + (a1 - a0) * k / n, r)) for k in range(n + 1)]   # bordas e leque
+    ang = a1                                                      # o resto: arco tracejado
+    while ang < a0 + 360.0 - 1e-9:
+        fim = min(ang + ARCO_FOLGA_ESTACA / 2 + ARCO_TRACO_ESTACA, a0 + 360.0 - ARCO_FOLGA_ESTACA / 2)
+        if fim - (ang + ARCO_FOLGA_ESTACA / 2) > 1e-9:
+            saida += arco(ang + ARCO_FOLGA_ESTACA / 2, fim)
+        ang = fim + ARCO_FOLGA_ESTACA / 2
+    for direcao in (0.0, 90.0, 180.0, 270.0):
+        saida.append((no(direcao, r), no(direcao, CRUZ_ESTACA * r)))          # a cruz por fora
+        dentro_do_setor = any(abs(((direcao - a + 180.0) % 360.0) - 180.0) < 1e-9 for a in (a0, a1)) or \
+            0.0 < (direcao - a0) % 360.0 < (a1 - a0)
+        if not dentro_do_setor:                                   # eixo no lado sem hachura: traço-ponto
+            saida += [(no(direcao, 0.10 * r), no(direcao, 0.45 * r)), (no(direcao, 0.55 * r), no(direcao, 0.60 * r)),
+                      (no(direcao, 0.70 * r), no(direcao, 0.95 * r))]
+    return saida
+
+
+def _figuras_blocos(pavimento, camada: str, diametros: tuple[float, ...] = ()) -> list[Figura]:
     """Q.2b2: bloco sobre estacas em planta: o contorno do bloco e as estacas (círculos tracejados, abaixo do bloco) como
-    arestas; título no canto superior esquerdo da caixa e dimensão "h=80" (altura em cm). Bloco com geometria inválida
-    não desenha (a validação acusa)."""
+    arestas. Rótulo (pedido de 21/11/2026 23h) por fora, na face lateral direita: título, dimensão em planta "B/L" (cm, no
+    sistema do bloco) e, embaixo, "HF=80" (altura) e "NE=4 Ø=40" (número e diâmetro das estacas, cm). Bloco com
+    geometria inválida não desenha (a validação acusa)."""
     from estructo.modelo import blocos as bl
     saida = []
     for bloco in getattr(pavimento, "blocos", []):
@@ -871,26 +1033,44 @@ def _figuras_blocos(pavimento, camada: str) -> list[Figura]:
             contorno = _anti_horario(tuple((float(x), float(y)) for x, y in bl.contorno_na_planta(bloco)))
             arestas = []
             for e, (cx, cy) in bl.estacas_na_planta(bloco):
-                r = float(e.diametro) / 2
-                pts = [(cx + r * math.cos(2 * math.pi * k / LADOS_ESTACA), cy + r * math.sin(2 * math.pi * k / LADOS_ESTACA))
-                       for k in range(LADOS_ESTACA)]
-                arestas += list(zip(pts, pts[1:] + pts[:1]))
+                arestas += simbolo_da_estaca(cx, cy, float(e.diametro) / 2,
+                                             variante_da_estaca(float(e.diametro), diametros))
         except (TypeError, ValueError, ZeroDivisionError, IndexError):
             continue
         if pg.area(contorno) <= pg.TOL_AREA:
             continue
         xs, ys = [p[0] for p in contorno], [p[1] for p in contorno]
         desnivel = float(bloco.desnivel_topo)
+        local = [(float(x), float(y)) for x, y in bloco.contorno] or list(contorno)
+        bx = max(q[0] for q in local) - min(q[0] for q in local)
+        by = max(q[1] for q in local) - min(q[1] for q in local)
+        textos_d = sorted({_cm(float(e.diametro)) for e in bloco.estacas}, key=float)
+        estacas = f"NE={len(bloco.estacas)} Ø={'/'.join(textos_d)}" if textos_d else f"NE={len(bloco.estacas)}"
         saida.append(Figura(bloco.id, "Bloco", bloco.nome, (contorno,), camada=camada, eixo=(tuple(bloco.origem),),
-                            titulo=bloco.nome, dimensao=f"h={_cm(bloco.altura)}",
+                            titulo=bloco.nome, dimensao=f"{_cm(bx)}/{_cm(by)}",
+                            dimensao_superior=f"HF={_cm(bloco.altura)}\n{estacas}",
                             desnivel=-desnivel if abs(desnivel) > pg.TOL else None,
-                            posicao_rotulo=(min(xs), max(ys)), ancora_rotulo="inicio", arestas=tuple(arestas)))
+                            posicao_rotulo=(max(xs), max(ys)), ancora_rotulo="inicio", arestas=tuple(arestas)))
     return saida
 
 
+LUZ_SAPATA = (-1.0, 1.0)      # 21/11/2026: luz de cima e da esquerda; a face voltada para ela fica clara
+
+
+def _face_da_sapata(face) -> tuple[tuple[Ponto, ...], str]:
+    """Plano inclinado (base0, base1, topo1, topo0): "clara" se a normal para fora (da aresta da base, para longe do
+    centro) aponta para a luz, senão "escura"."""
+    (ax, ay), (bx, by) = face[0], face[1]
+    cx, cy = sum(p[0] for p in face) / 4, sum(p[1] for p in face) / 4
+    mx, my = (ax + bx) / 2, (ay + by) / 2
+    nx, ny = mx - cx, my - cy                      # do meio da face para a aresta da base: para fora
+    tom = "clara" if nx * LUZ_SAPATA[0] + ny * LUZ_SAPATA[1] > 0 else "escura"
+    return _anti_horario(tuple(face)), tom
+
+
 def _figuras_sapatas(edificio, pavimento, camada: str) -> list[Figura]:
-    """P.6i2: sapata em planta como o bloco (figura "Bloco", camada Fundações): o contorno da base, título no canto
-    superior esquerdo e "h=60/25" (h1/h0 em cm); a viga alavanca como o retângulo de largura b no eixo do pilar da
+    """P.6i2: sapata em planta como o bloco (figura "Bloco", camada Fundações): o contorno da base; rótulo por fora, na
+    face lateral direita (21/11/2026): título, "B/L" (cm) e "HF=60/H0=25" (H0 só na chanfrada); a viga alavanca como o retângulo de largura b no eixo do pilar da
     divisa ao equilíbrio (`sapatas.eixo_da_viga_alavanca`), com "25x60". Geometria inválida não desenha (a validação
     acusa). Cotas, hachura e o chanfro ficam para o P.6i3."""
     from estructo.modelo import sapatas as sp
@@ -907,6 +1087,7 @@ def _figuras_sapatas(edificio, pavimento, camada: str) -> list[Figura]:
         xs, ys = [p[0] for p in contorno], [p[1] for p in contorno]
         desnivel = float(s.desnivel_topo)
         arestas = []
+        faces: tuple = ()
         try:                                       # P.6i3a: chanfrada: a plataforma e as quinas dos planos inclinados
             plat = sp.plataforma(edificio, pavimento.id, s)
         except (TypeError, ValueError, ZeroDivisionError, IndexError):
@@ -918,11 +1099,19 @@ def _figuras_sapatas(edificio, pavimento, camada: str) -> list[Figura]:
             topo = [sp.para_planta(s, q) for q in ((u0, v0), (u1, v0), (u1, v1), (u0, v1))]
             base = [sp.para_planta(s, q) for q in ((b0, c0), (b1, c0), (b1, c1), (b0, c1))]
             arestas = [(topo[k], topo[(k + 1) % 4]) for k in range(4)] + [(base[k], topo[k]) for k in range(4)]
+            faces = tuple(_face_da_sapata((base[k], base[(k + 1) % 4], topo[(k + 1) % 4], topo[k]))
+                          for k in range(4)) + ((tuple(topo), "clara"),)
+        else:
+            faces = ((contorno, "clara"),)
+        # pedido de 21/11/2026 22h58: título; dimensão em planta "B/L"; "HF=altura/H0=borda" (H0 só na trapezoidal)
+        lx = max(q[0] for q in s.contorno) - min(q[0] for q in s.contorno)
+        ly = max(q[1] for q in s.contorno) - min(q[1] for q in s.contorno)
+        alturas = f"HF={_cm(s.altura)}" + (f"/H0={_cm(s.altura_borda)}" if plat is not None else "")
         saida.append(Figura(s.id, "Bloco", s.nome, (contorno,), camada=camada, eixo=(tuple(s.origem),), titulo=s.nome,
-                            dimensao=f"h={_cm(s.altura)}/{_cm(s.altura_borda)}",
+                            dimensao=f"{_cm(lx)}/{_cm(ly)}", dimensao_superior=alturas,
                             desnivel=-desnivel if abs(desnivel) > pg.TOL else None,
-                            posicao_rotulo=(min(xs), max(ys)), ancora_rotulo="inicio", arestas=tuple(arestas),
-                            arestas_continuas=True))
+                            posicao_rotulo=(max(xs), max(ys)), ancora_rotulo="inicio", arestas=tuple(arestas),
+                            arestas_continuas=True, faces=faces))
     for va in getattr(pavimento, "vigas_alavanca", []):
         try:
             if any(p.severidade == "erro" for p in sp.validar_viga_alavanca(va, "va", edificio, pavimento)):
@@ -953,7 +1142,9 @@ def figuras_da_planta(edificio, pavimento_id: str, vizinhos: str = VIZINHOS_PADR
     saida += _figuras_lajes(pavimento, "ativo") + _figuras_bordos(pavimento, "ativo") + _figuras_escadas(pavimento,
                                                                                                          "ativo")
     saida += _figuras_muros(pavimento, "ativo")         # P.6c2
-    saida += _figuras_blocos(pavimento, "ativo")        # Q.2b2
+    saida += _figuras_cortinas(pavimento, "ativo")      # P.6h1
+    saida += _figuras_sondagens(pavimento, "ativo")     # P.17f
+    saida += _figuras_blocos(pavimento, "ativo", diametros_das_estacas(edificio))   # Q.2b2
     saida += _figuras_sapatas(edificio, pavimento, "ativo")   # P.6i2
     pilares = _figuras_pilares(edificio, pavimento)
     # só o pilar que chega ao nível (passa ou morre) cruza a viga; o que nasce começa em cima dela (como no 3D)
@@ -1740,4 +1931,33 @@ def aresta_mais_proxima(contornos: Sequence[Sequence[Ponto]], ponto: Ponto) -> t
             d = pg.distancia_ponto_segmento(ponto, a, b)
             if d < melhor:
                 melhor, saida = d, (a, b)
+    return saida
+
+
+def fundacao_de_cada_pilar(figuras) -> dict[str, str]:
+    """Pilar que nasce sobre sapata ou bloco (como em `pilares_sobre_fundacao`) → id da fundação em que nasce."""
+    fundacoes = [(f.elemento_id, f.contornos[0]) for f in figuras
+                 if f.tipo == "Bloco" and f.camada == "ativo" and f.contornos]
+    saida = {}
+    for f in figuras:
+        if f.tipo != "Pilar" or f.camada != "ativo" or f.situacao != "nasce" or not f.contornos:
+            continue
+        c = pg.centroide(f.contornos[0])
+        ident = next((i for i, anel in fundacoes if pg.ponto_no_poligono(c, anel) != pg.FORA), None)
+        if ident is not None:
+            saida[f.elemento_id] = ident
+    return saida
+
+
+def pilares_sobre_fundacao(figuras) -> set[str]:
+    """Pedido do Eng. Rodrigo (21/11/2026): pilares que nascem sobre uma sapata ou um bloco (figura "Bloco" da camada
+    ativa): o centro da seção dentro do contorno da fundação. No modo de plotagem eles ficam sem os traços a 45°."""
+    fundacoes = [f.contornos[0] for f in figuras if f.tipo == "Bloco" and f.camada == "ativo" and f.contornos]
+    saida = set()
+    for f in figuras:
+        if f.tipo != "Pilar" or f.camada != "ativo" or f.situacao != "nasce" or not f.contornos:
+            continue
+        c = pg.centroide(f.contornos[0])
+        if any(pg.ponto_no_poligono(c, anel) != pg.FORA for anel in fundacoes):
+            saida.add(f.elemento_id)
     return saida

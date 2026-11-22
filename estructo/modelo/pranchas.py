@@ -42,6 +42,7 @@ FAIXAS = {
     "cor_ferro": (1, 255), "cor_hachura_pilar": (1, 255),
     "cor_textos": (1, 255), "cor_arranques": (1, 255), "cor_barras_cortadas": (1, 255), "cor_indicacao": (1, 255),
     "cor_titulos": (1, 255), "cor_faixa": (1, 255), "cor_nuvem": (1, 255), "cor_estribos_gabarito": (1, 255),
+    "cor_enchimentos": (1, 255),
 }
 # P.7b: campos que o modelo do código da folha pode usar (`modelo_codigo`, formatação do Python)
 CAMPOS_CODIGO = {"disciplina": "EST", "pavimento": "TER", "numero": 1, "total": 1, "formato": "A1"}
@@ -163,6 +164,11 @@ class CriteriosPranchas:
     cor_estribos_gabarito: int = 9        # ACI, cinza claro
     cor_estribos_gabarito_pdf: str = "#C0C0C0"
     linha_estribos_gabarito: str = "Contínua"
+    # pedido do Eng. Rodrigo (22/11/2026 10h44 Cuiabá): os blocos de EPS da armadura positiva da treliçada em cinza
+    # claro, na camada BLOCOEPS cor 9 como a prancha 015 do escritório
+    camada_enchimentos: str = "BLOCOEPS"
+    cor_enchimentos: int = 9              # ACI, cinza claro
+    cor_enchimentos_pdf: str = "#C0C0C0"
 
 
 def _numero(v) -> bool:
@@ -188,12 +194,12 @@ def validar_criterios_pranchas(c: CriteriosPranchas) -> list[tuple[str, str]]:
     for f in fields(c):
         if f.type in ("bool", bool) and not isinstance(getattr(c, f.name), bool):
             erros.append((f.name, f"{f.name.replace('_', ' ')} deve ser sim ou não."))
-    for campo in ("cor_hachura_pilar_pdf", "cor_faixa_pdf", "cor_estribos_gabarito_pdf"):
+    for campo in ("cor_hachura_pilar_pdf", "cor_faixa_pdf", "cor_estribos_gabarito_pdf", "cor_enchimentos_pdf"):
         if not (isinstance(getattr(c, campo), str) and re.fullmatch(r"#[0-9A-Fa-f]{6}", getattr(c, campo))):
             erros.append((campo, f"{campo.replace('_', ' ')} deve ser #RRGGBB."))
     for campo in ("camada_ferro", "camada_textos", "camada_arranques", "camada_barras_cortadas", "camada_indicacao",
                   "camada_hachura_pilar", "camada_titulos", "camada_faixa", "camada_nuvem",
-                  "camada_estribos_gabarito"):
+                  "camada_estribos_gabarito", "camada_enchimentos"):
         if not (isinstance(getattr(c, campo), str) and re.fullmatch(r"[A-Za-z0-9_$\-]{1,255}", getattr(c, campo))):
             erros.append((campo, f"{campo.replace('_', ' ')}: nome de camada inválido."))
     for campo in ("disciplina_codigo", "modelo_codigo"):

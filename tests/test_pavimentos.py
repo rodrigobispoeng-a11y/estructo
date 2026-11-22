@@ -195,3 +195,14 @@ def test_sem_projeto_avisa(qtbot):
     qtbot.addWidget(jp)
     jp.registro.executar("projeto.edificio")
     assert "Crie ou abra" in jp.statusBar().currentMessage()
+
+
+def test_adicionar_abaixo_do_terreo_cria_subsolo(qtbot):
+    """Pedido de 21/11/2026: abaixo do Térreo (cota 0,00) o pavimento novo é Subsolo, na cota 0,00 − 3,00 = −3,00."""
+    j = JanelaEdificio(edificio_exemplo())
+    qtbot.addWidget(j)
+    terreo = next(r for r, l in enumerate(j.tabela.modelo.linhas) if l["tipo"] == "Térreo")
+    j.tabela.selectRow(terreo)
+    j.botao_adicionar_abaixo.click()
+    novo = j.tabela.modelo.linhas[terreo + 1]
+    assert novo["tipo"] == "Subsolo" and novo["cota"] == pytest.approx(-3.0)

@@ -70,6 +70,9 @@ ROTULOS = {
     "cor_estribos_gabarito": "Cor dos estribos dentro da viga (DXF, ACI)",
     "cor_estribos_gabarito_pdf": "Cor dos estribos dentro da viga (PDF e tela)",
     "linha_estribos_gabarito": "Estilo de linha dos estribos dentro da viga",
+    "camada_enchimentos": "Camada dos blocos de enchimento",
+    "cor_enchimentos": "Cor dos blocos de enchimento (DXF, ACI)",
+    "cor_enchimentos_pdf": "Cor dos blocos de enchimento (PDF e tela)",
 }
 OPCOES = {"modelo_carimbo": MODELOS_CARIMBO, "formato": FORMATOS_FOLHA, "formato_caderno": FORMATOS_FOLHA, "ordenacao": ORDENACOES,
           "tipo_relacao": TIPOS_RELACAO, "apresentacao_resumo": APRESENTACOES_RESUMO,
@@ -99,6 +102,7 @@ GRUPOS = (
                                                "camada_hachura_pilar", "camada_titulos", "cor_titulos")),
     ("Vigas: estribos dentro da viga", ("camada_estribos_gabarito", "cor_estribos_gabarito",
                                         "cor_estribos_gabarito_pdf", "linha_estribos_gabarito")),
+    ("Lajes treliçadas: blocos de enchimento", ("camada_enchimentos", "cor_enchimentos", "cor_enchimentos_pdf")),
 )
 
 

@@ -16,7 +16,7 @@ def test_assistente_monta_o_projeto(qtbot):
     a.obra.setText("Residencial Aurora")
     a.autores.setText("Eng. Rodrigo; Eng. Ana")
     a.cidade.setText("Manaus")
-    a.uf.setText("am")
+    a.uf.setCurrentIndex(a.uf.findData("AM"))
     a.norte.editor.setText("30")
     a.norte.editor.textEdited.emit("30")
     a.cota.editor.setText("42,5")

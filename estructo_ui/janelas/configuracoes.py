@@ -70,7 +70,7 @@ class JanelaConfiguracoes(QDialog):
         f.addRow(self.tabela_unidades)
         f.addRow("Idioma dos rótulos", self.idioma)
         f.addRow("Tema", self.tema)
-        self.vista_escura = QCheckBox("Fundo escuro nas vistas (como no CAD e no TQS)")
+        self.vista_escura = QCheckBox("Fundo escuro nas vistas (como no CAD)")
         self.vista_escura.setChecked(preferencias.vista_escura)
         f.addRow(self.vista_escura)
         nota = QLabel("Cada projeto guarda as próprias unidades (Projeto › Propriedades). Outros idiomas e o "

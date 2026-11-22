@@ -7,8 +7,8 @@ informados pelo usuário; o S2 em função da altura e as forças entram no G05.
 
 Casos de vento (VEN-02, pedido de 09/11/2026, como a tabela do TQS): cada caso tem o ângulo de incidência, o
 coeficiente de arrasto Ca e, opcionalmente, a cota a partir da qual o vento atua. O Ca é dado de entrada, digitado
-pelo usuário (NBR 6123, gráficos do coeficiente de arrasto); o cálculo automático do Ca pelas dimensões do edifício
-entra no G05. Ca vazio = não informado. A excentricidade da força de arrasto (NBR 6123, item da excentricidade das
+pelo usuário (NBR 6123, gráficos do coeficiente de arrasto) ou calculado pelas dimensões do edifício
+(`estructo.cargas.arrasto`, D-472). Ca vazio = não informado. A excentricidade da força de arrasto (NBR 6123, item da excentricidade das
 forças de arrasto) vale para todos os casos.
 """
 from __future__ import annotations
@@ -58,6 +58,9 @@ class Vento:
     casos: list[CasoVento] = field(default_factory=casos_padrao)
     excentricidade: float = EXCENTRICIDADE_PADRAO   # %, em todos os casos
     casos_nas_plantas: bool = True                  # mostrar os casos de vento nas plantas de formas
+    # D-472: gráfico do Ca (NBR 6123:2023, 6.1.2): "baixa" (Figura 4, padrão e conservador) ou "alta" (Figura 5,
+    # só com os requisitos de 6.1.3.1, conferidos pelo usuário)
+    turbulencia: str = "baixa"
 
     def __post_init__(self) -> None:
         # arquivo e template guardam os casos como dicionários; campo desconhecido = TypeError (arquivo inválido)
@@ -93,6 +96,8 @@ def validar_vento(v: Vento) -> list[tuple[str, str]]:
                                         f"{FAIXA_EXCENTRICIDADE[1]:g} %."))
     if not isinstance(v.casos_nas_plantas, bool):
         erros.append(("casos_nas_plantas", "casos_nas_plantas deve ser verdadeiro ou falso."))
+    if v.turbulencia not in ("baixa", "alta"):
+        erros.append(("turbulencia", f"turbulência desconhecida ({v.turbulencia})."))
     erros.extend(validar_casos(v.casos))
     return erros
 

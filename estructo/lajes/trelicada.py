@@ -1,0 +1,442 @@
+"""Laje treliçada unidirecional (fatia 5 de lajes, 22/11/2026): vigotas em seção T com a capa, treliça do catálogo,
+armadura adicional, cortante nas nervuras e negativos na capa. Sem Qt; kN, m (áreas em cm²).
+
+Cadeia (como a maciça, `lajes.processamento`): grelha do pavimento com uma linha por vigota (S.5a1, D-190) →
+`esforcos.momentos` (pico por alinhamento = por vigota) → `dimensionar` → `tipos` (VT1A, VT1B...) → negativos pelo
+motor da maciça (`armacao.armar`). Hipóteses marcadas nas D-445 a D-448.
+
+Treliça (D-445): designação da NBR 14862 «TR hh s d i»: altura hh em cm, banzo superior s, diagonal d e os dois fios do
+banzo inferior i, em mm (o algarismo 4 é o fio de 4,2 mm). A altura escolhida é a maior do catálogo dos critérios que
+não passa da altura do enchimento (a treliça fica sob a capa); entre as de mesma altura, a de banzo inferior mais leve
+(a diferença vai para a adicional), como no exemplo L_3_10 do TQS (TR08644 e TR12645).
+
+Seção da vigota (D-446), NBR 6118:2023:
+- T com a mesa na capa: hf = capa, h = capa + altura do enchimento; alma bw = a largura da nervura em cima (a menor,
+  conservador); largura colaborante 14.6.2.2: bf = bw + 2·b1, b1 ≤ 0,5·b2 (b2 = intereixo − bw) e b1 ≤ 0,10·a, com
+  a = l (biapoiada), 0,75·l (uma ponta contínua) ou 0,60·l (duas), l = vão entre eixos das vigas; bf ≤ intereixo;
+- Md por vigota = m·intereixo (m = pico por metro do alinhamento da vigota na grelha, envoltória de ELU);
+- d = h − c − φ/2 (c = cobrimento da laje, Tabela 7.2; φ do banzo inferior);
+- flexão e mínima pelo motor de vigas (`vigas.flexao`, 17.2 e 17.3.5.2.1 na seção T); o banzo inferior da treliça
+  (CA-60) entra com a resistência do CA-50 (conservador); adicional = As − As,treliça, 1 ou 2 barras, calculada com o
+  CA-50 (a de φ5 é CA-60 na tabela, como na prancha 016 do escritório: conservador);
+- adicional reta do comprimento da vigota (Ltot) com uma dobra de 10φ arredondada ao cm em cada ponta (DE e DD da
+  prancha 016 do escritório: φ5 → 5, φ6,3 → 6, φ8 → 8, φ10 → 10 cm; C = Ltot + DE + DD);
+- cortante, 13.2.4.2 (intereixo ≤ 65 cm: nervura verificada como laje) e 19.4.1: VRd1 = τRd·k·(1,2 + 40·ρ1)·bw·d,
+  τRd = 0,25·fctd, fctd = 0,7·0,3·fck^(2/3)/γc, k = |1,6 − d| ≥ 1, ρ1 = As/(bw·d) ≤ 0,02; V por vigota = v·intereixo.
+
+Vigota (D-447): apoio de b/2 em cada viga (LapE e LapD; o exemplo L_3_10 do TQS tem 10 cm em vigas de 20); Liv = vão
+livre entre faces; tipos por laje com o mesmo comprimento e a mesma armação (VT + número da laje + A, B, C...).
+
+Negativos (D-448): nas vigas onde as vigotas se apoiam; Md por metro da grelha; seção resistente da nervura com a
+mesa tracionada, retângulo bw (largura de baixo) × h por vigota (17.2); As por metro = As da vigota / intereixo;
+mínima da Tabela 19.1 com Ac da seção T por metro (ρmín; 0,67·ρmín na borda sem continuidade); barras na capa pelo
+motor da maciça (φ ≤ h/8, s ≤ mín(2h; 20 cm)). As bordas paralelas às vigotas ficam sem negativo.
+"""
+from __future__ import annotations
+
+import math
+import re
+from dataclasses import dataclass, field
+
+from estructo.lajes import dimensionamento as dm
+from estructo.vigas import flexao as fx
+from estructo.vigas.parametros import rho_min_tabela
+
+CATALOGO_PADRAO = ("TR08644", "TR08645", "TR12645", "TR12646", "TR16745", "TR16746", "TR20745", "TR20756",
+                   "TR25856", "TR25858", "TR30856", "TR30858")
+ADICIONAIS_PADRAO = (5.0, 6.3, 8.0, 10.0, 12.5, 16.0, 20.0)
+GAMA_C = 1.4
+
+
+class ErroTrelicada(ValueError):
+    pass
+
+
+# kg/m das treliças: TR12645 pelo resumo da prancha 016 do escritório (376,96 m de treliça → 335 kgf, sem perdas:
+# 0,8874 a 0,8900 kg/m); as demais pelos fios (banzo superior, dois inferiores e duas diagonais com passo de 20 cm),
+# marcadas como estimativa até o catálogo do fabricante entrar nos critérios (D-449).
+MASSA_TRELICA = {"TR12645": 0.888}
+PASSO_DIAGONAL = 0.20
+LARGURA_BANZOS = 0.08
+
+
+def massa_trelica(nome: str) -> float:
+    """kg/m da treliça `nome` (catálogo; fora dele, pelos fios: ρ·π·φ²/4 de cada fio, diagonal com o comprimento real
+    no passo de 20 cm e banzos inferiores a 8 cm)."""
+    t = trelica_do_nome(nome)
+    return MASSA_TRELICA[t.nome] if t.nome in MASSA_TRELICA else massa_pelos_fios(t)
+
+
+def massa_pelos_fios(t: Trelica) -> float:
+    from estructo.desenho.ferros import massa_linear
+    meio = PASSO_DIAGONAL / 2
+    subida = math.hypot(t.altura, LARGURA_BANZOS / 2)
+    fator = math.hypot(meio, subida) / meio
+    return (massa_linear(t.phi_superior) + 2 * massa_linear(t.phi_inferior)
+            + 2 * fator * massa_linear(t.phi_diagonal))
+
+
+def aco_adicional(phi: float) -> str:
+    """O aço da adicional como na prancha 016 do escritório: φ5 em CA-60 («60B»), as demais em CA-50 («50A»)."""
+    return "60B" if phi <= 5.0 + 1e-9 else "50A"
+
+
+@dataclass(frozen=True)
+class Trelica:
+    nome: str
+    altura: float          # m
+    phi_superior: float    # mm
+    phi_diagonal: float
+    phi_inferior: float    # mm, cada um dos dois fios do banzo inferior
+
+    @property
+    def as_inferior(self) -> float:
+        """cm²: os dois fios do banzo inferior."""
+        return 2 * dm.area_barra(self.phi_inferior)
+
+
+def _fio(algarismo: str) -> float:
+    return 4.2 if algarismo == "4" else float(algarismo)
+
+
+def trelica_do_nome(nome: str) -> Trelica:
+    """«TR08644» ou «TR 08644» (NBR 14862): altura 8 cm, superior 6, diagonal 4,2, inferior 4,2 mm."""
+    m = re.fullmatch(r"\s*TR\s*(\d{2})(\d)(\d)(\d)\s*", nome.upper())
+    if not m:
+        raise ErroTrelicada(f"treliça {nome!r}: use a designação TR hh s d i (ex.: TR08644)")
+    hh, s, d, i = m.groups()
+    return Trelica(f"TR{hh}{s}{d}{i}", int(hh) / 100.0, _fio(s), _fio(d), _fio(i))
+
+
+def escolher_trelica(nomes, altura_enchimento: float) -> Trelica:
+    cat = [trelica_do_nome(n) for n in nomes]
+    cabem = [t for t in cat if t.altura <= altura_enchimento + 1e-6]
+    if not cabem:
+        raise ErroTrelicada(f"nenhuma treliça do catálogo cabe no enchimento de {altura_enchimento * 100:g} cm")
+    h = max(t.altura for t in cabem)
+    return min((t for t in cabem if abs(t.altura - h) < 1e-9), key=lambda t: (t.phi_inferior, t.phi_superior))
+
+
+def largura_colaborante(bw: float, intereixo: float, a: float) -> float:
+    """NBR 6118:2023 14.6.2.2: bf = bw + 2·b1, b1 ≤ 0,5·b2 e ≤ 0,10·a; limitada ao intereixo."""
+    b2 = max(intereixo - bw, 0.0)
+    b1 = min(0.5 * b2, 0.10 * a)
+    return min(bw + 2 * b1, intereixo)
+
+
+def distancia_a(l: float, continuas: int) -> float:
+    """14.6.2.2: a = l (biapoiada), 0,75·l (uma ponta contínua) e 0,60·l (duas)."""
+    return l * (1.0, 0.75, 0.60)[min(max(continuas, 0), 2)]
+
+
+def fctd(fck: float) -> float:
+    """MPa: fctk,inf/γc = 0,7·0,3·fck^(2/3)/γc (8.2.5)."""
+    return 0.7 * 0.3 * fck ** (2.0 / 3.0) / GAMA_C
+
+
+def vrd1(bw: float, d: float, as_cm2: float, fck: float) -> float:
+    """kN, 19.4.1 sem protensão: τRd·k·(1,2 + 40·ρ1)·bw·d; τRd = 0,25·fctd (MPa → kN/m² × 1000)."""
+    trd = 0.25 * fctd(min(fck, 60.0)) * 1000.0
+    k = max(1.0, 1.6 - d)
+    rho1 = min(as_cm2 * 1e-4 / (bw * d), 0.02)
+    return trd * k * (1.2 + 40 * rho1) * bw * d
+
+
+@dataclass(frozen=True)
+class SecaoVigota:
+    bw: float              # m, alma (largura da nervura em cima)
+    bw_inferior: float     # m, largura da nervura embaixo (negativos)
+    h: float
+    hf: float              # capa
+    bf: float              # largura colaborante
+    intereixo: float
+    area_por_metro: float  # m²/m, seção T com a mesa do intereixo
+
+
+@dataclass
+class Vigota:
+    """Uma vigota (um alinhamento da grelha)."""
+    coord: float           # m, coordenada transversal
+    md: float              # kN·m por vigota
+    combinacao: str
+    v: float               # kN por vigota
+    as_calc: float         # cm²
+    as_min: float
+    as_trelica: float
+    adicional: tuple       # (n, φ mm) ou (0, 0)
+    vrd1: float = 0.0
+    avisos: list = field(default_factory=list)
+    linha_grelha: float = 0.0   # m, a linha da grelha de onde veio o esforço
+
+    @property
+    def as_necessaria(self) -> float:
+        return max(self.as_calc, self.as_min)
+
+    @property
+    def as_adicional(self) -> float:
+        n, phi = self.adicional
+        return n * dm.area_barra(phi) if n else 0.0
+
+    @property
+    def ok(self) -> bool:
+        return self.as_trelica + self.as_adicional >= self.as_necessaria - 1e-9 and self.v <= self.vrd1 + 1e-9
+
+
+@dataclass
+class TipoVigota:
+    nome: str              # VT1A
+    coords: list           # m
+    lap_e: int             # cm
+    liv: int
+    lap_d: int
+    trelica: str
+    adicional: tuple       # (n, φ)
+
+    @property
+    def quantidade(self) -> int:
+        return len(self.coords)
+
+    @property
+    def ltot(self) -> int:
+        return self.lap_e + self.liv + self.lap_d
+
+    @property
+    def prolongamento(self) -> int:
+        """cm, DE = DD = dobra de 10φ da adicional, arredondada ao cm mais próximo (prancha 016 do escritório:
+        φ5 → 5, φ6,3 → 6, φ8 → 8, φ10 → 10 cm)."""
+        n, phi = self.adicional
+        return int(math.floor(phi + 0.5)) if n else 0          # 10φ em cm = φ em mm
+
+    @property
+    def aco_adicional(self) -> str:
+        return aco_adicional(self.adicional[1]) if self.adicional[0] else ""
+
+    @property
+    def adicional_unit(self) -> int:
+        """cm: C = Ltot + 2·10φ, arredondado só no total (prancha 016: φ6,3 em Ltot 287 → 300, com DE = DD = 6)."""
+        n, phi = self.adicional
+        return int(math.floor(self.ltot + 2 * phi + 0.5)) if n else 0
+
+
+@dataclass
+class DimensionamentoTrelicada:
+    painel: object
+    direcao: str           # das vigotas
+    secao: SecaoVigota
+    trelica: Trelica
+    vigotas: list = field(default_factory=list)
+    tipos: list = field(default_factory=list)
+    negativos: list = field(default_factory=list)      # dm.Camada (por metro)
+    avisos: list = field(default_factory=list)
+
+    @property
+    def ok(self) -> bool:
+        return all(v.ok for v in self.vigotas) and all(c.ok for c in self.negativos)
+
+
+def escolher_adicional(as_falta: float, bitolas=ADICIONAIS_PADRAO, maximo: int = 2) -> tuple:
+    """(n, φ): a menor área com 1 barra; não cabendo, 2 barras; zero se não falta aço."""
+    if as_falta <= 1e-9:
+        return (0, 0.0)
+    for n in range(1, maximo + 1):
+        for b in sorted(bitolas):
+            if n * dm.area_barra(b) >= as_falta - 1e-9:
+                return (n, b)
+    raise ErroTrelicada(f"adicional de {as_falta:.2f} cm² não cabe em {maximo} barras de até "
+                        f"φ{max(bitolas):g}: aumente a altura da laje")
+
+
+def secao_da_vigota(nervura, painel, direcao: str, continuas: int) -> SecaoVigota:
+    from estructo.modelo.formas_nervura import secao_da_nervura
+    s = secao_da_nervura(nervura.forma, "x", nervura.capa)
+    l = painel.vao_x if direcao == "x" else painel.vao_y
+    bw = min(s.bw_inferior, s.bw_superior)
+    bf = largura_colaborante(bw, s.largura_mesa, distancia_a(l, continuas))
+    return SecaoVigota(bw, s.bw_inferior, nervura.capa + nervura.forma.altura, nervura.capa, bf, s.largura_mesa,
+                       s.area_por_metro)
+
+
+def dimensionar_vigota(md: float, v: float, sec: SecaoVigota, tr: Trelica, fck: float, cobrimento: float,
+                       bitolas=ADICIONAIS_PADRAO, coord: float = 0.0, combinacao: str = "") -> Vigota:
+    d_linha = cobrimento + tr.phi_inferior / 2000.0
+    d = sec.h - d_linha
+    r = fx.dimensionar_md(sec.bw, sec.h, d_linha, fck, max(md, 0.0), 500.0, sec.bf, sec.hf)
+    if r.armadura_dupla or not math.isfinite(r.as_calc):
+        raise ErroTrelicada(f"Md = {md:.2f} kN·m por vigota não cabe na seção T de h = {sec.h * 100:g} cm")
+    as_calc = float(r.as_calc) if md > 1e-9 else 0.0
+    vig = Vigota(coord, md, combinacao, abs(v), as_calc, float(r.as_min), tr.as_inferior, (0, 0.0))
+    vig.adicional = escolher_adicional(vig.as_necessaria - tr.as_inferior, bitolas)
+    vig.vrd1 = vrd1(sec.bw, d, vig.as_trelica + vig.as_adicional, fck)
+    if vig.v > vig.vrd1 + 1e-9:
+        vig.avisos.append(f"cortante V = {vig.v:.2f} kN > VRd1 = {vig.vrd1:.2f} kN na nervura (19.4.1): aumente a "
+                          "altura, a nervura ou use vigotas justapostas")
+    return vig
+
+
+def cortantes(proc, painel, direcao: str) -> dict:
+    """Maior |V| por metro (kN/m) de ELU por alinhamento das barras da `direcao` da laje na grelha (V = −Vz,
+    `vigas.leitura`), entre as faces das vigas de apoio (o trecho dentro da viga fica de fora: VSd na face)."""
+    from estructo.analitico import combinacoes as cm
+    from estructo.fundacoes.blocos import cargas as cb
+    from estructo.lajes import esforcos as es
+    snap = proc.snapshot
+    barras = [b for b in snap.barras if b.tipo == "grelha_laje" and b.origem[0].elemento_id == painel.laje_id
+              and es._direcao(b) == direcao and (b.largura_tributaria or 0) > 0]
+    elu = [c for c in proc.combinacoes if c.finalidade == cb.ELU]
+    casos = sorted({caso for c in elu for caso, _f in c.parcelas})
+    res: dict = {}
+    f0, f1 = painel.faces(direcao)
+    k = 0 if direcao == "x" else 1
+    for b in barras:
+        t = es._alinhamento(snap, b, direcao, painel)
+        larg = float(b.largura_tributaria)
+        for e in cm.estacoes(snap, b.id):
+            if not f0 - 1e-6 <= cm.ponto_da_estacao(snap, e)[k] <= f1 + 1e-6:     # VSd na face do apoio
+                continue
+            vz = {caso: float(cm.esforcos_na_estacao(snap, proc.resultados[caso], e)[2]) for caso in casos}
+            for c in elu:
+                v = abs(sum(f * vz[caso] for caso, f in c.parcelas)) / larg      # por metro
+                if v > res.get(t, 0.0):
+                    res[t] = v
+    return res
+
+
+def dimensionar(painel, mom, nervura, par: dm.ParametrosLaje, proc=None, trelicas=CATALOGO_PADRAO,
+                bitolas_adicional=ADICIONAIS_PADRAO, continuas: int = 0, posicoes=None) -> DimensionamentoTrelicada:
+    """Vigotas e negativos da laje treliçada. `mom`: `esforcos.momentos` da laje; `proc`: a grelha resolvida (para o
+    cortante; None: sem verificação de cortante, com aviso). `posicoes`: coordenadas transversais das vigotas pelos
+    enchimentos da laje (`vigotas_dos_enchimentos`); sem elas, as linhas da grelha (S.5a1). Cada vigota toma o Md da
+    linha da grelha mais próxima, pelo agrupamento %M1/%M2 do TQS (as do pico com Mmáx, as demais com M̄)."""
+    if nervura is None or nervura.forma.tipo != "unidirecional":
+        raise ErroTrelicada("só a treliçada unidirecional nesta versão")
+    direcao = "y" if round(nervura.angulo / 90.0) % 2 == 1 else "x"
+    sec = secao_da_vigota(nervura, painel, direcao, continuas)
+    tr = escolher_trelica(trelicas, nervura.forma.altura)
+    res = DimensionamentoTrelicada(painel, direcao, sec, tr)
+    vs = cortantes(proc, painel, direcao) if proc is not None else {}
+    if proc is None:
+        res.avisos.append("cortante das nervuras não verificado (sem a grelha)")
+    faixas = sorted(mom.faixas.get(direcao, []), key=lambda f: f.coord)
+    g = mom.agrupamentos.get(direcao)
+    zona = {id(f) for f in g.zona_max} if g is not None and g.faixas else None
+
+    def m_da_faixa(f) -> float:
+        # agrupamento do TQS (%M1/%M2, D-444): a zona do máximo com Mmáx, as demais com M̄ (critério das faixas)
+        if zona is None:
+            return max(f.m, 0.0)
+        return g.md_zona_max if id(f) in zona else g.md_demais
+
+    coords = list(posicoes) if posicoes else [f.coord for f in faixas]
+    for c in sorted(coords):
+        f = min(faixas, key=lambda x: abs(x.coord - c))         # a linha da grelha mais próxima (D-447)
+        md = m_da_faixa(f) * sec.intereixo
+        v = vs.get(round(f.coord, 4), 0.0) * sec.intereixo
+        vig = dimensionar_vigota(md, v, sec, tr, par.fck, par.cobrimento, bitolas_adicional, c, f.combinacao)
+        vig.linha_grelha = f.coord
+        res.vigotas.append(vig)
+        res.avisos += [f"vigota em {c:.2f} m: {a}" for a in vig.avisos]
+    if not res.vigotas:
+        raise ErroTrelicada(f"{painel.nome}: nenhuma vigota na grelha")
+    res.tipos = tipos(painel, direcao, res.vigotas, tr)
+    if par.negativo_de_borda:
+        for lado in painel.lados_da_direcao(direcao):
+            if painel.apoios[lado].vizinha_id:
+                continue
+            res.negativos.append(negativo(painel, lado, direcao, mom.negativo.get(lado, 0.0), sec, par, borda=True))
+    for c in res.negativos:
+        res.avisos += [f"{c.papel} {c.lado}: {a}" for a in c.avisos]
+    return res
+
+
+def vigotas_dos_enchimentos(cubetas, direcao: str, faces: tuple, base: float) -> list:
+    """Coordenadas transversais das vigotas entre as fileiras de enchimentos (D-447): uma no meio de cada intervalo
+    entre duas fileiras vizinhas (n lado a lado onde o intervalo é de n bases: vigotas justapostas) e uma encostada por fora em cada fileira das pontas, quando o centro dela cai entre as
+    faces das vigas laterais. `faces`: (início, fim) do vão livre na transversal; `base`: largura da vigota (m)."""
+    k = 1 if direcao == "x" else 0
+    faixas = []
+    for c in cubetas:
+        t = [q[k] for q in c.contorno]
+        faixas.append((min(t), max(t)))
+    if not faixas:
+        return []
+    fileiras: list = []
+    for a, b in sorted(faixas):
+        if fileiras and a < fileiras[-1][1] - 1e-3:          # a mesma fileira (ou sobreposta)
+            fileiras[-1] = (min(fileiras[-1][0], a), max(fileiras[-1][1], b))
+        else:
+            fileiras.append((a, b))
+    # entre duas fileiras: uma vigota por base que cabe no intervalo (vigotas justapostas sob alvenaria, P.14e: o grupo de
+    # 2 ou 3 ocupa quantidade · base e os blocos encostam nele; pedido de 22/11/2026), lado a lado e centradas
+    saida = []
+    for (_a0, b0), (a1, _b1) in zip(fileiras, fileiras[1:]):
+        vao = a1 - b0
+        if vao > 0.25 * base:
+            n = max(1, int(round(vao / base))) if base > 0 else 1
+            saida += [b0 + (i + 0.5) * vao / n for i in range(n)]
+    f0, f1 = faces
+    primeira, ultima = fileiras[0][0] - base / 2, fileiras[-1][1] + base / 2
+    if primeira >= f0 - 1e-6:
+        saida.append(primeira)
+    if ultima <= f1 + 1e-6:
+        saida.append(ultima)
+    return sorted(round(c, 4) for c in saida)
+
+
+def numero_da_laje(nome: str) -> str:
+    m = re.search(r"\d+", nome)
+    return m.group(0) if m else nome
+
+
+def _letra(i: int) -> str:
+    s = ""
+    i += 1
+    while i:
+        i, r = divmod(i - 1, 26)
+        s = chr(65 + r) + s
+    return s
+
+
+def tipos(painel, direcao: str, vigotas: list, tr: Trelica) -> list:
+    la, lb = painel.lados_da_direcao(direcao)
+    f0, f1 = painel.faces(direcao)
+    lap_e = int(round(painel.apoios[la].b / 2 * 100))
+    lap_d = int(round(painel.apoios[lb].b / 2 * 100))
+    liv = int(round((f1 - f0) * 100))
+    grupos: dict = {}
+    for v in vigotas:
+        grupos.setdefault(v.adicional, []).append(v.coord)
+    num = numero_da_laje(painel.nome)
+    # o tipo A é o mais numeroso (como no TQS: VT1A é a vigota corrente), depois pela armação
+    ordem = sorted(grupos.items(), key=lambda kv: (-len(kv[1]), kv[0]))
+    return [TipoVigota(f"VT{num}{_letra(i)}", sorted(cs), lap_e, liv, lap_d, tr.nome, adic)
+            for i, (adic, cs) in enumerate(ordem)]
+
+
+def negativo(painel, lado: str, direcao: str, m: float, sec: SecaoVigota, par: dm.ParametrosLaje,
+             borda: bool = True, papel: str = dm.NEGATIVA_BORDA) -> dm.Camada:
+    """Negativo na capa sobre a viga do `lado`, por metro (D-448)."""
+    h, c = sec.h, par.cobrimento
+    rho = rho_min_tabela(par.fck)
+    ac = sec.area_por_metro * 1e4                    # cm² por metro
+    fator = 0.67 if borda else 1.0
+    regra = ("Tabela 19.1: borda sem continuidade, ρs ≥ 0,67·ρmín (Ac da seção T por metro)" if borda
+             else "Tabela 19.1: armadura negativa, ρs ≥ ρmín (Ac da seção T por metro)")
+    phi_max = h * 1000 / 8
+    s_max = min(2 * h, 0.20)
+    phi = min(par.bitolas)
+    for _ in range(2):
+        d = h - c - phi / 2000
+        md_v = m * sec.intereixo
+        as_calc = 0.0
+        if md_v > 1e-9:
+            r = fx.dimensionar_md(sec.bw_inferior, h, h - d, par.fck, -md_v, par.fyk)
+            if r.armadura_dupla or not math.isfinite(r.as_calc):
+                raise ErroTrelicada(f"negativo {lado}: Md = {md_v:.2f} kN·m por nervura não cabe na nervura "
+                                    f"(compressão embaixo, bw = {sec.bw_inferior * 100:g} cm)")
+            as_calc = float(r.as_calc) / sec.intereixo
+        cam = dm.Camada(papel, direcao, dm.SUPERIOR, lado, m, d, as_calc, fator * rho * ac, regra, s_max=s_max)
+        cam.bitola, cam.espacamento, cam.avisos = dm.escolher(cam.as_necessaria, s_max, phi_max, par)
+        if cam.bitola == phi:
+            break
+        phi = cam.bitola
+    return cam

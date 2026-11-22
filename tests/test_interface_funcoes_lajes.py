@@ -67,6 +67,30 @@ def test_capitel_tira_os_vazios_debaixo(janela_planta):  # noqa: F811
         cmd.inserir_capitel(ed, l3.id, (9.0, 10.0), (10.0, 11.0))
 
 
+def test_capitel_mostra_contorno_e_altura_na_planta(janela_planta):  # noqa: F811
+    """P.17g (Eng. Rodrigo, 21/11/2026, D-392 item 11): o capitel aparece com o contorno e a altura. Capitel de
+    (4,5; 5,0) a (5,7; 6,2): contorno com esses quatro cantos e centroide ((4,5 + 5,7)/2; (5,0 + 6,2)/2) = (5,1; 5,6).
+    Altura = espessura da L3 nervurada = capa 0,05 + fôrma 0,20 = 0,25 m → "CAPITEL h=25"."""
+    from estructo import planta as pl
+    janela, planta, ed, tipo = janela_planta
+    l3 = _nervurar(tipo)
+    janela.registro.executar("lajes.capiteis")
+    planta.ponto_escolhido((4.5, 5.0))
+    planta.ponto_escolhido((5.7, 6.2))
+    [(ident, contorno, centro, rotulo)] = pl.capiteis_do_pavimento(ed, tipo.id)
+    assert ident == f"{l3.id}#capitel:0" and rotulo == "CAPITEL h=25"
+    assert sorted(contorno) == [(4.5, 5.0), (4.5, 6.2), (5.7, 5.0), (5.7, 6.2)]
+    assert centro == pytest.approx((5.1, 5.6))
+    textos = [i for i in planta.itens_capitel if hasattr(i, "text")]
+    assert [t.text() for t in textos] == ["CAPITEL h=25"]
+    contornos = [i for i in planta.itens_capitel if not hasattr(i, "text")]
+    assert len(contornos) == 1
+    caixa = contornos[0].path().boundingRect()
+    assert (caixa.left(), caixa.bottom(), caixa.right(), caixa.top()) == pytest.approx((4.5, 6.2, 5.7, 5.0))
+    janela.pilha_desfazer.undo()
+    assert pl.capiteis_do_pavimento(ed, tipo.id) == [] and planta.itens_capitel == []
+
+
 def test_nervura_tira_a_fileira_que_a_linha_atravessa(janela_planta):  # noqa: F811
     """Linha y = 7,75 de x = 4,6 a 9,4: atravessa as pegadas da fileira cy = 7,75 (de 7,40 a 8,10); as vizinhas
     (6,95 → até 7,30; 8,55 → desde 8,20) ficam. Em x, as seis colunas (5,0 → 4,65 a 5,35; ...; 9,0 → 8,65 a 9,35)

@@ -88,7 +88,7 @@ def cobrimento_do_bloco(edificio, bloco) -> float:
     if usuario is not None:
         return float(usuario) / 1000.0
     from estructo.normas.durabilidade_6118 import cobrimento_nominal
-    c = cobrimento_nominal(edificio.caa, ELEMENTO_COBRIMENTO, edificio.norma,
+    c = cobrimento_nominal(edificio.caa_projeto, ELEMENTO_COBRIMENTO, edificio.norma,
                            controle_rigoroso=edificio.controle_rigoroso)
     return c.valor / 1000.0
 

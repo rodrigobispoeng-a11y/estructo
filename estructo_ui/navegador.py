@@ -59,6 +59,7 @@ PASTAS_DO_PAVIMENTO = (
     ("reservatorios", "Reservatórios", "fundacoes"),
     ("volumetria", "Volumetria", "vol_caixa"),     # N.2: sólidos sem caráter estrutural (PLANEJAMENTO 15.4)
     ("plantas", "Plantas", "planta"),
+    ("referencias", "Referências externas", "planta"),   # P.17g (21/11/2026): DXF ligados ao pavimento
     ("listagens", "Listagens", "resultados"),
     ("desenhos", "Desenhos", "pranchas"),
     ("dados", "Dados", "info"),
@@ -95,6 +96,7 @@ ETAPA_DA_PASTA = {
     "contencoes": (5, "Outros"), "piscinas": (5, "Outros"),
     "elementos_especiais": (5, "Outros"), "reservatorios": (5, "Outros"),
     "volumetria": (8, "Volumetria"),
+    "referencias": (2, "Modelo"), "referencia_externa": (2, "Modelo"),
     "plantas": (7, None), "listagens": (7, None), "desenhos": (7, None),
     "dados": (1, None), "criterios_pavimento": (1, None),
     "anotacoes": (7, "Anotar"), "compatibilizacao": (8, "Coordenação"),
@@ -197,7 +199,7 @@ def alvo_do_item(dado, rotulos: dict[str, str]) -> Alvo | None:
         return Alvo("Planta de formas", local, MODELADOR, 2, "formas")
     if chave == "espacial":
         return Alvo("Pórtico espacial", local, "Visualizador de pórtico", 4, "edificio")
-    if chave in ("plantas", "volumetria"):          # N.2: a volumetria se cria e edita na planta
+    if chave in ("plantas", "volumetria", "referencias", "referencia_externa"):   # N.2 e P.17g: na planta
         return Alvo("Planta de formas", local, MODELADOR, 2, "formas")
     if chave in ("listagens", "desenhos"):
         rotulo = ROTULO_PASTA[chave]
@@ -604,6 +606,7 @@ class PainelItens(QWidget):
         while self._linha_caminho.count():
             w = self._linha_caminho.takeAt(0).widget()
             if w is not None and w not in (self.botao_reticencias, self.separador_reticencias):
+                w.hide()                 # 21/11/2026: sem isso, o botão antigo aparecia sob o novo até ser apagado
                 w.deleteLater()
         self._linha_caminho.addWidget(self.botao_reticencias)
         self._linha_caminho.addWidget(self.separador_reticencias)
@@ -1083,6 +1086,11 @@ class EditorEmConstrucao(QWidget):
                     planta.hachuras_ligadas = modelo.hachuras
                     planta.botao_hachuras.setChecked(modelo.hachuras)
                 planta.carregar(edificio, pavimento)
+                if barra is not None:
+                    # 21/11/2026 (pedido do Eng. Rodrigo, mais área útil, como o Revit): as ferramentas da planta
+                    # (Selecionar, Medir, Corte, entrada de coordenadas) sobem para a barra da janela, numa linha só
+                    barra.addSeparator()
+                    barra.acao_ferramentas = barra.addWidget(planta.barra)
                 painel.setVisible(False)
                 coluna.addWidget(planta, 1)
                 janela.corpo = planta

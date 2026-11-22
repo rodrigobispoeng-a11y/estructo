@@ -50,7 +50,11 @@ class NivelVinculado:
 NIVEIS_DO_TIPO = {
     "Muro": (("nivel_topo", "dfs"), ("nivel_base", "altura")),
     "Escada": (("nivel_inicio", "desnivel_inicio"), ("nivel_fim", "desnivel_fim")),
+    # P.6h1: cortina de estacas (topo da viga de coroamento = topo do terreno contido; fundo da escavação)
+    "CortinaEstacas": (("nivel_topo", "dfs"), ("nivel_escavacao", "altura_escavacao")),
 }
+# campos do par topo/fundo dos elementos «de contenção» (muro e cortina): (nível do fundo, campo da altura)
+FUNDO_DO_TIPO = {"Muro": ("nivel_base", "altura"), "CortinaEstacas": ("nivel_escavacao", "altura_escavacao")}
 CAMPOS_NIVEL = tuple(n for pares in NIVEIS_DO_TIPO.values() for n, _ in pares)
 
 
@@ -157,11 +161,13 @@ def cotas_na_ocorrencia(edificio, obj: Any, pavimento_id: str, indice: int = 1) 
     from estructo.modelo import pavimento_tipo as pt
     plano = cota_da_planta(edificio, pavimento_id, indice)
     visto = pt.ler(obj, pavimento_id, indice) if isinstance(getattr(obj, "excecoes", None), dict) else obj
-    if _tipo(obj) == "Muro":
+    if _tipo(obj) in FUNDO_DO_TIPO:
+        nivel_fundo, campo_altura = FUNDO_DO_TIPO[_tipo(obj)]
         topo = (cota(obj.nivel_topo, edificio, pavimento_id, indice) if obj.nivel_topo is not None
                 else round(plano - float(visto.dfs), CASAS))
-        base = (cota(obj.nivel_base, edificio, pavimento_id, indice) if obj.nivel_base is not None
-                else round(topo - float(visto.altura), CASAS))
+        fundo = getattr(obj, nivel_fundo)
+        base = (cota(fundo, edificio, pavimento_id, indice) if fundo is not None
+                else round(topo - float(getattr(visto, campo_altura)), CASAS))
         return {"topo": topo, "base": base}
     if _tipo(obj) == "Escada":
         saida = {}
@@ -181,11 +187,12 @@ def derivados_na_ocorrencia(edificio, obj: Any, pavimento_id: str, indice: int =
     plano = cota_da_planta(edificio, pavimento_id, indice)
     c = cotas_na_ocorrencia(edificio, obj, pavimento_id, indice)
     saida = {}
-    if _tipo(obj) == "Muro":
+    if _tipo(obj) in FUNDO_DO_TIPO:
+        nivel_fundo, campo_altura = FUNDO_DO_TIPO[_tipo(obj)]
         if obj.nivel_topo is not None:
             saida["dfs"] = round(plano - c["topo"], CASAS)
-        if obj.nivel_base is not None:
-            saida["altura"] = round(c["topo"] - c["base"], CASAS)
+        if getattr(obj, nivel_fundo) is not None:
+            saida[campo_altura] = round(c["topo"] - c["base"], CASAS)
     else:
         if obj.nivel_inicio is not None:
             saida["desnivel_inicio"] = round(plano - c["inicio"], CASAS)
@@ -235,7 +242,7 @@ def sincronizar_elemento(edificio, obj: Any, pavimento_id: str) -> bool:
 
 def _com_niveis(edificio):
     for pav in edificio.pavimentos:
-        for obj in (*getattr(pav, "muros", ()), *getattr(pav, "escadas", ())):
+        for obj in (*getattr(pav, "muros", ()), *getattr(pav, "escadas", ()), *getattr(pav, "cortinas", ())):
             yield pav, obj
 
 
@@ -251,7 +258,7 @@ def _texto_cota(v: float) -> str:
     return f"{v:.3f}".replace(".", ",")
 
 
-ROTULOS_NIVEL = {"nivel_topo": "do topo", "nivel_base": "da base", "nivel_inicio": "onde a escada nasce",
+ROTULOS_NIVEL = {"nivel_topo": "do topo", "nivel_base": "da base", "nivel_escavacao": "do fundo da escavação", "nivel_inicio": "onde a escada nasce",
                  "nivel_fim": "onde a escada morre"}
 
 
@@ -303,6 +310,11 @@ def validar_niveis(edificio, obj: Any, pavimento_id: str, base: str) -> list:
                                                               f"{_texto_cota(c['topo'] - c['base'])} m entre a base e "
                                                               f"o topo tem de ser maior que a altura da base h = "
                                                               f"{_texto_cota(float(obj.altura_base))} m."))
+        elif _tipo(obj) == "CortinaEstacas":
+            if c["base"] >= c["topo"] - TOL_COTA:
+                p.append(Problema(ERRO, f"{base}.nivel_escavacao", f"{nome}{onde}: o fundo da escavação (cota "
+                                                                   f"{_texto_cota(c['base'])}) tem de ficar abaixo do "
+                                                                   f"topo (cota {_texto_cota(c['topo'])})."))
         elif c["inicio"] >= c["fim"] - TOL_COTA:
             p.append(Problema(ERRO, f"{base}.nivel_inicio", f"{nome}{onde}: o nível onde a escada nasce (cota "
                                                             f"{_texto_cota(c['inicio'])}) tem de ficar abaixo do nível "

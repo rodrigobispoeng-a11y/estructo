@@ -1325,6 +1325,8 @@ Perguntas de produto ainda abertas no PLANEJAMENTO (seção 21): tipo de acesso 
 - RESOLVIDA em 07/11/2026 com o texto da NBR 6118:2023 com a Emenda 1:2026 que o Eng. Rodrigo enviou em 07/11/2026 (cópia fora do repositório, na pasta privada do projeto; aqui só itens e números). 8.2.2 (25 kN/m³), 8.2.8 (Eci, αE, αi, Ecs) e 8.3.5 (Es = 210 GPa) são iguais aos da 2014, e a Emenda 1:2026 não altera esses itens (só a definição de Eci no 8.1, que passa a citar o módulo cordal da NBR 8522-1, e a retirada do símbolo Ec28). **Mudou o 8.2.5**: acima de 50 MPa a 2023 usa fct,m = 2,12 · ln[1 + 0,1 · (fck + 8)] (a 2014 usava 0,11 · fck). Implementado por perfil em `estructo/normas/materiais_6118.py`, com teste em `tests/test_materiais_6118.py`.
 
 ## D-02 — Cobrimentos e classes mínimas na NBR 6118:2026 (resolvida, com hipóteses que continuam)
+
+> Atualização 21/11/2026: substituída pela decisão do Eng. Rodrigo registrada na D-432 (Δc liberado também no perfil 2023).
 - Data: 05/11/2026. Item: C.6.
 - Pergunta: as tabelas 7.1 (classe mínima de concreto) e 7.2 (cobrimento nominal) e o item 7.4.7.4 (Δc com controle rigoroso) mudaram na edição 2026?
 - Hipótese adotada: valores da NBR 6118:2014 também no perfil 2023 + Emenda 2026; origem mostrada como "NBR 6118:2014 tabela 7.2 (perfil NBR 6118:2023 + Emenda 2026: a conferir, DUVIDAS D-02)" (`estructo/normas/durabilidade_6118.py`).

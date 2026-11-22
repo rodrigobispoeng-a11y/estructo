@@ -228,13 +228,21 @@ def test_adicional_dobra_e_aco_pela_prancha_016_do_escritorio():
     assert (t.prolongamento, t.adicional_unit, t.aco_adicional) == (0, 0, "")
 
 
-def test_massa_da_trelica_confere_com_o_resumo_da_prancha_016():
-    """Oráculo: resumo de aço da prancha 016: TR12645, soma da coluna TOTAL da tabela de aço das vigotas = 37696 cm →
-    335 kgf (sem perdas)."""
-    assert round(376.96 * tl.massa_trelica("TR12645")) == 335
+def test_massa_da_trelica_pelo_catalogo_do_fabricante():
+    """Oráculo: «Manual Técnico de Lajes Treliçadas», Belgo (ArcelorMittal), tabela «Especificações do Produto»
+    (peso linear, kg/m), enviada pelo Eng. Rodrigo em 22/11/2026. A prancha 016 do escritório (TR12645, 376,96 m →
+    335 kgf) dá 0,888; pelo catálogo, 376,96 × 0,886 = 333,99 → 334 kgf (o catálogo prevalece, D-449)."""
+    catalogo = {"TR08644": 0.735, "TR08645": 0.825, "TR12645": 0.886, "TR12646": 1.016, "TR16745": 1.032,
+                "TR16746": 1.168, "TR20745": 1.111, "TR20756": 1.446, "TR25856": 1.686, "TR25858": 2.024,
+                "TR30856": 1.823, "TR30858": 2.168}
+    assert set(catalogo) == set(tl.CATALOGO_PADRAO)
+    for nome, kg in catalogo.items():
+        assert tl.massa_trelica(nome) == kg
+    assert tl.massa_trelica("TR 8644") == 0.735          # designação da tabela, sem o zero
+    assert round(376.96 * tl.massa_trelica("TR12645")) == 334
     # pelos fios, à mão (ρ = 7850 kg/m³): superior ø6 0,2220; inferiores 2 × ø5 0,3083; diagonais ø4,2 0,10875 kg/m
     # com meio passo 0,10 m e subida √(0,12² + 0,04²) = 0,12649 m: fator √(0,10² + 0,12649²)/0,10 = 1,6125;
-    # 2 × 1,6125 × 0,10875 = 0,3507; total 0,8810 kg/m, 0,8 % abaixo do valor da prancha
+    # 2 × 1,6125 × 0,10875 = 0,3507; total 0,8810 kg/m, 0,6 % abaixo do catálogo (só fora dele)
     t = tl.trelica_do_nome("TR12645")
     assert tl.massa_pelos_fios(t) == pytest.approx(0.8810, abs=0.001)
 
@@ -575,3 +583,39 @@ def test_shaft_nervuras_armadas_e_reforcos_no_desenho():
         if f.comprimento_cm == 220:
             assert t.angulo == pytest.approx(math.pi / 2)
     assert textos.count(f"2 N{n4} ø 12.5 C=180") == 2 and textos.count(f"2 N{n3} ø 12.5 C=220") == 2
+
+
+def test_vigota_na_planta_com_a_nervura_de_9_cm_e_sapata_de_13():
+    """Eng. Rodrigo (22/11/2026 15h01 Cuiabá): a vigota tem sapata de 13 cm (3 cm de altura) e nervura de 9 cm. Bloco
+    H12 de 30 cm embaixo e 34 em cima (encaixe de 2 cm de cada lado sobre a sapata), intereixo 30 + 13 = 43 cm (D-96).
+    À mão: na planta, vista de cima, a vigota é a nervura, 43 − 34 = 9 cm, e entre dois blocos vizinhos sobra 9 cm
+    (o bloco aparece com a largura de cima, 34 cm, a pegada); fileiras a cada 34 + 9 = 43 cm."""
+    from estructo.aplicacoes import trelicada_desenho as td
+    from estructo.lajes import processamento as lpr
+    from estructo.modelo import comandos as cmd
+    from estructo.modelo import enchimentos as en
+    proj, ed, tipo = _duas()
+    hist = cmd.Historico(proj)
+    item = en.item_proprio("H12/30/100", "EPS", "Treliçada", 0.12, 1.00, 1.00, 0.30, 0.34, 0.0, 0.43)
+    assert en.base_da_vigota(item.forma) == pytest.approx(0.13)
+    hist.executar(en.distribuir_nas_lajes(ed, [l.id for l in tipo.lajes], item, 0.04, 0.0,
+                                          en.CriteriosDistribuicao(alinhamento=en.ALINHAMENTOS[1])))
+    res = lpr.processar_pavimento(proj, ed, tipo.id)
+    trel = [x for x in res.lajes.values() if x.trelicada is not None]
+    l1 = next(x for x in trel if x.nome == "L1")
+    doc = td.documento_montagem(ed, tipo, [l1])
+    vigotas = [o.primitiva.pontos for o in doc.objetos if o.nivel == td.N_VIGOTA and o.primitiva is not None
+               and o.primitiva.tipo == "Polilinha" and len(o.primitiva.pontos) == 4]
+    larguras = {round(max(p[1] for p in v) - min(p[1] for p in v), 4) for v in vigotas}
+    assert larguras == {0.09}
+    blocos = [o.primitiva.pontos for o in doc.objetos if o.nivel == td.N_ENCHIMENTO]
+    faixas = sorted({(round(min(p[1] for p in b), 4), round(max(p[1] for p in b), 4)) for b in blocos})
+    internas = [f for f in faixas if f[0] > 0.10 + 1e-6 and f[1] < 2.90 - 1e-6]
+    assert internas and all(round(b - a, 4) == 0.34 for a, b in internas)
+    for (a0, b0), (a1, b1) in zip(faixas, faixas[1:]):
+        assert round(a1 - b0, 4) == 0.09                  # a nervura entre os blocos
+    rel = td.relacao_blocos(tipo, [l1])                   # a relação dá a largura do catálogo (de baixo): 30
+    assert rel[0][1][0][2:] == (30, 100) and rel[0][2] == rel[0][1][0][1]
+    for v in vigotas:                                     # cada vigota no vão entre dois blocos (ou bloco e viga)
+        y0, y1 = min(p[1] for p in v), max(p[1] for p in v)
+        assert not any(a < y1 - 1e-6 and y0 + 1e-6 < b for a, b in faixas)

@@ -116,10 +116,17 @@ def _tracejado(objetos, nivel, a, b, traco, vazio):
         s = e + vazio
 
 
-def _base_vigota(pavimento, lp) -> float:
-    from estructo.modelo.enchimentos import base_da_vigota
+def _forma_da_laje(pavimento, lp):
     laje = next((x for x in pavimento.lajes if x.id == lp.laje_id), None)
-    return base_da_vigota(laje.nervura.forma) if laje is not None and laje.nervura is not None else 0.12
+    return laje.nervura.forma if laje is not None and laje.nervura is not None else None
+
+
+def _base_vigota(pavimento, lp) -> float:
+    """Largura da vigota NA PLANTA: a nervura em cima, entre os blocos (9 cm na vigota de sapata 13 × 3 cm; Eng.
+    Rodrigo, 22/11/2026, e prancha 015). A sapata (base da vigota, intereixo − largura inferior do bloco, D-96) fica
+    por baixo dos blocos, que se apoiam nela."""
+    forma = _forma_da_laje(pavimento, lp)
+    return max(forma.intereixo_x - forma.vazio_superior_x, 0.0) if forma is not None else 0.09
 
 
 # --------------------------------------------------------------------------------------------- planta (015)
@@ -165,7 +172,7 @@ def _caixa(a, mm):
     return min(xs), min(ys), max(xs), max(ys)
 
 
-def _afastar_tipos_dos_rotulos(objetos, mm, folga_mm: float = 1.0, passo_mm: float = 1.0, base: float = 0.12) -> None:
+def _afastar_tipos_dos_rotulos(objetos, mm, folga_mm: float = 1.0, passo_mm: float = 1.0, base: float = 0.09) -> None:
     """O tipo da vigota que cai sobre o título de um pilar anda ao longo da vigota (passos de 1 mm) até ficar livre."""
     rot = [_caixa(o.anotacao, mm) for o in objetos
            if o.anotacao is not None and o.anotacao.tipo == "Texto" and o.nivel in (ld.N_ROTULO, ld.N_NOME)]
@@ -256,7 +263,7 @@ def documento_montagem(edificio, pavimento, processadas: list, escala: int = ld.
         xs += [p.x0, p.x1]
         ys += [p.y0, p.y1]
         base = _base_vigota(pavimento, lp)
-        for c in lp.cubetas:
+        for c in lp.cubetas:                   # pegada = a largura de cima do bloco (enchimentos.pegada)
             objetos.append(_poli(N_ENCHIMENTO, c.contorno, True))
         for nerv in getattr(lp, "nervuras_aberturas", ()):     # S.5: nervuras transversais dos shafts
             objetos.append(_poli(N_VIGOTA, nerv, True))
@@ -302,7 +309,7 @@ def documento_montagem(edificio, pavimento, processadas: list, escala: int = ld.
     for lp in processadas:
         novos, proxima = ld.ferros_das_nervuras(lp, ld.dm.INFERIOR, proxima, escala)
         objetos += novos
-    _afastar_tipos_dos_rotulos(objetos, mm, base=_base_vigota(pavimento, processadas[0]) if processadas else 0.12)
+    _afastar_tipos_dos_rotulos(objetos, mm, base=_base_vigota(pavimento, processadas[0]) if processadas else 0.09)
     ld._deslocar_titulos_das_vigas(objetos, rotulos_viga, [o.ferro for o in objetos if o.ferro is not None], escala,
                                    mm, (N_TIPO_VIGOTA,))
     objetos.sort(key=lambda o: o.nivel != N_ENCHIMENTO)     # blocos de EPS por baixo de tudo (22/11/2026)
@@ -421,7 +428,8 @@ def letra_do_bloco(i: int) -> str:
 
 def relacao_blocos(pavimento, processadas: list) -> list[tuple[str, list, int, int]]:
     """Por enchimento: (nome «EPS Unidirecional H12/40/100», [(letra, quantidade, largura cm, comprimento cm)],
-    inteiros, cortados). Largura transversal às vigotas; inteiro = a medida cheia do catálogo."""
+    inteiros, cortados). Largura transversal às vigotas, a de baixo (a do catálogo; o bloco 30/34 aparece como 30);
+    inteiro = a medida cheia do catálogo."""
     por_forma: dict = {}
     for lp in processadas:
         laje = next((x for x in pavimento.lajes if x.id == lp.laje_id), None)
@@ -434,6 +442,8 @@ def relacao_blocos(pavimento, processadas: list) -> list[tuple[str, list, int, i
             ys = [q[1] for q in c.contorno]
             dx, dy = max(xs) - min(xs), max(ys) - min(ys)
             larg, comp = (dy, dx) if lp.trelicada.direcao == "x" else (dx, dy)
+            if forma is not None:      # o contorno é a largura de cima; a tabela dá a de baixo, a do catálogo (H12/30)
+                larg -= max(forma.vazio_superior_x - forma.vazio_inferior_x, 0.0)
             cont[(round(larg * 100), round(comp * 100))] += 1
     saida = []
     for nome, (cont, cheio) in por_forma.items():

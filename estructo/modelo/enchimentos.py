@@ -434,7 +434,9 @@ def distribuir(contorno: Sequence[Ponto], forma: FormaNervura, angulo: float = 0
         for j in justapostas:
             (_, ya), (_, yb) = local([tuple(j.inicio), tuple(j.fim)])
             grupos.append(((ya + yb) / 2, int(j.quantidade) * base))
-        ys_ = _fileiras_unidirecionais(caixa[1], caixa[3], ey, py, base, grupos, criterios, inteiras)
+        # entre dois blocos fica a nervura em cima (intereixo − pegada; 9 cm na vigota de sapata 13 × 3 e bloco
+        # 30/34, Eng. Rodrigo, 22/11/2026); a sapata (base) passa por baixo do encaixe dos blocos
+        ys_ = _fileiras_unidirecionais(caixa[1], caixa[3], ey, py, max(py - ey, 0.0), grupos, criterios, inteiras)
         if criterios.nervura_abertura and furos_locais:     # P.14f: nervuras transversais junto das aberturas
             nervuras = nervuras_das_aberturas(furos_locais, caixa, forma, criterios, ys_)
             if _so_nervuras is not None:

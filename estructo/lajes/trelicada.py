@@ -52,10 +52,13 @@ class ErroTrelicada(ValueError):
     pass
 
 
-# kg/m das treliças: TR12645 pelo resumo da prancha 016 do escritório (376,96 m de treliça → 335 kgf, sem perdas:
-# 0,8874 a 0,8900 kg/m); as demais pelos fios (banzo superior, dois inferiores e duas diagonais com passo de 20 cm),
-# marcadas como estimativa até o catálogo do fabricante entrar nos critérios (D-449).
-MASSA_TRELICA = {"TR12645": 0.888}
+# kg/m das treliças pelo catálogo do fabricante: «Manual Técnico de Lajes Treliçadas», Belgo (ArcelorMittal), tabela
+# «Especificações do Produto» (Treliças Belgo padronizadas), enviado pelo Eng. Rodrigo em 22/11/2026 (D-449). Fora do
+# catálogo, pelos fios (estimativa, com aviso na D-449). A prancha 016 do escritório dá 0,888 para a TR12645
+# (376,96 m → 335 kgf); o catálogo, 0,886 (334 kgf): vale o catálogo.
+MASSA_TRELICA = {"TR08644": 0.735, "TR08645": 0.825, "TR12645": 0.886, "TR12646": 1.016, "TR16745": 1.032,
+                 "TR16746": 1.168, "TR20745": 1.111, "TR20756": 1.446, "TR25856": 1.686, "TR25858": 2.024,
+                 "TR30856": 1.823, "TR30858": 2.168}
 PASSO_DIAGONAL = 0.20
 LARGURA_BANZOS = 0.08
 
@@ -100,12 +103,13 @@ def _fio(algarismo: str) -> float:
 
 
 def trelica_do_nome(nome: str) -> Trelica:
-    """«TR08644» ou «TR 08644» (NBR 14862): altura 8 cm, superior 6, diagonal 4,2, inferior 4,2 mm."""
-    m = re.fullmatch(r"\s*TR\s*(\d{2})(\d)(\d)(\d)\s*", nome.upper())
+    """«TR08644», «TR 08644» ou «TR 8644» (NBR 14862; a última como no catálogo Belgo): altura 8 cm, superior 6,
+    diagonal 4,2, inferior 4,2 mm."""
+    m = re.fullmatch(r"\s*TR\s*(\d{1,2})(\d)(\d)(\d)\s*", nome.upper())
     if not m:
         raise ErroTrelicada(f"treliça {nome!r}: use a designação TR hh s d i (ex.: TR08644)")
     hh, s, d, i = m.groups()
-    return Trelica(f"TR{hh}{s}{d}{i}", int(hh) / 100.0, _fio(s), _fio(d), _fio(i))
+    return Trelica(f"TR{int(hh):02d}{s}{d}{i}", int(hh) / 100.0, _fio(s), _fio(d), _fio(i))
 
 
 def escolher_trelica(nomes, altura_enchimento: float) -> Trelica:

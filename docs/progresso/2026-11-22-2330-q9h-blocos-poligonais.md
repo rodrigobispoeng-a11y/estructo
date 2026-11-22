@@ -32,3 +32,5 @@ Testes novos: `test_cinta_em_duas_barras`, `test_cinta_curta_no_lado_maior_de_ba
 (22/11 18h45 UTC) D-481 f respondida («face toda»): as duas barras da cinta cobrem as faces vizinhas inteiras; pontas a 3ø do eixo da outra barra (no canto de 108° do pentágono 2ø encostava).
 
 (22/11 19h05 UTC) Rodrigo mudou a D-481 f: perna da barra curta só com o traspasse (40ø), a longa cobre a face vizinha.
+
+(22/11 19h UTC) APROVADO pelo Eng. Rodrigo («ok, aprovado»); item marcado [x].

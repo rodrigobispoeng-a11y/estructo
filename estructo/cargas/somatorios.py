@@ -18,17 +18,21 @@ variável ("Variável"). Hipóteses em DUVIDAS D-57:
 - K.4d: a carga linear na laje (parede) vale valor × comprimento da polilinha, numa parcela própria por linha
   (`parte` = "linear:<n>"), para o gerador a levar às barras perto da linha e não à laje toda (D-111);
 - K.9b1: escada (lance) com peso próprio γ · (h / cos α + e / 2) × área em projeção e cargas na área em projeção
-  (D-115), sem recorte de encontros.
+  (D-115), sem recorte de encontros;
+- fatia 1 da frente de cargas (22/11/2026): a carga pontual da planta (D-461) entra pelo valor, numa parcela própria
+  (`parte` = "pontual", `elemento_id` = o da carga), para o gerador a levar ao ponto e não a um elemento; o caso do
+  usuário soma no caso padrão da natureza dele (D-460) e aparece entre colchetes na descrição.
 """
 from __future__ import annotations
 
 import math
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 
 from estructo import criterios as cr
 from estructo.geometria import poligonos as pg
 from estructo.modelo import elementos as el
 from estructo.modelo import pavimento_tipo as pt
+from estructo.modelo.casos_carga import nome_do_caso
 
 CASOS = ("PP", "Permanente", "Variável")
 CASO_DA_NATUREZA = {"Permanente": "Permanente", "Variável": "Variável"}
@@ -114,12 +118,19 @@ def somar(projeto, edificio, pavimento_id: str, ocorrencia: int = 1) -> Somatori
                             "(hipótese conservadora: sem a fôrma e os vazios da nervura)")
         if v > 0.0:
             s.parcelas.append(Parcela("PP", laje.id, r.nome, descricao, gama, v, gama * v))
-        for c in _validas(r):
-            s.parcelas.append(Parcela(CASO_DA_NATUREZA[c.natureza], laje.id, r.nome, descricao_da_carga(c), c.valor,
-                                      area, c.valor * area))
+        for k, c in enumerate(_validas(r)):
+            reg = getattr(c, "regiao", None)
+            if not reg:
+                s.parcelas.append(Parcela(_caso(edificio, c), laje.id, r.nome, descricao_da_carga(c),
+                                          c.valor, area, c.valor * area))
+            else:                       # D-468: só a região; vai à grelha pela posição, não pelo total da laje
+                ar = abs(pg.area_assinada([tuple(map(float, q)) for q in reg]))
+                s.parcelas.append(Parcela(_caso(edificio, c), laje.id, r.nome,
+                                          f"{descricao_da_carga(c)} (região de {ar:.2f} m²)".replace(".", ","),
+                                          c.valor, ar, c.valor * ar, f"regiao:{k}"))
         for k, c in enumerate(_lineares_validas(r)):
             comp = pg.comprimento([tuple(q) for q in c.pontos])
-            s.parcelas.append(Parcela(CASO_DA_NATUREZA[c.natureza], laje.id, r.nome,
+            s.parcelas.append(Parcela(_caso(edificio, c), laje.id, r.nome,
                                       f"carga linear: {descricao_da_carga(c)}", c.valor, comp, c.valor * comp,
                                       f"linear:{k}"))
     for viga in sorted(pav.vigas, key=lambda x: x.id):
@@ -131,14 +142,112 @@ def somar(projeto, edificio, pavimento_id: str, ocorrencia: int = 1) -> Somatori
                                       gama * v))
         if comp <= 0.0:
             continue
-        for c in _validas(r):
-            s.parcelas.append(Parcela(CASO_DA_NATUREZA[c.natureza], viga.id, r.nome, descricao_da_carga(c), c.valor,
-                                      comp, c.valor * comp))
-    _escadas(pav, pavimento_id, ocorrencia, gama, s)
+        for k, c in enumerate(_validas(r)):
+            t = getattr(c, "trecho", None)
+            if t is None:
+                s.parcelas.append(Parcela(_caso(edificio, c), viga.id, r.nome, descricao_da_carga(c),
+                                          c.valor, comp, c.valor * comp))
+            else:                       # D-467: só o trecho; vai às barras pela posição, não pelo total da viga
+                ln = max(0.0, min(float(t[1]), comp) - max(float(t[0]), 0.0))
+                s.parcelas.append(Parcela(_caso(edificio, c), viga.id, r.nome,
+                                          f"{descricao_da_carga(c)} (trecho {t[0]:.2f}–{t[1]:.2f} m)".replace(".", ","),
+                                          c.valor, ln, c.valor * ln, f"trecho:{k}"))
+    _escadas(pav, pavimento_id, ocorrencia, gama, s, edificio)
+    for c in sorted(getattr(pav, "cargas_pontuais", ()), key=lambda x: x.id):     # D-461/D-462: só o FZ pesa
+        for natureza in el.NATUREZAS_CARGA:
+            v = c.parcela(natureza)
+            if len(v) != len(el.COMPONENTES_PONTUAL) or not all(isinstance(x, (int, float)) and math.isfinite(x)
+                                                                for x in v):
+                raise ValueError(f"{c.nome}: carga pontual inválida ({c!r}); corrija antes do somatório")
+            if v[2] != 0.0:
+                s.parcelas.append(Parcela(nome_do_caso(edificio, c.caso(natureza), natureza), c.id, c.nome,
+                                          f"carga pontual: {descricao_da_carga(c)}", float(v[2]), 1.0, float(v[2]),
+                                          "pontual"))
+    _coberturas(edificio, pav, s)
+    _reservatorios(edificio, pav, s)
+    _marcar_casos(edificio, s)
     return s
 
 
-def _escadas(pav, pavimento_id: str, ocorrencia: int, gama: float, s: Somatorio) -> None:
+def _caso(edificio, carga) -> str:
+    """D-469: o caso da parcela: o do usuário (pelo nome) ou o padrão da natureza."""
+    if edificio is None or not getattr(carga, "caso", ""):
+        return CASO_DA_NATUREZA[carga.natureza]
+    return nome_do_caso(edificio, carga.caso, CASO_DA_NATUREZA[carga.natureza])
+
+
+def _marcar_casos(edificio, s: Somatorio) -> None:
+    """D-460: a carga de um caso do usuário leva o nome dele na descrição da parcela (desde a fatia 4, D-469, a parcela
+    também fica no caso dele)."""
+    from estructo.modelo.casos_carga import caso_da_carga, cargas_do_edificio
+    nomes = {}
+    for _onde, _dono, c in cargas_do_edificio(edificio):
+        if getattr(c, "caso", ""):
+            nomes[id(c)] = caso_da_carga(edificio, c).nome
+    if not nomes:
+        return
+    por_descricao = {}
+    for _onde, dono, c in cargas_do_edificio(edificio):
+        if id(c) in nomes:
+            if dono is not c and isinstance(dono, (el.CargaCobertura, el.CargaReservatorio)):      # D-464: já marcada em _coberturas
+                continue
+            if dono is not c and isinstance(dono, el.CargaPontual):        # parcela da pontual (D-462)
+                chave = (dono.id, nomes[id(c)], descricao_da_carga(dono), float(dono.parcela(c.natureza)[2]))
+            else:                                                          # D-469: a parcela está no caso do usuário
+                chave = (dono.id, nomes[id(c)], descricao_da_carga(c), float(c.valor))
+            por_descricao[chave] = nomes[id(c)]
+    for k, p in enumerate(s.parcelas):
+        if p.caso == "PP":
+            continue
+        texto = p.descricao.removeprefix("carga linear: ").removeprefix("carga pontual: ")
+        texto = texto.removesuffix(" (em projeção horizontal)")
+        if " (trecho " in texto and texto.endswith(" m)"):          # D-467
+            texto = texto[:texto.rindex(" (trecho ")]
+        if " (região de " in texto and texto.endswith(" m²)"):      # D-468
+            texto = texto[:texto.rindex(" (região de ")]
+        nome = por_descricao.get((p.elemento_id, p.caso, texto, float(p.intensidade)))
+        if nome:
+            s.parcelas[k] = replace(p, descricao=f"[{nome}] {p.descricao}")
+
+
+
+
+
+def _reservatorios(edificio, pav, s: Somatorio) -> None:
+    """D-470: peso da água = γw × capacidade (NBR 6120:2019, tabela 1), uniforme na base circular."""
+    import math as _m
+    for c in sorted(getattr(pav, "cargas_reservatorio", ()), key=lambda x: x.id):
+        w = c.peso
+        if not (_m.isfinite(w) and w > 0.0 and _m.isfinite(c.diametro) and c.diametro > 0.0):
+            raise ValueError(f"{c.nome}: reservatório inválido; corrija antes do somatório")
+        area = _m.pi * c.diametro ** 2 / 4.0
+        texto = f"reservatório: {c.descricao or 'água'} ({c.capacidade:,.0f} L)".replace(",", ".")
+        if c.caso_id:
+            texto = f"[{nome_do_caso(edificio, c.caso_id, c.natureza)}] {texto}"
+        s.parcelas.append(Parcela(nome_do_caso(edificio, c.caso_id, CASO_DA_NATUREZA[c.natureza]), c.id, c.nome, texto,
+                                  w / area, area, w, "reservatorio"))
+
+
+def _coberturas(edificio, pav, s: Somatorio) -> None:
+    """D-464: carga de cobertura = valor (kN/m², projeção horizontal, NBR 6120:2019 Tabela 6) × área do retângulo."""
+    from estructo.modelo.casos_carga import _ParcelaPontual, caso_da_carga
+    for c in sorted(getattr(pav, "cargas_cobertura", ()), key=lambda x: x.id):
+        area = c.area
+        for natureza in el.NATUREZAS_CARGA:
+            v = c.parcela(natureza)
+            if not math.isfinite(v):
+                raise ValueError(f"{c.nome}: carga de cobertura inválida; corrija antes do somatório")
+            if v == 0.0 or area <= 0.0:
+                continue
+            texto = f"cobertura: {c.descricao or 'telhado'}"
+            if c.caso(natureza):
+                texto = f"[{caso_da_carga(edificio, _ParcelaPontual(c, natureza)).nome}] {texto}"
+            s.parcelas.append(Parcela(nome_do_caso(edificio, c.caso(natureza), natureza), c.id, c.nome, texto, v, area,
+                                      v * area,
+                                      "cobertura"))
+
+
+def _escadas(pav, pavimento_id: str, ocorrencia: int, gama: float, s: Somatorio, edificio=None) -> None:
     """K.9b1 (D-115): peso próprio do lance, γ · (h / cos α + e / 2) por m² em projeção horizontal
     (`modelo.escadas.volume`), e as cargas lançadas na área em projeção. Sem recorte dos encontros: a escada encosta nas
     vigas de apoio, não as atravessa."""
@@ -156,7 +265,7 @@ def _escadas(pav, pavimento_id: str, ocorrencia: int, gama: float, s: Somatorio)
         s.parcelas.append(Parcela("PP", escada.id, r.nome, "peso próprio do lance (laje inclinada h/cos α e degraus e/2)",
                                   gama, v, gama * v))
         for c in _validas(r):
-            s.parcelas.append(Parcela(CASO_DA_NATUREZA[c.natureza], escada.id, r.nome,
+            s.parcelas.append(Parcela(_caso(edificio, c), escada.id, r.nome,
                                       f"{descricao_da_carga(c)} (em projeção horizontal)", c.valor, area,
                                       c.valor * area))
 
@@ -258,6 +367,10 @@ def _lineares_validas(laje) -> list:
 def descricao_da_carga(c) -> str:
     if c.origem:
         o = c.origem
+        if "alvenaria" in o:          # D-463: parede pré-definida (peso × altura); a descrição já diz qual
+            from estructo.cargas import alvenarias as alv
+            par = alv.da_origem(o)
+            return c.descricao or (alv.descricao(*par) if par else "parede")
         return f"{o.get('tabela', '')} › {o.get('categoria', '')} › {o.get('descricao', '')}".strip(" ›")
     return c.descricao or "carga digitada"
 

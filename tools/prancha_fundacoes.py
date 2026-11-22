@@ -86,6 +86,9 @@ def montar_blocos(projeto):
     if pav is None:
         return e, [], [], []
     docs, avisos = bm.documentos(e, pav, projeto.criterios)
+    # o bloco igualado a outro (tarja «Elemento IGUALADO», 21/11/2026) vai à prancha pelo detalhe do grupo
+    from estructo.desenho.tarja_igualado import tem_tarja
+    docs = [d for d in docs if not tem_tarja(d)]
     # Q.9g2 (D-254): o detalhe das estacas, exatamente o do FundaCalc, na prancha dos blocos
     de, ae = em.documentos(e, pav, projeto.criterios)
     docs, avisos = docs + de, avisos + ae

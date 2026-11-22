@@ -20,18 +20,19 @@ então elementos que passam a ser iguais ou deixam de ser viram detalhes novos e
 from __future__ import annotations
 
 import copy
-from dataclasses import dataclass, field
+from dataclasses import asdict, dataclass, field, replace
 
 from estructo.desenho import documento as dd
 from estructo.desenho import verificacao as vf
 from estructo.modelo import comandos as cm
 
-TIPOS = ("pilares", "blocos", "sapatas", "escadas", "vigas")
+TIPOS = ("pilares", "blocos", "sapatas", "escadas", "vigas", "lajes")
 # o padrão das chamadas sem `tipos` não processa as grelhas (fatia 1, 17/11/2026): as vigas pedem o cálculo do
 # pavimento e entram quando escolhidas (a janela «Detalhar elementos» mostra todas marcadas)
 PADRAO = ("pilares", "blocos", "sapatas", "escadas")
 ROTULOS = {"pilares": "Pilares", "blocos": "Blocos de coroamento", "sapatas": "Sapatas e vigas alavanca",
-           "escadas": "Escadas lisas", "vigas": "Vigas (esforços da grelha do pavimento)"}
+           "escadas": "Escadas lisas", "vigas": "Vigas (esforços da grelha do pavimento)",
+           "lajes": "Lajes maciças (esforços da grelha do pavimento)"}
 CAMPOS_DO_DESENHO = ("escala", "niveis", "objetos", "aplicacao", "multiplicador")
 # os detalhes que cada tipo gera: (tipo do documento, tipo da aplicação)
 # o pilar no modelo DET-PILARES gera também «pilar_lance»: os lances isolados e os trechos de prumada depois do 1º
@@ -39,7 +40,8 @@ DETALHES_DO_TIPO = {"pilares": {("armadura_pilar", "pilar"), ("armadura_pilar", 
                     "blocos": {("armadura_fundacao", "bloco"), ("armadura_fundacao", "estaca")},
                     "sapatas": {("armadura_fundacao", "sapata"), ("armadura_fundacao", "alavanca")},
                     "escadas": {("armadura_escada", "escada")},
-                    "vigas": {("armadura_viga", "viga")}}
+                    "vigas": {("armadura_viga", "viga")},
+                    "lajes": {("armadura_laje", "laje")}}
 
 
 @dataclass
@@ -71,18 +73,20 @@ class Resultado:
 
 
 # --- geração ---------------------------------------------------------------------------------------------------------
-def gerar(projeto, edificio, tipos=PADRAO, pilares=None, sapatas=None) -> tuple[list, list[str]]:
+def gerar(projeto, edificio, tipos=PADRAO, pilares=None, sapatas=None, blocos=None) -> tuple[list, list[str]]:
     """Os documentos que as aplicações fazem hoje para o edifício (cada um com o `pavimento_id`), e os avisos.
     `pilares`: o `pilares.processamento.ProcessamentoPilares` do Dimensionar (fatia de pilares); com ele os pilares
     saem com a armação dimensionada, sem ele com a de partida (D-353). `sapatas`: o
     `fundacoes.sapatas.processamento.ProcessamentoSapatas` (fatia de sapatas); com ele as sapatas saem com a armadura
-    do motor do SapataCalc, sem ele com a de partida."""
+    do motor do SapataCalc, sem ele com a de partida. `blocos`: o `fundacoes.blocos.processamento.ProcessamentoBlocos`
+    (fatia de blocos); com ele os blocos saem com a armação dimensionada pelo pórtico."""
     docs, avisos = [], []
     for tipo in tipos:
         if tipo not in TIPOS:
             raise ValueError(f"tipo de detalhamento desconhecido: {tipo}")
         feitos, av = (_pilares(projeto, edificio, pilares) if tipo == "pilares"
                       else _sapatas(projeto, edificio, sapatas) if tipo == "sapatas"
+                      else _blocos(projeto, edificio, blocos) if tipo == "blocos"
                       else _GERADORES[tipo](projeto, edificio))
         docs += feitos
         avisos += [f"{ROTULOS[tipo]}: {a}" for a in av]
@@ -104,13 +108,13 @@ def _pilares(projeto, edificio, proc=None):
     return docs, avisos
 
 
-def _blocos(projeto, edificio):
+def _blocos(projeto, edificio, proc=None):
     from estructo.aplicacoes import blocos_do_modelo as bm
     from estructo.aplicacoes import estacas_do_modelo as em
     docs, avisos = [], []
     for pav in edificio.pavimentos:
         if getattr(pav, "blocos", None):
-            d, a = bm.documentos(edificio, pav)
+            d, a = bm.documentos(edificio, pav, getattr(projeto, "criterios", ()) or (), proc=proc)
             # Q.9g2 (D-254): as estacas dos blocos, pelo FundaCalc, na mesma prancha
             de, ae = em.documentos(edificio, pav, getattr(projeto, "criterios", ()) or ())
             d, a = d + de, a + ae
@@ -127,8 +131,9 @@ def _sapatas(projeto, edificio, proc=None):
     from estructo.aplicacoes import alavanca as av
     from estructo.aplicacoes import alavanca_desenho as avd
     from estructo.aplicacoes import do_modelo as dm
-    from estructo.aplicacoes import sapata as sp
     from estructo.aplicacoes import sapata_desenho as sd
+    from estructo.aplicacoes.indicacoes import marcar_multiplicador
+    from estructo.desenho.tarja_igualado import tarjar
     docs, avisos = [], []
     for pav in edificio.pavimentos:
         alavancas = list(getattr(pav, "vigas_alavanca", []) or [])
@@ -136,30 +141,101 @@ def _sapatas(projeto, edificio, proc=None):
         for va in alavancas:
             d0 = av.dados_iniciais()
             try:
-                doc = avd.novo(*dm.dados_da_viga_alavanca(edificio, pav, va, d0, av.sapata2_inicial(d0)))
+                # Q.9g4b: com o processamento, o arranjo da viga, da sapata de divisa e da sapata do equilíbrio pelo
+                # motor do SapataCalc; sem ele (ou com falha), a armação de partida, avisada
+                calc = (proc.alavancas.get(va.id) if proc is not None else None)
+                if calc is not None and calc.ok:
+                    doc = avd.novo(calc.dados, calc.dados_s2)
+                else:
+                    if calc is not None:
+                        avisos.append(f"{va.nome}: sem o dimensionamento ({calc.erro}); sai com a armação de partida")
+                    doc = avd.novo(*dm.dados_da_viga_alavanca(edificio, pav, va, d0, av.sapata2_inicial(d0)))
             except (ValueError, KeyError, IndexError, ZeroDivisionError) as erro:
                 avisos.append(f"{va.nome}: {erro}")
                 continue
             doc.pavimento_id = pav.id
             docs.append(doc)
-        for s in getattr(pav, "sapatas", []) or []:
-            if s.id in em_alavanca:
-                continue
+        feitos, av = dados_das_sapatas(edificio, pav, em_alavanca, proc)
+        avisos += av
+        chaves = {s.id: assinatura_sapata(d) for s, d in feitos}
+        grupos: dict[str, list] = {}
+        for s, d in feitos:
+            # «Igualar elementos similares» (Eng. Rodrigo, 21/11/2026): por padrão cada sapata no seu detalhe
+            cabeca = getattr(s, "igualado", "") or s.id
+            if cabeca != s.id and chaves.get(cabeca) != chaves[s.id]:
+                avisos.append(f"{s.nome}: igualada, mas não tem mais a mesma geometria e armação da primeira do "
+                              "grupo; sai no detalhe próprio")
+                cabeca = s.id
+            grupos.setdefault(cabeca, []).append(d)
+        for membros in grupos.values():
+            nome = "=".join(d.nome for d in membros)
             try:
-                # fatia de sapatas: com o processamento, a envoltória do motor do SapataCalc (malhas, faixas e
-                # estribos); sapata que o processamento não armou sai com a de partida, avisada
-                armadura = proc.armadura(s.id) if proc is not None else None
-                if proc is not None and armadura is None:
-                    item = proc.sapatas.get(s.id)
-                    avisos.append(f"{s.nome}: sem a armadura dimensionada ({item.erro if item else 'não processada'}); "
-                                  "sai com a de partida")
-                doc = sd.novo(dm.dados_da_sapata(edificio, pav.id, s, sp.dados_iniciais(), armadura=armadura))
+                doc = sd.novo(replace(membros[0], nome=nome))
+                doc.pavimento_id, doc.multiplicador = pav.id, len(membros)
+                marcar_multiplicador(doc)
+                docs.append(doc)
+                for d in membros[1:]:
+                    proprio = sd.novo(d)
+                    proprio.pavimento_id = pav.id
+                    tarjar(proprio, nome)
+                    docs.append(proprio)
             except (ValueError, KeyError, IndexError, ZeroDivisionError) as erro:
-                avisos.append(f"{s.nome}: {erro}")
-                continue
-            doc.pavimento_id = pav.id
-            docs.append(doc)
+                avisos.append(f"{nome}: {erro}")
     return docs, avisos
+
+
+def dados_das_sapatas(edificio, pav, em_alavanca=(), proc=None) -> tuple[list, list[str]]:
+    """[(sapata, SapataDados)] do pavimento (as das alavancas ficam de fora) e os avisos. Com o processamento (fatia
+    de sapatas), a envoltória do motor do SapataCalc (malhas, faixas e estribos); a sapata que o processamento não
+    armou sai com a de partida, avisada."""
+    from estructo.aplicacoes import do_modelo as dm
+    from estructo.aplicacoes import sapata as sp
+    feitos, avisos = [], []
+    for s in getattr(pav, "sapatas", []) or []:
+        if s.id in em_alavanca:
+            continue
+        try:
+            armadura = proc.armadura(s.id) if proc is not None else None
+            if proc is not None and armadura is None:
+                item = proc.sapatas.get(s.id)
+                avisos.append(f"{s.nome}: sem a armadura dimensionada ({item.erro if item else 'não processada'}); "
+                              "sai com a de partida")
+            feitos.append((s, dm.dados_da_sapata(edificio, pav.id, s, sp.dados_iniciais(), armadura=armadura)))
+        except (ValueError, KeyError, IndexError, ZeroDivisionError) as erro:
+            avisos.append(f"{s.nome}: {erro}")
+    return feitos, avisos
+
+
+def _arredondado(v):
+    if isinstance(v, float):
+        return round(v, 6) + 0.0
+    if isinstance(v, dict):
+        return tuple(sorted((str(k), _arredondado(x)) for k, x in v.items()))
+    if isinstance(v, (list, tuple)):
+        return tuple(_arredondado(x) for x in v)
+    if hasattr(v, "__dataclass_fields__"):
+        return _arredondado(asdict(v))
+    return v
+
+
+def assinatura_sapata(d) -> tuple:
+    """O que precisa coincidir para duas sapatas saírem no mesmo detalhe: os dados da aplicação sem o nome, com os
+    pilares pela ordem (sem os ids) e as faixas na ordem dos pilares."""
+    ids = [p[0] for p in d.pilares]
+    pilares = tuple(_arredondado(p[1:]) for p in d.pilares)
+    faixas = tuple(_arredondado(d.faixas.get(i)) for i in ids)
+    resto = {k: v for k, v in asdict(d).items() if k not in ("nome", "pilares", "faixas")}
+    return _arredondado(resto), pilares, faixas
+
+
+def chaves_sapatas(edificio, proc=None) -> dict[str, tuple]:
+    """«Igualar elementos similares» (21/11/2026): id da sapata → (pavimento, `assinatura_sapata`)."""
+    chaves = {}
+    for pav in edificio.pavimentos:
+        em_alavanca = {i for va in getattr(pav, "vigas_alavanca", []) or [] for i in (va.sapata_divisa, va.equilibrio)}
+        feitos, _ = dados_das_sapatas(edificio, pav, em_alavanca, proc)
+        chaves.update({s.id: (pav.id, assinatura_sapata(d)) for s, d in feitos})
+    return chaves
 
 
 def _escadas(projeto, edificio):
@@ -181,7 +257,14 @@ def _vigas(projeto, edificio):
     return vm.documentos(projeto, edificio)
 
 
-_GERADORES = {"pilares": _pilares, "blocos": _blocos, "sapatas": _sapatas, "escadas": _escadas, "vigas": _vigas}
+def _lajes(projeto, edificio):
+    """Fatia 1 de lajes (21/11/2026): plantas positiva e negativa das lajes maciças de cada pavimento pela grelha dele."""
+    from estructo.aplicacoes import laje_desenho as ld
+    return ld.documentos(projeto, edificio)
+
+
+_GERADORES = {"pilares": _pilares, "blocos": _blocos, "sapatas": _sapatas, "escadas": _escadas, "vigas": _vigas,
+              "lajes": _lajes}
 
 
 # --- comparação e comando ----------------------------------------------------------------------------------------------
@@ -219,13 +302,14 @@ def mesmo_calculo(atual, novo) -> bool:
             and atual.multiplicador == novo.multiplicador)
 
 
-def detalhar(projeto, edificio, tipos=PADRAO, docs=None, avisos=None, pilares=None, sapatas=None) -> Resultado:
+def detalhar(projeto, edificio, tipos=PADRAO, docs=None, avisos=None, pilares=None, sapatas=None,
+             blocos=None) -> Resultado:
     """A diferença que põe no edifício os detalhes de `tipos` (ou os `docs` já gerados, para os testes), pela regra do
     cabeçalho. Diferença vazia quando nada muda."""
     if any(t not in TIPOS for t in tipos):
         raise ValueError(f"tipo de detalhamento desconhecido: {[t for t in tipos if t not in TIPOS]}")
     if docs is None:
-        docs, avisos = gerar(projeto, edificio, tipos, pilares, sapatas)
+        docs, avisos = gerar(projeto, edificio, tipos, pilares, sapatas, blocos)
     res = Resultado(cm.Diferenca(), avisos=list(avisos or []))
     existentes = {}
     for d in edificio.documentos:

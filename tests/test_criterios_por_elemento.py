@@ -44,7 +44,9 @@ def test_criterio_aparece_em_cada_elemento_que_afeta():
                                           "pilares_opacidade_superficie",             # 14/11
                                           "pilares_mapa_cores_tensoes"]               # aparência do visualizador
     assert cr.da_categoria("Análise") == ["gama_f",
-                                          "gama_g_favoravel", "psi0_variavel", "psi1_variavel", "psi2_variavel", "analise_divisoes_barra",  # S.4a
+                                          "gama_g_favoravel", "psi0_variavel", "psi1_variavel", "psi2_variavel",
+                                          "gama_g_excepcional", "gama_q_excepcional", "psi_excepcional",   # D-471
+                                          "analise_divisoes_barra",  # S.4a
                                           "grelha_nl_taxa_minima", "grelha_nl_taxa_minima_lajes", "grelha_nl_distancia_armadura",  # S.4c
                                           "inercia_pilares", "inercia_vigas", "inercia_lajes",
                                           "gama_z_nos_fixos", "analise_desaprumo_reducao_prumadas", "grelha_espacamento_macica",   # D-18

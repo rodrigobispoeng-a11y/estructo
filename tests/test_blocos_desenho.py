@@ -116,8 +116,8 @@ def test_tipos_de_linha_da_005():
     embutida tracejadas; eixos (cruz em planta e eixo no corte) em traço-ponto; estaca abaixo do bloco contínua."""
     from estructo.desenho import saida_folha as sf
     nomes = dict(bd.NIVEIS)
-    assert sf.tipo_de_linha_do_nivel(nomes[bd.N_ESTACA]) == "DASHED"
-    assert sf.tipo_de_linha_do_nivel(nomes[bd.N_CABECA]) == "DASHED"
+    assert sf.tipo_de_linha_do_nivel(nomes[bd.N_ESTACA]) == sf.LINHA_TRACEJADA
+    assert sf.tipo_de_linha_do_nivel(nomes[bd.N_CABECA]) == sf.LINHA_TRACEJADA
     assert sf.tipo_de_linha_do_nivel(nomes[bd.N_EIXO_CORTE]) == "DASHDOT"
     assert sf.tipo_de_linha_do_nivel(nomes[bd.N_EIXO]) == "DASHDOT"
     assert sf.tipo_de_linha_do_nivel(nomes[bd.N_ESTACA_CORTE]) is None
@@ -125,7 +125,7 @@ def test_tipos_de_linha_da_005():
     _b, doc = _doc()
     ms = list(sf.dxf_da_vista(doc).modelspace())
     tipos = {e.dxf.get("linetype", "BYLAYER") for e in ms if e.dxf.layer == "INDICACAO" and e.dxftype() == "LWPOLYLINE"}
-    assert "DASHED" in tipos
+    assert sf.LINHA_TRACEJADA in tipos
     eixos = [e for e in ms if e.dxf.layer == "INDICACAO" and e.dxftype() == "LINE" and e.dxf.get("linetype") == "DASHDOT"]
     assert len(eixos) == 2 * 4 + 2 * 2                                      # cruz em planta e eixo no corte
 
@@ -196,32 +196,31 @@ def test_bloco_maior_pele_em_anel_de_dois_u():
     assert sf.categoria_do_nivel(dict(bd.NIVEIS)[bd.N_ANEL_PELE]) == "ferro"
 
 
-def test_bloco_maior_faixas_cortadas_com_chamada_por_grupo():
+def test_bloco_maior_faixas_cortadas_sem_chamada_em_uma_camada():
     """Q.9f3 (pranchas 006/007): no corte do bloco maior, as barras da faixa perpendicular ao corte aparecem
-    cortadas sobre a estaca, com a marca do grupo acima e uma linha de chamada para cada barra. Conferência à mão no
-    B4 forçado a bloco maior com a faixa x de 3 cm² em y = 0,375: 4 ø10 na largura 1,2·0,30 = 0,36 m, de
-    0,375 − 0,18 + 0,005 = 0,200 a 0,550, passo 0,35/3 = 0,11667 m; o grupo é o do N3 (a faixa tem a marca da
-    malha inferior x, peças iguais). Sem faixa (NEC) o corte não ganha chamadas."""
+    cortadas sobre a estaca. Conferência à mão no B4 forçado a bloco maior com a faixa x de 3 cm² em y = 0,375: 4 ø10
+    na largura 1,2·0,30 = 0,36 m, de 0,375 − 0,18 + 0,005 = 0,200 a 0,550, passo 0,35/3 = 0,11667 m. A faixa numa
+    camada só sai sem a marca «N3» e sem o leque de chamadas, como o B10 da 006 (pedido do Eng. Rodrigo de 21/11/2026,
+    padrão do BE25 em todos os blocos); a marca fica para a faixa em duas camadas (B8 da 006)."""
     b = _b4()
     nec = ar.Necessidades(as_dist_x=6.0, as_dist_y=1.0, as_face=0.5, faixas=(ar.Faixa("x", 0.375, 3.0),))
     arm = ar.armar(b, nec)
     doc = bd.documento(b, arm, estacas_bloco_maior=3)
-    marcas = [o for o in doc.objetos if o.anotacao is not None and o.anotacao.tipo == "Texto" and o.anotacao.texto == "N3"]
-    assert len(marcas) == 1
-    linhas = [o.primitiva.pontos for o in doc.objetos if o.nivel == bd.N_COTA and o.primitiva is not None
-              and o.primitiva.tipo == "Linha"]
-    from collections import Counter
-    raiz, _n = Counter((round(p[0][0], 6), round(p[0][1], 6)) for p in linhas).most_common(1)[0]
-    leque = [p for p in linhas if (round(p[0][0], 6), round(p[0][1], 6)) == raiz]
-    assert len(leque) == 4
-    us = sorted(p[1][0] for p in leque)
-    for a_, b_ in zip(us, us[1:]):
-        assert b_ - a_ == pytest.approx(0.35 / 3)
-    assert us[0] - leque[0][0][0] == pytest.approx(0.200 - 0.375)       # a raiz sobre o eixo do tirante
-    assert len({round(p[1][1], 9) for p in leque}) == 1
-    sem = bd.documento(b, ar.armar(b, NEC), estribo_lados_cm=(44, 14), estacas_bloco_maior=3)
-    assert not [o for o in sem.objetos if o.anotacao is not None and o.anotacao.texto == "N3"]
-
+    assert not [o for o in doc.objetos if o.anotacao is not None and o.anotacao.tipo == "Texto"
+                and o.anotacao.texto == "N3"]
+    circ = [o.primitiva.pontos[0] for o in doc.objetos if o.nivel == bd.N_CIRCULO and o.primitiva is not None]
+    from collections import defaultdict
+    por_z = defaultdict(list)
+    for u, z in circ:
+        por_z[round(z, 6)].append(u)
+    passo = 0.35 / 3
+    achou = False
+    for us in por_z.values():
+        us = sorted(us)
+        for k in range(len(us) - 3):
+            if all(abs(us[k + i + 1] - us[k + i] - passo) < 1e-6 for i in range(3)):
+                achou = True
+    assert achou                                       # as 4 barras da faixa, cortadas, no passo da conferência
 
 def test_toco_do_pilar_no_corte_como_as_pranchas():
     """Q.9f3b: em todos os cortes das pranchas 005, 006 e 007 o toco do pilar tem os lados de 0,60 cm de papel
@@ -252,7 +251,7 @@ def test_toco_do_pilar_no_corte_como_as_pranchas():
     # na folha, o eixo do pilar vai para TEXTARM com linha tracejada (como o ESTILO_TQS_0003 das pranchas)
     from estructo.desenho import saida_folha as sf
     nome = dict(bd.NIVEIS)[bd.N_EIXO_PILAR]
-    assert sf.categoria_do_nivel(nome) == "textos" and sf.tipo_de_linha_do_nivel(nome) == "DASHED"
+    assert sf.categoria_do_nivel(nome) == "textos" and sf.tipo_de_linha_do_nivel(nome) == sf.LINHA_TRACEJADA
 
 
 def test_bloco_maior_nota_de_espacamento_na_faixa_em_duas_camadas():

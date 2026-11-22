@@ -31,7 +31,8 @@ def _bloco(h=0.55, pilar=(0.14, 0.30), estacas=None):
 
 
 def test_ganchos_e_quantidade():
-    assert [ue.ganchos_n1(p) for p in (5.0, 6.3, 8.0, 10.0)] == [15, 16, 18, 20]
+    # ø5 a ø8 pela 005; ø10 = 23 pelo BE4 do escritório (22/11/2026: 5 N1 ø10 C=279 = 4·64 + 23; D-436)
+    assert [ue.ganchos_n1(p) for p in (5.0, 6.3, 8.0, 10.0)] == [15, 16, 18, 23]
     assert ue.n_estribos(55, 15) == 4
     assert ue.n_estribos(55, 20) == 3
     assert ue.n_estribos(50, 25) == 2
@@ -99,3 +100,21 @@ def test_meio_centimetro_arredonda_para_cima():
               (PilarNoBloco("P1", 0.0, 0.0, retangulo(0.14, 0.14)),), embutimento=0.05, cobrimento=0.03)
     p = _pecas(ue.armar(b, 0.0)[0])
     assert p[1].trechos[0] == 67 and p[2].trechos[0] == 65
+
+
+def test_be4_do_escritorio():
+    """Oráculo: o BE4 do modelo do escritório (bloco-01-estaca.dxf, privado/REF-BLOCOS, 22/11/2026): bloco 70 × 70,
+    h = 70, c = 3, estaca ø40, pilar 50 × 25 → 5 N1 ø10 C/15 C=279 (64 × 64), 3 N2 ø10 C=259 (61 × 57) e 3 N3 ø10
+    C=263 (61 × 59). Carga escolhida para o N1 sair ø10 C/15, conta à mão (Mörsch, D-250):
+    Nd = 2000 kN; Ty = 0,25·2000·(1 − 25/70) = 321,43 kN; As = 321,43/(50/1,15) = 7,393 cm²;
+    ø8 C/10 dá 7·2·0,503 = 7,04 < 7,393; ø10 C/25 (3) 4,71, C/20 (4) 6,28, C/15 (5) 7,854 ≥ 7,393 → ø10 C/15, n = 5.
+    Largura dos verticais (D-436): 70 − 2·3 − 2·1,0 − 1,0 = 61; alturas 70 − 11 = 59 e 59 − 2 = 57;
+    comprimentos 4·64 + 23 = 279, 2·(61 + 57) + 23 = 259, 2·(61 + 59) + 23 = 263."""
+    b = _bloco(h=0.70, pilar=(0.50, 0.25))
+    arm, f = ue.armar(b, 2000.0)
+    assert f.ty == pytest.approx(321.4286, abs=1e-3)
+    assert f.as_nec == pytest.approx(7.3929, abs=1e-3)
+    assert (f.bitola, f.espacamento, f.quantidade) == (10.0, 15, 5)
+    pecas = {p.familia: (p.bitola, p.quantidade, p.trechos[:2], p.comprimento_cm) for p in arm.pecas}
+    assert pecas == {"estribo horizontal": (10.0, 5, (64, 64), 279), "estribo vertical x": (10.0, 3, (61, 57), 259),
+                     "estribo vertical y": (10.0, 3, (61, 59), 263)}

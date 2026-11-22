@@ -30,7 +30,7 @@ from dataclasses import asdict
 from estructo.aplicacoes import sapata_desenho as sd
 from estructo.desenho import documento as dd
 from estructo.desenho import tipos_ferro as tf
-from estructo.desenho.ferro_desenho import FORMATO_ESCRITORIO, Ferro
+from estructo.desenho.ferro_desenho import AFASTAMENTO_TEXTO_MM, FORMATO_ESCRITORIO, Ferro
 from estructo.fundacoes.blocos import armacao as ar
 from estructo.fundacoes.blocos.contrato import Bloco, bloco_para_dict
 
@@ -41,23 +41,33 @@ N_LASTRO = 232
 N_EIXO_CORTE, N_CABECA, N_ESTACA_CORTE = 236, 237, 238
 N_BARRA_PLANTA, N_ANEL_PELE = 223, 227
 N_EIXO_PILAR = 228
+N_LEQUE = 243                     # leques das marcas das camadas do tirante (ponto TQS, ESTILO_TQS_0002, 21/11/2026)
+N_ARRANQUE = 212                  # o mesmo nível dos arranques da sapata (pedido do Eng. Rodrigo de 21/11/2026)
+COTA_PILAR_MM = 4.4               # BE25: a cota do pilar 4,4 mm acima da quebra (21/11/2026, todos os blocos)
+ESTACA_ABAIXO_MM = 5.0            # BE25: estaca 5 mm de papel abaixo do lastro nos cortes (todos os blocos)
 LASTRO = 0.05                     # m, lastro de concreto magro sob o bloco (cota "5" do modelo e da prancha 005)
 # Q.9e1: os nomes dão a categoria das camadas do escritório na folha (`saida_folha.categoria_do_nivel`, referência
 # 005): Armaduras → FERRO, Barras cortadas e Círculos → LINHACOTA, Eixos e Lastro → INDICACAO, Pilar → contorno em
 # TEXTARM e hachura em HACHURA (por baixo do contorno), Título (o nome do bloco) → TITULOS, o resto (inclusive PLANTA,
 # CORTE e a escala, em TEXTARM no modelo) → TEXTARM
 NIVEIS = ((N_FORMA, "Forma"), (N_FERRO, "Armaduras"), (N_COTA, "Cotas"), (N_TITULO, "Título"),
-          (N_BARRA_CORTE, "Barras cortadas"), (N_CORTE, "Marcas de corte"), (N_CIRCULO, "Círculos das barras"),
+          (N_BARRA_CORTE, "Barras cortadas"), (N_CORTE, "Marcas de corte"),
+          (N_CIRCULO, "Círculos das barras cortadas do bloco"),
           (N_ESTACA, "Estacas (tracejada)"), (N_PILAR, "Pilar"), (N_EIXO, "Eixos das estacas (traço-ponto)"),
           (N_VISTAS, "Títulos das vistas"), (N_LASTRO, "Lastro"),
           (N_EIXO_CORTE, "Eixos das estacas no corte (traço-ponto)"),
           (N_CABECA, "Cabeça embutida das estacas (tracejada)"), (N_ESTACA_CORTE, "Estacas no corte"),
           (N_BARRA_PLANTA, "Barras em planta"), (N_ANEL_PELE, "Armaduras: 2º U da pele"),
-          (N_EIXO_PILAR, "Eixo do pilar no corte (tracejada)"))
+          (N_EIXO_PILAR, "Eixo do pilar no corte (tracejada)"),
+          # Eng. Rodrigo (21/11/2026): o pilar sobre o bloco com as definições das sapatas (PR #544): arranques
+          # tracejados (traço longo da prancha 006, ESTILO_TQS_0001, camada FERROLONG pela palavra «arranque»)
+          (N_ARRANQUE, "Arranques dos pilares (tracejada longa TQS)"),
+          (N_LEQUE, "Leques das marcas das camadas (tracejada TQS)"))
 # Tipos de linha da prancha 005 pelo nome do nível (saida_folha.tipo_de_linha_do_nivel, P.7q): estaca em planta e
 # cabeça embutida tracejadas, eixos (cruz em planta e eixo no corte) em traço-ponto, estaca abaixo do bloco contínua.
 ESCALA = 25
 NOME_MM, TITULO_MM, TEXTO_MM = 4.0, 3.0, 2.0      # modelo: 10, 7,5 e 5 cm de texto em 1:25
+AFASTA_BB_T = 3.5                                  # a mais entre o corte A-A e o B-B, em t (BE25, 21/11/2026)
 VAO = 4.0                                         # t entre as vistas
 # toco do pilar no corte, mm de papel, medido nas pranchas 005, 006 e 007 (todos os cortes): lados de 6,0, interrupção
 # em zigue-zague de 4,2 a 7,8 (de 35 % a 65 % da largura) e o eixo do pilar até 7,2
@@ -88,6 +98,8 @@ def _caixa_bloco(bloco: Bloco) -> tuple:
 
 
 class _Desenho:
+    # afastamento das cotas dos cortes à face (m no papel × escala); None = o do BE25 (1,4 t embaixo, 1,6 t ao lado)
+    afast_cota_corte: float | None = None
     def __init__(self, bloco: Bloco, arm: ar.ArmacaoBloco, escala: int, estacas_bloco_maior: int = 4):
         self.b, self.arm = bloco, arm
         self.maior = len(bloco.estacas) > estacas_bloco_maior        # D-253: arranjo das pranchas 006/007
@@ -123,7 +135,10 @@ class _Desenho:
         para a planta e o 3D mostrarem as mesmas barras."""
         from estructo.colisao.colocacao import barras_bloco
         barras, _h, _c = barras_bloco(self.b, list(self.arm.pecas), self.arm.folgas_3d)
-        inferiores = {p.marca for p in self.arm.pecas if p.familia.split()[0] in ("inferior", "faixa")}
+        # com tirantes concentrados sobre as estacas, só eles em planta: a malha não se desenha (Eng. Rodrigo,
+        # 21/11/2026); sem tirantes, a malha inferior
+        tirantes = {p.marca for p in self.arm.pecas if p.familia.startswith("faixa")}
+        inferiores = tirantes or {p.marca for p in self.arm.pecas if p.familia.startswith("inferior")}
         for barra in barras:
             if barra.marca in inferiores:
                 a, b = barra.pontos[1], barra.pontos[2]
@@ -146,18 +161,109 @@ class _Desenho:
                                  ("superior x", "x", 0), ("inferior x", "x", 1)):
             self.faixa[familia] = self._faixa(self.pecas[familia], eixo, (1.2 + 2.6 * k) * t, x0, y0, x1, y1)
 
-    def _marcas(self, x0, y0, x1, y1) -> None:
-        """Marcas dos cortes fora das cotas e das faixas: A-A na linha de estacas em y, B-B na linha em x."""
-        f, t = self.f, self.t
+    def _marcas(self, x0, y0, x1, y1, acima_t: float = 5.4) -> None:
+        """Marcas dos cortes fora das cotas e das faixas, com o símbolo de corte do BE25 (`simbolo_corte`, pedido de
+        21/11/2026): A-A na linha de estacas em y (olha para +y), B-B na linha em x (olha para −x)."""
+        t = self.t
         yc, xc = self._corte_em("x"), self._corte_em("y")
-        for xa, xb in ((x0 - 7.0 * t, x0 - 5.4 * t), (x1 + 4.0 * t, x1 + 5.6 * t)):
-            f.prim(N_CORTE, "Linha", [(xa, yc), (xb, yc)])
-            f.prim(N_CORTE, "Linha", [(xa, yc), (xa, yc - 0.8 * t)])
-            f.texto(N_CORTE, "A", ((xa + xb) / 2, yc + 0.9 * t), altura_mm=TITULO_MM)
-        for ya, yb in ((y0 - 5.6 * t, y0 - 4.0 * t), (y1 + 5.4 * t, y1 + 7.0 * t)):
-            f.prim(N_CORTE, "Linha", [(xc, ya), (xc, yb)])
-            f.prim(N_CORTE, "Linha", [(xc, ya), (xc + 0.8 * t, ya)])
-            f.texto(N_CORTE, "B", (xc - 0.9 * t, (ya + yb) / 2), altura_mm=TITULO_MM, angulo=math.pi / 2)
+        for p, u in (((x0 - 5.4 * t, yc), (-1.0, 0.0)), ((x1 + 4.0 * t, yc), (1.0, 0.0))):
+            simbolo_corte(self.f, p, u, (0.0, 1.0), "A")
+        for p, u in (((xc, y0 - 4.0 * t), (0.0, -1.0)), ((xc, y1 + acima_t * t), (0.0, 1.0))):
+            simbolo_corte(self.f, p, u, (-1.0, 0.0), "B")
+
+    def _forma_e_pilar(self, eixo: str, v: float, u0: float, u1: float) -> tuple:
+        """Forma do bloco no corte pelo plano v e o pilar (cortado em toco, ou em vista além do plano); devolve
+        (trechos do pilar cortado, cota do topo do toco)."""
+        f, t, b = self.f, self.t, self.b
+        h = b.altura
+        # pilar: toco com a linha de interrupção
+        pil = b.pilares[0].contorno()
+        k = 0 if eixo == "x" else 1
+        a, bb = min(q[k] for q in pil), max(q[k] for q in pil)
+        # trechos do pilar cortados pelo plano do corte
+        trechos = sorted(tr for tr in (sd.intervalo_corte(p.contorno(), eixo, v) for p in b.pilares) if tr)
+        # Eng. Rodrigo, 22/11/2026: nos blocos o corte leva a linha entre o pilar e o bloco (muda a regra de 21/11)
+        f.prim(N_FORMA, "Polilinha", [(u0, h), (u0, 0.0), (u1, 0.0), (u1, h), (u0, h)])
+        topo = h + TOCO_MM * f.mm
+        q = QUEBRA_MM * f.mm
+        # pilar cortado pelo plano: toco com a interrupção como nas pranchas (termina nos lados, desce ao meio, sobe na
+        # vertical e volta, 35 % a 65 %)
+        for ta, tb in trechos:
+            m = tb - ta
+            f.prim(N_FORMA, "Linha", [(ta, h), (ta, topo)])
+            f.prim(N_FORMA, "Linha", [(tb, h), (tb, topo)])
+            f.prim(N_FORMA, "Polilinha", [(ta, topo), (ta + 0.35 * m, topo), (ta + 0.5 * m, topo - q),
+                                          (ta + 0.5 * m, topo + q), (ta + 0.65 * m, topo), (tb, topo)])
+        # pedido do Eng. Rodrigo (21/11/2026, sapatas; vale nos blocos): conforme a direção do corte (marcas de
+        # `_marcas`: A-A visto de baixo, B-B visto da direita), a parte do pilar além do plano aparece em vista, com as
+        # arestas do topo do bloco ao toco e o topo do toco; a parte aquém do plano não aparece
+        vistos = []
+        for p in b.pilares:
+            vs, arestas = vista_alem(p.contorno(), eixo, v)
+            for wa, wb in _menos(vs, trechos):
+                vistos.append((wa, wb))
+                m = wb - wa
+                if trechos:                     # continua a interrupção do trecho cortado
+                    f.prim(N_FORMA, "Linha", [(wa, topo), (wb, topo)])
+                else:                           # pilar todo em vista: a interrupção nele (pranchas 005 a 007)
+                    f.prim(N_FORMA, "Polilinha", [(wa, topo), (wa + 0.35 * m, topo), (wa + 0.5 * m, topo - q),
+                                                  (wa + 0.5 * m, topo + q), (wa + 0.65 * m, topo), (wb, topo)])
+                for w in arestas:
+                    if wa - 1e-9 <= w <= wb + 1e-9 and not any(abs(w - x) < 1e-9 for tr in trechos for x in tr):
+                        f.prim(N_FORMA, "Linha", [(w, h), (w, topo)])
+        cotado = trechos or vistos
+        if cotado:
+            ca, cb = min(x for x, _ in cotado), max(x for _, x in cotado)
+            f.cota((ca, topo), (cb, topo), (0.0, 1.0), COTA_PILAR_MM * f.mm, cb - ca)   # a do BE25 (21/11/2026)
+        if cotado:
+            f.prim(N_EIXO_PILAR, "Linha", [((a + bb) / 2, h), ((a + bb) / 2, h + EIXO_PILAR_MM * f.mm)])   # eixo do pilar
+        return trechos, topo
+
+    def _estacas_no_corte(self, eixo: str, v: float, u0: float, u1: float, vista: bool = False,
+                          abaixo_mm: float | None = None, cota_livre: bool = False) -> None:
+        """Estacas da linha do corte (cabeça embutida e interrupção), o lastro e a cota entre elas. `vista`: sem
+        estaca no plano, as de além dele aparecem em vista (B-B do bloco de 2 estacas, como o BE25 da prancha 007).
+        `abaixo_mm`: o trecho da estaca abaixo do lastro até o meio da interrupção, em mm de papel (BE25: 5 mm); None =
+        o do BE25 em todos os blocos (`ESTACA_ABAIXO_MM`, 21/11/2026). `cota_livre`: em vez de eixo a eixo, a cota em
+        cadeia do vão livre entre as faces das estacas e o diâmetro da última (o B-B do B10 da prancha 006: «90» e «60»,
+        Eng. Rodrigo, 21/11/2026)."""
+        abaixo_mm = ESTACA_ABAIXO_MM if abaixo_mm is None else abaixo_mm
+        f, t, b = self.f, self.t, self.b
+        emb = b.embutimento
+        if vista and not any(abs((e.y if eixo == "x" else e.x) - v) <= 1e-6 for e in b.estacas):
+            alem = [e for e in b.estacas if ((e.y - v) if eixo == "x" else (v - e.x)) > 1e-6]
+            if alem:
+                v = alem[0].y if eixo == "x" else alem[0].x
+        # estacas da linha do corte: cabeça embutida e interrupção
+        us = []
+        for e in b.estacas:
+            if abs((e.y if eixo == "x" else e.x) - v) > 1e-6:
+                continue
+            u, r = (e.x if eixo == "x" else e.y), e.diametro / 2
+            us.append(u)
+            fundo = -1.2 * t if abaixo_mm is None else -(LASTRO + abaixo_mm * f.mm)
+            f.prim(N_CABECA, "Polilinha", [(u - r, 0.0), (u - r, emb), (u + r, emb), (u + r, 0.0)])
+            f.prim(N_ESTACA_CORTE, "Polilinha", [(u - r, 0.0), (u - r, fundo), (u - 0.2 * r, fundo),
+                                           (u, fundo + 0.5 * t), (u + 0.2 * r, fundo - 0.5 * t), (u + r, fundo),
+                                           (u + r, 0.0)])
+            f.prim(N_EIXO_CORTE, "Linha", [(u, fundo), (u, emb)])
+        us.sort()
+        # lastro sob o bloco, da face do bloco à da estaca e entre as estacas (modelo do escritório; hachura da 005)
+        rs = sorted((e.x if eixo == "x" else e.y, e.diametro / 2) for e in b.estacas
+                    if abs((e.y if eixo == "x" else e.x) - v) <= 1e-6)
+        bordas = [u0] + [q for u, r in rs for q in (u - r, u + r)] + [u1]
+        for la, lb in zip(bordas[::2], bordas[1::2]):
+            lastro(f, la, lb)
+        fundo = -1.2 * t if abaixo_mm is None else -(LASTRO + abaixo_mm * f.mm)
+        afast = self.afast_cota_corte or 1.4 * t
+        if cota_livre and len(rs) > 1:
+            pts = [q for (ua, ra), (ub, rb) in zip(rs, rs[1:]) for q in (ua + ra, ub - rb)] + [rs[-1][0] + rs[-1][1]]
+            pts = sorted(set(round(q, 9) for q in pts))
+            for qa, qb in zip(pts, pts[1:]):
+                f.cota((qa, fundo), (qb, fundo), (0.0, -1.0), afast, qb - qa)
+            return
+        for ua, ub in zip(us, us[1:]):
+            f.cota((ua, fundo), (ub, fundo), (0.0, -1.0), afast, ub - ua)
 
     def _corte_em(self, eixo: str) -> float:
         """Coordenada do corte: a linha de estacas mais perto do pilar (o corte mostra as estacas, como o modelo)."""
@@ -174,44 +280,9 @@ class _Desenho:
         x0, y0, x1, y1 = _caixa_bloco(b)
         u0, u1 = (x0, x1) if eixo == "x" else (y0, y1)
         h, c, emb = b.altura, b.cobrimento, b.embutimento
-        f.prim(N_FORMA, "Polilinha", [(u0, 0.0), (u1, 0.0), (u1, h), (u0, h)], fechada=True)
-        # pilar: toco com a linha de interrupção
-        pil = b.pilares[0].contorno()
-        k = 0 if eixo == "x" else 1
-        a, bb = min(q[k] for q in pil), max(q[k] for q in pil)
-        topo = h + TOCO_MM * f.mm
-        q = QUEBRA_MM * f.mm
-        f.prim(N_FORMA, "Linha", [(a, h), (a, topo)])
-        f.prim(N_FORMA, "Linha", [(bb, h), (bb, topo)])
-        m = bb - a
-        # interrupção como nas pranchas: termina nos lados, desce ao meio, sobe na vertical e volta (35 % a 65 %)
-        f.prim(N_FORMA, "Polilinha", [(a, topo), (a + 0.35 * m, topo), (a + 0.5 * m, topo - q),
-                                      (a + 0.5 * m, topo + q), (a + 0.65 * m, topo), (bb, topo)])
-        f.cota((a, topo), (bb, topo), (0.0, 1.0), 1.0 * t, bb - a)
-        f.prim(N_EIXO_PILAR, "Linha", [((a + bb) / 2, h), ((a + bb) / 2, h + EIXO_PILAR_MM * f.mm)])   # eixo do pilar
-        # estacas da linha do corte: cabeça embutida e interrupção
         v = self._corte_em(eixo)
-        us = []
-        for e in b.estacas:
-            if abs((e.y if eixo == "x" else e.x) - v) > 1e-6:
-                continue
-            u, r = (e.x if eixo == "x" else e.y), e.diametro / 2
-            us.append(u)
-            fundo = -1.2 * t
-            f.prim(N_CABECA, "Polilinha", [(u - r, 0.0), (u - r, emb), (u + r, emb), (u + r, 0.0)])
-            f.prim(N_ESTACA_CORTE, "Polilinha", [(u - r, 0.0), (u - r, fundo), (u - 0.2 * r, fundo),
-                                           (u, fundo + 0.5 * t), (u + 0.2 * r, fundo - 0.5 * t), (u + r, fundo),
-                                           (u + r, 0.0)])
-            f.prim(N_EIXO_CORTE, "Linha", [(u, fundo), (u, emb)])
-        us.sort()
-        # lastro sob o bloco, da face do bloco à da estaca e entre as estacas (modelo do escritório; hachura da 005)
-        rs = sorted((e.x if eixo == "x" else e.y, e.diametro / 2) for e in b.estacas
-                    if abs((e.y if eixo == "x" else e.x) - v) <= 1e-6)
-        bordas = [u0] + [q for u, r in rs for q in (u - r, u + r)] + [u1]
-        for la, lb in zip(bordas[::2], bordas[1::2]):
-            lastro(f, la, lb)
-        for ua, ub in zip(us, us[1:]):
-            f.cota((ua, -1.2 * t), (ub, -1.2 * t), (0.0, -1.0), 1.4 * t, ub - ua)
+        trechos, topo = self._forma_e_pilar(eixo, v, u0, u1)
+        self._estacas_no_corte(eixo, v, u0, u1)
         # malhas: as paralelas ao corte em vista (U), as outras cortadas
         para = "x" if eixo == "x" else "y"
         outra = "y" if eixo == "x" else "x"
@@ -221,21 +292,33 @@ class _Desenho:
         ri, rs = inf.trechos[0] / 100, sup.trechos[0] / 100
         f.prim(N_FERRO, "Polilinha", [(u0 + c, zi + ri), (u0 + c, zi), (u1 - c, zi), (u1 - c, zi + ri)])
         f.prim(N_FERRO, "Polilinha", [(u0 + c, zs - rs), (u0 + c, zs), (u1 - c, zs), (u1 - c, zs - rs)])
-        for peca, z in ((self.pecas[f"inferior {outra}"], zi + inf.bitola / 1000),
-                        (self.pecas[f"superior {outra}"], zs - sup.bitola / 1000)):
+        # barras da outra direção cortadas tangentes ao U em vista, sem o círculo sobrepor a linha do ferro (regra das
+        # sapatas, 20/11/2026; pranchas 006/007): por cima da inferior e por baixo da superior
+        pi_, ps_ = self.pecas[f"inferior {outra}"], self.pecas[f"superior {outra}"]
+        for peca, z in ((pi_, zi + inf.bitola / 2000 + self._r(pi_.bitola)),
+                        (ps_, zs - sup.bitola / 2000 - self._r(ps_.bitola))):
             n = peca.quantidade
-            passo = (u1 - u0 - 2 * c) / (n - 1) if n > 1 else 0.0
+            # as das pontas por dentro das pernas do U, tangentes a elas (sem sobrepor a linha do ferro)
+            dentro = max(inf.bitola, sup.bitola) / 2000 + self._r(peca.bitola)
+            passo = (u1 - u0 - 2 * (c + dentro)) / (n - 1) if n > 1 else 0.0
             for i in range(n):
-                self._ponto(u0 + c + i * passo, z, peca.bitola)
+                self._ponto(u0 + c + dentro + i * passo, z, peca.bitola)
         if self.maior:
             self._faixas_cortadas(outra)
+        if "arranque" not in self.pecas:
+            self._arranques(trechos, topo, zi + inf.bitola / 2000 + 2 * self._r(pi_.bitola))
         # pele cortada nas faces e a faixa dela à esquerda
         pele = self.pecas["pele"]
         n = pele.quantidade
         za, zb = emb + 2 * inf.bitola / 1000 + 0.02, zs - 2 * sup.bitola / 1000 - 0.02
+        # a pele não encosta nos círculos das malhas nos cantos: um círculo de folga acima e abaixo deles
+        za = max(za, zi + inf.bitola / 2000 + 4 * self._r(pi_.bitola))
+        zb = min(zb, zs - sup.bitola / 2000 - 4 * self._r(ps_.bitola))
         passo = (zb - za) / (n - 1) if n > 1 else 0.0
+        # pele cortada por fora das pernas das malhas, tangente a elas (como as pranchas 006/007, BE21 e BE25)
+        du = max(inf.bitola, sup.bitola) / 2000 + self._r(pele.bitola)
         for i in range(n):
-            for u in (u0 + c, u1 - c):
+            for u in (u0 + c - du, u1 - c + du):
                 self._ponto(u, za + i * passo, pele.bitola)
         self.faixa_pele = [(u0 - 1.4 * t, za), (u0 - 1.4 * t, zb), (pele.espacamento_cm or 1) / 100.0, n]
         # cotas: altura e embutimento à direita
@@ -245,8 +328,9 @@ class _Desenho:
 
     def _faixas_cortadas(self, outra: str) -> None:
         """Bloco maior (pranchas 006/007, Q.9f3): as barras das faixas perpendiculares ao corte aparecem cortadas,
-        agrupadas sobre as estacas, nas posições da colocação 3D; cada grupo leva a marca "Nk" acima dele, ligada a
-        cada barra por uma linha de chamada, como as 006/007 (texto e linhas no nível das cotas)."""
+        agrupadas sobre as estacas, nas posições da colocação 3D. Só a faixa em duas camadas (B8 da 006) leva a marca
+        "Nk" acima do grupo, ligada a cada barra por uma linha de chamada (texto e linhas no nível das cotas); a de uma
+        camada sai sem marca, como o B10 da 006 (21/11/2026)."""
         from estructo.colisao.colocacao import barras_bloco
         f, t = self.f, self.t
         faixas = [p for p in self.arm.pecas if p.familia == f"faixa {outra}"]
@@ -270,6 +354,8 @@ class _Desenho:
             ztopo = max(z for j, q in enumerate(faixas) if q.posicao == peca.posicao for _u, z in grupos[j])
             for u, z in pts:
                 self._ponto(u, z, peca.bitola)
+            if peca.camadas != 2:      # faixa numa camada só, sem marca nem leque (B10 da 006; pedido de 21/11/2026)
+                continue
             zr = ztopo + RAIO_GRUPO_T * t
             ur = peca.posicao + ((peca.camada - 1.5) * 2.4 * t if peca.camadas == 2 else 0.0)
             for u, z in pts:
@@ -297,10 +383,42 @@ class _Desenho:
         f.prim(N_COTA, "Linha", [alvo, (alvo[0] - 0.25 * t, alvo[1] + 0.6 * t)])
         f.prim(N_COTA, "Linha", [alvo, (alvo[0] + 0.25 * t, alvo[1] + 0.6 * t)])
 
+    def _arranques(self, trechos: list, topo: float, z_circulos: float, indicacao: bool = False) -> None:
+        """Arranques dos pilares no corte, como na sapata (Eng. Rodrigo, 20/11/2026; nos blocos, 21/11/2026): só no
+        pilar cortado pelo plano, tracejados (nível 212), do toco até sobre a malha inferior, com o gancho para fora e
+        um vão visível acima dos círculos das barras cortadas; «PREVER ARRANQUES» com a seta no arranque da direita
+        do último pilar. A barra é a do pilar (prancha de pilares): aqui só a indicação. `indicacao` False: sem o
+        texto (bloco de 2 estacas, pedido de 21/11/2026: «elimine a indicação "prever arranques"»)."""
+        f, t = self.f, self.t
+        zb = z_circulos + 0.3 * t            # ~0,6 mm de vão no papel acima dos círculos (como a sapata)
+        for k, (u0, u1) in enumerate(trechos):
+            m = u1 - u0
+            o = min(0.04, 0.25 * m)
+            gancho = min(0.4 * m, 0.30)
+            for ub, sg in ((u0 + o, -1.0), (u1 - o, 1.0)):
+                f.prim(N_ARRANQUE, "Polilinha", [(ub, topo - QUEBRA_MM * f.mm - 0.3 * t), (ub, zb),
+                                                 (ub + sg * gancho, zb)])
+            if indicacao and k == len(trechos) - 1:
+                zt, xt = topo - 1.6 * t, u1 + 1.2 * t
+                texto = "PREVER ARRANQUES"
+                f.texto(N_COTA, texto, (xt, zt + TEXTO_MM * f.mm / 2), alinhar="esquerda")
+                zl = zt - 0.4 * t
+                fim = xt + len(texto) * sd.LARGURA_LETRA * TEXTO_MM * f.mm
+                f.prim(N_COTA, "Linha", [(u1 - o, zl), (fim, zl)])
+                for ang in (155.0, -155.0):
+                    a = math.radians(ang)
+                    f.prim(N_COTA, "Linha", [(u1 - o, zl), (u1 - o - 0.6 * t * math.cos(a), zl - 0.6 * t * math.sin(a))])
+
+    def _r(self, bitola: float) -> float:
+        # o círculo cresce com a bitola acima de ø10, como nas pranchas 006/007 (o de ø25 com o dobro do de ø12,5;
+        # Eng. Rodrigo, 21/11/2026: ø20 e ø10 não podem sair do mesmo tamanho); nunca menor que a barra
+        return max(bitola / 2000, R_CIRCULO_T * self.t * max(1.0, bitola / 10.0))
+
     def _ponto(self, u: float, z: float, bitola: float) -> None:
-        r = max(bitola / 2000, 0.2 * self.t)
+        """Barra cortada: círculo vazado de ~0,9 mm de diâmetro no papel com linha de 0,20 mm, como a sapata
+        (Eng. Rodrigo, 20/11/2026; nos blocos, 21/11/2026), e as pranchas 006/007 (BE21, BE25)."""
+        r = self._r(bitola)
         self.f.prim(N_CIRCULO, "Círculo", [(u, z)], raio=r)
-        self.f.prim(N_BARRA_CORTE, "Círculo", [(u, z)], raio=0.5 * r)
 
     # ------------------------------------------------------------------ dobras
     def ferro_u(self, peca: ar.Peca, faixa, para_cima: bool, quantidade: int = 1, grupos: int = 1) -> list:
@@ -308,7 +426,7 @@ class _Desenho:
         n0 = len(f.objetos)
         perna, reto = peca.trechos[0] / 100, peca.trechos[1] / 100
         pts = _u(reto, perna, para_cima)
-        f.objetos.append(dd.ObjetoDesenho(nivel=N_FERRO, ferro=Ferro(
+        f.objetos.append(dd.ObjetoDesenho(nivel=N_FERRO, ferro=Ferro(ponta_faixa="seta", 
             pontos=pts, bitola=peca.bitola, aco="50A", marca=peca.marca, faixa=faixa, quantidade=quantidade,
             grupos=grupos, comprimento_cm=peca.comprimento_cm)))
         s = 1.0 if para_cima else -1.0
@@ -339,7 +457,7 @@ class _Desenho:
         f = self.f
         n0 = len(f.objetos)
         L = peca.comprimento_cm / 100
-        f.objetos.append(dd.ObjetoDesenho(nivel=N_FERRO, ferro=Ferro(
+        f.objetos.append(dd.ObjetoDesenho(nivel=N_FERRO, ferro=Ferro(ponta_faixa="seta", 
             pontos=[(0.0, 0.0), (0.0, L)], bitola=peca.bitola, aco="50A", marca=peca.marca,
             quantidade=peca.quantidade, tipo="reto", comprimento_cm=peca.comprimento_cm)))
         return f.objetos[n0:]
@@ -360,7 +478,7 @@ class _Desenho:
         perna = (tf._raio(peca.bitola, aco, "estribo", None) * math.tan(math.radians(67.5))
                  + tf.ponta_minima(peca.bitola, 135, "estribo"))
         pts = _estribo_escritorio(b_cm / 100, h_cm / 100, f.mm, inclinar, perna)
-        f.objetos.append(dd.ObjetoDesenho(nivel=N_FERRO, ferro=Ferro(
+        f.objetos.append(dd.ObjetoDesenho(nivel=N_FERRO, ferro=Ferro(ponta_faixa="seta", 
             pontos=pts, bitola=peca.bitola, aco=aco, uso="estribo", fechada=False,
             pino=pino, marca=peca.marca, quantidade=1 if faixa else peca.quantidade, tipo="estribo",
             ganchos_no_eixo=True, pontas_gancho=[1, 1], comprimento_cm=peca.comprimento_cm, faixa=faixa)))
@@ -373,7 +491,27 @@ class _Desenho:
 
 ABERTURA_MM, RECUO_MM, DESCIDA_MM = 2.8, 0.15, 0.23     # medidas de papel da 005 (B35) e da 006
 DESLOCA_ANEL_MM = 1.2                                    # 2º U da pele no croqui do anel (006/007)
+R_CIRCULO_T = 0.225                                      # raio do círculo da barra cortada (sapata: 0,225·t)
 RAIO_GRUPO_T = 3.0                                       # altura (em t) da marca do grupo da faixa no corte
+
+
+SIMB_TRACO_MM, SIMB_TRI_MM, SIMB_LETRA_U_MM, SIMB_LETRA_N_MM = 9.0, 3.0, 3.1, 2.3   # símbolo de corte do BE25
+
+
+def simbolo_corte(f, p, u, n, letra: str) -> None:
+    """Símbolo de corte do BE25 (medidas de papel): traço de 9 mm na direção do corte saindo de `p` para fora
+    (`u`), triângulo vazado de 3 × 3 mm na ponta de fora, voltado para o lado visto (`n`), e a letra do mesmo lado,
+    na parte de dentro do traço (vertical no corte vertical, lida de baixo para cima)."""
+    mm = f.mm
+    q = (p[0] + u[0] * SIMB_TRACO_MM * mm, p[1] + u[1] * SIMB_TRACO_MM * mm)
+    f.prim(N_CORTE, "Linha", [p, q])
+    b0 = (q[0] - u[0] * SIMB_TRI_MM * mm, q[1] - u[1] * SIMB_TRI_MM * mm)
+    topo = (q[0] - u[0] * SIMB_TRI_MM / 2 * mm + n[0] * SIMB_TRI_MM * mm,
+            q[1] - u[1] * SIMB_TRI_MM / 2 * mm + n[1] * SIMB_TRI_MM * mm)
+    f.prim(N_CORTE, "Polilinha", [b0, topo, q], fechada=True)
+    d = SIMB_LETRA_U_MM * mm
+    c = (p[0] + u[0] * d + n[0] * SIMB_LETRA_N_MM * mm, p[1] + u[1] * d + n[1] * SIMB_LETRA_N_MM * mm)
+    f.texto(N_CORTE, letra, c, altura_mm=TITULO_MM, angulo=0.0 if abs(u[1]) < 1e-9 else math.pi / 2)
 
 
 def _gancho_135(canto, vindo_de, centro, comprimento):
@@ -443,8 +581,8 @@ def documento(bloco: Bloco, arm: ar.ArmacaoBloco, escala: int = ESCALA,
     faixa_pele_aa = d.faixa_pele
     cx = f.caixa(aa)
     dy_cortes = planta[1] - 2.5 * vao - cx[3]
-    _mover_corte(aa, planta[0] - cx[0], dy_cortes)
-    dx_aa = planta[0] - cx[0]
+    dx_aa = 0.0              # alinhado com a planta, como o de 2 estacas (pedido de 21/11/2026, BE25 em todos os blocos)
+    _mover_corte(aa, dx_aa, dy_cortes)
     faixa_pele = [(faixa_pele_aa[0][0] + dx_aa, faixa_pele_aa[0][1] + dy_cortes),
                   (faixa_pele_aa[1][0] + dx_aa, faixa_pele_aa[1][1] + dy_cortes)] + faixa_pele_aa[2:]
     caixa_aa = f.caixa(f.objetos[n_aa:])
@@ -453,7 +591,8 @@ def documento(bloco: Bloco, arm: ar.ArmacaoBloco, escala: int = ESCALA,
     n_bb = len(f.objetos)
     bb = d.corte("y")
     cx = f.caixa(bb)
-    _mover_corte(bb, caixa_aa[2] + vao - cx[0], dy_cortes)
+    dx_bb = caixa_aa[2] + vao + AFASTA_BB_T * t - cx[0]
+    _mover_corte(bb, dx_bb, dy_cortes)
     caixa_bb = f.caixa(f.objetos[n_bb:])
     f.texto(N_VISTAS, "CORTE  B - B", (caixa_bb[0], caixa_bb[3] + 2.5 * t), altura_mm=TITULO_MM, alinhar="esquerda")
     xb = d.faixa_pele[0][0] + caixa_bb[0] - cx[0]
@@ -465,25 +604,32 @@ def documento(bloco: Bloco, arm: ar.ArmacaoBloco, escala: int = ESCALA,
     if d.maior:
         novos += d.segundo_u_da_pele(pele)
     cx = f.caixa(novos)
-    _mover(novos, max(caixa_bb[0], planta[2] + vao) - cx[0], planta[3] - cx[3])
+    yf = _caixa_bloco(bloco)[3]                     # o topo do croqui na face de cima da forma em planta (BE25)
+    _mover(novos, max(caixa_bb[0], planta[2] + vao) - cx[0], yf - cx[3])
 
     # dobras embaixo dos cortes
-    for familias, caixa in ((("superior x", "inferior x"), caixa_aa), (("superior y", "inferior y"), caixa_bb)):
+    # (fatia de blocos, 21/11/2026) as faixas das barras a mais sobre as estacas embaixo do corte da direção delas,
+    # depois da malha inferior, como o tirante N2 do BE25 da prancha 007; sem faixa própria, a quantidade no ferro
+    x0, y0, x1, y1 = _caixa_bloco(bloco)
+    for familias, caixa, eixo, meio in ((("superior x", "inferior x"), caixa_aa, "x", (x0 + x1) / 2 + dx_aa),
+                                        (("superior y", "inferior y"), caixa_bb, "y", (y0 + y1) / 2 + dx_bb)):
         baixo = caixa[1] - vao
-        for familia in familias:
-            peca = d.pecas[familia]
-            novos = d.ferro_u(peca, d.faixa[familia], para_cima=familia.startswith("inferior"))
+        itens = [(d.pecas[fam], d.faixa[fam], fam.startswith("inferior"), 1) for fam in familias]
+        # as faixas da mesma marca num croqui só, «kxn» quando iguais (B10 da 006: «2x9 N2», 21/11/2026)
+        por_marca: dict[int, list] = {}
+        for p in arm.pecas:
+            if p.familia == f"faixa {eixo}":
+                por_marca.setdefault(p.marca, []).append(p)
+        for ps in por_marca.values():
+            iguais = len({p.quantidade for p in ps}) == 1
+            itens.append((ps[0], None, True, sum(p.quantidade for p in ps), len(ps) if iguais else 1))
+        for peca, faixa, para_cima, quantidade, *k in itens:
+            novos = d.ferro_u(peca, faixa, para_cima=para_cima, quantidade=quantidade, grupos=k[0] if k else 1)
             cx = f.caixa(novos)
-            _mover(novos, (caixa[0] + caixa[2]) / 2 - (cx[0] + cx[2]) / 2, baixo - cx[3])
+            # as pernas do U embaixo das da forma no corte (o croqui começa em x = 0 e tem o reto de largura)
+            _mover(novos, meio - peca.trechos[1] / 200.0, baixo - cx[3])
             baixo = f.caixa(novos)[1] - vao
-    # faixas das barras a mais sobre as estacas: sem faixa própria, a quantidade no ferro
     xd = f.caixa()[2] + vao
-    for peca in arm.pecas:
-        if peca.familia.startswith("faixa"):
-            novos = d.ferro_u(peca, None, para_cima=True, quantidade=peca.quantidade)
-            cx = f.caixa(novos)
-            _mover(novos, xd - cx[0], caixa_aa[1] - cx[3])
-            xd = f.caixa(novos)[2] + vao
     # arranque e estribo à direita
     topo = caixa_aa[1]
     faixa_estribo = None
@@ -503,11 +649,13 @@ def documento(bloco: Bloco, arm: ar.ArmacaoBloco, escala: int = ESCALA,
         cx = f.caixa(novos)
         _mover(novos, xd - cx[0], topo - 3 * vao - cx[3])
 
-    # título, escala e "PLANTA" em cima
-    y1 = f.caixa()[3]
-    f.texto(N_VISTAS, "PLANTA", (planta[0], y1 + 1.5 * t), altura_mm=TITULO_MM, alinhar="esquerda")
-    f.texto(N_VISTAS, f"(ESCALA 1:{escala})", (planta[0], y1 + 4.5 * t), altura_mm=TITULO_MM, alinhar="esquerda")
-    f.texto(N_TITULO, bloco.id, (planta[0], y1 + 7.0 * t), altura_mm=NOME_MM, alinhar="esquerda")
+    # «PLANTA» na mesma posição relativa dos títulos dos cortes, como o de 2 estacas (21/11/2026): na face esquerda da
+    # forma, 2,5·t acima do texto da faixa de cima; o título e a escala acima de tudo
+    topo_planta = max(fx[0][1] for fx in d.faixa.values()) + (AFASTAMENTO_TEXTO_MM + TEXTO_MM) * f.mm
+    f.texto(N_VISTAS, "PLANTA", (x0, topo_planta + 2.5 * t), altura_mm=TITULO_MM, alinhar="esquerda")
+    ytopo = f.caixa()[3]
+    f.texto(N_VISTAS, f"(ESCALA 1:{escala})", (planta[0], ytopo + 1.5 * t), altura_mm=TITULO_MM, alinhar="esquerda")
+    f.texto(N_TITULO, bloco.id, (planta[0], ytopo + 4.0 * t), altura_mm=NOME_MM, alinhar="esquerda")
     doc = dd.DocumentoDesenho(tipo="armadura_fundacao", nome=bloco.id, escala=escala,
                               niveis=[dd.NivelDesenho(n, nome) for n, nome in NIVEIS], objetos=f.objetos)
     doc.aplicacao = {"tipo": "bloco", "formato": FORMATO_ESCRITORIO, "escala": escala,
@@ -519,3 +667,42 @@ def documento(bloco: Bloco, arm: ar.ArmacaoBloco, escala: int = ESCALA,
 
 def _texto_faixa_pele(p: ar.Peca) -> str:
     return f"{p.grupos}x{p.quantidade} N{p.marca} C/{p.espacamento_cm}"
+
+
+def vista_alem(contorno, eixo: str, v: float) -> tuple:
+    """(trechos, us) do pilar ALÉM do plano de corte, em vista, na mesma convenção das sapatas: o A-A (eixo "x") é
+    visto de baixo e vê o que fica em y > v; o B-B (eixo "y") é visto da direita e vê o que fica em x < v. `trechos`:
+    a projeção dessa parte em u; `us`: as arestas verticais dela (vértices projetados)."""
+    pts = [tuple(p) for p in contorno]
+
+    def lado(p):                                     # > 0 além do plano
+        return (p[1] - v) if eixo == "x" else (v - p[0])
+    rec = []
+    for a, b in zip(pts, pts[1:] + pts[:1]):
+        la, lb = lado(a), lado(b)
+        if la >= -1e-12:
+            rec.append(a)
+        if la * lb < 0:
+            k = la / (la - lb)
+            rec.append((a[0] + k * (b[0] - a[0]), a[1] + k * (b[1] - a[1])))
+    if len(rec) < 3 or max(lado(p) for p in rec) < 1e-6:
+        return [], []
+    us = sorted({round(p[0] if eixo == "x" else p[1], 9) for p in rec if lado(p) > 1e-6})
+    proj = [p[0] if eixo == "x" else p[1] for p in rec]
+    return [(min(proj), max(proj))], us
+
+
+def _menos(intervalos, cortes) -> list:
+    """`intervalos` sem os trechos `cortes`."""
+    saida = []
+    for a, b in intervalos:
+        x = a
+        for u0, u1 in sorted(cortes):
+            if u1 <= x + 1e-9 or u0 >= b - 1e-9:
+                continue
+            if u0 > x + 1e-9:
+                saida.append((x, u0))
+            x = max(x, u1)
+        if b > x + 1e-9:
+            saida.append((x, b))
+    return saida

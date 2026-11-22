@@ -4,7 +4,8 @@ cm² e medidas das barras em cm.
 Peças (D-250, regras deduzidas da prancha de 15/11/2026, privado/REF-PRANCHAS; hipóteses até a resposta):
 - N1, estribos horizontais fechados de lado b − 2·c, de 6 cm acima do fundo a 4 cm abaixo do topo,
   n = ⌊(h − 10)/s⌋ + 1; comprimento 4·lado + 2·(5 + 5·φ);
-- N2 (plano xz) e N3 (plano yz), estribos verticais fechados: 3 ø10 de cada, a 25 cm, largura b − 8, altura N3 = h − 11
+- N2 (plano xz) e N3 (plano yz), estribos verticais fechados: 3 ø10 de cada, a 25 cm, largura b − 2c − 2φN1 − φv
+  (D-436, BE4), altura N3 = h − 11
   e N2 = N3 − 2; comprimento 2·(largura + altura) + 23.
 
 Cálculo do N1 (hipótese da D-250, regra 3): tração de fendilhamento da carga concentrada que desce do pilar ao bloco
@@ -57,8 +58,14 @@ class Fendilhamento:
 
 
 def ganchos_n1(phi: float) -> int:
-    """Acréscimo dos ganchos do N1 (cm): 2·(5 + 5·φ), φ em cm (ø5 → 15, ø6.3 → 16, ø8 → 18, como o modelo)."""
+    """Acréscimo dos ganchos do N1 (cm): 2·(5 + 5·φ), φ em cm (ø5 → 15, ø6.3 → 16, ø8 → 18, como a 005); em ø10, 23,
+    o mesmo dos estribos verticais (BE4 do escritório, 22/11/2026: 5 N1 ø10 C=279 = 4·64 + 23; D-436)."""
+    if phi >= 10.0 - 1e-9:
+        return GANCHOS_10
     return int(math.floor(2 * (5 + 5 * phi / 10.0) + 0.5 + 1e-9))
+
+
+GANCHOS_10 = 23                     # cm, ganchos de um estribo fechado de ø10 (005 e BE4 do escritório)
 
 
 def n_estribos(h_cm: float, s: int, par: ParametrosUmaEstaca = ParametrosUmaEstaca()) -> int:
@@ -100,8 +107,11 @@ def armar(bloco: Bloco, nd: float, par: ParametrosUmaEstaca = ParametrosUmaEstac
     n1 = Peca("estribo horizontal", f.bitola, f.quantidade, f.espacamento, (ax_, ay_, ax_, ay_, ganchos_n1(f.bitola)))
     h3 = _mais_proximo(h - par.desconto_n3)
     h2 = _mais_proximo(h3 - par.desconto_n2)
-    b2 = _mais_proximo(lx - 2 * par.recuo_vertical)
-    b3 = _mais_proximo(ly - 2 * par.recuo_vertical)
+    # largura dos estribos verticais por dentro do N1: b − 2c − 2·φN1 − φv (D-436: dá 62 na 005, com N1 ø6.3, e 61
+    # no BE4, com N1 ø10, nos dois blocos de 70 cm com c = 3)
+    folga = 2 * c + 2 * f.bitola / 10.0 + par.bitola_vertical / 10.0
+    b2 = _mais_proximo(lx - folga)
+    b3 = _mais_proximo(ly - folga)
     n2 = Peca("estribo vertical x", par.bitola_vertical, par.n_vertical, None, (b2, h2, b2, h2, par.ganchos_vertical))
     n3 = Peca("estribo vertical y", par.bitola_vertical, par.n_vertical, None, (b3, h3, b3, h3, par.ganchos_vertical))
     return ArmacaoBloco(bloco.id, tuple(_numerar([n1, n2, n3])), (HIPOTESE,)), f

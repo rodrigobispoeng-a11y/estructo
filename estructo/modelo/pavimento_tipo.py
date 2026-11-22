@@ -92,7 +92,7 @@ def resolver(elemento: Any, pavimento_id: str, indice: int) -> Any:
 def _carga(c: Any) -> Any:
     """Dicionário da exceção vira CargaAplicada; com campo desconhecido fica como está (a validação acusa)."""
     if isinstance(c, dict) and set(c) <= {f.name for f in dataclasses.fields(el.CargaAplicada)}:
-        return el.CargaAplicada(**c)
+        return el.CargaAplicada(**el._carga_do_arquivo(c))      # trecho (D-467) e região (D-468) em tuplas
     return copy.deepcopy(c)
 
 

@@ -36,13 +36,19 @@ def test_grade_da_tabela_como_o_modelo():
     assert xs == [0.0, 11.5, 29.5, 43.3, 61.4, 75.2, 91.3, 110.0]
 
 
-def test_valor_alinhado_pela_direita_do_campo():
+def test_textos_centralizados_na_coluna():
+    # pedido do Eng. Rodrigo (21/11/2026): valores, cabeçalho e títulos no meio da coluna (o desenho guarda o meio)
     d = ta.desenho_tabela([("P1", _linhas())], (0.0, 0.0), 1000.0)
     t = [x for x in d.textos if x.texto == "29"][0]
-    assert t.pontos[0] == pytest.approx((69.44, -(17.5 + 3.5 + 2.75)))
+    assert t.pontos[0] == pytest.approx(((61.4 + 75.2) / 2, -(17.5 + 3.5 + 2.75)))
+    quant = [x for x in d.textos if x.texto == "QUANT"][0]
+    assert quant.pontos[0][0] == pytest.approx((61.4 + 75.2) / 2)
     assert t.altura_texto == 2.0 and t.fonte == "Romans"
     titulo = [x for x in d.textos if x.texto == "P1"][0]
     assert titulo.altura_texto == 2.5 and titulo.pontos[0][1] == pytest.approx(-(13.12 + 3.44))
+    # o nome do elemento começa a 0,96 mm da borda esquerda (21/11/2026): meio = 0,96 + largura real / 2
+    from estructo.desenho.fonte_romans import largura_do_texto
+    assert titulo.pontos[0][0] == pytest.approx(0.96 + largura_do_texto("P1", 2.5) / 2)
 
 
 def test_escala_e_origem():
@@ -71,6 +77,7 @@ def test_tabela_e_resumo_juntos_com_10_mm_entre_eles():
     assert -21.0 in tops and -31.0 in tops and not any(-31.0 < y < -21.0 for y in tops)   # 13,12 + 4,38 + 3,5 = 21
     so_resumo = ta.desenho([], r, (0.0, 0.0), 1000.0)
     assert so_resumo.textos[0].texto == "RESUMO DE AÇO"
+    assert so_resumo.textos[0].pontos[0][0] == pytest.approx(55.0)          # centralizado na largura (21/11)
 
 
 def test_textos_acompanham_a_escala():

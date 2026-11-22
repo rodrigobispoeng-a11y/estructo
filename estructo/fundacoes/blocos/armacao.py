@@ -50,7 +50,7 @@ automático dessas formas é outro item).
 from __future__ import annotations
 
 import math
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 
 from estructo.desenho import barra as br
 from estructo.desenho import ferros
@@ -60,6 +60,12 @@ from estructo.fundacoes.blocos.reacoes import ForaDoDominio
 
 FAIXA_SOBRE_DIAMETRO = 1.2          # NBR 6118:2023, 22.7.4.1.1
 DMAX_AGREGADO = 1.9                 # cm, brita 1 (hipótese até vir dos critérios)
+# espaço livre mínimo entre as faces das barras, horizontal e vertical, cm: 2,5 em vez dos 2 da NBR 6118:2023 18.3.2.2
+# (Eng. Rodrigo, 21/11/2026: «sempre mantenha no mínimo 2,5 cm entre as faces das barras»)
+LIVRE_MIN = 2.5
+FYK = {"50A": 500.0, "60B": 600.0, "60A": 600.0}   # MPa
+# o arranjo do modelo de 14/11 (`armar`, blocos fora da D-429 e da D-433) segue com 2 cm até ser refeito (D-434)
+LIVRE_MIN_MODELO_14_11 = 2.0
 MIN_AS = 1e-3                       # cm²: tirante com área menor é resíduo numérico
 
 
@@ -78,6 +84,17 @@ class Parametros:
     traspasse_pele: float = 40.0        # ℓ0 = 40·φ entre os dois U da pele (D-249)
     aco: str = "50A"
     folgas_3d: bool = False             # D-384: recomendações do editor para o 3D sem choque (aguarda o Eng. Rodrigo)
+    # perna do tirante do bloco maior «como no TQS» (Eng. Rodrigo, 21/11/2026; D-435): fator·ℓb, contado da face de fora
+    # da estaca da ponta; 1,4 reproduz as pernas do B10 da prancha 006 (121 com ø25, 73 com ø16, fck 25)
+    fator_ancoragem_tirante: float = 1.4
+    # critério do TQS «Altura da dobra da armadura principal» (Eng. Rodrigo, 21/11/2026): "diminui bitola" (opção 1,
+    # padrão: a bitola desce até a ancoragem caber na altura) ou "corta dobra" (opção 2: a bitola fica e a dobra é
+    # cortada na altura útil)
+    altura_dobra_tirante: str = "diminui bitola"
+    # critérios do TQS «Igualar armaduras das direções x e y (blocos "quadrados")» e «Diferença máxima entre dimensões
+    # p/ considerar o bloco quadrado» (Eng. Rodrigo, 21/11/2026: Sim e 9 cm no modelo do escritório)
+    igualar_quadrado: bool = True
+    dif_quadrado_cm: float = 9.0
 
 
 @dataclass(frozen=True)
@@ -125,10 +142,13 @@ class Peca:
     posicao: float | None = None        # m, faixas: coordenada transversal do tirante
     camadas: int = 1                    # faixas: 1 ou 2 camadas (Q.9f5, pranchas 006/007)
     camada: int = 1                     # faixas em 2 camadas: 1 (de baixo, U de fora) ou 2 (de cima, U de dentro)
+    # D-429 (bloco de 2 estacas, prancha 007): peças fechadas (anel da pele, estribo) têm as medidas em `trechos`
+    # (a × b) e o comprimento de corte, com os ganchos, aqui
+    comprimento: int | None = None
 
     @property
     def comprimento_cm(self) -> int:
-        return sum(self.trechos)
+        return self.comprimento if self.comprimento is not None else sum(self.trechos)
 
 
 @dataclass(frozen=True)
@@ -255,10 +275,10 @@ def _malha(as_nec: float, trecho: float, par: Parametros, phi_min: float, s_max:
                         "mínimo dos critérios")
 
 
-def recuo_segunda_camada(phi: float) -> float:
+def recuo_segunda_camada(phi: float, livre_min: float = None) -> float:
     """cm, de cada lado: quanto o U da 2ª camada da faixa (Q.9f5) fica por dentro do da 1ª, eixo a eixo: φ + ah, com
     ah = máx(2 cm; φ; 1,2·dmáx) (NBR 6118:2023 18.3.2.2), o reto ao cm inteiro para cima."""
-    ah = max(2.0, phi / 10.0, 1.2 * DMAX_AGREGADO)
+    ah = max(LIVRE_MIN_MODELO_14_11 if livre_min is None else livre_min, phi / 10.0, 1.2 * DMAX_AGREGADO)
     return math.ceil(2.0 * (phi / 10.0 + ah) - 1e-9) / 2.0
 
 
@@ -279,8 +299,9 @@ def _faixa(as_nec: float, largura: float, phi_min: float, par: Parametros,
             m, phi_max = 0, phi
             if malha is not None:
                 m, phi_max = int(math.floor(largura / malha[1] + 1e-9)) + 1, max(phi, malha[0])
-            ah = max(2.0, phi_max / 10.0, 1.2 * DMAX_AGREGADO)
-            if (k + m) * phi_max / 10.0 + (k + m - 1) * ah <= largura + 1e-9:
+            ah = max(LIVRE_MIN_MODELO_14_11, phi_max / 10.0, 1.2 * DMAX_AGREGADO)
+            cabe = (k + m) * phi_max / 10.0 + (k + m - 1) * ah <= largura + 1e-9
+            if cabe:
                 return phi, n, camadas
     raise ForaDoDominio(f"faixa de {largura:.0f} cm não comporta {as_nec:.2f} cm² em duas camadas com as bitolas "
                         "dos critérios")
@@ -362,7 +383,7 @@ def armar(bloco: Bloco, nec: Necessidades, par: Parametros = Parametros()) -> Ar
                 phi_o = phi_dir[outra]
                 borda = c_ef + phi_o / 10.0 + _pino(phi_o, par.aco) / 2.0
                 if d == "x":    # D-384 (1b): folga ah entre as pernas da superior x e as da inferior y no canto
-                    borda += max(2.0, phi_o / 10.0, phi_min / 10.0, 1.2 * DMAX_AGREGADO)
+                    borda += max(LIVRE_MIN_MODELO_14_11, phi_o / 10.0, phi_min / 10.0, 1.2 * DMAX_AGREGADO)
                 largura_n = (lx if d == "y" else ly) - 2 * borda
                 if d == "x":    # D-384 (2b): depois da dobra da superior y, que está recuada pela regra 3
                     py = sup["y"][0]
@@ -376,7 +397,7 @@ def armar(bloco: Bloco, nec: Necessidades, par: Parametros = Parametros()) -> Ar
             phi_min = sup[d][0]          # a bitola subiu: refaz a folga ah com ela
     if folga:                                                      # D-384 (3)
         # a 2ª camada inferior assenta sobre a 1ª inteira: faixa em duas camadas ocupa 2φ + av (Q.9f5)
-        esp = {d: max([phi_dir[d] / 10.0] + [2 * phi / 10.0 + max(2.0, phi / 10.0, 0.5 * DMAX_AGREGADO)
+        esp = {d: max([phi_dir[d] / 10.0] + [2 * phi / 10.0 + max(LIVRE_MIN_MODELO_14_11, phi / 10.0, 0.5 * DMAX_AGREGADO)
                                              for f, phi, _n, k in faixas if f.direcao == d and k == 2])
                for d in ("x", "y")}
         perna_ext = _baixo(h - c - emb - esp["x"] - esp["y"])
@@ -410,7 +431,7 @@ def armar(bloco: Bloco, nec: Necessidades, par: Parametros = Parametros()) -> Ar
         # malha; o resto na de cima, a φ + av acima, num U por dentro do de baixo: reto 2·(φ + ah) mais curto (pernas a
         # ah livres das de baixo) e perna φ + av mais curta (as pontas na mesma altura), NBR 6118:2023 18.3.2.2
         n1 = (n + 1) // 2
-        av = max(2.0, phi / 10.0, 0.5 * DMAX_AGREGADO)
+        av = max(LIVRE_MIN_MODELO_14_11, phi / 10.0, 0.5 * DMAX_AGREGADO)
         pecas.append(Peca(f"faixa {f.direcao}", phi, n1, None, (perna_inf, reto_cm(reto), perna_inf),
                           posicao=f.posicao, camadas=2, camada=1))
         perna_2 = perna_inf - int(math.ceil(phi / 10.0 + av - 1e-9))
@@ -435,6 +456,293 @@ def _numerar(pecas: list[Peca]) -> list[Peca]:
         chave = (p.bitola, p.trechos)
         if chave not in marcas:
             marcas[chave] = len(marcas) + 1
-        saida.append(Peca(p.familia, p.bitola, p.quantidade, p.espacamento_cm, p.trechos, p.grupos, marcas[chave],
-                          p.posicao, p.camadas, p.camada))
+        saida.append(replace(p, marca=marcas[chave]))
     return saida
+
+
+# --- bloco de 2 estacas: arranjo das pranchas 006/007 do escritório (D-429) ------------------------------------------
+ESTACAS_EM_LINHA = 2
+S_PELE_DUAS, S_ESTRIBO_DUAS, S_SUPERIOR_DUAS = 15, 20, 20     # cm: C/15, C/20 e C/20 do BE25 e do BE29 (prancha 007)
+FOLGA_TIRANTE = 2.5     # cm entre a ponta da perna do tirante e a face de cima menos o cobrimento (BE25 e BE29)
+
+
+def _meio_para_cima(v: float) -> int:
+    return int(math.floor(v + 0.5 + 1e-9))
+
+
+def em_linha_x(bloco: Bloco) -> bool:
+    """Bloco de 2 estacas com a linha das estacas ao longo de x (o lançamento gira o bloco para isso)."""
+    return len(bloco.estacas) == ESTACAS_EM_LINHA and abs(bloco.estacas[0].y - bloco.estacas[1].y) < 1e-6
+
+
+def armar_duas_estacas(bloco: Bloco, nec: Necessidades, par: Parametros = Parametros()) -> ArmacaoBloco:
+    """D-429 (Eng. Rodrigo, 21/11/2026: «Prancha 007 (BE25)»): bloco de 2 estacas armado como o BE25 e o BE29 da
+    prancha 007 do escritório. Peças, na ordem das marcas:
+    - N1 pele: anéis horizontais fechados (a × b) = (lx − 2c) × (ly − 2c), C/15 na altura h − emb − c;
+    - N2 tirante sobre as estacas: U de ⌈As/A⌉ barras (a área inteira do tirante da treliça, 22.7.4.1.1, e nunca
+      menos que 2, uma em cada canto do estribo), reto ⌈lx − 2c − 2ø_pele⌉, pernas h − emb − c − ø − 2,5 cm;
+    - N3 superior: U de barras C/20 com a armadura das faces (22.7.4.1.2), reto ⌈lx − 2c − 2ø_pele − ø⌉, pernas pelo
+      gancho a 90° (8ø + D/2 + ø, NBR 6118:2023 9.4.2.3);
+    - N4 estribos verticais fechados C/20 ao longo do bloco, b = ly − 2c − 2ø_pele − 2ø (ao cm, meio para cima) e
+      h = h_bloco − emb − 2c, com a armadura das faces.
+    Os comprimentos dos fechados levam os dois ganchos a 135° (`aplicacoes.sapata.gancho_estribo_cm`: ponta 5ø ≥ 5 cm
+    e o arco no pino da Tabela 9.2). Medidas conferidas com o BE25 e o BE29 no teste; onde a prancha não segue uma regra
+    só (estribo ø10 do BE29, 261 contra 257), fica a regra da norma (D-429)."""
+    from estructo.aplicacoes.sapata import gancho_estribo_cm, perna_minima_gancho
+    if not em_linha_x(bloco):
+        raise ForaDoDominio("arranjo de 2 estacas (D-429) só com as estacas em linha ao longo de x")
+    for f in nec.faixas:
+        if f.direcao != "x":
+            raise ForaDoDominio("bloco de 2 estacas com tirante fora da linha das estacas: detalhe automático não "
+                                "disponível (D-429)")
+    x0, x1, y0, y1 = _retangulo(bloco)
+    lx, ly, h = 100 * (x1 - x0), 100 * (y1 - y0), 100 * bloco.altura
+    c, emb = 100 * bloco.cobrimento, 100 * bloco.embutimento
+    a_pele, b_pele = _mais_proximo(lx - 2 * c), _mais_proximo(ly - 2 * c)
+    altura_pele = h - emb - c
+    phi_p, s_p, n_p = _malha(nec.as_face * altura_pele / 100.0, altura_pele, par, par.bitola_min_pele, S_PELE_DUAS)
+
+    def fechado(a: float, b: float, phi: float) -> int:
+        g = gancho_estribo_cm(phi, par.aco)
+        if g is None:
+            raise ForaDoDominio(f"sem pino de dobramento para o estribo ø{phi:g} (Tabela 9.2)")
+        return _meio_para_cima(2 * (a + b) + 2 * g)
+
+    # estribos verticais: armadura das faces (cm²/m) em cada ramo, ao longo de lx − 2c
+    phi_e, s_e, n_e = _malha(nec.as_face * (lx - 2 * c) / 100.0, lx - 2 * c, par, par.bitola_min_superior,
+                             S_ESTRIBO_DUAS)
+    b_e = _meio_para_cima(ly - 2 * c - 2 * phi_p / 10.0 - 2 * phi_e / 10.0)
+    h_e = _meio_para_cima(h - emb - 2 * c)
+    # tirante: a maior área da linha das estacas, na largura livre dentro do estribo
+    as_t = max([f.as_cm2 for f in nec.faixas] + [nec.as_dist_x, 0.0])
+    phi_t, n_t, camadas = _faixa(max(as_t, MIN_AS), b_e - 2 * phi_e / 10.0, par.bitola_min_inferior, par)
+    if camadas != 1:
+        raise ForaDoDominio("tirante do bloco de 2 estacas em duas camadas: detalhe automático não disponível (D-429)")
+    n_t = max(n_t, 2)
+    reto_t = int(math.ceil(lx - 2 * c - 2 * phi_p / 10.0 - 1e-6))
+    perna_t = _meio_para_cima(h - emb - c - FOLGA_TIRANTE - phi_t / 10.0)
+    # superior: armadura das faces na largura do estribo
+    largura_s = ly - 2 * c
+    phi_s, s_s, n_s = _malha(nec.as_face * largura_s / 100.0, largura_s, par, par.bitola_min_superior, S_SUPERIOR_DUAS)
+    reto_s = int(math.ceil(lx - 2 * c - 2 * phi_p / 10.0 - phi_s / 10.0 - 1e-6))
+    perna_s = _meio_para_cima(perna_minima_gancho(phi_s, par.aco))
+    pecas = [
+        Peca("anel pele", phi_p, n_p, s_p, (a_pele, b_pele), comprimento=fechado(a_pele, b_pele, phi_p)),
+        Peca("faixa x", phi_t, n_t, None, (perna_t, reto_t, perna_t), posicao=bloco.estacas[0].y),
+        Peca("superior x", phi_s, n_s, s_s, (perna_s, reto_s, perna_s)),
+        Peca("estribo transversal", phi_e, n_e, s_e, (b_e, h_e), comprimento=fechado(b_e, h_e, phi_e)),
+    ]
+    if nec.arranque is not None:
+        a = nec.arranque
+        pecas.append(Peca("arranque", a.bitola, a.quantidade, None, (a.comprimento_cm,)))
+    if nec.estribos is not None:
+        e = nec.estribos
+        pecas.append(Peca("estribo", e.bitola, e.quantidade, e.espacamento_cm, (e.comprimento_cm,)))
+    return ArmacaoBloco(bloco.id, tuple(_numerar(pecas)), tuple(nec.avisos), False)
+
+
+# --- blocos maiores (4 ou mais estacas): arranjo do B10 da prancha 006 do escritório (D-433) ---------------------------
+ESTACAS_BLOCO_MAIOR_B10 = 4
+
+
+def barras_da_gaiola_na_faixa(largura: float, phi_t: float, phi_g: float, s_g: float) -> int:
+    """Quantas barras da gaiola (espaçamento s_g, cm) podem cair na faixa do tirante de largura `largura` (cm) ou a
+    menos de a_h + ø das pontas dela (essas entram na faixa, `GeometriaB10`): ⌊(largura + 2·(a_h + ø))/s⌋ + 1."""
+    phi_max = max(phi_t, phi_g) / 10.0
+    ah = max(LIVRE_MIN, phi_max, 1.2 * DMAX_AGREGADO)
+    return int(math.floor((largura + 2 * (ah + phi_max)) / s_g + 1e-9)) + 1
+
+
+def _faixa_com_gaiola(as_nec: float, largura: float, phi_g: float, s_g: int, par: Parametros,
+                      ancora=None) -> tuple:
+    """Tirante do arranjo do B10 (D-433 hipótese 6; Eng. Rodrigo, 21/11/2026: «deve ser verificado o espaçamento entre
+    os ferros; se estiver pequeno deve ser aumentada a bitola»): as barras da gaiola que caem na faixa ficam entre as
+    do tirante, na mesma camada, então a faixa tem de comportar as duas: (k + m)·ømáx + (k + m − 1)·a_h ≤ largura, com
+    k as barras do tirante na camada de baixo, m = `barras_da_gaiola_na_faixa` e a_h = máx(2 cm; ømáx; 1,2·dmáx)
+    (NBR 6118:2023, 18.3.2.2). A menor bitola, a partir da da gaiola, que cabe numa camada; senão em duas (Q.9f5).
+    `ancora(φ, camadas)`: a perna pedida pela ancoragem cabe na altura (critério do TQS «Altura da dobra da armadura
+    principal», opção 1: diminui a bitola; D-435).
+    Devolve (φ, n, camadas)."""
+    for camadas in (1, 2):
+        for phi in (b for b in par.bitolas if b >= phi_g - 1e-9):
+            n = max(int(math.ceil(as_nec / _area(phi) - 1e-9)), 1)
+            k = int(math.ceil(n / camadas))
+            m = barras_da_gaiola_na_faixa(largura, phi, phi_g, s_g)
+            phi_max = max(phi, phi_g) / 10.0
+            ah = max(LIVRE_MIN, phi_max, 1.2 * DMAX_AGREGADO)
+            if (k + m) * phi_max + (k + m - 1) * ah <= largura + 1e-9 and (ancora is None or ancora(phi, camadas)):
+                return phi, n, camadas
+    raise ForaDoDominio(f"faixa de {largura:.0f} cm não comporta {as_nec:.2f} cm² e as barras da gaiola em duas "
+                        "camadas com as bitolas dos critérios")
+
+
+def armar_maior(bloco: Bloco, nec: Necessidades, par: Parametros = Parametros()) -> ArmacaoBloco:
+    """D-433 (Eng. Rodrigo, 21/11/2026: «Sim, igual ao B10»): bloco de 4 ou mais estacas armado como o B10 da prancha
+    006. Peças, na ordem das marcas (N1 a N5 do B10):
+    - pele: pares de U horizontais, como em `armar` (o N1 do B10, «2x12 N1 C/15»);
+    - faixa x: tirante sobre cada linha de estacas em x, n = ⌈As/A⌉ barras na largura 1,2·φ da estaca (22.7.4.1.1),
+      U de reto ⌈lx − 2c − 2ø_pele⌉ assentado por cima da malha (as gaiolas x e y do fundo; Eng. Rodrigo,
+      21/11/2026: «os tirantes ficam acima da malha»), pernas h − emb − c − ø_gx − ø_gy − 2,5 − ø (a regra do BE25,
+      D-429, contada do topo da malha; hipótese conservadora da D-433); faixas iguais têm a mesma marca («2x9 N2»);
+    - gaiola x: em cada posição um ∩ de cima e um U de baixo (a mesma peça, `grupos` = 2), barras paralelas a x
+      distribuídas em y com As = máx(As de distribuição inferior, As das faces na largura); reto ⌈lx − 2c − 2ø_pele⌉,
+      pernas ⌈(H + ℓ0)/2⌉, H = h − emb − c a altura da gaiola, ℓ0 = 40·ø (o traspasse da pele, D-249);
+    - faixa y e gaiola y: idem em y, a gaiola y por dentro da x (H menor de 2·ø_x) e o tirante y sobre o x (pernas ø_x
+      mais curtas).
+    Sem malha inferior nem superior separadas (a gaiola faz as duas). Faixa que não cabe numa camada vai em duas, como
+    em `armar` (Q.9f5, uma marca por camada)."""
+    x0, x1, y0, y1 = _retangulo(bloco)
+    lx, ly, h = 100 * (x1 - x0), 100 * (y1 - y0), 100 * bloco.altura
+    c, emb = 100 * bloco.cobrimento, 100 * bloco.embutimento
+    for f in nec.faixas:
+        if f.direcao not in ("x", "y"):
+            raise ForaDoDominio("tirante fora das direções x e y: detalhe automático não disponível (D-249)")
+    quadrado = par.igualar_quadrado and abs(lx - ly) <= par.dif_quadrado_cm + 1e-9
+    if quadrado:
+        # bloco quadrado em planta: a mesma armadura nas duas direções, a maior delas, para a obra não trocar as
+        # direções (Nakajima, Martins e Martins, Manual de boas práticas: montagem das armaduras, 2025, cap. 4)
+        dist = max(nec.as_dist_x, nec.as_dist_y)
+        nec = replace(nec, as_dist_x=dist, as_dist_y=dist)
+    # pele: pares de U como `armar`, mas com a face de fora no cobrimento, sem a folga do modelo Fun_4_4 (o N1 do B10:
+    # reto 390 − 2·3 = 384, pernas (240 − 2·3 + 40·1,25)/2 = 142)
+    altura_pele = h - emb - c
+    phi_p, s_p, camadas_p = _malha(nec.as_face * altura_pele / 100.0, altura_pele, par, par.bitola_min_pele,
+                                   par.s_max_pele)
+    perna_p = _mais_proximo((ly - 2 * c + par.traspasse_pele * phi_p / 10.0) / 2.0)
+    pele = Peca("pele", phi_p, camadas_p, s_p, (perna_p, int(math.floor(lx - 2 * c + 1e-6)), perna_p),
+                grupos=2)          # reto para baixo: a face de fora nunca menos que o cobrimento
+    altura = h - emb - c
+    pecas_dir: dict[str, list[Peca]] = {}
+    phi_dir: dict[str, float] = {}
+    malha = 0.0     # espessura da malha (gaiolas x e y) no fundo: os tirantes vão por cima dela (Eng. Rodrigo, 21/11/2026)
+    for d in ("x", "y"):
+        comp_, larg_ = (ly, lx) if d == "x" else (lx, ly)
+        larg_g = comp_ - 2 * c - 2 * phi_p / 10.0
+        as_g = max(nec.as_dist_x if d == "x" else nec.as_dist_y, nec.as_face * larg_g / 100.0, MIN_AS)
+        malha += _malha(as_g, larg_g, par, par.bitola_min_inferior, par.s_max_inferior)[0] / 10.0
+    for d in ("x", "y"):
+        em_x = d == "x"
+        comp, larg_total = (lx, ly) if em_x else (ly, lx)
+        # retos como o B10: a gaiola arredondada para baixo (N3 381 e N5 231 de 381,5 e 231,5), o tirante para cima
+        # (N2 382 e N4 232)
+        reto = int(math.ceil(comp - 2 * c - 2 * phi_p / 10.0 - 1e-6))
+        reto_g = int(math.floor(comp - 2 * c - 2 * phi_p / 10.0 + 1e-6))
+        largura = larg_total - 2 * c - 2 * phi_p / 10.0
+        as_d = max(nec.as_dist_x if em_x else nec.as_dist_y, nec.as_face * largura / 100.0, MIN_AS)
+        phi_g, s_g, n_g = _malha(as_d, largura, par, par.bitola_min_inferior, par.s_max_inferior)
+        abaixo = 0.0 if em_x else 2 * phi_dir["x"] / 10.0           # a gaiola y por dentro da x
+        perna_g = int(math.ceil((altura - abaixo + par.traspasse_pele * phi_g / 10.0) / 2.0 - 1e-6))
+        tirantes: list[Peca] = []
+        linhas = [f for f in nec.faixas if f.direcao == d]
+
+        def _larg(f):
+            sob = [e.largura((0.0, 1.0) if em_x else (1.0, 0.0)) for e in bloco.estacas
+                   if abs((e.y if em_x else e.x) - f.posicao) < 1e-6]
+            return FAIXA_SOBRE_DIAMETRO * 100 * min(sob, default=0.0)
+        # faixas iguais na direção, como o B10 («2x9 N2», «3x6 N4»): todas pela linha de maior As na menor largura
+        # (hipótese conservadora, D-433 item 4)
+        def perna_tqs(phi, reto, linhas_, em_x_):
+            """Perna «como no TQS» (D-435, hipótese): fator·ℓb (NBR 6118:2023 9.4.2.4, boa aderência, η1 = 2,25,
+            fbd = η1·fctd 9.3.2.1) menos o trecho reto além da face de fora da estaca da ponta, até o eixo da perna
+            (reto/2 − ø/2 do centro); a maior das linhas da direção (faixas iguais), nunca menos que o gancho de 90°
+            (9.4.2.3)."""
+            from estructo.aplicacoes.sapata import perna_minima_gancho
+            fctd = 0.7 * 0.3 * bloco.fck ** (2.0 / 3.0) / 1.4
+            lb = phi / 10.0 / 4.0 * (FYK[par.aco] / 1.15) / (2.25 * fctd)
+            cx, cy = (x0 + x1) / 2.0, (y0 + y1) / 2.0
+            eixo_perna = reto / 2.0 - phi / 20.0
+            pernas = []
+            for f in linhas_:
+                sob = [e for e in bloco.estacas if abs((e.y if em_x_ else e.x) - f.posicao) < 1e-6]
+                face = max([100 * abs((e.x - cx) if em_x_ else (e.y - cy)) + 100 * e.largura(
+                    (1.0, 0.0) if em_x_ else (0.0, 1.0)) / 2.0 for e in sob], default=0.0)
+                pernas.append(par.fator_ancoragem_tirante * lb - (eixo_perna - face))
+            return _mais_proximo(max(pernas + [perna_minima_gancho(phi, par.aco) or 0.0]))
+
+        if linhas:
+            as_t = max(f.as_cm2 for f in (nec.faixas if quadrado else linhas))
+        # o tirante x assenta na malha; o y, no x
+        sobe = malha + (0.0 if em_x else phi_dir.get("tx", 0.0) / 10.0)
+
+        def _perna_max(phi):
+            return _meio_para_cima(h - emb - c - FOLGA_TIRANTE - phi / 10.0 - sobe)
+
+        def _ancora(phi, _camadas):
+            return perna_tqs(phi, reto, linhas, em_x) <= _perna_max(phi)
+        if linhas:
+            igual = _faixa_com_gaiola(as_t, min(_larg(f) for f in linhas), phi_g, s_g, par,
+                                      _ancora if par.altura_dobra_tirante == "diminui bitola" else None)
+        for f in linhas:
+            phi, n, k = igual
+            perna = min(_perna_max(phi), perna_tqs(phi, reto, linhas, em_x))
+            if k == 1:
+                tirantes.append(Peca(f"faixa {d}", phi, n, None, (perna, reto, perna), posicao=f.posicao))
+            else:   # Q.9f5: ⌈n/2⌉ em baixo; o resto a ø + av acima, num U por dentro (como `armar`)
+                n1 = (n + 1) // 2
+                av = max(LIVRE_MIN, phi / 10.0, 0.5 * DMAX_AGREGADO)
+                tirantes.append(Peca(f"faixa {d}", phi, n1, None, (perna, reto, perna), posicao=f.posicao,
+                                     camadas=2, camada=1))
+                perna_2 = perna - int(math.ceil(phi / 10.0 + av - 1e-9))
+                tirantes.append(Peca(f"faixa {d}", phi, n - n1, None,
+                                     (perna_2, reto - int(round(2 * recuo_segunda_camada(phi, LIVRE_MIN))), perna_2),
+                                     posicao=f.posicao, camadas=2, camada=2))
+            if em_x:    # espessura da camada do tirante x (com a 2ª camada, ø + av acima), onde o y assenta
+                esp = phi if k == 1 else 2 * phi + 10 * max(LIVRE_MIN, phi / 10.0, 0.5 * DMAX_AGREGADO)
+                phi_dir["tx"] = max(phi_dir.get("tx", 0.0), esp)
+        phi_dir[d] = phi_g
+        pecas_dir[d] = tirantes + [Peca(f"gaiola {d}", phi_g, n_g, s_g, (perna_g, reto_g, perna_g), grupos=2)]
+    pecas = [pele] + pecas_dir["x"] + pecas_dir["y"]
+    if nec.arranque is not None:
+        a = nec.arranque
+        pecas.append(Peca("arranque", a.bitola, a.quantidade, None, (a.comprimento_cm,)))
+    if nec.estribos is not None:
+        e = nec.estribos
+        pecas.append(Peca("estribo", e.bitola, e.quantidade, e.espacamento_cm, (e.comprimento_cm,)))
+    numeradas = tuple(_numerar(pecas))
+    return ArmacaoBloco(bloco.id, numeradas, tuple(nec.avisos) + avisos_corte_dobra(numeradas), False)
+
+
+# limites usuais das centrais de corte e dobra e do transporte (Nakajima, Martins e Martins, Manual de boas práticas:
+# montagem das armaduras, 2025, cap. 2): barra até 12 m; peça dobrada que caiba em 2,5 m numa direção (largura da
+# carreta); estribo até 2 m de lado. Acima disso a peça é segmentada com emenda, decisão do engenheiro: só aviso.
+LIMITE_BARRA_CM = 1200
+LIMITE_DOBRADA_CM = 250
+LIMITE_ESTRIBO_CM = 200
+
+
+def avisos_corte_dobra(pecas) -> tuple[str, ...]:
+    """Avisos das peças fora dos limites de corte, dobra e transporte (`LIMITE_*`)."""
+    avisos = []
+    for p in pecas:
+        rotulo = f"N{p.marca}" if p.marca else p.familia
+        if p.comprimento_cm > LIMITE_BARRA_CM:
+            avisos.append(f"{rotulo}: barra de {p.comprimento_cm} cm, acima de {LIMITE_BARRA_CM} cm (corte e transporte);"
+                          " segmentar com emenda")
+        if len(p.trechos) == 3:                      # U: reto e pernas
+            if min(p.trechos[1], max(p.trechos[0], p.trechos[2])) > LIMITE_DOBRADA_CM:
+                avisos.append(f"{rotulo}: peça dobrada de {p.trechos[1]} × {max(p.trechos[0], p.trechos[2])} cm "
+                              f"não cabe em {LIMITE_DOBRADA_CM} cm (largura da carreta)")
+        if p.familia.startswith("estribo") and len(p.trechos) >= 2 and max(p.trechos[:2]) > LIMITE_ESTRIBO_CM:
+            avisos.append(f"{rotulo}: estribo com lado acima de {LIMITE_ESTRIBO_CM} cm (dobradeira)")
+    return tuple(dict.fromkeys(avisos))           # a mesma marca em várias linhas: um aviso só
+
+
+def armar_bloco(bloco: Bloco, nec: Necessidades, par: Parametros = Parametros()) -> ArmacaoBloco:
+    """O arranjo do bloco: 2 estacas em linha pela D-429 (prancha 007); 4 ou mais estacas em bloco retangular de lados
+    paralelos a x e y pela D-433 (B10 da prancha 006); os demais pelo modelo de 14/11/2026."""
+    if em_linha_x(bloco) and all(f.direcao == "x" for f in nec.faixas):
+        return armar_duas_estacas(bloco, nec, par)
+    if len(bloco.estacas) >= ESTACAS_BLOCO_MAIOR_B10 and _e_retangulo(bloco) \
+            and all(f.direcao in ("x", "y") for f in nec.faixas):
+        return armar_maior(bloco, nec, par)
+    return armar(bloco, nec, par)
+
+
+def _e_retangulo(bloco: Bloco) -> bool:
+    """Contorno retangular de lados paralelos a x e y (o domínio do detalhe automático, D-249)."""
+    try:
+        x0, x1, y0, y1 = _retangulo(bloco)
+    except ForaDoDominio:
+        return False
+    pts = {(round(p[0], 6), round(p[1], 6)) for p in bloco.contorno}
+    return len(bloco.contorno) == 4 and pts == {(round(x, 6), round(y, 6)) for x in (x0, x1) for y in (y0, y1)}

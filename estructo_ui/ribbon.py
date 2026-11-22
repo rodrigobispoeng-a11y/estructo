@@ -415,11 +415,22 @@ ETAPAS: tuple[Etapa, ...] = (
                                   _p("modelagem.carga_pontual", "Carga pontual", "carga_pontual", palavras=("concentrada",)),
                                   _p("modelagem.carga_distribuida", "Carga distribuída", "carga_distribuida",
                                      palavras=("linear", "área")),
-                                  _p("cargas.adicional_laje", "Adicional em laje", "carga_adicional_laje"),
+                                  _p("cargas.parede_laje", "Parede sobre laje", "carga_distribuida",       # D-467
+                                     palavras=("alvenaria", "linear", "parede")),
+                                  _p("cargas.linear_viga", "Carga em trecho de viga", "carga_distribuida",   # D-467
+                                     palavras=("linear", "parcial", "trecho")),
+                                  _p("cargas.adicional_laje", "Adicional em laje", "carga_adicional_laje",
+                                     palavras=("área", "clique")),                                       # D-468
+                                  _p("cargas.area_regiao", "Carga em região da laje", "carga_adicional_laje",  # D-468
+                                     palavras=("área", "polígono", "região")),
+                                  _p("cargas.reservatorio", "Reservatório", "carga_pontual",               # D-470
+                                     palavras=("caixa d'água", "água", "tanque", "Fortlev", "circular")),
                                   _p("cargas.area_viga_faixa", "Por área sobre viga-faixa", "carga_area_viga_faixa"))),
             # D.2L, pedidos MOD-14 a MOD-16 de 07/11/2026
             GrupoRibbon("Elementos", (_g("cargas.ler", "Ler cargas", "ler_cargas", palavras=("cargas do modelo", "listar")),
                                       _p("cargas.pilares", "Cargas em pilares", "cargas_pilares"),
+                                      _p("cargas.impacto", "Impacto em pilares", "cargas_pilares",       # D-465
+                                         palavras=("estacionamento", "veículo", "garagem", "choque")),
                                       _p("cargas.peitoris", "Peitoris", "peitoril", palavras=("parapeito", "platibanda")),
                                       _p("cargas.empuxo", "Empuxo", "empuxo", palavras=("solo", "água")),
                                       _p("cargas.movel", "Carga móvel", "carga_movel", palavras=("trem-tipo",)),
@@ -431,8 +442,10 @@ ETAPAS: tuple[Etapa, ...] = (
                    palavras=("caixa d'água", "boiler", "catálogo")))),
         )),
         AbaRibbon("Casos e combinações", (
-            GrupoRibbon("Combinações", (_g("modelagem.combinacoes", "Combinações", "combinacoes",
-                                           palavras=("casos", "ELU", "ELS")),), ("gama_f",)),
+            GrupoRibbon("Combinações", (_g("cargas.casos", "Casos de carga", "combinacoes",      # D-460
+                                           palavras=("caso", "permanente", "acidental", "variável")),
+                                        _g("modelagem.combinacoes", "Combinações", "combinacoes",
+                                           palavras=("casos", "ELU", "ELS"))), ("gama_f",)),
         )),
         AbaRibbon("Ações horizontais", (
             GrupoRibbon("Ações", (_g("analise.acoes", "Ações", "acoes_horizontais"),

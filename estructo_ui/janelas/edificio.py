@@ -1331,7 +1331,8 @@ class JanelaEdificio(QDialog):
             # desenhos (J.3h) e cortes (J.1c) da planta também seguem do original (revisor M1 da J.3h); furos em
             # viga (J.3b) e volumetria (N.1) também, que antes de 12/11/2026 (K.9a) se perdiam ao aplicar
             for lista in ("vigas", "lajes", "aberturas", "bordos", "desenhos", "cortes", "furos_viga", "volumetria",
-                          "escadas", "blocos", "muros", "sapatas", "vigas_alavanca"):   # K.9b1, Q.2b, P.6c1, P.6i1
+                          "escadas", "blocos", "muros", "sapatas", "vigas_alavanca",   # K.9b1, Q.2b, P.6c1, P.6i1
+                          "cargas_pontuais", "cargas_cobertura", "impactos_pilar", "cargas_reservatorio"):   # D-461, D-464, D-470
                 setattr(pav, lista, copy.deepcopy(getattr(origem, lista)) if origem else [])
             pav.niveis_auxiliares = niveis_do_texto(texto_niveis.get(pav.id) or "",
                                                     origem.niveis_auxiliares if origem else ())

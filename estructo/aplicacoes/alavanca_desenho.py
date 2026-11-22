@@ -33,6 +33,7 @@ from estructo.aplicacoes.sapata_desenho import (LARGURA_LETRA, N_BARRA, N_BARRA_
 from estructo.desenho import documento as dd
 from estructo.desenho import relacao_ferros as rf
 from estructo.desenho import tipos_ferro as tf
+from estructo.desenho.ferros import texto_bitola
 from estructo.desenho.ferro_desenho import Ferro
 from estructo.modelo.elementos import DesenhoPlanta
 
@@ -40,6 +41,14 @@ ESCALA_PADRAO = 25
 ESCALAS_ACEITAS = (None, 25, 50)
 MAGRO_PADRAO = sd.MAGRO_PADRAO
 MAGRO_MAX = sd.MAGRO_MAX
+# seção da viga como no detalhe de vigas (pedido do Eng. Rodrigo, 21/11/2026: «idêntica à de vigas, incluindo o
+# estilo das linhas de chamada»): os mesmos níveis e nomes de `viga_desenho` (camada, cor e tipo de linha vêm do nome)
+N_PONTOS, N_CHAMADA_SECAO, N_HACHURA_SECAO, N_TEXTOS_ARMACAO = 232, 236, 237, 229
+NIVEIS_VIGA = ((N_PONTOS, "Barras cortadas no corte"),
+               (N_CHAMADA_SECAO, "Indicação da cota da ponta (tracejada TQS)"),
+               (N_HACHURA_SECAO, "Hachura do concreto"), (N_TEXTOS_ARMACAO, "Textos de armação"))
+R_PONTO_MM, PENA_MM = 0.5, 0.35          # viga_desenho: barra cheia de 1 mm, tangente por dentro da pena do estribo
+ROT_DX_MM, ROT_BASE_MM, T_ROT_MM = 3.6, 0.9, 1.8   # viga_desenho ROT_CORTE_DX/BASE e T_ROT_CORTE (cm → mm de papel)
 
 
 # ---------------------------------------------------------------- utilitários
@@ -65,6 +74,11 @@ def _largura(f, texto, altura_mm=TEXTO_MM) -> float:
     return largura_do_texto(texto, altura_mm * f.mm)            # a Romans de verdade (16/11/2026)
 
 
+def _phi(d) -> str:
+    """Símbolo da bitola: «ø» (a Romans da prancha não tem o φ, que saía como um quadrado); φ no modo SapataCalc."""
+    return "φ" if d.compativel_sapatacalc else "ø"
+
+
 def _chamada(f, ponto, alvo, texto):
     """Ponto cheio na barra, linha até `alvo` e o texto sobre um traço, para o lado do alvo (SapataCalc _chamada)."""
     t = f.t
@@ -73,6 +87,22 @@ def _chamada(f, ponto, alvo, texto):
     f.prim(N_COTA, "Círculo", [ponto], raio=0.15 * t)
     f.prim(N_COTA, "Polilinha", [ponto, alvo, (alvo[0] + dx * w, alvo[1])])
     f.texto(N_COTA, texto, (alvo[0] + dx * w / 2, alvo[1] + 0.3 * t + TEXTO_MM * f.mm / 2))
+
+
+def _contorno_sob_pilares(f, pontos, vaos):
+    """Contorno fechado desenhado aberto: `pontos` começa e termina no lado do topo (o último ponto liga ao primeiro
+    por um segmento horizontal), e esse segmento sai sem os trechos `vaos` (u0, u1) em que os pilares nascem."""
+    f.prim(N_SECAO, "Polilinha", list(pontos))
+    (xa, z), (xb, _z) = pontos[-1], pontos[0]
+    lo, hi = min(xa, xb), max(xa, xb)
+    cortes = sorted((max(lo, u0), min(hi, u1)) for u0, u1 in vaos if min(hi, u1) > max(lo, u0))
+    x = lo
+    for u0, u1 in cortes:
+        if u0 > x + 1e-9:
+            f.prim(N_SECAO, "Linha", [(x, z), (u0, z)])
+        x = max(x, u1)
+    if hi > x + 1e-9:
+        f.prim(N_SECAO, "Linha", [(x, z), (hi, z)])
 
 
 def _toco(f, u0, u1, base, altura, nome):
@@ -92,8 +122,12 @@ def _magro(f, u0, u1, e):
         sd.hachura_magro(f, u0, -e, u1, 0.0)
 
 
-def _marca_corte(f, x, y0, y1, letra):
+def _marca_corte(f, x, y0, y1, letra, compativel=True):
     t, L = f.t, 1.6 * f.t
+    if not compativel:                   # símbolo do BE25, como nos blocos e nas sapatas (21/11/2026); olha para −x
+        sd.simbolo_corte(f, (x, y1), (0.0, 1.0), (-1.0, 0.0), letra)
+        sd.simbolo_corte(f, (x, y0), (0.0, -1.0), (-1.0, 0.0), letra)
+        return
     for ya, yb in ((y1, y1 + L), (y0 - L, y0)):
         f.prim(N_CORTE, "Linha", [(x, ya), (x, yb)])
         ye = yb if yb > y1 else ya
@@ -124,7 +158,7 @@ def _por_em(f, n0, x, y_topo, alinhar="esquerda"):
 def _ferro(f, p: av.PosicaoAlavanca, aco, pontos, faixa=None, **kw):
     f.objetos.append(dd.ObjetoDesenho(nivel=N_FERRO, ferro=Ferro(
         pontos=pontos, bitola=p.phi, aco=aco, marca=int(p.nome[1:]), faixa=faixa,
-        quantidade=1 if faixa is not None else p.quantidade, **kw)))
+        quantidade=1 if faixa is not None else p.quantidade, ponta_faixa="seta", **kw)))  # 21/11/2026: seta aberta
 
 
 def _croqui_barra(f, p: av.PosicaoAlavanca, aco, faixa=None):
@@ -145,10 +179,29 @@ def _croqui_barra(f, p: av.PosicaoAlavanca, aco, faixa=None):
     f.texto(N_COTA, str(b), (R + 0.9 * t, s * B / 2))
 
 
-def _croqui_estribo(f, p: av.PosicaoAlavanca, aco):
+def _croqui_estribo(f, p: av.PosicaoAlavanca, aco, compativel: bool = True):
     """Estribo b × h externos com os ganchos a 135° (`tipos_ferro`, como `sapata_desenho._croqui_estribo`) ou o grampo
-    em pé com os ganchos para a esquerda."""
+    em pé com os ganchos para a esquerda. Fora do modo SapataCalc, o estribo sai exatamente na forma do estribo de viga
+    e sem a linha dos ganchos (pedidos do Eng. Rodrigo, 20/11/2026, os mesmos do croqui da sapata)."""
     t = f.t
+    if p.tipo == "estribo" and not compativel:
+        b, h = p.segmentos
+        B, H = b / 100, h / 100
+        barra = tf.estribo_retangular(B, H, p.phi, aco, 135)
+        f.objetos.append(dd.ObjetoDesenho(nivel=N_FERRO, ferro=Ferro(
+            pontos=list(barra.pontos), bitola=p.phi, aco=aco, uso="estribo", fechada=barra.fechada, pino=barra.pino,
+            marca=int(p.nome[1:]), quantidade=p.quantidade, tipo="estribo", ganchos_no_eixo=True,
+            pontas_gancho=[1, 1], chamada=[B / 2, -0.8 * t], forma_desenhada=False)))
+        wg = min(B, 0.4)
+        g = min(0.35 * wg, 0.14)       # `viga_desenho._pontos_forma`
+        f.prim(N_FERRO, "Polilinha",
+               [(g, H), (0.0, H), (0.0, 0.0), (B, 0.0), (B, H), (0.065 * wg, H + 0.35 * wg), (-0.06 * wg, H + 0.02)])
+        f.texto(N_COTA, str(h), (-0.9 * t, H / 2), angulo=math.pi / 2)
+        xa, ya, xb, yb = B, H, 0.065 * wg, H + 0.35 * wg
+        ang = math.atan2(ya - yb, xa - xb)
+        f.texto(N_COTA, str(b), ((xa + xb) / 2 - 1.1 * t * math.sin(ang), (ya + yb) / 2 + 1.1 * t * math.cos(ang)),
+                angulo=ang)
+        return
     if p.tipo == "estribo":
         b, h = p.segmentos
         barra = tf.estribo_retangular(b / 100, h / 100, p.phi, aco, 135)
@@ -167,7 +220,8 @@ def _croqui_estribo(f, p: av.PosicaoAlavanca, aco):
     f.objetos.append(dd.ObjetoDesenho(nivel=N_FERRO, ferro=Ferro(
         pontos=pontos, bitola=p.phi, aco=aco, uso="estribo", pino=barra.pino, marca=int(p.nome[1:]),
         quantidade=p.quantidade, ganchos_no_eixo=True, pontas_gancho=[1, 1], **kw)))
-    f.texto(N_COTA, f"ganchos 135° de {p.gancho} cm", (xc, y_gancho))
+    if compativel:
+        f.texto(N_COTA, f"ganchos 135° de {p.gancho} cm", (xc, y_gancho))
 
 
 # ---------------------------------------------------------------- níveis das barras na viga
@@ -194,45 +248,145 @@ def niveis(d: av.AlavancaDados, por_tipo: dict, geo: av.Geometria | None = None)
     cost = []
     if "costura" in por_tipo:
         nf = por_tipo["costura"].quantidade // 2
+        fi_c = por_tipo["costura"].phi
         meios = sorted((base + (k + 0.5) * altura / (len(pele) + 1) for k in range(len(pele) + 1)), reverse=True)
-        if pele and nf <= len(meios):
+        if pele and nf <= len(meios) and not d.compativel_sapatacalc:
+            # distribuída por igual na altura e simétrica (Eng. Rodrigo, 21/11/2026: no SapataCalc ela se concentrava
+            # nos vãos de cima); acima da ponta da perna do fundo, com a folga vertical (`av.zmin_costura`). O
+            # `av.detalhar` já troca por menos barras de bitola maior quando a simétrica cai no gancho; se ainda não
+            # couber, vai por igual só nos vãos livres
+            pf = por_tipo.get("fundo")
+            perna = max(pf.segmentos[0], pf.segmentos[-1]) / 100 if pf is not None and len(pf.segmentos) >= 3 else 0.0
+            zmin = av.zmin_costura(base, d.phi_l, perna, fi_c) if perna else -math.inf
+            cost = av.costura_nos_vaos(base, altura, len(pele), nf, zmin) or []
+            if not cost:
+                livres = [m for m in meios if m >= zmin] or meios
+                g = len(livres)
+                if nf <= g:
+                    cost = sorted({livres[min(g - 1, round((i + 0.5) * g / nf - 0.5))] for i in range(nf)})
+                else:
+                    cost = sorted(meios[int(i * len(meios) / nf)] for i in range(nf))
+        elif pele and nf <= len(meios):
             passo = len(meios) / nf
             cost = sorted(meios[int(i * passo)] for i in range(nf))
         else:
             cost = [base + (k + 1) * altura / (nf + 1) for k in range(nf)]
-    fi = d.phi_costura if "costura" in por_tipo else (por_tipo["pele"].phi if "pele" in por_tipo else 0.0)
+    fi = por_tipo["costura"].phi if "costura" in por_tipo else (por_tipo["pele"].phi if "pele" in por_tipo else 0.0)
     return dict(topo=camada(d.n_topo, hv - c - pt - pl / 2), fundo=camada(d.n_fundo, c + ap + pt + pl / 2), pele=pele,
                 costura=cost, u_face=bw / 2 - c - pt - fi / 2000, apoio=ap, ponta=geo.ponta / 100,
                 dentro=geo.dentro / 100)
 
 
+def _ponto_cheio(f, centro):
+    """Barra cortada como na seção da viga: círculo cheio de 1 mm de papel (viga_desenho, R_PONTO)."""
+    r = R_PONTO_MM * f.mm
+    f.prim(N_PONTOS, "Círculo", [centro], raio=r)
+    f.objetos.append(dd.ObjetoDesenho(nivel=N_PONTOS, anotacao=DesenhoPlanta(
+        tipo="Hachura", pontos=[(centro[0] + r * math.cos(math.radians(a)), centro[1] + r * math.sin(math.radians(a)))
+                                for a in range(0, 360, 45)], padrao_hachura="Sólida")))
+
+
 def _secao_viga(f, d, por_tipo, nv, ramos, costura):
-    """Seção bw × hv (u = 0 no eixo, z do fundo): estribo com os ganchos, grampos, barras e pele (e costura)."""
+    """Seção bw × hv (u = 0 no eixo, z do fundo): estribo, barras e pele (e costura). Devolve os centros desenhados
+    {"topo": [(u, z)], "fundo": [...], "pele": [...], "costura": [...]} para as chamadas.
+
+    Fora do modo SapataCalc, idêntica à seção do detalhe de vigas (pedido do Eng. Rodrigo, 21/11/2026; viga_desenho.
+    corte): estribo com os cantos no raio de dobra real e sem os traços do gancho (pino NBR 6118:2023 Tabela 9.2:
+    D = 3·Øt até 10 mm, 5·Øt acima; raio no eixo = D/2 + Øt/2), 4 ramos em dois estribos entrelaçados (D-406), barras
+    em círculo cheio de 1 mm e as das quinas tangentes por dentro da linha do estribo."""
     t, c, b2, hv = f.t, d.cobrimento, d.bw / 2, d.hv
     pe = por_tipo.get("estribo")
+    out = {"topo": [], "fundo": [], "pele": [], "costura": []}
+    if d.compativel_sapatacalc:
+        if pe:
+            o = c + pe.phi / 2000
+            ob = o + nv.get("apoio", 0.0)                      # D-383: o ramo de baixo apoiado na malha das sapatas
+            f.prim(N_BARRA, "Polilinha", [(-b2 + o, ob), (b2 - o, ob), (b2 - o, hv - o), (-b2 + o, hv - o)],
+                   fechada=True)
+            k = min(pe.gancho / 100, 0.4 * d.bw) / math.sqrt(2)
+            f.prim(N_BARRA, "Linha", [(-b2 + o, hv - o), (-b2 + o + k, hv - o - k)])
+            f.prim(N_BARRA, "Linha", [(-b2 + o + 0.25 * k, hv - o), (-b2 + o + 1.25 * k, hv - o - k)])
+            larg = d.bw - 2 * o
+            for j in range(1, ramos - 1):
+                u = -larg / 2 + j * larg / (ramos - 1)
+                f.prim(N_BARRA, "Linha", [(u, ob), (u, hv - o)])
+        for chave in ("topo", "fundo"):
+            p = por_tipo.get(chave)
+            if p:
+                for z, us in nv[chave]:
+                    for u in us:
+                        f.prim(N_BARRA_CORTE, "Círculo", [(u, z)], raio=max(p.phi / 2000, 0.13 * t))
+                        out[chave].append((u, z))
+        for chave in (("pele", "costura") if costura else ("pele",)):
+            p = por_tipo.get(chave)
+            if p:
+                for z in nv[chave]:
+                    for s in (-1, 1):
+                        f.prim(N_BARRA_CORTE, "Círculo", [(s * nv["u_face"], z)], raio=max(p.phi / 2000, 0.1 * t))
+                        out[chave].append((s * nv["u_face"], z))
+        return out
+    from estructo.aplicacoes.viga_desenho import _retangulo_arredondado
+    phi_t = pe.phi if pe else d.phi_t
+    o = c + phi_t / 2000
+    e0, e1 = -b2 + o, b2 - o
+    ze0, ze1 = o + nv.get("apoio", 0.0), hv - o
     if pe:
-        o = c + pe.phi / 2000
-        ob = o + nv.get("apoio", 0.0)                          # D-383: o ramo de baixo apoiado na malha das sapatas
-        f.prim(N_BARRA, "Polilinha", [(-b2 + o, ob), (b2 - o, ob), (b2 - o, hv - o), (-b2 + o, hv - o)], fechada=True)
-        k = min(pe.gancho / 100, 0.4 * d.bw) / math.sqrt(2)
-        f.prim(N_BARRA, "Linha", [(-b2 + o, hv - o), (-b2 + o + k, hv - o - k)])
-        f.prim(N_BARRA, "Linha", [(-b2 + o + 0.25 * k, hv - o), (-b2 + o + 1.25 * k, hv - o - k)])
-        larg = d.bw - 2 * o
-        for j in range(1, ramos - 1):
-            u = -larg / 2 + j * larg / (ramos - 1)
-            f.prim(N_BARRA, "Linha", [(u, ob), (u, hv - o)])
+        rc = ((3.0 if phi_t <= 10.0 + 1e-9 else 5.0) * phi_t / 2 + phi_t / 2) / 1000
+        k = max(1, ramos // 2)
+        passo = (e1 - e0) / (2 * k - 1)
+        for i in range(k):                     # k estribos entrelaçados, ramos igualmente espaçados (D-406)
+            xa, xb = (e0, e1) if k == 1 else (e0 + i * passo, e0 + (i + k) * passo)
+            # no layer FERRO (cor 160) como os ferros dos outros cortes da fundação (pedido do Eng. Rodrigo, 21/11/2026)
+            f.prim(N_BARRA, "Polilinha", _retangulo_arredondado(xa, ze0, xb, ze1, rc), fechada=True)
+    rr = (PENA_MM / 2 + R_PONTO_MM) * f.mm     # centro da barra da quina: meia pena + o raio do ponto
+    for chave, zq in (("topo", ze1 - rr), ("fundo", ze0 + rr)):
+        if por_tipo.get(chave):
+            for _z, us in nv[chave]:
+                lo, hi = min(us), max(us)
+                for u in us:
+                    uq = e0 + rr if abs(u - lo) < 1e-9 and len(us) > 1 else e1 - rr if abs(u - hi) < 1e-9 else u
+                    if len(us) == 1:
+                        uq = u
+                    _ponto_cheio(f, (uq, zq))
+                    out[chave].append((uq, zq))
+    for chave in (("pele", "costura") if costura else ("pele",)):
+        if por_tipo.get(chave):
+            for z in nv[chave]:
+                for uq in (e0 + rr, e1 - rr):
+                    _ponto_cheio(f, (uq, z))
+                    out[chave].append((uq, z))
+    return out
+
+
+def _chamadas_secao_viga(f, d, por_tipo, pontos, x_face):
+    """Chamadas como no corte de vigas (viga_desenho.corte): «3 ø 16» à direita da seção, base 0,9 mm abaixo do centro
+    da barra, linha tracejada (ESTILO_TQS_0002, INDICACAO) do centro da barra da direita até 0,9 mm antes do texto;
+    a pele «Nx2 ø 10» com as linhas das barras da face direita convergindo num ponto antes do texto."""
+    mm = f.mm
+    xr = x_face + ROT_DX_MM * mm
+    altura = T_ROT_MM
+
+    def texto(s, base):
+        # uma palavra por TEXT, como no corte de vigas (pilar_detalhe.palavras): «3» e «ø 16»; avanço = h por letra
+        # mais um espaço de h
+        x = xr
+        for w in s.split("|"):
+            f.objetos.append(dd.ObjetoDesenho(nivel=N_TEXTOS_ARMACAO, anotacao=DesenhoPlanta(
+                tipo="Texto", pontos=[(x, base)], texto=w, altura_texto=altura, angulo=0.0, fonte="Romans")))
+            x += altura * mm * (len(w) + 1)
+    pele = por_tipo.get("pele")
+    if pele and pontos["pele"]:
+        dir_ = sorted((p for p in pontos["pele"] if p[0] > 0), key=lambda p: p[1])
+        ym = (dir_[0][1] + dir_[-1][1]) / 2
+        for u, z in dir_:
+            f.prim(N_CHAMADA_SECAO, "Linha", [(u, z), (xr - 1.1 * mm, ym)])
+        texto(f"{len(dir_)}x2|ø {texto_bitola(pele.phi)}", ym - ROT_BASE_MM * mm)
     for chave in ("topo", "fundo"):
         p = por_tipo.get(chave)
-        if p:
-            for z, us in nv[chave]:
-                for u in us:
-                    f.prim(N_BARRA_CORTE, "Círculo", [(u, z)], raio=max(p.phi / 2000, 0.13 * t))
-    for chave in (("pele", "costura") if costura else ("pele",)):
-        p = por_tipo.get(chave)
-        if p:
-            for z in nv[chave]:
-                for s in (-1, 1):
-                    f.prim(N_BARRA_CORTE, "Círculo", [(s * nv["u_face"], z)], raio=max(p.phi / 2000, 0.1 * t))
+        if p and pontos[chave]:
+            u, z = max(pontos[chave])
+            f.prim(N_CHAMADA_SECAO, "Linha", [(u, z), (xr - ROT_BASE_MM * mm, z)])
+            texto(f"{len(pontos[chave])}|ø {texto_bitola(p.phi)}", z - ROT_BASE_MM * mm)
 
 
 # ---------------------------------------------------------------- blocos
@@ -316,9 +470,13 @@ def _corte_b(f, d: av.AlavancaDados, por_tipo: dict, nv: dict, magro: float) -> 
     t, c = f.t, d.cobrimento
     a2, b2, hb, h1, hv = d.A1 / 2, d.bw / 2, (d.h0 if d.inclinada else d.h1), d.h1, d.hv
     perfil = [(-a2, 0.0), (a2, 0.0), (a2, hb), (b2, h1), (b2, hv), (-b2, hv), (-b2, h1), (-a2, hb)]
-    f.prim(N_SECAO, "Polilinha", perfil, fechada=True)
-    if hv > h1 + 1e-6:
-        f.prim(N_SECAO, "Linha", [(-b2, h1), (b2, h1)])
+    if d.compativel_sapatacalc:
+        f.prim(N_SECAO, "Polilinha", perfil, fechada=True)
+        if hv > h1 + 1e-6:
+            f.prim(N_SECAO, "Linha", [(-b2, h1), (b2, h1)])
+    else:
+        # peça monolítica (sapata, viga e pilar): sem linha entre a viga e a sapata nem sob o pilar
+        _contorno_sob_pilares(f, perfil[5:] + perfil[:5], [(-d.p1.by / 2, d.p1.by / 2)])
     _magro(f, -a2, a2, magro)
     _toco(f, -d.p1.by / 2, d.p1.by / 2, hv, max(0.6 * hv, 6 * t), d.p1.id)
     pp, pdist = por_tipo.get("principal"), por_tipo.get("distribuicao")
@@ -331,8 +489,21 @@ def _corte_b(f, d: av.AlavancaDados, por_tipo: dict, nv: dict, magro: float) -> 
         zd = c + pp.phi / 1000
     if pdist:
         zc = zd + pdist.phi / 2000
+        r = max(pdist.phi / 2000, 0.13 * t)
+        if pp and not d.compativel_sapatacalc:
+            zc = max(zc, z0 + r + 0.12 * t)      # tangente por cima da principal, sem sobrepor a linha dela (21/11/2026)
+        # fora do modo SapataCalc, as barras das pontas não sobrepõem as pernas da principal (21/11/2026)
+        lim = a2 - c - r - 0.12 * t if pp and not d.compativel_sapatacalc else None
         for u in pdist.coordenadas:
-            f.prim(N_BARRA_CORTE, "Círculo", [(u / 100, zc)], raio=max(pdist.phi / 2000, 0.13 * t))
+            uc = u / 100 if lim is None else max(-lim, min(lim, u / 100))
+            f.prim(N_BARRA_CORTE, "Círculo", [(uc, zc)], raio=r)
+        pe = por_tipo.get("estribo")
+        if pe and not d.compativel_sapatacalc:
+            # o ramo de baixo do estribo da viga (e o fundo dela) passa tangente por cima do círculo da distribuição,
+            # que no papel é maior que o ø (pedido do Eng. Rodrigo, 21/11/2026: círculo sem sobrepor linha de ferro)
+            dz = max(0.0, zc + r + 0.12 * t - (c + pe.phi / 2000 + nv.get("apoio", 0.0)))
+            if dz > 1e-9:
+                nv = dict(nv, apoio=nv.get("apoio", 0.0) + dz, fundo=[(z + dz, us) for z, us in nv["fundo"]])
     _secao_viga(f, d, por_tipo, nv, d.estribos_sapata.ramos, True)
     f.cota((-a2, 0.0), (a2, 0.0), (0.0, -1.0), magro + 4.5 * t, d.A1)
     for u, v in zip([-a2, -b2, b2], [-b2, b2, a2]):
@@ -355,10 +526,17 @@ def _corte_longitudinal(f, d, d2, por_tipo, nv, magro) -> dict:
         contorno = [(0.0, 0.0), (x2b, 0.0), (x2b, h2), (xend, h2), (xend, hv), (0.0, hv)]
     else:
         contorno = [(0.0, 0.0), (xend, 0.0), (xend, hv), (0.0, hv)]
-    f.prim(N_SECAO, "Polilinha", contorno, fechada=True)
-    f.prim(N_BARRA_SUP, "Linha", [(d.B1, 0.0), (d.B1, min(d.h1, hv))])        # face da sapata 1, oculta
-    if x2a is not None:
-        f.prim(N_BARRA_SUP, "Linha", [(x2a, 0.0), (x2a, min(h2, hv))])
+    if d.compativel_sapatacalc:
+        f.prim(N_SECAO, "Polilinha", contorno, fechada=True)
+    else:       # sem linha sob os pilares (peça monolítica): o contorno começa no topo da viga, em x = 0
+        _contorno_sob_pilares(f, contorno[-1:] + contorno[:-1],
+                              [(d.f, d.f + d.p1.bx), (d.x_p2 - d.p2.bx / 2, d.x_p2 + d.p2.bx / 2)])
+    # faces das sapatas dentro da viga: no modo SapataCalc, ocultas; fora dele, sem linha (viga e sapatas são uma peça
+    # só, e o corte de peça monolítica não tem linha de junta — regras de desenho técnico, Eng. Rodrigo, 20/11/2026)
+    if d.compativel_sapatacalc:
+        f.prim(N_BARRA_SUP, "Linha", [(d.B1, 0.0), (d.B1, min(d.h1, hv))])        # face da sapata 1, oculta
+        if x2a is not None:
+            f.prim(N_BARRA_SUP, "Linha", [(x2a, 0.0), (x2a, min(h2, hv))])
     _magro(f, 0.0, max(x2b, xend), magro)
     toco = max(0.5 * hv, 6 * t)
     _toco(f, d.f, d.f + d.p1.bx, hv, toco, d.p1.id)
@@ -398,8 +576,8 @@ def _corte_longitudinal(f, d, d2, por_tipo, nv, magro) -> dict:
     if pc and nv["costura"]:
         f.texto(N_COTA, pc.nome, ((d.f + d.p1.bx + d.B1) / 2, nv["costura"][0] + 0.9 * t))
     xa = meios[max(k - 1, 0)] if len(meios) > 1 else meios[0]
-    _marca_corte(f, xa, -magro, hv, "A")
-    _marca_corte(f, d.x_p1, -magro, hv + toco + 0.8 * t, "B")
+    _marca_corte(f, xa, -magro, hv, "A", d.compativel_sapatacalc)
+    _marca_corte(f, d.x_p1, -magro, hv + toco + 0.8 * t, "B", d.compativel_sapatacalc)
     # cotas: z em cima; embaixo as zonas de estribos, depois B1/vão e o total; alturas à direita
     _cota(f, (d.x_p1, hv + toco), (d.x_p2, hv + toco), (0.0, 1.0), 4.5 * t, f"z = {sd.texto_cm(d.z)}")
     af = magro + 4.0 * t
@@ -422,33 +600,21 @@ def _corte_longitudinal(f, d, d2, por_tipo, nv, magro) -> dict:
 
 
 def _corte_a(f, d, por_tipo, nv):
-    """CORTE A-A da viga além da sapata (u = 0 no eixo), com as chamadas à direita (SapataCalc desenho_secao)."""
+    """CORTE A-A da viga além da sapata (u = 0 no eixo), com as chamadas à direita (SapataCalc desenho_secao; fora do
+    modo SapataCalc, como o corte de vigas: hachura do concreto e chamadas tracejadas)."""
     t, b2, hv = f.t, d.bw / 2, d.hv
-    _ret(f, N_SECAO, -b2, 0.0, b2, hv)
     ramos = d.estribos_vao.ramos
+    if not d.compativel_sapatacalc:
+        pts = [(-b2, 0.0), (b2, 0.0), (b2, hv), (-b2, hv)]
+        f.objetos.append(dd.ObjetoDesenho(nivel=N_HACHURA_SECAO, anotacao=DesenhoPlanta(
+            tipo="Hachura", pontos=pts, padrao_hachura="Sólida")))      # por baixo do contorno
+        _ret(f, N_SECAO, -b2, 0.0, b2, hv)
+        _chamadas_secao_viga(f, d, por_tipo, _secao_viga(f, d, por_tipo, nv, ramos, False), b2)
+        f.cota((-b2, 0.0), (b2, 0.0), (0.0, -1.0), 3.0 * t, d.bw)
+        f.cota((-b2, 0.0), (-b2, hv), (-1.0, 0.0), 2.0 * t, hv)
+        return
+    _ret(f, N_SECAO, -b2, 0.0, b2, hv)
     _secao_viga(f, d, por_tipo, nv, ramos, False)
-    xt = b2 + 2.5 * t
-    cham = []
-    p = por_tipo.get("topo")
-    if p and nv["topo"]:
-        z, us = nv["topo"][0]
-        cham.append((us[-1], z, hv + 1.0 * t, f"{p.quantidade} {p.nome} φ {sp.br_num(p.phi, 1)}"))
-    # sem a chamada do estribo: ele está no croqui e no corte longitudinal (pedido de 15/11/2026)
-    p = por_tipo.get("pele")
-    if p and nv["pele"]:
-        z = nv["pele"][len(nv["pele"]) // 2 - 1] if len(nv["pele"]) > 1 else nv["pele"][0]
-        cham.append((nv["u_face"], z, z - 0.5 * t, f"{p.quantidade // 2} {p.nome} φ {sp.br_num(p.phi, 1)} por face"))
-    p = por_tipo.get("fundo")
-    if p and nv["fundo"]:
-        z, us = nv["fundo"][0]
-        cham.append((us[-1], z, -1.0 * t, f"{p.quantidade} {p.nome} φ {sp.br_num(p.phi, 1)}"))
-    cham.sort(key=lambda q: -q[2])
-    ult = None
-    for x, z, zt, s in cham:
-        if ult is not None and zt > ult - 2.2 * t:
-            zt = ult - 2.2 * t
-        _chamada(f, (x, z), (xt, zt), s)
-        ult = zt
     f.cota((-b2, 0.0), (b2, 0.0), (0.0, -1.0), 3.0 * t, d.bw)
     f.cota((-b2, 0.0), (-b2, hv), (-1.0, 0.0), 2.0 * t, hv)
 
@@ -558,7 +724,7 @@ def documento(d: av.AlavancaDados, d2: sp.SapataDados | None = None, escala: int
         p = por_tipo.get(tipo)
         if p:
             n1 = len(f.objetos)
-            _croqui_estribo(f, p, d.aco)
+            _croqui_estribo(f, p, d.aco, d.compativel_sapatacalc)
             _por_em(f, n1, xe, topo_a)
             xe = f.caixa(_novos(f, n1))[2] + vao
     baixo = f.caixa()[1]
@@ -586,7 +752,8 @@ def documento(d: av.AlavancaDados, d2: sp.SapataDados | None = None, escala: int
                             formato=sd.FORMATO)
     f.objetos.append(dd.ObjetoDesenho(nivel=N_TABELA, tabela=tabela))
     doc = dd.DocumentoDesenho(tipo="armadura_fundacao", nome=d.nome, escala=escala,
-                              niveis=[dd.NivelDesenho(n, nome) for n, nome in NIVEIS], objetos=f.objetos)
+                              niveis=[dd.NivelDesenho(n, nome) for n, nome in NIVEIS + NIVEIS_VIGA],
+                              objetos=f.objetos)
     cx = rf.caixa_do_objeto(tabela, doc, escala)
     resumo = rf.TabelaFerros(tipo="resumo", origem=(xt, cx[1] - 2.5 * t), elemento=d.nome, perdas=0.0,
                             formato=sd.FORMATO)
@@ -596,9 +763,12 @@ def documento(d: av.AlavancaDados, d2: sp.SapataDados | None = None, escala: int
         f.texto(N_NOTAS, linha, (xt, yn - i * 1.6 * t), alinhar="esquerda")
 
     y1 = f.caixa()[3]
-    f.texto(N_TITULO, f"{d.p1.id}/{d.p2.id} (ESCALA 1:{escala})", (planta[0], y1 + 1.5 * t),
-            alinhar="esquerda")
-    f.texto(N_TITULO, f"VIGA ALAVANCA {d.nome.upper()} + SAPATA DE DIVISA", (planta[0], y1 + 3.3 * t),
+    # pedido do Eng. Rodrigo (21/11/2026): título afastado da cota de cima, «(ESCALA 1:25)» numa linha própria e sem
+    # negrito (TEXTARM, como o da sapata); os pilares seguem no título
+    y1 += 1.2 * t
+    f.texto(N_CORTE, f"(ESCALA 1:{escala})", (planta[0], y1 + 1.5 * t), alinhar="esquerda")
+    f.texto(N_TITULO, f"{d.p1.id}/{d.p2.id}", (planta[0], y1 + 3.3 * t), alinhar="esquerda")
+    f.texto(N_TITULO, f"VIGA ALAVANCA {d.nome.upper()} + SAPATA DE DIVISA", (planta[0], y1 + 5.1 * t),
             altura_mm=TITULO_MM, alinhar="esquerda")
     doc.aplicacao = {"tipo": "alavanca", "dados": av.para_dict(d), "sapata2": sp.para_dict(d2) if d2 else None,
                      "magro": magro, "escala": escala_pedida, "formato": sd.FORMATO, "objetos": [o.id for o in doc.objetos]}

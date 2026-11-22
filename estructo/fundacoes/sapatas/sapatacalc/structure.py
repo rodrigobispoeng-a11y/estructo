@@ -397,6 +397,10 @@ def dimensionar(project, case_id, campo, modelo, resumo=None):
             centro = (p.x, p.y)[eixo]
             Ms = []
             for lado, cbal in zip((1, -1), balancos[eixo]):
+                # Estructo (sapata de divisa sem alavanca, 20/11/2026): face do pilar rente à borda não tem balanço, e
+                # a seção S1 do CEB-70 só existe do lado em que há balanço (c > 0)
+                if cbal <= 1e-6 and max(balancos[eixo]) > 1e-6:
+                    continue
                 s = centro+lado*(dim/2-.15*dim)
                 # CEB-70: só a reação do solo entre S1 e a borda (a carga do pilar não entra)
                 Ms.append((dz.esforcos_corte(campo, [], eixo, s, lado, B, L)[1], cbal, s))
@@ -1428,7 +1432,10 @@ def _ancoragens(det, project, pilares, arm, d, B, L, h, cover, mat, isolada, h0=
             continue
         lim = (B, L)[eixo]/2
         faces = [((p.caixa[0], p.caixa[1]) if eixo == 0 else (p.caixa[2], p.caixa[3])) for p in pilares]
-        c = min(min(f0+lim for f0, _ in faces), min(lim-f1 for _, f1 in faces))
+        cs = [v for f0, f1 in faces for v in (f0+lim, lim-f1)]
+        # Estructo (sapata de divisa sem alavanca, 20/11/2026): face do pilar rente à borda não tem balanço nem
+        # ancoragem a verificar; a ancoragem conta no lado com balanço (c > 0)
+        c = min([v for v in cs if v > 1e-6] or cs)
         phi_a = a.get('phi') or mat.phi
         ofs = mat.ofs(eixo)
         z = cover+ofs if face == 'inferior' else h-cover-ofs

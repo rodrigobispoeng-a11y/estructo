@@ -60,7 +60,6 @@ class _Duas(bd._Desenho):
 
     def __init__(self, bloco: Bloco, arm: ar.ArmacaoBloco, escala: int):
         super().__init__(bloco, arm, escala, 4)
-        self.cota_pilar_mm = COTA_PILAR_MM
         p = self.pecas
         self.pele, self.tir, self.sup, self.est = (p["anel pele"], p["faixa x"], p["superior x"],
                                                     p["estribo transversal"])
@@ -143,20 +142,7 @@ class _Duas(bd._Desenho):
             self._simbolo_corte(p, u, (-1.0, 0.0), "B")
 
     def _simbolo_corte(self, p, u, n, letra: str) -> None:
-        """Símbolo de corte do BE25 (medidas de papel): traço de 9 mm na direção do corte saindo de `p` para fora
-        (`u`), triângulo vazado de 3 × 3 mm na ponta de fora, voltado para o lado visto (`n`), e a letra do mesmo lado,
-        na parte de dentro do traço (vertical no corte vertical, lida de baixo para cima)."""
-        f = self.f
-        mm = f.mm
-        q = (p[0] + u[0] * SIMB_TRACO_MM * mm, p[1] + u[1] * SIMB_TRACO_MM * mm)
-        f.prim(bd.N_CORTE, "Linha", [p, q])
-        b0 = (q[0] - u[0] * SIMB_TRI_MM * mm, q[1] - u[1] * SIMB_TRI_MM * mm)
-        topo = (q[0] - u[0] * SIMB_TRI_MM / 2 * mm + n[0] * SIMB_TRI_MM * mm,
-                q[1] - u[1] * SIMB_TRI_MM / 2 * mm + n[1] * SIMB_TRI_MM * mm)
-        f.prim(bd.N_CORTE, "Polilinha", [b0, topo, q], fechada=True)
-        d = SIMB_LETRA_U_MM * mm
-        c = (p[0] + u[0] * d + n[0] * SIMB_LETRA_N_MM * mm, p[1] + u[1] * d + n[1] * SIMB_LETRA_N_MM * mm)
-        f.texto(bd.N_CORTE, letra, c, altura_mm=bd.TITULO_MM, angulo=0.0 if abs(u[1]) < 1e-9 else math.pi / 2)
+        bd.simbolo_corte(self.f, p, u, n, letra)
 
     # ------------------------------------------------------------------ cortes
     def corte_a(self) -> list:
@@ -166,7 +152,7 @@ class _Duas(bd._Desenho):
         x0, _y0, x1, _y1 = self.caixa
         h = b.altura
         trechos, topo = self._forma_e_pilar("x", self.v_a, x0, x1)
-        self._estacas_no_corte("x", self.v_a, x0, x1, abaixo_mm=ESTACA_ABAIXO_MM)
+        self._estacas_no_corte("x", self.v_a, x0, x1, abaixo_mm=bd.ESTACA_ABAIXO_MM)
         cx = self.cx
         # tirante (N2): U com os cantos no raio de dobra (eixo: D/2 + ø/2, Tabela 9.1), pernas até a medida da peça
         perna_t = self.tir.trechos[0] / 100.0
@@ -211,7 +197,7 @@ class _Duas(bd._Desenho):
         _x0, y0, _x1, y1 = self.caixa
         h, emb = b.altura, b.embutimento
         trechos, topo = self._forma_e_pilar("y", self.v_b, y0, y1)
-        self._estacas_no_corte("y", self.v_b, y0, y1, vista=True, abaixo_mm=ESTACA_ABAIXO_MM)
+        self._estacas_no_corte("y", self.v_b, y0, y1, vista=True, abaixo_mm=bd.ESTACA_ABAIXO_MM)
         mm = f.mm
         cy = self.cy
         # estribo: cantos no raio de dobra real (pino da NBR 6118:2023 Tabela 9.2: D = 3·Øt até 10 mm, 5·Øt acima;
@@ -322,8 +308,6 @@ class _Duas(bd._Desenho):
         return f.objetos[n0:]
 
 
-COTA_PILAR_MM = 4.4                                # BE25: a cota do pilar 4,4 mm acima da quebra
-ESTACA_ABAIXO_MM = 5.0                             # BE25: estaca 5 mm de papel abaixo do lastro nos cortes
 # BE25 (mm de papel): a medida do trecho com o centro 2,2 mm da linha; a chamada com o centro 5 mm abaixo do reto do U
 # e ~12,8 mm abaixo do lado de baixo do anel e do estribo (o topo do texto de 2 mm fica 1 mm acima do centro)
 MEDIDA_MM, CHAMADA_U_MM = 2.2, 4.0
@@ -331,7 +315,6 @@ MEDIDA_MM, CHAMADA_U_MM = 2.2, 4.0
 # do ferro N3 está como padrão»; o BE25 deixava ~12,8 mm)
 CHAMADA_FECHADO_MM = CHAMADA_U_MM
 # o símbolo de corte do BE25 (mm de papel): traço, lado do triângulo, centro da letra ao longo do traço e afastado dele
-SIMB_TRACO_MM, SIMB_TRI_MM, SIMB_LETRA_U_MM, SIMB_LETRA_N_MM = 9.0, 3.0, 3.1, 2.3
 PONTA_HORIZONTAL_MM, PONTA_VERTICAL_MM = 1.6, 1.5     # as pontas do fecho do N1 e do N4 do BE25 (mm de papel)
 
 
@@ -354,7 +337,6 @@ def _mover(objetos: list, dx: float, dy: float) -> None:
     bd._mover(objetos, dx, dy)
 
 
-AFASTA_BB_T = 3.5            # a mais entre o corte A-A e o B-B, em t (pedido de 21/11/2026)
 CHAMADA_T = 3.0              # altura da chamada embaixo do croqui (fora da caixa do ferro), em t (BE25: 6 mm)
 
 
@@ -381,7 +363,7 @@ def documento(bloco: Bloco, arm: ar.ArmacaoBloco, escala: int = bd.ESCALA) -> dd
     n_bb = len(f.objetos)
     bb = d.corte_b()
     cx = f.caixa(bb)
-    dx_bb = caixa_aa[2] + vao + AFASTA_BB_T * t - cx[0]     # «desloque o corte B um pouco para a direita»
+    dx_bb = caixa_aa[2] + vao + bd.AFASTA_BB_T * t - cx[0]     # «desloque o corte B um pouco para a direita»
     bd._mover_corte(bb, dx_bb, dy)
     caixa_bb = f.caixa(f.objetos[n_bb:])
     f.texto(bd.N_VISTAS, "CORTE  B - B", (caixa_bb[0], caixa_bb[3] + 2.5 * t), altura_mm=bd.TITULO_MM,

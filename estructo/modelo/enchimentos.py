@@ -355,6 +355,22 @@ def nervuras_das_aberturas(furos, caixa, forma: FormaNervura, criterios: Criteri
     return saida
 
 
+def nervuras_das_aberturas_da_laje(laje, vigas=(), pilares=(), aberturas=()) -> list[list[Ponto]]:
+    """S.5 (22/11/2026): as nervuras transversais das aberturas da laje treliçada (P.14f) em planta, as mesmas que a
+    última distribuição de blocos deixou (critérios guardados na laje). As vigotas cortadas pela abertura apoiam nelas
+    (grelha e detalhamento). Sem fôrma unidirecional, sem abertura ou com a opção desligada: lista vazia."""
+    n = getattr(laje, "nervura", None)
+    if n is None or n.forma.tipo == "bidirecional" or validar_forma(n.forma) or len(laje.contorno) < 3:
+        return []
+    furos = [f for f in (*laje.furos, *aberturas) if len(f) >= 3]
+    if not furos:
+        return []
+    saida: list = []
+    distribuir(laje.contorno, n.forma, n.angulo, criterios_guardados(n), furos, vigas, pilares, n.justapostas,
+               _so_nervuras=saida)
+    return saida
+
+
 def _faixas(minimo: float, maximo: float, eixos: list[float], largura: float) -> list[tuple[float, float]]:
     """Trechos de `minimo` a `maximo` entre as faixas maciças das nervuras transversais (eixo ± largura/2)."""
     saida, inicio = [], minimo
@@ -381,9 +397,10 @@ def _inicios(minimo: float, maximo: float, extensao: float, p: float, alinhament
 def distribuir(contorno: Sequence[Ponto], forma: FormaNervura, angulo: float = 0.0,
                criterios: CriteriosDistribuicao = CriteriosDistribuicao(), furos: Iterable[Sequence[Ponto]] = (),
                vigas: Iterable[Sequence[Ponto]] = (), pilares: Iterable[Sequence[Ponto]] = (),
-               justapostas: Iterable = ()) -> list:
+               justapostas: Iterable = (), _so_nervuras: list | None = None) -> list:
     """Vazios (`VazioLaje`, inteiros) distribuídos na laje pela malha da fôrma (D-320). Ordem: fileiras de y crescente
-    e, em cada uma, x crescente, nos eixos da fôrma."""
+    e, em cada uma, x crescente, nos eixos da fôrma. `_so_nervuras` (uso interno de `nervuras_das_aberturas_da_laje`):
+    recebe as nervuras transversais das aberturas em planta e a distribuição para aí."""
     from estructo.modelo.elementos import VazioLaje
     erros = validar_forma(forma)
     if erros:
@@ -420,6 +437,9 @@ def distribuir(contorno: Sequence[Ponto], forma: FormaNervura, angulo: float = 0
         ys_ = _fileiras_unidirecionais(caixa[1], caixa[3], ey, py, base, grupos, criterios, inteiras)
         if criterios.nervura_abertura and furos_locais:     # P.14f: nervuras transversais junto das aberturas
             nervuras = nervuras_das_aberturas(furos_locais, caixa, forma, criterios, ys_)
+            if _so_nervuras is not None:
+                _so_nervuras.extend([_girar(q, angulo, centro) for q in r] for r in nervuras)
+                return []
             if nervuras:
                 regiao = regiao_util(local(contorno), furos_locais, obst + [(r, 0.0) for r in nervuras],
                                      criterios.afastamento_borda, d_furos)

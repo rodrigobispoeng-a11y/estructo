@@ -45,7 +45,7 @@ def test_estacas_distribuidas_com_canto_unico():
     est = ct.estacas_em_planta(c)
     assert len(est) == 9
     assert [(e["x"], e["y"]) for e in est[:6]] == [(float(x), 0.0) for x in range(6)]
-    assert [(e["x"], e["y"]) for e in est[6:]] == pytest.approx([(5.0, 1.0), (5.0, 2.0), (5.0, 3.0)])
+    assert [v for e in est[6:] for v in (e["x"], e["y"])] == pytest.approx([5.0, 1.0, 5.0, 2.0, 5.0, 3.0])
     assert all(e["armada"] and e["diametro"] == 0.60 for e in est)
     assert ct.comprimento(c) == pytest.approx(8.0)
 

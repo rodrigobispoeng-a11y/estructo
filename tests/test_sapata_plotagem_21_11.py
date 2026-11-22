@@ -27,7 +27,8 @@ def test_faces_da_sapata_chanfrada():
     assert _face(fig.faces, (5.9, 2.0)) == "escura"       # da direita
     assert _face(fig.faces, (5.1, 2.1)) == "clara"        # plataforma
     plataforma = fig.faces[-1][0]
-    assert sorted(plataforma) == pytest.approx(sorted([(4.75, 1.75), (5.25, 1.75), (5.25, 2.25), (4.75, 2.25)]))
+    assert [v for p in sorted(plataforma) for v in p] == pytest.approx(   # approx não aceita tuplas aninhadas
+        [v for p in sorted([(4.75, 1.75), (5.25, 1.75), (5.25, 2.25), (4.75, 2.25)]) for v in p])
 
 
 def test_sapata_reta_uma_face_clara():

@@ -2574,7 +2574,7 @@ def _cotas_pilar(f: _Folha, p: calc.Pilar, alcance: tuple[float, float, float, f
         # Estructo (Rodrigo, 22/11): nos pilares de borda e de canto, a cota paralela à borda livre
         # vai para o lado dela, onde não há armadura; a outra fica onde estava
         livres = p.livres
-        d = 1.5 * t
+        d = 3.0 * t                               # afastada da borda (Rodrigo, 22/11 14h10)
         if pm.INFERIOR in livres:
             cota_b = Cota(COTAS, px0, py0, px1, py0, -d, _br(p.b))
         elif pm.SUPERIOR in livres:

@@ -55,6 +55,7 @@ def global_com_detalhes():
     return proj, ed, r, andamentos
 
 
+@pytest.mark.lento
 def test_global_detalha_o_mesmo_que_o_detalhar_elementos(global_com_detalhes, monkeypatch):
     proj, ed, r, andamentos = global_com_detalhes
     assert r.ok, (r.erros, r.erros_vigas)
@@ -77,6 +78,7 @@ def test_global_detalha_o_mesmo_que_o_detalhar_elementos(global_com_detalhes, mo
     assert [a.passo for a in andamentos if a.estado == "ok"] == list(r.passos)
 
 
+@pytest.mark.lento
 def test_detalhes_do_global_entram_pelo_comando_de_dominio(global_com_detalhes):
     proj, ed, r, _ = global_com_detalhes
     res = dt.detalhar(proj, ed, r.tipos_detalhados, docs=r.detalhes, avisos=r.avisos_detalhes)
@@ -98,6 +100,7 @@ def test_flechas_em_paralelo_iguais_as_em_serie():
         assert vp.flechas and repr(sem_els.vigas[vid].flechas) == repr(vp.flechas)
 
 
+@pytest.mark.lento
 def test_global_em_paralelo_da_o_mesmo_que_em_serie(global_com_detalhes):
     proj, ed, r1, _ = global_com_detalhes
     r2 = eg.executar(proj, ed, eg.DIMENSIONAR["pilares"], processos=2)
@@ -116,6 +119,7 @@ def test_todos_os_processadores():
     assert eg.processos_disponiveis() == max(1, os.cpu_count() or 1)
 
 
+@pytest.mark.lento
 def test_processar_do_plano_aplica_os_detalhes(qtbot, monkeypatch):
     from estructo_ui.janela_principal import JanelaPrincipal
     from estructo_ui.janelas import andamento as ja

@@ -225,13 +225,16 @@ def carregar_portico(projeto, edificio, snap: ct.AnalysisSnapshot) -> ct.Analysi
     momentos += _coberturas_no_portico(edificio, snap, geo, vigas, lances, diag)                 # D-464
     momentos += _trechos_no_portico(edificio, snap, geo, vigas, lances, diag)                    # D-467
     momentos += _reservatorios_no_portico(edificio, snap, geo, vigas, lances, diag)              # D-470
+    impactos = cargas_de_impacto(edificio, snap)                                                 # D-465/D-471
+    momentos += impactos
     cargas += escada
     if any(p.lajes or getattr(p, "escadas", None) for p in edificio.pavimentos):
         diag.append(ct.Diagnostico("aviso", "K4-LAJES-PORTICO", "as cargas das lajes e das escadas chegam ao pórtico "
                                    "pela transferência da grelha (ANA-02, S.3b); ainda não aplicadas neste pórtico (a "
                                    "escada em balanço entre pilares já entra como barra, S.8a)"))
     return _com_cargas(snap, cargas, diag, "ELU_vertical", concentradas=momentos, superficie=superficie,
-                       usuario=_casos_do_usuario(projeto, edificio))
+                       usuario=_casos_do_usuario(projeto, edificio),
+                       excepcionais=sorted({c.caso for c in impactos}))
 
 
 # --- carga pontual da planta (D-461, D-462) ---------------------------------------------------------------------------
@@ -828,8 +831,8 @@ def _reservatorios_no_portico(edificio, snap, geo, vigas, lances, diag) -> list:
 def cargas_de_impacto(edificio, snap: ct.AnalysisSnapshot) -> list:
     """Forças da NBR 6120:2019, Tabela 14 (`estructo.cargas.impacto`) no pórtico: na barra do lance do pilar que passa
     pela cota do piso + 1,0 m, à distância medida ao longo da barra; casos «Impacto X» e «Impacto Y» (não simultâneos).
-    Ação excepcional (NBR 8681): NÃO entra em `carregar_portico` até as combinações excepcionais (fatia 4); aqui só o
-    carregamento, para conferência e para a fatia 4."""
+    Ação excepcional (NBR 8681): entra em `carregar_portico` como caso de tipo «excepcional», só nas combinações EXC
+    (D-471)."""
     from estructo.cargas import impacto as imp
     geo = _Geometria(snap)
     saida = []
@@ -1445,11 +1448,14 @@ def _casos_do_usuario(projeto, edificio) -> dict:
             for nome, (natureza, p) in casos_na_analise(edificio, psi).items() if nome in em_uso}
 
 
-def _com_cargas(snap, cargas, diag, conjunto, concentradas=(), superficie=(), usuario=None) -> ct.AnalysisSnapshot:
+def _com_cargas(snap, cargas, diag, conjunto, concentradas=(), superficie=(), usuario=None,
+                excepcionais=()) -> ct.AnalysisSnapshot:
     from estructo.analitico import empuxo_muro as em
     casos = tuple(ct.CasoAnalise(c, conjunto, "do somatório por pavimento (K.4a/K.4b)") for c in som.CASOS)
     casos += tuple(ct.CasoAnalise(nome, conjunto, "caso do usuário (D-469)", tipo, p)        # D-469, em uso
                    for nome, (tipo, p) in sorted((usuario or {}).items()))
+    casos += tuple(ct.CasoAnalise(c, conjunto, "impacto em pilar, ação excepcional (D-465, D-471)", "excepcional")
+                   for c in excepcionais)
     do_aterro = {g.caso for g in superficie} & set(em.CASOS)
     casos += tuple(ct.CasoAnalise(c, conjunto, "aterro do muro integrado (S.7c)") for c in em.CASOS if c in do_aterro)
     juntas: dict[str, list] = defaultdict(list)

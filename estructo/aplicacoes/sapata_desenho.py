@@ -1060,6 +1060,8 @@ def refazer(doc: dd.DocumentoDesenho, d: sp.SapataDados, escala: int | None = No
     apagados = tuple(cd.EntradaDocumento(o.id, k, o) for k, o in enumerate(doc.objetos) if o.id in gerados)
     restam = len(doc.objetos) - len(apagados)
     criados = tuple(cd.EntradaDocumento(o.id, restam + i, o) for i, o in enumerate(novo_doc.objetos))
+    if doc.aplicacao.get("exigido"):        # conferência (22/11/2026): a exigência do cálculo fica com o detalhe
+        novo_doc.aplicacao["exigido"] = copy.deepcopy(doc.aplicacao["exigido"])
     numeros = {n.numero for n in doc.niveis}
     niveis = copy.deepcopy(doc.niveis) + [n for n in novo_doc.niveis if n.numero not in numeros]
     props = (("niveis", copy.deepcopy(doc.niveis), niveis), ("escala", doc.escala, novo_doc.escala),

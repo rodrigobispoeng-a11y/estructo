@@ -132,6 +132,7 @@ def _sapatas(projeto, edificio, proc=None):
     com os dados iniciais das aplicações completados pelo modelo (`do_modelo`), como a prancha da P.7h."""
     from estructo.aplicacoes import alavanca as av
     from estructo.aplicacoes import alavanca_desenho as avd
+    from estructo.aplicacoes import conferencia_armadura as ca
     from estructo.aplicacoes import do_modelo as dm
     from estructo.aplicacoes import sapata_desenho as sd
     from estructo.aplicacoes.indicacoes import marcar_multiplicador
@@ -168,22 +169,38 @@ def _sapatas(projeto, edificio, proc=None):
                 avisos.append(f"{s.nome}: igualada, mas não tem mais a mesma geometria e armação da primeira do "
                               "grupo; sai no detalhe próprio")
                 cabeca = s.id
-            grupos.setdefault(cabeca, []).append(d)
-        for membros in grupos.values():
+            grupos.setdefault(cabeca, []).append((s, d))
+        for pares in grupos.values():
+            membros = [d for _s, d in pares]
+            exigidos = {s.id: exigido_da_sapata(proc, s.id) for s, _d in pares}
             nome = "=".join(d.nome for d in membros)
             try:
                 doc = sd.novo(replace(membros[0], nome=nome))
                 doc.pavimento_id, doc.multiplicador = pav.id, len(membros)
+                guardar_exigido(doc, ca.juntar(*exigidos.values()))
                 marcar_multiplicador(doc)
                 docs.append(doc)
-                for d in membros[1:]:
+                for s, d in pares[1:]:
                     proprio = sd.novo(d)
                     proprio.pavimento_id = pav.id
+                    guardar_exigido(proprio, exigidos[s.id])
                     tarjar(proprio, nome)
                     docs.append(proprio)
             except (ValueError, KeyError, IndexError, ZeroDivisionError) as erro:
                 avisos.append(f"{nome}: {erro}")
     return docs, avisos
+
+
+def exigido_da_sapata(proc, sapata_id: str) -> dict:
+    """A área exigida por posição (`motor.envoltoria`["exigido"]) da sapata processada; vazio sem processamento."""
+    armadura = proc.armadura(sapata_id) if proc is not None else None
+    return dict((armadura or {}).get("exigido") or {})
+
+
+def guardar_exigido(doc, exigido: dict) -> None:
+    """Conferência adotada × calculada (22/11/2026): o detalhe gerado leva as exigências do cálculo para o editor."""
+    if exigido:
+        doc.aplicacao["exigido"] = exigido
 
 
 def dados_das_sapatas(edificio, pav, em_alavanca=(), proc=None) -> tuple[list, list[str]]:

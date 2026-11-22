@@ -175,7 +175,8 @@ def verificacoes_estruturais(analise: dict) -> list[tuple[str, str, str, bool | 
 
 def envoltoria(projeto_: dict, analise: dict, nomes: dict) -> dict:
     """{"malhas": {chave: Malha}, "faixas": {nome do pilar: FaixaPilar}, "estribos": Estribos | None, "combinacoes":
-    {chave: combinação que governa}, "falhas": [texto], "avisos": [texto], "camada_externa": "x" | "y"} pela regra do `armacao.envoltoria` do
+    {chave: combinação que governa}, "falhas": [texto], "avisos": [texto], "camada_externa": "x" | "y", "exigido":
+    {chave: área requerida} (`conferencia_armadura.exigencias_sapata`)} pela regra do `armacao.envoltoria` do
     SapataCalc. Com alguma falha (malha ou faixa sem arranjo numa combinação, malha de estribos que não atende) o
     detalhe é recusado, como no `armacao.motivo_sem_detalhamento` (`do_modelo.dados_da_sapata`)."""
     from estructo.aplicacoes import sapata as sp_ap
@@ -235,5 +236,9 @@ def envoltoria(projeto_: dict, analise: dict, nomes: dict) -> dict:
                 falhas.append(f"malha de estribos NÃO atende a todas as exigências: {m.get('motivo')}")
         elif m and not m.get("pares"):
             falhas.append(f"malha de estribos não detalhada: {m.get('motivo') or 'sem ramos'}")
+    # conferência adotada × calculada no editor (22/11/2026): a área exigida por posição vai com o detalhe
+    from estructo.aplicacoes import conferencia_armadura as ca
+    exigido = {k: v for k, v in ca.exigencias_sapata(analise).items() if k in saida_m or k.startswith("faixa_")}
     return dict(malhas=saida_m, faixas=saida_f, estribos=estribos, combinacoes=governa, falhas=falhas,
-                avisos=avisos, camada_externa=(projeto_.get("materials") or {}).get("outer_layer", "x"))
+                avisos=avisos, camada_externa=(projeto_.get("materials") or {}).get("outer_layer", "x"),
+                exigido=exigido)

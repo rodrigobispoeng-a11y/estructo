@@ -11,11 +11,13 @@ from PySide6.QtWidgets import (QCheckBox, QComboBox, QDialog, QDoubleSpinBox, QF
                                QGridLayout, QHBoxLayout, QLabel, QLineEdit, QListWidget, QPushButton, QScrollArea,
                                QSpinBox, QSplitter, QTabWidget, QVBoxLayout, QWidget)
 
+from estructo.aplicacoes import conferencia_armadura as conf
 from estructo.aplicacoes import sapata as sp
 from estructo.aplicacoes import sapata_desenho as sd
 from estructo.desenho import documento as dd
 from estructo.desenho.ferros import BITOLAS
 from estructo_ui.desenho2d.documento_vista import VistaDocumento
+from estructo_ui.janelas.conferencia_armadura import TabelaConferencia
 from estructo_ui.janelas.esquema_sapata import EsquemaSapata
 from estructo_ui.ferramenta_isolada import (
     BarraContexto, CabecalhoFerramenta, FaixaAviso, FaixaInfo, Rodape, SecaoRecolhivel, aplicar_estilo, cartao)
@@ -206,6 +208,14 @@ class JanelaSapata(QDialog):
             self.malhas[chave] = (usar, bit, n, s)
         malhas.layout_conteudo.addLayout(g)
         ca.addWidget(malhas)
+        # conferência adotada × calculada (22/11/2026): só no detalhe que veio do processamento
+        self.secao_conferencia = SecaoRecolhivel("Conferência com o cálculo (adotada × calculada)")
+        self.secao_conferencia.setObjectName("secaoConferencia")
+        self.tabela_conferencia = TabelaConferencia()
+        self.secao_conferencia.layout_conteudo.addWidget(self.tabela_conferencia)
+        self.faixa_conferencia = FaixaAviso("")
+        self.secao_conferencia.layout_conteudo.addWidget(self.faixa_conferencia)
+        ca.addWidget(self.secao_conferencia)
         res = SecaoRecolhivel("Resumo (armaduras ativas)")
         self.resumo_armaduras = QLabel()
         self.resumo_armaduras.setObjectName("resumoArmaduras")
@@ -555,6 +565,10 @@ class JanelaSapata(QDialog):
         antes = self._gravado().malhas.get(chave) if self._gravado() else None
         if antes is None:
             return sp.Malha(phi, n, s)
+        if abs(s - antes.s) <= 0.5e-5 + 1e-12:
+            # o campo mostra s em cm com 3 casas: o espaçamento do processamento (14,09375 cm) volta arredondado
+            # (14,094) e as 9 barras deixariam de caber na base por 0,002 cm; o campo não mexido guarda o gravado
+            s = antes.s
         return sp.Malha(phi, n, s, coordenadas=antes.coordenadas if antes.n == n else None, trecho=antes.trecho,
                         vao=antes.vao)
 
@@ -642,7 +656,35 @@ class JanelaSapata(QDialog):
             linhas.append(f"▦ <b>{nome}</b>: ø {m.phi:g} mm — {m.n} barras — s = "
                           f"{m.s * 100:.3f} cm".replace(".", ","))
         self.resumo_armaduras.setText("<br>".join(linhas) or "Nenhuma malha ativa.")
+        self._mostrar_conferencia(d)
         self.cabecalho.titulo.setText(f"Estructo / Sapata {d.nome} — desenho e detalhamento")
+
+    def conferencia(self, d: sp.SapataDados | None = None) -> list:
+        """As linhas da conferência dos dados atuais com a exigência do processamento guardada no detalhe."""
+        exigido = self.vista.doc.aplicacao.get("exigido")
+        if not exigido:
+            return []
+        return conf.conferir_sapata(d if d is not None else self.dados(), exigido)
+
+    def _mostrar_conferencia(self, d: sp.SapataDados) -> None:
+        linhas = self.conferencia(d)
+        self.secao_conferencia.setVisible(bool(linhas))
+        if not linhas:
+            return
+        self.tabela_conferencia.mostrar(linhas)
+        falhas = conf.avisos(linhas)
+        qtd = f"{len(falhas)} posição" if len(falhas) == 1 else f"{len(falhas)} posições"
+        self.faixa_conferencia.texto.setText(
+            f"{qtd} abaixo da armadura calculada: corrija ou use «Refazer pelo cálculo»." if falhas else "")
+        self.faixa_conferencia.setVisible(bool(falhas))
+        texto = ("Armaduras conferidas com o processamento: " + (f"ABAIXO do calculado em {qtd}" if falhas
+                                                                  else "todas atendem"))
+        self.origem_armadura.setText(texto)
+        self.info_armaduras.texto.setText(texto)
+
+    def confirmar(self, texto: str) -> bool:
+        from PySide6.QtWidgets import QMessageBox
+        return QMessageBox.question(self, "Armadura abaixo do cálculo", texto) == QMessageBox.StandardButton.Yes
 
     def _marcar_estado(self) -> None:
         self.estado_documento.setText("Prévia atualizada automaticamente · " +
@@ -675,6 +717,11 @@ class JanelaSapata(QDialog):
     def gravar_no_projeto(self) -> bool:
         """P.7i (DOC-16): grava o detalhe no projeto aberto; ele aparece na árvore do edifício, com miniatura."""
         if self._gravar_no_projeto is None:
+            return False
+        falhas = conf.avisos(self.conferencia())
+        if falhas and not self.confirmar("A armadura adotada está abaixo da calculada:\n\n" + "\n".join(falhas) +
+                                         "\n\nGravar no projeto assim mesmo? O erro ARM-01 fica na Central de avisos."):
+            self.mensagem.setText("Não foi gravado no projeto: armadura abaixo da calculada")
             return False
         mensagem = self._gravar_no_projeto(self.vista.doc)
         self.mensagem.setText(mensagem or "Não foi gravado no projeto")

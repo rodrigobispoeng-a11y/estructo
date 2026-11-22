@@ -71,3 +71,20 @@ def onde_cai(edificio, pav, ponto) -> tuple[str, str, str]:
                 != pg.FORA:
             return "Laje", laje.id, ""
     return "", "", "fora da projeção de pilar, viga ou laje desta planta"
+
+
+def linha_sobre_vazio(pav, pontos, passo: float = 0.05) -> str:
+    """D-466/D-467: motivo do bloqueio se a polilinha passa por dentro de uma abertura ou de um furo de laje; "" se não.
+    Confere pontos a cada `passo` (m) e os vértices (a borda do vazio não bloqueia)."""
+    import math
+    vazios = [(f"a abertura {a.nome}", a.contorno) for a in getattr(pav, "aberturas", ())]
+    vazios += [(f"um furo da laje {lj.nome}", f) for lj in pav.lajes for f in (lj.furos or ())]
+    pts = [tuple(map(float, q)) for q in pontos]
+    amostras = list(pts)
+    for a, b in zip(pts, pts[1:]):
+        n = max(1, math.ceil(math.dist(a, b) / passo))
+        amostras += [(a[0] + (b[0] - a[0]) * i / n, a[1] + (b[1] - a[1]) * i / n) for i in range(1, n)]
+    for nome, contorno in vazios:
+        if any(_dentro(q, contorno) for q in amostras):
+            return f"passa sobre {nome}"
+    return ""

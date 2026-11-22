@@ -115,3 +115,15 @@ def test_criterios_do_carimbo():
     projeto, ed, hist = _projeto()
     projeto.criterios_pranchas = CriteriosPranchas(disciplina_codigo="E", modelo_codigo="{numero:03d}-{disciplina}")
     assert cb.dados_do_carimbo(projeto, ed, ed.folhas[1])["codigo"] == "002-E"
+
+
+def test_carimbo_leva_varios_clientes_com_documento_e_o_crea_dos_autores():
+    """Pedido de 21/11/2026: clientes «Nome | CPF/CNPJ» e autores «Nome | CREA» chegam ao carimbo."""
+    projeto, ed, _hist = _projeto()
+    projeto.obra = Obra("Residencial", clientes=["Ana | 52998224725", "Construtora Alfa | 11.222.333/0001-81"],
+                        autores=["Eng. Rodrigo | CREA 1234567/D-MT"])
+    dados = cb.dados_do_carimbo(projeto, ed, ed.folhas[0])
+    assert dados["cliente"] == "Ana / Construtora Alfa"
+    assert dados["documento_cliente"] == "529.982.247-25 / 11.222.333/0001-81"
+    assert dados["autores"] == "Eng. Rodrigo"
+    assert cb._autor(dados["autores_lista"][0]) == ("Eng. Rodrigo", "CREA 1234567/D-MT")

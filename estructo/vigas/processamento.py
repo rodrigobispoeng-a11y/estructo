@@ -91,7 +91,7 @@ def resolver_grelha(projeto, edificio, pavimento_id: str, ocorrencia: int = 1) -
         raise ValueError(f"a grelha do pavimento não monta ({snap.erros[0]})")
     resultados = cm.resolver_casos(snap)
     coef, psi = cm.coeficientes_do_projeto(projeto, edificio)
-    combs, avisos = cm.combinacoes([c.id for c in snap.casos], coef, psi)
+    combs, avisos = cm.combinacoes(snap.casos, coef, psi, excepcional=cm.excepcionais_do_projeto(projeto, edificio))     # D-469: tipo e ψ do caso do usuário
     return ProcessamentoGrelha(pavimento_id, snap, resultados, list(combs), avisos=list(avisos))
 
 

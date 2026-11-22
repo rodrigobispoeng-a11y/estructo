@@ -40,7 +40,7 @@ COLUNAS_LISTA = ("Critério", "Valor efetivo", "Padrão", "Faixa", "Item (NBR 61
 TODOS, ALTERADOS, ASSUNTO = "todos", "alterados", "assunto"
 TODAS_CATEGORIAS = "Todos os critérios"
 PREFIXO_GRUPO = "grupo:"
-AVISO_2014 = ("Perfil NBR 6118:2014 só para validar contra o TQS (V22/V23/V25 usam 2014). "
+AVISO_2014 = ("Perfil NBR 6118:2014 só para validar contra programas de referência que usam a edição 2014. "
               "Projeto novo usa a NBR 6118:2023 + Emenda 2026.")
 
 

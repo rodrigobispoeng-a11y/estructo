@@ -111,7 +111,7 @@ def cobrimento_da_escada(edificio) -> float:
     if usuario is not None:
         return float(usuario) / 1000.0
     from estructo.normas.durabilidade_6118 import cobrimento_nominal
-    c = cobrimento_nominal(edificio.caa, "laje", edificio.norma, controle_rigoroso=edificio.controle_rigoroso)
+    c = cobrimento_nominal(edificio.caa_projeto, "laje", edificio.norma, controle_rigoroso=edificio.controle_rigoroso)
     return c.valor / 1000.0
 
 

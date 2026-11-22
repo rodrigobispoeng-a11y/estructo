@@ -225,8 +225,8 @@ def test_mostrar_corte_no_3d_sem_vista_abre_janela(qtbot):
 def test_simbolo_de_corte_triangulo_na_ponta_e_textos_girados(qtbot):
     """Correções de 09/11/2026 20h54: o triângulo do símbolo fica na ponta de fora da linha e a letra entre a linha e o
     triângulo; 20h53: os textos do corte giram com ele. Corte do edifício vertical de (5; −2) a (5; 12): a leitura é
-    de baixo para cima (90°). Medidas do bloco em mm de papel: triângulo de 8,11 − 8,08 = 0,03 a 8,11 − 5,36 = 2,75 mm
-    da ponta; letra centrada a 8,11 − 3,1 = 5,01 mm da ponta."""
+    de baixo para cima (90°). Medidas em mm de papel (figura do Eng. Rodrigo de 21/11/2026 23h12): triângulo da
+    ponta (0) a 2,86 mm dela, hachurado; letra centrada a 8,11 − 3,1 = 5,01 mm da ponta."""
     from estructo import planta as pl
     janela, planta, ed, tipo = _janela(qtbot)
     planta.acoes_corte["edificio"].trigger()
@@ -237,16 +237,53 @@ def test_simbolo_de_corte_triangulo_na_ponta_e_textos_girados(qtbot):
     corte = ed.cortes[0]
     mm = lambda v: pl.altura_no_modelo(v, planta.escala_vista)     # noqa: E731
     tris = [i for i in planta.cena.items() if i.data(1) == "seta_corte" and i.data(2) == corte.id
-            and i.brush().style() != Qt.BrushStyle.NoBrush]
+            and i.data(7) == "triangulo"]
     assert len(tris) == 2
     for tri in tris:
         ys = [tri.path().elementAt(k).y for k in range(3)]
         ponta = -2.0 if min(ys) < 5 else 12.0
         dist = sorted(abs(y - ponta) for y in ys)
-        assert dist[0] == pytest.approx(mm(0.03), abs=1e-6) and dist[-1] == pytest.approx(mm(2.75), abs=1e-6)
+        assert dist[0] == pytest.approx(0.0, abs=1e-6) and dist[-1] == pytest.approx(mm(2.86), abs=1e-6)
+        assert tri.path().elementCount() > 4 + 2 * 5                # contorno e as linhas da hachura
     letras = [i for i in planta.cena.items() if i.data(1) == "titulo_corte" and i.data(2) == corte.id]
     assert len(letras) == 2 and all(t.data(3) == pytest.approx(90.0) for t in letras)
     assert sorted(min(abs(t.pos().y() + 2.0), abs(t.pos().y() - 12.0)) for t in letras) == pytest.approx(
         [mm(5.01)] * 2, abs=1e-6)
     if janela.vista_principal.vista3d is not None:
         janela.vista_principal.vista3d.fechar()
+
+
+def test_caixa_de_escopo_nao_rouba_o_clique_de_dentro(qtbot):
+    """22/11/2026 (Eng. Rodrigo): dentro da caixa de escopo o clique vai aos elementos; a caixa só pega no traço."""
+    from estructo_ui.planta.vista import ITENS_DO_CORTE
+    janela, planta, ed, tipo = _janela(qtbot)
+    planta.resize(900, 650)
+    planta.enquadrar()
+    planta.acoes_corte["edificio"].trigger()
+    for p in ((5.0, -2.0), (5.0, 12.0), (3.0, 4.0)):     # caixa de x = 3 a 5, y = −2 a 12
+        planta.ponto_escolhido(p)
+    planta.cancelar()
+    planta.cancelar()
+    dentro = planta.canvas.mapFromScene(QPointF(4.0, 5.0))
+    assert not [i for i in planta.canvas.items(dentro.x(), dentro.y()) if i.data(1) == "escopo_corte"]
+    traco = planta.canvas.mapFromScene(QPointF(3.0, 5.0))       # o lado de trás da caixa
+    perto = planta.canvas.items(traco.x() - 2, traco.y() - 2, 5, 5)
+    assert any(i.data(1) in ITENS_DO_CORTE for i in perto)
+
+
+def test_na_plotagem_so_o_simbolo_e_a_letra_do_corte(qtbot):
+    """22/11/2026 (Eng. Rodrigo): no modo de plotagem o corte mostra só o símbolo e a letra; a linha tracejada que
+    cruza a planta e a caixa de escopo ficam só na edição."""
+    janela, planta, ed, tipo = _janela(qtbot)
+    planta.acoes_corte["edificio"].trigger()
+    for p in ((5.0, -2.0), (5.0, 12.0), (3.0, 4.0)):
+        planta.ponto_escolhido(p)
+    planta.cancelar()
+    planta.cancelar()
+    tipos = lambda: {i.data(1) for i in planta.cena.items()}      # noqa: E731
+    assert {"linha_corte", "escopo_corte", "seta_corte", "titulo_corte"} <= tipos()
+    planta.definir_estado_plotagem("formas")
+    assert "linha_corte" not in tipos() and "escopo_corte" not in tipos()
+    assert {"seta_corte", "titulo_corte"} <= tipos()
+    planta.definir_estado_plotagem("modelador")
+    assert {"linha_corte", "escopo_corte"} <= tipos()

@@ -21,7 +21,7 @@ from estructo.modelo import Projeto
 from estructo_ui.entrada import BarraAplicarCancelar
 from estructo_ui.tema import CORES
 
-ROTULO_PERFIL = {"TQS": "TQS (força em tf)", "SI": "SI (força em kN)"}
+ROTULO_PERFIL = {"TQS": "Técnico (força em tf)", "SI": "SI (força em kN)"}
 
 
 class SubstituirUnidades(QUndoCommand):

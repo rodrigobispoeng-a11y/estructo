@@ -29,7 +29,7 @@ class JanelaTransformacaoGlobal(QDialog):
         coluna = QVBoxLayout(self)
         if self.ponto is None:
             texto = ("<b>Origem compartilhada</b>: onde fica o 0,0 do modelo no sistema da arquitetura. É a que vale "
-                     "para importar e exportar IFC e DXF. Zero = o modelo na mesma origem da referência (como no TQS).")
+                     "para importar e exportar IFC e DXF. Zero = o modelo na mesma origem da referência.")
             alvo = (referencial.x0, referencial.y0)
         else:
             unidade = un.unidade_de_apresentacao("coordenada")

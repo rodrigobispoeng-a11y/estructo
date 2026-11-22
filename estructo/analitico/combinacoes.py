@@ -32,9 +32,12 @@ from estructo.fundacoes.blocos import cargas as cb
 from estructo.fundacoes.blocos.contrato import Esforcos
 from estructo.pilares.contrato import EsforcoLamina, EsforcoPilar
 
+EXCEPCIONAL = "excepcional"     # D-471: ação excepcional (impacto em pilar, D-465); fora do gerador dos blocos
 TIPO_DO_CASO = {"PP": cb.PERMANENTE, "Permanente": cb.PERMANENTE, "Variável": cb.VARIAVEL,
                 # S.7c (D-270): o empuxo e o peso do aterro do muro, permanentes; a sobrecarga no aterro, variável
-                "Empuxo": cb.PERMANENTE, "Peso do aterro": cb.PERMANENTE, "Sobrecarga no aterro": cb.VARIAVEL}
+                "Empuxo": cb.PERMANENTE, "Peso do aterro": cb.PERMANENTE, "Sobrecarga no aterro": cb.VARIAVEL,
+                # D-465/D-471: impacto de veículo em pilar, excepcional, só nas combinações EXC
+                "Impacto X": EXCEPCIONAL, "Impacto Y": EXCEPCIONAL}
 ESTADO_PILAR = {cb.ELU: "ELU", cb.CARACTERISTICA: "CARACTERISTICO", cb.FREQUENTE: "ELS-FREQ",
                 cb.QUASE_PERMANENTE: "ELS-QP"}
 COMPONENTES = ("N", "Vy", "Vz", "T", "My", "Mz")
@@ -106,6 +109,14 @@ def coeficientes_do_projeto(projeto, edificio) -> tuple[cb.Coeficientes, tuple[f
             (v("psi0_variavel"), v("psi1_variavel"), v("psi2_variavel")))
 
 
+def excepcionais_do_projeto(projeto, edificio) -> tuple[float, float, str]:
+    """D-471: (γg, γq, ψ0,ef) da combinação última excepcional pelos critérios (NBR 6118:2023, tabela 11.1;
+    NBR 8681:2003, 5.1.3.3)."""
+    def v(chave):
+        return cr.valor_efetivo(chave, projeto.criterios, edificio.norma, edificio=edificio.id).valor
+    return v("gama_g_excepcional"), v("gama_q_excepcional"), v("psi_excepcional")
+
+
 def divisoes_do_projeto(projeto, edificio) -> int:
     """Estações por barra (critério analise_divisoes_barra), arredondado ao inteiro."""
     return max(1, round(cr.valor_efetivo("analise_divisoes_barra", projeto.criterios, edificio.norma,
@@ -113,17 +124,56 @@ def divisoes_do_projeto(projeto, edificio) -> int:
 
 
 def combinacoes(casos, coef: cb.Coeficientes, psi_variavel: tuple[float, float, float],
-                tipos: dict[str, str] | None = None) -> tuple[list[CombinacaoAnalise], list[str]]:
-    """Combinações dos casos (ids do snapshot) pelo gerador dos blocos (com as só de permanentes, Q.4f). `coef` e
-    `psi_variavel` vêm dos critérios (`coeficientes_do_projeto`)."""
-    tipos = {**TIPO_DO_CASO, **{c: cb.DESAPRUMO for c in casos if str(c).startswith("Desaprumo ")}, **(tipos or {})}
+                tipos: dict[str, str] | None = None,
+                excepcional: tuple[float, float, str] = (1.2, 1.0, "ψ0")) -> tuple[list[CombinacaoAnalise], list[str]]:
+    """Combinações dos casos (ids, ou os `CasoAnalise` do snapshot) pelo gerador dos blocos (com as só de permanentes,
+    Q.4f). `coef` e `psi_variavel` vêm dos critérios (`coeficientes_do_projeto`). D-469: o `CasoAnalise` de um caso do
+    usuário traz o tipo e o ψ dele; o caso variável do usuário é uma ação variável a mais (principal por vez, as
+    outras com ψ0, NBR 8681 5.1.3.1)."""
+    proprios = {c.id: c for c in casos if not isinstance(c, str) and getattr(c, "tipo", "")}
+    casos = [c if isinstance(c, str) else c.id for c in casos]
+    tipos = {**TIPO_DO_CASO, **{c: cb.DESAPRUMO for c in casos if str(c).startswith("Desaprumo ")},
+             **{k: v.tipo for k, v in proprios.items()}, **(tipos or {})}
     faltam = [c for c in casos if c not in tipos]
     if faltam:
         raise ValueError(f"caso sem tipo de ação: {', '.join(faltam)}")
-    entrada = [cb.CasoCarga(c, tipos[c], psi=psi_variavel if tipos[c] == cb.VARIAVEL else None) for c in casos]
+
+    def psi_de(c):
+        if tipos[c] != cb.VARIAVEL:
+            return None
+        p = getattr(proprios.get(c), "psi", None)
+        return tuple(p) if p is not None else psi_variavel
+    excepcionais = [c for c in casos if tipos[c] == EXCEPCIONAL]
+    entrada = [cb.CasoCarga(c, tipos[c], psi=psi_de(c)) for c in casos if tipos[c] != EXCEPCIONAL]
     geradas, avisos = cb.gerar(entrada, coef, com_peso_proprio=False)
     saida = [CombinacaoAnalise(c.nome, c.finalidade, tuple((p.caso, p.fator) for p in c.parcelas)) for c in geradas]
+    saida += _excepcionais(entrada, excepcionais, coef, excepcional)
     return saida, list(avisos)
+
+
+def _excepcionais(entrada, excepcionais, coef: cb.Coeficientes, excepcional) -> list[CombinacaoAnalise]:
+    """D-471: combinações últimas excepcionais (NBR 8681:2003, 5.1.3.3; NBR 6118:2023, 11.8.2.4 e tabela 11.1):
+        Fd = γg·ΣFgk + Fq,exc + γq·Σ ψ0j,ef·Fqjk,
+    uma ação excepcional por vez (Impacto X e Y não simultâneos, D-465), nos dois sentidos (hipótese conservadora),
+    γg desfavorável (critério) e favorável (`coef.gama_g_favoravel`), com e sem as variáveis (a variável favorável não
+    entra, NBR 8681 5.1.3.1). ψ0,ef = ψ0 (padrão, conservador) ou ψ2 (ação de curtíssima duração, 5.1.3.3).
+    Vento e desaprumo ficam fora (D-471, em aberto)."""
+    gg, gq, qual = excepcional
+    k = 2 if qual == "ψ2" else 0
+    perm = [c for c in entrada if c.tipo in (cb.PERMANENTE, cb.MISTO)]
+    variaveis = [c for c in entrada if c.tipo == cb.VARIAVEL]
+    saida = []
+    for e in excepcionais:
+        for sinal in (1.0, -1.0):
+            for g in (gg, coef.gama_g_favoravel):
+                for com_var in ((True, False) if variaveis else (False,)):
+                    fat = [(c.nome, g) for c in perm]
+                    if com_var:
+                        fat += [(c.nome, gq * c.psis[k]) for c in variaveis]
+                    fat.append((e, sinal))
+                    saida.append(CombinacaoAnalise(f"EXC{len(saida) + 1}", cb.ELU, tuple(fat),
+                                                   "combinação última excepcional (D-471)"))
+    return saida
 
 
 def explicar(c: CombinacaoAnalise) -> str:

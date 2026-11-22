@@ -20,7 +20,7 @@ from __future__ import annotations
 import math
 
 from PySide6.QtCore import QPointF, QRectF, Qt, Signal
-from PySide6.QtGui import QAction, QActionGroup, QBrush, QColor, QPolygonF, QFont, QFontMetricsF, QPainterPath, QPen, QTransform
+from PySide6.QtGui import QAction, QActionGroup, QBrush, QColor, QPolygonF, QFont, QFontMetricsF, QPainterPath, QPainterPathStroker, QPen, QTransform
 from PySide6.QtWidgets import (QComboBox, QDoubleSpinBox, QGraphicsEllipseItem, QGraphicsItem, QGraphicsLineItem, QGraphicsPathItem, QGraphicsPolygonItem, QGraphicsRectItem, QGraphicsScene, QGraphicsSimpleTextItem, QGraphicsTextItem,
                                QLabel, QLineEdit, QMenu, QToolBar, QToolButton, QVBoxLayout, QWidget)
 
@@ -51,7 +51,7 @@ from estructo_ui.comandos_modelador import COMANDOS_POLIGONO_MODELADOR, COMANDOS
 COMANDOS_DESENHO = ("linha", "polilinha", "retangulo", "poligono", "circulo", "arco", "elipse")
 # Enter ou botão direito concluem e voltam ao Selecionar (pedidos de 11/11/2026: o Selecionar é a base); o pilar,
 # lançado a cada clique, termina assim
-COMANDOS_QUE_CONCLUEM = ("viga", "muro", "bordo", "abertura", "linha", "polilinha", "pilar", "cota_continua", "hachura",
+COMANDOS_QUE_CONCLUEM = ("viga", "muro", "cortina", "sondagem", "bordo", "abertura", "linha", "polilinha", "pilar", "cota_continua", "hachura",
                          "vol_extrusao", "vol_varredura",
                          "enchimento", "cubeta",       # P.14: distribuir enchimentos e inserir cubeta
                          "justapostas",                # P.14e: linha das vigotas justapostas
@@ -71,6 +71,11 @@ COMANDOS_ANOTACAO = {**COMANDOS_PONTO_MODELADOR,"texto": ("Texto", "planta", 1),
                      "carga_pontual": ("CargaPontual", "", 1),  # D-461: clique no ponto da carga
                      "cobertura": ("CargaCobertura", "", 2),   # D-464: dois cantos opostos do retângulo
                      "impacto_pilar": ("ImpactoPilar", "", 1),  # D-465: clique no pilar
+                     "parede_laje": ("ParedeLaje", "", 10 ** 6),  # D-467: vértices até o Enter
+                     "carga_viga": ("CargaViga", "", 2),        # D-467: início e fim do trecho
+                     "carga_regiao": ("CargaRegiao", "", 10 ** 6),   # D-468: vértices da região até o Enter
+                     "adicional_laje": ("AdicionalLaje", "", 1),        # D-468: um clique dentro da laje
+                     "reservatorio": ("CargaReservatorio", "", 1),      # D-470: o centro da caixa d'água
                      "dividir_viga": ("DividirViga", "", 1),   # J.15i: clique na viga, no ponto do corte
                      "ajustar_face": ("AjustarFace", "", 2),   # J.15k: clique na face da viga e na face do outro
                      "viga_viga": ("VigaViga", "", 2),         # J.15o: perto da ponta da viga 1 e da viga 2
@@ -105,23 +110,23 @@ TIPOS_COM_GRIP = ("Pilar", "Viga", "Laje")     # PLA-37: títulos que se movem p
 GRIP_PX = gr.GRIP_PX                           # lado do grip do título da viga (px de tela)
 MARCADOR_CONSISTENCIA_PX = 18                  # J.6: diâmetro do marcador da consistência (px de tela)
 MARGEM_CENA = 1.0e5          # m em volta do desenho: no zoom mínimo a cena ainda é maior que qualquer monitor
-Z = {"Laje": 0, "Cubeta": 0.5, "Abertura": 1, "Bordo": 1.5, "Escada": 1.7, "Muro": 1.8, "Bloco": 1.9, "Viga": 2, "Pilar": 3}
+Z = {"Laje": 0, "Cubeta": 0.5, "Abertura": 1, "Bordo": 1.5, "Escada": 1.7, "Muro": 1.8, "Cortina": 1.85, "Bloco": 1.9, "Sondagem": 2.5, "Viga": 2, "Pilar": 3}
 Z_VIZINHO, Z_ROTULO, Z_MARCADOR = -10, 5, 10
 COR_PREVIA_IA, COR_PREVIA_IA_APAGADO = "#2F8FD8", "#D64545"
 # cargas na planta (pedidos de 22/11/2026, modelo do TQS): laje carregada verde, faixa da parede salmão, retângulo
 # interno da viga carregada verde-oliva, textos claros no fundo escuro (claro: tons mais leves, texto escuro)
 CORES_CARGAS = {True: {"laje": "#0B4E4C", "faixa": "#A8685A", "viga": "#3A5418", "texto": "#F2F2F2",
-                      "cobertura": "#F2B33D", "impacto": "#FF5C5C"},
+                      "cobertura": "#F2B33D", "impacto": "#FF5C5C", "regiao": "#5B3F86", "reservatorio": "#4FC3F7"},
                 False: {"laje": "#CFE8DF", "faixa": "#E2B7AC", "viga": "#B7CF95", "texto": "#1F2925",
-                        "cobertura": "#B26B00", "impacto": "#C62828"}}   # M.2b2: proposta da IA (nova e o que some)
+                        "cobertura": "#B26B00", "impacto": "#C62828", "regiao": "#DCCCF0", "reservatorio": "#0277BD"}}   # M.2b2: proposta da IA (nova e o que some)
 
 # Cores da planta (claro, escuro): contorno e preenchimento por tipo; vizinhos só com contorno claro.
 _CORES = {
-    False: {"Cubeta": ("#7D8C87", "#00000000"), "Bordo": ("#C0392B", "#FFFFFF"), "Escada": ("#5D4037", "#00000000"), "Muro": ("#3E4A46", "#C9D1CE"), "Bloco": ("#3E4A46", "#E3E8E6"), "Laje": ("#6B7A75", "#F1F4F3"), "Abertura": ("#1F5BB5", "#FFFFFF"), "Viga": ("#2E3B37", "#DCE2E0"),
+    False: {"Cubeta": ("#7D8C87", "#00000000"), "Bordo": ("#C0392B", "#FFFFFF"), "Escada": ("#5D4037", "#00000000"), "Muro": ("#3E4A46", "#C9D1CE"), "Cortina": ("#3E4A46", "#C9D1CE"), "Sondagem": ("#3E4A46", "#00000000"), "Bloco": ("#3E4A46", "#E3E8E6"), "Laje": ("#6B7A75", "#F1F4F3"), "Abertura": ("#1F5BB5", "#FFFFFF"), "Viga": ("#2E3B37", "#DCE2E0"),
             "Pilar": ("#1F2925", "#A3AEAA"), "vizinho": "#C3CBC8", "eixo": "#8A9894", "texto": "#2E3B37",
             "titulo": "#2E7D32", "nivel": "#00897B", "apoio": "#E0A800", "apoio_circulo": "#5B6B66", "dim_pilar": "#1F5BB5", "morre": "#8C8C8C", "hachura": "#C0392B", "hachura_clara": "#AEB6B3",
             "grade": "#EEF1F0", "grade_forte": "#DDE3E1", "x": "#C0504D", "y": "#4E9A57", "marcador": "#D98E04"},
-    True: {"Cubeta": ("#8E9C98", "#00000000"), "Bordo": ("#E06A5E", "#15191E"), "Escada": ("#C8A27C", "#00000000"), "Muro": ("#B9C4C0", "#3A4650"), "Bloco": ("#B9C4C0", "#2B353F"), "Laje": ("#93A29D", "#1F262E"), "Abertura": ("#4F7FD9", "#15191E"), "Viga": ("#C9D3CF", "#33404A"),
+    True: {"Cubeta": ("#8E9C98", "#00000000"), "Bordo": ("#E06A5E", "#15191E"), "Escada": ("#C8A27C", "#00000000"), "Muro": ("#B9C4C0", "#3A4650"), "Cortina": ("#B9C4C0", "#3A4650"), "Sondagem": ("#B9C4C0", "#00000000"), "Bloco": ("#B9C4C0", "#2B353F"), "Laje": ("#93A29D", "#1F262E"), "Abertura": ("#4F7FD9", "#15191E"), "Viga": ("#C9D3CF", "#33404A"),
            "Pilar": ("#E3E9E7", "#5E6C76"), "vizinho": "#3E4A55", "eixo": "#6F7E79", "texto": "#D5DDDA",
            "titulo": "#6CCB72", "nivel": "#3FD9C2", "apoio": "#F7D774", "apoio_circulo": "#E3E9E7", "dim_pilar": "#6FA3FF", "morre": "#6E737A", "hachura": "#E06A5E", "hachura_clara": "#6A757D",
            "grade": "#1C2229", "grade_forte": "#252D36", "x": "#D06A66", "y": "#68B070", "marcador": "#F0A92B"},
@@ -132,6 +137,33 @@ def el_escada_largura() -> float:
     """K.9b3: largura (m) da escada que o comando cria (o padrão do domínio; o painel muda depois)."""
     from estructo.modelo.elementos import Escada
     return float(Escada().largura)
+
+
+RAIO_CANTO_CUBETA = 0.05     # m: canto arredondado da cubeta na plotagem (pedido de 21/11/2026, hipótese D-454)
+
+
+def _poligono_arredondado(anel, raio: float) -> QPainterPath:
+    """Polígono fechado com os cantos arredondados: em cada vértice, o trecho de `raio` (no máximo 1/3 de cada lado
+    vizinho) vira uma curva quadrática com o vértice como ponto de controle."""
+    pts = [tuple(q) for q in anel]
+    n = len(pts)
+    caminho = QPainterPath()
+    if n < 3:
+        return caminho
+
+    def recuo(v, w):
+        d = math.dist(v, w)
+        k = min(raio, d / 3) / d if d > 1e-12 else 0.0
+        return (v[0] + (w[0] - v[0]) * k, v[1] + (w[1] - v[1]) * k)
+    for i, v in enumerate(pts):
+        antes, depois = recuo(v, pts[i - 1]), recuo(v, pts[(i + 1) % n])
+        if i == 0:
+            caminho.moveTo(*antes)
+        else:
+            caminho.lineTo(*antes)
+        caminho.quadTo(QPointF(*v), QPointF(*depois))
+    caminho.closeSubpath()
+    return caminho
 
 
 def _aneis(figura: pl.Figura, com_abaixo: bool = False) -> QPainterPath:
@@ -166,19 +198,27 @@ PARTES_DA_FIGURA = {"Pilar": ("contorno", "preenchimento"), "Viga": ("face", "pr
                     "Laje": ("contorno", "preenchimento"), "Abertura": ("contorno", ""), "Bordo": ("linha", ""),
                     "Escada": ("contorno", ""), "Muro": ("contorno", "preenchimento"),
                     "Cubeta": ("contorno", ""),                  # P.14
-                    "Bloco": ("contorno", "preenchimento")}
+                    "Bloco": ("contorno", "preenchimento"),
+                    "Cortina": ("contorno", "preenchimento"),   # P.6h1: viga de coroamento sobre as estacas
+                    "Sondagem": ("contorno", "preenchimento")}  # P.17f: furo de sondagem
+# 21/11/2026 (Eng. Rodrigo): sapata no modo de plotagem (faces em dois cinzas e hachura de concreto, mm de papel)
+CINZA_FACE_SAPATA = {"clara": "#C8C8C8", "escura": "#8C8C8C"}   # cinzas neutros: a plotagem
+#                                                                     troca por branco o que tem saturação
+COR_CONCRETO = "#3C3C3C"
+PASSO_CONCRETO_MM, TRIANGULO_CONCRETO_MM, PONTO_CONCRETO_MM = 3.0, 1.0, 0.12
 BRANCO_PILAR_NASCE = "#FFFFFF"   # pedido de 11/11/2026: o pilar que nasce fica branco opaco nos dois fundos
 ESPACAMENTO_HACHURA = 0.07     # m entre as linhas da hachura do pilar que continua (escala com o desenho)
 
 
-def _detalhes(figura: pl.Figura) -> QPainterPath:
-    """Hachura do pilar que continua e traços dos cantos do pilar que nasce (legenda do TQS); não pegam clique."""
+def _detalhes(figura: pl.Figura, sem_cantos: bool = False) -> QPainterPath:
+    """Hachura do pilar que continua e traços dos cantos do pilar que nasce (legenda do TQS); não pegam clique.
+    `sem_cantos` (21/11/2026): pilar que nasce na fundação, no modo de plotagem, sem os traços a 45°."""
     caminho = QPainterPath()
     segmentos = []
     if figura.preenchimento == "hachura":
         for anel in figura.contornos:
             segmentos += pl.linhas_hachura(anel, ESPACAMENTO_HACHURA)
-    if figura.tracos_nos_cantos:
+    if figura.tracos_nos_cantos and not sem_cantos:
         for anel in figura.contornos:
             segmentos += pl.tracos_dos_cantos(anel)
     for a, b in segmentos:
@@ -309,8 +349,10 @@ def _triangulo_do_canto(contorno, canto) -> QPainterPath:
 # (cm × 10 / 75), que a planta converte pela escala da vista. Corte (bloco _CORTEA): trecho cheio de 60,8 cm, triângulo
 # de 40,2 a 60,6 cm do lado de dentro do trecho com 20,5 cm de altura, letra começando a 30 cm dele (centro a ~3,1 mm)
 # e 5 cm acima da linha; o triângulo fica na ponta de fora (correção do Eng. Rodrigo, 09/11/2026 20h54).
-SIMBOLO_CORTE_MM = {"trecho": 8.11, "tri_ini": 5.36, "tri_fim": 8.08, "tri_altura": 2.73, "letra": 3.1,
-                    "texto": 2.67, "folga_letra": 0.67}
+# 21/11/2026 23h12 (figura do Eng. Rodrigo): o triângulo vai da ponta (8,11 − 8,11 = 0) a 2,86 mm dela, com contorno e
+# hachura de linhas paralelas à linha de corte a cada 0,27 mm (era cheio, de 0,03 a 2,75)
+SIMBOLO_CORTE_MM = {"trecho": 8.11, "tri_ini": 5.25, "tri_fim": 8.11, "tri_altura": 2.73, "letra": 3.1,
+                    "texto": 2.67, "folga_letra": 0.67, "passo_hachura": 0.27}
 
 ITENS_DO_CORTE = ("corte", "interrupcao", "escopo_corte", "linha_corte", "titulo_corte", "vista_corte", "nivel_corte",
                   "seta_corte")
@@ -348,6 +390,28 @@ def _simbolo_de_nivel(cx: float, cy: float, largura_texto: float) -> QPainterPat
     simbolo.moveTo(cx, cy - 9)
     simbolo.lineTo(cx, cy + 9)
     return simbolo
+
+
+ESPESSURA_TITULO_MM = 0.30      # 21/11/2026 23h (Eng. Rodrigo): traço dos títulos na plotagem
+ESPESSURA_DIMENSAO_MM = 0.20    # e o das dimensões
+FOLGA_ROTULO_PILAR_MM = 1.2     # 21/11/2026 23h29: do rótulo da fundação ao do pilar que nasce nela (plotagem)
+
+
+def _caneta_1px(cor) -> QPen:
+    """Caneta de 1 px na tela (cosmética: não engrossa com o zoom nem com a escala da anotação)."""
+    caneta = QPen(QColor(cor), 1.0)
+    caneta.setCosmetic(True)
+    return caneta
+
+
+class _ItemTraco(QGraphicsPathItem):
+    """Linha do corte (escopo, vista, nível...): o clique pega só o traço. O padrão do Qt fecha o caminho e pega a área
+    de dentro, e a caixa de escopo roubava o clique dos elementos dentro dela (Eng. Rodrigo, 22/11/2026)."""
+
+    def shape(self) -> QPainterPath:  # noqa: D102
+        tracador = QPainterPathStroker()
+        tracador.setWidth(1e-4)
+        return tracador.createStroke(self.path())
 
 
 class _ItemFigura(QGraphicsPathItem):
@@ -726,7 +790,8 @@ class VistaPlanta(VistaDesenho2D):
         self.botao_ortogonal.setCheckable(True)
         self.botao_ortogonal.setChecked("Ortogonal" in self.snaps_ligados)
         self.botao_ortogonal.toggled.connect(self._ortogonal_do_botao)
-        self.rodape.addWidget(self.botao_ortogonal)
+        # 21/11/2026 (Eng. Rodrigo): o Ortogonal já está nas capturas da barra de estado; aqui fica só o estado (oculto)
+        self.rodape.addWidget(self.botao_ortogonal).setVisible(False)
         self.botao_local = QToolButton()
         self.botao_local.setText("Sistema local")
         self.botao_local.setObjectName("plantaSistemaLocal")
@@ -852,7 +917,7 @@ class VistaPlanta(VistaDesenho2D):
             cores[tipo] = (self.cor_parte(tipo, contorno),
                            self.fundo_parte(tipo, fundo) if fundo else
                            ("#00000000" if tipo != "Abertura" else self.fundo_pintado().name()))
-        for tipo in ("Pilar", "Viga", "Laje", "Muro", "Bloco"):
+        for tipo in ("Pilar", "Viga", "Laje", "Muro", "Bloco", "Cortina", "Sondagem"):
             cores[f"titulo.{tipo}"] = self.cor_parte(tipo, "titulo")
             cores[f"dimensao.{tipo}"] = self.cor_parte(tipo, "dimensao")
         if self.modo_plotagem:
@@ -903,7 +968,8 @@ class VistaPlanta(VistaDesenho2D):
             self.enquadrar()
             self._enquadrar_pendente = True
 
-    TIPOS_SO_FIGURAS = frozenset({"Pilar", "Viga", "Laje", "Abertura", "Bordo", "Escada", "Muro", "Bloco"})
+    TIPOS_SO_FIGURAS = frozenset({"Pilar", "Viga", "Laje", "Abertura", "Bordo", "Escada", "Muro", "Bloco",
+                                  "CortinaEstacas", "Sondagem"})
 
     def aplicar(self, diferenca=None) -> None:
         """Diferença do modelo (executar, desfazer, refazer): a planta do pavimento é refeita, sem mexer no zoom.
@@ -977,7 +1043,7 @@ class VistaPlanta(VistaDesenho2D):
                       | self.ids_dos_cortes()
                       | {d.id for d in self._desenhos_do_pavimento()}
                       | {o.id for o in self._volumetria_do_pavimento()}
-                      | {x.id for x in (self.edificio.eixos if self.edificio is not None else ())})
+                      | {x.id for x in self._eixos_visiveis()})
         self.selecao = frozenset(i for i in self.selecao if i in existentes or not self.figuras)
         self.referencias = self._referencias_com_linhas()
         self._encontros_guardados = None             # J.2c: recalculados só depois de redesenhar
@@ -992,11 +1058,14 @@ class VistaPlanta(VistaDesenho2D):
                   and self.visivel_no_modelo(f.tipo)]
         self._arestas_laje = {f.elemento_id: pl.arestas_livres_da_laje(f, apoios) for f in self.figuras
                               if f.camada == "ativo" and f.tipo == "Laje"} if apoios else {}
+        # 21/11/2026: no modo de plotagem o pilar que nasce sobre a sapata ou o bloco fica sem os traços a 45°
+        self._pilares_na_fundacao = pl.pilares_sobre_fundacao(self.figuras) if self.modo_plotagem else set()
         self._lajes_com_carga = self._lajes_carregadas()           # D-461: laje com carga fica verde
         for f in self.figuras:
             if self.visivel_no_modelo(f.tipo):
                 self._desenhar_figura(f, fonte)
         self._desenhar_vazios()
+        self._desenhar_capiteis(fonte)
         self._desenhar_cortes(fonte)
         self._desenhar_desenhos()
         self._desenhar_furos_viga()
@@ -1071,9 +1140,12 @@ class VistaPlanta(VistaDesenho2D):
         instancias = self.edificio.instancias_de(pav.id)
         cota = instancias[0].cota if instancias else pav.cota
         cores = self.cores
-        grossa = QPen(QColor(cores["Pilar"][0]), 1.8)
+        # 22/11/2026 (Eng. Rodrigo): a linha do corte rebatido é branca (ACI 7; preta no fundo claro), não na cor do pilar
+        from estructo.desenho.esquema_plotagem import cor_aci
+        branca = cor_aci(7, self.fundo_e_escuro())
+        grossa = QPen(QColor(branca), 1.8)
         grossa.setCosmetic(True)
-        fina = QPen(QColor(cores["Pilar"][0]), 1.0)
+        fina = QPen(QColor(branca), 1.0)
         fina.setCosmetic(True)
         linha = QPen(QColor(cores["marcador"]), 1.4, Qt.PenStyle.DashDotLine)
         linha.setCosmetic(True)
@@ -1101,7 +1173,7 @@ class VistaPlanta(VistaDesenho2D):
                 caminho.lineTo(*q)
             if cheio:
                 caminho.closeSubpath()
-            item = QGraphicsPathItem(caminho)
+            item = QGraphicsPathItem(caminho) if cheio else _ItemTraco(caminho)
             item.setPen(caneta)
             if cheio:
                 item.setBrush(QColor(cores["morre"]))
@@ -1221,20 +1293,22 @@ class VistaPlanta(VistaDesenho2D):
             comp = math.dist(a, b)
             d = ((b[0] - a[0]) / comp, (b[1] - a[1]) / comp)
             n = (-d[1], d[0])
-            if corte.tipo != "local" and corte.profundidade > 0:     # caixa de escopo: profundidade da vista
+            # 22/11/2026 (Eng. Rodrigo): na plotagem só o símbolo e a letra; sem a linha tracejada nem a caixa de escopo
+            if corte.tipo != "local" and corte.profundidade > 0 and not self.modo_plotagem:   # caixa de escopo
                 h = corte.profundidade
                 fundo = [(b[0] + n[0] * h, b[1] + n[1] * h), (a[0] + n[0] * h, a[1] + n[1] * h)]
                 poligono([a, b] + fundo + [a], escopo, False, "escopo_corte", corte.id)
-            caminho = QPainterPath()
-            caminho.moveTo(*a)
-            caminho.lineTo(*b)
-            item = QGraphicsPathItem(caminho)
-            item.setPen(linha)
-            item.setZValue(Z["Pilar"] + 0.3)
-            item.setData(1, "linha_corte")
-            item.setData(2, corte.id)
-            self.cena.addItem(item)
-            self.itens_corte.append((item, QPen(linha), item.brush()))
+            if not self.modo_plotagem:
+                caminho = QPainterPath()
+                caminho.moveTo(*a)
+                caminho.lineTo(*b)
+                item = _ItemTraco(caminho)
+                item.setPen(linha)
+                item.setZValue(Z["Pilar"] + 0.3)
+                item.setData(1, "linha_corte")
+                item.setData(2, corte.id)
+                self.cena.addItem(item)
+                self.itens_corte.append((item, QPen(linha), item.brush()))
             # símbolo de corte do Eng. Rodrigo (bloco DXF _CORTEA de 09/11/2026, 1:75, em mm de papel): em cada ponta,
             # um trecho cheio da linha, o triângulo cheio na ponta de fora apontando para o lado da vista e a letra
             # entre a linha e o triângulo, acima da linha (SIMBOLO_CORTE_MM; as medidas do bloco contam do lado de
@@ -1258,18 +1332,29 @@ class VistaPlanta(VistaDesenho2D):
                 self.itens_corte.append((peca, QPen(cheia), peca.brush()))
                 ponta = QPainterPath()
                 fora = lambda t: sc["trecho"] - t        # noqa: E731  medidas do bloco, de dentro para a ponta
-                ponta.addPolygon(QPolygonF([QPointF(*em(fora(sc["tri_ini"]), 0.0)),
-                                            QPointF(*em(fora(sc["tri_fim"]), 0.0)),
-                                            QPointF(*em(fora((sc["tri_ini"] + sc["tri_fim"]) / 2), sc["tri_altura"]))]))
+                t0, t1 = fora(sc["tri_fim"]), fora(sc["tri_ini"])           # ao longo da linha, a partir da ponta
+                ponta.addPolygon(QPolygonF([QPointF(*em(t0, 0.0)), QPointF(*em(t1, 0.0)),
+                                            QPointF(*em((t0 + t1) / 2, sc["tri_altura"]))]))
                 ponta.closeSubpath()
+                # hachura: paralelas à linha de corte, entre os dois lados do triângulo na altura de cada uma
+                k, alt, meio = 1, sc["tri_altura"], (t1 - t0) / 2
+                while k * sc["passo_hachura"] < alt - 1e-9:
+                    hh = k * sc["passo_hachura"]
+                    recuo = meio * hh / alt
+                    ponta.moveTo(*em(t0 + recuo, hh))
+                    ponta.lineTo(*em(t1 - recuo, hh))
+                    k += 1
                 tri = QGraphicsPathItem(ponta)
-                tri.setPen(QPen(Qt.PenStyle.NoPen))
-                tri.setBrush(QColor(cores["marcador"]))
+                fina_tri = QPen(QColor(cores["marcador"]), 1.0)
+                fina_tri.setCosmetic(True)
+                tri.setPen(fina_tri)
+                tri.setBrush(Qt.BrushStyle.NoBrush)
                 tri.setZValue(Z["Pilar"] + 0.3)
                 tri.setData(1, "seta_corte")
                 tri.setData(2, corte.id)
+                tri.setData(7, "triangulo")
                 self.cena.addItem(tri)
-                self.itens_corte.append((tri, None, tri.brush()))
+                self.itens_corte.append((tri, QPen(fina_tri), tri.brush()))
                 texto(corte.titulo, em(fora(sc["letra"]), sc["folga_letra"] + sc["texto"] / 2), sc["texto"], corte.id,
                       "titulo_corte", angulo=angulo)
 
@@ -1317,6 +1402,74 @@ class VistaPlanta(VistaDesenho2D):
             item.setZValue(Z["Laje"] + 0.5)
             item.setData(1, "vazio")
             self.cena.addItem(item)
+
+    def _desenhar_capiteis(self, fonte: QFont) -> None:
+        """P.17g (pedido de 21/11/2026, D-392 item 11): o capitel da nervurada com o contorno e a altura ("CAPITEL
+        h=32", no centro). Liga e desliga com as lajes; não pega clique (edita-se pela laje)."""
+        self.itens_capitel: list = []
+        if not self.visivel_no_modelo("Laje") or self.edificio is None or not self.pavimento_ativo:
+            return
+        caneta = QPen(QColor(self.cores["Laje"][0]), 1.2)
+        caneta.setCosmetic(True)
+        caneta.setStyle(Qt.PenStyle.DashLine)
+        for ident, contorno, centro, rotulo in pl.capiteis_do_pavimento(self.edificio, self.pavimento_ativo):
+            caminho = QPainterPath()
+            caminho.addPolygon(QPolygonF([QPointF(*p) for p in contorno]))
+            caminho.closeSubpath()
+            item = QGraphicsPathItem(caminho)
+            item.setPen(caneta)
+            item.setZValue(Z["Cubeta"] + 0.25)
+            item.setData(1, "capitel")
+            item.setData(2, ident)
+            self.cena.addItem(item)
+            texto = TextoCad(rotulo)
+            texto.setFont(fonte)
+            texto.setBrush(QColor(self.cores["texto"]))
+            bw, bh = texto.boundingRect().width(), texto.boundingRect().height()
+            texto.setTransform(QTransform().translate(-bw / 2, -bh / 2))
+            self._anotacao(texto, pl.ALTURA_TEXTO_MM, texto.font())
+            texto.setPos(*centro)
+            texto.setZValue(Z_ROTULO)
+            texto.setData(1, "capitel")
+            texto.setData(2, ident)
+            self.cena.addItem(texto)
+            self.itens_capitel += [item, texto]
+
+    def _faces_da_sapata(self, f: pl.Figura, item) -> list:
+        """Pedido do Eng. Rodrigo (21/11/2026), modo de plotagem: as faces da sapata em cinza (duas claras e duas
+        escuras, luz de cima e da esquerda, sensação de volume) com a hachura de concreto por cima; o contorno é
+        traçado de novo por cima delas. Filhos do item: acompanham a seleção e não pegam clique."""
+        from estructo.desenho import hachura_concreto as hc
+        mm = lambda v: pl.altura_no_modelo(v, self.escala_vista)     # noqa: E731 (mm de papel)
+        saida = []
+        marcas = QPainterPath()
+        pontos = QPainterPath()
+        for anel, tom in f.faces:
+            caminho = QPainterPath()
+            caminho.addPolygon(QPolygonF([QPointF(*q) for q in anel]))
+            caminho.closeSubpath()
+            face = QGraphicsPathItem(caminho, item)
+            face.setPen(Qt.PenStyle.NoPen)
+            face.setBrush(QColor(CINZA_FACE_SAPATA[tom]))
+            face.setData(1, "face_sapata")
+            saida.append(face)
+            triangulos, pts = hc.marcas(anel, mm(PASSO_CONCRETO_MM), mm(TRIANGULO_CONCRETO_MM))
+            for tri in triangulos:
+                marcas.addPolygon(QPolygonF([QPointF(*q) for q in tri]))
+                marcas.closeSubpath()
+            for q in pts:
+                pontos.addEllipse(QPointF(*q), mm(PONTO_CONCRETO_MM), mm(PONTO_CONCRETO_MM))
+        concreto = QGraphicsPathItem(marcas, item)
+        concreto.setPen(_caneta_1px(QColor(COR_CONCRETO)))
+        concreto.setData(1, "concreto_sapata")
+        graos = QGraphicsPathItem(pontos, item)
+        graos.setPen(Qt.PenStyle.NoPen)
+        graos.setBrush(QColor(COR_CONCRETO))
+        graos.setData(1, "concreto_sapata")
+        borda = QGraphicsPathItem(_aneis(f), item)
+        borda.setBrush(Qt.BrushStyle.NoBrush)
+        borda.setData(1, "borda_por_cima")
+        return saida + [concreto, graos, borda]
 
     def _desenhar_figura(self, f: pl.Figura, fonte: QFont) -> None:
         cores = self.cores
@@ -1370,14 +1523,25 @@ class VistaPlanta(VistaDesenho2D):
             linhas = QGraphicsPathItem(caminho, item)
             linhas.setData(1, "linhas_muro")
             itens.append(linhas)
+        arredondar = f.tipo == "Cubeta" and self.modo_plotagem and "#justaposta:" not in f.elemento_id
+        if arredondar:                                  # 21/11/2026: na plotagem, cantos arredondados (as duas linhas)
+            caminho = QPainterPath()
+            for anel in f.contornos:
+                caminho.addPath(_poligono_arredondado(anel, RAIO_CANTO_CUBETA))
+            item.setPath(caminho)
         if f.tipo == "Cubeta" and f.arestas:            # P.14: a outra face da cubeta (tracejada)
             caminho = QPainterPath()
-            for a, b in f.arestas:
-                caminho.moveTo(*a)
-                caminho.lineTo(*b)
+            if arredondar:
+                caminho = _poligono_arredondado([a for a, _b in f.arestas], RAIO_CANTO_CUBETA)
+            else:
+                for a, b in f.arestas:
+                    caminho.moveTo(*a)
+                    caminho.lineTo(*b)
             linhas = QGraphicsPathItem(caminho, item)
             linhas.setData(1, "linhas_cubeta")
             itens.append(linhas)
+        if f.tipo == "Bloco" and f.faces and self.modo_plotagem:
+            itens += self._faces_da_sapata(f, item)
         if f.tipo == "Bloco" and f.arestas:            # Q.2b2: estacas sob o bloco (tracejadas no esquema padrão)
             caminho = QPainterPath()
             for a, b in f.arestas:
@@ -1385,6 +1549,25 @@ class VistaPlanta(VistaDesenho2D):
                 caminho.lineTo(*b)
             linhas = QGraphicsPathItem(caminho, item)
             linhas.setData(1, "linhas_sapata" if f.arestas_continuas else "linhas_bloco")   # P.6i3b: o chanfro
+            itens.append(linhas)
+        if f.tipo == "Sondagem" and f.arestas:         # P.17f: a cruz do furo, com a caneta do contorno
+            caminho = QPainterPath()
+            for a, b in f.arestas:
+                caminho.moveTo(*a)
+                caminho.lineTo(*b)
+            linhas = QGraphicsPathItem(caminho, item)
+            linhas.setData(1, "linhas_sondagem")
+            itens.append(linhas)
+        if f.tipo == "Cortina" and f.arestas:          # P.6h1: estacas sob a viga de coroamento
+            caminho = QPainterPath()
+            fim = None
+            for a, b in f.arestas:                      # círculo num traço só: o tracejado não recomeça a cada lado
+                if fim is None or abs(a[0] - fim[0]) > 1e-9 or abs(a[1] - fim[1]) > 1e-9:
+                    caminho.moveTo(*a)
+                caminho.lineTo(*b)
+                fim = b
+            linhas = QGraphicsPathItem(caminho, item)
+            linhas.setData(1, "linhas_cortina")
             itens.append(linhas)
         if f.tipo == "Escada" and f.arestas:            # K.9b3: degraus e seta de subida
             caminho = QPainterPath()
@@ -1455,7 +1638,7 @@ class VistaPlanta(VistaDesenho2D):
                              QBrush(QColor(cores["hachura_clara"]), Qt.BrushStyle.BDiagPattern))
             hachura.setData(1, "hachura_clara")
             itens.append(hachura)
-        detalhes = _detalhes(f)
+        detalhes = _detalhes(f, f.elemento_id in getattr(self, "_pilares_na_fundacao", ()))
         if not detalhes.isEmpty():
             traco = QGraphicsPathItem(detalhes, item)       # filho: acompanha o item e não tem ID (não pega clique)
             traco.setData(1, "detalhe")
@@ -1538,7 +1721,7 @@ class VistaPlanta(VistaDesenho2D):
                     cheio.setRotation(-angulo)          # ao longo da viga que recebe (local com y para baixo)
             self.cena.addItem(marca)
             itens.append(marca)
-        titulo_visivel = f.tipo not in ("Pilar", "Viga", "Laje", "Muro", "Bloco") or self.parte_visivel(f.tipo, "titulo")
+        titulo_visivel = f.tipo not in ("Pilar", "Viga", "Laje", "Muro", "Bloco", "Cortina", "Sondagem") or self.parte_visivel(f.tipo, "titulo")
         if f.titulo and f.tipo != "Abertura" and self._texto_no_modelo("nomes") and titulo_visivel:
             # abertura: só o quadro com o X
             self._rotular(f, fonte)
@@ -1570,7 +1753,7 @@ class VistaPlanta(VistaDesenho2D):
         fonte_nivel.setPointSizeF(fonte.pointSizeF() * pl.ALTURAS_TEXTO_MM["nivel"] / pl.ALTURA_TEXTO_MM)
         for k, pos in enumerate(self.posicoes_marcas_nivel(f)):
             marca = QGraphicsPathItem()
-            marca.setPen(QPen(QColor(cores["nivel"]), 1.0))
+            marca.setPen(_caneta_1px(cores["nivel"]))   # 22/11/2026: 1 px na tela (Eng. Rodrigo)
             marca.setBrush(Qt.BrushStyle.NoBrush)
             marca.setZValue(Z_ROTULO)
             marca.setData(1, "marca_nivel")
@@ -1595,7 +1778,7 @@ class VistaPlanta(VistaDesenho2D):
         cores = self.cores
         grande = QFont(fonte)
         grande.setPointSizeF(fonte.pointSizeF() * pl.ALTURAS_TEXTO_MM["titulo"] / pl.ALTURA_TEXTO_MM)
-        dupla = f.tipo in ("Viga", "Pilar", "Laje", "Muro", "Bloco")
+        dupla = f.tipo in ("Viga", "Pilar", "Laje", "Muro", "Bloco", "Cortina", "Sondagem")
         titulo = TextoCad(f.titulo if dupla else f.rotulo)
         titulo.setFont(grande if dupla else fonte)
         titulo.setBrush(QColor(cores[f"titulo.{f.tipo}"] if dupla else cores["texto"]))
@@ -1610,7 +1793,7 @@ class VistaPlanta(VistaDesenho2D):
             dim.setFont(fonte)
             dim.setBrush(QColor(cores[f"dimensao.{f.tipo}"]))
             ld, ad = dim.boundingRect().width(), dim.boundingRect().height()
-            if f.tipo in ("Viga", "Muro"):              # P.6c2: o muro como a viga
+            if f.tipo in ("Viga", "Muro", "Cortina"):   # P.6c2: o muro (e a cortina) como a viga
                 dim.setPos(lt + 5, at - ad - 1)          # na mesma linha, menor, alinhado embaixo
                 largura = lt + 5 + ld
                 if f.desnivel is not None:              # desnível no círculo, depois da seção
@@ -1620,7 +1803,7 @@ class VistaPlanta(VistaDesenho2D):
                 if f.dimensao_superior:                 # variação de seção: a de cima numa terceira linha
                     sup = TextoCad(f.dimensao_superior, titulo)   # acompanha a dimensão
                     sup.setFont(fonte)
-                    sup.setBrush(QColor(cores["dim_pilar"]))
+                    sup.setBrush(QColor(cores["dim_pilar"] if f.tipo == "Pilar" else cores[f"dimensao.{f.tipo}"]))
                     sup.setPos(0, at - 2 + ad)
                     sup.setData(1, "rotulo")
                     sup.setVisible(dim.isVisible())
@@ -1641,15 +1824,15 @@ class VistaPlanta(VistaDesenho2D):
                 texto_nivel.setBrush(QColor(cores["titulo"]))
                 texto_nivel.setPos(cx + TEXTO_NIVEL_X, y - texto_nivel.boundingRect().height() - 1)
                 marca = QGraphicsPathItem(_simbolo_de_nivel(cx, y, texto_nivel.boundingRect().width()), titulo)
-                marca.setPen(QPen(QColor(cores["nivel"]), 1.0))
+                marca.setPen(_caneta_1px(cores["nivel"]))   # 22/11/2026: 1 px na tela (Eng. Rodrigo)
                 marca.setData(1, "simbolo_nivel")
                 texto_nivel.setData(1, "nivel")
-        if f.tipo in ("Viga", "Muro"):
+        if f.tipo in ("Viga", "Muro", "Cortina"):
             dx = 0.0 if f.ancora_rotulo == "inicio" else -largura
             # linha de base a FOLGA_TITULO_VIGA da face (pedido de 11/11/2026 02h40: mais perto da face; era a caixa
             # inteira, com a descida da fonte, 2 unidades acima)
             dy = -QFontMetricsF(titulo.font()).ascent() - FOLGA_TITULO_VIGA
-        elif f.tipo in ("Pilar", "Bloco"):
+        elif f.tipo in ("Pilar", "Bloco", "Sondagem"):
             dx, dy = 1.0, 0.5      # abaixo e à direita, junto do vértice (J.15c, pedido de 11/11 01h45; Q.2b2 bloco)
         elif f.tipo == "Laje":
             dx, dy = -lt / 2, -at
@@ -1663,6 +1846,11 @@ class VistaPlanta(VistaDesenho2D):
             if isinstance(filho, QGraphicsSimpleTextItem):
                 alvo = pl.ALTURAS_TEXTO_MM["nivel"] if filho.data(1) == "nivel" else pl.ALTURA_TEXTO_MM
                 filho.setScale(pl.altura_no_modelo(alvo, self.escala_vista) / (QFontMetricsF(filho.font()).capHeight() * k))
+        if self.modo_plotagem:     # 21/11/2026 23h: títulos 0,3 mm e dimensões 0,2 mm no papel
+            titulo.espessura_papel = (ESPESSURA_TITULO_MM, pl.ALTURAS_TEXTO_MM["titulo"] if dupla else pl.ALTURA_TEXTO_MM)
+            for filho in (dim, sup):
+                if filho is not None:
+                    filho.espessura_papel = (ESPESSURA_DIMENSAO_MM, pl.ALTURA_TEXTO_MM)
         titulo.setPos(*f.posicao_rotulo)
         titulo.setData(1, "rotulo")
         titulo.setData(3, f.angulo_rotulo)
@@ -1682,6 +1870,52 @@ class VistaPlanta(VistaDesenho2D):
                 self.rotulos_dim[f.elemento_id] = (dim, sup)
             self.partes_rotulo[f.elemento_id] = [(parte, parte.brush()) for parte in (titulo, *titulo.childItems())
                                                  if isinstance(parte, QGraphicsSimpleTextItem)]
+
+    def campo_do_titulo(self, ident: str) -> str:
+        """Campo do modelo que o grip do título grava: o da figura (21/11/2026 23h37, o do nascimento na fundação)."""
+        f = next((x for x in self.figuras if x.elemento_id == ident and x.camada == "ativo"), None)
+        return getattr(f, "campo_titulo", "deslocamento_titulo") if f is not None else "deslocamento_titulo"
+
+    def arranjo_na_fundacao(self) -> dict[str, tuple[float, float]]:
+        """Ctrl+P (pedidos de 21/11/2026 23h29 e 23h37): o título e a dimensão do pilar que nasce na sapata ou no bloco
+        vão para logo abaixo do rótulo da fundação, alinhados à esquerda com ele (folga de `FOLGA_ROTULO_PILAR_MM`).
+        Devolve {pilar: deslocamento_titulo_nascimento} só dos pilares ainda sem ele (o arranjo gravado e o que o grip
+        ajustou ficam); a janela grava no modelo e o arranjo vale também no modelador."""
+        novos: dict[str, tuple[float, float]] = {}
+        if self.edificio is None:
+            return novos
+        pilares_ed = {p.id: p for p in self.edificio.pilares}
+        def visivel(t):                               # das maiúsculas da 1ª linha à base da última (sem folgas)
+            m = QFontMetricsF(t.font())
+            n = t.text().count("\n")
+            r = QRectF(0.0, m.ascent() - m.capHeight(), t.boundingRect().width(), m.capHeight() + n * m.height())
+            return t.mapRectToScene(r)
+
+        def caixa(item):
+            r = visivel(item)
+            for filho in item.childItems():
+                if isinstance(filho, QGraphicsSimpleTextItem) and filho.isVisible() and filho.text():
+                    r = r.united(visivel(filho))
+            return r
+        folga = pl.altura_no_modelo(FOLGA_ROTULO_PILAR_MM, self.escala_vista)
+        por_fundacao: dict[str, list] = {}
+        for pilar, fundacao in pl.fundacao_de_cada_pilar(self.figuras).items():
+            if pilar in self.rotulos and fundacao in self.rotulos:
+                por_fundacao.setdefault(fundacao, []).append(pilar)
+        for fundacao, pilares in por_fundacao.items():
+            base = caixa(self.rotulos[fundacao])
+            topo = base.top() - folga                 # y do modelo para cima: o «de baixo» é o menor y
+            for pilar in sorted(pilares, key=lambda i: -caixa(self.rotulos[i]).center().y()):
+                item = self.rotulos[pilar]
+                c = caixa(item)
+                delta = QPointF(base.left() - c.left(), topo - c.bottom())
+                topo = c.translated(delta).top() - folga
+                el = pilares_ed.get(pilar)
+                if el is None or el.deslocamento_titulo_nascimento is not None:
+                    continue                          # já arranjado (ou ajustado pelo grip): fica
+                atual = el.deslocamento_titulo or (0.0, 0.0)
+                novos[pilar] = (float(atual[0] + delta.x()), float(atual[1] + delta.y()))
+        return novos
 
     @staticmethod
     def _colocar_dimensao(titulo, dim, sup, deslocamento) -> None:
@@ -1765,6 +1999,7 @@ class VistaPlanta(VistaDesenho2D):
         for ident, marca in getattr(self, "marcas_nivel_itens", {}).items():   # marcas de nível da laje
             escolhida = ident in self.selecao
             caneta = QPen(cor_selecao if escolhida else QColor(cores["nivel"]), 2.0 if escolhida else 1.0)
+            caneta.setCosmetic(True)                         # 22/11/2026: 1 px na tela, sem crescer com o zoom
             marca.setPen(caneta)
             for filho in marca.childItems():
                 filho.setBrush(cor_selecao if escolhida else QColor(cores["titulo"]))
@@ -1791,7 +2026,8 @@ class VistaPlanta(VistaDesenho2D):
                     item.setDefaultTextColor(cor if ident in self.selecao else QColor(TEXTO_NOTA))
                 elif isinstance(item, (QGraphicsPathItem, QGraphicsRectItem)):
                     caneta = QPen(item.pen())
-                    caneta.setColor(cor)
+                    # P.17g: cada cor da referência externa volta à dela (dado 6 por item)
+                    caneta.setColor(cor if ident in self.selecao or not item.data(6) else QColor(item.data(6)))
                     item.setPen(caneta)
                     if item.data(5) == "cheio":
                         item.setBrush(cor)
@@ -1811,8 +2047,15 @@ class VistaPlanta(VistaDesenho2D):
             so_arestas = f.tipo == "Bordo" or (f.tipo == "Viga" and f.arestas is not None) or (
                 f.tipo == "Laje" and f.elemento_id in getattr(self, "_arestas_laje", {}))
             item.setPen(caneta if not so_arestas or selecionado else QPen(Qt.PenStyle.NoPen))
+            if not selecionado and self.estado_plotagem == "formas":
+                # 21/11/2026 23h40 (estilos de plotagem): parte oculta não desenha; o pilar sem seção some inteiro
+                linha_p, cheio_p = PARTES_DA_FIGURA[f.tipo]
+                if f.tipo == "Pilar":
+                    item.setVisible(self.parte_visivel("Pilar", linha_p) or self.parte_visivel("Pilar", cheio_p))
+                if not self.parte_visivel(f.tipo, linha_p):
+                    item.setPen(QPen(Qt.PenStyle.NoPen))
             for filho in item.childItems():                  # hachura e traços dos cantos
-                if filho.data(1) == "hachura_clara":        # cor fixa, cinza-claro
+                if filho.data(1) in ("hachura_clara", "face_sapata", "concreto_sapata"):   # cores fixas
                     continue
                 if filho.data(1) == "linhas_laje":          # 11/11/2026 10h01: só as arestas livres da laje
                     filho.setPen(QPen(Qt.PenStyle.NoPen) if selecionado else caneta)
@@ -1834,6 +2077,12 @@ class VistaPlanta(VistaDesenho2D):
                     continue
                 if filho.data(1) == "linhas_bloco":         # Q.2b2: estacas com a caneta da parte
                     filho.setPen(caneta if selecionado else self.caneta_parte("Bloco", "estacas"))
+                    continue
+                if filho.data(1) == "linhas_sondagem":      # P.17f: a cruz com a caneta do contorno
+                    filho.setPen(caneta if selecionado else self.caneta_parte("Sondagem", "contorno"))
+                    continue
+                if filho.data(1) == "linhas_cortina":       # P.6h1: estacas da cortina com a caneta da parte
+                    filho.setPen(caneta if selecionado else self.caneta_parte("Cortina", "estacas"))
                     continue
                 if filho.data(1) == "linhas_escada":        # K.9b3: degraus e seta, com a caneta da parte
                     filho.setPen(caneta if selecionado else self.caneta_parte("Escada", "degraus"))
@@ -1883,7 +2132,10 @@ class VistaPlanta(VistaDesenho2D):
                 if selecionado:
                     fundo = QColor(CORES.selecao_vista)
                     fundo.setAlpha(70)
-                item.setBrush(QBrush(fundo))
+                # 22/11/2026 00h28: o padrão da hachura de preenchimento (esquema ou estilo de plotagem)
+                parte_cheia = PARTES_DA_FIGURA[f.tipo][1]
+                padrao = self.parte(f.tipo, parte_cheia).hachura_padrao if parte_cheia and not selecionado else ""
+                item.setBrush(QBrush(fundo, ESTILOS_HACHURA.get(padrao, Qt.BrushStyle.SolidPattern)))
         self._penas_nos_itens()
 
     # --- hachuras ------------------------------------------------------------------------------------
@@ -2457,7 +2709,7 @@ class VistaPlanta(VistaDesenho2D):
                                     tuple(antes))
             return True
         if restaurar:
-            if el is not None and el.deslocamento_titulo is not None:   # já automático: nada a desfazer
+            if el is not None and getattr(el, self.campo_do_titulo(ident), None) is not None:   # já automático: nada
                 self.rotuloMovido.emit(ident, None)
             return True
         titulo = self.rotulos[ident]
@@ -2493,7 +2745,7 @@ class VistaPlanta(VistaDesenho2D):
             return
         dono = pl.elemento_da_dimensao(ident)
         el = self._elemento_do_titulo(dono or ident)
-        campo = "deslocamento_dimensao" if dono is not None else "deslocamento_titulo"
+        campo = "deslocamento_dimensao" if dono is not None else self.campo_do_titulo(ident)
         antes = getattr(el, campo, None) if el is not None else None
         antes = antes or (0.0, 0.0)
         self.rotuloMovido.emit(ident, (antes[0] + dx, antes[1] + dy))
@@ -2688,7 +2940,7 @@ class VistaPlanta(VistaDesenho2D):
 
     def pontos_em_andamento(self) -> list[tuple[float, float]]:
         """Vértices já clicados da poligonal em andamento (viga, bordo, abertura, contorno de laje, linha, polilinha)."""
-        if self.comando in ("viga", "muro", "bordo", "abertura", "laje", "escada"):
+        if self.comando in ("viga", "muro", "cortina", "bordo", "abertura", "laje", "escada"):
             return [tuple(p) for p in self.pontos_viga]
         if self.comando in ("linha", "polilinha"):
             return list(self.cliques_forma)
@@ -2717,7 +2969,7 @@ class VistaPlanta(VistaDesenho2D):
         ja_fechada = math.dist(primeiro, ultimo) <= 1e-9
         if ja_fechada:          # revisor m1: já clicou no primeiro; só conclui
             pontos = pontos[:-1]
-            if self.comando in ("viga", "muro", "bordo", "abertura", "laje"):
+            if self.comando in ("viga", "muro", "cortina", "bordo", "abertura", "laje"):
                 self.pontos_viga.pop()
             else:
                 self.cliques_forma.pop()
@@ -2727,7 +2979,7 @@ class VistaPlanta(VistaDesenho2D):
         if self.comando == "bordo":
             self.pontos_viga.append(primeiro)
             return self.concluir_viga()
-        if self.comando in ("viga", "muro"):
+        if self.comando in ("viga", "muro", "cortina"):
             # revisor M1: o domínio não aceita viga em anel (nem muro, P.6c1); o trecho de fechamento vira uma viga própria
             if not self.concluir_viga():
                 return False
@@ -3248,6 +3500,8 @@ class VistaPlanta(VistaDesenho2D):
                     return
         elif self.comando == "pilar":
             self.elementoLancado.emit("Pilar", [ponto])
+        elif self.comando == "sondagem":                # P.17f: cada clique lança um furo
+            self.elementoLancado.emit("Sondagem", [ponto])
         elif self.comando in ("bordo", "abertura") and self.forma_lancamento() != "Poligonal":
             if self.base is None:                       # 10/11/2026: primeiro canto ou centro
                 self.pontos_viga, self.base = [ponto], ponto
@@ -3272,7 +3526,7 @@ class VistaPlanta(VistaDesenho2D):
                 self.elementoLancado.emit("Escada", pontos)
                 self.ativar_selecionar()                # comando concluído volta ao Selecionar (regra de 11/11/2026)
                 return
-        elif self.comando in ("viga", "muro", "bordo", "abertura"):        # PLA-39: cada clique é um vértice; Enter ou direito conclui
+        elif self.comando in ("viga", "muro", "cortina", "bordo", "abertura"):        # PLA-39: cada clique é um vértice; Enter ou direito conclui
             if not self.pontos_viga or math.dist(self.pontos_viga[-1], ponto) > 1e-6:
                 self.pontos_viga.append(ponto)
             self.base = self.pontos_viga[-1]
@@ -3563,40 +3817,27 @@ class VistaPlanta(VistaDesenho2D):
         self._atualizar_marcador()
 
     def cancelar(self, limpar_selecao: bool = True) -> None:
-        """Esc: larga o ponto base; com nada pendente, sai do comando e volta ao Selecionar; já no Selecionar,
-        limpa a seleção (como no Revit). Trocar de pavimento cancela sem limpar a seleção."""
+        """Esc (Eng. Rodrigo, 21/11/2026): um único Esc encerra tudo o que estiver em andamento (ponto base, grip,
+        caixa de seleção, M/A/F, comando ou lançamento) e volta ao Selecionar. Já no Selecionar, sem nada pendente,
+        limpa a seleção (como no Revit)."""
+        havia_pendente = (self._grip_pendente is not None or self.linha_escolhida is not None
+                          or self._caixa is not None or self.auxiliar is not None or self.referencia is not None
+                          or self.comando is not None or self.lancamento is not None)
         self._ponto_digitado = None                     # revisão J.16: a prévia volta ao cursor
         self._arrastando_selecao = False
         if self._grip_pendente is not None:            # J.15n: Esc larga o grip escolhido
             self._grip_pendente = None
             self.previa.setPath(QPainterPath())
-            self._mostrar_grip()
-        elif self.linha_escolhida is not None and self.comando is None:
-            self.linha_escolhida = None
-            self._mostrar_grip()
-        elif self._caixa is not None:
+        self.linha_escolhida = None
+        if self._caixa is not None:
             self._caixa = None
             self.caixa_selecao.setVisible(False)
-        elif self.auxiliar is not None or self.referencia is not None:   # Esc larga M, A ou F primeiro
-            self.auxiliar, self.pontos_auxiliares, self.referencia = None, [], None
-        elif self.comando == "mover" and self.mover_flutuante:
-            self.ativar_selecionar()                    # 11/11/2026: a seleção volta ao lugar e o Mover acaba
-        elif self.comando == "laje" and self.pontos_viga:
-            self.pontos_viga, self.base = [], None      # J.3: larga o contorno desenhado
-        elif self.comando == "laje" and (self.vazio_escolhido is not None or self.fase_laje != "vazio"):
-            if self.fase_laje == "titulo":
-                self.fase_laje = "vazio"                # volta a escolher; o vazio continua marcado
-            else:
-                self.vazio_escolhido = None
-        elif self.base is not None:
-            self.base = self.base2 = None
-            self.pontos_viga = []
-            self.cliques_forma = []
-            if self.comando in ("mover", "estender"):
-                self.base_moveis = None                 # a prévia espera o novo ponto base
-        elif self.comando is not None:
-            self.ativar_selecionar()
-        elif self.selecao and limpar_selecao:
+        self.auxiliar, self.pontos_auxiliares, self.referencia = None, [], None
+        if self.comando is not None or self.lancamento is not None:
+            self.ativar_selecionar()                    # o Mover flutuante devolve a seleção ao lugar
+        else:
+            self._mostrar_grip()
+        if not havia_pendente and self.selecao and limpar_selecao:
             self.elementoClicado.emit("", False)
         if self.comando is None and limpar_selecao:
             self.escNoSelecionar.emit()                 # a janela encerra o que espera seleção (viga entre pilares)
@@ -3641,7 +3882,7 @@ class VistaPlanta(VistaDesenho2D):
                 botao.blockSignals(True)
                 botao.setChecked(False)
                 botao.blockSignals(False)
-        self.comando = {"Pilar": "pilar", "Viga": "viga", "Muro": "muro", "Laje": "laje", "Bordo": "bordo", "Abertura": "abertura",
+        self.comando = {"Pilar": "pilar", "Viga": "viga", "Muro": "muro", "Cortina": "cortina", "Sondagem": "sondagem", "Laje": "laje", "Bordo": "bordo", "Abertura": "abertura",
                         "Escada": "escada"}[tipo]
         self.lancamento = {"tipo": tipo}
         self.pontos_viga = []
@@ -3773,6 +4014,7 @@ class VistaPlanta(VistaDesenho2D):
 
     def _desenhar_desenhos(self) -> None:
         self.itens_desenho: dict[str, list] = {}
+        self.itens_referencia_bloqueada: dict[str, list] = {}       # P.17g: referência externa sem seleção
         self.pontos_auto_furo: dict[str, tuple[float, float]] = {}   # ponto automático do texto de cada furo (m)
         cor_layer = QColor(self.cores["titulo"])
         desenhos = self._expandir_detalhes(self._desenhos_do_pavimento(), cor_layer)
@@ -3789,45 +4031,32 @@ class VistaPlanta(VistaDesenho2D):
         A geometria cresce com a escala da vista (estructo.desenho.detalhes_tipicos); textos e cotas ficam em mm de
         papel, e a cota mostra a medida do objeto detalhado."""
         from estructo.desenho import detalhes_tipicos as dt
+        from estructo.desenho import referencia_externa as rx
         saida = []
         for d in desenhos:
             if d.tipo != "Detalhe" or not d.pontos:
                 saida.append(d)
                 continue
-            if not getattr(self, "referencias_visiveis", True) and isinstance(d.conteudo, dict) \
-                    and d.conteudo.get("tamanho_real"):
-                continue                                      # Modelo › Ligar/desligar referências externas
+            referencia = isinstance(d.conteudo, dict) and bool(d.conteudo.get("tamanho_real"))
+            cfg = rx.config(d) if referencia else None
+            if referencia and (not getattr(self, "referencias_visiveis", True) or not cfg["visivel"]):
+                continue                                      # Ligar/desligar referências; P.17g: a própria oculta
             try:
                 prims, anots = dt.expandir(d, self.escala_vista)
             except (dt.ArquivoInvalido, TypeError, ValueError):
                 continue                                      # a validação do projeto acusa o conteúdo ruim
             cor = QColor(d.cor) if d.cor else cor_layer
-            caminho = QPainterPath()
-            for p in prims:
-                if p.tipo in ("Linha", "Polilinha"):
-                    caminho.moveTo(*p.pontos[0])
-                    for q in p.pontos[1:]:
-                        caminho.lineTo(*q)
-                    if p.fechada:
-                        caminho.closeSubpath()
-                elif p.tipo == "Círculo":
-                    caminho.addEllipse(QPointF(*p.pontos[0]), p.raio, p.raio)
-                else:                                         # Arco: no Qt o y da cena cresce para cima (vista)
-                    cx, cy = p.pontos[0]
-                    caminho.moveTo(cx + p.raio * math.cos(p.inicio), cy + p.raio * math.sin(p.inicio))
-                    caminho.arcTo(QRectF(cx - p.raio, cy - p.raio, 2 * p.raio, 2 * p.raio),
-                                  -math.degrees(p.inicio), -math.degrees(p.varredura))
-            raiz = QGraphicsPathItem(caminho)
-            raiz.setData(4, d.id)
-            raiz.setData(1, "desenho")
-            if d.cor:
-                raiz.setData(6, d.cor)
-            caneta = QPen(cor, 1.0)
-            caneta.setCosmetic(True)
-            raiz.setPen(caneta)
-            raiz.setZValue(Z_ROTULO)
-            self.cena.addItem(raiz)
-            self.itens_desenho.setdefault(d.id, []).append(raiz)
+            if referencia and cfg["cores_originais"] and len(cfg["cores"]) == len(d.conteudo.get("primitivas", [])):
+                # P.17g: as cores do DXF, um caminho por cor; branco/preto (ACI 7) na cor do texto do fundo atual
+                grupos: dict[str, list] = {}
+                for p, c in zip(prims, cfg["cores"]):
+                    grupos.setdefault(self.cores["texto"] if c in ("#FFFFFF", "#000000") else c, []).append(p)
+                grupos_de_cor = list(grupos.items())
+            else:
+                grupos_de_cor = [("", prims)]
+            for cor_grupo, prims_grupo in grupos_de_cor:
+                self._desenhar_primitivas_do_detalhe(d, prims_grupo, QColor(cor_grupo) if cor_grupo else cor,
+                                                     bloqueada=bool(referencia and cfg["bloqueada"]))
             for parte, original in anots:
                 if parte.tipo.startswith("Cota "):           # a medida do objeto, não a do modelo aumentado
                     g = self.geometria_da_cota(original.tipo, original.pontos, original.orientacao, "")
@@ -3838,6 +4067,40 @@ class VistaPlanta(VistaDesenho2D):
                 parte._dono = d.id
                 saida.append(parte)
         return saida
+
+    def _desenhar_primitivas_do_detalhe(self, d, prims: list, cor: QColor, bloqueada: bool = False) -> None:
+        """Geometria do detalhe (ou de uma cor da referência externa) num caminho; P.17g: a referência com a seleção
+        bloqueada não leva o ID (o clique e a janela não a pegam) e fica em `itens_referencia_bloqueada`."""
+        caminho = QPainterPath()
+        for p in prims:
+            if p.tipo in ("Linha", "Polilinha"):
+                caminho.moveTo(*p.pontos[0])
+                for q in p.pontos[1:]:
+                    caminho.lineTo(*q)
+                if p.fechada:
+                    caminho.closeSubpath()
+            elif p.tipo == "Círculo":
+                caminho.addEllipse(QPointF(*p.pontos[0]), p.raio, p.raio)
+            else:                                         # Arco: no Qt o y da cena cresce para cima (vista)
+                cx, cy = p.pontos[0]
+                caminho.moveTo(cx + p.raio * math.cos(p.inicio), cy + p.raio * math.sin(p.inicio))
+                caminho.arcTo(QRectF(cx - p.raio, cy - p.raio, 2 * p.raio, 2 * p.raio),
+                              -math.degrees(p.inicio), -math.degrees(p.varredura))
+        raiz = QGraphicsPathItem(caminho)
+        caneta = QPen(cor, 1.0)
+        caneta.setCosmetic(True)
+        raiz.setPen(caneta)
+        raiz.setZValue(Z_ROTULO)
+        self.cena.addItem(raiz)
+        if bloqueada:
+            raiz.setData(1, "referencia_bloqueada")
+            self.itens_referencia_bloqueada.setdefault(d.id, []).append(raiz)
+            return
+        raiz.setData(4, d.id)
+        raiz.setData(1, "desenho")
+        if d.cor:
+            raiz.setData(6, cor.name().upper())
+        self.itens_desenho.setdefault(d.id, []).append(raiz)
 
     def _desenhar_furos_viga(self) -> None:
         """J.3b (PLA-09): o quadro do furo com o X na faixa da viga e o título vermelho embaixo, em três linhas
@@ -3917,7 +4180,8 @@ class VistaPlanta(VistaDesenho2D):
         if not self._cargas_visiveis():
             return set()
         pav = self._pavimento_ativo_obj()
-        return {lj.id for lj in (pav.lajes if pav is not None else ()) if lj.cargas}
+        return {lj.id for lj in (pav.lajes if pav is not None else ())
+                if any(not getattr(c, "regiao", None) for c in lj.cargas)}     # D-468: só a região não pinta a laje
 
     def _texto_carga(self, texto: str, ponto, angulo: float, cor: str, pai, alinhar: str = "centro") -> TextoCad:
         """Texto Romans de `ALTURA_TEXTO_MM` com o meio da altura em `ponto`: centrado, começando ou terminando nele."""
@@ -3952,7 +4216,26 @@ class VistaPlanta(VistaDesenho2D):
         cores = CORES_CARGAS[self.fundo_e_escuro()]
         mm = lambda v: pl.altura_no_modelo(v, self.escala_vista)       # noqa: E731
         for laje in pav.lajes:
-            if laje.cargas and len(laje.contorno) >= 3:
+            inteiras = [c for c in laje.cargas if not getattr(c, "regiao", None)]
+            for c in laje.cargas:                       # D-468: região com contorno tracejado, véu e «CD» no centroide
+                if getattr(c, "regiao", None) and len(c.regiao) >= 3:
+                    pts = [tuple(map(float, q)) for q in c.regiao]
+                    item = QGraphicsPolygonItem(QPolygonF([QPointF(*q) for q in pts]))
+                    caneta = QPen(QColor(cores["texto"]), 0)
+                    caneta.setStyle(Qt.PenStyle.DashLine)
+                    item.setPen(caneta)
+                    veu = QColor(cores["regiao"])      # cor própria: a laje inteira carregada também fica verde
+                    veu.setAlpha(170)
+                    item.setBrush(QBrush(veu))
+                    item.setZValue(Z["Laje"] + 0.5)
+                    item.setData(1, "carga_regiao")
+                    self.cena.addItem(item)
+                    # junto do vértice de cima mais à esquerda, por dentro (longe do título da laje, no centro)
+                    folga = mm(cp.ALTURA_TEXTO_MM)
+                    topo = min(pts, key=lambda q: (-round(q[1], 6), q[0]))
+                    self._texto_carga(cp.rotulo_area([c]), (topo[0] + 0.5 * folga, topo[1] - 1.2 * folga), 0.0,
+                                      cores["texto"], item, alinhar="esquerda")
+            if inteiras and len(laje.contorno) >= 3:
                 # como no TQS: junto da borda de baixo, encostado à direita (longe do título da viga de baixo)
                 xs, ys = [q[0] for q in laje.contorno], [q[1] for q in laje.contorno]
                 folga = mm(cp.ALTURA_TEXTO_MM)
@@ -3962,7 +4245,7 @@ class VistaPlanta(VistaDesenho2D):
                     raiz.setData(1, "carga_area")
                     raiz.setZValue(Z_ROTULO - 0.6)
                     self.cena.addItem(raiz)
-                    self._texto_carga(cp.rotulo_area(laje.cargas), base, 0.0, cores["texto"], raiz, alinhar="direita")
+                    self._texto_carga(cp.rotulo_area(inteiras), base, 0.0, cores["texto"], raiz, alinhar="direita")
             for c in getattr(laje, "cargas_lineares", ()) or ():
                 pts = [tuple(map(float, q)) for q in c.pontos]
                 if len(pts) < 2:
@@ -3986,26 +4269,31 @@ class VistaPlanta(VistaDesenho2D):
         eixos = {f.elemento_id: (f.eixo_centroide or f.eixo) for f in self.figuras
                  if f.camada == "ativo" and f.tipo == "Viga"}
         for viga in pav.vigas:
-            pts = [tuple(map(float, q)) for q in eixos.get(viga.id, ())]
-            if not viga.cargas or len(pts) < 2:
-                continue
+            inteiras = [c for c in viga.cargas if getattr(c, "trecho", None) is None]
+            # D-467: a carga do trecho tem o retângulo e o «CL» só no trecho (pelo eixo do lançamento)
+            grupos = [([tuple(map(float, q)) for q in eixos.get(viga.id, ())], inteiras)] if inteiras else []
+            grupos += [(cp.subpolilinha(viga.pontos, *c.trecho), [c]) for c in viga.cargas
+                       if getattr(c, "trecho", None) is not None]
             meia = float(viga.b) * (0.5 - cp.RECUO_VIGA)
-            caminho = QPainterPath()
-            caminho.setFillRule(Qt.FillRule.WindingFill)
-            for a, b in zip(pts, pts[1:]):
-                quad = cp.faixa(a, b, meia)
-                if quad:
-                    caminho.addPolygon(QPolygonF([QPointF(*q) for q in quad]))
-                    caminho.closeSubpath()
-            item = QGraphicsPathItem(caminho)
-            item.setPen(QPen(Qt.PenStyle.NoPen))
-            item.setBrush(QBrush(QColor(cores["viga"])))
-            item.setZValue(Z["Viga"] + 0.3)
-            item.setData(1, "carga_viga")
-            self.cena.addItem(item)
-            a, b = cp.trecho_mais_longo(pts)
-            meio = ((a[0] + b[0]) / 2, (a[1] + b[1]) / 2)
-            self._texto_carga(cp.rotulo_linear(viga.cargas), meio, cp.angulo_legivel(a, b), cores["texto"], item)
+            for pts, cargas in grupos:
+                if len(pts) < 2:
+                    continue
+                caminho = QPainterPath()
+                caminho.setFillRule(Qt.FillRule.WindingFill)
+                for a, b in zip(pts, pts[1:]):
+                    quad = cp.faixa(a, b, meia)
+                    if quad:
+                        caminho.addPolygon(QPolygonF([QPointF(*q) for q in quad]))
+                        caminho.closeSubpath()
+                item = QGraphicsPathItem(caminho)
+                item.setPen(QPen(Qt.PenStyle.NoPen))
+                item.setBrush(QBrush(QColor(cores["viga"])))
+                item.setZValue(Z["Viga"] + 0.3)
+                item.setData(1, "carga_viga")
+                self.cena.addItem(item)
+                a, b = cp.trecho_mais_longo(pts)
+                meio = ((a[0] + b[0]) / 2, (a[1] + b[1]) / 2)
+                self._texto_carga(cp.rotulo_linear(cargas), meio, cp.angulo_legivel(a, b), cores["texto"], item)
         for c in getattr(pav, "cargas_pontuais", ()):
             if not c.pontos:
                 continue
@@ -4061,6 +4349,38 @@ class VistaPlanta(VistaDesenho2D):
             texto = (a1[0] + u[0] * mm(1.0), a1[1] + u[1] * mm(1.0) - mm(cp.ALTURA_TEXTO_MM) / 2)
             alinhar = "esquerda" if u[0] >= -1e-9 else "direita"
             itens = [raiz, self._texto_carga(cp.rotulo_impacto(c), texto, 0.0, cores["impacto"], raiz, alinhar=alinhar)]
+            self.cena.addItem(raiz)
+            self.itens_desenho[c.id] = itens
+        for c in getattr(pav, "cargas_reservatorio", ()):  # D-470: base cheia, tampa tracejada, «RS1 1.000 L» e o peso
+            if not c.pontos or not c.diametro > 0:
+                continue
+            cx, cy = c.ponto
+            rb = float(c.diametro) / 2
+            raiz = QGraphicsEllipseItem(cx - rb, cy - rb, 2 * rb, 2 * rb)
+            raiz.setData(4, c.id)
+            raiz.setData(1, "carga_reservatorio")
+            raiz.setData(6, cores["reservatorio"])
+            caneta = QPen(QColor(cores["reservatorio"]), 1.4)
+            caneta.setCosmetic(True)
+            raiz.setPen(caneta)
+            veu = QColor(cores["reservatorio"])
+            veu.setAlpha(40)
+            raiz.setBrush(QBrush(veu))
+            raiz.setZValue(Z_ROTULO - 0.8)
+            itens = [raiz]
+            from estructo.cargas.reservatorios import POR_CODIGO
+            modelo = POR_CODIGO.get(c.modelo)
+            if modelo is not None and modelo.diametro_tampa > c.diametro:
+                rt = modelo.diametro_tampa / 2
+                tampa = QGraphicsEllipseItem(cx - rt, cy - rt, 2 * rt, 2 * rt, raiz)
+                tracejada = QPen(QColor(cores["reservatorio"]), 1.0, Qt.PenStyle.DashLine)
+                tracejada.setCosmetic(True)
+                tampa.setPen(tracejada)
+                tampa.setBrush(QBrush(Qt.BrushStyle.NoBrush))
+            passo = mm(cp.ALTURA_TEXTO_MM) * 1.6
+            l1, l2 = cp.rotulo_reservatorio(c)
+            itens += [self._texto_carga(l1, (cx, cy + passo / 2), 0.0, cores["reservatorio"], raiz),
+                      self._texto_carga(l2, (cx, cy - passo / 2), 0.0, cores["reservatorio"], raiz)]
             self.cena.addItem(raiz)
             self.itens_desenho[c.id] = itens
         for c in getattr(pav, "cargas_cobertura", ()):     # D-464: contorno tracejado, véu leve e «CB g/q tf/m2»
@@ -4124,9 +4444,14 @@ class VistaPlanta(VistaDesenho2D):
             self.itens_desenho[obj.id] = [raiz]
 
     # --- Linha (temporária) e Espelhar (pedidos de 09/11/2026 22h34 a 22h36) ---------------------------
+    def _eixos_visiveis(self) -> list:
+        """Eixos do edifício que aparecem nesta planta (21/11/2026: o apagado numa planta só some dela)."""
+        from estructo.modelo.elementos import eixo_visivel
+        return [x for x in (self.edificio.eixos if self.edificio is not None else ())
+                if eixo_visivel(x, self.pavimento_ativo)]
+
     def _segmentos_dos_eixos(self) -> list:
-        return [tuple(tuple(q) for q in x.pontos) for x in (self.edificio.eixos if self.edificio is not None else ())
-                if len(x.pontos) == 2]
+        return [tuple(tuple(q) for q in x.pontos) for x in self._eixos_visiveis() if len(x.pontos) == 2]
 
     def _desenhar_eixos(self) -> None:
         """J.3i: eixos de locação do edifício (em todas as plantas): traço-ponto com a bolha do nome nas duas pontas."""
@@ -4140,7 +4465,7 @@ class VistaPlanta(VistaDesenho2D):
         fonte.setStyleHint(QFont.StyleHint.SansSerif)
         fonte.setPointSizeF(10.0)
         r = mm(estilo.eixo_raio_bolha_mm)
-        for eixo in self.edificio.eixos:
+        for eixo in self._eixos_visiveis():
             if len(eixo.pontos) != 2 or math.dist(*eixo.pontos) <= 1e-9:
                 continue
             (ax, ay), (bx, by) = eixo.pontos
@@ -4167,6 +4492,8 @@ class VistaPlanta(VistaDesenho2D):
                 cheia = QPen(cor, 1.0)
                 cheia.setCosmetic(True)
                 bolha.setPen(cheia)
+                # 21/11/2026 23h07: hachura cinza-escuro (nível 251) no círculo, pelo esquema (Eixo, bolha)
+                bolha.setBrush(QColor(self.fundo_parte("Eixo", "bolha")))
                 bolha.setData(1, "bolha_eixo")
                 t = TextoCad(eixo.nome, raiz)
                 t.setFont(fonte)
@@ -4174,6 +4501,8 @@ class VistaPlanta(VistaDesenho2D):
                 bw, bh = t.boundingRect().width(), t.boundingRect().height()
                 t.setTransform(QTransform().translate(-bw / 2, -bh / 2))
                 self._anotacao(t, estilo.eixo_texto_mm, t.font())
+                if self.modo_plotagem:          # 21/11/2026 23h27: o traço do título dos elementos (0,3 mm)
+                    t.espessura_papel = (ESPESSURA_TITULO_MM, estilo.eixo_texto_mm)
                 t.setPos(*c)
                 itens += [bolha, t]
             self.cena.addItem(raiz)
@@ -4567,14 +4896,14 @@ class VistaPlanta(VistaDesenho2D):
         """Enter ou botão direito no lançamento da viga: com dois pontos ou mais, lança a viga e segue no comando."""
         if self.comando in ("linha", "polilinha"):
             return self.concluir_cadeia()
-        if self.comando not in ("viga", "muro", "bordo", "abertura"):
+        if self.comando not in ("viga", "muro", "cortina", "bordo", "abertura"):
             return False
         minimo = 3 if self.comando == "abertura" else 2      # J.3: a abertura é um polígono fechado
         if self.comando == "abertura" and 0 < len(self.pontos_viga) < minimo:
             return False                                # poucos pontos: continua desenhando
         pontos, self.pontos_viga, self.base = list(self.pontos_viga), [], None
         if len(pontos) >= minimo:
-            self.elementoLancado.emit({"viga": "Viga", "muro": "Muro", "bordo": "Bordo", "abertura": "Abertura"}[self.comando],
+            self.elementoLancado.emit({"viga": "Viga", "muro": "Muro", "cortina": "Cortina", "bordo": "Bordo", "abertura": "Abertura"}[self.comando],
                                       pontos)
         self._atualizar_marcador()
         return len(pontos) >= minimo
@@ -4583,7 +4912,7 @@ class VistaPlanta(VistaDesenho2D):
         """U (MOD-22): tira o último vértice sem sair do comando. Viga, bordo, abertura e laje; desde 11/11/2026 também a
         Linha e a Polilinha (o último segmento sai e o ponto volta ao início dele), as formas e as anotações de vários
         cliques (o último clique sai)."""
-        if self.comando in ("viga", "muro", "bordo", "abertura", "laje", "escada"):
+        if self.comando in ("viga", "muro", "cortina", "bordo", "abertura", "laje", "escada"):
             if not self.pontos_viga:
                 return False
             self.pontos_viga.pop()
@@ -4660,7 +4989,7 @@ class VistaPlanta(VistaDesenho2D):
                 caminho.closeSubpath()
                 caminho.moveTo(*a)
                 caminho.lineTo(*b)
-        elif self.comando in ("viga", "muro", "bordo") and self.pontos_viga and self.ponto_cursor is not None:
+        elif self.comando in ("viga", "muro", "cortina", "bordo") and self.pontos_viga and self.ponto_cursor is not None:
             caminho.moveTo(*self.pontos_viga[0])
             for q in self.pontos_viga[1:] + [self.ponto_cursor]:
                 caminho.lineTo(*q)

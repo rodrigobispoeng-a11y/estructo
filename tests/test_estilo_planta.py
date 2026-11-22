@@ -48,7 +48,7 @@ def test_janela_muda_letra_bolha_linha_e_cor_dos_eixos(qtbot):
         return itens[0], bolha, texto
 
     raiz, bolha, texto = partes()
-    assert bolha.rect().width() == pytest.approx(2 * 4.0 * 50 / 1000)      # raio de 4 mm a 1:50 = 0,20 m
+    assert bolha.rect().width() == pytest.approx(2 * 8.0 * 50 / 1000)      # raio de 8 mm a 1:50: círculo de 0,80 m
     altura_antes = texto.sceneBoundingRect().height()
     dialogo = JanelaEstilosPlanta(janela.projeto.estilo_planta, janela)
     assert not dialogo.barra.botao_aplicar.isEnabled()                    # nada alterado
@@ -62,8 +62,8 @@ def test_janela_muda_letra_bolha_linha_e_cor_dos_eixos(qtbot):
     raiz, bolha, texto = partes()
     assert janela.projeto.estilo_planta.eixo_cor == "#FF0000"
     assert bolha.rect().width() == pytest.approx(2 * 6.0 * 50 / 1000)      # 6 mm a 1:50 = 0,30 m
-    # mesma fonte: a altura do texto cresce na razão 6 / 3
-    assert texto.sceneBoundingRect().height() / altura_antes == pytest.approx(2.0, rel=1e-6)
+    # mesma fonte: a altura do texto cresce na razão 6 / 3,2 (padrão de 21/11/2026 23h27)
+    assert texto.sceneBoundingRect().height() / altura_antes == pytest.approx(6.0 / 3.2, rel=1e-6)
     assert raiz.pen().style() == Qt.PenStyle.CustomDashLine and not raiz.pen().isCosmetic()
     # tracejada 4 mm + 2 mm no papel; o Qt guarda em larguras da caneta (0,5 mm): 8 e 4
     assert raiz.pen().dashPattern() == pytest.approx([8.0, 4.0])

@@ -38,7 +38,7 @@ def test_lancar_cargas_na_laje_com_unidade_do_perfil(qtbot):
     assert j.barra.botao_aplicar.isEnabled()
     j.tabela.item(1, 1).setText("abc")
     assert not j.barra.botao_aplicar.isEnabled() and "linha 2" in j.barra.motivo.text()
-    assert j.nota.text().startswith("Não comparado com o TQS")
+    assert j.nota.text().startswith("Ainda não validado")
 
 
 def test_viga_em_kn_por_metro_no_perfil_si_e_cargas_existentes(qtbot):

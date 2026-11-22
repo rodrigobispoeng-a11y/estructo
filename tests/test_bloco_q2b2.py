@@ -126,11 +126,13 @@ def test_figura_do_bloco_na_planta():
     b = bl.bloco_sob_pilares(ed, fund.id, ["P1"], ar.CATALOGO[3][0], 0.4, nome="B1")
     fund.blocos.append(b)
     (f,) = [x for x in pl.figuras_da_planta(ed, fund.id) if x.tipo == "Bloco"]
-    assert f.titulo == "B1" and f.dimensao == f"h={round(b.altura * 100)}"
-    assert len(f.arestas) == 3 * pl.LADOS_ESTACA                 # 3 estacas, cada uma um polígono de 32 lados
-    raio = {round(math.dist(a, q), 9) for a, _ in f.arestas for _, q in bl.estacas_na_planta(b)
-            if math.dist(a, q) < 0.3}
-    assert raio == {0.2}
+    # rótulo de 21/11/2026 23h (Eng. Rodrigo): B/L, HF e NE/Ø (substitui o "h=" do Q.2b2)
+    assert f.titulo == "B1" and f.dimensao_superior.startswith(f"HF={round(b.altura * 100)}\nNE=3 Ø=40")
+    # 3 estacas Ø 40 com o símbolo de 21/11/2026 (r = 0,20): tudo a até 1,35 r do centro de uma delas, com pontos
+    # no círculo (r) e nas pontas da cruz (1,35 r)
+    centros = [q for _, q in bl.estacas_na_planta(b)]
+    dist = {round(min(math.dist(p, q) for q in centros), 9) for a in f.arestas for p in a}
+    assert max(dist) == pytest.approx(0.27) and 0.2 in dist
 
 
 def test_lancar_bloco_pela_tela(janela_planta):

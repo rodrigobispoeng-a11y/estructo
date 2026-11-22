@@ -19,7 +19,7 @@ from dataclasses import replace
 
 from PySide6.QtCore import Qt
 from PySide6.QtWidgets import (
-    QCheckBox, QComboBox, QHBoxLayout, QHeaderView, QLabel, QListWidget, QSplitter, QTableWidget, QTableWidgetItem, QTabWidget,
+    QCheckBox, QComboBox, QHBoxLayout, QHeaderView, QLabel, QListWidget, QPushButton, QSplitter, QTableWidget, QTableWidgetItem, QTabWidget,
     QVBoxLayout, QWidget)
 
 from estructo.fundacoes.blocos import bielas as bt
@@ -48,8 +48,8 @@ SOLUCOES = (("Elástica (energia mínima)", "elástica"), ("Mínimo aço (caminh
 CAMADAS = (("bielas", "Bielas"), ("tirantes", "Tirantes, arranque e suspensão"), ("nodal", "Região nodal"),
            ("rotulos", "Forças nas barras"), ("setas", "Cargas e reações (3D)"),
            ("aproveitamento", "Aproveitamento das estacas (planta)"))
-AVISO_TQS = "Resultado ainda não comparado com o TQS."
-DETALHE_TQS = "A comparação com o TQS é o item Q.5j do roteiro e faz parte do gate G10B; até lá, nenhuma paridade."
+AVISO_TQS = "Resultado ainda não validado."
+DETALHE_TQS = "A validação é o item Q.5j do roteiro e faz parte do gate G10B; até lá, o resultado não é declarado validado."
 # P.12d1: cabeçalhos curtos, com a explicação na dica
 COLUNAS_REACOES = (("Estaca", "Identificação da estaca"),
                    ("R comb. (kN)", "Reação na combinação escolhida, com o peso próprio do bloco quando a combinação o "
@@ -124,6 +124,14 @@ class VisualizadorBloco(QWidget):
         barra.adicionar("Reações:", self.metodo)
         barra.adicionar("Bielas e tirantes:", self.solucao, 1)
         barra.adicionar("Camadas:", self.botao_camadas)
+        # Q.7: o bloco flexível pelo modelo sólido, numa janela própria (o cálculo leva alguns segundos)
+        self.botao_solido = QPushButton("Sólido 3D e tensões…")
+        self.botao_solido.setObjectName("botaoBlocoSolido")
+        self.botao_solido.setToolTip("Bloco flexível pelo modelo sólido: campo de tensões, reações, cortes e "
+                                     "dimensionamento da combinação escolhida")
+        self.botao_solido.clicked.connect(self.abrir_solido)
+        self.janela_solido = None
+        barra.adicionar("", self.botao_solido)
         hexa = lambda rgb: "#" + "".join(f"{int(round(c * 255)):02X}" for c in rgb)
         legenda = QLabel(f"<span style='color:{hexa(vb.COMPRESSAO)}'>■</span> compressão (bielas tracejadas na "
                          f"planta) &nbsp; <span style='color:{hexa(vb.TRACAO)}'>■</span> tração &nbsp; "
@@ -224,6 +232,16 @@ class VisualizadorBloco(QWidget):
         self.metodo.currentIndexChanged.connect(self._metodo_mudou)
         self.solucao.currentIndexChanged.connect(self.atualizar)
         self._metodo_mudou()
+
+    def abrir_solido(self) -> None:
+        """Q.7: janela do bloco flexível (sólido 3D) com a combinação escolhida."""
+        from estructo_ui.blocos.campo_tensoes import JanelaBlocoFlexivel
+        c = self.combinacoes[self.combinacao.currentIndex()]
+        self.janela_solido = JanelaBlocoFlexivel(self.bloco, c.carregamento)
+        self.janela_solido.setWindowTitle(f"Bloco {self.bloco.id} — sólido 3D — {c.nome}")
+        self.janela_solido.resize(1400, 900)
+        self.janela_solido.show()
+        self.janela_solido.calcular()
 
     # ------------------------------------------------------------------ cálculo (só chama o domínio)
     def criterios_atuais(self) -> ParametrosBlocos:

@@ -15,8 +15,14 @@ SEL = QItemSelectionModel.SelectionFlag
 
 
 def _projeto(perfil="TQS") -> Projeto:
+    from estructo.modelo import elementos as el
     e = Edificio("Torre", pavimentos=[Pavimento("Térreo", 0.0, 3.0, "Térreo"),
                                       Pavimento("Tipo", 3.0, 2.88, "Tipo", repeticoes=8)])
+    # 22/11/2026: a lista de seções da barra vem do modelo; uma viga 20x60 no Tipo e um pilar 30x30
+    e.pavimentos[1].vigas.append(el.Viga(nome="V1", b=0.20, h=0.60, pontos=[(0.0, 0.0), (4.0, 0.0)]))
+    p1 = el.Pilar("P1")
+    p1.lances = [el.LancePilar(e.pavimentos[0].id, b=0.30, h=0.30)]
+    e.pilares.append(p1)
     return Projeto(obra=Obra("X", autores=["A"]), perfil_unidades=perfil, edificios=[e],
                    materiais=[Material("C30", "concreto", 30.0)],
                    secoes=[Secao("V 20x60", "retangular", {"b": 0.20, "h": 0.60}),
@@ -108,7 +114,7 @@ def test_barra_de_opcoes_so_com_comando_ativo(janela, qtbot):
     # J.2: captura no pilar (PLA-46); J.2g (MOD-17): b e h digitados, a seção do catálogo é opcional
     assert list(barra.campos) == ["secao", "b", "h", "dfs", "referencia", "carga", "captura"]
     secao = barra.campos["secao"]
-    assert [secao.itemText(i) for i in range(secao.count())] == ["Pelas dimensões (b × h)", "V 20x60", "P 30x30"]
+    assert [secao.itemText(i) for i in range(secao.count())] == ["Pelas dimensões (b × h)", "V 20x60"]   # só as de viga do modelo
     # unidade de apresentação do projeto (perfil TQS): carga linear em tf/m, DFS em cm
     assert barra.campos["carga"].rotulo_unidade.text() == "tf/m"
     assert barra.campos["dfs"].rotulo_unidade.text() == "cm"

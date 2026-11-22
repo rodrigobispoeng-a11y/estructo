@@ -3,7 +3,7 @@
 Oráculos independentes (contas à mão, sem o código):
 - muro do exemplo L-INT (`test_muro_p6c1._lint`): H = 4,45 m, h = 0,25 m, então a altura útil do fuste é
   H − h = 4,45 − 0,25 = 4,20 m (o aterro até o topo do fuste);
-- empuxo do edifício padrão (`Empuxo()`, P.6c7): q = 10 kPa, sem nível d'água;
+- empuxo do edifício padrão (`Empuxo()`, P.6c7): q = 20 kPa (D-450, antes 10 kPa), sem nível d'água;
 - a regra de herança é a das fases do MuroCalc (`murocalc/fases.py`, `valores`, só leitura): o campo None vale o da
   etapa anterior; a primeira parte do muro (aterro H − h, q e NA do empuxo efetivo, situação Permanente).
 """
@@ -34,10 +34,10 @@ def test_padroes():
 
 
 def test_lista_vazia_vale_uma_etapa_unica_travada():
-    """Sem etapas: "Única", travada, aterro 4,45 − 0,25 = 4,20 m, q = 10 kPa e sem NA (empuxo padrão), Permanente."""
+    """Sem etapas: "Única", travada, aterro 4,45 − 0,25 = 4,20 m, q = 20 kPa e sem NA (empuxo padrão, D-450), Permanente."""
     proj, ed, _tipo, m = _com_muro()
     (u,) = mu.etapas_efetivas(ed, m)
-    assert u == E("Única", True, pytest.approx(4.20, abs=1e-12), 10.0, None, "Permanente")
+    assert u == E("Única", True, pytest.approx(4.20, abs=1e-12), 20.0, None, "Permanente")
     assert not _erros(proj)
 
 

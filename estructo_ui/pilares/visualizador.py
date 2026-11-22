@@ -30,8 +30,8 @@ CAMADAS = (("superficie", "Superfície de interação"), ("malha", "Malha da sup
            ("plano_nmx", "Plano N-Mx (só na combinação)"), ("plano_nmy", "Plano N-My (só na combinação)"))
 MODOS_3D = (("envoltoria", "Envoltória (cores por N)"), ("combinacao", "Combinação (planos de corte)"))
 UNIDADES = {"tf": (1.0 / KN_POR_TF, "tf", "tf·m"), "kN": (1.0, "kN", "kN·m")}
-AVISO_TQS = "Resultado ainda não comparado com o TQS."
-DETALHE_TQS = "A comparação com o TQS é o item U.8 do roteiro e faz parte do gate G10P; até lá, nenhuma paridade."
+AVISO_TQS = "Resultado ainda não validado."
+DETALHE_TQS = "A validação é o item U.8 do roteiro e faz parte do gate G10P; até lá, o resultado não é declarado validado."
 
 
 def _fmt(v: float, casas: int = 2) -> str:

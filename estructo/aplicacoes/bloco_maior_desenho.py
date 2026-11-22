@@ -47,7 +47,10 @@ class GeometriaB10:
         por = {p.familia: p for p in pecas}
         self.gx, self.gy = por["gaiola x"], por["gaiola y"]
         self.pele = por["pele"]
-        self.tirantes = {d: [p for p in pecas if p.familia == f"faixa {d}"] for d in ("x", "y")}
+        # tirantes sobre as linhas de estacas, ou a malha uniforme dos blocos fora de grade (D-437), que ocupa o lugar
+        # deles (U assentado na gaiola, posicao None, na largura toda)
+        self.tirantes = {d: [p for p in pecas if p.familia in (f"faixa {d}", f"malha {d}")] for d in ("x", "y")}
+        self.uniforme = any(p.familia.startswith("malha") for p in pecas)
         x0, x1, y0, y1 = ar._retangulo(bloco)
         self.caixa = (x0, y0, x1, y1)
         c = bloco.cobrimento
@@ -73,7 +76,7 @@ class GeometriaB10:
     def z_tirante(self, peca: ar.Peca) -> float:
         """Eixo (m) do tirante: na camada da direção dele; o da 2ª camada (Q.9f5) a ø + av acima."""
         f_ = peca.bitola / 1000.0
-        base = self.b.embutimento + self.malha + (0.0 if peca.familia == "faixa x" else self.camada_x)
+        base = self.b.embutimento + self.malha + (0.0 if peca.familia.endswith(" x") else self.camada_x)
         z = base + f_ / 2.0
         if peca.camada == 2:
             z += f_ + max(ar.LIVRE_MIN / 100.0, f_, 0.5 * ar.DMAX_AGREGADO / 100.0)
@@ -83,7 +86,7 @@ class GeometriaB10:
         """Meio reto (m) do tirante, pelo eixo das pernas: a medida da peça menos ø, sem passar da face de dentro da
         pele (o reto da peça é arredondado para cima, como o N2 do B10: 382 de 381,5)."""
         x0, y0, x1, y1 = self.caixa
-        lado = (x1 - x0) if peca.familia == "faixa x" else (y1 - y0)
+        lado = (x1 - x0) if peca.familia.endswith(" x") else (y1 - y0)
         livre = lado - 2 * (self.cp + self.fp)
         return (min(peca.trechos[1] / 100.0, livre) - peca.bitola / 1000.0) / 2.0
 
@@ -91,6 +94,16 @@ class GeometriaB10:
         """(a, b): eixos extremos (m) da faixa do tirante, centrada na estaca e com a meia largura da mais estreita das
         faixas da direção (Eng. Rodrigo, 21/11/2026: as faixas com o mesmo espaçamento de barras)."""
         d = peca.familia.split()[1]
+        if peca.posicao is None:
+            # malha uniforme (D-437), por cima da gaiola: a barra da ponta fica fora da dobra dos U de baixo da outra
+            # direção (a gaiola y para a malha x; a gaiola x e a malha x para a malha y), que sobem junto das faces
+            x0, y0, x1, y1 = self.caixa
+            lo, hi = (y0, y1) if d == "x" else (x0, x1)
+            outras = [self.fgy] if d == "x" else [self.fgx] + [q.bitola / 1000.0 for q in self.tirantes["x"]]
+            # (o U de baixo da gaiola fica um ø para dentro do ∩, `GeometriaB10`)
+            borda = max(self._borda(d), self.cp + self.fp + max(o + self._dobra(o) for o in outras)
+                        + peca.bitola / 2000.0)
+            return lo + borda, hi - borda
         meia = min(self._meia_faixa(p) for p in self.tirantes[d] if p.bitola == peca.bitola
                    and p.quantidade == peca.quantidade and p.camada == peca.camada)
         return peca.posicao - meia, peca.posicao + meia
@@ -118,12 +131,12 @@ class GeometriaB10:
         """Coordenadas transversais (m) das barras do tirante. Na camada de baixo, as barras da gaiola que caem na faixa
         entram nela: tirante e gaiola por igual na largura, as da gaiola intercaladas (`_arranjo`); na 2ª camada
         (Q.9f5), n barras por igual na largura."""
-        if peca.camada != 2:
+        if peca.camada != 2 and peca.posicao is not None:
             d = peca.familia.split()[1]
             return self._arranjo(d)[1][id(peca)]
         a, b = self._faixa_eixos(peca)
         n = peca.quantidade
-        return [a + (b - a) * i / (n - 1) if n > 1 else peca.posicao for i in range(n)]
+        return [a + (b - a) * i / (n - 1) if n > 1 else (a + b) / 2.0 for i in range(n)]
 
     def _dobra(self, phi_m: float) -> float:
         """ø + D/2 (m) da barra de ø_m (D: pino da NBR 6118:2023 Tabela 9.1), como a regra das camadas do bloco comum
@@ -166,7 +179,7 @@ class GeometriaB10:
         tomadas: set = set()
         zonas: list = []
         for p in self.tirantes[d]:
-            if p.camada == 2:
+            if p.camada == 2 or p.posicao is None:      # a malha uniforme não divide a largura com a gaiola
                 continue
             ta, tb = self._faixa_eixos(p)
             fmax = max(fg, p.bitola / 1000.0)
@@ -219,6 +232,22 @@ class GeometriaB10:
                 passo = (q1 - q0) / vaos_t if vaos_t > 0 else 0.0
                 for j, i in enumerate(sorted(idx, key=lambda i: us[i])):
                     us[i] = q0 + (j + o0) * passo if vaos_t > 0 else (q0 + q1) / 2.0
+        # malha uniforme (D-437): a gaiola que cairia sobre uma barra da malha (as pernas de uma e de outra junto das
+        # faces se cruzariam) sai de lado o bastante para o livre a_h (NBR 6118:2023 18.3.2.2), para o lado em que já
+        # estava; o espaçamento da gaiola (C/20) é bem maior que esse desvio
+        for p in self.tirantes[d]:
+            if p.posicao is not None:
+                continue
+            fm = p.bitola / 1000.0
+            a_h = max(ar.LIVRE_MIN / 100.0, max(fg, fm), 1.2 * ar.DMAX_AGREGADO / 100.0)
+            dmin = (fg + fm) / 2.0 + a_h
+            for i, u in enumerate(us):
+                m = min(self.posicoes_tirante(p), key=lambda w: abs(w - u))
+                if abs(u - m) < dmin:
+                    lado = 1.0 if (u > m + 1e-6 or (abs(u - m) <= 1e-6 and u < (a + b) / 2.0)) else -1.0
+                    if not a - 1e-9 <= m + lado * dmin <= b + 1e-9:      # nunca para fora das bordas
+                        lado = -lado
+                    us[i] = m + lado * dmin
         cache[d] = (us, tir)
         return cache[d]
 
@@ -246,7 +275,7 @@ class _Maior(bd._Desenho):
         self.afast_cota_corte = AFAST_COTA_CORTE_MM * self.f.mm
         self.maior = True
         self.g = GeometriaB10(bloco, arm.pecas)
-        for k in ("gx", "gy", "pele", "tirantes", "caixa", "fp", "fgx", "fgy", "o_gx", "o_gy", "camada_x", "z_bx",
+        for k in ("gx", "gy", "pele", "tirantes", "uniforme", "caixa", "fp", "fgx", "fgy", "o_gx", "o_gy", "camada_x", "z_bx",
                   "z_tx", "z_by", "z_ty"):
             setattr(self, k, getattr(self.g, k))
         self.z_tirante, self.meia_tirante = self.g.z_tirante, self.g.meia_tirante
@@ -258,11 +287,18 @@ class _Maior(bd._Desenho):
         t = self.t
         self.faixa = {"gaiola y": self._faixa(self.gy, "y", FAIXA_PLANTA_T * t, x0, y0, x1, y1),
                       "gaiola x": self._faixa(self.gx, "x", FAIXA_PLANTA_T * t, x0, y0, x1, y1)}
+        # malha uniforme (D-437) por fora da gaiola, como o B1 («8 N4 C/25» acima de «2x10 N5 C/20»)
+        for d in ("y", "x"):
+            for p in self.tirantes[d]:
+                if p.posicao is None:
+                    self.faixa[f"malha {d}"] = self._faixa(p, d, (FAIXA_PLANTA_T + 2.6) * t, x0, y0, x1, y1)
 
     def _barras_planta(self) -> None:
         """As barras de baixo em planta, uma linha por barra no trecho reto: os tirantes; a gaiola só sem tirantes."""
         x0, y0, x1, y1 = self.caixa
         f = self.f
+        if self.uniforme:       # B1, B2 e B13 do escritório: sem barras em planta, só as faixas (D-437)
+            return
         if not (self.tirantes["x"] or self.tirantes["y"]):     # com tirantes, a gaiola fora da planta (21/11/2026)
             self._gaiola_planta()
         for d in ("x", "y"):
@@ -291,7 +327,7 @@ class _Maior(bd._Desenho):
         h, c = b.altura, b.cobrimento
         v = self._corte_em(eixo)
         trechos, topo = self._forma_e_pilar(eixo, v, u0, u1)
-        self._estacas_no_corte(eixo, v, u0, u1, cota_livre=eixo == "y")
+        self._estacas_no_corte(eixo, v, u0, u1, cota_livre=eixo == "y", alem=self.uniforme)
         outra = "y" if eixo == "x" else "x"
         g = self.gx if eixo == "x" else self.gy
         fg = g.bitola / 1000.0
@@ -351,7 +387,7 @@ class _Maior(bd._Desenho):
             topo da camada dele (no papel)."""
             topo = z_min
             for peca in self.tirantes[eixo]:
-                if abs(peca.posicao - v) > 1e-6:
+                if peca.posicao is not None and abs(peca.posicao - v) > 1e-6:
                     continue
                 ft = peca.bitola / 1000.0
                 r = (ar._pino(peca.bitola, "50A") / 2.0 + peca.bitola / 20.0) / 100.0
@@ -513,6 +549,9 @@ def documento(bloco: Bloco, arm: ar.ArmacaoBloco, escala: int = bd.ESCALA) -> dd
         itens = [(g, d.faixa[f"gaiola {eixo}"], 1, 2, False, altura)]
         por_marca: dict[int, list] = {}
         for p in d.tirantes[eixo]:
+            if p.posicao is None:              # malha uniforme (D-437): croqui com a faixa da planta, «10 N2 C/25»
+                itens.append((p, d.faixa[f"malha {eixo}"], 1, 1, p.bitola >= 12.5, None))
+                continue
             por_marca.setdefault(p.marca, []).append(p)
         for ps in por_marca.values():          # faixas iguais num croqui só, «kxn» (B10: «2x9 N2»)
             iguais = len({p.quantidade for p in ps}) == 1

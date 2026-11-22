@@ -98,7 +98,10 @@ def carregar_grelha(projeto, edificio, snap: ct.AnalysisSnapshot, pavimento_id: 
     if not nivel:                                   # D-461: a carga pontual é do nível da planta
         concentradas += _pontuais_na_grelha(edificio, pav, ocorrencia, snap, geo, vigas_da_grelha, diag)
         concentradas += _coberturas_na_grelha(edificio, pav, ocorrencia, snap, geo, vigas_da_grelha, diag)   # D-464
-    return _com_cargas(snap, cargas, diag, "grelha", concentradas)
+        concentradas += _trechos_na_grelha(edificio, pav, ocorrencia, snap, geo, vigas_da_grelha, diag)      # D-467
+        concentradas += _regioes_na_grelha(edificio, pav, ocorrencia, snap, geo, vigas_da_grelha, diag)      # D-468
+        concentradas += _reservatorios_na_grelha(edificio, pav, ocorrencia, snap, geo, vigas_da_grelha, diag)  # D-470
+    return _com_cargas(snap, cargas, diag, "grelha", concentradas, usuario=_casos_do_usuario(projeto, edificio))
 
 
 def _sobre_laje(edificio, grelha, ponto) -> bool:
@@ -163,24 +166,24 @@ def _cargas_das_escadas(projeto, edificio, snap, geo, grelha, vigas, diag,
             dx, dy = c[0] - a[0], c[1] - a[1]
             posicao = min(max(((meio[0] - a[0]) * dx + (meio[1] - a[1]) * dy) / comp, 0.0), comp) if comp else 0.0
             textos = []
-            for caso in som.CASOS:
+            for caso in _casos_com_total(somas[chave], p.escada_id):
                 metade = somas[chave].get((p.escada_id, caso), 0.0) / 2
                 if metade == 0.0:
                     continue
                 m = metade * t
                 textos.append(f"{caso} {abs(m):.3f} kN·m")
-                origem = (ct.OrigemAnalitica(p.escada_id, p.revisao, "carga", None, p.ocorrencia, 1, MOTIVO[caso]),)
+                origem = (ct.OrigemAnalitica(p.escada_id, p.revisao, "carga", None, p.ocorrencia, 1, MOTIVO.get(caso, "cargas_lancadas")),)
                 concentradas.append(ct.CargaConcentrada(
                     ct.id_curto("M", caso, barra_id, p.escada_id, p.ponta, p.ocorrencia), caso, barra_id, posicao,
                     (0.0, 0.0, 0.0), (m * ux, m * uy, 0.0), origem))
             diag.append(ct.Diagnostico("aviso", "K9-ESCADA-TORCAO", f"{p.nome}: viga do balanço com torção; momento "
                                        f"no {p.ponta} (metade da carga × braço de {abs(t):.3f} m): "
                                        f"{'; '.join(textos)}, aplicado na barra mais carregada", p.escada_id))
-        for caso in som.CASOS:
+        for caso in _casos_com_total(somas[chave], p.escada_id):
             total = somas[chave].get((p.escada_id, caso), 0.0) / 2
             if total == 0.0:
                 continue
-            origem = (ct.OrigemAnalitica(p.escada_id, p.revisao, "carga", None, p.ocorrencia, 1, MOTIVO[caso]),)
+            origem = (ct.OrigemAnalitica(p.escada_id, p.revisao, "carga", None, p.ocorrencia, 1, MOTIVO.get(caso, "cargas_lancadas")),)
             for barra_id, fracao, trecho in partes:
                 _a, _b, comp = geo.trecho(barra_id)
                 largura = comp if trecho is None else trecho[1] - trecho[0]
@@ -220,12 +223,18 @@ def carregar_portico(projeto, edificio, snap: ct.AnalysisSnapshot) -> ct.Analysi
     escada, momentos = _cargas_das_vigas_de_escada(edificio, snap, gama, diag)
     momentos = list(momentos) + _pontuais_no_portico(edificio, snap, geo, vigas, lances, diag)    # D-461
     momentos += _coberturas_no_portico(edificio, snap, geo, vigas, lances, diag)                 # D-464
+    momentos += _trechos_no_portico(edificio, snap, geo, vigas, lances, diag)                    # D-467
+    momentos += _reservatorios_no_portico(edificio, snap, geo, vigas, lances, diag)              # D-470
+    impactos = cargas_de_impacto(edificio, snap)                                                 # D-465/D-471
+    momentos += impactos
     cargas += escada
     if any(p.lajes or getattr(p, "escadas", None) for p in edificio.pavimentos):
         diag.append(ct.Diagnostico("aviso", "K4-LAJES-PORTICO", "as cargas das lajes e das escadas chegam ao pórtico "
                                    "pela transferência da grelha (ANA-02, S.3b); ainda não aplicadas neste pórtico (a "
                                    "escada em balanço entre pilares já entra como barra, S.8a)"))
-    return _com_cargas(snap, cargas, diag, "ELU_vertical", concentradas=momentos, superficie=superficie)
+    return _com_cargas(snap, cargas, diag, "ELU_vertical", concentradas=momentos, superficie=superficie,
+                       usuario=_casos_do_usuario(projeto, edificio),
+                       excepcionais=sorted({c.caso for c in impactos}))
 
 
 # --- carga pontual da planta (D-461, D-462) ---------------------------------------------------------------------------
@@ -349,17 +358,25 @@ def _triangulo(pontas, ponto, vizinhos=10):
     return None if melhor is None else [(c, max(w, 0.0)) for c, w in melhor[1]]
 
 
-def _concentrada(c, natureza, barra_id, posicao, forca, momento, ocorrencia, sufixo=""):
+def _concentrada(c, natureza, barra_id, posicao, forca, momento, ocorrencia, sufixo="", arredondar=True,
+                edificio=None):
+    """`arredondar=False` (D-468): forças e momentos sem o arredondamento do contrato, para quem ainda vai somar
+    muitas parcelas no mesmo ponto (`_juntar_cobertura` arredonda depois da soma, uma vez só). Com o `edificio`, a
+    parcela vai ao caso do usuário dela (D-469)."""
+    from estructo.modelo.casos_carga import nome_do_caso
     origem = (ct.OrigemAnalitica(c.id, c.revisao, "carga", None, ocorrencia, 1, "carga_pontual"),)
     caso = _caso_de(natureza)
+    if edificio is not None and getattr(c, "caso", None) is not None:
+        caso = nome_do_caso(edificio, c.caso(natureza), caso)
+    ar = ct.arred if arredondar else float
     return ct.CargaConcentrada(ct.id_curto("CP", caso, barra_id, c.id, ocorrencia, sufixo), caso, barra_id,
-                               ct.arred(posicao), tuple(ct.arred(v) for v in forca),
-                               tuple(ct.arred(v) for v in momento), origem)
+                               ct.arred(posicao), tuple(ar(v) for v in forca), tuple(ar(v) for v in momento), origem)
 
 
-def _pontuais_na_grelha(edificio, pav, ocorrencia, snap, geo, vigas_da_grelha, diag, lista=None) -> list:
+def _pontuais_na_grelha(edificio, pav, ocorrencia, snap, geo, vigas_da_grelha, diag, lista=None,
+                        arredondar=True) -> list:
     """D-461: FZ, MX e MY das cargas pontuais da planta nas barras da grelha (ver o cabeçalho). `lista` troca as cargas
-    da planta por outras (as parcelas da cobertura, D-464)."""
+    da planta por outras (as parcelas da cobertura, D-464); `arredondar=False` deixa o arredondamento para a soma."""
     from estructo.modelo.elementos import NATUREZAS_CARGA
     saida = []
     barras = [b for b in snap.barras if b.tipo in ("grelha_laje", "grelha_viga")]
@@ -417,7 +434,8 @@ def _pontuais_na_grelha(edificio, pav, ocorrencia, snap, geo, vigas_da_grelha, d
                 m = _transporte(r, f) if len(alvos) == 1 else (0.0, 0.0, 0.0)
                 if i == principal:
                     m = _soma3(m, momento)
-                saida.append(_concentrada(c, natureza, bid, pos, f, (m[0], m[1], 0.0), ocorrencia, i))
+                saida.append(_concentrada(c, natureza, bid, pos, f, (m[0], m[1], 0.0), ocorrencia, i, arredondar,
+                                          edificio))
     return saida
 
 
@@ -465,7 +483,7 @@ def _pontuais_no_portico(edificio, snap, geo, vigas, lances, diag, lista_de=None
                     continue
                 r = (q[0] - p3[0], q[1] - p3[1], 0.0)
                 m = _soma3(_transporte(r, forca), momento)
-                saida.append(_concentrada(c, natureza, bid, pos, forca, m, inst.indice))
+                saida.append(_concentrada(c, natureza, bid, pos, forca, m, inst.indice, edificio=edificio))
     return saida
 
 
@@ -556,11 +574,12 @@ def _parcelas_da_cobertura(edificio, pav, ocorrencia, diag) -> list:
                                        "nesta planta para receber a cobertura; a carga fica fora (D-464)", cob.id))
         for (x, y), area in juntas.items():
             saida.append(CargaPontual(cob.nome, cob.id, [(x, y)], [0.0, 0.0, g * area, 0.0, 0.0],
-                                      [0.0, 0.0, q * area, 0.0, 0.0], revisao=cob.revisao))
+                                      [0.0, 0.0, q * area, 0.0, 0.0], cob.caso_permanente, cob.caso_variavel,
+                                      revisao=cob.revisao))
     return saida
 
 
-def _juntar_cobertura(cargas) -> list:
+def _juntar_cobertura(cargas, motivo: str = "carga_cobertura", prefixo: str = "CB") -> list:
     """Soma as forças da cobertura que caem no mesmo ponto da mesma barra e no mesmo caso (menos cargas no modelo)."""
     soma: dict = {}
     for c in cargas:
@@ -569,8 +588,8 @@ def _juntar_cobertura(cargas) -> list:
         soma[k] = (_soma3(f, c.forca), _soma3(m, c.momento), o)
     saida = []
     for (eid, oc, caso, bid, pos), (f, m, o) in sorted(soma.items()):
-        origem = (replace(o, motivo="carga_cobertura"),)
-        saida.append(ct.CargaConcentrada(ct.id_curto("CB", caso, bid, eid, oc, str(pos)), caso, bid, pos,
+        origem = (replace(o, motivo=motivo),)
+        saida.append(ct.CargaConcentrada(ct.id_curto(prefixo, caso, bid, eid, oc, str(pos)), caso, bid, pos,
                                          tuple(ct.arred(v) for v in f), tuple(ct.arred(v) for v in m), origem))
     return saida
 
@@ -594,12 +613,226 @@ def _coberturas_no_portico(edificio, snap, geo, vigas, lances, diag) -> list:
     return _juntar_cobertura(cargas) if cargas else []
 
 
+# --- carga na viga em trecho parcial (D-467) ------------------------------------------------------------------------
+# O trecho [s0, s1] do eixo (m a partir do primeiro ponto) se divide em partes de até PASSO_TRECHO; cada parte vira uma
+# força q·Δs no meio dela, sobre o eixo, entregue pela regra da carga pontual (D-461: na viga, na posição projetada;
+# sobre pilar, ao pilar). Carga uniforme por partes com a força no meio: resultante e momento estático exatos.
+PASSO_TRECHO = 0.10          # m
+
+
+def _pontos_do_trecho(pontos, s0: float, s1: float):
+    """[(ponto no meio da parte, comprimento da parte)] ao longo da polilinha entre as abscissas s0 e s1."""
+    pts = [tuple(map(float, q)) for q in pontos]
+    saida, inicio = [], 0.0
+    for a, b in zip(pts, pts[1:]):
+        lg = math.dist(a, b)
+        fim = inicio + lg
+        u0, u1 = max(s0, inicio), min(s1, fim)
+        if u1 - u0 > 1e-12 and lg > 0.0:
+            n = max(1, math.ceil((u1 - u0) / PASSO_TRECHO - 1e-9))
+            ds = (u1 - u0) / n
+            for i in range(n):
+                t = (u0 + (i + 0.5) * ds - inicio) / lg
+                saida.append(((a[0] + t * (b[0] - a[0]), a[1] + t * (b[1] - a[1])), ds))
+        inicio = fim
+    return saida
+
+
+def _parcelas_dos_trechos(pav, ocorrencia) -> list:
+    from estructo.modelo.elementos import NATUREZAS_CARGA, CargaPontual
+    saida = []
+    for viga in sorted(pav.vigas, key=lambda x: x.id):
+        r = pt.ler(viga, pav.id, ocorrencia)
+        for c in r.cargas:
+            t = getattr(c, "trecho", None)
+            if t is None or c.natureza not in NATUREZAS_CARGA or not c.valor:
+                continue
+            g = float(c.valor) if c.natureza == NATUREZAS_CARGA[0] else 0.0
+            q = float(c.valor) if c.natureza == NATUREZAS_CARGA[1] else 0.0
+            for p, ds in _pontos_do_trecho(r.pontos, float(t[0]), float(t[1])):
+                saida.append(CargaPontual(r.nome, viga.id, [p], [0.0, 0.0, g * ds, 0.0, 0.0],
+                                          [0.0, 0.0, q * ds, 0.0, 0.0], c.caso if g else "", c.caso if q else "",
+                                          revisao=viga.revisao))
+    return saida
+
+
+def _trechos_na_grelha(edificio, pav, ocorrencia, snap, geo, vigas_da_grelha, diag) -> list:
+    parcelas = _parcelas_dos_trechos(pav, ocorrencia)
+    if not parcelas:
+        return []
+    avisos: list = []
+    cargas = _pontuais_na_grelha(edificio, pav, ocorrencia, snap, geo, vigas_da_grelha, avisos, parcelas)
+    diag += [d for d in avisos if d.codigo == "K4-SEM-BARRA"][:1]
+    return _juntar_cobertura(cargas, "carga_trecho", "CT")
+
+
+def _trechos_no_portico(edificio, snap, geo, vigas, lances, diag) -> list:
+    avisos: list = []
+    cargas = _pontuais_no_portico(edificio, snap, geo, vigas, lances, avisos,
+                                  lambda pav, k: _parcelas_dos_trechos(pav, k))
+    return _juntar_cobertura(cargas, "carga_trecho", "CT") if cargas else []
+
+
+# --- carga por área numa região da laje (D-468) ---------------------------------------------------------------------
+# A região (polígono dentro da laje) se divide pela malha de quadrados de lado PASSO_REGIAO (maior se passar de
+# CELULAS_REGIAO células); cada quadrado é recortado pelo polígono (Sutherland e Hodgman, «Reentrant polygon clipping»,
+# Comm. ACM 17(1), 1974: recorte por janela convexa, vale para polígono côncavo) e vira uma força q·A no centroide do
+# recorte, entregue pela regra da carga pontual na laje (D-461). Soma das áreas = área da região e soma dos momentos
+# estáticos = os da região: resultante e ponto de aplicação exatos.
+PASSO_REGIAO = 0.10          # m
+CELULAS_REGIAO = 1600
+
+
+def _recortar(poligono, x0: float, y0: float, x1: float, y1: float):
+    """O polígono recortado pelo retângulo [x0, x1] × [y0, y1] (Sutherland e Hodgman, 1974)."""
+    pts = list(poligono)
+    for dentro, corte in ((lambda p: p[0] >= x0, lambda a, b: (x0, a[1] + (x0 - a[0]) * (b[1] - a[1]) / (b[0] - a[0]))),
+                          (lambda p: p[0] <= x1, lambda a, b: (x1, a[1] + (x1 - a[0]) * (b[1] - a[1]) / (b[0] - a[0]))),
+                          (lambda p: p[1] >= y0, lambda a, b: (a[0] + (y0 - a[1]) * (b[0] - a[0]) / (b[1] - a[1]), y0)),
+                          (lambda p: p[1] <= y1, lambda a, b: (a[0] + (y1 - a[1]) * (b[0] - a[0]) / (b[1] - a[1]), y1))):
+        if not pts:
+            break
+        saida = []
+        for i, b in enumerate(pts):
+            a = pts[i - 1]
+            if dentro(b):
+                if not dentro(a):
+                    saida.append(corte(a, b))
+                saida.append(b)
+            elif dentro(a):
+                saida.append(corte(a, b))
+        pts = saida
+    return pts
+
+
+def _celulas_da_regiao(poligono):
+    """[(centroide, área)] dos recortes da malha pela região (os vazios ficam de fora)."""
+    pol = [tuple(map(float, q)) for q in poligono]
+    area = abs(pg.area_assinada(pol))
+    if area <= 1e-12:
+        return []
+    xs, ys = [x for x, _ in pol], [y for _, y in pol]
+    passo = max(PASSO_REGIAO, math.sqrt((max(xs) - min(xs)) * (max(ys) - min(ys)) / CELULAS_REGIAO))
+    nx = max(1, math.ceil((max(xs) - min(xs)) / passo - 1e-9))
+    ny = max(1, math.ceil((max(ys) - min(ys)) / passo - 1e-9))
+    saida = []
+    for i in range(nx):
+        for j in range(ny):
+            x0, y0 = min(xs) + i * passo, min(ys) + j * passo
+            parte = _recortar(pol, x0, y0, min(x0 + passo, max(xs)), min(y0 + passo, max(ys)))
+            if len(parte) >= 3:
+                a = abs(pg.area_assinada(parte))
+                if a > pg.TOL_AREA:
+                    saida.append((pg.centroide(parte), a))
+                elif a > 0.0:               # lasca sem centroide definido: no meio dos vértices (momento desprezível)
+                    saida.append(((sum(x for x, _ in parte) / len(parte), sum(y for _, y in parte) / len(parte)), a))
+    return saida
+
+
+def _parcelas_das_regioes(pav, ocorrencia, diag=None) -> list:
+    from estructo.modelo.elementos import NATUREZAS_CARGA, CargaPontual
+    saida = []
+    for laje in sorted(pav.lajes, key=lambda x: x.id):
+        r = pt.ler(laje, pav.id, ocorrencia)
+        for c in r.cargas:
+            reg = getattr(c, "regiao", None)
+            if not reg or c.natureza not in NATUREZAS_CARGA or not c.valor:
+                continue
+            if getattr(r, "nivel_auxiliar", 0) and diag is not None:
+                diag.append(ct.Diagnostico("aviso", "K4-REGIAO-NIVEL", f"{r.nome}: carga em região de laje de nível "
+                                           "auxiliar ainda não entra na grelha (D-468)", laje.id))
+                continue
+            g = float(c.valor) if c.natureza == NATUREZAS_CARGA[0] else 0.0
+            q = float(c.valor) if c.natureza == NATUREZAS_CARGA[1] else 0.0
+            for p, a in _celulas_da_regiao(reg):
+                saida.append(CargaPontual(r.nome, laje.id, [p], [0.0, 0.0, g * a, 0.0, 0.0],
+                                          [0.0, 0.0, q * a, 0.0, 0.0], c.caso if g else "", c.caso if q else "",
+                                          revisao=laje.revisao))
+    return saida
+
+
+def _regioes_na_grelha(edificio, pav, ocorrencia, snap, geo, vigas_da_grelha, diag) -> list:
+    parcelas = _parcelas_das_regioes(pav, ocorrencia, diag)
+    if not parcelas:
+        return []
+    avisos: list = []
+    cargas = _pontuais_na_grelha(edificio, pav, ocorrencia, snap, geo, vigas_da_grelha, avisos, parcelas, False)
+    diag += [d for d in avisos if d.codigo == "K4-SEM-BARRA"][:1]
+    return _juntar_cobertura(cargas, "carga_regiao", "CR")
+
+
+# --- reservatório circular (D-470) ------------------------------------------------------------------------------------
+# A base circular (diâmetro D) vira um polígono regular de LADOS_RESERVATORIO lados, recortado pela malha como a região da
+# laje (D-468); as áreas dos recortes são escaladas para somar π·D²/4 (o polígono regular tem o centroide no centro, a
+# escala uniforme não o tira de lá): resultante = peso da água, no centro. Quem recebe: como a cobertura (D-464).
+LADOS_RESERVATORIO = 96
+
+
+def _celulas_do_reservatorio(c):
+    r = float(c.diametro) / 2.0
+    cx, cy = c.ponto
+    poli = [(cx + r * math.cos(2 * math.pi * k / LADOS_RESERVATORIO), cy + r * math.sin(2 * math.pi * k / LADOS_RESERVATORIO))
+            for k in range(LADOS_RESERVATORIO)]
+    celulas = _celulas_da_regiao(poli)
+    soma = sum(a for _p, a in celulas)
+    return [(p, a / soma) for p, a in celulas] if soma > 0.0 else []      # fração do peso
+
+
+def _parcelas_dos_reservatorios(edificio, pav, ocorrencia, diag) -> list:
+    from estructo.modelo.elementos import NATUREZAS_CARGA, CargaPontual
+    saida = []
+    lista = sorted(getattr(pav, "cargas_reservatorio", ()) or (), key=lambda x: x.id)
+    if not lista:
+        return saida
+    geometria = _geometria_da_planta(edificio, pav, ocorrencia)
+    for c in lista:
+        w = c.peso
+        if w <= 0.0 or c.diametro <= 0.0 or not c.pontos:
+            continue
+        juntas: dict = {}
+        for centro, fr in _celulas_do_reservatorio(c):
+            tipo, _dono = _quem_recebe(edificio, pav, centro, ocorrencia, geometria)
+            alvos = [centro] if tipo is not None else _apoios_mais_proximos(centro, geometria)
+            if not alvos:
+                diag.append(ct.Diagnostico("aviso", "K4-RESERVATORIO-SEM-APOIO", f"{c.nome}: parte do reservatório "
+                                           "sem laje, viga nem pilar para receber; fica fora (D-470)", c.id))
+                break
+            for q in alvos:
+                k = (round(q[0], 9), round(q[1], 9))
+                juntas[k] = juntas.get(k, 0.0) + fr / len(alvos)
+        g = w if c.natureza == NATUREZAS_CARGA[0] else 0.0
+        v = w if c.natureza == NATUREZAS_CARGA[1] else 0.0
+        caso = c.caso_id
+        for (x, y), fr in juntas.items():
+            saida.append(CargaPontual(c.nome, c.id, [(x, y)], [0.0, 0.0, g * fr, 0.0, 0.0], [0.0, 0.0, v * fr, 0.0, 0.0],
+                                      caso if g else "", caso if v else "", revisao=c.revisao))
+    return saida
+
+
+def _reservatorios_na_grelha(edificio, pav, ocorrencia, snap, geo, vigas_da_grelha, diag) -> list:
+    parcelas = _parcelas_dos_reservatorios(edificio, pav, ocorrencia, diag)
+    if not parcelas:
+        return []
+    avisos: list = []
+    cargas = _pontuais_na_grelha(edificio, pav, ocorrencia, snap, geo, vigas_da_grelha, avisos, parcelas, False)
+    diag += [d for d in avisos if d.codigo == "K4-SEM-BARRA"][:1]
+    return _juntar_cobertura(cargas, "carga_reservatorio", "RS")
+
+
+def _reservatorios_no_portico(edificio, snap, geo, vigas, lances, diag) -> list:
+    """No pórtico, as partes que caem em viga ou pilar; as da laje chegam pela transferência da grelha (D-461)."""
+    avisos: list = []
+    cargas = _pontuais_no_portico(edificio, snap, geo, vigas, lances, avisos,
+                                  lambda pav, k: _parcelas_dos_reservatorios(edificio, pav, k, avisos))
+    return _juntar_cobertura(cargas, "carga_reservatorio", "RS") if cargas else []
+
+
 # --- impacto de veículo em pilar de estacionamento (D-465) -------------------------------------------------------------
 def cargas_de_impacto(edificio, snap: ct.AnalysisSnapshot) -> list:
     """Forças da NBR 6120:2019, Tabela 14 (`estructo.cargas.impacto`) no pórtico: na barra do lance do pilar que passa
     pela cota do piso + 1,0 m, à distância medida ao longo da barra; casos «Impacto X» e «Impacto Y» (não simultâneos).
-    Ação excepcional (NBR 8681): NÃO entra em `carregar_portico` até as combinações excepcionais (fatia 4); aqui só o
-    carregamento, para conferência e para a fatia 4."""
+    Ação excepcional (NBR 8681): entra em `carregar_portico` como caso de tipo «excepcional», só nas combinações EXC
+    (D-471)."""
     from estructo.cargas import impacto as imp
     geo = _Geometria(snap)
     saida = []
@@ -827,7 +1060,7 @@ def balanco(snap: ct.AnalysisSnapshot) -> dict[str, tuple[float, float, float]]:
     """Por caso: (força vertical para baixo, kN; momento dela em torno do eixo x, Σ F·y; em torno do eixo y, Σ F·x),
     com cada carga no meio do trecho deformável da barra."""
     geo = _Geometria(snap)
-    saida = {c: [0.0, 0.0, 0.0] for c in som.CASOS}
+    saida = {c: [0.0, 0.0, 0.0] for c in (*som.CASOS, *(x.id for x in snap.casos))}   # D-469: e os do usuário
     for c in snap.cargas:
         (xa, ya, _za), (xb, yb, _zb), comp = geo.trecho(c.barra_id)
         t0, t1 = (0.0, 1.0) if c.trecho is None or comp <= 0.0 else (c.trecho[0] / comp, c.trecho[1] / comp)
@@ -987,7 +1220,7 @@ def _distribuir_lineares(geo, laje, ocorrencia, barras, vigas, r, s: som.Somator
                                        f"{k + 1} ({p.caso}) vai inteira às barras de viga mais próximas (D-111)", laje.id))
         partes, avisos = _partes_da_linha(geo, barras, vigas, pontos, f"{r.nome}, carga linear {k + 1}", laje.id)
         diag += avisos
-        origem = (ct.OrigemAnalitica(laje.id, laje.revisao, "carga", None, ocorrencia, 1, MOTIVO[p.caso]),)
+        origem = (ct.OrigemAnalitica(laje.id, laje.revisao, "carga", None, ocorrencia, 1, MOTIVO.get(p.caso, "cargas_lancadas")),)
         for barra_id, fracao, trecho in partes:
             _a, _b, comp = geo.trecho(barra_id)
             largura = comp if trecho is None else trecho[1] - trecho[0]
@@ -1176,9 +1409,14 @@ def _resolver(m, alvo):
     return tuple(x)
 
 
+def _casos_com_total(totais, elemento_id) -> list[str]:
+    """Os casos fixos (na ordem de sempre) e, depois, os do usuário (D-469) que têm total no elemento."""
+    return [*som.CASOS, *sorted({c for e, c in totais if e == elemento_id and c not in som.CASOS})]
+
+
 def _distribuir(geo, elemento, ocorrencia, partes, totais, nome, diag) -> list[ct.CargaBarra]:
     saida = []
-    for caso in som.CASOS:
+    for caso in _casos_com_total(totais, elemento.id):
         total = totais.get((elemento.id, caso), 0.0)
         if total == 0.0:
             continue
@@ -1186,7 +1424,7 @@ def _distribuir(geo, elemento, ocorrencia, partes, totais, nome, diag) -> list[c
             diag.append(ct.Diagnostico("aviso", "K4-SEM-BARRA", f"{nome}: sem barra no modelo; {total:g} kN de "
                                        f"{caso} ficam fora do balanço", elemento.id))
             continue
-        origem = (ct.OrigemAnalitica(elemento.id, elemento.revisao, "carga", None, ocorrencia, 1, MOTIVO[caso]),)
+        origem = (ct.OrigemAnalitica(elemento.id, elemento.revisao, "carga", None, ocorrencia, 1, MOTIVO.get(caso, "cargas_lancadas")),)
         for barra_id, fracao in partes:
             _a, _b, comp = geo.trecho(barra_id)
             q = total * fracao / comp
@@ -1195,9 +1433,29 @@ def _distribuir(geo, elemento, ocorrencia, partes, totais, nome, diag) -> list[c
     return saida
 
 
-def _com_cargas(snap, cargas, diag, conjunto, concentradas=(), superficie=()) -> ct.AnalysisSnapshot:
+def _casos_do_usuario(projeto, edificio) -> dict:
+    """D-469: {nome: (tipo da ação, ψ)} dos casos do usuário, com o ψ padrão dos critérios do projeto."""
+    from estructo.analitico import combinacoes as cm
+    from estructo.fundacoes.blocos import cargas as cb
+    from estructo.modelo.casos_carga import casos_na_analise, cargas_do_edificio, caso_da_carga
+    if not getattr(edificio, "casos_carga", None):
+        return {}
+    # os casos em uso em qualquer planta: a grelha e o pórtico têm de ter os mesmos (a transferência leva cada caso
+    # da grelha ao caso de mesmo id no pórtico, S3-CASO)
+    em_uso = {caso_da_carga(edificio, c).nome for _o, _d, c in cargas_do_edificio(edificio) if getattr(c, "caso", "")}
+    _coef, psi = cm.coeficientes_do_projeto(projeto, edificio)
+    return {nome: (cb.PERMANENTE if natureza == "Permanente" else cb.VARIAVEL, p)
+            for nome, (natureza, p) in casos_na_analise(edificio, psi).items() if nome in em_uso}
+
+
+def _com_cargas(snap, cargas, diag, conjunto, concentradas=(), superficie=(), usuario=None,
+                excepcionais=()) -> ct.AnalysisSnapshot:
     from estructo.analitico import empuxo_muro as em
     casos = tuple(ct.CasoAnalise(c, conjunto, "do somatório por pavimento (K.4a/K.4b)") for c in som.CASOS)
+    casos += tuple(ct.CasoAnalise(nome, conjunto, "caso do usuário (D-469)", tipo, p)        # D-469, em uso
+                   for nome, (tipo, p) in sorted((usuario or {}).items()))
+    casos += tuple(ct.CasoAnalise(c, conjunto, "impacto em pilar, ação excepcional (D-465, D-471)", "excepcional")
+                   for c in excepcionais)
     do_aterro = {g.caso for g in superficie} & set(em.CASOS)
     casos += tuple(ct.CasoAnalise(c, conjunto, "aterro do muro integrado (S.7c)") for c in em.CASOS if c in do_aterro)
     juntas: dict[str, list] = defaultdict(list)

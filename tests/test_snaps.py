@@ -46,7 +46,13 @@ def test_ponto_na_distancia():
 
 
 def test_ler_entrada_digitada():
-    assert sn.ler_entrada("3,5") == ("distancia", 3.5)
+    assert sn.ler_entrada("3.5") == ("distancia", 3.5)
+    # D-451 (22/11/2026): sem «;», a vírgula separa X,Y como nos CADs; com «;», continua decimal
+    assert sn.ler_entrada("3,5") == ("coordenada", (3.0, 5.0))
+    assert sn.ler_entrada("200.5,-100") == ("coordenada", (200.5, -100.0))
+    assert sn.ler_entrada("@20,10") == ("relativo", (20.0, 10.0))
+    assert sn.ler_entrada("#20,10") == ("absoluto", (20.0, 10.0))
+    assert sn.ler_entrada("2,5;3") == ("coordenada", (2.5, 3.0))
     assert sn.ler_entrada(" 2.25 ") == ("distancia", 2.25)
     assert sn.ler_entrada("@1,2;-3") == ("relativo", (1.2, -3.0))
     assert sn.ler_entrada("4;5") == ("coordenada", (4.0, 5.0))      # J.15f: conta do ponto de referência

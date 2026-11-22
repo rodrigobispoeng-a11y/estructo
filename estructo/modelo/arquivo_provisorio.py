@@ -22,12 +22,14 @@ from estructo.modelo.vento import Vento
 from estructo.modelo.empuxo import Empuxo
 from estructo.modelo.elementos import construir_bloco, construir_desenho, construir_eixo, construir_escada
 from estructo.modelo.elementos import ImpactoPilar
-from estructo.modelo.elementos import construir_carga_cobertura, construir_carga_pontual, construir_sapata, construir_viga_alavanca
+from estructo.modelo.elementos import construir_carga_cobertura, construir_carga_pontual, construir_carga_reservatorio, construir_sapata, construir_viga_alavanca
 from estructo.modelo.casos_carga import CasoCarga
 from estructo.modelo.elementos import construir_abertura, construir_bordo, construir_furo_viga, construir_laje, construir_pilar, construir_viga
 from estructo.modelo.titulos import PadraoTitulo
 from estructo.modelo.volumetria import construir_volumetria
 from estructo.modelo.muros import construir_muro
+from estructo.modelo.cortinas import construir_cortina
+from estructo.modelo.sondagens import construir_sondagem
 from estructo.vistas import ModeloVista
 from estructo.estilo3d import construir_estilo
 from estructo.estilo_planta import construir_estilo_planta
@@ -83,6 +85,10 @@ def _com_vigas(pavimento: Any, caminho: str) -> Any:
                        for j, x in enumerate(pavimento.get("blocos", []))],
             "muros": [construir_muro(x, construtor(f"muros[{j}]"))
                       for j, x in enumerate(pavimento.get("muros", []))],
+            "cortinas": [construir_cortina(x, construtor(f"cortinas[{j}]"))        # P.6h1
+                         for j, x in enumerate(pavimento.get("cortinas", []))],
+            "sondagens": [construir_sondagem(x, construtor(f"sondagens[{j}]"))     # P.17f
+                          for j, x in enumerate(pavimento.get("sondagens", []))],
             "sapatas": [construir_sapata(x, construtor(f"sapatas[{j}]"))          # P.6i1
                         for j, x in enumerate(pavimento.get("sapatas", []))],
             "vigas_alavanca": [construir_viga_alavanca(x, construtor(f"vigas_alavanca[{j}]"))
@@ -93,6 +99,8 @@ def _com_vigas(pavimento: Any, caminho: str) -> Any:
                                  for j, x in enumerate(pavimento.get("cargas_cobertura", []))],
             "impactos_pilar": [_construir(ImpactoPilar, x, f"{caminho}.impactos_pilar[{j}]")   # D-465
                                for j, x in enumerate(pavimento.get("impactos_pilar", []))],
+            "cargas_reservatorio": [construir_carga_reservatorio(x, construtor(f"cargas_reservatorio[{j}]"))   # D-470
+                                    for j, x in enumerate(pavimento.get("cargas_reservatorio", []))],
             "cortes": [_construir(CortePlanta, _corte_do_arquivo(c), f"{caminho}.cortes[{j}]")
                        for j, c in enumerate(pavimento.get("cortes", []))],
             "niveis_auxiliares": [_construir(NivelAuxiliar, n, f"{caminho}.niveis_auxiliares[{j}]")
@@ -186,8 +194,9 @@ def de_dicionario(dados: dict[str, Any]) -> Projeto:
                 # P.6c7: arquivo anterior sem o campo abre com o padrão
                 "empuxo": _construir(Empuxo, e.get("empuxo", {}), f"edificios[{i}].empuxo"),
                 # D-460: arquivo anterior sem o campo abre só com os casos padrão
-                "casos_carga": [_construir(CasoCarga, c, f"edificios[{i}].casos_carga[{k}]")
-                                for k, c in enumerate(e.get("casos_carga", []))],
+                "casos_carga": [_construir(CasoCarga, {**c, "psi": tuple(c["psi"])} if isinstance(c, dict) and
+                                           isinstance(c.get("psi"), list) else c, f"edificios[{i}].casos_carga[{k}]")
+                                for k, c in enumerate(e.get("casos_carga", []))],     # D-469: ψ em tupla
                 "processamento": _construir(RegistroProcessamento, e.get("processamento", {}),
                                             f"edificios[{i}].processamento")},
                 f"edificios[{i}]")

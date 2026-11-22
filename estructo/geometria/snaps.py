@@ -295,11 +295,16 @@ def _num(texto: str) -> float:
 
 
 def ler_entrada(texto: str):
-    """Valor digitado na planta. Vírgula ou ponto decimal; ponto e vírgula separa as coordenadas.
+    """Valor digitado na planta. Ponto e vírgula separa as coordenadas (a vírgula, então, é decimal); sem ponto e vírgula,
+    uma vírgula só separa X,Y como nos CADs (D-451) e o decimal é o ponto.
     "3,5" → ("distancia", 3.5); "@dx;dy" → ("relativo", (dx, dy)); "x;y" → ("coordenada", (x, y)), relativa ao
     ponto de referência quando há um (J.15f, pedido de 11/11/2026 01h48, como no TQS); "#x;y" → ("absoluto", (x, y));
     "r<graus" → ("polar", (r, rad)). Texto que não se lê → None."""
     t = (texto or "").strip().replace(" ", "")
+    # 22/11/2026 (Eng. Rodrigo, D-451): «X,Y» no estilo dos CADs; sem «;», uma vírgula só separa as coordenadas
+    # (decimal com ponto: «200.5,100»). Com «;», a vírgula continua decimal («2,5;3»)
+    if ";" not in t and t.count(",") == 1 and "<" not in t:
+        t = t.replace(",", ";")
     if m := re.fullmatch(rf"({_NUM})", t):
         d = _num(m[1])
         return ("distancia", d) if d > 0 else None

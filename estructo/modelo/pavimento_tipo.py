@@ -92,7 +92,7 @@ def resolver(elemento: Any, pavimento_id: str, indice: int) -> Any:
 def _carga(c: Any) -> Any:
     """Dicionário da exceção vira CargaAplicada; com campo desconhecido fica como está (a validação acusa)."""
     if isinstance(c, dict) and set(c) <= {f.name for f in dataclasses.fields(el.CargaAplicada)}:
-        return el.CargaAplicada(**c)
+        return el.CargaAplicada(**el._carga_do_arquivo(c))      # trecho (D-467) e região (D-468) em tuplas
     return copy.deepcopy(c)
 
 
@@ -130,7 +130,8 @@ def listar_excecoes(edificio) -> list[Excecao]:
     todos = (*edificio.pilares, *(x for pv in edificio.pavimentos
                                   for x in (*pv.vigas, *pv.lajes, *pv.aberturas, *pv.bordos, *getattr(pv, "escadas", ()),
                                                       *getattr(pv, "blocos", ()), *getattr(pv, "muros", ()),
-                                                      *getattr(pv, "sapatas", ()), *getattr(pv, "vigas_alavanca", ()))))
+                                                      *getattr(pv, "sapatas", ()), *getattr(pv, "vigas_alavanca", ()),
+                                                      *getattr(pv, "cortinas", ()), *getattr(pv, "sondagens", ()))))
     for x in todos:
         for k, valores in (x.excecoes.items() if isinstance(x.excecoes, dict) else ()):
             lida = ler_chave(k)
@@ -257,7 +258,7 @@ def validar_excecoes(edificio, base: str) -> list:
     grupos += [(f"pavimentos[{k}].{nome}", pv, getattr(pv, nome))
                for k, pv in enumerate(edificio.pavimentos) for nome in ("vigas", "lajes", "aberturas", "bordos", "escadas",
                                                                                     "blocos", "muros", "sapatas",
-                                                                                    "vigas_alavanca")
+                                                                                    "vigas_alavanca", "cortinas", "sondagens")
                if hasattr(pv, nome)]
     for caminho_lista, pav_dono, lista in grupos:
         for j, x in enumerate(lista):
@@ -306,6 +307,12 @@ def validar_excecoes(edificio, base: str) -> list:
                 elif type(r).__name__ == "Muro":               # P.6c1: seção do muro da ocorrência
                     from estructo.modelo.muros import validar_muro
                     erros = validar_muro(r, b)
+                elif type(r).__name__ == "Sondagem":           # P.17f
+                    from estructo.modelo.sondagens import validar_sondagem
+                    erros = validar_sondagem(r, b)
+                elif type(r).__name__ == "CortinaEstacas":     # P.6h1
+                    from estructo.modelo.cortinas import validar_cortina
+                    erros = validar_cortina(r, b)
                 else:
                     erros = el.validar_pilar(edificio, r, b)
                 p.extend(Problema(e.severidade, e.caminho, f"{pav.nome}, ocorrência {n}: {e.mensagem}")

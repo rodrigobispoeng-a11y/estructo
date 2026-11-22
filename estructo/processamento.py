@@ -58,10 +58,12 @@ def _resumo(dados) -> str:
 
 EDIFICIO = "edificio"     # chave da assinatura dos dados do edifício (ids das plantas são uuid)
 FORA_DA_ASSINATURA = {"anotacoes", "folhas", "documentos", "vistas_folha", "processamento", "cortes", "desenhos", "eixos",
-                      "esquema_plotagem", "config_dwg", "estilos_anotacao"}   # só documentação e desenho (D-16)
+                      "esquema_plotagem", "config_dwg", "estilos_anotacao", "variante_de", "variante",
+                      "estilos_plotagem"}   # só documentação e desenho (D-16)
 # Campos de desenho guardados nos elementos (posição de título movida no grip, J.1g): também ficam fora das
 # assinaturas do modelo (D-16) e do hash das revisões; as duas usam este mesmo conjunto.
 CAMPOS_DE_DESENHO = {"deslocamento_titulo", "deslocamento_dimensao", "marcas_nivel", "cortes", "desenhos",
+                     "deslocamento_titulo_nascimento",     # 21/11/2026 23h37: título junto do rótulo da fundação
                      "chamada",
                      "volumetria"}   # volumetria (N.1, PLANEJAMENTO 15.4): sólidos sem caráter estrutural, fora do cálculo
 # chamada: a linha até o título do furo em viga (J.3b)    # cortes (J.1c); desenhos: textos e símbolos (J.3h)

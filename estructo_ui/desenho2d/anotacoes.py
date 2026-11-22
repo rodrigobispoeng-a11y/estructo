@@ -59,6 +59,7 @@ def caminho_da_cota(g, simbolo: str, tam: float) -> tuple[QPainterPath, QPainter
         t0 = math.radians(inicio)
         tracos.moveTo(cx + r * math.cos(t0), cy + r * math.sin(t0))
         tracos.arcTo(ret, -inicio, -varredura)           # a cena tem o y para cima: o anti-horário vira horário
+    simbolo = getattr(g, "simbolo", "") or simbolo      # 21/11/2026: a cota acumulada tem o símbolo próprio
     for (x, y), graus in g.simbolos:
         t = math.radians(graus)
         u = (math.cos(t), math.sin(t))
@@ -68,6 +69,12 @@ def caminho_da_cota(g, simbolo: str, tam: float) -> tuple[QPainterPath, QPainter
             k = ((u[0] + n[0]) / math.sqrt(2), (u[1] + n[1]) / math.sqrt(2))   # 45° com a linha
             tracos.moveTo(x - k[0] * d, y - k[1] * d)
             tracos.lineTo(x + k[0] * d, y + k[1] * d)
+        elif simbolo == "Seta alongada":                # cota acumulada: seta aberta comprida (3 × o tamanho)
+            base = (x - u[0] * 3 * tam, y - u[1] * 3 * tam)
+            w = tam / 4
+            tracos.moveTo(base[0] + n[0] * w, base[1] + n[1] * w)
+            tracos.lineTo(x, y)
+            tracos.lineTo(base[0] - n[0] * w, base[1] - n[1] * w)
         elif simbolo.startswith("Seta"):
             base = (x - u[0] * tam, y - u[1] * tam)
             w = tam / 6 if simbolo != "Seta aberta" else tam / 4
@@ -103,12 +110,12 @@ class AnotacoesNucleo:
     def _mm_vista(self, v: float) -> float:
         return pl.altura_no_modelo(v, self.escala_vista)
 
-    def geometria_da_cota(self, tipo: str, pontos, orientacao: str = "", exibido: str = ""):
+    def geometria_da_cota(self, tipo: str, pontos, orientacao: str = "", exibido: str = "", modo: str = ""):
         """Geometria da cota no estilo do projeto e na escala da vista (texto e símbolos em mm de papel). `exibido`: o
         texto próprio da cota ("<>" = a medida), para saber se ele cabe entre as linhas de chamada (J.15g4)."""
         from estructo.desenho import cotas as ct
         return ct.geometria(tipo, pontos, ct.ParametrosCota.do_estilo(self.estilo_projeto), self._mm_vista, orientacao,
-                            exibido)
+                            exibido, modo)
 
 
     def _caminho_da_cota(self, g) -> tuple[QPainterPath, QPainterPath]:
@@ -119,7 +126,7 @@ class AnotacoesNucleo:
         from estructo.desenho import cotas as ct
         est = self.estilo_projeto
         pontos, perdida = ct.pontos_da_cota(d, mapa)
-        g = self.geometria_da_cota(d.tipo, pontos, d.orientacao, d.texto or "")
+        g = self.geometria_da_cota(d.tipo, pontos, d.orientacao, d.texto or "", getattr(d, "modo_cota", ""))
         if g is None:                                   # revisor J.12: a cota nunca some; sem medida, fica perdida
             perdida = True
             g = self.geometria_da_cota(d.tipo, pontos, "", d.texto or "")

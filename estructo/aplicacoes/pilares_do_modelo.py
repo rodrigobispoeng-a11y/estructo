@@ -367,7 +367,7 @@ def portico_resolvido(projeto, edificio, quem: str = "pilares") -> tuple:
         avisos.append(f"{quem} sem a transferência das grelhas ({str(erro)[:120]})")
     resultados = cm.resolver_casos(snap)
     coef, psi = cm.coeficientes_do_projeto(projeto, edificio)
-    combs, av = cm.combinacoes([c.id for c in snap.casos], coef, psi)
+    combs, av = cm.combinacoes(snap.casos, coef, psi, excepcional=cm.excepcionais_do_projeto(projeto, edificio))     # D-469: tipo e ψ do caso do usuário
     return snap, resultados, combs, avisos + list(av)
 
 

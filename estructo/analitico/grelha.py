@@ -81,11 +81,11 @@ class _Gerador:
         for chave in _CRITERIOS:
             v = cr.valor_efetivo(chave, projeto.criterios, edificio.norma, edificio=edificio.id, pavimento=pavimento_id)
             self.par[chave] = ct.Parametro(chave, float(v.valor), v.escopo)
-        self.par["G5_origem_angulo"] = ct.Parametro("G5_origem_angulo", (0.0, 0.0, 0.0), "padrão do TQS (LAJEPLAN.DAT)")
+        self.par["G5_origem_angulo"] = ct.Parametro("G5_origem_angulo", (0.0, 0.0, 0.0), "padrão")
         self.par["G11_divisores"] = ct.Parametro(                    # dos critérios (D-186), como o TQS
             "G11_divisores", (self.p("grelha_g11_divisor_rotacao"), self.p("grelha_g11_divisor_z")),
             f"critérios ({self.par['grelha_g11_divisor_rotacao'].fonte}, {self.par['grelha_g11_divisor_z'].fonte})")
-        self.par["P17_formulacao"] = ct.Parametro("P17_formulacao", "euler_bernoulli", "padrão (como o TQS)")
+        self.par["P17_formulacao"] = ct.Parametro("P17_formulacao", "euler_bernoulli", "padrão")
         self.par["planta"] = ct.Parametro("planta", (pavimento_id, ocorrencia), "grelha da ocorrência")
         if nivel:
             self.par["nivel_auxiliar"] = ct.Parametro("nivel_auxiliar", nivel, "grelha do nível auxiliar (K.9a2, D-112)")
@@ -214,7 +214,7 @@ class _Gerador:
             primeiro = min(prs, key=lambda pr: pr.z0) if prs else None
             if primeiro is not None and primeiro.z0 - pg.TOL <= self.z < primeiro.z1 - pg.TOL:
                 self.aviso("K3-G7-FUNDACAO", f"{pilar.nome}: nasce na fundação; molas G7 com o lance fictício de "
-                           f"{self.p('grelha_lance_fundacao'):g} m abaixo que o TQS grava no .GRE, sem critério conhecido (hipótese "
+                           f"{self.p('grelha_lance_fundacao'):g} m abaixo, sem critério conhecido (hipótese "
                            "medida, D-183)", pilar.id)
                 return self.p("grelha_lance_fundacao"), None
         return abaixo, acima

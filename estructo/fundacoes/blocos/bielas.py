@@ -570,6 +570,7 @@ def montar(bloco: Bloco, carga: Carregamento, reacoes: ResultadoReacoes, beta: f
     barras += [Barra(i, j, "tirante") for i, j in arestas]
     if tirantes == "contorno":                                 # D-480: escoras horizontais nos painéis da grade
         barras += [Barra(i, j, "biela") for i, j in _diagonais_grade(nos[n_sup:n_princ], n_sup)]
+        barras += [Barra(i, j, "biela") for i, j in _diagonais_poligono(nos[n_sup:n_princ], n_sup)]
     for k in range(n_princ, n_base):                           # binário (D-252): região nodal até a estaca e às vizinhas
         dono = next(j for j in range(n_sup, n_princ) if nos[j].dono == nos[k].dono)
         viz = {j for a_, b_ in arestas for j in (a_, b_) if dono in (a_, b_)} | {dono}
@@ -715,6 +716,24 @@ def _diagonais_grade(nos_est, base: int) -> list[tuple[int, int]]:
         for ya, yb in zip(ys, ys[1:]):
             out += [(base + idx[(xa, ya)], base + idx[(xb, yb)]), (base + idx[(xb, ya)], base + idx[(xa, yb)])]
     return out
+
+
+def _diagonais_poligono(nos_est, base: int) -> list[tuple[int, int]]:
+    """D-481 (hipótese, como a D-480): 5 ou mais estacas todas no contorno convexo e fora de grade (pentágono,
+    hexágono): o anel de tirantes dos lados é um mecanismo no plano; as diagonais entre as cabeças das estacas entram
+    como escoras horizontais de concreto (biela, só compressão), sem armadura diagonal."""
+    pts = np.array([n.xyz[:2] for n in nos_est])
+    if len(pts) < 5 or _arestas_grade(pts) is not None:
+        return []
+    try:
+        casco = ConvexHull(pts)
+    except Exception:
+        return []
+    vs = [int(v) for v in casco.vertices]
+    if len(vs) != len(pts):                                    # estacas internas: Delaunay já trava
+        return []
+    lados = {tuple(sorted((a, b))) for a, b in zip(vs, vs[1:] + vs[:1])}
+    return [(base + i, base + j) for i in range(len(pts)) for j in range(i + 1, len(pts)) if (i, j) not in lados]
 
 
 def _equilibrio(modelo: ModeloBT, barras) -> tuple[np.ndarray, np.ndarray, list[float], list[np.ndarray]]:

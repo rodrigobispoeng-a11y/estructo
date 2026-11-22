@@ -396,6 +396,8 @@ def barras_bloco(bloco, pecas, folgas_3d: bool = False, pecas_das_barras: dict |
     from estructo.aplicacoes import bloco_uma_estaca_desenho as bu
     from estructo.fundacoes.blocos import armacao as ar
     from estructo.fundacoes.blocos import uma_estaca as ue
+    if any(p.familia == "cinta" for p in pecas):              # contorno não retangular (D-481)
+        return _barras_poligonal(bloco, pecas, pecas_das_barras)
     x0, x1, y0, y1 = ar._retangulo(bloco)
     h, c, emb = bloco.altura, bloco.cobrimento, bloco.embutimento
     cx, cy = (x0 + x1) / 2.0, (y0 + y1) / 2.0
@@ -576,6 +578,34 @@ def barras_bloco(bloco, pecas, folgas_3d: bool = False, pecas_das_barras: dict |
             # D-384 (1): a pele por fora das malhas, encostada nelas (as malhas entram ø_pele): amarração de projeto
             contatos |= {frozenset((i, j)) for i in grupos_id.get("pele", []) for j in sup_ + inf_}
     hosp = [hp.Prisma(bloco.id, tuple(bloco.contorno), h, cobrimento=c, papel="fundacao")]
+    return barras, hosp, contatos
+
+
+def _barras_poligonal(bloco, pecas, pecas_das_barras: dict | None = None) -> tuple[list, list, set]:
+    """Bloco de contorno não retangular (D-481, `fundacoes.blocos.poligonal.barras_3d`). Amarrados (contato de
+    projeto): o ∩ e o U de cada posição da malha (traspasse das pernas), as malhas x e y entre si, os tirantes na malha
+    e nos tirantes que cruzam sobre as estacas, a cinta encostada nas pernas das malhas e dos tirantes."""
+    from estructo.fundacoes.blocos import poligonal as pg
+    barras, grupos = [], {}
+    contador: dict = {}
+    for peca, fam, pts, _ch in pg.barras_3d(bloco, pecas):
+        contador[peca.marca] = contador.get(peca.marca, 0) + 1
+        aco = "60A" if peca.bitola < 6.3 else "50A"
+        kw = {"uso": "estribo", "fechada": True, "papel": "estribo"} if fam == "cinta" else {}
+        b = b3.Barra3D(f"N{peca.marca}#{contador[peca.marca]}", tuple(pts), bitola=peca.bitola, aco=aco,
+                       marca=peca.marca, elemento=bloco.id, **kw)
+        barras.append(b)
+        grupos.setdefault(fam, []).append(b.id)
+        if pecas_das_barras is not None:
+            pecas_das_barras[b.id] = peca
+    contatos: set = set()
+    fams = list(grupos)
+    for i, a in enumerate(fams):
+        for b_ in fams[i:]:
+            if a == b_ and a == "cinta":
+                continue
+            contatos |= {frozenset((x, y)) for x in grupos[a] for y in grupos[b_] if x != y}
+    hosp = [hp.Prisma(bloco.id, tuple(bloco.contorno), bloco.altura, cobrimento=bloco.cobrimento, papel="fundacao")]
     return barras, hosp, contatos
 
 

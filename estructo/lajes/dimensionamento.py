@@ -23,6 +23,7 @@ from estructo.vigas.parametros import rho_min_tabela
 
 PRINCIPAL, SECUNDARIA, POSITIVA_2D, NEGATIVA_BORDA = ("positivo principal", "positivo secundário", "positivo",
                                                       "negativo de borda")
+NEGATIVA_CONTINUIDADE = "negativo de continuidade"
 INFERIOR, SUPERIOR = "inferior", "superior"
 
 
@@ -152,6 +153,8 @@ def dimensionar(painel, mom, par: ParametrosLaje) -> DimensionamentoLaje:
                           "ordem das camadas (boas práticas: bitola maior montada primeiro)")
     if par.negativo_de_borda:
         for lado in ("y0", "y1", "x0", "x1"):
+            if painel.apoios[lado].vizinha_id:          # com laje vizinha: negativo de continuidade (fatia 3)
+                continue
             direcao = "y" if lado.startswith("y") else "x"      # barras perpendiculares à borda
             phi_n = min(par.bitolas)
             for _ in range(2):
@@ -165,3 +168,27 @@ def dimensionar(painel, mom, par: ParametrosLaje) -> DimensionamentoLaje:
     for cam in res.camadas:
         res.avisos += [f"{cam.papel} {cam.lado}".strip() + f": {a}" for a in cam.avisos]
     return res
+
+
+def dimensionar_continuidade(pa, lado_a: str, ma: float, pb, lado_b: str, mb: float, par: ParametrosLaje) -> Camada:
+    """Negativo sobre a viga comum às lajes `pa` (lado `lado_a`) e `pb` (lado `lado_b`), fatia 3 (22/11/2026):
+    - Md = o maior dos dois negativos da grelha no apoio (hipótese conservadora da D-443; a NBR 6118:2023 14.7.6.2
+      admite compatibilizar os momentos de forma aproximada);
+    - d com a menor espessura das duas lajes;
+    - mínima da Tabela 19.1 para armadura negativa: ρs ≥ ρmín (ρmín da Tabela 17.3);
+    - s ≤ mín(2h; 20 cm) e φ ≤ h/8 (20.1)."""
+    h = min(pa.h, pb.h)
+    c = par.cobrimento
+    rho = rho_min_tabela(par.fck)
+    ac = h * 1.0 * 1e4
+    phi_max = h * 1000 / 8
+    s_max = min(2 * h, 0.20)
+    direcao = "y" if lado_a.startswith("y") else "x"
+    phi = min(par.bitolas)
+    for _ in range(2):
+        cam = _camada(NEGATIVA_CONTINUIDADE, direcao, SUPERIOR, max(ma, mb), h, h - c - phi / 2000, rho * ac,
+                      "Tabela 19.1: armadura negativa, ρs ≥ ρmín", s_max, phi_max, par, lado=lado_a)
+        if cam.bitola == phi:
+            break
+        phi = cam.bitola
+    return cam

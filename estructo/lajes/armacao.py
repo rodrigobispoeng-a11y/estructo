@@ -23,7 +23,6 @@ from dataclasses import dataclass, field
 from estructo.desenho import distribuicao as ds
 from estructo.lajes import dimensionamento as dm
 
-COMERCIAL = 12.0      # m (NBR 7480)
 
 
 @dataclass
@@ -124,6 +123,8 @@ def armar(dim: dm.DimensionamentoLaje, dobra_extremo: bool = True, negativo_subm
             frac = 2 / 3 if d == painel.direcao_secundaria else 1 / 3
             if not painel.uma_direcao:                 # duas direções: a 1/5 e a 4/5, as chamadas cabem entre os
                 frac = 0.8 if d == painel.direcao_secundaria else 0.2        # cruzamentos (22/11/2026)
+            if apa.vizinha_id:          # a barra da laje vizinha chega pelo mesmo eixo: esta fica 1/10 do vão
+                frac += 0.1             # deslocada, para as duas não se emendarem no desenho (fatia 3, 22/11/2026)
             f0, f1 = painel.faces(outra)
             faixa = _faixa_reta(painel, d, cam.espacamento, f0 + frac * (f1 - f0), a, b)
             # as dobras vão sempre até o cobrimento de cima (Eng. Rodrigo, 22/11/2026): a camada de baixo (a 1ª, a
@@ -132,7 +133,8 @@ def armar(dim: dm.DimensionamentoLaje, dobra_extremo: bool = True, negativo_subm
             alto = dobra
             if cam is not dim.camadas[0]:
                 alto = int(math.floor((h - 2 * c) * 100 - dim.camadas[0].bitola / 10 + 1e-6))
-            pernas = (alto if dobra_extremo else 0, alto if dobra_extremo else 0)
+            # dobra só na ponta sobre apoio extremo; na viga comum com a laje vizinha a barra acaba reta (fatia 3)
+            pernas = tuple(alto if dobra_extremo and not painel.apoios[ld].vizinha_id else 0 for ld in (la, lb))
             trechos = [pernas[0], _cm(b - a), pernas[1]]
         else:                                         # negativo de borda: lado
             lado = cam.lado
@@ -170,7 +172,43 @@ def armar(dim: dm.DimensionamentoLaje, dobra_extremo: bool = True, negativo_subm
             continue
         p.marca = len(arm.posicoes) + 1
         arm.posicoes.append(p)
-    for p in arm.posicoes:
-        if p.comprimento_cm > COMERCIAL * 100:
-            arm.avisos.append(f"{p.nome}: C = {p.comprimento_cm} cm passa da barra comercial de 12 m (emenda: L.7e)")
+    arm.avisos += avisos_corte_dobra(arm.posicoes)
     return arm
+
+
+def avisos_corte_dobra(posicoes) -> list:
+    """Os avisos de corte, dobra e transporte comuns aos detalhes (`fundacoes.blocos.armacao.avisos_corte_dobra`:
+    barra acima de 12 m, peça dobrada maior que a carreta), no lugar do aviso próprio de 12 m (22/11/2026)."""
+    from types import SimpleNamespace
+
+    from estructo.fundacoes.blocos.armacao import avisos_corte_dobra as avisos
+    return list(avisos([SimpleNamespace(marca=p.marca, familia="laje", comprimento_cm=p.comprimento_cm,
+                                        trechos=list(p.trechos)) for p in posicoes]))
+
+
+def armar_continuidade(pa, lado_a: str, pb, cam, cobrimento: float, negativo_submultiplo: bool = True,
+                       negativo_minimo_cm: int = 100, fracao_vao: float = 0.25) -> PosicaoLaje:
+    """A barra do negativo de continuidade sobre a viga do lado `lado_a` de `pa` (com `pb` do outro lado), fatia 3
+    (22/11/2026):
+    - reta da face da viga até `fracao_vao` × o maior dos menores vãos das duas lajes além de cada face (critério
+      `lajes_negativo_continuidade_fracao`, padrão 0,25: Carvalho e Figueiredo Filho, 4ª ed., 2014, item 3.11;
+      a NBR 6118:2023 19.3.3.3 remete ao diagrama, hipótese da D-443);
+    - as duas pontas dobradas para baixo, até o cobrimento de baixo de cada laje (h − 2c);
+    - C submúltiplo de 1200 cm (D-441): a reta cresce igualmente para os dois lados;
+    - distribuída no vão livre do lado, como o negativo de borda."""
+    d = cam.direcao
+    e = {"x0": pa.x0, "x1": pa.x1, "y0": pa.y0, "y1": pa.y1}[lado_a]
+    b = pa.apoios[lado_a].b
+    ext = fracao_vao * max(pa.lx, pb.lx)
+    menor, maior = (pa, pb) if lado_a in ("x1", "y1") else (pb, pa)       # a laje de coordenada menor primeiro
+    d0, d1 = _cm(menor.h - 2 * cobrimento), _cm(maior.h - 2 * cobrimento)
+    a, z = e - b / 2 - ext, e + b / 2 + ext
+    reta = _cm(z - a)
+    if negativo_submultiplo:
+        extra = submultiplo_usina(d0 + reta + d1, negativo_minimo_cm) - (d0 + reta + d1)
+        a -= (extra // 2) / 100
+        reta += extra
+        z = a + reta / 100
+    o0, o1 = pa.eixos("y" if d == "x" else "x")
+    faixa = _faixa_reta(pa, d, cam.espacamento, o0 + 0.5 * (o1 - o0), a, z, "")
+    return PosicaoLaje(0, cam.papel, cam.face, d, cam.bitola, cam.espacamento, [d0, reta, d1], [faixa])

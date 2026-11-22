@@ -104,4 +104,36 @@ def processar_pavimento(projeto, edificio, pavimento_id: str, ocorrencia: int = 
             lp.erro = str(erro)
             continue
         lp.avisos += lp.dimensionamento.avisos + lp.armacao.avisos
+    _continuidades(res, par, submultiplo, minimo,
+                   float(_crit(projeto, edificio, "lajes_negativo_continuidade_fracao", pav.id)))
     return res
+
+
+def _continuidades(res, par, submultiplo: bool, minimo: int, fracao: float) -> None:
+    """Fatia 3 (22/11/2026): um negativo por viga comum a duas lajes processadas, na laje de nome menor; a outra só
+    deixa de ter o negativo de borda daquele lado. Vizinha sem processamento: aviso (o lado fica sem negativo)."""
+    feitas = set()
+    for lp in sorted(res.lajes.values(), key=lambda x: x.nome):
+        if lp.armacao is None:
+            continue
+        for lado, ap in lp.painel.apoios.items():
+            if not ap.vizinha_id:
+                continue
+            par_id = frozenset((lp.laje_id, ap.vizinha_id))
+            if par_id in feitas:
+                continue
+            feitas.add(par_id)
+            lb = res.lajes.get(ap.vizinha_id)
+            if lb is None or lb.armacao is None:
+                lp.avisos.append(f"{lado}: continuidade com {ap.vizinha} sem o negativo (a vizinha não foi detalhada)")
+                continue
+            lado_b = pn.oposto(lado)
+            cam = dm.dimensionar_continuidade(lp.painel, lado, lp.momentos.negativo.get(lado, 0.0), lb.painel, lado_b,
+                                              lb.momentos.negativo.get(lado_b, 0.0), par)
+            lp.dimensionamento.camadas.append(cam)
+            pos = am.armar_continuidade(lp.painel, lado, lb.painel, cam, par.cobrimento, submultiplo, minimo, fracao)
+            pos.marca = len(lp.armacao.posicoes) + 1
+            lp.armacao.posicoes.append(pos)
+            novos = [f"{cam.papel} {lado}: {a}" for a in cam.avisos] + am.avisos_corte_dobra([pos])
+            lp.avisos += novos
+

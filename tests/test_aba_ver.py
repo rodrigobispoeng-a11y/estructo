@@ -69,7 +69,8 @@ def test_vistas_lado_a_lado_no_modelador(janela):
 def test_estilo_por_janela(janela):
     editor = _modelador(janela)
     assert editor.janelas["Planta"].corpo.property("fundo") == "escuro"     # Modelagem: fundo escuro
-    editor.findChild(QComboBox, "modeloVista_Planta").setCurrentText("Fôrmas")
+    # 21/11/2026: a barra da janela da planta sobe para a linha de contexto da janela principal
+    janela.findChild(QComboBox, "modeloVista_Planta").setCurrentText("Fôrmas")
     assert editor.modelo_por_janela["Planta"] == "Fôrmas"
     assert editor.janelas["Planta"].corpo.property("fundo") == "claro"
     assert editor.janelas["3D"].corpo.property("fundo") == "escuro"           # a outra janela não muda
@@ -93,17 +94,26 @@ def test_parametros_de_visualizacao_com_desfazer(janela, monkeypatch):
     nomes = [m.nome for m in janela.projeto.modelos_vista]
     assert nomes == ["Modelagem", "Fôrmas", "Verificação", "Minha vista"]
     assert janela.projeto.modelos_vista[0].fundo == "Claro"
-    combo = editor.findChild(QComboBox, "modeloVista_Planta")
+    from PySide6.QtCore import QCoreApplication, QEvent
+    for _ in range(2):                  # a janela antiga sai e, com ela, a barra dela na linha de contexto
+        QCoreApplication.sendPostedEvents(None, QEvent.Type.DeferredDelete)
+    combo = janela.findChild(QComboBox, "modeloVista_Planta")   # na linha de contexto (21/11/2026)
     assert [combo.itemText(i) for i in range(combo.count())][-1] == "Minha vista"
     combo.setCurrentText("Minha vista")
     assert not janela.pilha_desfazer.canUndo()   # MOD-21: configuração fica fora do Ctrl+Z
     janela.pilha_configuracoes.undo()
     assert len(janela.projeto.modelos_vista) == 3 and janela.projeto.modelos_vista[0].fundo == "Escuro"
-    combo = editor.findChild(QComboBox, "modeloVista_Planta")             # revisão D.2M: a janela acompanha
+    from PySide6.QtCore import QCoreApplication, QEvent
+    for _ in range(2):                  # a janela antiga sai e, com ela, a barra dela na linha de contexto
+        QCoreApplication.sendPostedEvents(None, QEvent.Type.DeferredDelete)
+    combo = janela.findChild(QComboBox, "modeloVista_Planta")   # na linha de contexto (21/11/2026)             # revisão D.2M: a janela acompanha
     assert [combo.itemText(i) for i in range(combo.count())] == ["Modelagem", "Fôrmas", "Verificação"]
     assert combo.currentText() == "Modelagem" and editor.janelas["Planta"].corpo.property("fundo") == "escuro"
     janela.pilha_configuracoes.redo()
-    combo = editor.findChild(QComboBox, "modeloVista_Planta")
+    from PySide6.QtCore import QCoreApplication, QEvent
+    for _ in range(2):                  # a janela antiga sai e, com ela, a barra dela na linha de contexto
+        QCoreApplication.sendPostedEvents(None, QEvent.Type.DeferredDelete)
+    combo = janela.findChild(QComboBox, "modeloVista_Planta")   # na linha de contexto (21/11/2026)
     assert combo.count() == 4 and editor.janelas["Planta"].corpo.property("fundo") == "claro"
 
 

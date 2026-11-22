@@ -106,15 +106,15 @@ def test_modos_de_desenho_em_construcao(janela, qtbot):
     _no_modelador(janela)
     janela.registro.executar("modelagem.viga")
     # P.10 (13/11/2026): o botão em construção fica bloqueado; o registro (atalho, linha de comando) ainda avisa.
-    # P.16a e P.16b ligaram «Linha» e «Em cadeia»; a P.17c, «Vários em janela» (pilar); Geotecnia › Perfil do solo
-    # segue em construção (P.17f)
+    # P.16a e P.16b ligaram «Linha» e «Em cadeia»; a P.17c, «Vários em janela» (pilar); a P.17f, o Perfil do solo;
+    # Geotecnia › Memorial segue em construção
     assert janela.ribbon.botoes["colocar.viga.linha"].isEnabled()
     assert janela.ribbon.botoes["colocar.viga.cadeia"].isEnabled()
     assert janela.ribbon.botoes["colocar.pilar.janela"].isEnabled()
-    assert not janela.ribbon.botoes["geotecnia.perfil_solo"].isEnabled()
+    assert not janela.ribbon.botoes["geotecnia.memorial"].isEnabled()
     with qtbot.waitSignal(janela.registro.emConstrucao) as sinal:
-        janela.registro.executar("geotecnia.perfil_solo")
-    assert sinal.args == ["geotecnia.perfil_solo"]
+        janela.registro.executar("geotecnia.memorial")
+    assert sinal.args == ["geotecnia.memorial"]
 
 
 def test_modificar_e_um_so_comando_nas_tres_abas(qapp, tmp_path):

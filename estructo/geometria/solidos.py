@@ -662,6 +662,36 @@ def solidos_do_muro(edificio, muro, pavimento_id: str) -> list[Prisma]:
     return saida
 
 
+def solidos_da_cortina(edificio, cortina, pavimento_id: str) -> list[Prisma]:
+    """3D da cortina de estacas (pedido do Eng. Rodrigo, 22/11/2026 12h19; D-458): a viga de coroamento (prisma da faixa
+    b centrada no eixo, `cortinas.contorno_da_viga`, do topo na cota da planta − dfs até topo − h) e as estacas
+    (`cortinas.estacas_em_planta`, cilindro de mesma área como as do bloco, D-81) da face de baixo da viga até o fundo
+    da escavação (topo − H) mais um toco de `COMPRIMENTO_ESTACA_VISTA`: a ficha só sai do dimensionamento (P.6h2), e até
+    lá o comprimento abaixo da escavação é só de vista (hipótese D-458). Na secante as primárias têm o Ø delas."""
+    from estructo.modelo import cortinas as ct
+    from estructo.modelo import pavimento_tipo as pt
+    saida: list[Prisma] = []
+    for inst in _instancias(edificio, pavimento_id):
+        r = pt.ler(cortina, pavimento_id, inst.indice)
+        try:
+            topo = ct.cota_do_topo(r, inst.cota)
+            fundo_viga = topo - float(r.altura_viga)
+            ponta = topo - float(r.altura_escavacao) - COMPRIMENTO_ESTACA_VISTA
+            contorno = _anti_horario(ct.contorno_da_viga(r))
+            estacas = ct.estacas_em_planta(r)
+        except (TypeError, ValueError, ZeroDivisionError, IndexError):
+            continue
+        if not ponta < fundo_viga:
+            continue
+        base = f"{cortina.id}:{pavimento_id}:{inst.indice}"
+        saida.append(Prisma(f"{base}:viga", cortina.id, "Cortina", pavimento_id, inst.indice, contorno, (),
+                            fundo_viga, topo))
+        for k, e in enumerate(estacas):
+            saida.append(Prisma(f"{base}:estaca{k + 1}", cortina.id, "Estaca", pavimento_id, inst.indice,
+                                circulo_pilar(e["x"], e["y"], float(e["diametro"])), (), ponta, fundo_viga))
+    return saida
+
+
 def solidos_do_elemento(edificio, ident: str) -> list[Prisma]:
     """Prismas de um elemento pelo ID (abertura: os da laje que a hospeda)."""
     for pilar in edificio.pilares:
@@ -689,6 +719,9 @@ def solidos_do_elemento(edificio, ident: str) -> list[Prisma]:
         for va in getattr(pav, "vigas_alavanca", ()):
             if va.id == ident:
                 return solidos_da_viga_alavanca(edificio, va, pav.id)
+        for c in getattr(pav, "cortinas", ()):              # D-458
+            if c.id == ident:
+                return solidos_da_cortina(edificio, c, pav.id)
     return []
 
 
@@ -785,4 +818,6 @@ def solidos_do_edificio(edificio) -> dict[str, list[Prisma]]:
             saida[sap.id] = solidos_da_sapata(edificio, sap, pav.id)
         for va in getattr(pav, "vigas_alavanca", ()):
             saida[va.id] = solidos_da_viga_alavanca(edificio, va, pav.id)
+        for c in getattr(pav, "cortinas", ()):           # D-458
+            saida[c.id] = solidos_da_cortina(edificio, c, pav.id)
     return saida

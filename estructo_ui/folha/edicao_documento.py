@@ -29,7 +29,7 @@ BOTOES_EDICAO = ("Mover", "Copiar", "Rodar", "Espelhar", "Escalar")
 BOTOES_FERRO = ("Ferro reto", "Estribo", "Grampo", "Ferro genérico", "Faixa",      # P.3d3
                 "Tabela de ferros", "Resumo de aço")                                # P.3g2
 # id do botão no ribbon → nome da ferramenta (`ferramentas_documento.FERRAMENTAS`)
-FERRAMENTA_DO_ID = {"linha": "Linha", "polilinha": "Polilinha", "retangulo": "Retângulo", "circulo": "Círculo",
+FERRAMENTA_DO_ID = {"linha": "Linha", "polilinha": "Polilinha", "retangulo": "Retângulo", "hachura": "Hachura", "circulo": "Círculo",
                     "arco": "Arco", "texto": "Texto", "mover": "Mover", "copiar": "Copiar", "rodar": "Rodar",
                     "espelhar": "Espelhar", "escalar": "Escalar", "ferro_reto": "Ferro reto", "estribo": "Estribo",
                     "grampo": "Grampo", "ferro_generico": "Ferro genérico", "faixa": "Faixa",
@@ -67,6 +67,7 @@ def ribbon_do_editor(extra=()):
         GrupoRibbon("Linhas", (g("linha", "Linha", "linha"), g("polilinha", "Polilinha", "polilinha"),
                                g("retangulo", "Retângulo", "retangulo"))),
         GrupoRibbon("Curvas", (g("circulo", "Círculo", "circulo"), g("arco", "Arco", "arco"))),
+        GrupoRibbon("Preencher", (g("hachura", "Hachura", "hachura"),)),
         GrupoRibbon("Anotações", (g("texto", "Texto", "texto"),)),
     ))
     modificar = AbaRibbon("Modificar", (

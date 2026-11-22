@@ -150,6 +150,7 @@ def test_nomes_e_ferramenta_desconhecida():
     assert set(fd.FERRAMENTAS) == {"Linha", "Polilinha", "Retângulo", "Círculo", "Arco", "Texto", "Mover", "Copiar",
                                    "Rodar", "Espelhar", "Escalar",
                                    "Ferro reto", "Estribo", "Grampo", "Ferro genérico", "Faixa",   # P.3d3
-                                   "Tabela de ferros", "Resumo de aço"}                            # P.3g2
+                                   "Tabela de ferros", "Resumo de aço",                            # P.3g2
+                                   "Hachura"}                      # editor de armaduras, 22/11/2026
     with pytest.raises(KeyError):
         fd.nova("Elipse")

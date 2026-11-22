@@ -230,3 +230,30 @@ def test_janela_zoom_na_roda_e_enquadrar(qtbot):
     c = d.tela((0.0, 0.0))
     assert d.zoom == 1.0 and (c.x(), c.y()) == pytest.approx((a.x(), a.y()))
     assert d.botao_enquadrar.x() > d.width() / 2 and d.botao_enquadrar.y() < 20   # canto de cima à direita
+
+
+# --- Hachura no editor como o retângulo (Eng. Rodrigo, 22/11/2026 19h55 Cuiabá) ----------------------------------------
+def test_hachura_pelos_dois_cantos():
+    from estructo.desenho import ferramentas_documento as fdoc
+    doc = dd.DocumentoDesenho()
+    h = fdoc.FERRAMENTAS["Hachura"]()
+    assert h.clicar(doc, [], (0.3, 0.2)) is None
+    dif = h.clicar(doc, [], (0.0, 0.0))                          # cantos em qualquer ordem: polígono anti-horário
+    (o,) = [e.objeto for e in dif.criados]
+    assert o.anotacao.tipo == "Hachura" and o.anotacao.padrao_hachura == "Diagonal"
+    assert o.anotacao.pontos == [(0.0, 0.0), (0.3, 0.0), (0.3, 0.2), (0.0, 0.2)] and h.terminou
+    h2 = fdoc.FERRAMENTAS["Hachura"]()
+    h2.clicar(doc, [], (0.0, 0.0))
+    with pytest.raises(cd.ComandoRecusado):
+        h2.clicar(doc, [], (0.5, 0.0))                           # sem altura
+
+
+def test_editor_tem_linha_retangulo_circulo_e_hachura(qtbot):
+    from estructo_ui.folha.editor_documento import JanelaDocumentoProjeto
+    j = JanelaDocumentoProjeto(dd.DocumentoDesenho(tipo="armadura_fundacao", nome="S1"))
+    qtbot.addWidget(j)
+    assert {"Linha", "Retângulo", "Círculo", "Hachura"} <= set(j.botoes)
+    j.botoes["Hachura"].click()
+    j.vista.clicar_ponto((0.0, 0.0))
+    j.vista.clicar_ponto((0.4, 0.3))
+    assert [o.anotacao.tipo for o in j.documento().objetos] == ["Hachura"]

@@ -143,6 +143,32 @@ class _Retangulo(Ferramenta):
         return self._criar(doc, self._novo(Primitiva("Polilinha", self._cantos(a, b), fechada=True)))
 
 
+class _Hachura(_Retangulo):
+    """Hachura como o retângulo (pedido do Eng. Rodrigo, 22/11/2026): primeiro canto e canto oposto, com os snaps do
+    desenho (vértices, faces e linhas); padrão `padrao` (os de `elementos.PADROES_HACHURA`, «Diagonal» por padrão)."""
+    nome = "Hachura"
+
+    def __init__(self, nivel: int = dd.NIVEL_PADRAO, padrao: str = "Diagonal", **_outras) -> None:
+        from estructo.modelo.elementos import PADROES_HACHURA
+        super().__init__(nivel)
+        if padrao not in PADROES_HACHURA:
+            raise cd.ComandoRecusado(f"padrão de hachura desconhecido ({padrao})")
+        self.padrao = padrao
+
+    def _depois_do_clique(self, doc, selecionados):
+        from estructo.modelo.elementos import DesenhoPlanta
+        if len(self.pontos) < 2:
+            return None
+        a, b = self.pontos
+        if abs(b[0] - a[0]) <= TOLERANCIA or abs(b[1] - a[1]) <= TOLERANCIA:
+            self.pontos.pop()
+            raise cd.ComandoRecusado("a hachura precisa de largura e altura")
+        x0, x1, y0, y1 = min(a[0], b[0]), max(a[0], b[0]), min(a[1], b[1]), max(a[1], b[1])
+        cantos = [(x0, y0), (x1, y0), (x1, y1), (x0, y1)]               # anti-horário
+        return self._criar(doc, self._novo(anotacao=DesenhoPlanta(tipo="Hachura", pontos=cantos,
+                                                                  padrao_hachura=self.padrao)))
+
+
 class _Circulo(Ferramenta):
     nome = "Círculo"
     pedidos = ("Centro", "Ponto do círculo")
@@ -290,7 +316,7 @@ class _Escalar(_Edicao):
         return cd.escalar(doc, ids, centro, math.dist(centro, novo) / r)
 
 
-FERRAMENTAS = {c.nome: c for c in (_Linha, _Polilinha, _Retangulo, _Circulo, _Arco, _Texto, _Mover, _Copiar, _Rodar,
+FERRAMENTAS = {c.nome: c for c in (_Linha, _Polilinha, _Retangulo, _Hachura, _Circulo, _Arco, _Texto, _Mover, _Copiar, _Rodar,
                                      _Espelhar, _Escalar)}
 
 

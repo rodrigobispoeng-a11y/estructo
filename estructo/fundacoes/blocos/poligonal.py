@@ -3,9 +3,11 @@ hexagonal de 6) no modelo do escritório. Sem Qt; geometria em m, medidas das pe
 
 Origem: o detalhe «B2=B3=B22» (bloco de 3 estacas triangular, contorno de triângulo com os cantos cortados) enviado
 pelo Eng. Rodrigo, guardado só na pasta privada do projeto (nunca no repositório). Peças, na ordem das marcas:
-- cinta (N3 do modelo, «6 N3 ø6.3 C/12.5 C=649»): anel horizontal fechado que acompanha o contorno com a face de fora
-  no cobrimento, distribuído na altura h − emb − c com a armadura das faces (como a pele dos outros blocos); o
-  comprimento é o perímetro externo mais os dois ganchos a 135° do estribo (o modelo: 633 + 2·8 = 649);
+- cinta (N3 do modelo, «6 N3 ø6.3 C/12.5 C=649», anel fechado; aqui em duas barras abertas transpassadas nos lados
+  vizinhos ao maior, pedido do Eng. Rodrigo de 22/11/2026): acompanha o contorno com a face de fora
+  no cobrimento, distribuído na altura h − emb − c com a armadura das faces (como a pele dos outros blocos); a barra
+  curta percorre o lado maior e entra 40ø nos dois vizinhos, a longa o resto do contorno e os vizinhos inteiros (o
+  traspasse), pontas retas; comprimento = soma dos trechos pela face de fora;
 - malha x (N1, «2x10 N1 ø6.3 C/20 C=VAR»): em cada posição um ∩ de cima e um U de baixo (a gaiola do B10, pernas
   ⌈(H + 40ø)/2⌉, H = h − emb − c), barras paralelas a x distribuídas em y por dentro da cinta; o trecho reto de cada
   barra é a corda do contorno por dentro da cinta na altura dela (N1A, N1B…, de baixo para cima);
@@ -105,6 +107,74 @@ def envoltoria_estacas(bloco: Bloco) -> list:
     return list(zip(env, env[1:] + env[:1]))
 
 
+def lado_maior(poli) -> int:
+    """Índice do lado (poli[i] → poli[i+1], anti-horário) onde fica a barra curta da cinta: o mais longo (ao cm), o mais
+    horizontal entre os iguais e, entre esses, o de baixo (a base do triângulo, a face longa do 3-2)."""
+    n = len(poli)
+
+    def chave(i):
+        (ax, ay), (bx, by) = poli[i], poli[(i + 1) % n]
+        comp = math.hypot(bx - ax, by - ay)
+        return (-round(100 * comp), round(abs(by - ay) / comp, 6), (ay + by) / 2.0)
+    return min(range(n), key=chave)
+
+
+def lados_cinta(poli) -> tuple[tuple[int, ...], tuple[int, ...]]:
+    """Cinta em duas barras abertas (pedido do Eng. Rodrigo, 22/11/2026, com o croqui do bloco 3-2 e o manual de boas
+    práticas, cap. 4, «armaduras segmentadas para facilitar a montagem»): a 1ª percorre o lado maior e os dois
+    vizinhos; a 2ª, o resto do contorno e os mesmos dois vizinhos. As duas se transpassam nos vizinhos inteiros."""
+    n = len(poli)
+    s = lado_maior(poli)
+    curta = ((s - 1) % n, s, (s + 1) % n)
+    longa = tuple((s + 1 + k) % n for k in range(n - 1))
+    return curta, longa
+
+
+def _reta_recuada(poli, i: int, d: float):
+    n = len(poli)
+    (ax, ay), (bx, by) = poli[i % n], poli[(i + 1) % n]
+    comp = math.hypot(bx - ax, by - ay)
+    ux, uy = (bx - ax) / comp, (by - ay) / comp
+    return (ax - uy * d, ay + ux * d), (ux, uy)          # normal para dentro (anti-horário: à esquerda)
+
+
+def _cruzar(r1, r2):
+    (p, u), (q, v) = r1, r2
+    det = u[0] * v[1] - u[1] * v[0]
+    t = ((q[0] - p[0]) * v[1] - (q[1] - p[1]) * v[0]) / det
+    return (p[0] + t * u[0], p[1] + t * u[1])
+
+
+def polilinha_cinta(poli, lados: tuple[int, ...], d: float, phi_m: float, por_dentro: bool,
+                    perna: float | None = None) -> list:
+    """Pontos da barra aberta da cinta a `d` do contorno (m). `por_dentro`: a barra curta corre nos lados vizinhos um
+    ø por dentro da longa (traspasse por contato, lado a lado). As pontas param dois ø por dentro do eixo da barra do
+    lado seguinte (a outra barra), sem encostar na curva dela."""
+    off = {i: d for i in lados}
+    if por_dentro:
+        off[lados[0]] = off[lados[-1]] = d + phi_m
+    retas = [_reta_recuada(poli, i, off[i]) for i in lados]
+    antes = _reta_recuada(poli, lados[0] - 1, d + 2 * phi_m)
+    depois = _reta_recuada(poli, lados[-1] + 1, d + 2 * phi_m)
+    pts = [_cruzar(antes, retas[0])]
+    pts += [_cruzar(a, b) for a, b in zip(retas, retas[1:])]
+    pts.append(_cruzar(retas[-1], depois))
+    if perna is not None:
+        # a barra curta só leva o traspasse nos lados vizinhos (a longa cobre o lado inteiro): pontas a `perna` do canto
+        for i, j in ((0, 1), (-1, -2)):
+            ax, ay = pts[j]
+            bx, by = pts[i]
+            comp = math.hypot(bx - ax, by - ay)
+            if perna < comp:
+                pts[i] = (ax + (bx - ax) * perna / comp, ay + (by - ay) * perna / comp)
+    return pts
+
+
+def perna_cinta(peca) -> float | None:
+    """m: a perna (traspasse) da barra curta da cinta, pela medida dela (`trechos[0]`); None na longa e no anel."""
+    return peca.trechos[0] / 100.0 if peca.lados and len(peca.lados) == 3 else None
+
+
 def folga_dobra_cinta(contorno, phi_cinta: float, aco: str = "50A") -> float:
     """m: quanto o eixo da cinta entra no canto por causa da dobra (pino de estribo da NBR 6118:2023 Tabela 9.2):
     R·(1/cos(δ/2) − 1), R = pino/2 + ø/2 e δ o desvio do canto; o maior dos cantos. As pernas das malhas e dos
@@ -127,7 +197,16 @@ def interno_das_pernas(bloco: Bloco, phi_cinta: float) -> list:
     """Polígono das faces de fora das pernas das malhas: o contorno recuado do cobrimento, da cinta e da folga da
     dobra dela nos cantos."""
     contorno = anti_horario(bloco.contorno)
-    return recuar(contorno, bloco.cobrimento + phi_cinta / 1000.0 + folga_dobra_cinta(contorno, phi_cinta))
+    return _por_dentro_da_cinta(contorno, bloco.cobrimento + phi_cinta / 1000.0
+                                + folga_dobra_cinta(contorno, phi_cinta), phi_cinta)
+
+
+def _por_dentro_da_cinta(contorno, d: float, phi_cinta: float) -> list:
+    """O contorno recuado de d, mais um ø da cinta nos dois lados do traspasse (duas barras lado a lado)."""
+    curta, _longa = lados_cinta(contorno)
+    ds = [d + (phi_cinta / 1000.0 if i in (curta[0], curta[-1]) else 0.0) for i in range(len(contorno))]
+    retas = [_reta_recuada(contorno, i, ds[i]) for i in range(len(contorno))]
+    return [_cruzar(a, b) for a, b in zip(retas[-1:] + retas[:-1], retas)]
 
 
 # ------------------------------------------------------------------ peças
@@ -247,14 +326,18 @@ def _niveis(lados: list) -> list[int]:
 
 def extremos_malha(bloco: Bloco, d: str, phi_cinta: float, phi_x: float = 0.0) -> tuple[float, float]:
     """m: de onde a onde a malha `d` se distribui (coordenada transversal): a face de dentro da cinta (sem a folga da
-    dobra, que só vale nas pontas das pernas); a malha y, mais a dobra da x de cada lado (ø_x + pino/2, Tabela 9.1),
+    dobra, que só vale nas pontas das pernas); a malha y, mais a dobra do U da x de cada lado (o U um ø por dentro do ∩: 2ø_x + pino/2, Tabela 9.1),
     para o U da y não assentar na curva do U da x."""
     from estructo.desenho import barra as br
-    poli = recuar(anti_horario(bloco.contorno), bloco.cobrimento + phi_cinta / 1000.0)
+    contorno = anti_horario(bloco.contorno)
+    # a y conta das faces de fora das pernas da x (com a folga da dobra da cinta): numa face paralela a y (as do
+    # traspasse no 3-2) a última barra y fica na frente das pernas da x
+    poli = interno_das_pernas(bloco, phi_cinta) if phi_x else \
+        _por_dentro_da_cinta(contorno, bloco.cobrimento + phi_cinta / 1000.0, phi_cinta)
     k = 1 if d == "x" else 0
     lo, hi = min(p[k] for p in poli), max(p[k] for p in poli)
     if phi_x:
-        extra = phi_x / 1000.0 + (br.pino_minimo(phi_x, "50A" if phi_x >= 6.3 else "60A") or 0.0) / 2000.0
+        extra = 2 * phi_x / 1000.0 + (br.pino_minimo(phi_x, "50A" if phi_x >= 6.3 else "60A") or 0.0) / 2000.0
         lo, hi = lo + extra, hi - extra
     return lo, hi
 
@@ -273,8 +356,41 @@ def _faixa(interno, d: str, f: float, s: int, dentro_m: float, extremos: tuple) 
     return eixos, [lo + i * passo for i in range(n)]
 
 
+def pernas_malha_x(bloco: Bloco, mx: ar.Peca, phi_cinta: float) -> list[tuple[float, float]]:
+    """(x, y) m dos eixos das pernas da malha x (∩ e o U um ø por dentro, nas duas pontas de cada barra)."""
+    interno = interno_das_pernas(bloco, phi_cinta)
+    f = mx.bitola / 1000.0
+    pts = []
+    for v, a, b in posicoes_malha(bloco, mx, interno, 0.0, extremos_malha(bloco, "x", phi_cinta)):
+        pts += [(a + f / 2, v), (a + 1.5 * f, v), (b - f / 2, v), (b - 1.5 * f, v)]
+    return pts
+
+
+def _desviar(v: float, tr: tuple[float, float], phi_m: float, evitar, phi_x_m: float) -> tuple[float, float]:
+    """Pontas da barra y (eixos das pernas do ∩ em tr; o U um ø por dentro) recuadas de meio ø em meio ø enquanto uma
+    perna dela cair a menos de ø_x + ø_y, nas duas direções da planta, de uma perna da malha x (nos cantos do
+    polígono as duas malhas chegam ao mesmo ponto)."""
+    if not evitar:
+        return tr
+    dmin = phi_x_m + phi_m
+
+    def bate(t, sentido):
+        return any(abs(px - v) < dmin and abs(py - t2) < dmin for px, py in evitar
+                   for t2 in (t, t + sentido * phi_m))
+    t0, t1 = tr
+    for _ in range(40):
+        if not bate(t0, 1.0):
+            break
+        t0 += phi_m / 2.0
+    for _ in range(40):
+        if not bate(t1, -1.0):
+            break
+        t1 -= phi_m / 2.0
+    return t0, t1
+
+
 def _malha_var(bloco: Bloco, interno, d: str, as_g: float, par: ar.Parametros, abaixo_cm: float = 0.0,
-               dentro_m: float = 0.0, extremos: tuple | None = None) -> ar.Peca:
+               dentro_m: float = 0.0, extremos: tuple | None = None, evitar=None, phi_x_m: float = 0.0) -> ar.Peca:
     """Malha ∩ + U paralela a `d` de comprimento variável: retos = cordas do polígono `interno` (face de dentro da
     cinta) nas posições da distribuição, na ordem crescente da coordenada transversal."""
     h, c, emb = 100 * bloco.altura, 100 * bloco.cobrimento, 100 * bloco.embutimento
@@ -290,6 +406,7 @@ def _malha_var(bloco: Bloco, interno, d: str, as_g: float, par: ar.Parametros, a
         tr = corda(eixos, ponto, u)
         if tr is None:
             continue
+        tr = _desviar(v, tr, 2 * f, evitar, phi_x_m)
         r = int(math.floor(100 * (tr[1] - tr[0] + 2 * f) + 1e-6))      # medida externa: eixo a eixo + ø
         if r >= RETO_MINIMO:
             retos.append(r)
@@ -299,7 +416,7 @@ def _malha_var(bloco: Bloco, interno, d: str, as_g: float, par: ar.Parametros, a
 
 
 def posicoes_malha(bloco: Bloco, peca: ar.Peca, interno, dentro_m: float = 0.0,
-                   extremos: tuple | None = None) -> list[tuple[float, float, float]]:
+                   extremos: tuple | None = None, evitar=None, phi_x_m: float = 0.0) -> list[tuple[float, float, float]]:
     """[(v, a, b)] da malha: a coordenada transversal de cada barra e as pontas (m, faces de fora das pernas) ao longo
     da direção, na mesma regra de `_malha_var` (as barras com corda curta ficam fora)."""
     d = peca.familia.split()[-1]
@@ -311,6 +428,8 @@ def posicoes_malha(bloco: Bloco, peca: ar.Peca, interno, dentro_m: float = 0.0,
     saida = []
     for v in posicoes:
         tr = corda(eixos, (0.0, v) if d == "x" else (v, 0.0), u)
+        if tr is not None:
+            tr = _desviar(v, tr, 2 * f, evitar, phi_x_m)
         if tr is None or 100 * (tr[1] - tr[0] + 2 * f) + 1e-6 < RETO_MINIMO:
             continue
         saida.append((v, tr[0] - f, tr[1] + f))
@@ -349,7 +468,7 @@ def lados_do_bloco(bloco: Bloco, nec: ar.Necessidades) -> list[dict]:
 
 def armar_poligonal(bloco: Bloco, nec: ar.Necessidades, par: ar.Parametros = ar.Parametros()) -> ar.ArmacaoBloco:
     """Armação do bloco de contorno não retangular (cabeçalho do módulo)."""
-    from estructo.aplicacoes.sapata import gancho_estribo_cm, perna_minima_gancho
+    from estructo.aplicacoes.sapata import perna_minima_gancho
     if len(bloco.estacas) < 3:
         raise ForaDoDominio("bloco poligonal (D-481) com menos de 3 estacas")
     h, c, emb = 100 * bloco.altura, 100 * bloco.cobrimento, 100 * bloco.embutimento
@@ -357,13 +476,16 @@ def armar_poligonal(bloco: Bloco, nec: ar.Necessidades, par: ar.Parametros = ar.
     # cinta: anel na face de fora a c do contorno
     altura_p = h - emb - c
     phi_p, s_p, n_p = ar._malha(nec.as_face * altura_p / 100.0, altura_p, par, par.bitola_min_pele, par.s_max_pele)
-    anel = recuar(contorno, c / 100.0)
-    lados_anel = [math.hypot(b[0] - a[0], b[1] - a[1]) * 100 for a, b in zip(anel, anel[1:] + anel[:1])]
-    g = gancho_estribo_cm(phi_p, par.aco)
-    if g is None:
-        raise ForaDoDominio(f"sem pino de dobramento para a cinta ø{phi_p:g} (Tabela 9.2)")
-    cinta = ar.Peca("cinta", phi_p, n_p, s_p, tuple(ar._mais_proximo(v) for v in lados_anel),
-                    comprimento=ar._meio_para_cima(sum(lados_anel) + 2 * g))
+    # em duas barras abertas transpassadas nos lados vizinhos ao maior (`lados_cinta`), medidas pela face de fora
+    cintas = []
+    # traspasse nos lados vizinhos: a barra longa cobre o lado inteiro e a curta entra ℓ0 = 40ø (o da pele, D-249),
+    # ao cm para cima, no máximo o lado
+    l0 = math.ceil(par.traspasse_pele * phi_p / 10.0 - 1e-9) / 100.0
+    for lados_b, dentro in zip(lados_cinta(contorno), (True, False)):
+        pts = polilinha_cinta(contorno, lados_b, c / 100.0, phi_p / 1000.0, dentro, l0 if dentro else None)
+        segs = [math.hypot(q[0] - p[0], q[1] - p[1]) * 100 for p, q in zip(pts, pts[1:])]
+        cintas.append(ar.Peca("cinta", phi_p, n_p, s_p, tuple(ar._mais_proximo(v) for v in segs),
+                              comprimento=ar._meio_para_cima(sum(segs)), lados=lados_b))
     interno = interno_das_pernas(bloco, phi_p)
     # malhas: x embaixo, y sobre ela (e por dentro dela em cima)
     def as_malha(d):
@@ -372,7 +494,8 @@ def armar_poligonal(bloco: Bloco, nec: ar.Necessidades, par: ar.Parametros = ar.
         return max(nec.as_dist_x if d == "x" else nec.as_dist_y, nec.as_face * larg / 100.0, ar.MIN_AS)
     mx = _malha_var(bloco, interno, "x", as_malha("x"), par, extremos=extremos_malha(bloco, "x", phi_p))
     my = _malha_var(bloco, interno, "y", as_malha("y"), par, abaixo_cm=2 * mx.bitola / 10.0,
-                    dentro_m=mx.bitola / 1000.0, extremos=extremos_malha(bloco, "y", phi_p, mx.bitola))
+                    dentro_m=mx.bitola / 1000.0, extremos=extremos_malha(bloco, "y", phi_p, mx.bitola),
+                    evitar=pernas_malha_x(bloco, mx, phi_p), phi_x_m=mx.bitola / 1000.0)
     malha = (mx.bitola + my.bitola) / 10.0          # cm: os tirantes assentam nela
     # tirantes
     lados = lados_do_bloco(bloco, nec)
@@ -418,7 +541,7 @@ def armar_poligonal(bloco: Bloco, nec: ar.Necessidades, par: ar.Parametros = ar.
         por_chave.setdefault((p.bitola, p.trechos[1]), []).append(p.trechos[0])
     tirantes = [replace(p, trechos=(min(por_chave[(p.bitola, p.trechos[1])]), p.trechos[1],
                                        min(por_chave[(p.bitola, p.trechos[1])]))) for p in tirantes]
-    pecas = [mx] + tirantes + [cinta, my]          # N1 malha x, N2 tirantes, N3 cinta, N4 malha y (modelo)
+    pecas = [mx] + tirantes + cintas + [my]          # N1 malha x, N2 tirantes, N3 cinta, N4 malha y (modelo)
     if nec.arranque is not None:
         a = nec.arranque
         pecas.append(ar.Peca("arranque", a.bitola, a.quantidade, None, (a.comprimento_cm,)))
@@ -455,7 +578,8 @@ def barras_3d(bloco: Bloco, pecas) -> list[tuple]:
         def pt(a, v, z):
             return (a, v, z) if d == "x" else (v, a, z)
         ext = extremos_malha(bloco, d, cinta.bitola, mx.bitola if d == "y" else 0.0)
-        for i, (v, a, b) in enumerate(posicoes_malha(bloco, peca, interno, fx if d == "y" else 0.0, ext)):
+        ev = pernas_malha_x(bloco, mx, cinta.bitola) if d == "y" else None
+        for i, (v, a, b) in enumerate(posicoes_malha(bloco, peca, interno, fx if d == "y" else 0.0, ext, ev, fx)):
             cima = (pt(a + f / 2, v, zt + f / 2 - perna), pt(a + f / 2, v, zt), pt(b - f / 2, v, zt),
                     pt(b - f / 2, v, zt + f / 2 - perna))
             baixo = (pt(a + 1.5 * f, v, zb - f / 2 + perna), pt(a + 1.5 * f, v, zb), pt(b - 1.5 * f, v, zb),
@@ -479,14 +603,19 @@ def barras_3d(bloco: Bloco, pecas) -> list[tuple]:
             pb = (o[0] + tb * u[0], o[1] + tb * u[1])
             saida.append((p, "tirante lado", ((pa[0], pa[1], topo), (pa[0], pa[1], z), (pb[0], pb[1], z),
                                               (pb[0], pb[1], topo)), ("tirante lado", k, j)))
-    # cinta
-    eixo = recuar(contorno, c + fp / 2.0)
+    # cinta: anel fechado, ou as duas barras abertas (`Peca.lados`) no mesmo plano, transpassadas lado a lado
     za = emb + fx + fy + 0.02 + fp / 2.0
     zz = h - c - fx - fy - 0.02 - fp / 2.0
-    n = cinta.quantidade
-    for i in range(n):
-        z = za + (zz - za) * i / (n - 1) if n > 1 else (za + zz) / 2.0
-        saida.append((cinta, "cinta", tuple((x, y, z) for x, y in eixo), ("cinta", i)))
+    for cin in por["cinta"]:
+        if cin.lados:
+            eixo = polilinha_cinta(contorno, cin.lados, c + fp / 2.0, fp, cin.lados == lados_cinta(contorno)[0],
+                                   perna_cinta(cin))
+        else:
+            eixo = recuar(contorno, c + fp / 2.0)
+        n = cin.quantidade
+        for i in range(n):
+            z = za + (zz - za) * i / (n - 1) if n > 1 else (za + zz) / 2.0
+            saida.append((cin, "cinta", tuple((x, y, z) for x, y in eixo), ("cinta", i, cin.marca)))
     return saida
 
 
@@ -496,7 +625,7 @@ def cortes_3d(barras, eixo: str, v: float) -> tuple[list, list]:
     k = 1 if eixo == "x" else 0
     cortados, no_plano = [], []
     for peca, fam, pts, _ch in barras:
-        fechado = fam == "cinta"
+        fechado = fam == "cinta" and not peca.lados
         seq = list(pts) + ([pts[0]] if fechado else [])
         r = peca.bitola / 2000.0
         if all(abs(p[k] - v) <= r + 1e-9 for p in seq):

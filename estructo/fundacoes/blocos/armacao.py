@@ -177,6 +177,9 @@ class Peca:
     variaveis: tuple[int, ...] = ()
     linha: tuple[float, float, float, float] | None = None
     nivel: int = 1
+    # cinta do bloco poligonal em duas barras abertas transpassadas (pedido do Eng. Rodrigo, 22/11/2026): os índices
+    # dos lados do contorno (anti-horário) que a barra percorre, em ordem; vazio = anel fechado
+    lados: tuple[int, ...] = ()
 
     @property
     def comprimentos_cm(self) -> tuple[int, ...]:

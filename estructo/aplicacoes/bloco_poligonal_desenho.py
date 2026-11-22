@@ -6,7 +6,7 @@ Arranjo do modelo:
   lados do polígono das estacas); a faixa da malha y em cima («2x13 N4 C/15») e a da x à esquerda («2x10 N1 C/20»),
   com a seta aberta; cotas totais (largura embaixo, altura à direita) e uma cota alinhada por medida distinta de lado
   (o de baixo, «172», e um chanfro, «47»); marcas dos cortes A (na linha com mais estacas) e B;
-- à direita da planta, o croqui da cinta: o anel com as medidas de cada lado e a chamada embaixo
+- à direita da planta, os croquis da cinta (duas barras abertas transpassadas, uma embaixo da outra) com as medidas e a chamada
   («6 N3 ø6.3 C/12.5 C=649»);
 - CORTE A-A e CORTE B-B lado a lado embaixo da planta, como os outros blocos: forma, toco do pilar, estacas, lastro,
   a gaiola da direção do corte em vista (∩ e U da barra mais perto do plano), o tirante paralelo ao corte em vista,
@@ -57,7 +57,9 @@ class _Poligonal(bd._Desenho):
         por: dict = {}
         for p in arm.pecas:
             por.setdefault(p.familia, []).append(p)
-        self.cinta, self.mx, self.my = por["cinta"][0], por["malha x"][0], por["malha y"][0]
+        self.cintas = por["cinta"]
+        self.cinta, self.mx, self.my = self.cintas[0], por["malha x"][0], por["malha y"][0]
+        self.marca_pele: dict = {}
         self.tirantes = por.get("tirante lado", [])
         self.barras = pg.barras_3d(bloco, arm.pecas)
         self.interno = pg.interno_das_pernas(bloco, self.cinta.bitola)
@@ -112,7 +114,9 @@ class _Poligonal(bd._Desenho):
         for peca, d in ((self.my, "y"), (self.mx, "x")):
             pos = pg.posicoes_malha(self.b, peca, self.interno, self.mx.bitola / 1000.0 if d == "y" else 0.0,
                                     pg.extremos_malha(self.b, d, self.cinta.bitola,
-                                                      self.mx.bitola if d == "y" else 0.0))
+                                                      self.mx.bitola if d == "y" else 0.0),
+                                    pg.pernas_malha_x(self.b, self.mx, self.cinta.bitola) if d == "y" else None,
+                                    self.mx.bitola / 1000.0)
             v0, v1 = pos[0][0], pos[-1][0]
             s = (peca.espacamento_cm or 1) / 100.0
             if d == "y":
@@ -176,7 +180,10 @@ class _Poligonal(bd._Desenho):
         if "arranque" not in self.pecas:
             self._arranques(trechos, topo, z_topo_malha)
         # faixa da cinta à esquerda, das camadas
-        zs = sorted(z for u, z, p in cortados if p.familia == "cinta" and u < (u0 + u1) / 2)
+        esq = [(u, z, p) for u, z, p in cortados if p.familia == "cinta" and u < (u0 + u1) / 2]
+        zs = sorted(z for _u, z, _p in esq)
+        if esq:
+            self.marca_pele[eixo] = min(esq, key=lambda q: q[0])[2].marca      # a barra da cinta mais de fora
         if zs:
             self.faixa_pele = [(u0 - 1.4 * t, zs[0]), (u0 - 1.4 * t, zs[-1]), (self.cinta.espacamento_cm or 1) / 100.0,
                                self.cinta.quantidade]
@@ -203,27 +210,38 @@ class _Poligonal(bd._Desenho):
             f.texto(bd.N_COTA, str(peca.trechos[0]), (u, perna / 2.0), angulo=math.pi / 2)
         return f.objetos[n0:]
 
-    def croqui_cinta(self, faixa) -> list:
-        """O anel da cinta com a medida de cada lado por fora e a chamada embaixo."""
+    def croqui_cinta(self, faixa, peca: ar.Peca | None = None) -> list:
+        """A barra da cinta pela face de fora com a medida de cada trecho e a chamada embaixo: o anel fechado, ou a
+        barra aberta (`Peca.lados`, a cinta em duas barras transpassadas)."""
         f, t = self.f, self.t
         n0 = len(f.objetos)
-        p = self.cinta
-        anel = pg.recuar(self.contorno, self.b.cobrimento)
-        i0 = min(range(len(anel)), key=lambda i: (anel[i][1], anel[i][0]))     # fecho no canto de baixo à esquerda
-        pts = anel[i0:] + anel[:i0]
+        p = peca or self.cinta
+        if p.lados:
+            curta = p.lados == pg.lados_cinta(self.contorno)[0]
+            pts = pg.polilinha_cinta(self.contorno, p.lados, self.b.cobrimento, p.bitola / 1000.0, curta,
+                                     pg.perna_cinta(p))
+            segs, medidas, linha = list(zip(pts, pts[1:])), list(p.trechos), pts
+        else:
+            anel = pg.recuar(self.contorno, self.b.cobrimento)
+            i0 = min(range(len(anel)), key=lambda i: (anel[i][1], anel[i][0]))     # fecho no canto de baixo
+            pts = anel[i0:] + anel[:i0]
+            segs, medidas, linha = list(zip(pts, pts[1:] + pts[:1])), self._lados_cinta(pts), pts + [pts[0]]
         xs, ys = [q[0] for q in pts], [q[1] for q in pts]
         f.objetos.append(dd.ObjetoDesenho(nivel=bd.N_FERRO, ferro=Ferro(
-            ponta_faixa="seta", pontos=pts + [pts[0]], bitola=p.bitola, aco="50A", marca=p.marca, faixa=faixa,
+            ponta_faixa="seta", pontos=linha, bitola=p.bitola, aco="50A", marca=p.marca, faixa=faixa,
             quantidade=1 if faixa else p.quantidade, comprimento_cm=p.comprimento_cm, arcos=[], esquematico=True,
             chamada=[(min(xs) + max(xs)) / 2.0, min(ys) - 3.0 * t], chamada_uma_linha=True)))
-        for (a, b_), medida in zip(zip(pts, pts[1:] + pts[:1]), self._lados_cinta(pts)):
+        gx, gy = sum(xs) / len(xs), sum(ys) / len(ys)
+        for (a, b_), medida in zip(segs, medidas):
             comp = math.hypot(b_[0] - a[0], b_[1] - a[1])
             nx, ny = (b_[1] - a[1]) / comp, -(b_[0] - a[0]) / comp
+            mx_, my_ = (a[0] + b_[0]) / 2, (a[1] + b_[1]) / 2
+            if (mx_ - gx) * nx + (my_ - gy) * ny < 0:           # a medida sempre por fora da barra
+                nx, ny = -nx, -ny
             ang = math.atan2(b_[1] - a[1], b_[0] - a[0])
             if ang > math.pi / 2 + 1e-9 or ang < -math.pi / 2 - 1e-9:
                 ang += math.pi
-            meio = ((a[0] + b_[0]) / 2 + nx * 0.9 * t, (a[1] + b_[1]) / 2 + ny * 0.9 * t)
-            f.texto(bd.N_COTA, str(medida), meio, angulo=ang)
+            f.texto(bd.N_COTA, str(medida), (mx_ + nx * 0.9 * t, my_ + ny * 0.9 * t), angulo=ang)
         return f.objetos[n0:]
 
     def _lados_cinta(self, pts) -> list[int]:
@@ -263,7 +281,17 @@ def documento(bloco: Bloco, arm: ar.ArmacaoBloco, escala: int = bd.ESCALA) -> dd
     n_aa = len(f.objetos)
     aa = d.corte("x")
     cx = f.caixa(aa)
-    dy = planta[1] - 2.5 * vao - cx[3]
+    # os croquis da cinta ficam à direita da planta, um embaixo do outro: o corte desce abaixo do último
+    fundo_croquis = y1
+    for p in d.cintas:
+        if p.lados:
+            pts = pg.polilinha_cinta(d.contorno, p.lados, bloco.cobrimento, p.bitola / 1000.0,
+                                     p.lados == pg.lados_cinta(d.contorno)[0], pg.perna_cinta(p))
+        else:
+            pts = pg.recuar(d.contorno, bloco.cobrimento)
+        alt = max(q[1] for q in pts) - min(q[1] for q in pts)
+        fundo_croquis -= alt + 3.0 * t + b2.CHAMADA_T * t + vao
+    dy = min(planta[1], fundo_croquis) - 2.5 * vao - cx[3]
     bd._mover_corte(aa, 0.0, dy)
     faixa_pele = [(d.faixa_pele[0][0], d.faixa_pele[0][1] + dy),
                   (d.faixa_pele[1][0], d.faixa_pele[1][1] + dy)] + d.faixa_pele[2:]
@@ -280,7 +308,8 @@ def documento(bloco: Bloco, arm: ar.ArmacaoBloco, escala: int = bd.ESCALA) -> dd
     f.texto(bd.N_VISTAS, "CORTE  B - B", (caixa_bb[0], y_titulos), altura_mm=bd.TITULO_MM, alinhar="esquerda")
     # a faixa da cinta também no B-B, só a linha e o texto (a quantidade conta no A-A)
     xb = d.faixa_pele[0][0] + dx_bb
-    f.texto(bd.N_COTA, f"{d.cinta.quantidade} N{d.cinta.marca} C/{d.cinta.espacamento_cm}", (xb - 0.6 * t, (d.faixa_pele[0][1] + d.faixa_pele[1][1]) / 2 + dy),
+    cinta_bb = next((p for p in d.cintas if p.marca == d.marca_pele.get("y")), d.cinta)
+    f.texto(bd.N_COTA, f"{cinta_bb.quantidade} N{cinta_bb.marca} C/{cinta_bb.espacamento_cm}", (xb - 0.6 * t, (d.faixa_pele[0][1] + d.faixa_pele[1][1]) / 2 + dy),
             angulo=math.pi / 2)
     pa, pb = (xb, d.faixa_pele[0][1] + dy), (xb, d.faixa_pele[1][1] + dy)
     f.prim(bd.N_COTA, "Linha", [pa, pb])
@@ -288,10 +317,15 @@ def documento(bloco: Bloco, arm: ar.ArmacaoBloco, escala: int = bd.ESCALA) -> dd
         for ramo in seta_aberta(p_, u_, f.mm):
             f.prim(bd.N_COTA, "Linha", list(ramo))
 
-    # cinta à direita da planta, o topo na face de cima da forma
-    novos = d.croqui_cinta(faixa_pele)
-    c = f.caixa(novos)
-    b2._mover(novos, max(caixa_bb[0], planta[2] + vao) - c[0], y1 - c[3])
+    # cinta à direita da planta, o topo na face de cima da forma; em duas barras, uma embaixo da outra (a da faixa do
+    # A-A leva a quantidade nela, a outra na chamada)
+    topo_c = y1
+    for p in d.cintas:
+        com_faixa = p.marca == d.marca_pele.get("x", d.cinta.marca)
+        novos = d.croqui_cinta(faixa_pele if com_faixa else None, p)
+        c = f.caixa(novos)
+        b2._mover(novos, max(caixa_bb[0], planta[2] + vao) - c[0], topo_c - c[3])
+        topo_c = f.caixa(novos)[1] - b2.CHAMADA_T * t - vao
 
     # croquis: malha x e tirantes embaixo do A-A, malha y embaixo do B-B; as tabelas à direita de cada malha
     por_marca: dict[int, list] = {}

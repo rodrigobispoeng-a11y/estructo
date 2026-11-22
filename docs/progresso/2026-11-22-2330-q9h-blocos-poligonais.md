@@ -20,3 +20,9 @@ O que mudou:
 Pendências: D-481 (perguntas a–e), caso do hexágono com Vx em h = 0,75 e o BLO-06 de ancoragem.
 
 (22/11 17h56 UTC) D-481 respondida: camadas, retos, ø6,3 e hexágono retangular confirmados; regra da cinta em aberto.
+
+(22/11 18h20 UTC) Cinta em duas barras abertas transpassadas nos lados vizinhos ao maior, em todos os poligonais
+(pedido do Eng. Rodrigo com o croqui do 3-2 e o manual de boas práticas). Pentágono com faces regulares. Malha y
+desviada das pernas da malha x nos cantos. 3D sem choque grave no triângulo, no 3-2, no pentágono e no hexágono.
+Testes novos: `test_cinta_em_duas_barras`, `test_cinta_curta_no_lado_maior_de_baixo`, `test_pentagono_de_faces_regulares`,
+`test_tres_d_sem_ocorrencia_grave_nos_outros`. Capturas refeitas.

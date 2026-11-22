@@ -100,6 +100,21 @@ def contorno(pontos, diametro: float, folga: float = FOLGA_BORDA) -> list[tuple[
             (min(xs) - c, max(ys) + c)]
     gx, gy = sum(p[0] for p in env) / len(env), sum(p[1] for p in env) / len(env)
     simetrica = all(any(math.hypot(2 * gx - x - u, 2 * gy - y - v) < 1e-6 for u, v in env) for x, y in env)
+    lados = [math.hypot(env[(i + 1) % len(env)][0] - env[i][0], env[(i + 1) % len(env)][1] - env[i][1])
+             for i in range(len(env))]
+    if len(env) >= 5 and len(env) == len(set(pontos)) and not simetrica and max(lados) - min(lados) < 1e-6:
+        # polígono regular de estacas sem simetria central (pentágono): faces regulares, cada lado paralelo ao das
+        # estacas a D/2 + folga (pedido do Eng. Rodrigo, 22/11/2026, D-481); os cantos ficam mais longe que a folga
+        retas = []
+        for i in range(len(env)):
+            (ax, ay), (bx, by) = env[i], env[(i + 1) % len(env)]
+            nx, ny = (by - ay) / lados[i], -(bx - ax) / lados[i]
+            retas.append((nx, ny, nx * ax + ny * ay + c))
+        vert = []
+        for (a1, b1, d1), (a2, b2, d2) in zip(retas[-1:] + retas[:-1], retas):
+            det = a1 * b2 - a2 * b1
+            vert.append(((d1 * b2 - d2 * b1) / det, (a1 * d2 - a2 * d1) / det))
+        return vert
     for i in range(len(env) if len(env) > 3 and not simetrica else 0):
         (ax, ay), (bx, by) = env[i], env[(i + 1) % len(env)]
         comp = math.hypot(bx - ax, by - ay)

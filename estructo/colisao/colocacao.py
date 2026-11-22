@@ -584,21 +584,28 @@ def barras_bloco(bloco, pecas, folgas_3d: bool = False, pecas_das_barras: dict |
 def _barras_poligonal(bloco, pecas, pecas_das_barras: dict | None = None) -> tuple[list, list, set]:
     """Bloco de contorno não retangular (D-481, `fundacoes.blocos.poligonal.barras_3d`). Amarrados (contato de
     projeto): o ∩ e o U de cada posição da malha (traspasse das pernas), as malhas x e y entre si, os tirantes na malha
-    e nos tirantes que cruzam sobre as estacas, a cinta encostada nas pernas das malhas e dos tirantes."""
+    e nos tirantes que cruzam sobre as estacas, a cinta encostada nas pernas das malhas e dos tirantes, e as duas barras
+    da cinta da mesma camada entre si (traspasse)."""
     from estructo.fundacoes.blocos import poligonal as pg
     barras, grupos = [], {}
     contador: dict = {}
-    for peca, fam, pts, _ch in pg.barras_3d(bloco, pecas):
+    camada_cinta: dict = {}
+    for peca, fam, pts, ch in pg.barras_3d(bloco, pecas):
         contador[peca.marca] = contador.get(peca.marca, 0) + 1
         aco = "60A" if peca.bitola < 6.3 else "50A"
-        kw = {"uso": "estribo", "fechada": True, "papel": "estribo"} if fam == "cinta" else {}
+        kw = {"uso": "estribo", "fechada": True, "papel": "estribo"} if fam == "cinta" and not peca.lados else {}
         b = b3.Barra3D(f"N{peca.marca}#{contador[peca.marca]}", tuple(pts), bitola=peca.bitola, aco=aco,
                        marca=peca.marca, elemento=bloco.id, **kw)
         barras.append(b)
         grupos.setdefault(fam, []).append(b.id)
+        if fam == "cinta":
+            camada_cinta.setdefault(ch[1], []).append(b.id)
         if pecas_das_barras is not None:
             pecas_das_barras[b.id] = peca
     contatos: set = set()
+    # as duas barras abertas da cinta na mesma camada: traspasse lado a lado nos lados vizinhos ao maior (contato)
+    for ids in camada_cinta.values():
+        contatos |= {frozenset((x, y)) for x in ids for y in ids if x != y}
     fams = list(grupos)
     for i, a in enumerate(fams):
         for b_ in fams[i:]:

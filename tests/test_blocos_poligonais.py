@@ -84,18 +84,52 @@ def _por(arm, fam):
 def test_marcas_na_ordem_do_modelo():
     _b, arm = _arm()
     assert [(p.marca, p.familia) for p in arm.pecas] == [
-        (1, "malha x"), (2, "tirante lado"), (3, "tirante lado"), (4, "tirante lado"), (5, "cinta"), (6, "malha y")]
+        (1, "malha x"), (2, "tirante lado"), (3, "tirante lado"), (4, "tirante lado"), (5, "cinta"), (6, "cinta"),
+        (7, "malha y")]
 
 
-def test_cinta_igual_ao_modelo():
-    """Anel na face de fora a c = 3 do contorno: o modelo cota 168 e 43 (lado recuado: 171,18 − 2·3·tan 30° = 167,72;
-    46,19 − 3,46 = 42,72) e C = 649 = perímetro + 2 ganchos de 135° (8 cm cada para ø6.3); 3 × 167,72 + 3 × 42,72 =
-    631,3 + 15,9 = 647,2 → 647 (o modelo soma os lados já arredondados: 633 + 16)."""
+def test_cinta_em_duas_barras():
+    """Cinta em duas barras abertas (Eng. Rodrigo, 22/11/2026, croqui do 3-2 e manual de boas práticas, cap. 4). Manual,
+    pela face de fora a c = 3 do contorno: lado longo 171,18 − 2·3·tan 30° = 167,72; chanfro 46,19 − 3,46 = 42,72;
+    o chanfro faz 60° com os lados longos (é perpendicular à bissetriz do canto de 60°).
+    - Curta (base + traspasses): base a c, pernas a c + ø (lado a lado com a longa): o canto anda 0,63/sen 60° = 0,73
+      em cada ponta → 167,72 − 1,45 = 166,26 → 166; pernas ℓ0 = ⌈40·0,63⌉ = 26; C = 218,3 → 218.
+    - Longa (o resto e os dois chanfros de baixo inteiros): as pontas param 2ø (1,26) por dentro da base, a
+      1,26/sen 60° = 1,46 do canto: 42,72 − 1,46 = 41,27 → 41; 41 + 168 + 43 + 168 + 41, C = 460,7 → 461.
+    Modelo (anel fechado, D-481): lados 168 e 43, C = 649."""
     _b, arm = _arm()
-    cinta = _por(arm, "cinta")[0]
-    assert sorted(set(cinta.trechos)) == [43, 168]
-    assert cinta.comprimento_cm == 647
-    assert cinta.comprimento_cm == pytest.approx(649, abs=2)
+    curta, longa = _por(arm, "cinta")
+    assert curta.trechos == (26, 166, 26) and curta.comprimento_cm == 218
+    assert longa.trechos == (41, 168, 43, 168, 41) and longa.comprimento_cm == 461
+    assert curta.quantidade == longa.quantidade and curta.espacamento_cm == longa.espacamento_cm
+
+
+@pytest.mark.parametrize("n, idx, lados_curta", [(3, 0, 3), (5, 1, 3), (5, 2, 3)], ids=["triângulo", "3-2", "pentágono"])
+def test_cinta_curta_no_lado_maior_de_baixo(n, idx, lados_curta):
+    """A barra curta fica no lado mais longo; entre iguais, o mais horizontal e o de baixo (a base do triângulo e do
+    pentágono); no 3-2 a face longa de 270 (o croqui do Eng. Rodrigo: a curta em cima, traspasse nas faces de 41)."""
+    b = an.bloco_padrao(an.CATALOGO[n][idx], 0.4, 0.7, 0.2, 0.5, fator=2.5, folga=0.15)
+    poli = pg.anti_horario(b.contorno)
+    curta, longa = pg.lados_cinta(poli)
+    assert len(curta) == lados_curta and len(longa) == len(poli) - 1
+    assert set(curta) | set(longa) == set(range(len(poli)))
+    assert set(curta) & set(longa) == {curta[0], curta[-1]}          # os dois lados do traspasse
+    s = curta[1]
+    (ax, ay), (bx, by) = poli[s], poli[(s + 1) % len(poli)]
+    assert abs(by - ay) < 1e-9
+    ys = [q[1] for q in poli]
+    if n == 5 and idx == 1:
+        assert ay == pytest.approx(max(ys)) and math.hypot(bx - ax, by - ay) == pytest.approx(2.70, abs=0.01)
+    else:
+        assert ay == pytest.approx(min(ys))
+
+
+def test_pentagono_de_faces_regulares():
+    """Eng. Rodrigo (22/11/2026): pentágono de faces regulares. Manual: estacas num pentágono de lado e = 2,5·40 =
+    100, apótema e/(2·tg 36°) = 68,82; cada face paralela à das estacas a D/2 + folga = 35: apótema 103,82, lado
+    2·103,82·tg 36° = 150,86 (os cinco iguais)."""
+    b = an.bloco_padrao(an.CATALOGO[5][2], 0.4, 0.7, 0.2, 0.5, fator=2.5, folga=0.15)
+    assert _lados(b.contorno) == pytest.approx([150.86] * 5, abs=0.01)
 
 
 def test_malha_x_corda_manual_e_modelo():
@@ -104,13 +138,16 @@ def test_malha_x_corda_manual_e_modelo():
     Espaçamento regular: a 1ª sobre o lado longo, a última sob o chanfro. Nos lados inclinados a 60°, a corda cai
     2·Δy/tan 60° de uma barra para a seguinte: Δy ≈ 180/9 = 20 → 23,1 (o modelo: 23 entre 207, 184, …, 46).
     Modelo (retos C − 88): 171, 194, 207, 184, 161, 138, 115, 92, 69, 46; a regra dá 4 cm a menos em cada um (a folga
-    da dobra da cinta nos cantos, D-481) e fica a no máximo 5 cm do modelo."""
+    da dobra da cinta nos cantos, D-481, aceita pelo Eng. Rodrigo em 22/11) e fica a no máximo 5 cm do modelo; as duas
+    de baixo, com as pontas nos chanfros do traspasse da cinta (duas barras lado a lado, as pernas um ø mais para
+    dentro), ficam a no máximo 5 + 2·0,63/sen 60° = 6,5 cm."""
     _b, arm = _arm()
     mx = _por(arm, "malha x")[0]
     assert mx.quantidade == 10 and mx.grupos == 2 and mx.bitola == 6.3 and mx.espacamento_cm == 20
     modelo = [171, 194, 207, 184, 161, 138, 115, 92, 69, 46]
     assert len(mx.variaveis) == 10
-    assert all(abs(a - m) <= 5 for a, m in zip(mx.variaveis, modelo))
+    assert all(abs(a - m) <= 5 for a, m in list(zip(mx.variaveis, modelo))[2:])
+    assert all(abs(a - m) <= 6.5 for a, m in list(zip(mx.variaveis, modelo))[:2])
     # da 3ª barra em diante as duas pontas estão nos lados inclinados: passo 2·20/√3 = 23,1 (piso ao cm: 23 ou 24)
     passos = [a - b for a, b in zip(mx.variaveis[2:], mx.variaveis[3:])]
     assert all(abs(d - 2 * 20 / math.sqrt(3)) <= 1.0 for d in passos)
@@ -212,14 +249,15 @@ def test_desenho_do_modelo():
     from estructo.desenho.ferro_desenho import FORMATO_ESCRITORIO, texto_chamada
     _b, arm, doc = _doc()
     textos = [o.anotacao.texto for o in doc.objetos if o.anotacao is not None and o.anotacao.tipo == "Texto"]
-    for t in ("PLANTA", "CORTE  A - A", "CORTE  B - B", "(ESCALA 1:25)", "VAR", "N1A", "N1J", "N6A"):
+    for t in ("PLANTA", "CORTE  A - A", "CORTE  B - B", "(ESCALA 1:25)", "VAR", "N1A", "N1J", "N7A"):
         assert t in textos
     ferros = [o.ferro for o in doc.objetos if o.ferro is not None]
     chamadas = [texto_chamada(f, formato=FORMATO_ESCRITORIO) for f in ferros]
     assert any(ch.startswith("2x10 N1 ø 6.3 C/20 C=VAR") for ch in chamadas)
     for m in (2, 3, 4):
         assert any(ch.startswith(f"6 N{m} ø 10") for ch in chamadas)
-    assert any(ch.startswith("4 N5 ø 6.3 C/20 C=647") for ch in chamadas)
+    assert any(ch.startswith("4 N5 ø 6.3 C=218") for ch in chamadas)
+    assert any(ch.startswith("4 N6 ø 6.3 C/20 C=461") for ch in chamadas)
     # a tabela da malha x lista os comprimentos de cada barra
     mx = _por(arm, "malha x")[0]
     for i, comp in enumerate(mx.comprimentos_cm):
@@ -240,5 +278,22 @@ def test_tres_d_sem_ocorrencia_grave():
     b, arm = _arm()
     barras, hosp, cont = barras_bloco(b, list(arm.pecas))
     assert len(barras) == 2 * 10 + 2 * _por(arm, "malha y")[0].quantidade + 3 * _por(arm, "tirante lado")[0].quantidade \
-        + _por(arm, "cinta")[0].quantidade
+        + 2 * _por(arm, "cinta")[0].quantidade
+    assert [o for o in oc.verificar(barras, hosp, cont) if o.severidade == "grave"] == []
+
+
+@pytest.mark.parametrize("n, idx", [(5, 1), (5, 2), (6, 1)], ids=["3-2", "pentágono", "hexágono"])
+def test_tres_d_sem_ocorrencia_grave_nos_outros(n, idx):
+    """Cinta em duas barras, malhas e tirantes sem choque grave também no 3-2, no pentágono e no hexágono (contorno
+    hexagonal modelado: o do catálogo é retangular, D-481 e)."""
+    from estructo.colisao import ocorrencias as oc
+    from estructo.colisao.colocacao import barras_bloco
+    from dataclasses import replace
+    b = an.bloco_padrao(an.CATALOGO[n][idx], 0.4, 0.8, 0.2, 0.5, fator=2.5, folga=0.15, cobrimento=0.05)
+    if n == 6:
+        pts = sorted(((e.x, e.y) for e in b.estacas), key=lambda p: math.atan2(p[1], p[0]))
+        b = replace(b, contorno=tuple(pg.recuar(pts, -0.35)))
+    arm = ar.armar_bloco(b, ar.Necessidades())
+    assert len(_por(arm, "cinta")) == 2
+    barras, hosp, cont = barras_bloco(b, list(arm.pecas))
     assert [o for o in oc.verificar(barras, hosp, cont) if o.severidade == "grave"] == []

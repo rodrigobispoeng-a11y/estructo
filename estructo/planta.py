@@ -66,6 +66,7 @@ class Figura:
     nivel: float | None = None              # laje: nível do topo em relação ao +0,00 (m), cota da planta − rebaixo
     marcas_nivel: tuple[Ponto, ...] | None = None   # laje: onde ficam as marcas de nível (m); None = abaixo do título
     titulo_movido: bool = False             # título levado pelo grip (PLA-37): pode pedir linha de chamada
+    campo_titulo: str = "deslocamento_titulo"   # campo do modelo que o grip do título grava (21/11/2026 23h37)
     deslocamento_dimensao: Ponto | None = None   # m, dimensão levada pelo grip dela (10/11/2026); None = junto do título
     sem_contorno: bool = False              # J.3c: laje sem contorno fechado: só o título, em vermelho
     titulo_sobre_vazio: bool = False        # J.15p (C-08): título da laje sobre abertura ou furo, em vermelho
@@ -212,11 +213,16 @@ def _figuras_pilares(edificio, pavimento) -> list[Figura]:
         pontos = base + abaixo
         posicao = (max(q[0] for q in pontos), min(q[1] for q in pontos))       # baixo à direita
         desl = pilar.deslocamento_titulo
+        campo = "deslocamento_titulo"
+        if situacao == "nasce" and pilar.deslocamento_titulo_nascimento is not None:   # 21/11/2026 23h37
+            desl, campo = pilar.deslocamento_titulo_nascimento, "deslocamento_titulo_nascimento"
         if desl is not None:                       # título movido pelo grip (PLA-37)
             posicao = (posicao[0] + desl[0], posicao[1] + desl[1])
         saida.append(Figura(pilar.id, "Pilar", pilar.nome, (base,), situacao=situacao, eixo=((p.x, p.y),),
                             titulo=pilar.nome, dimensao=dimensao, contorno_abaixo=abaixo, dimensao_superior=superior,
-                            posicao_rotulo=posicao, titulo_movido=desl is not None,
+                            # alinhado ao rótulo da fundação (23h37): sem linha de chamada
+                            posicao_rotulo=posicao, titulo_movido=desl is not None and campo == "deslocamento_titulo",
+                            campo_titulo=campo,
                             deslocamento_dimensao=_vetor_ou_none(pilar.deslocamento_dimensao),
                             ponto_fixo=(p.x, p.y) if p.insercao != "Centro" else None))
     return saida

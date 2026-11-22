@@ -969,8 +969,31 @@ class JanelaPrincipal(QMainWindow):
         self.estado_plotagem = estado
         for planta in self._todas_as_plantas():
             planta.definir_estado_plotagem(estado)
+        if estado == "formas":
+            self._arranjar_titulos_na_fundacao()
         from estructo.desenho.esquema_plotagem import NOMES_ESTADOS
         self.statusBar().showMessage(f"Esquema de plotagem: {NOMES_ESTADOS[estado]}", 4000)
+
+    def _arranjar_titulos_na_fundacao(self) -> None:
+        """Ctrl+P (pedido de 21/11/2026 23h37): nas plantas com sapata ou bloco, o título do pilar que nasce na fundação
+        vai para logo abaixo do rótulo dela (`VistaPlanta.arranjo_na_fundacao`) e fica gravado no modelo
+        (`deslocamento_titulo_nascimento`, um comando só, que se desfaz); o que já foi arranjado ou movido fica."""
+        from estructo.modelo import comandos as cm
+        for planta in self._todas_as_plantas():
+            ed = getattr(planta, "edificio", None)
+            if ed is None or not hasattr(planta, "arranjo_na_fundacao"):
+                continue
+            pav = next((p for p in ed.pavimentos if p.id == planta.pavimento_ativo), None)
+            if pav is None or not (getattr(pav, "blocos", None) or getattr(pav, "sapatas", None)):
+                continue
+            novos = planta.arranjo_na_fundacao()
+            if not novos:
+                continue
+            alterados = []
+            for ident, desl in novos.items():
+                alterados.extend(cm.alterar(ed, ident, deslocamento_titulo_nascimento=desl).alterados)
+            self._executar_dominio(cm.Diferenca("Títulos dos pilares junto das fundações", ed.id,
+                                                alterados=tuple(alterados)))
 
     def _sem_edicao_nas_formas(self, diferenca=None, anotacao: bool = False) -> bool:
         """J.14b: fôrmas (Ctrl+P) sem edição de modelagem; avisa e devolve True quando é para recusar. Pedido de
@@ -1527,7 +1550,8 @@ class JanelaPrincipal(QMainWindow):
             self._executar_dominio(cm.alterar(planta.edificio, ident,
                                               ponto_titulo=(x + deslocamento[0], y + deslocamento[1])))
             return
-        self._executar_dominio(cm.alterar(planta.edificio, ident, deslocamento_titulo=deslocamento))
+        campo = planta.campo_do_titulo(ident) if hasattr(planta, "campo_do_titulo") else "deslocamento_titulo"
+        self._executar_dominio(cm.alterar(planta.edificio, ident, **{campo: deslocamento}))
 
     def _marcas_da_laje(self, planta, laje) -> list:
         """Marcas de nível gravadas da laje (deslocamentos do centroide, m); a automática vira gravada aqui."""

@@ -1046,8 +1046,6 @@ class VistaPlanta(VistaDesenho2D):
         for f in self.figuras:
             if self.visivel_no_modelo(f.tipo):
                 self._desenhar_figura(f, fonte)
-        if self.modo_plotagem:
-            self._rotulos_de_pilar_sob_a_fundacao()
         self._desenhar_vazios()
         self._desenhar_capiteis(fonte)
         self._desenhar_cortes(fonte)
@@ -1835,9 +1833,20 @@ class VistaPlanta(VistaDesenho2D):
             self.partes_rotulo[f.elemento_id] = [(parte, parte.brush()) for parte in (titulo, *titulo.childItems())
                                                  if isinstance(parte, QGraphicsSimpleTextItem)]
 
-    def _rotulos_de_pilar_sob_a_fundacao(self) -> None:
-        """Plotagem (pedido de 21/11/2026 23h29): o título e a dimensão do pilar que nasce na sapata ou no bloco vão
-        para logo abaixo do rótulo da fundação, alinhados à esquerda com ele (folga de `FOLGA_ROTULO_PILAR_MM`)."""
+    def campo_do_titulo(self, ident: str) -> str:
+        """Campo do modelo que o grip do título grava: o da figura (21/11/2026 23h37, o do nascimento na fundação)."""
+        f = next((x for x in self.figuras if x.elemento_id == ident and x.camada == "ativo"), None)
+        return getattr(f, "campo_titulo", "deslocamento_titulo") if f is not None else "deslocamento_titulo"
+
+    def arranjo_na_fundacao(self) -> dict[str, tuple[float, float]]:
+        """Ctrl+P (pedidos de 21/11/2026 23h29 e 23h37): o título e a dimensão do pilar que nasce na sapata ou no bloco
+        vão para logo abaixo do rótulo da fundação, alinhados à esquerda com ele (folga de `FOLGA_ROTULO_PILAR_MM`).
+        Devolve {pilar: deslocamento_titulo_nascimento} só dos pilares ainda sem ele (o arranjo gravado e o que o grip
+        ajustou ficam); a janela grava no modelo e o arranjo vale também no modelador."""
+        novos: dict[str, tuple[float, float]] = {}
+        if self.edificio is None:
+            return novos
+        pilares_ed = {p.id: p for p in self.edificio.pilares}
         def visivel(t):                               # das maiúsculas da 1ª linha à base da última (sem folgas)
             m = QFontMetricsF(t.font())
             n = t.text().count("\n")
@@ -1861,8 +1870,14 @@ class VistaPlanta(VistaDesenho2D):
             for pilar in sorted(pilares, key=lambda i: -caixa(self.rotulos[i]).center().y()):
                 item = self.rotulos[pilar]
                 c = caixa(item)
-                item.setPos(item.pos() + QPointF(base.left() - c.left(), topo - c.bottom()))
-                topo = caixa(item).top() - folga
+                delta = QPointF(base.left() - c.left(), topo - c.bottom())
+                topo = c.translated(delta).top() - folga
+                el = pilares_ed.get(pilar)
+                if el is None or el.deslocamento_titulo_nascimento is not None:
+                    continue                          # já arranjado (ou ajustado pelo grip): fica
+                atual = el.deslocamento_titulo or (0.0, 0.0)
+                novos[pilar] = (float(atual[0] + delta.x()), float(atual[1] + delta.y()))
+        return novos
 
     @staticmethod
     def _colocar_dimensao(titulo, dim, sup, deslocamento) -> None:
@@ -2638,7 +2653,7 @@ class VistaPlanta(VistaDesenho2D):
                                     tuple(antes))
             return True
         if restaurar:
-            if el is not None and el.deslocamento_titulo is not None:   # já automático: nada a desfazer
+            if el is not None and getattr(el, self.campo_do_titulo(ident), None) is not None:   # já automático: nada
                 self.rotuloMovido.emit(ident, None)
             return True
         titulo = self.rotulos[ident]
@@ -2674,7 +2689,7 @@ class VistaPlanta(VistaDesenho2D):
             return
         dono = pl.elemento_da_dimensao(ident)
         el = self._elemento_do_titulo(dono or ident)
-        campo = "deslocamento_dimensao" if dono is not None else "deslocamento_titulo"
+        campo = "deslocamento_dimensao" if dono is not None else self.campo_do_titulo(ident)
         antes = getattr(el, campo, None) if el is not None else None
         antes = antes or (0.0, 0.0)
         self.rotuloMovido.emit(ident, (antes[0] + dx, antes[1] + dy))

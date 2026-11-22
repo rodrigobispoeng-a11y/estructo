@@ -127,18 +127,50 @@ def test_variante_na_figura_com_dois_blocos():
         assert raios and all((q[1] - c[1]) * sinal >= -1e-9 for c, q in raios)
 
 
-def test_rotulo_do_pilar_abaixo_do_da_fundacao_na_plotagem(qtbot):
-    """Pedido de 21/11/2026 23h29: na plotagem, o título e a dimensão do P1 (nasce no B1) vão para logo abaixo do
-    rótulo do bloco, alinhados à esquerda com ele; fora da plotagem ficam junto do vértice do pilar, como antes."""
+def test_arranjo_na_fundacao_so_dos_pilares_sem_posicao_gravada(qtbot):
+    """23h29/23h37: o arranjo calculado na vista (plotagem) só traz o pilar que nasce no bloco e ainda não tem a
+    posição gravada; com ela gravada, nada."""
     from estructo_ui.planta.vista import VistaPlanta
     ed, fund, b = _bloco()
     assert pl.fundacao_de_cada_pilar(pl.figuras_da_planta(ed, fund.id)) == {"P1": b.id}
     v = VistaPlanta()
     qtbot.addWidget(v)
     v.carregar(ed, fund.id)
-    antes = v.rotulos["P1"].sceneBoundingRect().left()
     v.definir_estado_plotagem("formas")
-    pil, blo = v.rotulos["P1"].sceneBoundingRect(), v.rotulos[b.id]
-    caixa_bloco = blo.sceneBoundingRect().united(blo.mapRectToScene(blo.childrenBoundingRect()))
-    assert pil.left() == pytest.approx(caixa_bloco.left(), abs=1e-6) and pil.left() != pytest.approx(antes)
-    assert pil.center().y() < caixa_bloco.top() + 1e-6 + pil.height()        # embaixo (y do modelo para cima)
+    novos = v.arranjo_na_fundacao()
+    assert set(novos) == {"P1"}
+    ed.pilares[0].deslocamento_titulo_nascimento = novos["P1"]
+    v.redesenhar()
+    assert v.arranjo_na_fundacao() == {}
+
+
+def test_ctrl_p_grava_o_arranjo_e_vale_no_modelador(qtbot):
+    """Pedido de 21/11/2026 23h37: o Ctrl+P arranja o título do pilar que nasce no bloco (logo abaixo do rótulo dele,
+    alinhado à esquerda) e grava no modelo (`deslocamento_titulo_nascimento`); voltando ao modelador, o título fica
+    lá; um segundo Ctrl+P não mexe no que já está gravado; Ctrl+Z desfaz. Só a planta em que o pilar nasce muda."""
+    from estructo.modelo import Obra, Projeto
+    from estructo_ui.janela_principal import JanelaPrincipal
+    proj, ed, fund = _caso([(5.0, 2.0)])
+    b = bl.bloco_sob_pilares(ed, fund.id, ["P1"], ar.CATALOGO[4][0], 0.5, nome="B1")
+    fund.blocos.append(b)
+    janela = JanelaPrincipal()
+    qtbot.addWidget(janela)
+    janela.definir_projeto(Projeto(obra=Obra("X", autores=["A"]), edificios=[ed]))
+    janela.abrir_modelador(("pavimento", ed.id, fund.id))
+    planta = janela.abas_centrais.currentWidget().plantas["Planta"]
+    pilar = ed.pilares[0]
+    assert pilar.deslocamento_titulo_nascimento is None
+    janela.alternar_plotagem()
+    desl = pilar.deslocamento_titulo_nascimento
+    assert desl is not None and pilar.deslocamento_titulo is None
+    blo = planta.rotulos[b.id]
+    esquerda = blo.sceneBoundingRect().united(blo.mapRectToScene(blo.childrenBoundingRect())).left()
+    assert planta.rotulos["P1"].sceneBoundingRect().left() == pytest.approx(esquerda, abs=1e-6)
+    janela.alternar_plotagem()                                       # modelador: o título fica onde foi
+    (fig,) = [f for f in planta.figuras if f.elemento_id == "P1" and f.camada == "ativo"]
+    assert fig.campo_titulo == "deslocamento_titulo_nascimento" and planta.campo_do_titulo("P1") == fig.campo_titulo
+    tipo = ed.pavimentos[1]
+    (no_tipo,) = [f for f in pl.figuras_da_planta(ed, tipo.id) if f.elemento_id == "P1" and f.camada == "ativo"]
+    assert no_tipo.campo_titulo == "deslocamento_titulo" and not no_tipo.titulo_movido     # o Tipo não muda
+    janela.alternar_plotagem()
+    assert pilar.deslocamento_titulo_nascimento == desl              # segundo Ctrl+P: nada a refazer

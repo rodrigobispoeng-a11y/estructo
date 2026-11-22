@@ -212,6 +212,7 @@ def _preparar_niveis_e_apoios(edificio, obj: Any, pavimento_id: str, apoios_ante
 # e a geometria em planta, as ligações e o desenho; do pilar vai a seção (b × h) das plantas em comum.
 FORA_DA_COPIA = {
     "*": {"id", "nome", "revisao", "excecoes", "deslocamento_titulo", "deslocamento_dimensao", "deslocamento_texto",
+          "deslocamento_titulo_nascimento",
           "angulo_texto"},
     # ângulo e inserção (ponto fixo) também são posição em planta: copiá-los moveria ou giraria o destino (revisão M1)
     "Pilar": {"x", "y", "angulo", "insercao", "nasce_pavimento_id", "morre_pavimento_id", "lances"},
@@ -587,6 +588,7 @@ def elos_da_cadeia_travada(edificio, pav_id: str, cota) -> list:
 TIPOS_ANOTACAO = frozenset({"DesenhoPlanta", "Eixo",          # textos, cotas, linhas, símbolos, legendas; eixos de locação
                             "DocumentoDesenho", "VistaFolha"})  # P.7c: documentos e folhas são documentação
 CAMPOS_ANOTACAO = frozenset({"deslocamento_titulo", "deslocamento_dimensao", "titulo_invertido", "ponto_titulo",
+                             "deslocamento_titulo_nascimento",        # 21/11/2026 23h37
                              "deslocamento_texto", "angulo_texto",    # títulos dos elementos e texto do furo
                              "marcas_nivel"})                         # marcas de nível da laje
 
@@ -1400,7 +1402,7 @@ def _espelhar_objeto(obj: Any, a, b) -> None:
             if math.pi / 2 + 1e-9 < a_ < 3 * math.pi / 2 - 1e-9:
                 a_ = (a_ - math.pi) % (2 * math.pi)
             obj.angulo = 0.0 if min(a_, 2 * math.pi - a_) < 1e-12 else a_
-    for campo in ("deslocamento_titulo", "deslocamento_dimensao"):    # deslocamentos: vetores, refletem sem a âncora
+    for campo in ("deslocamento_titulo", "deslocamento_dimensao", "deslocamento_titulo_nascimento"):    # vetores
         d = getattr(obj, campo, None)
         if d is not None:
             setattr(obj, campo, vetor(d))
@@ -1487,7 +1489,7 @@ def _girar_objeto(obj: Any, centro, angulo: float, girar_secao: bool = True) -> 
             obj.orientacao = _orientacao_girada(obj.orientacao, math.degrees(angulo))
         if girar_secao and obj.tipo in ("Texto", "Nota", "Detalhe"):     # J.20: o detalhe gira inteiro
             obj.angulo = (obj.angulo + angulo) % (2 * math.pi)
-    for campo in ("deslocamento_titulo", "deslocamento_dimensao"):
+    for campo in ("deslocamento_titulo", "deslocamento_dimensao", "deslocamento_titulo_nascimento"):
         d = getattr(obj, campo, None)
         if d is not None and girar_secao:
             setattr(obj, campo, vetor(d))

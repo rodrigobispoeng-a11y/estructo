@@ -174,6 +174,9 @@ class Pilar:
     # m, deslocamento da dimensão (seção) em relação ao lugar automático junto do título; o título leva a dimensão
     # junto (pedido de 10/11/2026); None = automática
     deslocamento_dimensao: tuple[float, float] | None = None
+    # m, deslocamento do título só na planta em que o pilar nasce (pedido de 21/11/2026 23h37: o Ctrl+P alinha o
+    # título do pilar que nasce na sapata ou no bloco com o rótulo da fundação; o grip ajusta); None = o de cima
+    deslocamento_titulo_nascimento: tuple[float, float] | None = None
     revisao: int = 0                       # revisão do elemento (H.1); avançada pelo histórico no H.4
     # H.3: exceções por ocorrência do pavimento tipo: "pavimento_id#n" → {campo: valor}
     excecoes: dict[str, dict[str, Any]] = field(default_factory=dict)
@@ -993,7 +996,7 @@ def construir_pilar(dados: dict[str, Any], construir) -> Pilar:
     bruto["lances"] = [construir(LancePilar, lc, f"lances[{k}]") for k, lc in enumerate(bruto.get("lances", []))]
     if bruto.get("nasce_em") in APOIOS_PILAR_ANTIGOS:          # D-276: arquivo de antes dos nomes novos
         bruto["nasce_em"] = APOIOS_PILAR_ANTIGOS[bruto["nasce_em"]]
-    for campo in ("deslocamento_titulo", "deslocamento_dimensao"):
+    for campo in ("deslocamento_titulo", "deslocamento_dimensao", "deslocamento_titulo_nascimento"):
         if isinstance(bruto.get(campo), list) and len(bruto[campo]) == 2:
             bruto[campo] = tuple(bruto[campo])
     return construir(Pilar, bruto, "pilar")
@@ -1390,6 +1393,9 @@ def problemas_do_titulo(elemento, base: str, nome: str) -> list:
     d = getattr(elemento, "deslocamento_dimensao", None)
     if d is not None and not (isinstance(d, (tuple, list)) and len(d) == 2 and all(_finito(c) for c in d)):
         return [Problema(ERRO, f"{base}.deslocamento_dimensao", f"{nome}: deslocamento da dimensão inválido.")]
+    d = getattr(elemento, "deslocamento_titulo_nascimento", None)
+    if d is not None and not (isinstance(d, (tuple, list)) and len(d) == 2 and all(_finito(c) for c in d)):
+        return [Problema(ERRO, f"{base}.deslocamento_titulo_nascimento", f"{nome}: deslocamento do título inválido.")]
     m = getattr(elemento, "marcas_nivel", None)
     if m is not None and not _pontos_validos(m):
         return [Problema(ERRO, f"{base}.marcas_nivel", f"{nome}: marcas de nível inválidas.")]

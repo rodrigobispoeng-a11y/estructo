@@ -109,6 +109,8 @@ RAIO_CANTO_PX = 8                              # px: o botão direito a até iss
 TIPOS_COM_GRIP = ("Pilar", "Viga", "Laje")     # PLA-37: títulos que se movem pelo grip (fundações quando existirem)
 GRIP_PX = gr.GRIP_PX                           # lado do grip do título da viga (px de tela)
 MARCADOR_CONSISTENCIA_PX = 18                  # J.6: diâmetro do marcador da consistência (px de tela)
+MARCADOR_PONTA_PX = 7                          # 22/11/2026: ponto cheio no lugar exato do erro (px de tela)
+MARCADOR_AFASTAMENTO_PX = (36.0, -36.0)        # 22/11/2026: balão afastado do ponto, ligado por linha de chamada
 MARGEM_CENA = 1.0e5          # m em volta do desenho: no zoom mínimo a cena ainda é maior que qualquer monitor
 Z = {"Laje": 0, "Cubeta": 0.5, "Abertura": 1, "Bordo": 1.5, "Escada": 1.7, "Muro": 1.8, "Cortina": 1.85, "Bloco": 1.9, "Sondagem": 2.5, "Viga": 2, "Pilar": 3}
 Z_VIZINHO, Z_ROTULO, Z_MARCADOR = -10, 5, 10
@@ -2784,23 +2786,50 @@ class VistaPlanta(VistaDesenho2D):
             # a laje aberta (C-07) já tem o título vermelho como marcador na planta; o "!" só cobriria o título
             if m.pavimento_id != self.pavimento_ativo or m.codigo in ("C-07", "C-08"):
                 continue
+            # 22/11/2026 (pedido do Eng. Rodrigo): o balão «!» sai do ponto do erro e uma linha de chamada liga o
+            # balão ao ponto exato na planta (ponto cheio na ponta), com o código ao lado do balão; o balão não cobre
+            # mais o elemento. Tudo em pixels de tela (tamanho e afastamento fixos com o zoom).
             raio = MARCADOR_CONSISTENCIA_PX / 2
             cor = QColor(CORES.vermelho if m.severidade == "erro" else CORES.ambar)
-            bola = QGraphicsEllipseItem(-raio, -raio, 2 * raio, 2 * raio)
+            ponta = MARCADOR_PONTA_PX / 2
+            bola = QGraphicsEllipseItem(-ponta, -ponta, 2 * ponta, 2 * ponta)        # o ponto do erro
             bola.setFlag(QGraphicsItem.GraphicsItemFlag.ItemIgnoresTransformations)   # tamanho de tela fixo
             bola.setPos(QPointF(*m.ponto))
             bola.setBrush(QBrush(cor))
-            bola.setPen(QPen(QColor("#FFFFFF"), 1.5))
+            bola.setPen(QPen(QColor("#FFFFFF"), 1.0))
             bola.setZValue(Z_MARCADOR - 1)
             bola.setData(1, "marcador")
             bola.setData(4, m.ids[0] if m.ids else "")
             bola.setData(8, m.chave)
-            bola.setToolTip(m.mensagem)
-            sinal = QGraphicsSimpleTextItem("!", bola)
+            bola.setToolTip(f"{m.codigo}: {m.mensagem}" if m.codigo and m.codigo not in m.mensagem else m.mensagem)
+            dx, dy = MARCADOR_AFASTAMENTO_PX
+            linha = QGraphicsLineItem(0.0, 0.0, dx, dy, bola)
+            caneta = QPen(cor, 1.5)
+            caneta.setCosmetic(True)
+            linha.setPen(caneta)
+            linha.setFlag(QGraphicsItem.GraphicsItemFlag.ItemStacksBehindParent)
+            linha.setToolTip(bola.toolTip())
+            balao = QGraphicsEllipseItem(dx - raio, dy - raio, 2 * raio, 2 * raio, bola)
+            balao.setBrush(QBrush(cor))
+            balao.setPen(QPen(QColor("#FFFFFF"), 1.5))
+            balao.setData(1, "balao_marcador")
+            balao.setToolTip(bola.toolTip())
+            sinal = QGraphicsSimpleTextItem("!", balao)
             sinal.setFont(fonte)
             sinal.setBrush(QBrush(QColor("#FFFFFF")))
             r = sinal.boundingRect()
-            sinal.setPos(-r.width() / 2, -r.height() / 2)
+            sinal.setPos(dx - r.width() / 2, dy - r.height() / 2)
+            if m.codigo:
+                codigo = QGraphicsSimpleTextItem(m.codigo, bola)
+                codigo.setData(1, "codigo_marcador")
+                fonte_codigo = QFont(self._fonte_base())
+                fonte_codigo.setBold(True)
+                fonte_codigo.setPixelSize(MARCADOR_CONSISTENCIA_PX - 6)
+                codigo.setFont(fonte_codigo)
+                codigo.setBrush(QBrush(cor))
+                rc = codigo.boundingRect()
+                codigo.setPos(dx + raio + 3, dy - rc.height() / 2)
+                codigo.setToolTip(bola.toolTip())
             self.cena.addItem(bola)
             self.itens_marcadores.append(bola)
 

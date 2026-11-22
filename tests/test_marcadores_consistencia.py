@@ -141,3 +141,34 @@ def test_marcadores_na_planta_no_3d_e_nas_ocorrencias(qtbot):
     assert planta.itens_marcadores == [] and (vista is None or vista.marcadores == [])
     if vista is not None:
         vista.fechar()
+
+
+def test_marcador_com_linha_de_chamada_ate_o_erro(qtbot):
+    """22/11/2026 (Eng. Rodrigo): «ao mostrar o erro na planta, crie uma linha com a origem apontando o erro na planta».
+    O balão «!» fica afastado do ponto (pixels de tela fixos), uma linha de chamada vai do ponto exato do erro ao balão,
+    o código (C-04) fica ao lado, e o clique no balão escolhe o elemento como o clique no ponto."""
+    from PySide6.QtCore import QPointF
+    from PySide6.QtWidgets import QGraphicsEllipseItem, QGraphicsLineItem, QGraphicsSimpleTextItem
+
+    from estructo.modelo import comandos as cm
+    from estructo_ui.planta import vista as pv
+    from tests.test_cortes_edicao import _janela, _pixel
+    janela, planta, ed, tipo = _janela(qtbot)
+    qtbot.wait(10)
+    viga = el.Viga("V99", pontos=[(1.0, 2.0), (3.0, 2.0)], b=0.15, h=0.5)
+    assert janela._executar_dominio(cm.criar(ed, viga, tipo.id))
+    ponto, = planta.itens_marcadores
+    linha = next(f for f in ponto.childItems() if isinstance(f, QGraphicsLineItem))
+    balao = next(f for f in ponto.childItems() if isinstance(f, QGraphicsEllipseItem))
+    codigo = next(f for f in ponto.childItems() if isinstance(f, QGraphicsSimpleTextItem))
+    dx, dy = pv.MARCADOR_AFASTAMENTO_PX
+    assert (linha.line().x1(), linha.line().y1()) == (0.0, 0.0)                 # nasce no ponto do erro
+    assert (linha.line().x2(), linha.line().y2()) == (dx, dy)                   # e chega ao balão
+    assert balao.rect().center() == QPointF(dx, dy) and codigo.text() == "C-04"
+    assert "C-04" in ponto.toolTip()
+    # o balão na tela: o pixel do ponto + o afastamento (a planta é y para cima, a cena y para baixo)
+    base = _pixel(planta, 2.0, 2.0)
+    no_balao = QPointF(base.x() + dx, base.y() + dy)
+    m = planta.marcador_em(no_balao)
+    assert m is not None and m.codigo == "C-04"
+    assert planta.elemento_em(no_balao) == viga.id

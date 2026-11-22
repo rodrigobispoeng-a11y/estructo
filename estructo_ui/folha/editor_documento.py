@@ -90,6 +90,7 @@ class JanelaDocumentoProjeto(EdicaoDocumento, QDialog):
         # Eng. Rodrigo, 21/11/2026: por padrão nada é igualado; o botão junta os blocos, sapatas ou pilares com a mesma
         # geometria e armação (até 5 por grupo) e os igualados ganham a tarja «Elemento IGUALADO»
         self.igualar_pedido = False
+        self.tipo_estribo_pedido = None        # janela do estribo: o tipo novo (quem abriu troca e refaz)
         self.botao_igualar = QPushButton("Igualar elementos similares")
         self.botao_igualar.setObjectName("igualarSimilares")
         self.botao_igualar.setToolTip("Iguala os elementos deste tipo com a mesma geometria e a mesma armação (até 5 "

@@ -315,7 +315,7 @@ def _caminho_com_dobras(pts, r: float, fechada: bool) -> QPainterPath:
 class JanelaFormaFerro(QDialog):
     """`ferro`: o `ferro_desenho.Ferro` do duplo clique. `valores()` devolve os campos para `editar_forma_ferro`."""
 
-    def __init__(self, ferro, parent=None) -> None:
+    def __init__(self, ferro, parent=None, tipos_estribo=None, tipo_estribo: str | None = None) -> None:
         super().__init__(parent)
         self.setObjectName("janelaFormaFerro")
         self.setWindowTitle(f"Editar ferro N{ferro.marca}")
@@ -351,7 +351,20 @@ class JanelaFormaFerro(QDialog):
         self.espacamento.setSuffix(" cm")
         if ferro.faixa is not None:
             self.espacamento.setValue(round(ferro.faixa[2] * 100, 1))
+        # estribo: o tipo entre as opções do elemento (pedido do Eng. Rodrigo, 22/11/2026; na viga, D-413: Automático,
+        # Normal, Fechado, Aberto, Em C). Trocar refaz o detalhe pelo cálculo com o tipo novo.
+        self.tipo_estribo = None
+        self._tipo_inicial = tipo_estribo
+        if tipos_estribo and (ferro.tipo == "estribo" or ferro.uso == "estribo"):
+            self.tipo_estribo = QComboBox()
+            self.tipo_estribo.setObjectName("tipoEstriboFormaFerro")
+            self.tipo_estribo.addItems(list(tipos_estribo))
+            if tipo_estribo in tipos_estribo:
+                self.tipo_estribo.setCurrentText(tipo_estribo)
+            self.tipo_estribo.setToolTip("Trocar o tipo refaz o detalhe pelo cálculo com o estribo novo")
         form = QFormLayout()
+        if self.tipo_estribo is not None:
+            form.addRow("Tipo de estribo", self.tipo_estribo)
         form.addRow("Aço", self.aco)
         form.addRow("Bitola", self.bitola)
         form.addRow("Posição (N)", self.marca)
@@ -469,7 +482,7 @@ class JanelaFormaFerro(QDialog):
             s.setSuffix(" cm")
             s.setKeyboardTracking(False)
             s.setValue(round(valores.get(t.indice, t.medida_cm), 1))
-            if t.gancho or ferro.fechada:
+            if t.gancho or ferro.fechada or ferro.tipo == "estribo":
                 s.setEnabled(False)
                 s.setToolTip("Gancho: ponta mínima da norma (NBR 6118:2023, 9.4.2.3 e 9.4.6.1); muda com a bitola"
                              if t.gancho else "Estribo: os lados seguem o elemento; a bitola mantém as medidas externas")
@@ -585,6 +598,8 @@ class JanelaFormaFerro(QDialog):
              "marca": self.marca.value()}
         if self.dobras:
             v["dobras"] = [list(d) for d in self.dobras]
+        if self.tipo_estribo is not None and self.tipo_estribo.currentText() != self._tipo_inicial:
+            v["tipo_estribo"] = self.tipo_estribo.currentText()
         f = self.original
         if f.faixa is not None:
             esp = round(self.espacamento.value() / 100.0, 4)

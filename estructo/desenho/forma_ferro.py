@@ -46,7 +46,11 @@ def _deflexoes(f) -> dict[int, float]:
     """{vértice: deflexão rad} dos vértices dobrados."""
     pts, n = f.pontos, len(f.pontos)
     idx = range(n) if f.fechada else range(1, n - 1)
-    return {k: _deflexao(pts[k - 1], pts[k], pts[(k + 1) % n]) for k in idx}
+    saida = {k: _deflexao(pts[k - 1], pts[k], pts[(k + 1) % n]) for k in idx}
+    if not f.fechada and n > 3 and math.dist(pts[0], pts[-1]) < 1e-9:
+        # contorno fechado desenhado aberto (croqui do estribo): a volta no primeiro ponto também é dobra
+        saida[0] = saida[n - 1] = _deflexao(pts[-2], pts[0], pts[1])
+    return saida
 
 
 def _segmentos(f) -> list[tuple[int, int]]:
@@ -73,7 +77,9 @@ def trechos(f) -> list[Trecho]:
     saida = []
     for i, (a, b) in enumerate(_segmentos(f)):
         eixo = math.dist(f.pontos[a], f.pontos[b]) / k
-        extra = sum(phi / 2.0 * math.tan(defl[v] / 2.0) for v in (a, b) if defl.get(v, 0.0) > 1e-9)
+        # croqui esquemático: a aplicação desenha o croqui já nas medidas externas (o «14 × 44» do estribo da viga)
+        extra = 0.0 if getattr(f, "esquematico", False) else sum(
+            phi / 2.0 * math.tan(defl[v] / 2.0) for v in (a, b) if defl.get(v, 0.0) > 1e-9)
         ang = defl.get(b)
         saida.append(Trecho(i, (eixo + extra) * 100.0, i in gancho, None if ang is None else math.degrees(ang)))
     return saida
@@ -287,7 +293,7 @@ def direcao_da_ponta(f, ponta: str) -> tuple[float, float]:
 
 def ponta_livre(f, ponta: str) -> bool:
     """A ponta aceita dobra nova: barra aberta, sem gancho do eixo nessa ponta."""
-    if f.fechada or len(f.pontos) < 2:
+    if f.fechada or len(f.pontos) < 2 or f.tipo == "estribo":
         return False
     if f.ganchos_no_eixo and f.pontas_gancho[PONTAS.index(ponta)]:
         return False

@@ -357,8 +357,21 @@ class EdicaoDocumento:
     def perguntar_forma_ferro(self, ferro) -> dict | None:
         """A janela da forma real do ferro (duplo clique); None = cancelou. Gancho dos testes."""
         from estructo_ui.janelas.forma_ferro import JanelaFormaFerro
-        j = JanelaFormaFerro(ferro, self)
+        tipos, atual = self.tipos_de_estribo()
+        j = JanelaFormaFerro(ferro, self, tipos_estribo=tipos, tipo_estribo=atual)
         return j.valores() if j.exec() else None
+
+    def tipos_de_estribo(self):
+        """(opções, tipo atual) do estribo do elemento do documento; (None, None) quando o elemento não tem a escolha.
+        Viga do modelo: `Viga.tipo_estribo` entre os `TIPOS_ESTRIBO_VIGA` (D-413)."""
+        from estructo.modelo.elementos import TIPOS_ESTRIBO_VIGA
+        edificio = getattr(self, "edificio", None)
+        ap = self.vista.doc.aplicacao if isinstance(self.vista.doc.aplicacao, dict) else {}
+        viga_id = ap.get("viga_id")
+        if edificio is None or not viga_id:
+            return None, None
+        viga = next((v for p in edificio.pavimentos for v in p.vigas if v.id == viga_id), None)
+        return (TIPOS_ESTRIBO_VIGA, viga.tipo_estribo) if viga is not None else (None, None)
 
     def editar_forma_ferro(self, ident: str) -> bool:
         """Duplo clique no ferro (pedido do Eng. Rodrigo, 22/11/2026): desenho real, medidas, dobras e bitola numa
@@ -369,6 +382,13 @@ class EdicaoDocumento:
         valores = self.perguntar_forma_ferro(o.ferro)
         if valores is None:
             return False
+        tipo = valores.pop("tipo_estribo", None)
+        if tipo is not None:
+            # o tipo do estribo é do elemento: a janela fecha e quem abriu o editor troca e refaz o detalhe
+            self.tipo_estribo_pedido = tipo
+            if hasattr(self, "accept"):
+                self.accept()
+            return True
         feito = self.vista.comando_documento(cd.editar_forma_ferro, ident, **valores)
         if feito:
             self.mensagem.setText(f"N{valores['marca']}: ferro alterado")

@@ -59,3 +59,31 @@ def test_menu_do_detalhe_troca_o_tipo_e_refaz(janela):
     assert v.tipo_estribo == "Em C"
     textos = [o.anotacao.texto for o in doc.objetos if o.anotacao is not None]
     assert "C=72" in textos
+
+
+def test_janela_do_estribo_troca_o_tipo_pelo_editor(janela, qtbot):
+    """Pedido do Eng. Rodrigo (22/11/2026): a faixa de estribos abre o editor do ferro e o tipo do estribo se troca ali,
+    entre as opções da viga; a janela do editor fecha, a viga recebe o tipo e o detalhe é refeito pelo cálculo."""
+    from estructo_ui.folha.editor_documento import JanelaDocumentoProjeto
+    from estructo_ui.janelas.forma_ferro import JanelaFormaFerro
+    proj, ed, ter, v = caso(q=20.0)
+    janela.definir_projeto(proj)
+    janela.detalhar_elementos(("vigas",))
+    doc = next(d for d in ed.documentos if d.tipo == "armadura_viga")
+    ed_j = JanelaDocumentoProjeto(doc, janela, projeto=proj, edificio=ed)
+    qtbot.addWidget(ed_j)
+    est = next(o for o in ed_j.vista.doc.objetos if o.ferro is not None and o.ferro.tipo == "estribo")
+    assert ed_j.tipos_de_estribo() == (el.TIPOS_ESTRIBO_VIGA, v.tipo_estribo)
+    jf = JanelaFormaFerro(est.ferro, tipos_estribo=el.TIPOS_ESTRIBO_VIGA, tipo_estribo=v.tipo_estribo)
+    qtbot.addWidget(jf)
+    assert "tipo_estribo" not in jf.valores()
+    jf.tipo_estribo.setCurrentText("Em C")
+    assert jf.valores()["tipo_estribo"] == "Em C"
+    ed_j.perguntar_forma_ferro = lambda f: {"bitola": f.bitola, "aco": f.aco, "medidas": {}, "marca": f.marca,
+                                            "tipo_estribo": "Em C"}
+    ed_j.vista.ferroDuploClique.emit(est.id)                      # o clique na faixa acha o ferro do estribo
+    assert ed_j.tipo_estribo_pedido == "Em C" and ed_j.result() == ed_j.DialogCode.Accepted
+    janela.confirmar_detalhar = lambda texto: True
+    assert janela.aplicar_tipo_estribo(ed, v, doc.id, "Em C")
+    assert v.tipo_estribo == "Em C"
+    assert "C=72" in [o.anotacao.texto for o in doc.objetos if o.anotacao is not None]

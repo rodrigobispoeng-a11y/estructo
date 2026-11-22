@@ -6522,7 +6522,12 @@ class JanelaPrincipal(QMainWindow):
         t = self.perguntar_tipo_estribo(viga.nome, viga.tipo_estribo)
         if t is None or t == viga.tipo_estribo:
             return False
-        if not self._executar_dominio(cm.alterar(e, viga.id, tipo_estribo=t)):
+        return self.aplicar_tipo_estribo(e, viga, documento_id, t)
+
+    def aplicar_tipo_estribo(self, edificio, viga, documento_id: str, tipo: str) -> bool:
+        """Grava o tipo na viga (comando `alterar`) e refaz o detalhe pelo cálculo (D-413)."""
+        from estructo.modelo import comandos as cm
+        if not self._executar_dominio(cm.alterar(edificio, viga.id, tipo_estribo=tipo)):
             return False
         return self.refazer_detalhe_pelo_calculo(documento_id)
 
@@ -6552,6 +6557,12 @@ class JanelaPrincipal(QMainWindow):
             tipo = tipo_igualavel(doc)
             if tipo is not None:
                 self.igualar_elementos_similares(edificio, tipo)
+        tipo_estribo = getattr(janela, "tipo_estribo_pedido", None)
+        if tipo_estribo:                     # janela do estribo (22/11/2026): troca o tipo, refaz e reabre o editor
+            viga_id = (doc.aplicacao or {}).get("viga_id") if isinstance(doc.aplicacao, dict) else None
+            viga = next((v for p in edificio.pavimentos for v in p.vigas if v.id == viga_id), None)
+            if viga is not None and self.aplicar_tipo_estribo(edificio, viga, doc.id, tipo_estribo):
+                return self.abrir_documento_do_projeto(edificio, doc.id)
         return janela
 
     def igualar_elementos_similares(self, edificio, tipo: str):

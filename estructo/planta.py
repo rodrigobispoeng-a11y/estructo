@@ -1854,6 +1854,21 @@ def aresta_mais_proxima(contornos: Sequence[Sequence[Ponto]], ponto: Ponto) -> t
     return saida
 
 
+def fundacao_de_cada_pilar(figuras) -> dict[str, str]:
+    """Pilar que nasce sobre sapata ou bloco (como em `pilares_sobre_fundacao`) → id da fundação em que nasce."""
+    fundacoes = [(f.elemento_id, f.contornos[0]) for f in figuras
+                 if f.tipo == "Bloco" and f.camada == "ativo" and f.contornos]
+    saida = {}
+    for f in figuras:
+        if f.tipo != "Pilar" or f.camada != "ativo" or f.situacao != "nasce" or not f.contornos:
+            continue
+        c = pg.centroide(f.contornos[0])
+        ident = next((i for i, anel in fundacoes if pg.ponto_no_poligono(c, anel) != pg.FORA), None)
+        if ident is not None:
+            saida[f.elemento_id] = ident
+    return saida
+
+
 def pilares_sobre_fundacao(figuras) -> set[str]:
     """Pedido do Eng. Rodrigo (21/11/2026): pilares que nascem sobre uma sapata ou um bloco (figura "Bloco" da camada
     ativa): o centro da seção dentro do contorno da fundação. No modo de plotagem eles ficam sem os traços a 45°."""

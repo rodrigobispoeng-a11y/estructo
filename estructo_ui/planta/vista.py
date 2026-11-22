@@ -378,6 +378,7 @@ def _simbolo_de_nivel(cx: float, cy: float, largura_texto: float) -> QPainterPat
 
 ESPESSURA_TITULO_MM = 0.30      # 21/11/2026 23h (Eng. Rodrigo): traço dos títulos na plotagem
 ESPESSURA_DIMENSAO_MM = 0.20    # e o das dimensões
+FOLGA_ROTULO_PILAR_MM = 1.2     # 21/11/2026 23h29: do rótulo da fundação ao do pilar que nasce nela (plotagem)
 
 
 def _caneta_1px(cor) -> QPen:
@@ -1045,6 +1046,8 @@ class VistaPlanta(VistaDesenho2D):
         for f in self.figuras:
             if self.visivel_no_modelo(f.tipo):
                 self._desenhar_figura(f, fonte)
+        if self.modo_plotagem:
+            self._rotulos_de_pilar_sob_a_fundacao()
         self._desenhar_vazios()
         self._desenhar_capiteis(fonte)
         self._desenhar_cortes(fonte)
@@ -1831,6 +1834,35 @@ class VistaPlanta(VistaDesenho2D):
                 self.rotulos_dim[f.elemento_id] = (dim, sup)
             self.partes_rotulo[f.elemento_id] = [(parte, parte.brush()) for parte in (titulo, *titulo.childItems())
                                                  if isinstance(parte, QGraphicsSimpleTextItem)]
+
+    def _rotulos_de_pilar_sob_a_fundacao(self) -> None:
+        """Plotagem (pedido de 21/11/2026 23h29): o título e a dimensão do pilar que nasce na sapata ou no bloco vão
+        para logo abaixo do rótulo da fundação, alinhados à esquerda com ele (folga de `FOLGA_ROTULO_PILAR_MM`)."""
+        def visivel(t):                               # das maiúsculas da 1ª linha à base da última (sem folgas)
+            m = QFontMetricsF(t.font())
+            n = t.text().count("\n")
+            r = QRectF(0.0, m.ascent() - m.capHeight(), t.boundingRect().width(), m.capHeight() + n * m.height())
+            return t.mapRectToScene(r)
+
+        def caixa(item):
+            r = visivel(item)
+            for filho in item.childItems():
+                if isinstance(filho, QGraphicsSimpleTextItem) and filho.isVisible() and filho.text():
+                    r = r.united(visivel(filho))
+            return r
+        folga = pl.altura_no_modelo(FOLGA_ROTULO_PILAR_MM, self.escala_vista)
+        por_fundacao: dict[str, list] = {}
+        for pilar, fundacao in pl.fundacao_de_cada_pilar(self.figuras).items():
+            if pilar in self.rotulos and fundacao in self.rotulos:
+                por_fundacao.setdefault(fundacao, []).append(pilar)
+        for fundacao, pilares in por_fundacao.items():
+            base = caixa(self.rotulos[fundacao])
+            topo = base.top() - folga                 # y do modelo para cima: o «de baixo» é o menor y
+            for pilar in sorted(pilares, key=lambda i: -caixa(self.rotulos[i]).center().y()):
+                item = self.rotulos[pilar]
+                c = caixa(item)
+                item.setPos(item.pos() + QPointF(base.left() - c.left(), topo - c.bottom()))
+                topo = caixa(item).top() - folga
 
     @staticmethod
     def _colocar_dimensao(titulo, dim, sup, deslocamento) -> None:

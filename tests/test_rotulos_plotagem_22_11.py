@@ -125,3 +125,20 @@ def test_variante_na_figura_com_dois_blocos():
         centros = {(round(cx, 9), round(cy, 9)) for _e, (cx, cy) in bl.estacas_na_planta(bloco)}
         raios = [(t[0], t[1]) for t in figs[nome].arestas if (round(t[0][0], 9), round(t[0][1], 9)) in centros]
         assert raios and all((q[1] - c[1]) * sinal >= -1e-9 for c, q in raios)
+
+
+def test_rotulo_do_pilar_abaixo_do_da_fundacao_na_plotagem(qtbot):
+    """Pedido de 21/11/2026 23h29: na plotagem, o título e a dimensão do P1 (nasce no B1) vão para logo abaixo do
+    rótulo do bloco, alinhados à esquerda com ele; fora da plotagem ficam junto do vértice do pilar, como antes."""
+    from estructo_ui.planta.vista import VistaPlanta
+    ed, fund, b = _bloco()
+    assert pl.fundacao_de_cada_pilar(pl.figuras_da_planta(ed, fund.id)) == {"P1": b.id}
+    v = VistaPlanta()
+    qtbot.addWidget(v)
+    v.carregar(ed, fund.id)
+    antes = v.rotulos["P1"].sceneBoundingRect().left()
+    v.definir_estado_plotagem("formas")
+    pil, blo = v.rotulos["P1"].sceneBoundingRect(), v.rotulos[b.id]
+    caixa_bloco = blo.sceneBoundingRect().united(blo.mapRectToScene(blo.childrenBoundingRect()))
+    assert pil.left() == pytest.approx(caixa_bloco.left(), abs=1e-6) and pil.left() != pytest.approx(antes)
+    assert pil.center().y() < caixa_bloco.top() + 1e-6 + pil.height()        # embaixo (y do modelo para cima)

@@ -12,7 +12,9 @@ a ao longo delas):
 - explodir: uma faixa por alinhamento da grelha dentro dela, com as divisas no meio entre alinhamentos;
 - juntar: duas ou mais faixas da mesma chave viram uma, com a união das larguras e dos comprimentos;
 - cortar: a faixa vira duas na coordenada transversal dada;
-- esticar (grip): muda uma das quatro bordas (a0, a1, t0, t1) para o valor dado.
+- esticar (grip): muda uma das quatro bordas (a0, a1, t0, t1) para o valor dado;
+- usar: fixa a bitola e o espaçamento da faixa (botão «Usar» da tabela de esforços resistentes, como no TQS); a
+  edição guarda também "bitola" (mm) e "s" (m), e o Md continua saindo da grelha.
 """
 from __future__ import annotations
 
@@ -29,7 +31,10 @@ class EdicaoRecusada(ValueError):
 
 def como_edicao(r: fx.FaixaDesenho) -> dict:
     (a0, a1), (t0, t1) = r.intervalos
-    return {"chave": r.chave, "t0": round(t0, 4), "t1": round(t1, 4), "a0": round(a0, 4), "a1": round(a1, 4)}
+    e = {"chave": r.chave, "t0": round(t0, 4), "t1": round(t1, 4), "a0": round(a0, 4), "a1": round(a1, 4)}
+    if r.armadura_fixa:
+        e.update(bitola=float(r.bitola), s=round(float(r.espacamento), 4))
+    return e
 
 
 def _mesma(e: dict, r: fx.FaixaDesenho) -> bool:
@@ -84,6 +89,24 @@ def esticar(regs, r: fx.FaixaDesenho, borda: str, valor: float) -> list[dict]:
     e[borda] = round(float(valor), 4)
     if e["a1"] - e["a0"] < MINIMO or e["t1"] - e["t0"] < MINIMO:
         raise EdicaoRecusada("a faixa ficaria com menos de 5 cm")
+    return lista + [e]
+
+
+def usar(regs, r: fx.FaixaDesenho, bitola: float, s: float) -> list[dict]:
+    """A faixa `r` com a armadura ø`bitola` c/`s` escolhida pelo engenheiro. Recusa a que não cobre a As necessária
+    (cálculo ou mínima, que já cobre o Md) ou passa do espaçamento máximo da camada (NBR 6118:2023 20.1)."""
+    from estructo.lajes.dimensionamento import area_barra
+    if bitola <= 0 or s <= 0:
+        raise EdicaoRecusada("bitola e espaçamento têm de ser positivos")
+    if area_barra(bitola) / s < r.as_ - 1e-6:
+        raise EdicaoRecusada(f"ø{bitola:g} c/{s * 100:.1f} não cobre a As necessária de {r.as_:.2f} cm²/m")
+    if r.h > 0 and bitola > r.h * 1000 / 8 + 1e-6:
+        raise EdicaoRecusada(f"ø{bitola:g} passa de h/8 = {r.h * 1000 / 8:.1f} mm")
+    if s > r.s_max + 1e-6:
+        raise EdicaoRecusada(f"o espaçamento passa do máximo de {r.s_max * 100:.0f} cm")
+    lista = [e for e in _da_chave(regs, r) if not _mesma(e, r)]
+    e = como_edicao(r)
+    e.update(bitola=float(bitola), s=round(float(s), 4))
     return lista + [e]
 
 

@@ -79,6 +79,7 @@ def memoria_laje(lp, vizinhas: dict | None = None) -> list[ItemMemoria]:
         f"esforços: grelha do pavimento, envoltória das combinações de ELU, por metro (M da barra / largura "
         f"tributária); {mom.barras} barras da laje"])]
     d_baixo = max((c.d for c in dim.camadas if c.face == dm.INFERIOR), default=0.0)
+    regs = fx.desenho_da_laje(lp, 0.0, vizinhas) if getattr(lp, "faixas_editadas", None) else []
     for cam in dim.camadas:
         it = ItemMemoria("", ok=cam.ok, papel=cam.papel, direcao=cam.direcao, lado=cam.lado)
         if cam.face == dm.INFERIOR:
@@ -108,7 +109,8 @@ def memoria_laje(lp, vizinhas: dict | None = None) -> list[ItemMemoria]:
                                      f"c/{round(hom.espacamento * 100)} (As,ef = {_n(dm.area_barra(hom.bitola) / hom.espacamento)} cm²/m)")
                 else:
                     it.linhas.append(f"homogeneização: uma faixa só na laje, com o Md do máximo ({hom.motivo})")
-                it.linhas.append("o detalhamento usa por enquanto a armadura da faixa do máximo na laje inteira")
+                it.linhas.append("o detalhamento arma cada região com a sua armadura (zona do máximo e demais "
+                                 "separadas)" if hom.separar else "o detalhamento usa a armadura do máximo na laje inteira")
             else:
                 it.linhas.append("sem momento positivo na grelha nesta direção: só a armadura mínima")
         elif cam.papel == dm.NEGATIVA_CONTINUIDADE:
@@ -144,8 +146,31 @@ def memoria_laje(lp, vizinhas: dict | None = None) -> list[ItemMemoria]:
         else:
             posicao = "face superior, d = h − c − ø/2"
         it.linhas += _armadura(cam, fmt, h, cob, posicao)
+        chave = cam.direcao if cam.face == dm.INFERIOR else cam.lado
+        editadas = [r for r in regs if r.editada and r.chave == chave and r.laje_id == lp.laje_id]
+        if editadas:
+            it.linhas += _editadas_txt(editadas, fmt, "y" if cam.direcao == "x" else "x")
+            it.ok = it.ok and all(r.as_efetiva >= r.as_ - 1e-6 for r in editadas)
         saida.append(it)
     return saida
+
+
+def _editadas_txt(regs, fmt: _Fmt, eixo: str) -> list[str]:
+    """As faixas editadas pelo engenheiro na planta (Laje.faixas_editadas): elas substituem as automáticas da camada,
+    e o Md de cada uma é o maior pico dos alinhamentos da grelha dentro dela."""
+    linhas = [f"faixas editadas na planta ({len(regs)}): substituem as automáticas acima no detalhamento"]
+    for i, r in enumerate(sorted(regs, key=lambda x: x.intervalos[1][0]), 1):
+        (a0, a1), (t0, t1) = r.intervalos
+        pk = r.pico
+        origem = (f"pico {fmt.m(pk.m)} no alinhamento {eixo} = {_n(pk.coord)} m (barra {pk.barra_id}, {pk.combinacao})"
+                  if pk is not None else "sem alinhamento da grelha dentro: Md = 0, armadura mínima")
+        escolha = "escolhida no «Usar»" if r.armadura_fixa else "automática"
+        linhas.append(f"  {i}) {eixo} = {_n(t0)} a {_n(t1)} m, barras de {_n(a0)} a {_n(a1)} m, "
+                      f"{len(r.alinhamentos)} alinhamento(s); {origem}; Md = {fmt.m(r.md)}; "
+                      f"As,nec = {_n(r.as_)} cm²/m; ø{r.bitola:g} c/{_n(r.espacamento * 100, 1)} ({escolha}): "
+                      f"As,ef = {_n(r.as_efetiva)} cm²/m "
+                      + ("OK" if r.as_efetiva >= r.as_ - 1e-6 else "INSUFICIENTE"))
+    return linhas
 
 
 def texto(itens: list[ItemMemoria]) -> str:

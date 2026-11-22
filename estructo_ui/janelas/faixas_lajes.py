@@ -239,6 +239,8 @@ class DialogoPropriedadesFaixa(QDialog):
     """Propriedades da faixa de esforços (modelo da janela do TQS): elemento, seção, esforços, armadura e a lista
     de esforços resistentes por bitola e espaçamento, com as que resistem ao Md em destaque."""
 
+    armaduraEscolhida = Signal(object, float, float)     # faixa, bitola mm, espaçamento m
+
     def __init__(self, r: fx.FaixaDesenho, fck: float, fyk: float, bitolas, parent=None):
         super().__init__(parent)
         self.setObjectName("propriedadesFaixa")
@@ -258,7 +260,7 @@ class DialogoPropriedadesFaixa(QDialog):
         esq = r.lajes[0] if r.lajes else ""
         dir_ = r.lajes[1] if len(r.lajes) > 1 else esq
         tipo = {"máximo": "positivo, zona do máximo", "demais": "positivo, demais faixas",
-                "negativo": "negativo"}[r.zona]
+                "negativo": "negativo", "editada": "positivo, faixa editada"}.get(r.zona, r.zona)
         pk = r.pico
         elemento = grupo("Elemento", [("Laje à esquerda / abaixo", esq), ("Laje à direita / acima", dir_),
                                       ("Agrupa faixas da grelha", str(len(r.alinhamentos))),
@@ -280,7 +282,8 @@ class DialogoPropriedadesFaixa(QDialog):
                                       ("Regra da mínima", r.regra_min),
                                       ("As necessária", f"{_n(r.as_)} cm²/m"),
                                       ("Adotada", f"ø{r.bitola:g} c/{_n(r.espacamento * 100, 1)}: "
-                                                  f"{_n(r.as_efetiva)} cm²/m"),
+                                                  f"{_n(r.as_efetiva)} cm²/m"
+                                                  + (" (escolhida)" if r.armadura_fixa else " (automática)")),
                                       ("s máximo", f"{_n(r.s_max * 100, 0)} cm")])
         self.tabela = QTableWidget(0, 4)
         self.tabela.setObjectName("esforcosResistentes")
@@ -302,9 +305,31 @@ class DialogoPropriedadesFaixa(QDialog):
                 if not resiste:
                     it.setForeground(QColor("#9AA3AD"))
                 self.tabela.setItem(i, j, it)
+        self.tabela.setSelectionBehavior(QTableWidget.SelectionBehavior.SelectRows)
+        self.tabela.setSelectionMode(QTableWidget.SelectionMode.SingleSelection)
+        self.tabela.setEditTriggers(QTableWidget.EditTrigger.NoEditTriggers)
+        self.tabela.cellDoubleClicked.connect(lambda i, _j: self.usar(i))
+        adot = next((i for i, (b, s, _a, _m) in enumerate(self.resistentes)
+                     if abs(b - r.bitola) < 1e-9 and abs(s - r.espacamento) < 1e-9), None)
+        if adot is not None:                           # abre na linha adotada
+            self.tabela.selectRow(adot)
+            self.tabela.scrollToItem(self.tabela.item(adot, 0), QTableWidget.ScrollHint.PositionAtCenter)
         resist = QGroupBox("Esforços resistentes (em cinza: não atende Md, As necessária ou s máximo; negrito: "
                            "adotada)")
-        QVBoxLayout(resist).addWidget(self.tabela)
+        lr = QVBoxLayout(resist)
+        lr.addWidget(self.tabela)
+        self.botao_usar = QPushButton("Usar")
+        self.botao_usar.setObjectName("usarArmadura")
+        self.botao_usar.setToolTip("Adota na faixa a bitola e o espaçamento da linha escolhida (duplo clique também)")
+        self.botao_usar.clicked.connect(lambda: self.usar(self.tabela.currentRow()))
+        self.aviso = QLabel("")
+        self.aviso.setObjectName("avisoUsar")
+        self.aviso.setStyleSheet("color: #C0392B")
+        self.aviso.setWordWrap(True)
+        lu = QHBoxLayout()
+        lu.addWidget(self.aviso, 1)
+        lu.addWidget(self.botao_usar)
+        lr.addLayout(lu)
         col1, col2 = QVBoxLayout(), QVBoxLayout()
         col1.addWidget(elemento)
         col1.addWidget(secao)
@@ -322,12 +347,19 @@ class DialogoPropriedadesFaixa(QDialog):
         col = QVBoxLayout(self)
         col.addLayout(linha, 1)
         nota = QLabel("Dados da faixa escolhida e os momentos que ela resiste com cada bitola e espaçamento da lista "
-                      "de bitolas dos critérios (NBR 6118:2023 17.2). Trocar a armadura pela lista fica para a "
-                      "próxima etapa.")
+                      "de bitolas dos critérios (NBR 6118:2023 17.2). «Usar» troca a armadura da faixa pela linha "
+                      "escolhida; «Restaurar» na janela volta às automáticas.")
         nota.setWordWrap(True)
         col.addWidget(nota)
         col.addWidget(botoes)
         self.resize(1250, 520)
+
+    def usar(self, linha: int) -> None:
+        if not 0 <= linha < len(self.resistentes):
+            self.aviso.setText("Escolha uma linha da tabela.")
+            return
+        b, s, _a, _m = self.resistentes[linha]
+        self.armaduraEscolhida.emit(self.faixa, b, s)
 
 
 class JanelaFaixas(QWidget):
@@ -507,6 +539,27 @@ class JanelaFaixas(QWidget):
         return self._aplicar(r, lambda: ef.esticar(self.area.cena.faixas, r, borda, valor),
                              f"Grip da faixa de {r.lajes[0]}")
 
+    def usar(self, r, bitola: float, s: float) -> bool:
+        """Fixa ø`bitola` c/`s` na faixa `r` (botão «Usar» das propriedades)."""
+        from estructo.lajes import edicao_faixas as ef
+        return self._aplicar(r, lambda: ef.usar(self.area.cena.faixas, r, bitola, s),
+                             f"Armadura ø{bitola:g} c/{s * 100:.1f} na faixa de {r.lajes[0]}")
+
+    def _usar_do_dialogo(self, r, bitola: float, s: float) -> None:
+        from estructo.lajes import edicao_faixas as ef
+        try:
+            regs = ef.usar(self.area.cena.faixas, r, bitola, s)
+        except ef.EdicaoRecusada as erro:
+            self.dialogo.aviso.setText(str(erro))
+            return
+        self._executar_dif(ef.comando(self.edificio, self._laje(r), r.chave, regs,
+                                      f"Armadura ø{bitola:g} c/{s * 100:.1f} na faixa de {r.lajes[0]}"))
+        nova = next((x for x in self.area.cena.faixas if x.chave == r.chave and x.laje_id == r.laje_id
+                     and x.armadura_fixa and abs(x.bitola - bitola) < 1e-9 and abs(x.espacamento - s) < 1e-6), None)
+        self.dialogo.close()
+        if nova is not None:
+            self.propriedades(nova)
+
     def restaurar(self) -> bool:
         from estructo.lajes import edicao_faixas as ef
         sel = [r for r in self.area.selecionadas if r.editada]
@@ -536,5 +589,6 @@ class JanelaFaixas(QWidget):
         pav = self._pav()
         par = lp.parametros(self.projeto, self.edificio, pav)
         self.dialogo = DialogoPropriedadesFaixa(r, par.fck, par.fyk, par.bitolas, self)
+        self.dialogo.armaduraEscolhida.connect(self._usar_do_dialogo)
         self.dialogo.show()
         return self.dialogo

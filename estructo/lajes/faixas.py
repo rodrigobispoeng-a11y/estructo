@@ -121,6 +121,7 @@ class FaixaDesenho:
     s_max: float = 0.20
     laje_id: str = ""           # a laje que guarda a faixa (a dona do negativo de continuidade)
     editada: bool = False       # veio de Laje.faixas_editadas
+    armadura_fixa: bool = False  # bitola e espaçamento escolhidos na tabela de esforços resistentes («Usar»)
 
     @property
     def intervalos(self) -> tuple[tuple, tuple]:
@@ -261,7 +262,13 @@ def _editada(lp, e: dict, vizinhas, automaticas) -> FaixaDesenho | None:
     md = pk.m if pk is not None else 0.0
     as_c = dm.as_flexao(md, pa.h, cam.d, par.fck, par.fyk)
     as_n = max(cam.as_min, as_c)
-    bit, s, _av = dm.escolher(as_n, cam.s_max, pa.h * 1000 / 8, par)
+    fixa = e.get("bitola") is not None and e.get("s") is not None
+    if fixa and (dm.area_barra(float(e["bitola"])) / float(e["s"]) < as_n - 1e-6 or float(e["s"]) > cam.s_max + 1e-6):
+        fixa = False                               # a faixa mudou e a escolhida não cobre mais: volta à automática
+    if fixa:                                       # escolhida pelo engenheiro na tabela de esforços resistentes
+        bit, s = float(e["bitola"]), float(e["s"])
+    else:
+        bit, s, _av = dm.escolher(as_n, cam.s_max, pa.h * 1000 / 8, par)
     d = cam.direcao
     base = next((r for r in automaticas if r.chave == chave), None)
     lajes = base.lajes if base is not None else (pa.nome,)
@@ -273,7 +280,7 @@ def _editada(lp, e: dict, vizinhas, automaticas) -> FaixaDesenho | None:
                         t1 - t0, cam.d, tuple(sorted({f.coord for f in dentro})), lajes, h=pa.h,
                         cobrimento=par.cobrimento, as_calc=as_c, as_min=cam.as_min, regra_min=cam.regra_min,
                         bitola=bit, espacamento=s, combinacao=pk.combinacao if pk else "", pico=pk, cotas=cotas,
-                        s_max=cam.s_max, laje_id=lp.laje_id, editada=True)
+                        s_max=cam.s_max, laje_id=lp.laje_id, editada=True, armadura_fixa=fixa)
 
 
 def _automaticas(lp, malha: float = 0.0, vizinhas: dict | None = None) -> list[FaixaDesenho]:

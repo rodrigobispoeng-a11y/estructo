@@ -165,3 +165,34 @@ def test_ferramentas_de_edicao_na_janela_e_arquivo(qtbot, tmp_path):
     neg2 = next(x for x in f.area.cena.faixas if len(x.lajes) == 2)
     assert neg2.intervalos[0] == pytest.approx((n0, n1 + 0.40)) and neg2.cotas[-1][1] > neg.cotas[-1][1]
     f.close()
+
+
+def test_botao_usar_nas_propriedades_da_faixa(qtbot):
+    """«Usar» na tabela de esforços resistentes troca a armadura da faixa (comando de domínio, Ctrl+Z desfaz); linha
+    que não atende mostra o motivo e não muda nada."""
+    from estructo_ui.janelas.faixas_lajes import JanelaFaixas
+    from test_fatia_laje_continuidade import caso_duas
+    proj, ed, ter = caso_duas(hv=0.60, peso_vigas=True, carga=2.0)
+    f = JanelaFaixas(proj, ed, ter.id)
+    qtbot.addWidget(f)
+    laje = ter.lajes[0]
+    r = next(x for x in f.area.cena.faixas if x.laje_id == laje.id)
+    d = f.propriedades(r)
+    assert d.findChild(type(d.botao_usar), "usarArmadura") is d.botao_usar
+    ruim = next(i for i, (b, s, a, _m) in enumerate(d.resistentes) if a < r.as_ - 1e-6)
+    d.tabela.selectRow(ruim)
+    d.botao_usar.click()
+    assert "não cobre" in d.aviso.text() or "máximo" in d.aviso.text()
+    assert laje.faixas_editadas == []
+    boa = next(i for i, (b, s, a, _m) in enumerate(d.resistentes)
+               if a >= r.as_ and s <= r.s_max and b <= r.h * 1000 / 8 and (b, s) != (r.bitola, r.espacamento))
+    b, s, _a, _m = d.resistentes[boa]
+    d.tabela.selectRow(boa)
+    d.botao_usar.click()
+    nova = next(x for x in f.area.cena.faixas if x.laje_id == laje.id)
+    assert nova.armadura_fixa and nova.bitola == b and nova.espacamento == pytest.approx(s)
+    assert f.dialogo is not d and f.dialogo.faixa is nova                 # reabre com a faixa nova
+    f.desfazer()
+    assert laje.faixas_editadas == []
+    f.dialogo.close()
+    f.close()

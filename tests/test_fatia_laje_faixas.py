@@ -234,3 +234,46 @@ def test_detalhe_segue_as_faixas_editadas():
     f0, f1 = l1.painel.faces("y")
     esperado = sorted(ds.quantidade(max(min(b, f1) - max(a, f0) - s, 0.0), s) for a, b in ((t0, tc), (tc, t1)))
     assert sorted(f.quantidade for f in faixas_x) == esperado
+
+
+def test_usar_armadura_da_tabela_de_esforcos_resistentes():
+    """Botão «Usar» das propriedades (como no TQS): a faixa passa a ter a bitola e o espaçamento escolhidos, o Md
+    continua o da grelha, o detalhe e a memória seguem a escolha. Oráculos (cálculo manual): ø8 c/10 → As,ef =
+    π·0,8²/4 / 0,10 = 5,03 cm²/m; recusa s acima do s máximo da camada, As abaixo da necessária e ø > h/8."""
+    import math
+    from estructo.lajes import edicao_faixas as ef
+    from estructo.lajes import memoria as mem
+    from estructo.lajes import planta_faixas as pf
+    from estructo.modelo.comandos import Historico
+    proj, ed, ter = caso_duas(hv=0.60, peso_vigas=True, carga=2.0)
+    res = lp.processar_pavimento(proj, ed, ter.id)
+    hist = Historico(proj)
+    laje = ter.lajes[0]
+
+    def regs():
+        return pf.cena(ed, ter, res, pf.POSITIVOS, "x", 0.25).faixas
+
+    r = next(x for x in regs() if x.laje_id == laje.id)
+    with pytest.raises(ef.EdicaoRecusada):
+        ef.usar(regs(), r, 8.0, r.s_max + 0.05)
+    with pytest.raises(ef.EdicaoRecusada):
+        ef.usar(regs(), r, 5.0, (math.pi * 0.5 ** 2 / 4) / (r.as_ * 0.9))   # As,ef 10 % abaixo da necessária
+    with pytest.raises(ef.EdicaoRecusada):
+        ef.usar(regs(), r, r.h * 1000 / 8 + 2.0, 0.10)
+    hist.executar(ef.comando(ed, laje, r.chave, ef.usar(regs(), r, 8.0, 0.10), "usar"))
+    u = next(x for x in regs() if x.laje_id == laje.id)
+    assert u.armadura_fixa and u.bitola == 8.0 and u.espacamento == pytest.approx(0.10)
+    assert u.as_efetiva == pytest.approx(math.pi * 0.8 ** 2 / 4 / 0.10, rel=1e-3)
+    assert u.md == pytest.approx(r.md) and u.retangulo == pytest.approx(r.retangulo)
+    assert laje.faixas_editadas[0]["bitola"] == 8.0 and laje.faixas_editadas[0]["s"] == pytest.approx(0.10)
+    # o grip mantém a armadura escolhida
+    (a0, a1), _t = u.intervalos
+    hist.executar(ef.comando(ed, laje, r.chave, ef.esticar(regs(), u, "a1", a1 - 0.30), "grip"))
+    g = next(x for x in regs() if x.laje_id == laje.id)
+    assert g.armadura_fixa and g.bitola == 8.0
+    res2 = lp.processar_pavimento(proj, ed, ter.id, proc=res.grelha)
+    l1 = res2.lajes[laje.id]
+    px = [p for p in l1.armacao.posicoes if p.face == dm.INFERIOR and p.direcao == "x"]
+    assert px and all(p.bitola == 8.0 and p.espacamento == pytest.approx(0.10) for p in px)
+    txt = mem.texto(mem.memoria_laje(l1, res2.lajes))
+    assert "faixas editadas na planta (1)" in txt and "ø8 c/10,0 (escolhida no «Usar»)" in txt

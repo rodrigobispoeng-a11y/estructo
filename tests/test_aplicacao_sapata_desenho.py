@@ -437,3 +437,27 @@ def test_pilar_cinza_magro_em_linhas_e_ferro_azul_na_impressao():
         assert e.conversao[n].cor == "#0000FF"
     # S8 de referência (12/11/2026): barras cortadas, faixa e textos dos ferros em preto
     assert e.conversao[sd.N_BARRA_CORTE].cor == e.conversao[sd.N_COTA].cor == "#000000"
+
+
+def test_faixa_com_seta_aberta_nas_pontas():
+    # pedido do Eng. Rodrigo (21/11/2026, decidido no detalhe de blocos): seta aberta nas pontas da faixa de blocos e
+    # sapatas, em vez do tique. Oráculo à mão: cada ponta tem 2 ramos de SETA_FAIXA_MM a ±20° da linha da faixa,
+    # apontando para fora; a linha da faixa + 4 ramos = 5 linhas; nenhum tique de 45°.
+    doc = _doc(compativel_sapatacalc=False)
+    assert doc.escala == 25                                    # 1:25 preferencial fora do modo SapataCalc
+    com_faixa = [o.ferro for o in doc.objetos if o.ferro is not None and o.ferro.faixa is not None
+                 and o.ferro.faixa_desenhada]
+    assert com_faixa and all(f.ponta_faixa == "seta" for f in com_faixa)
+    ferro = com_faixa[0]
+    rep = fdz.representacao(ferro, doc.escala, fdz.FORMATO_ESCRITORIO)
+    linhas = [p for p in rep.faixa if p.tipo == "Linha"]
+    assert len(linhas) == 5
+    mm = doc.escala / 1000.0
+    (x0, y0), (x1, y1) = ferro.faixa[0], ferro.faixa[1]
+    ang_faixa = math.atan2(y1 - y0, x1 - x0)
+    ramos = [p for p in linhas if abs(math.dist(*p.pontos) - fdz.SETA_FAIXA_MM * mm) < 1e-9]
+    assert len(ramos) == 4
+    for r in ramos:
+        (a, b) = r.pontos
+        desvio = abs((math.degrees(math.atan2(b[1] - a[1], b[0] - a[0]) - math.degrees(ang_faixa)) + 90) % 180 - 90)
+        assert desvio == pytest.approx(20.0, abs=1e-6)

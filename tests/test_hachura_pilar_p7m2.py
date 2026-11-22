@@ -1,7 +1,7 @@
 """P.7m2: hachura do pilar mais clara e por baixo do contorno (pedidos do Eng. Rodrigo de 15/11/2026, 01h36 e 02h15
 Cuiabá: «a hachura do pilar não é recuada do contorno. É só a ordem da hachura que fica abaixo da linha do contorno»).
 
-Oráculo: a sapata padrão da janela tem o pilar P1 de 40 × 40 cm centrado na origem, a 1:50. No DXF da vista (mm do
+Oráculo: a sapata padrão da janela tem o pilar P1 de 40 × 40 cm centrado na origem, a 1:25 (era 1:50 até 21/11/2026). No DXF da vista (mm do
 modelo) o contorno e a hachura vão de −200 a +200 (sem recuo), e a hachura vem antes do contorno no espaço do modelo
 (desenhada primeiro, o traço fica por cima), como o SOLID antes da polilinha na referência 004. Cores: ACI 9 no DXF
 (camada HACHURA da referência 004) e RGB (235, 242, 242) no PDF e na tela (referência 006).
@@ -20,7 +20,7 @@ def _doc():
 
 def test_hachura_no_contorno_e_por_baixo_dele():
     doc = _doc()
-    assert doc.escala == 50
+    assert doc.escala == 25          # detalhes de sapata preferencialmente a 1:25 (Eng. Rodrigo, 21/11/2026)
     ordem = list(sf.dxf_da_vista(doc, CriteriosPranchas(**POR_NIVEL)).modelspace())
     pilar = [e for e in ordem if e.dxf.layer.startswith("N254")]
     (h,) = [e for e in pilar if e.dxftype() == "HATCH"]

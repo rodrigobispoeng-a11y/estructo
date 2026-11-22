@@ -141,7 +141,15 @@ def _sapatas(projeto, edificio, proc=None):
         for va in alavancas:
             d0 = av.dados_iniciais()
             try:
-                doc = avd.novo(*dm.dados_da_viga_alavanca(edificio, pav, va, d0, av.sapata2_inicial(d0)))
+                # Q.9g4b: com o processamento, o arranjo da viga, da sapata de divisa e da sapata do equilíbrio pelo
+                # motor do SapataCalc; sem ele (ou com falha), a armação de partida, avisada
+                calc = (proc.alavancas.get(va.id) if proc is not None else None)
+                if calc is not None and calc.ok:
+                    doc = avd.novo(calc.dados, calc.dados_s2)
+                else:
+                    if calc is not None:
+                        avisos.append(f"{va.nome}: sem o dimensionamento ({calc.erro}); sai com a armação de partida")
+                    doc = avd.novo(*dm.dados_da_viga_alavanca(edificio, pav, va, d0, av.sapata2_inicial(d0)))
             except (ValueError, KeyError, IndexError, ZeroDivisionError) as erro:
                 avisos.append(f"{va.nome}: {erro}")
                 continue

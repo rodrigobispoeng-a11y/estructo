@@ -28,6 +28,62 @@ BOTOES_DESENHO = ("Linha", "Polilinha", "Retângulo", "Círculo", "Arco", "Texto
 BOTOES_EDICAO = ("Mover", "Copiar", "Rodar", "Espelhar", "Escalar")
 BOTOES_FERRO = ("Ferro reto", "Estribo", "Grampo", "Ferro genérico", "Faixa",      # P.3d3
                 "Tabela de ferros", "Resumo de aço")                                # P.3g2
+# id do botão no ribbon → nome da ferramenta (`ferramentas_documento.FERRAMENTAS`)
+FERRAMENTA_DO_ID = {"linha": "Linha", "polilinha": "Polilinha", "retangulo": "Retângulo", "circulo": "Círculo",
+                    "arco": "Arco", "texto": "Texto", "mover": "Mover", "copiar": "Copiar", "rodar": "Rodar",
+                    "espelhar": "Espelhar", "escalar": "Escalar", "ferro_reto": "Ferro reto", "estribo": "Estribo",
+                    "grampo": "Grampo", "ferro_generico": "Ferro genérico", "faixa": "Faixa",
+                    "tabela_ferros": "Tabela de ferros", "resumo_aco": "Resumo de aço"}
+
+
+def ribbon_do_editor(extra=()):
+    """O ribbon do editor de armaduras (pedido do Eng. Rodrigo, 22/11/2026): abas Armaduras, Desenhar e Modificar,
+    e Exibir, com os ícones do app. `extra`: botões a mais da janela ((texto, nome, ação)), no grupo Histórico."""
+    from estructo_ui.ribbon import GRANDE, PEQUENO, AbaRibbon, Etapa, GrupoRibbon, ItemRibbon, Ribbon
+
+    def g(id_, rotulo, ic):
+        return ItemRibbon(f"editor.{id_}", rotulo, ic, GRANDE)
+
+    def p(id_, rotulo, ic):
+        return ItemRibbon(f"editor.{id_}", rotulo, ic, PEQUENO)
+    historico = GrupoRibbon("Histórico", (p("selecionar", "Selecionar", "selecionar"),
+                                          p("desfazer", "Desfazer", "desfazer"), p("refazer", "Refazer", "refazer"),
+                                          *(p(f"extra{k}", t, "ok") for k, (t, _n, _a) in enumerate(extra))))
+    armaduras = AbaRibbon("Armaduras", (
+        historico,
+        GrupoRibbon("Ferros", (g("ferro_reto", "Ferro reto", "ferro_reto"),
+                               g("ferro_generico", "Ferro genérico", "ferro_generico"),
+                               g("linha_em_ferro", "Linha em ferro", "linha_em_ferro"))),
+        GrupoRibbon("Estribos", (g("estribo", "Estribo", "estribo"), g("grampo", "Grampo", "grampo"))),
+        GrupoRibbon("Distribuição", (g("faixa", "Faixa", "faixa_ferros"),)),
+        GrupoRibbon("Posições", (g("editar_ferro", "Editar ferro", "editar_ferro"),
+                                 g("renumerar", "Renumerar", "renumerar"),
+                                 g("opcoes_ferro", "Opções do ferro", "opcoes_ferro"))),
+        GrupoRibbon("Tabelas", (g("tabela_ferros", "Tabela de ferros", "tabela_ferros"),
+                                g("resumo_aco", "Resumo de aço", "resumo_aco"))),
+    ))
+    desenhar = AbaRibbon("Desenhar", (
+        historico,
+        GrupoRibbon("Linhas", (g("linha", "Linha", "linha"), g("polilinha", "Polilinha", "polilinha"),
+                               g("retangulo", "Retângulo", "retangulo"))),
+        GrupoRibbon("Curvas", (g("circulo", "Círculo", "circulo"), g("arco", "Arco", "arco"))),
+        GrupoRibbon("Anotações", (g("texto", "Texto", "texto"),)),
+    ))
+    modificar = AbaRibbon("Modificar", (
+        historico,
+        GrupoRibbon("Posição", (g("mover", "Mover", "mover"), g("copiar", "Copiar", "copiar"),
+                                g("rodar", "Rodar", "rodar"))),
+        GrupoRibbon("Forma", (g("espelhar", "Espelhar", "espelhar"), g("escalar", "Escalar", "escalar"))),
+    ))
+    exibir = AbaRibbon("Exibir", (
+        GrupoRibbon("Vista", (g("enquadrar", "Enquadrar", "enquadrar"),)),
+        GrupoRibbon("Níveis", (g("novo_nivel", "Novo nível", "nivel"), g("renomear_nivel", "Renomear", "texto"),
+                               g("apagar_nivel", "Apagar nível", "apagar"),
+                               p("levar_ao_nivel", "Levar ao nível", "camadas"))),
+    ))
+    return Ribbon((Etapa(1, "Editor", "armaduras", (armaduras, desenhar, modificar)),), exibir, ())
+
+
 OPCOES_FERRO = ("bitola", "aco", "marca", "quantidade", "gancho_inicio", "gancho_fim", "lado", "gancho", "espacamento",
                 "pino")
 
@@ -43,6 +99,7 @@ class EdicaoDocumento:
         self.nivel = QComboBox()
         self.nivel.setObjectName("nivelCorrente")
         self.nivel.setToolTip("Nível em que as ferramentas desenham")
+        self.nivel.setMinimumWidth(260)
         self.nivel.currentIndexChanged.connect(self._trocar_nivel)
         topo.addWidget(self.nivel)
         # P.2b2: níveis por comando de documento (desfazer)
@@ -54,72 +111,46 @@ class EdicaoDocumento:
         self.travar_nivel.clicked.connect(lambda v: self._comando_nivel(cd.definir_nivel, travado=v))
         topo.addWidget(self.ver_nivel)
         topo.addWidget(self.travar_nivel)
-        for texto, nome, acao in (("Novo nível", "novoNivel", self.novo_nivel),
-                                  ("Renomear", "renomearNivel", self.renomear_nivel),
-                                  ("Apagar", "apagarNivel", lambda: self._comando_nivel(cd.apagar_nivel)),
-                                  ("Levar ao nível", "levarAoNivel", self.levar_ao_nivel)):
-            b = QPushButton(texto)
-            b.setObjectName(nome)
-            b.clicked.connect(acao)
-            topo.addWidget(b)
+        topo.addStretch(1)
         coluna.addLayout(topo)
-
-        barra = QHBoxLayout()
+        # pedido do Eng. Rodrigo (22/11/2026): grade de ferramentas em cima, em abas com ícones (o ribbon do app)
+        self.opcoes_ferro = {"bitola": 10.0, "aco": "50A", "marca": None, "quantidade": 1, "gancho_inicio": None,
+                             "gancho_fim": None, "lado": 1, "gancho": 135, "espacamento": 0.15, "pino": None}
+        self.ribbon = ribbon_do_editor(extra_desfazer)
+        self.ribbon.setObjectName("ribbonEditorArmaduras")
+        coluna.addWidget(self.ribbon)
         self.botoes: dict[str, QToolButton] = {}
         self.grupo = QButtonGroup(self)
         self.grupo.setExclusive(True)
-        sel = QToolButton()                        # QToolButton: o tema marca o comando em curso (:checked)
-        sel.setText("Selecionar")
-        sel.setObjectName("ferramentaSelecionar")
-        sel.setCheckable(True)
-        sel.setChecked(True)
-        sel.clicked.connect(lambda: self.vista.ativar_selecionar())
-        barra.addWidget(sel)
-        self.grupo.addButton(sel)
-        self.botao_selecionar = sel
-        for nome in (*BOTOES_DESENHO, *BOTOES_EDICAO):
-            b = QToolButton()
-            b.setText(nome)
-            b.setObjectName(f"ferramenta{nome}")
-            b.setCheckable(True)                   # o botão do comando em curso fica marcado
-            b.clicked.connect(lambda _c=False, n=nome: self.usar(n))
-            barra.addWidget(b)
-            self.grupo.addButton(b)
-            self.botoes[nome] = b
-        barra.addStretch(1)
-        for texto, nome, acao in (("Desfazer", "desfazerDetalhe", lambda: self.vista.desfazer()),
-                                  ("Refazer", "refazerDetalhe", lambda: self.vista.refazer()),
-                                  ("Enquadrar", "enquadrarDetalhe", lambda: self.vista.enquadrar()),
-                                  *extra_desfazer):
-            b = QPushButton(texto)
-            b.setObjectName(nome)
-            b.clicked.connect(acao)
-            barra.addWidget(b)
-        coluna.addLayout(barra)
-        # P.3d3: ferros (as ferramentas usam as opções da janela do ferro)
-        self.opcoes_ferro = {"bitola": 10.0, "aco": "50A", "marca": None, "quantidade": 1, "gancho_inicio": None,
-                             "gancho_fim": None, "lado": 1, "gancho": 135, "espacamento": 0.15, "pino": None}
-        barra_ferro = QHBoxLayout()
-        barra_ferro.addWidget(QLabel("Ferros"))
-        for nome in BOTOES_FERRO:
-            b = QToolButton()
-            b.setText(nome)
-            b.setObjectName("ferramenta" + nome.replace(" ", "").replace("é", "e"))
-            b.setCheckable(True)
-            b.clicked.connect(lambda _c=False, n=nome: self.usar(n))
-            barra_ferro.addWidget(b)
-            self.grupo.addButton(b)
-            self.botoes[nome] = b
-        for texto, nome, acao in (("Linha em ferro", "linhaEmFerro", self.linha_em_ferro),
-                                  ("Renumerar…", "renumerarFerros", self.renumerar_ferros),
-                                  ("Opções do ferro…", "opcoesFerro", self.escolher_opcoes_ferro),
-                                  ("Editar ferro…", "editarFerro", self.editar_ferro)):
-            b = QPushButton(texto)
-            b.setObjectName(nome)
-            b.clicked.connect(acao)
-            barra_ferro.addWidget(b)
-        barra_ferro.addStretch(1)
-        coluna.addLayout(barra_ferro)
+        acoes = {"selecionar": lambda: self.vista.ativar_selecionar(),
+                 "desfazer": lambda: self.vista.desfazer(), "refazer": lambda: self.vista.refazer(),
+                 "enquadrar": lambda: self.vista.enquadrar(),
+                 "novo_nivel": self.novo_nivel, "renomear_nivel": self.renomear_nivel,
+                 "apagar_nivel": lambda: self._comando_nivel(cd.apagar_nivel), "levar_ao_nivel": self.levar_ao_nivel,
+                 "linha_em_ferro": self.linha_em_ferro, "renumerar": self.renumerar_ferros,
+                 "opcoes_ferro": self.escolher_opcoes_ferro, "editar_ferro": self.editar_ferro_selecionado,
+                 **{f"extra{k}": acao for k, (_t, _n, acao) in enumerate(extra_desfazer)}}
+        nomes_antigos = {"desfazer": "desfazerDetalhe", "refazer": "refazerDetalhe", "enquadrar": "enquadrarDetalhe",
+                         "novo_nivel": "novoNivel", "renomear_nivel": "renomearNivel", "apagar_nivel": "apagarNivel",
+                         "levar_ao_nivel": "levarAoNivel", "linha_em_ferro": "linhaEmFerro",
+                         "renumerar": "renumerarFerros", "opcoes_ferro": "opcoesFerro", "editar_ferro": "editarFerro",
+                         **{f"extra{k}": n for k, (_t, n, _a) in enumerate(extra_desfazer)}}
+        for chave, botao in self.ribbon.botoes.items():
+            local = chave.split(".", 1)[1]
+            if local == "selecionar" or local in FERRAMENTA_DO_ID:
+                botao.setCheckable(True)
+                self.grupo.addButton(botao)
+            if local == "selecionar":
+                botao.setObjectName("ferramentaSelecionar")
+                botao.setChecked(True)
+                self.botao_selecionar = botao
+            elif local in FERRAMENTA_DO_ID:
+                nome = FERRAMENTA_DO_ID[local]
+                botao.setObjectName("ferramenta" + nome.replace(" ", "").replace("é", "e"))
+                self.botoes[nome] = botao
+            elif local in nomes_antigos:
+                botao.setObjectName(nomes_antigos[local])
+        self.ribbon.comandoAcionado.connect(lambda chave: self._acionar(chave, acoes))
 
         self.vista.documentoMudou.connect(self._listar_niveis)
         self.vista.ferroDuploClique.connect(self.editar_forma_ferro)
@@ -149,6 +180,21 @@ class EdicaoDocumento:
         self.mensagem.setObjectName("mensagemEditorDetalhe")
         self.mensagem.setWordWrap(True)
         coluna.addWidget(self.mensagem)
+
+    def _acionar(self, chave: str, acoes: dict) -> None:
+        local = chave.split(".", 1)[1]
+        if local in FERRAMENTA_DO_ID:
+            self.usar(FERRAMENTA_DO_ID[local])
+        elif local in acoes:
+            acoes[local]()
+
+    def editar_ferro_selecionado(self) -> bool:
+        """«Editar ferro» do ribbon: a janela da forma real do ferro selecionado (a mesma do duplo clique)."""
+        sel = [o for o in self.vista.doc.objetos if o.id in set(self.vista.selecionados) and o.ferro is not None]
+        if len(self.vista.selecionados) != 1 or len(sel) != 1:
+            self.mensagem.setText("Selecione um ferro só para editar")
+            return False
+        return self.editar_forma_ferro(sel[0].id)
 
     # --- conferência (P.3g3) --------------------------------------------------------------------------------------
     def _conferir(self) -> None:

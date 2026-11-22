@@ -35,6 +35,10 @@ class ParametrosLaje:
     bitolas: tuple = (5.0, 6.3, 8.0, 10.0, 12.5)     # mm
     espacamento_minimo: float = 0.10                  # m
     negativo_de_borda: bool = True
+    # fatia 4 (22/11/2026, Eng. Rodrigo: «as faixas sempre que possível devem ser homogeneizadas»): as demais faixas
+    # só ganham armadura própria quando economizam ao menos esta fração do aço da direção e são largas o bastante
+    faixas_economia_minima: float = 0.10
+    faixas_largura_minima: float = 1.00             # m
 
 
 @dataclass

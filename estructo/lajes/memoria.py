@@ -102,7 +102,13 @@ def memoria_laje(lp, vizinhas: dict | None = None) -> list[ItemMemoria]:
                     it.linhas.append(f"demais {len(g.demais)} faixa(s): igualadas {como}, {fmt.m(g.md_demais)}"
                                      + (f"; {len(acima)} delas com m até {fmt.m(max(f.m for f in acima))} "
                                         f"(dentro da tolerância %M2)" if acima else ""))
-                it.linhas.append("nesta versão a laje tem uma armadura só nesta direção, com o Md da zona do máximo")
+                hom = fx.homogeneizar(g, cam, pa, dim.parametros)
+                if hom.separar:
+                    it.linhas.append(f"homogeneização: {hom.motivo}; demais faixas com ø{hom.bitola:g} "
+                                     f"c/{round(hom.espacamento * 100)} (As,ef = {_n(dm.area_barra(hom.bitola) / hom.espacamento)} cm²/m)")
+                else:
+                    it.linhas.append(f"homogeneização: uma faixa só na laje, com o Md do máximo ({hom.motivo})")
+                it.linhas.append("o detalhamento usa por enquanto a armadura da faixa do máximo na laje inteira")
             else:
                 it.linhas.append("sem momento positivo na grelha nesta direção: só a armadura mínima")
         elif cam.papel == dm.NEGATIVA_CONTINUIDADE:

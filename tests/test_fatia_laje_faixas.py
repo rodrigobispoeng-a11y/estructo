@@ -99,16 +99,31 @@ def test_memoria_mostra_o_caminho_ate_a_armadura(duas):
 def test_desenho_das_faixas(duas):
     _proj, _ed, ter, res = duas
     l1 = res.lajes[ter.lajes[0].id]
-    regs = fx.desenho_da_laje(l1, 0.25)
     cam = l1.dimensionamento.camada(dm.PRINCIPAL)
     g = l1.momentos.agrupamentos[cam.direcao]
-    zmax = next(r for r in regs if r.chave == cam.direcao and r.zona == "máximo")
-    assert zmax.md == pytest.approx(g.m_max) and zmax.d == cam.d
-    assert zmax.as_ == pytest.approx(cam.as_necessaria)       # a camada usa o Md da zona do máximo
-    demais = [r for r in regs if r.chave == cam.direcao and r.zona == "demais"]
-    assert demais and all(r.md == pytest.approx(g.md_demais) and r.as_ <= zmax.as_ + 1e-9 for r in demais)
-    # as regiões de uma direção cobrem as faixas sem sobrepor
-    assert sum(len(r.alinhamentos) for r in regs if r.chave == cam.direcao) == len(g.faixas)
+    # padrão (Eng. Rodrigo, 22/11: homogeneizar sempre que possível): as demais faixas da L1 dão ø6.3 c/15 contra
+    # ø6.3 c/14 do máximo; economia = largura das demais × (As,ef máx − As,ef demais) / (largura total × As,ef máx)
+    hom = fx.homogeneizar(g, cam, l1.painel, l1.dimensionamento.parametros)
+    larg = sum(f.largura for f in g.demais)
+    total = sum(f.largura for f in g.faixas)
+    as_z, as_d = cam.as_efetiva, dm.area_barra(hom.bitola) / hom.espacamento
+    assert hom.economia == pytest.approx(larg * (as_z - as_d) / (total * as_z), rel=1e-9) or not hom.separar
+    assert hom.economia < 0.10 and hom.separar == ()
+    regs = fx.desenho_da_laje(l1, 0.25)
+    pos = [r for r in regs if r.chave == cam.direcao and not r.negativo]
+    assert len(pos) == 1 and pos[0].zona == "máximo" and len(pos[0].alinhamentos) == len(g.faixas)
+    assert pos[0].md == pytest.approx(g.m_max) and pos[0].as_ == pytest.approx(cam.as_necessaria)
+    # sem as exigências de economia e largura, as demais faixas se separam, cobrindo tudo sem sobrepor
+    import dataclasses
+    solto = dataclasses.replace(l1.dimensionamento.parametros, faixas_economia_minima=0.0, faixas_largura_minima=0.0)
+    l1.dimensionamento.parametros, guardado = solto, l1.dimensionamento.parametros
+    try:
+        regs2 = fx.desenho_da_laje(l1, 0.25)
+    finally:
+        l1.dimensionamento.parametros = guardado
+    demais = [r for r in regs2 if r.chave == cam.direcao and r.zona == "demais"]
+    assert demais and all(r.md == pytest.approx(g.md_demais) and r.as_ <= cam.as_necessaria + 1e-9 for r in demais)
+    assert sum(len(r.alinhamentos) for r in regs2 if r.chave == cam.direcao and not r.negativo) == len(g.faixas)
     assert {r.chave for r in regs if r.zona == "negativo"} == {c.lado for c in l1.dimensionamento.camadas
                                                                 if c.face == dm.SUPERIOR}
 

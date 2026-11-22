@@ -60,7 +60,9 @@ def parametros(projeto, edificio, pavimento) -> dm.ParametrosLaje:
         fck=float(edificio.fck_do_pavimento(pavimento)), cobrimento=cobrimento_da_laje(edificio),
         bitolas=tuple(float(b) for b in _crit(projeto, edificio, "lajes_bitolas", pavimento.id)),
         espacamento_minimo=float(_crit(projeto, edificio, "lajes_espacamento_minimo", pavimento.id)),
-        negativo_de_borda=bool(_crit(projeto, edificio, "lajes_negativo_de_borda", pavimento.id)))
+        negativo_de_borda=bool(_crit(projeto, edificio, "lajes_negativo_de_borda", pavimento.id)),
+        faixas_economia_minima=float(_crit(projeto, edificio, "lajes_faixas_economia_minima", pavimento.id)),
+        faixas_largura_minima=float(_crit(projeto, edificio, "lajes_faixas_largura_minima", pavimento.id)))
 
 
 def processar_pavimento(projeto, edificio, pavimento_id: str, ocorrencia: int = 1, proc=None,

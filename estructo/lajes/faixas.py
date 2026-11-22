@@ -155,6 +155,56 @@ def esforcos_resistentes(h: float, d: float, fck: float, fyk: float, bitolas, po
     return sorted(saida, key=lambda t: t[2])
 
 
+@dataclass
+class Homogeneizacao:
+    """Se as demais faixas positivas de uma direção ganham armadura própria ou entram na faixa do máximo (uma faixa
+    só na laje). Pedido do Eng. Rodrigo (22/11/2026): «as faixas sempre que possível devem ser homogeneizadas»."""
+    separar: tuple = ()          # lados ("antes", "depois") das demais faixas que ficam com armadura própria
+    md: float = 0.0              # Md das demais (M̄ ou o maior)
+    as_calc: float = 0.0
+    as_: float = 0.0             # necessária
+    bitola: float = 0.0
+    espacamento: float = 0.0
+    economia: float = 0.0        # fração do aço da direção economizada separando
+    motivo: str = ""
+
+
+def homogeneizar(g: Agrupamento, cam, painel, par) -> Homogeneizacao:
+    """Decide a separação das demais faixas: só separa o lado com largura ≥ `par.faixas_largura_minima`, armadura
+    adotada diferente da do máximo e economia de aço ≥ `par.faixas_economia_minima` (aço por metro × largura, contra
+    a direção inteira com a armadura do máximo). Senão, uma faixa só com o Md do máximo."""
+    from estructo.lajes import dimensionamento as dm
+    h = Homogeneizacao()
+    if not g.demais:
+        h.motivo = "todas as faixas na zona do máximo"
+        return h
+    h.md = g.md_demais
+    h.as_calc = dm.as_flexao(h.md, painel.h, cam.d, par.fck, par.fyk)
+    h.as_ = max(cam.as_min, h.as_calc)
+    h.bitola, h.espacamento, _av = dm.escolher(h.as_, cam.s_max, painel.h * 1000 / 8, par)
+    if (h.bitola, h.espacamento) == (cam.bitola, cam.espacamento):
+        h.motivo = f"as demais faixas dariam a mesma armadura (ø{cam.bitola:g} c/{round(cam.espacamento * 100)})"
+        return h
+    z0, z1 = g.faixa_zona()
+    lados = {"antes": [f for f in g.demais if f.coord < z0], "depois": [f for f in g.demais if f.coord > z1]}
+    largos = {k: sum(f.largura for f in fs) for k, fs in lados.items() if fs}
+    total = sum(f.largura for f in g.faixas)
+    as_z = cam.as_efetiva
+    as_d = dm.area_barra(h.bitola) / h.espacamento
+    candidatos = [k for k, b in largos.items() if b >= par.faixas_largura_minima - 1e-9]
+    h.economia = sum(largos[k] for k in candidatos) * (as_z - as_d) / (total * as_z) if total and as_z else 0.0
+    if not candidatos:
+        h.motivo = (f"demais faixas mais estreitas que {par.faixas_largura_minima:g} m "
+                    f"({' e '.join(f'{b:.2f} m' for b in largos.values())})").replace(".", ",")
+    elif h.economia < par.faixas_economia_minima - 1e-12:
+        h.motivo = (f"separar economizaria {h.economia * 100:.1f} % do aço da direção, menos que "
+                    f"{par.faixas_economia_minima * 100:g} %").replace(".", ",")
+    else:
+        h.separar = tuple(candidatos)
+        h.motivo = f"separadas: economia de {h.economia * 100:.1f} % do aço da direção".replace(".", ",")
+    return h
+
+
 def _ret(d: str, ao_longo: tuple, transversal: tuple) -> tuple:
     (a0, a1), (t0, t1) = ao_longo, transversal
     return (a0, t0, a1, t1) if d == "x" else (t0, a0, t1, a1)
@@ -182,25 +232,28 @@ def desenho_da_laje(lp, malha: float = 0.0, vizinhas: dict | None = None) -> lis
             if g is None or not g.faixas:
                 continue
             ao_longo = pa.faces(d)
+            hom = homogeneizar(g, cam, pa, par)
             z0, z1 = g.faixa_zona()
-            saida.append(FaixaDesenho(d, "máximo", _ret(d, ao_longo, (z0, z1)), d, g.md_zona_max, cam.as_necessaria,
-                                      z1 - z0, cam.d, tuple(f.coord for f in g.zona_max), (pa.nome,),
+            lados = {"antes": tuple(f for f in g.demais if f.coord < z0),
+                     "depois": tuple(f for f in g.demais if f.coord > z1)}
+            juntas = list(g.zona_max)
+            for k, fs in lados.items():
+                if k not in hom.separar:
+                    juntas += list(fs)                  # homogeneizada: entra na faixa do máximo
+            juntas.sort(key=lambda f: f.coord)
+            t0, t1 = juntas[0].coord - juntas[0].largura / 2, juntas[-1].coord + juntas[-1].largura / 2
+            saida.append(FaixaDesenho(d, "máximo", _ret(d, ao_longo, (t0, t1)), d, g.md_zona_max, cam.as_necessaria,
+                                      t1 - t0, cam.d, tuple(f.coord for f in juntas), (pa.nome,),
                                       as_calc=cam.as_calc, bitola=cam.bitola, espacamento=cam.espacamento,
-                                      combinacao=g.pico.combinacao, pico=g.pico,
-                                      **{k: v for k, v in comum(cam).items() if k != "as_min"}, as_min=cam.as_min))
-            if g.demais:
-                as_c = dm.as_flexao(g.md_demais, pa.h, cam.d, par.fck, par.fyk)
-                as_d = max(cam.as_min, as_c)
-                bit, s, _av = dm.escolher(as_d, cam.s_max, pa.h * 1000 / 8, par)
-                for lado in (tuple(f for f in g.demais if f.coord < z0), tuple(f for f in g.demais if f.coord > z1)):
-                    if not lado:
-                        continue
-                    t0, t1 = lado[0].coord - lado[0].largura / 2, lado[-1].coord + lado[-1].largura / 2
-                    pk = max(lado, key=lambda f: f.m)
-                    saida.append(FaixaDesenho(d, "demais", _ret(d, ao_longo, (t0, t1)), d, g.md_demais, as_d,
-                                              t1 - t0, cam.d, tuple(f.coord for f in lado), (pa.nome,),
-                                              as_calc=as_c, bitola=bit, espacamento=s, combinacao=pk.combinacao,
-                                              pico=pk, **comum(cam)))
+                                      combinacao=g.pico.combinacao, pico=g.pico, **comum(cam)))
+            for k in hom.separar:
+                fs = lados[k]
+                t0, t1 = fs[0].coord - fs[0].largura / 2, fs[-1].coord + fs[-1].largura / 2
+                pk = max(fs, key=lambda f: f.m)
+                saida.append(FaixaDesenho(d, "demais", _ret(d, ao_longo, (t0, t1)), d, hom.md, hom.as_,
+                                          t1 - t0, cam.d, tuple(f.coord for f in fs), (pa.nome,),
+                                          as_calc=hom.as_calc, bitola=hom.bitola, espacamento=hom.espacamento,
+                                          combinacao=pk.combinacao, pico=pk, **comum(cam)))
         else:
             fs = sorted(mom.faixas.get(cam.lado, []), key=lambda f: f.coord)
             if not fs:

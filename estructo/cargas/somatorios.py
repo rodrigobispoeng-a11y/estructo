@@ -18,12 +18,15 @@ variável ("Variável"). Hipóteses em DUVIDAS D-57:
 - K.4d: a carga linear na laje (parede) vale valor × comprimento da polilinha, numa parcela própria por linha
   (`parte` = "linear:<n>"), para o gerador a levar às barras perto da linha e não à laje toda (D-111);
 - K.9b1: escada (lance) com peso próprio γ · (h / cos α + e / 2) × área em projeção e cargas na área em projeção
-  (D-115), sem recorte de encontros.
+  (D-115), sem recorte de encontros;
+- fatia 1 da frente de cargas (22/11/2026): a carga pontual da planta (D-461) entra pelo valor, numa parcela própria
+  (`parte` = "pontual", `elemento_id` = o da carga), para o gerador a levar ao ponto e não a um elemento; o caso do
+  usuário soma no caso padrão da natureza dele (D-460) e aparece entre colchetes na descrição.
 """
 from __future__ import annotations
 
 import math
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 
 from estructo import criterios as cr
 from estructo.geometria import poligonos as pg
@@ -135,7 +138,49 @@ def somar(projeto, edificio, pavimento_id: str, ocorrencia: int = 1) -> Somatori
             s.parcelas.append(Parcela(CASO_DA_NATUREZA[c.natureza], viga.id, r.nome, descricao_da_carga(c), c.valor,
                                       comp, c.valor * comp))
     _escadas(pav, pavimento_id, ocorrencia, gama, s)
+    for c in sorted(getattr(pav, "cargas_pontuais", ()), key=lambda x: x.id):     # D-461/D-462: só o FZ pesa
+        for natureza in el.NATUREZAS_CARGA:
+            v = c.parcela(natureza)
+            if len(v) != len(el.COMPONENTES_PONTUAL) or not all(isinstance(x, (int, float)) and math.isfinite(x)
+                                                                for x in v):
+                raise ValueError(f"{c.nome}: carga pontual inválida ({c!r}); corrija antes do somatório")
+            if v[2] != 0.0:
+                s.parcelas.append(Parcela(CASO_DA_NATUREZA[natureza], c.id, c.nome,
+                                          f"carga pontual: {descricao_da_carga(c)}", float(v[2]), 1.0, float(v[2]),
+                                          "pontual"))
+    _marcar_casos(edificio, s)
     return s
+
+
+def _marcar_casos(edificio, s: Somatorio) -> None:
+    """D-460: a carga de um caso do usuário leva o nome dele na descrição da parcela (o total soma no caso padrão da
+    natureza até a fatia 4)."""
+    from estructo.modelo.casos_carga import caso_da_carga, cargas_do_edificio
+    nomes = {}
+    for _onde, _dono, c in cargas_do_edificio(edificio):
+        if getattr(c, "caso", ""):
+            nomes[id(c)] = caso_da_carga(edificio, c).nome
+    if not nomes:
+        return
+    por_descricao = {}
+    for _onde, dono, c in cargas_do_edificio(edificio):
+        if id(c) in nomes:
+            if dono is not c and isinstance(dono, el.CargaPontual):        # parcela da pontual (D-462)
+                chave = (dono.id, c.natureza, descricao_da_carga(dono), float(dono.parcela(c.natureza)[2]))
+            else:
+                chave = (dono.id, c.natureza, descricao_da_carga(c), float(c.valor))
+            por_descricao[chave] = nomes[id(c)]
+    for k, p in enumerate(s.parcelas):
+        if p.caso == "PP":
+            continue
+        texto = p.descricao.removeprefix("carga linear: ").removeprefix("carga pontual: ")
+        texto = texto.removesuffix(" (em projeção horizontal)")
+        nome = por_descricao.get((p.elemento_id, p.caso, texto, float(p.intensidade)))
+        if nome:
+            s.parcelas[k] = replace(p, descricao=f"[{nome}] {p.descricao}")
+
+
+
 
 
 def _escadas(pav, pavimento_id: str, ocorrencia: int, gama: float, s: Somatorio) -> None:

@@ -36,6 +36,7 @@ CATEGORIAS = {
     "VigaAlavanca": ("vigas alavanca", "viga alavanca", "a"), "Muro": ("muros", "muro", "o"),
     "Abertura": ("aberturas", "abertura", "a"), "FechamentoBordo": ("bordos", "bordo", "o"),
     "FuroViga": ("furos de viga", "furo de viga", "o"),
+    "CargaPontual": ("cargas pontuais", "carga pontual", "a"),
     "armadura_viga": ("vigas", "viga", "a"), "armadura_pilar": ("pilares", "pilar", "o"),
     "armadura_laje": ("lajes", "laje", "a"), "armadura_fundacao": ("fundações", "fundação", "a"),
     "armadura_muro": ("muros", "muro", "o"), "puncao": ("armaduras de punção", "armadura de punção", "a"),

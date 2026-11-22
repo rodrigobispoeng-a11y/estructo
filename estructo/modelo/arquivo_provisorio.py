@@ -21,7 +21,8 @@ from estructo.modelo.registro_processamento import RegistroProcessamento
 from estructo.modelo.vento import Vento
 from estructo.modelo.empuxo import Empuxo
 from estructo.modelo.elementos import construir_bloco, construir_desenho, construir_eixo, construir_escada
-from estructo.modelo.elementos import construir_sapata, construir_viga_alavanca
+from estructo.modelo.elementos import construir_carga_pontual, construir_sapata, construir_viga_alavanca
+from estructo.modelo.casos_carga import CasoCarga
 from estructo.modelo.elementos import construir_abertura, construir_bordo, construir_furo_viga, construir_laje, construir_pilar, construir_viga
 from estructo.modelo.titulos import PadraoTitulo
 from estructo.modelo.volumetria import construir_volumetria
@@ -85,6 +86,8 @@ def _com_vigas(pavimento: Any, caminho: str) -> Any:
                         for j, x in enumerate(pavimento.get("sapatas", []))],
             "vigas_alavanca": [construir_viga_alavanca(x, construtor(f"vigas_alavanca[{j}]"))
                                for j, x in enumerate(pavimento.get("vigas_alavanca", []))],
+            "cargas_pontuais": [construir_carga_pontual(x, construtor(f"cargas_pontuais[{j}]"))   # D-461
+                                for j, x in enumerate(pavimento.get("cargas_pontuais", []))],
             "cortes": [_construir(CortePlanta, _corte_do_arquivo(c), f"{caminho}.cortes[{j}]")
                        for j, c in enumerate(pavimento.get("cortes", []))],
             "niveis_auxiliares": [_construir(NivelAuxiliar, n, f"{caminho}.niveis_auxiliares[{j}]")
@@ -177,6 +180,9 @@ def de_dicionario(dados: dict[str, Any]) -> Projeto:
                 "vento": _construir(Vento, e.get("vento", {}), f"edificios[{i}].vento"),
                 # P.6c7: arquivo anterior sem o campo abre com o padrão
                 "empuxo": _construir(Empuxo, e.get("empuxo", {}), f"edificios[{i}].empuxo"),
+                # D-460: arquivo anterior sem o campo abre só com os casos padrão
+                "casos_carga": [_construir(CasoCarga, c, f"edificios[{i}].casos_carga[{k}]")
+                                for k, c in enumerate(e.get("casos_carga", []))],
                 "processamento": _construir(RegistroProcessamento, e.get("processamento", {}),
                                             f"edificios[{i}].processamento")},
                 f"edificios[{i}]")

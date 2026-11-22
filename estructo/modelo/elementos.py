@@ -87,6 +87,9 @@ class CargaAplicada:
     valor: float = 0.0
     descricao: str = ""
     origem: dict[str, Any] | None = None
+    # fatia 1 da frente de cargas (22/11/2026, D-460): caso de carga do edifício (`CasoCarga.id`); vazio = o caso
+    # padrão da natureza (Permanente ou Variável), como os arquivos anteriores
+    caso: str = ""
 
 
 @dataclass
@@ -99,6 +102,43 @@ class CargaLinearLaje:
     valor: float = 0.0
     descricao: str = ""
     origem: dict[str, Any] | None = None
+    caso: str = ""             # D-460: como na `CargaAplicada`
+
+
+COMPONENTES_PONTUAL = ("FX", "FY", "FZ", "MX", "MY")   # D-462: forças em kN, momentos em kN·m
+
+
+@dataclass
+class CargaPontual:
+    """Fatia 1 da frente de cargas (22/11/2026, D-461 e D-462): carga concentrada lançada num ponto da planta
+    (PLANEJAMENTO 4.4, CAR-02, MOD-14: «concentrada»), como a do TQS: componentes FX, FY, FZ (kN) e MX, MY (kN·m) nos
+    eixos globais da planta, cada uma com a parcela permanente e a variável (unidades internas, ADR-0001).
+    Convenção (D-462): FX e FY no sentido de +x e +y; FZ positiva PARA BAIXO (gravidade, como o valor das outras
+    cargas); MX e MY pela regra da mão direita em torno de +x e +y.
+    É um elemento da planta com ID próprio: não guarda quem a recebe; quem recebe se acha pela posição no
+    processamento (pilar, depois viga, depois laje: D-461). `pontos` tem um ponto só (m), para andar com
+    Mover/Copiar/Girar/Espelhar como os outros elementos de pontos. Vale em todas as ocorrências do pavimento tipo.
+    Cada parcela aponta para um caso do edifício (vazio = o padrão da natureza, D-460)."""
+    nome: str = "C1"
+    id: str = field(default_factory=_novo_id)
+    pontos: list[tuple[float, float]] = field(default_factory=lambda: [(0.0, 0.0)])
+    permanente: list[float] = field(default_factory=lambda: [0.0] * 5)    # FX, FY, FZ, MX, MY
+    variavel: list[float] = field(default_factory=lambda: [0.0] * 5)
+    caso_permanente: str = ""
+    caso_variavel: str = ""
+    descricao: str = ""
+    origem: dict[str, Any] | None = None
+    revisao: int = 0
+
+    @property
+    def ponto(self) -> tuple[float, float]:
+        return tuple(self.pontos[0]) if self.pontos else (0.0, 0.0)
+
+    def parcela(self, natureza: str) -> list[float]:
+        return list(self.permanente if natureza == NATUREZAS_CARGA[0] else self.variavel)
+
+    def caso(self, natureza: str) -> str:
+        return self.caso_permanente if natureza == NATUREZAS_CARGA[0] else self.caso_variavel
 
 
 @dataclass
@@ -1051,6 +1091,42 @@ def _cargas_lineares_do_arquivo(bruto: Any, construir) -> Any:
         bruto["excecoes"] = {k: _cargas_lineares_do_arquivo(dict(v), construir) if isinstance(v, dict) else v
                              for k, v in bruto["excecoes"].items()}
     return bruto
+
+
+def construir_carga_pontual(dados: dict[str, Any], construir) -> CargaPontual:
+    """D-461: os pontos do JSON viram tuplas; o resto é estrito como os outros elementos."""
+    bruto = dict(dados) if isinstance(dados, dict) else dados
+    if isinstance(bruto, dict) and "pontos" in bruto:
+        bruto["pontos"] = _pontos_do_arquivo(bruto["pontos"])
+    return construir(CargaPontual, bruto, "carga_pontual")
+
+
+def validar_carga_pontual(c: Any, base: str) -> list:
+    """D-461/D-462: um ponto finito; parcelas com 5 números finitos; origem dicionário. FZ negativa (para cima) e
+    carga toda nula são avisos. Se o ponto cai sobre pilar, viga ou laje é do processamento (aviso na Central, não
+    erro: mover a laje não pode ser recusado por causa de uma carga)."""
+    from estructo.modelo import AVISO, ERRO, Problema
+    if not isinstance(c, CargaPontual):
+        return [Problema(ERRO, base, "Carga pontual inválida.")]
+    nome = c.nome or "carga pontual"
+    p: list = []
+    if not (isinstance(c.pontos, list) and len(c.pontos) == 1 and _pontos_validos(c.pontos)):
+        p.append(Problema(ERRO, f"{base}.pontos", f"{nome}: a carga pontual precisa de um ponto só, com coordenadas "
+                                                  "válidas."))
+    boas = True
+    for campo in ("permanente", "variavel"):
+        v = getattr(c, campo)
+        if not (isinstance(v, (list, tuple)) and len(v) == len(COMPONENTES_PONTUAL) and all(_finito(x) for x in v)):
+            p.append(Problema(ERRO, f"{base}.{campo}", f"{nome}: componentes da carga inválidas (FX, FY, FZ, MX, MY)."))
+            boas = False
+    if boas:
+        if all(x == 0 for x in (*c.permanente, *c.variavel)):
+            p.append(Problema(AVISO, f"{base}.permanente", f"{nome}: carga pontual nula."))
+        elif c.permanente[2] < 0 or c.variavel[2] < 0:
+            p.append(Problema(AVISO, f"{base}.permanente", f"{nome}: FZ negativa (para cima)."))
+    if c.origem is not None and not isinstance(c.origem, dict):
+        p.append(Problema(ERRO, f"{base}.origem", f"{nome}: origem da carga inválida."))
+    return p
 
 
 def construir_viga(dados: dict[str, Any], construir) -> Viga:

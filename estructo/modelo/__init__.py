@@ -21,8 +21,9 @@ from estructo.modelo.vento import Vento, validar_vento
 from estructo.modelo.empuxo import Empuxo, validar_empuxo
 from estructo.modelo.volumetria import ObjetoVolumetria   # noqa: F401 (reexportado)
 from estructo.modelo.elementos import Sapata, VigaAlavanca   # noqa: F401 (reexportados; P.6i1)
-from estructo.modelo.elementos import Abertura, BlocoEstacas, DesenhoPlanta, Eixo, Escada, FechamentoBordo, FuroViga, Laje, LancePilar, Pilar, Viga   # noqa: F401 (reexportados)
+from estructo.modelo.elementos import Abertura, BlocoEstacas, CargaPontual, DesenhoPlanta, Eixo, Escada, FechamentoBordo, FuroViga, Laje, LancePilar, Pilar, Viga   # noqa: F401 (reexportados)
 from estructo.modelo.muros import Muro   # noqa: F401 (reexportado; P.6c1)
+from estructo.modelo.casos_carga import CasoCarga   # noqa: F401 (reexportado; D-460)
 from estructo.modelo.titulos import PadraoTitulo, padroes_iniciais
 from estructo.vistas import ModeloVista, modelos_iniciais, validar_modelos
 from estructo.estilo3d import EstiloVisualizacao
@@ -150,6 +151,7 @@ class Pavimento:
     muros: list[Muro] = field(default_factory=list)   # P.6c1: muros de arrimo em L desta planta (D-158)
     sapatas: list[Sapata] = field(default_factory=list)   # P.6i1: sapatas desta planta
     vigas_alavanca: list[VigaAlavanca] = field(default_factory=list)   # P.6i1: vigas alavanca das sapatas de divisa
+    cargas_pontuais: list[CargaPontual] = field(default_factory=list)   # D-461: cargas concentradas desta planta
 
 
 def desnivel_do_nivel(pavimento: Pavimento, numero: Any) -> float:
@@ -218,6 +220,8 @@ class Edificio:
     vistas_folha: list = field(default_factory=list)
     vento: Vento = field(default_factory=Vento)          # V0, S1, S2 e S3 (D.2Q); forças no G05
     empuxo: Empuxo = field(default_factory=Empuxo)       # P.6c7: solo do aterro e sobrecarga (D-270, D-193)
+    # D-460 (22/11/2026): casos de carga criados pelo usuário; os padrões Permanente e Variável não se gravam
+    casos_carga: list[CasoCarga] = field(default_factory=list)
     processamento: RegistroProcessamento = field(default_factory=RegistroProcessamento)   # último global (D.2P)
     # cortes do edifício (pedido de 09/11/2026): linha e letra em todas as plantas; a posição define o corte do
     # edifício inteiro na geração de desenhos. Desenho: fora das assinaturas (FORA_DA_ASSINATURA)
@@ -498,7 +502,7 @@ class Projeto:
             for p in e.pavimentos:   # ID que não é texto é acusado em validar_relacoes
                 ids.extend(x.id for x in (*p.vigas, *p.lajes, *p.aberturas, *p.bordos, *p.desenhos, *p.furos_viga,
                                          *p.volumetria, *p.escadas, *p.blocos, *p.muros, *p.sapatas,
-                                         *p.vigas_alavanca)
+                                         *p.vigas_alavanca, *p.cargas_pontuais)
                            if isinstance(x.id, str))
         for lista in (self.materiais, self.secoes, self.criterios, self.regioes):
             ids.extend(x.id for x in lista)
@@ -846,6 +850,9 @@ def _validar(projeto: Projeto) -> list[Problema]:
                 p.extend(validar_furo_viga(furo, vigas_da_planta.get(furo.viga_id), bf))
                 if furo.nome and nomes_furos.count(furo.nome) > 1:
                     p.append(Problema(ERRO, f"{bf}.nome", f"{pav.nome}: nome de furo repetido ({furo.nome})."))
+            from estructo.modelo.elementos import validar_carga_pontual
+            for j, carga in enumerate(pav.cargas_pontuais):     # D-461: nome repetido pode (é só o rótulo)
+                p.extend(validar_carga_pontual(carga, f"{base}.pavimentos[{k}].cargas_pontuais[{j}]"))
             for j, desenho in enumerate(pav.desenhos):          # J.3h: nome repetido pode (é desenho)
                 p.extend(validar_desenho(desenho, f"{base}.pavimentos[{k}].desenhos[{j}]"))
             from estructo.modelo.volumetria import validar_volumetria
@@ -856,6 +863,8 @@ def _validar(projeto: Projeto) -> list[Problema]:
                 if obj.nome and nomes_vol.count(obj.nome) > 1:
                     p.append(Problema(ERRO, f"{bo}.nome", f"{pav.nome}: nome de objeto de volumetria repetido ({obj.nome})."))
         p.extend(validar_relacoes(e, base))
+        from estructo.modelo.casos_carga import validar_casos
+        p.extend(validar_casos(e, base))                        # D-460
         from estructo.modelo.elementos import validar_eixos
         p.extend(validar_eixos(e, base))
         p.extend(validar_excecoes(e, base))

@@ -24,7 +24,19 @@ Leva as parcelas do somatório (K.4a/K.4b, `cargas.somatorios`) às barras do sn
   em torno dos dois eixos sejam os da carga uniforme na linha, exatamente; com malha degenerada ou fator negativo,
   fica só a resultante, com aviso;
 - K.9b2, escada (D-114): metade do total de cada caso em cada ponta do lance, como carga linear na largura dele, na
-  grelha da cota da ponta (`analitico.escadas`), repartida como a carga linear na laje.
+  grelha da cota da ponta (`analitico.escadas`), repartida como a carga linear na laje;
+- carga pontual da planta (fatia 1 da frente de cargas, D-461 e D-462): quem recebe é achado pela posição, nesta
+  ordem: pilar (o ponto dentro da seção do pilar na planta), viga (a menos de meia largura do eixo de uma barra de
+  viga da grelha), laje (o resto). Na grelha entram FZ, MX e MY (os graus de liberdade dela):
+  * pilar: força e momentos na ponta de barra mais próxima dentro da seção (o nó de apoio), mais o momento do
+    transporte r × F do ponto até ela;
+  * viga: força concentrada na barra, na posição projetada no eixo, mais o momento r × F da excentricidade (exato);
+  * laje: a força repartida nos três pontos de barra (pontas do trecho deformável) do menor triângulo que contém o
+    ponto, com os pesos das coordenadas baricêntricas: resultante e momentos estáticos exatos (a soma dos pesos é 1 e
+    o centroide ponderado é o próprio ponto); os momentos MX e MY no vértice de maior peso. Fora de qualquer
+    triângulo: na ponta mais próxima com o momento do transporte, com aviso.
+  FX e FY (horizontais) não têm grau de liberdade na grelha: entram só no pórtico (viga e pilar, como a força
+  vertical) e, na laje, ficam fora do modelo, com aviso (D-461, até o diafragma rígido).
 """
 from __future__ import annotations
 
@@ -83,6 +95,8 @@ def carregar_grelha(projeto, edificio, snap: ct.AnalysisSnapshot, pavimento_id: 
     concentradas: list[ct.CargaConcentrada] = []
     cargas += _cargas_das_escadas(projeto, edificio, snap, geo, (pavimento_id, ocorrencia, nivel), vigas_da_grelha,
                                   diag, concentradas)
+    if not nivel:                                   # D-461: a carga pontual é do nível da planta
+        concentradas += _pontuais_na_grelha(edificio, pav, ocorrencia, snap, geo, vigas_da_grelha, diag)
     return _com_cargas(snap, cargas, diag, "grelha", concentradas)
 
 
@@ -203,12 +217,234 @@ def carregar_portico(projeto, edificio, snap: ct.AnalysisSnapshot) -> ct.Analysi
                                   diag)
     superficie = _peso_dos_muros(edificio, snap, gama, diag) + _cargas_do_aterro(projeto, edificio, snap, diag)
     escada, momentos = _cargas_das_vigas_de_escada(edificio, snap, gama, diag)
+    momentos = list(momentos) + _pontuais_no_portico(edificio, snap, geo, vigas, lances, diag)    # D-461
     cargas += escada
     if any(p.lajes or getattr(p, "escadas", None) for p in edificio.pavimentos):
         diag.append(ct.Diagnostico("aviso", "K4-LAJES-PORTICO", "as cargas das lajes e das escadas chegam ao pórtico "
                                    "pela transferência da grelha (ANA-02, S.3b); ainda não aplicadas neste pórtico (a "
                                    "escada em balanço entre pilares já entra como barra, S.8a)"))
     return _com_cargas(snap, cargas, diag, "ELU_vertical", concentradas=momentos, superficie=superficie)
+
+
+# --- carga pontual da planta (D-461, D-462) ---------------------------------------------------------------------------
+def _vetores(c, natureza):
+    """(força global, momento global) da parcela: FZ positiva para baixo vira −z (D-462)."""
+    fx, fy, fz, mx, my = (float(v) for v in c.parcela(natureza))
+    return (fx, fy, -fz), (mx, my, 0.0)
+
+
+def _caso_de(natureza):
+    return som.CASO_DA_NATUREZA[natureza]
+
+
+def _transporte(r, forca):
+    """Momento r × F (r e F globais)."""
+    return (r[1] * forca[2] - r[2] * forca[1], r[2] * forca[0] - r[0] * forca[2], r[0] * forca[1] - r[1] * forca[0])
+
+
+def _soma3(a, b):
+    return (a[0] + b[0], a[1] + b[1], a[2] + b[2])
+
+
+def _contornos_dos_pilares(edificio, pav_id):
+    """Seção (em planta) de cada pilar que passa pela planta ou chega a ela de baixo."""
+    from estructo.geometria.solidos import contorno_do_pilar
+    from estructo.modelo.elementos import plantas_do_pilar
+    ordem = sorted(edificio.pavimentos, key=lambda p: p.cota)
+    ids = [p.id for p in ordem]
+    abaixo = ids[ids.index(pav_id) - 1] if pav_id in ids and ids.index(pav_id) > 0 else None
+    saida = {}
+    for pilar in edificio.pilares:
+        plantas = [p.id for p in plantas_do_pilar(edificio, pilar)]
+        ref = pav_id if pav_id in plantas else abaixo if abaixo in plantas else None
+        lance = pilar.lance(ref) if ref is not None else None
+        if lance is None:
+            continue
+        try:
+            saida[pilar.id] = [tuple(map(float, q)) for q in contorno_do_pilar(pilar, lance)]
+        except (TypeError, ValueError, IndexError):
+            continue
+    return saida
+
+
+def _quem_recebe(edificio, pav, ponto, ocorrencia):
+    """D-461: ("Pilar", id) se o ponto cai na seção de um pilar; ("Viga", id) se a menos de meia largura do eixo de uma
+    viga; ("Laje", id) se dentro de uma laje; (None, "") fora de tudo."""
+    for pid, poli in sorted(_contornos_dos_pilares(edificio, pav.id).items()):
+        if len(poli) >= 3 and pg.ponto_no_poligono(ponto, poli) != pg.FORA:
+            return "Pilar", pid
+    melhor = None
+    for viga in pav.vigas:
+        r = pt.ler(viga, pav.id, ocorrencia)
+        pts = [tuple(map(float, q)) for q in r.pontos]
+        for a, b in zip(pts, pts[1:]):
+            d = pg.distancia_ponto_segmento(ponto, a, b)
+            if d <= float(r.b) / 2 + pg.TOL and (melhor is None or d < melhor[0]):
+                melhor = (d, viga.id)
+    if melhor is not None:
+        return "Viga", melhor[1]
+    for laje in pav.lajes:
+        r = pt.ler(laje, pav.id, ocorrencia)
+        if len(r.contorno) >= 3 and pg.ponto_no_poligono(ponto, [tuple(map(float, q)) for q in r.contorno]) != pg.FORA:
+            return "Laje", laje.id
+    return None, ""
+
+
+def _projecao(geo, barra_id, ponto):
+    """(posição ao longo do trecho deformável, ponto projetado 3D, distância em planta) do ponto na barra."""
+    a, c, comp = geo.trecho(barra_id)
+    if comp <= 0.0:
+        return 0.0, a, math.dist(a[:2], ponto)
+    u = ((c[0] - a[0]) / comp, (c[1] - a[1]) / comp, (c[2] - a[2]) / comp)
+    t = min(max((ponto[0] - a[0]) * u[0] + (ponto[1] - a[1]) * u[1], 0.0), comp)
+    q = (a[0] + t * u[0], a[1] + t * u[1], a[2] + t * u[2])
+    return t, q, math.dist(q[:2], ponto)
+
+
+def _pontas(geo, barras):
+    """{(x, y) arredondado: (barra, posição, ponto 3D)} das pontas dos trechos deformáveis (a primeira barra que chega)."""
+    saida = {}
+    for b in sorted(barras, key=lambda x: x.id):
+        a, c, comp = geo.trecho(b.id)
+        for pos, p in ((0.0, a), (comp, c)):
+            saida.setdefault((round(p[0], 6), round(p[1], 6)), (b.id, pos, p))
+    return saida
+
+
+def _triangulo(pontas, ponto, vizinhos=10):
+    """Menor triângulo de pontas que contém o ponto, entre as `vizinhos` mais próximas: [(chave, peso)] com os pesos
+    baricêntricos (≥ 0, soma 1); None se nenhum contém."""
+    perto = sorted(pontas, key=lambda k: (math.dist(k, ponto), k))[:vizinhos]
+    melhor = None
+    for i in range(len(perto)):
+        for j in range(i + 1, len(perto)):
+            for k in range(j + 1, len(perto)):
+                (x1, y1), (x2, y2), (x3, y3) = perto[i], perto[j], perto[k]
+                det = (y2 - y3) * (x1 - x3) + (x3 - x2) * (y1 - y3)
+                area = abs(det) / 2
+                if area <= 1e-9:
+                    continue
+                l1 = ((y2 - y3) * (ponto[0] - x3) + (x3 - x2) * (ponto[1] - y3)) / det
+                l2 = ((y3 - y1) * (ponto[0] - x3) + (x1 - x3) * (ponto[1] - y3)) / det
+                l3 = 1.0 - l1 - l2
+                if min(l1, l2, l3) < -1e-9:
+                    continue
+                if melhor is None or area < melhor[0] - 1e-12:
+                    melhor = (area, [(perto[i], l1), (perto[j], l2), (perto[k], l3)])
+    return None if melhor is None else [(c, max(w, 0.0)) for c, w in melhor[1]]
+
+
+def _concentrada(c, natureza, barra_id, posicao, forca, momento, ocorrencia, sufixo=""):
+    origem = (ct.OrigemAnalitica(c.id, c.revisao, "carga", None, ocorrencia, 1, "carga_pontual"),)
+    caso = _caso_de(natureza)
+    return ct.CargaConcentrada(ct.id_curto("CP", caso, barra_id, c.id, ocorrencia, sufixo), caso, barra_id,
+                               ct.arred(posicao), tuple(ct.arred(v) for v in forca),
+                               tuple(ct.arred(v) for v in momento), origem)
+
+
+def _pontuais_na_grelha(edificio, pav, ocorrencia, snap, geo, vigas_da_grelha, diag) -> list:
+    """D-461: FZ, MX e MY das cargas pontuais da planta nas barras da grelha (ver o cabeçalho)."""
+    from estructo.modelo.elementos import NATUREZAS_CARGA
+    saida = []
+    barras = [b for b in snap.barras if b.tipo in ("grelha_laje", "grelha_viga")]
+    if not getattr(pav, "cargas_pontuais", None):
+        return saida
+    pontas = _pontas(geo, barras)
+    pilares = _contornos_dos_pilares(edificio, pav.id)
+    for c in sorted(pav.cargas_pontuais, key=lambda x: x.id):
+        q = tuple(map(float, c.ponto))
+        tipo, dono = _quem_recebe(edificio, pav, q, ocorrencia)
+        if any(c.parcela(n)[0] or c.parcela(n)[1] for n in NATUREZAS_CARGA):
+            diag.append(ct.Diagnostico("aviso", "K4-PONTUAL-HORIZONTAL", f"{c.nome}: FX e FY não entram na grelha "
+                                       "(só no pórtico, quando a carga cai em viga ou pilar; D-461)", c.id))
+        if not barras:
+            diag.append(ct.Diagnostico("aviso", "K4-SEM-BARRA", f"{c.nome}: sem barra no modelo; a carga pontual fica "
+                                       "fora do balanço", c.id))
+            continue
+        alvos = None                     # [(barra, posição, ponto 3D, peso)]
+        if tipo == "Pilar":
+            poli = pilares[dono]
+            dentro = [v for k, v in pontas.items() if pg.ponto_no_poligono(k, poli) != pg.FORA]
+            if dentro:
+                b, pos, p3 = min(dentro, key=lambda v: (math.dist(v[2][:2], q), v[0]))
+                alvos = [(b, pos, p3, 1.0)]
+        elif tipo == "Viga":
+            perto = [(d, bid, t, p3) for bid in vigas_da_grelha
+                     for t, p3, d in (_projecao(geo, bid, q),) if d <= vigas_da_grelha[bid] + pg.TOL]
+            if perto:
+                _d, bid, t, p3 = min(perto, key=lambda x: (x[0], x[1]))
+                alvos = [(bid, t, p3, 1.0)]
+        if alvos is None:
+            tri = _triangulo(list(pontas), q)
+            if tri is not None:
+                alvos = [(*pontas[k], w) for k, w in tri if w > 0.0]
+            else:
+                b, pos, p3 = min(pontas.values(), key=lambda v: (math.dist(v[2][:2], q), v[0]))
+                alvos = [(b, pos, p3, 1.0)]
+                diag.append(ct.Diagnostico("aviso", "K4-PONTUAL-FORA", f"{c.nome}: o ponto fica fora da malha da "
+                                           "grelha; a carga vai à ponta de barra mais próxima com o momento do "
+                                           "transporte (D-461)", c.id))
+        if tipo is None:
+            diag.append(ct.Diagnostico("aviso", "K4-PONTUAL-SEM-APOIO", f"{c.nome}: o ponto não cai sobre pilar, viga "
+                                       "nem laje desta planta (D-461)", c.id))
+        principal = max(range(len(alvos)), key=lambda i: alvos[i][3])
+        for natureza in NATUREZAS_CARGA:
+            forca, momento = _vetores(c, natureza)
+            forca = (0.0, 0.0, forca[2])                     # na grelha só a vertical
+            if forca[2] == 0.0 and momento == (0.0, 0.0, 0.0):
+                continue
+            for i, (bid, pos, p3, w) in enumerate(alvos):
+                f = (0.0, 0.0, forca[2] * w)
+                r = (q[0] - p3[0], q[1] - p3[1], 0.0)
+                m = _transporte(r, f) if len(alvos) == 1 else (0.0, 0.0, 0.0)
+                if i == principal:
+                    m = _soma3(m, momento)
+                saida.append(_concentrada(c, natureza, bid, pos, f, (m[0], m[1], 0.0), ocorrencia, i))
+    return saida
+
+
+def _pontuais_no_portico(edificio, snap, geo, vigas, lances, diag) -> list:
+    """D-461: no pórtico, a carga pontual que cai em viga vai à barra da viga (posição projetada, com o momento da
+    excentricidade) e a que cai em pilar vai à ponta de cima do lance que chega à planta (com o momento do transporte
+    do ponto ao eixo); as cinco componentes. A que cai em laje chega pela transferência da grelha (só a vertical)."""
+    from estructo.modelo.elementos import NATUREZAS_CARGA
+    saida = []
+    z = {n.id: n.z for n in snap.nos}
+    for inst in edificio.instancias():
+        pav = next(p for p in edificio.pavimentos if p.id == inst.pavimento_id)
+        for c in sorted(getattr(pav, "cargas_pontuais", ()), key=lambda x: x.id):
+            q = tuple(map(float, c.ponto))
+            tipo, dono = _quem_recebe(edificio, pav, q, inst.indice)
+            alvo = None
+            if tipo == "Viga":
+                barras = vigas.get((dono, inst.indice), [])
+                if barras:
+                    t, p3, _d, bid = min((_projecao(geo, b.id, q) + (b.id,) for b in barras),
+                                         key=lambda x: (x[2], x[3]))
+                    alvo = (bid, t, p3)
+            elif tipo == "Pilar":
+                candidatas = [(b, zm) for b, zm in lances.get(dono, []) if zm < inst.cota]
+                if candidatas:
+                    b, _zm = max(candidatas, key=lambda x: (x[1], x[0].id))
+                    a, cc, comp = geo.trecho(b.id)
+                    pos, p3 = (comp, cc) if cc[2] >= a[2] else (0.0, a)
+                    alvo = (b.id, pos, p3)
+            elif tipo == "Laje" and any(c.parcela(n)[0] or c.parcela(n)[1] or c.parcela(n)[3] or c.parcela(n)[4]
+                                        for n in NATUREZAS_CARGA):
+                diag.append(ct.Diagnostico("aviso", "K4-PONTUAL-LAJE-PORTICO", f"{c.nome}: na laje, só a vertical chega "
+                                           "ao pórtico (pela transferência da grelha); FX, FY, MX e MY ficam fora do "
+                                           "pórtico (D-461)", c.id))
+            if alvo is None:
+                continue
+            bid, pos, p3 = alvo
+            for natureza in NATUREZAS_CARGA:
+                forca, momento = _vetores(c, natureza)
+                if forca == (0.0, 0.0, 0.0) and momento == (0.0, 0.0, 0.0):
+                    continue
+                r = (q[0] - p3[0], q[1] - p3[1], 0.0)
+                m = _soma3(_transporte(r, forca), momento)
+                saida.append(_concentrada(c, natureza, bid, pos, forca, m, inst.indice))
+    return saida
 
 
 PASSO_TORCAO = 0.25          # m: espaçamento dos momentos concentrados que representam a torção da escada (S.8a)
@@ -442,6 +678,15 @@ def balanco(snap: ct.AnalysisSnapshot) -> dict[str, tuple[float, float, float]]:
         saida[c.caso][0] += f
         saida[c.caso][1] += f * n[1] - c.momento[0]       # Mx = y·Fz = −f·y
         saida[c.caso][2] += f * n[0] + c.momento[1]       # My = −x·Fz = f·x
+    for c in snap.cargas_concentradas:                # D-461: força e momento concentrados na barra
+        a, b, comp = geo.trecho(c.barra_id)
+        t = c.posicao / comp if comp > 0.0 else 0.0
+        x, y = a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t
+        f = -c.forca[2]
+        saida.setdefault(c.caso, [0.0, 0.0, 0.0])
+        saida[c.caso][0] += f
+        saida[c.caso][1] += f * y - c.momento[0]
+        saida[c.caso][2] += f * x + c.momento[1]
     return {c: tuple(v) for c, v in saida.items()}
 
 

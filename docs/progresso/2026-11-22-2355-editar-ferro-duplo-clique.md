@@ -18,3 +18,9 @@ O que mudou:
 
 Pendências: sapata e alavanca no editor comum (sem o quadro fixo); Juntar ferros e Nota; grupo do elemento
 (pilar: verificar seção, lâminas, superfícies); conferência adotada × calculada no painel lateral.
+
+Grips alinhados (pedido das 19h45 Cuiabá): `ferro_desenho.mover_grip_alinhado`, ligado no editor por
+`VistaDocumento.grips_alinhados` e `mover_vertice(..., alinhado=True)`: barra reta estica no alinhamento; ponta de
+perna estica a perna (no U, as duas); canto alonga o U levando a perna; gancho anda inteiro. Estribo fechado como
+antes. Testes em `tests/test_forma_ferro.py`. Pendência: as medidas do croqui escritas pelo gerador (ex.: «54») são
+textos soltos e não acompanham o ferro; passam a sair do próprio ferro.

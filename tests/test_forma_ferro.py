@@ -114,3 +114,44 @@ def test_duplo_clique_no_ferro_do_editor_abre_a_janela(qtbot):
     j.vista.ferroDuploClique.emit(o.id)
     assert vistos == [1] and j.documento().objetos[0].ferro.bitola == 16.0
     assert j.vista.desfazer() and j.documento().objetos[0].ferro.bitola == 12.5
+
+
+# --- grips alinhados (Eng. Rodrigo, 22/11/2026 19h45 Cuiabá) ---------------------------------------------------------
+
+def _mover(f, k, ponto):
+    o = dd.ObjetoDesenho(ferro=f)
+    doc = dd.DocumentoDesenho(objetos=[o])
+    cd.aplicar(doc, cd.mover_vertice(doc, o.id, k, ponto, alinhado=True))
+    return doc.objetos[0].ferro.pontos
+
+
+def test_grip_de_barra_reta_estica_no_alinhamento():
+    f = fd.Ferro(pontos=[(0.0, 0.0), (1.0, 0.0)], bitola=10.0)
+    assert _mover(f, 1, (1.5, 0.3)) == [(0.0, 0.0), (1.5, 0.0)]          # a componente fora do eixo some
+    assert _mover(f, 0, (0.2, -0.4)) == [(0.2, 0.0), (1.0, 0.0)]
+
+
+def test_grip_na_ponta_da_perna_do_u_estica_as_duas():
+    assert _mover(_u(), 0, (0.1, 0.6)) == [(0.0, 0.6), (0.0, 0.0), (1.9, 0.0), (1.9, 0.6)]
+
+
+def test_grip_no_canto_do_u_alonga_o_u():
+    pts = _mover(_u(), 1, (-0.2, 0.05))
+    assert pts == [(-0.2, 0.5), (-0.2, 0.0), (1.9, 0.0), (1.9, 0.5)]
+    pts = _mover(_u(), 2, (2.0, -0.1))
+    assert pts == [(0.0, 0.5), (0.0, 0.0), (2.0, 0.0), (2.0, 0.5)]
+
+
+def test_grip_da_perna_do_l_estica_so_ela():
+    f = fd.Ferro(pontos=[(0.0, 0.5), (0.0, 0.0), (1.9, 0.0)], bitola=10.0)
+    assert _mover(f, 0, (0.3, 0.7)) == [(0.0, 0.7), (0.0, 0.0), (1.9, 0.0)]
+    assert _mover(f, 2, (2.2, 0.3)) == [(0.0, 0.5), (0.0, 0.0), (2.2, 0.0)]
+
+
+def test_grip_alinhado_leva_o_gancho_junto():
+    r = tf.reto(1.0, 10.0, "50A", 90, 90)
+    f = fd.Ferro(pontos=list(r.pontos), bitola=10.0, ganchos_no_eixo=True, pontas_gancho=[1, 1])
+    pts = _mover(f, 3, (r.pontos[3][0] + 0.2, r.pontos[3][1] + 0.5))     # a ponta do gancho do fim
+    assert pts[2][0] == pytest.approx(1.2) and pts[2][1] == pytest.approx(0.0)
+    assert pts[3][0] - pts[2][0] == pytest.approx(r.pontos[3][0] - r.pontos[2][0])
+    assert pts[:2] == [tuple(p) for p in r.pontos[:2]]

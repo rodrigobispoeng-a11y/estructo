@@ -220,6 +220,64 @@ def mover_grip(f: Ferro, indice: int, ponto) -> None:
     f.pontos = pts
 
 
+def mover_grip_alinhado(f: Ferro, indice: int, ponto) -> None:
+    """Grip do ferro no editor (pedido do Eng. Rodrigo, 22/11/2026): o vértice anda só na direção da própria barra,
+    estica ou encurta sem entortar. Corpo = o eixo sem os ganchos (o gancho anda inteiro com o canto dele).
+    - barra reta: a ponta anda no alinhamento;
+    - ponta de perna: a perna estica na própria direção; no U (primeiro e último trechos paralelos, voltados para o
+      mesmo lado), as duas pernas esticam juntas;
+    - canto: o canto e a perna do lado dele andam na direção do trecho do outro lado (o U fica mais comprido; a perna
+      editada sozinha é pelo duplo clique, na janela do ferro).
+    Estribo fechado e pontas da faixa: como o `mover_grip`."""
+    n = len(f.pontos)
+    if f.fechada or (f.faixa is not None and indice in (n, n + 1)) or n < 2:
+        mover_grip(f, indice, ponto)
+        return
+    if not 0 <= indice < n:
+        raise ValueError(f"o ferro não tem o vértice {indice}")
+    ini, fim = f.pontas_gancho if f.ganchos_no_eixo else (0, 0)
+    corpo = list(range(ini, n - fim))
+    if len(corpo) < 2:
+        mover_grip(f, indice, ponto)
+        return
+    k = ini if indice < ini else (n - 1 - fim if indice > n - 1 - fim else indice)
+    pts = [tuple(p) for p in f.pontos]
+    alvo = (float(ponto[0]), float(ponto[1]))
+    desloc = (alvo[0] - pts[indice][0], alvo[1] - pts[indice][1])
+
+    def unit(a, b):
+        dx, dy = pts[b][0] - pts[a][0], pts[b][1] - pts[a][1]
+        m = math.hypot(dx, dy)
+        return (dx / m, dy / m) if m > 1e-12 else (0.0, 0.0)
+
+    def andar(indices, u, d):
+        for j in indices:
+            pts[j] = (pts[j][0] + u[0] * d, pts[j][1] + u[1] * d)
+    primeiro, ultimo = corpo[0], corpo[-1]
+    lado_ini, lado_fim = list(range(0, primeiro + 1)), list(range(ultimo, n))
+    if k in (primeiro, ultimo):
+        inicio = k == primeiro
+        u = unit(corpo[1], primeiro) if inicio else unit(corpo[-2], ultimo)       # para fora da barra
+        d = desloc[0] * u[0] + desloc[1] * u[1]
+        andar(lado_ini if inicio else lado_fim, u, d)
+        if len(corpo) >= 4:
+            u1, u2 = unit(corpo[1], primeiro), unit(corpo[-2], ultimo)
+            if u1[0] * u2[0] + u1[1] * u2[1] > 1 - 1e-6:                      # U: as duas pernas juntas
+                andar(lado_fim if inicio else lado_ini, u2 if inicio else u1, d)
+    else:
+        pos = corpo.index(k)
+        perto_do_inicio = pos <= (len(corpo) - 1) / 2
+        if perto_do_inicio:
+            u = unit(corpo[pos + 1], k)                    # do trecho do outro lado, para fora
+            lado = list(range(0, k + 1))
+        else:
+            u = unit(corpo[pos - 1], k)
+            lado = list(range(k, n))
+        d = desloc[0] * u[0] + desloc[1] * u[1]
+        andar(lado, u, d)
+    f.pontos = pts
+
+
 def _girar_gancho(pts, antes, canto: int, vizinho: int, gancho) -> None:
     a0 = math.atan2(antes[canto][1] - antes[vizinho][1], antes[canto][0] - antes[vizinho][0])
     a1 = math.atan2(pts[canto][1] - pts[vizinho][1], pts[canto][0] - pts[vizinho][0])

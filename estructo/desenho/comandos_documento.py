@@ -347,8 +347,10 @@ def estender(doc: dd.DocumentoDesenho, ids: Iterable[str], caixa, dx: float, dy:
     return _alterar(doc, "Estender", _escolhidos(doc, ids), lambda o: _transformar(o, prim, anot, anda))
 
 
-def mover_vertice(doc: dd.DocumentoDesenho, ident: str, indice: int, ponto) -> DiferencaDocumento:
-    """Grip de vértice: o ponto `indice` do objeto vai para `ponto`. No círculo e no arco o único ponto é o centro."""
+def mover_vertice(doc: dd.DocumentoDesenho, ident: str, indice: int, ponto, alinhado: bool = False) -> DiferencaDocumento:
+    """Grip de vértice: o ponto `indice` do objeto vai para `ponto`. No círculo e no arco o único ponto é o centro.
+    `alinhado` (o editor de armaduras, 22/11/2026): o ferro estica ou encurta na própria direção
+    (`ferro_desenho.mover_grip_alinhado`)."""
     (_, obj), = _escolhidos(doc, [ident])
     _sem_ancoras(obj)
     if obj.tabela is not None:                 # P.3g2: um grip só, a origem
@@ -366,7 +368,7 @@ def mover_vertice(doc: dd.DocumentoDesenho, ident: str, indice: int, ponto) -> D
                 and 0 <= indice < len(fdz.pontos_do_grip(obj.ferro))):
             raise ComandoRecusado(f"o objeto não tem o vértice {indice}")
         depois = copy.deepcopy(obj)
-        fdz.mover_grip(depois.ferro, indice, ponto)
+        (fdz.mover_grip_alinhado if alinhado else fdz.mover_grip)(depois.ferro, indice, ponto)
         _conferir_declarado(obj.ferro, depois.ferro)
         erros = fdz.validar_ferro(depois.ferro)
         if erros:

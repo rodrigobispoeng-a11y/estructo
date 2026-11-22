@@ -143,6 +143,7 @@ class VistaDocumento(VistaDesenho2D):
     """Vista de um `DocumentoDesenho` com o histórico dele."""
 
     mostrar_cadeado = False              # sem cota paramétrica no documento solto (D-135)
+    grips_alinhados = True               # ferro estica ou encurta na própria direção (Eng. Rodrigo, 22/11/2026)
     documentoMudou = Signal()            # um comando, desfazer ou refazer mudou o documento
     selecaoMudou = Signal(list)
     comandoRecusado = Signal(str)
@@ -716,7 +717,7 @@ class VistaDocumento(VistaDesenho2D):
             return                              # clique sem arrasto no grip não muda a geometria
         ponto, _snap = self.ponto_do_cursor(pos)
         try:
-            dif = cd.mover_vertice(self.doc, ident, k, ponto)
+            dif = cd.mover_vertice(self.doc, ident, k, ponto, alinhado=self.grips_alinhados)
         except cd.ComandoRecusado as erro:
             self.comandoRecusado.emit(str(erro))
             return

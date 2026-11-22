@@ -108,6 +108,8 @@ ANOTACOES_DESENHO = {"texto": ("Texto", "clique o ponto de inserção (canto de 
                      # fatia 1 da frente de cargas (22/11/2026, D-461)
                      "carga_pontual": ("Carga pontual", "clique no ponto da carga (pilar, viga ou laje); a janela pede "
                                        "FX, FY, FZ, MX e MY"),
+                     "impacto_pilar": ("Impacto em pilar", "clique no pilar do estacionamento; a janela pede a proteção, a "
+                                       "distância à via e a direção do tráfego (NBR 6120, Tabela 14)"),
                      "cobertura": ("Carga de cobertura", "clique em dois cantos opostos do retângulo da cobertura; a "
                                    "janela pede o tipo de telhado (D-464)"),
                      "dividir_viga": ("Dividir viga", "clique na viga, no ponto do corte"),
@@ -3752,6 +3754,11 @@ class JanelaPrincipal(QMainWindow):
         pav = next((p for p in e.pavimentos if p.id == pav_id), None) if e is not None else None
         if pav is None:
             return False
+        from estructo.cargas.posicao import onde_cai
+        recebe, _i, motivo = onde_cai(e, pav, ponto)        # D-466: recusa antes de abrir a janela
+        if not recebe:
+            self.statusBar().showMessage(f"Carga pontual: não pode ser lançada {motivo}", 6000)
+            return False
         usados = {c.nome for c in pav.cargas_pontuais}
         n = 1
         while f"C{n}" in usados:
@@ -3830,6 +3837,51 @@ class JanelaPrincipal(QMainWindow):
         campos = {k: getattr(dados, k) for k in ("nome", "composicao", "permanente", "variavel", "caso_permanente",
                                                  "caso_variavel", "descricao", "origem")
                   if getattr(dados, k) != getattr(carga, k)}
+        return not campos or self._executar_dominio(cm.alterar(e, ident, **campos))
+
+    def perguntar_impacto(self, impacto, nome_pilar: str = ""):
+        """Gancho para os testes: a janela do impacto em pilar (D-465); o impacto lido ou None."""
+        from estructo_ui.janelas.impacto import JanelaImpacto
+        janela = JanelaImpacto(impacto, nome_pilar, self.projeto.perfil_unidades, self)
+        return janela.impacto() if janela.exec() == JanelaImpacto.DialogCode.Accepted else None
+
+    def criar_impacto(self, planta, ponto) -> bool:
+        """D-465: o clique escolhe o pilar da planta; se ele já tem impacto nesta planta, a janela edita o que existe."""
+        from estructo.modelo import comandos as cm
+        from estructo.modelo.elementos import ImpactoPilar
+        e, pav_id = planta.edificio, planta.pavimento_ativo
+        pav = next((p for p in e.pavimentos if p.id == pav_id), None) if e is not None else None
+        figura = self._figura_no_ponto(planta, ponto, tipos=("Pilar",)) if pav is not None else None
+        if figura is None:
+            self.statusBar().showMessage("Impacto em pilar: clique dentro de um pilar", 5000)
+            return False
+        pilar = next((p for p in e.pilares if p.id == figura.elemento_id), None)
+        existente = next((i for i in pav.impactos_pilar if i.pilar_id == figura.elemento_id), None)
+        if existente is not None:
+            return self.editar_impacto(existente.id)
+        base = getattr(self, "_ultimo_impacto", None)
+        novo = ImpactoPilar(figura.elemento_id, nome=f"IMP {pilar.nome}" if pilar else "IMP")
+        if base is not None:
+            novo.protecao, novo.distancia, novo.angulo = base.protecao, base.distancia, base.angulo
+        dados = self.perguntar_impacto(novo, pilar.nome if pilar else "")
+        if dados is None:
+            return False
+        self._ultimo_impacto = dados
+        return self._executar_dominio(cm.criar(e, dados, pav.id))
+
+    def editar_impacto(self, ident: str) -> bool:
+        from estructo.modelo import comandos as cm
+        e = self._edificio_de_trabalho()
+        try:
+            _tipo, _pav, _i, atual = cm.localizar(e, ident)
+        except cm.ComandoRecusado:
+            return False
+        pilar = next((p for p in e.pilares if p.id == atual.pilar_id), None)
+        dados = self.perguntar_impacto(atual, pilar.nome if pilar else "")
+        if dados is None:
+            return False
+        campos = {k: getattr(dados, k) for k in ("protecao", "distancia", "angulo", "descricao")
+                  if getattr(dados, k) != getattr(atual, k)}
         return not campos or self._executar_dominio(cm.alterar(e, ident, **campos))
 
     @staticmethod
@@ -4030,6 +4082,7 @@ class JanelaPrincipal(QMainWindow):
         planta.iniciar_anotacao(anotacao)
         self._ultimo_comando = {"nivel_laje": "lajes.nivel", "furo_viga": "vigas.furos", "dividir_viga": "vigas.dividir",
                                 "carga_pontual": "modelagem.carga_pontual", "cobertura": "cargas.plano_cobertura",
+                                "impacto_pilar": "cargas.impacto",
                  "ajustar_face": "vigas.ajustar_face", "viga_viga": "vigas.viga_viga", **vol_ui.COMANDOS}.get(anotacao,
                                                                                          f"desenho.{anotacao}")
         nome, dica = ANOTACOES_DESENHO[anotacao]
@@ -4119,6 +4172,8 @@ class JanelaPrincipal(QMainWindow):
             return self.criar_furo_viga(planta, tuple(pontos[0]))
         if tipo == "CargaPontual" and e is not None:             # D-461
             return self.criar_carga_pontual(planta, tuple(pontos[0]))
+        if tipo == "ImpactoPilar" and e is not None:             # D-465
+            return self.criar_impacto(planta, tuple(pontos[0]))
         if tipo == "CargaCobertura" and e is not None:           # D-464
             return self.criar_cobertura(planta, tuple(pontos[0]), tuple(pontos[1]))
         if tipo == "Volumetria" and e is not None:               # N.2: sólido de volumetria pelo comando de domínio
@@ -4660,6 +4715,7 @@ class JanelaPrincipal(QMainWindow):
         extras = {f"desenho.{k}": d for k, (_n, d) in FORMAS_DESENHO.items()}
         ids = {"nivel_laje": "lajes.nivel", "furo_viga": "vigas.furos", "dividir_viga": "vigas.dividir",
                "carga_pontual": "modelagem.carga_pontual", "cobertura": "cargas.plano_cobertura",
+               "impacto_pilar": "cargas.impacto",
                  "ajustar_face": "vigas.ajustar_face", "viga_viga": "vigas.viga_viga", **vol_ui.COMANDOS}
         extras.update({ids.get(k, f"desenho.{k}"): d for k, (_n, d) in ANOTACOES_DESENHO.items()})
         return {k: d[0].upper() + d[1:] + ("" if d.endswith((".", ")")) else ".") for k, d in extras.items()}
@@ -4725,6 +4781,9 @@ class JanelaPrincipal(QMainWindow):
             return
         if type(obj).__name__ == "CargaCobertura":
             self.editar_cobertura(ident)                 # D-464
+            return
+        if type(obj).__name__ == "ImpactoPilar":
+            self.editar_impacto(ident)                   # D-465
             return
         if getattr(obj, "tipo", None) in TIPOS_COM_TEXTO and hasattr(obj, "texto"):
             self.abrir_caixa_texto(ident)
@@ -7562,7 +7621,7 @@ class JanelaPrincipal(QMainWindow):
         for forma in FORMAS_DESENHO:
             r.definir_acao(f"desenho.{forma}", lambda f=forma: self.iniciar_forma(f))
         for anotacao in ANOTACOES_DESENHO:
-            if anotacao not in ("nivel_laje", "furo_viga", "dividir_viga", "ajustar_face", "viga_viga", "carga_pontual", "cobertura",
+            if anotacao not in ("nivel_laje", "furo_viga", "dividir_viga", "ajustar_face", "viga_viga", "carga_pontual", "cobertura", "impacto_pilar",
                                 "detalhes_tipicos",         # J.20: o detalhe abre a biblioteca antes do clique
                                 *vol_ui.COMANDOS):                       # esses são das abas Lajes e Vigas
                 r.definir_acao(f"desenho.{anotacao}", lambda a=anotacao: self.iniciar_anotacao(a))
@@ -7589,6 +7648,7 @@ class JanelaPrincipal(QMainWindow):
         r.definir_acao("vigas.furos", lambda: self.iniciar_anotacao("furo_viga"))   # J.3b
         r.definir_acao("modelagem.carga_pontual", lambda: self.iniciar_anotacao("carga_pontual"))   # D-461
         r.definir_acao("cargas.plano_cobertura", lambda: self.iniciar_anotacao("cobertura"))       # D-464
+        r.definir_acao("cargas.impacto", lambda: self.iniciar_anotacao("impacto_pilar"))           # D-465
         r.definir_acao("cargas.casos", self.editar_casos_carga)                    # D-460
         r.definir_acao("vigas.dividir", lambda: self.iniciar_anotacao("dividir_viga"))   # J.15i
         r.definir_acao("vigas.ajustar_face", lambda: self.iniciar_anotacao("ajustar_face"))   # J.15k

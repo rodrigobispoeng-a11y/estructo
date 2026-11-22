@@ -177,6 +177,25 @@ class CargaCobertura:
                        for i in range(len(p)))) / 2.0 if len(p) >= 3 else 0.0
 
 
+PROTECOES_IMPACTO = ("Sem proteção", "Guia h ≤ 15 cm", "Guia 15 cm < h ≤ 50 cm", "Barreira h > 50 cm")
+
+
+@dataclass
+class ImpactoPilar:
+    """Frente de cargas (22/11/2026, pedido do Eng. Rodrigo; D-465): impacto de veículo no pilar de estacionamento
+    (NBR 6120:2019, Tabela 14), lançado no pilar numa planta (o piso por onde os veículos passam). Guarda a proteção, a
+    distância do pilar à via (m) e a direção do tráfego (graus, anti-horário a partir de +x da planta); as forças saem de
+    `estructo.cargas.impacto`. Ação excepcional (NBR 8681): fica fora das combinações até a fatia 4."""
+    pilar_id: str = ""
+    id: str = field(default_factory=_novo_id)
+    protecao: str = PROTECOES_IMPACTO[0]
+    distancia: float = 0.0
+    angulo: float = 0.0
+    descricao: str = ""
+    nome: str = "IMP"           # rótulo (o comando dá «IMP P1»)
+    revisao: int = 0
+
+
 def retangulo_cobertura(a, b) -> list[tuple[float, float]]:
     """Os 4 vértices do retângulo de cantos opostos a e b, alinhado aos eixos da planta, no sentido anti-horário."""
     x0, x1 = sorted((float(a[0]), float(b[0])))
@@ -1201,6 +1220,23 @@ def validar_carga_cobertura(c: Any, base: str) -> list:
         p.append(Problema(ERRO, f"{base}.composicao", f"{nome}: composição de telhado desconhecida ({c.composicao})."))
     if c.origem is not None and not isinstance(c.origem, dict):
         p.append(Problema(ERRO, f"{base}.origem", f"{nome}: origem da carga inválida."))
+    return p
+
+
+def validar_impacto_pilar(c: Any, base: str, pilares_ids) -> list:
+    """D-465: pilar que existe, proteção da Tabela 14, distância finita ≥ 0, ângulo finito."""
+    from estructo.modelo import ERRO, Problema
+    if not isinstance(c, ImpactoPilar):
+        return [Problema(ERRO, base, "Impacto em pilar inválido.")]
+    p: list = []
+    if c.pilar_id not in pilares_ids:
+        p.append(Problema(ERRO, f"{base}.pilar_id", "Impacto em pilar: o pilar não existe."))
+    if c.protecao not in PROTECOES_IMPACTO:
+        p.append(Problema(ERRO, f"{base}.protecao", f"Impacto em pilar: proteção desconhecida ({c.protecao})."))
+    if not (_finito(c.distancia) and c.distancia >= 0):
+        p.append(Problema(ERRO, f"{base}.distancia", "Impacto em pilar: distância à via inválida."))
+    if not _finito(c.angulo):
+        p.append(Problema(ERRO, f"{base}.angulo", "Impacto em pilar: direção do tráfego inválida."))
     return p
 
 

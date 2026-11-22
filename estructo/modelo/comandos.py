@@ -41,6 +41,7 @@ LISTAS = {"Pilar": "pilares", "Viga": "vigas", "Laje": "lajes", "Abertura": "abe
           "Muro": "muros",               # P.6c1: muros de arrimo em L
           "CargaPontual": "cargas_pontuais",   # D-461: cargas concentradas da planta
           "CargaCobertura": "cargas_cobertura",   # D-464: retângulos de carga de cobertura
+          "ImpactoPilar": "impactos_pilar",       # D-465: impacto de veículo no pilar
           "DocumentoDesenho": "documentos",   # P.7a (D-262): documentos do detalhamento no projeto
           "VistaFolha": "vistas_folha"}       # P.7a: vistas dos documentos nas folhas
 DO_EDIFICIO = ("Pilar", "Eixo", "DocumentoDesenho", "VistaFolha")   # tipos guardados no edifício, não no pavimento
@@ -163,6 +164,8 @@ def criar(edificio, objeto: Any, pavimento_id: str = "") -> Diferenca:
     if tipo in ("Muro", "Escada"):                      # P.6c7d e K.10: níveis vinculados e apoios
         _preparar_niveis_e_apoios(edificio, objeto, pavimento_id, [])
     lista = _lista(edificio, tipo, pavimento_id)
+    if tipo == "CargaPontual":                          # D-466: só na projeção de pilar, viga ou laje
+        _conferir_posicao_da_carga(edificio, pavimento_id, objeto)
     return Diferenca(f"Criar {objeto.nome}", edificio.id, criados=(Entrada(objeto.id, tipo, pavimento_id, len(lista), objeto),))
 
 
@@ -180,12 +183,26 @@ def alterar(edificio, ident: str, **campos: Any) -> Diferenca:
         depois.pontos = depois.pontos[:1]               # nível em vista não tem chamada (pedido de 11/11/2026 09h16)
     if tipo == "Pilar" and {"nasce_pavimento_id", "morre_pavimento_id"} & set(campos):
         el.sincronizar_lances(edificio, depois)
+    if tipo == "CargaPontual" and "pontos" in campos:   # D-466
+        _conferir_posicao_da_carga(edificio, pav_id, depois)
     if tipo in ("Muro", "Escada"):                      # P.6c7d e K.10: níveis vinculados e apoios
         _preparar_niveis_e_apoios(edificio, depois, pav_id, getattr(obj, "apoios", []))
     if tipo == "Laje" and campos.get("tipo") == "Maciça" and "nervura" not in campos and depois.nervura is not None:
         depois.nervura = None                           # pedido de 13/11/2026 14h45: maciça perde fôrma e blocos
     return Diferenca(f"Alterar {obj.nome}", edificio.id,
                      alterados=(Entrada(ident, tipo, pav_id, antes=copy.deepcopy(obj), depois=depois),))
+
+
+def _conferir_posicao_da_carga(edificio, pavimento_id: str, carga) -> None:
+    """D-466 (pedido do Eng. Rodrigo, 22/11/2026): a carga pontual só se lança sobre pilar, viga ou laje; nunca sobre
+    furo ou abertura, nem diretamente sobre sapata ou bloco. A cobertura é a exceção (D-464)."""
+    from estructo.cargas.posicao import onde_cai
+    pav = next((p for p in edificio.pavimentos if p.id == pavimento_id), None)
+    if pav is None or not carga.pontos:
+        return
+    tipo, _id, motivo = onde_cai(edificio, pav, carga.pontos[0])
+    if not tipo:
+        raise ComandoRecusado(f"{carga.nome}: carga {motivo}")
 
 
 def _preparar_niveis_e_apoios(edificio, obj: Any, pavimento_id: str, apoios_antes: list) -> None:
@@ -2000,7 +2017,7 @@ def _containers(edificio) -> list[list]:
     for pav in edificio.pavimentos:
         listas += [pav.vigas, pav.lajes, pav.aberturas, pav.bordos, pav.desenhos, pav.furos_viga, pav.volumetria,
                    pav.escadas, pav.blocos, pav.muros, pav.sapatas, pav.vigas_alavanca, pav.cargas_pontuais,
-                   pav.cargas_cobertura]
+                   pav.cargas_cobertura, pav.impactos_pilar]
     return listas
 
 

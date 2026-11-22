@@ -15,3 +15,8 @@ O que mudou:
 
 (22/11 16h UTC) D-480 respondida («sim»); mínimo de 3 barras por faixa de tirante, bitola descendo até 8 mm
 (`Parametros.barras_min_tirante`, `bitola_min_tirante`), teste `test_minimo_de_tres_barras_no_tirante`; capturas refeitas.
+
+(22/11 16h40 UTC) Faixa de tirante dentro do diâmetro da estaca (0,8·φ quando cabe, `largura_faixa_desenho`); malha
+superior com passo regular (`posicoes_gaiola_cima`, desvio só junto das barras de tirante); casos de validação das
+escoras VG-01 a VG-06 em `docs/validacao/blocos-grade/`. Testes `test_malha_superior_com_passo_regular`; capturas
+refeitas.

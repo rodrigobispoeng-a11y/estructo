@@ -60,6 +60,10 @@ from estructo.fundacoes.blocos.contrato import Bloco
 from estructo.fundacoes.blocos.reacoes import ForaDoDominio
 
 FAIXA_SOBRE_DIAMETRO = 1.2          # NBR 6118:2023, 22.7.4.1.1
+# D-480 (Eng. Rodrigo, 22/11/2026: «diminui o espaçamento entre as barras nesse caso para que elas caibam dentro do
+# diâmetro da estaca e fiquem um pouco para dentro; só deixe os ferros fora do diâmetro da estaca quando tiver muitas
+# barras»): largura da faixa no desenho, das faces de fora das barras de ponta, quando as barras cabem nela
+FAIXA_DENTRO_DIAMETRO = 0.8
 DMAX_AGREGADO = 1.9                 # cm, brita 1 (hipótese até vir dos critérios)
 # espaço livre mínimo entre as faces das barras, horizontal e vertical, cm: 2,5 em vez dos 2 da NBR 6118:2023 18.3.2.2
 # (Eng. Rodrigo, 21/11/2026: «sempre mantenha no mínimo 2,5 cm entre as faces das barras»)
@@ -600,6 +604,20 @@ def barras_da_gaiola_na_faixa(largura: float, phi_t: float, phi_g: float, s_g: f
     phi_max = max(phi_t, phi_g) / 10.0
     ah = max(LIVRE_MIN, phi_max, 1.2 * DMAX_AGREGADO)
     return int(math.floor((largura + 2 * (ah + phi_max)) / s_g + 1e-9)) + 1
+
+
+def largura_faixa_desenho(phi_estaca: float, k: int, phi_t: float, phi_g: float, s_g: float) -> float:
+    """cm, largura da faixa do tirante no desenho (D-480): 0,8·φ da estaca (as barras dentro do diâmetro, um pouco
+    para dentro) se as k barras do tirante e as m da gaiola que caem nela (`barras_da_gaiola_na_faixa`) cabem com o
+    livre a_h (NBR 6118:2023 18.3.2.2): (k + m)·ømáx + (k + m − 1)·a_h ≤ largura; senão (muitas barras), 1,2·φ
+    (22.7.4.1.1), a largura em que a bitola foi escolhida (`_faixa_com_gaiola`)."""
+    dentro = FAIXA_DENTRO_DIAMETRO * phi_estaca
+    m = barras_da_gaiola_na_faixa(dentro, phi_t, phi_g, s_g)
+    phi_max = max(phi_t, phi_g) / 10.0
+    ah = max(LIVRE_MIN, phi_max, 1.2 * DMAX_AGREGADO)
+    if (k + m) * phi_max + (k + m - 1) * ah <= dentro + 1e-9:
+        return dentro
+    return FAIXA_SOBRE_DIAMETRO * phi_estaca
 
 
 def _faixa_com_gaiola(as_nec: float, largura: float, phi_g: float, s_g: int, par: Parametros,

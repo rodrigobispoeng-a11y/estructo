@@ -106,3 +106,31 @@ def test_minimo_de_tres_barras_no_tirante(as_t, esperado):
     arm = ar.armar_bloco(tm._b10(), nec)
     faixas = {(p.bitola, p.quantidade) for p in arm.pecas if p.familia.startswith("faixa")}
     assert faixas == {esperado}
+
+
+def test_malha_superior_com_passo_regular():
+    """Eng. Rodrigo, 22/11/2026: «a malha superior do bloco deve ter espaçamento regular». O ∩ da gaiola fica no passo
+    regular (bordas da gaiola, n barras por igual); só o que cairia sobre uma barra de tirante (as pernas descem no
+    mesmo plano junto das faces) sai de lado, para fora do livre (øg + øt)/2 + a_h de todas elas."""
+    import tests.test_blocos_maior as tm
+    from estructo.aplicacoes import bloco_maior_desenho as bm
+    b = tm._b10()
+    g = bm.GeometriaB10(b, list(ar.armar_bloco(b, tm.NEC).pecas))
+    for d in ("x", "y"):
+        peca = g.gx if d == "x" else g.gy
+        x0, y0, x1, y1 = g.caixa
+        lo, hi = (y0, y1) if d == "x" else (x0, x1)
+        a, bb = lo + g._borda(d), hi - g._borda(d)
+        n = peca.quantidade
+        regular = [a + (bb - a) * i / (n - 1) for i in range(n)]
+        fg = peca.bitola / 1000.0
+        barras = [(w, p.bitola / 1000.0) for p in g.tirantes[d] for w in g.posicoes_tirante(p)]
+        movidas = 0
+        for r_, u in zip(regular, g.posicoes_gaiola_cima(d)):
+            if abs(r_ - u) < 1e-9:
+                continue
+            movidas += 1
+            folgas = [abs(u - w) - (fg + fm) / 2.0 - max(ar.LIVRE_MIN / 100.0, max(fg, fm), 1.2 * ar.DMAX_AGREGADO / 100.0)
+                      for w, fm in barras]
+            assert min(folgas) > -1e-9                               # fora do livre de todas as barras de tirante
+        assert movidas <= len(barras)

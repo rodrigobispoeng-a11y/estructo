@@ -123,9 +123,12 @@ def _base_vigota(pavimento, lp) -> float:
 
 
 # --------------------------------------------------------------------------------------------- planta (015)
-def _vigota_em_planta(objetos, tr, tipo, coord: float, base: float, mm: float) -> None:
-    """Retângulo da base entre as faces das vigas, o apoio em 4 linhas dentro de cada viga e o tipo ao lado."""
+def _vigota_em_planta(objetos, tr, tipo, coord: float, base: float, mm: float, inicio: float | None = None) -> None:
+    """Retângulo da base entre as faces das vigas, o apoio em 4 linhas dentro de cada viga e o tipo ao lado. A vigota
+    cortada por shaft (S.5) vai de `inicio` ao fim do vão livre dela, com o apoio dentro da nervura transversal."""
     f0, f1 = tr.painel.faces(tr.direcao)
+    if inicio is not None:
+        f0, f1 = inicio, inicio + tipo.liv / 100.0
     h = base / 2
 
     def pt(u, v):
@@ -183,6 +186,28 @@ def _afastar_tipos_dos_rotulos(objetos, mm, folga_mm: float = 1.0, passo_mm: flo
             a.pontos = [(x, y)]
 
 
+def _caixa_do_texto(o, mm) -> list:
+    """Retângulo (planta) ocupado por um texto horizontal ou vertical do documento."""
+    from estructo.desenho.fonte_romans import largura_do_texto
+    an = o.anotacao
+    x, y = an.pontos[0]
+    w, h = largura_do_texto(an.texto, an.altura_texto) * mm, an.altura_texto * mm
+    if abs(math.sin(an.angulo or 0.0)) > 0.5:
+        return [(x - h, y), (x, y), (x, y + w), (x - h, y + w)]
+    return [(x, y), (x + w, y), (x + w, y + h), (x, y + h)]
+
+
+def _caixa_no_vazio(direcao, u, t, w, alto, vazio, folga=0.05) -> bool:
+    """A caixa do nome da laje (centro u ao longo das vigotas, t na transversal) encosta no vazio (com folga)?"""
+    if direcao == "x":
+        x0, x1, y0, y1 = u - w / 2, u + w / 2, t - alto / 2, t + alto / 2
+    else:
+        x0, x1, y0, y1 = t - alto / 2, t + alto / 2, u - w / 2, u + w / 2
+    vx = [q[0] for q in vazio]
+    vy = [q[1] for q in vazio]
+    return x0 < max(vx) + folga and x1 > min(vx) - folga and y0 < max(vy) + folga and y1 > min(vy) - folga
+
+
 def _meio_do_bloco(tr, cubetas, fracao: float) -> float:
     f0, f1 = tr.painel.faces(tr.direcao)
     alvo = f0 + (f1 - f0) * fracao
@@ -208,6 +233,8 @@ def documento_montagem(edificio, pavimento, processadas: list, escala: int = ld.
     rotulos_viga: list = []
     ld._forma(objetos, edificio, pavimento.id, mm, titulos_forma, rotulos_viga)
     xs, ys = [], []
+    vazios = [list(a.contorno) for a in getattr(pavimento, "aberturas", ()) if len(a.contorno) >= 3]
+    vazios += [list(f) for laje in pavimento.lajes for f in laje.furos if len(f) >= 3]
     for lp in processadas:
         tr, p = lp.trelicada, lp.painel
         xs += [p.x0, p.x1]
@@ -215,17 +242,37 @@ def documento_montagem(edificio, pavimento, processadas: list, escala: int = ld.
         base = _base_vigota(pavimento, lp)
         for c in lp.cubetas:
             objetos.append(_poli(N_ENCHIMENTO, c.contorno, True))
+        for nerv in getattr(lp, "nervuras_aberturas", ()):     # S.5: nervuras transversais dos shafts
+            objetos.append(_poli(N_VIGOTA, nerv, True))
         for tipo in tr.tipos:
-            for coord in tipo.coords:
-                _vigota_em_planta(objetos, tr, tipo, coord, base, mm)
+            inicios = tipo.inicios or [None] * len(tipo.coords)
+            for coord, inicio in zip(tipo.coords, inicios):
+                _vigota_em_planta(objetos, tr, tipo, coord, base, mm, inicio)
         # nome e espessura dentro do bloco do meio, entre as duas vigotas do meio
-        cs = sorted(v.coord for v in tr.vigotas)
+        cs = sorted({v.coord for v in tr.vigotas})
         k = max(len(cs) // 2, 1)
-        meio_t = (cs[k - 1] + cs[k]) / 2 if len(cs) > 1 else cs[0] + tr.secao.intereixo / 2
-        meio_u = _meio_do_bloco(tr, lp.cubetas, 0.5)
         texto = f"h={round(tr.secao.h * 100)}"
         w = max(largura_do_texto(lp.nome, NOME_LAJE_MM), largura_do_texto(texto, H_LAJE_MM)) * mm
         alto = (ENTRE_NOME_H_MM + NOME_LAJE_MM) * mm
+        # S.5: o nome fica no meio de um bloco, entre duas vigotas, fora dos shafts, das nervuras transversais e dos
+        # tipos das vigotas; sem shaft, o bloco do meio entre as duas vigotas do meio, como antes
+        k_u = 0 if tr.direcao == "x" else 1
+        f0, f1 = tr.painel.faces(tr.direcao)
+        meios = sorted({round((min(q[k_u] for q in c.contorno) + max(q[k_u] for q in c.contorno)) / 2, 4)
+                        for c in lp.cubetas}, key=lambda u: abs(u - (f0 + f1) / 2)) or [(f0 + f1) / 2]
+        vaos = sorted(range(1, max(len(cs), 2)), key=lambda kk: abs(kk - k))
+        tipos_txt = [_caixa_do_texto(o, mm) for o in objetos
+                     if o.anotacao is not None and o.nivel == N_TIPO_VIGOTA]
+        candidatos = [((cs[kk - 1] + cs[kk]) / 2 if len(cs) > 1 else cs[0] + tr.secao.intereixo / 2, u)
+                      for u in meios for kk in vaos]
+        t_meio = candidatos[0][0]
+        candidatos.sort(key=lambda tu: (abs(tu[1] - (f0 + f1) / 2) > 0.6, abs(tu[0] - t_meio)))
+
+        def livre(t, u):
+            return not any(_caixa_no_vazio(tr.direcao, u, t, w, alto, v, folga)
+                           for v, folga in [*((v, 0.05) for v in (*vazios, *getattr(lp, "nervuras_aberturas", ()))),
+                                            *((v, 0.0) for v in tipos_txt)])
+        meio_t, meio_u = next(((t, u) for t, u in candidatos if livre(t, u)), candidatos[0])
         if tr.direcao == "x":
             x0, y_h = meio_u - w / 2, meio_t - alto / 2
             objetos.append(ld._texto(ld.N_NOME, lp.nome, (x0, y_h + ENTRE_NOME_H_MM * mm), NOME_LAJE_MM))

@@ -53,6 +53,17 @@ def _forma(objetos, edificio, pavimento_id, mm, titulos: bool = True, rotulos_vi
     da planta de fôrmas («V1 20/60», «P1 20/20»; critério `lajes_titulos_forma`, pedido de 21/11/2026)."""
     from estructo import planta as pl
     from estructo.desenho.fonte_romans import largura_do_texto
+    # aberturas (shafts e furos em laje) e furos das lajes: contorno com as duas diagonais, a convenção de vazio da
+    # planta de fôrmas (S.5, 22/11/2026: o shaft que corta vigotas da treliçada não aparecia)
+    pav = next((p for p in edificio.pavimentos if p.id == pavimento_id), None)
+    vazios = [list(a.contorno) for a in getattr(pav, "aberturas", ()) if len(a.contorno) >= 3]
+    vazios += [list(f) for laje in getattr(pav, "lajes", ()) for f in laje.furos if len(f) >= 3]
+    for v in vazios:
+        objetos.append(dd.ObjetoDesenho(nivel=N_FORMA, primitiva=Primitiva("Polilinha", [tuple(p) for p in v],
+                                                                           fechada=True)))
+        if len(v) == 4:
+            for a, b in ((v[0], v[2]), (v[1], v[3])):
+                objetos.append(dd.ObjetoDesenho(nivel=N_FORMA, primitiva=Primitiva("Linha", [tuple(a), tuple(b)])))
     for fig in pl.figuras_da_planta(edificio, pavimento_id, vizinhos="Nenhum"):
         if fig.tipo == "Viga":
             for a, b in (fig.arestas or ()):

@@ -31,6 +31,7 @@ class LajeProcessada:
     faixas_editadas: list = field(default_factory=list)   # as do modelo (Laje.faixas_editadas)
     trelicada: tl.DimensionamentoTrelicada | None = None  # fatia 5: vigotas da treliçada
     cubetas: list = field(default_factory=list)           # fatia 5: enchimentos da laje (planta de montagem)
+    nervuras_aberturas: list = field(default_factory=list)   # S.5: nervuras transversais dos shafts (planta)
 
     @property
     def ok(self) -> bool:
@@ -141,8 +142,18 @@ def _trelicada(lp, laje, edificio, pav, ocorrencia, proc, par, malha, cob_viga, 
         outra = "y" if dv == "x" else "x"
         posicoes = tl.vigotas_dos_enchimentos(lp.cubetas, dv, lp.painel.faces(outra),
                                               en.base_da_vigota(lida.nervura.forma)) if lp.cubetas else None
+        trechos, avisos_trechos = None, []
+        if posicoes:
+            # S.5 (22/11/2026): vigotas cortadas pelos shafts apoiam nas nervuras transversais das faces (P.14f)
+            vigas, pilares, aberturas = en.obstaculos_da_planta(edificio, pav.id)
+            nervuras = en.nervuras_das_aberturas_da_laje(lida, vigas, pilares, aberturas)
+            trechos, avisos_trechos = tl.trechos_das_vigotas(lp.painel, dv, posicoes,
+                                                             [*[f for f in lida.furos if len(f) >= 3], *aberturas],
+                                                             nervuras)
+            lp.nervuras_aberturas = nervuras
         lp.trelicada = tl.dimensionar(lp.painel, lp.momentos, lida.nervura, par, proc, trelicas, adicionais, continuas,
-                                      posicoes)
+                                      posicoes, trechos)
+        lp.trelicada.avisos += avisos_trechos
         lp.dimensionamento = dm.DimensionamentoLaje(lp.painel, lp.momentos, par, list(lp.trelicada.negativos))
         lp.armacao = am.armar(lp.dimensionamento, dobra_extremo=dobra, negativo_submultiplo=submultiplo,
                               negativo_minimo_cm=minimo, negativo_dobra_viga_cm=dobra_viga)

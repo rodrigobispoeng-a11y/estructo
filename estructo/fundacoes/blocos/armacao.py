@@ -87,6 +87,10 @@ class Parametros:
     # perna do tirante do bloco maior «como no TQS» (Eng. Rodrigo, 21/11/2026; D-435): fator·ℓb, contado da face de fora
     # da estaca da ponta; 1,4 reproduz as pernas do B10 da prancha 006 (121 com ø25, 73 com ø16, fck 25)
     fator_ancoragem_tirante: float = 1.4
+    # critério do TQS «Altura da dobra da armadura principal» (Eng. Rodrigo, 21/11/2026): "diminui bitola" (opção 1,
+    # padrão: a bitola desce até a ancoragem caber na altura) ou "corta dobra" (opção 2: a bitola fica e a dobra é
+    # cortada na altura útil)
+    altura_dobra_tirante: str = "diminui bitola"
 
 
 @dataclass(frozen=True)
@@ -545,12 +549,15 @@ def barras_da_gaiola_na_faixa(largura: float, phi_t: float, phi_g: float, s_g: f
     return int(math.floor((largura + 2 * (ah + phi_max)) / s_g + 1e-9)) + 1
 
 
-def _faixa_com_gaiola(as_nec: float, largura: float, phi_g: float, s_g: int, par: Parametros) -> tuple:
+def _faixa_com_gaiola(as_nec: float, largura: float, phi_g: float, s_g: int, par: Parametros,
+                      ancora=None) -> tuple:
     """Tirante do arranjo do B10 (D-433 hipótese 6; Eng. Rodrigo, 21/11/2026: «deve ser verificado o espaçamento entre
     os ferros; se estiver pequeno deve ser aumentada a bitola»): as barras da gaiola que caem na faixa ficam entre as
     do tirante, na mesma camada, então a faixa tem de comportar as duas: (k + m)·ømáx + (k + m − 1)·a_h ≤ largura, com
     k as barras do tirante na camada de baixo, m = `barras_da_gaiola_na_faixa` e a_h = máx(2 cm; ømáx; 1,2·dmáx)
     (NBR 6118:2023, 18.3.2.2). A menor bitola, a partir da da gaiola, que cabe numa camada; senão em duas (Q.9f5).
+    `ancora(φ, camadas)`: a perna pedida pela ancoragem cabe na altura (critério do TQS «Altura da dobra da armadura
+    principal», opção 1: diminui a bitola; D-435).
     Devolve (φ, n, camadas)."""
     for camadas in (1, 2):
         for phi in (b for b in par.bitolas if b >= phi_g - 1e-9):
@@ -559,7 +566,7 @@ def _faixa_com_gaiola(as_nec: float, largura: float, phi_g: float, s_g: int, par
             m = barras_da_gaiola_na_faixa(largura, phi, phi_g, s_g)
             phi_max = max(phi, phi_g) / 10.0
             ah = max(LIVRE_MIN, phi_max, 1.2 * DMAX_AGREGADO)
-            if (k + m) * phi_max + (k + m - 1) * ah <= largura + 1e-9:
+            if (k + m) * phi_max + (k + m - 1) * ah <= largura + 1e-9 and (ancora is None or ancora(phi, camadas)):
                 return phi, n, camadas
     raise ForaDoDominio(f"faixa de {largura:.0f} cm não comporta {as_nec:.2f} cm² e as barras da gaiola em duas "
                         "camadas com as bitolas dos critérios")
@@ -650,13 +657,20 @@ def armar_maior(bloco: Bloco, nec: Necessidades, par: Parametros = Parametros())
 
         if linhas:
             as_t = max(f.as_cm2 for f in (nec.faixas if quadrado else linhas))
-            igual = _faixa_com_gaiola(as_t, min(_larg(f) for f in linhas), phi_g, s_g, par)
+        # o tirante x assenta na malha; o y, no x
+        sobe = malha + (0.0 if em_x else phi_dir.get("tx", 0.0) / 10.0)
+
+        def _perna_max(phi):
+            return _meio_para_cima(h - emb - c - FOLGA_TIRANTE - phi / 10.0 - sobe)
+
+        def _ancora(phi, _camadas):
+            return perna_tqs(phi, reto, linhas, em_x) <= _perna_max(phi)
+        if linhas:
+            igual = _faixa_com_gaiola(as_t, min(_larg(f) for f in linhas), phi_g, s_g, par,
+                                      _ancora if par.altura_dobra_tirante == "diminui bitola" else None)
         for f in linhas:
             phi, n, k = igual
-            # o tirante x assenta na malha; o y, no x
-            sobe = malha + (0.0 if em_x else phi_dir.get("tx", 0.0) / 10.0)
-            perna_max = _meio_para_cima(h - emb - c - FOLGA_TIRANTE - phi / 10.0 - sobe)
-            perna = min(perna_max, perna_tqs(phi, reto, linhas, em_x))
+            perna = min(_perna_max(phi), perna_tqs(phi, reto, linhas, em_x))
             if k == 1:
                 tirantes.append(Peca(f"faixa {d}", phi, n, None, (perna, reto, perna), posicao=f.posicao))
             else:   # Q.9f5: ⌈n/2⌉ em baixo; o resto a ø + av acima, num U por dentro (como `armar`)

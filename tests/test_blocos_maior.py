@@ -154,3 +154,26 @@ def test_tirante_em_duas_camadas_com_livre_de_2_5_cm():
     assert fx == [(20.0, 10, 1, (95, 383, 95)), (20.0, 10, 2, (90, 374, 90))] * 2
     barras, hosp, cont = barras_bloco(b, list(arm.pecas))
     assert [o for o in oc.verificar(barras, hosp, cont) if o.severidade == "grave"] == []
+
+
+def test_ancoragem_que_nao_cabe_na_altura_diminui_a_bitola():
+    """Critério do TQS «Altura da dobra da armadura principal», opção 1 (Eng. Rodrigo, 21/11/2026; D-435): a bitola
+    diminui até a perna da ancoragem caber na altura. Geometria do B10 com h = 100 e tirante x de 30 cm²; perna pedida
+    1,4·ℓb − (reto/2 − ø/2 − 180), ℓb = 37,668ø; altura 100 − 5 − 3 − 2,0 (malha) − 2,5 − ø:
+    - ø20: 105,47 − 10,5 = 95 > 85,5 → 86; ø25: 122 > 85 (sem a regra sairia ø20, 14·2,0 + 13·2,5 = 60,5 ≤ 72);
+    - ø16 cabe na altura (84,38 − 10,7 = 73,7 → 74 ≤ 86) mas não na faixa: 15 barras, 19·1,6 + 18·2,5 = 75,4 > 72;
+      ø12,5: 25 barras, 29·1,25 + 28·2,5 = 106,25 > 72; ø10: 39 barras, não cabe;
+    - duas camadas: ø10, 20 por camada, 24·1,0 + 23·2,5 = 81,5 > 72; ø12,5, 13 + 12, 17·1,25 + 16·2,5 = 61,25 ≤ 72,
+      perna 65,92 − 10,875 = 55,04 → 55 ≤ 87.
+    1ª camada (55, 383, 55); 2ª: reto 383 − 2·(1,25 + 2,5) = 375,5 → 375 (recuo ao meio cm), perna 55 − ⌈3,75⌉ = 51."""
+    b = _b10()
+    b = Bloco(b.id, b.contorno, 1.00, b.estacas, b.pilares, embutimento=0.05, cobrimento=0.03)
+    nec = ar.Necessidades(as_dist_x=5.0, as_dist_y=5.0, as_face=1.5,
+                          faixas=(ar.Faixa("x", -0.75, 30.0), ar.Faixa("x", 0.75, 30.0), ar.Faixa("y", -1.5, 15.0),
+                                  ar.Faixa("y", 0.0, 12.0), ar.Faixa("y", 1.5, 15.0)))
+    fx = [(p.bitola, p.quantidade, p.camada, p.trechos) for p in ar.armar_bloco(b, nec).pecas
+          if p.familia == "faixa x"]
+    assert fx == [(12.5, 13, 1, (55, 383, 55)), (12.5, 12, 2, (51, 375, 51))] * 2
+    corta = ar.armar_bloco(b, nec, ar.Parametros(altura_dobra_tirante="corta dobra"))
+    assert [(p.bitola, p.quantidade, p.trechos) for p in corta.pecas if p.familia == "faixa x"][0] == \
+        (20.0, 10, (86, 383, 86))

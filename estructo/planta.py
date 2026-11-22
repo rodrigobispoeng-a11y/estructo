@@ -877,9 +877,57 @@ def capiteis_do_pavimento(edificio, pavimento_id: str) -> list[tuple[str, tuple[
 
 
 LADOS_ESTACA = 32          # Q.2b2: lados do polígono que desenha a estaca em planta
+CRUZ_ESTACA = 1.35         # 21/11/2026 23h10: a cruz passa do círculo até 1,35 r do centro
+LINHAS_HACHURA_ESTACA = 6  # passo da hachura: r·√2/6 ao longo do eixo da cruz
 
 
-def _figuras_blocos(pavimento, camada: str) -> list[Figura]:
+# 21/11/2026 23h10: variações do símbolo para diâmetros diferentes (o menor diâmetro do edifício usa a 0, o seguinte a
+# 1...; depois da última, recomeça). Cada variação = os quadrantes hachurados, como espelhos do de cima à esquerda:
+# (sx, sy) leva (x, y) → (sx·x, sy·y); (1, 1) cima-esq «/», (−1, −1) baixo-dir «/», (−1, 1) cima-dir «\»,
+# (1, −1) baixo-esq «\».
+VARIANTES_ESTACA = (((1, 1), (-1, -1)),                     # 0: a figura do Eng. Rodrigo
+                    ((-1, 1), (1, -1)),                     # 1: os outros dois quadrantes
+                    ((1, 1), (-1, -1), (-1, 1), (1, -1)),   # 2: os quatro
+                    ())                                     # 3: só o círculo e a cruz
+
+
+def diametros_das_estacas(edificio) -> tuple[float, ...]:
+    """Os diâmetros das estacas de todos os blocos do edifício, do menor ao maior (arredondados ao mm)."""
+    return tuple(sorted({round(float(e.diametro), 3) for p in edificio.pavimentos
+                         for b in getattr(p, "blocos", []) for e in b.estacas}))
+
+
+def variante_da_estaca(diametro: float, diametros: tuple[float, ...]) -> int:
+    d = round(float(diametro), 3)
+    return diametros.index(d) % len(VARIANTES_ESTACA) if d in diametros else 0
+
+
+def simbolo_da_estaca(cx: float, cy: float, r: float, variante: int = 0) -> list[tuple[Ponto, Ponto]]:
+    """Símbolo da estaca em planta (pedido do Eng. Rodrigo de 21/11/2026 23h10, figura dele): círculo de raio r, cruz
+    horizontal e vertical passando do círculo e hachura a 45° nos quadrantes da `variante` (`VARIANTES_ESTACA`).
+    Quadrante de cima à esquerda: retas y = x + c (no sistema do centro), c = k·passo; o trecho vale t ∈ [−c, 0]
+    (x ≤ 0, y ≥ 0) cortado pelo círculo, 2t² + 2ct + c² − r² ≤ 0; os outros quadrantes são espelhos dele."""
+    pts = [(cx + r * math.cos(2 * math.pi * k / LADOS_ESTACA), cy + r * math.sin(2 * math.pi * k / LADOS_ESTACA))
+           for k in range(LADOS_ESTACA)]
+    saida = list(zip(pts, pts[1:] + pts[:1]))
+    d = CRUZ_ESTACA * r
+    saida += [((cx - d, cy), (cx + d, cy)), ((cx, cy - d), (cx, cy + d))]
+    passo = r * math.sqrt(2) / LINHAS_HACHURA_ESTACA
+    tracos = []                                         # no quadrante de cima à esquerda, relativos ao centro
+    k = 1
+    while k * passo < r * math.sqrt(2) - 1e-9:
+        c = k * passo
+        raiz = math.sqrt(2 * r * r - c * c)
+        t0, t1 = max(-c, (-c - raiz) / 2), min(0.0, (-c + raiz) / 2)
+        if t1 - t0 > 1e-9:
+            tracos.append(((t0, t0 + c), (t1, t1 + c)))
+        k += 1
+    for sx, sy in VARIANTES_ESTACA[variante % len(VARIANTES_ESTACA)]:
+        saida += [((cx + sx * a[0], cy + sy * a[1]), (cx + sx * b[0], cy + sy * b[1])) for a, b in tracos]
+    return saida
+
+
+def _figuras_blocos(pavimento, camada: str, diametros: tuple[float, ...] = ()) -> list[Figura]:
     """Q.2b2: bloco sobre estacas em planta: o contorno do bloco e as estacas (círculos tracejados, abaixo do bloco) como
     arestas. Rótulo (pedido de 21/11/2026 23h) por fora, na face lateral direita: título, dimensão em planta "B/L" (cm, no
     sistema do bloco) e, embaixo, "HF=80" (altura) e "NE=4 Ø=40" (número e diâmetro das estacas, cm). Bloco com
@@ -893,10 +941,8 @@ def _figuras_blocos(pavimento, camada: str) -> list[Figura]:
             contorno = _anti_horario(tuple((float(x), float(y)) for x, y in bl.contorno_na_planta(bloco)))
             arestas = []
             for e, (cx, cy) in bl.estacas_na_planta(bloco):
-                r = float(e.diametro) / 2
-                pts = [(cx + r * math.cos(2 * math.pi * k / LADOS_ESTACA), cy + r * math.sin(2 * math.pi * k / LADOS_ESTACA))
-                       for k in range(LADOS_ESTACA)]
-                arestas += list(zip(pts, pts[1:] + pts[:1]))
+                arestas += simbolo_da_estaca(cx, cy, float(e.diametro) / 2,
+                                             variante_da_estaca(float(e.diametro), diametros))
         except (TypeError, ValueError, ZeroDivisionError, IndexError):
             continue
         if pg.area(contorno) <= pg.TOL_AREA:
@@ -906,8 +952,8 @@ def _figuras_blocos(pavimento, camada: str) -> list[Figura]:
         local = [(float(x), float(y)) for x, y in bloco.contorno] or list(contorno)
         bx = max(q[0] for q in local) - min(q[0] for q in local)
         by = max(q[1] for q in local) - min(q[1] for q in local)
-        diametros = sorted({_cm(float(e.diametro)) for e in bloco.estacas}, key=float)
-        estacas = f"NE={len(bloco.estacas)} Ø={'/'.join(diametros)}" if diametros else f"NE={len(bloco.estacas)}"
+        textos_d = sorted({_cm(float(e.diametro)) for e in bloco.estacas}, key=float)
+        estacas = f"NE={len(bloco.estacas)} Ø={'/'.join(textos_d)}" if textos_d else f"NE={len(bloco.estacas)}"
         saida.append(Figura(bloco.id, "Bloco", bloco.nome, (contorno,), camada=camada, eixo=(tuple(bloco.origem),),
                             titulo=bloco.nome, dimensao=f"{_cm(bx)}/{_cm(by)}",
                             dimensao_superior=f"HF={_cm(bloco.altura)}\n{estacas}",
@@ -1004,7 +1050,7 @@ def figuras_da_planta(edificio, pavimento_id: str, vizinhos: str = VIZINHOS_PADR
     saida += _figuras_lajes(pavimento, "ativo") + _figuras_bordos(pavimento, "ativo") + _figuras_escadas(pavimento,
                                                                                                          "ativo")
     saida += _figuras_muros(pavimento, "ativo")         # P.6c2
-    saida += _figuras_blocos(pavimento, "ativo")        # Q.2b2
+    saida += _figuras_blocos(pavimento, "ativo", diametros_das_estacas(edificio))   # Q.2b2
     saida += _figuras_sapatas(edificio, pavimento, "ativo")   # P.6i2
     pilares = _figuras_pilares(edificio, pavimento)
     # só o pilar que chega ao nível (passa ou morre) cruza a viga; o que nasce começa em cima dela (como no 3D)

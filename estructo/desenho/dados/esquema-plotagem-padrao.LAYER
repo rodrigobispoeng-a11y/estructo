@@ -1026,7 +1026,7 @@
      "nivel": 34,
      "hachura_nivel": 0,
      "hachura_transparencia": 0,
-     "estilo_linha": "Tracejada",
+     "estilo_linha": "Contínua",
      "espessura_px": 1
     },
     "verificacao": {
@@ -1034,7 +1034,7 @@
      "nivel": 34,
      "hachura_nivel": 0,
      "hachura_transparencia": 0,
-     "estilo_linha": "Tracejada",
+     "estilo_linha": "Contínua",
      "espessura_px": 1
     },
     "formas": {
@@ -1042,7 +1042,7 @@
      "nivel": 3,
      "hachura_nivel": 0,
      "hachura_transparencia": 0,
-     "estilo_linha": "Tracejada",
+     "estilo_linha": "Contínua",
      "espessura_px": 1
     }
    },
@@ -1256,7 +1256,7 @@
     "formas": {
      "visivel": true,
      "nivel": 5,
-     "hachura_nivel": 251,
+     "hachura_nivel": 9,
      "hachura_transparencia": 0,
      "estilo_linha": "Contínua",
      "espessura_px": 1

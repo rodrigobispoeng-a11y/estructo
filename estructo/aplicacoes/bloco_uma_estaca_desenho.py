@@ -155,7 +155,8 @@ def documento(bloco: Bloco, arm: ar.ArmacaoBloco, escala: int = bd.ESCALA,
     aa = d.corte("x")
     faixa_aa = d.faixa_n1
     cx = f.caixa(aa)
-    dx_aa, dy_cortes = planta[0] - cx[0], planta[1] - 1.5 * vao - cx[3]
+    # o A-A alinhado com a forma em planta (mesmo x; Eng. Rodrigo, 22/11/2026), e o croqui do N2 embaixo dele
+    dx_aa, dy_cortes = 0.0, planta[1] - 1.5 * vao - cx[3]
     bd._mover_corte(aa, dx_aa, dy_cortes)
     faixa_n1 = [(faixa_aa[0][0] + dx_aa, faixa_aa[0][1] + dy_cortes),
                 (faixa_aa[1][0] + dx_aa, faixa_aa[1][1] + dy_cortes)] + faixa_aa[2:]

@@ -159,12 +159,21 @@ class GeometriaB10:
             a_h = max(0.02, fmax, 1.2 * ar.DMAX_AGREGADO / 100.0)
             dentro = [i for i, u in enumerate(us) if ta - a_h - fmax < u < tb + a_h + fmax]
             k, m = p.quantidade, len(dentro)
-            tot = k + m
-            slots = [ta + (tb - ta) * i / (tot - 1) if tot > 1 else p.posicao for i in range(tot)]
-            idx_g = sorted({int(round((i + 1) * (tot - 1) / (m + 1))) for i in range(m)})
-            for i, sg in zip(dentro, idx_g):
-                us[i] = slots[sg]
-            tir[id(p)] = [u for q, u in enumerate(slots) if q not in idx_g][:k]
+            # o tirante por igual na faixa, espaçamento igual (Eng. Rodrigo, 21/11/2026); a gaiola, que fica por baixo
+            # dele (na malha), no meio dos vãos, espalhada por igual entre eles: as pernas de um e de outro, junto das
+            # faces, não se cruzam
+            ts = [ta + (tb - ta) * i / (k - 1) if k > 1 else p.posicao for i in range(k)]
+            vaos = max(k - 1, 1)
+            vao_de = [min(int((j + 0.5) * vaos / m), vaos - 1) for j in range(m)]
+            for j, i in enumerate(dentro):
+                q = vao_de[j]
+                if k == 1:
+                    us[i] = ts[0] + (j - (m - 1) / 2.0) * 2 * fmax
+                    continue
+                no_vao = [jj for jj in range(m) if vao_de[jj] == q]       # mais de uma no vão: por igual nele
+                r = no_vao.index(j)
+                us[i] = ts[q] + (ts[q + 1] - ts[q]) * (r + 1) / (len(no_vao) + 1)
+            tir[id(p)] = ts
         cache[d] = (us, tir)
         return cache[d]
 

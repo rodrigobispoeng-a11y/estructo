@@ -125,6 +125,33 @@ def el_escada_largura() -> float:
     return float(Escada().largura)
 
 
+RAIO_CANTO_CUBETA = 0.05     # m: canto arredondado da cubeta na plotagem (pedido de 21/11/2026, hipótese D-454)
+
+
+def _poligono_arredondado(anel, raio: float) -> QPainterPath:
+    """Polígono fechado com os cantos arredondados: em cada vértice, o trecho de `raio` (no máximo 1/3 de cada lado
+    vizinho) vira uma curva quadrática com o vértice como ponto de controle."""
+    pts = [tuple(q) for q in anel]
+    n = len(pts)
+    caminho = QPainterPath()
+    if n < 3:
+        return caminho
+
+    def recuo(v, w):
+        d = math.dist(v, w)
+        k = min(raio, d / 3) / d if d > 1e-12 else 0.0
+        return (v[0] + (w[0] - v[0]) * k, v[1] + (w[1] - v[1]) * k)
+    for i, v in enumerate(pts):
+        antes, depois = recuo(v, pts[i - 1]), recuo(v, pts[(i + 1) % n])
+        if i == 0:
+            caminho.moveTo(*antes)
+        else:
+            caminho.lineTo(*antes)
+        caminho.quadTo(QPointF(*v), QPointF(*depois))
+    caminho.closeSubpath()
+    return caminho
+
+
 def _aneis(figura: pl.Figura, com_abaixo: bool = False) -> QPainterPath:
     caminho = QPainterPath()
     caminho.setFillRule(Qt.FillRule.OddEvenFill)
@@ -1459,11 +1486,20 @@ class VistaPlanta(VistaDesenho2D):
             linhas = QGraphicsPathItem(caminho, item)
             linhas.setData(1, "linhas_muro")
             itens.append(linhas)
+        arredondar = f.tipo == "Cubeta" and self.modo_plotagem and "#justaposta:" not in f.elemento_id
+        if arredondar:                                  # 21/11/2026: na plotagem, cantos arredondados (as duas linhas)
+            caminho = QPainterPath()
+            for anel in f.contornos:
+                caminho.addPath(_poligono_arredondado(anel, RAIO_CANTO_CUBETA))
+            item.setPath(caminho)
         if f.tipo == "Cubeta" and f.arestas:            # P.14: a outra face da cubeta (tracejada)
             caminho = QPainterPath()
-            for a, b in f.arestas:
-                caminho.moveTo(*a)
-                caminho.lineTo(*b)
+            if arredondar:
+                caminho = _poligono_arredondado([a for a, _b in f.arestas], RAIO_CANTO_CUBETA)
+            else:
+                for a, b in f.arestas:
+                    caminho.moveTo(*a)
+                    caminho.lineTo(*b)
             linhas = QGraphicsPathItem(caminho, item)
             linhas.setData(1, "linhas_cubeta")
             itens.append(linhas)

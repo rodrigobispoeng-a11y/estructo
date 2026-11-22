@@ -92,15 +92,18 @@ def test_cinta_em_duas_barras():
     """Cinta em duas barras abertas (Eng. Rodrigo, 22/11/2026, croqui do 3-2 e manual de boas práticas, cap. 4). Manual,
     pela face de fora a c = 3 do contorno: lado longo 171,18 − 2·3·tan 30° = 167,72; chanfro 46,19 − 3,46 = 42,72;
     o chanfro faz 60° com os lados longos (é perpendicular à bissetriz do canto de 60°).
-    - Curta (base + traspasses): base a c, pernas a c + ø (lado a lado com a longa): o canto anda 0,63/sen 60° = 0,73
-      em cada ponta → 167,72 − 1,45 = 166,26 → 166; pernas ℓ0 = ⌈40·0,63⌉ = 26; C = 218,3 → 218.
-    - Longa (o resto e os dois chanfros de baixo inteiros): as pontas param 2ø (1,26) por dentro da base, a
-      1,26/sen 60° = 1,46 do canto: 42,72 − 1,46 = 41,27 → 41; 41 + 168 + 43 + 168 + 41, C = 460,7 → 461.
+    - Curta (base + os dois chanfros de baixo inteiros, D-481 f «face toda»): base a c, pernas a c + ø (lado a lado
+      com a longa): o canto anda 0,63/sen 60° = 0,73 em cada ponta → 167,72 − 1,45 = 166,26 → 166; perna = chanfro
+      42,72 + 0,73 (canto da base) − 2,18 (ponta 3ø por dentro do lado longo, 1,89/sen 60°) = 41,27 → 41;
+      C = 2·41,27 + 166,26 = 248,8 → 249.
+    - Longa (o resto e os dois chanfros de baixo inteiros): as pontas param 3ø (1,89) por dentro da base, a
+      1,89/sen 60° = 2,18 do canto: 42,72 − 2,18 = 40,54 → 41; 41 + 168 + 43 + 168 + 41, C = 2·40,54 + 2·167,72 +
+      42,72 = 459,3 → 459.
     Modelo (anel fechado, D-481): lados 168 e 43, C = 649."""
     _b, arm = _arm()
     curta, longa = _por(arm, "cinta")
-    assert curta.trechos == (26, 166, 26) and curta.comprimento_cm == 218
-    assert longa.trechos == (41, 168, 43, 168, 41) and longa.comprimento_cm == 461
+    assert curta.trechos == (41, 166, 41) and curta.comprimento_cm == 249
+    assert longa.trechos == (41, 168, 43, 168, 41) and longa.comprimento_cm == 459
     assert curta.quantidade == longa.quantidade and curta.espacamento_cm == longa.espacamento_cm
 
 
@@ -256,8 +259,8 @@ def test_desenho_do_modelo():
     assert any(ch.startswith("2x10 N1 ø 6.3 C/20 C=VAR") for ch in chamadas)
     for m in (2, 3, 4):
         assert any(ch.startswith(f"6 N{m} ø 10") for ch in chamadas)
-    assert any(ch.startswith("4 N5 ø 6.3 C=218") for ch in chamadas)
-    assert any(ch.startswith("4 N6 ø 6.3 C/20 C=461") for ch in chamadas)
+    assert any(ch.startswith("4 N5 ø 6.3 C=249") for ch in chamadas)
+    assert any(ch.startswith("4 N6 ø 6.3 C/20 C=459") for ch in chamadas)
     # a tabela da malha x lista os comprimentos de cada barra
     mx = _por(arm, "malha x")[0]
     for i, comp in enumerate(mx.comprimentos_cm):

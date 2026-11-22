@@ -6,8 +6,8 @@ pelo Eng. Rodrigo, guardado só na pasta privada do projeto (nunca no repositór
 - cinta (N3 do modelo, «6 N3 ø6.3 C/12.5 C=649», anel fechado; aqui em duas barras abertas transpassadas nos lados
   vizinhos ao maior, pedido do Eng. Rodrigo de 22/11/2026): acompanha o contorno com a face de fora
   no cobrimento, distribuído na altura h − emb − c com a armadura das faces (como a pele dos outros blocos); a barra
-  curta percorre o lado maior e entra 40ø nos dois vizinhos, a longa o resto do contorno e os vizinhos inteiros (o
-  traspasse), pontas retas; comprimento = soma dos trechos pela face de fora;
+  curta percorre o lado maior e os dois vizinhos inteiros, a longa o resto do contorno e os mesmos vizinhos inteiros
+  (o traspasse na face toda, D-481 f), pontas retas; comprimento = soma dos trechos pela face de fora;
 - malha x (N1, «2x10 N1 ø6.3 C/20 C=VAR»): em cada posição um ∩ de cima e um U de baixo (a gaiola do B10, pernas
   ⌈(H + 40ø)/2⌉, H = h − emb − c), barras paralelas a x distribuídas em y por dentro da cinta; o trecho reto de cada
   barra é a corda do contorno por dentro da cinta na altura dela (N1A, N1B…, de baixo para cima);
@@ -148,14 +148,14 @@ def _cruzar(r1, r2):
 def polilinha_cinta(poli, lados: tuple[int, ...], d: float, phi_m: float, por_dentro: bool,
                     perna: float | None = None) -> list:
     """Pontos da barra aberta da cinta a `d` do contorno (m). `por_dentro`: a barra curta corre nos lados vizinhos um
-    ø por dentro da longa (traspasse por contato, lado a lado). As pontas param dois ø por dentro do eixo da barra do
-    lado seguinte (a outra barra), sem encostar na curva dela."""
+    ø por dentro da longa (traspasse por contato, lado a lado). As pontas param três ø por dentro do eixo da barra do
+    lado seguinte (a outra barra), sem encostar na curva dela (no canto de 108° do pentágono, 2ø encosta)."""
     off = {i: d for i in lados}
     if por_dentro:
         off[lados[0]] = off[lados[-1]] = d + phi_m
     retas = [_reta_recuada(poli, i, off[i]) for i in lados]
-    antes = _reta_recuada(poli, lados[0] - 1, d + 2 * phi_m)
-    depois = _reta_recuada(poli, lados[-1] + 1, d + 2 * phi_m)
+    antes = _reta_recuada(poli, lados[0] - 1, d + 3 * phi_m)
+    depois = _reta_recuada(poli, lados[-1] + 1, d + 3 * phi_m)
     pts = [_cruzar(antes, retas[0])]
     pts += [_cruzar(a, b) for a, b in zip(retas, retas[1:])]
     pts.append(_cruzar(retas[-1], depois))
@@ -171,8 +171,8 @@ def polilinha_cinta(poli, lados: tuple[int, ...], d: float, phi_m: float, por_de
 
 
 def perna_cinta(peca) -> float | None:
-    """m: a perna (traspasse) da barra curta da cinta, pela medida dela (`trechos[0]`); None na longa e no anel."""
-    return peca.trechos[0] / 100.0 if peca.lados and len(peca.lados) == 3 else None
+    """m: perna da barra curta encurtada; None = a face vizinha inteira (D-481 f: «face toda»)."""
+    return None
 
 
 def folga_dobra_cinta(contorno, phi_cinta: float, aco: str = "50A") -> float:
@@ -478,11 +478,9 @@ def armar_poligonal(bloco: Bloco, nec: ar.Necessidades, par: ar.Parametros = ar.
     phi_p, s_p, n_p = ar._malha(nec.as_face * altura_p / 100.0, altura_p, par, par.bitola_min_pele, par.s_max_pele)
     # em duas barras abertas transpassadas nos lados vizinhos ao maior (`lados_cinta`), medidas pela face de fora
     cintas = []
-    # traspasse nos lados vizinhos: a barra longa cobre o lado inteiro e a curta entra ℓ0 = 40ø (o da pele, D-249),
-    # ao cm para cima, no máximo o lado
-    l0 = math.ceil(par.traspasse_pele * phi_p / 10.0 - 1e-9) / 100.0
+    # traspasse nos lados vizinhos: as duas barras cobrem a face vizinha inteira (D-481 f, Eng. Rodrigo 22/11/2026)
     for lados_b, dentro in zip(lados_cinta(contorno), (True, False)):
-        pts = polilinha_cinta(contorno, lados_b, c / 100.0, phi_p / 1000.0, dentro, l0 if dentro else None)
+        pts = polilinha_cinta(contorno, lados_b, c / 100.0, phi_p / 1000.0, dentro)
         segs = [math.hypot(q[0] - p[0], q[1] - p[1]) * 100 for p, q in zip(pts, pts[1:])]
         cintas.append(ar.Peca("cinta", phi_p, n_p, s_p, tuple(ar._mais_proximo(v) for v in segs),
                               comprimento=ar._meio_para_cima(sum(segs)), lados=lados_b))

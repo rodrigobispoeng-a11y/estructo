@@ -28,3 +28,5 @@ Testes novos: `test_cinta_em_duas_barras`, `test_cinta_curta_no_lado_maior_de_ba
 `test_tres_d_sem_ocorrencia_grave_nos_outros`. Capturas refeitas.
 
 (22/11 18h30 UTC) Croquis da cinta na posição da planta (a curta embaixo da longa quando o lado maior é o de baixo), pedido com croquis do triângulo, pentágono e hexágono; teste `test_croquis_da_cinta_na_posicao_da_planta`.
+
+(22/11 18h45 UTC) D-481 f respondida («face toda»): as duas barras da cinta cobrem as faces vizinhas inteiras; pontas a 3ø do eixo da outra barra (no canto de 108° do pentágono 2ø encostava).

@@ -182,8 +182,11 @@ class _Gerador:
 
     def lances(self, pilar, fundacao: bool = False) -> tuple[float | None, float | None]:
         """Comprimentos do lance do pilar logo abaixo e logo acima da cota da grelha (None se não há). Seção diferente
-        acima (pilar que diminui ao subir): a fórmula medida no Mod-Padrão só tem seção constante, então devolve
-        (None, None) com aviso e a mola fica sem fórmula (o solver bloqueia; D-183)."""
+        acima (pilar que diminui ao subir): a fórmula medida no Mod-Padrão só tem seção constante (D-183). Hipótese
+        conservadora adotada pela regra de não parar (D-473, 22/11/2026): o lance de cima não entra, como no topo do
+        pilar medido no CT-D1 (Σ = 1/L do lance de baixo, com a seção de baixo): o apoio fica menos rígido, o que
+        aumenta o momento positivo dos vãos e a flecha (lado da segurança para o dimensionamento das vigas e lajes);
+        aviso K3-MOLA-SECAO-VARIA na Central."""
         abaixo = acima = None
         base = topo = None
         for pr in solidos.solidos_do_pilar(self.ed, pilar):
@@ -192,9 +195,10 @@ class _Gerador:
             elif abs(pr.z0 - self.z) <= pg.TOL:
                 acima, topo = pr.z1 - pr.z0, pr.contorno
         if base is not None and topo is not None and not _mesmo_contorno(base, topo):
-            self.aviso("K3-MOLA-SECAO-VARIA", f"{pilar.nome}: seção diferente acima da planta; mola do pilar sem "
-                       "fórmula conferida (D-183), o solver bloqueia", pilar.id)
-            return None, None
+            self.aviso("K3-MOLA-SECAO-VARIA", f"{pilar.nome}: seção diferente acima da planta; mola do pilar só com o "
+                       "lance de baixo (hipótese conservadora, D-473; a fórmula medida no TQS só tem seção constante, "
+                       "D-183)", pilar.id)
+            acima = None
         repeticoes = getattr(self.pav, "repeticoes", 1)
         if isinstance(repeticoes, int) and repeticoes > 1 and not self.nivel:
             # D1-4 do CT-D1 (D-183): a grelha do pavimento repetido é uma só, a da repetição típica: o TQS V26 usa o

@@ -100,7 +100,7 @@ def submultiplo_usina(c_cm: int, minimo_cm: int = 100, barra_cm: int = 1200) -> 
 
 
 def armar(dim: dm.DimensionamentoLaje, dobra_extremo: bool = True, negativo_submultiplo: bool = True,
-          negativo_minimo_cm: int = 100) -> ArmacaoLaje:
+          negativo_minimo_cm: int = 100, negativo_dobra_viga_cm: int = 15) -> ArmacaoLaje:
     painel, par = dim.painel, dim.parametros
     h, c = painel.h, par.cobrimento
     arm = ArmacaoLaje(painel, dim)
@@ -120,10 +120,19 @@ def armar(dim: dm.DimensionamentoLaje, dobra_extremo: bool = True, negativo_subm
                     arm.avisos.append(f"{cam.papel}: a barra passa menos de 4 cm do eixo da viga {ap.viga} "
                                       "(20.1)")
             # principal a 1/3 do vão livre da outra direção, secundário a 2/3: as chamadas não se cruzam
-            frac = 1 / 3 if cam.papel != dm.SECUNDARIA else 2 / 3
+            # (duas direções: a da direção secundária, o vão maior, a 2/3, como a secundária da fatia 1)
+            frac = 2 / 3 if d == painel.direcao_secundaria else 1 / 3
+            if not painel.uma_direcao:                 # duas direções: a 1/5 e a 4/5, as chamadas cabem entre os
+                frac = 0.8 if d == painel.direcao_secundaria else 0.2        # cruzamentos (22/11/2026)
             f0, f1 = painel.faces(outra)
             faixa = _faixa_reta(painel, d, cam.espacamento, f0 + frac * (f1 - f0), a, b)
-            pernas = (dobra if dobra_extremo else 0, dobra if dobra_extremo else 0)
+            # as dobras vão sempre até o cobrimento de cima (Eng. Rodrigo, 22/11/2026): a camada de baixo (a 1ª, a
+            # principal) dobra h − 2c; a de cima, apoiada nela, h − 2c − ø da de baixo, arredondada para baixo para
+            # não furar o cobrimento
+            alto = dobra
+            if cam is not dim.camadas[0]:
+                alto = int(math.floor((h - 2 * c) * 100 - dim.camadas[0].bitola / 10 + 1e-6))
+            pernas = (alto if dobra_extremo else 0, alto if dobra_extremo else 0)
             trechos = [pernas[0], _cm(b - a), pernas[1]]
         else:                                         # negativo de borda: lado
             lado = cam.lado
@@ -136,8 +145,11 @@ def armar(dim: dm.DimensionamentoLaje, dobra_extremo: bool = True, negativo_subm
                 a = e1 - ap.b / 2 - 0.15 * menor
                 b = e1 + (ap.b / 2 - ap.cobrimento)
             reta = _cm(b - a)
+            # a dobra que entra na viga fica com pelo menos `negativo_dobra_viga_cm` (critério do escritório, Eng.
+            # Rodrigo, 22/11/2026: «pelo menos 15 cm»); a da ponta dentro da laje fica com h − 2c
+            dobra_viga = max(dobra, int(negativo_dobra_viga_cm))
             if negativo_submultiplo:           # a reta cresce para dentro da laje até o C submúltiplo de 1200 cm
-                reta += submultiplo_usina(2 * dobra + reta, negativo_minimo_cm) - (2 * dobra + reta)
+                reta += submultiplo_usina(dobra + dobra_viga + reta, negativo_minimo_cm) - (dobra + dobra_viga + reta)
             if lado in ("x0", "y0"):
                 b = a + reta / 100
             else:
@@ -145,7 +157,9 @@ def armar(dim: dm.DimensionamentoLaje, dobra_extremo: bool = True, negativo_subm
             # no meio do lado: a chamada fica longe das faixas das bordas vizinhas, que cruzam perto dos cantos
             frac = 0.5
             faixa = _faixa_reta(painel, d, cam.espacamento, o0 + frac * (o1 - o0), a, b, lado)
-            trechos = [dobra, reta, dobra]
+            # [dobra na viga, reta, dobra na laje]; a planta vira a barra conforme o lado (as quatro bordas iguais
+            # continuam com uma marca só)
+            trechos = [dobra_viga, reta, dobra]
         soltas.append(PosicaoLaje(0, cam.papel, cam.face, d, cam.bitola, cam.espacamento, trechos, [faixa]))
     # marcas: iguais (face, bitola, espaçamento, trechos) dividem a marca
     for p in soltas:

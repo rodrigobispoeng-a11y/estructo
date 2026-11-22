@@ -138,14 +138,18 @@ def test_fatia_do_pavimento_ate_as_barras():
     s = n1.espacamento
     assert n1.quantidade == math.ceil((6.8 - s) / s - 1e-9) + 1
     n2 = arm.posicoes[1]
-    assert (n2.papel, n2.direcao) == (dm.SECUNDARIA, "x") and n2.trechos == [5, 714, 5]
+    # a secundária fica sobre a principal: dobra até o cobrimento de cima = h − 2c − ø da principal, para baixo
+    # (Eng. Rodrigo, 22/11/2026): 10 − 2·2,5 − ø/10 < 5 → 4
+    assert n1.bitola > 0 and (n2.papel, n2.direcao) == (dm.SECUNDARIA, "x") and n2.trechos == [4, 714, 4]
     # negativos de borda: y0/y1 (barras em y) e x0/x1 (barras em x) com 0,15·3,00 = 45 cm além da face
     negs = [p for p in arm.posicoes if p.papel == dm.NEGATIVA_BORDA]
     # as quatro bordas dão a mesma barra (7 + 10 + 45 = 62): uma posição, quatro faixas
     # e o C = 5 + 62 + 5 = 72 sobe ao menor submúltiplo de 1200 cm não menor que 100 (critério, D-441): reta 90
-    assert len(negs) == 1 and negs[0].trechos[1] == 90 and negs[0].comprimento_cm == 100
+    # dobra que entra na viga com pelo menos 15 cm (critério do escritório, 22/11/2026): 15 + 62 + 5 = 82 sobe a 100,
+    # reta 80
+    assert len(negs) == 1 and negs[0].trechos == [15, 80, 5] and negs[0].comprimento_cm == 100
     assert sorted(f.lado for f in negs[0].faixas) == ["x0", "x1", "y0", "y1"]
-    assert all(p.trechos[0] == p.trechos[2] == 5 for p in negs)
+    assert all(p.trechos[2] == 5 for p in negs)          # a ponta dentro da laje: h − 2c
     # a envoltória de ELU dá o positivo maior que o da borda
     assert lpj.momentos.positivo["y"] > lpj.momentos.positivo["x"]
 

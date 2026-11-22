@@ -16,8 +16,9 @@ from dataclasses import fields as _campos
 from pathlib import Path
 
 from PySide6.QtWidgets import (
-    QButtonGroup, QCheckBox, QComboBox, QDialog, QDoubleSpinBox, QFormLayout, QGridLayout, QGroupBox, QHBoxLayout, QLabel,
-    QLineEdit, QPushButton, QRadioButton, QTableWidget, QTableWidgetItem, QTabWidget, QVBoxLayout, QWidget,
+    QButtonGroup, QCheckBox, QComboBox, QDialog, QDoubleSpinBox, QFormLayout, QFrame, QGridLayout, QGroupBox,
+    QHBoxLayout, QLabel, QLineEdit, QPushButton, QRadioButton, QScrollArea, QTableWidget, QTableWidgetItem, QTabWidget,
+    QVBoxLayout, QWidget,
 )
 from PySide6.QtCore import QLocale, Qt
 
@@ -631,7 +632,17 @@ class JanelaEdificio(QDialog):
         lado.addWidget(nota)
         lado.addWidget(self._montar_casos_vento(vento))
         lado.addStretch(1)
-        linha.addLayout(lado, 2)
+        # coluna em rolagem: com a nota do «Calcular Ca» (D-472) a aba não cabe em janelas baixas
+        coluna_lado = QWidget()
+        coluna_lado.setLayout(lado)
+        rolagem = QScrollArea()
+        rolagem.setObjectName("rolagemVento")
+        rolagem.setWidgetResizable(True)
+        rolagem.setFrameShape(QFrame.Shape.NoFrame)
+        rolagem.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        rolagem.setWidget(coluna_lado)
+        rolagem.setMinimumWidth(coluna_lado.sizeHint().width() + rolagem.verticalScrollBar().sizeHint().width())
+        linha.addWidget(rolagem, 2)
         self.botao_usar_v0.clicked.connect(self.usar_sugestao_v0)
         self.v0.valueChanged.connect(self._v0_digitado)
         for campo in (self.s1, self.s3):
@@ -720,6 +731,7 @@ class JanelaEdificio(QDialog):
         self.tabela_vento = TabelaEditavel(COLUNAS_CASOS_VENTO, [
             {"angulo": c.angulo, "ca": c.ca, "cota_inicial": c.cota_inicial} for c in vento.casos])
         self.tabela_vento.setObjectName("casosVento")
+        self.tabela_vento.setMinimumHeight(118)      # quatro casos à vista (0°, 90°, 180°, 270°)
         self.tabela_vento.setMaximumHeight(150)
         caixa.addWidget(self.tabela_vento)
         botoes = QHBoxLayout()
@@ -729,7 +741,7 @@ class JanelaEdificio(QDialog):
         apagar.setObjectName("apagarCasoVento")
         self.botao_calcular_ca = QPushButton("Calcular Ca")
         self.botao_calcular_ca.setObjectName("calcularCa")
-        self.botao_calcular_ca.setToolTip("Ca pelas dimensões do edifício (NBR 6123): entra no G05.")
+        self.botao_calcular_ca.setToolTip("Ca de cada caso pelas dimensões do edifício (NBR 6123:2023, 6.1.2; D-472).")
         for b in (inserir, apagar, self.botao_calcular_ca):
             botoes.addWidget(b)
         botoes.addStretch(1)
@@ -743,14 +755,22 @@ class JanelaEdificio(QDialog):
         self.excentricidade_vento.setLocale(QLocale(QLocale.Language.Portuguese, QLocale.Country.Brazil))
         self.excentricidade_vento.setValue(vento.excentricidade)
         form.addRow("Excentricidade em todos os casos", self.excentricidade_vento)
+        self.turbulencia = QComboBox()
+        self.turbulencia.setObjectName("turbulenciaVento")
+        self.turbulencia.addItem("Baixa (Figura 4)", "baixa")
+        self.turbulencia.addItem("Alta (Figura 5, requisitos do item 6.1.3.1)", "alta")
+        self.turbulencia.setCurrentIndex(max(self.turbulencia.findData(vento.turbulencia), 0))
+        self.turbulencia.setToolTip("Alta turbulência só para edificação de até 80 m em cidade grande, com "
+                                    "profundidade/largura > 1/3 e vizinhança alta a barlavento (NBR 6123, 6.1.3.1).")
+        form.addRow("Turbulência do vento (Ca)", self.turbulencia)
         caixa.addLayout(form)
         self.casos_nas_plantas = QCheckBox("Casos de vento nas plantas de formas")
         self.casos_nas_plantas.setObjectName("casosNasPlantas")
         self.casos_nas_plantas.setChecked(vento.casos_nas_plantas)
         caixa.addWidget(self.casos_nas_plantas)
-        self.nota_ca = QLabel("Ângulo a partir do eixo X do edifício, anti-horário. Ca digitado pelo usuário "
-                              "(gráficos da NBR 6123); vazio = não informado. Cota inicial vazia = o vento atua "
-                              "no edifício todo. O cálculo do Ca e das forças entra no G05.")
+        self.nota_ca = QLabel("Ângulo a partir do eixo X do edifício, anti-horário. Ca digitado ou por «Calcular Ca» "
+                              "(dimensões do edifício); vazio = não informado. Cota inicial vazia = o vento atua "
+                              "no edifício todo. As forças de vento entram no G05.")
         self.nota_ca.setObjectName("notaCa")
         self.nota_ca.setWordWrap(True)
         self.nota_ca.setStyleSheet(f"color:{CORES.texto_secundario};")
@@ -761,6 +781,7 @@ class JanelaEdificio(QDialog):
         self.tabela_vento.dadosAlterados.connect(self._atualizar)
         self.excentricidade_vento.valueChanged.connect(lambda *_: self._atualizar())
         self.casos_nas_plantas.toggled.connect(lambda *_: self._atualizar())
+        self.turbulencia.currentIndexChanged.connect(lambda *_: self._atualizar())
         return grupo
 
     def inserir_caso_vento(self) -> None:
@@ -773,8 +794,31 @@ class JanelaEdificio(QDialog):
                                                  "cota_inicial": None})
 
     def calcular_ca(self) -> None:
-        self.nota_ca.setText("Calcular Ca pelas dimensões do edifício: em construção (G05). Por enquanto, "
-                             "digite o Ca de cada caso pelos gráficos da NBR 6123.")
+        """D-472: Ca de cada caso pelas dimensões do edifício; o caso que não fecha fica como estava, com o motivo."""
+        from estructo.cargas import arrasto as ar
+        modelo = self.tabela_vento.modelo
+        k_ca = next(k for k, c in enumerate(modelo.colunas) if c.chave == "ca")
+        turbulencia = self.turbulencia.currentData()
+        linhas, detalhes, figura = [], [], ar.FIGURA.get(turbulencia, "")
+        for r, l in enumerate(modelo.linhas):
+            angulo, cota = l.get("angulo"), l.get("cota_inicial")
+            if not isinstance(angulo, (int, float)):
+                continue
+            res = ar.calcular(self.original, angulo, cota if isinstance(cota, (int, float)) else None, turbulencia)
+            graus = f"{math.degrees(angulo):.0f}°"
+            if res.ca is None:
+                linhas.append(f"{graus}: {res.motivo}")
+                continue
+            modelo.setData(modelo.index(r, k_ca), f"{res.ca:.2f}".replace(".", ","))
+            d = res.dimensoes
+            linhas.append(f"{graus}: Ca = {res.ca:.2f} (ℓ1 = {d.l1:.2f} m; ℓ2 = {d.l2:.2f} m; h = {d.h:.2f} m)"
+                          .replace(".", ","))
+            linhas += [f"   aviso: {a}" for a in d.avisos]
+            detalhes.append(f"{graus}: {res.motivo}")
+        if linhas:          # cabeçalho uma vez; h/ℓ1 e ℓ1/ℓ2 de cada caso na dica, para a nota caber na aba
+            linhas.insert(0, f"Ca pela NBR 6123:2023, 6.1.2, {figura} (D-472):")
+        self.nota_ca.setText("\n".join(linhas) or "Nenhum caso de vento na tabela.")
+        self.nota_ca.setToolTip("\n".join(detalhes))
 
     def _casos_vento(self) -> list[CasoVento]:
         casos = []
@@ -830,7 +874,8 @@ class JanelaEdificio(QDialog):
         return Vento(round(self.v0.value(), 1), self._origem_v0_texto if self.v0.value() > 0 else "",
                      round(self.s1.value(), 2), self.categoria.currentData(), self.classe.currentData(),
                      round(self.s3.value(), 2), self.observacao_vento.text().strip(), self._casos_vento(),
-                     round(self.excentricidade_vento.value(), 1), self.casos_nas_plantas.isChecked())
+                     round(self.excentricidade_vento.value(), 1), self.casos_nas_plantas.isChecked(),
+                     self.turbulencia.currentData())
 
     def _preencher_criterios(self) -> None:
         if self.projeto is None:

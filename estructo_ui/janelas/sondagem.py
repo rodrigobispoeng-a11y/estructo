@@ -6,7 +6,7 @@ furo lido nas tabelas para conferir antes do OK. A janela só monta os campos: q
 domínio `alterar` (uma ação só no Ctrl+Z).
 
 `JanelaPerfilSolo` desenha o perfil de `sondagens.perfil`: cada furo uma coluna com as camadas (cor pelo tipo), o NSPT
-ao lado e o NA; as fronteiras ligadas entre furos vizinhos (interpretação, D-457). Só leitura.
+ao lado e o NA; os furos lado a lado, sem ligar as camadas (D-457). Só leitura.
 """
 from __future__ import annotations
 
@@ -355,8 +355,7 @@ class JanelaPerfilSolo(QDialog):
         self.resize(1100, 700)
         self.dados = dados_perfil
         coluna = QVBoxLayout(self)
-        nota = QLabel("Fronteiras ligadas furo a furo na ordem das camadas: interpretação a conferir pelo engenheiro "
-                      "(D-457). Distâncias ao longo da linha do primeiro ao último furo.")
+        nota = QLabel("Furos lado a lado, nas distâncias ao longo da linha do primeiro ao último furo.")
         nota.setWordWrap(True)
         nota.setStyleSheet(f"color:{CORES.texto_secundario};")
         coluna.addWidget(nota)
@@ -405,15 +404,5 @@ class JanelaPerfilSolo(QDialog):
                 xb, _ = ponto(c.distancia + meia + 0.3, c.cota_na)
                 linha = self.cena.addLine(xa, ya, xb, ya, QPen(QColor("#1F5BB5"), 1.5))
                 linha.setData(0, "na")
-        tracejada = QPen(QColor("#555555"), 1.0, Qt.PenStyle.DashLine)
-        meia_k = meia
-        for (i, c1), (j, c2) in self.dados["ligacoes"]:
-            xa, ya = ponto(colunas[i].distancia + meia_k, c1)
-            xb, yb = ponto(colunas[j].distancia - meia_k, c2)
-            self.cena.addLine(xa, ya, xb, yb, tracejada).setData(0, "ligacao")
-        for (i, c1), (j, c2) in self.dados.get("ligacoes_na", ()):
-            xa, ya = ponto(colunas[i].distancia + meia_k, c1)
-            xb, yb = ponto(colunas[j].distancia - meia_k, c2)
-            self.cena.addLine(xa, ya, xb, yb, QPen(QColor("#1F5BB5"), 1.0, Qt.PenStyle.DashLine)).setData(0, "na")
         self.vista.fitInView(self.cena.itemsBoundingRect().adjusted(-40, -40, 40, 40),
                              Qt.AspectRatioMode.KeepAspectRatio)

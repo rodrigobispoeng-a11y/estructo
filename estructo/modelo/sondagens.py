@@ -12,9 +12,8 @@ Em planta o furo é um ponto (`x`, `y`). A cota da boca (`cota_boca`, m, absolut
 da planta onde a sondagem foi lançada (hipótese D-457: a sondagem é lançada na planta do térreo ou da fundação).
 
 Perfil do solo (`perfil`): as sondagens na ordem de uma linha em planta, cada uma com as cotas absolutas das camadas e do
-NA, a distância acumulada ao longo da linha (a projeção de cada furo na linha) e as ligações das fronteiras entre furos
-vizinhos. A ligação é uma interpretação gráfica, não um dado: liga a k-ésima fronteira de um furo à k-ésima do vizinho
-(hipótese D-457, a mais simples; o engenheiro ajusta a interpretação no desenho). Não interpola NSPT.
+NA e a distância acumulada ao longo da linha (a projeção de cada furo na linha). Os furos ficam lado a lado, sem ligar
+as camadas entre eles (decisão do Eng. Rodrigo, 22/11/2026, D-457). Não interpola NSPT.
 """
 from __future__ import annotations
 
@@ -147,9 +146,7 @@ class ColunaPerfil:
 def perfil(sondagens: list[Sondagem], cota_planta: float,
            linha: tuple[tuple[float, float], tuple[float, float]] | None = None) -> dict[str, Any]:
     """O perfil do solo pelas sondagens, na ordem da linha (de a para b). Sem linha: a reta do primeiro ao último furo
-    na ordem dada. Devolve {"colunas": [ColunaPerfil], "ligacoes": [((i, cota), (i + 1, cota))], "comprimento"}.
-    As ligações unem a k-ésima fronteira (topo da 1ª camada, depois a base de cada camada) de furos vizinhos, até o
-    menor número de fronteiras dos dois (D-457); o NA liga quando os dois furos têm NA."""
+    na ordem dada. Devolve {"colunas": [ColunaPerfil], "comprimento"}; os furos não se ligam (D-457)."""
     if len(sondagens) < 2:
         raise ValueError("o perfil precisa de duas sondagens ou mais")
     a, b = linha if linha is not None else ((sondagens[0].x, sondagens[0].y), (sondagens[-1].x, sondagens[-1].y))
@@ -167,17 +164,5 @@ def perfil(sondagens: list[Sondagem], cota_planta: float,
             [(boca - float(z), n) for z, n in s.nspt],
             None if s.nivel_agua is None else boca - float(s.nivel_agua)))
     colunas.sort(key=lambda c: c.distancia)
-    ligacoes = []
-    for i in range(len(colunas) - 1):
-        f1 = _fronteiras(colunas[i])
-        f2 = _fronteiras(colunas[i + 1])
-        ligacoes += [((i, c1), (i + 1, c2)) for c1, c2 in zip(f1, f2)]
-    na = [((i, colunas[i].cota_na), (i + 1, colunas[i + 1].cota_na)) for i in range(len(colunas) - 1)
-          if colunas[i].cota_na is not None and colunas[i + 1].cota_na is not None]
-    return {"colunas": colunas, "ligacoes": ligacoes, "ligacoes_na": na, "comprimento": comp}
+    return {"colunas": colunas, "comprimento": comp}
 
-
-def _fronteiras(c: ColunaPerfil) -> list[float]:
-    if not c.camadas:
-        return []
-    return [c.camadas[0][0], *(cam[1] for cam in c.camadas)]

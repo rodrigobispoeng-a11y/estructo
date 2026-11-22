@@ -106,3 +106,47 @@ def test_so_pilares_no_portico():
     cob = [c for c in p.cargas_concentradas if c.origem[0].motivo == "carga_cobertura"]
     assert len(cob) == 4
     assert sorted(-c.forca[2] for c in cob) == pytest.approx([1.75] * 4, rel=1e-12)
+
+
+# --- tela ----------------------------------------------------------------------------------------------------------
+def test_janela_da_cobertura(qtbot):
+    from estructo_ui.janelas.cobertura import JanelaCobertura
+    _proj, ed, _tipo, _laje = _caso()
+    j = JanelaCobertura(el.CargaCobertura(pontos=el.retangulo_cobertura((0, 0), (4, 2.5))), ed, "TQS")
+    qtbot.addWidget(j)
+    assert j.composicao.currentData() == "CER" and j.g.isReadOnly()
+    j.q.setText("0,025")                                        # 0,025 tf/m² = 0,2451663 kN/m²
+    c = j.carga()
+    assert (c.composicao, c.permanente) == ("CER", 0.7)
+    assert c.variavel == pytest.approx(0.025 * 9.80665, rel=1e-12)
+    j.composicao.setCurrentIndex(j.composicao.findData(""))
+    j.g.setText("0,05")
+    assert j.carga().permanente == pytest.approx(0.05 * 9.80665, rel=1e-12) and j.carga().origem is None
+
+
+def test_comando_cria_desenha_e_desfaz(qtbot):
+    from PySide6.QtWidgets import QGraphicsSimpleTextItem
+
+    from estructo.modelo import Obra, Projeto
+    from estructo_ui.janela_principal import JanelaPrincipal
+    from estructo_ui.planta import vista as vp
+    _proj, ed, tipo, _laje = _caso()
+    jp = JanelaPrincipal()
+    qtbot.addWidget(jp)
+    jp.definir_projeto(Projeto(obra=Obra("X", autores=["A"]), edificios=[ed]))
+    planta = vp.VistaPlanta()
+    qtbot.addWidget(planta)
+    planta.carregar(ed, tipo.id)
+
+    def responder(carga, edificio, titulo=""):
+        carga.composicao, carga.permanente = "CER", 0.7
+        return carga
+    jp.perguntar_cobertura = responder
+    jp._executar_dominio = lambda dif, _o=jp._executar_dominio: (_o(dif), planta.carregar(ed, tipo.id, False))[0]
+    assert jp.criar_cobertura(planta, (4.0, 2.5), (0.0, 0.0))
+    c, = tipo.cargas_cobertura
+    assert (c.nome, c.pontos[0], c.pontos[2]) == ("CB1", (0.0, 0.0), (4.0, 2.5))
+    textos = [i.text() for i in planta.itens_desenho[c.id] if isinstance(i, QGraphicsSimpleTextItem)]
+    assert textos == ["CB1", "CB 0.071 tf/m2"]
+    jp.pilha_desfazer.undo()
+    assert tipo.cargas_cobertura == []

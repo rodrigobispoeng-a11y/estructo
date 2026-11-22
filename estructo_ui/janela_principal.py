@@ -108,6 +108,8 @@ ANOTACOES_DESENHO = {"texto": ("Texto", "clique o ponto de inserção (canto de 
                      # fatia 1 da frente de cargas (22/11/2026, D-461)
                      "carga_pontual": ("Carga pontual", "clique no ponto da carga (pilar, viga ou laje); a janela pede "
                                        "FX, FY, FZ, MX e MY"),
+                     "cobertura": ("Carga de cobertura", "clique em dois cantos opostos do retângulo da cobertura; a "
+                                   "janela pede o tipo de telhado (D-464)"),
                      "dividir_viga": ("Dividir viga", "clique na viga, no ponto do corte"),
                      "viga_viga": ("Viga × viga", "clique perto da ponta da viga 1 e depois perto da viga 2: as pontas "
                                    "vão até o cruzamento dos eixos"),
@@ -3781,6 +3783,55 @@ class JanelaPrincipal(QMainWindow):
                                                  "descricao") if getattr(dados, k) != getattr(carga, k)}
         return not campos or self._executar_dominio(cm.alterar(e, ident, **campos))
 
+    def perguntar_cobertura(self, carga, edificio, titulo: str = "Carga de cobertura"):
+        """Gancho para os testes: a janela da carga de cobertura (D-464); a carga lida ou None."""
+        from estructo_ui.janelas.cobertura import JanelaCobertura
+        janela = JanelaCobertura(carga, edificio, self.projeto.perfil_unidades, self, titulo)
+        return janela.carga() if janela.exec() == JanelaCobertura.DialogCode.Accepted else None
+
+    def criar_cobertura(self, planta, a, b) -> bool:
+        """D-464: dois cantos opostos dão o retângulo; a janela pede o telhado. A última composição volta na próxima,
+        com o nome seguinte (CB1, CB2...)."""
+        import math as _m
+        from estructo.modelo import comandos as cm
+        from estructo.modelo.elementos import CargaCobertura, retangulo_cobertura
+        e, pav_id = planta.edificio, planta.pavimento_ativo
+        pav = next((p for p in e.pavimentos if p.id == pav_id), None) if e is not None else None
+        if pav is None or _m.isclose(a[0], b[0], abs_tol=1e-6) or _m.isclose(a[1], b[1], abs_tol=1e-6):
+            return False
+        usados = {c.nome for c in pav.cargas_cobertura}
+        n = 1
+        while f"CB{n}" in usados:
+            n += 1
+        cantos = [(round(x, 4), round(y, 4)) for x, y in (a, b)]
+        carga = CargaCobertura(f"CB{n}", pontos=retangulo_cobertura(*cantos))
+        base = getattr(self, "_ultima_cobertura", None)
+        if base is not None:
+            for campo in ("composicao", "permanente", "variavel", "caso_permanente", "caso_variavel", "descricao",
+                          "origem"):
+                setattr(carga, campo, getattr(base, campo))
+        dados = self.perguntar_cobertura(carga, e)
+        if dados is None:
+            return False
+        self._ultima_cobertura = dados
+        return self._executar_dominio(cm.criar(e, dados, pav.id))
+
+    def editar_cobertura(self, ident: str) -> bool:
+        """D-464: dois cliques na cobertura abrem a janela; OK grava pelo `alterar` (Ctrl+Z desfaz)."""
+        from estructo.modelo import comandos as cm
+        e = self._edificio_de_trabalho()
+        try:
+            _tipo, _pav, _i, carga = cm.localizar(e, ident)
+        except cm.ComandoRecusado:
+            return False
+        dados = self.perguntar_cobertura(carga, e, f"Carga de cobertura {carga.nome}")
+        if dados is None:
+            return False
+        campos = {k: getattr(dados, k) for k in ("nome", "composicao", "permanente", "variavel", "caso_permanente",
+                                                 "caso_variavel", "descricao", "origem")
+                  if getattr(dados, k) != getattr(carga, k)}
+        return not campos or self._executar_dominio(cm.alterar(e, ident, **campos))
+
     @staticmethod
     def _figura_no_ponto(planta, ponto, tipos=("Pilar", "Viga"), fora=()):
         """Figura do pavimento ativo (pilar ou viga) que contém o ponto; a menor, se houver mais de uma."""
@@ -3978,7 +4029,7 @@ class JanelaPrincipal(QMainWindow):
             return False
         planta.iniciar_anotacao(anotacao)
         self._ultimo_comando = {"nivel_laje": "lajes.nivel", "furo_viga": "vigas.furos", "dividir_viga": "vigas.dividir",
-                                "carga_pontual": "modelagem.carga_pontual",
+                                "carga_pontual": "modelagem.carga_pontual", "cobertura": "cargas.plano_cobertura",
                  "ajustar_face": "vigas.ajustar_face", "viga_viga": "vigas.viga_viga", **vol_ui.COMANDOS}.get(anotacao,
                                                                                          f"desenho.{anotacao}")
         nome, dica = ANOTACOES_DESENHO[anotacao]
@@ -4068,6 +4119,8 @@ class JanelaPrincipal(QMainWindow):
             return self.criar_furo_viga(planta, tuple(pontos[0]))
         if tipo == "CargaPontual" and e is not None:             # D-461
             return self.criar_carga_pontual(planta, tuple(pontos[0]))
+        if tipo == "CargaCobertura" and e is not None:           # D-464
+            return self.criar_cobertura(planta, tuple(pontos[0]), tuple(pontos[1]))
         if tipo == "Volumetria" and e is not None:               # N.2: sólido de volumetria pelo comando de domínio
             try:
                 dif = vol_ui.criar_pela_planta(e, pav_id, estilo, pontos)
@@ -4606,7 +4659,7 @@ class JanelaPrincipal(QMainWindow):
         """Dicas das formas e anotações da aba Desenho: as frases que a barra de estado já usava."""
         extras = {f"desenho.{k}": d for k, (_n, d) in FORMAS_DESENHO.items()}
         ids = {"nivel_laje": "lajes.nivel", "furo_viga": "vigas.furos", "dividir_viga": "vigas.dividir",
-               "carga_pontual": "modelagem.carga_pontual",
+               "carga_pontual": "modelagem.carga_pontual", "cobertura": "cargas.plano_cobertura",
                  "ajustar_face": "vigas.ajustar_face", "viga_viga": "vigas.viga_viga", **vol_ui.COMANDOS}
         extras.update({ids.get(k, f"desenho.{k}"): d for k, (_n, d) in ANOTACOES_DESENHO.items()})
         return {k: d[0].upper() + d[1:] + ("" if d.endswith((".", ")")) else ".") for k, d in extras.items()}
@@ -4669,6 +4722,9 @@ class JanelaPrincipal(QMainWindow):
             return
         if type(obj).__name__ == "CargaPontual":
             self.editar_carga_pontual(ident)             # D-461: a janela da carga, preenchida
+            return
+        if type(obj).__name__ == "CargaCobertura":
+            self.editar_cobertura(ident)                 # D-464
             return
         if getattr(obj, "tipo", None) in TIPOS_COM_TEXTO and hasattr(obj, "texto"):
             self.abrir_caixa_texto(ident)
@@ -7506,7 +7562,7 @@ class JanelaPrincipal(QMainWindow):
         for forma in FORMAS_DESENHO:
             r.definir_acao(f"desenho.{forma}", lambda f=forma: self.iniciar_forma(f))
         for anotacao in ANOTACOES_DESENHO:
-            if anotacao not in ("nivel_laje", "furo_viga", "dividir_viga", "ajustar_face", "viga_viga", "carga_pontual",
+            if anotacao not in ("nivel_laje", "furo_viga", "dividir_viga", "ajustar_face", "viga_viga", "carga_pontual", "cobertura",
                                 "detalhes_tipicos",         # J.20: o detalhe abre a biblioteca antes do clique
                                 *vol_ui.COMANDOS):                       # esses são das abas Lajes e Vigas
                 r.definir_acao(f"desenho.{anotacao}", lambda a=anotacao: self.iniciar_anotacao(a))
@@ -7532,6 +7588,7 @@ class JanelaPrincipal(QMainWindow):
         r.definir_acao("lajes.nivel", lambda: self.iniciar_anotacao("nivel_laje"))
         r.definir_acao("vigas.furos", lambda: self.iniciar_anotacao("furo_viga"))   # J.3b
         r.definir_acao("modelagem.carga_pontual", lambda: self.iniciar_anotacao("carga_pontual"))   # D-461
+        r.definir_acao("cargas.plano_cobertura", lambda: self.iniciar_anotacao("cobertura"))       # D-464
         r.definir_acao("cargas.casos", self.editar_casos_carga)                    # D-460
         r.definir_acao("vigas.dividir", lambda: self.iniciar_anotacao("dividir_viga"))   # J.15i
         r.definir_acao("vigas.ajustar_face", lambda: self.iniciar_anotacao("ajustar_face"))   # J.15k

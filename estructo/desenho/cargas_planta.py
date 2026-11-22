@@ -58,6 +58,11 @@ def rotulo_linear(cargas) -> str:
     return f"CL {_par(g, q, 'forca_por_comprimento', 2)} {unidade('forca_por_comprimento')}"
 
 
+def rotulo_cobertura(carga) -> str:
+    """D-464: «CB g/q tf/m2» (3 casas), como a carga por área."""
+    return f"CB {_par(float(carga.permanente), float(carga.variavel), 'pressao', 3)} {unidade('pressao')}"
+
+
 def linhas_pontual(carga) -> list[str]:
     """Uma linha por componente com alguma parcela não nula, na ordem FX, FY, FZ, MX, MY."""
     saida = []

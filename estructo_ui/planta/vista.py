@@ -69,6 +69,7 @@ COMANDOS_ANOTACAO = {**COMANDOS_PONTO_MODELADOR,"texto": ("Texto", "planta", 1),
                      "chamada": ("Chamada", "planta", 2), "tag": ("Tag", "planta", 2),
                      "furo_viga": ("FuroViga", "", 1),         # J.3b: clique na viga, no centro do furo
                      "carga_pontual": ("CargaPontual", "", 1),  # D-461: clique no ponto da carga
+                     "cobertura": ("CargaCobertura", "", 2),   # D-464: dois cantos opostos do retângulo
                      "dividir_viga": ("DividirViga", "", 1),   # J.15i: clique na viga, no ponto do corte
                      "ajustar_face": ("AjustarFace", "", 2),   # J.15k: clique na face da viga e na face do outro
                      "viga_viga": ("VigaViga", "", 2),         # J.15o: perto da ponta da viga 1 e da viga 2
@@ -108,8 +109,10 @@ Z_VIZINHO, Z_ROTULO, Z_MARCADOR = -10, 5, 10
 COR_PREVIA_IA, COR_PREVIA_IA_APAGADO = "#2F8FD8", "#D64545"
 # cargas na planta (pedidos de 22/11/2026, modelo do TQS): laje carregada verde, faixa da parede salmão, retângulo
 # interno da viga carregada verde-oliva, textos claros no fundo escuro (claro: tons mais leves, texto escuro)
-CORES_CARGAS = {True: {"laje": "#0B4E4C", "faixa": "#A8685A", "viga": "#3A5418", "texto": "#F2F2F2"},
-                False: {"laje": "#CFE8DF", "faixa": "#E2B7AC", "viga": "#B7CF95", "texto": "#1F2925"}}   # M.2b2: proposta da IA (nova e o que some)
+CORES_CARGAS = {True: {"laje": "#0B4E4C", "faixa": "#A8685A", "viga": "#3A5418", "texto": "#F2F2F2",
+                      "cobertura": "#F2B33D"},
+                False: {"laje": "#CFE8DF", "faixa": "#E2B7AC", "viga": "#B7CF95", "texto": "#1F2925",
+                        "cobertura": "#B26B00"}}   # M.2b2: proposta da IA (nova e o que some)
 
 # Cores da planta (claro, escuro): contorno e preenchimento por tipo; vizinhos só com contorno claro.
 _CORES = {
@@ -4024,6 +4027,34 @@ class VistaPlanta(VistaDesenho2D):
             for n, linha in enumerate(linhas):
                 yl = y + (len(linhas) - 1) / 2 * passo - n * passo
                 itens.append(self._texto_carga(linha, (x0, yl), 0.0, cores["texto"], raiz, alinhar="esquerda"))
+            self.cena.addItem(raiz)
+            self.itens_desenho[c.id] = itens
+        for c in getattr(pav, "cargas_cobertura", ()):     # D-464: contorno tracejado, véu leve e «CB g/q tf/m2»
+            pts = [tuple(map(float, q)) for q in c.pontos]
+            if len(pts) < 3:
+                continue
+            caminho = QPainterPath()
+            caminho.addPolygon(QPolygonF([QPointF(*q) for q in pts]))
+            caminho.closeSubpath()
+            raiz = QGraphicsPathItem(caminho)
+            raiz.setData(4, c.id)
+            raiz.setData(1, "carga_cobertura")
+            raiz.setData(6, cores["cobertura"])
+            caneta = QPen(QColor(cores["cobertura"]), 1.4, Qt.PenStyle.DashLine)
+            caneta.setCosmetic(True)
+            raiz.setPen(caneta)
+            veu = QColor(cores["cobertura"])
+            veu.setAlpha(28)
+            raiz.setBrush(QBrush(veu))
+            raiz.setZValue(Z_ROTULO - 0.8)
+            xs, ys = [q[0] for q in pts], [q[1] for q in pts]
+            # no canto de cima à esquerda, por dentro (o meio é do título da laje)
+            passo = mm(cp.ALTURA_TEXTO_MM) * 1.6
+            canto = (min(xs) + mm(1.5), max(ys) - passo)
+            itens = [raiz,
+                     self._texto_carga(c.nome, canto, 0.0, cores["cobertura"], raiz, alinhar="esquerda"),
+                     self._texto_carga(cp.rotulo_cobertura(c), (canto[0], canto[1] - passo), 0.0,
+                                       cores["cobertura"], raiz, alinhar="esquerda")]
             self.cena.addItem(raiz)
             self.itens_desenho[c.id] = itens
 

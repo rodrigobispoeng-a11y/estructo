@@ -325,6 +325,7 @@ class _Maior(bd._Desenho):
             """Os tirantes da outra direção cortados, sobre `z_base`; devolve o topo deles (no papel)."""
             zc = z_base + r1
             topo = z_base + 2 * r1
+            notas: list = []
             for (u, b_), r in zip(fila_t, cap_t):
                 self.f.prim(bd.N_CIRCULO, "Círculo", [(u, zc)], raio=r)
             for peca in self.tirantes[outra]:      # a 2ª camada do tirante (Q.9f5) logo acima da 1ª
@@ -337,6 +338,23 @@ class _Maior(bd._Desenho):
                 for u in us:
                     self.f.prim(bd.N_CIRCULO, "Círculo", [(u, zc + r1 + 0.2 * t + r)], raio=r)
                 topo = max(topo, zc + r1 + 0.2 * t + 2 * r)
+                # as duas camadas identificadas (Eng. Rodrigo, 21/11/2026, como a prancha 006): a marca da de cima
+                # acima do grupo e a da de baixo abaixo do bloco, cada uma ligada às barras por um leque de chamadas
+                baixo = next((q for q in self.tirantes[outra] if q.camada != 2
+                              and abs(q.posicao - peca.posicao) < 1e-6), None)
+                z2 = zc + r1 + 0.2 * t + r
+                zr = z2 + r + 4.0 * t
+                for u in us:
+                    f.prim(bd.N_COTA, "Linha", [(peca.posicao, zr), (u, z2 + r)])
+                f.texto(bd.N_COTA, f"N{peca.marca}", (peca.posicao, zr + 0.4 * t))
+                if baixo is not None:
+                    zl = -1.2 * t                  # logo abaixo do fundo do bloco, na estaca (prancha 006)
+                    for u in self.posicoes_tirante(baixo):
+                        f.prim(bd.N_COTA, "Linha", [(baixo.posicao, zl), (u, zc - r1)])
+                    f.texto(bd.N_COTA, f"N{baixo.marca}", (baixo.posicao + 0.8 * t, zl - 1.0 * t))
+                if not notas:
+                    notas.append(1)
+                    self._nota_2_camadas(peca, zr + 1.6 * t)
             return topo
 
         if eixo == "x":     # A-A: tirante x em vista sobre a malha, tirante y cortado sobre ele
@@ -360,6 +378,22 @@ class _Maior(bd._Desenho):
         f.cota((u1, -bd.LASTRO), (u1, 0.0), (1.0, 0.0), 1.6 * t, bd.LASTRO)
         f.cota((u1, 0.0), (u1, h), (1.0, 0.0), 1.6 * t, h)
         return f.objetos[n0:]
+
+    def _nota_2_camadas(self, peca: ar.Peca, z_alvo: float) -> None:
+        """Nota da faixa em duas camadas (prancha 006): «GARANTIR ESPAÇAMENTO (HORIZONTAL E VERTICAL) DE NO MÍNIMO a cm
+        ENTRE AS BARRAS», com seta para o grupo de cima; a = máx(2,5 cm do Eng. Rodrigo, 21/11/2026; ø; 1,2·dmáx)
+        (NBR 6118:2023 18.3.2.2), ao meio cm para cima."""
+        f, t = self.f, self.t
+        a = math.ceil(max(ar.LIVRE_MIN, peca.bitola / 10.0, 1.2 * ar.DMAX_AGREGADO) * 2.0 - 1e-9) / 2.0
+        alvo = (peca.posicao, z_alvo)
+        x0, y0 = peca.posicao + 3.0 * t, z_alvo + 6.0 * t
+        linhas = ("GARANTIR ESPAÇAMENTO", "(HORIZONTAL E VERTICAL)", f"DE NO MÍNIMO {a:.1f}cm", "ENTRE AS BARRAS")
+        for k, texto in enumerate(linhas):
+            f.texto(bd.N_COTA, texto, (x0, y0 - k * 1.5 * t), alinhar="esquerda")
+        f.prim(bd.N_COTA, "Linha", [(x0 - 0.3 * t, y0 + 0.4 * t), (alvo[0], y0 + 0.4 * t)])
+        f.prim(bd.N_COTA, "Linha", [(alvo[0], y0 + 0.4 * t), alvo])
+        f.prim(bd.N_COTA, "Linha", [alvo, (alvo[0] - 0.25 * t, alvo[1] + 0.6 * t)])
+        f.prim(bd.N_COTA, "Linha", [alvo, (alvo[0] + 0.25 * t, alvo[1] + 0.6 * t)])
 
     # ------------------------------------------------------------------ croquis
     def croqui(self, peca: ar.Peca, faixa=None, quantidade: int = 1, grupos: int = 1, arredondado: bool = False,

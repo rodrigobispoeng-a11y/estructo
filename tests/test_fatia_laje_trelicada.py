@@ -448,3 +448,18 @@ def test_shaft_na_planta_positiva():
     linhas = {tuple(sorted(map(tuple, o.primitiva.pontos))) for o in doc.objetos
               if o.primitiva is not None and o.primitiva.tipo == "Linha"}
     assert ((1.6, 1.1), (2.4, 1.9)) in linhas and ((1.6, 1.9), (2.4, 1.1)) in linhas
+
+
+def test_negativa_da_trelicada_mostra_os_blocos():
+    """Pedido de 22/11/2026 12h47 Cuiabá: a negativa da treliçada mostra os blocos de EPS no nível «Enchimentos» (cinza
+    claro na saída). L1 e L2 com 28 blocos cada (7 fileiras × 4 peças): 56 contornos."""
+    from estructo.aplicacoes import laje_desenho as ld
+    from estructo.desenho.saida_folha import categoria_do_nivel
+    from estructo.lajes import processamento as lpr
+    proj, ed, tipo = _duas()
+    _com_blocos(proj, ed, tipo)
+    res = lpr.processar_pavimento(proj, ed, tipo.id)
+    doc = ld.documento(ed, tipo, [x for x in res.lajes.values() if x.armacao is not None], dm.SUPERIOR)
+    blocos = [o for o in doc.objetos if o.nivel == ld.N_ENCHIMENTO]
+    assert len(blocos) == 56
+    assert categoria_do_nivel(next(n.nome for n in doc.niveis if n.numero == ld.N_ENCHIMENTO)) == "enchimentos"

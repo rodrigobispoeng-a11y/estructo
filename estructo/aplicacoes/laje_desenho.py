@@ -29,6 +29,7 @@ from estructo.lajes import dimensionamento as dm
 from estructo.modelo.elementos import DesenhoPlanta
 
 N_FORMA, N_PILAR, N_FERRO, N_NOME, N_TITULO, N_ESCALA, N_ROTULO = 253, 254, 220, 221, 222, 223, 224
+N_ENCHIMENTO = 248                    # blocos da treliçada (o mesmo nível da planta de montagem)
 NIVEIS = ((N_FORMA, "Vigas (forma de fundo)"), (N_PILAR, "Pilares"), (N_FERRO, "Armaduras"), (N_NOME, "Nome das lajes"),
           (N_TITULO, "Título"), (N_ESCALA, "Escala do título"), (N_ROTULO, "Títulos de vigas e pilares"))
 E = 50
@@ -391,6 +392,12 @@ def documento(edificio, pavimento, processadas: list, face: str, escala: int = E
                     break
         objetos.append(_texto(N_NOME, lp.nome, base, NOME_MM))
         objetos.append(_texto(N_NOME, f"h={round(p.h * 100):d}", (base[0], base[1] - 1.6 * NOME_MM * mm), DIM_MM))
+        if face == dm.SUPERIOR:
+            # pedido do Eng. Rodrigo (22/11/2026 12h47 Cuiabá): a negativa da treliçada mostra os blocos de EPS em
+            # cinza claro, como a positiva (nível «Enchimentos», camada BLOCOEPS cor 9 / #C0C0C0)
+            for c in getattr(lp, "cubetas", ()) or ():
+                objetos.append(dd.ObjetoDesenho(nivel=N_ENCHIMENTO, primitiva=Primitiva(
+                    "Polilinha", [tuple(q) for q in c.contorno], fechada=True)))
         for pos in lp.armacao.da_face(face):
             # numeração por planta (como o TQS: N1, N2... na positiva e de novo na negativa), na ordem das lajes
             chave = (pos.face, pos.bitola, tuple(pos.trechos))      # a mesma barra em outra laje: a mesma marca
@@ -426,7 +433,9 @@ def documento(edificio, pavimento, processadas: list, face: str, escala: int = E
         objetos.append(_texto(N_ESCALA, f"(ESCALA 1:{escala})", (x0, base_escala), ESCALA_MM))
         objetos.append(_texto(N_TITULO, nome, (x0, base_escala + 2.2 * ESCALA_MM * mm), TITULO_MM))
     doc = dd.DocumentoDesenho(tipo="armadura_laje", nome=nome, escala=escala,
-                              niveis=[dd.NivelDesenho(n, t) for n, t in NIVEIS], objetos=objetos)
+                              niveis=[dd.NivelDesenho(n, t) for n, t in NIVEIS] +
+                              ([dd.NivelDesenho(N_ENCHIMENTO, "Enchimentos")]
+                               if any(o.nivel == N_ENCHIMENTO for o in objetos) else []), objetos=objetos)
     doc.aplicacao = {"tipo": TIPO, "formato": FORMATO_LAJE, "escala": escala, "face": face,
                      "lajes": [lp.laje_id for lp in processadas], "objetos": [o.id for o in doc.objetos]}
     return doc

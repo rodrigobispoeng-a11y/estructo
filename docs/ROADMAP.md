@@ -869,7 +869,7 @@ dos apps da família como referência de aceite. Só DXF até o ADR da bibliotec
   - [ ] P.6g5 [validação] Comparação com a prancha do escritório nas tolerâncias da D-149
 - [ ] P.6h (pedido de 13/11/2026 12h00) Cortina de estacas como elemento novo, com o motor `murocalc/cortina` do
   MuroCalc (só leitura); nível do topo e da escavação vinculados aos pavimentos pelo `NivelVinculado` do P.6c7d
-  - [ ] P.6h1 Domínio e lançamento: linha como o muro; tipologia espaçada, justaposta ou secante; diâmetro;
+  - [x] P.6h1 Domínio e lançamento: linha como o muro; tipologia espaçada, justaposta ou secante; diâmetro;
     espaçamento; nível do topo e nível da escavação por `NivelVinculado`; integrado ao pórtico sim/não; empuxo pelo
     `empuxo_efetivo`
   - [ ] P.6h2 Dimensionamento: a ficha e a armadura saem do motor e aparecem nas propriedades como resultado, só leitura
@@ -1030,8 +1030,8 @@ dos apps da família como referência de aceite. Só DXF até o ADR da bibliotec
   - [x] P.17d Lajes: vinculações, furo em capa, capitéis, inserir nervuras, copiar formas de nervura, radier
   - [x] P.17e Modelo: editar eixos, furos e shafts, interferências, regerar, referência externa (DXF), verificar,
     conectividade
-  - [ ] P.17f Geotecnia: sondagem, perfil do solo e cortina de estacas (elementos novos; junto com o P.6h1, D-392 item 13)
-  - [ ] P.17g [validação] O Eng. Rodrigo confere as capturas e a D-392
+  - [x] P.17f Geotecnia: sondagem, perfil do solo e cortina de estacas (elementos novos; junto com o P.6h1, D-392 item 13)
+  - [x] P.17g [validação] O Eng. Rodrigo confere as capturas e a D-392 (visual aprovado em 22/11/2026 10h09)
   - [x] P.17h Aba Ver: o grupo Interface vai para Ferramentas; tema e layout também no menu Arquivo (decisão de
     16/11/2026, ADR-0003 revisão 5)
   - [x] P.17i Duplo clique: no vazio do modelador alterna só planta ↔ planta e 3D; no 3D maximiza ↔ volta à vista

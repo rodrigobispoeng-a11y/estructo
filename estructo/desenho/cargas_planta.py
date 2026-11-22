@@ -63,6 +63,13 @@ def rotulo_cobertura(carga) -> str:
     return f"CB {_par(float(carga.permanente), float(carga.variavel), 'pressao', 3)} {unidade('pressao')}"
 
 
+def rotulo_impacto(impacto) -> str:
+    """D-465: «IMP Fx/Fy tf» (2 casas), as forças da Tabela 14 já reduzidas pela distância."""
+    from estructo.cargas import impacto as imp
+    fx, fy = imp.forcas(impacto.protecao, float(impacto.distancia))
+    return f"IMP {_numero(fx, 'forca', 2)}/{_numero(fy, 'forca', 2)} {unidade('forca')}"
+
+
 def linhas_pontual(carga) -> list[str]:
     """Uma linha por componente com alguma parcela não nula, na ordem FX, FY, FZ, MX, MY."""
     saida = []

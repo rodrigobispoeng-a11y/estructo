@@ -594,6 +594,42 @@ def _coberturas_no_portico(edificio, snap, geo, vigas, lances, diag) -> list:
     return _juntar_cobertura(cargas) if cargas else []
 
 
+# --- impacto de veículo em pilar de estacionamento (D-465) -------------------------------------------------------------
+def cargas_de_impacto(edificio, snap: ct.AnalysisSnapshot) -> list:
+    """Forças da NBR 6120:2019, Tabela 14 (`estructo.cargas.impacto`) no pórtico: na barra do lance do pilar que passa
+    pela cota do piso + 1,0 m, à distância medida ao longo da barra; casos «Impacto X» e «Impacto Y» (não simultâneos).
+    Ação excepcional (NBR 8681): NÃO entra em `carregar_portico` até as combinações excepcionais (fatia 4); aqui só o
+    carregamento, para conferência e para a fatia 4."""
+    from estructo.cargas import impacto as imp
+    geo = _Geometria(snap)
+    saida = []
+    barras = defaultdict(list)
+    for b in snap.barras:
+        if b.tipo == "portico" and b.origem and b.origem[0].papel == "barra" and b.origem[0].motivo == "lance_pilar":
+            barras[b.origem[0].elemento_id].append(b)
+    for inst in edificio.instancias():
+        pav = next(p for p in edificio.pavimentos if p.id == inst.pavimento_id)
+        for c in sorted(getattr(pav, "impactos_pilar", ()) or (), key=lambda x: x.id):
+            z = inst.cota + imp.ALTURA_APLICACAO
+            alvo = None
+            for b in sorted(barras.get(c.pilar_id, []), key=lambda x: x.id):
+                a, d, comp = geo.trecho(b.id)
+                z0, z1 = sorted((a[2], d[2]))
+                if z0 - pg.TOL < z < z1 + pg.TOL and comp > 0.0:
+                    alvo = (b.id, abs(z - a[2]) / abs(d[2] - a[2]) * comp if d[2] != a[2] else 0.0)
+                    break
+            if alvo is None:
+                continue
+            for caso, f in imp.vetores(c).items():
+                if f == (0.0, 0.0, 0.0):
+                    continue
+                origem = (ct.OrigemAnalitica(c.id, c.revisao, "carga", None, inst.indice, 1, "impacto_pilar"),)
+                saida.append(ct.CargaConcentrada(ct.id_curto("IM", caso, alvo[0], c.id, inst.indice), caso, alvo[0],
+                                                 ct.arred(alvo[1]), tuple(ct.arred(v) for v in f), (0.0, 0.0, 0.0),
+                                                 origem))
+    return saida
+
+
 PASSO_TORCAO = 0.25          # m: espaçamento dos momentos concentrados que representam a torção da escada (S.8a)
 
 

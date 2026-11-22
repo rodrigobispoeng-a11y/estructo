@@ -70,6 +70,7 @@ COMANDOS_ANOTACAO = {**COMANDOS_PONTO_MODELADOR,"texto": ("Texto", "planta", 1),
                      "furo_viga": ("FuroViga", "", 1),         # J.3b: clique na viga, no centro do furo
                      "carga_pontual": ("CargaPontual", "", 1),  # D-461: clique no ponto da carga
                      "cobertura": ("CargaCobertura", "", 2),   # D-464: dois cantos opostos do retângulo
+                     "impacto_pilar": ("ImpactoPilar", "", 1),  # D-465: clique no pilar
                      "dividir_viga": ("DividirViga", "", 1),   # J.15i: clique na viga, no ponto do corte
                      "ajustar_face": ("AjustarFace", "", 2),   # J.15k: clique na face da viga e na face do outro
                      "viga_viga": ("VigaViga", "", 2),         # J.15o: perto da ponta da viga 1 e da viga 2
@@ -110,9 +111,9 @@ COR_PREVIA_IA, COR_PREVIA_IA_APAGADO = "#2F8FD8", "#D64545"
 # cargas na planta (pedidos de 22/11/2026, modelo do TQS): laje carregada verde, faixa da parede salmão, retângulo
 # interno da viga carregada verde-oliva, textos claros no fundo escuro (claro: tons mais leves, texto escuro)
 CORES_CARGAS = {True: {"laje": "#0B4E4C", "faixa": "#A8685A", "viga": "#3A5418", "texto": "#F2F2F2",
-                      "cobertura": "#F2B33D"},
+                      "cobertura": "#F2B33D", "impacto": "#FF5C5C"},
                 False: {"laje": "#CFE8DF", "faixa": "#E2B7AC", "viga": "#B7CF95", "texto": "#1F2925",
-                        "cobertura": "#B26B00"}}   # M.2b2: proposta da IA (nova e o que some)
+                        "cobertura": "#B26B00", "impacto": "#C62828"}}   # M.2b2: proposta da IA (nova e o que some)
 
 # Cores da planta (claro, escuro): contorno e preenchimento por tipo; vizinhos só com contorno claro.
 _CORES = {
@@ -4027,6 +4028,39 @@ class VistaPlanta(VistaDesenho2D):
             for n, linha in enumerate(linhas):
                 yl = y + (len(linhas) - 1) / 2 * passo - n * passo
                 itens.append(self._texto_carga(linha, (x0, yl), 0.0, cores["texto"], raiz, alinhar="esquerda"))
+            self.cena.addItem(raiz)
+            self.itens_desenho[c.id] = itens
+        centros = {f.elemento_id: f.contornos[0] for f in self.figuras
+                   if f.camada == "ativo" and f.tipo == "Pilar" and f.contornos}
+        for c in getattr(pav, "impactos_pilar", ()):       # D-465: seta na direção do tráfego e «IMP Fx/Fy tf»
+            contorno = centros.get(c.pilar_id)
+            if not contorno:
+                continue
+            x = sum(q[0] for q in contorno) / len(contorno)
+            y = sum(q[1] for q in contorno) / len(contorno)
+            t = math.radians(float(c.angulo))
+            u = (math.cos(t), math.sin(t))
+            r0 = max(math.dist((x, y), q) for q in contorno) + mm(1.0)
+            comp, ponta = mm(7.0), mm(1.6)
+            a0 = (x + u[0] * r0, y + u[1] * r0)
+            a1 = (a0[0] + u[0] * comp, a0[1] + u[1] * comp)
+            caminho = QPainterPath(QPointF(*a0))
+            caminho.lineTo(QPointF(*a1))
+            for lado in (1, -1):
+                caminho.moveTo(QPointF(*a1))
+                caminho.lineTo(QPointF(a1[0] - u[0] * ponta - lado * u[1] * ponta * 0.5,
+                                       a1[1] - u[1] * ponta + lado * u[0] * ponta * 0.5))
+            raiz = QGraphicsPathItem(caminho)
+            raiz.setData(4, c.id)
+            raiz.setData(1, "impacto_pilar")
+            raiz.setData(6, cores["impacto"])
+            caneta = QPen(QColor(cores["impacto"]), 1.6)
+            caneta.setCosmetic(True)
+            raiz.setPen(caneta)
+            raiz.setZValue(Z_ROTULO)
+            texto = (a1[0] + u[0] * mm(1.0), a1[1] + u[1] * mm(1.0) - mm(cp.ALTURA_TEXTO_MM) / 2)
+            alinhar = "esquerda" if u[0] >= -1e-9 else "direita"
+            itens = [raiz, self._texto_carga(cp.rotulo_impacto(c), texto, 0.0, cores["impacto"], raiz, alinhar=alinhar)]
             self.cena.addItem(raiz)
             self.itens_desenho[c.id] = itens
         for c in getattr(pav, "cargas_cobertura", ()):     # D-464: contorno tracejado, véu leve e «CB g/q tf/m2»

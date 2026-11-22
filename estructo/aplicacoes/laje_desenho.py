@@ -373,6 +373,22 @@ def documento(edificio, pavimento, processadas: list, face: str, escala: int = E
         ys += [p.y0, p.y1]
         # nome e espessura no centro da laje (TQS: NOMELAJE e DIMLAJE), onde as barras representativas não passam
         base = ((p.x0 + p.x1) / 2 - 0.3 * NOME_MM * mm * len(lp.nome), (p.y0 + p.y1) / 2)
+        # S.5 (22/11/2026): fora dos shafts e furos (o centro pode cair num deles)
+        larg, alto = max(0.6 * NOME_MM * len(lp.nome), 0.6 * DIM_MM * 4) * mm, 2.6 * NOME_MM * mm
+        pav_vazios = [list(a.contorno) for a in getattr(pavimento, "aberturas", ()) if len(a.contorno) >= 3] + \
+            [list(f) for laje in pavimento.lajes for f in laje.furos if len(f) >= 3]
+
+        def _livre(b):
+            x0, x1, y0, y1 = b[0], b[0] + larg, b[1] - 1.6 * NOME_MM * mm, b[1] + NOME_MM * mm
+            return not any(x0 < max(q[0] for q in v) + 0.05 and x1 > min(q[0] for q in v) - 0.05
+                           and y0 < max(q[1] for q in v) + 0.05 and y1 > min(q[1] for q in v) - 0.05
+                           for v in pav_vazios)
+        if not _livre(base):
+            for fx, fy in ((0.5, 0.25), (0.5, 0.75), (0.75, 0.5), (0.25, 0.5), (0.75, 0.25), (0.25, 0.75)):
+                b = (p.x0 + (p.x1 - p.x0) * fx - larg / 2, p.y0 + (p.y1 - p.y0) * fy)
+                if _livre(b):
+                    base = b
+                    break
         objetos.append(_texto(N_NOME, lp.nome, base, NOME_MM))
         objetos.append(_texto(N_NOME, f"h={round(p.h * 100):d}", (base[0], base[1] - 1.6 * NOME_MM * mm), DIM_MM))
         for pos in lp.armacao.da_face(face):

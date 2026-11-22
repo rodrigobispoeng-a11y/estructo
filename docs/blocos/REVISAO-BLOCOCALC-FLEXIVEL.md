@@ -76,7 +76,7 @@ pilares), com o CEB-70 por pilar só como conferência.
 
 ### A5. Punção das estacas (de canto e de borda) não verificada
 O CEB-70 (Ap. 4 §4.3 e §6.4) pede a verificação da cortante local junto às estacas de canto e de borda
-(Rm = 12/γb·b2′·h2′·√R′bk, com o coeficiente e a unidade ainda em dúvida, ver D-439) e a NBR manda verificar a punção
+(Rm = 12/γb·b2′·h2′·√R′bk, na leitura da D-248 já confirmada para o Tm, como no `ceb70.py` do Estructo) e a NBR manda verificar a punção
 nas cargas concentradas (19.5). O BlocoCalc só avisa.
 **Recomendação:** verificar a punção de cada estaca no contorno a 2d com o perímetro cortado pelas bordas do bloco
 (19.5.2.1, pilar de borda/canto), e a cortante local do CEB.
@@ -94,7 +94,7 @@ o método em qualquer bloco classificado como flexível.
 
 ### B1. d1 medido de S1
 O CEB limita d1 a 1,5 vez a distância da estaca mais afastada; o BlocoCalc mede de S1 e o texto do CEB também
-admite a face do pilar. Diferença de 0,15·ap; registrar como dúvida (D-439).
+admite a face do pilar. Diferença de 0,15·ap; o `ceb70.py` do Estructo mede da face (leitura conservadora).
 
 ### B2. Peso próprio além de S1 não descontado
 A favor da segurança (o CEB permite descontar). Sem efeito na segurança.
@@ -132,4 +132,5 @@ rígidas o bloco transfere quase tudo à estaca sob o pilar (A2).
 3. Cortante de uma direção com a largura b + d (CEB S2) e a cortante integrada na faixa.
 4. Punção de cada pilar (C, C′ com desconto proporcional) e de cada estaca (borda e canto).
 5. As,mín, 1/5, armadura superior quando houver tração no topo.
-6. Dúvidas: D-438 (modelo sólido) e D-439 (CEB: coeficientes de Tm e Rm, referência de d1, largura da cortante).
+6. Dúvidas: D-438 (modelo sólido) e D-439 (critérios do flexível: cortante Tm e VRd1, γn, faixas, varredura); o
+   coeficiente e a unidade de Tm e Rm seguem a D-248 (confirmada em 15/11/2026).

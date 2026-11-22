@@ -315,11 +315,13 @@ def passo_padrao(bloco: Bloco) -> float:
     return max(0.05, min(0.20, L / 16))
 
 
-def montar(bloco: Bloco, passo: float | None = None) -> Malha:
+def montar(bloco: Bloco, passo: float | None = None, extras: tuple = ((), ())) -> Malha:
+    """Malha estruturada com linhas no contorno, nas estacas (centro ± raio), nos pilares e nas `extras` (x, y), por
+    exemplo as seções de dimensionamento, subdivididas até o passo."""
     from estructo.geometria.poligonos import FORA, ponto_no_poligono
     passo = passo or passo_padrao(bloco)
-    xs = [p[0] for p in bloco.contorno]
-    ys = [p[1] for p in bloco.contorno]
+    xs = [p[0] for p in bloco.contorno] + list(extras[0])
+    ys = [p[1] for p in bloco.contorno] + list(extras[1])
     for e in bloco.estacas:
         r = e.diametro / 2
         xs += [e.x - r, e.x, e.x + r]
@@ -366,7 +368,7 @@ def _dentro_circulo(m: Malha, nos, cx, cy, r) -> list[int]:
 
 
 def calcular(bloco: Bloco, carga: Carregamento, passo: float | None = None, modulo: float | None = None,
-             nu: float = NU) -> ResultadoSolido:
+             nu: float = NU, extras: tuple = ((), ())) -> ResultadoSolido:
     from estructo.fundacoes.blocos import grelha as gr
     from estructo.geometria.poligonos import FORA, ponto_no_poligono
     if any(abs(e.inclinacao) > 1e-9 for e in bloco.estacas):
@@ -379,7 +381,7 @@ def calcular(bloco: Bloco, carga: Carregamento, passo: float | None = None, modu
     if max(xs_) - min(xs_) < 1e-6 or max(ys_) - min(ys_) < 1e-6:
         raise rc.ForaDoDominio("sólido 3D com as estacas numa linha (D-210)")
     E = modulo or modulo_ecs(bloco.fck)
-    m = montar(bloco, passo)
+    m = montar(bloco, passo, extras)
     nn = len(m.nos)
     K = rigidez_global(m, E, nu).tolil()
     F = np.zeros(3 * nn)
@@ -577,6 +579,27 @@ def _resultantes(F: np.ndarray, a: int, zc: float) -> tuple[float, float, float,
     return (float(-fn.sum()), float(-F[:, 2].sum()), float(-fh.sum()), float((fn * (F[:, 3] - zc)).sum()))
 
 
+def resultantes(r: ResultadoSolido, eixo: str, posicao: float,
+                faixa: tuple[float, float] | None = None) -> tuple[float, float, float, float]:
+    """(normal, cortante vertical, cortante horizontal, momento) da seção, como em `secao`, sem o campo de tensões
+    (para varreduras)."""
+    m = r.malha
+    a = "xy".index(eixo)
+    linhas = (m.xs, m.ys)[a]
+    if not linhas[0] - TOL <= posicao <= linhas[-1] + TOL:
+        raise ValueError("seção fora do bloco")
+    il = int(np.argmin(np.abs(linhas - posicao)))
+    if abs(linhas[il] - posicao) < TOL:
+        F, zc = _forcas_na_linha(r, a, il, faixa)
+        return _resultantes(F, a, zc)
+    i1 = int(np.searchsorted(linhas, posicao))
+    F0, z0 = _forcas_na_linha(r, a, i1 - 1, faixa)
+    F1, z1 = _forcas_na_linha(r, a, i1, faixa)
+    s_ = (posicao - linhas[i1 - 1]) / (linhas[i1] - linhas[i1 - 1])
+    r0, r1 = _resultantes(F0, a, z0), _resultantes(F1, a, z1)
+    return tuple(float((1 - s_) * x0 + s_ * x1) for x0, x1 in zip(r0, r1))
+
+
 def secao(r: ResultadoSolido, eixo: str, posicao: float, faixa: tuple[float, float] | None = None) -> Secao:
     """Seção vertical no plano `eixo` = posição (x ou y), opcionalmente só na faixa [t0, t1] da outra coordenada.
 
@@ -592,17 +615,7 @@ def secao(r: ResultadoSolido, eixo: str, posicao: float, faixa: tuple[float, flo
     linhas = (m.xs, m.ys)[a]
     if not linhas[0] - TOL <= posicao <= linhas[-1] + TOL:
         raise ValueError("seção fora do bloco")
-    il = int(np.argmin(np.abs(linhas - posicao)))
-    if abs(linhas[il] - posicao) < TOL:
-        F, zc = _forcas_na_linha(r, a, il, faixa)
-        N, V, Vh, M = _resultantes(F, a, zc)
-    else:
-        i1 = int(np.searchsorted(linhas, posicao))
-        F0, z0 = _forcas_na_linha(r, a, i1 - 1, faixa)
-        F1, z1 = _forcas_na_linha(r, a, i1, faixa)
-        s_ = (posicao - linhas[i1 - 1]) / (linhas[i1] - linhas[i1 - 1])
-        r0, r1 = _resultantes(F0, a, z0), _resultantes(F1, a, z1)
-        N, V, Vh, M = (float((1 - s_) * x0 + s_ * x1) for x0, x1 in zip(r0, r1))
+    N, V, Vh, M = resultantes(r, eixo, posicao, faixa)
     g, w = _G3
     area = mz = 0.0
     dados = []

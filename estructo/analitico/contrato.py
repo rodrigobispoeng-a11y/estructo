@@ -293,6 +293,16 @@ class AnalysisSnapshot:
         return bool(self.erros)
 
     def no(self, ident: str) -> NoAnalitico:
+        # índice por id guardado na própria instância, fora dos campos (não entra no hash, no asdict nem na igualdade);
+        # 22/11/2026, travamento ao dimensionar: a busca linear em cada estação de cada barra custava minutos
+        indice = self.__dict__.get("_indice_nos")
+        if indice is None:
+            indice = {}
+            for n in self.nos:
+                indice.setdefault(n.id, n)             # o primeiro com o id, como a busca linear
+            object.__setattr__(self, "_indice_nos", indice)
+        if ident in indice:
+            return indice[ident]
         return next(n for n in self.nos if n.id == ident)
 
     def offset(self, ident: str | None) -> Offset | None:

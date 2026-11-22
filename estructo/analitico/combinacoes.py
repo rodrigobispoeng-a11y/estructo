@@ -194,8 +194,11 @@ def _soma(dicts, fatores) -> dict:
     return total
 
 
-def combinar(resultados: dict[str, ss.ResultadoSnapshot], c: CombinacaoAnalise) -> ResultadoCombinado:
-    """Superposição dos resultados dos casos (mesmo snapshot e mesmo conjunto de rigidez)."""
+def _conferir_superposicao(resultados: dict[str, ss.ResultadoSnapshot], c: CombinacaoAnalise) -> tuple:
+    """(casos usados, conjunto de rigidez, avisos) da combinação, com as recusas da superposição (snapshots ou
+    conjuntos de rigidez diferentes), SEM somar nada. Separado de `combinar` em 22/11/2026 (travamento ao
+    dimensionar): `esforcos_combinados` e `deslocamento_combinado` chamavam `combinar` em cada estação de cada barra só
+    pelas recusas, somando a grelha inteira a cada ponto (minutos por pavimento no edifício-modelo)."""
     usados = [resultados[n] for n, _f in c.parcelas]
     if len({r.hash_snapshot for r in usados}) > 1:
         raise ValueError(f"{c.nome}: casos de snapshots diferentes não se superpõem")
@@ -213,6 +216,12 @@ def combinar(resultados: dict[str, ss.ResultadoSnapshot], c: CombinacaoAnalise) 
         conjunto = usados[0].conjunto
     if c.finalidade in (cb.CARACTERISTICA, cb.FREQUENTE, cb.QUASE_PERMANENTE) and conjunto.startswith("ELU"):
         avisos += (f"G06-ELS-CONJUNTO: {c.nome} de serviço com os casos resolvidos na rigidez {conjunto}",)
+    return usados, conjunto, avisos
+
+
+def combinar(resultados: dict[str, ss.ResultadoSnapshot], c: CombinacaoAnalise) -> ResultadoCombinado:
+    """Superposição dos resultados dos casos (mesmo snapshot e mesmo conjunto de rigidez)."""
+    usados, conjunto, avisos = _conferir_superposicao(resultados, c)
     fat = [f for _n, f in c.parcelas]
     return ResultadoCombinado(c, usados[0].hash_snapshot, conjunto,
                               _soma([r.deslocamentos for r in usados], fat), _soma([r.reacoes for r in usados], fat),
@@ -221,8 +230,34 @@ def combinar(resultados: dict[str, ss.ResultadoSnapshot], c: CombinacaoAnalise) 
 
 
 # --- esforços ao longo da barra ---------------------------------------------------------------------------------
+def _indice(snap: ct.AnalysisSnapshot) -> dict:
+    """Barras, offsets e cargas por barra e caso do snapshot, montados uma vez e guardados na instância (fora dos
+    campos: não entram no hash nem na igualdade). 22/11/2026, travamento ao dimensionar: as buscas lineares em cada
+    estação de cada barra (barra pelo id, todas as cargas do snapshot) custavam minutos por pavimento."""
+    idx = snap.__dict__.get("_indice_combinacoes")
+    if idx is None:
+        barras: dict = {}
+        for b in snap.barras:
+            barras.setdefault(b.id, b)
+        cargas: dict = {}
+        for c in snap.cargas:
+            cargas.setdefault((c.barra_id, c.caso), []).append(c)
+        concentradas: dict = {}
+        for c in snap.cargas_concentradas:
+            concentradas.setdefault((c.barra_id, c.caso), []).append(c)
+        idx = {"barras": barras, "offsets": {o.id: o for o in snap.offsets}, "cargas": cargas,
+               "concentradas": concentradas}
+        object.__setattr__(snap, "_indice_combinacoes", idx)
+    return idx
+
+
+def _barra(snap: ct.AnalysisSnapshot, barra_id: str) -> ct.BarraAnalitica:
+    b = _indice(snap)["barras"].get(barra_id)
+    return b if b is not None else next(x for x in snap.barras if x.id == barra_id)
+
+
 def _comprimento(snap: ct.AnalysisSnapshot, b: ct.BarraAnalitica) -> float:
-    return ss._comprimento(snap, b, {o.id: o for o in snap.offsets})
+    return ss._comprimento(snap, b, _indice(snap)["offsets"])
 
 
 def _local(v, eixos) -> tuple[float, float, float]:
@@ -232,13 +267,12 @@ def _local(v, eixos) -> tuple[float, float, float]:
 def _cargas_locais(snap, barra_id: str, caso: str, eixos, L: float):
     """[(a, b, q_local)] uniformes e [(p, F_local, M_local)] concentradas do caso na barra."""
     unif, pont = [], []
-    for c in snap.cargas:
-        if c.caso == caso and c.barra_id == barra_id:
-            a, b = c.trecho if c.trecho is not None else (0.0, L)
-            unif.append((a, min(b, L), _local(c.q, eixos)))
-    for c in snap.cargas_concentradas:
-        if c.caso == caso and c.barra_id == barra_id:
-            pont.append((min(c.posicao, L), _local(c.forca, eixos), _local(c.momento, eixos)))
+    idx = _indice(snap)
+    for c in idx["cargas"].get((barra_id, caso), ()):
+        a, b = c.trecho if c.trecho is not None else (0.0, L)
+        unif.append((a, min(b, L), _local(c.q, eixos)))
+    for c in idx["concentradas"].get((barra_id, caso), ()):
+        pont.append((min(c.posicao, L), _local(c.forca, eixos), _local(c.momento, eixos)))
     return unif, pont
 
 
@@ -272,7 +306,7 @@ def _confere(snap: ct.AnalysisSnapshot, resultado: ss.ResultadoSnapshot) -> None
 def esforcos_na_estacao(snap: ct.AnalysisSnapshot, resultado: ss.ResultadoSnapshot, est: Estacao) -> tuple:
     """(N, Vy, Vz, T, My, Mz) na estação, eixos locais da barra, para um caso resolvido."""
     _confere(snap, resultado)
-    b = next(x for x in snap.barras if x.id == est.barra)
+    b = _barra(snap, est.barra)
     eixos = resultado.eixos[b.id]
     L = _comprimento(snap, b)
     unif, pont = _cargas_locais(snap, b.id, resultado.caso, eixos, L)
@@ -284,7 +318,7 @@ def estacoes(snap: ct.AnalysisSnapshot, barra_id: str,
              divisoes: int = int(cr.POR_CHAVE["analise_divisoes_barra"].padrao)) -> list[Estacao]:
     """Pontas, malha de `divisoes` trechos (critério analise_divisoes_barra), pontos de carga concentrada (esq e dir,
     também nas pontas: a carga em L entra em "dir" e fica fora de "esq") e cortes das cargas parciais."""
-    b = next(x for x in snap.barras if x.id == barra_id)
+    b = _barra(snap, barra_id)
     L = _comprimento(snap, b)
     xs = {round(L * k / divisoes, 9) for k in range(divisoes + 1)}
     for c in snap.cargas:
@@ -364,7 +398,7 @@ def deslocamento_na_estacao(snap: ct.AnalysisSnapshot, resultado: ss.ResultadoSn
     parcela das cargas no vão com as pontas presas (superposição, exata no elemento de Euler-Bernoulli). E·I do
     material e do conjunto do caso; barra com trecho P1 ou girada aos eixos principais é recusada."""
     _confere(snap, resultado)
-    b = next(x for x in snap.barras if x.id == est.barra)
+    b = _barra(snap, est.barra)
     if b.tipo == "elo_rigido" or (b.mola_i is not None and b.mola_i.comprimento) or \
             (b.mola_j is not None and b.mola_j.comprimento):
         raise ValueError(f"S4-FLECHA-BARRA: barra {b.id} com trecho P1 ou elo rígido")
@@ -391,7 +425,7 @@ def deslocamento_na_estacao(snap: ct.AnalysisSnapshot, resultado: ss.ResultadoSn
 def deslocamento_combinado(snap, resultados: dict[str, ss.ResultadoSnapshot], c: CombinacaoAnalise,
                            est: Estacao) -> tuple[float, float, float]:
     """Superposição linear dos deslocamentos dos casos na estação, com as mesmas recusas de `combinar`."""
-    combinar(resultados, c)
+    _conferir_superposicao(resultados, c)
     total = [0.0, 0.0, 0.0]
     for caso, f in c.parcelas:
         total = [t + f * x for t, x in zip(total, deslocamento_na_estacao(snap, resultados[caso], est))]
@@ -400,7 +434,7 @@ def deslocamento_combinado(snap, resultados: dict[str, ss.ResultadoSnapshot], c:
 
 def esforcos_combinados(snap, resultados: dict[str, ss.ResultadoSnapshot], c: CombinacaoAnalise,
                         est: Estacao) -> tuple[float, ...]:
-    combinar(resultados, c)                        # mesmas recusas da superposição
+    _conferir_superposicao(resultados, c)          # mesmas recusas da superposição, sem somar a grelha
     total = [0.0] * 6
     for caso, f in c.parcelas:
         v = esforcos_na_estacao(snap, resultados[caso], est)
@@ -423,7 +457,7 @@ def envoltoria(snap, resultados, combs: list[CombinacaoAnalise], ests: list[Esta
 
 
 def origem_da_barra(snap: ct.AnalysisSnapshot, resultado: ss.ResultadoSnapshot, barra_id: str) -> OrigemBarra:
-    b = next(x for x in snap.barras if x.id == barra_id)
+    b = _barra(snap, barra_id)
     o = b.origem[0]
     zero = (0.0, 0.0, 0.0)
     return OrigemBarra(b.id, o.elemento_id, o.intervalo, o.ocorrencia, _comprimento(snap, b), resultado.eixos[b.id],

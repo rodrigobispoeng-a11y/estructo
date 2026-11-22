@@ -2,6 +2,10 @@
 do TQS: área gráfica com as barras, os nós e os apoios; barra de seleção do pavimento, do caso ou combinação e do
 resultado (cargas, momento fletor, cortante, torçor, deslocamento, reações); árvore dos elementos; painel com os dados
 do elemento escolhido (tabela das estações). A grelha é vista e analisada por pavimento (Eng. Rodrigo, 17/11/2026).
+Pedidos de 22/11/2026 (aberto também do editor de armaduras): esforços das lajes por barra da grelha ou por metro de
+seção, e as envoltórias de máximos e de mínimos de cada finalidade na lista de casos e combinações. Fatia 4 de lajes
+(«faixas como o TQS»): a aba «Memória da laje» mostra o caminho de cada armadura, do pico da grelha à barra; as
+faixas ficam sobre a planta do pavimento (`faixas_lajes`, pedido de 22/11).
 
 O dado vem de `estructo.analitico.visualizador_grelha` (sem Qt); esta tela só pinta. Valores na unidade de
 apresentação do projeto (tf, tf·m e cm no perfil TQS). Fundo escuro, como a área gráfica do TQS.
@@ -13,8 +17,8 @@ import math
 from PySide6.QtCore import QPointF, QRectF, Qt, Signal
 from PySide6.QtGui import QBrush, QColor, QFont, QPainter, QPainterPath, QPen, QPolygonF
 from PySide6.QtWidgets import (
-    QCheckBox, QComboBox, QHBoxLayout, QHeaderView, QLabel, QSlider, QSplitter, QTableWidget, QTableWidgetItem,
-    QTreeWidget, QTreeWidgetItem, QVBoxLayout, QWidget)
+    QCheckBox, QComboBox, QHBoxLayout, QHeaderView, QLabel, QPlainTextEdit, QSlider, QSplitter, QTableWidget,
+    QTableWidgetItem, QTabWidget, QTreeWidget, QTreeWidgetItem, QVBoxLayout, QWidget)
 
 from estructo import unidades as un
 from estructo.analitico import visualizador_grelha as vg
@@ -55,6 +59,7 @@ class AreaGrelha(QWidget):
         self.mostrar_valores = True
         self.mostrar = {"viga": True, "laje": True}
         self.selecionado = ""
+        self.por_metro = False
         self._t = None
 
     # --- transformação planta → tela
@@ -239,7 +244,8 @@ class AreaGrelha(QWidget):
         if self.resultado in vg.GRANDEZAS:
             mx, u = _apresentar(c.maximo, c.grandeza)
             mn, _ = _apresentar(c.minimo, c.grandeza)
-            linhas.append(f"máx. {_fmt(mx)}  mín. {_fmt(mn)}  ({u})")
+            pm = "/m nas lajes" if getattr(self, "por_metro", False) and c.grandeza != "w" else ""
+            linhas.append(f"máx. {_fmt(mx)}  mín. {_fmt(mn)}  ({u}{pm})")
         for i, t in enumerate(linhas):
             pintor.drawText(QPointF(14, 22 + 16 * i), t)
         pintor.setPen(QColor(CORES.ambar))
@@ -279,6 +285,7 @@ class VisualizadorGrelha(QWidget):
         self.setWindowTitle(f"Estructo • Visualizador de grelha • {edificio.nome}")
         self.proc = None
         self._cache: dict[str, object] = {}
+        self._lajes: dict[str, object] = {}       # pavimento → lajes.processamento.ProcessamentoLajes
 
         topo = QHBoxLayout()
         self.pavimento = QComboBox()
@@ -296,14 +303,21 @@ class VisualizadorGrelha(QWidget):
         self.vigas, self.lajes = QCheckBox("Vigas"), QCheckBox("Lajes")
         for c in (self.vigas, self.lajes):
             c.setChecked(True)
+        self.unidade_laje = QComboBox()
+        self.unidade_laje.setObjectName("esforcosLaje")
+        self.unidade_laje.addItem("Por barra da grelha", False)
+        self.unidade_laje.addItem("Por metro de seção", True)
+        self.unidade_laje.setToolTip("Esforços das barras de laje: o da barra da grelha ou dividido pela largura "
+                                     "tributária dela (por metro de seção)")
         self.valores = QCheckBox("Valores")
         self.valores.setChecked(True)
+
         self.escala = QSlider(Qt.Orientation.Horizontal)
         self.escala.setRange(20, 300)
         self.escala.setValue(100)
         self.escala.setFixedWidth(110)
         for rotulo, w in (("Pavimento", self.pavimento), ("Caso ou combinação", self.combinacao),
-                          ("Resultado", self.resultado)):
+                          ("Resultado", self.resultado), ("Lajes", self.unidade_laje)):
             topo.addWidget(QLabel(rotulo))
             topo.addWidget(w)
         topo.addSpacing(12)
@@ -330,7 +344,14 @@ class VisualizadorGrelha(QWidget):
         dl.setContentsMargins(6, 6, 6, 6)
         dl.addWidget(QLabel("Dados do elemento"))
         dl.addWidget(self.titulo_dados)
-        dl.addWidget(self.tabela, 1)
+        self.memoria = QPlainTextEdit()
+        self.memoria.setObjectName("memoriaLaje")
+        self.memoria.setReadOnly(True)
+        self.memoria.setPlaceholderText("Escolha uma laje para ver a memória do dimensionamento")
+        self.abas = QTabWidget()
+        self.abas.addTab(self.tabela, "Estações")
+        self.abas.addTab(self.memoria, "Memória da laje")
+        dl.addWidget(self.abas, 1)
 
         divisao = QSplitter(Qt.Orientation.Horizontal)
         divisao.addWidget(self.arvore)
@@ -345,8 +366,10 @@ class VisualizadorGrelha(QWidget):
         self.pavimento.currentIndexChanged.connect(lambda _i: self.carregar())
         self.combinacao.currentIndexChanged.connect(lambda _i: self.redesenhar())
         self.resultado.currentIndexChanged.connect(lambda _i: self.redesenhar())
+        self.unidade_laje.currentIndexChanged.connect(lambda _i: self.redesenhar())
         for c in (self.vigas, self.lajes, self.valores):
             c.toggled.connect(lambda _v: self.redesenhar())
+        self.abas.currentChanged.connect(lambda _i: self._atualizar_laje())
         self.escala.valueChanged.connect(lambda _v: self.redesenhar())
         self.area.elementoClicado.connect(self.escolher)
         self.arvore.itemClicked.connect(lambda it, _c: self.escolher(it.data(0, Qt.ItemDataRole.UserRole) or ""))
@@ -377,6 +400,9 @@ class VisualizadorGrelha(QWidget):
         self.proc = self._cache[pid]
         self.combinacao.blockSignals(True)
         self.combinacao.clear()
+        self._envoltorias = vg.envoltorias(self.proc.combinacoes)
+        for i, e in enumerate(self._envoltorias):
+            self.combinacao.addItem(e.nome, ("env", i))
         for c in self.proc.combinacoes:
             self.combinacao.addItem(f"{c.nome} ({c.finalidade})", ("comb", c.nome))
         for c in self.proc.snapshot.casos:
@@ -402,7 +428,13 @@ class VisualizadorGrelha(QWidget):
 
     def _combinacao(self):
         tipo, nome = self.combinacao.currentData()
+        if tipo == "env":
+            return self._envoltorias[nome]
         return self.proc.combinacao(nome) if tipo == "comb" else vg.combinacao_do_caso(nome)
+
+    @property
+    def por_metro(self) -> bool:
+        return bool(self.unidade_laje.currentData())
 
     def redesenhar(self) -> None:
         if self.proc is None:
@@ -412,12 +444,13 @@ class VisualizadorGrelha(QWidget):
         grandeza = res if res in vg.GRANDEZAS else "M"
         tipos = tuple(t for t, cb in (("viga", self.vigas), ("laje", self.lajes)) if cb.isChecked())
         self.area.cena = vg.cena(self.proc.snapshot, self.proc.resultados, c, grandeza, self.proc.pavimento_id,
-                                 self._nomes(), tipos=tipos)
+                                 self._nomes(), tipos=tipos, por_metro=self.por_metro)
+        self.area.por_metro = self.por_metro
         self.area.resultado = res
         self.area.mostrar = {"viga": self.vigas.isChecked(), "laje": self.lajes.isChecked()}
         self.area.mostrar_valores = self.valores.isChecked()
         self.area.escala = self.escala.value() / 100.0
-        self.area.cargas = self._cargas(c)
+        self.area.cargas = {} if isinstance(c, vg.Envoltoria) else self._cargas(c)
         self.area.update()
         if self.area.selecionado:
             self.escolher(self.area.selecionado)
@@ -440,9 +473,11 @@ class VisualizadorGrelha(QWidget):
         nome = self._nomes().get(elemento_id, elemento_id)
         c = self._combinacao()
         barras = vg.barras_do_elemento(self.proc.snapshot, elemento_id)
-        linhas = vg.consulta(self.proc.snapshot, self.proc.resultados, c, barras)
-        um = un.unidade_de_apresentacao("momento")
-        uf = un.unidade_de_apresentacao("forca")
+        linhas = vg.consulta(self.proc.snapshot, self.proc.resultados, c, barras, por_metro=self.por_metro)
+        pm = "/m" if self.por_metro and any(e.id == elemento_id for e in (self._pav().lajes if self._pav() else ())) \
+            else ""
+        um = un.unidade_de_apresentacao("momento") + pm
+        uf = un.unidade_de_apresentacao("forca") + pm
         self.titulo_dados.setText(f"{nome} • {c.nome} • {len(barras)} barra(s) da grelha")
         self.tabela.setHorizontalHeaderLabels(["s (m)", f"M ({um})", f"V ({uf})", f"T ({um})", "w (cm)"])
         self.tabela.setRowCount(len(linhas))
@@ -460,3 +495,33 @@ class VisualizadorGrelha(QWidget):
                 for k in range(grupo.childCount()):
                     it = grupo.child(k)
                     it.setSelected(it.data(0, Qt.ItemDataRole.UserRole) == elemento_id)
+        self._atualizar_laje()
+
+    # --- faixas e memória da laje (fatia 4 de lajes)
+    def processamento_lajes(self):
+        """As lajes do pavimento processadas sobre a grelha já resolvida (uma vez por pavimento)."""
+        from estructo.lajes import processamento as lp
+        pid = self.pavimento.currentData()
+        if pid not in self._lajes:
+            self._lajes[pid] = lp.processar_pavimento(self.projeto, self.edificio, pid, proc=self.proc)
+        return self._lajes[pid]
+
+    def _atualizar_laje(self) -> None:
+        from estructo.lajes import memoria as me
+        sel = self.area.selecionado
+        pav = self._pav()
+        e_laje = bool(sel) and pav is not None and any(x.id == sel for x in pav.lajes)
+        quer = self.abas.currentWidget() is self.memoria
+        if not (e_laje and quer and self.proc is not None):
+            if not e_laje:
+                self.memoria.setPlainText("")
+            self.area.update()
+            return
+        res = self.processamento_lajes()
+        lpj = res.lajes.get(sel)
+        if lpj is None:
+            txt = "Laje fora do processamento de lajes maciças"
+        else:
+            txt = me.texto(me.memoria_laje(lpj, res.lajes))
+        self.memoria.setPlainText(txt)
+        self.area.update()

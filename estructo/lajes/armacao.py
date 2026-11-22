@@ -23,7 +23,6 @@ from dataclasses import dataclass, field
 from estructo.desenho import distribuicao as ds
 from estructo.lajes import dimensionamento as dm
 
-COMERCIAL = 12.0      # m (NBR 7480)
 
 
 @dataclass
@@ -35,6 +34,7 @@ class Faixa:
     quantidade: int
     lado: str = ""
     direcao: str = ""          # das barras (posições iguais em direções diferentes dividem a marca)
+    chave: str = ""            # a faixa de esforços de origem: "x"/"y" (positivos) ou o lado (negativos; fatia 4)
 
 
 @dataclass
@@ -124,15 +124,19 @@ def armar(dim: dm.DimensionamentoLaje, dobra_extremo: bool = True, negativo_subm
             frac = 2 / 3 if d == painel.direcao_secundaria else 1 / 3
             if not painel.uma_direcao:                 # duas direções: a 1/5 e a 4/5, as chamadas cabem entre os
                 frac = 0.8 if d == painel.direcao_secundaria else 0.2        # cruzamentos (22/11/2026)
+            if apa.vizinha_id:          # a barra da laje vizinha chega pelo mesmo eixo: esta fica 1/10 do vão
+                frac += 0.1             # deslocada, para as duas não se emendarem no desenho (fatia 3, 22/11/2026)
             f0, f1 = painel.faces(outra)
             faixa = _faixa_reta(painel, d, cam.espacamento, f0 + frac * (f1 - f0), a, b)
+            faixa.chave = d
             # as dobras vão sempre até o cobrimento de cima (Eng. Rodrigo, 22/11/2026): a camada de baixo (a 1ª, a
             # principal) dobra h − 2c; a de cima, apoiada nela, h − 2c − ø da de baixo, arredondada para baixo para
             # não furar o cobrimento
             alto = dobra
             if cam is not dim.camadas[0]:
                 alto = int(math.floor((h - 2 * c) * 100 - dim.camadas[0].bitola / 10 + 1e-6))
-            pernas = (alto if dobra_extremo else 0, alto if dobra_extremo else 0)
+            # dobra só na ponta sobre apoio extremo; na viga comum com a laje vizinha a barra acaba reta (fatia 3)
+            pernas = tuple(alto if dobra_extremo and not painel.apoios[ld].vizinha_id else 0 for ld in (la, lb))
             trechos = [pernas[0], _cm(b - a), pernas[1]]
         else:                                         # negativo de borda: lado
             lado = cam.lado
@@ -157,6 +161,7 @@ def armar(dim: dm.DimensionamentoLaje, dobra_extremo: bool = True, negativo_subm
             # no meio do lado: a chamada fica longe das faixas das bordas vizinhas, que cruzam perto dos cantos
             frac = 0.5
             faixa = _faixa_reta(painel, d, cam.espacamento, o0 + frac * (o1 - o0), a, b, lado)
+            faixa.chave = lado
             # [dobra na viga, reta, dobra na laje]; a planta vira a barra conforme o lado (as quatro bordas iguais
             # continuam com uma marca só)
             trechos = [dobra_viga, reta, dobra]
@@ -170,7 +175,122 @@ def armar(dim: dm.DimensionamentoLaje, dobra_extremo: bool = True, negativo_subm
             continue
         p.marca = len(arm.posicoes) + 1
         arm.posicoes.append(p)
-    for p in arm.posicoes:
-        if p.comprimento_cm > COMERCIAL * 100:
-            arm.avisos.append(f"{p.nome}: C = {p.comprimento_cm} cm passa da barra comercial de 12 m (emenda: L.7e)")
+    arm.avisos += avisos_corte_dobra(arm.posicoes)
     return arm
+
+
+def avisos_corte_dobra(posicoes) -> list:
+    """Os avisos de corte, dobra e transporte comuns aos detalhes (`fundacoes.blocos.armacao.avisos_corte_dobra`:
+    barra acima de 12 m, peça dobrada maior que a carreta), no lugar do aviso próprio de 12 m (22/11/2026)."""
+    from types import SimpleNamespace
+
+    from estructo.fundacoes.blocos.armacao import avisos_corte_dobra as avisos
+    return list(avisos([SimpleNamespace(marca=p.marca, familia="laje", comprimento_cm=p.comprimento_cm,
+                                        trechos=list(p.trechos)) for p in posicoes]))
+
+
+def armar_continuidade(pa, lado_a: str, pb, cam, cobrimento: float, negativo_submultiplo: bool = True,
+                       negativo_minimo_cm: int = 100, fracao_vao: float = 0.25) -> PosicaoLaje:
+    """A barra do negativo de continuidade sobre a viga do lado `lado_a` de `pa` (com `pb` do outro lado), fatia 3
+    (22/11/2026):
+    - reta da face da viga até `fracao_vao` × o maior dos menores vãos das duas lajes além de cada face (critério
+      `lajes_negativo_continuidade_fracao`, padrão 0,25: Carvalho e Figueiredo Filho, 4ª ed., 2014, item 3.11;
+      a NBR 6118:2023 19.3.3.3 remete ao diagrama, hipótese da D-443);
+    - as duas pontas dobradas para baixo, até o cobrimento de baixo de cada laje (h − 2c);
+    - C submúltiplo de 1200 cm (D-441): a reta cresce igualmente para os dois lados;
+    - distribuída no vão livre do lado, como o negativo de borda."""
+    d = cam.direcao
+    e = {"x0": pa.x0, "x1": pa.x1, "y0": pa.y0, "y1": pa.y1}[lado_a]
+    b = pa.apoios[lado_a].b
+    ext = fracao_vao * max(pa.lx, pb.lx)
+    menor, maior = (pa, pb) if lado_a in ("x1", "y1") else (pb, pa)       # a laje de coordenada menor primeiro
+    d0, d1 = _cm(menor.h - 2 * cobrimento), _cm(maior.h - 2 * cobrimento)
+    a, z = e - b / 2 - ext, e + b / 2 + ext
+    reta = _cm(z - a)
+    if negativo_submultiplo:
+        extra = submultiplo_usina(d0 + reta + d1, negativo_minimo_cm) - (d0 + reta + d1)
+        a -= (extra // 2) / 100
+        reta += extra
+        z = a + reta / 100
+    o0, o1 = pa.eixos("y" if d == "x" else "x")
+    faixa = _faixa_reta(pa, d, cam.espacamento, o0 + 0.5 * (o1 - o0), a, z, "")
+    faixa.chave = lado_a
+    return PosicaoLaje(0, cam.papel, cam.face, d, cam.bitola, cam.espacamento, [d0, reta, d1], [faixa])
+
+
+def _faixa_na_regiao(painel, direcao: str, s: float, a: float, b: float, t0: float, t1: float, lado: str,
+                     chave: str) -> Faixa:
+    """Barras na `direcao`, reta de a a b, distribuídas só na largura [t0, t1] da faixa de esforços (cortada no vão
+    livre da outra direção): 1ª e última a s/2 das bordas, n pela regra da faixa (D-141)."""
+    outra = "y" if direcao == "x" else "x"
+    f0, f1 = painel.faces(outra)
+    t0, t1 = max(t0, f0), min(t1, f1)
+    c0, c1 = t0 + s / 2, t1 - s / 2
+    n = ds.quantidade(max(c1 - c0, 0.0), s) if t1 - t0 > s / 2 else 0
+
+    def pt(u, v):
+        return (u, v) if direcao == "x" else (v, u)
+
+    meio = 0.5 * (t0 + t1)
+    return Faixa([pt(a, meio), pt(b, meio)], pt(0.5 * (a + b), c0), pt(0.5 * (a + b), max(c1, c0)), n, lado,
+                 direcao, chave)
+
+
+def armar_pelas_faixas(lp, regioes) -> list:
+    """Fatia 4 (22/11/2026): as posições das chaves com faixas separadas (homogeneização) ou editadas pelo usuário
+    (explodir, juntar, cortar, grips) passam a seguir as faixas de esforços, uma posição por faixa:
+    - bitola e espaçamento da faixa (Md dela);
+    - distribuição só na largura da faixa;
+    - positivo: a mesma barra de apoio a apoio quando a faixa cobre o vão; encurtada pelo grip, reta de a0 a a1;
+    - negativo de borda: a ponta na viga fica; a da laje vai até o fim da faixa (comprimento do usuário, sem o
+      submúltiplo);
+    - negativo de continuidade: reta de a0 a a1, com as dobras de antes.
+    Devolve os avisos. As marcas são refeitas (posições iguais dividem a marca)."""
+    arm, pa = lp.armacao, lp.painel
+    avisos = []
+    chaves = {r.chave for r in regioes if r.laje_id == lp.laje_id and (r.editada or r.zona == "demais")}
+    for chave in sorted(chaves):
+        modelos = [(p, f) for p in arm.posicoes for f in p.faixas if f.chave == chave]
+        if not modelos:
+            continue
+        pos0, f0 = modelos[0]
+        (ma, mb) = (f0.eixo[0][0], f0.eixo[1][0]) if pos0.direcao == "x" else (f0.eixo[0][1], f0.eixo[1][1])
+        novas = []
+        for r in sorted((r for r in regioes if r.chave == chave and r.laje_id == lp.laje_id),
+                        key=lambda r: r.intervalos[1][0]):
+            (a0, a1), (t0, t1) = r.intervalos
+            trechos = list(pos0.trechos)
+            a, b = ma, mb
+            if pos0.face == dm.INFERIOR:
+                fa, fb = pa.faces(pos0.direcao)
+                if a0 > fa + 0.02 or a1 < fb - 0.02:          # encurtada pelo grip: reta, sem dobras
+                    a, b, trechos = a0, a1, [0, _cm(a1 - a0), 0]
+            elif pos0.papel == dm.NEGATIVA_CONTINUIDADE:
+                a, b = a0, a1
+                trechos = [trechos[0], _cm(b - a), trechos[2]]
+            else:                                              # borda: a ponta na viga fica
+                if chave in ("x0", "y0"):
+                    b = a1
+                else:
+                    a = a0
+                trechos = [trechos[0], _cm(b - a), trechos[2]]
+            fx_ = _faixa_na_regiao(pa, pos0.direcao, r.espacamento, a, b, t0, t1, f0.lado, chave)
+            if fx_.quantidade == 0:
+                avisos.append(f"faixa {chave} de {t0:.2f} a {t1:.2f} m sem barra (mais estreita que o espaçamento)")
+                continue
+            novas.append(PosicaoLaje(0, pos0.papel, pos0.face, pos0.direcao, r.bitola, r.espacamento, trechos, [fx_]))
+        for p, f in modelos:
+            p.faixas.remove(f)
+        arm.posicoes = [p for p in arm.posicoes if p.faixas] + novas
+    if chaves:
+        todas, arm.posicoes = arm.posicoes, []
+        for p in todas:
+            igual = next((q for q in arm.posicoes if (q.face, q.bitola, q.espacamento, q.trechos, q.papel)
+                          == (p.face, p.bitola, p.espacamento, p.trechos, p.papel)), None)
+            if igual is not None:
+                igual.faixas += p.faixas
+                continue
+            p.marca = len(arm.posicoes) + 1
+            arm.posicoes.append(p)
+        avisos += avisos_corte_dobra(arm.posicoes)
+    return avisos

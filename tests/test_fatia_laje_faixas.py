@@ -201,3 +201,36 @@ def test_edicao_das_faixas_explodir_juntar_cortar_esticar():
     assert laje.faixas_editadas and all(f["chave"] == "x" for f in laje.faixas_editadas)
     hist.executar(ef.comando(ed, laje, "x", None, "restaurar"))
     assert laje.faixas_editadas == []
+
+
+def test_detalhe_segue_as_faixas_editadas():
+    """O detalhe arma pelas faixas editadas. Oráculos: negativo de continuidade esticado 40 cm pelo grip → reta =
+    comprimento da faixa em cm; positivo cortado ao meio → duas posições (ou uma marca com duas faixas), cada uma com
+    n = quantidade(largura − s, s) barras na sua metade (regra da faixa, D-141)."""
+    import math
+    from estructo.desenho import distribuicao as ds
+    from estructo.lajes import armacao as am
+    from estructo.lajes import edicao_faixas as ef
+    from estructo.lajes import planta_faixas as pf
+    from estructo.modelo.comandos import Historico
+    proj, ed, ter = caso_duas(hv=0.60, peso_vigas=True, carga=2.0)
+    res = lp.processar_pavimento(proj, ed, ter.id)
+    hist = Historico(proj)
+    laje = ter.lajes[0]
+    neg = next(r for r in pf.cena(ed, ter, res, pf.NEGATIVOS, "x", 0.25).faixas if len(r.lajes) == 2)
+    (n0, n1), _t = neg.intervalos
+    hist.executar(ef.comando(ed, laje, neg.chave, ef.esticar([neg], neg, "a1", n1 + 0.40), "grip"))
+    pos = next(r for r in pf.cena(ed, ter, res, pf.POSITIVOS, "x", 0.25).faixas if r.laje_id == laje.id)
+    (_a0, _a1), (t0, t1) = pos.intervalos
+    tc = round((t0 + t1) / 2, 2)
+    hist.executar(ef.comando(ed, laje, "x", ef.cortar([pos], pos, tc), "cortar"))
+    res2 = lp.processar_pavimento(proj, ed, ter.id, proc=res.grelha)
+    l1 = res2.lajes[laje.id]
+    cont = [p for p in l1.armacao.posicoes if p.papel == dm.NEGATIVA_CONTINUIDADE]
+    assert len(cont) == 1 and cont[0].trechos[1] == math.ceil(round((n1 + 0.40 - n0) * 100, 6) - 1e-6)
+    faixas_x = [f for p in l1.armacao.posicoes if p.face == dm.INFERIOR for f in p.faixas if f.chave == "x"]
+    assert len(faixas_x) == 2
+    s = next(p.espacamento for p in l1.armacao.posicoes if p.face == dm.INFERIOR and p.direcao == "x")
+    f0, f1 = l1.painel.faces("y")
+    esperado = sorted(ds.quantidade(max(min(b, f1) - max(a, f0) - s, 0.0), s) for a, b in ((t0, tc), (tc, t1)))
+    assert sorted(f.quantidade for f in faixas_x) == esperado

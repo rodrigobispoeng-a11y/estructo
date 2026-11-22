@@ -112,6 +112,7 @@ def processar_pavimento(projeto, edificio, pavimento_id: str, ocorrencia: int = 
         lp.avisos += lp.dimensionamento.avisos + lp.armacao.avisos
     _continuidades(res, par, submultiplo, minimo,
                    float(_crit(projeto, edificio, "lajes_negativo_continuidade_fracao", pav.id)))
+    _pelas_faixas(res, malha)
     return res
 
 
@@ -143,3 +144,14 @@ def _continuidades(res, par, submultiplo: bool, minimo: int, fracao: float) -> N
             novos = [f"{cam.papel} {lado}: {a}" for a in cam.avisos] + am.avisos_corte_dobra([pos])
             lp.avisos += novos
 
+
+
+def _pelas_faixas(res, malha: float) -> None:
+    """Fatia 4 (22/11/2026): as lajes com faixas separadas ou editadas armam pelas faixas de esforços."""
+    from estructo.lajes import faixas as fx
+    for lp in sorted(res.lajes.values(), key=lambda x: x.nome):
+        if lp.armacao is None:
+            continue
+        regioes = fx.desenho_da_laje(lp, malha, res.lajes)
+        if any(r.laje_id == lp.laje_id and (r.editada or r.zona == "demais") for r in regioes):
+            lp.avisos += am.armar_pelas_faixas(lp, regioes)

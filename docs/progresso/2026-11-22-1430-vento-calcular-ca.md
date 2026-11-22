@@ -10,3 +10,9 @@
 - Captura: `docs/capturas/vento-calcular-ca.png` (edifício-exemplo de 16/11: 0°/180° Ca = 1,18; 90°/270° Ca = 1,25).
 
 Pendências: validação do Eng. Rodrigo (D-472: tolerância, digitalização, cota inicial padrão, comparação com o TQS).
+
+### 22/11/2026 14h50 UTC — precisão das curvas (pedido do Eng. Rodrigo)
+
+- Eixos calibrados por trechos entre linhas de grade (antes, reta única com resíduo de até 0,007 em log10) e grade 4×
+  mais fina (passo ~0,0063). Erro nos pontos das curvas: 0,022 → 0,007 (Figura 4) e 0,031 → 0,010 (Figura 5).
+- As figuras no PDF são imagens (~160 a 200 ppi), não vetores: 1 pixel da origem ≈ 0,005 a 0,01 em Ca.

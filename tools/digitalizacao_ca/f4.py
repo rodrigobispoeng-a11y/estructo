@@ -1,6 +1,8 @@
 import json, numpy as np
 j=json.load(open('f4_comps.json')); lab=np.load('f4_lab.npy'); cx,cy=j['cx'],j['cy']
-X=lambda x:10**np.polyval(cx,x); Y=lambda y:10**np.polyval(cy,y)
+import calib
+g=json.load(open('f4_grid.json'))
+X,Y,_,_=calib.eixos(cx,cy,[float(np.mean(p)) for p in g['cols']],[float(np.mean(p)) for p in g['rows']])
 cadeias={2.2:[0],2.1:[1],2.0:[2],1.9:[3],1.8:[4],1.7:[5],1.6:[6],1.5:[7],1.4:[16,8],1.3:[10],1.2:[25,21,13,9],
          1.1:[23,20,17,12],1.0:[26,15,11],0.9:[28,22,18,14],0.8:[29,24,19],0.7:[27]}
 out={}

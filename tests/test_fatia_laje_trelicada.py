@@ -320,3 +320,258 @@ def test_blocos_de_eps_em_cinza_claro():
     assert camadas_do_escritorio(c)["enchimentos"] == ("BLOCOEPS", 9)
     assert c.cor_enchimentos_pdf == "#C0C0C0"
     assert validar_criterios_pranchas(c) == []
+
+
+def _com_blocos(proj, ed, tipo):
+    from estructo.modelo import comandos as cmd
+    from estructo.modelo import enchimentos as en
+    hist = cmd.Historico(proj)
+    item = en.item_proprio("H12/30/100", "EPS", "Treliçada", 0.12, 1.00, 1.00, 0.30, 0.30, 0.0, 0.42)
+    hist.executar(en.distribuir_nas_lajes(ed, [l.id for l in tipo.lajes], item, 0.04, 0.0,
+                                          en.CriteriosDistribuicao(alinhamento=en.ALINHAMENTOS[1])))
+    return hist
+
+
+def test_peso_proprio_da_trelicada_pelos_blocos():
+    """S.5 (22/11/2026): a treliçada com os blocos pesa a maciça menos o volume dos blocos. L1 de 4,0 × 3,0 entre
+    eixos, vigas de 20: vão útil 3,8 × 2,8. Maciça recortada nos encontros (h = 0,16): 42,56 kN = 25 · 1,7024 m³ (o
+    número de antes, sem blocos). Blocos H12/30/100 (h 0,12, largura 0,30, comprimento 1,00): 7 fileiras, 6 de 0,30 e
+    a última cortada a 0,28 junto da V2; em cada fileira 3 inteiros de 1,00 e um de 0,80 (3,8 m). Volume dos blocos:
+    0,12 · 3,8 · (6 · 0,30 + 0,28) = 0,94848 m³. Peso próprio: 25 · (1,7024 − 0,94848) = 25 · 0,75392 = 18,848 kN."""
+    from estructo.cargas import somatorios as so
+    proj, ed, tipo = _duas()
+    l1 = tipo.lajes[0]
+
+    def pp():
+        return [p for p in so.somar(proj, ed, tipo.id).parcelas if p.caso == "PP" and p.elemento_id == l1.id]
+
+    antes = pp()
+    assert len(antes) == 1 and antes[0].total == pytest.approx(42.56)
+    _com_blocos(proj, ed, tipo)
+    depois = pp()
+    assert len(depois) == 1 and "28 blocos" in depois[0].descricao
+    assert depois[0].medida == pytest.approx(1.7024 - 0.12 * 3.8 * (6 * 0.30 + 0.28))
+    assert depois[0].total == pytest.approx(18.848)
+
+
+def _com_shaft():
+    """L1 com um shaft de 0,80 × 0,80 (x 1,6–2,4, y 1,1–1,9) lançado antes dos blocos (S.5, 22/11/2026)."""
+    proj, ed, tipo = _duas()
+    l1 = tipo.lajes[0]
+    tipo.aberturas.append(el.Abertura("A1", laje_id=l1.id, contorno=[(1.6, 1.1), (2.4, 1.1), (2.4, 1.9), (1.6, 1.9)]))
+    _com_blocos(proj, ed, tipo)
+    return proj, ed, tipo
+
+
+def test_shaft_nervuras_e_trechos_das_vigotas():
+    """Fileiras de blocos (larg. 0,30) em y 0,25 … 2,35 e a última cortada (0,28) em 2,76; vigotas no meio dos
+    intervalos: 0,46; 0,88; 1,30; 1,72; 2,14; 2,56. O shaft (y 1,1–1,9) corta as fileiras 1,09, 1,51 e 1,93; as
+    nervuras transversais (P.14f, 0,10 encostadas no shaft) vão uma fileira além: da face de baixo da 0,67 (0,52) à de
+    cima da 2,35 (2,50), em x 1,5–1,6 e 2,4–2,5. Vigotas cortadas: 1,30 e 1,72 (dentro de 1,1–1,9). Cada uma vira
+    duas: da face da V3 (0,1) à face da nervura (1,5), apoio 10 (V3 de 20) e 5 (metade da nervura); e de 2,5 à face
+    da V4 (3,9), apoios 5 e 10. Vão livre 1,40 m."""
+    from estructo.lajes import trelicada as tl
+    from estructo.modelo import enchimentos as en
+    proj, ed, tipo = _com_shaft()
+    l1 = tipo.lajes[0]
+    vigas, pilares, aberturas = en.obstaculos_da_planta(ed, tipo.id)
+    nerv = en.nervuras_das_aberturas_da_laje(l1, vigas, pilares, aberturas)
+    caixas = sorted((round(min(x for x, _ in r), 3), round(max(x for x, _ in r), 3),
+                     round(min(y for _, y in r), 3), round(max(y for _, y in r), 3)) for r in nerv)
+    assert caixas == [(1.5, 1.6, 0.52, 2.5), (2.4, 2.5, 0.52, 2.5)]
+    coords = tl.vigotas_dos_enchimentos(en.cubetas_da_laje(l1), "x", (0.1, 2.9), en.base_da_vigota(l1.nervura.forma))
+    assert coords == pytest.approx([0.46, 0.88, 1.30, 1.72, 2.14, 2.56])
+
+    class _Apoio:
+        b = 0.20
+
+    class _Painel:
+        apoios = {"x0": _Apoio(), "x1": _Apoio()}
+
+        def faces(self, d):
+            return (0.1, 3.9)
+
+        def lados_da_direcao(self, d):
+            return ("x0", "x1")
+
+    trechos, avisos = tl.trechos_das_vigotas(_Painel(), "x", coords, aberturas, nerv)
+    assert avisos == []
+    assert trechos == {1.3: [(0.1, 1.5, 10, 5), (2.5, 3.9, 5, 10)], 1.72: [(0.1, 1.5, 10, 5), (2.5, 3.9, 5, 10)]}
+
+
+def test_shaft_na_grelha_da_trelicada():
+    """S.5: com os blocos, a grelha da L1 tem uma linha por vigota (as seis coordenadas acima), as das vigotas 1,30 e
+    1,72 interrompidas no shaft (sem barra entre x 1,6 e 2,4), e as nervuras transversais do shaft como linhas em
+    x = 1,55 e 2,45, só de y 0,52 a 2,50, com seção retangular 0,10 × 0,16."""
+    from collections import defaultdict
+    from estructo.analitico import grelha as gr
+    proj, ed, tipo = _com_shaft()
+    l1 = tipo.lajes[0]
+    snap = gr.gerar(proj, ed, tipo.id)
+    nos = {n.id: n for n in snap.nos}
+    secoes = {s.id: s for s in snap.secoes}
+    linhas = defaultdict(list)
+    for b in snap.barras:
+        if b.origem[0].elemento_id != l1.id:
+            continue
+        a, c = nos[b.no_i], nos[b.no_j]
+        if abs(a.y - c.y) < 1e-9:
+            linhas[("x", round(a.y, 3))].append((min(a.x, c.x), max(a.x, c.x), b.secao_id))
+        else:
+            linhas[("y", round(a.x, 3))].append((min(a.y, c.y), max(a.y, c.y), b.secao_id))
+    assert sorted(c for d, c in linhas if d == "x") == [0.46, 0.88, 1.3, 1.72, 2.14, 2.56]
+    for c in (1.3, 1.72):
+        assert not any(a < 2.4 - 1e-6 and b > 1.6 + 1e-6 for a, b, _ in linhas[("x", c)])
+    for c in (0.46, 0.88, 2.14, 2.56):
+        assert any(a < 2.0 < b for a, b, _ in linhas[("x", c)])
+    for c in (1.55, 2.45):
+        trechos = linhas[("y", c)]
+        assert min(a for a, _, _ in trechos) == pytest.approx(0.52)
+        assert max(b for _, b, _ in trechos) == pytest.approx(2.50)
+        for _, _, s in trechos:
+            assert secoes[s].area == pytest.approx(0.10 * 0.16)
+
+
+def test_shaft_na_planta_positiva():
+    """A positiva desenha o shaft (contorno e as duas diagonais) e as vigotas cortadas ficam em tipos próprios de
+    5 + 140 + 10 e 10 + 140 + 5 cm, com os inícios em x 0,1 e 2,5."""
+    from estructo.aplicacoes import trelicada_desenho as td
+    from estructo.lajes import processamento as lpr
+    proj, ed, tipo = _com_shaft()
+    res = lpr.processar_pavimento(proj, ed, tipo.id)
+    l1 = next(x for x in res.lajes.values() if x.nome == "L1")
+    assert l1.ok, l1.erro
+    cortados = sorted(((t.lap_e, t.liv, t.lap_d), sorted(t.coords), sorted(t.inicios))
+                      for t in l1.trelicada.tipos if t.liv == 140)
+    assert cortados == [((5, 140, 10), [1.3, 1.72], [2.5, 2.5]), ((10, 140, 5), [1.3, 1.72], [0.1, 0.1])]
+    doc = td.documento_montagem(ed, tipo, [x for x in res.lajes.values() if x.trelicada is not None])
+    linhas = {tuple(sorted(map(tuple, o.primitiva.pontos))) for o in doc.objetos
+              if o.primitiva is not None and o.primitiva.tipo == "Linha"}
+    assert ((1.6, 1.1), (2.4, 1.9)) in linhas and ((1.6, 1.9), (2.4, 1.1)) in linhas
+
+
+def test_negativa_da_trelicada_mostra_os_blocos():
+    """Pedido de 22/11/2026 12h47 Cuiabá: a negativa da treliçada mostra os blocos de EPS no nível «Enchimentos» (cinza
+    claro na saída). L1 e L2 com 28 blocos cada (7 fileiras × 4 peças): 56 contornos."""
+    from estructo.aplicacoes import laje_desenho as ld
+    from estructo.desenho.saida_folha import categoria_do_nivel
+    from estructo.lajes import processamento as lpr
+    proj, ed, tipo = _duas()
+    _com_blocos(proj, ed, tipo)
+    res = lpr.processar_pavimento(proj, ed, tipo.id)
+    doc = ld.documento(ed, tipo, [x for x in res.lajes.values() if x.armacao is not None], dm.SUPERIOR)
+    blocos = [o for o in doc.objetos if o.nivel == ld.N_ENCHIMENTO]
+    assert len(blocos) == 56
+    assert categoria_do_nivel(next(n.nome for n in doc.niveis if n.numero == ld.N_ENCHIMENTO)) == "enchimentos"
+
+
+
+def test_blocos_de_eps_por_baixo_dos_demais_elementos():
+    """Pedido do Eng. Rodrigo (22/11/2026 13h01 Cuiabá): as linhas dos blocos ficam inteiras (fechadas) e por baixo
+    de todos os demais elementos: primeiras no documento e, no DXF da folha, logo depois das hachuras."""
+    from estructo.aplicacoes import laje_desenho as ld, trelicada_desenho as td
+    from estructo.desenho import saida_folha as sf
+    from estructo.lajes import processamento as lpr
+    from estructo.modelo.pranchas import CriteriosPranchas
+    proj, ed, tipo = _duas()
+    _com_blocos(proj, ed, tipo)
+    res = lpr.processar_pavimento(proj, ed, tipo.id)
+    lajes = [x for x in res.lajes.values() if x.armacao is not None]
+    neg = ld.documento(ed, tipo, lajes, dm.SUPERIOR)
+    pos = td.documento_montagem(ed, tipo, [x for x in lajes if x.trelicada is not None])
+    for doc in (neg, pos):
+        niveis = [o.nivel == ld.N_ENCHIMENTO for o in doc.objetos]
+        assert niveis == sorted(niveis, reverse=True) and sum(niveis) == 56
+        assert all(o.primitiva.fechada for o in doc.objetos if o.nivel == ld.N_ENCHIMENTO)
+        c = CriteriosPranchas()
+        dxf = sf.dxf_da_vista(doc, c)
+        ordem = [0 if e.dxftype() in ("HATCH", "SOLID") else 1 if e.dxf.layer == c.camada_enchimentos else 2
+                 for e in dxf.modelspace()]
+        assert 1 in ordem and ordem == sorted(ordem)
+
+
+def test_armadura_da_nervura_do_shaft_calculo_manual():
+    """S.5 (pedido de 22/11/2026): nervura transversal 10 × 16, fck 30, c = 2,5 cm, comprimento 1,98 m, apoio de 9,5 cm
+    em cada vigota (base 12 − c). Oráculo manual (NBR 6118 17.2.2, retângulo com λ = 0,8 e αc = 0,85):
+    d' = 2,5 + 0,5 = 3,0 cm, d = 13,0 cm; fcd = 30/1,4 = 21,43 MPa; Md = 2,284 kN·m:
+    K = Md/(0,85·fcd·b·d²) = 2,284/(0,85·21 428,6·0,10·0,13²) = 0,07419; x = 1,25·d·(1 − √(1 − 2K)); As = Md/(fyd·(d −
+    0,4x)) = 0,4203 cm² → 2 φ8 (1,005 cm²). Sem estribos (Eng. Rodrigo, 22/11/2026 13h12 Cuiabá); cortante 19.4.1:
+    fctd = 0,7·0,3·30^(2/3)/1,4 = 1,448 MPa, τRd = 0,362 MPa, k = 1,6 − 0,13 = 1,47, ρ1 = 1,005/(10·13) = 0,00773,
+    VRd1 = 362·1,47·(1,2 + 0,309)·0,10·0,13 = 10,44 kN ≥ VSd = 5,53. Barras: 198 + 2·9,5 = 217 → 220 cm."""
+    from estructo.lajes import aberturas as ab
+    a = ab.armar_nervura(0.10, 0.16, 1.98, 2.284, 0.0, 5.53, 30.0, 0.025, apoio=0.095)
+    d = 0.13
+    K = 2.284 / (0.85 * 30e3 / 1.4 * 0.10 * d ** 2)
+    x = 1.25 * d * (1 - math.sqrt(1 - 2 * K))
+    as_manual = 2.284 / (500e3 / 1.15 * (d - 0.4 * x)) * 1e4
+    assert as_manual == pytest.approx(0.4203, abs=5e-4)
+    assert a.as_inf == pytest.approx(as_manual, rel=0.01)
+    assert (a.n_inf, a.phi_inf, a.n_sup, a.phi_sup, a.c_barra_cm) == (2, 8.0, 2, 6.3, 220)
+    fctd = 0.7 * 0.3 * 30 ** (2 / 3) / 1.4
+    vrd1 = 0.25 * fctd * 1000 * (1.6 - d) * (1.2 + 40 * (2 * math.pi * 0.8 ** 2 / 4) / (10 * 13)) * 0.10 * d
+    assert vrd1 == pytest.approx(10.44, abs=0.02)
+    assert a.vrd1 == pytest.approx(vrd1, rel=1e-6)
+    assert not a.avisos
+    assert ab.armar_nervura(0.10, 0.16, 1.98, 2.284, 0.0, 12.0, 30.0, 0.025).avisos      # VSd > VRd1: aviso
+
+
+def test_reforco_da_abertura_calculo_manual():
+    """Shaft 0,80 × 0,80 com tela Q61 (φ3,4 c/15): as = (π·0,34²/4)/0,15 = 0,6053 cm²/m; por face
+    0,6053·0,80/2 = 0,2421 cm² → 2 φ6,3 (mínimo). ℓb (9.4.2.4, boa aderência, fck 30): fctd = 0,7·0,3·30^(2/3)/1,4 =
+    1,448 MPa, fbd = 2,25·1,448 = 3,258 MPa, ℓb = 6,3/4·434,8/3,258 = 210 mm (> 25φ). Pedido do Eng. Rodrigo
+    (22/11/2026 13h13 Cuiabá): no negativo, no mínimo 50 cm a partir da face da abertura: além de cada canto
+    máx(21; 50) = 50 cm, C = 80 + 2·50 = 180 cm. Bitola mínima do reforço (critério, 13h13): φ12,5 → 2 φ12,5. Com os
+    critérios 6,3 e 0: 2 φ6,3, C = 80 + 2·21,0 = 122 → 125 cm."""
+    from estructo.lajes import aberturas as ab
+
+    class P:
+        x0, x1, y0, y1 = 0.0, 4.0, 0.0, 3.0
+    as_t = ab.area_tela(3.4, 15)
+    assert as_t == pytest.approx(math.pi * 0.34 ** 2 / 4 / 0.15, rel=1e-9)
+    rs = ab.reforcar_abertura([(1.6, 1.1), (2.4, 1.1), (2.4, 1.9), (1.6, 1.9)], P, as_t, 30.0, 0.025)
+    assert [r.face for r in rs] == ["y0", "y1", "x0", "x1"]
+    for r in rs:
+        assert r.as_nec == pytest.approx(0.6053 * 0.8 / 2, abs=1e-3)
+        assert (r.n, r.phi, r.c_cm) == (2, 12.5, 180)
+    assert [c for p in rs[0].eixo for c in p] == pytest.approx([1.1, 1.06, 2.9, 1.06])
+    rs = ab.reforcar_abertura([(1.6, 1.1), (2.4, 1.1), (2.4, 1.9), (1.6, 1.9)], P, as_t, 30.0, 0.025,
+                              bitola_min=6.3, alem_da_face=0.0)
+    assert {(r.n, r.phi, r.c_cm) for r in rs} == {(2, 6.3, 125)}
+
+
+def test_shaft_nervuras_armadas_e_reforcos_no_desenho():
+    """No shaft da L1: as duas nervuras (x 1,5–1,6 e 2,4–2,5) armadas pela grelha; o reforço das faces x0/x1 vai para
+    as barras de cima das nervuras encostadas (as_sup = mínima + 0,2421), e ficam só as barras das faces y0/y1. Na
+    positiva, só as barras de baixo (sem estribos); na negativa, as de cima e os reforços."""
+    from estructo.aplicacoes import laje_desenho as ld, trelicada_desenho as td
+    from estructo.lajes import processamento as lpr
+    proj, ed, tipo = _com_shaft()
+    res = lpr.processar_pavimento(proj, ed, tipo.id)
+    l1 = next(x for x in res.lajes.values() if x.nome == "L1")
+    assert len(l1.nervuras_armadas) == 2
+    assert [r.face for r in l1.reforcos_aberturas] == ["y0", "y1"]
+    for a in l1.nervuras_armadas:
+        assert a.md_pos > 0 and a.vd > 0 and a.c_barra_cm == 220
+        assert a.as_sup >= 0.2421
+    lajes = [x for x in res.lajes.values() if x.armacao is not None]
+    pos = td.documento_montagem(ed, tipo, [x for x in lajes if x.trelicada is not None])
+    ferros = [o.ferro for o in pos.objetos if o.ferro is not None]
+    assert sorted((f.bitola, f.comprimento_cm, f.quantidade, f.faixa is None) for f in ferros) == \
+        [(8.0, 220, 2, True)] * 2
+    assert pos.aplicacao["formato_ferros"] == ld.FORMATO_LAJE
+    neg = ld.documento(ed, tipo, lajes, dm.SUPERIOR)
+    novos = [o.ferro for o in neg.objetos if o.ferro is not None and o.ferro.chamada_so_marca]
+    assert sorted((f.bitola, f.comprimento_cm, f.quantidade) for f in novos) == [(12.5, 180, 2)] * 2 + [(12.5, 220, 2)] * 2
+    # pedido de 22/11/2026 13h29 Cuiabá: na planta só a barra e a posição; o detalhe ampliado do shaft (1:25) abaixo da
+    # planta, com as informações completas de cada ferro e o nome do shaft
+    from estructo.desenho import ferro_desenho as fd
+    assert all(f.chamada_so_marca and fd.texto_chamada(f, formato=fd.FORMATO_LAJE) == f"N{f.marca}" for f in novos)
+    textos = [o.anotacao.texto for o in neg.objetos if o.anotacao is not None]
+    assert "REFORÇO DO SHAFT A1" in textos and "(ESCALA 1:25)" in textos and "A1" in textos
+    n3, n4 = (min(f.marca for f in novos if f.comprimento_cm == c) for c in (220, 180))
+    for f in novos:                    # 13h39: o N3 paralelo à barra vertical (texto girado), só a posição
+        (t,) = fd.representacao(f, 50, formato=fd.FORMATO_LAJE).textos
+        assert t.texto == f"N{f.marca}"
+        if f.comprimento_cm == 220:
+            assert t.angulo == pytest.approx(math.pi / 2)
+    assert textos.count(f"2 N{n4} ø 12.5 C=180") == 2 and textos.count(f"2 N{n3} ø 12.5 C=220") == 2

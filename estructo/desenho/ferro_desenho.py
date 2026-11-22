@@ -85,6 +85,9 @@ class Ferro:
     # a forma não se desenha, só a faixa (que conta as barras): os outros trechos de estribo da viga com a mesma marca,
     # cuja forma já está embaixo do corte (pedido do Eng. Rodrigo, 18/11/2026: faltava a faixa dos trechos à direita)
     forma_desenhada: bool = True
+    # a chamada mostra só a posição «N4» (pedido do Eng. Rodrigo, 22/11/2026 13h29 Cuiabá: o reforço do shaft na planta
+    # da laje fica com o ferro e a posição; as informações completas vão no detalhe ampliado abaixo da planta)
+    chamada_so_marca: bool = False
 
 
 CAMPOS_DOS_GANCHOS = ("bitola", "aco", "pino", "uso")
@@ -458,6 +461,8 @@ def texto_chamada(f: Ferro, convencao: str = "externas", formato: str = "") -> s
     faixa ela está no texto da faixa). Comprimento na convenção da D-139, em cm inteiros. No formato da família, a
     chamada completa "qtd N<marca> ø <bitola> [C/<s>] C=<cm>", com vírgula."""
     from estructo.desenho.ferros import texto_bitola
+    if f.chamada_so_marca:
+        return f"N{f.marca}"
     c = comprimento_cm(f, convencao)
     if formato in (FORMATO_ESCRITORIO, FORMATO_LAJE):
         fx = faixa_de(f)
@@ -569,6 +574,8 @@ def _textos_laje(f: Ferro, mm: float) -> list:
         bases = ((l1, -(af + alt)), (l2, -(af + alt + ent)))
         base_reta = af
     saida += [_texto(t, em(y), ang, alt) for t, y in bases if t]
+    if f.chamada_so_marca:                  # só a posição, paralela à barra (reforço do shaft, 22/11/2026 13h39)
+        return saida
     saida.append(_texto(f"{round(comp[i] * 100):d}",
                         em(base_reta, tuple(f.meio_reta) if f.meio_reta is not None else meio), ang, alt))
     for j in (0, len(comp) - 1):            # dobras: o comprimento além da ponta, no meio da dobra
@@ -581,6 +588,14 @@ def _textos_laje(f: Ferro, mm: float) -> list:
         dx = lado * (af + largura_do_texto(t, alt) / 2) * mm
         saida.append(_texto(t, em(-alt / 2, md, dx), ang, alt))
     return saida
+
+
+def formato_dos_ferros(doc) -> str:
+    """O formato de desenho dos ferros do documento: `aplicacao["formato_ferros"]` quando o documento tem um formato
+    próprio que não é o dos ferros (a planta de montagem da treliçada desenha as barras das nervuras como a planta de
+    lajes, S.5), senão `aplicacao["formato"]`."""
+    ap = doc.aplicacao or {}
+    return ap.get("formato_ferros", ap.get("formato", ""))
 
 
 def representacao(f: Ferro, escala: float, formato: str = "") -> Representacao:

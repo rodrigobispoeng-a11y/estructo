@@ -14,6 +14,9 @@ variável ("Variável"). Hipóteses em DUVIDAS D-57:
   prismatoide, `formas_nervura.volume_do_vazio`); enchimento dos vazios em parcela própria do peso próprio. Sem a
   geometria dos vazios (ou treliçada, ou fôrma unidirecional): peso de maciça com a espessura total (γ·h), limite
   superior, hipótese conservadora com aviso;
+- S.5 (22/11/2026): laje treliçada com os blocos distribuídos: volume de maciça menos o volume dos blocos (prisma de
+  seção trapezoidal: área em planta média entre a face de baixo e a de cima × altura do bloco, exato porque só a
+  largura varia), com o enchimento (EPS, cerâmica) na parcela própria; sem blocos, a maciça conservadora de antes;
 - as cargas lançadas na laje valem na área do contorno desenhado (até o eixo das vigas), menos furos e aberturas;
 - K.4d: a carga linear na laje (parede) vale valor × comprimento da polilinha, numa parcela própria por linha
   (`parte` = "linear:<n>"), para o gerador a levar às barras perto da linha e não à laje toda (D-111);
@@ -104,11 +107,13 @@ def somar(projeto, edificio, pavimento_id: str, ocorrencia: int = 1) -> Somatori
             continue
         v = volumes["Laje"].get(laje.id, 0.0)
         descricao = "peso próprio (volume sem os encontros)"
-        vazios = _vazios(r, s, list(volumes["Obstaculos"].values())) if r.tipo == "Nervurada" else None
+        vazios = _vazios(r, s, list(volumes["Obstaculos"].values())) if r.tipo == "Nervurada" else \
+            _vazios_trelicada(r, s, list(volumes["Obstaculos"].values())) if r.tipo == "Treliçada" else None
         if vazios is not None:
             v_vazio, n = vazios
             v -= v_vazio
-            descricao = f"peso próprio (volume sem os encontros, menos {n} vazios da fôrma)"
+            descricao = (f"peso próprio (volume sem os encontros, menos {n} blocos de enchimento)" if r.tipo == "Treliçada"
+                         else f"peso próprio (volume sem os encontros, menos {n} vazios da fôrma)")
             if r.nervura.peso_enchimento > 0 and v_vazio > 0:
                 s.parcelas.append(Parcela("PP", laje.id, r.nome, "peso próprio do enchimento dos vazios",
                                           r.nervura.peso_enchimento, v_vazio, r.nervura.peso_enchimento * v_vazio))
@@ -292,6 +297,38 @@ def _vazios(r, s: Somatorio, obstaculos: list) -> tuple[float, int] | None:
     if len(livres) < len(dentro):
         s.avisos.append(f"{r.nome}: {len(dentro) - len(livres)} vazio(s) sobre viga ou pilar; não descontados")
     return sum(volume_do_vazio(n.forma, c.medida_x, c.medida_y) for c in livres), len(livres)
+
+
+def _vazios_trelicada(r, s: Somatorio, obstaculos: list) -> tuple[float, int] | None:
+    """S.5: volume dos blocos de enchimento da treliçada com centro dentro do contorno (fora dos furos) e quantos são;
+    None sem blocos (cai na maciça). Cada bloco é um prisma de seção trapezoidal (só a largura varia com a altura):
+    V = h · (A_inferior + A_superior) / 2, exato. O bloco que invade a planta de viga ou pilar não é descontado (o
+    recorte dos encontros já tirou esse volume), com aviso, como na nervurada."""
+    from estructo.modelo import enchimentos as en
+    n = getattr(r, "nervura", None)
+    if n is None or not n.vazios or n.forma.tipo != "unidirecional" or en.validar_forma(n.forma):
+        return None
+    contorno = [tuple(q) for q in r.contorno]
+    furos = [[tuple(q) for q in f] for f in r.furos if len(f) >= 3]
+    dentro = [c for c in n.vazios if pg.ponto_no_poligono(tuple(c.centro), contorno) == pg.DENTRO
+              and all(pg.ponto_no_poligono(tuple(c.centro), f) == pg.FORA for f in furos)]
+    if len(dentro) < len(n.vazios):
+        s.avisos.append(f"{r.nome}: {len(n.vazios) - len(dentro)} bloco(s) com o centro fora do contorno da laje; não "
+                        "descontados")
+    volume, contados = 0.0, 0
+    for c in dentro:
+        inf = en.contorno_da_cubeta(n.forma, n.angulo, c, "inferior")
+        sup = en.contorno_da_cubeta(n.forma, n.angulo, c, "superior")
+        pegada = en.contorno_da_cubeta(n.forma, n.angulo, c, "pegada")
+        encolhida = [(x - 1e-3 * math.copysign(1, x - c.centro[0]), y - 1e-3 * math.copysign(1, y - c.centro[1]))
+                     for x, y in pegada]
+        if any(pg.se_sobrepoem(encolhida, o) for o in obstaculos):
+            continue
+        volume += n.forma.altura * (abs(pg.area(inf)) + abs(pg.area(sup))) / 2
+        contados += 1
+    if contados < len(dentro):
+        s.avisos.append(f"{r.nome}: {len(dentro) - contados} bloco(s) sobre viga ou pilar; não descontados")
+    return volume, contados
 
 
 def _base_do_vazio(n, vazio) -> list[tuple[float, float]]:

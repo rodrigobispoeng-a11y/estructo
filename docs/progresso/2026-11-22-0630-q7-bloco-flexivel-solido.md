@@ -1,4 +1,4 @@
-# 22/11/2026 06h30 — Q.7: bloco flexível pelo modelo sólido (motor, dimensionamento, visualizador, validação)
+## 22/11/2026 — Q.7: bloco flexível pelo modelo sólido (motor, dimensionamento, visualizador, validação)
 
 Pedido do Eng. Rodrigo (thread «Fluxo completo blocos»): blocos sob vários pilares e sobre um número qualquer de
 estacas (normalmente flexíveis), motor com visualizador de campo de tensões colorido, reações, cortes, revisão das
